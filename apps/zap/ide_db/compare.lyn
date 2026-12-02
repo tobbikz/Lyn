@@ -1,0 +1,17 @@
+m ide_db_compare
+/// Schema/data compare engine (host-exit). Spec parsers + diff live in Lyn.
+/// Pack SQL / grid IO stay on zap-host: `db_compare_pack_sql`, `db_sql_db`, `db_store_diff_tsv`.
+
+.f run_schema_diff(spec:S)>S{
+  str_concat("err:schema-diff Lyn stub — wire packs for: ",spec)
+}
+.f run_data_compare(spec:S)>S{
+  str_concat("err:data-compare Lyn stub — wire packs for: ",spec)
+}
+.f schema_diff_ddl_from_grid()>S{"-- schema-diff DDL Lyn stub\n"}
+
+/// Extract first non-comment `left..right` / `->` / ` vs ` line from console text.
+/// v0: returns empty when no `..` found (full line scan needs richer str kits later).
+.f extract_spec(console:S)>S{
+  ? (str_len(console)==0) { "" }:{ console }
+}

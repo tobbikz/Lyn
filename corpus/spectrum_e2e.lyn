@@ -1,0 +1,48 @@
+m spectrum_e2e
+// WAVE spectrum-e2e skeleton — only live APIs (AC1–3, AC5 path).
+// Bridged / INTENT / epistemic / FORK_WORLD: see docs/WAVE_SPECTRUM_E2E.md (matrix).
+// native: contracts + tensors | bridged: none yet | missing: INTENT (blocks 100%)
+
+f score(xs:Ten[I])>I@pre{tensor_rank(xs)==1}@post{ret>=0}@fuel{64}{
+  ^tensor_get(xs,0)
+}
+
+f bump(xs:Ten[I])>Ten[I]@pre{tensor_numel(xs)>0}@fuel{32}{
+  ^tensor_add(xs,tensor([1,1,1]))
+}
+
+f main()>U/io{
+  t:=tensor([1,2,3])
+  assert(tensor_rank(t)==1)
+  assert(score(t)==1)
+  u:=bump(t)
+  assert(tensor_get(u,0)==2)
+  assert(tensor_get(u,2)==4)
+  // static shape touch (F-ML-02) — keep story dense
+  s:=(tensor_reshape(tensor([4,5,6,7,8,9]),[2,3]):Ten[I;2,3])
+  assert(tensor_numel(s)==6)
+  // F-AG-07 + F-PH-06 Intent wire + route (AC4)
+  msg:=intent("spectrum.score",0.8,"I","tensor",32)
+  assert(intent_ok(msg))
+  assert(intent_parse(intent_wire(msg)).kind=="spectrum.score")
+  intent_clear_offers()
+  intent_offer("spectrum.score",0.9,16)
+  routed:=intent_route(msg)
+  #routed{Some(w)>assert(w.confidence==0.9) None>assert(false)}
+  // F-NS-05 task contract → Intent fuel
+  tc:=task_contract("score","ret>=0",32,"abort")
+  assert(task_contract_ok(tc))
+  assert(intent_from_task(tc,"spectrum.score",0.8,"I","t").fuel==32)
+  // F-NS-01 @mem + F-HF-01 epistemic (AC6)
+  slot:=mem_put(score(t))
+  assert(mem_get(slot)==1)
+  clean:=verified(mem_get(slot))
+  assert(epi_unwrap(clean)==1)
+  // F-WD-01 dry-run abort (AC8 subset)
+  fork_world()
+  tmp:=mem_put(999)
+  assert(mem_has(tmp))
+  abort_world()
+  assert(mem_has(tmp)==false)
+  print(str_int(score(t)))
+}

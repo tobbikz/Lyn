@@ -1,0 +1,8 @@
+m contracts
+f abs(x:I)>I@pre{x!=0}@post{ret>0}@fuel{32}{
+  ?x<0{^0-x}:{^x}
+}
+f main()>U/io{
+  print(str_int(abs(3)))
+  print(str_int(abs(0-5)))
+}

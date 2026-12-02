@@ -1,0 +1,11 @@
+m wire_proof_outbox
+// Prove examples/wire/outbox.json is a valid lyn_intent wire
+f main()>U/io,fs{
+  raw:=read_file("examples/wire/outbox.json")
+  m:=intent_parse(raw)
+  assert(intent_ok(m))
+  assert(m.kind=="task.sum.reply")
+  assert(m.reply=="I")
+  assert(m.body=="15")
+  print("ok")
+}

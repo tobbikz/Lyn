@@ -1,0 +1,14 @@
+m label
+// F-HF-23 — PUBLIC/INTERNAL/SECRET labels
+f main()>U/io{
+  p:=label("public",1)
+  assert(label_ok(p))
+  assert(label_of(p)=="public")
+  assert(label_unwrap(p)==1)
+  assert(label_flows("public","secret"))
+  assert(label_flows("secret","public")==false)
+  assert(label_flows("internal","secret"))
+  s:=label("secret","x")
+  assert(label_of(s)=="secret")
+  print(label_of(p))
+}

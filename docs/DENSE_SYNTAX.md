@@ -12,6 +12,7 @@ AST + `lyn_ir` remain SSOT. This doc is the surface map. Verbose spellings still
 | fn / pub fn | `f` / `.f` (soft) | `fn` / `pub fn` |
 | return type | `>` or `->` | `->` |
 | effects | `/io,fs` | `! io, fs` |
+| contracts | `@pre{e}@post{e}@fuel{N}` | same (F-AG-04) |
 | bind | `n:=0` | `let n = 0` |
 | assign | `n=1` | same |
 | while | `@cond{…}` | `while` |
@@ -24,8 +25,10 @@ AST + `lyn_ir` remain SSOT. This doc is the surface map. Verbose spellings still
 
 Soft letters stay idents in the lexer so binders like `%i~xs` work; they are item keywords only in item position.
 | await | `~expr` | `await` |
-| types | `U I S F B Q` | `Unit Int Str Float Bool Qubit` |
-| List / Map | `L[T]` / `M[K,V]` | `List` / `Map` |
+| types | `U I S F B Q` (+ `F32 F16 BF16 I8 I4`) | `Unit Int Str Float Bool Qubit` (+ precisions) |
+| List / Map / Tensor | `L[T]` / `M[K,V]` / `Ten[T]` / `Ten[T;2,3]` | `List` / `Map` / `Tensor` |
+| Epistemic | `V[T]` / `Inf[T]` / `Tn[T]` | `Verified` / `Inferred`/`Assumed` / `Tainted` |
+| Mem ref | `Mem[T]` / `@mem:hash` | content-addressed shareable memory |
 | Fn type | `Fn[P…,Ret]` | same (`Fn[I,I]` = `(Int)->Int`) |
 
 Else uses `:` **after** the then-block (not `|` — closures own `|`). Bind uses `:=` so `:` is free for types / else / ascribe by position.

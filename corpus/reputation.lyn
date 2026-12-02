@@ -1,0 +1,11 @@
+m reputation
+// F-TR-02 — domain reputation + calibration
+f main()>U/io{
+  rep_record("math",true,0.9)
+  rep_record("math",false,0.7)
+  assert(rep_has("math"))
+  assert(rep_score("math")==0.5)
+  assert(rep_calibration("math")==0.8)
+  assert(rep_len()==1)
+  print(str_int(rep_len()))
+}

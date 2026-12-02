@@ -1110,8 +1110,9 @@ impl<'a> FuncTx<'a> {
             Expr::CallValue { .. }
             | Expr::Closure { .. }
             | Expr::Try { .. }
-            | Expr::MethodCall { .. } => Err(Error::Compile {
-                message: "closures/try/call-value/methods not in AOT yet".into(),
+            | Expr::MethodCall { .. }
+            | Expr::MemLit { .. } => Err(Error::Compile {
+                message: "closures/try/call-value/methods/mem-lit not in AOT yet".into(),
             }),
             Expr::Await { inner } => {
                 let t = self.compile_cl_expr(inner)?;

@@ -240,6 +240,11 @@ fn emit_expr(expr: &Expr) -> Result<String> {
             }
         }
         Expr::Bool { value } => if *value { "true" } else { "false" }.to_string(),
+        Expr::MemLit { hash } => {
+            return Err(Error::Compile {
+                message: format!("`@mem:{hash}` not available on web backend yet"),
+            });
+        }
         Expr::Name { name } => name.clone(),
         Expr::List { elems } => {
             let xs: Result<Vec<String>> = elems.iter().map(emit_expr).collect();
@@ -397,7 +402,9 @@ fn emit_expr(expr: &Expr) -> Result<String> {
                 | "select_ms"
                 | "select2_ms"
                 | "rea_available"
-                | "rea_analyze" => {
+                | "rea_analyze"
+                | "stats_available"
+                | "ml_available" => {
                     return Err(Error::Compile {
                         message: format!("builtin `{callee}` not available on web backend"),
                     });

@@ -1,0 +1,98 @@
+m calc
+// TUI calculator (not Win32 HWND — Lyn has no Win32 GUI kit yet).
+// Windows Terminal: .\target\debug\lyn.exe apps\calc\main.lyn
+// Keys: 0-9 + - * / = c q
+
+f digit(k:S)>I{
+  #k{
+    "0">0 "1">1 "2">2 "3">3 "4">4
+    "5">5 "6">6 "7">7 "8">8 "9">9
+    _>(0-1)
+  }
+}
+
+f div(a:I,b:I)>I{
+  #b{0>0 _>(a/b)}
+}
+
+f apply(op:S,a:I,b:I)>I{
+  #op{
+    "+">(a+b)
+    "-">(a-b)
+    "*">(a*b)
+    "/">div(a,b)
+    _>b
+  }
+}
+
+f is_op(k:S)>B{
+  #k{"+">true "-">true "*">true "/">true "=">true _>false}
+}
+
+f paint(disp:S)>U/tui{
+  // Raw framebuffer (like examples/tui_hello.lyn) — do NOT call tui_theme
+  // or the home chrome overwrites tui_put and you only see masthead + "q quit".
+  tui_clear()
+  tui_put(1,0,"LYN CALC")
+  tui_put(1,1,"================")
+  tui_put(1,3,str_concat("> ",disp))
+  tui_put(1,5,"7 8 9 /")
+  tui_put(1,6,"4 5 6 *")
+  tui_put(1,7,"1 2 3 -")
+  tui_put(1,8,"0 c = +")
+  tui_put(1,10,"keys: type digits  q=quit")
+  tui_present()
+}
+
+f main()>U/io,tui{
+  tui_open(28,14)
+  acc:=0
+  cur:=0
+  op:="="
+  typing:=0
+  disp:="0"
+  running:=1
+  paint(disp)
+  @(running==1){
+    #tui_poll_key(){
+      Some(k)>{
+        d:=digit(k)
+        ?(d>=0){
+          ?(typing==0){cur=d}:{cur=((cur*10)+d)}
+          typing=1
+          disp=str_int(cur)
+        }:{
+          ?(k=="c"){
+            acc=0
+            cur=0
+            op="="
+            typing=0
+            disp="0"
+          }:{
+            ?(k=="q"){
+              running=0
+            }:{
+              ?(is_op(k)){
+                ?(op=="="){acc=cur}:{acc=apply(op,acc,cur)}
+                ?(k=="="){
+                  cur=acc
+                  op="="
+                  typing=0
+                  disp=str_int(acc)
+                }:{
+                  op=k
+                  typing=0
+                  disp=str_int(acc)
+                }
+              }:{}
+            }
+          }
+        }
+        paint(disp)
+      }
+      None>{}
+    }
+  }
+  print(str_concat("calc_result=",disp))
+  tui_close()
+}

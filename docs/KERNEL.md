@@ -5,6 +5,7 @@
 **Design referent:** Stroustrup / C++ discipline — [DESIGN_STROUSTRUP.md](DESIGN_STROUSTRUP.md).  
 **AI-first bar:** [AI_FIRST_100.md](AI_FIRST_100.md) CLOSED.  
 **Industrial bar:** [INDUSTRIAL_100.md](INDUSTRIAL_100.md) CLOSED (`./scripts/lyn-eval.sh`).  
+**Open program:** [FEATURES.md](FEATURES.md) (tensors/autodiff/agent-physics — mostly `planned`).  
 Scoreboard ≠ Studio FILEMAP; Zap is dogfood after industrial.
 
 ## Layers

@@ -592,7 +592,9 @@ name = "lync"
 version = "0.1.0"
 dependencies = [
  "lyn",
+ "serde",
  "serde_json",
+ "toml",
 ]
 
 [[package]]

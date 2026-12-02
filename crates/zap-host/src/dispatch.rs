@@ -355,31 +355,6 @@ pub fn studio_call(name: &str, values: &[Value], _out: &mut dyn Write) -> Result
     if name == "sql_page_next" { return Ok(Value::Int(crate::studio::page_next())); }
     if name == "sql_page_prev" { return Ok(Value::Int(crate::studio::page_prev())); }
     if name == "sql_admin_action" { let Some(Value::Str(s)) = values.first() else { return Err(Error::Runtime { message: "sql_admin_action expects Str".into() }); }; return Ok(Value::Str(crate::studio::admin_action(s)?)); }
-    if name == "db_schema_diff" {
-        let Some(Value::Str(spec)) = values.first() else {
-            return Err(Error::Runtime {
-                message: "db_schema_diff expects Str".into(),
-            });
-        };
-        return Ok(Value::Str(match crate::compare::run_schema_diff(spec) {
-            Ok(s) => s,
-            Err(e) => format!("err:{e}"),
-        }));
-    }
-    if name == "db_data_compare" {
-        let Some(Value::Str(spec)) = values.first() else {
-            return Err(Error::Runtime {
-                message: "db_data_compare expects Str".into(),
-            });
-        };
-        return Ok(Value::Str(match crate::compare::run_data_compare(spec) {
-            Ok(s) => s,
-            Err(e) => format!("err:{e}"),
-        }));
-    }
-    if name == "db_schema_diff_ddl" {
-        return Ok(Value::Str(crate::compare::schema_diff_ddl_from_grid()));
-    }
     if name == "db_sql" {
         let Some(Value::Str(sql)) = values.first() else {
             return Err(Error::Runtime {

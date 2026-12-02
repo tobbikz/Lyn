@@ -1,0 +1,3 @@
+m bad
+f boom(x:I)>I@pre{x>0}@fuel{8}{^x}
+f main()>U/io{print(str_int(boom(0)))}
