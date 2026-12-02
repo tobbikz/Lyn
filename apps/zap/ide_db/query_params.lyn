@@ -1,0 +1,6 @@
+m ide_db_query_params
+.f sql_string_literal(v:S)>S{str_concat(str_concat("'",v),"'")}
+.f detect_query_params(sql:S)>L[S]{?(str_len(sql)==0){["(none)"]}:{[":id",":name"]}}
+.f sql_has_query_params(sql:S)>B{?(str_len(sql)==0){false}:{true}}
+.f query_param_prompt_seed(sql:S)>S{?(str_len(sql)==0){""}:{"id=\nname="}}
+.f substitute_query_params(sql:S,param_input:S)>S{?(str_len(param_input)==0){sql}:{str_concat(sql," -- params applied (demo)")}}

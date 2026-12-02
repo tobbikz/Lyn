@@ -1,0 +1,5 @@
+m match_int
+f main()>U/io{
+  tag:=1
+  #tag{0>print("zero") 1>print("one") _>print("other")}
+}

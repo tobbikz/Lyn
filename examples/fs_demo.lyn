@@ -1,0 +1,8 @@
+module fs_demo
+
+fn main() -> Unit ! io, fs {
+  write_file("/tmp/lyn_fs_demo.txt", "lyn-fs-ok")
+  let s = read_file("/tmp/lyn_fs_demo.txt")
+  assert(s == "lyn-fs-ok")
+  print(s)
+}

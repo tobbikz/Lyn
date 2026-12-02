@@ -1,0 +1,9 @@
+/// Non-Zap dogfood: pure language + JSON stdlib (no SQL / Studio).
+module json_cli
+
+fn main() -> Unit ! io {
+  let raw = "{\"ok\":true,\"n\":3}"
+  let j = json_parse(raw)
+  print(json_stringify(j))
+  print(str_int(1 + 2))
+}

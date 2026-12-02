@@ -1,0 +1,8 @@
+m quantum
+f main()>U/io,quantum{
+  q:=qalloc()
+  x(q)
+  bit:=measure(q)
+  assert((bit==1))
+  print("quantum ok")
+}

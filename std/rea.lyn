@@ -1,0 +1,10 @@
+module rea
+
+/// Thin wrappers over REA host bridge builtins (`! rea`).
+pub fn ready() -> Bool ! rea {
+  rea_available()
+}
+
+pub fn analyze_path(path: Str) -> Str ! rea {
+  rea_analyze(path)
+}

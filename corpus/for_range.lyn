@@ -1,0 +1,7 @@
+m for_range
+f main()>U/io{
+  s:=0
+  %n~range(1,4){s=(s+n)}
+  print(str_int(s))
+  %x~[10,20]{print(str_int(x))}
+}

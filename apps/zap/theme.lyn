@@ -1,0 +1,11 @@
+m theme
+.f theme_count()>I{7}
+.f theme_name(i:I)>S{#i{0>"black" 1>"dark" 2>"nord" 3>"mocha" 4>"tokyo" 5>"dracula" 6>"white" _>"black"}}
+.f theme_next(i:I)>I{
+  n:=(i+1)
+  ?(n>=7){0}:{n}
+}
+.f masthead(_theme:I)>S{"Zap"}
+.f footer_db_home()>S{"Enter open · A add · E edit · Group=workspace · W palette · Space keys"}
+.f footer_studio(pane:I)>S{#pane{0>"Enter open · / filter · c/u conn · Ctrl+←→ resize · Tab focus" 1>"Enter open · e edit · n New object · Tab focus" 2>"F5 run · Ctrl-E explain · Alt-L lim · Tab focus" _>"F5 run · n/b page · / WHERE · o ORDER · x export · Tab focus"}}
+.f density_label(compact:I)>S{?(compact==1){"compact"}:{"comfortable"}}

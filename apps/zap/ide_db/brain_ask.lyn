@@ -1,0 +1,4 @@
+m ide_db_brain_ask
+.f brain_ask(query:S)>S{?(str_len(query)==0){"brain: empty query"}:{str_concat("-- asked: ",str_concat(query,"\nSELECT 1 AS demo;"))}}
+.f available()>B{false}
+.f status()>S{"demo: brain_ask host bridge not wired"}

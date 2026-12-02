@@ -1,0 +1,4 @@
+m ide_db_explain_format
+.f postgres_explain_grid(text:S)>L[S]{?(str_len(text)==0){["(empty plan)"]}:{["Seq Scan on users","  Filter: active = true","Planning Time: 0.1 ms"]}}
+.f explain_visual_ascii(text:S)>S{?(str_len(text)==0){"(empty plan)"}:{"Nested Loop\n  -> Index Scan users_pkey\n  -> Seq Scan orders"}}
+.f has_plan(text:S)>B{?(str_len(text)>0){true}:{false}}

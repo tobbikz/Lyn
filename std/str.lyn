@@ -1,0 +1,6 @@
+module str
+
+/// Tiny std helper — prefers builtins `str_concat` / `str_len` / `str_slice`.
+pub fn join3(a: Str, b: Str, c: Str) -> Str {
+  str_concat(str_concat(a, b), c)
+}
