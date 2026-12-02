@@ -1,0 +1,26 @@
+m ide_config
+.f config_path()>S{"~/.config/zap/config.toml"}
+.f load()>S{"config:defaults"}
+.f save()>S{"config:save ok"}
+.f theme_name()>S{"zap-dark"}
+.f icon_pref()>S{"nerd"}
+.f query_timeout_secs()>I{120}
+.f explorer_width()>I{28}
+.f studio_left_width()>I{36}
+.f results_pct()>I{40}
+.f select_limit()>I{50}
+.f nvim_binary()>S{""}
+.f nvim_appname()>S{""}
+.f recent_projects()>L[S]{["/home/iks/Projects/zap","/home/iks/Projects/lyn"]}
+.f recent_files()>L[S]{["/home/iks/Projects/zap/README.md"]}
+.f remember_project(path:S)>S{str_concat("config:remember-project ",path)}
+.f remember_file(path:S)>S{str_concat("config:remember-file ",path)}
+.f forget_project(path:S)>S{str_concat("config:forget-project ",path)}
+.f server_for_language(language_id:S)>S{
+  ?(language_id=="rust"){"rust-analyzer"}
+  ?(language_id=="python"){"pyright"}
+  ?(language_id=="typescript"){"typescript-language-server"}
+  ""
+}
+.f load_corrupt()>B{false}
+.f keymap_demo()>L[S]{["save → Ctrl-S","palette → Ctrl-P","terminal → Ctrl-`"]}

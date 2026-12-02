@@ -1,0 +1,7 @@
+m effects
+f pure_add(a:I,b:I)>I{(a+b)}
+f main()>U/io{
+  n:=pure_add(1,2)
+  assert((n==3))
+  print("effects ok")
+}

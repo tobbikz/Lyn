@@ -1,0 +1,12 @@
+m ide_fs
+.f strip_extended_prefix(path:S)>S{path}
+.f list_workspace_files(root:S)>L[S]{[str_concat(root,"/README.md"),str_concat(root,"/src/main.rs"),str_concat(root,"/Cargo.toml")]}
+.f open_workspace(root:S)>S{str_concat("fs:open ",root)}
+.f root_name(root:S)>S{root}
+.f flat_entries_demo()>L[S]{["src/","  main.rs","  lib.rs","README.md"]}
+.f selected()>I{0}
+.f move_up(sel:I)>I{?(sel>0){(sel-1)}:{0}}
+.f move_down(sel:I,len:I)>I{?((sel+1)<len){(sel+1)}:{sel}}
+.f toggle_expand(name:S)>S{str_concat("fs:toggle ",name)}
+.f is_dir_entry(name:S)>B{?(str_len(name)==0){false}:{true}}
+.f entry_depth(row:I)>I{?(row==0){0}:{1}}

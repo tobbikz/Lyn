@@ -1,0 +1,14 @@
+m ide_db_query_paging
+.f result_page_size()>I{50}
+.f max_fetch_rows()>I{5000}
+.f select_limit_presets()>L[I]{[50,100,200,500,0]}
+.f paginate_select_sql(sql:S,page:I,page_size:I)>S{str_concat(sql,str_concat(" LIMIT ",str_concat(str_int(page_size),str_concat(" OFFSET ",str_int((page*page_size))))))}
+.f is_paged_query(sql:S)>B{?(str_len(sql)==0){false}:{true}}
+.f has_limit_clause(sql:S)>B{?(str_len(sql)==0){false}:{false}}
+.f next_select_limit_preset(current:I)>I{
+  ?(current==50){100}
+  ?(current==100){200}
+  ?(current==200){500}
+  ?(current==500){0}
+  50
+}

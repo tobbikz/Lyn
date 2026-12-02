@@ -1,0 +1,9 @@
+m ide_search
+.f search_project(root:S,query:S,max_hits:I)>L[S]{?(str_len(query)==0){["(no hits)"]}:{[str_concat(root,str_concat("/src/main.rs:10: ",query)),str_concat(root,str_concat("/README.md:1: ",query))]}}
+.f hit_count(hits:L[S])>I{len(hits)}
+.f move_up(selected:I)>I{?(selected>0){(selected-1)}:{0}}
+.f move_down(selected:I,hit_len:I)>I{?((selected+1)<hit_len){(selected+1)}:{selected}}
+.f selected_hit(hits:L[S],selected:I)>S{?(selected<0){""}:{?(selected<len(hits)){get(hits,selected)}:{""}}}
+.f querying(query:S)>B{?(str_len(query)>0){true}:{false}}
+.f error_demo()>S{""}
+.f format_hit(path:S,line:I,text:S)>S{str_concat(str_concat(path,str_concat(":",str_int(line))),str_concat(": ",text))}

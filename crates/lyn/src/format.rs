@@ -1,0 +1,337 @@
+//! Pretty-printer: AST → dense Lyn surface (AI-author default).
+
+use crate::ast::{BinOp, EnumItem, Expr, FnItem, Item, Module, Pattern, RecordItem, Stmt, Type};
+use crate::error::Result;
+
+/// Parse + format. Round-trip friendly for agents (dense emit).
+pub fn format_source(source: &str) -> Result<String> {
+    let module = crate::parse(source)?;
+    Ok(format_module(&module))
+}
+
+/// Format an already-parsed / IR-deserialized module (dense).
+pub fn format_module(module: &Module) -> String {
+    let mut out = String::new();
+    out.push_str("m ");
+    out.push_str(&module.name);
+    out.push('\n');
+    for item in &module.items {
+        match item {
+            Item::Import { name } => {
+                out.push_str("i ");
+                out.push_str(name);
+                out.push('\n');
+            }
+            Item::Record(r) => out.push_str(&format_record(r)),
+            Item::Enum(e) => out.push_str(&format_enum(e)),
+            Item::Fn(f) => out.push_str(&format_fn(f)),
+        }
+    }
+    out
+}
+
+fn format_record(r: &RecordItem) -> String {
+    let mut s = String::new();
+    if r.is_pub {
+        s.push('.');
+    }
+    s.push_str("r ");
+    s.push_str(&r.name);
+    s.push_str(&format_type_params(&r.type_params));
+    s.push('{');
+    for (i, f) in r.fields.iter().enumerate() {
+        if i > 0 {
+            s.push(' ');
+        }
+        s.push_str(&f.name);
+        s.push(':');
+        s.push_str(&format_type(&f.ty));
+    }
+    s.push_str("}\n");
+    s
+}
+
+fn format_enum(e: &EnumItem) -> String {
+    let mut s = String::new();
+    if e.is_pub {
+        s.push('.');
+    }
+    s.push_str("e ");
+    s.push_str(&e.name);
+    s.push_str(&format_type_params(&e.type_params));
+    s.push('{');
+    for (i, v) in e.variants.iter().enumerate() {
+        if i > 0 {
+            s.push(' ');
+        }
+        s.push_str(&v.name);
+        if !v.fields.is_empty() {
+            s.push('(');
+            for (j, t) in v.fields.iter().enumerate() {
+                if j > 0 {
+                    s.push(',');
+                }
+                s.push_str(&format_type(t));
+            }
+            s.push(')');
+        }
+    }
+    s.push_str("}\n");
+    s
+}
+
+fn format_type_params(params: &[String]) -> String {
+    if params.is_empty() {
+        return String::new();
+    }
+    format!("[{}]", params.join(","))
+}
+
+fn format_type_args(args: &[Type]) -> String {
+    if args.is_empty() {
+        return String::new();
+    }
+    let xs: Vec<_> = args.iter().map(format_type).collect();
+    format!("[{}]", xs.join(","))
+}
+
+fn format_fn(f: &FnItem) -> String {
+    let mut s = String::new();
+    if f.is_pub {
+        s.push('.');
+    }
+    s.push_str("f ");
+    s.push_str(&f.name);
+    s.push_str(&format_type_params(&f.type_params));
+    s.push('(');
+    for (i, p) in f.params.iter().enumerate() {
+        if i > 0 {
+            s.push(',');
+        }
+        s.push_str(&p.name);
+        s.push(':');
+        s.push_str(&format_type(&p.ty));
+    }
+    s.push_str(")>");
+    s.push_str(&format_type(&f.ret));
+    if !f.effects.is_empty() {
+        s.push('/');
+        for (i, e) in f.effects.iter().enumerate() {
+            if i > 0 {
+                s.push(',');
+            }
+            s.push_str(e.as_str());
+        }
+    }
+    s.push('{');
+    if f.body.len() == 1 {
+        s.push_str(&format_stmt_inline(&f.body[0]));
+    } else {
+        s.push('\n');
+        for stmt in &f.body {
+            s.push_str("  ");
+            s.push_str(&format_stmt_inline(stmt));
+            s.push('\n');
+        }
+    }
+    s.push_str("}\n");
+    s
+}
+
+fn format_type(ty: &Type) -> String {
+    match ty {
+        Type::Unit => "U".into(),
+        Type::Str => "S".into(),
+        Type::Int => "I".into(),
+        Type::Float => "F".into(),
+        Type::Bool => "B".into(),
+        Type::Qubit => "Q".into(),
+        Type::List { elem } => format!("L[{}]", format_type(elem)),
+        Type::Task { elem } => format!("Task[{}]", format_type(elem)),
+        Type::Chan { elem } => format!("Chan[{}]", format_type(elem)),
+        Type::Map { key, val } => format!("M[{},{}]", format_type(key), format_type(val)),
+        Type::Fn { params, ret } => {
+            let ps: Vec<_> = params.iter().map(format_type).collect();
+            format!("Fn[{},{}]", ps.join(","), format_type(ret))
+        }
+        Type::Var { name } => name.clone(),
+        Type::Named { name, args } => format!("{name}{}", format_type_args(args)),
+    }
+}
+
+fn format_stmt_inline(stmt: &Stmt) -> String {
+    match stmt {
+        Stmt::Let { name, value } => format!("{name}:={}", format_expr(value)),
+        Stmt::Assign { name, value } => format!("{name}={}", format_expr(value)),
+        Stmt::If {
+            cond,
+            then_body,
+            else_body,
+        } => {
+            let mut s = format!("?{}{{{}}}", format_expr(cond), format_stmts_compact(then_body));
+            if !else_body.is_empty() {
+                s.push_str(&format!(":{{{}}}", format_stmts_compact(else_body)));
+            }
+            s
+        }
+        Stmt::While { cond, body } => {
+            format!("@{}{{{}}}", format_expr(cond), format_stmts_compact(body))
+        }
+        Stmt::For { name, iter, body } => {
+            format!(
+                "%{name}~{}{{{}}}",
+                format_expr(iter),
+                format_stmts_compact(body)
+            )
+        }
+        Stmt::Return { value } => format!("^{}", format_expr(value)),
+        Stmt::Match { scrutinee, arms } => {
+            let mut s = format!("#{}{{", format_expr(scrutinee));
+            for (i, arm) in arms.iter().enumerate() {
+                if i > 0 {
+                    s.push(' ');
+                }
+                s.push_str(&format_pattern(&arm.pattern));
+                s.push('>');
+                if arm.body.len() == 1 {
+                    if let Stmt::Expr { expr } = &arm.body[0] {
+                        s.push_str(&format_expr(expr));
+                        continue;
+                    }
+                }
+                s.push('{');
+                s.push_str(&format_stmts_compact(&arm.body));
+                s.push('}');
+            }
+            s.push('}');
+            s
+        }
+        Stmt::Expr { expr } => format_expr(expr),
+    }
+}
+
+fn format_stmts_compact(stmts: &[Stmt]) -> String {
+    stmts
+        .iter()
+        .map(format_stmt_inline)
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn format_pattern(p: &Pattern) -> String {
+    match p {
+        Pattern::Wild => "_".into(),
+        Pattern::Int { value } => value.to_string(),
+        Pattern::Bool { value } => value.to_string(),
+        Pattern::Str { value } => format!("{:?}", value),
+        Pattern::Bind { name } => name.clone(),
+        Pattern::Ctor { name, args } => {
+            if args.is_empty() {
+                name.clone()
+            } else {
+                let xs: Vec<_> = args.iter().map(format_pattern).collect();
+                format!("{name}({})", xs.join(","))
+            }
+        }
+        Pattern::Record { name, fields } => {
+            let xs: Vec<_> = fields
+                .iter()
+                .map(|f| format!("{}:{}", f.name, format_pattern(&f.pattern)))
+                .collect();
+            format!("{name}{{{}}}", xs.join(","))
+        }
+    }
+}
+
+fn format_expr(expr: &Expr) -> String {
+    match expr {
+        Expr::Str { value } => format!("{:?}", value),
+        Expr::Int { value } => value.to_string(),
+        Expr::Float { bits } => f64::from_bits(*bits).to_string(),
+        Expr::Bool { value } => value.to_string(),
+        Expr::Name { name } => name.clone(),
+        Expr::List { elems } => {
+            let xs: Vec<_> = elems.iter().map(format_expr).collect();
+            format!("[{}]", xs.join(","))
+        }
+        Expr::Ascribe { expr, ty } => format!("({}:{})", format_expr(expr), format_type(ty)),
+        Expr::RecordLit {
+            name,
+            type_args,
+            fields,
+            ..
+        } => {
+            let xs: Vec<_> = fields
+                .iter()
+                .map(|f| format!("{}:{}", f.name, format_expr(&f.value)))
+                .collect();
+            format!(
+                "{name}{}{{{}}}",
+                format_type_args(type_args),
+                xs.join(",")
+            )
+        }
+        Expr::Field { object, field } => format!("{}.{}", format_expr(object), field),
+        Expr::Index { base, index } => {
+            format!("{}[{}]", format_expr(base), format_expr(index))
+        }
+        Expr::Call {
+            callee,
+            type_args,
+            args,
+            ..
+        } => {
+            let xs: Vec<String> = args.iter().map(format_expr).collect();
+            format!("{callee}{}({})", format_type_args(type_args), xs.join(","))
+        }
+        Expr::CallValue { callee, args } => {
+            let xs: Vec<String> = args.iter().map(format_expr).collect();
+            let cal = match callee.as_ref() {
+                Expr::Closure { .. } => format!("({})", format_expr(callee)),
+                _ => format_expr(callee),
+            };
+            format!("{cal}({})", xs.join(","))
+        }
+        Expr::MethodCall {
+            object,
+            method,
+            args,
+        } => {
+            let xs: Vec<String> = args.iter().map(format_expr).collect();
+            format!("{}.{}({})", format_expr(object), method, xs.join(","))
+        }
+        Expr::Closure { params, body } => {
+            format!("|{}|{}", params.join(","), format_expr(body))
+        }
+        Expr::Try { inner } => format!("{}?", format_expr(inner)),
+        Expr::Spawn {
+            callee,
+            type_args,
+            args,
+        } => {
+            let xs: Vec<String> = args.iter().map(format_expr).collect();
+            format!(
+                "spawn {callee}{}({})",
+                format_type_args(type_args),
+                xs.join(",")
+            )
+        }
+        Expr::Await { inner } => format!("~{}", format_expr(inner)),
+        Expr::Binary { op, left, right } => {
+            let o = match op {
+                BinOp::Add => "+",
+                BinOp::Sub => "-",
+                BinOp::Mul => "*",
+                BinOp::Div => "/",
+                BinOp::Eq => "==",
+                BinOp::Ne => "!=",
+                BinOp::Lt => "<",
+                BinOp::Le => "<=",
+                BinOp::Gt => ">",
+                BinOp::Ge => ">=",
+            };
+            // Keep parens for stable precedence round-trips.
+            format!("({}{}{})", format_expr(left), o, format_expr(right))
+        }
+    }
+}

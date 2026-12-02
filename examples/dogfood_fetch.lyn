@@ -1,0 +1,34 @@
+module dogfood_fetch
+
+enum Step {
+  Start
+  Got(Str)
+  Failed(Str)
+}
+
+fn Step.label(self: Self) -> Str {
+  match self {
+    Start => { "start" }
+    Got(_) => { "got" }
+    Failed(_) => { "fail" }
+  }
+}
+
+fn main() -> Unit ! io, net, async {
+  let s0 = Start
+  print(s0.label())
+  let body = http_get("https://httpbin.org/get")
+  let s1 = Got(body)
+  print(s1.label())
+  match s1 {
+    Got(raw) => {
+      let j = json_parse(raw)
+      print(json_stringify(j))
+    }
+    Failed(e) => { print(e) }
+    Start => { print("?") }
+  }
+  let t = spawn sleep_ms(5)
+  join(t)
+  print("done")
+}

@@ -1,0 +1,9 @@
+module rand
+
+pub fn seed(n: Int) -> Unit ! io {
+  random_seed(n)
+}
+
+pub fn between(lo: Int, hi: Int) -> Int ! io {
+  random_int(lo, hi)
+}

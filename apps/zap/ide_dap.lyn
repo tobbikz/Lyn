@@ -1,0 +1,18 @@
+m ide_dap
+.f find_adapter()>S{"lldb-dap"}
+.f start(adapter:S,cwd:S)>S{str_concat(str_concat("dap:start ",adapter),str_concat(" cwd=",cwd))}
+.f stopped()>B{false}
+.f set_breakpoint(path:S,line:I)>S{str_concat(str_concat("bp ",path),str_concat(":",str_int(line)))}
+.f clear_breakpoints(path:S)>S{str_concat("bp:clear ",path)}
+.f continue_exec()>S{"dap:continue"}
+.f next_step()>S{"dap:next"}
+.f step_in()>S{"dap:stepIn"}
+.f step_out()>S{"dap:stepOut"}
+.f pause()>S{"dap:pause"}
+.f disconnect()>S{"dap:disconnect"}
+.f stack_frames_demo()>L[S]{["#0 main at src/main.rs:12","#1 start at src/lib.rs:3"]}
+.f variables_demo()>L[S]{["x = 42 : i32","name = \"zap\" : &str"]}
+.f event_stopped(reason:S,thread_id:I)>S{str_concat(str_concat("Stopped:",reason),str_concat(" tid=",str_int(thread_id)))}
+.f event_output(msg:S)>S{str_concat("Output:",msg)}
+.f event_terminated()>S{"Terminated"}
+.f event_exited(code:I)>S{str_concat("Exited:",str_int(code))}

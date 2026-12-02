@@ -1,0 +1,6 @@
+module async_sleep
+
+fn main() -> Unit ! io, async {
+  sleep_ms(1)
+  print("awake")
+}
