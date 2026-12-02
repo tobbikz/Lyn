@@ -32,4 +32,9 @@
 
 14. **Inter-agent Lyn wire** — exchange `lyn_ir` + diagnose JSON as thinking/comms (VISION)
 
-Deferred (plan forever): traits, GC generacional, macros, QPU, package signing, full IDE (git/lsp/dap) in `.lyn`.
+## P4 — AGI / AI-compute feature program
+
+15. **Feature catalog** — [FEATURES.md](FEATURES.md) + ADR [0007](adr/0007-agi-feature-program.md). Close ids one-by-one (first wave: `F-TL-03`, `F-TL-04`, `F-AG-04`, `F-ML-01`/`02`, …).  
+    Do **not** treat AI_FIRST_100 CLOSED as “tensors/autodiff/agents-physics Done”.
+
+Deferred (plan forever unless pulled into FEATURES): traits, GC generacional, macros, QPU, package signing, full IDE (git/lsp/dap) in `.lyn`.

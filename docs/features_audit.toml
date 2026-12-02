@@ -1,0 +1,659 @@
+# Machine evidence index for `lyn audit` (F-TL-07).
+# Every FEATURES.md row with status `live` should appear here with checkable paths.
+# `[[planned]]` rows are documentation for spectrum stretch / not-yet-live ids;
+# `lyn audit` only enforces `[[live]]` today (unknown TOML keys ignored).
+
+[[live]]
+id = "F-TL-01"
+paths = ["crates/lync/src/main.rs", "docs/FEATURES.md"]
+note = "lync --fmt"
+
+[[live]]
+id = "F-TL-02"
+paths = ["crates/lync/src/main.rs", "crates/lyn/src/check.rs"]
+note = "lync --check"
+
+[[live]]
+id = "F-TL-03"
+paths = ["crates/lync/src/main.rs", "corpus/hello.lyn"]
+smoke = ["test", "corpus"]
+note = "lyn test corpus"
+
+[[live]]
+id = "F-TL-04"
+paths = ["crates/lync/src/main.rs", "docs/REPL.md"]
+smoke = ["repl", "--eval", "print(str_int(1))"]
+note = "lyn repl --eval"
+
+[[live]]
+id = "F-TL-05"
+paths = ["crates/lync/src/main.rs", "docs/ERRORS.md"]
+note = "--diagnose / --agent"
+
+[[live]]
+id = "F-AG-01"
+paths = ["docs/DENSE_SYNTAX.md", "corpus/dense_edges.lyn"]
+
+[[live]]
+id = "F-AG-06"
+paths = ["crates/lyn/src/check.rs", "docs/ERRORS.md"]
+
+[[live]]
+id = "F-AG-13"
+paths = ["crates/lyn/src/agent.rs", "docs/adr/0001-ir-schema.md"]
+
+[[live]]
+id = "F-AG-15"
+paths = ["crates/lyn/src/error.rs", "docs/ERRORS.md"]
+
+[[live]]
+id = "F-AG-04"
+paths = ["docs/CONTRACTS.md", "corpus/contracts.lyn", "corpus/spectrum_e2e.lyn", "crates/lyn/src/ast.rs"]
+smoke = ["test", "corpus/spectrum_e2e.lyn"]
+note = "@pre @post @fuel (+ spectrum_e2e skeleton)"
+
+[[live]]
+id = "F-TL-07"
+paths = ["docs/features_audit.toml", "crates/lync/src/main.rs", "docs/AUDIT.md"]
+smoke = ["audit"]
+note = "lyn audit"
+
+[[live]]
+id = "F-ML-01"
+paths = ["docs/TENSORS.md", "corpus/tensors.lyn", "corpus/spectrum_e2e.lyn", "crates/lyn/src/ast.rs"]
+smoke = ["test", "corpus/spectrum_e2e.lyn"]
+note = "Ten[T] / tensor_* builtins (+ spectrum skeleton)"
+
+[[live]]
+id = "F-ML-02"
+paths = ["docs/TENSORS.md", "corpus/tensors.lyn", "corpus/spectrum_e2e.lyn", "crates/lyn/src/parse.rs", "crates/lyn/src/check.rs"]
+smoke = ["test", "corpus/spectrum_e2e.lyn"]
+note = "F32/F16/BF16/I8/I4 + Ten[T;dims] (+ spectrum static shape)"
+
+[[live]]
+id = "F-ML-03"
+paths = ["docs/AUTODIFF.md", "corpus/autodiff.lyn", "crates/lyn/src/eval.rs"]
+smoke = ["test", "corpus/autodiff.lyn"]
+note = "jvp/grad scalar duals"
+
+[[live]]
+id = "F-HF-01"
+paths = ["docs/EPISTEMIC.md", "corpus/epistemic.lyn", "crates/lyn/src/ast.rs", "crates/lyn/src/check.rs"]
+smoke = ["test", "corpus/epistemic.lyn"]
+note = "Verified/Inferred/Tainted + verify_gate"
+
+[[live]]
+id = "F-NS-02"
+paths = ["docs/EPISTEMIC.md", "corpus/epistemic.lyn", "docs/FEATURES.md"]
+smoke = ["test", "corpus/epistemic.lyn"]
+note = "via F-HF-01"
+
+[[live]]
+id = "F-PH-09"
+paths = ["docs/EPISTEMIC.md", "corpus/epistemic.lyn", "docs/FEATURES.md"]
+smoke = ["test", "corpus/epistemic.lyn"]
+note = "TAINTED barrier via F-HF-01"
+
+[[live]]
+id = "F-AG-07"
+paths = ["docs/INTENT.md", "corpus/intent.lyn", "crates/lyn/src/eval.rs", "corpus/spectrum_e2e.lyn"]
+smoke = ["test", "corpus/intent.lyn"]
+note = "Intent schema + wire JSON"
+
+[[live]]
+id = "F-NS-01"
+paths = ["docs/MEM.md", "corpus/mem.lyn", "crates/lyn/src/mem.rs", "corpus/spectrum_e2e.lyn"]
+smoke = ["test", "corpus/mem.lyn"]
+note = "Mem[T] + @mem:hash"
+
+[[live]]
+id = "F-HF-02"
+paths = ["docs/MEM.md", "corpus/mem.lyn", "docs/FEATURES.md"]
+smoke = ["test", "corpus/mem.lyn"]
+note = "via F-NS-01"
+
+[[live]]
+id = "F-HF-03"
+paths = ["docs/FORK_WORLD.md", "corpus/fork_world.lyn", "crates/lyn/src/mem.rs"]
+smoke = ["test", "corpus/fork_world.lyn"]
+note = "fork_world / commit / abort"
+
+[[live]]
+id = "F-NS-04"
+paths = ["docs/FORK_WORLD.md", "corpus/fork_world.lyn", "docs/FEATURES.md"]
+smoke = ["test", "corpus/fork_world.lyn"]
+note = "via F-WD-01"
+
+[[live]]
+id = "F-WD-01"
+paths = ["docs/FORK_WORLD.md", "corpus/fork_world.lyn", "crates/lyn/src/mem.rs"]
+smoke = ["test", "corpus/fork_world.lyn"]
+note = "FORK_WORLD CoW mem stack"
+
+[[live]]
+id = "F-PH-06"
+paths = ["docs/INTENT.md", "corpus/intent_auction.lyn", "crates/lyn/src/intent_auction.rs"]
+smoke = ["test", "corpus/intent_auction.lyn"]
+note = "intent_offer / intent_route"
+
+[[live]]
+id = "F-NS-05"
+paths = ["docs/TASK_CONTRACT.md", "corpus/task_contract.lyn", "crates/lyn/src/eval.rs"]
+smoke = ["test", "corpus/task_contract.lyn"]
+note = "TaskContract + run_task/try_task"
+
+[[live]]
+id = "F-AG-08"
+paths = ["docs/HANDSHAKE.md", "corpus/handshake.lyn", "crates/lyn/src/handshake.rs"]
+smoke = ["test", "corpus/handshake.lyn"]
+note = "Handshake hello/ack/nack + negotiate ∩ caps"
+
+[[live]]
+id = "F-AG-09"
+paths = ["docs/PROVENANCE.md", "corpus/provenance.lyn", "crates/lyn/src/provenance.rs"]
+smoke = ["test", "corpus/provenance.lyn"]
+note = "Provenance stamps + extend chain + wire"
+
+[[live]]
+id = "F-AG-10"
+paths = ["docs/QUOTA.md", "corpus/quota.lyn", "crates/lyn/src/quota.rs"]
+smoke = ["test", "corpus/quota.lyn"]
+note = "quota_set / recursion_limit (E505/E506)"
+
+[[live]]
+id = "F-AG-11"
+paths = ["docs/SANDBOX.md", "corpus/sandbox.lyn", "crates/lyn/src/sandbox.rs"]
+smoke = ["test", "corpus/sandbox.lyn"]
+note = "sandbox grants + enter/leave (E507)"
+
+[[live]]
+id = "F-WD-02"
+paths = ["docs/MERGE_WORLD.md", "corpus/merge_world.lyn", "crates/lyn/src/mem.rs"]
+smoke = ["test", "corpus/merge_world.lyn"]
+note = "world_stash / merge_world winner"
+
+[[live]]
+id = "F-NS-06"
+paths = ["docs/FUSE.md", "corpus/fuse.lyn", "crates/lyn/src/fuse.rs"]
+smoke = ["test", "corpus/fuse.lyn"]
+note = "fuse_answers / fuse_intents"
+
+[[live]]
+id = "F-PH-03"
+paths = ["docs/CLOCK.md", "corpus/clock.lyn", "crates/lyn/src/clock.rs"]
+smoke = ["test", "corpus/clock.lyn"]
+note = "Lamport clock_tick / clock_merge"
+
+[[live]]
+id = "F-HF-07"
+paths = ["docs/CLOCK.md", "corpus/clock.lyn", "docs/FEATURES.md"]
+smoke = ["test", "corpus/clock.lyn"]
+note = "via F-PH-03"
+
+[[live]]
+id = "F-NS-08"
+paths = ["docs/INTROSPECT.md", "corpus/introspect.lyn", "crates/lyn/src/introspect.rs"]
+smoke = ["test", "corpus/introspect.lyn"]
+note = "introspect() budget/depth snapshot"
+
+[[live]]
+id = "F-PH-08"
+paths = ["docs/LOD.md", "corpus/lod.lyn", "crates/lyn/src/lod.rs"]
+smoke = ["test", "corpus/lod.lyn"]
+note = "lod_set / lod_pick"
+
+[[live]]
+id = "F-HF-08"
+paths = ["docs/LOD.md", "corpus/lod.lyn", "docs/FEATURES.md"]
+smoke = ["test", "corpus/lod.lyn"]
+note = "via F-PH-08"
+
+[[live]]
+id = "F-PH-02"
+paths = ["docs/SKILL.md", "corpus/skill.lyn", "crates/lyn/src/skill.rs"]
+smoke = ["test", "corpus/skill.lyn"]
+note = "skill_register / skill_has"
+
+[[live]]
+id = "F-WD-03"
+paths = ["docs/SCAR.md", "corpus/scar.lyn", "crates/lyn/src/scar.rs"]
+smoke = ["test", "corpus/scar.lyn"]
+note = "scar_record / scar_why"
+
+[[live]]
+id = "F-TR-03"
+paths = ["docs/CONSTITUTION.md", "corpus/constitution.lyn", "crates/lyn/src/constitution.rs"]
+smoke = ["test", "corpus/constitution.lyn"]
+note = "constitution_set / seal (E508)"
+
+[[live]]
+id = "F-PH-05"
+paths = ["docs/RESOURCE.md", "corpus/resource.lyn", "crates/lyn/src/resource.rs"]
+smoke = ["test", "corpus/resource.lyn"]
+note = "resource_compute counter"
+
+[[live]]
+id = "F-HF-19"
+paths = ["docs/RESOURCE.md", "corpus/resource.lyn", "crates/lyn/src/resource.rs"]
+smoke = ["test", "corpus/resource.lyn"]
+note = "entropy_set on random_int (E509)"
+
+[[live]]
+id = "F-PH-10"
+paths = ["docs/STAGNATION.md", "corpus/stagnation.lyn", "crates/lyn/src/stagnation.rs"]
+smoke = ["test", "corpus/stagnation.lyn"]
+note = "stagnation_observe (E510)"
+
+[[live]]
+id = "F-AG-12"
+paths = ["docs/CHECKPOINT.md", "corpus/checkpoint.lyn", "crates/lyn/src/checkpoint.rs"]
+smoke = ["test", "corpus/checkpoint.lyn"]
+note = "checkpoint / rewind"
+
+[[live]]
+id = "F-HF-23"
+paths = ["docs/LABEL.md", "corpus/label.lyn", "crates/lyn/src/label.rs"]
+smoke = ["test", "corpus/label.lyn"]
+note = "label public/internal/secret"
+
+[[live]]
+id = "F-TR-04"
+paths = ["docs/AUDIT_LOG.md", "corpus/audit_log.lyn", "crates/lyn/src/audit.rs"]
+smoke = ["test", "corpus/audit_log.lyn"]
+note = "audit_append hash chain"
+
+[[live]]
+id = "F-NS-10"
+paths = ["docs/CAP_BLOCK.md", "corpus/cap_block.lyn", "crates/lyn/src/sandbox.rs"]
+smoke = ["test", "corpus/cap_block.lyn"]
+note = "cap_block_enter allow-list"
+
+[[live]]
+id = "F-PH-04"
+paths = ["docs/STATE.md", "corpus/state.lyn", "crates/lyn/src/state_hist.rs"]
+smoke = ["test", "corpus/state.lyn"]
+note = "state_at / state_rewind"
+
+[[live]]
+id = "F-TR-02"
+paths = ["docs/REPUTATION.md", "corpus/reputation.lyn", "crates/lyn/src/reputation.rs"]
+smoke = ["test", "corpus/reputation.lyn"]
+note = "rep_record / rep_score"
+
+[[live]]
+id = "F-HF-11"
+paths = ["docs/REPUTATION.md", "corpus/reputation.lyn", "docs/FEATURES.md"]
+smoke = ["test", "corpus/reputation.lyn"]
+note = "via F-TR-02"
+
+[[live]]
+id = "F-WD-05"
+paths = ["docs/DEGRADE.md", "corpus/degrade.lyn", "crates/lyn/src/degrade.rs"]
+smoke = ["test", "corpus/degrade.lyn"]
+note = "degrade_route"
+
+[[live]]
+id = "F-HF-25"
+paths = ["docs/BOUNDARY.md", "corpus/boundary.lyn", "crates/lyn/src/boundary.rs"]
+smoke = ["test", "corpus/boundary.lyn"]
+note = "foreign / boundary_admit"
+
+[[live]]
+id = "F-TR-05"
+paths = ["docs/INTENT.md", "corpus/intent_latency.lyn", "crates/lyn/src/intent_auction.rs"]
+smoke = ["test", "corpus/intent_latency.lyn"]
+note = "intent_route_fast"
+
+[[live]]
+id = "F-AG-14"
+paths = ["docs/BATCH.md", "corpus/batch_wave.lyn", "crates/lyn/src/batch.rs"]
+smoke = ["test", "corpus/batch_wave.lyn"]
+note = "canon_hash / canon_eq"
+
+[[live]]
+id = "F-HF-06"
+paths = ["docs/BATCH.md", "corpus/batch_wave.lyn", "crates/lyn/src/batch.rs"]
+smoke = ["test", "corpus/batch_wave.lyn"]
+note = "dedup_* via F-AG-14"
+
+[[live]]
+id = "F-HF-16"
+paths = ["docs/BATCH.md", "corpus/batch_wave.lyn", "crates/lyn/src/batch.rs"]
+smoke = ["test", "corpus/batch_wave.lyn"]
+note = "lineage_*"
+
+[[live]]
+id = "F-NS-09"
+paths = ["docs/BATCH.md", "corpus/batch_wave.lyn", "crates/lyn/src/batch.rs"]
+smoke = ["test", "corpus/batch_wave.lyn"]
+note = "prune_*"
+
+[[live]]
+id = "F-PH-01"
+paths = ["docs/BATCH.md", "corpus/batch_wave.lyn", "crates/lyn/src/batch.rs"]
+smoke = ["test", "corpus/batch_wave.lyn"]
+note = "skill_synth"
+
+[[live]]
+id = "F-PH-07"
+paths = ["docs/BATCH.md", "corpus/batch_wave.lyn", "crates/lyn/src/batch.rs"]
+smoke = ["test", "corpus/batch_wave.lyn"]
+note = "dict_*"
+
+[[live]]
+id = "F-HF-10"
+paths = ["docs/BATCH.md", "corpus/batch_wave.lyn", "crates/lyn/src/batch.rs"]
+smoke = ["test", "corpus/batch_wave.lyn"]
+note = "via F-PH-07"
+
+[[live]]
+id = "F-TR-01"
+paths = ["docs/BATCH.md", "corpus/batch_wave.lyn", "crates/lyn/src/batch.rs"]
+smoke = ["test", "corpus/batch_wave.lyn"]
+note = "sign_*"
+
+[[live]]
+id = "F-WD-04"
+paths = ["docs/BATCH.md", "corpus/batch_wave.lyn", "crates/lyn/src/batch.rs"]
+smoke = ["test", "corpus/batch_wave.lyn"]
+note = "macro_*"
+
+[[live]]
+id = "F-HF-14"
+paths = ["docs/BATCH.md", "corpus/batch_wave.lyn", "crates/lyn/src/batch.rs"]
+smoke = ["test", "corpus/batch_wave.lyn"]
+note = "tx_*"
+
+[[live]]
+id = "F-HF-15"
+paths = ["docs/BATCH.md", "corpus/batch_wave.lyn", "crates/lyn/src/batch.rs"]
+smoke = ["test", "corpus/batch_wave.lyn"]
+note = "total_*"
+
+[[live]]
+id = "F-HF-21"
+paths = ["docs/BATCH.md", "corpus/batch_wave.lyn", "crates/lyn/src/batch.rs"]
+smoke = ["test", "corpus/batch_wave.lyn"]
+note = "gc_*"
+
+[[live]]
+id = "F-HF-22"
+paths = ["docs/BATCH.md", "corpus/batch_wave.lyn", "crates/lyn/src/batch.rs"]
+smoke = ["test", "corpus/batch_wave.lyn"]
+note = "replay_*"
+
+[[live]]
+id = "F-ML-08"
+paths = ["docs/BATCH.md", "corpus/batch_wave.lyn", "crates/lyn/src/batch.rs"]
+smoke = ["test", "corpus/batch_wave.lyn"]
+note = "sample_*"
+
+[[live]]
+id = "F-XC-10"
+paths = ["docs/BATCH.md", "corpus/batch_wave.lyn", "crates/lyn/src/batch.rs"]
+smoke = ["test", "corpus/batch_wave.lyn"]
+note = "half_*"
+
+[[live]]
+id = "F-XC-11"
+paths = ["docs/BATCH.md", "corpus/batch_wave.lyn", "crates/lyn/src/batch.rs"]
+smoke = ["test", "corpus/batch_wave.lyn"]
+note = "pain_*"
+
+[[live]]
+id = "F-XC-16"
+paths = ["docs/BATCH.md", "corpus/batch_wave.lyn", "crates/lyn/src/batch.rs"]
+smoke = ["test", "corpus/batch_wave.lyn"]
+note = "hunt_*"
+
+[[live]]
+id = "F-XC-19"
+paths = ["docs/BATCH.md", "corpus/batch_wave.lyn", "crates/lyn/src/batch.rs"]
+smoke = ["test", "corpus/batch_wave.lyn"]
+note = "silence_*"
+
+[[live]]
+id = "F-NS-07"
+paths = ["docs/BATCH.md", "corpus/batch_wave2.lyn", "crates/lyn/src/batch_xc.rs"]
+smoke = ["test", "corpus/batch_wave2.lyn"]
+note = "batch_xc F-NS-07"
+
+[[live]]
+id = "F-PH-11"
+paths = ["docs/BATCH.md", "corpus/batch_wave2.lyn", "crates/lyn/src/batch_xc.rs"]
+smoke = ["test", "corpus/batch_wave2.lyn"]
+note = "batch_xc F-PH-11"
+
+[[live]]
+id = "F-XC-01"
+paths = ["docs/BATCH.md", "corpus/batch_wave2.lyn", "crates/lyn/src/batch_xc.rs"]
+smoke = ["test", "corpus/batch_wave2.lyn"]
+note = "batch_xc F-XC-01"
+
+[[live]]
+id = "F-XC-02"
+paths = ["docs/BATCH.md", "corpus/batch_wave2.lyn", "crates/lyn/src/batch_xc.rs"]
+smoke = ["test", "corpus/batch_wave2.lyn"]
+note = "batch_xc F-XC-02"
+
+[[live]]
+id = "F-XC-03"
+paths = ["docs/BATCH.md", "corpus/batch_wave2.lyn", "crates/lyn/src/batch_xc.rs"]
+smoke = ["test", "corpus/batch_wave2.lyn"]
+note = "batch_xc F-XC-03"
+
+[[live]]
+id = "F-XC-04"
+paths = ["docs/BATCH.md", "corpus/batch_wave2.lyn", "crates/lyn/src/batch_xc.rs"]
+smoke = ["test", "corpus/batch_wave2.lyn"]
+note = "batch_xc F-XC-04"
+
+[[live]]
+id = "F-XC-05"
+paths = ["docs/BATCH.md", "corpus/batch_wave2.lyn", "crates/lyn/src/batch_xc.rs"]
+smoke = ["test", "corpus/batch_wave2.lyn"]
+note = "batch_xc F-XC-05"
+
+[[live]]
+id = "F-XC-06"
+paths = ["docs/BATCH.md", "corpus/batch_wave2.lyn", "crates/lyn/src/batch_xc.rs"]
+smoke = ["test", "corpus/batch_wave2.lyn"]
+note = "batch_xc F-XC-06"
+
+[[live]]
+id = "F-XC-07"
+paths = ["docs/BATCH.md", "corpus/batch_wave2.lyn", "crates/lyn/src/batch_xc.rs"]
+smoke = ["test", "corpus/batch_wave2.lyn"]
+note = "batch_xc F-XC-07"
+
+[[live]]
+id = "F-XC-08"
+paths = ["docs/BATCH.md", "corpus/batch_wave2.lyn", "crates/lyn/src/batch_xc.rs"]
+smoke = ["test", "corpus/batch_wave2.lyn"]
+note = "batch_xc F-XC-08"
+
+[[live]]
+id = "F-XC-09"
+paths = ["docs/BATCH.md", "corpus/batch_wave2.lyn", "crates/lyn/src/batch_xc.rs"]
+smoke = ["test", "corpus/batch_wave2.lyn"]
+note = "batch_xc F-XC-09"
+
+[[live]]
+id = "F-XC-12"
+paths = ["docs/BATCH.md", "corpus/batch_wave2.lyn", "crates/lyn/src/batch_xc.rs"]
+smoke = ["test", "corpus/batch_wave2.lyn"]
+note = "batch_xc F-XC-12"
+
+[[live]]
+id = "F-XC-13"
+paths = ["docs/BATCH.md", "corpus/batch_wave2.lyn", "crates/lyn/src/batch_xc.rs"]
+smoke = ["test", "corpus/batch_wave2.lyn"]
+note = "batch_xc F-XC-13"
+
+[[live]]
+id = "F-XC-14"
+paths = ["docs/BATCH.md", "corpus/batch_wave2.lyn", "crates/lyn/src/batch_xc.rs"]
+smoke = ["test", "corpus/batch_wave2.lyn"]
+note = "batch_xc F-XC-14"
+
+[[live]]
+id = "F-XC-15"
+paths = ["docs/BATCH.md", "corpus/batch_wave2.lyn", "crates/lyn/src/batch_xc.rs"]
+smoke = ["test", "corpus/batch_wave2.lyn"]
+note = "batch_xc F-XC-15"
+
+[[live]]
+id = "F-XC-17"
+paths = ["docs/BATCH.md", "corpus/batch_wave2.lyn", "crates/lyn/src/batch_xc.rs"]
+smoke = ["test", "corpus/batch_wave2.lyn"]
+note = "batch_xc F-XC-17"
+
+[[live]]
+id = "F-XC-18"
+paths = ["docs/BATCH.md", "corpus/batch_wave2.lyn", "crates/lyn/src/batch_xc.rs"]
+smoke = ["test", "corpus/batch_wave2.lyn"]
+note = "batch_xc F-XC-18"
+
+[[live]]
+id = "F-XC-20"
+paths = ["docs/BATCH.md", "corpus/batch_wave2.lyn", "crates/lyn/src/batch_xc.rs"]
+smoke = ["test", "corpus/batch_wave2.lyn"]
+note = "batch_xc F-XC-20"
+
+[[live]]
+id = "F-XC-21"
+paths = ["docs/BATCH.md", "corpus/batch_wave2.lyn", "crates/lyn/src/batch_xc.rs"]
+smoke = ["test", "corpus/batch_wave2.lyn"]
+note = "batch_xc F-XC-21"
+
+[[live]]
+id = "F-XC-22"
+paths = ["docs/BATCH.md", "corpus/batch_wave2.lyn", "crates/lyn/src/batch_xc.rs"]
+smoke = ["test", "corpus/batch_wave2.lyn"]
+note = "batch_xc F-XC-22"
+
+[[live]]
+id = "F-XC-23"
+paths = ["docs/BATCH.md", "corpus/batch_wave2.lyn", "crates/lyn/src/batch_xc.rs"]
+smoke = ["test", "corpus/batch_wave2.lyn"]
+note = "batch_xc F-XC-23"
+
+[[live]]
+id = "F-XC-24"
+paths = ["docs/BATCH.md", "corpus/batch_wave2.lyn", "crates/lyn/src/batch_xc.rs"]
+smoke = ["test", "corpus/batch_wave2.lyn"]
+note = "batch_xc F-XC-24"
+
+[[live]]
+id = "F-XC-25"
+paths = ["docs/BATCH.md", "corpus/batch_wave2.lyn", "crates/lyn/src/batch_xc.rs"]
+smoke = ["test", "corpus/batch_wave2.lyn"]
+note = "batch_xc F-XC-25"
+
+[[live]]
+id = "F-XC-26"
+paths = ["docs/BATCH.md", "corpus/batch_wave2.lyn", "crates/lyn/src/batch_xc.rs"]
+smoke = ["test", "corpus/batch_wave2.lyn"]
+note = "batch_xc F-XC-26"
+
+[[live]]
+id = "F-XC-27"
+paths = ["docs/BATCH.md", "corpus/batch_wave2.lyn", "crates/lyn/src/batch_xc.rs"]
+smoke = ["test", "corpus/batch_wave2.lyn"]
+note = "batch_xc F-XC-27"
+
+[[live]]
+id = "F-XC-28"
+paths = ["docs/BATCH.md", "corpus/batch_wave2.lyn", "crates/lyn/src/batch_xc.rs"]
+smoke = ["test", "corpus/batch_wave2.lyn"]
+note = "batch_xc F-XC-28"
+
+[[live]]
+id = "F-HF-12"
+paths = ["docs/BATCH.md", "corpus/batch_wave2.lyn", "crates/lyn/src/batch_xc.rs"]
+smoke = ["test", "corpus/batch_wave2.lyn"]
+note = "batch_xc F-HF-12"
+
+[[live]]
+id = "F-HF-13"
+paths = ["docs/BATCH.md", "corpus/batch_wave2.lyn", "crates/lyn/src/batch_xc.rs"]
+smoke = ["test", "corpus/batch_wave2.lyn"]
+note = "batch_xc F-HF-13"
+
+[[live]]
+id = "F-HF-17"
+paths = ["docs/BATCH.md", "corpus/batch_wave2.lyn", "crates/lyn/src/batch_xc.rs"]
+smoke = ["test", "corpus/batch_wave2.lyn"]
+note = "batch_xc F-HF-17"
+
+[[live]]
+id = "F-HF-18"
+paths = ["docs/BATCH.md", "corpus/batch_wave2.lyn", "crates/lyn/src/batch_xc.rs"]
+smoke = ["test", "corpus/batch_wave2.lyn"]
+note = "batch_xc F-HF-18"
+# --- Spectrum stretch / not live yet (WAVE_SPECTRUM_E2E.md) ---
+
+[[planned]]
+id = "F-TL-08"
+paths = ["docs/WAVE_SPECTRUM_E2E.md", "docs/FEATURES.md"]
+note = "lyn port AST ingest — stretch S1"
+
+[[planned]]
+id = "F-TL-09"
+paths = ["docs/WAVE_SPECTRUM_E2E.md", "docs/FEATURES.md"]
+note = "gradual foreign kit wrap — stretch S2"
+
+[[planned]]
+id = "F-TL-10"
+paths = ["docs/WAVE_SPECTRUM_E2E.md", "docs/FEATURES.md"]
+note = "lyn pkg skill manifests — stretch S5"
+
+[[planned]]
+id = "F-TL-11"
+paths = ["docs/WAVE_SPECTRUM_E2E.md", "docs/FEATURES.md"]
+note = "cross-lang equivalence — stretch S6"
+
+[[planned]]
+id = "F-TL-12"
+paths = ["docs/WAVE_SPECTRUM_E2E.md", "docs/FEATURES.md"]
+note = "lyn trace hybrid — stretch S7"
+
+[[planned]]
+id = "F-TL-13"
+paths = ["docs/WAVE_SPECTRUM_E2E.md", "docs/FEATURES.md"]
+note = "BNF/GBNF export — stretch S8"
+
+[[planned]]
+id = "F-TL-14"
+paths = ["docs/WAVE_SPECTRUM_E2E.md", "docs/FEATURES.md"]
+note = "FFI process/Wasm sandbox — stretch S4"
+
+[[planned]]
+id = "F-HF-25"
+paths = ["docs/WAVE_SPECTRUM_E2E.md", "docs/FEATURES.md"]
+note = "Boundary Guards EXTERNAL/TAINTED — stretch S3"
+
+[[planned]]
+id = "F-TL-15"
+paths = ["docs/WAVE_SPECTRUM_E2E.md", "docs/FEATURES.md"]
+note = "INTENT-only harness gate — stretch S9 / H9-H10"
+
+[[planned]]
+id = "F-TL-16"
+paths = ["docs/WAVE_SPECTRUM_E2E.md", "docs/FEATURES.md"]
+note = "Perf P1 codegen/AOT/LLVM — stretch S10"
+
+[[planned]]
+id = "F-TL-17"
+paths = ["docs/WAVE_SPECTRUM_E2E.md", "docs/FEATURES.md", "runtime/lyn_rt.c"]
+note = "Perf P2 hot runtime kernels — stretch S11"
+
+[[planned]]
+id = "F-TL-18"
+paths = ["docs/WAVE_SPECTRUM_E2E.md", "docs/FEATURES.md"]
+note = "Perf P3 IR cache / incremental check — stretch S12"
+
+[[planned]]
+id = "F-TL-19"
+paths = ["docs/WAVE_SPECTRUM_E2E.md", "docs/FEATURES.md"]
+note = "Perf P4 parallel compile — stretch S13"

@@ -554,24 +554,6 @@ pub fn studio_builtins() -> Vec<Builtin> {
             effects: &[Effect::Io],
         },
         Builtin {
-            name: "db_schema_diff",
-            params: &[Type::Str],
-            ret: Type::Str,
-            effects: &[Effect::Io],
-        },
-        Builtin {
-            name: "db_data_compare",
-            params: &[Type::Str],
-            ret: Type::Str,
-            effects: &[Effect::Io],
-        },
-        Builtin {
-            name: "db_schema_diff_ddl",
-            params: &[],
-            ret: Type::Str,
-            effects: &[Effect::Io],
-        },
-        Builtin {
             name: "db_sql",
             params: &[Type::Str],
             ret: Type::Str,

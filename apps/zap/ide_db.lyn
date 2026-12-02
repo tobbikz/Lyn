@@ -1,6 +1,10 @@
 m ide_db
 i engines
+i ide_db.compare
 .f health_ok()>S/io{db_health()}
+.f run_schema_diff(spec:S)>S{ide_db.compare.run_schema_diff(spec)}
+.f run_data_compare(spec:S)>S{ide_db.compare.run_data_compare(spec)}
+.f schema_diff_ddl_from_grid()>S{ide_db.compare.schema_diff_ddl_from_grid()}
 .f connect_label(slot:I)>S/io{engines.source_label(slot)}
 .f open_table(name:S)>S{str_concat("OPEN ",name)}
 .f ddl_users()>S{"CREATE TABLE users (id INT PRIMARY KEY, email TEXT, active INT);"}

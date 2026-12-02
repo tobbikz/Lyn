@@ -2,11 +2,13 @@
 
 Fuentes canónicas que estamos siguiendo para etapas y práctica.
 
-## Design referent (primary)
+## Design referents (primary)
 
 | Recurso | Por qué importa |
 |---------|-----------------|
 | **Bjarne Stroustrup** — *Design and Evolution of C++*, *The C++ Programming Language* | Compatibilidad, zero-overhead, “lo que no usas no lo pagas”, evolución cuidadosa. **Lyn language policy:** [DESIGN_STROUSTRUP.md](DESIGN_STROUSTRUP.md) |
+| **Grace Hopper** — compilers, machine-independent languages, domain-shaped programming | Verify-before-run, portable IR/backends, agent as author. **Policy:** [DESIGN_HOPPER_THOMPSON.md](DESIGN_HOPPER_THOMPSON.md) |
+| **Ken Thompson** — Unix, B/C, small composable tools | Thin CLI stages, kits that compose, simplicity. **Same policy doc:** [DESIGN_HOPPER_THOMPSON.md](DESIGN_HOPPER_THOMPSON.md) |
 
 ## Libros / cursos prácticos (toolchain)
 

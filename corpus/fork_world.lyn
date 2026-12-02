@@ -1,0 +1,26 @@
+m fork_world
+// F-HF-03 / F-NS-04 / F-WD-01 — CoW world fork over Mem store
+f main()>U/io{
+  root:=mem_put(1)
+  assert(world_depth()==0)
+  assert(mem_get(root)==1)
+  d:=fork_world()
+  assert(d==1)
+  assert(world_depth()==1)
+  // parent entries visible in fork
+  assert(mem_get(root)==1)
+  child:=mem_put(99)
+  assert(mem_get(child)==99)
+  abort_world()
+  assert(world_depth()==0)
+  // child put discarded
+  assert(mem_has(child)==false)
+  assert(mem_get(root)==1)
+  // commit keeps fork puts
+  fork_world()
+  kept:=mem_put(7)
+  commit_world()
+  assert(world_depth()==0)
+  assert(mem_get(kept)==7)
+  print(str_int(mem_get(kept)))
+}

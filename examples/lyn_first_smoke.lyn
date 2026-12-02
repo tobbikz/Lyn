@@ -1,0 +1,18 @@
+m lyn_first_smoke
+// Lyn-first probe — only live APIs. Evidence = CLI logs below.
+// Run: lyn test examples/lyn_first_smoke.lyn
+//      lyn check examples/lyn_first_smoke.lyn
+
+f add1(x:I)>I@pre{x>=0}@post{ret>x}@fuel{16}{
+  ^x+1
+}
+
+f main()>U/io{
+  assert(add1(0)==1)
+  assert(add1(41)==42)
+  t:=tensor([10,20,30])
+  assert(tensor_rank(t)==1)
+  assert(tensor_get(t,1)==20)
+  print("lyn_first_ok")
+  print(str_int(add1(41)))
+}

@@ -491,6 +491,10 @@ fn rewrite_expr(
             }
         }
         Expr::Ascribe { expr, .. } => rewrite_expr(expr, prefix, local_fns, local_types),
-        Expr::Str { .. } | Expr::Int { .. } | Expr::Float { .. } | Expr::Bool { .. } => {}
+        Expr::Str { .. }
+        | Expr::Int { .. }
+        | Expr::Float { .. }
+        | Expr::Bool { .. }
+        | Expr::MemLit { .. } => {}
     }
 }

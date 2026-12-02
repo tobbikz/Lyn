@@ -1,0 +1,15 @@
+m stagnation
+// F-PH-10 — repeated signal streak
+f main()>U/io{
+  stagnation_limit(3)
+  assert(stagnation_limit_get()==3)
+  assert(stagnation_observe("a"))
+  assert(stagnation_streak()==1)
+  assert(stagnation_observe("a"))
+  assert(stagnation_streak()==2)
+  assert(stagnation_observe("b"))
+  assert(stagnation_streak()==1)
+  stagnation_clear()
+  assert(stagnation_streak()==0)
+  print("stag-ok")
+}

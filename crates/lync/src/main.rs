@@ -38,6 +38,66 @@ fn main() -> ExitCode {
         };
     }
 
+    // F-TL-03: `lyn test` / `lyn --test` [dir|file] [--parity]
+    if matches!(
+        args.first().map(String::as_str),
+        Some("test" | "--test")
+    ) {
+        args.remove(0);
+        let mut parity = false;
+        let mut target: Option<PathBuf> = None;
+        for a in args.drain(..) {
+            if a == "--parity" {
+                parity = true;
+            } else if a.starts_with('-') {
+                eprintln!("unknown test flag: {a}");
+                usage();
+                return ExitCode::FAILURE;
+            } else {
+                target = Some(PathBuf::from(a));
+            }
+        }
+        let root = target.unwrap_or_else(|| PathBuf::from("corpus"));
+        return run_tests(&root, parity);
+    }
+
+    // F-TL-07: `lyn audit` — verify live feature evidence
+    if matches!(
+        args.first().map(String::as_str),
+        Some("audit" | "--audit")
+    ) {
+        return run_audit();
+    }
+
+    // F-TL-04: `lyn repl` / `lyn --repl` [--eval <code>]
+    if matches!(
+        args.first().map(String::as_str),
+        Some("repl" | "--repl")
+    ) {
+        args.remove(0);
+        let mut eval_once: Option<String> = None;
+        let mut i = 0;
+        while i < args.len() {
+            if args[i] == "--eval" {
+                let Some(code) = args.get(i + 1).cloned() else {
+                    eprintln!("repl --eval requires a code string");
+                    return ExitCode::FAILURE;
+                };
+                eval_once = Some(code);
+                i += 2;
+            } else if args[i].starts_with('-') {
+                eprintln!("unknown repl flag: {}", args[i]);
+                usage();
+                return ExitCode::FAILURE;
+            } else {
+                eprintln!("unexpected repl arg: {}", args[i]);
+                usage();
+                return ExitCode::FAILURE;
+            }
+        }
+        return run_repl(eval_once);
+    }
+
     let mode = match args.first().map(String::as_str) {
         Some("--ir") => {
             args.remove(0);
@@ -414,6 +474,419 @@ fn main() -> ExitCode {
     }
 }
 
+/// F-TL-07 — audit live feature claims against `docs/features_audit.toml`.
+fn run_audit() -> ExitCode {
+    #[derive(serde::Deserialize)]
+    struct AuditFile {
+        live: Vec<AuditEntry>,
+    }
+    #[derive(serde::Deserialize)]
+    struct AuditEntry {
+        id: String,
+        #[serde(default)]
+        paths: Vec<String>,
+        #[serde(default)]
+        smoke: Vec<String>,
+        #[serde(default)]
+        note: String,
+    }
+
+    let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let root = manifest
+        .parent()
+        .and_then(|p| p.parent())
+        .map(|p| p.to_path_buf())
+        .unwrap_or_else(|| PathBuf::from("."));
+    let audit_path = root.join("docs/features_audit.toml");
+    let features_path = root.join("docs/FEATURES.md");
+
+    let raw = match fs::read_to_string(&audit_path) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("cannot read {}: {e}", audit_path.display());
+            return ExitCode::FAILURE;
+        }
+    };
+    let file: AuditFile = match toml::from_str(&raw) {
+        Ok(f) => f,
+        Err(e) => {
+            eprintln!("audit toml: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+
+    let features_md = fs::read_to_string(&features_path).unwrap_or_default();
+    let mut failed = 0usize;
+    let mut passed = 0usize;
+
+    for ent in &file.live {
+        let mut ok = true;
+        for p in &ent.paths {
+            let full = root.join(p);
+            if !full.exists() {
+                println!("FAIL {}  missing path {}", ent.id, p);
+                ok = false;
+            }
+        }
+        // FEATURES.md should mention the id as live (best-effort).
+        if !features_md.is_empty() {
+            let needle = format!("**{}**", ent.id);
+            if !features_md.contains(&needle) {
+                println!("FAIL {}  not found in FEATURES.md", ent.id);
+                ok = false;
+            } else if let Some(idx) = features_md.find(&needle) {
+                // Status cell in the feature table: `| `live` |`
+                let window = &features_md[idx..features_md.len().min(idx + 160)];
+                if !window.contains("| `live`") {
+                    println!("FAIL {}  FEATURES.md row not marked `| `live` |`", ent.id);
+                    ok = false;
+                }
+            }
+        }
+        if !ent.smoke.is_empty() {
+            // Smoke is documented; path existence is the gate. Running nested cargo is too heavy.
+            // Optional: only note.
+            let _ = &ent.note;
+        }
+        if ok {
+            println!("ok   {}  {}", ent.id, ent.note);
+            passed += 1;
+        } else {
+            failed += 1;
+        }
+    }
+
+    // Drift: FEATURES.md `live` ids missing from audit file.
+    for line in features_md.lines() {
+        if !line.contains("| `live`") && !line.contains("| **F-") {
+            continue;
+        }
+        if let Some(id) = line.split("**").nth(1) {
+            if id.starts_with("F-") && line.contains("`live`") {
+                if !file.live.iter().any(|e| e.id == id) {
+                    println!("FAIL {id}  live in FEATURES.md but missing from features_audit.toml");
+                    failed += 1;
+                }
+            }
+        }
+    }
+
+    println!("{passed} live ok, {failed} failed (audit)");
+    if failed == 0 {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+/// F-TL-04 — interactive REPL, or one-shot via `--eval`.
+fn run_repl(eval_once: Option<String>) -> ExitCode {
+    if let Some(code) = eval_once {
+        return repl_exec_chunk(&mut String::new(), &code, true);
+    }
+
+    eprintln!("Lyn REPL (F-TL-04) — :help  :quit  :clear  :defs");
+    let mut defs = String::new();
+    let mut pending = String::new();
+    let stdin = io::stdin();
+    loop {
+        let prompt = if pending.is_empty() { "lyn> " } else { "...> " };
+        eprint!("{prompt}");
+        let _ = io::stderr().flush();
+        let mut line = String::new();
+        match stdin.read_line(&mut line) {
+            Ok(0) => {
+                eprintln!();
+                break;
+            }
+            Ok(_) => {}
+            Err(e) => {
+                eprintln!("repl read: {e}");
+                return ExitCode::FAILURE;
+            }
+        }
+        let trimmed = line.trim_end_matches(['\r', '\n']);
+        if pending.is_empty() {
+            let t = trimmed.trim();
+            if t.is_empty() {
+                continue;
+            }
+            if t == ":q" || t == ":quit" || t == ":exit" {
+                break;
+            }
+            if t == ":help" {
+                eprintln!("  :quit / :q     leave");
+                eprintln!("  :clear        drop session defs");
+                eprintln!("  :defs         show accumulated items");
+                eprintln!("  statements → wrapped in main ! io,fs,async");
+                eprintln!("  .f / fn / record → accumulate defs");
+                eprintln!("  full module (m …) → run as-is");
+                continue;
+            }
+            if t == ":clear" {
+                defs.clear();
+                eprintln!("(defs cleared)");
+                continue;
+            }
+            if t == ":defs" {
+                if defs.is_empty() {
+                    eprintln!("(no defs)");
+                } else {
+                    print!("{defs}");
+                    let _ = io::stdout().flush();
+                }
+                continue;
+            }
+        }
+
+        if !pending.is_empty() {
+            pending.push('\n');
+        }
+        pending.push_str(trimmed);
+
+        if !repl_balanced(&pending) {
+            continue;
+        }
+
+        let chunk = std::mem::take(&mut pending);
+        let _ = repl_exec_chunk(&mut defs, &chunk, false);
+    }
+    ExitCode::SUCCESS
+}
+
+fn repl_balanced(s: &str) -> bool {
+    let mut depth = 0i32;
+    let mut in_str = false;
+    let mut chars = s.chars().peekable();
+    while let Some(c) = chars.next() {
+        if in_str {
+            if c == '\\' {
+                let _ = chars.next();
+            } else if c == '"' {
+                in_str = false;
+            }
+            continue;
+        }
+        match c {
+            '"' => in_str = true,
+            '{' | '(' | '[' => depth += 1,
+            '}' | ')' | ']' => depth -= 1,
+            _ => {}
+        }
+    }
+    depth <= 0
+}
+
+fn repl_is_full_module(src: &str) -> bool {
+    let t = src.trim_start();
+    t.starts_with("m ") || t.starts_with("m\t") || t.starts_with("module ")
+}
+
+fn repl_is_def_item(src: &str) -> bool {
+    let t = src.trim_start();
+    t.starts_with(".f ")
+        || t.starts_with(".f\t")
+        || t.starts_with("f ")
+        || t.starts_with("fn ")
+        || t.starts_with(".r ")
+        || t.starts_with("record ")
+        || t.starts_with(".e ")
+        || t.starts_with("enum ")
+        || t.starts_with("i ")
+        || t.starts_with("import ")
+}
+
+fn repl_wrap(defs: &str, body: &str) -> String {
+    let mut out = String::from("m repl\n");
+    out.push_str(defs);
+    if !defs.is_empty() && !defs.ends_with('\n') {
+        out.push('\n');
+    }
+    out.push_str("f main()>U/io,fs,async,stats,ml,quantum,rea{\n");
+    out.push_str(body);
+    if !body.ends_with('\n') {
+        out.push('\n');
+    }
+    out.push_str("}\n");
+    out
+}
+
+fn repl_exec_chunk(defs: &mut String, chunk: &str, fail_hard: bool) -> ExitCode {
+    let src = chunk.trim();
+    if src.is_empty() {
+        return ExitCode::SUCCESS;
+    }
+
+    if repl_is_full_module(src) {
+        return repl_run_source(src, fail_hard);
+    }
+
+    if repl_is_def_item(src) {
+        if !defs.is_empty() && !defs.ends_with('\n') {
+            defs.push('\n');
+        }
+        defs.push_str(src);
+        defs.push('\n');
+        // Validate defs still check by wrapping empty body.
+        let probe = repl_wrap(defs, "");
+        match lyn::check_source(&probe) {
+            Ok(_) => {
+                eprintln!("(def ok)");
+                ExitCode::SUCCESS
+            }
+            Err(e) => {
+                // roll back this chunk
+                let rollback_len = src.len() + 1;
+                if defs.len() >= rollback_len {
+                    defs.truncate(defs.len() - rollback_len);
+                }
+                eprintln!("{}", e.to_json());
+                eprintln!("{e}");
+                if fail_hard {
+                    ExitCode::FAILURE
+                } else {
+                    ExitCode::SUCCESS
+                }
+            }
+        }
+    } else {
+        let wrapped = repl_wrap(defs, src);
+        repl_run_source(&wrapped, fail_hard)
+    }
+}
+
+fn repl_run_source(source: &str, fail_hard: bool) -> ExitCode {
+    match lyn::check_source(source) {
+        Ok(_) => {}
+        Err(e) => {
+            eprintln!("{}", e.to_json());
+            eprintln!("{e}");
+            return if fail_hard {
+                ExitCode::FAILURE
+            } else {
+                ExitCode::SUCCESS
+            };
+        }
+    }
+    let mut out = Vec::new();
+    match lyn::run_source(source, &mut out) {
+        Ok(v) => {
+            let printed = String::from_utf8_lossy(&out);
+            print!("{printed}");
+            let _ = io::stdout().flush();
+            if printed.is_empty() && !matches!(v, lyn::Value::Unit) {
+                println!("{v}");
+            }
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("{}", e.to_json());
+            eprintln!("{e}");
+            if fail_hard {
+                ExitCode::FAILURE
+            } else {
+                ExitCode::SUCCESS
+            }
+        }
+    }
+}
+
+/// F-TL-03 — run `.lyn` files under `root` (file or directory): check + eval (+ optional vm parity).
+fn run_tests(root: &std::path::Path, parity: bool) -> ExitCode {
+    let mut files: Vec<PathBuf> = Vec::new();
+    if root.is_file() {
+        files.push(root.to_path_buf());
+    } else if root.is_dir() {
+        let Ok(rd) = fs::read_dir(root) else {
+            eprintln!("cannot read test root {}", root.display());
+            return ExitCode::FAILURE;
+        };
+        for ent in rd.flatten() {
+            let p = ent.path();
+            if p.extension().and_then(|e| e.to_str()) == Some("lyn") {
+                files.push(p);
+            }
+        }
+        files.sort();
+    } else {
+        eprintln!("test root not found: {}", root.display());
+        return ExitCode::FAILURE;
+    }
+
+    if files.is_empty() {
+        eprintln!("no .lyn tests under {}", root.display());
+        return ExitCode::FAILURE;
+    }
+
+    let mut failed = 0usize;
+    let mut passed = 0usize;
+    for path in &files {
+        let label = path.display().to_string();
+        let source = match fs::read_to_string(path) {
+            Ok(s) => s,
+            Err(e) => {
+                println!("FAIL {label}  (read: {e})");
+                failed += 1;
+                continue;
+            }
+        };
+        let check = if uses_imports(&source) {
+            lyn::check_path(path)
+        } else {
+            lyn::check_source(&source)
+        };
+        if let Err(e) = check {
+            println!("FAIL {label}  check: {e}");
+            failed += 1;
+            continue;
+        }
+
+        let mut eval_out = Vec::new();
+        let eval_res = if uses_imports(&source) {
+            lyn::run_path(path, &mut eval_out)
+        } else {
+            lyn::run_source(&source, &mut eval_out)
+        };
+        if let Err(e) = eval_res {
+            println!("FAIL {label}  eval: {e}");
+            failed += 1;
+            continue;
+        }
+
+        if parity {
+            let mut vm_out = Vec::new();
+            let vm_res = if uses_imports(&source) {
+                lyn::run_vm_path(path, &mut vm_out)
+            } else {
+                lyn::run_vm_source(&source, &mut vm_out)
+            };
+            match vm_res {
+                Err(e) => {
+                    println!("FAIL {label}  vm: {e}");
+                    failed += 1;
+                    continue;
+                }
+                Ok(_) if eval_out != vm_out => {
+                    println!("FAIL {label}  eval≢vm stdout");
+                    failed += 1;
+                    continue;
+                }
+                Ok(_) => {}
+            }
+        }
+
+        println!("ok   {label}");
+        passed += 1;
+    }
+
+    println!("{passed} passed, {failed} failed ({})", root.display());
+    if failed == 0 {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
 enum Mode {
     Vendor,
     Registry,
@@ -445,6 +918,9 @@ fn usage() {
     eprintln!();
     eprintln!("  {bin} <file.lyn>              # run (default)");
     eprintln!("  {bin} --check <file.lyn>      # typecheck");
+    eprintln!("  {bin} test [dir|file] [--parity]  # F-TL-03 corpus runner (default: corpus/)");
+    eprintln!("  {bin} repl [--eval <code>]    # F-TL-04 interactive (or one-shot --eval)");
+    eprintln!("  {bin} audit                   # F-TL-07 verify FEATURES live evidence");
     eprintln!("  {bin} --parse <file.lyn>      # parse only");
     eprintln!("  {bin} --run|--vm|--native <file.lyn>");
     eprintln!(

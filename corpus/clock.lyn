@@ -1,0 +1,16 @@
+m clock
+// F-PH-03 — Lamport clock tick / merge / happens_before
+f main()>U/io{
+  assert(clock_now()==0)
+  t1:=clock_tick()
+  assert(t1==1)
+  t2:=clock_tick()
+  assert(t2==2)
+  assert(happens_before(t1,t2))
+  assert(happens_before(t2,t1)==false)
+  m:=clock_merge(10)
+  assert(m==11)
+  assert(clock_now()==11)
+  assert(happens_before(t2,m))
+  print(str_int(m))
+}

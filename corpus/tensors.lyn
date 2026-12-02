@@ -1,0 +1,30 @@
+m tensors
+// F-ML-01 dynamic Ten[T] + F-ML-02 dtypes / static Ten[T;dims]
+f keep2x3(x:Ten[I;2,3])>Ten[I;2,3]{^x}
+f keep_f32(x:Ten[F32;2])>Ten[F32;2]{^x}
+f main()>U/io{
+  t:=tensor([1,2,3,4])
+  assert(tensor_rank(t)==1)
+  assert(tensor_numel(t)==4)
+  assert(get(tensor_shape(t),0)==4)
+  assert(tensor_get(t,2)==3)
+  u:=tensor_reshape(t,[2,2])
+  assert(tensor_rank(u)==2)
+  assert(tensor_get(u,2)==3)
+  v:=tensor_add(t,tensor([10,20,30,40]))
+  assert(tensor_get(v,0)==11)
+  print(str_int(tensor_get(v,3)))
+  // static shape ascription + fn param (F-ML-02)
+  s:=(tensor_reshape(tensor([1,2,3,4,5,6]),[2,3]):Ten[I;2,3])
+  assert(tensor_rank(keep2x3(s))==2)
+  assert(tensor_numel(s)==6)
+  // dtype aliases (CPU sim still Float/Int storage)
+  f32v:=(tensor([1.0,2.0]):Ten[F32;2])
+  assert(tensor_numel(keep_f32(f32v))==2)
+  _i8:=(tensor([1,2]):Ten[I8])
+  _i4:=(tensor([0,1]):Ten[I4])
+  _f16:=(tensor([1.0]):Ten[F16])
+  _bf:=(tensor([1.0]):Ten[BF16])
+  assert(tensor_numel(_i8)==2)
+  assert(tensor_numel(_f16)==1)
+}

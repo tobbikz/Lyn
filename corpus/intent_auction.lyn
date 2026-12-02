@@ -1,0 +1,31 @@
+m intent_auction
+// F-PH-06 — route Intent to best capability offer
+f main()>U/io{
+  intent_clear_offers()
+  assert(intent_offers_len()==0)
+  intent_offer("math.verify",0.70,40)
+  intent_offer("math.verify",0.95,20)
+  intent_offer("math.verify",0.99,100)
+  intent_offer("other.job",0.90,10)
+  assert(intent_offers_len()==4)
+  m:=intent("math.verify",0.5,"I","[1,2,3]",64)
+  // 0.99 needs fuel 100 > 64 → skipped; winner = 0.95 @ fuel 20
+  r:=intent_route(m)
+  #r{
+    Some(w)>{
+      assert(w.kind=="math.verify")
+      assert(w.confidence==0.95)
+      assert(w.fuel==20)
+      assert(w.reply=="I")
+      print(str_float(w.confidence))
+    }
+    None>{
+      assert(false)
+    }
+  }
+  // no matching kind / budget
+  intent_clear_offers()
+  intent_offer("math.verify",0.9,200)
+  miss:=intent_route(intent("math.verify",0.5,"I","x",10))
+  #miss{Some(_)>assert(false) None>print("none")}
+}
