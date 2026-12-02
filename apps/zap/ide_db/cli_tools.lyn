@@ -1,0 +1,11 @@
+m ide_db_cli_tools
+.f resolve_tool(name:S)>S{
+  ?(name=="pg_dump"){"/usr/bin/pg_dump"}
+  ?(name=="psql"){"/usr/bin/psql"}
+  ?(name=="mysqldump"){"/usr/bin/mysqldump"}
+  ?(name=="mysql"){"/usr/bin/mysql"}
+  ""
+}
+.f which_on_path(tool:S)>S{resolve_tool(tool)}
+.f missing_tool_hint(tool:S)>S{str_concat("Install `",str_concat(tool,"` or set database.tool_paths in config.toml"))}
+.f known_tools()>L[S]{["pg_dump","pg_restore","psql","mysqldump","mysql","mongodump","redis-cli"]}

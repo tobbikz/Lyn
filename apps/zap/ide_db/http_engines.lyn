@@ -1,0 +1,9 @@
+m ide_db_http_engines
+.f connect_http(driver:S,host:S)>S{str_concat(str_concat("http:",driver),str_concat("@",host))}
+.f ping_http(conn:S)>S{str_concat("http:ping ok ",conn)}
+.f exec_http(conn:S,sql:S)>S{str_concat(str_concat("http:exec ",conn),str_concat(" sql_len=",str_int(str_len(sql))))}
+.f elasticsearch_indices(source_id:S)>L[S]{[str_concat(source_id,"/logs-*"),str_concat(source_id,"/metrics")]}
+.f trino_catalogs(source_id:S)>L[S]{[str_concat(source_id,"/hive"),str_concat(source_id,"/tpch")]}
+.f trino_schemas(catalog:S)>L[S]{[str_concat(catalog,"/default"),str_concat(catalog,"/analytics")]}
+.f trino_tables(schema:S)>L[S]{[str_concat(schema,"/orders"),str_concat(schema,"/users")]}
+.f demo_drivers()>L[S]{["elasticsearch","trino","presto","clickhouse-http"]}

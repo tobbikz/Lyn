@@ -1,0 +1,15 @@
+m enum_methods
+e Shape{Circle(I) Rect(I,I) Dot}
+r Point{x:I y:I}
+f Shape.tag(self:Self)>I{#self{Circle(_)>1 Rect(_,_)>2 Dot>3}}
+f Point.sum(self:Self)>I{(self.x+self.y)}
+f main()>U/io{
+  c:=Circle(5)
+  print(str_int(c.tag()))
+  r:=Rect(2,3)
+  print(str_int(r.tag()))
+  d:=Dot()
+  print(str_int(d.tag()))
+  p:=Point{x:4,y:6}
+  print(str_int(p.sum()))
+}

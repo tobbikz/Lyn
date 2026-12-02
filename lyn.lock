@@ -1,0 +1,11 @@
+version = 1
+
+[packages.demo_math]
+version = "0.1.0"
+source = "path:deps/demo_math"
+path = "deps/demo_math-0.1.0"
+
+[packages.greet]
+version = "0.1.0"
+source = "version:0.1.0"
+path = "deps/greet-0.1.0"

@@ -1,0 +1,19 @@
+module data
+
+import math
+
+record Point {
+  x: Int
+  y: Int
+}
+
+fn main() -> Unit ! io {
+  let p = Point { x: 2, y: 3 }
+  let sum = math.add(p.x, p.y)
+  let xs = [1, 2, 3]
+  let ys = push(xs, 4)
+  assert(len(ys) == 4)
+  assert(get(ys, 0) == 1)
+  assert(sum == 5)
+  print(str_int(math.double(sum)))
+}

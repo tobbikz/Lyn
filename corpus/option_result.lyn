@@ -1,0 +1,12 @@
+m option_result
+r Point{x:I y:I}
+f main()>U/io{
+  a:=Some(3)
+  #a{Some(n)>print(str_int(n)) None>print("none")}
+  b:=None[I]()
+  #b{Some(n)>print(str_int(n)) None>print("empty")}
+  r:=Ok(9)
+  #r{Ok(v)>print(str_int(v)) Err(e)>print(e)}
+  p:=Point{x:1,y:2}
+  #p{Point{x:1,y:yy}>print(str_int(yy)) _>print("other")}
+}

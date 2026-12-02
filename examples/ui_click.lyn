@@ -1,0 +1,13 @@
+module ui_click
+
+fn handle_go() -> Unit ! io {
+  print("clicked")
+}
+
+fn main() -> Unit ! io {
+  page_title("Lyn click")
+  heading("Interactive")
+  button("Go")
+  on_click("handle_go")
+  text("Press Go")
+}

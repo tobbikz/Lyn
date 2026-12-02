@@ -1,0 +1,34 @@
+m ide_git
+.f status_modified()>I{0}
+.f status_added()>I{1}
+.f status_deleted()>I{2}
+.f status_renamed()>I{3}
+.f status_untracked()>I{4}
+.f status_conflict()>I{5}
+.f status_staged()>I{6}
+.f status_label(s:I)>S{
+  ?(s==0){"M"}
+  ?(s==1){"A"}
+  ?(s==2){"D"}
+  ?(s==3){"R"}
+  ?(s==4){"?"}
+  ?(s==5){"U"}
+  ?(s==6){"S"}
+  "?"
+}
+.f discover(cwd:S)>S{str_concat("git:root ",cwd)}
+.f branch()>S{"main"}
+.f remote_url()>S{"https://gitlab.example/zap.git"}
+.f remote_kind()>S{"gitlab"}
+.f files_demo()>L[S]{["M  src/main.rs","?  notes.txt","A  README.md"]}
+.f selected()>I{0}
+.f branches_demo()>L[S]{["main","feat/studio","fix/results"]}
+.f diff_demo()>S{"diff --git a/src/main.rs b/src/main.rs\n-old\n+new"}
+.f refresh()>S{"git:refresh ok"}
+.f stage_selected()>S{"git:stage"}
+.f unstage_selected()>S{"git:unstage"}
+.f commit(message:S)>S{str_concat("git:commit ",message)}
+.f push()>S{"git:push ok"}
+.f pull()>S{"git:pull ok"}
+.f checkout(branch:S)>S{str_concat("git:checkout ",branch)}
+.f blame(path:S)>S{str_concat("git:blame ",path)}

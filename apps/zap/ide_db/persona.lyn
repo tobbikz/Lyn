@@ -1,0 +1,14 @@
+m ide_db_persona
+.f audit_log_path()>S{"~/.local/share/zap/audit.jsonl"}
+.f audit_append(source:S,driver:S,sql:S)>S{str_concat(str_concat(source,"/"),str_concat(driver,str_concat(" ",sql)))}
+.f is_destructive_ddl(sql:S)>B{?(str_len(sql)==0){false}:{false}}
+.f mask_pii_cell(s:S)>S{?(str_len(s)==0){""}:{"***"}}
+.f quality_strip_demo()>S{"null 2% · distinct 98 · min 1 · max 99"}
+.f recipe_gallery()>L[S]{["rowcount fan-out","EXPLAIN cost","PII mask sample"]}
+.f onboarding_tips()>S{"Tip: Alt-L cycles SELECT limit · f fullscreen results · ? Studio help"}
+.f studio_help_personas()>S{"Personas: DBA · SRE · Analytics eng — recipes + audit + deep links"}
+.f naming_hint(driver:S,logical:S)>S{str_concat(driver,str_concat(":",logical))}
+.f dbt_command(project:S,sub:S)>S{str_concat(str_concat("dbt ",sub),str_concat(" --project-dir ",project))}
+.f bi_deep_link(schema:S,table:S)>S{str_concat(str_concat("bi://explore/",schema),str_concat("/",table))}
+.f explain_cost_hint(explain_text:S)>S{?(str_len(explain_text)==0){"no plan"}:{"cost: demo medium"}}
+.f fanout_rowcount_assert(ok:B)>S{?ok{"fanout: all match"}:{"fanout: mismatch"}}
