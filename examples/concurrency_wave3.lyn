@@ -1,0 +1,49 @@
+module concurrency_wave3
+
+fn main() -> Unit ! io, async {
+  let t = spawn sleep_ms(10)
+  join(t)
+  print("joined")
+
+  let t2 = spawn sleep_ms(5)
+  let r = timeout_ms(t2, 1000)
+  match r {
+    Ok(_) => { print("ok") }
+    Err(e) => { print(e) }
+  }
+
+  let t3 = spawn sleep_ms(200)
+  let r2 = timeout_ms(t3, 1)
+  match r2 {
+    Ok(_) => { print("fast") }
+    Err(_) => { print("timeout") }
+  }
+
+  let a = spawn sleep_ms(5)
+  let b = spawn sleep_ms(5)
+  let xs = join_all([a, b])
+  print(str_int(len(xs)))
+
+  let c = chan_new[Int]()
+  chan_send(c, 42)
+  print(str_int(chan_recv(c)))
+
+  let d = chan_new[Int]()
+  match chan_try_recv(d) {
+    Some(_) => { print("has") }
+    None => { print("empty") }
+  }
+  chan_send(d, 7)
+  match select_ms(50, d) {
+    Some(v) => { print(str_int(v)) }
+    None => { print("none") }
+  }
+
+  let c0 = chan_new[Int]()
+  let c1 = chan_new[Int]()
+  chan_send(c1, 9)
+  match select2_ms(50, c0, c1) {
+    Some(pair) => { print(json_stringify(pair)) }
+    None => { print("sel2none") }
+  }
+}

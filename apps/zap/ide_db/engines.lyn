@@ -1,0 +1,18 @@
+m ide_db_engines
+.f driver_count()>I{12}
+.f driver_name(i:I)>S{#i{0>"postgres" 1>"mysql" 2>"mssql" 3>"sqlite" 4>"duckdb" 5>"clickhouse" 6>"redis" 7>"mongo" 8>"snowflake" 9>"bigquery" 10>"elasticsearch" 11>"trino" _>"postgres"}}
+.f source_label(slot:I)>S{#slot{0>"local/pg  (Postgres)" 1>"staging/mysql" 2>"analytics/ch" _>"unknown"}}
+.f source_driver(slot:I)>I{#slot{0>0 1>1 2>5 _>0}}
+.f table_count()>I{3}
+.f table_name(i:I)>S{#i{0>"users" 1>"orders" 2>"products" _>"users"}}
+.f column_count()>I{3}
+.f column_line(i:I)>S{#i{0>"id Int PK" 1>"email Str" 2>"active Int" _>"?"}}
+.f default_sql()>S{"SELECT id, email FROM users WHERE active = 1 ORDER BY id"}
+.f result_meta(lim:I,compact:I,page:I)>S{
+  dens:="comfortable"
+  ?(compact==1){dens="compact"}
+  str_concat(str_concat(str_concat("100x2 · ",dens),str_concat(" · 12 ms · table · PK · page ",str_int(page))),str_concat(" · lim ",str_int(lim)))
+}
+.f result_row(i:I)>S{#i{0>"  1 | ada@lyn.dev" 1>"  2 | bob@zap.local" 2>"  3 | cy@studio.test" _>"  ? | ?"}}
+.f explain_text()>S{"Seq Scan on users  (cost=0.00..1.05 rows=3) Filter: (active = 1)"}
+.f run_select(_sql:S)>S{"ok"}

@@ -1,0 +1,10 @@
+m ide_db_snippets
+.f snippets_dir()>S{"~/.config/zap/snippets"}
+.f list_snippets()>L[S]{["select_star → SELECT * FROM {table} LIMIT 50","explain → EXPLAIN ANALYZE {sql}"]}
+.f ensure_example_snippet()>S{"snippets:example ensured"}
+.f snippet_count()>I{2}
+.f expand(name:S)>S{
+  ?(name=="select_star"){"SELECT * FROM {table} LIMIT 50"}
+  ?(name=="explain"){"EXPLAIN ANALYZE {sql}"}
+  ""
+}

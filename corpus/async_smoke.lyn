@@ -1,0 +1,5 @@
+m async_smoke
+f main()>U/io,async{
+  sleep_ms(1)
+  print("awake")
+}

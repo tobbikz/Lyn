@@ -1,0 +1,15 @@
+m ide_db_alt_engines
+.f connect_duckdb(path:S)>S{str_concat("duckdb:",path)}
+.f connect_redis(host:S)>S{str_concat("redis:",host)}
+.f connect_mongo(uri:S)>S{str_concat("mongo:",uri)}
+.f snowflake_configured()>B{false}
+.f bigquery_configured()>B{false}
+.f cloud_not_configured_message(driver:S)>S{str_concat(driver," not configured — set OAuth / key in Studio")}
+.f parse_redis_args(line:S)>L[S]{?(str_len(line)==0){["(empty)"]}:{["GET","demo-key"]}}
+.f is_mongo_read_only(line:S)>B{?(str_len(line)==0){true}:{true}}
+.f is_es_read_only(line:S)>B{true}
+.f is_redis_read_only(line:S)>B{true}
+.f duckdb_tables(source_id:S)>L[S]{[str_concat(source_id,"/main.t"),str_concat(source_id,"/main.events")]}
+.f redis_key_nodes(source_id:S)>L[S]{[str_concat(source_id,"/user:*"),str_concat(source_id,"/session:*")]}
+.f mongo_databases(source_id:S)>L[S]{[str_concat(source_id,"/admin"),str_concat(source_id,"/app")]}
+.f exec_demo(engine:S,line:S)>S{str_concat(str_concat(engine,":exec "),line)}

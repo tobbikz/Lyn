@@ -1,0 +1,9 @@
+module quantum
+
+fn main() -> Unit ! io, quantum {
+  let q = qalloc()
+  x(q)
+  let bit = measure(q)
+  assert(bit == 1)
+  print("quantum ok")
+}

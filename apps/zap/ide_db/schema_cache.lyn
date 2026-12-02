@@ -1,0 +1,7 @@
+m ide_db_schema_cache
+.f sql_identifier_prefix(line:S,col:I)>S{?(col<=0){""}:{?(str_len(line)==0){""}:{"use"}}}
+.f expecting_relation(line:S,col:I)>B{?(col<0){false}:{?(str_len(line)==0){false}:{true}}}
+.f completion_items_demo()>L[S]{["users","orders","products","public"]}
+.f cache_size()>I{4}
+.f refresh(source_id:S)>S{str_concat("schema-cache:refresh ",source_id)}
+.f lookup(prefix:S)>L[S]{?(str_len(prefix)==0){completion_items_demo()}:{[str_concat(prefix,"rs"),str_concat(prefix,"ers")]}}

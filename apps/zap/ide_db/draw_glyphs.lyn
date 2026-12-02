@@ -1,0 +1,18 @@
+m ide_db_draw_glyphs
+.f rich_blocks()>B{true}
+.f set_rich_blocks(on:B)>B{on}
+.f bar()>S{"█"}
+.f shade()>S{"░"}
+.f spark_floor()>S{"▁"}
+.f pie_wedge()>S{"◔"}
+.f spark()>L[S]{["▁","▂","▃","▄","▅","▆","▇","█"]}
+.f spark_at(t:I)>S{
+  ?(t<12){"▁"}
+  ?(t<25){"▂"}
+  ?(t<37){"▃"}
+  ?(t<50){"▄"}
+  ?(t<62){"▅"}
+  ?(t<75){"▆"}
+  ?(t<87){"▇"}
+  "█"
+}

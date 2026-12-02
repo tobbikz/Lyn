@@ -1,0 +1,11 @@
+m packs_time_rng
+/// Offline time + RNG pack smoke (no network).
+f main()>U/io,async{
+  random_seed(42)
+  a:=random_int(0,10)
+  b:=random_int(0,10)
+  t:=now_ms()
+  print(str_int(a))
+  print(str_int(b))
+  ?(t>=0){print("1")}:{print("0")}
+}

@@ -1,0 +1,5 @@
+m ide_db_er_canvas
+.f render_er_canvas(focus:S)>S{?(str_len(focus)==0){"+--------+     +--------+\n| users  |---->| orders |\n+--------+"}:{str_concat("ER focus: ",focus)}}
+.f demo_edges()>L[S]{["users.id → orders.user_id","orders.id → items.order_id"]}
+.f canvas_width()>I{64}
+.f canvas_height()>I{16}

@@ -1,0 +1,9 @@
+module rea_probe
+
+fn main() -> Unit ! io, rea {
+  if rea_available() {
+    print("rea:yes")
+  } else {
+    print("rea:no")
+  }
+}

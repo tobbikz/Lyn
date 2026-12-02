@@ -1,0 +1,12 @@
+module tui
+
+/// Thin helpers over `! tui` builtins.
+pub fn open_default() -> Unit ! tui {
+  tui_open(80, 24)
+}
+
+pub fn banner(msg: Str) -> Unit ! tui {
+  tui_clear()
+  tui_put(0, 0, msg)
+  tui_present()
+}

@@ -1,0 +1,7 @@
+module dep_user
+
+import demo_math
+
+fn main() -> Unit ! io {
+  print(str_int(demo_math.add(20, 22)))
+}

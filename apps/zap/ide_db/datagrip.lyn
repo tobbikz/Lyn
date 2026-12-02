@@ -1,0 +1,5 @@
+m ide_db_datagrip
+.f datagrip_detected()>B{false}
+.f discover_datagrip_xmls()>L[S]{["(none)"]}
+.f parse_datagrip_xml(path:S)>L[S]{?(str_len(path)==0){["(empty path)"]}:{["local/pg","staging/mysql"]}}
+.f status()>S{"demo: DataGrip dataSources.xml not scanned"}

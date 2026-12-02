@@ -1,0 +1,144 @@
+module zap_studio
+
+/// Zap-lite: keyboard-first studio shell in Lyn TUI.
+/// Panels: Home · Explorer · Console · Results (inspired by tobbikz/zap).
+/// Demo drives keys via `tui_push_key` so CI has no real TTY.
+
+enum Pane {
+  Home
+  Explorer
+  Console
+  Results
+}
+
+fn Pane.title(self: Self) -> Str {
+  match self {
+    Home => { "Home" }
+    Explorer => { "Explorer" }
+    Console => { "Console" }
+    Results => { "Results" }
+  }
+}
+
+fn Pane.next(self: Self) -> Pane {
+  match self {
+    Home => { Explorer }
+    Explorer => { Console }
+    Console => { Results }
+    Results => { Home }
+  }
+}
+
+fn hline(y: Int) -> Unit ! tui {
+  tui_put(0, y, "------------------------------------------------------------------------")
+}
+
+fn draw(pane: Pane, discover: Int, rows: Int) -> Unit ! tui {
+  tui_clear()
+  tui_put(0, 0, "ZAP · Lyn studio  (1-4 pane · Space discover · q quit)")
+  hline(1)
+  tui_put(0, 2, "[1 Home] [2 Explorer] [3 Console] [4 Results]")
+  tui_put(0, 3, str_concat("active: ", pane.title()))
+  hline(4)
+
+  match pane {
+    Home => {
+      tui_put(0, 6, "Sources")
+      tui_put(2, 7, "* local/pg  (Postgres)")
+      tui_put(2, 8, "  staging/mysql")
+      tui_put(2, 9, "  analytics/ch")
+      tui_put(0, 11, "Recents")
+      tui_put(2, 12, "SELECT * FROM users LIMIT 50")
+    }
+    Explorer => {
+      tui_put(0, 6, "public")
+      tui_put(2, 7, "> users")
+      tui_put(2, 8, "  orders")
+      tui_put(2, 9, "  products")
+      tui_put(0, 11, "Structure · users")
+      tui_put(2, 12, "id Int PK")
+      tui_put(2, 13, "email Str")
+    }
+    Console => {
+      tui_put(0, 6, "SQL  lim 50  ·  F5 run")
+      tui_put(0, 8, "SELECT id, email")
+      tui_put(0, 9, "FROM users")
+      tui_put(0, 10, "WHERE active = 1")
+      tui_put(0, 11, "ORDER BY id")
+      tui_put(0, 13, "-- accent gutter · tab sql_1")
+    }
+    Results => {
+      tui_put(0, 6, "100x2 · compact · 12 ms · table · PK")
+      tui_put(0, 8, " id | email")
+      tui_put(0, 9, "----+------------------")
+      tui_put(0, 10, "  1 | ada@lyn.dev")
+      tui_put(0, 11, "  2 | bob@zap.local")
+      tui_put(0, 12, "  3 | cy@studio.test")
+      tui_put(0, 14, "WHERE  ORDER BY   page 1/34")
+    }
+  }
+
+  if discover == 1 {
+    tui_put(0, rows - 3, "+ Space discover -----------------")
+    tui_put(0, rows - 2, "| Tab next pane · 1-4 jump · q quit")
+    tui_put(0, rows - 1, "+--------------------------------")
+  } else {
+    tui_put(0, rows - 1, "footer · keyboard-first DBA studio")
+  }
+}
+
+fn main() -> Unit ! io, tui, async {
+  let rows = 20
+  tui_open(72, rows)
+
+  // Scripted session: Home → Explorer → Console → Results → discover → quit
+  tui_push_key("2")
+  tui_push_key("3")
+  tui_push_key("4")
+  tui_push_key(" ")
+  tui_push_key("q")
+
+  let pane = Home
+  let discover = 0
+  let running = 1
+  while running == 1 {
+    draw(pane, discover, rows)
+    tui_present()
+    match tui_poll_key() {
+      Some(k) => {
+        if k == "q" {
+          running = 0
+        }
+        if k == " " {
+          discover = 1
+        }
+        if k == "1" {
+          pane = Home
+          discover = 0
+        }
+        if k == "2" {
+          pane = Explorer
+          discover = 0
+        }
+        if k == "3" {
+          pane = Console
+          discover = 0
+        }
+        if k == "4" {
+          pane = Results
+          discover = 0
+        }
+        if k == "Tab" {
+          pane = pane.next()
+          discover = 0
+        }
+      }
+      None => {
+        running = 0
+      }
+    }
+  }
+
+  tui_close()
+  print("zap_studio: session ok")
+}

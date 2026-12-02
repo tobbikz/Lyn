@@ -1,0 +1,11 @@
+m ide_db_oauth
+.f bigquery_authorize_url(client_id:S,redirect_uri:S)>S{str_concat(str_concat("https://accounts.google.com/o/oauth2/v2/auth?client_id=",client_id),str_concat("&redirect_uri=",redirect_uri))}
+.f authorize_url(driver:S)>S{
+  ?(driver=="bigquery"){"https://accounts.google.com/o/oauth2/v2/auth"}
+  ?(driver=="snowflake"){"https://login.snowflakecomputing.com/oauth/authorize"}
+  ""
+}
+.f open_browser(url:S)>S{str_concat("oauth:open ",url)}
+.f apply_pasted_token(driver:S,token:S)>S{str_concat(str_concat("oauth:token ",driver),str_concat(" len=",str_int(str_len(token))))}
+.f load_persisted_tokens()>S{"oauth:tokens loaded (demo empty)"}
+.f has_token(driver:S)>B{?(str_len(driver)==0){false}:{false}}
