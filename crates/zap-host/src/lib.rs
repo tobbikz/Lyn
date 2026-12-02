@@ -3,7 +3,6 @@
 
 mod admin_tree;
 mod packs;
-mod compare;
 mod db;
 mod dispatch;
 mod studio;

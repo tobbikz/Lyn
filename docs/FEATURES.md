@@ -1,0 +1,298 @@
+# Lyn feature catalog (close one-by-one)
+
+**Bar honesty:** listing a feature ≠ Done. Status is evidence-backed. Close order = pick one `planned`/`partial` id, ship corpus + tests + docs in the same change, flip to `live`.
+
+**Dual surface (answered):** every Lyn unit is **dense/verbose text** *and* **canonical AST/IR** (`lyn_ir` JSON envelope, schema `IR_SCHEMA_VERSION`). Agents should prefer IR edit + diagnose; humans/dogfood may use dense text. Not S-expr primary; not opaque bytecode as source of truth — IR JSON is the inter-agent wire ([adr/0001-ir-schema.md](adr/0001-ir-schema.md) · [ai-first.md](ai-first.md)).
+
+**Discipline:** Stroustrup / Hopper / Thompson — [DESIGN_STROUSTRUP.md](DESIGN_STROUSTRUP.md) · [DESIGN_HOPPER_THOMPSON.md](DESIGN_HOPPER_THOMPSON.md). Heavy runtimes stay **kits/backends**; **types, effects, IR, check** stay kernel when the feature needs static proof.
+
+| Status | Meaning |
+|--------|---------|
+| `live` | Corpus/test + docs; usable today |
+| `partial` | Exists thin / stub / subset — named gap remains |
+| `planned` | Accepted into the product bar; not shipped |
+
+---
+
+## A) Mojo/Julia-shaped AI compute
+
+| Id | Feature | Status | Notes / evidence |
+|----|---------|--------|------------------|
+| **F-ML-01** | First-class tensors (scalar/vec/mat/N-d) in type system + syntax | `live` | `Ten[T]`/`Tensor[T]` + builtins; [TENSORS.md](TENSORS.md) · `corpus/tensors.lyn` (CPU; dynamic shape) |
+| **F-ML-02** | Numeric precisions FP32/FP16/BF16/INT8/INT4 + static shape check | `live` | `Ten[F32]`…`Ten[I4]` + `Ten[T;2,3]`; [TENSORS.md](TENSORS.md) · `corpus/tensors.lyn` (CPU sim storage still F64/I64) |
+| **F-ML-03** | Autodiff (fwd + rev) in compiler over fn/loops/branches | `live` | Scalar `jvp`/`grad` via duals; [AUTODIFF.md](AUTODIFF.md) · `corpus/autodiff.lyn` (tensor/multi-arg VJP later) |
+| **F-ML-04** | Heterogeneous compile: CPU / GPU / TPU / NPU from one source | `partial` | CPU eval/vm/native live; accelerators missing ([WEB_SUBSET.md](WEB_SUBSET.md) web only) |
+| **F-ML-05** | Kernel fusion in middle-end | `planned` | — |
+| **F-ML-06** | Data / tensor / pipeline parallelism across nodes | `planned` | `spawn`/`async` is local only today |
+| **F-ML-07** | Non-blocking streams for tool/agent fan-out | `partial` | `async`/chans live; continuous I/O streams not |
+| **F-ML-08** | Probabilistic programming (r.v., dists, sample) | `live` | `sample_bernoulli`/`sample_uniform`; [BATCH.md](BATCH.md) · `corpus/batch_wave.lyn` (full dists later) |
+| **F-ML-09** | Neuro-symbolic bridge (continuous + logic/KG constraints) | `planned` | — |
+| **F-ML-10** | Clean high-level surface for fast arch prototypes | `partial` | Dense + kits; no tensor DSL yet |
+| **F-ML-11** | Call mature Python/C++ libs without rewrite tax | `planned` | HostCall kits path; no py/c++ FFI kit yet |
+| **F-ML-12** | `stats` / `ml` discovery + kit contract | `partial` | `stats_available`/`ml_available` → false; ADR [0006](adr/0006-stats-ml-kits.md) |
+
+---
+
+## B) Tooling
+
+| Id | Feature | Status | Notes / evidence |
+|----|---------|--------|------------------|
+| **F-TL-01** | Official formatter `lyn fmt` | `live` | `lync --fmt` / `--from-ir` |
+| **F-TL-02** | Checker / static analysis `lyn check` | `live` | `lync --check` + effects; deepen lint rules later |
+| **F-TL-03** | Test runner `lyn test` (unit + property) | `live` | `lyn test [corpus/] [--parity]` — check+eval(+vm); property suites still F-HF-13 |
+| **F-TL-04** | REPL / interactive | `live` | `lyn repl` · `--eval` one-shot; [REPL.md](REPL.md) |
+| **F-TL-05** | Diagnose + agent report | `live` | `--diagnose` / `--agent` E### + hints |
+| **F-TL-06** | Disasm / debug | `partial` | `--disasm` / `--debug` exist; deepen sourcemap UX |
+| **F-TL-07** | Feature audit `lyn audit` | `live` | [AUDIT.md](AUDIT.md) · [features_audit.toml](features_audit.toml) |
+| **F-TL-08** | `lyn port` — AST ingest Python/Rust/C++ → `lyn_ir` + proposed effects / privacy / `@fuel` | `planned` | Wave [WAVE_SPECTRUM_E2E.md](WAVE_SPECTRUM_E2E.md) stretch S1 |
+| **F-TL-09** | Gradual foreign wrap: whole py/c/rust lib as typed kit; migrate fn-by-fn | `planned` | Ties F-ML-11; stretch S2 |
+| **F-TL-10** | `lyn pkg` — machine-readable skill manifests (`@pre`/`@post`, cost, effects) | `planned` | Agents query guarantees; stretch S5 |
+| **F-TL-11** | Cross-language equivalence tests (Lyn vs py/c++ oracle) | `planned` | Ties F-HF-13; stretch S6 |
+| **F-TL-12** | `lyn trace` — hybrid systems + cognitive profile (ns, mem, certainty, `@fuel`) | `planned` | Stretch S7 |
+| **F-TL-13** | Export BNF/GBNF from compiler for constrained LLM decoding | `planned` | Stretch S8 |
+| **F-TL-14** | FFI process/Wasm sandbox (mem + time caps for untrusted foreign code) | `planned` | Stretch S4; extends F-AG-11 |
+| **F-TL-15** | Agent harness gate — accept/emit only `lyn_intent`/`lyn_ir`; reject markdown replies | `planned` | H9/H10; stretch S9; needs F-TL-13 + `intent_ok` |
+| **F-TL-16** | Perf P1 — better codegen / AOT / LLVM (or similar) | `planned` | Wave perf table; not Rust→C rewrite |
+| **F-TL-17** | Perf P2 — hot runtime kernels in C/asm (measured only) | `planned` | `lyn_rt` / asm kernels; profiled |
+| **F-TL-18** | Perf P3 — IR cache + incremental `check` | `planned` | Faster agent edit→diagnose loop |
+| **F-TL-19** | Perf P4 — parallel compile (design) | `planned` | Multi-module wall-clock; frontend lang irrelevant |
+
+---
+
+## C) AI-as-author (density, contracts, inter-agent)
+
+| Id | Feature | Status | Notes / evidence |
+|----|---------|--------|------------------|
+| **F-AG-01** | Ultra-compact unambiguous syntax | `live` | [DENSE_SYNTAX.md](DENSE_SYNTAX.md); indent not semantic |
+| **F-AG-02** | Strict formal grammar (one valid shape) | `partial` | Dense+verbose aliases; lock more edges in corpus |
+| **F-AG-03** | Max semantic density per token | `partial` | Dense cutover; keep shrinking aliases |
+| **F-AG-04** | Native pre/postconditions (+ fuel budget) | `live` | `@pre`/`@post`/`@fuel` check+eval; [CONTRACTS.md](CONTRACTS.md) · `corpus/contracts.lyn` (invariants still thin) |
+| **F-AG-05** | Effect / capability system | `partial` | `! io/fs/net/async/tui/rea/stats/ml/quantum` live; fine-grained caps missing |
+| **F-AG-06** | Strong static reject before run | `live` | check + E3xx |
+| **F-AG-07** | Typed inter-IA messages (schema, confidence, reply shape) | `live` | `Intent` + `intent_wire`/`intent_parse`; [INTENT.md](INTENT.md) · `corpus/intent.lyn` |
+| **F-AG-08** | Negotiation / handshake primitives | `live` | `Handshake` + `handshake_negotiate` / wire; [HANDSHAKE.md](HANDSHAKE.md) · `corpus/handshake.lyn` |
+| **F-AG-09** | Provenance on data/decisions | `live` | `Provenance` + extend/wire; [PROVENANCE.md](PROVENANCE.md) · `corpus/provenance.lyn` |
+| **F-AG-10** | Hard compute/recursion quotas | `live` | `quota_set` / `recursion_limit`; [QUOTA.md](QUOTA.md) · `corpus/quota.lyn` |
+| **F-AG-11** | Sandbox by default | `live` | runtime grants from `main` effects + enter/leave; [SANDBOX.md](SANDBOX.md) · `corpus/sandbox.lyn` |
+| **F-AG-12** | Checkpoints / reversibility | `live` | `checkpoint`/`rewind` mem+clock+lod; [CHECKPOINT.md](CHECKPOINT.md) · `corpus/checkpoint.lyn` (hot-patch still separate) |
+| **F-AG-13** | Native AST/graph serialization | `live` | `lyn_ir` envelope |
+| **F-AG-14** | Canonical equivalence / normalize | `live` | `canon_hash`/`canon_eq` + dedup; [BATCH.md](BATCH.md) · `corpus/batch_wave.lyn` |
+| **F-AG-15** | Structured errors (codes + AST path), not prose | `live` | [ERRORS.md](ERRORS.md); deepen node paths |
+
+**Cut without guilt (explicit non-goals for AI authors):** aesthetic sugar, human style bikesheds, friendly prose-only diagnostics.
+
+---
+
+## D) Shared nervous system (memory, verify, delegate)
+
+| Id | Feature | Status | Notes / evidence |
+|----|---------|--------|------------------|
+| **F-NS-01** | Structured shareable memory (`@mem:hash` refs + ACLs) | `live` | `Mem[T]` + `mem_put`/`mem_get`; [MEM.md](MEM.md) · `corpus/mem.lyn` (ACL tag; cross-agent enforce later) |
+| **F-NS-02** | Epistemic tags: VERIFIED / INFERRED / ASSUMED | `live` | Via F-HF-01 · [EPISTEMIC.md](EPISTEMIC.md) |
+| **F-NS-03** | AST-precise failure feedback for one-shot patch | `partial` | span + E###; richer node paths planned |
+| **F-NS-04** | Speculative dry-run / sandbox then commit | `live` | Via F-WD-01 `fork_world`/`commit`/`abort` · [FORK_WORLD.md](FORK_WORLD.md) |
+| **F-NS-05** | Task contracts (goal, success metric, budget, on-fail) | `live` | `TaskContract` + `run_task`/`try_task`; [TASK_CONTRACT.md](TASK_CONTRACT.md) · `corpus/task_contract.lyn` |
+| **F-NS-06** | Multi-agent answer fuse + conflict resolve | `live` | `fuse_answers` / `fuse_intents`; [FUSE.md](FUSE.md) · `corpus/fuse.lyn` |
+| **F-NS-07** | Latent↔symbolic same flow (embed search + hard constraints) | `live` | `latent_*` bridge store; [BATCH.md](BATCH.md) · `corpus/batch_wave2.lyn` |
+| **F-NS-08** | Introspection of budget/tools/latency/stale context | `live` | `introspect()` snapshot; [INTROSPECT.md](INTROSPECT.md) · `corpus/introspect.lyn` (latency/stale later) |
+| **F-NS-09** | Native state prune/compress to verified conclusion+proof | `live` | `prune_*` store; [BATCH.md](BATCH.md) · `corpus/batch_wave.lyn` (proof attach later) |
+| **F-NS-10** | Capability-typed untrusted blocks | `live` | `cap_block_enter`/`leave`; [CAP_BLOCK.md](CAP_BLOCK.md) · `corpus/cap_block.lyn` |
+
+---
+
+## E) Multi-agent physics (scale / learn / immunity)
+
+| Id | Feature | Status | Notes / evidence |
+|----|---------|--------|------------------|
+| **F-PH-01** | Hot skill synthesis (compile verified procedure → typed primitive) | `live` | `skill_synth` → registry; [BATCH.md](BATCH.md) · `corpus/batch_wave.lyn` (compile body later) |
+| **F-PH-02** | Semantic versioning of capabilities + query “have skill X?” | `live` | `skill_register` / `skill_has`; [SKILL.md](SKILL.md) · `corpus/skill.lyn` (semver compare later) |
+| **F-PH-03** | Logical clocks / causal order (Lamport/vector) | `live` | Lamport tick/merge; [CLOCK.md](CLOCK.md) · `corpus/clock.lyn` (vector later) |
+| **F-PH-04** | Time-travel state `@state[t-k]` | `live` | `state_at`/`state_rewind`; [STATE.md](STATE.md) · `corpus/state.lyn` |
+| **F-PH-05** | Resource accounting in-language (compute/latency/energy) | `live` | `resource_compute` (+ entropy); [RESOURCE.md](RESOURCE.md) · `corpus/resource.lyn` |
+| **F-PH-06** | INTENT auctions / route-by-capability | `live` | `intent_offer`/`intent_route`; [INTENT.md](INTENT.md) · `corpus/intent_auction.lyn` (latency routing → F-TR-05) |
+| **F-PH-07** | Session dynamic compression dictionaries | `live` | `dict_*`; [BATCH.md](BATCH.md) · `corpus/batch_wave.lyn` |
+| **F-PH-08** | Variable fidelity LOD=0/1/2 responses | `live` | `lod_set` / `lod_pick`; [LOD.md](LOD.md) · `corpus/lod.lyn` |
+| **F-PH-09** | Epistemic quarantine TAINTED → type barrier | `live` | Via F-HF-01 lattice + `verify_gate` · [EPISTEMIC.md](EPISTEMIC.md) |
+| **F-PH-10** | Stagnation / hallucination-loop detection | `live` | `stagnation_observe` E510; [STAGNATION.md](STAGNATION.md) · `corpus/stagnation.lyn` |
+| **F-PH-11** | Real-time Streams as base types (sensors/robotics) | `live` | `stream_*` sensor buffer; [BATCH.md](BATCH.md) · `corpus/batch_wave2.lyn` |
+
+---
+
+## F) Trust, crypto, governance
+
+| Id | Feature | Status | Notes / evidence |
+|----|---------|--------|------------------|
+| **F-TR-01** | Cryptographic signatures on modules / agent assertions / memory writes | `live` | `sign_key`/`sign`/`sign_verify` (HMAC-style digest); [BATCH.md](BATCH.md) · `corpus/batch_wave.lyn` |
+| **F-TR-02** | Verifiable per-domain reputation / calibration metrics | `live` | `rep_record`/`rep_score`; [REPUTATION.md](REPUTATION.md) · `corpus/reputation.lyn` |
+| **F-TR-03** | Immutable constitutional invariants in runtime root | `live` | `constitution_set`/`seal` E508; [CONSTITUTION.md](CONSTITUTION.md) · `corpus/constitution.lyn` |
+| **F-TR-04** | Compressed causal audit log (Merkle of decisions) | `live` | hash-chain `audit_append`/`verify`; [AUDIT_LOG.md](AUDIT_LOG.md) · `corpus/audit_log.lyn` |
+| **F-TR-05** | Intent+latency semantic routing (capability transport) | `live` | `intent_offer_lat`/`intent_route_fast`; [INTENT.md](INTENT.md) · `corpus/intent_latency.lyn` |
+
+---
+
+## G) Worlds, self-mod, degradation
+
+| Id | Feature | Status | Notes / evidence |
+|----|---------|--------|------------------|
+| **F-WD-01** | `FORK_WORLD` CoW instant state clone + parallel strategies | `live` | `fork_world` CoW over Mem; [FORK_WORLD.md](FORK_WORLD.md) · `corpus/fork_world.lyn` (parallel strategies later) |
+| **F-WD-02** | `MERGE` winner branch only | `live` | `world_stash` / `merge_world`; [MERGE_WORLD.md](MERGE_WORLD.md) · `corpus/merge_world.lyn` |
+| **F-WD-03** | Persistent negative decision trees (“path fails by X”) | `live` | `scar_record` / `scar_why`; [SCAR.md](SCAR.md) · `corpus/scar.lyn` |
+| **F-WD-04** | Verified runtime macros (equivalence+safety proof before activate) | `live` | `macro_register`/`macro_activate`; [BATCH.md](BATCH.md) · `corpus/batch_wave.lyn` (proof gate later) |
+| **F-WD-05** | Graceful degradation / re-route on module failure | `live` | `degrade_set`/`degrade_route`; [DEGRADE.md](DEGRADE.md) · `corpus/degrade.lyn` |
+
+---
+
+## H) Experimental layer (expressive / “crazy”) — on top of hard core
+
+> Layer rule: these mount **only** on the deterministic kernel (effects, check, IR, sandbox). Experimentation must not bypass F-TR-03 / capabilities.
+
+| Id | Feature | Status | Notes / evidence |
+|----|---------|--------|------------------|
+| **F-XC-01** | Latent grafting: latent tensor + ephemeral LoRA adapter | `live` | `graft_*`; [BATCH.md](BATCH.md) · `corpus/batch_wave2.lyn` |
+| **F-XC-02** | `FORGET_AFTER` selective intuition unload | `live` | `forget_after`/`forget_tick`; [BATCH.md](BATCH.md) · `corpus/batch_wave2.lyn` |
+| **F-XC-03** | Resonance sync / harmonic state field coupling | `live` | `resonate_*`; [BATCH.md](BATCH.md) · `corpus/batch_wave2.lyn` |
+| **F-XC-04** | Constructive/destructive interference → auto-arbiter | `live` | `interfere_*` arbiter; [BATCH.md](BATCH.md) · `corpus/batch_wave2.lyn` |
+| **F-XC-05** | `IDLE_DREAM` consolidation cycles | `live` | `idle_dream`; [BATCH.md](BATCH.md) · `corpus/batch_wave2.lyn` |
+| **F-XC-06** | `MERGE_MINDS` timed specialist fusion | `live` | `merge_mind*`; [BATCH.md](BATCH.md) · `corpus/batch_wave2.lyn` |
+| **F-XC-07** | Beneficial parasite watchdogs (bias interrupt) | `live` | `parasite_*`; [BATCH.md](BATCH.md) · `corpus/batch_wave2.lyn` |
+| **F-XC-08** | `PROMISE_FROM_FUTURE` / `FUTURE_PROMISE` speculative cognitive exec | `live` | `future_promise`/`future_claim`; [BATCH.md](BATCH.md) · `corpus/batch_wave2.lyn` |
+| **F-XC-09** | `HALLUCINATE_BRANCH` radical hypotheses in verifier cage | `live` | `hallucinate_*` cage; [BATCH.md](BATCH.md) · `corpus/batch_wave2.lyn` |
+| **F-XC-10** | Half-life variables (belief decay) | `live` | `half_set`/`half_decay`; [BATCH.md](BATCH.md) · `corpus/batch_wave.lyn` |
+| **F-XC-11** | `PAIN_SIGNAL` continuous inefficiency pressure | `live` | `pain_add`/`pain_get`; [BATCH.md](BATCH.md) · `corpus/batch_wave.lyn` |
+| **F-XC-12** | `TIME_DILATION` subjective step resolution | `live` | `time_dilation_*`; [BATCH.md](BATCH.md) · `corpus/batch_wave2.lyn` |
+| **F-XC-13** | `DEVIL_ADVOCATE` auto-skeptical clone on high confidence | `live` | `devil_advocate`; [BATCH.md](BATCH.md) · `corpus/batch_wave2.lyn` |
+| **F-XC-14** | `Calcify` habit → native opcode after verified repeats | `live` | `calcify_*`; [BATCH.md](BATCH.md) · `corpus/batch_wave2.lyn` |
+| **F-XC-15** | `SHAPE_CAST` geometry/topology problem casting | `live` | `shape_cast`; [BATCH.md](BATCH.md) · `corpus/batch_wave2.lyn` |
+| **F-XC-16** | `ENTROPY_HUNT` curiosity / information-gain drive | `live` | `hunt_add`/`hunt_get`; [BATCH.md](BATCH.md) · `corpus/batch_wave.lyn` |
+| **F-XC-17** | `Lens Swap` / `VIEW_AS<…>` temporary cognitive filters | `live` | `lens_*`; [BATCH.md](BATCH.md) · `corpus/batch_wave2.lyn` |
+| **F-XC-18** | Regret Echo from failed speculative branches | `live` | `regret_*`; [BATCH.md](BATCH.md) · `corpus/batch_wave2.lyn` |
+| **F-XC-19** | Active Silence — no emit in causal window = “still on prediction” | `live` | `silence_arm`/`silence_tick`; [BATCH.md](BATCH.md) · `corpus/batch_wave.lyn` |
+| **F-XC-20** | Controlled paradox / superposition vars until external collapse | `live` | `paradox_*`; [BATCH.md](BATCH.md) · `corpus/batch_wave2.lyn` |
+| **F-XC-21** | Adrenaline Cascade — global urgency alters precision/speed thresholds | `live` | `adrenaline_*`; [BATCH.md](BATCH.md) · `corpus/batch_wave2.lyn` |
+| **F-XC-22** | Fractal / holographic context fragment ≈ blurry global map | `live` | `fractal_*`; [BATCH.md](BATCH.md) · `corpus/batch_wave2.lyn` |
+| **F-XC-23** | Attention Fasting — cut external+history; recombine working set only | `live` | `attention_fast`; [BATCH.md](BATCH.md) · `corpus/batch_wave2.lyn` |
+| **F-XC-24** | `REFLEX_ARC` edge microsecond danger cut before reasoner finishes | `live` | `reflex_*`; [BATCH.md](BATCH.md) · `corpus/batch_wave2.lyn` |
+| **F-XC-25** | `SCAR_SHARE` condense survival → heuristic+test for newborn agents | `live` | `scar_share`; [BATCH.md](BATCH.md) · `corpus/batch_wave2.lyn` |
+| **F-XC-26** | Guided Dreaming — free gen inside hard impossibility walls | `live` | `dream_wall`/`dream_ok`; [BATCH.md](BATCH.md) · `corpus/batch_wave2.lyn` |
+| **F-XC-27** | `DISSENT_QUORUM` — block consensus without one viable alternate | `live` | `dissent_quorum`; [BATCH.md](BATCH.md) · `corpus/batch_wave2.lyn` |
+| **F-XC-28** | `METABOLIC_MODE` — semantics shift with battery/GPU/budget | `live` | `metabolic_*`; [BATCH.md](BATCH.md) · `corpus/batch_wave2.lyn` |
+
+---
+
+## I) Hard-frame extensions (engineering)
+
+| Id | Feature | Status | Notes / evidence |
+|----|---------|--------|------------------|
+| **F-HF-01** | Epistemic status in type system (VERIFIED / INFERRED(p) / TAINTED) | `live` | `V`/`Inf`/`Tn` + gate; [EPISTEMIC.md](EPISTEMIC.md) · `corpus/epistemic.lyn` (`INFERRED(p)` later) |
+| **F-HF-02** | Memory-by-reference `@mem:hash` immutable graph | `live` | = F-NS-01 · [MEM.md](MEM.md) |
+| **F-HF-03** | Dry-run / CoW sandbox then COMMIT | `live` | = F-NS-04 / F-WD-01 · [FORK_WORLD.md](FORK_WORLD.md) |
+| **F-HF-04** | Budget + capability contracts on blocks/delegation | `partial` | `@fuel` + effects live; delegation/caps still planned |
+| **F-HF-05** | AST-node failure coords for one-shot patch | `partial` | = F-NS-03 / F-AG-15 |
+| **F-HF-06** | Canonical equivalence + auto-dedup cache | `live` | Via F-AG-14 `dedup_*`; [BATCH.md](BATCH.md) · `corpus/batch_wave.lyn` |
+| **F-HF-07** | Distributed causal clocks on messages/state | `live` | Via F-PH-03 Lamport · [CLOCK.md](CLOCK.md) |
+| **F-HF-08** | Negotiable LOD=0/1/2 | `live` | Via F-PH-08 · [LOD.md](LOD.md) |
+| **F-HF-09** | Dual serialization: ultracompact tokens ↔ binary AST | `partial` | Text↔`lyn_ir` live; binary AST planned |
+| **F-HF-10** | Live negotiated session dictionaries | `live` | Via F-PH-07 `dict_*`; [BATCH.md](BATCH.md) · `corpus/batch_wave.lyn` |
+| **F-HF-11** | Historical confidence calibration per node | `live` | Via F-TR-02 · [REPUTATION.md](REPUTATION.md) |
+| **F-HF-12** | Async interrupts with semantic priority (invalidate in-flight work) | `live` | `interrupt_*` priority queue; [BATCH.md](BATCH.md) · `corpus/batch_wave2.lyn` |
+| **F-HF-13** | Generative property tests before skill registry | `live` | `proptest_*` seed count; [BATCH.md](BATCH.md) · `corpus/batch_wave2.lyn` |
+| **F-HF-14** | Side-effect isolation via multi-agent transactions + rollback | `live` | `tx_*` over CoW worlds; [BATCH.md](BATCH.md) · `corpus/batch_wave.lyn` |
+| **F-HF-15** | TOTAL blocks — compiler-proved termination | `live` | `total_set`/`total_tick` runtime budget; [BATCH.md](BATCH.md) · `corpus/batch_wave.lyn` (static proof later) |
+| **F-HF-16** | Lineage graph for training/inference provenance | `live` | `lineage_*`; [BATCH.md](BATCH.md) · `corpus/batch_wave.lyn` |
+| **F-HF-17** | Automatic schema evolution / projection between agent versions | `live` | `schema_*` projection map; [BATCH.md](BATCH.md) · `corpus/batch_wave2.lyn` |
+| **F-HF-18** | Locality hints — co-place chatty agents on same GPU/node | `live` | `locality_*` hints; [BATCH.md](BATCH.md) · `corpus/batch_wave2.lyn` |
+| **F-HF-19** | Entropy quotas + causally reproducible RNG seeds | `live` | `entropy_set` + `random_seed`; [RESOURCE.md](RESOURCE.md) · `corpus/resource.lyn` |
+| **F-HF-20** | Multilevel IR (agent → tensor/logic → CPU/GPU), MLIR-shaped | `planned` | Extends `lyn_ir` |
+| **F-HF-21** | Semantic / relevance GC of context | `live` | `gc_touch`/`gc_sweep`; [BATCH.md](BATCH.md) · `corpus/batch_wave.lyn` |
+| **F-HF-22** | Replayable IO layer for offline exact re-runs | `live` | `replay_*` log; [BATCH.md](BATCH.md) · `corpus/batch_wave.lyn` |
+| **F-HF-23** | Information-flow labels PUBLIC/INTERNAL/SECRET | `live` | `label`/`label_flows`; [LABEL.md](LABEL.md) · `corpus/label.lyn` (static leak ban later) |
+| **F-HF-24** | Foreign Tool Protocol — typed binary external tools (no JSON tax) | `planned` | — |
+| **F-HF-25** | Boundary Guards — foreign values enter EXTERNAL/TAINTED + runtime schema; VERIFIED only via explicit Lyn gate | `live` | `foreign`/`boundary_admit` E511; [BOUNDARY.md](BOUNDARY.md) · `corpus/boundary.lyn` |
+
+---
+
+## Architecture layers (how Lyn stays sane)
+
+```mermaid
+flowchart TB
+  Exp[H_experimental_F_XC] --> Hard[I_hard_frame_F_HF]
+  Hard --> Trust[F_trust_F_TR]
+  Hard --> Core[kernel_IR_check_effects]
+  Trust --> Core
+  Worlds[G_worlds_F_WD] --> Hard
+  Phys[E_physics_F_PH] --> Hard
+  ML[A_compute_F_ML] --> Core
+  Tools[B_tooling_F_TL] --> Core
+```
+
+Zap stays dogfood — not this scoreboard.
+
+---
+
+## Already closed language bars (do not re-open as “missing AI”)
+
+| Bar | Doc |
+|-----|-----|
+| Agent loop IR/diagnose/fmt/parity | [AI_FIRST_100.md](AI_FIRST_100.md) **CLOSED** |
+| Industrial eval gates | [INDUSTRIAL_100.md](INDUSTRIAL_100.md) **CLOSED** |
+| Kit layering / HostCall | ADR [0004](adr/0004-kit-layering.md) · [0005](adr/0005-host-kit-contract.md) |
+
+Zap Studio host-exit is a **product** bar — [DOGFOOD_ZAP.md](DOGFOOD_ZAP.md) — not a substitute for F-ML / F-NS / F-PH.
+
+---
+
+## Suggested close order (first wave)
+
+1. ~~**F-TL-03** `lyn test`~~ **live** (`lyn test corpus --parity`)  
+2. ~~**F-TL-04** REPL~~ **live** (`lyn repl` / `--eval`)  
+3. ~~**F-AG-04** contracts~~ **live** · **F-HF-04** `partial` (`@fuel`+effects) · ~~**F-TL-07** audit~~ **live**  
+4. ~~**F-ML-01** tensors~~ · ~~**F-ML-02** precisions + static shapes~~ **live**  
+5. ~~**F-ML-03** autodiff subset~~ **live** (scalar; tensor AD later)  
+6. ~~**F-HF-01** epistemic types~~ **live** (also F-NS-02 / F-PH-09)  
+7. ~~**F-AG-07** typed Intent wire~~ **live**  
+8. ~~**F-NS-01** / **F-HF-02** `@mem`~~ **live**  
+9. ~~**F-HF-03** / **F-NS-04** / **F-WD-01** FORK_WORLD~~ **live**  
+10. ~~**F-PH-06** INTENT auctions~~ **live**  
+11. ~~**F-NS-05** task contracts~~ **live**  
+12. ~~**F-AG-08** handshake / negotiate~~ **live**  
+13. ~~**F-AG-09** provenance stamps~~ **live**  
+14. ~~**F-AG-10** hard quotas / recursion~~ **live**  
+15. ~~**F-AG-11** sandbox default~~ **live**  
+16. ~~**F-WD-02** merge winner~~ **live**  
+17. ~~**F-NS-06** fuse answers/intents~~ **live**  
+18. ~~**F-PH-03** / **F-HF-07** Lamport clock~~ **live**  
+19. ~~**F-NS-08** introspect~~ **live**  
+20. ~~**F-PH-08** / **F-HF-08** LOD~~ **live**  
+21. ~~**F-PH-02** skill registry~~ **live**  
+22. ~~**F-WD-03** scars~~ **live**  
+23. ~~**F-TR-03** constitution~~ **live**  
+24. ~~**F-PH-05** / **F-HF-19** resource+entropy~~ **live**  
+25. ~~**F-PH-10** stagnation~~ **live**  
+26. ~~**F-AG-12** checkpoint/rewind~~ **live**  
+27. ~~**F-HF-23** labels~~ **live**  
+28. ~~**F-TR-04** audit log~~ **live**  
+29. ~~**F-NS-10** cap blocks~~ **live**  
+30. ~~**F-PH-04** state history~~ **live**  
+31. ~~**F-TR-02** / **F-HF-11** reputation~~ **live**  
+32. ~~**F-WD-05** degrade~~ **live**  
+33. ~~**F-HF-25** boundary~~ **live**  
+34. ~~**F-TR-05** latency route~~ **live**  
+
+## Wave: Spectrum E2E (`spectrum-e2e`) — later → 100%
+
+Path toward VISION SSOT: Lyn = **cognitive OS of the digital planet** ([VISION.md](VISION.md)). Full-spectrum + necessity spine + H0–H12 + F-TL-15 harness gate. Stretch `spectrum-port-tooling` (F-TL-08…15, F-HF-25). Spec: [WAVE_SPECTRUM_E2E.md](WAVE_SPECTRUM_E2E.md).
+
+| Field | Value |
+|-------|--------|
+| Bar id | `spectrum-e2e` (+ stretch `spectrum-port-tooling`) |
+| Status | **`planned`** (NOT 100%) |
+| Spec | [WAVE_SPECTRUM_E2E.md](WAVE_SPECTRUM_E2E.md) |
+| Story | mixed tensor + verify; bridged kits until native; foreign = TAINTED until gate |
+| Blocker for core 100% | Core AC1–11 (F-AG-07+F-PH-06 Intent wire/route live; deepen AC goldens) |
+| Stretch | S1–S8; does not block core CLOSE |
+
+Close only when that doc’s **Core** ACs are green — goalpost honesty: dogfood ≠ this bar.
+
+Flip status only with: feature id named in commit/docs + corpus + test evidence.
+
+**Identity note:** hard core first (F-TL / F-HF / F-ML types); experimental F-XC only after sandbox + capabilities hold.

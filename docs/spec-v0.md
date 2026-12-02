@@ -21,7 +21,7 @@ Errores estables: `E100` lex … `E301` effect, `E302` undef fn, `E304` task/awa
 
 ## Tipos v0
 
-`Unit` | `Str` | `Int` | `Float` | `Bool` | `Qubit` | `List[T]` | `Map[K,V]` (keys `Str` en runtime) | `Json` | records (`record Point { … }` → tipo `Point`)  
+`Unit` | `Str` | `Int` | `Float` / `F32`/`F16`/`BF16`/`I8`/`I4` (F-ML-02) | `Bool` | `Qubit` | `List[T]` | `Tensor[T]` / `Ten[T]` / `Ten[T;d…]` (F-ML-01/02) | `Map[K,V]` (keys `Str` en runtime) | `Json` | records (`record Point { … }` → tipo `Point`)  
 Vacío: `([]: List[Int])`. `spawn foo()` es soft-keyword (permite `fn spawn_pane`).
 
 ## Items v0

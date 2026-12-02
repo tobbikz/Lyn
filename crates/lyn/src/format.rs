@@ -123,6 +123,19 @@ fn format_fn(f: &FnItem) -> String {
             s.push_str(e.as_str());
         }
     }
+    if let Some(pre) = &f.contract.pre {
+        s.push_str("@pre{");
+        s.push_str(&format_expr(pre));
+        s.push('}');
+    }
+    if let Some(post) = &f.contract.post {
+        s.push_str("@post{");
+        s.push_str(&format_expr(post));
+        s.push('}');
+    }
+    if let Some(fuel) = f.contract.fuel {
+        s.push_str(&format!("@fuel{{{fuel}}}"));
+    }
     s.push('{');
     if f.body.len() == 1 {
         s.push_str(&format_stmt_inline(&f.body[0]));
@@ -144,11 +157,33 @@ fn format_type(ty: &Type) -> String {
         Type::Str => "S".into(),
         Type::Int => "I".into(),
         Type::Float => "F".into(),
+        Type::Fp32 => "F32".into(),
+        Type::Fp16 => "F16".into(),
+        Type::Bf16 => "BF16".into(),
+        Type::Int8 => "I8".into(),
+        Type::Int4 => "I4".into(),
         Type::Bool => "B".into(),
         Type::Qubit => "Q".into(),
         Type::List { elem } => format!("L[{}]", format_type(elem)),
+        Type::Tensor { elem, shape: None } => format!("Ten[{}]", format_type(elem)),
+        Type::Tensor {
+            elem,
+            shape: Some(dims),
+        } => {
+            let ds: Vec<String> = dims.iter().map(|d| d.to_string()).collect();
+            format!("Ten[{};{}]", format_type(elem), ds.join(","))
+        }
         Type::Task { elem } => format!("Task[{}]", format_type(elem)),
         Type::Chan { elem } => format!("Chan[{}]", format_type(elem)),
+        Type::Epistemic { tag, elem } => {
+            let n = match tag {
+                crate::ast::EpistemicTag::Verified => "V",
+                crate::ast::EpistemicTag::Inferred => "Inf",
+                crate::ast::EpistemicTag::Tainted => "Tn",
+            };
+            format!("{n}[{}]", format_type(elem))
+        }
+        Type::Mem { elem } => format!("Mem[{}]", format_type(elem)),
         Type::Map { key, val } => format!("M[{},{}]", format_type(key), format_type(val)),
         Type::Fn { params, ret } => {
             let ps: Vec<_> = params.iter().map(format_type).collect();
@@ -304,6 +339,7 @@ fn format_expr(expr: &Expr) -> String {
             format!("|{}|{}", params.join(","), format_expr(body))
         }
         Expr::Try { inner } => format!("{}?", format_expr(inner)),
+        Expr::MemLit { hash } => format!("@mem:{hash}"),
         Expr::Spawn {
             callee,
             type_args,

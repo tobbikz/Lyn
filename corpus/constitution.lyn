@@ -1,0 +1,13 @@
+m constitution
+// F-TR-03 — sealable constitutional invariants
+f main()>U/io{
+  constitution_set("max_agents","8")
+  assert(constitution_has("max_agents"))
+  assert(constitution_ok("max_agents","8"))
+  assert(constitution_get("max_agents")=="8")
+  assert(constitution_sealed()==false)
+  constitution_seal()
+  assert(constitution_sealed())
+  assert(constitution_len()==1)
+  print(constitution_get("max_agents"))
+}

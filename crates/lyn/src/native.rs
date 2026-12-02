@@ -170,6 +170,8 @@ fn module_uses_wave1(module: &LynModule) -> bool {
                 | "random_int"
                 | "rea_available"
                 | "rea_analyze"
+                | "stats_available"
+                | "ml_available"
         )
     }
     fn stmt_w1(s: &Stmt) -> bool {
@@ -1332,8 +1334,9 @@ impl<'a> FuncTx<'a> {
             Expr::CallValue { .. }
             | Expr::Closure { .. }
             | Expr::Try { .. }
-            | Expr::MethodCall { .. } => Err(Error::Compile {
-                message: "closures/try/call-value/methods require wave1 eval bridge".into(),
+            | Expr::MethodCall { .. }
+            | Expr::MemLit { .. } => Err(Error::Compile {
+                message: "closures/try/call-value/methods/mem-lit require wave1 eval bridge".into(),
             }),
             Expr::Await { inner } => {
                 let t = self.compile_cl_expr(inner)?;

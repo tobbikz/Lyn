@@ -57,6 +57,10 @@ pub enum Effect {
     Tui,
     /// Reverse-engineer host bridge (REA CLI / agent).
     Rea,
+    /// Statistical models / classical stats kit.
+    Stats,
+    /// Deep learning / neural kit.
+    Ml,
 }
 
 impl Effect {
@@ -69,6 +73,8 @@ impl Effect {
             Effect::Async => "async",
             Effect::Tui => "tui",
             Effect::Rea => "rea",
+            Effect::Stats => "stats",
+            Effect::Ml => "ml",
         }
     }
 
@@ -81,8 +87,28 @@ impl Effect {
             "async" => Some(Effect::Async),
             "tui" => Some(Effect::Tui),
             "rea" => Some(Effect::Rea),
+            "stats" => Some(Effect::Stats),
+            "ml" => Some(Effect::Ml),
             _ => None,
         }
+    }
+}
+
+/// F-AG-04 / F-HF-04 — pre/post + step budget (optional; empty = none).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct FnContract {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pre: Option<Expr>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub post: Option<Expr>,
+    /// Max body statements (and nested calls under this frame) before E504.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fuel: Option<i64>,
+}
+
+impl FnContract {
+    pub fn is_empty(&self) -> bool {
+        self.pre.is_none() && self.post.is_none() && self.fuel.is_none()
     }
 }
 
@@ -95,6 +121,9 @@ pub struct FnItem {
     pub ret: Type,
     #[serde(default)]
     pub effects: Vec<Effect>,
+    /// `@pre{…}@post{…}@fuel{N}` between effects and body.
+    #[serde(default)]
+    pub contract: FnContract,
     pub body: Vec<Stmt>,
     /// Start byte offset of each top-level body statement (debug/sourcemap).
     #[serde(default)]
@@ -109,22 +138,69 @@ pub struct Param {
     pub ty: Type,
 }
 
+/// F-HF-01 / F-NS-02 / F-PH-09 — epistemic wrapper tag (INFERRED(p) later).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EpistemicTag {
+    Verified,
+    Inferred,
+    Tainted,
+}
+
+impl EpistemicTag {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            EpistemicTag::Verified => "Verified",
+            EpistemicTag::Inferred => "Inferred",
+            EpistemicTag::Tainted => "Tainted",
+        }
+    }
+
+    /// Lattice: Verified ⊑ Inferred ⊑ Tainted (lower = cleaner).
+    pub fn rank(self) -> u8 {
+        match self {
+            EpistemicTag::Verified => 0,
+            EpistemicTag::Inferred => 1,
+            EpistemicTag::Tainted => 2,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Type {
     Unit,
     Str,
     Int,
-    /// IEEE-754 binary64.
+    /// IEEE-754 binary64 (also `F64` / `Fp64`).
     Float,
+    /// F-ML-02 numeric precisions (CPU sim stores as Float/Int; types are static).
+    Fp32,
+    Fp16,
+    Bf16,
+    Int8,
+    Int4,
     Bool,
     Qubit,
     List { elem: Box<Type> },
+    /// F-ML-01/02 — `Ten[T]` / `Ten[T;2,3]`; `shape: None` = dynamic.
+    Tensor {
+        elem: Box<Type>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        shape: Option<Vec<i64>>,
+    },
     Task { elem: Box<Type> },
     /// `Map[K, V]` — Wave 2; runtime keys are `Str`.
     Map { key: Box<Type>, val: Box<Type> },
     /// `Chan[T]` — Wave 3 MPSC channel.
     Chan { elem: Box<Type> },
+    /// F-HF-01 — `Verified[T]` / `Inferred[T]` / `Tainted[T]`.
+    Epistemic {
+        tag: EpistemicTag,
+        elem: Box<Type>,
+    },
+    /// F-NS-01 / F-HF-02 — content-addressed `Mem[T]` (`@mem:hash` refs).
+    Mem { elem: Box<Type> },
     /// First-class function: `Fn[Int, Str]` means `(Int) -> Str` (params…, ret last).
     /// Stored as `Fn { params, ret }` in AST.
     Fn {
@@ -268,6 +344,8 @@ pub enum Expr {
     },
     /// `expr?` — unwrap `Ok` or early-return `Err` (fn must return Result).
     Try { inner: Box<Expr> },
+    /// F-NS-01 — `@mem:hexhash` content-addressed ref literal.
+    MemLit { hash: String },
     Binary {
         op: BinOp,
         left: Box<Expr>,

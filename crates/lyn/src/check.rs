@@ -5,7 +5,8 @@ use std::collections::{HashMap, HashSet};
 use std::cell::RefCell;
 
 use crate::ast::{
-    BinOp, Effect, EnumItem, Expr, FnItem, Item, Module, Pattern, RecordItem, Stmt, Type,
+    BinOp, Effect, EnumItem, EpistemicTag, Expr, FnItem, Item, Module, Pattern, RecordItem, Stmt,
+    Type,
 };
 use crate::error::{Error, Result};
 use crate::stdlib::{self, Builtin};
@@ -152,10 +153,21 @@ fn rewrite_self_ty(ty: &Type, owner: &str) -> Type {
         Type::List { elem } => Type::List {
             elem: Box::new(rewrite_self_ty(elem, owner)),
         },
+        Type::Tensor { elem, shape } => Type::Tensor {
+            elem: Box::new(rewrite_self_ty(elem, owner)),
+            shape: shape.clone(),
+        },
         Type::Task { elem } => Type::Task {
             elem: Box::new(rewrite_self_ty(elem, owner)),
         },
         Type::Chan { elem } => Type::Chan {
+            elem: Box::new(rewrite_self_ty(elem, owner)),
+        },
+        Type::Epistemic { tag, elem } => Type::Epistemic {
+            tag: *tag,
+            elem: Box::new(rewrite_self_ty(elem, owner)),
+        },
+        Type::Mem { elem } => Type::Mem {
             elem: Box::new(rewrite_self_ty(elem, owner)),
         },
         Type::Map { key, val } => Type::Map {
@@ -200,10 +212,23 @@ fn check_record_decl(r: &RecordItem) -> Result<()> {
 
 fn validate_type_vars(ty: &Type, params: &HashSet<&str>) -> Result<()> {
     match ty {
-        Type::Unit | Type::Str | Type::Int | Type::Float | Type::Bool | Type::Qubit => Ok(()),
-        Type::List { elem } | Type::Task { elem } | Type::Chan { elem } => {
-            validate_type_vars(elem, params)
-        }
+        Type::Unit
+        | Type::Str
+        | Type::Int
+        | Type::Float
+        | Type::Fp32
+        | Type::Fp16
+        | Type::Bf16
+        | Type::Int8
+        | Type::Int4
+        | Type::Bool
+        | Type::Qubit => Ok(()),
+        Type::List { elem }
+        | Type::Tensor { elem, .. }
+        | Type::Task { elem }
+        | Type::Chan { elem }
+        | Type::Epistemic { elem, .. }
+        | Type::Mem { elem } => validate_type_vars(elem, params),
         Type::Map { key, val } => {
             validate_type_vars(key, params)?;
             validate_type_vars(val, params)
@@ -273,9 +298,47 @@ fn check_fn(
             });
         }
     }
-    let _ = ret_ty;
     let scope = allowed(&f.effects);
     let type_params: HashSet<String> = f.type_params.iter().cloned().collect();
+
+    // F-AG-04: @pre / @post must type as Bool; @post may use `ret`.
+    if let Some(pre) = &f.contract.pre {
+        let ty = type_of(
+            pre, &locals, fns, records, builtins, &scope, &f.name, &type_params,
+        )?;
+        if ty != Type::Bool {
+            return Err(Error::Check {
+                message: format!("`{}` @pre must be Bool, got {ty:?}", f.name),
+            });
+        }
+    }
+    if let Some(post) = &f.contract.post {
+        let mut post_locals = locals.clone();
+        post_locals.insert("ret".into(), ret_ty.clone());
+        let ty = type_of(
+            post,
+            &post_locals,
+            fns,
+            records,
+            builtins,
+            &scope,
+            &f.name,
+            &type_params,
+        )?;
+        if ty != Type::Bool {
+            return Err(Error::Check {
+                message: format!("`{}` @post must be Bool, got {ty:?}", f.name),
+            });
+        }
+    }
+    if let Some(fuel) = f.contract.fuel {
+        if fuel < 0 {
+            return Err(Error::Check {
+                message: format!("`{}` @fuel must be >= 0", f.name),
+            });
+        }
+    }
+
     check_block(
         &f.body,
         &mut locals,
@@ -342,7 +405,7 @@ fn check_stmt(
             let got = type_of(
                 value, locals, fns, records, builtins, scope, fn_name, type_params,
             )?;
-            if !types_eq(&expected, &got) {
+            if !types_assignable(&expected, &got) {
                 return Err(Error::Check {
                     message: format!("assign `{name}`: expected {expected:?}, got {got:?}"),
                 });
@@ -413,7 +476,7 @@ fn check_stmt(
             } else {
                 f.ret.clone()
             };
-            if !types_eq(&expected, &got) {
+            if !types_assignable(&expected, &got) {
                 return Err(Error::Check {
                     message: format!("return type {got:?} != fn ret {expected:?}"),
                 });
@@ -513,17 +576,111 @@ fn require_effects(
     Ok(())
 }
 
+fn shapes_eq(a: &Option<Vec<i64>>, b: &Option<Vec<i64>>) -> bool {
+    a == b
+}
+
+/// Unify: dynamic (`None`) matches any static shape; two static shapes must equal.
+fn shapes_compatible(a: &Option<Vec<i64>>, b: &Option<Vec<i64>>) -> bool {
+    match (a, b) {
+        (None, _) | (_, None) => true,
+        (Some(x), Some(y)) => x == y,
+    }
+}
+
+fn is_numeric_elem(ty: &Type) -> bool {
+    matches!(
+        ty,
+        Type::Int
+            | Type::Float
+            | Type::Fp32
+            | Type::Fp16
+            | Type::Bf16
+            | Type::Int8
+            | Type::Int4
+    )
+}
+
+/// F-ML-02: CPU literals are F64/I64; precision aliases are type-level casts.
+fn precision_cast_ok(expected: &Type, got: &Type) -> bool {
+    matches!(
+        (expected, got),
+        (
+            Type::Fp32 | Type::Fp16 | Type::Bf16,
+            Type::Float
+        )
+            | (Type::Float, Type::Fp32 | Type::Fp16 | Type::Bf16)
+            | (Type::Int8 | Type::Int4, Type::Int)
+            | (Type::Int, Type::Int8 | Type::Int4)
+    )
+}
+
+fn elems_assignable(expected: &Type, got: &Type) -> bool {
+    types_eq(expected, got) || precision_cast_ok(expected, got)
+}
+
+/// Expected←got: tensors allow dynamic↔static when elem matches; static dims must agree.
+/// Epistemic: got may be cleaner than expected (Verified→Inferred/Tainted); never dirtier→Verified.
+fn types_assignable(expected: &Type, got: &Type) -> bool {
+    match (expected, got) {
+        (
+            Type::Tensor {
+                elem: e,
+                shape: es,
+            },
+            Type::Tensor {
+                elem: g,
+                shape: gs,
+            },
+        ) => elems_assignable(e, g) && shapes_compatible(es, gs),
+        (
+            Type::Epistemic {
+                tag: et,
+                elem: e,
+            },
+            Type::Epistemic {
+                tag: gt,
+                elem: g,
+            },
+        ) => elems_assignable(e, g) && gt.rank() <= et.rank(),
+        (Type::Mem { elem: e }, Type::Mem { elem: g }) => {
+            elems_assignable(e, g) || matches!(**g, Type::Unit)
+        }
+        _ => types_eq(expected, got) || precision_cast_ok(expected, got),
+    }
+}
+
 fn types_eq(a: &Type, b: &Type) -> bool {
     match (a, b) {
         (Type::Unit, Type::Unit)
         | (Type::Str, Type::Str)
         | (Type::Int, Type::Int)
         | (Type::Float, Type::Float)
+        | (Type::Fp32, Type::Fp32)
+        | (Type::Fp16, Type::Fp16)
+        | (Type::Bf16, Type::Bf16)
+        | (Type::Int8, Type::Int8)
+        | (Type::Int4, Type::Int4)
         | (Type::Bool, Type::Bool)
         | (Type::Qubit, Type::Qubit) => true,
         (Type::List { elem: x }, Type::List { elem: y })
         | (Type::Task { elem: x }, Type::Task { elem: y })
-        | (Type::Chan { elem: x }, Type::Chan { elem: y }) => types_eq(x, y),
+        | (Type::Chan { elem: x }, Type::Chan { elem: y })
+        | (Type::Mem { elem: x }, Type::Mem { elem: y }) => types_eq(x, y),
+        (
+            Type::Epistemic { tag: tx, elem: x },
+            Type::Epistemic { tag: ty, elem: y },
+        ) => tx == ty && types_eq(x, y),
+        (
+            Type::Tensor {
+                elem: x,
+                shape: sx,
+            },
+            Type::Tensor {
+                elem: y,
+                shape: sy,
+            },
+        ) => types_eq(x, y) && shapes_eq(sx, sy),
         (Type::Map { key: k1, val: v1 }, Type::Map { key: k2, val: v2 }) => {
             types_eq(k1, k2) && types_eq(v1, v2)
         }
@@ -542,14 +699,35 @@ fn types_eq(a: &Type, b: &Type) -> bool {
 
 fn subst(ty: &Type, map: &HashMap<String, Type>) -> Type {
     match ty {
-        Type::Unit | Type::Str | Type::Int | Type::Float | Type::Bool | Type::Qubit => ty.clone(),
+        Type::Unit
+        | Type::Str
+        | Type::Int
+        | Type::Float
+        | Type::Fp32
+        | Type::Fp16
+        | Type::Bf16
+        | Type::Int8
+        | Type::Int4
+        | Type::Bool
+        | Type::Qubit => ty.clone(),
         Type::List { elem } => Type::List {
             elem: Box::new(subst(elem, map)),
+        },
+        Type::Tensor { elem, shape } => Type::Tensor {
+            elem: Box::new(subst(elem, map)),
+            shape: shape.clone(),
         },
         Type::Task { elem } => Type::Task {
             elem: Box::new(subst(elem, map)),
         },
         Type::Chan { elem } => Type::Chan {
+            elem: Box::new(subst(elem, map)),
+        },
+        Type::Epistemic { tag, elem } => Type::Epistemic {
+            tag: *tag,
+            elem: Box::new(subst(elem, map)),
+        },
+        Type::Mem { elem } => Type::Mem {
             elem: Box::new(subst(elem, map)),
         },
         Type::Map { key, val } => Type::Map {
@@ -588,11 +766,45 @@ fn unify(pat: &Type, got: &Type, map: &mut HashMap<String, Type>) -> Result<()> 
         | (Type::Str, Type::Str)
         | (Type::Int, Type::Int)
         | (Type::Float, Type::Float)
+        | (Type::Fp32, Type::Fp32)
+        | (Type::Fp16, Type::Fp16)
+        | (Type::Bf16, Type::Bf16)
+        | (Type::Int8, Type::Int8)
+        | (Type::Int4, Type::Int4)
         | (Type::Bool, Type::Bool)
         | (Type::Qubit, Type::Qubit) => Ok(()),
         (Type::List { elem: p }, Type::List { elem: g })
         | (Type::Task { elem: p }, Type::Task { elem: g })
-        | (Type::Chan { elem: p }, Type::Chan { elem: g }) => unify(p, g, map),
+        | (Type::Chan { elem: p }, Type::Chan { elem: g })
+        | (Type::Mem { elem: p }, Type::Mem { elem: g }) => unify(p, g, map),
+        (
+            Type::Epistemic { tag: pt, elem: p },
+            Type::Epistemic { tag: gt, elem: g },
+        ) => {
+            if pt != gt {
+                return Err(Error::Check {
+                    message: format!("epistemic tag mismatch {pt:?} vs {gt:?}"),
+                });
+            }
+            unify(p, g, map)
+        }
+        (
+            Type::Tensor {
+                elem: p,
+                shape: sp,
+            },
+            Type::Tensor {
+                elem: g,
+                shape: sg,
+            },
+        ) => {
+            if !shapes_compatible(sp, sg) {
+                return Err(Error::Check {
+                    message: format!("tensor shape mismatch {sp:?} vs {sg:?}"),
+                });
+            }
+            unify(p, g, map)
+        }
         (Type::Named { name: n1, args: a1 }, Type::Named { name: n2, args: a2 })
             if n1 == n2 && a1.len() == a2.len() =>
         {
@@ -769,10 +981,13 @@ fn type_of(
                         elem: elem.clone(),
                     })
                 }
+                (Expr::MemLit { .. }, Type::Mem { elem }) => Ok(Type::Mem {
+                    elem: elem.clone(),
+                }),
                 _ => {
                     let got =
                         type_of(expr, locals, fns, records, builtins, scope, fn_name, type_params)?;
-                    if !types_eq(&got, ty) {
+                    if !types_assignable(ty, &got) {
                         return Err(Error::Check {
                             message: format!("ascription mismatch: value is {got:?}, expected {ty:?}"),
                         });
@@ -781,6 +996,9 @@ fn type_of(
                 }
             }
         }
+        Expr::MemLit { .. } => Err(Error::Check {
+            message: "`@mem:hash` literal needs ascription, e.g. (@mem:abc:Mem[I])".into(),
+        }),
         Expr::Float { .. } => Ok(Type::Float),
         Expr::RecordLit { name, type_args, fields } => {
             let rec = records.get(name.as_str()).ok_or_else(|| Error::Check {
@@ -852,6 +1070,67 @@ fn type_of(
                     message: format!("field access on non-record {ot:?}"),
                 });
             };
+            // F-AG-07 — builtin Intent wire record (not a user `r Intent{…}`).
+            if name == "Intent" && args.is_empty() {
+                return match field.as_str() {
+                    "kind" | "reply" | "body" => Ok(Type::Str),
+                    "confidence" => Ok(Type::Float),
+                    "fuel" => Ok(Type::Int),
+                    _ => Err(Error::Check {
+                        message: format!("Intent has no field `{field}`"),
+                    }),
+                };
+            }
+            // F-NS-05 — task contract record.
+            if name == "TaskContract" && args.is_empty() {
+                return match field.as_str() {
+                    "goal" | "metric" | "on_fail" => Ok(Type::Str),
+                    "budget" => Ok(Type::Int),
+                    _ => Err(Error::Check {
+                        message: format!("TaskContract has no field `{field}`"),
+                    }),
+                };
+            }
+            // F-AG-08 — handshake record.
+            if name == "Handshake" && args.is_empty() {
+                return match field.as_str() {
+                    "phase" | "from" | "to" | "caps" | "nonce" | "note" => Ok(Type::Str),
+                    _ => Err(Error::Check {
+                        message: format!("Handshake has no field `{field}`"),
+                    }),
+                };
+            }
+            // F-AG-09 — provenance record.
+            if name == "Provenance" && args.is_empty() {
+                return match field.as_str() {
+                    "source" | "agent" | "reason" | "parent" => Ok(Type::Str),
+                    "step" => Ok(Type::Int),
+                    _ => Err(Error::Check {
+                        message: format!("Provenance has no field `{field}`"),
+                    }),
+                };
+            }
+            // F-NS-08 — introspect snapshot.
+            if name == "Introspect" && args.is_empty() {
+                return match field.as_str() {
+                    "quota" | "recursion" | "recursion_limit" | "world" | "sandbox"
+                    | "clock" | "fuel" | "lod" | "skills" | "scars" => Ok(Type::Int),
+                    "sandbox_on" => Ok(Type::Bool),
+                    _ => Err(Error::Check {
+                        message: format!("Introspect has no field `{field}`"),
+                    }),
+                };
+            }
+            // F-HF-23 — information-flow label wrapper.
+            if name == "Labeled" && args.len() == 1 {
+                return match field.as_str() {
+                    "label" => Ok(Type::Str),
+                    "value" => Ok(args[0].clone()),
+                    _ => Err(Error::Check {
+                        message: format!("Labeled has no field `{field}`"),
+                    }),
+                };
+            }
             let rec = records.get(name.as_str()).ok_or_else(|| Error::Check {
                 message: format!("unknown record `{name}`"),
             })?;
@@ -1134,6 +1413,7 @@ fn type_of_closure(
 ) -> Result<Type> {
     let guesses: Vec<Vec<Type>> = vec![
         params.iter().map(|_| Type::Int).collect(),
+        params.iter().map(|_| Type::Float).collect(),
         params.iter().map(|_| Type::Str).collect(),
         params.iter().map(|_| Type::Bool).collect(),
     ];
@@ -1163,9 +1443,12 @@ fn type_of_closure(
 fn type_contains_var(ty: &Type) -> bool {
     match ty {
         Type::Var { .. } => true,
-        Type::List { elem } | Type::Task { elem } | Type::Chan { elem } => {
-            type_contains_var(elem)
-        }
+        Type::List { elem }
+        | Type::Tensor { elem, .. }
+        | Type::Task { elem }
+        | Type::Chan { elem }
+        | Type::Epistemic { elem, .. }
+        | Type::Mem { elem } => type_contains_var(elem),
         Type::Map { key, val } => type_contains_var(key) || type_contains_var(val),
         Type::Fn { params, ret } => {
             params.iter().any(type_contains_var) || type_contains_var(ret)
@@ -1439,7 +1722,7 @@ fn type_of_call(
                 } else {
                     subst(&p.ty, &map)
                 };
-                if !types_eq(&expected, a) {
+                if !types_assignable(&expected, a) {
                     return Err(Error::Check {
                         message: format!(
                             "`{callee}` arg {i}: expected {expected:?}, got {a:?}"
@@ -1469,8 +1752,1290 @@ fn type_of_call(
     })
 }
 
+fn is_floatish(ty: &Type) -> bool {
+    matches!(
+        ty,
+        Type::Float | Type::Fp32 | Type::Fp16 | Type::Bf16 | Type::Int
+    )
+}
+
+fn intent_ty() -> Type {
+    Type::Named {
+        name: "Intent".into(),
+        args: vec![],
+    }
+}
+
+fn task_contract_ty() -> Type {
+    Type::Named {
+        name: "TaskContract".into(),
+        args: vec![],
+    }
+}
+
+fn handshake_ty() -> Type {
+    Type::Named {
+        name: "Handshake".into(),
+        args: vec![],
+    }
+}
+
+fn provenance_ty() -> Type {
+    Type::Named {
+        name: "Provenance".into(),
+        args: vec![],
+    }
+}
+
 fn type_poly_builtin(callee: &str, args: &[Type]) -> Result<Option<Type>> {
+    if let Some(ty) = crate::batch::check_ty(callee, args)? {
+        return Ok(Some(ty));
+    }
     match callee {
+        "mem_put" => {
+            if args.len() != 1 {
+                return Err(Error::Check {
+                    message: format!("`mem_put` expects 1 arg(s), got {}", args.len()),
+                });
+            }
+            Ok(Some(Type::Mem {
+                elem: Box::new(args[0].clone()),
+            }))
+        }
+        "mem_put_acl" => {
+            if args.len() != 2 {
+                return Err(Error::Check {
+                    message: format!("`mem_put_acl` expects 2 arg(s), got {}", args.len()),
+                });
+            }
+            if args[1] != Type::Str {
+                return Err(Error::Check {
+                    message: format!("`mem_put_acl` acl must be Str, got {:?}", args[1]),
+                });
+            }
+            Ok(Some(Type::Mem {
+                elem: Box::new(args[0].clone()),
+            }))
+        }
+        "mem_get" => {
+            if args.len() != 1 {
+                return Err(Error::Check {
+                    message: format!("`mem_get` expects 1 arg(s), got {}", args.len()),
+                });
+            }
+            match &args[0] {
+                Type::Mem { elem } => Ok(Some((**elem).clone())),
+                other => Err(Error::Check {
+                    message: format!("`mem_get` expects Mem[T], got {other:?}"),
+                }),
+            }
+        }
+        "mem_hash" | "mem_acl" => {
+            if args.len() != 1 {
+                return Err(Error::Check {
+                    message: format!("`{callee}` expects 1 arg(s), got {}", args.len()),
+                });
+            }
+            match &args[0] {
+                Type::Mem { .. } => Ok(Some(Type::Str)),
+                other => Err(Error::Check {
+                    message: format!("`{callee}` expects Mem[T], got {other:?}"),
+                }),
+            }
+        }
+        "mem_has" => {
+            if args.len() != 1 {
+                return Err(Error::Check {
+                    message: format!("`mem_has` expects 1 arg(s), got {}", args.len()),
+                });
+            }
+            match &args[0] {
+                Type::Mem { .. } | Type::Str => Ok(Some(Type::Bool)),
+                other => Err(Error::Check {
+                    message: format!("`mem_has` expects Mem[T] or Str hash, got {other:?}"),
+                }),
+            }
+        }
+        "mem_ref" => {
+            if args.len() != 1 {
+                return Err(Error::Check {
+                    message: format!("`mem_ref` expects 1 arg(s), got {}", args.len()),
+                });
+            }
+            if args[0] != Type::Str {
+                return Err(Error::Check {
+                    message: format!("`mem_ref` expects Str hash, got {:?}", args[0]),
+                });
+            }
+            // Untyped until ascribed: Mem[Unit] placeholder — prefer (@mem:h:Mem[T]) / ascription.
+            Ok(Some(Type::Mem {
+                elem: Box::new(Type::Unit),
+            }))
+        }
+        "intent" => {
+            if args.len() != 5 {
+                return Err(Error::Check {
+                    message: format!(
+                        "`intent` expects 5 args (kind, confidence, reply, body, fuel), got {}",
+                        args.len()
+                    ),
+                });
+            }
+            if args[0] != Type::Str
+                || !is_floatish(&args[1])
+                || args[2] != Type::Str
+                || args[3] != Type::Str
+                || args[4] != Type::Int
+            {
+                return Err(Error::Check {
+                    message: format!(
+                        "`intent` expects (Str, Float, Str, Str, Int), got {:?}",
+                        args
+                    ),
+                });
+            }
+            Ok(Some(intent_ty()))
+        }
+        "intent_offer" => {
+            if args.len() != 3 {
+                return Err(Error::Check {
+                    message: format!(
+                        "`intent_offer` expects 3 args (kind, confidence, fuel), got {}",
+                        args.len()
+                    ),
+                });
+            }
+            if args[0] != Type::Str || !is_floatish(&args[1]) || args[2] != Type::Int {
+                return Err(Error::Check {
+                    message: format!(
+                        "`intent_offer` expects (Str, Float, Int), got {:?}",
+                        args
+                    ),
+                });
+            }
+            Ok(Some(Type::Unit))
+        }
+        "intent_clear_offers" => {
+            if !args.is_empty() {
+                return Err(Error::Check {
+                    message: format!("`intent_clear_offers` expects 0 args, got {}", args.len()),
+                });
+            }
+            Ok(Some(Type::Unit))
+        }
+        "intent_offers_len" => {
+            if !args.is_empty() {
+                return Err(Error::Check {
+                    message: format!("`intent_offers_len` expects 0 args, got {}", args.len()),
+                });
+            }
+            Ok(Some(Type::Int))
+        }
+        "intent_route" => {
+            if args.len() != 1 {
+                return Err(Error::Check {
+                    message: format!("`intent_route` expects 1 arg(s), got {}", args.len()),
+                });
+            }
+            if !types_eq(&args[0], &intent_ty()) {
+                return Err(Error::Check {
+                    message: format!("`intent_route` expects Intent, got {:?}", args[0]),
+                });
+            }
+            Ok(Some(Type::Named {
+                name: "Option".into(),
+                args: vec![intent_ty()],
+            }))
+        }
+        "handshake_hello" => {
+            if args.len() != 2 {
+                return Err(Error::Check {
+                    message: format!(
+                        "`handshake_hello` expects 2 args (from, caps), got {}",
+                        args.len()
+                    ),
+                });
+            }
+            if args[0] != Type::Str || args[1] != Type::Str {
+                return Err(Error::Check {
+                    message: format!("`handshake_hello` expects (Str, Str), got {:?}", args),
+                });
+            }
+            Ok(Some(handshake_ty()))
+        }
+        "handshake_ack" | "handshake_nack" => {
+            if args.len() != 2 {
+                return Err(Error::Check {
+                    message: format!("`{callee}` expects 2 args (Handshake, Str), got {}", args.len()),
+                });
+            }
+            if !types_eq(&args[0], &handshake_ty()) || args[1] != Type::Str {
+                return Err(Error::Check {
+                    message: format!("`{callee}` expects (Handshake, Str), got {:?}", args),
+                });
+            }
+            Ok(Some(handshake_ty()))
+        }
+        "handshake_ok" | "handshake_done" => {
+            if args.len() != 1 {
+                return Err(Error::Check {
+                    message: format!("`{callee}` expects 1 arg(s), got {}", args.len()),
+                });
+            }
+            if !types_eq(&args[0], &handshake_ty()) {
+                return Err(Error::Check {
+                    message: format!("`{callee}` expects Handshake, got {:?}", args[0]),
+                });
+            }
+            Ok(Some(Type::Bool))
+        }
+        "handshake_wire" => {
+            if args.len() != 1 {
+                return Err(Error::Check {
+                    message: format!("`handshake_wire` expects 1 arg(s), got {}", args.len()),
+                });
+            }
+            if !types_eq(&args[0], &handshake_ty()) {
+                return Err(Error::Check {
+                    message: format!("`handshake_wire` expects Handshake, got {:?}", args[0]),
+                });
+            }
+            Ok(Some(Type::Str))
+        }
+        "handshake_parse" => {
+            if args.len() != 1 {
+                return Err(Error::Check {
+                    message: format!("`handshake_parse` expects 1 arg(s), got {}", args.len()),
+                });
+            }
+            if args[0] != Type::Str {
+                return Err(Error::Check {
+                    message: format!("`handshake_parse` expects Str, got {:?}", args[0]),
+                });
+            }
+            Ok(Some(handshake_ty()))
+        }
+        "handshake_negotiate" => {
+            if args.len() != 2 {
+                return Err(Error::Check {
+                    message: format!(
+                        "`handshake_negotiate` expects 2 Handshakes, got {}",
+                        args.len()
+                    ),
+                });
+            }
+            if !types_eq(&args[0], &handshake_ty()) || !types_eq(&args[1], &handshake_ty()) {
+                return Err(Error::Check {
+                    message: format!(
+                        "`handshake_negotiate` expects (Handshake, Handshake), got {:?}",
+                        args
+                    ),
+                });
+            }
+            Ok(Some(Type::Named {
+                name: "Option".into(),
+                args: vec![handshake_ty()],
+            }))
+        }
+        "world_stash" | "world_drop_stash" | "merge_world" => {
+            if args.len() != 1 {
+                return Err(Error::Check {
+                    message: format!("`{callee}` expects 1 Str, got {}", args.len()),
+                });
+            }
+            if args[0] != Type::Str {
+                return Err(Error::Check {
+                    message: format!("`{callee}` expects Str, got {:?}", args[0]),
+                });
+            }
+            Ok(Some(Type::Unit))
+        }
+        "world_has_stash" => {
+            if args.len() != 1 || args[0] != Type::Str {
+                return Err(Error::Check {
+                    message: format!("`world_has_stash` expects Str, got {:?}", args),
+                });
+            }
+            Ok(Some(Type::Bool))
+        }
+        "sandbox_active" | "sandbox_enter" | "sandbox_leave" => {
+            if !args.is_empty() {
+                return Err(Error::Check {
+                    message: format!("`{callee}` expects 0 args, got {}", args.len()),
+                });
+            }
+            Ok(Some(if callee == "sandbox_active" {
+                Type::Bool
+            } else {
+                Type::Unit
+            }))
+        }
+        "sandbox_depth" => {
+            if !args.is_empty() {
+                return Err(Error::Check {
+                    message: format!("`sandbox_depth` expects 0 args, got {}", args.len()),
+                });
+            }
+            Ok(Some(Type::Int))
+        }
+        "sandbox_has" | "sandbox_grant" | "sandbox_revoke" => {
+            if args.len() != 1 || args[0] != Type::Str {
+                return Err(Error::Check {
+                    message: format!("`{callee}` expects Str, got {:?}", args),
+                });
+            }
+            Ok(Some(if callee == "sandbox_has" {
+                Type::Bool
+            } else {
+                Type::Unit
+            }))
+        }
+        "checkpoint" | "state_checkpoint" | "checkpoint_len" | "audit_len" | "audit_root"
+        | "state_len" | "rep_len" | "degrade_len" | "degrade_mode_get" => {
+            if !args.is_empty() {
+                return Err(Error::Check {
+                    message: format!("`{callee}` expects 0 args, got {}", args.len()),
+                });
+            }
+            Ok(Some(
+                if matches!(
+                    callee,
+                    "checkpoint_len" | "audit_len" | "state_len" | "rep_len" | "degrade_len"
+                ) {
+                    Type::Int
+                } else if callee == "degrade_mode_get" {
+                    Type::Str
+                } else {
+                    Type::Str
+                },
+            ))
+        }
+        "state_cap" | "state_at" | "state_rewind" => {
+            if args.len() != 1 || args[0] != Type::Int {
+                return Err(Error::Check {
+                    message: format!("`{callee}` expects Int, got {:?}", args),
+                });
+            }
+            Ok(Some(if callee == "state_at" {
+                Type::Str
+            } else {
+                Type::Unit
+            }))
+        }
+        "rep_record" => {
+            if args.len() != 3
+                || args[0] != Type::Str
+                || args[1] != Type::Bool
+                || !is_floatish(&args[2])
+            {
+                return Err(Error::Check {
+                    message: format!(
+                        "`rep_record` expects (Str, Bool, Float), got {:?}",
+                        args
+                    ),
+                });
+            }
+            Ok(Some(Type::Unit))
+        }
+        "rep_score" | "rep_calibration" => {
+            if args.len() != 1 || args[0] != Type::Str {
+                return Err(Error::Check {
+                    message: format!("`{callee}` expects Str, got {:?}", args),
+                });
+            }
+            Ok(Some(Type::Float))
+        }
+        "rep_has" => {
+            if args.len() != 1 || args[0] != Type::Str {
+                return Err(Error::Check {
+                    message: format!("`rep_has` expects Str, got {:?}", args),
+                });
+            }
+            Ok(Some(Type::Bool))
+        }
+        "degrade_set" => {
+            if args.len() != 2 || args[0] != Type::Str || args[1] != Type::Str {
+                return Err(Error::Check {
+                    message: format!("`degrade_set` expects (Str, Str), got {:?}", args),
+                });
+            }
+            Ok(Some(Type::Unit))
+        }
+        "degrade_mode" | "degrade_route" => {
+            if args.len() != 1 || args[0] != Type::Str {
+                return Err(Error::Check {
+                    message: format!("`{callee}` expects Str, got {:?}", args),
+                });
+            }
+            Ok(Some(if callee == "degrade_route" {
+                Type::Str
+            } else {
+                Type::Unit
+            }))
+        }
+        "foreign" | "is_foreign" => {
+            if args.len() != 1 {
+                return Err(Error::Check {
+                    message: format!("`{callee}` expects 1 arg, got {}", args.len()),
+                });
+            }
+            if callee == "is_foreign" {
+                Ok(Some(Type::Bool))
+            } else {
+                Ok(Some(Type::Epistemic {
+                    tag: crate::ast::EpistemicTag::Tainted,
+                    elem: Box::new(args[0].clone()),
+                }))
+            }
+        }
+        "boundary_admit" => {
+            if args.len() != 2 || args[0] != Type::Str {
+                return Err(Error::Check {
+                    message: format!("`boundary_admit` expects (Str, T), got {:?}", args),
+                });
+            }
+            Ok(Some(Type::Epistemic {
+                tag: crate::ast::EpistemicTag::Tainted,
+                elem: Box::new(args[1].clone()),
+            }))
+        }
+        "intent_offer_lat" => {
+            if args.len() != 4
+                || args[0] != Type::Str
+                || !is_floatish(&args[1])
+                || args[2] != Type::Int
+                || args[3] != Type::Int
+            {
+                return Err(Error::Check {
+                    message: format!(
+                        "`intent_offer_lat` expects (Str, Float, Int, Int), got {:?}",
+                        args
+                    ),
+                });
+            }
+            Ok(Some(Type::Unit))
+        }
+        "intent_route_fast" => {
+            if args.len() != 1 || !types_eq(&args[0], &intent_ty()) {
+                return Err(Error::Check {
+                    message: format!("`intent_route_fast` expects Intent, got {:?}", args),
+                });
+            }
+            Ok(Some(Type::Named {
+                name: "Option".into(),
+                args: vec![intent_ty()],
+            }))
+        }
+        "checkpoint_has" | "rewind" => {
+            if args.len() != 1 || args[0] != Type::Str {
+                return Err(Error::Check {
+                    message: format!("`{callee}` expects Str, got {:?}", args),
+                });
+            }
+            Ok(Some(if callee == "checkpoint_has" {
+                Type::Bool
+            } else {
+                Type::Unit
+            }))
+        }
+        "label" => {
+            if args.len() != 2 || args[0] != Type::Str {
+                return Err(Error::Check {
+                    message: format!("`label` expects (Str, T), got {:?}", args),
+                });
+            }
+            Ok(Some(Type::Named {
+                name: "Labeled".into(),
+                args: vec![args[1].clone()],
+            }))
+        }
+        "label_of" | "label_ok" | "label_unwrap" => {
+            if args.len() != 1 {
+                return Err(Error::Check {
+                    message: format!("`{callee}` expects 1 arg, got {}", args.len()),
+                });
+            }
+            let Type::Named { name, args: ta } = &args[0] else {
+                return Err(Error::Check {
+                    message: format!("`{callee}` expects Labeled[T], got {:?}", args[0]),
+                });
+            };
+            if name != "Labeled" || ta.len() != 1 {
+                return Err(Error::Check {
+                    message: format!("`{callee}` expects Labeled[T], got {:?}", args[0]),
+                });
+            }
+            Ok(Some(match callee {
+                "label_of" => Type::Str,
+                "label_ok" => Type::Bool,
+                _ => ta[0].clone(),
+            }))
+        }
+        "label_flows" => {
+            if args.len() != 2 || args[0] != Type::Str || args[1] != Type::Str {
+                return Err(Error::Check {
+                    message: format!("`label_flows` expects (Str, Str), got {:?}", args),
+                });
+            }
+            Ok(Some(Type::Bool))
+        }
+        "audit_append" => {
+            if args.len() != 1 || args[0] != Type::Str {
+                return Err(Error::Check {
+                    message: format!("`audit_append` expects Str, got {:?}", args),
+                });
+            }
+            Ok(Some(Type::Str))
+        }
+        "audit_verify" => {
+            if !args.is_empty() {
+                return Err(Error::Check {
+                    message: format!("`audit_verify` expects 0 args, got {}", args.len()),
+                });
+            }
+            Ok(Some(Type::Bool))
+        }
+        "cap_block_enter" => {
+            if args.len() != 1 || args[0] != Type::Str {
+                return Err(Error::Check {
+                    message: format!("`cap_block_enter` expects Str, got {:?}", args),
+                });
+            }
+            Ok(Some(Type::Unit))
+        }
+        "cap_block_leave" => {
+            if !args.is_empty() {
+                return Err(Error::Check {
+                    message: format!("`cap_block_leave` expects 0 args, got {}", args.len()),
+                });
+            }
+            Ok(Some(Type::Unit))
+        }
+        "introspect" => {
+            if !args.is_empty() {
+                return Err(Error::Check {
+                    message: format!("`introspect` expects 0 args, got {}", args.len()),
+                });
+            }
+            Ok(Some(Type::Named {
+                name: "Introspect".into(),
+                args: vec![],
+            }))
+        }
+        "lod_set" => {
+            if args.len() != 1 || args[0] != Type::Int {
+                return Err(Error::Check {
+                    message: format!("`lod_set` expects Int, got {:?}", args),
+                });
+            }
+            Ok(Some(Type::Unit))
+        }
+        "lod_get" => {
+            if !args.is_empty() {
+                return Err(Error::Check {
+                    message: format!("`lod_get` expects 0 args, got {}", args.len()),
+                });
+            }
+            Ok(Some(Type::Int))
+        }
+        "lod_pick" => {
+            if args.len() != 3 || args.iter().any(|t| *t != Type::Str) {
+                return Err(Error::Check {
+                    message: format!("`lod_pick` expects (Str, Str, Str), got {:?}", args),
+                });
+            }
+            Ok(Some(Type::Str))
+        }
+        "skill_register" => {
+            if args.len() != 3 || args.iter().any(|t| *t != Type::Str) {
+                return Err(Error::Check {
+                    message: format!(
+                        "`skill_register` expects (Str, Str, Str), got {:?}",
+                        args
+                    ),
+                });
+            }
+            Ok(Some(Type::Unit))
+        }
+        "skill_has" => {
+            if args.len() != 1 || args[0] != Type::Str {
+                return Err(Error::Check {
+                    message: format!("`skill_has` expects Str, got {:?}", args),
+                });
+            }
+            Ok(Some(Type::Bool))
+        }
+        "skill_version" => {
+            if args.len() != 1 || args[0] != Type::Str {
+                return Err(Error::Check {
+                    message: format!("`skill_version` expects Str, got {:?}", args),
+                });
+            }
+            Ok(Some(Type::Named {
+                name: "Option".into(),
+                args: vec![Type::Str],
+            }))
+        }
+        "skill_caps" => {
+            if args.len() != 1 || args[0] != Type::Str {
+                return Err(Error::Check {
+                    message: format!("`skill_caps` expects Str, got {:?}", args),
+                });
+            }
+            Ok(Some(Type::Str))
+        }
+        "skill_len" => {
+            if !args.is_empty() {
+                return Err(Error::Check {
+                    message: format!("`skill_len` expects 0 args, got {}", args.len()),
+                });
+            }
+            Ok(Some(Type::Int))
+        }
+        "scar_record" => {
+            if args.len() != 2 || args[0] != Type::Str || args[1] != Type::Str {
+                return Err(Error::Check {
+                    message: format!("`scar_record` expects (Str, Str), got {:?}", args),
+                });
+            }
+            Ok(Some(Type::Unit))
+        }
+        "scar_has" => {
+            if args.len() != 1 || args[0] != Type::Str {
+                return Err(Error::Check {
+                    message: format!("`scar_has` expects Str, got {:?}", args),
+                });
+            }
+            Ok(Some(Type::Bool))
+        }
+        "scar_why" => {
+            if args.len() != 1 || args[0] != Type::Str {
+                return Err(Error::Check {
+                    message: format!("`scar_why` expects Str, got {:?}", args),
+                });
+            }
+            Ok(Some(Type::Named {
+                name: "Option".into(),
+                args: vec![Type::Str],
+            }))
+        }
+        "scar_clear" => {
+            if args.len() != 1 || args[0] != Type::Str {
+                return Err(Error::Check {
+                    message: format!("`scar_clear` expects Str, got {:?}", args),
+                });
+            }
+            Ok(Some(Type::Unit))
+        }
+        "scar_len" => {
+            if !args.is_empty() {
+                return Err(Error::Check {
+                    message: format!("`scar_len` expects 0 args, got {}", args.len()),
+                });
+            }
+            Ok(Some(Type::Int))
+        }
+        "constitution_set" | "constitution_ok" => {
+            if args.len() != 2 || args[0] != Type::Str || args[1] != Type::Str {
+                return Err(Error::Check {
+                    message: format!("`{callee}` expects (Str, Str), got {:?}", args),
+                });
+            }
+            Ok(Some(if callee == "constitution_ok" {
+                Type::Bool
+            } else {
+                Type::Unit
+            }))
+        }
+        "constitution_seal" | "resource_compute_clear" | "entropy_clear" | "stagnation_clear" => {
+            if !args.is_empty() {
+                return Err(Error::Check {
+                    message: format!("`{callee}` expects 0 args, got {}", args.len()),
+                });
+            }
+            Ok(Some(Type::Unit))
+        }
+        "constitution_sealed" => {
+            if !args.is_empty() {
+                return Err(Error::Check {
+                    message: format!("`constitution_sealed` expects 0 args, got {}", args.len()),
+                });
+            }
+            Ok(Some(Type::Bool))
+        }
+        "constitution_has" => {
+            if args.len() != 1 || args[0] != Type::Str {
+                return Err(Error::Check {
+                    message: format!("`constitution_has` expects Str, got {:?}", args),
+                });
+            }
+            Ok(Some(Type::Bool))
+        }
+        "constitution_get" => {
+            if args.len() != 1 || args[0] != Type::Str {
+                return Err(Error::Check {
+                    message: format!("`constitution_get` expects Str, got {:?}", args),
+                });
+            }
+            Ok(Some(Type::Str))
+        }
+        "constitution_len" | "resource_compute" | "entropy_left" | "entropy_used"
+        | "stagnation_streak" | "stagnation_limit_get" => {
+            if !args.is_empty() {
+                return Err(Error::Check {
+                    message: format!("`{callee}` expects 0 args, got {}", args.len()),
+                });
+            }
+            Ok(Some(Type::Int))
+        }
+        "entropy_set" | "stagnation_limit" => {
+            if args.len() != 1 || args[0] != Type::Int {
+                return Err(Error::Check {
+                    message: format!("`{callee}` expects Int, got {:?}", args),
+                });
+            }
+            Ok(Some(Type::Unit))
+        }
+        "stagnation_observe" => {
+            if args.len() != 1 || args[0] != Type::Str {
+                return Err(Error::Check {
+                    message: format!("`stagnation_observe` expects Str, got {:?}", args),
+                });
+            }
+            Ok(Some(Type::Bool))
+        }
+        "clock_now" | "clock_tick" => {
+            if !args.is_empty() {
+                return Err(Error::Check {
+                    message: format!("`{callee}` expects 0 args, got {}", args.len()),
+                });
+            }
+            Ok(Some(Type::Int))
+        }
+        "clock_merge" => {
+            if args.len() != 1 || args[0] != Type::Int {
+                return Err(Error::Check {
+                    message: format!("`clock_merge` expects Int, got {:?}", args),
+                });
+            }
+            Ok(Some(Type::Int))
+        }
+        "happens_before" => {
+            if args.len() != 2 || args[0] != Type::Int || args[1] != Type::Int {
+                return Err(Error::Check {
+                    message: format!("`happens_before` expects (Int, Int), got {:?}", args),
+                });
+            }
+            Ok(Some(Type::Bool))
+        }
+        "fuse_answers" => {
+            if args.len() != 2 {
+                return Err(Error::Check {
+                    message: format!("`fuse_answers` expects 2 args, got {}", args.len()),
+                });
+            }
+            let Type::List { elem } = &args[0] else {
+                return Err(Error::Check {
+                    message: format!("`fuse_answers` expects List[Str], got {:?}", args[0]),
+                });
+            };
+            if !types_eq(elem, &Type::Str) || args[1] != Type::Str {
+                return Err(Error::Check {
+                    message: format!("`fuse_answers` expects (List[Str], Str), got {:?}", args),
+                });
+            }
+            Ok(Some(Type::Str))
+        }
+        "fuse_intents" => {
+            if args.len() != 1 {
+                return Err(Error::Check {
+                    message: format!("`fuse_intents` expects 1 arg, got {}", args.len()),
+                });
+            }
+            let Type::List { elem } = &args[0] else {
+                return Err(Error::Check {
+                    message: format!("`fuse_intents` expects List[Intent], got {:?}", args[0]),
+                });
+            };
+            if !types_eq(elem, &intent_ty()) {
+                return Err(Error::Check {
+                    message: format!("`fuse_intents` expects List[Intent], got {:?}", args[0]),
+                });
+            }
+            Ok(Some(Type::Named {
+                name: "Option".into(),
+                args: vec![intent_ty()],
+            }))
+        }
+        "quota_set" | "recursion_limit" => {
+            if args.len() != 1 {
+                return Err(Error::Check {
+                    message: format!("`{callee}` expects 1 Int, got {}", args.len()),
+                });
+            }
+            if args[0] != Type::Int {
+                return Err(Error::Check {
+                    message: format!("`{callee}` expects Int, got {:?}", args[0]),
+                });
+            }
+            Ok(Some(Type::Unit))
+        }
+        "quota_clear" | "recursion_limit_clear" => {
+            if !args.is_empty() {
+                return Err(Error::Check {
+                    message: format!("`{callee}` expects 0 args, got {}", args.len()),
+                });
+            }
+            Ok(Some(Type::Unit))
+        }
+        "quota_left" | "recursion_depth" | "recursion_limit_get" => {
+            if !args.is_empty() {
+                return Err(Error::Check {
+                    message: format!("`{callee}` expects 0 args, got {}", args.len()),
+                });
+            }
+            Ok(Some(Type::Int))
+        }
+        "provenance" => {
+            if args.len() != 5 {
+                return Err(Error::Check {
+                    message: format!(
+                        "`provenance` expects 5 args (source, agent, reason, parent, step), got {}",
+                        args.len()
+                    ),
+                });
+            }
+            if args[0] != Type::Str
+                || args[1] != Type::Str
+                || args[2] != Type::Str
+                || args[3] != Type::Str
+                || args[4] != Type::Int
+            {
+                return Err(Error::Check {
+                    message: format!(
+                        "`provenance` expects (Str, Str, Str, Str, Int), got {:?}",
+                        args
+                    ),
+                });
+            }
+            Ok(Some(provenance_ty()))
+        }
+        "provenance_ok" => {
+            if args.len() != 1 {
+                return Err(Error::Check {
+                    message: format!("`provenance_ok` expects 1 arg(s), got {}", args.len()),
+                });
+            }
+            if !types_eq(&args[0], &provenance_ty()) {
+                return Err(Error::Check {
+                    message: format!("`provenance_ok` expects Provenance, got {:?}", args[0]),
+                });
+            }
+            Ok(Some(Type::Bool))
+        }
+        "provenance_hash" | "provenance_wire" => {
+            if args.len() != 1 {
+                return Err(Error::Check {
+                    message: format!("`{callee}` expects 1 arg(s), got {}", args.len()),
+                });
+            }
+            if !types_eq(&args[0], &provenance_ty()) {
+                return Err(Error::Check {
+                    message: format!("`{callee}` expects Provenance, got {:?}", args[0]),
+                });
+            }
+            Ok(Some(Type::Str))
+        }
+        "provenance_parse" => {
+            if args.len() != 1 {
+                return Err(Error::Check {
+                    message: format!("`provenance_parse` expects 1 arg(s), got {}", args.len()),
+                });
+            }
+            if args[0] != Type::Str {
+                return Err(Error::Check {
+                    message: format!("`provenance_parse` expects Str, got {:?}", args[0]),
+                });
+            }
+            Ok(Some(provenance_ty()))
+        }
+        "provenance_extend" => {
+            if args.len() != 4 {
+                return Err(Error::Check {
+                    message: format!(
+                        "`provenance_extend` expects 4 args (parent, source, agent, reason), got {}",
+                        args.len()
+                    ),
+                });
+            }
+            if !types_eq(&args[0], &provenance_ty())
+                || args[1] != Type::Str
+                || args[2] != Type::Str
+                || args[3] != Type::Str
+            {
+                return Err(Error::Check {
+                    message: format!(
+                        "`provenance_extend` expects (Provenance, Str, Str, Str), got {:?}",
+                        args
+                    ),
+                });
+            }
+            Ok(Some(provenance_ty()))
+        }
+        "task_contract" => {
+            if args.len() != 4 {
+                return Err(Error::Check {
+                    message: format!(
+                        "`task_contract` expects 4 args (goal, metric, budget, on_fail), got {}",
+                        args.len()
+                    ),
+                });
+            }
+            if args[0] != Type::Str
+                || args[1] != Type::Str
+                || args[2] != Type::Int
+                || args[3] != Type::Str
+            {
+                return Err(Error::Check {
+                    message: format!(
+                        "`task_contract` expects (Str, Str, Int, Str), got {:?}",
+                        args
+                    ),
+                });
+            }
+            Ok(Some(task_contract_ty()))
+        }
+        "task_contract_ok" => {
+            if args.len() != 1 {
+                return Err(Error::Check {
+                    message: format!("`task_contract_ok` expects 1 arg(s), got {}", args.len()),
+                });
+            }
+            if !types_eq(&args[0], &task_contract_ty()) {
+                return Err(Error::Check {
+                    message: format!("`task_contract_ok` expects TaskContract, got {:?}", args[0]),
+                });
+            }
+            Ok(Some(Type::Bool))
+        }
+        "intent_from_task" => {
+            if args.len() != 5 {
+                return Err(Error::Check {
+                    message: format!(
+                        "`intent_from_task` expects 5 args (TaskContract, kind, conf, reply, body), got {}",
+                        args.len()
+                    ),
+                });
+            }
+            if !types_eq(&args[0], &task_contract_ty())
+                || args[1] != Type::Str
+                || !is_floatish(&args[2])
+                || args[3] != Type::Str
+                || args[4] != Type::Str
+            {
+                return Err(Error::Check {
+                    message: format!(
+                        "`intent_from_task` expects (TaskContract, Str, Float, Str, Str), got {:?}",
+                        args
+                    ),
+                });
+            }
+            Ok(Some(intent_ty()))
+        }
+        "run_task" | "try_task" => {
+            if args.len() != 2 {
+                return Err(Error::Check {
+                    message: format!("`{callee}` expects 2 arg(s), got {}", args.len()),
+                });
+            }
+            if !types_eq(&args[0], &task_contract_ty()) {
+                return Err(Error::Check {
+                    message: format!("`{callee}` expects TaskContract as arg0, got {:?}", args[0]),
+                });
+            }
+            let Type::Fn { params, ret } = &args[1] else {
+                return Err(Error::Check {
+                    message: format!("`{callee}` expects Fn as arg1, got {:?}", args[1]),
+                });
+            };
+            if !params.is_empty() {
+                return Err(Error::Check {
+                    message: format!("`{callee}` thunk must be nullary Fn, got {:?}", args[1]),
+                });
+            }
+            if callee == "try_task" {
+                Ok(Some(Type::Named {
+                    name: "Option".into(),
+                    args: vec![(**ret).clone()],
+                }))
+            } else {
+                Ok(Some((**ret).clone()))
+            }
+        }
+        "intent_ok" | "intent_wire" => {
+            if args.len() != 1 {
+                return Err(Error::Check {
+                    message: format!("`{callee}` expects 1 arg(s), got {}", args.len()),
+                });
+            }
+            if !types_eq(&args[0], &intent_ty()) {
+                return Err(Error::Check {
+                    message: format!("`{callee}` expects Intent, got {:?}", args[0]),
+                });
+            }
+            Ok(Some(if callee == "intent_ok" {
+                Type::Bool
+            } else {
+                Type::Str
+            }))
+        }
+        "intent_parse" => {
+            if args.len() != 1 {
+                return Err(Error::Check {
+                    message: format!("`intent_parse` expects 1 arg(s), got {}", args.len()),
+                });
+            }
+            if args[0] != Type::Str {
+                return Err(Error::Check {
+                    message: format!("`intent_parse` expects Str, got {:?}", args[0]),
+                });
+            }
+            Ok(Some(intent_ty()))
+        }
+        "verified" | "infer" | "assume" | "taint" => {
+            if args.len() != 1 {
+                return Err(Error::Check {
+                    message: format!("`{callee}` expects 1 arg(s), got {}", args.len()),
+                });
+            }
+            let tag = match callee {
+                "verified" => EpistemicTag::Verified,
+                "infer" | "assume" => EpistemicTag::Inferred,
+                "taint" => EpistemicTag::Tainted,
+                _ => unreachable!(),
+            };
+            Ok(Some(Type::Epistemic {
+                tag,
+                elem: Box::new(args[0].clone()),
+            }))
+        }
+        "epi_unwrap" => {
+            if args.len() != 1 {
+                return Err(Error::Check {
+                    message: format!("`epi_unwrap` expects 1 arg(s), got {}", args.len()),
+                });
+            }
+            match &args[0] {
+                Type::Epistemic { elem, .. } => Ok(Some((**elem).clone())),
+                other => Err(Error::Check {
+                    message: format!("`epi_unwrap` expects Verified/Inferred/Tainted[T], got {other:?}"),
+                }),
+            }
+        }
+        "verify_gate" => {
+            if args.len() != 1 {
+                return Err(Error::Check {
+                    message: format!("`verify_gate` expects 1 arg(s), got {}", args.len()),
+                });
+            }
+            match &args[0] {
+                Type::Epistemic {
+                    tag: EpistemicTag::Tainted | EpistemicTag::Inferred,
+                    elem,
+                } => Ok(Some(Type::Epistemic {
+                    tag: EpistemicTag::Verified,
+                    elem: elem.clone(),
+                })),
+                Type::Epistemic {
+                    tag: EpistemicTag::Verified,
+                    elem,
+                } => Ok(Some(Type::Epistemic {
+                    tag: EpistemicTag::Verified,
+                    elem: elem.clone(),
+                })),
+                other => Err(Error::Check {
+                    message: format!(
+                        "`verify_gate` expects Inferred/Tainted[T] (or Verified), got {other:?}"
+                    ),
+                }),
+            }
+        }
+        "jvp" => {
+            if args.len() != 3 {
+                return Err(Error::Check {
+                    message: format!("`jvp` expects 3 arg(s), got {}", args.len()),
+                });
+            }
+            let Type::Fn { params, ret } = &args[0] else {
+                return Err(Error::Check {
+                    message: format!("`jvp` expects Fn[F,F], got {:?}", args[0]),
+                });
+            };
+            if params.len() != 1 || !is_floatish(&params[0]) || !is_floatish(ret) {
+                return Err(Error::Check {
+                    message: format!("`jvp` expects Fn[F,F]-like, got {:?}", args[0]),
+                });
+            }
+            if !is_floatish(&args[1]) || !is_floatish(&args[2]) {
+                return Err(Error::Check {
+                    message: format!(
+                        "`jvp` x/v must be Float-like, got {:?}, {:?}",
+                        args[1], args[2]
+                    ),
+                });
+            }
+            Ok(Some(Type::List {
+                elem: Box::new(Type::Float),
+            }))
+        }
+        "grad" => {
+            if args.len() != 2 {
+                return Err(Error::Check {
+                    message: format!("`grad` expects 2 arg(s), got {}", args.len()),
+                });
+            }
+            let Type::Fn { params, ret } = &args[0] else {
+                return Err(Error::Check {
+                    message: format!("`grad` expects Fn[F,F], got {:?}", args[0]),
+                });
+            };
+            if params.len() != 1 || !is_floatish(&params[0]) || !is_floatish(ret) {
+                return Err(Error::Check {
+                    message: format!("`grad` expects Fn[F,F]-like, got {:?}", args[0]),
+                });
+            }
+            if !is_floatish(&args[1]) {
+                return Err(Error::Check {
+                    message: format!("`grad` x must be Float-like, got {:?}", args[1]),
+                });
+            }
+            Ok(Some(Type::Float))
+        }
+        "tensor" => {
+            if args.len() != 1 {
+                return Err(Error::Check {
+                    message: format!("`tensor` expects 1 arg(s), got {}", args.len()),
+                });
+            }
+            match &args[0] {
+                Type::List { elem } => Ok(Some(Type::Tensor {
+                    elem: elem.clone(),
+                    shape: None,
+                })),
+                other => Err(Error::Check {
+                    message: format!("`tensor` expects List[T], got {other:?}"),
+                }),
+            }
+        }
+        "tensor_shape" | "tensor_rank" | "tensor_numel" => {
+            if args.len() != 1 {
+                return Err(Error::Check {
+                    message: format!("`{callee}` expects 1 arg(s), got {}", args.len()),
+                });
+            }
+            match &args[0] {
+                Type::Tensor { .. } => Ok(Some(if callee == "tensor_shape" {
+                    Type::List {
+                        elem: Box::new(Type::Int),
+                    }
+                } else {
+                    Type::Int
+                })),
+                other => Err(Error::Check {
+                    message: format!("`{callee}` expects Tensor[T], got {other:?}"),
+                }),
+            }
+        }
+        "tensor_get" => {
+            if args.len() != 2 {
+                return Err(Error::Check {
+                    message: format!("`tensor_get` expects 2 arg(s), got {}", args.len()),
+                });
+            }
+            if args[1] != Type::Int {
+                return Err(Error::Check {
+                    message: format!("`tensor_get` index must be Int, got {:?}", args[1]),
+                });
+            }
+            match &args[0] {
+                Type::Tensor { elem, .. } => Ok(Some((**elem).clone())),
+                other => Err(Error::Check {
+                    message: format!("`tensor_get` expects Tensor, got {other:?}"),
+                }),
+            }
+        }
+        "tensor_reshape" => {
+            if args.len() != 2 {
+                return Err(Error::Check {
+                    message: format!("`tensor_reshape` expects 2 arg(s), got {}", args.len()),
+                });
+            }
+            let Type::List { elem } = &args[1] else {
+                return Err(Error::Check {
+                    message: format!("`tensor_reshape` shape must be List[Int], got {:?}", args[1]),
+                });
+            };
+            if !types_eq(elem, &Type::Int) {
+                return Err(Error::Check {
+                    message: format!("`tensor_reshape` shape must be List[Int], got {:?}", args[1]),
+                });
+            }
+            match &args[0] {
+                Type::Tensor { elem, .. } => Ok(Some(Type::Tensor {
+                    elem: elem.clone(),
+                    shape: None,
+                })),
+                other => Err(Error::Check {
+                    message: format!("`tensor_reshape` expects Tensor, got {other:?}"),
+                }),
+            }
+        }
+        "tensor_add" => {
+            if args.len() != 2 {
+                return Err(Error::Check {
+                    message: format!("`tensor_add` expects 2 arg(s), got {}", args.len()),
+                });
+            }
+            match (&args[0], &args[1]) {
+                (
+                    Type::Tensor {
+                        elem: a,
+                        shape: sa,
+                    },
+                    Type::Tensor {
+                        elem: b,
+                        shape: sb,
+                    },
+                ) if types_eq(a, b) => {
+                    if !is_numeric_elem(a) {
+                        return Err(Error::Check {
+                            message: "`tensor_add` elem must be numeric (I/F/F32/F16/BF16/I8/I4)"
+                                .into(),
+                        });
+                    }
+                    if !shapes_compatible(sa, sb) {
+                        return Err(Error::Check {
+                            message: format!("`tensor_add` shape mismatch {sa:?} vs {sb:?}"),
+                        });
+                    }
+                    let shape = match (sa, sb) {
+                        (Some(x), Some(y)) if x == y => Some(x.clone()),
+                        (Some(x), None) | (None, Some(x)) => Some(x.clone()),
+                        _ => None,
+                    };
+                    Ok(Some(Type::Tensor {
+                        elem: a.clone(),
+                        shape,
+                    }))
+                }
+                _ => Err(Error::Check {
+                    message: format!(
+                        "`tensor_add` expects (Tensor[T], Tensor[T]), got {:?}, {:?}",
+                        args[0], args[1]
+                    ),
+                }),
+            }
+        }
         "len" => {
             if args.len() != 1 {
                 return Err(Error::Check {
@@ -1478,10 +3043,10 @@ fn type_poly_builtin(callee: &str, args: &[Type]) -> Result<Option<Type>> {
                 });
             }
             match &args[0] {
-                Type::List { .. } | Type::Map { .. } => Ok(Some(Type::Int)),
+                Type::List { .. } | Type::Map { .. } | Type::Tensor { .. } => Ok(Some(Type::Int)),
                 Type::Named { name, .. } if name == "Json" => Ok(Some(Type::Int)),
                 other => Err(Error::Check {
-                    message: format!("`len` expects List/Map, got {other:?}"),
+                    message: format!("`len` expects List/Map/Tensor, got {other:?}"),
                 }),
             }
         }
@@ -1846,7 +3411,7 @@ fn check_arity_and_args(callee: &str, params: &[Type], args: &[Type]) -> Result<
         });
     }
     for (i, (expected, got)) in params.iter().zip(args.iter()).enumerate() {
-        if !types_eq(expected, got) {
+        if !types_assignable(expected, got) {
             return Err(Error::Check {
                 message: format!("`{callee}` arg {i}: expected {expected:?}, got {got:?}"),
             });

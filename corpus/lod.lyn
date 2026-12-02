@@ -1,0 +1,11 @@
+m lod
+// F-PH-08 — LOD 0/1/2 pick
+f main()>U/io{
+  assert(lod_get()==1)
+  assert(lod_pick("lo","mid","hi")=="mid")
+  lod_set(0)
+  assert(lod_pick("lo","mid","hi")=="lo")
+  lod_set(2)
+  assert(lod_pick("lo","mid","hi")=="hi")
+  print(lod_pick("a","b","c"))
+}

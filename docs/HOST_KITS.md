@@ -2,12 +2,12 @@
 
 Stroustrup: grow the **library**, not the grammar. Declare the effect or you don't pay for the kit.
 
-**Contracts:** ADR [0004](adr/0004-kit-layering.md) (layering) · ADR [0005](adr/0005-host-kit-contract.md) (register / lifecycle).
+**Contracts:** ADR [0004](adr/0004-kit-layering.md) (layering) · ADR [0005](adr/0005-host-kit-contract.md) (register / lifecycle) · ADR [0006](adr/0006-stats-ml-kits.md) (stats/ML).
 
 | Layer | What | Who uses it |
 |-------|------|-------------|
 | **Lyn core** | language + IR + effects | every Lyn program |
-| **Lyn generic kits** | `io` / `fs` / `net` / `async` / `quantum` / `rea` + **TUI** | any Lyn app |
+| **Lyn generic kits** | `io` / `fs` / `net` / `async` / `quantum` / `rea` / **`stats`** / **`ml`** + **TUI** | any Lyn app |
 | **Zap Studio kit** | `db_*` / `db_tree_*` / `sql_*` | **Zap only** — `crates/zap-host`, registered by `zap` |
 
 ```mermaid
@@ -61,6 +61,8 @@ Lyn does **not** bake product libraries into the language. Want SQL Studio? Use 
 | Net | `/net` | `http_get` | live example; offline gap in `lyn-eval` |
 | Quantum | `/quantum` | `qalloc`, `h`, `x`, `measure` | `corpus/quantum.lyn` |
 | REA | `/rea` | `rea_available`, `rea_analyze` | `examples/rea_probe.lyn` |
+| Stats | `/stats` | `stats_available` (v0 stub → `false`) | `corpus/stats_ml_stub.lyn` — [STATS_ML.md](STATS_ML.md) |
+| ML | `/ml` | `ml_available` (v0 stub → `false`) | same |
 | time / rng | `/async` / `/io` | `now_ms`, `random_*` | `corpus/packs_time_rng.lyn` — [STDLIB_PACKS.md](STDLIB_PACKS.md) |
 
 Rule: pure programs need no kits. Measure with `stdlib::core_builtins()`.

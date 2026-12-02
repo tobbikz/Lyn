@@ -1,0 +1,6 @@
+m stats_ml_stub
+f main()>U/io,stats,ml{
+  assert((stats_available()==false))
+  assert((ml_available()==false))
+  print("stats_ml stub ok")
+}

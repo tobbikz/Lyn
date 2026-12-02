@@ -1,0 +1,7 @@
+m wire_agent_a
+// Agent A → emit lyn_intent wire (SSOT for peer). Body = task payload.
+f main()>U/io{
+  m:=intent("task.sum",0.91,"I","1+2+3+4+5",48)
+  assert(intent_ok(m))
+  print(intent_wire(m))
+}

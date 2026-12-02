@@ -64,6 +64,8 @@ pub enum TokenKind {
     Star,
     Slash,
     Colon,
+    /// F-ML-02 tensor static shape: `Ten[I;2,3]`.
+    Semicolon,
     True,
     False,
     Eof,
@@ -139,6 +141,10 @@ pub fn tokenize(source: &str) -> Result<Vec<Token>> {
             ':' => {
                 i += 1;
                 TokenKind::Colon
+            }
+            ';' => {
+                i += 1;
+                TokenKind::Semicolon
             }
             '@' => {
                 i += 1;

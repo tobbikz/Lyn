@@ -1,0 +1,27 @@
+m provenance
+// F-AG-09 — provenance stamps: schema, extend chain, wire JSON
+f main()>U/io{
+  root:=provenance("user","alice","ask score","",0)
+  assert(provenance_ok(root))
+  assert(root.source=="user")
+  assert(root.agent=="alice")
+  assert(root.step==0)
+  assert(root.parent=="")
+  child:=provenance_extend(root,"agent","bob","computed")
+  assert(provenance_ok(child))
+  assert(child.step==1)
+  assert(child.parent==provenance_hash(root))
+  assert(child.agent=="bob")
+  gchild:=provenance_extend(child,"tool","calc","sum")
+  assert(gchild.step==2)
+  assert(gchild.parent==provenance_hash(child))
+  w:=provenance_wire(gchild)
+  p:=provenance_parse(w)
+  assert(provenance_ok(p))
+  assert(p.step==2)
+  assert(p.source=="tool")
+  assert(p.parent==gchild.parent)
+  bad:=provenance("","x","y","",0)
+  assert(provenance_ok(bad)==false)
+  print(str_int(gchild.step))
+}

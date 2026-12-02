@@ -1,6 +1,6 @@
 use crate::ast::{
-    BinOp, Effect, Expr, FieldInit, FnItem, Item, MatchArm, Module, Param, Pattern, RecordItem,
-    Stmt, Type,
+    BinOp, Effect, EpistemicTag, Expr, FieldInit, FnContract, FnItem, Item, MatchArm, Module, Param,
+    Pattern, RecordItem, Stmt, Type,
 };
 use crate::error::{Error, Result};
 use crate::lex::{tokenize, Token, TokenKind};
@@ -306,6 +306,7 @@ impl<'a> Parser<'a> {
         }
         let ret = self.parse_type()?;
         let effects = self.parse_effects()?;
+        let contract = self.parse_contract()?;
         let (body, body_spans) = self.parse_block_spanned()?;
         Ok(FnItem {
             name,
@@ -313,10 +314,80 @@ impl<'a> Parser<'a> {
             params,
             ret,
             effects,
+            contract,
             body,
             body_spans,
             is_pub,
         })
+    }
+
+    /// F-AG-04 / F-HF-04: `@pre{expr}` `@post{expr}` `@fuel{N}` (order free, each at most once).
+    fn parse_contract(&mut self) -> Result<FnContract> {
+        let mut contract = FnContract::default();
+        while matches!(self.current().kind, TokenKind::At) {
+            let at_off = self.current().offset;
+            self.bump(); // @
+            let tag = self.expect_ident()?;
+            match tag.as_str() {
+                "pre" => {
+                    if contract.pre.is_some() {
+                        return Err(Error::Parse {
+                            offset: at_off,
+                            message: "duplicate `@pre`".into(),
+                        });
+                    }
+                    self.expect(TokenKind::LBrace)?;
+                    let expr = self.parse_expr()?;
+                    self.expect(TokenKind::RBrace)?;
+                    contract.pre = Some(expr);
+                }
+                "post" => {
+                    if contract.post.is_some() {
+                        return Err(Error::Parse {
+                            offset: at_off,
+                            message: "duplicate `@post`".into(),
+                        });
+                    }
+                    self.expect(TokenKind::LBrace)?;
+                    let expr = self.parse_expr()?;
+                    self.expect(TokenKind::RBrace)?;
+                    contract.post = Some(expr);
+                }
+                "fuel" => {
+                    if contract.fuel.is_some() {
+                        return Err(Error::Parse {
+                            offset: at_off,
+                            message: "duplicate `@fuel`".into(),
+                        });
+                    }
+                    self.expect(TokenKind::LBrace)?;
+                    let TokenKind::Int(n) = self.current().kind.clone() else {
+                        return Err(Error::Parse {
+                            offset: self.current().offset,
+                            message: "`@fuel` expects Int literal".into(),
+                        });
+                    };
+                    self.bump();
+                    self.expect(TokenKind::RBrace)?;
+                    if n < 0 {
+                        return Err(Error::Parse {
+                            offset: at_off,
+                            message: "`@fuel` must be >= 0".into(),
+                        });
+                    }
+                    contract.fuel = Some(n);
+                }
+                other => {
+                    return Err(Error::Parse {
+                        offset: at_off,
+                        message: format!(
+                            "unknown contract tag `@{other}` (known: pre, post, fuel)"
+                        ),
+                    });
+                }
+            }
+        }
+        Ok(contract)
     }
 
     fn parse_type_params_opt(&mut self) -> Result<Vec<String>> {
@@ -401,7 +472,7 @@ impl<'a> Parser<'a> {
                 return Err(Error::Parse {
                     offset: self.current().offset,
                     message: format!(
-                        "unknown effect `{name}` (known: io, quantum, fs, net, async, tui, rea)"
+                        "unknown effect `{name}` (known: io, quantum, fs, net, async, tui, rea, stats, ml)"
                     ),
                 });
             };
@@ -419,6 +490,10 @@ impl<'a> Parser<'a> {
 
     fn parse_type(&mut self) -> Result<Type> {
         let name = self.expect_path()?;
+        // F-ML-01/02: `Ten[T]` or `Ten[T;2,3]` (static shape after `;`).
+        if name == "Tensor" || name == "Ten" {
+            return self.parse_tensor_type();
+        }
         let args = if matches!(self.current().kind, TokenKind::LBracket) {
             self.parse_type_args()?
         } else {
@@ -432,6 +507,17 @@ impl<'a> Parser<'a> {
                 });
             }
             return Ok(Type::List {
+                elem: Box::new(args.into_iter().next().unwrap()),
+            });
+        }
+        if name == "Mem" {
+            if args.len() != 1 {
+                return Err(Error::Parse {
+                    offset: self.current().offset,
+                    message: "Mem needs one type argument: Mem[T]".into(),
+                });
+            }
+            return Ok(Type::Mem {
                 elem: Box::new(args.into_iter().next().unwrap()),
             });
         }
@@ -470,6 +556,27 @@ impl<'a> Parser<'a> {
                 elem: Box::new(args.into_iter().next().unwrap()),
             });
         }
+        // F-HF-01 — Verified[T] / V[T], Inferred[T] / Inf[T] / Assumed[T], Tainted[T] / Tn[T].
+        // Bare `V` (no args) stays a type variable.
+        let epi = match name.as_str() {
+            "Verified" => Some(EpistemicTag::Verified),
+            "V" if !args.is_empty() => Some(EpistemicTag::Verified),
+            "Inferred" | "Inf" | "Assumed" => Some(EpistemicTag::Inferred),
+            "Tainted" | "Tn" => Some(EpistemicTag::Tainted),
+            _ => None,
+        };
+        if let Some(tag) = epi {
+            if args.len() != 1 {
+                return Err(Error::Parse {
+                    offset: self.current().offset,
+                    message: format!("{name} needs one type argument: {name}[T]"),
+                });
+            }
+            return Ok(Type::Epistemic {
+                tag,
+                elem: Box::new(args.into_iter().next().unwrap()),
+            });
+        }
         // `Fn[params…, ret]` — last arg is return type (see ast::Type::Fn).
         if name == "Fn" {
             if args.is_empty() {
@@ -490,7 +597,12 @@ impl<'a> Parser<'a> {
             "U" | "Unit" if args.is_empty() => Type::Unit,
             "S" | "Str" if args.is_empty() => Type::Str,
             "I" | "Int" if args.is_empty() => Type::Int,
-            "F" | "Float" if args.is_empty() => Type::Float,
+            "F" | "Float" | "F64" | "Fp64" if args.is_empty() => Type::Float,
+            "F32" | "Fp32" if args.is_empty() => Type::Fp32,
+            "F16" | "Fp16" if args.is_empty() => Type::Fp16,
+            "BF16" | "Bf16" if args.is_empty() => Type::Bf16,
+            "I8" | "Int8" if args.is_empty() => Type::Int8,
+            "I4" | "Int4" if args.is_empty() => Type::Int4,
             "B" | "Bool" if args.is_empty() => Type::Bool,
             "Q" | "Qubit" if args.is_empty() => Type::Qubit,
             _ if args.is_empty()
@@ -502,6 +614,47 @@ impl<'a> Parser<'a> {
             }
             _ => Type::Named { name, args },
         })
+    }
+
+    fn parse_tensor_type(&mut self) -> Result<Type> {
+        self.expect(TokenKind::LBracket)?;
+        let elem = self.parse_type()?;
+        let shape = if matches!(self.current().kind, TokenKind::Semicolon) {
+            self.bump();
+            let mut dims = Vec::new();
+            loop {
+                let TokenKind::Int(n) = self.current().kind.clone() else {
+                    return Err(Error::Parse {
+                        offset: self.current().offset,
+                        message: "tensor shape dims must be Int literals: Ten[T;2,3]".into(),
+                    });
+                };
+                if n < 0 {
+                    return Err(Error::Parse {
+                        offset: self.current().offset,
+                        message: "tensor shape dims must be >= 0".into(),
+                    });
+                }
+                self.bump();
+                dims.push(n);
+                if matches!(self.current().kind, TokenKind::Comma) {
+                    self.bump();
+                    continue;
+                }
+                break;
+            }
+            if dims.is_empty() {
+                return Err(Error::Parse {
+                    offset: self.current().offset,
+                    message: "tensor static shape needs ≥1 dim after `;`".into(),
+                });
+            }
+            Some(dims)
+        } else {
+            None
+        };
+        self.expect(TokenKind::RBracket)?;
+        Ok(Type::Tensor { elem: Box::new(elem), shape })
     }
 
     fn parse_block(&mut self) -> Result<Vec<Stmt>> {
@@ -1101,12 +1254,53 @@ impl<'a> Parser<'a> {
                 Ok(expr)
             }
             TokenKind::Pipe => self.parse_closure(),
+            TokenKind::At => self.parse_mem_lit(),
             TokenKind::Ident(_) => self.parse_spawn_or_call(false),
             other => Err(Error::Parse {
                 offset: tok.offset,
                 message: format!("expected expression, found {other:?}"),
             }),
         }
+    }
+
+    /// F-NS-01 — `@mem:hexhash` (expression form; stmt `@` remains dense while).
+    fn parse_mem_lit(&mut self) -> Result<Expr> {
+        self.expect(TokenKind::At)?;
+        let tag = self.expect_ident()?;
+        if tag != "mem" {
+            return Err(Error::Parse {
+                offset: self.current().offset,
+                message: format!(
+                    "unknown `@{tag}` in expression (use `@mem:hash` for memory refs)"
+                ),
+            });
+        }
+        self.expect(TokenKind::Colon)?;
+        let hash = match &self.current().kind {
+            TokenKind::Ident(s) => {
+                let s = s.clone();
+                self.bump();
+                s
+            }
+            TokenKind::Str(s) => {
+                let s = s.clone();
+                self.bump();
+                s
+            }
+            other => {
+                return Err(Error::Parse {
+                    offset: self.current().offset,
+                    message: format!("`@mem:` expects hash ident/str, found {other:?}"),
+                });
+            }
+        };
+        if hash.is_empty() {
+            return Err(Error::Parse {
+                offset: self.current().offset,
+                message: "`@mem:` hash must be non-empty".into(),
+            });
+        }
+        Ok(Expr::MemLit { hash })
     }
 }
 

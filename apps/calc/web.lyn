@@ -1,0 +1,17 @@
+m calc_web
+// Host web = desktop-like window via browser (Firefox). Fuente = Lyn only.
+// lyn --web apps/calc/web.html apps/calc/web.lyn
+
+f on_eq()>U/io{print("calc_web: use TUI app for full keypad; web shell ok")}
+
+f main()>U/io{
+  set_bg("#0f1419")
+  set_fg("#e7ecf1")
+  set_accent("#3d9a6a")
+  page_title("Lyn Calc")
+  heading("Lyn Calc")
+  text("Desktop TUI: lyn apps/calc/main.lyn")
+  text("This web host is the clickable shell; keypad logic lives in apps/calc/main.lyn")
+  button("=")
+  on_click("on_eq")
+}

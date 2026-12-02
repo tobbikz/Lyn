@@ -1,0 +1,19 @@
+m fuse
+// F-NS-06 — fuse answers + intents
+f main()>U/io{
+  maj:=fuse_answers(["x","y","x"],"majority")
+  assert(maj=="x")
+  assert(fuse_answers(["a","b"],"first")=="a")
+  assert(fuse_answers(["a","b"],"concat")=="a|b")
+  i1:=intent("math.verify",0.7,"I","1",16)
+  i2:=intent("math.verify",0.9,"I","2",16)
+  i3:=intent("other",0.99,"I","3",16)
+  #fuse_intents([i1,i2]){
+    Some(w)>{
+      assert(w.confidence==0.9)
+      assert(w.body=="2")
+    }
+    None>assert(false)
+  }
+  #fuse_intents([i1,i3]){Some(_)>assert(false) None>print("conflict")}
+}

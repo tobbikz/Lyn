@@ -1,0 +1,12 @@
+m degrade
+// F-WD-05 — degrade mode re-route
+f main()>U/io{
+  degrade_set("math.verify","math.stub")
+  assert(degrade_route("math.verify")=="math.verify")
+  degrade_mode("degraded")
+  assert(degrade_mode_get()=="degraded")
+  assert(degrade_route("math.verify")=="math.stub")
+  degrade_mode("normal")
+  assert(degrade_route("math.verify")=="math.verify")
+  print(degrade_route("math.verify"))
+}

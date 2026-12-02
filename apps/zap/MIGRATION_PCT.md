@@ -27,8 +27,16 @@ Includes FILEMAP stubs (git/lsp/dap/nvim/agents/…), remaining engines (mssql/c
 **Complete-Zap % (rough):** **~40–50%** of the old Rust workspace surface (Admin mysql/sqlite deepened this pass).  
 **Studio-dogfood % (what we optimize for):** **~90–95%** (PG strong; mysql/sqlite exec+catalog+deeper Admin).
 
+## Host-exit slice (zap-host Rust → Lyn)
+
+| Slice | Status |
+|-------|--------|
+| `compare.rs` engine stubs | **gone** — Lyn `ide_db_compare` + pack/grid IO remains on host |
+| `db` / `studio` / `tree` | still Rust (bar `host-exit` **NOT MET**) |
+
 ## What still moves the needle
 
 1. Next engines (mssql/ch/…) only if dogfood needs them  
-2. Schema diff / charts  
-3. Do **not** count IDE stubs (git/lsp/dap) toward Studio % — those are a separate product bar
+2. Schema diff engine body in Lyn (stub API live; packs/sql next) / charts  
+3. Thin `packs` / `admin_tree` then `db`/`studio`/`tree`  
+4. Do **not** count IDE stubs (git/lsp/dap) toward Studio % — those are a separate product bar

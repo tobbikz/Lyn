@@ -1,14 +1,40 @@
 //! Tree-walk interpreter (prototipo). Validar semántica antes de codegen nativo.
 
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::io::Write;
 
-use crate::ast::{BinOp, Expr, FnItem, Item, Module, Pattern, Stmt};
+use crate::ast::{BinOp, EpistemicTag, Expr, FnItem, Item, Module, Pattern, Stmt};
 use std::thread;
 use std::time::Duration;
 use crate::check;
 use crate::error::{Error, Result};
 use crate::host;
+
+thread_local! {
+    /// Remaining `@fuel` for the current contract frame (None = unlimited).
+    static CONTRACT_FUEL: Cell<Option<i64>> = const { Cell::new(None) };
+}
+
+fn burn_fuel(where_: &str) -> Result<()> {
+    CONTRACT_FUEL.with(|c| {
+        let Some(left) = c.get() else {
+            return Ok(());
+        };
+        if left <= 0 {
+            return Err(Error::Runtime {
+                message: format!("E504: fuel exhausted in {where_}"),
+            });
+        }
+        c.set(Some(left - 1));
+        Ok(())
+    })
+}
+
+/// Remaining `@fuel` in the current frame, or `-1` if unlimited (F-NS-08).
+pub fn contract_fuel_left() -> i64 {
+    CONTRACT_FUEL.get().unwrap_or(-1)
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Value {
@@ -16,8 +42,27 @@ pub enum Value {
     Str(String),
     Int(i64),
     Float(f64),
+    /// F-ML-03 forward-mode dual (primal + tangent); not a surface type.
+    Dual {
+        primal: f64,
+        tangent: f64,
+    },
+    /// F-HF-01 epistemic wrapper.
+    Epistemic {
+        tag: EpistemicTag,
+        value: Box<Value>,
+    },
+    /// F-NS-01 content-addressed memory ref (`@mem:hash`).
+    MemRef {
+        hash: String,
+    },
     Bool(bool),
     List(Vec<Value>),
+    /// F-ML-01 — row-major tensor; `shape` product must equal `data.len()`.
+    Tensor {
+        shape: Vec<i64>,
+        data: Vec<Value>,
+    },
     /// String-keyed map (Wave 2).
     Map(HashMap<String, Value>),
     Record {
@@ -68,6 +113,9 @@ impl std::fmt::Display for Value {
             Value::Str(s) => write!(f, "{s}"),
             Value::Int(n) => write!(f, "{n}"),
             Value::Float(n) => write!(f, "{n}"),
+            Value::Dual { primal, tangent } => write!(f, "Dual({primal},{tangent})"),
+            Value::Epistemic { tag, value } => write!(f, "{}[{value}]", tag.as_str()),
+            Value::MemRef { hash } => write!(f, "@mem:{hash}"),
             Value::Bool(b) => write!(f, "{b}"),
             Value::List(xs) => {
                 write!(f, "[")?;
@@ -78,6 +126,16 @@ impl std::fmt::Display for Value {
                     write!(f, "{x}")?;
                 }
                 write!(f, "]")
+            }
+            Value::Tensor { shape, data } => {
+                write!(f, "Ten{:?}{{", shape)?;
+                for (i, x) in data.iter().enumerate() {
+                    if i > 0 {
+                        write!(f, ",")?;
+                    }
+                    write!(f, "{x}")?;
+                }
+                write!(f, "}}")
             }
             Value::Map(m) => {
                 write!(f, "{{")?;
@@ -115,9 +173,27 @@ impl std::fmt::Display for Value {
 
 /// Run `main` in a checked module. Writes builtin `print` to `out`.
 pub fn run_module(module: &Module, out: &mut dyn Write) -> Result<Value> {
+    crate::mem::reset();
+    crate::intent_auction::reset();
+    crate::quota::reset();
+    crate::sandbox::reset();
+    crate::clock::reset();
+    crate::lod::reset();
+    crate::skill::reset();
+    crate::scar::reset();
+    crate::constitution::reset();
+    crate::resource::reset();
+    crate::stagnation::reset();
+    crate::checkpoint::reset();
+    crate::audit::reset();
+    crate::state_hist::reset();
+    crate::reputation::reset();
+    crate::degrade::reset();
+    crate::batch::reset();
     check::check(module)?;
     host::reset();
     crate::task::reset();
+    CONTRACT_FUEL.set(None);
     check::install_wave4(module);
 
     let mut fns: HashMap<&str, &FnItem> = HashMap::new();
@@ -137,6 +213,7 @@ pub fn run_module(module: &Module, out: &mut dyn Write) -> Result<Value> {
         });
     }
 
+    crate::sandbox::grant_effects(&main.effects);
     eval_fn(main, &[], &fns, out)
 }
 
@@ -162,12 +239,74 @@ fn eval_fn(
         });
     }
 
+    crate::quota::enter(&f.name)?;
+    let result = eval_fn_body(f, args, fns, out);
+    crate::quota::leave();
+    result
+}
+
+fn eval_fn_body(
+    f: &FnItem,
+    args: &[Value],
+    fns: &HashMap<&str, &FnItem>,
+    out: &mut dyn Write,
+) -> Result<Value> {
     let mut env: HashMap<String, Value> = HashMap::new();
     for (p, v) in f.params.iter().zip(args.iter()) {
         env.insert(p.name.clone(), v.clone());
     }
 
-    eval_block(&f.body, &mut env, fns, out)?.value()
+    // F-AG-04 @pre
+    if let Some(pre) = &f.contract.pre {
+        match eval_expr(pre, &mut env, fns, out)?.unwrap_value()? {
+            Value::Bool(true) => {}
+            Value::Bool(false) => {
+                return Err(Error::Runtime {
+                    message: format!("E503: `@pre` failed in `{}`", f.name),
+                });
+            }
+            other => {
+                return Err(Error::Runtime {
+                    message: format!("E503: `@pre` in `{}` returned non-Bool {other}", f.name),
+                });
+            }
+        }
+    }
+
+    let prev_fuel = CONTRACT_FUEL.get();
+    if let Some(fuel) = f.contract.fuel {
+        CONTRACT_FUEL.set(Some(fuel));
+    }
+
+    let body_res = eval_block(&f.body, &mut env, fns, out);
+    let ret_val = match body_res {
+        Ok(flow) => flow.value()?,
+        Err(e) => {
+            CONTRACT_FUEL.set(prev_fuel);
+            return Err(e);
+        }
+    };
+    CONTRACT_FUEL.set(prev_fuel);
+
+    // F-AG-04 @post — `ret` bound to return value
+    if let Some(post) = &f.contract.post {
+        env.insert("ret".into(), ret_val.clone());
+        match eval_expr(post, &mut env, fns, out)?.unwrap_value()? {
+            Value::Bool(true) => {}
+            Value::Bool(false) => {
+                return Err(Error::Runtime {
+                    message: format!("E503: `@post` failed in `{}`", f.name),
+                });
+            }
+            other => {
+                return Err(Error::Runtime {
+                    message: format!("E503: `@post` in `{}` returned non-Bool {other}", f.name),
+                });
+            }
+        }
+    }
+
+    Ok(ret_val)
 }
 
 fn eval_block(
@@ -178,6 +317,7 @@ fn eval_block(
 ) -> Result<Flow> {
     let mut last = Flow::Value(Value::Unit);
     for stmt in body {
+        burn_fuel("statement")?;
         match eval_stmt(stmt, env, fns, out)? {
             Flow::Return(v) => return Ok(Flow::Return(v)),
             Flow::Value(v) => last = Flow::Value(v),
@@ -453,6 +593,9 @@ fn eval_expr(
             }
             Ok(Flow::Value(xs[i as usize].clone()))
         }
+        Expr::MemLit { hash } => Ok(Flow::Value(Value::MemRef {
+            hash: hash.clone(),
+        })),
         Expr::Binary { op, left, right } => {
             let l = match eval_expr(left, env, fns, out)? {
                 Flow::Return(r) => return Ok(Flow::Return(r)),
@@ -665,6 +808,9 @@ fn eval_call(
     if let Some(v) = crate::host_kits::try_host_call(callee, values, out)? {
         return Ok(v);
     }
+    if crate::batch::is_batch_builtin(callee) {
+        return crate::batch::dispatch(callee, values);
+    }
     if matches!(
         callee,
         "print"
@@ -766,12 +912,1107 @@ fn eval_call(
         }
         return Ok(Value::List(xs));
     }
+    if callee == "fork_world" {
+        return Ok(Value::Int(crate::mem::fork_world()));
+    }
+    if callee == "commit_world" {
+        crate::mem::commit_world()?;
+        return Ok(Value::Unit);
+    }
+    if callee == "abort_world" {
+        crate::mem::abort_world()?;
+        return Ok(Value::Unit);
+    }
+    if callee == "world_depth" {
+        return Ok(Value::Int(crate::mem::world_depth()));
+    }
+    if callee == "world_stash" {
+        let Some(Value::Str(name)) = values.first() else {
+            return Err(Error::Runtime {
+                message: "world_stash expects Str".into(),
+            });
+        };
+        crate::mem::world_stash(name)?;
+        return Ok(Value::Unit);
+    }
+    if callee == "world_has_stash" {
+        let Some(Value::Str(name)) = values.first() else {
+            return Err(Error::Runtime {
+                message: "world_has_stash expects Str".into(),
+            });
+        };
+        return Ok(Value::Bool(crate::mem::world_has_stash(name)));
+    }
+    if callee == "world_drop_stash" {
+        let Some(Value::Str(name)) = values.first() else {
+            return Err(Error::Runtime {
+                message: "world_drop_stash expects Str".into(),
+            });
+        };
+        crate::mem::world_drop_stash(name)?;
+        return Ok(Value::Unit);
+    }
+    if callee == "merge_world" {
+        let Some(Value::Str(name)) = values.first() else {
+            return Err(Error::Runtime {
+                message: "merge_world expects Str".into(),
+            });
+        };
+        crate::mem::merge_world(name)?;
+        return Ok(Value::Unit);
+    }
+    if callee == "sandbox_active" {
+        return Ok(Value::Bool(crate::sandbox::active()));
+    }
+    if callee == "sandbox_has" {
+        let Some(Value::Str(cap)) = values.first() else {
+            return Err(Error::Runtime {
+                message: "sandbox_has expects Str".into(),
+            });
+        };
+        return Ok(Value::Bool(crate::sandbox::has(cap)));
+    }
+    if callee == "sandbox_grant" {
+        let Some(Value::Str(cap)) = values.first() else {
+            return Err(Error::Runtime {
+                message: "sandbox_grant expects Str".into(),
+            });
+        };
+        crate::sandbox::grant(cap)?;
+        return Ok(Value::Unit);
+    }
+    if callee == "sandbox_revoke" {
+        let Some(Value::Str(cap)) = values.first() else {
+            return Err(Error::Runtime {
+                message: "sandbox_revoke expects Str".into(),
+            });
+        };
+        crate::sandbox::revoke(cap)?;
+        return Ok(Value::Unit);
+    }
+    if callee == "sandbox_enter" {
+        crate::sandbox::enter();
+        return Ok(Value::Unit);
+    }
+    if callee == "sandbox_leave" {
+        crate::sandbox::leave()?;
+        return Ok(Value::Unit);
+    }
+    if callee == "sandbox_depth" {
+        return Ok(Value::Int(crate::sandbox::depth()));
+    }
+    if callee == "checkpoint" {
+        return Ok(Value::Str(crate::checkpoint::checkpoint()));
+    }
+    if callee == "state_checkpoint" {
+        let id = crate::checkpoint::checkpoint();
+        crate::state_hist::push(id.clone())?;
+        return Ok(Value::Str(id));
+    }
+    if callee == "state_cap" {
+        let Some(Value::Int(n)) = values.first() else {
+            return Err(Error::Runtime {
+                message: "state_cap expects Int".into(),
+            });
+        };
+        crate::state_hist::set_cap(*n)?;
+        return Ok(Value::Unit);
+    }
+    if callee == "state_len" {
+        return Ok(Value::Int(crate::state_hist::len()));
+    }
+    if callee == "state_at" {
+        let Some(Value::Int(k)) = values.first() else {
+            return Err(Error::Runtime {
+                message: "state_at expects Int".into(),
+            });
+        };
+        return Ok(Value::Str(crate::state_hist::at(*k)?));
+    }
+    if callee == "state_rewind" {
+        let Some(Value::Int(k)) = values.first() else {
+            return Err(Error::Runtime {
+                message: "state_rewind expects Int".into(),
+            });
+        };
+        crate::state_hist::rewind_at(*k)?;
+        return Ok(Value::Unit);
+    }
+    if callee == "rep_record" {
+        let (Some(Value::Str(dom)), Some(Value::Bool(ok)), Some(conf)) =
+            (values.first(), values.get(1), values.get(2))
+        else {
+            return Err(Error::Runtime {
+                message: "rep_record expects (Str, Bool, Float|Int)".into(),
+            });
+        };
+        let confidence = match conf {
+            Value::Float(f) => *f,
+            Value::Int(i) => *i as f64,
+            _ => {
+                return Err(Error::Runtime {
+                    message: "rep_record confidence must be Float/Int".into(),
+                });
+            }
+        };
+        crate::reputation::record(dom.clone(), *ok, confidence)?;
+        return Ok(Value::Unit);
+    }
+    if callee == "rep_score" {
+        let Some(Value::Str(dom)) = values.first() else {
+            return Err(Error::Runtime {
+                message: "rep_score expects Str".into(),
+            });
+        };
+        return Ok(Value::Float(crate::reputation::score(dom)));
+    }
+    if callee == "rep_calibration" {
+        let Some(Value::Str(dom)) = values.first() else {
+            return Err(Error::Runtime {
+                message: "rep_calibration expects Str".into(),
+            });
+        };
+        return Ok(Value::Float(crate::reputation::calibration(dom)));
+    }
+    if callee == "rep_has" {
+        let Some(Value::Str(dom)) = values.first() else {
+            return Err(Error::Runtime {
+                message: "rep_has expects Str".into(),
+            });
+        };
+        return Ok(Value::Bool(crate::reputation::has(dom)));
+    }
+    if callee == "rep_len" {
+        return Ok(Value::Int(crate::reputation::len()));
+    }
+    if callee == "degrade_set" {
+        let (Some(Value::Str(p)), Some(Value::Str(f))) = (values.first(), values.get(1)) else {
+            return Err(Error::Runtime {
+                message: "degrade_set expects (Str, Str)".into(),
+            });
+        };
+        crate::degrade::set_fallback(p.clone(), f.clone())?;
+        return Ok(Value::Unit);
+    }
+    if callee == "degrade_mode" {
+        let Some(Value::Str(m)) = values.first() else {
+            return Err(Error::Runtime {
+                message: "degrade_mode expects Str".into(),
+            });
+        };
+        crate::degrade::set_mode(m)?;
+        return Ok(Value::Unit);
+    }
+    if callee == "degrade_mode_get" {
+        return Ok(Value::Str(crate::degrade::mode()));
+    }
+    if callee == "degrade_route" {
+        let Some(Value::Str(p)) = values.first() else {
+            return Err(Error::Runtime {
+                message: "degrade_route expects Str".into(),
+            });
+        };
+        return Ok(crate::degrade::route_value(p));
+    }
+    if callee == "degrade_len" {
+        return Ok(Value::Int(crate::degrade::len()));
+    }
+    if callee == "foreign" {
+        let Some(v) = values.first() else {
+            return Err(Error::Runtime {
+                message: "foreign expects 1 arg".into(),
+            });
+        };
+        return Ok(crate::boundary::foreign(v.clone()));
+    }
+    if callee == "boundary_admit" {
+        let (Some(Value::Str(kind)), Some(v)) = (values.first(), values.get(1)) else {
+            return Err(Error::Runtime {
+                message: "boundary_admit expects (Str, T)".into(),
+            });
+        };
+        return crate::boundary::admit(kind, v.clone());
+    }
+    if callee == "is_foreign" {
+        let Some(v) = values.first() else {
+            return Err(Error::Runtime {
+                message: "is_foreign expects 1 arg".into(),
+            });
+        };
+        return Ok(Value::Bool(crate::boundary::is_foreign(v)));
+    }
+    if callee == "intent_offer_lat" {
+        let (Some(Value::Str(kind)), Some(conf), Some(Value::Int(fuel)), Some(Value::Int(lat))) =
+            (
+                values.first(),
+                values.get(1),
+                values.get(2),
+                values.get(3),
+            )
+        else {
+            return Err(Error::Runtime {
+                message: "intent_offer_lat expects (Str, Float|Int, Int, Int)".into(),
+            });
+        };
+        let confidence = match conf {
+            Value::Float(f) => *f,
+            Value::Int(i) => *i as f64,
+            _ => {
+                return Err(Error::Runtime {
+                    message: "intent_offer_lat confidence must be Float/Int".into(),
+                });
+            }
+        };
+        crate::intent_auction::offer_lat(kind.clone(), confidence, *fuel, *lat)?;
+        return Ok(Value::Unit);
+    }
+    if callee == "intent_route_fast" {
+        let Some(v) = values.first() else {
+            return Err(Error::Runtime {
+                message: "intent_route_fast expects Intent".into(),
+            });
+        };
+        return crate::intent_auction::route_fast(v);
+    }
+    if callee == "checkpoint_has" {
+        let Some(Value::Str(id)) = values.first() else {
+            return Err(Error::Runtime {
+                message: "checkpoint_has expects Str".into(),
+            });
+        };
+        return Ok(Value::Bool(crate::checkpoint::has(id)));
+    }
+    if callee == "rewind" {
+        let Some(Value::Str(id)) = values.first() else {
+            return Err(Error::Runtime {
+                message: "rewind expects Str".into(),
+            });
+        };
+        crate::checkpoint::rewind(id)?;
+        return Ok(Value::Unit);
+    }
+    if callee == "checkpoint_len" {
+        return Ok(Value::Int(crate::checkpoint::len()));
+    }
+    if callee == "label" {
+        let (Some(Value::Str(lab)), Some(payload)) = (values.first(), values.get(1)) else {
+            return Err(Error::Runtime {
+                message: "label expects (Str, T)".into(),
+            });
+        };
+        return crate::label::make(lab.clone(), payload.clone());
+    }
+    if callee == "label_of" {
+        let Some(v) = values.first() else {
+            return Err(Error::Runtime {
+                message: "label_of expects Labeled".into(),
+            });
+        };
+        return Ok(Value::Str(crate::label::of(v)?));
+    }
+    if callee == "label_unwrap" {
+        let Some(v) = values.first() else {
+            return Err(Error::Runtime {
+                message: "label_unwrap expects Labeled".into(),
+            });
+        };
+        return crate::label::unwrap(v);
+    }
+    if callee == "label_ok" {
+        let Some(v) = values.first() else {
+            return Err(Error::Runtime {
+                message: "label_ok expects Labeled".into(),
+            });
+        };
+        return Ok(Value::Bool(crate::label::ok(v)));
+    }
+    if callee == "label_flows" {
+        let (Some(Value::Str(src)), Some(Value::Str(dst))) = (values.first(), values.get(1))
+        else {
+            return Err(Error::Runtime {
+                message: "label_flows expects (Str, Str)".into(),
+            });
+        };
+        return Ok(Value::Bool(crate::label::flows(src, dst)?));
+    }
+    if callee == "audit_append" {
+        let Some(Value::Str(ev)) = values.first() else {
+            return Err(Error::Runtime {
+                message: "audit_append expects Str".into(),
+            });
+        };
+        return Ok(Value::Str(crate::audit::append(ev.clone())?));
+    }
+    if callee == "audit_root" {
+        return Ok(Value::Str(crate::audit::root()));
+    }
+    if callee == "audit_len" {
+        return Ok(Value::Int(crate::audit::len()));
+    }
+    if callee == "audit_verify" {
+        return Ok(Value::Bool(crate::audit::verify()));
+    }
+    if callee == "cap_block_enter" {
+        let Some(Value::Str(allowed)) = values.first() else {
+            return Err(Error::Runtime {
+                message: "cap_block_enter expects Str".into(),
+            });
+        };
+        crate::sandbox::cap_block_enter(allowed)?;
+        return Ok(Value::Unit);
+    }
+    if callee == "cap_block_leave" {
+        crate::sandbox::cap_block_leave()?;
+        return Ok(Value::Unit);
+    }
+    if callee == "introspect" {
+        return Ok(crate::introspect::snapshot());
+    }
+    if callee == "lod_set" {
+        let Some(Value::Int(n)) = values.first() else {
+            return Err(Error::Runtime {
+                message: "lod_set expects Int".into(),
+            });
+        };
+        crate::lod::set(*n)?;
+        return Ok(Value::Unit);
+    }
+    if callee == "lod_get" {
+        return Ok(Value::Int(crate::lod::get()));
+    }
+    if callee == "lod_pick" {
+        let (Some(Value::Str(lo)), Some(Value::Str(mid)), Some(Value::Str(hi))) =
+            (values.first(), values.get(1), values.get(2))
+        else {
+            return Err(Error::Runtime {
+                message: "lod_pick expects (Str, Str, Str)".into(),
+            });
+        };
+        return Ok(Value::Str(crate::lod::pick(
+            lo.clone(),
+            mid.clone(),
+            hi.clone(),
+        )));
+    }
+    if callee == "skill_register" {
+        let (Some(Value::Str(name)), Some(Value::Str(ver)), Some(Value::Str(caps))) =
+            (values.first(), values.get(1), values.get(2))
+        else {
+            return Err(Error::Runtime {
+                message: "skill_register expects (Str, Str, Str)".into(),
+            });
+        };
+        crate::skill::register(name.clone(), ver.clone(), caps.clone())?;
+        return Ok(Value::Unit);
+    }
+    if callee == "skill_has" {
+        let Some(Value::Str(name)) = values.first() else {
+            return Err(Error::Runtime {
+                message: "skill_has expects Str".into(),
+            });
+        };
+        return Ok(Value::Bool(crate::skill::has(name)));
+    }
+    if callee == "skill_version" {
+        let Some(Value::Str(name)) = values.first() else {
+            return Err(Error::Runtime {
+                message: "skill_version expects Str".into(),
+            });
+        };
+        return Ok(crate::skill::version(name));
+    }
+    if callee == "skill_caps" {
+        let Some(Value::Str(name)) = values.first() else {
+            return Err(Error::Runtime {
+                message: "skill_caps expects Str".into(),
+            });
+        };
+        return Ok(Value::Str(crate::skill::caps(name)?));
+    }
+    if callee == "skill_len" {
+        return Ok(Value::Int(crate::skill::len()));
+    }
+    if callee == "scar_record" {
+        let (Some(Value::Str(path)), Some(Value::Str(reason))) = (values.first(), values.get(1))
+        else {
+            return Err(Error::Runtime {
+                message: "scar_record expects (Str, Str)".into(),
+            });
+        };
+        crate::scar::record(path.clone(), reason.clone())?;
+        return Ok(Value::Unit);
+    }
+    if callee == "scar_has" {
+        let Some(Value::Str(path)) = values.first() else {
+            return Err(Error::Runtime {
+                message: "scar_has expects Str".into(),
+            });
+        };
+        return Ok(Value::Bool(crate::scar::has(path)));
+    }
+    if callee == "scar_why" {
+        let Some(Value::Str(path)) = values.first() else {
+            return Err(Error::Runtime {
+                message: "scar_why expects Str".into(),
+            });
+        };
+        return Ok(crate::scar::why(path));
+    }
+    if callee == "scar_clear" {
+        let Some(Value::Str(path)) = values.first() else {
+            return Err(Error::Runtime {
+                message: "scar_clear expects Str".into(),
+            });
+        };
+        crate::scar::clear(path)?;
+        return Ok(Value::Unit);
+    }
+    if callee == "scar_len" {
+        return Ok(Value::Int(crate::scar::len()));
+    }
+    if callee == "clock_now" {
+        return Ok(Value::Int(crate::clock::now()));
+    }
+    if callee == "clock_tick" {
+        return Ok(Value::Int(crate::clock::tick()));
+    }
+    if callee == "clock_merge" {
+        let Some(Value::Int(remote)) = values.first() else {
+            return Err(Error::Runtime {
+                message: "clock_merge expects Int".into(),
+            });
+        };
+        return Ok(Value::Int(crate::clock::merge(*remote)?));
+    }
+    if callee == "happens_before" {
+        let (Some(Value::Int(a)), Some(Value::Int(b))) = (values.first(), values.get(1)) else {
+            return Err(Error::Runtime {
+                message: "happens_before expects (Int, Int)".into(),
+            });
+        };
+        return Ok(Value::Bool(crate::clock::happens_before(*a, *b)));
+    }
+    if callee == "fuse_answers" {
+        let (Some(Value::List(xs)), Some(Value::Str(mode))) = (values.first(), values.get(1))
+        else {
+            return Err(Error::Runtime {
+                message: "fuse_answers expects (List[Str], Str)".into(),
+            });
+        };
+        return crate::fuse::fuse_answers(xs, mode);
+    }
+    if callee == "fuse_intents" {
+        let Some(Value::List(xs)) = values.first() else {
+            return Err(Error::Runtime {
+                message: "fuse_intents expects List[Intent]".into(),
+            });
+        };
+        return crate::fuse::fuse_intents(xs);
+    }
+    if callee == "mem_put" {
+        let Some(v) = values.first() else {
+            return Err(Error::Runtime {
+                message: "mem_put expects 1 arg".into(),
+            });
+        };
+        let hash = crate::mem::put(v.clone(), crate::mem::MemAcl::Public);
+        return Ok(Value::MemRef { hash });
+    }
+    if callee == "mem_put_acl" {
+        let (Some(v), Some(Value::Str(acl))) = (values.first(), values.get(1)) else {
+            return Err(Error::Runtime {
+                message: "mem_put_acl expects (value, Str acl)".into(),
+            });
+        };
+        let acl = crate::mem::MemAcl::parse(acl).ok_or_else(|| Error::Runtime {
+            message: format!("mem_put_acl: unknown acl `{acl}` (public|private)"),
+        })?;
+        let hash = crate::mem::put(v.clone(), acl);
+        return Ok(Value::MemRef { hash });
+    }
+    if callee == "mem_get" {
+        let hash = match values.first() {
+            Some(Value::MemRef { hash }) => hash.as_str(),
+            _ => {
+                return Err(Error::Runtime {
+                    message: "mem_get expects MemRef".into(),
+                });
+            }
+        };
+        return crate::mem::get(hash);
+    }
+    if callee == "mem_hash" {
+        let Some(Value::MemRef { hash }) = values.first() else {
+            return Err(Error::Runtime {
+                message: "mem_hash expects MemRef".into(),
+            });
+        };
+        return Ok(Value::Str(hash.clone()));
+    }
+    if callee == "mem_acl" {
+        let Some(Value::MemRef { hash }) = values.first() else {
+            return Err(Error::Runtime {
+                message: "mem_acl expects MemRef".into(),
+            });
+        };
+        let acl = crate::mem::acl_of(hash)?;
+        return Ok(Value::Str(acl.as_str().into()));
+    }
+    if callee == "mem_has" {
+        let hash = match values.first() {
+            Some(Value::MemRef { hash }) => hash.as_str(),
+            Some(Value::Str(h)) => h.as_str(),
+            _ => {
+                return Err(Error::Runtime {
+                    message: "mem_has expects MemRef or Str".into(),
+                });
+            }
+        };
+        return Ok(Value::Bool(crate::mem::has(hash)));
+    }
+    if callee == "mem_ref" {
+        let Some(Value::Str(hash)) = values.first() else {
+            return Err(Error::Runtime {
+                message: "mem_ref expects Str hash".into(),
+            });
+        };
+        return Ok(Value::MemRef {
+            hash: hash.clone(),
+        });
+    }
+    if callee == "quota_set" {
+        let Some(Value::Int(n)) = values.first() else {
+            return Err(Error::Runtime {
+                message: "quota_set expects Int".into(),
+            });
+        };
+        crate::quota::set(*n)?;
+        return Ok(Value::Unit);
+    }
+    if callee == "quota_clear" {
+        crate::quota::clear();
+        return Ok(Value::Unit);
+    }
+    if callee == "quota_left" {
+        return Ok(Value::Int(crate::quota::left()));
+    }
+    if callee == "recursion_limit" {
+        let Some(Value::Int(n)) = values.first() else {
+            return Err(Error::Runtime {
+                message: "recursion_limit expects Int".into(),
+            });
+        };
+        crate::quota::recursion_limit_set(*n)?;
+        return Ok(Value::Unit);
+    }
+    if callee == "recursion_limit_clear" {
+        crate::quota::recursion_limit_clear();
+        return Ok(Value::Unit);
+    }
+    if callee == "recursion_depth" {
+        return Ok(Value::Int(crate::quota::recursion_depth()));
+    }
+    if callee == "recursion_limit_get" {
+        return Ok(Value::Int(crate::quota::recursion_limit_get()));
+    }
+    if callee == "provenance" {
+        let (
+            Some(Value::Str(source)),
+            Some(Value::Str(agent)),
+            Some(Value::Str(reason)),
+            Some(Value::Str(parent)),
+            Some(Value::Int(step)),
+        ) = (
+            values.first(),
+            values.get(1),
+            values.get(2),
+            values.get(3),
+            values.get(4),
+        )
+        else {
+            return Err(Error::Runtime {
+                message: "provenance expects (Str, Str, Str, Str, Int)".into(),
+            });
+        };
+        return crate::provenance::create(
+            source.clone(),
+            agent.clone(),
+            reason.clone(),
+            parent.clone(),
+            *step,
+        );
+    }
+    if callee == "provenance_ok" {
+        let Some(v) = values.first() else {
+            return Err(Error::Runtime {
+                message: "provenance_ok expects Provenance".into(),
+            });
+        };
+        return Ok(Value::Bool(crate::provenance::schema_ok(v)));
+    }
+    if callee == "provenance_hash" {
+        let Some(v) = values.first() else {
+            return Err(Error::Runtime {
+                message: "provenance_hash expects Provenance".into(),
+            });
+        };
+        return Ok(Value::Str(crate::provenance::hash(v)?));
+    }
+    if callee == "provenance_wire" {
+        let Some(v) = values.first() else {
+            return Err(Error::Runtime {
+                message: "provenance_wire expects Provenance".into(),
+            });
+        };
+        return Ok(Value::Str(crate::provenance::to_wire(v)?));
+    }
+    if callee == "provenance_parse" {
+        let Some(Value::Str(s)) = values.first() else {
+            return Err(Error::Runtime {
+                message: "provenance_parse expects Str".into(),
+            });
+        };
+        return crate::provenance::from_wire(s);
+    }
+    if callee == "provenance_extend" {
+        let (
+            Some(parent),
+            Some(Value::Str(source)),
+            Some(Value::Str(agent)),
+            Some(Value::Str(reason)),
+        ) = (
+            values.first(),
+            values.get(1),
+            values.get(2),
+            values.get(3),
+        )
+        else {
+            return Err(Error::Runtime {
+                message: "provenance_extend expects (Provenance, Str, Str, Str)".into(),
+            });
+        };
+        return crate::provenance::extend(
+            parent,
+            source.clone(),
+            agent.clone(),
+            reason.clone(),
+        );
+    }
+    if callee == "handshake_hello" {
+        let (Some(Value::Str(from)), Some(Value::Str(caps))) = (values.first(), values.get(1))
+        else {
+            return Err(Error::Runtime {
+                message: "handshake_hello expects (Str, Str)".into(),
+            });
+        };
+        return crate::handshake::hello(from.clone(), caps.clone());
+    }
+    if callee == "handshake_ack" {
+        let (Some(h), Some(Value::Str(to))) = (values.first(), values.get(1)) else {
+            return Err(Error::Runtime {
+                message: "handshake_ack expects (Handshake, Str)".into(),
+            });
+        };
+        return crate::handshake::ack(h, to.clone());
+    }
+    if callee == "handshake_nack" {
+        let (Some(h), Some(Value::Str(reason))) = (values.first(), values.get(1)) else {
+            return Err(Error::Runtime {
+                message: "handshake_nack expects (Handshake, Str)".into(),
+            });
+        };
+        return crate::handshake::nack(h, reason.clone());
+    }
+    if callee == "handshake_ok" {
+        let Some(v) = values.first() else {
+            return Err(Error::Runtime {
+                message: "handshake_ok expects Handshake".into(),
+            });
+        };
+        return Ok(Value::Bool(crate::handshake::schema_ok(v)));
+    }
+    if callee == "handshake_done" {
+        let Some(v) = values.first() else {
+            return Err(Error::Runtime {
+                message: "handshake_done expects Handshake".into(),
+            });
+        };
+        return Ok(Value::Bool(crate::handshake::done(v)));
+    }
+    if callee == "handshake_wire" {
+        let Some(v) = values.first() else {
+            return Err(Error::Runtime {
+                message: "handshake_wire expects Handshake".into(),
+            });
+        };
+        return Ok(Value::Str(crate::handshake::to_wire(v)?));
+    }
+    if callee == "handshake_parse" {
+        let Some(Value::Str(s)) = values.first() else {
+            return Err(Error::Runtime {
+                message: "handshake_parse expects Str".into(),
+            });
+        };
+        return crate::handshake::from_wire(s);
+    }
+    if callee == "handshake_negotiate" {
+        let (Some(a), Some(b)) = (values.first(), values.get(1)) else {
+            return Err(Error::Runtime {
+                message: "handshake_negotiate expects (Handshake, Handshake)".into(),
+            });
+        };
+        return crate::handshake::negotiate(a, b);
+    }
+    if callee == "task_contract" {
+        let (Some(Value::Str(goal)), Some(Value::Str(metric)), Some(Value::Int(budget)), Some(Value::Str(on_fail))) =
+            (values.first(), values.get(1), values.get(2), values.get(3))
+        else {
+            return Err(Error::Runtime {
+                message: "task_contract expects (Str, Str, Int, Str)".into(),
+            });
+        };
+        return Ok(make_task_contract(
+            goal.clone(),
+            metric.clone(),
+            *budget,
+            on_fail.clone(),
+        ));
+    }
+    if callee == "task_contract_ok" {
+        let Some(v) = values.first() else {
+            return Err(Error::Runtime {
+                message: "task_contract_ok expects TaskContract".into(),
+            });
+        };
+        return Ok(Value::Bool(task_contract_schema_ok(v)));
+    }
+    if callee == "intent_from_task" {
+        let (Some(c), Some(Value::Str(kind)), Some(conf), Some(Value::Str(reply)), Some(Value::Str(body))) =
+            (
+                values.first(),
+                values.get(1),
+                values.get(2),
+                values.get(3),
+                values.get(4),
+            )
+        else {
+            return Err(Error::Runtime {
+                message: "intent_from_task expects (TaskContract, Str, Float|Int, Str, Str)".into(),
+            });
+        };
+        let Value::Record { name, fields } = c else {
+            return Err(Error::Runtime {
+                message: "intent_from_task expects TaskContract".into(),
+            });
+        };
+        if name != "TaskContract" {
+            return Err(Error::Runtime {
+                message: "intent_from_task expects TaskContract".into(),
+            });
+        }
+        let budget = match fields.get("budget") {
+            Some(Value::Int(n)) => *n,
+            _ => {
+                return Err(Error::Runtime {
+                    message: "TaskContract missing budget".into(),
+                });
+            }
+        };
+        let confidence = match conf {
+            Value::Float(f) => *f,
+            Value::Int(i) => *i as f64,
+            _ => {
+                return Err(Error::Runtime {
+                    message: "intent_from_task confidence must be Float/Int".into(),
+                });
+            }
+        };
+        return Ok(make_intent(
+            kind.clone(),
+            confidence,
+            reply.clone(),
+            body.clone(),
+            budget,
+        ));
+    }
+    if callee == "run_task" || callee == "try_task" {
+        let (Some(c), Some(f)) = (values.first(), values.get(1)) else {
+            return Err(Error::Runtime {
+                message: format!("{callee} expects (TaskContract, Fn)"),
+            });
+        };
+        return run_task_thunk(callee, c, f, fns, out);
+    }
+    if callee == "intent_offer" {
+        let (Some(Value::Str(kind)), Some(conf), Some(Value::Int(fuel))) =
+            (values.first(), values.get(1), values.get(2))
+        else {
+            return Err(Error::Runtime {
+                message: "intent_offer expects (Str, Float|Int, Int)".into(),
+            });
+        };
+        let confidence = match conf {
+            Value::Float(f) => *f,
+            Value::Int(i) => *i as f64,
+            _ => {
+                return Err(Error::Runtime {
+                    message: "intent_offer confidence must be Float/Int".into(),
+                });
+            }
+        };
+        crate::intent_auction::offer(kind.clone(), confidence, *fuel)?;
+        return Ok(Value::Unit);
+    }
+    if callee == "intent_clear_offers" {
+        crate::intent_auction::clear_offers();
+        return Ok(Value::Unit);
+    }
+    if callee == "intent_offers_len" {
+        return Ok(Value::Int(crate::intent_auction::offers_len()));
+    }
+    if callee == "intent_route" {
+        let Some(v) = values.first() else {
+            return Err(Error::Runtime {
+                message: "intent_route expects Intent".into(),
+            });
+        };
+        return crate::intent_auction::route(v);
+    }
+    if callee == "intent" {
+        let (Some(Value::Str(kind)), Some(conf), Some(Value::Str(reply)), Some(Value::Str(body)), Some(Value::Int(fuel))) =
+            (
+                values.first(),
+                values.get(1),
+                values.get(2),
+                values.get(3),
+                values.get(4),
+            )
+        else {
+            return Err(Error::Runtime {
+                message: "intent expects (Str, Float|Int, Str, Str, Int)".into(),
+            });
+        };
+        let confidence = match conf {
+            Value::Float(f) => *f,
+            Value::Int(i) => *i as f64,
+            _ => {
+                return Err(Error::Runtime {
+                    message: "intent confidence must be Float/Int".into(),
+                });
+            }
+        };
+        return Ok(make_intent(kind.clone(), confidence, reply.clone(), body.clone(), *fuel));
+    }
+    if callee == "intent_ok" {
+        let Some(v) = values.first() else {
+            return Err(Error::Runtime {
+                message: "intent_ok expects Intent".into(),
+            });
+        };
+        return Ok(Value::Bool(intent_schema_ok(v)));
+    }
+    if callee == "intent_wire" {
+        let Some(v) = values.first() else {
+            return Err(Error::Runtime {
+                message: "intent_wire expects Intent".into(),
+            });
+        };
+        return Ok(Value::Str(intent_to_wire(v)?));
+    }
+    if callee == "intent_parse" {
+        let Some(Value::Str(s)) = values.first() else {
+            return Err(Error::Runtime {
+                message: "intent_parse expects Str".into(),
+            });
+        };
+        return intent_from_wire(s);
+    }
+    if callee == "verified" || callee == "infer" || callee == "assume" || callee == "taint" {
+        let Some(v) = values.first() else {
+            return Err(Error::Runtime {
+                message: format!("{callee} expects 1 arg"),
+            });
+        };
+        let tag = match callee {
+            "verified" => EpistemicTag::Verified,
+            "infer" | "assume" => EpistemicTag::Inferred,
+            "taint" => EpistemicTag::Tainted,
+            _ => unreachable!(),
+        };
+        return Ok(Value::Epistemic {
+            tag,
+            value: Box::new(v.clone()),
+        });
+    }
+    if callee == "epi_unwrap" {
+        let Some(Value::Epistemic { value, .. }) = values.first() else {
+            return Err(Error::Runtime {
+                message: "epi_unwrap expects Verified/Inferred/Tainted value".into(),
+            });
+        };
+        return Ok((**value).clone());
+    }
+    if callee == "verify_gate" {
+        let Some(Value::Epistemic { value, .. }) = values.first() else {
+            return Err(Error::Runtime {
+                message: "verify_gate expects epistemic value".into(),
+            });
+        };
+        return Ok(Value::Epistemic {
+            tag: EpistemicTag::Verified,
+            value: value.clone(),
+        });
+    }
+    if callee == "jvp" {
+        let (Some(f), Some(x), Some(v)) = (values.first(), values.get(1), values.get(2)) else {
+            return Err(Error::Runtime {
+                message: "jvp expects (fn, x, v)".into(),
+            });
+        };
+        return jvp(f, x, v, fns, out);
+    }
+    if callee == "grad" {
+        let (Some(f), Some(x)) = (values.first(), values.get(1)) else {
+            return Err(Error::Runtime {
+                message: "grad expects (fn, x)".into(),
+            });
+        };
+        return grad(f, x, fns, out);
+    }
+    if callee == "tensor" {
+        let Some(Value::List(xs)) = values.first() else {
+            return Err(Error::Runtime {
+                message: "tensor expects List".into(),
+            });
+        };
+        let n = xs.len() as i64;
+        return Ok(Value::Tensor {
+            shape: vec![n],
+            data: xs.clone(),
+        });
+    }
+    if callee == "tensor_shape" {
+        let Some(Value::Tensor { shape, .. }) = values.first() else {
+            return Err(Error::Runtime {
+                message: "tensor_shape expects Tensor".into(),
+            });
+        };
+        return Ok(Value::List(
+            shape.iter().copied().map(Value::Int).collect(),
+        ));
+    }
+    if callee == "tensor_rank" {
+        let Some(Value::Tensor { shape, .. }) = values.first() else {
+            return Err(Error::Runtime {
+                message: "tensor_rank expects Tensor".into(),
+            });
+        };
+        return Ok(Value::Int(shape.len() as i64));
+    }
+    if callee == "tensor_numel" {
+        let Some(Value::Tensor { data, .. }) = values.first() else {
+            return Err(Error::Runtime {
+                message: "tensor_numel expects Tensor".into(),
+            });
+        };
+        return Ok(Value::Int(data.len() as i64));
+    }
+    if callee == "tensor_get" {
+        let (Some(Value::Tensor { data, .. }), Some(Value::Int(i))) =
+            (values.first(), values.get(1))
+        else {
+            return Err(Error::Runtime {
+                message: "tensor_get expects (Tensor, Int)".into(),
+            });
+        };
+        if *i < 0 || *i as usize >= data.len() {
+            return Err(Error::Runtime {
+                message: format!("tensor_get index {i} out of bounds (len {})", data.len()),
+            });
+        }
+        return Ok(data[*i as usize].clone());
+    }
+    if callee == "tensor_reshape" {
+        let (Some(Value::Tensor { data, .. }), Some(Value::List(shape_vals))) =
+            (values.first(), values.get(1))
+        else {
+            return Err(Error::Runtime {
+                message: "tensor_reshape expects (Tensor, List[Int])".into(),
+            });
+        };
+        let mut shape = Vec::with_capacity(shape_vals.len());
+        let mut prod: i64 = 1;
+        for v in shape_vals {
+            let Value::Int(d) = v else {
+                return Err(Error::Runtime {
+                    message: "tensor_reshape shape must be List[Int]".into(),
+                });
+            };
+            if *d < 0 {
+                return Err(Error::Runtime {
+                    message: "tensor_reshape dims must be >= 0".into(),
+                });
+            }
+            prod = prod.saturating_mul(*d);
+            shape.push(*d);
+        }
+        if prod as usize != data.len() {
+            return Err(Error::Runtime {
+                message: format!(
+                    "tensor_reshape numel mismatch: shape product {prod} vs data {}",
+                    data.len()
+                ),
+            });
+        }
+        return Ok(Value::Tensor {
+            shape,
+            data: data.clone(),
+        });
+    }
+    if callee == "tensor_add" {
+        let (Some(Value::Tensor { shape: sa, data: da }), Some(Value::Tensor { shape: sb, data: db })) =
+            (values.first(), values.get(1))
+        else {
+            return Err(Error::Runtime {
+                message: "tensor_add expects (Tensor, Tensor)".into(),
+            });
+        };
+        if sa != sb {
+            return Err(Error::Runtime {
+                message: format!("tensor_add shape mismatch {sa:?} vs {sb:?}"),
+            });
+        }
+        if da.len() != db.len() {
+            return Err(Error::Runtime {
+                message: "tensor_add data length mismatch".into(),
+            });
+        }
+        let mut out = Vec::with_capacity(da.len());
+        for (a, b) in da.iter().zip(db.iter()) {
+            match (a, b) {
+                (Value::Int(x), Value::Int(y)) => out.push(Value::Int(x.wrapping_add(*y))),
+                (Value::Float(x), Value::Float(y)) => out.push(Value::Float(x + y)),
+                (Value::Int(x), Value::Float(y)) => out.push(Value::Float(*x as f64 + y)),
+                (Value::Float(x), Value::Int(y)) => out.push(Value::Float(x + *y as f64)),
+                _ => {
+                    return Err(Error::Runtime {
+                        message: "tensor_add expects Int/Float elems".into(),
+                    });
+                }
+            }
+        }
+        return Ok(Value::Tensor {
+            shape: sa.clone(),
+            data: out,
+        });
+    }
     if callee == "len" {
         return match values.first() {
             Some(Value::List(xs)) => Ok(Value::Int(xs.len() as i64)),
             Some(Value::Map(m)) => Ok(Value::Int(m.len() as i64)),
+            Some(Value::Tensor { data, .. }) => Ok(Value::Int(data.len() as i64)),
             _ => Err(Error::Runtime {
-                message: "len expects List or Map".into(),
+                message: "len expects List, Map, or Tensor".into(),
             }),
         };
     }
@@ -1183,6 +2424,7 @@ fn eval_call(
     }
 
     if callee == "read_file" {
+        crate::sandbox::require("fs", "read_file")?;
         let path = match values.first() {
             Some(Value::Str(s)) => s,
             _ => {
@@ -1197,6 +2439,7 @@ fn eval_call(
         return Ok(Value::Str(data));
     }
     if callee == "write_file" {
+        crate::sandbox::require("fs", "write_file")?;
         let (Some(Value::Str(path)), Some(Value::Str(content))) =
             (values.first(), values.get(1))
         else {
@@ -1210,6 +2453,7 @@ fn eval_call(
         return Ok(Value::Unit);
     }
     if callee == "http_get" {
+        crate::sandbox::require("net", "http_get")?;
         let url = match values.first() {
             Some(Value::Str(s)) => s.as_str(),
             _ => {
@@ -1534,7 +2778,104 @@ fn eval_call(
                 message: "random_int expects (Int, Int)".into(),
             });
         };
+        crate::resource::entropy_burn("random_int")?;
         return Ok(Value::Int(crate::screen::random_int(*lo, *hi)?));
+    }
+    if callee == "constitution_set" {
+        let (Some(Value::Str(k)), Some(Value::Str(v))) = (values.first(), values.get(1)) else {
+            return Err(Error::Runtime {
+                message: "constitution_set expects (Str, Str)".into(),
+            });
+        };
+        crate::constitution::set(k.clone(), v.clone())?;
+        return Ok(Value::Unit);
+    }
+    if callee == "constitution_seal" {
+        crate::constitution::seal();
+        return Ok(Value::Unit);
+    }
+    if callee == "constitution_sealed" {
+        return Ok(Value::Bool(crate::constitution::sealed()));
+    }
+    if callee == "constitution_has" {
+        let Some(Value::Str(k)) = values.first() else {
+            return Err(Error::Runtime {
+                message: "constitution_has expects Str".into(),
+            });
+        };
+        return Ok(Value::Bool(crate::constitution::has(k)));
+    }
+    if callee == "constitution_get" {
+        let Some(Value::Str(k)) = values.first() else {
+            return Err(Error::Runtime {
+                message: "constitution_get expects Str".into(),
+            });
+        };
+        return Ok(Value::Str(crate::constitution::get(k)?));
+    }
+    if callee == "constitution_ok" {
+        let (Some(Value::Str(k)), Some(Value::Str(v))) = (values.first(), values.get(1)) else {
+            return Err(Error::Runtime {
+                message: "constitution_ok expects (Str, Str)".into(),
+            });
+        };
+        return Ok(Value::Bool(crate::constitution::ok(k, v)));
+    }
+    if callee == "constitution_len" {
+        return Ok(Value::Int(crate::constitution::len()));
+    }
+    if callee == "resource_compute" {
+        return Ok(Value::Int(crate::resource::compute()));
+    }
+    if callee == "resource_compute_clear" {
+        crate::resource::compute_clear();
+        return Ok(Value::Unit);
+    }
+    if callee == "entropy_set" {
+        let Some(Value::Int(n)) = values.first() else {
+            return Err(Error::Runtime {
+                message: "entropy_set expects Int".into(),
+            });
+        };
+        crate::resource::entropy_set(*n)?;
+        return Ok(Value::Unit);
+    }
+    if callee == "entropy_clear" {
+        crate::resource::entropy_clear();
+        return Ok(Value::Unit);
+    }
+    if callee == "entropy_left" {
+        return Ok(Value::Int(crate::resource::entropy_left()));
+    }
+    if callee == "entropy_used" {
+        return Ok(Value::Int(crate::resource::entropy_used()));
+    }
+    if callee == "stagnation_limit" {
+        let Some(Value::Int(n)) = values.first() else {
+            return Err(Error::Runtime {
+                message: "stagnation_limit expects Int".into(),
+            });
+        };
+        crate::stagnation::set_limit(*n)?;
+        return Ok(Value::Unit);
+    }
+    if callee == "stagnation_observe" {
+        let Some(Value::Str(s)) = values.first() else {
+            return Err(Error::Runtime {
+                message: "stagnation_observe expects Str".into(),
+            });
+        };
+        return Ok(Value::Bool(crate::stagnation::observe(s)?));
+    }
+    if callee == "stagnation_streak" {
+        return Ok(Value::Int(crate::stagnation::streak()));
+    }
+    if callee == "stagnation_clear" {
+        crate::stagnation::clear();
+        return Ok(Value::Unit);
+    }
+    if callee == "stagnation_limit_get" {
+        return Ok(Value::Int(crate::stagnation::limit()));
     }
     if callee == "rea_available" {
         return Ok(Value::Bool(crate::rea::available()));
@@ -1546,6 +2887,12 @@ fn eval_call(
             });
         };
         return Ok(Value::Str(crate::rea::analyze(path)?));
+    }
+    if callee == "stats_available" {
+        return Ok(Value::Bool(crate::stats_ml::stats_available()));
+    }
+    if callee == "ml_available" {
+        return Ok(Value::Bool(crate::stats_ml::ml_available()));
     }
 
     if let Some(f) = fns.get(callee) {
@@ -1566,62 +2913,421 @@ fn eval_call(
     })
 }
 
+/// F-AG-07 inter-agent Intent wire schema version.
+pub const INTENT_SCHEMA_VERSION: u32 = 1;
+
+fn make_task_contract(goal: String, metric: String, budget: i64, on_fail: String) -> Value {
+    let mut fields = HashMap::new();
+    fields.insert("goal".into(), Value::Str(goal));
+    fields.insert("metric".into(), Value::Str(metric));
+    fields.insert("budget".into(), Value::Int(budget));
+    fields.insert("on_fail".into(), Value::Str(on_fail));
+    Value::Record {
+        name: "TaskContract".into(),
+        fields,
+    }
+}
+
+fn task_contract_schema_ok(v: &Value) -> bool {
+    let Value::Record { name, fields } = v else {
+        return false;
+    };
+    if name != "TaskContract" {
+        return false;
+    }
+    let Some(Value::Str(goal)) = fields.get("goal") else {
+        return false;
+    };
+    if goal.is_empty() {
+        return false;
+    }
+    let Some(Value::Str(metric)) = fields.get("metric") else {
+        return false;
+    };
+    if metric.is_empty() {
+        return false;
+    }
+    let Some(Value::Int(budget)) = fields.get("budget") else {
+        return false;
+    };
+    if *budget < 0 {
+        return false;
+    }
+    let Some(Value::Str(on_fail)) = fields.get("on_fail") else {
+        return false;
+    };
+    matches!(on_fail.as_str(), "abort" | "none" | "retry")
+}
+
+fn run_task_thunk(
+    mode: &str,
+    contract: &Value,
+    thunk: &Value,
+    fns: &HashMap<&str, &FnItem>,
+    out: &mut dyn Write,
+) -> Result<Value> {
+    if !task_contract_schema_ok(contract) {
+        return Err(Error::Runtime {
+            message: format!("{mode}: TaskContract fails schema (goal/metric/budget/on_fail)"),
+        });
+    }
+    let Value::Record { fields, .. } = contract else {
+        unreachable!();
+    };
+    let budget = match fields.get("budget") {
+        Some(Value::Int(n)) => *n,
+        _ => unreachable!(),
+    };
+    let on_fail = match fields.get("on_fail") {
+        Some(Value::Str(s)) => s.as_str(),
+        _ => unreachable!(),
+    };
+    if mode == "run_task" && on_fail != "abort" {
+        return Err(Error::Runtime {
+            message: "run_task requires on_fail=\"abort\" (use try_task for none/retry)".into(),
+        });
+    }
+    let prev = CONTRACT_FUEL.get();
+    CONTRACT_FUEL.set(Some(budget));
+    let res = eval_callable(thunk, &[], fns, out);
+    CONTRACT_FUEL.set(prev);
+    match res {
+        Ok(v) => {
+            if mode == "try_task" {
+                let mut fields = HashMap::new();
+                fields.insert("0".into(), v);
+                Ok(Value::Record {
+                    name: "Some".into(),
+                    fields,
+                })
+            } else {
+                Ok(v)
+            }
+        }
+        Err(e) => {
+            if mode == "run_task" || on_fail == "abort" {
+                Err(e)
+            } else {
+                // none | retry → soft fail as None (retry is agent-level; runtime yields None)
+                Ok(Value::Record {
+                    name: "None".into(),
+                    fields: HashMap::new(),
+                })
+            }
+        }
+    }
+}
+
+fn make_intent(kind: String, confidence: f64, reply: String, body: String, fuel: i64) -> Value {
+    let mut fields = HashMap::new();
+    fields.insert("kind".into(), Value::Str(kind));
+    fields.insert("confidence".into(), Value::Float(confidence));
+    fields.insert("reply".into(), Value::Str(reply));
+    fields.insert("body".into(), Value::Str(body));
+    fields.insert("fuel".into(), Value::Int(fuel));
+    Value::Record {
+        name: "Intent".into(),
+        fields,
+    }
+}
+
+fn intent_schema_ok(v: &Value) -> bool {
+    let Value::Record { name, fields } = v else {
+        return false;
+    };
+    if name != "Intent" {
+        return false;
+    }
+    let Some(Value::Str(kind)) = fields.get("kind") else {
+        return false;
+    };
+    if kind.is_empty() {
+        return false;
+    }
+    let Some(Value::Str(reply)) = fields.get("reply") else {
+        return false;
+    };
+    if reply.is_empty() {
+        return false;
+    }
+    if !fields.contains_key("body") {
+        return false;
+    }
+    let conf = match fields.get("confidence") {
+        Some(Value::Float(f)) => *f,
+        Some(Value::Int(i)) => *i as f64,
+        _ => return false,
+    };
+    if !(0.0..=1.0).contains(&conf) {
+        return false;
+    }
+    matches!(fields.get("fuel"), Some(Value::Int(_)))
+}
+
+fn intent_to_wire(v: &Value) -> Result<String> {
+    let Value::Record { name, fields } = v else {
+        return Err(Error::Runtime {
+            message: "intent_wire expects Intent".into(),
+        });
+    };
+    if name != "Intent" {
+        return Err(Error::Runtime {
+            message: "intent_wire expects Intent".into(),
+        });
+    }
+    if !intent_schema_ok(v) {
+        return Err(Error::Runtime {
+            message: "intent_wire: Intent fails schema (kind/reply/confidence/fuel)".into(),
+        });
+    }
+    let kind = match fields.get("kind") {
+        Some(Value::Str(s)) => s.clone(),
+        _ => unreachable!(),
+    };
+    let confidence = match fields.get("confidence") {
+        Some(Value::Float(f)) => *f,
+        Some(Value::Int(i)) => *i as f64,
+        _ => unreachable!(),
+    };
+    let reply = match fields.get("reply") {
+        Some(Value::Str(s)) => s.clone(),
+        _ => unreachable!(),
+    };
+    let body = match fields.get("body") {
+        Some(Value::Str(s)) => s.clone(),
+        Some(other) => other.to_string(),
+        None => String::new(),
+    };
+    let fuel = match fields.get("fuel") {
+        Some(Value::Int(n)) => *n,
+        _ => 0,
+    };
+    let obj = serde_json::json!({
+        "lyn_intent": INTENT_SCHEMA_VERSION,
+        "kind": kind,
+        "confidence": confidence,
+        "reply": reply,
+        "body": body,
+        "fuel": fuel,
+    });
+    Ok(obj.to_string())
+}
+
+fn intent_from_wire(s: &str) -> Result<Value> {
+    let v: serde_json::Value = serde_json::from_str(s).map_err(|e| Error::Runtime {
+        message: format!("intent_parse: invalid JSON: {e}"),
+    })?;
+    let obj = v.as_object().ok_or_else(|| Error::Runtime {
+        message: "intent_parse: expected JSON object".into(),
+    })?;
+    let ver = obj
+        .get("lyn_intent")
+        .and_then(|x| x.as_u64())
+        .ok_or_else(|| Error::Runtime {
+            message: "intent_parse: missing lyn_intent version".into(),
+        })?;
+    if ver != INTENT_SCHEMA_VERSION as u64 {
+        return Err(Error::Runtime {
+            message: format!(
+                "intent_parse: unsupported lyn_intent={ver} (want {INTENT_SCHEMA_VERSION})"
+            ),
+        });
+    }
+    let kind = obj
+        .get("kind")
+        .and_then(|x| x.as_str())
+        .ok_or_else(|| Error::Runtime {
+            message: "intent_parse: kind must be Str".into(),
+        })?
+        .to_string();
+    let confidence = obj
+        .get("confidence")
+        .and_then(|x| x.as_f64())
+        .ok_or_else(|| Error::Runtime {
+            message: "intent_parse: confidence must be number".into(),
+        })?;
+    let reply = obj
+        .get("reply")
+        .and_then(|x| x.as_str())
+        .ok_or_else(|| Error::Runtime {
+            message: "intent_parse: reply must be Str".into(),
+        })?
+        .to_string();
+    let body = obj
+        .get("body")
+        .and_then(|x| x.as_str())
+        .unwrap_or("")
+        .to_string();
+    let fuel = obj.get("fuel").and_then(|x| x.as_i64()).unwrap_or(0);
+    let intent = make_intent(kind, confidence, reply, body, fuel);
+    if !intent_schema_ok(&intent) {
+        return Err(Error::Runtime {
+            message: "intent_parse: schema check failed".into(),
+        });
+    }
+    Ok(intent)
+}
+
+fn as_dual_parts(v: &Value) -> Option<(f64, f64)> {
+    match v {
+        Value::Dual { primal, tangent } => Some((*primal, *tangent)),
+        Value::Float(p) => Some((*p, 0.0)),
+        Value::Int(p) => Some((*p as f64, 0.0)),
+        _ => None,
+    }
+}
+
+fn dual_arith(op: BinOp, lp: f64, lt: f64, rp: f64, rt: f64) -> Result<(f64, f64)> {
+    match op {
+        BinOp::Add => Ok((lp + rp, lt + rt)),
+        BinOp::Sub => Ok((lp - rp, lt - rt)),
+        BinOp::Mul => Ok((lp * rp, lt * rp + lp * rt)),
+        BinOp::Div => {
+            if rp == 0.0 {
+                return Err(Error::Runtime {
+                    message: "division by zero".into(),
+                });
+            }
+            Ok((lp / rp, (lt * rp - lp * rt) / (rp * rp)))
+        }
+        _ => unreachable!(),
+    }
+}
+
+/// F-ML-03 — forward-mode JVP for scalar `Float→Float` callables; returns `[y, dy]`.
+pub fn jvp(
+    callee: &Value,
+    x: &Value,
+    v: &Value,
+    fns: &HashMap<&str, &FnItem>,
+    out: &mut dyn Write,
+) -> Result<Value> {
+    let (xp, _) = as_dual_parts(x).ok_or_else(|| Error::Runtime {
+        message: "jvp: x must be Float/Int".into(),
+    })?;
+    let (vp, _) = as_dual_parts(v).ok_or_else(|| Error::Runtime {
+        message: "jvp: v must be Float/Int".into(),
+    })?;
+    let y = eval_callable(
+        callee,
+        &[Value::Dual {
+            primal: xp,
+            tangent: vp,
+        }],
+        fns,
+        out,
+    )?;
+    let (yp, yt) = as_dual_parts(&y).ok_or_else(|| Error::Runtime {
+        message: format!("jvp: function must return numeric, got {y}"),
+    })?;
+    Ok(Value::List(vec![Value::Float(yp), Value::Float(yt)]))
+}
+
+/// F-ML-03 — scalar gradient `∂f/∂x` via JVP with seed 1 (rev API; dual under the hood).
+pub fn grad(
+    callee: &Value,
+    x: &Value,
+    fns: &HashMap<&str, &FnItem>,
+    out: &mut dyn Write,
+) -> Result<Value> {
+    let pair = jvp(callee, x, &Value::Float(1.0), fns, out)?;
+    let Value::List(xs) = pair else {
+        return Err(Error::Runtime {
+            message: "grad: internal jvp shape".into(),
+        });
+    };
+    xs.get(1).cloned().ok_or_else(|| Error::Runtime {
+        message: "grad: missing tangent".into(),
+    })
+}
+
 fn eval_binary(op: BinOp, left: Value, right: Value) -> Result<Value> {
     match op {
-        BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div => match (&left, &right) {
-            (Value::Int(a), Value::Int(b)) => {
-                let n = match op {
-                    BinOp::Add => a + b,
-                    BinOp::Sub => a - b,
-                    BinOp::Mul => a * b,
-                    BinOp::Div => {
-                        if *b == 0 {
-                            return Err(Error::Runtime {
-                                message: "division by zero".into(),
-                            });
-                        }
-                        if *a == i64::MIN && *b == -1 {
-                            return Err(Error::Runtime {
-                                message: "integer overflow in division".into(),
-                            });
-                        }
-                        a / b
-                    }
-                    _ => unreachable!(),
-                };
-                Ok(Value::Int(n))
+        BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div => {
+            let dual_l = matches!(left, Value::Dual { .. });
+            let dual_r = matches!(right, Value::Dual { .. });
+            if dual_l || dual_r {
+                let (lp, lt) = as_dual_parts(&left).ok_or_else(|| Error::Runtime {
+                    message: "dual arithmetic on non-numeric".into(),
+                })?;
+                let (rp, rt) = as_dual_parts(&right).ok_or_else(|| Error::Runtime {
+                    message: "dual arithmetic on non-numeric".into(),
+                })?;
+                let (p, t) = dual_arith(op, lp, lt, rp, rt)?;
+                return Ok(Value::Dual {
+                    primal: p,
+                    tangent: t,
+                });
             }
-            (Value::Float(_), Value::Float(_))
-            | (Value::Float(_), Value::Int(_))
-            | (Value::Int(_), Value::Float(_)) => {
-                let (a, b) = match (&left, &right) {
-                    (Value::Float(a), Value::Float(b)) => (*a, *b),
-                    (Value::Float(a), Value::Int(b)) => (*a, *b as f64),
-                    (Value::Int(a), Value::Float(b)) => (*a as f64, *b),
-                    _ => unreachable!(),
-                };
-                let n = match op {
-                    BinOp::Add => a + b,
-                    BinOp::Sub => a - b,
-                    BinOp::Mul => a * b,
-                    BinOp::Div => {
-                        if b == 0.0 {
-                            return Err(Error::Runtime {
-                                message: "division by zero".into(),
-                            });
+            match (&left, &right) {
+                (Value::Int(a), Value::Int(b)) => {
+                    let n = match op {
+                        BinOp::Add => a + b,
+                        BinOp::Sub => a - b,
+                        BinOp::Mul => a * b,
+                        BinOp::Div => {
+                            if *b == 0 {
+                                return Err(Error::Runtime {
+                                    message: "division by zero".into(),
+                                });
+                            }
+                            if *a == i64::MIN && *b == -1 {
+                                return Err(Error::Runtime {
+                                    message: "integer overflow in division".into(),
+                                });
+                            }
+                            a / b
                         }
-                        a / b
-                    }
-                    _ => unreachable!(),
-                };
-                Ok(Value::Float(n))
+                        _ => unreachable!(),
+                    };
+                    Ok(Value::Int(n))
+                }
+                (Value::Float(_), Value::Float(_))
+                | (Value::Float(_), Value::Int(_))
+                | (Value::Int(_), Value::Float(_)) => {
+                    let (a, b) = match (&left, &right) {
+                        (Value::Float(a), Value::Float(b)) => (*a, *b),
+                        (Value::Float(a), Value::Int(b)) => (*a, *b as f64),
+                        (Value::Int(a), Value::Float(b)) => (*a as f64, *b),
+                        _ => unreachable!(),
+                    };
+                    let n = match op {
+                        BinOp::Add => a + b,
+                        BinOp::Sub => a - b,
+                        BinOp::Mul => a * b,
+                        BinOp::Div => {
+                            if b == 0.0 {
+                                return Err(Error::Runtime {
+                                    message: "division by zero".into(),
+                                });
+                            }
+                            a / b
+                        }
+                        _ => unreachable!(),
+                    };
+                    Ok(Value::Float(n))
+                }
+                _ => Err(Error::Runtime {
+                    message: "arithmetic on non-numeric".into(),
+                }),
             }
-            _ => Err(Error::Runtime {
-                message: "arithmetic on non-numeric".into(),
-            }),
-        },
-        BinOp::Eq => Ok(Value::Bool(left == right)),
-        BinOp::Ne => Ok(Value::Bool(left != right)),
+        }
+        BinOp::Eq => {
+            if let (Some((lp, _)), Some((rp, _))) = (as_dual_parts(&left), as_dual_parts(&right)) {
+                if matches!(left, Value::Dual { .. }) || matches!(right, Value::Dual { .. }) {
+                    return Ok(Value::Bool(lp == rp));
+                }
+            }
+            Ok(Value::Bool(left == right))
+        }
+        BinOp::Ne => {
+            if let (Some((lp, _)), Some((rp, _))) = (as_dual_parts(&left), as_dual_parts(&right)) {
+                if matches!(left, Value::Dual { .. }) || matches!(right, Value::Dual { .. }) {
+                    return Ok(Value::Bool(lp != rp));
+                }
+            }
+            Ok(Value::Bool(left != right))
+        }
         BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge => {
             let (a, b) = match (&left, &right) {
                 (Value::Int(a), Value::Int(b)) => (*a as f64, *b as f64),
@@ -1629,9 +3335,15 @@ fn eval_binary(op: BinOp, left: Value, right: Value) -> Result<Value> {
                 (Value::Float(a), Value::Int(b)) => (*a, *b as f64),
                 (Value::Int(a), Value::Float(b)) => (*a as f64, *b),
                 _ => {
-                    return Err(Error::Runtime {
-                        message: "ordered compare on non-numeric".into(),
-                    });
+                    if let (Some((lp, _)), Some((rp, _))) =
+                        (as_dual_parts(&left), as_dual_parts(&right))
+                    {
+                        (lp, rp)
+                    } else {
+                        return Err(Error::Runtime {
+                            message: "ordered compare on non-numeric".into(),
+                        });
+                    }
                 }
             };
             Ok(Value::Bool(match op {

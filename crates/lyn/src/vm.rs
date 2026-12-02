@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::io::Write;
 
-use crate::ast::{Expr, FnItem};
+use crate::ast::{EpistemicTag, Expr, FnItem};
 use crate::error::{Error, Result};
 use crate::eval::Value;
 use crate::host;
@@ -61,6 +61,153 @@ pub enum Op {
     Len,
     Get,
     Push,
+    Tensor,
+    TensorShape,
+    TensorRank,
+    TensorNumel,
+    TensorGet,
+    TensorReshape,
+    TensorAdd,
+    /// F-ML-03 — pop v, x, f → List[Float] `[y, dy]`
+    Jvp,
+    /// F-ML-03 — pop x, f → Float dy
+    Grad,
+    /// F-HF-01 epistemic wrap: 0=Verified 1=Inferred 2=Tainted
+    EpiWrap(u8),
+    EpiUnwrap,
+    VerifyGate,
+    /// F-AG-07 Intent wire
+    Intent,
+    IntentOk,
+    IntentWire,
+    IntentParse,
+    MemPut,
+    MemPutAcl,
+    MemGet,
+    MemHash,
+    MemAcl,
+    MemHas,
+    MemRef,
+    /// Push MemRef from constant hash string index.
+    MemLit(u16),
+    ForkWorld,
+    CommitWorld,
+    AbortWorld,
+    WorldDepth,
+    IntentOffer,
+    IntentClearOffers,
+    IntentOffersLen,
+    IntentRoute,
+    TaskContract,
+    TaskContractOk,
+    IntentFromTask,
+    RunTask,
+    TryTask,
+    HandshakeHello,
+    HandshakeAck,
+    HandshakeNack,
+    HandshakeOk,
+    HandshakeDone,
+    HandshakeWire,
+    HandshakeParse,
+    HandshakeNegotiate,
+    Provenance,
+    ProvenanceOk,
+    ProvenanceHash,
+    ProvenanceWire,
+    ProvenanceParse,
+    ProvenanceExtend,
+    QuotaSet,
+    QuotaClear,
+    QuotaLeft,
+    RecursionLimit,
+    RecursionLimitClear,
+    RecursionDepth,
+    RecursionLimitGet,
+    WorldStash,
+    WorldHasStash,
+    WorldDropStash,
+    MergeWorld,
+    SandboxActive,
+    SandboxHas,
+    SandboxGrant,
+    SandboxRevoke,
+    SandboxEnter,
+    SandboxLeave,
+    SandboxDepth,
+    FuseAnswers,
+    FuseIntents,
+    ClockNow,
+    ClockTick,
+    ClockMerge,
+    HappensBefore,
+    Introspect,
+    LodSet,
+    LodGet,
+    LodPick,
+    SkillRegister,
+    SkillHas,
+    SkillVersion,
+    SkillCaps,
+    SkillLen,
+    ScarRecord,
+    ScarHas,
+    ScarWhy,
+    ScarClear,
+    ScarLen,
+    ConstitutionSet,
+    ConstitutionSeal,
+    ConstitutionSealed,
+    ConstitutionHas,
+    ConstitutionGet,
+    ConstitutionOk,
+    ConstitutionLen,
+    ResourceCompute,
+    ResourceComputeClear,
+    EntropySet,
+    EntropyClear,
+    EntropyLeft,
+    EntropyUsed,
+    StagnationLimit,
+    StagnationObserve,
+    StagnationStreak,
+    StagnationClear,
+    StagnationLimitGet,
+    Checkpoint,
+    CheckpointHas,
+    Rewind,
+    CheckpointLen,
+    Label,
+    LabelOf,
+    LabelUnwrap,
+    LabelOk,
+    LabelFlows,
+    AuditAppend,
+    AuditRoot,
+    AuditLen,
+    AuditVerify,
+    CapBlockEnter,
+    CapBlockLeave,
+    StateCheckpoint,
+    StateCap,
+    StateLen,
+    StateAt,
+    StateRewind,
+    RepRecord,
+    RepScore,
+    RepCalibration,
+    RepHas,
+    RepLen,
+    DegradeSet,
+    DegradeMode,
+    DegradeModeGet,
+    DegradeRoute,
+    DegradeLen,
+    Foreign,
+    BoundaryAdmit,
+    IsForeign,
+    IntentOfferLat,
+    IntentRouteFast,
     StrInt,
     StrFloat,
     Qalloc,
@@ -86,6 +233,8 @@ pub enum Op {
     Call(u16, u8),
     /// External kit builtin (name constant idx, argc).
     HostCall(u16, u8),
+    /// Batch FEATURES builtins via `batch::dispatch` (name constant idx, argc).
+    RuntimeBuiltin(u16, u8),
     /// Pop callable + argc args; call FnRef/Closure.
     CallValue(u8),
     /// Pop N capture values; push Closure from program template.
@@ -156,6 +305,8 @@ pub enum Op {
     RandomInt,
     ReaAvailable,
     ReaAnalyze,
+    StatsAvailable,
+    MlAvailable,
     Return,
 }
 
@@ -202,6 +353,23 @@ pub fn execute_with_hook(
     out: &mut dyn Write,
     hook: &mut dyn FnMut(usize, usize, &Op) -> Result<()>,
 ) -> Result<Value> {
+    crate::mem::reset();
+    crate::intent_auction::reset();
+    crate::quota::reset();
+    crate::sandbox::reset();
+    crate::clock::reset();
+    crate::lod::reset();
+    crate::skill::reset();
+    crate::scar::reset();
+    crate::constitution::reset();
+    crate::resource::reset();
+    crate::stagnation::reset();
+    crate::checkpoint::reset();
+    crate::audit::reset();
+    crate::state_hist::reset();
+    crate::reputation::reset();
+    crate::degrade::reset();
+    crate::batch::reset();
     host::reset();
     crate::check::install_wave4_enums(&program.enum_items);
     let main = program.main as usize;
@@ -210,6 +378,9 @@ pub fn execute_with_hook(
             message: "bad main index".into(),
         });
     }
+    if let Some(main_fn) = program.fn_asts.get("main") {
+        crate::sandbox::grant_effects(&main_fn.effects);
+    }
 
     let mut stack: Vec<Value> = Vec::new();
     let mut frames = vec![Frame {
@@ -217,6 +388,7 @@ pub fn execute_with_hook(
         ip: 0,
         locals: Vec::new(),
     }];
+    crate::quota::enter(&program.chunks[main].name)?;
 
     loop {
         let (chunk_idx, ip, op) = {
@@ -440,9 +612,10 @@ pub fn execute_with_hook(
                 match v {
                     Value::List(xs) => stack.push(Value::Int(xs.len() as i64)),
                     Value::Map(m) => stack.push(Value::Int(m.len() as i64)),
+                    Value::Tensor { data, .. } => stack.push(Value::Int(data.len() as i64)),
                     _ => {
                         return Err(Error::Runtime {
-                            message: "len expects List or Map".into(),
+                            message: "len expects List, Map, or Tensor".into(),
                         });
                     }
                 }
@@ -472,6 +645,1185 @@ pub fn execute_with_hook(
                 };
                 xs.push(elem);
                 stack.push(Value::List(xs));
+            }
+            Op::Tensor => {
+                let v = pop(&mut stack)?;
+                let Value::List(xs) = v else {
+                    return Err(Error::Runtime {
+                        message: "tensor expects List".into(),
+                    });
+                };
+                let n = xs.len() as i64;
+                stack.push(Value::Tensor {
+                    shape: vec![n],
+                    data: xs,
+                });
+            }
+            Op::TensorShape => {
+                let v = pop(&mut stack)?;
+                let Value::Tensor { shape, .. } = v else {
+                    return Err(Error::Runtime {
+                        message: "tensor_shape expects Tensor".into(),
+                    });
+                };
+                stack.push(Value::List(shape.into_iter().map(Value::Int).collect()));
+            }
+            Op::TensorRank => {
+                let v = pop(&mut stack)?;
+                let Value::Tensor { shape, .. } = v else {
+                    return Err(Error::Runtime {
+                        message: "tensor_rank expects Tensor".into(),
+                    });
+                };
+                stack.push(Value::Int(shape.len() as i64));
+            }
+            Op::TensorNumel => {
+                let v = pop(&mut stack)?;
+                let Value::Tensor { data, .. } = v else {
+                    return Err(Error::Runtime {
+                        message: "tensor_numel expects Tensor".into(),
+                    });
+                };
+                stack.push(Value::Int(data.len() as i64));
+            }
+            Op::TensorGet => {
+                let idx = pop(&mut stack)?;
+                let ten = pop(&mut stack)?;
+                let (Value::Tensor { data, .. }, Value::Int(i)) = (ten, idx) else {
+                    return Err(Error::Runtime {
+                        message: "tensor_get expects (Tensor, Int)".into(),
+                    });
+                };
+                if i < 0 || i as usize >= data.len() {
+                    return Err(Error::Runtime {
+                        message: format!("tensor_get index {i} out of bounds (len {})", data.len()),
+                    });
+                }
+                stack.push(data[i as usize].clone());
+            }
+            Op::TensorReshape => {
+                let shape_v = pop(&mut stack)?;
+                let ten = pop(&mut stack)?;
+                let (Value::Tensor { data, .. }, Value::List(shape_vals)) = (ten, shape_v) else {
+                    return Err(Error::Runtime {
+                        message: "tensor_reshape expects (Tensor, List[Int])".into(),
+                    });
+                };
+                let mut shape = Vec::with_capacity(shape_vals.len());
+                let mut prod: i64 = 1;
+                for v in shape_vals {
+                    let Value::Int(d) = v else {
+                        return Err(Error::Runtime {
+                            message: "tensor_reshape shape must be List[Int]".into(),
+                        });
+                    };
+                    if d < 0 {
+                        return Err(Error::Runtime {
+                            message: "tensor_reshape dims must be >= 0".into(),
+                        });
+                    }
+                    prod = prod.saturating_mul(d);
+                    shape.push(d);
+                }
+                if prod as usize != data.len() {
+                    return Err(Error::Runtime {
+                        message: format!(
+                            "tensor_reshape numel mismatch: shape product {prod} vs data {}",
+                            data.len()
+                        ),
+                    });
+                }
+                stack.push(Value::Tensor { shape, data });
+            }
+            Op::TensorAdd => {
+                let b = pop(&mut stack)?;
+                let a = pop(&mut stack)?;
+                let (Value::Tensor { shape: sa, data: da }, Value::Tensor { shape: sb, data: db }) =
+                    (a, b)
+                else {
+                    return Err(Error::Runtime {
+                        message: "tensor_add expects (Tensor, Tensor)".into(),
+                    });
+                };
+                if sa != sb {
+                    return Err(Error::Runtime {
+                        message: format!("tensor_add shape mismatch {sa:?} vs {sb:?}"),
+                    });
+                }
+                let mut out_data = Vec::with_capacity(da.len());
+                for (x, y) in da.iter().zip(db.iter()) {
+                    match (x, y) {
+                        (Value::Int(i), Value::Int(j)) => out_data.push(Value::Int(i.wrapping_add(*j))),
+                        (Value::Float(i), Value::Float(j)) => out_data.push(Value::Float(i + j)),
+                        (Value::Int(i), Value::Float(j)) => out_data.push(Value::Float(*i as f64 + j)),
+                        (Value::Float(i), Value::Int(j)) => out_data.push(Value::Float(i + *j as f64)),
+                        _ => {
+                            return Err(Error::Runtime {
+                                message: "tensor_add expects Int/Float elems".into(),
+                            });
+                        }
+                    }
+                }
+                stack.push(Value::Tensor {
+                    shape: sa,
+                    data: out_data,
+                });
+            }
+            Op::Jvp => {
+                let v = pop(&mut stack)?;
+                let x = pop(&mut stack)?;
+                let f = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = program
+                    .fn_asts
+                    .iter()
+                    .map(|(k, v)| (k.as_str(), v))
+                    .collect();
+                stack.push(crate::eval::jvp(&f, &x, &v, &fns, out)?);
+            }
+            Op::Grad => {
+                let x = pop(&mut stack)?;
+                let f = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = program
+                    .fn_asts
+                    .iter()
+                    .map(|(k, v)| (k.as_str(), v))
+                    .collect();
+                stack.push(crate::eval::grad(&f, &x, &fns, out)?);
+            }
+            Op::EpiWrap(tag) => {
+                let v = pop(&mut stack)?;
+                let tag = match tag {
+                    0 => EpistemicTag::Verified,
+                    1 => EpistemicTag::Inferred,
+                    _ => EpistemicTag::Tainted,
+                };
+                stack.push(Value::Epistemic {
+                    tag,
+                    value: Box::new(v),
+                });
+            }
+            Op::EpiUnwrap => {
+                let v = pop(&mut stack)?;
+                let Value::Epistemic { value, .. } = v else {
+                    return Err(Error::Runtime {
+                        message: "epi_unwrap expects epistemic value".into(),
+                    });
+                };
+                stack.push(*value);
+            }
+            Op::VerifyGate => {
+                let v = pop(&mut stack)?;
+                let Value::Epistemic { value, .. } = v else {
+                    return Err(Error::Runtime {
+                        message: "verify_gate expects epistemic value".into(),
+                    });
+                };
+                stack.push(Value::Epistemic {
+                    tag: EpistemicTag::Verified,
+                    value,
+                });
+            }
+            Op::Intent => {
+                let fuel = pop(&mut stack)?;
+                let body = pop(&mut stack)?;
+                let reply = pop(&mut stack)?;
+                let conf = pop(&mut stack)?;
+                let kind = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = HashMap::new();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("intent".into()),
+                    &[kind, conf, reply, body, fuel],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::IntentOk => {
+                let v = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = HashMap::new();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("intent_ok".into()),
+                    &[v],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::IntentWire => {
+                let v = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = HashMap::new();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("intent_wire".into()),
+                    &[v],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::IntentParse => {
+                let v = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = HashMap::new();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("intent_parse".into()),
+                    &[v],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::IntentOffer => {
+                let fuel = pop(&mut stack)?;
+                let conf = pop(&mut stack)?;
+                let kind = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = HashMap::new();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("intent_offer".into()),
+                    &[kind, conf, fuel],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::IntentClearOffers => {
+                crate::intent_auction::clear_offers();
+                stack.push(Value::Unit);
+            }
+            Op::IntentOffersLen => {
+                stack.push(Value::Int(crate::intent_auction::offers_len()));
+            }
+            Op::IntentRoute => {
+                let v = pop(&mut stack)?;
+                stack.push(crate::intent_auction::route(&v)?);
+            }
+            Op::TaskContract => {
+                let on_fail = pop(&mut stack)?;
+                let budget = pop(&mut stack)?;
+                let metric = pop(&mut stack)?;
+                let goal = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = HashMap::new();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("task_contract".into()),
+                    &[goal, metric, budget, on_fail],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::TaskContractOk => {
+                let v = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = HashMap::new();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("task_contract_ok".into()),
+                    &[v],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::IntentFromTask => {
+                let body = pop(&mut stack)?;
+                let reply = pop(&mut stack)?;
+                let conf = pop(&mut stack)?;
+                let kind = pop(&mut stack)?;
+                let c = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = HashMap::new();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("intent_from_task".into()),
+                    &[c, kind, conf, reply, body],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::RunTask => {
+                let f = pop(&mut stack)?;
+                let c = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = program
+                    .fn_asts
+                    .iter()
+                    .map(|(k, v)| (k.as_str(), v))
+                    .collect();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("run_task".into()),
+                    &[c, f],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::TryTask => {
+                let f = pop(&mut stack)?;
+                let c = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = program
+                    .fn_asts
+                    .iter()
+                    .map(|(k, v)| (k.as_str(), v))
+                    .collect();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("try_task".into()),
+                    &[c, f],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::HandshakeHello => {
+                let caps = pop(&mut stack)?;
+                let from = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = HashMap::new();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("handshake_hello".into()),
+                    &[from, caps],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::HandshakeAck => {
+                let to = pop(&mut stack)?;
+                let h = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = HashMap::new();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("handshake_ack".into()),
+                    &[h, to],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::HandshakeNack => {
+                let reason = pop(&mut stack)?;
+                let h = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = HashMap::new();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("handshake_nack".into()),
+                    &[h, reason],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::HandshakeOk => {
+                let v = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = HashMap::new();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("handshake_ok".into()),
+                    &[v],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::HandshakeDone => {
+                let v = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = HashMap::new();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("handshake_done".into()),
+                    &[v],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::HandshakeWire => {
+                let v = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = HashMap::new();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("handshake_wire".into()),
+                    &[v],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::HandshakeParse => {
+                let v = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = HashMap::new();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("handshake_parse".into()),
+                    &[v],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::HandshakeNegotiate => {
+                let b = pop(&mut stack)?;
+                let a = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = HashMap::new();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("handshake_negotiate".into()),
+                    &[a, b],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::Provenance => {
+                let step = pop(&mut stack)?;
+                let parent = pop(&mut stack)?;
+                let reason = pop(&mut stack)?;
+                let agent = pop(&mut stack)?;
+                let source = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = HashMap::new();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("provenance".into()),
+                    &[source, agent, reason, parent, step],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::ProvenanceOk => {
+                let v = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = HashMap::new();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("provenance_ok".into()),
+                    &[v],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::ProvenanceHash => {
+                let v = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = HashMap::new();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("provenance_hash".into()),
+                    &[v],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::ProvenanceWire => {
+                let v = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = HashMap::new();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("provenance_wire".into()),
+                    &[v],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::ProvenanceParse => {
+                let v = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = HashMap::new();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("provenance_parse".into()),
+                    &[v],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::ProvenanceExtend => {
+                let reason = pop(&mut stack)?;
+                let agent = pop(&mut stack)?;
+                let source = pop(&mut stack)?;
+                let parent = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = HashMap::new();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("provenance_extend".into()),
+                    &[parent, source, agent, reason],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::QuotaSet => {
+                let n = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = HashMap::new();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("quota_set".into()),
+                    &[n],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::QuotaClear => {
+                crate::quota::clear();
+                stack.push(Value::Unit);
+            }
+            Op::QuotaLeft => {
+                stack.push(Value::Int(crate::quota::left()));
+            }
+            Op::RecursionLimit => {
+                let n = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = HashMap::new();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("recursion_limit".into()),
+                    &[n],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::RecursionLimitClear => {
+                crate::quota::recursion_limit_clear();
+                stack.push(Value::Unit);
+            }
+            Op::RecursionDepth => {
+                stack.push(Value::Int(crate::quota::recursion_depth()));
+            }
+            Op::RecursionLimitGet => {
+                stack.push(Value::Int(crate::quota::recursion_limit_get()));
+            }
+            Op::MemPut => {
+                let v = pop(&mut stack)?;
+                let hash = crate::mem::put(v, crate::mem::MemAcl::Public);
+                stack.push(Value::MemRef { hash });
+            }
+            Op::MemPutAcl => {
+                let acl_v = pop(&mut stack)?;
+                let v = pop(&mut stack)?;
+                let Value::Str(acl) = acl_v else {
+                    return Err(Error::Runtime {
+                        message: "mem_put_acl expects Str acl".into(),
+                    });
+                };
+                let acl = crate::mem::MemAcl::parse(&acl).ok_or_else(|| Error::Runtime {
+                    message: format!("mem_put_acl: unknown acl `{acl}`"),
+                })?;
+                let hash = crate::mem::put(v, acl);
+                stack.push(Value::MemRef { hash });
+            }
+            Op::MemGet => {
+                let v = pop(&mut stack)?;
+                let Value::MemRef { hash } = v else {
+                    return Err(Error::Runtime {
+                        message: "mem_get expects MemRef".into(),
+                    });
+                };
+                stack.push(crate::mem::get(&hash)?);
+            }
+            Op::MemHash => {
+                let v = pop(&mut stack)?;
+                let Value::MemRef { hash } = v else {
+                    return Err(Error::Runtime {
+                        message: "mem_hash expects MemRef".into(),
+                    });
+                };
+                stack.push(Value::Str(hash));
+            }
+            Op::MemAcl => {
+                let v = pop(&mut stack)?;
+                let Value::MemRef { hash } = v else {
+                    return Err(Error::Runtime {
+                        message: "mem_acl expects MemRef".into(),
+                    });
+                };
+                let acl = crate::mem::acl_of(&hash)?;
+                stack.push(Value::Str(acl.as_str().into()));
+            }
+            Op::MemHas => {
+                let v = pop(&mut stack)?;
+                let hash = match v {
+                    Value::MemRef { hash } => hash,
+                    Value::Str(h) => h,
+                    _ => {
+                        return Err(Error::Runtime {
+                            message: "mem_has expects MemRef or Str".into(),
+                        });
+                    }
+                };
+                stack.push(Value::Bool(crate::mem::has(&hash)));
+            }
+            Op::MemRef => {
+                let v = pop(&mut stack)?;
+                let Value::Str(hash) = v else {
+                    return Err(Error::Runtime {
+                        message: "mem_ref expects Str".into(),
+                    });
+                };
+                stack.push(Value::MemRef { hash });
+            }
+            Op::MemLit(i) => {
+                let c = program.chunks[chunk_idx]
+                    .constants
+                    .get(i as usize)
+                    .ok_or_else(|| Error::Runtime {
+                        message: "bad MemLit constant".into(),
+                    })?;
+                let Constant::Str(hash) = c else {
+                    return Err(Error::Runtime {
+                        message: "MemLit constant must be Str".into(),
+                    });
+                };
+                stack.push(Value::MemRef {
+                    hash: hash.clone(),
+                });
+            }
+            Op::ForkWorld => {
+                stack.push(Value::Int(crate::mem::fork_world()));
+            }
+            Op::CommitWorld => {
+                crate::mem::commit_world()?;
+                stack.push(Value::Unit);
+            }
+            Op::AbortWorld => {
+                crate::mem::abort_world()?;
+                stack.push(Value::Unit);
+            }
+            Op::WorldDepth => {
+                stack.push(Value::Int(crate::mem::world_depth()));
+            }
+            Op::WorldStash => {
+                let v = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = HashMap::new();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("world_stash".into()),
+                    &[v],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::WorldHasStash => {
+                let v = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = HashMap::new();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("world_has_stash".into()),
+                    &[v],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::WorldDropStash => {
+                let v = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = HashMap::new();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("world_drop_stash".into()),
+                    &[v],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::MergeWorld => {
+                let v = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = HashMap::new();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("merge_world".into()),
+                    &[v],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::SandboxActive => stack.push(Value::Bool(crate::sandbox::active())),
+            Op::SandboxHas => {
+                let v = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = HashMap::new();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("sandbox_has".into()),
+                    &[v],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::SandboxGrant => {
+                let v = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = HashMap::new();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("sandbox_grant".into()),
+                    &[v],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::SandboxRevoke => {
+                let v = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = HashMap::new();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("sandbox_revoke".into()),
+                    &[v],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::SandboxEnter => {
+                crate::sandbox::enter();
+                stack.push(Value::Unit);
+            }
+            Op::SandboxLeave => {
+                crate::sandbox::leave()?;
+                stack.push(Value::Unit);
+            }
+            Op::SandboxDepth => stack.push(Value::Int(crate::sandbox::depth())),
+            Op::FuseAnswers => {
+                let mode = pop(&mut stack)?;
+                let list = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = HashMap::new();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("fuse_answers".into()),
+                    &[list, mode],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::FuseIntents => {
+                let list = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = HashMap::new();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("fuse_intents".into()),
+                    &[list],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::ClockNow => stack.push(Value::Int(crate::clock::now())),
+            Op::ClockTick => stack.push(Value::Int(crate::clock::tick())),
+            Op::ClockMerge => {
+                let v = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = HashMap::new();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("clock_merge".into()),
+                    &[v],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::HappensBefore => {
+                let b = pop(&mut stack)?;
+                let a = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = HashMap::new();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("happens_before".into()),
+                    &[a, b],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::Introspect => stack.push(crate::introspect::snapshot()),
+            Op::LodSet => {
+                let n = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = HashMap::new();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("lod_set".into()),
+                    &[n],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::LodGet => stack.push(Value::Int(crate::lod::get())),
+            Op::LodPick => {
+                let hi = pop(&mut stack)?;
+                let mid = pop(&mut stack)?;
+                let lo = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = HashMap::new();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("lod_pick".into()),
+                    &[lo, mid, hi],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::SkillRegister => {
+                let caps = pop(&mut stack)?;
+                let ver = pop(&mut stack)?;
+                let name = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = HashMap::new();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("skill_register".into()),
+                    &[name, ver, caps],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::SkillHas => {
+                let v = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = HashMap::new();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("skill_has".into()),
+                    &[v],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::SkillVersion => {
+                let v = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = HashMap::new();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("skill_version".into()),
+                    &[v],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::SkillCaps => {
+                let v = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = HashMap::new();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("skill_caps".into()),
+                    &[v],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::SkillLen => stack.push(Value::Int(crate::skill::len())),
+            Op::ScarRecord => {
+                let reason = pop(&mut stack)?;
+                let path = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = HashMap::new();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("scar_record".into()),
+                    &[path, reason],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::ScarHas => {
+                let v = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = HashMap::new();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("scar_has".into()),
+                    &[v],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::ScarWhy => {
+                let v = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = HashMap::new();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("scar_why".into()),
+                    &[v],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::ScarClear => {
+                let v = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = HashMap::new();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("scar_clear".into()),
+                    &[v],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::ScarLen => stack.push(Value::Int(crate::scar::len())),
+            Op::ConstitutionSet => {
+                let v = pop(&mut stack)?;
+                let k = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = HashMap::new();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("constitution_set".into()),
+                    &[k, v],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::ConstitutionSeal => {
+                crate::constitution::seal();
+                stack.push(Value::Unit);
+            }
+            Op::ConstitutionSealed => stack.push(Value::Bool(crate::constitution::sealed())),
+            Op::ConstitutionHas => {
+                let k = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = HashMap::new();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("constitution_has".into()),
+                    &[k],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::ConstitutionGet => {
+                let k = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = HashMap::new();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("constitution_get".into()),
+                    &[k],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::ConstitutionOk => {
+                let v = pop(&mut stack)?;
+                let k = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = HashMap::new();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("constitution_ok".into()),
+                    &[k, v],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::ConstitutionLen => stack.push(Value::Int(crate::constitution::len())),
+            Op::ResourceCompute => stack.push(Value::Int(crate::resource::compute())),
+            Op::ResourceComputeClear => {
+                crate::resource::compute_clear();
+                stack.push(Value::Unit);
+            }
+            Op::EntropySet => {
+                let n = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = HashMap::new();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("entropy_set".into()),
+                    &[n],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::EntropyClear => {
+                crate::resource::entropy_clear();
+                stack.push(Value::Unit);
+            }
+            Op::EntropyLeft => stack.push(Value::Int(crate::resource::entropy_left())),
+            Op::EntropyUsed => stack.push(Value::Int(crate::resource::entropy_used())),
+            Op::StagnationLimit => {
+                let n = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = HashMap::new();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("stagnation_limit".into()),
+                    &[n],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::StagnationObserve => {
+                let s = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = HashMap::new();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("stagnation_observe".into()),
+                    &[s],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::StagnationStreak => stack.push(Value::Int(crate::stagnation::streak())),
+            Op::StagnationClear => {
+                crate::stagnation::clear();
+                stack.push(Value::Unit);
+            }
+            Op::StagnationLimitGet => stack.push(Value::Int(crate::stagnation::limit())),
+            Op::Checkpoint => stack.push(Value::Str(crate::checkpoint::checkpoint())),
+            Op::CheckpointHas => {
+                let id = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = HashMap::new();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("checkpoint_has".into()),
+                    &[id],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::Rewind => {
+                let id = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = HashMap::new();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("rewind".into()),
+                    &[id],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::CheckpointLen => stack.push(Value::Int(crate::checkpoint::len())),
+            Op::Label => {
+                let payload = pop(&mut stack)?;
+                let lab = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = HashMap::new();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("label".into()),
+                    &[lab, payload],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::LabelOf => {
+                let v = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = HashMap::new();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("label_of".into()),
+                    &[v],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::LabelUnwrap => {
+                let v = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = HashMap::new();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("label_unwrap".into()),
+                    &[v],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::LabelOk => {
+                let v = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = HashMap::new();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("label_ok".into()),
+                    &[v],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::LabelFlows => {
+                let dst = pop(&mut stack)?;
+                let src = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = HashMap::new();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("label_flows".into()),
+                    &[src, dst],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::AuditAppend => {
+                let ev = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = HashMap::new();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("audit_append".into()),
+                    &[ev],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::AuditRoot => stack.push(Value::Str(crate::audit::root())),
+            Op::AuditLen => stack.push(Value::Int(crate::audit::len())),
+            Op::AuditVerify => stack.push(Value::Bool(crate::audit::verify())),
+            Op::CapBlockEnter => {
+                let a = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = HashMap::new();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("cap_block_enter".into()),
+                    &[a],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::CapBlockLeave => {
+                crate::sandbox::cap_block_leave()?;
+                stack.push(Value::Unit);
+            }
+            Op::StateCheckpoint => {
+                let fns: HashMap<&str, &FnItem> = HashMap::new();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("state_checkpoint".into()),
+                    &[],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::StateCap => {
+                let n = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = HashMap::new();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("state_cap".into()),
+                    &[n],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::StateLen => stack.push(Value::Int(crate::state_hist::len())),
+            Op::StateAt => {
+                let k = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = HashMap::new();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("state_at".into()),
+                    &[k],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::StateRewind => {
+                let k = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = HashMap::new();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("state_rewind".into()),
+                    &[k],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::RepRecord => {
+                let conf = pop(&mut stack)?;
+                let ok = pop(&mut stack)?;
+                let dom = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = HashMap::new();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("rep_record".into()),
+                    &[dom, ok, conf],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::RepScore => {
+                let d = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = HashMap::new();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("rep_score".into()),
+                    &[d],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::RepCalibration => {
+                let d = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = HashMap::new();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("rep_calibration".into()),
+                    &[d],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::RepHas => {
+                let d = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = HashMap::new();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("rep_has".into()),
+                    &[d],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::RepLen => stack.push(Value::Int(crate::reputation::len())),
+            Op::DegradeSet => {
+                let f = pop(&mut stack)?;
+                let p = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = HashMap::new();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("degrade_set".into()),
+                    &[p, f],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::DegradeMode => {
+                let m = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = HashMap::new();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("degrade_mode".into()),
+                    &[m],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::DegradeModeGet => stack.push(Value::Str(crate::degrade::mode())),
+            Op::DegradeRoute => {
+                let p = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = HashMap::new();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("degrade_route".into()),
+                    &[p],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::DegradeLen => stack.push(Value::Int(crate::degrade::len())),
+            Op::Foreign => {
+                let v = pop(&mut stack)?;
+                stack.push(crate::boundary::foreign(v));
+            }
+            Op::BoundaryAdmit => {
+                let v = pop(&mut stack)?;
+                let k = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = HashMap::new();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("boundary_admit".into()),
+                    &[k, v],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::IsForeign => {
+                let v = pop(&mut stack)?;
+                stack.push(Value::Bool(crate::boundary::is_foreign(&v)));
+            }
+            Op::IntentOfferLat => {
+                let lat = pop(&mut stack)?;
+                let fuel = pop(&mut stack)?;
+                let conf = pop(&mut stack)?;
+                let kind = pop(&mut stack)?;
+                let fns: HashMap<&str, &FnItem> = HashMap::new();
+                stack.push(crate::eval::eval_callable(
+                    &Value::FnRef("intent_offer_lat".into()),
+                    &[kind, conf, fuel, lat],
+                    &fns,
+                    out,
+                )?);
+            }
+            Op::IntentRouteFast => {
+                let v = pop(&mut stack)?;
+                stack.push(crate::intent_auction::route_fast(&v)?);
             }
             Op::StrInt => {
                 let v = pop(&mut stack)?;
@@ -512,6 +1864,7 @@ pub fn execute_with_hook(
                 stack.push(Value::Int(crate::quantum::measure(q)?));
             }
             Op::ReadFile => {
+                crate::sandbox::require("fs", "read_file")?;
                 let path = expect_str(pop(&mut stack)?, "read_file")?;
                 let data = std::fs::read_to_string(&path).map_err(|e| Error::Runtime {
                     message: format!("read_file: {e}"),
@@ -519,6 +1872,7 @@ pub fn execute_with_hook(
                 stack.push(Value::Str(data));
             }
             Op::WriteFile => {
+                crate::sandbox::require("fs", "write_file")?;
                 let content = expect_str(pop(&mut stack)?, "write_file")?;
                 let path = expect_str(pop(&mut stack)?, "write_file")?;
                 std::fs::write(&path, &content).map_err(|e| Error::Runtime {
@@ -527,6 +1881,7 @@ pub fn execute_with_hook(
                 stack.push(Value::Unit);
             }
             Op::HttpGet => {
+                crate::sandbox::require("net", "http_get")?;
                 let url = expect_str(pop(&mut stack)?, "http_get")?;
                 stack.push(Value::Str(host::http_get(&url)?));
             }
@@ -629,6 +1984,7 @@ pub fn execute_with_hook(
                     });
                 }
                 let args: Vec<Value> = stack.split_off(stack.len() - argc);
+                crate::quota::enter(&program.chunks[idx].name)?;
                 frames.push(Frame {
                     chunk: idx,
                     ip: 0,
@@ -645,6 +2001,18 @@ pub fn execute_with_hook(
                 let args: Vec<Value> = stack.split_off(stack.len() - argc);
                 let v = crate::host_kits::require_host_call(&name, &args, out)?;
                 stack.push(v);
+            }
+
+            Op::RuntimeBuiltin(name_i, argc) => {
+                let argc = argc as usize;
+                let name = const_str(&program.chunks[frames.last().unwrap().chunk], name_i)?;
+                if stack.len() < argc {
+                    return Err(Error::Runtime {
+                        message: "stack underflow RuntimeBuiltin".into(),
+                    });
+                }
+                let args: Vec<Value> = stack.split_off(stack.len() - argc);
+                stack.push(crate::batch::dispatch(&name, &args)?);
             }
 
             Op::CallValue(argc) => {
@@ -665,6 +2033,7 @@ pub fn execute_with_hook(
                             .ok_or_else(|| Error::Runtime {
                                 message: format!("unknown fn `{name}`"),
                             })?;
+                        crate::quota::enter(&program.chunks[idx].name)?;
                         frames.push(Frame {
                             chunk: idx,
                             ip: 0,
@@ -718,6 +2087,7 @@ pub fn execute_with_hook(
                     }
                     Value::Record { name, .. } if name == "Err" => {
                         frames.pop();
+                        crate::quota::leave();
                         if frames.is_empty() {
                             return Ok(v);
                         }
@@ -1138,6 +2508,7 @@ pub fn execute_with_hook(
                 let mut locals = Vec::with_capacity(args.len() + 1);
                 locals.push(obj);
                 locals.extend(args);
+                crate::quota::enter(&program.chunks[idx].name)?;
                 frames.push(Frame {
                     chunk: idx,
                     ip: 0,
@@ -1301,6 +2672,7 @@ pub fn execute_with_hook(
                 stack.push(Value::Unit);
             }
             Op::RandomInt => {
+                crate::resource::entropy_burn("random_int")?;
                 let hi = expect_int(pop(&mut stack)?, "random_int")?;
                 let lo = expect_int(pop(&mut stack)?, "random_int")?;
                 stack.push(Value::Int(crate::screen::random_int(lo, hi)?));
@@ -1310,9 +2682,12 @@ pub fn execute_with_hook(
                 let path = expect_str(pop(&mut stack)?, "rea_analyze")?;
                 stack.push(Value::Str(crate::rea::analyze(&path)?));
             }
+            Op::StatsAvailable => stack.push(Value::Bool(crate::stats_ml::stats_available())),
+            Op::MlAvailable => stack.push(Value::Bool(crate::stats_ml::ml_available())),
             Op::Return => {
                 let ret = pop(&mut stack).unwrap_or(Value::Unit);
                 frames.pop();
+                crate::quota::leave();
                 if frames.is_empty() {
                     return Ok(ret);
                 }
@@ -1506,7 +2881,12 @@ fn run_chunk_with_locals(
                 match pop(&mut stack)? {
                     Value::List(xs) => stack.push(Value::Int(xs.len() as i64)),
                     Value::Map(m) => stack.push(Value::Int(m.len() as i64)),
-                    _ => return Err(Error::Runtime { message: "len expects List or Map".into() }),
+                    Value::Tensor { data, .. } => stack.push(Value::Int(data.len() as i64)),
+                    _ => {
+                        return Err(Error::Runtime {
+                            message: "len expects List, Map, or Tensor".into(),
+                        });
+                    }
                 }
             }
             Op::Get => {
@@ -1531,10 +2911,160 @@ fn run_chunk_with_locals(
                 xs.push(v);
                 stack.push(Value::List(xs));
             }
+            Op::Tensor
+            | Op::TensorShape
+            | Op::TensorRank
+            | Op::TensorNumel
+            | Op::TensorGet
+            | Op::TensorReshape
+            | Op::TensorAdd
+            | Op::Jvp
+            | Op::Grad
+            | Op::EpiWrap(_)
+            | Op::EpiUnwrap
+            | Op::VerifyGate
+            | Op::Intent
+            | Op::IntentOk
+            | Op::IntentWire
+            | Op::IntentParse
+            | Op::IntentOffer
+            | Op::IntentClearOffers
+            | Op::IntentOffersLen
+            | Op::IntentRoute
+            | Op::TaskContract
+            | Op::TaskContractOk
+            | Op::IntentFromTask
+            | Op::RunTask
+            | Op::TryTask
+            | Op::HandshakeHello
+            | Op::HandshakeAck
+            | Op::HandshakeNack
+            | Op::HandshakeOk
+            | Op::HandshakeDone
+            | Op::HandshakeWire
+            | Op::HandshakeParse
+            | Op::HandshakeNegotiate
+            | Op::Provenance
+            | Op::ProvenanceOk
+            | Op::ProvenanceHash
+            | Op::ProvenanceWire
+            | Op::ProvenanceParse
+            | Op::ProvenanceExtend
+            | Op::QuotaSet
+            | Op::QuotaClear
+            | Op::QuotaLeft
+            | Op::RecursionLimit
+            | Op::RecursionLimitClear
+            | Op::RecursionDepth
+            | Op::RecursionLimitGet
+            | Op::MemPut
+            | Op::MemPutAcl
+            | Op::MemGet
+            | Op::MemHash
+            | Op::MemAcl
+            | Op::MemHas
+            | Op::MemRef
+            | Op::MemLit(_)
+            | Op::ForkWorld
+            | Op::CommitWorld
+            | Op::AbortWorld
+            | Op::WorldDepth
+            | Op::WorldStash
+            | Op::WorldHasStash
+            | Op::WorldDropStash
+            | Op::MergeWorld
+            | Op::SandboxActive
+            | Op::SandboxHas
+            | Op::SandboxGrant
+            | Op::SandboxRevoke
+            | Op::SandboxEnter
+            | Op::SandboxLeave
+            | Op::SandboxDepth
+            | Op::FuseAnswers
+            | Op::FuseIntents
+            | Op::ClockNow
+            | Op::ClockTick
+            | Op::ClockMerge
+            | Op::HappensBefore
+            | Op::Introspect
+            | Op::LodSet
+            | Op::LodGet
+            | Op::LodPick
+            | Op::SkillRegister
+            | Op::SkillHas
+            | Op::SkillVersion
+            | Op::SkillCaps
+            | Op::SkillLen
+            | Op::ScarRecord
+            | Op::ScarHas
+            | Op::ScarWhy
+            | Op::ScarClear
+            | Op::ScarLen
+            | Op::ConstitutionSet
+            | Op::ConstitutionSeal
+            | Op::ConstitutionSealed
+            | Op::ConstitutionHas
+            | Op::ConstitutionGet
+            | Op::ConstitutionOk
+            | Op::ConstitutionLen
+            | Op::ResourceCompute
+            | Op::ResourceComputeClear
+            | Op::EntropySet
+            | Op::EntropyClear
+            | Op::EntropyLeft
+            | Op::EntropyUsed
+            | Op::StagnationLimit
+            | Op::StagnationObserve
+            | Op::StagnationStreak
+            | Op::StagnationClear
+            | Op::StagnationLimitGet
+            | Op::Checkpoint
+            | Op::CheckpointHas
+            | Op::Rewind
+            | Op::CheckpointLen
+            | Op::Label
+            | Op::LabelOf
+            | Op::LabelUnwrap
+            | Op::LabelOk
+            | Op::LabelFlows
+            | Op::AuditAppend
+            | Op::AuditRoot
+            | Op::AuditLen
+            | Op::AuditVerify
+            | Op::CapBlockEnter
+            | Op::CapBlockLeave
+            | Op::StateCheckpoint
+            | Op::StateCap
+            | Op::StateLen
+            | Op::StateAt
+            | Op::StateRewind
+            | Op::RepRecord
+            | Op::RepScore
+            | Op::RepCalibration
+            | Op::RepHas
+            | Op::RepLen
+            | Op::DegradeSet
+            | Op::DegradeMode
+            | Op::DegradeModeGet
+            | Op::DegradeRoute
+            | Op::DegradeLen
+            | Op::Foreign
+            | Op::BoundaryAdmit
+            | Op::IsForeign
+            | Op::IntentOfferLat
+            | Op::IntentRouteFast => {
+                return Err(Error::Runtime {
+                    message: "tensor/ad/epi/intent/mem op not supported inside spawn helper".into(),
+                });
+            }
             Op::StrInt => {
                 match pop(&mut stack)? {
                     Value::Int(n) => stack.push(Value::Str(n.to_string())),
-                    _ => return Err(Error::Runtime { message: "str_int expects Int".into() }),
+                    _ => {
+                        return Err(Error::Runtime {
+                            message: "str_int expects Int".into(),
+                        });
+                    }
                 }
             }
             Op::StrFloat => {
@@ -1564,6 +3094,7 @@ fn run_chunk_with_locals(
                 stack.push(Value::Int(crate::quantum::measure(q)?));
             }
             Op::ReadFile => {
+                crate::sandbox::require("fs", "read_file")?;
                 let path = expect_str(pop(&mut stack)?, "read_file")?;
                 let data = std::fs::read_to_string(path).map_err(|e| Error::Runtime {
                     message: format!("read_file: {e}"),
@@ -1571,6 +3102,7 @@ fn run_chunk_with_locals(
                 stack.push(Value::Str(data));
             }
             Op::WriteFile => {
+                crate::sandbox::require("fs", "write_file")?;
                 let content = expect_str(pop(&mut stack)?, "write_file")?;
                 let path = expect_str(pop(&mut stack)?, "write_file")?;
                 std::fs::write(path, content).map_err(|e| Error::Runtime {
@@ -1579,6 +3111,7 @@ fn run_chunk_with_locals(
                 stack.push(Value::Unit);
             }
             Op::HttpGet => {
+                crate::sandbox::require("net", "http_get")?;
                 let url = expect_str(pop(&mut stack)?, "http_get")?;
                 stack.push(Value::Str(host::http_get(&url)?));
             }
@@ -1665,6 +3198,7 @@ fn run_chunk_with_locals(
                 let idx = idx as usize;
                 let argc = argc as usize;
                 let args: Vec<Value> = stack.split_off(stack.len() - argc);
+                crate::quota::enter(&program.chunks[idx].name)?;
                 frames.push(Frame {
                     chunk: idx,
                     ip: 0,
@@ -1681,6 +3215,18 @@ fn run_chunk_with_locals(
                 let args: Vec<Value> = stack.split_off(stack.len() - argc);
                 let v = crate::host_kits::require_host_call(&name, &args, out)?;
                 stack.push(v);
+            }
+
+            Op::RuntimeBuiltin(name_i, argc) => {
+                let argc = argc as usize;
+                let name = const_str(&program.chunks[frames.last().unwrap().chunk], name_i)?;
+                if stack.len() < argc {
+                    return Err(Error::Runtime {
+                        message: "stack underflow RuntimeBuiltin".into(),
+                    });
+                }
+                let args: Vec<Value> = stack.split_off(stack.len() - argc);
+                stack.push(crate::batch::dispatch(&name, &args)?);
             }
 
             Op::CallValue(_)
@@ -1747,7 +3293,9 @@ fn run_chunk_with_locals(
             | Op::RandomSeed
             | Op::RandomInt
             | Op::ReaAvailable
-            | Op::ReaAnalyze => {
+            | Op::ReaAnalyze
+            | Op::StatsAvailable
+            | Op::MlAvailable => {
                 return Err(Error::Runtime {
                     message: "op not supported inside spawn helper".into(),
                 });
@@ -1755,6 +3303,7 @@ fn run_chunk_with_locals(
             Op::Return => {
                 let ret = pop(&mut stack).unwrap_or(Value::Unit);
                 frames.pop();
+                crate::quota::leave();
                 if frames.is_empty() {
                     return Ok(ret);
                 }

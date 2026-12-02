@@ -12,7 +12,7 @@ Lyn’s runtime had grown a large `sql_*` / `db_tree_*` / `db_*` Studio surface 
 
 1. **Lyn core + generic kits** live in the language distribution:
    - language surface (dense/verbose), IR, effects, eval/vm/native
-   - generic kits: `io`/`fs`/`net`/`async`/`quantum`/`rea`
+   - generic kits: `io`/`fs`/`net`/`async`/`quantum`/`rea`/`stats`/`ml`
    - **TUI kit** (`tui_*`, alias `t_*`) — for **any** Lyn TUI app, not Zap-only
 2. **Zap Studio DB kit** (`db_*`, `db_tree_*`, `sql_*`, aliases `dt_*` / `s_*`) lives in **`crates/zap-host`**, registered at process start via `host_kits::register_kit` / `Op::HostCall`. **Not** a Lyn Cargo feature.
 3. **Product binary `zap`** (`crates/zap`) calls `zap_host::register()` then runs Lyn. Language CLI `lyn`/`lync` stays thin.

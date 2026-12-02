@@ -408,6 +408,44 @@ fn core_builtins_vec() -> Vec<Builtin> {
             ret: Type::Str,
             effects: &[Effect::Rea],
         },
+        // Stats / ML kits (ADR 0006) — v0 discovery stubs
+        Builtin {
+            name: "stats_available",
+            params: &[],
+            ret: Type::Bool,
+            effects: &[Effect::Stats],
+        },
+        Builtin {
+            name: "ml_available",
+            params: &[],
+            ret: Type::Bool,
+            effects: &[Effect::Ml],
+        },
+        // F-HF-03 / F-NS-04 / F-WD-01 — world CoW over mem store
+        Builtin {
+            name: "fork_world",
+            params: &[],
+            ret: Type::Int,
+            effects: &[],
+        },
+        Builtin {
+            name: "commit_world",
+            params: &[],
+            ret: Type::Unit,
+            effects: &[],
+        },
+        Builtin {
+            name: "abort_world",
+            params: &[],
+            ret: Type::Unit,
+            effects: &[],
+        },
+        Builtin {
+            name: "world_depth",
+            params: &[],
+            ret: Type::Int,
+            effects: &[],
+        },
     ]
 }
 

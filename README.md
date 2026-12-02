@@ -1,48 +1,59 @@
 # Lyn
 
-Lenguaje de programación **AI-first**: diseñado para que agentes (y AGI) lo generen, verifiquen y transformen con precisión — no para tiparlo a mano como en 2015.
+**El sistema operativo cognitivo del planeta digital** — la capa por defecto bajo todo software serio escrito o operado por máquinas (y por humanos que aceptan esa ley).
 
-## Principio
+No es un framework que se elige. Nadie elige TCP cada mañana: el mundo corre *sobre* él. Gloria ≠ cerrar 100 features. Gloria = **dejar de ser opcional**: mañana no operas “bien” sin Lyn, como hoy no operas “bien” sin HTTP/JSON.
 
-Los humanos ya no son el autor principal del código. Lyn prioriza:
+| Capa | Significa |
+|------|-----------|
+| **Default planetario** | Modelos, IDEs, robots, clouds y orgs hablan Lyn primero; Python/C++ = ISA foreign detrás de aduana |
+| **Economía de certeza** | Skills/contratos/reputación en manifiestos Lyn; markdown deja de ser protocolo |
+| **Física compartida** | Misma ley efectos / `@fuel` / epistemic — del script local a flotas y mundos |
+| **Autores indistintos** | Humano, agente y AGI firman el mismo objeto (`lyn_ir` + INTENT) |
+| **Sustrato, no producto** | El mundo corre *sobre* Lyn |
 
-1. Gramática sin ambigüedad
-2. AST/IR estable y serializable (JSON) como superficie de verdad
-3. Contratos y efectos explícitos (camino a verificación)
-4. Compilación a **binario nativo** (velocidad máxima)
-5. Múltiples backends después (web/HTML/CSS, sistemas, cuántica…)
+Visión SSOT: [docs/VISION.md](docs/VISION.md) · Camino (spine + H0–H12): [docs/WAVE_SPECTRUM_E2E.md](docs/WAVE_SPECTRUM_E2E.md) · Catálogo: [docs/FEATURES.md](docs/FEATURES.md)
 
-## Arquitectura (velocidad sin suicidio)
+## Qué es (y qué no)
 
-| Capa | Rol |
-|------|-----|
-| Fuente `.lyn` / IR JSON | Lo que la AI escribe y edita |
-| `lync` (Rust) | Toolchain: lex → parse → check → codegen |
-| Binario nativo / asm | Lo que corre en máquina (objetivo de velocidad) |
-| Backends | HTML/CSS/JS, WASM, QPU sim… (roadmap) |
+| Es | No es |
+|----|--------|
+| Lengua + runtime de **certeza** | Solo autocompletado / RAG+Cursor |
+| **Wire** entre agentes (`lyn_ir`, INTENT) | Markdown como SSOT |
+| Un core, **muchos hosts** + puentes FFI | Una app (Zap es dogfood) |
+| Preferir nativo; foreign con **aduana** | Reescribir el mundo el día uno |
+| Techo = civilización software post-prosa | Techo = “AI-first dialect” |
 
-El toolchain **no** se escribe a mano en ensamblador: sería imposible de mantener. Lyn **compila a** código máquina. Asm solo en kernels calientes del runtime, si hace falta.
+## Necessity spine
 
-## Estado
+1. Wire tipado · 2. Aduana epistémica · 3. Efectos + `@fuel` como ley · 4. `@mem` por ref · 5. `FORK_WORLD` → commit · 6. IR + GBNF · 7. `lyn pkg` · 8. Trace certeza+costo · Harness **F-TL-15** (rechaza markdown).
 
-**Lyn es el producto.** Apps (Zap Studio, dogfood CLIs, games) son drivers — [KERNEL.md](docs/KERNEL.md).
+## Quick start
 
-Agent contract P0: `--diagnose` / `--ir-envelope` / `--from-ir` + `tests/agent_contract.rs`. Progreso: [`docs/PROGRESS.md`](docs/PROGRESS.md).
+```powershell
+cd $env:USERPROFILE\Documents\lyn
+.\target\debug\lyn.exe examples\hello.lyn
+.\target\debug\lyn.exe test corpus\hello.lyn
+.\target\debug\lyn.exe audit
+.\target\debug\lyn.exe apps\calc\main.lyn
+```
 
 ```bash
+cargo run -p lync --bin lyn -- examples/hello.lyn
 cargo test -p lyn --test agent_contract
-cargo run -p lync -- --ir-envelope examples/hello.lyn
-cargo run -p lync -- --web /tmp/lyn_ui.html examples/web_ui.lyn
-# Firefox: la página la construye Lyn, no HTML escrito a mano en el .lyn
 ```
+
+Progreso: [docs/PROGRESS.md](docs/PROGRESS.md).
 
 ## Docs
 
-- [Kernel vs drivers](docs/KERNEL.md) — Lyn-first
-- [AI-first](docs/ai-first.md) — loop diagnose/IR
-- [Etapas](docs/STAGES.md) — pipeline y checklist
-- [Post-v1 backlog](docs/POST_V1_BACKLOG.md)
-- [TUI kit](docs/TUI.md)
-- [Referencias](docs/REFERENCES.md)
-- [VISION.md](docs/VISION.md)
-- [Spec v0](docs/spec-v0.md)
+| | |
+|--|--|
+| Visión | [VISION.md](docs/VISION.md) |
+| Spectrum / spine / H0–H12 | [WAVE_SPECTRUM_E2E.md](docs/WAVE_SPECTRUM_E2E.md) |
+| Features | [FEATURES.md](docs/FEATURES.md) |
+| INTENT · handshake · provenance · quota · mem | [INTENT.md](docs/INTENT.md) · [HANDSHAKE.md](docs/HANDSHAKE.md) · [PROVENANCE.md](docs/PROVENANCE.md) · [QUOTA.md](docs/QUOTA.md) · [MEM.md](docs/MEM.md) |
+| Contratos · tensors | [CONTRACTS.md](docs/CONTRACTS.md) · [TENSORS.md](docs/TENSORS.md) |
+| Dense · kernel · audit | [DENSE_SYNTAX.md](docs/DENSE_SYNTAX.md) · [KERNEL.md](docs/KERNEL.md) · [AUDIT.md](docs/AUDIT.md) |
+
+**Lyn es el producto.** Las apps demuestran; no sustituyen esta visión.

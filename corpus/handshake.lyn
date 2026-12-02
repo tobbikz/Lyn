@@ -1,0 +1,35 @@
+m handshake
+// F-AG-08 — negotiation / handshake: hello/ack/nack, cap intersect, wire JSON
+f main()>U/io{
+  a:=handshake_hello("alice","math.verify,mem.put,intent.route")
+  b:=handshake_hello("bob","intent.route,math.verify,taint.gate")
+  assert(handshake_ok(a))
+  assert(a.phase=="hello")
+  assert(a.from=="alice")
+  assert(handshake_done(a)==false)
+  ok:=handshake_ack(a,"bob")
+  assert(handshake_ok(ok))
+  assert(handshake_done(ok))
+  assert(ok.to=="bob")
+  assert(ok.phase=="ack")
+  no:=handshake_nack(a,"refuse")
+  assert(no.phase=="nack")
+  assert(no.note=="refuse")
+  #handshake_negotiate(a,b){
+    Some(h)>{
+      assert(handshake_done(h))
+      assert(h.from=="alice")
+      assert(h.to=="bob")
+      assert(h.caps=="intent.route,math.verify")
+      w:=handshake_wire(h)
+      p:=handshake_parse(w)
+      assert(handshake_ok(p))
+      assert(p.phase=="ack")
+      assert(p.caps==h.caps)
+    }
+    None>assert(false)
+  }
+  miss:=handshake_hello("carol","only.x")
+  #handshake_negotiate(a,miss){Some(_)>assert(false) None>print("none")}
+  print(ok.phase)
+}

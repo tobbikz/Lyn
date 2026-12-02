@@ -58,6 +58,25 @@ impl Error {
                     || message.contains("shared heap")
                 {
                     "E502"
+                } else if message.contains("E503") || message.contains("@pre") || message.contains("@post")
+                {
+                    "E503"
+                } else if message.contains("E504") || message.contains("fuel exhausted") {
+                    "E504"
+                } else if message.contains("E505") || message.contains("hard quota exhausted") {
+                    "E505"
+                } else if message.contains("E506") || message.contains("recursion limit") {
+                    "E506"
+                } else if message.contains("E507") || message.contains("sandbox denies") {
+                    "E507"
+                } else if message.contains("E508") || message.contains("constitution sealed") {
+                    "E508"
+                } else if message.contains("E509") || message.contains("entropy quota") {
+                    "E509"
+                } else if message.contains("E510") || message.contains("stagnation detected") {
+                    "E510"
+                } else if message.contains("E511") || message.contains("boundary schema") {
+                    "E511"
                 } else if message.contains("nested SpawnFn") || message.contains("nested spawn") {
                     "E501"
                 } else if message.contains("task") || message.contains("Task") {
@@ -97,7 +116,7 @@ impl Error {
                 Some("fix the types of operands / return; see diagnose `message` for details".into())
             }
             Error::Parse { message, .. } if message.contains("effect") => {
-                Some("known effects: io, quantum, fs, net, async, tui, rea".into())
+                Some("known effects: io, quantum, fs, net, async, tui, rea, stats, ml".into())
             }
             Error::Check { message } if message.contains("await expects Task") => {
                 Some("use `spawn f()` then `~expr` / `await`".into())
@@ -114,6 +133,51 @@ impl Error {
                 if message.contains("E502") || message.contains("another OS thread") =>
             {
                 Some("v0: TLS heap only — pass owned Values via await/channels; never share raw handles across OS threads".into())
+            }
+            Error::Runtime { message }
+                if message.contains("E503") || message.contains("@pre") || message.contains("@post") =>
+            {
+                Some("fix `@pre{bool}` / `@post{bool}` (post may use `ret`); see docs/CONTRACTS.md".into())
+            }
+            Error::Runtime { message }
+                if message.contains("E504") || message.contains("fuel") =>
+            {
+                Some("raise `@fuel{N}` or shrink the body; budget burns per statement".into())
+            }
+            Error::Runtime { message }
+                if message.contains("E505") || message.contains("hard quota") =>
+            {
+                Some("raise `quota_set(n)` or clear with `quota_clear()`; burns per user fn call".into())
+            }
+            Error::Runtime { message }
+                if message.contains("E506") || message.contains("recursion limit") =>
+            {
+                Some("raise `recursion_limit(n)` or clear; depth counts user frames".into())
+            }
+            Error::Runtime { message }
+                if message.contains("E507") || message.contains("sandbox denies") =>
+            {
+                Some("declare effect on main or `sandbox_grant`; nested `sandbox_enter` strips caps".into())
+            }
+            Error::Runtime { message }
+                if message.contains("E508") || message.contains("constitution sealed") =>
+            {
+                Some("set constitution keys before `constitution_seal()`".into())
+            }
+            Error::Runtime { message }
+                if message.contains("E509") || message.contains("entropy quota") =>
+            {
+                Some("raise `entropy_set(n)` or `entropy_clear()`".into())
+            }
+            Error::Runtime { message }
+                if message.contains("E510") || message.contains("stagnation") =>
+            {
+                Some("vary signals or `stagnation_clear()` / raise `stagnation_limit`".into())
+            }
+            Error::Runtime { message }
+                if message.contains("E511") || message.contains("boundary schema") =>
+            {
+                Some("fix kind for `boundary_admit` or wrap with `foreign` then `verify_gate`".into())
             }
             Error::Check { .. } => {
                 Some("see diagnose `message`; fix types / names / effects".into())
