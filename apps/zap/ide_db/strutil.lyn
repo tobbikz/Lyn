@@ -126,19 +126,6 @@ m ide_db_strutil
   str_concat(str_concat(str_slice(hay,0,ix),rep),str_slice(hay,(ix+m),str_len(hay)))
 }
 
-.f replace_all(hay:S,needle:S,rep:S)>S{
-  ?(str_len(needle)==0){^hay}
-  out:=hay
-  guard:=0
-  @(guard<64){
-    ix:=index_of(out,needle)
-    ?(ix<0){^out}
-    out=replace_first(out,needle,rep)
-    guard=(guard+1)
-  }
-  out
-}
-
 /// Signed decimal → millunits (×1000). Bad → -1. Trailing junk after digits ignored.
 .f parse_milli(s:S)>I{
   n:=str_len(s)

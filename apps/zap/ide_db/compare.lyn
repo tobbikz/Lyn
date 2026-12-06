@@ -1,15 +1,9 @@
 m ide_db_compare
 /// Schema / data compare - Lyn engine (tables/cols/indexes/fk/pk/unique/check).
-/// Host: db_sql_db; result grid Lyn; packs via ide_db.packs.
+/// Host: db_sql_db + db_compare_pack_sql + db_store_diff_tsv only.
 i strutil
-i packs
-i sql_on
-i studio
-i tree
-i result
-i datasources
 
-.f packs_dir()>S{"apps/zap/ide_db/compare_sql"}
+.f packs_dir()>S{"app/ide_db/compare_sql"}
 .f pack_kinds()>S{"list_tables,columns,indexes,fk,constraints,checks"}
 
 .f seed_schema(driver:S,db:S)>S{
@@ -141,9 +135,9 @@ i datasources
 }
 
 .f fetch_pack(db:S,kind:S,schema:S,table:S,extra:S)>S/io{
-  sql:=packs.compare(kind,datasources.conn_prop("driver_id"),schema,table,extra)
+  sql:=db_compare_pack_sql(kind,schema,table,extra)
   ?(str_len(sql)==0){^""}
-  sql_on.run(db,sql,1)
+  db_sql_db(db,sql)
 }
 
 .f pipe_to_map(text:S)>S{
@@ -549,8 +543,8 @@ i datasources
   right_raw:=strutil.trim_end_spaces(str_slice(parts,(nl+1),str_len(parts)))
   ?(str_len(left_raw)==0){^"err:both sides required"}
   ?(str_len(right_raw)==0){^"err:both sides required"}
-  defdb:=datasources.conn_prop("database")
-  driver:=datasources.driver_display(datasources.get_conn("driver_id"))
+  defdb:=db_conn_prop("database")
+  driver:=db_driver()
   ldb:=side_db(left_raw,defdb)
   rdb:=side_db(right_raw,defdb)
   lsch0:=side_schema(left_raw)
@@ -591,7 +585,7 @@ i datasources
   rck:=pipe_to_map(fetch_pack(rdb,"checks",rschema,"",""))
   tsv=diff_named_maps(tsv,"check",lck,rck)
   meta:=str_concat("schema-diff ",str_concat(llab,str_concat("..",rlab)))
-  n:=result.store_diff_tsv(meta,tsv)
+  n:=db_store_diff_tsv(meta,tsv)
   ?(n==0){^str_concat("schema diff · identical · ",str_concat(llab,str_concat("..",rlab)))}
   str_concat("schema diff · ",str_concat(str_int(n),str_concat(" change(s) · ",str_concat(llab,str_concat("..",rlab)))))
 }
@@ -864,11 +858,11 @@ i datasources
   ?(str_len(right_raw)==0){^"err:both tables required: left..right"}
   ?(table_side_ok(left_raw)){0}:{^"err:use schema.table or database.schema.table"}
   ?(table_side_ok(right_raw)){0}:{^"err:use schema.table or database.schema.table"}
-  driver:=datasources.driver_display(datasources.get_conn("driver_id"))
+  driver:=db_driver()
   ?(driver=="redis"){^"err:data-compare: not for redis"}
   ?(driver=="mongo"){^"err:data-compare: not for mongo"}
   ?(driver=="elasticsearch"){^"err:data-compare: not for elasticsearch"}
-  defdb:=datasources.conn_prop("database")
+  defdb:=db_conn_prop("database")
   ldb:=table_side_db(left_raw,defdb)
   rdb:=table_side_db(right_raw,defdb)
   lsch0:=table_side_schema(left_raw)
@@ -893,8 +887,8 @@ i datasources
   rlab:=table_side_label(rdb,rschema,rt)
   lqual:=table_qual(driver,lschema,lt)
   rqual:=table_qual(driver,rschema,rt)
-  lcount:=first_digit_line(sql_on.run(ldb,str_concat("SELECT COUNT(*) FROM ",lqual),1))
-  rcount:=first_digit_line(sql_on.run(rdb,str_concat("SELECT COUNT(*) FROM ",rqual),1))
+  lcount:=first_digit_line(db_sql_db(ldb,str_concat("SELECT COUNT(*) FROM ",lqual)))
+  rcount:=first_digit_line(db_sql_db(rdb,str_concat("SELECT COUNT(*) FROM ",rqual)))
   lsql:=""
   rsql:=""
   ?(driver=="mssql"){
@@ -904,8 +898,8 @@ i datasources
     lsql=str_concat("SELECT * FROM ",str_concat(lqual," LIMIT 500"))
     rsql=str_concat("SELECT * FROM ",str_concat(rqual," LIMIT 500"))
   }
-  lmap:=lines_to_map(sql_on.run(ldb,lsql,1))
-  rmap:=lines_to_map(sql_on.run(rdb,rsql,1))
+  lmap:=lines_to_map(db_sql_db(ldb,lsql))
+  rmap:=lines_to_map(db_sql_db(rdb,rsql))
   tsv:=""
   ch:="~"
   ?(lcount==rcount){ch="="}
@@ -923,7 +917,7 @@ i datasources
     ?(lcount!="-1"){diffs=(diffs+1)}:{?(rcount!="-1"){diffs=(diffs+1)}}
   }
   meta:=str_concat("data-compare ",str_concat(llab,str_concat("..",rlab)))
-  stored:=result.store_diff_tsv(meta,tsv)
+  stored:=db_store_diff_tsv(meta,tsv)
   ?(stored<0){stored=0}
   ?(diffs==0){
     ^str_concat("data compare · identical · COUNT ",str_concat(lcount,str_concat("/",str_concat(rcount,str_concat(" · sample <=500 · ",str_concat(llab,str_concat("..",rlab)))))))
@@ -962,7 +956,7 @@ i datasources
 
 .f schema_diff_ddl_from_grid()>S/io{
   out:="-- schema-diff -> DDL (review before run; indexes/FKs not covered)\n"
-  n:=result.row_count()
+  n:=db_result_rows()
   ?(n==0){^str_concat(out,"-- no changes in last schema-diff result\n")}
   i:=0
   line:=""
@@ -976,7 +970,7 @@ i datasources
   t2:=0
   t3:=0
   @(i<n){
-    line=result.row_tsv(i)
+    line=db_result_row_tsv(i)
     t1=strutil.index_of(line,"\t")
     ?(t1>0){
       c0=str_slice(line,0,t1)
@@ -999,46 +993,46 @@ i datasources
 }
 
 .f schema_diff_action()>S/io{
-  c:=studio.console()
+  c:=sql_console()
   spec:=extract_spec(c)
-  seed:=seed_schema(datasources.driver_display(datasources.get_conn("driver_id")),tree.active_db())
+  seed:=seed_schema(db_driver(),db_tree_active_db())
   ?(str_len(spec)==0){
-    studio.set_console(str_concat("-- schema-diff - edit left..right then re-run Admin - Schema diff\n-- forms: schema..schema | database.schema..database.schema\n",str_concat(seed,"\n")))
-    studio.set_status("schema-diff - seed in Console - re-run to execute")
+    sql_set_console(str_concat("-- schema-diff - edit left..right then re-run Admin - Schema diff\n-- forms: schema..schema | database.schema..database.schema\n",str_concat(seed,"\n")))
+    sql_set_status("schema-diff - seed in Console - re-run to execute")
     ^"prompt"
   }
   msg:=run_schema_diff(spec)
   ?(strutil.starts_with(msg,"err:")){
-    studio.set_status(str_concat("schema-diff - ",str_slice(msg,4,str_len(msg))))
+    sql_set_status(str_concat("schema-diff - ",str_slice(msg,4,str_len(msg))))
     ^"err"
   }
-  studio.set_console(str_concat("-- schema diff ",str_concat(spec,str_concat("\n-- ",str_concat(msg,"\n")))))
-  studio.set_status(msg)
+  sql_set_console(str_concat("-- schema diff ",str_concat(spec,str_concat("\n-- ",str_concat(msg,"\n")))))
+  sql_set_status(msg)
   "ok"
 }
 
 .f schema_diff_ddl_action()>S/io{
   ddl:=schema_diff_ddl_from_grid()
-  studio.set_console(ddl)
-  studio.set_status("schema-diff - DDL in Console")
+  sql_set_console(ddl)
+  sql_set_status("schema-diff - DDL in Console")
   "prompt"
 }
 
 .f data_compare_action()>S/io{
-  c:=studio.console()
+  c:=sql_console()
   spec:=extract_spec(c)
-  seed:=seed_data(datasources.driver_display(datasources.get_conn("driver_id")),tree.active_db(),"","")
+  seed:=seed_data(db_driver(),db_tree_active_db(),"","")
   ?(str_len(spec)==0){
-    studio.set_console(str_concat("-- data-compare - edit left..right then re-run\n-- forms: schema.table..schema.table | db.schema.table..\n",str_concat(seed,"\n")))
-    studio.set_status("data-compare - seed in Console - re-run to execute")
+    sql_set_console(str_concat("-- data-compare - edit left..right then re-run\n-- forms: schema.table..schema.table | db.schema.table..\n",str_concat(seed,"\n")))
+    sql_set_status("data-compare - seed in Console - re-run to execute")
     ^"prompt"
   }
   msg:=run_data_compare(spec)
   ?(strutil.starts_with(msg,"err:")){
-    studio.set_status(str_concat("data-compare - ",str_slice(msg,4,str_len(msg))))
+    sql_set_status(str_concat("data-compare - ",str_slice(msg,4,str_len(msg))))
     ^"err"
   }
-  studio.set_console(str_concat("-- data compare ",str_concat(spec,str_concat("\n-- ",str_concat(msg,"\n")))))
-  studio.set_status(msg)
+  sql_set_console(str_concat("-- data compare ",str_concat(spec,str_concat("\n-- ",str_concat(msg,"\n")))))
+  sql_set_status(msg)
   "ok"
 }
