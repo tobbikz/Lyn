@@ -27,6 +27,9 @@ pub enum Node {
         meta: String,
         headers: Vec<String>,
         rows: Vec<Vec<String>>,
+        /// Cell cursor in results (`-1` = none).
+        cursor_row: i64,
+        cursor_col: i64,
     },
 }
 
@@ -101,6 +104,24 @@ pub fn paint_body_lines(buf: &mut Buffer, area: Rect, roles: Roles, lines: &[Sty
         }
         buf.put_spans(area.x, area.y.saturating_add(i as u16), &line.spans, area.width);
     }
+}
+
+/// Keep selected list row in view when the pane is shorter than the list.
+fn scroll_window<'a>(lines: &'a [StyledLine], selected_idx: Option<usize>, height: usize) -> &'a [StyledLine] {
+    if height == 0 || lines.is_empty() {
+        return lines;
+    }
+    if lines.len() <= height {
+        return lines;
+    }
+    let Some(sel) = selected_idx else {
+        return &lines[..height];
+    };
+    let mut start = sel.saturating_sub(height.saturating_sub(1) / 2);
+    if start + height > lines.len() {
+        start = lines.len().saturating_sub(height);
+    }
+    &lines[start..start + height]
 }
 
 #[derive(Debug, Clone)]
@@ -223,7 +244,7 @@ pub fn paint_pane_nodes(
     }
 
     let mut lead: Vec<Node> = Vec::new();
-    let mut table: Option<(String, Vec<String>, Vec<Vec<String>>)> = None;
+    let mut table: Option<(String, Vec<String>, Vec<Vec<String>>, i64, i64)> = None;
     let mut trail: Vec<Node> = Vec::new();
     for n in nodes {
         match n {
@@ -231,8 +252,16 @@ pub fn paint_pane_nodes(
                 meta,
                 headers,
                 rows,
+                cursor_row,
+                cursor_col,
             } if table.is_none() => {
-                table = Some((meta.clone(), headers.clone(), rows.clone()));
+                table = Some((
+                    meta.clone(),
+                    headers.clone(),
+                    rows.clone(),
+                    *cursor_row,
+                    *cursor_col,
+                ));
             }
             other if table.is_none() => lead.push(other.clone()),
             other => trail.push(other.clone()),
@@ -241,18 +270,35 @@ pub fn paint_pane_nodes(
 
     let lead_l = nodes_to_lines(roles, &lead);
     let trail_l = nodes_to_lines(roles, &trail);
-    let lead_h = (lead_l.len() as u16).min(inner.height);
+    let sel_idx = lead.iter().position(|n| matches!(n, Node::ListRow { selected: true, .. }));
     let mut y = inner.y;
+    if table.is_none() {
+        // Explorer / structure / console: scroll list so selection stays visible.
+        let h = inner.height as usize;
+        let window = scroll_window(&lead_l, sel_idx, h);
+        if !window.is_empty() {
+            paint_body_lines(
+                buf,
+                Rect::new(inner.x, y, inner.width, inner.height),
+                roles,
+                window,
+            );
+        }
+        return;
+    }
+
+    let lead_h = (lead_l.len() as u16).min(inner.height);
     if lead_h > 0 {
+        let window = scroll_window(&lead_l, sel_idx, lead_h as usize);
         paint_body_lines(
             buf,
             Rect::new(inner.x, y, inner.width, lead_h),
             roles,
-            &lead_l,
+            window,
         );
         y = y.saturating_add(lead_h);
     }
-    if let Some((meta, headers, rows)) = table.as_ref() {
+    if let Some((meta, headers, rows, crow, ccol)) = table.as_ref() {
         let trail_need = trail_l.len() as u16;
         let h = inner.height.saturating_sub(lead_h).saturating_sub(trail_need);
         if h > 0 {
@@ -263,6 +309,8 @@ pub fn paint_pane_nodes(
                 meta,
                 headers,
                 rows,
+                *crow,
+                *ccol,
             );
             y = y.saturating_add(h);
         }
@@ -330,25 +378,65 @@ fn paint_grid_lines(
     rows: &[Vec<String>],
     widths: &[u16],
     max_rows: usize,
+    cursor_row: i64,
+    cursor_col: i64,
 ) {
     let head_refs: Vec<&str> = headers.iter().map(|s| s.as_str()).collect();
     let head = grid_row_spans(roles, &head_refs, widths, roles.style_selection());
     buf.put_spans(area.x, area.y, &head, area.width);
-    for (i, row) in rows.iter().take(max_rows).enumerate() {
+    // Scroll so cursor row stays in the visible window.
+    let vis = max_rows.min(rows.len());
+    let mut start = 0usize;
+    if cursor_row >= 0 && vis > 0 {
+        let cr = cursor_row as usize;
+        if cr >= start + vis {
+            start = cr + 1 - vis;
+        }
+        if cr < start {
+            start = cr;
+        }
+        if start + vis > rows.len() {
+            start = rows.len().saturating_sub(vis);
+        }
+    }
+    for (i, row) in rows.iter().skip(start).take(vis).enumerate() {
         let y = area.y.saturating_add(1 + i as u16);
         if y >= area.y.saturating_add(area.height) {
             break;
         }
-        let style = if i % 2 == 1 {
-            roles.style_muted()
-        } else {
-            roles.style_text()
-        };
+        let abs_row = start + i;
+        let row_selected = cursor_row >= 0 && abs_row == cursor_row as usize;
         let refs: Vec<&str> = (0..headers.len())
             .map(|ci| row.get(ci).map(|s| s.as_str()).unwrap_or(""))
             .collect();
-        let spans = grid_row_spans(roles, &refs, widths, style);
-        buf.put_spans(area.x, y, &spans, area.width);
+        if row_selected && cursor_col >= 0 {
+            let mut spans = Vec::new();
+            for (ci, w) in widths.iter().enumerate() {
+                if ci > 0 {
+                    spans.push((" ".into(), roles.style_border()));
+                }
+                let raw = refs.get(ci).copied().unwrap_or("");
+                let style = if ci == cursor_col as usize {
+                    roles.style_selection()
+                } else if abs_row % 2 == 1 {
+                    roles.style_muted()
+                } else {
+                    roles.style_text()
+                };
+                spans.push((format!(" {} ", clip_pad(raw, *w as usize)), style));
+            }
+            buf.put_spans(area.x, y, &spans, area.width);
+        } else {
+            let style = if row_selected {
+                roles.style_selection()
+            } else if abs_row % 2 == 1 {
+                roles.style_muted()
+            } else {
+                roles.style_text()
+            };
+            let spans = grid_row_spans(roles, &refs, widths, style);
+            buf.put_spans(area.x, y, &spans, area.width);
+        }
     }
 }
 
@@ -359,6 +447,8 @@ pub fn paint_table_node(
     meta: &str,
     headers: &[String],
     rows: &[Vec<String>],
+    cursor_row: i64,
+    cursor_col: i64,
 ) {
     if headers.is_empty() || area.height == 0 || area.width == 0 {
         return;
@@ -384,6 +474,8 @@ pub fn paint_table_node(
         rows,
         &widths,
         max_rows,
+        cursor_row,
+        cursor_col,
     );
 }
 
@@ -491,6 +583,8 @@ pub fn paint_modal_state(buf: &mut Buffer, screen: Rect, roles: Roles, modal: &M
                 rows,
                 &widths,
                 max_rows,
+                0,
+                0,
             );
             let hint_y = inner.y.saturating_add(inner.height.saturating_sub(1));
             buf.put_str(
@@ -589,6 +683,7 @@ pub fn nodes_to_lines(roles: Roles, nodes: &[Node]) -> Vec<StyledLine> {
                 meta,
                 headers,
                 rows,
+                ..
             } => {
                 for raw in format_grid(meta, headers, rows, 200).lines() {
                     if !meta.is_empty() && raw == meta.as_str() {
@@ -629,6 +724,7 @@ pub fn nodes_to_dump(nodes: &[Node]) -> Vec<String> {
                 meta,
                 headers,
                 rows,
+                ..
             } => {
                 for line in format_grid(meta, headers, rows, 40).lines() {
                     lines.push(format!(" {line}"));
