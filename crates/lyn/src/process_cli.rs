@@ -11,6 +11,10 @@ use crate::eval::Value;
 use crate::host_kits::{register_kit, HostHandler};
 use crate::stdlib::Builtin;
 
+pub fn which_tool(tool: &str) -> String {
+    which_on_path(tool)
+}
+
 fn which_on_path(tool: &str) -> String {
     let name = tool.trim();
     if name.is_empty() {
@@ -238,6 +242,7 @@ pub fn register_os_kit() -> Result<()> {
 /// `reset_kits` cannot leave a thread without OS builtins.
 pub fn ensure_os_kit() {
     let _ = register_os_kit();
+    let _ = crate::zap_compat::register_zap_compat_kit();
     let _ = crate::polyglot::register_polyglot_kit();
     let _ = crate::frameworks::register_frameworks_kit();
     crate::tui::ensure_results_bridge();
