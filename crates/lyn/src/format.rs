@@ -1,7 +1,7 @@
 //! Pretty-printer: AST → dense Lyn surface (AI-author default).
 //! Compact (`FormatStyle::Compact`) glues soft item keywords with `/` and packs
-//! the module into a single zero-space stream (newlines only where the lexer
-//! cannot split abutting binders, e.g. consecutive `i/name` imports).
+//! each item body with zero interior spaces. Top-level items are **one per line**
+//! so agents can grep/outline/locate without swallowing the whole module.
 
 use crate::ast::{BinOp, EnumItem, Expr, FnItem, Item, Module, Pattern, RecordItem, Stmt, Type};
 use crate::error::Result;
@@ -12,7 +12,7 @@ pub enum FormatStyle {
     /// Soft kw + space, light newlines in multi-stmt bodies (default `--fmt`).
     #[default]
     Dense,
-    /// Soft kw + `/`, zero interior spaces, single packed stream (`--fmt --compact`).
+    /// Soft kw + `/`, packed bodies, one top-level item per line (`--fmt --compact`).
     Compact,
 }
 
@@ -53,24 +53,20 @@ pub fn format_module_with(module: &Module, style: FormatStyle) -> String {
             out
         }
         FormatStyle::Compact => {
-            let mut chunks: Vec<String> = Vec::with_capacity(1 + module.items.len());
-            chunks.push(soft_kw("m", &module.name, style));
+            // Navigable compact (#16): one top-level item per line; bodies stay packed.
+            let mut out = String::new();
+            out.push_str(&soft_kw("m", &module.name, style));
+            out.push('\n');
             for item in &module.items {
-                chunks.push(match item {
+                let chunk = match item {
                     Item::Import { name } => soft_kw("i", name, style),
                     Item::Record(r) => format_record(r, style),
                     Item::Enum(e) => format_enum(e, style),
                     Item::Fn(f) => format_fn(f, style),
-                });
+                };
+                out.push_str(&chunk);
+                out.push('\n');
             }
-            let mut out = String::new();
-            for (i, chunk) in chunks.iter().enumerate() {
-                if i > 0 {
-                    out.push_str(compact_chunk_sep(&chunks[i - 1], chunk));
-                }
-                out.push_str(chunk);
-            }
-            out.push('\n');
             out
         }
     }
@@ -158,15 +154,6 @@ fn compact_safe_end(prev: &str) -> String {
         return format!("^({rest})");
     }
     format!("({prev})")
-}
-
-/// Top-level compact glue. Newline only when binders would fuse (imports / module name).
-fn compact_chunk_sep(prev: &str, next: &str) -> &'static str {
-    if compact_would_fuse(prev, next) {
-        "\n"
-    } else {
-        ""
-    }
 }
 
 fn format_record(r: &RecordItem, style: FormatStyle) -> String {

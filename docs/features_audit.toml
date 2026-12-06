@@ -32,7 +32,7 @@ note = "--diagnose / --agent"
 
 [[live]]
 id = "F-AG-01"
-paths = ["docs/DENSE_SYNTAX.md", "docs/DENSE_CUTOVER.md", "corpus/dense_edges.lyn", "corpus/compact_pack.lyn"]
+paths = ["docs/DENSE_SYNTAX.md", "docs/DENSE_CUTOVER.md", "corpus/dense_edges.lyn", "corpus/compact_pack.lyn", "crates/lyn/src/outline.rs", "crates/lyn/src/format.rs"]
 
 [[live]]
 id = "F-AG-06"
