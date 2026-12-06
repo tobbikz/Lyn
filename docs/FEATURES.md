@@ -68,7 +68,7 @@
 
 | Id | Feature | Status | Notes / evidence |
 |----|---------|--------|------------------|
-| **F-AG-01** | Ultra-compact unambiguous syntax | `live` | [DENSE_SYNTAX.md](DENSE_SYNTAX.md); indent not semantic |
+| **F-AG-01** | Ultra-compact unambiguous syntax | `live` | [DENSE_SYNTAX.md](DENSE_SYNTAX.md); Matrix `m/name` + `--fmt --matrix`; indent not semantic |
 | **F-AG-02** | Strict formal grammar (one valid shape) | `live` | Dense + GBNF (F-TL-13); remaining alias edges → keep corpus pressure |
 | **F-AG-03** | Max semantic density per token | `live` | Dense cutover shipped; further alias shrinkage is continuous hygiene |
 | **F-AG-04** | Native pre/postconditions (+ fuel budget) | `live` | `@pre`/`@post`/`@fuel` check+eval; [CONTRACTS.md](CONTRACTS.md) · `corpus/contracts.lyn` (invariants still thin) |

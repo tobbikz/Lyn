@@ -742,7 +742,11 @@ fn main() -> ExitCode {
         }
         Some("--fmt") => {
             args.remove(0);
-            Mode::Fmt
+            let matrix = args.first().map(String::as_str) == Some("--matrix");
+            if matrix {
+                args.remove(0);
+            }
+            Mode::Fmt { matrix }
         }
         Some("--diagnose") => {
             args.remove(0);
@@ -1056,13 +1060,20 @@ fn main() -> ExitCode {
                 Err(e) => fail(e),
             }
         }
-        Mode::Fmt => match lyn::format_source(&source) {
-            Ok(formatted) => {
-                print!("{formatted}");
-                ExitCode::SUCCESS
+        Mode::Fmt { matrix } => {
+            let style = if matrix {
+                lyn::FormatStyle::Matrix
+            } else {
+                lyn::FormatStyle::Dense
+            };
+            match lyn::format_source_with(&source, style) {
+                Ok(formatted) => {
+                    print!("{formatted}");
+                    ExitCode::SUCCESS
+                }
+                Err(e) => fail(e),
             }
-            Err(e) => fail(e),
-        },
+        }
         Mode::EmitObj(out) => match lyn::write_object_file(&source, &out) {
             Ok(()) => {
                 println!("wrote {}", out.display());
@@ -1524,7 +1535,7 @@ enum Mode {
     Disasm,
     Debug,
     Native,
-    Fmt,
+    Fmt { matrix: bool },
     EmitObj(PathBuf),
     EmitAsm(PathBuf),
     Build(PathBuf),
@@ -1549,7 +1560,7 @@ fn usage() {
     eprintln!("  {bin} audit");
     eprintln!("  {bin} --parse|--run|--vm|--native <file.lyn>");
     eprintln!(
-        "  {bin} [--ir|--ir-envelope|--from-ir|--diagnose|--agent|--disasm|--debug|--fmt] <file>"
+        "  {bin} [--ir|--ir-envelope|--from-ir|--diagnose|--agent|--disasm|--debug|--fmt [--matrix]] <file>"
     );
     eprintln!("  {bin} --emit-obj <out.o> | --emit-asm <out.s> | --build <out> | --web <out.html> <file>");
     eprintln!("  {bin} --vendor | --registry | --rea | --lsp");

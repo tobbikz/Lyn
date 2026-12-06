@@ -4,10 +4,12 @@
 
 | Surface | Rule |
 |---------|------|
-| Parse | Dense **and** verbose aliases both accepted |
-| `--fmt` / `--from-ir` | Emit **dense only** |
-| Corpus / new apps | Prefer dense |
-| Agents | Author dense; may read verbose |
+| Parse | Dense **and** verbose aliases both accepted; Matrix soft-kw `/` glue (`m/hello`) also accepted |
+| `--fmt` / `--from-ir` | Emit **spaced dense** by default |
+| `--fmt --matrix` | Emit Matrix pack (additive; does not replace spaced dense) |
+| Corpus / new apps | Prefer dense; Matrix OK for agent-authored micro files |
+| Product apps (Zap) | Stay on **spaced dense** forever — Matrix is optional, not a rewrite mandate |
+| Agents | Author dense or Matrix; may read verbose |
 
 ## When we drop verbose parse aliases
 
