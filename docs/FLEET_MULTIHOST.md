@@ -16,6 +16,7 @@ Beyond same-machine inbox files: **JSONL over TCP** between peer processes; each
 ```bash
 ./scripts/fleet_zap_tcp.sh        # F-PL-17 — Zap product peer on TCP
 ./scripts/fleet_nonlyn_reject.sh  # F-PL-23 — non-Lyn JSON peer → E540; Lyn wire still OK
+./scripts/fleet_docker_smoke.sh   # F-PL-25 — two real containers on docker bridge
 ```
 
-This is still a **laptop simulation of multi-host** (ports = hosts). Org-scale fleets remain open on [PLANETARY.md](PLANETARY.md).
+F-PL-25 is **real multi-host** (separate container network namespaces). Org/cloud fleets at scale remain open on [PLANETARY.md](PLANETARY.md).
