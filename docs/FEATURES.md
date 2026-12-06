@@ -119,11 +119,11 @@ Bar honesty: [PREFER_LYN.md](PREFER_LYN.md). Rust stays sealed as `lync`/runtime
 | **F-PL-21** | `http_get` TAINTED customs | `live` | eval/vm/AOT + `corpus/net_kit.lyn` · [NET_KIT.md](NET_KIT.md) |
 | **F-PL-22** | UI domain (`html_write` + `browser_eval`) | `live` | `corpus/ui_planetary.lyn` · [UI_KIT.md](UI_KIT.md) |
 | **F-PL-23** | Non-Lyn peers rejected on fleet wire | `live` | `scripts/fleet_nonlyn_reject.sh` · [FLEET_MULTIHOST.md](FLEET_MULTIHOST.md) |
-| **F-PL-24** | Calc domain dogfood (TUI compute app) | `live` | `apps/calc/smoke.lyn` · `scripts/calc_planetary_smoke.sh` |
+| **F-PL-24** | Calc domain dogfood (TUI compute app) | `live` | `examples/calc/smoke.lyn` · `scripts/calc_planetary_smoke.sh` |
 | **F-PL-25** | Docker two-container multi-host fleet | `live` | `deploy/fleet-peer/` · `scripts/fleet_docker_smoke.sh` |
 | **F-PL-26** | LLM-gate pack materialize (`pack/llm-gate`) | `live` | `scripts/llm_gate_pack.sh` · [LLM_GATE.md](LLM_GATE.md) |
 | **F-PL-27** | Frameworks planetary smoke | `live` | `lyn frameworks` · `scripts/frameworks_planetary_smoke.sh` |
-| **F-PL-28** | Ollama real-LLM → llm-gate + CI lite workflow | `live` | `scripts/llm_gate_ollama_smoke.sh` · `planetary_lite_smoke.sh` · `.github/workflows/planetary-lite.yml` |
+| **F-PL-28** | Ollama real-LLM → llm-gate + planetary lite smoke | `live` | `scripts/llm_gate_ollama_smoke.sh` · `planetary_lite_smoke.sh` |
 | **F-PL-29** | Standard wire-kinds catalog | `live` | `pack/wire-kinds.json` · `scripts/wire_kinds_smoke.sh` |
 | **F-PL-30** | Quantum domain planetary smoke | `live` | `corpus/quantum.lyn` · `scripts/quantum_planetary_smoke.sh` |
 | **F-PL-31** | TLS multi-host Lyn peer smoke | `live` | `scripts/fleet_tls_smoke.sh` · [FLEET_MULTIHOST.md](FLEET_MULTIHOST.md) |

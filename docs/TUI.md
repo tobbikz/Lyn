@@ -14,7 +14,7 @@ Terminal UI library crate **`lyn-tui`** (`~/Projects/lyn-tui`). Apps (e.g. Zap) 
 | Themes | `lyn-tui` `theme.rs` | palettes + semantic roles |
 | Escape hatch | Lyn `screen` + `tui_put` | char cells for games |
 | TTY adapter | Lyn `screen.rs` | open/close alt-screen, present buffer, keys (poll sleeps — no busy-spin) |
-| Apps | `apps/zap` | compose `tui_*` + Lyn OS / product `.lyn` |
+| Apps | Zap repo `app/` | compose `tui_*` + Lyn OS / product `.lyn` |
 
 ## Hosts
 
@@ -62,4 +62,4 @@ Neutral host APIs only: `tui_*`, `sql_*`, `db_*`, `sql_tree_*` / `db_tree_*` (tr
 
 ## Dogfood
 
-`apps/zap` is a **consumer** of this kit (plus SQL/tree host builtins)—not a port of Zap’s Rust `ide-ui`.
+Zap (`~/Projects/zap/app`) is a **consumer** of this kit (plus SQL/tree host builtins)—not a port of Zap’s Rust `ide-ui`.
