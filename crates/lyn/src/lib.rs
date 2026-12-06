@@ -108,8 +108,9 @@ pub use frameworks::{
     frameworks_smoke_source, register_frameworks_kit, smoke_frameworks,
 };
 pub use polyglot::{
-    kit_ecosystem_json, ml_polyglot_smoke_source, polyglot_smoke_source, register_polyglot_kit,
-    smoke_ml_polyglot, smoke_polyglot,
+    c_asm_polyglot_smoke_source, kit_ecosystem_json, ml_polyglot_smoke_source,
+    polyglot_smoke_source, register_polyglot_kit, smoke_c_asm_polyglot, smoke_ml_polyglot,
+    smoke_polyglot,
 };
 pub use pkg::pkg_add_foreign;
 pub use toolchain::{make_build, make_install};

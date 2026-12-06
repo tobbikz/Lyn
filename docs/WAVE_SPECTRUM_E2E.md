@@ -104,7 +104,7 @@ Update this table whenever a piece flips. Never invent a native surface.
 | Bridge | Kit / HostCall target | Closes with | Status |
 |--------|----------------------|-------------|--------|
 | Python | typed py kit frontier | F-ML-11, F-TL-21 | live (`py_process_add` + `py_json_*`/`py_math_*`) |
-| C / C++ | c-abi / cxx kit | F-ML-11, F-HF-24 | planned (port ingest live F-TL-20) |
+| C / C++ | c-abi / cxx kit | F-ML-11, F-HF-24, **F-PL-11** | **live** `c_eval`/`asm_eval` process path; port ingest F-TL-20; cdylib deepen open |
 | Rust | rustc/cdylib kit | F-ML-11, F-TL-21 | planned (process path live; cdylib deepen open) |
 | SQL | sql kit (not Zap-owned) | HostCall + effects `! io` | partial/host |
 | HTTP / API | net kit | effects `! net` | partial |

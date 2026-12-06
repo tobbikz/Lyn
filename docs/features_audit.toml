@@ -712,6 +712,12 @@ smoke = []
 note = "emit-asm machine listing + emit-obj/build lyn_rt link"
 
 [[live]]
+id = "F-PL-11"
+paths = ["crates/lyn/src/polyglot.rs", "docs/POLYGLOT.md", "docs/LOW_LEVEL.md", "corpus/polyglot_c_asm.lyn", "crates/lync/src/main.rs"]
+smoke = ["c-asm-polyglot"]
+note = "c_eval + asm_eval TAINTED via cc (py_call-shaped)"
+
+[[live]]
 id = "F-TL-16"
 paths = ["crates/lyn/src/perf_bench.rs", "crates/lync/src/main.rs", "docs/CODEGEN.md", "corpus/perf_bench.lyn"]
 smoke = ["bench", "--iters", "3"]
