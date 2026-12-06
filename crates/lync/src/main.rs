@@ -634,6 +634,15 @@ fn main() -> ExitCode {
             args.remove(0);
             Mode::EmitObj(PathBuf::from(out))
         }
+        Some("--emit-asm") => {
+            args.remove(0);
+            let Some(out) = args.first().cloned() else {
+                usage();
+                return ExitCode::FAILURE;
+            };
+            args.remove(0);
+            Mode::EmitAsm(PathBuf::from(out))
+        }
         Some("--build") => {
             args.remove(0);
             let Some(out) = args.first().cloned() else {
@@ -924,6 +933,13 @@ fn main() -> ExitCode {
             Err(e) => fail(e),
         },
         Mode::EmitObj(out) => match lyn::write_object_file(&source, &out) {
+            Ok(()) => {
+                println!("wrote {}", out.display());
+                ExitCode::SUCCESS
+            }
+            Err(e) => fail(e),
+        },
+        Mode::EmitAsm(out) => match lyn::write_asm_listing(&source, &out) {
             Ok(()) => {
                 println!("wrote {}", out.display());
                 ExitCode::SUCCESS
@@ -1379,6 +1395,7 @@ enum Mode {
     Native,
     Fmt,
     EmitObj(PathBuf),
+    EmitAsm(PathBuf),
     Build(PathBuf),
     Web(PathBuf),
 }
@@ -1403,7 +1420,7 @@ fn usage() {
     eprintln!(
         "  {bin} [--ir|--ir-envelope|--from-ir|--diagnose|--agent|--disasm|--debug|--fmt] <file>"
     );
-    eprintln!("  {bin} --emit-obj <out.o> | --build <out> | --web <out.html> <file>");
+    eprintln!("  {bin} --emit-obj <out.o> | --emit-asm <out.s> | --build <out> | --web <out.html> <file>");
     eprintln!("  {bin} --vendor | --registry | --rea | --lsp");
     eprintln!();
     eprintln!("bootstrap once: cargo build -p lync --bin lyn");

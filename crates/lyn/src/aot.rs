@@ -35,6 +35,57 @@ pub fn write_object_file(source: &str, out: &Path) -> Result<()> {
     })
 }
 
+/// Emit relocatable object, then write a **machine** instruction listing (not VM `--disasm`).
+///
+/// Uses `llvm-objdump` or `objdump -d` on the AOT object. This is Lyn → Cranelift → ELF → asm
+/// listing — **not** a Lyn→C source transpile.
+pub fn write_asm_listing(source: &str, out: &Path) -> Result<()> {
+    let obj = out.with_extension("o");
+    write_object_file(source, &obj)?;
+    let dump = dump_machine_asm(&obj)?;
+    let header = format!(
+        "; lyn --emit-asm — machine listing of AOT object (Cranelift → ELF)\n; object: {}\n; not Lyn→C source; runtime link uses runtime/lyn_rt.c via --build\n\n",
+        obj.display()
+    );
+    fs::write(out, format!("{header}{dump}")).map_err(|e| Error::Compile {
+        message: format!("write {}: {e}", out.display()),
+    })?;
+    Ok(())
+}
+
+fn dump_machine_asm(obj: &Path) -> Result<String> {
+    let candidates = ["llvm-objdump", "objdump"];
+    let mut last_err = String::from("no objdump");
+    for bin in candidates {
+        let output = Command::new(bin)
+            .arg("-d")
+            .arg(obj)
+            .output();
+        match output {
+            Ok(o) if o.status.success() => {
+                let stdout = String::from_utf8_lossy(&o.stdout).into_owned();
+                if stdout.trim().is_empty() {
+                    last_err = format!("{bin} -d produced empty listing");
+                    continue;
+                }
+                return Ok(stdout);
+            }
+            Ok(o) => {
+                last_err = format!(
+                    "{bin} -d failed: {}",
+                    String::from_utf8_lossy(&o.stderr).trim()
+                );
+            }
+            Err(e) => {
+                last_err = format!("spawn {bin}: {e}");
+            }
+        }
+    }
+    Err(Error::Compile {
+        message: format!("emit-asm: {last_err}"),
+    })
+}
+
 /// Emit object + link `runtime/lyn_rt.c` + Lyn host staticlib → executable.
 pub fn build_executable(source: &str, out: &Path) -> Result<()> {
     let obj = out.with_extension("o");
