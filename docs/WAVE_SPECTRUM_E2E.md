@@ -107,7 +107,7 @@ Update this table whenever a piece flips. Never invent a native surface.
 | C / C++ | c-abi / cxx kit | F-ML-11, F-HF-24, **F-PL-11** | **live** `c_eval`/`asm_eval` process path; port ingest F-TL-20; cdylib deepen open |
 | Rust | rustc/cdylib kit | F-ML-11, F-TL-21 | planned (process path live; cdylib deepen open) |
 | SQL | sql kit (not Zap-owned) | HostCall + effects `! io` | partial/host |
-| HTTP / API | net kit | effects `! net` | partial |
+| HTTP / API | net kit | effects `! net` | **live** F-PL-12 · [NET_KIT.md](NET_KIT.md) |
 
 ## Non-goals (this bar)
 

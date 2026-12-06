@@ -1,0 +1,22 @@
+m net_kit
+/// F-PL-12 — Lyn net kit (http_get) against a local server (not Zap-owned).
+.f contains_net(hay:S,needle:S)>B{
+  hn:=str_len(hay)
+  nn:=str_len(needle)
+  ?(nn==0){^true}
+  ?(nn>hn){^false}
+  i:=0
+  @(i<=(hn-nn)){
+    ?(str_slice(hay,i,(i+nn))==needle){^true}
+    i=(i+1)
+  }
+  false
+}
+f main()>U/io,net{
+  u:=env_get("LYN_NET_PROBE_URL")
+  ?(str_len(u)==0){u="http://127.0.0.1:18771/probe.txt"}
+  body:=http_get(u)
+  assert(str_len(body)>0)
+  assert(contains_net(body,"lyn-net-ok"))
+  print("net_kit_ok")
+}

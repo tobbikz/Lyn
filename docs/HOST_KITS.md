@@ -58,7 +58,7 @@ Lyn does **not** bake product libraries into the language. Want SQL Studio? Use 
 | TUI | `/tui` | `tui_*` / `t_*` | `agent_contract` tui smoke |
 | FS | `/fs` | `read_file`, `write_file` | `corpus/fs_smoke.lyn` |
 | Async | `/async` | `sleep_ms`, `spawn`, `~`/`await`, chan_* | `corpus/async_smoke.lyn` |
-| Net | `/net` | `http_get` | live example; offline gap in `lyn-eval` |
+| Net | `/net` | `http_get` | **live** F-PL-12 · [NET_KIT.md](NET_KIT.md) · `scripts/net_kit_smoke.sh` |
 | Quantum | `/quantum` | `qalloc`, `h`, `x`, `measure` | `corpus/quantum.lyn` |
 | REA | `/rea` | `rea_available`, `rea_analyze` | `examples/rea_probe.lyn` |
 | Stats | `/stats` | `stats_available` (v0 stub → `false`) | `corpus/stats_ml_stub.lyn` — [STATS_ML.md](STATS_ML.md) |
