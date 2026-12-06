@@ -1,6 +1,6 @@
 use std::env;
 use std::fs;
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -150,6 +150,72 @@ fn main() -> ExitCode {
                 ExitCode::SUCCESS
             }
             Err(e) => fail(e),
+        };
+    }
+
+    // F-PL-13: H9 LLM-agnostic gate (not Cursor-tied) — prompt/gbnf/schema/check
+    if matches!(args.first().map(String::as_str), Some("llm-gate" | "--llm-gate")) {
+        args.remove(0);
+        let sub = args.first().map(String::as_str).unwrap_or("pack");
+        return match sub {
+            "pack" => {
+                println!("{}", lyn::llm_gate_pack());
+                ExitCode::SUCCESS
+            }
+            "prompt" => {
+                println!("{}", lyn::llm_gate_prompt());
+                ExitCode::SUCCESS
+            }
+            "gbnf" => {
+                print!("{}", lyn::intent_gbnf());
+                ExitCode::SUCCESS
+            }
+            "schema" => {
+                println!("{}", lyn::intent_json_schema());
+                ExitCode::SUCCESS
+            }
+            "smoke" => match lyn::smoke_llm_gate() {
+                Ok(()) => {
+                    println!("llm-gate ok: vendor=none prompt+gbnf+schema+check");
+                    ExitCode::SUCCESS
+                }
+                Err(e) => fail(e),
+            },
+            "check" => {
+                args.remove(0);
+                let Some(path) = args.first().cloned() else {
+                    eprintln!("usage: lyn llm-gate check <file|->");
+                    return ExitCode::FAILURE;
+                };
+                let raw = if path == "-" {
+                    let mut s = String::new();
+                    if let Err(e) = io::stdin().read_to_string(&mut s) {
+                        eprintln!("stdin: {e}");
+                        return ExitCode::FAILURE;
+                    }
+                    s
+                } else {
+                    match fs::read_to_string(&path) {
+                        Ok(s) => s,
+                        Err(e) => {
+                            eprintln!("read {path}: {e}");
+                            return ExitCode::FAILURE;
+                        }
+                    }
+                };
+                match lyn::llm_gate_check(&raw) {
+                    Ok(out) => {
+                        println!("{out}");
+                        ExitCode::SUCCESS
+                    }
+                    Err(e) => fail(e),
+                }
+            }
+            other => {
+                eprintln!("usage: lyn llm-gate pack|prompt|gbnf|schema|check|smoke");
+                eprintln!("unknown llm-gate subcommand: {other}");
+                ExitCode::FAILURE
+            }
         };
     }
 
@@ -375,6 +441,20 @@ fn main() -> ExitCode {
         return match lyn::smoke_c_asm_polyglot() {
             Ok(()) => {
                 println!("c-asm-polyglot ok: c_eval + asm_eval via cc");
+                ExitCode::SUCCESS
+            }
+            Err(e) => fail(e),
+        };
+    }
+
+    // F-PL-15: SQL kit (sqlite3) — not Zap-owned
+    if matches!(
+        args.first().map(String::as_str),
+        Some("sql-kit" | "--sql-kit")
+    ) {
+        return match lyn::smoke_sql_kit() {
+            Ok(()) => {
+                println!("sql-kit ok: sql_eval via sqlite3 (TAINTED)");
                 ExitCode::SUCCESS
             }
             Err(e) => fail(e),

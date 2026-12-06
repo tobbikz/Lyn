@@ -18,7 +18,7 @@
 Polyglot leftovers closed — [POLYGLOT_GAPS.md](POLYGLOT_GAPS.md). Cursor: global rule *Lyn wire if present*; repo `.cursor/rules/lyn-wire-default.mdc`.
 
 **Near north closed at 100%:** [NEAR_NORTH.md](NEAR_NORTH.md).  
-**Planetary ~48–52%:** [PLANETARY.md](PLANETARY.md) (F-PL-09…12 — fleet + native + C/asm + net kit).
+**Planetary ~58–65%:** [PLANETARY.md](PLANETARY.md) (F-PL-09…15 — LLM gate + multi-host + SQL kit).
 
 ## Polyglot model (pillar 5 — the “loco” ask)
 

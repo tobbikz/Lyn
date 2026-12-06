@@ -724,6 +724,24 @@ smoke = []
 note = "http_get local server smoke — Lyn net kit not Zap-owned"
 
 [[live]]
+id = "F-PL-13"
+paths = ["crates/lyn/src/llm_gate.rs", "docs/LLM_GATE.md", "scripts/llm_gate_smoke.sh", "crates/lync/src/main.rs"]
+smoke = ["llm-gate", "smoke"]
+note = "H9 vendor=none prompt+gbnf+schema+check"
+
+[[live]]
+id = "F-PL-14"
+paths = ["scripts/fleet_multihost.sh", "docs/FLEET_MULTIHOST.md"]
+smoke = []
+note = "TCP JSONL two-peer harness gate"
+
+[[live]]
+id = "F-PL-15"
+paths = ["crates/lyn/src/polyglot.rs", "docs/SQL_KIT.md", "corpus/sql_kit.lyn", "crates/lync/src/main.rs"]
+smoke = ["sql-kit"]
+note = "sql_eval sqlite3 TAINTED — not Zap-owned"
+
+[[live]]
 id = "F-TL-16"
 paths = ["crates/lyn/src/perf_bench.rs", "crates/lync/src/main.rs", "docs/CODEGEN.md", "corpus/perf_bench.lyn"]
 smoke = ["bench", "--iters", "3"]

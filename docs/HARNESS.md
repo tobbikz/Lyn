@@ -9,7 +9,10 @@ lyn harness corpus/harness/inbox_intent.json    # outbox wire
 lyn harness corpus/harness/inbox_markdown.txt   # E540
 ./scripts/wire_turn.sh                          # REAL A→B→A multi-turn smoke
 ./scripts/fleet_wire.sh                         # A→Zap→B micro-fleet (F-PL-09)
-./scripts/cursor_wire_outbox.sh intent.json     # H9 local Cursor/agent outbox gate
+./scripts/cursor_wire_outbox.sh intent.json     # optional Cursor consumer of the gate
+lyn llm-gate prompt|gbnf|schema|check           # H9 LLM-agnostic (vendor=none)
+./scripts/llm_gate_smoke.sh
+./scripts/fleet_multihost.sh                    # H10 TCP multi-host scaffold
 ```
 
 ### Real multi-turn evidence (`wire_turn.sh`)

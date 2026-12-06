@@ -485,6 +485,47 @@ fn c_eval(_name: &str, args: &[Value], _out: &mut dyn Write) -> Result<Value> {
     json_stdout_foreign(raw?)
 }
 
+/// `sql_eval(sql)` — run SQL via `sqlite3 :memory:` (Lyn kit, not Zap). TAINTED JSON stdout.
+fn sql_eval(_name: &str, args: &[Value], _out: &mut dyn Write) -> Result<Value> {
+    let Some(Value::Str(sql)) = args.first() else {
+        return Err(Error::Runtime {
+            message: "sql_eval expects Str SQL".into(),
+        });
+    };
+    let sql = sql.trim();
+    if sql.is_empty() {
+        return Err(Error::Runtime {
+            message: "E541: sql_eval empty".into(),
+        });
+    }
+    if sql.len() > 65_536 {
+        return Err(Error::Runtime {
+            message: "E541: sql_eval too large".into(),
+        });
+    }
+    let lower = sql.to_ascii_lowercase();
+    for bad in ["attach ", "load_extension", "readfile(", "writefile(", "edit("] {
+        if lower.contains(bad) {
+            return Err(Error::Runtime {
+                message: format!("E541: sql_eval refused `{bad}`"),
+            });
+        }
+    }
+    need_bin("sqlite3")?;
+    // -json: one JSON object/array per row; empty result → empty stdout.
+    let raw = run_capped("sqlite3", &["-json", ":memory:", sql], 8000)?;
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(boundary::foreign(Value::Str("[]".into())));
+    }
+    // Validate JSON then re-emit compact (TAINTED).
+    let v: serde_json::Value = serde_json::from_str(trimmed).map_err(|e| Error::Runtime {
+        message: format!("E541: sql_eval sqlite json: {e}"),
+    })?;
+    let encoded = serde_json::to_string(&v).unwrap_or_else(|_| "[]".into());
+    Ok(boundary::foreign(Value::Str(encoded)))
+}
+
 /// `asm_eval(source)` — assemble+link via `cc` (GAS). TAINTED stdout JSON.
 ///
 /// Without `main`/`main:`, treat body as `lyn_asm_entry` (x86_64 AT&T, return in `%rax`)
@@ -810,6 +851,7 @@ pub fn register_polyglot_kit() -> Result<()> {
         },
         one_str_io("c_eval"),
         one_str_io("asm_eval"),
+        one_str_io("sql_eval"),
     ];
     let mut handlers = HashMap::new();
     handlers.insert("py_call".into(), py_call as HostHandler);
@@ -830,6 +872,7 @@ pub fn register_polyglot_kit() -> Result<()> {
     handlers.insert("browser_eval".into(), browser_eval as HostHandler);
     handlers.insert("c_eval".into(), c_eval as HostHandler);
     handlers.insert("asm_eval".into(), asm_eval as HostHandler);
+    handlers.insert("sql_eval".into(), sql_eval as HostHandler);
     register_kit(builtins, handlers)
 }
 
@@ -850,6 +893,7 @@ pub fn kit_ecosystem_json() -> String {
             {"fn": "css_write", "runtime": "fs"},
             {"fn": "c_eval", "runtime": "cc", "note": "compile+run C (TAINTED) — F-PL-11"},
             {"fn": "asm_eval", "runtime": "cc/gas", "note": "assemble+run (TAINTED) — F-PL-11"},
+            {"fn": "sql_eval", "runtime": "sqlite3", "note": "SQL kit not Zap — F-PL-15"},
         ],
         "gaps": ["jshell", "more framework packs", "cdylib deepen"],
         "frameworks": "af_dag_write / react_page_write / django_urls_write + py_call",
@@ -975,6 +1019,32 @@ pub fn smoke_c_asm_polyglot() -> Result<()> {
     Ok(())
 }
 
+pub fn sql_kit_smoke_source() -> &'static str {
+    r#"m sql_kit
+f main()>U/io{
+  r:=sql_eval("select 1+2 as n;")
+  assert(is_foreign(r))
+  assert(epi_unwrap(verify_gate(r))=="[{\"n\":3}]")
+  print("sql_kit_ok")
+}
+"#
+}
+
+pub fn smoke_sql_kit() -> Result<()> {
+    crate::host_kits::reset_kits();
+    register_polyglot_kit()?;
+    let src = sql_kit_smoke_source();
+    crate::check_source(src)?;
+    let out = crate::run_to_string(src)?.1;
+    if out.trim() != "sql_kit_ok" {
+        return Err(Error::Runtime {
+            message: format!("sql kit expected sql_kit_ok, got {out:?}"),
+        });
+    }
+    crate::host_kits::reset_kits();
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -992,6 +1062,11 @@ mod tests {
     #[test]
     fn c_and_asm_eval_smoke() {
         smoke_c_asm_polyglot().expect("c/asm polyglot");
+    }
+
+    #[test]
+    fn sql_eval_kit_smoke() {
+        smoke_sql_kit().expect("sql kit");
     }
 
     #[test]
