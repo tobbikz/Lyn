@@ -19,6 +19,7 @@ lyn llm-gate pack       # machine-readable: vendor=none
 ./scripts/wire_metrics_smoke.sh      # F-PL-32 — accept/reject/E540 bytes JSON
 ./scripts/wire_fuzz_smoke.sh         # F-PL-34 — near-miss / prose fuzz → E540
 ./pack/llm-gate-harness/run.sh       # F-PL-36 — non-Cursor drop-in harness
+./scripts/llm_gate_openai_env_smoke.sh  # F-PL-41 — OpenAI envelope shape (no API key)
 ```
 
 | Piece | Role |

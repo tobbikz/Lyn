@@ -135,6 +135,8 @@ Bar honesty: [PREFER_LYN.md](PREFER_LYN.md). Rust stays sealed as `lync`/runtime
 | **F-PL-37** | HTTP POST `/wire` gate peer | `live` | `scripts/fleet_http_wire_smoke.sh` · [FLEET_MULTIHOST.md](FLEET_MULTIHOST.md) |
 | **F-PL-38** | mTLS fleet peer smoke | `live` | `scripts/fleet_mtls_smoke.sh` · [FLEET_MULTIHOST.md](FLEET_MULTIHOST.md) |
 | **F-PL-39** | Prefer-Lyn self-check | `live` | `scripts/prefer_lyn_selfcheck.sh` · [PREFER_LYN.md](PREFER_LYN.md) |
+| **F-PL-40** | Unix domain socket fleet peer | `live` | `scripts/fleet_uds_smoke.sh` · [FLEET_MULTIHOST.md](FLEET_MULTIHOST.md) |
+| **F-PL-41** | OpenAI-envelope shape smoke (no cloud account) | `live` | `scripts/llm_gate_openai_env_smoke.sh` · [LLM_GATE.md](LLM_GATE.md) |
 
 ---
 

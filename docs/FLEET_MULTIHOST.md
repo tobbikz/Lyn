@@ -21,6 +21,7 @@ Beyond same-machine inbox files: **JSONL over TCP** between peer processes; each
 ./scripts/fleet_tls_mesh_smoke.sh # F-PL-35 — TLS mesh A/B/C (≥3 peers)
 ./scripts/fleet_http_wire_smoke.sh # F-PL-37 — HTTP POST /wire|/v1/wire → harness
 ./scripts/fleet_mtls_smoke.sh     # F-PL-38 — mTLS (client cert required)
+./scripts/fleet_uds_smoke.sh      # F-PL-40 — Unix domain socket JSONL peer
 ```
 
-F-PL-25 is **real multi-host** (separate container network namespaces). F-PL-31/35/37/38 add TLS, mesh, HTTP wire, mTLS. Org/cloud fleets at scale remain open on [PLANETARY.md](PLANETARY.md).
+F-PL-25 is **real multi-host** (separate container network namespaces). F-PL-31…40 cover TLS/mesh/HTTP/mTLS/UDS. Org/cloud fleets at scale remain open on [PLANETARY.md](PLANETARY.md).

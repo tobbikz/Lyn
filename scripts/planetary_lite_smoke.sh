@@ -20,10 +20,12 @@ run ./scripts/fleet_tls_smoke.sh
 run ./scripts/fleet_tls_mesh_smoke.sh
 run ./scripts/fleet_http_wire_smoke.sh
 run ./scripts/fleet_mtls_smoke.sh
+run ./scripts/fleet_uds_smoke.sh
 run ./scripts/wire_metrics_smoke.sh
 run ./scripts/wire_fuzz_smoke.sh
 run ./pack/llm-gate-harness/run.sh
 run ./scripts/prefer_lyn_selfcheck.sh
+run ./scripts/llm_gate_openai_env_smoke.sh
 run "$LYN" c-asm-polyglot
 run "$LYN" sql-kit
 run ./scripts/systems_native_smoke.sh

@@ -18,7 +18,7 @@
 Polyglot leftovers closed — [POLYGLOT_GAPS.md](POLYGLOT_GAPS.md). Cursor: global rule *Lyn wire if present*; repo `.cursor/rules/lyn-wire-default.mdc`.
 
 **Near north closed at 100%:** [NEAR_NORTH.md](NEAR_NORTH.md).  
-**Planetary ~95–97%:** [PLANETARY.md](PLANETARY.md) (F-PL-09…39 — HTTP/mTLS wire + Prefer-Lyn self-check).
+**Planetary ~96–97%:** [PLANETARY.md](PLANETARY.md) (F-PL-09…41 — UDS + OpenAI-envelope shape; cloud/H12 still world).
 
 ```bash
 ./scripts/prefer_lyn_selfcheck.sh
