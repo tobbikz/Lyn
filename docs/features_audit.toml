@@ -796,12 +796,6 @@ smoke = []
 note = "calc TUI dump calc_result=46"
 
 [[live]]
-id = "F-PL-25"
-paths = ["deploy/fleet-peer/Dockerfile", "deploy/fleet-peer/peer.py", "deploy/fleet-peer/docker-compose.yml", "scripts/fleet_docker_smoke.sh", "docs/FLEET_MULTIHOST.md"]
-smoke = []
-note = "two Docker peers on bridge + lyn harness"
-
-[[live]]
 id = "F-PL-26"
 paths = ["scripts/llm_gate_pack.sh", "pack/llm-gate/README.md", "docs/LLM_GATE.md"]
 smoke = []

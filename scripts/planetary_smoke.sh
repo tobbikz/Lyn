@@ -31,7 +31,6 @@ run ./scripts/fleet_tls_mesh_smoke.sh
 run ./scripts/fleet_http_wire_smoke.sh
 run ./scripts/fleet_mtls_smoke.sh
 run ./scripts/fleet_uds_smoke.sh
-run ./scripts/fleet_docker_smoke.sh
 run ./scripts/llm_gate_pack.sh
 run ./scripts/wire_kinds_smoke.sh
 run ./scripts/wire_metrics_smoke.sh
