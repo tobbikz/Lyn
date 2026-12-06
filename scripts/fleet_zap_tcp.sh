@@ -49,7 +49,7 @@ with tempfile.NamedTemporaryFile("w", delete=False, suffix=".json") as f:
     path = f.name
 env = os.environ.copy()
 env["LYN_FLEET_IN"] = path
-z = subprocess.run([lyn, f"{root}/apps/zap/_fleet_node.lyn"], capture_output=True, text=True, env=env)
+z = subprocess.run([lyn, f"{root}/corpus/harness/fleet/zap_peer.lyn"], capture_output=True, text=True, env=env)
 os.remove(path)
 out = (z.stdout or "").strip().splitlines()
 reply = out[-1] if out else ""

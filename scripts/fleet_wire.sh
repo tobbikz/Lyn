@@ -23,9 +23,9 @@ echo "== fleet 1) Agent A chat.ping → harness =="
 grep -qE '"li"|"lyn_intent"' "$OUT/a_gated.json"
 grep -q 'chat.ping' "$OUT/a_gated.json"
 
-echo "== fleet 2) Zap peer handles gated A (product wire) =="
+echo "== fleet 2) Zap-shaped peer handles gated A =="
 export LYN_FLEET_IN="$OUT/a_gated.json"
-"$LYN" "$ROOT/apps/zap/_fleet_node.lyn" | tee "$OUT/zap_raw.txt" >/dev/null
+"$LYN" "$ROOT/corpus/harness/fleet/zap_peer.lyn" | tee "$OUT/zap_raw.txt" >/dev/null
 python3 - <<'PY'
 from pathlib import Path
 lines = [ln.strip() for ln in Path("corpus/harness/fleet/out/zap_raw.txt").read_text().splitlines() if ln.strip()]
