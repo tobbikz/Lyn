@@ -129,6 +129,9 @@ Bar honesty: [PREFER_LYN.md](PREFER_LYN.md). Rust stays sealed as `lync`/runtime
 | **F-PL-31** | TLS multi-host Lyn peer smoke | `live` | `scripts/fleet_tls_smoke.sh` · [FLEET_MULTIHOST.md](FLEET_MULTIHOST.md) |
 | **F-PL-32** | Wire turn metrics JSON | `live` | `scripts/wire_metrics_smoke.sh` · `pack/wire-metrics.json` |
 | **F-PL-33** | Org Lyn-first template (H12 scaffold) | `live` | `pack/org-lyn-first/` · [PLANETARY.md](PLANETARY.md) |
+| **F-PL-34** | Wire fuzz reject corpus (E540 near-miss) | `live` | `pack/wire-fuzz.json` · `scripts/wire_fuzz_smoke.sh` |
+| **F-PL-35** | TLS 3-peer mesh smoke | `live` | `scripts/fleet_tls_mesh_smoke.sh` · [FLEET_MULTIHOST.md](FLEET_MULTIHOST.md) |
+| **F-PL-36** | Non-Cursor llm-gate harness drop-in | `live` | `pack/llm-gate-harness/` · [LLM_GATE.md](LLM_GATE.md) |
 
 ---
 

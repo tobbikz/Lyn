@@ -17,6 +17,8 @@ lyn llm-gate pack       # machine-readable: vendor=none
 ./scripts/llm_gate_ollama_smoke.sh   # F-PL-28 — real local LLM (Ollama) → gate
 ./scripts/planetary_lite_smoke.sh    # CI band (no Docker/Firefox/Ollama/Postgres)
 ./scripts/wire_metrics_smoke.sh      # F-PL-32 — accept/reject/E540 bytes JSON
+./scripts/wire_fuzz_smoke.sh         # F-PL-34 — near-miss / prose fuzz → E540
+./pack/llm-gate-harness/run.sh       # F-PL-36 — non-Cursor drop-in harness
 ```
 
 | Piece | Role |
