@@ -1,7 +1,7 @@
 # Near north — closed bar (2026-12-05)
 
 **Verdict: 100% of the near north** (language + Prefer Lyn + wire + Zap peer).  
-Planetary “default layer” vision remains a longer arc (~15–25% of *that* ceiling) — tracked separately.
+Planetary “default layer” vision: **~30–35%** after F-PL-09 micro-fleet — [PLANETARY.md](PLANETARY.md).
 
 ## Checklist (evidence)
 
@@ -19,4 +19,4 @@ Planetary “default layer” vision remains a longer arc (~15–25% of *that* c
 
 ## Not in this bar
 
-IDE/org adoption, fleets, “cannot operate well without Lyn” — planetary README vision.
+IDE/org productization, org-scale fleets, “cannot operate well without Lyn” — still open on [PLANETARY.md](PLANETARY.md).

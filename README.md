@@ -12,7 +12,7 @@ No es un framework que se elige. Nadie elige TCP cada mañana: el mundo corre *s
 | **Autores indistintos** | Humano, agente y AGI firman el mismo objeto (`lyn_ir` + INTENT) |
 | **Sustrato, no producto** | El mundo corre *sobre* Lyn |
 
-Visión SSOT: [docs/VISION.md](docs/VISION.md) · Camino (spine + H0–H12): [docs/WAVE_SPECTRUM_E2E.md](docs/WAVE_SPECTRUM_E2E.md) · Catálogo: [docs/FEATURES.md](docs/FEATURES.md)
+Visión SSOT: [docs/VISION.md](docs/VISION.md) · Camino (spine + H0–H12): [docs/WAVE_SPECTRUM_E2E.md](docs/WAVE_SPECTRUM_E2E.md) · Planetario: [docs/PLANETARY.md](docs/PLANETARY.md) · Catálogo: [docs/FEATURES.md](docs/FEATURES.md)
 
 ## Qué es (y qué no)
 

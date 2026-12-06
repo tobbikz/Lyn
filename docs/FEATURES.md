@@ -104,6 +104,7 @@ Bar honesty: [PREFER_LYN.md](PREFER_LYN.md). Rust stays sealed as `lync`/runtime
 | **F-PL-06** | Framework DX (Airflow/React/Django emit) | `live` | `af_dag_write` · `lyn frameworks` · `corpus/airflow_dag.lyn` |
 | **F-PL-07** | `lyn pkg add` capped pip/npm | `live` | `pkg_add_foreign` → `.lyn-vendor/` · shared `cli_ux` spinner |
 | **F-PL-08** | `lyn make` / `lyn make install` branded toolchain | `live` | `toolchain.rs` — cargo quiet under Lyn spinner |
+| **F-PL-09** | Planetary micro-fleet (≥3 peers, no markdown SSOT) | `live` | A→Zap→B `scripts/fleet_wire.sh` + Cursor outbox gate · [PLANETARY.md](PLANETARY.md) |
 
 ---
 

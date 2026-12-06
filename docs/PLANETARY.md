@@ -1,0 +1,46 @@
+# Planetary bar — default layer vision
+
+**Ceiling:** [VISION.md](VISION.md) — Lyn stops being optional (like HTTP/JSON).  
+**Near north is closed** ([NEAR_NORTH.md](NEAR_NORTH.md)); this bar is the *other* scale.
+
+## Honest progress
+
+| When | Of planetary ceiling | What moved |
+|------|----------------------|------------|
+| 2026-12-05 (near-north close) | **~15–25%** | Spine + Prefer Lyn + Zap peer + Cursor rule — still no fleet graph / H9 product gate |
+| 2026-12-05 (this slice) | **~30–35%** | **F-PL-09** micro-fleet A→Zap→B + Cursor outbox gate skill/script |
+
+Not a sprint to 100%. Org/IDE productization, skills markets, and “cannot operate well without Lyn” remain open.
+
+## Ladder (weights ≈ ambition share)
+
+| Gate | ~Weight | Done when | Now |
+|------|---------|-----------|-----|
+| **H9 local** | 10% | This machine: agents pipe outbox through `lyn harness`; markdown E540 | **live** — skill + `scripts/cursor_wire_outbox.sh` |
+| **H9 product** | 15% | ≥1 *popular* agent product ships Lyn-first reply gate (not only a user rule) | open |
+| **H10 micro-fleet** | 10% | ≥3 peers (agent + Zap + agent) coordinate without markdown SSOT | **live** — `scripts/fleet_wire.sh` · **F-PL-09** |
+| **H10 org network** | 20% | INTENT/`lyn_ir` between stacks; non-Lyn peers drop out of the graph | open |
+| **H11 domains** | 20% | Systems/data/UI/compute/worlds as one instrument (kits graduated) | partial (polyglot/Zap; SQL/HTTP kits still host) |
+| **H12 culture** | 25% | Humans + agents + AGI author the same object by default | open |
+
+Horizon defs: [WAVE_SPECTRUM_E2E.md](WAVE_SPECTRUM_E2E.md) H9–H12.
+
+## F-PL-09 AC (micro-fleet)
+
+| AC | Evidence |
+|----|----------|
+| A intent → `lyn harness` compact | `scripts/fleet_wire.sh` step 1 |
+| Zap peer handles gated ping (product wire) | `wire.handle(chat.ping)` → `chat.pong` |
+| Zap reply re-gated | harness accepts peer outbox |
+| B ack gated | `t.a` through harness |
+| Markdown mid-fleet rejected | E540 |
+| Cursor outbox helper | `scripts/cursor_wire_outbox.sh` + `.cursor/skills/lyn-wire-outbox/` |
+
+```bash
+./scripts/fleet_wire.sh
+./scripts/cursor_wire_outbox.sh corpus/harness/turns/chat_ping.json
+```
+
+## Explicitly not this bar
+
+Rewriting `lync` off Rust · full IDE in Lyn · claiming global adoption from local dogfood.

@@ -85,7 +85,7 @@ Update this table whenever a piece flips. Never invent a native surface.
 | Diagnose E### | native | `live` | — |
 | Tensors F-ML-01/02 | native | `live` (CPU) | kits for GPU later |
 | INTENT / agent wire | native | `live` | F-AG-07 wire + F-PH-06 `intent_route` |
-| Epistemic VERIFIED/…/TAINTED | native | `planned` | F-HF-01 |
+| Epistemic VERIFIED/…/TAINTED | native | `live` | F-HF-01 · [EPISTEMIC.md](EPISTEMIC.md) |
 | `@mem:hash` | native | `live` | F-NS-01 · `Mem[T]` + ACL tag |
 | `FORK_WORLD` / dry-run | native | `live` | F-HF-03 / F-WD-01 · mem CoW stack |
 | Python / C++ / Rust libs | bridged→native | `live` (py stdlib) | F-ML-11 `json`/`math` kit; C++/cdylib deepen open |
