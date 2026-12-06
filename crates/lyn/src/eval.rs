@@ -190,6 +190,9 @@ pub fn run_module(module: &Module, out: &mut dyn Write) -> Result<Value> {
     crate::reputation::reset();
     crate::degrade::reset();
     crate::batch::reset();
+    crate::tool_stream::reset();
+    crate::kernel_fuse::reset();
+    crate::device::reset();
     check::check(module)?;
     host::reset();
     crate::task::reset();
@@ -218,6 +221,7 @@ pub fn run_module(module: &Module, out: &mut dyn Write) -> Result<Value> {
 }
 
 pub fn run_source(source: &str, out: &mut dyn Write) -> Result<Value> {
+    crate::process_cli::ensure_os_kit();
     let module = crate::parse(source)?;
     run_module(&module, out)
 }
@@ -810,6 +814,30 @@ fn eval_call(
     }
     if crate::batch::is_batch_builtin(callee) {
         return crate::batch::dispatch(callee, values);
+    }
+    if crate::tool_stream::is_builtin(callee) {
+        return crate::tool_stream::dispatch(callee, values);
+    }
+    if crate::tensor_dsl::is_builtin(callee) {
+        return crate::tensor_dsl::dispatch(callee, values);
+    }
+    if crate::kernel_fuse::is_builtin(callee) {
+        return crate::kernel_fuse::dispatch(callee, values);
+    }
+    if crate::ftp::is_builtin(callee) {
+        return crate::ftp::dispatch(callee, values);
+    }
+    if crate::neuro_sym::is_builtin(callee) {
+        return crate::neuro_sym::dispatch(callee, values);
+    }
+    if crate::par_nodes::is_builtin(callee) {
+        return crate::par_nodes::dispatch(callee, values);
+    }
+    if crate::device::is_builtin(callee) {
+        return crate::device::dispatch(callee, values);
+    }
+    if crate::vendor::is_builtin(callee) {
+        return crate::vendor::dispatch(callee, values);
     }
     if matches!(
         callee,
@@ -3102,15 +3130,34 @@ fn intent_to_wire(v: &Value) -> Result<String> {
         Some(Value::Int(n)) => *n,
         _ => 0,
     };
+    // Compact wire keys (li/k/c/r/b/f). Long keys still accepted by intent_parse.
     let obj = serde_json::json!({
-        "lyn_intent": INTENT_SCHEMA_VERSION,
-        "kind": kind,
-        "confidence": confidence,
-        "reply": reply,
-        "body": body,
-        "fuel": fuel,
+        "li": INTENT_SCHEMA_VERSION,
+        "k": kind,
+        "c": confidence,
+        "r": reply,
+        "b": body,
+        "f": fuel,
     });
     Ok(obj.to_string())
+}
+
+fn intent_json_str<'a>(obj: &'a serde_json::Map<String, serde_json::Value>, long: &str, short: &str) -> Option<&'a str> {
+    obj.get(long)
+        .and_then(|x| x.as_str())
+        .or_else(|| obj.get(short).and_then(|x| x.as_str()))
+}
+
+fn intent_json_f64(obj: &serde_json::Map<String, serde_json::Value>, long: &str, short: &str) -> Option<f64> {
+    obj.get(long)
+        .and_then(|x| x.as_f64())
+        .or_else(|| obj.get(short).and_then(|x| x.as_f64()))
+}
+
+fn intent_json_i64(obj: &serde_json::Map<String, serde_json::Value>, long: &str, short: &str) -> Option<i64> {
+    obj.get(long)
+        .and_then(|x| x.as_i64())
+        .or_else(|| obj.get(short).and_then(|x| x.as_i64()))
 }
 
 fn intent_from_wire(s: &str) -> Result<Value> {
@@ -3122,9 +3169,10 @@ fn intent_from_wire(s: &str) -> Result<Value> {
     })?;
     let ver = obj
         .get("lyn_intent")
+        .or_else(|| obj.get("li"))
         .and_then(|x| x.as_u64())
         .ok_or_else(|| Error::Runtime {
-            message: "intent_parse: missing lyn_intent version".into(),
+            message: "intent_parse: missing lyn_intent/li version".into(),
         })?;
     if ver != INTENT_SCHEMA_VERSION as u64 {
         return Err(Error::Runtime {
@@ -3133,32 +3181,21 @@ fn intent_from_wire(s: &str) -> Result<Value> {
             ),
         });
     }
-    let kind = obj
-        .get("kind")
-        .and_then(|x| x.as_str())
+    let kind = intent_json_str(obj, "kind", "k")
         .ok_or_else(|| Error::Runtime {
-            message: "intent_parse: kind must be Str".into(),
+            message: "intent_parse: kind/k must be Str".into(),
         })?
         .to_string();
-    let confidence = obj
-        .get("confidence")
-        .and_then(|x| x.as_f64())
+    let confidence = intent_json_f64(obj, "confidence", "c").ok_or_else(|| Error::Runtime {
+        message: "intent_parse: confidence/c must be number".into(),
+    })?;
+    let reply = intent_json_str(obj, "reply", "r")
         .ok_or_else(|| Error::Runtime {
-            message: "intent_parse: confidence must be number".into(),
-        })?;
-    let reply = obj
-        .get("reply")
-        .and_then(|x| x.as_str())
-        .ok_or_else(|| Error::Runtime {
-            message: "intent_parse: reply must be Str".into(),
+            message: "intent_parse: reply/r must be Str".into(),
         })?
         .to_string();
-    let body = obj
-        .get("body")
-        .and_then(|x| x.as_str())
-        .unwrap_or("")
-        .to_string();
-    let fuel = obj.get("fuel").and_then(|x| x.as_i64()).unwrap_or(0);
+    let body = intent_json_str(obj, "body", "b").unwrap_or("").to_string();
+    let fuel = intent_json_i64(obj, "fuel", "f").unwrap_or(0);
     let intent = make_intent(kind, confidence, reply, body, fuel);
     if !intent_schema_ok(&intent) {
         return Err(Error::Runtime {

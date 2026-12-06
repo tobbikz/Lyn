@@ -25,6 +25,22 @@ Agents must prefer `--diagnose` / `--agent`. Codes are stable; hints are actiona
 | **E509** | Entropy quota exhausted | `entropy_set` / `entropy_clear` |
 | **E510** | Stagnation / loop detected | vary signal or raise limit |
 | **E511** | Boundary schema mismatch | `boundary_admit` kind vs value |
+| **E520** | FFI sandbox bad timeout | `timeout_ms` must be > 0 |
+| **E521** | FFI sandbox spawn/wait | child process failed to start |
+| **E522** | FFI sandbox nonzero exit | foreign process failed |
+| **E523** | FFI sandbox timeout | hang/kill foreign; Lyn runtime survives |
+| **E524** | FFI/Wasm memory cap | `memory_bytes`/`max_pages` invalid or guest over cap |
+| **E525** | Wasm sandbox reject | bad module / unsupported opcode / missing export |
+| **E526** | Wasm sandbox fuel | guest exceeded step fuel |
+| **E527** | Device unavailable | `device_select` non-CPU (GPU/TPU/NPU → F-ML-23) |
+| **E528** | FTP frame reject | bad magic / version / truncated binary tool frame |
+| **E529** | Vendor compute unavailable | no Vulkan ICD / device / map failure |
+| **E530** | Grammar reject (constrained decode) | sample not in dense GBNF / markdown |
+| **E540** | Harness reject (non-wire inbox) | markdown/prose or non-`lyn_intent`/`lyn_ir` JSON |
+| **E541** | Polyglot call reject | bad `py_call` module/attr/args_json |
+| **E542** | Zap wire unhandled kind | `wire.handle` got intent without route |
+| **E543** | browser_eval failed | Firefox/geckodriver/selenium missing or driver error |
+| **E544** | Foreign runtime missing | `runtime_probe`; install ruby/php/R/java/… |
 
 Goldens: `tests/agent_contract.rs` `diagnose_*`.
 

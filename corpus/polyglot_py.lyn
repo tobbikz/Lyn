@@ -1,0 +1,7 @@
+m polyglot_py
+f main()>U/io{
+  j:=py_call("json","loads","[\"7\"]")
+  assert(is_foreign(j))
+  assert(epi_unwrap(verify_gate(j))=="7")
+  print("polyglot_ok")
+}

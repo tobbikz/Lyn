@@ -30,4 +30,4 @@ Static vs dynamic: `Ten[T]` and `Ten[T;…]` with the same elem are assignable e
 | `tensor_add(a,b)` | compatible shapes; numeric elems (I/F/F32/F16/BF16/I8/I4) |
 | `len(t)` | also accepts Tensor (= numel) |
 
-Corpus: `corpus/tensors.lyn`.
+Corpus: `corpus/tensors.lyn`. Short prototype DSL: [TENSOR_DSL.md](TENSOR_DSL.md) (`td_*`, F-ML-10).

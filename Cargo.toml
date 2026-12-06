@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/lyn", "crates/lync", "crates/zap-host", "crates/zap"]
+members = ["crates/lyn", "crates/lync", "crates/lyn-tui", "crates/zap"]
 
 [workspace.package]
 version = "0.1.0"
@@ -9,7 +9,7 @@ license = "MIT"
 
 [workspace.dependencies]
 lyn = { path = "crates/lyn" }
-zap-host = { path = "crates/zap-host" }
+lyn-tui = { path = "crates/lyn-tui" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
@@ -21,3 +21,6 @@ cranelift-object = "0.138"
 ureq = "2"
 toml = "0.8"
 crossterm = "0.28"
+wgpu = { version = "23", default-features = true }
+pollster = "0.4"
+bytemuck = { version = "1", features = ["derive"] }

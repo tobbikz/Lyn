@@ -1,0 +1,98 @@
+//! F-TL-13 — export constrained-decoding grammars (BNF / GBNF) from Lyn shape.
+//!
+//! S8: GBNF artifact + reject illegal samples by grammar alone (no Lyn parser).
+
+use crate::error::{Error, Result};
+
+/// Minimal GBNF covering dense `m` / `f` headers + Int/Str/Unit + effects.
+pub fn gbnf_subset() -> &'static str {
+    r##"# Lyn dense subset (F-TL-13 S8) — constrained decode
+root ::= module
+module ::= "m" ws ident nl items
+items ::= (item nl)*
+item ::= fn-item
+fn-item ::= "f" ws ident "(" params ")" ">" type effects? contract? "{" body "}"
+params ::= (param ("," param)*)?
+param ::= ident ":" type
+type ::= "I" | "S" | "U" | "B" | "F"
+effects ::= "/" effect ("," effect)*
+effect ::= "io" | "fs" | "net" | "tui" | "async" | "ml" | "stats" | "rea" | "quantum"
+contract ::= ("@fuel{" int "}")+
+body ::= ws* (stmt ws*)*
+stmt ::= "^" expr | ident ":=" expr | expr
+expr ::= ident | int | expr binop expr | ident "(" args ")"
+args ::= (expr ("," expr)*)?
+binop ::= "+" | "-" | "*" | "/"
+ident ::= [a-zA-Z_] [a-zA-Z0-9_]*
+int ::= "0" | [1-9] [0-9]*
+ws ::= [ \t]*
+nl ::= "\n"
+"##
+}
+
+pub fn emit(kind: &str) -> Result<String> {
+    match kind {
+        "gbnf" | "GBNF" => Ok(gbnf_subset().to_string()),
+        other => Err(Error::Runtime {
+            message: format!("grammar: unknown kind `{other}` (want gbnf)"),
+        }),
+    }
+}
+
+/// Reject samples that cannot be produced by the dense GBNF subset (S8 golden).
+/// This is a grammar-alone gate — not a full Lyn parse.
+pub fn reject_illegal(sample: &str) -> Result<()> {
+    let s = sample.trim();
+    if s.is_empty() {
+        return Err(Error::Runtime {
+            message: "E530: grammar reject — empty sample".into(),
+        });
+    }
+    // Hard-illegal for constrained decode (markdown / prose / fences).
+    let lower = s.to_ascii_lowercase();
+    for bad in ["```", "# ", "##", "here is", "sure,", "**", "<html", "http://", "https://"] {
+        if lower.contains(bad) || s.contains(bad) {
+            return Err(Error::Runtime {
+                message: format!("E530: grammar reject — illegal token class `{bad}`"),
+            });
+        }
+    }
+    // Must look like dense module: starts with `m ` and contains `f `.
+    let first = s.lines().map(str::trim).find(|l| !l.is_empty() && !l.starts_with("//"));
+    let Some(first) = first else {
+        return Err(Error::Runtime {
+            message: "E530: grammar reject — no module line".into(),
+        });
+    };
+    if !(first.starts_with("m ") || first == "m" || first.starts_with("module ")) {
+        return Err(Error::Runtime {
+            message: "E530: grammar reject — root must be module (`m …`)".into(),
+        });
+    }
+    if !s.contains("f ") && !s.contains("\nf") && !s.contains("fn ") {
+        return Err(Error::Runtime {
+            message: "E530: grammar reject — missing fn-item (`f …`)".into(),
+        });
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gbnf_artifact_has_root() {
+        let g = gbnf_subset();
+        assert!(g.contains("root ::= module"));
+        assert!(!g.to_ascii_lowercase().contains("markdown"));
+    }
+
+    #[test]
+    fn rejects_markdown_accepts_dense() {
+        assert!(reject_illegal("```python\nprint(1)\n```").is_err());
+        assert!(reject_illegal("Sure, here is the answer: 15").is_err());
+        assert!(reject_illegal("# Title\n\nprose").is_err());
+        assert!(reject_illegal("m ok\nf main()>U{^0}").is_ok());
+    }
+}

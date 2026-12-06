@@ -3419,12 +3419,14 @@ fn cmp(op: &Op, left: Value, right: Value) -> Result<Value> {
 }
 
 pub fn run_vm_source(source: &str, out: &mut dyn Write) -> Result<Value> {
+    crate::process_cli::ensure_os_kit();
     let program = crate::compile::compile_source(source)?;
     execute(&program, out)
 }
 
 /// Compile + run a path (resolves `import` via `load_path`).
 pub fn run_vm_path(path: &std::path::Path, out: &mut dyn Write) -> Result<Value> {
+    crate::process_cli::ensure_os_kit();
     let module = crate::load::load_path(path)?;
     let program = crate::compile::compile(&module)?;
     execute(&program, out)

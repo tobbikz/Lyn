@@ -1,0 +1,7 @@
+m wire_ping
+i wire
+f main()>U/io{
+  out:=wire.ping_self()
+  assert(str_len(out)>0)
+  print(out)
+}

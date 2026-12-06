@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Real end-to-end polyglot / frameworks / pkg / browser smoke.
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT"
+LYN="${LYN:-$ROOT/target/debug/lyn}"
+[[ -x "$LYN" ]] || LYN="$(command -v lyn)"
+
+echo "== probe =="
+"$LYN" repl --eval 'm t
+f main()>U/io{print(epi_unwrap(runtime_probe()))}
+' | tail -1
+
+echo "== polyglot (incl browser + ruby/php/R/java) =="
+"$LYN" polyglot
+
+echo "== frameworks / airflow =="
+"$LYN" frameworks
+"$LYN" corpus/airflow_dag.lyn
+python3 -c 'import ast; ast.parse(open("/tmp/lyn_corpus_af.py").read()); print("af_dag_ast_ok")'
+./scripts/airflow_load_smoke.sh
+
+echo "== pkg add =="
+"$LYN" pkg add pip:six >/dev/null
+test -d .lyn-vendor/pip/six || test -d .lyn-vendor/pip/six-*.dist-info || ls .lyn-vendor/pip | head
+echo "pkg_add_ok"
+
+echo "== wire =="
+"$LYN" apps/zap/_wire_ping.lyn | grep -q chat.pong
+test -f .cursor/rules/lyn-wire-default.mdc
+echo "wire_ok"
+
+echo "OK polyglot_real_smoke"

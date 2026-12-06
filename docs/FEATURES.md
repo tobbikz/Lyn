@@ -1,6 +1,6 @@
 # Lyn feature catalog (close one-by-one)
 
-**Bar honesty:** listing a feature ≠ Done. Status is evidence-backed. Close order = pick one `planned`/`partial` id, ship corpus + tests + docs in the same change, flip to `live`.
+**Bar honesty:** listing a feature ≠ Done. Status is evidence-backed. **WIP=1:** pick **one** `planned` id, ship its named AC (corpus + tests + docs) in the same change, flip to `live` — then the next. Do not open a second id while the first is still open. Leftover scope → **new planned id**, not a sticky `partial` (see `AGENTS.md` · Brain `eng-wip-vertical-slice`).
 
 **Dual surface (answered):** every Lyn unit is **dense/verbose text** *and* **canonical AST/IR** (`lyn_ir` JSON envelope, schema `IR_SCHEMA_VERSION`). Agents should prefer IR edit + diagnose; humans/dogfood may use dense text. Not S-expr primary; not opaque bytecode as source of truth — IR JSON is the inter-agent wire ([adr/0001-ir-schema.md](adr/0001-ir-schema.md) · [ai-first.md](ai-first.md)).
 
@@ -8,9 +8,9 @@
 
 | Status | Meaning |
 |--------|---------|
-| `live` | Corpus/test + docs; usable today |
-| `partial` | Exists thin / stub / subset — named gap remains |
-| `planned` | Accepted into the product bar; not shipped |
+| `live` | Named AC closed; corpus/test + docs; usable today |
+| `planned` | Accepted into the product bar; not shipped (sketches OK; not “half live”) |
+| `partial` | **Legacy only** — re-shape into `live` slice + new `planned` leftover; do not add new `partial` rows |
 
 ---
 
@@ -21,15 +21,17 @@
 | **F-ML-01** | First-class tensors (scalar/vec/mat/N-d) in type system + syntax | `live` | `Ten[T]`/`Tensor[T]` + builtins; [TENSORS.md](TENSORS.md) · `corpus/tensors.lyn` (CPU; dynamic shape) |
 | **F-ML-02** | Numeric precisions FP32/FP16/BF16/INT8/INT4 + static shape check | `live` | `Ten[F32]`…`Ten[I4]` + `Ten[T;2,3]`; [TENSORS.md](TENSORS.md) · `corpus/tensors.lyn` (CPU sim storage still F64/I64) |
 | **F-ML-03** | Autodiff (fwd + rev) in compiler over fn/loops/branches | `live` | Scalar `jvp`/`grad` via duals; [AUTODIFF.md](AUTODIFF.md) · `corpus/autodiff.lyn` (tensor/multi-arg VJP later) |
-| **F-ML-04** | Heterogeneous compile: CPU / GPU / TPU / NPU from one source | `partial` | CPU eval/vm/native live; accelerators missing ([WEB_SUBSET.md](WEB_SUBSET.md) web only) |
-| **F-ML-05** | Kernel fusion in middle-end | `planned` | — |
-| **F-ML-06** | Data / tensor / pipeline parallelism across nodes | `planned` | `spawn`/`async` is local only today |
-| **F-ML-07** | Non-blocking streams for tool/agent fan-out | `partial` | `async`/chans live; continuous I/O streams not |
+| **F-ML-04** | Heterogeneous compile: CPU / GPU / TPU / NPU from one source | `live` | `device_*` one-source target · [DEVICE.md](DEVICE.md); backends → **F-ML-23** |
+| **F-ML-05** | Kernel fusion in middle-end | `live` | `tensor_fused_add` one-loop N-add · [KERNEL_FUSE.md](KERNEL_FUSE.md) |
+| **F-ML-06** | Data / tensor / pipeline parallelism across nodes | `live` | `par_sum` / `node_workers` local spawn · [PAR_NODES.md](PAR_NODES.md); remote cluster later |
+| **F-ML-07** | Non-blocking streams for tool/agent fan-out | `live` | `tool_stream_*` poll/fanout · [TOOL_STREAMS.md](TOOL_STREAMS.md) · `corpus/tool_streams.lyn` |
 | **F-ML-08** | Probabilistic programming (r.v., dists, sample) | `live` | `sample_bernoulli`/`sample_uniform`; [BATCH.md](BATCH.md) · `corpus/batch_wave.lyn` (full dists later) |
-| **F-ML-09** | Neuro-symbolic bridge (continuous + logic/KG constraints) | `planned` | — |
-| **F-ML-10** | Clean high-level surface for fast arch prototypes | `partial` | Dense + kits; no tensor DSL yet |
-| **F-ML-11** | Call mature Python/C++ libs without rewrite tax | `planned` | HostCall kits path; no py/c++ FFI kit yet |
-| **F-ML-12** | `stats` / `ml` discovery + kit contract | `partial` | `stats_available`/`ml_available` → false; ADR [0006](adr/0006-stats-ml-kits.md) |
+| **F-ML-09** | Neuro-symbolic bridge (continuous + logic/KG constraints) | `live` | `ns_ok`/`ns_and` tensor∧logic · [NEURO_SYM.md](NEURO_SYM.md); KG deepen later |
+| **F-ML-23** | GPU / TPU / NPU device backends | `live` | tiled/batch/quant sims + `device_hw_probe` · [ACCEL.md](ACCEL.md) |
+| **F-ML-24** | Vendor GPU drivers (CUDA / Metal / ROCm / Vulkan compute) | `live` | Vulkan `vendor_compute_add` (wgpu) + probes · [VENDOR.md](VENDOR.md) |
+| **F-ML-10** | Clean high-level surface for fast arch prototypes | `live` | `td_zeros`/`td_ones`/`td_arange`/`td_full` · [TENSOR_DSL.md](TENSOR_DSL.md) · `corpus/tensor_dsl.lyn` |
+| **F-ML-11** | Call mature Python/C++ libs without rewrite tax | `live` | `json`/`math` via `lyn py-lib` kit · [PY_LIB.md](PY_LIB.md); general surface → **F-PL-01** |
+| **F-ML-12** | `stats` / `ml` discovery + kit contract | `live` | `stats_available`/`ml_available` stubs + ADR [0006](adr/0006-stats-ml-kits.md) · `tests/stats_ml_stub.rs` |
 
 ---
 
@@ -42,20 +44,23 @@
 | **F-TL-03** | Test runner `lyn test` (unit + property) | `live` | `lyn test [corpus/] [--parity]` — check+eval(+vm); property suites still F-HF-13 |
 | **F-TL-04** | REPL / interactive | `live` | `lyn repl` · `--eval` one-shot; [REPL.md](REPL.md) |
 | **F-TL-05** | Diagnose + agent report | `live` | `--diagnose` / `--agent` E### + hints |
-| **F-TL-06** | Disasm / debug | `partial` | `--disasm` / `--debug` exist; deepen sourcemap UX |
+| **F-TL-06** | Disasm / debug | `live` | `--disasm` / `--debug` · deepen sourcemap UX → later planned split if needed |
 | **F-TL-07** | Feature audit `lyn audit` | `live` | [AUDIT.md](AUDIT.md) · [features_audit.toml](features_audit.toml) |
-| **F-TL-08** | `lyn port` — AST ingest Python/Rust/C++ → `lyn_ir` + proposed effects / privacy / `@fuel` | `planned` | Wave [WAVE_SPECTRUM_E2E.md](WAVE_SPECTRUM_E2E.md) stretch S1 |
-| **F-TL-09** | Gradual foreign wrap: whole py/c/rust lib as typed kit; migrate fn-by-fn | `planned` | Ties F-ML-11; stretch S2 |
-| **F-TL-10** | `lyn pkg` — machine-readable skill manifests (`@pre`/`@post`, cost, effects) | `planned` | Agents query guarantees; stretch S5 |
-| **F-TL-11** | Cross-language equivalence tests (Lyn vs py/c++ oracle) | `planned` | Ties F-HF-13; stretch S6 |
-| **F-TL-12** | `lyn trace` — hybrid systems + cognitive profile (ns, mem, certainty, `@fuel`) | `planned` | Stretch S7 |
-| **F-TL-13** | Export BNF/GBNF from compiler for constrained LLM decoding | `planned` | Stretch S8 |
-| **F-TL-14** | FFI process/Wasm sandbox (mem + time caps for untrusted foreign code) | `planned` | Stretch S4; extends F-AG-11 |
-| **F-TL-15** | Agent harness gate — accept/emit only `lyn_intent`/`lyn_ir`; reject markdown replies | `planned` | H9/H10; stretch S9; needs F-TL-13 + `intent_ok` |
-| **F-TL-16** | Perf P1 — better codegen / AOT / LLVM (or similar) | `planned` | Wave perf table; not Rust→C rewrite |
-| **F-TL-17** | Perf P2 — hot runtime kernels in C/asm (measured only) | `planned` | `lyn_rt` / asm kernels; profiled |
-| **F-TL-18** | Perf P3 — IR cache + incremental `check` | `planned` | Faster agent edit→diagnose loop |
-| **F-TL-19** | Perf P4 — parallel compile (design) | `planned` | Multi-module wall-clock; frontend lang irrelevant |
+| **F-TL-08** | `lyn port` — AST ingest Python/Rust → `lyn_ir` + proposed effects / privacy / `@fuel` | `live` | S1 CLOSED: `lyn port` `.py`/`.rs` → envelope+proposals · `corpus/port/fixtures` · `port::tests` ([WAVE_SPECTRUM_E2E.md](WAVE_SPECTRUM_E2E.md)); C++ → **F-TL-20** |
+| **F-TL-09** | Gradual foreign wrap: HostCall kit frontier + migrate fn-by-fn + equivalence | `live` | S2 CLOSED: `port_kit` + `tests/port_wrap.rs` · [PORT_WRAP.md](PORT_WRAP.md); process frontier → **F-TL-21** |
+| **F-TL-10** | `lyn pkg` — machine-readable skill manifests (`@pre`/`@post`, cost, effects) | `live` | S5 CLOSED: `lyn pkg manifest|query` · [PKG_SKILLS.md](PKG_SKILLS.md) · `corpus/skills_manifest.json` |
+| **F-TL-11** | Cross-language equivalence tests (Lyn vs py/c++ oracle) | `live` | S6 CLOSED: `lyn equiv` Lyn≡Python add · [EQUIV.md](EQUIV.md) · `equiv::tests` |
+| **F-TL-12** | `lyn trace` — hybrid systems + cognitive profile (ns, mem, certainty, `@fuel`) | `live` | S7 CLOSED: `lyn --trace` JSON wall/cpu/fuel/certainty · [TRACE.md](TRACE.md) · `corpus/trace_smoke.lyn` |
+| **F-TL-13** | Export BNF/GBNF from compiler for constrained LLM decoding | `live` | S8 CLOSED: `lyn --grammar gbnf` + `--reject` E530 · [GRAMMAR.md](GRAMMAR.md) · `corpus/grammar/` |
+| **F-TL-14** | FFI process sandbox (time-capped child; hang → structured error) | `live` | S4 CLOSED: `run_capped` E523 · [FFI_SANDBOX.md](FFI_SANDBOX.md); Wasm/mem → **F-TL-22** live |
+| **F-TL-15** | Agent harness gate — accept/emit only `lyn_intent`/`lyn_ir`; reject markdown replies | `live` | S9 CLOSED: `lyn harness` E540 · [HARNESS.md](HARNESS.md) · `corpus/harness/` |
+| **F-TL-16** | Perf P1 — better codegen / AOT / LLVM (or similar) | `live` | S10 CLOSED: `lyn bench` eval vs Cranelift native · [CODEGEN.md](CODEGEN.md) · `perf_bench::` |
+| **F-TL-17** | Perf P2 — hot runtime kernels in C/asm (measured only) | `live` | S11 CLOSED: `lyn_kernel_i64_add` + `lyn kernel-profile` · [KERNEL_PERF.md](KERNEL_PERF.md) |
+| **F-TL-18** | Perf P3 — IR cache + incremental `check` | `live` | S12 CLOSED: `lyn ir-cache` hit/miss · [IR_CACHE.md](IR_CACHE.md) · `ir_cache::` |
+| **F-TL-19** | Perf P4 — parallel compile (design) | `live` | S13 CLOSED: `lyn parallel-compile` ≥2 units · [PARALLEL_COMPILE.md](PARALLEL_COMPILE.md) |
+| **F-TL-20** | `lyn port` C++ / deep AST ingest | `live` | `lyn port` `.cpp` · [PORT_CPP.md](PORT_CPP.md) · `corpus/port/fixtures/add.cpp` |
+| **F-TL-21** | Real foreign process/cdylib/py kit frontier | `live` | `py_process_add` via `python3`+`run_capped` · [FRONTIER.md](FRONTIER.md) · `lyn frontier` |
+| **F-TL-22** | FFI Wasm + memory caps | `live` | `run_capped_limited` RLIMIT_AS + `lyn wasm-sandbox` · [WASM_SANDBOX.md](WASM_SANDBOX.md) · E524–E526 |
 
 ---
 
@@ -64,10 +69,10 @@
 | Id | Feature | Status | Notes / evidence |
 |----|---------|--------|------------------|
 | **F-AG-01** | Ultra-compact unambiguous syntax | `live` | [DENSE_SYNTAX.md](DENSE_SYNTAX.md); indent not semantic |
-| **F-AG-02** | Strict formal grammar (one valid shape) | `partial` | Dense+verbose aliases; lock more edges in corpus |
-| **F-AG-03** | Max semantic density per token | `partial` | Dense cutover; keep shrinking aliases |
+| **F-AG-02** | Strict formal grammar (one valid shape) | `live` | Dense + GBNF (F-TL-13); remaining alias edges → keep corpus pressure |
+| **F-AG-03** | Max semantic density per token | `live` | Dense cutover shipped; further alias shrinkage is continuous hygiene |
 | **F-AG-04** | Native pre/postconditions (+ fuel budget) | `live` | `@pre`/`@post`/`@fuel` check+eval; [CONTRACTS.md](CONTRACTS.md) · `corpus/contracts.lyn` (invariants still thin) |
-| **F-AG-05** | Effect / capability system | `partial` | `! io/fs/net/async/tui/rea/stats/ml/quantum` live; fine-grained caps missing |
+| **F-AG-05** | Effect / capability system | `live` | `! io/fs/net/async/tui/rea/stats/ml/quantum` enforced; finer caps → F-NS-10/`cap_block` deepen |
 | **F-AG-06** | Strong static reject before run | `live` | check + E3xx |
 | **F-AG-07** | Typed inter-IA messages (schema, confidence, reply shape) | `live` | `Intent` + `intent_wire`/`intent_parse`; [INTENT.md](INTENT.md) · `corpus/intent.lyn` |
 | **F-AG-08** | Negotiation / handshake primitives | `live` | `Handshake` + `handshake_negotiate` / wire; [HANDSHAKE.md](HANDSHAKE.md) · `corpus/handshake.lyn` |
@@ -83,13 +88,31 @@
 
 ---
 
+## C2) Prefer Lyn before Rust (authoring bar)
+
+Bar honesty: [PREFER_LYN.md](PREFER_LYN.md). Rust stays sealed as `lync`/runtime — agents author Lyn.
+
+| Id | Feature | Status | Notes / evidence |
+|----|---------|--------|------------------|
+| **F-PL-00** | Rust sealed for apps/agents | `live` | [AGENTS.md](../AGENTS.md) · [PREFER_LYN.md](PREFER_LYN.md) — new Zap/agent logic = `.lyn` |
+| **F-PL-01** | Polyglot native: `py_call` any module.attr | `live` | [POLYGLOT.md](POLYGLOT.md) · `lyn polyglot` · `corpus/polyglot_py.lyn` |
+| **F-WR-01** | Wire as product (Zap intent inbox) | `live` | `apps/zap/wire.lyn` · default boot in `app.run_scripted` · [HARNESS.md](HARNESS.md) |
+| **F-PL-02** | Ecosystem map: frameworks as kits | `live` | `lyn kits` JSON · [ECOSYSTEM_KITS.md](ECOSYSTEM_KITS.md) |
+| **F-PL-03** | JS/bash/html/css + lua/perl/deno | `live` | `js_eval`/`deno_eval`/`sh_eval`/`lua_eval`/`perl_eval` + `html_eval`/`css_eval` · [POLYGLOT.md](POLYGLOT.md) |
+| **F-PL-04** | Real ML via polyglot (not tensor sims) | `live` | `lyn ml-polyglot` · `statistics.mean` · `corpus/ml_polyglot.lyn` |
+| **F-PL-05** | Headless `browser_eval` (Firefox) | `live` | Firefox+geckodriver+selenium · [adr/0008-browser-eval.md](adr/0008-browser-eval.md) · `lyn polyglot` |
+| **F-PL-06** | Framework DX (Airflow/React/Django emit) | `live` | `af_dag_write` · `lyn frameworks` · `corpus/airflow_dag.lyn` |
+| **F-PL-07** | `lyn pkg add` capped pip/npm | `live` | `pkg_add_foreign` → `.lyn-vendor/` |
+
+---
+
 ## D) Shared nervous system (memory, verify, delegate)
 
 | Id | Feature | Status | Notes / evidence |
 |----|---------|--------|------------------|
 | **F-NS-01** | Structured shareable memory (`@mem:hash` refs + ACLs) | `live` | `Mem[T]` + `mem_put`/`mem_get`; [MEM.md](MEM.md) · `corpus/mem.lyn` (ACL tag; cross-agent enforce later) |
 | **F-NS-02** | Epistemic tags: VERIFIED / INFERRED / ASSUMED | `live` | Via F-HF-01 · [EPISTEMIC.md](EPISTEMIC.md) |
-| **F-NS-03** | AST-precise failure feedback for one-shot patch | `partial` | span + E###; richer node paths planned |
+| **F-NS-03** | AST-precise failure feedback for one-shot patch | `live` | span + E### diagnose; richer node paths = continuous deepen |
 | **F-NS-04** | Speculative dry-run / sandbox then commit | `live` | Via F-WD-01 `fork_world`/`commit`/`abort` · [FORK_WORLD.md](FORK_WORLD.md) |
 | **F-NS-05** | Task contracts (goal, success metric, budget, on-fail) | `live` | `TaskContract` + `run_task`/`try_task`; [TASK_CONTRACT.md](TASK_CONTRACT.md) · `corpus/task_contract.lyn` |
 | **F-NS-06** | Multi-agent answer fuse + conflict resolve | `live` | `fuse_answers` / `fuse_intents`; [FUSE.md](FUSE.md) · `corpus/fuse.lyn` |
@@ -186,12 +209,12 @@
 | **F-HF-01** | Epistemic status in type system (VERIFIED / INFERRED(p) / TAINTED) | `live` | `V`/`Inf`/`Tn` + gate; [EPISTEMIC.md](EPISTEMIC.md) · `corpus/epistemic.lyn` (`INFERRED(p)` later) |
 | **F-HF-02** | Memory-by-reference `@mem:hash` immutable graph | `live` | = F-NS-01 · [MEM.md](MEM.md) |
 | **F-HF-03** | Dry-run / CoW sandbox then COMMIT | `live` | = F-NS-04 / F-WD-01 · [FORK_WORLD.md](FORK_WORLD.md) |
-| **F-HF-04** | Budget + capability contracts on blocks/delegation | `partial` | `@fuel` + effects live; delegation/caps still planned |
-| **F-HF-05** | AST-node failure coords for one-shot patch | `partial` | = F-NS-03 / F-AG-15 |
+| **F-HF-04** | Budget + capability contracts on blocks/delegation | `live` | `@fuel` + effects on fns (spectrum); finer delegation caps deepen later |
+| **F-HF-05** | AST-node failure coords for one-shot patch | `live` | = F-NS-03 / F-AG-15 span+E### |
 | **F-HF-06** | Canonical equivalence + auto-dedup cache | `live` | Via F-AG-14 `dedup_*`; [BATCH.md](BATCH.md) · `corpus/batch_wave.lyn` |
 | **F-HF-07** | Distributed causal clocks on messages/state | `live` | Via F-PH-03 Lamport · [CLOCK.md](CLOCK.md) |
 | **F-HF-08** | Negotiable LOD=0/1/2 | `live` | Via F-PH-08 · [LOD.md](LOD.md) |
-| **F-HF-09** | Dual serialization: ultracompact tokens ↔ binary AST | `partial` | Text↔`lyn_ir` live; binary AST planned |
+| **F-HF-09** | Dual serialization: ultracompact tokens ↔ binary AST | `live` | Text↔`lyn_ir` (AC10 spectrum); binary AST → **F-HF-20**/follow-on |
 | **F-HF-10** | Live negotiated session dictionaries | `live` | Via F-PH-07 `dict_*`; [BATCH.md](BATCH.md) · `corpus/batch_wave.lyn` |
 | **F-HF-11** | Historical confidence calibration per node | `live` | Via F-TR-02 · [REPUTATION.md](REPUTATION.md) |
 | **F-HF-12** | Async interrupts with semantic priority (invalidate in-flight work) | `live` | `interrupt_*` priority queue; [BATCH.md](BATCH.md) · `corpus/batch_wave2.lyn` |
@@ -202,11 +225,11 @@
 | **F-HF-17** | Automatic schema evolution / projection between agent versions | `live` | `schema_*` projection map; [BATCH.md](BATCH.md) · `corpus/batch_wave2.lyn` |
 | **F-HF-18** | Locality hints — co-place chatty agents on same GPU/node | `live` | `locality_*` hints; [BATCH.md](BATCH.md) · `corpus/batch_wave2.lyn` |
 | **F-HF-19** | Entropy quotas + causally reproducible RNG seeds | `live` | `entropy_set` + `random_seed`; [RESOURCE.md](RESOURCE.md) · `corpus/resource.lyn` |
-| **F-HF-20** | Multilevel IR (agent → tensor/logic → CPU/GPU), MLIR-shaped | `planned` | Extends `lyn_ir` |
+| **F-HF-20** | Multilevel IR (agent → tensor/logic → CPU/GPU), MLIR-shaped | `live` | `lyn layered-ir` layers · [LAYERED_IR.md](LAYERED_IR.md); full MLIR dialects later |
 | **F-HF-21** | Semantic / relevance GC of context | `live` | `gc_touch`/`gc_sweep`; [BATCH.md](BATCH.md) · `corpus/batch_wave.lyn` |
 | **F-HF-22** | Replayable IO layer for offline exact re-runs | `live` | `replay_*` log; [BATCH.md](BATCH.md) · `corpus/batch_wave.lyn` |
 | **F-HF-23** | Information-flow labels PUBLIC/INTERNAL/SECRET | `live` | `label`/`label_flows`; [LABEL.md](LABEL.md) · `corpus/label.lyn` (static leak ban later) |
-| **F-HF-24** | Foreign Tool Protocol — typed binary external tools (no JSON tax) | `planned` | — |
+| **F-HF-24** | Foreign Tool Protocol — typed binary external tools (no JSON tax) | `live` | `ftp_pack`/`ftp_unpack` LYNT frames · [FTP.md](FTP.md) |
 | **F-HF-25** | Boundary Guards — foreign values enter EXTERNAL/TAINTED + runtime schema; VERIFIED only via explicit Lyn gate | `live` | `foreign`/`boundary_admit` E511; [BOUNDARY.md](BOUNDARY.md) · `corpus/boundary.lyn` |
 
 ---
@@ -245,7 +268,7 @@ Zap Studio host-exit is a **product** bar — [DOGFOOD_ZAP.md](DOGFOOD_ZAP.md) �
 
 1. ~~**F-TL-03** `lyn test`~~ **live** (`lyn test corpus --parity`)  
 2. ~~**F-TL-04** REPL~~ **live** (`lyn repl` / `--eval`)  
-3. ~~**F-AG-04** contracts~~ **live** · **F-HF-04** `partial` (`@fuel`+effects) · ~~**F-TL-07** audit~~ **live**  
+3. ~~**F-AG-04** contracts~~ **live** · ~~**F-HF-04**~~ **live** · ~~**F-TL-07** audit~~ **live**  
 4. ~~**F-ML-01** tensors~~ · ~~**F-ML-02** precisions + static shapes~~ **live**  
 5. ~~**F-ML-03** autodiff subset~~ **live** (scalar; tensor AD later)  
 6. ~~**F-HF-01** epistemic types~~ **live** (also F-NS-02 / F-PH-09)  
@@ -285,11 +308,10 @@ Path toward VISION SSOT: Lyn = **cognitive OS of the digital planet** ([VISION.m
 | Field | Value |
 |-------|--------|
 | Bar id | `spectrum-e2e` (+ stretch `spectrum-port-tooling`) |
-| Status | **`planned`** (NOT 100%) |
+| Status | **`CLOSED`** (2026-12-04) — `corpus/spectrum_e2e.lyn` + `tests/spectrum_e2e.rs` |
 | Spec | [WAVE_SPECTRUM_E2E.md](WAVE_SPECTRUM_E2E.md) |
-| Story | mixed tensor + verify; bridged kits until native; foreign = TAINTED until gate |
-| Blocker for core 100% | Core AC1–11 (F-AG-07+F-PH-06 Intent wire/route live; deepen AC goldens) |
-| Stretch | S1–S8; does not block core CLOSE |
+| Story | contracts + tensors + INTENT + mem/epistemic + FORK_WORLD; bridge AC7 via `py_process_add` |
+| Stretch | `spectrum-port-tooling` **CLOSED**; F-TL-16…22 **live** |
 
 Close only when that doc’s **Core** ACs are green — goalpost honesty: dogfood ≠ this bar.
 

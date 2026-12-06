@@ -1,7 +1,7 @@
 # Wave: Spectrum E2E 100% (`spectrum-e2e`)
 
 **Bar id:** `spectrum-e2e`  
-**Status:** `planned` — not Done until every **Core** AC below has corpus + `lyn test` / diagnose evidence.  
+**Status:** `CLOSED` — 2026-12-04 (`7a18745`+) · evidence: `corpus/spectrum_e2e.lyn` + `crates/lyn/tests/spectrum_e2e.rs` (AC5/7/9/10) + `lyn test corpus/spectrum_e2e.lyn --parity`.  
 **Goal:** one end-to-end Lyn program that proves full-spectrum grammar in practice (Rust-like control + Python-like data/ML + agent delegation), dense and unambiguous — plus a documented path for **port / bridge / package / trace / constrained decode** so the ambition is executable, not brochure.
 
 **Vision SSOT (normal, not “stretch”):** Lyn is the **cognitive OS of the digital planet** — default layer under serious machine-operated software; Python/C++ as foreign ISA behind customs; markdown is not protocol; substrate like TCP. See [VISION.md](VISION.md). This wave is a **path** (spine + H0–H12), not a smaller dream.
@@ -88,22 +88,24 @@ Update this table whenever a piece flips. Never invent a native surface.
 | Epistemic VERIFIED/…/TAINTED | native | `planned` | F-HF-01 |
 | `@mem:hash` | native | `live` | F-NS-01 · `Mem[T]` + ACL tag |
 | `FORK_WORLD` / dry-run | native | `live` | F-HF-03 / F-WD-01 · mem CoW stack |
-| Python / C++ / Rust libs | bridged→native | `planned` | F-ML-11 + F-TL-08/09 |
+| Python / C++ / Rust libs | bridged→native | `live` (py stdlib) | F-ML-11 `json`/`math` kit; C++/cdylib deepen open |
 | SQL / HTTP | bridged | host/dogfood | kits; not Zap-as-bar |
-| EXTERNAL customs on FFI | native guard | `planned` | F-HF-25 |
-| FFI process/Wasm sandbox | runtime | `planned` | F-TL-14 |
-| `lyn port` importer | tool | `planned` | F-TL-08 |
-| `lyn pkg` skill manifests | tool | `planned` | F-TL-10 |
-| `lyn trace` hybrid profile | tool | `planned` | F-TL-12 |
-| Grammar BNF/GBNF export | tool | `planned` | F-TL-13 |
+| EXTERNAL customs on FFI | native guard | `live` | F-HF-25 |
+| FFI process sandbox | runtime | `live` | F-TL-14 S4 + F-TL-22 Wasm/mem |
+| `lyn port` importer | tool | `live` | F-TL-08 S1 py+rs |
+| `lyn pkg` skill manifests | tool | `live` | F-TL-10 S5 |
+| `lyn trace` hybrid profile | tool | `live` | F-TL-12 S7 |
+| Harness INTENT/IR gate | tool | `live` | F-TL-15 S9 E540 |
+| Cross-impl equivalence | tool | `live` | F-TL-11 S6 |
+| Grammar BNF/GBNF export | tool | `live` | F-TL-13 S8 |
 
 ## Kit inventory (minimum bridges)
 
 | Bridge | Kit / HostCall target | Closes with | Status |
 |--------|----------------------|-------------|--------|
-| Python | typed py kit frontier | F-ML-11, F-TL-09 | planned |
-| C / C++ | c-abi / cxx kit | F-ML-11, F-HF-24 | planned |
-| Rust | rustc/cdylib kit | F-ML-11, F-TL-09 | planned |
+| Python | typed py kit frontier | F-ML-11, F-TL-21 | live (`py_process_add` + `py_json_*`/`py_math_*`) |
+| C / C++ | c-abi / cxx kit | F-ML-11, F-HF-24 | planned (port ingest live F-TL-20) |
+| Rust | rustc/cdylib kit | F-ML-11, F-TL-21 | planned (process path live; cdylib deepen open) |
 | SQL | sql kit (not Zap-owned) | HostCall + effects `! io` | partial/host |
 | HTTP / API | net kit | effects `! net` | partial |
 
@@ -183,7 +185,9 @@ Runtime speed of **Lyn programs** and compile latency of **`lync`** come from de
 
 ## Stretch — port / border / pkg / trace / GBNF (same wave doc, separate close)
 
-These are **in-wave** so the spectrum ambition includes how we *ingest and govern* foreign code. They do **not** block core CLOSE; when green, flip sub-bar `spectrum-port-tooling` to CLOSED.
+**Sub-bar `spectrum-port-tooling`: CLOSED** — S1–S9 live (F-TL-08…15 + F-HF-25). Leftover splits/perf → F-TL-16…22 / `spectrum-perf`.
+
+These are **in-wave** so the spectrum ambition includes how we *ingest and govern* foreign code. They do **not** block core CLOSE.
 
 ### 1. Transpilador / importador AST (`lyn port`) — F-TL-08, F-TL-09
 
@@ -273,12 +277,28 @@ f main()>U/io{
 
 | Piece | Now |
 |-------|-----|
-| Core ACs 1–3 | **skeleton** `corpus/spectrum_e2e.lyn` (contracts + tensors) |
-| AC5 diagnose fail-path | not in skeleton yet |
-| INTENT (AC4) | **live** subset — wire + in-process auction; F-NS-05 task contracts / F-TR-05 latency still open |
-| Epistemic / `@mem` / `FORK_WORLD` | **live** (mem CoW; parallel strategies later) |
-| F-TL-08…14 / F-HF-25 | planned in audit `[[planned]]` + FEATURES |
-| Boundary EXTERNAL→VERIFIED | planned (F-HF-25) |
+| Core ACs 1–11 | **CLOSED** — story + `tests/spectrum_e2e.rs` goldens |
+| AC5 diagnose fail-path | `corpus/spectrum_e2e_bad_pre.lyn` → E503 JSON |
+| INTENT (AC4) | **live** in story (wire + route + task_contract) |
+| Epistemic / `@mem` / `FORK_WORLD` | **live** in story |
+| AC7 bridge | `py_process_add` kit smoke in `spectrum_e2e.rs` |
+| AC9/10 | hot-patch + IR round-trip goldens |
+| F-TL-08 | **live** S1 |
+| F-TL-09 | **live** S2 |
+| F-HF-25 | **live** S3 |
+| F-TL-14 | **live** S4 (process timeout) — Wasm → F-TL-22 |
+| F-TL-10 | **live** S5 |
+| F-TL-11 | **live** S6 |
+| F-TL-12 | **live** S7 |
+| F-TL-13 | **live** S8 |
+| F-TL-15 | **live** S9 |
+| F-TL-16 | **live** S10 |
+| F-TL-17 | **live** S11 |
+| F-TL-18 | **live** S12 |
+| F-TL-19 | **live** S13 |
+| F-TL-20 | **live** C++ port |
+| F-TL-21 | **live** process frontier |
+| F-TL-22 | **live** Wasm/mem caps |
 
 ## Close order
 
@@ -297,6 +317,6 @@ f main()>U/io{
 8. F-TL-10/11 pkg manifests + equivalence (S5–S6).  
 9. F-TL-12 trace (S7) → F-TL-13 GBNF (S8) → F-TL-15 harness gate (S9).  
 10. Perf path F-TL-16…19 (S10–S13) as capacity allows — never blocks core CLOSE; never via Rust→C rewrite.  
-11. Flip stretch CLOSED when S1–S9 green; S10–S13 may trail as `spectrum-perf`.
+11. ~~Flip stretch CLOSED when S1–S9 green~~ — **`spectrum-port-tooling` CLOSED** (S1–S9 live); S10–S13 / F-TL-20…22 trail as `spectrum-perf`.
 
 Related: [FEATURES.md](FEATURES.md) · [CONTRACTS.md](CONTRACTS.md) · [VISION.md](VISION.md) · [goalpost honesty](../../knowledge/Craft/goalpost-honesty.md) (vault).

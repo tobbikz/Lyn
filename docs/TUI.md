@@ -1,20 +1,20 @@
 # Lyn TUI kit
 
-**Lyn-owned** terminal UI library. Apps (e.g. Zap) only call `tui_*` builtins. Product chrome — scene, themes, grid, modal, panes — lives in `crates/lyn/src/tui/`.
+Terminal UI library crate **`lyn-tui`** (`~/Projects/lyn-tui`). Apps (e.g. Zap) call `tui_*` builtins; Lyn re-exports the crate and may install a `ResultsProvider` for `result.*` dict grids. **SQL/Studio product stays in Zap `.lyn`.**
 
-`crossterm` is the TTY I/O adapter (alternate screen, keys, put cells). **ratatui is not a product API** and must not appear in kit painters (`tui/widgets.rs`). Prefer Lyn `Buffer` cells end-to-end.
+`crossterm` is the TTY I/O adapter (alternate screen, keys, put cells). **ratatui is not a product API**. Prefer `Buffer` cells end-to-end.
 
 ## Layers
 
 | Layer | Where | Role |
 |-------|--------|------|
-| Kit buffer | `tui/buffer.rs` | cells `{ch,fg,bg,attrs}`, blit, dump text |
-| Kit scene | `tui/mod.rs` | Home / Studio layout, modal state |
-| Kit paint | `tui/widgets.rs` | Lyn grid, box, masthead, footer, modal |
-| Themes | `tui/theme.rs` | palettes + semantic roles |
-| Escape hatch | `screen` + `tui_put` | char cells for games |
-| TTY adapter | `screen.rs` | open/close alt-screen, present buffer, keys |
-| Apps | e.g. `apps/zap` | compose `tui_*` + `sql_*` / `db_*` |
+| Kit buffer | `lyn-tui` `buffer.rs` | cells `{ch,fg,bg,attrs}`, blit, dump text |
+| Kit scene | `lyn-tui` `scene.rs` | Home / Studio layout, modal state |
+| Kit paint | `lyn-tui` `widgets.rs` | grid, box, masthead, footer, modal |
+| Themes | `lyn-tui` `theme.rs` | palettes + semantic roles |
+| Escape hatch | Lyn `screen` + `tui_put` | char cells for games |
+| TTY adapter | Lyn `screen.rs` | open/close alt-screen, present buffer, keys (poll sleeps — no busy-spin) |
+| Apps | `apps/zap` | compose `tui_*` + Lyn OS / product `.lyn` |
 
 ## Hosts
 

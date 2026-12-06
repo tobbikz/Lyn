@@ -27,6 +27,23 @@ thread_local! {
     static SILENCE_LEFT: Cell<i64> = const { Cell::new(0) };
 }
 
+/// Host/kit access to the Lyn `dict_*` store (Zap result grid SSOT).
+pub fn dict_get(key: &str) -> Option<String> {
+    DICT.with(|d| d.borrow().get(key).cloned())
+}
+
+pub fn dict_set(key: &str, val: &str) {
+    DICT.with(|d| {
+        d.borrow_mut().insert(key.to_string(), val.to_string());
+    });
+}
+
+pub fn dict_remove_prefix(prefix: &str) {
+    DICT.with(|d| {
+        d.borrow_mut().retain(|k, _| !k.starts_with(prefix));
+    });
+}
+
 pub fn reset() {
     DEDUP.with(|x| x.borrow_mut().clear());
     LINEAGE.with(|x| x.borrow_mut().clear());

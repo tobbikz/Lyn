@@ -1,0 +1,20 @@
+{
+  "lyn_skill_manifest": 1,
+  "skills": [
+    {
+      "name": "tensor_score",
+      "version": "0.1.0",
+      "effects": ["ml", "io"],
+      "pre": "tensor_rank(xs)==1",
+      "post": "ret>=0",
+      "cost_hint": 64
+    },
+    {
+      "name": "fs_read",
+      "version": "0.1.0",
+      "effects": ["fs", "io"],
+      "pre": "str_len(path)>0",
+      "cost_hint": 8
+    }
+  ]
+}
