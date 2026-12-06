@@ -13,4 +13,8 @@ Beyond same-machine inbox files: **JSONL over TCP** between peer processes; each
 | Accept wire | `chat.ping` → harness OK |
 | Reject prose | markdown → E540 |
 
-This is still a **laptop simulation of multi-host** (two ports = two hosts). Org-scale fleets remain open on [PLANETARY.md](PLANETARY.md).
+```bash
+./scripts/fleet_zap_tcp.sh   # F-PL-17 — Zap product peer on TCP (gate → wire.handle → re-gate)
+```
+
+This is still a **laptop simulation of multi-host** (ports = hosts). Org-scale fleets remain open on [PLANETARY.md](PLANETARY.md).

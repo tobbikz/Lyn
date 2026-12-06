@@ -106,7 +106,7 @@ Update this table whenever a piece flips. Never invent a native surface.
 | Python | typed py kit frontier | F-ML-11, F-TL-21 | live (`py_process_add` + `py_json_*`/`py_math_*`) |
 | C / C++ | c-abi / cxx kit | F-ML-11, F-HF-24, **F-PL-11** | **live** `c_eval`/`asm_eval` process path; port ingest F-TL-20; cdylib deepen open |
 | Rust | rustc/cdylib kit | F-ML-11, F-TL-21 | planned (process path live; cdylib deepen open) |
-| SQL | sql kit (not Zap-owned) | HostCall + effects `! io` | **live** F-PL-15 `sql_eval` (sqlite3); Postgres deepen open |
+| SQL | sql kit (not Zap-owned) | HostCall + effects `! io` | **live** F-PL-15 `sql_eval` + F-PL-18 `pg_eval` |
 | HTTP / API | net kit | effects `! net` | **live** F-PL-12 · [NET_KIT.md](NET_KIT.md) |
 
 ## Non-goals (this bar)

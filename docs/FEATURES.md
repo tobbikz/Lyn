@@ -111,6 +111,9 @@ Bar honesty: [PREFER_LYN.md](PREFER_LYN.md). Rust stays sealed as `lync`/runtime
 | **F-PL-13** | H9 LLM-agnostic wire gate (vendor=none) | `live` | `lyn llm-gate` prompt/gbnf/schema/check · [LLM_GATE.md](LLM_GATE.md) |
 | **F-PL-14** | H10 multi-host TCP JSONL fleet scaffold | `live` | `scripts/fleet_multihost.sh` · [FLEET_MULTIHOST.md](FLEET_MULTIHOST.md) |
 | **F-PL-15** | SQL kit (`sql_eval` sqlite3, not Zap-owned) | `live` | [SQL_KIT.md](SQL_KIT.md) · `corpus/sql_kit.lyn` · `lyn sql-kit` |
+| **F-PL-16** | OpenAI-shaped LLM gate adapter (HTTP + `openai-check`) | `live` | `lyn llm-gate openai-check` · `scripts/llm_gate_openai_*.py/sh` · [LLM_GATE.md](LLM_GATE.md) |
+| **F-PL-17** | Zap product peer on TCP multi-host | `live` | `scripts/fleet_zap_tcp.sh` · [FLEET_MULTIHOST.md](FLEET_MULTIHOST.md) |
+| **F-PL-18** | Postgres `pg_eval` (not Zap-owned) | `live` | `psql` + `LYN_PG_DB` · `corpus/pg_kit.lyn` · `lyn pg-kit` |
 
 ---
 

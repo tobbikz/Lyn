@@ -28,4 +28,9 @@ if echo 'Sure, here is 15' | "$LYN" llm-gate check - 2>/dev/null; then
 fi
 
 "$LYN" llm-gate smoke
+
+echo "== openai-check CLI =="
+OA='{"choices":[{"message":{"role":"assistant","content":"{\"li\":1,\"k\":\"chat.ping\",\"c\":1,\"r\":\"I\",\"b\":\"{}\",\"f\":8}"}}]}'
+echo "$OA" | "$LYN" llm-gate openai-check - | grep -q chat.ping
+
 echo "OK llm_gate_smoke"

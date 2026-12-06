@@ -74,6 +74,30 @@ pub fn check_raw(raw: &str) -> Result<String> {
     gate_inbox(raw)
 }
 
+/// Pull assistant `content` from an OpenAI-shaped chat.completion JSON (vendor-neutral shape).
+/// Accepts either a full completion object or `{ "content": "..." }`.
+pub fn extract_openai_content(raw: &str) -> Result<String> {
+    let v: serde_json::Value = serde_json::from_str(raw.trim()).map_err(|_| Error::Runtime {
+        message: "E540: openai-check — need JSON completion or {content}".into(),
+    })?;
+    if let Some(c) = v.get("content").and_then(|x| x.as_str()) {
+        return Ok(c.to_string());
+    }
+    let content = v
+        .pointer("/choices/0/message/content")
+        .and_then(|x| x.as_str())
+        .ok_or_else(|| Error::Runtime {
+            message: "E540: openai-check — missing choices[0].message.content".into(),
+        })?;
+    Ok(content.to_string())
+}
+
+/// Gate the assistant message inside an OpenAI-shaped response (H9 adapter).
+pub fn check_openai_completion(raw: &str) -> Result<String> {
+    let content = extract_openai_content(raw)?;
+    gate_inbox(&content)
+}
+
 pub fn smoke() -> Result<()> {
     let _ = system_prompt();
     let g = intent_gbnf();
@@ -98,6 +122,19 @@ pub fn smoke() -> Result<()> {
     if err.is_ok() {
         return Err(Error::Runtime {
             message: "llm-gate must reject markdown".into(),
+        });
+    }
+    let oa = r#"{"choices":[{"message":{"role":"assistant","content":"{\"li\":1,\"k\":\"chat.ping\",\"c\":1,\"r\":\"I\",\"b\":\"{}\",\"f\":8}"}}]}"#;
+    let gated = check_openai_completion(oa)?;
+    if !gated.contains("chat.ping") {
+        return Err(Error::Runtime {
+            message: format!("openai-check unexpected: {gated}"),
+        });
+    }
+    let bad = r#"{"choices":[{"message":{"role":"assistant","content":"Sure, here is 15"}}]}"#;
+    if check_openai_completion(bad).is_ok() {
+        return Err(Error::Runtime {
+            message: "openai-check must reject prose content".into(),
         });
     }
     Ok(())
