@@ -130,7 +130,7 @@ impl<'a> Parser<'a> {
         }
     }
 
-    /// Matrix pack: optional `/` after soft item kw (`m/hello`, `f/main`, `i/app`).
+    /// Compact surface: optional `/` after soft item kw (`m/hello`, `f/main`, `i/app`).
     fn bump_soft_item_glue(&mut self) {
         if matches!(self.current().kind, TokenKind::Slash) {
             self.bump();
