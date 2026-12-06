@@ -1,7 +1,0 @@
-m ide_plugins
-.f load()>S{"plugins:loaded 0"}
-.f manifest_names()>L[S]{["demo-sql-tools","zap-snippets"]}
-.f all_commands()>L[S]{["demo-sql-tools\trun_query\tRun demo query","zap-snippets\tinsert_select\tInsert SELECT *"]}
-.f run(plugin:S,command:S)>S{str_concat(str_concat("plugin:run ",plugin),str_concat("::",command))}
-.f command_count()>I{2}
-.f host_status()>S{"demo: plugin WASM/script host not wired in Lyn"}
