@@ -25,12 +25,15 @@ run ./scripts/llm_gate_smoke.sh
 run ./scripts/fleet_wire.sh
 run ./scripts/fleet_multihost.sh
 run ./scripts/fleet_zap_tcp.sh
+run ./scripts/fleet_nonlyn_reject.sh
 run "$LYN" c-asm-polyglot
 run "$LYN" sql-kit
 run "$LYN" pg-kit
 run ./scripts/systems_native_smoke.sh
 run ./scripts/net_kit_smoke.sh
 run "$LYN" corpus/worlds_planetary.lyn
+run "$LYN" corpus/ui_planetary.lyn
+run ./scripts/calc_planetary_smoke.sh
 
 echo ""
 echo "OK planetary_smoke (~H9–H11 band)"

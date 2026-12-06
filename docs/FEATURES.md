@@ -117,6 +117,9 @@ Bar honesty: [PREFER_LYN.md](PREFER_LYN.md). Rust stays sealed as `lync`/runtime
 | **F-PL-19** | Unified planetary smoke band | `live` | `scripts/planetary_smoke.sh` · `lyn planetary` |
 | **F-PL-20** | Worlds product surface (`fork_world` planetary corpus) | `live` | `corpus/worlds_planetary.lyn` · [FORK_WORLD.md](FORK_WORLD.md) |
 | **F-PL-21** | `http_get` TAINTED customs | `live` | eval/vm/AOT + `corpus/net_kit.lyn` · [NET_KIT.md](NET_KIT.md) |
+| **F-PL-22** | UI domain (`html_write` + `browser_eval`) | `live` | `corpus/ui_planetary.lyn` · [UI_KIT.md](UI_KIT.md) |
+| **F-PL-23** | Non-Lyn peers rejected on fleet wire | `live` | `scripts/fleet_nonlyn_reject.sh` · [FLEET_MULTIHOST.md](FLEET_MULTIHOST.md) |
+| **F-PL-24** | Calc domain dogfood (TUI compute app) | `live` | `apps/calc/smoke.lyn` · `scripts/calc_planetary_smoke.sh` |
 
 ---
 
