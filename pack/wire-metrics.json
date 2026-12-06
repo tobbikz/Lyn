@@ -5,7 +5,7 @@
   "rejected_e540": 2,
   "bytes_in": 143,
   "bytes_out": 103,
-  "ms": 8,
+  "ms": 7,
   "details": [
     {
       "expect": "accept",

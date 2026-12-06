@@ -886,6 +886,18 @@ smoke = []
 note = "Prefer Lyn pack+gate self-check"
 
 [[live]]
+id = "F-PL-40"
+paths = ["scripts/fleet_uds_smoke.sh", "docs/FLEET_MULTIHOST.md"]
+smoke = []
+note = "Unix domain socket JSONL peer"
+
+[[live]]
+id = "F-PL-41"
+paths = ["scripts/llm_gate_openai_env_smoke.sh", "docs/LLM_GATE.md"]
+smoke = []
+note = "OpenAI envelope shape; cloud default still world"
+
+[[live]]
 id = "F-TL-16"
 paths = ["crates/lyn/src/perf_bench.rs", "crates/lync/src/main.rs", "docs/CODEGEN.md", "corpus/perf_bench.lyn"]
 smoke = ["bench", "--iters", "3"]

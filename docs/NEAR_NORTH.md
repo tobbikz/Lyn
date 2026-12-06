@@ -1,7 +1,7 @@
 # Near north — closed bar (2026-12-05)
 
 **Verdict: 100% of the near north** (language + Prefer Lyn + wire + Zap peer).  
-Planetary “default layer” vision: **~95–97%** after F-PL-09…39 — [PLANETARY.md](PLANETARY.md).
+Planetary “default layer” vision: **~96–97%** after F-PL-09…41 — [PLANETARY.md](PLANETARY.md).
 
 ## Checklist (evidence)
 

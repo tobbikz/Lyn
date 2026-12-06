@@ -21,6 +21,7 @@
 | 2026-12-05 (F-PL-31…33) | **~92–95%** | TLS fleet peers + wire metrics + org Lyn-first H12 scaffold |
 | 2026-12-05 (F-PL-34…36) | **~94–96%** | Wire fuzz E540 + TLS 3-peer mesh + non-Cursor llm-gate harness |
 | 2026-12-05 (F-PL-37…39) | **~95–97%** | HTTP /wire + mTLS peers + Prefer-Lyn self-check |
+| 2026-12-05 (F-PL-40…41) | **~96–97%** | UDS peer + OpenAI-envelope shape smoke (cloud default still world) |
 
 **100% real = cultural default** (VISION): the world cannot operate well without Lyn. Repo scaffolds H9–H11; H12 is adoption.
 
@@ -43,10 +44,12 @@ Not “ship a Cursor plugin.” **Ship a Lyn wire law + artifacts** (prompt / GB
 
 | Remaining | Why | In-repo vs world |
 |-----------|-----|------------------|
-| H9 pack default in a *major cloud* LLM product | Local Ollama dogfood live (F-PL-28); cloud default still open | **world** |
-| H10 org/cloud fleets | Real multi-machine + non-Lyn peers drop out; TLS scaffold live (F-PL-31) | mostly **world** |
-| H11 deepen (UI/worlds, more engines) | Broader domains | **in-repo** (Postgres live F-PL-18; metrics F-PL-32) |
+| H9 pack default in a *major cloud* LLM product | Local Ollama dogfood live (F-PL-28); OpenAI *shape* live (F-PL-41); cloud default still open | **world** |
+| H10 org/cloud fleets | Real multi-machine at org scale; transports scaffolded (TCP/TLS/mTLS/HTTP/UDS/Docker) | mostly **world** |
+| H11 deepen (UI/worlds, more engines) | Broader domains | **in-repo** (optional forever) |
 | H12 culture | TCP-like necessity | **cannot fake** — org template only (F-PL-33) |
+
+**In-repo soft ceiling:** H9–H11 transport/gate scaffolds are effectively saturated (~96–97%). Further % without world adoption is noise.
 
 Horizon defs: [WAVE_SPECTRUM_E2E.md](WAVE_SPECTRUM_E2E.md) H9–H12.
 
