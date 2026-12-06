@@ -26,9 +26,11 @@ run ./scripts/fleet_wire.sh
 run ./scripts/fleet_multihost.sh
 run ./scripts/fleet_zap_tcp.sh
 run ./scripts/fleet_nonlyn_reject.sh
+run ./scripts/fleet_tls_smoke.sh
 run ./scripts/fleet_docker_smoke.sh
 run ./scripts/llm_gate_pack.sh
 run ./scripts/wire_kinds_smoke.sh
+run ./scripts/wire_metrics_smoke.sh
 run ./scripts/llm_gate_ollama_smoke.sh
 run ./scripts/frameworks_planetary_smoke.sh
 run ./scripts/quantum_planetary_smoke.sh

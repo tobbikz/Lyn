@@ -832,6 +832,24 @@ smoke = []
 note = "quantum domain planetary"
 
 [[live]]
+id = "F-PL-31"
+paths = ["scripts/fleet_tls_smoke.sh", "docs/FLEET_MULTIHOST.md"]
+smoke = []
+note = "TLS JSONL peer + harness gate"
+
+[[live]]
+id = "F-PL-32"
+paths = ["scripts/wire_metrics_smoke.sh", "pack/wire-metrics.json"]
+smoke = []
+note = "accept/reject/E540 wire metrics JSON"
+
+[[live]]
+id = "F-PL-33"
+paths = ["pack/org-lyn-first/README.md", "pack/org-lyn-first/AGENTS.md", "docs/PLANETARY.md"]
+smoke = []
+note = "H12 org Lyn-first template scaffold"
+
+[[live]]
 id = "F-TL-16"
 paths = ["crates/lyn/src/perf_bench.rs", "crates/lync/src/main.rs", "docs/CODEGEN.md", "corpus/perf_bench.lyn"]
 smoke = ["bench", "--iters", "3"]
