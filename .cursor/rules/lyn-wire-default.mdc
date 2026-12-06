@@ -1,0 +1,12 @@
+---
+description: Agents prefer Lyn wire (lyn_intent / lyn harness) over prose for inter-agent and tool control in this repo.
+alwaysApply: true
+---
+
+# Lyn wire default (Cursor)
+
+- **App / agent logic:** write `.lyn`, not new Rust product surfaces (`AGENTS.md`, `docs/PREFER_LYN.md`).
+- **Between agents / machine control:** `lyn_intent` / `lyn harness` (compact `li/k/c/r/b/f`). Prose and markdown are **not** wire (E540).
+- **Zap** boots `wire.ping_self` — treat intents as the product control plane.
+- **Foreign power:** `py_call` / `js_eval` / frameworks (`af_dag_write`, …) — results TAINTED until `verify_gate`.
+- **Browser:** `browser_eval` is planned (ADR 0008); use `html_eval` until F-PL-05 lands.
