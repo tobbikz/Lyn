@@ -8,7 +8,7 @@ description: >-
 
 # Lyn wire outbox (H9 local)
 
-**Detect:** `lyn` on PATH or this repo (`crates/lync`, `apps/zap`).
+**Detect:** `lyn` on PATH or this repo (`crates/lync`); Zap product via `$ZAP_ROOT` / sibling `../zap`.
 
 ## Rule
 
