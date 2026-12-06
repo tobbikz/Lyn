@@ -88,8 +88,11 @@ impl<'a> Parser<'a> {
             let dense_pub = self.peek_soft_item_kw(1, "f", TokenKind::Fn)
                 || self.peek_soft_item_kw(1, "r", TokenKind::Record)
                 || self.peek_soft_item_kw(1, "e", TokenKind::Enum);
-            if dense_pub && matches!(self.peek(2), TokenKind::Ident(_)) {
-                break;
+            if dense_pub {
+                let name_at = self.soft_item_name_offset(1);
+                if matches!(self.peek(name_at), TokenKind::Ident(_)) {
+                    break;
+                }
             }
             self.bump();
             let part = self.expect_ident()?;
@@ -127,6 +130,22 @@ impl<'a> Parser<'a> {
         }
     }
 
+    /// Matrix pack: optional `/` after soft item kw (`m/hello`, `f/main`, `i/app`).
+    fn bump_soft_item_glue(&mut self) {
+        if matches!(self.current().kind, TokenKind::Slash) {
+            self.bump();
+        }
+    }
+
+    /// After soft kw at `offset`, name ident is at `offset+1` (space) or `offset+2` if `/` glue.
+    fn soft_item_name_offset(&self, kw_offset: usize) -> usize {
+        if matches!(self.peek(kw_offset + 1), TokenKind::Slash) {
+            kw_offset + 2
+        } else {
+            kw_offset + 1
+        }
+    }
+
     fn at_soft_item_kw(&self, dense: &str, kind: TokenKind) -> bool {
         matches!(&self.current().kind, k if std::mem::discriminant(k) == std::mem::discriminant(&kind))
             || matches!(&self.current().kind, TokenKind::Ident(name) if name == dense)
@@ -142,6 +161,7 @@ impl<'a> Parser<'a> {
 
     fn parse_module(&mut self) -> Result<Module> {
         self.bump_soft_item_kw("m", TokenKind::Module)?;
+        self.bump_soft_item_glue();
         let name = self.expect_ident()?;
         let mut items = Vec::new();
         while !matches!(self.current().kind, TokenKind::Eof) {
@@ -173,6 +193,7 @@ impl<'a> Parser<'a> {
                 });
             }
             self.bump_soft_item_kw("i", TokenKind::Import)?;
+            self.bump_soft_item_glue();
             let name = self.expect_import_path()?;
             return Ok(Item::Import { name });
         }
@@ -193,6 +214,7 @@ impl<'a> Parser<'a> {
 
     fn parse_record(&mut self, is_pub: bool) -> Result<RecordItem> {
         self.bump_soft_item_kw("r", TokenKind::Record)?;
+        self.bump_soft_item_glue();
         let name = self.expect_ident()?;
         let type_params = self.parse_type_params_opt()?;
         self.expect(TokenKind::LBrace)?;
@@ -217,6 +239,7 @@ impl<'a> Parser<'a> {
 
     fn parse_enum(&mut self, is_pub: bool) -> Result<crate::ast::EnumItem> {
         self.bump_soft_item_kw("e", TokenKind::Enum)?;
+        self.bump_soft_item_glue();
         let name = self.expect_ident()?;
         let type_params = self.parse_type_params_opt()?;
         self.expect(TokenKind::LBrace)?;
@@ -271,6 +294,7 @@ impl<'a> Parser<'a> {
 
     fn parse_fn(&mut self, is_pub: bool) -> Result<FnItem> {
         self.bump_soft_item_kw("f", TokenKind::Fn)?;
+        self.bump_soft_item_glue();
         let name = self.parse_fn_name()?;
         let type_params = self.parse_type_params_opt()?;
         self.expect(TokenKind::LParen)?;

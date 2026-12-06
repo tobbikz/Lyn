@@ -1,47 +1,92 @@
 //! Pretty-printer: AST → dense Lyn surface (AI-author default).
+//! Matrix pack (`FormatStyle::Matrix`) glues soft item keywords with `/` and
+//! strips interior spaces; spaced dense remains the default emit.
 
 use crate::ast::{BinOp, EnumItem, Expr, FnItem, Item, Module, Pattern, RecordItem, Stmt, Type};
 use crate::error::Result;
 
+/// Emit style for dense surface.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum FormatStyle {
+    /// Soft kw + space, light newlines in multi-stmt bodies (default `--fmt`).
+    #[default]
+    Dense,
+    /// Soft kw + `/`, zero interior spaces, one line per item (`--fmt --matrix`).
+    Matrix,
+}
+
 /// Parse + format. Round-trip friendly for agents (dense emit).
 pub fn format_source(source: &str) -> Result<String> {
+    format_source_with(source, FormatStyle::Dense)
+}
+
+/// Parse + format with an explicit style.
+pub fn format_source_with(source: &str, style: FormatStyle) -> Result<String> {
     let module = crate::parse(source)?;
-    Ok(format_module(&module))
+    Ok(format_module_with(&module, style))
 }
 
 /// Format an already-parsed / IR-deserialized module (dense).
 pub fn format_module(module: &Module) -> String {
+    format_module_with(module, FormatStyle::Dense)
+}
+
+/// Format with an explicit style.
+pub fn format_module_with(module: &Module, style: FormatStyle) -> String {
     let mut out = String::new();
-    out.push_str("m ");
-    out.push_str(&module.name);
+    out.push_str(&soft_kw("m", &module.name, style));
     out.push('\n');
     for item in &module.items {
         match item {
             Item::Import { name } => {
-                out.push_str("i ");
-                out.push_str(name);
+                out.push_str(&soft_kw("i", name, style));
                 out.push('\n');
             }
-            Item::Record(r) => out.push_str(&format_record(r)),
-            Item::Enum(e) => out.push_str(&format_enum(e)),
-            Item::Fn(f) => out.push_str(&format_fn(f)),
+            Item::Record(r) => out.push_str(&format_record(r, style)),
+            Item::Enum(e) => out.push_str(&format_enum(e, style)),
+            Item::Fn(f) => out.push_str(&format_fn(f, style)),
         }
     }
     out
 }
 
-fn format_record(r: &RecordItem) -> String {
+fn soft_kw(kw: &str, name: &str, style: FormatStyle) -> String {
+    match style {
+        FormatStyle::Dense => format!("{kw} {name}"),
+        FormatStyle::Matrix => format!("{kw}/{name}"),
+    }
+}
+
+fn soft_kw_pub(kw: &str, name: &str, is_pub: bool, style: FormatStyle) -> String {
     let mut s = String::new();
-    if r.is_pub {
+    if is_pub {
         s.push('.');
     }
-    s.push_str("r ");
-    s.push_str(&r.name);
+    s.push_str(&soft_kw(kw, name, style));
+    s
+}
+
+fn stmt_join(style: FormatStyle) -> &'static str {
+    match style {
+        FormatStyle::Dense => " ",
+        FormatStyle::Matrix => "",
+    }
+}
+
+fn field_join(style: FormatStyle) -> &'static str {
+    match style {
+        FormatStyle::Dense => " ",
+        FormatStyle::Matrix => "",
+    }
+}
+
+fn format_record(r: &RecordItem, style: FormatStyle) -> String {
+    let mut s = soft_kw_pub("r", &r.name, r.is_pub, style);
     s.push_str(&format_type_params(&r.type_params));
     s.push('{');
     for (i, f) in r.fields.iter().enumerate() {
         if i > 0 {
-            s.push(' ');
+            s.push_str(field_join(style));
         }
         s.push_str(&f.name);
         s.push(':');
@@ -51,18 +96,13 @@ fn format_record(r: &RecordItem) -> String {
     s
 }
 
-fn format_enum(e: &EnumItem) -> String {
-    let mut s = String::new();
-    if e.is_pub {
-        s.push('.');
-    }
-    s.push_str("e ");
-    s.push_str(&e.name);
+fn format_enum(e: &EnumItem, style: FormatStyle) -> String {
+    let mut s = soft_kw_pub("e", &e.name, e.is_pub, style);
     s.push_str(&format_type_params(&e.type_params));
     s.push('{');
     for (i, v) in e.variants.iter().enumerate() {
         if i > 0 {
-            s.push(' ');
+            s.push_str(field_join(style));
         }
         s.push_str(&v.name);
         if !v.fields.is_empty() {
@@ -95,13 +135,8 @@ fn format_type_args(args: &[Type]) -> String {
     format!("[{}]", xs.join(","))
 }
 
-fn format_fn(f: &FnItem) -> String {
-    let mut s = String::new();
-    if f.is_pub {
-        s.push('.');
-    }
-    s.push_str("f ");
-    s.push_str(&f.name);
+fn format_fn(f: &FnItem, style: FormatStyle) -> String {
+    let mut s = soft_kw_pub("f", &f.name, f.is_pub, style);
     s.push_str(&format_type_params(&f.type_params));
     s.push('(');
     for (i, p) in f.params.iter().enumerate() {
@@ -137,14 +172,21 @@ fn format_fn(f: &FnItem) -> String {
         s.push_str(&format!("@fuel{{{fuel}}}"));
     }
     s.push('{');
-    if f.body.len() == 1 {
-        s.push_str(&format_stmt_inline(&f.body[0]));
-    } else {
-        s.push('\n');
-        for stmt in &f.body {
-            s.push_str("  ");
-            s.push_str(&format_stmt_inline(stmt));
-            s.push('\n');
+    match style {
+        FormatStyle::Matrix => {
+            s.push_str(&format_stmts_compact(&f.body, style));
+        }
+        FormatStyle::Dense => {
+            if f.body.len() == 1 {
+                s.push_str(&format_stmt_inline(&f.body[0], style));
+            } else {
+                s.push('\n');
+                for stmt in &f.body {
+                    s.push_str("  ");
+                    s.push_str(&format_stmt_inline(stmt, style));
+                    s.push('\n');
+                }
+            }
         }
     }
     s.push_str("}\n");
@@ -194,7 +236,7 @@ fn format_type(ty: &Type) -> String {
     }
 }
 
-fn format_stmt_inline(stmt: &Stmt) -> String {
+fn format_stmt_inline(stmt: &Stmt, style: FormatStyle) -> String {
     match stmt {
         Stmt::Let { name, value } => format!("{name}:={}", format_expr(value)),
         Stmt::Assign { name, value } => format!("{name}={}", format_expr(value)),
@@ -203,20 +245,31 @@ fn format_stmt_inline(stmt: &Stmt) -> String {
             then_body,
             else_body,
         } => {
-            let mut s = format!("?{}{{{}}}", format_expr(cond), format_stmts_compact(then_body));
+            let mut s = format!(
+                "?{}{{{}}}",
+                format_expr(cond),
+                format_stmts_compact(then_body, style)
+            );
             if !else_body.is_empty() {
-                s.push_str(&format!(":{{{}}}", format_stmts_compact(else_body)));
+                s.push_str(&format!(
+                    ":{{{}}}",
+                    format_stmts_compact(else_body, style)
+                ));
             }
             s
         }
         Stmt::While { cond, body } => {
-            format!("@{}{{{}}}", format_expr(cond), format_stmts_compact(body))
+            format!(
+                "@{}{{{}}}",
+                format_expr(cond),
+                format_stmts_compact(body, style)
+            )
         }
         Stmt::For { name, iter, body } => {
             format!(
                 "%{name}~{}{{{}}}",
                 format_expr(iter),
-                format_stmts_compact(body)
+                format_stmts_compact(body, style)
             )
         }
         Stmt::Return { value } => format!("^{}", format_expr(value)),
@@ -224,7 +277,7 @@ fn format_stmt_inline(stmt: &Stmt) -> String {
             let mut s = format!("#{}{{", format_expr(scrutinee));
             for (i, arm) in arms.iter().enumerate() {
                 if i > 0 {
-                    s.push(' ');
+                    s.push_str(field_join(style));
                 }
                 s.push_str(&format_pattern(&arm.pattern));
                 s.push('>');
@@ -235,7 +288,7 @@ fn format_stmt_inline(stmt: &Stmt) -> String {
                     }
                 }
                 s.push('{');
-                s.push_str(&format_stmts_compact(&arm.body));
+                s.push_str(&format_stmts_compact(&arm.body, style));
                 s.push('}');
             }
             s.push('}');
@@ -245,12 +298,12 @@ fn format_stmt_inline(stmt: &Stmt) -> String {
     }
 }
 
-fn format_stmts_compact(stmts: &[Stmt]) -> String {
+fn format_stmts_compact(stmts: &[Stmt], style: FormatStyle) -> String {
     stmts
         .iter()
-        .map(format_stmt_inline)
+        .map(|s| format_stmt_inline(s, style))
         .collect::<Vec<_>>()
-        .join(" ")
+        .join(stmt_join(style))
 }
 
 fn format_pattern(p: &Pattern) -> String {

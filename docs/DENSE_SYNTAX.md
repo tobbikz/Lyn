@@ -89,8 +89,37 @@ Corpus: `corpus/dense_edges.lyn`, `corpus/try_result.lyn`, `corpus/control.lyn`.
 
 `apply_fn_ir(envelope_json, fn_item_json)` replaces/appends one function in the module IR (see `agent.rs`) — no full-module rewrite.
 
+## Matrix pack (zero-space surface)
+
+Soft item keywords may glue with `/` instead of whitespace. Bodies may juxtapose statements with **no** spaces. Spaced dense (Zap today) still parses.
+
+| Spaced dense | Matrix pack |
+|--------------|-------------|
+| `m hello` | `m/hello` |
+| `i app` | `i/app` |
+| `f main()` | `f/main()` |
+| `.f pane(p:I)` | `.f/pane(p:I)` |
+| `r Point{x:I y:I}` | `r/Point{x:I y:I}` or `r/Point{x:Iy:I}` |
+
+```lyn
+m/hello
+.f/pane(p:I)>S{#p{0>"A"1>"B"_>"C"}}
+f/main()>U/io{n:=0@n<3{n=(n+1)}?n==3{print("ok")}:{print("no")}print("a")print("b")}
+```
+
+Emit:
+
+| Flag | Output |
+|------|--------|
+| `lyn --fmt <file>` | spaced dense (default) |
+| `lyn --fmt --matrix <file>` | Matrix pack (`m/name`, packed bodies) |
+
+Do **not** split `mhello` in the lexer — Matrix always uses `/` (or a space) after soft keywords so binders stay unambiguous.
+
+Corpus: `corpus/matrix_pack.lyn`.
+
 ## Compat / cutover
 
 - IR schema unchanged (`lyn_ir=1`) while AST shape unchanged.
-- Zap apps may keep long kit names; agents prefer short aliases.
+- Zap apps may keep long kit names **and spaced dense**; Matrix is additive parse only.
 - Verbose parse aliases: see [DENSE_CUTOVER.md](DENSE_CUTOVER.md) (gate before removal).
