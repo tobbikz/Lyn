@@ -39,9 +39,16 @@ cd $env:USERPROFILE\Documents\lyn
 ```
 
 ```bash
-cargo run -p lync --bin lyn -- examples/hello.lyn
-cargo test -p lyn --test agent_contract
+# brand-facing (animated; hides cargo)
+lyn make                 # → target/debug/lyn
+lyn make install         # → ~/.local/bin/lyn
+
+lyn examples/hello.lyn
+lyn test corpus/hello.lyn
+cargo test -p lyn --test agent_contract   # rustc tests only
 ```
+
+Bootstrap (first clone only): `cargo build -p lync --bin lyn` then prefer `lyn make`.
 
 Progreso: [docs/PROGRESS.md](docs/PROGRESS.md).
 

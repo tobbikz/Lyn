@@ -113,6 +113,14 @@ pub fn read_file_soft(path: &str) -> String {
     std::fs::read_to_string(path).unwrap_or_default()
 }
 
+/// Write file (create/overwrite). Returns path on success; empty on failure.
+pub fn write_file_soft(path: &str, body: &str) -> String {
+    match std::fs::write(path, body) {
+        Ok(()) => path.to_string(),
+        Err(_) => String::new(),
+    }
+}
+
 /// Create directory (and parents). Returns path; empty string on failure.
 pub fn ensure_dir(path: &str) -> String {
     match std::fs::create_dir_all(path) {
@@ -162,6 +170,18 @@ fn dispatch(name: &str, values: &[Value], _out: &mut dyn std::io::Write) -> Resu
         }
         "env_get" => Value::Str(env_get(es(values, name)?)),
         "read_file_soft" => Value::Str(read_file_soft(es(values, name)?)),
+        "write_file_soft" => {
+            let path = es(values, name)?;
+            let body = match values.get(1) {
+                Some(Value::Str(s)) => s.as_str(),
+                _ => {
+                    return Err(crate::error::Error::Runtime {
+                        message: "write_file_soft expects (Str path, Str body)".into(),
+                    })
+                }
+            };
+            Value::Str(write_file_soft(path, body))
+        }
         "ensure_dir" => Value::Str(ensure_dir(es(values, name)?)),
         other => {
             return Err(crate::error::Error::Runtime {
@@ -189,6 +209,12 @@ pub fn register_os_kit() -> Result<()> {
         Builtin {
             name: "read_file_soft",
             params: &[Type::Str],
+            ret: Type::Str,
+            effects: &[Effect::Io],
+        },
+        Builtin {
+            name: "write_file_soft",
+            params: &[Type::Str, Type::Str],
             ret: Type::Str,
             effects: &[Effect::Io],
         },
