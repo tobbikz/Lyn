@@ -12,7 +12,7 @@ pub enum Palette {
     Tokyo,
     Dracula,
     White,
-    /// OpenCode-inspired: black/gray chrome + cobalt accents.
+    /// OpenCode-inspired: charcoal chrome + peach accents.
     Opencode,
 }
 
@@ -166,20 +166,20 @@ impl Roles {
                 err: Rgb(0xc6, 0x28, 0x28),
                 masthead: Rgb(0x1a, 0x1a, 0x1a),
             },
-            // OpenCode: pure black + charcoal panels + cobalt (#4d78cc) accents.
+            // OpenCode: charcoal chrome + warm peach accent (#fab283), not cobalt.
             Palette::Opencode => Self {
-                bg: Rgb(0x00, 0x00, 0x00),
-                text: Rgb(0xcc, 0xcc, 0xcc),
-                muted: Rgb(0x66, 0x66, 0x66),
-                border: Rgb(0x2a, 0x2a, 0x2a),
-                accent: Rgb(0x4d, 0x78, 0xcc),
-                selection_fg: Rgb(0x00, 0x00, 0x00),
-                selection_bg: Rgb(0xc8, 0xc8, 0xc8),
-                hover_bg: Rgb(0x1a, 0x1a, 0x1a),
-                footer_key: Rgb(0x99, 0x99, 0x99),
-                ok: Rgb(0x4d, 0x78, 0xcc),
-                err: Rgb(0xe0, 0x60, 0x60),
-                masthead: Rgb(0x4d, 0x78, 0xcc),
+                bg: Rgb(0x24, 0x24, 0x24),
+                text: Rgb(0xee, 0xee, 0xee),
+                muted: Rgb(0x88, 0x88, 0x88),
+                border: Rgb(0x48, 0x48, 0x48),
+                accent: Rgb(0xfa, 0xb2, 0x83),
+                selection_fg: Rgb(0xee, 0xee, 0xee),
+                selection_bg: Rgb(0x3a, 0x3a, 0x3a),
+                hover_bg: Rgb(0x2e, 0x2e, 0x2e),
+                footer_key: Rgb(0xb0, 0xb0, 0xb0),
+                ok: Rgb(0x7f, 0xd8, 0x8f),
+                err: Rgb(0xe0, 0x6c, 0x75),
+                masthead: Rgb(0xfa, 0xb2, 0x83),
             },
         }
     }
