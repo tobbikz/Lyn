@@ -56,6 +56,7 @@ pub mod pkg;
 pub mod port;
 pub mod port_kit;
 pub mod process_cli;
+pub mod zap_compat;
 pub mod toolchain;
 pub mod provenance;
 pub mod polyglot;
