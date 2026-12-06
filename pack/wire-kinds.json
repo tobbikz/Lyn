@@ -1,0 +1,17 @@
+{
+  "lyn_wire_kinds": 1,
+  "id": "F-PL-29",
+  "note": "Standard compact kinds for LLM/agent peers (vendor=none)",
+  "kinds": [
+    {"k": "chat.ping", "r": "I", "b": "{}", "reply": "chat.pong"},
+    {"k": "chat.pong", "r": "S", "b": "{\"ack\":1}"},
+    {"k": "zap.status", "r": "S", "b": "{}"},
+    {"k": "zap.sql", "r": "S", "b": "SELECT 1"},
+    {"k": "zap.sql.dry", "r": "S", "b": "SELECT 1"},
+    {"k": "zap.bind", "r": "S", "b": "postgres|public|demo"},
+    {"k": "t.sum", "r": "I", "b": "[7,8,15]"},
+    {"k": "t.r", "r": "I", "b": "15"},
+    {"k": "t.a", "r": "I", "b": "1"},
+    {"k": "error", "r": "S", "b": "E542:need-kind"}
+  ]
+}

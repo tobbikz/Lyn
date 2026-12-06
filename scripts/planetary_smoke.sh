@@ -28,7 +28,10 @@ run ./scripts/fleet_zap_tcp.sh
 run ./scripts/fleet_nonlyn_reject.sh
 run ./scripts/fleet_docker_smoke.sh
 run ./scripts/llm_gate_pack.sh
+run ./scripts/wire_kinds_smoke.sh
+run ./scripts/llm_gate_ollama_smoke.sh
 run ./scripts/frameworks_planetary_smoke.sh
+run ./scripts/quantum_planetary_smoke.sh
 run "$LYN" c-asm-polyglot
 run "$LYN" sql-kit
 run "$LYN" pg-kit
