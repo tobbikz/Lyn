@@ -64,6 +64,7 @@ pub fn compile(module: &Module) -> Result<Program> {
 }
 
 pub fn compile_source(source: &str) -> Result<Program> {
+    crate::process_cli::ensure_os_kit();
     let module = crate::parse(source)?;
     compile(&module)
 }

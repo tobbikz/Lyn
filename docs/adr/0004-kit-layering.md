@@ -10,17 +10,17 @@ Lyn’s runtime had grown a large `sql_*` / `db_tree_*` / `db_*` Studio surface 
 
 ## Decision
 
-1. **Lyn core + generic kits** live in the language distribution:
+1. **Lyn language core** lives in `crates/lyn`:
    - language surface (dense/verbose), IR, effects, eval/vm/native
    - generic kits: `io`/`fs`/`net`/`async`/`quantum`/`rea`/`stats`/`ml`
-   - **TUI kit** (`tui_*`, alias `t_*`) — for **any** Lyn TUI app, not Zap-only
-2. **Zap Studio DB kit** (`db_*`, `db_tree_*`, `sql_*`, aliases `dt_*` / `s_*`) lives in **`crates/zap-host`**, registered at process start via `host_kits::register_kit` / `Op::HostCall`. **Not** a Lyn Cargo feature.
-3. **Product binary `zap`** (`crates/zap`) calls `zap_host::register()` then runs Lyn. Language CLI `lyn`/`lync` stays thin.
-4. **Package model:** libraries are downloadable/linkable kits (C++/Python-shaped), not language-embedded features.
-5. Agents/docs: “what Lyn is” = [`core_builtins`](../../crates/lyn/src/stdlib.rs) + TUI kit — not `sql_*`.
+   - **OS kit** (`cli_run_env` / `env_get` / `read_file_soft` / `ensure_dir`) via `process_cli::ensure_os_kit`
+2. **TUI library** lives in **`~/Projects/lyn-tui`** (`lyn-tui` crate) — buffer/scene/themes/widgets. Lyn only re-exports builtins (`tui_*` / `t_*`) + optional `result.*` dict bridge. Not Zap product code.
+3. **Zap Studio / SQL product** lives in **`apps/zap/**/*.lyn`** (and thin `crates/zap` launcher). **No** `zap-host` product kit; no `sql_*` / `db_*` in Lyn core.
+4. **Package model:** libraries are separate crates/repos (C++/Python-shaped), path- or git-linked — not language-embedded product features.
+5. Agents/docs: “what Lyn is” = language + generic kits + `lyn-tui` — not Zap SQL/Studio.
 
 ## Consequences
 
-- `cargo test -p lyn` builds a **thin** Lyn (no Studio modules).
-- Zap dogfood uses `cargo run -p zap` (or tests that call `zap_host::register()`).
-- Further kits follow the same HostCall registry.
+- `cargo test -p lyn` builds language + TUI dep; no Studio modules in-tree.
+- Zap dogfood: `cargo run -p zap` / `LYN_TUI=dump`.
+- Further kits follow HostCall registry (`process_cli` pattern).

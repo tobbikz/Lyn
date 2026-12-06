@@ -1,5 +1,5 @@
 //! Zap-on-Lyn — Home + Studio (Explorer|Structure|Console|Results).
-//! Needs `zap_host::register()` — Studio is not Lyn core.
+//! OS kit auto-registers via check/run; session_reset between backends.
 
 use std::path::PathBuf;
 
@@ -8,7 +8,7 @@ fn zap_main() -> PathBuf {
 }
 
 fn ensure_zap_kit() {
-    zap_host::register();
+    lyn::process_cli::ensure_os_kit();
 }
 
 #[test]
@@ -57,7 +57,7 @@ fn zap_vm_path_parity() {
     assert!(out_a.contains("zap: session ok"), "{out_a}");
 
     // Studio kit + TUI are process-local; clear between backends.
-    zap_host::reset();
+    lyn::process_cli::session_reset();
     lyn::tui::reset();
     ensure_zap_kit();
     let mut b = Vec::new();
@@ -159,17 +159,29 @@ fn main() -> Unit ! io, tui {
 #[test]
 fn sql_soft_error_no_panic() {
     ensure_zap_kit();
-    // Invalid SQL must soft-fail into results store, not abort the process.
-    let src = r#"
-module m
-fn main() -> Unit ! io {
-  sql_set_console("SELECT this_is_not_a_valid_zzz FROM nowhere;")
-  let n = sql_run()
-  print(str_concat("n=", str_int(n)))
-  print(sql_status())
+    // Invalid SQL must soft-fail into Lyn result dict, not abort the process.
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../apps/zap/_soft_error_smoke.lyn");
+    std::fs::write(
+        &path,
+        r#"m soft_error_smoke
+i result
+i sql_on
+i datasources
+.f main()>U/io,fs{
+  _:=datasources.load()
+  text:=sql_on.run("","SELECT this_is_not_a_valid_zzz FROM nowhere;",0)
+  n:=result.store_query("smoke",text)
+  print(str_concat("n=",str_int(n)))
+  print(datasources.session_status())
 }
-"#;
-    let out = lyn::run_to_string(src).unwrap().1;
+"#,
+    )
+    .unwrap();
+    let mut buf = Vec::new();
+    let run = lyn::run_path(&path, &mut buf);
+    let _ = std::fs::remove_file(&path);
+    run.expect("soft error smoke");
+    let out = String::from_utf8_lossy(&buf);
     assert!(out.contains("n="), "{out}");
     assert!(!out.contains("panic"), "{out}");
 }
@@ -186,7 +198,6 @@ fn main() -> Unit ! io, tui {
   tui_masthead("parity")
   tui_modal("Cell", "hello-cell")
   tui_present()
-  let _y = sql_yank()
   tui_modal_clear()
   tui_close()
   print("ok")

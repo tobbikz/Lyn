@@ -462,6 +462,10 @@ pub mod abi {
         }
     }
     /// Soft `/` for native/AOT — same defined error as eval/vm (`division by zero`).
+    ///
+    /// F-TL-17 profile note: soft-fail branches (b==0, i64::MIN/-1) keep this in Rust;
+    /// pure arithmetic twin moved to C as `lyn_kernel_i64_add` (`runtime/lyn_kernels.c`,
+    /// measured in `docs/KERNEL_PERF.md` / `kernel_profile`).
     #[unsafe(no_mangle)]
     pub extern "C" fn lyn_int_div(a: i64, b: i64) -> i64 {
         if stop_i64() {

@@ -1,0 +1,8 @@
+m tensor_dsl
+f main()>U/io{
+  assert(td_len(td_zeros(3))==3)
+  assert(tensor_get(td_ones(2),1)==1)
+  assert(tensor_get(td_arange(4),3)==3)
+  assert(tensor_get(td_full(2,9),0)==9)
+  print("ok")
+}

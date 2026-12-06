@@ -1,0 +1,4 @@
+m trace_smoke
+f main()>U/io@fuel{32}{
+  print(str_int(2+3))
+}

@@ -1,7 +1,7 @@
 m spectrum_e2e
-// WAVE spectrum-e2e skeleton — only live APIs (AC1–3, AC5 path).
-// Bridged / INTENT / epistemic / FORK_WORLD: see docs/WAVE_SPECTRUM_E2E.md (matrix).
-// native: contracts + tensors | bridged: none yet | missing: INTENT (blocks 100%)
+// WAVE spectrum-e2e story — AC1–4,6,8 native; AC5/9/10 goldens in tests/spectrum_e2e.rs
+// native: contracts, tensors, INTENT, mem, epistemic, FORK_WORLD
+// bridged: AC7 py_process_add (tests/spectrum_e2e.rs::ac7_bridge_*) · see WAVE_SPECTRUM_E2E.md
 
 f score(xs:Ten[I])>I@pre{tensor_rank(xs)==1}@post{ret>=0}@fuel{64}{
   ^tensor_get(xs,0)

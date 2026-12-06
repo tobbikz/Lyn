@@ -1,0 +1,4 @@
+m ide_db_packs
+/// Re-export apps/zap packs for ide_db/* (one-level MethodCall).
+i packs
+.f compare(pknd:S,driver:S,schema:S,table:S,extra:S)>S/io{packs.compare(pknd,driver,schema,table,extra)}

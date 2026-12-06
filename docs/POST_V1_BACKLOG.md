@@ -23,14 +23,15 @@
 11. ~~**Stdlib packs**~~ — time/RNG offline `corpus/packs_time_rng.lyn`; http still live-only ([STDLIB_PACKS.md](STDLIB_PACKS.md))  
 
 
+## P2.5 — Multi-backend north (locked)
+
+See **[MULTI_BACKEND_NORTH.md](MULTI_BACKEND_NORTH.md)** — 7 points (no Lyn→C transpile, parity backends, JIT/AOT, hot-patch, owned ABI, Cranelift→LLVM option, architecture honesty). Track progress here; do not dilute into Zap FILEMAP.
+
 ## P3 — Unique loop + standards pressure
 
 12. Effects + IR edit + multi-backend + hot-patch in one agent turn  
 13. **Memory / ABI / UB + agent loop** — [MEMORY_MODEL.md](MEMORY_MODEL.md), [ABI.md](ABI.md), [UB.md](UB.md), [AGENT_STANDARDS_LOOP.md](AGENT_STANDARDS_LOOP.md); `apply_fn_ir`, kit aliases `t_`/`dt_`/`s_`, nested spawn VM parity locked; next agent pass picks a new gap  
-
-
-
-14. **Inter-agent Lyn wire** — exchange `lyn_ir` + diagnose JSON as thinking/comms (VISION)
+14. **Inter-agent Lyn wire** — exchange `lyn_ir` + diagnose JSON as thinking/comms (VISION); gate = `lyn harness` · REAL A→B→A: `./scripts/wire_turn.sh` (see [HARNESS.md](HARNESS.md))
 
 ## P4 — AGI / AI-compute feature program
 

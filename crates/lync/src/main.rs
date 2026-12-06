@@ -69,6 +69,390 @@ fn main() -> ExitCode {
         return run_audit();
     }
 
+
+
+
+    // F-TL-11: `lyn equiv` — cross-impl Lyn vs Python add smoke
+    if matches!(args.first().map(String::as_str), Some("equiv" | "--equiv")) {
+        return match lyn::smoke_add_pairs() {
+            Ok(()) => {
+                println!("equiv ok: lyn≡python add pairs");
+                ExitCode::SUCCESS
+            }
+            Err(e) => fail(e),
+        };
+    }
+
+    // F-TL-12: `lyn --trace <file.lyn>` — wall/fuel JSON
+    if matches!(args.first().map(String::as_str), Some("--trace" | "trace")) {
+        args.remove(0);
+        let Some(path) = args.first().cloned() else {
+            eprintln!("usage: lyn --trace <file.lyn>");
+            return ExitCode::FAILURE;
+        };
+        let source = match fs::read_to_string(&path) {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("read {path}: {e}");
+                return ExitCode::FAILURE;
+            }
+        };
+        return match lyn::trace_source_json(&source, &path) {
+            Ok(j) => {
+                println!("{j}");
+                ExitCode::SUCCESS
+            }
+            Err(e) => fail(e),
+        };
+    }
+
+    // F-TL-15: `lyn harness <inbox.json|.txt>` — INTENT/IR gate; reject markdown
+    if matches!(args.first().map(String::as_str), Some("harness" | "--harness")) {
+        args.remove(0);
+        let Some(path) = args.first().cloned() else {
+            eprintln!("usage: lyn harness <inbox-file>");
+            return ExitCode::FAILURE;
+        };
+        let raw = match fs::read_to_string(&path) {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("read {path}: {e}");
+                return ExitCode::FAILURE;
+            }
+        };
+        return match lyn::gate_inbox(&raw) {
+            Ok(out) => {
+                println!("{out}");
+                ExitCode::SUCCESS
+            }
+            Err(e) => fail(e),
+        };
+    }
+
+    // F-TL-16: `lyn bench [file.lyn] [--iters N]` — eval vs native JSON
+    if matches!(args.first().map(String::as_str), Some("bench" | "--bench")) {
+        args.remove(0);
+        let mut iters: u32 = 5;
+        let mut path: Option<String> = None;
+        let mut i = 0;
+        while i < args.len() {
+            if args[i] == "--iters" {
+                i += 1;
+                let Some(n) = args.get(i) else {
+                    eprintln!("usage: lyn bench [file.lyn] [--iters N]");
+                    return ExitCode::FAILURE;
+                };
+                iters = n.parse().unwrap_or(5);
+            } else if !args[i].starts_with('-') {
+                path = Some(args[i].clone());
+            }
+            i += 1;
+        }
+        let source = match path {
+            Some(p) => match fs::read_to_string(&p) {
+                Ok(s) => s,
+                Err(e) => {
+                    eprintln!("read {p}: {e}");
+                    return ExitCode::FAILURE;
+                }
+            },
+            None => lyn::DEFAULT_BENCH_SRC.to_string(),
+        };
+        return match lyn::bench_eval_vs_native_json(&source, iters) {
+            Ok(j) => {
+                println!("{j}");
+                ExitCode::SUCCESS
+            }
+            Err(e) => fail(e),
+        };
+    }
+
+    // F-TL-17: `lyn kernel-profile` — C vs Rust i64 add timing
+    if matches!(
+        args.first().map(String::as_str),
+        Some("kernel-profile" | "--kernel-profile")
+    ) {
+        return match lyn::profile_i64_add_kernel_json() {
+            Ok(j) => {
+                println!("{j}");
+                ExitCode::SUCCESS
+            }
+            Err(e) => fail(e),
+        };
+    }
+
+    // F-TL-18: `lyn ir-cache <file.lyn>` — miss then hit JSON
+    if matches!(
+        args.first().map(String::as_str),
+        Some("ir-cache" | "--ir-cache")
+    ) {
+        args.remove(0);
+        let Some(path) = args.first().cloned() else {
+            eprintln!("usage: lyn ir-cache <file.lyn>");
+            return ExitCode::FAILURE;
+        };
+        let source = match fs::read_to_string(&path) {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("read {path}: {e}");
+                return ExitCode::FAILURE;
+            }
+        };
+        return match lyn::smoke_hit_miss(&source) {
+            Ok(j) => {
+                println!("{j}");
+                ExitCode::SUCCESS
+            }
+            Err(e) => fail(e),
+        };
+    }
+
+    // F-TL-19: `lyn parallel-compile <a.lyn> <b.lyn> …` — ≥2 units spike
+    if matches!(
+        args.first().map(String::as_str),
+        Some("parallel-compile" | "--parallel-compile")
+    ) {
+        args.remove(0);
+        if args.len() < 2 {
+            eprintln!("usage: lyn parallel-compile <a.lyn> <b.lyn> [more.lyn…]");
+            return ExitCode::FAILURE;
+        }
+        let paths: Vec<PathBuf> = args.iter().map(PathBuf::from).collect();
+        return match lyn::spike_parallel_compile_json(&paths) {
+            Ok(j) => {
+                println!("{j}");
+                ExitCode::SUCCESS
+            }
+            Err(e) => fail(e),
+        };
+    }
+
+    // F-TL-21: `lyn frontier` — real python3 process kit smoke
+    if matches!(
+        args.first().map(String::as_str),
+        Some("frontier" | "--frontier")
+    ) {
+        return match lyn::smoke_py_frontier() {
+            Ok(()) => {
+                println!("frontier ok: py_process_add ≡ native add");
+                ExitCode::SUCCESS
+            }
+            Err(e) => fail(e),
+        };
+    }
+
+    // F-ML-23: `lyn device-probe` — hw hints + available devices
+    if matches!(
+        args.first().map(String::as_str),
+        Some("device-probe" | "--device-probe")
+    ) {
+        println!("available: cpu,gpu,tpu,npu");
+        println!("hw: {}", lyn::accel::hw_probe_summary());
+        return ExitCode::SUCCESS;
+    }
+
+    // F-ML-24: `lyn vendor-probe` — CUDA/Metal/ROCm/Vulkan
+    if matches!(
+        args.first().map(String::as_str),
+        Some("vendor-probe" | "--vendor-probe")
+    ) {
+        let p = lyn::vendor::probe();
+        return match serde_json::to_string_pretty(&p) {
+            Ok(j) => {
+                println!("{j}");
+                ExitCode::SUCCESS
+            }
+            Err(e) => {
+                eprintln!("{e}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+
+    // F-HF-20: `lyn layered-ir <file.lyn>` — multilevel IR JSON
+    if matches!(
+        args.first().map(String::as_str),
+        Some("layered-ir" | "--layered-ir")
+    ) {
+        args.remove(0);
+        let Some(path) = args.first().cloned() else {
+            eprintln!("usage: lyn layered-ir <file.lyn>");
+            return ExitCode::FAILURE;
+        };
+        let source = match fs::read_to_string(&path) {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("read {path}: {e}");
+                return ExitCode::FAILURE;
+            }
+        };
+        return match lyn::to_layered_ir_json(&source) {
+            Ok(j) => {
+                println!("{j}");
+                ExitCode::SUCCESS
+            }
+            Err(e) => fail(e),
+        };
+    }
+
+    // F-ML-11: `lyn py-lib` — mature Python json/math via kit (TAINTED)
+    if matches!(
+        args.first().map(String::as_str),
+        Some("py-lib" | "--py-lib")
+    ) {
+        return match lyn::smoke_py_lib() {
+            Ok(()) => {
+                println!("py-lib ok: json.dumps + math.isqrt (TAINTED→gate)");
+                ExitCode::SUCCESS
+            }
+            Err(e) => fail(e),
+        };
+    }
+
+    // F-TL-22: `lyn wasm-sandbox [file.wasm]` — page cap + tiny add guest
+    if matches!(
+        args.first().map(String::as_str),
+        Some("wasm-sandbox" | "--wasm-sandbox")
+    ) {
+        args.remove(0);
+        let path = args
+            .first()
+            .cloned()
+            .unwrap_or_else(|| "corpus/wasm/add.wasm".into());
+        return match lyn::smoke_wasm_add_file(std::path::Path::new(&path)) {
+            Ok(j) => {
+                println!("{j}");
+                ExitCode::SUCCESS
+            }
+            Err(e) => fail(e),
+        };
+    }
+
+    // F-TL-13: `lyn --grammar gbnf` [--reject <file>] — artifact + illegal reject
+    if matches!(
+        args.first().map(String::as_str),
+        Some("--grammar" | "grammar")
+    ) {
+        args.remove(0);
+        let mut kind = "gbnf".to_string();
+        let mut reject_path: Option<PathBuf> = None;
+        let mut i = 0;
+        while i < args.len() {
+            if args[i] == "--reject" {
+                let Some(p) = args.get(i + 1).cloned() else {
+                    eprintln!("--grammar --reject requires a file path");
+                    return ExitCode::FAILURE;
+                };
+                reject_path = Some(PathBuf::from(p));
+                i += 2;
+            } else if !args[i].starts_with('-') && kind == "gbnf" && reject_path.is_none() {
+                kind = args[i].clone();
+                i += 1;
+            } else {
+                eprintln!("unknown grammar arg: {}", args[i]);
+                return ExitCode::FAILURE;
+            }
+        }
+        if let Some(path) = reject_path {
+            let sample = match fs::read_to_string(&path) {
+                Ok(s) => s,
+                Err(e) => {
+                    eprintln!("read {}: {e}", path.display());
+                    return ExitCode::FAILURE;
+                }
+            };
+            return match lyn::reject_illegal(&sample) {
+                Ok(()) => {
+                    println!("grammar accept: {}", path.display());
+                    ExitCode::SUCCESS
+                }
+                Err(e) => fail(e),
+            };
+        }
+        return match lyn::emit_grammar(&kind) {
+            Ok(s) => {
+                print!("{s}");
+                ExitCode::SUCCESS
+            }
+            Err(e) => fail(e),
+        };
+    }
+
+    // F-TL-10: `lyn pkg query|manifest` — skill manifests by effect/@pre
+    if matches!(args.first().map(String::as_str), Some("pkg" | "--pkg")) {
+        args.remove(0);
+        let sub = args.first().cloned().unwrap_or_else(|| "manifest".into());
+        if !args.is_empty() {
+            args.remove(0);
+        }
+        let mut effect: Option<String> = None;
+        let mut pre: Option<String> = None;
+        let mut manifest_path: Option<PathBuf> = None;
+        let mut i = 0;
+        while i < args.len() {
+            if args[i] == "--effect" || args[i] == "-e" {
+                effect = args.get(i + 1).cloned();
+                i += 2;
+            } else if args[i] == "--pre" {
+                pre = args.get(i + 1).cloned();
+                i += 2;
+            } else if args[i] == "--file" {
+                manifest_path = args.get(i + 1).map(PathBuf::from);
+                i += 2;
+            } else if !args[i].starts_with('-') && effect.is_none() {
+                effect = Some(args[i].clone());
+                i += 1;
+            } else {
+                eprintln!("unknown pkg arg: {}", args[i]);
+                return ExitCode::FAILURE;
+            }
+        }
+        if let Some(path) = manifest_path {
+            lyn::skill::reset();
+            if let Err(e) = lyn::load_manifest_path(&path) {
+                return fail(e);
+            }
+        } else if let Err(e) = lyn::seed_demo_catalog() {
+            return fail(e);
+        }
+        return match sub.as_str() {
+            "manifest" => {
+                println!("{}", lyn::manifest_json());
+                ExitCode::SUCCESS
+            }
+            "query" => {
+                let hits = lyn::skill_query(effect.as_deref(), pre.as_deref());
+                println!("{}", serde_json::to_string_pretty(&hits).unwrap_or_else(|_| "[]".into()));
+                ExitCode::SUCCESS
+            }
+            other => {
+                eprintln!("usage: lyn pkg manifest|query [--effect io] [--pre tensor_rank]");
+                eprintln!("unknown pkg subcommand: {other}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+
+
+    // F-TL-08: `lyn port` / `lyn --port` <file.py> — foreign ingest → lyn_ir + proposals
+    if matches!(
+        args.first().map(String::as_str),
+        Some("port" | "--port")
+    ) {
+        args.remove(0);
+        let Some(path) = args.first().cloned() else {
+            eprintln!("usage: lyn port <file.py|.rs|.cpp>");
+            return ExitCode::FAILURE;
+        };
+        return match lyn::port_file_json(std::path::Path::new(&path)) {
+            Ok(json) => {
+                println!("{json}");
+                ExitCode::SUCCESS
+            }
+            Err(e) => fail(e),
+        };
+    }
+
     // F-TL-04: `lyn repl` / `lyn --repl` [--eval <code>]
     if matches!(
         args.first().map(String::as_str),

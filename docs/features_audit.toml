@@ -593,67 +593,196 @@ smoke = ["test", "corpus/batch_wave2.lyn"]
 note = "batch_xc F-HF-18"
 # --- Spectrum stretch / not live yet (WAVE_SPECTRUM_E2E.md) ---
 
-[[planned]]
+[[live]]
 id = "F-TL-08"
-paths = ["docs/WAVE_SPECTRUM_E2E.md", "docs/FEATURES.md"]
-note = "lyn port AST ingest — stretch S1"
+paths = ["crates/lyn/src/port.rs", "crates/lync/src/main.rs", "corpus/port/fixtures/add.py", "corpus/port/fixtures/add.rs", "docs/WAVE_SPECTRUM_E2E.md"]
+smoke = ["port", "corpus/port/fixtures/add.rs"]
+note = "S1 CLOSED — lyn port py+rs→lyn_ir+proposals"
 
-[[planned]]
+[[live]]
+id = "F-TL-22"
+paths = ["crates/lyn/src/wasm_sandbox.rs", "crates/lyn/src/ffi_sandbox.rs", "docs/WASM_SANDBOX.md", "corpus/wasm/add.wasm", "docs/ERRORS.md"]
+smoke = ["wasm-sandbox", "corpus/wasm/add.wasm"]
+note = "RLIMIT_AS mem cap + Wasm page/fuel guest E524–E526"
+
+[[live]]
 id = "F-TL-09"
-paths = ["docs/WAVE_SPECTRUM_E2E.md", "docs/FEATURES.md"]
-note = "gradual foreign kit wrap — stretch S2"
+paths = ["crates/lyn/src/port_kit.rs", "crates/lyn/tests/port_wrap.rs", "corpus/port_wrap.lyn", "docs/PORT_WRAP.md"]
+note = "S2 CLOSED — HostCall oracle_add + native add equivalence"
 
-[[planned]]
+[[live]]
 id = "F-TL-10"
-paths = ["docs/WAVE_SPECTRUM_E2E.md", "docs/FEATURES.md"]
-note = "lyn pkg skill manifests — stretch S5"
+paths = ["crates/lyn/src/skill.rs", "crates/lync/src/main.rs", "docs/PKG_SKILLS.md", "corpus/skills_manifest.json"]
+smoke = ["pkg", "query", "--effect", "ml"]
+note = "S5 CLOSED — lyn pkg manifest/query by effect/@pre"
 
-[[planned]]
+[[live]]
 id = "F-TL-11"
-paths = ["docs/WAVE_SPECTRUM_E2E.md", "docs/FEATURES.md"]
-note = "cross-lang equivalence — stretch S6"
+paths = ["crates/lyn/src/equiv.rs", "crates/lync/src/main.rs", "docs/EQUIV.md"]
+smoke = ["equiv"]
+note = "S6 CLOSED — lyn≡python add pairs via run_capped"
 
-[[planned]]
+[[live]]
 id = "F-TL-12"
-paths = ["docs/WAVE_SPECTRUM_E2E.md", "docs/FEATURES.md"]
-note = "lyn trace hybrid — stretch S7"
+paths = ["crates/lyn/src/trace.rs", "crates/lync/src/main.rs", "docs/TRACE.md", "corpus/trace_smoke.lyn"]
+smoke = ["--trace", "corpus/trace_smoke.lyn"]
+note = "S7 CLOSED — wall/cpu/fuel/certainty JSON"
 
-[[planned]]
+[[live]]
 id = "F-TL-13"
-paths = ["docs/WAVE_SPECTRUM_E2E.md", "docs/FEATURES.md"]
-note = "BNF/GBNF export — stretch S8"
+paths = ["crates/lyn/src/grammar.rs", "crates/lync/src/main.rs", "docs/GRAMMAR.md", "corpus/grammar/legal_dense.lyn"]
+smoke = ["--grammar", "gbnf"]
+note = "S8 CLOSED — gbnf emit + reject_illegal E530"
 
-[[planned]]
+[[live]]
 id = "F-TL-14"
-paths = ["docs/WAVE_SPECTRUM_E2E.md", "docs/FEATURES.md"]
-note = "FFI process/Wasm sandbox — stretch S4"
+paths = ["crates/lyn/src/ffi_sandbox.rs", "docs/FFI_SANDBOX.md", "docs/SANDBOX.md"]
+note = "S4 CLOSED — run_capped process+timeout E523"
 
-[[planned]]
-id = "F-HF-25"
-paths = ["docs/WAVE_SPECTRUM_E2E.md", "docs/FEATURES.md"]
-note = "Boundary Guards EXTERNAL/TAINTED — stretch S3"
-
-[[planned]]
+[[live]]
 id = "F-TL-15"
-paths = ["docs/WAVE_SPECTRUM_E2E.md", "docs/FEATURES.md"]
-note = "INTENT-only harness gate — stretch S9 / H9-H10"
+paths = ["crates/lyn/src/harness.rs", "crates/lync/src/main.rs", "docs/HARNESS.md", "corpus/harness/inbox_intent.json", "corpus/harness/turns/", "scripts/wire_turn.sh", "docs/ERRORS.md"]
+smoke = ["harness", "corpus/harness/inbox_intent.json"]
+note = "S9 CLOSED — lyn_intent/lyn_ir gate; markdown → E540; A→B→A wire_turn.sh REAL"
 
-[[planned]]
+[[live]]
 id = "F-TL-16"
-paths = ["docs/WAVE_SPECTRUM_E2E.md", "docs/FEATURES.md"]
-note = "Perf P1 codegen/AOT/LLVM — stretch S10"
+paths = ["crates/lyn/src/perf_bench.rs", "crates/lync/src/main.rs", "docs/CODEGEN.md", "corpus/perf_bench.lyn"]
+smoke = ["bench", "--iters", "3"]
+note = "S10 CLOSED — lyn bench eval vs cranelift-jit; AOT path documented"
 
-[[planned]]
+[[live]]
 id = "F-TL-17"
-paths = ["docs/WAVE_SPECTRUM_E2E.md", "docs/FEATURES.md", "runtime/lyn_rt.c"]
-note = "Perf P2 hot runtime kernels — stretch S11"
+paths = ["runtime/lyn_kernels.c", "crates/lyn/src/kernel_profile.rs", "docs/KERNEL_PERF.md", "crates/lyn/src/host.rs"]
+smoke = ["kernel-profile"]
+note = "S11 CLOSED — lyn_kernel_i64_add C vs Rust profile"
 
-[[planned]]
+[[live]]
 id = "F-TL-18"
-paths = ["docs/WAVE_SPECTRUM_E2E.md", "docs/FEATURES.md"]
-note = "Perf P3 IR cache / incremental check — stretch S12"
+paths = ["crates/lyn/src/ir_cache.rs", "crates/lync/src/main.rs", "docs/IR_CACHE.md"]
+smoke = ["ir-cache", "corpus/hello.lyn"]
+note = "S12 CLOSED — check cache miss→hit JSON"
 
-[[planned]]
+[[live]]
 id = "F-TL-19"
-paths = ["docs/WAVE_SPECTRUM_E2E.md", "docs/FEATURES.md"]
-note = "Perf P4 parallel compile — stretch S13"
+paths = ["crates/lyn/src/parallel_compile.rs", "crates/lync/src/main.rs", "docs/PARALLEL_COMPILE.md"]
+smoke = ["parallel-compile", "corpus/hello.lyn", "corpus/trace_smoke.lyn"]
+note = "S13 CLOSED — parallel parse+check ≥2 units"
+
+[[live]]
+id = "F-TL-20"
+paths = ["crates/lyn/src/port.rs", "docs/PORT_CPP.md", "corpus/port/fixtures/add.cpp"]
+smoke = ["port", "corpus/port/fixtures/add.cpp"]
+note = "C++ tiny ingest → lyn_ir + proposals"
+
+[[live]]
+id = "F-TL-21"
+paths = ["crates/lyn/src/frontier.rs", "docs/FRONTIER.md", "docs/PORT_WRAP.md"]
+smoke = ["frontier"]
+note = "py_process_add real python3 child ≡ native after verify_gate"
+
+[[live]]
+id = "F-ML-12"
+paths = ["docs/adr/0006-stats-ml-kits.md", "crates/lyn/tests/stats_ml_stub.rs", "docs/FEATURES.md"]
+note = "stats/ml discovery stubs per ADR0006"
+
+[[live]]
+id = "F-TL-06"
+paths = ["crates/lync/src/main.rs", "crates/lyn/src/debug.rs", "docs/FEATURES.md"]
+note = "--disasm / --debug"
+
+[[live]]
+id = "F-AG-02"
+paths = ["docs/DENSE_SYNTAX.md", "docs/GRAMMAR.md", "crates/lyn/src/grammar.rs"]
+note = "dense + GBNF one-shape subset"
+
+[[live]]
+id = "F-AG-03"
+paths = ["docs/DENSE_SYNTAX.md", "docs/DENSE_CUTOVER.md", "docs/FEATURES.md"]
+note = "dense cutover shipped"
+
+[[live]]
+id = "F-AG-05"
+paths = ["crates/lyn/src/check.rs", "docs/FEATURES.md", "crates/lyn/tests/effects_stdlib.rs"]
+note = "effect set io/fs/net/async/tui/rea/stats/ml/quantum"
+
+[[live]]
+id = "F-NS-03"
+paths = ["crates/lyn/src/agent.rs", "crates/lyn/tests/agent_contract.rs", "docs/ERRORS.md"]
+note = "span + E### diagnose actionable"
+
+[[live]]
+id = "F-HF-04"
+paths = ["docs/CONTRACTS.md", "corpus/spectrum_e2e.lyn", "docs/FEATURES.md"]
+note = "@fuel + effects on spectrum story"
+
+[[live]]
+id = "F-HF-05"
+paths = ["crates/lyn/tests/agent_contract.rs", "docs/FEATURES.md"]
+note = "via F-NS-03 / F-AG-15"
+
+[[live]]
+id = "F-HF-09"
+paths = ["crates/lyn/tests/spectrum_e2e.rs", "docs/adr/0001-ir-schema.md", "docs/FEATURES.md"]
+note = "text ↔ lyn_ir round-trip (spectrum AC10)"
+
+[[live]]
+id = "F-ML-11"
+paths = ["crates/lyn/src/py_lib.rs", "docs/PY_LIB.md", "corpus/py_lib_smoke.lyn", "crates/lync/src/main.rs"]
+smoke = ["py-lib"]
+note = "mature json+math stdlib via process kit; TAINTED→gate"
+
+[[live]]
+id = "F-ML-07"
+paths = ["crates/lyn/src/tool_stream.rs", "docs/TOOL_STREAMS.md", "corpus/tool_streams.lyn"]
+smoke = ["test", "corpus/tool_streams.lyn"]
+note = "non-blocking tool_stream fanout/poll"
+
+[[live]]
+id = "F-ML-10"
+paths = ["crates/lyn/src/tensor_dsl.rs", "docs/TENSOR_DSL.md", "corpus/tensor_dsl.lyn"]
+smoke = ["test", "corpus/tensor_dsl.lyn"]
+note = "td_* tensor DSL for fast prototypes"
+
+[[live]]
+id = "F-ML-05"
+paths = ["crates/lyn/src/kernel_fuse.rs", "docs/KERNEL_FUSE.md"]
+note = "tensor_fused_add one-loop N-add"
+
+[[live]]
+id = "F-HF-24"
+paths = ["crates/lyn/src/ftp.rs", "docs/FTP.md", "docs/ERRORS.md"]
+note = "LYNT binary foreign tool frames"
+
+[[live]]
+id = "F-ML-09"
+paths = ["crates/lyn/src/neuro_sym.rs", "docs/NEURO_SYM.md"]
+note = "ns_ok/ns_and continuous∧logic"
+
+[[live]]
+id = "F-HF-20"
+paths = ["crates/lyn/src/layered_ir.rs", "docs/LAYERED_IR.md", "crates/lync/src/main.rs"]
+smoke = ["layered-ir", "corpus/hello.lyn"]
+note = "mlir-shaped agent/tensor/cpu layers"
+
+[[live]]
+id = "F-ML-06"
+paths = ["crates/lyn/src/par_nodes.rs", "docs/PAR_NODES.md"]
+note = "par_sum local 2-node spawn"
+
+[[live]]
+id = "F-ML-04"
+paths = ["crates/lyn/src/device.rs", "docs/DEVICE.md", "docs/ERRORS.md"]
+note = "device_* CPU target; accel E527 → F-ML-23"
+
+[[live]]
+id = "F-ML-23"
+paths = ["crates/lyn/src/accel.rs", "docs/ACCEL.md", "docs/DEVICE.md", "crates/lync/src/main.rs"]
+smoke = ["device-probe"]
+note = "gpu/tpu/npu backends + hw probe; vendor HW → F-ML-24"
+
+[[live]]
+id = "F-ML-24"
+paths = ["crates/lyn/src/vendor.rs", "docs/VENDOR.md", "docs/ERRORS.md", "crates/lync/src/main.rs"]
+smoke = ["vendor-probe"]
+note = "Vulkan wgpu compute + cuda/metal/rocm probes"

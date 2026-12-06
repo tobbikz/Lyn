@@ -26,4 +26,4 @@ Caps: `fs`, `net`, `io`, `async`, `tui`, `quantum`, `rea`, `stats`, `ml`.
 
 Denied host ops (`read_file` / `write_file` / `http_get`) → **E507**.
 
-Corpus: `corpus/sandbox.lyn`. Gaps: full process/Wasm isolation (F-TL-14), capability-typed blocks (F-NS-10).
+Corpus: `corpus/sandbox.lyn`. Process time+mem: `run_capped` / `run_capped_limited` (F-TL-14/22). Wasm pages: [WASM_SANDBOX.md](WASM_SANDBOX.md).

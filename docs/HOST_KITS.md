@@ -85,3 +85,7 @@ Kit + product TLS are process-local. Between backends in one test:
 4. run vm  
 
 Do **not** expect `host::reset()` to unload kits (registration survives runs by design).
+
+## Port wrap demo (F-TL-09)
+
+See [PORT_WRAP.md](PORT_WRAP.md) — `register_oracle_kit` + native migration equivalence.
