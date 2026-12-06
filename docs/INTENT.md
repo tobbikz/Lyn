@@ -23,7 +23,12 @@ Builtin named type `Intent` (not a user `record`). Fields:
 | `intent_wire(m)` | → JSON Str (`lyn_intent` envelope) |
 | `intent_parse(s)` | JSON Str → `Intent` |
 
-Wire envelope: `{ "lyn_intent": 1, "kind", "confidence", "reply", "body", "fuel" }`.
+Wire envelope (long keys still accepted):
+
+- Verbose: `{ "lyn_intent": 1, "kind", "confidence", "reply", "body", "fuel" }`
+- **Compact (default emit):** `{ "li": 1, "k", "c", "r", "b", "f" }`
+
+`intent_wire` emits compact. `intent_parse` / `lyn harness` accept both.
 
 ## Auctions / route-by-capability (F-PH-06)
 

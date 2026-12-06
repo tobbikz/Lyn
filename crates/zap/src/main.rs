@@ -1,13 +1,13 @@
-//! Zap Studio entry — registers the Zap host kit, then runs Lyn like `lyn`.
+//! Zap Studio launcher — ensures Lyn OS kit, then check/run `apps/zap/*.lyn`.
 //!
-//! Language-only work uses `lyn` / `lync` (no Studio). Zap DB/SQL lives here.
+//! Product logic is Lyn under `apps/zap/`. Language-only work uses `lyn` / `lync`.
 
 use std::env;
 use std::path::PathBuf;
 use std::process::{Command, ExitCode};
 
 fn main() -> ExitCode {
-    zap_host::register();
+    lyn::process_cli::ensure_os_kit();
 
     let mut args: Vec<String> = env::args().skip(1).collect();
     if args.is_empty() {
@@ -56,7 +56,7 @@ fn run_lyn_cli(args: Vec<String>) -> u8 {
     } else {
         // Fall back: print hint
         eprintln!("usage: zap [--check] [path.lyn]");
-        eprintln!("(Zap host kit registered — use Lyn packages for other libs)");
+        eprintln!("(OS kit registered — Zap product is apps/zap/*.lyn)");
         let _ = Command::new("true");
         2
     }

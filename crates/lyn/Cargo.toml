@@ -21,6 +21,8 @@ cranelift-object = { workspace = true }
 ureq = { workspace = true }
 toml = { workspace = true }
 crossterm = { workspace = true }
+lyn-tui = { workspace = true }
+wgpu = { workspace = true }
+pollster = { workspace = true }
+bytemuck = { workspace = true }
 
-[dev-dependencies]
-zap-host = { workspace = true }

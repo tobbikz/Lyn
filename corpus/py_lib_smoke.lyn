@@ -1,0 +1,11 @@
+m py_lib_smoke
+// F-ML-11 — requires register_py_lib_kit() (lyn py-lib / tests)
+f main()>U/io{
+  j:=py_json_dumps_int(7)
+  assert(is_foreign(j))
+  assert(epi_unwrap(verify_gate(j))=="7")
+  r:=py_math_isqrt(9)
+  assert(is_foreign(r))
+  assert(epi_unwrap(verify_gate(r))==3)
+  print("ok")
+}
