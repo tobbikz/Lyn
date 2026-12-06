@@ -313,6 +313,48 @@ fn core_builtins_vec() -> Vec<Builtin> {
             effects: &[Effect::Tui],
         },
         Builtin {
+            name: "tui_scan",
+            params: &[],
+            ret: Type::Str,
+            effects: &[Effect::Tui],
+        },
+        Builtin {
+            name: "tui_scan_line",
+            params: &[Type::Str],
+            ret: Type::Unit,
+            effects: &[Effect::Tui],
+        },
+        Builtin {
+            name: "tui_scan_indented",
+            params: &[Type::Int, Type::Str],
+            ret: Type::Unit,
+            effects: &[Effect::Tui],
+        },
+        Builtin {
+            name: "tui_request_animate",
+            params: &[],
+            ret: Type::Unit,
+            effects: &[Effect::Tui],
+        },
+        Builtin {
+            name: "tui_animating",
+            params: &[],
+            ret: Type::Int,
+            effects: &[Effect::Tui],
+        },
+        Builtin {
+            name: "tui_studio_split",
+            params: &[Type::Int, Type::Int, Type::Int],
+            ret: Type::Unit,
+            effects: &[Effect::Tui],
+        },
+        Builtin {
+            name: "tui_studio_top",
+            params: &[Type::Int],
+            ret: Type::Unit,
+            effects: &[Effect::Tui],
+        },
+        Builtin {
             name: "tui_section",
             params: &[Type::Str],
             ret: Type::Unit,
@@ -327,6 +369,18 @@ fn core_builtins_vec() -> Vec<Builtin> {
         Builtin {
             name: "tui_line",
             params: &[Type::Str],
+            ret: Type::Unit,
+            effects: &[Effect::Tui],
+        },
+        Builtin {
+            name: "tui_sql_line",
+            params: &[Type::Str, Type::Int, Type::Int],
+            ret: Type::Unit,
+            effects: &[Effect::Tui],
+        },
+        Builtin {
+            name: "tui_sql_edit_line",
+            params: &[Type::Str, Type::Int, Type::Int, Type::Int],
             ret: Type::Unit,
             effects: &[Effect::Tui],
         },

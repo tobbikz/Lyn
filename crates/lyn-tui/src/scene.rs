@@ -42,6 +42,13 @@ struct Scene {
     footer: String,
     modal: Option<ModalState>,
     dirty: bool,
+    /// Keep the host poll ~50ms while OpenCode scan (or other motion) is on screen.
+    animate: bool,
+    /// Studio top row: Explorer | Structure | Console (percentages, sum ≈ 100).
+    /// Prefer Explorer+Structure so names fit; Console absorbs shrink.
+    studio_split: [u16; 3],
+    /// Height % of the top band (Explorer/Structure/Console) vs Results below.
+    studio_top_pct: u16,
 }
 
 impl Scene {
@@ -65,8 +72,10 @@ impl Scene {
         self.header_right.clear();
         self.footer_brand.clear();
         self.footer.clear();
-        self.modal = None;
+        // Keep modal across clear — Zap pickers/help repaint content without flicker-close.
         self.dirty = false;
+        self.animate = false;
+        // Keep studio_split / studio_top_pct across clear — resized by host.
     }
 
     fn push_node(&mut self, n: Node) {
@@ -104,6 +113,9 @@ thread_local! {
         footer: String::new(),
         modal: None,
         dirty: false,
+        animate: false,
+        studio_split: [36, 34, 30],
+        studio_top_pct: 58,
     }) };
 }
 
@@ -117,6 +129,11 @@ pub fn clear() {
 
 pub fn is_dirty() -> bool {
     SCENE.with(|s| s.borrow().dirty)
+}
+
+/// True when the last composed frame requested motion (e.g. OpenCode blocks scan).
+pub fn wants_animate() -> bool {
+    SCENE.with(|s| s.borrow().animate)
 }
 
 fn with_scene<T>(f: impl FnOnce(&mut Scene) -> T) -> T {
@@ -173,11 +190,14 @@ pub fn tabs(labels: &str, active: i64) {
 
 /// Begin writing into a studio pane.
 /// Titles: Explorer / Structure / console / results (or `0`..`3`).
+/// Zap Structure mastheads are dynamic (`activity · cols`, `⏳ loading…`) — those
+/// must still route to pane 1 (do not fall through to the previous write_pane).
 /// `focused != 0` marks this pane as the accent/focus owner.
 pub fn pane(title: &str, focused: i64) {
     with_scene(|sc| {
         sc.layout = LayoutKind::Studio;
-        let key = title.trim().to_ascii_lowercase();
+        let raw = title.trim();
+        let key = raw.to_ascii_lowercase();
         let idx = match key.as_str() {
             "explorer" | "0" => 0,
             "structure" | "1" => 1,
@@ -187,28 +207,29 @@ pub fn pane(title: &str, focused: i64) {
             _ if key.contains("struct") || key.contains("propert") => 1,
             _ if key.contains("console") || key.contains("sql") => 2,
             _ if key.contains("result") => 3,
+            // Dynamic Structure titles from Zap (no literal "structure" in masthead).
+            _ if key.contains('·')
+                || key.contains("loading")
+                || key.ends_with(" cols")
+                || key.ends_with(" props")
+                || key.starts_with("admin") =>
+            {
+                1
+            }
             _ => sc.write_pane.clamp(0, 3) as usize,
         };
         sc.pane_titles[idx] = match idx {
             0 => "Explorer".into(),
             1 => {
-                if title.to_ascii_lowercase().contains("struct") || key == "1" {
-                    // Zap uses dynamic "structure · b · properties"
-                    if title.eq_ignore_ascii_case("structure") || key == "1" {
-                        "structure · properties".into()
-                    } else {
-                        title.into()
-                    }
+                if key == "structure" || key == "1" {
+                    "structure · properties".into()
                 } else {
-                    title.into()
+                    raw.into()
                 }
             }
             2 => "console".into(),
             _ => "results".into(),
         };
-        if idx == 1 && (key == "structure" || key == "1") {
-            sc.pane_titles[1] = "structure · properties".into();
-        }
         sc.write_pane = idx as i64;
         if focused != 0 {
             sc.focus_pane = idx as i64;
@@ -239,6 +260,130 @@ pub fn spinner() -> String {
     FRAMES[((t / 80) as usize) % FRAMES.len()].to_string()
 }
 
+/// OpenCode footer scanner cell trail: `(glyph, trail_idx)` where
+/// `trail_idx == 0` is the bright head, higher = dimmer; `None` = track.
+pub fn scan_cells() -> Vec<(char, Option<u8>)> {
+    const WIDTH: usize = 5;
+    const TRAIL: usize = 4;
+    const HOLD_END: usize = 4;
+    const HOLD_START: usize = 6;
+    let total = WIDTH + HOLD_END + (WIDTH - 1) + HOLD_START;
+    // ~20fps — matches animate poll slice in the Lyn TTY host.
+    let frame = ((crate::now_ms().unsigned_abs() / 50) as usize) % total.max(1);
+    let forward_frames = WIDTH;
+    let (active, forward, holding, hold_prog) = if frame < forward_frames {
+        (frame, true, false, 0usize)
+    } else if frame < forward_frames + HOLD_END {
+        (WIDTH - 1, true, true, frame - forward_frames)
+    } else if frame < forward_frames + HOLD_END + (WIDTH - 1) {
+        let bi = frame - forward_frames - HOLD_END;
+        (WIDTH - 2 - bi, false, false, 0)
+    } else {
+        (
+            0,
+            false,
+            true,
+            frame - forward_frames - HOLD_END - (WIDTH - 1),
+        )
+    };
+    (0..WIDTH)
+        .map(|i| {
+            let dist = if forward {
+                active as isize - i as isize
+            } else {
+                i as isize - active as isize
+            };
+            let idx = if holding {
+                dist + hold_prog as isize
+            } else if dist == 0 {
+                0
+            } else if dist > 0 && (dist as usize) < TRAIL {
+                dist
+            } else {
+                -1
+            };
+            if idx >= 0 && (idx as usize) < TRAIL {
+                ('■', Some(idx as u8))
+            } else {
+                ('⬝', None)
+            }
+        })
+        .collect()
+}
+
+/// Lyn CLI / OpenCode-style blocks scanner (`■` trail over `⬝` track).
+pub fn scan() -> String {
+    scan_cells().into_iter().map(|(ch, _)| ch).collect()
+}
+
+/// Push a live theme-colored scanner row into the active pane.
+pub fn scan_line(label: &str) {
+    scan_line_indent(0, label);
+}
+
+/// Scanner row with tree-depth indent (Explorer loading under a folder).
+pub fn scan_line_indent(indent: i64, label: &str) {
+    with_scene(|sc| {
+        sc.push_node(Node::Scan {
+            indent: indent.clamp(0, 24) as u16,
+            label: label.to_string(),
+        });
+        sc.animate = true;
+        sc.dirty = true;
+    });
+}
+
+/// Mark the scene as needing high-Hz idle refresh (Zap busy chrome, etc.).
+pub fn request_animate() {
+    with_scene(|sc| {
+        sc.animate = true;
+        sc.dirty = true;
+    });
+}
+
+/// Set Studio column percentages (Explorer, Structure, Console). Console absorbs
+/// shrink so Explorer/Structure stay readable by default.
+pub fn studio_split(explorer: i64, structure: i64, console: i64) {
+    with_scene(|sc| {
+        sc.studio_split = normalize_studio_split(explorer, structure, console);
+        sc.dirty = true;
+    });
+}
+
+/// Set top-band height percent (Explorer/Structure/Console vs Results).
+/// Wide range so Results can go near-fullscreen (~8% top chrome).
+pub fn studio_top_pct(pct: i64) {
+    with_scene(|sc| {
+        sc.studio_top_pct = pct.clamp(8, 92) as u16;
+        sc.dirty = true;
+    });
+}
+
+fn normalize_studio_split(explorer: i64, structure: i64, console: i64) -> [u16; 3] {
+    let mut e = explorer.clamp(24, 55) as u16;
+    let mut s = structure.clamp(22, 50) as u16;
+    let mut c = console.clamp(18, 55) as u16;
+    let sum = (e as u32) + (s as u32) + (c as u32);
+    if sum == 100 {
+        return [e, s, c];
+    }
+    // Prefer keeping Explorer+Structure; console fills remainder.
+    let left = (e as i32) + (s as i32);
+    c = (100i32 - left).clamp(18, 55) as u16;
+    let rem = 100u16.saturating_sub(c);
+    if e + s != rem {
+        let denom = (e as u32 + s as u32).max(1);
+        e = (((e as u32) * (rem as u32)) / denom) as u16;
+        e = e.clamp(24, 55);
+        s = rem.saturating_sub(e).max(22);
+        c = 100u16.saturating_sub(e.saturating_add(s)).max(18);
+        if e + s + c != 100 {
+            return [36, 34, 30];
+        }
+    }
+    [e, s, c]
+}
+
 pub fn section(text: &str) {
     with_scene(|sc| {
         sc.push_node(Node::Section(text.to_string()));
@@ -259,6 +404,36 @@ pub fn list_row(selected: i64, text: &str) {
 pub fn line(text: &str) {
     with_scene(|sc| {
         sc.push_node(Node::Line(text.to_string()));
+        sc.dirty = true;
+    });
+}
+
+/// SQL console line with syntax colors. `selected != 0` → Ctrl-A wash; `cursor != 0` → ▌ at end.
+pub fn sql_line(text: &str, selected: i64, cursor: i64) {
+    with_scene(|sc| {
+        sc.push_node(Node::SqlLine {
+            text: text.to_string(),
+            selected: selected != 0,
+            cursor: cursor != 0,
+            caret_col: -1,
+            sel_lo: -1,
+            sel_hi: -1,
+        });
+        sc.dirty = true;
+    });
+}
+
+/// Editor line: caret column + optional [sel_lo, sel_hi) within the line (char offsets).
+pub fn sql_edit_line(text: &str, caret_col: i64, sel_lo: i64, sel_hi: i64) {
+    with_scene(|sc| {
+        sc.push_node(Node::SqlLine {
+            text: text.to_string(),
+            selected: false,
+            cursor: false,
+            caret_col,
+            sel_lo,
+            sel_hi,
+        });
         sc.dirty = true;
     });
 }
@@ -516,7 +691,8 @@ fn paint_home(buf: &mut Buffer, area: Rect, sc: &Scene, roles: Roles) {
 }
 
 fn paint_studio(buf: &mut Buffer, area: Rect, sc: &Scene, roles: Roles) {
-    let top_h = ((area.height as u32 * 58) / 100).max(6) as u16;
+    let top_pct = sc.studio_top_pct.clamp(8, 92) as u32;
+    let top_h = ((area.height as u32 * top_pct) / 100).max(3) as u16;
     let foot_h = 1u16;
     let mast_h = 1u16;
     let results_h = area
@@ -529,7 +705,12 @@ fn paint_studio(buf: &mut Buffer, area: Rect, sc: &Scene, roles: Roles) {
 
     crate::widgets::paint_masthead(buf, root[0], roles, &mast_label(sc), &sc.header_right);
 
-    let top = split_h(root[1], &[22, 28, 50]);
+    let split = if sc.studio_split.iter().copied().sum::<u16>() < 50 {
+        [36u16, 34, 30]
+    } else {
+        sc.studio_split
+    };
+    let top = split_h(root[1], &split);
 
     let t0 = if sc.pane_titles[0].is_empty() {
         "Explorer".to_string()
@@ -588,6 +769,8 @@ pub fn paint_to_buffer(buf: &mut Buffer) {
             sc.footer_brand.clone(),
             sc.footer.clone(),
             sc.modal.clone(),
+            sc.studio_split,
+            sc.studio_top_pct,
         )
     });
     let (
@@ -606,6 +789,8 @@ pub fn paint_to_buffer(buf: &mut Buffer) {
         footer_brand,
         footer,
         modal,
+        studio_split,
+        studio_top_pct,
     ) = snapshot;
     let roles = Roles::for_palette(palette);
     let area = buf.area();
@@ -629,6 +814,9 @@ pub fn paint_to_buffer(buf: &mut Buffer) {
         footer,
         modal: modal.clone(),
         dirty: true,
+        animate: false,
+        studio_split,
+        studio_top_pct,
     };
 
     match layout_kind {
@@ -649,4 +837,59 @@ pub fn present_dump(out: &mut dyn Write, cols: usize) -> Result<bool> {
     let text = present_text(cols);
     write!(out, "{text}").map_err(|e| format!("io error: {e}"))?;
     Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dynamic_structure_title_routes_to_pane_1() {
+        clear();
+        layout("studio");
+        pane("Explorer", 1);
+        line("ex-row");
+        pane("activity · cols", 0);
+        line("TABLE");
+        line("COLUMNS");
+        let dump = present_text(100);
+        assert!(
+            dump.contains("COLUMNS"),
+            "structure body missing from dump:\n{dump}"
+        );
+        assert!(
+            dump.contains("activity") || dump.contains("cols") || dump.contains("structure"),
+            "structure title missing:\n{dump}"
+        );
+        // Explorer must not be the only place lines landed — structure pane title default
+        // should be replaced by dynamic masthead.
+        assert!(
+            !dump.contains("structure · properties") || dump.contains("activity"),
+            "expected dynamic structure title, got default only:\n{dump}"
+        );
+    }
+
+    #[test]
+    fn studio_split_defaults_favor_explorer() {
+        clear();
+        layout("studio");
+        studio_split(36, 34, 30);
+        pane("Explorer", 1);
+        list_row(1, "calendar_events_long");
+        pane("structure · audit_log · cols", 0);
+        line("created_at timestamp with time zone");
+        pane("console", 0);
+        line("SELECT 1");
+        pane("results", 0);
+        line("ok");
+        let dump = present_text(120);
+        assert!(
+            dump.contains("calendar_events_long") || dump.contains("calendar_events"),
+            "explorer name truncated in dump:\n{dump}"
+        );
+        assert!(
+            dump.contains("timestamp") || dump.contains("created_at"),
+            "structure line missing:\n{dump}"
+        );
+    }
 }
