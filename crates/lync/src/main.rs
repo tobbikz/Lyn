@@ -38,6 +38,55 @@ fn main() -> ExitCode {
         };
     }
 
+    // Agent navigate (#16): `lyn outline <file>` / `lyn locate <name> <file>`
+    if matches!(args.first().map(String::as_str), Some("outline" | "--outline")) {
+        args.remove(0);
+        let Some(path) = args.first().map(PathBuf::from) else {
+            eprintln!("usage: lyn outline <file.lyn>");
+            return ExitCode::FAILURE;
+        };
+        let source = match fs::read_to_string(&path) {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("read {}: {e}", path.display());
+                return ExitCode::FAILURE;
+            }
+        };
+        return match lyn::outline_source(&source) {
+            Ok(text) => {
+                print!("{text}");
+                ExitCode::SUCCESS
+            }
+            Err(e) => fail(e),
+        };
+    }
+    if matches!(args.first().map(String::as_str), Some("locate" | "--locate")) {
+        args.remove(0);
+        let Some(name) = args.first().cloned() else {
+            eprintln!("usage: lyn locate <fn_name> <file.lyn>");
+            return ExitCode::FAILURE;
+        };
+        args.remove(0);
+        let Some(path) = args.first().map(PathBuf::from) else {
+            eprintln!("usage: lyn locate <fn_name> <file.lyn>");
+            return ExitCode::FAILURE;
+        };
+        let source = match fs::read_to_string(&path) {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("read {}: {e}", path.display());
+                return ExitCode::FAILURE;
+            }
+        };
+        return match lyn::locate_source(&source, &name) {
+            Ok(text) => {
+                print!("{text}");
+                ExitCode::SUCCESS
+            }
+            Err(e) => fail(e),
+        };
+    }
+
     // F-TL-03: `lyn test` / `lyn --test` [dir|file] [--parity]
     if matches!(
         args.first().map(String::as_str),
@@ -1611,6 +1660,8 @@ fn usage() {
     eprintln!("  {bin} <file.lyn>               # run (default)");
     eprintln!("  {bin} --check <file.lyn>       # typecheck");
     eprintln!("  {bin} test [dir|file] [--parity]");
+    eprintln!("  {bin} outline <file.lyn>       # symbol index (navigable compact lines)");
+    eprintln!("  {bin} locate <fn> <file.lyn>   # one packed fn (no whole-module dump)");
     eprintln!("  {bin} repl [--eval <code>]");
     eprintln!("  {bin} audit");
     eprintln!("  {bin} --parse|--run|--vm|--native <file.lyn>");

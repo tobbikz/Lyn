@@ -91,7 +91,9 @@ Corpus: `corpus/dense_edges.lyn`, `corpus/try_result.lyn`, `corpus/control.lyn`.
 
 ## Compact surface (preferred authoring)
 
-**Prefer compact for new `.lyn`.** Soft item keywords glue with `/` instead of whitespace. `--fmt --compact` emits a **single packed stream**: no interior spaces, items glued after `}` (`.f/a(){…}.f/b(){…}`), bare assign/let RHS parenthesized when needed (`blob=(ln)first=0`) so binders never fuse. Newlines appear only where the lexer cannot split abutting names (e.g. consecutive `i/packs` / `i/sql_on`). Spaced dense still parses and may remain in existing product trees.
+**Prefer compact for new `.lyn`.** Soft item keywords glue with `/` instead of whitespace. `--fmt --compact` emits **navigable compact**: packed bodies (zero interior spaces; RHS parenthesized when needed so binders never fuse), **one top-level item per line** (`m/…`, each `i/…`, each `.f/…`). That keeps token density while restoring grep/outline granules.
+
+Agent understand (issue #16): prefer `lyn outline <file>` and `lyn locate <fn> <file>` over ripgrep on mega-lines — locate returns a single packed fn, not the whole module.
 
 | Spaced dense | Compact |
 |--------------|---------|
@@ -103,7 +105,8 @@ Corpus: `corpus/dense_edges.lyn`, `corpus/try_result.lyn`, `corpus/control.lyn`.
 
 ```lyn
 m/hello
-.f/pane(p:I)>S{#p{0>"A"1>"B"_>"C"}}f/main()>U/io{n:=0@n<3{n=(n+1)}?n==3{print("ok")}:{print("no")}print("a")print("b")}
+.f/pane(p:I)>S{#p{0>"A"1>"B"_>"C"}}
+f/main()>U/io{n:=0@n<3{n=(n+1)}?n==3{print("ok")}:{print("no")}print("a")print("b")}
 ```
 
 Emit:
@@ -111,7 +114,9 @@ Emit:
 | Flag | Output |
 |------|--------|
 | `lyn --fmt <file>` | spaced dense (tooling default) |
-| `lyn --fmt --compact <file>` | compact stream (`m/name`, zero-space) |
+| `lyn --fmt --compact <file>` | navigable compact (packed bodies, one item / line) |
+| `lyn outline <file>` | symbol index with compact line numbers |
+| `lyn locate <fn> <file>` | one packed fn source |
 
 Do **not** split `mhello` in the lexer — compact always uses `/` (or a space) after soft keywords so binders stay unambiguous.
 
