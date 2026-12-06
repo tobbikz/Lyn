@@ -2686,6 +2686,54 @@ fn eval_call(
     if callee == "tui_spinner" {
         return Ok(Value::Str(crate::tui::spinner()));
     }
+    if callee == "tui_scan" {
+        return Ok(Value::Str(crate::tui::scan()));
+    }
+    if callee == "tui_scan_line" {
+        let Some(Value::Str(s)) = values.first() else {
+            return Err(Error::Runtime {
+                message: "tui_scan_line expects Str".into(),
+            });
+        };
+        crate::tui::scan_line(s);
+        return Ok(Value::Unit);
+    }
+    if callee == "tui_scan_indented" {
+        let (Some(Value::Int(ind)), Some(Value::Str(s))) = (values.first(), values.get(1)) else {
+            return Err(Error::Runtime {
+                message: "tui_scan_indented expects (Int, Str)".into(),
+            });
+        };
+        crate::tui::scan_line_indent(*ind, s);
+        return Ok(Value::Unit);
+    }
+    if callee == "tui_request_animate" {
+        crate::tui::request_animate();
+        return Ok(Value::Unit);
+    }
+    if callee == "tui_animating" {
+        return Ok(Value::Int(if crate::tui::wants_animate() { 1 } else { 0 }));
+    }
+    if callee == "tui_studio_split" {
+        let (Some(Value::Int(e)), Some(Value::Int(s)), Some(Value::Int(c))) =
+            (values.first(), values.get(1), values.get(2))
+        else {
+            return Err(Error::Runtime {
+                message: "tui_studio_split expects (Int, Int, Int)".into(),
+            });
+        };
+        crate::tui::studio_split(*e, *s, *c);
+        return Ok(Value::Unit);
+    }
+    if callee == "tui_studio_top" {
+        let Some(Value::Int(p)) = values.first() else {
+            return Err(Error::Runtime {
+                message: "tui_studio_top expects Int".into(),
+            });
+        };
+        crate::tui::studio_top_pct(*p);
+        return Ok(Value::Unit);
+    }
     if callee == "tui_section" {
         let Some(Value::Str(s)) = values.first() else {
             return Err(Error::Runtime {
@@ -2712,6 +2760,37 @@ fn eval_call(
             });
         };
         crate::tui::line(s);
+        return Ok(Value::Unit);
+    }
+    if callee == "tui_sql_line" {
+        let (Some(Value::Str(s)), Some(Value::Int(sel)), Some(Value::Int(cur))) =
+            (values.first(), values.get(1), values.get(2))
+        else {
+            return Err(Error::Runtime {
+                message: "tui_sql_line expects (Str, Int, Int)".into(),
+            });
+        };
+        crate::tui::sql_line(s, *sel, *cur);
+        return Ok(Value::Unit);
+    }
+    if callee == "tui_sql_edit_line" {
+        let (
+            Some(Value::Str(s)),
+            Some(Value::Int(caret)),
+            Some(Value::Int(sel_lo)),
+            Some(Value::Int(sel_hi)),
+        ) = (
+            values.first(),
+            values.get(1),
+            values.get(2),
+            values.get(3),
+        )
+        else {
+            return Err(Error::Runtime {
+                message: "tui_sql_edit_line expects (Str, Int, Int, Int)".into(),
+            });
+        };
+        crate::tui::sql_edit_line(s, *caret, *sel_lo, *sel_hi);
         return Ok(Value::Unit);
     }
     if callee == "tui_aside" {

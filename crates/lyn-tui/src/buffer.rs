@@ -1,7 +1,7 @@
 //! Lyn TUI cell buffer — product paint target (not ratatui Frame).
 
 use crossterm::style::{Color as CtColor, SetBackgroundColor, SetForegroundColor};
-use crossterm::{cursor, terminal, QueueableCommand};
+use crossterm::{cursor, QueueableCommand};
 use std::io::{self, Write};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -176,23 +176,33 @@ impl Buffer {
     }
 
     /// Flush buffer to stdout via crossterm (live TTY).
+    /// Overwrites in place — no full-screen Clear (that caused visible flicker).
     pub fn flush_tty(&self) -> io::Result<()> {
         let mut out = io::stdout();
-        out.queue(terminal::Clear(terminal::ClearType::All))?;
+        out.queue(cursor::Hide)?;
+        out.queue(cursor::MoveTo(0, 0))?;
         let mut last = Style::default();
+        // Force a style reset once so stale attrs from the previous frame don't leak.
+        out.queue(crossterm::style::SetAttribute(
+            crossterm::style::Attribute::Reset,
+        ))?;
+        out.queue(SetForegroundColor(CtColor::Reset))?;
+        out.queue(SetBackgroundColor(CtColor::Reset))?;
         for y in 0..self.height {
             out.queue(cursor::MoveTo(0, y))?;
             for x in 0..self.width {
                 let cell = self.cells[self.idx(x, y).unwrap()];
                 if cell.style.fg != last.fg {
-                    if let Some(fg) = cell.style.fg {
-                        out.queue(SetForegroundColor(fg.to_crossterm()))?;
-                    }
+                    match cell.style.fg {
+                        Some(fg) => out.queue(SetForegroundColor(fg.to_crossterm()))?,
+                        None => out.queue(SetForegroundColor(CtColor::Reset))?,
+                    };
                 }
                 if cell.style.bg != last.bg {
-                    if let Some(bg) = cell.style.bg {
-                        out.queue(SetBackgroundColor(bg.to_crossterm()))?;
-                    }
+                    match cell.style.bg {
+                        Some(bg) => out.queue(SetBackgroundColor(bg.to_crossterm()))?,
+                        None => out.queue(SetBackgroundColor(CtColor::Reset))?,
+                    };
                 }
                 if cell.style.bold != last.bold {
                     if cell.style.bold {
@@ -209,6 +219,10 @@ impl Buffer {
                 write!(out, "{}", cell.ch)?;
             }
         }
+        out.queue(crossterm::style::SetAttribute(
+            crossterm::style::Attribute::Reset,
+        ))?;
+        out.queue(cursor::MoveTo(0, 0))?;
         out.flush()?;
         Ok(())
     }

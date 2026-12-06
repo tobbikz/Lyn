@@ -74,6 +74,89 @@ i osutil
 }
 .f set_status(msg:S)>U/io{dset("studio.status",msg)}
 
+/// Studio column % (Explorer | Structure | Console). Defaults favor names over console width.
+.f split_e()>I/io{diget("studio.split_e",36)}
+.f split_s()>I/io{diget("studio.split_s",34)}
+.f split_c()>I/io{diget("studio.split_c",30)}
+.f top_pct()>I/io{diget("studio.top_pct",58)}
+.f view_e()>I/io{diget("studio.view_e",36)}
+.f view_s()>I/io{diget("studio.view_s",34)}
+.f view_c()>I/io{diget("studio.view_c",30)}
+.f lerp_step(cur:I,tgt:I)>I{
+  ?(cur==tgt){^cur}
+  ?(cur<tgt){
+    gap:=(tgt-cur)
+    ?(gap>8){^(cur+4)}
+    ?(gap>3){^(cur+2)}
+    ^(cur+1)
+  }
+  gap2:=(cur-tgt)
+  ?(gap2>8){^(cur-4)}
+  ?(gap2>3){^(cur-2)}
+  (cur-1)
+}
+.f apply_layout(pane:I)>U/io,tui{
+  be:=split_e()
+  bs:=split_s()
+  bc:=split_c()
+  te:=be
+  ts:=bs
+  tc:=bc
+  rest_w:=0
+  denom:=1
+  ?(pane==2){
+    tc=50
+    rest_w=(100-tc)
+    denom=(be+bs)
+    ?(denom<1){denom=1}
+    te=((be*rest_w)/denom)
+    ?(te<22){te=22}
+    ?(te>40){te=40}
+    ts=(rest_w-te)
+    ?(ts<20){ts=20 te=(rest_w-ts)}
+  }
+  ve:=lerp_step(view_e(),te)
+  vs:=lerp_step(view_s(),ts)
+  vc:=lerp_step(view_c(),tc)
+  sumv:=(ve+vs+vc)
+  ?(sumv!=100){vc=(100-ve-vs) ?(vc<18){vc=18}}
+  diset("studio.view_e",ve)
+  diset("studio.view_s",vs)
+  diset("studio.view_c",vc)
+  tui_studio_split(ve,vs,vc)
+  tui_studio_top(top_pct())
+  ?(ve!=te){tui_request_animate()}:{?(vs!=ts){tui_request_animate()}:{?(vc!=tc){tui_request_animate()}}}
+}
+.f resize_h(dir:I)>U/io,tui{
+  /// dir<0 Ctrl-Left grow Explorer/Structure; dir>0 Ctrl-Right grow Console.
+  e:=split_e()
+  s:=split_s()
+  c:=split_c()
+  ?(dir<0){
+    ?(c>18){c=(c-3) e=(e+2) s=(s+1)}
+  }:{
+    ?(e>24){?(c<55){e=(e-2) s=(s-1) c=(c+3)}}
+  }
+  diset("studio.split_e",e)
+  diset("studio.split_s",s)
+  diset("studio.split_c",c)
+  /// Snap view to new base immediately on manual resize.
+  diset("studio.view_e",e)
+  diset("studio.view_s",s)
+  diset("studio.view_c",c)
+  tui_studio_split(e,s,c)
+  tui_studio_top(top_pct())
+  set_status(str_concat("split ",str_concat(str_int(e),str_concat("/",str_concat(str_int(s),str_concat("/",str_int(c)))))))
+}
+.f resize_v(dir:I)>U/io,tui{
+  /// dir<0 Ctrl-Up more top band; dir>0 Ctrl-Down more Results.
+  t:=top_pct()
+  ?(dir<0){?(t<80){t=(t+3)}}:{?(t>35){t=(t-3)}}
+  diset("studio.top_pct",t)
+  tui_studio_top(t)
+  set_status(str_concat("top ",str_concat(str_int(t),"%")))
+}
+
 .f where_sql()>S/io{dget("studio.where")}
 .f order_sql()>S/io{dget("studio.order")}
 .f set_where(sql:S)>U/io{dset("studio.where",sql)}
@@ -93,11 +176,29 @@ i osutil
 
 .f console()>S/io{tree.console_sql()}
 .f set_console(sql:S)>U/io{tree.set_console_sql(sql)}
-.f console_push(ch:S)>U/io{set_console(str_concat(console(),ch))}
+.f console_selected()>I/io{diget("studio.console_sel",0)}
+.f console_select_all()>U/io{diset("studio.console_sel",1)}
+.f console_clear_sel()>U/io{diset("studio.console_sel",0)}
+.f console_push(ch:S)>U/io{
+  ?(console_selected()==1){
+    set_console(ch)
+    console_clear_sel()
+  }:{
+    set_console(str_concat(console(),ch))
+  }
+}
 .f console_backspace()>U/io{
-  c:=console()
-  n:=str_len(c)
-  ?(n>0){set_console(str_slice(c,0,(n-1)))}
+  ?(console_selected()==1){
+    set_console("")
+    console_clear_sel()
+  }:{
+    c:=console()
+    n:=str_len(c)
+    ?(n>0){set_console(str_slice(c,0,(n-1)))}
+  }
+}
+.f console_delete_sel()>U/io{
+  ?(console_selected()==1){set_console("") console_clear_sel()}
 }
 
 .f limit()>I/io{
@@ -152,9 +253,11 @@ i osutil
   diset("studio.undo_n",0)
 }
 .f note_snapshot()>U/io{
-  
   diset("studio.original_nrows",result.row_count())
-  dset("studio.pk_tsv",sql_pk_tsv(dget("studio.table_db"),dget("studio.table_schema"),dget("studio.table_name")))
+  /// Reuse Structure-cached PKs when present (avoids a second round-trip on open).
+  ?(str_len(dget("studio.pk_tsv"))==0){
+    dset("studio.pk_tsv",sql_pk_tsv(dget("studio.table_db"),dget("studio.table_schema"),dget("studio.table_name")))
+  }
   clear_mut()
 }
 .f bind_table(db:S,schema:S,table:S)>U/io{
@@ -238,7 +341,8 @@ i osutil
 }
 .f sql_bind_table(db:S,schema:S,table:S)>U/io{
   bind_table(db,schema,table)
-  dset("studio.pk_tsv",sql_pk_tsv(db,schema,table))
+  /// PK filled by Structure rebuild (or note_snapshot fallback) — avoid double fetch.
+  dset("studio.pk_tsv","")
 }
 .f table_from()>S/io{
   schema:=dget("studio.table_schema")
@@ -273,6 +377,7 @@ i osutil
   schema:=tree.sel_schema()
   table:=tree.sel_table()
   ?(str_len(table)==0){set_status("open · no table") ^0}
+  set_status(str_concat("opening ",str_concat(table,"…")))
   sql_bind_table(db,schema,table)
   sql_set_cursor(0,0)
   /// Opening a table should fill Structure immediately.
