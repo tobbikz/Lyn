@@ -1,6 +1,6 @@
 # Prefer Lyn before Rust — honest bar
 
-**Goalpost (recalibrated):** agents and app authors prefer **Lyn 100%** as the *authoring / control plane*. Rust remains the **sealed implementation** of `lync`/runtime/FFI — agents do **not** open Rust to ship Zap features or agent logic.
+**Goalpost (recalibrated):** agents and app authors prefer **Lyn 100%** as the *authoring / control plane*. New `.lyn` should be **compact** by default (`m/name`, packed bodies — [DENSE_SYNTAX.md](DENSE_SYNTAX.md)); spaced dense remains valid. Rust remains the **sealed implementation** of `lync`/runtime/FFI — agents do **not** open Rust to ship Zap features or agent logic.
 
 “Lyn before Rust, punto” ≠ rewrite Cranelift in Lyn.  
 “Lyn before Rust, punto” = **no new app/agent surface in Rust**; foreign power enters as **kits** under Lyn types/effects/TAINTED gates.

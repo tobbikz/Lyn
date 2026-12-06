@@ -4,7 +4,7 @@
 
 **F-PL-00 (Rust sealed for apps):** new Zap/agent/product logic lands in `.lyn`. Rust is only for `lync`/runtime/HostCall kits — not a parallel app surface. Polyglot power = `py_call` / kits ([docs/PREFER_LYN.md](docs/PREFER_LYN.md) · [docs/POLYGLOT.md](docs/POLYGLOT.md)).
 
-1. Write dense `.lyn` (and `lyn_ir` when editing structurally).
+1. Write **compact** `.lyn` by default (`m/name`, soft-kw `/`, packed bodies — [DENSE_SYNTAX.md](docs/DENSE_SYNTAX.md); `lyn --fmt --compact`). Spaced dense still parses and may coexist. Use `lyn_ir` when editing structurally.
 2. Prove with CLI logs: `lyn check`, `lyn test`, `lyn --diagnose` / `--agent`.
 3. Foreign code only via HostCall/kits (`py_call`, …); treat outputs as TAINTED until `verify_gate`.
 4. Do not “solve” with RAG+Cursor markdown when Lyn can express it; agent↔agent = `lyn harness` / `lyn_intent` (`.cursor/rules/lyn-wire-default.mdc`).

@@ -13,12 +13,16 @@ m net_kit
   false
 }
 f main()>U/io,net{
+  // Live probe only when scripts/net_kit_smoke.sh (or CI) sets LYN_NET_PROBE_URL.
   u:=env_get("LYN_NET_PROBE_URL")
-  ?(str_len(u)==0){u="http://127.0.0.1:18771/probe.txt"}
-  raw:=http_get(u)
-  assert(is_foreign(raw))
-  body:=epi_unwrap(verify_gate(raw))
-  assert(str_len(body)>0)
-  assert(contains_net(body,"lyn-net-ok"))
-  print("net_kit_ok")
+  ?(str_len(u)==0){
+    print("net_kit_skip")
+  }:{
+    raw:=http_get(u)
+    assert(is_foreign(raw))
+    body:=epi_unwrap(verify_gate(raw))
+    assert(str_len(body)>0)
+    assert(contains_net(body,"lyn-net-ok"))
+    print("net_kit_ok")
+  }
 }
