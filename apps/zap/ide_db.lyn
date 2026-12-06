@@ -1,19 +1,13 @@
 m ide_db
 i engines
-i ide_db.compare
-i sql_on
-i datasources
-.f health_ok()>S/io{datasources.health()}
-.f run_schema_diff(spec:S)>S/io{ide_db.compare.run_schema_diff(spec)}
-.f run_data_compare(spec:S)>S/io{ide_db.compare.run_data_compare(spec)}
-.f schema_diff_ddl_from_grid()>S/io{ide_db.compare.schema_diff_ddl_from_grid()}
+.f health_ok()>S/io{db_health()}
 .f connect_label(slot:I)>S/io{engines.source_label(slot)}
 .f open_table(name:S)>S{str_concat("OPEN ",name)}
 .f ddl_users()>S{"CREATE TABLE users (id INT PRIMARY KEY, email TEXT, active INT);"}
 .f pending_sql()>S{"UPDATE users SET email = 'ada@lyn.dev' WHERE id = 1;"}
 .f export_csv_preview()>S/io{
-  _:=sql_on.run("","SELECT id, email FROM users ORDER BY id",1)
+  _:=db_exec("SELECT id, email FROM users ORDER BY id")
   "id,email (live)"
 }
 .f chart_ascii()>S{"users active  XXX 3"}
-.f ping()>S/io{datasources.ping()}
+.f ping()>S/io{db_ping()}
