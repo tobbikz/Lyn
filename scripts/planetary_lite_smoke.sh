@@ -16,6 +16,8 @@ run ./scripts/wire_turn.sh
 run ./scripts/fleet_wire.sh
 run ./scripts/fleet_multihost.sh
 run ./scripts/fleet_nonlyn_reject.sh
+run ./scripts/fleet_tls_smoke.sh
+run ./scripts/wire_metrics_smoke.sh
 run "$LYN" c-asm-polyglot
 run "$LYN" sql-kit
 run ./scripts/systems_native_smoke.sh
