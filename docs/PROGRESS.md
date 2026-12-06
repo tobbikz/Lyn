@@ -32,7 +32,7 @@ cargo install --path crates/lync --root ~/.local --force
 # language (thin):
 lyn examples/hello.lyn
 # Zap product (registers Studio kit):
-cargo run -p zap -- apps/zap/main.lyn
+lyn ~/Projects/zap/app/main.lyn
 ./scripts/lyn-eval.sh
 cargo test -p lyn --test memory_abi_ub
 ```
