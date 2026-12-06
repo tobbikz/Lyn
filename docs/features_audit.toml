@@ -718,6 +718,12 @@ smoke = ["c-asm-polyglot"]
 note = "c_eval + asm_eval TAINTED via cc (py_call-shaped)"
 
 [[live]]
+id = "F-PL-12"
+paths = ["docs/NET_KIT.md", "docs/HOST_KITS.md", "corpus/net_kit.lyn", "scripts/net_kit_smoke.sh", "crates/lyn/src/host.rs"]
+smoke = []
+note = "http_get local server smoke — Lyn net kit not Zap-owned"
+
+[[live]]
 id = "F-TL-16"
 paths = ["crates/lyn/src/perf_bench.rs", "crates/lync/src/main.rs", "docs/CODEGEN.md", "corpus/perf_bench.lyn"]
 smoke = ["bench", "--iters", "3"]

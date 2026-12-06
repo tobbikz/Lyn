@@ -107,6 +107,7 @@ Bar honesty: [PREFER_LYN.md](PREFER_LYN.md). Rust stays sealed as `lync`/runtime
 | **F-PL-09** | Planetary micro-fleet (≥3 peers, no markdown SSOT) | `live` | A→Zap→B `scripts/fleet_wire.sh` + Cursor outbox gate · [PLANETARY.md](PLANETARY.md) |
 | **F-PL-10** | Systems native path (ELF + machine asm + `lyn_rt.c`) | `live` | `--emit-asm` / `--emit-obj` / `--build` · [LOW_LEVEL.md](LOW_LEVEL.md) · `scripts/systems_native_smoke.sh` |
 | **F-PL-11** | Polyglot C/asm (`c_eval` / `asm_eval` like `py_call`) | `live` | `cc` capped child · [POLYGLOT.md](POLYGLOT.md) · `corpus/polyglot_c_asm.lyn` · `lyn c-asm-polyglot` |
+| **F-PL-12** | Net kit graduated (`http_get` evidence, not Zap-owned) | `live` | [NET_KIT.md](NET_KIT.md) · `scripts/net_kit_smoke.sh` · `corpus/net_kit.lyn` |
 
 ---
 
