@@ -13,9 +13,10 @@ First-party Lyn applications that ship beside the language runtime.
 apps/<name>/
 ├── lyn.toml          # name + version
 ├── main.lyn          # entry
-├── README.md         # how to run · ownership
+├── README.md         # how to run · ownership (mirrors only; Zap SSOT has none)
 ├── *.lyn             # product modules (flat import graph)
-└── <domain>/         # optional packs (e.g. ide_db/**/*.sql)
+├── <domain>/         # optional packs (e.g. ide_db/**/*.sql)
+└── qa/               # local probes (_*.lyn · qa_*.lyn) — not the product surface
 ```
 
 | Rule | Why |
