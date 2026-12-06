@@ -250,7 +250,12 @@ i datasources
 
 .f filter_bar()>S/io{
   t:=dget("studio.table_name")
-  ?(str_len(t)==0){^"no table bound"}
+  ?(str_len(t)==0){
+    vi:=tree.selected()
+    lab:=tree.label(vi)
+    ?(str_len(lab)>0){^str_concat("no table bound · sel ",str_concat(lab," · Enter on a table"))}
+    ^"no table bound · pick a table in Explorer"
+  }
   str_concat(str_concat(dget("studio.table_schema"),str_concat(".",t)),str_concat(" · lim ",str_concat(str_int(limit()),str_concat(" · page ",str_int(page())))))
 }
 

@@ -645,6 +645,60 @@ paths = ["crates/lyn/src/harness.rs", "crates/lync/src/main.rs", "docs/HARNESS.m
 smoke = ["harness", "corpus/harness/inbox_intent.json"]
 note = "S9 CLOSED — lyn_intent/lyn_ir gate; markdown → E540; A→B→A wire_turn.sh REAL"
 
+[[feature]]
+id = "F-PL-00"
+paths = ["AGENTS.md", "docs/PREFER_LYN.md"]
+smoke = []
+note = "Rust sealed for apps — agents author .lyn"
+
+[[feature]]
+id = "F-PL-01"
+paths = ["crates/lyn/src/polyglot.rs", "docs/POLYGLOT.md", "corpus/polyglot_py.lyn", "crates/lync/src/main.rs"]
+smoke = ["polyglot"]
+note = "py_call module.attr args_json → TAINTED JSON"
+
+[[feature]]
+id = "F-PL-02"
+paths = ["docs/ECOSYSTEM_KITS.md", "crates/lyn/src/polyglot.rs", "crates/lync/src/main.rs"]
+smoke = ["kits"]
+note = "lyn kits ecosystem JSON map"
+
+[[feature]]
+id = "F-PL-03"
+paths = ["crates/lyn/src/polyglot.rs", "docs/POLYGLOT.md", "docs/POLYGLOT_GAPS.md"]
+smoke = ["polyglot"]
+note = "js/deno/sh/lua/perl + html_eval/css_eval + writes"
+
+[[feature]]
+id = "F-PL-05"
+paths = ["docs/adr/0008-browser-eval.md", "docs/POLYGLOT_GAPS.md", "crates/lyn/src/polyglot.rs", "scripts/polyglot_real_smoke.sh"]
+smoke = ["polyglot"]
+note = "live — Firefox+geckodriver+selenium browser_eval"
+
+[[feature]]
+id = "F-PL-06"
+paths = ["crates/lyn/src/frameworks.rs", "corpus/airflow_dag.lyn", "docs/POLYGLOT_GAPS.md"]
+smoke = ["frameworks"]
+note = "af_dag_write react_page_write django_urls_write"
+
+[[feature]]
+id = "F-PL-07"
+paths = ["crates/lyn/src/pkg.rs", "crates/lync/src/main.rs"]
+smoke = []
+note = "lyn pkg add pip:|npm: into .lyn-vendor"
+
+[[feature]]
+id = "F-PL-04"
+paths = ["crates/lyn/src/polyglot.rs", "corpus/ml_polyglot.lyn", "docs/POLYGLOT.md"]
+smoke = ["ml-polyglot"]
+note = "statistics.mean via py_call — real ML lib path"
+
+[[feature]]
+id = "F-WR-01"
+paths = ["apps/zap/wire.lyn", "apps/zap/app.lyn", "apps/zap/_wire_ping.lyn", "docs/HARNESS.md", "docs/PREFER_LYN.md"]
+smoke = []
+note = "Zap wire.handle + default boot ping in run_scripted"
+
 [[live]]
 id = "F-TL-16"
 paths = ["crates/lyn/src/perf_bench.rs", "crates/lync/src/main.rs", "docs/CODEGEN.md", "corpus/perf_bench.lyn"]

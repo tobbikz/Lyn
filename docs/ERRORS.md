@@ -37,6 +37,10 @@ Agents must prefer `--diagnose` / `--agent`. Codes are stable; hints are actiona
 | **E529** | Vendor compute unavailable | no Vulkan ICD / device / map failure |
 | **E530** | Grammar reject (constrained decode) | sample not in dense GBNF / markdown |
 | **E540** | Harness reject (non-wire inbox) | markdown/prose or non-`lyn_intent`/`lyn_ir` JSON |
+| **E541** | Polyglot call reject | bad `py_call` module/attr/args_json |
+| **E542** | Zap wire unhandled kind | `wire.handle` got intent without route |
+| **E543** | browser_eval failed | Firefox/geckodriver/selenium missing or driver error |
+| **E544** | Foreign runtime missing | `runtime_probe`; install ruby/php/R/java/… |
 
 Goldens: `tests/agent_contract.rs` `diagnose_*`.
 

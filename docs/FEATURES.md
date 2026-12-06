@@ -30,7 +30,7 @@
 | **F-ML-23** | GPU / TPU / NPU device backends | `live` | tiled/batch/quant sims + `device_hw_probe` · [ACCEL.md](ACCEL.md) |
 | **F-ML-24** | Vendor GPU drivers (CUDA / Metal / ROCm / Vulkan compute) | `live` | Vulkan `vendor_compute_add` (wgpu) + probes · [VENDOR.md](VENDOR.md) |
 | **F-ML-10** | Clean high-level surface for fast arch prototypes | `live` | `td_zeros`/`td_ones`/`td_arange`/`td_full` · [TENSOR_DSL.md](TENSOR_DSL.md) · `corpus/tensor_dsl.lyn` |
-| **F-ML-11** | Call mature Python/C++ libs without rewrite tax | `live` | `json`/`math` via `lyn py-lib` kit · [PY_LIB.md](PY_LIB.md); C++/cdylib deepen → later appetite |
+| **F-ML-11** | Call mature Python/C++ libs without rewrite tax | `live` | `json`/`math` via `lyn py-lib` kit · [PY_LIB.md](PY_LIB.md); general surface → **F-PL-01** |
 | **F-ML-12** | `stats` / `ml` discovery + kit contract | `live` | `stats_available`/`ml_available` stubs + ADR [0006](adr/0006-stats-ml-kits.md) · `tests/stats_ml_stub.rs` |
 
 ---
@@ -85,6 +85,24 @@
 | **F-AG-15** | Structured errors (codes + AST path), not prose | `live` | [ERRORS.md](ERRORS.md); deepen node paths |
 
 **Cut without guilt (explicit non-goals for AI authors):** aesthetic sugar, human style bikesheds, friendly prose-only diagnostics.
+
+---
+
+## C2) Prefer Lyn before Rust (authoring bar)
+
+Bar honesty: [PREFER_LYN.md](PREFER_LYN.md). Rust stays sealed as `lync`/runtime — agents author Lyn.
+
+| Id | Feature | Status | Notes / evidence |
+|----|---------|--------|------------------|
+| **F-PL-00** | Rust sealed for apps/agents | `live` | [AGENTS.md](../AGENTS.md) · [PREFER_LYN.md](PREFER_LYN.md) — new Zap/agent logic = `.lyn` |
+| **F-PL-01** | Polyglot native: `py_call` any module.attr | `live` | [POLYGLOT.md](POLYGLOT.md) · `lyn polyglot` · `corpus/polyglot_py.lyn` |
+| **F-WR-01** | Wire as product (Zap intent inbox) | `live` | `apps/zap/wire.lyn` · default boot in `app.run_scripted` · [HARNESS.md](HARNESS.md) |
+| **F-PL-02** | Ecosystem map: frameworks as kits | `live` | `lyn kits` JSON · [ECOSYSTEM_KITS.md](ECOSYSTEM_KITS.md) |
+| **F-PL-03** | JS/bash/html/css + lua/perl/deno | `live` | `js_eval`/`deno_eval`/`sh_eval`/`lua_eval`/`perl_eval` + `html_eval`/`css_eval` · [POLYGLOT.md](POLYGLOT.md) |
+| **F-PL-04** | Real ML via polyglot (not tensor sims) | `live` | `lyn ml-polyglot` · `statistics.mean` · `corpus/ml_polyglot.lyn` |
+| **F-PL-05** | Headless `browser_eval` (Firefox) | `live` | Firefox+geckodriver+selenium · [adr/0008-browser-eval.md](adr/0008-browser-eval.md) · `lyn polyglot` |
+| **F-PL-06** | Framework DX (Airflow/React/Django emit) | `live` | `af_dag_write` · `lyn frameworks` · `corpus/airflow_dag.lyn` |
+| **F-PL-07** | `lyn pkg add` capped pip/npm | `live` | `pkg_add_foreign` → `.lyn-vendor/` |
 
 ---
 

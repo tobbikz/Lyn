@@ -8,6 +8,7 @@ i tree
 i result
 i datasources
 i zap_icons
+i wire
 .f draw_home(theme_i:I,tab:I)>U/tui,io{
   tui_clear()
   tui_layout("home")
@@ -106,6 +107,8 @@ i zap_icons
   _ld:=datasources.load()
   boot:=datasources.ping()
   print(str_concat("db ",boot))
+  wire_boot:=wire.ping_self()
+  print(str_concat("wire ",wire_boot))
   refreshed:=datasources.refresh_dbs()
   tree_ok:=tree.boot()
   _keep:=(refreshed+tree_ok)

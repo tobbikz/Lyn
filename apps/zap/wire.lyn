@@ -1,0 +1,27 @@
+m wire
+i studio
+.f contains(hay:S,needle:S)>B{
+  hn:=str_len(hay)
+  nn:=str_len(needle)
+  ?(nn==0){^true}
+  ?(nn>hn){^false}
+  i:=0
+  @(i<=(hn-nn)){
+    ?(str_slice(hay,i,(i+nn))==needle){^true}
+    i=(i+1)
+  }
+  false
+}
+.f handle(raw:S)>S/io{
+  ?(str_len(raw)==0){^"E540:empty"}
+  p:=intent_parse(raw)
+  ?(intent_ok(p)==false){^"E540:bad-intent"}
+  w:=intent_wire(p)
+  ?(contains(w,"chat.ping")){^intent_wire(intent("chat.pong",1.0,"I","{\"ack\":1,\"app\":\"zap\"}",8))}
+  ?(contains(w,"zap.status")){^studio.status()}
+  ?(contains(w,"zap.sql")){^studio.status()}
+  str_concat("E542:unhandled:",w)
+}
+.f ping_self()>S/io{
+  handle("{\"li\":1,\"k\":\"chat.ping\",\"c\":1,\"r\":\"I\",\"b\":\"{}\",\"f\":8}")
+}
