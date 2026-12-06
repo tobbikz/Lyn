@@ -11,7 +11,7 @@ pub use lyn_tui::{
 
 use crate::batch;
 
-fn result_dict_provider() -> (String, Vec<String>, Vec<Vec<String>>, Vec<String>) {
+fn result_dict_provider() -> (String, Vec<String>, Vec<Vec<String>>, Vec<String>, i64, i64) {
     let meta = batch::dict_get("result.meta").unwrap_or_else(|| "F5 run".into());
     let meta = if meta.is_empty() {
         "F5 run".into()
@@ -41,7 +41,13 @@ fn result_dict_provider() -> (String, Vec<String>, Vec<Vec<String>>, Vec<String>
             lines.push(batch::dict_get(&format!("result.line.{i}")).unwrap_or_default());
         }
     }
-    (meta, headers, rows, lines)
+    let crow: i64 = batch::dict_get("studio.cur_row")
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0);
+    let ccol: i64 = batch::dict_get("studio.cur_col")
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0);
+    (meta, headers, rows, lines, crow, ccol)
 }
 
 /// Install Zap/result dict → grid provider (idempotent).

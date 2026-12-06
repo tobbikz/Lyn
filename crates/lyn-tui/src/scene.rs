@@ -306,7 +306,9 @@ pub fn modal_open() -> bool {
 }
 
 /// Optional SQL results provider installed by external kits (Zap host).
-pub type ResultsProvider = fn() -> (String, Vec<String>, Vec<Vec<String>>, Vec<String>);
+/// Returns `(meta, headers, rows, lines, cursor_row, cursor_col)`.
+pub type ResultsProvider =
+    fn() -> (String, Vec<String>, Vec<Vec<String>>, Vec<String>, i64, i64);
 
 thread_local! {
     static RESULTS_PROVIDER: std::cell::Cell<Option<ResultsProvider>> =
@@ -318,12 +320,12 @@ pub fn set_results_provider(p: Option<ResultsProvider>) {
 }
 
 /// Push structured results from an external kit (no-op if none registered).
-fn empty_results() -> (String, Vec<String>, Vec<Vec<String>>, Vec<String>) {
-    ("F5 run".into(), Vec::new(), Vec::new(), Vec::new())
+fn empty_results() -> (String, Vec<String>, Vec<Vec<String>>, Vec<String>, i64, i64) {
+    ("F5 run".into(), Vec::new(), Vec::new(), Vec::new(), 0, 0)
 }
 
 pub fn results_grid() {
-    let (meta, headers, rows, lines) = RESULTS_PROVIDER
+    let (meta, headers, rows, lines, crow, ccol) = RESULTS_PROVIDER
         .with(|c| c.get())
         .map(|p| p())
         .unwrap_or_else(empty_results);
@@ -342,6 +344,8 @@ pub fn results_grid() {
             meta,
             headers,
             rows,
+            cursor_row: crow,
+            cursor_col: ccol,
         });
         sc.dirty = true;
     });
@@ -349,7 +353,7 @@ pub fn results_grid() {
 
 /// Modal with SQL results from external kit.
 pub fn modal_results(title: &str) {
-    let (meta, headers, rows, lines) = RESULTS_PROVIDER
+    let (meta, headers, rows, lines, _crow, _ccol) = RESULTS_PROVIDER
         .with(|c| c.get())
         .map(|p| p())
         .unwrap_or_else(empty_results);
