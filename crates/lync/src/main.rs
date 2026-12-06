@@ -478,6 +478,26 @@ fn main() -> ExitCode {
         };
     }
 
+    // F-PL-19: full planetary band smoke (shell orchestrator)
+    if matches!(
+        args.first().map(String::as_str),
+        Some("planetary" | "--planetary")
+    ) {
+        let script = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../scripts/planetary_smoke.sh");
+        let status = std::process::Command::new("bash")
+            .arg(&script)
+            .env("LYN", env::current_exe().unwrap_or_else(|_| PathBuf::from("lyn")))
+            .status();
+        return match status {
+            Ok(s) if s.success() => ExitCode::SUCCESS,
+            Ok(_) => ExitCode::FAILURE,
+            Err(e) => {
+                eprintln!("planetary smoke: {e}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+
     // F-TL-22: `lyn wasm-sandbox [file.wasm]` — page cap + tiny add guest
     if matches!(
         args.first().map(String::as_str),

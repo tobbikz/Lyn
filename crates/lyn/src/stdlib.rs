@@ -3,7 +3,7 @@
 //! UI/style builtins are **Lyn**, not HTML/CSS/JS source.
 //! Backends lower them (DOM + CSS variables, terminal, …).
 
-use crate::ast::{Effect, Type};
+use crate::ast::{Effect, EpistemicTag, Type};
 
 #[derive(Debug, Clone)]
 pub struct Builtin {
@@ -114,11 +114,14 @@ fn core_builtins_vec() -> Vec<Builtin> {
             ret: Type::Unit,
             effects: &[Effect::Fs],
         },
-        // Network (HTTP GET)
+        // Network (HTTP GET) — foreign net → TAINTED (F-PL-21 customs)
         Builtin {
             name: "http_get",
             params: &[Type::Str],
-            ret: Type::Str,
+            ret: Type::Epistemic {
+                tag: EpistemicTag::Tainted,
+                elem: Box::new(Type::Str),
+            },
             effects: &[Effect::Net],
         },
         Builtin {

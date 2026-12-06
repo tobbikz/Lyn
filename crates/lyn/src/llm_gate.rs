@@ -74,8 +74,8 @@ pub fn check_raw(raw: &str) -> Result<String> {
     gate_inbox(raw)
 }
 
-/// Pull assistant `content` from an OpenAI-shaped chat.completion JSON (vendor-neutral shape).
-/// Accepts either a full completion object or `{ "content": "..." }`.
+/// Pull assistant text from common LLM envelopes (OpenAI / Anthropic-ish / bare).
+/// Vendor-neutral: we only know JSON shapes, not SDKs.
 pub fn extract_openai_content(raw: &str) -> Result<String> {
     let v: serde_json::Value = serde_json::from_str(raw.trim()).map_err(|_| Error::Runtime {
         message: "E540: openai-check — need JSON completion or {content}".into(),
@@ -83,13 +83,19 @@ pub fn extract_openai_content(raw: &str) -> Result<String> {
     if let Some(c) = v.get("content").and_then(|x| x.as_str()) {
         return Ok(c.to_string());
     }
-    let content = v
+    // Anthropic Messages API: content[0].text
+    if let Some(c) = v.pointer("/content/0/text").and_then(|x| x.as_str()) {
+        return Ok(c.to_string());
+    }
+    if let Some(c) = v
         .pointer("/choices/0/message/content")
         .and_then(|x| x.as_str())
-        .ok_or_else(|| Error::Runtime {
-            message: "E540: openai-check — missing choices[0].message.content".into(),
-        })?;
-    Ok(content.to_string())
+    {
+        return Ok(c.to_string());
+    }
+    Err(Error::Runtime {
+        message: "E540: openai-check — missing assistant content (OpenAI/Anthropic/bare)".into(),
+    })
 }
 
 /// Gate the assistant message inside an OpenAI-shaped response (H9 adapter).
@@ -135,6 +141,13 @@ pub fn smoke() -> Result<()> {
     if check_openai_completion(bad).is_ok() {
         return Err(Error::Runtime {
             message: "openai-check must reject prose content".into(),
+        });
+    }
+    let anth = r#"{"content":[{"type":"text","text":"{\"li\":1,\"k\":\"chat.ping\",\"c\":1,\"r\":\"I\",\"b\":\"{}\",\"f\":8}"}]}"#;
+    let g2 = check_openai_completion(anth)?;
+    if !g2.contains("chat.ping") {
+        return Err(Error::Runtime {
+            message: format!("anthropic-shape check unexpected: {g2}"),
         });
     }
     Ok(())

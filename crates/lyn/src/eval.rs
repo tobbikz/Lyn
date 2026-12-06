@@ -2490,7 +2490,7 @@ fn eval_call(
                 });
             }
         };
-        return Ok(Value::Str(host::http_get(url)?));
+        return Ok(crate::boundary::foreign(Value::Str(host::http_get(url)?)));
     }
 
     if callee == "str_len" {
