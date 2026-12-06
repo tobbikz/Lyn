@@ -28,6 +28,21 @@ Visión SSOT: [docs/VISION.md](docs/VISION.md) · Camino (spine + H0–H12): [do
 
 1. Wire tipado · 2. Aduana epistémica · 3. Efectos + `@fuel` como ley · 4. `@mem` por ref · 5. `FORK_WORLD` → commit · 6. IR + GBNF · 7. `lyn pkg` · 8. Trace certeza+costo · Harness **F-TL-15** (rechaza markdown).
 
+## Install (Linux · macOS · Windows)
+
+```bash
+# Unix one-shot
+curl -fsSL https://raw.githubusercontent.com/tobbikz/lyn/main/scripts/install.sh | bash
+```
+
+```powershell
+# Windows
+irm https://raw.githubusercontent.com/tobbikz/lyn/main/scripts/install.ps1 -OutFile install-lyn.ps1
+.\install-lyn.ps1
+```
+
+Details / env overrides: [docs/INSTALL.md](docs/INSTALL.md). From a clone: `./scripts/install.sh` or `.\scripts\install.ps1`.
+
 ## Quick start
 
 ```powershell
