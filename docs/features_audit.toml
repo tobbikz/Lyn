@@ -868,6 +868,24 @@ smoke = []
 note = "non-Cursor llm-gate harness drop-in"
 
 [[live]]
+id = "F-PL-37"
+paths = ["scripts/fleet_http_wire_smoke.sh", "docs/FLEET_MULTIHOST.md"]
+smoke = []
+note = "HTTP POST /wire → harness"
+
+[[live]]
+id = "F-PL-38"
+paths = ["scripts/fleet_mtls_smoke.sh", "docs/FLEET_MULTIHOST.md"]
+smoke = []
+note = "mTLS client-cert peer"
+
+[[live]]
+id = "F-PL-39"
+paths = ["scripts/prefer_lyn_selfcheck.sh", "docs/PREFER_LYN.md"]
+smoke = []
+note = "Prefer Lyn pack+gate self-check"
+
+[[live]]
 id = "F-TL-16"
 paths = ["crates/lyn/src/perf_bench.rs", "crates/lync/src/main.rs", "docs/CODEGEN.md", "corpus/perf_bench.lyn"]
 smoke = ["bench", "--iters", "3"]

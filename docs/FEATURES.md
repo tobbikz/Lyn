@@ -132,6 +132,9 @@ Bar honesty: [PREFER_LYN.md](PREFER_LYN.md). Rust stays sealed as `lync`/runtime
 | **F-PL-34** | Wire fuzz reject corpus (E540 near-miss) | `live` | `pack/wire-fuzz.json` · `scripts/wire_fuzz_smoke.sh` |
 | **F-PL-35** | TLS 3-peer mesh smoke | `live` | `scripts/fleet_tls_mesh_smoke.sh` · [FLEET_MULTIHOST.md](FLEET_MULTIHOST.md) |
 | **F-PL-36** | Non-Cursor llm-gate harness drop-in | `live` | `pack/llm-gate-harness/` · [LLM_GATE.md](LLM_GATE.md) |
+| **F-PL-37** | HTTP POST `/wire` gate peer | `live` | `scripts/fleet_http_wire_smoke.sh` · [FLEET_MULTIHOST.md](FLEET_MULTIHOST.md) |
+| **F-PL-38** | mTLS fleet peer smoke | `live` | `scripts/fleet_mtls_smoke.sh` · [FLEET_MULTIHOST.md](FLEET_MULTIHOST.md) |
+| **F-PL-39** | Prefer-Lyn self-check | `live` | `scripts/prefer_lyn_selfcheck.sh` · [PREFER_LYN.md](PREFER_LYN.md) |
 
 ---
 
