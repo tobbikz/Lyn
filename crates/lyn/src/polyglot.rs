@@ -397,6 +397,161 @@ fn java_eval(_name: &str, args: &[Value], _out: &mut dyn Write) -> Result<Value>
     json_stdout_foreign(raw?)
 }
 
+fn refuse_native_patterns(kind: &str, code: &str) -> Result<()> {
+    let lower = code.to_ascii_lowercase();
+    for bad in [
+        "system(",
+        "execve",
+        "popen(",
+        "/dev/sd",
+        "unlink(",
+        "__asm__", // keep asm_eval as the asm door; refuse inline in c_eval
+        "fork(",
+    ] {
+        if kind == "asm_eval" && bad == "__asm__" {
+            continue;
+        }
+        if lower.contains(bad) {
+            return Err(Error::Runtime {
+                message: format!("E541: {kind} refused pattern `{bad}`"),
+            });
+        }
+    }
+    if code.len() > 65_536 {
+        return Err(Error::Runtime {
+            message: format!("E541: {kind} source too large"),
+        });
+    }
+    Ok(())
+}
+
+fn temp_workdir(prefix: &str) -> Result<PathBuf> {
+    let dir = PathBuf::from(std::env::temp_dir()).join(format!(
+        "{prefix}_{}_{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    ));
+    std::fs::create_dir_all(&dir).map_err(|e| Error::Runtime {
+        message: format!("E541: polyglot mkdir: {e}"),
+    })?;
+    Ok(dir)
+}
+
+/// `c_eval(source)` — compile+run real C via `cc` (py_call-shaped foreign). TAINTED stdout JSON.
+///
+/// If `source` has no `main(`, wrap as `int main(void){ …; return 0; }` with stdio headers.
+fn c_eval(_name: &str, args: &[Value], _out: &mut dyn Write) -> Result<Value> {
+    let Some(Value::Str(code)) = args.first() else {
+        return Err(Error::Runtime {
+            message: "c_eval expects Str C source".into(),
+        });
+    };
+    let code = code.trim();
+    if code.is_empty() {
+        return Err(Error::Runtime {
+            message: "E541: c_eval empty".into(),
+        });
+    }
+    refuse_native_patterns("c_eval", code)?;
+    need_bin("cc")?;
+    let body = if code.contains("main(") || code.contains("main (") {
+        code.to_string()
+    } else {
+        format!(
+            "#include <stdio.h>\n#include <stdint.h>\nint main(void) {{\n{code}\nreturn 0;\n}}\n"
+        )
+    };
+    let dir = temp_workdir("lyn_c_eval")?;
+    let c_path = dir.join("lyn_c_eval.c");
+    let bin_path = dir.join("lyn_c_eval.bin");
+    std::fs::write(&c_path, body).map_err(|e| Error::Runtime {
+        message: format!("E541: c_eval write: {e}"),
+    })?;
+    let c_s = c_path.to_string_lossy().into_owned();
+    let bin_s = bin_path.to_string_lossy().into_owned();
+    // Surface cc errors (run_capped returns stdout only on success).
+    match run_capped("cc", &["-O0", "-o", &bin_s, &c_s], 15000) {
+        Ok(_) => {}
+        Err(e) => {
+            let _ = std::fs::remove_dir_all(&dir);
+            return Err(e);
+        }
+    }
+    let raw = run_capped(&bin_s, &[], 5000);
+    let _ = std::fs::remove_dir_all(&dir);
+    json_stdout_foreign(raw?)
+}
+
+/// `asm_eval(source)` — assemble+link via `cc` (GAS). TAINTED stdout JSON.
+///
+/// Without `main`/`main:`, treat body as `lyn_asm_entry` (x86_64 AT&T, return in `%rax`)
+/// and link a tiny C driver that `printf`s the return value.
+fn asm_eval(_name: &str, args: &[Value], _out: &mut dyn Write) -> Result<Value> {
+    let Some(Value::Str(code)) = args.first() else {
+        return Err(Error::Runtime {
+            message: "asm_eval expects Str assembly source".into(),
+        });
+    };
+    let code = code.trim();
+    if code.is_empty() {
+        return Err(Error::Runtime {
+            message: "E541: asm_eval empty".into(),
+        });
+    }
+    refuse_native_patterns("asm_eval", code)?;
+    need_bin("cc")?;
+    let has_main = code.contains("main:")
+        || code.contains("main :")
+        || code.contains("globl main")
+        || code.contains("global main");
+    let dir = temp_workdir("lyn_asm_eval")?;
+    let s_path = dir.join("lyn_asm_eval.s");
+    let c_path = dir.join("lyn_asm_driver.c");
+    let bin_path = dir.join("lyn_asm_eval.bin");
+    let asm_body = if has_main {
+        format!("{code}\n")
+    } else {
+        format!(
+            ".text\n.globl lyn_asm_entry\n.type lyn_asm_entry, @function\nlyn_asm_entry:\n{code}\nret\n"
+        )
+    };
+    std::fs::write(&s_path, asm_body).map_err(|e| Error::Runtime {
+        message: format!("E541: asm_eval write: {e}"),
+    })?;
+    let s_s = s_path.to_string_lossy().into_owned();
+    let bin_s = bin_path.to_string_lossy().into_owned();
+    let raw = if has_main {
+        match run_capped("cc", &["-O0", "-o", &bin_s, &s_s], 15000) {
+            Ok(_) => run_capped(&bin_s, &[], 5000),
+            Err(e) => {
+                let _ = std::fs::remove_dir_all(&dir);
+                return Err(e);
+            }
+        }
+    } else {
+        let driver = "\
+#include <stdio.h>\n\
+extern long lyn_asm_entry(void);\n\
+int main(void){ printf(\"%ld\", (long)lyn_asm_entry()); return 0; }\n";
+        std::fs::write(&c_path, driver).map_err(|e| Error::Runtime {
+            message: format!("E541: asm_eval driver: {e}"),
+        })?;
+        let c_s = c_path.to_string_lossy().into_owned();
+        match run_capped("cc", &["-O0", "-o", &bin_s, &c_s, &s_s], 15000) {
+            Ok(_) => run_capped(&bin_s, &[], 5000),
+            Err(e) => {
+                let _ = std::fs::remove_dir_all(&dir);
+                return Err(e);
+            }
+        }
+    };
+    let _ = std::fs::remove_dir_all(&dir);
+    json_stdout_foreign(raw?)
+}
+
 /// F-PL-05 — `browser_eval(html, js, engine)` engine=`firefox`|`chromium`|`auto`.
 fn browser_eval(_name: &str, args: &[Value], _out: &mut dyn Write) -> Result<Value> {
     let (Some(Value::Str(html)), Some(Value::Str(js)), Some(Value::Str(engine))) =
@@ -653,6 +808,8 @@ pub fn register_polyglot_kit() -> Result<()> {
             ret: tainted_str(),
             effects: &[Effect::Io],
         },
+        one_str_io("c_eval"),
+        one_str_io("asm_eval"),
     ];
     let mut handlers = HashMap::new();
     handlers.insert("py_call".into(), py_call as HostHandler);
@@ -671,6 +828,8 @@ pub fn register_polyglot_kit() -> Result<()> {
     handlers.insert("r_eval".into(), r_eval as HostHandler);
     handlers.insert("java_eval".into(), java_eval as HostHandler);
     handlers.insert("browser_eval".into(), browser_eval as HostHandler);
+    handlers.insert("c_eval".into(), c_eval as HostHandler);
+    handlers.insert("asm_eval".into(), asm_eval as HostHandler);
     register_kit(builtins, handlers)
 }
 
@@ -689,8 +848,10 @@ pub fn kit_ecosystem_json() -> String {
             {"fn": "css_eval", "runtime": "python3", "note": "parse CSS rules (not layout engine)"},
             {"fn": "html_write", "runtime": "fs"},
             {"fn": "css_write", "runtime": "fs"},
+            {"fn": "c_eval", "runtime": "cc", "note": "compile+run C (TAINTED) — F-PL-11"},
+            {"fn": "asm_eval", "runtime": "cc/gas", "note": "assemble+run (TAINTED) — F-PL-11"},
         ],
-        "gaps": ["browser_eval F-PL-05 ADR0008", "jshell", "more framework packs"],
+        "gaps": ["jshell", "more framework packs", "cdylib deepen"],
         "frameworks": "af_dag_write / react_page_write / django_urls_write + py_call",
         "prefer": "docs/PREFER_LYN.md",
         "missing": "docs/POLYGLOT_GAPS.md",
@@ -784,6 +945,36 @@ pub fn smoke_ml_polyglot() -> Result<()> {
     Ok(())
 }
 
+pub fn c_asm_polyglot_smoke_source() -> &'static str {
+    // Mirror py_call shape: Lyn authors foreign C/asm strings → real cc → TAINTED.
+    r#"m polyglot_c_asm
+f main()>U/io{
+  c:=c_eval("printf(\"%d\",2+2);")
+  assert(is_foreign(c))
+  assert(epi_unwrap(verify_gate(c))=="\"4\"")
+  a:=asm_eval("mov $7, %rax")
+  assert(is_foreign(a))
+  assert(epi_unwrap(verify_gate(a))=="\"7\"")
+  print("c_asm_ok")
+}
+"#
+}
+
+pub fn smoke_c_asm_polyglot() -> Result<()> {
+    crate::host_kits::reset_kits();
+    register_polyglot_kit()?;
+    let src = c_asm_polyglot_smoke_source();
+    crate::check_source(src)?;
+    let out = crate::run_to_string(src)?.1;
+    if out.trim() != "c_asm_ok" {
+        return Err(Error::Runtime {
+            message: format!("c/asm polyglot expected c_asm_ok, got {out:?}"),
+        });
+    }
+    crate::host_kits::reset_kits();
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -796,6 +987,11 @@ mod tests {
     #[test]
     fn ml_via_statistics() {
         smoke_ml_polyglot().expect("ml polyglot");
+    }
+
+    #[test]
+    fn c_and_asm_eval_smoke() {
+        smoke_c_asm_polyglot().expect("c/asm polyglot");
     }
 
     #[test]

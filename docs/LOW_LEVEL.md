@@ -1,14 +1,21 @@
 # Low-level: C, assembly, native (honest)
 
-**Question:** ¿Lyn puede crear código de bajo nivel como ensamblador o C?
+**Question:** ¿Puedo escribir Lyn y que *corra* C o ensamblador, como hoy con Python (`py_call`)?
 
 | Pedido | Respuesta |
 |--------|-----------|
-| **¿Transpilar Lyn → fuente `.c`?** | **No** (barra multi-backend: *No Lyn→C source*). |
-| **¿Bajar a código máquina / binario?** | **Sí** — Cranelift JIT/AOT → `.o` / ejecutable. |
-| **¿Ver ensamblador?** | **Sí** — `lyn --emit-asm out.s` (listing máquina del objeto AOT). `--disasm` es bytecode VM, no asm CPU. |
-| **¿Usar C?** | **Sí, como runtime/foreign** — `runtime/lyn_rt.c` se *enlaza* en `--build`; kernels medidos en C (`lyn_kernels.c`); FFI/kits C/C++ detrás de aduana. |
-| **¿Escribir asm a mano como producto?** | Solo hot kernels medidos (F-TL-17) — no reescribir `lync` en asm. |
+| **¿Polyglot C/asm (como `py_call`)?** | **Sí** — `c_eval` / `asm_eval` (F-PL-11): escribes C o asm *desde Lyn*, `cc` compila/corre, resultado **TAINTED**. |
+| **¿Transpilar Lyn → fuente `.c` automática?** | **No** (barra: *No Lyn→C source*). Tú pones el C; Lyn no lo inventa como backend. |
+| **¿Bajar Lyn mismo a máquina / binario?** | **Sí** — Cranelift JIT/AOT → `.o` / ejecutable (`--emit-obj` / `--build`). |
+| **¿Ver el asm del programa Lyn?** | **Sí** — `lyn --emit-asm out.s` (listing del objeto AOT). `--disasm` = bytecode VM. |
+| **¿Runtime C?** | `runtime/lyn_rt.c` se enlaza en `--build`; kernels medidos F-TL-17. |
+
+Dos puertas distintas:
+
+```
+A) Polyglot (como Python):   .lyn  --c_eval/asm_eval-->  cc/gas  -->  TAINTED
+B) Native lower (el propio Lyn): .lyn  --Cranelift-->  ELF/.s listing
+```
 
 ## Paths
 

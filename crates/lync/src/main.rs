@@ -367,6 +367,20 @@ fn main() -> ExitCode {
         };
     }
 
+    // F-PL-11: C/asm polyglot — same shape as py_call (foreign source → TAINTED)
+    if matches!(
+        args.first().map(String::as_str),
+        Some("c-asm-polyglot" | "--c-asm-polyglot")
+    ) {
+        return match lyn::smoke_c_asm_polyglot() {
+            Ok(()) => {
+                println!("c-asm-polyglot ok: c_eval + asm_eval via cc");
+                ExitCode::SUCCESS
+            }
+            Err(e) => fail(e),
+        };
+    }
+
     // F-TL-22: `lyn wasm-sandbox [file.wasm]` — page cap + tiny add guest
     if matches!(
         args.first().map(String::as_str),
