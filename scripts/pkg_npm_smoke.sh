@@ -6,7 +6,7 @@ cd "$ROOT"
 LYN="${LYN:-$ROOT/target/debug/lyn}"
 PKG="${1:-is-number}"
 out="$("$LYN" pkg add "npm:$PKG" 2>&1)"
-echo "$out" | tee /tmp/lyn_pkg_npm_out.txt | rg -q "lyn ✓  npm:$PKG" || {
+echo "$out" | tee /tmp/lyn_pkg_npm_out.txt | rg -q "ok.*npm:$PKG|ok.*$PKG" || {
   echo "pkg_npm_brand_fail" >&2
   echo "$out" >&2
   exit 1

@@ -26,7 +26,14 @@ test -d .lyn-vendor/pip/six || test -d .lyn-vendor/pip/six-*.dist-info || ls .ly
 echo "pkg_add_ok"
 
 echo "== wire =="
-"$LYN" apps/zap/_wire_ping.lyn | grep -q chat.pong
+out="$("$LYN" apps/zap/_wire_ping.lyn 2>&1)"
+echo "$out" | rg -q 'chat.pong' || { echo "$out" >&2; exit 1; }
+echo "$out" | rg -q 'zap.sql.dry.r|"dry":1' || { echo "$out" >&2; exit 1; }
+echo "$out" | rg -q 'inbox 1' || { echo "$out" >&2; exit 1; }
+"$LYN" apps/zap/_wire_peer_smoke.lyn >/tmp/lyn_peer_out.txt 2>&1
+rg -q 'peer_ok' /tmp/lyn_peer_out.txt
+rg -q 'drain 3' /tmp/lyn_peer_out.txt
+rg -q 'zap.sql.r' /tmp/lyn_peer_out.txt
 test -f .cursor/rules/lyn-wire-default.mdc
 echo "wire_ok"
 

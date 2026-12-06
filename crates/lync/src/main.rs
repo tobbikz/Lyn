@@ -69,8 +69,32 @@ fn main() -> ExitCode {
         return run_audit();
     }
 
-
-
+    // `lyn make` / `lyn make install` — branded toolchain (hides cargo)
+    if matches!(args.first().map(String::as_str), Some("make")) {
+        args.remove(0);
+        let install = matches!(
+            args.first().map(String::as_str),
+            Some("install" | "--install" | "-i")
+        );
+        let cwd = env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+        let res = if install {
+            lyn::make_install(&cwd)
+        } else if args.is_empty() {
+            lyn::make_build(&cwd)
+        } else {
+            eprintln!("usage: lyn make | lyn make install");
+            return ExitCode::FAILURE;
+        };
+        return match res {
+            Ok(msg) => {
+                if !msg.is_empty() {
+                    println!("{msg}");
+                }
+                ExitCode::SUCCESS
+            }
+            Err(e) => fail(e),
+        };
+    }
 
     // F-TL-11: `lyn equiv` — cross-impl Lyn vs Python add smoke
     if matches!(args.first().map(String::as_str), Some("equiv" | "--equiv")) {
@@ -469,7 +493,9 @@ fn main() -> ExitCode {
                 let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
                 match lyn::pkg_add_foreign(&spec, &cwd) {
                     Ok(msg) => {
-                        println!("{msg}");
+                        if !msg.is_empty() {
+                            println!("{msg}");
+                        }
                         ExitCode::SUCCESS
                     }
                     Err(e) => fail(e),
@@ -1362,26 +1388,26 @@ fn usage() {
         .next()
         .and_then(|p| PathBuf::from(p).file_name().map(|s| s.to_string_lossy().into_owned()))
         .unwrap_or_else(|| "lyn".into());
-    eprintln!("Lyn compiler CLI — cargo builds the toolchain once; then run .lyn files.");
+    lyn::cli_ux::logo();
+    eprintln!("Lyn — language + toolchain CLI");
     eprintln!();
-    eprintln!("  {bin} <file.lyn>              # run (default)");
-    eprintln!("  {bin} --check <file.lyn>      # typecheck");
-    eprintln!("  {bin} test [dir|file] [--parity]  # F-TL-03 corpus runner (default: corpus/)");
-    eprintln!("  {bin} repl [--eval <code>]    # F-TL-04 interactive (or one-shot --eval)");
-    eprintln!("  {bin} audit                   # F-TL-07 verify FEATURES live evidence");
-    eprintln!("  {bin} --parse <file.lyn>      # parse only");
-    eprintln!("  {bin} --run|--vm|--native <file.lyn>");
+    eprintln!("  {bin} make                     # build toolchain (animated)");
+    eprintln!("  {bin} make install             # install → ~/.local/bin/lyn");
+    eprintln!("  {bin} pkg add pip:NAME|npm:NAME");
+    eprintln!("  {bin} <file.lyn>               # run (default)");
+    eprintln!("  {bin} --check <file.lyn>       # typecheck");
+    eprintln!("  {bin} test [dir|file] [--parity]");
+    eprintln!("  {bin} repl [--eval <code>]");
+    eprintln!("  {bin} audit");
+    eprintln!("  {bin} --parse|--run|--vm|--native <file.lyn>");
     eprintln!(
         "  {bin} [--ir|--ir-envelope|--from-ir|--diagnose|--agent|--disasm|--debug|--fmt] <file>"
     );
     eprintln!("  {bin} --emit-obj <out.o> | --build <out> | --web <out.html> <file>");
-    eprintln!("  {bin} --vendor [package-root]");
-    eprintln!("  {bin} --registry [query] [package-root]");
-    eprintln!("  {bin} --rea [artifact-path]");
-    eprintln!("  {bin} --lsp");
+    eprintln!("  {bin} --vendor | --registry | --rea | --lsp");
     eprintln!();
-    eprintln!("install: cargo install --path crates/lync --root ~/.local --force");
-    eprintln!("then:    lyn apps/zap/main.lyn");
+    eprintln!("bootstrap once: cargo build -p lync --bin lyn");
+    eprintln!("then:            lyn make && lyn make install");
 }
 
 fn fail(e: lyn::Error) -> ExitCode {
