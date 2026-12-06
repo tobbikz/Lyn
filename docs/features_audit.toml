@@ -695,13 +695,13 @@ note = "statistics.mean via py_call — real ML lib path"
 
 [[feature]]
 id = "F-WR-01"
-paths = ["apps/zap/wire.lyn", "apps/zap/app.lyn", "apps/zap/_wire_ping.lyn", "docs/HARNESS.md", "docs/PREFER_LYN.md"]
+paths = ["corpus/harness/fleet/zap_peer.lyn", "docs/HARNESS.md", "docs/PREFER_LYN.md"]
 smoke = []
 note = "Zap wire.handle + default boot ping in run_scripted"
 
 [[live]]
 id = "F-PL-09"
-paths = ["docs/PLANETARY.md", "scripts/fleet_wire.sh", "scripts/cursor_wire_outbox.sh", "apps/zap/_fleet_node.lyn", ".cursor/skills/lyn-wire-outbox/SKILL.md"]
+paths = ["docs/PLANETARY.md", "scripts/fleet_wire.sh", "scripts/cursor_wire_outbox.sh", "corpus/harness/fleet/zap_peer.lyn", ".cursor/skills/lyn-wire-outbox/SKILL.md"]
 smoke = []
 note = "planetary micro-fleet A→Zap→B + H9 local outbox gate"
 
@@ -749,7 +749,7 @@ note = "openai-check + HTTP adapter vendor=none"
 
 [[live]]
 id = "F-PL-17"
-paths = ["scripts/fleet_zap_tcp.sh", "apps/zap/_fleet_node.lyn", "docs/FLEET_MULTIHOST.md"]
+paths = ["scripts/fleet_zap_tcp.sh", "corpus/harness/fleet/zap_peer.lyn", "docs/FLEET_MULTIHOST.md"]
 smoke = []
 note = "Zap TCP peer gate→handle→re-gate"
 
@@ -791,7 +791,7 @@ note = "non-Lyn TCP peer E540"
 
 [[live]]
 id = "F-PL-24"
-paths = ["apps/calc/smoke.lyn", "scripts/calc_planetary_smoke.sh"]
+paths = ["examples/calc/smoke.lyn", "scripts/calc_planetary_smoke.sh"]
 smoke = []
 note = "calc TUI dump calc_result=46"
 
@@ -815,7 +815,7 @@ note = "Airflow/React/Django emit smoke"
 
 [[live]]
 id = "F-PL-28"
-paths = ["scripts/llm_gate_ollama_smoke.sh", "scripts/planetary_lite_smoke.sh", ".github/workflows/planetary-lite.yml", "docs/LLM_GATE.md"]
+paths = ["scripts/llm_gate_ollama_smoke.sh", "scripts/planetary_lite_smoke.sh", "docs/LLM_GATE.md"]
 smoke = []
 note = "Ollama chat→gate + CI planetary-lite"
 

@@ -13,6 +13,6 @@ if [[ -z "${LYN}" || ! -x "$LYN" ]]; then
 fi
 
 export LYN_TUI="${LYN_TUI:-dump}"
-out=$("$LYN" "$ROOT/apps/calc/smoke.lyn")
+out=$("$LYN" "$ROOT/examples/calc/smoke.lyn")
 echo "$out" | grep -q 'calc_result=46'
 echo "OK calc_planetary_smoke"
