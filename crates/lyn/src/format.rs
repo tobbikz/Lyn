@@ -1,6 +1,7 @@
 //! Pretty-printer: AST → dense Lyn surface (AI-author default).
-//! Matrix pack (`FormatStyle::Matrix`) glues soft item keywords with `/` and
-//! strips interior spaces; spaced dense remains the default emit.
+//! Compact (`FormatStyle::Compact`) glues soft item keywords with `/` and packs
+//! the module into a single zero-space stream (newlines only where the lexer
+//! cannot split abutting binders, e.g. consecutive `i/name` imports).
 
 use crate::ast::{BinOp, EnumItem, Expr, FnItem, Item, Module, Pattern, RecordItem, Stmt, Type};
 use crate::error::Result;
@@ -11,8 +12,8 @@ pub enum FormatStyle {
     /// Soft kw + space, light newlines in multi-stmt bodies (default `--fmt`).
     #[default]
     Dense,
-    /// Soft kw + `/`, zero interior spaces, one line per item (`--fmt --matrix`).
-    Matrix,
+    /// Soft kw + `/`, zero interior spaces, single packed stream (`--fmt --compact`).
+    Compact,
 }
 
 /// Parse + format. Round-trip friendly for agents (dense emit).
@@ -33,27 +34,52 @@ pub fn format_module(module: &Module) -> String {
 
 /// Format with an explicit style.
 pub fn format_module_with(module: &Module, style: FormatStyle) -> String {
-    let mut out = String::new();
-    out.push_str(&soft_kw("m", &module.name, style));
-    out.push('\n');
-    for item in &module.items {
-        match item {
-            Item::Import { name } => {
-                out.push_str(&soft_kw("i", name, style));
-                out.push('\n');
+    match style {
+        FormatStyle::Dense => {
+            let mut out = String::new();
+            out.push_str(&soft_kw("m", &module.name, style));
+            out.push('\n');
+            for item in &module.items {
+                match item {
+                    Item::Import { name } => {
+                        out.push_str(&soft_kw("i", name, style));
+                        out.push('\n');
+                    }
+                    Item::Record(r) => out.push_str(&format_record(r, style)),
+                    Item::Enum(e) => out.push_str(&format_enum(e, style)),
+                    Item::Fn(f) => out.push_str(&format_fn(f, style)),
+                }
             }
-            Item::Record(r) => out.push_str(&format_record(r, style)),
-            Item::Enum(e) => out.push_str(&format_enum(e, style)),
-            Item::Fn(f) => out.push_str(&format_fn(f, style)),
+            out
+        }
+        FormatStyle::Compact => {
+            let mut chunks: Vec<String> = Vec::with_capacity(1 + module.items.len());
+            chunks.push(soft_kw("m", &module.name, style));
+            for item in &module.items {
+                chunks.push(match item {
+                    Item::Import { name } => soft_kw("i", name, style),
+                    Item::Record(r) => format_record(r, style),
+                    Item::Enum(e) => format_enum(e, style),
+                    Item::Fn(f) => format_fn(f, style),
+                });
+            }
+            let mut out = String::new();
+            for (i, chunk) in chunks.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(compact_chunk_sep(&chunks[i - 1], chunk));
+                }
+                out.push_str(chunk);
+            }
+            out.push('\n');
+            out
         }
     }
-    out
 }
 
 fn soft_kw(kw: &str, name: &str, style: FormatStyle) -> String {
     match style {
         FormatStyle::Dense => format!("{kw} {name}"),
-        FormatStyle::Matrix => format!("{kw}/{name}"),
+        FormatStyle::Compact => format!("{kw}/{name}"),
     }
 }
 
@@ -66,17 +92,80 @@ fn soft_kw_pub(kw: &str, name: &str, is_pub: bool, style: FormatStyle) -> String
     s
 }
 
-fn stmt_join(style: FormatStyle) -> &'static str {
-    match style {
-        FormatStyle::Dense => " ",
-        FormatStyle::Matrix => "",
-    }
-}
-
 fn field_join(style: FormatStyle) -> &'static str {
     match style {
         FormatStyle::Dense => " ",
-        FormatStyle::Matrix => "",
+        FormatStyle::Compact => "",
+    }
+}
+
+/// True if `c` can continue an identifier / number token.
+fn is_ident_continue(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '_'
+}
+
+/// True when abutting `prev`+`next` would fuse into one lexer token / binder.
+fn compact_would_fuse(prev: &str, next: &str) -> bool {
+    let Some(pend) = prev.chars().last() else {
+        return false;
+    };
+    let Some(nstart) = next.chars().next() else {
+        return false;
+    };
+    if matches!(pend, '}' | ')' | ']' | '"' | '\'') {
+        return false;
+    }
+    if matches!(
+        nstart,
+        '?' | '@' | '%' | '#' | '^' | '{' | '(' | '[' | '"' | '\'' | '.' | ':' | '=' | ','
+    ) {
+        return false;
+    }
+    is_ident_continue(pend) && is_ident_continue(nstart)
+}
+
+/// Harden a compact chunk so the next chunk can glue with zero whitespace.
+/// Prefer wrapping a bare assign/let RHS (`blob=(ln)`) over inserting newlines.
+fn compact_safe_end(prev: &str) -> String {
+    if !prev.chars().last().is_some_and(is_ident_continue) {
+        return prev.to_string();
+    }
+    if let Some(i) = prev.rfind(":=") {
+        let (l, r) = prev.split_at(i);
+        let rhs = &r[2..];
+        if rhs.starts_with('(') {
+            return prev.to_string();
+        }
+        return format!("{l}:=({rhs})");
+    }
+    // Last bare `=` that is not part of `==` / `!=` / `<=` / `>=`.
+    if let Some(i) = prev.rfind('=') {
+        let before = prev[..i].chars().last();
+        let after = prev[i + 1..].chars().next();
+        if !matches!(before, Some('=' | '!' | '<' | '>')) && after != Some('=') {
+            let (l, r) = prev.split_at(i);
+            let rhs = &r[1..];
+            if rhs.starts_with('(') {
+                return prev.to_string();
+            }
+            return format!("{l}=({rhs})");
+        }
+    }
+    if let Some(rest) = prev.strip_prefix('^') {
+        if rest.starts_with('(') {
+            return prev.to_string();
+        }
+        return format!("^({rest})");
+    }
+    format!("({prev})")
+}
+
+/// Top-level compact glue. Newline only when binders would fuse (imports / module name).
+fn compact_chunk_sep(prev: &str, next: &str) -> &'static str {
+    if compact_would_fuse(prev, next) {
+        "\n"
+    } else {
+        ""
     }
 }
 
@@ -92,7 +181,10 @@ fn format_record(r: &RecordItem, style: FormatStyle) -> String {
         s.push(':');
         s.push_str(&format_type(&f.ty));
     }
-    s.push_str("}\n");
+    s.push('}');
+    if style == FormatStyle::Dense {
+        s.push('\n');
+    }
     s
 }
 
@@ -116,7 +208,10 @@ fn format_enum(e: &EnumItem, style: FormatStyle) -> String {
             s.push(')');
         }
     }
-    s.push_str("}\n");
+    s.push('}');
+    if style == FormatStyle::Dense {
+        s.push('\n');
+    }
     s
 }
 
@@ -173,7 +268,7 @@ fn format_fn(f: &FnItem, style: FormatStyle) -> String {
     }
     s.push('{');
     match style {
-        FormatStyle::Matrix => {
+        FormatStyle::Compact => {
             s.push_str(&format_stmts_compact(&f.body, style));
         }
         FormatStyle::Dense => {
@@ -189,7 +284,10 @@ fn format_fn(f: &FnItem, style: FormatStyle) -> String {
             }
         }
     }
-    s.push_str("}\n");
+    s.push('}');
+    if style == FormatStyle::Dense {
+        s.push('\n');
+    }
     s
 }
 
@@ -299,11 +397,30 @@ fn format_stmt_inline(stmt: &Stmt, style: FormatStyle) -> String {
 }
 
 fn format_stmts_compact(stmts: &[Stmt], style: FormatStyle) -> String {
-    stmts
+    let parts: Vec<String> = stmts
         .iter()
         .map(|s| format_stmt_inline(s, style))
-        .collect::<Vec<_>>()
-        .join(stmt_join(style))
+        .collect();
+    match style {
+        FormatStyle::Dense => parts.join(" "),
+        FormatStyle::Compact => {
+            let mut parts = parts;
+            for i in 1..parts.len() {
+                if compact_would_fuse(&parts[i - 1], &parts[i]) {
+                    parts[i - 1] = compact_safe_end(&parts[i - 1]);
+                }
+            }
+            let mut out = String::new();
+            for (i, part) in parts.iter().enumerate() {
+                if i > 0 && compact_would_fuse(&parts[i - 1], part) {
+                    // Harden failed (rare) — newline is the only safe lexer break.
+                    out.push('\n');
+                }
+                out.push_str(part);
+            }
+            out
+        }
+    }
 }
 
 fn format_pattern(p: &Pattern) -> String {

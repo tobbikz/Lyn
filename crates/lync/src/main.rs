@@ -742,11 +742,15 @@ fn main() -> ExitCode {
         }
         Some("--fmt") => {
             args.remove(0);
-            let matrix = args.first().map(String::as_str) == Some("--matrix");
-            if matrix {
+            // Preferred emit: `--compact`. `--matrix` kept as a quiet alias.
+            let compact = matches!(
+                args.first().map(String::as_str),
+                Some("--compact") | Some("--matrix")
+            );
+            if compact {
                 args.remove(0);
             }
-            Mode::Fmt { matrix }
+            Mode::Fmt { compact }
         }
         Some("--diagnose") => {
             args.remove(0);
@@ -1060,9 +1064,9 @@ fn main() -> ExitCode {
                 Err(e) => fail(e),
             }
         }
-        Mode::Fmt { matrix } => {
-            let style = if matrix {
-                lyn::FormatStyle::Matrix
+        Mode::Fmt { compact } => {
+            let style = if compact {
+                lyn::FormatStyle::Compact
             } else {
                 lyn::FormatStyle::Dense
             };
@@ -1423,6 +1427,31 @@ fn repl_run_source(source: &str, fail_hard: bool) -> ExitCode {
     }
 }
 
+/// `// lyn-test: expect-fail E503` (or `///`) — check must pass; eval must fail with that code.
+fn expect_fail_code(source: &str) -> Option<String> {
+    for line in source.lines().take(12) {
+        let t = line.trim();
+        let Some(rest) = t
+            .strip_prefix("///")
+            .or_else(|| t.strip_prefix("//"))
+            .map(str::trim)
+        else {
+            continue;
+        };
+        let Some(rest) = rest.strip_prefix("lyn-test:") else {
+            continue;
+        };
+        let rest = rest.trim();
+        if let Some(code) = rest.strip_prefix("expect-fail") {
+            let code = code.trim();
+            if !code.is_empty() {
+                return Some(code.to_string());
+            }
+        }
+    }
+    None
+}
+
 /// F-TL-03 — run `.lyn` files under `root` (file or directory): check + eval (+ optional vm parity).
 fn run_tests(root: &std::path::Path, parity: bool) -> ExitCode {
     let mut files: Vec<PathBuf> = Vec::new();
@@ -1450,6 +1479,11 @@ fn run_tests(root: &std::path::Path, parity: bool) -> ExitCode {
         return ExitCode::FAILURE;
     }
 
+    // Corpus dogfood kits (py_lib / oracle) — same surface as dedicated cargo smokes.
+    lyn::host_kits::reset_kits();
+    let _ = lyn::register_py_lib_kit();
+    let _ = lyn::register_oracle_kit();
+
     let mut failed = 0usize;
     let mut passed = 0usize;
     for path in &files {
@@ -1462,6 +1496,7 @@ fn run_tests(root: &std::path::Path, parity: bool) -> ExitCode {
                 continue;
             }
         };
+        let expect_fail = expect_fail_code(&source);
         let check = if uses_imports(&source) {
             lyn::check_path(path)
         } else {
@@ -1479,6 +1514,25 @@ fn run_tests(root: &std::path::Path, parity: bool) -> ExitCode {
         } else {
             lyn::run_source(&source, &mut eval_out)
         };
+        if let Some(want) = expect_fail.as_deref() {
+            match eval_res {
+                Ok(_) => {
+                    println!("FAIL {label}  expected {want}, eval succeeded");
+                    failed += 1;
+                }
+                Err(e) => {
+                    let got = e.to_diagnostic().code;
+                    if got == want {
+                        println!("ok   {label}  (expect-fail {want})");
+                        passed += 1;
+                    } else {
+                        println!("FAIL {label}  expected {want}, got {got}: {e}");
+                        failed += 1;
+                    }
+                }
+            }
+            continue;
+        }
         if let Err(e) = eval_res {
             println!("FAIL {label}  eval: {e}");
             failed += 1;
@@ -1511,6 +1565,7 @@ fn run_tests(root: &std::path::Path, parity: bool) -> ExitCode {
         passed += 1;
     }
 
+    lyn::host_kits::reset_kits();
     println!("{passed} passed, {failed} failed ({})", root.display());
     if failed == 0 {
         ExitCode::SUCCESS
@@ -1535,7 +1590,7 @@ enum Mode {
     Disasm,
     Debug,
     Native,
-    Fmt { matrix: bool },
+    Fmt { compact: bool },
     EmitObj(PathBuf),
     EmitAsm(PathBuf),
     Build(PathBuf),
@@ -1560,7 +1615,7 @@ fn usage() {
     eprintln!("  {bin} audit");
     eprintln!("  {bin} --parse|--run|--vm|--native <file.lyn>");
     eprintln!(
-        "  {bin} [--ir|--ir-envelope|--from-ir|--diagnose|--agent|--disasm|--debug|--fmt [--matrix]] <file>"
+        "  {bin} [--ir|--ir-envelope|--from-ir|--diagnose|--agent|--disasm|--debug|--fmt [--compact]] <file>"
     );
     eprintln!("  {bin} --emit-obj <out.o> | --emit-asm <out.s> | --build <out> | --web <out.html> <file>");
     eprintln!("  {bin} --vendor | --registry | --rea | --lsp");

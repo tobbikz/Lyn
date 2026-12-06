@@ -29,6 +29,9 @@ fn format_preserves_quantum_effects() {
 
 #[test]
 fn corpus_files_check() {
+    lyn::host_kits::reset_kits();
+    lyn::register_py_lib_kit().expect("py_lib kit");
+    lyn::register_oracle_kit().expect("oracle kit");
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../corpus");
     let entries = std::fs::read_dir(dir).expect("corpus/");
     let mut n = 0;
@@ -45,6 +48,7 @@ fn corpus_files_check() {
         lyn::parse(&formatted).unwrap();
         n += 1;
     }
+    lyn::host_kits::reset_kits();
     assert!(n >= 3, "expected ≥3 corpus .lyn files, got {n}");
 }
 

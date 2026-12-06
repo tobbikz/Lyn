@@ -9,7 +9,11 @@ fn main() -> Unit ! io {
     let report = lyn::agent_pipeline(source);
     assert!(report.ok);
     assert_eq!(report.stdout.as_deref(), Some("agent\n"));
-    assert!(report.formatted.unwrap().contains("fn main"));
+    let formatted = report.formatted.unwrap();
+    assert!(
+        formatted.contains("f main") || formatted.contains("f/main"),
+        "dense emit expected, got:\n{formatted}"
+    );
 }
 
 #[test]

@@ -1,8 +1,8 @@
 # Dense surface (AI-author dialect)
 
-Humans prompt; agents author/read/edit Lyn. Optimize for **token cost + parse determinism**, not human aesthetics. Ambiguous-to-humans is fine; **ambiguous-to-the-parser is not**.
+Humans prompt; agents author/read/edit Lyn. Optimize for **token cost + parse determinism**, not human aesthetics. Ambiguous-to-humans is fine; **ambiguous-to-the-parser is not**. **Prefer compact** for new modules (see below).
 
-AST + `lyn_ir` remain SSOT. This doc is the surface map. Verbose spellings still **parse** as aliases during cutover; **`--fmt` / `--from-ir` emit dense**.
+AST + `lyn_ir` remain SSOT. This doc is the surface map. Verbose spellings still **parse** as aliases during cutover; **`--fmt` emits spaced dense** by default; **`--fmt --compact`** is the preferred author emit.
 
 ## Keyword map
 
@@ -89,37 +89,36 @@ Corpus: `corpus/dense_edges.lyn`, `corpus/try_result.lyn`, `corpus/control.lyn`.
 
 `apply_fn_ir(envelope_json, fn_item_json)` replaces/appends one function in the module IR (see `agent.rs`) — no full-module rewrite.
 
-## Matrix pack (zero-space surface)
+## Compact surface (preferred authoring)
 
-Soft item keywords may glue with `/` instead of whitespace. Bodies may juxtapose statements with **no** spaces. Spaced dense (Zap today) still parses.
+**Prefer compact for new `.lyn`.** Soft item keywords glue with `/` instead of whitespace. `--fmt --compact` emits a **single packed stream**: no interior spaces, items glued after `}` (`.f/a(){…}.f/b(){…}`), bare assign/let RHS parenthesized when needed (`blob=(ln)first=0`) so binders never fuse. Newlines appear only where the lexer cannot split abutting names (e.g. consecutive `i/packs` / `i/sql_on`). Spaced dense still parses and may remain in existing product trees.
 
-| Spaced dense | Matrix pack |
-|--------------|-------------|
+| Spaced dense | Compact |
+|--------------|---------|
 | `m hello` | `m/hello` |
 | `i app` | `i/app` |
 | `f main()` | `f/main()` |
 | `.f pane(p:I)` | `.f/pane(p:I)` |
-| `r Point{x:I y:I}` | `r/Point{x:I y:I}` or `r/Point{x:Iy:I}` |
+| `r Point{x:I y:I}` | `r/Point{x:Iy:I}` |
 
 ```lyn
 m/hello
-.f/pane(p:I)>S{#p{0>"A"1>"B"_>"C"}}
-f/main()>U/io{n:=0@n<3{n=(n+1)}?n==3{print("ok")}:{print("no")}print("a")print("b")}
+.f/pane(p:I)>S{#p{0>"A"1>"B"_>"C"}}f/main()>U/io{n:=0@n<3{n=(n+1)}?n==3{print("ok")}:{print("no")}print("a")print("b")}
 ```
 
 Emit:
 
 | Flag | Output |
 |------|--------|
-| `lyn --fmt <file>` | spaced dense (default) |
-| `lyn --fmt --matrix <file>` | Matrix pack (`m/name`, packed bodies) |
+| `lyn --fmt <file>` | spaced dense (tooling default) |
+| `lyn --fmt --compact <file>` | compact stream (`m/name`, zero-space) |
 
-Do **not** split `mhello` in the lexer — Matrix always uses `/` (or a space) after soft keywords so binders stay unambiguous.
+Do **not** split `mhello` in the lexer — compact always uses `/` (or a space) after soft keywords so binders stay unambiguous.
 
-Corpus: `corpus/matrix_pack.lyn`.
+Corpus: `corpus/compact_pack.lyn`.
 
 ## Compat / cutover
 
 - IR schema unchanged (`lyn_ir=1`) while AST shape unchanged.
-- Zap apps may keep long kit names **and spaced dense**; Matrix is additive parse only.
+- Spaced dense remains valid (coexistence); compact is the **preferred** author dialect for agents and new modules.
 - Verbose parse aliases: see [DENSE_CUTOVER.md](DENSE_CUTOVER.md) (gate before removal).
