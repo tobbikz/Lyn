@@ -700,6 +700,12 @@ smoke = []
 note = "Zap wire.handle + default boot ping in run_scripted"
 
 [[live]]
+id = "F-PL-09"
+paths = ["docs/PLANETARY.md", "scripts/fleet_wire.sh", "scripts/cursor_wire_outbox.sh", "apps/zap/_fleet_node.lyn", ".cursor/skills/lyn-wire-outbox/SKILL.md"]
+smoke = []
+note = "planetary micro-fleet A→Zap→B + H9 local outbox gate"
+
+[[live]]
 id = "F-TL-16"
 paths = ["crates/lyn/src/perf_bench.rs", "crates/lync/src/main.rs", "docs/CODEGEN.md", "corpus/perf_bench.lyn"]
 smoke = ["bench", "--iters", "3"]

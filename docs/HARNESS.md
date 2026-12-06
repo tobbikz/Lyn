@@ -8,6 +8,8 @@ Blind inbox → outbox. Accepts only `lyn_intent` / `lyn_ir` JSON. Rejects markd
 lyn harness corpus/harness/inbox_intent.json    # outbox wire
 lyn harness corpus/harness/inbox_markdown.txt   # E540
 ./scripts/wire_turn.sh                          # REAL A→B→A multi-turn smoke
+./scripts/fleet_wire.sh                         # A→Zap→B micro-fleet (F-PL-09)
+./scripts/cursor_wire_outbox.sh intent.json     # H9 local Cursor/agent outbox gate
 ```
 
 ### Real multi-turn evidence (`wire_turn.sh`)
