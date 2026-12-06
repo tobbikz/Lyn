@@ -123,6 +123,9 @@ Bar honesty: [PREFER_LYN.md](PREFER_LYN.md). Rust stays sealed as `lync`/runtime
 | **F-PL-25** | Docker two-container multi-host fleet | `live` | `deploy/fleet-peer/` · `scripts/fleet_docker_smoke.sh` |
 | **F-PL-26** | LLM-gate pack materialize (`pack/llm-gate`) | `live` | `scripts/llm_gate_pack.sh` · [LLM_GATE.md](LLM_GATE.md) |
 | **F-PL-27** | Frameworks planetary smoke | `live` | `lyn frameworks` · `scripts/frameworks_planetary_smoke.sh` |
+| **F-PL-28** | Ollama real-LLM → llm-gate + CI lite workflow | `live` | `scripts/llm_gate_ollama_smoke.sh` · `planetary_lite_smoke.sh` · `.github/workflows/planetary-lite.yml` |
+| **F-PL-29** | Standard wire-kinds catalog | `live` | `pack/wire-kinds.json` · `scripts/wire_kinds_smoke.sh` |
+| **F-PL-30** | Quantum domain planetary smoke | `live` | `corpus/quantum.lyn` · `scripts/quantum_planetary_smoke.sh` |
 
 ---
 

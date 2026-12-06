@@ -814,6 +814,24 @@ smoke = ["frameworks"]
 note = "Airflow/React/Django emit smoke"
 
 [[live]]
+id = "F-PL-28"
+paths = ["scripts/llm_gate_ollama_smoke.sh", "scripts/planetary_lite_smoke.sh", ".github/workflows/planetary-lite.yml", "docs/LLM_GATE.md"]
+smoke = []
+note = "Ollama chat→gate + CI planetary-lite"
+
+[[live]]
+id = "F-PL-29"
+paths = ["pack/wire-kinds.json", "scripts/wire_kinds_smoke.sh"]
+smoke = []
+note = "catalog kinds all pass llm-gate check"
+
+[[live]]
+id = "F-PL-30"
+paths = ["corpus/quantum.lyn", "scripts/quantum_planetary_smoke.sh"]
+smoke = []
+note = "quantum domain planetary"
+
+[[live]]
 id = "F-TL-16"
 paths = ["crates/lyn/src/perf_bench.rs", "crates/lync/src/main.rs", "docs/CODEGEN.md", "corpus/perf_bench.lyn"]
 smoke = ["bench", "--iters", "3"]
