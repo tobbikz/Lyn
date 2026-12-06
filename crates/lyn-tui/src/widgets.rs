@@ -150,8 +150,9 @@ impl StyledLine {
 }
 
 pub fn list_row_line(roles: Roles, selected: bool, text: &str) -> StyledLine {
+    // Soft wash (hover_bg) — avoid heavy selection bar in Explorer / lists.
     let style = if selected {
-        roles.style_selection()
+        roles.style_row_hover()
     } else {
         roles.style_text()
     };
