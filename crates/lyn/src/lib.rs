@@ -101,7 +101,7 @@ pub use ffi_sandbox::{run_capped, run_capped_limited, FfiLimits};
 pub use wasm_sandbox::{
     run_wasm_i32_add, smoke_wasm_add_file, wasm_memory_pages, WasmLimits,
 };
-pub use format::{format_module, format_source};
+pub use format::{format_module, format_module_with, format_source, format_source_with, FormatStyle};
 pub use frontier::{
     frontier_equivalence_source, register_py_process_kit, smoke_py_frontier,
 };
