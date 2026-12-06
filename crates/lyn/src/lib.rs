@@ -49,6 +49,7 @@ pub mod lsp;
 pub mod mem;
 pub mod native;
 pub mod neuro_sym;
+pub mod outline;
 pub mod parse;
 pub mod par_nodes;
 pub mod perf_bench;
@@ -133,6 +134,9 @@ pub use load::{check_path, load_path, package_meta, run_path, PackageMeta};
 pub use native::{
     run_native_module, run_native_path, run_native_source, run_native_to_string,
     run_native_with_reload,
+};
+pub use outline::{
+    locate_fn_source, locate_source, outline_module, outline_source, outline_text, OutlineEntry,
 };
 pub use parse::parse;
 pub use port::{port_file, port_file_json, PortProposal, PortResult};
