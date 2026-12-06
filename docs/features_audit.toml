@@ -742,6 +742,24 @@ smoke = ["sql-kit"]
 note = "sql_eval sqlite3 TAINTED — not Zap-owned"
 
 [[live]]
+id = "F-PL-16"
+paths = ["crates/lyn/src/llm_gate.rs", "scripts/llm_gate_openai_adapter.py", "scripts/llm_gate_openai_smoke.sh", "docs/LLM_GATE.md"]
+smoke = []
+note = "openai-check + HTTP adapter vendor=none"
+
+[[live]]
+id = "F-PL-17"
+paths = ["scripts/fleet_zap_tcp.sh", "apps/zap/_fleet_node.lyn", "docs/FLEET_MULTIHOST.md"]
+smoke = []
+note = "Zap TCP peer gate→handle→re-gate"
+
+[[live]]
+id = "F-PL-18"
+paths = ["crates/lyn/src/polyglot.rs", "docs/SQL_KIT.md", "corpus/pg_kit.lyn", "crates/lync/src/main.rs"]
+smoke = ["pg-kit"]
+note = "pg_eval via psql TAINTED"
+
+[[live]]
 id = "F-TL-16"
 paths = ["crates/lyn/src/perf_bench.rs", "crates/lync/src/main.rs", "docs/CODEGEN.md", "corpus/perf_bench.lyn"]
 smoke = ["bench", "--iters", "3"]

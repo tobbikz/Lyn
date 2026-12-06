@@ -9,8 +9,10 @@ lyn llm-gate prompt     # system fragment (wire-only outbox)
 lyn llm-gate gbnf       # constrained-decode grammar (llama.cpp, …)
 lyn llm-gate schema     # JSON Schema for response_format / tools adapters
 lyn llm-gate check -    # same gate as `lyn harness` (E540 on markdown)
+lyn llm-gate openai-check -  # extract choices[0].message.content then gate (F-PL-16)
 lyn llm-gate pack       # machine-readable: vendor=none
 ./scripts/llm_gate_smoke.sh
+./scripts/llm_gate_openai_smoke.sh   # HTTP adapter — OpenAI *shape*, no OpenAI account
 ```
 
 | Piece | Role |
@@ -19,8 +21,9 @@ lyn llm-gate pack       # machine-readable: vendor=none
 | GBNF | Constrained decode so illegal prose is hard |
 | Schema | Drop into OpenAI-style `response_format` / tool args without Lyn knowing the vendor |
 | Check | Runtime reject markdown (F-TL-15) |
+| openai-check / HTTP adapter | Same law for stacks that wrap replies as chat.completion JSON |
 
-**Not required:** Cursor, Claude Code, OpenAI, Anthropic SDKs.  
-**Required:** something that can produce a JSON object and optionally call `lyn llm-gate check`.
+**Not required:** Cursor, Claude Code, OpenAI, Anthropic SDKs or API keys.  
+**Required:** something that can produce a JSON object (or OpenAI-shaped envelope) and hit the gate.
 
 See [HARNESS.md](HARNESS.md) · [PLANETARY.md](PLANETARY.md).

@@ -13,6 +13,7 @@
 | 2026-12-05 (F-PL-11) | **~42–48%** | Polyglot C/asm (`c_eval`/`asm_eval`) — same door as `py_call` |
 | 2026-12-05 (F-PL-12) | **~48–52%** | Net kit graduated (`http_get` smoke, not Zap-owned) |
 | 2026-12-05 (F-PL-13…15) | **~58–65%** | H9 LLM-agnostic gate + H10 TCP multi-host + SQL kit |
+| 2026-12-05 (F-PL-16…18) | **~65–72%** | OpenAI-shaped HTTP adapter + Zap TCP peer + Postgres `pg_eval` |
 
 **100% real = cultural default** (VISION): the world cannot operate well without Lyn. Repo scaffolds H9–H11; H12 is adoption.
 
@@ -21,10 +22,10 @@
 | Gate | ~Weight | Done when | Now |
 |------|---------|-----------|-----|
 | **H9 local** | 10% | This machine: outbox through `lyn harness`; markdown E540 | **live** |
-| **H9 LLM product (vendor-neutral)** | 15% | Portable gate any LLM harness can use — **not** tied to Cursor/X/Y | **live scaffold** — `lyn llm-gate` · [LLM_GATE.md](LLM_GATE.md) · **F-PL-13** (world adoption of the pack still open) |
+| **H9 LLM product (vendor-neutral)** | 15% | Portable gate any LLM harness can use — **not** tied to Cursor/X/Y | **live+** — F-PL-13 + **F-PL-16** OpenAI-shaped HTTP adapter (world adoption still open) |
 | **H10 micro-fleet** | 10% | ≥3 peers without markdown SSOT | **live** — F-PL-09 |
-| **H10 multi-host wire** | 20% | INTENT over network between hosts | **live scaffold** — TCP JSONL peers · [FLEET_MULTIHOST.md](FLEET_MULTIHOST.md) · **F-PL-14** (org clouds still open) |
-| **H11 domains** | 20% | Systems/data/UI/compute as one instrument | **partial+++** — F-PL-10…12 + **F-PL-15** SQL kit |
+| **H10 multi-host wire** | 20% | INTENT over network between hosts | **live+** — F-PL-14 + **F-PL-17** Zap TCP peer (org clouds still open) |
+| **H11 domains** | 20% | Systems/data/UI/compute as one instrument | **partial++++** — F-PL-10…15 + **F-PL-18** Postgres |
 | **H12 culture** | 25% | Lyn = default like HTTP | **open** |
 
 ### H9 clarified
@@ -37,7 +38,7 @@ Not “ship a Cursor plugin.” **Ship a Lyn wire law + artifacts** (prompt / GB
 |-----------|-----|------------------|
 | H9 pack adopted by ≥1 major LLM runtime in the wild | Proof the gate is default, not only documented | **world** |
 | H10 org/cloud fleets | Real multi-machine + non-Lyn peers drop out | mostly **world** |
-| H11 deepen (Postgres kit, UI/worlds) | Broader domains | **in-repo** |
+| H11 deepen (UI/worlds, more engines) | Broader domains | **in-repo** (Postgres live F-PL-18) |
 | H12 culture | TCP-like necessity | **cannot fake** |
 
 Horizon defs: [WAVE_SPECTRUM_E2E.md](WAVE_SPECTRUM_E2E.md) H9–H12.

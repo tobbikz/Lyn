@@ -181,10 +181,11 @@ fn main() -> ExitCode {
                 }
                 Err(e) => fail(e),
             },
-            "check" => {
+            "check" | "openai-check" => {
+                let kind = sub.to_string();
                 args.remove(0);
                 let Some(path) = args.first().cloned() else {
-                    eprintln!("usage: lyn llm-gate check <file|->");
+                    eprintln!("usage: lyn llm-gate {kind} <file|->");
                     return ExitCode::FAILURE;
                 };
                 let raw = if path == "-" {
@@ -203,7 +204,12 @@ fn main() -> ExitCode {
                         }
                     }
                 };
-                match lyn::llm_gate_check(&raw) {
+                let res = if kind.as_str() == "openai-check" {
+                    lyn::llm_gate_openai_check(&raw)
+                } else {
+                    lyn::llm_gate_check(&raw)
+                };
+                match res {
                     Ok(out) => {
                         println!("{out}");
                         ExitCode::SUCCESS
@@ -212,7 +218,7 @@ fn main() -> ExitCode {
                 }
             }
             other => {
-                eprintln!("usage: lyn llm-gate pack|prompt|gbnf|schema|check|smoke");
+                eprintln!("usage: lyn llm-gate pack|prompt|gbnf|schema|check|openai-check|smoke");
                 eprintln!("unknown llm-gate subcommand: {other}");
                 ExitCode::FAILURE
             }
@@ -455,6 +461,17 @@ fn main() -> ExitCode {
         return match lyn::smoke_sql_kit() {
             Ok(()) => {
                 println!("sql-kit ok: sql_eval via sqlite3 (TAINTED)");
+                ExitCode::SUCCESS
+            }
+            Err(e) => fail(e),
+        };
+    }
+
+    // F-PL-18: Postgres deepen
+    if matches!(args.first().map(String::as_str), Some("pg-kit" | "--pg-kit")) {
+        return match lyn::smoke_pg_kit() {
+            Ok(()) => {
+                println!("pg-kit ok: pg_eval via psql (TAINTED)");
                 ExitCode::SUCCESS
             }
             Err(e) => fail(e),
