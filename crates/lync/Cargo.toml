@@ -6,11 +6,6 @@ license.workspace = true
 description = "Lyn compiler CLI"
 
 [[bin]]
-name = "lync"
-path = "src/main.rs"
-
-# Friendly alias — same CLI. Prefer: `lyn apps/zap/main.lyn` (defaults to --run).
-[[bin]]
 name = "lyn"
 path = "src/main.rs"
 

@@ -11,11 +11,13 @@
 |---|--------|----------------------|-----|
 | 1 | **Rust sealed** | Policy + audit: new Zap/agent logic is `.lyn`; Rust only kits/runtime | **F-PL-00** `live` |
 | 2 | **ML real via polyglot** | Real libs via `py_call` (e.g. `statistics`); sims ≠ prod claim | **F-PL-04** `live` |
-| 3 | **Wire = product** | Zap boots `wire.ping_self`; prose ≠ control | **F-WR-01** `live` |
+| 3 | **Wire = product** | Zap peer: `zap.sql` / `zap.bind` + inbox drain in loop | **F-WR-01** `live` |
 | 4 | **Ecosystem** | `lyn kits` + [ECOSYSTEM_KITS.md](ECOSYSTEM_KITS.md) | **F-PL-02** `live` |
 | 5 | **Polyglot native** | py/js/deno/sh/lua/perl + `html_eval`/`css_eval` | **F-PL-01+03** `live` |
 
-Leftover (not Done): headless browser, Ruby/PHP/R, Cursor wire-default — [POLYGLOT_GAPS.md](POLYGLOT_GAPS.md).
+Polyglot leftovers closed — [POLYGLOT_GAPS.md](POLYGLOT_GAPS.md). Cursor: global rule *Lyn wire if present*; repo `.cursor/rules/lyn-wire-default.mdc`.
+
+**Near north closed at 100%:** [NEAR_NORTH.md](NEAR_NORTH.md).
 
 ## Polyglot model (pillar 5 — the “loco” ask)
 

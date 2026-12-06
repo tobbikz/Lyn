@@ -96,13 +96,14 @@ Bar honesty: [PREFER_LYN.md](PREFER_LYN.md). Rust stays sealed as `lync`/runtime
 |----|---------|--------|------------------|
 | **F-PL-00** | Rust sealed for apps/agents | `live` | [AGENTS.md](../AGENTS.md) · [PREFER_LYN.md](PREFER_LYN.md) — new Zap/agent logic = `.lyn` |
 | **F-PL-01** | Polyglot native: `py_call` any module.attr | `live` | [POLYGLOT.md](POLYGLOT.md) · `lyn polyglot` · `corpus/polyglot_py.lyn` |
-| **F-WR-01** | Wire as product (Zap intent inbox) | `live` | `apps/zap/wire.lyn` · default boot in `app.run_scripted` · [HARNESS.md](HARNESS.md) |
+| **F-WR-01** | Wire as product (Zap peer + inbox) | `live` | `zap.sql`/`zap.bind`/`zap.sql.dry` + `/tmp/lyn_zap_inbox.jsonl` drain in loop · [HARNESS.md](HARNESS.md) |
 | **F-PL-02** | Ecosystem map: frameworks as kits | `live` | `lyn kits` JSON · [ECOSYSTEM_KITS.md](ECOSYSTEM_KITS.md) |
 | **F-PL-03** | JS/bash/html/css + lua/perl/deno | `live` | `js_eval`/`deno_eval`/`sh_eval`/`lua_eval`/`perl_eval` + `html_eval`/`css_eval` · [POLYGLOT.md](POLYGLOT.md) |
 | **F-PL-04** | Real ML via polyglot (not tensor sims) | `live` | `lyn ml-polyglot` · `statistics.mean` · `corpus/ml_polyglot.lyn` |
 | **F-PL-05** | Headless `browser_eval` (Firefox) | `live` | Firefox+geckodriver+selenium · [adr/0008-browser-eval.md](adr/0008-browser-eval.md) · `lyn polyglot` |
 | **F-PL-06** | Framework DX (Airflow/React/Django emit) | `live` | `af_dag_write` · `lyn frameworks` · `corpus/airflow_dag.lyn` |
-| **F-PL-07** | `lyn pkg add` capped pip/npm | `live` | `pkg_add_foreign` → `.lyn-vendor/` |
+| **F-PL-07** | `lyn pkg add` capped pip/npm | `live` | `pkg_add_foreign` → `.lyn-vendor/` · shared `cli_ux` spinner |
+| **F-PL-08** | `lyn make` / `lyn make install` branded toolchain | `live` | `toolchain.rs` — cargo quiet under Lyn spinner |
 
 ---
 

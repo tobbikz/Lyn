@@ -20,7 +20,7 @@ lyn --run examples/lyn_first_smoke.lyn
 lyn --run examples/lyn_first_bad_pre.lyn   # expect E503
 ```
 
-Note: if `cargo build` is broken mid-feature (e.g. `@mem` WIP), use last good `target/debug/lyn.exe`.
+Prefer `lyn make` / `lyn make install` (animated; hides cargo). Bootstrap once: `cargo build -p lync --bin lyn`. If mid-feature build is broken, use last good `target/debug/lyn`.
 
 ## WIP = 1 (no partials)
 

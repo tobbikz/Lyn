@@ -461,38 +461,6 @@ fn pkg_name_ok(name: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | '/' | '@'))
 }
 
-fn lyn_pkg_spin(frame: usize) -> &'static str {
-    const FRAMES: &[&str] = &["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
-    FRAMES[frame % FRAMES.len()]
-}
-
-/// Live braille spinner on stderr while `f` runs (Lyn package-manager UX).
-fn with_lyn_pkg_spinner<T>(label: &str, f: impl FnOnce() -> T) -> T {
-    use std::io::Write;
-    use std::sync::atomic::{AtomicBool, Ordering};
-    use std::sync::Arc;
-    use std::time::Duration;
-
-    let stop = Arc::new(AtomicBool::new(false));
-    let stop_t = Arc::clone(&stop);
-    let label = label.to_string();
-    let handle = std::thread::spawn(move || {
-        let mut i = 0usize;
-        while !stop_t.load(Ordering::Relaxed) {
-            eprint!("\r  {} lyn · {label}    ", lyn_pkg_spin(i));
-            let _ = std::io::stderr().flush();
-            i = i.wrapping_add(1);
-            std::thread::sleep(Duration::from_millis(70));
-        }
-        eprint!("\r\x1b[2K");
-        let _ = std::io::stderr().flush();
-    });
-    let out = f();
-    stop.store(true, Ordering::Relaxed);
-    let _ = handle.join();
-    out
-}
-
 /// `lyn pkg add pip:NAME` / `npm:NAME` — capped install into `.lyn-vendor/{pip,npm}` (Lyn package UX).
 pub fn pkg_add_foreign(spec: &str, cwd: &Path) -> Result<String> {
     let (eco, name) = spec
@@ -501,17 +469,18 @@ pub fn pkg_add_foreign(spec: &str, cwd: &Path) -> Result<String> {
             message: "usage: lyn pkg add pip:pkg | npm:pkg".into(),
         })?;
     if !pkg_name_ok(name) {
+        crate::cli_ux::err(spec);
         return Err(Error::Compile {
             message: "E541: pkg name charset refused".into(),
         });
     }
-    eprintln!("lyn pkg  ·  {eco}:{name}");
+    crate::cli_ux::banner("pkg", &format!("{eco}:{name}"));
     let vendor = cwd.join(".lyn-vendor").join(eco);
     fs::create_dir_all(&vendor).map_err(|e| Error::Compile {
         message: format!("mkdir .lyn-vendor: {e}"),
     })?;
-    let spin_label = format!("installing {eco}:{name}");
-    let msg = with_lyn_pkg_spinner(&spin_label, || -> Result<String> {
+    let spin_label = format!("{eco}:{name}");
+    let res = crate::cli_ux::with_spinner(&spin_label, || -> Result<()> {
         match eco {
             "pip" => {
                 let target = vendor.to_string_lossy().into_owned();
@@ -529,7 +498,7 @@ pub fn pkg_add_foreign(spec: &str, cwd: &Path) -> Result<String> {
                     ],
                     180_000,
                 )?;
-                Ok(format!("lyn ✓  pip:{name}  →  {}", vendor.display()))
+                Ok(())
             }
             "npm" => {
                 let dir = vendor.to_string_lossy().into_owned();
@@ -545,15 +514,23 @@ pub fn pkg_add_foreign(spec: &str, cwd: &Path) -> Result<String> {
                     ],
                     180_000,
                 )?;
-                Ok(format!("lyn ✓  npm:{name}  →  {}", vendor.display()))
+                Ok(())
             }
             other => Err(Error::Compile {
                 message: format!("unknown ecosystem `{other}` (want pip|npm)"),
             }),
         }
-    })?;
-    eprintln!("  ✓ lyn done  ·  {eco}:{name}");
-    Ok(msg)
+    });
+    match res {
+        Ok(()) => {
+            crate::cli_ux::ok(&format!("{eco}:{name}  {}", vendor.display()));
+            Ok(String::new())
+        }
+        Err(e) => {
+            crate::cli_ux::err(&format!("{eco}:{name}"));
+            Err(e)
+        }
+    }
 }
 
 #[cfg(test)]
