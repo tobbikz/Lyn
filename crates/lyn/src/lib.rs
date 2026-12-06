@@ -30,6 +30,7 @@ pub mod fuse;
 pub mod grammar;
 pub mod handshake;
 pub mod harness;
+pub mod llm_gate;
 pub mod host;
 pub mod ir_cache;
 pub mod kernel_profile;
@@ -110,13 +111,17 @@ pub use frameworks::{
 pub use polyglot::{
     c_asm_polyglot_smoke_source, kit_ecosystem_json, ml_polyglot_smoke_source,
     polyglot_smoke_source, register_polyglot_kit, smoke_c_asm_polyglot, smoke_ml_polyglot,
-    smoke_polyglot,
+    smoke_polyglot, smoke_sql_kit, sql_kit_smoke_source,
 };
 pub use pkg::pkg_add_foreign;
 pub use toolchain::{make_build, make_install};
 pub use py_lib::{py_lib_smoke_source, register_py_lib_kit, smoke_py_lib};
 pub use grammar::{emit as emit_grammar, gbnf_subset, reject_illegal};
 pub use harness::gate_inbox;
+pub use llm_gate::{
+    check_raw as llm_gate_check, intent_gbnf, intent_json_schema, pack_json as llm_gate_pack,
+    smoke as smoke_llm_gate, system_prompt as llm_gate_prompt,
+};
 pub use hot::{hot_patch, run_with_hot_patch};
 pub use ir_cache::{check_with_cache, smoke_hit_miss, CacheReport, CheckCache};
 pub use kernel_profile::{profile_i64_add_kernel, profile_i64_add_kernel_json};

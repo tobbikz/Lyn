@@ -108,6 +108,9 @@ Bar honesty: [PREFER_LYN.md](PREFER_LYN.md). Rust stays sealed as `lync`/runtime
 | **F-PL-10** | Systems native path (ELF + machine asm + `lyn_rt.c`) | `live` | `--emit-asm` / `--emit-obj` / `--build` · [LOW_LEVEL.md](LOW_LEVEL.md) · `scripts/systems_native_smoke.sh` |
 | **F-PL-11** | Polyglot C/asm (`c_eval` / `asm_eval` like `py_call`) | `live` | `cc` capped child · [POLYGLOT.md](POLYGLOT.md) · `corpus/polyglot_c_asm.lyn` · `lyn c-asm-polyglot` |
 | **F-PL-12** | Net kit graduated (`http_get` evidence, not Zap-owned) | `live` | [NET_KIT.md](NET_KIT.md) · `scripts/net_kit_smoke.sh` · `corpus/net_kit.lyn` |
+| **F-PL-13** | H9 LLM-agnostic wire gate (vendor=none) | `live` | `lyn llm-gate` prompt/gbnf/schema/check · [LLM_GATE.md](LLM_GATE.md) |
+| **F-PL-14** | H10 multi-host TCP JSONL fleet scaffold | `live` | `scripts/fleet_multihost.sh` · [FLEET_MULTIHOST.md](FLEET_MULTIHOST.md) |
+| **F-PL-15** | SQL kit (`sql_eval` sqlite3, not Zap-owned) | `live` | [SQL_KIT.md](SQL_KIT.md) · `corpus/sql_kit.lyn` · `lyn sql-kit` |
 
 ---
 

@@ -12,31 +12,33 @@
 | 2026-12-05 (F-PL-10) | **~38–42%** | Systems native path: `--emit-asm` / ELF / `lyn_rt.c` link — H11 systems evidence |
 | 2026-12-05 (F-PL-11) | **~42–48%** | Polyglot C/asm (`c_eval`/`asm_eval`) — same door as `py_call` |
 | 2026-12-05 (F-PL-12) | **~48–52%** | Net kit graduated (`http_get` smoke, not Zap-owned) |
+| 2026-12-05 (F-PL-13…15) | **~58–65%** | H9 LLM-agnostic gate + H10 TCP multi-host + SQL kit |
 
-**100% real = cultural default** (VISION): orgs/IDEs/fleets cannot operate well without Lyn. That is **not** a feature checklist sprint — open weight below ≈ **~50%+** still outside the repo.
+**100% real = cultural default** (VISION): the world cannot operate well without Lyn. Repo scaffolds H9–H11; H12 is adoption.
 
 ## Ladder (weights ≈ ambition share)
 
 | Gate | ~Weight | Done when | Now |
 |------|---------|-----------|-----|
-| **H9 local** | 10% | This machine: agents pipe outbox through `lyn harness`; markdown E540 | **live** — skill + `scripts/cursor_wire_outbox.sh` |
-| **H9 product** | 15% | ≥1 *popular* agent product ships Lyn-first reply gate (not only a user rule) | **open** — biggest next product lever |
-| **H10 micro-fleet** | 10% | ≥3 peers (agent + Zap + agent) coordinate without markdown SSOT | **live** — `scripts/fleet_wire.sh` · **F-PL-09** |
-| **H10 org network** | 20% | INTENT/`lyn_ir` between stacks; non-Lyn peers drop out of the graph | **open** — multi-host wire beyond this laptop |
-| **H11 domains** | 20% | Systems/data/UI/compute/worlds as one instrument (kits graduated) | **partial++** — F-PL-10/11/12; SQL kit still Zap/host |
-| **H12 culture** | 25% | Humans + agents + AGI author the same object by default | **open** — years of adoption |
+| **H9 local** | 10% | This machine: outbox through `lyn harness`; markdown E540 | **live** |
+| **H9 LLM product (vendor-neutral)** | 15% | Portable gate any LLM harness can use — **not** tied to Cursor/X/Y | **live scaffold** — `lyn llm-gate` · [LLM_GATE.md](LLM_GATE.md) · **F-PL-13** (world adoption of the pack still open) |
+| **H10 micro-fleet** | 10% | ≥3 peers without markdown SSOT | **live** — F-PL-09 |
+| **H10 multi-host wire** | 20% | INTENT over network between hosts | **live scaffold** — TCP JSONL peers · [FLEET_MULTIHOST.md](FLEET_MULTIHOST.md) · **F-PL-14** (org clouds still open) |
+| **H11 domains** | 20% | Systems/data/UI/compute as one instrument | **partial+++** — F-PL-10…12 + **F-PL-15** SQL kit |
+| **H12 culture** | 25% | Lyn = default like HTTP | **open** |
+
+### H9 clarified
+
+Not “ship a Cursor plugin.” **Ship a Lyn wire law + artifacts** (prompt / GBNF / schema / check) so *any* LLM stack can be Lyn-first. Cursor is optional wallpaper.
 
 ### What “100%” still needs (honest)
 
-| Remaining | Why it matters | In-repo vs world |
-|-----------|----------------|------------------|
-| H9 product gate | Cursor/Claude/… ships Lyn wire as default outbox | mostly **product/partners** |
-| H10 org network | Fleets across machines/clouds; non-Lyn peers excluded | **infra + protocol adoption** |
-| H11 SQL kit (not Zap) | Data plane as Lyn HostCall, not Studio-only | **in-repo next** after net |
-| H11 worlds/UI packs | One instrument story with evidence | in-repo kits deepen |
-| H12 culture | Lyn = TCP-like default | **cannot fake with commits** |
-
-Repo can keep climbing H11 and scaffolding H9/H10; claiming 100% without H9-product + H12 would be goalpost fraud.
+| Remaining | Why | In-repo vs world |
+|-----------|-----|------------------|
+| H9 pack adopted by ≥1 major LLM runtime in the wild | Proof the gate is default, not only documented | **world** |
+| H10 org/cloud fleets | Real multi-machine + non-Lyn peers drop out | mostly **world** |
+| H11 deepen (Postgres kit, UI/worlds) | Broader domains | **in-repo** |
+| H12 culture | TCP-like necessity | **cannot fake** |
 
 Horizon defs: [WAVE_SPECTRUM_E2E.md](WAVE_SPECTRUM_E2E.md) H9–H12.
 
