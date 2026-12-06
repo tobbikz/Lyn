@@ -15,8 +15,7 @@ apps/<name>/
 ├── main.lyn          # entry
 ├── README.md         # how to run · ownership (mirrors only; Zap SSOT has none)
 ├── *.lyn             # product modules (flat import graph)
-├── <domain>/         # optional packs (e.g. ide_db/**/*.sql)
-└── qa/               # local probes (_*.lyn · qa_*.lyn) — not the product surface
+└── <domain>/         # optional packs (e.g. ide_db/**/*.sql)
 ```
 
 | Rule | Why |
@@ -25,7 +24,6 @@ apps/<name>/
 | `lyn.toml` pins name/version | Tooling + releases |
 | Flat `.lyn` modules next to `main.lyn` | Lyn `i module` imports stay simple |
 | SQL / assets under a domain subfolder | Keep packs out of the import root |
-| `qa_*.lyn` / `_*.lyn` stay in the **product SSOT** when heavy | Mirror stays lean |
 
 ```mermaid
 flowchart LR
