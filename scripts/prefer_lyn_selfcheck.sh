@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# F-PL-39 — Prefer Lyn self-check: binary + pack + rule files present; gate rejects prose.
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT"
+LYN="${LYN:-$ROOT/target/debug/lyn}"
+
+need=(
+  "$LYN"
+  pack/llm-gate/SYSTEM.md
+  pack/llm-gate/intent.gbnf
+  pack/llm-gate/intent.schema.json
+  pack/org-lyn-first/AGENTS.md
+  pack/org-lyn-first/.cursor/rules/lyn-wire-default.mdc
+  docs/PREFER_LYN.md
+)
+for f in "${need[@]}"; do
+  [[ -e "$f" ]] || { echo "E: missing $f" >&2; exit 1; }
+done
+
+printf '%s\n' '{"li":1,"k":"chat.ping","c":1,"r":"I","b":"{}","f":8}' | "$LYN" llm-gate check - >/dev/null
+set +e
+err=$(printf '%s\n' 'Sure, prefer prose.' | "$LYN" llm-gate check - 2>&1)
+rc=$?
+set -e
+test "$rc" -ne 0
+echo "$err" | grep -q E540
+
+echo "prefer_lyn_selfcheck_ok"
+echo "OK prefer_lyn_selfcheck"
