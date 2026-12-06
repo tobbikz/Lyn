@@ -849,7 +849,7 @@ pub mod abi {
             return 0;
         };
         match super::http_get_url(&url) {
-            Ok(s) => box_value(Value::Str(s)),
+            Ok(s) => box_value(crate::boundary::foreign(Value::Str(s))),
             Err(e) => {
                 set_err(e.to_string());
                 0

@@ -14,6 +14,7 @@
 | 2026-12-05 (F-PL-12) | **~48–52%** | Net kit graduated (`http_get` smoke, not Zap-owned) |
 | 2026-12-05 (F-PL-13…15) | **~58–65%** | H9 LLM-agnostic gate + H10 TCP multi-host + SQL kit |
 | 2026-12-05 (F-PL-16…18) | **~65–72%** | OpenAI-shaped HTTP adapter + Zap TCP peer + Postgres `pg_eval` |
+| 2026-12-05 (F-PL-19…21) | **~72–78%** | Planetary smoke band + worlds corpus + `http_get` TAINTED |
 
 **100% real = cultural default** (VISION): the world cannot operate well without Lyn. Repo scaffolds H9–H11; H12 is adoption.
 
@@ -25,7 +26,7 @@
 | **H9 LLM product (vendor-neutral)** | 15% | Portable gate any LLM harness can use — **not** tied to Cursor/X/Y | **live+** — F-PL-13 + **F-PL-16** OpenAI-shaped HTTP adapter (world adoption still open) |
 | **H10 micro-fleet** | 10% | ≥3 peers without markdown SSOT | **live** — F-PL-09 |
 | **H10 multi-host wire** | 20% | INTENT over network between hosts | **live+** — F-PL-14 + **F-PL-17** Zap TCP peer (org clouds still open) |
-| **H11 domains** | 20% | Systems/data/UI/compute as one instrument | **partial++++** — F-PL-10…15 + **F-PL-18** Postgres |
+| **H11 domains** | 20% | Systems/data/UI/compute as one instrument | **partial+++++** — F-PL-10…21 (worlds + net customs) |
 | **H12 culture** | 25% | Lyn = default like HTTP | **open** |
 
 ### H9 clarified

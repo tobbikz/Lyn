@@ -4,7 +4,7 @@ Lyn-owned HTTP surface — **not** Zap-as-bar.
 
 | Builtin | Effect | Behavior |
 |---------|--------|----------|
-| `http_get(url)` | `! net` / `/net` | `http://` (cleartext) or `https://` (ureq) → response body `Str` |
+| `http_get(url)` | `! net` / `/net` | `http(s)://` → **TAINTED** `Str` (F-PL-21); `verify_gate` / `epi_unwrap` to use |
 
 ```bash
 ./scripts/net_kit_smoke.sh          # local python http.server + corpus/net_kit.lyn
@@ -17,6 +17,6 @@ f main()>U/io,net{
 }
 ```
 
-**Customs note:** body is still plain `Str` today (not wrapped TAINTED like `py_call`). Ephemeral deepen → planned leftover if pulled — do not pretend customs are closed.
+**Customs:** net bodies are TAINTED like `py_call` (F-PL-21).
 
 Evidence: `crates/lyn/src/host.rs` · `corpus/net_kit.lyn` · [HOST_KITS.md](HOST_KITS.md).

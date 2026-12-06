@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# F-PL-19 — one command: planetary evidence band (H9–H11 scaffolds).
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT"
+export LYN="${LYN:-$ROOT/target/debug/lyn}"
+if [[ ! -x "$LYN" ]]; then
+  LYN="$(command -v lyn || true)"
+  export LYN
+fi
+if [[ -z "${LYN}" || ! -x "$LYN" ]]; then
+  echo "E: lyn binary not found" >&2
+  exit 1
+fi
+export LYN_PG_DB="${LYN_PG_DB:-postgres}"
+
+run() {
+  echo ""
+  echo "######## $* ########"
+  "$@"
+}
+
+run "$LYN" llm-gate smoke
+run ./scripts/llm_gate_smoke.sh
+run ./scripts/fleet_wire.sh
+run ./scripts/fleet_multihost.sh
+run ./scripts/fleet_zap_tcp.sh
+run "$LYN" c-asm-polyglot
+run "$LYN" sql-kit
+run "$LYN" pg-kit
+run ./scripts/systems_native_smoke.sh
+run ./scripts/net_kit_smoke.sh
+run "$LYN" corpus/worlds_planetary.lyn
+
+echo ""
+echo "OK planetary_smoke (~H9–H11 band)"

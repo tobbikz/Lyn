@@ -114,6 +114,9 @@ Bar honesty: [PREFER_LYN.md](PREFER_LYN.md). Rust stays sealed as `lync`/runtime
 | **F-PL-16** | OpenAI-shaped LLM gate adapter (HTTP + `openai-check`) | `live` | `lyn llm-gate openai-check` · `scripts/llm_gate_openai_*.py/sh` · [LLM_GATE.md](LLM_GATE.md) |
 | **F-PL-17** | Zap product peer on TCP multi-host | `live` | `scripts/fleet_zap_tcp.sh` · [FLEET_MULTIHOST.md](FLEET_MULTIHOST.md) |
 | **F-PL-18** | Postgres `pg_eval` (not Zap-owned) | `live` | `psql` + `LYN_PG_DB` · `corpus/pg_kit.lyn` · `lyn pg-kit` |
+| **F-PL-19** | Unified planetary smoke band | `live` | `scripts/planetary_smoke.sh` · `lyn planetary` |
+| **F-PL-20** | Worlds product surface (`fork_world` planetary corpus) | `live` | `corpus/worlds_planetary.lyn` · [FORK_WORLD.md](FORK_WORLD.md) |
+| **F-PL-21** | `http_get` TAINTED customs | `live` | eval/vm/AOT + `corpus/net_kit.lyn` · [NET_KIT.md](NET_KIT.md) |
 
 ---
 

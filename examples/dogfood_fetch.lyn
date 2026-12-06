@@ -17,7 +17,8 @@ fn Step.label(self: Self) -> Str {
 fn main() -> Unit ! io, net, async {
   let s0 = Start
   print(s0.label())
-  let body = http_get("https://httpbin.org/get")
+  let raw = http_get("https://httpbin.org/get")
+  let body = epi_unwrap(verify_gate(raw))
   let s1 = Got(body)
   print(s1.label())
   match s1 {

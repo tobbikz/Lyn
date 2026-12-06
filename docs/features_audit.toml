@@ -760,6 +760,24 @@ smoke = ["pg-kit"]
 note = "pg_eval via psql TAINTED"
 
 [[live]]
+id = "F-PL-19"
+paths = ["scripts/planetary_smoke.sh", "crates/lync/src/main.rs", "docs/PLANETARY.md"]
+smoke = ["planetary"]
+note = "one-shot H9–H11 evidence band"
+
+[[live]]
+id = "F-PL-20"
+paths = ["corpus/worlds_planetary.lyn", "docs/FORK_WORLD.md"]
+smoke = []
+note = "fork_world/commit/abort planetary corpus"
+
+[[live]]
+id = "F-PL-21"
+paths = ["crates/lyn/src/eval.rs", "crates/lyn/src/vm.rs", "crates/lyn/src/stdlib.rs", "crates/lyn/src/host.rs", "corpus/net_kit.lyn", "docs/NET_KIT.md"]
+smoke = []
+note = "http_get returns TAINTED"
+
+[[live]]
 id = "F-TL-16"
 paths = ["crates/lyn/src/perf_bench.rs", "crates/lync/src/main.rs", "docs/CODEGEN.md", "corpus/perf_bench.lyn"]
 smoke = ["bench", "--iters", "3"]

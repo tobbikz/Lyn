@@ -1883,7 +1883,7 @@ pub fn execute_with_hook(
             Op::HttpGet => {
                 crate::sandbox::require("net", "http_get")?;
                 let url = expect_str(pop(&mut stack)?, "http_get")?;
-                stack.push(Value::Str(host::http_get(&url)?));
+                stack.push(crate::boundary::foreign(Value::Str(host::http_get(&url)?)));
             }
             Op::StrLen => {
                 let s = expect_str(pop(&mut stack)?, "str_len")?;
@@ -3113,7 +3113,7 @@ fn run_chunk_with_locals(
             Op::HttpGet => {
                 crate::sandbox::require("net", "http_get")?;
                 let url = expect_str(pop(&mut stack)?, "http_get")?;
-                stack.push(Value::Str(host::http_get(&url)?));
+                stack.push(crate::boundary::foreign(Value::Str(host::http_get(&url)?)));
             }
             Op::StrLen => {
                 let s = expect_str(pop(&mut stack)?, "str_len")?;
