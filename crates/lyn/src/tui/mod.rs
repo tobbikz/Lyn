@@ -5,8 +5,10 @@
 pub use lyn_tui::{
     aside, clear, focus, footer, footer_brand, header_right, is_dirty, layout, line, list_row,
     masthead, modal, modal_clear, modal_open, modal_results, paint_to_buffer, pane, present_dump,
-    present_text, reset, results_grid, section, set_results_provider, spinner, status, tabs, theme,
-    title, Buffer, ModalState, Palette, ResultsProvider,
+    present_text, request_animate, reset, results_grid, scan, scan_line, scan_line_indent,
+    section, sql_edit_line, sql_line, set_results_provider, spinner, status, studio_split,
+    studio_top_pct, tabs,
+    theme, title, wants_animate, Buffer, ModalState, Palette, ResultsProvider,
 };
 
 use crate::batch;

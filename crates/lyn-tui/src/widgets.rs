@@ -2,7 +2,7 @@
 //!
 //! Product widgets paint into [`Buffer`] — never ratatui widgets.
 
-use crate::buffer::{Buffer, Rect, Style};
+use crate::buffer::{Buffer, Rect, Rgb, Style};
 use crate::theme::Roles;
 
 #[derive(Debug, Clone)]
@@ -21,6 +21,18 @@ pub enum Node {
     Section(String),
     ListRow { selected: bool, text: String },
     Line(String),
+    /// OpenCode-style blocks scanner (`esc interrupt` family) + optional label.
+    Scan { indent: u16, label: String },
+    /// SQL console line. `caret_col` < 0 → no caret; `sel_lo` < 0 → no range sel.
+    /// Legacy: selected=true ⇒ full-line wash; cursor=true ⇒ caret at end (caret_col ignored if <0).
+    SqlLine {
+        text: String,
+        selected: bool,
+        cursor: bool,
+        caret_col: i64,
+        sel_lo: i64,
+        sel_hi: i64,
+    },
     #[allow(dead_code)]
     Aside(String),
     Table {
@@ -147,7 +159,14 @@ pub fn list_row_line(roles: Roles, selected: bool, text: &str) -> StyledLine {
 }
 
 pub fn section_line(roles: Roles, title: &str) -> StyledLine {
-    StyledLine::plain(format!(" {title}"), roles.style_accent().bold())
+    // Hairline divider + label — clearer Structure / property grouping.
+    let label = title.trim();
+    let line = if label.is_empty() {
+        " ──".to_string()
+    } else {
+        format!(" ── {label} ")
+    };
+    StyledLine::plain(line, roles.style_accent().bold())
 }
 
 pub fn muted_line(roles: Roles, text: &str) -> StyledLine {
@@ -156,6 +175,240 @@ pub fn muted_line(roles: Roles, text: &str) -> StyledLine {
 
 pub fn text_line(roles: Roles, text: &str) -> StyledLine {
     StyledLine::plain(format!(" {text}"), roles.style_text())
+}
+
+fn sql_is_keyword(w: &str) -> bool {
+    matches!(
+        w.to_ascii_lowercase().as_str(),
+        "select"
+            | "from"
+            | "where"
+            | "insert"
+            | "update"
+            | "delete"
+            | "create"
+            | "drop"
+            | "alter"
+            | "table"
+            | "join"
+            | "left"
+            | "right"
+            | "inner"
+            | "outer"
+            | "on"
+            | "into"
+            | "values"
+            | "and"
+            | "or"
+            | "not"
+            | "as"
+            | "limit"
+            | "offset"
+            | "order"
+            | "group"
+            | "by"
+            | "having"
+            | "with"
+            | "union"
+            | "all"
+            | "distinct"
+            | "set"
+            | "begin"
+            | "commit"
+            | "rollback"
+            | "explain"
+            | "analyze"
+            | "primary"
+            | "key"
+            | "foreign"
+            | "references"
+            | "null"
+            | "true"
+            | "false"
+            | "case"
+            | "when"
+            | "then"
+            | "else"
+            | "end"
+            | "in"
+            | "is"
+            | "like"
+            | "between"
+            | "exists"
+            | "returning"
+            | "default"
+            | "index"
+            | "view"
+            | "schema"
+            | "database"
+    )
+}
+
+fn sql_token_style(roles: Roles, kind: &str) -> Style {
+    // Follow active palette — no fixed neon blues that fight mono themes.
+    match kind {
+        "keyword" => Style::default().fg(roles.accent).bg(roles.bg).bold(),
+        "string" => Style::default().fg(roles.masthead).bg(roles.bg),
+        "comment" => roles.style_muted(),
+        "number" => Style::default().fg(roles.footer_key).bg(roles.bg),
+        _ => roles.style_text(),
+    }
+}
+
+/// Lightweight SQL highlighter → spans (keywords / strings / comments / numbers).
+pub fn sql_styled_line(roles: Roles, text: &str, selected: bool, cursor: bool) -> StyledLine {
+    let caret = if cursor {
+        text.chars().count() as i64
+    } else {
+        -1
+    };
+    let (lo, hi) = if selected {
+        (0, text.chars().count() as i64)
+    } else {
+        (-1, -1)
+    };
+    sql_styled_line_ex(roles, text, caret, lo, hi)
+}
+
+/// Editor-aware SQL line: caret column + optional [sel_lo, sel_hi) wash (char offsets).
+pub fn sql_styled_line_ex(
+    roles: Roles,
+    text: &str,
+    caret_col: i64,
+    sel_lo: i64,
+    sel_hi: i64,
+) -> StyledLine {
+    let mut spans: Vec<(String, Style)> = vec![(" ".into(), roles.style_text())];
+    let sel_style = Style::default()
+        .fg(roles.selection_fg)
+        .bg(roles.selection_bg)
+        .bold();
+    let has_sel = sel_lo >= 0 && sel_hi > sel_lo;
+    let paint = |kind: &str, chunk: &str, in_sel: bool| -> (String, Style) {
+        if in_sel {
+            (chunk.to_string(), sel_style)
+        } else {
+            (chunk.to_string(), sql_token_style(roles, kind))
+        }
+    };
+
+    let chars: Vec<char> = text.chars().collect();
+    let n = chars.len();
+    let push_caret = |spans: &mut Vec<(String, Style)>, at: usize| {
+        if caret_col >= 0 && at == caret_col as usize {
+            spans.push(("▌".into(), roles.style_accent().bold()));
+        }
+    };
+    push_caret(&mut spans, 0);
+
+    let mut i = 0usize;
+    while i < n {
+        let start = i;
+        // line comment
+        if chars[i] == '-' && i + 1 < n && chars[i + 1] == '-' {
+            let rest: String = chars[i..].iter().collect();
+            let in_sel = has_sel && (start as i64) < sel_hi && (n as i64) > sel_lo;
+            spans.push(paint("comment", &rest, in_sel));
+            push_caret(&mut spans, n);
+            break;
+        }
+        // string
+        if chars[i] == '\'' || chars[i] == '"' {
+            let q = chars[i];
+            i += 1;
+            while i < n {
+                if chars[i] == q {
+                    i += 1;
+                    break;
+                }
+                if chars[i] == '\\' && i + 1 < n {
+                    i += 2;
+                    continue;
+                }
+                i += 1;
+            }
+        } else if chars[i].is_ascii_digit() {
+            i += 1;
+            while i < n && (chars[i].is_ascii_digit() || chars[i] == '.') {
+                i += 1;
+            }
+        } else if chars[i].is_ascii_alphabetic() || chars[i] == '_' {
+            i += 1;
+            while i < n && (chars[i].is_ascii_alphanumeric() || chars[i] == '_') {
+                i += 1;
+            }
+        } else {
+            i += 1;
+        }
+        // Emit token char-by-char so caret/sel boundaries stay exact.
+        let kind = {
+            let s: String = chars[start..i].iter().collect();
+            if s.starts_with("--") {
+                "comment"
+            } else if s.starts_with('\'') || s.starts_with('"') {
+                "string"
+            } else if s.chars().next().is_some_and(|c| c.is_ascii_digit()) {
+                "number"
+            } else if sql_is_keyword(&s) {
+                "keyword"
+            } else if s.chars().next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_') {
+                "plain"
+            } else {
+                "punct"
+            }
+        };
+        for (off, ch) in chars[start..i].iter().enumerate() {
+            let idx = start + off;
+            let in_sel = has_sel && (idx as i64) >= sel_lo && (idx as i64) < sel_hi;
+            let style = if in_sel {
+                sel_style
+            } else if kind == "punct" {
+                roles.style_muted()
+            } else {
+                sql_token_style(roles, kind)
+            };
+            spans.push((ch.to_string(), style));
+            push_caret(&mut spans, idx + 1);
+        }
+    }
+    if n == 0 {
+        push_caret(&mut spans, 0);
+    }
+    StyledLine { spans }
+}
+
+/// OpenCode `esc interrupt` blocks bar — ice-blue shimmer (original look).
+pub fn scan_styled_line(roles: Roles, indent: u16, label: &str) -> StyledLine {
+    const HEAD: Rgb = Rgb(0x9e, 0xd7, 0xec);
+    const DIM: Rgb = Rgb(0x3a, 0x4f, 0x5c);
+    const TRACK: Rgb = Rgb(0x2a, 0x2a, 0x2a);
+    let mut spans: Vec<(String, Style)> = Vec::new();
+    let pad = indent.saturating_add(1) as usize;
+    if pad > 0 {
+        spans.push((" ".repeat(pad), roles.style_text()));
+    }
+    for (ch, trail) in crate::scan_cells() {
+        let fg = match trail {
+            Some(0) => HEAD,
+            Some(i) => {
+                let t = (i as f32) / 4.0;
+                let a = (1.0 - t * 0.65).clamp(0.35, 1.0);
+                Rgb(
+                    (HEAD.0 as f32 * a + DIM.0 as f32 * (1.0 - a)) as u8,
+                    (HEAD.1 as f32 * a + DIM.1 as f32 * (1.0 - a)) as u8,
+                    (HEAD.2 as f32 * a + DIM.2 as f32 * (1.0 - a)) as u8,
+                )
+            }
+            None => TRACK,
+        };
+        spans.push((ch.to_string(), Style::default().fg(fg).bg(roles.bg)));
+    }
+    let lab = label.trim();
+    if !lab.is_empty() {
+        spans.push(("  ".into(), roles.style_text()));
+        spans.push((lab.to_string(), roles.style_muted()));
+    }
+    StyledLine { spans }
 }
 
 /// Draw a Lyn box; returns inner content rect.
@@ -382,7 +635,7 @@ fn paint_grid_lines(
     cursor_col: i64,
 ) {
     let head_refs: Vec<&str> = headers.iter().map(|s| s.as_str()).collect();
-    let head = grid_row_spans(roles, &head_refs, widths, roles.style_selection());
+    let head = grid_row_spans(roles, &head_refs, widths, roles.style_header());
     buf.put_spans(area.x, area.y, &head, area.width);
     // Scroll so cursor row stays in the visible window.
     let vis = max_rows.min(rows.len());
@@ -417,18 +670,16 @@ fn paint_grid_lines(
                 }
                 let raw = refs.get(ci).copied().unwrap_or("");
                 let style = if ci == cursor_col as usize {
-                    roles.style_selection()
-                } else if abs_row % 2 == 1 {
-                    roles.style_muted()
+                    roles.style_cell_focus()
                 } else {
-                    roles.style_text()
+                    roles.style_row_hover()
                 };
                 spans.push((format!(" {} ", clip_pad(raw, *w as usize)), style));
             }
             buf.put_spans(area.x, y, &spans, area.width);
         } else {
             let style = if row_selected {
-                roles.style_selection()
+                roles.style_row_hover()
             } else if abs_row % 2 == 1 {
                 roles.style_muted()
             } else {
@@ -667,6 +918,23 @@ pub fn nodes_to_lines(roles: Roles, nodes: &[Node]) -> Vec<StyledLine> {
             Node::ListRow { selected, text } => {
                 lines.push(list_row_line(roles, *selected, text));
             }
+            Node::Scan { indent, label } => lines.push(scan_styled_line(roles, *indent, label)),
+            Node::SqlLine {
+                text,
+                selected,
+                cursor,
+                caret_col,
+                sel_lo,
+                sel_hi,
+            } => {
+                if *caret_col >= 0 || *sel_lo >= 0 {
+                    lines.push(sql_styled_line_ex(
+                        roles, text, *caret_col, *sel_lo, *sel_hi,
+                    ));
+                } else {
+                    lines.push(sql_styled_line(roles, text, *selected, *cursor));
+                }
+            }
             Node::Line(t) => {
                 if t.contains('✓')
                     || t.starts_with("health")
@@ -719,6 +987,27 @@ pub fn nodes_to_dump(nodes: &[Node]) -> Vec<String> {
                 }
             }
             Node::Line(t) => lines.push(format!(" {t}")),
+            Node::Scan { indent, label } => {
+                let bar: String = crate::scan_cells().into_iter().map(|(ch, _)| ch).collect();
+                let pad = " ".repeat((*indent as usize).saturating_add(1));
+                if label.is_empty() {
+                    lines.push(format!("{pad}{bar}"));
+                } else {
+                    lines.push(format!("{pad}{bar}  {label}"));
+                }
+            }
+            Node::SqlLine {
+                text,
+                selected,
+                cursor,
+                caret_col,
+                sel_lo,
+                ..
+            } => {
+                let mark = if *selected || *sel_lo >= 0 { "[sel] " } else { "" };
+                let cur = if *cursor || *caret_col >= 0 { "▌" } else { "" };
+                lines.push(format!(" {mark}{text}{cur}"));
+            }
             Node::Aside(t) => lines.push(format!("  {t}")),
             Node::Table {
                 meta,

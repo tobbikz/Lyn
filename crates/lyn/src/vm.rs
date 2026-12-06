@@ -289,9 +289,18 @@ pub enum Op {
     TuiFocus,
     TuiHeaderRight,
     TuiSpinner,
+    TuiScan,
+    TuiScanLine,
+    TuiScanIndented,
+    TuiRequestAnimate,
+    TuiAnimating,
+    TuiStudioSplit,
+    TuiStudioTop,
     TuiSection,
     TuiListRow,
     TuiLine,
+    TuiSqlLine,
+    TuiSqlEditLine,
     TuiAside,
     TuiFooterBrand,
     TuiFooter,
@@ -2614,6 +2623,37 @@ pub fn execute_with_hook(
                 stack.push(Value::Unit);
             }
             Op::TuiSpinner => stack.push(Value::Str(crate::tui::spinner())),
+            Op::TuiScan => stack.push(Value::Str(crate::tui::scan())),
+            Op::TuiScanLine => {
+                let s = expect_str(pop(&mut stack)?, "tui_scan_line")?;
+                crate::tui::scan_line(&s);
+                stack.push(Value::Unit);
+            }
+            Op::TuiScanIndented => {
+                let s = expect_str(pop(&mut stack)?, "tui_scan_indented")?;
+                let ind = expect_int(pop(&mut stack)?, "tui_scan_indented")?;
+                crate::tui::scan_line_indent(ind, &s);
+                stack.push(Value::Unit);
+            }
+            Op::TuiRequestAnimate => {
+                crate::tui::request_animate();
+                stack.push(Value::Unit);
+            }
+            Op::TuiAnimating => {
+                stack.push(Value::Int(if crate::tui::wants_animate() { 1 } else { 0 }));
+            }
+            Op::TuiStudioSplit => {
+                let c = expect_int(pop(&mut stack)?, "tui_studio_split")?;
+                let s = expect_int(pop(&mut stack)?, "tui_studio_split")?;
+                let e = expect_int(pop(&mut stack)?, "tui_studio_split")?;
+                crate::tui::studio_split(e, s, c);
+                stack.push(Value::Unit);
+            }
+            Op::TuiStudioTop => {
+                let p = expect_int(pop(&mut stack)?, "tui_studio_top")?;
+                crate::tui::studio_top_pct(p);
+                stack.push(Value::Unit);
+            }
             Op::TuiSection => {
                 let s = expect_str(pop(&mut stack)?, "tui_section")?;
                 crate::tui::section(&s);
@@ -2628,6 +2668,21 @@ pub fn execute_with_hook(
             Op::TuiLine => {
                 let s = expect_str(pop(&mut stack)?, "tui_line")?;
                 crate::tui::line(&s);
+                stack.push(Value::Unit);
+            }
+            Op::TuiSqlLine => {
+                let cur = expect_int(pop(&mut stack)?, "tui_sql_line")?;
+                let sel = expect_int(pop(&mut stack)?, "tui_sql_line")?;
+                let s = expect_str(pop(&mut stack)?, "tui_sql_line")?;
+                crate::tui::sql_line(&s, sel, cur);
+                stack.push(Value::Unit);
+            }
+            Op::TuiSqlEditLine => {
+                let sel_hi = expect_int(pop(&mut stack)?, "tui_sql_edit_line")?;
+                let sel_lo = expect_int(pop(&mut stack)?, "tui_sql_edit_line")?;
+                let caret = expect_int(pop(&mut stack)?, "tui_sql_edit_line")?;
+                let s = expect_str(pop(&mut stack)?, "tui_sql_edit_line")?;
+                crate::tui::sql_edit_line(&s, caret, sel_lo, sel_hi);
                 stack.push(Value::Unit);
             }
             Op::TuiAside => {
@@ -3278,9 +3333,18 @@ fn run_chunk_with_locals(
             | Op::TuiFocus
             | Op::TuiHeaderRight
             | Op::TuiSpinner
+            | Op::TuiScan
+            | Op::TuiScanLine
+            | Op::TuiScanIndented
+            | Op::TuiRequestAnimate
+            | Op::TuiAnimating
+            | Op::TuiStudioSplit
+            | Op::TuiStudioTop
             | Op::TuiSection
             | Op::TuiListRow
             | Op::TuiLine
+            | Op::TuiSqlLine
+            | Op::TuiSqlEditLine
             | Op::TuiAside
             | Op::TuiFooterBrand
             | Op::TuiFooter

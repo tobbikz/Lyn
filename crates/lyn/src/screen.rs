@@ -280,8 +280,46 @@ pub fn push_key(s: String) -> Result<()> {
 fn map_key(code: KeyCode, mods: KeyModifiers) -> Option<String> {
     if mods.contains(KeyModifiers::CONTROL) {
         return match code {
-            KeyCode::Char('c') => Some("Ctrl-C".into()),
-            KeyCode::Char('p') => Some("P".into()), // palette chord → our demo uses P
+            KeyCode::Char('c') | KeyCode::Char('C') => Some("Ctrl-C".into()),
+            KeyCode::Char('a') | KeyCode::Char('A') => Some("Ctrl-A".into()),
+            KeyCode::Char('b') | KeyCode::Char('B') => Some("Ctrl-B".into()),
+            KeyCode::Char('e') | KeyCode::Char('E') => Some("Ctrl-E".into()),
+            KeyCode::Char('f') | KeyCode::Char('F') => Some("Ctrl-F".into()),
+            KeyCode::Char('h') | KeyCode::Char('H') => Some("Ctrl-H".into()),
+            KeyCode::Char('l') | KeyCode::Char('L') => Some("Ctrl-L".into()),
+            KeyCode::Char('r') | KeyCode::Char('R') => Some("Ctrl-R".into()),
+            KeyCode::Char('s') | KeyCode::Char('S') => Some("Ctrl-S".into()),
+            KeyCode::Char('t') | KeyCode::Char('T') => Some("Ctrl-T".into()),
+            KeyCode::Char('y') | KeyCode::Char('Y') => Some("Ctrl-Y".into()),
+            KeyCode::Char('z') | KeyCode::Char('Z') => Some("Ctrl-Z".into()),
+            KeyCode::Char('p') | KeyCode::Char('P') => Some("P".into()), // palette chord
+            KeyCode::Enter => Some("Ctrl-Enter".into()),
+            // Many TTYs send Ctrl-Enter as Ctrl-J / LF when kitty keyboard is off.
+            KeyCode::Char('j') | KeyCode::Char('J') | KeyCode::Char('\n') => {
+                Some("Ctrl-Enter".into())
+            }
+            KeyCode::Left => Some("Ctrl-Left".into()),
+            KeyCode::Right => Some("Ctrl-Right".into()),
+            KeyCode::Up => Some("Ctrl-Up".into()),
+            KeyCode::Down => Some("Ctrl-Down".into()),
+            _ => None,
+        };
+    }
+    if mods.contains(KeyModifiers::ALT) {
+        return match code {
+            KeyCode::Char('l') | KeyCode::Char('L') => Some("Alt-L".into()),
+            _ => None,
+        };
+    }
+    if mods.contains(KeyModifiers::SHIFT) {
+        return match code {
+            KeyCode::Left => Some("Shift-Left".into()),
+            KeyCode::Right => Some("Shift-Right".into()),
+            KeyCode::Up => Some("Shift-Up".into()),
+            KeyCode::Down => Some("Shift-Down".into()),
+            KeyCode::Home => Some("Shift-Home".into()),
+            KeyCode::End => Some("Shift-End".into()),
+            KeyCode::Char(c) => Some(c.to_string()),
             _ => None,
         };
     }
@@ -291,6 +329,9 @@ fn map_key(code: KeyCode, mods: KeyModifiers) -> Option<String> {
         KeyCode::Esc => Some("Esc".into()),
         KeyCode::Tab => Some("Tab".into()),
         KeyCode::Backspace => Some("Backspace".into()),
+        KeyCode::Delete => Some("Delete".into()),
+        KeyCode::Home => Some("Home".into()),
+        KeyCode::End => Some("End".into()),
         KeyCode::Up => Some("Up".into()),
         KeyCode::Down => Some("Down".into()),
         KeyCode::Left => Some("Left".into()),
@@ -314,7 +355,9 @@ pub fn poll_key() -> Result<Option<String>> {
     // - Some(key): mapped key press
     // - None: idle timeout (caller must NOT treat as quit when live) or unmapped/noise
     // Never busy-spin: sleep via poll; never paint from inside this function.
-    let ready = event::poll(std::time::Duration::from_millis(250)).map_err(|e| Error::Runtime {
+    // OpenCode scan → ~50ms; otherwise 250ms to stay calm on idle.
+    let wait_ms = if crate::tui::wants_animate() { 50 } else { 250 };
+    let ready = event::poll(std::time::Duration::from_millis(wait_ms)).map_err(|e| Error::Runtime {
         message: format!("tui poll: {e}"),
     })?;
     if !ready {

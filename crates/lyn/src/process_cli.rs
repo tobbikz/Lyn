@@ -2,14 +2,29 @@
 //! Not Zap product logic — register via [`ensure_os_kit`].
 
 use std::collections::HashMap;
+use std::io::Read;
 use std::path::PathBuf;
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread;
+use std::time::Duration;
 
 use crate::ast::{Effect, Type};
 use crate::error::Result;
 use crate::eval::Value;
 use crate::host_kits::{register_kit, HostHandler};
 use crate::stdlib::Builtin;
+
+/// Esc / host cancel during [`cli_run_env`] wait loop.
+static CLI_CANCEL: AtomicBool = AtomicBool::new(false);
+
+pub fn cli_request_cancel() {
+    CLI_CANCEL.store(true, Ordering::SeqCst);
+}
+
+pub fn cli_clear_cancel() {
+    CLI_CANCEL.store(false, Ordering::SeqCst);
+}
 
 pub fn which_tool(tool: &str) -> String {
     which_on_path(tool)
@@ -51,9 +66,25 @@ fn resolve_cli(tool: &str) -> String {
     String::new()
 }
 
+fn poll_cancel_key() -> bool {
+    use crossterm::event::{self, Event, KeyCode, KeyEventKind};
+    match event::poll(Duration::from_millis(0)) {
+        Ok(true) => match event::read() {
+            Ok(Event::Key(k)) if k.kind == KeyEventKind::Press => {
+                matches!(k.code, KeyCode::Esc)
+                    || (k.modifiers.contains(crossterm::event::KeyModifiers::CONTROL)
+                        && matches!(k.code, KeyCode::Char('c') | KeyCode::Char('C')))
+            }
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
 /// `argv_blob`: args separated by ASCII RS (`\x1e`) so values may contain newlines
 /// (e.g. `psql -c` SQL). Legacy newline-separated blobs still work if no RS present.
 /// `env_blob`: newline-separated `KEY=value`. Prefixed `err:` on failure.
+/// Esc (or Ctrl-C) during wait → `err:cancelled`.
 pub fn cli_run_env(cwd: &str, tool: &str, argv_blob: &str, env_blob: &str) -> String {
     let bin = resolve_cli(tool);
     if bin.is_empty() {
@@ -73,7 +104,10 @@ pub fn cli_run_env(cwd: &str, tool: &str, argv_blob: &str, env_blob: &str) -> St
             .collect()
     };
     let mut cmd = Command::new(&bin);
-    cmd.args(&args);
+    cmd.args(&args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
     let cwd = cwd.trim();
     if !cwd.is_empty() {
         cmd.current_dir(cwd);
@@ -87,25 +121,63 @@ pub fn cli_run_env(cwd: &str, tool: &str, argv_blob: &str, env_blob: &str) -> St
             cmd.env(k.trim(), v);
         }
     }
-    match cmd.output() {
-        Ok(o) => {
-            let stdout = String::from_utf8_lossy(&o.stdout).to_string();
-            let stderr = String::from_utf8_lossy(&o.stderr).to_string();
-            if !o.status.success() {
-                let err = stderr.trim();
-                if err.is_empty() {
-                    return format!("err:{tool}: exit {}", o.status);
-                }
-                return format!("err:{err}");
-            }
-            let mut text = stdout.trim().to_string();
-            if text.is_empty() {
-                text = stderr.trim().to_string();
-            }
-            text
+
+    cli_clear_cancel();
+    let mut child = match cmd.spawn() {
+        Ok(c) => c,
+        Err(e) => return format!("err:{tool}: {e}"),
+    };
+
+    let mut stdout_pipe = child.stdout.take();
+    let mut stderr_pipe = child.stderr.take();
+    let stdout_h = thread::spawn(move || {
+        let mut buf = String::new();
+        if let Some(mut r) = stdout_pipe.take() {
+            let _ = r.read_to_string(&mut buf);
         }
-        Err(e) => format!("err:{tool}: {e}"),
+        buf
+    });
+    let stderr_h = thread::spawn(move || {
+        let mut buf = String::new();
+        if let Some(mut r) = stderr_pipe.take() {
+            let _ = r.read_to_string(&mut buf);
+        }
+        buf
+    });
+
+    let status = loop {
+        if CLI_CANCEL.load(Ordering::SeqCst) || poll_cancel_key() {
+            let _ = child.kill();
+            let _ = child.wait();
+            let _ = stdout_h.join();
+            let _ = stderr_h.join();
+            return "err:cancelled".into();
+        }
+        match child.try_wait() {
+            Ok(Some(st)) => break st,
+            Ok(None) => thread::sleep(Duration::from_millis(40)),
+            Err(e) => {
+                let _ = stdout_h.join();
+                let _ = stderr_h.join();
+                return format!("err:{tool}: {e}");
+            }
+        }
+    };
+
+    let stdout = stdout_h.join().unwrap_or_default();
+    let stderr = stderr_h.join().unwrap_or_default();
+    if !status.success() {
+        let err = stderr.trim();
+        if err.is_empty() {
+            return format!("err:{tool}: exit {status}");
+        }
+        return format!("err:{err}");
     }
+    let mut text = stdout.trim().to_string();
+    if text.is_empty() {
+        text = stderr.trim().to_string();
+    }
+    text
 }
 
 pub fn env_get(key: &str) -> String {
@@ -172,6 +244,10 @@ fn dispatch(name: &str, values: &[Value], _out: &mut dyn std::io::Write) -> Resu
             };
             Value::Str(cli_run_env(cwd, tool, argv, envb))
         }
+        "cli_request_cancel" => {
+            cli_request_cancel();
+            Value::Unit
+        }
         "env_get" => Value::Str(env_get(es(values, name)?)),
         "read_file_soft" => Value::Str(read_file_soft(es(values, name)?)),
         "write_file_soft" => {
@@ -202,6 +278,12 @@ pub fn register_os_kit() -> Result<()> {
             name: "cli_run_env",
             params: &[Type::Str, Type::Str, Type::Str, Type::Str],
             ret: Type::Str,
+            effects: &[Effect::Io],
+        },
+        Builtin {
+            name: "cli_request_cancel",
+            params: &[],
+            ret: Type::Unit,
             effects: &[Effect::Io],
         },
         Builtin {
