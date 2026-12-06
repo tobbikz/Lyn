@@ -12,6 +12,8 @@ lyn py-lib
 cargo test -p lyn --lib py_lib::
 ```
 
-Register: `lyn::register_py_lib_kit()` (ADR 0005). C++/cdylib deepen remains a later appetite (not this AC).
+Register: `lyn::register_py_lib_kit()` (ADR 0005).
+
+**General surface:** arbitrary modules → [POLYGLOT.md](POLYGLOT.md) `py_call` (F-PL-01). This file stays the narrow json/math AC.
 
 Evidence: `crates/lyn/src/py_lib.rs` · F-TL-21 process frontier · F-HF-25 customs.

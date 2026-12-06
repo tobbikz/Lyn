@@ -309,6 +309,40 @@ fn main() -> ExitCode {
         };
     }
 
+    // F-PL-01/03: `lyn polyglot` — py/js/sh/html/css from Lyn (TAINTED)
+    if matches!(
+        args.first().map(String::as_str),
+        Some("polyglot" | "--polyglot")
+    ) {
+        return match lyn::smoke_polyglot() {
+            Ok(()) => {
+                println!("polyglot ok: py/js/deno/sh/lua/perl + html_eval/css_eval + writes");
+                ExitCode::SUCCESS
+            }
+            Err(e) => fail(e),
+        };
+    }
+
+    // F-PL-02: `lyn kits` — ecosystem / frameworks-as-kits map
+    if matches!(args.first().map(String::as_str), Some("kits" | "--kits")) {
+        println!("{}", lyn::kit_ecosystem_json());
+        return ExitCode::SUCCESS;
+    }
+
+    // Real ML via polyglot (stdlib statistics — not tensor sims)
+    if matches!(
+        args.first().map(String::as_str),
+        Some("ml-polyglot" | "--ml-polyglot")
+    ) {
+        return match lyn::smoke_ml_polyglot() {
+            Ok(()) => {
+                println!("ml-polyglot ok: statistics.mean via py_call");
+                ExitCode::SUCCESS
+            }
+            Err(e) => fail(e),
+        };
+    }
+
     // F-TL-22: `lyn wasm-sandbox [file.wasm]` — page cap + tiny add guest
     if matches!(
         args.first().map(String::as_str),
@@ -425,11 +459,41 @@ fn main() -> ExitCode {
                 println!("{}", serde_json::to_string_pretty(&hits).unwrap_or_else(|_| "[]".into()));
                 ExitCode::SUCCESS
             }
+            "add" => {
+                let Some(spec) = effect.filter(|s| s.contains(':')).or_else(|| {
+                    args.iter().find(|a| a.contains(':')).cloned()
+                }) else {
+                    eprintln!("usage: lyn pkg add pip:requests | npm:lodash");
+                    return ExitCode::FAILURE;
+                };
+                let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+                match lyn::pkg_add_foreign(&spec, &cwd) {
+                    Ok(msg) => {
+                        println!("{msg}");
+                        ExitCode::SUCCESS
+                    }
+                    Err(e) => fail(e),
+                }
+            }
             other => {
-                eprintln!("usage: lyn pkg manifest|query [--effect io] [--pre tensor_rank]");
+                eprintln!("usage: lyn pkg manifest|query|add pip:pkg|npm:pkg");
                 eprintln!("unknown pkg subcommand: {other}");
                 ExitCode::FAILURE
             }
+        };
+    }
+
+    // Framework DX smoke
+    if matches!(
+        args.first().map(String::as_str),
+        Some("frameworks" | "--frameworks")
+    ) {
+        return match lyn::smoke_frameworks() {
+            Ok(()) => {
+                println!("frameworks ok: airflow/react/django/flask/fastapi/express");
+                ExitCode::SUCCESS
+            }
+            Err(e) => fail(e),
         };
     }
 

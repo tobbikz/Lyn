@@ -18,6 +18,17 @@ fn zap_main_check() {
 }
 
 #[test]
+fn zap_wire_chat_ping() {
+    ensure_zap_kit();
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../apps/zap/_wire_ping.lyn");
+    let mut buf = Vec::new();
+    lyn::run_path(&path, &mut buf).expect("wire ping");
+    let out = String::from_utf8_lossy(&buf);
+    assert!(out.contains("chat.pong"), "{out}");
+    assert!(out.contains("zap"), "{out}");
+}
+
+#[test]
 fn zap_scripted_session() {
     ensure_zap_kit();
     let path = zap_main();
@@ -45,6 +56,7 @@ fn zap_scripted_session() {
     assert!(out.contains("Admin") || out.contains("❖") || out.contains("▸"), "{out}");
     assert!(out.contains("Ctrl-P palette"), "{out}");
     assert!(out.contains("zap: session ok"), "{out}");
+    assert!(out.contains("wire ") && out.contains("chat.pong"), "{out}");
 }
 
 #[test]

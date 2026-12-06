@@ -27,6 +27,11 @@
 
 See **[MULTI_BACKEND_NORTH.md](MULTI_BACKEND_NORTH.md)** — 7 points (no Lyn→C transpile, parity backends, JIT/AOT, hot-patch, owned ABI, Cranelift→LLVM option, architecture honesty). Track progress here; do not dilute into Zap FILEMAP.
 
+## P2.6 — Prefer Lyn before Rust (authoring)
+
+See **[PREFER_LYN.md](PREFER_LYN.md)** · **[POLYGLOT.md](POLYGLOT.md)**.  
+F-PL-00…04 + F-WR-01 **live** (`py`/`js`/`sh`/`html`/`css`, `lyn kits`, Zap wire boot, `statistics` ML path). Deepen frameworks continuously.
+
 ## P3 — Unique loop + standards pressure
 
 12. Effects + IR edit + multi-backend + hot-patch in one agent turn  

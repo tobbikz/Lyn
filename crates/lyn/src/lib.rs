@@ -23,6 +23,7 @@ pub mod eval;
 pub mod ffi_sandbox;
 pub mod format;
 pub mod ftp;
+pub mod frameworks;
 pub mod frontier;
 pub mod fuse;
 pub mod grammar;
@@ -54,6 +55,7 @@ pub mod port;
 pub mod port_kit;
 pub mod process_cli;
 pub mod provenance;
+pub mod polyglot;
 pub mod py_lib;
 pub mod quota;
 pub mod sandbox;
@@ -100,6 +102,14 @@ pub use frontier::{
     frontier_equivalence_source, register_py_process_kit, smoke_py_frontier,
 };
 pub use layered_ir::to_layered_ir_json;
+pub use frameworks::{
+    frameworks_smoke_source, register_frameworks_kit, smoke_frameworks,
+};
+pub use polyglot::{
+    kit_ecosystem_json, ml_polyglot_smoke_source, polyglot_smoke_source, register_polyglot_kit,
+    smoke_ml_polyglot, smoke_polyglot,
+};
+pub use pkg::pkg_add_foreign;
 pub use py_lib::{py_lib_smoke_source, register_py_lib_kit, smoke_py_lib};
 pub use grammar::{emit as emit_grammar, gbnf_subset, reject_illegal};
 pub use harness::gate_inbox;
