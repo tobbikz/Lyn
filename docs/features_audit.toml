@@ -778,6 +778,24 @@ smoke = []
 note = "http_get returns TAINTED"
 
 [[live]]
+id = "F-PL-22"
+paths = ["corpus/ui_planetary.lyn", "docs/UI_KIT.md", "docs/POLYGLOT.md"]
+smoke = []
+note = "html_write + browser_eval Firefox planetary"
+
+[[live]]
+id = "F-PL-23"
+paths = ["scripts/fleet_nonlyn_reject.sh", "docs/FLEET_MULTIHOST.md"]
+smoke = []
+note = "non-Lyn TCP peer E540"
+
+[[live]]
+id = "F-PL-24"
+paths = ["apps/calc/smoke.lyn", "scripts/calc_planetary_smoke.sh"]
+smoke = []
+note = "calc TUI dump calc_result=46"
+
+[[live]]
 id = "F-TL-16"
 paths = ["crates/lyn/src/perf_bench.rs", "crates/lync/src/main.rs", "docs/CODEGEN.md", "corpus/perf_bench.lyn"]
 smoke = ["bench", "--iters", "3"]

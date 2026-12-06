@@ -1,0 +1,10 @@
+m ui_planetary
+/// F-PL-22 — H11 UI domain: Lyn authors HTML, browser_eval proves it (Firefox).
+f main()>U/io,fs{
+  p:=html_write("/tmp/lyn_ui_planetary.html","<html><body><p id=a>lyn-ui</p></body></html>")
+  assert(is_foreign(p))
+  r:=browser_eval("<html><body><p id=a>lyn-ui</p></body></html>","document.getElementById('a').textContent","firefox")
+  assert(is_foreign(r))
+  assert(epi_unwrap(verify_gate(r))=="\"lyn-ui\"")
+  print("ui_ok")
+}
