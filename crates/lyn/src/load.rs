@@ -329,6 +329,7 @@ fn load_path_inner(path: &Path, visiting: &mut HashSet<PathBuf>) -> Result<Modul
 
 /// Check a file on disk (with imports).
 pub fn check_path(path: &Path) -> Result<Module> {
+    crate::process_cli::ensure_os_kit();
     let module = load_path(path)?;
     crate::check::check(&module)?;
     Ok(module)
@@ -336,6 +337,7 @@ pub fn check_path(path: &Path) -> Result<Module> {
 
 /// Run `main` from a file on disk (with imports).
 pub fn run_path(path: &Path, out: &mut dyn std::io::Write) -> Result<crate::eval::Value> {
+    crate::process_cli::ensure_os_kit();
     let module = load_path(path)?;
     crate::eval::run_module(&module, out)
 }

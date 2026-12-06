@@ -341,6 +341,26 @@ fn unescape(s: &str) -> String {
                 Some('t') => out.push('\t'),
                 Some('"') => out.push('"'),
                 Some('\\') => out.push('\\'),
+                Some('x') => {
+                    let h1 = chars.next();
+                    let h2 = chars.next();
+                    match (h1, h2) {
+                        (Some(a), Some(b)) => {
+                            let mut hex = String::new();
+                            hex.push(a);
+                            hex.push(b);
+                            if let Ok(v) = u8::from_str_radix(&hex, 16) {
+                                out.push(v as char);
+                            } else {
+                                out.push('\\');
+                                out.push('x');
+                                out.push(a);
+                                out.push(b);
+                            }
+                        }
+                        _ => out.push_str("\\x"),
+                    }
+                }
                 Some(other) => {
                     out.push('\\');
                     out.push(other);

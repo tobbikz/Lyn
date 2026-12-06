@@ -1788,6 +1788,30 @@ fn provenance_ty() -> Type {
 }
 
 fn type_poly_builtin(callee: &str, args: &[Type]) -> Result<Option<Type>> {
+    if let Some(ty) = crate::tool_stream::check_ty(callee, args)? {
+        return Ok(Some(ty));
+    }
+    if let Some(ty) = crate::tensor_dsl::check_ty(callee, args)? {
+        return Ok(Some(ty));
+    }
+    if let Some(ty) = crate::kernel_fuse::check_ty(callee, args)? {
+        return Ok(Some(ty));
+    }
+    if let Some(ty) = crate::ftp::check_ty(callee, args)? {
+        return Ok(Some(ty));
+    }
+    if let Some(ty) = crate::neuro_sym::check_ty(callee, args)? {
+        return Ok(Some(ty));
+    }
+    if let Some(ty) = crate::par_nodes::check_ty(callee, args)? {
+        return Ok(Some(ty));
+    }
+    if let Some(ty) = crate::device::check_ty(callee, args)? {
+        return Ok(Some(ty));
+    }
+    if let Some(ty) = crate::vendor::check_ty(callee, args)? {
+        return Ok(Some(ty));
+    }
     if let Some(ty) = crate::batch::check_ty(callee, args)? {
         return Ok(Some(ty));
     }
@@ -3422,6 +3446,7 @@ fn check_arity_and_args(callee: &str, params: &[Type], args: &[Type]) -> Result<
 
 /// Parse then type-check (single file; no unresolved imports).
 pub fn check_source(source: &str) -> Result<Module> {
+    crate::process_cli::ensure_os_kit();
     let module = crate::parse(source)?;
     check(&module)?;
     Ok(module)

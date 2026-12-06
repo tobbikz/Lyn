@@ -259,7 +259,7 @@ pub fn present(out: &mut dyn Write) -> Result<()> {
         present_tty()?;
         let _ = out;
         Ok(())
-    } else if crate::tui::present_dump(out, cols)? {
+    } else if crate::tui::present_dump(out, cols).map_err(|e| Error::Runtime { message: e })? {
         Ok(())
     } else {
         let frame = present_text()?;
@@ -310,24 +310,29 @@ pub fn poll_key() -> Result<Option<String>> {
     if !tty {
         return Ok(None);
     }
-    // Interactive: block until a mapped key press.
-    loop {
-        match event::read().map_err(|e| Error::Runtime {
-            message: format!("tui read: {e}"),
-        })? {
-            Event::Key(key) if key.kind == KeyEventKind::Press => {
-                if let Some(s) = map_key(key.code, key.modifiers) {
-                    if s == "Ctrl-C" {
-                        return Ok(Some("q".into()));
-                    }
-                    return Ok(Some(s));
+    // Interactive: one wait slice, then return.
+    // - Some(key): mapped key press
+    // - None: idle timeout (caller must NOT treat as quit when live) or unmapped/noise
+    // Never busy-spin: sleep via poll; never paint from inside this function.
+    let ready = event::poll(std::time::Duration::from_millis(250)).map_err(|e| Error::Runtime {
+        message: format!("tui poll: {e}"),
+    })?;
+    if !ready {
+        return Ok(None);
+    }
+    match event::read().map_err(|e| Error::Runtime {
+        message: format!("tui read: {e}"),
+    })? {
+        Event::Key(key) if key.kind == KeyEventKind::Press => {
+            if let Some(s) = map_key(key.code, key.modifiers) {
+                if s == "Ctrl-C" {
+                    return Ok(Some("q".into()));
                 }
+                return Ok(Some(s));
             }
-            Event::Resize(_, _) => {
-                // Caller can redraw on next present; ignore.
-            }
-            _ => {}
+            Ok(None)
         }
+        _ => Ok(None),
     }
 }
 
