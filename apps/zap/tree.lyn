@@ -143,14 +143,24 @@ i zap_icons
   datasources.conn_prop("database")
 }
 .f console_sql()>S/io{
+  /// Once touched, empty is allowed (no zombie SELECT 1).
+  ?(diget("tr.console_set",0)==1){^dget("tr.console")}
   s:=dget("tr.console")
   ?(str_len(s)>0){^s}
   "SELECT 1 AS ok;"
 }
-.f set_console_sql(sql:S)>U/io{dset("tr.console",sql)}
+.f set_console_sql(sql:S)>U/io{
+  dset("tr.console",sql)
+  diset("tr.console_set",1)
+}
 .f sel_db()>S/io{raw_database(raw_selected())}
 .f sel_schema()>S/io{raw_schema(raw_selected())}
 .f sel_table()>S/io{raw_table(raw_selected())}
+.f vis_table(vi:I)>S/io{
+  raw:=diget(str_concat("tree.vis.",str_int(vi)),(0-1))
+  ?(raw<0){^""}
+  raw_table(raw)
+}
 .f clear_children()>U/io{
   n:=raw_count()
   ?(n<=1){0}:{
@@ -1163,10 +1173,11 @@ i zap_icons
   dset("tree.folder_load_label",folder)
   diset("tree.folder_load_raw",raw)
   diset("tree.folder_load_pending",1)
-  /// Soft firm glide (~8 frames @ 70ms) before the blocking relations query.
-  diset("tree.folder_load_wait",8)
+  /// Enough glide frames before blocking fetch (~10 × 40ms).
+  diset("tree.folder_load_wait",10)
   _ins:=insert_node((raw+1),"folder_load","loading…",dbn,schema,"",folder,"-- loading",4)
   set_expanded(raw,1)
+  rebuild()
 }
 .f folder_load_tick()>I/io{
   ?(diget("tree.folder_load_pending",0)==0){^0}
