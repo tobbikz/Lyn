@@ -850,6 +850,24 @@ smoke = []
 note = "H12 org Lyn-first template scaffold"
 
 [[live]]
+id = "F-PL-34"
+paths = ["pack/wire-fuzz.json", "scripts/wire_fuzz_smoke.sh"]
+smoke = []
+note = "near-miss / prose fuzz → E540"
+
+[[live]]
+id = "F-PL-35"
+paths = ["scripts/fleet_tls_mesh_smoke.sh", "docs/FLEET_MULTIHOST.md"]
+smoke = []
+note = "TLS mesh A/B/C ≥3 peers"
+
+[[live]]
+id = "F-PL-36"
+paths = ["pack/llm-gate-harness/run.sh", "pack/llm-gate-harness/model_stub.py", "docs/LLM_GATE.md"]
+smoke = []
+note = "non-Cursor llm-gate harness drop-in"
+
+[[live]]
 id = "F-TL-16"
 paths = ["crates/lyn/src/perf_bench.rs", "crates/lync/src/main.rs", "docs/CODEGEN.md", "corpus/perf_bench.lyn"]
 smoke = ["bench", "--iters", "3"]

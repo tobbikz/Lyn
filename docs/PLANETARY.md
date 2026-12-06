@@ -19,6 +19,7 @@
 | 2026-12-05 (F-PL-25…27) | **~82–88%** | Docker multi-host fleet + llm-gate pack + frameworks smoke |
 | 2026-12-05 (F-PL-28…30) | **~88–92%** | Ollama real LLM gate + wire-kinds + quantum + CI lite |
 | 2026-12-05 (F-PL-31…33) | **~92–95%** | TLS fleet peers + wire metrics + org Lyn-first H12 scaffold |
+| 2026-12-05 (F-PL-34…36) | **~94–96%** | Wire fuzz E540 + TLS 3-peer mesh + non-Cursor llm-gate harness |
 
 **100% real = cultural default** (VISION): the world cannot operate well without Lyn. Repo scaffolds H9–H11; H12 is adoption.
 
@@ -27,11 +28,11 @@
 | Gate | ~Weight | Done when | Now |
 |------|---------|-----------|-----|
 | **H9 local** | 10% | This machine: outbox through `lyn harness`; markdown E540 | **live** |
-| **H9 LLM product (vendor-neutral)** | 15% | Portable gate any LLM harness can use — **not** tied to Cursor/X/Y | **live+++** — F-PL-13/16/26 + **F-PL-28** Ollama dogfood (major cloud runtime still open) |
+| **H9 LLM product (vendor-neutral)** | 15% | Portable gate any LLM harness can use — **not** tied to Cursor/X/Y | **live++++** — F-PL-13/16/26/28 + **F-PL-36** harness drop-in (major cloud runtime still open) |
 | **H10 micro-fleet** | 10% | ≥3 peers without markdown SSOT | **live** — F-PL-09 |
-| **H10 multi-host wire** | 20% | INTENT over network between hosts | **live++++** — F-PL-14/17/23/25 + **F-PL-31** TLS peers (org clouds still open) |
-| **H11 domains** | 20% | Systems/data/UI/compute as one instrument | **near-closed in-repo** — F-PL-10…32; deepen forever |
-| **H12 culture** | 25% | Lyn = default like HTTP | **scaffold** — F-PL-33 org Lyn-first pack (adoption still open) |
+| **H10 multi-host wire** | 20% | INTENT over network between hosts | **live++++** — F-PL-14/17/23/25/31 + **F-PL-35** TLS mesh×3 (org clouds still open) |
+| **H11 domains** | 20% | Systems/data/UI/compute as one instrument | **near-closed in-repo** — F-PL-10…34; deepen forever |
+| **H12 culture** | 25% | Lyn = default like HTTP | **scaffold** — F-PL-33/36 packs (adoption still open) |
 
 ### H9 clarified
 
