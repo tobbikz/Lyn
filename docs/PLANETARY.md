@@ -16,6 +16,7 @@
 | 2026-12-05 (F-PL-16…18) | **~65–72%** | OpenAI-shaped HTTP adapter + Zap TCP peer + Postgres `pg_eval` |
 | 2026-12-05 (F-PL-19…21) | **~72–78%** | Planetary smoke band + worlds corpus + `http_get` TAINTED |
 | 2026-12-05 (F-PL-22…24) | **~78–82%** | UI browser domain + non-Lyn peer reject + calc dogfood |
+| 2026-12-05 (F-PL-25…27) | **~82–88%** | Docker multi-host fleet + llm-gate pack + frameworks smoke |
 
 **100% real = cultural default** (VISION): the world cannot operate well without Lyn. Repo scaffolds H9–H11; H12 is adoption.
 
@@ -24,10 +25,10 @@
 | Gate | ~Weight | Done when | Now |
 |------|---------|-----------|-----|
 | **H9 local** | 10% | This machine: outbox through `lyn harness`; markdown E540 | **live** |
-| **H9 LLM product (vendor-neutral)** | 15% | Portable gate any LLM harness can use — **not** tied to Cursor/X/Y | **live+** — F-PL-13 + **F-PL-16** OpenAI-shaped HTTP adapter (world adoption still open) |
+| **H9 LLM product (vendor-neutral)** | 15% | Portable gate any LLM harness can use — **not** tied to Cursor/X/Y | **live++** — F-PL-13/16 + **F-PL-26** drop-in pack (wild runtime adoption still open) |
 | **H10 micro-fleet** | 10% | ≥3 peers without markdown SSOT | **live** — F-PL-09 |
-| **H10 multi-host wire** | 20% | INTENT over network between hosts | **live++** — F-PL-14/17 + **F-PL-23** non-Lyn reject (org clouds still open) |
-| **H11 domains** | 20% | Systems/data/UI/compute as one instrument | **near-closed in-repo** — F-PL-10…24 (UI + calc); deepen forever |
+| **H10 multi-host wire** | 20% | INTENT over network between hosts | **live+++** — F-PL-14/17/23 + **F-PL-25** Docker containers (org clouds still open) |
+| **H11 domains** | 20% | Systems/data/UI/compute as one instrument | **near-closed in-repo** — F-PL-10…27; deepen forever |
 | **H12 culture** | 25% | Lyn = default like HTTP | **open** |
 
 ### H9 clarified

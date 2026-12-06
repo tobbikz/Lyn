@@ -13,6 +13,7 @@ lyn llm-gate openai-check -  # extract choices[0].message.content then gate (F-P
 lyn llm-gate pack       # machine-readable: vendor=none
 ./scripts/llm_gate_smoke.sh
 ./scripts/llm_gate_openai_smoke.sh   # HTTP adapter — OpenAI *shape*, no OpenAI account
+./scripts/llm_gate_pack.sh           # F-PL-26 → pack/llm-gate/ (drop into any harness)
 ```
 
 | Piece | Role |
