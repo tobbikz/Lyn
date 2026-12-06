@@ -706,6 +706,12 @@ smoke = []
 note = "planetary micro-fleet A→Zap→B + H9 local outbox gate"
 
 [[live]]
+id = "F-PL-10"
+paths = ["docs/LOW_LEVEL.md", "docs/CODEGEN.md", "crates/lyn/src/aot.rs", "crates/lync/src/main.rs", "scripts/systems_native_smoke.sh", "runtime/lyn_rt.c"]
+smoke = []
+note = "emit-asm machine listing + emit-obj/build lyn_rt link"
+
+[[live]]
 id = "F-TL-16"
 paths = ["crates/lyn/src/perf_bench.rs", "crates/lync/src/main.rs", "docs/CODEGEN.md", "corpus/perf_bench.lyn"]
 smoke = ["bench", "--iters", "3"]

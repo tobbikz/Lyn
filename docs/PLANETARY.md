@@ -8,7 +8,8 @@
 | When | Of planetary ceiling | What moved |
 |------|----------------------|------------|
 | 2026-12-05 (near-north close) | **~15–25%** | Spine + Prefer Lyn + Zap peer + Cursor rule — still no fleet graph / H9 product gate |
-| 2026-12-05 (this slice) | **~30–35%** | **F-PL-09** micro-fleet A→Zap→B + Cursor outbox gate skill/script |
+| 2026-12-05 (F-PL-09) | **~30–35%** | Micro-fleet A→Zap→B + Cursor outbox gate skill/script |
+| 2026-12-05 (F-PL-10) | **~38–42%** | Systems native path: `--emit-asm` / ELF / `lyn_rt.c` link — H11 systems evidence |
 
 Not a sprint to 100%. Org/IDE productization, skills markets, and “cannot operate well without Lyn” remain open.
 
@@ -20,7 +21,7 @@ Not a sprint to 100%. Org/IDE productization, skills markets, and “cannot oper
 | **H9 product** | 15% | ≥1 *popular* agent product ships Lyn-first reply gate (not only a user rule) | open |
 | **H10 micro-fleet** | 10% | ≥3 peers (agent + Zap + agent) coordinate without markdown SSOT | **live** — `scripts/fleet_wire.sh` · **F-PL-09** |
 | **H10 org network** | 20% | INTENT/`lyn_ir` between stacks; non-Lyn peers drop out of the graph | open |
-| **H11 domains** | 20% | Systems/data/UI/compute/worlds as one instrument (kits graduated) | partial (polyglot/Zap; SQL/HTTP kits still host) |
+| **H11 domains** | 20% | Systems/data/UI/compute/worlds as one instrument (kits graduated) | **partial+** — systems native **F-PL-10** live; SQL/HTTP kits still host |
 | **H12 culture** | 25% | Humans + agents + AGI author the same object by default | open |
 
 Horizon defs: [WAVE_SPECTRUM_E2E.md](WAVE_SPECTRUM_E2E.md) H9–H12.
@@ -41,6 +42,15 @@ Horizon defs: [WAVE_SPECTRUM_E2E.md](WAVE_SPECTRUM_E2E.md) H9–H12.
 ./scripts/cursor_wire_outbox.sh corpus/harness/turns/chat_ping.json
 ```
 
+## F-PL-10 AC (systems native)
+
+| AC | Evidence |
+|----|----------|
+| AOT object | `lyn --emit-obj` → ELF relocatable |
+| Machine asm listing | `lyn --emit-asm` → objdump listing (≠ VM `--disasm`) |
+| C runtime link | `lyn --build` links `runtime/lyn_rt.c` → runnable binary |
+| Smoke | `./scripts/systems_native_smoke.sh` · [LOW_LEVEL.md](LOW_LEVEL.md) |
+
 ## Explicitly not this bar
 
-Rewriting `lync` off Rust · full IDE in Lyn · claiming global adoption from local dogfood.
+Rewriting `lync` off Rust · Lyn→C source transpile · full IDE in Lyn · claiming global adoption from local dogfood.

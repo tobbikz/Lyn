@@ -8,6 +8,7 @@ Lyn lowers programs with **Cranelift**, not by rewriting `lync` in C.
 | Bytecode VM | `--vm` | `compile` → `vm` |
 | JIT native | `--native` | Cranelift JIT + `host` C ABI |
 | AOT | `--emit-obj` / `--build` | Cranelift object + `runtime/lyn_rt.c` + `liblyn.a` |
+| Machine asm listing | `--emit-asm` | objdump of AOT `.o` (not VM `--disasm`; not Lyn→C) — [LOW_LEVEL.md](LOW_LEVEL.md) |
 
 Evidence bench (eval vs native):
 

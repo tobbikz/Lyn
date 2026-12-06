@@ -87,7 +87,7 @@ pub use agent::{
     report_json, source_from_ir_json, to_ir_envelope_json, AgentReport, IR_SCHEMA_VERSION,
 };
 pub use host_kits::{register_kit, reset_kits, HostHandler};
-pub use aot::{build_executable, emit_object_bytes, write_object_file};
+pub use aot::{build_executable, emit_object_bytes, write_asm_listing, write_object_file};
 pub use ast::{Effect, Module};
 pub use check::{check, check_source};
 pub use compile::{compile, compile_source, optimize_chunk};
