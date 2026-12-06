@@ -25,3 +25,5 @@ lyn --ir-envelope path.lyn
 ```
 
 Verdict: wire works; compact short-key outbox **≤** short-prose on the sum toy (`wire_turn` ratio ~0.99); win = gateability + E540 + bytes.
+
+**Near north (incl. Zap peer): 100%** — [NEAR_NORTH.md](NEAR_NORTH.md).

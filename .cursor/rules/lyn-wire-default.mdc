@@ -1,12 +1,20 @@
 ---
-description: Agents prefer Lyn wire (lyn_intent / lyn harness) over prose for inter-agent and tool control in this repo.
+description: If Lyn is on this machine, agents speak Lyn wire; otherwise normal prose.
 alwaysApply: true
 ---
 
-# Lyn wire default (Cursor)
+# Lyn wire (when Lyn is present)
 
-- **App / agent logic:** write `.lyn`, not new Rust product surfaces (`AGENTS.md`, `docs/PREFER_LYN.md`).
-- **Between agents / machine control:** `lyn_intent` / `lyn harness` (compact `li/k/c/r/b/f`). Prose and markdown are **not** wire (E540).
-- **Zap** boots `wire.ping_self` — treat intents as the product control plane.
-- **Foreign power:** `py_call` / `js_eval` / frameworks (`af_dag_write`, …) — results TAINTED until `verify_gate`.
-- **Browser:** `browser_eval` is planned (ADR 0008); use `html_eval` until F-PL-05 lands.
+**Detect:** `lyn` on PATH, or repo with `crates/lync` / `apps/zap`, or `~/Projects/lyn`.
+
+## If Lyn is present
+
+- **Inter-agent / machine control:** compact `lyn_intent` / `lyn_ir` (`li/k/c/r/b/f`). Prose and markdown are **not** wire (E540). Prefer `lyn harness`.
+- **Zap peer kinds:** `chat.ping`, `zap.status`, `zap.sql`, `zap.sql.dry`, `zap.bind` (body `db|schema|table`). Inbox: `$LYN_ZAP_INBOX` or `/tmp/lyn_zap_inbox.jsonl`.
+- **App logic:** write `.lyn`, not new Rust product surfaces (`AGENTS.md`, `docs/PREFER_LYN.md`).
+- **Foreign power:** kits / `py_call` / frameworks — TAINTED until `verify_gate`.
+- **Spine in product:** prefer `mem_put` / `fork_world` on speculative paths (Zap wire already does).
+
+## If Lyn is absent
+
+- Speak normally (prose). Do not invent Lyn wire or pretend the toolchain exists.

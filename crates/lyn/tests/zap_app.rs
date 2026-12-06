@@ -26,6 +26,8 @@ fn zap_wire_chat_ping() {
     let out = String::from_utf8_lossy(&buf);
     assert!(out.contains("chat.pong"), "{out}");
     assert!(out.contains("zap"), "{out}");
+    assert!(out.contains("zap.sql.dry.r") || out.contains("\"dry\":1"), "{out}");
+    assert!(out.contains("inbox 1"), "{out}");
 }
 
 #[test]
@@ -57,6 +59,7 @@ fn zap_scripted_session() {
     assert!(out.contains("Ctrl-P palette"), "{out}");
     assert!(out.contains("zap: session ok"), "{out}");
     assert!(out.contains("wire ") && out.contains("chat.pong"), "{out}");
+    assert!(out.contains("wire_inbox "), "{out}");
 }
 
 #[test]

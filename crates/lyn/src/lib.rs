@@ -11,6 +11,7 @@ pub mod boundary;
 pub mod channel;
 pub mod check;
 pub mod checkpoint;
+pub mod cli_ux;
 pub mod clock;
 pub mod compile;
 pub mod constitution;
@@ -54,6 +55,7 @@ pub mod pkg;
 pub mod port;
 pub mod port_kit;
 pub mod process_cli;
+pub mod toolchain;
 pub mod provenance;
 pub mod polyglot;
 pub mod py_lib;
@@ -110,6 +112,7 @@ pub use polyglot::{
     smoke_ml_polyglot, smoke_polyglot,
 };
 pub use pkg::pkg_add_foreign;
+pub use toolchain::{make_build, make_install};
 pub use py_lib::{py_lib_smoke_source, register_py_lib_kit, smoke_py_lib};
 pub use grammar::{emit as emit_grammar, gbnf_subset, reject_illegal};
 pub use harness::gate_inbox;
