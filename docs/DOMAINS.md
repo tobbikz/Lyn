@@ -8,9 +8,9 @@ Inventories are **issue-tracked**. `live` needs corpus/smoke (WIP=1). Kits **TAI
 2. **Biotech** — epic [#171](https://github.com/tobbikz/Lyn/issues/171)
 3. **Medicine** — epic [#172](https://github.com/tobbikz/Lyn/issues/172)
 4. **Full QA** — residual smokes + QA campaign gaps ([QA_CAMPAIGN_2026-12.md](QA_CAMPAIGN_2026-12.md))
-5. Then deepen **climate / robotics / finance**
+5. Then deepen **climate / robotics / finance / law**
 
-**Law / regtech:** out of scope for now (not filed).
+**Law / regtech (leyes):** epic [#386](https://github.com/tobbikz/Lyn/issues/386) — queued after finance (or when prioritized).
 
 ## Epics
 
@@ -101,6 +101,27 @@ Wire stimulus: [Disclose.tv framing](https://x.com/disclosetv/status/21303273318
 
 ## Non-goals
 
-- Law/regtech as Lyn domain (for now)
 - Medical device / dual-use bio / unlicensed brokerage / unsupervised weapons
 - Quantum batch 5 without product-bar review
+
+## Law batch 1
+
+| # | Item | Issue |
+|---|------|-------|
+| 1 | Effect/cap pack for legal text pipelines | [#388](https://github.com/tobbikz/Lyn/issues/388) |
+| 2 | Statute/regulation corpus ingest (public domain / licensed) | [#389](https://github.com/tobbikz/Lyn/issues/389) |
+| 3 | Contract clause segmenter kit (TAINTED NLP) | [#390](https://github.com/tobbikz/Lyn/issues/390) |
+| 4 | Obligation / deadline extract → TaskContract | [#391](https://github.com/tobbikz/Lyn/issues/391) |
+| 5 | Citation graph mem refs (@mem) | [#392](https://github.com/tobbikz/Lyn/issues/392) |
+| 6 | Jurisdiction + governing-law labels | [#393](https://github.com/tobbikz/Lyn/issues/393) |
+| 7 | Privileged/SECRET client-matter tags | [#394](https://github.com/tobbikz/Lyn/issues/394) |
+| 8 | Human verify_gate required before external send | [#395](https://github.com/tobbikz/Lyn/issues/395) |
+| 9 | Compliance checklist as Lyn contracts @pre/@post | [#396](https://github.com/tobbikz/Lyn/issues/396) |
+| 10 | eDiscovery export pack (audit chain) | [#397](https://github.com/tobbikz/Lyn/issues/397) |
+| 11 | Court calendar / deadline INTENT kinds | [#398](https://github.com/tobbikz/Lyn/issues/398) |
+| 12 | Template agreement fill (no auto-sign) | [#399](https://github.com/tobbikz/Lyn/issues/399) |
+| 13 | Refuse unauthorized practice-of-law prompts in harness | [#400](https://github.com/tobbikz/Lyn/issues/400) |
+| 14 | Corpus: synthetic NDA clause smoke | [#401](https://github.com/tobbikz/Lyn/issues/401) |
+| 15 | lyn kits lists law | [#402](https://github.com/tobbikz/Lyn/issues/402) |
+| 16 | FEATURES F-LAW-* planned rows | [#403](https://github.com/tobbikz/Lyn/issues/403) |
+| 17 | SECURITY_LAW.md — not legal advice | [#404](https://github.com/tobbikz/Lyn/issues/404) |
