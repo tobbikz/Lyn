@@ -130,6 +130,7 @@ Bar honesty: [PREFER_LYN.md](PREFER_LYN.md). Rust stays sealed as `lync`/runtime
 | **F-QU-03** | Measure epistemic + amp/Bloch introspect | `live` | `measure_inferred` · `quantum_dump`/`quantum_bloch` |
 | **F-QU-04** | QPU/vendor HostCall stubs (TAINTED) | `live` | `qpu_submit` · `vendor_sim` · `corpus/quantum_kits.lyn` |
 | **F-QU-05** | Quantum GBNF fragment + native bridge notice | `live` | `lyn --grammar gbnf-quantum` · `--native` eval-bridge for extended gates |
+| **F-QU-06** | Compile hints + golden pack + security notes | `live` | schedule/commute/basis · `pack/quantum-golden.json` · [SECURITY_QUANTUM.md](SECURITY_QUANTUM.md) |
 | **F-PL-31** | TLS multi-host Lyn peer smoke | `live` | `scripts/fleet_tls_smoke.sh` · [FLEET_MULTIHOST.md](FLEET_MULTIHOST.md) |
 | **F-PL-32** | Wire turn metrics JSON | `live` | `scripts/wire_metrics_smoke.sh` · `pack/wire-metrics.json` |
 | **F-PL-33** | Org Lyn-first template (H12 scaffold) | `live` | `pack/org-lyn-first/` · [PLANETARY.md](PLANETARY.md) |

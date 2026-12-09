@@ -120,7 +120,10 @@ pub use pkg::pkg_add_foreign;
 pub use toolchain::{make_build, make_install};
 pub use py_lib::{py_lib_smoke_source, register_py_lib_kit, smoke_py_lib};
 pub use grammar::{emit as emit_grammar, gbnf_subset, reject_illegal};
-pub use quantum::{bloch_json, doctor_json as quantum_doctor_json, dump_json, status_json as quantum_status_json};
+pub use quantum::{
+    bloch_json, doctor_json as quantum_doctor_json, dump_json, helpers_json as quantum_helpers_json,
+    status_json as quantum_status_json,
+};
 pub use quantum_kits::{register_quantum_kits, smoke_quantum_kits};
 pub use harness::gate_inbox;
 pub use llm_gate::{
