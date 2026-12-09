@@ -523,6 +523,10 @@ pub fn pkg_add_foreign(spec: &str, cwd: &Path) -> Result<String> {
     });
     match res {
         Ok(()) => {
+            // #406: record foreign installs in `lyn.lock` so `pkg add` state
+            // is tracked (best-effort; a lock write failure never fails the
+            // install itself).
+            record_foreign_install(cwd, eco, name, &vendor, spec);
             crate::cli_ux::ok(&format!("{eco}:{name}  {}", vendor.display()));
             Ok(String::new())
         }
@@ -531,6 +535,51 @@ pub fn pkg_add_foreign(spec: &str, cwd: &Path) -> Result<String> {
             Err(e)
         }
     }
+}
+
+/// #406: best-effort version probe for a freshly vendored foreign package.
+fn foreign_version(eco: &str, name: &str, vendor: &Path) -> String {
+    if eco == "npm" {
+        let pj = vendor.join("node_modules").join(name).join("package.json");
+        if let Ok(txt) = fs::read_to_string(pj) {
+            if let Ok(v) = serde_json::from_str::<serde_json::Value>(&txt) {
+                if let Some(ver) = v.get("version").and_then(|v| v.as_str()) {
+                    return ver.to_string();
+                }
+            }
+        }
+    } else {
+        // pip: look for `<name>-<ver>.dist-info` (name normalized to `-`).
+        if let Ok(rd) = fs::read_dir(vendor) {
+            let flat = name.replace('_', "-").to_lowercase();
+            for e in rd.flatten() {
+                let n = e.file_name().to_string_lossy().into_owned();
+                let stem = n.trim_end_matches(".dist-info");
+                if !stem.contains('-') {
+                    continue;
+                }
+                let (pkg, ver) = stem.split_once('-').unwrap_or(("", ""));
+                if pkg.replace('_', "-").to_lowercase() == flat && !ver.is_empty() {
+                    return ver.to_string();
+                }
+            }
+        }
+    }
+    "*".into()
+}
+
+/// #406: append/merge a `lyn.lock` entry for a `pkg add` install.
+fn record_foreign_install(cwd: &Path, eco: &str, name: &str, vendor: &Path, spec: &str) {
+    let mut lock = read_lockfile(cwd).unwrap_or_default();
+    lock.packages.insert(
+        format!("{eco}:{name}"),
+        LockedPkg {
+            version: foreign_version(eco, name, vendor),
+            source: spec.to_string(),
+            path: vendor.display().to_string(),
+        },
+    );
+    let _ = write_lockfile(cwd, &lock);
 }
 
 #[cfg(test)]

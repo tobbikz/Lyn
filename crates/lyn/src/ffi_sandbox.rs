@@ -31,8 +31,29 @@ pub fn run_capped(program: &str, args: &[&str], timeout_ms: u64) -> Result<Strin
     run_capped_limited(program, args, FfiLimits::time_only(timeout_ms))
 }
 
+/// #406: like [`run_capped`] but adds environment variables to the child
+/// (used to wire `.lyn-vendor` into `NODE_PATH` / `PYTHONPATH`).
+pub fn run_capped_env(
+    program: &str,
+    args: &[&str],
+    timeout_ms: u64,
+    extra_env: &[(&str, String)],
+) -> Result<String> {
+    run_capped_limited_env(program, args, FfiLimits::time_only(timeout_ms), extra_env)
+}
+
 /// Run with optional address-space cap (F-TL-22). Returns stdout on success.
 pub fn run_capped_limited(program: &str, args: &[&str], limits: FfiLimits) -> Result<String> {
+    run_capped_limited_env(program, args, limits, &[])
+}
+
+/// Run with optional address-space cap (F-TL-22) + extra child env (#406).
+pub fn run_capped_limited_env(
+    program: &str,
+    args: &[&str],
+    limits: FfiLimits,
+    extra_env: &[(&str, String)],
+) -> Result<String> {
     if limits.timeout_ms == 0 {
         return Err(Error::Runtime {
             message: "E520: ffi sandbox timeout_ms must be > 0".into(),
@@ -48,6 +69,9 @@ pub fn run_capped_limited(program: &str, args: &[&str], limits: FfiLimits) -> Re
     cmd.args(args)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    for (k, v) in extra_env {
+        cmd.env(k, v);
+    }
 
     #[cfg(unix)]
     {

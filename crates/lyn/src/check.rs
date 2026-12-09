@@ -1162,6 +1162,32 @@ fn type_of(
                 }),
             }
         }
+        Expr::If {
+            cond,
+            then,
+            else_,
+        } => {
+            let ct = type_of(
+                cond, locals, fns, records, builtins, scope, fn_name, type_params,
+            )?;
+            if !types_eq(&ct, &Type::Bool) {
+                return Err(Error::Check {
+                    message: format!("ternary condition requires Bool, got {ct:?}"),
+                });
+            }
+            let tt = type_of(
+                then, locals, fns, records, builtins, scope, fn_name, type_params,
+            )?;
+            let et = type_of(
+                else_, locals, fns, records, builtins, scope, fn_name, type_params,
+            )?;
+            if !types_eq(&tt, &et) {
+                return Err(Error::Check {
+                    message: format!("ternary arms mismatched: {tt:?} vs {et:?}"),
+                });
+            }
+            Ok(tt)
+        }
         Expr::Binary { op, left, right } => {
             let lt = type_of(
                 left, locals, fns, records, builtins, scope, fn_name, type_params,
@@ -1170,7 +1196,7 @@ fn type_of(
                 right, locals, fns, records, builtins, scope, fn_name, type_params,
             )?;
             match op {
-                BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div => {
+                BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Rem => {
                     match (&lt, &rt) {
                         (Type::Int, Type::Int) => Ok(Type::Int),
                         (Type::Float, Type::Float)
@@ -1182,6 +1208,14 @@ fn type_of(
                             ),
                         }),
                     }
+                }
+                BinOp::And => {
+                    if !types_eq(&lt, &Type::Bool) || !types_eq(&rt, &Type::Bool) {
+                        return Err(Error::Check {
+                            message: format!("&& requires Bool, got {lt:?} and {rt:?}"),
+                        });
+                    }
+                    Ok(Type::Bool)
                 }
                 BinOp::Eq | BinOp::Ne => {
                     if !types_eq(&lt, &rt)
@@ -2319,6 +2353,14 @@ fn type_poly_builtin(callee: &str, args: &[Type]) -> Result<Option<Type>> {
             }
             Ok(Some(Type::Bool))
         }
+        "audit_reload" => {
+            if !args.is_empty() {
+                return Err(Error::Check {
+                    message: format!("`audit_reload` expects 0 args, got {}", args.len()),
+                });
+            }
+            Ok(Some(Type::Bool))
+        }
         "cap_block_enter" => {
             if args.len() != 1 || args[0] != Type::Str {
                 return Err(Error::Check {
@@ -3160,6 +3202,21 @@ fn type_poly_builtin(callee: &str, args: &[Type]) -> Result<Option<Type>> {
                 Type::Map { key, .. } => Err(Error::Check {
                     message: format!("`map_get` key expected {key:?}"),
                 }),
+                // #448: json_parse yields a runtime Map — allow field reads.
+                Type::Named { name, .. } if name == "Json" => {
+                    if args[1] != Type::Str {
+                        return Err(Error::Check {
+                            message: "`map_get` on Json expects Str key".into(),
+                        });
+                    }
+                    Ok(Some(Type::Named {
+                        name: "Option".into(),
+                        args: vec![Type::Named {
+                            name: "Json".into(),
+                            args: vec![],
+                        }],
+                    }))
+                }
                 other => Err(Error::Check {
                     message: format!("`map_get` expects Map, got {other:?}"),
                 }),
@@ -3176,6 +3233,15 @@ fn type_poly_builtin(callee: &str, args: &[Type]) -> Result<Option<Type>> {
                 Type::Map { .. } => Err(Error::Check {
                     message: "`map_has` key type mismatch".into(),
                 }),
+                // #448: Json is a runtime Map — key test allowed.
+                Type::Named { name, .. } if name == "Json" => {
+                    if args[1] != Type::Str {
+                        return Err(Error::Check {
+                            message: "`map_has` on Json expects Str key".into(),
+                        });
+                    }
+                    Ok(Some(Type::Bool))
+                }
                 other => Err(Error::Check {
                     message: format!("`map_has` expects Map, got {other:?}"),
                 }),
@@ -3189,6 +3255,12 @@ fn type_poly_builtin(callee: &str, args: &[Type]) -> Result<Option<Type>> {
             }
             match &args[0] {
                 Type::Map { key, .. } => Ok(Some(Type::List { elem: key.clone() })),
+                // #448: Json object keys are Str at runtime.
+                Type::Named { name, .. } if name == "Json" => {
+                    Ok(Some(Type::List {
+                        elem: Box::new(Type::Str),
+                    }))
+                }
                 other => Err(Error::Check {
                     message: format!("`map_keys` expects Map, got {other:?}"),
                 }),

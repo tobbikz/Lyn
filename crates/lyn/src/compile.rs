@@ -527,6 +527,20 @@ impl<'a> FnCompiler<'a> {
                 let i = self.constant(Constant::Bool(*value))?;
                 self.emit(Op::Constant(i));
             }
+            Expr::If {
+                cond,
+                then,
+                else_,
+            } => {
+                // Ternary (#407): cond; JIF→else; then; JUMP→end; else:; end:
+                self.compile_expr(cond)?;
+                let j_else = self.emit(Op::JumpIfFalse(0));
+                self.compile_expr(then)?;
+                let j_end = self.emit(Op::Jump(0));
+                self.patch_jump(j_else)?;
+                self.compile_expr(else_)?;
+                self.patch_jump(j_end)?;
+            }
             Expr::Name { name } => {
                 if let Some(&slot) = self.locals.get(name) {
                     self.emit(Op::GetLocal(slot));
@@ -542,6 +556,18 @@ impl<'a> FnCompiler<'a> {
                 }
             }
             Expr::Binary { op, left, right } => {
+                if matches!(op, BinOp::And) {
+                    // Short-circuit (#25): left; JIF→Lf; right; JUMP→end; Lf: false; end:
+                    self.compile_expr(left)?;
+                    let j_false = self.emit(Op::JumpIfFalse(0));
+                    self.compile_expr(right)?;
+                    let j_end = self.emit(Op::Jump(0));
+                    self.patch_jump(j_false)?;
+                    let i = self.constant(Constant::Bool(false))?;
+                    self.emit(Op::Constant(i));
+                    self.patch_jump(j_end)?;
+                    return Ok(());
+                }
                 self.compile_expr(left)?;
                 self.compile_expr(right)?;
                 self.emit(match op {
@@ -549,12 +575,14 @@ impl<'a> FnCompiler<'a> {
                     BinOp::Sub => Op::Sub,
                     BinOp::Mul => Op::Mul,
                     BinOp::Div => Op::Div,
+                    BinOp::Rem => Op::Rem,
                     BinOp::Eq => Op::Eq,
                     BinOp::Ne => Op::Ne,
                     BinOp::Lt => Op::Lt,
                     BinOp::Le => Op::Le,
                     BinOp::Gt => Op::Gt,
                     BinOp::Ge => Op::Ge,
+                    BinOp::And => unreachable!(),
                 });
             }
             Expr::MemLit { hash } => {
@@ -956,6 +984,7 @@ impl<'a> FnCompiler<'a> {
             "audit_root" => Some(Op::AuditRoot),
             "audit_len" => Some(Op::AuditLen),
             "audit_verify" => Some(Op::AuditVerify),
+            "audit_reload" => Some(Op::AuditReload),
             "cap_block_enter" => Some(Op::CapBlockEnter),
             "cap_block_leave" => Some(Op::CapBlockLeave),
             "state_checkpoint" => Some(Op::StateCheckpoint),
@@ -1161,6 +1190,15 @@ fn free_vars(expr: &Expr, bound: &[String], out: &mut Vec<String>) {
         }
         Expr::Try { inner } | Expr::Await { inner } | Expr::Ascribe { expr: inner, .. } => {
             free_vars(inner, bound, out)
+        }
+        Expr::If {
+            cond,
+            then,
+            else_,
+        } => {
+            free_vars(cond, bound, out);
+            free_vars(then, bound, out);
+            free_vars(else_, bound, out);
         }
         Expr::Binary { left, right, .. } => {
             free_vars(left, bound, out);

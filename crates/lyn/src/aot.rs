@@ -1091,6 +1091,9 @@ impl<'a> FuncTx<'a> {
                         let nb = self.builder.ins().isub(one, b);
                         Ok(self.call(self.host.box_bool, &[nb]))
                     }
+                    BinOp::Rem | BinOp::And => Err(Error::Compile {
+                        message: "rem/&& not in AOT yet".into(),
+                    }),
                     BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Lt | BinOp::Le
                     | BinOp::Gt | BinOp::Ge => {
                         let l = self.call(self.host.unbox_int, &[lh]);
@@ -1162,8 +1165,9 @@ impl<'a> FuncTx<'a> {
             | Expr::Closure { .. }
             | Expr::Try { .. }
             | Expr::MethodCall { .. }
-            | Expr::MemLit { .. } => Err(Error::Compile {
-                message: "closures/try/call-value/methods/mem-lit not in AOT yet".into(),
+            | Expr::MemLit { .. }
+            | Expr::If { .. } => Err(Error::Compile {
+                message: "closures/try/call-value/methods/mem-lit/ternary not in AOT yet".into(),
             }),
             Expr::Await { inner } => {
                 let t = self.compile_cl_expr(inner)?;

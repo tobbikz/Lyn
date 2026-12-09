@@ -51,6 +51,8 @@ pub enum TokenKind {
     Tilde,
     /// Dense for `%`.
     Percent,
+    /// Logical and `&&` (#25) — short-circuit.
+    AmpAmp,
     Eq,
     EqEq,
     Bang,
@@ -165,6 +167,10 @@ pub fn tokenize(source: &str) -> Result<Vec<Token>> {
             '%' => {
                 i += 1;
                 TokenKind::Percent
+            }
+            '&' if i + 1 < bytes.len() && bytes[i + 1] as char == '&' => {
+                i += 2;
+                TokenKind::AmpAmp
             }
             '+' => {
                 i += 1;

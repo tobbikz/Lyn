@@ -99,11 +99,11 @@ pub use debug::{disassemble, execute_debug, locate, Debugger, SourceMap};
 pub use error::{Diagnostic, Error, Result};
 pub use equiv::{lyn_vs_python_add, smoke_add_pairs};
 pub use eval::{run_module, run_source, run_to_string, Value};
-pub use ffi_sandbox::{run_capped, run_capped_limited, FfiLimits};
+pub use ffi_sandbox::{run_capped, run_capped_env, run_capped_limited, FfiLimits};
 pub use wasm_sandbox::{
     run_wasm_i32_add, smoke_wasm_add_file, wasm_memory_pages, WasmLimits,
 };
-pub use format::{format_module, format_module_with, format_source, format_source_with, FormatStyle};
+pub use format::{count_comments, format_module, format_module_with, format_source, format_source_with, FormatStyle};
 pub use frontier::{
     frontier_equivalence_source, register_py_process_kit, smoke_py_frontier,
 };
