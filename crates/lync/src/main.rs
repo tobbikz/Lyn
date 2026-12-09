@@ -547,13 +547,17 @@ fn main() -> ExitCode {
                     Err(e) => fail(e),
                 };
             }
+            "doctor" => {
+                println!("{}", lyn::quantum_doctor_json());
+                return ExitCode::SUCCESS;
+            }
             "-h" | "--help" | "help" => {
-                eprintln!("usage: lyn quantum [status|dump [file]|bloch [q] [file]|kits]");
+                eprintln!("usage: lyn quantum [status|dump|bloch|kits|doctor]");
                 return ExitCode::SUCCESS;
             }
             other => {
                 eprintln!("unknown lyn quantum subcommand: {other}");
-                eprintln!("usage: lyn quantum [status|dump [file]|bloch [q] [file]|kits]");
+                eprintln!("usage: lyn quantum [status|dump|bloch|kits|doctor]");
                 return ExitCode::FAILURE;
             }
         }

@@ -11,7 +11,7 @@ else
   echo "E: lyn binary missing" >&2
   exit 1
 fi
-for f in quantum quantum_gates quantum_golden quantum_q1b quantum_bell quantum_dj quantum_grover quantum_qft quantum_agent quantum_bitflip quantum_kits quantum_noise quantum_qasm quantum_cloud; do
+for f in quantum quantum_gates quantum_golden quantum_q1b quantum_bell quantum_dj quantum_grover quantum_qft quantum_agent quantum_bitflip quantum_kits quantum_noise quantum_qasm quantum_cloud quantum_ops2; do
   out=$("$LYN" "$ROOT/corpus/${f}.lyn")
   echo "$out" | grep -qi "${f} ok\|quantum ok"
   "$LYN" test "$ROOT/corpus/${f}.lyn" >/dev/null
@@ -24,4 +24,6 @@ done
 "$LYN" quantum dump "$ROOT/corpus/quantum.lyn" | grep -qi '"amps"'
 "$LYN" --grammar gbnf-quantum | grep -qi 'qalloc'
 "$LYN" quantum kits | grep -qi 'TAINTED'
+"$LYN" quantum doctor | grep -qi '"ok":true'
+"$LYN" test "$ROOT/corpus/quantum_coupling_bad.lyn" >/dev/null
 echo "OK quantum_planetary_smoke"
