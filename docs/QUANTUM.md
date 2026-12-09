@@ -26,7 +26,9 @@ quantum_dump / quantum_bloch → JSON Str
 
 Kits: `qpu_submit` / `vendor_sim` / `ibm_quantum` / `aws_braket` / `azure_quantum` → `Tainted[Str]`.
 
-Noise / Circ / QASM: `quantum_noisy` · `depolarize` / `amplitude_damp` / `phase_damp` · `quantum_circ` · `quantum_qasm` / `quantum_qasm_ingest` · `quantum_width`.
+Noise / Circ / QASM: `quantum_noisy` · `depolarize` / `amplitude_damp` / `phase_damp` · `quantum_spam` · `quantum_t1_t2` / `quantum_idle` · `quantum_circ` · `quantum_qasm` / `quantum_qasm_ingest` · `quantum_width`.
+
+Topology / jobs: `quantum_coupling` · `quantum_route` · `quantum_optimize` · `syndrome_zz` · `quantum_cost` · `quantum_job_*` · `lyn quantum doctor`.
 
 Errors: **E545** cap/memory/shots · **E546** bad id/args · **E505** quota on quantum ops.
 

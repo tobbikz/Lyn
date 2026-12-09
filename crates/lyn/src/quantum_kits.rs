@@ -135,7 +135,6 @@ fn dispatch(name: &str, args: &[Value], _out: &mut dyn Write) -> Result<Value> {
             Ok(Value::Unit)
         }
         "qubit" => {
-            // Int → Qubit handle cast (after qasm_ingest / known ids).
             let id = as_i64(args.first().ok_or_else(|| Error::Runtime {
                 message: "qubit expects Int".into(),
             })?, "qubit")?;
@@ -146,6 +145,69 @@ fn dispatch(name: &str, args: &[Value], _out: &mut dyn Write) -> Result<Value> {
             }
             Ok(Value::Int(id))
         }
+        "quantum_spam" => {
+            let p = as_f64(args.first().unwrap_or(&Value::Float(0.0)), "quantum_spam")?;
+            crate::quantum::quantum_spam(p)?;
+            Ok(Value::Unit)
+        }
+        "quantum_t1_t2" => {
+            let t1 = as_f64(args.first().ok_or_else(|| Error::Runtime {
+                message: "quantum_t1_t2 expects (Float, Float)".into(),
+            })?, "quantum_t1_t2")?;
+            let t2 = as_f64(args.get(1).ok_or_else(|| Error::Runtime {
+                message: "quantum_t1_t2 expects (Float, Float)".into(),
+            })?, "quantum_t1_t2")?;
+            crate::quantum::quantum_t1_t2(t1, t2)?;
+            Ok(Value::Unit)
+        }
+        "quantum_idle" => {
+            let q = as_i64(args.first().ok_or_else(|| Error::Runtime {
+                message: "quantum_idle expects (Qubit, Float)".into(),
+            })?, "quantum_idle")?;
+            let dt = as_f64(args.get(1).ok_or_else(|| Error::Runtime {
+                message: "quantum_idle expects (Qubit, Float)".into(),
+            })?, "quantum_idle")?;
+            crate::quantum::quantum_idle(q, dt)?;
+            Ok(Value::Unit)
+        }
+        "syndrome_zz" => {
+            let a = as_i64(args.first().ok_or_else(|| Error::Runtime {
+                message: "syndrome_zz expects (Qubit, Qubit)".into(),
+            })?, "syndrome_zz")?;
+            let b = as_i64(args.get(1).ok_or_else(|| Error::Runtime {
+                message: "syndrome_zz expects (Qubit, Qubit)".into(),
+            })?, "syndrome_zz")?;
+            Ok(Value::Int(crate::quantum::syndrome_zz(a, b)?))
+        }
+        "quantum_optimize" => Ok(Value::Int(crate::quantum::quantum_optimize()?)),
+        "quantum_route" => {
+            let a = as_i64(args.first().ok_or_else(|| Error::Runtime {
+                message: "quantum_route expects (Qubit, Qubit)".into(),
+            })?, "quantum_route")?;
+            let b = as_i64(args.get(1).ok_or_else(|| Error::Runtime {
+                message: "quantum_route expects (Qubit, Qubit)".into(),
+            })?, "quantum_route")?;
+            Ok(Value::Str(crate::quantum::quantum_route(a, b)?))
+        }
+        "quantum_coupling" => {
+            let empty = Value::Str(String::new());
+            let spec = as_str(args.first().unwrap_or(&empty), "quantum_coupling")?;
+            crate::quantum::quantum_coupling(spec)?;
+            Ok(Value::Unit)
+        }
+        "quantum_coupling_get" => Ok(Value::Str(crate::quantum::quantum_coupling_json())),
+        "quantum_cost" => Ok(Value::Str(crate::quantum::quantum_cost())),
+        "quantum_job_save" => {
+            let default = Value::Str("job".into());
+            let id = as_str(args.first().unwrap_or(&default), "quantum_job_save")?;
+            Ok(Value::Str(crate::quantum::quantum_job_save(id)))
+        }
+        "quantum_job_status" => {
+            let default = Value::Str("job".into());
+            let id = as_str(args.first().unwrap_or(&default), "quantum_job_status")?;
+            Ok(Value::Str(crate::quantum::quantum_job_status(id)))
+        }
+        "quantum_job_replay" => Ok(Value::Str(crate::quantum::quantum_job_replay()?)),
         other => Err(Error::Runtime {
             message: format!("quantum kit: unknown `{other}`"),
         }),
@@ -243,6 +305,78 @@ pub fn register_quantum_kits() -> Result<()> {
             name: "qubit",
             params: &[Type::Int],
             ret: Type::Qubit,
+            effects: &[Effect::Quantum],
+        },
+        Builtin {
+            name: "quantum_spam",
+            params: &[Type::Float],
+            ret: Type::Unit,
+            effects: &[Effect::Quantum],
+        },
+        Builtin {
+            name: "quantum_t1_t2",
+            params: &[Type::Float, Type::Float],
+            ret: Type::Unit,
+            effects: &[Effect::Quantum],
+        },
+        Builtin {
+            name: "quantum_idle",
+            params: &[Type::Qubit, Type::Float],
+            ret: Type::Unit,
+            effects: &[Effect::Quantum],
+        },
+        Builtin {
+            name: "syndrome_zz",
+            params: &[Type::Qubit, Type::Qubit],
+            ret: Type::Int,
+            effects: &[Effect::Quantum],
+        },
+        Builtin {
+            name: "quantum_optimize",
+            params: &[],
+            ret: Type::Int,
+            effects: &[Effect::Quantum],
+        },
+        Builtin {
+            name: "quantum_route",
+            params: &[Type::Qubit, Type::Qubit],
+            ret: Type::Str,
+            effects: &[Effect::Quantum],
+        },
+        Builtin {
+            name: "quantum_coupling",
+            params: &[Type::Str],
+            ret: Type::Unit,
+            effects: &[Effect::Quantum],
+        },
+        Builtin {
+            name: "quantum_coupling_get",
+            params: &[],
+            ret: Type::Str,
+            effects: &[Effect::Quantum],
+        },
+        Builtin {
+            name: "quantum_cost",
+            params: &[],
+            ret: Type::Str,
+            effects: &[Effect::Quantum],
+        },
+        Builtin {
+            name: "quantum_job_save",
+            params: &[Type::Str],
+            ret: Type::Str,
+            effects: &[Effect::Quantum],
+        },
+        Builtin {
+            name: "quantum_job_status",
+            params: &[Type::Str],
+            ret: Type::Str,
+            effects: &[Effect::Quantum],
+        },
+        Builtin {
+            name: "quantum_job_replay",
+            params: &[],
+            ret: Type::Str,
             effects: &[Effect::Quantum],
         },
     ];
