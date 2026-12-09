@@ -1,0 +1,9 @@
+m quantum_break_bad
+// lyn-test: expect-fail E547
+f main()>U/io,quantum{
+  quantum_reset()
+  quantum_break_measure(1)
+  q:=qalloc()
+  _:=measure(q)
+  print("unreachable")
+}
