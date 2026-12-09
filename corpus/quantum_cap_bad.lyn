@@ -1,0 +1,10 @@
+m quantum_cap_bad
+// lyn-test: expect-fail E545
+f main()>U/io,quantum{
+  quantum_reset()
+  a:=qalloc()
+  b:=qalloc()
+  c:=qalloc()
+  d:=qalloc()
+  print("unreachable")
+}
