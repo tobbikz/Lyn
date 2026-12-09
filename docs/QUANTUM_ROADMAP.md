@@ -13,6 +13,18 @@ Phase B — Quantum-safe security (crypto that survives quantum adversaries)
 
 Phase B does **not** start until Phase A has a usable sim + honest docs + effect/epistemic law. Crypto that “uses qubits” (QKD demos) is optional spice; **post-quantum cryptography (PQC)** is the security north for agents — classical algorithms safe against Shor, behind Lyn customs.
 
+## Issue board (batch 1 — inventory filed)
+
+| Tracker | Issue |
+|---------|-------|
+| Phase A epic | [#51](https://github.com/tobbikz/Lyn/issues/51) |
+| Phase B epic | [#52](https://github.com/tobbikz/Lyn/issues/52) |
+| Batch 2+ (next ~50 until 100%) | [#53](https://github.com/tobbikz/Lyn/issues/53) |
+| Doc honesty seed | [#44](https://github.com/tobbikz/Lyn/issues/44) |
+
+Inventory **#1–#62** → GitHub **#54–#115** (one issue per row). See tables below for per-item links.
+
+
 ---
 
 ## Phase A — Quantum normal (priority order)
@@ -35,70 +47,70 @@ Status key: **now** = shipped skeleton · **A** = Phase A · **B** = Phase B · 
 
 ### A1. Kernel / types / effects (1–8)
 
-| # | Item | Phase | Notes |
-|---|------|-------|-------|
-| 1 | Effect `quantum` declare-to-pay | **now** | E301 if missing |
-| 2 | Type `Qubit` / dense `Q` | **now** | opaque handle |
-| 3 | `qalloc` | **now** | ≤3 |
-| 4 | Single-qubit `h`, `x` | **now** | |
-| 5 | `measure` → Int | **now** | deterministic threshold |
-| 6 | Fix docs VM/native (#44) | **A / Q0** | |
-| 7 | Stable E### for cap / bad qubit id | **A / Q1–Q3** | not raw Rust abort |
-| 8 | Reset / free / `quantum_reset` world | **A** | today `host::reset` only |
+| # | Item | Phase | Notes | Issue |
+|---|------|-------|------- |-------|
+| 1 | Effect `quantum` declare-to-pay | **now** | E301 if missing | [#54](https://github.com/tobbikz/Lyn/issues/54) |
+| 2 | Type `Qubit` / dense `Q` | **now** | opaque handle | [#55](https://github.com/tobbikz/Lyn/issues/55) |
+| 3 | `qalloc` | **now** | ≤3 | [#56](https://github.com/tobbikz/Lyn/issues/56) |
+| 4 | Single-qubit `h`, `x` | **now** | | [#57](https://github.com/tobbikz/Lyn/issues/57) |
+| 5 | `measure` → Int | **now** | deterministic threshold | [#58](https://github.com/tobbikz/Lyn/issues/58) |
+| 6 | Fix docs VM/native (#44) | **A / Q0** | | [#59](https://github.com/tobbikz/Lyn/issues/59) |
+| 7 | Stable E### for cap / bad qubit id | **A / Q1–Q3** | not raw Rust abort | [#60](https://github.com/tobbikz/Lyn/issues/60) |
+| 8 | Reset / free / `quantum_reset` world | **A** | today `host::reset` only | [#61](https://github.com/tobbikz/Lyn/issues/61) |
 
 ### A2. Gates & circuits (9–20)
 
-| # | Item | Phase | Notes |
-|---|------|-------|-------|
-| 9 | `z` / `y` / `s` / `t` | **A / Q1** | Pauli + phase family |
-| 10 | `rx` / `ry` / `rz` (angle) | **A / Q1** | |
-| 11 | `cnot` / `cx` | **A / Q1** | entanglement |
-| 12 | `cz` / controlled-phase | **A** | |
-| 13 | `swap` / `toffoli` (ccx) | **A** | appetite-variable |
-| 14 | Barrier / noop for tooling | **A** | IR-friendly |
-| 15 | Circuit value `Circ` or gate list in IR | **A** | agent-edit friendly |
-| 16 | Depth / gate-count introspect | **A / Q3** | |
-| 17 | Qubit cap policy (8/16/24) + memory guard | **A / Q1** | 2^n amps |
-| 18 | Multi-shot measure (`shots:N`) | **A / Q2** | histogram |
-| 19 | Partial measure / mid-circuit measure | **A** | |
-| 20 | Conditional classical feed-forward | **later** | hard |
+| # | Item | Phase | Notes | Issue |
+|---|------|-------|------- |-------|
+| 9 | `z` / `y` / `s` / `t` | **A / Q1** | Pauli + phase family | [#62](https://github.com/tobbikz/Lyn/issues/62) |
+| 10 | `rx` / `ry` / `rz` (angle) | **A / Q1** | | [#63](https://github.com/tobbikz/Lyn/issues/63) |
+| 11 | `cnot` / `cx` | **A / Q1** | entanglement | [#64](https://github.com/tobbikz/Lyn/issues/64) |
+| 12 | `cz` / controlled-phase | **A** | | [#65](https://github.com/tobbikz/Lyn/issues/65) |
+| 13 | `swap` / `toffoli` (ccx) | **A** | appetite-variable | [#66](https://github.com/tobbikz/Lyn/issues/66) |
+| 14 | Barrier / noop for tooling | **A** | IR-friendly | [#67](https://github.com/tobbikz/Lyn/issues/67) |
+| 15 | Circuit value `Circ` or gate list in IR | **A** | agent-edit friendly | [#68](https://github.com/tobbikz/Lyn/issues/68) |
+| 16 | Depth / gate-count introspect | **A / Q3** | | [#69](https://github.com/tobbikz/Lyn/issues/69) |
+| 17 | Qubit cap policy (8/16/24) + memory guard | **A / Q1** | 2^n amps | [#70](https://github.com/tobbikz/Lyn/issues/70) |
+| 18 | Multi-shot measure (`shots:N`) | **A / Q2** | histogram | [#71](https://github.com/tobbikz/Lyn/issues/71) |
+| 19 | Partial measure / mid-circuit measure | **A** | | [#72](https://github.com/tobbikz/Lyn/issues/72) |
+| 20 | Conditional classical feed-forward | **later** | hard | [#73](https://github.com/tobbikz/Lyn/issues/73) |
 
 ### A3. Backends & parity (21–28)
 
-| # | Item | Phase | Notes |
-|---|------|-------|-------|
-| 21 | CPU state-vector sim | **now** | `lyn::quantum` |
-| 22 | Eval path | **now** | |
-| 23 | VM ops parity (honest) | **A / Q0** | already has ops; document |
-| 24 | Native: real lower or explicit bridge notice | **A** | ties `#40` |
-| 25 | Density-matrix / noise backend | **later** | |
-| 26 | Stabilizer tableau (Clifford-fast) | **later** | |
-| 27 | QPU/cloud kit (`qpu_submit`) TAINTED | **A / Q5** | IBM/Braket/etc. shaped |
-| 28 | Local vendor sim kit (Qiskit/Cirq via `py_call`) | **A / Q5** | polyglot first |
+| # | Item | Phase | Notes | Issue |
+|---|------|-------|------- |-------|
+| 21 | CPU state-vector sim | **now** | `lyn::quantum` | [#74](https://github.com/tobbikz/Lyn/issues/74) |
+| 22 | Eval path | **now** | | [#75](https://github.com/tobbikz/Lyn/issues/75) |
+| 23 | VM ops parity (honest) | **A / Q0** | already has ops; document | [#76](https://github.com/tobbikz/Lyn/issues/76) |
+| 24 | Native: real lower or explicit bridge notice | **A** | ties `#40` | [#77](https://github.com/tobbikz/Lyn/issues/77) |
+| 25 | Density-matrix / noise backend | **later** | | [#78](https://github.com/tobbikz/Lyn/issues/78) |
+| 26 | Stabilizer tableau (Clifford-fast) | **later** | | [#79](https://github.com/tobbikz/Lyn/issues/79) |
+| 27 | QPU/cloud kit (`qpu_submit`) TAINTED | **A / Q5** | IBM/Braket/etc. shaped | [#80](https://github.com/tobbikz/Lyn/issues/80) |
+| 28 | Local vendor sim kit (Qiskit/Cirq via `py_call`) | **A / Q5** | polyglot first | [#81](https://github.com/tobbikz/Lyn/issues/81) |
 
 ### A4. Agent / tooling (29–36)
 
-| # | Item | Phase | Notes |
-|---|------|-------|-------|
-| 29 | `lyn quantum` CLI (qubits, amps, backend) | **A / Q3** | |
-| 30 | Amplitude dump / Bloch summary JSON | **A / Q3** | diagnose-friendly |
-| 31 | GBNF/IR fragments for quantum stmts | **A** | constrained decode |
-| 32 | Corpus golden: Bell, GHZ, teleport sketch | **A / Q2** | |
-| 33 | `quantum_planetary_smoke` deepen | **A / Q6** | |
-| 34 | Measure → epistemic Inferred/Tainted | **A / Q4** | |
-| 35 | `@fuel` / quota burns on gate+alloc | **A** | |
-| 36 | FEATURES ids F-QU-* (or ML/PL family) + audit | **A / Q6** | |
+| # | Item | Phase | Notes | Issue |
+|---|------|-------|------- |-------|
+| 29 | `lyn quantum` CLI (qubits, amps, backend) | **A / Q3** | | [#82](https://github.com/tobbikz/Lyn/issues/82) |
+| 30 | Amplitude dump / Bloch summary JSON | **A / Q3** | diagnose-friendly | [#83](https://github.com/tobbikz/Lyn/issues/83) |
+| 31 | GBNF/IR fragments for quantum stmts | **A** | constrained decode | [#84](https://github.com/tobbikz/Lyn/issues/84) |
+| 32 | Corpus golden: Bell, GHZ, teleport sketch | **A / Q2** | | [#85](https://github.com/tobbikz/Lyn/issues/85) |
+| 33 | `quantum_planetary_smoke` deepen | **A / Q6** | | [#86](https://github.com/tobbikz/Lyn/issues/86) |
+| 34 | Measure → epistemic Inferred/Tainted | **A / Q4** | | [#87](https://github.com/tobbikz/Lyn/issues/87) |
+| 35 | `@fuel` / quota burns on gate+alloc | **A** | | [#88](https://github.com/tobbikz/Lyn/issues/88) |
+| 36 | FEATURES ids F-QU-* (or ML/PL family) + audit | **A / Q6** | | [#89](https://github.com/tobbikz/Lyn/issues/89) |
 
 ### A5. Algorithms as `.lyn` dogfood (37–42) — apps, not kernel bloat
 
-| # | Item | Phase | Notes |
-|---|------|-------|-------|
-| 37 | Bell pair demo module | **A** | after cnot |
-| 38 | Deutsch–Jozsa toy | **A** | |
-| 39 | Grover tiny (2–3 qubit) | **A** | |
-| 40 | QFT sketch (small n) | **A** | |
-| 41 | VQE/QAOA **via polyglot** first | **A/B** | real libs TAINTED |
-| 42 | Quantum ML demos stay kits until native justified | **later** | |
+| # | Item | Phase | Notes | Issue |
+|---|------|-------|------- |-------|
+| 37 | Bell pair demo module | **A** | after cnot | [#90](https://github.com/tobbikz/Lyn/issues/90) |
+| 38 | Deutsch–Jozsa toy | **A** | | [#91](https://github.com/tobbikz/Lyn/issues/91) |
+| 39 | Grover tiny (2–3 qubit) | **A** | | [#92](https://github.com/tobbikz/Lyn/issues/92) |
+| 40 | QFT sketch (small n) | **A** | | [#93](https://github.com/tobbikz/Lyn/issues/93) |
+| 41 | VQE/QAOA **via polyglot** first | **A/B** | real libs TAINTED | [#94](https://github.com/tobbikz/Lyn/issues/94) |
+| 42 | Quantum ML demos stay kits until native justified | **later** | | [#95](https://github.com/tobbikz/Lyn/issues/95) |
 
 ---
 
@@ -108,43 +120,43 @@ Status key: **now** = shipped skeleton · **A** = Phase A · **B** = Phase B · 
 
 ### B1. Inventory classical → threat (43–46)
 
-| # | Item | Phase | Notes |
-|---|------|-------|-------|
-| 43 | Audit: `sign`/`sign_verify` = HMAC-style (F-TR-01) | **B** | document quantum threat (Shor/Grover) |
-| 44 | Audit: TLS fleet / mTLS = classical PKI | **B** | ops note, not Lyn invents TLS |
-| 45 | Label secrets SECRET + quantum-risk tag | **B** | extends F-HF-23 |
-| 46 | Constitution hook: “forbid classical-only long-term keys” policy option | **B** | F-TR-03 shaped |
+| # | Item | Phase | Notes | Issue |
+|---|------|-------|------- |-------|
+| 43 | Audit: `sign`/`sign_verify` = HMAC-style (F-TR-01) | **B** | document quantum threat (Shor/Grover) | [#96](https://github.com/tobbikz/Lyn/issues/96) |
+| 44 | Audit: TLS fleet / mTLS = classical PKI | **B** | ops note, not Lyn invents TLS | [#97](https://github.com/tobbikz/Lyn/issues/97) |
+| 45 | Label secrets SECRET + quantum-risk tag | **B** | extends F-HF-23 | [#98](https://github.com/tobbikz/Lyn/issues/98) |
+| 46 | Constitution hook: “forbid classical-only long-term keys” policy option | **B** | F-TR-03 shaped | [#99](https://github.com/tobbikz/Lyn/issues/99) |
 
 ### B2. PQC kits first (47–52) — TAINTED until verify_gate
 
-| # | Item | Phase | Notes |
-|---|------|-------|-------|
-| 47 | `pqc_kem_encaps` / `decaps` kit (ML-KEM / Kyber-class) | **B** | via liboqs / rustls-pqc / py |
-| 48 | `pqc_sign` / `pqc_verify` (ML-DSA / Dilithium-class) | **B** | |
-| 49 | Hybrid classical+PQC encaps (transition) | **B** | |
-| 50 | Effect `crypto` or reuse `io`+capability cap_block | **B** | declare-to-pay |
-| 51 | Corpus: round-trip KEM + sign under sandbox | **B** | |
-| 52 | `lyn kits` lists pqc; FEATURES F-TR-PQC-* planned→live | **B** | |
+| # | Item | Phase | Notes | Issue |
+|---|------|-------|------- |-------|
+| 47 | `pqc_kem_encaps` / `decaps` kit (ML-KEM / Kyber-class) | **B** | via liboqs / rustls-pqc / py | [#100](https://github.com/tobbikz/Lyn/issues/100) |
+| 48 | `pqc_sign` / `pqc_verify` (ML-DSA / Dilithium-class) | **B** | | [#101](https://github.com/tobbikz/Lyn/issues/101) |
+| 49 | Hybrid classical+PQC encaps (transition) | **B** | | [#102](https://github.com/tobbikz/Lyn/issues/102) |
+| 50 | Effect `crypto` or reuse `io`+capability cap_block | **B** | declare-to-pay | [#103](https://github.com/tobbikz/Lyn/issues/103) |
+| 51 | Corpus: round-trip KEM + sign under sandbox | **B** | | [#104](https://github.com/tobbikz/Lyn/issues/104) |
+| 52 | `lyn kits` lists pqc; FEATURES F-TR-PQC-* planned→live | **B** | | [#105](https://github.com/tobbikz/Lyn/issues/105) |
 
 ### B3. Lyn-native security surface (53–58)
 
-| # | Item | Phase | Notes |
-|---|------|-------|-------|
-| 53 | Upgrade F-TR-01 HMAC with PQC-capable `sign_*` API | **B** | versioned alg id in provenance |
-| 54 | Mem write / INTENT optional PQC signature field | **B** | |
-| 55 | Audit log entries PQC-signed (F-TR-04 deepen) | **B** | |
-| 56 | Harness: reject “alg=sha256-hmac-only” when policy sealed | **B** | |
-| 57 | Key handle type `Key[PQC]` epistemic Verified only post-gate | **B** | |
-| 58 | Docs: SECURITY_QUANTUM.md — threat model for agents | **B** | |
+| # | Item | Phase | Notes | Issue |
+|---|------|-------|------- |-------|
+| 53 | Upgrade F-TR-01 HMAC with PQC-capable `sign_*` API | **B** | versioned alg id in provenance | [#106](https://github.com/tobbikz/Lyn/issues/106) |
+| 54 | Mem write / INTENT optional PQC signature field | **B** | | [#107](https://github.com/tobbikz/Lyn/issues/107) |
+| 55 | Audit log entries PQC-signed (F-TR-04 deepen) | **B** | | [#108](https://github.com/tobbikz/Lyn/issues/108) |
+| 56 | Harness: reject “alg=sha256-hmac-only” when policy sealed | **B** | | [#109](https://github.com/tobbikz/Lyn/issues/109) |
+| 57 | Key handle type `Key[PQC]` epistemic Verified only post-gate | **B** | | [#110](https://github.com/tobbikz/Lyn/issues/110) |
+| 58 | Docs: SECURITY_QUANTUM.md — threat model for agents | **B** | | [#111](https://github.com/tobbikz/Lyn/issues/111) |
 
 ### B4. Optional quantum *crypto demos* (not PQC substitute) (59–62)
 
-| # | Item | Phase | Notes |
-|---|------|-------|-------|
-| 59 | BB84/QKD **simulation** in `.lyn` (teaching) | **later** | uses A gates |
-| 60 | Quantum money / no-cloning demos | **later** | |
-| 61 | RNG: quantum measure as entropy source (TAINTED) | **B/later** | still need classical DRBG |
-| 62 | Explicit non-goal: “Lyn is a HSM/QKD product” | **now** | honesty |
+| # | Item | Phase | Notes | Issue |
+|---|------|-------|------- |-------|
+| 59 | BB84/QKD **simulation** in `.lyn` (teaching) | **later** | uses A gates | [#112](https://github.com/tobbikz/Lyn/issues/112) |
+| 60 | Quantum money / no-cloning demos | **later** | | [#113](https://github.com/tobbikz/Lyn/issues/113) |
+| 61 | RNG: quantum measure as entropy source (TAINTED) | **B/later** | still need classical DRBG | [#114](https://github.com/tobbikz/Lyn/issues/114) |
+| 62 | Explicit non-goal: “Lyn is a HSM/QKD product” | **now** | honesty | [#115](https://github.com/tobbikz/Lyn/issues/115) |
 
 ---
 
