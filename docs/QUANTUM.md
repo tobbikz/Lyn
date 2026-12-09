@@ -41,10 +41,14 @@ Errors: **E545** cap/memory/shots · **E546** bad id/args · **E505** quota on q
 - `lyn --grammar gbnf-quantum` — dense GBNF + quantum fragment
 - `lyn quantum status` — backend/qubits/fidelity/native-bridge JSON
 
-## No-goals
+## North star
+
+Destination = **real QPU** ([#459](https://github.com/tobbikz/Lyn/issues/459)) **and** **complete PQC** ([#460](https://github.com/tobbikz/Lyn/issues/460)) — Brain `lyn.quantum.north-star`. Inventory/F-QU stubs are interim; closing issues ≠ end-state. See [QUANTUM_ROADMAP.md](QUANTUM_ROADMAP.md).
+
+## No-goals (today / honesty)
 
 - **Not an HSM / QKD product**
-- No real QPU in CI
+- No real QPU claim in CI without kit evidence (HW path is the #459 bar)
 - PQC ≠ HMAC rename
 
 ## Evidence

@@ -4,10 +4,22 @@
 **Today:** CPU state-vector sim ≤3 qubits · `qalloc`/`h`/`x`/`measure` · effect `quantum` · [QUANTUM.md](QUANTUM.md) (Q0 docs closed 2026-12-09).  
 **Not today:** real QPU in CI, “Lyn makes tokens/s faster,” claiming post-quantum crypto before kits exist.
 
+## North star (destination — both complete)
+
+Closing the inventory / F-QU stubs is **interim**. The product destination is **both**:
+
+| Pillar | End-state | Vision issue | Epic |
+|--------|-----------|--------------|------|
+| **Real QPU** | Live vendor/HW path with evidence (not stub-only doors) | [#459](https://github.com/tobbikz/Lyn/issues/459) | [#51](https://github.com/tobbikz/Lyn/issues/51) |
+| **Complete PQC** | ML-KEM/ML-DSA-class under customs → sign/mem/INTENT/fleet hybrid | [#460](https://github.com/tobbikz/Lyn/issues/460) | [#52](https://github.com/tobbikz/Lyn/issues/52) |
+
+**SSOT outside this repo:** Brain key `lyn.quantum.north-star` · vault ADR `Decisions/lyn/lyn-quantum-north-star-qpu-and-pqc.md`.  
+**Honesty:** no HW claim without kit evidence; PQC stays TAINTED until `verify_gate`; HMAC ≠ PQC. Inventory close ≠ north-star done.
+
 ```
-Phase A — Quantum normal (compute / sim / QPU door)
+Phase A — Quantum normal (compute / sim / QPU door → real QPU #459)
     Q0 honesty → gates → measure modes → CLI/diagnose → epistemic → QPU kit → smoke/FEATURES
-Phase B — Quantum-safe security (crypto that survives quantum adversaries)
+Phase B — Quantum-safe security (crypto that survives quantum adversaries → complete PQC #460)
     inventory classical crypto → PQC kits (TAINTED) → native Lyn surface → wire/mem/sign upgrade
 ```
 
@@ -377,6 +389,7 @@ Status key: **now** = shipped skeleton · **A** = Phase A · **B** = Phase B · 
 - Claiming hardware QPU without kit evidence  
 - Shipping “quantum crypto” that is only HMAC renamed  
 - Blocking all product work on 50-item completion — inventory ≠ commitment; appetite is fixed, scope variable  
+- Treating inventory close as “full quantum” while [#459](https://github.com/tobbikz/Lyn/issues/459) / [#460](https://github.com/tobbikz/Lyn/issues/460) remain open  
 
 ---
 
@@ -385,5 +398,6 @@ Status key: **now** = shipped skeleton · **A** = Phase A · **B** = Phase B · 
 - [QUANTUM.md](QUANTUM.md) · [QA_CAMPAIGN_2026-12.md](QA_CAMPAIGN_2026-12.md) §8  
 - Trust today: F-TR-01…05 · Epistemic: [EPISTEMIC.md](EPISTEMIC.md)  
 - Issue seed: [#44](https://github.com/tobbikz/Lyn/issues/44)  
+- Vision: [#459](https://github.com/tobbikz/Lyn/issues/459) real QPU · [#460](https://github.com/tobbikz/Lyn/issues/460) complete PQC  
 
-**Next action:** **Q1** (cnot + z + cap E###) — Q0 closed 2026-12-09.
+**Next action:** continue Phase A toward [#459](https://github.com/tobbikz/Lyn/issues/459); Phase B usable bar → [#460](https://github.com/tobbikz/Lyn/issues/460).
