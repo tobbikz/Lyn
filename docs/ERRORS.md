@@ -43,6 +43,7 @@ Agents must prefer `--diagnose` / `--agent`. Codes are stable; hints are actiona
 | **E544** | Foreign runtime missing | `runtime_probe`; install ruby/php/R/java/… |
 | **E545** | Quantum sim qubit cap | ≤3 qubits today; raise cap / kit — [QUANTUM.md](QUANTUM.md) |
 | **E546** | Quantum bad qubit / cnot args | valid id in allocated range; control≠target |
+| **E547** | Quantum measure breakpoint | `quantum_break_measure(0)` to clear |
 
 Goldens: `tests/agent_contract.rs` `diagnose_*`.
 

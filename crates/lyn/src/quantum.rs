@@ -100,6 +100,8 @@ struct Sim {
     coupling: Vec<(u8, u8)>,
     /// Last job result JSON (offline replay).
     last_job: String,
+    /// Debugger: error on measure when set.
+    break_on_measure: bool,
 }
 
 impl Sim {
@@ -117,6 +119,7 @@ impl Sim {
             t2: 80.0,
             coupling: Vec::new(),
             last_job: String::new(),
+            break_on_measure: false,
         }
     }
 
@@ -426,6 +429,11 @@ impl Sim {
     }
 
     fn measure(&mut self, q: u8) -> Result<i64> {
+        if self.break_on_measure {
+            return Err(Error::Runtime {
+                message: "E547: quantum breakpoint on measure".into(),
+            });
+        }
         let q = self.need_q(q)?;
         let bit = 1usize << q;
         let mut p1 = 0.0;
@@ -514,10 +522,57 @@ impl Sim {
 
 thread_local! {
     static SIM: RefCell<Sim> = RefCell::new(Sim::new());
+    static TENANTS: RefCell<std::collections::HashMap<String, Sim>> =
+        RefCell::new(std::collections::HashMap::new());
+    static TENANT: RefCell<Option<String>> = const { RefCell::new(None) };
 }
 
 pub fn reset() {
     SIM.with(|s| *s.borrow_mut() = Sim::new());
+}
+
+/// Multi-tenant isolation: stash current world, switch to named sim (or fresh).
+pub fn quantum_tenant_enter(name: &str) -> Result<()> {
+    meter()?;
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(Error::Runtime {
+            message: "E546: tenant name empty".into(),
+        });
+    }
+    TENANT.with(|t| {
+        TENANTS.with(|map| {
+            SIM.with(|sim| {
+                let mut map = map.borrow_mut();
+                let mut cur = sim.borrow_mut();
+                if let Some(prev) = t.borrow().clone() {
+                    map.insert(prev, cur.clone());
+                } else {
+                    map.insert("_default".into(), cur.clone());
+                }
+                *cur = map.remove(name).unwrap_or_else(Sim::new);
+                *t.borrow_mut() = Some(name.to_string());
+            });
+        });
+    });
+    Ok(())
+}
+
+pub fn quantum_tenant_leave() -> Result<()> {
+    meter()?;
+    TENANT.with(|t| {
+        TENANTS.with(|map| {
+            SIM.with(|sim| {
+                let mut map = map.borrow_mut();
+                let mut cur = sim.borrow_mut();
+                if let Some(prev) = t.borrow_mut().take() {
+                    map.insert(prev, cur.clone());
+                }
+                *cur = map.remove("_default").unwrap_or_else(Sim::new);
+            });
+        });
+    });
+    Ok(())
 }
 
 /// Explicit Lyn builtin — same as host reset of the quantum world.
@@ -995,6 +1050,91 @@ pub fn quantum_basis_native() -> String {
         .into()
 }
 
+pub fn quantum_break_measure(on: i64) -> Result<()> {
+    meter()?;
+    SIM.with(|s| s.borrow_mut().break_on_measure = on != 0);
+    Ok(())
+}
+
+/// Soft reset one qubit to |0⟩ (measure + conditional X) — mid-circuit deepen.
+pub fn quantum_reset_qubit(q: i64) -> Result<()> {
+    meter()?;
+    let q = handle(q)?;
+    SIM.with(|s| {
+        let mut sim = s.borrow_mut();
+        let prev = sim.break_on_measure;
+        sim.break_on_measure = false;
+        let bit = sim.measure(q);
+        sim.break_on_measure = prev;
+        let bit = bit?;
+        if bit == 1 {
+            sim.x(q)?;
+        }
+        sim.record(format!("reset q[{q}]"));
+        Ok(())
+    })
+}
+
+/// Surface-code interface sketch (no decoder).
+pub fn surface_code_stub(distance: i64) -> String {
+    let d = distance.max(3);
+    format!(
+        "{{\"kind\":\"surface_code\",\"distance\":{d},\"data_qubits\":{},\"ancilla_est\":{},\"decoder\":\"none\",\"note\":\"interface only — no full decode\"}}",
+        d * d,
+        d * d - 1
+    )
+}
+
+/// Shor [[9,1,3]] sketch metadata (run under raised cap).
+pub fn shor9_stub() -> String {
+    r#"{"kind":"shor9","n_qubits":9,"code":"[[9,1,3]]","needs":"LYN_QUANTUM_MAX_QUBITS=16","note":"educational sketch — see corpus/quantum_shor9.lyn"}"#
+        .into()
+}
+
+/// Export Circ as Qiskit-shaped QuantumCircuit JSON (not a live Qiskit object).
+pub fn quantum_qiskit_json() -> String {
+    SIM.with(|s| {
+        let sim = s.borrow();
+        let mut gates = Vec::new();
+        for op in &sim.circ {
+            if op.starts_with("qreg") {
+                continue;
+            }
+            gates.push(format!("{{\"name\":{},\"raw\":{}}}", serde_json_str(op), serde_json_str(op)));
+        }
+        format!(
+            "{{\"schema\":\"qiskit.circuit.stub\",\"num_qubits\":{},\"gates\":[{}],\"note\":\"JSON export — load via py_call/Qiskit separately\"}}",
+            sim.n,
+            gates.join(",")
+        )
+    })
+}
+
+/// SVG amplitude bar chart (educational visualizer).
+pub fn quantum_svg() -> String {
+    SIM.with(|s| {
+        let sim = s.borrow();
+        let mut bars = String::new();
+        let w = 24;
+        let h = 80;
+        for (i, a) in sim.amps.iter().enumerate() {
+            let p = a.norm2().clamp(0.0, 1.0);
+            let bh = ((p * (h as f64)) as i64).max(1);
+            let x = 10 + i as i64 * (w + 4);
+            let y = 10 + h - bh;
+            bars.push_str(&format!(
+                "<rect x=\"{x}\" y=\"{y}\" width=\"{w}\" height=\"{bh}\" fill=\"#3b82f6\"/>"
+            ));
+        }
+        let width = 20 + sim.amps.len() as i64 * (w + 4);
+        format!(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width}\" height=\"{}\"><text x=\"8\" y=\"12\" font-size=\"10\">amps n={}</text>{bars}</svg>",
+            h + 24,
+            sim.n
+        )
+    })
+}
+
 pub fn depolarize(q: i64, p: f64) -> Result<()> {
     meter()?;
     let q = handle(q)?;
@@ -1327,5 +1467,32 @@ mod tests {
         quantum_noisy(1, 0.05).unwrap();
         assert!(quantum_fidelity() < 1.0);
         quantum_noisy(0, 0.0).unwrap();
+    }
+
+    #[test]
+    fn property_xx_hh_identity() {
+        reset();
+        let q = qalloc().unwrap();
+        x(q).unwrap();
+        x(q).unwrap();
+        assert_eq!(measure(q).unwrap(), 0);
+        reset();
+        let q = qalloc().unwrap();
+        h(q).unwrap();
+        h(q).unwrap();
+        assert_eq!(measure(q).unwrap(), 0);
+    }
+
+    #[test]
+    fn tenant_isolation() {
+        reset();
+        let q = qalloc().unwrap();
+        x(q).unwrap();
+        quantum_tenant_enter("A").unwrap();
+        assert_eq!(qubit_count(), 0);
+        let _ = qalloc().unwrap();
+        quantum_tenant_enter("B").unwrap();
+        assert_eq!(qubit_count(), 0);
+        quantum_tenant_leave().unwrap();
     }
 }

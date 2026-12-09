@@ -81,6 +81,8 @@ impl Error {
                     "E545"
                 } else if message.contains("E546") {
                     "E546"
+                } else if message.contains("E547") {
+                    "E547"
                 } else if message.contains("nested SpawnFn") || message.contains("nested spawn") {
                     "E501"
                 } else if message.contains("task") || message.contains("Task") {
@@ -188,6 +190,9 @@ impl Error {
             }
             Error::Runtime { message } if message.contains("E546") => {
                 Some("use a live qubit id from qalloc; cnot/cx/cz need distinct control≠target".into())
+            }
+            Error::Runtime { message } if message.contains("E547") => {
+                Some("clear `quantum_break_measure(0)` or continue without breakpoint".into())
             }
             Error::Check { .. } => {
                 Some("see diagnose `message`; fix types / names / effects".into())
