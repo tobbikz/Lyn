@@ -896,8 +896,103 @@ pub fn doctor_json() -> String {
     let max = configured_max_qubits();
     let large = allow_large();
     format!(
-        "{{\"ok\":true,\"backend\":\"sim\",\"max_qubits\":{max},\"allow_large\":{large},\"kits\":[\"qpu_submit\",\"vendor_sim\",\"ibm_quantum\",\"aws_braket\",\"azure_quantum\"],\"noise\":[\"depolarize\",\"amplitude_damp\",\"phase_damp\",\"spam\",\"t1t2\"],\"native\":\"eval-bridge\",\"qpu_hardware\":false}}"
+        "{{\"ok\":true,\"backend\":\"sim\",\"max_qubits\":{max},\"allow_large\":{large},\"kits\":[\"qpu_submit\",\"vendor_sim\",\"ibm_quantum\",\"aws_braket\",\"azure_quantum\",\"vqe_qaoa\"],\"noise\":[\"depolarize\",\"amplitude_damp\",\"phase_damp\",\"spam\",\"t1t2\"],\"native\":\"eval-bridge\",\"qpu_hardware\":false}}"
     )
+}
+
+/// REPL / helper cheatsheet JSON for `lyn quantum helpers`.
+pub fn helpers_json() -> String {
+    r#"{"repl":["quantum_reset()","q:=qalloc()","h(q)","cx(a,b)","measure(q)","quantum_dump()","lyn quantum status|doctor|helpers"],"notes":"TLS heap sim; effect /quantum required"}"#
+        .into()
+}
+
+/// Parallel schedule hint: greedy pack non-overlapping ops into layers.
+pub fn quantum_schedule() -> String {
+    SIM.with(|s| {
+        let sim = s.borrow();
+        let mut layers: Vec<Vec<u8>> = Vec::new();
+        for op in &sim.circ {
+            if op.starts_with("qreg") {
+                continue;
+            }
+            let qs = parse_qubits_in_op(op);
+            if qs.is_empty() {
+                layers.push(Vec::new());
+                continue;
+            }
+            let mut placed = false;
+            for layer in &mut layers {
+                if qs.iter().all(|q| !layer.contains(q)) {
+                    layer.extend(qs.iter().copied());
+                    placed = true;
+                    break;
+                }
+            }
+            if !placed {
+                layers.push(qs);
+            }
+        }
+        let parallel = layers.len() as i64;
+        format!(
+            "{{\"sequential_depth\":{},\"parallel_layers_est\":{},\"hint\":\"greedy non-overlap packing\"}}",
+            sim.depth, parallel
+        )
+    })
+}
+
+fn parse_qubits_in_op(op: &str) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut rest = op;
+    while let Some(i) = rest.find("q[") {
+        rest = &rest[i + 2..];
+        if let Some(end) = rest.find(']') {
+            if let Ok(q) = rest[..end].parse::<u8>() {
+                out.push(q);
+            }
+            rest = &rest[end + 1..];
+        } else {
+            break;
+        }
+    }
+    out
+}
+
+/// Commutation peephole: swap adjacent commuting 1q on different qubits (bubble sort pass).
+pub fn quantum_commute_optimize() -> Result<i64> {
+    meter()?;
+    Ok(SIM.with(|s| {
+        let mut sim = s.borrow_mut();
+        let mut swaps = 0i64;
+        let n = sim.circ.len();
+        if n < 2 {
+            return 0;
+        }
+        for i in 0..n.saturating_sub(1) {
+            let a = sim.circ[i].clone();
+            let b = sim.circ[i + 1].clone();
+            if a.starts_with("qreg") || b.starts_with("qreg") {
+                continue;
+            }
+            let qa = parse_qubits_in_op(&a);
+            let qb = parse_qubits_in_op(&b);
+            let disjoint = !qa.is_empty()
+                && !qb.is_empty()
+                && qa.iter().all(|x| !qb.contains(x));
+            let both_1q = qa.len() == 1 && qb.len() == 1;
+            // Prefer moving single-qubit gates earlier past disjoint neighbors
+            if disjoint && both_1q && b < a {
+                sim.circ.swap(i, i + 1);
+                swaps += 1;
+            }
+        }
+        swaps
+    }))
+}
+
+/// Basis translation stub: describe cx+u3 native set mapping.
+pub fn quantum_basis_native() -> String {
+    r#"{"native_set":["u3","cx"],"map":{"h":"u3(pi/2,0,pi)","x":"u3(pi,0,pi)","y":"u3(pi,pi/2,pi/2)","z":"u3(0,0,pi)","s":"u3(0,0,pi/2)","t":"u3(0,0,pi/4)","cx":"cx"},"note":"inventory #77 stub — emit via quantum_qasm + rewrite later"}"#
+        .into()
 }
 
 pub fn depolarize(q: i64, p: f64) -> Result<()> {

@@ -208,6 +208,21 @@ fn dispatch(name: &str, args: &[Value], _out: &mut dyn Write) -> Result<Value> {
             Ok(Value::Str(crate::quantum::quantum_job_status(id)))
         }
         "quantum_job_replay" => Ok(Value::Str(crate::quantum::quantum_job_replay()?)),
+        "quantum_schedule" => Ok(Value::Str(crate::quantum::quantum_schedule())),
+        "quantum_commute_optimize" => {
+            Ok(Value::Int(crate::quantum::quantum_commute_optimize()?))
+        }
+        "quantum_basis_native" => Ok(Value::Str(crate::quantum::quantum_basis_native())),
+        "vqe_qaoa" => {
+            let owned = match args.first() {
+                Some(Value::Str(s)) => s.clone(),
+                _ => "{}".into(),
+            };
+            Ok(wrap_tainted(format!(
+                "{{\"ok\":false,\"kit\":\"vqe_qaoa\",\"payload_len\":{},\"hint\":\"polyglot first — py_call Qiskit/Pennylane; TAINTED stub\"}}",
+                owned.len()
+            )))
+        }
         other => Err(Error::Runtime {
             message: format!("quantum kit: unknown `{other}`"),
         }),
@@ -377,6 +392,30 @@ pub fn register_quantum_kits() -> Result<()> {
             name: "quantum_job_replay",
             params: &[],
             ret: Type::Str,
+            effects: &[Effect::Quantum],
+        },
+        Builtin {
+            name: "quantum_schedule",
+            params: &[],
+            ret: Type::Str,
+            effects: &[Effect::Quantum],
+        },
+        Builtin {
+            name: "quantum_commute_optimize",
+            params: &[],
+            ret: Type::Int,
+            effects: &[Effect::Quantum],
+        },
+        Builtin {
+            name: "quantum_basis_native",
+            params: &[],
+            ret: Type::Str,
+            effects: &[Effect::Quantum],
+        },
+        Builtin {
+            name: "vqe_qaoa",
+            params: &[Type::Str],
+            ret: tainted_ret(),
             effects: &[Effect::Quantum],
         },
     ];
