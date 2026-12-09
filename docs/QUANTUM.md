@@ -28,7 +28,9 @@ Kits: `qpu_submit` / `vendor_sim` / `ibm_quantum` / `aws_braket` / `azure_quantu
 
 Noise / Circ / QASM: `quantum_noisy` · `depolarize` / `amplitude_damp` / `phase_damp` · `quantum_spam` · `quantum_t1_t2` / `quantum_idle` · `quantum_circ` · `quantum_qasm` / `quantum_qasm_ingest` · `quantum_width`.
 
-Topology / jobs: `quantum_coupling` · `quantum_route` · `quantum_optimize` · `syndrome_zz` · `quantum_cost` · `quantum_job_*` · `lyn quantum doctor`.
+Topology / jobs: `quantum_coupling` · `quantum_route` · `quantum_optimize` · `syndrome_zz` · `quantum_cost` · `quantum_job_*` · `lyn quantum doctor|helpers`.
+
+Compile hints: `quantum_schedule` · `quantum_commute_optimize` · `quantum_basis_native` · `vqe_qaoa` (TAINTED). Golden pack: `pack/quantum-golden.json`. Security: [SECURITY_QUANTUM.md](SECURITY_QUANTUM.md).
 
 Errors: **E545** cap/memory/shots · **E546** bad id/args · **E505** quota on quantum ops.
 
