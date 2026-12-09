@@ -1,7 +1,7 @@
 # Quantum roadmap — normal compute → quantum-safe security
 
 **Bar:** WIP=1 vertical slices. Status only `live`/`planned` with evidence ([FEATURES.md](FEATURES.md) · [AGENTS.md](../AGENTS.md)).  
-**Today:** CPU state-vector sim ≤3 qubits · `qalloc`/`h`/`x`/`measure` · effect `quantum` · [QUANTUM.md](QUANTUM.md) (stale CLI note → [#44](https://github.com/tobbikz/Lyn/issues/44)).  
+**Today:** CPU state-vector sim ≤3 qubits · `qalloc`/`h`/`x`/`measure` · effect `quantum` · [QUANTUM.md](QUANTUM.md) (Q0 docs closed 2026-12-09).  
 **Not today:** real QPU in CI, “Lyn makes tokens/s faster,” claiming post-quantum crypto before kits exist.
 
 ```
@@ -33,7 +33,7 @@ See tables below for per-item links.
 
 | Slice | Name | Done when |
 |-------|------|-----------|
-| **Q0** | Doc/backend honesty | `#44` closed; QUANTUM.md matches eval/vm/native |
+| **Q0** | Doc/backend honesty | **done** `#44`/`#59`/`#76` — QUANTUM.md matches eval/vm/native (2026-12-09) |
 | **Q1** | Gate set + cap | `z`, `cnot`, phase/`rz`; cap >3 with E### + `@fuel`/quota guard |
 | **Q2** | Measure modes | deterministic (tests) + stochastic (seeded); golden corpus |
 | **Q3** | Agent surface | `lyn quantum` status/dump; diagnose E### on cap/illegal qubit |
@@ -386,4 +386,4 @@ Status key: **now** = shipped skeleton · **A** = Phase A · **B** = Phase B · 
 - Trust today: F-TR-01…05 · Epistemic: [EPISTEMIC.md](EPISTEMIC.md)  
 - Issue seed: [#44](https://github.com/tobbikz/Lyn/issues/44)  
 
-**Next action:** start **Q0** (doc honesty) then **Q1** (cnot + z) as the first engineering slices.
+**Next action:** **Q1** (cnot + z + cap E###) — Q0 closed 2026-12-09.
