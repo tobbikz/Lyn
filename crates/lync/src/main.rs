@@ -1214,6 +1214,16 @@ fn main() -> ExitCode {
             };
             match lyn::format_source_with(&source, style) {
                 Ok(formatted) => {
+                    // #451: the formatter is AST-based; `//` comments are
+                    // dropped at lex time and cannot be re-emitted. Warn
+                    // instead of silently eating documentation.
+                    let dropped = lyn::count_comments(&source);
+                    if dropped > 0 {
+                        eprintln!(
+                            "warning: {dropped} comment{} dropped by --fmt (dense formatter is AST-based; comments are not preserved)",
+                            if dropped == 1 { "" } else { "s" }
+                        );
+                    }
                     print!("{formatted}");
                     ExitCode::SUCCESS
                 }

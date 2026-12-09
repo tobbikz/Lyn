@@ -27,6 +27,8 @@ pub enum Op {
     Sub,
     Mul,
     Div,
+    /// Integer/float remainder `a % b` (#25).
+    Rem,
     Eq,
     Ne,
     Lt,
@@ -186,6 +188,7 @@ pub enum Op {
     AuditRoot,
     AuditLen,
     AuditVerify,
+    AuditReload,
     CapBlockEnter,
     CapBlockLeave,
     StateCheckpoint,
@@ -475,7 +478,7 @@ pub fn execute_with_hook(
                 }
                 frame.locals[slot] = v;
             }
-            Op::Add | Op::Sub | Op::Mul | Op::Div => {
+            Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Rem => {
                 let r = pop(&mut stack)?;
                 let l = pop(&mut stack)?;
                 stack.push(arith(&op, l, r)?);
@@ -1688,6 +1691,7 @@ pub fn execute_with_hook(
             Op::AuditRoot => stack.push(Value::Str(crate::audit::root())),
             Op::AuditLen => stack.push(Value::Int(crate::audit::len())),
             Op::AuditVerify => stack.push(Value::Bool(crate::audit::verify())),
+            Op::AuditReload => stack.push(Value::Bool(crate::audit::reload())),
             Op::CapBlockEnter => {
                 let a = pop(&mut stack)?;
                 let fns: HashMap<&str, &FnItem> = HashMap::new();
@@ -2507,7 +2511,7 @@ pub fn execute_with_hook(
                     }
                 }
             }
-            Op::ChanNew => stack.push(Value::Chan(crate::channel::chan_new())),
+            Op::ChanNew => stack.push(Value::Chan(crate::channel::chan_new()?)),
             Op::ChanSend => {
                 let v = pop(&mut stack)?;
                 let Value::Chan(id) = pop(&mut stack)? else {
@@ -2931,7 +2935,7 @@ fn run_chunk_with_locals(
                 locals[i as usize] = v;
                 stack.push(Value::Unit);
             }
-            Op::Add | Op::Sub | Op::Mul | Op::Div => {
+            Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Rem => {
                 let r = pop(&mut stack)?;
                 let l = pop(&mut stack)?;
                 stack.push(arith(&op, l, r)?);
@@ -3200,6 +3204,7 @@ fn run_chunk_with_locals(
             | Op::AuditRoot
             | Op::AuditLen
             | Op::AuditVerify
+            | Op::AuditReload
             | Op::CapBlockEnter
             | Op::CapBlockLeave
             | Op::StateCheckpoint
@@ -3647,6 +3652,14 @@ fn arith(op: &Op, left: Value, right: Value) -> Result<Value> {
                 }
                 a / b
             }
+            Op::Rem => {
+                if *b == 0 {
+                    return Err(Error::Runtime {
+                        message: "modulo by zero".into(),
+                    });
+                }
+                a % b
+            }
             _ => unreachable!(),
         })),
         (Value::Float(_), Value::Float(_))
@@ -3669,6 +3682,14 @@ fn arith(op: &Op, left: Value, right: Value) -> Result<Value> {
                         });
                     }
                     a / b
+                }
+                Op::Rem => {
+                    if b == 0.0 {
+                        return Err(Error::Runtime {
+                            message: "modulo by zero".into(),
+                        });
+                    }
+                    a % b
                 }
                 _ => unreachable!(),
             }))

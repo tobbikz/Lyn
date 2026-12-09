@@ -10,7 +10,7 @@ use crate::ast::{Effect, EpistemicTag, Type};
 use crate::boundary;
 use crate::error::{Error, Result};
 use crate::eval::Value;
-use crate::ffi_sandbox::run_capped;
+use crate::ffi_sandbox::{run_capped, run_capped_env};
 use crate::host_kits::{register_kit, HostHandler};
 use crate::stdlib::Builtin;
 
@@ -38,6 +38,22 @@ fn temp_payload(prefix: &str, body: &str) -> Result<PathBuf> {
 
 fn path_lit(path: &std::path::Path) -> String {
     path.to_string_lossy().replace('\\', "\\\\").replace('\'', "\\'")
+}
+
+/// #406: walk cwd→parents for `.lyn-vendor/<rel>` (cargo test cwd ≠ repo
+/// root; same pattern as `browser_eval`). Returns the existing vendor dir.
+fn vendor_dir(rel: &str) -> Option<PathBuf> {
+    let mut cur = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    for _ in 0..8 {
+        let cand = cur.join(".lyn-vendor").join(rel);
+        if cand.is_dir() {
+            return Some(cand);
+        }
+        if !cur.pop() {
+            break;
+        }
+    }
+    None
 }
 
 /// `py_call(module, attr, args_json)` → TAINTED JSON string from real CPython.
@@ -79,7 +95,18 @@ fn py_call(_name: &str, args: &[Value], _out: &mut dyn Write) -> Result<Value> {
          r=fn(*spec.get('args',[]))\n\
          print(json.dumps(r),end='')"
     );
-    let raw = run_capped("python3", &["-c", &py], 8000);
+    // #406: make `pkg add pip:X` packages importable without manual env.
+    let mut env: Vec<(&str, String)> = Vec::new();
+    if let Some(v) = vendor_dir("pip") {
+        let cur = std::env::var("PYTHONPATH").unwrap_or_default();
+        let joined = if cur.is_empty() {
+            v.to_string_lossy().into_owned()
+        } else {
+            format!("{}:{cur}", v.display())
+        };
+        env.push(("PYTHONPATH", joined));
+    }
+    let raw = run_capped_env("python3", &["-c", &py], 8000, &env);
     let _ = std::fs::remove_file(&path);
     Ok(boundary::foreign(Value::Str(raw?)))
 }
@@ -105,7 +132,21 @@ fn js_eval(_name: &str, args: &[Value], _out: &mut dyn Write) -> Result<Value> {
          const r=(new Function('return ('+spec.expr+')'))();\n\
          process.stdout.write(JSON.stringify(r));"
     );
-    let raw = run_capped("node", &["-e", &js], 8000);
+    // #406: make `pkg add npm:X` packages require-able without manual env.
+    let mut env: Vec<(&str, String)> = Vec::new();
+    if let Some(v) = vendor_dir("npm") {
+        let mods = v.join("node_modules");
+        if mods.is_dir() {
+            let cur = std::env::var("NODE_PATH").unwrap_or_default();
+            let joined = if cur.is_empty() {
+                mods.to_string_lossy().into_owned()
+            } else {
+                format!("{}:{cur}", mods.display())
+            };
+            env.push(("NODE_PATH", joined));
+        }
+    }
+    let raw = run_capped_env("node", &["-e", &js], 8000, &env);
     let _ = std::fs::remove_file(&path);
     Ok(boundary::foreign(Value::Str(raw?)))
 }

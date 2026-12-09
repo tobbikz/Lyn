@@ -276,12 +276,16 @@ pub enum BinOp {
     Sub,
     Mul,
     Div,
+    /// Integer modulo `a % b` (#25).
+    Rem,
     Eq,
     Ne,
     Lt,
     Le,
     Gt,
     Ge,
+    /// Short-circuit logical and `a && b` (#25).
+    And,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -344,6 +348,12 @@ pub enum Expr {
     },
     /// `expr?` — unwrap `Ok` or early-return `Err` (fn must return Result).
     Try { inner: Box<Expr> },
+    /// Conditional expression `?cond{a}:{b}` (#407) — arms are single expressions.
+    If {
+        cond: Box<Expr>,
+        then: Box<Expr>,
+        else_: Box<Expr>,
+    },
     /// F-NS-01 — `@mem:hexhash` content-addressed ref literal.
     MemLit { hash: String },
     Binary {

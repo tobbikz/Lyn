@@ -740,6 +740,18 @@ impl<'a> Parser<'a> {
             TokenKind::Match | TokenKind::Hash => self.parse_match(),
             TokenKind::Caret => {
                 self.bump();
+                // `^#p{...}` / `^match ...` (#24): a dense match right after
+                // `^` is the returned value — wrap it as the else-arm of an
+                // `if false` so the tail-value propagation of Stmt::If +
+                // eval_block's last-value rule applies verbatim.
+                if matches!(self.current().kind, TokenKind::Match | TokenKind::Hash) {
+                    let m = self.parse_match()?;
+                    return Ok(Stmt::If {
+                        cond: Expr::Bool { value: false },
+                        then_body: Vec::new(),
+                        else_body: vec![m],
+                    });
+                }
                 let value = self.parse_expr()?;
                 Ok(Stmt::Return { value })
             }
@@ -933,7 +945,49 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_expr(&mut self) -> Result<Expr> {
-        self.parse_equality()
+        // `?cond{a}:{b}` in expression position is a ternary (#407).
+        if self.looks_like_dense_if() {
+            return self.parse_ternary();
+        }
+        self.parse_and()
+    }
+
+    /// Ternary conditional expression `?cond{a}:{b}` (#407). Arms are single
+    /// expressions; statement-position dense-if (`?c{ stmts }:{ stmts }`) is
+    /// still parsed by `parse_stmt`/`parse_if` before expressions are tried.
+    fn parse_ternary(&mut self) -> Result<Expr> {
+        self.bump(); // `?`
+        let cond = self.parse_expr()?;
+        self.expect(TokenKind::LBrace)?;
+        let then = self.parse_expr()?;
+        self.expect(TokenKind::RBrace)?;
+        self.expect(TokenKind::Colon)?;
+        self.expect(TokenKind::LBrace)?;
+        let else_ = self.parse_expr()?;
+        self.expect(TokenKind::RBrace)?;
+        Ok(Expr::If {
+            cond: Box::new(cond),
+            then: Box::new(then),
+            else_: Box::new(else_),
+        })
+    }
+
+    /// `&&` level (#25) — lower precedence than `==`; short-circuit in eval.
+    fn parse_and(&mut self) -> Result<Expr> {
+        let mut left = self.parse_equality()?;
+        loop {
+            if !matches!(self.current().kind, TokenKind::AmpAmp) {
+                break;
+            }
+            self.bump();
+            let right = self.parse_equality()?;
+            left = Expr::Binary {
+                op: BinOp::And,
+                left: Box::new(left),
+                right: Box::new(right),
+            };
+        }
+        Ok(left)
     }
 
     fn parse_equality(&mut self) -> Result<Expr> {
@@ -1001,6 +1055,10 @@ impl<'a> Parser<'a> {
             let op = match self.current().kind {
                 TokenKind::Star => BinOp::Mul,
                 TokenKind::Slash => BinOp::Div,
+                // #25 disambiguation: `%n~xs{…}` starts a dense for
+                // statement — never swallow it as modulo when an expression
+                // just ended (dense syntax has no statement separators).
+                TokenKind::Percent if !self.dense_for_ahead() => BinOp::Rem,
                 _ => break,
             };
             self.bump();
@@ -1012,6 +1070,12 @@ impl<'a> Parser<'a> {
             };
         }
         Ok(left)
+    }
+
+    /// True when the current `Percent` token begins a dense for
+    /// (`%name~iter{…}`) instead of a modulo operator (#25).
+    fn dense_for_ahead(&self) -> bool {
+        matches!(self.peek(1), TokenKind::Ident(_)) && matches!(self.peek(2), TokenKind::Tilde)
     }
 
     fn parse_unary(&mut self) -> Result<Expr> {
@@ -1029,6 +1093,19 @@ impl<'a> Parser<'a> {
         if matches!(self.current().kind, TokenKind::Ident(ref s) if s == "spawn") {
             self.bump();
             return self.parse_spawn_or_call(true);
+        }
+        // Unary minus (#26): desugar `-x` to `0 - x` so the AST stays a
+        // plain binary expression — no backend (eval/VM/AOT/native/fmt)
+        // changes. Binds tighter than `*` `/` (this level is below
+        // parse_factor in the precedence chain).
+        if self.current().kind == TokenKind::Minus {
+            self.bump();
+            let inner = self.parse_unary()?;
+            return Ok(Expr::Binary {
+                op: BinOp::Sub,
+                left: Box::new(Expr::Int { value: 0 }),
+                right: Box::new(inner),
+            });
         }
         self.parse_postfix()
     }

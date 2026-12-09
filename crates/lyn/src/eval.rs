@@ -600,11 +600,31 @@ fn eval_expr(
         Expr::MemLit { hash } => Ok(Flow::Value(Value::MemRef {
             hash: hash.clone(),
         })),
+        Expr::If {
+            cond,
+            then,
+            else_,
+        } => {
+            let c = eval_expr(cond, env, fns, out)?.unwrap_value()?;
+            match c {
+                Value::Bool(true) => eval_expr(then, env, fns, out),
+                Value::Bool(false) => eval_expr(else_, env, fns, out),
+                _ => Err(Error::Runtime {
+                    message: "ternary condition not Bool".into(),
+                }),
+            }
+        }
         Expr::Binary { op, left, right } => {
             let l = match eval_expr(left, env, fns, out)? {
                 Flow::Return(r) => return Ok(Flow::Return(r)),
                 Flow::Value(v) => v,
             };
+            // `&&` short-circuit (#25): skip the right side when left is false.
+            if matches!(op, BinOp::And) {
+                if let Value::Bool(false) = l {
+                    return Ok(Flow::Value(Value::Bool(false)));
+                }
+            }
             let r = match eval_expr(right, env, fns, out)? {
                 Flow::Return(r) => return Ok(Flow::Return(r)),
                 Flow::Value(v) => v,
@@ -1279,6 +1299,10 @@ fn eval_call(
     }
     if callee == "audit_verify" {
         return Ok(Value::Bool(crate::audit::verify()));
+    }
+    if callee == "audit_reload" {
+        // #467: load the durable JSONL back into the session view.
+        return Ok(Value::Bool(crate::audit::reload()));
     }
     if callee == "cap_block_enter" {
         let Some(Value::Str(allowed)) = values.first() else {
@@ -2282,7 +2306,7 @@ fn eval_call(
         }
     }
     if callee == "chan_new" {
-        return Ok(Value::Chan(crate::channel::chan_new()));
+        return Ok(Value::Chan(crate::channel::chan_new()?));
     }
     if callee == "chan_send" {
         let (Some(Value::Chan(id)), Some(v)) = (values.first(), values.get(1)) else {
@@ -3554,6 +3578,41 @@ fn eval_binary(op: BinOp, left: Value, right: Value) -> Result<Value> {
                 }),
             }
         }
+        BinOp::Rem => match (&left, &right) {
+            (Value::Int(a), Value::Int(b)) => {
+                if *b == 0 {
+                    return Err(Error::Runtime {
+                        message: "modulo by zero".into(),
+                    });
+                }
+                Ok(Value::Int(a % b))
+            }
+            (Value::Float(_), Value::Float(_))
+            | (Value::Float(_), Value::Int(_))
+            | (Value::Int(_), Value::Float(_)) => {
+                let (a, b) = match (&left, &right) {
+                    (Value::Float(a), Value::Float(b)) => (*a, *b),
+                    (Value::Float(a), Value::Int(b)) => (*a, *b as f64),
+                    (Value::Int(a), Value::Float(b)) => (*a as f64, *b),
+                    _ => unreachable!(),
+                };
+                if b == 0.0 {
+                    return Err(Error::Runtime {
+                        message: "modulo by zero".into(),
+                    });
+                }
+                Ok(Value::Float(a % b))
+            }
+            _ => Err(Error::Runtime {
+                message: "%% expects Int/Float".into(),
+            }),
+        },
+        BinOp::And => match (&left, &right) {
+            (Value::Bool(a), Value::Bool(b)) => Ok(Value::Bool(*a && *b)),
+            _ => Err(Error::Runtime {
+                message: "&& expects Bool".into(),
+            }),
+        },
         BinOp::Eq => {
             if let (Some((lp, _)), Some((rp, _))) = (as_dual_parts(&left), as_dual_parts(&right)) {
                 if matches!(left, Value::Dual { .. }) || matches!(right, Value::Dual { .. }) {
@@ -3611,7 +3670,16 @@ fn json_to_value(v: &serde_json::Value) -> Value {
     match v {
         serde_json::Value::Null => Value::Unit,
         serde_json::Value::Bool(b) => Value::Bool(*b),
-        serde_json::Value::Number(n) => Value::Int(n.as_i64().unwrap_or(0)),
+        serde_json::Value::Number(n) => {
+            // #447: never silent-zero — ints that fit i64 stay exact,
+            // floats and out-of-range integers become Float (f64 precision
+            // loss is acceptable; corruption to 0 is not).
+            if let Some(i) = n.as_i64() {
+                Value::Int(i)
+            } else {
+                Value::Float(n.as_f64().unwrap_or(f64::NAN))
+            }
+        }
         serde_json::Value::String(s) => Value::Str(s.clone()),
         serde_json::Value::Array(xs) => {
             Value::List(xs.iter().map(json_to_value).collect())
@@ -3631,6 +3699,14 @@ fn value_to_json(v: &Value) -> Result<serde_json::Value> {
         Value::Unit => serde_json::Value::Null,
         Value::Bool(b) => serde_json::Value::Bool(*b),
         Value::Int(n) => serde_json::Value::Number((*n).into()),
+        Value::Float(f) => {
+            // #447: floats encode back to JSON; NaN/inf have no JSON form.
+            serde_json::Number::from_f64(*f)
+                .map(serde_json::Value::Number)
+                .ok_or_else(|| Error::Runtime {
+                    message: format!("json_stringify cannot encode float {f} (NaN/inf)"),
+                })?
+        }
         Value::Str(s) => serde_json::Value::String(s.clone()),
         Value::List(xs) => {
             let mut arr = Vec::new();
