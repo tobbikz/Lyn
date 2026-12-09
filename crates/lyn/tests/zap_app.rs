@@ -239,7 +239,7 @@ i datasources
   text:=sql_on.run("","SELECT this_is_not_a_valid_zzz FROM nowhere;",0)
   n:=result.store_query("smoke",text)
   print(str_concat("n=",str_int(n)))
-  print(str_concat("err=",result.query_error()))
+  print(str_concat("err=",result.dget("result.meta")))
 }
 "#,
         )

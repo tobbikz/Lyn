@@ -77,6 +77,8 @@ impl Error {
                     "E510"
                 } else if message.contains("E511") || message.contains("boundary schema") {
                     "E511"
+                } else if message.contains("E540") {
+                    "E540"
                 } else if message.contains("E545") {
                     "E545"
                 } else if message.contains("E546") {
@@ -105,6 +107,9 @@ impl Error {
         match self {
             Error::Check { message } if message.contains("needs effect") => {
                 Some("declare effects dense: `f main()>U/io,fs{…}` (alias `! io, fs`)".into())
+            }
+            Error::Check { message } if message.contains("duplicate binding") => {
+                Some("dense `:=` binds once — rebind with `name = value`, or pick a fresh name".into())
             }
             Error::Check { message } if message.contains("undefined function") => {
                 Some("check spelling, imports (`i math` → `math.fn`), or builtins".into())

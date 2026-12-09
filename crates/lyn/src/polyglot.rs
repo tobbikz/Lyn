@@ -122,9 +122,16 @@ fn sh_eval(_name: &str, args: &[Value], _out: &mut dyn Write) -> Result<Value> {
             message: "E541: sh_eval empty script".into(),
         });
     }
-    // Block obvious fork bombs / redirects to device files in this AC slice.
+    // Deny-list for destructive/system-level patterns (#456). This is NOT a
+    // sandbox — the ulimit prologue below is the real containment for renamed
+    // fork bombs and CPU hogs; the wall-clock cap stays in run_capped.
     let lower = script.to_ascii_lowercase();
-    for bad in [":()", "/dev/sd", "mkfs", "dd if="] {
+    for bad in [
+        ":()", "():{", ":|:", "|:&", "mkfs", "/dev/sd", "dd if=", "dd of=/dev",
+        "rm -rf /", "rm -rf --no-preserve-root", "> /dev/", ">& /dev/",
+        "shutdown", "reboot", "poweroff", "init 0",
+        "chmod -r 777 /", "chmod -r 000 /", "chown -r ", "kill -9 1", "killall", "pkill",
+    ] {
         if lower.contains(bad) {
             return Err(Error::Runtime {
                 message: format!("E541: sh_eval refused pattern `{bad}`"),
@@ -140,7 +147,13 @@ fn sh_eval(_name: &str, args: &[Value], _out: &mut dyn Write) -> Result<Value> {
             .map(|d| d.as_nanos())
             .unwrap_or(0)
     ));
-    std::fs::write(&path, script).map_err(|e| Error::Runtime {
+    // Containment prologue (#456): cap CPU time and process count so renamed
+    // fork bombs die instead of forking the box away; failures are tolerated
+    // (e.g. -u when the user already runs many processes) — wall cap still in run_capped.
+    let guarded = format!(
+        "ulimit -t 4 2>/dev/null || true\nulimit -u 512 2>/dev/null || true\n{script}"
+    );
+    std::fs::write(&path, guarded).map_err(|e| Error::Runtime {
         message: format!("E541: sh_eval write script: {e}"),
     })?;
     let raw = run_capped("bash", &[path.to_str().unwrap_or("/dev/null")], 5000);
@@ -945,7 +958,7 @@ pub fn kit_ecosystem_json() -> String {
         "frameworks": "af_dag_write / react_page_write / django_urls_write + py_call",
         "prefer": "docs/PREFER_LYN.md",
         "missing": "docs/POLYGLOT_GAPS.md",
-        "browser": "planned build-ourselves — docs/adr/0008-browser-eval.md"
+        "browser": "live — headless Firefox browser_eval (F-PL-05) — docs/adr/0008-browser-eval.md"
     }))
     .unwrap_or_else(|_| "{}".into())
 }

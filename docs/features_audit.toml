@@ -1108,3 +1108,53 @@ id = "F-ML-24"
 paths = ["crates/lyn/src/vendor.rs", "docs/VENDOR.md", "docs/ERRORS.md", "crates/lync/src/main.rs"]
 smoke = ["vendor-probe"]
 note = "Vulkan wgpu compute + cuda/metal/rocm probes"
+
+[[live]]
+id = "F-PL-00"
+paths = ["AGENTS.md", "docs/PREFER_LYN.md"]
+note = "Rust sealed for apps/agents"
+
+[[live]]
+id = "F-PL-01"
+paths = ["docs/POLYGLOT.md", "corpus/polyglot_py.lyn"]
+note = "Polyglot native: py_call any module.attr"
+
+[[live]]
+id = "F-WR-01"
+paths = ["docs/HARNESS.md", "crates/lyn/src/harness.rs"]
+note = "Wire as product (Zap peer + inbox)"
+
+[[live]]
+id = "F-PL-02"
+paths = ["docs/ECOSYSTEM_KITS.md", "crates/lyn/src/polyglot.rs"]
+note = "Ecosystem map: frameworks as kits"
+
+[[live]]
+id = "F-PL-03"
+paths = ["docs/POLYGLOT.md", "crates/lyn/src/polyglot.rs"]
+note = "JS/bash/html/css + lua/perl/deno"
+
+[[live]]
+id = "F-PL-04"
+paths = ["corpus/ml_polyglot.lyn"]
+note = "Real ML via polyglot (not tensor sims)"
+
+[[live]]
+id = "F-PL-05"
+paths = ["docs/adr/0008-browser-eval.md", "crates/lyn/src/polyglot.rs"]
+note = "Headless browser_eval (Firefox) — E2E verified 2026-12-09 QA round 3"
+
+[[live]]
+id = "F-PL-06"
+paths = ["corpus/airflow_dag.lyn"]
+note = "Framework DX (Airflow/React/Django emit)"
+
+[[live]]
+id = "F-PL-07"
+paths = ["crates/lyn/src/pkg.rs", "crates/lyn/src/cli_ux.rs"]
+note = "lyn pkg add capped pip/npm"
+
+[[live]]
+id = "F-PL-08"
+paths = ["crates/lyn/src/toolchain.rs"]
+note = "lyn make / lyn make install branded toolchain"
