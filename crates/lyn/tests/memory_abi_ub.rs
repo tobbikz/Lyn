@@ -151,7 +151,7 @@ fn main() -> Unit ! io {
         lyn::run_native_to_string(src),
     ] {
         let e = run.unwrap_err().to_string();
-        assert!(e.contains("integer overflow in division"), "{e}");
+        assert!(e.contains("E513"), "{e}");
     }
 }
 

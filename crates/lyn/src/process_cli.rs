@@ -290,25 +290,29 @@ pub fn register_os_kit() -> Result<()> {
             name: "env_get",
             params: &[Type::Str],
             ret: Type::Str,
+            // #45: env vars are not the filesystem — `/io` stays intentional
+            // (documented in the issue + CONTRACTS); file builtins below need `/fs`.
             effects: &[Effect::Io],
         },
+        // #45: file access requires the `/fs` capability (declare-to-pay,
+        // F-AG-05/F-AG-11). Programs that only declare `/io` now get E301.
         Builtin {
             name: "read_file_soft",
             params: &[Type::Str],
             ret: Type::Str,
-            effects: &[Effect::Io],
+            effects: &[Effect::Fs],
         },
         Builtin {
             name: "write_file_soft",
             params: &[Type::Str, Type::Str],
             ret: Type::Str,
-            effects: &[Effect::Io],
+            effects: &[Effect::Fs],
         },
         Builtin {
             name: "ensure_dir",
             params: &[Type::Str],
             ret: Type::Str,
-            effects: &[Effect::Io],
+            effects: &[Effect::Fs],
         },
     ];
     let handler: HostHandler = dispatch;

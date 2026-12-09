@@ -86,6 +86,7 @@ pub(crate) fn compile_fn(
         body_spans: &f.body_spans,
         current_offset: UNKNOWN_OFFSET,
         closures,
+        fuel_contract: f.contract.fuel.is_some(),
     };
 
     for p in &f.params {
@@ -294,6 +295,9 @@ struct FnCompiler<'a> {
     body_spans: &'a [usize],
     current_offset: u32,
     closures: &'a mut Vec<ClosureTmpl>,
+    /// #39: true when the function declares `@fuel` — statement boundaries
+    /// emit `Op::FuelBurn` so the VM enforces the budget like the interpreter.
+    fuel_contract: bool,
 }
 
 impl<'a> FnCompiler<'a> {
@@ -351,6 +355,13 @@ impl<'a> FnCompiler<'a> {
     }
 
     fn compile_stmt(&mut self, stmt: &Stmt, keep_value: bool) -> Result<()> {
+        // #39: one fuel burn per statement at EVERY block level (mirrors the
+        // interpreter's `burn_fuel("statement")` in each `eval_block` loop,
+        // including nested if/while bodies) so `--vm` enforces `@fuel` like
+        // tree-walk eval. Only functions declaring `@fuel` emit the op.
+        if self.fuel_contract {
+            self.emit(Op::FuelBurn);
+        }
         match stmt {
             Stmt::Let { name, value } => {
                 self.compile_expr(value)?;
