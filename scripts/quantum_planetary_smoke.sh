@@ -11,7 +11,7 @@ else
   echo "E: lyn binary missing" >&2
   exit 1
 fi
-for f in quantum quantum_gates quantum_golden quantum_q1b quantum_bell quantum_dj quantum_grover quantum_qft quantum_agent quantum_bitflip quantum_kits quantum_noise quantum_qasm quantum_cloud quantum_ops2 quantum_compile quantum_ir; do
+for f in quantum quantum_gates quantum_golden quantum_q1b quantum_bell quantum_dj quantum_grover quantum_qft quantum_agent quantum_bitflip quantum_kits quantum_noise quantum_qasm quantum_cloud quantum_ops2 quantum_compile quantum_ir quantum_batch3 quantum_shor9; do
   out=$("$LYN" "$ROOT/corpus/${f}.lyn")
   echo "$out" | grep -qi "${f} ok\|quantum ok"
   "$LYN" test "$ROOT/corpus/${f}.lyn" >/dev/null
@@ -28,6 +28,7 @@ done
 "$LYN" quantum helpers | grep -qi 'qalloc'
 "$LYN" test "$ROOT/corpus/quantum_coupling_bad.lyn" >/dev/null
 "$LYN" test "$ROOT/corpus/quantum_fuzz_bad.lyn" >/dev/null
+"$LYN" test "$ROOT/corpus/quantum_break_bad.lyn" >/dev/null
 "$LYN" layered-ir "$ROOT/corpus/quantum_ir.lyn" | grep -qi 'lyn.quantum'
 python3 - <<'PY'
 import json
