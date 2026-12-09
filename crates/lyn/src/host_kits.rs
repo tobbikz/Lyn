@@ -72,6 +72,26 @@ pub fn kit_builtins() -> Vec<Builtin> {
     KITS.with(|k| k.borrow().builtins.clone())
 }
 
+/// #30 — capture this thread's kit registry so the large-stack interpreter
+/// worker thread can replay it (kits are thread-local; execution moved off
+/// the caller thread to bound recursion depth — see `eval::run_module`).
+pub fn snapshot_kits() -> (Vec<Builtin>, HashMap<String, HostHandler>) {
+    KITS.with(|k| {
+        let g = k.borrow();
+        (g.builtins.clone(), g.handlers.clone())
+    })
+}
+
+/// #30 — install a snapshot captured from another thread (replaces the
+/// current thread's registry; subsequent `register_kit` calls win per name).
+pub fn restore_kits(builtins: Vec<Builtin>, handlers: HashMap<String, HostHandler>) {
+    KITS.with(|k| {
+        let mut g = k.borrow_mut();
+        g.builtins = builtins;
+        g.handlers = handlers;
+    });
+}
+
 pub fn has_kit_builtin(name: &str) -> bool {
     KITS.with(|k| k.borrow().builtins.iter().any(|b| b.name == name))
 }

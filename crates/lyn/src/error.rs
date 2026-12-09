@@ -85,6 +85,8 @@ impl Error {
                     "E546"
                 } else if message.contains("E547") {
                     "E547"
+                } else if message.contains("E513") || message.contains("integer overflow") {
+                    "E513"
                 } else if message.contains("nested SpawnFn") || message.contains("nested spawn") {
                     "E501"
                 } else if message.contains("task") || message.contains("Task") {

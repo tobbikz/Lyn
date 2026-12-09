@@ -1638,6 +1638,7 @@ fn run_tests(root: &std::path::Path, parity: bool) -> ExitCode {
 
     let mut failed = 0usize;
     let mut passed = 0usize;
+    let mut skipped = 0usize;
     for path in &files {
         let label = path.display().to_string();
         let source = match fs::read_to_string(path) {
@@ -1655,6 +1656,15 @@ fn run_tests(root: &std::path::Path, parity: bool) -> ExitCode {
             lyn::check_source(&source)
         };
         if let Err(e) = check {
+            // #34/#45: an expect-fail marker also covers CHECK-stage failures
+            // (e.g. E301 capability holes) — the file is a negative test.
+            if let Some(want) = expect_fail.as_deref() {
+                if e.to_diagnostic().code == want {
+                    println!("ok   {label}  (expect-fail {want} at check)");
+                    passed += 1;
+                    continue;
+                }
+            }
             println!("FAIL {label}  check: {e}");
             failed += 1;
             continue;
@@ -1686,6 +1696,13 @@ fn run_tests(root: &std::path::Path, parity: bool) -> ExitCode {
             continue;
         }
         if let Err(e) = eval_res {
+            // #34: library modules (no `main`) are check-only, never FAIL —
+            // the check above already type-checked them.
+            if e.to_string().contains("no `main` function") {
+                println!("skip {label}  (library module: no `main`; check-only)");
+                skipped += 1;
+                continue;
+            }
             println!("FAIL {label}  eval: {e}");
             failed += 1;
             continue;
@@ -1718,7 +1735,14 @@ fn run_tests(root: &std::path::Path, parity: bool) -> ExitCode {
     }
 
     lyn::host_kits::reset_kits();
-    println!("{passed} passed, {failed} failed ({})", root.display());
+    if skipped > 0 {
+        println!(
+            "{passed} passed, {failed} failed, {skipped} skipped (library modules, check-only) ({})",
+            root.display()
+        );
+    } else {
+        println!("{passed} passed, {failed} failed ({})", root.display());
+    }
     if failed == 0 {
         ExitCode::SUCCESS
     } else {

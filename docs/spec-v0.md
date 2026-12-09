@@ -49,6 +49,8 @@ Vacío: `([]: List[Int])`. `spawn foo()` es soft-keyword (permite `fn spawn_pane
 - `|params| expr` closures (v1; capturan env)
 - `expr?` unwrap `Result` o early-return `Err` (v1; fn ret `Result`)
 - aritmética: `+ - * /` (Int)
+- **Semántica de `Int` (#31)**: entero con signo de 64 bits (`i64`) y **checked** — `+ - * /` y `%` que excedan el rango lanzan el error runtime limpio `E513: integer overflow` (sin wrap silencioso); paridad en `--run`, `--vm` y `--native`. Wrap explícito opt-in: `wrapping_add` / `wrapping_sub` / `wrapping_mul` (`(Int, Int) -> Int`, puros). `Float` = `f64` (IEEE-754, sin error de overflow).
+- **Recursión (#30)**: el intérprete tree-walk guarda la profundidad con un tope por defecto de **1024** frames de usuario → `E506: recursion limit … exceeded` limpio (nunca un `stack overflow` nativo). Subí el tope por programa con `recursion_limit(n)`; la ejecución corre en un hilo con stack de 1 GiB (headroom práctico ~10k frames). `recursion_limit_get()` devuelve el límite efectivo; `recursion_limit_clear()` restaura el default.
 - comparación: `== != < <= > >=`
 
 ## Stdlib (builtins)

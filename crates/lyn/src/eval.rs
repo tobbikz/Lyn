@@ -172,7 +172,50 @@ impl std::fmt::Display for Value {
 }
 
 /// Run `main` in a checked module. Writes builtin `print` to `out`.
+/// #30 — run the interpreter on a large-stack thread so deep recursion (after
+/// the user raises `recursion_limit(n)`) does not abort the process with a raw
+/// stack overflow. The default 1024-frame guard (`quota.rs`) keeps ordinary
+/// runs a clean `E506`; this thread gives raised limits real headroom.
 pub fn run_module(module: &Module, out: &mut dyn Write) -> Result<Value> {
+    let module = module.clone();
+    // #30: kits are thread-local — carry the caller's registry to the worker.
+    let kits = crate::host_kits::snapshot_kits();
+    let spawned = std::thread::Builder::new()
+        // #30: 1 GiB virtual reservation (lazily committed) — a Lyn call
+        // costs several Rust frames, so ~10k+ deep recursion needs headroom.
+        .stack_size(1024 * 1024 * 1024)
+        .spawn(move || {
+            crate::host_kits::restore_kits(kits.0, kits.1);
+            let mut buf: Vec<u8> = Vec::new();
+            let r = run_module_inner(&module, &mut buf);
+            (r, buf)
+        });
+    let (r, buf) = match spawned {
+        Ok(handle) => match handle.join() {
+            Ok(pair) => pair,
+            Err(_) => {
+                return Err(Error::Runtime {
+                    message: "interpreter thread panicked (deep recursion? reduce depth or raise recursion_limit(n))".into(),
+                });
+            }
+        },
+        Err(_) => {
+            return Err(Error::Runtime {
+                message: "cannot spawn interpreter thread".into(),
+            });
+        }
+    };
+    out.write_all(&buf).ok();
+    r
+}
+
+fn run_module_inner(module: &Module, out: &mut dyn Write) -> Result<Value> {
+    // #30: host kits are thread-local and execution now happens on the
+    // large-stack worker thread — (re-)register the same surfaces the CLI
+    // registers (idempotent per thread).
+    crate::process_cli::ensure_os_kit();
+    let _ = crate::py_lib::register_py_lib_kit();
+    let _ = crate::port_kit::register_oracle_kit();
     crate::mem::reset();
     crate::intent_auction::reset();
     crate::quota::reset();
@@ -785,6 +828,23 @@ fn eval_expr(
             }),
         },
     }
+}
+
+/// #39 — VM contract bridge: evaluates a `@pre`/`@post` expression with the
+/// given bindings using the interpreter evaluator, so `--vm` enforces the
+/// exact same E503 semantics as tree-walk eval (parity by construction).
+pub fn eval_contract_expr(
+    expr: &Expr,
+    bindings: &HashMap<String, Value>,
+    fns_map: &HashMap<String, FnItem>,
+    out: &mut dyn Write,
+) -> Result<Value> {
+    let mut env = bindings.clone();
+    let fns: HashMap<&str, &FnItem> = fns_map
+        .iter()
+        .map(|(k, v)| (k.as_str(), v))
+        .collect();
+    eval_expr(expr, &mut env, &fns, out)?.unwrap_value()
 }
 
 pub fn eval_callable(
@@ -3527,10 +3587,18 @@ fn eval_binary(op: BinOp, left: Value, right: Value) -> Result<Value> {
             }
             match (&left, &right) {
                 (Value::Int(a), Value::Int(b)) => {
+                    // #31: checked i64 arithmetic — overflow is a clean E513,
+                    // never a silent two's-complement wrap (see `wrapping_*`).
                     let n = match op {
-                        BinOp::Add => a + b,
-                        BinOp::Sub => a - b,
-                        BinOp::Mul => a * b,
+                        BinOp::Add => a.checked_add(*b).ok_or_else(|| Error::Runtime {
+                            message: "E513: integer overflow in `add`".into(),
+                        })?,
+                        BinOp::Sub => a.checked_sub(*b).ok_or_else(|| Error::Runtime {
+                            message: "E513: integer overflow in `sub`".into(),
+                        })?,
+                        BinOp::Mul => a.checked_mul(*b).ok_or_else(|| Error::Runtime {
+                            message: "E513: integer overflow in `mul`".into(),
+                        })?,
                         BinOp::Div => {
                             if *b == 0 {
                                 return Err(Error::Runtime {
@@ -3539,7 +3607,7 @@ fn eval_binary(op: BinOp, left: Value, right: Value) -> Result<Value> {
                             }
                             if *a == i64::MIN && *b == -1 {
                                 return Err(Error::Runtime {
-                                    message: "integer overflow in division".into(),
+                                    message: "E513: integer overflow in `div`".into(),
                                 });
                             }
                             a / b
@@ -3583,6 +3651,11 @@ fn eval_binary(op: BinOp, left: Value, right: Value) -> Result<Value> {
                 if *b == 0 {
                     return Err(Error::Runtime {
                         message: "modulo by zero".into(),
+                    });
+                }
+                if *a == i64::MIN && *b == -1 {
+                    return Err(Error::Runtime {
+                        message: "E513: integer overflow in `rem`".into(),
                     });
                 }
                 Ok(Value::Int(a % b))

@@ -477,10 +477,56 @@ pub mod abi {
             0
         } else if a == i64::MIN && b == -1 {
             // Defined soft-fail — Rust/LLVM would overflow/abort on i64::MIN / -1.
-            set_err("integer overflow in division".into());
+            set_err("E513: integer overflow in `div`".into());
             0
         } else {
             a / b
+        }
+    }
+
+    /// #31 — checked i64 add: overflow is an E513 soft-fail (parity with the
+    /// tree-walk eval and VM, which raise E513 instead of wrapping).
+    #[unsafe(no_mangle)]
+    pub extern "C" fn lyn_int_add(a: i64, b: i64) -> i64 {
+        if stop_i64() {
+            return 0;
+        }
+        match a.checked_add(b) {
+            Some(n) => n,
+            None => {
+                set_err("E513: integer overflow in `add`".into());
+                0
+            }
+        }
+    }
+
+    /// #31 — checked i64 sub (see `lyn_int_add`).
+    #[unsafe(no_mangle)]
+    pub extern "C" fn lyn_int_sub(a: i64, b: i64) -> i64 {
+        if stop_i64() {
+            return 0;
+        }
+        match a.checked_sub(b) {
+            Some(n) => n,
+            None => {
+                set_err("E513: integer overflow in `sub`".into());
+                0
+            }
+        }
+    }
+
+    /// #31 — checked i64 mul (see `lyn_int_add`).
+    #[unsafe(no_mangle)]
+    pub extern "C" fn lyn_int_mul(a: i64, b: i64) -> i64 {
+        if stop_i64() {
+            return 0;
+        }
+        match a.checked_mul(b) {
+            Some(n) => n,
+            None => {
+                set_err("E513: integer overflow in `mul`".into());
+                0
+            }
         }
     }
     #[unsafe(no_mangle)]

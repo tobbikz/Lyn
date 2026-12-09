@@ -1,0 +1,8 @@
+// #31 — explicit opt-in wrap semantics: wrapping_add/sub/mul bypass the
+// checked E513 guard (two's-complement), eval and VM must agree.
+m wrapping_ok
+f main()>U/io{
+  print(str_int(wrapping_mul(4611686018427387904,4)))
+  print(str_int(wrapping_add(9223372036854775807,1)))
+  print(str_int(wrapping_sub(0,wrapping_add(9223372036854775807,1))))
+}

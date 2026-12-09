@@ -1,0 +1,6 @@
+// lyn-test: expect-fail E506
+// #30 — deep recursion must be a clean E506 (default 1024-frame guard),
+// never a raw native stack-overflow abort. down(5000) exceeds the guard.
+m deep_recursion_guard
+f down(n:I)>I{?n==0{^0}:{^down(n-1)}}
+f main()>U/io{print(str_int(down(5000)))}

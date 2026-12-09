@@ -7,10 +7,18 @@ use crate::error::{Error, Result};
 thread_local! {
     /// Remaining call budget (`None` = unlimited).
     static QUOTA: Cell<Option<i64>> = const { Cell::new(None) };
-    /// Max recursion depth (`None` = unlimited). Depth counts user frames.
+    /// Max recursion depth (`None` = the documented default, see
+    /// `DEFAULT_RECURSION_LIMIT`). Depth counts user frames.
     static RECURSION_LIMIT: Cell<Option<i64>> = const { Cell::new(None) };
     static RECURSION_DEPTH: Cell<i64> = const { Cell::new(0) };
 }
+
+/// #30 — default recursion depth guard for the tree-walk interpreter.
+/// Keeps deep recursion a clean `E506` instead of a raw native
+/// stack-overflow abort (~1500 interp frames fit the default 8 MB stack).
+/// Raise per program with `recursion_limit(n)`; the interpreter runs on a
+/// large-stack thread so raised limits have headroom.
+pub const DEFAULT_RECURSION_LIMIT: i64 = 1024;
 
 pub fn reset() {
     QUOTA.set(None);
@@ -71,18 +79,20 @@ pub fn recursion_depth() -> i64 {
 }
 
 pub fn recursion_limit_get() -> i64 {
-    RECURSION_LIMIT.get().unwrap_or(-1)
+    // #30: report the *effective* limit (the default guard when unset).
+    RECURSION_LIMIT.get().unwrap_or(DEFAULT_RECURSION_LIMIT)
 }
 
 /// Enter a user frame: bump depth, enforce limit, burn quota.
 pub fn enter(where_: &str) -> Result<()> {
     let d = RECURSION_DEPTH.get() + 1;
-    if let Some(lim) = RECURSION_LIMIT.get() {
-        if d > lim {
-            return Err(Error::Runtime {
-                message: format!("E506: recursion limit {lim} exceeded in {where_}"),
-            });
-        }
+    let lim = RECURSION_LIMIT.get().unwrap_or(DEFAULT_RECURSION_LIMIT);
+    if d > lim {
+        return Err(Error::Runtime {
+            message: format!(
+                "E506: recursion limit {lim} exceeded in {where_} (raise with recursion_limit(n))"
+            ),
+        });
     }
     RECURSION_DEPTH.set(d);
     crate::resource::compute_bump(1);
