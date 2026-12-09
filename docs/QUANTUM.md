@@ -2,7 +2,7 @@
 
 Lyn trata la cuántica como **efecto + backend**, no como razón para reescribir el toolchain.
 
-**Roadmap:** [QUANTUM_ROADMAP.md](QUANTUM_ROADMAP.md). FEATURES: **F-QU-01…F-QU-05**.
+**Roadmap:** [QUANTUM_ROADMAP.md](QUANTUM_ROADMAP.md). FEATURES: **F-QU-01…F-QU-08**.
 
 ## Estado actual
 
@@ -31,6 +31,8 @@ Noise / Circ / QASM: `quantum_noisy` · `depolarize` / `amplitude_damp` / `phase
 Topology / jobs: `quantum_coupling` · `quantum_route` · `quantum_optimize` · `syndrome_zz` · `quantum_cost` · `quantum_job_*` · `lyn quantum doctor|helpers`.
 
 Compile hints: `quantum_schedule` · `quantum_commute_optimize` · `quantum_basis_native` · `vqe_qaoa` (TAINTED). Golden pack: `pack/quantum-golden.json`. Security: [SECURITY_QUANTUM.md](SECURITY_QUANTUM.md).
+
+Batch3b sketches: `quantum_network_stub` · `photonic_kit` / `annealer_kit` (TAINTED) · `quantum_pulse` · `quantum_zne` / `quantum_pec` / `quantum_dd` · `quantum_volume` / `quantum_rb` · `process_tomography_stub`.
 
 Errors: **E545** cap/memory/shots · **E546** bad id/args · **E505** quota on quantum ops.
 
