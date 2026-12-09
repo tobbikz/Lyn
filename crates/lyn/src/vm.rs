@@ -217,11 +217,19 @@ pub enum Op {
     Z,
     SGate,
     TGate,
+    Rx,
+    Ry,
+    Rz,
     Cnot,
     Cz,
+    Swap,
+    Toffoli,
     QuantumReset,
     QuantumBarrier,
     Measure,
+    MeasureShots,
+    QuantumGateCount,
+    QuantumDepth,
     ReadFile,
     WriteFile,
     HttpGet,
@@ -1896,6 +1904,17 @@ pub fn execute_with_hook(
                 crate::quantum::t(q)?;
                 stack.push(Value::Unit);
             }
+            Op::Rx | Op::Ry | Op::Rz => {
+                let theta = expect_floatish(pop(&mut stack)?, "rx/ry/rz")?;
+                let q = expect_int(pop(&mut stack)?, "rx/ry/rz")?;
+                match op {
+                    Op::Rx => crate::quantum::rx(q, theta)?,
+                    Op::Ry => crate::quantum::ry(q, theta)?,
+                    Op::Rz => crate::quantum::rz(q, theta)?,
+                    _ => unreachable!(),
+                }
+                stack.push(Value::Unit);
+            }
             Op::Cnot => {
                 let t = expect_int(pop(&mut stack)?, "cnot")?;
                 let c = expect_int(pop(&mut stack)?, "cnot")?;
@@ -1908,8 +1927,21 @@ pub fn execute_with_hook(
                 crate::quantum::cz(c, t)?;
                 stack.push(Value::Unit);
             }
+            Op::Swap => {
+                let b = expect_int(pop(&mut stack)?, "swap")?;
+                let a = expect_int(pop(&mut stack)?, "swap")?;
+                crate::quantum::swap(a, b)?;
+                stack.push(Value::Unit);
+            }
+            Op::Toffoli => {
+                let t = expect_int(pop(&mut stack)?, "toffoli")?;
+                let c2 = expect_int(pop(&mut stack)?, "toffoli")?;
+                let c1 = expect_int(pop(&mut stack)?, "toffoli")?;
+                crate::quantum::toffoli(c1, c2, t)?;
+                stack.push(Value::Unit);
+            }
             Op::QuantumReset => {
-                crate::quantum::quantum_reset();
+                crate::quantum::quantum_reset()?;
                 stack.push(Value::Unit);
             }
             Op::QuantumBarrier => {
@@ -1919,6 +1951,18 @@ pub fn execute_with_hook(
             Op::Measure => {
                 let q = expect_int(pop(&mut stack)?, "measure")?;
                 stack.push(Value::Int(crate::quantum::measure(q)?));
+            }
+            Op::MeasureShots => {
+                let shots = expect_int(pop(&mut stack)?, "measure_shots")?;
+                let q = expect_int(pop(&mut stack)?, "measure_shots")?;
+                let bits = crate::quantum::measure_shots(q, shots)?;
+                stack.push(Value::List(bits.into_iter().map(Value::Int).collect()));
+            }
+            Op::QuantumGateCount => {
+                stack.push(Value::Int(crate::quantum::quantum_gate_count()));
+            }
+            Op::QuantumDepth => {
+                stack.push(Value::Int(crate::quantum::quantum_depth()));
             }
             Op::ReadFile => {
                 crate::sandbox::require("fs", "read_file")?;
@@ -3212,6 +3256,17 @@ fn run_chunk_with_locals(
                 crate::quantum::t(q)?;
                 stack.push(Value::Unit);
             }
+            Op::Rx | Op::Ry | Op::Rz => {
+                let theta = expect_floatish(pop(&mut stack)?, "rx/ry/rz")?;
+                let q = expect_int(pop(&mut stack)?, "rx/ry/rz")?;
+                match op {
+                    Op::Rx => crate::quantum::rx(q, theta)?,
+                    Op::Ry => crate::quantum::ry(q, theta)?,
+                    Op::Rz => crate::quantum::rz(q, theta)?,
+                    _ => unreachable!(),
+                }
+                stack.push(Value::Unit);
+            }
             Op::Cnot => {
                 let t = expect_int(pop(&mut stack)?, "cnot")?;
                 let c = expect_int(pop(&mut stack)?, "cnot")?;
@@ -3224,8 +3279,21 @@ fn run_chunk_with_locals(
                 crate::quantum::cz(c, t)?;
                 stack.push(Value::Unit);
             }
+            Op::Swap => {
+                let b = expect_int(pop(&mut stack)?, "swap")?;
+                let a = expect_int(pop(&mut stack)?, "swap")?;
+                crate::quantum::swap(a, b)?;
+                stack.push(Value::Unit);
+            }
+            Op::Toffoli => {
+                let t = expect_int(pop(&mut stack)?, "toffoli")?;
+                let c2 = expect_int(pop(&mut stack)?, "toffoli")?;
+                let c1 = expect_int(pop(&mut stack)?, "toffoli")?;
+                crate::quantum::toffoli(c1, c2, t)?;
+                stack.push(Value::Unit);
+            }
             Op::QuantumReset => {
-                crate::quantum::quantum_reset();
+                crate::quantum::quantum_reset()?;
                 stack.push(Value::Unit);
             }
             Op::QuantumBarrier => {
@@ -3235,6 +3303,18 @@ fn run_chunk_with_locals(
             Op::Measure => {
                 let q = expect_int(pop(&mut stack)?, "measure")?;
                 stack.push(Value::Int(crate::quantum::measure(q)?));
+            }
+            Op::MeasureShots => {
+                let shots = expect_int(pop(&mut stack)?, "measure_shots")?;
+                let q = expect_int(pop(&mut stack)?, "measure_shots")?;
+                let bits = crate::quantum::measure_shots(q, shots)?;
+                stack.push(Value::List(bits.into_iter().map(Value::Int).collect()));
+            }
+            Op::QuantumGateCount => {
+                stack.push(Value::Int(crate::quantum::quantum_gate_count()));
+            }
+            Op::QuantumDepth => {
+                stack.push(Value::Int(crate::quantum::quantum_depth()));
             }
             Op::ReadFile => {
                 crate::sandbox::require("fs", "read_file")?;
@@ -3470,6 +3550,16 @@ fn const_str(chunk: &Chunk, idx: u16) -> Result<String> {
         Some(Constant::Str(s)) => Ok(s.clone()),
         _ => Err(Error::Runtime {
             message: "expected string constant".into(),
+        }),
+    }
+}
+
+fn expect_floatish(v: Value, ctx: &str) -> Result<f64> {
+    match v {
+        Value::Float(f) => Ok(f),
+        Value::Int(n) => Ok(n as f64),
+        _ => Err(Error::Runtime {
+            message: format!("{ctx} expects Float"),
         }),
     }
 }

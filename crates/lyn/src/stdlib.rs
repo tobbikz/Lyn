@@ -120,6 +120,24 @@ fn core_builtins_vec() -> Vec<Builtin> {
             effects: &[Effect::Quantum],
         },
         Builtin {
+            name: "rx",
+            params: &[Type::Qubit, Type::Float],
+            ret: Type::Unit,
+            effects: &[Effect::Quantum],
+        },
+        Builtin {
+            name: "ry",
+            params: &[Type::Qubit, Type::Float],
+            ret: Type::Unit,
+            effects: &[Effect::Quantum],
+        },
+        Builtin {
+            name: "rz",
+            params: &[Type::Qubit, Type::Float],
+            ret: Type::Unit,
+            effects: &[Effect::Quantum],
+        },
+        Builtin {
             name: "cnot",
             params: &[Type::Qubit, Type::Qubit],
             ret: Type::Unit,
@@ -138,6 +156,24 @@ fn core_builtins_vec() -> Vec<Builtin> {
             effects: &[Effect::Quantum],
         },
         Builtin {
+            name: "swap",
+            params: &[Type::Qubit, Type::Qubit],
+            ret: Type::Unit,
+            effects: &[Effect::Quantum],
+        },
+        Builtin {
+            name: "toffoli",
+            params: &[Type::Qubit, Type::Qubit, Type::Qubit],
+            ret: Type::Unit,
+            effects: &[Effect::Quantum],
+        },
+        Builtin {
+            name: "ccx",
+            params: &[Type::Qubit, Type::Qubit, Type::Qubit],
+            ret: Type::Unit,
+            effects: &[Effect::Quantum],
+        },
+        Builtin {
             name: "quantum_reset",
             params: &[],
             ret: Type::Unit,
@@ -152,6 +188,29 @@ fn core_builtins_vec() -> Vec<Builtin> {
         Builtin {
             name: "measure",
             params: &[Type::Qubit],
+            ret: Type::Int,
+            effects: &[Effect::Quantum],
+        },
+        Builtin {
+            name: "measure_shots",
+            params: &[
+                Type::Qubit,
+                Type::Int,
+            ],
+            ret: Type::List {
+                elem: Box::new(Type::Int),
+            },
+            effects: &[Effect::Quantum],
+        },
+        Builtin {
+            name: "quantum_gate_count",
+            params: &[],
+            ret: Type::Int,
+            effects: &[Effect::Quantum],
+        },
+        Builtin {
+            name: "quantum_depth",
+            params: &[],
             ret: Type::Int,
             effects: &[Effect::Quantum],
         },
