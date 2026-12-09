@@ -327,6 +327,7 @@ pub fn ensure_os_kit() {
     let _ = crate::zap_compat::register_zap_compat_kit();
     let _ = crate::polyglot::register_polyglot_kit();
     let _ = crate::frameworks::register_frameworks_kit();
+    let _ = crate::quantum_kits::register_quantum_kits();
     crate::tui::ensure_results_bridge();
 }
 

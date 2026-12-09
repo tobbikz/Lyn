@@ -838,6 +838,36 @@ smoke = []
 note = "quantum domain planetary + Q1/Q1b gates/dogfood"
 
 [[live]]
+id = "F-QU-01"
+paths = ["crates/lyn/src/quantum.rs", "docs/QUANTUM.md", "corpus/quantum_gates.lyn"]
+smoke = []
+note = "CPU sim + gates + E545/E546"
+
+[[live]]
+id = "F-QU-02"
+paths = ["crates/lync/src/main.rs", "scripts/quantum_planetary_smoke.sh"]
+smoke = []
+note = "lyn quantum CLI status/dump/bloch"
+
+[[live]]
+id = "F-QU-03"
+paths = ["corpus/quantum_agent.lyn", "crates/lyn/src/quantum.rs"]
+smoke = []
+note = "measure_inferred + dump/bloch/fidelity"
+
+[[live]]
+id = "F-QU-04"
+paths = ["crates/lyn/src/quantum_kits.rs", "corpus/quantum_kits.lyn"]
+smoke = []
+note = "qpu_submit + vendor_sim TAINTED stubs"
+
+[[live]]
+id = "F-QU-05"
+paths = ["crates/lyn/src/grammar.rs", "crates/lyn/src/native.rs", "docs/QUANTUM.md"]
+smoke = []
+note = "gbnf-quantum + native eval-bridge notice"
+
+[[live]]
 id = "F-PL-31"
 paths = ["scripts/fleet_tls_smoke.sh", "docs/FLEET_MULTIHOST.md"]
 smoke = []

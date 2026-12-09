@@ -124,7 +124,12 @@ Bar honesty: [PREFER_LYN.md](PREFER_LYN.md). Rust stays sealed as `lync`/runtime
 | **F-PL-27** | Frameworks planetary smoke | `live` | `lyn frameworks` · `scripts/frameworks_planetary_smoke.sh` |
 | **F-PL-28** | Ollama real-LLM → llm-gate + planetary lite smoke | `live` | `scripts/llm_gate_ollama_smoke.sh` · `planetary_lite_smoke.sh` |
 | **F-PL-29** | Standard wire-kinds catalog | `live` | `pack/wire-kinds.json` · `scripts/wire_kinds_smoke.sh` |
-| **F-PL-30** | Quantum domain planetary smoke | `live` | `corpus/quantum*.lyn` (gates/golden/q1b/bell/dj/grover/qft/cap/quota) · `scripts/quantum_planetary_smoke.sh` |
+| **F-PL-30** | Quantum domain planetary smoke | `live` | `corpus/quantum*.lyn` · `scripts/quantum_planetary_smoke.sh` |
+| **F-QU-01** | CPU sim + gates + cap/E### | `live` | [QUANTUM.md](QUANTUM.md) · `crates/lyn/src/quantum.rs` |
+| **F-QU-02** | `lyn quantum` status/dump/bloch CLI | `live` | `lyn quantum status` · dump/bloch JSON |
+| **F-QU-03** | Measure epistemic + amp/Bloch introspect | `live` | `measure_inferred` · `quantum_dump`/`quantum_bloch` |
+| **F-QU-04** | QPU/vendor HostCall stubs (TAINTED) | `live` | `qpu_submit` · `vendor_sim` · `corpus/quantum_kits.lyn` |
+| **F-QU-05** | Quantum GBNF fragment + native bridge notice | `live` | `lyn --grammar gbnf-quantum` · `--native` eval-bridge for extended gates |
 | **F-PL-31** | TLS multi-host Lyn peer smoke | `live` | `scripts/fleet_tls_smoke.sh` · [FLEET_MULTIHOST.md](FLEET_MULTIHOST.md) |
 | **F-PL-32** | Wire turn metrics JSON | `live` | `scripts/wire_metrics_smoke.sh` · `pack/wire-metrics.json` |
 | **F-PL-33** | Org Lyn-first template (H12 scaffold) | `live` | `pack/org-lyn-first/` · [PLANETARY.md](PLANETARY.md) |
