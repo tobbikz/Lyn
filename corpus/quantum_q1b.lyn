@@ -1,0 +1,48 @@
+m quantum_q1b
+// rx/ry/rz + swap + toffoli + gate_count/depth + measure_shots
+f main()>U/io,quantum{
+  quantum_reset()
+  q:=qalloc()
+  // rx(π) ≡ X
+  rx(q,3.141592653589793)
+  assert((measure(q)==1))
+
+  quantum_reset()
+  a:=qalloc()
+  b:=qalloc()
+  x(a)
+  swap(a,b)
+  assert((measure(a)==0))
+  assert((measure(b)==1))
+
+  quantum_reset()
+  c1:=qalloc()
+  c2:=qalloc()
+  t:=qalloc()
+  x(c1)
+  x(c2)
+  ccx(c1,c2,t)
+  assert((measure(t)==1))
+
+  quantum_reset()
+  s:=qalloc()
+  x(s)
+  bits:=measure_shots(s,4)
+  assert((len(bits)==4))
+  assert((get(bits,0)==1))
+  assert((get(bits,3)==1))
+  assert((quantum_gate_count()>0))
+  assert((quantum_depth()==quantum_gate_count()))
+
+  // mid-circuit: measure then keep using other qubit
+  quantum_reset()
+  m0:=qalloc()
+  m1:=qalloc()
+  h(m0)
+  cx(m0,m1)
+  mid:=measure(m0)
+  assert((mid==0))
+  assert((measure(m1)==0))
+
+  print("quantum_q1b ok")
+}

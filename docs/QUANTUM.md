@@ -12,40 +12,43 @@ Lyn trata la cuántica como **efecto + backend**, no como razón para reescribir
 | Tipo `Qubit` / dense `Q` | Handle opaco (runtime: qubit id `Int`) |
 | Backend `sim` | State-vector CPU en `lyn::quantum` (default ≤ **3** qubits) |
 | Cap policy | `LYN_QUANTUM_MAX_QUBITS` ∈ `{3,8,16,24}`; >16 needs `LYN_QUANTUM_ALLOW_LARGE=1` (2ⁿ amps) |
-| CLI backends | **`lyn` / `--run` (eval), `--vm`, and `--native` all run** quantum corpus today |
-| `--native` note | May use wave1→eval bridge for some shapes; still succeeds on quantum corpus |
+| Metering | Gate+alloc+measure+reset burn hard `quota` when set (pair with `@fuel`) |
+| CLI backends | **`lyn` / `--run` (eval), `--vm`** run quantum corpus; `--native` on basic `quantum.lyn` |
 | Backend `qpu` | Vision — HostCall kit later (TAINTED); no hardware claim |
 
-Evidence (2026-12-09): `lyn test corpus/quantum.lyn`; `lyn test corpus/quantum_gates.lyn`; `lyn test corpus/quantum_golden.lyn`; `lyn test corpus/quantum_cap_bad.lyn` (E545); `./scripts/quantum_planetary_smoke.sh` OK.
+Evidence: `lyn test` on `corpus/quantum*.lyn`; `./scripts/quantum_planetary_smoke.sh`.
 
 ## Builtins
 
 ```
 qalloc() -> Qubit ! quantum
-h/x/y/z/s/t(q: Qubit) -> Unit ! quantum
-cnot(c,t) / cx(c,t) / cz(c,t) -> Unit ! quantum
+h/x/y/z/s/t(q) -> Unit ! quantum
+rx/ry/rz(q, theta: Float) -> Unit ! quantum
+cnot/cx(c,t) / cz(c,t) / swap(a,b) -> Unit ! quantum
+toffoli/ccx(c1,c2,t) -> Unit ! quantum
 quantum_reset() / quantum_barrier() -> Unit ! quantum
-measure(q: Qubit) -> Int ! quantum
+measure(q) -> Int ! quantum
+measure_shots(q, n) -> List[Int] ! quantum   # deterministic today (identical shots)
+quantum_gate_count() / quantum_depth() -> Int ! quantum  # sequential depth = gate count
 ```
 
-Errors: **E545** cap / memory guard · **E546** bad id / cnot·cx·cz args (control≠target).
+Errors: **E545** cap / memory / shots guard · **E546** bad id / arity · **E505** when quota burned by quantum ops.
 
-Medición en el sim es **determinista** para tests: si P(|1⟩) > 0.5 → 1, si no → 0. Así `H|0⟩` (p=0.5) mide 0; `X|0⟩` mide 1.
+Medición **determinista** para tests: P(|1⟩) > 0.5 → 1, si no → 0.
 
-## Ejemplo
+## Ejemplo / dogfood
 
-Ver `examples/quantum.lyn`, `corpus/quantum.lyn`, `corpus/quantum_gates.lyn`, `corpus/quantum_golden.lyn` (Bell / GHZ / teleport sketch).
+`examples/quantum.lyn` · `corpus/quantum.lyn` · `quantum_gates` · `quantum_golden` · `quantum_q1b` · `quantum_bell` · `quantum_dj` · `quantum_grover` · `quantum_qft` · `quantum_cap_bad` · `quantum_quota_bad`.
 
 ## No-goals actuales
 
-- **Lyn is not an HSM / QKD product** — no key custody, no quantum key distribution appliance, no “secure enclave” claim from this sim
+- **Lyn is not an HSM / QKD product** — no key custody, no QKD appliance, no secure-enclave claim from this sim
 - Gates hardcodeados en el lexer
 - Hardware QPU real en CI / “we have a quantum computer”
-- Full FTQC stack in-kernel (see inventory later/batch 4)
-- Self-modifying machine code “cuántico”
+- Full FTQC stack in-kernel
 - Claiming medical/crypto product from this sim alone
 - PQC that is only an HMAC rename
 
-## Closed (Q0 + Q1 slice)
+## Closed slices
 
-Q0 skeleton + honesty. Q1: `z`/`y`/`s`/`t`, `cnot`/`cx`, `cz`, `quantum_reset` / `quantum_barrier`, E545/E546, cap policy ladder, golden Bell/GHZ/teleport, deepened planetary smoke.
+Q0 skeleton + honesty. Q1 gates (`z`/`cnot`/…). Q1b: `rx/ry/rz`, `swap`/`toffoli`, introspect, `measure_shots`, quota burns, mid-circuit measure, Bell/DJ/Grover/QFT dogfood.

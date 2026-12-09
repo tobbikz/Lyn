@@ -2,6 +2,7 @@
 //!
 //! Default cap = 3 qubits. Policy ladder via `LYN_QUANTUM_MAX_QUBITS` ∈ {3,8,16,24}.
 //! Amps grow as 2^n; raising past 16 needs `LYN_QUANTUM_ALLOW_LARGE=1` (memory guard).
+//! Gate+alloc ops burn hard `quota` when set (pair with `@fuel` at the statement layer).
 
 use std::cell::RefCell;
 use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_4};
@@ -29,6 +30,10 @@ fn allow_large() -> bool {
     )
 }
 
+fn meter() -> Result<()> {
+    crate::quota::burn("quantum")
+}
+
 #[derive(Clone, Copy, Debug)]
 struct C {
     re: f64,
@@ -44,6 +49,12 @@ impl C {
     }
     fn i() -> Self {
         Self { re: 0.0, im: 1.0 }
+    }
+    fn cis(theta: f64) -> Self {
+        Self {
+            re: theta.cos(),
+            im: theta.sin(),
+        }
     }
     fn add(self, o: Self) -> Self {
         Self {
@@ -68,9 +79,13 @@ impl C {
     }
 }
 
+#[derive(Clone)]
 struct Sim {
     n: usize,
     amps: Vec<C>,
+    gate_count: u64,
+    /// Sequential depth (no parallel packing yet) — equals gate_count after gates.
+    depth: u64,
 }
 
 impl Sim {
@@ -78,11 +93,18 @@ impl Sim {
         Self {
             n: 0,
             amps: vec![C::one()],
+            gate_count: 0,
+            depth: 0,
         }
     }
 
     fn dim(&self) -> usize {
         1usize << self.n
+    }
+
+    fn tick(&mut self) {
+        self.gate_count += 1;
+        self.depth += 1;
     }
 
     fn alloc(&mut self) -> Result<u8> {
@@ -103,13 +125,13 @@ impl Sim {
             });
         }
         let id = self.n as u8;
-        // |ψ⟩ ⊗ |0⟩
         let mut next = vec![C::zero(); self.dim() * 2];
         for (i, a) in self.amps.iter().enumerate() {
             next[i] = *a;
         }
         self.amps = next;
         self.n += 1;
+        self.tick();
         Ok(id)
     }
 
@@ -137,7 +159,6 @@ impl Sim {
     }
 
     fn y(&mut self, q: u8) -> Result<()> {
-        // Y = [[0,-i],[i,0]]
         self.gate1(q, |a0, a1| {
             let ni = C { re: 0.0, im: -1.0 };
             let i = C::i();
@@ -150,17 +171,44 @@ impl Sim {
     }
 
     fn s(&mut self, q: u8) -> Result<()> {
-        // S = diag(1, i)
         self.gate1(q, |a0, a1| (a0, a1.mul(C::i())))
     }
 
     fn t_gate(&mut self, q: u8) -> Result<()> {
-        // T = diag(1, e^{iπ/4})
         let phase = C {
             re: FRAC_PI_4.cos(),
             im: FRAC_PI_4.sin(),
         };
         self.gate1(q, |a0, a1| (a0, a1.mul(phase)))
+    }
+
+    fn rx(&mut self, q: u8, theta: f64) -> Result<()> {
+        let c = (theta / 2.0).cos();
+        let s = (theta / 2.0).sin();
+        let m_i_s = C { re: 0.0, im: -s };
+        self.gate1(q, |a0, a1| {
+            (
+                a0.scale(c).add(a1.mul(m_i_s)),
+                a0.mul(m_i_s).add(a1.scale(c)),
+            )
+        })
+    }
+
+    fn ry(&mut self, q: u8, theta: f64) -> Result<()> {
+        let c = (theta / 2.0).cos();
+        let s = (theta / 2.0).sin();
+        self.gate1(q, |a0, a1| {
+            (
+                a0.scale(c).add(a1.scale(-s)),
+                a0.scale(s).add(a1.scale(c)),
+            )
+        })
+    }
+
+    fn rz(&mut self, q: u8, theta: f64) -> Result<()> {
+        let p0 = C::cis(-theta / 2.0);
+        let p1 = C::cis(theta / 2.0);
+        self.gate1(q, |a0, a1| (a0.mul(p0), a1.mul(p1)))
     }
 
     fn gate1(&mut self, q: u8, f: impl Fn(C, C) -> (C, C)) -> Result<()> {
@@ -177,6 +225,7 @@ impl Sim {
             out[j] = n1;
         }
         self.amps = out;
+        self.tick();
         Ok(())
     }
 
@@ -196,6 +245,7 @@ impl Sim {
             next[j] = next[j].add(self.amps[i]);
         }
         self.amps = next;
+        self.tick();
         Ok(())
     }
 
@@ -214,6 +264,59 @@ impl Sim {
                 self.amps[i] = self.amps[i].scale(-1.0);
             }
         }
+        self.tick();
+        Ok(())
+    }
+
+    fn swap(&mut self, a: u8, b: u8) -> Result<()> {
+        let qa = self.need_q(a)?;
+        let qb = self.need_q(b)?;
+        if qa == qb {
+            return Err(Error::Runtime {
+                message: "E546: swap qubits must differ".into(),
+            });
+        }
+        let abit = 1usize << qa;
+        let bbit = 1usize << qb;
+        let mut next = self.amps.clone();
+        for i in 0..self.dim() {
+            let a_set = i & abit != 0;
+            let b_set = i & bbit != 0;
+            if a_set != b_set {
+                let j = i ^ abit ^ bbit;
+                if i < j {
+                    next.swap(i, j);
+                }
+            }
+        }
+        self.amps = next;
+        self.tick();
+        Ok(())
+    }
+
+    fn toffoli(&mut self, c1: u8, c2: u8, target: u8) -> Result<()> {
+        let a = self.need_q(c1)?;
+        let b = self.need_q(c2)?;
+        let t = self.need_q(target)?;
+        if a == b || a == t || b == t {
+            return Err(Error::Runtime {
+                message: "E546: toffoli/ccx needs three distinct qubits".into(),
+            });
+        }
+        let abit = 1usize << a;
+        let bbit = 1usize << b;
+        let tbit = 1usize << t;
+        let mut next = vec![C::zero(); self.dim()];
+        for i in 0..self.dim() {
+            let j = if (i & abit != 0) && (i & bbit != 0) {
+                i ^ tbit
+            } else {
+                i
+            };
+            next[j] = next[j].add(self.amps[i]);
+        }
+        self.amps = next;
+        self.tick();
         Ok(())
     }
 
@@ -242,7 +345,33 @@ impl Sim {
             *a = a.scale(s);
         }
         self.amps = next;
+        self.tick();
         Ok(outcome)
+    }
+
+    /// Multi-shot: clone state per shot (original restored). Deterministic → identical bits.
+    fn measure_shots(&mut self, q: u8, shots: i64) -> Result<Vec<i64>> {
+        if shots < 1 {
+            return Err(Error::Runtime {
+                message: "E546: measure_shots needs shots >= 1".into(),
+            });
+        }
+        if shots > 10_000 {
+            return Err(Error::Runtime {
+                message: "E545: measure_shots capped at 10000 (memory/fuel guard)".into(),
+            });
+        }
+        let _ = self.need_q(q)?;
+        let snap = self.clone();
+        let mut out = Vec::with_capacity(shots as usize);
+        for _ in 0..shots {
+            *self = snap.clone();
+            out.push(self.measure(q)?);
+        }
+        *self = snap.clone();
+        self.gate_count = snap.gate_count + 1;
+        self.depth = snap.depth + 1;
+        Ok(out)
     }
 }
 
@@ -255,11 +384,13 @@ pub fn reset() {
 }
 
 /// Explicit Lyn builtin — same as host reset of the quantum world.
-pub fn quantum_reset() {
+pub fn quantum_reset() -> Result<()> {
+    meter()?;
     reset();
+    Ok(())
 }
 
-/// No-op barrier for tooling / IR (inventory).
+/// No-op barrier for tooling / IR (inventory). Does not burn quota.
 pub fn quantum_barrier() {}
 
 fn handle(q: i64) -> Result<u8> {
@@ -271,55 +402,126 @@ fn handle(q: i64) -> Result<u8> {
     Ok(q as u8)
 }
 
+fn angle(v: f64) -> f64 {
+    // keep finite; NaN/inf → 0 for safety in dogfood
+    if v.is_finite() {
+        v
+    } else {
+        0.0
+    }
+}
+
 pub fn qalloc() -> Result<i64> {
+    meter()?;
     SIM.with(|s| Ok(i64::from(s.borrow_mut().alloc()?)))
 }
 
 pub fn h(q: i64) -> Result<()> {
+    meter()?;
     let q = handle(q)?;
     SIM.with(|s| s.borrow_mut().h(q))
 }
 
 pub fn x(q: i64) -> Result<()> {
+    meter()?;
     let q = handle(q)?;
     SIM.with(|s| s.borrow_mut().x(q))
 }
 
 pub fn y(q: i64) -> Result<()> {
+    meter()?;
     let q = handle(q)?;
     SIM.with(|s| s.borrow_mut().y(q))
 }
 
 pub fn z(q: i64) -> Result<()> {
+    meter()?;
     let q = handle(q)?;
     SIM.with(|s| s.borrow_mut().z(q))
 }
 
 pub fn s(q: i64) -> Result<()> {
+    meter()?;
     let q = handle(q)?;
     SIM.with(|s| s.borrow_mut().s(q))
 }
 
 pub fn t(q: i64) -> Result<()> {
+    meter()?;
     let q = handle(q)?;
     SIM.with(|s| s.borrow_mut().t_gate(q))
 }
 
+pub fn rx(q: i64, theta: f64) -> Result<()> {
+    meter()?;
+    let q = handle(q)?;
+    SIM.with(|s| s.borrow_mut().rx(q, angle(theta)))
+}
+
+pub fn ry(q: i64, theta: f64) -> Result<()> {
+    meter()?;
+    let q = handle(q)?;
+    SIM.with(|s| s.borrow_mut().ry(q, angle(theta)))
+}
+
+pub fn rz(q: i64, theta: f64) -> Result<()> {
+    meter()?;
+    let q = handle(q)?;
+    SIM.with(|s| s.borrow_mut().rz(q, angle(theta)))
+}
+
 pub fn cnot(control: i64, target: i64) -> Result<()> {
+    meter()?;
     let c = handle(control)?;
     let t = handle(target)?;
     SIM.with(|s| s.borrow_mut().cnot(c, t))
 }
 
 pub fn cz(control: i64, target: i64) -> Result<()> {
+    meter()?;
     let c = handle(control)?;
     let t = handle(target)?;
     SIM.with(|s| s.borrow_mut().cz(c, t))
 }
 
+pub fn swap(a: i64, b: i64) -> Result<()> {
+    meter()?;
+    let a = handle(a)?;
+    let b = handle(b)?;
+    SIM.with(|s| s.borrow_mut().swap(a, b))
+}
+
+pub fn toffoli(c1: i64, c2: i64, target: i64) -> Result<()> {
+    meter()?;
+    let c1 = handle(c1)?;
+    let c2 = handle(c2)?;
+    let t = handle(target)?;
+    SIM.with(|s| s.borrow_mut().toffoli(c1, c2, t))
+}
+
 pub fn measure(q: i64) -> Result<i64> {
+    meter()?;
     let q = handle(q)?;
     SIM.with(|s| s.borrow_mut().measure(q))
+}
+
+pub fn measure_shots(q: i64, shots: i64) -> Result<Vec<i64>> {
+    meter()?;
+    let q = handle(q)?;
+    SIM.with(|s| s.borrow_mut().measure_shots(q, shots))
+}
+
+pub fn quantum_gate_count() -> i64 {
+    SIM.with(|s| s.borrow().gate_count as i64)
+}
+
+pub fn quantum_depth() -> i64 {
+    SIM.with(|s| s.borrow().depth as i64)
+}
+
+#[cfg(test)]
+fn pi() -> f64 {
+    std::f64::consts::PI
 }
 
 #[cfg(test)]
@@ -333,7 +535,6 @@ mod tests {
         let b = qalloc().unwrap();
         h(a).unwrap();
         cnot(a, b).unwrap();
-        // |Φ+⟩: measure a then b correlate — deterministic path: H|0⟩→|+\⟩ measures 0, so both 0
         assert_eq!(measure(a).unwrap(), 0);
         assert_eq!(measure(b).unwrap(), 0);
     }
@@ -354,7 +555,6 @@ mod tests {
         let q = qalloc().unwrap();
         x(q).unwrap();
         z(q).unwrap();
-        // Z|1⟩ = -|1⟩; measure still 1
         assert_eq!(measure(q).unwrap(), 1);
     }
 
@@ -374,5 +574,57 @@ mod tests {
         assert!(qalloc().is_ok());
         let e = qalloc().unwrap_err().to_diagnostic().code;
         assert_eq!(e, "E545");
+    }
+
+    #[test]
+    fn rx_pi_equals_x() {
+        reset();
+        let q = qalloc().unwrap();
+        rx(q, pi()).unwrap();
+        assert_eq!(measure(q).unwrap(), 1);
+    }
+
+    #[test]
+    fn swap_moves_one() {
+        reset();
+        let a = qalloc().unwrap();
+        let b = qalloc().unwrap();
+        x(a).unwrap();
+        swap(a, b).unwrap();
+        assert_eq!(measure(a).unwrap(), 0);
+        assert_eq!(measure(b).unwrap(), 1);
+    }
+
+    #[test]
+    fn toffoli_flips_on_11() {
+        reset();
+        let c1 = qalloc().unwrap();
+        let c2 = qalloc().unwrap();
+        let t = qalloc().unwrap();
+        x(c1).unwrap();
+        x(c2).unwrap();
+        toffoli(c1, c2, t).unwrap();
+        assert_eq!(measure(t).unwrap(), 1);
+    }
+
+    #[test]
+    fn measure_shots_deterministic() {
+        reset();
+        let q = qalloc().unwrap();
+        x(q).unwrap();
+        let shots = measure_shots(q, 5).unwrap();
+        assert_eq!(shots, vec![1, 1, 1, 1, 1]);
+        // original uncollapsed
+        assert_eq!(measure(q).unwrap(), 1);
+    }
+
+    #[test]
+    fn gate_count_ticks() {
+        reset();
+        assert_eq!(quantum_gate_count(), 0);
+        let q = qalloc().unwrap();
+        h(q).unwrap();
+        assert!(quantum_gate_count() >= 2);
+        assert_eq!(quantum_depth(), quantum_gate_count());
     }
 }

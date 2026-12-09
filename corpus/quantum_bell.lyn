@@ -1,0 +1,12 @@
+m quantum_bell
+// Dogfood: Bell pair module
+f main()>U/io,quantum{
+  quantum_reset()
+  a:=qalloc()
+  b:=qalloc()
+  h(a)
+  cnot(a,b)
+  assert((measure(a)==0))
+  assert((measure(b)==0))
+  print("quantum_bell ok")
+}
