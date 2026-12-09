@@ -2456,7 +2456,33 @@ fn eval_call(
             _ => unreachable!(),
         };
     }
-    if callee == "cnot" || callee == "cx" || callee == "cz" {
+    if callee == "rx" || callee == "ry" || callee == "rz" {
+        let q = match values.first() {
+            Some(Value::Int(q)) => *q,
+            _ => {
+                return Err(Error::Runtime {
+                    message: format!("{callee} expects (Qubit, Float)"),
+                });
+            }
+        };
+        let theta = match values.get(1) {
+            Some(Value::Float(f)) => *f,
+            Some(Value::Int(n)) => *n as f64,
+            _ => {
+                return Err(Error::Runtime {
+                    message: format!("{callee} expects (Qubit, Float)"),
+                });
+            }
+        };
+        match callee {
+            "rx" => crate::quantum::rx(q, theta)?,
+            "ry" => crate::quantum::ry(q, theta)?,
+            "rz" => crate::quantum::rz(q, theta)?,
+            _ => unreachable!(),
+        }
+        return Ok(Value::Unit);
+    }
+    if callee == "cnot" || callee == "cx" || callee == "cz" || callee == "swap" {
         let (c, t) = match (values.first(), values.get(1)) {
             (Some(Value::Int(c)), Some(Value::Int(t))) => (*c, *t),
             _ => {
@@ -2465,15 +2491,53 @@ fn eval_call(
                 });
             }
         };
-        if callee == "cz" {
-            crate::quantum::cz(c, t)?;
-        } else {
-            crate::quantum::cnot(c, t)?;
+        match callee {
+            "cz" => crate::quantum::cz(c, t)?,
+            "swap" => crate::quantum::swap(c, t)?,
+            _ => crate::quantum::cnot(c, t)?,
         }
         return Ok(Value::Unit);
     }
+    if callee == "toffoli" || callee == "ccx" {
+        let (c1, c2, t) = match (values.first(), values.get(1), values.get(2)) {
+            (Some(Value::Int(a)), Some(Value::Int(b)), Some(Value::Int(c))) => (*a, *b, *c),
+            _ => {
+                return Err(Error::Runtime {
+                    message: format!("{callee} expects (Qubit, Qubit, Qubit)"),
+                });
+            }
+        };
+        crate::quantum::toffoli(c1, c2, t)?;
+        return Ok(Value::Unit);
+    }
+    if callee == "measure_shots" {
+        let q = match values.first() {
+            Some(Value::Int(q)) => *q,
+            _ => {
+                return Err(Error::Runtime {
+                    message: "measure_shots expects (Qubit, Int)".into(),
+                });
+            }
+        };
+        let shots = match values.get(1) {
+            Some(Value::Int(n)) => *n,
+            _ => {
+                return Err(Error::Runtime {
+                    message: "measure_shots expects (Qubit, Int)".into(),
+                });
+            }
+        };
+        let bits = crate::quantum::measure_shots(q, shots)?;
+        return Ok(Value::List(bits.into_iter().map(Value::Int).collect()));
+    }
+    if callee == "quantum_gate_count" {
+        return Ok(Value::Int(crate::quantum::quantum_gate_count()));
+    }
+    if callee == "quantum_depth" {
+        return Ok(Value::Int(crate::quantum::quantum_depth()));
+    }
     if callee == "quantum_reset" {
-        crate::quantum::quantum_reset();
+        crate::quantum::quantum_reset()?;
         return Ok(Value::Unit);
     }
     if callee == "quantum_barrier" {
