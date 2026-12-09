@@ -21,6 +21,7 @@ Explicit non-goals for the in-tree sim / agent surface:
 
 - In-kernel full FTQC / lattice surgery / magic-state factories are **non-goals near-term**.
 - `surface_code_stub` / `shor9_stub` are **interfaces + educational sketches**, not threshold proofs.
+- Batch3b mitigation/benchmark helpers (`quantum_zne` / `quantum_pec` / `quantum_dd` / `quantum_volume` / `quantum_rb` / `process_tomography_stub`) and `photonic_kit` / `annealer_kit` are **API shapes**, not calibrated HW or full mitigators.
 - Do not advertise a logical-qubit OS from this sim.
 
 See also [QUANTUM.md](QUANTUM.md) HSM/QKD non-goal.

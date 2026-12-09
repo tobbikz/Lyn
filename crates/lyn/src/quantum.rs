@@ -951,7 +951,7 @@ pub fn doctor_json() -> String {
     let max = configured_max_qubits();
     let large = allow_large();
     format!(
-        "{{\"ok\":true,\"backend\":\"sim\",\"max_qubits\":{max},\"allow_large\":{large},\"kits\":[\"qpu_submit\",\"vendor_sim\",\"ibm_quantum\",\"aws_braket\",\"azure_quantum\",\"vqe_qaoa\"],\"noise\":[\"depolarize\",\"amplitude_damp\",\"phase_damp\",\"spam\",\"t1t2\"],\"native\":\"eval-bridge\",\"qpu_hardware\":false}}"
+        "{{\"ok\":true,\"backend\":\"sim\",\"max_qubits\":{max},\"allow_large\":{large},\"kits\":[\"qpu_submit\",\"vendor_sim\",\"ibm_quantum\",\"aws_braket\",\"azure_quantum\",\"vqe_qaoa\",\"aer_sim\",\"photonic_kit\",\"annealer_kit\"],\"noise\":[\"depolarize\",\"amplitude_damp\",\"phase_damp\",\"spam\",\"t1t2\",\"zne\",\"pec\",\"dd\"],\"native\":\"eval-bridge\",\"qpu_hardware\":false}}"
     )
 }
 
@@ -1133,6 +1133,83 @@ pub fn quantum_svg() -> String {
             sim.n
         )
     })
+}
+
+/// Entanglement distribution / quantum networking API sketch (no real link layer).
+pub fn quantum_network_stub(nodes: i64) -> String {
+    let n = nodes.max(2);
+    format!(
+        "{{\"kind\":\"quantum_network\",\"nodes\":{n},\"links\":{},\"protocol\":\"epr_distribute\",\"note\":\"API sketch — no photonic hardware\"}}",
+        n - 1
+    )
+}
+
+/// Pulse / waveform control interface metadata (not hardware DAC).
+pub fn quantum_pulse(spec: &str) -> String {
+    format!(
+        "{{\"kind\":\"pulse\",\"spec_len\":{},\"channels\":[\"drive\",\"measure\"],\"note\":\"waveform interface only — deepen via vendor kit\"}}",
+        spec.len()
+    )
+}
+
+/// Zero-noise extrapolation scale schedule (mitigation sketch).
+pub fn quantum_zne(scale: f64) -> String {
+    let s = if scale.is_finite() && scale >= 1.0 {
+        scale
+    } else {
+        1.0
+    };
+    format!(
+        "{{\"kind\":\"zne\",\"scales\":[1.0,{s},{}],\"fit\":\"linear\",\"note\":\"extrapolation schedule stub — not a calibrated mitigator\"}}",
+        s * 2.0
+    )
+}
+
+/// Probabilistic error cancellation interface sketch.
+pub fn quantum_pec(overhead: f64) -> String {
+    let o = if overhead.is_finite() && overhead > 0.0 {
+        overhead
+    } else {
+        1.0
+    };
+    format!(
+        "{{\"kind\":\"pec\",\"sampling_overhead\":{o},\"quasi_prob\":true,\"note\":\"interface only — no full noise inversion\"}}"
+    )
+}
+
+/// Dynamical decoupling sequence helper (XY4-shaped metadata).
+pub fn quantum_dd(cycles: i64) -> String {
+    let c = cycles.max(1);
+    format!(
+        "{{\"kind\":\"dynamical_decoupling\",\"seq\":\"XY4\",\"cycles\":{c},\"pulses\":{},\"note\":\"idle-protection sketch\"}}",
+        c * 4
+    )
+}
+
+/// Quantum volume / CLOPS-style benchmark pack metadata.
+pub fn quantum_volume(width: i64) -> String {
+    let w = width.clamp(2, 8);
+    format!(
+        "{{\"kind\":\"quantum_volume\",\"width\":{w},\"depth\":{w},\"qv_est\":{},\"clops\":\"n/a\",\"note\":\"educational pack — not a calibrated QV run\"}}",
+        1i64 << w
+    )
+}
+
+/// Randomized benchmarking smoke (Clifford count only).
+pub fn quantum_rb(n_cliffords: i64) -> String {
+    let n = n_cliffords.clamp(1, 64);
+    format!(
+        "{{\"kind\":\"randomized_benchmarking\",\"n_cliffords\":{n},\"fidelity_est\":null,\"note\":\"RB smoke stub — deepen with tableau later\"}}"
+    )
+}
+
+/// Tiny process tomography stub (χ matrix shape only).
+pub fn process_tomography_stub(qubits: i64) -> String {
+    let q = qubits.clamp(1, 2);
+    let dim = 1i64 << (2 * q);
+    format!(
+        "{{\"kind\":\"process_tomography\",\"qubits\":{q},\"chi_dim\":{dim},\"note\":\"shape only — no full χ reconstruction\"}}"
+    )
 }
 
 pub fn depolarize(q: i64, p: f64) -> Result<()> {
@@ -1494,5 +1571,17 @@ mod tests {
         quantum_tenant_enter("B").unwrap();
         assert_eq!(qubit_count(), 0);
         quantum_tenant_leave().unwrap();
+    }
+
+    #[test]
+    fn batch3b_mitigation_benchmark_stubs() {
+        assert!(quantum_network_stub(3).contains("quantum_network"));
+        assert!(quantum_pulse("{}").contains("pulse"));
+        assert!(quantum_zne(2.0).contains("zne"));
+        assert!(quantum_pec(4.0).contains("pec"));
+        assert!(quantum_dd(2).contains("XY4"));
+        assert!(quantum_volume(3).contains("quantum_volume"));
+        assert!(quantum_rb(8).contains("randomized_benchmarking"));
+        assert!(process_tomography_stub(1).contains("process_tomography"));
     }
 }
