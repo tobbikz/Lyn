@@ -113,6 +113,27 @@ impl<'a> Parser<'a> {
         i > 0 && matches!(self.peek(i), TokenKind::LBrace)
     }
 
+    /// #32 — dense-syntax disambiguation: when a capitalized `Ident` is
+    /// immediately followed by `{` AND the token before the Ident is a
+    /// comparison/logical operator (`cmp Ident {`), the Ident is a variant
+    /// reference — the `{` belongs to the enclosing dense-if / ternary /
+    /// loop (`?l==Green{…}:{…}`). Record literals in expression position
+    /// are written after `=`, `(`, `,`, `[` or at statement start; those
+    /// still parse as records. `x == Green{a:1}` needs `(Green{a:1})`.
+    fn prev_forbids_record_lit(&self) -> bool {
+        self.index >= 2
+            && matches!(
+                self.tokens[self.index - 2].kind,
+                TokenKind::EqEq
+                    | TokenKind::BangEq
+                    | TokenKind::Lt
+                    | TokenKind::Le
+                    | TokenKind::Gt
+                    | TokenKind::Ge
+                    | TokenKind::AmpAmp
+            )
+    }
+
     fn bump_soft_item_kw(&mut self, dense: &str, kind: TokenKind) -> Result<()> {
         match &self.current().kind {
             k if std::mem::discriminant(k) == std::mem::discriminant(&kind) => {
@@ -1283,6 +1304,7 @@ impl<'a> Parser<'a> {
                 .next()
                 .map(|c| c.is_ascii_uppercase())
                 .unwrap_or(false)
+            && !self.prev_forbids_record_lit()
         {
             self.bump();
             let mut fields = Vec::new();
