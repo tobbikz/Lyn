@@ -22,7 +22,9 @@ Phase B does **not** start until Phase A has a usable sim + honest docs + effect
 | Batch 2+ (next ~50 until 100%) | [#53](https://github.com/tobbikz/Lyn/issues/53) |
 | Doc honesty seed | [#44](https://github.com/tobbikz/Lyn/issues/44) |
 
-Inventory **#1–#62** → GitHub **#54–#115** (one issue per row). See tables below for per-item links.
+Inventory batch 1 **#1–#62** → GitHub **#54–#115**.
+Inventory batch 2 **#63–#112** → GitHub **#117–#167** (noise/ECC/compilers/vendors/PQC lifecycle/tests).
+See tables below for per-item links.
 
 
 ---
@@ -174,6 +176,88 @@ Status key: **now** = shipped skeleton · **A** = Phase A · **B** = Phase B · 
 10. **B53** — wire `sign_*` alg negotiation  
 
 ---
+
+
+## Inventory batch 2 (63–112) — filed
+| Tracker | Issue |
+|---------|-------|
+| Batch 2 items | [#117](https://github.com/tobbikz/Lyn/issues/117)–[#167](https://github.com/tobbikz/Lyn/issues/167) |
+| Batch tracker | [#53](https://github.com/tobbikz/Lyn/issues/53) |
+
+### B2. Noise / errors / correction (63–74)
+
+| # | Item | Phase | Notes | Issue |
+|---|------|-------|-------|-------|
+| 63 | Noise model depolarizing | **A** | Sim channel; corpus + E### | [#117](https://github.com/tobbikz/Lyn/issues/117) |
+| 64 | Amplitude damping noise | **A** |  | [#118](https://github.com/tobbikz/Lyn/issues/118) |
+| 65 | Phase damping noise | **A** |  | [#119](https://github.com/tobbikz/Lyn/issues/119) |
+| 66 | Readout / SPAM error model | **A** |  | [#120](https://github.com/tobbikz/Lyn/issues/120) |
+| 67 | Thermal T1/T2 params in sim | **A** |  | [#121](https://github.com/tobbikz/Lyn/issues/121) |
+| 68 | noisy_sim backend flag | **A** | Toggle ideal vs noisy | [#122](https://github.com/tobbikz/Lyn/issues/122) |
+| 69 | Gate fidelity / error-rate introspect | **A** |  | [#123](https://github.com/tobbikz/Lyn/issues/123) |
+| 70 | Bit-flip / phase-flip codes (toy) | **A** | Dogfood .lyn | [#124](https://github.com/tobbikz/Lyn/issues/124) |
+| 71 | Shor 9-qubit code sketch | **A** | Doc+sim; cap may force kit | [#125](https://github.com/tobbikz/Lyn/issues/125) |
+| 72 | Surface-code interface (no full decode) | **A** | Types/API only first | [#126](https://github.com/tobbikz/Lyn/issues/126) |
+| 73 | Decoder kit via polyglot (TAINTED) | **A** | Real decoders stay kits | [#127](https://github.com/tobbikz/Lyn/issues/127) |
+| 74 | Syndrome extract builtins (minimal) | **A** |  | [#128](https://github.com/tobbikz/Lyn/issues/128) |
+
+### B2. Compilers / IR / optimization (75–84)
+
+| # | Item | Phase | Notes | Issue |
+|---|------|-------|-------|-------|
+| 75 | Gate cancel / peephole optimize | **A** |  | [#129](https://github.com/tobbikz/Lyn/issues/129) |
+| 76 | Commutation optimization | **A** |  | [#130](https://github.com/tobbikz/Lyn/issues/130) |
+| 77 | Basis translation (cx+u3 ↔ native set) | **A** |  | [#131](https://github.com/tobbikz/Lyn/issues/131) |
+| 78 | Routing / qubit mapping stub | **A** |  | [#132](https://github.com/tobbikz/Lyn/issues/132) |
+| 79 | Circuit depth/width cost model | **A** |  | [#133](https://github.com/tobbikz/Lyn/issues/133) |
+| 80 | QASM2/3 ingest (lyn port shaped) | **A** |  | [#134](https://github.com/tobbikz/Lyn/issues/134) |
+| 81 | QASM / OpenQASM emit | **A** |  | [#135](https://github.com/tobbikz/Lyn/issues/135) |
+| 82 | Layered IR quantum dialect deepen | **A** |  | [#136](https://github.com/tobbikz/Lyn/issues/136) |
+| 83 | Parallel gate scheduling hints | **A** |  | [#137](https://github.com/tobbikz/Lyn/issues/137) |
+| 84 | Approx compilation (Solovay–Kitaev) | **later** | Later appetite | [#138](https://github.com/tobbikz/Lyn/issues/138) |
+
+### B2. Hardware / vendors (85–94)
+
+| # | Item | Phase | Notes | Issue |
+|---|------|-------|-------|-------|
+| 85 | IBM Quantum kit stub (TAINTED) | **A** |  | [#139](https://github.com/tobbikz/Lyn/issues/139) |
+| 86 | AWS Braket kit stub (TAINTED) | **A** |  | [#140](https://github.com/tobbikz/Lyn/issues/140) |
+| 87 | Azure Quantum kit stub (TAINTED) | **A** |  | [#141](https://github.com/tobbikz/Lyn/issues/141) |
+| 88 | Google Cirq cloud path | **A** |  | [#142](https://github.com/tobbikz/Lyn/issues/142) |
+| 89 | IonQ / Rigetti adapter shape | **A** |  | [#143](https://github.com/tobbikz/Lyn/issues/143) |
+| 90 | Local Aer/Qiskit sim via py_call deepen | **A** |  | [#144](https://github.com/tobbikz/Lyn/issues/144) |
+| 91 | Device topology / coupling map type | **A** |  | [#145](https://github.com/tobbikz/Lyn/issues/145) |
+| 92 | Queue/job status INTENT kinds | **A** |  | [#146](https://github.com/tobbikz/Lyn/issues/146) |
+| 93 | Cost/fuel estimate per backend | **A** |  | [#148](https://github.com/tobbikz/Lyn/issues/148) |
+| 94 | Offline replay of job results | **A** |  | [#149](https://github.com/tobbikz/Lyn/issues/149) |
+
+### B2. Key lifecycle / PQC ops (95–104)
+
+| # | Item | Phase | Notes | Issue |
+|---|------|-------|-------|-------|
+| 95 | PQC keygen / rotate / revoke API | **B** |  | [#150](https://github.com/tobbikz/Lyn/issues/150) |
+| 96 | KEM ciphertext typed blob | **B** |  | [#151](https://github.com/tobbikz/Lyn/issues/151) |
+| 97 | Hybrid TLS policy note for fleet | **B** |  | [#152](https://github.com/tobbikz/Lyn/issues/152) |
+| 98 | Side-channel non-goals doc | **B** |  | [#153](https://github.com/tobbikz/Lyn/issues/153) |
+| 99 | Constant-time verify_gate path for PQC | **B** |  | [#154](https://github.com/tobbikz/Lyn/issues/154) |
+| 100 | Secret zeroization / drop | **B** |  | [#155](https://github.com/tobbikz/Lyn/issues/155) |
+| 101 | Multi-alg negotiation in handshake | **B** |  | [#156](https://github.com/tobbikz/Lyn/issues/156) |
+| 102 | Backup/export sealed key material | **B** |  | [#157](https://github.com/tobbikz/Lyn/issues/157) |
+| 103 | HSM/PKCS#11 kit door (TAINTED) | **B** |  | [#158](https://github.com/tobbikz/Lyn/issues/158) |
+| 104 | Compliance matrix (FIPS/CNSA/PQ transition) | **B** |  | [#159](https://github.com/tobbikz/Lyn/issues/159) |
+
+### B2. Formal / tests / product (105–112)
+
+| # | Item | Phase | Notes | Issue |
+|---|------|-------|-------|-------|
+| 105 | Property tests vs numpy/qiskit oracle | **A** |  | [#160](https://github.com/tobbikz/Lyn/issues/160) |
+| 106 | Golden vectors pack (Bell/GHZ/QFT) | **A** |  | [#161](https://github.com/tobbikz/Lyn/issues/161) |
+| 107 | Fuzz invalid qubit/gate → E### | **A** |  | [#162](https://github.com/tobbikz/Lyn/issues/162) |
+| 108 | Quantum in lyn audit / FEATURES F-QU-* | **A** |  | [#163](https://github.com/tobbikz/Lyn/issues/163) |
+| 109 | REPL /quantum helpers | **A** |  | [#164](https://github.com/tobbikz/Lyn/issues/164) |
+| 110 | TUI Bloch / amp view (optional) | **A** |  | [#165](https://github.com/tobbikz/Lyn/issues/165) |
+| 111 | Benchmark: sim n=3..N wall_ms | **A** |  | [#166](https://github.com/tobbikz/Lyn/issues/166) |
+| 112 | Batch-2 closeout: roadmap + #53 | **now** | Update docs; close or roll batch 3 | [#167](https://github.com/tobbikz/Lyn/issues/167) |
 
 ## Non-goals (keep carved)
 
