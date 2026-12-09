@@ -1,0 +1,31 @@
+m quantum_batch3
+// surface / aer / reset / tenant / qiskit export / svg / shor stub
+f main()>U/io,quantum{
+  quantum_reset()
+  sc:=surface_code_stub(3)
+  assert(str_len(sc)>10)
+  sh:=shor9_stub()
+  assert(str_len(sh)>10)
+  a:=aer_sim("{}")
+  assert(str_len(epi_unwrap(a))>10)
+
+  q:=qalloc()
+  x(q)
+  quantum_reset_qubit(q)
+  assert(measure(q)==0)
+
+  quantum_tenant_enter("t1")
+  assert(quantum_width()==0)
+  _:=qalloc()
+  quantum_tenant_leave()
+
+  quantum_reset()
+  b:=qalloc()
+  h(b)
+  j:=quantum_qiskit_json()
+  assert(str_len(j)>10)
+  svg:=quantum_svg()
+  assert(str_len(svg)>10)
+
+  print("quantum_batch3 ok")
+}

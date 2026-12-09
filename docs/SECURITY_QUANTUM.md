@@ -17,4 +17,10 @@ Explicit non-goals for the in-tree sim / agent surface:
 - Timing-safe gate schedules as a security boundary
 - Using `measure` as a CSPRNG without an entropy kit + `verify_gate`
 
+## Fault-tolerance thresholds (inventory #141)
+
+- In-kernel full FTQC / lattice surgery / magic-state factories are **non-goals near-term**.
+- `surface_code_stub` / `shor9_stub` are **interfaces + educational sketches**, not threshold proofs.
+- Do not advertise a logical-qubit OS from this sim.
+
 See also [QUANTUM.md](QUANTUM.md) HSM/QKD non-goal.

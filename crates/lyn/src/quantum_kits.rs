@@ -223,6 +223,46 @@ fn dispatch(name: &str, args: &[Value], _out: &mut dyn Write) -> Result<Value> {
                 owned.len()
             )))
         }
+        "aer_sim" => {
+            let owned = match args.first() {
+                Some(Value::Str(s)) => s.clone(),
+                _ => "{}".into(),
+            };
+            Ok(wrap_tainted(format!(
+                "{{\"ok\":false,\"kit\":\"aer_sim\",\"payload_len\":{},\"hint\":\"deepen via py_call qiskit_aer; TAINTED stub\"}}",
+                owned.len()
+            )))
+        }
+        "quantum_break_measure" => {
+            let on = as_i64(args.first().unwrap_or(&Value::Int(0)), "quantum_break_measure")?;
+            crate::quantum::quantum_break_measure(on)?;
+            Ok(Value::Unit)
+        }
+        "quantum_reset_qubit" => {
+            let q = as_i64(args.first().ok_or_else(|| Error::Runtime {
+                message: "quantum_reset_qubit expects Qubit".into(),
+            })?, "quantum_reset_qubit")?;
+            crate::quantum::quantum_reset_qubit(q)?;
+            Ok(Value::Unit)
+        }
+        "quantum_tenant_enter" => {
+            let name = as_str(args.first().ok_or_else(|| Error::Runtime {
+                message: "quantum_tenant_enter expects Str".into(),
+            })?, "quantum_tenant_enter")?;
+            crate::quantum::quantum_tenant_enter(name)?;
+            Ok(Value::Unit)
+        }
+        "quantum_tenant_leave" => {
+            crate::quantum::quantum_tenant_leave()?;
+            Ok(Value::Unit)
+        }
+        "surface_code_stub" => {
+            let d = as_i64(args.first().unwrap_or(&Value::Int(3)), "surface_code_stub")?;
+            Ok(Value::Str(crate::quantum::surface_code_stub(d)))
+        }
+        "shor9_stub" => Ok(Value::Str(crate::quantum::shor9_stub())),
+        "quantum_qiskit_json" => Ok(Value::Str(crate::quantum::quantum_qiskit_json())),
+        "quantum_svg" => Ok(Value::Str(crate::quantum::quantum_svg())),
         other => Err(Error::Runtime {
             message: format!("quantum kit: unknown `{other}`"),
         }),
@@ -416,6 +456,60 @@ pub fn register_quantum_kits() -> Result<()> {
             name: "vqe_qaoa",
             params: &[Type::Str],
             ret: tainted_ret(),
+            effects: &[Effect::Quantum],
+        },
+        Builtin {
+            name: "aer_sim",
+            params: &[Type::Str],
+            ret: tainted_ret(),
+            effects: &[Effect::Quantum],
+        },
+        Builtin {
+            name: "quantum_break_measure",
+            params: &[Type::Int],
+            ret: Type::Unit,
+            effects: &[Effect::Quantum],
+        },
+        Builtin {
+            name: "quantum_reset_qubit",
+            params: &[Type::Qubit],
+            ret: Type::Unit,
+            effects: &[Effect::Quantum],
+        },
+        Builtin {
+            name: "quantum_tenant_enter",
+            params: &[Type::Str],
+            ret: Type::Unit,
+            effects: &[Effect::Quantum],
+        },
+        Builtin {
+            name: "quantum_tenant_leave",
+            params: &[],
+            ret: Type::Unit,
+            effects: &[Effect::Quantum],
+        },
+        Builtin {
+            name: "surface_code_stub",
+            params: &[Type::Int],
+            ret: Type::Str,
+            effects: &[Effect::Quantum],
+        },
+        Builtin {
+            name: "shor9_stub",
+            params: &[],
+            ret: Type::Str,
+            effects: &[Effect::Quantum],
+        },
+        Builtin {
+            name: "quantum_qiskit_json",
+            params: &[],
+            ret: Type::Str,
+            effects: &[Effect::Quantum],
+        },
+        Builtin {
+            name: "quantum_svg",
+            params: &[],
+            ret: Type::Str,
             effects: &[Effect::Quantum],
         },
     ];

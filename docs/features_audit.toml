@@ -880,6 +880,17 @@ smoke = []
 note = "schedule/commute/basis + golden + security notes + IR dialect"
 
 [[live]]
+id = "F-QU-07"
+paths = [
+  "corpus/quantum_batch3.lyn",
+  "corpus/quantum_break_bad.lyn",
+  "corpus/quantum_shor9.lyn",
+  "docs/SECURITY_QUANTUM.md",
+]
+smoke = []
+note = "tenants/debug/export/svg/surface/shor/aer"
+
+[[live]]
 id = "F-PL-31"
 paths = ["scripts/fleet_tls_smoke.sh", "docs/FLEET_MULTIHOST.md"]
 smoke = []
