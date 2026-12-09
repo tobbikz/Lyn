@@ -2536,6 +2536,38 @@ fn eval_call(
     if callee == "quantum_depth" {
         return Ok(Value::Int(crate::quantum::quantum_depth()));
     }
+    if callee == "quantum_fidelity" {
+        return Ok(Value::Float(crate::quantum::quantum_fidelity()));
+    }
+    if callee == "quantum_dump" {
+        return Ok(Value::Str(crate::quantum::dump_json()));
+    }
+    if callee == "quantum_bloch" {
+        let q = match values.first() {
+            Some(Value::Int(q)) => *q,
+            _ => {
+                return Err(Error::Runtime {
+                    message: "quantum_bloch expects Qubit".into(),
+                });
+            }
+        };
+        return Ok(Value::Str(crate::quantum::bloch_json(q)?));
+    }
+    if callee == "measure_inferred" {
+        let q = match values.first() {
+            Some(Value::Int(q)) => *q,
+            _ => {
+                return Err(Error::Runtime {
+                    message: "measure_inferred expects Qubit".into(),
+                });
+            }
+        };
+        let bit = crate::quantum::measure(q)?;
+        return Ok(Value::Epistemic {
+            tag: EpistemicTag::Inferred,
+            value: Box::new(Value::Int(bit)),
+        });
+    }
     if callee == "quantum_reset" {
         crate::quantum::quantum_reset()?;
         return Ok(Value::Unit);
