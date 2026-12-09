@@ -1713,6 +1713,11 @@ fn type_of_call(
         ) {
             require_effects(callee, &[Effect::Async], scope, fn_name)?;
         }
+        // #466 — XC batch mutators write hidden global state; require the
+        // `xc` effect so pure `>U` really is pure.
+        if crate::batch_xc::is_mutator(callee) {
+            require_effects(callee, &[Effect::Xc], scope, fn_name)?;
+        }
         return Ok(ty);
     }
 
