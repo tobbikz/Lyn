@@ -91,6 +91,15 @@ struct Sim {
     /// When set, apply tiny depolarizing after 1q gates (noisy_sim).
     noisy: bool,
     noise_p: f64,
+    /// Readout / SPAM flip probability (deterministic: flip if p > 0.5).
+    spam_p: f64,
+    /// Thermal T1/T2 (µs toy units) for idle damp.
+    t1: f64,
+    t2: f64,
+    /// Coupling map edges (unordered pairs). Empty = all-to-all.
+    coupling: Vec<(u8, u8)>,
+    /// Last job result JSON (offline replay).
+    last_job: String,
 }
 
 impl Sim {
@@ -103,7 +112,20 @@ impl Sim {
             circ: Vec::new(),
             noisy: false,
             noise_p: 0.01,
+            spam_p: 0.0,
+            t1: 100.0,
+            t2: 80.0,
+            coupling: Vec::new(),
+            last_job: String::new(),
         }
+    }
+
+    fn coupled(&self, a: u8, b: u8) -> bool {
+        if self.coupling.is_empty() {
+            return true;
+        }
+        let (lo, hi) = if a < b { (a, b) } else { (b, a) };
+        self.coupling.iter().any(|&(x, y)| x == lo && y == hi)
     }
 
     fn dim(&self) -> usize {
@@ -312,6 +334,13 @@ impl Sim {
                 message: "E546: cnot control and target must differ".into(),
             });
         }
+        if !self.coupled(control, target) {
+            return Err(Error::Runtime {
+                message: format!(
+                    "E546: cx q[{control}],q[{target}] not on coupling map (route/swap first)"
+                ),
+            });
+        }
         self.record(format!("cx q[{control}],q[{target}]"));
         let cbit = 1usize << c;
         let tbit = 1usize << t;
@@ -422,7 +451,39 @@ impl Sim {
         }
         self.amps = next;
         self.tick();
-        Ok(outcome)
+        // SPAM / readout: flip *reported* bit when spam_p > 0.5 (state already collapsed).
+        let reported = if self.spam_p > 0.5 {
+            1 - outcome
+        } else {
+            outcome
+        };
+        Ok(reported)
+    }
+
+    /// Peephole: cancel adjacent identical self-inverse 1q ops in circ (H/X/Z/CX pairs).
+    fn peephole(&mut self) -> usize {
+        let cancel = ["h ", "x ", "z ", "cx "];
+        let mut out: Vec<String> = Vec::new();
+        let mut removed = 0usize;
+        for op in self.circ.drain(..) {
+            if let Some(prev) = out.last() {
+                let pairs = cancel.iter().any(|p| {
+                    prev.starts_with(p)
+                        && op.starts_with(p)
+                        && prev == &op
+                        && !prev.starts_with("qreg")
+                });
+                if pairs {
+                    out.pop();
+                    removed += 1;
+                    continue;
+                }
+            }
+            out.push(op);
+        }
+        self.circ = out;
+        // depth/gate_count stay as executed history; circ is optimized view
+        removed
     }
 
     /// Multi-shot: clone state per shot (original restored). Deterministic → identical bits.
@@ -626,6 +687,217 @@ pub fn quantum_noisy(on: i64, p: f64) -> Result<()> {
         }
     });
     Ok(())
+}
+
+pub fn quantum_spam(p: f64) -> Result<()> {
+    meter()?;
+    SIM.with(|s| {
+        s.borrow_mut().spam_p = if p.is_finite() {
+            p.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+    });
+    Ok(())
+}
+
+pub fn quantum_t1_t2(t1: f64, t2: f64) -> Result<()> {
+    meter()?;
+    SIM.with(|s| {
+        let mut sim = s.borrow_mut();
+        if t1.is_finite() && t1 > 0.0 {
+            sim.t1 = t1;
+        }
+        if t2.is_finite() && t2 > 0.0 {
+            sim.t2 = t2;
+        }
+    });
+    Ok(())
+}
+
+/// Idle damp using T1/T2: amp damp ~ exp(-dt/T1), phase ~ exp(-dt/T2).
+pub fn quantum_idle(q: i64, dt: f64) -> Result<()> {
+    meter()?;
+    let q = handle(q)?;
+    let dt = if dt.is_finite() && dt > 0.0 { dt } else { 0.0 };
+    SIM.with(|s| {
+        let (t1, t2) = {
+            let sim = s.borrow();
+            (sim.t1, sim.t2)
+        };
+        let g = (1.0 - (-dt / t1).exp()).clamp(0.0, 1.0);
+        let l = (1.0 - (-dt / t2).exp()).clamp(0.0, 1.0);
+        let mut sim = s.borrow_mut();
+        sim.amplitude_damp(q, g)?;
+        sim.phase_damp(q, l)
+    })
+}
+
+/// ZZ syndrome bit for two data qubits (measure a⊕b via cnot into fresh? toy: measure both XOR).
+pub fn syndrome_zz(a: i64, b: i64) -> Result<i64> {
+    meter()?;
+    let a = handle(a)?;
+    let b = handle(b)?;
+    SIM.with(|s| {
+        let mut sim = s.borrow_mut();
+        let _ = sim.need_q(a)?;
+        let _ = sim.need_q(b)?;
+        // Non-destructive toy: parity of deterministic measure probs without collapse —
+        // use cnot then measure target then cnot undo would need copy; instead XOR collapsed:
+        let ma = sim.measure(a)?;
+        let mb = sim.measure(b)?;
+        Ok(ma ^ mb)
+    })
+}
+
+pub fn quantum_optimize() -> Result<i64> {
+    meter()?;
+    Ok(SIM.with(|s| s.borrow_mut().peephole() as i64))
+}
+
+/// Routing stub: suggest SWAP path JSON between qubits (linear map).
+pub fn quantum_route(from: i64, to: i64) -> Result<String> {
+    meter()?;
+    let a = handle(from)? as i64;
+    let b = handle(to)? as i64;
+    let n = qubit_count();
+    if a >= n || b >= n {
+        return Err(Error::Runtime {
+            message: "E546: route qubit out of range".into(),
+        });
+    }
+    let mut path = Vec::new();
+    let (mut cur, end) = if a < b { (a, b) } else { (b, a) };
+    while cur < end {
+        path.push(format!("[{cur},{}]", cur + 1));
+        cur += 1;
+    }
+    Ok(format!(
+        "{{\"from\":{from},\"to\":{to},\"swaps\":[{}],\"hint\":\"linear topology stub\"}}",
+        path.join(",")
+    ))
+}
+
+/// Set coupling map from JSON-ish pairs string: "0-1,1-2" or empty = all-to-all.
+pub fn quantum_coupling(spec: &str) -> Result<()> {
+    meter()?;
+    let mut edges = Vec::new();
+    let spec = spec.trim();
+    if !spec.is_empty() {
+        for part in spec.split(',') {
+            let part = part.trim();
+            let (a, b) = if let Some((l, r)) = part.split_once('-') {
+                (l.trim(), r.trim())
+            } else if let Some((l, r)) = part.split_once(':') {
+                (l.trim(), r.trim())
+            } else {
+                return Err(Error::Runtime {
+                    message: "E546: coupling expects pairs like 0-1,1-2".into(),
+                });
+            };
+            let a: u8 = a.parse().map_err(|_| Error::Runtime {
+                message: "E546: bad coupling qubit".into(),
+            })?;
+            let b: u8 = b.parse().map_err(|_| Error::Runtime {
+                message: "E546: bad coupling qubit".into(),
+            })?;
+            let (lo, hi) = if a < b { (a, b) } else { (b, a) };
+            if lo != hi {
+                edges.push((lo, hi));
+            }
+        }
+    }
+    SIM.with(|s| s.borrow_mut().coupling = edges);
+    Ok(())
+}
+
+pub fn quantum_coupling_json() -> String {
+    SIM.with(|s| {
+        let sim = s.borrow();
+        if sim.coupling.is_empty() {
+            return "{\"topology\":\"all-to-all\",\"edges\":[]}".into();
+        }
+        let e: Vec<String> = sim
+            .coupling
+            .iter()
+            .map(|(a, b)| format!("[{a},{b}]"))
+            .collect();
+        format!(
+            "{{\"topology\":\"custom\",\"edges\":[{}]}}",
+            e.join(",")
+        )
+    })
+}
+
+/// Cost / fuel estimate JSON for current circ.
+pub fn quantum_cost() -> String {
+    let gc = quantum_gate_count();
+    let depth = quantum_depth();
+    let width = quantum_width();
+    let fuel = gc + depth; // toy
+    format!(
+        "{{\"backend\":\"sim\",\"gates\":{gc},\"depth\":{depth},\"width\":{width},\"fuel_est\":{fuel}}}"
+    )
+}
+
+/// Snapshot job result for offline replay.
+pub fn quantum_job_save(id: &str) -> String {
+    let dump = dump_json();
+    let job = format!(
+        "{{\"k\":\"quantum.job\",\"id\":{},\"status\":\"done\",\"result\":{}}}",
+        serde_json_str(id),
+        dump
+    );
+    SIM.with(|s| s.borrow_mut().last_job = job.clone());
+    job
+}
+
+pub fn quantum_job_status(id: &str) -> String {
+    SIM.with(|s| {
+        let sim = s.borrow();
+        if sim.last_job.contains(id) && !sim.last_job.is_empty() {
+            format!(
+                "{{\"k\":\"quantum.job.status\",\"id\":{},\"status\":\"done\",\"replay\":true}}",
+                serde_json_str(id)
+            )
+        } else if sim.last_job.is_empty() {
+            format!(
+                "{{\"k\":\"quantum.job.status\",\"id\":{},\"status\":\"unknown\"}}",
+                serde_json_str(id)
+            )
+        } else {
+            format!(
+                "{{\"k\":\"quantum.job.status\",\"id\":{},\"status\":\"done\",\"note\":\"last job differs\"}}",
+                serde_json_str(id)
+            )
+        }
+    })
+}
+
+pub fn quantum_job_replay() -> Result<String> {
+    SIM.with(|s| {
+        let job = s.borrow().last_job.clone();
+        if job.is_empty() {
+            Err(Error::Runtime {
+                message: "E546: no job to replay".into(),
+            })
+        } else {
+            Ok(job)
+        }
+    })
+}
+
+fn serde_json_str(s: &str) -> String {
+    format!("\"{}\"", s.replace('\\', "\\\\").replace('\"', "\\\""))
+}
+
+/// Env/backends doctor report.
+pub fn doctor_json() -> String {
+    let max = configured_max_qubits();
+    let large = allow_large();
+    format!(
+        "{{\"ok\":true,\"backend\":\"sim\",\"max_qubits\":{max},\"allow_large\":{large},\"kits\":[\"qpu_submit\",\"vendor_sim\",\"ibm_quantum\",\"aws_braket\",\"azure_quantum\"],\"noise\":[\"depolarize\",\"amplitude_damp\",\"phase_damp\",\"spam\",\"t1t2\"],\"native\":\"eval-bridge\",\"qpu_hardware\":false}}"
+    )
 }
 
 pub fn depolarize(q: i64, p: f64) -> Result<()> {

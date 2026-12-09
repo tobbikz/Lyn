@@ -12,6 +12,8 @@
     {"k": "t.sum", "r": "I", "b": "[7,8,15]"},
     {"k": "t.r", "r": "I", "b": "15"},
     {"k": "t.a", "r": "I", "b": "1"},
+    {"k": "quantum.job", "r": "S", "b": "{\"id\":\"j1\",\"status\":\"done\"}"},
+    {"k": "quantum.job.status", "r": "I", "b": "{\"id\":\"j1\"}"},
     {"k": "error", "r": "S", "b": "E542:need-kind"}
   ]
 }
