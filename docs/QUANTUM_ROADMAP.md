@@ -259,6 +259,62 @@ Status key: **now** = shipped skeleton · **A** = Phase A · **B** = Phase B · 
 | 111 | Benchmark: sim n=3..N wall_ms | **A** |  | [#166](https://github.com/tobbikz/Lyn/issues/166) |
 | 112 | Batch-2 closeout: roadmap + #53 | **now** | Update docs; close or roll batch 3 | [#167](https://github.com/tobbikz/Lyn/issues/167) |
 
+
+## Inventory batch 3 (113–162) — filed
+
+| # | Item | Phase | Issue |
+|---|------|-------|-------|
+| 113 | Quantum networking / entanglement distribution API sketch | **A** | [#233](https://github.com/tobbikz/Lyn/issues/233) |
+| 114 | Photonic backend kit stub | **A** | [#234](https://github.com/tobbikz/Lyn/issues/234) |
+| 115 | Annealer (QA) kit stub | **A** | [#235](https://github.com/tobbikz/Lyn/issues/235) |
+| 116 | Pulse-level / waveform control interface | **A** | [#236](https://github.com/tobbikz/Lyn/issues/236) |
+| 117 | Zero-noise extrapolation (ZNE) mitigation | **A** | [#237](https://github.com/tobbikz/Lyn/issues/237) |
+| 118 | Probabilistic error cancellation interface | **A** | [#238](https://github.com/tobbikz/Lyn/issues/238) |
+| 119 | Dynamical decoupling sequence helpers | **A** | [#239](https://github.com/tobbikz/Lyn/issues/239) |
+| 120 | Quantum volume / CLOPS-style benchmark pack | **A** | [#240](https://github.com/tobbikz/Lyn/issues/240) |
+| 121 | Randomized benchmarking smoke | **A** | [#241](https://github.com/tobbikz/Lyn/issues/241) |
+| 122 | Process tomography stub (tiny) | **A** | [#242](https://github.com/tobbikz/Lyn/issues/242) |
+| 123 | State tomography stub (tiny) | **A** | [#243](https://github.com/tobbikz/Lyn/issues/243) |
+| 124 | Hamiltonian / Pauli sum type | **A** | [#244](https://github.com/tobbikz/Lyn/issues/244) |
+| 125 | Trotterization helper | **A** | [#245](https://github.com/tobbikz/Lyn/issues/245) |
+| 126 | Variational ansatz templates (hardware-efficient) | **A** | [#246](https://github.com/tobbikz/Lyn/issues/246) |
+| 127 | Parameter-shift gradient kit | **A** | [#247](https://github.com/tobbikz/Lyn/issues/247) |
+| 128 | PennyLane polyglot deepen | **A** | [#248](https://github.com/tobbikz/Lyn/issues/248) |
+| 129 | QuTiP kit door | **A** | [#249](https://github.com/tobbikz/Lyn/issues/249) |
+| 130 | OpenFermion / chem Hamiltonian ingest | **A** | [#250](https://github.com/tobbikz/Lyn/issues/250) |
+| 131 | GPU statevector backend (optional) | **A** | [#251](https://github.com/tobbikz/Lyn/issues/251) |
+| 132 | Tensor-network sim backend (MPS) | **A** | [#252](https://github.com/tobbikz/Lyn/issues/252) |
+| 133 | Distributed multi-node sim | **A** | [#253](https://github.com/tobbikz/Lyn/issues/253) |
+| 134 | Clifford+T count cost model | **A** | [#254](https://github.com/tobbikz/Lyn/issues/254) |
+| 135 | Magic-state distillation interface | **A** | [#255](https://github.com/tobbikz/Lyn/issues/255) |
+| 136 | Lattice surgery API sketch | **A** | [#256](https://github.com/tobbikz/Lyn/issues/256) |
+| 137 | ZX-calculus rewrite kit | **A** | [#257](https://github.com/tobbikz/Lyn/issues/257) |
+| 138 | Quantum debugger: breakpoints on measure | **A** | [#258](https://github.com/tobbikz/Lyn/issues/258) |
+| 139 | Circuit diff / equality under rewrite | **A** | [#259](https://github.com/tobbikz/Lyn/issues/259) |
+| 140 | Resource estimator kit (Azure RE shaped) | **A** | [#260](https://github.com/tobbikz/Lyn/issues/260) |
+| 141 | Fault-tolerance threshold docs + non-goals | **A** | [#261](https://github.com/tobbikz/Lyn/issues/261) |
+| 142 | Mid-circuit measure + reset deepen | **A** | [#262](https://github.com/tobbikz/Lyn/issues/262) |
+| 143 | Classical co-processor callback hooks | **A** | [#263](https://github.com/tobbikz/Lyn/issues/263) |
+| 144 | Multi-tenant quantum sim isolation | **A** | [#264](https://github.com/tobbikz/Lyn/issues/264) |
+| 145 | Job priority / fair-share INTENT | **A** | [#265](https://github.com/tobbikz/Lyn/issues/265) |
+| 146 | Calibration data ingest schema | **A** | [#266](https://github.com/tobbikz/Lyn/issues/266) |
+| 147 | Drift detection / recalibrate scar | **A** | [#267](https://github.com/tobbikz/Lyn/issues/267) |
+| 148 | Quantum + ML hybrid loop (kit) | **A** | [#268](https://github.com/tobbikz/Lyn/issues/268) |
+| 149 | Export to qiskit QuantumCircuit JSON | **A** | [#269](https://github.com/tobbikz/Lyn/issues/269) |
+| 150 | Import from Quil / Cirq JSON | **A** | [#270](https://github.com/tobbikz/Lyn/issues/270) |
+| 151 | Visualizer SVG/HTML amp bars | **A** | [#271](https://github.com/tobbikz/Lyn/issues/271) |
+| 152 | Educational notebook pack (non-PHI) | **A** | [#272](https://github.com/tobbikz/Lyn/issues/272) |
+| 153 | F-QU FEATURES family finalize | **A** | [#273](https://github.com/tobbikz/Lyn/issues/273) |
+| 154 | lyn quantum doctor (env/backends) | **A** | [#274](https://github.com/tobbikz/Lyn/issues/274) |
+| 155 | PQC cert chain / PKI stub | **B** | [#275](https://github.com/tobbikz/Lyn/issues/275) |
+| 156 | Quantum-safe VPN note for fleet | **B** | [#276](https://github.com/tobbikz/Lyn/issues/276) |
+| 157 | Harvest-now-decrypt-later threat doc | **B** | [#277](https://github.com/tobbikz/Lyn/issues/277) |
+| 158 | Crypto-agility test suite | **B** | [#278](https://github.com/tobbikz/Lyn/issues/278) |
+| 159 | Deprecate HMAC-only long-term keys (policy) | **B** | [#279](https://github.com/tobbikz/Lyn/issues/279) |
+| 160 | Full FTQC stack in-kernel — explicit non-goal near-term | **later** | [#280](https://github.com/tobbikz/Lyn/issues/280) |
+| 161 | Custom silicon compiler | **later** | [#281](https://github.com/tobbikz/Lyn/issues/281) |
+| 162 | Batch-3 closeout: roadmap + open batch 4 tracker if needed | **now** | [#282](https://github.com/tobbikz/Lyn/issues/282) |
+
 ## Non-goals (keep carved)
 
 - Rewriting `lync` to C for quantum glory  

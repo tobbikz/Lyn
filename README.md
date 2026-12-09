@@ -314,6 +314,7 @@ Self-check Prefer-Lyn bar:
 | Memory / ABI / UB | [MEMORY_MODEL.md](docs/MEMORY_MODEL.md) · [ABI.md](docs/ABI.md) · [UB.md](docs/UB.md) |
 | Progress | [PROGRESS.md](docs/PROGRESS.md) |
 | QA campaign (tag/README briefing) | [QA_CAMPAIGN_2026-12.md](docs/QA_CAMPAIGN_2026-12.md) |
+| Domains (wire · quantum · bio · medic) | [DOMAINS.md](docs/DOMAINS.md) · [QUANTUM_ROADMAP.md](docs/QUANTUM_ROADMAP.md) |
 
 ---
 
