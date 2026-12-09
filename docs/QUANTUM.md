@@ -2,6 +2,8 @@
 
 Lyn trata la cuántica como **efecto + backend**, no como razón para reescribir el toolchain.
 
+**Roadmap (normal → quantum-safe crypto):** [QUANTUM_ROADMAP.md](QUANTUM_ROADMAP.md) (~50-item inventory · Phase A/B · WIP slices Q0–Q6).
+
 ## Estado actual
 
 | Pieza | Rol |
