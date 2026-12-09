@@ -228,8 +228,12 @@ pub enum Op {
     QuantumBarrier,
     Measure,
     MeasureShots,
+    MeasureInferred,
     QuantumGateCount,
     QuantumDepth,
+    QuantumFidelity,
+    QuantumDump,
+    QuantumBloch,
     ReadFile,
     WriteFile,
     HttpGet,
@@ -1964,6 +1968,24 @@ pub fn execute_with_hook(
             Op::QuantumDepth => {
                 stack.push(Value::Int(crate::quantum::quantum_depth()));
             }
+            Op::QuantumFidelity => {
+                stack.push(Value::Float(crate::quantum::quantum_fidelity()));
+            }
+            Op::QuantumDump => {
+                stack.push(Value::Str(crate::quantum::dump_json()));
+            }
+            Op::QuantumBloch => {
+                let q = expect_int(pop(&mut stack)?, "quantum_bloch")?;
+                stack.push(Value::Str(crate::quantum::bloch_json(q)?));
+            }
+            Op::MeasureInferred => {
+                let q = expect_int(pop(&mut stack)?, "measure_inferred")?;
+                let bit = crate::quantum::measure(q)?;
+                stack.push(Value::Epistemic {
+                    tag: EpistemicTag::Inferred,
+                    value: Box::new(Value::Int(bit)),
+                });
+            }
             Op::ReadFile => {
                 crate::sandbox::require("fs", "read_file")?;
                 let path = expect_str(pop(&mut stack)?, "read_file")?;
@@ -3315,6 +3337,24 @@ fn run_chunk_with_locals(
             }
             Op::QuantumDepth => {
                 stack.push(Value::Int(crate::quantum::quantum_depth()));
+            }
+            Op::QuantumFidelity => {
+                stack.push(Value::Float(crate::quantum::quantum_fidelity()));
+            }
+            Op::QuantumDump => {
+                stack.push(Value::Str(crate::quantum::dump_json()));
+            }
+            Op::QuantumBloch => {
+                let q = expect_int(pop(&mut stack)?, "quantum_bloch")?;
+                stack.push(Value::Str(crate::quantum::bloch_json(q)?));
+            }
+            Op::MeasureInferred => {
+                let q = expect_int(pop(&mut stack)?, "measure_inferred")?;
+                let bit = crate::quantum::measure(q)?;
+                stack.push(Value::Epistemic {
+                    tag: EpistemicTag::Inferred,
+                    value: Box::new(Value::Int(bit)),
+                });
             }
             Op::ReadFile => {
                 crate::sandbox::require("fs", "read_file")?;

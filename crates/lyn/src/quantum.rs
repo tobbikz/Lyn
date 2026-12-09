@@ -519,9 +519,82 @@ pub fn quantum_depth() -> i64 {
     SIM.with(|s| s.borrow().depth as i64)
 }
 
-#[cfg(test)]
-fn pi() -> f64 {
-    std::f64::consts::PI
+/// Ideal CPU sim: gate fidelity introspect always 1.0 (noise backends later).
+pub fn quantum_fidelity() -> f64 {
+    1.0
+}
+
+pub fn qubit_count() -> i64 {
+    SIM.with(|s| s.borrow().n as i64)
+}
+
+/// Status JSON for `lyn quantum` (backend honesty).
+pub fn status_json() -> String {
+    let n = qubit_count();
+    let gc = quantum_gate_count();
+    let depth = quantum_depth();
+    let max = configured_max_qubits();
+    format!(
+        "{{\"backend\":\"sim\",\"qubits\":{n},\"max_qubits\":{max},\"gate_count\":{gc},\"depth\":{depth},\"fidelity\":1.0,\"native\":\"eval-bridge for extended quantum gates\",\"qpu\":\"stub-kit TAINTED\"}}"
+    )
+}
+
+/// Amplitude dump JSON (re/im per basis index).
+pub fn dump_json() -> String {
+    SIM.with(|s| {
+        let sim = s.borrow();
+        let mut parts = Vec::with_capacity(sim.amps.len());
+        for (i, a) in sim.amps.iter().enumerate() {
+            parts.push(format!(
+                "{{\"i\":{i},\"re\":{:.10},\"im\":{:.10},\"p\":{:.10}}}",
+                a.re,
+                a.im,
+                a.norm2()
+            ));
+        }
+        format!(
+            "{{\"n\":{},\"amps\":[{}]}}",
+            sim.n,
+            parts.join(",")
+        )
+    })
+}
+
+/// Bloch vector for one qubit (reduced DM). Ideal single-qubit or partial trace.
+pub fn bloch_json(q: i64) -> Result<String> {
+    let q = handle(q)? as usize;
+    SIM.with(|s| {
+        let sim = s.borrow();
+        if q >= sim.n {
+            return Err(Error::Runtime {
+                message: format!("E546: bad qubit id {q} (allocated 0..{})", sim.n),
+            });
+        }
+        let bit = 1usize << q;
+        let mut rho00 = 0.0;
+        let mut rho11 = 0.0;
+        let mut rho01_re = 0.0;
+        let mut rho01_im = 0.0;
+        for i in 0..sim.dim() {
+            if i & bit != 0 {
+                continue;
+            }
+            let j = i | bit;
+            let a0 = sim.amps[i];
+            let a1 = sim.amps[j];
+            rho00 += a0.norm2();
+            rho11 += a1.norm2();
+            // ρ01 += a0 * conj(a1)
+            rho01_re += a0.re * a1.re + a0.im * a1.im;
+            rho01_im += a0.im * a1.re - a0.re * a1.im;
+        }
+        let x = 2.0 * rho01_re;
+        let y = 2.0 * rho01_im;
+        let z = rho00 - rho11;
+        Ok(format!(
+            "{{\"q\":{q},\"x\":{x:.8},\"y\":{y:.8},\"z\":{z:.8},\"backend\":\"sim\"}}"
+        ))
+    })
 }
 
 #[cfg(test)]
@@ -580,7 +653,7 @@ mod tests {
     fn rx_pi_equals_x() {
         reset();
         let q = qalloc().unwrap();
-        rx(q, pi()).unwrap();
+        rx(q, std::f64::consts::PI).unwrap();
         assert_eq!(measure(q).unwrap(), 1);
     }
 
