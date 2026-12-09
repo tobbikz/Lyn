@@ -891,6 +891,17 @@ smoke = []
 note = "tenants/debug/export/svg/surface/shor/aer"
 
 [[live]]
+id = "F-QU-08"
+paths = [
+  "corpus/quantum_batch3b.lyn",
+  "crates/lyn/src/quantum.rs",
+  "crates/lyn/src/quantum_kits.rs",
+  "docs/QUANTUM.md",
+]
+smoke = []
+note = "network/photonic/annealer/pulse/zne/pec/dd/qv/rb/tomo"
+
+[[live]]
 id = "F-PL-31"
 paths = ["scripts/fleet_tls_smoke.sh", "docs/FLEET_MULTIHOST.md"]
 smoke = []
