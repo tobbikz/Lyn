@@ -712,6 +712,16 @@ fn eval_expr(
                     }
                     return Ok(Flow::Value(eval_call(&callee, &values, fns, out)?));
                 }
+                // #465 — imported module namespace: honest missing-member
+                // error instead of falling through to "undefined name".
+                let mod_prefix = format!("{prefix}.");
+                if fns.keys().any(|k| k.starts_with(&mod_prefix)) {
+                    return Err(Error::Runtime {
+                        message: format!(
+                            "module `{prefix}` has no member `{method}` (check spelling, or add it to the module)"
+                        ),
+                    });
+                }
             }
             let obj = match eval_expr(object, env, fns, out)? {
                 Flow::Return(r) => return Ok(Flow::Return(r)),

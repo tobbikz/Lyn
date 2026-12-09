@@ -1299,6 +1299,18 @@ fn type_of(
                         type_params,
                     );
                 }
+                // #465 — `prefix` is an imported module namespace (linked
+                // fns are qualified `mod.member`): report the missing
+                // member instead of falling through to "undefined name
+                // <module>", which sent users hunting for a broken import.
+                let mod_prefix = format!("{prefix}.");
+                if fns.keys().any(|k| k.starts_with(&mod_prefix)) {
+                    return Err(Error::Check {
+                        message: format!(
+                            "module `{prefix}` has no member `{method}` (check spelling, or add it to the module)"
+                        ),
+                    });
+                }
             }
             let ot = type_of(
                 object, locals, fns, records, builtins, scope, fn_name, type_params,
