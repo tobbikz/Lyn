@@ -69,7 +69,7 @@ Vacío: `([]: List[Int])`. `spawn foo()` es soft-keyword (permite `fn spawn_pane
 | `http_get` | `Str -> Str` | `net` | `http://` o `https://` (ureq/TLS) |
 | `sleep_ms` | `Int -> Unit` | `async` | sleep host (clamp 60s) |
 | `range` | `Int, Int -> List[Int]` | — | half-open `[start, end)` (v1) |
-| `map_new` / `map_set` / `map_get` / `map_has` / `map_keys` | Map[Str,V] | — | Wave 2 |
+| `map_new` / `map_set` / `map_get` / `map_has` / `map_keys` | Map[Str,V] (see note) | — | Wave 2 — persistent maps; `map_get`→Option[V] |
 | `abs` / `min` / `max` / `clamp` | Int | — | Wave 2 |
 | `list_sum` / `list_rev` / `list_map` / `list_filter` | List + Fn | — | Wave 2 |
 | `json_parse` / `json_stringify` | Str ↔ Json | — | Wave 2 |
@@ -88,6 +88,13 @@ Vacío: `([]: List[Int])`. `spawn foo()` es soft-keyword (permite `fn spawn_pane
 | `str_format` | `Str, Str -> Str` | — | reemplaza `{0}` |
 | `len` / `get` / `push` / `str_int` | listas / Int | — | poly |
 | `str_len` / `str_concat` / `str_slice` | Str | — | unicode-aware len/slice |
+
+### Map builtins — semantic real (#33)
+
+- `map_new[V]()` — el type argument es el tipo de **valor**; las keys son fijas `Str` (`map_new[Int]()` → `Map[Str,Int]`).
+- `map_get(m,k)` devuelve **`Option[V]`**, no `V` — desempaquetar con `match` (`Some(v)`/`None`).
+- `map_has(m,k)` devuelve **`Bool`** — usar directo en `?map_has(m,k){…}:{…}`, sin comparar `==1`.
+- `map_set(m,k,v)` / `map_remove` son **persistentes**: devuelven un map NUEVO y no tocan `m` — hay que reasignar: `m=map_set(m,k,v)`. Descartar el resultado es un footgun silencioso (misma regla que `push` en listas).
 
 ## Ejecución
 
