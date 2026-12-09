@@ -821,9 +821,15 @@ note = "catalog kinds all pass llm-gate check"
 
 [[live]]
 id = "F-PL-30"
-paths = ["corpus/quantum.lyn", "scripts/quantum_planetary_smoke.sh"]
+paths = [
+  "corpus/quantum.lyn",
+  "corpus/quantum_gates.lyn",
+  "corpus/quantum_golden.lyn",
+  "corpus/quantum_cap_bad.lyn",
+  "scripts/quantum_planetary_smoke.sh",
+]
 smoke = []
-note = "quantum domain planetary"
+note = "quantum domain planetary + Q1 gates/golden/E545"
 
 [[live]]
 id = "F-PL-31"
