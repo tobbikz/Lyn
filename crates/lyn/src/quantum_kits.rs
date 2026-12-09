@@ -1,10 +1,10 @@
-//! Quantum HostCall stubs — QPU / vendor sim. Outputs are **TAINTED** until verify_gate.
+//! Quantum HostCall stubs + noise/QASM/Circ surface. Cloud kits are **TAINTED**.
 
 use std::collections::HashMap;
 use std::io::Write;
 
 use crate::ast::{Effect, EpistemicTag, Type};
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::eval::Value;
 use crate::host_kits::{register_kit, HostHandler};
 use crate::stdlib::Builtin;
@@ -23,43 +23,136 @@ fn tainted_ret() -> Type {
     }
 }
 
-fn qpu_submit(_name: &str, args: &[Value], _out: &mut dyn Write) -> Result<Value> {
-    let body = match args.first() {
-        Some(Value::Str(s)) => s.as_str(),
-        _ => "",
-    };
+fn as_i64(v: &Value, ctx: &str) -> Result<i64> {
+    match v {
+        Value::Int(n) => Ok(*n),
+        _ => Err(Error::Runtime {
+            message: format!("{ctx} expects Int"),
+        }),
+    }
+}
+
+fn as_f64(v: &Value, ctx: &str) -> Result<f64> {
+    match v {
+        Value::Float(f) => Ok(*f),
+        Value::Int(n) => Ok(*n as f64),
+        _ => Err(Error::Runtime {
+            message: format!("{ctx} expects Float"),
+        }),
+    }
+}
+
+fn as_str<'a>(v: &'a Value, ctx: &str) -> Result<&'a str> {
+    match v {
+        Value::Str(s) => Ok(s),
+        _ => Err(Error::Runtime {
+            message: format!("{ctx} expects Str"),
+        }),
+    }
+}
+
+fn cloud_stub(kit: &str, args: &[Value]) -> Result<Value> {
+    let body = args
+        .first()
+        .and_then(|v| match v {
+            Value::Str(s) => Some(s.as_str()),
+            _ => None,
+        })
+        .unwrap_or("");
     Ok(wrap_tainted(format!(
-        "{{\"ok\":false,\"kit\":\"qpu_submit\",\"reason\":\"no cloud QPU wired\",\"circuit_len\":{},\"hint\":\"HostCall stub — not hardware\"}}",
+        "{{\"ok\":false,\"kit\":{kit:?},\"reason\":\"no cloud QPU wired\",\"payload_len\":{},\"hint\":\"TAINTED stub — not hardware\"}}",
         body.len()
     )))
 }
 
-fn vendor_sim(_name: &str, args: &[Value], _out: &mut dyn Write) -> Result<Value> {
-    let backend = match args.first() {
-        Some(Value::Str(s)) => s.as_str(),
-        _ => "unknown",
-    };
-    let circ = match args.get(1) {
-        Some(Value::Str(s)) => s.as_str(),
-        _ => "",
-    };
-    Ok(wrap_tainted(format!(
-        "{{\"ok\":false,\"kit\":\"vendor_sim\",\"backend\":{backend:?},\"circuit_len\":{},\"hint\":\"use py_call for Qiskit/Cirq; stub only\"}}",
-        circ.len()
-    )))
-}
-
-fn dispatch(name: &str, args: &[Value], out: &mut dyn Write) -> Result<Value> {
+fn dispatch(name: &str, args: &[Value], _out: &mut dyn Write) -> Result<Value> {
     match name {
-        "qpu_submit" => qpu_submit(name, args, out),
-        "vendor_sim" => vendor_sim(name, args, out),
-        other => Err(crate::error::Error::Runtime {
+        "qpu_submit" | "ibm_quantum" | "aws_braket" | "azure_quantum" => cloud_stub(name, args),
+        "vendor_sim" => {
+            let backend = args
+                .first()
+                .and_then(|v| match v {
+                    Value::Str(s) => Some(s.as_str()),
+                    _ => None,
+                })
+                .unwrap_or("unknown");
+            let circ = args
+                .get(1)
+                .and_then(|v| match v {
+                    Value::Str(s) => Some(s.as_str()),
+                    _ => None,
+                })
+                .unwrap_or("");
+            Ok(wrap_tainted(format!(
+                "{{\"ok\":false,\"kit\":\"vendor_sim\",\"backend\":{backend:?},\"circuit_len\":{},\"hint\":\"use py_call for Qiskit/Cirq; stub only\"}}",
+                circ.len()
+            )))
+        }
+        "quantum_noisy" => {
+            let on = as_i64(args.first().unwrap_or(&Value::Int(0)), "quantum_noisy")?;
+            let p = as_f64(args.get(1).unwrap_or(&Value::Float(0.01)), "quantum_noisy")?;
+            crate::quantum::quantum_noisy(on, p)?;
+            Ok(Value::Unit)
+        }
+        "depolarize" => {
+            let q = as_i64(args.first().ok_or_else(|| Error::Runtime {
+                message: "depolarize expects (Qubit, Float)".into(),
+            })?, "depolarize")?;
+            let p = as_f64(args.get(1).ok_or_else(|| Error::Runtime {
+                message: "depolarize expects (Qubit, Float)".into(),
+            })?, "depolarize")?;
+            crate::quantum::depolarize(q, p)?;
+            Ok(Value::Unit)
+        }
+        "amplitude_damp" => {
+            let q = as_i64(args.first().ok_or_else(|| Error::Runtime {
+                message: "amplitude_damp expects (Qubit, Float)".into(),
+            })?, "amplitude_damp")?;
+            let g = as_f64(args.get(1).ok_or_else(|| Error::Runtime {
+                message: "amplitude_damp expects (Qubit, Float)".into(),
+            })?, "amplitude_damp")?;
+            crate::quantum::amplitude_damp(q, g)?;
+            Ok(Value::Unit)
+        }
+        "phase_damp" => {
+            let q = as_i64(args.first().ok_or_else(|| Error::Runtime {
+                message: "phase_damp expects (Qubit, Float)".into(),
+            })?, "phase_damp")?;
+            let l = as_f64(args.get(1).ok_or_else(|| Error::Runtime {
+                message: "phase_damp expects (Qubit, Float)".into(),
+            })?, "phase_damp")?;
+            crate::quantum::phase_damp(q, l)?;
+            Ok(Value::Unit)
+        }
+        "quantum_width" => Ok(Value::Int(crate::quantum::quantum_width())),
+        "quantum_circ" => Ok(Value::Str(crate::quantum::circ_json())),
+        "quantum_qasm" | "quantum_qasm_emit" => Ok(Value::Str(crate::quantum::qasm_emit())),
+        "quantum_qasm_ingest" => {
+            let src = as_str(args.first().ok_or_else(|| Error::Runtime {
+                message: "quantum_qasm_ingest expects Str".into(),
+            })?, "quantum_qasm_ingest")?;
+            crate::quantum::qasm_ingest(src)?;
+            Ok(Value::Unit)
+        }
+        "qubit" => {
+            // Int → Qubit handle cast (after qasm_ingest / known ids).
+            let id = as_i64(args.first().ok_or_else(|| Error::Runtime {
+                message: "qubit expects Int".into(),
+            })?, "qubit")?;
+            if id < 0 || id >= crate::quantum::qubit_count() {
+                return Err(Error::Runtime {
+                    message: format!("E546: qubit id {id} out of range"),
+                });
+            }
+            Ok(Value::Int(id))
+        }
+        other => Err(Error::Runtime {
             message: format!("quantum kit: unknown `{other}`"),
         }),
     }
 }
 
-/// Register QPU/vendor stubs (idempotent).
+/// Register QPU/vendor stubs + noise/QASM/Circ (idempotent).
 pub fn register_quantum_kits() -> Result<()> {
     let builtins = vec![
         Builtin {
@@ -74,6 +167,84 @@ pub fn register_quantum_kits() -> Result<()> {
             ret: tainted_ret(),
             effects: &[Effect::Quantum],
         },
+        Builtin {
+            name: "ibm_quantum",
+            params: &[Type::Str],
+            ret: tainted_ret(),
+            effects: &[Effect::Quantum, Effect::Net],
+        },
+        Builtin {
+            name: "aws_braket",
+            params: &[Type::Str],
+            ret: tainted_ret(),
+            effects: &[Effect::Quantum, Effect::Net],
+        },
+        Builtin {
+            name: "azure_quantum",
+            params: &[Type::Str],
+            ret: tainted_ret(),
+            effects: &[Effect::Quantum, Effect::Net],
+        },
+        Builtin {
+            name: "quantum_noisy",
+            params: &[Type::Int, Type::Float],
+            ret: Type::Unit,
+            effects: &[Effect::Quantum],
+        },
+        Builtin {
+            name: "depolarize",
+            params: &[Type::Qubit, Type::Float],
+            ret: Type::Unit,
+            effects: &[Effect::Quantum],
+        },
+        Builtin {
+            name: "amplitude_damp",
+            params: &[Type::Qubit, Type::Float],
+            ret: Type::Unit,
+            effects: &[Effect::Quantum],
+        },
+        Builtin {
+            name: "phase_damp",
+            params: &[Type::Qubit, Type::Float],
+            ret: Type::Unit,
+            effects: &[Effect::Quantum],
+        },
+        Builtin {
+            name: "quantum_width",
+            params: &[],
+            ret: Type::Int,
+            effects: &[Effect::Quantum],
+        },
+        Builtin {
+            name: "quantum_circ",
+            params: &[],
+            ret: Type::Str,
+            effects: &[Effect::Quantum],
+        },
+        Builtin {
+            name: "quantum_qasm",
+            params: &[],
+            ret: Type::Str,
+            effects: &[Effect::Quantum],
+        },
+        Builtin {
+            name: "quantum_qasm_emit",
+            params: &[],
+            ret: Type::Str,
+            effects: &[Effect::Quantum],
+        },
+        Builtin {
+            name: "quantum_qasm_ingest",
+            params: &[Type::Str],
+            ret: Type::Unit,
+            effects: &[Effect::Quantum],
+        },
+        Builtin {
+            name: "qubit",
+            params: &[Type::Int],
+            ret: Type::Qubit,
+            effects: &[Effect::Quantum],
+        },
     ];
     let handler: HostHandler = dispatch;
     let mut handlers: HashMap<String, HostHandler> = HashMap::new();
@@ -86,13 +257,13 @@ pub fn register_quantum_kits() -> Result<()> {
 pub fn smoke_quantum_kits() -> Result<()> {
     register_quantum_kits()?;
     let mut sink = Vec::new();
-    let v = qpu_submit("qpu_submit", &[Value::Str("{}".into())], &mut sink)?;
+    let v = dispatch("ibm_quantum", &[Value::Str("{}".into())], &mut sink)?;
     match v {
         Value::Epistemic {
             tag: EpistemicTag::Tainted,
             ..
         } => Ok(()),
-        other => Err(crate::error::Error::Runtime {
+        other => Err(Error::Runtime {
             message: format!("quantum kit smoke: expected Tainted, got {other}"),
         }),
     }

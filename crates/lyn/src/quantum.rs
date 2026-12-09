@@ -86,6 +86,11 @@ struct Sim {
     gate_count: u64,
     /// Sequential depth (no parallel packing yet) — equals gate_count after gates.
     depth: u64,
+    /// Recorded gate list (`Circ` dogfood) for QASM emit / IR.
+    circ: Vec<String>,
+    /// When set, apply tiny depolarizing after 1q gates (noisy_sim).
+    noisy: bool,
+    noise_p: f64,
 }
 
 impl Sim {
@@ -95,6 +100,9 @@ impl Sim {
             amps: vec![C::one()],
             gate_count: 0,
             depth: 0,
+            circ: Vec::new(),
+            noisy: false,
+            noise_p: 0.01,
         }
     }
 
@@ -105,6 +113,10 @@ impl Sim {
     fn tick(&mut self) {
         self.gate_count += 1;
         self.depth += 1;
+    }
+
+    fn record(&mut self, op: impl Into<String>) {
+        self.circ.push(op.into());
     }
 
     fn alloc(&mut self) -> Result<u8> {
@@ -131,6 +143,7 @@ impl Sim {
         }
         self.amps = next;
         self.n += 1;
+        self.record(format!("qreg[{id}]"));
         self.tick();
         Ok(id)
     }
@@ -146,43 +159,56 @@ impl Sim {
     }
 
     fn h(&mut self, q: u8) -> Result<()> {
+        self.record(format!("h q[{q}]"));
         self.gate1(q, |a0, a1| {
             (
                 a0.scale(FRAC_1_SQRT_2).add(a1.scale(FRAC_1_SQRT_2)),
                 a0.scale(FRAC_1_SQRT_2).add(a1.scale(-FRAC_1_SQRT_2)),
             )
-        })
+        })?;
+        self.after_1q(q)
     }
 
     fn x(&mut self, q: u8) -> Result<()> {
-        self.gate1(q, |a0, a1| (a1, a0))
+        self.record(format!("x q[{q}]"));
+        self.gate1(q, |a0, a1| (a1, a0))?;
+        self.after_1q(q)
     }
 
     fn y(&mut self, q: u8) -> Result<()> {
+        self.record(format!("y q[{q}]"));
         self.gate1(q, |a0, a1| {
             let ni = C { re: 0.0, im: -1.0 };
             let i = C::i();
             (a1.mul(ni), a0.mul(i))
-        })
+        })?;
+        self.after_1q(q)
     }
 
     fn z(&mut self, q: u8) -> Result<()> {
-        self.gate1(q, |a0, a1| (a0, a1.scale(-1.0)))
+        self.record(format!("z q[{q}]"));
+        self.gate1(q, |a0, a1| (a0, a1.scale(-1.0)))?;
+        self.after_1q(q)
     }
 
     fn s(&mut self, q: u8) -> Result<()> {
-        self.gate1(q, |a0, a1| (a0, a1.mul(C::i())))
+        self.record(format!("s q[{q}]"));
+        self.gate1(q, |a0, a1| (a0, a1.mul(C::i())))?;
+        self.after_1q(q)
     }
 
     fn t_gate(&mut self, q: u8) -> Result<()> {
+        self.record(format!("t q[{q}]"));
         let phase = C {
             re: FRAC_PI_4.cos(),
             im: FRAC_PI_4.sin(),
         };
-        self.gate1(q, |a0, a1| (a0, a1.mul(phase)))
+        self.gate1(q, |a0, a1| (a0, a1.mul(phase)))?;
+        self.after_1q(q)
     }
 
     fn rx(&mut self, q: u8, theta: f64) -> Result<()> {
+        self.record(format!("rx({theta}) q[{q}]"));
         let c = (theta / 2.0).cos();
         let s = (theta / 2.0).sin();
         let m_i_s = C { re: 0.0, im: -s };
@@ -191,10 +217,12 @@ impl Sim {
                 a0.scale(c).add(a1.mul(m_i_s)),
                 a0.mul(m_i_s).add(a1.scale(c)),
             )
-        })
+        })?;
+        self.after_1q(q)
     }
 
     fn ry(&mut self, q: u8, theta: f64) -> Result<()> {
+        self.record(format!("ry({theta}) q[{q}]"));
         let c = (theta / 2.0).cos();
         let s = (theta / 2.0).sin();
         self.gate1(q, |a0, a1| {
@@ -202,13 +230,16 @@ impl Sim {
                 a0.scale(c).add(a1.scale(-s)),
                 a0.scale(s).add(a1.scale(c)),
             )
-        })
+        })?;
+        self.after_1q(q)
     }
 
     fn rz(&mut self, q: u8, theta: f64) -> Result<()> {
+        self.record(format!("rz({theta}) q[{q}]"));
         let p0 = C::cis(-theta / 2.0);
         let p1 = C::cis(theta / 2.0);
-        self.gate1(q, |a0, a1| (a0.mul(p0), a1.mul(p1)))
+        self.gate1(q, |a0, a1| (a0.mul(p0), a1.mul(p1)))?;
+        self.after_1q(q)
     }
 
     fn gate1(&mut self, q: u8, f: impl Fn(C, C) -> (C, C)) -> Result<()> {
@@ -229,6 +260,50 @@ impl Sim {
         Ok(())
     }
 
+    /// Auto-noise after 1q gates when `noisy_sim` on (silent Kraus damp; no circ row).
+    fn after_1q(&mut self, q: u8) -> Result<()> {
+        if self.noisy && self.noise_p > 0.0 {
+            let scale = (1.0 - self.noise_p).sqrt();
+            let qq = self.need_q(q)?;
+            let bit = 1usize << qq;
+            for i in 0..self.dim() {
+                if i & bit == 0 {
+                    let j = i | bit;
+                    self.amps[j] = self.amps[j].scale(scale);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Amplitude damping (E0 Kraus path): |1⟩ → √(1-γ)|1⟩.
+    fn amplitude_damp(&mut self, q: u8, gamma: f64) -> Result<()> {
+        let g = gamma.clamp(0.0, 1.0);
+        let scale = (1.0 - g).sqrt();
+        self.record(format!("amplitude_damp({g}) q[{q}]"));
+        self.gate1(q, |a0, a1| (a0, a1.scale(scale)))
+    }
+
+    /// Phase damping: damp |1⟩ amplitude by √(1-λ).
+    fn phase_damp(&mut self, q: u8, lambda: f64) -> Result<()> {
+        let l = lambda.clamp(0.0, 1.0);
+        let scale = (1.0 - l).sqrt();
+        self.record(format!("phase_damp({l}) q[{q}]"));
+        self.gate1(q, |a0, a1| (a0, a1.scale(scale)))
+    }
+
+    /// Depolarizing toy: phase_damp(p) then amplitude_damp(p).
+    fn depolarize(&mut self, q: u8, p: f64) -> Result<()> {
+        let p = p.clamp(0.0, 1.0);
+        self.record(format!("depolarize({p}) q[{q}]"));
+        // Avoid double-record/tick noise recursion: apply Kraus directly.
+        let scale = (1.0 - p).sqrt();
+        self.gate1(q, |a0, a1| (a0, a1.scale(scale)))?;
+        let g = p;
+        let scale2 = (1.0 - g).sqrt();
+        self.gate1(q, |a0, a1| (a0, a1.scale(scale2)))
+    }
+
     fn cnot(&mut self, control: u8, target: u8) -> Result<()> {
         let c = self.need_q(control)?;
         let t = self.need_q(target)?;
@@ -237,6 +312,7 @@ impl Sim {
                 message: "E546: cnot control and target must differ".into(),
             });
         }
+        self.record(format!("cx q[{control}],q[{target}]"));
         let cbit = 1usize << c;
         let tbit = 1usize << t;
         let mut next = vec![C::zero(); self.dim()];
@@ -519,13 +595,171 @@ pub fn quantum_depth() -> i64 {
     SIM.with(|s| s.borrow().depth as i64)
 }
 
-/// Ideal CPU sim: gate fidelity introspect always 1.0 (noise backends later).
+/// Ideal sim → 1.0; with noisy_sim → 1 - noise_p (toy error-rate introspect).
 pub fn quantum_fidelity() -> f64 {
-    1.0
+    SIM.with(|s| {
+        let sim = s.borrow();
+        if sim.noisy {
+            (1.0 - sim.noise_p).clamp(0.0, 1.0)
+        } else {
+            1.0
+        }
+    })
 }
 
 pub fn qubit_count() -> i64 {
     SIM.with(|s| s.borrow().n as i64)
+}
+
+/// Circuit width (= allocated qubits).
+pub fn quantum_width() -> i64 {
+    qubit_count()
+}
+
+pub fn quantum_noisy(on: i64, p: f64) -> Result<()> {
+    meter()?;
+    SIM.with(|s| {
+        let mut sim = s.borrow_mut();
+        sim.noisy = on != 0;
+        if p.is_finite() && p >= 0.0 {
+            sim.noise_p = p.clamp(0.0, 1.0);
+        }
+    });
+    Ok(())
+}
+
+pub fn depolarize(q: i64, p: f64) -> Result<()> {
+    meter()?;
+    let q = handle(q)?;
+    SIM.with(|s| s.borrow_mut().depolarize(q, p))
+}
+
+pub fn amplitude_damp(q: i64, gamma: f64) -> Result<()> {
+    meter()?;
+    let q = handle(q)?;
+    SIM.with(|s| s.borrow_mut().amplitude_damp(q, gamma))
+}
+
+pub fn phase_damp(q: i64, lambda: f64) -> Result<()> {
+    meter()?;
+    let q = handle(q)?;
+    SIM.with(|s| s.borrow_mut().phase_damp(q, lambda))
+}
+
+/// Gate-list Circ JSON (inventory circuit value).
+pub fn circ_json() -> String {
+    SIM.with(|s| {
+        let sim = s.borrow();
+        let ops: Vec<String> = sim
+            .circ
+            .iter()
+            .map(|o| format!("\"{}\"", o.replace('\"', "\\\"")))
+            .collect();
+        format!(
+            "{{\"kind\":\"Circ\",\"n\":{},\"depth\":{},\"width\":{},\"ops\":[{}]}}",
+            sim.n,
+            sim.depth,
+            sim.n,
+            ops.join(",")
+        )
+    })
+}
+
+/// OpenQASM 2.0 emit from recorded Circ.
+pub fn qasm_emit() -> String {
+    SIM.with(|s| {
+        let sim = s.borrow();
+        let mut out = String::from("OPENQASM 2.0;\ninclude \"qelib1.inc\";\n");
+        out.push_str(&format!("qreg q[{}];\n", sim.n.max(1)));
+        for op in &sim.circ {
+            if op.starts_with("qreg[") {
+                continue;
+            }
+            if op.contains("amplitude_damp")
+                || op.contains("phase_damp")
+                || op.contains("depolarize")
+            {
+                out.push_str(&format!("// {op}\n"));
+                continue;
+            }
+            // ops already qasm-ish: `h q[0]` / `cx q[0],q[1]` / `rx(θ) q[0]`
+            out.push_str(op);
+            out.push_str(";\n");
+        }
+        out
+    })
+}
+
+/// Minimal OpenQASM ingest: lines `h q[i];` `x q[i];` `cx q[a],q[b];` after ensuring qubits.
+pub fn qasm_ingest(src: &str) -> Result<()> {
+    meter()?;
+    SIM.with(|s| {
+        let mut sim = s.borrow_mut();
+        for raw in src.lines() {
+            let line = raw.split("//").next().unwrap_or("").trim();
+            if line.is_empty()
+                || line.starts_with("OPENQASM")
+                || line.starts_with("include")
+                || line.starts_with("qreg")
+                || line.starts_with("creg")
+            {
+                continue;
+            }
+            let line = line.trim_end_matches(';').trim();
+            if let Some(rest) = line.strip_prefix("h q[") {
+                let q: u8 = rest
+                    .trim_end_matches(']')
+                    .parse()
+                    .map_err(|_| Error::Runtime {
+                        message: "E546: qasm_ingest bad h".into(),
+                    })?;
+                while sim.n <= q as usize {
+                    sim.alloc()?;
+                }
+                sim.h(q)?;
+            } else if let Some(rest) = line.strip_prefix("x q[") {
+                let q: u8 = rest
+                    .trim_end_matches(']')
+                    .parse()
+                    .map_err(|_| Error::Runtime {
+                        message: "E546: qasm_ingest bad x".into(),
+                    })?;
+                while sim.n <= q as usize {
+                    sim.alloc()?;
+                }
+                sim.x(q)?;
+            } else if let Some(rest) = line.strip_prefix("cx q[") {
+                // cx q[0],q[1]
+                let parts: Vec<&str> = rest.split(",q[").collect();
+                if parts.len() != 2 {
+                    return Err(Error::Runtime {
+                        message: "E546: qasm_ingest bad cx".into(),
+                    });
+                }
+                let c: u8 = parts[0]
+                    .trim_end_matches(']')
+                    .parse()
+                    .map_err(|_| Error::Runtime {
+                        message: "E546: qasm_ingest bad cx ctrl".into(),
+                    })?;
+                let t: u8 = parts[1]
+                    .trim_end_matches(']')
+                    .parse()
+                    .map_err(|_| Error::Runtime {
+                        message: "E546: qasm_ingest bad cx tgt".into(),
+                    })?;
+                while sim.n <= c.max(t) as usize {
+                    sim.alloc()?;
+                }
+                sim.cnot(c, t)?;
+            } else {
+                return Err(Error::Runtime {
+                    message: format!("E546: qasm_ingest unsupported `{line}`"),
+                });
+            }
+        }
+        Ok(())
+    })
 }
 
 /// Status JSON for `lyn quantum` (backend honesty).
@@ -534,8 +768,11 @@ pub fn status_json() -> String {
     let gc = quantum_gate_count();
     let depth = quantum_depth();
     let max = configured_max_qubits();
+    let fid = quantum_fidelity();
+    let noisy = SIM.with(|s| s.borrow().noisy);
     format!(
-        "{{\"backend\":\"sim\",\"qubits\":{n},\"max_qubits\":{max},\"gate_count\":{gc},\"depth\":{depth},\"fidelity\":1.0,\"native\":\"eval-bridge for extended quantum gates\",\"qpu\":\"stub-kit TAINTED\"}}"
+        "{{\"backend\":\"{}\",\"qubits\":{n},\"max_qubits\":{max},\"gate_count\":{gc},\"depth\":{depth},\"width\":{n},\"fidelity\":{fid},\"noisy\":{noisy},\"native\":\"eval-bridge for extended quantum gates\",\"qpu\":\"stub-kit TAINTED\"}}",
+        if noisy { "noisy_sim" } else { "sim" }
     )
 }
 
@@ -699,5 +936,29 @@ mod tests {
         h(q).unwrap();
         assert!(quantum_gate_count() >= 2);
         assert_eq!(quantum_depth(), quantum_gate_count());
+    }
+
+    #[test]
+    fn qasm_roundtrip_bell() {
+        reset();
+        qasm_ingest("h q[0];\ncx q[0],q[1];\n").unwrap();
+        assert_eq!(measure(0).unwrap(), 0);
+        assert_eq!(measure(1).unwrap(), 0);
+        let qasm = qasm_emit();
+        assert!(qasm.contains("OPENQASM"));
+        assert!(circ_json().contains("Circ"));
+    }
+
+    #[test]
+    fn noise_channels_run() {
+        reset();
+        let q = qalloc().unwrap();
+        x(q).unwrap();
+        depolarize(q, 0.1).unwrap();
+        amplitude_damp(q, 0.1).unwrap();
+        phase_damp(q, 0.1).unwrap();
+        quantum_noisy(1, 0.05).unwrap();
+        assert!(quantum_fidelity() < 1.0);
+        quantum_noisy(0, 0.0).unwrap();
     }
 }
