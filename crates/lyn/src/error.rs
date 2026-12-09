@@ -225,3 +225,37 @@ impl Error {
         serde_json::to_string_pretty(&self.to_diagnostic()).expect("diagnostic serializes")
     }
 }
+
+/// #23 — 1-based (line, col) for a byte offset into `source`.
+pub fn line_col(source: &str, offset: usize) -> Option<(usize, usize)> {
+    let offset = offset.min(source.len());
+    let prefix = &source[..offset];
+    let line = prefix.bytes().filter(|&b| b == b'\n').count() + 1;
+    let line_start = prefix.rfind('\n').map(|p| p + 1).unwrap_or(0);
+    let col = prefix.len() - line_start + 1;
+    Some((line, col))
+}
+
+/// #23 — annotate Lex/Parse errors with the 1-based line:col position
+/// derived from the source. Applied at the `parse()` chokepoint so every
+/// surface (JSON envelope `message`, Display, LSP, `--diagnose`/`--agent`)
+/// carries the position. Check/runtime errors (E300/E500) still lack
+/// positions — AST span threading is tracked separately.
+pub fn annotate_position(err: Error, source: &str) -> Error {
+    let (offset, message) = match &err {
+        Error::Lex { offset, message } => (*offset, message.clone()),
+        Error::Parse { offset, message } => (*offset, message.clone()),
+        _ => return err,
+    };
+    if message.contains("(line ") {
+        return err; // idempotent
+    }
+    let positioned = match line_col(source, offset) {
+        Some((line, col)) => format!("{message} (line {line}, col {col})"),
+        None => message,
+    };
+    match err {
+        Error::Lex { .. } => Error::Lex { offset, message: positioned },
+        _ => Error::Parse { offset, message: positioned },
+    }
+}

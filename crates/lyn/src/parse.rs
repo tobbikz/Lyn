@@ -6,6 +6,13 @@ use crate::error::{Error, Result};
 use crate::lex::{tokenize, Token, TokenKind};
 
 pub fn parse(source: &str) -> Result<Module> {
+    // #23: annotate lex/parse errors with 1-based line:col at the single
+    // chokepoint, so every surface (JSON envelope, Display, LSP, diagnose)
+    // carries the position without plumbing source through each site.
+    parse_inner(source).map_err(|e| crate::error::annotate_position(e, source))
+}
+
+fn parse_inner(source: &str) -> Result<Module> {
     let tokens = tokenize(source)?;
     let mut p = Parser {
         tokens: &tokens,
