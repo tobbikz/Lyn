@@ -1,120 +1,106 @@
 # Lyn domain portfolio
 
-Cross-cutting inventory for **Agents/wire · Normal code · Quantum · Biotech · Medicine** (+ next).  
-Inventories are **issue-tracked**; `live` still requires corpus/smoke (WIP=1). Kits stay **TAINTED** until `verify_gate`.
+Inventories are **issue-tracked**. `live` needs corpus/smoke (WIP=1). Kits **TAINTED** until `verify_gate`.
+
+## WIP order (engineering)
+
+1. **Quantum** — execute Q0→Q6 + PQC kits against batches 1–4 (**inventory frozen** after batch 4)
+2. **Biotech** — epic [#171](https://github.com/tobbikz/Lyn/issues/171)
+3. **Medicine** — epic [#172](https://github.com/tobbikz/Lyn/issues/172)
+4. **Full QA** — residual smokes + QA campaign gaps ([QA_CAMPAIGN_2026-12.md](QA_CAMPAIGN_2026-12.md))
+5. Then deepen **climate / robotics / finance**
+
+**Law / regtech:** out of scope for now (not filed).
 
 ## Epics
 
-| Domain | Epic |
-|--------|------|
-| AI↔AI legible wire | [#169](https://github.com/tobbikz/Lyn/issues/169) |
-| Portfolio umbrella | [#170](https://github.com/tobbikz/Lyn/issues/170) |
-| Biotech | [#171](https://github.com/tobbikz/Lyn/issues/171) |
-| Medicine / clinical | [#172](https://github.com/tobbikz/Lyn/issues/172) |
-| Quantum Phase A/B | [#51](https://github.com/tobbikz/Lyn/issues/51) / [#52](https://github.com/tobbikz/Lyn/issues/52) |
-| Quantum batch tracker | [#53](https://github.com/tobbikz/Lyn/issues/53) |
+| Domain | Epic | Inventory |
+|--------|------|-----------|
+| AI↔AI wire | [#169](https://github.com/tobbikz/Lyn/issues/169) | #173–#182 |
+| Portfolio | [#170](https://github.com/tobbikz/Lyn/issues/170) | this doc |
+| Quantum A/B | [#51](https://github.com/tobbikz/Lyn/issues/51)/[#52](https://github.com/tobbikz/Lyn/issues/52) | batches 1–4 |
+| Quantum tracker | [#53](https://github.com/tobbikz/Lyn/issues/53) · escape [#283](https://github.com/tobbikz/Lyn/issues/283) | freeze |
+| Biotech | [#171](https://github.com/tobbikz/Lyn/issues/171) | #183–#207 |
+| Medicine | [#172](https://github.com/tobbikz/Lyn/issues/172) | #208–#232 |
+| Climate / energy | [#285](https://github.com/tobbikz/Lyn/issues/285) | #288–#302 |
+| Robotics / control | [#286](https://github.com/tobbikz/Lyn/issues/286) | #303–#318 |
+| Finance | [#287](https://github.com/tobbikz/Lyn/issues/287) | #319–#334 |
 
-### Stimulus (wire)
+Wire stimulus: [Disclose.tv framing](https://x.com/disclosetv/status/2130327331847966955).
 
-Public framing that agents may speak opaque languages ([Disclose.tv / Microsoft, Dec 2026](https://x.com/disclosetv/status/2130327331847966955)). Lyn’s answer: **`lyn_intent` / `lyn_ir`** — humans can audit.
+## Quantum batches
 
-## Wire batch 1 (10)
+| Batch | Inventory | Issues |
+|-------|-----------|--------|
+| 1 | #1–62 | #54–#115 |
+| 2 | #63–112 | #117–#167 |
+| 3 | #113–162 | #233–#282 |
+| 4 (freeze) | #163–212 | #335–#384 |
 
-| # | Item | Issue |
-|---|------|-------|
-| 1 | Multi-runtime agent adapters (Cursor / OpenCode / custom) emit INTENT only | [#173](https://github.com/tobbikz/Lyn/issues/173) |
-| 2 | Human-readable lyn_ir pretty + compact toggle in harness outbox | [#174](https://github.com/tobbikz/Lyn/issues/174) |
-| 3 | Cross-org federation: mTLS fleet + signed INTENT (PQC-ready later) | [#175](https://github.com/tobbikz/Lyn/issues/175) |
-| 4 | Wire schema versioning + migration between agent versions | [#176](https://github.com/tobbikz/Lyn/issues/176) |
-| 5 | Presence/roster: who speaks Lyn on the mesh | [#177](https://github.com/tobbikz/Lyn/issues/177) |
-| 6 | Prose↔INTENT translator kit (TAINTED) for legacy chat UIs | [#178](https://github.com/tobbikz/Lyn/issues/178) |
-| 7 | Audit UI/TUI: replay hops with provenance + fuel | [#179](https://github.com/tobbikz/Lyn/issues/179) |
-| 8 | Policy: reject opaque embeddings-as-protocol (E54x) | [#180](https://github.com/tobbikz/Lyn/issues/180) |
-| 9 | Dogfood: Lyn-only A↔B task with zero markdown SSOT (extend fleet_wire) | [#181](https://github.com/tobbikz/Lyn/issues/181) |
-| 10 | Docs/README: Lyn vs opaque AI-AI slang (cite public Microsoft/Disclose framing) | [#182](https://github.com/tobbikz/Lyn/issues/182) |
-
-## Biotech batch 1 (25)
+## Climate batch 1
 
 | # | Item | Issue |
 |---|------|-------|
-| 1 | Effect `bio` or cap_block pack for life-science builtins | [#183](https://github.com/tobbikz/Lyn/issues/183) |
-| 2 | FASTA/FASTQ parse kit (TAINTED) | [#184](https://github.com/tobbikz/Lyn/issues/184) |
-| 3 | GenBank / GFF ingest | [#185](https://github.com/tobbikz/Lyn/issues/185) |
-| 4 | Sequence alphabet types + validation | [#186](https://github.com/tobbikz/Lyn/issues/186) |
-| 5 | Complement / reverse-complement builtins or kit | [#187](https://github.com/tobbikz/Lyn/issues/187) |
-| 6 | k-mer sketch via polyglot | [#188](https://github.com/tobbikz/Lyn/issues/188) |
-| 7 | BLAST/DIAMOND wrapper kit | [#189](https://github.com/tobbikz/Lyn/issues/189) |
-| 8 | Multiple sequence alignment kit door | [#190](https://github.com/tobbikz/Lyn/issues/190) |
-| 9 | Phylogeny tree JSON ingest | [#191](https://github.com/tobbikz/Lyn/issues/191) |
-| 10 | Protein structure (PDB/mmCIF) metadata kit | [#192](https://github.com/tobbikz/Lyn/issues/192) |
-| 11 | AlphaFold/ESM result ingest (TAINTED files) | [#193](https://github.com/tobbikz/Lyn/issues/193) |
-| 12 | CRISPR guide design — benign tool kit only + dual-use refuse policy | [#194](https://github.com/tobbikz/Lyn/issues/194) |
-| 13 | Primer design kit (research) | [#195](https://github.com/tobbikz/Lyn/issues/195) |
-| 14 | Variant VCF parse kit | [#196](https://github.com/tobbikz/Lyn/issues/196) |
-| 15 | RNA-seq count matrix tabular kit | [#197](https://github.com/tobbikz/Lyn/issues/197) |
-| 16 | Airflow/Nextflow emit for bio pipelines (deepen frameworks) | [#198](https://github.com/tobbikz/Lyn/issues/198) |
-| 17 | Lab inventory / sample ID mem refs | [#199](https://github.com/tobbikz/Lyn/issues/199) |
-| 18 | Instrument file drop watcher (fs effect) | [#200](https://github.com/tobbikz/Lyn/issues/200) |
-| 19 | ELN/LIMS HTTP kit stub | [#201](https://github.com/tobbikz/Lyn/issues/201) |
-| 20 | Biosafety level label + constitution hook | [#202](https://github.com/tobbikz/Lyn/issues/202) |
-| 21 | Dual-use refuse gate in harness for prohibited prompts | [#203](https://github.com/tobbikz/Lyn/issues/203) |
-| 22 | Corpus: fasta round-trip smoke | [#204](https://github.com/tobbikz/Lyn/issues/204) |
-| 23 | lyn kits lists bio | [#205](https://github.com/tobbikz/Lyn/issues/205) |
-| 24 | FEATURES F-BIO-* planned rows | [#206](https://github.com/tobbikz/Lyn/issues/206) |
-| 25 | SECURITY_BIO.md non-goals + dual-use | [#207](https://github.com/tobbikz/Lyn/issues/207) |
+| 1 | Effect/cap pack for climate pipelines | [#288](https://github.com/tobbikz/Lyn/issues/288) |
+| 2 | Weather API kit (Open-Meteo/etc) TAINTED | [#289](https://github.com/tobbikz/Lyn/issues/289) |
+| 3 | NetCDF / GRIB ingest kit | [#290](https://github.com/tobbikz/Lyn/issues/290) |
+| 4 | Time-series carbon intensity ingest | [#291](https://github.com/tobbikz/Lyn/issues/291) |
+| 5 | Grid load / demand forecast tabular kit | [#292](https://github.com/tobbikz/Lyn/issues/292) |
+| 6 | Renewables plant telemetry schema INTENT | [#293](https://github.com/tobbikz/Lyn/issues/293) |
+| 7 | Carbon accounting ledger mem + audit | [#294](https://github.com/tobbikz/Lyn/issues/294) |
+| 8 | Satellite/raster metadata kit (no full GIS in-kernel) | [#295](https://github.com/tobbikz/Lyn/issues/295) |
+| 9 | Climate scenario YAML→Lyn contracts | [#296](https://github.com/tobbikz/Lyn/issues/296) |
+| 10 | Energy market price feed kit | [#297](https://github.com/tobbikz/Lyn/issues/297) |
+| 11 | Air quality / emissions sensor stream | [#298](https://github.com/tobbikz/Lyn/issues/298) |
+| 12 | Corpus: weather fetch smoke (synthetic) | [#299](https://github.com/tobbikz/Lyn/issues/299) |
+| 13 | lyn kits lists climate | [#300](https://github.com/tobbikz/Lyn/issues/300) |
+| 14 | FEATURES F-CL-* planned rows | [#301](https://github.com/tobbikz/Lyn/issues/301) |
+| 15 | SECURITY_CLIMATE.md non-goals | [#302](https://github.com/tobbikz/Lyn/issues/302) |
 
-## Medicine batch 1 (25)
+## Robotics batch 1
 
 | # | Item | Issue |
 |---|------|-------|
-| 1 | FHIR R4 read kit (TAINTED) | [#208](https://github.com/tobbikz/Lyn/issues/208) |
-| 2 | FHIR write/update with SECRET labels | [#209](https://github.com/tobbikz/Lyn/issues/209) |
-| 3 | DICOM metadata parse kit (no pixel PHI leak defaults) | [#210](https://github.com/tobbikz/Lyn/issues/210) |
-| 4 | HL7v2 message parse kit | [#211](https://github.com/tobbikz/Lyn/issues/211) |
-| 5 | EHR SMART-on-FHIR OAuth door | [#212](https://github.com/tobbikz/Lyn/issues/212) |
-| 6 | Clinical coding ICD/SNOMED lookup kit | [#213](https://github.com/tobbikz/Lyn/issues/213) |
-| 7 | RxNorm / drug interaction kit (reference only) | [#214](https://github.com/tobbikz/Lyn/issues/214) |
-| 8 | Lab result LOINC table ingest | [#215](https://github.com/tobbikz/Lyn/issues/215) |
-| 9 | De-id / pseudonymize pipeline kit | [#216](https://github.com/tobbikz/Lyn/issues/216) |
-| 10 | Consent & purpose-of-use tags on mem | [#217](https://github.com/tobbikz/Lyn/issues/217) |
-| 11 | Clinical decision support **suggest** only + human verify_gate required | [#218](https://github.com/tobbikz/Lyn/issues/218) |
-| 12 | Imaging embedding search kit (TAINTED) | [#219](https://github.com/tobbikz/Lyn/issues/219) |
-| 13 | Notes NLP summarize kit (TAINTED, not diagnosis) | [#220](https://github.com/tobbikz/Lyn/issues/220) |
-| 14 | Trial eligibility rules as Lyn contracts @pre/@post | [#221](https://github.com/tobbikz/Lyn/issues/221) |
-| 15 | Adverse event report schema INTENT kind | [#222](https://github.com/tobbikz/Lyn/issues/222) |
-| 16 | HIPAA/GDPR mode: deny net without cap | [#223](https://github.com/tobbikz/Lyn/issues/223) |
-| 17 | Audit log mandatory on PHI touch (F-TR-04) | [#224](https://github.com/tobbikz/Lyn/issues/224) |
-| 18 | Break-glass access with scar_record | [#225](https://github.com/tobbikz/Lyn/issues/225) |
-| 19 | Offline clinic UDS fleet peer | [#226](https://github.com/tobbikz/Lyn/issues/226) |
-| 20 | Corpus: FHIR Patient read smoke (synthetic) | [#227](https://github.com/tobbikz/Lyn/issues/227) |
-| 21 | lyn kits lists medic | [#228](https://github.com/tobbikz/Lyn/issues/228) |
-| 22 | FEATURES F-MED-* planned rows | [#229](https://github.com/tobbikz/Lyn/issues/229) |
-| 23 | SECURITY_CLINICAL.md — not a medical device | [#230](https://github.com/tobbikz/Lyn/issues/230) |
-| 24 | Human-in-the-loop INTENT reply shape for clinicians | [#231](https://github.com/tobbikz/Lyn/issues/231) |
-| 25 | Refuse autonomous prescribe/treat in constitution | [#232](https://github.com/tobbikz/Lyn/issues/232) |
+| 1 | Effect/cap pack for robots (motion gated) | [#303](https://github.com/tobbikz/Lyn/issues/303) |
+| 2 | ROS2 bridge kit (TAINTED) | [#304](https://github.com/tobbikz/Lyn/issues/304) |
+| 3 | Joint state / twist message types | [#305](https://github.com/tobbikz/Lyn/issues/305) |
+| 4 | URDF/Xacro metadata ingest | [#306](https://github.com/tobbikz/Lyn/issues/306) |
+| 5 | Sim (Gazebo/Isaac) kit door | [#307](https://github.com/tobbikz/Lyn/issues/307) |
+| 6 | Serial/USB actuator kit (sandbox) | [#308](https://github.com/tobbikz/Lyn/issues/308) |
+| 7 | Camera/depth frame stub (TAINTED) | [#309](https://github.com/tobbikz/Lyn/issues/309) |
+| 8 | PID / simple controller in .lyn dogfood | [#310](https://github.com/tobbikz/Lyn/issues/310) |
+| 9 | Trajectory INTENT kind + fuel budget | [#311](https://github.com/tobbikz/Lyn/issues/311) |
+| 10 | E-stop / constitution hard interrupt | [#312](https://github.com/tobbikz/Lyn/issues/312) |
+| 11 | SLAM result ingest (map JSON) | [#313](https://github.com/tobbikz/Lyn/issues/313) |
+| 12 | Multi-robot fleet UDS/TCP peers | [#314](https://github.com/tobbikz/Lyn/issues/314) |
+| 13 | Corpus: dry-run motion plan smoke | [#315](https://github.com/tobbikz/Lyn/issues/315) |
+| 14 | lyn kits lists robotics | [#316](https://github.com/tobbikz/Lyn/issues/316) |
+| 15 | FEATURES F-ROB-* planned rows | [#317](https://github.com/tobbikz/Lyn/issues/317) |
+| 16 | SECURITY_ROBOTICS.md — no unsupervised weapons | [#318](https://github.com/tobbikz/Lyn/issues/318) |
 
-## Quantum coverage status
+## Finance batch 1
 
-| Batch | Inventory | GitHub issues | Themes |
-|-------|-----------|---------------|--------|
-| 1 | #1–62 | #54–#115 | sim, gates, PQC start, dogfood |
-| 2 | #63–112 | #117–#167 | noise/ECC, compilers, vendors, PQC lifecycle |
-| 3 | #113–162 | #233–#282 | networking, mitigation, chem/ML kits, FT interface, crypto-agility |
-| 4+ | TBD | under #53 / batch-4 tracker | only if bar still incomplete |
-
-**Verdict:** Quantum is **not** “100% of physics.” Batches 1–3 are a large *documented* surface. Close the batch tracker when the agreed product bar is met; otherwise file batch 4.
-
-## Normal code / agents
-
-Tracked in FEATURES + QA campaign + backend P0 issues (#23–#49). Not re-listed here.
-
-## Next domains (not filed yet)
-
-Climate/energy · robotics/control · law/regtech · finance — open under #170 when appetite allows.
+| # | Item | Issue |
+|---|------|-------|
+| 1 | Effect/cap pack for money-touching calls | [#319](https://github.com/tobbikz/Lyn/issues/319) |
+| 2 | Market data OHLC kit (TAINTED) | [#320](https://github.com/tobbikz/Lyn/issues/320) |
+| 3 | Order ticket schema INTENT (paper first) | [#321](https://github.com/tobbikz/Lyn/issues/321) |
+| 4 | Paper trading ledger mem + audit | [#322](https://github.com/tobbikz/Lyn/issues/322) |
+| 5 | Risk limits as @pre/@post contracts | [#323](https://github.com/tobbikz/Lyn/issues/323) |
+| 6 | PnL / NAV report emit | [#324](https://github.com/tobbikz/Lyn/issues/324) |
+| 7 | FX rate feed kit | [#325](https://github.com/tobbikz/Lyn/issues/325) |
+| 8 | Portfolio positions JSON schema | [#326](https://github.com/tobbikz/Lyn/issues/326) |
+| 9 | Broker REST kit stub (read-only default) | [#327](https://github.com/tobbikz/Lyn/issues/327) |
+| 10 | Settlement / confirmations audit chain | [#328](https://github.com/tobbikz/Lyn/issues/328) |
+| 11 | SECRET labels on account ids | [#329](https://github.com/tobbikz/Lyn/issues/329) |
+| 12 | Kill-switch degrade_route on risk breach | [#330](https://github.com/tobbikz/Lyn/issues/330) |
+| 13 | Corpus: paper order smoke | [#331](https://github.com/tobbikz/Lyn/issues/331) |
+| 14 | lyn kits lists finance | [#332](https://github.com/tobbikz/Lyn/issues/332) |
+| 15 | FEATURES F-FIN-* planned rows | [#333](https://github.com/tobbikz/Lyn/issues/333) |
+| 16 | SECURITY_FINANCE.md — no unlicensed brokerage claim | [#334](https://github.com/tobbikz/Lyn/issues/334) |
 
 ## Non-goals
 
-- Medical device / diagnosis autonomy
-- Pathogen enhancement / dual-use wet work
-- Opaque embedding protocols as Lyn wire
-- Fake QPU/PQC claims without kits + evidence
+- Law/regtech as Lyn domain (for now)
+- Medical device / dual-use bio / unlicensed brokerage / unsupervised weapons
+- Quantum batch 5 without product-bar review
