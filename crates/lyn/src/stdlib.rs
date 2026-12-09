@@ -214,6 +214,33 @@ fn core_builtins_vec() -> Vec<Builtin> {
             ret: Type::Int,
             effects: &[Effect::Quantum],
         },
+        Builtin {
+            name: "quantum_fidelity",
+            params: &[],
+            ret: Type::Float,
+            effects: &[Effect::Quantum],
+        },
+        Builtin {
+            name: "quantum_dump",
+            params: &[],
+            ret: Type::Str,
+            effects: &[Effect::Quantum],
+        },
+        Builtin {
+            name: "quantum_bloch",
+            params: &[Type::Qubit],
+            ret: Type::Str,
+            effects: &[Effect::Quantum],
+        },
+        Builtin {
+            name: "measure_inferred",
+            params: &[Type::Qubit],
+            ret: Type::Epistemic {
+                tag: EpistemicTag::Inferred,
+                elem: Box::new(Type::Int),
+            },
+            effects: &[Effect::Quantum],
+        },
         // Filesystem
         Builtin {
             name: "read_file",

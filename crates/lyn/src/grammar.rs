@@ -30,11 +30,32 @@ nl ::= "\n"
 "##
 }
 
+/// Quantum stmt fragment for constrained decode (extends dense subset).
+pub fn gbnf_quantum_fragment() -> &'static str {
+    r##"# Lyn quantum fragment (inventory #31) — append / compose with dense GBNF
+# Qubit type + common gate calls (effect quantum required on fn)
+type ::= "I" | "S" | "U" | "B" | "F" | "Q" | "Qubit"
+qgate ::= "qalloc" | "h" | "x" | "y" | "z" | "s" | "t" | "rx" | "ry" | "rz"
+      | "cnot" | "cx" | "cz" | "swap" | "toffoli" | "ccx"
+      | "measure" | "measure_shots" | "measure_inferred"
+      | "quantum_reset" | "quantum_barrier"
+      | "quantum_gate_count" | "quantum_depth" | "quantum_fidelity"
+      | "quantum_dump" | "quantum_bloch"
+expr ::= ident | int | float | expr binop expr | qgate "(" args ")" | ident "(" args ")"
+float ::= int "." [0-9]+
+"##
+}
+
 pub fn emit(kind: &str) -> Result<String> {
     match kind {
         "gbnf" | "GBNF" => Ok(gbnf_subset().to_string()),
+        "gbnf-quantum" | "quantum" => Ok(format!(
+            "{}\n{}",
+            gbnf_subset(),
+            gbnf_quantum_fragment()
+        )),
         other => Err(Error::Runtime {
-            message: format!("grammar: unknown kind `{other}` (want gbnf)"),
+            message: format!("grammar: unknown kind `{other}` (want gbnf|gbnf-quantum)"),
         }),
     }
 }

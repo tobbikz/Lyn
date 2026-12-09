@@ -65,6 +65,7 @@ pub mod py_lib;
 pub mod quota;
 pub mod sandbox;
 pub mod quantum;
+pub mod quantum_kits;
 pub mod rea;
 pub mod reputation;
 pub mod resource;
@@ -119,6 +120,8 @@ pub use pkg::pkg_add_foreign;
 pub use toolchain::{make_build, make_install};
 pub use py_lib::{py_lib_smoke_source, register_py_lib_kit, smoke_py_lib};
 pub use grammar::{emit as emit_grammar, gbnf_subset, reject_illegal};
+pub use quantum::{bloch_json, dump_json, status_json as quantum_status_json};
+pub use quantum_kits::{register_quantum_kits, smoke_quantum_kits};
 pub use harness::gate_inbox;
 pub use llm_gate::{
     check_openai_completion as llm_gate_openai_check, check_raw as llm_gate_check, intent_gbnf,

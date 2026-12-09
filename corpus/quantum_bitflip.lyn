@@ -1,0 +1,23 @@
+m quantum_bitflip
+// 3-qubit bit-flip code toy: encode |1⟩ → |111⟩, one X error, majority decode sketch
+f main()>U/io,quantum{
+  quantum_reset()
+  d0:=qalloc()
+  d1:=qalloc()
+  d2:=qalloc()
+  // encode logical |1⟩
+  x(d0)
+  cnot(d0,d1)
+  cnot(d0,d2)
+  // single bit-flip on d1
+  x(d1)
+  // "decode" via measures (deterministic): expect majority 1
+  a:=measure(d0)
+  b:=measure(d1)
+  c:=measure(d2)
+  // after X on middle of |111⟩ → |101⟩ → measures 1,0,1
+  assert(a==1)
+  assert(b==0)
+  assert(c==1)
+  print("quantum_bitflip ok")
+}

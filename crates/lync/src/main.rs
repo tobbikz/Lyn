@@ -474,6 +474,91 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
 
+    // F-QU-02: `lyn quantum` — status / dump / bloch (CPU sim honesty)
+    if matches!(args.first().map(String::as_str), Some("quantum" | "--quantum")) {
+        args.remove(0);
+        let sub = args.first().map(String::as_str).unwrap_or("status");
+        match sub {
+            "status" | "stat" => {
+                lyn::quantum::reset();
+                println!("{}", lyn::quantum_status_json());
+                return ExitCode::SUCCESS;
+            }
+            "dump" => {
+                args.remove(0);
+                if let Some(path) = args.first() {
+                    let path = PathBuf::from(path);
+                    let source = match fs::read_to_string(&path) {
+                        Ok(s) => s,
+                        Err(e) => {
+                            eprintln!("cannot read {}: {e}", path.display());
+                            return ExitCode::FAILURE;
+                        }
+                    };
+                    lyn::quantum::reset();
+                    let mut sink = Vec::new();
+                    if let Err(e) = lyn::run_source(&source, &mut sink) {
+                        return fail(e);
+                    }
+                }
+                println!("{}", lyn::dump_json());
+                return ExitCode::SUCCESS;
+            }
+            "bloch" => {
+                args.remove(0);
+                // lyn quantum bloch [file.lyn] [q]
+                let mut qbit: i64 = 0;
+                let mut file: Option<PathBuf> = None;
+                for a in &args {
+                    if a.ends_with(".lyn") {
+                        file = Some(PathBuf::from(a));
+                    } else if let Ok(n) = a.parse::<i64>() {
+                        qbit = n;
+                    }
+                }
+                lyn::quantum::reset();
+                if let Some(path) = file {
+                    let source = match fs::read_to_string(&path) {
+                        Ok(s) => s,
+                        Err(e) => {
+                            eprintln!("cannot read {}: {e}", path.display());
+                            return ExitCode::FAILURE;
+                        }
+                    };
+                    let mut sink = Vec::new();
+                    if let Err(e) = lyn::run_source(&source, &mut sink) {
+                        return fail(e);
+                    }
+                }
+                return match lyn::bloch_json(qbit) {
+                    Ok(j) => {
+                        println!("{j}");
+                        ExitCode::SUCCESS
+                    }
+                    Err(e) => fail(e),
+                };
+            }
+            "kits" => {
+                return match lyn::smoke_quantum_kits() {
+                    Ok(()) => {
+                        println!("quantum kits ok: qpu_submit + vendor_sim (TAINTED stubs)");
+                        ExitCode::SUCCESS
+                    }
+                    Err(e) => fail(e),
+                };
+            }
+            "-h" | "--help" | "help" => {
+                eprintln!("usage: lyn quantum [status|dump [file]|bloch [q] [file]|kits]");
+                return ExitCode::SUCCESS;
+            }
+            other => {
+                eprintln!("unknown lyn quantum subcommand: {other}");
+                eprintln!("usage: lyn quantum [status|dump [file]|bloch [q] [file]|kits]");
+                return ExitCode::FAILURE;
+            }
+        }
+    }
+
     // Real ML via polyglot (stdlib statistics — not tensor sims)
     if matches!(
         args.first().map(String::as_str),
@@ -1663,6 +1748,7 @@ fn usage() {
     eprintln!("  {bin} outline <file.lyn>       # symbol index (navigable compact lines)");
     eprintln!("  {bin} locate <fn> <file.lyn>   # one packed fn (no whole-module dump)");
     eprintln!("  {bin} repl [--eval <code>]");
+    eprintln!("  {bin} quantum [status|dump|bloch|kits]");
     eprintln!("  {bin} audit");
     eprintln!("  {bin} --parse|--run|--vm|--native <file.lyn>");
     eprintln!(
