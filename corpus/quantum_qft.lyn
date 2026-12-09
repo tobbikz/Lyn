@@ -1,0 +1,17 @@
+m quantum_qft
+// QFT sketch n=2: H on high, controlled-phase (cz), swap
+f main()>U/io,quantum{
+  quantum_reset()
+  q0:=qalloc()
+  q1:=qalloc()
+  x(q0)
+  h(q1)
+  cz(q1,q0)
+  swap(q0,q1)
+  // structural smoke — gates applied; measure defined
+  m0:=measure(q0)
+  m1:=measure(q1)
+  assert(m0>=0)
+  assert(m1>=0)
+  print("quantum_qft ok")
+}

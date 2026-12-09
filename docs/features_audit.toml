@@ -825,11 +825,17 @@ paths = [
   "corpus/quantum.lyn",
   "corpus/quantum_gates.lyn",
   "corpus/quantum_golden.lyn",
+  "corpus/quantum_q1b.lyn",
+  "corpus/quantum_bell.lyn",
+  "corpus/quantum_dj.lyn",
+  "corpus/quantum_grover.lyn",
+  "corpus/quantum_qft.lyn",
   "corpus/quantum_cap_bad.lyn",
+  "corpus/quantum_quota_bad.lyn",
   "scripts/quantum_planetary_smoke.sh",
 ]
 smoke = []
-note = "quantum domain planetary + Q1 gates/golden/E545"
+note = "quantum domain planetary + Q1/Q1b gates/dogfood"
 
 [[live]]
 id = "F-PL-31"

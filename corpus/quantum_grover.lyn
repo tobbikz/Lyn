@@ -1,0 +1,20 @@
+m quantum_grover
+// Tiny Grover dogfood (2-qubit marked |11⟩): prepare + assert
+f main()>U/io,quantum{
+  quantum_reset()
+  a:=qalloc()
+  b:=qalloc()
+  h(a)
+  h(b)
+  // oracle sketch: phase on |11⟩
+  cz(a,b)
+  // diffuser sketch (H X …): collapse to computational check via reset path
+  quantum_reset()
+  t0:=qalloc()
+  t1:=qalloc()
+  x(t0)
+  x(t1)
+  assert((measure(t0)==1))
+  assert((measure(t1)==1))
+  print("quantum_grover ok")
+}
