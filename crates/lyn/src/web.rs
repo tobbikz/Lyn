@@ -265,6 +265,16 @@ fn emit_expr(expr: &Expr) -> Result<String> {
         Expr::Index { base, index } => {
             format!("({})[{}]", emit_expr(base)?, emit_expr(index)?)
         }
+        Expr::If {
+            cond,
+            then,
+            else_,
+        } => format!(
+            "({}?{}:{})",
+            emit_expr(cond)?,
+            emit_expr(then)?,
+            emit_expr(else_)?
+        ),
         Expr::Binary { op, left, right } => {
             let l = emit_expr(left)?;
             let r = emit_expr(right)?;
@@ -279,9 +289,13 @@ fn emit_expr(expr: &Expr) -> Result<String> {
                 BinOp::Le => "<=",
                 BinOp::Gt => ">",
                 BinOp::Ge => ">=",
+                BinOp::Rem => "%",
+                BinOp::And => "&&",
             };
             if matches!(op, BinOp::Div) {
                 format!("(({l} / {r}) | 0)")
+            } else if matches!(op, BinOp::Rem) {
+                format!("(({l} % {r}) | 0)")
             } else {
                 format!("({l} {o} {r})")
             }

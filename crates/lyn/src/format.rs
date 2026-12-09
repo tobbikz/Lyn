@@ -21,6 +21,36 @@ pub fn format_source(source: &str) -> Result<String> {
     format_source_with(source, FormatStyle::Dense)
 }
 
+/// #451: count `//` line comments in raw source (skipping string literals).
+/// The AST-based formatter cannot re-emit comments, so the CLI warns with
+/// this count instead of dropping documentation silently.
+pub fn count_comments(source: &str) -> usize {
+    let bytes = source.as_bytes();
+    let mut i = 0;
+    let mut n = 0;
+    let mut in_str = false;
+    while i < bytes.len() {
+        let c = bytes[i];
+        if in_str {
+            match c {
+                b'\\' => i += 1,
+                b'"' => in_str = false,
+                _ => {}
+            }
+        } else if c == b'"' {
+            in_str = true;
+        } else if c == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'/' {
+            n += 1;
+            while i < bytes.len() && bytes[i] != b'\n' {
+                i += 1;
+            }
+            continue;
+        }
+        i += 1;
+    }
+    n
+}
+
 /// Parse + format with an explicit style.
 pub fn format_source_with(source: &str, style: FormatStyle) -> Result<String> {
     let module = crate::parse(source)?;
@@ -510,6 +540,16 @@ fn format_expr(expr: &Expr) -> String {
             )
         }
         Expr::Await { inner } => format!("~{}", format_expr(inner)),
+        Expr::If {
+            cond,
+            then,
+            else_,
+        } => format!(
+            "?{}{{{}}}:{{{}}}",
+            format_expr(cond),
+            format_expr(then),
+            format_expr(else_)
+        ),
         Expr::Binary { op, left, right } => {
             let o = match op {
                 BinOp::Add => "+",
@@ -522,6 +562,8 @@ fn format_expr(expr: &Expr) -> String {
                 BinOp::Le => "<=",
                 BinOp::Gt => ">",
                 BinOp::Ge => ">=",
+                BinOp::Rem => "%",
+                BinOp::And => "&&",
             };
             // Keep parens for stable precedence round-trips.
             format!("({}{}{})", format_expr(left), o, format_expr(right))

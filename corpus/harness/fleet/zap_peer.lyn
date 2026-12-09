@@ -1,6 +1,6 @@
 m zap_peer
 /// Micro-fleet Zap-shaped peer (no apps/ mirror). Reads $LYN_FLEET_IN gated intent.
-.f main()>U/io{
+.f main()>U/io,fs{
   path:=env_get("LYN_FLEET_IN")
   ?(str_len(path)==0){path="/tmp/lyn_fleet_in.json"}
   raw:=read_file_soft(path)

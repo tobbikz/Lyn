@@ -487,6 +487,15 @@ fn rewrite_expr(
             rewrite_expr(left, prefix, local_fns, local_types);
             rewrite_expr(right, prefix, local_fns, local_types);
         }
+        Expr::If {
+            cond,
+            then,
+            else_,
+        } => {
+            rewrite_expr(cond, prefix, local_fns, local_types);
+            rewrite_expr(then, prefix, local_fns, local_types);
+            rewrite_expr(else_, prefix, local_fns, local_types);
+        }
         Expr::Name { name } => {
             if local_fns.contains(name) {
                 *name = format!("{prefix}.{name}");

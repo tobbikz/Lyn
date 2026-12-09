@@ -128,6 +128,9 @@ pub fn is_batch_builtin(name: &str) -> bool {
             | "silence_tick"
             | "silence_left"
             | "silence_active"
+            | "wrapping_add"
+            | "wrapping_sub"
+            | "wrapping_mul"
     ) || crate::batch_xc::is_builtin(name)
 }
 
@@ -199,6 +202,22 @@ pub fn dispatch(name: &str, values: &[Value]) -> Result<Value> {
         "canon_hash" => {
             let v = arg_val(values, 0, name)?;
             Ok(Value::Str(crate::mem::content_hash(&v)))
+        }
+        // #31: explicit two's-complement wrap for performance code (opt-in
+        // counterpart to the default checked E513 arithmetic).
+        "wrapping_add" | "wrapping_sub" | "wrapping_mul" => {
+            let a = arg_val(values, 0, name)?;
+            let b = arg_val(values, 1, name)?;
+            let (Value::Int(x), Value::Int(y)) = (a, b) else {
+                return Err(Error::Runtime {
+                    message: format!("{name}: expected (Int, Int)"),
+                });
+            };
+            Ok(Value::Int(match name {
+                "wrapping_add" => x.wrapping_add(y),
+                "wrapping_sub" => x.wrapping_sub(y),
+                _ => x.wrapping_mul(y),
+            }))
         }
         "canon_eq" => {
             let a = arg_val(values, 0, name)?;
@@ -637,6 +656,9 @@ pub fn check_ty(name: &str, args: &[crate::ast::Type]) -> Result<Option<crate::a
             | "silence_tick"
             | "silence_left"
             | "silence_active"
+            | "wrapping_add"
+            | "wrapping_sub"
+            | "wrapping_mul"
     ) {
         return Ok(None);
     }
@@ -651,6 +673,7 @@ pub fn check_ty(name: &str, args: &[crate::ast::Type]) -> Result<Option<crate::a
     let (arity, ret) = match name {
         "canon_hash" | "dedup_put" => (1, Type::Str),
         "canon_eq" => (2, Type::Bool),
+        "wrapping_add" | "wrapping_sub" | "wrapping_mul" => (2, Type::Int),
         "dedup_get" | "prune_get" => (1, opt_int),
         "dedup_has" | "lineage_has" | "dict_has" | "macro_active" => (1, Type::Bool),
         "silence_active" => (0, Type::Bool),

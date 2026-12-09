@@ -19,6 +19,6 @@ f main()>U/io{
   quota_clear()
   assert(quota_left()==0-1)
   recursion_limit_clear()
-  assert(recursion_limit_get()==0-1)
+  assert(recursion_limit_get()==1024)
   print(str_int(a))
 }

@@ -10,7 +10,7 @@ use crate::ast::{Effect, EpistemicTag, Type};
 use crate::boundary;
 use crate::error::{Error, Result};
 use crate::eval::Value;
-use crate::ffi_sandbox::run_capped;
+use crate::ffi_sandbox::{run_capped, run_capped_env};
 use crate::host_kits::{register_kit, HostHandler};
 use crate::stdlib::Builtin;
 
@@ -38,6 +38,22 @@ fn temp_payload(prefix: &str, body: &str) -> Result<PathBuf> {
 
 fn path_lit(path: &std::path::Path) -> String {
     path.to_string_lossy().replace('\\', "\\\\").replace('\'', "\\'")
+}
+
+/// #406: walk cwd→parents for `.lyn-vendor/<rel>` (cargo test cwd ≠ repo
+/// root; same pattern as `browser_eval`). Returns the existing vendor dir.
+fn vendor_dir(rel: &str) -> Option<PathBuf> {
+    let mut cur = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    for _ in 0..8 {
+        let cand = cur.join(".lyn-vendor").join(rel);
+        if cand.is_dir() {
+            return Some(cand);
+        }
+        if !cur.pop() {
+            break;
+        }
+    }
+    None
 }
 
 /// `py_call(module, attr, args_json)` → TAINTED JSON string from real CPython.
@@ -79,7 +95,18 @@ fn py_call(_name: &str, args: &[Value], _out: &mut dyn Write) -> Result<Value> {
          r=fn(*spec.get('args',[]))\n\
          print(json.dumps(r),end='')"
     );
-    let raw = run_capped("python3", &["-c", &py], 8000);
+    // #406: make `pkg add pip:X` packages importable without manual env.
+    let mut env: Vec<(&str, String)> = Vec::new();
+    if let Some(v) = vendor_dir("pip") {
+        let cur = std::env::var("PYTHONPATH").unwrap_or_default();
+        let joined = if cur.is_empty() {
+            v.to_string_lossy().into_owned()
+        } else {
+            format!("{}:{cur}", v.display())
+        };
+        env.push(("PYTHONPATH", joined));
+    }
+    let raw = run_capped_env("python3", &["-c", &py], 8000, &env);
     let _ = std::fs::remove_file(&path);
     Ok(boundary::foreign(Value::Str(raw?)))
 }
@@ -105,7 +132,21 @@ fn js_eval(_name: &str, args: &[Value], _out: &mut dyn Write) -> Result<Value> {
          const r=(new Function('return ('+spec.expr+')'))();\n\
          process.stdout.write(JSON.stringify(r));"
     );
-    let raw = run_capped("node", &["-e", &js], 8000);
+    // #406: make `pkg add npm:X` packages require-able without manual env.
+    let mut env: Vec<(&str, String)> = Vec::new();
+    if let Some(v) = vendor_dir("npm") {
+        let mods = v.join("node_modules");
+        if mods.is_dir() {
+            let cur = std::env::var("NODE_PATH").unwrap_or_default();
+            let joined = if cur.is_empty() {
+                mods.to_string_lossy().into_owned()
+            } else {
+                format!("{}:{cur}", mods.display())
+            };
+            env.push(("NODE_PATH", joined));
+        }
+    }
+    let raw = run_capped_env("node", &["-e", &js], 8000, &env);
     let _ = std::fs::remove_file(&path);
     Ok(boundary::foreign(Value::Str(raw?)))
 }
@@ -122,9 +163,16 @@ fn sh_eval(_name: &str, args: &[Value], _out: &mut dyn Write) -> Result<Value> {
             message: "E541: sh_eval empty script".into(),
         });
     }
-    // Block obvious fork bombs / redirects to device files in this AC slice.
+    // Deny-list for destructive/system-level patterns (#456). This is NOT a
+    // sandbox — the ulimit prologue below is the real containment for renamed
+    // fork bombs and CPU hogs; the wall-clock cap stays in run_capped.
     let lower = script.to_ascii_lowercase();
-    for bad in [":()", "/dev/sd", "mkfs", "dd if="] {
+    for bad in [
+        ":()", "():{", ":|:", "|:&", "mkfs", "/dev/sd", "dd if=", "dd of=/dev",
+        "rm -rf /", "rm -rf --no-preserve-root", "> /dev/", ">& /dev/",
+        "shutdown", "reboot", "poweroff", "init 0",
+        "chmod -r 777 /", "chmod -r 000 /", "chown -r ", "kill -9 1", "killall", "pkill",
+    ] {
         if lower.contains(bad) {
             return Err(Error::Runtime {
                 message: format!("E541: sh_eval refused pattern `{bad}`"),
@@ -140,7 +188,13 @@ fn sh_eval(_name: &str, args: &[Value], _out: &mut dyn Write) -> Result<Value> {
             .map(|d| d.as_nanos())
             .unwrap_or(0)
     ));
-    std::fs::write(&path, script).map_err(|e| Error::Runtime {
+    // Containment prologue (#456): cap CPU time and process count so renamed
+    // fork bombs die instead of forking the box away; failures are tolerated
+    // (e.g. -u when the user already runs many processes) — wall cap still in run_capped.
+    let guarded = format!(
+        "ulimit -t 4 2>/dev/null || true\nulimit -u 512 2>/dev/null || true\n{script}"
+    );
+    std::fs::write(&path, guarded).map_err(|e| Error::Runtime {
         message: format!("E541: sh_eval write script: {e}"),
     })?;
     let raw = run_capped("bash", &[path.to_str().unwrap_or("/dev/null")], 5000);
@@ -945,7 +999,7 @@ pub fn kit_ecosystem_json() -> String {
         "frameworks": "af_dag_write / react_page_write / django_urls_write + py_call",
         "prefer": "docs/PREFER_LYN.md",
         "missing": "docs/POLYGLOT_GAPS.md",
-        "browser": "planned build-ourselves — docs/adr/0008-browser-eval.md"
+        "browser": "live — headless Firefox browser_eval (F-PL-05) — docs/adr/0008-browser-eval.md"
     }))
     .unwrap_or_else(|_| "{}".into())
 }

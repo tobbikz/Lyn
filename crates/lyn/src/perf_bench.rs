@@ -15,6 +15,9 @@ pub struct BenchReport {
     pub eval_ns_per_iter: u128,
     pub native_ns_per_iter: u128,
     pub native_faster_x: f64,
+    /// #40: true when the "native" side actually bridged to tree-walk eval
+    /// (wave1 features) — the ratio is then ~1.0 and is NOT a speedup.
+    pub native_bridged: bool,
     pub path: String,
 }
 
@@ -54,6 +57,17 @@ pub fn bench_eval_vs_native(source: &str, iters: u32) -> Result<BenchReport> {
         eval_per as f64 / native_per as f64
     };
 
+    // #40: label bridge-eval runs so a ~1.0 ratio is not read as a speedup.
+    let bridged = crate::native::native_will_bridge(source);
+    let path = if bridged {
+        "eval vs native — WARNING: native side bridged to eval (wave1 features); \
+         ratio ~1.0 is expected and is NOT a codegen speedup"
+            .to_string()
+    } else {
+        "eval vs cranelift-jit (--native); AOT = emit_object + lyn_rt.c (see CODEGEN.md)"
+            .into()
+    };
+
     Ok(BenchReport {
         iters,
         eval_ns_total: eval_ns,
@@ -61,8 +75,8 @@ pub fn bench_eval_vs_native(source: &str, iters: u32) -> Result<BenchReport> {
         eval_ns_per_iter: eval_per,
         native_ns_per_iter: native_per,
         native_faster_x: faster,
-        path: "eval vs cranelift-jit (--native); AOT = emit_object + lyn_rt.c (see CODEGEN.md)"
-            .into(),
+        native_bridged: bridged,
+        path,
     })
 }
 

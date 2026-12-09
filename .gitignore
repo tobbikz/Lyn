@@ -7,3 +7,4 @@ lyn_industrial_fs_smoke.txt
 corpus/harness/turns/out/
 corpus/harness/fleet/out/
 .lyn-vendor/
+.lyn/audit.jsonl

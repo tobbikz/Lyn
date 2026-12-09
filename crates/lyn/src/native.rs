@@ -266,10 +266,32 @@ fn module_uses_wave1(module: &LynModule) -> bool {
     })
 }
 
+/// #40: true when `--native` on this source would bridge to tree-walk eval
+/// instead of running Cranelift codegen (wave1 features: `^`/`?`/loops/…).
+/// Used by `lyn bench` to label bridge-eval runs honestly.
+pub fn native_will_bridge(source: &str) -> bool {
+    match crate::parse(source) {
+        Ok(m) => module_uses_wave1(&m),
+        Err(_) => false,
+    }
+}
+
+/// #40: one-shot stderr notice so silent eval fallbacks are never invisible.
+fn note_wave1_bridge() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static NOTED: AtomicBool = AtomicBool::new(false);
+    if !NOTED.swap(true, Ordering::Relaxed) {
+        eprintln!(
+            "native: wave1 features in module — bridging to interpreter eval (Cranelift codegen skipped)"
+        );
+    }
+}
+
 pub fn run_native_module(module: &LynModule) -> Result<Value> {
     check::check(module)?;
     if module_uses_wave1(module) {
         // Bridge path (TUI/net/async/…): same eval surface as `--run`, print live.
+        note_wave1_bridge();
         host::reset();
         let mut out = std::io::stdout();
         return crate::eval::run_module(module, &mut out);
@@ -284,6 +306,7 @@ pub fn run_native_to_string(source: &str) -> Result<(Value, String)> {
     let module = crate::parse(source)?;
     check::check(&module)?;
     if module_uses_wave1(&module) {
+        note_wave1_bridge();
         host::reset();
         return crate::eval::run_to_string(source);
     }
@@ -303,6 +326,9 @@ struct HostIds {
     box_unit: FuncId,
     unbox_int: FuncId,
     int_div: FuncId,
+    int_add: FuncId,
+    int_sub: FuncId,
+    int_mul: FuncId,
     unbox_bool: FuncId,
     str_ptr: FuncId,
     list_new: FuncId,
@@ -423,6 +449,9 @@ impl NativeEngine {
             ("lyn_box_unit", abi::lyn_box_unit as *const u8),
             ("lyn_unbox_int", abi::lyn_unbox_int as *const u8),
             ("lyn_int_div", abi::lyn_int_div as *const u8),
+            ("lyn_int_add", abi::lyn_int_add as *const u8),
+            ("lyn_int_sub", abi::lyn_int_sub as *const u8),
+            ("lyn_int_mul", abi::lyn_int_mul as *const u8),
             ("lyn_unbox_bool", abi::lyn_unbox_bool as *const u8),
             ("lyn_str_ptr", abi::lyn_str_ptr as *const u8),
             ("lyn_list_new", abi::lyn_list_new as *const u8),
@@ -481,6 +510,9 @@ impl NativeEngine {
         let box_str = import_unary(&mut module, "lyn_box_str", ptr_ty, true)?;
         let unbox_int = import_unary(&mut module, "lyn_unbox_int", ptr_ty, true)?;
         let int_div = import_binary(&mut module, "lyn_int_div", ptr_ty)?;
+        let int_add = import_binary(&mut module, "lyn_int_add", ptr_ty)?;
+        let int_sub = import_binary(&mut module, "lyn_int_sub", ptr_ty)?;
+        let int_mul = import_binary(&mut module, "lyn_int_mul", ptr_ty)?;
         let unbox_bool = import_unary(&mut module, "lyn_unbox_bool", ptr_ty, true)?;
         let str_ptr = import_unary(&mut module, "lyn_str_ptr", ptr_ty, true)?;
         let list_len = import_unary(&mut module, "lyn_list_len", ptr_ty, true)?;
@@ -555,6 +587,9 @@ impl NativeEngine {
                 box_unit,
                 unbox_int,
                 int_div,
+                int_add,
+                int_sub,
+                int_mul,
                 unbox_bool,
                 str_ptr,
                 list_new,
@@ -1310,21 +1345,26 @@ impl<'a> FuncTx<'a> {
                         let nb = self.builder.ins().isub(one, b);
                         Ok(self.call(self.host.box_bool, &[nb]))
                     }
+                    BinOp::Rem | BinOp::And => Err(Error::Compile {
+                        message: "rem/&& not in native yet".into(),
+                    }),
                     BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Lt | BinOp::Le
                     | BinOp::Gt | BinOp::Ge => {
                         let l = self.call(self.host.unbox_int, &[lh]);
                         let r = self.call(self.host.unbox_int, &[rh]);
                         match op {
+                            // #31: checked i64 ops via host (E513 soft-fail),
+                            // not raw wrapping iadd/isub/imul.
                             BinOp::Add => {
-                                let n = self.builder.ins().iadd(l, r);
+                                let n = self.call(self.host.int_add, &[l, r]);
                                 Ok(self.call(self.host.box_int, &[n]))
                             }
                             BinOp::Sub => {
-                                let n = self.builder.ins().isub(l, r);
+                                let n = self.call(self.host.int_sub, &[l, r]);
                                 Ok(self.call(self.host.box_int, &[n]))
                             }
                             BinOp::Mul => {
-                                let n = self.builder.ins().imul(l, r);
+                                let n = self.call(self.host.int_mul, &[l, r]);
                                 Ok(self.call(self.host.box_int, &[n]))
                             }
                             BinOp::Div => {
@@ -1381,8 +1421,9 @@ impl<'a> FuncTx<'a> {
             | Expr::Closure { .. }
             | Expr::Try { .. }
             | Expr::MethodCall { .. }
-            | Expr::MemLit { .. } => Err(Error::Compile {
-                message: "closures/try/call-value/methods/mem-lit require wave1 eval bridge".into(),
+            | Expr::MemLit { .. }
+            | Expr::If { .. } => Err(Error::Compile {
+                message: "closures/try/call-value/methods/mem-lit/ternary require wave1 eval bridge".into(),
             }),
             Expr::Await { inner } => {
                 let t = self.compile_cl_expr(inner)?;
