@@ -315,6 +315,62 @@ Status key: **now** = shipped skeleton · **A** = Phase A · **B** = Phase B · 
 | 161 | Custom silicon compiler | **later** | [#281](https://github.com/tobbikz/Lyn/issues/281) |
 | 162 | Batch-3 closeout: roadmap + open batch 4 tracker if needed | **now** | [#282](https://github.com/tobbikz/Lyn/issues/282) |
 
+
+## Inventory batch 4 (163–212) — filed (freeze wave)
+
+| # | Item | Phase | Issue |
+|---|------|-------|-------|
+| 163 | Quantum internet repeater abstraction | **A** | [#335](https://github.com/tobbikz/Lyn/issues/335) |
+| 164 | Blind quantum computation interface sketch | **A** | [#336](https://github.com/tobbikz/Lyn/issues/336) |
+| 165 | Quantum memory / buffer type | **A** | [#337](https://github.com/tobbikz/Lyn/issues/337) |
+| 166 | Continuous-variable / Gaussian sim stub | **A** | [#338](https://github.com/tobbikz/Lyn/issues/338) |
+| 167 | Boson sampling educational stub | **A** | [#339](https://github.com/tobbikz/Lyn/issues/339) |
+| 168 | Neutral-atom backend kit shape | **A** | [#340](https://github.com/tobbikz/Lyn/issues/340) |
+| 169 | Spin-qubit device profile | **A** | [#341](https://github.com/tobbikz/Lyn/issues/341) |
+| 170 | Cryo / control-electronics metadata | **A** | [#342](https://github.com/tobbikz/Lyn/issues/342) |
+| 171 | Cross-talk / spectator error model | **A** | [#343](https://github.com/tobbikz/Lyn/issues/343) |
+| 172 | Leakage error model | **A** | [#344](https://github.com/tobbikz/Lyn/issues/344) |
+| 173 | Measurement-based QC (MBQC) sketch | **A** | [#345](https://github.com/tobbikz/Lyn/issues/345) |
+| 174 | Cluster-state helpers | **A** | [#346](https://github.com/tobbikz/Lyn/issues/346) |
+| 175 | Quantum Shannon theory demos (tiny) | **A** | [#347](https://github.com/tobbikz/Lyn/issues/347) |
+| 176 | Entanglement distillation protocol demo | **A** | [#348](https://github.com/tobbikz/Lyn/issues/348) |
+| 177 | Teleportation + classical channel INTENT | **A** | [#349](https://github.com/tobbikz/Lyn/issues/349) |
+| 178 | Superdense coding demo module | **A** | [#350](https://github.com/tobbikz/Lyn/issues/350) |
+| 179 | Quantum fingerprinting toy | **A** | [#351](https://github.com/tobbikz/Lyn/issues/351) |
+| 180 | HHL linear-systems toy (tiny n) | **A** | [#352](https://github.com/tobbikz/Lyn/issues/352) |
+| 181 | Quantum walks on graphs dogfood | **A** | [#353](https://github.com/tobbikz/Lyn/issues/353) |
+| 182 | Adiabatic / annealing schedule DSL | **A** | [#354](https://github.com/tobbikz/Lyn/issues/354) |
+| 183 | QAOA MaxCut corpus (polyglot ok) | **A** | [#355](https://github.com/tobbikz/Lyn/issues/355) |
+| 184 | VQE H2 molecule via chem kit | **A** | [#356](https://github.com/tobbikz/Lyn/issues/356) |
+| 185 | Active-space selection helper | **A** | [#357](https://github.com/tobbikz/Lyn/issues/357) |
+| 186 | Excited-state methods kit door | **A** | [#358](https://github.com/tobbikz/Lyn/issues/358) |
+| 187 | Quantum optimal control (GRAPE-shaped) kit | **A** | [#359](https://github.com/tobbikz/Lyn/issues/359) |
+| 188 | Compiler to ion native gates | **A** | [#360](https://github.com/tobbikz/Lyn/issues/360) |
+| 189 | Compiler to superconducting native gates | **A** | [#361](https://github.com/tobbikz/Lyn/issues/361) |
+| 190 | Layout-aware scheduling deepen | **A** | [#362](https://github.com/tobbikz/Lyn/issues/362) |
+| 191 | Sabre-like routing deepen | **A** | [#363](https://github.com/tobbikz/Lyn/issues/363) |
+| 192 | Circuit cutting / knitting interface | **A** | [#364](https://github.com/tobbikz/Lyn/issues/364) |
+| 193 | Wire cutting / entanglement forging | **A** | [#365](https://github.com/tobbikz/Lyn/issues/365) |
+| 194 | Shadow tomography kit | **A** | [#366](https://github.com/tobbikz/Lyn/issues/366) |
+| 195 | Classical shadows estimator | **A** | [#367](https://github.com/tobbikz/Lyn/issues/367) |
+| 196 | Quantum dataset pack (OpenQASM fixtures) | **A** | [#368](https://github.com/tobbikz/Lyn/issues/368) |
+| 197 | CI matrix: sim backends × corpus | **A** | [#369](https://github.com/tobbikz/Lyn/issues/369) |
+| 198 | Fuzz OpenQASM ingest | **A** | [#370](https://github.com/tobbikz/Lyn/issues/370) |
+| 199 | Perf: amp dump size caps | **A** | [#371](https://github.com/tobbikz/Lyn/issues/371) |
+| 200 | Docs: QUANTUM_OPERATORS.md full table | **A** | [#372](https://github.com/tobbikz/Lyn/issues/372) |
+| 201 | PQC hybrid TLS demo for fleet peers | **B** | [#373](https://github.com/tobbikz/Lyn/issues/373) |
+| 202 | Age/minisign-style PQC tool kit | **B** | [#374](https://github.com/tobbikz/Lyn/issues/374) |
+| 203 | Backup key ceremony runbook in Lyn | **B** | [#375](https://github.com/tobbikz/Lyn/issues/375) |
+| 204 | Crypto bill-of-materials in lyn pkg | **B** | [#376](https://github.com/tobbikz/Lyn/issues/376) |
+| 205 | Threat model: side channels on measure RNG | **B** | [#377](https://github.com/tobbikz/Lyn/issues/377) |
+| 206 | Full logical-qubit OS — non-goal near-term | **later** | [#378](https://github.com/tobbikz/Lyn/issues/378) |
+| 207 | On-chip Lyn runtime — non-goal | **later** | [#379](https://github.com/tobbikz/Lyn/issues/379) |
+| 208 | Batch-4 closeout: freeze quantum inventory bar | **now** | [#380](https://github.com/tobbikz/Lyn/issues/380) |
+| 209 | Map inventory→FEATURES F-QU-* ids (audit) | **now** | [#381](https://github.com/tobbikz/Lyn/issues/381) |
+| 210 | Q0–Q6 checklist issue links only | **now** | [#382](https://github.com/tobbikz/Lyn/issues/382) |
+| 211 | Tag gate: quantum section honesty in README | **now** | [#383](https://github.com/tobbikz/Lyn/issues/383) |
+| 212 | Close #53 when product bar met (or defer #283) | **now** | [#384](https://github.com/tobbikz/Lyn/issues/384) |
+
 ## Non-goals (keep carved)
 
 - Rewriting `lync` to C for quantum glory  
