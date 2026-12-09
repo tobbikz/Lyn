@@ -1,7 +1,5 @@
 # Lyn domain portfolio
 
-# Lyn domain portfolio
-
 Inventories are **issue-tracked**. `live` needs corpus/smoke (WIP=1). Kits **TAINTED** until `verify_gate`.
 
 **Harness:** AGENTS thin → always **Brain first**. Dogfood QA loop SSOT = Brain `harness.opencode-dogfood-qa-fix` (+ on-demand playbook). Not duplicated in OpenCode AGENTS.
