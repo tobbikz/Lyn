@@ -1,0 +1,26 @@
+m quantum_batch3b
+// networking / photonic / annealer / pulse / ZNE / PEC / DD / QV / RB / tomography
+f main()>U/io,quantum{
+  quantum_reset()
+  n:=quantum_network_stub(3)
+  assert(str_len(n)>10)
+  p:=photonic_kit("{}")
+  assert(str_len(epi_unwrap(p))>10)
+  a:=annealer_kit("{}")
+  assert(str_len(epi_unwrap(a))>10)
+  pulse:=quantum_pulse("{\"drive\":1}")
+  assert(str_len(pulse)>10)
+  zne:=quantum_zne(2.0)
+  assert(str_len(zne)>10)
+  pec:=quantum_pec(4.0)
+  assert(str_len(pec)>10)
+  dd:=quantum_dd(2)
+  assert(str_len(dd)>10)
+  qv:=quantum_volume(3)
+  assert(str_len(qv)>10)
+  rb:=quantum_rb(8)
+  assert(str_len(rb)>10)
+  pt:=process_tomography_stub(1)
+  assert(str_len(pt)>10)
+  print("quantum_batch3b ok")
+}

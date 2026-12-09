@@ -263,6 +263,59 @@ fn dispatch(name: &str, args: &[Value], _out: &mut dyn Write) -> Result<Value> {
         "shor9_stub" => Ok(Value::Str(crate::quantum::shor9_stub())),
         "quantum_qiskit_json" => Ok(Value::Str(crate::quantum::quantum_qiskit_json())),
         "quantum_svg" => Ok(Value::Str(crate::quantum::quantum_svg())),
+        "quantum_network_stub" => {
+            let n = as_i64(args.first().unwrap_or(&Value::Int(2)), "quantum_network_stub")?;
+            Ok(Value::Str(crate::quantum::quantum_network_stub(n)))
+        }
+        "photonic_kit" => {
+            let owned = match args.first() {
+                Some(Value::Str(s)) => s.clone(),
+                _ => "{}".into(),
+            };
+            Ok(wrap_tainted(format!(
+                "{{\"ok\":false,\"kit\":\"photonic_kit\",\"payload_len\":{},\"hint\":\"photonic backend door — TAINTED stub\"}}",
+                owned.len()
+            )))
+        }
+        "annealer_kit" => {
+            let owned = match args.first() {
+                Some(Value::Str(s)) => s.clone(),
+                _ => "{}".into(),
+            };
+            Ok(wrap_tainted(format!(
+                "{{\"ok\":false,\"kit\":\"annealer_kit\",\"payload_len\":{},\"hint\":\"QA/annealer door — TAINTED stub\"}}",
+                owned.len()
+            )))
+        }
+        "quantum_pulse" => {
+            let default = Value::Str("{}".into());
+            let spec = as_str(args.first().unwrap_or(&default), "quantum_pulse")?;
+            Ok(Value::Str(crate::quantum::quantum_pulse(spec)))
+        }
+        "quantum_zne" => {
+            let s = as_f64(args.first().unwrap_or(&Value::Float(2.0)), "quantum_zne")?;
+            Ok(Value::Str(crate::quantum::quantum_zne(s)))
+        }
+        "quantum_pec" => {
+            let o = as_f64(args.first().unwrap_or(&Value::Float(1.0)), "quantum_pec")?;
+            Ok(Value::Str(crate::quantum::quantum_pec(o)))
+        }
+        "quantum_dd" => {
+            let c = as_i64(args.first().unwrap_or(&Value::Int(1)), "quantum_dd")?;
+            Ok(Value::Str(crate::quantum::quantum_dd(c)))
+        }
+        "quantum_volume" => {
+            let w = as_i64(args.first().unwrap_or(&Value::Int(2)), "quantum_volume")?;
+            Ok(Value::Str(crate::quantum::quantum_volume(w)))
+        }
+        "quantum_rb" => {
+            let n = as_i64(args.first().unwrap_or(&Value::Int(4)), "quantum_rb")?;
+            Ok(Value::Str(crate::quantum::quantum_rb(n)))
+        }
+        "process_tomography_stub" => {
+            let q = as_i64(args.first().unwrap_or(&Value::Int(1)), "process_tomography_stub")?;
+            Ok(Value::Str(crate::quantum::process_tomography_stub(q)))
+        }
         other => Err(Error::Runtime {
             message: format!("quantum kit: unknown `{other}`"),
         }),
@@ -509,6 +562,66 @@ pub fn register_quantum_kits() -> Result<()> {
         Builtin {
             name: "quantum_svg",
             params: &[],
+            ret: Type::Str,
+            effects: &[Effect::Quantum],
+        },
+        Builtin {
+            name: "quantum_network_stub",
+            params: &[Type::Int],
+            ret: Type::Str,
+            effects: &[Effect::Quantum],
+        },
+        Builtin {
+            name: "photonic_kit",
+            params: &[Type::Str],
+            ret: tainted_ret(),
+            effects: &[Effect::Quantum],
+        },
+        Builtin {
+            name: "annealer_kit",
+            params: &[Type::Str],
+            ret: tainted_ret(),
+            effects: &[Effect::Quantum],
+        },
+        Builtin {
+            name: "quantum_pulse",
+            params: &[Type::Str],
+            ret: Type::Str,
+            effects: &[Effect::Quantum],
+        },
+        Builtin {
+            name: "quantum_zne",
+            params: &[Type::Float],
+            ret: Type::Str,
+            effects: &[Effect::Quantum],
+        },
+        Builtin {
+            name: "quantum_pec",
+            params: &[Type::Float],
+            ret: Type::Str,
+            effects: &[Effect::Quantum],
+        },
+        Builtin {
+            name: "quantum_dd",
+            params: &[Type::Int],
+            ret: Type::Str,
+            effects: &[Effect::Quantum],
+        },
+        Builtin {
+            name: "quantum_volume",
+            params: &[Type::Int],
+            ret: Type::Str,
+            effects: &[Effect::Quantum],
+        },
+        Builtin {
+            name: "quantum_rb",
+            params: &[Type::Int],
+            ret: Type::Str,
+            effects: &[Effect::Quantum],
+        },
+        Builtin {
+            name: "process_tomography_stub",
+            params: &[Type::Int],
             ret: Type::Str,
             effects: &[Effect::Quantum],
         },
