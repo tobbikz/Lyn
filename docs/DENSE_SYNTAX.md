@@ -118,6 +118,8 @@ Emit:
 | `lyn outline <file>` | symbol index with compact line numbers |
 | `lyn locate <fn> <file>` | one packed fn source |
 
+**Comments and `--fmt` (#451):** the formatter is AST-based and `//` comments are dropped at lex time, so they are **not preserved**. `lyn --fmt` prints `warning: N comments dropped` on stderr (stdout stays pipe-clean). Keep documentation in `lyn doc`-style header blocks or move it out of formatted files; do not expect rustfmt-style comment re-emission.
+
 Do **not** split `mhello` in the lexer — compact always uses `/` (or a space) after soft keywords so binders stay unambiguous.
 
 Corpus: `corpus/compact_pack.lyn`.

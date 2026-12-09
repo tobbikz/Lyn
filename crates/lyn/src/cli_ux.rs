@@ -5,24 +5,26 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-/// Lyn brand chrome colors by default. Opt out with `LYN_NO_COLOR=1`.
-/// (Ignores ambient `NO_COLOR` so kitty/zsh dogfood stays vivid.)
+/// Lyn brand chrome colors by default. Opt out with `LYN_NO_COLOR=1` or the
+/// industry-standard `NO_COLOR` (any non-empty value); force with
+/// `LYN_FORCE_COLOR=1` / `CLICOLOR_FORCE=1`.
+///
+/// TTY gate (#463): chrome is written to both stdout and stderr, so color only
+/// when BOTH are terminals — piping either stream must stay ANSI-free (the
+/// repo's own pkg_npm_smoke and CI capture output; TERM alone must not enable
+/// color when piped).
 fn color_ok() -> bool {
     if std::env::var_os("LYN_NO_COLOR").is_some() {
+        return false;
+    }
+    if std::env::var_os("NO_COLOR").map(|v| !v.is_empty()).unwrap_or(false) {
         return false;
     }
     if std::env::var_os("LYN_FORCE_COLOR").is_some() || std::env::var_os("CLICOLOR_FORCE").is_some()
     {
         return true;
     }
-    // Prefer color whenever stderr looks interactive, or TERM is a real terminal.
-    if std::io::stderr().is_terminal() {
-        return true;
-    }
-    match std::env::var("TERM") {
-        Ok(t) if !t.is_empty() && t != "dumb" => true,
-        _ => false,
-    }
+    std::io::stderr().is_terminal() && std::io::stdout().is_terminal()
 }
 
 fn fg(r: u8, g: u8, b: u8, ch: &str) -> String {

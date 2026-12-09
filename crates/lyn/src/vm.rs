@@ -27,6 +27,10 @@ pub enum Op {
     Sub,
     Mul,
     Div,
+    /// Integer/float remainder `a % b` (#25).
+    Rem,
+    /// Decrement the current frame's `@fuel` budget by one statement (#39).
+    FuelBurn,
     Eq,
     Ne,
     Lt,
@@ -186,6 +190,7 @@ pub enum Op {
     AuditRoot,
     AuditLen,
     AuditVerify,
+    AuditReload,
     CapBlockEnter,
     CapBlockLeave,
     StateCheckpoint,
@@ -369,6 +374,78 @@ struct Frame {
     chunk: usize,
     ip: usize,
     locals: Vec<Value>,
+    /// Remaining `@fuel` for this call frame (#39; None = unlimited).
+    fuel: Option<i64>,
+}
+
+/// #39: build parameter bindings (+ optional `ret`) for `@pre`/`@post` evaluation.
+fn contract_bindings(
+    program: &Program,
+    chunk_idx: usize,
+    args: &[Value],
+    ret: Option<Value>,
+) -> HashMap<String, Value> {
+    let mut bindings = HashMap::new();
+    if let Some(f) = program.fn_asts.get(&program.chunks[chunk_idx].name) {
+        for (p, v) in f.params.iter().zip(args.iter()) {
+            bindings.insert(p.name.clone(), v.clone());
+        }
+        if let Some(r) = ret {
+            bindings.insert("ret".into(), r);
+        }
+    }
+    bindings
+}
+
+/// #39: enforce one contract expression with the interpreter's exact E503 semantics.
+fn contract_check(
+    program: &Program,
+    fname: &str,
+    which: &str,
+    expr: &crate::ast::Expr,
+    bindings: HashMap<String, Value>,
+    out: &mut dyn Write,
+) -> Result<()> {
+    let v = crate::eval::eval_contract_expr(expr, &bindings, &program.fn_asts, out)?;
+    match v {
+        Value::Bool(true) => Ok(()),
+        Value::Bool(false) => Err(Error::Runtime {
+            message: format!("E503: `@{which}` failed in `{fname}`"),
+        }),
+        other => Err(Error::Runtime {
+            message: format!("E503: `@{which}` in `{fname}` returned non-Bool {other}"),
+        }),
+    }
+}
+
+/// #39: enforce `@pre`, then push the call frame with `@fuel` inheritance
+/// (a frame without its own budget inherits the caller's remaining fuel,
+/// mirroring the interpreter's thread-local contract-fuel semantics).
+fn push_call_frame(
+    program: &Program,
+    frames: &mut Vec<Frame>,
+    idx: usize,
+    locals: Vec<Value>,
+    out: &mut dyn Write,
+) -> Result<()> {
+    let fname = program.chunks[idx].name.clone();
+    let contract = program.fn_asts.get(&fname).map(|f| f.contract.clone());
+    if let Some(c) = &contract {
+        if let Some(pre) = &c.pre {
+            let b = contract_bindings(program, idx, &locals, None);
+            contract_check(program, &fname, "pre", pre, b, out)?;
+        }
+    }
+    crate::quota::enter(&fname)?;
+    let parent_fuel = frames.last().and_then(|f| f.fuel);
+    let fuel = contract.as_ref().and_then(|c| c.fuel).or(parent_fuel);
+    frames.push(Frame {
+        chunk: idx,
+        ip: 0,
+        locals,
+        fuel,
+    });
+    Ok(())
 }
 
 /// Execute program; `print` writes to `out`.
@@ -416,6 +493,11 @@ pub fn execute_with_hook(
         chunk: main,
         ip: 0,
         locals: Vec::new(),
+        // #39: main's own `@fuel` budget (if declared).
+        fuel: program
+            .fn_asts
+            .get("main")
+            .and_then(|f| f.contract.fuel),
     }];
     crate::quota::enter(&program.chunks[main].name)?;
 
@@ -475,7 +557,7 @@ pub fn execute_with_hook(
                 }
                 frame.locals[slot] = v;
             }
-            Op::Add | Op::Sub | Op::Mul | Op::Div => {
+            Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Rem => {
                 let r = pop(&mut stack)?;
                 let l = pop(&mut stack)?;
                 stack.push(arith(&op, l, r)?);
@@ -1688,6 +1770,7 @@ pub fn execute_with_hook(
             Op::AuditRoot => stack.push(Value::Str(crate::audit::root())),
             Op::AuditLen => stack.push(Value::Int(crate::audit::len())),
             Op::AuditVerify => stack.push(Value::Bool(crate::audit::verify())),
+            Op::AuditReload => stack.push(Value::Bool(crate::audit::reload())),
             Op::CapBlockEnter => {
                 let a = pop(&mut stack)?;
                 let fns: HashMap<&str, &FnItem> = HashMap::new();
@@ -2107,12 +2190,7 @@ pub fn execute_with_hook(
                     });
                 }
                 let args: Vec<Value> = stack.split_off(stack.len() - argc);
-                crate::quota::enter(&program.chunks[idx].name)?;
-                frames.push(Frame {
-                    chunk: idx,
-                    ip: 0,
-                    locals: args,
-                });
+                push_call_frame(program, &mut frames, idx, args, out)?;
             }
 
             Op::HostCall(name_i, argc) => {
@@ -2156,12 +2234,7 @@ pub fn execute_with_hook(
                             .ok_or_else(|| Error::Runtime {
                                 message: format!("unknown fn `{name}`"),
                             })?;
-                        crate::quota::enter(&program.chunks[idx].name)?;
-                        frames.push(Frame {
-                            chunk: idx,
-                            ip: 0,
-                            locals: args,
-                        });
+                        push_call_frame(program, &mut frames, idx, args, out)?;
                     }
                     Value::Closure { .. } => {
                         let fns: HashMap<&str, &FnItem> = program
@@ -2507,7 +2580,7 @@ pub fn execute_with_hook(
                     }
                 }
             }
-            Op::ChanNew => stack.push(Value::Chan(crate::channel::chan_new())),
+            Op::ChanNew => stack.push(Value::Chan(crate::channel::chan_new()?)),
             Op::ChanSend => {
                 let v = pop(&mut stack)?;
                 let Value::Chan(id) = pop(&mut stack)? else {
@@ -2631,12 +2704,7 @@ pub fn execute_with_hook(
                 let mut locals = Vec::with_capacity(args.len() + 1);
                 locals.push(obj);
                 locals.extend(args);
-                crate::quota::enter(&program.chunks[idx].name)?;
-                frames.push(Frame {
-                    chunk: idx,
-                    ip: 0,
-                    locals,
-                });
+                push_call_frame(program, &mut frames, idx, locals, out)?;
             }
             Op::TuiOpen => {
                 let rows = expect_int(pop(&mut stack)?, "tui_open")?;
@@ -2853,10 +2921,40 @@ pub fn execute_with_hook(
             }
             Op::StatsAvailable => stack.push(Value::Bool(crate::stats_ml::stats_available())),
             Op::MlAvailable => stack.push(Value::Bool(crate::stats_ml::ml_available())),
+            Op::FuelBurn => {
+                // #39: per-statement `@fuel` decrement for the current frame.
+                if let Some(frame) = frames.last_mut() {
+                    if let Some(left) = frame.fuel {
+                        if left <= 0 {
+                            return Err(Error::Runtime {
+                                message: format!(
+                                    "E504: fuel exhausted in `{}`",
+                                    program.chunks[frame.chunk].name
+                                ),
+                            });
+                        }
+                        frame.fuel = Some(left - 1);
+                    }
+                }
+            }
             Op::Return => {
                 let ret = pop(&mut stack).unwrap_or(Value::Unit);
-                frames.pop();
+                let frame = frames.pop();
                 crate::quota::leave();
+                // #39: enforce `@post` on the returning function (E503 parity).
+                if let Some(fr) = &frame {
+                    if let Some(f) = program.fn_asts.get(&program.chunks[fr.chunk].name) {
+                        if let Some(post) = &f.contract.post {
+                            let b = contract_bindings(
+                                program,
+                                fr.chunk,
+                                &fr.locals,
+                                Some(ret.clone()),
+                            );
+                            contract_check(program, &f.name, "post", post, b, out)?;
+                        }
+                    }
+                }
                 if frames.is_empty() {
                     return Ok(ret);
                 }
@@ -2886,6 +2984,11 @@ fn run_chunk_with_locals(
         chunk: chunk_idx,
         ip: 0,
         locals,
+        // #39: the entry function's own `@fuel` budget (if declared).
+        fuel: program
+            .fn_asts
+            .get(&program.chunks[chunk_idx].name)
+            .and_then(|f| f.contract.fuel),
     }];
     loop {
         let op = {
@@ -2931,7 +3034,7 @@ fn run_chunk_with_locals(
                 locals[i as usize] = v;
                 stack.push(Value::Unit);
             }
-            Op::Add | Op::Sub | Op::Mul | Op::Div => {
+            Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Rem => {
                 let r = pop(&mut stack)?;
                 let l = pop(&mut stack)?;
                 stack.push(arith(&op, l, r)?);
@@ -3200,6 +3303,7 @@ fn run_chunk_with_locals(
             | Op::AuditRoot
             | Op::AuditLen
             | Op::AuditVerify
+            | Op::AuditReload
             | Op::CapBlockEnter
             | Op::CapBlockLeave
             | Op::StateCheckpoint
@@ -3461,12 +3565,7 @@ fn run_chunk_with_locals(
                 let idx = idx as usize;
                 let argc = argc as usize;
                 let args: Vec<Value> = stack.split_off(stack.len() - argc);
-                crate::quota::enter(&program.chunks[idx].name)?;
-                frames.push(Frame {
-                    chunk: idx,
-                    ip: 0,
-                    locals: args,
-                });
+                push_call_frame(program, &mut frames, idx, args, out)?;
             }
 
             Op::HostCall(name_i, argc) => {
@@ -3572,10 +3671,40 @@ fn run_chunk_with_locals(
                     message: "op not supported inside spawn helper".into(),
                 });
             }
+            Op::FuelBurn => {
+                // #39: per-statement `@fuel` decrement for the current frame.
+                if let Some(frame) = frames.last_mut() {
+                    if let Some(left) = frame.fuel {
+                        if left <= 0 {
+                            return Err(Error::Runtime {
+                                message: format!(
+                                    "E504: fuel exhausted in `{}`",
+                                    program.chunks[frame.chunk].name
+                                ),
+                            });
+                        }
+                        frame.fuel = Some(left - 1);
+                    }
+                }
+            }
             Op::Return => {
                 let ret = pop(&mut stack).unwrap_or(Value::Unit);
-                frames.pop();
+                let frame = frames.pop();
                 crate::quota::leave();
+                // #39: enforce `@post` on the returning function (E503 parity).
+                if let Some(fr) = &frame {
+                    if let Some(f) = program.fn_asts.get(&program.chunks[fr.chunk].name) {
+                        if let Some(post) = &f.contract.post {
+                            let b = contract_bindings(
+                                program,
+                                fr.chunk,
+                                &fr.locals,
+                                Some(ret.clone()),
+                            );
+                            contract_check(program, &f.name, "post", post, b, out)?;
+                        }
+                    }
+                }
                 if frames.is_empty() {
                     return Ok(ret);
                 }
@@ -3631,9 +3760,17 @@ fn pop(stack: &mut Vec<Value>) -> Result<Value> {
 fn arith(op: &Op, left: Value, right: Value) -> Result<Value> {
     match (&left, &right) {
         (Value::Int(a), Value::Int(b)) => Ok(Value::Int(match op {
-            Op::Add => a + b,
-            Op::Sub => a - b,
-            Op::Mul => a * b,
+            // #31: checked i64 arithmetic — overflow is a clean E513, never a
+            // silent two's-complement wrap. Opt into wrap via `wrapping_*`.
+            Op::Add => a
+                .checked_add(*b)
+                .ok_or_else(|| Error::Runtime { message: "E513: integer overflow in `add`".into() })?,
+            Op::Sub => a
+                .checked_sub(*b)
+                .ok_or_else(|| Error::Runtime { message: "E513: integer overflow in `sub`".into() })?,
+            Op::Mul => a
+                .checked_mul(*b)
+                .ok_or_else(|| Error::Runtime { message: "E513: integer overflow in `mul`".into() })?,
             Op::Div => {
                 if *b == 0 {
                     return Err(Error::Runtime {
@@ -3642,10 +3779,23 @@ fn arith(op: &Op, left: Value, right: Value) -> Result<Value> {
                 }
                 if *a == i64::MIN && *b == -1 {
                     return Err(Error::Runtime {
-                        message: "integer overflow in division".into(),
+                        message: "E513: integer overflow in `div`".into(),
                     });
                 }
                 a / b
+            }
+            Op::Rem => {
+                if *b == 0 {
+                    return Err(Error::Runtime {
+                        message: "modulo by zero".into(),
+                    });
+                }
+                if *a == i64::MIN && *b == -1 {
+                    return Err(Error::Runtime {
+                        message: "E513: integer overflow in `rem`".into(),
+                    });
+                }
+                a % b
             }
             _ => unreachable!(),
         })),
@@ -3669,6 +3819,14 @@ fn arith(op: &Op, left: Value, right: Value) -> Result<Value> {
                         });
                     }
                     a / b
+                }
+                Op::Rem => {
+                    if b == 0.0 {
+                        return Err(Error::Runtime {
+                            message: "modulo by zero".into(),
+                        });
+                    }
+                    a % b
                 }
                 _ => unreachable!(),
             }))

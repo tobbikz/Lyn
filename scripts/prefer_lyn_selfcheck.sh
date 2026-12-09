@@ -3,7 +3,8 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
-LYN="${LYN:-$ROOT/target/debug/lyn}"
+# Prefer the installed `lyn` on PATH (#42); fall back to the repo build.
+LYN="${LYN:-$(command -v lyn 2>/dev/null || echo "$ROOT/target/debug/lyn")}"
 
 need=(
   "$LYN"

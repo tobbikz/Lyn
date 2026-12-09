@@ -116,6 +116,12 @@ fn take_finished(id: u64) -> Result<Option<(Value, Vec<u8>)>> {
                     let _ = h.join();
                 }
                 map.remove(&id);
+                // Worker errors arrive as fully-Display'd strings (e.g.
+                // "runtime error: …"); re-wrap without doubling the prefix (#445).
+                let msg = msg
+                    .strip_prefix("runtime error: ")
+                    .map(str::to_string)
+                    .unwrap_or(msg);
                 Err(Error::Runtime { message: msg })
             }
             None => Ok(None),
