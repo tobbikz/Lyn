@@ -2415,40 +2415,70 @@ fn eval_call(
     if callee == "qalloc" {
         return Ok(Value::Int(crate::quantum::qalloc()?));
     }
-    if callee == "h" {
+    if matches!(
+        callee,
+        "h" | "x" | "y" | "z" | "s" | "t" | "measure"
+    ) {
         let q = match values.first() {
             Some(Value::Int(q)) => *q,
             _ => {
                 return Err(Error::Runtime {
-                    message: "h expects Qubit".into(),
+                    message: format!("{callee} expects Qubit"),
                 });
             }
         };
-        crate::quantum::h(q)?;
+        return match callee {
+            "h" => {
+                crate::quantum::h(q)?;
+                Ok(Value::Unit)
+            }
+            "x" => {
+                crate::quantum::x(q)?;
+                Ok(Value::Unit)
+            }
+            "y" => {
+                crate::quantum::y(q)?;
+                Ok(Value::Unit)
+            }
+            "z" => {
+                crate::quantum::z(q)?;
+                Ok(Value::Unit)
+            }
+            "s" => {
+                crate::quantum::s(q)?;
+                Ok(Value::Unit)
+            }
+            "t" => {
+                crate::quantum::t(q)?;
+                Ok(Value::Unit)
+            }
+            "measure" => Ok(Value::Int(crate::quantum::measure(q)?)),
+            _ => unreachable!(),
+        };
+    }
+    if callee == "cnot" || callee == "cx" || callee == "cz" {
+        let (c, t) = match (values.first(), values.get(1)) {
+            (Some(Value::Int(c)), Some(Value::Int(t))) => (*c, *t),
+            _ => {
+                return Err(Error::Runtime {
+                    message: format!("{callee} expects (Qubit, Qubit)"),
+                });
+            }
+        };
+        if callee == "cz" {
+            crate::quantum::cz(c, t)?;
+        } else {
+            crate::quantum::cnot(c, t)?;
+        }
         return Ok(Value::Unit);
     }
-    if callee == "x" {
-        let q = match values.first() {
-            Some(Value::Int(q)) => *q,
-            _ => {
-                return Err(Error::Runtime {
-                    message: "x expects Qubit".into(),
-                });
-            }
-        };
-        crate::quantum::x(q)?;
+    if callee == "quantum_reset" {
+        crate::quantum::quantum_reset();
         return Ok(Value::Unit);
     }
-    if callee == "measure" {
-        let q = match values.first() {
-            Some(Value::Int(q)) => *q,
-            _ => {
-                return Err(Error::Runtime {
-                    message: "measure expects Qubit".into(),
-                });
-            }
-        };
-        return Ok(Value::Int(crate::quantum::measure(q)?));
+    if callee == "quantum_barrier" {
+        crate::quantum::quantum_barrier();
+        return Ok(Value::Unit);
     }
 
     if callee == "read_file" {

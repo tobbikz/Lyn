@@ -77,6 +77,10 @@ impl Error {
                     "E510"
                 } else if message.contains("E511") || message.contains("boundary schema") {
                     "E511"
+                } else if message.contains("E545") {
+                    "E545"
+                } else if message.contains("E546") {
+                    "E546"
                 } else if message.contains("nested SpawnFn") || message.contains("nested spawn") {
                     "E501"
                 } else if message.contains("task") || message.contains("Task") {
@@ -178,6 +182,12 @@ impl Error {
                 if message.contains("E511") || message.contains("boundary schema") =>
             {
                 Some("fix kind for `boundary_admit` or wrap with `foreign` then `verify_gate`".into())
+            }
+            Error::Runtime { message } if message.contains("E545") => {
+                Some("sim cap ≤3 by default; LYN_QUANTUM_MAX_QUBITS∈{3,8,16,24}; see docs/QUANTUM.md".into())
+            }
+            Error::Runtime { message } if message.contains("E546") => {
+                Some("use a live qubit id from qalloc; cnot/cx/cz need distinct control≠target".into())
             }
             Error::Check { .. } => {
                 Some("see diagnose `message`; fix types / names / effects".into())

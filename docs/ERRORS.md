@@ -41,6 +41,8 @@ Agents must prefer `--diagnose` / `--agent`. Codes are stable; hints are actiona
 | **E542** | Zap wire unhandled kind | `wire.handle` got intent without route |
 | **E543** | browser_eval failed | Firefox/geckodriver/selenium missing or driver error |
 | **E544** | Foreign runtime missing | `runtime_probe`; install ruby/php/R/java/… |
+| **E545** | Quantum sim qubit cap | ≤3 qubits today; raise cap / kit — [QUANTUM.md](QUANTUM.md) |
+| **E546** | Quantum bad qubit / cnot args | valid id in allocated range; control≠target |
 
 Goldens: `tests/agent_contract.rs` `diagnose_*`.
 

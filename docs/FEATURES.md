@@ -124,7 +124,7 @@ Bar honesty: [PREFER_LYN.md](PREFER_LYN.md). Rust stays sealed as `lync`/runtime
 | **F-PL-27** | Frameworks planetary smoke | `live` | `lyn frameworks` · `scripts/frameworks_planetary_smoke.sh` |
 | **F-PL-28** | Ollama real-LLM → llm-gate + planetary lite smoke | `live` | `scripts/llm_gate_ollama_smoke.sh` · `planetary_lite_smoke.sh` |
 | **F-PL-29** | Standard wire-kinds catalog | `live` | `pack/wire-kinds.json` · `scripts/wire_kinds_smoke.sh` |
-| **F-PL-30** | Quantum domain planetary smoke | `live` | `corpus/quantum.lyn` · `scripts/quantum_planetary_smoke.sh` |
+| **F-PL-30** | Quantum domain planetary smoke | `live` | `corpus/quantum.lyn` · `quantum_gates` · `quantum_golden` · `quantum_cap_bad` · `scripts/quantum_planetary_smoke.sh` |
 | **F-PL-31** | TLS multi-host Lyn peer smoke | `live` | `scripts/fleet_tls_smoke.sh` · [FLEET_MULTIHOST.md](FLEET_MULTIHOST.md) |
 | **F-PL-32** | Wire turn metrics JSON | `live` | `scripts/wire_metrics_smoke.sh` · `pack/wire-metrics.json` |
 | **F-PL-33** | Org Lyn-first template (H12 scaffold) | `live` | `pack/org-lyn-first/` · [PLANETARY.md](PLANETARY.md) |

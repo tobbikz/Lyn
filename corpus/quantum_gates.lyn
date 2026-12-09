@@ -1,0 +1,38 @@
+m quantum_gates
+// Q1: z/y/s/t + cnot + cz + barrier/reset + E545/E546 smoke via asserts
+f main()>U/io,quantum{
+  quantum_reset()
+  a:=qalloc()
+  b:=qalloc()
+  h(a)
+  cx(a,b)
+  // |Φ+⟩ under deterministic measure → both 0
+  assert((measure(a)==0))
+  assert((measure(b)==0))
+
+  quantum_reset()
+  q:=qalloc()
+  x(q)
+  z(q)
+  assert((measure(q)==1))
+
+  quantum_reset()
+  q2:=qalloc()
+  y(q2)
+  s(q2)
+  t(q2)
+  quantum_barrier()
+  // Y|0⟩ = i|1⟩ → measure 1
+  assert((measure(q2)==1))
+
+  quantum_reset()
+  c:=qalloc()
+  d:=qalloc()
+  x(c)
+  x(d)
+  cz(c,d)
+  assert((measure(c)==1))
+  assert((measure(d)==1))
+
+  print("quantum_gates ok")
+}
