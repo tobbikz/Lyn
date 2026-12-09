@@ -24,7 +24,9 @@ quantum_gate_count / quantum_depth / quantum_fidelity
 quantum_dump / quantum_bloch → JSON Str
 ```
 
-Kits: `qpu_submit(Str)` · `vendor_sim(backend, circuit)` → `Tainted[Str]`.
+Kits: `qpu_submit` / `vendor_sim` / `ibm_quantum` / `aws_braket` / `azure_quantum` → `Tainted[Str]`.
+
+Noise / Circ / QASM: `quantum_noisy` · `depolarize` / `amplitude_damp` / `phase_damp` · `quantum_circ` · `quantum_qasm` / `quantum_qasm_ingest` · `quantum_width`.
 
 Errors: **E545** cap/memory/shots · **E546** bad id/args · **E505** quota on quantum ops.
 
