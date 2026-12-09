@@ -2213,7 +2213,18 @@ pub fn execute_with_hook(
                     });
                 }
                 let args: Vec<Value> = stack.split_off(stack.len() - argc);
-                stack.push(crate::batch::dispatch(&name, &args)?);
+                // #35: route statically-dispatched modules (tool_stream /
+                // tensor_dsl) like compile.rs's builtin gate does.
+                let v = if crate::batch::is_batch_builtin(&name) {
+                    crate::batch::dispatch(&name, &args)?
+                } else if crate::tool_stream::is_builtin(&name) {
+                    crate::tool_stream::dispatch(&name, &args)?
+                } else if crate::tensor_dsl::is_builtin(&name) {
+                    crate::tensor_dsl::dispatch(&name, &args)?
+                } else {
+                    crate::batch::dispatch(&name, &args)?
+                };
+                stack.push(v);
             }
 
             Op::CallValue(argc) => {
@@ -3588,7 +3599,18 @@ fn run_chunk_with_locals(
                     });
                 }
                 let args: Vec<Value> = stack.split_off(stack.len() - argc);
-                stack.push(crate::batch::dispatch(&name, &args)?);
+                // #35: route statically-dispatched modules (tool_stream /
+                // tensor_dsl) like compile.rs's builtin gate does.
+                let v = if crate::batch::is_batch_builtin(&name) {
+                    crate::batch::dispatch(&name, &args)?
+                } else if crate::tool_stream::is_builtin(&name) {
+                    crate::tool_stream::dispatch(&name, &args)?
+                } else if crate::tensor_dsl::is_builtin(&name) {
+                    crate::tensor_dsl::dispatch(&name, &args)?
+                } else {
+                    crate::batch::dispatch(&name, &args)?
+                };
+                stack.push(v);
             }
 
             Op::CallValue(_)

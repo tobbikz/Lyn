@@ -435,6 +435,26 @@ pub mod abi {
 
         box_value(value_from_cstr(ptr))
     }
+
+    /// #37 — register a compiler-emitted **static** string literal (NUL
+    /// terminated, process lifetime) so the cstr provenance guard in
+    /// `read_interned_cstr` accepts it. AOT codegen calls this for every
+    /// `.rodata` string reference (the literal lives in the object, not the
+    /// host intern arena); native/eval pass already-interned pointers and
+    /// never need it. Idempotent. Contract: the pointer MUST outlive the
+    /// process — never pass heap or foreign buffers here.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn lyn_cstr_trust(ptr: *const u8) -> *const u8 {
+        if stop_ptr() {
+            return ptr;
+        }
+        if !ptr.is_null() {
+            CSTRING_PTRS.with(|p| {
+                p.borrow_mut().insert(ptr as usize);
+            });
+        }
+        ptr
+    }
     #[unsafe(no_mangle)]
     pub extern "C" fn lyn_box_unit() -> i64 {
         if stop_i64() {
