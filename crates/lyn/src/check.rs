@@ -3152,6 +3152,61 @@ fn type_poly_builtin(callee: &str, args: &[Type]) -> Result<Option<Type>> {
                 }),
             }
         }
+        // #28 — persistent list mutators (copy-on-write).
+        "list_set" => {
+            if args.len() != 3 {
+                return Err(Error::Check {
+                    message: format!("`list_set` expects 3 arg(s), got {}", args.len()),
+                });
+            }
+            if args[1] != Type::Int {
+                return Err(Error::Check {
+                    message: format!("`list_set` index must be Int, got {:?}", args[1]),
+                });
+            }
+            match &args[0] {
+                Type::List { elem } if types_eq(elem, &args[2]) => Ok(Some(Type::List {
+                    elem: elem.clone(),
+                })),
+                Type::List { elem } => Err(Error::Check {
+                    message: format!("`list_set` elem expected {elem:?}, got {:?}", args[2]),
+                }),
+                other => Err(Error::Check {
+                    message: format!("`list_set` expects List, got {other:?}"),
+                }),
+            }
+        }
+        "list_pop" => {
+            if args.len() != 1 {
+                return Err(Error::Check {
+                    message: format!("`list_pop` expects 1 arg(s), got {}", args.len()),
+                });
+            }
+            match &args[0] {
+                Type::List { .. } => Ok(Some(args[0].clone())),
+                other => Err(Error::Check {
+                    message: format!("`list_pop` expects List, got {other:?}"),
+                }),
+            }
+        }
+        "list_slice" => {
+            if args.len() != 3 {
+                return Err(Error::Check {
+                    message: format!("`list_slice` expects 3 arg(s), got {}", args.len()),
+                });
+            }
+            if args[1] != Type::Int || args[2] != Type::Int {
+                return Err(Error::Check {
+                    message: "`list_slice` bounds must be Int".into(),
+                });
+            }
+            match &args[0] {
+                Type::List { .. } => Ok(Some(args[0].clone())),
+                other => Err(Error::Check {
+                    message: format!("`list_slice` expects List, got {other:?}"),
+                }),
+            }
+        }
         "str_int" => {
             if args.len() != 1 || args[0] != Type::Int {
                 return Err(Error::Check {
