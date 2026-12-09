@@ -33,6 +33,8 @@ Soft letters stay idents in the lexer so binders like `%i~xs` work; they are ite
 
 Else uses `:` **after** the then-block (not `|` — closures own `|`). Bind uses `:=` so `:` is free for types / else / ascribe by position.
 
+**Variant vs record literal (#32):** in `?l==Green{…}:{…}` the `Green` parses as an enum variant — a capitalized `Ident` immediately followed by `{` whose previous token is a comparison/logical operator (`== != < > <= >= &&`) yields the `{` to the enclosing dense-if / ternary / loop. Record literals parse in expression position after `=`, `(`, `,`, `[` or at statement start; the rare `x == Green{a:1}` comparison needs `x == (Green{a:1})`.
+
 Reserved single-letter types (`U I S F B Q L M`) are **not** type variables; use `T`, `A`, `X`, …
 
 ## Examples
