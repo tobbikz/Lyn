@@ -261,3 +261,55 @@ lyn ~/Projects/arcade/app/main.lyn
 | Issue range | https://github.com/tobbikz/Lyn/issues/23 … /47 |
 
 **Campaign closed for analysis.** Engineering next: pick **Q0** (or a P0 backend fix) as the single WIP=1 slice — default recommendation after this doc: **start Quantum max at Q0→Q1**.
+
+---
+
+## 11. Residual OpenCode QA — round 3 (2026-12-09)
+
+Exhaustive follow-up sweep after the closeout above. Method: WIP=1, bands A–F, one command per band with evidence logged before moving on. HEADs: `2657cb1` → `e93a067` (delta = docs-only merge #461; code identical). Evidence: `/tmp/opencode/lynqa/` (`A_*.log`, `bandaB_full.log`, `xcfuzz_results.txt`, `bandD/`, `bandE/`, `bandF/f.log`, `final_corpus_test.log`).
+
+### 11.1 Band results
+
+| Band | Command | Result | Issues |
+|------|---------|--------|--------|
+| A | `scripts/*smoke*.sh` (24 scripts) | 20/24 green; llm_gate×4 incl. live ollama daemon; net/polyglot/systems/airflow/planetary green | 4 red → **#462** (quantum_reset E302), **#463** (ANSI when piped) |
+| B | `cargo test -p lyn --no-fail-fast` @`2657cb1` | 215 passed / 2 failed | `aot_hot`=#37 (commented); `zap_app::sql_soft_error_no_panic` → **#464**; misleading "undefined name" → **#465** |
+| C | 0-arg fuzz of all 76 `batch_xc.rs` builtins + boundary probes | 20 legit getters run, 56 clean E300, **0 panics**; boundary/overwrite probes rc=0 | pure-`>U` mutator bypasses effects → **#466** (enhancement) |
+| D | corpus surfaces + real hardware + adversarial probes | device(4)/vulkan(radeon ICD)/ftp(MAGIC=LYNT) all live; `vendor_compute_add([1,2],[3,4])=[4,6]` on real ICD; `lyn port` .rs/.cpp honest stubs; C kernel bench green; wasm_sandbox/frontier/py_lib tests green; `pkg add pip:selenium` ✓; adversarial 0-panic (E527/E511/downgrade-denied correct) | audit log ephemeral → **#467**; **F-PL-05 `browser_eval` verified live on real Firefox** (`dom="hi-lyn"`, `js="2"`) — works, zero CI coverage (noted, not filed); minor: `vendor_compute_add` says "Int elems" when given Floats (requirement, not a diagnostic) |
+| E | effect-gate matrix + harness + wire fuzz (12 adversarial cases via `lyn llm-gate check -`) | taint gate correct: `print(js_eval(…))` → E300, `epi_unwrap` path ✓; `cli_run` gated by `io` ✓; fuzz 12/12 clean, 0 panics, 100KB OK; harness re-confirmed: rc=1, `.code` still E500 wrapping E540 | **#43** re-confirmed; **#45** extended+commented (`io` is a grab-bag: fs reads/writes/mkdir + process spawn all gated by `io`; declaring `/fs` alone is not enough) |
+| F | backend honesty matrix: 5 programs × `--run/--vm/--native/--build/--emit-asm` + `lyn bench` + `lyn test corpus/` | see 11.2 | **#35/#37/#39/#40/#45/#46/#465** re-confirmed+commented; **#462** scale-up commented |
+
+### 11.2 Band F matrix verdicts
+
+| program | --run | --vm | --native | --build | notes |
+|---------|-------|------|----------|---------|-------|
+| verbose recursion `fn down` (#35 repro) | ✓ | ✓ | ✗ `str_int: not Int` | binary runs **empty** | #35 + #37 re-confirmed |
+| dense `^` recursion `fact` (#40 repro) | ✓ 120 | ✓ 120 | ✓ 120 (eval bridge) | `for/return not in AOT yet` | #40 bridge + #47 family |
+| `@pre/@post/@fuel` contract | ✗ E503 (correct) | ✗ **prints 1** | ✗ E503 ✓ | AOT fail | **#39 re-confirmed: VM ignores contracts**; native enforces (improved) |
+| `quota_set(2)` blow | E505 | E505 | E505 | `for/return not in AOT yet` (!) | #46 enforced ✓; misleading AOT msg → **#465 2nd instance** |
+| plain `print("hello-str")` | ✓ | ✓ | ✓ | rc=0, 234MB binary, **empty output** | #37 re-confirmed |
+
+`lyn bench`: **`native_faster_x = 0.19`** (native ~5× slower than eval; doc §matrix previously recorded ≈1.00) → commented on #40.
+
+### 11.3 New issues filed (round 3)
+
+| # | One-liner |
+|---|-----------|
+| [#462](https://github.com/tobbikz/Lyn/issues/462) | Quantum family missing from checker — `lyn test corpus/` = 71 pass / **24 fail, all quantum** (`quantum_reset`×21, `ibm_quantum`, `qpu_submit`, `shor9_stub`); 5 expect-fail tests fail for the wrong reason |
+| [#463](https://github.com/tobbikz/Lyn/issues/463) | ANSI emitted when piped (`lyn pkg add`) breaks repo's own `pkg_npm_smoke`; TTY gate + `NO_COLOR` proposed |
+| [#464](https://github.com/tobbikz/Lyn/issues/464) | `zap_app::sql_soft_error_no_panic` red: Zap kit API drift (`result.query_error()` gone) |
+| [#465](https://github.com/tobbikz/Lyn/issues/465) | Misleading diagnostics: "undefined name `<module>`" for missing member; AOT blames `for/return` on quota-only programs |
+| [#466](https://github.com/tobbikz/Lyn/issues/466) | Enhancement: pure-`>U` XC mutators bypass the effect system (`batch::check_ty` registers types only; docs silent) |
+| [#467](https://github.com/tobbikz/Lyn/issues/467) | Audit log (F-TR-04) is `thread_local!` in-memory: hash chain vanishes across processes, invisible to spawned tasks (same pattern as #445) |
+
+### 11.4 FEATURES live-smoke verdicts (honest)
+
+- **F-PL-05 `browser_eval`: live ✓** — real Firefox E2E (DOM read + JS eval), but **zero CI coverage**; add a smoke or mark as manual.
+- **F-ML-24 vendor compute: live ✓** — real Vulkan ICD arithmetic; only wart = the "Int elems" message.
+- Kernel C bench, device/ftp/vendor hardware paths, wire fuzz (F-PL-34), taint gates: **green**.
+- **F-TR-04 audit: works in-process only** → #467; do not market as durable.
+- **Not green (do not tag as parity):** native recursion #35, VM contracts #39, AOT #37/#47, corpus quantum #462, `cargo test` red ×2 (#37, #464).
+
+### 11.5 Residual verdict (2026-12-09)
+
+Nothing is at "100%": `cargo test -p lyn` is red (2 fails: #37, #464); `lyn test corpus/` is red (24 fails: all #462); `--native` miscompiles recursion (#35) and runs 0.19× eval on the built-in bench (#40); `--vm` ignores `@pre/@post` (#39); AOT emits empty-output binaries (#37) and lacks for/return (#47) with misleading errors (#465); `io` capability over-grants fs/process (#45); audit is ephemeral (#467). Safe claims today: AI-first eval, kits, wire/harness (with #43 caveat), polyglot incl. live browser_eval, real-hardware vendor/device/ftp paths.
