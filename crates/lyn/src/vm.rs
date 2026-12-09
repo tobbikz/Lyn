@@ -213,6 +213,14 @@ pub enum Op {
     Qalloc,
     H,
     X,
+    Y,
+    Z,
+    SGate,
+    TGate,
+    Cnot,
+    Cz,
+    QuantumReset,
+    QuantumBarrier,
     Measure,
     ReadFile,
     WriteFile,
@@ -1868,6 +1876,46 @@ pub fn execute_with_hook(
                 crate::quantum::x(q)?;
                 stack.push(Value::Unit);
             }
+            Op::Y => {
+                let q = expect_int(pop(&mut stack)?, "y")?;
+                crate::quantum::y(q)?;
+                stack.push(Value::Unit);
+            }
+            Op::Z => {
+                let q = expect_int(pop(&mut stack)?, "z")?;
+                crate::quantum::z(q)?;
+                stack.push(Value::Unit);
+            }
+            Op::SGate => {
+                let q = expect_int(pop(&mut stack)?, "s")?;
+                crate::quantum::s(q)?;
+                stack.push(Value::Unit);
+            }
+            Op::TGate => {
+                let q = expect_int(pop(&mut stack)?, "t")?;
+                crate::quantum::t(q)?;
+                stack.push(Value::Unit);
+            }
+            Op::Cnot => {
+                let t = expect_int(pop(&mut stack)?, "cnot")?;
+                let c = expect_int(pop(&mut stack)?, "cnot")?;
+                crate::quantum::cnot(c, t)?;
+                stack.push(Value::Unit);
+            }
+            Op::Cz => {
+                let t = expect_int(pop(&mut stack)?, "cz")?;
+                let c = expect_int(pop(&mut stack)?, "cz")?;
+                crate::quantum::cz(c, t)?;
+                stack.push(Value::Unit);
+            }
+            Op::QuantumReset => {
+                crate::quantum::quantum_reset();
+                stack.push(Value::Unit);
+            }
+            Op::QuantumBarrier => {
+                crate::quantum::quantum_barrier();
+                stack.push(Value::Unit);
+            }
             Op::Measure => {
                 let q = expect_int(pop(&mut stack)?, "measure")?;
                 stack.push(Value::Int(crate::quantum::measure(q)?));
@@ -3142,6 +3190,46 @@ fn run_chunk_with_locals(
             Op::X => {
                 let q = expect_int(pop(&mut stack)?, "x")?;
                 crate::quantum::x(q)?;
+                stack.push(Value::Unit);
+            }
+            Op::Y => {
+                let q = expect_int(pop(&mut stack)?, "y")?;
+                crate::quantum::y(q)?;
+                stack.push(Value::Unit);
+            }
+            Op::Z => {
+                let q = expect_int(pop(&mut stack)?, "z")?;
+                crate::quantum::z(q)?;
+                stack.push(Value::Unit);
+            }
+            Op::SGate => {
+                let q = expect_int(pop(&mut stack)?, "s")?;
+                crate::quantum::s(q)?;
+                stack.push(Value::Unit);
+            }
+            Op::TGate => {
+                let q = expect_int(pop(&mut stack)?, "t")?;
+                crate::quantum::t(q)?;
+                stack.push(Value::Unit);
+            }
+            Op::Cnot => {
+                let t = expect_int(pop(&mut stack)?, "cnot")?;
+                let c = expect_int(pop(&mut stack)?, "cnot")?;
+                crate::quantum::cnot(c, t)?;
+                stack.push(Value::Unit);
+            }
+            Op::Cz => {
+                let t = expect_int(pop(&mut stack)?, "cz")?;
+                let c = expect_int(pop(&mut stack)?, "cz")?;
+                crate::quantum::cz(c, t)?;
+                stack.push(Value::Unit);
+            }
+            Op::QuantumReset => {
+                crate::quantum::quantum_reset();
+                stack.push(Value::Unit);
+            }
+            Op::QuantumBarrier => {
+                crate::quantum::quantum_barrier();
                 stack.push(Value::Unit);
             }
             Op::Measure => {

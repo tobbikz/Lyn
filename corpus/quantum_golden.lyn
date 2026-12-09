@@ -1,0 +1,46 @@
+m quantum_golden
+// Bell + GHZ-3 + teleport sketch (≤3 qubits; deterministic measure)
+f main()>U/io,quantum{
+  // Bell |Φ+⟩
+  quantum_reset()
+  a:=qalloc()
+  b:=qalloc()
+  h(a)
+  cx(a,b)
+  assert((measure(a)==0))
+  assert((measure(b)==0))
+
+  // GHZ-3
+  quantum_reset()
+  g0:=qalloc()
+  g1:=qalloc()
+  g2:=qalloc()
+  h(g0)
+  cnot(g0,g1)
+  cnot(g0,g2)
+  assert((measure(g0)==0))
+  assert((measure(g1)==0))
+  assert((measure(g2)==0))
+
+  // Teleport sketch: |1⟩ → classical Bell measure + X/Z fixups on target
+  quantum_reset()
+  psi:=qalloc()
+  eb:=qalloc()
+  ec:=qalloc()
+  x(psi)
+  h(eb)
+  cnot(eb,ec)
+  cnot(psi,eb)
+  h(psi)
+  ma:=measure(psi)
+  mb:=measure(eb)
+  if mb==1{
+    x(ec)
+  }
+  if ma==1{
+    z(ec)
+  }
+  assert((measure(ec)==1))
+
+  print("quantum_golden ok")
+}
