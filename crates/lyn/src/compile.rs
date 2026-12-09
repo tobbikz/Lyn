@@ -1130,7 +1130,13 @@ impl<'a> FnCompiler<'a> {
         } else if crate::host_kits::has_kit_builtin(callee) {
             let name_i = self.constant(crate::vm::Constant::Str(callee.to_string()))?;
             self.emit(Op::HostCall(name_i, argc as u8));
-        } else if crate::batch::is_batch_builtin(callee) {
+        } else if crate::batch::is_batch_builtin(callee)
+            || crate::tool_stream::is_builtin(callee)
+            || crate::tensor_dsl::is_builtin(callee)
+        {
+            // #35: tool_stream / tensor_dsl are statically-dispatched modules
+            // (not kits) — the VM must route them like batch builtins or
+            // `--vm`/`--parity` fails closed on them.
             let name_i = self.constant(crate::vm::Constant::Str(callee.to_string()))?;
             self.emit(Op::RuntimeBuiltin(name_i, argc as u8));
         } else if let Some(&idx) = self.fn_index.get(callee) {

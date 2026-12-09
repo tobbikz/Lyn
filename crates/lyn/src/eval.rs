@@ -209,10 +209,11 @@ pub fn run_module(module: &Module, out: &mut dyn Write) -> Result<Value> {
     r
 }
 
-fn run_module_inner(module: &Module, out: &mut dyn Write) -> Result<Value> {
-    // #30: host kits are thread-local and execution now happens on the
-    // large-stack worker thread — (re-)register the same surfaces the CLI
-    // registers (idempotent per thread).
+/// #30/#35: (re-)register thread-local host kits + reset global execution
+/// state. Shared by `run_module_inner` (eval worker thread) and the
+/// `--parity` native runner so both see the same builtin surface and clean
+/// state. Idempotent per thread.
+pub fn prepare_thread_state() {
     crate::process_cli::ensure_os_kit();
     let _ = crate::py_lib::register_py_lib_kit();
     let _ = crate::port_kit::register_oracle_kit();
@@ -236,10 +237,17 @@ fn run_module_inner(module: &Module, out: &mut dyn Write) -> Result<Value> {
     crate::tool_stream::reset();
     crate::kernel_fuse::reset();
     crate::device::reset();
-    check::check(module)?;
     host::reset();
     crate::task::reset();
     CONTRACT_FUEL.set(None);
+}
+
+fn run_module_inner(module: &Module, out: &mut dyn Write) -> Result<Value> {
+    // #30: host kits are thread-local and execution now happens on the
+    // large-stack worker thread — (re-)register the same surfaces the CLI
+    // registers (idempotent per thread).
+    prepare_thread_state();
+    check::check(module)?;
     check::install_wave4(module);
 
     let mut fns: HashMap<&str, &FnItem> = HashMap::new();

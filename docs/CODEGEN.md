@@ -32,12 +32,15 @@ Today's AOT surface (re-verify before every tag):
 
 | Construct | AOT status |
 |-----------|------------|
-| Int arithmetic, `str_int`, `print` | lowers (Str statics still broken — empty output, #37) |
-| `str_concat` / `str_len` / `str_slice` | missing AOT builtins — #38 |
+| Int arithmetic, `str_int`, `print` | lowers — Str literals/vars print correctly (#37 fixed: `.rodata` statics are registered via the `lyn_cstr_trust` host ABI so provenance guards accept them) |
+| `str_concat` / `str_len` / `str_slice` | lowers — same host ABI as `--native`, char-based semantics with eval/VM parity (#38) |
+| record literals / field access / ctor+record patterns | lowers (static names registered via `lyn_cstr_trust`, #37) |
+| unsupported builtin (e.g. `str_format`, `json_*`, `random_*`) | honest `E400`: "`X` is not supported by the AOT backend (supported: …) — use --run/--vm/--native" (#38) |
 | `for` / explicit `return` | hard error `for/return not in AOT yet` |
 | recursion via dense `^` | hard error (same family) |
-| `--native` parity | NOT met — silent eval bridge (#40); verbose recursion miscompiles (#35) |
+| `--native` parity | `lyn test --parity` now runs **all three** backends and diffs stdout (#35): eval ≡ vm ≡ native. Self-recursion miscompiles fixed (tail-value dense-if/match bodies return the branch value). Native gaps (builtins the codegen does not lower yet) are reported as honest `skip`s, never false greens; wave1-feature modules bridge to eval with the #40 stderr notice. |
 
-**Tag/README rule:** never claim "native/AOT parity" until #35/#37/#38/#40 move;
-agents planning to ship ELFs need this matrix first.
+**Tag/README rule:** #35/#37/#38 are fixed (verify with `lyn test corpus/ --parity`);
+#40's bridge notice keeps remaining eval fallbacks honest. Agents planning to
+ship ELFs need this matrix first.
 Related: [ABI.md](ABI.md) · [LOW_LEVEL.md](LOW_LEVEL.md) · F-PL-10.
