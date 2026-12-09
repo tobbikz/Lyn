@@ -206,6 +206,18 @@ fn module_uses_wave1(module: &LynModule) -> bool {
                 | "quantum_bloch"
                 | "qpu_submit"
                 | "vendor_sim"
+                | "ibm_quantum"
+                | "aws_braket"
+                | "azure_quantum"
+                | "quantum_noisy"
+                | "depolarize"
+                | "amplitude_damp"
+                | "phase_damp"
+                | "quantum_width"
+                | "quantum_circ"
+                | "quantum_qasm"
+                | "quantum_qasm_emit"
+                | "quantum_qasm_ingest"
         )
     }
     fn stmt_w1(s: &Stmt) -> bool {

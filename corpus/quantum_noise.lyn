@@ -1,0 +1,18 @@
+m quantum_noise
+// depolarizing / amp / phase damp + noisy_sim flag
+f main()>U/io,quantum{
+  quantum_reset()
+  quantum_noisy(1,0.05)
+  q:=qalloc()
+  x(q)
+  assert(quantum_fidelity()<1.0)
+  quantum_noisy(0,0.0)
+  quantum_reset()
+  q2:=qalloc()
+  x(q2)
+  depolarize(q2,0.2)
+  amplitude_damp(q2,0.1)
+  phase_damp(q2,0.1)
+  assert(quantum_width()==1)
+  print("quantum_noise ok")
+}
