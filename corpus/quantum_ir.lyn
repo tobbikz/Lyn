@@ -1,0 +1,8 @@
+m quantum_ir
+// layered IR quantum dialect presence (checked via smoke CLI)
+f main()>U/io,quantum{
+  quantum_reset()
+  q:=qalloc()
+  h(q)
+  print("quantum_ir ok")
+}

@@ -868,6 +868,18 @@ smoke = []
 note = "gbnf-quantum + native eval-bridge notice"
 
 [[live]]
+id = "F-QU-06"
+paths = [
+  "pack/quantum-golden.json",
+  "docs/SECURITY_QUANTUM.md",
+  "corpus/quantum_compile.lyn",
+  "corpus/quantum_fuzz_bad.lyn",
+  "crates/lyn/src/layered_ir.rs",
+]
+smoke = []
+note = "schedule/commute/basis + golden + security notes + IR dialect"
+
+[[live]]
 id = "F-PL-31"
 paths = ["scripts/fleet_tls_smoke.sh", "docs/FLEET_MULTIHOST.md"]
 smoke = []

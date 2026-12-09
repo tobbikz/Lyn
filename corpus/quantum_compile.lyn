@@ -1,0 +1,17 @@
+m quantum_compile
+// commute / schedule / basis + VQE stub
+f main()>U/io,quantum{
+  quantum_reset()
+  a:=qalloc()
+  b:=qalloc()
+  h(a)
+  x(b)
+  _:=quantum_commute_optimize()
+  sch:=quantum_schedule()
+  assert(str_len(sch)>10)
+  bas:=quantum_basis_native()
+  assert(str_len(bas)>10)
+  v:=vqe_qaoa("{\"p\":1}")
+  assert(str_len(epi_unwrap(v))>10)
+  print("quantum_compile ok")
+}

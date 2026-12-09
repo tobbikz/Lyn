@@ -27,6 +27,25 @@ pub fn to_layered_ir_json(source: &str) -> Result<String> {
     let has_logic = src_l.contains("assert(")
         || src_l.contains("ns_")
         || src_l.contains("intent");
+    let mut quantum_ops = Vec::new();
+    for op in [
+        "qalloc",
+        "cnot",
+        "cx(",
+        "measure",
+        "quantum_",
+        "h(",
+        "rx(",
+        "ry(",
+        "rz(",
+        "toffoli",
+        "depolarize",
+    ] {
+        if src_l.contains(op) {
+            quantum_ops.push(op.trim_end_matches('('));
+        }
+    }
+    let has_quantum = !quantum_ops.is_empty() || src_l.contains("/quantum") || src_l.contains("! quantum");
     let layers = serde_json::json!([
         {
             "level": "agent",
@@ -38,6 +57,13 @@ pub fn to_layered_ir_json(source: &str) -> Result<String> {
             "level": "tensor",
             "ops": tensor_ops,
             "logic_bridge": has_logic,
+        },
+        {
+            "level": "quantum",
+            "dialect": "lyn.quantum",
+            "ops": quantum_ops,
+            "present": has_quantum,
+            "note": "inventory #82 — dialect tags only; not full MLIR",
         },
         {
             "level": "cpu",
@@ -70,5 +96,14 @@ mod tests {
         assert!(j.contains("\"tensor\""));
         assert!(j.contains("\"cpu\""));
         assert!(j.contains("td_"));
+    }
+
+    #[test]
+    fn quantum_dialect_layer() {
+        let src = "m Q\nf main()>U/io,quantum{quantum_reset() q:=qalloc() h(q) print(\"ok\")}\n";
+        let j = to_layered_ir_json(src).unwrap();
+        assert!(j.contains("\"quantum\""));
+        assert!(j.contains("lyn.quantum"));
+        assert!(j.contains("qalloc") || j.contains("\"present\": true"));
     }
 }
