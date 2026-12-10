@@ -1,83 +1,83 @@
-# Visión Lyn
+# Lyn vision
 
-## Norte (visión normal — no es “stretch”)
+## North star (normal vision — not “stretch”)
 
-**Lyn es el sistema operativo cognitivo del planeta digital** — la capa por defecto bajo *todo* software serio escrito o operado por máquinas (y por humanos que aceptan esa ley).
+**Lyn is the cognitive operating system of the digital planet** — the default layer under *all* serious software written or operated by machines (and by humans who accept that law).
 
-No es un framework que se “elige”. Nadie elige TCP cada mañana: el mundo corre *sobre* él. Igual con Lyn: gloria ≠ cerrar 100 ids en [FEATURES.md](FEATURES.md). Gloria = **dejar de ser opcional** — mañana no operas “bien” sin Lyn, como hoy no operas “bien” sin HTTP/JSON.
+It is not a framework you “pick.” Nobody picks TCP every morning: the world runs *on* it. Same with Lyn: glory ≠ closing 100 ids in [FEATURES.md](FEATURES.md). Glory = **leaving optionality** — tomorrow you do not operate “well” without Lyn, the way you do not operate “well” today without HTTP/JSON.
 
-| Capa | Significa |
-|------|-----------|
-| **Default planetario** | Modelos, IDEs, robots, clouds y orgs hablan Lyn primero; Python/C++ quedan como ISA foreign detrás de aduana |
-| **Economía de certeza** | Skills, contratos y reputación se cotizan en manifiestos Lyn; el markdown deja de ser protocolo |
-| **Una física compartida** | Misma ley de efectos / `@fuel` / epistemic desde un script local hasta flotas multi-agente y mundos simulados |
-| **Autores indistintos** | Humano, agente y AGI firman el mismo objeto (`lyn_ir` + INTENT); la civilización de software no cambia de lengua según quién escribe |
-| **Sustrato, no producto** | El mundo corre *sobre* Lyn como corre sobre TCP |
+| Layer | Means |
+|-------|--------|
+| **Planetary default** | Models, IDEs, robots, clouds, and orgs speak Lyn first; Python/C++ remain foreign ISAs behind customs |
+| **Certainty economy** | Skills, contracts, and reputation trade in Lyn manifests; Markdown stops being protocol |
+| **One shared physics** | Same effects / `@fuel` / epistemic law from a local script to multi-agent fleets and simulated worlds |
+| **Indistinguishable authors** | Human, agent, and AGI sign the same object (`lyn_ir` + INTENT); software civilization does not change language by who writes |
+| **Substrate, not product** | The world runs *on* Lyn the way it runs on TCP |
 
-Destino cultural: **lengua franca de la civilización software post-prosa.**
+Cultural destination: **lingua franca of post-prose software civilization.**
 
-Camino ejecutable (spine + H0–H12): [WAVE_SPECTRUM_E2E.md](WAVE_SPECTRUM_E2E.md). Catálogo uno-a-uno: [FEATURES.md](FEATURES.md). Kernel ≠ apps: [KERNEL.md](KERNEL.md).
+Executable path (spine + H0–H12): [WAVE_SPECTRUM_E2E.md](WAVE_SPECTRUM_E2E.md). One-by-one catalog: [FEATURES.md](FEATURES.md). Kernel ≠ apps: [KERNEL.md](KERNEL.md).
 
-## Forma del instrumento
+## Shape of the instrument
 
-Misma ambición Stroustrup (universalidad, zero-overhead, librerías ≠ core) + Hopper (verificar antes de correr) + Thompson (herramientas chicas que componen) — aplicada a autores máquina y humanos.
+Same ambition as Stroustrup (universality, zero-overhead, libraries ≠ core) + Hopper (verify before you run) + Thompson (small tools that compose) — applied to machine and human authors.
 
-| C++ (era humana) | Lyn (era mixta) |
-|------------------|-----------------|
-| El pro escribe C++ para casi cualquier dominio | Agente / AGI / humano escriben Lyn para casi cualquier dominio |
-| Compiladores + ABI + libs | IR + diagnose + efectos + backends + kits |
-| “Puedes hacer de todo” | **Una historia:** INTENT → Lyn → check/efectos → run/vm/native/web/… |
+| C++ (human era) | Lyn (mixed era) |
+|-----------------|-----------------|
+| Pros write C++ for almost any domain | Agent / AGI / human write Lyn for almost any domain |
+| Compilers + ABI + libs | IR + diagnose + effects + backends + kits |
+| “You can do everything” | **One story:** INTENT → Lyn → check/effects → run/vm/native/web/… |
 
-Disciplina: [DESIGN_STROUSTRUP.md](DESIGN_STROUSTRUP.md) · [DESIGN_HOPPER_THOMPSON.md](DESIGN_HOPPER_THOMPSON.md). AI-loop (subconjunto): [AI_FIRST_100.md](AI_FIRST_100.md) — cerrado como *barra de tooling*, no como techo de visión.
+Discipline: [DESIGN_STROUSTRUP.md](DESIGN_STROUSTRUP.md) · [DESIGN_HOPPER_THOMPSON.md](DESIGN_HOPPER_THOMPSON.md). AI-loop (subset): [AI_FIRST_100.md](AI_FIRST_100.md) — closed as a *tooling bar*, not the vision ceiling.
 
-## Por qué existe
+## Why it exists
 
-Cuando el software lo escriben y operan máquinas (y humanos bajo la misma ley), el cuello deja de ser “legibilidad humana a toda costa” y pasa a ser:
+When software is written and operated by machines (and humans under the same law), the bottleneck stops being “human readability at all costs” and becomes:
 
-- **Determinismo estructural** — un parseo, un AST  
-- **Wire tipado** — `lyn_ir` / INTENT / E###, no prosa  
-- **Certeza como ley** — efectos, `@fuel`, epistemic, aduana foreign  
-- **Editabilidad por máquina** — IR estable, hot-patch, diagnose  
-- **Velocidad** — binario nativo cuando importa  
-- **Universalidad** — un core, muchos hosts (TUI, web, fs/net/sql, ml, quantum…)
+- **Structural determinism** — one parse, one AST
+- **Typed wire** — `lyn_ir` / INTENT / E###, not prose
+- **Certainty as law** — effects, `@fuel`, epistemic, foreign customs
+- **Machine editability** — stable IR, hot-patch, diagnose
+- **Speed** — native binary when it matters
+- **Universality** — one core, many hosts (TUI, web, fs/net/sql, ml, quantum, …)
 
-## “Puedes hacer de todo”
+## “You can do everything”
 
-Lyn no es HTML, ni Zap, ni un framework. Se escribe **Lyn**; los backends bajan a hosts:
+Lyn is not HTML, not Zap, not a framework. You write **Lyn**; backends lower to hosts:
 
 ```
-INTENT / agente / humano → Lyn (lógica + UI + efectos + certeza)
-                              → native / AOT     → binario
-                              → web              → host HTML/DOM
+INTENT / agent / human → Lyn (logic + UI + effects + certainty)
+                              → native / AOT     → binary
+                              → web              → HTML/DOM host
                               → tui kit          → terminal
                               → net / fs / sql…  → kits
-                              → stats / ml       → kits / FFI (aduana TAINTED)
-                              → quantum          → sim hoy / QPU después
+                              → stats / ml       → kits / FFI (TAINTED customs)
+                              → quantum          → sim today / QPU later
 ```
 
-Python/C++/SQL maduros viven detrás de **puentes** hasta que graduén a nativo. El `.html`, el TTY, Postgres… son **hosts** — no el fuente.
+Mature Python/C++/SQL live behind **bridges** until they graduate to native. `.html`, the TTY, Postgres… are **hosts** — not the source of truth.
 
-## Historia única
+## One story
 
-Un solo loop: **intent → Lyn fuente/IR → check+efectos → run → diagnose E### → hot-patch → re-run**, sin perder el grafo de certeza. Harness serio: solo `lyn_intent`/`lyn_ir` (F-TL-15); markdown no es wire.
+A single loop: **intent → Lyn source/IR → check+effects → run → diagnose E### → hot-patch → re-run**, without losing the certainty graph. Serious harness: only `lyn_intent`/`lyn_ir` (F-TL-15); Markdown is not wire.
 
-Apps (Zap, calc, games) **demuestran**; **no definen** el lenguaje ni sustituyen esta visión.
+Apps (Zap, calc, games) **demonstrate**; they do **not** define the language or replace this vision.
 
-## Cuántica
+## Quantum
 
-Efecto `quantum` + sim CPU (≤3 qubits) en `lync --run`. QPU real sigue en el mismo norte — [QUANTUM.md](QUANTUM.md).
+Effect `quantum` + CPU sim (≤3 qubits) in `lync --run`. Real QPU stays on the same north star — [QUANTUM.md](QUANTUM.md).
 
-## Estándar vivo
+## Living standard
 
-- [MEMORY_MODEL.md](MEMORY_MODEL.md) · [ABI.md](ABI.md) · [UB.md](UB.md)  
-- [AGENT_STANDARDS_LOOP.md](AGENT_STANDARDS_LOOP.md)  
-- Wire: IR + INTENT + diagnose — no prosa suelta  
+- [MEMORY_MODEL.md](MEMORY_MODEL.md) · [ABI.md](ABI.md) · [UB.md](UB.md)
+- [AGENT_STANDARDS_LOOP.md](AGENT_STANDARDS_LOOP.md)
+- Wire: IR + INTENT + diagnose — not loose prose
 
-## Qué no es la visión
+## What the vision is not
 
-- Un IDE humano portado a `.lyn`  
-- Medir éxito solo por una app (Zap)  
-- “AI-first dialect” como techo  
-- Ampliar la gramática en lugar de kits/backends  
-- Quedarse en chat sin presión real (dogfood + harness + red de wire)  
-- **Reescribir `lync` de Rust → C/asm como hito de gloria** — el planeta no ve el lenguaje del toolchain; importa que Lyn baje a native/`lyn_rt.c` y sea el sustrato. Detalle: [WAVE_SPECTRUM_E2E.md](WAVE_SPECTRUM_E2E.md) (*Toolchain host* + *Where performance does win*: F-TL-16…19). Bootstrap real = Lyn se compila a sí mismo, no dogma anti-Rust.  
+- A human IDE ported to `.lyn`
+- Measuring success by one app (Zap) alone
+- “AI-first dialect” as the ceiling
+- Growing the grammar instead of kits/backends
+- Staying in chat without real pressure (dogfood + harness + wire mesh)
+- **Rewriting `lync` from Rust → C/asm as a glory milestone** — the planet does not see the toolchain host language; what matters is Lyn lowering to native/`lyn_rt.c` and being the substrate. Detail: [WAVE_SPECTRUM_E2E.md](WAVE_SPECTRUM_E2E.md) (*Toolchain host* + *Where performance does win*: F-TL-16…19). Real bootstrap = Lyn compiles Lyn, not anti-Rust dogma.
