@@ -142,6 +142,8 @@ Bar honesty: [PREFER_LYN.md](PREFER_LYN.md). Rust stays sealed as `lync`/runtime
 | **F-CL-01** | Climate domain kits under effect `climate` | `live` | weather/carbon doors · [SECURITY_CLIMATE.md](SECURITY_CLIMATE.md) |
 | **F-ROB-01** | Robotics domain kits under effect `robotics` | `live` | ROS2/sim/e-stop · [SECURITY_ROBOTICS.md](SECURITY_ROBOTICS.md) |
 | **F-FIN-01** | Finance domain kits under effect `finance` | `live` | paper-first OHLC/orders · [SECURITY_FINANCE.md](SECURITY_FINANCE.md) |
+| **F-LAW-01** | Law domain kits under effect `law` | `live` | statute/clause doors · [SECURITY_LAW.md](SECURITY_LAW.md) · not legal advice |
+| **F-QU-11** | Later/non-goal stubs + inventory freeze | `live` | [QUANTUM_LATER.md](QUANTUM_LATER.md) · [QUANTUM_FEATURES_MAP.md](QUANTUM_FEATURES_MAP.md) |
 | **F-PL-31** | TLS multi-host Lyn peer smoke | `live` | `scripts/fleet_tls_smoke.sh` · [FLEET_MULTIHOST.md](FLEET_MULTIHOST.md) |
 | **F-PL-32** | Wire turn metrics JSON | `live` | `scripts/wire_metrics_smoke.sh` · `pack/wire-metrics.json` |
 | **F-PL-33** | Org Lyn-first template (H12 scaffold) | `live` | `pack/org-lyn-first/` · [PLANETARY.md](PLANETARY.md) |

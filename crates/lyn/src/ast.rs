@@ -76,6 +76,8 @@ pub enum Effect {
     Robotics,
     /// Finance / markets (paper-first) — inventory #319.
     Finance,
+    /// Law / legal-regtech — inventory #387.
+    Law,
 }
 
 impl Effect {
@@ -97,6 +99,7 @@ impl Effect {
             Effect::Climate => "climate",
             Effect::Robotics => "robotics",
             Effect::Finance => "finance",
+            Effect::Law => "law",
         }
     }
 
@@ -118,6 +121,7 @@ impl Effect {
             "climate" => Some(Effect::Climate),
             "robotics" => Some(Effect::Robotics),
             "finance" => Some(Effect::Finance),
+            "law" => Some(Effect::Law),
             _ => None,
         }
     }
