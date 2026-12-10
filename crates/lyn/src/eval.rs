@@ -712,6 +712,16 @@ fn eval_expr(
                     }
                     return Ok(Flow::Value(eval_call(&callee, &values, fns, out)?));
                 }
+                // #465 — imported module namespace: honest missing-member
+                // error instead of falling through to "undefined name".
+                let mod_prefix = format!("{prefix}.");
+                if fns.keys().any(|k| k.starts_with(&mod_prefix)) {
+                    return Err(Error::Runtime {
+                        message: format!(
+                            "module `{prefix}` has no member `{method}` (check spelling, or add it to the module)"
+                        ),
+                    });
+                }
             }
             let obj = match eval_expr(object, env, fns, out)? {
                 Flow::Return(r) => return Ok(Flow::Return(r)),
@@ -2485,6 +2495,57 @@ fn eval_call(
         let mut next = xs.clone();
         next.push(v.clone());
         return Ok(Value::List(next));
+    }
+    // #28 — persistent list middle ground (copy-on-write; `push` stays append).
+    if callee == "list_set" {
+        let (Some(Value::List(xs)), Some(Value::Int(i)), Some(v)) =
+            (values.first(), values.get(1), values.get(2))
+        else {
+            return Err(Error::Runtime {
+                message: "list_set expects (List, Int, T)".into(),
+            });
+        };
+        if *i < 0 || *i as usize >= xs.len() {
+            return Err(Error::Runtime {
+                message: format!("list_set: index {i} out of bounds (len {})", xs.len()),
+            });
+        }
+        let mut next = xs.clone();
+        next[*i as usize] = v.clone();
+        return Ok(Value::List(next));
+    }
+    if callee == "list_pop" {
+        let Some(Value::List(xs)) = values.first() else {
+            return Err(Error::Runtime {
+                message: "list_pop expects List".into(),
+            });
+        };
+        if xs.is_empty() {
+            return Err(Error::Runtime {
+                message: "list_pop: empty list".into(),
+            });
+        }
+        let mut next = xs.clone();
+        next.pop();
+        return Ok(Value::List(next));
+    }
+    if callee == "list_slice" {
+        let (Some(Value::List(xs)), Some(Value::Int(start)), Some(Value::Int(end))) =
+            (values.first(), values.get(1), values.get(2))
+        else {
+            return Err(Error::Runtime {
+                message: "list_slice expects (List, Int, Int)".into(),
+            });
+        };
+        let n = xs.len() as i64;
+        let start = (*start).clamp(0, n) as usize;
+        let end = (*end).clamp(0, n) as usize;
+        if start > end {
+            return Err(Error::Runtime {
+                message: "list_slice: start > end".into(),
+            });
+        }
+        return Ok(Value::List(xs[start..end].to_vec()));
     }
     if callee == "str_int" {
         return match values.first() {

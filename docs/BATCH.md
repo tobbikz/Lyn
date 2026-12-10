@@ -52,3 +52,14 @@ Live subset shipped as one dispatch table so new builtins need eval+check only (
 | F-NS-07 | `latent_put` `latent_get` `latent_has` |
 
 Corpus: `corpus/batch_wave.lyn`, `corpus/batch_wave2.lyn`. Module: `batch_xc.rs` for wave-2.
+
+## Effect contract (#466)
+
+XC mutators write hidden global kernel state (the thread-local `batch_xc`
+world: graft, forget, resonance, dissent, …). Every state-mutating name
+requires the `xc` effect — `batch_xc::is_mutator` derives the list from
+`dispatch` (every arm that writes a thread-local static). A pure `>U`
+function calling any mutator fails check with **E301**; declare it dense:
+`f main()>U/io,xc{…}` (alias `! io, xc`). Pure getters (`*_get`, `*_len`,
+`*_has`, …) need no effect. Corpus regression: `corpus/effect_xc_required.lyn`
+(expect-fail E301) and `corpus/batch_wave2.lyn` (declares `/xc`).

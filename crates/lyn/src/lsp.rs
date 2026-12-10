@@ -232,6 +232,29 @@ fn completions_for(source: &str) -> Value {
     json!(items)
 }
 
+/// #453 — does a (trimmed) source line declare `bare`? Covers dense soft
+/// keywords (`f x`, `r X`, `e X`, packed `f/x(...)`) and spaced forms
+/// (`fn`, `record`, `enum`). Previously only `fn `/`record ` matched — Lyn
+/// dense files declare with `f `, so definition always returned null.
+fn decl_line_match(trimmed: &str, bare: &str) -> bool {
+    for pre in ["f ", "fn ", "f/", "r ", "record ", "r/", "e ", "enum ", "e/"] {
+        let Some(rest) = trimmed.strip_prefix(pre) else {
+            continue;
+        };
+        let rest = rest.trim_start();
+        if rest == bare
+            || rest.starts_with(&format!("{bare}("))
+            || rest.starts_with(&format!("{bare}<"))
+            || rest.starts_with(&format!("{bare} "))
+            || rest.starts_with(&format!("{bare}>"))
+            || rest.starts_with(&format!("{bare}{{"))
+        {
+            return true;
+        }
+    }
+    false
+}
+
 fn definition_for(uri: &str, source: &str, line: usize, character: usize) -> Value {
     let word = word_at(source, line, character);
     if word.is_empty() {
@@ -240,9 +263,7 @@ fn definition_for(uri: &str, source: &str, line: usize, character: usize) -> Val
     let bare = word.rsplit('.').next().unwrap_or(&word);
     for (i, l) in source.lines().enumerate() {
         let trimmed = l.trim_start();
-        if trimmed.starts_with(&format!("fn {bare}"))
-            || trimmed.starts_with(&format!("record {bare}"))
-        {
+        if decl_line_match(trimmed, bare) {
             return json!({
                 "uri": uri,
                 "range": {
@@ -260,17 +281,33 @@ fn hover_for(source: &str, line: usize, character: usize) -> Value {
     if word.is_empty() {
         return json!(null);
     }
-    let detail = match word.as_str() {
+    let bare = word.rsplit('.').next().unwrap_or(&word);
+    let detail = match bare {
         "spawn" => "spawn f(args) -> Task[T]  (! async)",
         "await" => "await task -> T  (! async)",
         "Some" => "Some(x) -> Option[T]",
         "None" => "None[T] -> Option[T]",
         "Ok" => "Ok(x) -> Result[T,E]",
         "Err" => "Err(e) -> Result[T,E]",
-        other => other,
+        _ => "",
     };
+    if !detail.is_empty() {
+        return json!({
+            "contents": { "kind": "markdown", "value": format!("```lyn\n{detail}\n```") }
+        });
+    }
+    // #453 — hover shows the declaration line (real signature: params,
+    // return type, effects) instead of the bare identifier.
+    for l in source.lines() {
+        let trimmed = l.trim_start();
+        if decl_line_match(trimmed, bare) {
+            return json!({
+                "contents": { "kind": "markdown", "value": format!("```lyn\n{trimmed}\n```") }
+            });
+        }
+    }
     json!({
-        "contents": { "kind": "markdown", "value": format!("`{detail}`") }
+        "contents": { "kind": "markdown", "value": format!("`{bare}`") }
     })
 }
 

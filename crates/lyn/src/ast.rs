@@ -61,6 +61,9 @@ pub enum Effect {
     Stats,
     /// Deep learning / neural kit.
     Ml,
+    /// XC batch world state (batch_xc mutators: graft/forget/dissent/…).
+    /// #466 — pure `>U` must not hide global XC state mutation.
+    Xc,
 }
 
 impl Effect {
@@ -75,6 +78,7 @@ impl Effect {
             Effect::Rea => "rea",
             Effect::Stats => "stats",
             Effect::Ml => "ml",
+            Effect::Xc => "xc",
         }
     }
 
@@ -89,6 +93,7 @@ impl Effect {
             "rea" => Some(Effect::Rea),
             "stats" => Some(Effect::Stats),
             "ml" => Some(Effect::Ml),
+            "xc" => Some(Effect::Xc),
             _ => None,
         }
     }

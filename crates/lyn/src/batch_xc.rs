@@ -70,6 +70,54 @@ pub fn reset() {
     GRAFT.with(|x| x.borrow_mut().clear());
 }
 
+/// #466 — names in this family that mutate hidden global XC state
+/// (thread-local kernel world). The checker requires effect `xc` for them,
+/// so a pure `>U` fn genuinely cannot mutate the XC world. Derived from
+/// `dispatch`: every arm that writes a thread-local static.
+pub fn is_mutator(name: &str) -> bool {
+    matches!(
+        name,
+        "graft_set"
+            | "forget_after"
+            | "forget_tick"
+            | "resonate_set"
+            | "resonate_couple"
+            | "interfere_push"
+            | "idle_dream"
+            | "merge_mind"
+            | "parasite_set"
+            | "future_promise"
+            | "future_claim"
+            | "hallucinate_branch"
+            | "hallucinate_verify"
+            | "time_dilation_set"
+            | "devil_advocate"
+            | "calcify_hit"
+            | "shape_cast"
+            | "lens_push"
+            | "lens_pop"
+            | "regret_push"
+            | "paradox_set"
+            | "paradox_collapse"
+            | "adrenaline_set"
+            | "fractal_set"
+            | "attention_fast"
+            | "reflex_arm"
+            | "reflex_clear"
+            | "dream_wall"
+            | "dissent_push"
+            | "metabolic_set"
+            | "interrupt_push"
+            | "interrupt_pop"
+            | "proptest_seed"
+            | "schema_put"
+            | "locality_set"
+            | "stream_push"
+            | "stream_take"
+            | "latent_put"
+    )
+}
+
 pub fn is_builtin(name: &str) -> bool {
     matches!(
         name,
