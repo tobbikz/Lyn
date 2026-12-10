@@ -4,7 +4,7 @@ Use this when posting Reddit / Show HN / X. **Goalpost honesty:** early AI-first
 
 ## One-paragraph lead (paste)
 
-> **Lyn** is the layer **underneath**: shared physics for typed wire, effects, certainty, and execution — software that machines (and humans) author runs *on* Lyn the way stacks run on TCP. Not Markdown-as-protocol; not “an AI dialect.” Compact Lyn / `lyn_ir`; prose → **E540**. Foreign kits → **TAINTED** until `verify_gate`. **Eval-first** today; native/AOT narrow. Tensors = CPU sim; ML via kits. Zap = dogfood. Evidence: `lyn audit` · `./scripts/show_30s.sh` · [VISION.md](VISION.md) · **v0.3.x**.
+> **EVERYTHING RUNS WITH LYN** — substrate under programs, peers, and hosts (wire, effects, certainty, compute, execution). Not an AI-only tool; not Markdown-as-protocol. Compact Lyn / `lyn_ir`; prose → **E540**. Kits → **TAINTED** until `verify_gate`. Native/AOT real but narrow. Zap = dogfood. Evidence: `lyn audit` · `./scripts/show_30s.sh` · [VISION.md](VISION.md).
 
 ## Do say
 
