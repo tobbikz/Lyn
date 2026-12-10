@@ -66,6 +66,7 @@ pub mod quota;
 pub mod sandbox;
 pub mod quantum;
 pub mod quantum_kits;
+pub mod domain_kits;
 pub mod rea;
 pub mod reputation;
 pub mod resource;
@@ -125,6 +126,7 @@ pub use quantum::{
     status_json as quantum_status_json,
 };
 pub use quantum_kits::{register_quantum_kits, smoke_quantum_kits};
+pub use domain_kits::{register_domain_kits, smoke_domain_kits};
 pub use harness::gate_inbox;
 pub use llm_gate::{
     check_openai_completion as llm_gate_openai_check, check_raw as llm_gate_check, intent_gbnf,

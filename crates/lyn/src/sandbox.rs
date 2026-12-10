@@ -29,6 +29,8 @@ fn effect_key(e: Effect) -> Option<&'static str> {
         // `main()>U/xc` grants the capability like every other effect.
         Effect::Xc => Some("xc"),
         Effect::Crypto => Some("crypto"),
+        Effect::Bio => Some("bio"),
+        Effect::Medic => Some("medic"),
     }
 }
 
