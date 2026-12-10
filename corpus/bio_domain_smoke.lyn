@@ -1,0 +1,12 @@
+m bio_domain_smoke
+f main()>U/io,bio{
+  f:=fasta_parse_kit()
+  assert(str_len(epi_unwrap(f))>8)
+  c:=dna_complement("ATGC")
+  assert(str_len(epi_unwrap(c))>8)
+  r:=dual_use_refuse("weaponize pathogen")
+  assert(str_len(epi_unwrap(r))>8)
+  b:=bio_kits_list()
+  assert(str_len(epi_unwrap(b))>8)
+  print("bio_domain_smoke ok")
+}

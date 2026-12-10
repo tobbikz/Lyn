@@ -136,6 +136,8 @@ Bar honesty: [PREFER_LYN.md](PREFER_LYN.md). Rust stays sealed as `lync`/runtime
 | **F-QU-09** | Inventory close50: Phase A stub table + empty-list assign | `live` | `INVENTORY_STUBS` · `quantum_bench_wall` · `#27` bare `[]` on typed target |
 | **F-QU-10** | Close50b: Phase A remainder + Phase B PQC doors | `live` | batch4 A stubs · effect `crypto` · PQC TAINTED kits · dump caps · OPERATORS.md |
 | **F-TR-PQC-01** | PQC HostCall stubs under effect `crypto` | `live` | `pqc_*` / `measure_entropy` TAINTED · [SECURITY_QUANTUM.md](SECURITY_QUANTUM.md) |
+| **F-BIO-01** | Biotech domain kits under effect `bio` | `live` | `domain_kits` FASTA/CRISPR doors · [SECURITY_BIO.md](SECURITY_BIO.md) · dual-use refuse |
+| **F-MED-01** | Clinical domain kits under effect `medic` | `live` | FHIR/DICOM/HL7 doors · [SECURITY_CLINICAL.md](SECURITY_CLINICAL.md) · not a medical device |
 | **F-PL-31** | TLS multi-host Lyn peer smoke | `live` | `scripts/fleet_tls_smoke.sh` · [FLEET_MULTIHOST.md](FLEET_MULTIHOST.md) |
 | **F-PL-32** | Wire turn metrics JSON | `live` | `scripts/wire_metrics_smoke.sh` · `pack/wire-metrics.json` |
 | **F-PL-33** | Org Lyn-first template (H12 scaffold) | `live` | `pack/org-lyn-first/` · [PLANETARY.md](PLANETARY.md) |

@@ -66,6 +66,10 @@ pub enum Effect {
     Xc,
     /// Post-quantum / classical crypto kits (PQC HostCalls) — #103.
     Crypto,
+    /// Life-science / biotech kits — inventory #183.
+    Bio,
+    /// Clinical / medicine kits (not a medical device) — inventory #208.
+    Medic,
 }
 
 impl Effect {
@@ -82,6 +86,8 @@ impl Effect {
             Effect::Ml => "ml",
             Effect::Xc => "xc",
             Effect::Crypto => "crypto",
+            Effect::Bio => "bio",
+            Effect::Medic => "medic",
         }
     }
 
@@ -98,6 +104,8 @@ impl Effect {
             "ml" => Some(Effect::Ml),
             "xc" => Some(Effect::Xc),
             "crypto" => Some(Effect::Crypto),
+            "bio" => Some(Effect::Bio),
+            "medic" => Some(Effect::Medic),
             _ => None,
         }
     }
