@@ -902,6 +902,17 @@ smoke = []
 note = "network/photonic/annealer/pulse/zne/pec/dd/qv/rb/tomo"
 
 [[live]]
+id = "F-QU-09"
+paths = [
+  "corpus/quantum_close50.lyn",
+  "corpus/empty_list_reassign.lyn",
+  "crates/lyn/src/quantum.rs",
+  "crates/lyn/src/check.rs",
+]
+smoke = []
+note = "inventory stub table + empty list assign #27"
+
+[[live]]
 id = "F-PL-31"
 paths = ["scripts/fleet_tls_smoke.sh", "docs/FLEET_MULTIHOST.md"]
 smoke = []

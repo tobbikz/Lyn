@@ -1212,6 +1212,86 @@ pub fn process_tomography_stub(qubits: i64) -> String {
     )
 }
 
+/// Inventory stub table: (builtin name, kind tag, tainted).
+/// Closes a dense Phase A slice without claiming full HW/algorithms.
+pub const INVENTORY_STUBS: &[(&str, &str, bool)] = &[
+    ("decoder_kit", "decoder", true),
+    ("cirq_cloud", "cirq_cloud", true),
+    ("ionq_rigetti", "ionq_rigetti", true),
+    ("tui_bloch_amp", "tui_bloch", false),
+    ("quantum_bench_wall", "bench_wall", false),
+    ("state_tomography_stub", "state_tomography", false),
+    ("hamiltonian_pauli", "hamiltonian", false),
+    ("trotterize", "trotter", false),
+    ("ansatz_hardware", "ansatz", false),
+    ("param_shift_kit", "param_shift", true),
+    ("pennylane_kit", "pennylane", true),
+    ("qutip_kit", "qutip", true),
+    ("openfermion_kit", "openfermion", true),
+    ("gpu_sv_backend", "gpu_sv", false),
+    ("mps_backend", "mps", false),
+    ("distributed_sim", "distributed_sim", false),
+    ("clifford_t_cost", "clifford_t", false),
+    ("magic_state_iface", "magic_state", false),
+    ("lattice_surgery", "lattice_surgery", false),
+    ("zx_rewrite_kit", "zx", true),
+    ("circuit_diff", "circuit_diff", false),
+    ("resource_estimator", "resource_estimator", true),
+    ("classical_callback", "classical_callback", false),
+    ("job_priority", "job_priority", false),
+    ("calibration_schema", "calibration", false),
+    ("drift_detect", "drift", false),
+    ("qml_hybrid_kit", "qml_hybrid", true),
+    ("quil_cirq_import", "quil_cirq_import", false),
+    ("edu_notebook_pack", "edu_notebook", false),
+    ("f_qu_finalize", "f_qu_finalize", false),
+    ("repeater_stub", "repeater", false),
+    ("blind_qc_stub", "blind_qc", false),
+    ("qmemory_buffer", "qmemory", false),
+    ("cv_gaussian_stub", "cv_gaussian", false),
+    ("boson_sampling_stub", "boson_sampling", false),
+    ("neutral_atom_kit", "neutral_atom", true),
+    ("spin_qubit_profile", "spin_qubit", false),
+    ("cryo_control_meta", "cryo_control", false),
+    ("crosstalk_model", "crosstalk", false),
+    ("leakage_model", "leakage", false),
+    ("mbqc_sketch", "mbqc", false),
+    ("cluster_state", "cluster_state", false),
+    ("shannon_demo", "shannon", false),
+    ("distill_protocol", "distill", false),
+    ("teleport_intent", "teleport_intent", false),
+    ("superdense_demo", "superdense", false),
+    ("fingerprint_toy", "fingerprint", false),
+    ("hhl_toy", "hhl", false),
+    ("qwalk_demo", "qwalk", false),
+];
+
+pub fn inventory_stub(kind: &str) -> String {
+    format!(
+        "{{\"kind\":{kind:?},\"ok\":true,\"note\":\"inventory stub — interface/demo only; deepen via kits/py_call\"}}"
+    )
+}
+
+/// Wall-clock smoke for tiny Bell circuit (n=2).
+pub fn quantum_bench_wall() -> String {
+    use std::time::Instant;
+    let t0 = Instant::now();
+    let _ = (|| -> Result<()> {
+        reset();
+        let a = qalloc()?;
+        let b = qalloc()?;
+        h(a)?;
+        cnot(a, b)?;
+        let _ = measure(a)?;
+        let _ = measure(b)?;
+        Ok(())
+    })();
+    let ms = t0.elapsed().as_secs_f64() * 1000.0;
+    format!(
+        "{{\"kind\":\"bench_wall\",\"n\":2,\"circuit\":\"bell\",\"wall_ms\":{ms:.3},\"note\":\"CPU SV smoke — not a QV run\"}}"
+    )
+}
+
 pub fn depolarize(q: i64, p: f64) -> Result<()> {
     meter()?;
     let q = handle(q)?;
@@ -1583,5 +1663,12 @@ mod tests {
         assert!(quantum_volume(3).contains("quantum_volume"));
         assert!(quantum_rb(8).contains("randomized_benchmarking"));
         assert!(process_tomography_stub(1).contains("process_tomography"));
+    }
+
+    #[test]
+    fn inventory_stub_table_nonempty() {
+        assert_eq!(INVENTORY_STUBS.len(), 49);
+        assert!(inventory_stub("hamiltonian").contains("hamiltonian"));
+        assert!(quantum_bench_wall().contains("wall_ms"));
     }
 }

@@ -1,0 +1,11 @@
+m empty_list_reassign
+// #27 — bare [] ok when target is already List[T]
+f main()>U/io{
+  xs:=[]:List[Int]
+  xs=[]
+  assert(len(xs)==0)
+  xs=[1,2]:List[Int]
+  xs=[]
+  assert(len(xs)==0)
+  print("empty_list_reassign ok")
+}
