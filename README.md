@@ -62,7 +62,7 @@ flowchart TB
 
 ## Vision path — where we are
 
-North star ([VISION.md](docs/VISION.md)): Lyn as **default planetary substrate** (like TCP) — not another optional framework. Path = horizons **H0→H12** ([WAVE_SPECTRUM_E2E.md](docs/WAVE_SPECTRUM_E2E.md)).
+North star ([VISION.md](docs/VISION.md)): Lyn as **universal default substrate** (like TCP) — not another optional framework. Path = horizons **H0→H12** ([WAVE_SPECTRUM_E2E.md](docs/WAVE_SPECTRUM_E2E.md)).
 
 ```mermaid
 flowchart LR
@@ -81,7 +81,7 @@ flowchart LR
   subgraph partial ["Partial"]
     H9[H9 Harness default]
   end
-  subgraph open ["Open — planetary default"]
+  subgraph open ["Open — universal default"]
     H10[H10 Wire mesh culture]
     H11[H11 Universal domains]
     H12[H12 Mixed-era default]
@@ -100,7 +100,7 @@ flowchart LR
 | **H11** | Universal domains on one instrument | **Doors/kits live** · deepen evidence ongoing |
 | **H12** | Mixed era: Lyn = cultural default of the stack | **Vision** — glory = leaving optionality |
 
-**You are here:** solid **substrate** (language · law · run · wire · kits). **Still ahead:** becoming *non-optional* — H9 cultural default → H10–H12 planetary adoption ([VISION.md](docs/VISION.md)).
+**You are here:** solid **substrate** (language · law · run · wire · kits). **Still ahead:** becoming *non-optional* — H9 cultural default → H10–H12 universal adoption ([VISION.md](docs/VISION.md)).
 
 ---
 
