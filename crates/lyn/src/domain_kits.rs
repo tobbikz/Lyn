@@ -155,6 +155,26 @@ pub const LAW_STUBS: &[(&str, &str)] = &[
     ("law_kits_list", "law_kits_list"),
 ];
 
+/// Future domain backlog doors (inventory only — deepen as planned ids).
+pub const FUTURE_STUBS: &[(&str, &str)] = &[
+    ("future_space_kit", "space"),
+    ("future_education_kit", "education"),
+    ("future_manufacturing_kit", "manufacturing"),
+    ("future_logistics_kit", "logistics"),
+    ("future_materials_kit", "materials"),
+    ("future_agriculture_kit", "agriculture"),
+    ("future_mobility_kit", "mobility"),
+    ("future_semiconductors_kit", "semiconductors"),
+    ("future_cyber_defense_kit", "cyber_defense"),
+    ("future_identity_kit", "identity"),
+    ("future_ocean_kit", "ocean"),
+    ("future_simulation_kit", "simulation"),
+    ("future_media_kit", "media"),
+    ("future_accessibility_kit", "accessibility"),
+    ("future_science_ops_kit", "science_ops"),
+    ("future_domains_list", "future_domains_list"),
+];
+
 fn as_str<'a>(v: &'a Value, ctx: &str) -> Result<&'a str> {
     match v {
         Value::Str(s) => Ok(s),
@@ -247,6 +267,10 @@ fn dispatch(name: &str, args: &[Value], _out: &mut dyn Write) -> Result<Value> {
             "{{\"domain\":\"law\",\"kits\":{},\"legal_advice\":false}}",
             LAW_STUBS.len()
         ))),
+        "future_domains_list" => Ok(wrap_tainted(format!(
+            "{{\"domain\":\"future\",\"kits\":{},\"note\":\"backlog doors — not product bar\"}}",
+            FUTURE_STUBS.len().saturating_sub(1)
+        ))),
         other => {
             let hit = BIO_STUBS
                 .iter()
@@ -256,6 +280,7 @@ fn dispatch(name: &str, args: &[Value], _out: &mut dyn Write) -> Result<Value> {
                 .chain(ROBOTICS_STUBS.iter())
                 .chain(FINANCE_STUBS.iter())
                 .chain(LAW_STUBS.iter())
+                .chain(FUTURE_STUBS.iter())
                 .find(|(n, _)| *n == other);
             if let Some((_, kind)) = hit {
                 Ok(wrap_tainted(stub(kind)))
@@ -302,6 +327,7 @@ pub fn register_domain_kits() -> Result<()> {
     push_stubs(&mut builtins, ROBOTICS_STUBS, &[Effect::Robotics], false);
     push_stubs(&mut builtins, FINANCE_STUBS, &[Effect::Finance], false);
     push_stubs(&mut builtins, LAW_STUBS, &[Effect::Law], false);
+    push_stubs(&mut builtins, FUTURE_STUBS, &[Effect::Io], false);
     let handler: HostHandler = dispatch;
     let mut handlers: HashMap<String, HostHandler> = HashMap::new();
     for b in &builtins {

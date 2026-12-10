@@ -993,6 +993,17 @@ smoke = []
 note = "later/non-goal stubs + inventory freeze map"
 
 [[live]]
+id = "F-DOM-01"
+paths = [
+  "docs/FUTURE_DOMAINS.md",
+  "docs/NEXT_LANGUAGE.md",
+  "corpus/future_domains_smoke.lyn",
+  "crates/lyn/src/domain_kits.rs",
+]
+smoke = []
+note = "future domain doors + language next-steps pointer"
+
+[[live]]
 id = "F-PL-31"
 paths = ["scripts/fleet_tls_smoke.sh", "docs/FLEET_MULTIHOST.md"]
 smoke = []
