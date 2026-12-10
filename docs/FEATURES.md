@@ -133,6 +133,7 @@ Bar honesty: [PREFER_LYN.md](PREFER_LYN.md). Rust stays sealed as `lync`/runtime
 | **F-QU-06** | Compile hints + golden pack + security notes | `live` | schedule/commute/basis · `pack/quantum-golden.json` · [SECURITY_QUANTUM.md](SECURITY_QUANTUM.md) |
 | **F-QU-07** | Batch3 surface: tenants, debug, export, viz | `live` | tenant/break/reset · qiskit JSON · SVG · surface/shor stubs · `aer_sim` |
 | **F-QU-08** | Batch3b: network/mitigation/benchmark stubs | `live` | network · photonic/annealer kits · pulse · ZNE/PEC/DD · QV/RB · process tomo |
+| **F-QU-09** | Inventory close50: Phase A stub table + empty-list assign | `live` | `INVENTORY_STUBS` · `quantum_bench_wall` · `#27` bare `[]` on typed target |
 | **F-PL-31** | TLS multi-host Lyn peer smoke | `live` | `scripts/fleet_tls_smoke.sh` · [FLEET_MULTIHOST.md](FLEET_MULTIHOST.md) |
 | **F-PL-32** | Wire turn metrics JSON | `live` | `scripts/wire_metrics_smoke.sh` · `pack/wire-metrics.json` |
 | **F-PL-33** | Org Lyn-first template (H12 scaffold) | `live` | `pack/org-lyn-first/` · [PLANETARY.md](PLANETARY.md) |
