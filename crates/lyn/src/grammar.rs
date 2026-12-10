@@ -16,7 +16,7 @@ params ::= (param ("," param)*)?
 param ::= ident ":" type
 type ::= "I" | "S" | "U" | "B" | "F"
 effects ::= "/" effect ("," effect)*
-effect ::= "io" | "fs" | "net" | "tui" | "async" | "ml" | "stats" | "rea" | "quantum"
+effect ::= "io" | "fs" | "net" | "tui" | "async" | "ml" | "stats" | "rea" | "quantum" | "xc"
 contract ::= ("@fuel{" int "}")+
 body ::= ws* (stmt ws*)*
 stmt ::= "^" expr | ident ":=" expr | expr

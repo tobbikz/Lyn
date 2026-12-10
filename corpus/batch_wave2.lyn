@@ -1,6 +1,6 @@
 m batch_wave2
 // Wave-2: F-XC-01..09,12-15,17-18,20-28 + HF-12/13/17/18 + PH-11 + NS-07
-f main()>U/io{
+f main()>U/io,xc{
   // F-XC-01 graft
   graft_set("lat","lora-a")
   #graft_get("lat"){Some(a)>assert(a=="lora-a") None>assert(false)}
