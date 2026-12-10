@@ -2,10 +2,7 @@
 
 ## EVERYTHING RUNS WITH LYN
 
-Stop bolting certainty onto prompts. Stop trusting foreign code because the README said so. Stop speaking five languages and hoping the agents agree.
-
-**Lyn is the layer underneath** — one shared physics for programs, peers, fleets, and hosts: wire · effects · certainty · memory · compute · execution.  
-You don’t re-choose it every morning. The stack runs *on* it. Humans and machines sign the **same object** (`lyn_ir` + INTENT). Python / C++ / SQL stay power behind customs. Markdown is not wire.
+**Lyn is the layer underneath** — one shared physics for programs, peers, fleets, and hosts: wire · effects · certainty · memory · compute · execution.
 
 ```lyn
 m/hello
@@ -23,7 +20,7 @@ lyn --version && lyn examples/hello.lyn && ./scripts/show_30s.sh   # needs a clo
 
 ## Why Lyn
 
-One substrate for the whole stack — not a niche AI gadget. Evidence: [FEATURES.md](docs/FEATURES.md).
+One substrate for the whole stack. Evidence: [FEATURES.md](docs/FEATURES.md).
 
 | Surface | What Lyn is |
 |---------|-------------|
@@ -41,8 +38,6 @@ One substrate for the whole stack — not a niche AI gadget. Evidence: [FEATURES
 ---
 
 ## Lifecycle
-
-How the world moves through Lyn — write once, check as law, then run, speak, or reach out:
 
 ```mermaid
 flowchart TB
@@ -63,39 +58,162 @@ flowchart TB
   G --> O
 ```
 
-Same physics whether you’re shipping a TUI, a fleet hop, or a foreign call. Patch with **E###** + IR — not another essay in chat ([VISION.md](docs/VISION.md)).
+---
+
+## Vision path — where we are
+
+North star ([VISION.md](docs/VISION.md)): Lyn as **default planetary substrate** (like TCP) — not another optional framework. Path = horizons **H0→H12** ([WAVE_SPECTRUM_E2E.md](docs/WAVE_SPECTRUM_E2E.md)).
+
+```mermaid
+flowchart LR
+  subgraph shipped ["Shipped substrate ≈ H0–H8"]
+    H0[H0 Kernel]
+    H1[H1 AI loop]
+    H2[H2 Kits + customs]
+    H3[H3 Port]
+    H4[H4 INTENT wire]
+    H5[H5 Mem + worlds]
+    H6[H6 GBNF]
+    H7[H7 pkg skills]
+    H8[H8 Trace / fuel]
+    H0 --> H1 --> H2 --> H3 --> H4 --> H5 --> H6 --> H7 --> H8
+  end
+  subgraph partial ["Partial"]
+    H9[H9 Harness default]
+  end
+  subgraph open ["Open — planetary default"]
+    H10[H10 Wire mesh culture]
+    H11[H11 Universal domains]
+    H12[H12 Mixed-era default]
+  end
+  H8 --> H9 --> H10 --> H11 --> H12
+```
+
+| Horizon | Meaning | Status now |
+|---------|---------|------------|
+| **H0–H1** | Usable kernel + diagnose/IR/parity author loop | **Shipped** |
+| **H2–H3** | Serious kits + `lyn port` | **Shipped** |
+| **H4–H5** | INTENT wire + `@mem` / `fork_world` | **Shipped** |
+| **H6–H8** | GBNF · `lyn pkg` · fuel/trace surface | **Shipped** |
+| **H9** | Lyn-first harness gate (E540) + default in popular agents | **Gate live** · cultural default still open |
+| **H10** | Wire as the graph between stacks | **Fleets/smokes live** · not yet the world’s default |
+| **H11** | Universal domains on one instrument | **Doors/kits live** · deepen evidence ongoing |
+| **H12** | Mixed era: Lyn = cultural default of the stack | **Vision** — glory = leaving optionality |
+
+**You are here:** solid **substrate** (language · law · run · wire · kits). **Still ahead:** becoming *non-optional* — H9 cultural default → H10–H12 planetary adoption ([VISION.md](docs/VISION.md)).
 
 ---
 
 ## Architecture
 
+Lyn is a **full language + runtime + nervous system**, not a thin DSL over an LLM.
+
 ```mermaid
 flowchart TB
-  subgraph product [Lyn]
-    KERN[Kernel: lex parse check eval VM native AOT diagnose]
-    IR[lyn_ir schema v1]
-    KERN --- IR
+  subgraph authors [Authors]
+    HU[Human]
+    AG[Agent / AGI]
+    FL[Fleet peer]
+  end
+  subgraph surface [Authoring surface]
+    TXT[Compact / dense .lyn]
+    IR[lyn_ir envelope v1]
+    TXT <--> IR
+  end
+  subgraph kernel [Kernel]
+    LEX[lex · parse]
+    CHK[check · effects · contracts · epistemic]
+    DIAG[diagnose E### · fmt · outline · locate]
+    EVAL[eval]
+    VM[VM bytecode]
+    NAT[Cranelift native JIT]
+    AOT[AOT object / ELF / asm]
+    WEB[web HTML emit]
+    LEX --> CHK --> DIAG
+    CHK --> EVAL & VM & NAT & AOT & WEB
+  end
+  subgraph wire [Wire]
+    HAR[harness · INTENT]
+    NET[TCP · TLS · mTLS · HTTP /wire · UDS]
+    HAR --> NET
+  end
+  subgraph nervous [Nervous system]
+    MEM["@mem"]
+    FORK[fork_world]
+    TASK[task contracts · fuse]
+    TRUST[sign · rep · constitution · audit]
   end
   subgraph kits [Host kits — customs]
-    PY[py / js / c / sql / browser / net / fs / tui / …]
+    PY[py_call · js · deno · sh · lua · perl]
+    SYS[c · asm · sql · pg · browser · net · fs · tui]
+    ML[stats · ml · tensors · Vulkan]
+    DOM[quantum · bio · medic · climate · robotics · finance · law]
   end
-  subgraph apps [Anything in .lyn]
-    APP[products · fleets · corpus · your stack]
-  end
-  product --> kits
-  product --> apps
-  kits -->|TAINTED| product
+  authors --> surface --> kernel
+  kernel --> wire
+  kernel --> nervous
+  kernel --> kits
+  kits -->|TAINTED| CHK
 ```
 
-| Layer | Owns |
-|-------|------|
-| **Kernel** | Grammar, IR, check, runtimes, diagnose |
-| **Kits** | Foreign power behind HostCall |
-| **Apps** | Whatever you build in `.lyn` |
+### Kernel (the language itself)
+
+| Piece | What it does |
+|-------|----------------|
+| **Dual surface** | Dense/compact text *and* canonical `lyn_ir` JSON (schema v1); round-trip is a gate |
+| **Types & effects** | Static check; illegal capabilities → **E301**; sandbox grants from `main` |
+| **Contracts** | `@pre` / `@post` / `@fuel` — certainty as law, not comments |
+| **Epistemic** | Verified ⊑ Inferred ⊑ Tainted; `verify_gate` / `boundary_admit` |
+| **Diagnostics** | Machine-parseable **E###** + hints (`--diagnose` / `--agent`) |
+| **Navigation** | `outline` / `locate` without dumping mega-lines |
+| **Constrained decode** | `lyn --grammar gbnf` for legal shape |
+| **Backends** | **eval** (full) · **VM** · **native** JIT · **AOT** `--build` (narrow, fail-closed) · **web** |
+| **Parity** | `lyn test … --parity` — eval ≡ vm ≡ native on corpus |
+| **Standards** | [MEMORY_MODEL](docs/MEMORY_MODEL.md) · [ABI](docs/ABI.md) · [UB](docs/UB.md) · [ERRORS](docs/ERRORS.md) |
+
+### Wire & multi-agent physics
+
+| Piece | What it does |
+|-------|----------------|
+| **INTENT** | Typed inter-agent messages — not Markdown (**E540**) |
+| **Harness / llm-gate** | Accept `lyn_intent` / `lyn_ir` only |
+| **Fleets** | TCP / TLS / mTLS / HTTP `/wire` / UDS smokes |
+| **Memory** | Structured `@mem` refs |
+| **Worlds** | `fork_world` → commit / abort |
+| **Coordination** | Task contracts · fuse · clocks · LOD · stagnation · auctions |
+
+### Reach (polyglot — doors, not mythology)
+
+| Door | Meaning |
+|------|---------|
+| **Call** | HostCall kits: Python, JS/Deno, bash, Lua, Perl, C, asm, SQL/Postgres, Firefox browser, … |
+| **Ingest** | `lyn port` on `.py` / `.rs` / `.cpp` → `lyn_ir` + proposed effects |
+| **Lower** | Lyn itself → Cranelift JIT/AOT / `lyn_rt.c` — **no** Lyn→C source transpile claim |
+| **Customs** | Foreign results enter **TAINTED** until `verify_gate` |
+
+### Compute & systems
+
+| Piece | What it does |
+|-------|----------------|
+| **Tensors / autodiff** | First-class CPU sims + device probes; production ML via kits |
+| **Accel** | Vulkan vendor path · tiled/batch probes |
+| **TUI / web / net / fs** | Real host kits for products |
+| **Frameworks** | e.g. Airflow emit helpers |
+| **Domain doors** | Quantum sim + bio/medic/… stubs under effects (honest customs) |
+
+### Layers (who owns what)
+
+| Layer | Owns | Examples |
+|-------|------|----------|
+| **Kernel** | Grammar, IR, check, runtimes, diagnose, agent loop | `lex` `parse` `check` `eval` `vm` `native` |
+| **Host kits** | Optional effects + HostCall ABI | `py_call`, `sql_eval`, `browser_eval`, … |
+| **Apps** | Product orchestration in `.lyn` only | fleets, tools, dogfood products |
+
+**F-PL-00:** new product logic lands in `.lyn`. Rust is the sealed `lync`/kit implementation — not a parallel app surface. Detail: [KERNEL.md](docs/KERNEL.md) · [POLYGLOT.md](docs/POLYGLOT.md) · [CODEGEN.md](docs/CODEGEN.md).
 
 ---
 
-## Reach
+## Reach (backends)
 
 ```mermaid
 flowchart LR
@@ -112,8 +230,6 @@ flowchart LR
 | **VM** | Bytecode fast path |
 | **native** | Cranelift JIT — corpus parity with eval/VM |
 | **AOT** | `--build` ELF — narrow surface; gaps fail closed (**E400**) |
-
-[CODEGEN.md](docs/CODEGEN.md) · [POLYGLOT.md](docs/POLYGLOT.md) · [LOW_LEVEL.md](docs/LOW_LEVEL.md)
 
 ---
 
@@ -137,17 +253,17 @@ cargo build -p lync --bin lyn && lyn make install
 
 | Objection | Answer |
 |-----------|--------|
-| “Just an AI tool / LLM DSL” | No — substrate for programs, wire, hosts, and fleets. Agent loop is one face. |
+| “Just an AI tool / LLM DSL” | No — full language + substrate. Agent loop is one face. |
 | “Just Rust” | Toolchain is Rust; **product logic is `.lyn`**. Endgame: Lyn compiles Lyn. |
-| “Use Python/TS” | Foreign ISAs — Lyn **calls** them; they don’t give this physics as one object. |
+| “Use Python/TS” | Foreign ISAs — Lyn **calls** them. |
 | “Transpiles anywhere?” | No. Call / port / lower. |
-| “Zap?” | Separate dogfood repo. |
+| “Zap?” | Separate dogfood — does not define Lyn. |
 | “Proof?” | `lyn audit` · corpus · smokes · [SHOW.md](docs/SHOW.md) |
 
 ---
 
 ## Docs
 
-[VISION](docs/VISION.md) · [FEATURES](docs/FEATURES.md) · [DENSE](docs/DENSE_SYNTAX.md) · [WIRE](docs/WIRE.md) · [HARNESS](docs/HARNESS.md) · [ERRORS](docs/ERRORS.md) · [PREFER_LYN](docs/PREFER_LYN.md) · [NEXT](docs/NEXT_LANGUAGE.md) · [INSTALL](docs/INSTALL.md) · [SHOW](docs/SHOW.md)
+[VISION](docs/VISION.md) · [FEATURES](docs/FEATURES.md) · [WAVE](docs/WAVE_SPECTRUM_E2E.md) · [KERNEL](docs/KERNEL.md) · [DENSE](docs/DENSE_SYNTAX.md) · [WIRE](docs/WIRE.md) · [HARNESS](docs/HARNESS.md) · [ERRORS](docs/ERRORS.md) · [POLYGLOT](docs/POLYGLOT.md) · [CODEGEN](docs/CODEGEN.md) · [NEXT](docs/NEXT_LANGUAGE.md) · [INSTALL](docs/INSTALL.md) · [SHOW](docs/SHOW.md)
 
 `live` only with evidence. Claims without proof stay `planned`.

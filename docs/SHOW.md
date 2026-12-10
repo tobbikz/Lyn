@@ -4,7 +4,7 @@ Use this when posting Reddit / Show HN / X. **Goalpost honesty:** early AI-first
 
 ## One-paragraph lead (paste)
 
-> **EVERYTHING RUNS WITH LYN** — substrate under programs, peers, and hosts (wire, effects, certainty, compute, execution). Not an AI-only tool; not Markdown-as-protocol. Compact Lyn / `lyn_ir`; prose → **E540**. Kits → **TAINTED** until `verify_gate`. Native/AOT real but narrow. Zap = dogfood. Evidence: `lyn audit` · `./scripts/show_30s.sh` · [VISION.md](VISION.md).
+> **EVERYTHING RUNS WITH LYN.** Lyn is the layer underneath — one shared physics for programs, peers, fleets, and hosts: wire · effects · certainty · memory · compute · execution. Prose → **E540**. Kits → **TAINTED** until `verify_gate`. Evidence: `lyn audit` · `./scripts/show_30s.sh` · [VISION.md](VISION.md).
 
 ## Do say
 
