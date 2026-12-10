@@ -38,10 +38,9 @@ Today's AOT surface (re-verify before every tag):
 | unsupported builtin (e.g. `str_format`, `json_*`, `random_*`) | honest `E400`: "`X` is not supported by the AOT backend (supported: …) — use --run/--vm/--native" (#38) |
 | `for` / explicit `return` | hard error `for/return not in AOT yet` |
 | recursion via dense `^` | hard error (same family) |
-| self-recursion (dense-if tail, e.g. `corpus/native_rec.lyn`) | **`--native` OK** (parity green). **AOT `--build` may emit a binary that SIGSEGVs** — not ship-ready; **F-LANG-01** must fail-closed or match native before marketing |
+| self-recursion (dense-if tail, e.g. `corpus/native_rec.lyn`) | **`--native` + AOT OK** (F-LANG-01): same tail-value SSA merge as JIT; smoke `scripts/aot_native_rec_smoke.sh` |
 | `--native` parity | `lyn test --parity` runs **all three** backends and diffs stdout (#35): eval ≡ vm ≡ native. Self-recursion miscompiles fixed (tail-value dense-if/match bodies return the branch value). Native gaps (builtins the codegen does not lower yet) are reported as honest `skip`s, never false greens; wave1-feature modules bridge to eval with the #40 stderr notice. |
 
-**Tag/README rule (v0.2.0):** #35/#37/#38/#47 closed for JIT/parity + AOT Str/print surface;
-#40 bridge notice keeps remaining eval fallbacks honest. **Do not** claim AOT≡native until
-**F-LANG-01** closes recursion AOT (fail-closed or parity). Agents shipping ELFs need this matrix first.
+**Tag/README rule (v0.3.0):** #35/#37/#38/#47 + **F-LANG-01/02** closed for recursion AOT parity and E400 hints;
+#40 bridge notice keeps remaining eval fallbacks honest. AOT is still a **narrow** surface (`for`/`return` fail-closed) — not “AOT ≡ full language.”
 Related: [ABI.md](ABI.md) · [LOW_LEVEL.md](LOW_LEVEL.md) · [NEXT_LANGUAGE.md](NEXT_LANGUAGE.md) · F-PL-10.

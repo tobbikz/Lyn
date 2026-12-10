@@ -7,7 +7,8 @@
 | **AI-first language** | **100% CLOSED** | [AI_FIRST_100.md](AI_FIRST_100.md) · `agent_contract` |
 | **Industrial (técnico)** | **100% CLOSED** | [INDUSTRIAL_100.md](INDUSTRIAL_100.md) · `./scripts/lyn-eval.sh` |
 | **MVP v0 / Language v1** | **~100%** | STAGES |
-| **Language era `v0.2.0`** | **packaged** | Inventory closed · next WIP **F-LANG-01** ([NEXT_LANGUAGE.md](NEXT_LANGUAGE.md)) |
+| **Language era `v0.2.0`** | **packaged** | Inventory closed · honest README matrix |
+| **Language verticals `v0.3.0`** | **packaged** | **F-LANG-01/02** live · next **F-LANG-03** themes ([NEXT_LANGUAGE.md](NEXT_LANGUAGE.md)) |
 | **Zap migration** | **DOGFOOD GREEN** | `cargo test -p lyn --test zap_app` (9 ok); Studio kit on Lyn |
 | **AGI / AI-compute features** | **CLOSED** | catalog `planned` = 0; F-ML-24 Vulkan compute live (wgpu/RADV) |
 | **Spectrum E2E** | **CLOSED** | `spectrum-e2e` + stretch port-tooling + F-TL-08…22 — [WAVE_SPECTRUM_E2E.md](WAVE_SPECTRUM_E2E.md) |

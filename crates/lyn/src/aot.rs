@@ -837,6 +837,25 @@ impl<'a> FuncTx<'a> {
         Ok(())
     }
 
+    /// F-LANG-01 / #35 — same tail-value rule as `native.rs`: a block's value
+    /// is its last statement's value. Dense-if/match as fn body must return
+    /// the branch value (not Unit), or AOT ELFs SIGSEGV on unbox/print.
+    fn compile_block_value(
+        &mut self,
+        body: &[Stmt],
+        keep_value: bool,
+    ) -> Result<cranelift::prelude::Value> {
+        if !keep_value {
+            self.compile_block(body)?;
+            return Ok(self.unit());
+        }
+        let mut last = self.unit();
+        for (i, stmt) in body.iter().enumerate() {
+            last = self.compile_stmt(stmt, i + 1 == body.len())?;
+        }
+        Ok(last)
+    }
+
     fn compile_stmt(
         &mut self,
         stmt: &Stmt,
@@ -861,18 +880,32 @@ impl<'a> FuncTx<'a> {
                 let then_b = self.builder.create_block();
                 let else_b = self.builder.create_block();
                 let merge = self.builder.create_block();
+                let merge_var = if keep_value {
+                    Some(self.builder.declare_var(self.ptr_ty))
+                } else {
+                    None
+                };
                 self.builder.ins().brif(b, then_b, &[], else_b, &[]);
                 self.builder.switch_to_block(then_b);
                 self.builder.seal_block(then_b);
-                self.compile_block(then_body)?;
+                let tv = self.compile_block_value(then_body, keep_value)?;
+                if let Some(v) = merge_var {
+                    self.builder.def_var(v, tv);
+                }
                 self.builder.ins().jump(merge, &[]);
                 self.builder.switch_to_block(else_b);
                 self.builder.seal_block(else_b);
-                self.compile_block(else_body)?;
+                let ev = self.compile_block_value(else_body, keep_value)?;
+                if let Some(v) = merge_var {
+                    self.builder.def_var(v, ev);
+                }
                 self.builder.ins().jump(merge, &[]);
                 self.builder.switch_to_block(merge);
                 self.builder.seal_block(merge);
-                Ok(self.unit())
+                Ok(match merge_var {
+                    Some(v) => self.builder.use_var(v),
+                    None => self.unit(),
+                })
             }
             Stmt::While { cond, body } => {
                 let header = self.builder.create_block();
@@ -895,26 +928,41 @@ impl<'a> FuncTx<'a> {
             Stmt::Match { scrutinee, arms } => {
                 let scrut = self.compile_cl_expr(scrutinee)?;
                 let merge = self.builder.create_block();
+                let merge_var = if keep_value {
+                    Some(self.builder.declare_var(self.ptr_ty))
+                } else {
+                    None
+                };
                 for (i, arm) in arms.iter().enumerate() {
                     let body_b = self.builder.create_block();
                     let next_b = self.builder.create_block();
                     self.branch_pattern(&arm.pattern, scrut, body_b, next_b)?;
                     self.builder.switch_to_block(body_b);
                     self.builder.seal_block(body_b);
-                    self.compile_block(&arm.body)?;
+                    let av = self.compile_block_value(&arm.body, keep_value)?;
+                    if let Some(v) = merge_var {
+                        self.builder.def_var(v, av);
+                    }
                     self.builder.ins().jump(merge, &[]);
                     self.builder.switch_to_block(next_b);
                     self.builder.seal_block(next_b);
                     if i + 1 == arms.len() {
+                        if let Some(v) = merge_var {
+                            let u = self.unit();
+                            self.builder.def_var(v, u);
+                        }
                         self.builder.ins().jump(merge, &[]);
                     }
                 }
                 self.builder.switch_to_block(merge);
                 self.builder.seal_block(merge);
-                Ok(self.unit())
+                Ok(match merge_var {
+                    Some(v) => self.builder.use_var(v),
+                    None => self.unit(),
+                })
             }
             Stmt::For { .. } | Stmt::Return { .. } => Err(Error::Compile {
-                message: "for/return not in AOT yet".into(),
+                message: "for/return not in AOT yet — use --run/--vm/--native".into(),
             }),
             Stmt::Expr { expr } => {
                 let v = self.compile_cl_expr(expr)?;

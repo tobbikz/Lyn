@@ -40,6 +40,44 @@ fn main() -> Unit ! io {
 }
 
 #[test]
+fn f_lang_01_aot_native_rec_matches_native() {
+    // F-LANG-01 — recursion AOT must run (not SIGSEGV) and match native stdout.
+    let source = include_str!("../../../corpus/native_rec.lyn");
+    let (_v, native_out) = lyn::run_native_to_string(source).expect("native");
+    let out = std::env::temp_dir().join(format!("lyn_native_rec_{}", std::process::id()));
+    lyn::build_executable(source, &out).expect("aot build");
+    let output = Command::new(&out).output().expect("run aot");
+    let _ = std::fs::remove_file(&out);
+    assert!(output.status.success(), "aot status {:?}", output.status);
+    assert_eq!(String::from_utf8_lossy(&output.stdout), native_out);
+}
+
+#[test]
+fn f_lang_02_aot_for_is_e400_with_hint() {
+    // F-LANG-02 — AOT gaps surface stable E400 + actionable hint (not bare text).
+    let source = r#"
+m t
+f main()>U/io{
+  xs:=[1,2]
+  for i in xs{print(str_int(i))}
+}
+"#;
+    let err = lyn::emit_object_bytes(source).expect_err("for must fail closed on AOT");
+    let d = err.to_diagnostic();
+    assert_eq!(d.code, "E400");
+    assert!(
+        d.message.contains("for/return not in AOT"),
+        "message={}",
+        d.message
+    );
+    let hint = d.hint.expect("E400 AOT hint");
+    assert!(
+        hint.contains("--run") || hint.contains("--native") || hint.contains("CODEGEN"),
+        "hint={hint}"
+    );
+}
+
+#[test]
 fn hot_patch_can_add_new_function() {
     let base = r#"
 module m
