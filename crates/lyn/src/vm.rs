@@ -65,6 +65,10 @@ pub enum Op {
     Len,
     Get,
     Push,
+    /// #28 — persistent list mutators (copy-on-write).
+    ListSet,
+    ListPop,
+    ListSlice,
     Tensor,
     TensorShape,
     TensorRank,
@@ -756,6 +760,56 @@ pub fn execute_with_hook(
                 };
                 xs.push(elem);
                 stack.push(Value::List(xs));
+            }
+            Op::ListSet => {
+                let v = pop(&mut stack)?;
+                let idx = pop(&mut stack)?;
+                let list = pop(&mut stack)?;
+                let (Value::List(mut xs), Value::Int(i)) = (list, idx) else {
+                    return Err(Error::Runtime {
+                        message: "list_set expects (List, Int, T)".into(),
+                    });
+                };
+                if i < 0 || i as usize >= xs.len() {
+                    return Err(Error::Runtime {
+                        message: format!("list_set: index {i} out of bounds (len {})", xs.len()),
+                    });
+                }
+                xs[i as usize] = v;
+                stack.push(Value::List(xs));
+            }
+            Op::ListPop => {
+                let Value::List(mut xs) = pop(&mut stack)? else {
+                    return Err(Error::Runtime {
+                        message: "list_pop expects List".into(),
+                    });
+                };
+                if xs.is_empty() {
+                    return Err(Error::Runtime {
+                        message: "list_pop: empty list".into(),
+                    });
+                }
+                xs.pop();
+                stack.push(Value::List(xs));
+            }
+            Op::ListSlice => {
+                let end = pop(&mut stack)?;
+                let start = pop(&mut stack)?;
+                let list = pop(&mut stack)?;
+                let (Value::List(xs), Value::Int(s), Value::Int(e)) = (list, start, end) else {
+                    return Err(Error::Runtime {
+                        message: "list_slice expects (List, Int, Int)".into(),
+                    });
+                };
+                let n = xs.len() as i64;
+                let s = s.clamp(0, n) as usize;
+                let e = e.clamp(0, n) as usize;
+                if s > e {
+                    return Err(Error::Runtime {
+                        message: "list_slice: start > end".into(),
+                    });
+                }
+                stack.push(Value::List(xs[s..e].to_vec()));
             }
             Op::Tensor => {
                 let v = pop(&mut stack)?;
@@ -3193,6 +3247,46 @@ fn run_chunk_with_locals(
                 };
                 xs.push(v);
                 stack.push(Value::List(xs));
+            }
+            Op::ListSet => {
+                let v = pop(&mut stack)?;
+                let idx = pop(&mut stack)?;
+                let list = pop(&mut stack)?;
+                let (Value::List(mut xs), Value::Int(i)) = (list, idx) else {
+                    return Err(Error::Runtime { message: "list_set expects (List, Int, T)".into() });
+                };
+                if i < 0 || i as usize >= xs.len() {
+                    return Err(Error::Runtime {
+                        message: format!("list_set: index {i} out of bounds (len {})", xs.len()),
+                    });
+                }
+                xs[i as usize] = v;
+                stack.push(Value::List(xs));
+            }
+            Op::ListPop => {
+                let Value::List(mut xs) = pop(&mut stack)? else {
+                    return Err(Error::Runtime { message: "list_pop expects List".into() });
+                };
+                if xs.is_empty() {
+                    return Err(Error::Runtime { message: "list_pop: empty list".into() });
+                }
+                xs.pop();
+                stack.push(Value::List(xs));
+            }
+            Op::ListSlice => {
+                let end = pop(&mut stack)?;
+                let start = pop(&mut stack)?;
+                let list = pop(&mut stack)?;
+                let (Value::List(xs), Value::Int(s), Value::Int(e)) = (list, start, end) else {
+                    return Err(Error::Runtime { message: "list_slice expects (List, Int, Int)".into() });
+                };
+                let n = xs.len() as i64;
+                let s = s.clamp(0, n) as usize;
+                let e = e.clamp(0, n) as usize;
+                if s > e {
+                    return Err(Error::Runtime { message: "list_slice: start > end".into() });
+                }
+                stack.push(Value::List(xs[s..e].to_vec()));
             }
             Op::Tensor
             | Op::TensorShape

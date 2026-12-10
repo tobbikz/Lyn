@@ -1370,11 +1370,14 @@ fn run_audit() -> ExitCode {
 /// F-TL-04 — interactive REPL, or one-shot via `--eval`.
 fn run_repl(eval_once: Option<String>) -> ExitCode {
     if let Some(code) = eval_once {
-        return repl_exec_chunk(&mut String::new(), &code, true);
+        return repl_exec_chunk(&mut String::new(), &mut String::new(), &code, true);
     }
 
     eprintln!("Lyn REPL (F-TL-04) — :help  :quit  :clear  :defs");
     let mut defs = String::new();
+    // #147: top-level value bindings (`x:=…` / `let x = …`) persist for the
+    // session, re-executed before every chunk — like defs, but values.
+    let mut vals = String::new();
     let mut pending = String::new();
     let stdin = io::stdin();
     loop {
@@ -1404,23 +1407,30 @@ fn run_repl(eval_once: Option<String>) -> ExitCode {
             }
             if t == ":help" {
                 eprintln!("  :quit / :q     leave");
-                eprintln!("  :clear        drop session defs");
+                eprintln!("  :clear        drop session defs + bindings");
                 eprintln!("  :defs         show accumulated items");
                 eprintln!("  statements → wrapped in main ! io,fs,async");
                 eprintln!("  .f / fn / record → accumulate defs");
+                eprintln!("  x:=v / let x = v → accumulate session bindings");
                 eprintln!("  full module (m …) → run as-is");
                 continue;
             }
             if t == ":clear" {
                 defs.clear();
+                vals.clear();
                 eprintln!("(defs cleared)");
                 continue;
             }
             if t == ":defs" {
-                if defs.is_empty() {
+                if defs.is_empty() && vals.is_empty() {
                     eprintln!("(no defs)");
                 } else {
-                    print!("{defs}");
+                    if !defs.is_empty() {
+                        print!("{defs}");
+                    }
+                    if !vals.is_empty() {
+                        print!("{vals}");
+                    }
                     let _ = io::stdout().flush();
                 }
                 continue;
@@ -1437,7 +1447,7 @@ fn run_repl(eval_once: Option<String>) -> ExitCode {
         }
 
         let chunk = std::mem::take(&mut pending);
-        let _ = repl_exec_chunk(&mut defs, &chunk, false);
+        let _ = repl_exec_chunk(&mut defs, &mut vals, &chunk, false);
     }
     ExitCode::SUCCESS
 }
@@ -1484,13 +1494,18 @@ fn repl_is_def_item(src: &str) -> bool {
         || t.starts_with("import ")
 }
 
-fn repl_wrap(defs: &str, body: &str) -> String {
+fn repl_wrap(defs: &str, vals: &str, body: &str) -> String {
     let mut out = String::from("m repl\n");
     out.push_str(defs);
     if !defs.is_empty() && !defs.ends_with('\n') {
         out.push('\n');
     }
     out.push_str("f main()>U/io,fs,async,stats,ml,quantum,rea{\n");
+    // #147: session bindings re-execute before the chunk body.
+    out.push_str(vals);
+    if !vals.is_empty() && !vals.ends_with('\n') {
+        out.push('\n');
+    }
     out.push_str(body);
     if !body.ends_with('\n') {
         out.push('\n');
@@ -1499,7 +1514,37 @@ fn repl_wrap(defs: &str, body: &str) -> String {
     out
 }
 
-fn repl_exec_chunk(defs: &mut String, chunk: &str, fail_hard: bool) -> ExitCode {
+/// #147 — a REPL line that is exactly ONE top-level binding
+/// (`x:=…` or `let x = …`, single line) normalizes to dense `name:=expr`
+/// so it can persist for the session. Returns `None` for anything else
+/// (multi-line chunks, non-binding statements, invalid names).
+fn repl_binding_line(src: &str) -> Option<String> {
+    let t = src.trim();
+    if t.contains('\n') {
+        return None;
+    }
+    let (name, value) = if let Some(rest) = t.strip_prefix("let ") {
+        let (name, value) = rest.split_once('=')?;
+        (name.trim(), value.trim())
+    } else {
+        let (name, value) = t.split_once(":=")?;
+        (name.trim(), value.trim())
+    };
+    if name.is_empty() || value.is_empty() {
+        return None;
+    }
+    let mut chars = name.chars();
+    let first = chars.next().unwrap_or('_');
+    if first.is_ascii_digit() || !(first.is_alphabetic() || first == '_') {
+        return None;
+    }
+    if !chars.all(|c| c.is_alphanumeric() || c == '_') {
+        return None;
+    }
+    Some(format!("{name}:={value}"))
+}
+
+fn repl_exec_chunk(defs: &mut String, vals: &mut String, chunk: &str, fail_hard: bool) -> ExitCode {
     let src = chunk.trim();
     if src.is_empty() {
         return ExitCode::SUCCESS;
@@ -1516,7 +1561,7 @@ fn repl_exec_chunk(defs: &mut String, chunk: &str, fail_hard: bool) -> ExitCode 
         defs.push_str(src);
         defs.push('\n');
         // Validate defs still check by wrapping empty body.
-        let probe = repl_wrap(defs, "");
+        let probe = repl_wrap(defs, vals, "");
         match lyn::check_source(&probe) {
             Ok(_) => {
                 eprintln!("(def ok)");
@@ -1538,8 +1583,29 @@ fn repl_exec_chunk(defs: &mut String, chunk: &str, fail_hard: bool) -> ExitCode 
             }
         }
     } else {
-        let wrapped = repl_wrap(defs, src);
-        repl_run_source(&wrapped, fail_hard)
+        let wrapped = repl_wrap(defs, vals, src);
+        let rc = repl_run_source(&wrapped, fail_hard);
+        // #147: persist single-binding lines so `x:=41` survives to the
+        // next prompt (rebound names replace the old binding).
+        if rc == ExitCode::SUCCESS {
+            if let Some(binding) = repl_binding_line(src) {
+                let name = binding.split_once(":=").map(|(n, _)| n).unwrap_or("");
+                if !name.is_empty() {
+                    let prefix = format!("{name}:=");
+                    let kept: Vec<&str> = vals
+                        .lines()
+                        .filter(|l| !l.starts_with(&prefix))
+                        .collect();
+                    *vals = kept.join("\n");
+                    if !vals.is_empty() {
+                        vals.push('\n');
+                    }
+                    vals.push_str(&binding);
+                    vals.push('\n');
+                }
+            }
+        }
+        rc
     }
 }
 

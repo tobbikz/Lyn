@@ -203,6 +203,9 @@ Those are excellent *foreign ISAs*. They do not give you typed inter-agent wire,
 **“AI hype wrapper / Mojo clone / LLM DSL.”**  
 Tensors/autodiff exist with named limits (CPU sim storage, etc. — see feature notes). Production ML is via polyglot libs, not “sim tensors = PyTorch.” Constrained decode and harness are **engineering gates** with corpus evidence (`E540`, GBNF), not marketing slides.
 
+**“Does Lyn make LLMs faster (tokens/s)?”**  
+Not decoder tok/s — that is the inference runtime (vLLM, GPU, batching, quantization). Lyn raises **effective agent throughput**: useful work per byte and per turn. Levers with measurements (`scripts/agent_throughput_bench.sh` emits the KPI JSON): compact typed wire instead of markdown prose (byte ratio < 1, machine-checkable), GBNF + harness `E540` gate that rejects invalid replies (fewer retries), `outline` / `locate` / `--diagnose` E-codes for one-shot patches (fewer round-trips). North-star KPIs and levers: issue #49.
+
 **“Effects/epistemic are just types cosplay.”**  
 Check rejects illegal effects; runtime sandbox grants from `main`; foreign values enter TAINTED; `verify_gate` / `boundary_admit` are explicit. Corpus: `contracts.lyn`, `epistemic.lyn`, `sandbox.lyn`, `boundary.lyn`.
 
