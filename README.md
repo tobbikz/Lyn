@@ -213,23 +213,56 @@ flowchart TB
 
 ---
 
-## Reach (backends)
+## Reach
+
+Lyn **reaches** other stacks — it does not pretend to source-transpile the universe. Three doors + four execution backends.
 
 ```mermaid
-flowchart LR
-  L[.lyn] -->|call| R[python / node / cc / psql / …]
-  L -->|port| I[lyn_ir + proposals]
-  L -->|lower| M[Cranelift JIT / AOT ELF]
-  R --> T[TAINTED]
+flowchart TB
+  L[.lyn / lyn_ir]
+  L -->|call| C[HostCall kits]
+  L -->|port| P[ingest → lyn_ir + proposals]
+  L -->|lower| M[Cranelift · web emit]
+  C --> PY[python · node · deno · bash · lua · perl]
+  C --> LO[c · asm · sql · pg · browser · html/css]
+  C --> FW[frameworks · ml libs · domain doors]
+  PY & LO & FW --> T[TAINTED]
   T --> V[verify_gate]
+  M --> E[eval]
+  M --> VM[VM]
+  M --> N[native JIT]
+  M --> A[AOT ELF]
+  M --> W[web HTML]
 ```
 
-| Backend | Role |
-|---------|------|
-| **eval** | Full surface |
-| **VM** | Bytecode fast path |
-| **native** | Cranelift JIT — corpus parity with eval/VM |
-| **AOT** | `--build` ELF — narrow surface; gaps fail closed (**E400**) |
+### Execution backends
+
+| Backend | Entry | Role |
+|---------|--------|------|
+| **eval** | `lyn` / `--run` | Full language + kits — reference |
+| **VM** | `--vm` · `--disasm` | Bytecode fast path |
+| **native** | `--native` | Cranelift JIT — corpus **eval ≡ vm ≡ native** |
+| **AOT** | `--build` · `--emit-obj` · `--emit-asm` | Narrow ELF lower; gaps → **E400** fail-closed |
+| **web** | `--web out.html` | HTML/DOM host emit |
+
+### Call kits (foreign ISAs)
+
+| Family | Builtins |
+|--------|----------|
+| **Script** | `py_call` · `js_eval` · `deno_eval` · `sh_eval` · `lua_eval` · `perl_eval` |
+| **Systems** | `c_eval` · `asm_eval` · `sql_eval` · `pg_eval` |
+| **Web** | `html_eval` · `css_eval` · `html_write` · `css_write` · `browser_eval` (Firefox) |
+| **Product helpers** | Airflow/React/Django emit · `lyn ml-polyglot` · `lyn pkg` |
+
+### Ingest & lower
+
+| Door | Command / path |
+|------|----------------|
+| **Port** | `lyn port file.py|.rs|.cpp` → envelope + proposed effects |
+| **Lower** | Cranelift JIT/AOT + `lyn_rt.c` — **not** Lyn→C source transpile |
+| **Discover** | `lyn polyglot` · `lyn kits` · `lyn frameworks` · `lyn c-asm-polyglot` |
+
+Full matrices: [POLYGLOT.md](docs/POLYGLOT.md) · [CODEGEN.md](docs/CODEGEN.md) · [KERNEL.md](docs/KERNEL.md) · [LOW_LEVEL.md](docs/LOW_LEVEL.md).
 
 ---
 
