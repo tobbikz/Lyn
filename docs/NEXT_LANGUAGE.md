@@ -39,8 +39,12 @@ Leftover (wider AOT surface / LLVM) → new planned id, not sticky partial.
 2. Golden: `aot_hot::f_lang_02_aot_for_is_e400_with_hint`.
 3. Docs: [ERRORS.md](ERRORS.md) E400 row.
 
-## Non-goals for v0.3.0
+## Public show (F-PUB-01)
 
-- Themes 3–6 (wire deepen, real PQC, live QPU, perf KPI program).
+Anti-flank pack for Reddit/Show HN: [SHOW.md](SHOW.md) · `scripts/show_30s.sh` · KPI `ratio < 0.5` + E540. Do **not** lead with quantum/PQC/Mojo/AOT-everywhere.
+
+## Non-goals for v0.3.x public posts
+
+- Themes 3–6 as marketing (wire deepen, real PQC, live QPU, tok/s).
 - Re-opening carved `later` FTQC/on-chip OS.
-- Claiming “production-ready for everyone” — public posts must state eval/kits-first limits (goalpost honesty).
+- Claiming “production-ready for everyone” — eval/kits-first + named limits (goalpost honesty).

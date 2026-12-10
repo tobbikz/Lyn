@@ -1,8 +1,8 @@
 # Lyn
 
-**v0.3.0 — language verticals.** Inventory closed; **F-LANG-01/02** live (AOT recursion parity + E400 diagnose hints). Next themes: wire / trust / QPU / perf ([NEXT_LANGUAGE.md](docs/NEXT_LANGUAGE.md)).
+**v0.3.0 — language verticals.** Inventory closed; **F-LANG-01/02** live. Public show briefing: [SHOW.md](docs/SHOW.md).
 
-**AI-first language + runtime** — one authoring dialect any model can write, check, wire, and run. Foreign power (Python, JS, C, SQL, frameworks, …) enters through **customs**, not as the protocol.
+**AI-first language + runtime (eval-first)** — agents author compact Lyn / `lyn_ir`, check effects, speak INTENT wire. Cranelift `--native` / AOT `--build` are real but **narrow** (matrix below) — not “compiled everywhere.” Foreign power (Python, JS, C, SQL, …) enters through **customs**, not as the protocol.
 
 Lyn is built so **agents author Lyn**, not Markdown-as-source-of-truth and not a pile of one-off scripts in five languages. Humans can read it; machines prefer **compact** text and canonical **`lyn_ir`**. Agent↔agent traffic is **INTENT/wire**, not opaque model-slang or embeddings-as-protocol ([WIRE.md](docs/WIRE.md) · E540).
 
@@ -186,7 +186,7 @@ Status is only **`live`** or **`planned`** in [FEATURES.md](docs/FEATURES.md). L
 - Tensors + autodiff (CPU; device probes; vendor Vulkan path) · kernel fusion · tool streams
 - Neuro-symbolic bridge · probabilistic sample builtins
 - Cranelift native / AOT / `lyn_rt.c` · layered IR (`lyn layered-ir`)
-- Quantum effect + CPU sim (≤3 qubits) — [QUANTUM.md](docs/QUANTUM.md)
+- Quantum effect + CPU sim (≤3 qubits) — kit doors only; not a hardware claim — [QUANTUM.md](docs/QUANTUM.md)
 
 Full close-one-by-one catalog with corpus paths: **[docs/FEATURES.md](docs/FEATURES.md)**.
 
@@ -204,13 +204,13 @@ Those are excellent *foreign ISAs*. They do not give you typed inter-agent wire,
 **Reach**, not mythic transpile. Call (kits) · ingest (`port`) · lower Lyn to machine (Cranelift). Claiming universal source-to-source would be dishonest; we document the doors instead ([POLYGLOT.md](docs/POLYGLOT.md) · [LOW_LEVEL.md](docs/LOW_LEVEL.md)).
 
 **“AI hype wrapper / Mojo clone / LLM DSL.”**  
-Tensors/autodiff exist with named limits (CPU sim storage, etc. — see feature notes). Production ML is via polyglot libs, not “sim tensors = PyTorch.” Constrained decode and harness are **engineering gates** with corpus evidence (`E540`, GBNF), not marketing slides.
+Tensors/autodiff exist with **named limits** (CPU sim storage — not PyTorch). Production ML is via **polyglot kits** (`lyn ml-polyglot` / `py_call`), not “sim tensors = training stack.” Constrained decode and harness are **engineering gates** with corpus evidence (`E540`, GBNF). Demo: `./scripts/show_30s.sh`.
 
 **“Does Lyn make LLMs faster (tokens/s)?”**  
-Not decoder tok/s — that is the inference runtime (vLLM, GPU, batching, quantization). Lyn raises **effective agent throughput**: useful work per byte and per turn. Levers with measurements (`scripts/agent_throughput_bench.sh` emits the KPI JSON): compact typed wire instead of markdown prose (byte ratio < 1, machine-checkable), GBNF + harness `E540` gate that rejects invalid replies (fewer retries), `outline` / `locate` / `--diagnose` E-codes for one-shot patches (fewer round-trips). North-star KPIs and levers: issue #49.
+**No** decoder tok/s — that is the inference runtime (vLLM, GPU, batching, quantization). Lyn raises **effective agent throughput**: useful work per turn via **machine-checkable wire** and **fewer retries** (GBNF + harness `E540` rejects invalid replies; `outline` / `locate` / `--diagnose` for one-shot patches). Bytes are **secondary**: `scripts/agent_throughput_bench.sh` measures compact 3-turn wire vs chatty prose (`ratio_wire_over_prose` **&lt; 0.5**, `e540_markdown_rejected`). North-star KPIs: issue #49.
 
 **“Effects/epistemic are just types cosplay.”**  
-Check rejects illegal effects; runtime sandbox grants from `main`; foreign values enter TAINTED; `verify_gate` / `boundary_admit` are explicit. Corpus: `contracts.lyn`, `epistemic.lyn`, `sandbox.lyn`, `boundary.lyn`.
+Check rejects illegal effects (**E301**); runtime sandbox grants from `main`; foreign values enter **TAINTED**; `verify_gate` / `boundary_admit` are explicit. Prove in 30s: `./scripts/show_30s.sh` · corpus `contracts.lyn`, `epistemic.lyn`, `sandbox.lyn`, `boundary.lyn`.
 
 **“Zap is Lyn / Lyn is a DB IDE.”**  
 No. Zap is dogfood in a **separate repo**. Lyn core has no Studio SQL product surface (ADR 0004). Measure Lyn by language parity + agent IR/diagnose gates + multi-app corpus — not by one IDE FILEMAP.
@@ -228,6 +228,8 @@ Harness disagrees: prose inbox → **E540**. Humans may speak NL to Cursor; agen
 ```bash
 # Unix
 curl -fsSL https://raw.githubusercontent.com/tobbikz/lyn/main/scripts/install.sh | bash
+export PATH="$HOME/.local/bin:$PATH"
+lyn --version                    # must match the release you expect (anti-stale)
 ```
 
 ```powershell
@@ -236,14 +238,23 @@ irm https://raw.githubusercontent.com/tobbikz/lyn/main/scripts/install.ps1 -OutF
 .\install-lyn.ps1
 ```
 
-Details: [docs/INSTALL.md](docs/INSTALL.md). From a clone:
+**One minute after install / clone:**
+
+```bash
+lyn examples/hello.lyn           # needs a clone or copied examples/
+lyn harness corpus/harness/inbox_markdown.txt   # expect E540
+./scripts/show_30s.sh            # E301 + TAINTED + E540 + version
+```
+
+Details: [docs/INSTALL.md](docs/INSTALL.md) · [docs/SHOW.md](docs/SHOW.md). From a clone:
 
 ```bash
 cargo build -p lync --bin lyn    # bootstrap once
 lyn make && lyn make install     # branded build → ~/.local/bin/lyn
+./scripts/install_version_smoke.sh
 ```
 
-If a mid-feature tree is broken, use last good `target/debug/lyn`.
+If a mid-feature tree is broken, use last good `target/debug/lyn`. Soften PATH lyn when testing in-tree features (`LYN=./target/debug/lyn`).
 
 ---
 
@@ -322,7 +333,8 @@ Self-check Prefer-Lyn bar:
 | Language next (post-inventory) | [NEXT_LANGUAGE.md](docs/NEXT_LANGUAGE.md) |
 | QA campaign (historical briefing) | [QA_CAMPAIGN_2026-12.md](docs/QA_CAMPAIGN_2026-12.md) |
 | Domains (wire · quantum · bio · medic · …) | [DOMAINS.md](docs/DOMAINS.md) · [QUANTUM_ROADMAP.md](docs/QUANTUM_ROADMAP.md) · [QUANTUM_LATER.md](docs/QUANTUM_LATER.md) |
-| Quantum honesty | CPU sim + kit doors live; **not** real QPU / complete PQC until [#459](https://github.com/tobbikz/Lyn/issues/459)/[#460](https://github.com/tobbikz/Lyn/issues/460) |
+| Quantum honesty | CPU sim + kit doors only — **not** a “quantum language” marketing claim; real QPU / complete PQC = north star [#459](https://github.com/tobbikz/Lyn/issues/459)/[#460](https://github.com/tobbikz/Lyn/issues/460) |
+| Public show / anti-flank | [SHOW.md](docs/SHOW.md) · `scripts/show_30s.sh` · `scripts/agent_throughput_bench.sh` |
 
 ---
 
