@@ -70,6 +70,12 @@ pub enum Effect {
     Bio,
     /// Clinical / medicine kits (not a medical device) — inventory #208.
     Medic,
+    /// Climate / energy pipelines — inventory #288.
+    Climate,
+    /// Robotics / motion (gated) — inventory #303.
+    Robotics,
+    /// Finance / markets (paper-first) — inventory #319.
+    Finance,
 }
 
 impl Effect {
@@ -88,6 +94,9 @@ impl Effect {
             Effect::Crypto => "crypto",
             Effect::Bio => "bio",
             Effect::Medic => "medic",
+            Effect::Climate => "climate",
+            Effect::Robotics => "robotics",
+            Effect::Finance => "finance",
         }
     }
 
@@ -106,6 +115,9 @@ impl Effect {
             "crypto" => Some(Effect::Crypto),
             "bio" => Some(Effect::Bio),
             "medic" => Some(Effect::Medic),
+            "climate" => Some(Effect::Climate),
+            "robotics" => Some(Effect::Robotics),
+            "finance" => Some(Effect::Finance),
             _ => None,
         }
     }
