@@ -1,6 +1,6 @@
 # Lyn
 
-# EVERYTHING RUNS WITH LYN
+## EVERYTHING RUNS WITH LYN
 
 Stop bolting certainty onto prompts. Stop trusting foreign code because the README said so. Stop speaking five languages and hoping the agents agree.
 
