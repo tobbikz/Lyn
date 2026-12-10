@@ -1014,13 +1014,31 @@ paths = [
 smoke = []
 note = "v0.2.0 language-era packaging — honest backend matrix + named next ACs"
 
-[[planned]]
+[[live]]
 id = "F-LANG-01"
-note = "AOT/native honesty — see docs/NEXT_LANGUAGE.md AC (recursion fail-closed or parity)"
+paths = [
+  "crates/lyn/src/aot.rs",
+  "corpus/native_rec.lyn",
+  "crates/lyn/tests/aot_hot.rs",
+  "docs/CODEGEN.md",
+  "docs/NEXT_LANGUAGE.md",
+]
+smoke = ["scripts/aot_native_rec_smoke.sh"]
+note = "AOT recursion tail-value parity with --native; for/return fail-closed"
+
+[[live]]
+id = "F-LANG-02"
+paths = [
+  "crates/lyn/src/error.rs",
+  "crates/lyn/tests/aot_hot.rs",
+  "docs/ERRORS.md",
+]
+smoke = []
+note = "E400 AOT compile gaps carry actionable diagnose hint"
 
 [[planned]]
-id = "F-LANG-02"
-note = "Ergonomics/diagnostics — after F-LANG-01; draft AC in docs/NEXT_LANGUAGE.md"
+id = "F-LANG-03"
+note = "Post-0.3 themes (wire/trust/QPU/perf) — see docs/NEXT_LANGUAGE.md"
 
 [[live]]
 id = "F-PL-31"
