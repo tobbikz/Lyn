@@ -1,5 +1,7 @@
 # Lyn
 
+**v0.2.0 — language era.** Inventory/domain filing is closed; next work is language/runtime verticals ([NEXT_LANGUAGE.md](docs/NEXT_LANGUAGE.md)).
+
 **AI-first language + runtime** — one authoring dialect any model can write, check, wire, and run. Foreign power (Python, JS, C, SQL, frameworks, …) enters through **customs**, not as the protocol.
 
 Lyn is built so **agents author Lyn**, not Markdown-as-source-of-truth and not a pile of one-off scripts in five languages. Humans can read it; machines prefer **compact** text and canonical **`lyn_ir`**. Agent↔agent traffic is **INTENT/wire**, not opaque model-slang or embeddings-as-protocol ([WIRE.md](docs/WIRE.md) · E540).
@@ -8,6 +10,7 @@ Lyn is built so **agents author Lyn**, not Markdown-as-source-of-truth and not a
 |--|--|
 | Vision | [docs/VISION.md](docs/VISION.md) |
 | Feature catalog (evidence-backed) | [docs/FEATURES.md](docs/FEATURES.md) |
+| Next language verticals | [docs/NEXT_LANGUAGE.md](docs/NEXT_LANGUAGE.md) |
 | Compact syntax | [docs/DENSE_SYNTAX.md](docs/DENSE_SYNTAX.md) |
 | Prefer Lyn (authoring bar) | [docs/PREFER_LYN.md](docs/PREFER_LYN.md) |
 | Polyglot kits | [docs/POLYGLOT.md](docs/POLYGLOT.md) |
@@ -124,16 +127,16 @@ Foreign results are **TAINTED** until an explicit Lyn `verify_gate` / boundary a
 
 ---
 
-## Execution & parity
+## Execution & parity (honest matrix — v0.2.0)
 
-| Path | Role |
-|------|------|
-| **eval** | Reference interpreter |
-| **VM** | Bytecode (`--vm`, `--disasm`) |
-| **native** | Cranelift JIT (`--native`) |
-| **AOT** | `--emit-obj` / `--emit-asm` / `--build` |
+| Path | Role | Honesty (measured) |
+|------|------|--------------------|
+| **eval** | Reference interpreter | Full language + kits surface |
+| **VM** | Bytecode (`--vm`, `--disasm`) | Core compute OK; re-verify contracts/`@pre` before claiming full parity |
+| **native** | Cranelift JIT (`--native`) | Self-recursion + Str path fixed (#35/#38); `lyn test … --parity` diffs **eval ≡ vm ≡ native**. Remaining gaps **skip** or bridge with #40 stderr notice — not false greens |
+| **AOT** | `--emit-obj` / `--emit-asm` / `--build <out> <file>` | Narrow surface: Int/`print`/Str concat·len·slice/records lower; unsupported builtins → honest `E400`; `for`/`return` → fail-closed. **Recursion AOT may build then crash** — tracked as **F-LANG-01** (do not market AOT≡native) |
 
-Core bar: **eval ≡ vm ≡ native** on corpus; agents use `lyn test … --parity`. Perf work is measured (F-TL-16…19: codegen bench, C kernels, IR cache, parallel compile) — not ideology.
+Core bar for agents: **eval ≡ vm ≡ native** on corpus via `lyn test … --parity`. AOT is a **preview** lower; see [CODEGEN.md](docs/CODEGEN.md). Next vertical: [NEXT_LANGUAGE.md](docs/NEXT_LANGUAGE.md). Perf work is measured (F-TL-16…19) — not ideology.
 
 Standards surface: [MEMORY_MODEL.md](docs/MEMORY_MODEL.md) · [ABI.md](docs/ABI.md) · [UB.md](docs/UB.md) · [ERRORS.md](docs/ERRORS.md) (`E###` + hints, machine-parseable).
 
@@ -316,7 +319,8 @@ Self-check Prefer-Lyn bar:
 | Tensors · kernel | [TENSORS.md](docs/TENSORS.md) · [KERNEL.md](docs/KERNEL.md) |
 | Memory / ABI / UB | [MEMORY_MODEL.md](docs/MEMORY_MODEL.md) · [ABI.md](docs/ABI.md) · [UB.md](docs/UB.md) |
 | Progress | [PROGRESS.md](docs/PROGRESS.md) |
-| QA campaign (tag/README briefing) | [QA_CAMPAIGN_2026-12.md](docs/QA_CAMPAIGN_2026-12.md) |
+| Language next (post-inventory) | [NEXT_LANGUAGE.md](docs/NEXT_LANGUAGE.md) |
+| QA campaign (historical briefing) | [QA_CAMPAIGN_2026-12.md](docs/QA_CAMPAIGN_2026-12.md) |
 | Domains (wire · quantum · bio · medic · …) | [DOMAINS.md](docs/DOMAINS.md) · [QUANTUM_ROADMAP.md](docs/QUANTUM_ROADMAP.md) · [QUANTUM_LATER.md](docs/QUANTUM_LATER.md) |
 | Quantum honesty | CPU sim + kit doors live; **not** real QPU / complete PQC until [#459](https://github.com/tobbikz/Lyn/issues/459)/[#460](https://github.com/tobbikz/Lyn/issues/460) |
 
