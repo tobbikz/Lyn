@@ -2,7 +2,10 @@
 
 Inventory/domain filing is **closed** (board empty; F-DOM-01 live). North-star product deepen (real QPU path, complete PQC) moves here as **language/runtime planning**, not more sticky inventory rows.
 
-**Release:** `v0.2.0` — *language era* packaging ([README](../README.md) backend matrix · this file).
+| Release | Meaning |
+|---------|---------|
+| **`v0.2.0`** | Language-era packaging + honest README matrix |
+| **`v0.3.0`** | First language verticals closed: **F-LANG-01** + **F-LANG-02** |
 
 ## Still true (Brain / ADR)
 
@@ -10,42 +13,34 @@ Inventory/domain filing is **closed** (board empty; F-DOM-01 live). North-star p
 - App logic stays `.lyn`; Rust = `lync`/kits only.
 - WIP=1 vertical slices; `live`/`planned` only.
 
-## Prioritized themes (v0.2.x)
+## Prioritized themes
 
-| Priority | Theme | Feature ids | Notes |
-|----------|-------|-------------|-------|
-| **1** | Backend honesty (AOT ↔ native) | **F-LANG-01** (next WIP) | Fail closed, no silent crash/bridge lies |
-| **2** | Surface & ergonomics / diagnostics | **F-LANG-02** | Inference, sugar, line:col deepen |
-| 3 | Wire deepen | F-WIRE follow-ons | INTENT fleets, versioning, presence |
-| 4 | Trust spine | #460 path | PQC stubs → verify_gate-native |
-| 5 | QPU door → evidence | #459 path | One live vendor path; no fake CI |
-| 6 | Perf / agent throughput | #49 KPIs | Compact IR, fuel, measured benches |
+| Priority | Theme | Feature ids | Status |
+|----------|-------|-------------|--------|
+| **1** | Backend honesty (AOT ↔ native) | **F-LANG-01** | `live` in v0.3.0 |
+| **2** | Surface & ergonomics / diagnostics | **F-LANG-02** | `live` in v0.3.0 |
+| 3 | Wire deepen | F-WIRE follow-ons | planned (post-0.3) |
+| 4 | Trust spine | #460 path | planned |
+| 5 | QPU door → evidence | #459 path | planned |
+| 6 | Perf / agent throughput | #49 KPIs | planned |
 
-## First vertical — F-LANG-01 (named AC)
+## F-LANG-01 — AOT ↔ native honesty (AC closed)
 
-**Appetite:** one honest AOT/native gap closed end-to-end.
+1. **Recursion AOT:** `corpus/native_rec.lyn` `--build` + run matches `--native` (tail-value dense-if ported from JIT).
+2. **Control-flow honesty:** `for` / `return` fail-closed on AOT; `--native` bridges with #40 notice.
+3. **Docs:** [CODEGEN.md](CODEGEN.md) + [README](../README.md) match probes.
+4. **Evidence:** `crates/lyn/tests/aot_hot.rs` · `scripts/aot_native_rec_smoke.sh` · audit row.
 
-**AC (all required to flip `live`):**
+Leftover (wider AOT surface / LLVM) → new planned id, not sticky partial.
 
-1. **Recursion AOT:** `corpus/native_rec.lyn` either (a) `--build` + run matches `--native` stdout, or (b) `--build` **fails closed** with a clear `E###` / compile error — never “built” then SIGSEGV.
-2. **Control-flow honesty:** `for` / explicit `return` stay fail-closed on AOT (already) *and* the same cases on `--native` either lower or print the existing bridge notice (#40) — no silent wrong answer.
-3. **Docs:** [CODEGEN.md](CODEGEN.md) AOT matrix + [README](../README.md) backend table match measured probes on the same commit.
-4. **Evidence:** `features_audit.toml` row + `lyn test corpus/native_rec.lyn --parity` green; one smoke or corpus path named in the audit note.
+## F-LANG-02 — E400 AOT diagnose hints (AC closed)
 
-Leftover (wider AOT surface, LLVM backend, full builtin matrix) → **new planned id**, not sticky partial on F-LANG-01.
+1. AOT compile gaps emit stable **E400** JSON with an actionable **`hint`** (point to `--run`/`--vm`/`--native` + CODEGEN).
+2. Golden: `aot_hot::f_lang_02_aot_for_is_e400_with_hint`.
+3. Docs: [ERRORS.md](ERRORS.md) E400 row.
 
-## Second vertical — F-LANG-02 (named AC, after 01)
+## Non-goals for v0.3.0
 
-**Appetite:** agent-author pain on one diagnose/ergonomics slice.
-
-**AC (draft — finalize when WIP opens):**
-
-1. One named diagnose improvement (line:col or hint) with corpus expect-fail + `--diagnose` JSON stable.
-2. Or one inference/sugar win with `lyn check` + compact fmt round-trip evidence.
-3. Docs in [DENSE_SYNTAX.md](DENSE_SYNTAX.md) / [ERRORS.md](ERRORS.md) + audit row.
-
-## Non-goals this week
-
+- Themes 3–6 (wire deepen, real PQC, live QPU, perf KPI program).
 - Re-opening carved `later` FTQC/on-chip OS.
-- Filing another 200-domain inventory without a named appetite.
-- Marketing “AOT ≡ native everywhere” before F-LANG-01 is `live`.
+- Claiming “production-ready for everyone” — public posts must state eval/kits-first limits (goalpost honesty).

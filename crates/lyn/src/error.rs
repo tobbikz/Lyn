@@ -201,6 +201,17 @@ impl Error {
             Error::Runtime { message } if message.contains("E547") => {
                 Some("clear `quantum_break_measure(0)` or continue without breakpoint".into())
             }
+            Error::Compile { message }
+                if message.contains("not in AOT")
+                    || message.contains("not supported by the AOT backend")
+                    || message.contains("closures/try/call-value") =>
+            {
+                // F-LANG-02 — agents need a stable E400 hint, not bare compile text.
+                Some("AOT surface is narrow — use `--run` / `--vm` / `--native`, or drop the construct; see docs/CODEGEN.md".into())
+            }
+            Error::Compile { .. } => {
+                Some("see compile `message`; compare backends via `lyn test … --parity` / docs/CODEGEN.md".into())
+            }
             Error::Check { .. } => {
                 Some("see diagnose `message`; fix types / names / effects".into())
             }

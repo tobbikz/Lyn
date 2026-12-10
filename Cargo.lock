@@ -915,7 +915,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "lyn"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bytemuck",
  "cranelift",
@@ -936,14 +936,14 @@ dependencies = [
 
 [[package]]
 name = "lyn-tui"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "crossterm",
 ]
 
 [[package]]
 name = "lync"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "lyn",
  "serde",

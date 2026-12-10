@@ -146,8 +146,9 @@ Bar honesty: [PREFER_LYN.md](PREFER_LYN.md). Rust stays sealed as `lync`/runtime
 | **F-QU-11** | Later/non-goal stubs + inventory freeze | `live` | [QUANTUM_LATER.md](QUANTUM_LATER.md) · [QUANTUM_FEATURES_MAP.md](QUANTUM_FEATURES_MAP.md) |
 | **F-DOM-01** | Future domain backlog doors + next-language pointer | `live` | [FUTURE_DOMAINS.md](FUTURE_DOMAINS.md) · [NEXT_LANGUAGE.md](NEXT_LANGUAGE.md) |
 | **F-LANG-00** | v0.2.0 language-era release honesty (README matrix + next ACs) | `live` | [README](../README.md) · [NEXT_LANGUAGE.md](NEXT_LANGUAGE.md) · [CODEGEN.md](CODEGEN.md) · tag `v0.2.0` |
-| **F-LANG-01** | AOT ↔ native backend honesty (first language vertical) | `planned` | Named AC in [NEXT_LANGUAGE.md](NEXT_LANGUAGE.md) — recursion AOT fail-closed or parity; no silent SIGSEGV |
-| **F-LANG-02** | Ergonomics / diagnostics deepen | `planned` | After F-LANG-01; draft AC in [NEXT_LANGUAGE.md](NEXT_LANGUAGE.md) |
+| **F-LANG-01** | AOT ↔ native backend honesty (recursion AOT parity) | `live` | Tail-value dense-if in AOT · `corpus/native_rec.lyn` · `scripts/aot_native_rec_smoke.sh` · `aot_hot` |
+| **F-LANG-02** | E400 AOT diagnose hints for agents | `live` | Compile gaps → actionable `hint` · [ERRORS.md](ERRORS.md) · `aot_hot::f_lang_02_*` |
+| **F-LANG-03** | Language themes post-0.3 (wire / trust / QPU / perf) | `planned` | Pointer table in [NEXT_LANGUAGE.md](NEXT_LANGUAGE.md) — pick one WIP after tag |
 | **F-PL-31** | TLS multi-host Lyn peer smoke | `live` | `scripts/fleet_tls_smoke.sh` · [FLEET_MULTIHOST.md](FLEET_MULTIHOST.md) |
 | **F-PL-32** | Wire turn metrics JSON | `live` | `scripts/wire_metrics_smoke.sh` · `pack/wire-metrics.json` |
 | **F-PL-33** | Org Lyn-first template (H12 scaffold) | `live` | `pack/org-lyn-first/` · [PLANETARY.md](PLANETARY.md) |
