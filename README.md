@@ -334,3 +334,7 @@ cargo build -p lync --bin lyn && lyn make install
 [VISION](docs/VISION.md) · [FEATURES](docs/FEATURES.md) · [WAVE](docs/WAVE_SPECTRUM_E2E.md) · [KERNEL](docs/KERNEL.md) · [DENSE](docs/DENSE_SYNTAX.md) · [WIRE](docs/WIRE.md) · [HARNESS](docs/HARNESS.md) · [ERRORS](docs/ERRORS.md) · [POLYGLOT](docs/POLYGLOT.md) · [CODEGEN](docs/CODEGEN.md) · [NEXT](docs/NEXT_LANGUAGE.md) · [INSTALL](docs/INSTALL.md) · [SHOW](docs/SHOW.md)
 
 `live` only with evidence. Claims without proof stay `planned`.
+
+---
+
+Copyright © 2026 [Tomy G. Berrios](https://github.com/tobbikz) ([tobbikz](https://github.com/tobbikz)). Lyn is released under the [MIT License](LICENSE).
