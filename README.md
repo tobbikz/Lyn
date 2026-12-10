@@ -1,7 +1,9 @@
 # Lyn
 
-**AI-first language + runtime** — agents author it, check it, wire it, run it.  
-`v0.3.x` · eval-first · [show briefing](docs/SHOW.md) · [features](docs/FEATURES.md)
+**The substrate under machine-authored software** — shared law for wire, effects, certainty, and execution.  
+Not a chat dialect. Not “another language to paste into the model.” Humans and agents sign the **same object** (`lyn_ir` + INTENT); Python/C++/SQL stay foreign ISAs behind customs.
+
+`v0.3.x` ships that law **eval-first** (native/AOT real but narrow) · [vision](docs/VISION.md) · [show](docs/SHOW.md) · [features](docs/FEATURES.md)
 
 ```lyn
 m/hello
@@ -20,8 +22,10 @@ lyn --version && lyn examples/hello.lyn && ./scripts/show_30s.sh
 
 ## Why Lyn (30 seconds)
 
-| Stack of prompts / Markdown / five languages | Lyn makes it **law** |
-|---------------------------------------------|----------------------|
+Lyn aims to be **default infrastructure** for software written and operated by machines — like TCP: you don’t “pick” it every morning ([VISION.md](docs/VISION.md)). Today that means a shipped substrate with evidence; glory is leaving optionality, not shipping another LLM DSL.
+
+| Prompt / Markdown / five-language pile | Lyn makes it **shared physics** |
+|----------------------------------------|----------------------------------|
 | Agent replies are prose hope | INTENT / `lyn_ir` only — prose → **E540** |
 | Foreign Python/SQL silently “trusted” | Kits return **TAINTED** until `verify_gate` |
 | Capabilities = README policy | Effects checked + sandboxed (`E301`) |
@@ -30,7 +34,7 @@ lyn --version && lyn examples/hello.lyn && ./scripts/show_30s.sh
 
 Not decoder tok/s. Effective throughput = machine-checkable wire + fewer retries ([KPI](scripts/agent_throughput_bench.sh)).  
 Not mythic transpile. **Call** kits · **ingest** `port` · **lower** Cranelift.  
-Not Zap. Zap is [dogfood](https://github.com/tobbikz/Zap); Lyn is the language (ADR 0004).
+Not Zap. Zap is [dogfood](https://github.com/tobbikz/Zap); Lyn is the substrate (ADR 0004).
 
 ---
 
