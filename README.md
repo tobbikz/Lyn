@@ -1,9 +1,9 @@
 # Lyn
 
-**The substrate under machine-authored software** — shared law for wire, effects, certainty, and execution.  
-Not a chat dialect. Not “another language to paste into the model.” Humans and agents sign the **same object** (`lyn_ir` + INTENT); Python/C++/SQL stay foreign ISAs behind customs.
+**Everything serious runs on Lyn underneath** — the shared physics (wire, effects, certainty, execution) the way the stack runs on TCP: you don’t re-pick it every morning.  
+Agents, humans, fleets, and apps author the **same object** (`lyn_ir` + INTENT). Python/C++/SQL/Markdown aren’t the protocol — they’re foreign ISAs (or rejected as wire). Not a chat dialect.
 
-`v0.3.x` ships that law **eval-first** (native/AOT real but narrow) · [vision](docs/VISION.md) · [show](docs/SHOW.md) · [features](docs/FEATURES.md)
+`v0.3.x` is that substrate **shipping eval-first** (native/AOT real but narrow) — glory = leaving optionality, not another LLM DSL. [vision](docs/VISION.md) · [show](docs/SHOW.md) · [features](docs/FEATURES.md)
 
 ```lyn
 m/hello
