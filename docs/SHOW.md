@@ -36,6 +36,6 @@ lyn examples/hello.lyn
 
 ## Links
 
-- Release: GitHub `v0.3.0`+
+- Release: GitHub `v1.0.0`+
 - Matrix: [README](../README.md) · [CODEGEN.md](CODEGEN.md)
 - Next: [NEXT_LANGUAGE.md](NEXT_LANGUAGE.md)
