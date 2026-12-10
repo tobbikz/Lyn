@@ -1,7 +1,5 @@
 # Lyn
 
-## EVERYTHING RUNS WITH LYN
-
 **Lyn is the layer underneath** — one shared physics for programs, peers, fleets, and hosts: wire · effects · certainty · memory · compute · execution.
 
 ```lyn
@@ -215,24 +213,33 @@ flowchart TB
 
 ## Reach
 
-Lyn **reaches** other stacks — it does not pretend to source-transpile the universe. Three doors + four execution backends.
+Lyn **reaches** other stacks — it does not pretend to source-transpile the universe. You keep writing **Lyn**; other languages enter as **power behind customs**, not as the protocol.
+
+### How other languages are used (polyglot)
 
 ```mermaid
 flowchart TB
-  L[.lyn / lyn_ir]
-  L -->|call| C[HostCall kits]
-  L -->|port| P[ingest → lyn_ir + proposals]
-  L -->|lower| M[Cranelift · web emit]
-  C --> PY[python · node · deno · bash · lua · perl]
-  C --> LO[c · asm · sql · pg · browser · html/css]
-  C --> FW[frameworks · ml libs · domain doors]
-  PY & LO & FW --> T[TAINTED]
-  T --> V[verify_gate]
-  M --> E[eval]
-  M --> VM[VM]
-  M --> N[native JIT]
-  M --> A[AOT ELF]
-  M --> W[web HTML]
+  A[.lyn program] -->|calls kit| B[HostCall ABI]
+  B --> C{Which door?}
+  C -->|py_call / js_eval / …| D[Spawn real runtime<br/>python3 · node · deno · bash · lua · perl]
+  C -->|c_eval / asm_eval| E[Compile+run with cc / gas]
+  C -->|sql_eval / pg_eval| F[sqlite3 / psql]
+  C -->|browser_eval| G[Headless Firefox]
+  D & E & F & G --> H[Result marked TAINTED]
+  H -->|verify_gate / boundary_admit| I[Admitted into Lyn certainty]
+  H -->|raw use| J[Stays foreign — cannot pretend Verified]
+  A -->|lyn port .py .rs .cpp| K[Ingest → lyn_ir + proposed effects]
+  A -->|--native / --build / --web| L[Lower Lyn itself<br/>Cranelift / lyn_rt.c / HTML]
+```
+
+**Call** — Lyn spawns a real child (`python3`, `node`, `cc`, `psql`, …). You pass strings/args from Lyn; the kit returns JSON (or stdout) tagged **TAINTED**. Admit with `verify_gate` — never silent trust.  
+**Port** — `lyn port` reads foreign source and proposes `lyn_ir` + effects (migrate fn-by-fn).  
+**Lower** — Lyn compiles *itself* (eval/VM/native/AOT/web). Supplying a C string to `c_eval` ≠ “Lyn transpiled to C.”
+
+```lyn
+j:=py_call("json","loads","[\"7\"]")
+assert(is_foreign(j))
+assert(epi_unwrap(verify_gate(j))=="7")
 ```
 
 ### Execution backends
@@ -290,7 +297,6 @@ cargo build -p lync --bin lyn && lyn make install
 | “Just Rust” | Toolchain is Rust; **product logic is `.lyn`**. Endgame: Lyn compiles Lyn. |
 | “Use Python/TS” | Foreign ISAs — Lyn **calls** them. |
 | “Transpiles anywhere?” | No. Call / port / lower. |
-| “Zap?” | Separate dogfood — does not define Lyn. |
 | “Proof?” | `lyn audit` · corpus · smokes · [SHOW.md](docs/SHOW.md) |
 
 ---
