@@ -2,13 +2,13 @@
 
 ## North star (normal vision — not “stretch”)
 
-**Lyn is the cognitive operating system of the digital planet** — the default layer under *all* serious software written or operated by machines (and by humans who accept that law).
+**Lyn is the universal cognitive operating system of the digital world** — the default layer under *all* serious software written or operated by machines (and by humans who accept that law).
 
 It is not a framework you “pick.” Nobody picks TCP every morning: the world runs *on* it. Same with Lyn: glory ≠ closing 100 ids in [FEATURES.md](FEATURES.md). Glory = **leaving optionality** — tomorrow you do not operate “well” without Lyn, the way you do not operate “well” today without HTTP/JSON.
 
 | Layer | Means |
 |-------|--------|
-| **Planetary default** | Models, IDEs, robots, clouds, and orgs speak Lyn first; Python/C++ remain foreign ISAs behind customs |
+| **Universal default** | Models, IDEs, robots, clouds, and orgs speak Lyn first; Python/C++ remain foreign ISAs behind customs |
 | **Certainty economy** | Skills, contracts, and reputation trade in Lyn manifests; Markdown stops being protocol |
 | **One shared physics** | Same effects / `@fuel` / epistemic law from a local script to multi-agent fleets and simulated worlds |
 | **Indistinguishable authors** | Human, agent, and AGI sign the same object (`lyn_ir` + INTENT); software civilization does not change language by who writes |
