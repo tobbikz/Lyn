@@ -1299,6 +1299,18 @@ fn type_of(
                         type_params,
                     );
                 }
+                // #465 — `prefix` is an imported module namespace (linked
+                // fns are qualified `mod.member`): report the missing
+                // member instead of falling through to "undefined name
+                // <module>", which sent users hunting for a broken import.
+                let mod_prefix = format!("{prefix}.");
+                if fns.keys().any(|k| k.starts_with(&mod_prefix)) {
+                    return Err(Error::Check {
+                        message: format!(
+                            "module `{prefix}` has no member `{method}` (check spelling, or add it to the module)"
+                        ),
+                    });
+                }
             }
             let ot = type_of(
                 object, locals, fns, records, builtins, scope, fn_name, type_params,
@@ -1712,6 +1724,11 @@ fn type_of_call(
                 | "select2_ms"
         ) {
             require_effects(callee, &[Effect::Async], scope, fn_name)?;
+        }
+        // #466 — XC batch mutators write hidden global state; require the
+        // `xc` effect so pure `>U` really is pure.
+        if crate::batch_xc::is_mutator(callee) {
+            require_effects(callee, &[Effect::Xc], scope, fn_name)?;
         }
         return Ok(ty);
     }
@@ -3149,6 +3166,61 @@ fn type_poly_builtin(callee: &str, args: &[Type]) -> Result<Option<Type>> {
                 }),
                 other => Err(Error::Check {
                     message: format!("`push` expects List, got {other:?}"),
+                }),
+            }
+        }
+        // #28 — persistent list mutators (copy-on-write).
+        "list_set" => {
+            if args.len() != 3 {
+                return Err(Error::Check {
+                    message: format!("`list_set` expects 3 arg(s), got {}", args.len()),
+                });
+            }
+            if args[1] != Type::Int {
+                return Err(Error::Check {
+                    message: format!("`list_set` index must be Int, got {:?}", args[1]),
+                });
+            }
+            match &args[0] {
+                Type::List { elem } if types_eq(elem, &args[2]) => Ok(Some(Type::List {
+                    elem: elem.clone(),
+                })),
+                Type::List { elem } => Err(Error::Check {
+                    message: format!("`list_set` elem expected {elem:?}, got {:?}", args[2]),
+                }),
+                other => Err(Error::Check {
+                    message: format!("`list_set` expects List, got {other:?}"),
+                }),
+            }
+        }
+        "list_pop" => {
+            if args.len() != 1 {
+                return Err(Error::Check {
+                    message: format!("`list_pop` expects 1 arg(s), got {}", args.len()),
+                });
+            }
+            match &args[0] {
+                Type::List { .. } => Ok(Some(args[0].clone())),
+                other => Err(Error::Check {
+                    message: format!("`list_pop` expects List, got {other:?}"),
+                }),
+            }
+        }
+        "list_slice" => {
+            if args.len() != 3 {
+                return Err(Error::Check {
+                    message: format!("`list_slice` expects 3 arg(s), got {}", args.len()),
+                });
+            }
+            if args[1] != Type::Int || args[2] != Type::Int {
+                return Err(Error::Check {
+                    message: "`list_slice` bounds must be Int".into(),
+                });
+            }
+            match &args[0] {
+                Type::List { .. } => Ok(Some(args[0].clone())),
+                other => Err(Error::Check {
+                    message: format!("`list_slice` expects List, got {other:?}"),
                 }),
             }
         }
