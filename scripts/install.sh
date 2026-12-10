@@ -93,5 +93,10 @@ if ! command -v lyn >/dev/null 2>&1; then
 fi
 
 echo -n "→ "
-"$DEST" --help 2>&1 | head -1 || "$DEST" 2>&1 | head -1 || ls -lh "$DEST"
+if "$DEST" --version 2>/dev/null; then
+  :
+else
+  "$DEST" --help 2>&1 | head -1 || ls -lh "$DEST"
+fi
+echo "  tip: lyn examples/hello.lyn && ./scripts/show_30s.sh  (from a clone)"
 echo "done."
