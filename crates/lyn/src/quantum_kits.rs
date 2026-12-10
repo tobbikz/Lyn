@@ -330,6 +330,11 @@ fn dispatch(name: &str, args: &[Value], _out: &mut dyn Write) -> Result<Value> {
                 } else {
                     Ok(Value::Str(body))
                 }
+            } else if let Some((_, kind)) = crate::quantum::PQC_STUBS
+                .iter()
+                .find(|(n, _)| *n == other)
+            {
+                Ok(wrap_tainted(crate::quantum::inventory_stub(kind)))
             } else {
                 Err(Error::Runtime {
                     message: format!("quantum kit: unknown `{other}`"),
@@ -654,6 +659,14 @@ pub fn register_quantum_kits() -> Result<()> {
                 Type::Str
             },
             effects: &[Effect::Quantum],
+        });
+    }
+    for (name, _) in crate::quantum::PQC_STUBS {
+        builtins.push(Builtin {
+            name,
+            params: &[],
+            ret: tainted_ret(),
+            effects: &[Effect::Crypto],
         });
     }
     let handler: HostHandler = dispatch;

@@ -2,7 +2,7 @@
 
 Lyn trata la cuántica como **efecto + backend**, no como razón para reescribir el toolchain.
 
-**Roadmap:** [QUANTUM_ROADMAP.md](QUANTUM_ROADMAP.md). FEATURES: **F-QU-01…F-QU-08**.
+**Roadmap:** [QUANTUM_ROADMAP.md](QUANTUM_ROADMAP.md). FEATURES: **F-QU-01…F-QU-10** · **F-TR-PQC-01**.
 
 ## Estado actual
 
@@ -34,7 +34,9 @@ Compile hints: `quantum_schedule` · `quantum_commute_optimize` · `quantum_basi
 
 Batch3b sketches: `quantum_network_stub` · `photonic_kit` / `annealer_kit` (TAINTED) · `quantum_pulse` · `quantum_zne` / `quantum_pec` / `quantum_dd` · `quantum_volume` / `quantum_rb` · `process_tomography_stub`.
 
-Inventory table (`INVENTORY_STUBS` / F-QU-09): decoder/cirq/ionq · tomography/Hamiltonian/trotter/ansatz · polyglot kits · GPU/MPS/distributed · FT sketches · demos (teleport/HHL/qwalk…) · `quantum_bench_wall`.
+Inventory table (`INVENTORY_STUBS` / F-QU-09–10): decoder/cirq/ionq · tomography/Hamiltonian/trotter/ansatz · polyglot kits · GPU/MPS/distributed · FT sketches · demos · batch4 (QAOA/VQE/compile/shadows…) · `quantum_bench_wall`.
+
+Phase B: effect `crypto` + `pqc_*` / `measure_entropy` (TAINTED) · [QUANTUM_OPERATORS.md](QUANTUM_OPERATORS.md) · dump cap `LYN_QUANTUM_DUMP_MAX`.
 
 Errors: **E545** cap/memory/shots · **E546** bad id/args · **E505** quota on quantum ops.
 

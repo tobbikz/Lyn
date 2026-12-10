@@ -28,6 +28,7 @@ fn effect_key(e: Effect) -> Option<&'static str> {
         // #466 — in-process kernel state, but keep the lattice uniform so
         // `main()>U/xc` grants the capability like every other effect.
         Effect::Xc => Some("xc"),
+        Effect::Crypto => Some("crypto"),
     }
 }
 

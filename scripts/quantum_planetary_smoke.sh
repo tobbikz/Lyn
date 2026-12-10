@@ -11,7 +11,7 @@ else
   echo "E: lyn binary missing" >&2
   exit 1
 fi
-for f in quantum quantum_gates quantum_golden quantum_q1b quantum_bell quantum_dj quantum_grover quantum_qft quantum_agent quantum_bitflip quantum_kits quantum_noise quantum_qasm quantum_cloud quantum_ops2 quantum_compile quantum_ir quantum_batch3 quantum_shor9 quantum_batch3b quantum_close50; do
+for f in quantum quantum_gates quantum_golden quantum_q1b quantum_bell quantum_dj quantum_grover quantum_qft quantum_agent quantum_bitflip quantum_kits quantum_noise quantum_qasm quantum_cloud quantum_ops2 quantum_compile quantum_ir quantum_batch3 quantum_shor9 quantum_batch3b quantum_close50 quantum_close50b pqc_roundtrip; do
   out=$("$LYN" "$ROOT/corpus/${f}.lyn")
   echo "$out" | grep -qi "${f} ok\|quantum ok"
   "$LYN" test "$ROOT/corpus/${f}.lyn" >/dev/null
@@ -38,4 +38,7 @@ assert g["lyn_quantum_golden"]==1 and len(g["vectors"])>=3
 print("golden_pack_ok")
 PY
 test -f "$ROOT/docs/SECURITY_QUANTUM.md"
+test -f "$ROOT/docs/QUANTUM_OPERATORS.md"
+test -f "$ROOT/pack/quantum-qasm-fixtures.json"
+"$ROOT/scripts/quantum_ci_matrix.sh"
 echo "OK quantum_planetary_smoke"

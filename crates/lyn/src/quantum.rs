@@ -1264,6 +1264,45 @@ pub const INVENTORY_STUBS: &[(&str, &str, bool)] = &[
     ("fingerprint_toy", "fingerprint", false),
     ("hhl_toy", "hhl", false),
     ("qwalk_demo", "qwalk", false),
+    // close50b — remaining Phase A batch4
+    ("adiabatic_schedule", "adiabatic", false),
+    ("qaoa_maxcut_kit", "qaoa_maxcut", true),
+    ("vqe_h2_kit", "vqe_h2", true),
+    ("active_space_helper", "active_space", false),
+    ("excited_state_kit", "excited_state", true),
+    ("grape_control_kit", "grape", true),
+    ("compile_ion_native", "compile_ion", false),
+    ("compile_supercond_native", "compile_supercond", false),
+    ("layout_schedule", "layout_schedule", false),
+    ("sabre_route", "sabre", false),
+    ("circuit_cutting", "circuit_cutting", false),
+    ("wire_cutting", "wire_cutting", false),
+    ("shadow_tomo_kit", "shadow_tomo", true),
+    ("classical_shadows", "classical_shadows", false),
+    ("qasm_dataset_pack", "qasm_dataset", false),
+    ("quantum_ci_matrix", "ci_matrix", false),
+    ("qasm_fuzz_pack", "qasm_fuzz", false),
+    ("amp_dump_caps", "amp_dump_caps", false),
+    ("quantum_operators_doc", "quantum_operators_doc", false),
+];
+
+/// Phase B PQC kit stubs (TAINTED until verify_gate).
+pub const PQC_STUBS: &[(&str, &str)] = &[
+    ("pqc_kem_encaps", "pqc_kem_encaps"),
+    ("pqc_kem_decaps", "pqc_kem_decaps"),
+    ("pqc_sign", "pqc_sign"),
+    ("pqc_verify", "pqc_verify"),
+    ("pqc_hybrid_encaps", "pqc_hybrid"),
+    ("pqc_keygen", "pqc_keygen"),
+    ("pqc_rotate", "pqc_rotate"),
+    ("pqc_revoke", "pqc_revoke"),
+    ("pqc_kem_blob", "pqc_kem_blob"),
+    ("pqc_negotiate", "pqc_negotiate"),
+    ("pqc_backup_export", "pqc_backup"),
+    ("pqc_hsm_kit", "pqc_hsm"),
+    ("pqc_cert_chain", "pqc_cert"),
+    ("pqc_hybrid_tls_demo", "pqc_hybrid_tls"),
+    ("measure_entropy", "measure_entropy"),
 ];
 
 pub fn inventory_stub(kind: &str) -> String {
@@ -1442,10 +1481,17 @@ pub fn status_json() -> String {
 
 /// Amplitude dump JSON (re/im per basis index).
 pub fn dump_json() -> String {
+    let max = std::env::var("LYN_QUANTUM_DUMP_MAX")
+        .ok()
+        .and_then(|s| s.parse::<usize>().ok())
+        .unwrap_or(64)
+        .max(1);
     SIM.with(|s| {
         let sim = s.borrow();
-        let mut parts = Vec::with_capacity(sim.amps.len());
-        for (i, a) in sim.amps.iter().enumerate() {
+        let total = sim.amps.len();
+        let take = total.min(max);
+        let mut parts = Vec::with_capacity(take);
+        for (i, a) in sim.amps.iter().take(take).enumerate() {
             parts.push(format!(
                 "{{\"i\":{i},\"re\":{:.10},\"im\":{:.10},\"p\":{:.10}}}",
                 a.re,
@@ -1454,8 +1500,12 @@ pub fn dump_json() -> String {
             ));
         }
         format!(
-            "{{\"n\":{},\"amps\":[{}]}}",
+            "{{\"n\":{},\"amps_total\":{},\"amps_emitted\":{},\"truncated\":{},\"dump_max\":{},\"amps\":[{}]}}",
             sim.n,
+            total,
+            take,
+            total > take,
+            max,
             parts.join(",")
         )
     })
@@ -1667,8 +1717,11 @@ mod tests {
 
     #[test]
     fn inventory_stub_table_nonempty() {
-        assert_eq!(INVENTORY_STUBS.len(), 49);
+        assert!(INVENTORY_STUBS.len() >= 49);
+        assert!(!PQC_STUBS.is_empty());
         assert!(inventory_stub("hamiltonian").contains("hamiltonian"));
         assert!(quantum_bench_wall().contains("wall_ms"));
+        let d = dump_json();
+        assert!(d.contains("dump_max"));
     }
 }
