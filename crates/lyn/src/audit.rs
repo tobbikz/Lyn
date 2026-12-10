@@ -107,6 +107,12 @@ fn append_line(e: &Entry) -> Result<()> {
 pub fn reset() {
     if let Ok(mut s) = locked() {
         s.entries.clear();
+        // #35: the in-memory tail cache must not outlive the run either —
+        // a later run in the SAME process (e.g. `--parity` vm/native after
+        // eval) would otherwise chain from the previous run's tail even
+        // when the durable file was rotated. `append` re-reads the file
+        // tail on demand, so cross-process continuation is unaffected.
+        s.file_tail = None;
     }
 }
 

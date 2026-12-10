@@ -176,11 +176,15 @@ struct HostIds {
     box_int: FuncId,
     box_bool: FuncId,
     box_str: FuncId,
+    cstr_trust: FuncId,
     box_unit: FuncId,
     unbox_int: FuncId,
     int_div: FuncId,
     unbox_bool: FuncId,
     str_ptr: FuncId,
+    str_len: FuncId,
+    str_concat: FuncId,
+    str_slice: FuncId,
     list_new: FuncId,
     list_push: FuncId,
     list_len: FuncId,
@@ -264,6 +268,20 @@ fn import_binary(module: &mut ObjectModule, name: &str, ptr_ty: types::Type) -> 
         })
 }
 
+/// #38 — three-pointer-arg import (e.g. `lyn_str_slice(Str, Int, Int)`).
+fn import_ternary(module: &mut ObjectModule, name: &str, ptr_ty: types::Type) -> Result<FuncId> {
+    let mut sig = module.make_signature();
+    sig.params.push(AbiParam::new(ptr_ty));
+    sig.params.push(AbiParam::new(ptr_ty));
+    sig.params.push(AbiParam::new(ptr_ty));
+    sig.returns.push(AbiParam::new(ptr_ty));
+    module
+        .declare_function(name, Linkage::Import, &sig)
+        .map_err(|e| Error::Compile {
+            message: e.to_string(),
+        })
+}
+
 
 impl AotEngine {
     fn new() -> Result<Self> {
@@ -297,6 +315,7 @@ impl AotEngine {
         let box_int = import_unary(&mut module, "lyn_box_int", ptr_ty, true)?;
         let box_bool = import_unary(&mut module, "lyn_box_bool", ptr_ty, true)?;
         let box_str = import_unary(&mut module, "lyn_box_str", ptr_ty, true)?;
+        let cstr_trust = import_unary(&mut module, "lyn_cstr_trust", ptr_ty, true)?;
         let unbox_int = import_unary(&mut module, "lyn_unbox_int", ptr_ty, true)?;
         let int_div = import_binary(&mut module, "lyn_int_div", ptr_ty)?;
         let unbox_bool = import_unary(&mut module, "lyn_unbox_bool", ptr_ty, true)?;
@@ -304,6 +323,11 @@ impl AotEngine {
         let list_len = import_unary(&mut module, "lyn_list_len", ptr_ty, true)?;
         let record_new = import_unary(&mut module, "lyn_record_new", ptr_ty, true)?;
         let str_int = import_unary(&mut module, "lyn_str_int", ptr_ty, true)?;
+        // #38 — core Str builtins (host ABI already implements them; native
+        // path uses the same functions).
+        let str_len = import_unary(&mut module, "lyn_str_len", ptr_ty, true)?;
+        let str_concat = import_binary(&mut module, "lyn_str_concat", ptr_ty)?;
+        let str_slice = import_ternary(&mut module, "lyn_str_slice", ptr_ty)?;
         let task_spawn_sleep = import_unary(&mut module, "lyn_task_spawn_sleep", ptr_ty, true)?;
         let task_wrap = import_unary(&mut module, "lyn_task_wrap", ptr_ty, true)?;
         let task_await = import_unary(&mut module, "lyn_task_await", ptr_ty, true)?;
@@ -352,6 +376,7 @@ impl AotEngine {
                 box_int,
                 box_bool,
                 box_str,
+                cstr_trust,
                 box_unit,
                 unbox_int,
                 int_div,
@@ -367,6 +392,9 @@ impl AotEngine {
                 record_name,
                 eq,
                 str_int,
+                str_len,
+                str_concat,
+                str_slice,
                 task_spawn_sleep,
                 task_wrap,
                 task_await,
@@ -783,7 +811,11 @@ impl<'a> FuncTx<'a> {
             message: format!("missing string data for {s:?}"),
         })?;
         let gv = self.module.declare_data_in_func(id, self.builder.func);
-        Ok(self.builder.ins().symbol_value(self.ptr_ty, gv))
+        let p = self.builder.ins().symbol_value(self.ptr_ty, gv);
+        // #37: `.rodata` literals are static but absent from the host intern
+        // arena — register the pointer (idempotent) so host cstr provenance
+        // guards (`box_str`/`record_*`) accept it.
+        Ok(self.call(self.host.cstr_trust, &[p]))
     }
 
     fn compile_fn_body(&mut self, body: &[Stmt]) -> Result<cranelift::prelude::Value> {
@@ -1217,6 +1249,15 @@ impl<'a> FuncTx<'a> {
                     "get" => Ok(self.call(self.host.list_get, &[arg_vs[0], arg_vs[1]])),
                     "push" => Ok(self.call(self.host.list_push, &[arg_vs[0], arg_vs[1]])),
                     "str_int" => Ok(self.call(self.host.str_int, &[arg_vs[0]])),
+                    // #38 — core Str builtins (same host ABI as native).
+                    "str_len" => Ok(self.call(self.host.str_len, &[arg_vs[0]])),
+                    "str_concat" => {
+                        Ok(self.call(self.host.str_concat, &[arg_vs[0], arg_vs[1]]))
+                    }
+                    "str_slice" => Ok(self.call(
+                        self.host.str_slice,
+                        &[arg_vs[0], arg_vs[1], arg_vs[2]],
+                    )),
                     "qalloc" => Ok(self.call(self.host.qalloc, &[])),
                     "h" => Ok(self.call(self.host.q_h, &[arg_vs[0]])),
                     "x" => Ok(self.call(self.host.q_x, &[arg_vs[0]])),
@@ -1225,10 +1266,22 @@ impl<'a> FuncTx<'a> {
                     "write_file" => Ok(self.call(self.host.write_file, &[arg_vs[0], arg_vs[1]])),
                     "http_get" => Ok(self.call(self.host.http_get, &[arg_vs[0]])),
                     _ => {
-                        let id = *self.fn_ids.get(callee).ok_or_else(|| Error::Compile {
+                        if let Some(id) = self.fn_ids.get(callee) {
+                            let id = *id;
+                            return Ok(self.call(id, &arg_vs));
+                        }
+                        // #38: a *known* builtin the AOT backend lacks gets an
+                        // honest E400 with the workaround, not "undefined function".
+                        if crate::stdlib::builtins().iter().any(|b| b.name == callee) {
+                            return Err(Error::Compile {
+                                message: format!(
+                                    "`{callee}` is not supported by the AOT backend (supported: print, assert, str_int, str_len, str_concat, str_slice, len, get, push, qalloc/h/x/measure, read_file, write_file, http_get, spawn/task_await, web-UI kit) — use --run/--vm/--native"
+                                ),
+                            });
+                        }
+                        Err(Error::Compile {
                             message: format!("undefined function `{callee}`"),
-                        })?;
-                        Ok(self.call(id, &arg_vs))
+                        })
                     }
                 }
             }

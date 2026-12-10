@@ -1059,6 +1059,26 @@ impl<'a> FuncTx<'a> {
         Ok(())
     }
 
+    /// #35 — eval_block's tail-value rule for native codegen: a block's value
+    /// is its last statement's value (`Flow::Value(Unit)` when empty). Used
+    /// when an `if`/`match` tail must propagate its branch value as the
+    /// function result instead of dropping it (`unit()` miscompile).
+    fn compile_block_value(
+        &mut self,
+        body: &[Stmt],
+        keep_value: bool,
+    ) -> Result<cranelift::prelude::Value> {
+        if !keep_value {
+            self.compile_block(body)?;
+            return Ok(self.unit());
+        }
+        let mut last = self.unit();
+        for (i, stmt) in body.iter().enumerate() {
+            last = self.compile_stmt(stmt, i + 1 == body.len())?;
+        }
+        Ok(last)
+    }
+
     fn compile_stmt(
         &mut self,
         stmt: &Stmt,
@@ -1083,18 +1103,36 @@ impl<'a> FuncTx<'a> {
                 let then_b = self.builder.create_block();
                 let else_b = self.builder.create_block();
                 let merge = self.builder.create_block();
+                // #35: tail-value dense-if — merge the branch values through an
+                // SSA variable (cranelift inserts the block-edge moves) so a
+                // function whose body ends in `?c{a}:{b}` returns the branch
+                // value instead of Unit. Mirrors eval's eval_block rule.
+                let merge_var = if keep_value {
+                    Some(self.builder.declare_var(self.ptr_ty))
+                } else {
+                    None
+                };
                 self.builder.ins().brif(b, then_b, &[], else_b, &[]);
                 self.builder.switch_to_block(then_b);
                 self.builder.seal_block(then_b);
-                self.compile_block(then_body)?;
+                let tv = self.compile_block_value(then_body, keep_value)?;
+                if let Some(v) = merge_var {
+                    self.builder.def_var(v, tv);
+                }
                 self.builder.ins().jump(merge, &[]);
                 self.builder.switch_to_block(else_b);
                 self.builder.seal_block(else_b);
-                self.compile_block(else_body)?;
+                let ev = self.compile_block_value(else_body, keep_value)?;
+                if let Some(v) = merge_var {
+                    self.builder.def_var(v, ev);
+                }
                 self.builder.ins().jump(merge, &[]);
                 self.builder.switch_to_block(merge);
                 self.builder.seal_block(merge);
-                Ok(self.unit())
+                Ok(match merge_var {
+                    Some(v) => self.builder.use_var(v),
+                    None => self.unit(),
+                })
             }
             Stmt::While { cond, body } => {
                 let header = self.builder.create_block();
@@ -1117,23 +1155,42 @@ impl<'a> FuncTx<'a> {
             Stmt::Match { scrutinee, arms } => {
                 let scrut = self.compile_cl_expr(scrutinee)?;
                 let merge = self.builder.create_block();
+                // #35: tail-value match — same SSA-variable merge as `Stmt::If`
+                // (branch values propagate as the function result).
+                let merge_var = if keep_value {
+                    Some(self.builder.declare_var(self.ptr_ty))
+                } else {
+                    None
+                };
                 for (i, arm) in arms.iter().enumerate() {
                     let body_b = self.builder.create_block();
                     let next_b = self.builder.create_block();
                     self.branch_pattern(&arm.pattern, scrut, body_b, next_b)?;
                     self.builder.switch_to_block(body_b);
                     self.builder.seal_block(body_b);
-                    self.compile_block(&arm.body)?;
+                    let av = self.compile_block_value(&arm.body, keep_value)?;
+                    if let Some(v) = merge_var {
+                        self.builder.def_var(v, av);
+                    }
                     self.builder.ins().jump(merge, &[]);
                     self.builder.switch_to_block(next_b);
                     self.builder.seal_block(next_b);
                     if i + 1 == arms.len() {
+                        // No-arm-matched fallthrough reaches merge: def Unit so
+                        // every incoming edge defines the var (eval: Unit too).
+                        if let Some(v) = merge_var {
+                            let u = self.unit();
+                            self.builder.def_var(v, u);
+                        }
                         self.builder.ins().jump(merge, &[]);
                     }
                 }
                 self.builder.switch_to_block(merge);
                 self.builder.seal_block(merge);
-                Ok(self.unit())
+                Ok(match merge_var {
+                    Some(v) => self.builder.use_var(v),
+                    None => self.unit(),
+                })
             }
             Stmt::For { .. } | Stmt::Return { .. } => Err(Error::Compile {
                 message: "for/return require wave1 eval bridge".into(),
