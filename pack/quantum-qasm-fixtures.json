@@ -1,0 +1,9 @@
+{
+  "lyn_quantum_qasm_fixtures": 1,
+  "note": "OpenQASM fixture pack for corpus/CI — educational",
+  "circuits": [
+    {"id": "h0", "qasm": "OPENQASM 2.0;\nqreg q[1];\nh q[0];\n"},
+    {"id": "bell", "qasm": "OPENQASM 2.0;\nqreg q[2];\nh q[0];\ncx q[0],q[1];\n"},
+    {"id": "x0", "qasm": "OPENQASM 2.0;\nqreg q[1];\nx q[0];\n"}
+  ]
+}

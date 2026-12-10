@@ -913,6 +913,30 @@ smoke = []
 note = "inventory stub table + empty list assign #27"
 
 [[live]]
+id = "F-QU-10"
+paths = [
+  "corpus/quantum_close50b.lyn",
+  "corpus/pqc_roundtrip.lyn",
+  "docs/QUANTUM_OPERATORS.md",
+  "docs/SECURITY_QUANTUM.md",
+  "pack/quantum-qasm-fixtures.json",
+  "scripts/quantum_ci_matrix.sh",
+]
+smoke = []
+note = "A remainder + PQC crypto effect stubs"
+
+[[live]]
+id = "F-TR-PQC-01"
+paths = [
+  "crates/lyn/src/ast.rs",
+  "crates/lyn/src/quantum_kits.rs",
+  "corpus/pqc_roundtrip.lyn",
+  "docs/SECURITY_QUANTUM.md",
+]
+smoke = []
+note = "effect crypto + pqc_* TAINTED stubs"
+
+[[live]]
 id = "F-PL-31"
 paths = ["scripts/fleet_tls_smoke.sh", "docs/FLEET_MULTIHOST.md"]
 smoke = []
