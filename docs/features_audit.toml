@@ -1041,6 +1041,24 @@ id = "F-LANG-03"
 note = "Post-0.3 themes (wire/trust/QPU/perf) — see docs/NEXT_LANGUAGE.md"
 
 [[live]]
+id = "F-PUB-01"
+paths = [
+  "docs/SHOW.md",
+  "README.md",
+  "scripts/show_30s.sh",
+  "scripts/agent_throughput_bench.sh",
+  "scripts/wire_turn.sh",
+  "scripts/install_version_smoke.sh",
+  "crates/lync/src/main.rs",
+]
+smoke = [
+  "scripts/show_30s.sh",
+  "scripts/install_version_smoke.sh",
+  "scripts/agent_throughput_bench.sh",
+]
+note = "public anti-flank: ratio<0.5 KPI, 30s E301/TAINTED/E540, --version sync"
+
+[[live]]
 id = "F-PL-31"
 paths = ["scripts/fleet_tls_smoke.sh", "docs/FLEET_MULTIHOST.md"]
 smoke = []

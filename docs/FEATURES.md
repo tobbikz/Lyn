@@ -149,6 +149,7 @@ Bar honesty: [PREFER_LYN.md](PREFER_LYN.md). Rust stays sealed as `lync`/runtime
 | **F-LANG-01** | AOT ↔ native backend honesty (recursion AOT parity) | `live` | Tail-value dense-if in AOT · `corpus/native_rec.lyn` · `scripts/aot_native_rec_smoke.sh` · `aot_hot` |
 | **F-LANG-02** | E400 AOT diagnose hints for agents | `live` | Compile gaps → actionable `hint` · [ERRORS.md](ERRORS.md) · `aot_hot::f_lang_02_*` |
 | **F-LANG-03** | Language themes post-0.3 (wire / trust / QPU / perf) | `planned` | Pointer table in [NEXT_LANGUAGE.md](NEXT_LANGUAGE.md) — pick one WIP after tag |
+| **F-PUB-01** | Public show anti-flank pack (KPI / 30s demo / install version) | `live` | [SHOW.md](SHOW.md) · `scripts/show_30s.sh` · `scripts/agent_throughput_bench.sh` · `lyn --version` |
 | **F-PL-31** | TLS multi-host Lyn peer smoke | `live` | `scripts/fleet_tls_smoke.sh` · [FLEET_MULTIHOST.md](FLEET_MULTIHOST.md) |
 | **F-PL-32** | Wire turn metrics JSON | `live` | `scripts/wire_metrics_smoke.sh` · `pack/wire-metrics.json` |
 | **F-PL-33** | Org Lyn-first template (H12 scaffold) | `live` | `pack/org-lyn-first/` · [PLANETARY.md](PLANETARY.md) |
