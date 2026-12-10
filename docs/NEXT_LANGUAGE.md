@@ -6,6 +6,7 @@ Inventory/domain filing is **closed** (board empty; F-DOM-01 live). North-star p
 |---------|---------|
 | **`v0.2.0`** | Language-era packaging + honest README matrix |
 | **`v0.3.0`** | First language verticals closed: **F-LANG-01** + **F-LANG-02** |
+| **`v1.0.0`** | Substrate release — language + law + run + wire + kits; vision H9–H12 still open |
 
 ## Still true (Brain / ADR)
 

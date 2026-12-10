@@ -1,6 +1,6 @@
 [package]
 name = "lyn-tui"
-version = "0.3.0"
+version = "1.0.0"
 edition = "2024"
 license = "MIT"
 description = "Lyn terminal UI library (buffer, scene, themes, widgets)"
