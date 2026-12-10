@@ -8,4 +8,8 @@
 - Silent live order routing from stubs
 - Custody / settlement finality claims
 
+Account ids use SECRET-class labels (`account_secret_label`). Settlement/confirmations ride the audit chain (`settlement_audit`). Risk breach → `finance_kill_switch` / `degrade_route` deepen.
+
+**No unlicensed brokerage claim.**
+
 See F-FIN-01 · effect `finance`.
