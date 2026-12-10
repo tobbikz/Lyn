@@ -28,6 +28,15 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
 
+    // Public install flank — print workspace package version (matches Cargo.toml / tags).
+    if matches!(
+        args.first().map(String::as_str),
+        Some("-V" | "--version" | "version")
+    ) {
+        println!("lyn {}", env!("CARGO_PKG_VERSION"));
+        return ExitCode::SUCCESS;
+    }
+
     if args.first().map(String::as_str) == Some("--lsp") {
         return match lyn::lsp::run_stdio() {
             Ok(()) => ExitCode::SUCCESS,
@@ -1915,6 +1924,7 @@ fn usage() {
     eprintln!();
     eprintln!("  {bin} make                     # build toolchain (animated)");
     eprintln!("  {bin} make install             # install → ~/.local/bin/lyn");
+    eprintln!("  {bin} --version                # package version (install sync check)");
     eprintln!("  {bin} pkg add pip:NAME|npm:NAME");
     eprintln!("  {bin} <file.lyn>               # run (default)");
     eprintln!("  {bin} --check <file.lyn>       # typecheck");
