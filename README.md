@@ -1,7 +1,11 @@
 # Lyn
 
-**EVERYTHING RUNS WITH LYN** — the shared physics underneath: wire, effects, certainty, memory, compute, and execution.  
-Like TCP: the stack runs *on* it. Humans, agents, fleets, and apps author the **same object** (`lyn_ir` + INTENT). Python / C++ / SQL / Markdown are not the protocol — foreign ISAs behind customs, or rejected as wire.
+# EVERYTHING RUNS WITH LYN
+
+Stop bolting certainty onto prompts. Stop trusting foreign code because the README said so. Stop speaking five languages and hoping the agents agree.
+
+**Lyn is the layer underneath** — one shared physics for programs, peers, fleets, and hosts: wire · effects · certainty · memory · compute · execution.  
+You don’t re-choose it every morning. The stack runs *on* it. Humans and machines sign the **same object** (`lyn_ir` + INTENT). Python / C++ / SQL stay power behind customs. Markdown is not wire.
 
 ```lyn
 m/hello
@@ -12,15 +16,14 @@ f/main()>U/io{print(greet("lyn"))}
 ```bash
 curl -fsSL https://raw.githubusercontent.com/tobbikz/lyn/main/scripts/install.sh | bash
 export PATH="$HOME/.local/bin:$PATH"
-# clone for examples, then:
-lyn --version && lyn examples/hello.lyn && ./scripts/show_30s.sh
+lyn --version && lyn examples/hello.lyn && ./scripts/show_30s.sh   # needs a clone for examples/
 ```
 
 ---
 
 ## Why Lyn
 
-Lyn is the **substrate**, not a single-purpose AI tool. One language + runtime for programs, peers, and hosts — with evidence in [FEATURES.md](docs/FEATURES.md).
+One substrate for the whole stack — not a niche AI gadget. Evidence: [FEATURES.md](docs/FEATURES.md).
 
 | Surface | What Lyn is |
 |---------|-------------|
@@ -33,31 +36,34 @@ Lyn is the **substrate**, not a single-purpose AI tool. One language + runtime f
 | **Trust** | sign / reputation / constitution seal / audit hash-chain · TAINTED → `verify_gate` |
 | **Compute** | Tensors + autodiff (CPU sim) · device probes · Vulkan path · streams · neuro-sym |
 | **Systems** | TUI · net/fs · SQL/Postgres · frameworks (e.g. Airflow) · Wasm/FFI caps |
-| **Domains** | Quantum sim + kit doors · bio/medic/climate/robotics/finance/law stubs (customs, not hype titles) |
-
-Apps like [Zap](https://github.com/tobbikz/Zap) **dogfood** the law; they do not define it (ADR 0004). Product logic stays `.lyn` (**F-PL-00**).
+| **Domains** | Quantum sim + kit doors · bio/medic/climate/robotics/finance/law (customs, not hype titles) |
 
 ---
 
 ## Lifecycle
 
+How the world moves through Lyn — write once, check as law, then run, speak, or reach out:
+
 ```mermaid
-flowchart LR
-  A[Intent / human / peer] --> B[Lyn source ↔ lyn_ir]
-  B --> C[check · effects · contracts]
-  C --> D{run}
-  D --> E[eval]
-  D --> F[VM]
-  D --> G[native / AOT]
-  C --> H[harness wire]
-  H -->|prose| X[E540 reject]
-  H -->|INTENT| I[fleet / peer]
-  C --> J[HostCall kits]
-  J --> K[TAINTED]
-  K --> L[verify_gate]
+flowchart TB
+  W[World: human · agent · fleet · app] --> S[Lyn source ↔ lyn_ir]
+  S --> L[Law: check · effects · contracts · epistemic]
+  L --> R{Execute}
+  R --> E[eval]
+  R --> V[VM]
+  R --> N[native / AOT]
+  L --> H{Wire}
+  H -->|prose| X[E540 — not protocol]
+  H -->|INTENT / lyn_ir| F[Peers · fleets]
+  L --> K[Kits: py · js · c · sql · browser · …]
+  K --> T[TAINTED]
+  T --> G[verify_gate → admit]
+  E & V & N --> O[Result · diagnose E### · patch · loop]
+  F --> O
+  G --> O
 ```
 
-Author → check → run / wire / kits. Diagnose **E###** → patch IR/source → re-run. Same loop for humans and machines ([ai-first.md](docs/ai-first.md) is the authoring bar, not the ceiling — [VISION.md](docs/VISION.md)).
+Same physics whether you’re shipping a TUI, a fleet hop, or a foreign call. Patch with **E###** + IR — not another essay in chat ([VISION.md](docs/VISION.md)).
 
 ---
 
@@ -73,8 +79,8 @@ flowchart TB
   subgraph kits [Host kits — customs]
     PY[py / js / c / sql / browser / net / fs / tui / …]
   end
-  subgraph apps [Apps in .lyn]
-    ZAP[Zap · arcade · corpus · your fleet]
+  subgraph apps [Anything in .lyn]
+    APP[products · fleets · corpus · your stack]
   end
   product --> kits
   product --> apps
@@ -85,7 +91,7 @@ flowchart TB
 |-------|------|
 | **Kernel** | Grammar, IR, check, runtimes, diagnose |
 | **Kits** | Foreign power behind HostCall |
-| **Apps** | Product orchestration in `.lyn` |
+| **Apps** | Whatever you build in `.lyn` |
 
 ---
 
