@@ -12,7 +12,7 @@ Agents must prefer `--diagnose` / `--agent`. Codes are stable; hints are actiona
 | **E303** | Undefined name / assign to undefined | bind `n:=` / param / field in scope |
 | **E304** | Task / await misuse | `spawn` then `~` / `await` |
 | **E305** | Type var / param | generics |
-| **E400** | Compile / lower | bytecode / native bridge |
+| **E400** | Compile / lower (incl. AOT gaps) | actionable hint: use `--run`/`--vm`/`--native` or drop construct — [CODEGEN.md](CODEGEN.md) · F-LANG-02 |
 | **E500** | Runtime | general |
 | **E501** | Task runtime | async host / task errors |
 | **E502** | Shared heap / Send | raw handle used on another OS thread — TLS only; pass owned Values via await/channels |

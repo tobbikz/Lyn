@@ -1,6 +1,6 @@
 # Lyn
 
-**v0.2.0 — language era.** Inventory/domain filing is closed; next work is language/runtime verticals ([NEXT_LANGUAGE.md](docs/NEXT_LANGUAGE.md)).
+**v0.3.0 — language verticals.** Inventory closed; **F-LANG-01/02** live (AOT recursion parity + E400 diagnose hints). Next themes: wire / trust / QPU / perf ([NEXT_LANGUAGE.md](docs/NEXT_LANGUAGE.md)).
 
 **AI-first language + runtime** — one authoring dialect any model can write, check, wire, and run. Foreign power (Python, JS, C, SQL, frameworks, …) enters through **customs**, not as the protocol.
 
@@ -127,16 +127,16 @@ Foreign results are **TAINTED** until an explicit Lyn `verify_gate` / boundary a
 
 ---
 
-## Execution & parity (honest matrix — v0.2.0)
+## Execution & parity (honest matrix — v0.3.0)
 
 | Path | Role | Honesty (measured) |
 |------|------|--------------------|
 | **eval** | Reference interpreter | Full language + kits surface |
 | **VM** | Bytecode (`--vm`, `--disasm`) | Core compute OK; re-verify contracts/`@pre` before claiming full parity |
 | **native** | Cranelift JIT (`--native`) | Self-recursion + Str path fixed (#35/#38); `lyn test … --parity` diffs **eval ≡ vm ≡ native**. Remaining gaps **skip** or bridge with #40 stderr notice — not false greens |
-| **AOT** | `--emit-obj` / `--emit-asm` / `--build <out> <file>` | Narrow surface: Int/`print`/Str concat·len·slice/records lower; unsupported builtins → honest `E400`; `for`/`return` → fail-closed. **Recursion AOT may build then crash** — tracked as **F-LANG-01** (do not market AOT≡native) |
+| **AOT** | `--emit-obj` / `--emit-asm` / `--build <out> <file>` | Narrow surface: Int/`print`/Str/records + **self-recursion dense-if** (F-LANG-01). Unsupported builtins / `for`/`return` → honest **E400** + hint (F-LANG-02). Not full-language AOT |
 
-Core bar for agents: **eval ≡ vm ≡ native** on corpus via `lyn test … --parity`. AOT is a **preview** lower; see [CODEGEN.md](docs/CODEGEN.md). Next vertical: [NEXT_LANGUAGE.md](docs/NEXT_LANGUAGE.md). Perf work is measured (F-TL-16…19) — not ideology.
+Core bar for agents: **eval ≡ vm ≡ native** on corpus via `lyn test … --parity`. AOT is a **narrow** lower; see [CODEGEN.md](docs/CODEGEN.md). Post-0.3 themes: [NEXT_LANGUAGE.md](docs/NEXT_LANGUAGE.md). Perf work is measured (F-TL-16…19) — not ideology.
 
 Standards surface: [MEMORY_MODEL.md](docs/MEMORY_MODEL.md) · [ABI.md](docs/ABI.md) · [UB.md](docs/UB.md) · [ERRORS.md](docs/ERRORS.md) (`E###` + hints, machine-parseable).
 
