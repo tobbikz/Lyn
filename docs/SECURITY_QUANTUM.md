@@ -29,6 +29,11 @@ Shipped as HostCall stubs under effect `crypto`: `pqc_kem_encaps`/`decaps`, `pqc
 
 - `measure_entropy` is **TAINTED** educational entropy — not a CSPRNG.
 - Non-goals: power/EM constant-time measure RNG; HSM product path (kit door only); timing-safe gate schedules as security boundary.
+- Threat model: treat measure RNG as **adversary-observable** in shared hosts; do not seed long-term keys from it.
+
+## PQC tooling deepen (#374–#376)
+
+- `pqc_age_kit` / `pqc_key_ceremony` / `pqc_crypto_bom` are TAINTED doors (age/minisign-shaped tooling, ceremony runbook metadata, crypto BOM listing) — not audited releases.
 
 ## Harvest-now decrypt-later (#277)
 

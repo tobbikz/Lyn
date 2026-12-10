@@ -976,9 +976,21 @@ note = "effect robotics stubs + estop"
 
 [[live]]
 id = "F-FIN-01"
-paths = ["crates/lyn/src/domain_kits.rs", "docs/SECURITY_FINANCE.md", "corpus/domains_close50d.lyn"]
+paths = ["crates/lyn/src/domain_kits.rs", "docs/SECURITY_FINANCE.md", "corpus/domains_close50d.lyn", "corpus/finance_paper_smoke.lyn"]
 smoke = []
 note = "effect finance paper-first stubs"
+
+[[live]]
+id = "F-LAW-01"
+paths = ["crates/lyn/src/domain_kits.rs", "docs/SECURITY_LAW.md", "corpus/law_domain_smoke.lyn"]
+smoke = []
+note = "effect law stubs — not legal advice"
+
+[[live]]
+id = "F-QU-11"
+paths = ["docs/QUANTUM_LATER.md", "docs/QUANTUM_FEATURES_MAP.md", "corpus/quantum_later_smoke.lyn", "crates/lyn/src/quantum.rs"]
+smoke = []
+note = "later/non-goal stubs + inventory freeze map"
 
 [[live]]
 id = "F-PL-31"
