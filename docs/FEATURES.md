@@ -148,7 +148,8 @@ Bar honesty: [PREFER_LYN.md](PREFER_LYN.md). Rust stays sealed as `lync`/runtime
 | **F-LANG-00** | v0.2.0 language-era release honesty (README matrix + next ACs) | `live` | [README](../README.md) · [NEXT_LANGUAGE.md](NEXT_LANGUAGE.md) · [CODEGEN.md](CODEGEN.md) · tag `v0.2.0` |
 | **F-LANG-01** | AOT ↔ native backend honesty (recursion AOT parity) | `live` | Tail-value dense-if in AOT · `corpus/native_rec.lyn` · `scripts/aot_native_rec_smoke.sh` · `aot_hot` |
 | **F-LANG-02** | E400 AOT diagnose hints for agents | `live` | Compile gaps → actionable `hint` · [ERRORS.md](ERRORS.md) · `aot_hot::f_lang_02_*` |
-| **F-LANG-03** | Language themes post-0.3 (wire / trust / QPU / perf) | `planned` | Pointer table in [NEXT_LANGUAGE.md](NEXT_LANGUAGE.md) — pick one WIP after tag |
+| **F-LANG-03** | Dense author-surface KPI (bytes + token proxy vs verbose) | `live` | Same program twins · `scripts/dense_token_kpi.sh` · ratio &lt; 0.75 · [DENSE_SYNTAX.md](DENSE_SYNTAX.md) |
+| **F-LANG-04** | Post-1.0 themes (wire / trust / QPU / perf deepen) | `planned` | [NEXT_LANGUAGE.md](NEXT_LANGUAGE.md) — WIP=1 after F-LANG-03 |
 | **F-PUB-01** | Public show anti-flank pack (KPI / 30s demo / install version) | `live` | [SHOW.md](SHOW.md) · `scripts/show_30s.sh` · `scripts/agent_throughput_bench.sh` · `lyn --version` |
 | **F-PL-31** | TLS multi-host Lyn peer smoke | `live` | `scripts/fleet_tls_smoke.sh` · [FLEET_MULTIHOST.md](FLEET_MULTIHOST.md) |
 | **F-PL-32** | Wire turn metrics JSON | `live` | `scripts/wire_metrics_smoke.sh` · `pack/wire-metrics.json` |
