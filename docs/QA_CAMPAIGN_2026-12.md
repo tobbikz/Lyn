@@ -1,7 +1,7 @@
 # Lyn QA campaign — 2026-12 (OpenCode + Cursor closeout)
 
-**Purpose:** single briefing for the next README rewrite, release tag, and the quantum push.  
-**Status:** QA campaign **closed for analysis** (findings filed). Fixes are **not** all closed — see issue board `#23`–`#47`.  
+**Purpose:** historical briefing that drove the README/backend honesty work and inventory push.  
+**Status:** Campaign **superseded for tagging** by **`v0.2.0` language era** ([NEXT_LANGUAGE.md](NEXT_LANGUAGE.md) · README matrix). P0 backend issues `#35`/`#37`/`#38`/`#40`/`#47` are **closed**; domain inventory board emptied. Residual AOT recursion honesty → **F-LANG-01**.  
 **Sources:** OpenCode session `ses_da7663e6fffeebGFL8hzi3PVb7` (“Lyn QA”) + Cursor follow-on rounds (corpus/backends/capability).
 
 ---

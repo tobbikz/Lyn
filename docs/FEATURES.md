@@ -145,6 +145,9 @@ Bar honesty: [PREFER_LYN.md](PREFER_LYN.md). Rust stays sealed as `lync`/runtime
 | **F-LAW-01** | Law domain kits under effect `law` | `live` | statute/clause doors · [SECURITY_LAW.md](SECURITY_LAW.md) · not legal advice |
 | **F-QU-11** | Later/non-goal stubs + inventory freeze | `live` | [QUANTUM_LATER.md](QUANTUM_LATER.md) · [QUANTUM_FEATURES_MAP.md](QUANTUM_FEATURES_MAP.md) |
 | **F-DOM-01** | Future domain backlog doors + next-language pointer | `live` | [FUTURE_DOMAINS.md](FUTURE_DOMAINS.md) · [NEXT_LANGUAGE.md](NEXT_LANGUAGE.md) |
+| **F-LANG-00** | v0.2.0 language-era release honesty (README matrix + next ACs) | `live` | [README](../README.md) · [NEXT_LANGUAGE.md](NEXT_LANGUAGE.md) · [CODEGEN.md](CODEGEN.md) · tag `v0.2.0` |
+| **F-LANG-01** | AOT ↔ native backend honesty (first language vertical) | `planned` | Named AC in [NEXT_LANGUAGE.md](NEXT_LANGUAGE.md) — recursion AOT fail-closed or parity; no silent SIGSEGV |
+| **F-LANG-02** | Ergonomics / diagnostics deepen | `planned` | After F-LANG-01; draft AC in [NEXT_LANGUAGE.md](NEXT_LANGUAGE.md) |
 | **F-PL-31** | TLS multi-host Lyn peer smoke | `live` | `scripts/fleet_tls_smoke.sh` · [FLEET_MULTIHOST.md](FLEET_MULTIHOST.md) |
 | **F-PL-32** | Wire turn metrics JSON | `live` | `scripts/wire_metrics_smoke.sh` · `pack/wire-metrics.json` |
 | **F-PL-33** | Org Lyn-first template (H12 scaffold) | `live` | `pack/org-lyn-first/` · [PLANETARY.md](PLANETARY.md) |
