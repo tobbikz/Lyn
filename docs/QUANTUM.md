@@ -34,6 +34,8 @@ Compile hints: `quantum_schedule` · `quantum_commute_optimize` · `quantum_basi
 
 Batch3b sketches: `quantum_network_stub` · `photonic_kit` / `annealer_kit` (TAINTED) · `quantum_pulse` · `quantum_zne` / `quantum_pec` / `quantum_dd` · `quantum_volume` / `quantum_rb` · `process_tomography_stub`.
 
+Inventory table (`INVENTORY_STUBS` / F-QU-09): decoder/cirq/ionq · tomography/Hamiltonian/trotter/ansatz · polyglot kits · GPU/MPS/distributed · FT sketches · demos (teleport/HHL/qwalk…) · `quantum_bench_wall`.
+
 Errors: **E545** cap/memory/shots · **E546** bad id/args · **E505** quota on quantum ops.
 
 ## Agent / grammar
