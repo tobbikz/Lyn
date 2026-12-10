@@ -1004,6 +1004,25 @@ smoke = []
 note = "future domain doors + language next-steps pointer"
 
 [[live]]
+id = "F-LANG-00"
+paths = [
+  "README.md",
+  "docs/NEXT_LANGUAGE.md",
+  "docs/CODEGEN.md",
+  "docs/FEATURES.md",
+]
+smoke = []
+note = "v0.2.0 language-era packaging — honest backend matrix + named next ACs"
+
+[[planned]]
+id = "F-LANG-01"
+note = "AOT/native honesty — see docs/NEXT_LANGUAGE.md AC (recursion fail-closed or parity)"
+
+[[planned]]
+id = "F-LANG-02"
+note = "Ergonomics/diagnostics — after F-LANG-01; draft AC in docs/NEXT_LANGUAGE.md"
+
+[[live]]
 id = "F-PL-31"
 paths = ["scripts/fleet_tls_smoke.sh", "docs/FLEET_MULTIHOST.md"]
 smoke = []
