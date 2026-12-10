@@ -1036,9 +1036,21 @@ paths = [
 smoke = []
 note = "E400 AOT compile gaps carry actionable diagnose hint"
 
-[[planned]]
+[[live]]
 id = "F-LANG-03"
-note = "Post-0.3 themes (wire/trust/QPU/perf) — see docs/NEXT_LANGUAGE.md"
+paths = [
+  "corpus/dense_kpi_compact.lyn",
+  "corpus/dense_kpi_verbose.lyn",
+  "scripts/dense_token_kpi.sh",
+  "docs/DENSE_SYNTAX.md",
+  "docs/NEXT_LANGUAGE.md",
+]
+smoke = ["scripts/dense_token_kpi.sh"]
+note = "compact vs verbose same stdout; byte ratio < 0.75; token_proxy=ceil(bytes/4)"
+
+[[planned]]
+id = "F-LANG-04"
+note = "Post-1.0 themes (wire/trust/QPU/perf) — see docs/NEXT_LANGUAGE.md"
 
 [[live]]
 id = "F-PUB-01"

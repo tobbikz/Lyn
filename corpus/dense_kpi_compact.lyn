@@ -1,0 +1,8 @@
+// F-LANG-03 — compact author surface (token/byte KPI twin of dense_kpi_verbose.lyn)
+m dens_kpi
+.f add(a:I,b:I)>I{a+b}
+.f greet(n:S)>S{str_concat("hi ",n)}
+f main()>U/io{
+  print(greet("lyn"))
+  print(str_int(add(2,3)))
+}
