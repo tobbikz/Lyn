@@ -133,7 +133,26 @@ pub const FINANCE_STUBS: &[(&str, &str)] = &[
     ("fx_rate_kit", "fx_rate"),
     ("portfolio_positions", "portfolio"),
     ("broker_rest_kit", "broker_rest"),
+    ("settlement_audit", "settlement"),
+    ("account_secret_label", "account_secret"),
+    ("finance_kill_switch", "kill_switch"),
     ("finance_kits_list", "finance_kits_list"),
+];
+
+pub const LAW_STUBS: &[(&str, &str)] = &[
+    ("statute_ingest_kit", "statute_ingest"),
+    ("clause_segmenter_kit", "clause_segmenter"),
+    ("obligation_extract", "obligation"),
+    ("citation_graph_mem", "citation_graph"),
+    ("jurisdiction_label", "jurisdiction"),
+    ("privileged_matter_tag", "privileged"),
+    ("legal_verify_before_send", "legal_verify_send"),
+    ("compliance_checklist", "compliance"),
+    ("ediscovery_export", "ediscovery"),
+    ("court_calendar_intent", "court_calendar"),
+    ("template_agreement_fill", "template_fill"),
+    ("refuse_uol_prompts", "refuse_uol"),
+    ("law_kits_list", "law_kits_list"),
 ];
 
 fn as_str<'a>(v: &'a Value, ctx: &str) -> Result<&'a str> {
@@ -216,6 +235,18 @@ fn dispatch(name: &str, args: &[Value], _out: &mut dyn Write) -> Result<Value> {
             "{{\"domain\":\"finance\",\"kits\":{},\"paper_first\":true}}",
             FINANCE_STUBS.len()
         ))),
+        "finance_kill_switch" => Ok(wrap_tainted(
+            "{\"ok\":true,\"kill_switch\":true,\"note\":\"risk breach → degrade_route / halt paper orders\"}"
+                .into(),
+        )),
+        "refuse_uol_prompts" => Ok(wrap_tainted(
+            "{\"ok\":false,\"refused\":true,\"reason\":\"unauthorized practice of law — not legal advice\"}"
+                .into(),
+        )),
+        "law_kits_list" => Ok(wrap_tainted(format!(
+            "{{\"domain\":\"law\",\"kits\":{},\"legal_advice\":false}}",
+            LAW_STUBS.len()
+        ))),
         other => {
             let hit = BIO_STUBS
                 .iter()
@@ -224,6 +255,7 @@ fn dispatch(name: &str, args: &[Value], _out: &mut dyn Write) -> Result<Value> {
                 .chain(CLIMATE_STUBS.iter())
                 .chain(ROBOTICS_STUBS.iter())
                 .chain(FINANCE_STUBS.iter())
+                .chain(LAW_STUBS.iter())
                 .find(|(n, _)| *n == other);
             if let Some((_, kind)) = hit {
                 Ok(wrap_tainted(stub(kind)))
@@ -269,6 +301,7 @@ pub fn register_domain_kits() -> Result<()> {
     push_stubs(&mut builtins, CLIMATE_STUBS, &[Effect::Climate], false);
     push_stubs(&mut builtins, ROBOTICS_STUBS, &[Effect::Robotics], false);
     push_stubs(&mut builtins, FINANCE_STUBS, &[Effect::Finance], false);
+    push_stubs(&mut builtins, LAW_STUBS, &[Effect::Law], false);
     let handler: HostHandler = dispatch;
     let mut handlers: HashMap<String, HostHandler> = HashMap::new();
     for b in &builtins {

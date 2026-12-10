@@ -1303,6 +1303,24 @@ pub const PQC_STUBS: &[(&str, &str)] = &[
     ("pqc_cert_chain", "pqc_cert"),
     ("pqc_hybrid_tls_demo", "pqc_hybrid_tls"),
     ("measure_entropy", "measure_entropy"),
+    ("pqc_age_kit", "pqc_age"),
+    ("pqc_key_ceremony", "pqc_ceremony"),
+    ("pqc_crypto_bom", "pqc_bom"),
+];
+
+/// Teaching / later quantum sketches (not product bar).
+pub const QUANTUM_LATER_STUBS: &[(&str, &str)] = &[
+    ("feedforward_stub", "feedforward"),
+    ("density_matrix_stub", "density_matrix"),
+    ("stabilizer_tableau_stub", "stabilizer"),
+    ("qml_kit_door", "qml_kit"),
+    ("bb84_qkd_demo", "bb84"),
+    ("quantum_money_demo", "qmoney"),
+    ("solovay_kitaev_stub", "solovay_kitaev"),
+    ("ftqc_nongoal", "ftqc_nongoal"),
+    ("silicon_compiler_nongoal", "silicon_nongoal"),
+    ("logical_os_nongoal", "logical_os_nongoal"),
+    ("onchip_runtime_nongoal", "onchip_nongoal"),
 ];
 
 pub fn inventory_stub(kind: &str) -> String {

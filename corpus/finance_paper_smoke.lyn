@@ -1,0 +1,9 @@
+m finance_paper_smoke
+f main()>U/io,finance{
+  o:=order_ticket_intent()
+  assert(str_len(epi_unwrap(o))>8)
+  k:=finance_kill_switch()
+  assert(str_len(epi_unwrap(k))>8)
+  assert(str_len(epi_unwrap(finance_kits_list()))>8)
+  print("finance_paper_smoke ok")
+}
