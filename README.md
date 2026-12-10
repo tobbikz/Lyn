@@ -2,7 +2,7 @@
 
 **AI-first language + runtime** — one authoring dialect any model can write, check, wire, and run. Foreign power (Python, JS, C, SQL, frameworks, …) enters through **customs**, not as the protocol.
 
-Lyn is built so **agents author Lyn**, not Markdown-as-source-of-truth and not a pile of one-off scripts in five languages. Humans can read it; machines prefer **compact** text and canonical **`lyn_ir`**.
+Lyn is built so **agents author Lyn**, not Markdown-as-source-of-truth and not a pile of one-off scripts in five languages. Humans can read it; machines prefer **compact** text and canonical **`lyn_ir`**. Agent↔agent traffic is **INTENT/wire**, not opaque model-slang or embeddings-as-protocol ([WIRE.md](docs/WIRE.md) · E540).
 
 | | |
 |--|--|

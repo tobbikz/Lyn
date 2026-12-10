@@ -1,0 +1,15 @@
+m domains_close50d
+f main()>U/io,net,climate,robotics,finance{
+  w:=wire_reject_embeddings()
+  assert(str_len(epi_unwrap(w))>8)
+  c:=weather_api_kit()
+  assert(str_len(epi_unwrap(c))>8)
+  r:=estop_interrupt()
+  assert(str_len(epi_unwrap(r))>8)
+  f:=ohlc_market_kit()
+  assert(str_len(epi_unwrap(f))>8)
+  assert(str_len(epi_unwrap(climate_kits_list()))>8)
+  assert(str_len(epi_unwrap(robotics_kits_list()))>8)
+  assert(str_len(epi_unwrap(finance_kits_list()))>8)
+  print("domains_close50d ok")
+}

@@ -138,6 +138,10 @@ Bar honesty: [PREFER_LYN.md](PREFER_LYN.md). Rust stays sealed as `lync`/runtime
 | **F-TR-PQC-01** | PQC HostCall stubs under effect `crypto` | `live` | `pqc_*` / `measure_entropy` TAINTED · [SECURITY_QUANTUM.md](SECURITY_QUANTUM.md) |
 | **F-BIO-01** | Biotech domain kits under effect `bio` | `live` | `domain_kits` FASTA/CRISPR doors · [SECURITY_BIO.md](SECURITY_BIO.md) · dual-use refuse |
 | **F-MED-01** | Clinical domain kits under effect `medic` | `live` | FHIR/DICOM/HL7 doors · [SECURITY_CLINICAL.md](SECURITY_CLINICAL.md) · not a medical device |
+| **F-WIRE-01** | Wire mesh stubs + INTENT-only discipline | `live` | [WIRE.md](WIRE.md) · reject embeddings · fleet dogfood |
+| **F-CL-01** | Climate domain kits under effect `climate` | `live` | weather/carbon doors · [SECURITY_CLIMATE.md](SECURITY_CLIMATE.md) |
+| **F-ROB-01** | Robotics domain kits under effect `robotics` | `live` | ROS2/sim/e-stop · [SECURITY_ROBOTICS.md](SECURITY_ROBOTICS.md) |
+| **F-FIN-01** | Finance domain kits under effect `finance` | `live` | paper-first OHLC/orders · [SECURITY_FINANCE.md](SECURITY_FINANCE.md) |
 | **F-PL-31** | TLS multi-host Lyn peer smoke | `live` | `scripts/fleet_tls_smoke.sh` · [FLEET_MULTIHOST.md](FLEET_MULTIHOST.md) |
 | **F-PL-32** | Wire turn metrics JSON | `live` | `scripts/wire_metrics_smoke.sh` · `pack/wire-metrics.json` |
 | **F-PL-33** | Org Lyn-first template (H12 scaffold) | `live` | `pack/org-lyn-first/` · [PLANETARY.md](PLANETARY.md) |
