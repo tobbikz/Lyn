@@ -1632,9 +1632,29 @@ fn run_tests(root: &std::path::Path, parity: bool) -> ExitCode {
     }
 
     // Corpus dogfood kits (py_lib / oracle) — same surface as dedicated cargo smokes.
+    // #35: the full OS/frameworks/quantum kit too — the `--parity` vm run
+    // happens on THIS thread, and kit-builtins are thread-local (without
+    // this, vm parity fails closed on e.g. `tool_stream_open`).
     lyn::host_kits::reset_kits();
+    lyn::process_cli::ensure_os_kit();
     let _ = lyn::register_py_lib_kit();
     let _ = lyn::register_oracle_kit();
+
+    // #35: the audit chain is durable (#467) — two backend runs of the same
+    // file would chain from each other's writes and diverge (`eval≢vm`).
+    // Point the log at a per-process temp file and clear it before every
+    // backend run so eval / vm / native each start the chain from "0".
+    // (set once, before any thread spawns; `set_var` is unsafe in ed. 2024.)
+    let audit_tmp = std::env::temp_dir().join(format!(
+        "lyn_parity_audit_{}.jsonl",
+        std::process::id()
+    ));
+    // SAFETY: single-threaded up to this point in `run_tests`; the value is
+    // read only by audit builtins during the run.
+    unsafe { std::env::set_var("LYN_AUDIT_LOG", &audit_tmp) };
+    let clear_audit = || {
+        let _ = fs::remove_file(&audit_tmp);
+    };
 
     let mut failed = 0usize;
     let mut passed = 0usize;
@@ -1671,6 +1691,7 @@ fn run_tests(root: &std::path::Path, parity: bool) -> ExitCode {
         }
 
         let mut eval_out = Vec::new();
+        clear_audit();
         let eval_res = if uses_imports(&source) {
             lyn::run_path(path, &mut eval_out)
         } else {
@@ -1710,6 +1731,7 @@ fn run_tests(root: &std::path::Path, parity: bool) -> ExitCode {
 
         if parity {
             let mut vm_out = Vec::new();
+            clear_audit();
             let vm_res = if uses_imports(&source) {
                 lyn::run_vm_path(path, &mut vm_out)
             } else {
@@ -1728,6 +1750,49 @@ fn run_tests(root: &std::path::Path, parity: bool) -> ExitCode {
                 }
                 Ok(_) => {}
             }
+
+            // #35: `--parity` never exercised `--native` (false green on the
+            // self-recursion miscompiles). Run it too and compare stdout with
+            // eval. Wave1-feature modules bridge to eval inside --native
+            // (honest, #40); big-stack worker thread like eval's (#30) so
+            // deep recursion can't smash the main-thread stack.
+            let nat_src = source.clone();
+            clear_audit();
+            let nat_spawn = std::thread::Builder::new()
+                .stack_size(1024 * 1024 * 1024)
+                .spawn(move || {
+                    // kits are thread-local; mirror eval's worker thread (#30)
+                    lyn::eval::prepare_thread_state();
+                    lyn::run_native_to_string(&nat_src)
+                });
+            let nat_res: Result<String, String> = match nat_spawn {
+                Ok(h) => match h.join() {
+                    Ok(r) => r.map(|(_, out)| out).map_err(|e| e.to_string()),
+                    Err(je) => Err(format!("native parity thread: {je:?}")),
+                },
+                Err(ie) => Err(format!("native parity spawn: {ie}")),
+            };
+            match nat_res {
+                Err(e) => {
+                    // #35: the native codegen fails CLOSED on builtins/ops it
+                    // does not lower yet — an honest gap (eval+vm parity
+                    // already passed), not a miscompile. Report as skip.
+                    if e.contains("undefined function") || e.contains("not in native yet") {
+                        println!("skip {label}  (native gap: {e}; use --run/--vm)");
+                        skipped += 1;
+                        continue;
+                    }
+                    println!("FAIL {label}  native: {e}");
+                    failed += 1;
+                    continue;
+                }
+                Ok(out) if out.as_bytes() != eval_out.as_slice() => {
+                    println!("FAIL {label}  eval≢native stdout");
+                    failed += 1;
+                    continue;
+                }
+                Ok(_) => {}
+            }
         }
 
         println!("ok   {label}");
@@ -1735,9 +1800,10 @@ fn run_tests(root: &std::path::Path, parity: bool) -> ExitCode {
     }
 
     lyn::host_kits::reset_kits();
+    let _ = fs::remove_file(&audit_tmp);
     if skipped > 0 {
         println!(
-            "{passed} passed, {failed} failed, {skipped} skipped (library modules, check-only) ({})",
+            "{passed} passed, {failed} failed, {skipped} skipped (library modules / native gaps) ({})",
             root.display()
         );
     } else {

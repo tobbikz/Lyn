@@ -37,7 +37,12 @@ grep -q ' lyn_main$' "$OUT/syms.txt" || grep -q 'T lyn_main' "$OUT/syms.txt"
 grep -q 'lyn_print' "$OUT/syms.txt"
 grep -q 'lyn_box_str' "$OUT/syms.txt"
 strings "$OUT/hello" | grep -F 'hello from lyn' >/dev/null
-# AOT linked binary may not flush stdout yet — JIT path proves print semantics
+# #37: the built binary must print Str literals/vars itself (was silently
+# empty before static literals were registered via `lyn_cstr_trust`).
+# No flush workaround: output is flushed at process exit (rc=0).
+"$OUT/hello" > "$OUT/aot.out"
+grep -qF 'hello from lyn' "$OUT/aot.out"
+# JIT path cross-checks print semantics
 "$LYN" --native "$SRC" | tee "$OUT/native.out" >/dev/null
 grep -qi hello "$OUT/native.out"
 
