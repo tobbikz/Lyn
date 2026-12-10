@@ -31,6 +31,9 @@ fn effect_key(e: Effect) -> Option<&'static str> {
         Effect::Crypto => Some("crypto"),
         Effect::Bio => Some("bio"),
         Effect::Medic => Some("medic"),
+        Effect::Climate => Some("climate"),
+        Effect::Robotics => Some("robotics"),
+        Effect::Finance => Some("finance"),
     }
 }
 

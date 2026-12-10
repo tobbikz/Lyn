@@ -957,6 +957,30 @@ smoke = []
 note = "effect medic + clinical kit stubs — not a medical device"
 
 [[live]]
+id = "F-WIRE-01"
+paths = ["crates/lyn/src/domain_kits.rs", "docs/WIRE.md", "corpus/domains_close50d.lyn"]
+smoke = []
+note = "wire stubs + embeddings refuse"
+
+[[live]]
+id = "F-CL-01"
+paths = ["crates/lyn/src/domain_kits.rs", "docs/SECURITY_CLIMATE.md", "corpus/domains_close50d.lyn"]
+smoke = []
+note = "effect climate stubs"
+
+[[live]]
+id = "F-ROB-01"
+paths = ["crates/lyn/src/domain_kits.rs", "docs/SECURITY_ROBOTICS.md", "corpus/domains_close50d.lyn"]
+smoke = []
+note = "effect robotics stubs + estop"
+
+[[live]]
+id = "F-FIN-01"
+paths = ["crates/lyn/src/domain_kits.rs", "docs/SECURITY_FINANCE.md", "corpus/domains_close50d.lyn"]
+smoke = []
+note = "effect finance paper-first stubs"
+
+[[live]]
 id = "F-PL-31"
 paths = ["scripts/fleet_tls_smoke.sh", "docs/FLEET_MULTIHOST.md"]
 smoke = []
