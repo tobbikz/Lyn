@@ -316,9 +316,26 @@ fn dispatch(name: &str, args: &[Value], _out: &mut dyn Write) -> Result<Value> {
             let q = as_i64(args.first().unwrap_or(&Value::Int(1)), "process_tomography_stub")?;
             Ok(Value::Str(crate::quantum::process_tomography_stub(q)))
         }
-        other => Err(Error::Runtime {
-            message: format!("quantum kit: unknown `{other}`"),
-        }),
+        other => {
+            if let Some((_, kind, tainted)) = crate::quantum::INVENTORY_STUBS
+                .iter()
+                .find(|(n, _, _)| *n == other)
+            {
+                if *kind == "bench_wall" {
+                    return Ok(Value::Str(crate::quantum::quantum_bench_wall()));
+                }
+                let body = crate::quantum::inventory_stub(kind);
+                if *tainted {
+                    Ok(wrap_tainted(body))
+                } else {
+                    Ok(Value::Str(body))
+                }
+            } else {
+                Err(Error::Runtime {
+                    message: format!("quantum kit: unknown `{other}`"),
+                })
+            }
+        }
     }
 }
 
@@ -626,6 +643,19 @@ pub fn register_quantum_kits() -> Result<()> {
             effects: &[Effect::Quantum],
         },
     ];
+    let mut builtins = builtins;
+    for (name, _, tainted) in crate::quantum::INVENTORY_STUBS {
+        builtins.push(Builtin {
+            name,
+            params: &[],
+            ret: if *tainted {
+                tainted_ret()
+            } else {
+                Type::Str
+            },
+            effects: &[Effect::Quantum],
+        });
+    }
     let handler: HostHandler = dispatch;
     let mut handlers: HashMap<String, HostHandler> = HashMap::new();
     for b in &builtins {

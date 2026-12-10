@@ -402,6 +402,12 @@ fn check_stmt(
             let expected = locals.get(name).cloned().ok_or_else(|| Error::Check {
                 message: format!("assign to undefined `{name}`"),
             })?;
+            // #27: bare `xs=[]` infers element type from the assignment target.
+            if let (Expr::List { elems }, Type::List { .. }) = (value, &expected) {
+                if elems.is_empty() {
+                    return Ok(());
+                }
+            }
             let got = type_of(
                 value, locals, fns, records, builtins, scope, fn_name, type_params,
             )?;
