@@ -64,6 +64,8 @@ pub enum Effect {
     /// XC batch world state (batch_xc mutators: graft/forget/dissent/…).
     /// #466 — pure `>U` must not hide global XC state mutation.
     Xc,
+    /// Post-quantum / classical crypto kits (PQC HostCalls) — #103.
+    Crypto,
 }
 
 impl Effect {
@@ -79,6 +81,7 @@ impl Effect {
             Effect::Stats => "stats",
             Effect::Ml => "ml",
             Effect::Xc => "xc",
+            Effect::Crypto => "crypto",
         }
     }
 
@@ -94,6 +97,7 @@ impl Effect {
             "stats" => Some(Effect::Stats),
             "ml" => Some(Effect::Ml),
             "xc" => Some(Effect::Xc),
+            "crypto" => Some(Effect::Crypto),
             _ => None,
         }
     }
