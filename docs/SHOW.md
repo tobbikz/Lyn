@@ -4,7 +4,7 @@ Use this when posting Reddit / Show HN / X. **Goalpost honesty:** early AI-first
 
 ## One-paragraph lead (paste)
 
-> **Lyn** is an AI-first language + runtime: agents author compact Lyn / `lyn_ir`, check effects/contracts, and speak INTENT wire (prose → **E540**). Foreign power enters via kits (Python/JS/C/SQL/…) as **TAINTED** until `verify_gate`. **Eval-first**; Cranelift `--native` / AOT `--build` are real but **narrow** (see README matrix) — not “compiled everywhere.” Tensors are CPU sims; production ML is via polyglot kits, not “sim = PyTorch.” Zap is separate dogfood. Evidence: `lyn audit` · `./scripts/show_30s.sh` · tag **v0.3.x**.
+> **Lyn** is the **substrate** for machine-authored software: one shared law for typed wire, effects, epistemic customs, and execution — not Markdown-as-protocol and not “an AI dialect.” Agents and humans author compact Lyn / `lyn_ir`; prose outbox → **E540**. Foreign power (Python/JS/C/SQL/…) enters via kits as **TAINTED** until `verify_gate`. **Eval-first** today; Cranelift `--native` / AOT are real but **narrow**. Tensors = CPU sim; ML via kits. Zap is separate dogfood. Evidence: `lyn audit` · `./scripts/show_30s.sh` · [VISION.md](VISION.md) · tag **v0.3.x**.
 
 ## Do say
 
