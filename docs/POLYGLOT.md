@@ -1,39 +1,66 @@
-# Polyglot surface (F-PL-01 + F-PL-03 + expand)
+# Polyglot / reach (F-PL-01+)
 
-Lyn is the **native authoring syntax**. Rust HostCall kits invoke real runtimes. Results are **TAINTED** until `verify_gate`.
+Lyn is the **native authoring syntax**. HostCall kits invoke real runtimes. Results are **TAINTED** until `verify_gate`. This is **reach**, not mythic “transpile Lyn → every language.”
 
-| Builtin | Runtime | Args | Result |
-|---------|---------|------|--------|
-| `py_call` | `python3` | `module`, `attr`, `args_json` | JSON |
-| `js_eval` | `node` | expression | JSON |
-| `deno_eval` | `deno` | expression | JSON |
-| `sh_eval` | `bash` | script | JSON string stdout |
-| `lua_eval` | `lua` | code | JSON string stdout |
-| `perl_eval` | `perl` | code `-e` | JSON string stdout |
-| `html_eval` | CPython `html.parser` | `html`, `mode`=`text\|tags\|summary` | JSON |
-| `css_eval` | Python parse | `css`, `mode`=`rules\|selectors\|summary` | JSON |
-| `browser_eval` | Firefox **or** Chromium | `html`, `js`, `engine`=`firefox\|chromium\|auto` | JSON |
-| `c_eval` | `cc` | C source (auto-wraps `main` if missing) | JSON stdout |
-| `asm_eval` | `cc`/GAS | asm (body → `lyn_asm_entry` or full `main`) | JSON stdout |
-| `html_write` / `css_write` | fs | path + body | TAINTED path |
+Three doors ([LOW_LEVEL.md](LOW_LEVEL.md) · [CODEGEN.md](CODEGEN.md)):
 
-**C / asm like Python:** `c_eval` / `asm_eval` are the polyglot door — you write C or assembly *as strings from Lyn*, compile with real `cc`, get **TAINTED** results (same customs as `py_call`). That is **not** “Lyn transpiles to C”; for Lyn→machine listing see `--emit-asm` ([LOW_LEVEL.md](LOW_LEVEL.md)).
+| Door | Meaning |
+|------|---------|
+| **Call** | Kits run foreign children (`py_call`, `c_eval`, …) |
+| **Ingest** | `lyn port` on `.py` / `.rs` / `.cpp` → `lyn_ir` + proposed effects |
+| **Lower** | Lyn itself → Cranelift JIT/AOT / web — not Lyn→C source |
 
 ```bash
 lyn polyglot
 lyn kits
 lyn ml-polyglot
-lyn c-asm-polyglot          # F-PL-11 c_eval + asm_eval
-lyn --run corpus/polyglot_c_asm.lyn
+lyn c-asm-polyglot
+lyn frameworks
 ```
+
+## Call kits (HostCall)
+
+| Builtin | Runtime | Notes |
+|---------|---------|--------|
+| `py_call` | `python3` | `module`, `attr`, `args_json` → JSON |
+| `js_eval` | `node` | expression → JSON |
+| `deno_eval` | `deno` | expression → JSON |
+| `sh_eval` | `bash` | script → stdout JSON string |
+| `lua_eval` | `lua` | code → stdout |
+| `perl_eval` | `perl` | `-e` → stdout |
+| `html_eval` | CPython `html.parser` | parse modes — not a browser |
+| `css_eval` | Python parse | rules/selectors — not layout |
+| `html_write` / `css_write` | fs | path + body → TAINTED path |
+| `browser_eval` | Firefox (headless) | full page JS — [adr/0008](adr/0008-browser-eval.md) |
+| `c_eval` | `cc` | C source string → TAINTED stdout |
+| `asm_eval` | `cc`/GAS | asm body → TAINTED |
+| `sql_eval` | `sqlite3` | SQL kit (not Zap) — F-PL-15 |
+| `pg_eval` | `psql` | Postgres kit — F-PL-18 |
+
+**C/asm like Python:** you supply source *strings from Lyn*; real `cc` runs; customs match `py_call`. That is **not** “Lyn transpiles to C.”
 
 ```lyn
-c:=c_eval("printf(\"%d\",2+2);")           // → TAINTED "\"4\""
-a:=asm_eval("mov $7, %rax")                // x86_64 AT&T → TAINTED "\"7\""
+c:=c_eval("printf(\"%d\",2+2);")    // TAINTED
+a:=asm_eval("mov $7, %rax")         // TAINTED
+j:=py_call("json","loads","[\"7\"]")
+assert(is_foreign(j))
+assert(epi_unwrap(verify_gate(j))=="7")
 ```
 
-**HTML/CSS:** `html_eval` / `css_eval` parsers; **full page JS** → `browser_eval` (Firefox headless, F-PL-05 live).
+## Frameworks & ML
 
-Deps: `geckodriver`, real Firefox (`/usr/lib/firefox/firefox`), `lyn pkg add pip:selenium`.
+| Surface | Role |
+|---------|------|
+| `af_dag_write` / React / Django helpers | Emit foreign project scraps — [POLYGLOT_GAPS.md](POLYGLOT_GAPS.md) |
+| `lyn ml-polyglot` | Real ML libs via polyglot — not “sim tensors = PyTorch” ([adr/0006](adr/0006-stats-ml-kits.md)) |
+| `lyn pkg add pip:…` / `npm:…` | Capped package installs for kits |
 
-Evidence: `crates/lyn/src/polyglot.rs`.
+## Ingest
+
+`lyn port <file.py|.rs|.cpp>` → `lyn_ir` envelope + effect / privacy / `@fuel` proposals — [PORT_WRAP.md](PORT_WRAP.md) · [PORT_CPP.md](PORT_CPP.md).
+
+## Customs
+
+Foreign values enter as **TAINTED**. Admit with `verify_gate` / `boundary_admit` ([EPISTEMIC.md](EPISTEMIC.md) · [BOUNDARY.md](BOUNDARY.md)). Caps: time/mem/`run_capped` / Wasm limits where applicable.
+
+Evidence: `crates/lyn/src/polyglot.rs` · `corpus/polyglot*.lyn` · `lyn kits`.
