@@ -1,5 +1,5 @@
-//! Biotech + clinical domain HostCall stubs. Outputs **TAINTED** until `verify_gate`.
-//! Not a diagnostic/medical device; dual-use prompts refused at the kit door.
+//! Domain HostCall stubs (bio/medic/climate/robotics/finance/wire).
+//! Outputs **TAINTED** until `verify_gate`. Not a medical device; dual-use refused.
 
 use std::collections::HashMap;
 use std::io::Write;
@@ -81,6 +81,61 @@ pub const MEDIC_STUBS: &[(&str, &str)] = &[
     ("refuse_autonomous_treat", "refuse_treat"),
 ];
 
+/// Wire mesh helpers — effect `net` (INTENT-only discipline).
+pub const WIRE_STUBS: &[(&str, &str)] = &[
+    ("wire_runtime_adapters", "wire_adapters"),
+    ("wire_ir_pretty", "wire_ir_pretty"),
+    ("wire_federation_mtls", "wire_federation"),
+    ("wire_schema_migrate", "wire_schema"),
+    ("wire_presence_roster", "wire_roster"),
+    ("wire_prose_translator", "wire_prose_xlator"),
+    ("wire_audit_replay", "wire_audit_ui"),
+    ("wire_reject_embeddings", "wire_no_embeddings"),
+    ("wire_fleet_dogfood", "wire_fleet_dogfood"),
+    ("wire_readme_honesty", "wire_readme"),
+];
+
+pub const CLIMATE_STUBS: &[(&str, &str)] = &[
+    ("weather_api_kit", "weather_api"),
+    ("netcdf_grib_kit", "netcdf_grib"),
+    ("carbon_intensity_kit", "carbon_intensity"),
+    ("grid_load_kit", "grid_load"),
+    ("renewables_telemetry", "renewables"),
+    ("carbon_ledger_mem", "carbon_ledger"),
+    ("raster_meta_kit", "raster_meta"),
+    ("climate_scenario_yaml", "climate_scenario"),
+    ("energy_price_kit", "energy_price"),
+    ("air_quality_kit", "air_quality"),
+    ("climate_kits_list", "climate_kits_list"),
+];
+
+pub const ROBOTICS_STUBS: &[(&str, &str)] = &[
+    ("ros2_bridge_kit", "ros2"),
+    ("joint_twist_types", "joint_twist"),
+    ("urdf_meta_kit", "urdf"),
+    ("robot_sim_kit", "robot_sim"),
+    ("actuator_serial_kit", "actuator_serial"),
+    ("camera_depth_stub", "camera_depth"),
+    ("pid_controller_demo", "pid_demo"),
+    ("trajectory_intent", "trajectory"),
+    ("estop_interrupt", "estop"),
+    ("slam_map_ingest", "slam_map"),
+    ("robot_fleet_peer", "robot_fleet"),
+    ("robotics_kits_list", "robotics_kits_list"),
+];
+
+pub const FINANCE_STUBS: &[(&str, &str)] = &[
+    ("ohlc_market_kit", "ohlc"),
+    ("order_ticket_intent", "order_ticket"),
+    ("paper_trading_ledger", "paper_ledger"),
+    ("risk_limits_contract", "risk_limits"),
+    ("pnl_nav_report", "pnl_nav"),
+    ("fx_rate_kit", "fx_rate"),
+    ("portfolio_positions", "portfolio"),
+    ("broker_rest_kit", "broker_rest"),
+    ("finance_kits_list", "finance_kits_list"),
+];
+
 fn as_str<'a>(v: &'a Value, ctx: &str) -> Result<&'a str> {
     match v {
         Value::Str(s) => Ok(s),
@@ -142,9 +197,35 @@ fn dispatch(name: &str, args: &[Value], _out: &mut dyn Write) -> Result<Value> {
             "{{\"domain\":\"medic\",\"kits\":{},\"tainted\":true,\"medical_device\":false}}",
             MEDIC_STUBS.len()
         ))),
+        "wire_reject_embeddings" => Ok(wrap_tainted(
+            "{\"ok\":false,\"refused\":true,\"reason\":\"E54x — opaque embeddings are not wire protocol; use lyn_intent/lyn_ir\"}"
+                .into(),
+        )),
+        "estop_interrupt" => Ok(wrap_tainted(
+            "{\"ok\":true,\"estop\":true,\"note\":\"constitution hard interrupt — motion gated\"}".into(),
+        )),
+        "climate_kits_list" => Ok(wrap_tainted(format!(
+            "{{\"domain\":\"climate\",\"kits\":{}}}",
+            CLIMATE_STUBS.len()
+        ))),
+        "robotics_kits_list" => Ok(wrap_tainted(format!(
+            "{{\"domain\":\"robotics\",\"kits\":{},\"weapons\":false}}",
+            ROBOTICS_STUBS.len()
+        ))),
+        "finance_kits_list" => Ok(wrap_tainted(format!(
+            "{{\"domain\":\"finance\",\"kits\":{},\"paper_first\":true}}",
+            FINANCE_STUBS.len()
+        ))),
         other => {
-            if let Some((_, kind)) = BIO_STUBS.iter().chain(MEDIC_STUBS.iter()).find(|(n, _)| *n == other)
-            {
+            let hit = BIO_STUBS
+                .iter()
+                .chain(MEDIC_STUBS.iter())
+                .chain(WIRE_STUBS.iter())
+                .chain(CLIMATE_STUBS.iter())
+                .chain(ROBOTICS_STUBS.iter())
+                .chain(FINANCE_STUBS.iter())
+                .find(|(n, _)| *n == other);
+            if let Some((_, kind)) = hit {
                 Ok(wrap_tainted(stub(kind)))
             } else {
                 Err(Error::Runtime {
@@ -155,12 +236,17 @@ fn dispatch(name: &str, args: &[Value], _out: &mut dyn Write) -> Result<Value> {
     }
 }
 
-pub fn register_domain_kits() -> Result<()> {
-    let mut builtins = Vec::new();
-    for (name, _) in BIO_STUBS {
-        let params: &'static [Type] = if *name == "dna_complement"
-            || *name == "dual_use_refuse"
-            || *name == "crispr_guide_kit"
+fn push_stubs(
+    builtins: &mut Vec<Builtin>,
+    stubs: &'static [(&'static str, &'static str)],
+    effects: &'static [Effect],
+    str_arg: bool,
+) {
+    for (name, _) in stubs {
+        let params: &'static [Type] = if str_arg
+            && (*name == "dna_complement"
+                || *name == "dual_use_refuse"
+                || *name == "crispr_guide_kit")
         {
             &[Type::Str]
         } else {
@@ -170,17 +256,19 @@ pub fn register_domain_kits() -> Result<()> {
             name,
             params,
             ret: tainted_ret(),
-            effects: &[Effect::Bio],
+            effects,
         });
     }
-    for (name, _) in MEDIC_STUBS {
-        builtins.push(Builtin {
-            name,
-            params: &[],
-            ret: tainted_ret(),
-            effects: &[Effect::Medic],
-        });
-    }
+}
+
+pub fn register_domain_kits() -> Result<()> {
+    let mut builtins = Vec::new();
+    push_stubs(&mut builtins, BIO_STUBS, &[Effect::Bio], true);
+    push_stubs(&mut builtins, MEDIC_STUBS, &[Effect::Medic], false);
+    push_stubs(&mut builtins, WIRE_STUBS, &[Effect::Net], false);
+    push_stubs(&mut builtins, CLIMATE_STUBS, &[Effect::Climate], false);
+    push_stubs(&mut builtins, ROBOTICS_STUBS, &[Effect::Robotics], false);
+    push_stubs(&mut builtins, FINANCE_STUBS, &[Effect::Finance], false);
     let handler: HostHandler = dispatch;
     let mut handlers: HashMap<String, HostHandler> = HashMap::new();
     for b in &builtins {
