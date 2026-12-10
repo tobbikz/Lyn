@@ -937,6 +937,26 @@ smoke = []
 note = "effect crypto + pqc_* TAINTED stubs"
 
 [[live]]
+id = "F-BIO-01"
+paths = [
+  "crates/lyn/src/domain_kits.rs",
+  "corpus/bio_domain_smoke.lyn",
+  "docs/SECURITY_BIO.md",
+]
+smoke = []
+note = "effect bio + biotech kit stubs + dual-use refuse"
+
+[[live]]
+id = "F-MED-01"
+paths = [
+  "crates/lyn/src/domain_kits.rs",
+  "corpus/medic_domain_smoke.lyn",
+  "docs/SECURITY_CLINICAL.md",
+]
+smoke = []
+note = "effect medic + clinical kit stubs — not a medical device"
+
+[[live]]
 id = "F-PL-31"
 paths = ["scripts/fleet_tls_smoke.sh", "docs/FLEET_MULTIHOST.md"]
 smoke = []
