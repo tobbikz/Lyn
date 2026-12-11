@@ -24,7 +24,7 @@ Inventory/domain filing is **closed** (board empty; F-DOM-01 live). North-star p
 | 4 | Wire deepen | **F-LANG-05** | planned (scaffold live as F-PL-32…41) |
 | 5 | Trust spine | **F-LANG-06** · #460 | planned |
 | 6 | QPU door → evidence | **F-LANG-07** · #459 | planned |
-| 7 | Perf / throughput deepen | **F-LANG-08** | planned (measured only) |
+| 7 | Perf / throughput deepen | **F-LANG-08** | `live` — `f_lang_08_bench.sh` measured JSON |
 
 `F-LANG-04` umbrella was **reshaped** (WIP=1) into F-LANG-05…08 — no sticky mega-`planned`.
 

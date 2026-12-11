@@ -233,6 +233,22 @@
       "status": "live",
       "depends": ["G10"],
       "dod": ["lyn_fs_*.S", "-nostdlib static", "f_asm_101_smoke", "lyn-hosted for full frontend"]
+    },
+    {
+      "id": "G12",
+      "feature": "F-ASM-102",
+      "title": "Freestanding open/read/write mini .lyn",
+      "status": "live",
+      "depends": ["G11"],
+      "dod": ["open/read/write syscalls", "print/assign string extract", "f_asm_102_smoke"]
+    },
+    {
+      "id": "G13",
+      "feature": "F-SPEED-01",
+      "title": "Max-speed arith bank ≤ C/Rust",
+      "status": "live",
+      "depends": ["G12"],
+      "dod": ["lyn_bench_ops", "f_speed_01_bench gate ratios≤1", "e2e≤C"]
     }
   ]
 }

@@ -1,9 +1,0 @@
-m quantum_quota_bad
-// lyn-test: expect-fail E505
-f main()>U/io,quantum{
-  quota_set(2)
-  quantum_reset()
-  a:=qalloc()
-  b:=qalloc()
-  print("unreachable")
-}

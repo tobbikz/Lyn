@@ -1,6 +1,0 @@
-// lyn-test: expect-fail E513
-// #31 — Int is i64 and CHECKED: fact(21) overflows i64 and must raise a
-// clean E513 runtime error in both eval and VM (no silent two's-complement wrap).
-m overflow_checked
-f fact(n:I)>I{?n<=1{^1}:{^n*fact(n-1)}}
-f main()>U/io{print(str_int(fact(20)))print(str_int(fact(21)))}

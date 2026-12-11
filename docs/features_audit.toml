@@ -1395,6 +1395,82 @@ paths = [
 smoke = ["scripts/f_asm_101_smoke.sh"]
 note = "Freestanding lyn --version via Linux syscalls (no libc); leftover I/O/exec → later ids"
 
+[[live]]
+id = "F-ASM-102"
+paths = [
+  "runtime/asm/lyn_fs_x86_64.S",
+  "scripts/f_asm_102_smoke.sh",
+  "examples/hello.lyn",
+  "corpus/hello.lyn",
+]
+smoke = ["scripts/f_asm_102_smoke.sh"]
+note = "Freestanding open/read/write mini print(\"…\") / = \"…\" runner (no libc)"
+
+[[live]]
+id = "F-SAFE-01"
+paths = [
+  "runtime/asm/lyn_fs_x86_64.S",
+  "corpus/f_safe_01_ok.lyn",
+  "corpus/f_safe_01_bad.lyn",
+  "scripts/f_safe_01_smoke.sh",
+]
+smoke = ["scripts/f_safe_01_smoke.sh"]
+note = "Fail-closed mut/mutable alias — E311 via --safe-check (subset)"
+
+[[live]]
+id = "F-LANG-08"
+paths = [
+  "runtime/asm/lyn_bench_add_x86_64.S",
+  "scripts/f_lang_08_bench.sh",
+  "docs/NEXT_LANGUAGE.md",
+]
+smoke = ["scripts/f_lang_08_bench.sh"]
+note = "Measured i64 add microbench Lyn asm vs C/Rust JSON (no marketing claims)"
+
+[[live]]
+id = "F-SPEED-01"
+paths = [
+  "runtime/asm/lyn_bench_ops_x86_64.S",
+  "scripts/f_speed_01_bench.sh",
+  "scripts/f_speed_01_smoke.sh",
+  "docs/KERNEL_PERF.md",
+]
+smoke = ["scripts/f_speed_01_smoke.sh"]
+note = "Tight add/sub/mul + e2e; median5; gate Lyn/C and Lyn/Rust ratios ≤ 1.0"
+
+[[live]]
+id = "F-SPEED-02"
+paths = [
+  "runtime/asm/lyn_bench_ops_x86_64.S",
+  "scripts/f_speed_02_bench.sh",
+  "scripts/f_speed_02_smoke.sh",
+  "docs/KERNEL_PERF.md",
+]
+smoke = ["scripts/f_speed_02_smoke.sh"]
+note = "8-acc lea ILP + L1 rep stosq fill; interleaved median-of-ratios; gate all ratios < 1.0"
+
+[[live]]
+id = "F-SPEED-03"
+paths = [
+  "runtime/asm/lyn_bench_bank2_x86_64.S",
+  "scripts/f_speed_03_bench.sh",
+  "scripts/f_speed_03_smoke.sh",
+  "docs/KERNEL_PERF.md",
+]
+smoke = ["scripts/f_speed_03_smoke.sh"]
+note = "hash xor-rot + L1 rep movsq + data-dep cmov select; interleaved median-of-ratios < 1.0"
+
+[[live]]
+id = "F-SPEED-04"
+paths = [
+  "runtime/asm/lyn_bench_bank3_x86_64.S",
+  "scripts/f_speed_04_bench.sh",
+  "scripts/f_speed_04_smoke.sh",
+  "docs/KERNEL_PERF.md",
+]
+smoke = ["scripts/f_speed_04_smoke.sh"]
+note = "scan + popcnt + AVX2 cmp; interleaved median-of-ratios < 1.0"
+
 [[planned]]
 id = "F-LANG-05"
 note = "Wire deepen beyond F-PL-32..41 scaffold — see docs/NEXT_LANGUAGE.md"
@@ -1406,10 +1482,6 @@ note = "Trust spine deepen (#460) — see docs/NEXT_LANGUAGE.md"
 [[planned]]
 id = "F-LANG-07"
 note = "QPU door → evidence (#459) — see docs/NEXT_LANGUAGE.md"
-
-[[planned]]
-id = "F-LANG-08"
-note = "Perf/throughput deepen (measured only) — see docs/NEXT_LANGUAGE.md"
 
 [[live]]
 id = "F-PUB-01"

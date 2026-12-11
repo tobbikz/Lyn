@@ -3,7 +3,3 @@ version = "0.1.0"
 
 [registry]
 url = "registry"
-
-[deps]
-demo_math = { path = "deps/demo_math", version = "0.1.0" }
-greet = "0.1.0"
