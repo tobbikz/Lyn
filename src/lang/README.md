@@ -4,6 +4,7 @@ Zap is **not** here (`~/Projects/zap`). Avoid nested `i` inside modules (FE nest
 
 | Area | Modules |
 |------|---------|
+| AGI | `agi` `doors` |
 | Wire | `speak` `wire` `intent` `llm_gate` |
 | Core | `math` `str` `list` `rand` |
 | Kits | `sql` `stats` `ml` `tensor` `http` via FE |
