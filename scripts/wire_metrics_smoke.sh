@@ -2,9 +2,11 @@
 # F-PL-32 — wire turn metrics: bytes, E540 count, accept count (JSON artifact).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+VAULT="$("$ROOT/scripts/lyn_vault.sh")"
+PACK="$VAULT/pack"
 cd "$ROOT"
 export LYN="${LYN:-$ROOT/target/debug/lyn}"
-export LYN_WIRE_METRICS_OUT="${LYN_WIRE_METRICS_OUT:-$ROOT/pack/wire-metrics.json}"
+export LYN_WIRE_METRICS_OUT="${LYN_WIRE_METRICS_OUT:-$PACK/wire-metrics.json}"
 
 python3 - <<'PY'
 import json, subprocess, os, time

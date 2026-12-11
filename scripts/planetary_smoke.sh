@@ -2,6 +2,8 @@
 # F-PL-19 — one command: planetary evidence band (H9–H11 scaffolds).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+VAULT="$("$ROOT/scripts/lyn_vault.sh")"
+PACK="$VAULT/pack"
 cd "$ROOT"
 export LYN="${LYN:-$ROOT/target/debug/lyn}"
 if [[ ! -x "$LYN" ]]; then
@@ -35,7 +37,7 @@ run ./scripts/llm_gate_pack.sh
 run ./scripts/wire_kinds_smoke.sh
 run ./scripts/wire_metrics_smoke.sh
 run ./scripts/wire_fuzz_smoke.sh
-run ./pack/llm-gate-harness/run.sh
+run "$PACK/llm-gate-harness/run.sh"
 run ./scripts/prefer_lyn_selfcheck.sh
 run ./scripts/llm_gate_openai_env_smoke.sh
 run ./scripts/llm_gate_ollama_smoke.sh

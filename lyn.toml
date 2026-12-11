@@ -1,5 +1,6 @@
 name = "lyn-workspace"
 version = "0.1.0"
 
-[registry]
-url = "registry"
+# Package registry SSOT: ~/Projects/Lyn-vault/registry (see scripts/lyn_vault.sh)
+# [registry]
+# url = "…/Lyn-vault/registry"

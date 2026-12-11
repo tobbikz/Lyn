@@ -2,9 +2,11 @@
 # F-PL-29 — every catalog kind gates as valid lyn_intent (compact).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+VAULT="$("$ROOT/scripts/lyn_vault.sh")"
+PACK="$VAULT/pack"
 cd "$ROOT"
 export LYN="${LYN:-$ROOT/target/debug/lyn}"
-CAT="$ROOT/pack/wire-kinds.json"
+CAT="$PACK/wire-kinds.json"
 test -f "$CAT"
 test -x "$LYN"
 
