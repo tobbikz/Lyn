@@ -1,0 +1,24 @@
+m stats
+
+/// F-ML-12 lite — stats kit surface in Lyn (not Zap-owned).
+
+.f available() > B {
+  true
+}
+
+.f len(xs: L) > I {
+  n := 0
+  % x ~ xs {
+    n = n + 1
+  }
+  ^ n
+}
+
+.f sum(xs: L) > I {
+  list_sum(xs)
+}
+
+.f mean(xs: L) > I {
+  n := len(xs)
+  ^ (list_sum(xs) / n)
+}

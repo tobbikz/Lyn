@@ -1,0 +1,16 @@
+m mem
+
+/// F-NS-01 lite — shareable mem refs as fs-backed slots (@mem:key → file).
+
+.f path(key: S) > S {
+  str_concat("/tmp/lyn_mem_", key)
+}
+
+.f put(key: S, val: S) > S / fs {
+  write_file(path(key), val)
+  ^ str_concat("@mem:", key)
+}
+
+.f get(key: S) > S / fs {
+  read_file_soft(path(key))
+}

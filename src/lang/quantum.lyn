@@ -1,0 +1,11 @@
+m quantum
+
+/// F-QU-04 lite — QPU door returns TAINTED until verify_gate (sim stub).
+
+.f available() > B {
+  true
+}
+
+.f qpu_submit(circ: S) > S {
+  taint(str_concat("qpu:", circ))
+}
