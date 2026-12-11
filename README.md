@@ -39,6 +39,23 @@ Docs / corpus / examples: Obsidian vault [`~/Projects/Lyn-vault`](../Lyn-vault).
 
 Recovery of the full capability map: [WAVE_RECOVERY.md](../Lyn-vault/docs/WAVE_RECOVERY.md).
 
+## Vision
+
+**Lyn is the layer underneath** — one shared physics for programs, peers, fleets, and hosts:
+
+`wire · effects · certainty · memory · compute · execution`
+
+A **professional systems language** (Rust/C++ class). Agents and humans author the same Lyn / INTENT. Not an AI-only DSL — the substrate the digital world can run *on* (like TCP), with peer wire as a native pillar.
+
+| Layer | Means |
+|-------|--------|
+| **Universal substrate** | Serious software can sit on Lyn; foreign stacks stay behind kits/customs |
+| **One shared physics** | Same effects / `@fuel` / E### from a script to fleets |
+| **Certainty economy** | Contracts, Speak/INTENT — Markdown is not protocol between peers |
+| **Indistinguishable authors** | Human and agent sign the same objects |
+
+Full north star: [`Lyn-vault/docs/VISION.md`](../Lyn-vault/docs/VISION.md) · Waves: [`WAVE_RECOVERY.md`](../Lyn-vault/docs/WAVE_RECOVERY.md) · Feature proofs: `corpus/wave/f01`…`f10`
+
 ---
 
 ## For agents (optional consumers)

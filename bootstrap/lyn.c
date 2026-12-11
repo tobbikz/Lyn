@@ -149,6 +149,10 @@ static EnumDef *enums; static int nenums;
 static Fn *fns; static int nfns, fn_cap;
 static char *cur_mod = "_";
 static char **loaded; static int nloaded;
+/* handshake offers: kind -> conf,fuel */
+typedef struct { char *kind; char *conf; char *fuel; } Offer;
+static Offer *offers; static int noffers;
+
 
 static void add_fn(Fn f){
   if(nfns>=fn_cap){ fn_cap=fn_cap?fn_cap*2:32; fns=realloc(fns,fn_cap*sizeof(Fn)); }
@@ -553,7 +557,8 @@ static Ty check_expr(Expr *e, Fn *ctx){
       }
       if(!strcmp(e->callee,"str_concat")) return e->ty=TY_S;
       if(!strcmp(e->callee,"str_len")||!strcmp(e->callee,"abs")||!strcmp(e->callee,"list_sum")) return e->ty=TY_I;
-      if(!strcmp(e->callee,"wire_out")) return e->ty=TY_S;
+      if(!strcmp(e->callee,"wire_out")||!strcmp(e->callee,"h_offer")||!strcmp(e->callee,"h_claim")||!strcmp(e->callee,"handshake_offer")||!strcmp(e->callee,"handshake_claim")) return e->ty=TY_S;
+      if(!strcmp(e->callee,"h_clear")||!strcmp(e->callee,"handshake_clear")) return e->ty=TY_U;
       if(!strcmp(e->callee,"list_rev")) return e->ty=TY_L;
       if(find_fn(e->callee)) { Fn *f=find_fn(e->callee); return e->ty=f->ret; }
       /* allow unknown for progressive */
@@ -605,6 +610,14 @@ static int truthy(Val v){
   if(v.k==V_B||v.k==V_I) return v.i!=0;
   if(v.k==V_S) return v.s && v.s[0];
   return 0;
+}
+
+
+static char *mk_wire(const char *k, const char *c, const char *r, const char *b, const char *f){
+  size_t need=64+strlen(k)+strlen(c)+strlen(r)+strlen(b)+strlen(f);
+  char *p=aalloc(need);
+  snprintf(p,need,"{\"li\":1,\"k\":\"%s\",\"c\":%s,\"r\":\"%s\",\"b\":\"%s\",\"f\":%s}",k,c,r,b,f);
+  return p;
 }
 
 static Val eval_call(const char *callee, Expr **args, int nargs){
@@ -661,6 +674,33 @@ static Val eval_call(const char *callee, Expr **args, int nargs){
   }
   if(!strcmp(callee,"http_get")){
     die("E_NET: http_get not linked in this build");
+  }
+  if(!strcmp(callee,"h_offer") || !strcmp(callee,"handshake_offer")){
+    /* h_offer(kind, conf, fuel) */
+    Val k=eval_expr(args[0]), cf=eval_expr(args[1]), fu=eval_expr(args[2]);
+    char *ks=k.k==V_S?k.s:astr("?");
+    char cs[32], fs[32];
+    char *ccs=cf.k==V_S?cf.s:(snprintf(cs,sizeof cs,"%lld",(long long)cf.i),cs);
+    char *ffs=fu.k==V_S?fu.s:(snprintf(fs,sizeof fs,"%lld",(long long)fu.i),fs);
+    offers=realloc(offers,sizeof(Offer)*(size_t)(noffers+1));
+    offers[noffers++]=(Offer){astr(ks),astr(ccs),astr(ffs)};
+    return Vstr(mk_wire("h.offer", ccs, "S", ks, ffs));
+  }
+  if(!strcmp(callee,"h_claim") || !strcmp(callee,"handshake_claim")){
+    Val k=eval_expr(args[0]);
+    char *ks=k.k==V_S?k.s:astr("?");
+    int best=-1; double bestc=-1;
+    for(int i=0;i<noffers;i++){
+      if(strcmp(offers[i].kind,ks)) continue;
+      double c=atof(offers[i].conf);
+      if(c>bestc){ bestc=c; best=i; }
+    }
+    if(best<0) return Vstr(astr("-"));
+    Offer o=offers[best];
+    return Vstr(mk_wire("h.claim", o.conf, "S", o.kind, o.fuel));
+  }
+  if(!strcmp(callee,"h_clear") || !strcmp(callee,"handshake_clear")){
+    noffers=0; return Vunit();
   }
   if(!strcmp(callee,"wire_out")){
     Val k=eval_expr(args[0]),c=eval_expr(args[1]),r=eval_expr(args[2]),b=eval_expr(args[3]),f=eval_expr(args[4]);
@@ -853,7 +893,7 @@ static char *read_file(const char *path){
 static void reset_world(void){
   arena=NULL; arena_n=arena_cap=0; free(toks); toks=NULL; tok_n=tok_cap=0;
   fns=NULL; nfns=fn_cap=0; env_n=0; loaded=NULL; nloaded=0; cur_mod="_";
-  recs=NULL; nrecs=0; enums=NULL; nenums=0;
+  recs=NULL; nrecs=0; enums=NULL; nenums=0; offers=NULL; noffers=0;
 }
 static void load_pipeline(const char *path){
   reset_world();
@@ -948,13 +988,13 @@ static void harness_file(const char *path){
 }
 
 static void usage(void){
-  fprintf(stderr,"lyn 1.5.0-wave2\n  lyn <file> | --check | --fmt | harness <in> | --compile | --vm | --version\n");
+  fprintf(stderr,"lyn 1.5.1-wave2\n  lyn <file> | --check | --fmt | harness <in> | --compile | --vm | --version\n");
   exit(2);
 }
 
 int main(int argc, char **argv){
   if(argc<2) usage();
-  if(!strcmp(argv[1],"--version")){ puts("lyn 1.5.0-wave2"); return 0; }
+  if(!strcmp(argv[1],"--version")){ puts("lyn 1.5.1-wave2"); return 0; }
   if(!strcmp(argv[1],"--fmt")){ if(argc<3) usage(); fmt_file(argv[2]); return 0; }
   if(!strcmp(argv[1],"harness")){ if(argc<3) usage(); harness_file(argv[2]); return 0; }
   if(!strcmp(argv[1],"--vm")){ if(argc<3)usage(); bc_run(argv[2]); return 0; }
