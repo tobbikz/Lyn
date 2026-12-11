@@ -13,7 +13,7 @@ alwaysApply: true
 - **Outbox gate (H9 local):** before a peer reply counts as wire, run `./scripts/cursor_wire_outbox.sh` (skill `lyn-wire-outbox`). Ship harness stdout, not draft prose.
 - **Fleet:** `./scripts/fleet_wire.sh` — A→Zap→B micro-fleet ([docs/PLANETARY.md](docs/PLANETARY.md)).
 - **Zap peer kinds:** `chat.ping`, `zap.status`, `zap.sql`, `zap.sql.dry`, `zap.bind` (body `db|schema|table`). Inbox: `$LYN_ZAP_INBOX` or `/tmp/lyn_zap_inbox.jsonl`.
-- **App logic:** write `.lyn`, not new Rust product surfaces (`AGENTS.md`, `docs/PREFER_LYN.md`).
+- **App logic:** write `.lyn`, not new Rust product surfaces (`AGENTS.md`, `~/Projects/Lyn-vault/docs/PREFER_LYN.md`).
 - **Foreign power:** kits / `py_call` / frameworks — TAINTED until `verify_gate`.
 - **Spine in product:** prefer `mem_put` / `fork_world` on speculative paths (Zap wire already does).
 
