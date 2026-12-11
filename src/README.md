@@ -12,6 +12,6 @@ Implementation of the Lyn language (asm). Rust toolchain was removed (F-ASM-100)
 
 Docs, corpus, examples, smokes: `~/Projects/Lyn-vault/`.
 
-**Usable bar (live):** spaced-dense → AST → check → eval + `lyn --compile`/`--vm`. FE SSOT: `Lyn-vault/bootstrap/lyn.c`.
+**Complete FE (live):** spaced-dense + compact + verbose aliases → AST → check → eval; control (`?` `@` `#` `%`); `i speak` loads `src/lang/`; Speak `wire_out`; bytecode `--compile`/`--vm`. SSOT: `Lyn-vault/bootstrap/lyn.c` → `lyn 1.3.0-complete`.
 
 **Two Lyn layers:** program dialect = spaced-dense `.lyn` (`DENSE_SYNTAX.md`). Agent think/peer dialect = **Speak** (`Lyn-vault/docs/SPEAK.md`) → `li/k/c/r/b/f` wire.
