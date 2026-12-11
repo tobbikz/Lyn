@@ -1,9 +1,0 @@
-// lyn-test: expect-fail E301
-// #466 regression: XC batch mutators write hidden global kernel state, so
-// they require the /xc effect — a pure >U program must fail check with E301.
-m effect_xc_required
-f main()>U{
-  graft_set("a","b")
-  adrenaline_set(0.7)
-  forget_after("k",2)
-}

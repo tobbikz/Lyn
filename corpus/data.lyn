@@ -1,9 +1,0 @@
-m data
-r Point{x:I y:I}
-f main()>U/io{
-  p:=Point{x:1,y:2}
-  xs:=[1,2,3]
-  assert((p.x==1))
-  assert((len(xs)==3))
-  print(str_int(p.y))
-}

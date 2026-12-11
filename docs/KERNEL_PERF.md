@@ -35,4 +35,36 @@ Overflow still E513 (parity with eval). Evidence: `./scripts/vm_c_arith_smoke.sh
 
 Eval Int Add/Sub/Mul use the same `c_int_*` as the VM. `wrapping_*` uses `kernel_i64_*` (all hand asm). Smoke: `./scripts/eval_c_arith_smoke.sh`.
 
-Migration map: [ASM_MIGRATION.md](ASM_MIGRATION.md) (**next:** F-ASM-99 Rust zero).
+Migration map: [ASM_MIGRATION.md](ASM_MIGRATION.md).
+
+## F-SPEED-01 — max-speed bank (measured)
+
+```bash
+./scripts/f_speed_01_bench.sh   # JSON + gate ratios ≤ 1.0
+```
+
+Tight freestanding loops (`runtime/asm/lyn_bench_ops_*.S`): inline add/sub + `lea` mul, 4× unroll, median of 5 runs vs C `-O3` and rustc `-C opt-level=3` (anti-DCE barriers on baselines). E2E loop wall time included. **No marketing claims beyond the JSON.**
+
+## F-SPEED-02 — ILP + L1 fill (measured, strict &lt; 1.0)
+
+```bash
+./scripts/f_speed_02_bench.sh   # JSON + gate median-of-ratios < 1.0
+```
+
+Same `lyn_bench_ops_*.S` bank, tightened: 8-accumulator `lea` add/sub (2× unroll, full-flag `sub` counter), 4-chain `lea`×3+1 mul (2× unroll), L1-resident `rep stosq` fill vs C/Rust scalar stores (anti-DCE). Interleaved trials → median of per-trial ratios; `taskset -c 0` when available. E2E included. **No marketing claims beyond the JSON.**
+
+## F-SPEED-03 — hash + copy + select (measured, strict &lt; 1.0)
+
+```bash
+./scripts/f_speed_03_bench.sh   # JSON + gate median-of-ratios < 1.0
+```
+
+New freestanding bank (`runtime/asm/lyn_bench_bank2_*.S`): 4-stream xor-rot-add hash (2× unroll), L1 `rep movsq` copy vs scalar C/Rust stores, data-dependent ±v `cmov` select over buffer (avoids strength-reduction). Same interleaved median-of-ratios gate + e2e hash. **No marketing claims beyond the JSON.**
+
+## F-SPEED-04 — scan + popcnt + cmp (measured, strict &lt; 1.0)
+
+```bash
+./scripts/f_speed_04_bench.sh   # JSON + gate median-of-ratios < 1.0
+```
+
+Bank3 (`runtime/asm/lyn_bench_bank3_*.S`): 4-wide qword scan/find, 8-wide `popcntq` sum, AVX2 `vpcmpeqq` memcmp-until-mismatch vs C/Rust scalar baselines (`-mpopcnt`). E2E = popcnt subset. **No marketing claims beyond the JSON.**

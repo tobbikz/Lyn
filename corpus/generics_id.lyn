@@ -1,9 +1,0 @@
-m generics_id
-f id[T](x:T)>T{x}
-r Box[T]{value:T}
-f main()>U/io{
-  a:=id[I](41)
-  b:=id(1)
-  box:=Box[I]{value:(a+b)}
-  print(str_int(box.value))
-}

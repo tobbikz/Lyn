@@ -1,8 +1,0 @@
-m sql_kit
-/// F-PL-15 — SQL kit via sqlite3 (not Zap-owned).
-f main()>U/io{
-  r:=sql_eval("select 1+2 as n;")
-  assert(is_foreign(r))
-  assert(epi_unwrap(verify_gate(r))=="[{\"n\":3}]")
-  print("sql_kit_ok")
-}

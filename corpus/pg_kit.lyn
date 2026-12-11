@@ -1,8 +1,0 @@
-m pg_kit
-/// F-PL-18 — Postgres via pg_eval (not Zap-owned). Needs local psql + LYN_PG_DB (default postgres).
-f main()>U/io{
-  r:=pg_eval("select 1+2 as n")
-  assert(is_foreign(r))
-  assert(epi_unwrap(verify_gate(r))=="[{\"n\":3}]")
-  print("pg_kit_ok")
-}

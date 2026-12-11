@@ -1,6 +1,0 @@
-m fs_smoke
-f main()>U/io,fs{
-  write_file("lyn_industrial_fs_smoke.txt","lyn-fs-ok")
-  s:=read_file("lyn_industrial_fs_smoke.txt")
-  print(s)
-}

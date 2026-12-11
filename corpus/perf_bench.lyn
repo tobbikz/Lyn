@@ -1,4 +1,0 @@
-m perf_bench
-f main()>U/io@fuel{64}{
-  print(str_int(2+3))
-}

@@ -152,7 +152,11 @@ Bar honesty: [PREFER_LYN.md](PREFER_LYN.md). Rust stays sealed as `lync`/runtime
 | **F-LANG-05** | Wire deepen (beyond pack scaffold) | `planned` | [NEXT_LANGUAGE.md](NEXT_LANGUAGE.md) · packs F-PL-32…41 already live · (was F-LANG-04 umbrella) |
 | **F-LANG-06** | Trust spine deepen | `planned` | [NEXT_LANGUAGE.md](NEXT_LANGUAGE.md) · #460 path |
 | **F-LANG-07** | QPU door → evidence | `planned` | [NEXT_LANGUAGE.md](NEXT_LANGUAGE.md) · #459 path |
-| **F-LANG-08** | Perf / throughput deepen | `planned` | [NEXT_LANGUAGE.md](NEXT_LANGUAGE.md) · measured only · overlaps T1 with F-ASM-01 |
+| **F-LANG-08** | Perf / throughput deepen (add microbench) | `live` | `scripts/f_lang_08_bench.sh` JSON · `lyn_bench_add_*.S` · measured only |
+| **F-SPEED-01** | Max-speed bank add/sub/mul + e2e ≤ C/Rust | `live` | `lyn_bench_ops_*.S` · `scripts/f_speed_01_bench.sh` · gate ratios ≤ 1.0 (median 5) |
+| **F-SPEED-02** | ILP + L1 fill; strict ratios &lt; 1.0 vs C/Rust | `live` | `lyn_bench_ops_*.S` · `scripts/f_speed_02_bench.sh` · interleaved median-of-ratios · 8-acc lea + `rep stosq` |
+| **F-SPEED-03** | Bank2 hash + copy + data-select; ratios &lt; 1.0 | `live` | `lyn_bench_bank2_*.S` · `scripts/f_speed_03_bench.sh` · xor-rot hash · `rep movsq` · cmov select |
+| **F-SPEED-04** | Bank3 scan + popcnt + AVX2 cmp; ratios &lt; 1.0 | `live` | `lyn_bench_bank3_*.S` · `scripts/f_speed_04_bench.sh` · find-qword · `popcnt` · `vpcmpeqq` |
 | **F-ASM-00** | Asm migration inventory (G0 map + stages pack) | `live` | [ASM_MIGRATION.md](ASM_MIGRATION.md) · `pack/asm-stages.json` · `scripts/asm_migration_inventory.sh` |
 | **F-ASM-01** | G1 first measured hand-asm kernel (`i64_mul`) | `live` | `runtime/lyn_kernel_i64_mul_*.S` · `lyn kernel-profile` · `scripts/asm_kernel_smoke.sh` · [KERNEL_PERF.md](KERNEL_PERF.md) |
 | **F-ASM-14** | G1b hand-asm `i64_add` + `i64_sub` (C bodies removed) | `live` | `runtime/lyn_kernel_i64_{add,sub}_*.S` · `scripts/asm_kernel_smoke.sh` · [KERNEL_PERF.md](KERNEL_PERF.md) |
@@ -179,6 +183,8 @@ Bar honesty: [PREFER_LYN.md](PREFER_LYN.md). Rust stays sealed as `lync`/runtime
 | **F-ASM-99** | G9 Rust zero gate | `live` | [ASM_MIGRATION.md](ASM_MIGRATION.md) · `crates/lyn` **removed** · superseded surface by **F-ASM-100** |
 | **F-ASM-100** | Pure asm sources (0 `.c` / 0 `.rs`) | `live` | [ASM_MIGRATION.md](ASM_MIGRATION.md) · `runtime/asm/*.S` · inventory `rs=0 c=0 h=0` · lyn-tui removed |
 | **F-ASM-101** | Freestanding `--version` (no libc) | `live` | `runtime/asm/lyn_fs_*.S` · `-nostdlib` · `scripts/f_asm_101_smoke.sh` · hosted = `lyn-hosted` |
+| **F-ASM-102** | Freestanding open/read/write mini `.lyn` run | `live` | `lyn_fs_*.S` · `print("…")` / `= "…"` · `scripts/f_asm_102_smoke.sh` |
+| **F-SAFE-01** | Fail-closed `mut` / mutable alias (freestanding check) | `live` | `--safe-check` · E311 · `corpus/f_safe_01_{ok,bad}.lyn` · `scripts/f_safe_01_smoke.sh` |
 | **F-PUB-01** | Public show anti-flank pack (KPI / `lyn demo` TUI / lyngrep / install version) | `live` | [SHOW.md](SHOW.md) · `lyn demo` · `examples/show_demo/main.lyn` · `scripts/lyngrep.sh` · `lyn --version` |
 | **F-PL-31** | TLS multi-host Lyn peer smoke | `live` | `scripts/fleet_tls_smoke.sh` · [FLEET_MULTIHOST.md](FLEET_MULTIHOST.md) |
 | **F-PL-32** | Wire turn metrics JSON | `live` | `scripts/wire_metrics_smoke.sh` · `pack/wire-metrics.json` |

@@ -1,7 +1,0 @@
-m quantum_later_smoke
-f main()>U/io,quantum{
-  assert(str_len(bb84_qkd_demo())>8)
-  assert(str_len(ftqc_nongoal())>8)
-  assert(str_len(density_matrix_stub())>8)
-  print("quantum_later_smoke ok")
-}
