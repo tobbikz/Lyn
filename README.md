@@ -11,7 +11,7 @@ f/main()>U/io{print(greet("lyn"))}
 ```bash
 curl -fsSL https://raw.githubusercontent.com/tobbikz/lyn/main/scripts/install.sh | bash
 export PATH="$HOME/.local/bin:$PATH"
-lyn --version && lyn examples/hello.lyn && ./scripts/show_30s.sh   # needs a clone for examples/
+lyn --version && lyn examples/hello.lyn && "$LYN_VAULT/scripts/show_30s.sh"   # needs a clone for examples/
 ```
 
 ---
@@ -38,7 +38,7 @@ intent → --diagnose (E###) → --ir-envelope → edit IR/source → --fmt --co
        → --run / --vm (--parity) → harness INTENT outbox → optional --agent
 ```
 
-**Quick proofs:** `./scripts/show_30s.sh` · `"$LYN_VAULT/scripts/prefer_lyn_selfcheck.sh"` · `"$LYN_VAULT/scripts/dense_token_kpi.sh"` · `lyn audit`  
+**Quick proofs:** `"$LYN_VAULT/scripts/show_30s.sh"` · `"$LYN_VAULT/scripts/prefer_lyn_selfcheck.sh"` · `"$LYN_VAULT/scripts/dense_token_kpi.sh"` · `lyn audit`  
 **Wire / dense:** [HARNESS.md](docs/HARNESS.md) · [WIRE.md](docs/WIRE.md) · [DENSE_SYNTAX.md](docs/DENSE_SYNTAX.md)
 
 Toolchain host may stay Rust (`lync`). That is fine — agents still **author Lyn**, not the compiler.
@@ -308,14 +308,14 @@ Full matrices: [POLYGLOT.md](docs/POLYGLOT.md) · [CODEGEN.md](docs/CODEGEN.md) 
 lyn --version
 lyn examples/hello.lyn
 lyn harness corpus/harness/inbox_markdown.txt   # E540
-./scripts/show_30s.sh                           # E301 + TAINTED + E540
+"$LYN_VAULT/scripts/show_30s.sh"                           # E301 + TAINTED + E540
 "$LYN_VAULT/scripts/dense_token_kpi.sh"                    # compact vs verbose context size
 lyn audit                                       # live ⇔ evidence
 ```
 
 ```bash
-./scripts/install_lyn_c.sh    # C+asm CLI → ~/.local/bin/lyn (F-ASM-13)
-# or: ./scripts/build_lyn_c.sh && LYN_ROOT=$PWD ./target/debug/lyn make install
+"$LYN_VAULT/scripts/install_lyn_c.sh"    # C+asm CLI → ~/.local/bin/lyn (F-ASM-13)
+# or: "$LYN_VAULT/scripts/build_lyn_c.sh" && LYN_ROOT=$PWD ./target/debug/lyn make install
 ```
 
 ---

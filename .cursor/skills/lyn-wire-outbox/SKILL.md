@@ -21,16 +21,16 @@ Prose/markdown is **not** wire (E540).
 2. Gate it:
 
 ```bash
-./scripts/cursor_wire_outbox.sh path/to/outbox.json
+$LYN_VAULT/Lyn-vault/scripts/cursor_wire_outbox.sh path/to/outbox.json
 # or
-echo '{"li":1,"k":"chat.ping","c":1,"r":"I","b":"{}","f":8}' | ./scripts/cursor_wire_outbox.sh -
+echo '{"li":1,"k":"chat.ping","c":1,"r":"I","b":"{}","f":8}' | $LYN_VAULT/Lyn-vault/scripts/cursor_wire_outbox.sh -
 ```
 
 3. Ship the **harness stdout** (gated outbox), not the draft prose.
 
 ## Fleet
 
-Multi-peer smoke: `./scripts/fleet_wire.sh` (A→Zap→B). Docs: `docs/PLANETARY.md` · `docs/HARNESS.md`.
+Multi-peer smoke: `$LYN_VAULT/scripts/fleet_wire.sh` (A→Zap→B). Docs: `docs/PLANETARY.md` · `docs/HARNESS.md`.
 
 ## Human chat
 
