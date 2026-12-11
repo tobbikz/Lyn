@@ -37,3 +37,6 @@ Pipeline:
 Evidence: [CODEGEN.md](CODEGEN.md) · [MULTI_BACKEND_NORTH.md](MULTI_BACKEND_NORTH.md) · `./scripts/systems_native_smoke.sh` · **F-PL-10**.
 
 **Note:** `--build` proves ELF + `lyn_main` / `lyn_print` / string data linked; print I/O on the AOT binary is still thinner than `--native` (JIT) — smoke checks symbols + JIT print.
+
+**Toolchain → asm (north-star):** [ASM_MIGRATION.md](ASM_MIGRATION.md) · [ASM_BOOTSTRAP.md](ASM_BOOTSTRAP.md).  
+Kernels/ABI in `runtime/`; hello C lexer (**F-ASM-04**). Not “Rust already gone.”

@@ -1,0 +1,222 @@
+{
+  "pack": "asm_migration_stages_v1",
+  "goal": "Rust disappears from Lyn toolchain; asm (+ thin C glue only if documented) remains",
+  "ssot": "docs/ASM_MIGRATION.md",
+  "inventory": "scripts/asm_migration_inventory.sh",
+  "wip": 1,
+  "stages": [
+    {
+      "id": "G0",
+      "feature": "F-ASM-00",
+      "title": "Inventory + tier map",
+      "status": "live",
+      "depends": [],
+      "dod": ["docs/ASM_MIGRATION.md", "scripts/asm_migration_inventory.sh OK"]
+    },
+    {
+      "id": "G1",
+      "feature": "F-ASM-01",
+      "title": "First measured kernel in runtime asm/C",
+      "status": "live",
+      "depends": ["G0"],
+      "dod": ["runtime/lyn_kernel_i64_mul_*.S", "lyn kernel-profile", "scripts/asm_kernel_smoke.sh", "docs/KERNEL_PERF.md"]
+    },
+    {
+      "id": "G1b",
+      "feature": "F-ASM-14",
+      "title": "Hand-asm i64 add+sub (C bodies removed)",
+      "status": "live",
+      "depends": ["G1"],
+      "dod": [
+        "runtime/lyn_kernel_i64_add_*.S",
+        "runtime/lyn_kernel_i64_sub_*.S",
+        "scripts/asm_kernel_smoke.sh",
+        "kernel-profile impl_lang=asm for add"
+      ]
+    },
+    {
+      "id": "G2",
+      "feature": "F-ASM-05",
+      "title": "Host ABI hot path in C/asm",
+      "status": "live",
+      "depends": ["G1"],
+      "dod": ["runtime/lyn_host_abi.c", "scripts/host_abi_c_smoke.sh", "systems_native_smoke", "hello --build print"]
+    },
+    {
+      "id": "G2b",
+      "feature": "F-ASM-15",
+      "title": "Checked Host ABI arith in hand-asm ovf + arith-c",
+      "status": "live",
+      "depends": ["G2", "G1b"],
+      "dod": [
+        "runtime/lyn_asm_ovf_*.S",
+        "runtime/lyn_arith_asm.c",
+        "lyn-c arith-c ≡ wrapping_ok",
+        "scripts/asm_ovf_host_smoke.sh"
+      ]
+    },
+
+    {
+      "id": "G3",
+      "feature": "F-ASM-02",
+      "title": "AOT/native widen named constructs",
+      "status": "live",
+      "depends": ["G1"],
+      "dod": ["wrapping_* via lyn_kernel_i64_*", "scripts/aot_wrapping_smoke.sh", "CODEGEN matrix"]
+    },
+    {
+      "id": "G4",
+      "feature": "F-ASM-03",
+      "title": "VM hot opcodes in asm/C",
+      "status": "live",
+      "depends": ["G2"],
+      "dod": ["vm Add/Sub/Mul → lyn_int_*", "scripts/vm_c_arith_smoke.sh", "eval≡vm"]
+    },
+    {
+      "id": "G5",
+      "feature": "F-ASM-06",
+      "title": "eval delegates to runtime kernels",
+      "status": "live",
+      "depends": ["G4"],
+      "dod": ["eval c_int_*", "wrapping_* kernels", "scripts/eval_c_arith_smoke.sh"]
+    },
+    {
+      "id": "G6",
+      "feature": "F-ASM-04",
+      "title": "Frontend without Rust (bootstrap + C lex hello)",
+      "status": "live",
+      "depends": ["G3", "G5"],
+      "dod": ["docs/ASM_BOOTSTRAP.md", "runtime/lyn_lex_hello.c", "pack/hello_lex_gold.txt", "scripts/asm_lex_hello_smoke.sh"]
+    },
+    {
+      "id": "G6b",
+      "feature": "F-ASM-09",
+      "title": "C/asm parse hello subset",
+      "status": "live",
+      "depends": ["G6"],
+      "dod": ["runtime/lyn_parse_hello.c", "pack/hello_ast_gold.txt", "pack/hello_dense_ast_gold.txt", "scripts/asm_parse_hello_smoke.sh"]
+    },
+    {
+      "id": "G6c",
+      "feature": "F-ASM-10",
+      "title": "Check/types hello without Rust",
+      "status": "live",
+      "depends": ["G6b"],
+      "dod": ["runtime/lyn_check_hello.c", "scripts/asm_check_hello_smoke.sh"]
+    },
+    {
+      "id": "G6d",
+      "feature": "F-ASM-11",
+      "title": "Drive hello print without Rust",
+      "status": "live",
+      "depends": ["G6c"],
+      "dod": ["runtime/lyn_run_hello.c", "scripts/asm_run_hello_smoke.sh", "stdout ≡ lyn eval"]
+    },
+    {
+      "id": "G6e",
+      "feature": "F-ASM-16",
+      "title": "C frontend arith_mul via hand-asm kernel",
+      "status": "live",
+      "depends": ["G6d", "G1b"],
+      "dod": ["examples/arith_mul.lyn", "pack/hello_arith_mul_ast_gold.txt", "lyn-c → 42 via lyn_kernel_i64_mul"]
+    },
+    {
+      "id": "G6f",
+      "feature": "F-ASM-17",
+      "title": "Stack IR wrapping_ok via hand-asm add/sub/mul",
+      "status": "live",
+      "depends": ["G6e"],
+      "dod": ["pack/wrapping_ok_ast_gold.txt", "lyn-c corpus/wrapping_ok.lyn ≡ lyn", "lyn make c"]
+    },
+
+
+    {
+      "id": "G7",
+      "feature": "F-ASM-07",
+      "title": "Kits/product glue off Rust",
+      "status": "live",
+      "depends": ["G6d"],
+      "dod": ["lyn hello-c", "scripts/hello_c_cli_smoke.sh", "stdout ≡ lyn hello.lyn"]
+    },
+    {
+      "id": "G8",
+      "feature": "F-ASM-08",
+      "title": "Minimal C CLI --version + hello-c",
+      "status": "live",
+      "depends": ["G6", "G7"],
+      "dod": ["runtime/lyn_cli_min.c", "scripts/cli_min_c_smoke.sh"]
+    },
+    {
+      "id": "G8b",
+      "feature": "F-ASM-12",
+      "title": "lyn-c + dense/verbose hello paths",
+      "status": "live",
+      "depends": ["G8"],
+      "dod": [
+        "runtime/lyn_cli_min.c .lyn path",
+        "pack/hello_dense_ast_gold.txt",
+        "scripts/cli_min_c_smoke.sh",
+        "scripts/install_lyn_c.sh → ~/.local/bin/lyn-c"
+      ]
+    },
+    {
+      "id": "G6g",
+      "feature": "F-ASM-19",
+      "title": "Stack VM locals/while/if for control.lyn",
+      "status": "live",
+      "depends": ["G6f"],
+      "dod": ["pack/control_ast_gold.txt", "lyn-c corpus/control.lyn → looped", "hand-asm add in loop"]
+    },
+    {
+      "id": "G6h",
+      "feature": "F-ASM-20",
+      "title": "for_range + match_int in C+asm frontend",
+      "status": "live",
+      "depends": ["G6g"],
+      "dod": ["pack/for_range_ast_gold.txt", "pack/match_int_ast_gold.txt", "prefer-C smoke", "LYN_C_AS_LYN"]
+    },
+    {
+      "id": "G6i",
+      "feature": "F-ASM-21",
+      "title": "enums + hand-asm cmp + lyn-c demo",
+      "status": "live",
+      "depends": ["G6h"],
+      "dod": ["lyn_asm_cmp_*.S", "enum_cmp_dense", "lyn-c demo", "LYN_DEMO_C=1"]
+    },
+
+
+    {
+      "id": "G8c.1",
+      "feature": "F-ASM-18",
+      "title": "Prefer C+asm frontend on lyn run (Rust fallback)",
+      "status": "live",
+      "depends": ["G8b", "G6f", "G6g"],
+      "dod": ["try_run_c_frontend", "scripts/c_frontend_prefer_smoke.sh", "make install ships lyn-c"]
+    },
+    {
+      "id": "G8c.2",
+      "feature": "F-ASM-22",
+      "title": "lyn-c test C-capable corpus suite",
+      "status": "live",
+      "depends": ["G8c.1"],
+      "dod": ["pack/c_capable_corpus.txt", "lyn-c test passed=8", "LYN_TEST_C=1"]
+    },
+    {
+      "id": "G8c",
+      "feature": "F-ASM-13",
+      "title": "Full CLI without crates/lync",
+      "status": "live",
+      "depends": ["G8c.2"],
+      "dod": ["no crates/lync/*.rs", "version+demo+hello+make+test", "dogfood ~/.local/bin/lyn without Rust lync"]
+    },
+
+    {
+      "id": "G9",
+      "feature": "F-ASM-99",
+      "title": "Rust zero gate",
+      "status": "live",
+      "depends": ["G8c"],
+      "dod": ["0 .rs under crates/lyn/ (lyn-tui kit excluded)", "dogfood without cargo lync", "all smokes green", "F-ASM-99 live"]
+    }
+  ]
+}

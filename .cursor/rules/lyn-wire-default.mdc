@@ -5,7 +5,7 @@ alwaysApply: true
 
 # Lyn wire (when Lyn is present)
 
-**Detect:** `lyn` on PATH, or repo with `crates/lync`, or `~/Projects/lyn` (Zap product SSOT: `~/Projects/zap`).
+**Detect:** `lyn` on PATH, or repo with `runtime/lyn_cli_min.c` / `crates/lyn`, or `~/Projects/lyn` (Zap product SSOT: `~/Projects/zap`).
 
 ## If Lyn is present
 
