@@ -1,0 +1,11 @@
+m degrade
+
+/// F-WD-05 — graceful degrade route.
+
+.f route(ok: B, primary: S, fallback: S) > S {
+  ? (ok) {
+    ^ primary
+  } : {
+    ^ fallback
+  }
+}

@@ -1,0 +1,15 @@
+m resource
+
+/// F-PH-05 — compute budget accounting lite.
+
+.f spend(budget: I, cost: I) > I {
+  ? (cost > budget) {
+    ^ 0
+  } : {
+    ^ (budget - cost)
+  }
+}
+
+.f fits(budget: I, cost: I) > B {
+  ^ (cost < budget)
+}

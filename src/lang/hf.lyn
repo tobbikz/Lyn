@@ -1,0 +1,15 @@
+m hf
+
+/// F-HF-01/25 lite — epistemic admit + gate surface.
+
+.f admit(x: S) > S {
+  taint(x)
+}
+
+.f clear(x: S) > S {
+  verify_gate(x)
+}
+
+.f tag(x: S) > S {
+  epi_tag(x)
+}
