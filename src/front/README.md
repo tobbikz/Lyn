@@ -1,11 +1,15 @@
-# front — language pipeline
+# front — complete language pipeline
 
-**Usable bar:** spaced-dense → AST → check → eval (+ bytecode compile).
+| Surface | Status |
+|---------|--------|
+| Spaced-dense | live |
+| Compact (`m/name`) | live |
+| Verbose (`module`/`fn`/`let`/`if`/`while`) | live |
+| Control `?` `@` `#` `%` | live |
+| Imports → `src/lang/*.lyn` | live |
+| Speak `wire_out` | live |
+| Bytecode compile/VM | live (expr subset) |
 
-| Piece | Where |
-|-------|--------|
-| Lex / parse / check / eval / VM | `Lyn-vault/bootstrap/lyn.c` (SSOT while rebuilding) |
-| Build | `$LYN_VAULT/scripts/build_lyn_fs.sh` → `target/debug/lyn` |
-| Compile | `lyn --compile in.lyn -o out.lynb` then `lyn --vm out.lynb` |
-
-Asm kernels/cli/host stay under `../kernel|cli|host`. This FE is the compiler/runtime for `.lyn` until the same logic lives fully in asm.
+SSOT implementation: `Lyn-vault/bootstrap/lyn.c`  
+Build: `$LYN_VAULT/scripts/build_lyn_fs.sh`  
+Smoke: `$LYN_VAULT/scripts/full_lang_smoke.sh`
