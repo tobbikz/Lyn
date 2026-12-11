@@ -1145,7 +1145,7 @@ paths = [
   "scripts/c_frontend_prefer_smoke.sh",
 ]
 smoke = ["scripts/c_frontend_prefer_smoke.sh"]
-note = "G8c.1 Mode::Run tries lyn-c first; make install also ships lyn-c; LYN_FORCE_RUST=1"
+note = "G8c.1 lyn run uses the C frontend (re-pointed F-ASM-23: Rust fallback removed with crates/lyn; no LYN_FORCE_RUST)"
 
 [[live]]
 id = "F-ASM-19"
@@ -1359,12 +1359,19 @@ note = "G8c CLI without crates/lync — C+asm lyn dogfood; leftover flag parity 
 id = "F-ASM-99"
 paths = [
   "crates/README_LYN_GONE.md",
-  "runtime/lyn_cli_min.c",
+  "docs/ASM_MIGRATION.md",
+]
+smoke = ["scripts/asm_migration_inventory.sh"]
+note = "G9 Rust zero — crates/lyn removed; see F-ASM-100 for 0 .c as well"
+
+[[live]]
+id = "F-ASM-100"
+paths = [
+  "crates/README_ASM_ONLY.md",
+  "runtime/asm/lyn_cli_min_x86_64.S",
+  "runtime/asm/lyn_parse_hello_x86_64.S",
+  "scripts/build_lyn_c.sh",
   "scripts/asm_migration_inventory.sh",
-  "scripts/f_asm_13_smoke.sh",
-  "scripts/host_abi_c_smoke.sh",
-  "scripts/eval_c_arith_smoke.sh",
-  "scripts/vm_c_arith_smoke.sh",
   "docs/ASM_MIGRATION.md",
 ]
 smoke = [
@@ -1372,9 +1379,21 @@ smoke = [
   "scripts/f_asm_13_smoke.sh",
   "scripts/host_abi_c_smoke.sh",
   "scripts/eval_c_arith_smoke.sh",
-  "scripts/vm_c_arith_smoke.sh",
+  "scripts/asm_run_hello_smoke.sh",
+  "scripts/c_test_smoke.sh",
 ]
-note = "G9 Rust zero gate — crates/lyn removed (0 .rs) · lyn-tui kit excluded · C+asm dogfood"
+note = "Pure asm sources — 0 .c/.h/.rs in tree · runtime/asm/*.S · lyn-tui removed"
+
+[[live]]
+id = "F-ASM-101"
+paths = [
+  "runtime/asm/lyn_fs_x86_64.S",
+  "scripts/build_lyn_fs.sh",
+  "scripts/f_asm_101_smoke.sh",
+  "docs/ASM_MIGRATION.md",
+]
+smoke = ["scripts/f_asm_101_smoke.sh"]
+note = "Freestanding lyn --version via Linux syscalls (no libc); leftover I/O/exec → later ids"
 
 [[planned]]
 id = "F-LANG-05"
@@ -1675,3 +1694,16 @@ note = "lyn pkg add capped pip/npm"
 id = "F-PL-08"
 paths = ["runtime/lyn_cli_min.c", "scripts/install_lyn_c.sh", "scripts/f_asm_13_smoke.sh"]
 note = "lyn make / lyn make install via C CLI (Rust toolchain.rs peeled F-ASM-99)"
+
+[[live]]
+id = "F-ASM-23"
+paths = [
+  "runtime/lyn_cli_min.c",
+  "scripts/c_frontend_prefer_smoke.sh",
+  "scripts/show_demo_smoke.sh",
+  "scripts/aot_wrapping_smoke.sh",
+  "scripts/systems_native_smoke.sh",
+  "docs/ASM_MIGRATION.md",
+]
+smoke = ["scripts/show_30s_c_smoke.sh", "scripts/c_frontend_prefer_smoke.sh", "scripts/show_demo_smoke.sh", "scripts/aot_wrapping_smoke.sh", "scripts/systems_native_smoke.sh"]
+note = "G9a post-gate alignment: diagnose strips // comments (E301 unmasked); prefer-C re-pointed (no Rust fallback); demo = C dump; AOT smokes honest SKIP (F-ASM-24); F-ASM family 19/19 green"
