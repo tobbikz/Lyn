@@ -1,6 +1,6 @@
 m xc
 
-/// F-XC lite — foreign kit frontier doors (results TAINTED until verify_gate).
+/// F-XC — foreign kit frontier (TAINTED until verify_gate).
 
 .f available() > B {
   true
@@ -16,4 +16,16 @@ m xc
 
 .f js_door(expr: S) > S {
   taint(str_concat("xc.js:", expr))
+}
+
+.f c_door(src: S) > S {
+  taint(str_concat("xc.c:", src))
+}
+
+.f lua_door(src: S) > S {
+  taint(str_concat("xc.lua:", src))
+}
+
+.f asm_door(src: S) > S {
+  taint(str_concat("xc.asm:", src))
 }

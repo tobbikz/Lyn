@@ -1,9 +1,13 @@
 m hf
 
-/// F-HF-01/25 lite — epistemic admit + gate surface.
+/// F-HF lite — epistemic admit, infer, LOD alias, dry-run.
 
 .f admit(x: S) > S {
   taint(x)
+}
+
+.f infer(x: S) > S {
+  str_concat("Inf|", x)
 }
 
 .f clear(x: S) > S {
@@ -12,4 +16,16 @@ m hf
 
 .f tag(x: S) > S {
   epi_tag(x)
+}
+
+.f dry() > B {
+  true
+}
+
+.f clock_tick(t: I) > I {
+  ^ (t + 1)
+}
+
+.f lod(level: I, lo: S, hi: S) > S {
+  ? (level < 1) { ^ lo } : { ^ hi }
 }
