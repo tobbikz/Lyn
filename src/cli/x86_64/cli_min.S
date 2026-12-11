@@ -117,16 +117,16 @@ run_child:
 	.section	.rodata.str1.8
 	.align 8
 .LC8:
-	.string	"%s/runtime/asm/lyn_arith_asm_%s.S"
+	.string	"%s/src/host/%s/arith.S"
 	.align 8
 .LC9:
-	.string	"%s/runtime/lyn_kernel_i64_add_%s.S"
+	.string	"%s/src/kernel/%s/i64_add.S"
 	.align 8
 .LC10:
-	.string	"%s/runtime/lyn_kernel_i64_sub_%s.S"
+	.string	"%s/src/kernel/%s/i64_sub.S"
 	.align 8
 .LC11:
-	.string	"%s/runtime/lyn_kernel_i64_mul_%s.S"
+	.string	"%s/src/kernel/%s/i64_mul.S"
 	.align 8
 .LC12:
 	.string	"lyn_cli_min: arith-c assemble failed\n"
@@ -273,16 +273,16 @@ arith_c:
 	.section	.rodata.str1.8
 	.align 8
 .LC19:
-	.string	"%s/runtime/asm/lyn_parse_hello_%s.S"
+	.string	"%s/../Lyn-vault/pack/frontend/parse_hello_%s.S"
 	.align 8
 .LC20:
-	.string	"%s/runtime/asm/lyn_check_hello_%s.S"
+	.string	"%s/../Lyn-vault/pack/frontend/check_hello_%s.S"
 	.align 8
 .LC21:
-	.string	"%s/runtime/asm/lyn_run_hello_%s.S"
+	.string	"%s/../Lyn-vault/pack/frontend/run_hello_%s.S"
 	.section	.rodata.str1.1
 .LC22:
-	.string	"%s/runtime/lyn_asm_cmp_%s.S"
+	.string	"%s/src/kernel/%s/cmp.S"
 	.section	.rodata.str1.8
 	.align 8
 .LC23:
@@ -865,7 +865,7 @@ hello_c:
 	.section	.rodata.str1.8
 	.align 8
 .LC34:
-	.string	"%s/runtime/asm/lyn_kernels_bench_%s.S"
+	.string	"%s/../Lyn-vault/pack/bench/kernels_bench_%s.S"
 	.align 8
 .LC35:
 	.string	"lyn_cli_min: kernel-profile assemble failed\n"
@@ -892,7 +892,7 @@ hello_c:
 	.section	.rodata.str1.8
 	.align 8
 .LC44:
-	.string	"    \"source\": \"runtime/lyn_kernel_i64_add_%s.S\",\n"
+	.string	"    \"source\": \"src/kernel/i64_add_%s.S\",\n"
 	.align 8
 .LC45:
 	.string	"    \"note\": \"F-ASM-13 C CLI kernel-profile\""
@@ -905,7 +905,7 @@ hello_c:
 	.string	"    \"kernel\": \"lyn_kernel_i64_mul\","
 	.align 8
 .LC48:
-	.string	"    \"source\": \"runtime/lyn_kernel_i64_mul_%s.S\",\n"
+	.string	"    \"source\": \"src/kernel/i64_mul_%s.S\",\n"
 	.section	.rodata.str1.1
 .LC49:
 	.string	"    \"note\": \"F-ASM-01/13\""
@@ -1584,7 +1584,7 @@ copy_file:
 	.section	.rodata.str1.8
 	.align 8
 .LC74:
-	.string	"%s/runtime/asm/lyn_cli_min_%s.S"
+	.string	"%s/src/cli/%s/cli_min.S"
 	.section	.rodata.str1.1
 .LC75:
 	.string	"lyn_cli_min: mkdir %s failed\n"
@@ -2008,10 +2008,10 @@ demo_c.isra.0:
 	.section	.rodata.str1.8
 	.align 8
 .LC106:
-	.string	"runtime/asm/lyn_parse_hello_x86_64.S"
+	.string	"../Lyn-vault/pack/frontend/parse_hello_x86_64.S"
 	.align 8
 .LC107:
-	.string	"runtime/asm/lyn_parse_hello_aarch64.S"
+	.string	"../Lyn-vault/pack/frontend/parse_hello_aarch64.S"
 	.section	.rodata.str1.1
 .LC108:
 	.string	"--version"
