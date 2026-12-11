@@ -1,0 +1,12 @@
+m prov
+
+/// Provenance / checkpoint lite (Wave 2 close).
+
+.f stamp(id: S, note: S) > S / fs {
+  write_file(str_concat("/tmp/lyn_prov_", id), note)
+  ^ str_concat("prov:", id)
+}
+
+.f recall(id: S) > S / fs {
+  read_file_soft(str_concat("/tmp/lyn_prov_", id))
+}

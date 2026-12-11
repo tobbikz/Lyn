@@ -1,18 +1,13 @@
-# lang — core Lyn prelude (inside the language tree)
+# lang — Lyn prelude modules
 
-Lives under `src/` with the asm engine. **Not** product apps (Zap = `~/Projects/zap`).
+Zap is **not** here (`~/Projects/zap`). Avoid nested `i` inside modules (FE nest gap).
 
-| Module | Role |
-|--------|------|
-| `speak` `wire` `intent` | Agent think + peer wire |
-| `math` `str` `list` `rand` | Core helpers |
-| `stats` `ml` `tensor` | ML/stats kits (lite) |
-| `mem` `worlds` `state` | Mem + fork_world + state slots |
-| `quantum` | QPU door → TAINTED |
-| `bio` | Biotech doors + dual-use refuse |
-| `skill` `clock` | Hot skills + Lamport |
-| `rea` | REA bridge |
+| Area | Modules |
+|------|---------|
+| Wire | `speak` `wire` `intent` `llm_gate` |
+| Core | `math` `str` `list` `rand` |
+| Kits | `sql` `stats` `ml` `tensor` `http` via FE |
+| Spine | `mem` `worlds` `state` `prov` `quota` |
+| Domains | `quantum` `bio` `med` `skill` `clock` `rea` |
 
-Optional UI → [`../../std/tui.lyn`](../../std/tui.lyn).
-
-Note: avoid nested `i` inside prelude modules (FE import nest gap); compose from the app file instead.
+UI optional: [`../../std/tui.lyn`](../../std/tui.lyn).
