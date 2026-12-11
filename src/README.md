@@ -15,6 +15,6 @@ Implementation of the Lyn language (asm). Rust toolchain was removed (F-ASM-100)
 
 Docs, corpus, examples, smokes: `~/Projects/Lyn-vault/`.
 
-**FE (live):** `fe.S` SSOT (no `.c`). Wave4 wire/http; Wave5 domain kits in `src/lang` (`stats`/`ml`/`mem`/`worlds`/`quantum`). Zap = separate app (`~/Projects/zap`).
+**FE (live):** `fe.S` SSOT (no `.c`). Wave4 wire/http; Wave5 domains in `src/lang` (stats/ml/tensor/mem/worlds/quantum/bio/skill/clock/state). Zap = separate app.
 
 **Two Lyn layers:** program dialect = spaced-dense `.lyn` (`DENSE_SYNTAX.md`). Agent think/peer dialect = **Speak** (`Lyn-vault/docs/SPEAK.md`) → `li/k/c/r/b/f` wire.

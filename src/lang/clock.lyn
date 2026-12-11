@@ -1,0 +1,15 @@
+m clock
+
+/// F-PH-03 lite — Lamport tick/merge (caller holds counters).
+
+.f tick(t: I) > I {
+  ^ (t + 1)
+}
+
+.f merge(a: I, b: I) > I {
+  ? (a > b) {
+    ^ (a + 1)
+  } : {
+    ^ (b + 1)
+  }
+}

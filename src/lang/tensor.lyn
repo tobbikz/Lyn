@@ -1,0 +1,27 @@
+m tensor
+
+/// F-ML-01/10 lite — CPU list-backed tensor helpers (no grammar sugar).
+
+.f available() > B {
+  true
+}
+
+.f zeros3() > L {
+  ^ [0, 0, 0]
+}
+
+.f ones3() > L {
+  ^ [1, 1, 1]
+}
+
+.f arange3() > L {
+  ^ [0, 1, 2]
+}
+
+.f sum(xs: L) > I {
+  list_sum(xs)
+}
+
+.f fused_add(a: I, b: I, c: I) > I {
+  ^ (a + b + c)
+}

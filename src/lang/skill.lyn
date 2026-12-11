@@ -1,0 +1,15 @@
+m skill
+
+.f register(name: S, ver: S) > S / fs {
+  write_file(str_concat("/tmp/lyn_mem_skill_", name), ver)
+  ^ name
+}
+
+.f has(name: S) > B / fs {
+  v := read_file_soft(str_concat("/tmp/lyn_mem_skill_", name))
+  ^ (str_len(v) > 0)
+}
+
+.f get(name: S) > S / fs {
+  read_file_soft(str_concat("/tmp/lyn_mem_skill_", name))
+}
