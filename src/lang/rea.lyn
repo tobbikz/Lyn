@@ -1,0 +1,11 @@
+m rea
+
+/// REA host bridge helpers (prelude, ! rea).
+
+.f ready() > B / rea {
+  rea_available()
+}
+
+.f analyze_path(path: S) > S / rea {
+  rea_analyze(path)
+}
