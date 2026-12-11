@@ -1,0 +1,15 @@
+m quota
+
+/// Quotas / fuel helpers (Wave 2 close). Hard fuel stays FE @fuel.
+
+.f ok(used: I, limit: I) > B {
+  ^ (used < limit)
+}
+
+.f remain(used: I, limit: I) > I {
+  ? (used < limit) {
+    ^ (limit - used)
+  } : {
+    ^ 0
+  }
+}

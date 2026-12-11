@@ -1,0 +1,24 @@
+m llm_gate
+
+/// F-PL-13 lite — vendor-neutral wire gate helpers (harness is the runtime check).
+
+.f available() > B {
+  true
+}
+
+.f prompt() > S {
+  ^ "Outbox must be compact lyn_intent JSON only. Prose and markdown are E540."
+}
+
+.f check_kind(raw: S) > S {
+  k := intent_k(raw)
+  ? (str_len(k) == 0) {
+    ^ "E540:bad-intent"
+  } : {
+    ^ k
+  }
+}
+
+.f ok_wire(k: S, b: S) > S / io {
+  wire_out(k, "1", "S", b, "8")
+}

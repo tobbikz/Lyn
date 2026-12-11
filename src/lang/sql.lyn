@@ -1,0 +1,15 @@
+m sql
+
+/// F-PL-15 lite — SQL kit door (TAINTED). Host sqlite deepen later.
+
+.f available() > B {
+  true
+}
+
+.f dry(q: S) > S {
+  taint(str_concat("sql.dry:", q))
+}
+
+.f eval(q: S) > S {
+  taint(str_concat("sql:", q))
+}
