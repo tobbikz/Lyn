@@ -1,0 +1,25 @@
+m worlds
+
+/// F-WD-01 lite — fork_world / commit / abort via sandbox files.
+
+.f sandbox(id: S) > S {
+  str_concat("/tmp/lyn_world_", id)
+}
+
+.f fork(id: S, src: S) > S / fs {
+  body := read_file(src)
+  write_file(sandbox(id), body)
+  ^ id
+}
+
+.f read(id: S) > S / fs {
+  read_file_soft(sandbox(id))
+}
+
+.f commit(id: S, dst: S) > U / fs {
+  write_file(dst, read_file(sandbox(id)))
+}
+
+.f abort(id: S) > U / fs {
+  write_file(sandbox(id), "")
+}

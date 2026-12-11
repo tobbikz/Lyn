@@ -1,0 +1,7 @@
+m ml
+
+/// F-ML-12 lite — ML kit discovery (compute via host kits later).
+
+.f available() > B {
+  true
+}
