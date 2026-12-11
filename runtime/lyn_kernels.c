@@ -1,7 +1,4 @@
-/* F-TL-17 S11 — hot runtime kernels (C). Profile evidence: docs/KERNEL_PERF.md */
-#include <stdint.h>
-
-/* Pure i64 add — candidate for host hot paths that today use Rust wrapping_add. */
-int64_t lyn_kernel_i64_add(int64_t a, int64_t b) {
-    return a + b;
-}
+/* F-ASM-14 — add/sub/mul kernels live in runtime/lyn_kernel_i64_{add,sub,mul}_*.S.
+ * This TU kept so older docs/scripts that mention lyn_kernels.c still resolve;
+ * it exports nothing.
+ */

@@ -20,7 +20,7 @@ lyn --run examples/lyn_first_smoke.lyn
 lyn --run examples/lyn_first_bad_pre.lyn   # expect E503
 ```
 
-Prefer `lyn make` / `lyn make install` (animated; hides cargo). Bootstrap once: `cargo build -p lync --bin lyn`. If mid-feature build is broken, use last good `target/debug/lyn`.
+Prefer `lyn make` / `lyn make install` (C+asm CLI; F-ASM-13). Bootstrap: `./scripts/build_lyn_c.sh` → `target/debug/lyn`, or `./scripts/install_lyn_c.sh` → `~/.local/bin/lyn`. Language crate Rust remains until F-ASM-99.
 
 ## WIP = 1 (no partials)
 

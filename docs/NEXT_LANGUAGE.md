@@ -21,10 +21,18 @@ Inventory/domain filing is **closed** (board empty; F-DOM-01 live). North-star p
 | **1** | Backend honesty (AOT ↔ native) | **F-LANG-01** | `live` in v0.3.0 |
 | **2** | Surface & ergonomics / diagnostics | **F-LANG-02** | `live` in v0.3.0 |
 | 3 | Dense author-surface KPI | **F-LANG-03** | `live` — compact vs verbose bytes/token proxy |
-| 4 | Wire deepen | F-WIRE / **F-LANG-04** | planned |
-| 5 | Trust spine | #460 path | planned |
-| 6 | QPU door → evidence | #459 path | planned |
-| 7 | Perf / wire throughput deepen | #49 + wire KPI | planned (wire pack already live) |
+| 4 | Wire deepen | **F-LANG-05** | planned (scaffold live as F-PL-32…41) |
+| 5 | Trust spine | **F-LANG-06** · #460 | planned |
+| 6 | QPU door → evidence | **F-LANG-07** · #459 | planned |
+| 7 | Perf / throughput deepen | **F-LANG-08** | planned (measured only) |
+
+`F-LANG-04` umbrella was **reshaped** (WIP=1) into F-LANG-05…08 — no sticky mega-`planned`.
+
+## Asm toolchain migration (stages G0–G9)
+
+Full goals/DoD: [ASM_MIGRATION.md](ASM_MIGRATION.md) · [`pack/asm-stages.json`](../pack/asm-stages.json) · **F-ASM-00** `live`.  
+Path: G1 kernel → G2 host ABI → G3 AOT → G4–G5 VM/eval → G6 frontend → G7 kits → G8 CLI → **G9 Rust zero**.  
+**Next WIP=1:** **F-ASM-99** (Rust zero — `0` `.rs` under `crates/`). F-ASM-13 `live` (CLI = C+asm; `crates/lync` gone).
 
 ## F-LANG-01 — AOT ↔ native honesty (AC closed)
 
@@ -47,7 +55,7 @@ Leftover (wider AOT surface / LLVM) → new planned id, not sticky partial.
 2. `scripts/dense_token_kpi.sh` JSON: `ratio_compact_over_verbose` **&lt; 0.75**; `token_proxy = ceil(bytes/4)` (not model tok/s).
 3. Docs: [DENSE_SYNTAX.md](DENSE_SYNTAX.md) · this file.
 
-Leftover wire/trust/QPU deepen → **F-LANG-04**, not sticky partial.
+Leftover wire/trust/QPU/perf deepen → **F-LANG-05…08** (one WIP slice at a time).
 
 ## Public show (F-PUB-01)
 

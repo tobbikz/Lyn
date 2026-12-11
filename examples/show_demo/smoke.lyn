@@ -1,0 +1,102 @@
+m show_demo_smoke
+// CI: LYN_TUI=dump lyn examples/show_demo/smoke.lyn
+
+f rep(n:I,ch:S)>S{
+  out:=""
+  i:=0
+  @(i<n){out=str_concat(out,ch) i=i+1}
+  out
+}
+
+f bar(label:S,val:I,mx:I,w:I)>S{
+  fill:=0
+  ?(mx>0){
+    fill=((val*w)/mx)
+    ?(fill>w){fill=w}:{}
+    ?(fill<0){fill=0}:{}
+  }:{}
+  empty:=(w-fill)
+  str_concat(str_concat(str_concat(str_concat(label,"  "),rep(fill,"█")),rep(empty,"░")),str_concat("  ",str_int(val)))
+}
+
+f paint(tab:I)>U/tui{
+  tui_clear()
+  tui_theme("black")
+  tui_layout("home")
+  tui_masthead("LYN")
+  tui_title("show_demo")
+  tui_status("measured substrate · try it yourself")
+  tui_tabs("Dense,Wire,Grep,Gates,Score",tab)
+  tui_footer_brand("Lyn")
+  tui_footer("n next · p prev · q quit")
+  #tab{
+    0>{
+      tui_section("dense author surface")
+      tui_line(bar("verbose",208,208,28))
+      tui_line(bar("compact",137,208,28))
+      tui_line("ratio  0.66×")
+    }
+    1>{
+      tui_section("wire vs prose")
+      tui_line(bar("prose",555,555,28))
+      tui_line(bar("wire ",155,555,28))
+      tui_line("ratio  0.28×")
+    }
+    2>{
+      tui_section("lyngrep dogfood")
+      tui_line("tool-shaped · language unchanged")
+    }
+    3>{
+      tui_section("law gates")
+      tui_list_row(1,"E301")
+      tui_list_row(1,"TAINTED")
+      tui_list_row(1,"E540")
+    }
+    _>{
+      tui_section("scoreboard")
+      tui_line("dense  0.66×")
+      tui_line("wire   0.28×")
+      tui_line("gates  pass")
+    }
+  }
+  tui_present()
+}
+
+f main()>U/io,tui{
+  tui_open(80,24)
+  tui_push_key("n")
+  tui_push_key("n")
+  tui_push_key("n")
+  tui_push_key("n")
+  tui_push_key("q")
+  // dump/non-live: still walk tabs via queued keys if live-ish queue works
+  ?(tui_live()==0){
+    paint(0)
+    paint(1)
+    paint(2)
+    paint(3)
+    paint(4)
+    tui_close()
+    print("show_demo_ok")
+  }:{
+    tab:=0
+    running:=1
+    paint(tab)
+    @(running==1){
+      #tui_poll_key(){
+        Some(k)>{
+          ?(k=="q"){running=0}:{
+            ?(k=="n"){
+              tab=(tab+1)
+              ?(tab>4){tab=0}:{}
+              paint(tab)
+            }:{}
+          }
+        }
+        None>{}
+      }
+    }
+    tui_close()
+    print("show_demo_ok")
+  }
+}

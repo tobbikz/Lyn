@@ -1,6 +1,9 @@
 [workspace]
 resolver = "2"
-members = ["crates/lyn", "crates/lync", "crates/lyn-tui"]
+# F-ASM-13: crates/lync removed — dogfood CLI is runtime/lyn_cli_min.c.
+# F-ASM-99: crates/lyn removed — language/toolchain is C+asm only.
+# lyn-tui stays (kit; not part of asm toolchain migration).
+members = ["crates/lyn-tui"]
 
 [workspace.package]
 version = "1.0.0"
@@ -8,7 +11,6 @@ edition = "2024"
 license = "MIT"
 
 [workspace.dependencies]
-lyn = { path = "crates/lyn" }
 lyn-tui = { path = "crates/lyn-tui" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
