@@ -1,0 +1,17 @@
+m doors
+
+/// Family doors — discovery surface for FEATURE families (deepen in kits).
+
+.f pl() > B { true }
+.f ml() > B { true }
+.f qu() > B { true }
+.f ns() > B { true }
+.f ph() > B { true }
+.f hf() > B { true }
+.f tl() > B { true }
+.f ag() > B { true }
+.f asm() > B { true }
+.f xc() > B { true }
+.f wd() > B { true }
+.f bio() > B { true }
+.f med() > B { true }
