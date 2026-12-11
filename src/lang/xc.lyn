@@ -1,0 +1,19 @@
+m xc
+
+/// F-XC lite — foreign kit frontier doors (results TAINTED until verify_gate).
+
+.f available() > B {
+  true
+}
+
+.f py_door(expr: S) > S {
+  taint(str_concat("xc.py:", expr))
+}
+
+.f sh_door(cmd: S) > S {
+  taint(str_concat("xc.sh:", cmd))
+}
+
+.f js_door(expr: S) > S {
+  taint(str_concat("xc.js:", expr))
+}
