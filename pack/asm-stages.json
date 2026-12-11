@@ -216,7 +216,23 @@
       "title": "Rust zero gate",
       "status": "live",
       "depends": ["G8c"],
-      "dod": ["0 .rs under crates/lyn/ (lyn-tui kit excluded)", "dogfood without cargo lync", "all smokes green", "F-ASM-99 live"]
+      "dod": ["0 .rs under crates/lyn/", "dogfood without cargo lync", "F-ASM-99 live"]
+    },
+    {
+      "id": "G10",
+      "feature": "F-ASM-100",
+      "title": "Pure asm sources (0 .c / 0 .rs)",
+      "status": "live",
+      "depends": ["G9"],
+      "dod": ["rs=0 c=0 h=0 inventory", "runtime/asm/*.S CLI", "lyn-tui removed", "smokes green"]
+    },
+    {
+      "id": "G11",
+      "feature": "F-ASM-101",
+      "title": "Freestanding --version (no libc)",
+      "status": "live",
+      "depends": ["G10"],
+      "dod": ["lyn_fs_*.S", "-nostdlib static", "f_asm_101_smoke", "lyn-hosted for full frontend"]
     }
   ]
 }

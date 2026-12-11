@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Install Lyn on Linux / macOS → ~/.local/bin/lyn (override with LYN_INSTALL_ROOT / PREFIX).
-# F-ASM-13: prefers C+asm CLI (runtime/lyn_cli_min.c); no cargo / no crates/lync.
+# F-ASM-100: asm CLI (runtime/asm/lyn_cli_min_*.S); no .c / no cargo toolchain.
 set -euo pipefail
 
 PREFIX="${LYN_INSTALL_ROOT:-${PREFIX:-$HOME/.local}}"
@@ -40,17 +40,20 @@ download_release() {
 }
 
 resolve_root() {
-  if [[ -n "${LYN_ROOT:-}" && -f "$LYN_ROOT/runtime/lyn_cli_min.c" ]]; then
-    echo "$LYN_ROOT"
-    return
-  fi
+  local asm
+  for asm in runtime/asm/lyn_cli_min_x86_64.S runtime/asm/lyn_cli_min_aarch64.S; do
+    if [[ -n "${LYN_ROOT:-}" && -f "$LYN_ROOT/$asm" ]]; then
+      echo "$LYN_ROOT"
+      return
+    fi
+  done
   local here
   here="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/.." 2>/dev/null && pwd || true)"
-  if [[ -n "$here" && -f "$here/runtime/lyn_cli_min.c" ]]; then
+  if [[ -n "$here" && -f "$here/runtime/asm/lyn_cli_min_x86_64.S" ]]; then
     echo "$here"
     return
   fi
-  if [[ -f "$PWD/runtime/lyn_cli_min.c" ]]; then
+  if [[ -f "$PWD/runtime/asm/lyn_cli_min_x86_64.S" ]]; then
     echo "$PWD"
     return
   fi
@@ -59,9 +62,9 @@ resolve_root() {
 
 build_from_source() {
   local root="$1"
-  echo "→ building C+asm CLI from $root …"
+  echo "→ building asm CLI from $root …"
   if ! command -v cc >/dev/null 2>&1; then
-    echo "E: cc not found (need a C compiler for runtime/lyn_cli_min.c)" >&2
+    echo "E: cc not found (assembler/linker for runtime/asm/*.S)" >&2
     exit 1
   fi
   export LYN_ROOT="$root"
@@ -71,7 +74,7 @@ build_from_source() {
 if download_release; then
   echo "→ installed: $DEST (GitHub release)"
 else
-  echo "→ release binary unavailable; using C+asm source build…"
+  echo "→ release binary unavailable; using asm source build…"
   ROOT="$(resolve_root)"
   CLEANUP=""
   if [[ -z "$ROOT" ]]; then

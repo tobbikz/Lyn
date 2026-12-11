@@ -1,18 +1,17 @@
 # Asm migration inventory (north-star)
 
-**Goalpost (F-ASM-99):** language/toolchain Rust under `crates/lyn` is **gone** — dogfood is C+asm (`runtime/lyn_cli_min.c`).
-`lyn-tui` stays as a Rust **kit** (explicitly out of gate). Apps stay `.lyn` (F-PL-00).
+**Goalpost (F-ASM-100/101):** **0** `.c` / `.h` / `.rs` in-tree. Primary `lyn` is **freestanding** (`lyn_fs_*.S`, no libc) for `--version`. Full run frontend remains **hosted** (`lyn-hosted`, still links libc until later freestanding I/O slices). Apps stay `.lyn` (F-PL-00).
 
-Evidence today: [LOW_LEVEL.md](LOW_LEVEL.md) · [CODEGEN.md](CODEGEN.md) · [KERNEL_PERF.md](KERNEL_PERF.md) · `./scripts/systems_native_smoke.sh`.
+Evidence today: [LOW_LEVEL.md](LOW_LEVEL.md) · [CODEGEN.md](CODEGEN.md) · [KERNEL_PERF.md](KERNEL_PERF.md) · F-ASM smoke family (**19/19 green** as of F-ASM-23; `systems_native_smoke` is an honest SKIP — Rust AOT emit removed, planned return **F-ASM-24**).
 
 ## Snapshot (2026-12-11)
 
 | Tree | Files | ~LOC | Role |
 |------|------:|-----:|------|
-| `crates/lyn` | **0** | **0** | **removed** (F-ASM-99) — see `crates/README_LYN_GONE.md` |
-| `crates/lyn-tui` | 6 `.rs` | ~2.7k | TUI **kit** — **out of asm migration** (stays Rust; not F-ASM-99) |
-| `crates/lync` | **0** | **0** | **removed** (F-ASM-13) — CLI = `runtime/lyn_cli_min.c` |
-| `runtime/` | C + `.S` | (regen) | AOT entry + kernels + Host ABI + C frontend + CLI |
+| `crates/lyn` | **0** | **0** | **removed** (F-ASM-99) |
+| `crates/lyn-tui` | **0** | **0** | **removed** (F-ASM-100) |
+| `crates/lync` | **0** | **0** | **removed** (F-ASM-13) |
+| `runtime/` | **`.S` only** | (regen) | kernels + frontend + CLI emitted asm (`runtime/asm/`) |
 | Hand `.S` in-tree | 10 | — | add/sub/mul + ovf + cmp (F-ASM-01/14/15/21) |
 | **Gate (F-ASM-99)** | **0** under `crates/lyn/` | — | `lyn-tui` excluded (kit, not toolchain) |
 | **B0 baseline** | 117 files | 41497 LOC | `crates/lyn` before F-ASM-99 peel wave (2026-12-11) |
@@ -269,6 +268,23 @@ Each stage flips `live` only with: named AC + paths in `features_audit.toml` + s
 | **Depends** | G8c |
 | **Done** | `crates/lyn` **removed** · inventory `remaining 0%` · workspace members = `lyn-tui` only |
 
+### G9a — Post-gate smoke alignment (F-ASM-23)
+
+| | |
+|--|--|
+| **Id** | **F-ASM-23** `live` |
+| **Goal** | Every F-ASM gate tells the truth after Rust-zero — no stale Rust-era assertions |
+| **DoD** | `diagnose_c` strips `//` comments (the `/fs` inside `effect_fs_required.lyn`'s own comment masked E301) · `show_30s_c_smoke` green · `c_frontend_prefer_smoke` re-pointed to C-only corpus golds + `label.lyn` boundary gate · `show_demo_smoke` = `lyn demo` C dump · `aot_wrapping_smoke` / `systems_native_smoke` honest SKIPs (return: F-ASM-24) · F-ASM family **19/19 green** · dogfood binaries reinstalled from source |
+| **Date** | 2026-12-11 |
+
+**Kit-surface inventory (decision needed → F-ASM-26):** 21 product/kit smokes fail —
+`fleet_*` (5) · `wire_*` (3) · `planetary*` (4) · `polyglot_real` · `quantum_planetary` ·
+`net_kit` · `pkg_npm` · `airflow_*` (2) · `llm_gate_*` · `aot_native_rec` ·
+`framework_http` · `frameworks_planetary`. Root cause is **not** environmental: their Rust
+host subcommands (`lyn llm-gate`, wire `chat.ping`, polyglot probe, …) were removed with
+`crates/lyn` (F-ASM-99) and the C CLI implements only the hello-family subset. Options:
+(a) port kits to `.lyn` + HostCall/C, (b) retire scripts/docs/FEATURE rows. WIP=1: decide one at a time.
+
 ## Phased feature ids (WIP=1)
 
 | Id | Stage | Status |
@@ -297,6 +313,10 @@ Each stage flips `live` only with: named AC + paths in `features_audit.toml` + s
 | **F-ASM-12** | G8b lyn-c + dense hello | `live` |
 | **F-ASM-13** | G8c CLI sans lync | `live` |
 | **F-ASM-99** | G9 | `live` |
+| **F-ASM-23** | G9a post-gate smoke alignment | `live` |
+| **F-ASM-24** | G9b C-native emit (`--emit-obj`/`--emit-asm`/`--build`) | `planned` |
+| **F-ASM-25** | G9c C frontend coverage (`label_*` + TUI demo run) | `planned` |
+| **F-ASM-26** | G9d kit-surface decision (port vs retire) | `planned` |
 
 ## Non-goals (this map)
 

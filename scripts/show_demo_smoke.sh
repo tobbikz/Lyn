@@ -1,19 +1,14 @@
 #!/usr/bin/env bash
-# F-PUB-01 — show_demo Lyn TUI dump (no interactive tty).
+# F-PUB-01/23 — show demo gate, C era. The Rust TUI dump path (smoke.lyn +
+# tui_* builtins under LYN_TUI=dump) died with crates/lyn (F-ASM-99).
+# Gate: `lyn demo` static C dump (demo_c) — no Rust, no tty.
+# Runtime TUI demo of examples/show_demo/smoke.lyn → planned F-ASM-25.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
-if [[ -z "${LYN:-}" ]]; then
-  if [[ -x "$ROOT/target/debug/lyn" ]]; then
-    LYN="$ROOT/target/debug/lyn"
-  elif [[ -x "$ROOT/target/release/lyn" ]]; then
-    LYN="$ROOT/target/release/lyn"
-  else
-    LYN="$(command -v lyn 2>/dev/null || true)"
-  fi
-fi
-[[ -x "${LYN:-}" ]] || { echo "E: lyn missing" >&2; exit 1; }
-export LYN_TUI="${LYN_TUI:-dump}"
-out=$("$LYN" "$ROOT/examples/show_demo/smoke.lyn")
-echo "$out" | grep -q 'show_demo_ok'
+LYN="${LYN:-$(./scripts/resolve_lyn.sh)}"
+export LYN_ROOT="$ROOT"
+out="$("$LYN" demo)"
+echo "$out" | grep -q 'C frontend'
+echo "$out" | grep -q 'show_demo'
 echo "OK show_demo_smoke"

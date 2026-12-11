@@ -105,7 +105,7 @@ Bar honesty: [PREFER_LYN.md](PREFER_LYN.md). Rust stays sealed as `lync`/runtime
 | **F-PL-07** | `lyn pkg add` capped pip/npm | `live` | `pkg_add_foreign` → `.lyn-vendor/` · shared `cli_ux` spinner |
 | **F-PL-08** | `lyn make` / `lyn make install` branded toolchain | `live` | C CLI `lyn_cli_min` make/install (F-ASM-13; Rust `toolchain.rs` peeled) |
 | **F-PL-09** | Planetary micro-fleet (≥3 peers, no markdown SSOT) | `live` | A→Zap→B `scripts/fleet_wire.sh` + Cursor outbox gate · [PLANETARY.md](PLANETARY.md) |
-| **F-PL-10** | Systems native path (ELF + machine asm + `lyn_rt.c`) | `live` | `--emit-asm` / `--emit-obj` / `--build` · [LOW_LEVEL.md](LOW_LEVEL.md) · `scripts/systems_native_smoke.sh` |
+| **F-PL-10** | Systems native path (ELF + machine asm + `lyn_rt.c`) | `live` | `--emit-asm` / `--emit-obj` / `--build` · [LOW_LEVEL.md](LOW_LEVEL.md) · `scripts/systems_native_smoke.sh` (**SKIP** since F-ASM-23: Rust AOT host removed in F-ASM-99; return planned = **F-ASM-24**) |
 | **F-PL-11** | Polyglot C/asm (`c_eval` / `asm_eval` like `py_call`) | `live` | `cc` capped child · [POLYGLOT.md](POLYGLOT.md) · `corpus/polyglot_c_asm.lyn` · `lyn c-asm-polyglot` |
 | **F-PL-12** | Net kit graduated (`http_get` evidence, not Zap-owned) | `live` | [NET_KIT.md](NET_KIT.md) · `scripts/net_kit_smoke.sh` · `corpus/net_kit.lyn` |
 | **F-PL-13** | H9 LLM-agnostic wire gate (vendor=none) | `live` | `lyn llm-gate` prompt/gbnf/schema/check · [LLM_GATE.md](LLM_GATE.md) |
@@ -159,7 +159,7 @@ Bar honesty: [PREFER_LYN.md](PREFER_LYN.md). Rust stays sealed as `lync`/runtime
 | **F-ASM-15** | G2b Host ABI checked arith → hand-asm ovf + `arith-c` | `live` | `runtime/lyn_asm_ovf_*.S` · `runtime/lyn_arith_asm.c` · `scripts/asm_ovf_host_smoke.sh` |
 | **F-ASM-16** | G6e C frontend `arith_mul` via hand-asm `wrapping_mul` | `live` | `examples/arith_mul.lyn` · parse/check/run · `scripts/asm_run_hello_smoke.sh` |
 | **F-ASM-17** | G6f stack IR: `wrapping_ok` via hand-asm add/sub/mul | `live` | `pack/wrapping_ok_ast_gold.txt` · `lyn-c corpus/wrapping_ok.lyn` · `scripts/asm_run_hello_smoke.sh` |
-| **F-ASM-18** | G8c.1 prefer C+asm frontend on `lyn <file.lyn>` (Rust fallback) | `live` | `try_run_c_frontend` · `scripts/c_frontend_prefer_smoke.sh` · `LYN_FORCE_RUST=1` |
+| **F-ASM-18** | G8c.1 C+asm frontend on `lyn <file.lyn>` (re-pointed F-ASM-23: Rust fallback removed with `crates/lyn`) | `live` | C-only corpus golds · `scripts/c_frontend_prefer_smoke.sh` · `label.lyn` boundary gate (→ F-ASM-25) |
 | **F-ASM-19** | G6g stack VM: locals / `@` while / `?` if (`control.lyn`) | `live` | `pack/control_ast_gold.txt` · hand-asm add in loop · `scripts/asm_run_hello_smoke.sh` |
 | **F-ASM-20** | G6h `%` for (range/list) + `#` match (`for_range`/`match_int`) | `live` | `pack/for_range_ast_gold.txt` · `pack/match_int_ast_gold.txt` · prefer-C smoke |
 | **F-ASM-21** | G6i enums + hand-asm cmp + `lyn-c demo` | `live` | `lyn_asm_cmp_*.S` · `enum_cmp_dense` · `LYN_DEMO_C=1` |
@@ -176,7 +176,9 @@ Bar honesty: [PREFER_LYN.md](PREFER_LYN.md). Rust stays sealed as `lync`/runtime
 | **F-ASM-08** | G8 minimal C CLI (`--version` + `hello-c`) | `live` | `runtime/lyn_cli_min.c` · `scripts/cli_min_c_smoke.sh` |
 | **F-ASM-12** | G8b `lyn-c` + dense/verbose hello paths (no Rust for hello run) | `live` | `runtime/lyn_cli_min.c` · `pack/hello_dense_ast_gold.txt` · `scripts/cli_min_c_smoke.sh` · `scripts/install_lyn_c.sh` |
 | **F-ASM-13** | G8c CLI without `crates/lync` | `live` | [ASM_MIGRATION.md](ASM_MIGRATION.md) · `lyn_cli_min` + `build_lyn_c` / `f_asm_13_smoke` · dogfood `~/.local/bin/lyn` is C+asm |
-| **F-ASM-99** | G9 Rust zero gate | `live` | [ASM_MIGRATION.md](ASM_MIGRATION.md) · `crates/lyn` **removed** (`0` `.rs`) · `lyn-tui` kit excluded · inventory gate CLOSED |
+| **F-ASM-99** | G9 Rust zero gate | `live` | [ASM_MIGRATION.md](ASM_MIGRATION.md) · `crates/lyn` **removed** · superseded surface by **F-ASM-100** |
+| **F-ASM-100** | Pure asm sources (0 `.c` / 0 `.rs`) | `live` | [ASM_MIGRATION.md](ASM_MIGRATION.md) · `runtime/asm/*.S` · inventory `rs=0 c=0 h=0` · lyn-tui removed |
+| **F-ASM-101** | Freestanding `--version` (no libc) | `live` | `runtime/asm/lyn_fs_*.S` · `-nostdlib` · `scripts/f_asm_101_smoke.sh` · hosted = `lyn-hosted` |
 | **F-PUB-01** | Public show anti-flank pack (KPI / `lyn demo` TUI / lyngrep / install version) | `live` | [SHOW.md](SHOW.md) · `lyn demo` · `examples/show_demo/main.lyn` · `scripts/lyngrep.sh` · `lyn --version` |
 | **F-PL-31** | TLS multi-host Lyn peer smoke | `live` | `scripts/fleet_tls_smoke.sh` · [FLEET_MULTIHOST.md](FLEET_MULTIHOST.md) |
 | **F-PL-32** | Wire turn metrics JSON | `live` | `scripts/wire_metrics_smoke.sh` · `pack/wire-metrics.json` |
