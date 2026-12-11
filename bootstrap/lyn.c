@@ -138,9 +138,14 @@ typedef struct { char *name; Ty ty; } Param;
 typedef struct {
   char *mod; char *name; bool pub;
   Param *params; int nparams; Ty ret; bool eff_io;
+  Expr *pre, *post; int64_t fuel; bool has_fuel;
   Stmt *body; int nbody;
 } Fn;
 
+typedef struct { char *name; char **fields; Ty *ftys; int nfields; } RecDef;
+typedef struct { char *name; char **variants; int nvars; } EnumDef;
+static RecDef *recs; static int nrecs;
+static EnumDef *enums; static int nenums;
 static Fn *fns; static int nfns, fn_cap;
 static char *cur_mod = "_";
 static char **loaded; static int nloaded;
@@ -389,6 +394,13 @@ static void parse_fn(bool pub){
     }
   }
   fn.params=aalloc(sizeof(Param)*(size_t)np); memcpy(fn.params,ps,sizeof(Param)*(size_t)np); fn.nparams=np; free(ps);
+  fn.fuel=1000000; fn.has_fuel=false; fn.pre=fn.post=NULL;
+  while(match(T_AT)){
+    if(match_id("pre")){ eat(T_LBRACE); fn.pre=parse_expr(); eat(T_RBRACE); }
+    else if(match_id("post")){ eat(T_LBRACE); fn.post=parse_expr(); eat(T_RBRACE); }
+    else if(match_id("fuel")){ eat(T_LBRACE); if(!check(T_INT)) die("fuel int"); fn.fuel=T()->i; fn.has_fuel=true; tp++; eat(T_RBRACE); }
+    else die("line %d: bad contract", T()->line);
+  }
   parse_block_into(&fn.body,&fn.nbody);
   add_fn(fn);
 }
@@ -454,6 +466,40 @@ static void parse_file_buf(char *buf, const char *path_hint){
     }
     /* pub fn / .f / f / fn */
     bool pub=false;
+    /* record r Name { f:T ... } / enum e Name { Vars } */
+    if(match_id("r") || match_id("record")){
+      match(T_SLASH);
+      char *rn = eat_ident();
+      eat(T_LBRACE);
+      char **fs=NULL; Ty *tys=NULL; int n=0,cap=0;
+      while(!check(T_RBRACE)&&!check(T_EOF)){
+        char *fn=eat_ident(); eat(T_COLON); Ty ty=parse_ty();
+        if(n>=cap){cap=cap?cap*2:4; fs=realloc(fs,cap*sizeof(char*)); tys=realloc(tys,cap*sizeof(Ty));}
+        fs[n]=fn; tys[n]=ty; n++;
+      }
+      eat(T_RBRACE);
+      RecDef rd={rn, aalloc(sizeof(char*)*(size_t)n), aalloc(sizeof(Ty)*(size_t)n), n};
+      memcpy(rd.fields,fs,sizeof(char*)*(size_t)n); memcpy(rd.ftys,tys,sizeof(Ty)*(size_t)n);
+      free(fs); free(tys);
+      recs=realloc(recs,sizeof(RecDef)*(size_t)(nrecs+1)); recs[nrecs++]=rd;
+      continue;
+    }
+    if(match_id("e") || match_id("enum")){
+      match(T_SLASH);
+      char *en=eat_ident();
+      eat(T_LBRACE);
+      char **vs=NULL; int n=0,cap=0;
+      while(!check(T_RBRACE)&&!check(T_EOF)){
+        char *v=eat_ident();
+        if(n>=cap){cap=cap?cap*2:4; vs=realloc(vs,cap*sizeof(char*));}
+        vs[n++]=v;
+      }
+      eat(T_RBRACE);
+      EnumDef ed={en, aalloc(sizeof(char*)*(size_t)n), n};
+      memcpy(ed.variants,vs,sizeof(char*)*(size_t)n); free(vs);
+      enums=realloc(enums,sizeof(EnumDef)*(size_t)(nenums+1)); enums[nenums++]=ed;
+      continue;
+    }
     if(match(T_DOT)){
       if(!match_id("f")) die("line %d: expected .f", T()->line);
       match(T_SLASH);
@@ -705,8 +751,11 @@ static Val eval_stmts(Stmt *st, int n, bool *did_ret){
 static Val eval_fn(Fn *fn, Val *args){
   int mark=env_n;
   for(int i=0;i<fn->nparams;i++) env_push(fn->params[i].name, args?args[i]:Vunit());
+  if(fn->pre){ Val p=eval_expr(fn->pre); if(!truthy(p)) die("E_PRE: precondition failed in %s", fn->name); }
+  if(fn->has_fuel && fn->fuel<=0) die("E_FUEL: %s", fn->name);
   bool did=false;
   Val ret=eval_stmts(fn->body, fn->nbody, &did);
+  if(fn->post){ env_push(astr("_"), ret); Val p=eval_expr(fn->post); env_n--; if(!truthy(p)) die("E_POST: %s", fn->name); }
   env_n=mark;
   return ret;
 }
@@ -777,6 +826,7 @@ static char *read_file(const char *path){
 static void reset_world(void){
   arena=NULL; arena_n=arena_cap=0; free(toks); toks=NULL; tok_n=tok_cap=0;
   fns=NULL; nfns=fn_cap=0; env_n=0; loaded=NULL; nloaded=0; cur_mod="_";
+  recs=NULL; nrecs=0; enums=NULL; nenums=0;
 }
 static void load_pipeline(const char *path){
   reset_world();
@@ -788,14 +838,39 @@ static void load_pipeline(const char *path){
   check_all();
 }
 
+
+static void fmt_file(const char *path){
+  load_pipeline(path);
+  /* emit spaced-dense skeleton from AST */
+  printf("m %s\n\n", cur_mod);
+  for(int i=0;i<nrecs;i++){
+    printf("r %s {\n", recs[i].name);
+    for(int j=0;j<recs[i].nfields;j++) printf("  %s: I\n", recs[i].fields[j]);
+    printf("}\n\n");
+  }
+  for(int i=0;i<nenums;i++){
+    printf("e %s {\n", enums[i].name);
+    for(int j=0;j<enums[i].nvars;j++) printf("  %s\n", enums[i].variants[j]);
+    printf("}\n\n");
+  }
+  for(int i=0;i<nfns;i++){
+    Fn *f=&fns[i];
+    if(f->pub) printf(".f "); else printf("f ");
+    printf("%s(", f->name);
+    for(int j=0;j<f->nparams;j++){ if(j)printf(", "); printf("%s: I", f->params[j].name); }
+    printf(") > U / io {\n  /* body */\n}\n\n");
+  }
+}
+
 static void usage(void){
-  fprintf(stderr,"lyn 1.3.0-complete\n  lyn <file> | --check | --compile in -o out | --vm out | --version\n");
+  fprintf(stderr,"lyn 1.4.0-wave1\n  lyn <file> | --check | --fmt | --compile in -o out | --vm out | --version\n");
   exit(2);
 }
 
 int main(int argc, char **argv){
   if(argc<2) usage();
-  if(!strcmp(argv[1],"--version")){ puts("lyn 1.3.0-complete"); return 0; }
+  if(!strcmp(argv[1],"--version")){ puts("lyn 1.4.0-wave1"); return 0; }
+  if(!strcmp(argv[1],"--fmt")){ if(argc<3) usage(); fmt_file(argv[2]); return 0; }
   if(!strcmp(argv[1],"--vm")){ if(argc<3)usage(); bc_run(argv[2]); return 0; }
   if(!strcmp(argv[1],"--compile")){
     if(argc<5||strcmp(argv[3],"-o")) usage();
