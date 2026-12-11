@@ -1,10 +1,11 @@
-# front — language FE (asm in-tree)
+# front — language FE (asm SSOT)
 
-**In repo:** `x86_64/fe.S` only (F-ASM-100).
+**In repo / only source:** `x86_64/fe.S` (and later other arches).
 
-**Authoring (not in git):** `~/Projects/Lyn-vault/bootstrap/lyn.c`
+No C authoring. Do **not** revive `Lyn-vault/bootstrap/lyn.c`.
 
 ```bash
-cc -O2 -S -o src/front/x86_64/fe.S "$LYN_VAULT/bootstrap/lyn.c"
 "$LYN_VAULT/scripts/build_lyn_fs.sh"
 ```
+
+Further FE work: patch `fe.S` directly, or self-host in `.lyn` — never a new `.c` frontend.
