@@ -1,0 +1,15 @@
+m lod
+
+/// F-PH-08 / F-HF-08 — LOD 0/1/2 pick.
+
+.f pick(level: I, lo: S, mid: S, hi: S) > S {
+  ? (level < 1) {
+    ^ lo
+  } : {
+    ? (level < 2) {
+      ^ mid
+    } : {
+      ^ hi
+    }
+  }
+}

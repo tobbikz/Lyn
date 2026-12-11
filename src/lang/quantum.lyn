@@ -1,6 +1,6 @@
 m quantum
 
-/// F-QU-04 lite — QPU door returns TAINTED until verify_gate (sim stub).
+/// F-QU deepen — QPU door + measure epistemic stub.
 
 .f available() > B {
   true
@@ -8,4 +8,12 @@ m quantum
 
 .f qpu_submit(circ: S) > S {
   taint(str_concat("qpu:", circ))
+}
+
+.f measure(circ: S) > S {
+  taint(str_concat("measure:", circ))
+}
+
+.f dump(circ: S) > S {
+  str_concat("{\"circ\":\"", str_concat(circ, "\"}"))
 }

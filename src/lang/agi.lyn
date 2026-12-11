@@ -12,6 +12,12 @@ m agi
   ^ name
 }
 
+.f deepen2(a: S, b: S) > I / fs {
+  deepen(a)
+  deepen(b)
+  ^ 2
+}
+
 .f level(name: S) > S / fs {
   read_file_soft(str_concat("/tmp/lyn_mem_skill_", name))
 }

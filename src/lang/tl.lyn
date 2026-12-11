@@ -1,0 +1,16 @@
+m tl
+
+/// F-TL-15 lite — harness-shaped check helpers.
+
+.f check_raw(raw: S) > S {
+  k := intent_k(raw)
+  ? (str_len(k) == 0) {
+    ^ "E540"
+  } : {
+    ^ "ok"
+  }
+}
+
+.f is_wire(raw: S) > B {
+  ^ (str_len(intent_k(raw)) > 0)
+}
