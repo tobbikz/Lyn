@@ -1,16 +1,29 @@
 m agi
 
-/// Lyn self-improve loop (lite): goals + skill synth + wire shapes.
-/// The 238 caps are skills/kits in .lyn — Lyn grows by synthesizing them.
+/// Lyn self-improve loop: synth skills, mark deepen, emit wire.
 
 .f synth(name: S) > S / fs {
   write_file(str_concat("/tmp/lyn_mem_skill_", name), "synth")
   ^ name
 }
 
+.f deepen(name: S) > S / fs {
+  write_file(str_concat("/tmp/lyn_mem_skill_", name), "deep")
+  ^ name
+}
+
+.f level(name: S) > S / fs {
+  read_file_soft(str_concat("/tmp/lyn_mem_skill_", name))
+}
+
 .f has(name: S) > B / fs {
   v := read_file_soft(str_concat("/tmp/lyn_mem_skill_", name))
   ^ (str_len(v) > 0)
+}
+
+.f is_deep(name: S) > B / fs {
+  v := level(name)
+  ^ (v == "deep")
 }
 
 .f goal_wire(text: S) > S / io {

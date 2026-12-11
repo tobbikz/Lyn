@@ -1,6 +1,6 @@
 m tensor
 
-/// F-ML-01/10 lite — CPU list-backed tensor helpers (no grammar sugar).
+/// F-ML-01/10 deepen — list-backed CPU tensor helpers.
 
 .f available() > B {
   true
@@ -24,4 +24,19 @@ m tensor
 
 .f fused_add(a: I, b: I, c: I) > I {
   ^ (a + b + c)
+}
+
+.f scale(x: I, k: I) > I {
+  ^ (x * k)
+}
+
+.f dot3(a0: I, a1: I, a2: I, b0: I, b1: I, b2: I) > I {
+  ^ (a0 * b0 + a1 * b1 + a2 * b2)
+}
+
+.f mse3(a0: I, a1: I, a2: I, b0: I, b1: I, b2: I) > I {
+  d0 := a0 - b0
+  d1 := a1 - b1
+  d2 := a2 - b2
+  ^ (d0 * d0 + d1 * d1 + d2 * d2)
 }

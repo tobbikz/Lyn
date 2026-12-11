@@ -1,0 +1,25 @@
+m fuse
+
+/// F-NS-06 lite — fuse answers (prefer longer non-empty body).
+
+.f pick(a: S, b: S) > S {
+  ? (str_len(a) > str_len(b)) {
+    ^ a
+  } : {
+    ^ b
+  }
+}
+
+.f intents(a: S, b: S) > S / io {
+  ka := intent_k(a)
+  kb := intent_k(b)
+  ? (str_len(ka) == 0) {
+    ^ b
+  } : {
+    ? (str_len(kb) == 0) {
+      ^ a
+    } : {
+      ^ pick(a, b)
+    }
+  }
+}
