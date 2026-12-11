@@ -137,7 +137,7 @@ struct Stmt {
 typedef struct { char *name; Ty ty; } Param;
 typedef struct {
   char *mod; char *name; bool pub;
-  Param *params; int nparams; Ty ret; bool eff_io;
+  Param *params; int nparams; Ty ret; bool eff_io, eff_fs, eff_net;
   Expr *pre, *post; int64_t fuel; bool has_fuel;
   Stmt *body; int nbody;
 } Fn;
@@ -387,9 +387,12 @@ static void parse_fn(bool pub){
   }
   eat(T_RPAREN);
   if(match(T_GT)||match(T_ARROW)) fn.ret=parse_ty(); else fn.ret=TY_U;
+  fn.eff_io=fn.eff_fs=fn.eff_net=false;
   if(match(T_SLASH)||match(T_BANG)){
     while(check(T_IDENT)){
       if(!strcmp(T()->s,"io")) fn.eff_io=true;
+      else if(!strcmp(T()->s,"fs")) fn.eff_fs=true;
+      else if(!strcmp(T()->s,"net")) fn.eff_net=true;
       tp++; if(!match(T_COMMA)) break;
     }
   }
@@ -536,9 +539,17 @@ static Ty check_expr(Expr *e, Fn *ctx){
       return e->ty=TY_B;
     case EX_CALL:{
       for(int i=0;i<e->nargs;i++) check_expr(e->args[i],ctx);
-      if(!strcmp(e->callee,"print")){
-        if(ctx && !ctx->eff_io) die("check: print needs / io");
-        return e->ty=TY_U;
+      if(!strcmp(e->callee,"print") || !strcmp(e->callee,"wire_out")){
+        if(ctx && !ctx->eff_io) die("E311: print/wire_out needs / io");
+        return e->ty= !strcmp(e->callee,"wire_out") ? TY_S : TY_U;
+      }
+      if(!strcmp(e->callee,"read_file") || !strcmp(e->callee,"write_file")){
+        if(ctx && !ctx->eff_fs) die("E311: fs op needs / fs");
+        return e->ty=TY_S;
+      }
+      if(!strcmp(e->callee,"http_get")){
+        if(ctx && !ctx->eff_net) die("E311: http_get needs / net");
+        return e->ty=TY_S;
       }
       if(!strcmp(e->callee,"str_concat")) return e->ty=TY_S;
       if(!strcmp(e->callee,"str_len")||!strcmp(e->callee,"abs")||!strcmp(e->callee,"list_sum")) return e->ty=TY_I;
@@ -635,7 +646,23 @@ static Val eval_call(const char *callee, Expr **args, int nargs){
     Val a=eval_expr(args[0]),b=eval_expr(args[1]),c=eval_expr(args[2]);
     return Vstr(acat(acat(a.s,b.s),c.s));
   }
-    if(!strcmp(callee,"wire_out")){
+    if(!strcmp(callee,"read_file")){
+    Val path=eval_expr(args[0]);
+    if(path.k!=V_S) die("read_file path");
+    FILE *f=fopen(path.s,"rb"); if(!f) die("E_FS: open %s", path.s);
+    fseek(f,0,SEEK_END); long n=ftell(f); fseek(f,0,SEEK_SET);
+    char *b=aalloc((size_t)n+1); fread(b,1,(size_t)n,f); b[n]=0; fclose(f);
+    return Vstr(b);
+  }
+  if(!strcmp(callee,"write_file")){
+    Val path=eval_expr(args[0]), body=eval_expr(args[1]);
+    FILE *f=fopen(path.s,"wb"); if(!f) die("E_FS: write %s", path.s);
+    fputs(body.s,f); fclose(f); return Vunit();
+  }
+  if(!strcmp(callee,"http_get")){
+    die("E_NET: http_get not linked in this build");
+  }
+  if(!strcmp(callee,"wire_out")){
     Val k=eval_expr(args[0]),c=eval_expr(args[1]),r=eval_expr(args[2]),b=eval_expr(args[3]),f=eval_expr(args[4]);
     char cs[32],fs[32];
     char *cc=c.k==V_S?c.s:(snprintf(cs,sizeof cs,"%lld",(long long)c.i),cs);
@@ -862,15 +889,74 @@ static void fmt_file(const char *path){
   }
 }
 
+
+static int is_prose_line(const char *s){
+  while(*s==' '||*s=='\t') s++;
+  if(!*s) return 0;
+  if(s[0]=='{') return 0; /* json */
+  if(!strncmp(s,"li ",3)||!strncmp(s,"k ",2)) return 0; /* speak pad */
+  /* markdown / english smell */
+  if(s[0]=='#' || !strncmp(s,"```",3) || !strncmp(s,"Sure",4) || !strncmp(s,"Here",4)
+     || !strncmp(s,"I ",2) || !strncmp(s,"The ",4) || !strncmp(s,"Please",6))
+    return 1;
+  for(const char *p=s; *p; p++){
+    if(*p=='*' && p[1]=='*') return 1;
+  }
+  return 0;
+}
+
+static void harness_file(const char *path){
+  char *buf=read_file(path);
+  /* trim */
+  char *s=buf; while(*s==' '||*s=='\t'||*s=='\n'||*s=='\r') s++;
+  if(is_prose_line(s) || (s[0] && s[0]!='{' && strncmp(s,"li ",3) && strstr(s,"\n#"))){
+    /* also reject if any line looks like markdown heading without json */
+    for(char *line=buf; line && *line; ){
+      char *nl=strchr(line,'\n'); if(nl) *nl=0;
+      if(is_prose_line(line)){ fprintf(stderr,"E540: prose/markdown is not wire\n"); exit(1); }
+      if(!nl) break; line=nl+1;
+    }
+  }
+  /* accept JSON lyn_intent compact */
+  if(s[0]=='{'){
+    if(!strstr(s,"\"li\"") && !strstr(s,"lyn_intent")){
+      fprintf(stderr,"E540: not a lyn_intent envelope\n"); exit(1);
+    }
+    /* validate required keys roughly */
+    if(!strstr(s,"\"k\"")||!strstr(s,"\"c\"")||!strstr(s,"\"r\"")||!strstr(s,"\"b\"")||!strstr(s,"\"f\"")){
+      fprintf(stderr,"E542:need-kind-or-fields\n"); exit(1);
+    }
+    fputs(s, stdout); if(s[strlen(s)-1]!='\n') fputc('\n', stdout);
+    return;
+  }
+  /* Speak pad → JSON via naive parse */
+  char *k=NULL,*c=NULL,*r=NULL,*b=NULL,*f=NULL;
+  for(char *line=buf; line && *line; ){
+    char *nl=strchr(line,'\n'); if(nl) *nl=0;
+    if(!strncmp(line,"k ",2)) k=astr(line+2);
+    else if(!strncmp(line,"c ",2)) c=astr(line+2);
+    else if(!strncmp(line,"r ",2)) r=astr(line+2);
+    else if(!strncmp(line,"b ",2)) b=astr(line+2);
+    else if(!strncmp(line,"f ",2)) f=astr(line+2);
+    else if(line[0] && line[0]!='l') { /* ignore li */ 
+      if(is_prose_line(line)){ fprintf(stderr,"E540: prose/markdown is not wire\n"); exit(1); }
+    }
+    if(!nl) break; *nl='\n'; line=nl+1;
+  }
+  if(!k||!c||!r||!b||!f){ fprintf(stderr,"E542:need-kind\n"); exit(1); }
+  printf("{\"li\":1,\"k\":\"%s\",\"c\":%s,\"r\":\"%s\",\"b\":\"%s\",\"f\":%s}\n", k,c,r,b,f);
+}
+
 static void usage(void){
-  fprintf(stderr,"lyn 1.4.0-wave1\n  lyn <file> | --check | --fmt | --compile in -o out | --vm out | --version\n");
+  fprintf(stderr,"lyn 1.5.0-wave2\n  lyn <file> | --check | --fmt | harness <in> | --compile | --vm | --version\n");
   exit(2);
 }
 
 int main(int argc, char **argv){
   if(argc<2) usage();
-  if(!strcmp(argv[1],"--version")){ puts("lyn 1.4.0-wave1"); return 0; }
+  if(!strcmp(argv[1],"--version")){ puts("lyn 1.5.0-wave2"); return 0; }
   if(!strcmp(argv[1],"--fmt")){ if(argc<3) usage(); fmt_file(argv[2]); return 0; }
+  if(!strcmp(argv[1],"harness")){ if(argc<3) usage(); harness_file(argv[2]); return 0; }
   if(!strcmp(argv[1],"--vm")){ if(argc<3)usage(); bc_run(argv[2]); return 0; }
   if(!strcmp(argv[1],"--compile")){
     if(argc<5||strcmp(argv[3],"-o")) usage();

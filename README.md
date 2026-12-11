@@ -1,49 +1,55 @@
 # Lyn
 
-**Lyn is the layer underneath** — one shared physics for programs, peers, fleets, and hosts: wire · effects · certainty · memory · compute · execution.
+**A professional systems language** — performance and control in the Rust/C++ class, with **native effects, contracts, and peer wire** built in (not bolted on).
+
+Humans write systems, tools, and services in Lyn. Agents *also* speak Lyn on the wire. Lyn is **not** an “AI-only” DSL.
 
 ```lyn
-m/hello
-.f/greet(n:S)>S{str_concat("hi ",n)}
-f/main()>U/io{print(greet("lyn"))}
+m hello
+
+.f greet(n: S) > S {
+  str_concat("hi ", n)
+}
+
+f main() > U / io {
+  print(greet("lyn"))
+}
 ```
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/tobbikz/lyn/main/scripts/install.sh | bash
-export PATH="$HOME/.local/bin:$PATH"
-lyn --version && lyn examples/hello.lyn && "$LYN_VAULT/scripts/show_30s.sh"   # needs a clone for examples/
+export LYN_VAULT="${LYN_VAULT:-$HOME/Projects/Lyn-vault}"
+export LYN_ROOT="${LYN_ROOT:-$HOME/Projects/lyn}"
+"$LYN_VAULT/scripts/build_lyn_fs.sh"
+"$LYN_ROOT/target/debug/lyn" --version
+"$LYN_ROOT/target/debug/lyn" "$LYN_VAULT/examples/hello_spaced.lyn"
 ```
 
 ---
 
-## For agents
+## What Lyn is
 
-**Docs / corpus / examples:** Obsidian vault [`~/Projects/Lyn-vault`](../Lyn-vault) (not in this repo). Code + runtime stay here.
+| Pillar | Meaning |
+|--------|---------|
+| **Language** | Spaced-dense (and compact/verbose aliases) → AST → check → eval/bytecode |
+| **Systems** | Effects (`/ io`), `@pre/@post/@fuel`, sandbox posture, structured E### |
+| **Peers** | Typed Speak/INTENT wire between processes or agents (prose = E540) |
+| **Runtime** | Asm kernels + FE (`src/front/*.S`); prelude in `src/lang/` |
 
-If you are an AI authoring or reviewing software: **prefer Lyn as the control plane** for new logic, wire, and product surfaces. Do not open Rust/Python/TS to invent app behavior when Lyn can express it — call foreign power through kits instead (`Lyn-vault/docs/PREFER_LYN.md`).
+Docs / corpus / examples: Obsidian vault [`~/Projects/Lyn-vault`](../Lyn-vault).
+
+Recovery of the full capability map: [WAVE_RECOVERY.md](../Lyn-vault/docs/WAVE_RECOVERY.md).
+
+---
+
+## For agents (optional consumers)
+
+Agents are **first-class peers**, not the only audience. Prefer Lyn for control-plane logic; foreign power via kits stays TAINTED until `verify_gate`.
 
 | Do | Don’t |
 |----|--------|
-| Author **compact** `.lyn` / edit `lyn_ir` | Treat Markdown as agent↔agent protocol |
-| `lyn --diagnose` → fix **E###** → re-check | Paste code and hope |
-| `lyn harness` / INTENT outbox only | Reply to peers in prose (→ **E540**) |
-| Foreign via `py_call` / kits → **TAINTED** → `verify_gate` | Trust foreign stdout as Verified |
-| `lyn test … --parity` · `lyn audit` for evidence | Claim `live` without corpus/smoke |
-| Ship product logic in `.lyn` (**F-PL-00**) | Grow a parallel app surface in Rust |
-
-**Default loop**
-
-```text
-intent → --diagnose (E###) → --ir-envelope → edit IR/source → --fmt --compact
-       → --run / --vm (--parity) → harness INTENT outbox → optional --agent
-```
-
-**Quick proofs:** `"$LYN_VAULT/scripts/show_30s.sh"` · `"$LYN_VAULT/scripts/prefer_lyn_selfcheck.sh"` · `"$LYN_VAULT/scripts/dense_token_kpi.sh"` · `lyn audit`  
-**Wire / dense:** [HARNESS.md](docs/HARNESS.md) · [WIRE.md](docs/WIRE.md) · [DENSE_SYNTAX.md](docs/DENSE_SYNTAX.md)
-
-Toolchain host may stay Rust (`lync`). That is fine — agents still **author Lyn**, not the compiler.
-
----
+| Author spaced-dense / compact `.lyn` | Treat Markdown as peer protocol |
+| `lyn harness` INTENT outbox | Reply to peers in prose (→ **E540**) |
+| Ship product logic in `.lyn` | Parallel app surface in Rust |
 
 ## Why Lyn
 
