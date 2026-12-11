@@ -1,0 +1,15 @@
+m ag
+
+/// F-AG lite — agent handshake + speak shapes via FE builtins.
+
+.f offer(kind: S) > S / io {
+  h_offer(kind, "1", "8")
+}
+
+.f claim(kind: S) > S / io {
+  h_claim(kind)
+}
+
+.f clear() > U {
+  h_clear()
+}

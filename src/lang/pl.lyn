@@ -1,0 +1,15 @@
+m pl
+
+/// F-PL lite — planetary/wire product helpers (Zap remains ~/Projects/zap).
+
+.f available() > B {
+  true
+}
+
+.f ping() > S / io {
+  wire_out("chat.ping", "1", "I", "{}", "8")
+}
+
+.f pong() > S / io {
+  wire_out("chat.pong", "1", "S", "{\"ack\":1}", "16")
+}
