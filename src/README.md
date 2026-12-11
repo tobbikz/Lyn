@@ -7,7 +7,11 @@ Implementation of the Lyn language (asm). Rust toolchain was removed (F-ASM-100)
 | [kernel/](kernel/) | Int64 ops, cmp, overflow | live |
 | [cli/](cli/) | `lyn` / `lyn-hosted` entry | live |
 | [host/](host/) | ABI, print/arith glue, AOT `rt` | live |
+| [lang/](lang/) | Prelude `.lyn` (speak/wire/math/…) | live |
+| [front/](front/) | Spaced-dense FE (lex→check→eval+compile) | live |
 
 Docs, corpus, examples, smokes: `~/Projects/Lyn-vault/`.
 
-**Rebuild north (next slices):** lex → parse → check → eval for real `.lyn` programs, in asm (or `.lyn` where F-PL-00 applies), not a return to Rust app surfaces.
+**Usable bar (live):** spaced-dense → AST → check → eval + `lyn --compile`/`--vm`. FE SSOT: `Lyn-vault/bootstrap/lyn.c`.
+
+**Two Lyn layers:** program dialect = spaced-dense `.lyn` (`DENSE_SYNTAX.md`). Agent think/peer dialect = **Speak** (`Lyn-vault/docs/SPEAK.md`) → `li/k/c/r/b/f` wire.

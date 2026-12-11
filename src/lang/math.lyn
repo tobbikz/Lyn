@@ -1,0 +1,11 @@
+m math
+
+/// Core numeric helpers (prelude).
+
+.f abs_i(x: I) > I {
+  abs(x)
+}
+
+.f clamp_i(x: I, lo: I, hi: I) > I {
+  clamp(x, lo, hi)
+}

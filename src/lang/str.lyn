@@ -1,0 +1,7 @@
+m str
+
+/// Core string helpers (prelude).
+
+.f join3(a: S, b: S, c: S) > S {
+  str_concat(str_concat(a, b), c)
+}

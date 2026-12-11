@@ -1,0 +1,33 @@
+m intent
+
+/// Typed agent message helpers → Speak/wire.
+/// Fields: k c r b f (li fixed). See speak / wire (prelude).
+
+i speak
+i wire
+
+.f sum_ask(a: S, b: S, f: S) > S {
+  wire.out(
+    speak.k_sum(),
+    "1",
+    speak.r_I(),
+    str_concat(a, str_concat(" ", b)),
+    f
+  )
+}
+
+.f sum_res(n: S, f: S) > S {
+  wire.out(speak.k_r_sum(), "1", speak.r_I(), n, f)
+}
+
+.f ok(f: S) > S {
+  wire.out(speak.k_ok(), "1", speak.r_U(), speak.b_none(), f)
+}
+
+.f goal(text: S, f: S) > S {
+  speak.pad(speak.k_goal(), "0.8", speak.r_S(), text, f)
+}
+
+.f step(text: S, f: S) > S {
+  speak.pad(speak.k_step(), "0.7", speak.r_S(), text, f)
+}

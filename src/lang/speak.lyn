@@ -1,0 +1,43 @@
+m speak
+
+/// Agent think + peer dialect (not program Lyn).
+/// Kinds + spaced Speak pad. Wire JSON: wire.
+
+.f li() > I { 1 }
+
+.f k_ping() > S { "w.ping" }
+.f k_pong() > S { "w.pong" }
+.f k_clarify() > S { "q.clarify" }
+.f k_cap() > S { "q.cap" }
+.f k_ok() > S { "a.ok" }
+.f k_nack() > S { "a.nack" }
+.f k_run() > S { "t.run" }
+.f k_sum() > S { "t.sum" }
+.f k_r_sum() > S { "r.sum" }
+.f k_goal() > S { "p.goal" }
+.f k_step() > S { "p.step" }
+.f k_done() > S { "p.done" }
+.f k_risk() > S { "p.risk" }
+.f k_mput() > S { "m.put" }
+.f k_mget() > S { "m.get" }
+.f k_efuel() > S { "e.fuel" }
+.f k_ekind() > S { "e.kind" }
+.f k_eparse() > S { "e.parse" }
+.f k_edeny() > S { "e.deny" }
+
+.f r_I() > S { "I" }
+.f r_S() > S { "S" }
+.f r_B() > S { "B" }
+.f r_U() > S { "U" }
+.f b_none() > S { "-" }
+
+/// Spaced Speak pad (local think). c / f already as Str atoms.
+.f pad(k: S, c: S, r: S, b: S, f: S) > S {
+  str_concat(
+    str_concat(
+      str_concat("k ", str_concat(k, str_concat("\nc ", c))),
+      str_concat("\nr ", str_concat(r, str_concat("\nb ", b)))
+    ),
+    str_concat("\nf ", f)
+  )
+}

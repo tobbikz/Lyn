@@ -1,0 +1,11 @@
+m list
+
+/// Core list helpers (prelude).
+
+.f sum(xs: L[I]) > I {
+  list_sum(xs)
+}
+
+.f rev_int(xs: L[I]) > L[I] {
+  list_rev(xs)
+}
