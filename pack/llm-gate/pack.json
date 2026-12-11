@@ -1,1 +1,0 @@
-{"artifacts":["prompt","gbnf","schema"],"check":"lyn llm-gate check <file|->","harness":"lyn harness <file>","id":"F-PL-13","lyn_llm_gate":1,"note":"Not Cursor-specific — any LLM harness","vendor":"none"}

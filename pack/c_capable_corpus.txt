@@ -1,9 +1,0 @@
-# F-ASM-22 — .lyn files the C+asm frontend runs without Rust eval
-corpus/hello.lyn
-corpus/wrapping_ok.lyn
-corpus/control.lyn
-corpus/for_range.lyn
-corpus/match_int.lyn
-corpus/enum_cmp_dense.lyn
-examples/arith_mul.lyn
-examples/print_int.lyn

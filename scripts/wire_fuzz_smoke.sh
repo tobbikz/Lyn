@@ -2,9 +2,11 @@
 # F-PL-34 — wire fuzz: near-miss / prose → E540; valid compact → accept.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+VAULT="$("$ROOT/scripts/lyn_vault.sh")"
+PACK="$VAULT/pack"
 cd "$ROOT"
 export LYN="${LYN:-$ROOT/target/debug/lyn}"
-export LYN_WIRE_FUZZ="${LYN_WIRE_FUZZ:-$ROOT/pack/wire-fuzz.json}"
+export LYN_WIRE_FUZZ="${LYN_WIRE_FUZZ:-$PACK/wire-fuzz.json}"
 
 python3 - <<'PY'
 import json, os, subprocess

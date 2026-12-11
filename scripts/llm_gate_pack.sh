@@ -2,9 +2,11 @@
 # F-PL-26 — materialize a vendor-neutral llm-gate pack (wild adoption scaffold).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+VAULT="$("$ROOT/scripts/lyn_vault.sh")"
+PACK="$VAULT/pack"
 cd "$ROOT"
 LYN="${LYN:-$ROOT/target/debug/lyn}"
-OUT="${1:-$ROOT/pack/llm-gate}"
+OUT="${1:-$PACK/llm-gate}"
 mkdir -p "$OUT"
 "$LYN" llm-gate prompt >"$OUT/SYSTEM.md"
 "$LYN" llm-gate gbnf >"$OUT/intent.gbnf"

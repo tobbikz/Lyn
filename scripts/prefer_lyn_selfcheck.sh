@@ -2,18 +2,20 @@
 # F-PL-39 — Prefer Lyn self-check: binary + pack + rule files present; gate rejects prose.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+VAULT="$("$ROOT/scripts/lyn_vault.sh")"
+PACK="$VAULT/pack"
 cd "$ROOT"
 # Prefer the installed `lyn` on PATH (#42); fall back to the repo build.
 LYN="${LYN:-$(command -v lyn 2>/dev/null || echo "$ROOT/target/debug/lyn")}"
 
 need=(
   "$LYN"
-  pack/llm-gate/SYSTEM.md
-  pack/llm-gate/intent.gbnf
-  pack/llm-gate/intent.schema.json
-  pack/org-lyn-first/AGENTS.md
-  pack/org-lyn-first/.cursor/rules/lyn-wire-default.mdc
-  docs/PREFER_LYN.md
+  "$PACK/llm-gate/SYSTEM.md"
+  "$PACK/llm-gate/intent.gbnf"
+  "$PACK/llm-gate/intent.schema.json"
+  "$PACK/org-lyn-first/AGENTS.md"
+  "$PACK/org-lyn-first/.cursor/rules/lyn-wire-default.mdc"
+  "$VAULT/docs/PREFER_LYN.md"
 )
 for f in "${need[@]}"; do
   [[ -e "$f" ]] || { echo "E: missing $f" >&2; exit 1; }

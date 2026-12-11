@@ -2,6 +2,8 @@
 # F-PL-28 CI band — no Docker / Firefox / Ollama / Postgres required.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+VAULT="$("$ROOT/scripts/lyn_vault.sh")"
+PACK="$VAULT/pack"
 cd "$ROOT"
 export LYN="${LYN:-$ROOT/target/debug/lyn}"
 [[ -x "$LYN" ]] || { echo "E: build lyn first" >&2; exit 1; }
@@ -23,7 +25,7 @@ run ./scripts/fleet_mtls_smoke.sh
 run ./scripts/fleet_uds_smoke.sh
 run ./scripts/wire_metrics_smoke.sh
 run ./scripts/wire_fuzz_smoke.sh
-run ./pack/llm-gate-harness/run.sh
+run "$PACK/llm-gate-harness/run.sh"
 run ./scripts/prefer_lyn_selfcheck.sh
 run ./scripts/llm_gate_openai_env_smoke.sh
 run "$LYN" c-asm-polyglot
