@@ -1,3 +1,6 @@
+**Lyn — professional systems language** (asm runtime + `.lyn` prelude).
+Agent/Speak wire is native, not the sole purpose.
+
 # Lyn source
 
 Implementation of the Lyn language (asm). Rust toolchain was removed (F-ASM-100); this tree is the seed we rebuild from.
