@@ -1,0 +1,11 @@
+m wr
+
+/// F-WR-01 lite — wire inbox helpers (generic; Zap sets LYN_ZAP_INBOX).
+
+.f put(line: S) > S / io {
+  wire_inbox_put(line)
+}
+
+.f last() > S {
+  wire_inbox_last()
+}

@@ -1,0 +1,11 @@
+m asm
+
+/// F-ASM door — kernels live in src/kernel; Lyn discovers the path.
+
+.f available() > B {
+  true
+}
+
+.f kernel_note() > S {
+  ^ "src/kernel/x86_64/i64_*.S"
+}

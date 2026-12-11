@@ -1,0 +1,11 @@
+m speed
+
+/// F-SPEED door — vault pack/bench ops; Lyn marks readiness.
+
+.f available() > B {
+  true
+}
+
+.f bank_note() > S {
+  ^ "Lyn-vault/pack/bench/ops_x86_64.S"
+}
