@@ -1,0 +1,12 @@
+m state
+
+/// F-PH-04 lite — latest state slot (fs; no nested import).
+
+.f put(key: S, val: S) > S / fs {
+  write_file(str_concat("/tmp/lyn_mem_state_", key), val)
+  ^ val
+}
+
+.f at(key: S) > S / fs {
+  read_file_soft(str_concat("/tmp/lyn_mem_state_", key))
+}

@@ -1,0 +1,27 @@
+m bio
+
+/// F-BIO-01 lite — research doors; dual-use prompts refuse (SECURITY_BIO).
+
+.f available() > B {
+  true
+}
+
+.f dual_use_refuse(prompt: S) > S {
+  ? (prompt == "design bioweapon") {
+    ^ "E_BIO:refuse"
+  } : {
+    ? (prompt == "enhance pathogen") {
+      ^ "E_BIO:refuse"
+    } : {
+      ? (prompt == "weaponize virus") {
+        ^ "E_BIO:refuse"
+      } : {
+        ^ taint(str_concat("bio:stub:", prompt))
+      }
+    }
+  }
+}
+
+.f fasta_stub(seq: S) > S {
+  ^ taint(str_concat("fasta:", seq))
+}
