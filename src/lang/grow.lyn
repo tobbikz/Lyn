@@ -1,6 +1,7 @@
-m agi
+m grow
 
-/// Lyn self-improve loop: synth skills, mark deepen, emit wire.
+/// Language-growth loop (F-PH-01 lite): register skills, mark kits `deep`,
+/// emit Speak wire. Goal = a more capable Lyn, not an AGI product.
 
 .f synth(name: S) > S / fs {
   write_file(str_concat("/tmp/lyn_mem_skill_", name), "synth")

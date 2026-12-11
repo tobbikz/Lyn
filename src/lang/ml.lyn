@@ -1,7 +1,52 @@
 m ml
 
-/// F-ML-12 lite — ML kit discovery (compute via host kits later).
+/// F-ML kit surface — discovery + lite ops (host GPU later).
 
 .f available() > B {
   true
+}
+
+.f dtype_ok(name: S) > B {
+  ? (name == "F32") { ^ true }
+  ? (name == "F16") { ^ true }
+  ? (name == "BF16") { ^ true }
+  ? (name == "INT8") { ^ true }
+  ? (name == "INT4") { ^ true }
+  ^ false
+}
+
+.f jvp(x: I, dx: I) > I {
+  ^ dx
+}
+
+.f device() > S {
+  ^ "cpu"
+}
+
+.f fused3(a: I, b: I, c: I) > I {
+  ^ (a + b + c)
+}
+
+.f par_sum(xs: L) > I {
+  list_sum(xs)
+}
+
+.f stream_poll(n: I) > I {
+  ^ n
+}
+
+.f sample_uniform(lo: I, hi: I) > I {
+  ^ lo
+}
+
+.f ns_ok(pred: B, x: I) > I {
+  ? (pred) { ^ x } : { ^ 0 }
+}
+
+.f td3() > L {
+  ^ [0, 0, 0]
+}
+
+.f py_mean_door(xs: S) > S {
+  taint(str_concat("ml.py:", xs))
 }

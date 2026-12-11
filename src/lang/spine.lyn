@@ -1,0 +1,27 @@
+m spine
+
+/// F-LANG lite — language-era doors (fmt/check/aot honesty notes).
+
+.f era() > S {
+  ^ "language-era"
+}
+
+.f aot_note() > S {
+  ^ "eval-vm-aot-parity-narrow"
+}
+
+.f e400_hint() > S {
+  ^ "use-eval-or-vm"
+}
+
+.f wire_note() > S {
+  ^ "speak-intent-e540"
+}
+
+.f trust_note() > S {
+  ^ "effects-fuel-epi"
+}
+
+.f perf_note() > S {
+  ^ "kernel-i64-speed-banks"
+}

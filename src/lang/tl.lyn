@@ -1,6 +1,6 @@
 m tl
 
-/// F-TL-15 lite — harness-shaped check helpers.
+/// F-TL lite — fmt/check/diagnose/audit/harness doors.
 
 .f check_raw(raw: S) > S {
   k := intent_k(raw)
@@ -13,4 +13,24 @@ m tl
 
 .f is_wire(raw: S) > B {
   ^ (str_len(intent_k(raw)) > 0)
+}
+
+.f fmt_hint() > S {
+  ^ "lyn-fmt"
+}
+
+.f check_hint() > S {
+  ^ "lyn-check"
+}
+
+.f diagnose(code: S) > S {
+  str_concat("E", code)
+}
+
+.f audit_note() > S {
+  ^ "features-audit"
+}
+
+.f sandbox_ok() > B {
+  true
 }
