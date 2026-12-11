@@ -18,17 +18,17 @@
 ## Agent loop (prefer over ad-hoc paste)
 
 ```bash
-# Build the Lyn toolchain once (Rust). Then run .lyn without cargo:
-cargo install --path crates/lync --root ~/.local --force   # installs `lyn` + `lync`
-lyn examples/hello.lyn                    # default = run
-lyn --check examples/hello.lyn
-lyn --diagnose examples/hello.lyn
-lyn --ir-envelope examples/hello.lyn
-lyn --vm examples/hello.lyn
-lyn --agent examples/hello.lyn
+# Dogfood CLI is C+asm (F-ASM-13) — no crates/lync:
+./scripts/install_lyn_c.sh
+export LYN_ROOT=~/Projects/lyn   # or this checkout
+lyn --version
+lyn examples/hello.lyn
+lyn test                          # C-capable corpus
+lyn demo
+lyn kernel-profile
 ```
 
-Gates: `cargo test -p lyn --test agent_contract`
+Language-crate gates (until F-ASM-99): `cargo test -p lyn --test agent_contract`
 
 ## Run dogfood
 

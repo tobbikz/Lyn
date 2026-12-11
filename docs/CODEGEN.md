@@ -33,6 +33,7 @@ AOT **fails closed** on constructs it cannot lower (unlike `--native`, which may
 |-----------|------------|
 | Int arithmetic, `str_int`, `print` | lowers (#37 Str `.rodata` + `lyn_cstr_trust`) |
 | `str_concat` / `str_len` / `str_slice` | lowers — host ABI parity with `--native` (#38) |
+| `wrapping_add` / `wrapping_sub` / `wrapping_mul` | lowers via `lyn_kernel_i64_*` (**F-ASM-02**; mul = hand asm) |
 | record literals / field access / ctor+record patterns | lowers |
 | unsupported builtin (`str_format`, `json_*`, …) | honest **E400** + hint → use `--run`/`--vm`/`--native` |
 | `for` / explicit `return` | fail-closed `for/return not in AOT yet` |

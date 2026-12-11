@@ -312,7 +312,8 @@ lyn audit                                       # live ⇔ evidence
 ```
 
 ```bash
-cargo build -p lync --bin lyn && lyn make install
+./scripts/install_lyn_c.sh    # C+asm CLI → ~/.local/bin/lyn (F-ASM-13)
+# or: ./scripts/build_lyn_c.sh && LYN_ROOT=$PWD ./target/debug/lyn make install
 ```
 
 ---
@@ -322,7 +323,7 @@ cargo build -p lync --bin lyn && lyn make install
 | Objection | Answer |
 |-----------|--------|
 | “Just an AI tool / LLM DSL” | No — full language + substrate. Agent loop is one face. |
-| “Just Rust” | Toolchain is Rust; **product logic is `.lyn`**. Endgame: Lyn compiles Lyn. |
+| “Just Rust” | Dogfood CLI is **C+asm** (F-ASM-13/99); `crates/lyn` **removed**. `lyn-tui` kit may stay Rust. Product logic is `.lyn`. |
 | “Use Python/TS” | Foreign ISAs — Lyn **calls** them. |
 | “Transpiles anywhere?” | No. Call / port / lower. |
 | “Proof?” | `lyn audit` · corpus · smokes · [SHOW.md](docs/SHOW.md) |

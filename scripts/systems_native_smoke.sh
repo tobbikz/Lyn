@@ -12,6 +12,16 @@ if [[ -z "${LYN}" || ! -x "$LYN" ]]; then
   exit 1
 fi
 
+# F-ASM-23 — --emit-obj/--emit-asm/--build were Rust-AOT (Cranelift) surface,
+# removed with crates/lyn in F-ASM-99. Skip honestly until C-native emit lands
+# (F-ASM-24). planetary_smoke/planetary_lite_smoke invoke this file.
+probe="$("$LYN" --emit-obj 2>&1 || true)"
+if printf '%s' "$probe" | grep -q 'lyn_cli_min: C entry'; then
+  echo "SKIP systems_native_smoke: --emit-obj/--emit-asm/--build removed with crates/lyn (F-ASM-99); planned return F-ASM-24"
+  echo "OK systems_native_smoke (skipped)"
+  exit 0
+fi
+
 SRC="${1:-examples/hello.lyn}"
 OUT="${TMPDIR:-/tmp}/lyn_systems_$$"
 mkdir -p "$OUT"

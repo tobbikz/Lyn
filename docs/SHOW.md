@@ -30,6 +30,20 @@ lyn examples/hello.lyn
 ./scripts/agent_throughput_bench.sh   # JSON: e540 + ratio_lt_0_5
 ```
 
+## Visual KPI paste (posts)
+
+```bash
+lyn demo                               # cwd-independent (after lyn make install)
+# or from checkout:
+lyn examples/show_demo/main.lyn        # Lyn TUI (black) · n/p · q/Esc
+LYN_TUI=dump lyn examples/show_demo/smoke.lyn
+./scripts/lyngrep.sh needle path
+```
+
+- **App:** [`examples/show_demo/main.lyn`](../examples/show_demo/main.lyn) — `tui_*` kit chrome. `lyn demo` resolves via `$LYN_ROOT` → checkout walk → `~/.local/share/lyn` → `~/Projects/lyn`. Non-TTY exits after scoreboard (no hang). KPI figures = last measured `dense_token_kpi` + `agent_throughput`.
+- **Copy SSOT:** [`examples/show_demo/PRODUCT_DIGEST.md`](../examples/show_demo/PRODUCT_DIGEST.md)
+
+
 ## If asked about quantum / PQC
 
 > CPU state-vector sim + HostCall kit doors (TAINTED). Real QPU path and complete PQC are north-star issues — not this release’s marketing surface.
