@@ -1,15 +1,18 @@
-# front — complete language pipeline
+# front — language pipeline (Wave 1)
+
+**Prefer:** `x86_64/fe.S` (asm, built with libc). Authoring SSOT: `../../bootstrap/lyn.c` → regenerate:
+
+```bash
+cc -O2 -S -o src/front/x86_64/fe.S bootstrap/lyn.c
+```
 
 | Surface | Status |
 |---------|--------|
-| Spaced-dense | live |
-| Compact (`m/name`) | live |
-| Verbose (`module`/`fn`/`let`/`if`/`while`) | live |
-| Control `?` `@` `#` `%` | live |
-| Imports → `src/lang/*.lyn` | live |
-| Speak `wire_out` | live |
-| Bytecode compile/VM | live (expr subset) |
+| Spaced / compact / verbose | live |
+| Control / imports / Speak | live |
+| Records `r` / enums `e` | live |
+| Contracts `@pre @post @fuel` | live |
+| `--fmt` | live (skeleton) |
+| Bytecode | live (expr subset) |
 
-SSOT implementation: `Lyn-vault/bootstrap/lyn.c`  
-Build: `$LYN_VAULT/scripts/build_lyn_fs.sh`  
-Smoke: `$LYN_VAULT/scripts/full_lang_smoke.sh`
+Waves: `Lyn-vault/docs/WAVE_RECOVERY.md`
