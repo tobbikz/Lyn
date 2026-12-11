@@ -1,26 +1,5 @@
+# F-ASM-100 — no Rust crates. Toolchain is asm-only (`runtime/asm/*.S`).
+# This file exists so accidental `cargo` does not pick a phantom workspace.
 [workspace]
 resolver = "2"
-members = ["crates/lyn", "crates/lync", "crates/lyn-tui"]
-
-[workspace.package]
-version = "1.0.0"
-edition = "2024"
-license = "MIT"
-
-[workspace.dependencies]
-lyn = { path = "crates/lyn" }
-lyn-tui = { path = "crates/lyn-tui" }
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-thiserror = "2"
-cranelift = "0.138"
-cranelift-jit = "0.138"
-cranelift-module = "0.138"
-cranelift-native = "0.138"
-cranelift-object = "0.138"
-ureq = "2"
-toml = "0.8"
-crossterm = "0.28"
-wgpu = { version = "23", default-features = true }
-pollster = "0.4"
-bytemuck = { version = "1", features = ["derive"] }
+members = []

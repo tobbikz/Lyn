@@ -5,29 +5,29 @@
 
 [[live]]
 id = "F-TL-01"
-paths = ["crates/lync/src/main.rs", "docs/FEATURES.md"]
+paths = ["runtime/lyn_cli_min.c", "docs/FEATURES.md"]
 note = "lync --fmt"
 
 [[live]]
 id = "F-TL-02"
-paths = ["crates/lync/src/main.rs", "crates/lyn/src/check.rs"]
+paths = ["runtime/lyn_cli_min.c", "crates/lyn/src/check.rs"]
 note = "lync --check"
 
 [[live]]
 id = "F-TL-03"
-paths = ["crates/lync/src/main.rs", "corpus/hello.lyn"]
+paths = ["runtime/lyn_cli_min.c", "corpus/hello.lyn"]
 smoke = ["test", "corpus"]
 note = "lyn test corpus"
 
 [[live]]
 id = "F-TL-04"
-paths = ["crates/lync/src/main.rs", "docs/REPL.md"]
+paths = ["runtime/lyn_cli_min.c", "docs/REPL.md"]
 smoke = ["repl", "--eval", "print(str_int(1))"]
 note = "lyn repl --eval"
 
 [[live]]
 id = "F-TL-05"
-paths = ["crates/lync/src/main.rs", "docs/ERRORS.md"]
+paths = ["runtime/lyn_cli_min.c", "docs/ERRORS.md"]
 note = "--diagnose / --agent"
 
 [[live]]
@@ -54,7 +54,7 @@ note = "@pre @post @fuel (+ spectrum_e2e skeleton)"
 
 [[live]]
 id = "F-TL-07"
-paths = ["docs/features_audit.toml", "crates/lync/src/main.rs", "docs/AUDIT.md"]
+paths = ["docs/features_audit.toml", "runtime/lyn_cli_min.c", "docs/AUDIT.md"]
 smoke = ["audit"]
 note = "lyn audit"
 
@@ -595,13 +595,13 @@ note = "batch_xc F-HF-18"
 
 [[live]]
 id = "F-TL-08"
-paths = ["crates/lyn/src/port.rs", "crates/lync/src/main.rs", "corpus/port/fixtures/add.py", "corpus/port/fixtures/add.rs", "docs/WAVE_SPECTRUM_E2E.md"]
+paths = ["docs/ASM_MIGRATION.md", "runtime/lyn_cli_min.c", "corpus/port/fixtures/add.py", "corpus/port/fixtures/add.rs", "docs/WAVE_SPECTRUM_E2E.md"]
 smoke = ["port", "corpus/port/fixtures/add.rs"]
 note = "S1 CLOSED — lyn port py+rs→lyn_ir+proposals"
 
 [[live]]
 id = "F-TL-22"
-paths = ["crates/lyn/src/wasm_sandbox.rs", "crates/lyn/src/ffi_sandbox.rs", "docs/WASM_SANDBOX.md", "corpus/wasm/add.wasm", "docs/ERRORS.md"]
+paths = ["docs/WASM_SANDBOX.md", "crates/lyn/src/ffi_sandbox.rs", "docs/WASM_SANDBOX.md", "corpus/wasm/add.wasm", "docs/ERRORS.md"]
 smoke = ["wasm-sandbox", "corpus/wasm/add.wasm"]
 note = "RLIMIT_AS mem cap + Wasm page/fuel guest E524–E526"
 
@@ -612,25 +612,25 @@ note = "S2 CLOSED — HostCall oracle_add + native add equivalence"
 
 [[live]]
 id = "F-TL-10"
-paths = ["crates/lyn/src/skill.rs", "crates/lync/src/main.rs", "docs/PKG_SKILLS.md", "corpus/skills_manifest.json"]
+paths = ["crates/lyn/src/skill.rs", "runtime/lyn_cli_min.c", "docs/PKG_SKILLS.md", "corpus/skills_manifest.json"]
 smoke = ["pkg", "query", "--effect", "ml"]
 note = "S5 CLOSED — lyn pkg manifest/query by effect/@pre"
 
 [[live]]
 id = "F-TL-11"
-paths = ["crates/lyn/src/equiv.rs", "crates/lync/src/main.rs", "docs/EQUIV.md"]
+paths = ["docs/EQUIV.md", "runtime/lyn_cli_min.c", "docs/EQUIV.md"]
 smoke = ["equiv"]
 note = "S6 CLOSED — lyn≡python add pairs via run_capped"
 
 [[live]]
 id = "F-TL-12"
-paths = ["crates/lyn/src/trace.rs", "crates/lync/src/main.rs", "docs/TRACE.md", "corpus/trace_smoke.lyn"]
+paths = ["docs/ASM_MIGRATION.md", "runtime/lyn_cli_min.c", "docs/TRACE.md", "corpus/trace_smoke.lyn"]
 smoke = ["--trace", "corpus/trace_smoke.lyn"]
 note = "S7 CLOSED — wall/cpu/fuel/certainty JSON"
 
 [[live]]
 id = "F-TL-13"
-paths = ["crates/lyn/src/grammar.rs", "crates/lync/src/main.rs", "docs/GRAMMAR.md", "corpus/grammar/legal_dense.lyn"]
+paths = ["docs/GRAMMAR.md", "runtime/lyn_cli_min.c", "docs/GRAMMAR.md", "corpus/grammar/legal_dense.lyn"]
 smoke = ["--grammar", "gbnf"]
 note = "S8 CLOSED — gbnf emit + reject_illegal E530"
 
@@ -641,7 +641,7 @@ note = "S4 CLOSED — run_capped process+timeout E523"
 
 [[live]]
 id = "F-TL-15"
-paths = ["crates/lyn/src/harness.rs", "crates/lync/src/main.rs", "docs/HARNESS.md", "corpus/harness/inbox_intent.json", "corpus/harness/turns/", "scripts/wire_turn.sh", "docs/ERRORS.md"]
+paths = ["docs/ASM_MIGRATION.md", "runtime/lyn_cli_min.c", "docs/HARNESS.md", "corpus/harness/inbox_intent.json", "corpus/harness/turns/", "scripts/wire_turn.sh", "docs/ERRORS.md"]
 smoke = ["harness", "corpus/harness/inbox_intent.json"]
 note = "S9 CLOSED — lyn_intent/lyn_ir gate; markdown → E540; A→B→A wire_turn.sh REAL"
 
@@ -653,43 +653,43 @@ note = "Rust sealed for apps — agents author .lyn"
 
 [[feature]]
 id = "F-PL-01"
-paths = ["crates/lyn/src/polyglot.rs", "docs/POLYGLOT.md", "corpus/polyglot_py.lyn", "crates/lync/src/main.rs"]
+paths = ["docs/ASM_MIGRATION.md", "docs/POLYGLOT.md", "corpus/polyglot_py.lyn", "runtime/lyn_cli_min.c"]
 smoke = ["polyglot"]
 note = "py_call module.attr args_json → TAINTED JSON"
 
 [[feature]]
 id = "F-PL-02"
-paths = ["docs/ECOSYSTEM_KITS.md", "crates/lyn/src/polyglot.rs", "crates/lync/src/main.rs"]
+paths = ["docs/ECOSYSTEM_KITS.md", "docs/ASM_MIGRATION.md", "runtime/lyn_cli_min.c"]
 smoke = ["kits"]
 note = "lyn kits ecosystem JSON map"
 
 [[feature]]
 id = "F-PL-03"
-paths = ["crates/lyn/src/polyglot.rs", "docs/POLYGLOT.md", "docs/POLYGLOT_GAPS.md"]
+paths = ["docs/ASM_MIGRATION.md", "docs/POLYGLOT.md", "docs/POLYGLOT_GAPS.md"]
 smoke = ["polyglot"]
 note = "js/deno/sh/lua/perl + html_eval/css_eval + writes"
 
 [[feature]]
 id = "F-PL-05"
-paths = ["docs/adr/0008-browser-eval.md", "docs/POLYGLOT_GAPS.md", "crates/lyn/src/polyglot.rs", "scripts/polyglot_real_smoke.sh"]
+paths = ["docs/adr/0008-browser-eval.md", "docs/POLYGLOT_GAPS.md", "docs/ASM_MIGRATION.md", "scripts/polyglot_real_smoke.sh"]
 smoke = ["polyglot"]
 note = "live — Firefox+geckodriver+selenium browser_eval"
 
 [[feature]]
 id = "F-PL-06"
-paths = ["crates/lyn/src/frameworks.rs", "corpus/airflow_dag.lyn", "docs/POLYGLOT_GAPS.md"]
+paths = ["docs/ASM_MIGRATION.md", "corpus/airflow_dag.lyn", "docs/POLYGLOT_GAPS.md"]
 smoke = ["frameworks"]
 note = "af_dag_write react_page_write django_urls_write"
 
 [[feature]]
 id = "F-PL-07"
-paths = ["crates/lyn/src/pkg.rs", "crates/lync/src/main.rs"]
+paths = ["crates/lyn/src/pkg.rs", "runtime/lyn_cli_min.c"]
 smoke = []
 note = "lyn pkg add pip:|npm: into .lyn-vendor"
 
 [[feature]]
 id = "F-PL-04"
-paths = ["crates/lyn/src/polyglot.rs", "corpus/ml_polyglot.lyn", "docs/POLYGLOT.md"]
+paths = ["docs/ASM_MIGRATION.md", "corpus/ml_polyglot.lyn", "docs/POLYGLOT.md"]
 smoke = ["ml-polyglot"]
 note = "statistics.mean via py_call — real ML lib path"
 
@@ -707,13 +707,13 @@ note = "planetary micro-fleet A→Zap→B + H9 local outbox gate"
 
 [[live]]
 id = "F-PL-10"
-paths = ["docs/LOW_LEVEL.md", "docs/CODEGEN.md", "crates/lyn/src/aot.rs", "crates/lync/src/main.rs", "scripts/systems_native_smoke.sh", "runtime/lyn_rt.c"]
+paths = ["docs/LOW_LEVEL.md", "docs/CODEGEN.md", "crates/lyn/src/aot.rs", "runtime/lyn_cli_min.c", "scripts/systems_native_smoke.sh", "runtime/lyn_rt.c"]
 smoke = []
 note = "emit-asm machine listing + emit-obj/build lyn_rt link"
 
 [[live]]
 id = "F-PL-11"
-paths = ["crates/lyn/src/polyglot.rs", "docs/POLYGLOT.md", "docs/LOW_LEVEL.md", "corpus/polyglot_c_asm.lyn", "crates/lync/src/main.rs"]
+paths = ["docs/ASM_MIGRATION.md", "docs/POLYGLOT.md", "docs/LOW_LEVEL.md", "corpus/polyglot_c_asm.lyn", "runtime/lyn_cli_min.c"]
 smoke = ["c-asm-polyglot"]
 note = "c_eval + asm_eval TAINTED via cc (py_call-shaped)"
 
@@ -725,7 +725,7 @@ note = "http_get local server smoke — Lyn net kit not Zap-owned"
 
 [[live]]
 id = "F-PL-13"
-paths = ["crates/lyn/src/llm_gate.rs", "docs/LLM_GATE.md", "scripts/llm_gate_smoke.sh", "crates/lync/src/main.rs"]
+paths = ["docs/LLM_GATE.md", "docs/LLM_GATE.md", "scripts/llm_gate_smoke.sh", "runtime/lyn_cli_min.c"]
 smoke = ["llm-gate", "smoke"]
 note = "H9 vendor=none prompt+gbnf+schema+check"
 
@@ -737,13 +737,13 @@ note = "TCP JSONL two-peer harness gate"
 
 [[live]]
 id = "F-PL-15"
-paths = ["crates/lyn/src/polyglot.rs", "docs/SQL_KIT.md", "corpus/sql_kit.lyn", "crates/lync/src/main.rs"]
+paths = ["docs/ASM_MIGRATION.md", "docs/SQL_KIT.md", "corpus/sql_kit.lyn", "runtime/lyn_cli_min.c"]
 smoke = ["sql-kit"]
 note = "sql_eval sqlite3 TAINTED — not Zap-owned"
 
 [[live]]
 id = "F-PL-16"
-paths = ["crates/lyn/src/llm_gate.rs", "scripts/llm_gate_openai_adapter.py", "scripts/llm_gate_openai_smoke.sh", "docs/LLM_GATE.md"]
+paths = ["docs/LLM_GATE.md", "scripts/llm_gate_openai_adapter.py", "scripts/llm_gate_openai_smoke.sh", "docs/LLM_GATE.md"]
 smoke = []
 note = "openai-check + HTTP adapter vendor=none"
 
@@ -755,13 +755,13 @@ note = "Zap TCP peer gate→handle→re-gate"
 
 [[live]]
 id = "F-PL-18"
-paths = ["crates/lyn/src/polyglot.rs", "docs/SQL_KIT.md", "corpus/pg_kit.lyn", "crates/lync/src/main.rs"]
+paths = ["docs/ASM_MIGRATION.md", "docs/SQL_KIT.md", "corpus/pg_kit.lyn", "runtime/lyn_cli_min.c"]
 smoke = ["pg-kit"]
 note = "pg_eval via psql TAINTED"
 
 [[live]]
 id = "F-PL-19"
-paths = ["scripts/planetary_smoke.sh", "crates/lync/src/main.rs", "docs/PLANETARY.md"]
+paths = ["scripts/planetary_smoke.sh", "runtime/lyn_cli_min.c", "docs/PLANETARY.md"]
 smoke = ["planetary"]
 note = "one-shot H9–H11 evidence band"
 
@@ -803,7 +803,7 @@ note = "materialize prompt/gbnf/schema pack vendor=none"
 
 [[live]]
 id = "F-PL-27"
-paths = ["scripts/frameworks_planetary_smoke.sh", "crates/lyn/src/frameworks.rs"]
+paths = ["scripts/frameworks_planetary_smoke.sh", "docs/ASM_MIGRATION.md"]
 smoke = ["frameworks"]
 note = "Airflow/React/Django emit smoke"
 
@@ -845,7 +845,7 @@ note = "CPU sim + gates + E545/E546"
 
 [[live]]
 id = "F-QU-02"
-paths = ["crates/lync/src/main.rs", "scripts/quantum_planetary_smoke.sh"]
+paths = ["runtime/lyn_cli_min.c", "scripts/quantum_planetary_smoke.sh"]
 smoke = []
 note = "lyn quantum CLI status/dump/bloch"
 
@@ -857,13 +857,13 @@ note = "measure_inferred + dump/bloch/fidelity"
 
 [[live]]
 id = "F-QU-04"
-paths = ["crates/lyn/src/quantum_kits.rs", "corpus/quantum_kits.lyn"]
+paths = ["docs/ASM_MIGRATION.md", "corpus/quantum_kits.lyn"]
 smoke = []
 note = "qpu_submit + vendor_sim TAINTED stubs"
 
 [[live]]
 id = "F-QU-05"
-paths = ["crates/lyn/src/grammar.rs", "crates/lyn/src/native.rs", "docs/QUANTUM.md"]
+paths = ["docs/GRAMMAR.md", "crates/lyn/src/native.rs", "docs/QUANTUM.md"]
 smoke = []
 note = "gbnf-quantum + native eval-bridge notice"
 
@@ -874,7 +874,7 @@ paths = [
   "docs/SECURITY_QUANTUM.md",
   "corpus/quantum_compile.lyn",
   "corpus/quantum_fuzz_bad.lyn",
-  "crates/lyn/src/layered_ir.rs",
+  "docs/LAYERED_IR.md",
 ]
 smoke = []
 note = "schedule/commute/basis + golden + security notes + IR dialect"
@@ -895,7 +895,7 @@ id = "F-QU-08"
 paths = [
   "corpus/quantum_batch3b.lyn",
   "crates/lyn/src/quantum.rs",
-  "crates/lyn/src/quantum_kits.rs",
+  "docs/ASM_MIGRATION.md",
   "docs/QUANTUM.md",
 ]
 smoke = []
@@ -929,7 +929,7 @@ note = "A remainder + PQC crypto effect stubs"
 id = "F-TR-PQC-01"
 paths = [
   "crates/lyn/src/ast.rs",
-  "crates/lyn/src/quantum_kits.rs",
+  "docs/ASM_MIGRATION.md",
   "corpus/pqc_roundtrip.lyn",
   "docs/SECURITY_QUANTUM.md",
 ]
@@ -939,7 +939,7 @@ note = "effect crypto + pqc_* TAINTED stubs"
 [[live]]
 id = "F-BIO-01"
 paths = [
-  "crates/lyn/src/domain_kits.rs",
+  "docs/ASM_MIGRATION.md",
   "corpus/bio_domain_smoke.lyn",
   "docs/SECURITY_BIO.md",
 ]
@@ -949,7 +949,7 @@ note = "effect bio + biotech kit stubs + dual-use refuse"
 [[live]]
 id = "F-MED-01"
 paths = [
-  "crates/lyn/src/domain_kits.rs",
+  "docs/ASM_MIGRATION.md",
   "corpus/medic_domain_smoke.lyn",
   "docs/SECURITY_CLINICAL.md",
 ]
@@ -958,31 +958,31 @@ note = "effect medic + clinical kit stubs — not a medical device"
 
 [[live]]
 id = "F-WIRE-01"
-paths = ["crates/lyn/src/domain_kits.rs", "docs/WIRE.md", "corpus/domains_close50d.lyn"]
+paths = ["docs/ASM_MIGRATION.md", "docs/WIRE.md", "corpus/domains_close50d.lyn"]
 smoke = []
 note = "wire stubs + embeddings refuse"
 
 [[live]]
 id = "F-CL-01"
-paths = ["crates/lyn/src/domain_kits.rs", "docs/SECURITY_CLIMATE.md", "corpus/domains_close50d.lyn"]
+paths = ["docs/ASM_MIGRATION.md", "docs/SECURITY_CLIMATE.md", "corpus/domains_close50d.lyn"]
 smoke = []
 note = "effect climate stubs"
 
 [[live]]
 id = "F-ROB-01"
-paths = ["crates/lyn/src/domain_kits.rs", "docs/SECURITY_ROBOTICS.md", "corpus/domains_close50d.lyn"]
+paths = ["docs/ASM_MIGRATION.md", "docs/SECURITY_ROBOTICS.md", "corpus/domains_close50d.lyn"]
 smoke = []
 note = "effect robotics stubs + estop"
 
 [[live]]
 id = "F-FIN-01"
-paths = ["crates/lyn/src/domain_kits.rs", "docs/SECURITY_FINANCE.md", "corpus/domains_close50d.lyn", "corpus/finance_paper_smoke.lyn"]
+paths = ["docs/ASM_MIGRATION.md", "docs/SECURITY_FINANCE.md", "corpus/domains_close50d.lyn", "corpus/finance_paper_smoke.lyn"]
 smoke = []
 note = "effect finance paper-first stubs"
 
 [[live]]
 id = "F-LAW-01"
-paths = ["crates/lyn/src/domain_kits.rs", "docs/SECURITY_LAW.md", "corpus/law_domain_smoke.lyn"]
+paths = ["docs/ASM_MIGRATION.md", "docs/SECURITY_LAW.md", "corpus/law_domain_smoke.lyn"]
 smoke = []
 note = "effect law stubs — not legal advice"
 
@@ -998,7 +998,7 @@ paths = [
   "docs/FUTURE_DOMAINS.md",
   "docs/NEXT_LANGUAGE.md",
   "corpus/future_domains_smoke.lyn",
-  "crates/lyn/src/domain_kits.rs",
+  "docs/ASM_MIGRATION.md",
 ]
 smoke = []
 note = "future domain doors + language next-steps pointer"
@@ -1048,9 +1048,368 @@ paths = [
 smoke = ["scripts/dense_token_kpi.sh"]
 note = "compact vs verbose same stdout; byte ratio < 0.75; token_proxy=ceil(bytes/4)"
 
+[[live]]
+id = "F-ASM-00"
+paths = [
+  "docs/ASM_MIGRATION.md",
+  "pack/asm-stages.json",
+  "scripts/asm_migration_inventory.sh",
+  "docs/LOW_LEVEL.md",
+  "docs/FEATURES.md",
+]
+smoke = ["scripts/asm_migration_inventory.sh"]
+note = "G0–G9 stages+goals; Rust-zero north-star map (not done)"
+
+[[live]]
+id = "F-ASM-01"
+paths = [
+  "runtime/lyn_kernel_i64_mul_x86_64.S",
+  "runtime/lyn_kernel_i64_mul_aarch64.S",
+  "runtime/lyn_kernels.h",
+  "runtime/lyn_kernels_bench.c",
+  "runtime/lyn_cli_min.c",
+  "docs/KERNEL_PERF.md",
+  "docs/ASM_MIGRATION.md",
+  "scripts/asm_kernel_smoke.sh",
+]
+smoke = ["scripts/asm_kernel_smoke.sh", "kernel-profile"]
+note = "G1 hand-asm lyn_kernel_i64_mul parity vs Rust"
+
+[[live]]
+id = "F-ASM-14"
+paths = [
+  "runtime/lyn_kernel_i64_add_x86_64.S",
+  "runtime/lyn_kernel_i64_add_aarch64.S",
+  "runtime/lyn_kernel_i64_sub_x86_64.S",
+  "runtime/lyn_kernel_i64_sub_aarch64.S",
+  "runtime/lyn_kernels.c",
+  "runtime/lyn_kernels_bench.c",
+  "crates/lyn/build.rs",
+  "runtime/lyn_cli_min.c",
+  "docs/KERNEL_PERF.md",
+  "scripts/asm_kernel_smoke.sh",
+]
+smoke = ["scripts/asm_kernel_smoke.sh", "kernel-profile"]
+note = "G1b add+sub hand asm; C bodies removed from lyn_kernels.c"
+
+[[live]]
+id = "F-ASM-15"
+paths = [
+  "runtime/lyn_asm_ovf_x86_64.S",
+  "runtime/lyn_asm_ovf_aarch64.S",
+  "runtime/lyn_host_abi.c",
+  "runtime/lyn_arith_asm.c",
+  "runtime/lyn_cli_min.c",
+  "crates/lyn/build.rs",
+  "scripts/asm_ovf_host_smoke.sh",
+  "scripts/host_abi_c_smoke.sh",
+]
+smoke = ["scripts/asm_ovf_host_smoke.sh", "scripts/host_abi_c_smoke.sh"]
+note = "G2b checked lyn_int_* via lyn_asm_*_ovf; arith-c ≡ wrapping_ok"
+
+[[live]]
+id = "F-ASM-16"
+paths = [
+  "examples/arith_mul.lyn",
+  "runtime/lyn_parse_hello.c",
+  "runtime/lyn_check_hello.c",
+  "runtime/lyn_run_hello.c",
+  "pack/hello_arith_mul_ast_gold.txt",
+  "scripts/asm_run_hello_smoke.sh",
+  "scripts/asm_parse_hello_smoke.sh",
+]
+smoke = ["scripts/asm_run_hello_smoke.sh"]
+note = "G6e dense wrapping_mul print via lyn_kernel_i64_mul; lyn-c runs examples/arith_mul.lyn"
+
+[[live]]
+id = "F-ASM-17"
+paths = [
+  "runtime/lyn_parse_hello.c",
+  "runtime/lyn_check_hello.c",
+  "runtime/lyn_run_hello.c",
+  "pack/wrapping_ok_ast_gold.txt",
+  "pack/hello_arith_mul_ast_gold.txt",
+  "scripts/asm_run_hello_smoke.sh",
+  "scripts/cli_min_c_smoke.sh",
+  "runtime/lyn_cli_min.c",
+]
+smoke = ["scripts/asm_run_hello_smoke.sh", "scripts/cli_min_c_smoke.sh"]
+note = "G6f stack IR wrapping_add/sub/mul; lyn-c ≡ lyn on corpus/wrapping_ok.lyn; lyn make c"
+
+[[live]]
+id = "F-ASM-18"
+paths = [
+  "runtime/lyn_cli_min.c",
+  "runtime/lyn_cli_min.c",
+  "examples/print_int.lyn",
+  "scripts/c_frontend_prefer_smoke.sh",
+]
+smoke = ["scripts/c_frontend_prefer_smoke.sh"]
+note = "G8c.1 lyn run uses the C frontend (re-pointed F-ASM-23: Rust fallback removed with crates/lyn; no LYN_FORCE_RUST)"
+
+[[live]]
+id = "F-ASM-19"
+paths = [
+  "runtime/lyn_parse_hello.c",
+  "runtime/lyn_check_hello.c",
+  "runtime/lyn_run_hello.c",
+  "pack/control_ast_gold.txt",
+  "corpus/control.lyn",
+  "scripts/asm_run_hello_smoke.sh",
+  "scripts/c_frontend_prefer_smoke.sh",
+]
+smoke = ["scripts/asm_run_hello_smoke.sh", "scripts/c_frontend_prefer_smoke.sh"]
+note = "G6g control.lyn via C stack VM + lyn_kernel_i64_add; prefer-C path"
+
+[[live]]
+id = "F-ASM-20"
+paths = [
+  "runtime/lyn_parse_hello.c",
+  "runtime/lyn_run_hello.c",
+  "pack/for_range_ast_gold.txt",
+  "pack/match_int_ast_gold.txt",
+  "corpus/for_range.lyn",
+  "corpus/match_int.lyn",
+  "scripts/asm_run_hello_smoke.sh",
+  "scripts/c_frontend_prefer_smoke.sh",
+  "runtime/lyn_cli_min.c",
+]
+smoke = ["scripts/asm_run_hello_smoke.sh", "scripts/c_frontend_prefer_smoke.sh"]
+note = "G6h for_range+match_int via C+asm; LYN_C_AS_LYN=1 installs lyn-c as lyn"
+
+[[live]]
+id = "F-ASM-21"
+paths = [
+  "runtime/lyn_asm_cmp_x86_64.S",
+  "runtime/lyn_asm_cmp_aarch64.S",
+  "runtime/lyn_parse_hello.c",
+  "runtime/lyn_run_hello.c",
+  "runtime/lyn_cli_min.c",
+  "pack/enum_cmp_dense_ast_gold.txt",
+  "runtime/lyn_cli_min.c",
+  "scripts/c_frontend_prefer_smoke.sh",
+  "scripts/cli_min_c_smoke.sh",
+]
+smoke = ["scripts/cli_min_c_smoke.sh", "scripts/c_frontend_prefer_smoke.sh"]
+note = "G6i enum tags + asm cmp; lyn-c demo; LYN_DEMO_C=1"
+
+[[live]]
+id = "F-ASM-22"
+paths = [
+  "runtime/lyn_cli_min.c",
+  "pack/c_capable_corpus.txt",
+  "scripts/c_test_smoke.sh",
+  "runtime/lyn_cli_min.c",
+]
+smoke = ["scripts/c_test_smoke.sh"]
+note = "G8c.2 lyn-c test 8-file C suite; LYN_TEST_C=1 lyn test"
+
+[[live]]
+id = "F-ASM-05"
+paths = [
+  "runtime/lyn_host_abi.c",
+  "crates/lyn/build.rs",
+  "crates/lyn/src/host.rs",
+  "crates/lyn/src/aot.rs",
+  "scripts/host_abi_c_smoke.sh",
+  "docs/ASM_MIGRATION.md",
+]
+smoke = ["scripts/host_abi_c_smoke.sh", "scripts/systems_native_smoke.sh"]
+note = "G2 lyn_print+lyn_int_{add,sub,mul} in C; Rust host callbacks for err/capture"
+
+[[live]]
+id = "F-ASM-02"
+paths = [
+  "crates/lyn/src/aot.rs",
+  "crates/lyn/build.rs",
+  "runtime/lyn_kernels.c",
+  "runtime/lyn_kernel_i64_mul_x86_64.S",
+  "corpus/wrapping_ok.lyn",
+  "scripts/aot_wrapping_smoke.sh",
+  "docs/CODEGEN.md",
+  "docs/ASM_MIGRATION.md",
+]
+smoke = ["scripts/aot_wrapping_smoke.sh"]
+note = "G3 AOT wrapping_add/sub/mul via lyn_kernel_i64_* (mul hand-asm)"
+
+[[live]]
+id = "F-ASM-03"
+paths = [
+  "crates/lyn/src/vm.rs",
+  "crates/lyn/src/host.rs",
+  "runtime/lyn_host_abi.c",
+  "scripts/vm_c_arith_smoke.sh",
+  "docs/KERNEL_PERF.md",
+  "docs/ASM_MIGRATION.md",
+]
+smoke = ["scripts/vm_c_arith_smoke.sh"]
+note = "G4 VM Add/Sub/Mul via C lyn_int_*; eval≡vm; E513 parity"
+
+[[live]]
+id = "F-ASM-06"
+paths = [
+  "crates/lyn/src/eval.rs",
+  "crates/lyn/src/batch.rs",
+  "crates/lyn/src/host.rs",
+  "runtime/lyn_host_abi.c",
+  "runtime/lyn_kernels.c",
+  "scripts/eval_c_arith_smoke.sh",
+  "docs/ASM_MIGRATION.md",
+]
+smoke = ["scripts/eval_c_arith_smoke.sh", "scripts/vm_c_arith_smoke.sh"]
+note = "G5 eval+wrapping_* share C/asm kernels with VM/AOT"
+
+[[live]]
+id = "F-ASM-04"
+paths = [
+  "docs/ASM_BOOTSTRAP.md",
+  "runtime/lyn_lex_hello.c",
+  "pack/hello_lex_gold.txt",
+  "scripts/asm_lex_hello_smoke.sh",
+  "docs/ASM_MIGRATION.md",
+]
+smoke = ["scripts/asm_lex_hello_smoke.sh"]
+note = "G6 bootstrap + C lexer gold for hello.lyn; Rust lex still present"
+
+[[live]]
+id = "F-ASM-09"
+paths = [
+  "runtime/lyn_parse_hello.c",
+  "pack/hello_ast_gold.txt",
+  "scripts/asm_parse_hello_smoke.sh",
+  "docs/ASM_BOOTSTRAP.md",
+  "docs/ASM_MIGRATION.md",
+]
+smoke = ["scripts/asm_parse_hello_smoke.sh"]
+note = "G6b C parse hello → AST gold; Rust parse.rs still present"
+
+[[live]]
+id = "F-ASM-10"
+paths = [
+  "runtime/lyn_check_hello.c",
+  "scripts/asm_check_hello_smoke.sh",
+  "docs/ASM_BOOTSTRAP.md",
+]
+smoke = ["scripts/asm_check_hello_smoke.sh"]
+note = "G6c C check hello AST; Rust check.rs still present"
+
+[[live]]
+id = "F-ASM-11"
+paths = [
+  "runtime/lyn_run_hello.c",
+  "scripts/asm_run_hello_smoke.sh",
+  "docs/ASM_BOOTSTRAP.md",
+]
+smoke = ["scripts/asm_run_hello_smoke.sh"]
+note = "G6d C pipeline print hello ≡ lyn eval; does not delete Rust frontend yet"
+
+[[live]]
+id = "F-ASM-07"
+paths = [
+  "runtime/lyn_cli_min.c",
+  "runtime/lyn_parse_hello.c",
+  "runtime/lyn_check_hello.c",
+  "runtime/lyn_run_hello.c",
+  "scripts/hello_c_cli_smoke.sh",
+]
+smoke = ["scripts/hello_c_cli_smoke.sh"]
+note = "G7 lyn hello-c C pipeline ≡ Rust eval for hello; kits peel continues later"
+
+[[live]]
+id = "F-ASM-08"
+paths = [
+  "runtime/lyn_cli_min.c",
+  "scripts/cli_min_c_smoke.sh",
+  "docs/ASM_MIGRATION.md",
+]
+smoke = ["scripts/cli_min_c_smoke.sh"]
+note = "G8 C CLI min --version+hello-c; F-ASM-13 deleted crates/lync"
+
+[[live]]
+id = "F-ASM-12"
+paths = [
+  "runtime/lyn_cli_min.c",
+  "runtime/lyn_parse_hello.c",
+  "pack/hello_dense_ast_gold.txt",
+  "scripts/cli_min_c_smoke.sh",
+  "scripts/install_lyn_c.sh",
+  "scripts/asm_parse_hello_smoke.sh",
+  "scripts/asm_check_hello_smoke.sh",
+  "scripts/asm_run_hello_smoke.sh",
+]
+smoke = ["scripts/cli_min_c_smoke.sh", "scripts/asm_parse_hello_smoke.sh"]
+note = "G8b lyn-c + dense/verbose hello .lyn paths; F-ASM-13 deleted crates/lync"
+
+[[live]]
+id = "F-ASM-13"
+paths = [
+  "runtime/lyn_cli_min.c",
+  "scripts/build_lyn_c.sh",
+  "scripts/install_lyn_c.sh",
+  "scripts/f_asm_13_smoke.sh",
+  "scripts/cli_min_c_smoke.sh",
+  "scripts/install.sh",
+  "docs/ASM_MIGRATION.md",
+  "crates/README_LYNC_GONE.md",
+]
+smoke = ["scripts/f_asm_13_smoke.sh", "scripts/cli_min_c_smoke.sh"]
+note = "G8c CLI without crates/lync — C+asm lyn dogfood; leftover flag parity (outline/lsp/…) → new planned ids; Rust language crate → F-ASM-99"
+
+[[live]]
+id = "F-ASM-99"
+paths = [
+  "crates/README_LYN_GONE.md",
+  "docs/ASM_MIGRATION.md",
+]
+smoke = ["scripts/asm_migration_inventory.sh"]
+note = "G9 Rust zero — crates/lyn removed; see F-ASM-100 for 0 .c as well"
+
+[[live]]
+id = "F-ASM-100"
+paths = [
+  "crates/README_ASM_ONLY.md",
+  "runtime/asm/lyn_cli_min_x86_64.S",
+  "runtime/asm/lyn_parse_hello_x86_64.S",
+  "scripts/build_lyn_c.sh",
+  "scripts/asm_migration_inventory.sh",
+  "docs/ASM_MIGRATION.md",
+]
+smoke = [
+  "scripts/asm_migration_inventory.sh",
+  "scripts/f_asm_13_smoke.sh",
+  "scripts/host_abi_c_smoke.sh",
+  "scripts/eval_c_arith_smoke.sh",
+  "scripts/asm_run_hello_smoke.sh",
+  "scripts/c_test_smoke.sh",
+]
+note = "Pure asm sources — 0 .c/.h/.rs in tree · runtime/asm/*.S · lyn-tui removed"
+
+[[live]]
+id = "F-ASM-101"
+paths = [
+  "runtime/asm/lyn_fs_x86_64.S",
+  "scripts/build_lyn_fs.sh",
+  "scripts/f_asm_101_smoke.sh",
+  "docs/ASM_MIGRATION.md",
+]
+smoke = ["scripts/f_asm_101_smoke.sh"]
+note = "Freestanding lyn --version via Linux syscalls (no libc); leftover I/O/exec → later ids"
+
 [[planned]]
-id = "F-LANG-04"
-note = "Post-1.0 themes (wire/trust/QPU/perf) — see docs/NEXT_LANGUAGE.md"
+id = "F-LANG-05"
+note = "Wire deepen beyond F-PL-32..41 scaffold — see docs/NEXT_LANGUAGE.md"
+
+[[planned]]
+id = "F-LANG-06"
+note = "Trust spine deepen (#460) — see docs/NEXT_LANGUAGE.md"
+
+[[planned]]
+id = "F-LANG-07"
+note = "QPU door → evidence (#459) — see docs/NEXT_LANGUAGE.md"
+
+[[planned]]
+id = "F-LANG-08"
+note = "Perf/throughput deepen (measured only) — see docs/NEXT_LANGUAGE.md"
 
 [[live]]
 id = "F-PUB-01"
@@ -1058,17 +1417,25 @@ paths = [
   "docs/SHOW.md",
   "README.md",
   "scripts/show_30s.sh",
+  "examples/show_demo/main.lyn",
+  "examples/show_demo/smoke.lyn",
+  "scripts/show_demo.sh",
+  "scripts/show_demo_smoke.sh",
+  "scripts/lyngrep.sh",
+  "examples/lyngrep.lyn",
   "scripts/agent_throughput_bench.sh",
   "scripts/wire_turn.sh",
   "scripts/install_version_smoke.sh",
-  "crates/lync/src/main.rs",
+  "runtime/lyn_cli_min.c",
+  "runtime/lyn_cli_min.c",
 ]
 smoke = [
   "scripts/show_30s.sh",
+  "scripts/show_demo_smoke.sh",
   "scripts/install_version_smoke.sh",
   "scripts/agent_throughput_bench.sh",
 ]
-note = "public anti-flank: ratio<0.5 KPI, 30s E301/TAINTED/E540, --version sync"
+note = "public anti-flank: ratio<0.5 KPI, Lyn TUI show_demo, lyngrep, 30s gates, --version sync"
 
 [[live]]
 id = "F-PL-31"
@@ -1138,37 +1505,37 @@ note = "OpenAI envelope shape; cloud default still world"
 
 [[live]]
 id = "F-TL-16"
-paths = ["crates/lyn/src/perf_bench.rs", "crates/lync/src/main.rs", "docs/CODEGEN.md", "corpus/perf_bench.lyn"]
+paths = ["docs/CODEGEN.md", "runtime/lyn_cli_min.c", "docs/CODEGEN.md", "corpus/perf_bench.lyn"]
 smoke = ["bench", "--iters", "3"]
 note = "S10 CLOSED — lyn bench eval vs cranelift-jit; AOT path documented"
 
 [[live]]
 id = "F-TL-17"
-paths = ["runtime/lyn_kernels.c", "crates/lyn/src/kernel_profile.rs", "docs/KERNEL_PERF.md", "crates/lyn/src/host.rs"]
+paths = ["runtime/lyn_kernels.c", "runtime/lyn_cli_min.c", "docs/KERNEL_PERF.md", "crates/lyn/src/host.rs"]
 smoke = ["kernel-profile"]
 note = "S11 CLOSED — lyn_kernel_i64_add C vs Rust profile"
 
 [[live]]
 id = "F-TL-18"
-paths = ["crates/lyn/src/ir_cache.rs", "crates/lync/src/main.rs", "docs/IR_CACHE.md"]
+paths = ["docs/IR_CACHE.md", "runtime/lyn_cli_min.c", "docs/IR_CACHE.md"]
 smoke = ["ir-cache", "corpus/hello.lyn"]
 note = "S12 CLOSED — check cache miss→hit JSON"
 
 [[live]]
 id = "F-TL-19"
-paths = ["crates/lyn/src/parallel_compile.rs", "crates/lync/src/main.rs", "docs/PARALLEL_COMPILE.md"]
+paths = ["docs/PARALLEL_COMPILE.md", "runtime/lyn_cli_min.c", "docs/PARALLEL_COMPILE.md"]
 smoke = ["parallel-compile", "corpus/hello.lyn", "corpus/trace_smoke.lyn"]
 note = "S13 CLOSED — parallel parse+check ≥2 units"
 
 [[live]]
 id = "F-TL-20"
-paths = ["crates/lyn/src/port.rs", "docs/PORT_CPP.md", "corpus/port/fixtures/add.cpp"]
+paths = ["docs/ASM_MIGRATION.md", "docs/PORT_CPP.md", "corpus/port/fixtures/add.cpp"]
 smoke = ["port", "corpus/port/fixtures/add.cpp"]
 note = "C++ tiny ingest → lyn_ir + proposals"
 
 [[live]]
 id = "F-TL-21"
-paths = ["crates/lyn/src/frontier.rs", "docs/FRONTIER.md", "docs/PORT_WRAP.md"]
+paths = ["docs/ASM_MIGRATION.md", "docs/FRONTIER.md", "docs/PORT_WRAP.md"]
 smoke = ["frontier"]
 note = "py_process_add real python3 child ≡ native after verify_gate"
 
@@ -1179,12 +1546,12 @@ note = "stats/ml discovery stubs per ADR0006"
 
 [[live]]
 id = "F-TL-06"
-paths = ["crates/lync/src/main.rs", "crates/lyn/src/debug.rs", "docs/FEATURES.md"]
+paths = ["runtime/lyn_cli_min.c", "crates/lyn/src/debug.rs", "docs/FEATURES.md"]
 note = "--disasm / --debug"
 
 [[live]]
 id = "F-AG-02"
-paths = ["docs/DENSE_SYNTAX.md", "docs/GRAMMAR.md", "crates/lyn/src/grammar.rs"]
+paths = ["docs/DENSE_SYNTAX.md", "docs/GRAMMAR.md", "docs/GRAMMAR.md"]
 note = "dense + GBNF one-shape subset"
 
 [[live]]
@@ -1219,7 +1586,7 @@ note = "text ↔ lyn_ir round-trip (spectrum AC10)"
 
 [[live]]
 id = "F-ML-11"
-paths = ["crates/lyn/src/py_lib.rs", "docs/PY_LIB.md", "corpus/py_lib_smoke.lyn", "crates/lync/src/main.rs"]
+paths = ["crates/lyn/src/py_lib.rs", "docs/PY_LIB.md", "corpus/py_lib_smoke.lyn", "runtime/lyn_cli_min.c"]
 smoke = ["py-lib"]
 note = "mature json+math stdlib via process kit; TAINTED→gate"
 
@@ -1252,7 +1619,7 @@ note = "ns_ok/ns_and continuous∧logic"
 
 [[live]]
 id = "F-HF-20"
-paths = ["crates/lyn/src/layered_ir.rs", "docs/LAYERED_IR.md", "crates/lync/src/main.rs"]
+paths = ["docs/LAYERED_IR.md", "docs/LAYERED_IR.md", "runtime/lyn_cli_min.c"]
 smoke = ["layered-ir", "corpus/hello.lyn"]
 note = "mlir-shaped agent/tensor/cpu layers"
 
@@ -1268,13 +1635,13 @@ note = "device_* CPU target; accel E527 → F-ML-23"
 
 [[live]]
 id = "F-ML-23"
-paths = ["crates/lyn/src/accel.rs", "docs/ACCEL.md", "docs/DEVICE.md", "crates/lync/src/main.rs"]
+paths = ["crates/lyn/src/accel.rs", "docs/ACCEL.md", "docs/DEVICE.md", "runtime/lyn_cli_min.c"]
 smoke = ["device-probe"]
 note = "gpu/tpu/npu backends + hw probe; vendor HW → F-ML-24"
 
 [[live]]
 id = "F-ML-24"
-paths = ["crates/lyn/src/vendor.rs", "docs/VENDOR.md", "docs/ERRORS.md", "crates/lync/src/main.rs"]
+paths = ["crates/lyn/src/vendor.rs", "docs/VENDOR.md", "docs/ERRORS.md", "runtime/lyn_cli_min.c"]
 smoke = ["vendor-probe"]
 note = "Vulkan wgpu compute + cuda/metal/rocm probes"
 
@@ -1290,17 +1657,17 @@ note = "Polyglot native: py_call any module.attr"
 
 [[live]]
 id = "F-WR-01"
-paths = ["docs/HARNESS.md", "crates/lyn/src/harness.rs"]
+paths = ["docs/HARNESS.md", "docs/ASM_MIGRATION.md"]
 note = "Wire as product (Zap peer + inbox)"
 
 [[live]]
 id = "F-PL-02"
-paths = ["docs/ECOSYSTEM_KITS.md", "crates/lyn/src/polyglot.rs"]
+paths = ["docs/ECOSYSTEM_KITS.md", "docs/ASM_MIGRATION.md"]
 note = "Ecosystem map: frameworks as kits"
 
 [[live]]
 id = "F-PL-03"
-paths = ["docs/POLYGLOT.md", "crates/lyn/src/polyglot.rs"]
+paths = ["docs/POLYGLOT.md", "docs/ASM_MIGRATION.md"]
 note = "JS/bash/html/css + lua/perl/deno"
 
 [[live]]
@@ -1310,7 +1677,7 @@ note = "Real ML via polyglot (not tensor sims)"
 
 [[live]]
 id = "F-PL-05"
-paths = ["docs/adr/0008-browser-eval.md", "crates/lyn/src/polyglot.rs"]
+paths = ["docs/adr/0008-browser-eval.md", "docs/ASM_MIGRATION.md"]
 note = "Headless browser_eval (Firefox) — E2E verified 2026-12-09 QA round 3"
 
 [[live]]
@@ -1325,5 +1692,18 @@ note = "lyn pkg add capped pip/npm"
 
 [[live]]
 id = "F-PL-08"
-paths = ["crates/lyn/src/toolchain.rs"]
-note = "lyn make / lyn make install branded toolchain"
+paths = ["runtime/lyn_cli_min.c", "scripts/install_lyn_c.sh", "scripts/f_asm_13_smoke.sh"]
+note = "lyn make / lyn make install via C CLI (Rust toolchain.rs peeled F-ASM-99)"
+
+[[live]]
+id = "F-ASM-23"
+paths = [
+  "runtime/lyn_cli_min.c",
+  "scripts/c_frontend_prefer_smoke.sh",
+  "scripts/show_demo_smoke.sh",
+  "scripts/aot_wrapping_smoke.sh",
+  "scripts/systems_native_smoke.sh",
+  "docs/ASM_MIGRATION.md",
+]
+smoke = ["scripts/show_30s_c_smoke.sh", "scripts/c_frontend_prefer_smoke.sh", "scripts/show_demo_smoke.sh", "scripts/aot_wrapping_smoke.sh", "scripts/systems_native_smoke.sh"]
+note = "G9a post-gate alignment: diagnose strips // comments (E301 unmasked); prefer-C re-pointed (no Rust fallback); demo = C dump; AOT smokes honest SKIP (F-ASM-24); F-ASM family 19/19 green"

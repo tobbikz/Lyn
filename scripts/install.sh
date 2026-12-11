@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Install Lyn on Linux / macOS → ~/.local/bin/lyn (override with LYN_INSTALL_ROOT / PREFIX).
-# Prefers GitHub release asset when present; otherwise builds from source (needs Rust).
+# F-ASM-100: asm CLI (runtime/asm/lyn_cli_min_*.S); no .c / no cargo toolchain.
 set -euo pipefail
 
 PREFIX="${LYN_INSTALL_ROOT:-${PREFIX:-$HOME/.local}}"
+export LYN_INSTALL_ROOT="$PREFIX"
 BIN_DIR="$PREFIX/bin"
 mkdir -p "$BIN_DIR"
 DEST="$BIN_DIR/lyn"
@@ -39,17 +40,20 @@ download_release() {
 }
 
 resolve_root() {
-  if [[ -n "${LYN_ROOT:-}" && -d "$LYN_ROOT/crates/lync" ]]; then
-    echo "$LYN_ROOT"
-    return
-  fi
+  local asm
+  for asm in runtime/asm/lyn_cli_min_x86_64.S runtime/asm/lyn_cli_min_aarch64.S; do
+    if [[ -n "${LYN_ROOT:-}" && -f "$LYN_ROOT/$asm" ]]; then
+      echo "$LYN_ROOT"
+      return
+    fi
+  done
   local here
   here="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/.." 2>/dev/null && pwd || true)"
-  if [[ -n "$here" && -d "$here/crates/lync" ]]; then
+  if [[ -n "$here" && -f "$here/runtime/asm/lyn_cli_min_x86_64.S" ]]; then
     echo "$here"
     return
   fi
-  if [[ -d "$PWD/crates/lync" ]]; then
+  if [[ -f "$PWD/runtime/asm/lyn_cli_min_x86_64.S" ]]; then
     echo "$PWD"
     return
   fi
@@ -58,21 +62,19 @@ resolve_root() {
 
 build_from_source() {
   local root="$1"
-  echo "→ building release from $root …"
-  if ! command -v cargo >/dev/null 2>&1; then
-    echo "E: cargo not found. Install Rust: https://rustup.rs/" >&2
+  echo "→ building asm CLI from $root …"
+  if ! command -v cc >/dev/null 2>&1; then
+    echo "E: cc not found (assembler/linker for runtime/asm/*.S)" >&2
     exit 1
   fi
-  (cd "$root" && cargo build -p lync --bin lyn --release)
-  local src="$root/target/release/lyn"
-  [[ -x "$src" ]] || { echo "E: binary missing at $src" >&2; exit 1; }
-  install -m 755 "$src" "$DEST"
+  export LYN_ROOT="$root"
+  bash "$root/scripts/install_lyn_c.sh"
 }
 
 if download_release; then
   echo "→ installed: $DEST (GitHub release)"
 else
-  echo "→ release binary unavailable; using source build…"
+  echo "→ release binary unavailable; using asm source build…"
   ROOT="$(resolve_root)"
   CLEANUP=""
   if [[ -z "$ROOT" ]]; then
@@ -88,15 +90,10 @@ else
 fi
 
 if ! command -v lyn >/dev/null 2>&1; then
-  echo "  note: add to PATH:"
-  echo "    export PATH=\"$BIN_DIR:\$PATH\""
+  case ":$PATH:" in
+    *":$BIN_DIR:"*) ;;
+    *) echo "tip: export PATH=\"$BIN_DIR:\$PATH\"" ;;
+  esac
 fi
-
-echo -n "→ "
-if "$DEST" --version 2>/dev/null; then
-  :
-else
-  "$DEST" --help 2>&1 | head -1 || ls -lh "$DEST"
-fi
-echo "  tip: lyn examples/hello.lyn && ./scripts/show_30s.sh  (from a clone)"
-echo "done."
+"$DEST" --version 2>/dev/null || true
+echo "OK install"

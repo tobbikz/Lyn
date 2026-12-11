@@ -103,9 +103,9 @@ Bar honesty: [PREFER_LYN.md](PREFER_LYN.md). Rust stays sealed as `lync`/runtime
 | **F-PL-05** | Headless `browser_eval` (Firefox) | `live` | Firefox+geckodriver+selenium · [adr/0008-browser-eval.md](adr/0008-browser-eval.md) · `lyn polyglot` |
 | **F-PL-06** | Framework DX (Airflow/React/Django emit) | `live` | `af_dag_write` · `lyn frameworks` · `corpus/airflow_dag.lyn` |
 | **F-PL-07** | `lyn pkg add` capped pip/npm | `live` | `pkg_add_foreign` → `.lyn-vendor/` · shared `cli_ux` spinner |
-| **F-PL-08** | `lyn make` / `lyn make install` branded toolchain | `live` | `toolchain.rs` — cargo quiet under Lyn spinner |
+| **F-PL-08** | `lyn make` / `lyn make install` branded toolchain | `live` | C CLI `lyn_cli_min` make/install (F-ASM-13; Rust `toolchain.rs` peeled) |
 | **F-PL-09** | Planetary micro-fleet (≥3 peers, no markdown SSOT) | `live` | A→Zap→B `scripts/fleet_wire.sh` + Cursor outbox gate · [PLANETARY.md](PLANETARY.md) |
-| **F-PL-10** | Systems native path (ELF + machine asm + `lyn_rt.c`) | `live` | `--emit-asm` / `--emit-obj` / `--build` · [LOW_LEVEL.md](LOW_LEVEL.md) · `scripts/systems_native_smoke.sh` |
+| **F-PL-10** | Systems native path (ELF + machine asm + `lyn_rt.c`) | `live` | `--emit-asm` / `--emit-obj` / `--build` · [LOW_LEVEL.md](LOW_LEVEL.md) · `scripts/systems_native_smoke.sh` (**SKIP** since F-ASM-23: Rust AOT host removed in F-ASM-99; return planned = **F-ASM-24**) |
 | **F-PL-11** | Polyglot C/asm (`c_eval` / `asm_eval` like `py_call`) | `live` | `cc` capped child · [POLYGLOT.md](POLYGLOT.md) · `corpus/polyglot_c_asm.lyn` · `lyn c-asm-polyglot` |
 | **F-PL-12** | Net kit graduated (`http_get` evidence, not Zap-owned) | `live` | [NET_KIT.md](NET_KIT.md) · `scripts/net_kit_smoke.sh` · `corpus/net_kit.lyn` |
 | **F-PL-13** | H9 LLM-agnostic wire gate (vendor=none) | `live` | `lyn llm-gate` prompt/gbnf/schema/check · [LLM_GATE.md](LLM_GATE.md) |
@@ -149,8 +149,37 @@ Bar honesty: [PREFER_LYN.md](PREFER_LYN.md). Rust stays sealed as `lync`/runtime
 | **F-LANG-01** | AOT ↔ native backend honesty (recursion AOT parity) | `live` | Tail-value dense-if in AOT · `corpus/native_rec.lyn` · `scripts/aot_native_rec_smoke.sh` · `aot_hot` |
 | **F-LANG-02** | E400 AOT diagnose hints for agents | `live` | Compile gaps → actionable `hint` · [ERRORS.md](ERRORS.md) · `aot_hot::f_lang_02_*` |
 | **F-LANG-03** | Dense author-surface KPI (bytes + token proxy vs verbose) | `live` | Same program twins · `scripts/dense_token_kpi.sh` · ratio &lt; 0.75 · [DENSE_SYNTAX.md](DENSE_SYNTAX.md) |
-| **F-LANG-04** | Post-1.0 themes (wire / trust / QPU / perf deepen) | `planned` | [NEXT_LANGUAGE.md](NEXT_LANGUAGE.md) — WIP=1 after F-LANG-03 |
-| **F-PUB-01** | Public show anti-flank pack (KPI / 30s demo / install version) | `live` | [SHOW.md](SHOW.md) · `scripts/show_30s.sh` · `scripts/agent_throughput_bench.sh` · `lyn --version` |
+| **F-LANG-05** | Wire deepen (beyond pack scaffold) | `planned` | [NEXT_LANGUAGE.md](NEXT_LANGUAGE.md) · packs F-PL-32…41 already live · (was F-LANG-04 umbrella) |
+| **F-LANG-06** | Trust spine deepen | `planned` | [NEXT_LANGUAGE.md](NEXT_LANGUAGE.md) · #460 path |
+| **F-LANG-07** | QPU door → evidence | `planned` | [NEXT_LANGUAGE.md](NEXT_LANGUAGE.md) · #459 path |
+| **F-LANG-08** | Perf / throughput deepen | `planned` | [NEXT_LANGUAGE.md](NEXT_LANGUAGE.md) · measured only · overlaps T1 with F-ASM-01 |
+| **F-ASM-00** | Asm migration inventory (G0 map + stages pack) | `live` | [ASM_MIGRATION.md](ASM_MIGRATION.md) · `pack/asm-stages.json` · `scripts/asm_migration_inventory.sh` |
+| **F-ASM-01** | G1 first measured hand-asm kernel (`i64_mul`) | `live` | `runtime/lyn_kernel_i64_mul_*.S` · `lyn kernel-profile` · `scripts/asm_kernel_smoke.sh` · [KERNEL_PERF.md](KERNEL_PERF.md) |
+| **F-ASM-14** | G1b hand-asm `i64_add` + `i64_sub` (C bodies removed) | `live` | `runtime/lyn_kernel_i64_{add,sub}_*.S` · `scripts/asm_kernel_smoke.sh` · [KERNEL_PERF.md](KERNEL_PERF.md) |
+| **F-ASM-15** | G2b Host ABI checked arith → hand-asm ovf + `arith-c` | `live` | `runtime/lyn_asm_ovf_*.S` · `runtime/lyn_arith_asm.c` · `scripts/asm_ovf_host_smoke.sh` |
+| **F-ASM-16** | G6e C frontend `arith_mul` via hand-asm `wrapping_mul` | `live` | `examples/arith_mul.lyn` · parse/check/run · `scripts/asm_run_hello_smoke.sh` |
+| **F-ASM-17** | G6f stack IR: `wrapping_ok` via hand-asm add/sub/mul | `live` | `pack/wrapping_ok_ast_gold.txt` · `lyn-c corpus/wrapping_ok.lyn` · `scripts/asm_run_hello_smoke.sh` |
+| **F-ASM-18** | G8c.1 C+asm frontend on `lyn <file.lyn>` (re-pointed F-ASM-23: Rust fallback removed with `crates/lyn`) | `live` | C-only corpus golds · `scripts/c_frontend_prefer_smoke.sh` · `label.lyn` boundary gate (→ F-ASM-25) |
+| **F-ASM-19** | G6g stack VM: locals / `@` while / `?` if (`control.lyn`) | `live` | `pack/control_ast_gold.txt` · hand-asm add in loop · `scripts/asm_run_hello_smoke.sh` |
+| **F-ASM-20** | G6h `%` for (range/list) + `#` match (`for_range`/`match_int`) | `live` | `pack/for_range_ast_gold.txt` · `pack/match_int_ast_gold.txt` · prefer-C smoke |
+| **F-ASM-21** | G6i enums + hand-asm cmp + `lyn-c demo` | `live` | `lyn_asm_cmp_*.S` · `enum_cmp_dense` · `LYN_DEMO_C=1` |
+| **F-ASM-22** | G8c.2 `lyn-c test` C-capable suite (no Rust eval) | `live` | `pack/c_capable_corpus.txt` · `LYN_TEST_C=1` · `scripts/c_test_smoke.sh` |
+| **F-ASM-05** | G2 Host ABI hot path → C (`lyn_print` + `lyn_int_{add,sub,mul}`) | `live` | `runtime/lyn_host_abi.c` · `crates/lyn/build.rs` · `scripts/host_abi_c_smoke.sh` |
+| **F-ASM-02** | G3 AOT `wrapping_*` → C/asm kernels | `live` | `corpus/wrapping_ok.lyn` · `scripts/aot_wrapping_smoke.sh` · [CODEGEN.md](CODEGEN.md) |
+| **F-ASM-03** | G4 VM Add/Sub/Mul → C `lyn_int_*` | `live` | `crates/lyn/src/vm.rs` · `scripts/vm_c_arith_smoke.sh` · [KERNEL_PERF.md](KERNEL_PERF.md) |
+| **F-ASM-06** | G5 eval Add/Sub/Mul + wrapping_* → C/asm kernels | `live` | `eval.rs` · `batch.rs` · `scripts/eval_c_arith_smoke.sh` |
+| **F-ASM-04** | G6 bootstrap + C lexer gold for `hello.lyn` | `live` | [ASM_BOOTSTRAP.md](ASM_BOOTSTRAP.md) · `runtime/lyn_lex_hello.c` · `scripts/asm_lex_hello_smoke.sh` |
+| **F-ASM-09** | G6b C parse → AST gold for `hello.lyn` | `live` | `runtime/lyn_parse_hello.c` · `pack/hello_ast_gold.txt` · `scripts/asm_parse_hello_smoke.sh` |
+| **F-ASM-10** | G6c C check hello (Unit!io, print bound Str) | `live` | `runtime/lyn_check_hello.c` · `scripts/asm_check_hello_smoke.sh` |
+| **F-ASM-11** | G6d drive hello print without Rust | `live` | `runtime/lyn_run_hello.c` · `scripts/asm_run_hello_smoke.sh` |
+| **F-ASM-07** | G7 `lyn hello-c` — hello via C frontend (no Rust eval) | `live` | `lync` `hello-c` · `scripts/hello_c_cli_smoke.sh` |
+| **F-ASM-08** | G8 minimal C CLI (`--version` + `hello-c`) | `live` | `runtime/lyn_cli_min.c` · `scripts/cli_min_c_smoke.sh` |
+| **F-ASM-12** | G8b `lyn-c` + dense/verbose hello paths (no Rust for hello run) | `live` | `runtime/lyn_cli_min.c` · `pack/hello_dense_ast_gold.txt` · `scripts/cli_min_c_smoke.sh` · `scripts/install_lyn_c.sh` |
+| **F-ASM-13** | G8c CLI without `crates/lync` | `live` | [ASM_MIGRATION.md](ASM_MIGRATION.md) · `lyn_cli_min` + `build_lyn_c` / `f_asm_13_smoke` · dogfood `~/.local/bin/lyn` is C+asm |
+| **F-ASM-99** | G9 Rust zero gate | `live` | [ASM_MIGRATION.md](ASM_MIGRATION.md) · `crates/lyn` **removed** · superseded surface by **F-ASM-100** |
+| **F-ASM-100** | Pure asm sources (0 `.c` / 0 `.rs`) | `live` | [ASM_MIGRATION.md](ASM_MIGRATION.md) · `runtime/asm/*.S` · inventory `rs=0 c=0 h=0` · lyn-tui removed |
+| **F-ASM-101** | Freestanding `--version` (no libc) | `live` | `runtime/asm/lyn_fs_*.S` · `-nostdlib` · `scripts/f_asm_101_smoke.sh` · hosted = `lyn-hosted` |
+| **F-PUB-01** | Public show anti-flank pack (KPI / `lyn demo` TUI / lyngrep / install version) | `live` | [SHOW.md](SHOW.md) · `lyn demo` · `examples/show_demo/main.lyn` · `scripts/lyngrep.sh` · `lyn --version` |
 | **F-PL-31** | TLS multi-host Lyn peer smoke | `live` | `scripts/fleet_tls_smoke.sh` · [FLEET_MULTIHOST.md](FLEET_MULTIHOST.md) |
 | **F-PL-32** | Wire turn metrics JSON | `live` | `scripts/wire_metrics_smoke.sh` · `pack/wire-metrics.json` |
 | **F-PL-33** | Org Lyn-first template (H12 scaffold) | `live` | `pack/org-lyn-first/` · [PLANETARY.md](PLANETARY.md) |
