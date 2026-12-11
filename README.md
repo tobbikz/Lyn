@@ -38,7 +38,7 @@ intent → --diagnose (E###) → --ir-envelope → edit IR/source → --fmt --co
        → --run / --vm (--parity) → harness INTENT outbox → optional --agent
 ```
 
-**Quick proofs:** `./scripts/show_30s.sh` · `./scripts/prefer_lyn_selfcheck.sh` · `./scripts/dense_token_kpi.sh` · `lyn audit`  
+**Quick proofs:** `./scripts/show_30s.sh` · `"$LYN_VAULT/scripts/prefer_lyn_selfcheck.sh"` · `"$LYN_VAULT/scripts/dense_token_kpi.sh"` · `lyn audit`  
 **Wire / dense:** [HARNESS.md](docs/HARNESS.md) · [WIRE.md](docs/WIRE.md) · [DENSE_SYNTAX.md](docs/DENSE_SYNTAX.md)
 
 Toolchain host may stay Rust (`lync`). That is fine — agents still **author Lyn**, not the compiler.
@@ -309,7 +309,7 @@ lyn --version
 lyn examples/hello.lyn
 lyn harness corpus/harness/inbox_markdown.txt   # E540
 ./scripts/show_30s.sh                           # E301 + TAINTED + E540
-./scripts/dense_token_kpi.sh                    # compact vs verbose context size
+"$LYN_VAULT/scripts/dense_token_kpi.sh"                    # compact vs verbose context size
 lyn audit                                       # live ⇔ evidence
 ```
 

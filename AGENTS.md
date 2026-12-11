@@ -2,7 +2,9 @@
 
 **Stack default = Lyn.** Prefer Lyn over Python / Rust / JS / prose-only for new logic in this repo.
 
-**Docs / corpus / examples SSOT:** Obsidian vault `~/Projects/Lyn-vault/` (not in this git tree). Resolve with `./scripts/lyn_vault.sh`. Knowledge hubs: `~/Projects/knowledge/Docs/lyn/`.
+**Docs / corpus / examples / pack / registry / smokes SSOT:** Obsidian vault `~/Projects/Lyn-vault/` (not in this git tree). Resolve with `./scripts/lyn_vault.sh`. Repo `scripts/` keeps build/install/wire only. Knowledge hubs: `~/Projects/knowledge/Docs/lyn/`.
+
+**`std/`:** thin Lyn stdlib modules (`math`/`str`/`list`/`rand`/`tui`/`rea`) over builtins — app imports, not tests.
 
 **F-PL-00 (Rust sealed for apps):** new Zap/agent/product logic lands in `.lyn`. Rust is only for runtime/HostCall kits — not a parallel app surface. Polyglot = `py_call` / kits (`Lyn-vault/docs/PREFER_LYN.md`).
 
@@ -17,7 +19,7 @@ Smoke:
 ```bash
 export LYN_VAULT="${LYN_VAULT:-$HOME/Projects/Lyn-vault}"
 lyn test "$LYN_VAULT/examples/lyn_first_smoke.lyn"
-./scripts/f_safe_01_smoke.sh
+"$LYN_VAULT/scripts/f_safe_01_smoke.sh"
 ```
 
 Prefer `./scripts/build_lyn_c.sh` → `target/debug/lyn`, or `./scripts/install_lyn_c.sh` → `~/.local/bin/lyn`.
