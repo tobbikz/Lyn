@@ -22,3 +22,11 @@ m llm_gate
 .f ok_wire(k: S, b: S) > S / io {
   wire_out(k, "1", "S", b, "8")
 }
+
+.f pack_note() > S {
+  ^ "pack/llm-gate"
+}
+
+.f openai_check(raw: S) > S {
+  check_kind(raw)
+}

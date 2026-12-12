@@ -1,0 +1,24 @@
+m tr
+
+/// F-TR — trust spine lite (sign/reputation/constitution/audit/route).
+
+.f sign(mod: S) > S {
+  str_concat("sig:", mod)
+}
+
+.f rep(domain: S, score: I) > I {
+  ^ score
+}
+
+.f constitution() > S {
+  ^ "effects-fuel-epi-e540"
+}
+
+.f audit(step: S) > S / fs {
+  write_file("/tmp/lyn_audit.log", step)
+  ^ step
+}
+
+.f route(kind: S, lat: I) > S / io {
+  wire_out(kind, "1", "I", "0", "4")
+}

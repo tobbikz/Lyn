@@ -19,3 +19,11 @@ m ph
 .f dict_get(k: S) > S / fs {
   read_file_soft(str_concat("/tmp/lyn_dict_", k))
 }
+
+.f stagnate(prev: S, now: S) > B {
+  ^ (prev == now)
+}
+
+.f stream_n(n: I) > I {
+  ^ n
+}

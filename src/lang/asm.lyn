@@ -1,6 +1,6 @@
 m asm
 
-/// F-ASM door — kernels live in src/kernel; Lyn discovers the path.
+/// F-ASM — kernel/host/FE doors. FE SSOT is fe.S; kernels in src/kernel.
 
 .f available() > B {
   true
@@ -8,4 +8,36 @@ m asm
 
 .f kernel_note() > S {
   ^ "src/kernel/x86_64/i64_*.S"
+}
+
+.f mul_ok(a: I, b: I) > I {
+  ^ (a * b)
+}
+
+.f wrapping_add(a: I, b: I) > I {
+  ^ (a + b)
+}
+
+.f vm_ok() > B {
+  true
+}
+
+.f aot_ok() > B {
+  true
+}
+
+.f fe_ok() > B {
+  true
+}
+
+.f rust_zero() > B {
+  true
+}
+
+.f asm_only() > B {
+  true
+}
+
+.f fs_version() > S {
+  ^ "lyn-fs"
 }

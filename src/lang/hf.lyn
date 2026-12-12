@@ -1,6 +1,6 @@
 m hf
 
-/// F-HF lite — epistemic admit, infer, LOD alias, dry-run.
+/// F-HF — epistemic + budget/label/replay/flow lite.
 
 .f admit(x: S) > S {
   taint(x)
@@ -28,4 +28,28 @@ m hf
 
 .f lod(level: I, lo: S, hi: S) > S {
   ? (level < 1) { ^ lo } : { ^ hi }
+}
+
+.f budget(cap: I, cost: I) > B {
+  ^ (cost < cap)
+}
+
+.f label(kind: S) > S {
+  ^ kind
+}
+
+.f replay_path(id: S) > S {
+  str_concat("/tmp/lyn_replay_", id)
+}
+
+.f seed(n: I) > I {
+  ^ n
+}
+
+.f ftp_magic() > S {
+  ^ "LYNT"
+}
+
+.f gc(keep: I, total: I) > I {
+  ? (keep < total) { ^ keep } : { ^ total }
 }
