@@ -248,7 +248,7 @@ aot_loc:
 	.section	.rodata.str1.8
 	.align 8
 .LC6:
-	.string	"lyn 1.9.5-grow\n  lyn <file> | --check | --fmt | harness | --compile | --vm | --aot in -o bin | --emit-asm in -o out.S | --version\n"
+	.string	"lyn 1.9.6-grow\n  lyn <file> | --check | --fmt | harness | --compile | --vm | --aot in -o bin | --emit-asm in -o out.S | --version\n"
 	.text
 	.p2align 4
 	.type	usage, @function
@@ -11954,7 +11954,7 @@ eval_fn:
 .LC215:
 	.string	"--version"
 .LC216:
-	.string	"lyn 1.9.5-grow"
+	.string	"lyn 1.9.6-grow"
 .LC217:
 	.string	"--fmt"
 .LC218:

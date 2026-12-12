@@ -1,6 +1,6 @@
 m quantum
 
-/// F-QU deepen — QPU door + measure epistemic stub.
+/// F-QU — CPU sim doors + status/dump (QPU later, TAINTED).
 
 .f available() > B {
   true
@@ -16,4 +16,28 @@ m quantum
 
 .f dump(circ: S) > S {
   str_concat("{\"circ\":\"", str_concat(circ, "\"}"))
+}
+
+.f status() > S {
+  ^ "{\"sim\":\"cpu\",\"qubits\":1}"
+}
+
+.f bloch() > S {
+  ^ "{\"x\":0,\"y\":0,\"z\":1}"
+}
+
+.f gbnf_note() > S {
+  ^ "gbnf-quantum"
+}
+
+.f golden() > S {
+  ^ "pack/quantum-golden.json"
+}
+
+.f pqc_door(op: S) > S {
+  taint(str_concat("pqc:", op))
+}
+
+.f later() > S {
+  ^ "inventory-freeze"
 }

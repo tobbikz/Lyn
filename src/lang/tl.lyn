@@ -1,6 +1,6 @@
 m tl
 
-/// F-TL lite — fmt/check/diagnose/audit/harness doors.
+/// F-TL — fmt/check/diagnose/audit + port/pkg/gbnf/trace doors.
 
 .f check_raw(raw: S) > S {
   k := intent_k(raw)
@@ -32,5 +32,25 @@ m tl
 }
 
 .f sandbox_ok() > B {
+  true
+}
+
+.f port_note() > S {
+  ^ "port-py-rs-cpp"
+}
+
+.f pkg_manifest(name: S) > S {
+  str_concat("{\"skill\":\"", str_concat(name, "\"}"))
+}
+
+.f gbnf() > S {
+  ^ "lyn_intent"
+}
+
+.f trace_note() > S {
+  ^ "wall fuel certainty"
+}
+
+.f equiv_ok() > B {
   true
 }

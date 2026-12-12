@@ -23,3 +23,7 @@ m worlds
 .f abort(id: S) > U / fs {
   write_file(sandbox(id), "")
 }
+
+.f merge(winner: S, dst: S) > U / fs {
+  write_file(dst, read_file(sandbox(winner)))
+}

@@ -1,0 +1,11 @@
+m wirecat
+
+/// F-WIRE-01 / F-PL-29 — standard kinds catalog.
+
+.f kinds() > S {
+  ^ "chat.ping chat.pong w.ping p.goal p.step p.done"
+}
+
+.f is_kind(k: S) > B {
+  ^ (str_len(k) > 0)
+}

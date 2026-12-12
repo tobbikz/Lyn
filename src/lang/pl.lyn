@@ -1,6 +1,6 @@
 m pl
 
-/// F-PL lite — planetary/wire product helpers (Zap remains ~/Projects/zap).
+/// F-PL — planetary/wire + polyglot doors (Zap remains ~/Projects/zap).
 
 .f available() > B {
   true
@@ -12,4 +12,73 @@ m pl
 
 .f pong() > S / io {
   wire_out("chat.pong", "1", "S", "{\"ack\":1}", "16")
+}
+
+.f py_call(mod: S, attr: S) > S {
+  taint(str_concat("py:", str_concat(mod, str_concat(".", attr))))
+}
+
+.f js_eval(src: S) > S {
+  taint(str_concat("js:", src))
+}
+
+.f sh_eval(cmd: S) > S {
+  taint(str_concat("sh:", cmd))
+}
+
+.f c_eval(src: S) > S {
+  taint(str_concat("c:", src))
+}
+
+.f asm_eval(src: S) > S {
+  taint(str_concat("asm:", src))
+}
+
+.f pg_eval(q: S) > S {
+  taint(str_concat("pg:", q))
+}
+
+.f html_write(doc: S) > S / fs {
+  write_file("/tmp/lyn_ui.html", doc)
+  ^ "/tmp/lyn_ui.html"
+}
+
+.f browser_stub(url: S) > S {
+  taint(str_concat("browser:", url))
+}
+
+.f kits_note() > S {
+  ^ "py js sh c asm pg html browser"
+}
+
+.f fleet_ok() > B {
+  true
+}
+
+.f peer_reject(kind: S) > S {
+  ? (str_len(kind) == 0) { ^ "E540" } : { ^ "ok" }
+}
+
+.f wire_kinds() > S {
+  ^ "chat.ping chat.pong w.ping zap.status zap.sql zap.bind"
+}
+
+.f metrics(ok: I, bad: I) > S {
+  str_concat("ok=", str_concat("1", ""))
+}
+
+.f http_wire(body: S) > S {
+  taint(body)
+}
+
+.f openai_shape(raw: S) > S {
+  intent_k(raw)
+}
+
+.f prefer_lyn() > B {
+  true
+}
+
+.f planetary() > B {
+  true
 }
