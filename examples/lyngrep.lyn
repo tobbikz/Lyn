@@ -1,0 +1,51 @@
+// Dogfood CLI: substring line grep in pure Lyn (read_file + scan).
+// Usage: LYN_GREP_PATH=file LYN_GREP_PAT=needle lyn examples/lyngrep.lyn
+// Defaults: this file / "read_file" — try-it-yourself for posts.
+m lyngrep
+f has(hay:S,nd:S)>B{
+  n:=str_len(nd)
+  h:=str_len(hay)
+  ?n==0{true}:{
+    ?h<n{false}:{
+      i:=0
+      found:=false
+      @((found==false)&&(i+n)<=h){
+        ?(str_slice(hay,i,i+n)==nd){found=true}:{i=(i+1)}
+      }
+      found
+    }
+  }
+}
+f count_lines(text:S,nd:S)>I{
+  n:=str_len(text)
+  i:=0
+  start:=0
+  hits:=0
+  nl:="\n"
+  @(i<=n){
+    at_end:=(i==n)
+    ?(at_end){
+      a:=str_slice(text,start,i)
+      ?(has(a,nd)){hits=(hits+1)}:{}
+      i=(i+1)
+    }:{
+      ?(str_slice(text,i,i+1)==nl){
+        b:=str_slice(text,start,i)
+        ?(has(b,nd)){hits=(hits+1)}:{}
+        start=(i+1)
+        i=(i+1)
+      }:{i=(i+1)}
+    }
+  }
+  hits
+}
+f main()>U/io,fs{
+  path:=env_get("LYN_GREP_PATH")
+  pat:=env_get("LYN_GREP_PAT")
+  p:=?(str_len(path)==0){"examples/lyngrep.lyn"}:{path}
+  q:=?(str_len(pat)==0){"read_file"}:{pat}
+  body:=read_file(p)
+  n:=count_lines(body,q)
+  print(str_concat(str_concat(str_concat(p,":"),q),":"))
+  print(str_int(n))
+}
