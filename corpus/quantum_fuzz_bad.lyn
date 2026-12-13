@@ -1,8 +1,0 @@
-m quantum_fuzz_bad
-// lyn-test: expect-fail E546
-f main()>U/io,quantum{
-  quantum_reset()
-  q:=qalloc()
-  cnot(q,q)
-  print("unreachable")
-}

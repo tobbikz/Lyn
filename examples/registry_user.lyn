@@ -1,7 +1,0 @@
-module registry_user
-
-import greet
-
-fn main() -> Unit ! io {
-  print(greet.hi())
-}

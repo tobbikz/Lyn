@@ -1,6 +1,0 @@
-{
-  "name": "greet",
-  "version": "0.1.0",
-  "entry": "greet.lyn",
-  "files": ["greet.lyn"]
-}

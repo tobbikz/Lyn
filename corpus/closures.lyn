@@ -1,9 +1,0 @@
-m closures
-f main()>U/io{
-  add1:=|x|(x+1)
-  print(str_int(add1(41)))
-  y:=10
-  addy:=|x|(x+y)
-  print(str_int(addy(5)))
-  print(str_int((|a,b|(a*b))(3,4)))
-}

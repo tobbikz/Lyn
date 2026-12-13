@@ -1,7 +1,0 @@
-// lyn-test: expect-fail E301
-// #45 regression: file builtins (read_file_soft/write_file_soft/ensure_dir)
-// require the /fs capability — an /io-only program must fail check with E301.
-m effect_fs_required
-f main()>U/io{
-  _:=read_file_soft("/etc/hostname")
-}

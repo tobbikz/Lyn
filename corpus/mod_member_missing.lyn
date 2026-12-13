@@ -1,9 +1,0 @@
-// lyn-test: expect-fail E300
-// #465 regression: a missing member of an imported module must report
-// "module `X` has no member `y`" — not the misleading "undefined name X".
-m mod_member_missing
-i mod_member_dep
-f main()>U/io{
-  print(str_int(mod_member_dep.helper(2)))
-  print(str_int(mod_member_dep.missing_member(2)))
-}

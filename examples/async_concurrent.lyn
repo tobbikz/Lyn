@@ -1,9 +1,0 @@
-module async_concurrent
-
-fn main() -> Unit ! io, async {
-  let a = spawn sleep_ms(50)
-  let b = spawn sleep_ms(50)
-  await a
-  await b
-  print("done")
-}

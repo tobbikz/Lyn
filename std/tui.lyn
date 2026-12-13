@@ -1,11 +1,12 @@
-module tui
+m tui
 
-/// Thin helpers over `! tui` builtins.
-pub fn open_default() -> Unit ! tui {
+/// Optional TUI kit (! tui) — not language core.
+
+.f open_default() > U / tui {
   tui_open(80, 24)
 }
 
-pub fn banner(msg: Str) -> Unit ! tui {
+.f banner(msg: S) > U / tui {
   tui_clear()
   tui_put(0, 0, msg)
   tui_present()

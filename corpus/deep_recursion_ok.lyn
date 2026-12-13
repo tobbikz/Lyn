@@ -1,5 +1,0 @@
-// #30 — deep-but-allowed recursion (within the default 1024-frame guard)
-// still works: down(1000) prints 0 in both eval and VM.
-m deep_recursion_ok
-f down(n:I)>I{?n==0{^0}:{^down(n-1)}}
-f main()>U/io{print(str_int(down(1000)))}

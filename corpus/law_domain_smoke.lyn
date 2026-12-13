@@ -1,9 +1,0 @@
-m law_domain_smoke
-f main()>U/io,law{
-  s:=statute_ingest_kit()
-  assert(str_len(epi_unwrap(s))>8)
-  r:=refuse_uol_prompts()
-  assert(str_len(epi_unwrap(r))>8)
-  assert(str_len(epi_unwrap(law_kits_list()))>8)
-  print("law_domain_smoke ok")
-}

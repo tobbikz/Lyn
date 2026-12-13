@@ -1,6 +1,0 @@
-m airflow_dag
-f main()>U/io,fs{
-  p:=af_dag_write("/tmp/lyn_corpus_af.py","lyn_corpus","@hourly","[{\"id\":\"extract\",\"op\":\"bash\",\"bash\":\"echo extract\"},{\"id\":\"load\",\"op\":\"bash\",\"bash\":\"echo load\"}]")
-  assert(is_foreign(p))
-  print(epi_unwrap(verify_gate(p)))
-}
