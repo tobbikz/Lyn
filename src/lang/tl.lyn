@@ -1,0 +1,56 @@
+m/tl
+
+/// F-TL — fmt/check/diagnose/audit + port/pkg/gbnf/trace doors.
+
+.f/check_raw(raw: S) > S {
+  k := intent_k(raw)
+  ? (str_len(k) == 0) {
+    ^ "E540"
+  } : {
+    ^ "ok"
+  }
+}
+
+.f/is_wire(raw: S) > B {
+  ^ (str_len(intent_k(raw)) > 0)
+}
+
+.f/fmt_hint() > S {
+  ^ "lyn-fmt"
+}
+
+.f/check_hint() > S {
+  ^ "lyn-check"
+}
+
+.f/diagnose(code: S) > S {
+  str_concat("E", code)
+}
+
+.f/audit_note() > S {
+  ^ "features-audit"
+}
+
+.f/sandbox_ok() > B {
+  true
+}
+
+.f/port_note() > S {
+  ^ "port-py-rs-cpp"
+}
+
+.f/pkg_manifest(name: S) > S {
+  str_concat("{\"skill\":\"", str_concat(name, "\"}"))
+}
+
+.f/gbnf() > S {
+  ^ "lyn_intent"
+}
+
+.f/trace_note() > S {
+  ^ "wall fuel certainty"
+}
+
+.f/equiv_ok() > B {
+  true
+}

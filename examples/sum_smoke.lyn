@@ -1,5 +1,0 @@
-m sum_smoke
-// Smoke: print 1+2+3+4+5
-f main()>U/io{
-  print(str_int(1+2+3+4+5))
-}

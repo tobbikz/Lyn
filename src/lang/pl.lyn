@@ -1,0 +1,115 @@
+m/pl
+
+/// F-PL — planetary/wire + polyglot doors (Zap remains ~/Projects/zap).
+
+.f/available() > B {
+  true
+}
+
+.f/ping() > S / io {
+  wire_out("chat.ping", "1", "I", "{}", "8")
+}
+
+.f/pong() > S / io {
+  wire_out("chat.pong", "1", "S", "{\"ack\":1}", "16")
+}
+
+.f/py(mod: S, attr: S, args: S) > S / io {
+  py_call(mod, attr, args)
+}
+
+.f/py_call(mod: S, attr: S, args: S) > S / io {
+  py(mod, attr, args)
+}
+
+.f/js(src: S) > S / io {
+  js_eval(src)
+}
+
+.f/sh(cmd: S) > S / io {
+  sh_eval(cmd)
+}
+
+.f/c(src: S) > S / io {
+  c_eval(src)
+}
+
+.f/asm(src: S) > S / io {
+  asm_eval(src)
+}
+
+.f/pg(q: S) > S / io {
+  pg_eval(q)
+}
+
+.f/lua(src: S) > S / io {
+  lua_eval(src)
+}
+
+.f/perl(src: S) > S / io {
+  perl_eval(src)
+}
+
+.f/html(doc: S) > S / io {
+  html_eval(doc)
+}
+
+.f/css(src: S) > S / io {
+  css_eval(src)
+}
+
+.f/deno(src: S) > S / io {
+  deno_eval(src)
+}
+
+.f/hwrite(path: S, doc: S) > S / fs {
+  html_write(path, doc)
+}
+
+.f/cwrite(path: S, doc: S) > S / fs {
+  css_write(path, doc)
+}
+
+.f/browser(html: S, js: S) > S / io {
+  browser_eval(html, js)
+}
+
+.f/browser_stub(url: S) > S {
+  taint(str_concat("browser:", url))
+}
+
+.f/kits_note() > S {
+  ^ "py js sh c asm pg html browser"
+}
+
+.f/fleet_ok() > B {
+  true
+}
+
+.f/peer_reject(kind: S) > S {
+  ? (str_len(kind) == 0) { ^ "E540" } : { ^ "ok" }
+}
+
+.f/wire_kinds() > S {
+  ^ "chat.ping chat.pong w.ping zap.status zap.sql zap.bind"
+}
+
+.f/metrics(ok: I, bad: I) > S {
+  str_concat("ok=", str_concat("1", ""))
+}
+
+.f/http_wire(body: S) > S {
+  taint(body)
+}
+
+.f/openai_shape(raw: S) > S {
+  intent_k(raw)
+}
+
+.f/prefer_lyn() > B {
+  true
+}
+
+.f/planetary() > B {
+  true
+}

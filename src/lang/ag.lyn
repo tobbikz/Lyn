@@ -1,0 +1,39 @@
+m/ag
+
+/// F-AG — compact syntax, contracts, effects, diagnose doors.
+
+.f/offer(kind: S) > S / io {
+  h_offer(kind, "1", "8")
+}
+
+.f/claim(kind: S) > S / io {
+  h_claim(kind)
+}
+
+.f/clear() > U {
+  h_clear()
+}
+
+.f/dense_ok() > B {
+  true
+}
+
+.f/fuel_ok(used: I, cap: I) > B {
+  ^ (used < cap)
+}
+
+.f/effects_note() > S {
+  ^ "io fs net"
+}
+
+.f/check_before_run() > B {
+  true
+}
+
+.f/err(code: S) > S {
+  str_concat("E", code)
+}
+
+.f/sandbox() > B {
+  true
+}

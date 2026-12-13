@@ -1,6 +1,0 @@
-module hello
-
-fn main() -> Unit ! io {
-  let msg = "hello from lyn"
-  print(msg)
-}

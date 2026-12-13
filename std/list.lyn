@@ -1,9 +1,0 @@
-module list
-
-pub fn sum(xs: List[Int]) -> Int {
-  list_sum(xs)
-}
-
-pub fn rev_int(xs: List[Int]) -> List[Int] {
-  list_rev(xs)
-}

@@ -1,10 +1,12 @@
 /target
-**/*.rs.bk
+.lyn/
+.lyn-vendor/
+.cursor/
 .idea/
 .vscode/
 *.swp
+**/*.rs.bk
 lyn_industrial_fs_smoke.txt
 corpus/harness/turns/out/
 corpus/harness/fleet/out/
-.lyn-vendor/
 .lyn/audit.jsonl

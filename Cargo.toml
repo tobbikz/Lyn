@@ -1,5 +1,0 @@
-# F-ASM-100 — no Rust crates. Toolchain is asm-only (`runtime/asm/*.S`).
-# This file exists so accidental `cargo` does not pick a phantom workspace.
-[workspace]
-resolver = "2"
-members = []

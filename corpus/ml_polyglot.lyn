@@ -1,7 +1,0 @@
-m ml_polyglot
-f main()>U/io{
-  m:=py_call("statistics","mean","[[1.0,2.0,3.0,4.0]]")
-  assert(is_foreign(m))
-  assert(epi_unwrap(verify_gate(m))=="2.5")
-  print("ml_ok")
-}
