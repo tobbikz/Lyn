@@ -1,46 +1,46 @@
-m grow
+m/grow
 
 /// Language-growth loop (F-PH-01 lite): register skills, mark kits `deep`,
 /// emit Speak wire. Goal = a more capable Lyn, not an AGI product.
 
-.f synth(name: S) > S / fs {
+.f/synth(name: S) > S / fs {
   write_file(str_concat("/tmp/lyn_mem_skill_", name), "synth")
   ^ name
 }
 
-.f deepen(name: S) > S / fs {
+.f/deepen(name: S) > S / fs {
   write_file(str_concat("/tmp/lyn_mem_skill_", name), "deep")
   ^ name
 }
 
-.f deepen2(a: S, b: S) > I / fs {
+.f/deepen2(a: S, b: S) > I / fs {
   deepen(a)
   deepen(b)
   ^ 2
 }
 
-.f level(name: S) > S / fs {
+.f/level(name: S) > S / fs {
   read_file_soft(str_concat("/tmp/lyn_mem_skill_", name))
 }
 
-.f has(name: S) > B / fs {
+.f/has(name: S) > B / fs {
   v := read_file_soft(str_concat("/tmp/lyn_mem_skill_", name))
   ^ (str_len(v) > 0)
 }
 
-.f is_deep(name: S) > B / fs {
+.f/is_deep(name: S) > B / fs {
   v := level(name)
   ^ (v == "deep")
 }
 
-.f goal_wire(text: S) > S / io {
+.f/goal_wire(text: S) > S / io {
   wire_out("p.goal", "0.8", "S", text, "16")
 }
 
-.f step_wire(text: S) > S / io {
+.f/step_wire(text: S) > S / io {
   wire_out("p.step", "0.7", "S", text, "12")
 }
 
-.f done_wire(text: S) > S / io {
+.f/done_wire(text: S) > S / io {
   wire_out("p.done", "1", "S", text, "8")
 }

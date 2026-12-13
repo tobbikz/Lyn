@@ -33,7 +33,7 @@ export LYN_ROOT="${LYN_ROOT:-$HOME/Projects/lyn}"
 | **Language** | Spaced-dense (and compact/verbose aliases) → AST → check → eval/bytecode |
 | **Systems** | Effects (`/ io`), `@pre/@post/@fuel`, sandbox posture, structured E### |
 | **Peers** | Typed Speak/INTENT wire between processes or agents (prose = E540) |
-| **Runtime** | Asm kernels + FE (`src/front/*.S`); prelude in `src/lang/` |
+| **Runtime** | Asm first (`src/**/*.S`). `src/lang/` is app, policy, and kit wrappers. |
 
 Docs / corpus / examples: Obsidian vault [`~/Projects/Lyn-vault`](../Lyn-vault).
 

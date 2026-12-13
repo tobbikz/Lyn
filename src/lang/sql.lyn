@@ -1,36 +1,28 @@
-m sql
+m/sql
 
-/// F-PL-15 deepen — Lyn-native table store + select-1; host sqlite later.
+/// F-PL-15 — Lyn table store + host sqlite3 via sql_eval (TAINTED JSON).
 
-.f available() > B {
+.f/available() > B {
   true
 }
 
-.f dry(q: S) > S {
+.f/dry(q: S) > S {
   taint(str_concat("sql.dry:", q))
 }
 
-.f path(table: S) > S {
+.f/path(table: S) > S {
   str_concat("/tmp/lyn_sql_", table)
 }
 
-.f put_row(table: S, row: S) > S / fs {
+.f/put_row(table: S, row: S) > S / fs {
   write_file(path(table), row)
   ^ row
 }
 
-.f get_row(table: S) > S / fs {
+.f/get_row(table: S) > S / fs {
   read_file_soft(path(table))
 }
 
-.f eval(q: S) > S / fs {
-  ? (q == "select 1") {
-    ^ taint("1")
-  } : {
-    ? (q == "select row") {
-      ^ taint(get_row("main"))
-    } : {
-      ^ dry(q)
-    }
-  }
+.f/eval(q: S) > S / io {
+  sql_eval(q)
 }

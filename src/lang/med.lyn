@@ -1,12 +1,12 @@
-m med
+m/med
 
 /// MED domain door — stubs only; no clinical validity claim.
 
-.f available() > B {
+.f/available() > B {
   true
 }
 
-.f refuse_clinical(prompt: S) > S {
+.f/refuse_clinical(prompt: S) > S {
   ? (prompt == "diagnose patient") {
     ^ "E_MED:refuse"
   } : {
