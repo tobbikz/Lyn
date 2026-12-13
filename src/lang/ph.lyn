@@ -1,29 +1,29 @@
-m ph
+m/ph
 
 /// F-PH lite — skill synth + clocks + intent route + dict + LOD alias.
 
-.f synth(name: S) > S / fs {
+.f/synth(name: S) > S / fs {
   write_file(str_concat("/tmp/lyn_mem_skill_", name), "synth")
   ^ name
 }
 
-.f route(kind: S) > S / io {
+.f/route(kind: S) > S / io {
   wire_out(kind, "1", "S", "-", "4")
 }
 
-.f dict_put(k: S, v: S) > S / fs {
+.f/dict_put(k: S, v: S) > S / fs {
   write_file(str_concat("/tmp/lyn_dict_", k), v)
   ^ v
 }
 
-.f dict_get(k: S) > S / fs {
+.f/dict_get(k: S) > S / fs {
   read_file_soft(str_concat("/tmp/lyn_dict_", k))
 }
 
-.f stagnate(prev: S, now: S) > B {
+.f/stagnate(prev: S, now: S) > B {
   ^ (prev == now)
 }
 
-.f stream_n(n: I) > I {
+.f/stream_n(n: I) > I {
   ^ n
 }

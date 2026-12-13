@@ -1,43 +1,43 @@
-m quantum
+m/quantum
 
 /// F-QU — CPU sim doors + status/dump (QPU later, TAINTED).
 
-.f available() > B {
+.f/available() > B {
   true
 }
 
-.f qpu_submit(circ: S) > S {
+.f/qpu_submit(circ: S) > S {
   taint(str_concat("qpu:", circ))
 }
 
-.f measure(circ: S) > S {
+.f/measure(circ: S) > S {
   taint(str_concat("measure:", circ))
 }
 
-.f dump(circ: S) > S {
+.f/dump(circ: S) > S {
   str_concat("{\"circ\":\"", str_concat(circ, "\"}"))
 }
 
-.f status() > S {
+.f/status() > S {
   ^ "{\"sim\":\"cpu\",\"qubits\":1}"
 }
 
-.f bloch() > S {
+.f/bloch() > S {
   ^ "{\"x\":0,\"y\":0,\"z\":1}"
 }
 
-.f gbnf_note() > S {
+.f/gbnf_note() > S {
   ^ "gbnf-quantum"
 }
 
-.f golden() > S {
+.f/golden() > S {
   ^ "pack/quantum-golden.json"
 }
 
-.f pqc_door(op: S) > S {
+.f/pqc_door(op: S) > S {
   taint(str_concat("pqc:", op))
 }
 
-.f later() > S {
+.f/later() > S {
   ^ "inventory-freeze"
 }

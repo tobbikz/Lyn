@@ -1,40 +1,40 @@
-m tensor
+m/tensor
 
 /// F-ML-01/10 deepen — list-backed CPU tensor helpers.
 
-.f available() > B {
+.f/available() > B {
   true
 }
 
-.f zeros3() > L {
+.f/zeros3() > L {
   ^ [0, 0, 0]
 }
 
-.f ones3() > L {
+.f/ones3() > L {
   ^ [1, 1, 1]
 }
 
-.f arange3() > L {
+.f/arange3() > L {
   ^ [0, 1, 2]
 }
 
-.f sum(xs: L) > I {
+.f/sum(xs: L) > I {
   list_sum(xs)
 }
 
-.f fused_add(a: I, b: I, c: I) > I {
+.f/fused_add(a: I, b: I, c: I) > I {
   ^ (a + b + c)
 }
 
-.f scale(x: I, k: I) > I {
+.f/scale(x: I, k: I) > I {
   ^ (x * k)
 }
 
-.f dot3(a0: I, a1: I, a2: I, b0: I, b1: I, b2: I) > I {
+.f/dot3(a0: I, a1: I, a2: I, b0: I, b1: I, b2: I) > I {
   ^ (a0 * b0 + a1 * b1 + a2 * b2)
 }
 
-.f mse3(a0: I, a1: I, a2: I, b0: I, b1: I, b2: I) > I {
+.f/mse3(a0: I, a1: I, a2: I, b0: I, b1: I, b2: I) > I {
   d0 := a0 - b0
   d1 := a1 - b1
   d2 := a2 - b2

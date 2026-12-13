@@ -1,11 +1,11 @@
-m rand
+m/rand
 
 /// Core RNG helpers (prelude, ! io).
 
-.f seed(n: I) > U / io {
+.f/seed(n: I) > U / io {
   random_seed(n)
 }
 
-.f between(lo: I, hi: I) > I / io {
+.f/between(lo: I, hi: I) > I / io {
   random_int(lo, hi)
 }

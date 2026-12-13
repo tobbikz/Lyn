@@ -1,12 +1,12 @@
-m wire
+m/wire
 
 /// Peer outbox: compact lyn_intent JSON (E540 if prose).
 /// Speak kinds: prelude module `speak`
 
-i speak
+i/speak
 
 /// One-line compact envelope. b must not contain " or \ .
-.f out(k: S, c: S, r: S, b: S, f: S) > S {
+.f/out(k: S, c: S, r: S, b: S, f: S) > S {
   str_concat(
     str_concat(
       "{\"li\":1,\"k\":\"",
@@ -19,18 +19,18 @@ i speak
   )
 }
 
-.f ping(f: S) > S {
+.f/ping(f: S) > S {
   out(speak.k_ping(), "1", speak.r_U(), speak.b_none(), f)
 }
 
-.f pong(f: S) > S {
+.f/pong(f: S) > S {
   out(speak.k_pong(), "1", speak.r_U(), speak.b_none(), f)
 }
 
-.f nack(why: S, f: S) > S {
+.f/nack(why: S, f: S) > S {
   out(speak.k_nack(), "1", speak.r_S(), why, f)
 }
 
-.f deny(why: S) > S {
+.f/deny(why: S) > S {
   out(speak.k_edeny(), "1", speak.r_S(), why, "4")
 }

@@ -1,8 +1,8 @@
-m skill
+m/skill
 
 /// Skill registry — do not downgrade an existing deep mark.
 
-.f register(name: S, ver: S) > S / fs {
+.f/register(name: S, ver: S) > S / fs {
   cur := read_file_soft(str_concat("/tmp/lyn_mem_skill_", name))
   ? (cur == "deep") {
     ^ name
@@ -12,11 +12,11 @@ m skill
   }
 }
 
-.f has(name: S) > B / fs {
+.f/has(name: S) > B / fs {
   v := read_file_soft(str_concat("/tmp/lyn_mem_skill_", name))
   ^ (str_len(v) > 0)
 }
 
-.f get(name: S) > S / fs {
+.f/get(name: S) > S / fs {
   read_file_soft(str_concat("/tmp/lyn_mem_skill_", name))
 }
