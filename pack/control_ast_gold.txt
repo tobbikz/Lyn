@@ -1,0 +1,31 @@
+module control
+fn main
+params 0
+ret Unit
+effect io
+kind stack
+push 0
+store n
+label L1
+load n
+push 3
+cmp_lt
+jz L2
+load n
+push 1
+op wrapping_add
+store n
+jmp L1
+label L2
+load n
+push 3
+cmp_eq
+jz L3
+str looped
+call print_str
+jmp L4
+label L3
+str fail
+call print_str
+label L4
+end

@@ -6,3 +6,7 @@
 .vscode/
 *.swp
 **/*.rs.bk
+lyn_industrial_fs_smoke.txt
+corpus/harness/turns/out/
+corpus/harness/fleet/out/
+.lyn/audit.jsonl
