@@ -937,6 +937,14 @@ lyn_aot_looks_str:
 	jz	.Lls0
 	cmpq	$4096, %rbx
 	jb	.Lls0
+	/* reject non-canonical VA (float bit patterns, etc.) */
+	movq	%rbx, %rax
+	sarq	$47, %rax
+	cmpq	$0, %rax
+	je	.Lls_okva
+	cmpq	$-1, %rax
+	jne	.Lls0
+.Lls_okva:
 	xorl	%ecx, %ecx
 .Lls_l:
 	cmpl	$256, %ecx
@@ -1191,32 +1199,237 @@ lyn_aot_verify_gate:
 	.globl	lyn_aot_epi_unwrap
 	.type	lyn_aot_epi_unwrap, @function
 lyn_aot_epi_unwrap:
-	/* rdi=tagged str → i64 after last '|', or 0 */
+	/* rdi=tagged str → malloc'd payload after first '|', or copy of rdi */
 	pushq	%rbx
 	movq	%rdi, %rbx
 	testq	%rbx, %rbx
 	jz	.Leu0
-	/* find '|' */
 	movq	%rbx, %rdi
 	movl	$'|', %esi
 	call	strchr@PLT
 	testq	%rax, %rax
-	jz	.Leu_try
+	jz	.Leu_copy
 	leaq	1(%rax), %rdi
-	call	atol@PLT
+	call	strdup@PLT
 	popq	%rbx
 	ret
-.Leu_try:
-	/* maybe already int-like */
+.Leu_copy:
 	movq	%rbx, %rdi
-	call	atol@PLT
+	call	strdup@PLT
 	popq	%rbx
 	ret
 .Leu0:
-	xorl	%eax, %eax
+	leaq	.Lempty(%rip), %rax
 	popq	%rbx
 	ret
 	.size	lyn_aot_epi_unwrap, .-lyn_aot_epi_unwrap
+
+	.globl	lyn_aot_epi_tag
+	.type	lyn_aot_epi_tag, @function
+lyn_aot_epi_tag:
+	/* rdi=cstr → "Tn"/"V"/"Inf"/"?" */
+	pushq	%rbx
+	movq	%rdi, %rbx
+	testq	%rbx, %rbx
+	jz	.Let_q
+	movq	%rbx, %rdi
+	leaq	.Ltnpre(%rip), %rsi
+	movl	$3, %edx
+	call	strncmp@PLT
+	testl	%eax, %eax
+	jz	.Let_tn
+	movq	%rbx, %rdi
+	leaq	.Lvpre(%rip), %rsi
+	movl	$2, %edx
+	call	strncmp@PLT
+	testl	%eax, %eax
+	jz	.Let_v
+	movq	%rbx, %rdi
+	leaq	.Linfpre(%rip), %rsi
+	movl	$4, %edx
+	call	strncmp@PLT
+	testl	%eax, %eax
+	jz	.Let_inf
+.Let_q:
+	leaq	.Letag_q(%rip), %rax
+	popq	%rbx
+	ret
+.Let_tn:
+	leaq	.Letag_tn(%rip), %rax
+	popq	%rbx
+	ret
+.Let_v:
+	leaq	.Letag_v(%rip), %rax
+	popq	%rbx
+	ret
+.Let_inf:
+	leaq	.Letag_inf(%rip), %rax
+	popq	%rbx
+	ret
+	.size	lyn_aot_epi_tag, .-lyn_aot_epi_tag
+
+	.globl	lyn_aot_is_foreign
+	.type	lyn_aot_is_foreign, @function
+lyn_aot_is_foreign:
+	/* rdi=cstr → "true"/"false" (print matches eval bool) */
+	testq	%rdi, %rdi
+	jz	.Lif0
+	leaq	.Ltnpre(%rip), %rsi
+	movl	$3, %edx
+	call	strncmp@PLT
+	testl	%eax, %eax
+	jnz	.Lif0
+	leaq	.Lbool_t(%rip), %rax
+	ret
+.Lif0:
+	leaq	.Lbool_f(%rip), %rax
+	ret
+	.size	lyn_aot_is_foreign, .-lyn_aot_is_foreign
+
+	/* ---- polyglot HostCall doors (TAINTED Tn|…); grow #518 ---- */
+	.type	lyn_aot_popen_taint, @function
+lyn_aot_popen_taint:
+	/* rdi=cmd → malloc "Tn|"+stdout (trim NL); fail → "Tn|"
+	 * Frame: 2 pushes + 65560 → 16-byte align for popen (same as kits.S). */
+	pushq	%rbx
+	pushq	%r12
+	subq	$65560, %rsp
+	leaq	.Lkit_r(%rip), %rsi
+	call	popen@PLT
+	testq	%rax, %rax
+	jz	.Lpt_empty
+	movq	%rax, %rbx
+	movq	%rsp, %rdi
+	movl	$1, %esi
+	movl	$65535, %edx
+	movq	%rbx, %rcx
+	call	fread@PLT
+	movq	%rax, %r12
+.Lpt_tr:
+	testq	%r12, %r12
+	jz	.Lpt_ok
+	movzbl	-1(%rsp,%r12), %eax
+	cmpb	$10, %al
+	je	.Lpt_t1
+	cmpb	$13, %al
+	jne	.Lpt_ok
+.Lpt_t1:
+	subq	$1, %r12
+	jmp	.Lpt_tr
+.Lpt_ok:
+	movb	$0, (%rsp,%r12)
+	movq	%rbx, %rdi
+	call	pclose@PLT
+	leaq	4(%r12), %rdi
+	call	malloc@PLT
+	testq	%rax, %rax
+	jz	.Lpt_empty2
+	movq	%rax, %rbx
+	movb	$'T', (%rax)
+	movb	$'n', 1(%rax)
+	movb	$'|', 2(%rax)
+	leaq	3(%rax), %rdi
+	movq	%rsp, %rsi
+	call	strcpy@PLT
+	movq	%rbx, %rax
+	addq	$65560, %rsp
+	popq	%r12
+	popq	%rbx
+	ret
+.Lpt_empty2:
+	addq	$65560, %rsp
+	popq	%r12
+	popq	%rbx
+	leaq	.Ltnpre(%rip), %rdi
+	jmp	strdup@PLT
+.Lpt_empty:
+	addq	$65560, %rsp
+	popq	%r12
+	popq	%rbx
+	leaq	.Ltnpre(%rip), %rdi
+	jmp	strdup@PLT
+	.size	lyn_aot_popen_taint, .-lyn_aot_popen_taint
+
+	.globl	lyn_aot_py_call
+	.type	lyn_aot_py_call, @function
+lyn_aot_py_call:
+	/* rdi=mod rsi=attr rdx=args_json → Tn|… */
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	subq	$2048, %rsp
+	movq	%rdi, %rbx
+	movq	%rsi, %r12
+	movq	%rdx, %r13
+	movq	%rsp, %rdi
+	movl	$2047, %esi
+	leaq	.Lpy_fmt(%rip), %rdx
+	movq	%rbx, %rcx
+	movq	%r12, %r8
+	movq	%r13, %r9
+	xorl	%eax, %eax
+	call	snprintf@PLT
+	movq	%rsp, %rdi
+	call	lyn_aot_popen_taint
+	addq	$2048, %rsp
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	lyn_aot_py_call, .-lyn_aot_py_call
+
+	.globl	lyn_aot_sql_eval
+	.type	lyn_aot_sql_eval, @function
+lyn_aot_sql_eval:
+	/* rdi=sql → write temp + sqlite3 → Tn|… */
+	pushq	%rbx
+	movq	%rdi, %rbx
+	leaq	.Lsql_path(%rip), %rdi
+	movq	%rbx, %rsi
+	call	lyn_aot_write_file
+	leaq	.Lsql_cmd(%rip), %rdi
+	call	lyn_aot_popen_taint
+	popq	%rbx
+	ret
+	.size	lyn_aot_sql_eval, .-lyn_aot_sql_eval
+
+	.globl	lyn_aot_sh_eval
+	.type	lyn_aot_sh_eval, @function
+lyn_aot_sh_eval:
+	pushq	%rbx
+	subq	$2048, %rsp
+	movq	%rdi, %rbx
+	movq	%rsp, %rdi
+	movl	$2047, %esi
+	leaq	.Lsh_fmt(%rip), %rdx
+	movq	%rbx, %rcx
+	xorl	%eax, %eax
+	call	snprintf@PLT
+	movq	%rsp, %rdi
+	call	lyn_aot_popen_taint
+	addq	$2048, %rsp
+	popq	%rbx
+	ret
+	.size	lyn_aot_sh_eval, .-lyn_aot_sh_eval
+
+	.globl	lyn_aot_js_eval
+	.type	lyn_aot_js_eval, @function
+lyn_aot_js_eval:
+	pushq	%rbx
+	subq	$2048, %rsp
+	movq	%rdi, %rbx
+	movq	%rsp, %rdi
+	movl	$2047, %esi
+	leaq	.Ljs_fmt(%rip), %rdx
+	movq	%rbx, %rcx
+	xorl	%eax, %eax
+	call	snprintf@PLT
+	movq	%rsp, %rdi
+	call	lyn_aot_popen_taint
+	addq	$2048, %rsp
+	popq	%rbx
+	ret
+	.size	lyn_aot_js_eval, .-lyn_aot_js_eval
 
 	/* Provenance as AOT record: [n=5][name][val]×5 — vals are ptrs; step is int */
 	.globl	lyn_aot_provenance
@@ -3012,6 +3225,367 @@ lyn_aot_list_filter:
 	ret
 	.size	lyn_aot_list_filter, .-lyn_aot_list_filter
 
+	/* ---- float + forward dual (#517) ----
+	 * dual_mode=0: values are f64 bit patterns in GPRs
+	 * dual_mode>0: values are dual* [magic][prim][tang]
+	 */
+	.type	lyn_aot_as_f64, @function
+lyn_aot_as_f64:
+	/* rdi=val → xmm0 f64; small i64 (hi32 0/-1) → cvt; else bitcast */
+	movq	%rdi, %rax
+	sarq	$32, %rax
+	cmpq	$0, %rax
+	je	.Laf_i
+	cmpq	$-1, %rax
+	jne	.Laf_b
+.Laf_i:
+	cvtsi2sdq	%rdi, %xmm0
+	ret
+.Laf_b:
+	movq	%rdi, %xmm0
+	ret
+	.size	lyn_aot_as_f64, .-lyn_aot_as_f64
+
+	.globl	lyn_aot_fadd
+	.type	lyn_aot_fadd, @function
+lyn_aot_fadd:
+	cmpl	$0, .Ldual_mode(%rip)
+	jne	.Lfadd_d
+	call	lyn_aot_as_f64
+	movsd	%xmm0, %xmm2
+	movq	%rsi, %rdi
+	call	lyn_aot_as_f64
+	addsd	%xmm2, %xmm0
+	movq	%xmm0, %rax
+	ret
+.Lfadd_d:
+	pushq	%rbx
+	pushq	%r12
+	movq	%rdi, %rbx
+	movq	%rsi, %r12
+	call	lyn_aot_as_dual
+	movq	%rax, %rbx
+	movq	%r12, %rdi
+	call	lyn_aot_as_dual
+	movq	%rax, %r12
+	movsd	8(%rbx), %xmm0
+	addsd	8(%r12), %xmm0
+	movsd	16(%rbx), %xmm1
+	addsd	16(%r12), %xmm1
+	call	lyn_aot_mk_dual
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	lyn_aot_fadd, .-lyn_aot_fadd
+
+	.globl	lyn_aot_fsub
+	.type	lyn_aot_fsub, @function
+lyn_aot_fsub:
+	cmpl	$0, .Ldual_mode(%rip)
+	jne	.Lfsub_d
+	call	lyn_aot_as_f64
+	movsd	%xmm0, %xmm2
+	movq	%rsi, %rdi
+	call	lyn_aot_as_f64
+	movsd	%xmm0, %xmm1
+	movsd	%xmm2, %xmm0
+	subsd	%xmm1, %xmm0
+	movq	%xmm0, %rax
+	ret
+.Lfsub_d:
+	pushq	%rbx
+	pushq	%r12
+	movq	%rdi, %rbx
+	movq	%rsi, %r12
+	call	lyn_aot_as_dual
+	movq	%rax, %rbx
+	movq	%r12, %rdi
+	call	lyn_aot_as_dual
+	movq	%rax, %r12
+	movsd	8(%rbx), %xmm0
+	subsd	8(%r12), %xmm0
+	movsd	16(%rbx), %xmm1
+	subsd	16(%r12), %xmm1
+	call	lyn_aot_mk_dual
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	lyn_aot_fsub, .-lyn_aot_fsub
+
+	.globl	lyn_aot_fmul
+	.type	lyn_aot_fmul, @function
+lyn_aot_fmul:
+	cmpl	$0, .Ldual_mode(%rip)
+	jne	.Lfmul_d
+	call	lyn_aot_as_f64
+	movsd	%xmm0, %xmm2
+	movq	%rsi, %rdi
+	call	lyn_aot_as_f64
+	mulsd	%xmm2, %xmm0
+	movq	%xmm0, %rax
+	ret
+.Lfmul_d:
+	pushq	%rbx
+	pushq	%r12
+	movq	%rdi, %rbx
+	movq	%rsi, %r12
+	call	lyn_aot_as_dual
+	movq	%rax, %rbx
+	movq	%r12, %rdi
+	call	lyn_aot_as_dual
+	movq	%rax, %r12
+	/* p=p1*p2; t=p1*t2+t1*p2 */
+	movsd	8(%rbx), %xmm0
+	mulsd	8(%r12), %xmm0
+	movsd	8(%rbx), %xmm1
+	mulsd	16(%r12), %xmm1
+	movsd	16(%rbx), %xmm2
+	mulsd	8(%r12), %xmm2
+	addsd	%xmm2, %xmm1
+	call	lyn_aot_mk_dual
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	lyn_aot_fmul, .-lyn_aot_fmul
+
+	.globl	lyn_aot_fdiv
+	.type	lyn_aot_fdiv, @function
+lyn_aot_fdiv:
+	cmpl	$0, .Ldual_mode(%rip)
+	jne	.Lfdiv_d
+	call	lyn_aot_as_f64
+	movsd	%xmm0, %xmm2
+	movq	%rsi, %rdi
+	call	lyn_aot_as_f64
+	movsd	%xmm0, %xmm1
+	movsd	%xmm2, %xmm0
+	divsd	%xmm1, %xmm0
+	movq	%xmm0, %rax
+	ret
+.Lfdiv_d:
+	pushq	%rbx
+	pushq	%r12
+	movq	%rdi, %rbx
+	movq	%rsi, %r12
+	call	lyn_aot_as_dual
+	movq	%rax, %rbx
+	movq	%r12, %rdi
+	call	lyn_aot_as_dual
+	movq	%rax, %r12
+	/* p=p1/p2; t=(t1*p2-p1*t2)/(p2*p2) */
+	movsd	8(%rbx), %xmm0
+	divsd	8(%r12), %xmm0
+	movsd	16(%rbx), %xmm1
+	mulsd	8(%r12), %xmm1
+	movsd	8(%rbx), %xmm2
+	mulsd	16(%r12), %xmm2
+	subsd	%xmm2, %xmm1
+	movsd	8(%r12), %xmm2
+	mulsd	%xmm2, %xmm2
+	divsd	%xmm2, %xmm1
+	call	lyn_aot_mk_dual
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	lyn_aot_fdiv, .-lyn_aot_fdiv
+
+	.type	lyn_aot_mk_dual, @function
+lyn_aot_mk_dual:
+	/* xmm0=prim xmm1=tang → dual* */
+	pushq	%rbx
+	subq	$16, %rsp
+	movsd	%xmm0, (%rsp)
+	movsd	%xmm1, 8(%rsp)
+	movl	$24, %edi
+	call	malloc@PLT
+	testq	%rax, %rax
+	jz	1f
+	movq	.Ldual_magic(%rip), %rdx
+	movq	%rdx, (%rax)
+	movsd	(%rsp), %xmm0
+	movsd	%xmm0, 8(%rax)
+	movsd	8(%rsp), %xmm0
+	movsd	%xmm0, 16(%rax)
+1:	addq	$16, %rsp
+	popq	%rbx
+	ret
+	.size	lyn_aot_mk_dual, .-lyn_aot_mk_dual
+
+	.globl	lyn_aot_box_float
+	.type	lyn_aot_box_float, @function
+lyn_aot_box_float:
+	/* rdi=f64 bits → dual* if dual_mode else passthrough */
+	cmpl	$0, .Ldual_mode(%rip)
+	je	.Lbox_pass
+	movq	%rdi, %xmm0
+	pxor	%xmm1, %xmm1
+	jmp	lyn_aot_mk_dual
+.Lbox_pass:
+	movq	%rdi, %rax
+	ret
+	.size	lyn_aot_box_float, .-lyn_aot_box_float
+
+	.type	lyn_aot_looks_dual, @function
+lyn_aot_looks_dual:
+	/* rdi=val → 1 if canonical ptr with dual magic (safe to deref) */
+	testq	%rdi, %rdi
+	jz	.Lld0
+	cmpq	$4096, %rdi
+	jb	.Lld0
+	movq	%rdi, %rax
+	sarq	$47, %rax
+	cmpq	$0, %rax
+	je	.Lld_va
+	cmpq	$-1, %rax
+	jne	.Lld0
+.Lld_va:
+	movq	.Ldual_magic(%rip), %rax
+	cmpq	%rax, (%rdi)
+	jne	.Lld0
+	movl	$1, %eax
+	ret
+.Lld0:
+	xorl	%eax, %eax
+	ret
+	.size	lyn_aot_looks_dual, .-lyn_aot_looks_dual
+
+	.type	lyn_aot_as_dual, @function
+lyn_aot_as_dual:
+	/* rdi=val → dual*. Float bit patterns must not be deref'd as dual*. */
+	call	lyn_aot_looks_dual
+	testl	%eax, %eax
+	jz	.Las_sc
+	movq	%rdi, %rax
+	ret
+.Las_sc:
+	call	lyn_aot_as_f64
+	pxor	%xmm1, %xmm1
+	jmp	lyn_aot_mk_dual
+	.size	lyn_aot_as_dual, .-lyn_aot_as_dual
+
+	.type	lyn_aot_primal, @function
+lyn_aot_primal:
+	/* rdi=val → rax=f64 bits of primal (dual*→[8]; else as_f64). */
+	cmpl	$0, .Ldual_mode(%rip)
+	je	.Lpr_bits
+	call	lyn_aot_looks_dual
+	testl	%eax, %eax
+	jz	.Lpr_bits
+	movq	8(%rdi), %rax
+	ret
+.Lpr_bits:
+	call	lyn_aot_as_f64
+	movq	%xmm0, %rax
+	ret
+	.size	lyn_aot_primal, .-lyn_aot_primal
+
+	.globl	lyn_aot_fcmp
+	.type	lyn_aot_fcmp, @function
+lyn_aot_fcmp:
+	/* rdi=left rsi=right → rax=-1/0/1 on primals (flags via cmp $0,rax) */
+	pushq	%rbx
+	pushq	%r12
+	movq	%rdi, %rbx
+	movq	%rsi, %r12
+	call	lyn_aot_primal
+	movq	%rax, %xmm0
+	movq	%r12, %rdi
+	call	lyn_aot_primal
+	movq	%rax, %xmm1
+	xorl	%eax, %eax
+	comisd	%xmm1, %xmm0
+	jb	.Lfc_lt
+	je	.Lfc_eq
+	movl	$1, %eax
+	jmp	.Lfc_done
+.Lfc_lt:
+	movq	$-1, %rax
+	jmp	.Lfc_done
+.Lfc_eq:
+	xorl	%eax, %eax
+.Lfc_done:
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	lyn_aot_fcmp, .-lyn_aot_fcmp
+
+	.globl	lyn_aot_grad
+	.type	lyn_aot_grad, @function
+lyn_aot_grad:
+	/* rdi=fn* rsi=x_bits → tangent bits */
+	pushq	%rbx
+	pushq	%r12
+	movq	%rdi, %rbx
+	movq	%rsi, %xmm0
+	movsd	.Lone(%rip), %xmm1
+	addl	$1, .Ldual_mode(%rip)
+	call	lyn_aot_mk_dual
+	movq	%rax, %rdi
+	call	*%rbx
+	movq	%rax, %rdi
+	call	lyn_aot_as_dual
+	movsd	16(%rax), %xmm0
+	movq	%xmm0, %rax
+	subl	$1, .Ldual_mode(%rip)
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	lyn_aot_grad, .-lyn_aot_grad
+
+	.globl	lyn_aot_vjp
+	.type	lyn_aot_vjp, @function
+lyn_aot_vjp:
+	/* rdi=fn* rsi=x rdx=cot → cot * f'(x)  (scalar R→R) */
+	pushq	%rbx
+	movq	%rdx, %rbx
+	call	lyn_aot_grad
+	movq	%rax, %rdi
+	movq	%rbx, %rsi
+	call	lyn_aot_fmul
+	popq	%rbx
+	ret
+	.size	lyn_aot_vjp, .-lyn_aot_vjp
+
+	.globl	lyn_aot_jvp
+	.type	lyn_aot_jvp, @function
+lyn_aot_jvp:
+	/* rdi=fn* rsi=x rdx=seed → list [prim,tang] */
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	movq	%rdi, %rbx
+	movq	%rsi, %xmm0
+	movq	%rdx, %xmm1
+	addl	$1, .Ldual_mode(%rip)
+	call	lyn_aot_mk_dual
+	movq	%rax, %rdi
+	call	*%rbx
+	movq	%rax, %rdi
+	call	lyn_aot_as_dual
+	movq	%rax, %r12
+	subl	$1, .Ldual_mode(%rip)
+	/* list [n=2][p][t] as f64 bits */
+	movl	$24, %edi
+	call	malloc@PLT
+	testq	%rax, %rax
+	jz	.Ljvp0
+	movq	$2, (%rax)
+	movq	8(%r12), %rdx
+	movq	%rdx, 8(%rax)
+	movq	16(%r12), %rdx
+	movq	%rdx, 16(%rax)
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+.Ljvp0:
+	xorl	%eax, %eax
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	lyn_aot_jvp, .-lyn_aot_jvp
+
 	/* ---- mem kit (#519): process-local table in AOT binary ----
 	 * slot = [val:i64][id:i64][acl*:ptr] × 64
 	 */
@@ -3234,6 +3808,19 @@ lyn_aot_mem_acl:
 .Linffmt:	.string	"Inf|%lld"
 .Ltnpre:	.string	"Tn|"
 .Lvpre:	.string	"V|"
+.Linfpre:	.string	"Inf|"
+.Letag_tn:	.string	"Tn"
+.Letag_v:	.string	"V"
+.Letag_inf:	.string	"Inf"
+.Letag_q:	.string	"?"
+.Lbool_t:	.string	"true"
+.Lbool_f:	.string	"false"
+.Lkit_r:	.string	"r"
+.Lsql_path:	.string	"/tmp/lyn_sql_q.sql"
+.Lsql_cmd:	.string	"sqlite3 -batch -json :memory: \".read /tmp/lyn_sql_q.sql\" 2>/dev/null"
+.Lpy_fmt:	.string	"python3 -c 'import importlib,json,sys; m=importlib.import_module(sys.argv[1]); f=getattr(m,sys.argv[2]); a=json.loads(sys.argv[3]); r=f(*a) if isinstance(a,list) else f(a); sys.stdout.write(json.dumps(r) if not isinstance(r,str) else r)' '%s' '%s' '%s' 2>/dev/null"
+.Lsh_fmt:	.string	"bash -lc '%s' 2>/dev/null"
+.Ljs_fmt:	.string	"node -p '%s' 2>/dev/null"
 .Ldec:	.string	"%llu"
 .Lpw_fmt:	.string	"{\"source\":\"%s\",\"agent\":\"%s\",\"reason\":\"%s\",\"parent\":\"%s\",\"step\":%lld}"
 .Lpw_scanf:	.string	"{\"source\":\"%255[^\"]\",\"agent\":\"%255[^\"]\",\"reason\":\"%255[^\"]\",\"parent\":\"%255[^\"]\",\"step\":%lld}"
@@ -3251,11 +3838,15 @@ lyn_aot_mem_acl:
 .Lmem_pub:	.string	"public"
 	.align 8
 .Lone:	.double	1.0
+.Ldual_magic:
+	.quad	0x4455414C00000001		/* DUAL\0\0\0\1 */
 	.section	.bss
 	.align	8
 .Lmem_n:
 	.long	0
 .Lmem_gid:
+	.long	0
+.Ldual_mode:
 	.long	0
 	.align	8
 .Lmem_slots:

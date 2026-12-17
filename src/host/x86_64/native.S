@@ -477,6 +477,42 @@ aot_kit_call:
 	testl	%eax, %eax
 	je	.Lepi
 
+	leaq	n_etag(%rip), %rsi
+	movq	%r12, %rdi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	je	.Letag
+
+	leaq	n_isfor(%rip), %rsi
+	movq	%r12, %rdi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	je	.Lisfor
+
+	leaq	n_pycall(%rip), %rsi
+	movq	%r12, %rdi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	je	.Lpycall
+
+	leaq	n_sqleval(%rip), %rsi
+	movq	%r12, %rdi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	je	.Lsqleval
+
+	leaq	n_sheval(%rip), %rsi
+	movq	%r12, %rdi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	je	.Lsheval
+
+	leaq	n_jseval(%rip), %rsi
+	movq	%r12, %rdi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	je	.Ljseval
+
 	/* label / epistemic / provenance */
 	leaq	n_label(%rip), %rsi
 	movq	%r12, %rdi
@@ -822,6 +858,31 @@ aot_kit_call:
 	call	strcmp@PLT
 	testl	%eax, %eax
 	je	.Lmacl
+
+	leaq	n_grad(%rip), %rsi
+	movq	%r12, %rdi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	je	.Lgrad
+
+	leaq	n_jvp(%rip), %rsi
+	movq	%r12, %rdi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	je	.Ljvp
+
+	/* scalar R→R: grad_rev ≡ grad (cotangent 1); full tape later */
+	leaq	n_grad_rev(%rip), %rsi
+	movq	%r12, %rdi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	je	.Lgrad
+
+	leaq	n_vjp(%rip), %rsi
+	movq	%r12, %rdi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	je	.Lvjp
 
 	xorl	%eax, %eax
 	popq	%r12
@@ -1178,7 +1239,7 @@ aot_kit_call:
 	ret
 
 .Lepi:
-	/* epi_unwrap(x) — parse V|/Tn|/Inf| string → i64 */
+	/* epi_unwrap(x) — payload string after tag */
 	cmpl	$1, 40(%rbx)
 	jne	.Lakno
 	movq	32(%rbx), %rax
@@ -1188,6 +1249,117 @@ aot_kit_call:
 	leaq	n_epi_call(%rip), %rsi
 	xorl	%eax, %eax
 	call	fprintf@PLT
+	movl	$1, aot_str(%rip)
+	movl	$1, %eax
+	popq	%r12
+	popq	%rbx
+	ret
+
+.Letag:
+	cmpl	$1, 40(%rbx)
+	jne	.Lakno
+	movq	32(%rbx), %rax
+	movq	(%rax), %rdi
+	call	aot_expr
+	movq	AF(%rip), %rdi
+	leaq	n_etag_call(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	movl	$1, aot_str(%rip)
+	movl	$1, %eax
+	popq	%r12
+	popq	%rbx
+	ret
+
+.Lisfor:
+	cmpl	$1, 40(%rbx)
+	jne	.Lakno
+	movq	32(%rbx), %rax
+	movq	(%rax), %rdi
+	call	aot_expr
+	movq	AF(%rip), %rdi
+	leaq	n_isfor_call(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	movl	$1, aot_str(%rip)
+	movl	$1, %eax
+	popq	%r12
+	popq	%rbx
+	ret
+
+.Lpycall:
+	cmpl	$3, 40(%rbx)
+	jne	.Lakno
+	movq	32(%rbx), %rax
+	movq	(%rax), %rdi
+	call	aot_expr
+	movq	AF(%rip), %rdi
+	leaq	n_push(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	movq	32(%rbx), %rax
+	movq	8(%rax), %rdi
+	call	aot_expr
+	movq	AF(%rip), %rdi
+	leaq	n_push(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	movq	32(%rbx), %rax
+	movq	16(%rax), %rdi
+	call	aot_expr
+	movq	AF(%rip), %rdi
+	leaq	n_pycall_call(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	movl	$1, aot_str(%rip)
+	movl	$1, %eax
+	popq	%r12
+	popq	%rbx
+	ret
+
+.Lsqleval:
+	cmpl	$1, 40(%rbx)
+	jne	.Lakno
+	movq	32(%rbx), %rax
+	movq	(%rax), %rdi
+	call	aot_expr
+	movq	AF(%rip), %rdi
+	leaq	n_sqleval_call(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	movl	$1, aot_str(%rip)
+	movl	$1, %eax
+	popq	%r12
+	popq	%rbx
+	ret
+
+.Lsheval:
+	cmpl	$1, 40(%rbx)
+	jne	.Lakno
+	movq	32(%rbx), %rax
+	movq	(%rax), %rdi
+	call	aot_expr
+	movq	AF(%rip), %rdi
+	leaq	n_sheval_call(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	movl	$1, aot_str(%rip)
+	movl	$1, %eax
+	popq	%r12
+	popq	%rbx
+	ret
+
+.Ljseval:
+	cmpl	$1, 40(%rbx)
+	jne	.Lakno
+	movq	32(%rbx), %rax
+	movq	(%rax), %rdi
+	call	aot_expr
+	movq	AF(%rip), %rdi
+	leaq	n_jseval_call(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	movl	$1, aot_str(%rip)
 	movl	$1, %eax
 	popq	%r12
 	popq	%rbx
@@ -2503,6 +2675,138 @@ aot_kit_call:
 	popq	%rbx
 	ret
 
+.Lgrad:
+	/* grad(fn,x) — fn bare ident; eval x first then lea fn (rdi must stay) */
+	cmpl	$2, 40(%rbx)
+	jne	.Lakno
+	movq	32(%rbx), %rax
+	movq	(%rax), %rax
+	cmpl	$2, (%rax)
+	jne	.Lakno
+	movq	16(%rax), %rdi
+	call	find_fn
+	testq	%rax, %rax
+	jz	.Lakno
+	movq	%rax, %r12			/* save fn* */
+	movq	32(%rbx), %rax
+	movq	8(%rax), %rdi
+	call	aot_expr
+	movq	AF(%rip), %rdi
+	leaq	n_push(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	subq	$128, %rsp
+	movq	%r12, %rsi
+	movq	%rsp, %rdi
+	call	aot_sym
+	movq	AF(%rip), %rdi
+	movq	%rsp, %rdx
+	leaq	n_grad_lea(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	addq	$128, %rsp
+	movq	AF(%rip), %rdi
+	leaq	n_grad_call(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	movl	$1, aot_float(%rip)
+	movl	$1, %eax
+	popq	%r12
+	popq	%rbx
+	ret
+
+.Ljvp:
+	cmpl	$3, 40(%rbx)
+	jne	.Lakno
+	movq	32(%rbx), %rax
+	movq	(%rax), %rax
+	cmpl	$2, (%rax)
+	jne	.Lakno
+	movq	16(%rax), %rdi
+	call	find_fn
+	testq	%rax, %rax
+	jz	.Lakno
+	movq	%rax, %r12
+	movq	32(%rbx), %rax
+	movq	8(%rax), %rdi
+	call	aot_expr
+	movq	AF(%rip), %rdi
+	leaq	n_push(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	movq	32(%rbx), %rax
+	movq	16(%rax), %rdi
+	call	aot_expr
+	movq	AF(%rip), %rdi
+	leaq	n_push(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	subq	$128, %rsp
+	movq	%r12, %rsi
+	movq	%rsp, %rdi
+	call	aot_sym
+	movq	AF(%rip), %rdi
+	movq	%rsp, %rdx
+	leaq	n_grad_lea(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	addq	$128, %rsp
+	movq	AF(%rip), %rdi
+	leaq	n_jvp_call(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	movl	$1, %eax
+	popq	%r12
+	popq	%rbx
+	ret
+
+.Lvjp:
+	/* vjp(fn,x,cot) — same arg shape as jvp; scalar cot*f' */
+	cmpl	$3, 40(%rbx)
+	jne	.Lakno
+	movq	32(%rbx), %rax
+	movq	(%rax), %rax
+	cmpl	$2, (%rax)
+	jne	.Lakno
+	movq	16(%rax), %rdi
+	call	find_fn
+	testq	%rax, %rax
+	jz	.Lakno
+	movq	%rax, %r12
+	movq	32(%rbx), %rax
+	movq	8(%rax), %rdi
+	call	aot_expr
+	movq	AF(%rip), %rdi
+	leaq	n_push(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	movq	32(%rbx), %rax
+	movq	16(%rax), %rdi
+	call	aot_expr
+	movq	AF(%rip), %rdi
+	leaq	n_push(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	subq	$128, %rsp
+	movq	%r12, %rsi
+	movq	%rsp, %rdi
+	call	aot_sym
+	movq	AF(%rip), %rdi
+	movq	%rsp, %rdx
+	leaq	n_grad_lea(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	addq	$128, %rsp
+	movq	AF(%rip), %rdi
+	leaq	n_vjp_call(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	movl	$1, aot_float(%rip)
+	movl	$1, %eax
+	popq	%r12
+	popq	%rbx
+	ret
+
 .Lakno:
 	xorl	%eax, %eax
 	popq	%r12
@@ -2587,6 +2891,12 @@ n_sksum: .string	"speak_k_sum"
 n_srI:	.string	"speak_r_I"
 n_iclr:	.string	"intent_clear_offers"
 n_epi:	.string	"epi_unwrap"
+n_etag:	.string	"epi_tag"
+n_isfor: .string	"is_foreign"
+n_pycall: .string	"py_call"
+n_sqleval: .string	"sql_eval"
+n_sheval: .string	"sh_eval"
+n_jseval: .string	"js_eval"
 n_label: .string	"label"
 n_lok:	.string	"label_ok"
 n_lof:	.string	"label_of"
@@ -2617,6 +2927,12 @@ n_hclaim_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_h_claim\n"
 n_sksum_call: .string	"  call lyn_aot_speak_k_sum\n"
 n_srI_call: .string	"  call lyn_aot_speak_r_I\n"
 n_epi_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_epi_unwrap\n"
+n_etag_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_epi_tag\n"
+n_isfor_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_is_foreign\n"
+n_pycall_call: .string	"  movq %%rax, %%rdx\n  popq %%rsi\n  popq %%rdi\n  call lyn_aot_py_call\n"
+n_sqleval_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_sql_eval\n"
+n_sheval_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_sh_eval\n"
+n_jseval_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_js_eval\n"
 n_label_call: .string	"  movq %%rax, %%rsi\n  popq %%rdi\n  call lyn_aot_label\n"
 n_lok_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_label_ok\n"
 n_lof_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_label_of\n"
@@ -2711,4 +3027,12 @@ n_mhash_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_mem_hash\n"
 n_mref_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_mem_ref\n"
 n_mpacl_call: .string	"  movq %%rax, %%rsi\n  popq %%rdi\n  call lyn_aot_mem_put_acl\n"
 n_macl_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_mem_acl\n"
+n_grad:	.string	"grad"
+n_jvp:	.string	"jvp"
+n_grad_rev: .string	"grad_rev"
+n_vjp:	.string	"vjp"
+n_grad_lea: .string	"  leaq %s(%%rip), %%rdi\n"
+n_grad_call: .string	"  popq %%rsi\n  call lyn_aot_grad\n"
+n_jvp_call: .string	"  popq %%rdx\n  popq %%rsi\n  call lyn_aot_jvp\n"
+n_vjp_call: .string	"  popq %%rdx\n  popq %%rsi\n  call lyn_aot_vjp\n"
 	.section	.note.GNU-stack,"",@progbits
