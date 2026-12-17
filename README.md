@@ -85,7 +85,7 @@ Asm FE (`src/front/$arch/fe.S`) is the compiler. Pick a mode by what you need:
 |------|---------|--------------|
 | **eval** | `lyn file.lyn` | Full language + kits — the reference runner |
 | **check** | `lyn --check file.lyn` | Types / effects only (no run) |
-| **fmt** | `lyn --fmt [--compact] file.lyn` | Reprint from the AST |
+| **fmt** | `lyn --fmt file.lyn` | Reprint from the AST |
 | **VM** | `lyn --compile in.lyn -o out.bc` · `lyn --vm out.bc` | Bytecode image `LYNBC002` |
 | **AOT** | `lyn --aot in.lyn -o bin` · `--emit-asm` · `--build` | Ahead-of-time binary — **subset** of the language; unsupported forms stop with **E400** |
 | **native** | `lyn --native file.lyn` | Same lower as AOT; if a form is not ready yet, falls back to eval and prints a notice |
@@ -113,12 +113,12 @@ Not Cranelift. Not “Lyn→C transpile.” Compile-lean bar:
 
 ---
 
-## Syntax (compact first)
+## Syntax
 
-**Canonical author form is full compact** — soft keywords glue with `/`; packed bodies; one top-level item per line. Agents author compact. Verbose / spaced item headers die at parse (`compact item needs /`).
+**One surface.** Soft keywords take `/` (`m/`, `f/`, `.f/`); one top-level item per line. Humans and agents write the same `.lyn`.
 
-| Role | Compact | Notes |
-|------|---------|--------|
+| Role | Form | Notes |
+|------|------|--------|
 | module | `m/hello` | |
 | fn / pub fn | `f/main()` · `.f/pane(…)` | |
 | return type | `>S` / `>U` | types: `U I S F B Q` |
@@ -140,11 +140,7 @@ f/main()>U/io{print("hello from lyn")}
 
 ```lyn
 m/control
-f/main()>U/io{
-  n:=0
-  @n<3{n=(n+1)}
-  ?n==3{print("looped")}:{print("fail")}
-}
+f/main()>U/io{n:=0@n<3{n=(n+1)}?n==3{print("looped")}:{print("fail")}}
 ```
 
 ```lyn
@@ -180,7 +176,7 @@ flowchart TB
 
 | Pillar | Reality |
 |--------|---------|
-| **Language** | Compact → parse → check → eval · VM · AOT |
+| **Language** | `.lyn` → parse → check → eval · VM · AOT |
 | **Law** | Effects · `@pre/@post/@fuel` · E### · epistemic lattice |
 | **Wire** | `lyn harness` INTENT · prose → **E540** · fleets |
 | **Runtime** | Asm FE (`src/front` · `src/host` · `src/kernel`) — **no** Rust under `crates/` (**F-ASM-99**) |
@@ -205,12 +201,14 @@ flowchart TB
 
 ## Agents
 
+Same language as humans — one `.lyn` surface. Peers speak **wire**, not chat.
+
 | Do | Don’t |
 |----|--------|
-| Write full-compact `.lyn` | Treat Markdown as peer protocol |
-| Ship control via `lyn harness` / outbox | Reply to peers in prose (→ **E540**) |
-| Put product logic in `.lyn` + asm HostCall | New Rust product surfaces under `crates/` |
-| Prefer `lyn outline` / `lyn locate` on dense files | Ripgrep mega-lines as the edit API |
+| Author / edit `.lyn` + `lyn_ir` | Invent a second “agent dialect” or revive verbose/spaced |
+| Control peers with `lyn harness` / INTENT / outbox | Treat Markdown or prose as protocol (→ **E540**) |
+| Put app logic in `.lyn`; primitives in asm HostCall | Grow Rust (or other) product surfaces under `crates/` |
+| Keep foreign kits **TAINTED** until `verify_gate` | Trust unsealed foreign power as verified |
 
 ---
 
