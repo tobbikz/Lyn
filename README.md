@@ -230,35 +230,35 @@ flowchart TB
 
 ## Performance
 
-Measured bars — not marketing. Numbers from this machine’s last green runs (re-run the vault scripts to refresh).
+**Headline target:** same Top-10 algorithms in **Lyn · C++ (`-O3`) · Rust (`opt-level=3`)** — wall + peak RSS. Tracked: [#508](https://github.com/tobbikz/Lyn/issues/508).  
+Until that suite lands, the table mixes **measured** micro/KPI bars with **planned** algorithm rows (no fake numbers).
 
-### Compiler feedback loop (tiny `print hi`)
+| KPI | Lyn | C++ | Rust | Status |
+|-----|-----|-----|------|--------|
+| **Compile loop** (tiny AOT vs gcc/rustc today) | ~21 ms · ~22 MB | — (use **g++ -O3** in #508) | ~48 ms · ~183 MB *(rustc)* | **measured** · also vs gcc ~28 ms · ~38 MB |
+| **Ops binary size** (freestanding banks) | ~10 KB | ~857 KB *(C -O3 today)* | ~437 KB | **measured** · Lyn ≪ both |
+| **Hello RSS** (process, noisy) | ~13.4 MB | ~13.5 MB *(C)* | ~13.4 MB | **measured** · ≈ noise |
+| **Hot kernels** (add/sub/mul/fill/hash/copy/branch/scan/…) | ratio **&lt; 1.0** vs C/Rust | C `-O3` baseline | rustc O3 baseline | **measured** · product gate green |
+| **Dense surface bytes** vs verbose twin | ratio **&lt; 0.75** | — | — | **measured** (KPI pack) |
+| **1 · Sort** (introsort / `N` i64) | — | — | — | **planned** #508 |
+| **2 · Binary search** | — | — | — | **planned** #508 |
+| **3 · Hash map** insert+lookup | — | — | — | **planned** #508 |
+| **4 · BFS** (graph) | — | — | — | **planned** #508 |
+| **5 · DFS / tree walk** | — | — | — | **planned** #508 |
+| **6 · Matmul** dense `N×N` | — | — | — | **planned** #508 |
+| **7 · Sieve** (Eratosthenes) | — | — | — | **planned** #508 |
+| **8 · String search** | — | — | — | **planned** #508 |
+| **9 · CRC32 / checksum** | — | — | — | **planned** #508 |
+| **10 · SAXPY / dot** | — | — | — | **planned** #508 |
 
-Lyn AOT vs stock `gcc -O2` / `rustc -C opt-level=2` on the same tiny program (median wall + peak RSS, 9 rounds). Gate: Lyn ≤ both.
+Gate for #508: per algorithm, Lyn wall+RSS **≤ C++ and ≤ Rust** (or a documented fail with JSON — no silent win).
 
-| | Wall | Peak RSS |
-|--|------|----------|
-| **Lyn AOT** | ~21 ms | ~22 MB |
-| **gcc -O2** | ~28 ms | ~38 MB |
-| **rustc -O2** | ~48 ms | ~183 MB |
-
-Roughly: Lyn’s compile loop is **~1.3× faster** and **~1.7× leaner** than gcc here, and **~2.3× faster** / **~8× leaner** than rustc — on a hello-sized input (feedback loop bar, not “beats LLVM on crates.io”).
-
-### Hot kernels (runtime)
-
-Freestanding Lyn asm banks vs equivalent C `-O3` and rustc `-C opt-level=3` (add/sub/mul, fill, hash, copy, branch, scan, …). Product gate: every op ratio Lyn/other **< 1.0** (Lyn faster); e2e within a 1.02 noise band.
-
-Plain read: on those kernels Lyn is built to **beat or match** hand-tuned C and Rust baselines — evidence in the speed product JSON, not a claim that every `.lyn` program is faster than every C program.
-
-### Agent surface cost
-
-Dense `.lyn` is the one surface: fewer bytes on the wire than chatty prose / verbose twins (KPI pack targets compact ratio &lt; 0.75 vs verbose). Throughput here means **fewer retries + machine-checkable INTENT**, not decoder tokens/s.
-
-Reproduce:
+Reproduce (today):
 
 ```bash
 "$LYN_VAULT/scripts/f_lang_10_compile_lean.sh"
 "$LYN_VAULT/scripts/f_speed_product_bench.sh"
+"$LYN_VAULT/scripts/f_super_mem_bench.sh"
 ```
 
 ---
