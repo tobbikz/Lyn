@@ -28,8 +28,6 @@ Lyn is not a framework you “pick.” Nobody picks TCP every morning: the world
 | **Indistinguishable authors** | Human, agent, and AGI sign the same object (`lyn_ir` + INTENT) |
 | **Full domains** | Systems, agents, ML, quantum — and **crypto / smart contracts / blockchain** as first-class Lyn work ([#499](https://github.com/tobbikz/Lyn/issues/499)) |
 
-Full vision: [`Lyn-vault/docs/VISION.md`](../Lyn-vault/docs/VISION.md).
-
 ```mermaid
 flowchart LR
   Intent[INTENT / human / agent] --> Src[".lyn + lyn_ir"]
@@ -65,8 +63,6 @@ lyn "$LYN_VAULT/corpus/hello.lyn"
 | `LYN_ROOT` | `~/Projects/lyn` | This repo |
 | `LYN_VAULT` | `~/Projects/Lyn-vault` | Docs · corpus · pack · examples · scripts |
 | `LYN_INSTALL_ROOT` / `PREFIX` | `~/.local` | Where `bin/lyn` lands |
-
-Detail: [`Lyn-vault/docs/INSTALL.md`](../Lyn-vault/docs/INSTALL.md).
 
 ### Dev build (no install)
 
@@ -115,8 +111,6 @@ flowchart TB
 Not Cranelift. Not “Lyn→C transpile.” Compile-lean bar:  
 `"$LYN_VAULT/scripts/f_lang_10_compile_lean.sh"`.
 
-Backends: [`CODEGEN.md`](../Lyn-vault/docs/CODEGEN.md).
-
 ---
 
 ## Syntax (compact first)
@@ -156,8 +150,6 @@ f/main()>U/io{
 ```lyn
 .f/pane(p:I)>S{#p{0>"Explorer"1>"Structure"_>"Pane"}}
 ```
-
-Full map: [`DENSE_SYNTAX.md`](../Lyn-vault/docs/DENSE_SYNTAX.md) · grammar: [`GRAMMAR.md`](../Lyn-vault/docs/GRAMMAR.md).
 
 ---
 
@@ -209,8 +201,6 @@ flowchart TB
 "$LYN_VAULT/scripts/f_lang_06c_pqc_local.sh"        # #460 HSM open
 ```
 
-Show pack: [`SHOW.md`](../Lyn-vault/docs/SHOW.md).
-
 ---
 
 ## Agents
@@ -221,37 +211,6 @@ Show pack: [`SHOW.md`](../Lyn-vault/docs/SHOW.md).
 | Ship control via `lyn harness` / outbox | Reply to peers in prose (→ **E540**) |
 | Put product logic in `.lyn` + asm HostCall | New Rust product surfaces under `crates/` |
 | Prefer `lyn outline` / `lyn locate` on dense files | Ripgrep mega-lines as the edit API |
-
-Wire: [`SPEAK.md`](../Lyn-vault/docs/SPEAK.md) · harness: [`HARNESS.md`](../Lyn-vault/docs/HARNESS.md).
-
----
-
-## Docs (vault)
-
-| Doc | Topic |
-|-----|--------|
-| [VISION](../Lyn-vault/docs/VISION.md) | North star |
-| [INSTALL](../Lyn-vault/docs/INSTALL.md) | Install |
-| [DENSE_SYNTAX](../Lyn-vault/docs/DENSE_SYNTAX.md) | Compact surface |
-| [FEATURES](../Lyn-vault/docs/FEATURES.md) | Evidence catalog (WIP=1) |
-| [CODEGEN](../Lyn-vault/docs/CODEGEN.md) | Backends · AOT · compile lean |
-| [SHOW](../Lyn-vault/docs/SHOW.md) | Public briefing |
-| [NEXT_LANGUAGE](../Lyn-vault/docs/NEXT_LANGUAGE.md) | Next verticals |
-| [AUTODIFF](../Lyn-vault/docs/AUTODIFF.md) | AD |
-
-`live` only with evidence. Open north-star tracks: QPU HW **#459** · HSM / fleet TLS **#460** · crypto / contracts / chain **#499**.
-
----
-
-## FAQ
-
-| Claim | Answer |
-|-------|--------|
-| “AI DSL / LLM toy” | Full language + runtime + wire. Agents are peers, not the only audience. |
-| “Just Rust” | Toolchain is **asm**; `crates/lyn` **gone**. App logic is `.lyn`. |
-| “Keep Python/C++ forever” | Bridges exist so nothing blocks today; the north star is **Lyn replaces them**, not dual citizenship forever. |
-| “AOT = whole language” | AOT is a **subset**; the rest stays on eval/VM until lowered (or **E400**). |
-| “Quantum / PQC / chain ready” | Local sim + doors live where evidenced; HW/HSM/chain verticals are open issues — not marketing. |
 
 ---
 
