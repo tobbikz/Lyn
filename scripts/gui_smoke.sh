@@ -19,7 +19,7 @@ export LYN_GUI=dump
 {"op":"table_add_row","id":6,"row":"ok,metrics"}
 {"op":"poll"}
 EOF
-grep -q '"version":"gui-1.0.0"' /tmp/lyn_gui_smoke.out
+grep -q '"version":"gui-2.0.0-studio"' /tmp/lyn_gui_smoke.out
 grep -q 'gui:window_open' /tmp/lyn_gui_smoke.out
 grep -q 'gui:style' /tmp/lyn_gui_smoke.out
 grep -q 'gui:add_class' /tmp/lyn_gui_smoke.out

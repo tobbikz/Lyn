@@ -1,41 +1,56 @@
-# lyn-gui v1 — 100% bar
+# lyn-gui — bars
 
 **Issue:** [#531](https://github.com/tobbikz/Lyn/issues/531) (P0)  
 **Law:** [#530](https://github.com/tobbikz/Lyn/issues/530) — product authoring = `.lyn`; host = C/GTK primitives.
 
-## What “100%” means here
+## v1 bar (DONE)
 
-**v1 complete** = Zap-class Studio can drive a **real desktop window** on Linux from the Lyn GUI API, apply **styles** (GTK CSS), run **animations** (CSS classes/transitions), and pass headless smoke.
-
-Not claimed: DataGrip feature parity, or production macOS/Windows pixels (stub backend ships for API parity).
-
-## Checklist
+Zap-class **minimum**: desktop window on Linux, GTK CSS styles/animations, headless smoke.
 
 | ID | Item | Status |
 |----|------|--------|
-| G1 | `window_open` / `close` / title | **DONE** |
-| G2 | Event `run` / `poll` (+ quit) | **DONE** |
-| G3 | Widgets: label · button · entry · text · table | **DONE** |
-| G4 | Layout: vbox / hbox | **DONE** |
-| G5 | **Style:** GTK CssProvider (`style`) | **DONE** |
-| G6 | **Animate:** CSS class + transitions (`animate` / `add_class`) | **DONE** |
-| G7 | `LYN_GUI=dump` headless path | **DONE** |
-| G8 | `std/gui.lyn` SSOT API | **DONE** |
-| G9 | Corpus / `scripts/gui_smoke.sh` | **DONE** |
-| G10 | macOS / Windows stub backend (`lyn_gui_stub.c`) | **DONE** (API stub) |
+| G1–G10 | window · events · widgets · layout · style · animate · dump · std · smoke · stubs | **DONE** |
 
-## Style / animation model
+## Studio bar (v2) — real IDE shell
 
-Not a browser DOM. **GTK CSS** is the style language (selectors, colors, fonts, radii, **transitions**). Lyn exposes:
+**Studio complete** = can compose a DataGrip/DBeaver-class **chrome** on Linux: menubar, toolbar, tabs, split panes, object tree, grid, status/progress, dialogs, and a **drained event queue** from a **persistent session** (stdin or UNIX socket).
 
-- `gui.style(css)` — load stylesheet  
-- `gui.animate(id, class)` — add class (pair with CSS `transition`)
+Not claimed: shipping Zap Studio app itself, or production macOS/Windows pixels (stubs remain).
+
+| ID | Item | Status |
+|----|------|--------|
+| S1 | Menubar · menu · menu_item | **DONE** |
+| S2 | Toolbar · tool_button | **DONE** |
+| S3 | Notebook · tab (page box) | **DONE** |
+| S4 | Paned split · paned_box start/end | **DONE** |
+| S5 | Tree (hierarchical) · tree_add | **DONE** |
+| S6 | Check · combo · progress · status | **DONE** |
+| S7 | Alert · file_open · file_save (dump-safe) | **DONE** |
+| S8 | Event queue (`clicked`/`changed`/`selected`/`activated`) via `poll` | **DONE** |
+| S9 | Persistent session: stdin JSONL **or** `--serve SOCK` | **DONE** |
+| S10 | `std/gui.lyn` Studio API + `LYN_GUI_SOCK` | **DONE** |
+| S11 | `scripts/gui_studio_smoke.sh` | **DONE** |
+| S12 | Direct HostCalls in `gui.S` (symbols reserved; CLI/socket is Studio door) | **PARTIAL** |
+
+## Style / animation
+
+GTK CSS: `gui.style` · `gui.animate` / `add_class` (unchanged from v1).
 
 ## Build / smoke
 
 ```bash
 ./scripts/build_gui.sh
-./scripts/gui_smoke.sh
+./scripts/gui_smoke.sh         # v1
+./scripts/gui_studio_smoke.sh  # Studio chrome
 ```
 
-Interactive (display): unset `LYN_GUI` and feed JSONL to `target/lyn_gui_cli`, or call from `.lyn` via `std/gui.lyn`.
+Session:
+
+```bash
+# one process, many ops
+LYN_GUI=dump target/lyn_gui_cli < ops.jsonl
+
+# socket (product path for .lyn)
+LYN_GUI=dump target/lyn_gui_cli --serve /tmp/lyn_gui.sock &
+printf '%s\n' '{"op":"version"}' | target/lyn_gui_cli --send /tmp/lyn_gui.sock
+```
