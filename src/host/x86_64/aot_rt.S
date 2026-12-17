@@ -1286,6 +1286,8 @@ lyn_aot_is_foreign:
 	ret
 	.size	lyn_aot_is_foreign, .-lyn_aot_is_foreign
 
+	/* LAW (#530): product SSOT = .lyn; this file = AOT primitives / TAINTED kit doors only.
+	 * No Python product engines. GUI desktop toolkit = #531 (gui.S). */
 	/* ---- host kit doors (TAINTED Tn|…) — sql/sh only; polyglot languages removed ---- */
 	.type	lyn_aot_popen_taint, @function
 lyn_aot_popen_taint:
