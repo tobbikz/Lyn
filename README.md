@@ -79,18 +79,18 @@ Uninstall: `rm -f ~/.local/bin/lyn ~/.local/bin/lyn-c`
 
 ## Compile & run
 
-Asm FE (`src/front/$arch/fe.S`) is the compiler. Pick a mode by what you need:
+The compiler lives in asm (`src/front/$arch/fe.S`). Same `lyn` binary — pick how hard you want to lower.
 
-| Mode | Command | What you get |
-|------|---------|--------------|
-| **eval** | `lyn file.lyn` | Full language + kits — the reference runner |
-| **check** | `lyn --check file.lyn` | Types / effects only (no run) |
-| **fmt** | `lyn --fmt file.lyn` | Reprint from the AST |
-| **VM** | `lyn --compile in.lyn -o out.bc` · `lyn --vm out.bc` | Bytecode image `LYNBC002` |
-| **AOT** | `lyn --aot in.lyn -o bin` · `--emit-asm` · `--build` | Ahead-of-time binary — **subset** of the language; unsupported forms stop with **E400** |
-| **native** | `lyn --native file.lyn` | Same lower as AOT; if a form is not ready yet, falls back to eval and prints a notice |
-| **harness** | `lyn harness …` | INTENT / peer wire (not prose) |
-| **hot-patch** | `lyn --hot-patch base patch` | Live edit under law |
+| Mode | Command | Plain | Tech |
+|------|---------|-------|------|
+| **eval** | `lyn file.lyn` | Just run the program | Reference interpreter — full language + kits |
+| **check** | `lyn --check file.lyn` | “Does this type-check?” — no run | Type / effect check only |
+| **fmt** | `lyn --fmt file.lyn` | Pretty-print from what Lyn understood | AST reprint |
+| **VM** | `lyn --compile in.lyn -o out.bc` · `lyn --vm out.bc` | Compile to bytecode, then run it | `LYNBC002` stack VM image |
+| **AOT** | `lyn --aot in.lyn -o bin` · `--emit-asm` · `--build` | Build a real binary ahead of time | Narrow lower; unsupported → **E400** (fail closed) |
+| **native** | `lyn --native file.lyn` | Run via the fast path when it can | Same lower as AOT; gap → eval + stderr notice |
+| **harness** | `lyn harness …` | Talk to peers / agents on the wire | INTENT / `lyn_ir` — not prose |
+| **hot-patch** | `lyn --hot-patch base patch` | Patch a live program under the rules | Hot edit + re-check under law |
 
 ```bash
 lyn "$LYN_VAULT/corpus/hello.lyn"
@@ -108,7 +108,7 @@ flowchart TB
   Bin --> AOT[AOT / native]
 ```
 
-Not Cranelift. Not “Lyn→C transpile.” Compile-lean bar:  
+Not Cranelift. Not a Lyn→C source transpile. Measured compile-lean bar (tiny hello wall+RSS):  
 `"$LYN_VAULT/scripts/f_lang_10_compile_lean.sh"`.
 
 ---
