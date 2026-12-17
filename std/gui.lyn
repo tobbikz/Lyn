@@ -1,0 +1,22 @@
+m/gui
+
+/// Desktop GUI kit — **P0** [#531](https://github.com/tobbikz/Lyn/issues/531).
+/// Authoring surface for Zap-class Studio (DataGrip / DBeaver). Backends: Linux / macOS / Windows.
+/// Host primitives land in `src/host/*/gui.S`. Until then, calls are stubs / E400.
+
+.f/version() > S {
+  ^ "gui-0.0.0-stub"
+}
+
+/// Open an OS window. Returns handle id (0 = stub).
+.f/window_open(title: S, w: I, h: I) > I {
+  ^ 0
+}
+
+.f/window_close(id: I) > U {
+}
+
+/// Pump one event-loop tick. Returns 0 when quit requested.
+.f/poll() > I {
+  ^ 1
+}

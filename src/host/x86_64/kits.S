@@ -1,6 +1,10 @@
 /* Real host kits for Lyn FE. Results are TAINTED ("Tn|…") until verify_gate.
  * eval_call trampoline: host kits + assert → core FE.
  * SysV: rdi=Val* out, rsi=callee, rdx=Expr**, ecx=nargs
+ *
+ * LAW (#530): product SSOT is .lyn — not Python/Rust product engines.
+ * This .S file is HostCall/kit surface only. Polyglot language doors → E541.
+ * Desktop GUI primitives → gui.S / #531 (P0). Do not grow product apps here in C/py.
  */
 	.text
 	.globl	eval_call

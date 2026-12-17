@@ -328,6 +328,18 @@ Same language as humans — one `.lyn` surface. Peers speak **wire**, not chat.
 | Put app logic in `.lyn`; primitives in asm HostCall | Grow Rust (or other) product surfaces under `crates/` |
 | Keep foreign kits **TAINTED** until `verify_gate` | Trust unsealed foreign power as verified |
 
+### No product shortcuts (harness law)
+
+**Product SSOT is `.lyn`.** HostCall / `.S` are for primitives. Foreign power is **TAINTED** kits only.
+
+| Allowed | Forbidden |
+|---------|-----------|
+| OS/FFI shim marked TAINTED; `.lyn` remains the API | Shipping Lattice/Zap/**product engines** as Python/Node/Rust *SSOT* “to move faster” |
+| Thin native **window shell** (e.g. OS webview) while UI logic is Lyn | Growing Studio/DB logic in that shell as the real codebase |
+| Track gaps with issues + AOT ports | “We’ll rewrite to Lyn later” without an issue |
+
+Filed: [#530](https://github.com/tobbikz/Lyn/issues/530). Desktop GUI toolkit (P0): [#531](https://github.com/tobbikz/Lyn/issues/531). Banners in `kits.S` / `aot_rt.S`.
+
 ---
 
 ## Contributions
