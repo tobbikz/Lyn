@@ -1,2 +1,0 @@
-m arith
-f main()>U/io{print(str_int(wrapping_mul(6,7)))}
