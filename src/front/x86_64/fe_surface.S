@@ -2171,6 +2171,7 @@ surf_eval_try:
 	ret
 	.size	surf_eval_try, .-surf_eval_try
 
+	.globl	surf_is_ctor
 	.type	surf_is_ctor, @function
 surf_is_ctor:
 	pushq	%rdi

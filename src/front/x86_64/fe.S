@@ -624,6 +624,62 @@ find_fn:
 	.cfi_endproc
 .LFE43:
 	.size	find_fn, .-find_fn
+
+/* rdi=method short name (e.g. "tag"). rax=fn* whose name ends with .meth, else 0 */
+	.globl	find_method
+	.type	find_method, @function
+find_method:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	movq	%rdi, %r12
+	movl	nfns(%rip), %r13d
+	testl	%r13d, %r13d
+	jle	.Lfm0
+	xorl	%r14d, %r14d
+	movq	fns(%rip), %rbx
+.Lfm_loop:
+	cmpl	%r13d, %r14d
+	jge	.Lfm0
+	/* fn stride 96 (3*32): name @8 */
+	leaq	(%r14,%r14,2), %rax
+	salq	$5, %rax
+	leaq	(%rbx,%rax), %r8
+	movq	8(%r8), %rdi
+	testq	%rdi, %rdi
+	je	.Lfm_next
+	pushq	%r8
+	movl	$46, %esi
+	call	strrchr@PLT
+	popq	%r8
+	testq	%rax, %rax
+	je	.Lfm_next
+	leaq	1(%rax), %rdi
+	movq	%r12, %rsi
+	pushq	%r8
+	call	strcmp@PLT
+	popq	%r8
+	testl	%eax, %eax
+	jne	.Lfm_next
+	movq	%r8, %rax
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+.Lfm_next:
+	incl	%r14d
+	jmp	.Lfm_loop
+.Lfm0:
+	xorl	%eax, %eax
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	find_method, .-find_method
+
 	.section	.rodata.str1.1
 .LC9:
 	.string	"lyn: "
@@ -2371,6 +2427,8 @@ aot_sym.constprop.0:
 	.align 8
 .LC64:
 	.string	"  movq %%rax, %%rcx\n  popq %%rax\n  cmpq %%rcx, %%rax\n"
+.LC64streq:
+	.string	"  movq %%rax, %%rsi\n  popq %%rdi\n  call lyn_aot_val_eq\n  cmpq $1, %%rax\n"
 .LC64ic:
 	.string	"  cmpq $%lld, -%d(%%rbp)\n"
 	.align 8
@@ -2381,7 +2439,7 @@ aot_sym.constprop.0:
 	.string	"  movq %%rax, %%rdi\n  call puts@PLT\n"
 	.align 8
 .LC67:
-	.string	"  movq %%rax, %%rsi\n  leaq .Lfmt(%%rip), %%rdi\n  xorl %%eax, %%eax\n  call printf@PLT\n"
+	.string	"  movq %%rax, %%rdi\n  call lyn_aot_print_val\n"
 	.section	.rodata.str1.1
 .LC68:
 	.string	"arity mismatch"
@@ -2442,13 +2500,19 @@ aot_expr:
 	movq	%fs:40, %rax
 	movq	%rax, 136(%rsp)
 	xorl	%eax, %eax
-	# kind 9 Float · 10 record lit · 11 field get
+	# kind 9 Float · 10 record lit · 11 field get · 12 closure · 13 apply · 15 try
 	cmpl	$9, (%rdi)
 	je	.Laot_f9
 	cmpl	$10, (%rdi)
 	je	.Laot_rec
 	cmpl	$11, (%rdi)
 	je	.Laot_field
+	cmpl	$13, (%rdi)
+	je	.Laot_apply
+	cmpl	$15, (%rdi)
+	je	.Laot_try
+	cmpl	$12, (%rdi)
+	je	.Laot_clos
 	cmpl	$8, (%rdi)
 	ja	.L409
 	movl	$0, aot_float(%rip)
@@ -2460,6 +2524,236 @@ aot_expr:
 	movslq	(%rdx,%rax,4), %rax
 	addq	%rdx, %rax
 	jmp	*%rax
+/* kind 13 apply: None[I]() / fn(args) / clos(args) / recv.meth() */
+.Laot_apply:
+	movq	48(%rdi), %rax
+	testq	%rax, %rax
+	je	.L409
+	cmpl	$11, (%rax)
+	je	.Laot_meth
+	cmpl	$2, (%rax)
+	jne	.Laot_apply_c
+	movq	16(%rax), %rcx
+	movq	%rcx, 24(%rdi)
+	movl	$3, (%rdi)
+	addq	$184, %rsp
+	.cfi_def_cfa_offset 8
+	jmp	aot_expr
+.Laot_meth:
+	/* recv.meth() → Type.meth(recv) — 0 extra args (corpus Shape.tag / Point.sum) */
+	movq	%rbp, 152(%rsp)
+	.cfi_offset 6, -40
+	movq	%rbx, 144(%rsp)
+	movq	%r15, 176(%rsp)
+	.cfi_offset 3, -48
+	.cfi_offset 15, -16
+	movq	%rdi, %rbp
+	cmpl	$0, 40(%rbp)
+	jne	.L409
+	movq	48(%rbp), %rax		/* field expr */
+	movq	16(%rax), %rdi		/* method short name */
+	call	find_method
+	testq	%rax, %rax
+	je	.L409
+	movq	%rax, %r15
+	cmpl	$1, 32(%r15)
+	jne	.L409
+	movq	48(%rbp), %rax
+	movq	48(%rax), %rdi		/* receiver */
+	call	aot_expr
+	movq	AF(%rip), %rdi
+	leaq	.LC59arg1(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	movq	8(%r15), %rsi
+	movq	%rsp, %rdi
+	call	aot_sym.constprop.0
+	movq	AF(%rip), %rdi
+	xorl	%eax, %eax
+	movq	%rsp, %rdx
+	leaq	.LC71(%rip), %rsi
+	call	fprintf@PLT
+	movq	136(%rsp), %rax
+	subq	%fs:40, %rax
+	jne	.L473
+	movq	144(%rsp), %rbx
+	movq	152(%rsp), %rbp
+	movq	176(%rsp), %r15
+	addq	$184, %rsp
+	ret
+.Laot_apply_c:
+	movq	%rbp, 152(%rsp)
+	.cfi_offset 6, -40
+	movq	%rbx, 144(%rsp)
+	movq	%r12, 160(%rsp)
+	.cfi_offset 3, -48
+	.cfi_offset 12, -32
+	movq	%rdi, %rbp
+	movl	40(%rbp), %r12d
+	cmpl	$2, %r12d
+	jg	.L409
+	testl	%r12d, %r12d
+	jle	.L409
+	cmpl	$2, %r12d
+	je	.Laot_ap2
+	movq	32(%rbp), %rax
+	movq	(%rax), %rdi
+	call	aot_expr
+	movq	AF(%rip), %rdi
+	leaq	.LC58(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	movq	48(%rbp), %rdi
+	call	aot_expr
+	movq	AF(%rip), %rdi
+	leaq	.LCaot_apply1(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	jmp	.Laot_apd
+.Laot_ap2:
+	movq	32(%rbp), %rax
+	movq	8(%rax), %rdi
+	call	aot_expr
+	movq	AF(%rip), %rdi
+	leaq	.LC58(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	movq	32(%rbp), %rax
+	movq	(%rax), %rdi
+	call	aot_expr
+	movq	AF(%rip), %rdi
+	leaq	.LC58(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	movq	48(%rbp), %rdi
+	call	aot_expr
+	movq	AF(%rip), %rdi
+	leaq	.LCaot_apply2(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+.Laot_apd:
+	movq	136(%rsp), %rax
+	subq	%fs:40, %rax
+	jne	.L473
+	movq	144(%rsp), %rbx
+	movq	152(%rsp), %rbp
+	movq	160(%rsp), %r12
+	addq	$184, %rsp
+	ret
+/* kind 15 try (?): Err → leave/ret; else payload */
+.Laot_try:
+	movq	%rbp, 152(%rsp)
+	.cfi_offset 6, -40
+	movq	48(%rdi), %rdi
+	testq	%rdi, %rdi
+	je	.L409
+	call	aot_expr
+	movl	aot_lbl(%rip), %edx
+	leal	1(%edx), %eax
+	movl	%eax, aot_lbl(%rip)
+	movq	AF(%rip), %rdi
+	leaq	.LCaot_try(%rip), %rsi
+	movl	%edx, %ecx
+	/* %edx and %ecx both = L_ok label */
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	movq	136(%rsp), %rax
+	subq	%fs:40, %rax
+	jne	.L474
+	movq	152(%rsp), %rbp
+	.cfi_restore 6
+	addq	$184, %rsp
+	.cfi_def_cfa_offset 8
+	ret
+/* kind 12 closure |params|(body) — hoist fn; optional 1 capture via free local */
+.Laot_clos:
+	movq	%rbp, 152(%rsp)
+	.cfi_offset 6, -40
+	movq	%rbx, 144(%rsp)
+	movq	%r12, 160(%rsp)
+	movq	%r14, 168(%rsp)
+	movq	%r15, 176(%rsp)
+	.cfi_offset 3, -48
+	.cfi_offset 12, -32
+	.cfi_offset 14, -24
+	.cfi_offset 15, -16
+	movq	%rdi, %rbp
+	movl	8(%rbp), %r12d		/* nparams */
+	cmpl	$2, %r12d
+	jg	.L409
+	movq	48(%rbp), %r14		/* body expr */
+	testq	%r14, %r14
+	je	.L409
+	movl	aot_lbl(%rip), %r15d
+	leal	2(%r15), %eax
+	movl	%eax, aot_lbl(%rip)
+	/* jmp after ; .LclosID: */
+	movq	AF(%rip), %rdi
+	leaq	.LCaot_clos_jmp(%rip), %rsi
+	leal	1(%r15), %edx
+	movl	%r15d, %ecx
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	/* body: params in rdi(/rsi); if capture, env in ... handled by call_clos */
+	/* For 1-param body: bind param name as temp — emit body with aot_param_rbx style */
+	/* save/restore aot_param and locals is heavy; require body uses only param regs:
+	 * rewrite: move rdi→ known; call aot_expr on body with param as local 0 */
+	cmpl	$1, %r12d
+	jne	.Laot_clos2
+	/* 1 param: install as local name temporarily via aot_param_rbx path —
+	 * emit: movq %rdi,%rax / body expecting param load — use direct:
+	 * for (x+1) style, evaluate body after aliasing */
+	movq	16(%rbp), %rax
+	movq	(%rax), %rdi		/* param name */
+	/* emit body with aot_expr — param loads need local slot; set up fake:
+	 * force body to see param as %rdi by making aot_loc return -1 sentinel — skip.
+	 * Instead: only support bodies that are binops on param+lit or param+local */
+	movq	%r14, %rdi
+	call	aot_clos_body1
+	testl	%eax, %eax
+	je	.L409
+	jmp	.Laot_clos_fin
+.Laot_clos2:
+	cmpl	$2, %r12d
+	jne	.L409
+	movq	%r14, %rdi
+	call	aot_clos_body2
+	testl	%eax, %eax
+	je	.L409
+.Laot_clos_fin:
+	movq	AF(%rip), %rdi
+	leaq	.LCaot_clos_end(%rip), %rsi
+	leal	1(%r15), %edx
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	/* mk_clos — if body needed capture, aot_clos_cap set */
+	cmpl	$0, aot_clos_cap(%rip)
+	je	.Laot_clos_ncap
+	movq	aot_clos_cap(%rip), %rdi
+	call	aot_expr
+	movq	AF(%rip), %rdi
+	leaq	.LCaot_clos1(%rip), %rsi
+	movl	%r15d, %edx
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	jmp	.Laot_clos_done
+.Laot_clos_ncap:
+	movq	AF(%rip), %rdi
+	leaq	.LCaot_clos0(%rip), %rsi
+	movl	%r15d, %edx
+	xorl	%eax, %eax
+	call	fprintf@PLT
+.Laot_clos_done:
+	movq	$0, aot_clos_cap(%rip)
+	movq	136(%rsp), %rax
+	subq	%fs:40, %rax
+	jne	.L473
+	movq	144(%rsp), %rbx
+	movq	152(%rsp), %rbp
+	movq	160(%rsp), %r12
+	movq	176(%rsp), %r15
+	addq	$184, %rsp
+	ret
 .Laot_f9:
 	movl	$1, aot_float(%rip)
 	movq	%rbp, 152(%rsp)
@@ -2537,7 +2831,8 @@ aot_expr:
 	testq	%rdi, %rdi
 	je	.L409
 	cmpl	$0, (%rdi)
-	jne	.L409			/* int lit only this slice */
+	jne	.Laot_rec_vx
+	/* int lit fast path */
 	movq	8(%rdi), %rdx
 	movslq	%r15d, %rax
 	salq	$4, %rax
@@ -2545,6 +2840,25 @@ aot_expr:
 	movq	AF(%rip), %rdi
 	leaq	.LCaot_rec_val(%rip), %rsi
 	movq	%rax, %rcx
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	incl	%r15d
+	jmp	.Laot_rec_loop
+.Laot_rec_vx:
+	/* general expr: push rec, eval val, store */
+	movq	AF(%rip), %rdi
+	leaq	.LC58(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	movslq	%r15d, %rax
+	movq	(%r13,%rax,8), %rdi
+	call	aot_expr
+	movslq	%r15d, %rax
+	salq	$4, %rax
+	addq	$16, %rax
+	movq	AF(%rip), %rdi
+	leaq	.LCaot_rec_valx(%rip), %rsi
+	movq	%rax, %rdx
 	xorl	%eax, %eax
 	call	fprintf@PLT
 	incl	%r15d
@@ -2609,8 +2923,24 @@ aot_expr:
 	.string	"  leaq .LS%d(%%rip), %%rcx\n  movq %%rcx, %lld(%%rax)\n"
 .LCaot_rec_val:
 	.string	"  movq $%lld, %lld(%%rax)\n"
+.LCaot_rec_valx:
+	.string	"  popq %%rdx\n  movq %%rax, %lld(%%rdx)\n  movq %%rdx, %%rax\n"
 .LCaot_field_get:
 	.string	"  popq %%rdi\n  leaq .LS%d(%%rip), %%rsi\n  call lyn_aot_field_get\n"
+.LCaot_try:
+	.string	"  cmpq $3, (%%rax)\n  jne .L%d\n  leave\n  ret\n.L%d:\n  movq 8(%%rax), %%rax\n"
+.LCaot_clos_jmp:
+	.string	"  jmp .L%d\n.Lclos%d:\n"
+.LCaot_clos_end:
+	.string	"  ret\n.L%d:\n"
+.LCaot_clos0:
+	.string	"  leaq .Lclos%d(%%rip), %%rdi\n  xorl %%esi, %%esi\n  call lyn_aot_mk_clos\n"
+.LCaot_clos1:
+	.string	"  movq %%rax, %%rsi\n  leaq .Lclos%d(%%rip), %%rdi\n  call lyn_aot_mk_clos\n"
+.LCaot_apply1:
+	.string	"  popq %%rsi\n  movq %%rax, %%rdi\n  call lyn_aot_call_clos1\n"
+.LCaot_apply2:
+	.string	"  popq %%rsi\n  popq %%rdx\n  movq %%rax, %%rdi\n  call lyn_aot_call_clos2\n"
 	.align 4
 	.align 4
 .L411:
@@ -2626,7 +2956,7 @@ aot_expr:
 .LCaot_list_alloc:
 	.string	"  movq $%lld, %%rdi\n  call malloc@PLT\n  testq %%rax, %%rax\n  jz 1f\n  movq $%lld, (%%rax)\n"
 .LCaot_list_store:
-	.string	"  movq $%lld, %lld(%%rax)\n"
+	.string	"  movabsq $%lld, %%rcx\n  movq %%rcx, %lld(%%rax)\n"
 .LCaot_list_done:
 	.string	"1:\n"
 	.text
@@ -2679,8 +3009,12 @@ aot_expr:
 	movq	(%r13,%rax,8), %rdx
 	testq	%rdx, %rdx
 	je	.L409
+	/* int lit (0) or float lit (9) — store raw 8-byte payload */
 	cmpl	$0, (%rdx)
+	je	.Laot_list_cel
+	cmpl	$9, (%rdx)
 	jne	.L409
+.Laot_list_cel:
 	incl	%r15d
 	jmp	.Laot_list_chk
 .Laot_list_empty:
@@ -2792,8 +3126,20 @@ aot_expr:
 	call	fprintf@PLT
 	movq	56(%rbp), %rdi
 	call	aot_expr
+	/* == / != : lyn_aot_val_eq (strcmp when both C-strings) */
+	movzbl	64(%rbp), %eax
+	cmpb	$61, %al
+	je	.L412_streq
+	cmpb	$33, %al
+	je	.L412_streq
 	movq	AF(%rip), %rdi
 	leaq	.LC64(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	jmp	.L412_set
+.L412_streq:
+	movq	AF(%rip), %rdi
+	leaq	.LC64streq(%rip), %rsi
 	xorl	%eax, %eax
 	call	fprintf@PLT
 .L412_set:
@@ -3383,8 +3729,25 @@ aot_expr:
 	call	aot_kit_call
 	testl	%eax, %eax
 	jne	.Lakit
+	/* UFCS c.tag() · user enum ctor · then local-clos fallback */
 	cmpl	$3, 0(%rbp)
+	jne	.L478miss
+	movq	%rbp, %rdi
+	call	aot_try_ufcs
+	testl	%eax, %eax
+	jne	.Lakit
+	movq	24(%rbp), %rdi
+	testq	%rdi, %rdi
 	je	.L484
+	call	surf_is_ctor
+	testl	%eax, %eax
+	je	.L484
+	movq	%rbp, %rdi
+	call	aot_emit_enum_ctor
+	testl	%eax, %eax
+	jne	.Lakit
+	jmp	.L409
+.L478miss:
 	movq	144(%rsp), %rbx
 	.cfi_restore 3
 	movq	152(%rsp), %rbp
@@ -3418,11 +3781,71 @@ aot_expr:
 	ret
 .L484:
 	.cfi_restore 14
+	/* local closure call: name is local holding clos */
+	movq	24(%rbp), %rdi
+	call	aot_loc
+	movl	40(%rbp), %r12d
+	cmpl	$1, %r12d
+	je	.L484_1
+	cmpl	$2, %r12d
+	jne	.L484e
+	/* 2 args: push clos, a0, a1 → pop rdx=a1,rsi=a0,rdi=clos */
+	leal	8(,%rax,8), %edx
+	movq	AF(%rip), %rdi
+	leaq	.LC57(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	movq	AF(%rip), %rdi
+	leaq	.LC58(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	movq	32(%rbp), %rax
+	movq	(%rax), %rdi
+	call	aot_expr
+	movq	AF(%rip), %rdi
+	leaq	.LC58(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	movq	32(%rbp), %rax
+	movq	8(%rax), %rdi
+	call	aot_expr
+	movq	AF(%rip), %rdi
+	leaq	.LC58(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	movq	AF(%rip), %rdi
+	leaq	.LCaot_lclos2(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	jmp	.Lakit
+.L484_1:
+	leal	8(,%rax,8), %edx
+	movq	AF(%rip), %rdi
+	leaq	.LC57(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	movq	AF(%rip), %rdi
+	leaq	.LC58(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	movq	32(%rbp), %rax
+	movq	(%rax), %rdi
+	call	aot_expr
+	movq	AF(%rip), %rdi
+	leaq	.LCaot_lclos1(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	jmp	.Lakit
+.L484e:
 	movq	24(%rbp), %rdi
 	jmp	.L417
 	.cfi_endproc
 .LFE100:
 	.size	aot_expr, .-aot_expr
+.LCaot_lclos1:
+	.string	"  movq %%rax, %%rsi\n  popq %%rdi\n  call lyn_aot_call_clos1\n"
+.LCaot_lclos2:
+	.string	"  popq %%rdx\n  popq %%rsi\n  popq %%rdi\n  call lyn_aot_call_clos2\n"
 	.section	.rodata.str1.1
 .LC72:
 	.string	"  movq %%rax, -%d(%%rbp)\n"
@@ -3481,6 +3904,28 @@ aot_expr:
 	.string	"  jmp .L%d\n.L%d:\n"
 .LCam_lab:
 	.string	".L%d:\n"
+.LCam_tag:
+	.string	"  cmpq $%lld, (%%r12)\n  jne .L%d\n  movq 8(%%r12), %%rax\n"
+.LCam_tag0:
+	.string	"  cmpq $%lld, (%%r12)\n  jne .L%d\n"
+.LCam_cname:
+	.string	"  movq (%%r12), %%rdi\n  leaq .LS%d(%%rip), %%rsi\n  call strcmp@PLT\n  testl %%eax, %%eax\n  jne .L%d\n"
+.LCam_cpload:
+	.string	"  movq %d(%%r12), %%rax\n"
+.LCam_rget:
+	.string	"  movq %%r12, %%rdi\n  leaq .LS%d(%%rip), %%rsi\n  call lyn_aot_field_get\n"
+.LCam_rcmp:
+	.string	"  cmpq $%lld, %%rax\n  jne .L%d\n"
+.LCsome:	.string	"Some"
+.LCnone:	.string	"None"
+.LCok:	.string	"Ok"
+.LCerr:	.string	"Err"
+.LCaot_enum0:
+	.string	"  leaq .LS%d(%%rip), %%rdi\n  call lyn_aot_enum0\n"
+.LCaot_enum1:
+	.string	"  movq %%rax, %%rsi\n  leaq .LS%d(%%rip), %%rdi\n  call lyn_aot_enum1\n"
+.LCaot_enum2:
+	.string	"  movq %%rax, %%rdx\n  popq %%rsi\n  leaq .LS%d(%%rip), %%rdi\n  call lyn_aot_enum2\n"
 	.text
 /* F-LANG-09: #match int-lit arms (+ optional trailing _) → cmp chain.
  * rdi=match-stmt. eax=1 if lowered.
@@ -3618,6 +4063,629 @@ aot_try_match_int:
 	popq	%rbx
 	ret
 	.size	aot_try_match_int, .-aot_try_match_int
+
+/* Match Some/None/Ok/Err ctor arms (tagged heap [tag][payload]). */
+	.type	aot_try_match_tagged, @function
+aot_try_match_tagged:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	pushq	%r15
+	subq	$32, %rsp
+	movq	%rdi, %rbx
+	movl	104(%rbx), %r12d
+	testl	%r12d, %r12d
+	jle	.Latt0
+	/* validate: ctor (15), record (14), or any ident (None/_/nullary Dot…) */
+	xorl	%r13d, %r13d
+.Latt_v:
+	cmpl	%r12d, %r13d
+	jge	.Latt_ok
+	movq	80(%rbx), %rax
+	movslq	%r13d, %rcx
+	movq	(%rax,%rcx,8), %rdi
+	testq	%rdi, %rdi
+	je	.Latt0
+	movl	(%rdi), %eax
+	cmpl	$15, %eax
+	je	.Latt_vc
+	cmpl	$14, %eax
+	je	.Latt_vn
+	cmpl	$2, %eax
+	jne	.Latt0
+	movq	16(%rdi), %rdi
+	testq	%rdi, %rdi
+	je	.Latt0
+.Latt_vn:
+	incl	%r13d
+	jmp	.Latt_v
+.Latt_vc:
+	/* any ctor name (Some/None/Ok/Err numeric · user enums name-based) */
+	movq	16(%rdi), %rdi
+	testq	%rdi, %rdi
+	je	.Latt0
+	incl	%r13d
+	jmp	.Latt_v
+.Latt_ok:
+	movq	24(%rbx), %rdi
+	testq	%rdi, %rdi
+	je	.Latt0
+	call	aot_expr
+	movq	AF(%rip), %rdi
+	leaq	.LCam_scr(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	movl	aot_lbl(%rip), %r14d
+	leal	1(%r12,%r14), %eax
+	movl	%eax, aot_lbl(%rip)
+	movl	%r14d, 8(%rsp)
+	xorl	%r13d, %r13d
+.Latt_arm:
+	cmpl	%r12d, %r13d
+	jge	.Latt_done
+	movq	80(%rbx), %rax
+	movslq	%r13d, %rcx
+	movq	(%rax,%rcx,8), %r15
+	leal	1(%r14,%r13), %eax
+	movl	%eax, 12(%rsp)
+	cmpl	$15, (%r15)
+	je	.Latt_ctor
+	cmpl	$14, (%r15)
+	je	.Latt_rec
+	/* ident: _ | None | nullary enum name (Dot) */
+	movq	16(%r15), %rdi
+	leaq	.LCmunder(%rip), %rsi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	je	.Latt_wild
+	movq	16(%r15), %rdi
+	leaq	.LCnone(%rip), %rsi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	jne	.Latt_nullary
+	/* None ident → tag 0 */
+	movq	AF(%rip), %rdi
+	leaq	.LCam_tag0(%rip), %rsi
+	xorl	%edx, %edx
+	movl	12(%rsp), %ecx
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	jmp	.Latt_body
+.Latt_nullary:
+	/* Dot-style: strcmp name @0(%r12) */
+	movq	16(%r15), %rsi
+	movl	AOT_NS(%rip), %ecx
+	cmpl	$256, %ecx
+	jge	.Latt0
+	movslq	%ecx, %rax
+	leaq	AOT_STRS(%rip), %rdi
+	movq	%rsi, (%rdi,%rax,8)
+	leal	1(%ecx), %edx
+	movl	%edx, AOT_NS(%rip)
+	movq	AF(%rip), %rdi
+	leaq	.LCam_cname(%rip), %rsi
+	movl	%ecx, %edx
+	movl	12(%rsp), %ecx
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	jmp	.Latt_body
+.Latt_wild:
+	jmp	.Latt_body
+.Latt_rec:
+	/* record pat: for each field — lit cmp or bind ident; fail → L_next */
+	movl	40(%r15), %eax
+	movl	%eax, 16(%rsp)
+	xorl	%eax, %eax
+	movl	%eax, 20(%rsp)
+.Latt_rf:
+	movl	20(%rsp), %eax
+	cmpl	16(%rsp), %eax
+	jge	.Latt_body
+	movq	24(%r15), %rax
+	movslq	20(%rsp), %rcx
+	movq	(%rax,%rcx,8), %rsi
+	/* intern field name */
+	movl	AOT_NS(%rip), %ecx
+	cmpl	$256, %ecx
+	jge	.Latt0
+	movslq	%ecx, %rax
+	leaq	AOT_STRS(%rip), %rdi
+	movq	%rsi, (%rdi,%rax,8)
+	leal	1(%ecx), %edx
+	movl	%edx, AOT_NS(%rip)
+	movl	%ecx, 24(%rsp)
+	movq	AF(%rip), %rdi
+	leaq	.LCam_rget(%rip), %rsi
+	movl	24(%rsp), %edx
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	movq	32(%r15), %rax
+	movslq	20(%rsp), %rcx
+	movq	(%rax,%rcx,8), %rdi
+	/* lit: "#N" (surf_plit) or digits → cmp; else bind ident */
+	testq	%rdi, %rdi
+	je	.Latt_rfn
+	movzbl	(%rdi), %eax
+	cmpb	$35, %al			/* '#' from "#%lld" */
+	jne	.Latt_rdig
+	incq	%rdi
+	movzbl	(%rdi), %eax
+.Latt_rdig:
+	cmpb	$48, %al
+	jl	.Latt_rbind
+	cmpb	$57, %al
+	jg	.Latt_rbind
+	/* parse lit */
+	call	atol@PLT
+	movq	%rax, %rdx
+	movl	12(%rsp), %ecx
+	movq	AF(%rip), %rdi
+	leaq	.LCam_rcmp(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	jmp	.Latt_rfn
+.Latt_rbind:
+	call	aot_loc
+	leal	8(,%rax,8), %edx
+	movq	AF(%rip), %rdi
+	leaq	.LC72(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+.Latt_rfn:
+	incl	20(%rsp)
+	jmp	.Latt_rf
+.Latt_ctor:
+	movq	16(%r15), %rdi
+	leaq	.LCsome(%rip), %rsi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	jne	1f
+	movl	$1, %edx
+	jmp	.Latt_ctag
+1:	movq	16(%r15), %rdi
+	leaq	.LCnone(%rip), %rsi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	jne	2f
+	movl	$0, %edx
+	jmp	.Latt_ctag0
+2:	movq	16(%r15), %rdi
+	leaq	.LCok(%rip), %rsi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	jne	3f
+	movl	$2, %edx
+	jmp	.Latt_ctag
+3:	movq	16(%r15), %rdi
+	leaq	.LCerr(%rip), %rsi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	jne	.Latt_cname
+	movl	$3, %edx
+	jmp	.Latt_ctag
+.Latt_cname:
+	/* user enum: strcmp name @0(%r12); bind payloads @8,%16,… */
+	movq	16(%r15), %rsi
+	movl	AOT_NS(%rip), %ecx
+	cmpl	$256, %ecx
+	jge	.Latt0
+	movslq	%ecx, %rax
+	leaq	AOT_STRS(%rip), %rdi
+	movq	%rsi, (%rdi,%rax,8)
+	leal	1(%ecx), %edx
+	movl	%edx, AOT_NS(%rip)
+	movq	AF(%rip), %rdi
+	leaq	.LCam_cname(%rip), %rsi
+	movl	%ecx, %edx
+	movl	12(%rsp), %ecx
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	/* bind ident subpats (skip _) */
+	xorl	%eax, %eax
+	movl	%eax, 20(%rsp)
+.Latt_cbind:
+	movl	20(%rsp), %eax
+	cmpl	40(%r15), %eax
+	jge	.Latt_body
+	movq	24(%r15), %rax
+	movslq	20(%rsp), %rcx
+	movq	(%rax,%rcx,8), %rdi
+	testq	%rdi, %rdi
+	je	.Latt_cnext
+	cmpl	$2, (%rdi)
+	jne	.Latt_cnext
+	movq	16(%rdi), %rdi
+	testq	%rdi, %rdi
+	je	.Latt_cnext
+	leaq	.LCmunder(%rip), %rsi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	je	.Latt_cnext
+	/* load payload then store to local */
+	movl	20(%rsp), %eax
+	leal	8(,%eax,8), %edx
+	movq	AF(%rip), %rdi
+	leaq	.LCam_cpload(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	movq	24(%r15), %rax
+	movslq	20(%rsp), %rcx
+	movq	(%rax,%rcx,8), %rdi
+	movq	16(%rdi), %rdi
+	call	aot_loc
+	leal	8(,%rax,8), %edx
+	movq	AF(%rip), %rdi
+	leaq	.LC72(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+.Latt_cnext:
+	incl	20(%rsp)
+	jmp	.Latt_cbind
+.Latt_ctag:
+	/* tag with payload bind */
+	movq	AF(%rip), %rdi
+	leaq	.LCam_tag(%rip), %rsi
+	movl	12(%rsp), %ecx
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	/* bind first subpat ident if present */
+	cmpl	$0, 40(%r15)
+	jle	.Latt_body
+	movq	24(%r15), %rax
+	movq	(%rax), %rdi
+	testq	%rdi, %rdi
+	je	.Latt_body
+	cmpl	$2, (%rdi)
+	jne	.Latt_body
+	movq	16(%rdi), %rdi
+	leaq	.LCmunder(%rip), %rsi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	je	.Latt_body
+	movq	24(%r15), %rax
+	movq	(%rax), %rdi
+	movq	16(%rdi), %rdi
+	call	aot_loc
+	leal	8(,%rax,8), %edx
+	movq	AF(%rip), %rdi
+	leaq	.LC72(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	jmp	.Latt_body
+.Latt_ctag0:
+	movq	AF(%rip), %rdi
+	leaq	.LCam_tag0(%rip), %rsi
+	movl	12(%rsp), %ecx
+	xorl	%eax, %eax
+	call	fprintf@PLT
+.Latt_body:
+	movq	96(%rbx), %rax
+	movslq	%r13d, %rcx
+	movl	(%rax,%rcx,4), %esi
+	movq	88(%rbx), %rax
+	movq	(%rax,%rcx,8), %rdi
+	call	aot_stmts
+	/* always define L_next (tag jne target); jmp L_end when more arms */
+	movl	8(%rsp), %edx
+	movl	12(%rsp), %ecx
+	movq	AF(%rip), %rdi
+	leaq	.LCam_jmp(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	incl	%r13d
+	jmp	.Latt_arm
+.Latt_done:
+	movl	8(%rsp), %edx
+	movq	AF(%rip), %rdi
+	leaq	.LCam_lab(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	movl	$1, %eax
+	addq	$32, %rsp
+	popq	%r15
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+.Latt0:
+	xorl	%eax, %eax
+	addq	$32, %rsp
+	popq	%r15
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	aot_try_match_tagged, .-aot_try_match_tagged
+
+/* rdi=call expr. UFCS recv.meth() → Type.meth(recv). eax=1 ok.
+ * Name is "c.tag"; recv local; method via find_method(suffix). 0 extra args. */
+	.type	aot_try_ufcs, @function
+aot_try_ufcs:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	movq	%rdi, %rbx
+	cmpl	$0, 40(%rbx)
+	jne	.Luf0			/* only 0-arg UFCS for now */
+	movq	24(%rbx), %r12
+	testq	%r12, %r12
+	je	.Luf0
+	movq	%r12, %rdi
+	movl	$46, %esi
+	call	strrchr@PLT
+	testq	%rax, %rax
+	je	.Luf0
+	movq	%rax, %r13		/* ptr to '.' */
+	cmpq	%r12, %r13
+	je	.Luf0			/* leading dot */
+	/* copy recv name (bytes before .) */
+	movq	%r13, %rdi
+	subq	%r12, %rdi
+	pushq	%rdi
+	addq	$1, %rdi
+	call	aalloc
+	popq	%rdx
+	testq	%rax, %rax
+	je	.Luf0
+	movq	%rax, %r14
+	movq	%rax, %rdi
+	movq	%r12, %rsi
+	pushq	%rdx
+	call	memcpy@PLT
+	popq	%rdx
+	movb	$0, (%r14,%rdx)
+	/* method suffix after . */
+	leaq	1(%r13), %rdi
+	cmpb	$0, (%rdi)
+	je	.Luf0
+	call	find_method
+	testq	%rax, %rax
+	je	.Luf0
+	movq	%rax, %r12
+	cmpl	$1, 32(%r12)
+	jne	.Luf0
+	/* load recv local */
+	movq	%r14, %rdi
+	call	aot_loc
+	leal	8(,%rax,8), %edx
+	movq	AF(%rip), %rdi
+	leaq	.LC57(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	movq	AF(%rip), %rdi
+	leaq	.LC59arg1(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	movq	8(%r12), %rsi
+	subq	$128, %rsp
+	movq	%rsp, %rdi
+	call	aot_sym.constprop.0
+	movq	AF(%rip), %rdi
+	movq	%rsp, %rdx
+	leaq	.LC71(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	addq	$128, %rsp
+	movl	$1, %eax
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+.Luf0:
+	xorl	%eax, %eax
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	aot_try_ufcs, .-aot_try_ufcs
+
+/* rdi=call expr (kind 3). Emit lyn_aot_enum{0,1,2}. eax=1 ok. */
+	.type	aot_emit_enum_ctor, @function
+aot_emit_enum_ctor:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	movq	%rdi, %rbx
+	movl	40(%rbx), %r12d
+	cmpl	$2, %r12d
+	jg	.Laec0
+	/* intern ctor name */
+	movq	24(%rbx), %rsi
+	movl	AOT_NS(%rip), %ecx
+	cmpl	$256, %ecx
+	jge	.Laec0
+	movslq	%ecx, %rax
+	leaq	AOT_STRS(%rip), %rdi
+	movq	%rsi, (%rdi,%rax,8)
+	leal	1(%ecx), %edx
+	movl	%edx, AOT_NS(%rip)
+	movl	%ecx, %r13d
+	testl	%r12d, %r12d
+	jle	.Laec0a
+	cmpl	$1, %r12d
+	je	.Laec1
+	/* 2 args: push a0, eval a1 → rdx; pop rsi; lea name; enum2 */
+	movq	32(%rbx), %rax
+	movq	(%rax), %rdi
+	call	aot_expr
+	movq	AF(%rip), %rdi
+	leaq	.LC58(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	movq	32(%rbx), %rax
+	movq	8(%rax), %rdi
+	call	aot_expr
+	movq	AF(%rip), %rdi
+	leaq	.LCaot_enum2(%rip), %rsi
+	movl	%r13d, %edx
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	movl	$1, %eax
+	jmp	.Laecr
+.Laec1:
+	movq	32(%rbx), %rax
+	movq	(%rax), %rdi
+	call	aot_expr
+	movq	AF(%rip), %rdi
+	leaq	.LCaot_enum1(%rip), %rsi
+	movl	%r13d, %edx
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	movl	$1, %eax
+	jmp	.Laecr
+.Laec0a:
+	movq	AF(%rip), %rdi
+	leaq	.LCaot_enum0(%rip), %rsi
+	movl	%r13d, %edx
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	movl	$1, %eax
+	jmp	.Laecr
+.Laec0:
+	xorl	%eax, %eax
+.Laecr:
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	aot_emit_enum_ctor, .-aot_emit_enum_ctor
+
+	.globl	aot_clos_cap
+	.bss
+	.align 8
+aot_clos_cap:
+	.quad	0
+	.text
+
+/* rdi=body. 1-param closure body. eax=1 ok. Sets aot_clos_cap if free local. */
+	.type	aot_clos_body1, @function
+aot_clos_body1:
+	pushq	%rbx
+	pushq	%r12
+	movq	%rdi, %rbx
+	movq	$0, aot_clos_cap(%rip)
+	/* (x+lit) or (x+y): kind 4 binop */
+	cmpl	$4, (%rbx)
+	jne	.Lacb0
+	cmpb	$43, 64(%rbx)
+	je	.Lacb_add
+	cmpb	$42, 64(%rbx)
+	jne	.Lacb0
+.Lacb_add:
+	movq	48(%rbx), %r12
+	movq	56(%rbx), %rax
+	/* left param ident (kind 2) — caller param in %rdi at runtime */
+	cmpl	$2, (%r12)
+	jne	.Lacb0
+	cmpl	$0, (%rax)
+	je	.Lacb_lit
+	cmpl	$2, (%rax)
+	jne	.Lacb0
+	/* capture free local name */
+	movq	%rax, aot_clos_cap(%rip)
+	/* emit: movq 8(%rdi),%rax; addq %rsi,%rax  — call_clos1 puts env in rdi, arg in rsi */
+	movq	AF(%rip), %rdi
+	leaq	.LAcb_cap(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	movl	$1, %eax
+	popq	%r12
+	popq	%rbx
+	ret
+.Lacb_lit:
+	movq	8(%rax), %rdx
+	movzbl	64(%rbx), %eax
+	cmpb	$42, %al
+	je	.Lacb_mul
+	movq	AF(%rip), %rdi
+	leaq	.LAcb_addi(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	movl	$1, %eax
+	popq	%r12
+	popq	%rbx
+	ret
+.Lacb_mul:
+	movq	AF(%rip), %rdi
+	leaq	.LAcb_muli(%rip), %rsi
+	/* rdx still lit */
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	movl	$1, %eax
+	popq	%r12
+	popq	%rbx
+	ret
+.Lacb0:
+	xorl	%eax, %eax
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	aot_clos_body1, .-aot_clos_body1
+
+/* rdi=body. 2-param (a op b) where op ∈ {+,-,*}. eax=1 */
+	.type	aot_clos_body2, @function
+aot_clos_body2:
+	pushq	%rbx
+	movq	%rdi, %rbx
+	movq	$0, aot_clos_cap(%rip)
+	cmpl	$4, (%rbx)
+	jne	.Lac2_0
+	/* left/right must be idents — call_clos2: rdi=env(unused), rsi=a, rdx=b */
+	movq	48(%rbx), %rax
+	cmpl	$2, (%rax)
+	jne	.Lac2_0
+	movq	56(%rbx), %rax
+	cmpl	$2, (%rax)
+	jne	.Lac2_0
+	movzbl	64(%rbx), %eax
+	cmpb	$42, %al
+	je	.Lac2_mul
+	cmpb	$43, %al
+	je	.Lac2_add
+	cmpb	$45, %al
+	je	.Lac2_sub
+	jmp	.Lac2_0
+.Lac2_mul:
+	movq	AF(%rip), %rdi
+	leaq	.LAcb_mul2(%rip), %rsi
+	jmp	.Lac2_emit
+.Lac2_add:
+	movq	AF(%rip), %rdi
+	leaq	.LAcb_add2(%rip), %rsi
+	jmp	.Lac2_emit
+.Lac2_sub:
+	movq	AF(%rip), %rdi
+	leaq	.LAcb_sub2(%rip), %rsi
+.Lac2_emit:
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	movl	$1, %eax
+	popq	%rbx
+	ret
+.Lac2_0:
+	xorl	%eax, %eax
+	popq	%rbx
+	ret
+	.size	aot_clos_body2, .-aot_clos_body2
+
+.LAcb_addi:
+	.string	"  movq %%rdi, %%rax\n  addq $%lld, %%rax\n"
+.LAcb_muli:
+	.string	"  movq %%rdi, %%rax\n  imulq $%lld, %%rax\n"
+.LAcb_cap:
+	.string	"  movq 8(%%rdi), %%rax\n  addq %%rsi, %%rax\n"
+.LAcb_mul2:
+	.string	"  movq %%rsi, %%rax\n  imulq %%rdx, %%rax\n"
+.LAcb_add2:
+	.string	"  movq %%rsi, %%rax\n  addq %%rdx, %%rax\n"
+.LAcb_sub2:
+	.string	"  movq %%rsi, %%rax\n  subq %%rdx, %%rax\n"
 
 /* F-SUP-02: x := x + imm → addq $imm, slot (Lyn AOT peephole, no foreign IR).
  * eax=1 if emitted. */
@@ -4063,9 +5131,13 @@ aot_stmts:
 	.p2align 4,,10
 	.p2align 3
 .L508:
-	/* F-LANG-09: match int-lit arms */
+	/* F-LANG-09: match int-lit arms · tagged Some/None/Ok/Err */
 	movq	%rbx, %rdi
 	call	aot_try_match_int
+	testl	%eax, %eax
+	jne	.L494
+	movq	%rbx, %rdi
+	call	aot_try_match_tagged
 	testl	%eax, %eax
 	jne	.L494
 	leaq	.LC78(%rip), %rdi
