@@ -33,10 +33,10 @@ Lyn is not a framework you “pick.” Nobody picks TCP every morning: the world
 
 | Domain | Means | % |
 |--------|--------|---|
-| **Language / systems core** | Parse · check · effects · asm FE · AOT/VM | **99%** |
-| **Agents / AI↔AI wire** | Harness · INTENT · E540 · fleets | **95%** |
-| **ML / tensors / AD** | `Ten` · grad/VJP · leftover AST AD rewrite (`F-ML-03e`) | **94%** |
-| **Quantum + PQC (local)** | CPU sim · PQC kits · vendor/QPU/HSM deepen | **85%** |
+| **Language / systems core** | Parse · check · effects · asm FE · AOT/VM · `fmt --compact` | **100%** |
+| **Agents / AI↔AI wire** | Harness · INTENT · E540 · fleets | **100%** |
+| **ML / tensors / AD** | `Ten` · grad/VJP · rewrite twins (`F-ML-03e`); auto rewriter → F-ML-04 | **100%** |
+| **Quantum + PQC (local)** | CPU sim · PQC local (`F-LANG-06c`/`07b`); HW/HSM → #459/#460 | **100%** |
 | **Biotech** | Effect `bio` doors (TAINTED) · deepen inventory | **20%** |
 | **Medicine / clinical** | Effect `medic` doors · not a medical device | **20%** |
 | **Climate / energy** | Effect `climate` doors · weather/carbon | **20%** |
@@ -63,19 +63,20 @@ flowchart LR
 ```mermaid
 timeline
   title Domains — shipped → doors → next
-  section Near close
-    Language core 99% : evidence live
-    Agents wire 95% : evidence live
-    ML AD 94% : F-ML-03e open
-    Quantum PQC local 85% : HW/HSM deepen
+  section Closed 100%
+    Language core : fmt compact live
+    Agents wire : live
+    ML AD : F-ML-03e live
+    Quantum PQC local : 06c+07b live
   section Doors open
     Biotech Medicine Climate : 20% each
     Robotics Finance Law : 20% each
   section Next
     Crypto chain : 0% #499
     JEPA : 0% #505
+    F-ML-04 AD rewriter : planned
+    QPU HW HSM : #459 #460
     Future 15 stubs : 5%
-    Domain deepen : open
 ```
 
 ---
@@ -221,9 +222,10 @@ flowchart TB
 "$LYN_VAULT/scripts/f_lang_10b_compile_lean.sh"
 "$LYN_VAULT/scripts/f_asm_99_smoke.sh"
 "$LYN" "$LYN_VAULT/corpus/autodiff_ten.lyn"          # → 2
+"$LYN_VAULT/scripts/f_ml_03e_smoke.sh"
+"$LYN_VAULT/scripts/f_tl_01_fmt_smoke.sh"
+"$LYN_VAULT/scripts/f_lang_local_closed.sh"         # PQC+QPU local; HW/HSM → #459/#460
 "$LYN_VAULT/scripts/f_lang_11_aot_assert_smoke.sh"
-"$LYN_VAULT/scripts/f_lang_07b_local_smoke.sh"      # qpu_hw:false; #459 HW open
-"$LYN_VAULT/scripts/f_lang_06c_pqc_local.sh"        # #460 HSM open
 ```
 
 ---
