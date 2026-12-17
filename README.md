@@ -29,32 +29,46 @@ Lyn is not a framework you “pick.” Nobody picks TCP every morning: the world
 | **One shared physics** | Same effects / `@fuel` / epistemic law — script → fleets → worlds | **85%** |
 | **Indistinguishable authors** | Human, agent, AGI sign the same object (`lyn_ir` + INTENT) | **90%** |
 
-### Domains (all planned)
+### Domains — pick up work here
 
-| Domain | Means | % |
-|--------|--------|---|
-| **Language / systems core** | Parse · check · effects · asm FE · AOT/VM · `fmt --compact` | **100%** |
-| **Agents / AI↔AI wire** | Harness · INTENT · E540 · fleets | **100%** |
-| **ML / tensors / AD** | `Ten` · grad/VJP · rewrite twins (`F-ML-03e`); auto rewriter → F-ML-04 | **100%** |
-| **Quantum + PQC (local)** | CPU sim · PQC local (`F-LANG-06c`/`07b`); HW/HSM → #459/#460 | **100%** |
-| **Biotech** | Effect `bio` doors (TAINTED) · deepen inventory | **20%** |
-| **Medicine / clinical** | Effect `medic` doors · not a medical device | **20%** |
-| **Climate / energy** | Effect `climate` doors · weather/carbon | **20%** |
-| **Robotics / control** | Effect `robotics` doors · ROS2/sim/e-stop | **20%** |
-| **Finance** | Effect `finance` doors · paper-first | **20%** |
-| **Law / regtech** | Effect `law` doors · not legal advice | **20%** |
-| **Crypto / smart contracts / chain** | First-class Lyn domain | **0%** · [#499](https://github.com/tobbikz/Lyn/issues/499) |
-| **JEPA / world-models** | Latent predict under Lyn law | **0%** · [#505](https://github.com/tobbikz/Lyn/issues/505) |
-| **Future stubs** (15) | Space · edu · manuf · logistics · materials · ag · mobility · semi · cyber-def · identity · ocean · sim · media · a11y · science-ops | **5%** |
+**%** = depth toward a usable vertical (not “language core done”). A **door** (TAINTED kit + security note) ≈ **20%**; deepen is corpus, APIs, and real workloads. Anyone (or you) can own a row.
+
+#### Supported (core closed — ship / dogfood)
+
+| Domain | What works today | Still open (optional deepen) |
+|--------|------------------|------------------------------|
+| **Language / systems** | Parse · check · effects · asm FE · eval · VM · AOT/native · `fmt --compact` | **F-AOT-100** closed (lang+libc+wire bar) · F-SUP loops/rec/par — see Performance |
+| **Agents / AI↔AI wire** | Harness · INTENT · E540 · fleets | More fleet recipes / peer kits |
+| **ML / tensors / AD** | `Ten` · grad/VJP · rewrite twins (`F-ML-03e`) | Auto rewriter **F-ML-04** |
+| **Quantum + PQC (local)** | CPU sim · PQC local (`F-LANG-06c`/`07b`) | QPU HW / HSM → [#459](https://github.com/tobbikz/Lyn/issues/459)/[#460](https://github.com/tobbikz/Lyn/issues/460) |
+
+#### Doors open (supported as effect kits — need domain owners)
+
+| Domain | Door (TAINTED) | What's left to develop |
+|--------|----------------|------------------------|
+| **Biotech** | effect `bio` | Inventory → real pipelines · deepen past 20% |
+| **Medicine / clinical** | effect `medic` | Clinical workflows · **not** a medical device |
+| **Climate / energy** | effect `climate` | Weather/carbon models · data kits |
+| **Robotics / control** | effect `robotics` | ROS2/sim/e-stop · control loops |
+| **Finance** | effect `finance` | Paper-first ledgers · market adapters |
+| **Law / regtech** | effect `law` | Filing/check helpers · **not** legal advice |
+
+#### Planned (not started — issues ready)
+
+| Domain | Status | Track |
+|--------|--------|-------|
+| **Crypto / smart contracts / chain** | **0%** | [#499](https://github.com/tobbikz/Lyn/issues/499) |
+| **JEPA / world-models** | **0%** | [#505](https://github.com/tobbikz/Lyn/issues/505) |
+| **Future stubs** (15) | **~5%** stubs | space · edu · manuf · logistics · materials · ag · mobility · semi · cyber-def · identity · ocean · sim · media · a11y · science-ops |
 
 ```mermaid
 flowchart LR
   Intent[INTENT / human / agent] --> Src[".lyn + lyn_ir"]
   Src --> Check[check · effects · E###]
   Check --> Run{lower}
-  Run --> Eval[eval]
+  Run --> Eval["eval = tree-walk"]
   Run --> VM[VM LYNBC002]
-  Run --> AOT[AOT / native]
+  Run --> AOT[AOT / native / pack kernels]
   Run --> Hosts[web · tui · kits]
   Check -.-> Diagnose[diagnose · hot-patch]
   Diagnose -.-> Src
@@ -62,20 +76,19 @@ flowchart LR
 
 ```mermaid
 timeline
-  title Domains — shipped → doors → next
-  section Closed 100%
-    Language core : fmt compact live
+  title Domains — supported → doors → planned
+  section Supported
+    Language core : live
     Agents wire : live
     ML AD : F-ML-03e live
     Quantum PQC local : 06c+07b live
-  section Doors open
+  section Doors — need owners
     Biotech Medicine Climate : 20% each
     Robotics Finance Law : 20% each
-  section Next
+  section Planned
     Crypto chain : 0% #499
     JEPA : 0% #505
-    F-ML-04 AD rewriter : planned
-    QPU HW HSM : #459 #460
+    F-ML-04 · QPU HW/HSM : open
     Future 15 stubs : 5%
 ```
 
@@ -232,34 +245,67 @@ flowchart TB
 
 ## Performance
 
-Same Top-10 algorithms in **Lyn · C++ (`-O3`) · Rust (`opt-level=3`)** — wall (median of 3). Suite: [#508](https://github.com/tobbikz/Lyn/issues/508) · `f_speed_algo10_bench.sh`.
+Three speeds — do not mix the claims:
 
-**Fair three-way:** Lyn = freestanding pack asm (`algo10_x86_64.S`, nostdlib) — same bar as F-SPEED kernels; C++ = `g++ -O3`; Rust = `rustc -C opt-level=3`. Same N/algos. No C stand-in.
+| Path | What it is | Role | vs C++/Rust |
+|------|------------|------|-------------|
+| **Pack kernels** | Freestanding asm (`algo10_x86_64.S`) · F-SPEED / #508 | Hand hot loops | **Beats both** on Top-10 (below) |
+| **`.lyn` → AOT** | `lyn --aot file.lyn` lowers to native · F-SUP-02/03 | **Language** hot path | **Beats both** on supported loops (sum/saxpy/hash/while) |
+| **`.lyn` tree-walk (eval)** | `lyn file.lyn` walks the AST node-by-node | Correctness · full language · kits | **~100×+ slower** than C on tight loops (measured) — reference interpreter, not the race |
 
-**Δ%** = `(1 − lyn/other) × 100`. Positive = Lyn faster; negative = improve.
+**Tree-walk** = eval visits each AST node in software. Measured (N=5 000 increment loop): eval ≈ **139×** C `-O3`; same program via **`--aot`** is in the C/Rust band and **wins** on F-SUP gates. So we do **not** try to make the interpreter beat `-O3` — we **lower** `.lyn` (widen AOT / fewer E400 fallbacks). That is how the *language* wins.
+
+### Hot-path Top-10 (pack asm · fair three-way)
+
+Same algorithms in **Lyn pack asm · C++ (`-O3`) · Rust (`opt-level=3`)** — wall (median of 7, `taskset -c 0`). Suite: [#508](https://github.com/tobbikz/Lyn/issues/508) · `f_speed_algo10_bench.sh`. Same N/algos. No C stand-in. Sieve = 5× reps.
+
+**Δ%** = `(1 − lyn/other) × 100`. Positive = Lyn faster.
 
 | KPI | Lyn | C++ | Rust | vs C++ | vs Rust | Verdict |
 |-----|-----|-----|------|--------|---------|---------|
 | **Compile loop** wall | ~21 ms | ~28 ms *(gcc)* | ~48 ms | **+25%** | **+56%** | win |
 | **Compile loop** RSS | ~22 MB | ~38 MB | ~183 MB | **+42%** | **+88%** | win |
-| **Ops binary size** | ~10 KB | ~857 KB | ~437 KB | **+99%** | **+98%** | win |
+| **Ops binary size** | ~13 KB | ~27 KB | ~479 KB | **+52%** | **+97%** | win |
 | **Hot kernels** | ratio &lt; 1.0 | baseline | baseline | **win** | **win** | win |
-| **1 · Sort** | ~2.39 ms | ~1.63 ms | ~0.45 ms | **−45%** | **−437%** | improve |
-| **2 · Binary search** | ~15.0 ms | ~13.9 ms | ~3.28 ms | **−8%** | **−343%** | improve |
-| **3 · Hash map** | ~0.46 ms | ~1.95 ms | ~2.83 ms | **+76%** | **+84%** | win |
-| **4 · BFS** | ~0.021 ms | ~0.030 ms | ~0.037 ms | **+30%** | **+43%** | win |
-| **5 · DFS** | ~0.007 ms | ~0.048 ms | ~0.110 ms | **+86%** | **+94%** | win |
-| **6 · Matmul** | ~1.22 ms | ~0.26 ms | ~0.29 ms | **−361%** | **−322%** | improve |
-| **7 · Sieve** | ~0.11 ms | ~0.10 ms | ~0.12 ms | **−5%** | **+15%** | mixed |
-| **8 · String search** | ~11.8 ms | ~36.8 ms | ~4.21 ms | **+68%** | **−160%** | mixed |
-| **9 · CRC32** | ~7.44 ms | ~7.12 ms | ~3.79 ms | **−5%** | **−96%** | improve |
-| **10 · SAXPY** | ~0.13 ms | ~0.09 ms | ~0.14 ms | **−50%** | **+9%** | mixed |
+| **1 · Sort** | ~0.30 ms | ~1.76 ms | ~0.65 ms | **+83%** | **+53%** | win |
+| **2 · Binary search** | ~3.85 ms | ~15.7 ms | ~5.11 ms | **+76%** | **+25%** | win |
+| **3 · Hash map** | ~0.36 ms | ~2.65 ms | ~2.20 ms | **+87%** | **+84%** | win |
+| **4 · BFS** | ~0.024 ms | ~0.033 ms | ~0.049 ms | **+28%** | **+51%** | win |
+| **5 · DFS** | ~0.008 ms | ~0.047 ms | ~0.130 ms | **+83%** | **+94%** | win |
+| **6 · Matmul** | ~0.21 ms | ~0.42 ms | ~0.42 ms | **+50%** | **+50%** | win |
+| **7 · Sieve** ×5 | ~0.22 ms | ~0.63 ms | ~1.38 ms | **+65%** | **+84%** | win |
+| **8 · String search** | ~2.13 ms | ~41.4 ms | ~4.68 ms | **+95%** | **+54%** | win |
+| **9 · CRC32** | ~0.086 ms | ~7.73 ms | ~4.10 ms | **+99%** | **+98%** | win |
+| **10 · SAXPY** | ~0.040 ms | ~0.062 ms | ~0.062 ms | **+36%** | **+36%** | win |
 
-**Wins:** compile · size · kernels · hashmap · BFS · DFS · strsearch vs C++ · SAXPY vs Rust.  
-**Improve next:** **sort**, **bsearch**, **matmul**, **CRC vs Rust**, strsearch vs Rust, SAXPY vs C++ (#508 tighten).
+**All Top-10 win** vs C++ and Rust (strict `lyn < other`, median-of-7; 16/16 gate loops). This table is **pack asm**, not tree-walk eval.
+
+### `.lyn` → AOT (language path · F-SUP)
+
+Same idea as Top-10, but the **source is `.lyn`** lowered with `lyn --aot` (not tree-walk). Gate: each algo Lyn/C and Lyn/Rust **&lt; 1.0**.
+
+| Algo | vs C++ | vs Rust | Suite |
+|------|--------|---------|-------|
+| hot-while | **~+58%** | **~+59%** | F-SUP-02 |
+| sum / saxpy / hash / while | **all win** (hash ~+2%, while ~+60%) | **all win** | F-SUP-03 |
+
+### Recursion + parallelism (AOT)
+
+Honest baselines: recursion vs `gcc -O3 -fno-optimize-sibling-calls` (stock `-O3` turns `down` into `xor;ret` and `fact` into a loop). Parallel list sum vs serial C and OpenMP 2-thread (anti-DCE).
+
+| Workload | Result | Notes |
+|----------|--------|-------|
+| Tail-rec `down(100)` | **win ~3×** vs C no-sib | Dynamic frames + self-TCO (`jmp`) |
+| `fact(12)` (non-tail) | **win** vs C no-sib | Param in `%rbx`, `lea -1`, `imul %rbx`, `jcc` on flags |
+| `par_sum` on int lists | **win** vs serial C **and** OpenMP×2 | `aot_rt.S` main+1 pthread, 4× unroll, `-pthread` |
+| Pack Top-10 + F-SUP-02/03 | **all win** | unchanged |
+
+Stock `gcc -O3` without `-fno-optimize-sibling-calls` is **not** the recursion bar — it deletes the work. Tree-walk eval is still the slow path; these wins are **`.lyn` → AOT**.
 
 ```bash
 "$LYN_VAULT/scripts/f_speed_algo10_bench.sh"
+"$LYN_VAULT/scripts/f_sup_02_bench.sh"
+"$LYN_VAULT/scripts/f_sup_03_multi_algo.sh"
 "$LYN_VAULT/scripts/f_lang_10_compile_lean.sh"
 "$LYN_VAULT/scripts/f_speed_product_bench.sh"
 "$LYN_VAULT/scripts/f_super_mem_bench.sh"
