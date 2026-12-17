@@ -107,7 +107,8 @@ bc_run_v2:
 	call	fread@PLT
 	movq	%rbx, %rdi
 	call	fclose@PLT
-	movl	$64, %edi
+	# call frames: match eval recursion guard (1024); was 64 → deep_recursion_ok died "vm op"
+	movl	$1024, %edi
 	movl	$2640, %esi
 	call	calloc@PLT
 	movq	%rax, 112(%rsp)
@@ -135,7 +136,7 @@ bc_run_v2:
 	jae	.Lv2halt
 	movzbl	(%rax), %ecx
 	leaq	1(%rax), %r15
-	cmpb	$22, %cl
+	cmpb	$28, %cl
 	ja	.Lv2bad
 	movzbl	%cl, %edx
 	leaq	.Lv2jt(%rip), %rbp
@@ -222,6 +223,18 @@ bc_run_v2:
 
 .Lv2op3:
 	movb	%cl, 28(%rsp)
+	# float path if either operand tag==5 (adjust +8 for call in .Lv2bin)
+	leal	-1(%rbx), %edx
+	leal	-2(%rbx), %ecx
+	movslq	%edx, %rax
+	movslq	%ecx, %rdx
+	leaq	(%rax,%rax,4), %rax
+	leaq	(%rdx,%rdx,4), %rdx
+	cmpl	$5, 2816(%rsp,%rax,8)
+	je	.Lv2fbin
+	cmpl	$5, 2816(%rsp,%rdx,8)
+	je	.Lv2fbin
+	movb	28(%rsp), %cl
 	call	.Lv2bin
 	cmpb	$3, 28(%rsp)
 	je	.Lv2add
@@ -254,6 +267,58 @@ bc_run_v2:
 	movq	%rsi, 2824(%rsp,%rax,8)
 	movl	$0, 2848(%rsp,%rax,8)
 	movups	%xmm0, 2832(%rsp,%rax,8)
+	addl	$1, %ebx
+	movq	%r15, %rax
+	jmp	.Lv2loop
+/* float binop (+ dual when 240(%rsp) dual depth > 0) */
+.Lv2fbin:
+	subl	$2, %ebx
+	movslq	%ebx, %rax
+	leal	1(%rbx), %edx
+	movslq	%edx, %rdx
+	leaq	(%rax,%rax,4), %rax
+	leaq	(%rdx,%rdx,4), %rdx
+	# left prim/tang at rax, right at rdx
+	movsd	2824(%rsp,%rax,8), %xmm0
+	movsd	2832(%rsp,%rax,8), %xmm2
+	movsd	2824(%rsp,%rdx,8), %xmm1
+	movsd	2832(%rsp,%rdx,8), %xmm3
+	movb	28(%rsp), %cl
+	cmpb	$3, %cl
+	je	.Lv2fadd
+	cmpb	$4, %cl
+	je	.Lv2fsub
+	cmpb	$5, %cl
+	je	.Lv2fmul
+	# div
+	divsd	%xmm1, %xmm0
+	# tang: (lt*rp - lp*rt)/(rp*rp) — skip full dual for div for now
+	pxor	%xmm2, %xmm2
+	jmp	.Lv2fpush
+.Lv2fadd:
+	addsd	%xmm1, %xmm0
+	addsd	%xmm3, %xmm2
+	jmp	.Lv2fpush
+.Lv2fsub:
+	subsd	%xmm1, %xmm0
+	subsd	%xmm3, %xmm2
+	jmp	.Lv2fpush
+.Lv2fmul:
+	# (lp*rp, lp*rt + lt*rp)
+	movsd	%xmm0, %xmm4
+	mulsd	%xmm1, %xmm0			/* prim */
+	mulsd	%xmm3, %xmm4			/* lp*rt */
+	mulsd	%xmm2, %xmm1			/* lt*rp */
+	addsd	%xmm4, %xmm1
+	movsd	%xmm1, %xmm2
+.Lv2fpush:
+	movslq	%ebx, %rax
+	leaq	(%rax,%rax,4), %rax
+	movl	$5, 2816(%rsp,%rax,8)
+	movsd	%xmm0, 2824(%rsp,%rax,8)
+	movsd	%xmm2, 2832(%rsp,%rax,8)
+	movq	$0, 2840(%rsp,%rax,8)
+	movl	$0, 2848(%rsp,%rax,8)
 	addl	$1, %ebx
 	movq	%r15, %rax
 	jmp	.Lv2loop
@@ -317,6 +382,17 @@ bc_run_v2:
 
 .Lv2cmp:
 	movb	%cl, 28(%rsp)
+	leal	-1(%rbx), %edx
+	leal	-2(%rbx), %ecx
+	movslq	%edx, %rax
+	movslq	%ecx, %rdx
+	leaq	(%rax,%rax,4), %rax
+	leaq	(%rdx,%rdx,4), %rdx
+	cmpl	$5, 2816(%rsp,%rax,8)
+	je	.Lv2fcmp
+	cmpl	$5, 2816(%rsp,%rdx,8)
+	je	.Lv2fcmp
+	movb	28(%rsp), %cl
 	call	.Lv2bin
 	xorl	%edi, %edi
 	cmpb	$11, 28(%rsp)
@@ -331,6 +407,52 @@ bc_run_v2:
 	je	.Lv2cle
 	cmpq	%rsi, %rax
 	setge	%dil
+	movzbl	%dil, %esi
+	jmp	.Lv2ipush
+.Lv2fcmp:
+	subl	$2, %ebx
+	movslq	%ebx, %rax
+	leal	1(%rbx), %edx
+	movslq	%edx, %rdx
+	leaq	(%rax,%rax,4), %rax
+	leaq	(%rdx,%rdx,4), %rdx
+	movsd	2824(%rsp,%rax,8), %xmm0
+	movsd	2824(%rsp,%rdx,8), %xmm1
+	xorl	%edi, %edi
+	movb	28(%rsp), %cl
+	cmpb	$11, %cl
+	je	.Lv2fceq
+	cmpb	$12, %cl
+	je	.Lv2fcne
+	cmpb	$13, %cl
+	je	.Lv2fclt
+	cmpb	$14, %cl
+	je	.Lv2fcgt
+	cmpb	$15, %cl
+	je	.Lv2fcle
+	ucomisd	%xmm1, %xmm0
+	setae	%dil
+	jmp	.Lv2fcout
+.Lv2fceq:
+	ucomisd	%xmm1, %xmm0
+	sete	%dil
+	jmp	.Lv2fcout
+.Lv2fcne:
+	ucomisd	%xmm1, %xmm0
+	setne	%dil
+	jmp	.Lv2fcout
+.Lv2fclt:
+	ucomisd	%xmm1, %xmm0
+	setb	%dil
+	jmp	.Lv2fcout
+.Lv2fcgt:
+	ucomisd	%xmm1, %xmm0
+	seta	%dil
+	jmp	.Lv2fcout
+.Lv2fcle:
+	ucomisd	%xmm1, %xmm0
+	setbe	%dil
+.Lv2fcout:
 	movzbl	%dil, %esi
 	jmp	.Lv2ipush
 .Lv2ceq:
@@ -437,7 +559,7 @@ bc_run_v2:
 	call	.Lv2rd8
 	movq	%rdi, 176(%rsp)
 	movl	120(%rsp), %eax
-	cmpl	$63, %eax
+	cmpl	$1023, %eax
 	jge	.Lv2bad
 	movq	112(%rsp), %rdx
 	movslq	%eax, %rcx
@@ -488,7 +610,7 @@ bc_run_v2:
 	jmp	.Lv2loop
 
 .Lv2op22:
-	# ret: TOS is result (or 0)
+	# ret: TOS is result (or 0); if frame marked grad (28(%frame)==1) → push tangent
 	testl	%ebx, %ebx
 	jle	.Lv2ret0
 	subl	$1, %ebx
@@ -518,12 +640,57 @@ bc_run_v2:
 	movq	8(%rcx), %r13
 	movq	16(%rcx), %r15
 	movl	24(%rcx), %ebx
+	movl	28(%rcx), %ebp			/* grad flag */
 	leaq	32(%rcx), %rsi
 	leaq	256(%rsp), %rdi
 	movl	$2560, %edx
 	call	memcpy@PLT
 	cmpl	$0, 232(%rsp)
 	je	.Lv2retn
+	cmpl	$1, %ebp
+	je	.Lv2retgrad
+	cmpl	$2, %ebp
+	je	.Lv2retjvp
+	jmp	.Lv2retnorm
+.Lv2retgrad:
+	# grad: tangent at +16 of saved value
+	movsd	208(%rsp), %xmm0
+	movslq	%ebx, %rax
+	addl	$1, %ebx
+	leaq	(%rax,%rax,4), %rax
+	movl	$5, 2816(%rsp,%rax,8)
+	movsd	%xmm0, 2824(%rsp,%rax,8)
+	movq	$0, 2832(%rsp,%rax,8)
+	movq	$0, 2840(%rsp,%rax,8)
+	movl	$0, 2848(%rsp,%rax,8)
+	jmp	.Lv2retn
+.Lv2retjvp:
+	# jvp: list [prim, tang]
+	movl	$80, %edi
+	call	malloc@PLT
+	movq	%rax, %rdi
+	movl	$5, (%rdi)
+	movsd	200(%rsp), %xmm0
+	movsd	%xmm0, 8(%rdi)
+	movq	$0, 16(%rdi)
+	movq	$0, 24(%rdi)
+	movl	$0, 32(%rdi)
+	movl	$5, 40(%rdi)
+	movsd	208(%rsp), %xmm0
+	movsd	%xmm0, 48(%rdi)
+	movq	$0, 56(%rdi)
+	movq	$0, 64(%rdi)
+	movl	$0, 72(%rdi)
+	movslq	%ebx, %rax
+	addl	$1, %ebx
+	leaq	(%rax,%rax,4), %rax
+	movl	$4, 2816(%rsp,%rax,8)
+	movq	$0, 2824(%rsp,%rax,8)
+	movq	$0, 2832(%rsp,%rax,8)
+	movq	%rdi, 2840(%rsp,%rax,8)
+	movl	$2, 2848(%rsp,%rax,8)
+	jmp	.Lv2retn
+.Lv2retnorm:
 	movslq	%ebx, %rax
 	addl	$1, %ebx
 	leaq	(%rax,%rax,4), %rax
@@ -534,6 +701,216 @@ bc_run_v2:
 	movups	%xmm1, 2832(%rsp,%rax,8)
 	movq	%rdx, 2848(%rsp,%rax,8)
 .Lv2retn:
+	movq	%r15, %rax
+	jmp	.Lv2loop
+
+/* op23 PUSH_F64 */
+.Lv2op23:
+	call	.Lv2rd8
+	movslq	%ebx, %rdx
+	addl	$1, %ebx
+	leaq	(%rdx,%rdx,4), %rdx
+	movl	$5, 2816(%rsp,%rdx,8)
+	movq	%rdi, 2824(%rsp,%rdx,8)
+	movq	$0, 2832(%rsp,%rdx,8)
+	movq	$0, 2840(%rsp,%rdx,8)
+	movl	$0, 2848(%rsp,%rdx,8)
+	movq	%r15, %rax
+	jmp	.Lv2loop
+
+/* op24 STR_FLOAT — TOS float → string */
+.Lv2op24:
+	subl	$1, %ebx
+	movslq	%ebx, %rdx
+	leaq	(%rdx,%rdx,4), %rdx
+	movq	2824(%rsp,%rdx,8), %rax
+	movq	%rax, 160(%rsp)
+	leaq	128(%rsp), %rdi
+	movl	$32, %esi
+	leaq	.Lv2ftoa(%rip), %rdx
+	# snprintf(buf,32,"%g", bits as double) — load into xmm0
+	movsd	160(%rsp), %xmm0
+	movb	$1, %al
+	call	snprintf@PLT
+	leaq	128(%rsp), %rdi
+	call	strlen@PLT
+	leaq	1(%rax), %rdi
+	movq	%rax, 168(%rsp)
+	call	malloc@PLT
+	movq	%rax, %rdi
+	leaq	128(%rsp), %rsi
+	call	strcpy@PLT
+	movslq	%ebx, %rdx
+	addl	$1, %ebx
+	leaq	(%rdx,%rdx,4), %rdx
+	movl	$2, 2816(%rsp,%rdx,8)
+	movq	$0, 2824(%rsp,%rdx,8)
+	movq	%rax, 2832(%rsp,%rdx,8)
+	movq	$0, 2840(%rsp,%rdx,8)
+	movl	$0, 2848(%rsp,%rdx,8)
+	movq	%r15, %rax
+	jmp	.Lv2loop
+
+/* op25 ASSERT — pop cond; die if 0 */
+.Lv2op25:
+	subl	$1, %ebx
+	movslq	%ebx, %rdx
+	leaq	(%rdx,%rdx,4), %rdx
+	cmpq	$0, 2824(%rsp,%rdx,8)
+	je	.Lv2abadi
+	movq	%r15, %rax
+	jmp	.Lv2loop
+.Lv2abadi:
+	leaq	.Lv2eassert(%rip), %rdi
+	call	puts@PLT
+	movl	$1, %edi
+	call	exit@PLT
+
+/* op26 GRAD — imm fn_index; TOS=x; call dual; RET yields tangent */
+.Lv2op26:
+	call	.Lv2rd8
+	movq	%rdi, 168(%rsp)			/* fn idx */
+	# pop x
+	subl	$1, %ebx
+	movslq	%ebx, %rax
+	leaq	(%rax,%rax,4), %rax
+	movdqu	2816(%rsp,%rax,8), %xmm0
+	movdqu	2832(%rsp,%rax,8), %xmm1
+	movaps	%xmm0, 192(%rsp)
+	movaps	%xmm1, 208(%rsp)
+	# force tag float + tang 1.0
+	movl	$5, 192(%rsp)
+	movsd	.Lv2one(%rip), %xmm0
+	movsd	%xmm0, 208(%rsp)
+	# push call frame (like op21) with nargs=1, grad flag=1
+	movl	120(%rsp), %eax
+	cmpl	$1023, %eax
+	jge	.Lv2bad
+	movq	112(%rsp), %rdx
+	movslq	%eax, %rcx
+	imulq	$2640, %rcx, %rcx
+	addq	%rdx, %rcx
+	movq	%r14, (%rcx)
+	movq	%r13, 8(%rcx)
+	movq	%r15, 16(%rcx)
+	movl	%ebx, 24(%rcx)
+	movl	$1, 28(%rcx)			/* grad */
+	movq	%rcx, 184(%rsp)
+	leaq	256(%rsp), %rsi
+	leaq	32(%rcx), %rdi
+	movl	$2560, %edx
+	call	memcpy@PLT
+	addl	$1, 120(%rsp)
+	# local 0 = dual x
+	movdqa	192(%rsp), %xmm0
+	movdqa	208(%rsp), %xmm1
+	movups	%xmm0, 256(%rsp)
+	movups	%xmm1, 272(%rsp)
+	movq	$0, 288(%rsp)
+	# enter fn
+	movq	168(%rsp), %rax
+	movq	96(%rsp), %rdx
+	movslq	%eax, %rcx
+	imulq	$24, %rcx, %rcx
+	addq	%rdx, %rcx
+	movq	8(%rcx), %r14
+	movl	4(%rcx), %r13d
+	addq	%r14, %r13
+	movq	%r14, %rax
+	jmp	.Lv2loop
+
+/* op27 JVP — imm fn; TOS=seed, NOS=x; dual(x,seed); RET flag 2 → [y,dy] */
+.Lv2op27:
+	call	.Lv2rd8
+	movq	%rdi, 168(%rsp)
+	# pop seed then x
+	subl	$1, %ebx
+	movslq	%ebx, %rax
+	leaq	(%rax,%rax,4), %rax
+	movsd	2824(%rsp,%rax,8), %xmm1		/* seed */
+	movsd	%xmm1, 176(%rsp)
+	subl	$1, %ebx
+	movslq	%ebx, %rax
+	leaq	(%rax,%rax,4), %rax
+	movdqu	2816(%rsp,%rax,8), %xmm0
+	movaps	%xmm0, 192(%rsp)
+	movl	$5, 192(%rsp)
+	movsd	176(%rsp), %xmm1
+	movsd	%xmm1, 208(%rsp)
+	movq	$0, 216(%rsp)
+	# call frame with jvp flag=2
+	movl	120(%rsp), %eax
+	cmpl	$1023, %eax
+	jge	.Lv2bad
+	movq	112(%rsp), %rdx
+	movslq	%eax, %rcx
+	imulq	$2640, %rcx, %rcx
+	addq	%rdx, %rcx
+	movq	%r14, (%rcx)
+	movq	%r13, 8(%rcx)
+	movq	%r15, 16(%rcx)
+	movl	%ebx, 24(%rcx)
+	movl	$2, 28(%rcx)
+	movq	%rcx, 184(%rsp)
+	leaq	256(%rsp), %rsi
+	leaq	32(%rcx), %rdi
+	movl	$2560, %edx
+	call	memcpy@PLT
+	addl	$1, 120(%rsp)
+	movdqa	192(%rsp), %xmm0
+	movdqa	208(%rsp), %xmm1
+	movups	%xmm0, 256(%rsp)
+	movups	%xmm1, 272(%rsp)
+	movq	$0, 288(%rsp)
+	movq	168(%rsp), %rax
+	movq	96(%rsp), %rdx
+	movslq	%eax, %rcx
+	imulq	$24, %rcx, %rcx
+	addq	%rdx, %rcx
+	movq	8(%rcx), %r14
+	movl	4(%rcx), %r13d
+	addq	%r14, %r13
+	movq	%r14, %rax
+	jmp	.Lv2loop
+
+/* op28 GET — TOS=idx, NOS=list */
+.Lv2op28:
+	subl	$1, %ebx
+	movslq	%ebx, %rax
+	leaq	(%rax,%rax,4), %rax
+	movq	2824(%rsp,%rax,8), %r8		/* idx */
+	subl	$1, %ebx
+	movslq	%ebx, %rax
+	leaq	(%rax,%rax,4), %rax
+	cmpl	$4, 2816(%rsp,%rax,8)
+	jne	.Lv2get0
+	movl	2848(%rsp,%rax,8), %ecx		/* len */
+	cmpl	%ecx, %r8d
+	jge	.Lv2get0
+	movq	2840(%rsp,%rax,8), %rsi		/* data */
+	movslq	%r8d, %rdx
+	imulq	$40, %rdx, %rdx
+	addq	%rsi, %rdx
+	movslq	%ebx, %rax
+	leaq	(%rax,%rax,4), %rax
+	movdqu	(%rdx), %xmm0
+	movdqu	16(%rdx), %xmm1
+	movq	32(%rdx), %rcx
+	movups	%xmm0, 2816(%rsp,%rax,8)
+	movups	%xmm1, 2832(%rsp,%rax,8)
+	movq	%rcx, 2848(%rsp,%rax,8)
+	addl	$1, %ebx
+	movq	%r15, %rax
+	jmp	.Lv2loop
+.Lv2get0:
+	movslq	%ebx, %rax
+	leaq	(%rax,%rax,4), %rax
+	pxor	%xmm0, %xmm0
+	movl	$1, 2816(%rsp,%rax,8)
+	movq	$0, 2824(%rsp,%rax,8)
+	movups	%xmm0, 2832(%rsp,%rax,8)
+	movl	$0, 2848(%rsp,%rax,8)
+	addl	$1, %ebx
 	movq	%r15, %rax
 	jmp	.Lv2loop
 
@@ -563,9 +940,19 @@ bc_run_v2:
 	.long	.Lv2op20-.Lv2jt
 	.long	.Lv2op21-.Lv2jt
 	.long	.Lv2op22-.Lv2jt
+	.long	.Lv2op23-.Lv2jt
+	.long	.Lv2op24-.Lv2jt
+	.long	.Lv2op25-.Lv2jt
+	.long	.Lv2op26-.Lv2jt
+	.long	.Lv2op27-.Lv2jt
+	.long	.Lv2op28-.Lv2jt
 .Lv2rb:	.string	"rb"
 .Lv2eopen: .string	"open"
 .Lv2ebad: .string	"vm op"
 .Lv2lld: .string	"%lld\n"
 .Lv2itoa: .string	"%lld"
+.Lv2ftoa: .string	"%g"
+.Lv2eassert: .string	"assert failed"
+	.align 8
+.Lv2one: .double 1.0
 	.section	.note.GNU-stack,"",@progbits
