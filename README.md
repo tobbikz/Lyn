@@ -14,10 +14,10 @@ f/main()>U/io{print(greet("lyn"))}
 
 | Tree | Owns |
 |------|------|
-| **`~/Projects/lyn`** (this repo) | Toolchain: `src/**/*.S`, `scripts/`, `pack/`, `std/`, `examples/` |
-| **`~/Projects/Lyn-vault`** | **Docs · corpus · examples · scripts · pack** (Obsidian SSOT) |
+| **`~/Projects/lyn`** (this repo) | Toolchain only: `src/**/*.S`, `scripts/`, `std/`, `examples/` |
+| **`~/Projects/Lyn-vault`** | **Docs · corpus · pack · examples · scripts** (Obsidian SSOT) |
 
-**Removed from this repo (do not revive):** `corpus/` · `docs/` · `crates/` — migrated to the vault. Tombstones: [`Lyn-vault/crates/`](../Lyn-vault/crates/).
+**Removed from this repo (do not revive):** `corpus/` · `docs/` · `crates/` · `pack/` — live in the vault. Tombstones: [`Lyn-vault/crates/`](../Lyn-vault/crates/).
 
 ```bash
 export LYN_VAULT="${LYN_VAULT:-$HOME/Projects/Lyn-vault}"
