@@ -206,7 +206,11 @@ int lyn_gui_window_open(const char *title, int w, int h) {
   GtkWidget *win = gtk_window_new();
   gtk_window_set_title(GTK_WINDOW(win), title ? title : "Lyn");
   gtk_window_set_default_size(GTK_WINDOW(win), w > 0 ? w : 1100, h > 0 ? h : 720);
-  GtkWidget *root = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+  GtkWidget *root = gtk_box_new(GTK_ORIENTATION_VERTICAL, 12);
+  gtk_widget_set_margin_start(root, 22);
+  gtk_widget_set_margin_end(root, 22);
+  gtk_widget_set_margin_top(root, 18);
+  gtk_widget_set_margin_bottom(root, 16);
   gtk_window_set_child(GTK_WINDOW(win), root);
   g_signal_connect(win, "destroy", G_CALLBACK(on_destroy), NULL);
   gtk_widget_set_visible(win, TRUE);
@@ -244,13 +248,13 @@ int lyn_gui_box(int parent, int vertical) {
   GtkWidget *p = parent_box(parent);
   if (!p) return 0;
   GtkWidget *box = gtk_box_new(
-      vertical ? GTK_ORIENTATION_VERTICAL : GTK_ORIENTATION_HORIZONTAL, 6);
+      vertical ? GTK_ORIENTATION_VERTICAL : GTK_ORIENTATION_HORIZONTAL, 10);
   gtk_widget_set_hexpand(box, TRUE);
   gtk_widget_set_vexpand(box, TRUE);
-  gtk_widget_set_margin_start(box, 4);
-  gtk_widget_set_margin_end(box, 4);
-  gtk_widget_set_margin_top(box, 2);
-  gtk_widget_set_margin_bottom(box, 2);
+  gtk_widget_set_margin_start(box, 6);
+  gtk_widget_set_margin_end(box, 6);
+  gtk_widget_set_margin_top(box, 4);
+  gtk_widget_set_margin_bottom(box, 4);
   gtk_box_append(GTK_BOX(p), box);
   return alloc_slot(W_BOX, box);
 }
