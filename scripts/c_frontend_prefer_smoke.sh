@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # F-ASM-18/23 — C+asm frontend gate. Rust was removed in F-ASM-99, so there is
 # no LYN_FORCE_RUST and no fallback: the C frontend IS the frontend.
-#   1) every file in pack/c_capable_corpus.txt prints its gold first line
+#   1) every file in $LYN_VAULT/pack/c_capable_corpus.txt prints its gold first line
 #   2) boundary: corpus/label.lyn (label_* builtins) is NOT C-capable yet → rc≠0
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+VAULT="${LYN_VAULT:-$HOME/Projects/Lyn-vault}"
 cd "$ROOT"
 LYN="${LYN:-$(./scripts/resolve_lyn.sh)}"
 export LYN_ROOT="$ROOT"
@@ -31,7 +32,7 @@ while IFS= read -r f; do
   got="$("$LYN" "$f" 2>/dev/null | head -1)"
   [[ "$got" == "$want" ]] || { echo "E: $f got '$got' want '$want'" >&2; exit 1; }
   n=$((n+1))
-done < pack/c_capable_corpus.txt
+done < "$VAULT/pack/c_capable_corpus.txt"
 [[ "$n" -ge 8 ]] || { echo "E: only $n corpus files checked" >&2; exit 1; }
 
 # Boundary gate: label.lyn needs label_* builtins the C frontend lacks (F-ASM-25).
