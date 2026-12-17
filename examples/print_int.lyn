@@ -1,2 +1,0 @@
-m print_int
-f main()>U/io{print(str_int(42))}
