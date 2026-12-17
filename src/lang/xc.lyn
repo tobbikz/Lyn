@@ -1,33 +1,9 @@
 m/xc
 
-/// F-XC — foreign doors + cognitive-ops lite (all foreign TAINTED).
+/// F-XC — cognitive-ops lite (foreign language doors removed; Lyn-jealous).
 
 .f/available() > B {
   true
-}
-
-.f/py_door(expr: S) > S / io {
-  py_call("builtins", "eval", str_concat("[\"", str_concat(expr, "\"]")))
-}
-
-.f/sh_door(cmd: S) > S / io {
-  sh_eval(cmd)
-}
-
-.f/js_door(expr: S) > S / io {
-  js_eval(expr)
-}
-
-.f/c_door(src: S) > S / io {
-  c_eval(src)
-}
-
-.f/lua_door(src: S) > S / io {
-  lua_eval(src)
-}
-
-.f/asm_door(src: S) > S / io {
-  asm_eval(src)
 }
 
 .f/arbiter(a: I, b: I) > I {

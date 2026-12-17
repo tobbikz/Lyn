@@ -1,0 +1,9 @@
+m/fs
+
+/// Filesystem helpers (#526). `ensure_dir` is the product API.
+/// Native AOT HostCall may replace the sh door; until then results are TAINTED.
+
+.f/ensure_dir(path: S) > S / io {
+  /// mkdir -p via sh_eval — TAINTED; native HostCall may replace later
+  ^ sh_eval(str_concat("mkdir -p -- ", path))
+}

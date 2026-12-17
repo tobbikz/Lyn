@@ -1,0 +1,230 @@
+m/gui
+
+/// Desktop GUI SSOT — Studio bar [[docs/GUI_BAR.md]]. P0 #531.
+/// Styles = GTK CSS via `style`. Animations = CSS classes via `animate`.
+/// Persistent session: set LYN_GUI_SOCK and run `lyn_gui_cli --serve $SOCK`.
+/// Else one-shot stdin to target/lyn_gui_cli (TAINTED door until gui.S HostCalls).
+
+.f/cli_path() > S {
+  root := env_get("LYN_ROOT")
+  ? str_len(root) == 0 {
+    root = str_concat(env_get("HOME"), "/Projects/lyn")
+  }
+  ^ str_concat(root, "/target/lyn_gui_cli")
+}
+
+.f/eval_line(json: S) > S / io {
+  sock := env_get("LYN_GUI_SOCK")
+  ? str_len(sock) > 0 {
+    cmd := str_concat("printf '%s\\n' '", json)
+    cmd = str_concat(cmd, "' | ")
+    cmd = str_concat(cmd, cli_path())
+    cmd = str_concat(cmd, " --send ")
+    cmd = str_concat(cmd, sock)
+    ^ sh_eval(cmd)
+  }
+  cmd := str_concat("printf '%s\\n' '", json)
+  cmd = str_concat(cmd, "' | ")
+  cmd = str_concat(cmd, cli_path())
+  ^ sh_eval(cmd)
+}
+
+.f/j_op(op: S) > S { ^ str_concat(str_concat("{\"op\":\"", op), "\"}") }
+
+.f/j_parent(op: S, parent: I) > S {
+  j := "{\"op\":\""
+  j = str_concat(j, op)
+  j = str_concat(j, "\",\"parent\":")
+  j = str_concat(j, str_int(parent))
+  j = str_concat(j, "}")
+  ^ j
+}
+
+.f/j_parent_text(op: S, parent: I, text: S) > S {
+  j := "{\"op\":\""
+  j = str_concat(j, op)
+  j = str_concat(j, "\",\"parent\":")
+  j = str_concat(j, str_int(parent))
+  j = str_concat(j, ",\"text\":\"")
+  j = str_concat(j, text)
+  j = str_concat(j, "\"}")
+  ^ j
+}
+
+.f/version() > S / io { ^ eval_line(j_op("version")) }
+
+.f/window_open(title: S, w: I, h: I) > S / io {
+  j := "{\"op\":\"window_open\",\"title\":\""
+  j = str_concat(j, title)
+  j = str_concat(j, "\",\"w\":")
+  j = str_concat(j, str_int(w))
+  j = str_concat(j, ",\"h\":")
+  j = str_concat(j, str_int(h))
+  j = str_concat(j, "}")
+  ^ eval_line(j)
+}
+
+.f/box(parent: I, vertical: I) > S / io {
+  j := "{\"op\":\"box\",\"parent\":"
+  j = str_concat(j, str_int(parent))
+  j = str_concat(j, ",\"vertical\":")
+  j = str_concat(j, str_int(vertical))
+  j = str_concat(j, "}")
+  ^ eval_line(j)
+}
+
+.f/label(parent: I, text: S) > S / io { ^ eval_line(j_parent_text("label", parent, text)) }
+.f/button(parent: I, text: S) > S / io { ^ eval_line(j_parent_text("button", parent, text)) }
+.f/entry(parent: I, hint: S) > S / io { ^ eval_line(j_parent_text("entry", parent, hint)) }
+.f/text(parent: I) > S / io { ^ eval_line(j_parent("text", parent)) }
+
+.f/table(parent: I, columns: S) > S / io {
+  j := "{\"op\":\"table\",\"parent\":"
+  j = str_concat(j, str_int(parent))
+  j = str_concat(j, ",\"columns\":\"")
+  j = str_concat(j, columns)
+  j = str_concat(j, "\"}")
+  ^ eval_line(j)
+}
+
+.f/menubar(parent: I) > S / io { ^ eval_line(j_parent("menubar", parent)) }
+.f/menu(parent: I, text: S) > S / io { ^ eval_line(j_parent_text("menu", parent, text)) }
+.f/menu_item(parent: I, text: S) > S / io { ^ eval_line(j_parent_text("menu_item", parent, text)) }
+.f/toolbar(parent: I) > S / io { ^ eval_line(j_parent("toolbar", parent)) }
+.f/tool_button(parent: I, text: S) > S / io { ^ eval_line(j_parent_text("tool_button", parent, text)) }
+.f/notebook(parent: I) > S / io { ^ eval_line(j_parent("notebook", parent)) }
+.f/tab(parent: I, text: S) > S / io { ^ eval_line(j_parent_text("tab", parent, text)) }
+
+.f/paned(parent: I, horizontal: I) > S / io {
+  j := "{\"op\":\"paned\",\"parent\":"
+  j = str_concat(j, str_int(parent))
+  j = str_concat(j, ",\"horizontal\":")
+  j = str_concat(j, str_int(horizontal))
+  j = str_concat(j, "}")
+  ^ eval_line(j)
+}
+
+.f/paned_box(parent: I, which: I) > S / io {
+  j := "{\"op\":\"paned_box\",\"parent\":"
+  j = str_concat(j, str_int(parent))
+  j = str_concat(j, ",\"which\":")
+  j = str_concat(j, str_int(which))
+  j = str_concat(j, "}")
+  ^ eval_line(j)
+}
+
+.f/tree(parent: I, columns: S) > S / io {
+  j := "{\"op\":\"tree\",\"parent\":"
+  j = str_concat(j, str_int(parent))
+  j = str_concat(j, ",\"columns\":\"")
+  j = str_concat(j, columns)
+  j = str_concat(j, "\"}")
+  ^ eval_line(j)
+}
+
+.f/tree_add(id: I, parent_row: I, row: S) > S / io {
+  j := "{\"op\":\"tree_add\",\"id\":"
+  j = str_concat(j, str_int(id))
+  j = str_concat(j, ",\"parent_row\":")
+  j = str_concat(j, str_int(parent_row))
+  j = str_concat(j, ",\"row\":\"")
+  j = str_concat(j, row)
+  j = str_concat(j, "\"}")
+  ^ eval_line(j)
+}
+
+.f/check(parent: I, text: S, checked: I) > S / io {
+  j := "{\"op\":\"check\",\"parent\":"
+  j = str_concat(j, str_int(parent))
+  j = str_concat(j, ",\"text\":\"")
+  j = str_concat(j, text)
+  j = str_concat(j, "\",\"checked\":")
+  j = str_concat(j, str_int(checked))
+  j = str_concat(j, "}")
+  ^ eval_line(j)
+}
+
+.f/combo(parent: I, items: S) > S / io {
+  j := "{\"op\":\"combo\",\"parent\":"
+  j = str_concat(j, str_int(parent))
+  j = str_concat(j, ",\"items\":\"")
+  j = str_concat(j, items)
+  j = str_concat(j, "\"}")
+  ^ eval_line(j)
+}
+
+.f/progress(parent: I) > S / io { ^ eval_line(j_parent("progress", parent)) }
+
+.f/progress_set(id: I, frac: S) > S / io {
+  j := "{\"op\":\"progress_set\",\"id\":"
+  j = str_concat(j, str_int(id))
+  j = str_concat(j, ",\"frac\":")
+  j = str_concat(j, frac)
+  j = str_concat(j, "}")
+  ^ eval_line(j)
+}
+
+.f/status(parent: I, text: S) > S / io { ^ eval_line(j_parent_text("status", parent, text)) }
+
+.f/alert(title: S, text: S) > S / io {
+  j := "{\"op\":\"alert\",\"title\":\""
+  j = str_concat(j, title)
+  j = str_concat(j, "\",\"text\":\"")
+  j = str_concat(j, text)
+  j = str_concat(j, "\"}")
+  ^ eval_line(j)
+}
+
+.f/file_open(title: S) > S / io {
+  j := "{\"op\":\"file_open\",\"title\":\""
+  j = str_concat(j, title)
+  j = str_concat(j, "\"}")
+  ^ eval_line(j)
+}
+
+.f/file_save(title: S) > S / io {
+  j := "{\"op\":\"file_save\",\"title\":\""
+  j = str_concat(j, title)
+  j = str_concat(j, "\"}")
+  ^ eval_line(j)
+}
+
+.f/set_text(id: I, text: S) > S / io {
+  j := "{\"op\":\"set_text\",\"id\":"
+  j = str_concat(j, str_int(id))
+  j = str_concat(j, ",\"text\":\"")
+  j = str_concat(j, text)
+  j = str_concat(j, "\"}")
+  ^ eval_line(j)
+}
+
+.f/table_add_row(id: I, row: S) > S / io {
+  j := "{\"op\":\"table_add_row\",\"id\":"
+  j = str_concat(j, str_int(id))
+  j = str_concat(j, ",\"row\":\"")
+  j = str_concat(j, row)
+  j = str_concat(j, "\"}")
+  ^ eval_line(j)
+}
+
+.f/style(css: S) > S / io {
+  j := "{\"op\":\"style\",\"css\":\""
+  j = str_concat(j, css)
+  j = str_concat(j, "\"}")
+  ^ eval_line(j)
+}
+
+.f/animate(id: I, klass: S) > S / io {
+  j := "{\"op\":\"add_class\",\"id\":"
+  j = str_concat(j, str_int(id))
+  j = str_concat(j, ",\"class\":\"")
+  j = str_concat(j, klass)
+  j = str_concat(j, "\"}")
+  ^ eval_line(j)
+}
+
+.f/poll() > S / io { ^ eval_line(j_op("poll")) }
+
+.f/default_theme() > S {
+  ^ "window { background: #0e1012; color: #e8ece8; } .menubar, .toolbar { background: #161a1e; } button { background: #2a2218; color: #d4a35a; border-radius: 2px; transition: 200ms ease; } button.pulse { opacity: 0.6; } entry, textview { font-family: monospace; background: #161a1e; color: #e8ece8; } label.brand { font-size: 18pt; color: #d4a35a; transition: 300ms ease; } .statusbar { font-size: 10pt; color: #8a9098; padding: 4px; }"
+}

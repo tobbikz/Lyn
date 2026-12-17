@@ -1,6 +1,10 @@
 /* Real host kits for Lyn FE. Results are TAINTED ("Tn|…") until verify_gate.
  * eval_call trampoline: host kits + assert → core FE.
  * SysV: rdi=Val* out, rsi=callee, rdx=Expr**, ecx=nargs
+ *
+ * LAW (#530): product SSOT is .lyn — not Python/Rust product engines.
+ * This .S file is HostCall/kit surface only. Polyglot language doors → E541.
+ * Desktop GUI primitives → gui.S / #531 (P0). Do not grow product apps here in C/py.
  */
 	.text
 	.globl	eval_call
@@ -32,11 +36,12 @@ eval_call:
 	testl	%eax, %eax
 	jne	.Lret
 
+	/* polyglot language doors removed (Lyn-jealous): py/js/c/asm/lua/perl/deno */
 	leaq	k_py(%rip), %rsi
 	movq	%r14, %rdi
 	call	strcmp@PLT
 	testl	%eax, %eax
-	je	.Lpy
+	je	.Lpoly_gone
 
 	leaq	k_sql(%rip), %rsi
 	movq	%r14, %rdi
@@ -54,19 +59,19 @@ eval_call:
 	movq	%r14, %rdi
 	call	strcmp@PLT
 	testl	%eax, %eax
-	je	.Ljs
+	je	.Lpoly_gone
 
 	leaq	k_c(%rip), %rsi
 	movq	%r14, %rdi
 	call	strcmp@PLT
 	testl	%eax, %eax
-	je	.Lc
+	je	.Lpoly_gone
 
 	leaq	k_asm(%rip), %rsi
 	movq	%r14, %rdi
 	call	strcmp@PLT
 	testl	%eax, %eax
-	je	.Lasm
+	je	.Lpoly_gone
 
 	leaq	k_pg(%rip), %rsi
 	movq	%r14, %rdi
@@ -78,19 +83,19 @@ eval_call:
 	movq	%r14, %rdi
 	call	strcmp@PLT
 	testl	%eax, %eax
-	je	.Llua
+	je	.Lpoly_gone
 
 	leaq	k_perl(%rip), %rsi
 	movq	%r14, %rdi
 	call	strcmp@PLT
 	testl	%eax, %eax
-	je	.Lperl
+	je	.Lpoly_gone
 
 	leaq	k_deno(%rip), %rsi
 	movq	%r14, %rdi
 	call	strcmp@PLT
 	testl	%eax, %eax
-	je	.Ldeno
+	je	.Lpoly_gone
 
 	leaq	k_html(%rip), %rsi
 	movq	%r14, %rdi
@@ -173,52 +178,15 @@ eval_call:
 	call	eval_call_core
 	jmp	.Lret
 
-.Lpy:
-	cmpl	$3, %r12d
-	jne	.Larity
-	movq	(%r13), %rsi
-	leaq	-48(%rsp), %rdi
-	subq	$48, %rsp
-	call	eval_expr
-	cmpl	$2, (%rsp)
-	jne	.Lneedstr
-	movq	16(%rsp), %rbx			/* mod */
-	addq	$48, %rsp
-	movq	8(%r13), %rsi
-	subq	$48, %rsp
-	leaq	(%rsp), %rdi
-	call	eval_expr
-	cmpl	$2, (%rsp)
-	jne	.Lneedstr
-	movq	16(%rsp), %r12			/* attr — reuse r12 */
-	addq	$48, %rsp
-	movq	16(%r13), %rsi
-	subq	$48, %rsp
-	leaq	(%rsp), %rdi
-	call	eval_expr
-	cmpl	$2, (%rsp)
-	jne	.Lneedstr
-	movq	16(%rsp), %r13			/* args json */
-	addq	$48, %rsp
-	movq	%rbx, %rdi
-	call	kit_safe
-	movq	%r12, %rdi
-	call	kit_safe
-	movq	%r13, %rdi
-	call	kit_safe_json
-	subq	$2048, %rsp
-	movq	%rsp, %rdi
-	movl	$2047, %esi
-	leaq	py_fmt(%rip), %rdx
-	movq	%rbx, %rcx
-	movq	%r12, %r8
-	movq	%r13, %r9
+.Lpoly_gone:
+	/* Lyn-jealous: foreign language eval doors removed */
+	leaq	e_poly(%rip), %rdi
 	xorl	%eax, %eax
-	call	snprintf@PLT
-	movq	%rsp, %rdi
-	call	kit_popen_taint
-	addq	$2048, %rsp
-	jmp	.Lsetstr
+	call	die
+
+.Lpy:
+	/* unreachable — dispatch → .Lpoly_gone */
+	jmp	.Lpoly_gone
 
 .Lsql:
 	call	kit_arg1_str
@@ -1027,6 +995,7 @@ e_arity: .string	"kit: arity"
 e_str:	.string	"kit: need Str args"
 e_int:	.string	"kit: need Int args"
 e_bad:	.string	"kit: bad chars"
+e_poly:	.string	"E541: polyglot removed — author in Lyn (sql/net/pg hosts remain)"
 e_run:	.string	"kit: child failed"
 e_sql:	.string	"kit: sql open"
 e_assert: .string	"assert failed"

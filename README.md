@@ -66,9 +66,10 @@ flowchart LR
   Intent[INTENT / human / agent] --> Src[".lyn + lyn_ir"]
   Src --> Check[check · effects · E###]
   Check --> Run{lower}
-  Run --> Eval["eval = tree-walk"]
+  Run --> AutoAOT["auto-AOT · gap→eval"]
+  Run --> Eval["--eval tree-walk"]
   Run --> VM[VM LYNBC002]
-  Run --> AOT[AOT / native / pack kernels]
+  Run --> AOT["--aot / pack kernels"]
   Run --> Hosts[web · tui · kits]
   Check -.-> Diagnose[diagnose · hot-patch]
   Diagnose -.-> Src
@@ -129,12 +130,13 @@ Same `lyn` binary — pick how hard you want to lower.
 
 | Mode | Command | Plain | Tech |
 |------|---------|-------|------|
-| **eval** | `lyn file.lyn` | Just run the program | Reference interpreter — full language + kits |
+| **auto-AOT** (default) | `lyn file.lyn` | Just run — fast when it can | Try AOT → run binary; surface gap → **eval** + `AOT gap → eval` |
+| **eval** | `lyn --eval file.lyn` · `LYN_FORCE_EVAL=1` | Force tree-walk interpreter | Full language + kits; reference / debug |
 | **check** | `lyn --check file.lyn` | “Does this type-check?” — no run | Type / effect check only |
 | **fmt** | `lyn --fmt file.lyn` | Pretty-print from what Lyn understood | AST reprint |
 | **VM** | `lyn --compile in.lyn -o out.bc` · `lyn --vm out.bc` | Compile to bytecode, then run it | `LYNBC002` stack VM image |
 | **AOT** | `lyn --aot in.lyn -o bin` · `--emit-asm` · `--build` | Build a real binary ahead of time | Narrow lower; unsupported → **E400** (fail closed) |
-| **native** | `lyn --native file.lyn` | Run via the fast path when it can | Same lower as AOT; gap → eval + stderr notice |
+| **native** | `lyn --native file.lyn` | Same as default auto-AOT (explicit) | Same lower as AOT; gap → eval + stderr notice |
 | **harness** | `lyn harness …` | Talk to peers / agents on the wire | INTENT / `lyn_ir` — not prose |
 | **hot-patch** | `lyn --hot-patch base patch` | Patch a live program under the rules | Hot edit + re-check under law |
 
@@ -223,7 +225,7 @@ flowchart TB
 | **Law** | Effects · `@pre/@post/@fuel` · E### · epistemic lattice |
 | **Wire** | `lyn harness` INTENT · prose → **E540** · fleets |
 | **Runtime** | Asm FE (`src/front` · `src/host` · `src/kernel`) — **no** Rust under `crates/` (**F-ASM-99**) |
-| **Lower** | `--aot` / `--emit-asm` / `--native` from the asm FE · gaps → **E400** |
+| **Lower** | default `lyn file` = auto-AOT · `--aot` / `--emit-asm` / `--native` · soft gap → eval · hard `--aot` → **E400** |
 
 ---
 
@@ -251,11 +253,11 @@ Three speeds — do not mix the claims:
 |------|------------|------|-------------|
 | **Pack kernels** | Freestanding asm (`algo10_x86_64.S`) · F-SPEED / #508 | Hand hot loops | **Beats both** on Top-10 (below) |
 | **`.lyn` → AOT** | `lyn --aot file.lyn` lowers to native · F-SUP-02/03 | **Language** hot path | **Beats both** on supported loops (sum/saxpy/hash/while) |
-| **`.lyn` tree-walk (eval)** | `lyn file.lyn` walks the AST node-by-node | Correctness · full language · kits | **~100×+ slower** than C on tight loops (measured) — reference interpreter, not the race |
+| **`.lyn` tree-walk (eval)** | `lyn --eval file.lyn` (or AOT gap fallback) walks the AST | Correctness · full language · kits | **~100×+ slower** than C on tight loops — reference / debug, not the race |
 
 **Tree-walk** = eval visits each AST node in software. Measured (N=5 000 increment loop): eval ≈ **139×** C `-O3`; same program via **`--aot`** is in the C/Rust band and **wins** on F-SUP gates. So we do **not** try to make the interpreter beat `-O3` — we **lower** `.lyn` (widen AOT / fewer E400 fallbacks). That is how the *language* wins.
 
-**Bars (2026-12-17):** **F-AOT-100** 64/64 · **F-PARITY-100** 35-file language matrix (`vm_parity_smoke`) · **F-AOT-LANG+** closures / generics / Option·Result·Try / label·provenance·epistemic / enum methods / INTENT AOT ≡ eval · **F-AOT-DATA 100%** (SoA columns · bulk map/filter · mmap · dense Ten — `aot_data_smoke`) · AOT `wire_out` appends `LYN_OUTBOX` · kits/domains stay E400 (`kits_eval_e400_smoke`).
+**Bars (2026-12-17):** **F-AOT-100** 64/64 · **F-PARITY-100** 35-file language matrix (`vm_parity_smoke`) · **F-AOT-LANG+** · **F-AOT-DATA 100%** · **#522/#519/#517/#518** AOT ports · **polyglot language doors dropped** (E541; sql/sh/pg/net/browser hosts remain) · quantum stays E400.
 
 ### Hot-path Top-10 (pack asm · fair three-way)
 
@@ -325,6 +327,33 @@ Same language as humans — one `.lyn` surface. Peers speak **wire**, not chat.
 | Control peers with `lyn harness` / INTENT / outbox | Treat Markdown or prose as protocol (→ **E540**) |
 | Put app logic in `.lyn`; primitives in asm HostCall | Grow Rust (or other) product surfaces under `crates/` |
 | Keep foreign kits **TAINTED** until `verify_gate` | Trust unsealed foreign power as verified |
+
+### No product shortcuts (harness law)
+
+**Product SSOT is `.lyn`.** HostCall / `.S` are for primitives. Foreign power is **TAINTED** kits only.
+
+| Allowed | Forbidden |
+|---------|-----------|
+| OS/FFI shim marked TAINTED; `.lyn` remains the API | Shipping Lattice/Zap/**product engines** as Python/Node/Rust *SSOT* “to move faster” |
+| Thin native **window shell** (e.g. OS webview) while UI logic is Lyn | Growing Studio/DB logic in that shell as the real codebase |
+| Track gaps with issues + AOT ports | “We’ll rewrite to Lyn later” without an issue |
+
+Filed: [#530](https://github.com/tobbikz/Lyn/issues/530). Desktop GUI toolkit (P0): [#531](https://github.com/tobbikz/Lyn/issues/531). Banners in `kits.S` / `aot_rt.S`.
+
+---
+
+## Contributions
+
+**Default path is AOT.** Lyn’s production hot path is `lyn --aot` (fail-closed **E400** when something cannot lower). Eval is the reference interpreter — not where new product work should stop.
+
+| Do | Don’t |
+|----|--------|
+| Ship new builtins/kits with **`aot_rt.S` + `aot_kit_call`** + corpus **AOT ≡ eval** | Land HostCall-only surfaces that stay forever-E400 without an issue |
+| Widen AOT for language/data/kit work (same bar as INTENT / Ten / `col_*`) | Assume `std/` or a `.lyn` wrapper makes a kit AOT automatically |
+| Open/track gaps under [#515](https://github.com/tobbikz/Lyn/issues/515) if a port is large | Silent `--native` bridges for new work (honesty notice is legacy, not the goal) |
+| Keep foreign power **TAINTED** until `verify_gate` | Claim AOT support without a smoke |
+
+Port queue (kits still E400 today): [#515](https://github.com/tobbikz/Lyn/issues/515) · children #516–#522.
 
 ---
 
