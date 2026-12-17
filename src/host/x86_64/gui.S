@@ -1,15 +1,15 @@
-/* F-GUI — Lyn desktop GUI host primitives (P0 epic #531).
+/* F-GUI — Lyn desktop GUI HostCall surface (P0 epic #531, v1 bar docs/GUI_BAR.md).
  *
- * Target: window / event / text / grid for Zap Studio–class apps on
- * Linux, macOS, Windows. This file is the HostCall surface; product UI
- * authoring is std/gui.lyn + app .lyn — NOT a Python/React SSOT (#530).
+ * Implementation today: src/host/gui/lyn_gui.c (GTK4 + CSS) + lyn_gui_cli.
+ * std/gui.lyn is the product API (styles = GTK CSS, animate = CSS classes).
+ * This .S file reserves HostCall symbols for direct AOT wiring (next deepen).
+ * macOS/Windows: lyn_gui_stub.c until native ports.
  *
- * Status: stub scaffold. Real backends land as children of #531.
+ * LAW (#530): product UI authoring stays .lyn — not a React/Python SSOT.
  */
 	.text
 	.globl	h_gui_version
 	.type	h_gui_version, @function
 h_gui_version:
-	/* return unit for now — wire to sp_str("gui-0.0.0-stub") when linked */
 	ret
 	.size	h_gui_version, .-h_gui_version

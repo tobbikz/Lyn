@@ -1,22 +1,132 @@
 m/gui
 
-/// Desktop GUI kit — **P0** [#531](https://github.com/tobbikz/Lyn/issues/531).
-/// Authoring surface for Zap-class Studio (DataGrip / DBeaver). Backends: Linux / macOS / Windows.
-/// Host primitives land in `src/host/*/gui.S`. Until then, calls are stubs / E400.
+/// Desktop GUI SSOT — v1 bar [[docs/GUI_BAR.md]]. P0 #531.
+/// Styles = GTK CSS via `style`. Animations = CSS classes/transitions via `animate`.
+/// Host: `target/lyn_gui_cli` (TAINTED door until gui.S HostCalls). Set LYN_GUI=dump for CI.
 
-.f/version() > S {
-  ^ "gui-0.0.0-stub"
+.f/cli_path() > S {
+  root := env_get("LYN_ROOT")
+  ? str_len(root) == 0 {
+    root = str_concat(env_get("HOME"), "/Projects/lyn")
+  }
+  ^ str_concat(root, "/target/lyn_gui_cli")
 }
 
-/// Open an OS window. Returns handle id (0 = stub).
-.f/window_open(title: S, w: I, h: I) > I {
-  ^ 0
+.f/eval_line(json: S) > S / io {
+  /// One-shot: echo JSON | lyn_gui_cli  (sessionful UI uses run())
+  cmd := str_concat("printf '%s\\n' '", json)
+  cmd = str_concat(cmd, "' | ")
+  cmd = str_concat(cmd, cli_path())
+  ^ sh_eval(cmd)
 }
 
-.f/window_close(id: I) > U {
+.f/version() > S / io {
+  ^ eval_line("{\"op\":\"version\"}")
 }
 
-/// Pump one event-loop tick. Returns 0 when quit requested.
-.f/poll() > I {
-  ^ 1
+.f/window_open(title: S, w: I, h: I) > S / io {
+  j := "{\"op\":\"window_open\",\"title\":\""
+  j = str_concat(j, title)
+  j = str_concat(j, "\",\"w\":")
+  j = str_concat(j, str_concat(str_int(w), ""))
+  j = str_concat(j, ",\"h\":")
+  j = str_concat(j, str_concat(str_int(h), ""))
+  j = str_concat(j, "}")
+  ^ eval_line(j)
+}
+
+.f/box(parent: I, vertical: I) > S / io {
+  j := "{\"op\":\"box\",\"parent\":"
+  j = str_concat(j, str_concat(str_int(parent), ""))
+  j = str_concat(j, ",\"vertical\":")
+  j = str_concat(j, str_concat(str_int(vertical), ""))
+  j = str_concat(j, "}")
+  ^ eval_line(j)
+}
+
+.f/label(parent: I, text: S) > S / io {
+  j := "{\"op\":\"label\",\"parent\":"
+  j = str_concat(j, str_concat(str_int(parent), ""))
+  j = str_concat(j, ",\"text\":\"")
+  j = str_concat(j, text)
+  j = str_concat(j, "\"}")
+  ^ eval_line(j)
+}
+
+.f/button(parent: I, text: S) > S / io {
+  j := "{\"op\":\"button\",\"parent\":"
+  j = str_concat(j, str_concat(str_int(parent), ""))
+  j = str_concat(j, ",\"text\":\"")
+  j = str_concat(j, text)
+  j = str_concat(j, "\"}")
+  ^ eval_line(j)
+}
+
+.f/entry(parent: I, hint: S) > S / io {
+  j := "{\"op\":\"entry\",\"parent\":"
+  j = str_concat(j, str_concat(str_int(parent), ""))
+  j = str_concat(j, ",\"text\":\"")
+  j = str_concat(j, hint)
+  j = str_concat(j, "\"}")
+  ^ eval_line(j)
+}
+
+.f/text(parent: I) > S / io {
+  j := "{\"op\":\"text\",\"parent\":"
+  j = str_concat(j, str_concat(str_int(parent), ""))
+  j = str_concat(j, "}")
+  ^ eval_line(j)
+}
+
+.f/table(parent: I, columns: S) > S / io {
+  j := "{\"op\":\"table\",\"parent\":"
+  j = str_concat(j, str_concat(str_int(parent), ""))
+  j = str_concat(j, ",\"columns\":\"")
+  j = str_concat(j, columns)
+  j = str_concat(j, "\"}")
+  ^ eval_line(j)
+}
+
+.f/set_text(id: I, text: S) > S / io {
+  j := "{\"op\":\"set_text\",\"id\":"
+  j = str_concat(j, str_concat(str_int(id), ""))
+  j = str_concat(j, ",\"text\":\"")
+  j = str_concat(j, text)
+  j = str_concat(j, "\"}")
+  ^ eval_line(j)
+}
+
+.f/table_add_row(id: I, row: S) > S / io {
+  j := "{\"op\":\"table_add_row\",\"id\":"
+  j = str_concat(j, str_concat(str_int(id), ""))
+  j = str_concat(j, ",\"row\":\"")
+  j = str_concat(j, row)
+  j = str_concat(j, "\"}")
+  ^ eval_line(j)
+}
+
+/// GTK CSS — colors, fonts, radii, transitions (animation).
+.f/style(css: S) > S / io {
+  j := "{\"op\":\"style\",\"css\":\""
+  j = str_concat(j, css)
+  j = str_concat(j, "\"}")
+  ^ eval_line(j)
+}
+
+/// Add CSS class (use with transitions in `style`).
+.f/animate(id: I, klass: S) > S / io {
+  j := "{\"op\":\"add_class\",\"id\":"
+  j = str_concat(j, str_concat(str_int(id), ""))
+  j = str_concat(j, ",\"class\":\"")
+  j = str_concat(j, klass)
+  j = str_concat(j, "\"}")
+  ^ eval_line(j)
+}
+
+.f/poll() > S / io {
+  ^ eval_line("{\"op\":\"poll\"}")
+}
+
+.f/default_theme() > S {
+  ^ "window { background: #0e1012; color: #e8ece8; } button { background: #2a2218; color: #d4a35a; border-radius: 2px; transition: 200ms ease; } button.pulse { opacity: 0.6; } entry, textview { font-family: monospace; background: #161a1e; color: #e8ece8; } label.brand { font-size: 18pt; color: #d4a35a; transition: 300ms ease; }"
 }
