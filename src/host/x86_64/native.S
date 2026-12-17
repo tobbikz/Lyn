@@ -489,12 +489,6 @@ aot_kit_call:
 	testl	%eax, %eax
 	je	.Lisfor
 
-	leaq	n_pycall(%rip), %rsi
-	movq	%r12, %rdi
-	call	strcmp@PLT
-	testl	%eax, %eax
-	je	.Lpycall
-
 	leaq	n_sqleval(%rip), %rsi
 	movq	%r12, %rdi
 	call	strcmp@PLT
@@ -506,12 +500,6 @@ aot_kit_call:
 	call	strcmp@PLT
 	testl	%eax, %eax
 	je	.Lsheval
-
-	leaq	n_jseval(%rip), %rsi
-	movq	%r12, %rdi
-	call	strcmp@PLT
-	testl	%eax, %eax
-	je	.Ljseval
 
 	/* label / epistemic / provenance */
 	leaq	n_label(%rip), %rsi
@@ -1287,36 +1275,6 @@ aot_kit_call:
 	popq	%rbx
 	ret
 
-.Lpycall:
-	cmpl	$3, 40(%rbx)
-	jne	.Lakno
-	movq	32(%rbx), %rax
-	movq	(%rax), %rdi
-	call	aot_expr
-	movq	AF(%rip), %rdi
-	leaq	n_push(%rip), %rsi
-	xorl	%eax, %eax
-	call	fprintf@PLT
-	movq	32(%rbx), %rax
-	movq	8(%rax), %rdi
-	call	aot_expr
-	movq	AF(%rip), %rdi
-	leaq	n_push(%rip), %rsi
-	xorl	%eax, %eax
-	call	fprintf@PLT
-	movq	32(%rbx), %rax
-	movq	16(%rax), %rdi
-	call	aot_expr
-	movq	AF(%rip), %rdi
-	leaq	n_pycall_call(%rip), %rsi
-	xorl	%eax, %eax
-	call	fprintf@PLT
-	movl	$1, aot_str(%rip)
-	movl	$1, %eax
-	popq	%r12
-	popq	%rbx
-	ret
-
 .Lsqleval:
 	cmpl	$1, 40(%rbx)
 	jne	.Lakno
@@ -1341,22 +1299,6 @@ aot_kit_call:
 	call	aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_sheval_call(%rip), %rsi
-	xorl	%eax, %eax
-	call	fprintf@PLT
-	movl	$1, aot_str(%rip)
-	movl	$1, %eax
-	popq	%r12
-	popq	%rbx
-	ret
-
-.Ljseval:
-	cmpl	$1, 40(%rbx)
-	jne	.Lakno
-	movq	32(%rbx), %rax
-	movq	(%rax), %rdi
-	call	aot_expr
-	movq	AF(%rip), %rdi
-	leaq	n_jseval_call(%rip), %rsi
 	xorl	%eax, %eax
 	call	fprintf@PLT
 	movl	$1, aot_str(%rip)
@@ -2893,10 +2835,8 @@ n_iclr:	.string	"intent_clear_offers"
 n_epi:	.string	"epi_unwrap"
 n_etag:	.string	"epi_tag"
 n_isfor: .string	"is_foreign"
-n_pycall: .string	"py_call"
 n_sqleval: .string	"sql_eval"
 n_sheval: .string	"sh_eval"
-n_jseval: .string	"js_eval"
 n_label: .string	"label"
 n_lok:	.string	"label_ok"
 n_lof:	.string	"label_of"
@@ -2929,10 +2869,8 @@ n_srI_call: .string	"  call lyn_aot_speak_r_I\n"
 n_epi_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_epi_unwrap\n"
 n_etag_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_epi_tag\n"
 n_isfor_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_is_foreign\n"
-n_pycall_call: .string	"  movq %%rax, %%rdx\n  popq %%rsi\n  popq %%rdi\n  call lyn_aot_py_call\n"
 n_sqleval_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_sql_eval\n"
 n_sheval_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_sh_eval\n"
-n_jseval_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_js_eval\n"
 n_label_call: .string	"  movq %%rax, %%rsi\n  popq %%rdi\n  call lyn_aot_label\n"
 n_lok_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_label_ok\n"
 n_lof_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_label_of\n"

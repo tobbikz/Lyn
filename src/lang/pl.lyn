@@ -1,6 +1,6 @@
 m/pl
 
-/// F-PL — planetary/wire + polyglot doors (Zap remains ~/Projects/zap).
+/// F-PL — planetary/wire (Zap remains ~/Projects/zap). Polyglot language doors removed.
 
 .f/available() > B {
   true
@@ -14,40 +14,16 @@ m/pl
   wire_out("chat.pong", "1", "S", "{\"ack\":1}", "16")
 }
 
-.f/py(mod: S, attr: S, args: S) > S / io {
-  py_call(mod, attr, args)
-}
-
-.f/py_call(mod: S, attr: S, args: S) > S / io {
-  py(mod, attr, args)
-}
-
-.f/js(src: S) > S / io {
-  js_eval(src)
-}
-
-.f/sh(cmd: S) > S / io {
-  sh_eval(cmd)
-}
-
-.f/c(src: S) > S / io {
-  c_eval(src)
-}
-
-.f/asm(src: S) > S / io {
-  asm_eval(src)
-}
-
 .f/pg(q: S) > S / io {
   pg_eval(q)
 }
 
-.f/lua(src: S) > S / io {
-  lua_eval(src)
+.f/sql(q: S) > S / io {
+  sql_eval(q)
 }
 
-.f/perl(src: S) > S / io {
-  perl_eval(src)
+.f/sh(cmd: S) > S / io {
+  sh_eval(cmd)
 }
 
 .f/html(doc: S) > S / io {
@@ -56,10 +32,6 @@ m/pl
 
 .f/css(src: S) > S / io {
   css_eval(src)
-}
-
-.f/deno(src: S) > S / io {
-  deno_eval(src)
 }
 
 .f/hwrite(path: S, doc: S) > S / fs {
@@ -79,7 +51,7 @@ m/pl
 }
 
 .f/kits_note() > S {
-  ^ "py js sh c asm pg html browser"
+  ^ "sql sh pg html browser"
 }
 
 .f/fleet_ok() > B {
