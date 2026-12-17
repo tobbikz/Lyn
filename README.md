@@ -45,7 +45,7 @@ flowchart LR
 
 ## Install (easy)
 
-Asm + Lyn — **no Cargo**, no “bring your own C toolchain” story for the user. One installer puts `lyn` on your PATH.
+One installer. Lyn’s own compiler puts `lyn` on your PATH.
 
 ```bash
 export LYN_ROOT="${LYN_ROOT:-$HOME/Projects/lyn}"
@@ -64,22 +64,11 @@ lyn "$LYN_VAULT/corpus/hello.lyn"
 | `LYN_VAULT` | `~/Projects/Lyn-vault` | Docs · corpus · pack · examples · scripts |
 | `LYN_INSTALL_ROOT` / `PREFIX` | `~/.local` | Where `bin/lyn` lands |
 
-### Dev build (no install)
-
-```bash
-"$LYN_VAULT/scripts/build_lyn_fs.sh"
-LYN="$LYN_ROOT/target/debug/lyn"
-"$LYN" --version
-"$LYN_VAULT/scripts/show_30s.sh"
-```
-
-Uninstall: `rm -f ~/.local/bin/lyn ~/.local/bin/lyn-c`
-
 ---
 
 ## Compile & run
 
-The compiler lives in asm (`src/front/$arch/fe.S`). Same `lyn` binary — pick how hard you want to lower.
+Same `lyn` binary — pick how hard you want to lower.
 
 | Mode | Command | Plain | Tech |
 |------|---------|-------|------|
@@ -107,9 +96,6 @@ flowchart TB
   Bin --> VM[VM]
   Bin --> AOT[AOT / native]
 ```
-
-Not Cranelift. Not a Lyn→C source transpile. Measured compile-lean bar (tiny hello wall+RSS):  
-`"$LYN_VAULT/scripts/f_lang_10_compile_lean.sh"`.
 
 ---
 
