@@ -1,7 +1,7 @@
 {
   "pack": "asm_migration_stages_v1",
   "goal": "Rust disappears from Lyn toolchain; asm (+ thin C glue only if documented) remains",
-  "ssot": "docs/ASM_MIGRATION.md",
+  "ssot": "$LYN_VAULT/docs/ASM_MIGRATION.md",
   "inventory": "scripts/asm_migration_inventory.sh",
   "wip": 1,
   "stages": [
@@ -11,7 +11,7 @@
       "title": "Inventory + tier map",
       "status": "live",
       "depends": [],
-      "dod": ["docs/ASM_MIGRATION.md", "scripts/asm_migration_inventory.sh OK"]
+      "dod": ["$LYN_VAULT/docs/ASM_MIGRATION.md", "scripts/asm_migration_inventory.sh OK"]
     },
     {
       "id": "G1",
@@ -19,7 +19,7 @@
       "title": "First measured kernel in runtime asm/C",
       "status": "live",
       "depends": ["G0"],
-      "dod": ["runtime/lyn_kernel_i64_mul_*.S", "lyn kernel-profile", "scripts/asm_kernel_smoke.sh", "docs/KERNEL_PERF.md"]
+      "dod": ["runtime/lyn_kernel_i64_mul_*.S", "lyn kernel-profile", "scripts/asm_kernel_smoke.sh", "$LYN_VAULT/docs/KERNEL_PERF.md"]
     },
     {
       "id": "G1b",
@@ -86,7 +86,7 @@
       "title": "Frontend without Rust (bootstrap + C lex hello)",
       "status": "live",
       "depends": ["G3", "G5"],
-      "dod": ["docs/ASM_BOOTSTRAP.md", "runtime/lyn_lex_hello.c", "pack/hello_lex_gold.txt", "scripts/asm_lex_hello_smoke.sh"]
+      "dod": ["$LYN_VAULT/docs/ASM_BOOTSTRAP.md", "runtime/lyn_lex_hello.c", "pack/hello_lex_gold.txt", "scripts/asm_lex_hello_smoke.sh"]
     },
     {
       "id": "G6b",

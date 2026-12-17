@@ -38,4 +38,4 @@ find runtime -type f \( -name '*.S' -o -name '*.s' -o -name '*.asm' \) -print0 2
   | xargs -0 -r wc -l 2>/dev/null | sort -n | tail -40
 echo
 echo "OK asm_migration_inventory"
-echo "SSOT: docs/ASM_MIGRATION.md"
+echo "SSOT: \$LYN_VAULT/docs/ASM_MIGRATION.md (vault; not in-repo docs/)"
