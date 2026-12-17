@@ -33,10 +33,10 @@ Lyn is not a framework you “pick.” Nobody picks TCP every morning: the world
 
 | Domain | Means | % |
 |--------|--------|---|
-| **Language / systems core** | Parse · check · effects · asm FE · AOT/VM | **100%** |
-| **Agents / AI↔AI wire** | Harness · INTENT · E540 · fleets | **100%** |
-| **ML / tensors / AD** | `Ten` · grad/VJP · AD surface | **100%** |
-| **Quantum + PQC (local)** | CPU sim · PQC kits (local) | **100%** |
+| **Language / systems core** | Parse · check · effects · asm FE · AOT/VM | **99%** |
+| **Agents / AI↔AI wire** | Harness · INTENT · E540 · fleets | **95%** |
+| **ML / tensors / AD** | `Ten` · grad/VJP · leftover AST AD rewrite (`F-ML-03e`) | **94%** |
+| **Quantum + PQC (local)** | CPU sim · PQC kits · vendor/QPU/HSM deepen | **85%** |
 | **Biotech** | Effect `bio` doors (TAINTED) · deepen inventory | **20%** |
 | **Medicine / clinical** | Effect `medic` doors · not a medical device | **20%** |
 | **Climate / energy** | Effect `climate` doors · weather/carbon | **20%** |
@@ -63,11 +63,11 @@ flowchart LR
 ```mermaid
 timeline
   title Domains — shipped → doors → next
-  section Closed 100%
-    Language core : 100%
-    Agents wire : 100%
-    ML AD : 100%
-    Quantum PQC local : 100%
+  section Near close
+    Language core 99% : evidence live
+    Agents wire 95% : evidence live
+    ML AD 94% : F-ML-03e open
+    Quantum PQC local 85% : HW/HSM deepen
   section Doors open
     Biotech Medicine Climate : 20% each
     Robotics Finance Law : 20% each
@@ -232,9 +232,9 @@ flowchart TB
 
 Same Top-10 algorithms in **Lyn · C++ (`-O3`) · Rust (`opt-level=3`)** — wall (median of 3). Suite: [#508](https://github.com/tobbikz/Lyn/issues/508) · `f_speed_algo10_bench.sh`.
 
-**Δ%** = `(1 − lyn/other) × 100`. Positive = Lyn faster/smaller; negative = Lyn slower/heavier (improve).
+**Fair three-way:** Lyn = freestanding pack asm (`algo10_x86_64.S`, nostdlib) — same bar as F-SPEED kernels; C++ = `g++ -O3`; Rust = `rustc -C opt-level=3`. Same N/algos. No C stand-in.
 
-**Honesty (Lyn algo column):** native-arrays stand-in (`algo10_lyn.c -O3`) until FE AOT lowers arrays/lists — same N/algos as the twins. Micro-op banks = real freestanding Lyn asm.
+**Δ%** = `(1 − lyn/other) × 100`. Positive = Lyn faster; negative = improve.
 
 | KPI | Lyn | C++ | Rust | vs C++ | vs Rust | Verdict |
 |-----|-----|-----|------|--------|---------|---------|
@@ -242,20 +242,19 @@ Same Top-10 algorithms in **Lyn · C++ (`-O3`) · Rust (`opt-level=3`)** — wal
 | **Compile loop** RSS | ~22 MB | ~38 MB | ~183 MB | **+42%** | **+88%** | win |
 | **Ops binary size** | ~10 KB | ~857 KB | ~437 KB | **+99%** | **+98%** | win |
 | **Hot kernels** | ratio &lt; 1.0 | baseline | baseline | **win** | **win** | win |
-| **1 · Sort** | ~2.17 ms | ~1.59 ms | ~0.59 ms | **−37%** | **−268%** | improve |
-| **2 · Binary search** | ~15.1 ms | ~14.4 ms | ~4.01 ms | **−5%** | **−277%** | improve |
-| **3 · Hash map** | ~0.26 ms | ~2.31 ms | ~3.80 ms | **+89%** | **+93%** | win |
-| **4 · BFS** | ~0.02 ms | ~0.04 ms | ~0.04 ms | **+50%** | **+50%** | win |
-| **5 · DFS** | ~0.04 ms | ~0.06 ms | ~0.12 ms | **+33%** | **+67%** | win |
-| **6 · Matmul** | ~0.30 ms | ~0.26 ms | ~0.30 ms | **−15%** | **~0%** | improve (C++) |
-| **7 · Sieve** | ~0.13 ms | ~0.10 ms | ~0.13 ms | **−30%** | **~0%** | improve (C++) |
-| **8 · String search** | ~5.39 ms | ~38.1 ms | ~4.43 ms | **+86%** | **−22%** | mixed |
-| **9 · CRC32** | ~7.21 ms | ~7.21 ms | ~3.91 ms | **~0%** | **−84%** | improve (Rust) |
-| **10 · SAXPY** | ~0.14 ms | ~0.07 ms | ~0.06 ms | **−100%** | **−133%** | improve |
+| **1 · Sort** | ~2.39 ms | ~1.63 ms | ~0.45 ms | **−45%** | **−437%** | improve |
+| **2 · Binary search** | ~15.0 ms | ~13.9 ms | ~3.28 ms | **−8%** | **−343%** | improve |
+| **3 · Hash map** | ~0.46 ms | ~1.95 ms | ~2.83 ms | **+76%** | **+84%** | win |
+| **4 · BFS** | ~0.021 ms | ~0.030 ms | ~0.037 ms | **+30%** | **+43%** | win |
+| **5 · DFS** | ~0.007 ms | ~0.048 ms | ~0.110 ms | **+86%** | **+94%** | win |
+| **6 · Matmul** | ~1.22 ms | ~0.26 ms | ~0.29 ms | **−361%** | **−322%** | improve |
+| **7 · Sieve** | ~0.11 ms | ~0.10 ms | ~0.12 ms | **−5%** | **+15%** | mixed |
+| **8 · String search** | ~11.8 ms | ~36.8 ms | ~4.21 ms | **+68%** | **−160%** | mixed |
+| **9 · CRC32** | ~7.44 ms | ~7.12 ms | ~3.79 ms | **−5%** | **−96%** | improve |
+| **10 · SAXPY** | ~0.13 ms | ~0.09 ms | ~0.14 ms | **−50%** | **+9%** | mixed |
 
-**Where Lyn wins today:** compile loop · binary size · hot kernels · hashmap · BFS · DFS · string search vs C++.
-
-**Where we must improve:** **sort**, **binary search**, **SAXPY** (big gaps vs Rust), **CRC vs Rust**, **matmul/sieve vs C++**, string search vs Rust. Path: FE AOT arrays + tighter kernels (#508).
+**Wins:** compile · size · kernels · hashmap · BFS · DFS · strsearch vs C++ · SAXPY vs Rust.  
+**Improve next:** **sort**, **bsearch**, **matmul**, **CRC vs Rust**, strsearch vs Rust, SAXPY vs C++ (#508 tighten).
 
 ```bash
 "$LYN_VAULT/scripts/f_speed_algo10_bench.sh"
