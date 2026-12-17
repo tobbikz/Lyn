@@ -560,11 +560,8 @@ kit_check_call:
 	pushq	%r12
 	movq	%rdi, %rbx
 	movq	%rsi, %r12
-	leaq	k_assert(%rip), %rsi
-	movq	%rbx, %rdi
-	call	strcmp@PLT
-	testl	%eax, %eax
-	je	.Lkbool
+	/* assert is an effect, not a value: fall through to unknown (type 6)
+	   so it may end a block regardless of the declared return type. */
 	leaq	k_foreign(%rip), %rsi
 	movq	%rbx, %rdi
 	call	strcmp@PLT

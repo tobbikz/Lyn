@@ -10,8 +10,9 @@ m/ag
   h_claim(kind)
 }
 
-.f/clear() > U {
+.f/clear() > S {
   h_clear()
+  ^ "ok"
 }
 
 .f/dense_ok() > B {
@@ -34,6 +35,6 @@ m/ag
   str_concat("E", code)
 }
 
-.f/sandbox() > B {
+.f/sandbox_note() > B {
   true
 }
