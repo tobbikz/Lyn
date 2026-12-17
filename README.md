@@ -66,9 +66,10 @@ flowchart LR
   Intent[INTENT / human / agent] --> Src[".lyn + lyn_ir"]
   Src --> Check[check · effects · E###]
   Check --> Run{lower}
-  Run --> Eval["eval = tree-walk"]
+  Run --> AutoAOT["auto-AOT · gap→eval"]
+  Run --> Eval["--eval tree-walk"]
   Run --> VM[VM LYNBC002]
-  Run --> AOT[AOT / native / pack kernels]
+  Run --> AOT["--aot / pack kernels"]
   Run --> Hosts[web · tui · kits]
   Check -.-> Diagnose[diagnose · hot-patch]
   Diagnose -.-> Src
@@ -129,12 +130,13 @@ Same `lyn` binary — pick how hard you want to lower.
 
 | Mode | Command | Plain | Tech |
 |------|---------|-------|------|
-| **eval** | `lyn file.lyn` | Just run the program | Reference interpreter — full language + kits |
+| **auto-AOT** (default) | `lyn file.lyn` | Just run — fast when it can | Try AOT → run binary; surface gap → **eval** + `AOT gap → eval` |
+| **eval** | `lyn --eval file.lyn` · `LYN_FORCE_EVAL=1` | Force tree-walk interpreter | Full language + kits; reference / debug |
 | **check** | `lyn --check file.lyn` | “Does this type-check?” — no run | Type / effect check only |
 | **fmt** | `lyn --fmt file.lyn` | Pretty-print from what Lyn understood | AST reprint |
 | **VM** | `lyn --compile in.lyn -o out.bc` · `lyn --vm out.bc` | Compile to bytecode, then run it | `LYNBC002` stack VM image |
 | **AOT** | `lyn --aot in.lyn -o bin` · `--emit-asm` · `--build` | Build a real binary ahead of time | Narrow lower; unsupported → **E400** (fail closed) |
-| **native** | `lyn --native file.lyn` | Run via the fast path when it can | Same lower as AOT; gap → eval + stderr notice |
+| **native** | `lyn --native file.lyn` | Same as default auto-AOT (explicit) | Same lower as AOT; gap → eval + stderr notice |
 | **harness** | `lyn harness …` | Talk to peers / agents on the wire | INTENT / `lyn_ir` — not prose |
 | **hot-patch** | `lyn --hot-patch base patch` | Patch a live program under the rules | Hot edit + re-check under law |
 
@@ -223,7 +225,7 @@ flowchart TB
 | **Law** | Effects · `@pre/@post/@fuel` · E### · epistemic lattice |
 | **Wire** | `lyn harness` INTENT · prose → **E540** · fleets |
 | **Runtime** | Asm FE (`src/front` · `src/host` · `src/kernel`) — **no** Rust under `crates/` (**F-ASM-99**) |
-| **Lower** | `--aot` / `--emit-asm` / `--native` from the asm FE · gaps → **E400** |
+| **Lower** | default `lyn file` = auto-AOT · `--aot` / `--emit-asm` / `--native` · soft gap → eval · hard `--aot` → **E400** |
 
 ---
 
@@ -251,7 +253,7 @@ Three speeds — do not mix the claims:
 |------|------------|------|-------------|
 | **Pack kernels** | Freestanding asm (`algo10_x86_64.S`) · F-SPEED / #508 | Hand hot loops | **Beats both** on Top-10 (below) |
 | **`.lyn` → AOT** | `lyn --aot file.lyn` lowers to native · F-SUP-02/03 | **Language** hot path | **Beats both** on supported loops (sum/saxpy/hash/while) |
-| **`.lyn` tree-walk (eval)** | `lyn file.lyn` walks the AST node-by-node | Correctness · full language · kits | **~100×+ slower** than C on tight loops (measured) — reference interpreter, not the race |
+| **`.lyn` tree-walk (eval)** | `lyn --eval file.lyn` (or AOT gap fallback) walks the AST | Correctness · full language · kits | **~100×+ slower** than C on tight loops — reference / debug, not the race |
 
 **Tree-walk** = eval visits each AST node in software. Measured (N=5 000 increment loop): eval ≈ **139×** C `-O3`; same program via **`--aot`** is in the C/Rust band and **wins** on F-SUP gates. So we do **not** try to make the interpreter beat `-O3` — we **lower** `.lyn` (widen AOT / fewer E400 fallbacks). That is how the *language* wins.
 

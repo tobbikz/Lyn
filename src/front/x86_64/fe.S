@@ -254,7 +254,7 @@ aot_loc:
 	.section	.rodata.str1.8
 	.align 8
 .LC6:
-	.string	"lyn 1.10.0-wave5-kits\n  lyn <file> | --hot-patch base patch | --check | --fmt | harness | --compile | --vm | --aot in -o bin | --emit-asm in -o out.S | --version\n"
+	.string	"lyn 1.10.0-wave5-kits\n  lyn <file>  (auto-AOT; gap→eval) | --eval <file> | --native <file> | --hot-patch base patch | --check | --fmt | harness | --compile | --vm | --aot in -o bin | --emit-asm in -o out.S | --version\n"
 .LChot_patch:
 	.string	"--hot-patch"
 	.text
@@ -690,6 +690,10 @@ find_method:
 	.globl	compile_soft
 	.align 4
 compile_soft:
+	.long	0
+	.globl	aot_quiet
+	.align 4
+aot_quiet:
 	.long	0
 	.align 16
 	.globl	compile_jmp
@@ -13323,6 +13327,8 @@ aot_build:
 	movq	%rbx, %rcx
 	movq	%r12, %rdx
 	leaq	.LC154(%rip), %r9
+	cmpl	$0, aot_quiet(%rip)
+	jne	.Laot_built_quiet
 	movq	stderr(%rip), %rdi
 	leaq	.LC159(%rip), %rsi
 	testl	%eax, %eax
@@ -13330,6 +13336,7 @@ aot_build:
 	cmove	%rax, %r9
 	xorl	%eax, %eax
 	call	fprintf@PLT
+.Laot_built_quiet:
 	movq	2568(%rsp), %rax
 	subq	%fs:40, %rax
 	jne	.L1392

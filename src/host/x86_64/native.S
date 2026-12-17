@@ -45,9 +45,39 @@ native_try:
 	testl	%eax, %eax
 	je	.Ldis
 
+	leaq	n_eval(%rip), %rsi
+	movq	%rbx, %rdi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	je	.Leval
+
 .Lnno:
+	/* Auto-AOT: bare `lyn file.lyn` → try AOT, gap → eval (same as --native).
+	 * Opt out: --eval FILE · LYN_FORCE_EVAL=1 */
+	cmpl	$2, %r13d
+	jne	.Lnno_fe
+	cmpb	$45, (%rbx)			/* leading '-' = flag */
+	je	.Lnno_fe
+	leaq	n_force_eval(%rip), %rdi
+	call	getenv@PLT
+	testq	%rax, %rax
+	jz	.Lauto
+	cmpb	$0, (%rax)
+	je	.Lauto
+	/* LYN_FORCE_EVAL set → FE tree-walk */
+.Lnno_fe:
 	movl	$1, %eax
 	jmp	.Lnret
+.Lauto:
+	movq	%rbx, %r14
+	movl	$1, aot_quiet(%rip)
+	jmp	.Lnat_go
+.Leval:
+	/* --eval FILE → force tree-walk (skip auto-AOT) */
+	cmpl	$3, %r13d
+	jl	.Lnusage
+	movq	16(%r12), %r14
+	jmp	.Lnat_eval_quiet
 
 .Lobj:
 	call	n_paths
@@ -111,6 +141,8 @@ native_try:
 	cmpl	$3, %r13d
 	jl	.Lnusage
 	movq	16(%r12), %r14
+	movl	$0, aot_quiet(%rip)
+.Lnat_go:
 	leaq	n_tmp(%rip), %r15
 	movl	$1, compile_soft(%rip)
 	leaq	compile_jmp(%rip), %rdi
@@ -121,6 +153,7 @@ native_try:
 	movq	%r15, %rsi
 	call	aot_build
 	movl	$0, compile_soft(%rip)
+	movl	$0, aot_quiet(%rip)
 	movq	%r15, %rdi
 	call	system@PLT
 	xorl	%eax, %eax
@@ -128,10 +161,12 @@ native_try:
 .Lnat_eval:
 	# surface gap → eval (honest notice; #40 — no silent bridge)
 	movl	$0, compile_soft(%rip)
+	movl	$0, aot_quiet(%rip)
 	movq	stderr(%rip), %rdi
 	leaq	n_bridge(%rip), %rsi
 	xorl	%eax, %eax
 	call	fprintf@PLT
+.Lnat_eval_quiet:
 	movq	%r14, %rdi
 	call	load_pipeline
 	subq	$80, %rsp
@@ -2114,15 +2149,17 @@ n_obj:	.string	"--emit-obj"
 n_asm:	.string	"--emit-asm"
 n_build: .string	"--build"
 n_nat:	.string	"--native"
+n_eval:	.string	"--eval"
+n_force_eval: .string	"LYN_FORCE_EVAL"
 n_dis:	.string	"--disasm"
 n_o:	.string	"-o"
 n_cc_c:	.string	"cc -c -o '%s' '%s'"
 n_asmsuf: .string	"%s.aot.S"
 n_tmp:	.string	"/tmp/lyn_native_bin"
 n_main:	.string	"main"
-n_bridge: .string	"native: AOT gap → eval\n"
+n_bridge: .string	"AOT gap → eval\n"
 n_dhead: .string	"Constant\nSetLocal\nPrint\nReturn"
-n_use:	.string	"native: bad argv"
+n_use:	.string	"usage: lyn [--eval|--native] FILE | --aot/--build/--emit-asm …"
 n_fail:	.string	"native: emit failed"
 n_si:	.string	"str_int"
 n_sf:	.string	"str_float"
