@@ -257,7 +257,7 @@ Three speeds — do not mix the claims:
 
 **Tree-walk** = eval visits each AST node in software. Measured (N=5 000 increment loop): eval ≈ **139×** C `-O3`; same program via **`--aot`** is in the C/Rust band and **wins** on F-SUP gates. So we do **not** try to make the interpreter beat `-O3` — we **lower** `.lyn` (widen AOT / fewer E400 fallbacks). That is how the *language* wins.
 
-**Bars (2026-12-17):** **F-AOT-100** 64/64 · **F-PARITY-100** 35-file language matrix (`vm_parity_smoke`) · **F-AOT-LANG+** closures / generics / Option·Result·Try / label·provenance·epistemic / enum methods / INTENT AOT ≡ eval · **F-AOT-DATA 100%** (SoA columns · bulk map/filter · mmap · dense Ten — `aot_data_smoke`) · **#522 builtins** · **#519 mem** · **#517 autodiff** dual hard AOT ≡ eval · **#518 grow** (`grow_boot` / `grow_deepen` / `grow_kits_real` hard AOT ≡ eval; thin `py_call`/`sql_eval`/`sh_eval`/`js_eval` HostCall) · quantum stays E400 (`kits_eval_e400_smoke`).
+**Bars (2026-12-17):** **F-AOT-100** 64/64 · **F-PARITY-100** 35-file language matrix (`vm_parity_smoke`) · **F-AOT-LANG+** · **F-AOT-DATA 100%** · **#522/#519/#517/#518** AOT ports · **polyglot language doors dropped** (E541; sql/sh/pg/net/browser hosts remain) · quantum stays E400.
 
 ### Hot-path Top-10 (pack asm · fair three-way)
 

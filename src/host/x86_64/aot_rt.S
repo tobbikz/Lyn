@@ -1286,7 +1286,7 @@ lyn_aot_is_foreign:
 	ret
 	.size	lyn_aot_is_foreign, .-lyn_aot_is_foreign
 
-	/* ---- polyglot HostCall doors (TAINTED Tn|…); grow #518 ---- */
+	/* ---- host kit doors (TAINTED Tn|…) — sql/sh only; polyglot languages removed ---- */
 	.type	lyn_aot_popen_taint, @function
 lyn_aot_popen_taint:
 	/* rdi=cmd → malloc "Tn|"+stdout (trim NL); fail → "Tn|"
@@ -1350,34 +1350,6 @@ lyn_aot_popen_taint:
 	jmp	strdup@PLT
 	.size	lyn_aot_popen_taint, .-lyn_aot_popen_taint
 
-	.globl	lyn_aot_py_call
-	.type	lyn_aot_py_call, @function
-lyn_aot_py_call:
-	/* rdi=mod rsi=attr rdx=args_json → Tn|… */
-	pushq	%rbx
-	pushq	%r12
-	pushq	%r13
-	subq	$2048, %rsp
-	movq	%rdi, %rbx
-	movq	%rsi, %r12
-	movq	%rdx, %r13
-	movq	%rsp, %rdi
-	movl	$2047, %esi
-	leaq	.Lpy_fmt(%rip), %rdx
-	movq	%rbx, %rcx
-	movq	%r12, %r8
-	movq	%r13, %r9
-	xorl	%eax, %eax
-	call	snprintf@PLT
-	movq	%rsp, %rdi
-	call	lyn_aot_popen_taint
-	addq	$2048, %rsp
-	popq	%r13
-	popq	%r12
-	popq	%rbx
-	ret
-	.size	lyn_aot_py_call, .-lyn_aot_py_call
-
 	.globl	lyn_aot_sql_eval
 	.type	lyn_aot_sql_eval, @function
 lyn_aot_sql_eval:
@@ -1411,25 +1383,6 @@ lyn_aot_sh_eval:
 	popq	%rbx
 	ret
 	.size	lyn_aot_sh_eval, .-lyn_aot_sh_eval
-
-	.globl	lyn_aot_js_eval
-	.type	lyn_aot_js_eval, @function
-lyn_aot_js_eval:
-	pushq	%rbx
-	subq	$2048, %rsp
-	movq	%rdi, %rbx
-	movq	%rsp, %rdi
-	movl	$2047, %esi
-	leaq	.Ljs_fmt(%rip), %rdx
-	movq	%rbx, %rcx
-	xorl	%eax, %eax
-	call	snprintf@PLT
-	movq	%rsp, %rdi
-	call	lyn_aot_popen_taint
-	addq	$2048, %rsp
-	popq	%rbx
-	ret
-	.size	lyn_aot_js_eval, .-lyn_aot_js_eval
 
 	/* Provenance as AOT record: [n=5][name][val]×5 — vals are ptrs; step is int */
 	.globl	lyn_aot_provenance
@@ -3818,9 +3771,7 @@ lyn_aot_mem_acl:
 .Lkit_r:	.string	"r"
 .Lsql_path:	.string	"/tmp/lyn_sql_q.sql"
 .Lsql_cmd:	.string	"sqlite3 -batch -json :memory: \".read /tmp/lyn_sql_q.sql\" 2>/dev/null"
-.Lpy_fmt:	.string	"python3 -c 'import importlib,json,sys; m=importlib.import_module(sys.argv[1]); f=getattr(m,sys.argv[2]); a=json.loads(sys.argv[3]); r=f(*a) if isinstance(a,list) else f(a); sys.stdout.write(json.dumps(r) if not isinstance(r,str) else r)' '%s' '%s' '%s' 2>/dev/null"
 .Lsh_fmt:	.string	"bash -lc '%s' 2>/dev/null"
-.Ljs_fmt:	.string	"node -p '%s' 2>/dev/null"
 .Ldec:	.string	"%llu"
 .Lpw_fmt:	.string	"{\"source\":\"%s\",\"agent\":\"%s\",\"reason\":\"%s\",\"parent\":\"%s\",\"step\":%lld}"
 .Lpw_scanf:	.string	"{\"source\":\"%255[^\"]\",\"agent\":\"%255[^\"]\",\"reason\":\"%255[^\"]\",\"parent\":\"%255[^\"]\",\"step\":%lld}"
