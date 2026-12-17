@@ -180,9 +180,10 @@ int lyn_gui_init(void) {
   if (!g_dump) {
     gtk_init();
     g_css = gtk_css_provider_new();
+    /* USER beats Adwaita so product themes (e.g. Zap iOS-clean) actually stick. */
     gtk_style_context_add_provider_for_display(
         gdk_display_get_default(), GTK_STYLE_PROVIDER(g_css),
-        GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+        GTK_STYLE_PROVIDER_PRIORITY_USER);
   }
   g_inited = 1;
   g_quit = 0;
@@ -206,11 +207,13 @@ int lyn_gui_window_open(const char *title, int w, int h) {
   GtkWidget *win = gtk_window_new();
   gtk_window_set_title(GTK_WINDOW(win), title ? title : "Lyn");
   gtk_window_set_default_size(GTK_WINDOW(win), w > 0 ? w : 1100, h > 0 ? h : 720);
-  GtkWidget *root = gtk_box_new(GTK_ORIENTATION_VERTICAL, 12);
-  gtk_widget_set_margin_start(root, 22);
-  gtk_widget_set_margin_end(root, 22);
-  gtk_widget_set_margin_top(root, 18);
-  gtk_widget_set_margin_bottom(root, 16);
+  gtk_widget_add_css_class(win, "lyn-app");
+  GtkWidget *root = gtk_box_new(GTK_ORIENTATION_VERTICAL, 18);
+  gtk_widget_add_css_class(root, "lyn-root");
+  gtk_widget_set_margin_start(root, 28);
+  gtk_widget_set_margin_end(root, 28);
+  gtk_widget_set_margin_top(root, 24);
+  gtk_widget_set_margin_bottom(root, 22);
   gtk_window_set_child(GTK_WINDOW(win), root);
   g_signal_connect(win, "destroy", G_CALLBACK(on_destroy), NULL);
   gtk_widget_set_visible(win, TRUE);
@@ -387,7 +390,7 @@ int lyn_gui_menubar(int parent) {
   }
   GtkWidget *p = parent_box(parent);
   if (!p) return 0;
-  GtkWidget *bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 2);
+  GtkWidget *bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
   gtk_widget_add_css_class(bar, "menubar");
   gtk_box_append(GTK_BOX(p), bar);
   return alloc_slot(W_MENUBAR, bar);
@@ -408,6 +411,7 @@ int lyn_gui_menu(int menubar, const char *label) {
   GtkWidget *btn = gtk_menu_button_new();
   gtk_menu_button_set_label(GTK_MENU_BUTTON(btn), label ? label : "Menu");
   gtk_menu_button_set_popover(GTK_MENU_BUTTON(btn), pop);
+  gtk_widget_add_css_class(btn, "flat");
   gtk_box_append(GTK_BOX(mb->w), btn);
   int id = alloc_slot(W_MENU, box);
   g_slots[id].child = btn;
@@ -440,12 +444,12 @@ int lyn_gui_toolbar(int parent) {
   }
   GtkWidget *p = parent_box(parent);
   if (!p) return 0;
-  GtkWidget *bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
+  GtkWidget *bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
   gtk_widget_add_css_class(bar, "toolbar");
-  gtk_widget_set_margin_start(bar, 6);
-  gtk_widget_set_margin_end(bar, 6);
-  gtk_widget_set_margin_top(bar, 4);
-  gtk_widget_set_margin_bottom(bar, 4);
+  gtk_widget_set_margin_start(bar, 0);
+  gtk_widget_set_margin_end(bar, 0);
+  gtk_widget_set_margin_top(bar, 8);
+  gtk_widget_set_margin_bottom(bar, 8);
   gtk_box_append(GTK_BOX(p), bar);
   return alloc_slot(W_TOOLBAR, bar);
 }
