@@ -4574,12 +4574,25 @@ aot_clos_body1:
 	pushq	%r12
 	movq	%rdi, %rbx
 	movq	$0, aot_clos_cap(%rip)
-	/* (x+lit) or (x+y): kind 4 binop */
+	/* kind 5 cmp (x>lit / x<lit) — same layout as binop */
+	cmpl	$5, (%rbx)
+	je	.Lacb_cmp
+	/* (x op lit) or (x+y): kind 4 binop — op ∈ + - * */
 	cmpl	$4, (%rbx)
 	jne	.Lacb0
 	cmpb	$43, 64(%rbx)
 	je	.Lacb_add
 	cmpb	$42, 64(%rbx)
+	je	.Lacb_add
+	cmpb	$45, 64(%rbx)
+	je	.Lacb_add
+	jmp	.Lacb0
+.Lacb_cmp:
+	/* fall into shared param+lit path; only < > allowed */
+	movzbl	64(%rbx), %eax
+	cmpb	$62, %al
+	je	.Lacb_add
+	cmpb	$60, %al
 	jne	.Lacb0
 .Lacb_add:
 	movq	48(%rbx), %r12
@@ -4591,7 +4604,9 @@ aot_clos_body1:
 	je	.Lacb_lit
 	cmpl	$2, (%rax)
 	jne	.Lacb0
-	/* capture free local name */
+	/* capture free local name — only + for now */
+	cmpb	$43, 64(%rbx)
+	jne	.Lacb0
 	movq	%rax, aot_clos_cap(%rip)
 	/* emit: movq 8(%rdi),%rax; addq %rsi,%rax  — call_clos1 puts env in rdi, arg in rsi */
 	movq	AF(%rip), %rdi
@@ -4607,6 +4622,12 @@ aot_clos_body1:
 	movzbl	64(%rbx), %eax
 	cmpb	$42, %al
 	je	.Lacb_mul
+	cmpb	$45, %al
+	je	.Lacb_sub
+	cmpb	$62, %al
+	je	.Lacb_gt
+	cmpb	$60, %al
+	je	.Lacb_lt
 	movq	AF(%rip), %rdi
 	leaq	.LAcb_addi(%rip), %rsi
 	xorl	%eax, %eax
@@ -4619,6 +4640,33 @@ aot_clos_body1:
 	movq	AF(%rip), %rdi
 	leaq	.LAcb_muli(%rip), %rsi
 	/* rdx still lit */
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	movl	$1, %eax
+	popq	%r12
+	popq	%rbx
+	ret
+.Lacb_sub:
+	movq	AF(%rip), %rdi
+	leaq	.LAcb_subi(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	movl	$1, %eax
+	popq	%r12
+	popq	%rbx
+	ret
+.Lacb_gt:
+	movq	AF(%rip), %rdi
+	leaq	.LAcb_gti(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	movl	$1, %eax
+	popq	%r12
+	popq	%rbx
+	ret
+.Lacb_lt:
+	movq	AF(%rip), %rdi
+	leaq	.LAcb_lti(%rip), %rsi
 	xorl	%eax, %eax
 	call	fprintf@PLT
 	movl	$1, %eax
@@ -4682,6 +4730,12 @@ aot_clos_body2:
 	.string	"  movq %%rdi, %%rax\n  addq $%lld, %%rax\n"
 .LAcb_muli:
 	.string	"  movq %%rdi, %%rax\n  imulq $%lld, %%rax\n"
+.LAcb_subi:
+	.string	"  movq %%rdi, %%rax\n  subq $%lld, %%rax\n"
+.LAcb_gti:
+	.string	"  movq %%rdi, %%rax\n  cmpq $%lld, %%rax\n  setg %%al\n  movzbq %%al, %%rax\n"
+.LAcb_lti:
+	.string	"  movq %%rdi, %%rax\n  cmpq $%lld, %%rax\n  setl %%al\n  movzbq %%al, %%rax\n"
 .LAcb_cap:
 	.string	"  movq 8(%%rdi), %%rax\n  addq %%rsi, %%rax\n"
 .LAcb_mul2:

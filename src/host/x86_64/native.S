@@ -732,6 +732,97 @@ aot_kit_call:
 	testl	%eax, %eax
 	je	.Ltad
 
+	/* #522 builtins: map / json / str_format / list_map|filter */
+	leaq	n_mnew(%rip), %rsi
+	movq	%r12, %rdi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	je	.Lmnew
+
+	leaq	n_mset(%rip), %rsi
+	movq	%r12, %rdi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	je	.Lmset
+
+	leaq	n_mget(%rip), %rsi
+	movq	%r12, %rdi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	je	.Lmget
+
+	leaq	n_jparse(%rip), %rsi
+	movq	%r12, %rdi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	je	.Ljparse
+
+	leaq	n_jstr(%rip), %rsi
+	movq	%r12, %rdi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	je	.Ljstr
+
+	leaq	n_sfmt(%rip), %rsi
+	movq	%r12, %rdi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	je	.Lsfmt
+
+	leaq	n_lmap(%rip), %rsi
+	movq	%r12, %rdi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	je	.Llmap
+
+	leaq	n_lfilt(%rip), %rsi
+	movq	%r12, %rdi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	je	.Llfilt
+
+	leaq	n_mput(%rip), %rsi
+	movq	%r12, %rdi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	je	.Lmput
+
+	leaq	n_mgetm(%rip), %rsi
+	movq	%r12, %rdi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	je	.Lmgetm
+
+	leaq	n_mhas(%rip), %rsi
+	movq	%r12, %rdi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	je	.Lmhas
+
+	leaq	n_mhash(%rip), %rsi
+	movq	%r12, %rdi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	je	.Lmhash
+
+	leaq	n_mref(%rip), %rsi
+	movq	%r12, %rdi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	je	.Lmref
+
+	leaq	n_mpacl(%rip), %rsi
+	movq	%r12, %rdi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	je	.Lmpacl
+
+	leaq	n_macl(%rip), %rsi
+	movq	%r12, %rdi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	je	.Lmacl
+
 	xorl	%eax, %eax
 	popq	%r12
 	popq	%rbx
@@ -2137,6 +2228,281 @@ aot_kit_call:
 	popq	%r12
 	popq	%rbx
 	ret
+.Lmnew:
+	/* map_new() / map_new[T]() — 0 args */
+	cmpl	$0, 40(%rbx)
+	jg	.Lakno
+	movq	AF(%rip), %rdi
+	leaq	n_mnew_call(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	movl	$1, %eax
+	popq	%r12
+	popq	%rbx
+	ret
+
+.Lmset:
+	cmpl	$3, 40(%rbx)
+	jne	.Lakno
+	movq	32(%rbx), %rax
+	movq	(%rax), %rdi
+	call	aot_expr
+	movq	AF(%rip), %rdi
+	leaq	n_push(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	movq	32(%rbx), %rax
+	movq	8(%rax), %rdi
+	call	aot_expr
+	movq	AF(%rip), %rdi
+	leaq	n_push(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	movq	32(%rbx), %rax
+	movq	16(%rax), %rdi
+	call	aot_expr
+	movq	AF(%rip), %rdi
+	leaq	n_mset_call(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	movl	$1, %eax
+	popq	%r12
+	popq	%rbx
+	ret
+
+.Lmget:
+	cmpl	$2, 40(%rbx)
+	jne	.Lakno
+	movq	32(%rbx), %rax
+	movq	(%rax), %rdi
+	call	aot_expr
+	movq	AF(%rip), %rdi
+	leaq	n_push(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	movq	32(%rbx), %rax
+	movq	8(%rax), %rdi
+	call	aot_expr
+	movq	AF(%rip), %rdi
+	leaq	n_mget_call(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	movl	$1, %eax
+	popq	%r12
+	popq	%rbx
+	ret
+
+.Ljparse:
+	cmpl	$1, 40(%rbx)
+	jne	.Lakno
+	movq	32(%rbx), %rax
+	movq	(%rax), %rdi
+	call	aot_expr
+	movq	AF(%rip), %rdi
+	leaq	n_jparse_call(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	movl	$1, %eax
+	popq	%r12
+	popq	%rbx
+	ret
+
+.Ljstr:
+	cmpl	$1, 40(%rbx)
+	jne	.Lakno
+	movq	32(%rbx), %rax
+	movq	(%rax), %rdi
+	call	aot_expr
+	movq	AF(%rip), %rdi
+	leaq	n_jstr_call(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	movl	$1, aot_str(%rip)
+	movl	$1, %eax
+	popq	%r12
+	popq	%rbx
+	ret
+
+.Lsfmt:
+	cmpl	$2, 40(%rbx)
+	jne	.Lakno
+	movq	32(%rbx), %rax
+	movq	(%rax), %rdi
+	call	aot_expr
+	movq	AF(%rip), %rdi
+	leaq	n_push(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	movq	32(%rbx), %rax
+	movq	8(%rax), %rdi
+	call	aot_expr
+	movq	AF(%rip), %rdi
+	leaq	n_sfmt_call(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	movl	$1, aot_str(%rip)
+	movl	$1, %eax
+	popq	%r12
+	popq	%rbx
+	ret
+
+.Llmap:
+	cmpl	$2, 40(%rbx)
+	jne	.Lakno
+	movq	32(%rbx), %rax
+	movq	(%rax), %rdi
+	call	aot_expr
+	movq	AF(%rip), %rdi
+	leaq	n_push(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	movq	32(%rbx), %rax
+	movq	8(%rax), %rdi
+	call	aot_expr
+	movq	AF(%rip), %rdi
+	leaq	n_lmap_call(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	movl	$1, %eax
+	popq	%r12
+	popq	%rbx
+	ret
+
+.Llfilt:
+	cmpl	$2, 40(%rbx)
+	jne	.Lakno
+	movq	32(%rbx), %rax
+	movq	(%rax), %rdi
+	call	aot_expr
+	movq	AF(%rip), %rdi
+	leaq	n_push(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	movq	32(%rbx), %rax
+	movq	8(%rax), %rdi
+	call	aot_expr
+	movq	AF(%rip), %rdi
+	leaq	n_lfilt_call(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	movl	$1, %eax
+	popq	%r12
+	popq	%rbx
+	ret
+
+.Lmput:
+	cmpl	$1, 40(%rbx)
+	jne	.Lakno
+	movq	32(%rbx), %rax
+	movq	(%rax), %rdi
+	call	aot_expr
+	movq	AF(%rip), %rdi
+	leaq	n_mput_call(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	movl	$1, %eax
+	popq	%r12
+	popq	%rbx
+	ret
+
+.Lmgetm:
+	cmpl	$1, 40(%rbx)
+	jne	.Lakno
+	movq	32(%rbx), %rax
+	movq	(%rax), %rdi
+	call	aot_expr
+	movq	AF(%rip), %rdi
+	leaq	n_mgetm_call(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	movl	$1, %eax
+	popq	%r12
+	popq	%rbx
+	ret
+
+.Lmhas:
+	cmpl	$1, 40(%rbx)
+	jne	.Lakno
+	movq	32(%rbx), %rax
+	movq	(%rax), %rdi
+	call	aot_expr
+	movq	AF(%rip), %rdi
+	leaq	n_mhas_call(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	movl	$1, %eax
+	popq	%r12
+	popq	%rbx
+	ret
+
+.Lmhash:
+	cmpl	$1, 40(%rbx)
+	jne	.Lakno
+	movq	32(%rbx), %rax
+	movq	(%rax), %rdi
+	call	aot_expr
+	movq	AF(%rip), %rdi
+	leaq	n_mhash_call(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	movl	$1, %eax
+	popq	%r12
+	popq	%rbx
+	ret
+
+.Lmref:
+	cmpl	$1, 40(%rbx)
+	jne	.Lakno
+	movq	32(%rbx), %rax
+	movq	(%rax), %rdi
+	call	aot_expr
+	movq	AF(%rip), %rdi
+	leaq	n_mref_call(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	movl	$1, %eax
+	popq	%r12
+	popq	%rbx
+	ret
+
+.Lmpacl:
+	cmpl	$2, 40(%rbx)
+	jne	.Lakno
+	movq	32(%rbx), %rax
+	movq	(%rax), %rdi
+	call	aot_expr
+	movq	AF(%rip), %rdi
+	leaq	n_push(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	movq	32(%rbx), %rax
+	movq	8(%rax), %rdi
+	call	aot_expr
+	movq	AF(%rip), %rdi
+	leaq	n_mpacl_call(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	movl	$1, %eax
+	popq	%r12
+	popq	%rbx
+	ret
+
+.Lmacl:
+	cmpl	$1, 40(%rbx)
+	jne	.Lakno
+	movq	32(%rbx), %rax
+	movq	(%rax), %rdi
+	call	aot_expr
+	movq	AF(%rip), %rdi
+	leaq	n_macl_call(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	movl	$1, aot_str(%rip)
+	movl	$1, %eax
+	popq	%r12
+	popq	%rbx
+	ret
+
 .Lakno:
 	xorl	%eax, %eax
 	popq	%r12
@@ -2315,4 +2681,34 @@ n_tg_call: .string	"  movq %%rax, %%rsi\n  popq %%rdi\n  call lyn_aot_tensor_get
 n_tsh_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_tensor_shape\n"
 n_trs_call: .string	"  movq %%rax, %%rsi\n  popq %%rdi\n  call lyn_aot_tensor_reshape\n"
 n_tad_call: .string	"  movq %%rax, %%rsi\n  popq %%rdi\n  call lyn_aot_tensor_add\n"
+n_mnew:	.string	"map_new"
+n_mset:	.string	"map_set"
+n_mget:	.string	"map_get"
+n_jparse: .string	"json_parse"
+n_jstr:	.string	"json_stringify"
+n_sfmt:	.string	"str_format"
+n_lmap:	.string	"list_map"
+n_lfilt: .string	"list_filter"
+n_mnew_call: .string	"  call lyn_aot_map_new\n"
+n_mset_call: .string	"  movq %%rax, %%rdx\n  popq %%rsi\n  popq %%rdi\n  call lyn_aot_map_set\n"
+n_mget_call: .string	"  movq %%rax, %%rsi\n  popq %%rdi\n  call lyn_aot_map_get\n"
+n_jparse_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_json_parse\n"
+n_jstr_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_json_stringify\n"
+n_sfmt_call: .string	"  movq %%rax, %%rsi\n  popq %%rdi\n  call lyn_aot_str_format\n"
+n_lmap_call: .string	"  movq %%rax, %%rsi\n  popq %%rdi\n  call lyn_aot_list_map\n"
+n_lfilt_call: .string	"  movq %%rax, %%rsi\n  popq %%rdi\n  call lyn_aot_list_filter\n"
+n_mput:	.string	"mem_put"
+n_mgetm: .string	"mem_get"
+n_mhas:	.string	"mem_has"
+n_mhash: .string	"mem_hash"
+n_mref:	.string	"mem_ref"
+n_mpacl: .string	"mem_put_acl"
+n_macl:	.string	"mem_acl"
+n_mput_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_mem_put\n"
+n_mgetm_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_mem_get\n"
+n_mhas_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_mem_has\n"
+n_mhash_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_mem_hash\n"
+n_mref_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_mem_ref\n"
+n_mpacl_call: .string	"  movq %%rax, %%rsi\n  popq %%rdi\n  call lyn_aot_mem_put_acl\n"
+n_macl_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_mem_acl\n"
 	.section	.note.GNU-stack,"",@progbits
