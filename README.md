@@ -230,32 +230,32 @@ flowchart TB
 
 ## Performance
 
-**Headline target:** same Top-10 algorithms in **Lyn · C++ (`-O3`) · Rust (`opt-level=3`)** — wall + peak RSS. Tracked: [#508](https://github.com/tobbikz/Lyn/issues/508).  
-Until that suite lands, the table mixes **measured** micro/KPI bars with **planned** algorithm rows (no fake numbers).
+Same Top-10 algorithms in **Lyn · C++ (`-O3`) · Rust (`opt-level=3`)** — wall (median of 3) + process RSS. Suite: [#508](https://github.com/tobbikz/Lyn/issues/508) · `f_speed_algo10_bench.sh`.
 
-| KPI | Lyn | C++ | Rust | Status |
-|-----|-----|-----|------|--------|
-| **Compile loop** (tiny AOT vs gcc/rustc today) | ~21 ms · ~22 MB | — (use **g++ -O3** in #508) | ~48 ms · ~183 MB *(rustc)* | **measured** · also vs gcc ~28 ms · ~38 MB |
-| **Ops binary size** (freestanding banks) | ~10 KB | ~857 KB *(C -O3 today)* | ~437 KB | **measured** · Lyn ≪ both |
-| **Hello RSS** (process, noisy) | ~13.4 MB | ~13.5 MB *(C)* | ~13.4 MB | **measured** · ≈ noise |
-| **Hot kernels** (add/sub/mul/fill/hash/copy/branch/scan/…) | ratio **&lt; 1.0** vs C/Rust | C `-O3` baseline | rustc O3 baseline | **measured** · product gate green |
-| **Dense surface bytes** vs verbose twin | ratio **&lt; 0.75** | — | — | **measured** (KPI pack) |
-| **1 · Sort** (introsort / `N` i64) | — | — | — | **planned** #508 |
-| **2 · Binary search** | — | — | — | **planned** #508 |
-| **3 · Hash map** insert+lookup | — | — | — | **planned** #508 |
-| **4 · BFS** (graph) | — | — | — | **planned** #508 |
-| **5 · DFS / tree walk** | — | — | — | **planned** #508 |
-| **6 · Matmul** dense `N×N` | — | — | — | **planned** #508 |
-| **7 · Sieve** (Eratosthenes) | — | — | — | **planned** #508 |
-| **8 · String search** | — | — | — | **planned** #508 |
-| **9 · CRC32 / checksum** | — | — | — | **planned** #508 |
-| **10 · SAXPY / dot** | — | — | — | **planned** #508 |
+**Honesty (Lyn column):** asm FE AOT cannot lower arrays/lists yet. The Lyn cells below are the **native-arrays stand-in** (`pack/bench/algo10/algo10_lyn.c` at `-O3`) with the **same N and algorithms** as the C++/Rust twins — what Lyn AOT should emit once arrays lower. Not a claim that `.lyn` tree-walk already matches. Micro-op banks remain real freestanding Lyn asm.
 
-Gate for #508: per algorithm, Lyn wall+RSS **≤ C++ and ≤ Rust** (or a documented fail with JSON — no silent win).
+| KPI | Lyn | C++ | Rust |
+|-----|-----|-----|------|
+| **Compile loop** (FE AOT vs gcc/rustc, tiny hello) | ~21 ms · ~22 MB | ~28 ms · ~38 MB *(gcc)* | ~48 ms · ~183 MB |
+| **Ops binary size** (freestanding Lyn asm banks) | ~10 KB | ~857 KB *(C)* | ~437 KB |
+| **Algo10 process RSS** | ~13.3 MB | ~13.8 MB | ~13.8 MB |
+| **Hot kernels** (add/sub/mul/fill/hash/…) | ratio **&lt; 1.0** vs C/Rust | baseline | baseline |
+| **Dense `.lyn` bytes** vs verbose twin | ratio **&lt; 0.75** | — | — |
+| **1 · Sort** (`N=50k` i64) | ~2.17 ms | ~1.59 ms | ~0.59 ms |
+| **2 · Binary search** (`N=100k`, `Q=200k`) | ~15.1 ms | ~14.4 ms | ~4.01 ms |
+| **3 · Hash map** insert+lookup (`N=80k`) | ~0.26 ms | ~2.31 ms | ~3.80 ms |
+| **4 · BFS** (`N=4k`) | ~0.02 ms | ~0.04 ms | ~0.04 ms |
+| **5 · DFS** (`N=4k`) | ~0.04 ms | ~0.06 ms | ~0.12 ms |
+| **6 · Matmul** (`128×128`) | ~0.30 ms | ~0.26 ms | ~0.30 ms |
+| **7 · Sieve** (`N=200k`) | ~0.13 ms | ~0.10 ms | ~0.13 ms |
+| **8 · String search** | ~5.39 ms | ~38.1 ms | ~4.43 ms |
+| **9 · CRC32** (`1 MiB`) | ~7.21 ms | ~7.21 ms | ~3.91 ms |
+| **10 · SAXPY** (`N=2^18`) | ~0.14 ms | ~0.07 ms | ~0.06 ms |
 
-Reproduce (today):
+Gate (target): per algo Lyn **≤ C++ and ≤ Rust**. Today soft — several rows still lose (sort/bsearch/saxpy/crc vs Rust, etc.); JSON lists `gate_fail`. Re-harden when FE AOT owns arrays.
 
 ```bash
+"$LYN_VAULT/scripts/f_speed_algo10_bench.sh"
 "$LYN_VAULT/scripts/f_lang_10_compile_lean.sh"
 "$LYN_VAULT/scripts/f_speed_product_bench.sh"
 "$LYN_VAULT/scripts/f_super_mem_bench.sh"
