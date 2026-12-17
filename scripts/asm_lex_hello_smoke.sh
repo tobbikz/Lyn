@@ -4,8 +4,9 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
+VAULT="${LYN_VAULT:-$HOME/Projects/Lyn-vault}"
 test -f runtime/lyn_lex_hello.c
-test -f docs/ASM_BOOTSTRAP.md
+test -f "$VAULT/docs/ASM_BOOTSTRAP.md"
 test -f pack/hello_lex_gold.txt
 
 OUT="${TMPDIR:-/tmp}/lyn_lex_hello_$$"
