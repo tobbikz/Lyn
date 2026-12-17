@@ -76,7 +76,7 @@ One substrate for the whole stack. Evidence: [FEATURES.md](docs/FEATURES.md).
 |---------|-------------|
 | **Language** | Compact text + canonical `lyn_ir`; outline/locate; fmt; GBNF |
 | **Law** | Effects · `@pre/@post/@fuel` · epistemic lattice · sandbox · E### diagnose |
-| **Run** | eval · VM · Cranelift native · AOT `--build` · web emit |
+| **Run** | eval · VM · `--native` (AOT+run) · AOT `--aot`/`--build` · web emit |
 | **Wire** | INTENT / harness · fleets (TCP/TLS/mTLS/HTTP/UDS) · prose → **E540** |
 | **Reach** | Call kits (py/js/c/sql/browser/…) · `lyn port` ingest · lower to machine — **not** mythic transpile |
 | **Memory / worlds** | `@mem` · `fork_world` · task contracts · fuse · clocks · LOD · stagnation |
@@ -176,8 +176,8 @@ flowchart TB
     DIAG[diagnose E### · fmt · outline · locate]
     EVAL[eval]
     VM[VM bytecode]
-    NAT[Cranelift native JIT]
-    AOT[AOT object / ELF / asm]
+    NAT[native = AOT+run]
+    AOT[AOT ELF via asm FE]
     WEB[web HTML emit]
     LEX --> CHK --> DIAG
     CHK --> EVAL & VM & NAT & AOT & WEB
@@ -217,7 +217,7 @@ flowchart TB
 | **Diagnostics** | Machine-parseable **E###** + hints (`--diagnose` / `--agent`) |
 | **Navigation** | `outline` / `locate` without dumping mega-lines |
 | **Constrained decode** | `lyn --grammar gbnf` for legal shape |
-| **Backends** | **eval** (full) · **VM** · **native** JIT · **AOT** `--build` (narrow, fail-closed) · **web** |
+| **Backends** | **eval** (full) · **VM** · **native** (AOT+run) · **AOT** `--aot`/`--build` (narrow, E400 fail-closed) · **web** |
 | **Parity** | `lyn test … --parity` — eval ≡ vm ≡ native on corpus |
 | **Standards** | [MEMORY_MODEL](docs/MEMORY_MODEL.md) · [ABI](docs/ABI.md) · [UB](docs/UB.md) · [ERRORS](docs/ERRORS.md) |
 
@@ -238,7 +238,7 @@ flowchart TB
 |------|---------|
 | **Call** | HostCall kits: Python, JS/Deno, bash, Lua, Perl, C, asm, SQL/Postgres, Firefox browser, … |
 | **Ingest** | `lyn port` on `.py` / `.rs` / `.cpp` → `lyn_ir` + proposed effects |
-| **Lower** | Lyn itself → Cranelift JIT/AOT / `lyn_rt.c` — **no** Lyn→C source transpile claim |
+| **Lower** | Lyn itself → asm FE AOT + host `cc` assemble — **no** Lyn→C source transpile claim |
 | **Customs** | Foreign results enter **TAINTED** until `verify_gate` |
 
 ### Compute & systems
@@ -259,7 +259,7 @@ flowchart TB
 | **Host kits** | Optional effects + HostCall ABI | `py_call`, `sql_eval`, `browser_eval`, … |
 | **Apps** | Product orchestration in `.lyn` only | fleets, tools, dogfood products |
 
-**F-PL-00:** new product logic lands in `.lyn`. Rust is the sealed `lync`/kit implementation — not a parallel app surface. Detail: [KERNEL.md](docs/KERNEL.md) · [POLYGLOT.md](docs/POLYGLOT.md) · [CODEGEN.md](docs/CODEGEN.md).
+**F-PL-00:** new product logic lands in `.lyn`. Toolchain is **asm** (`src/**/*.S`); no Rust under `crates/lyn` (**F-ASM-99**). Detail: vault [CODEGEN.md](../Lyn-vault/docs/CODEGEN.md) · [FEATURES.md](../Lyn-vault/docs/FEATURES.md).
 
 ---
 
@@ -281,7 +281,7 @@ flowchart TB
   H -->|verify_gate / boundary_admit| I[Admitted into Lyn certainty]
   H -->|raw use| J[Stays foreign — cannot pretend Verified]
   A -->|lyn port .py .rs .cpp| K[Ingest → lyn_ir + proposed effects]
-  A -->|--native / --build / --web| L[Lower Lyn itself<br/>Cranelift / lyn_rt.c / HTML]
+  A -->|--native / --aot / --web| L[Lower Lyn itself<br/>asm FE AOT + cc / HTML]
 ```
 
 **Call** — Lyn spawns a real child (`python3`, `node`, `cc`, `psql`, …). You pass strings/args from Lyn; the kit returns JSON (or stdout) tagged **TAINTED**. Admit with `verify_gate` — never silent trust.  
@@ -300,8 +300,8 @@ assert(epi_unwrap(verify_gate(j))=="7")
 |---------|--------|------|
 | **eval** | `lyn` / `--run` | Full language + kits — reference |
 | **VM** | `--vm` · `--disasm` | Bytecode fast path |
-| **native** | `--native` | Cranelift JIT — corpus **eval ≡ vm ≡ native** |
-| **AOT** | `--build` · `--emit-obj` · `--emit-asm` | Narrow ELF lower; gaps → **E400** fail-closed |
+| **native** | `--native` | AOT build+run; gaps print `native: AOT gap → eval` (#40) |
+| **AOT** | `--aot` · `--build` · `--emit-asm` | Asm FE emit + `cc`; gaps → **E400** fail-closed |
 | **web** | `--web out.html` | HTML/DOM host emit |
 
 ### Call kits (foreign ISAs)
@@ -318,7 +318,7 @@ assert(epi_unwrap(verify_gate(j))=="7")
 | Door | Command / path |
 |------|----------------|
 | **Port** | `lyn port file.py|.rs|.cpp` → envelope + proposed effects |
-| **Lower** | Cranelift JIT/AOT + `lyn_rt.c` — **not** Lyn→C source transpile |
+| **Lower** | Asm FE AOT + host `cc` — **not** Lyn→C source transpile |
 | **Discover** | `lyn polyglot` · `lyn kits` · `lyn frameworks` · `lyn c-asm-polyglot` |
 
 Full matrices: [POLYGLOT.md](docs/POLYGLOT.md) · [CODEGEN.md](docs/CODEGEN.md) · [KERNEL.md](docs/KERNEL.md) · [LOW_LEVEL.md](docs/LOW_LEVEL.md).
@@ -328,17 +328,16 @@ Full matrices: [POLYGLOT.md](docs/POLYGLOT.md) · [CODEGEN.md](docs/CODEGEN.md) 
 ## Prove it
 
 ```bash
-lyn --version
-lyn examples/hello.lyn
-lyn harness corpus/harness/inbox_markdown.txt   # E540
-"$LYN_VAULT/scripts/show_30s.sh"                           # E301 + TAINTED + E540
-"$LYN_VAULT/scripts/dense_token_kpi.sh"                    # compact vs verbose context size
-lyn audit                                       # live ⇔ evidence
-```
+export LYN_VAULT="${LYN_VAULT:-$HOME/Projects/Lyn-vault}"
+export LYN_ROOT="${LYN_ROOT:-$HOME/Projects/lyn}"
+"$LYN_VAULT/scripts/build_lyn_fs.sh"
+LYN="$LYN_ROOT/target/debug/lyn"
 
-```bash
-"$LYN_VAULT/scripts/install_lyn_c.sh"    # C+asm CLI → ~/.local/bin/lyn (F-ASM-13)
-# or: "$LYN_VAULT/scripts/build_lyn_c.sh" && LYN_ROOT=$PWD ./target/debug/lyn make install
+"$LYN" --version
+"$LYN" "$LYN_VAULT/corpus/hello.lyn"
+"$LYN_VAULT/scripts/show_30s.sh"              # effect seal · TAINTED · E540
+"$LYN_VAULT/scripts/f_lang_10_compile_lean.sh"  # AOT wall+RSS ≤ gcc/rustc
+"$LYN_VAULT/scripts/f_asm_99_smoke.sh"        # 0 .rs under crates/
 ```
 
 ---
@@ -357,9 +356,11 @@ lyn audit                                       # live ⇔ evidence
 
 ## Docs
 
-[VISION](docs/VISION.md) · [FEATURES](docs/FEATURES.md) · [WAVE](docs/WAVE_SPECTRUM_E2E.md) · [KERNEL](docs/KERNEL.md) · [DENSE](docs/DENSE_SYNTAX.md) · [WIRE](docs/WIRE.md) · [HARNESS](docs/HARNESS.md) · [ERRORS](docs/ERRORS.md) · [POLYGLOT](docs/POLYGLOT.md) · [CODEGEN](docs/CODEGEN.md) · [NEXT](docs/NEXT_LANGUAGE.md) · [INSTALL](docs/INSTALL.md) · [SHOW](docs/SHOW.md)
+SSOT lives in the vault [`~/Projects/Lyn-vault/docs`](../Lyn-vault/docs):
 
-`live` only with evidence. Claims without proof stay `planned`.
+[VISION](../Lyn-vault/docs/VISION.md) · [FEATURES](../Lyn-vault/docs/FEATURES.md) · [CODEGEN](../Lyn-vault/docs/CODEGEN.md) · [SHOW](../Lyn-vault/docs/SHOW.md) · [NEXT](../Lyn-vault/docs/NEXT_LANGUAGE.md) · [SUPER](../Lyn-vault/docs/SUPER.md) · in-tree [ASM_MIGRATION](docs/ASM_MIGRATION.md)
+
+`live` only with evidence. Claims without proof stay `planned`. North-star leftovers: QPU HW **#459** · HSM/fleet TLS **#460**.
 
 ---
 

@@ -315,8 +315,8 @@ host subcommands (`lyn llm-gate`, wire `chat.ping`, polyglot probe, …) were re
 | **F-ASM-99** | G9 | `live` |
 | **F-ASM-23** | G9a post-gate smoke alignment | `live` |
 | **F-ASM-24** | G9b C-native emit (`--emit-obj`/`--emit-asm`/`--build`) | `planned` |
-| **F-ASM-25** | G9c C frontend coverage (`label_*` + TUI demo run) | `planned` |
-| **F-ASM-26** | G9d kit-surface decision (port vs retire) | `planned` |
+| **F-ASM-25** | G9c C frontend coverage (`label_*` + TUI demo run on asm FE) | `live` |
+| **F-ASM-26** | G9d kit-surface decision (port vs retire) | `live` | [KIT_SURFACE.md](../../Lyn-vault/docs/KIT_SURFACE.md) |
 
 ## Non-goals (this map)
 
