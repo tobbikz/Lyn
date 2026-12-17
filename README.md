@@ -45,24 +45,30 @@ flowchart LR
 
 ## Install (easy)
 
-One installer. Lyn’s own compiler puts `lyn` on your PATH.
+**One command.** Same story on Linux, macOS, and Windows — Lyn installs `lyn` onto your PATH.
 
 ```bash
-export LYN_ROOT="${LYN_ROOT:-$HOME/Projects/lyn}"
-export LYN_VAULT="${LYN_VAULT:-$HOME/Projects/Lyn-vault}"
+# Linux · macOS · Windows (Git Bash / WSL)
+curl -fsSL https://raw.githubusercontent.com/tobbikz/Lyn/main/install.sh | bash
+```
 
-"$LYN_VAULT/scripts/install.sh"
-export PATH="${LYN_INSTALL_ROOT:-$HOME/.local}/bin:$PATH"
+```powershell
+# Windows PowerShell (same install, native .exe)
+irm https://raw.githubusercontent.com/tobbikz/Lyn/main/install.ps1 | iex
+```
 
+Then:
+
+```bash
+export PATH="${LYN_INSTALL_ROOT:-$HOME/.local}/bin:$PATH"   # Unix if needed
 lyn --version
-lyn "$LYN_VAULT/corpus/hello.lyn"
 ```
 
 | Env | Default | Role |
 |-----|---------|------|
-| `LYN_ROOT` | `~/Projects/lyn` | This repo |
-| `LYN_VAULT` | `~/Projects/Lyn-vault` | Docs · corpus · pack · examples · scripts |
-| `LYN_INSTALL_ROOT` / `PREFIX` | `~/.local` | Where `bin/lyn` lands |
+| `LYN_INSTALL_ROOT` / `PREFIX` | `~/.local` (Unix) · `%LOCALAPPDATA%\lyn` (Windows) | Where `lyn` lands |
+| `LYN_ROOT` | `~/Projects/lyn` | Optional checkout if building from source |
+| `LYN_VAULT` | `~/Projects/Lyn-vault` | Optional vault if building from source |
 
 ---
 
@@ -181,6 +187,41 @@ flowchart TB
 "$LYN_VAULT/scripts/f_lang_11_aot_assert_smoke.sh"
 "$LYN_VAULT/scripts/f_lang_07b_local_smoke.sh"      # qpu_hw:false; #459 HW open
 "$LYN_VAULT/scripts/f_lang_06c_pqc_local.sh"        # #460 HSM open
+```
+
+---
+
+## Performance
+
+Measured bars — not marketing. Numbers from this machine’s last green runs (re-run the vault scripts to refresh).
+
+### Compiler feedback loop (tiny `print hi`)
+
+Lyn AOT vs stock `gcc -O2` / `rustc -C opt-level=2` on the same tiny program (median wall + peak RSS, 9 rounds). Gate: Lyn ≤ both.
+
+| | Wall | Peak RSS |
+|--|------|----------|
+| **Lyn AOT** | ~21 ms | ~22 MB |
+| **gcc -O2** | ~28 ms | ~38 MB |
+| **rustc -O2** | ~48 ms | ~183 MB |
+
+Roughly: Lyn’s compile loop is **~1.3× faster** and **~1.7× leaner** than gcc here, and **~2.3× faster** / **~8× leaner** than rustc — on a hello-sized input (feedback loop bar, not “beats LLVM on crates.io”).
+
+### Hot kernels (runtime)
+
+Freestanding Lyn asm banks vs equivalent C `-O3` and rustc `-C opt-level=3` (add/sub/mul, fill, hash, copy, branch, scan, …). Product gate: every op ratio Lyn/other **< 1.0** (Lyn faster); e2e within a 1.02 noise band.
+
+Plain read: on those kernels Lyn is built to **beat or match** hand-tuned C and Rust baselines — evidence in the speed product JSON, not a claim that every `.lyn` program is faster than every C program.
+
+### Agent surface cost
+
+Dense `.lyn` is the one surface: fewer bytes on the wire than chatty prose / verbose twins (KPI pack targets compact ratio &lt; 0.75 vs verbose). Throughput here means **fewer retries + machine-checkable INTENT**, not decoder tokens/s.
+
+Reproduce:
+
+```bash
+"$LYN_VAULT/scripts/f_lang_10_compile_lean.sh"
+"$LYN_VAULT/scripts/f_speed_product_bench.sh"
 ```
 
 ---
