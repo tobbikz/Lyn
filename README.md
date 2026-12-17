@@ -328,4 +328,19 @@ Same language as humans — one `.lyn` surface. Peers speak **wire**, not chat.
 
 ---
 
+## Contributions
+
+**Default path is AOT.** Lyn’s production hot path is `lyn --aot` (fail-closed **E400** when something cannot lower). Eval is the reference interpreter — not where new product work should stop.
+
+| Do | Don’t |
+|----|--------|
+| Ship new builtins/kits with **`aot_rt.S` + `aot_kit_call`** + corpus **AOT ≡ eval** | Land HostCall-only surfaces that stay forever-E400 without an issue |
+| Widen AOT for language/data/kit work (same bar as INTENT / Ten / `col_*`) | Assume `std/` or a `.lyn` wrapper makes a kit AOT automatically |
+| Open/track gaps under [#515](https://github.com/tobbikz/Lyn/issues/515) if a port is large | Silent `--native` bridges for new work (honesty notice is legacy, not the goal) |
+| Keep foreign power **TAINTED** until `verify_gate` | Claim AOT support without a smoke |
+
+Port queue (kits still E400 today): [#515](https://github.com/tobbikz/Lyn/issues/515) · children #516–#522.
+
+---
+
 Copyright © 2026 [Tomy G. Berrios](https://github.com/tobbikz). MIT — see [LICENSE](LICENSE).
