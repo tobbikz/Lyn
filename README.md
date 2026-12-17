@@ -20,13 +20,32 @@ lyn corpus/hello.lyn    # → hello from lyn
 
 Lyn is not a framework you “pick.” Nobody picks TCP every morning: the world runs *on* it. Same bar here — leave optionality until serious software is written and operated **on** Lyn.
 
-| Layer | Means |
-|-------|--------|
-| **Universal default** | Models, IDEs, robots, clouds, and orgs speak Lyn first. Bridges can talk to other languages for a while; the destination is those languages **fade** because Lyn is the better default — not a permanent dual stack |
-| **Certainty economy** | Skills, contracts, reputation trade in Lyn manifests |
-| **One shared physics** | Same effects / `@fuel` / epistemic law — local script → fleets → worlds |
-| **Indistinguishable authors** | Human, agent, and AGI sign the same object (`lyn_ir` + INTENT) |
-| **Full domains** | Systems, agents, ML, quantum — and **crypto / smart contracts / blockchain** as first-class Lyn work ([#499](https://github.com/tobbikz/Lyn/issues/499)) |
+**%** = product depth toward that bar (evidence / corpus / kits under law). Inventory filed ≠ 100%. A domain **door** (TAINTED kit + security note) ≈ **20%**; deepen is the rest.
+
+| Layer | Means | % |
+|-------|--------|---|
+| **Universal default** | Models, IDEs, robots, clouds, orgs speak Lyn first; bridges fade — Lyn replaces dual stacks | **35%** |
+| **Certainty economy** | Skills, contracts, reputation trade in Lyn manifests | **80%** |
+| **One shared physics** | Same effects / `@fuel` / epistemic law — script → fleets → worlds | **85%** |
+| **Indistinguishable authors** | Human, agent, AGI sign the same object (`lyn_ir` + INTENT) | **90%** |
+
+### Domains (all planned)
+
+| Domain | Means | % |
+|--------|--------|---|
+| **Language / systems core** | Parse · check · effects · asm FE · AOT/VM | **99%** |
+| **Agents / AI↔AI wire** | Harness · INTENT · E540 · fleets | **95%** |
+| **ML / tensors / AD** | `Ten` · grad/VJP · leftover AST AD rewrite | **94%** |
+| **Quantum + PQC (local)** | CPU sim · PQC kits · vendor/QPU/HSM deepen | **85%** |
+| **Biotech** | Effect `bio` doors (TAINTED) · deepen inventory | **20%** |
+| **Medicine / clinical** | Effect `medic` doors · not a medical device | **20%** |
+| **Climate / energy** | Effect `climate` doors · weather/carbon | **20%** |
+| **Robotics / control** | Effect `robotics` doors · ROS2/sim/e-stop | **20%** |
+| **Finance** | Effect `finance` doors · paper-first | **20%** |
+| **Law / regtech** | Effect `law` doors · not legal advice | **20%** |
+| **Crypto / smart contracts / chain** | First-class Lyn domain | **0%** · [#499](https://github.com/tobbikz/Lyn/issues/499) |
+| **JEPA / world-models** | Latent predict under Lyn law | **0%** · [#505](https://github.com/tobbikz/Lyn/issues/505) |
+| **Future stubs** (15) | Space · edu · manuf · logistics · materials · ag · mobility · semi · cyber-def · identity · ocean · sim · media · a11y · science-ops | **5%** |
 
 ```mermaid
 flowchart LR
@@ -39,6 +58,24 @@ flowchart LR
   Run --> Hosts[web · tui · kits]
   Check -.-> Diagnose[diagnose · hot-patch]
   Diagnose -.-> Src
+```
+
+```mermaid
+timeline
+  title Domains — shipped → doors → next
+  section Shipped
+    Language core 99% : done
+    Agents wire 95% : done
+    ML AD 94% : nearly
+    Quantum PQC local 85% : local live
+  section Doors open
+    Biotech Medicine Climate : 20% each
+    Robotics Finance Law : 20% each
+  section Next
+    Crypto chain : 0% #499
+    JEPA : 0% #505
+    Future 15 stubs : 5%
+    Domain deepen : open
 ```
 
 ---
