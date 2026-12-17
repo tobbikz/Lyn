@@ -3332,6 +3332,11 @@ surf_std_call:
 	call	strcmp@PLT
 	testl	%eax, %eax
 	je	.Lst_js
+	movq	%r14, %rdi
+	leaq	.Lsurf_sfmt(%rip), %rsi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	je	.Lst_sfmt
 	xorl	%eax, %eax
 	popq	%rbx
 	ret
@@ -3661,6 +3666,96 @@ surf_std_call:
 	movl	$1, %eax
 	popq	%rbx
 	ret
+.Lst_sfmt:
+	/* str_format(fmt, arg) — replace "{0}" once */
+	cmpl	$2, %r12d
+	jne	.Lst0
+	subq	$160, %rsp
+	xorl	%edi, %edi
+	leaq	(%rsp), %rdx
+	call	surf_arg
+	movl	$1, %edi
+	leaq	48(%rsp), %rdx
+	call	surf_arg
+	cmpl	$2, (%rsp)
+	jne	.Lst_sfmt_bad
+	/* arg → cstr in 112(%rsp) */
+	cmpl	$2, 48(%rsp)
+	je	.Lst_sfmt_s
+	cmpl	$1, 48(%rsp)
+	jne	.Lst_sfmt_bad
+	leaq	112(%rsp), %rdi
+	movl	$47, %esi
+	leaq	.Lsurf_lld(%rip), %rdx
+	movq	56(%rsp), %rcx
+	xorl	%eax, %eax
+	call	snprintf@PLT
+	leaq	112(%rsp), %rax
+	movq	%rax, 104(%rsp)
+	jmp	.Lst_sfmt_go
+.Lst_sfmt_s:
+	movq	64(%rsp), %rax
+	movq	%rax, 104(%rsp)
+.Lst_sfmt_go:
+	movq	16(%rsp), %rbx			/* fmt */
+	movq	104(%rsp), %r12			/* arg cstr */
+	movq	%rbx, %rdi
+	call	strlen@PLT
+	movq	%rax, %r13
+	movq	%r12, %rdi
+	call	strlen@PLT
+	addq	%r13, %rax
+	addq	$8, %rax
+	movq	%rax, %rdi
+	call	aalloc
+	movq	%rax, %r13
+	movq	%rax, %rdi
+.Lst_sfmt_c:
+	movzbl	(%rbx), %eax
+	testb	%al, %al
+	jz	.Lst_sfmt_done
+	cmpb	$123, %al
+	jne	.Lst_sfmt_ch
+	cmpb	$48, 1(%rbx)
+	jne	.Lst_sfmt_ch
+	cmpb	$125, 2(%rbx)
+	jne	.Lst_sfmt_ch
+	movq	%r12, %rsi
+1:	movzbl	(%rsi), %eax
+	testb	%al, %al
+	jz	2f
+	movb	%al, (%rdi)
+	incq	%rdi
+	incq	%rsi
+	jmp	1b
+2:	addq	$3, %rbx
+3:	movzbl	(%rbx), %eax
+	movb	%al, (%rdi)
+	testb	%al, %al
+	jz	.Lst_sfmt_ret
+	incq	%rdi
+	incq	%rbx
+	jmp	3b
+.Lst_sfmt_ch:
+	movb	%al, (%rdi)
+	incq	%rdi
+	incq	%rbx
+	jmp	.Lst_sfmt_c
+.Lst_sfmt_done:
+	movb	$0, (%rdi)
+.Lst_sfmt_ret:
+	movl	$2, (%r15)
+	movq	$0, 8(%r15)
+	movq	%r13, 16(%r15)
+	movq	$0, 24(%r15)
+	movl	$0, 32(%r15)
+	addq	$160, %rsp
+	movl	$1, %eax
+	popq	%rbx
+	ret
+.Lst_sfmt_bad:
+	addq	$160, %rsp
+	jmp	.Lst0
 .Lst_bad:
 	addq	$136, %rsp
 	jmp	.Lst0
@@ -5640,6 +5735,8 @@ surf_rev_accum:
 	.string	"json_parse"
 .Lsurf_js:
 	.string	"json_stringify"
+.Lsurf_sfmt:
+	.string	"str_format"
 .Lsurf_json:
 	.string	"Json"
 .Lsurf_null:
