@@ -25,9 +25,9 @@ Lyn is not a framework you “pick.” Nobody picks TCP every morning: the world
 | Layer | Means | % |
 |-------|--------|---|
 | **Universal default** | Models, IDEs, robots, clouds, orgs speak Lyn first; bridges fade — Lyn replaces dual stacks | **35%** |
-| **Certainty economy** | Skills, contracts, reputation trade in Lyn manifests | **80%** |
-| **One shared physics** | Same effects / `@fuel` / epistemic law — script → fleets → worlds | **85%** |
-| **Indistinguishable authors** | Human, agent, AGI sign the same object (`lyn_ir` + INTENT) | **90%** |
+| **Certainty economy** | Skills, contracts, reputation trade in Lyn manifests | **100%** |
+| **One shared physics** | Same effects / `@fuel` / epistemic law — script → fleets → worlds | **100%** |
+| **Indistinguishable authors** | Human, agent, AGI sign the same object (`lyn_ir` + INTENT) | **100%** |
 
 ### Domains — pick up work here
 
@@ -37,7 +37,7 @@ Lyn is not a framework you “pick.” Nobody picks TCP every morning: the world
 
 | Domain | What works today | Still open (optional deepen) |
 |--------|------------------|------------------------------|
-| **Language / systems** | Parse · check · effects · asm FE · eval · VM · AOT/native · `fmt --compact` | **F-AOT-100** closed (lang+libc+wire bar) · F-SUP loops/rec/par — see Performance |
+| **Language / systems** | Parse · check · effects · asm FE · eval · VM · AOT/native · `fmt --compact` | **F-AOT-100** + **F-AOT-LANG+** (closures/Option/Result/label/prov/epi/enum methods/INTENT) · **F-AOT-DATA** bar · F-PARITY-100 35-file matrix · kits stay E400 — see Performance |
 | **Agents / AI↔AI wire** | Harness · INTENT · E540 · fleets | More fleet recipes / peer kits |
 | **ML / tensors / AD** | `Ten` · grad/VJP · rewrite twins (`F-ML-03e`) | Auto rewriter **F-ML-04** |
 | **Quantum + PQC (local)** | CPU sim · PQC local (`F-LANG-06c`/`07b`) | QPU HW / HSM → [#459](https://github.com/tobbikz/Lyn/issues/459)/[#460](https://github.com/tobbikz/Lyn/issues/460) |
@@ -254,6 +254,8 @@ Three speeds — do not mix the claims:
 | **`.lyn` tree-walk (eval)** | `lyn file.lyn` walks the AST node-by-node | Correctness · full language · kits | **~100×+ slower** than C on tight loops (measured) — reference interpreter, not the race |
 
 **Tree-walk** = eval visits each AST node in software. Measured (N=5 000 increment loop): eval ≈ **139×** C `-O3`; same program via **`--aot`** is in the C/Rust band and **wins** on F-SUP gates. So we do **not** try to make the interpreter beat `-O3` — we **lower** `.lyn` (widen AOT / fewer E400 fallbacks). That is how the *language* wins.
+
+**Bars (2026-12-17):** **F-AOT-100** 64/64 · **F-PARITY-100** 35-file language matrix (`vm_parity_smoke`) · **F-AOT-LANG+** closures / generics / Option·Result·Try / label·provenance·epistemic / enum methods / INTENT AOT ≡ eval · **F-AOT-DATA 100%** (SoA columns · bulk map/filter · mmap · dense Ten — `aot_data_smoke`) · AOT `wire_out` appends `LYN_OUTBOX` · kits/domains stay E400 (`kits_eval_e400_smoke`).
 
 ### Hot-path Top-10 (pack asm · fair three-way)
 

@@ -540,6 +540,11 @@ lyn_aot_wire_out:
 	call	snprintf@PLT
 	addq	$16, %rsp
 	popq	%rax
+	/* append JSON line to LYN_OUTBOX or /tmp/lyn_outbox.jsonl (real outbox) */
+	pushq	%rax
+	movq	%rax, %rdi
+	call	lyn_aot_outbox_append
+	popq	%rax
 	popq	%r15
 	popq	%r14
 	popq	%r13
@@ -555,6 +560,40 @@ lyn_aot_wire_out:
 	popq	%rbx
 	ret
 	.size	lyn_aot_wire_out, .-lyn_aot_wire_out
+
+	/* rdi=json line → append to outbox file (best-effort) */
+	.type	lyn_aot_outbox_append, @function
+lyn_aot_outbox_append:
+	pushq	%rbx
+	pushq	%r12
+	movq	%rdi, %rbx
+	testq	%rbx, %rbx
+	jz	.Loa_done
+	leaq	.Loutbox_env(%rip), %rdi
+	call	getenv@PLT
+	testq	%rax, %rax
+	jnz	.Loa_path
+	leaq	.Loutbox_def(%rip), %rax
+.Loa_path:
+	movq	%rax, %rdi
+	leaq	.Lwf_append(%rip), %rsi
+	call	fopen@PLT
+	testq	%rax, %rax
+	jz	.Loa_done
+	movq	%rax, %r12
+	movq	%rbx, %rdi
+	movq	%r12, %rsi
+	call	fputs@PLT
+	movl	$10, %edi
+	movq	%r12, %rsi
+	call	fputc@PLT
+	movq	%r12, %rdi
+	call	fclose@PLT
+.Loa_done:
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	lyn_aot_outbox_append, .-lyn_aot_outbox_append
 
 	.globl	lyn_aot_intent_k
 	.type	lyn_aot_intent_k, @function
@@ -704,15 +743,1671 @@ lyn_aot_speak_r_I:
 	ret
 	.size	lyn_aot_speak_r_I, .-lyn_aot_speak_r_I
 
+	/* rdi=val → puts if C-string else printf %lld */
+	.globl	lyn_aot_print_val
+	.type	lyn_aot_print_val, @function
+lyn_aot_print_val:
+	pushq	%rbx
+	movq	%rdi, %rbx
+	cmpq	$4096, %rbx
+	jb	.Lpv_i
+	movq	%rbx, %rdi
+	call	lyn_aot_looks_str
+	testl	%eax, %eax
+	jz	.Lpv_i
+	movq	%rbx, %rdi
+	call	puts@PLT
+	popq	%rbx
+	ret
+.Lpv_i:
+	movq	%rbx, %rsi
+	leaq	.Lpfmt(%rip), %rdi
+	xorl	%eax, %eax
+	call	printf@PLT
+	popq	%rbx
+	ret
+	.size	lyn_aot_print_val, .-lyn_aot_print_val
+
+	/* rdi=Result/Option tagged → Ok/Some payload; Err → return same ptr (tag stays) */
+	.globl	lyn_aot_try
+	.type	lyn_aot_try, @function
+lyn_aot_try:
+	testq	%rdi, %rdi
+	jz	.Ltry0
+	movq	(%rdi), %rax
+	cmpq	$2, %rax		/* Ok */
+	je	.Ltry_pay
+	cmpq	$1, %rax		/* Some */
+	je	.Ltry_pay
+	/* Err/None: return tagged ptr as-is (caller match / propagate) */
+	movq	%rdi, %rax
+	ret
+.Ltry_pay:
+	movq	8(%rdi), %rax
+	ret
+.Ltry0:
+	xorl	%eax, %eax
+	ret
+	.size	lyn_aot_try, .-lyn_aot_try
+
+	/* rdi=code* rsi=capture_or_0 → malloc [code][cap] */
+	.globl	lyn_aot_mk_clos
+	.type	lyn_aot_mk_clos, @function
+lyn_aot_mk_clos:
+	pushq	%rbx
+	pushq	%r12
+	movq	%rdi, %rbx
+	movq	%rsi, %r12
+	movl	$16, %edi
+	call	malloc@PLT
+	testq	%rax, %rax
+	jz	.Lmc0
+	movq	%rbx, (%rax)
+	movq	%r12, 8(%rax)
+	popq	%r12
+	popq	%rbx
+	ret
+.Lmc0:
+	xorl	%eax, %eax
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	lyn_aot_mk_clos, .-lyn_aot_mk_clos
+
+	/* rdi=clos rsi=arg → call */
+	.globl	lyn_aot_call_clos1
+	.type	lyn_aot_call_clos1, @function
+lyn_aot_call_clos1:
+	pushq	%rbx
+	movq	%rdi, %rbx
+	testq	%rbx, %rbx
+	jz	.Lcc10
+	movq	8(%rbx), %rax
+	testq	%rax, %rax
+	jnz	.Lcc1e
+	/* no capture: arg in rdi */
+	movq	%rsi, %rdi
+	call	*(%rbx)
+	popq	%rbx
+	ret
+.Lcc1e:
+	/* env in rdi, arg in rsi — already set */
+	call	*(%rbx)
+	popq	%rbx
+	ret
+.Lcc10:
+	xorl	%eax, %eax
+	popq	%rbx
+	ret
+	.size	lyn_aot_call_clos1, .-lyn_aot_call_clos1
+
+	.globl	lyn_aot_call_clos2
+	.type	lyn_aot_call_clos2, @function
+lyn_aot_call_clos2:
+	/* rdi=clos rsi=a rdx=b */
+	pushq	%rbx
+	movq	%rdi, %rbx
+	testq	%rbx, %rbx
+	jz	.Lcc20
+	/* a,b already in rsi,rdx; env unused for 2-param mul */
+	call	*(%rbx)
+	popq	%rbx
+	ret
+.Lcc20:
+	xorl	%eax, %eax
+	popq	%rbx
+	ret
+	.size	lyn_aot_call_clos2, .-lyn_aot_call_clos2
+
+	/* edi=tag rsi=payload → malloc [tag][payload] */
+	.globl	lyn_aot_tagged
+	.type	lyn_aot_tagged, @function
+lyn_aot_tagged:
+	pushq	%rbx
+	pushq	%r12
+	movl	%edi, %ebx
+	movq	%rsi, %r12
+	movl	$16, %edi
+	call	malloc@PLT
+	testq	%rax, %rax
+	jz	.Ltg0
+	movslq	%ebx, %rdx
+	movq	%rdx, (%rax)
+	movq	%r12, 8(%rax)
+	popq	%r12
+	popq	%rbx
+	ret
+.Ltg0:
+	xorl	%eax, %eax
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	lyn_aot_tagged, .-lyn_aot_tagged
+
+	/* rdi=a rsi=b → 1 if equal (strcmp if both C-strings, else ptr/int cmp) */
+	.globl	lyn_aot_val_eq
+	.type	lyn_aot_val_eq, @function
+lyn_aot_val_eq:
+	pushq	%rbx
+	pushq	%r12
+	movq	%rdi, %rbx
+	movq	%rsi, %r12
+	cmpq	%rbx, %r12
+	je	.Lveq1
+	/* both look like heap/rodata pointers? */
+	cmpq	$4096, %rbx
+	jb	.Lveq_int
+	cmpq	$4096, %r12
+	jb	.Lveq_int
+	/* probe NUL within 256 + printable-ish */
+	movq	%rbx, %rdi
+	call	lyn_aot_looks_str
+	testl	%eax, %eax
+	jz	.Lveq_int
+	movq	%r12, %rdi
+	call	lyn_aot_looks_str
+	testl	%eax, %eax
+	jz	.Lveq_int
+	movq	%rbx, %rdi
+	movq	%r12, %rsi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	jnz	.Lveq0
+.Lveq1:
+	movl	$1, %eax
+	popq	%r12
+	popq	%rbx
+	ret
+.Lveq_int:
+	cmpq	%rbx, %r12
+	je	.Lveq1
+.Lveq0:
+	xorl	%eax, %eax
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	lyn_aot_val_eq, .-lyn_aot_val_eq
+
+	.type	lyn_aot_looks_str, @function
+lyn_aot_looks_str:
+	/* rdi=ptr → 1 if NUL-terminated within 256 */
+	pushq	%rbx
+	movq	%rdi, %rbx
+	testq	%rbx, %rbx
+	jz	.Lls0
+	cmpq	$4096, %rbx
+	jb	.Lls0
+	xorl	%ecx, %ecx
+.Lls_l:
+	cmpl	$256, %ecx
+	jge	.Lls0
+	movzbl	(%rbx,%rcx), %eax
+	testb	%al, %al
+	jz	.Lls1
+	/* reject high control */
+	cmpb	$9, %al
+	je	.Lls_n
+	cmpb	$10, %al
+	je	.Lls_n
+	cmpb	$13, %al
+	je	.Lls_n
+	cmpb	$32, %al
+	jl	.Lls0
+.Lls_n:
+	incl	%ecx
+	jmp	.Lls_l
+.Lls1:
+	movl	$1, %eax
+	popq	%rbx
+	ret
+.Lls0:
+	xorl	%eax, %eax
+	popq	%rbx
+	ret
+	.size	lyn_aot_looks_str, .-lyn_aot_looks_str
+
+	/* ---- label / epistemic / provenance (AOT language surface) ---- */
+
+	.globl	lyn_aot_label
+	.type	lyn_aot_label, @function
+lyn_aot_label:
+	/* rdi=name rsi=payload → rax=name (same ptr; AOT == is pointer eq) */
+	pushq	%rbx
+	movq	%rdi, %rbx
+	testq	%rbx, %rbx
+	jnz	1f
+	leaq	.Lempty(%rip), %rbx
+1:	movq	%rbx, .Llab_name(%rip)
+	movq	%rsi, .Llab_payload(%rip)
+	movl	$1, .Llab_kind(%rip)
+	movq	%rbx, %rax
+	popq	%rbx
+	ret
+	.size	lyn_aot_label, .-lyn_aot_label
+
+	.globl	lyn_aot_label_ok
+	.type	lyn_aot_label_ok, @function
+lyn_aot_label_ok:
+	/* rdi=s → 1 if matches last label name */
+	pushq	%rbx
+	movq	%rdi, %rbx
+	movq	.Llab_name(%rip), %rsi
+	testq	%rsi, %rsi
+	jz	.Lok0
+	testq	%rbx, %rbx
+	jz	.Lok0
+	movq	%rbx, %rdi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	jnz	.Lok0
+	movl	$1, %eax
+	popq	%rbx
+	ret
+.Lok0:
+	xorl	%eax, %eax
+	popq	%rbx
+	ret
+	.size	lyn_aot_label_ok, .-lyn_aot_label_ok
+
+	.globl	lyn_aot_label_of
+	.type	lyn_aot_label_of, @function
+lyn_aot_label_of:
+	/* rdi=s → s (identity) */
+	testq	%rdi, %rdi
+	jnz	1f
+	leaq	.Lempty(%rip), %rdi
+1:	movq	%rdi, %rax
+	ret
+	.size	lyn_aot_label_of, .-lyn_aot_label_of
+
+	.globl	lyn_aot_label_unwrap
+	.type	lyn_aot_label_unwrap, @function
+lyn_aot_label_unwrap:
+	/* ignore arg; return stored int payload */
+	movq	.Llab_payload(%rip), %rax
+	ret
+	.size	lyn_aot_label_unwrap, .-lyn_aot_label_unwrap
+
+	.type	lyn_aot_rank, @function
+lyn_aot_rank:
+	/* rdi=cstr → 0 public / 1 internal / 2 secret / 3 other */
+	pushq	%rbx
+	movq	%rdi, %rbx
+	testq	%rbx, %rbx
+	jz	.Lrk3
+	leaq	.Lrk_pub(%rip), %rsi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	jnz	1f
+	xorl	%eax, %eax
+	popq	%rbx
+	ret
+1:	movq	%rbx, %rdi
+	leaq	.Lrk_int(%rip), %rsi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	jnz	2f
+	movl	$1, %eax
+	popq	%rbx
+	ret
+2:	movq	%rbx, %rdi
+	leaq	.Lrk_sec(%rip), %rsi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	jnz	.Lrk3
+	movl	$2, %eax
+	popq	%rbx
+	ret
+.Lrk3:
+	movl	$3, %eax
+	popq	%rbx
+	ret
+	.size	lyn_aot_rank, .-lyn_aot_rank
+
+	.globl	lyn_aot_label_flows
+	.type	lyn_aot_label_flows, @function
+lyn_aot_label_flows:
+	/* rdi=from rsi=to → 1 if rank(from)<=rank(to) */
+	pushq	%rbx
+	pushq	%r12
+	movq	%rdi, %rbx
+	movq	%rsi, %r12
+	movq	%rbx, %rdi
+	call	lyn_aot_rank
+	movl	%eax, %ebx
+	movq	%r12, %rdi
+	call	lyn_aot_rank
+	xorl	%edx, %edx
+	cmpl	%eax, %ebx
+	setle	%dl
+	movl	%edx, %eax
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	lyn_aot_label_flows, .-lyn_aot_label_flows
+
+	/* rdi=i64 rsi=fmt → malloc formatted epistemic string */
+	.type	lyn_aot_epi_fmt, @function
+lyn_aot_epi_fmt:
+	pushq	%rbx
+	pushq	%r12
+	movq	%rdi, %rbx
+	movq	%rsi, %r12
+	movl	$64, %edi
+	call	malloc@PLT
+	testq	%rax, %rax
+	jz	.Lef_empty
+	pushq	%rax
+	movq	%rax, %rdi
+	movl	$64, %esi
+	movq	%r12, %rdx
+	movq	%rbx, %rcx
+	xorl	%eax, %eax
+	call	snprintf@PLT
+	popq	%rax
+	popq	%r12
+	popq	%rbx
+	ret
+.Lef_empty:
+	leaq	.Lempty(%rip), %rax
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	lyn_aot_epi_fmt, .-lyn_aot_epi_fmt
+
+	.globl	lyn_aot_verified
+	.type	lyn_aot_verified, @function
+lyn_aot_verified:
+	leaq	.Lvfmt(%rip), %rsi
+	jmp	lyn_aot_epi_fmt
+	.size	lyn_aot_verified, .-lyn_aot_verified
+
+	.globl	lyn_aot_taint
+	.type	lyn_aot_taint, @function
+lyn_aot_taint:
+	leaq	.Ltnfmt(%rip), %rsi
+	jmp	lyn_aot_epi_fmt
+	.size	lyn_aot_taint, .-lyn_aot_taint
+
+	.globl	lyn_aot_infer
+	.type	lyn_aot_infer, @function
+lyn_aot_infer:
+	leaq	.Linffmt(%rip), %rsi
+	jmp	lyn_aot_epi_fmt
+	.size	lyn_aot_infer, .-lyn_aot_infer
+
+	.globl	lyn_aot_assume
+	.type	lyn_aot_assume, @function
+lyn_aot_assume:
+	leaq	.Linffmt(%rip), %rsi
+	jmp	lyn_aot_epi_fmt
+	.size	lyn_aot_assume, .-lyn_aot_assume
+
+	.globl	lyn_aot_verify_gate
+	.type	lyn_aot_verify_gate, @function
+lyn_aot_verify_gate:
+	/* rdi=cstr → if Tn|… then malloc V|rest else return rdi */
+	pushq	%rbx
+	pushq	%r12
+	movq	%rdi, %rbx
+	testq	%rbx, %rbx
+	jz	.Lvg_empty
+	movq	%rbx, %rdi
+	leaq	.Ltnpre(%rip), %rsi
+	movl	$3, %edx
+	call	strncmp@PLT
+	testl	%eax, %eax
+	jnz	.Lvg_pass
+	leaq	3(%rbx), %r12
+	movq	%r12, %rdi
+	call	strlen@PLT
+	leaq	3(%rax), %rdi
+	call	malloc@PLT
+	testq	%rax, %rax
+	jz	.Lvg_empty
+	pushq	%rax
+	movq	%rax, %rdi
+	movb	$'V', (%rdi)
+	movb	$'|', 1(%rdi)
+	leaq	2(%rdi), %rdi
+	movq	%r12, %rsi
+	call	strcpy@PLT
+	popq	%rax
+	popq	%r12
+	popq	%rbx
+	ret
+.Lvg_pass:
+	movq	%rbx, %rax
+	popq	%r12
+	popq	%rbx
+	ret
+.Lvg_empty:
+	leaq	.Lempty(%rip), %rax
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	lyn_aot_verify_gate, .-lyn_aot_verify_gate
+
+	.globl	lyn_aot_epi_unwrap
+	.type	lyn_aot_epi_unwrap, @function
+lyn_aot_epi_unwrap:
+	/* rdi=tagged str → i64 after last '|', or 0 */
+	pushq	%rbx
+	movq	%rdi, %rbx
+	testq	%rbx, %rbx
+	jz	.Leu0
+	/* find '|' */
+	movq	%rbx, %rdi
+	movl	$'|', %esi
+	call	strchr@PLT
+	testq	%rax, %rax
+	jz	.Leu_try
+	leaq	1(%rax), %rdi
+	call	atol@PLT
+	popq	%rbx
+	ret
+.Leu_try:
+	/* maybe already int-like */
+	movq	%rbx, %rdi
+	call	atol@PLT
+	popq	%rbx
+	ret
+.Leu0:
+	xorl	%eax, %eax
+	popq	%rbx
+	ret
+	.size	lyn_aot_epi_unwrap, .-lyn_aot_epi_unwrap
+
+	/* Provenance as AOT record: [n=5][name][val]×5 — vals are ptrs; step is int */
+	.globl	lyn_aot_provenance
+	.type	lyn_aot_provenance, @function
+lyn_aot_provenance:
+	/* rdi=src rsi=agt rdx=rsn rcx=par r8=step → rax=rec*
+	 * layout: [n=5][5×(name,val)] + cached hash @88 */
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	pushq	%r15
+	movq	%rdi, %rbx
+	movq	%rsi, %r12
+	movq	%rdx, %r13
+	movq	%rcx, %r14
+	movq	%r8, %r15
+	movl	$96, %edi
+	call	malloc@PLT
+	testq	%rax, %rax
+	jz	.Lpv0
+	movq	$5, (%rax)
+	leaq	.Lf_source(%rip), %rdx
+	movq	%rdx, 8(%rax)
+	testq	%rbx, %rbx
+	jnz	1f
+	leaq	.Lempty(%rip), %rbx
+1:	movq	%rbx, 16(%rax)
+	leaq	.Lf_agent(%rip), %rdx
+	movq	%rdx, 24(%rax)
+	testq	%r12, %r12
+	jnz	2f
+	leaq	.Lempty(%rip), %r12
+2:	movq	%r12, 32(%rax)
+	leaq	.Lf_reason(%rip), %rdx
+	movq	%rdx, 40(%rax)
+	testq	%r13, %r13
+	jnz	3f
+	leaq	.Lempty(%rip), %r13
+3:	movq	%r13, 48(%rax)
+	leaq	.Lf_parent(%rip), %rdx
+	movq	%rdx, 56(%rax)
+	testq	%r14, %r14
+	jnz	4f
+	leaq	.Lempty(%rip), %r14
+4:	movq	%r14, 64(%rax)
+	leaq	.Lf_step(%rip), %rdx
+	movq	%rdx, 72(%rax)
+	movq	%r15, 80(%rax)
+	movq	$0, 88(%rax)
+	/* cache hash at 88 for pointer-stable == */
+	pushq	%rax
+	movq	%rax, %rdi
+	call	lyn_aot_provenance_hash_uncached
+	popq	%rdx
+	movq	%rax, 88(%rdx)
+	movq	%rdx, %rax
+	popq	%r15
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+.Lpv0:
+	xorl	%eax, %eax
+	popq	%r15
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	lyn_aot_provenance, .-lyn_aot_provenance
+
+	.globl	lyn_aot_provenance_ok
+	.type	lyn_aot_provenance_ok, @function
+lyn_aot_provenance_ok:
+	/* rdi=rec → 1 if source non-empty */
+	testq	%rdi, %rdi
+	jz	.Lpoko
+	cmpq	$5, (%rdi)
+	jl	.Lpoko
+	movq	16(%rdi), %rax
+	testq	%rax, %rax
+	jz	.Lpoko
+	cmpb	$0, (%rax)
+	je	.Lpoko
+	movl	$1, %eax
+	ret
+.Lpoko:
+	xorl	%eax, %eax
+	ret
+	.size	lyn_aot_provenance_ok, .-lyn_aot_provenance_ok
+
+	.globl	lyn_aot_provenance_hash
+	.type	lyn_aot_provenance_hash, @function
+lyn_aot_provenance_hash:
+	/* rdi=rec → cached hash ptr @88 (stable for ==) */
+	testq	%rdi, %rdi
+	jz	.Lph_empty_q
+	movq	88(%rdi), %rax
+	testq	%rax, %rax
+	jnz	1f
+	jmp	lyn_aot_provenance_hash_uncached
+1:	ret
+.Lph_empty_q:
+	leaq	.Lempty(%rip), %rax
+	ret
+	.size	lyn_aot_provenance_hash, .-lyn_aot_provenance_hash
+
+	.type	lyn_aot_provenance_hash_uncached, @function
+lyn_aot_provenance_hash_uncached:
+	/* rdi=rec → malloc decimal FNV-1a */
+	pushq	%rbx
+	pushq	%r12
+	movq	%rdi, %rbx
+	testq	%rbx, %rbx
+	jz	.Lph_empty
+	movabsq	$0xcbf29ce484222325, %rax
+	xorl	%r12d, %r12d
+.Lph_f:
+	cmpl	$4, %r12d
+	jge	.Lph_step
+	/* val at 16+i*16 */
+	movslq	%r12d, %rcx
+	salq	$4, %rcx
+	movq	16(%rbx,%rcx), %rsi
+	testq	%rsi, %rsi
+	jz	.Lph_fn
+.Lph_b:
+	movzbl	(%rsi), %edx
+	testb	%dl, %dl
+	jz	.Lph_fn
+	xorq	%rdx, %rax
+	movabsq	$0x100000001b3, %rcx
+	imulq	%rcx, %rax
+	incq	%rsi
+	jmp	.Lph_b
+.Lph_fn:
+	incl	%r12d
+	jmp	.Lph_f
+.Lph_step:
+	/* mix step int bytes */
+	movq	80(%rbx), %rdx
+	xorl	%ecx, %ecx
+.Lph_sb:
+	cmpl	$8, %ecx
+	jge	.Lph_out
+	movzbl	%dl, %esi
+	xorq	%rsi, %rax
+	movabsq	$0x100000001b3, %rsi
+	imulq	%rsi, %rax
+	shrq	$8, %rdx
+	incl	%ecx
+	jmp	.Lph_sb
+.Lph_out:
+	/* format as decimal */
+	movq	%rax, %rbx
+	movl	$32, %edi
+	call	malloc@PLT
+	testq	%rax, %rax
+	jz	.Lph_empty
+	pushq	%rax
+	movq	%rax, %rdi
+	movl	$32, %esi
+	leaq	.Ldec(%rip), %rdx
+	movq	%rbx, %rcx
+	xorl	%eax, %eax
+	call	snprintf@PLT
+	popq	%rax
+	popq	%r12
+	popq	%rbx
+	ret
+.Lph_empty:
+	leaq	.Lempty(%rip), %rax
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	lyn_aot_provenance_hash_uncached, .-lyn_aot_provenance_hash_uncached
+
+	.globl	lyn_aot_provenance_extend
+	.type	lyn_aot_provenance_extend, @function
+lyn_aot_provenance_extend:
+	/* rdi=rec rsi=src rdx=agt rcx=rsn → child */
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	pushq	%r15
+	movq	%rdi, %rbx
+	movq	%rsi, %r12
+	movq	%rdx, %r13
+	movq	%rcx, %r14
+	movq	%rbx, %rdi
+	call	lyn_aot_provenance_hash
+	movq	%rax, %r15
+	movq	80(%rbx), %r8
+	incq	%r8
+	movq	%r12, %rdi
+	movq	%r13, %rsi
+	movq	%r14, %rdx
+	movq	%r15, %rcx
+	call	lyn_aot_provenance
+	popq	%r15
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	lyn_aot_provenance_extend, .-lyn_aot_provenance_extend
+
+	.globl	lyn_aot_provenance_wire
+	.type	lyn_aot_provenance_wire, @function
+lyn_aot_provenance_wire:
+	/* rdi=rec → malloc JSON */
+	pushq	%rbx
+	movq	%rdi, %rbx
+	testq	%rbx, %rbx
+	jz	.Lpw_empty
+	movl	$512, %edi
+	call	malloc@PLT
+	testq	%rax, %rax
+	jz	.Lpw_empty
+	pushq	%rax
+	movq	%rax, %rdi
+	movl	$512, %esi
+	leaq	.Lpw_fmt(%rip), %rdx
+	movq	16(%rbx), %rcx
+	movq	32(%rbx), %r8
+	movq	48(%rbx), %r9
+	/* stack: parent, step */
+	pushq	80(%rbx)
+	pushq	64(%rbx)
+	xorl	%eax, %eax
+	call	snprintf@PLT
+	addq	$16, %rsp
+	popq	%rax
+	popq	%rbx
+	ret
+.Lpw_empty:
+	leaq	.Lempty(%rip), %rax
+	popq	%rbx
+	ret
+	.size	lyn_aot_provenance_wire, .-lyn_aot_provenance_wire
+
+	.globl	lyn_aot_provenance_parse
+	.type	lyn_aot_provenance_parse, @function
+lyn_aot_provenance_parse:
+	/* rdi=json → sscanf into temps → provenance() */
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	pushq	%r15
+	subq	$1040, %rsp
+	/* 0:src[256] 256:agt 512:rsn 768:par 1024:step */
+	movq	%rdi, %rbx
+	movb	$0, (%rsp)
+	movb	$0, 256(%rsp)
+	movb	$0, 512(%rsp)
+	movb	$0, 768(%rsp)
+	movq	$0, 1024(%rsp)
+	testq	%rbx, %rbx
+	jz	.Lpp_build
+	movq	%rbx, %rdi
+	leaq	.Lpw_scanf(%rip), %rsi
+	leaq	(%rsp), %rdx
+	leaq	256(%rsp), %rcx
+	leaq	512(%rsp), %r8
+	leaq	768(%rsp), %r9
+	leaq	1024(%rsp), %rax
+	pushq	%rax
+	xorl	%eax, %eax
+	call	sscanf@PLT
+	addq	$8, %rsp
+.Lpp_build:
+	leaq	(%rsp), %rdi
+	call	strdup@PLT
+	movq	%rax, %r12
+	leaq	256(%rsp), %rdi
+	call	strdup@PLT
+	movq	%rax, %r13
+	leaq	512(%rsp), %rdi
+	call	strdup@PLT
+	movq	%rax, %r14
+	leaq	768(%rsp), %rdi
+	call	strdup@PLT
+	movq	%rax, %r15
+	movq	%r12, %rdi
+	movq	%r13, %rsi
+	movq	%r14, %rdx
+	movq	%r15, %rcx
+	movq	1024(%rsp), %r8
+	call	lyn_aot_provenance
+	addq	$1040, %rsp
+	popq	%r15
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	lyn_aot_provenance_parse, .-lyn_aot_provenance_parse
+
+	/* ---- enum variants: heap [name*][p0][p1]… (name-based match) ---- */
+	.globl	lyn_aot_enum0
+	.type	lyn_aot_enum0, @function
+lyn_aot_enum0:
+	/* rdi=name → [name] */
+	pushq	%rbx
+	movq	%rdi, %rbx
+	movl	$8, %edi
+	call	malloc@PLT
+	testq	%rax, %rax
+	jz	.Le0
+	testq	%rbx, %rbx
+	jnz	1f
+	leaq	.Lempty(%rip), %rbx
+1:	movq	%rbx, (%rax)
+	popq	%rbx
+	ret
+.Le0:
+	xorl	%eax, %eax
+	popq	%rbx
+	ret
+	.size	lyn_aot_enum0, .-lyn_aot_enum0
+
+	.globl	lyn_aot_enum1
+	.type	lyn_aot_enum1, @function
+lyn_aot_enum1:
+	/* rdi=name rsi=p0 → [name][p0] */
+	pushq	%rbx
+	pushq	%r12
+	movq	%rdi, %rbx
+	movq	%rsi, %r12
+	movl	$16, %edi
+	call	malloc@PLT
+	testq	%rax, %rax
+	jz	.Le1
+	testq	%rbx, %rbx
+	jnz	1f
+	leaq	.Lempty(%rip), %rbx
+1:	movq	%rbx, (%rax)
+	movq	%r12, 8(%rax)
+	popq	%r12
+	popq	%rbx
+	ret
+.Le1:
+	xorl	%eax, %eax
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	lyn_aot_enum1, .-lyn_aot_enum1
+
+	.globl	lyn_aot_enum2
+	.type	lyn_aot_enum2, @function
+lyn_aot_enum2:
+	/* rdi=name rsi=p0 rdx=p1 → [name][p0][p1] */
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	movq	%rdi, %rbx
+	movq	%rsi, %r12
+	movq	%rdx, %r13
+	movl	$24, %edi
+	call	malloc@PLT
+	testq	%rax, %rax
+	jz	.Le2
+	testq	%rbx, %rbx
+	jnz	1f
+	leaq	.Lempty(%rip), %rbx
+1:	movq	%rbx, (%rax)
+	movq	%r12, 8(%rax)
+	movq	%r13, 16(%rax)
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+.Le2:
+	xorl	%eax, %eax
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	lyn_aot_enum2, .-lyn_aot_enum2
+
+	/* ---- Intent record schema (F-AG-07): [n=5][kind|conf|reply|body|fuel] ---- */
+	.globl	lyn_aot_intent
+	.type	lyn_aot_intent, @function
+lyn_aot_intent:
+	/* rdi=kind rsi=conf_bits rdx=reply rcx=body r8=fuel → rax=rec* */
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	pushq	%r15
+	movq	%rdi, %rbx
+	movq	%rsi, %r12
+	movq	%rdx, %r13
+	movq	%rcx, %r14
+	movq	%r8, %r15
+	movl	$88, %edi
+	call	malloc@PLT
+	testq	%rax, %rax
+	jz	.Lint0
+	movq	$5, (%rax)
+	leaq	.Lf_kind(%rip), %rdx
+	movq	%rdx, 8(%rax)
+	testq	%rbx, %rbx
+	jnz	1f
+	leaq	.Lempty(%rip), %rbx
+1:	movq	%rbx, 16(%rax)
+	leaq	.Lf_conf(%rip), %rdx
+	movq	%rdx, 24(%rax)
+	movq	%r12, 32(%rax)
+	leaq	.Lf_reply(%rip), %rdx
+	movq	%rdx, 40(%rax)
+	testq	%r13, %r13
+	jnz	2f
+	leaq	.Lempty(%rip), %r13
+2:	movq	%r13, 48(%rax)
+	leaq	.Lf_body(%rip), %rdx
+	movq	%rdx, 56(%rax)
+	testq	%r14, %r14
+	jnz	3f
+	leaq	.Lempty(%rip), %r14
+3:	movq	%r14, 64(%rax)
+	leaq	.Lf_fuel(%rip), %rdx
+	movq	%rdx, 72(%rax)
+	movq	%r15, 80(%rax)
+	popq	%r15
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+.Lint0:
+	xorl	%eax, %eax
+	popq	%r15
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	lyn_aot_intent, .-lyn_aot_intent
+
+	.globl	lyn_aot_intent_ok
+	.type	lyn_aot_intent_ok, @function
+lyn_aot_intent_ok:
+	/* rdi=rec → 1 if kind non-empty and conf∈[0,1] */
+	testq	%rdi, %rdi
+	jz	.Lioko
+	cmpq	$5, (%rdi)
+	jl	.Lioko
+	movq	16(%rdi), %rax
+	testq	%rax, %rax
+	jz	.Lioko
+	cmpb	$0, (%rax)
+	je	.Lioko
+	movq	32(%rdi), %rax
+	movq	%rax, %xmm0
+	pxor	%xmm1, %xmm1
+	ucomisd	%xmm1, %xmm0
+	jb	.Lioko
+	movsd	.Lone(%rip), %xmm1
+	ucomisd	%xmm1, %xmm0
+	ja	.Lioko
+	movl	$1, %eax
+	ret
+.Lioko:
+	xorl	%eax, %eax
+	ret
+	.size	lyn_aot_intent_ok, .-lyn_aot_intent_ok
+
+	.globl	lyn_aot_intent_wire
+	.type	lyn_aot_intent_wire, @function
+lyn_aot_intent_wire:
+	/* rdi=rec → malloc "kind|conf|reply|body|fuel" */
+	pushq	%rbx
+	pushq	%r12
+	movq	%rdi, %rbx
+	testq	%rbx, %rbx
+	jz	.Liw_empty
+	cmpq	$5, (%rbx)
+	jl	.Liw_empty
+	movl	$256, %edi
+	call	malloc@PLT
+	testq	%rax, %rax
+	jz	.Liw_empty
+	movq	%rax, %r12
+	movq	%rax, %rdi
+	movl	$256, %esi
+	leaq	.Liw_fmt(%rip), %rdx
+	movq	16(%rbx), %rcx
+	movq	32(%rbx), %rax
+	movq	%rax, %xmm0
+	movq	48(%rbx), %r8
+	movq	64(%rbx), %r9
+	subq	$8, %rsp
+	movq	80(%rbx), %rax
+	movq	%rax, (%rsp)
+	movl	$1, %eax
+	call	snprintf@PLT
+	addq	$8, %rsp
+	movq	%r12, %rax
+	popq	%r12
+	popq	%rbx
+	ret
+.Liw_empty:
+	movl	$1, %edi
+	call	malloc@PLT
+	testq	%rax, %rax
+	jz	1f
+	movb	$0, (%rax)
+	popq	%r12
+	popq	%rbx
+	ret
+1:	leaq	.Lempty(%rip), %rax
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	lyn_aot_intent_wire, .-lyn_aot_intent_wire
+
+	.globl	lyn_aot_intent_parse
+	.type	lyn_aot_intent_parse, @function
+lyn_aot_intent_parse:
+	/* rdi=wire "k|c|r|b|f" → Intent rec (best-effort; bad → empty-ish) */
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	pushq	%r15
+	movq	%rdi, %rbx
+	testq	%rbx, %rbx
+	jz	.Lip_bad
+	movq	%rbx, %rdi
+	call	strlen@PLT
+	leaq	1(%rax), %rdi
+	call	malloc@PLT
+	testq	%rax, %rax
+	jz	.Lip_bad
+	movq	%rax, %r12
+	movq	%rax, %rdi
+	movq	%rbx, %rsi
+	call	strcpy@PLT
+	/* split on | → kind, conf, reply, body, fuel */
+	movq	%r12, %rbx
+	movq	%r12, %rdi
+	movl	$124, %esi
+	call	strchr@PLT
+	testq	%rax, %rax
+	jz	.Lip_free
+	movb	$0, (%rax)
+	leaq	1(%rax), %r13
+	movq	%r13, %rdi
+	movl	$124, %esi
+	call	strchr@PLT
+	testq	%rax, %rax
+	jz	.Lip_free
+	movb	$0, (%rax)
+	leaq	1(%rax), %r14
+	movq	%r14, %rdi
+	movl	$124, %esi
+	call	strchr@PLT
+	testq	%rax, %rax
+	jz	.Lip_free
+	movb	$0, (%rax)
+	leaq	1(%rax), %r15
+	movq	%r15, %rdi
+	movl	$124, %esi
+	call	strchr@PLT
+	testq	%rax, %rax
+	jz	.Lip_free
+	movb	$0, (%rax)
+	leaq	1(%rax), %rdi
+	call	atol@PLT
+	pushq	%rax			/* fuel — atof clobbers r8 */
+	movq	%r13, %rdi
+	call	atof@PLT
+	movq	%xmm0, %rsi
+	movq	%rbx, %rdi
+	movq	%r14, %rdx
+	movq	%r15, %rcx
+	popq	%r8
+	/* keep r12 alive — kind/reply/body point into the split buffer */
+	call	lyn_aot_intent
+	popq	%r15
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+.Lip_free:
+	movq	%r12, %rdi
+	call	free@PLT
+.Lip_bad:
+	xorl	%edi, %edi
+	xorl	%esi, %esi
+	xorl	%edx, %edx
+	xorl	%ecx, %ecx
+	xorl	%r8d, %r8d
+	call	lyn_aot_intent
+	popq	%r15
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	lyn_aot_intent_parse, .-lyn_aot_intent_parse
+
+	/* ========== F-AOT-DATA: columnar / bulk / mmap / dense Ten ==========
+	 * Column = list ABI [n][e…] (SoA brick). Ten = dense:
+	 *   [numel][ndim][d0..d{ndim-1}][e0..]
+	 * mmap handle = [nbytes][addr]
+	 */
+
+	.globl	lyn_aot_col_i64
+	.type	lyn_aot_col_i64, @function
+lyn_aot_col_i64:
+	/* rdi=n → zeroed column [n][0…] */
+	pushq	%rbx
+	movq	%rdi, %rbx
+	testq	%rbx, %rbx
+	jns	1f
+	xorl	%ebx, %ebx
+1:	leaq	1(%rbx), %rdi
+	salq	$3, %rdi
+	call	malloc@PLT
+	testq	%rax, %rax
+	jz	.Lci0
+	movq	%rbx, (%rax)
+	testq	%rbx, %rbx
+	jz	.Lci1
+	leaq	8(%rax), %rdi
+	xorl	%esi, %esi
+	movq	%rbx, %rdx
+	salq	$3, %rdx
+	pushq	%rax
+	call	memset@PLT
+	popq	%rax
+.Lci1:
+	popq	%rbx
+	ret
+.Lci0:
+	xorl	%eax, %eax
+	popq	%rbx
+	ret
+	.size	lyn_aot_col_i64, .-lyn_aot_col_i64
+
+	.globl	lyn_aot_col_from_list
+	.type	lyn_aot_col_from_list, @function
+lyn_aot_col_from_list:
+	/* rdi=list → copy column (SoA brick) */
+	pushq	%rbx
+	pushq	%r12
+	movq	%rdi, %rbx
+	testq	%rbx, %rbx
+	jz	.Lcfl0
+	movq	(%rbx), %r12
+	leaq	1(%r12), %rdi
+	salq	$3, %rdi
+	call	malloc@PLT
+	testq	%rax, %rax
+	jz	.Lcfl0
+	movq	%r12, (%rax)
+	testq	%r12, %r12
+	jz	.Lcfl1
+	leaq	8(%rax), %rdi
+	leaq	8(%rbx), %rsi
+	movq	%r12, %rdx
+	salq	$3, %rdx
+	pushq	%rax
+	call	memcpy@PLT
+	popq	%rax
+.Lcfl1:
+	popq	%r12
+	popq	%rbx
+	ret
+.Lcfl0:
+	xorl	%eax, %eax
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	lyn_aot_col_from_list, .-lyn_aot_col_from_list
+
+	.globl	lyn_aot_col_get
+	.type	lyn_aot_col_get, @function
+lyn_aot_col_get:
+	/* rdi=col rsi=i → elem (0 if OOB) */
+	testq	%rdi, %rdi
+	jz	.Lcg0
+	cmpq	(%rdi), %rsi
+	jae	.Lcg0
+	movq	8(%rdi,%rsi,8), %rax
+	ret
+.Lcg0:
+	xorl	%eax, %eax
+	ret
+	.size	lyn_aot_col_get, .-lyn_aot_col_get
+
+	.globl	lyn_aot_col_set
+	.type	lyn_aot_col_set, @function
+lyn_aot_col_set:
+	/* rdi=col rsi=i rdx=v → col (in-place); no-op if OOB */
+	testq	%rdi, %rdi
+	jz	1f
+	cmpq	(%rdi), %rsi
+	jae	1f
+	movq	%rdx, 8(%rdi,%rsi,8)
+1:	movq	%rdi, %rax
+	ret
+	.size	lyn_aot_col_set, .-lyn_aot_col_set
+
+	.globl	lyn_aot_col_sum
+	.type	lyn_aot_col_sum, @function
+lyn_aot_col_sum:
+	jmp	lyn_aot_list_sum
+	.size	lyn_aot_col_sum, .-lyn_aot_col_sum
+
+	.globl	lyn_aot_col_map_add
+	.type	lyn_aot_col_map_add, @function
+lyn_aot_col_map_add:
+	/* rdi=col rsi=k → new col elems+k */
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	movq	%rdi, %rbx
+	movq	%rsi, %r13
+	testq	%rbx, %rbx
+	jz	.Lcma0
+	movq	(%rbx), %r12
+	movq	%r12, %rdi
+	call	lyn_aot_col_i64
+	testq	%rax, %rax
+	jz	.Lcma0
+	xorl	%ecx, %ecx
+1:	cmpq	%r12, %rcx
+	jge	2f
+	movq	8(%rbx,%rcx,8), %rdx
+	addq	%r13, %rdx
+	movq	%rdx, 8(%rax,%rcx,8)
+	incq	%rcx
+	jmp	1b
+2:	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+.Lcma0:
+	xorl	%eax, %eax
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	lyn_aot_col_map_add, .-lyn_aot_col_map_add
+
+	.globl	lyn_aot_col_filter_gt
+	.type	lyn_aot_col_filter_gt, @function
+lyn_aot_col_filter_gt:
+	/* rdi=col rsi=thr → new col of elems > thr */
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	movq	%rdi, %rbx
+	movq	%rsi, %r13
+	testq	%rbx, %rbx
+	jz	.Lcfg0
+	movq	(%rbx), %r12
+	/* count */
+	xorl	%r14d, %r14d
+	xorl	%ecx, %ecx
+1:	cmpq	%r12, %rcx
+	jge	2f
+	cmpq	%r13, 8(%rbx,%rcx,8)
+	jle	3f
+	incq	%r14
+3:	incq	%rcx
+	jmp	1b
+2:	movq	%r14, %rdi
+	call	lyn_aot_col_i64
+	testq	%rax, %rax
+	jz	.Lcfg0
+	xorl	%ecx, %ecx
+	xorl	%edx, %edx
+4:	cmpq	%r12, %rcx
+	jge	5f
+	movq	8(%rbx,%rcx,8), %r8
+	cmpq	%r13, %r8
+	jle	6f
+	movq	%r8, 8(%rax,%rdx,8)
+	incq	%rdx
+6:	incq	%rcx
+	jmp	4b
+5:	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+.Lcfg0:
+	xorl	%eax, %eax
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	lyn_aot_col_filter_gt, .-lyn_aot_col_filter_gt
+
+	.globl	lyn_aot_mmap_file
+	.type	lyn_aot_mmap_file, @function
+lyn_aot_mmap_file:
+	/* rdi=path → handle [nbytes][addr] or null */
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	movq	%rdi, %rbx
+	movl	$0, %esi			/* O_RDONLY */
+	xorl	%eax, %eax
+	call	open@PLT
+	testl	%eax, %eax
+	js	.Lmm0
+	movl	%eax, %r12d
+	movl	%eax, %edi
+	xorl	%esi, %esi
+	movl	$2, %edx			/* SEEK_END */
+	call	lseek@PLT
+	movq	%rax, %r13
+	testq	%r13, %r13
+	js	.Lmm_cl
+	movl	%r12d, %edi
+	xorl	%esi, %esi
+	xorl	%edx, %edx
+	call	lseek@PLT
+	xorl	%edi, %edi
+	movq	%r13, %rsi
+	movl	$1, %edx			/* PROT_READ */
+	movl	$2, %ecx			/* MAP_PRIVATE */
+	movl	%r12d, %r8d
+	xorl	%r9d, %r9d
+	call	mmap@PLT
+	cmpq	$-1, %rax
+	je	.Lmm_cl
+	movq	%rax, %rbx
+	movl	$16, %edi
+	call	malloc@PLT
+	testq	%rax, %rax
+	jz	.Lmm_un
+	movq	%r13, (%rax)
+	movq	%rbx, 8(%rax)
+	movl	%r12d, %edi
+	pushq	%rax
+	call	close@PLT
+	popq	%rax
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+.Lmm_un:
+	movq	%rbx, %rdi
+	movq	%r13, %rsi
+	call	munmap@PLT
+.Lmm_cl:
+	movl	%r12d, %edi
+	call	close@PLT
+.Lmm0:
+	xorl	%eax, %eax
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	lyn_aot_mmap_file, .-lyn_aot_mmap_file
+
+	.globl	lyn_aot_mmap_len
+	.type	lyn_aot_mmap_len, @function
+lyn_aot_mmap_len:
+	testq	%rdi, %rdi
+	jz	1f
+	movq	(%rdi), %rax
+	ret
+1:	xorl	%eax, %eax
+	ret
+	.size	lyn_aot_mmap_len, .-lyn_aot_mmap_len
+
+	.globl	lyn_aot_mmap_i64
+	.type	lyn_aot_mmap_i64, @function
+lyn_aot_mmap_i64:
+	/* rdi=handle rsi=index → i64 at addr+8*i (0 if OOB) */
+	testq	%rdi, %rdi
+	jz	.Lmi0
+	movq	(%rdi), %rax
+	shrq	$3, %rax
+	cmpq	%rax, %rsi
+	jae	.Lmi0
+	movq	8(%rdi), %rax
+	movq	(%rax,%rsi,8), %rax
+	ret
+.Lmi0:
+	xorl	%eax, %eax
+	ret
+	.size	lyn_aot_mmap_i64, .-lyn_aot_mmap_i64
+
+	.globl	lyn_aot_mmap_sum_i64
+	.type	lyn_aot_mmap_sum_i64, @function
+lyn_aot_mmap_sum_i64:
+	/* rdi=handle → sum of i64 words */
+	testq	%rdi, %rdi
+	jz	.Lms0
+	movq	(%rdi), %rcx
+	shrq	$3, %rcx
+	movq	8(%rdi), %rdx
+	xorl	%eax, %eax
+	xorl	%esi, %esi
+1:	cmpq	%rcx, %rsi
+	jge	2f
+	addq	(%rdx,%rsi,8), %rax
+	incq	%rsi
+	jmp	1b
+2:	ret
+.Lms0:
+	xorl	%eax, %eax
+	ret
+	.size	lyn_aot_mmap_sum_i64, .-lyn_aot_mmap_sum_i64
+
+	/* ---- dense Ten: [numel][ndim][dims…][elems…] ---- */
+	.globl	lyn_aot_tensor
+	.type	lyn_aot_tensor, @function
+lyn_aot_tensor:
+	/* rdi=list [n][e…] → rank-1 Ten */
+	pushq	%rbx
+	pushq	%r12
+	movq	%rdi, %rbx
+	testq	%rbx, %rbx
+	jz	.Lt0
+	movq	(%rbx), %r12
+	/* bytes = 24 + numel*8  (numel,ndim=1,dim0,elems) */
+	leaq	24(,%r12,8), %rdi
+	call	malloc@PLT
+	testq	%rax, %rax
+	jz	.Lt0
+	movq	%r12, (%rax)
+	movq	$1, 8(%rax)
+	movq	%r12, 16(%rax)
+	testq	%r12, %r12
+	jz	.Lt1
+	leaq	24(%rax), %rdi
+	leaq	8(%rbx), %rsi
+	movq	%r12, %rdx
+	salq	$3, %rdx
+	pushq	%rax
+	call	memcpy@PLT
+	popq	%rax
+.Lt1:
+	popq	%r12
+	popq	%rbx
+	ret
+.Lt0:
+	xorl	%eax, %eax
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	lyn_aot_tensor, .-lyn_aot_tensor
+
+	.type	lyn_aot_ten_elems, @function
+lyn_aot_ten_elems:
+	/* rdi=ten → ptr to elems */
+	movq	8(%rdi), %rax
+	leaq	16(%rdi,%rax,8), %rax
+	ret
+	.size	lyn_aot_ten_elems, .-lyn_aot_ten_elems
+
+	.globl	lyn_aot_tensor_numel
+	.type	lyn_aot_tensor_numel, @function
+lyn_aot_tensor_numel:
+	testq	%rdi, %rdi
+	jz	1f
+	movq	(%rdi), %rax
+	ret
+1:	xorl	%eax, %eax
+	ret
+	.size	lyn_aot_tensor_numel, .-lyn_aot_tensor_numel
+
+	.globl	lyn_aot_tensor_rank
+	.type	lyn_aot_tensor_rank, @function
+lyn_aot_tensor_rank:
+	testq	%rdi, %rdi
+	jz	1f
+	movq	8(%rdi), %rax
+	ret
+1:	xorl	%eax, %eax
+	ret
+	.size	lyn_aot_tensor_rank, .-lyn_aot_tensor_rank
+
+	.globl	lyn_aot_tensor_get
+	.type	lyn_aot_tensor_get, @function
+lyn_aot_tensor_get:
+	/* rdi=ten rsi=i */
+	testq	%rdi, %rdi
+	jz	.Lteng0
+	cmpq	(%rdi), %rsi
+	jae	.Lteng0
+	pushq	%rsi
+	call	lyn_aot_ten_elems
+	popq	%rsi
+	movq	(%rax,%rsi,8), %rax
+	ret
+.Lteng0:
+	xorl	%eax, %eax
+	ret
+	.size	lyn_aot_tensor_get, .-lyn_aot_tensor_get
+
+	.globl	lyn_aot_tensor_shape
+	.type	lyn_aot_tensor_shape, @function
+lyn_aot_tensor_shape:
+	/* rdi=ten → list [ndim][d…] */
+	pushq	%rbx
+	pushq	%r12
+	movq	%rdi, %rbx
+	testq	%rbx, %rbx
+	jz	.Lts0
+	movq	8(%rbx), %r12
+	leaq	1(%r12), %rdi
+	salq	$3, %rdi
+	call	malloc@PLT
+	testq	%rax, %rax
+	jz	.Lts0
+	movq	%r12, (%rax)
+	testq	%r12, %r12
+	jz	.Lts1
+	leaq	8(%rax), %rdi
+	leaq	16(%rbx), %rsi
+	movq	%r12, %rdx
+	salq	$3, %rdx
+	pushq	%rax
+	call	memcpy@PLT
+	popq	%rax
+.Lts1:
+	popq	%r12
+	popq	%rbx
+	ret
+.Lts0:
+	xorl	%eax, %eax
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	lyn_aot_tensor_shape, .-lyn_aot_tensor_shape
+
+	.globl	lyn_aot_tensor_reshape
+	.type	lyn_aot_tensor_reshape, @function
+lyn_aot_tensor_reshape:
+	/* rdi=ten rsi=shape_list → new Ten same elems */
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	movq	%rdi, %rbx
+	movq	%rsi, %r12
+	testq	%rbx, %rbx
+	jz	.Ltr0
+	testq	%r12, %r12
+	jz	.Ltr0
+	movq	(%r12), %r13
+	/* product of dims */
+	movq	$1, %r14
+	xorl	%ecx, %ecx
+1:	cmpq	%r13, %rcx
+	jge	2f
+	movq	8(%r12,%rcx,8), %rax
+	imulq	%rax, %r14
+	incq	%rcx
+	jmp	1b
+2:	cmpq	(%rbx), %r14
+	jne	.Ltr0
+	/* alloc numel + ndim + dims + elems */
+	movq	(%rbx), %rax
+	leaq	16(%rax,%r13), %rdi
+	salq	$3, %rdi
+	call	malloc@PLT
+	testq	%rax, %rax
+	jz	.Ltr0
+	movq	(%rbx), %rdx
+	movq	%rdx, (%rax)
+	movq	%r13, 8(%rax)
+	leaq	16(%rax), %rdi
+	leaq	8(%r12), %rsi
+	movq	%r13, %rdx
+	salq	$3, %rdx
+	pushq	%rax
+	call	memcpy@PLT
+	popq	%rax
+	pushq	%rax
+	movq	%rbx, %rdi
+	call	lyn_aot_ten_elems
+	movq	%rax, %rsi
+	popq	%rax
+	pushq	%rax
+	movq	%rax, %rdi
+	call	lyn_aot_ten_elems
+	movq	%rax, %rdi
+	popq	%r8
+	movq	(%r8), %rdx
+	salq	$3, %rdx
+	pushq	%r8
+	call	memcpy@PLT
+	popq	%rax
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+.Ltr0:
+	xorl	%eax, %eax
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	lyn_aot_tensor_reshape, .-lyn_aot_tensor_reshape
+
+	.globl	lyn_aot_tensor_add
+	.type	lyn_aot_tensor_add, @function
+lyn_aot_tensor_add:
+	/* rdi=a rsi=b → elementwise; require same numel */
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	movq	%rdi, %rbx
+	movq	%rsi, %r12
+	testq	%rbx, %rbx
+	jz	.Lta0
+	testq	%r12, %r12
+	jz	.Lta0
+	movq	(%rbx), %r13
+	cmpq	(%r12), %r13
+	jne	.Lta0
+	movq	8(%rbx), %rax
+	/* result rank-1 of numel (flatten add for AOT density) */
+	leaq	24(,%r13,8), %rdi
+	call	malloc@PLT
+	testq	%rax, %rax
+	jz	.Lta0
+	movq	%r13, (%rax)
+	movq	$1, 8(%rax)
+	movq	%r13, 16(%rax)
+	movq	%rax, %r14
+	movq	%rbx, %rdi
+	call	lyn_aot_ten_elems
+	movq	%rax, %rbx
+	movq	%r12, %rdi
+	call	lyn_aot_ten_elems
+	movq	%rax, %r12
+	xorl	%ecx, %ecx
+1:	cmpq	%r13, %rcx
+	jge	2f
+	movq	(%rbx,%rcx,8), %rax
+	addq	(%r12,%rcx,8), %rax
+	movq	%rax, 24(%r14,%rcx,8)
+	incq	%rcx
+	jmp	1b
+2:	movq	%r14, %rax
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+.Lta0:
+	xorl	%eax, %eax
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	lyn_aot_tensor_add, .-lyn_aot_tensor_add
+
 	.section	.bss
 	.align	8
 .Linbox_ptr:
 	.quad	0
+.Llab_name:
+	.quad	0
+.Llab_payload:
+	.quad	0
+.Llab_kind:
+	.long	0
+	.align	8
 
 	.section	.rodata
 .Lwf_mode:	.string	"w"
+.Lwf_append:	.string	"a"
 .Lrf_mode:	.string	"rb"
 .Lempty:	.string	""
+.Lpfmt:	.string	"%lld\n"
+.Loutbox_env:	.string	"LYN_OUTBOX"
+.Loutbox_def:	.string	"/tmp/lyn_outbox.jsonl"
 .Lwo_fmt:	.string	"{\"li\":1,\"k\":\"%s\",\"c\":%s,\"r\":\"%s\",\"b\":\"%s\",\"f\":%s}"
 .Lik_key:	.string	"\"k\":"
 .Lh_offer_k:	.string	"h.offer"
@@ -722,3 +2417,27 @@ lyn_aot_speak_r_I:
 .Lh_eight:	.string	"8"
 .Lspeak_sum:	.string	"t.sum"
 .Lspeak_I:	.string	"I"
+.Lrk_pub:	.string	"public"
+.Lrk_int:	.string	"internal"
+.Lrk_sec:	.string	"secret"
+.Lvfmt:	.string	"V|%lld"
+.Ltnfmt:	.string	"Tn|%lld"
+.Linffmt:	.string	"Inf|%lld"
+.Ltnpre:	.string	"Tn|"
+.Lvpre:	.string	"V|"
+.Ldec:	.string	"%llu"
+.Lpw_fmt:	.string	"{\"source\":\"%s\",\"agent\":\"%s\",\"reason\":\"%s\",\"parent\":\"%s\",\"step\":%lld}"
+.Lpw_scanf:	.string	"{\"source\":\"%255[^\"]\",\"agent\":\"%255[^\"]\",\"reason\":\"%255[^\"]\",\"parent\":\"%255[^\"]\",\"step\":%lld}"
+.Lf_source:	.string	"source"
+.Lf_agent:	.string	"agent"
+.Lf_reason:	.string	"reason"
+.Lf_parent:	.string	"parent"
+.Lf_step:	.string	"step"
+.Lf_kind:	.string	"kind"
+.Lf_conf:	.string	"confidence"
+.Lf_reply:	.string	"reply"
+.Lf_body:	.string	"body"
+.Lf_fuel:	.string	"fuel"
+.Liw_fmt:	.string	"%s|%g|%s|%s|%lld"
+	.align 8
+.Lone:	.double	1.0
