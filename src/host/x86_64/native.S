@@ -258,7 +258,16 @@ n_paths:
 /* AOT unknown call: wrapping_* / str_int. rdi=call expr. eax=1 handled. */
 	.globl	aot_kit_call
 	.type	aot_kit_call, @function
+/* SysV: the body does 2 pushes, which leaves %rsp 16-byte MISaligned at every call below (aot_expr ->
+   snprintf then faults on vmovdqa). The extra return address pushed by this wrapper flips the parity
+   once, instead of touching ~40 epilogues. */
 aot_kit_call:
+	call	aot_kit_call_body
+	ret
+	.size	aot_kit_call, .-aot_kit_call
+
+	.type	aot_kit_call_body, @function
+aot_kit_call_body:
 	pushq	%rbx
 	pushq	%r12
 	movq	%rdi, %rbx
@@ -2754,7 +2763,7 @@ aot_kit_call:
 	popq	%r12
 	popq	%rbx
 	ret
-	.size	aot_kit_call, .-aot_kit_call
+	.size	aot_kit_call_body, .-aot_kit_call_body
 
 	.section	.rodata
 n_obj:	.string	"--emit-obj"
