@@ -527,24 +527,23 @@ lyn_aot_wire_out:
 	call	malloc@PLT
 	testq	%rax, %rax
 	jz	.Lwo_fail
-	pushq	%rax
+	subq	$32, %rsp
+	movq	%rax, 16(%rsp)
 	movq	%rax, %rdi
 	movl	$65536, %esi
 	leaq	.Lwo_fmt(%rip), %rdx
 	movq	%rbx, %rcx
 	movq	%r12, %r8
 	movq	%r13, %r9
-	pushq	%r15
-	pushq	%r14
+	movq	%r14, (%rsp)
+	movq	%r15, 8(%rsp)
 	xorl	%eax, %eax
 	call	snprintf@PLT
-	addq	$16, %rsp
-	popq	%rax
 	/* append JSON line to LYN_OUTBOX or /tmp/lyn_outbox.jsonl (real outbox) */
-	pushq	%rax
-	movq	%rax, %rdi
+	movq	16(%rsp), %rdi
 	call	lyn_aot_outbox_append
-	popq	%rax
+	movq	16(%rsp), %rax
+	addq	$32, %rsp
 	popq	%r15
 	popq	%r14
 	popq	%r13
@@ -1436,12 +1435,11 @@ lyn_aot_provenance:
 	movq	%r15, 80(%rax)
 	movq	$0, 88(%rax)
 	/* cache hash at 88 for pointer-stable == */
-	pushq	%rax
+	movq	%rax, %rbx
 	movq	%rax, %rdi
 	call	lyn_aot_provenance_hash_uncached
-	popq	%rdx
-	movq	%rax, 88(%rdx)
-	movq	%rdx, %rax
+	movq	%rax, 88(%rbx)
+	movq	%rbx, %rax
 	popq	%r15
 	popq	%r14
 	popq	%r13

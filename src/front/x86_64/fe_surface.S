@@ -50,6 +50,10 @@ surf_tok:
 
 	.type	surf_zero, @function
 surf_zero:
+	/* parity wrapper: body does an even number of 8-byte pushes/subs, so SysV alignment only holds if it is entered with %rsp 16-aligned */
+	call	surf_zero_body
+	ret
+surf_zero_body:
 	pxor	%xmm0, %xmm0
 	movl	$88, %edi
 	call	aalloc
@@ -145,6 +149,10 @@ surf_dot_is_call:
 	.globl	surf_contract_open
 	.type	surf_contract_open, @function
 surf_contract_open:
+	/* parity wrapper: body does an even number of 8-byte pushes/subs, so SysV alignment only holds if it is entered with %rsp 16-aligned */
+	call	surf_contract_open_body
+	ret
+surf_contract_open_body:
 	call	surf_tok
 	movl	(%rax), %edx
 	cmpl	$6, %edx
@@ -166,6 +174,10 @@ surf_contract_open:
 	.globl	surf_contract_close
 	.type	surf_contract_close, @function
 surf_contract_close:
+	/* parity wrapper: body does an even number of 8-byte pushes/subs, so SysV alignment only holds if it is entered with %rsp 16-aligned */
+	call	surf_contract_close_body
+	ret
+surf_contract_close_body:
 	movl	%edi, %r8d
 	call	surf_tok
 	cmpl	%r8d, (%rax)
@@ -710,6 +722,10 @@ surf_variant:
 	.globl	surf_unbound
 	.type	surf_unbound, @function
 surf_unbound:
+	/* parity wrapper: body does an even number of 8-byte pushes/subs, so SysV alignment only holds if it is entered with %rsp 16-aligned */
+	call	surf_unbound_body
+	ret
+surf_unbound_body:
 	pushq	%rbx
 	pushq	%rsi
 	movq	%rdi, %rbx
@@ -1055,6 +1071,10 @@ surf_call_clos:
 	.globl	surf_try_closure
 	.type	surf_try_closure, @function
 surf_try_closure:
+	/* parity wrapper: body does an even number of 8-byte pushes/subs, so SysV alignment only holds if it is entered with %rsp 16-aligned */
+	call	surf_try_closure_body
+	ret
+surf_try_closure_body:
 	pushq	%rbx
 	pushq	%rdi
 	pushq	%rdx
@@ -1325,6 +1345,20 @@ surf_eval_extra:
 	.size	surf_eval_extra, .-surf_eval_extra
 
 /* rdi=val. eax=1 if printed. */
+/* fputs(str, stdout): surf_print used to call fputs with no stream (garbage %rsi -> segfault).
+   Self-aligning (andq) because its callers push an odd number of saved regs around it. */
+	.type	surf_puts, @function
+surf_puts:
+	pushq	%rbp
+	movq	%rsp, %rbp
+	andq	$-16, %rsp
+	movq	stdout@GOTPCREL(%rip), %rax
+	movq	(%rax), %rsi
+	call	fputs@PLT
+	leave
+	ret
+	.size	surf_puts, .-surf_puts
+
 	.globl	surf_print
 	.type	surf_print, @function
 surf_print:
@@ -1349,7 +1383,7 @@ surf_print:
 	ret
 .Lpr_r:
 	movq	16(%rbx), %rdi
-	call	fputs@PLT
+	call	surf_puts
 	movl	$123, %edi
 	call	putchar@PLT
 	movl	32(%rbx), %ecx
@@ -1375,7 +1409,7 @@ surf_print:
 	pushq	%rdx
 	pushq	%rcx
 	pushq	%r8
-	call	fputs@PLT
+	call	surf_puts
 	movl	$58, %edi
 	call	putchar@PLT
 	popq	%r8
@@ -1404,7 +1438,7 @@ surf_print:
 	pushq	%rdx
 	pushq	%rcx
 	pushq	%r8
-	call	fputs@PLT
+	call	surf_puts
 	popq	%r8
 	popq	%rcx
 	popq	%rdx
@@ -1435,7 +1469,7 @@ surf_print:
 	ret
 .Lpr_c:
 	movq	16(%rbx), %rdi
-	call	fputs@PLT
+	call	surf_puts
 	cmpl	$0, 32(%rbx)
 	je	.Lpr_c0
 	movl	$40, %edi
@@ -1452,7 +1486,7 @@ surf_print:
 	cmpl	$2, (%rdi)
 	jne	.Lpr_cp
 	movq	16(%rdi), %rdi
-	call	fputs@PLT
+	call	surf_puts
 .Lpr_cp:
 	movl	$41, %edi
 	call	putchar@PLT
@@ -1742,6 +1776,10 @@ surf_pat_unbind:
 	.globl	surf_ty_args
 	.type	surf_ty_args, @function
 surf_ty_args:
+	/* parity wrapper: body does an even number of 8-byte pushes/subs, so SysV alignment only holds if it is entered with %rsp 16-aligned */
+	call	surf_ty_args_body
+	ret
+surf_ty_args_body:
 	call	surf_tok
 	cmpl	$8, (%rax)
 	jne	.Lta0
@@ -1773,6 +1811,10 @@ surf_ty_args:
 	.globl	surf_tyargs_ahead
 	.type	surf_tyargs_ahead, @function
 surf_tyargs_ahead:
+	/* parity wrapper: body does an even number of 8-byte pushes/subs, so SysV alignment only holds if it is entered with %rsp 16-aligned */
+	call	surf_tyargs_ahead_body
+	ret
+surf_tyargs_ahead_body:
 	call	surf_tok
 	cmpl	$8, (%rax)
 	jne	.Lth0
@@ -1814,6 +1856,10 @@ surf_tyargs_ahead:
 	.globl	surf_fn_after_name
 	.type	surf_fn_after_name, @function
 surf_fn_after_name:
+	/* parity wrapper: body does an even number of 8-byte pushes/subs, so SysV alignment only holds if it is entered with %rsp 16-aligned */
+	call	surf_fn_after_name_body
+	ret
+surf_fn_after_name_body:
 	pushq	%rbx
 	pushq	%r12
 	movq	%rdi, %rbx
@@ -1863,6 +1909,10 @@ surf_fn_after_name:
 	.globl	surf_skip_payload
 	.type	surf_skip_payload, @function
 surf_skip_payload:
+	/* parity wrapper: body does an even number of 8-byte pushes/subs, so SysV alignment only holds if it is entered with %rsp 16-aligned */
+	call	surf_skip_payload_body
+	ret
+surf_skip_payload_body:
 	call	surf_tok
 	cmpl	$4, (%rax)
 	jne	.Lsp0
@@ -1893,6 +1943,10 @@ surf_skip_payload:
 	.globl	surf_skip_ascribe
 	.type	surf_skip_ascribe, @function
 surf_skip_ascribe:
+	/* parity wrapper: body does an even number of 8-byte pushes/subs, so SysV alignment only holds if it is entered with %rsp 16-aligned */
+	call	surf_skip_ascribe_body
+	ret
+surf_skip_ascribe_body:
 	call	surf_tok
 	cmpl	$11, (%rax)
 	jne	.Lsa0
@@ -1906,6 +1960,10 @@ surf_skip_ascribe:
 	.globl	surf_pat_ctor
 	.type	surf_pat_ctor, @function
 surf_pat_ctor:
+	/* parity wrapper: body does an even number of 8-byte pushes/subs, so SysV alignment only holds if it is entered with %rsp 16-aligned */
+	call	surf_pat_ctor_body
+	ret
+surf_pat_ctor_body:
 	pushq	%rbx
 	pushq	%r12
 	pushq	%r13
@@ -2003,6 +2061,10 @@ surf_pat_ctor:
 
 	.type	surf_bind, @function
 surf_bind:
+	/* parity wrapper: body does an even number of 8-byte pushes/subs, so SysV alignment only holds if it is entered with %rsp 16-aligned */
+	call	surf_bind_body
+	ret
+surf_bind_body:
 	/* rdi=name rsi=val */
 	subq	$48, %rsp
 	movdqu	(%rsi), %xmm0
@@ -2212,6 +2274,10 @@ surf_is_ctor:
 	.globl	surf_try_ctor
 	.type	surf_try_ctor, @function
 surf_try_ctor:
+	/* parity wrapper: body does an even number of 8-byte pushes/subs, so SysV alignment only holds if it is entered with %rsp 16-aligned */
+	call	surf_try_ctor_body
+	ret
+surf_try_ctor_body:
 	pushq	%rbx
 	pushq	%r12
 	pushq	%r13
@@ -3258,6 +3324,10 @@ surf_mklist:
 
 	.type	surf_some, @function
 surf_some:
+	/* parity wrapper: body does an even number of 8-byte pushes/subs, so SysV alignment only holds if it is entered with %rsp 16-aligned */
+	call	surf_some_body
+	ret
+surf_some_body:
 	/* rdi=out rsi=Val* payload */
 	pushq	%rbx
 	pushq	%r12

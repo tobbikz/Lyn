@@ -611,6 +611,10 @@ h_ccx:
 	.globl	h_cnot
 	.type	h_cnot, @function
 h_cnot:
+	/* parity wrapper: body does an even number of 8-byte pushes/subs, so SysV alignment only holds if it is entered with %rsp 16-aligned */
+	call	h_cnot_body
+	ret
+h_cnot_body:
 	movl	$2, %edi
 	call	sp_need
 	xorl	%edi, %edi

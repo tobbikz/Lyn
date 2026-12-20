@@ -4813,6 +4813,10 @@ h_audit_root:
 	jmp	sp_str
 
 h_audit_append:
+	/* parity wrapper: body does an even number of 8-byte pushes/subs, so SysV alignment only holds if it is entered with %rsp 16-aligned */
+	call	h_audit_append_body
+	ret
+h_audit_append_body:
 	/* audit_append(entry) → Str new_hash */
 	movl	$1, %edi
 	call	sp_need
@@ -5941,6 +5945,10 @@ h_state_cap:
 	jmp	sp_int
 
 h_state_checkpoint:
+	/* parity wrapper: body does an even number of 8-byte pushes/subs, so SysV alignment only holds if it is entered with %rsp 16-aligned */
+	call	h_state_checkpoint_body
+	ret
+h_state_checkpoint_body:
 	movl	$0, %edi
 	call	sp_need
 	subq	$64, %rsp
@@ -6495,6 +6503,10 @@ h_q_width:
 	jmp	sp_int
 
 h_q_measure_inferred:
+	/* parity wrapper: body does an even number of 8-byte pushes/subs, so SysV alignment only holds if it is entered with %rsp 16-aligned */
+	call	h_q_measure_inferred_body
+	ret
+h_q_measure_inferred_body:
 	/* measure_inferred(q) → Str "V|0" or "V|1" (epistemic) */
 	movl	$1, %edi
 	call	sp_need
@@ -6621,6 +6633,10 @@ h_q_coupling:
 	jmp	sp_int
 
 h_q_coupling_get:
+	/* parity wrapper: body does an even number of 8-byte pushes/subs, so SysV alignment only holds if it is entered with %rsp 16-aligned */
+	call	h_q_coupling_get_body
+	ret
+h_q_coupling_get_body:
 	movl	$0, %edi
 	call	sp_need
 	movq	q_cpl(%rip), %rdi
