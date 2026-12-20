@@ -182,6 +182,28 @@ m/gui
 }
 
 .f/clip(f: S, cv: I, x: I, y: I, w: I, h: I) > S { ^fin(f, box(o("draw_clip", cv), x, y, w, h)) }
+/// translucent / offset group: everything until `group_end` is composited with alpha 0..255 and shifted by (dx, dy)
+.f/group(f: S, cv: I, dx: I, dy: I, alpha: I) > S { ^fin(f, box(o("draw_group", cv), dx, dy, alpha, 0)) }
+.f/group_end(f: S, cv: I) > S { ^fin(f, o("draw_group_end", cv)) }
+/// animation register: eased by the host at display rate. First sight sets it to `to` (no animation);
+/// a later change of `to` eases from the current value over `ms`
+.f/reg(f: S, name: S, to: I, ms: I) > S { ^fin(f, kn(kn(ks(o("reg_set", 0), "name", name), "to", to), "ms", ms)) }
+/// same, but a register seen for the first time starts at `from` (enter animations: use a fresh name per appearance)
+.f/reg_from(f: S, name: S, from: I, to: I, ms: I) > S {
+  ^fin(f, kn(kn(kn(ks(o("reg_set", 0), "name", name), "to", to), "from", from), "ms", ms))
+}
+/// linear variant of `reg_from` (progress sweeps)
+.f/reg_lin(f: S, name: S, from: I, to: I, ms: I) > S {
+  ^fin(f, kn(kn(kn(kn(ks(o("reg_set", 0), "name", name), "to", to), "from", from), "ms", ms), "lin", 1))
+}
+/// register-driven group: offset (dx, dy) + constants, opacity from register `ra` (0..255) when non-empty
+.f/group_r(f: S, cv: I, dx: I, dy: I, alpha: I, rx: S, ry: S, ra: S) > S {
+  j := box(o("draw_group", cv), dx, dy, alpha, 0)
+  ?str_len(rx)>0{ j = ks(j, "rx", rx) }
+  ?str_len(ry)>0{ j = ks(j, "ry", ry) }
+  ?str_len(ra)>0{ j = ks(j, "ra", ra) }
+  ^fin(f, j)
+}
 .f/unclip(f: S, cv: I) > S { ^fin(f, o("draw_unclip", cv)) }
 
 .f/image(f: S, cv: I, x: I, y: I, w: I, h: I, path: S) > S {
@@ -232,7 +254,12 @@ m/gui
 .f/scroll_begin(f: S, cv: I, name: S, x: I, y: I, w: I, h: I, content: I) > S {
   ^fin(f, kn(ks(box(o("scroll_begin", cv), x, y, w, h), "name", name), "content", content))
 }
+/// horizontal + vertical scroll area (`contentw` > w enables sideways scroll: shift+wheel / trackpad / bar click)
+.f/scroll_begin_xy(f: S, cv: I, name: S, x: I, y: I, w: I, h: I, content: I, contentw: I) > S {
+  ^fin(f, kn(kn(ks(box(o("scroll_begin", cv), x, y, w, h), "name", name), "content", content), "contentw", contentw))
+}
 .f/scroll_end(f: S, cv: I, name: S) > S { ^fin(f, ks(o("scroll_end", cv), "name", name)) }
+.f/scroll_reset(f: S, name: S) > S { ^fin(f, kn(kn(ks(o("scroll_set", 0), "name", name), "off", 0), "offx", 0)) }
 .f/scroll_set(f: S, name: S, off: I) > S { ^fin(f, kn(ks(o("scroll_set", 0), "name", name), "off", off)) }
 
 .f/focus(f: S, cv: I, name: S) > S { ^fin(f, ks(o("focus", cv), "name", name)) }
@@ -240,8 +267,15 @@ m/gui
 .f/edit_cfg(f: S, name: S, multiline: I, readonly: I) > S {
   ^fin(f, kn(kn(ks(o("edit_cfg", 0), "name", name), "multiline", multiline), "readonly", readonly))
 }
+/// while `grab` is 1 the edit passes Up/Down/Return/Tab/Escape to the app as key:<name> events (autocomplete list)
+.f/edit_grab(f: S, name: S, grab: I) > S { ^fin(f, kn(ks(o("edit_cfg", 0), "name", name), "grab", grab)) }
 .f/edit_set(f: S, name: S, text: S) > S { ^finr(f, ks(o("edit_set", 0), "name", name), text) }
 /// query -> current text of the edit
+/// select bytes [from, to) of an edit (caret ends at `to`), then `edit_insert` replaces the selection
+.f/edit_select(f: S, name: S, from: I, to: I) > S { ^fin(f, kn(kn(ks(o("edit_select", 0), "name", name), "from", from), "to", to)) }
+.f/edit_insert(f: S, name: S, text: S) > S { ^finr(f, ks(o("edit_insert", 0), "name", name), text) }
+/// theme switch: lines "#from #to" remap colours app-wide when frames are parsed (empty text resets)
+.f/palette(f: S, pairs: S) > S { ^finr(f, o("palette", 0), pairs) }
 .f/edit_get(f: S, name: S) > S { ^fin(f, ks(o("edit_get", 0), "name", name)) }
 .f/edit_select_all(f: S, name: S) > S { ^fin(f, ks(o("edit_select_all", 0), "name", name)) }
 
@@ -280,7 +314,14 @@ m/gui
 /// ---- scripted input (test hook / macros): same paths as real mouse + keyboard ----
 
 .f/sim_move(f: S, x: I, y: I) > S { ^fin(f, kn(kn(ks(o("sim", 0), "kind", "move"), "x", x), "y", y)) }
+.f/sim_down(f: S, x: I, y: I) > S { ^fin(f, kn(kn(ks(o("sim", 0), "kind", "down"), "x", x), "y", y)) }
+.f/sim_up(f: S, x: I, y: I) > S { ^fin(f, kn(kn(ks(o("sim", 0), "kind", "up"), "x", x), "y", y)) }
 .f/sim_click(f: S, x: I, y: I) > S { ^fin(f, kn(kn(ks(o("sim", 0), "kind", "click"), "x", x), "y", y)) }
+.f/sim_rclick(f: S, x: I, y: I) > S { ^fin(f, kn(kn(kn(ks(o("sim", 0), "kind", "click"), "x", x), "y", y), "btn", 3)) }
+.f/sim_dclick(f: S, x: I, y: I) > S { ^fin(f, kn(kn(kn(ks(o("sim", 0), "kind", "click"), "x", x), "y", y), "n", 2)) }
+.f/sim_hscroll(f: S, x: I, y: I, dx: I) > S {
+  ^fin(f, kn(kn(kn(ks(o("sim", 0), "kind", "scroll"), "x", x), "y", y), "dx", dx))
+}
 .f/sim_scroll(f: S, x: I, y: I, dy: I) > S {
   ^fin(f, kn(kn(kn(ks(o("sim", 0), "kind", "scroll"), "x", x), "y", y), "dy", dy))
 }

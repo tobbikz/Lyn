@@ -44,6 +44,14 @@ Still open (eval quirks, unchanged):
 - Calling an effectful user fn inside the arguments of another call can segfault; bind to a local first.
 - `sh_eval` returns `Tn|<output>`.
 
+### Host ops added for app-grade UIs (Zap Studio)
+- **Scrolling**: `scroll_begin_xy` (content width → horizontal bar, shift+wheel / `dx`), `scroll_reset`; gets `scroll.<n>`, `scrollx.<n>`; sim `sim_hscroll`.
+- **Editor**: gets `selstart.<n>`, `caretx.<n>`, `carety.<n>`; ops `edit_select`, `edit_insert`, `edit_grab` (a grabbed edit reports Up/Down/Return/Tab/Escape as `key:*` tokens, e.g. for an autocomplete popup); Ctrl+Return is passed through from multiline edits.
+- **Theme**: `palette` remaps colours at parse time (`from=to` pairs), so one frame builder serves dark and light.
+- **Password field**: `draw_edit` takes `pw` (1 = the host paints one `*` per byte; the text itself is unchanged, copy is not blocked). Zap Studio's connection dialog uses it.
+- **Motion**: region hover / pressed / focus colours ease (~75 ms) instead of snapping. **Animation registers**: `reg(name, to, ms)` / `reg_from(name, from, to, ms)` / `reg_lin(..)` send a target once and the host eases the value at display rate (so animation does not depend on how fast Lyn can build frames — ~32 ms per 24 KB frame under `--eval`, see Lyn #541); draw ops take `rx` / `ry` (add the register to x / y) and `group_r(dx, dy, alpha, rx, ry, ra)` (offset + opacity from registers, composited with alpha); `get reg.<name>` reads the current value. A register seen for the first time starts at `to` (no animation), so use a fresh name per appearance for enter animations. Headless snaps to the target unless `LYN_GUI_ANIM=1` (`scripts/gui_anim_smoke.sh` checks real-time easing). Hit regions are not offset by groups.
+- **Input sim**: `sim_down`, `sim_up`, `sim_dclick`, `sim_rclick` (button 3 → `rclick:<region>` event).
+
 ## Build / smoke / example
 
 ```bash

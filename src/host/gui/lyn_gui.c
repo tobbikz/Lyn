@@ -16,6 +16,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 #ifndef LYN_GUI_NO_GTK
 #include <gtk/gtk.h>
@@ -37,13 +38,16 @@ typedef struct {
 
 typedef enum {
   D_FILL = 1, D_RECT, D_ROUND, D_CIRCLE, D_LINE, D_GRAD, D_SHADOW, D_TEXT, D_IMAGE,
-  D_CLIP, D_UNCLIP, D_EDIT, D_SCROLL_BEGIN, D_SCROLL_END
+  D_CLIP, D_UNCLIP, D_EDIT, D_SCROLL_BEGIN, D_SCROLL_END, D_GROUP_BEGIN, D_GROUP_END
 } DK;
 
 typedef struct {
   DK kind;
   int x, y, w, h, x2, y2, r, size, filled, mono, width, vertical, blur, weight, align;
   Col c[4]; /* normal, hover, pressed, focus  (grad: stops; edit: text,sel,caret,ph) */
+  Col hl[6]; /* edit only: sql keyword, string, number, comment, gutter text, current-line bg */
+  int lang, gutter, pw;
+  short rx, ry, ra; /* animated register (index+1) added to x / y / group alpha; 0 = none */
   unsigned has;
   char on[NAMELEN];
   char name[NAMELEN];
@@ -66,8 +70,8 @@ typedef struct {
   char name[NAMELEN];
   int used;
   int x, y, w, h;
-  double off;
-  int content;
+  double off, offx;
+  int content, contentw;
   Col bar, barh;
 } ScrollSt;
 
@@ -81,10 +85,12 @@ typedef struct {
   int used;
   GString *t;
   int caret, anchor;
-  int multiline, readonly;
+  int multiline, readonly, grab;
   double sx, sy;
   int vx, vy, vw, vh;
+  int cpx, cpy, cph; /* caret box in canvas coordinates (updated every paint) */
   int size, mono, weight;
+  int pw; /* password field: the layout shows one '*' per byte */
   int reveal;
   double pref_x;
   int pref_ok;
@@ -109,7 +115,7 @@ typedef struct {
   char hover[NAMELEN], pressed[NAMELEN], focus[NAMELEN], scr_drag[NAMELEN];
   char cursor[24];
   double scr_grab;
-  int sel_drag;
+  int sel_drag, npress;
   int min_w, min_h;
 } Slot;
 
@@ -231,10 +237,41 @@ int lyn_gui_is_dump(void) { return g_dump; }
 
 /* --------------------------------------------------------------- colors */
 
+/* app palette remap (theme switch): "#rrggbb" -> "#rrggbb", applied when colours are parsed */
+#define MAX_PAL 128
+static char g_pal_from[MAX_PAL][8], g_pal_to[MAX_PAL][8];
+static int g_npal;
+
+static void palette_set(const char *text) {
+  g_npal = 0;
+  const char *p = text;
+  while (p && *p && g_npal < MAX_PAL) {
+    char a[16] = {0}, b[16] = {0};
+    int n = 0;
+    if (sscanf(p, " %15s %15s%n", a, b, &n) < 2) break;
+    if (a[0] == '#' && b[0] == '#' && strlen(a) >= 7 && strlen(b) >= 7) {
+      memcpy(g_pal_from[g_npal], a, 7); g_pal_from[g_npal][7] = 0;
+      memcpy(g_pal_to[g_npal], b, 7); g_pal_to[g_npal][7] = 0;
+      g_npal++;
+    }
+    p += n;
+  }
+}
+
 static Col parse_col(const char *hex, Col def) {
   unsigned R = 0, G = 0, B = 0, A = 255;
   if (!hex || hex[0] != '#') return def;
   size_t n = strlen(hex);
+  char mapped[16];
+  if (g_npal && n >= 7) {
+    for (int i = 0; i < g_npal; i++)
+      if (strncasecmp(hex, g_pal_from[i], 7) == 0) {
+        snprintf(mapped, sizeof mapped, "%s%s", g_pal_to[i], n >= 9 ? hex + 7 : "");
+        hex = mapped;
+        n = strlen(hex);
+        break;
+      }
+  }
   if (n >= 9) sscanf(hex + 1, "%02x%02x%02x%02x", &R, &G, &B, &A);
   else if (n >= 7) sscanf(hex + 1, "%02x%02x%02x", &R, &G, &B);
   else if (n >= 4) {
@@ -567,7 +604,16 @@ static PangoLayout *edit_layout(cairo_t *cr, Edit *e, int use_pre) {
     joined = g_strdup_printf("%.*s%s%s", e->caret, base, e->pre, base + e->caret);
     base = joined;
   }
+  char *stars = NULL;
+  if (e->pw) {
+    size_t bl = strlen(base);
+    stars = g_malloc(bl + 1);
+    memset(stars, '*', bl);
+    stars[bl] = 0;
+    base = stars;
+  }
   PangoLayout *l = mk_layout(cr, base, e->size, e->mono, e->weight);
+  g_free(stars);
   if (pre_len) {
     PangoAttrList *al = pango_attr_list_new();
     PangoAttribute *u = pango_attr_underline_new(PANGO_UNDERLINE_SINGLE);
@@ -779,6 +825,7 @@ static int edit_key(Edit *e, const char *name, int mods, const char *text) {
     return 1;
   }
   if (streq(name, "Return") || streq(name, "KP_Enter")) {
+    if (ctrl && e->multiline) return 0; /* ctrl+Return reaches the app as key:ctrl+Return (run) */
     if (e->multiline) { edit_insert(e, "\n"); return 1; }
     push_tok("submit:%s", e->name);
     return 1;
@@ -819,10 +866,18 @@ static double scr_max(ScrollSt *st) {
   return m > 0 ? m : 0;
 }
 
+static double scr_maxx(ScrollSt *st) {
+  double m = (double)(st->contentw - st->w);
+  return m > 0 ? m : 0;
+}
+
 static void scr_clamp(ScrollSt *st) {
   double m = scr_max(st);
   if (st->off > m) st->off = m;
   if (st->off < 0) st->off = 0;
+  m = scr_maxx(st);
+  if (st->offx > m) st->offx = m;
+  if (st->offx < 0) st->offx = 0;
 }
 
 static int in_rect(int px, int py, int x, int y, int w, int h) {
@@ -835,6 +890,7 @@ static int reg_hit(Slot *s, Region *r, int px, int py) {
     if (!st) return 0;
     if (!in_rect(px, py, st->x, st->y, st->w, st->h)) return 0;
     py += (int)st->off;
+    px += (int)st->offx;
   }
   (void)s;
   return in_rect(px, py, r->x, r->y, r->w, r->h);
@@ -1087,6 +1143,17 @@ static void ev_button(Slot *s, int x, int y, int btn, int mods, int pressed, int
         return;
       }
     }
+    if (sr) {
+      ScrollSt *hs = scr_find(sr->name, 0);
+      if (hs && hs->contentw > hs->w && y >= hs->y + hs->h - 12) {
+        double m = (double)hs->w * 0.9;
+        hs->offx += (x < hs->x + hs->w / 2 ? -1 : 1) * m;
+        scr_clamp(hs);
+        push_tok("scroll:%s", hs->name);
+        plat_redraw(s);
+        return;
+      }
+    }
     Region *r = region_at(s, x, y);
     if (!r) {
       set_focus(s, "");
@@ -1122,6 +1189,7 @@ static void ev_button(Slot *s, int x, int y, int btn, int mods, int pressed, int
       if (n_press >= 2) win_action(s, "max");
       else live_begin(s, 1, 0, x, y);
     }
+    s->npress = n_press;
     push_tok("down:%s", r->name);
     plat_redraw(s);
   } else {
@@ -1132,7 +1200,10 @@ static void ev_button(Slot *s, int x, int y, int btn, int mods, int pressed, int
     if (s->pressed[0] && r && streq(r->name, s->pressed)) {
       if (btn == 3) push_tok("rclick:%s", r->name);
       else {
-        if (r->kind != R_EDIT && r->kind != R_NONE) push_tok("click:%s", r->name);
+        if (r->kind != R_EDIT && r->kind != R_NONE) {
+          push_tok("click:%s", r->name);
+          if (s->npress >= 2) push_tok("dclick:%s", r->name);
+        }
         if (r->act[0]) win_action(s, r->act);
       }
     }
@@ -1142,7 +1213,7 @@ static void ev_button(Slot *s, int x, int y, int btn, int mods, int pressed, int
 }
 
 static void ev_scroll(Slot *s, int x, int y, double dx, double dy) {
-  (void)dx;
+  if ((s->mods & 1) && dx == 0) { dx = dy; dy = 0; } /* shift+wheel scrolls sideways */
   s->mx = x;
   s->my = y;
   Region *er = region_at(s, x, y);
@@ -1161,6 +1232,7 @@ static void ev_scroll(Slot *s, int x, int y, double dx, double dy) {
   ScrollSt *st = scr_find(r->name, 0);
   if (!st) return;
   st->off += dy;
+  st->offx += dx;
   scr_clamp(st);
   push_tok("scroll:%s", st->name);
   plat_redraw(s);
@@ -1174,6 +1246,18 @@ static void key_token(char *out, size_t n, const char *name, int mods) {
 static void ev_key(Slot *s, const char *name, int mods, const char *text) {
   g_blink = 1;
   s->mods = mods;
+  {
+    /* an edit with `grab` set (autocomplete list open) hands navigation keys to the app instead of editing */
+    Edit *ge = focused_edit(s);
+    if (ge && ge->grab && !(mods & 2) &&
+        (streq(name, "Up") || streq(name, "Down") || streq(name, "Return") || streq(name, "KP_Enter") ||
+         streq(name, "Tab") || streq(name, "Escape"))) {
+      char tok[112];
+      key_token(tok, sizeof tok, name, mods);
+      push_tok("%s", tok);
+      return;
+    }
+  }
   if (streq(name, "Tab") || streq(name, "ISO_Left_Tab")) {
     focus_move(s, ((mods & 1) || streq(name, "ISO_Left_Tab")) ? -1 : 1);
     return;
@@ -1201,8 +1285,147 @@ static void ev_text(Slot *s, const char *text) {
 
 /* --------------------------------------------------------------- render */
 
+/* Animation registers: Lyn sends `reg_set` (target, optional start value, duration); the host eases the value at
+ * display rate and draw commands add it to x / y (rx, ry) or use it as group alpha (ra). Lyn only has to send a
+ * frame when a target changes - the in-between frames are the host's. Headless snaps to the target. */
+#define MAX_REG 256
+typedef struct {
+  char name[NAMELEN];
+  double cur, from, to;
+  gint64 t0;
+  int ms, lin, used;
+} Reg;
+static Reg g_reg[MAX_REG];
+static int g_nreg = 0;
+static int g_anim_busy;
+static int g_snap_anim(void) { /* headless snaps animations unless LYN_GUI_ANIM=1 (used by the timing smoke) */
+  static int v = -1;
+  if (v < 0) v = getenv("LYN_GUI_ANIM") ? 0 : 1;
+  return v;
+}
+
+static void reg_eval(Reg *r, gint64 now) {
+  if (r->cur == r->to) return;
+  double t = r->ms > 0 ? (double)(now - r->t0) / 1000.0 / r->ms : 1;
+  if (t >= 1) { r->cur = r->to; return; }
+  if (t < 0) t = 0;
+  double e = r->lin ? t : 1 - pow(1 - t, 3);
+  r->cur = r->from + (r->to - r->from) * e;
+  g_anim_busy = 1;
+}
+
+static void reg_step(void) {
+  gint64 now = g_get_monotonic_time();
+  for (int i = 0; i < g_nreg; i++) reg_eval(&g_reg[i], now);
+}
+
+static int reg_idx(const char *name, int create) {
+  if (!name[0]) return 0;
+  for (int i = 0; i < g_nreg; i++)
+    if (streq(g_reg[i].name, name)) return i + 1;
+  if (!create) return 0;
+  int k = g_nreg;
+  if (k >= MAX_REG) { /* recycle the oldest settled register */
+    gint64 best = G_MAXINT64;
+    k = -1;
+    for (int i = 0; i < g_nreg; i++)
+      if (g_reg[i].cur == g_reg[i].to && g_reg[i].t0 < best) { best = g_reg[i].t0; k = i; }
+    if (k < 0) return 0;
+  } else g_nreg++;
+  memset(&g_reg[k], 0, sizeof g_reg[k]);
+  cpy(g_reg[k].name, sizeof g_reg[k].name, name);
+  g_reg[k].used = 1;
+  return k + 1;
+}
+
+static double reg_val(int idx) { return idx > 0 && idx <= g_nreg ? g_reg[idx - 1].cur : 0; }
+
+static void reg_set(const char *name, double to, int has_from, double from, int ms, int lin) {
+  int fresh = reg_idx(name, 0) == 0;
+  int i = reg_idx(name, 1);
+  if (!i) return;
+  Reg *r = &g_reg[i - 1];
+  gint64 now = g_get_monotonic_time();
+  if (fresh) {
+    r->cur = has_from ? from : to;
+    r->to = r->cur;
+  } else reg_eval(r, now);
+  if (r->to == to && !fresh) return;
+  r->from = r->cur;
+  r->to = to;
+  r->t0 = now;
+  r->ms = ms;
+  r->lin = lin;
+  if ((g_dump && g_snap_anim()) || ms <= 0) r->cur = to;
+  else g_anim_busy = 1;
+}
+
+/* Animated hover / press / focus: each named region keeps three 0..1 levels that ease toward their
+ * targets; colours are mixed from the command's variants. Headless (dump) snaps instantly. */
+#define MAX_ANIM 512
+typedef struct {
+  char name[NAMELEN];
+  double hv, pr, fc;
+} Anim;
+static Anim g_anim[MAX_ANIM];
+static int g_nanim = 0;
+static gint64 g_anim_t = 0;
+
+static Anim *anim_of(Slot *s, const char *name) {
+  for (int i = 0; i < g_nanim; i++)
+    if (streq(g_anim[i].name, name)) return &g_anim[i];
+  if (g_nanim >= MAX_ANIM) return NULL;
+  Anim *a = &g_anim[g_nanim++];
+  cpy(a->name, sizeof a->name, name);
+  int h = streq(s->hover, name);
+  a->hv = h;
+  a->pr = h && streq(s->pressed, name);
+  a->fc = streq(s->focus, name);
+  return a;
+}
+
+static double ease_to(double v, double t, double k) {
+  double d = t - v;
+  if (d > -0.004 && d < 0.004) return t;
+  g_anim_busy = 1;
+  return v + d * k;
+}
+
+static void anim_step(Slot *s) {
+  gint64 now = g_get_monotonic_time();
+  double dt = g_anim_t ? (double)(now - g_anim_t) / 1e6 : 0.016;
+  g_anim_t = now;
+  if (dt > 0.05) dt = 0.05;
+  if (dt < 0.001) dt = 0.001;
+  g_anim_busy = 0;
+  reg_step();
+  if (g_nanim > MAX_ANIM - 64) g_nanim = 0; /* names are per-row etc.: recycle; entries restart at their targets */
+  double kh = 1 - exp(-dt / 0.075), kp = 1 - exp(-dt / 0.05), kf = 1 - exp(-dt / 0.14);
+  for (int i = 0; i < g_nanim; i++) {
+    Anim *a = &g_anim[i];
+    int h = streq(s->hover, a->name);
+    double th = h, tp = h && streq(s->pressed, a->name), tf = streq(s->focus, a->name);
+    if (g_dump && g_snap_anim()) { a->hv = th; a->pr = tp; a->fc = tf; continue; }
+    a->hv = ease_to(a->hv, th, kh);
+    a->pr = ease_to(a->pr, tp, kp);
+    a->fc = ease_to(a->fc, tf, kf);
+  }
+}
+
+static Col mixc(Col a, Col b, double t) {
+  return (Col){a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t, a.a + (b.a - a.a) * t};
+}
+
 static Col pick(Slot *s, Cmd *c) {
-  if (c->on[0]) {
+  if (c->on[0] && c->has) {
+    Anim *a = anim_of(s, c->on);
+    if (a) {
+      Col k = c->c[0];
+      if (c->has & 1) k = mixc(k, c->c[1], a->hv);
+      if (c->has & 2) k = mixc(k, c->c[2], a->pr);
+      if (c->has & 4) k = mixc(k, c->c[3], a->fc);
+      return k;
+    }
     int hov = streq(s->hover, c->on);
     if ((c->has & 2) && hov && streq(s->pressed, c->on)) return c->c[2];
     if ((c->has & 4) && streq(s->focus, c->on)) return c->c[3];
@@ -1269,21 +1492,112 @@ static void paint_sel(cairo_t *cr, PangoLayout *l, int a, int b, Col col) {
   pango_layout_iter_free(it);
 }
 
+/* ---- SQL syntax colouring (pango foreground attributes over the edit layout) ---- */
+
+static const char *k_sql_kw[] = {
+  "select","from","where","and","or","not","null","is","in","as","join","left","right","inner","outer",
+  "full","cross","on","group","by","order","having","limit","offset","insert","into","values","update",
+  "set","delete","create","drop","alter","table","index","unique","database","schema","view","show",
+  "describe","explain","distinct","union","all","case","when","then","else","end","primary","key",
+  "foreign","references","default","true","false","like","between","exists","asc","desc","begin",
+  "commit","rollback","databases","schemas","tables","indexes","metrics","use","with","over","using",
+  "int","integer","bigint","text","varchar","real","float","double","boolean","bool","date","timestamp",
+  "json","blob","if","add","column","rename","to","truncate","grant","revoke","analyze","vacuum", NULL};
+
+static int sql_is_kw(const char *w, int n) {
+  char b[16];
+  if (n <= 0 || n >= (int)sizeof b) return 0;
+  for (int i = 0; i < n; i++) b[i] = (char)g_ascii_tolower(w[i]);
+  b[n] = 0;
+  for (int i = 0; k_sql_kw[i]; i++)
+    if (streq(b, k_sql_kw[i])) return 1;
+  return 0;
+}
+
+static void hl_add(PangoAttrList *al, int a, int b, Col col) {
+  if (b <= a) return;
+  PangoAttribute *at = pango_attr_foreground_new((guint16)(col.r * 65535), (guint16)(col.g * 65535),
+                                                 (guint16)(col.b * 65535));
+  at->start_index = (guint)a;
+  at->end_index = (guint)b;
+  pango_attr_list_insert(al, at);
+}
+
+static void sql_highlight(PangoLayout *l, const char *s, int n, Col *hl) {
+  PangoAttrList *al = pango_attr_list_new();
+  int i = 0;
+  while (i < n) {
+    unsigned char ch = (unsigned char)s[i];
+    if (ch == '-' && i + 1 < n && s[i + 1] == '-') {
+      int a = i;
+      while (i < n && s[i] != '\n') i++;
+      hl_add(al, a, i, hl[3]);
+    } else if (ch == '/' && i + 1 < n && s[i + 1] == '*') {
+      int a = i;
+      i += 2;
+      while (i + 1 < n && !(s[i] == '*' && s[i + 1] == '/')) i++;
+      i = i + 1 < n ? i + 2 : n;
+      hl_add(al, a, i, hl[3]);
+    } else if (ch == '\'' || ch == '"') {
+      int a = i;
+      char q = (char)ch;
+      i++;
+      while (i < n) {
+        if (s[i] == q) {
+          if (i + 1 < n && s[i + 1] == q) { i += 2; continue; }
+          i++;
+          break;
+        }
+        i++;
+      }
+      hl_add(al, a, i, hl[1]);
+    } else if (g_ascii_isdigit((gchar)ch)) {
+      int a = i;
+      while (i < n && (g_ascii_isalnum((gchar)s[i]) || s[i] == '.')) i++;
+      hl_add(al, a, i, hl[2]);
+    } else if (g_ascii_isalpha((gchar)ch) || ch == '_') {
+      int a = i;
+      while (i < n && (g_ascii_isalnum((gchar)s[i]) || s[i] == '_')) i++;
+      if (sql_is_kw(s + a, i - a)) hl_add(al, a, i, hl[0]);
+    } else {
+      i++;
+    }
+  }
+  pango_layout_set_attributes(l, al);
+  pango_attr_list_unref(al);
+}
+
 static void paint_edit(Slot *s, cairo_t *cr, Cmd *c) {
   Edit *e = edit_find(c->name, 1);
   if (!e) return;
-  e->vx = c->x; e->vy = c->y; e->vw = c->w; e->vh = c->h;
   e->size = c->size > 0 ? c->size : 13;
   e->mono = c->mono;
   e->weight = c->weight > 0 ? c->weight : 400;
+  e->pw = c->pw;
   int focused = streq(s->focus, c->name);
+  /* gutter width from the number of lines (line numbers drawn in the host, scrolled with the text) */
+  int gw = 0, nlines = 1;
+  if (c->gutter) {
+    for (const char *p = e->t->str; *p; p++)
+      if (*p == '\n') nlines++;
+    int digits = 2;
+    for (int v = nlines; v >= 100; v /= 10) digits++;
+    PangoLayout *m = mk_layout(cr, "0", e->size, e->mono, 400);
+    int dw, dh;
+    pango_layout_get_pixel_size(m, &dw, &dh);
+    g_object_unref(m);
+    gw = digits * dw + 22;
+  }
+  int tx = c->x + gw, tw = c->w - gw;
+  e->vx = tx; e->vy = c->y; e->vw = tw; e->vh = c->h;
   cairo_save(cr);
   cairo_rectangle(cr, c->x, c->y, c->w, c->h);
   cairo_clip(cr);
   PangoLayout *l = edit_layout(cr, e, 1);
+  int pre_off = (e->pre && *e->pre) ? (int)strlen(e->pre) : 0;
+  if (c->lang && !pre_off) sql_highlight(l, e->t->str, (int)e->t->len, c->hl);
   int lw, lh;
   pango_layout_get_pixel_size(l, &lw, &lh);
-  int pre_off = (e->pre && *e->pre) ? (int)strlen(e->pre) : 0;
   int cidx = e->caret + (pre_off ? e->pre_cursor : 0);
   PangoRectangle cp;
   pango_layout_get_cursor_pos(l, cidx, &cp, NULL);
@@ -1291,19 +1605,55 @@ static void paint_edit(Slot *s, cairo_t *cr, Cmd *c) {
          ch = (double)cp.height / PANGO_SCALE;
   if (ch < 4) ch = e->size + 4;
   if (e->reveal) {
-    if (cx - e->sx > c->w - 3) e->sx = cx - c->w + 3;
+    if (cx - e->sx > tw - 3) e->sx = cx - tw + 3;
     if (cx - e->sx < 0) e->sx = cx;
     if (cy + ch - e->sy > c->h) e->sy = cy + ch - c->h;
     if (cy - e->sy < 0) e->sy = cy;
     e->reveal = 0;
   }
-  double maxx = (double)lw - c->w + 3, maxy = (double)lh - c->h;
+  double maxx = (double)lw - tw + 3, maxy = (double)lh - c->h;
   if (e->sx > maxx) e->sx = maxx;
   if (e->sx < 0) e->sx = 0;
   if (!e->multiline) e->sy = 0;
   if (e->sy > maxy) e->sy = maxy;
   if (e->sy < 0) e->sy = 0;
-  cairo_translate(cr, c->x - e->sx, c->y - e->sy);
+  if (c->gutter) {
+    /* current-line band + line numbers (vertical scroll follows the text) */
+    int caret_line = 0;
+    for (int i = 0; i < e->caret && i < (int)e->t->len; i++)
+      if (e->t->str[i] == '\n') caret_line++;
+    PangoLayoutIter *it = pango_layout_get_iter(l);
+    int ln = 0;
+    do {
+      PangoLayoutLine *line = pango_layout_iter_get_line_readonly(it);
+      PangoRectangle lr;
+      pango_layout_iter_get_line_extents(it, NULL, &lr);
+      if (!line->is_paragraph_start) continue;
+      double ly = c->y - e->sy + (double)lr.y / PANGO_SCALE;
+      double lhh = (double)lr.height / PANGO_SCALE;
+      if (ly + lhh >= c->y && ly <= c->y + c->h) {
+        if (ln == caret_line && focused) {
+          set_col(cr, c->hl[5]);
+          cairo_rectangle(cr, c->x, ly, c->w, lhh);
+          cairo_fill(cr);
+        }
+        char nb[16];
+        g_snprintf(nb, sizeof nb, "%d", ln + 1);
+        PangoLayout *nl = mk_layout(cr, nb, e->size, e->mono, 400);
+        int nw, nh;
+        pango_layout_get_pixel_size(nl, &nw, &nh);
+        set_col(cr, ln == caret_line ? c->c[0] : c->hl[4]);
+        cairo_move_to(cr, c->x + gw - 12 - nw, ly);
+        pango_cairo_show_layout(cr, nl);
+        g_object_unref(nl);
+      }
+      ln++;
+    } while (pango_layout_iter_next_line(it));
+    pango_layout_iter_free(it);
+  }
+  cairo_rectangle(cr, tx, c->y, tw, c->h);
+  cairo_clip(cr);
+  cairo_translate(cr, tx - e->sx, c->y - e->sy);
   int a, b;
   sel_range(e, &a, &b);
   if (b > a && !pre_off && focused) paint_sel(cr, l, a, b, c->c[1]);
@@ -1325,9 +1675,12 @@ static void paint_edit(Slot *s, cairo_t *cr, Cmd *c) {
   }
   g_object_unref(l);
   cairo_restore(cr);
+  e->cpx = (int)(tx + cx - e->sx);
+  e->cpy = (int)(c->y + cy - e->sy);
+  e->cph = (int)ch;
 #ifndef LYN_GUI_NO_GTK
   if (!g_dump && focused && s->im) {
-    GdkRectangle r = {(int)(c->x + cx - e->sx), (int)(c->y + cy - e->sy), 2, (int)ch};
+    GdkRectangle r = {(int)(tx + cx - e->sx), (int)(c->y + cy - e->sy), 2, (int)ch};
     gtk_im_context_set_cursor_location(GTK_IM_CONTEXT(s->im), &r);
   }
 #endif
@@ -1344,13 +1697,36 @@ static void paint_scrollbar(Slot *s, cairo_t *cr, const char *name) {
   cairo_fill(cr);
 }
 
+static void paint_hscrollbar(Slot *s, cairo_t *cr, const char *name) {
+  ScrollSt *st = scr_find(name, 0);
+  if (!st || st->contentw <= st->w) return;
+  double m = scr_maxx(st), t = (double)st->w * st->w / st->contentw;
+  if (t < 28) t = 28;
+  double tx = st->x + (m > 0 ? st->offx / m * (st->w - t) : 0);
+  int hot = streq(s->scr_drag, name) || in_rect(s->mx, s->my, st->x, st->y, st->w, st->h);
+  set_col(cr, hot ? st->barh : st->bar);
+  round_path(cr, tx + 2, st->y + st->h - 8, t - 4, 5, 2.5);
+  cairo_fill(cr);
+}
+
 static void render(Slot *s, cairo_t *cr) {
   cairo_set_antialias(cr, CAIRO_ANTIALIAS_BEST);
   cairo_set_font_options(cr, g_fopt);
   cairo_set_source_rgb(cr, 0.07, 0.07, 0.08);
   cairo_paint(cr);
+  anim_step(s);
+  double galpha[16];
+  int gplain[16];
+  int ngrp = 0;
   for (int i = 0; i < s->ncmds; i++) {
     Cmd *c = &s->cmds[i];
+    Cmd tmp;
+    if (c->rx || c->ry) {
+      tmp = *c;
+      tmp.x += (int)lround(reg_val(c->rx));
+      tmp.y += (int)lround(reg_val(c->ry));
+      c = &tmp;
+    }
     Col col = pick(s, c);
     switch (c->kind) {
     case D_FILL:
@@ -1440,6 +1816,27 @@ static void render(Slot *s, cairo_t *cr) {
       cairo_surface_destroy(img);
       break;
     }
+    case D_GROUP_BEGIN: {
+      double al = c->ra ? reg_val(c->ra) / 255.0 : (double)c->w / 255.0;
+      if (al < 0) al = 0;
+      if (al > 1) al = 1;
+      cairo_save(cr);
+      cairo_translate(cr, c->x, c->y);
+      int plain = al >= 0.999;
+      if (!plain) cairo_push_group(cr);
+      if (ngrp < 16) { galpha[ngrp] = al; gplain[ngrp++] = plain; }
+      break;
+    }
+    case D_GROUP_END:
+      if (ngrp > 0) {
+        ngrp--;
+        if (!gplain[ngrp]) {
+          cairo_pop_group_to_source(cr);
+          cairo_paint_with_alpha(cr, galpha[ngrp]);
+        }
+        cairo_restore(cr);
+      }
+      break;
     case D_CLIP:
       cairo_save(cr);
       cairo_rectangle(cr, c->x, c->y, c->w, c->h);
@@ -1456,12 +1853,13 @@ static void render(Slot *s, cairo_t *cr) {
       cairo_save(cr);
       cairo_rectangle(cr, c->x, c->y, c->w, c->h);
       cairo_clip(cr);
-      if (st) cairo_translate(cr, 0, -st->off);
+      if (st) cairo_translate(cr, -st->offx, -st->off);
       break;
     }
     case D_SCROLL_END:
       cairo_restore(cr);
       paint_scrollbar(s, cr, c->name);
+      paint_hscrollbar(s, cr, c->name);
       break;
     }
   }
@@ -1505,6 +1903,7 @@ static void canvas_draw_cb(GtkDrawingArea *area, cairo_t *cr, int w, int h, gpoi
     win->maximized = s->maximized;
   }
   render(s, cr);
+  if (g_anim_busy) gtk_widget_queue_draw(GTK_WIDGET(s->area));
 }
 
 static void cb_motion(GtkEventControllerMotion *ctl, double x, double y, gpointer d) {
@@ -1812,9 +2211,18 @@ static char *op_get(Slot *s, const char *k) {
   if (streq(k, "truncated")) return cell_int(s->truncated);
   if (streq(k, "cmds")) return cell_int(s->ncmds);
   if (streq(k, "regions")) return cell_int(s->nregs);
+  if (g_str_has_prefix(k, "reg.")) {
+    int ri = reg_idx(k + 4, 0);
+    if (ri) reg_eval(&g_reg[ri - 1], g_get_monotonic_time());
+    return cell_int((int)lround(reg_val(ri)));
+  }
   if (g_str_has_prefix(k, "scroll.")) {
     ScrollSt *st = scr_find(k + 7, 0);
     return cell_int(st ? (int)st->off : 0);
+  }
+  if (g_str_has_prefix(k, "scrollx.")) {
+    ScrollSt *st = scr_find(k + 8, 0);
+    return cell_int(st ? (int)st->offx : 0);
   }
   if (g_str_has_prefix(k, "scrollmax.")) {
     ScrollSt *st = scr_find(k + 10, 0);
@@ -1829,6 +2237,20 @@ static char *op_get(Slot *s, const char *k) {
     int a = 0, b = 0;
     if (e) sel_range(e, &a, &b);
     return cell_int(b - a);
+  }
+  if (g_str_has_prefix(k, "caretx.")) {
+    Edit *e = edit_find(k + 7, 0);
+    return cell_int(e ? e->cpx : 0);
+  }
+  if (g_str_has_prefix(k, "carety.")) {
+    Edit *e = edit_find(k + 7, 0);
+    return cell_int(e ? e->cpy + e->cph : 0);
+  }
+  if (g_str_has_prefix(k, "selstart.")) {
+    Edit *e = edit_find(k + 9, 0);
+    int a = 0, b = 0;
+    if (e) sel_range(e, &a, &b);
+    return cell_int(a);
   }
   if (g_str_has_prefix(k, "len.")) {
     Edit *e = edit_find(k + 4, 0);
@@ -2054,6 +2476,7 @@ int lyn_gui_exec(const char *json, const char *raw, size_t rawlen, char **reply,
     st->x = J_int(&j, "x", 0); st->y = J_int(&j, "y", 0);
     st->w = J_int(&j, "w", 0); st->h = J_int(&j, "h", 0);
     st->content = J_int(&j, "content", st->h);
+    st->contentw = J_int(&j, "contentw", st->w);
     st->bar = parse_col(J_has(&j, "bar") ? J_str(&j, "bar") : "#ffffff30", (Col){1, 1, 1, 0.19});
     st->barh = parse_col(J_has(&j, "barh") ? J_str(&j, "barh") : "#ffffff66", (Col){1, 1, 1, 0.4});
     scr_clamp(st);
@@ -2076,7 +2499,7 @@ int lyn_gui_exec(const char *json, const char *raw, size_t rawlen, char **reply,
     cpy(c->name, sizeof c->name, J_str(&j, "name"));
   } else if (streq(op, "scroll_set")) {
     ScrollSt *st = scr_find(J_str(&j, "name"), 0);
-    if (st) { st->off = J_int(&j, "off", 0); scr_clamp(st); }
+    if (st) { st->off = J_int(&j, "off", 0); st->offx = J_int(&j, "offx", (int)st->offx); scr_clamp(st); }
     redraw_all();
   } else if (streq(op, "focus")) {
     NEED_CV();
@@ -2086,6 +2509,7 @@ int lyn_gui_exec(const char *json, const char *raw, size_t rawlen, char **reply,
     if (!e) { ok = fail(reply, "edits full"); goto done; }
     e->multiline = J_int(&j, "multiline", e->multiline);
     e->readonly = J_int(&j, "readonly", e->readonly);
+    e->grab = J_int(&j, "grab", e->grab);
   } else if (streq(op, "edit_set")) {
     Edit *e = edit_find(J_str(&j, "name"), 1);
     if (!e) { ok = fail(reply, "edits full"); goto done; }
@@ -2096,6 +2520,28 @@ int lyn_gui_exec(const char *json, const char *raw, size_t rawlen, char **reply,
     e->anchor = -1;
     e->last_op = 0;
     e->reveal = 1;
+    redraw_all();
+  } else if (streq(op, "edit_select")) {
+    Edit *e = edit_find(J_str(&j, "name"), 0);
+    if (e) {
+      int len = (int)e->t->len, a = J_int(&j, "from", 0), b = J_int(&j, "to", 0);
+      if (a < 0) a = 0;
+      if (b > len) b = len;
+      if (a > b) a = b;
+      e->anchor = a;
+      e->caret = b;
+      e->reveal = 1;
+      redraw_all();
+    }
+  } else if (streq(op, "edit_insert")) {
+    Edit *e = edit_find(J_str(&j, "name"), 0);
+    if (e) edit_insert(e, J_text(&j));
+  } else if (streq(op, "reg_set")) {
+    reg_set(J_str(&j, "name"), (double)J_int(&j, "to", 0), J_has(&j, "from"), (double)J_int(&j, "from", 0),
+            J_int(&j, "ms", 220), J_int(&j, "lin", 0));
+    redraw_all();
+  } else if (streq(op, "palette")) {
+    palette_set(J_text(&j));
     redraw_all();
   } else if (streq(op, "edit_get")) {
     Edit *e = edit_find(J_str(&j, "name"), 0);
@@ -2126,7 +2572,9 @@ int lyn_gui_exec(const char *json, const char *raw, size_t rawlen, char **reply,
       ev_motion(s, x, y, mods);
       ev_button(s, x, y, J_int(&j, "btn", 1), mods, 1, J_int(&j, "n", 1));
       ev_button(s, x, y, J_int(&j, "btn", 1), mods, 0, 1);
-    } else if (streq(kind, "scroll")) ev_scroll(s, x, y, 0, J_int(&j, "dy", 0));
+    } else if (streq(kind, "sleep")) {
+      g_usleep((gulong)J_int(&j, "ms", 0) * 1000); /* timing tests: let animations run between ops */
+    } else if (streq(kind, "scroll")) ev_scroll(s, x, y, J_int(&j, "dx", 0), J_int(&j, "dy", 0));
     else if (streq(kind, "key")) ev_key(s, J_str(&j, "key"), mods, J_str(&j, "ch"));
     else if (streq(kind, "text")) ev_text(s, J_text(&j));
     else if (streq(kind, "resize")) { s->cw = J_int(&j, "w", s->cw); s->ch = J_int(&j, "h", s->ch); push_tok("resize"); }
@@ -2141,6 +2589,9 @@ int lyn_gui_exec(const char *json, const char *raw, size_t rawlen, char **reply,
     }
     c->x = J_int(&j, "x", 0); c->y = J_int(&j, "y", 0);
     c->w = J_int(&j, "w", 0); c->h = J_int(&j, "h", 0);
+    if (J_has(&j, "rx")) c->rx = (short)reg_idx(J_str(&j, "rx"), 1);
+    if (J_has(&j, "ry")) c->ry = (short)reg_idx(J_str(&j, "ry"), 1);
+    if (J_has(&j, "ra")) c->ra = (short)reg_idx(J_str(&j, "ra"), 1);
     if (streq(op, "draw_fill")) {
       c->kind = D_FILL;
       variants(c, &j, (Col){0.07, 0.07, 0.08, 1});
@@ -2195,6 +2646,10 @@ int lyn_gui_exec(const char *json, const char *raw, size_t rawlen, char **reply,
     } else if (streq(op, "draw_image")) {
       c->kind = D_IMAGE;
       c->text = g_strdup(J_str(&j, "path"));
+    } else if (streq(op, "draw_group")) {
+      c->kind = D_GROUP_BEGIN;
+    } else if (streq(op, "draw_group_end")) {
+      c->kind = D_GROUP_END;
     } else if (streq(op, "draw_clip")) {
       c->kind = D_CLIP;
     } else if (streq(op, "draw_unclip")) {
@@ -2209,6 +2664,15 @@ int lyn_gui_exec(const char *json, const char *raw, size_t rawlen, char **reply,
       c->c[1] = parse_col(J_str(&j, "sel"), (Col){0.3, 0.45, 0.8, 0.45});
       c->c[2] = parse_col(J_str(&j, "caret"), DEF_TEXT);
       c->c[3] = parse_col(J_str(&j, "phc"), (Col){0.55, 0.55, 0.6, 1});
+      c->lang = J_int(&j, "lang", 0);
+      c->gutter = J_int(&j, "gutter", 0);
+      c->pw = J_int(&j, "pw", 0);
+      c->hl[0] = parse_col(J_str(&j, "ckw"), (Col){0.80, 0.56, 0.42, 1});
+      c->hl[1] = parse_col(J_str(&j, "cstr"), (Col){0.42, 0.67, 0.45, 1});
+      c->hl[2] = parse_col(J_str(&j, "cnum"), (Col){0.16, 0.67, 0.72, 1});
+      c->hl[3] = parse_col(J_str(&j, "ccom"), (Col){0.48, 0.49, 0.52, 1});
+      c->hl[4] = parse_col(J_str(&j, "cgut"), (Col){0.5, 0.5, 0.55, 1});
+      c->hl[5] = parse_col(J_str(&j, "cline"), (Col){1, 1, 1, 0.04});
       c->text = g_strdup(J_text(&j));
       edit_find(c->name, 1);
     } else {
