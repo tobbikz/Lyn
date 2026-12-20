@@ -1,230 +1,292 @@
 m/gui
 
-/// Desktop GUI SSOT — Studio bar [[docs/GUI_BAR.md]]. P0 #531.
-/// Styles = GTK CSS via `style`. Animations = CSS classes via `animate`.
-/// Persistent session: set LYN_GUI_SOCK and run `lyn_gui_cli --serve $SOCK`.
-/// Else one-shot stdin to target/lyn_gui_cli (TAINTED door until gui.S HostCalls).
+/// lyn-gui door + frame builders (own-UI bar: see docs/GUI_BAR.md).
+///
+/// Runs under `lyn --eval` (no AOT: user fns segfault, str_slice/map_get missing in eval).
+/// Pure builders thread a frame string `f`; one `send(f)` = one round-trip for the whole frame.
+///   write_file(DIR/req, f)  ->  sh_eval("<cli> --call DIR")  ->  read_file(DIR/res.N)
+/// Query ops (next_event, get, edit_get, window_open, canvas, text_measure, file_open, ...)
+/// are numbered in order of appearance inside a request: first query -> res.0, second -> res.1 ...
+/// Free text never goes through JSON: `finr` frames it as `@<nbytes> {json}\n<bytes>\n`
+/// (quotes, backslashes, newlines and unicode are exact). Titles/names/colours are plain ASCII tokens.
+/// Host: GTK4 only provides the window + input; every pixel is cairo/pango from the paint list.
 
-.f/cli_path() > S {
-  root := env_get("LYN_ROOT")
-  ? str_len(root) == 0 {
-    root = str_concat(env_get("HOME"), "/Projects/lyn")
+.f/root() > S / io {
+  r := env_get("LYN_ROOT")
+  ?str_len(r)==0{
+    h := env_get("HOME")
+    r = str_concat(h, "/Projects/lyn")
   }
-  ^ str_concat(root, "/target/lyn_gui_cli")
+  ^r
 }
 
-.f/eval_line(json: S) > S / io {
-  sock := env_get("LYN_GUI_SOCK")
-  ? str_len(sock) > 0 {
-    cmd := str_concat("printf '%s\\n' '", json)
-    cmd = str_concat(cmd, "' | ")
-    cmd = str_concat(cmd, cli_path())
-    cmd = str_concat(cmd, " --send ")
-    cmd = str_concat(cmd, sock)
-    ^ sh_eval(cmd)
+.f/dir() > S / io {
+  d := env_get("LYN_GUI_DIR")
+  ?str_len(d)==0{
+    x := env_get("XDG_RUNTIME_DIR")
+    ?str_len(x)==0{ x = "/tmp" }
+    d = str_concat(x, "/lyn_gui")
   }
-  cmd := str_concat("printf '%s\\n' '", json)
-  cmd = str_concat(cmd, "' | ")
-  cmd = str_concat(cmd, cli_path())
-  ^ sh_eval(cmd)
+  ^d
 }
 
-.f/j_op(op: S) > S { ^ str_concat(str_concat("{\"op\":\"", op), "\"}") }
-
-.f/j_parent(op: S, parent: I) > S {
-  j := "{\"op\":\""
-  j = str_concat(j, op)
-  j = str_concat(j, "\",\"parent\":")
-  j = str_concat(j, str_int(parent))
-  j = str_concat(j, "}")
-  ^ j
+.f/cli() > S / io {
+  c := env_get("LYN_GUI_CLI")
+  ?str_len(c)==0{
+    r := root()
+    c = str_concat(r, "/target/lyn_gui_cli")
+  }
+  ^c
 }
 
-.f/j_parent_text(op: S, parent: I, text: S) > S {
-  j := "{\"op\":\""
-  j = str_concat(j, op)
-  j = str_concat(j, "\",\"parent\":")
-  j = str_concat(j, str_int(parent))
-  j = str_concat(j, ",\"text\":\"")
-  j = str_concat(j, text)
-  j = str_concat(j, "\"}")
-  ^ j
+/// Start the host daemon (idempotent: reuses a live one). Returns the cli's output.
+.f/start() > S / io {
+  c := cli()
+  d := dir()
+  ^sh_eval(str_concat(c, str_concat(" --daemon ", d)))
 }
 
-.f/version() > S / io { ^ eval_line(j_op("version")) }
-
-.f/window_open(title: S, w: I, h: I) > S / io {
-  j := "{\"op\":\"window_open\",\"title\":\""
-  j = str_concat(j, title)
-  j = str_concat(j, "\",\"w\":")
-  j = str_concat(j, str_int(w))
-  j = str_concat(j, ",\"h\":")
-  j = str_concat(j, str_int(h))
-  j = str_concat(j, "}")
-  ^ eval_line(j)
+.f/stop() > S / io {
+  c := cli()
+  d := dir()
+  ^sh_eval(str_concat(c, str_concat(" --stop ", d)))
 }
 
-.f/box(parent: I, vertical: I) > S / io {
-  j := "{\"op\":\"box\",\"parent\":"
-  j = str_concat(j, str_int(parent))
-  j = str_concat(j, ",\"vertical\":")
-  j = str_concat(j, str_int(vertical))
-  j = str_concat(j, "}")
-  ^ eval_line(j)
+/// One round-trip: whole frame in, cells out.
+.f/send(f: S) > S / io,fs {
+  d := dir()
+  c := cli()
+  w := write_file(str_concat(d, "/req"), f)
+  ^sh_eval(str_concat(c, str_concat(" --call ", d)))
 }
 
-.f/label(parent: I, text: S) > S / io { ^ eval_line(j_parent_text("label", parent, text)) }
-.f/button(parent: I, text: S) > S / io { ^ eval_line(j_parent_text("button", parent, text)) }
-.f/entry(parent: I, hint: S) > S / io { ^ eval_line(j_parent_text("entry", parent, hint)) }
-.f/text(parent: I) > S / io { ^ eval_line(j_parent("text", parent)) }
-
-.f/table(parent: I, columns: S) > S / io {
-  j := "{\"op\":\"table\",\"parent\":"
-  j = str_concat(j, str_int(parent))
-  j = str_concat(j, ",\"columns\":\"")
-  j = str_concat(j, columns)
-  j = str_concat(j, "\"}")
-  ^ eval_line(j)
+.f/cell(i: I) > S / io,fs {
+  d := dir()
+  ^read_file_soft(str_concat(d, str_concat("/res.", str_int(i))))
 }
 
-.f/menubar(parent: I) > S / io { ^ eval_line(j_parent("menubar", parent)) }
-.f/menu(parent: I, text: S) > S / io { ^ eval_line(j_parent_text("menu", parent, text)) }
-.f/menu_item(parent: I, text: S) > S / io { ^ eval_line(j_parent_text("menu_item", parent, text)) }
-.f/toolbar(parent: I) > S / io { ^ eval_line(j_parent("toolbar", parent)) }
-.f/tool_button(parent: I, text: S) > S / io { ^ eval_line(j_parent_text("tool_button", parent, text)) }
-.f/notebook(parent: I) > S / io { ^ eval_line(j_parent("notebook", parent)) }
-.f/tab(parent: I, text: S) > S / io { ^ eval_line(j_parent_text("tab", parent, text)) }
-
-.f/paned(parent: I, horizontal: I) > S / io {
-  j := "{\"op\":\"paned\",\"parent\":"
-  j = str_concat(j, str_int(parent))
-  j = str_concat(j, ",\"horizontal\":")
-  j = str_concat(j, str_int(horizontal))
-  j = str_concat(j, "}")
-  ^ eval_line(j)
+.f/cell_i(i: I) > I / io,fs {
+  ^json_parse(cell(i))
 }
 
-.f/paned_box(parent: I, which: I) > S / io {
-  j := "{\"op\":\"paned_box\",\"parent\":"
-  j = str_concat(j, str_int(parent))
-  j = str_concat(j, ",\"which\":")
-  j = str_concat(j, str_int(which))
-  j = str_concat(j, "}")
-  ^ eval_line(j)
+/// ---- builders -------------------------------------------------------------
+
+.f/begin() > S { ^"" }
+
+.f/o(op: S, id: I) > S {
+  ^str_concat(str_concat(str_concat("{\"op\":\"", op), "\",\"id\":"), str_int(id))
 }
 
-.f/tree(parent: I, columns: S) > S / io {
-  j := "{\"op\":\"tree\",\"parent\":"
-  j = str_concat(j, str_int(parent))
-  j = str_concat(j, ",\"columns\":\"")
-  j = str_concat(j, columns)
-  j = str_concat(j, "\"}")
-  ^ eval_line(j)
+.f/kn(j: S, k: S, v: I) > S {
+  ^str_concat(j, str_concat(str_concat(str_concat(",\"", k), "\":"), str_int(v)))
 }
 
-.f/tree_add(id: I, parent_row: I, row: S) > S / io {
-  j := "{\"op\":\"tree_add\",\"id\":"
-  j = str_concat(j, str_int(id))
-  j = str_concat(j, ",\"parent_row\":")
-  j = str_concat(j, str_int(parent_row))
-  j = str_concat(j, ",\"row\":\"")
-  j = str_concat(j, row)
-  j = str_concat(j, "\"}")
-  ^ eval_line(j)
+.f/ks(j: S, k: S, v: S) > S {
+  ^str_concat(j, str_concat(str_concat(str_concat(",\"", k), "\":\""), str_concat(v, "\"")))
 }
 
-.f/check(parent: I, text: S, checked: I) > S / io {
-  j := "{\"op\":\"check\",\"parent\":"
-  j = str_concat(j, str_int(parent))
-  j = str_concat(j, ",\"text\":\"")
-  j = str_concat(j, text)
-  j = str_concat(j, "\",\"checked\":")
-  j = str_concat(j, str_int(checked))
-  j = str_concat(j, "}")
-  ^ eval_line(j)
+.f/box(j: S, x: I, y: I, w: I, h: I) > S {
+  a := kn(j, "x", x)
+  a = kn(a, "y", y)
+  a = kn(a, "w", w)
+  ^kn(a, "h", h)
 }
 
-.f/combo(parent: I, items: S) > S / io {
-  j := "{\"op\":\"combo\",\"parent\":"
-  j = str_concat(j, str_int(parent))
-  j = str_concat(j, ",\"items\":\"")
-  j = str_concat(j, items)
-  j = str_concat(j, "\"}")
-  ^ eval_line(j)
+/// colour variants resolved host-side: hover / pressed / focused (no round trip per hover)
+.f/var(j: S, on: S, hv: S, pr: S, fc: S) > S {
+  ?str_len(on)==0{ ^j }
+  a := ks(j, "on", on)
+  ?str_len(hv)>0{ a = ks(a, "hv", hv) }
+  ?str_len(pr)>0{ a = ks(a, "pr", pr) }
+  ?str_len(fc)>0{ a = ks(a, "fc", fc) }
+  ^a
 }
 
-.f/progress(parent: I) > S / io { ^ eval_line(j_parent("progress", parent)) }
-
-.f/progress_set(id: I, frac: S) > S / io {
-  j := "{\"op\":\"progress_set\",\"id\":"
-  j = str_concat(j, str_int(id))
-  j = str_concat(j, ",\"frac\":")
-  j = str_concat(j, frac)
-  j = str_concat(j, "}")
-  ^ eval_line(j)
+.f/fin(f: S, j: S) > S {
+  ^str_concat(f, str_concat(j, "}\n"))
 }
 
-.f/status(parent: I, text: S) > S / io { ^ eval_line(j_parent_text("status", parent, text)) }
-
-.f/alert(title: S, text: S) > S / io {
-  j := "{\"op\":\"alert\",\"title\":\""
-  j = str_concat(j, title)
-  j = str_concat(j, "\",\"text\":\"")
-  j = str_concat(j, text)
-  j = str_concat(j, "\"}")
-  ^ eval_line(j)
+/// raw-text framing: `text` is delivered byte-exact
+.f/finr(f: S, j: S, text: S) > S {
+  hd := str_concat("@", str_concat(str_int(str_len(text)), " "))
+  ^str_concat(f, str_concat(hd, str_concat(j, str_concat("}\n", str_concat(text, "\n")))))
 }
 
-.f/file_open(title: S) > S / io {
-  j := "{\"op\":\"file_open\",\"title\":\""
-  j = str_concat(j, title)
-  j = str_concat(j, "\"}")
-  ^ eval_line(j)
+/// ---- session / window -----------------------------------------------------
+
+.f/version(f: S) > S { ^fin(f, o("version", 0)) }
+.f/ping(f: S) > S { ^fin(f, o("ping", 0)) }
+.f/shutdown(f: S) > S { ^fin(f, o("shutdown", 0)) }
+
+.f/theme(f: S, sans: S, mono: S) > S {
+  a := o("theme", 0)
+  ?str_len(sans)>0{ a = ks(a, "sans", sans) }
+  ?str_len(mono)>0{ a = ks(a, "mono", mono) }
+  ^fin(f, a)
 }
 
-.f/file_save(title: S) > S / io {
-  j := "{\"op\":\"file_save\",\"title\":\""
-  j = str_concat(j, title)
-  j = str_concat(j, "\"}")
-  ^ eval_line(j)
+/// query -> window id
+.f/window_open(f: S, title: S, w: I, h: I) > S {
+  a := ks(o("window_open", 0), "title", title)
+  a = kn(a, "w", w)
+  ^fin(f, kn(a, "h", h))
 }
 
-.f/set_text(id: I, text: S) > S / io {
-  j := "{\"op\":\"set_text\",\"id\":"
-  j = str_concat(j, str_int(id))
-  j = str_concat(j, ",\"text\":\"")
-  j = str_concat(j, text)
-  j = str_concat(j, "\"}")
-  ^ eval_line(j)
+/// query -> canvas id
+.f/canvas(f: S, win: I) > S { ^fin(f, kn(o("canvas", 0), "parent", win)) }
+
+.f/window_title(f: S, win: I, title: S) > S { ^fin(f, ks(o("window_title", win), "title", title)) }
+.f/window_decorated(f: S, win: I, on: I) > S { ^fin(f, kn(o("window_decorated", win), "decorated", on)) }
+.f/window_min_size(f: S, win: I, w: I, h: I) > S { ^fin(f, kn(kn(o("window_min_size", win), "w", w), "h", h)) }
+.f/window_minimize(f: S, win: I) > S { ^fin(f, o("window_minimize", win)) }
+.f/window_maximize(f: S, win: I) > S { ^fin(f, o("window_maximize", win)) }
+.f/window_fullscreen(f: S, win: I) > S { ^fin(f, o("window_fullscreen", win)) }
+.f/window_close(f: S, win: I) > S { ^fin(f, o("window_close", win)) }
+
+/// ---- frame ----------------------------------------------------------------
+
+.f/reset(f: S, cv: I) > S { ^fin(f, o("canvas_reset", cv)) }
+.f/present(f: S, cv: I) > S { ^fin(f, o("canvas_present", cv)) }
+/// query -> "w,h,scale"
+.f/canvas_size(f: S, cv: I) > S { ^fin(f, o("canvas_size", cv)) }
+/// query -> "ok" (headless-safe PNG of the current paint list)
+.f/snapshot(f: S, cv: I, path: S) > S { ^fin(f, ks(o("snapshot", cv), "path", path)) }
+
+/// ---- paint ----------------------------------------------------------------
+
+.f/fill(f: S, cv: I, color: S) > S { ^fin(f, ks(o("draw_fill", cv), "color", color)) }
+
+.f/rect(f: S, cv: I, x: I, y: I, w: I, h: I, color: S) > S {
+  ^fin(f, ks(box(o("draw_rect", cv), x, y, w, h), "color", color))
 }
 
-.f/table_add_row(id: I, row: S) > S / io {
-  j := "{\"op\":\"table_add_row\",\"id\":"
-  j = str_concat(j, str_int(id))
-  j = str_concat(j, ",\"row\":\"")
-  j = str_concat(j, row)
-  j = str_concat(j, "\"}")
-  ^ eval_line(j)
+.f/round(f: S, cv: I, x: I, y: I, w: I, h: I, r: I, color: S) > S {
+  ^fin(f, ks(kn(box(o("draw_round", cv), x, y, w, h), "r", r), "color", color))
 }
 
-.f/style(css: S) > S / io {
-  j := "{\"op\":\"style\",\"css\":\""
-  j = str_concat(j, css)
-  j = str_concat(j, "\"}")
-  ^ eval_line(j)
+.f/circle(f: S, cv: I, x: I, y: I, r: I, color: S) > S {
+  ^fin(f, ks(kn(kn(kn(o("draw_circle", cv), "x", x), "y", y), "r", r), "color", color))
 }
 
-.f/animate(id: I, klass: S) > S / io {
-  j := "{\"op\":\"add_class\",\"id\":"
-  j = str_concat(j, str_int(id))
-  j = str_concat(j, ",\"class\":\"")
-  j = str_concat(j, klass)
-  j = str_concat(j, "\"}")
-  ^ eval_line(j)
+.f/line(f: S, cv: I, x: I, y: I, x2: I, y2: I, wd: I, color: S) > S {
+  a := kn(kn(kn(kn(o("draw_line", cv), "x", x), "y", y), "x2", x2), "y2", y2)
+  ^fin(f, ks(kn(a, "width", wd), "color", color))
 }
 
-.f/poll() > S / io { ^ eval_line(j_op("poll")) }
-
-.f/default_theme() > S {
-  ^ "window { background: #0e1012; color: #e8ece8; } .menubar, .toolbar { background: #161a1e; } button { background: #2a2218; color: #d4a35a; border-radius: 2px; transition: 200ms ease; } button.pulse { opacity: 0.6; } entry, textview { font-family: monospace; background: #161a1e; color: #e8ece8; } label.brand { font-size: 18pt; color: #d4a35a; transition: 300ms ease; } .statusbar { font-size: 10pt; color: #8a9098; padding: 4px; }"
+.f/grad(f: S, cv: I, x: I, y: I, w: I, h: I, c0: S, c1: S) > S {
+  ^fin(f, ks(ks(box(o("draw_grad", cv), x, y, w, h), "c0", c0), "c1", c1))
 }
+
+.f/shadow(f: S, cv: I, x: I, y: I, w: I, h: I, r: I, blur: I) > S {
+  ^fin(f, kn(kn(box(o("draw_shadow", cv), x, y, w, h), "r", r), "blur", blur))
+}
+
+.f/clip(f: S, cv: I, x: I, y: I, w: I, h: I) > S { ^fin(f, box(o("draw_clip", cv), x, y, w, h)) }
+.f/unclip(f: S, cv: I) > S { ^fin(f, o("draw_unclip", cv)) }
+
+.f/image(f: S, cv: I, x: I, y: I, w: I, h: I, path: S) > S {
+  ^fin(f, ks(box(o("draw_image", cv), x, y, w, h), "path", path))
+}
+
+/// text (exact bytes). w>0 -> ellipsis at width; align 0 left, 1 centre, 2 right
+.f/text(f: S, cv: I, x: I, y: I, size: I, color: S, s: S) > S {
+  a := ks(kn(kn(kn(o("draw_text", cv), "x", x), "y", y), "size", size), "color", color)
+  ^finr(f, a, s)
+}
+
+.f/text_box(f: S, cv: I, x: I, y: I, w: I, align: I, size: I, color: S, s: S) > S {
+  a := kn(kn(kn(kn(o("draw_text", cv), "x", x), "y", y), "w", w), "align", align)
+  a = ks(kn(a, "size", size), "color", color)
+  ^finr(f, a, s)
+}
+
+/// query -> pixel width of `s` at `size`
+.f/text_w(f: S, size: I, mono: I, s: S) > S {
+  ^finr(f, kn(kn(ks(o("text_measure", 0), "k", "w"), "size", size), "mono", mono), s)
+}
+
+/// query -> pixel height of `s` at `size` (multi-line aware)
+.f/text_h(f: S, size: I, mono: I, s: S) > S {
+  ^finr(f, kn(kn(ks(o("text_measure", 0), "k", "h"), "size", size), "mono", mono), s)
+}
+
+/// ---- interaction (host keeps hover/pressed/focus/scroll/edit state) ---------
+
+/// kind: button | area | drag | edit | none.  act: close|min|max|fs on a button; `in` = scroll parent
+.f/region(f: S, cv: I, name: S, x: I, y: I, w: I, h: I, kind: S) > S {
+  ^fin(f, ks(ks(box(o("region", cv), x, y, w, h), "name", name), "kind", kind))
+}
+
+.f/region_x(f: S, cv: I, name: S, x: I, y: I, w: I, h: I, kind: S, act: S, inn: S, cursor: S) > S {
+  a := ks(ks(box(o("region", cv), x, y, w, h), "name", name), "kind", kind)
+  ?str_len(act)>0{ a = ks(a, "act", act) }
+  ?str_len(inn)>0{ a = ks(a, "in", inn) }
+  ?str_len(cursor)>0{ a = ks(a, "cursor", cursor) }
+  ^fin(f, a)
+}
+
+.f/region_tab(f: S, cv: I, name: S, x: I, y: I, w: I, h: I, kind: S, tab: I) > S {
+  ^fin(f, kn(ks(ks(box(o("region", cv), x, y, w, h), "name", name), "kind", kind), "tab", tab))
+}
+
+.f/scroll_begin(f: S, cv: I, name: S, x: I, y: I, w: I, h: I, content: I) > S {
+  ^fin(f, kn(ks(box(o("scroll_begin", cv), x, y, w, h), "name", name), "content", content))
+}
+.f/scroll_end(f: S, cv: I, name: S) > S { ^fin(f, ks(o("scroll_end", cv), "name", name)) }
+.f/scroll_set(f: S, name: S, off: I) > S { ^fin(f, kn(ks(o("scroll_set", 0), "name", name), "off", off)) }
+
+.f/focus(f: S, cv: I, name: S) > S { ^fin(f, ks(o("focus", cv), "name", name)) }
+
+.f/edit_cfg(f: S, name: S, multiline: I, readonly: I) > S {
+  ^fin(f, kn(kn(ks(o("edit_cfg", 0), "name", name), "multiline", multiline), "readonly", readonly))
+}
+.f/edit_set(f: S, name: S, text: S) > S { ^finr(f, ks(o("edit_set", 0), "name", name), text) }
+/// query -> current text of the edit
+.f/edit_get(f: S, name: S) > S { ^fin(f, ks(o("edit_get", 0), "name", name)) }
+.f/edit_select_all(f: S, name: S) > S { ^fin(f, ks(o("edit_select_all", 0), "name", name)) }
+
+.f/clipboard_set(f: S, text: S) > S { ^finr(f, o("clipboard_set", 0), text) }
+.f/clipboard_get(f: S) > S { ^fin(f, o("clipboard_get", 0)) }
+
+/// query -> 1 ok / 0 cancel
+.f/alert(f: S, title: S, msg: S, confirm: I) > S {
+  ^finr(f, kn(ks(o("alert", 0), "title", title), "confirm", confirm), msg)
+}
+/// query -> path ("" on cancel)
+.f/file_open(f: S, title: S) > S { ^fin(f, ks(o("file_open", 0), "title", title)) }
+.f/file_save(f: S, title: S) > S { ^fin(f, ks(o("file_save", 0), "title", title)) }
+
+/// query -> one event token or "none":
+/// hover:<r> down:<r> click:<r> rclick:<r> focus:<r> blur:<r> edit:<e> submit:<e> scroll:<s>
+/// key:ctrl+r resize quit overflow:N truncated:N
+.f/next_event(f: S) > S { ^fin(f, o("next_event", 0)) }
+
+/// query -> host state (mx my down btn mods w h scale hover pressed focus max dropped truncated cmds regions
+/// scroll.<n> scrollmax.<n> caret.<n> sel.<n> len.<n>)
+.f/get(f: S, cv: I, k: S) > S { ^fin(f, ks(o("get", cv), "k", k)) }
+
+/// drain up to 8 events in one round-trip: cells 0..7
+.f/poll8(f: S) > S {
+  a := next_event(f)
+  a = next_event(a)
+  a = next_event(a)
+  a = next_event(a)
+  a = next_event(a)
+  a = next_event(a)
+  a = next_event(a)
+  ^next_event(a)
+}
+
+/// ---- scripted input (test hook / macros): same paths as real mouse + keyboard ----
+
+.f/sim_move(f: S, x: I, y: I) > S { ^fin(f, kn(kn(ks(o("sim", 0), "kind", "move"), "x", x), "y", y)) }
+.f/sim_click(f: S, x: I, y: I) > S { ^fin(f, kn(kn(ks(o("sim", 0), "kind", "click"), "x", x), "y", y)) }
+.f/sim_scroll(f: S, x: I, y: I, dy: I) > S {
+  ^fin(f, kn(kn(kn(ks(o("sim", 0), "kind", "scroll"), "x", x), "y", y), "dy", dy))
+}
+/// key = GDK key name (Return, Tab, BackSpace, a ...); mods bit 1 shift, 2 ctrl, 4 alt
+.f/sim_key(f: S, key: S, mods: I) > S {
+  ^fin(f, kn(ks(ks(o("sim", 0), "kind", "key"), "key", key), "mods", mods))
+}
+.f/sim_text(f: S, s: S) > S { ^finr(f, ks(o("sim", 0), "kind", "text"), s) }
+.f/sim_resize(f: S, w: I, h: I) > S { ^fin(f, kn(kn(ks(o("sim", 0), "kind", "resize"), "w", w), "h", h)) }

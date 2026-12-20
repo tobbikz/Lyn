@@ -340,6 +340,10 @@ Same language as humans — one `.lyn` surface. Peers speak **wire**, not chat.
 
 Filed: [#530](https://github.com/tobbikz/Lyn/issues/530). Desktop GUI toolkit (P0): [#531](https://github.com/tobbikz/Lyn/issues/531). Banners in `kits.S` / `aot_rt.S`.
 
+**GUI own-UI bar:** products paint every pixel on `gui.canvas` (`std/ui.lyn` kit); the host keeps hover/focus/scroll/edit state. GTK is the Linux window shell only — no stock widgets. Runnable example: `scripts/run_example_studio.sh` (`examples/studio.lyn`). Bar + toolchain findings: [`docs/GUI_BAR.md`](docs/GUI_BAR.md).
+
+**AOT arg budget (#525):** user functions and kit exports lower at most **6** arguments. Wider DDL/DML shapes pack with `mk_rec` / records until the limit is raised.
+
 ---
 
 ## Contributions

@@ -1,0 +1,236 @@
+m/ui
+i/gui
+
+/// own-UI kit on top of `gui` (every pixel painted; no stock widgets).
+/// Hover / pressed / focus colours are resolved by the host (no round trip per mouse move);
+/// scrolling, caret, selection, undo and Tab order live in the host too. Kit fns just emit
+/// the paint list + regions for a frame:   f = ui.btn(f, cv, "run", 10, 10, 90, 30, "Run")
+/// All fns thread a frame string and return it. Names are unique vs `gui` (no bare-name clashes).
+
+/// ---- theme ----------------------------------------------------------------
+
+.f/c_bg() > S { ^"#0f1115" }
+.f/c_panel() > S { ^"#161a21" }
+.f/c_raised() > S { ^"#1e232c" }
+.f/c_border() > S { ^"#2b313c" }
+.f/c_text() > S { ^"#e6e9ef" }
+.f/c_dim() > S { ^"#8b93a1" }
+.f/c_accent() > S { ^"#4c8dff" }
+.f/c_accent_h() > S { ^"#6aa1ff" }
+.f/c_accent_p() > S { ^"#3b78e0" }
+.f/c_danger() > S { ^"#e5484d" }
+.f/c_hover() > S { ^"#272d38" }
+.f/c_press() > S { ^"#323a48" }
+.f/c_sel() > S { ^"#22335a" }
+.f/c_clear() > S { ^"#00000000" }
+
+/// ---- primitives -----------------------------------------------------------
+
+/// centred single-line label inside a box (host ellipsizes at width)
+.f/label_c(f: S, cv: I, x: I, y: I, w: I, h: I, size: I, color: S, s: S) > S {
+  ty := y + ((h - size - 4) / 2)
+  ^gui.text_box(f, cv, x, ty, w, 1, size, color, s)
+}
+
+.f/label(f: S, cv: I, x: I, y: I, size: I, color: S, s: S) > S {
+  ^gui.text(f, cv, x, y, size, color, s)
+}
+
+.f/hline(f: S, cv: I, x: I, y: I, w: I) > S {
+  c := c_border()
+  ^gui.rect(f, cv, x, y, w, 1, c)
+}
+
+.f/vline(f: S, cv: I, x: I, y: I, h: I) > S {
+  c := c_border()
+  ^gui.rect(f, cv, x, y, 1, h, c)
+}
+
+/// rounded surface with 1px border
+.f/panel(f: S, cv: I, x: I, y: I, w: I, h: I, r: I) > S {
+  p := c_panel()
+  b := c_border()
+  a := gui.round(f, cv, x, y, w, h, r, p)
+  j := gui.kn(gui.kn(gui.box(gui.o("draw_round", cv), x, y, w, h), "r", r), "filled", 0)
+  j = gui.ks(j, "color", b)
+  ^gui.fin(a, j)
+}
+
+/// outline drawn only while region `name` is focused
+.f/focus_ring(f: S, cv: I, name: S, x: I, y: I, w: I, h: I, r: I) > S {
+  clr := c_clear()
+  ac := c_accent()
+  j := gui.kn(gui.kn(gui.box(gui.o("draw_round", cv), x - 1, y - 1, w + 2, h + 2), "r", r + 1), "filled", 0)
+  j = gui.kn(j, "width", 2)
+  j = gui.ks(j, "color", clr)
+  j = gui.var(j, name, "", "", ac)
+  ^gui.fin(f, j)
+}
+
+/// ---- buttons --------------------------------------------------------------
+
+.f/surface_btn(f: S, cv: I, name: S, x: I, y: I, w: I, h: I, r: I, c0: S, c1: S, c2: S) > S {
+  a := gui.region_x(f, cv, name, x, y, w, h, "button", "", "", "pointer")
+  j := gui.kn(gui.box(gui.o("draw_round", cv), x, y, w, h), "r", r)
+  j = gui.ks(j, "color", c0)
+  j = gui.var(j, name, c1, c2, "")
+  a = gui.fin(a, j)
+  ^focus_ring(a, cv, name, x, y, w, h, r)
+}
+
+.f/btn(f: S, cv: I, name: S, x: I, y: I, w: I, h: I, s: S) > S {
+  c0 := c_raised()
+  c1 := c_hover()
+  c2 := c_press()
+  t := c_text()
+  a := surface_btn(f, cv, name, x, y, w, h, 6, c0, c1, c2)
+  ^label_c(a, cv, x, y, w, h, 13, t, s)
+}
+
+.f/btn_primary(f: S, cv: I, name: S, x: I, y: I, w: I, h: I, s: S) > S {
+  c0 := c_accent()
+  c1 := c_accent_h()
+  c2 := c_accent_p()
+  a := surface_btn(f, cv, name, x, y, w, h, 6, c0, c1, c2)
+  ^label_c(a, cv, x, y, w, h, 13, "#ffffff", s)
+}
+
+.f/btn_ghost(f: S, cv: I, name: S, x: I, y: I, w: I, h: I, s: S) > S {
+  c0 := c_clear()
+  c1 := c_hover()
+  c2 := c_press()
+  t := c_text()
+  a := surface_btn(f, cv, name, x, y, w, h, 5, c0, c1, c2)
+  ^label_c(a, cv, x, y, w, h, 13, t, s)
+}
+
+/// ---- text field (host edit model: caret, selection, undo, IME, clipboard, mouse) ----
+
+.f/field(f: S, cv: I, name: S, x: I, y: I, w: I, h: I, ph: S, mono: I, multi: I) > S {
+  p := c_bg()
+  b := c_border()
+  tx := c_text()
+  a := gui.region_x(f, cv, name, x, y, w, h, "edit", "", "", "text")
+  a = gui.edit_cfg(a, name, multi, 0)
+  a = gui.round(a, cv, x, y, w, h, 6, p)
+  j := gui.kn(gui.kn(gui.box(gui.o("draw_round", cv), x, y, w, h), "r", 6), "filled", 0)
+  j = gui.ks(j, "color", b)
+  j = gui.var(j, name, "", "", "#4c8dff")
+  a = gui.fin(a, j)
+  e := gui.kn(gui.kn(gui.box(gui.o("draw_edit", cv), x + 8, y + 6, w - 16, h - 12), "size", 13), "mono", mono)
+  e = gui.ks(gui.ks(e, "name", name), "color", tx)
+  ^gui.finr(a, e, ph)
+}
+
+/// ---- tabs / list rows -----------------------------------------------------
+
+.f/tab(f: S, cv: I, name: S, x: I, y: I, w: I, h: I, s: S, active: I) > S {
+  c0 := c_clear()
+  t := c_dim()
+  ac := c_accent()
+  a := f
+  ?active==1{
+    c0 = c_raised()
+    t = c_text()
+  }
+  c1 := c_hover()
+  c2 := c_press()
+  a = surface_btn(a, cv, name, x, y, w, h, 6, c0, c1, c2)
+  a = label_c(a, cv, x, y, w, h, 13, t, s)
+  ?active==1{ a = gui.rect(a, cv, x + 10, y + h - 2, w - 20, 2, ac) }
+  ^a
+}
+
+/// list row inside scroll area `inn` (coordinates are the unscrolled content coordinates)
+.f/row(f: S, cv: I, name: S, inn: S, x: I, y: I, w: I, h: I, s: S, sel: I) > S {
+  c0 := c_clear()
+  t := c_text()
+  c1 := c_hover()
+  c2 := c_press()
+  ?sel==1{ c0 = c_sel() }
+  a := gui.region_x(f, cv, name, x, y, w, h, "button", "", inn, "pointer")
+  j := gui.kn(gui.box(gui.o("draw_round", cv), x, y, w, h), "r", 5)
+  j = gui.ks(j, "color", c0)
+  j = gui.var(j, name, c1, c2, "")
+  a = gui.fin(a, j)
+  ^gui.text_box(a, cv, x + 10, y + ((h - 17) / 2), w - 20, 0, 13, t, s)
+}
+
+/// ---- window chrome (undecorated windows) ------------------------------------
+
+/// painted title bar: drag region (move, double-click = maximize), min / max / close
+.f/titlebar(f: S, cv: I, w: I, title: S) > S {
+  p := c_panel()
+  t := c_text()
+  d := c_dim()
+  a := gui.rect(f, cv, 0, 0, w, 36, p)
+  a = hline(a, cv, 0, 35, w)
+  a = gui.region_x(a, cv, "title.drag", 0, 0, w - 138, 36, "drag", "", "", "")
+  a = gui.text_box(a, cv, 14, 9, w - 170, 0, 13, t, title)
+  a = chrome_btn(a, cv, "win.min", w - 138, 0, "min")
+  a = chrome_btn(a, cv, "win.max", w - 92, 0, "max")
+  a = chrome_btn(a, cv, "win.close", w - 46, 0, "close")
+  ^a
+}
+
+.f/chrome_btn(f: S, cv: I, name: S, x: I, y: I, act: S) > S {
+  c0 := c_clear()
+  c1 := c_hover()
+  c2 := c_press()
+  g := c_text()
+  a := gui.region_x(f, cv, name, x, y, 46, 36, "button", act, "", "")
+  j := gui.box(gui.o("draw_rect", cv), x, y, 46, 36)
+  ?act=="close"{
+    c1 = c_danger()
+    c2 = "#b83a3f"
+  }
+  j = gui.ks(j, "color", c0)
+  j = gui.var(j, name, c1, c2, "")
+  a = gui.fin(a, j)
+  ?act=="min"{ a = gui.line(a, cv, x + 18, y + 18, x + 28, y + 18, 1, g) }
+  ?act=="max"{
+    j2 := gui.kn(gui.kn(gui.box(gui.o("draw_rect", cv), x + 18, y + 13, 10, 10), "filled", 0), "width", 1)
+    a = gui.fin(a, gui.ks(j2, "color", g))
+  }
+  ?act=="close"{
+    a = gui.line(a, cv, x + 18, y + 13, x + 28, y + 23, 1, g)
+    a = gui.line(a, cv, x + 28, y + 13, x + 18, y + 23, 1, g)
+  }
+  ^a
+}
+
+/// ---- menus / popups ---------------------------------------------------------
+
+/// full-canvas scrim region "scrim" (click outside closes) + shadowed surface
+.f/popup_begin(f: S, cv: I, cw: I, ch: I, x: I, y: I, w: I, h: I) > S {
+  a := gui.region(f, cv, "scrim", 0, 0, cw, ch, "area")
+  a = gui.shadow(a, cv, x, y, w, h, 8, 18)
+  a = panel(a, cv, x, y, w, h, 8)
+  ^gui.region(a, cv, "popup.surface", x, y, w, h, "area")
+}
+
+.f/popup_item(f: S, cv: I, name: S, x: I, y: I, w: I, s: S, hint: S) > S {
+  d := c_dim()
+  a := btn_ghost(f, cv, name, x + 4, y, w - 8, 28, "")
+  a = gui.text_box(a, cv, x + 14, y + 6, w - 120, 0, 13, "#e6e9ef", s)
+  ?str_len(hint)>0{ a = gui.text_box(a, cv, x + w - 110, y + 6, 96, 2, 12, d, hint) }
+  ^a
+}
+
+/// ---- status / progress ------------------------------------------------------
+
+.f/statusbar(f: S, cv: I, y: I, w: I, s: S) > S {
+  p := c_panel()
+  d := c_dim()
+  a := gui.rect(f, cv, 0, y, w, 26, p)
+  a = hline(a, cv, 0, y, w)
+  ^gui.text_box(a, cv, 12, y + 5, w - 24, 0, 12, d, s)
+}
+
+.f/progress(f: S, cv: I, x: I, y: I, w: I, h: I, pct: I) > S {
+  b := c_raised()
+  ac := c_accent()
+  a := gui.round(f, cv, x, y, w, h, h / 2, b)
+  ?pct>0{ a = gui.round(a, cv, x, y, (w * pct) / 100, h, h / 2, ac) }
+  ^a
+}

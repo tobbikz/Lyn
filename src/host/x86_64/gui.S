@@ -1,8 +1,9 @@
-/* F-GUI — Lyn desktop GUI HostCall surface (P0 #531, Studio bar docs/GUI_BAR.md).
+/* F-GUI — Lyn desktop GUI HostCall surface (P0 #531, own-UI bar docs/GUI_BAR.md).
  *
- * Implementation: src/host/gui/lyn_gui.c (GTK4) + lyn_gui_cli (--serve SOCK).
- * std/gui.lyn is the product API. Studio door today = JSONL session / UNIX socket.
- * Symbols below reserve direct AOT HostCalls (S12 PARTIAL) — wire when linker embeds lyn_gui.o.
+ * Implementation: src/host/gui/lyn_gui.c (GTK4 window shell + cairo canvas) + lyn_gui_cli.
+ * std/gui.lyn + std/ui.lyn are the product API. Chrome is painted; GTK widgets are gone.
+ * Door today = file door (`lyn_gui_cli --daemon/--call DIR`, UNIX socket inside) or stdin/`--file` scripts.
+ * Symbols below reserve direct AOT HostCalls (U12 PARTIAL) — wire when linker embeds lyn_gui.o.
  *
  * LAW (#530): product UI authoring stays .lyn — not a React/Python SSOT.
  */
@@ -31,8 +32,8 @@ h_gui_poll:
 	ret
 	.size	h_gui_poll, .-h_gui_poll
 
-	.globl	h_gui_style
-	.type	h_gui_style, @function
-h_gui_style:
+	.globl	h_gui_present
+	.type	h_gui_present, @function
+h_gui_present:
 	ret
-	.size	h_gui_style, .-h_gui_style
+	.size	h_gui_present, .-h_gui_present
