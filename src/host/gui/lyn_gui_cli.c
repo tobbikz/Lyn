@@ -1,365 +1,273 @@
-/* JSONL driver for lyn-gui — stdin session or --serve UNIX socket (Studio door). */
+/* lyn_gui_cli — transport for the lyn-gui host.
+ *
+ *   lyn_gui_cli                 stdin script -> one JSON line per op (dev / smokes)
+ *   lyn_gui_cli --file F        same, from a file
+ *   lyn_gui_cli --daemon DIR    start a background host (returns when ready)
+ *   lyn_gui_cli --serve DIR     same, foreground
+ *   lyn_gui_cli --call DIR      send DIR/req to the host; query cells land in DIR/res.N
+ *   lyn_gui_cli --stop DIR      shut the host down
+ *
+ * The file door exists because Lyn's sh_eval rejects quotes/pipes: .lyn writes
+ * DIR/req with write_file, runs `--call DIR`, then read_file(DIR/res.N).
+ */
 #include "lyn_gui.h"
 
+#include <errno.h>
+#include <fcntl.h>
+#include <glib.h>
+#include <poll.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <ctype.h>
-#include <errno.h>
-#include <unistd.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/un.h>
-#include <sys/select.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
-static char *json_str(const char *blob, const char *key) {
-  char needle[128];
-  snprintf(needle, sizeof needle, "\"%s\":\"", key);
-  const char *p = strstr(blob, needle);
-  if (!p) return NULL;
-  p += strlen(needle);
-  const char *e = p;
-  while (*e && *e != '"') {
-    if (*e == '\\' && e[1]) e += 2;
-    else e++;
-  }
-  size_t n = (size_t)(e - p);
-  char *out = malloc(n + 1);
-  if (!out) return NULL;
-  memcpy(out, p, n);
-  out[n] = 0;
-  return out;
-}
-
-static int json_int(const char *blob, const char *key, int def) {
-  char needle[128];
-  snprintf(needle, sizeof needle, "\"%s\":", key);
-  const char *p = strstr(blob, needle);
-  if (!p) return def;
-  p += strlen(needle);
-  while (*p && isspace((unsigned char)*p)) p++;
-  return atoi(p);
-}
-
-static double json_double(const char *blob, const char *key, double def) {
-  char needle[128];
-  snprintf(needle, sizeof needle, "\"%s\":", key);
-  const char *p = strstr(blob, needle);
-  if (!p) return def;
-  p += strlen(needle);
-  while (*p && isspace((unsigned char)*p)) p++;
-  return atof(p);
-}
-
-static void reply_ok(FILE *out, int id) {
-  fprintf(out, "{\"ok\":true,\"id\":%d}\n", id);
-  fflush(out);
-}
-
-static void reply_ok_s(FILE *out, const char *s) {
-  fprintf(out, "{\"ok\":true,\"text\":\"");
-  if (s) {
-    for (const char *c = s; *c; c++) {
-      if (*c == '"' || *c == '\\') fputc('\\', out);
-      fputc(*c, out);
-    }
-  }
-  fprintf(out, "\"}\n");
-  fflush(out);
-}
-
-static void reply_err(FILE *out, const char *e) {
-  fprintf(out, "{\"ok\":false,\"error\":\"%s\"}\n", e ? e : "err");
-  fflush(out);
-}
-
-static void unescape_n(char *css) {
-  if (!css) return;
-  for (char *p = css; *p; p++) {
-    if (*p == '\\' && p[1] == 'n') {
-      *p = '\n';
-      memmove(p + 1, p + 2, strlen(p + 1));
-    }
-  }
-}
-
-static int handle_line(FILE *out, char *line) {
-  char *op = json_str(line, "op");
-  if (!op) {
-    reply_err(out, "missing op");
-    return 1;
-  }
-  if (strcmp(op, "version") == 0) {
-    fprintf(out, "{\"ok\":true,\"version\":\"gui-2.0.0-studio\"}\n");
-    fflush(out);
-  } else if (strcmp(op, "window_open") == 0) {
-    char *title = json_str(line, "title");
-    int id = lyn_gui_window_open(title ? title : "Lyn", json_int(line, "w", 1100),
-                                 json_int(line, "h", 720));
-    free(title);
-    reply_ok(out, id);
-  } else if (strcmp(op, "window_close") == 0) {
-    lyn_gui_window_close(json_int(line, "id", 0));
-    reply_ok(out, 0);
-  } else if (strcmp(op, "box") == 0) {
-    reply_ok(out, lyn_gui_box(json_int(line, "parent", 0), json_int(line, "vertical", 1)));
-  } else if (strcmp(op, "label") == 0) {
-    char *t = json_str(line, "text");
-    reply_ok(out, lyn_gui_label(json_int(line, "parent", 0), t ? t : ""));
-    free(t);
-  } else if (strcmp(op, "button") == 0) {
-    char *t = json_str(line, "text");
-    reply_ok(out, lyn_gui_button(json_int(line, "parent", 0), t ? t : "OK"));
-    free(t);
-  } else if (strcmp(op, "entry") == 0) {
-    char *t = json_str(line, "text");
-    reply_ok(out, lyn_gui_entry(json_int(line, "parent", 0), t ? t : ""));
-    free(t);
-  } else if (strcmp(op, "text") == 0) {
-    reply_ok(out, lyn_gui_text(json_int(line, "parent", 0)));
-  } else if (strcmp(op, "table") == 0) {
-    char *c = json_str(line, "columns");
-    reply_ok(out, lyn_gui_table(json_int(line, "parent", 0), c ? c : "a,b"));
-    free(c);
-  } else if (strcmp(op, "menubar") == 0) {
-    reply_ok(out, lyn_gui_menubar(json_int(line, "parent", 0)));
-  } else if (strcmp(op, "menu") == 0) {
-    char *t = json_str(line, "text");
-    reply_ok(out, lyn_gui_menu(json_int(line, "parent", 0), t ? t : "Menu"));
-    free(t);
-  } else if (strcmp(op, "menu_item") == 0) {
-    char *t = json_str(line, "text");
-    reply_ok(out, lyn_gui_menu_item(json_int(line, "parent", 0), t ? t : "Item"));
-    free(t);
-  } else if (strcmp(op, "toolbar") == 0) {
-    reply_ok(out, lyn_gui_toolbar(json_int(line, "parent", 0)));
-  } else if (strcmp(op, "tool_button") == 0) {
-    char *t = json_str(line, "text");
-    reply_ok(out, lyn_gui_tool_button(json_int(line, "parent", 0), t ? t : "Go"));
-    free(t);
-  } else if (strcmp(op, "notebook") == 0) {
-    reply_ok(out, lyn_gui_notebook(json_int(line, "parent", 0)));
-  } else if (strcmp(op, "tab") == 0) {
-    char *t = json_str(line, "text");
-    reply_ok(out, lyn_gui_tab(json_int(line, "parent", 0), t ? t : "Tab"));
-    free(t);
-  } else if (strcmp(op, "paned") == 0) {
-    reply_ok(out,
-             lyn_gui_paned(json_int(line, "parent", 0), json_int(line, "horizontal", 1)));
-  } else if (strcmp(op, "paned_box") == 0) {
-    reply_ok(out, lyn_gui_paned_box(json_int(line, "parent", 0), json_int(line, "which", 0)));
-  } else if (strcmp(op, "tree") == 0) {
-    char *c = json_str(line, "columns");
-    reply_ok(out, lyn_gui_tree(json_int(line, "parent", 0), c ? c : "name"));
-    free(c);
-  } else if (strcmp(op, "tree_add") == 0) {
-    char *r = json_str(line, "row");
-    reply_ok(out, lyn_gui_tree_add(json_int(line, "id", 0), json_int(line, "parent_row", -1),
-                                   r ? r : ""));
-    free(r);
-  } else if (strcmp(op, "check") == 0) {
-    char *t = json_str(line, "text");
-    reply_ok(out, lyn_gui_check(json_int(line, "parent", 0), t ? t : "",
-                                json_int(line, "checked", 0)));
-    free(t);
-  } else if (strcmp(op, "combo") == 0) {
-    char *t = json_str(line, "items");
-    reply_ok(out, lyn_gui_combo(json_int(line, "parent", 0), t ? t : "a,b"));
-    free(t);
-  } else if (strcmp(op, "progress") == 0) {
-    reply_ok(out, lyn_gui_progress(json_int(line, "parent", 0)));
-  } else if (strcmp(op, "progress_set") == 0) {
-    lyn_gui_progress_set(json_int(line, "id", 0), json_double(line, "frac", 0));
-    reply_ok(out, 0);
-  } else if (strcmp(op, "status") == 0) {
-    char *t = json_str(line, "text");
-    reply_ok(out, lyn_gui_status(json_int(line, "parent", 0), t ? t : "Ready"));
-    free(t);
-  } else if (strcmp(op, "alert") == 0) {
-    char *ti = json_str(line, "title");
-    char *m = json_str(line, "text");
-    int ok = lyn_gui_alert(ti ? ti : "", m ? m : "");
-    free(ti);
-    free(m);
-    reply_ok(out, ok);
-  } else if (strcmp(op, "file_open") == 0) {
-    char *ti = json_str(line, "title");
-    char *p = lyn_gui_file_open(ti ? ti : "Open");
-    free(ti);
-    reply_ok_s(out, p);
-    free(p);
-  } else if (strcmp(op, "file_save") == 0) {
-    char *ti = json_str(line, "title");
-    char *p = lyn_gui_file_save(ti ? ti : "Save");
-    free(ti);
-    reply_ok_s(out, p);
-    free(p);
-  } else if (strcmp(op, "set_text") == 0) {
-    char *t = json_str(line, "text");
-    lyn_gui_set_text(json_int(line, "id", 0), t ? t : "");
-    free(t);
-    reply_ok(out, 0);
-  } else if (strcmp(op, "get_text") == 0) {
-    char *t = lyn_gui_get_text(json_int(line, "id", 0));
-    reply_ok_s(out, t);
-    free(t);
-  } else if (strcmp(op, "get_active") == 0) {
-    reply_ok(out, lyn_gui_get_active(json_int(line, "id", 0)));
-  } else if (strcmp(op, "set_active") == 0) {
-    lyn_gui_set_active(json_int(line, "id", 0), json_int(line, "active", 0));
-    reply_ok(out, 0);
-  } else if (strcmp(op, "table_clear") == 0) {
-    lyn_gui_table_clear(json_int(line, "id", 0));
-    reply_ok(out, 0);
-  } else if (strcmp(op, "table_add_row") == 0) {
-    char *r = json_str(line, "row");
-    lyn_gui_table_add_row(json_int(line, "id", 0), r ? r : "");
-    free(r);
-    reply_ok(out, 0);
-  } else if (strcmp(op, "style") == 0) {
-    char *css = json_str(line, "css");
-    unescape_n(css);
-    lyn_gui_style(css ? css : "");
-    free(css);
-    reply_ok(out, 0);
-  } else if (strcmp(op, "add_class") == 0) {
-    char *k = json_str(line, "class");
-    lyn_gui_add_class(json_int(line, "id", 0), k ? k : "");
-    free(k);
-    reply_ok(out, 0);
-  } else if (strcmp(op, "remove_class") == 0) {
-    char *k = json_str(line, "class");
-    lyn_gui_remove_class(json_int(line, "id", 0), k ? k : "");
-    free(k);
-    reply_ok(out, 0);
-  } else if (strcmp(op, "run") == 0) {
-    lyn_gui_run();
-    reply_ok(out, 0);
-  } else if (strcmp(op, "poll") == 0) {
-    LynGuiEvent ev[32];
-    int n = 0;
-    int live = lyn_gui_poll(ev, 32, &n);
-    fprintf(out, "{\"ok\":true,\"live\":%d,\"events\":[", live);
-    for (int i = 0; i < n; i++) {
-      if (i) fputc(',', out);
-      fprintf(out, "{\"type\":\"%s\",\"id\":%d,\"detail\":\"", ev[i].type, ev[i].id);
-      for (const char *c = ev[i].detail; *c; c++) {
-        if (*c == '"' || *c == '\\') fputc('\\', out);
-        fputc(*c, out);
-      }
-      fprintf(out, "\"}");
-    }
-    fprintf(out, "]}\n");
-    fflush(out);
-  } else if (strcmp(op, "quit") == 0) {
-    free(op);
-    return 0;
-  } else {
-    reply_err(out, "unknown op");
-  }
-  free(op);
-  return 1;
-}
-
-static int serve_unix(const char *path) {
-  unlink(path);
-  int fd = socket(AF_UNIX, SOCK_STREAM, 0);
-  if (fd < 0) {
-    perror("socket");
-    return 1;
-  }
-  struct sockaddr_un addr;
-  memset(&addr, 0, sizeof addr);
-  addr.sun_family = AF_UNIX;
-  snprintf(addr.sun_path, sizeof addr.sun_path, "%s", path);
-  if (bind(fd, (struct sockaddr *)&addr, sizeof addr) < 0) {
-    perror("bind");
-    close(fd);
-    return 1;
-  }
-  if (listen(fd, 8) < 0) {
-    perror("listen");
-    close(fd);
-    return 1;
-  }
-  fprintf(stderr, "lyn_gui_cli serving %s\n", path);
+static char *slurp_fd(int fd, size_t *n) {
+  size_t cap = 65536, len = 0;
+  char *b = malloc(cap);
+  if (!b) return NULL;
   for (;;) {
-    fd_set rfds;
-    FD_ZERO(&rfds);
-    FD_SET(fd, &rfds);
-    struct timeval tv = {.tv_sec = 0, .tv_usec = 50000};
-    int r = select(fd + 1, &rfds, NULL, NULL, &tv);
-    if (r > 0 && FD_ISSET(fd, &rfds)) {
-      int cfd = accept(fd, NULL, NULL);
-      if (cfd < 0) continue;
-      FILE *in = fdopen(cfd, "r+");
-      if (!in) {
-        close(cfd);
-        continue;
-      }
-      char line[65536];
-      while (fgets(line, sizeof line, in)) {
-        if (!handle_line(in, line)) break;
-      }
-      fclose(in);
+    if (len + 4096 > cap) {
+      cap *= 2;
+      char *nb = realloc(b, cap);
+      if (!nb) { free(b); return NULL; }
+      b = nb;
     }
-    LynGuiEvent discard[8];
-    int n = 0;
-    if (!lyn_gui_poll(discard, 8, &n) && !lyn_gui_is_dump()) break;
+    ssize_t r = read(fd, b + len, cap - len - 1);
+    if (r < 0) {
+      if (errno == EINTR) continue;
+      break;
+    }
+    if (r == 0) break;
+    len += (size_t)r;
   }
-  close(fd);
-  unlink(path);
+  b[len] = 0;
+  *n = len;
+  return b;
+}
+
+static void json_out(FILE *f, const char *s) {
+  fputc('"', f);
+  for (const unsigned char *c = (const unsigned char *)(s ? s : ""); *c; c++) {
+    if (*c == '"' || *c == '\\') { fputc('\\', f); fputc(*c, f); }
+    else if (*c == '\n') fputs("\\n", f);
+    else if (*c == '\r') fputs("\\r", f);
+    else if (*c == '\t') fputs("\\t", f);
+    else if (*c < 0x20) fprintf(f, "\\u%04x", *c);
+    else fputc(*c, f);
+  }
+  fputc('"', f);
+}
+
+static void stdout_sink(void *ud, int idx, int is_query, int ok, const char *reply) {
+  (void)ud;
+  printf("{\"i\":%d,\"ok\":%s", idx, ok ? "true" : "false");
+  if (is_query || !ok) {
+    printf(",\"v\":");
+    json_out(stdout, reply);
+  }
+  printf("}\n");
+}
+
+typedef struct {
+  const char *dir;
+  int qi;
+} CallCtx;
+
+static void cell_sink(void *ud, int idx, int is_query, int ok, const char *reply) {
+  CallCtx *c = ud;
+  (void)idx;
+  if (is_query) {
+    char path[1024];
+    snprintf(path, sizeof path, "%s/res.%d", c->dir, c->qi++);
+    if (ok) {
+      g_file_set_contents(path, reply ? reply : "", -1, NULL);
+    } else {
+      char *m = g_strdup_printf("ERR:%s", reply ? reply : "error");
+      g_file_set_contents(path, m, -1, NULL);
+      g_free(m);
+    }
+  }
+  if (!ok) {
+    char path[1024];
+    snprintf(path, sizeof path, "%s/err.log", c->dir);
+    FILE *f = fopen(path, "a");
+    if (f) { fprintf(f, "op %d: %s\n", idx, reply ? reply : "error"); fclose(f); }
+    fprintf(stderr, "lyn_gui: op %d failed: %s\n", idx, reply ? reply : "error");
+  }
+}
+
+static int sock_addr(struct sockaddr_un *a, const char *dir) {
+  memset(a, 0, sizeof *a);
+  a->sun_family = AF_UNIX;
+  int n = snprintf(a->sun_path, sizeof a->sun_path, "%s/sock", dir);
+  return n > 0 && (size_t)n < sizeof a->sun_path ? 0 : -1;
+}
+
+static int connect_dir(const char *dir) {
+  struct sockaddr_un a;
+  if (sock_addr(&a, dir) < 0) return -1;
+  int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+  if (fd < 0) return -1;
+  if (connect(fd, (struct sockaddr *)&a, sizeof a) < 0) {
+    close(fd);
+    return -1;
+  }
+  return fd;
+}
+
+static int serve_dir(const char *dir, int announce) {
+  mkdir(dir, 0700);
+  char p[1024];
+  struct sockaddr_un a;
+  if (sock_addr(&a, dir) < 0) { fprintf(stderr, "dir too long\n"); return 1; }
+  snprintf(p, sizeof p, "%s/ready", dir);
+  unlink(p);
+  unlink(a.sun_path);
+  int lfd = socket(AF_UNIX, SOCK_STREAM, 0);
+  if (lfd < 0 || bind(lfd, (struct sockaddr *)&a, sizeof a) < 0 || listen(lfd, 8) < 0) {
+    perror("bind/listen");
+    return 1;
+  }
+  lyn_gui_init();
+  snprintf(p, sizeof p, "%s/pid", dir);
+  char pid[32];
+  snprintf(pid, sizeof pid, "%d", (int)getpid());
+  g_file_set_contents(p, pid, -1, NULL);
+  snprintf(p, sizeof p, "%s/ready", dir);
+  g_file_set_contents(p, "1", -1, NULL);
+  if (announce) fprintf(stderr, "lyn_gui_cli serving %s\n", dir);
+  int running = 1;
+  while (running) {
+    lyn_gui_pump();
+    struct pollfd pf = {lfd, POLLIN, 0};
+    int r = poll(&pf, 1, 4);
+    if (r <= 0) continue;
+    int cfd = accept(lfd, NULL, NULL);
+    if (cfd < 0) continue;
+    struct timeval tv = {5, 0};
+    setsockopt(cfd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+    size_t n = 0;
+    char *req = slurp_fd(cfd, &n);
+    if (req) {
+      CallCtx ctx = {dir, 0};
+      if (!lyn_gui_run_script(req, n, cell_sink, &ctx)) running = 0;
+      free(req);
+    }
+    if (write(cfd, "ok\n", 3) < 0) { /* client gone */ }
+    close(cfd);
+  }
+  close(lfd);
+  unlink(a.sun_path);
+  snprintf(p, sizeof p, "%s/ready", dir);
+  unlink(p);
+  lyn_gui_shutdown();
   return 0;
 }
 
-static int send_unix(const char *path) {
-  int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+static int daemon_dir(const char *dir) {
+  mkdir(dir, 0700);
+  int probe = connect_dir(dir);
+  if (probe >= 0) {
+    close(probe);
+    printf("running\n");
+    return 0;
+  }
+  char ready[1024];
+  snprintf(ready, sizeof ready, "%s/ready", dir);
+  unlink(ready);
+  fflush(NULL);
+  pid_t pid = fork();
+  if (pid < 0) { perror("fork"); return 1; }
+  if (pid == 0) {
+    setsid();
+    int nul = open("/dev/null", O_RDWR);
+    char log[1024];
+    snprintf(log, sizeof log, "%s/log", dir);
+    int lf = open(log, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+    if (nul >= 0) dup2(nul, 0);
+    if (nul >= 0) dup2(nul, 1);
+    dup2(lf >= 0 ? lf : nul, 2);
+    _exit(serve_dir(dir, 0));
+  }
+  for (int i = 0; i < 300; i++) {
+    if (access(ready, F_OK) == 0) {
+      printf("ok\n");
+      return 0;
+    }
+    int st;
+    if (waitpid(pid, &st, WNOHANG) == pid) break;
+    usleep(20000);
+  }
+  fprintf(stderr, "lyn_gui_cli: daemon failed to start (see %s/log)\n", dir);
+  return 1;
+}
+
+static int call_dir(const char *dir, const char *reqfile) {
+  char path[1024];
+  if (!reqfile) {
+    snprintf(path, sizeof path, "%s/req", dir);
+    reqfile = path;
+  }
+  int rf = open(reqfile, O_RDONLY);
+  if (rf < 0) { perror("req"); return 1; }
+  size_t n = 0;
+  char *req = slurp_fd(rf, &n);
+  close(rf);
+  if (!req) return 1;
+  int fd = connect_dir(dir);
   if (fd < 0) {
-    perror("socket");
+    fprintf(stderr, "lyn_gui_cli: no host at %s (run --daemon)\n", dir);
+    free(req);
     return 1;
   }
-  struct sockaddr_un addr;
-  memset(&addr, 0, sizeof addr);
-  addr.sun_family = AF_UNIX;
-  snprintf(addr.sun_path, sizeof addr.sun_path, "%s", path);
-  if (connect(fd, (struct sockaddr *)&addr, sizeof addr) < 0) {
-    perror("connect");
-    close(fd);
-    return 1;
+  size_t off = 0;
+  while (off < n) {
+    ssize_t w = write(fd, req + off, n - off);
+    if (w < 0) {
+      if (errno == EINTR) continue;
+      perror("write");
+      free(req);
+      close(fd);
+      return 1;
+    }
+    off += (size_t)w;
   }
-  FILE *sock = fdopen(fd, "r+");
-  if (!sock) {
-    close(fd);
-    return 1;
+  free(req);
+  shutdown(fd, SHUT_WR);
+  char ack[16];
+  while (read(fd, ack, sizeof ack) > 0) {
   }
-  char line[65536];
-  while (fgets(line, sizeof line, stdin)) {
-    fputs(line, sock);
-    fflush(sock);
-    char reply[65536];
-    if (!fgets(reply, sizeof reply, sock)) break;
-    fputs(reply, stdout);
-    fflush(stdout);
-    if (strstr(line, "\"op\":\"quit\"")) break;
-  }
-  fclose(sock);
+  close(fd);
   return 0;
 }
 
 int main(int argc, char **argv) {
-  if (argc >= 3 && strcmp(argv[1], "--serve") == 0) {
-    lyn_gui_init();
-    int rc = serve_unix(argv[2]);
-    lyn_gui_shutdown();
-    return rc;
+  signal(SIGPIPE, SIG_IGN);
+  if (argc >= 3 && strcmp(argv[1], "--daemon") == 0) return daemon_dir(argv[2]);
+  if (argc >= 3 && strcmp(argv[1], "--serve") == 0) return serve_dir(argv[2], 1);
+  if (argc >= 3 && strcmp(argv[1], "--call") == 0) return call_dir(argv[2], argc >= 4 ? argv[3] : NULL);
+  if (argc >= 3 && strcmp(argv[1], "--stop") == 0) {
+    char req[1024];
+    snprintf(req, sizeof req, "%s/stop.req", argv[2]);
+    g_file_set_contents(req, "{\"op\":\"shutdown\"}\n", -1, NULL);
+    return call_dir(argv[2], req);
   }
-  if (argc >= 3 && strcmp(argv[1], "--send") == 0) {
-    return send_unix(argv[2]);
+  int fd = 0;
+  if (argc >= 3 && strcmp(argv[1], "--file") == 0) {
+    fd = open(argv[2], O_RDONLY);
+    if (fd < 0) { perror("open"); return 1; }
   }
   lyn_gui_init();
-  char line[65536];
-  while (fgets(line, sizeof line, stdin)) {
-    if (!handle_line(stdout, line)) break;
-  }
+  size_t n = 0;
+  char *buf = slurp_fd(fd, &n);
+  if (!buf) return 1;
+  lyn_gui_run_script(buf, n, stdout_sink, NULL);
+  free(buf);
   lyn_gui_shutdown();
   return 0;
 }

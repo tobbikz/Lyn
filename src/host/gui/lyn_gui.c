@@ -1,869 +1,2274 @@
-/* lyn-gui Linux backend — GTK4 Studio chrome + event queue. */
+/* lyn-gui host: window/input shell (GTK4, optional) + cairo/pango own-drawn canvas.
+ *
+ * Immediate-mode paint list + retained interaction state (regions, focus, scroll,
+ * edit models). Product layout/theme/logic stays in .lyn; this file is primitives.
+ * Build -DLYN_GUI_NO_GTK for the headless backend (same logic, PNG snapshot).
+ */
+#define _GNU_SOURCE
 #include "lyn_gui.h"
 
-#include <gtk/gtk.h>
-#include <stdlib.h>
-#include <string.h>
-#include <stdio.h>
+#include <cairo.h>
+#include <glib.h>
+#include <math.h>
+#include <pango/pangocairo.h>
 #include <stdarg.h>
 #include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
-#define LYN_GUI_MAX 512
-#define LYN_GUI_EVQ 128
+#ifndef LYN_GUI_NO_GTK
+#include <gtk/gtk.h>
+#endif
 
-typedef enum {
-  W_NONE = 0,
-  W_WINDOW,
-  W_BOX,
-  W_LABEL,
-  W_BUTTON,
-  W_ENTRY,
-  W_TEXT,
-  W_TABLE,
-  W_MENUBAR,
-  W_MENU,
-  W_MENU_ITEM,
-  W_TOOLBAR,
-  W_TOOL_BTN,
-  W_NOTEBOOK,
-  W_TAB,
-  W_PANED,
-  W_TREE,
-  W_CHECK,
-  W_COMBO,
-  W_PROGRESS,
-  W_STATUS
-} WKind;
+#define MAX_SLOTS 16
+#define MAX_EDITS 64
+#define MAX_SCROLLS 64
+#define MAX_CMDS (1 << 17)
+#define MAX_TEXT 65536
+#define MAX_UNDO 100
+#define EVQ 512
+#define NAMELEN 48
+#define EDGE 6
 
 typedef struct {
-  WKind kind;
-  GtkWidget *w;
-  GtkWidget *child; /* body / scroll / popover box */
-  GtkListStore *store;
-  GtkTreeStore *tstore;
-  GtkTreeIter titer;
-  int has_titer;
-  int ncols;
-  int paned_next; /* 0=start 1=end for next pack helper */
+  double r, g, b, a;
+} Col;
+
+typedef enum {
+  D_FILL = 1, D_RECT, D_ROUND, D_CIRCLE, D_LINE, D_GRAD, D_SHADOW, D_TEXT, D_IMAGE,
+  D_CLIP, D_UNCLIP, D_EDIT, D_SCROLL_BEGIN, D_SCROLL_END
+} DK;
+
+typedef struct {
+  DK kind;
+  int x, y, w, h, x2, y2, r, size, filled, mono, width, vertical, blur, weight, align;
+  Col c[4]; /* normal, hover, pressed, focus  (grad: stops; edit: text,sel,caret,ph) */
+  unsigned has;
+  char on[NAMELEN];
+  char name[NAMELEN];
+  char *text;
+} Cmd;
+
+typedef enum { R_AREA = 0, R_BUTTON, R_DRAG, R_EDIT, R_SCROLL, R_NONE } RK;
+
+typedef struct {
+  char name[NAMELEN];
+  int x, y, w, h;
+  RK kind;
+  int focusable;
+  char cursor[24];
+  char act[8];
+  char in_[NAMELEN];
+} Region;
+
+typedef struct {
+  char name[NAMELEN];
+  int used;
+  int x, y, w, h;
+  double off;
+  int content;
+  Col bar, barh;
+} ScrollSt;
+
+typedef struct {
+  char *t;
+  int caret;
+} Snap;
+
+typedef struct {
+  char name[NAMELEN];
+  int used;
+  GString *t;
+  int caret, anchor;
+  int multiline, readonly;
+  double sx, sy;
+  int vx, vy, vw, vh;
+  int size, mono, weight;
+  int reveal;
+  double pref_x;
+  int pref_ok;
+  char last_op;
+  Snap undo[MAX_UNDO], redo[MAX_UNDO];
+  int nundo, nredo;
+  char *pre;
+  int pre_cursor;
+} Edit;
+
+typedef struct {
+  int kind; /* 0 none 1 window 2 canvas */
+  int win, canvas;
+  gpointer w, area, im;
+  int decorated, maximized, fullscreen;
+  Cmd *cmds;
+  int ncmds, cap, dropped, truncated;
+  Region *regs;
+  int nregs, capr;
+  int cw, ch, scale;
+  int mx, my, down, btn, mods;
+  char hover[NAMELEN], pressed[NAMELEN], focus[NAMELEN], scr_drag[NAMELEN];
+  char cursor[24];
+  double scr_grab;
+  int sel_drag;
+  int min_w, min_h;
 } Slot;
 
-static Slot g_slots[LYN_GUI_MAX];
+static Slot g_slots[MAX_SLOTS];
 static int g_next = 1;
-static int g_inited = 0;
-static int g_dump = 0;
-static int g_quit = 0;
-static GtkCssProvider *g_css = NULL;
-static LynGuiEvent g_evq[LYN_GUI_EVQ];
-static int g_ev_head = 0, g_ev_tail = 0;
+static int g_inited = 0, g_dump = 0, g_shutdown = 0;
+static ScrollSt g_scr[MAX_SCROLLS];
+static Edit g_edits[MAX_EDITS];
+static char g_evq[EVQ][112];
+static int g_eh = 0, g_et = 0;
+static GString *g_clip = NULL;
+static int g_blink = 1;
+static PangoContext *g_pctx = NULL;
+static char g_sans[200] = "Inter,Noto Sans,Cantarell,DejaVu Sans,Sans";
+static char g_mono[200] = "JetBrains Mono,IBM Plex Mono,DejaVu Sans Mono,Monospace";
 
-static void dumpf(const char *fmt, ...) {
-  if (!g_dump) return;
+#ifndef LYN_GUI_NO_GTK
+typedef struct {
+  GdkDevice *dev;
+  guint32 time;
+  int button;
+  int live;
+} PressCtx;
+static PressCtx *g_press = NULL;
+#endif
+
+/* ------------------------------------------------------------------ util */
+
+static int trace_on(void) {
+  const char *e = getenv("LYN_TRACE");
+  return e && e[0] && strcmp(e, "0") != 0;
+}
+
+static void tracef(const char *fmt, ...) {
+  if (!trace_on()) return;
   va_list ap;
   va_start(ap, fmt);
-  fputs("gui:", stdout);
-  vfprintf(stdout, fmt, ap);
-  fputc('\n', stdout);
+  fputs("lyn_gui: ", stderr);
+  vfprintf(stderr, fmt, ap);
+  fputc('\n', stderr);
   va_end(ap);
 }
 
-static void push_ev(const char *type, int id, const char *detail) {
-  int next = (g_ev_tail + 1) % LYN_GUI_EVQ;
-  if (next == g_ev_head) g_ev_head = (g_ev_head + 1) % LYN_GUI_EVQ; /* drop oldest */
-  LynGuiEvent *e = &g_evq[g_ev_tail];
-  snprintf(e->type, sizeof e->type, "%s", type ? type : "");
-  e->id = id;
-  snprintf(e->detail, sizeof e->detail, "%s", detail ? detail : "");
-  g_ev_tail = next;
-  dumpf("event type=%s id=%d %s", type, id, detail ? detail : "");
+static void push_tok(const char *fmt, ...) {
+  char tmp[112];
+  va_list ap;
+  va_start(ap, fmt);
+  vsnprintf(tmp, sizeof tmp, fmt, ap);
+  va_end(ap);
+  int next = (g_et + 1) % EVQ;
+  if (next == g_eh) g_eh = (g_eh + 1) % EVQ;
+  memcpy(g_evq[g_et], tmp, sizeof tmp);
+  g_et = next;
+  tracef("event %s", tmp);
 }
 
-static int alloc_slot(WKind k, GtkWidget *w) {
-  if (g_next >= LYN_GUI_MAX) return 0;
-  int id = g_next++;
-  memset(&g_slots[id], 0, sizeof(Slot));
-  g_slots[id].kind = k;
-  g_slots[id].w = w;
-  return id;
+static void cpy(char *dst, size_t n, const char *src) {
+  if (!src) src = "";
+  g_strlcpy(dst, src, n);
 }
+
+static int streq(const char *a, const char *b) { return strcmp(a, b) == 0; }
 
 static Slot *slot(int id) {
-  if (id <= 0 || id >= g_next) return NULL;
-  if (g_slots[id].kind == W_NONE) return NULL;
+  if (id <= 0 || id >= g_next || id >= MAX_SLOTS) return NULL;
+  if (!g_slots[id].kind) return NULL;
   return &g_slots[id];
 }
 
-static GtkWidget *parent_box(int parent) {
-  if (parent == 0) {
-    for (int i = 1; i < g_next; i++) {
-      if (g_slots[i].kind == W_WINDOW && g_slots[i].child)
-        return g_slots[i].child;
-    }
-    return NULL;
-  }
-  Slot *s = slot(parent);
-  if (!s) return NULL;
-  switch (s->kind) {
-  case W_BOX:
-  case W_TAB:
-  case W_MENUBAR:
-  case W_TOOLBAR:
-  case W_MENU:
-    return s->w;
-  case W_WINDOW:
-    return s->child;
-  default:
-    return NULL;
-  }
-}
-
-static void on_destroy(GtkWidget *w, gpointer data) {
-  (void)w;
-  (void)data;
-  g_quit = 1;
-  push_ev("quit", 0, "");
-}
-
-static void on_clicked(GtkButton *btn, gpointer data) {
-  (void)btn;
-  int id = (int)(intptr_t)data;
-  push_ev("clicked", id, "");
-}
-
-static void on_check_toggled(GtkCheckButton *b, gpointer data) {
-  int id = (int)(intptr_t)data;
-  int on = gtk_check_button_get_active(b) ? 1 : 0;
-  char d[16];
-  snprintf(d, sizeof d, "%d", on);
-  push_ev("changed", id, d);
-}
-
-static void on_entry_changed(GtkEditable *e, gpointer data) {
-  (void)e;
-  push_ev("changed", (int)(intptr_t)data, "");
-}
-
-static void on_combo_selected(GObject *obj, GParamSpec *pspec, gpointer data) {
-  (void)obj;
-  (void)pspec;
-  int id = (int)(intptr_t)data;
+static Slot *canvas_slot(int id) {
   Slot *s = slot(id);
-  int idx = 0;
-  if (s && s->w) idx = gtk_drop_down_get_selected(GTK_DROP_DOWN(s->w));
-  char d[16];
-  snprintf(d, sizeof d, "%d", idx);
-  push_ev("changed", id, d);
+  return s && s->kind == 2 ? s : NULL;
 }
 
-static void on_tree_sel(GtkTreeSelection *sel, gpointer data) {
-  int id = (int)(intptr_t)data;
-  GtkTreeModel *model = NULL;
-  GtkTreeIter iter;
-  char path[64] = "";
-  if (gtk_tree_selection_get_selected(sel, &model, &iter)) {
-    GtkTreePath *p = gtk_tree_model_get_path(model, &iter);
-    char *s = gtk_tree_path_to_string(p);
-    if (s) {
-      snprintf(path, sizeof path, "%s", s);
-      g_free(s);
-    }
-    gtk_tree_path_free(p);
-  }
-  push_ev("selected", id, path);
+static Slot *window_slot(int id) {
+  Slot *s = slot(id);
+  return s && s->kind == 1 ? s : NULL;
+}
+
+static Slot *last_window(void) {
+  for (int i = g_next - 1; i >= 1; i--)
+    if (g_slots[i].kind == 1) return &g_slots[i];
+  return NULL;
+}
+
+/* ------------------------------------------------------------- platform */
+
+static void plat_redraw(Slot *s) {
+#ifndef LYN_GUI_NO_GTK
+  if (!g_dump && s && s->area) gtk_widget_queue_draw(GTK_WIDGET(s->area));
+#else
+  (void)s;
+#endif
+}
+
+static void redraw_all(void) {
+  for (int i = 1; i < g_next; i++)
+    if (g_slots[i].kind == 2) plat_redraw(&g_slots[i]);
+}
+
+static void plat_cursor(Slot *s, const char *name) {
+  if (!s || streq(s->cursor, name)) return;
+  cpy(s->cursor, sizeof s->cursor, name);
+#ifndef LYN_GUI_NO_GTK
+  if (!g_dump && s->area) gtk_widget_set_cursor_from_name(GTK_WIDGET(s->area), name);
+#endif
+}
+
+void lyn_gui_pump(void) {
+#ifndef LYN_GUI_NO_GTK
+  if (g_dump) return;
+  int guard = 0;
+  while (g_main_context_pending(NULL) && guard++ < 4096)
+    g_main_context_iteration(NULL, FALSE);
+#endif
 }
 
 int lyn_gui_is_dump(void) { return g_dump; }
+
+/* --------------------------------------------------------------- colors */
+
+static Col parse_col(const char *hex, Col def) {
+  unsigned R = 0, G = 0, B = 0, A = 255;
+  if (!hex || hex[0] != '#') return def;
+  size_t n = strlen(hex);
+  if (n >= 9) sscanf(hex + 1, "%02x%02x%02x%02x", &R, &G, &B, &A);
+  else if (n >= 7) sscanf(hex + 1, "%02x%02x%02x", &R, &G, &B);
+  else if (n >= 4) {
+    unsigned r1 = 0, g1 = 0, b1 = 0;
+    sscanf(hex + 1, "%1x%1x%1x", &r1, &g1, &b1);
+    R = r1 * 17; G = g1 * 17; B = b1 * 17;
+  } else return def;
+  Col c = {R / 255.0, G / 255.0, B / 255.0, A / 255.0};
+  return c;
+}
+
+static void set_col(cairo_t *cr, Col c) { cairo_set_source_rgba(cr, c.r, c.g, c.b, c.a); }
+
+/* ----------------------------------------------------------------- json */
+
+typedef struct {
+  char *k, *v;
+  int is_str;
+} KV;
+
+typedef struct {
+  KV kv[48];
+  int n;
+  char *buf;
+  const char *raw;
+  size_t rawlen;
+} J;
+
+static int hexv(int c) {
+  if (c >= '0' && c <= '9') return c - '0';
+  if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+  if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+  return -1;
+}
+
+static int parse_str(char **pp, char **out) {
+  char *p = *pp;
+  if (*p != '"') return 0;
+  p++;
+  char *w = p;
+  *out = w;
+  while (*p && *p != '"') {
+    if (*p == '\\' && p[1]) {
+      p++;
+      switch (*p) {
+      case 'n': *w++ = '\n'; p++; break;
+      case 't': *w++ = '\t'; p++; break;
+      case 'r': *w++ = '\r'; p++; break;
+      case 'b': *w++ = '\b'; p++; break;
+      case 'f': *w++ = '\f'; p++; break;
+      case 'u': {
+        unsigned cp = 0;
+        int ok = 1;
+        for (int i = 1; i <= 4; i++) {
+          int h = hexv(p[i]);
+          if (h < 0) { ok = 0; break; }
+          cp = cp * 16 + (unsigned)h;
+        }
+        if (!ok) { *w++ = 'u'; p++; break; }
+        p += 5;
+        if (cp >= 0xD800 && cp < 0xDC00 && p[0] == '\\' && p[1] == 'u') {
+          unsigned lo = 0;
+          int ok2 = 1;
+          for (int i = 2; i <= 5; i++) {
+            int h = hexv(p[i]);
+            if (h < 0) { ok2 = 0; break; }
+            lo = lo * 16 + (unsigned)h;
+          }
+          if (ok2 && lo >= 0xDC00 && lo < 0xE000) {
+            cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
+            p += 6;
+          }
+        }
+        w += g_unichar_to_utf8((gunichar)cp, w);
+        break;
+      }
+      default: *w++ = *p++; break;
+      }
+    } else {
+      *w++ = *p++;
+    }
+  }
+  if (*p != '"') return 0;
+  *w = 0;
+  *pp = p + 1;
+  return 1;
+}
+
+static int j_parse(J *j, const char *line) {
+  memset(j, 0, sizeof *j);
+  j->buf = g_strdup(line);
+  char *p = j->buf;
+  while (*p == ' ' || *p == '\t') p++;
+  if (*p != '{') return 0;
+  p++;
+  for (;;) {
+    while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r' || *p == ',') p++;
+    if (*p == '}' || !*p) break;
+    if (j->n >= 48) return 0;
+    KV *kv = &j->kv[j->n];
+    if (!parse_str(&p, &kv->k)) return 0;
+    while (*p == ' ' || *p == '\t') p++;
+    if (*p != ':') return 0;
+    p++;
+    while (*p == ' ' || *p == '\t') p++;
+    if (*p == '"') {
+      if (!parse_str(&p, &kv->v)) return 0;
+      kv->is_str = 1;
+    } else {
+      kv->v = p;
+      while (*p && *p != ',' && *p != '}') p++;
+      char d = *p;
+      char *e = p;
+      while (e > kv->v && (e[-1] == ' ' || e[-1] == '\t' || e[-1] == '\r' || e[-1] == '\n')) e--;
+      *e = 0;
+      kv->is_str = 0;
+      if (d == 0) return 0;
+      j->n++;
+      if (d == '}') return 1;
+      p++;
+      continue;
+    }
+    j->n++;
+  }
+  return 1;
+}
+
+static void j_free(J *j) { g_free(j->buf); }
+
+static const char *j_get(J *j, const char *k) {
+  for (int i = 0; i < j->n; i++)
+    if (streq(j->kv[i].k, k)) return j->kv[i].v;
+  return NULL;
+}
+
+static const char *J_str(J *j, const char *k) {
+  const char *v = j_get(j, k);
+  return v ? v : "";
+}
+
+static int J_int(J *j, const char *k, int d) {
+  const char *v = j_get(j, k);
+  if (!v || !*v) return d;
+  if (streq(v, "true")) return 1;
+  if (streq(v, "false")) return 0;
+  return atoi(v);
+}
+
+static int J_has(J *j, const char *k) { return j_get(j, k) != NULL; }
+
+static const char *J_text(J *j) {
+  if (j->raw) return j->raw;
+  return J_str(j, "text");
+}
+
+/* ----------------------------------------------------------------- font */
+
+static PangoFontDescription *fdesc(int size, int mono, int weight) {
+  PangoFontDescription *d = pango_font_description_new();
+  pango_font_description_set_family(d, mono ? g_mono : g_sans);
+  pango_font_description_set_absolute_size(d, (double)(size > 0 ? size : 13) * PANGO_SCALE);
+  pango_font_description_set_weight(d, weight > 0 ? (PangoWeight)weight : PANGO_WEIGHT_NORMAL);
+  return d;
+}
+
+static cairo_font_options_t *g_fopt = NULL;
+
+static PangoLayout *mk_layout(cairo_t *cr, const char *text, int size, int mono, int weight) {
+  PangoLayout *l = cr ? pango_cairo_create_layout(cr) : pango_layout_new(g_pctx);
+  pango_layout_set_text(l, text ? text : "", -1);
+  PangoFontDescription *d = fdesc(size, mono, weight);
+  pango_layout_set_font_description(l, d);
+  pango_font_description_free(d);
+  return l;
+}
+
+/* ----------------------------------------------------------------- edit */
+
+static Edit *edit_find(const char *name, int create) {
+  for (int i = 0; i < MAX_EDITS; i++)
+    if (g_edits[i].used && streq(g_edits[i].name, name)) return &g_edits[i];
+  if (!create) return NULL;
+  for (int i = 0; i < MAX_EDITS; i++) {
+    if (!g_edits[i].used) {
+      Edit *e = &g_edits[i];
+      memset(e, 0, sizeof *e);
+      e->used = 1;
+      cpy(e->name, sizeof e->name, name);
+      e->t = g_string_new("");
+      e->anchor = -1;
+      e->size = 13;
+      e->weight = 400;
+      return e;
+    }
+  }
+  return NULL;
+}
+
+static void snap_free(Snap *s) {
+  g_free(s->t);
+  s->t = NULL;
+}
+
+static void stack_push(Snap *st, int *n, const char *t, int caret) {
+  if (*n >= MAX_UNDO) {
+    snap_free(&st[0]);
+    memmove(&st[0], &st[1], sizeof(Snap) * (size_t)(MAX_UNDO - 1));
+    (*n)--;
+  }
+  st[*n].t = g_strdup(t);
+  st[*n].caret = caret;
+  (*n)++;
+}
+
+static void edit_snap(Edit *e) {
+  stack_push(e->undo, &e->nundo, e->t->str, e->caret);
+  for (int i = 0; i < e->nredo; i++) snap_free(&e->redo[i]);
+  e->nredo = 0;
+}
+
+static void edit_restore(Edit *e, Snap *st, int *n, Snap *other, int *on) {
+  if (*n <= 0) return;
+  stack_push(other, on, e->t->str, e->caret);
+  Snap s = st[--(*n)];
+  g_string_assign(e->t, s.t);
+  e->caret = s.caret > (int)e->t->len ? (int)e->t->len : s.caret;
+  e->anchor = -1;
+  g_free(s.t);
+  e->reveal = 1;
+  e->last_op = 0;
+}
+
+static int u8_next(const char *s, int len, int i) {
+  if (i >= len) return len;
+  const char *p = g_utf8_next_char(s + i);
+  int r = (int)(p - s);
+  return r > len ? len : r;
+}
+
+static int u8_prev(const char *s, int i) {
+  if (i <= 0) return 0;
+  const char *p = g_utf8_find_prev_char(s, s + i);
+  return p ? (int)(p - s) : 0;
+}
+
+static int is_wordc(gunichar c) { return g_unichar_isalnum(c) || c == '_'; }
+
+static int word_next(Edit *e, int i) {
+  const char *s = e->t->str;
+  int len = (int)e->t->len;
+  while (i < len && !is_wordc(g_utf8_get_char(s + i))) i = u8_next(s, len, i);
+  while (i < len && is_wordc(g_utf8_get_char(s + i))) i = u8_next(s, len, i);
+  return i;
+}
+
+static int word_prev(Edit *e, int i) {
+  const char *s = e->t->str;
+  while (i > 0 && !is_wordc(g_utf8_get_char(s + u8_prev(s, i)))) i = u8_prev(s, i);
+  while (i > 0 && is_wordc(g_utf8_get_char(s + u8_prev(s, i)))) i = u8_prev(s, i);
+  return i;
+}
+
+static void sel_range(Edit *e, int *a, int *b) {
+  if (e->anchor < 0 || e->anchor == e->caret) {
+    *a = *b = e->caret;
+    return;
+  }
+  *a = e->anchor < e->caret ? e->anchor : e->caret;
+  *b = e->anchor < e->caret ? e->caret : e->anchor;
+}
+
+static void edit_changed(Edit *e) {
+  e->reveal = 1;
+  g_blink = 1;
+  push_tok("edit:%s", e->name);
+  redraw_all();
+}
+
+static void edit_move(Edit *e, int pos, int extend) {
+  int len = (int)e->t->len;
+  if (pos < 0) pos = 0;
+  if (pos > len) pos = len;
+  if (extend) {
+    if (e->anchor < 0) e->anchor = e->caret;
+  } else {
+    e->anchor = -1;
+  }
+  e->caret = pos;
+  if (e->anchor == e->caret) e->anchor = -1;
+  e->reveal = 1;
+  e->last_op = 0;
+  g_blink = 1;
+  redraw_all();
+}
+
+static void edit_del_range(Edit *e, int a, int b) {
+  if (b <= a) return;
+  g_string_erase(e->t, a, b - a);
+  e->caret = a;
+  e->anchor = -1;
+}
+
+static void edit_insert(Edit *e, const char *text) {
+  if (!text || !*text || e->readonly) return;
+  char *clean = g_utf8_make_valid(text, -1);
+  int single_line_strip = !e->multiline;
+  if (single_line_strip) {
+    for (char *p = clean; *p; p++)
+      if (*p == '\n' || *p == '\r') *p = ' ';
+  }
+  int a, b;
+  sel_range(e, &a, &b);
+  char op = (b > a || strlen(clean) > 1 || *clean == ' ' || *clean == '\n') ? 'x' : 'i';
+  if (op != 'i' || e->last_op != 'i') edit_snap(e);
+  e->last_op = op;
+  if (b > a) edit_del_range(e, a, b);
+  g_string_insert(e->t, e->caret, clean);
+  e->caret += (int)strlen(clean);
+  e->anchor = -1;
+  g_free(clean);
+  edit_changed(e);
+}
+
+static PangoLayout *edit_layout(cairo_t *cr, Edit *e, int use_pre) {
+  const char *base = e->t->str;
+  char *joined = NULL;
+  int pre_len = 0;
+  if (use_pre && e->pre && *e->pre) {
+    pre_len = (int)strlen(e->pre);
+    joined = g_strdup_printf("%.*s%s%s", e->caret, base, e->pre, base + e->caret);
+    base = joined;
+  }
+  PangoLayout *l = mk_layout(cr, base, e->size, e->mono, e->weight);
+  if (pre_len) {
+    PangoAttrList *al = pango_attr_list_new();
+    PangoAttribute *u = pango_attr_underline_new(PANGO_UNDERLINE_SINGLE);
+    u->start_index = (guint)e->caret;
+    u->end_index = (guint)(e->caret + pre_len);
+    pango_attr_list_insert(al, u);
+    pango_layout_set_attributes(l, al);
+    pango_attr_list_unref(al);
+  }
+  g_free(joined);
+  return l;
+}
+
+static int edit_index_at(Edit *e, double px, double py) {
+  PangoLayout *l = edit_layout(NULL, e, 0);
+  int idx = 0, tr = 0;
+  pango_layout_xy_to_index(l, (int)(px * PANGO_SCALE), (int)(py * PANGO_SCALE), &idx, &tr);
+  int len = (int)e->t->len;
+  while (tr-- > 0 && idx < len) idx = u8_next(e->t->str, len, idx);
+  g_object_unref(l);
+  return idx > len ? len : idx;
+}
+
+static void edit_vert(Edit *e, int dir, int extend, int lines) {
+  PangoLayout *l = edit_layout(NULL, e, 0);
+  PangoRectangle st;
+  pango_layout_get_cursor_pos(l, e->caret, &st, NULL);
+  int lw, lh;
+  pango_layout_get_size(l, &lw, &lh);
+  double x = e->pref_ok ? e->pref_x : (double)st.x;
+  int h = st.height > 0 ? st.height : PANGO_SCALE * 16;
+  int ty = st.y + (dir > 0 ? h * (lines) + h / 2 : -h * (lines) + h / 2);
+  int np;
+  if (ty < 0) np = 0;
+  else if (ty >= lh) np = (int)e->t->len;
+  else {
+    int idx, tr;
+    pango_layout_xy_to_index(l, (int)x, ty, &idx, &tr);
+    int len = (int)e->t->len;
+    while (tr-- > 0 && idx < len) idx = u8_next(e->t->str, len, idx);
+    np = idx;
+  }
+  g_object_unref(l);
+  edit_move(e, np, extend);
+  e->pref_ok = 1;
+  e->pref_x = x;
+}
+
+static void clip_set_text(const char *text) {
+  if (!g_clip) g_clip = g_string_new("");
+  g_string_assign(g_clip, text ? text : "");
+#ifndef LYN_GUI_NO_GTK
+  if (!g_dump) {
+    GdkDisplay *d = gdk_display_get_default();
+    if (d) gdk_clipboard_set_text(gdk_display_get_clipboard(d), g_clip->str);
+  }
+#endif
+}
+
+#ifndef LYN_GUI_NO_GTK
+typedef struct {
+  GMainLoop *loop;
+  char *res;
+} ClipWait;
+
+static void clip_read_done(GObject *src, GAsyncResult *res, gpointer data) {
+  ClipWait *w = data;
+  w->res = gdk_clipboard_read_text_finish(GDK_CLIPBOARD(src), res, NULL);
+  if (w->loop) g_main_loop_quit(w->loop);
+}
+
+static gboolean clip_timeout(gpointer data) {
+  ClipWait *w = data;
+  if (w->loop) g_main_loop_quit(w->loop);
+  return G_SOURCE_REMOVE;
+}
+#endif
+
+static char *clip_get_text(void) {
+  if (!g_clip) g_clip = g_string_new("");
+#ifndef LYN_GUI_NO_GTK
+  if (!g_dump) {
+    GdkDisplay *d = gdk_display_get_default();
+    if (d) {
+      ClipWait w = {g_main_loop_new(NULL, FALSE), NULL};
+      gdk_clipboard_read_text_async(gdk_display_get_clipboard(d), NULL, clip_read_done, &w);
+      guint tid = g_timeout_add(400, clip_timeout, &w);
+      g_main_loop_run(w.loop);
+      g_source_remove(tid);
+      g_main_loop_unref(w.loop);
+      w.loop = NULL;
+      if (w.res) {
+        g_string_assign(g_clip, w.res);
+        g_free(w.res);
+      }
+    }
+  }
+#endif
+  return g_strdup(g_clip->str);
+}
+
+static void edit_select_all(Edit *e) {
+  e->anchor = 0;
+  e->caret = (int)e->t->len;
+  if (e->anchor == e->caret) e->anchor = -1;
+  e->reveal = 1;
+  redraw_all();
+}
+
+static char *edit_selected_text(Edit *e) {
+  int a, b;
+  sel_range(e, &a, &b);
+  return g_strndup(e->t->str + a, (gsize)(b - a));
+}
+
+static int edit_key(Edit *e, const char *name, int mods, const char *text) {
+  int shift = mods & 1, ctrl = mods & 2, alt = mods & 4;
+  int len = (int)e->t->len;
+  const char *s = e->t->str;
+  int a, b;
+  sel_range(e, &a, &b);
+  int has_sel = b > a;
+  if (ctrl && !alt && name[0] && !name[1]) {
+    char k = name[0] >= 'A' && name[0] <= 'Z' ? (char)(name[0] + 32) : name[0];
+    if (k == 'a') { edit_select_all(e); return 1; }
+    if (k == 'c') {
+      if (has_sel) { char *t = edit_selected_text(e); clip_set_text(t); g_free(t); }
+      return 1;
+    }
+    if (k == 'x') {
+      if (has_sel && !e->readonly) {
+        char *t = edit_selected_text(e);
+        clip_set_text(t);
+        g_free(t);
+        edit_snap(e);
+        edit_del_range(e, a, b);
+        e->last_op = 0;
+        edit_changed(e);
+      }
+      return 1;
+    }
+    if (k == 'v') {
+      char *t = clip_get_text();
+      edit_insert(e, t);
+      g_free(t);
+      return 1;
+    }
+    if (k == 'z') {
+      if (shift) edit_restore(e, e->redo, &e->nredo, e->undo, &e->nundo);
+      else edit_restore(e, e->undo, &e->nundo, e->redo, &e->nredo);
+      edit_changed(e);
+      return 1;
+    }
+    if (k == 'y') {
+      edit_restore(e, e->redo, &e->nredo, e->undo, &e->nundo);
+      edit_changed(e);
+      return 1;
+    }
+  }
+  if (streq(name, "Left")) {
+    if (!shift && has_sel) edit_move(e, a, 0);
+    else edit_move(e, ctrl ? word_prev(e, e->caret) : u8_prev(s, e->caret), shift);
+    return 1;
+  }
+  if (streq(name, "Right")) {
+    if (!shift && has_sel) edit_move(e, b, 0);
+    else edit_move(e, ctrl ? word_next(e, e->caret) : u8_next(s, len, e->caret), shift);
+    return 1;
+  }
+  if (streq(name, "Up")) {
+    if (!e->multiline) { edit_move(e, 0, shift); return 1; }
+    edit_vert(e, -1, shift, 1);
+    return 1;
+  }
+  if (streq(name, "Down")) {
+    if (!e->multiline) { edit_move(e, len, shift); return 1; }
+    edit_vert(e, 1, shift, 1);
+    return 1;
+  }
+  if (streq(name, "Page_Up")) { edit_vert(e, -1, shift, 10); return 1; }
+  if (streq(name, "Page_Down")) { edit_vert(e, 1, shift, 10); return 1; }
+  if (streq(name, "Home") || streq(name, "End")) {
+    int home = streq(name, "Home");
+    if (ctrl) { edit_move(e, home ? 0 : len, shift); return 1; }
+    int p = e->caret;
+    if (home) { while (p > 0 && s[p - 1] != '\n') p--; }
+    else { while (p < len && s[p] != '\n') p++; }
+    edit_move(e, p, shift);
+    return 1;
+  }
+  if (streq(name, "BackSpace")) {
+    if (e->readonly) return 1;
+    edit_snap(e);
+    e->last_op = 0;
+    if (has_sel) edit_del_range(e, a, b);
+    else if (e->caret > 0) edit_del_range(e, ctrl ? word_prev(e, e->caret) : u8_prev(s, e->caret), e->caret);
+    else return 1;
+    edit_changed(e);
+    return 1;
+  }
+  if (streq(name, "Delete")) {
+    if (e->readonly) return 1;
+    edit_snap(e);
+    e->last_op = 0;
+    if (has_sel) edit_del_range(e, a, b);
+    else if (e->caret < len) edit_del_range(e, e->caret, ctrl ? word_next(e, e->caret) : u8_next(s, len, e->caret));
+    else return 1;
+    edit_changed(e);
+    return 1;
+  }
+  if (streq(name, "Return") || streq(name, "KP_Enter")) {
+    if (e->multiline) { edit_insert(e, "\n"); return 1; }
+    push_tok("submit:%s", e->name);
+    return 1;
+  }
+  if (streq(name, "Escape")) return 0;
+  if (text && *text && !ctrl && !alt) {
+    edit_insert(e, text);
+    return 1;
+  }
+  return 0;
+}
+
+/* -------------------------------------------------------------- regions */
+
+static Region *reg_find(Slot *s, const char *name) {
+  for (int i = s->nregs - 1; i >= 0; i--)
+    if (streq(s->regs[i].name, name)) return &s->regs[i];
+  return NULL;
+}
+
+static ScrollSt *scr_find(const char *name, int create) {
+  for (int i = 0; i < MAX_SCROLLS; i++)
+    if (g_scr[i].used && streq(g_scr[i].name, name)) return &g_scr[i];
+  if (!create) return NULL;
+  for (int i = 0; i < MAX_SCROLLS; i++) {
+    if (!g_scr[i].used) {
+      memset(&g_scr[i], 0, sizeof g_scr[i]);
+      g_scr[i].used = 1;
+      cpy(g_scr[i].name, NAMELEN, name);
+      return &g_scr[i];
+    }
+  }
+  return NULL;
+}
+
+static double scr_max(ScrollSt *st) {
+  double m = (double)(st->content - st->h);
+  return m > 0 ? m : 0;
+}
+
+static void scr_clamp(ScrollSt *st) {
+  double m = scr_max(st);
+  if (st->off > m) st->off = m;
+  if (st->off < 0) st->off = 0;
+}
+
+static int in_rect(int px, int py, int x, int y, int w, int h) {
+  return px >= x && py >= y && px < x + w && py < y + h;
+}
+
+static int reg_hit(Slot *s, Region *r, int px, int py) {
+  if (r->in_[0]) {
+    ScrollSt *st = scr_find(r->in_, 0);
+    if (!st) return 0;
+    if (!in_rect(px, py, st->x, st->y, st->w, st->h)) return 0;
+    py += (int)st->off;
+  }
+  (void)s;
+  return in_rect(px, py, r->x, r->y, r->w, r->h);
+}
+
+static Region *region_at(Slot *s, int px, int py) {
+  for (int i = s->nregs - 1; i >= 0; i--) {
+    Region *r = &s->regs[i];
+    if (r->kind == R_SCROLL) continue;
+    if (reg_hit(s, r, px, py)) return r;
+  }
+  return NULL;
+}
+
+static Region *scroll_region_at(Slot *s, int px, int py) {
+  for (int i = s->nregs - 1; i >= 0; i--) {
+    Region *r = &s->regs[i];
+    if (r->kind == R_SCROLL && in_rect(px, py, r->x, r->y, r->w, r->h)) return r;
+  }
+  return NULL;
+}
+
+static void thumb_geom(ScrollSt *st, double *ty, double *th) {
+  double m = scr_max(st);
+  double h = (double)st->h;
+  double t = h * h / (double)st->content;
+  if (t < 28) t = 28;
+  if (t > h) t = h;
+  *th = t;
+  *ty = (double)st->y + (m > 0 ? st->off / m * (h - t) : 0);
+}
+
+static int set_focus(Slot *s, const char *name) {
+  if (streq(s->focus, name)) return 0;
+  if (s->focus[0]) push_tok("blur:%s", s->focus);
+  cpy(s->focus, sizeof s->focus, name);
+  if (name[0]) push_tok("focus:%s", name);
+  g_blink = 1;
+#ifndef LYN_GUI_NO_GTK
+  if (!g_dump && s->im) {
+    Region *r = reg_find(s, name);
+    if (r && r->kind == R_EDIT) gtk_im_context_focus_in(GTK_IM_CONTEXT(s->im));
+    else {
+      gtk_im_context_focus_out(GTK_IM_CONTEXT(s->im));
+      gtk_im_context_reset(GTK_IM_CONTEXT(s->im));
+    }
+  }
+#endif
+  redraw_all();
+  return 1;
+}
+
+static void focus_move(Slot *s, int dir) {
+  int idx[512], n = 0, cur = -1;
+  for (int i = 0; i < s->nregs && n < 512; i++) {
+    Region *r = &s->regs[i];
+    if (!r->focusable) continue;
+    if (r->in_[0]) {
+      ScrollSt *st = scr_find(r->in_, 0);
+      if (!st) continue;
+    }
+    idx[n] = i;
+    if (streq(r->name, s->focus)) cur = n;
+    n++;
+  }
+  if (!n) return;
+  int nx = cur < 0 ? (dir > 0 ? 0 : n - 1) : (cur + dir + n) % n;
+  set_focus(s, s->regs[idx[nx]].name);
+}
+
+static Edit *focused_edit(Slot *s) {
+  if (!s->focus[0]) return NULL;
+  Region *r = reg_find(s, s->focus);
+  if (!r || r->kind != R_EDIT) return NULL;
+  return edit_find(s->focus, 0);
+}
+
+/* --------------------------------------------------------------- window */
+
+static void win_action(Slot *s, const char *act);
+
+static int edge_of(Slot *s, int x, int y) {
+  /* 0 none; 1 N 2 S 3 W 4 E 5 NW 6 NE 7 SW 8 SE */
+  if (s->decorated || s->maximized || s->fullscreen) return 0;
+  int w = s->cw, h = s->ch;
+  int l = x < EDGE, r = x >= w - EDGE, t = y < EDGE, b = y >= h - EDGE;
+  if (t && l) return 5;
+  if (t && r) return 6;
+  if (b && l) return 7;
+  if (b && r) return 8;
+  if (t) return 1;
+  if (b) return 2;
+  if (l) return 3;
+  if (r) return 4;
+  return 0;
+}
+
+static const char *edge_cursor(int e) {
+  static const char *n[] = {"default", "n-resize", "s-resize", "w-resize", "e-resize",
+                            "nw-resize", "ne-resize", "sw-resize", "se-resize"};
+  return n[e];
+}
+
+static void update_cursor(Slot *s) {
+  int e = edge_of(s, s->mx, s->my);
+  if (e) { plat_cursor(s, edge_cursor(e)); return; }
+  Region *r = s->hover[0] ? reg_find(s, s->hover) : NULL;
+  const char *c = "default";
+  if (r) {
+    if (r->cursor[0]) c = r->cursor;
+    else if (r->kind == R_EDIT) c = "text";
+    else if (r->kind == R_BUTTON) c = "pointer";
+  }
+  plat_cursor(s, c);
+}
+
+static void win_action(Slot *s, const char *act) {
+  Slot *w = s->win ? slot(s->win) : NULL;
+  if (!w) return;
+  tracef("win_action %s", act);
+  if (streq(act, "max")) {
+    w->maximized = !w->maximized;
+#ifndef LYN_GUI_NO_GTK
+    if (!g_dump && w->w) {
+      if (w->maximized) gtk_window_maximize(GTK_WINDOW(w->w));
+      else gtk_window_unmaximize(GTK_WINDOW(w->w));
+    }
+#endif
+    s->maximized = w->maximized;
+  } else if (streq(act, "min")) {
+#ifndef LYN_GUI_NO_GTK
+    if (!g_dump && w->w) gtk_window_minimize(GTK_WINDOW(w->w));
+#endif
+  } else if (streq(act, "fs")) {
+    w->fullscreen = !w->fullscreen;
+#ifndef LYN_GUI_NO_GTK
+    if (!g_dump && w->w) {
+      if (w->fullscreen) gtk_window_fullscreen(GTK_WINDOW(w->w));
+      else gtk_window_unfullscreen(GTK_WINDOW(w->w));
+    }
+#endif
+    s->fullscreen = w->fullscreen;
+  } else if (streq(act, "close")) {
+#ifndef LYN_GUI_NO_GTK
+    if (!g_dump && w->w) gtk_window_destroy(GTK_WINDOW(w->w));
+    else
+#endif
+    {
+      push_tok("quit");
+    }
+  }
+}
+
+#ifndef LYN_GUI_NO_GTK
+static void live_begin(Slot *s, int move, int edge, int x, int y) {
+  if (g_dump || !g_press || !g_press->live || !s->area) return;
+  GtkNative *nat = gtk_widget_get_native(GTK_WIDGET(s->area));
+  if (!nat) return;
+  GdkSurface *surf = gtk_native_get_surface(nat);
+  if (!surf || !GDK_IS_TOPLEVEL(surf)) return;
+  double tx = 0, ty = 0;
+  gtk_native_get_surface_transform(nat, &tx, &ty);
+  if (move)
+    gdk_toplevel_begin_move(GDK_TOPLEVEL(surf), g_press->dev, g_press->button, x + tx, y + ty,
+                            g_press->time);
+  else {
+    static const GdkSurfaceEdge map[] = {GDK_SURFACE_EDGE_NORTH, GDK_SURFACE_EDGE_NORTH,
+                                         GDK_SURFACE_EDGE_SOUTH, GDK_SURFACE_EDGE_WEST,
+                                         GDK_SURFACE_EDGE_EAST, GDK_SURFACE_EDGE_NORTH_WEST,
+                                         GDK_SURFACE_EDGE_NORTH_EAST, GDK_SURFACE_EDGE_SOUTH_WEST,
+                                         GDK_SURFACE_EDGE_SOUTH_EAST};
+    gdk_toplevel_begin_resize(GDK_TOPLEVEL(surf), map[edge], g_press->dev, g_press->button,
+                              x + tx, y + ty, g_press->time);
+  }
+}
+#else
+static void live_begin(Slot *s, int move, int edge, int x, int y) {
+  (void)s; (void)move; (void)edge; (void)x; (void)y;
+}
+#endif
+
+/* --------------------------------------------------------------- events */
+
+static void ev_motion(Slot *s, int x, int y, int mods) {
+  s->mx = x;
+  s->my = y;
+  s->mods = mods;
+  if (s->scr_drag[0]) {
+    ScrollSt *st = scr_find(s->scr_drag, 0);
+    if (st) {
+      double ty, th;
+      thumb_geom(st, &ty, &th);
+      double m = scr_max(st);
+      double track = (double)st->h - th;
+      if (track > 0) {
+        double top = (double)y - s->scr_grab - st->y;
+        st->off = top / track * m;
+        scr_clamp(st);
+        push_tok("scroll:%s", st->name);
+        plat_redraw(s);
+      }
+    }
+  }
+  if (s->sel_drag) {
+    Edit *e = focused_edit(s);
+    if (e) {
+      int idx = edit_index_at(e, x - e->vx + e->sx, y - e->vy + e->sy);
+      edit_move(e, idx, 1);
+    }
+  }
+  Region *r = region_at(s, x, y);
+  const char *nh = r ? r->name : "";
+  if (!streq(nh, s->hover)) {
+    cpy(s->hover, sizeof s->hover, nh);
+    push_tok("hover:%s", nh);
+    plat_redraw(s);
+  }
+  update_cursor(s);
+}
+
+static void ev_button(Slot *s, int x, int y, int btn, int mods, int pressed, int n_press) {
+  s->mx = x;
+  s->my = y;
+  s->mods = mods;
+  s->btn = btn;
+  g_blink = 1;
+  if (pressed) {
+    s->down = 1;
+    int edge = edge_of(s, x, y);
+    if (edge && btn == 1) {
+      live_begin(s, 0, edge, x, y);
+      return;
+    }
+    /* scrollbar */
+    Region *sr = scroll_region_at(s, x, y);
+    if (sr) {
+      ScrollSt *st = scr_find(sr->name, 0);
+      if (st && st->content > st->h && x >= st->x + st->w - 12) {
+        double ty, th;
+        thumb_geom(st, &ty, &th);
+        if (y >= ty && y <= ty + th) {
+          cpy(s->scr_drag, sizeof s->scr_drag, st->name);
+          s->scr_grab = y - ty;
+        } else {
+          st->off += (y < ty ? -1 : 1) * (double)st->h * 0.9;
+          scr_clamp(st);
+          push_tok("scroll:%s", st->name);
+        }
+        plat_redraw(s);
+        return;
+      }
+    }
+    Region *r = region_at(s, x, y);
+    if (!r) {
+      set_focus(s, "");
+      s->pressed[0] = 0;
+      return;
+    }
+    cpy(s->pressed, sizeof s->pressed, r->name);
+    if (r->focusable) set_focus(s, r->name);
+    if (r->kind == R_EDIT && btn == 1) {
+      Edit *e = edit_find(r->name, 1);
+      if (e) {
+        int idx = edit_index_at(e, x - e->vx + e->sx, y - e->vy + e->sy);
+        if (n_press >= 3) {
+          int p = idx, q = idx, len = (int)e->t->len;
+          while (p > 0 && e->t->str[p - 1] != '\n') p--;
+          while (q < len && e->t->str[q] != '\n') q++;
+          e->anchor = p;
+          e->caret = q;
+        } else if (n_press == 2) {
+          e->anchor = word_prev(e, word_next(e, idx));
+          e->caret = word_next(e, idx);
+          if (e->anchor > idx) e->anchor = idx;
+        } else {
+          edit_move(e, idx, (mods & 1) ? 1 : 0);
+          s->sel_drag = 1;
+        }
+        e->last_op = 0;
+        e->pref_ok = 0;
+        redraw_all();
+      }
+    }
+    if (r->kind == R_DRAG && btn == 1) {
+      if (n_press >= 2) win_action(s, "max");
+      else live_begin(s, 1, 0, x, y);
+    }
+    push_tok("down:%s", r->name);
+    plat_redraw(s);
+  } else {
+    s->down = 0;
+    s->sel_drag = 0;
+    s->scr_drag[0] = 0;
+    Region *r = region_at(s, x, y);
+    if (s->pressed[0] && r && streq(r->name, s->pressed)) {
+      if (btn == 3) push_tok("rclick:%s", r->name);
+      else {
+        if (r->kind != R_EDIT && r->kind != R_NONE) push_tok("click:%s", r->name);
+        if (r->act[0]) win_action(s, r->act);
+      }
+    }
+    s->pressed[0] = 0;
+    plat_redraw(s);
+  }
+}
+
+static void ev_scroll(Slot *s, int x, int y, double dx, double dy) {
+  (void)dx;
+  s->mx = x;
+  s->my = y;
+  Region *er = region_at(s, x, y);
+  if (er && er->kind == R_EDIT) {
+    Edit *e = edit_find(er->name, 0);
+    if (e && e->multiline) {
+      e->sy += dy;
+      if (e->sy < 0) e->sy = 0;
+      push_tok("scroll:%s", e->name);
+      redraw_all();
+      return;
+    }
+  }
+  Region *r = scroll_region_at(s, x, y);
+  if (!r) return;
+  ScrollSt *st = scr_find(r->name, 0);
+  if (!st) return;
+  st->off += dy;
+  scr_clamp(st);
+  push_tok("scroll:%s", st->name);
+  plat_redraw(s);
+}
+
+static void key_token(char *out, size_t n, const char *name, int mods) {
+  snprintf(out, n, "key:%s%s%s%s", (mods & 2) ? "ctrl+" : "", (mods & 4) ? "alt+" : "",
+           ((mods & 1) && strlen(name) > 1) ? "shift+" : "", name);
+}
+
+static void ev_key(Slot *s, const char *name, int mods, const char *text) {
+  g_blink = 1;
+  s->mods = mods;
+  if (streq(name, "Tab") || streq(name, "ISO_Left_Tab")) {
+    focus_move(s, ((mods & 1) || streq(name, "ISO_Left_Tab")) ? -1 : 1);
+    return;
+  }
+  Edit *e = focused_edit(s);
+  if (e) {
+    if (edit_key(e, name, mods, text)) return;
+  } else if (s->focus[0]) {
+    Region *r = reg_find(s, s->focus);
+    if (r && r->kind == R_BUTTON && (streq(name, "Return") || streq(name, "KP_Enter") || streq(name, "space"))) {
+      push_tok("click:%s", r->name);
+      if (r->act[0]) win_action(s, r->act);
+      return;
+    }
+  }
+  char tok[112];
+  key_token(tok, sizeof tok, name, mods);
+  push_tok("%s", tok);
+}
+
+static void ev_text(Slot *s, const char *text) {
+  Edit *e = focused_edit(s);
+  if (e) edit_insert(e, text);
+}
+
+/* --------------------------------------------------------------- render */
+
+static Col pick(Slot *s, Cmd *c) {
+  if (c->on[0]) {
+    int hov = streq(s->hover, c->on);
+    if ((c->has & 2) && hov && streq(s->pressed, c->on)) return c->c[2];
+    if ((c->has & 4) && streq(s->focus, c->on)) return c->c[3];
+    if ((c->has & 1) && hov) return c->c[1];
+  }
+  return c->c[0];
+}
+
+static void round_path(cairo_t *cr, double x, double y, double w, double h, double r) {
+  if (r < 0) r = 0;
+  if (r * 2 > w) r = w / 2;
+  if (r * 2 > h) r = h / 2;
+  cairo_new_sub_path(cr);
+  cairo_arc(cr, x + w - r, y + r, r, -G_PI / 2, 0);
+  cairo_arc(cr, x + w - r, y + h - r, r, 0, G_PI / 2);
+  cairo_arc(cr, x + r, y + h - r, r, G_PI / 2, G_PI);
+  cairo_arc(cr, x + r, y + r, r, G_PI, 3 * G_PI / 2);
+  cairo_close_path(cr);
+}
+
+static void stroke_style(cairo_t *cr, int width) {
+  cairo_set_line_width(cr, width > 0 ? width : 1);
+  cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+  cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
+}
+
+static void paint_shadow(cairo_t *cr, Cmd *c) {
+  int blur = c->blur > 0 ? c->blur : 8;
+  if (blur > 32) blur = 32;
+  Col k = c->c[0];
+  for (int i = blur; i >= 1; i--) {
+    double t = (double)i / (double)blur;
+    cairo_set_source_rgba(cr, k.r, k.g, k.b, k.a * 0.07 * (1.0 - t * 0.4));
+    round_path(cr, c->x - i, c->y - i + 2, c->w + i * 2, c->h + i * 2, c->r + i);
+    cairo_fill(cr);
+  }
+}
+
+static void paint_sel(cairo_t *cr, PangoLayout *l, int a, int b, Col col) {
+  PangoLayoutIter *it = pango_layout_get_iter(l);
+  set_col(cr, col);
+  do {
+    PangoLayoutLine *line = pango_layout_iter_get_line_readonly(it);
+    PangoRectangle lr;
+    pango_layout_iter_get_line_extents(it, NULL, &lr);
+    int ls = line->start_index, le = line->start_index + line->length;
+    int sa = a > ls ? a : ls, sb = b < le ? b : le;
+    int *ranges = NULL, nr = 0;
+    if (sb > sa || (a <= le && b > le)) {
+      if (sb > sa) pango_layout_line_get_x_ranges(line, sa, sb, &ranges, &nr);
+      for (int i = 0; i < nr; i++) {
+        double x0 = (double)ranges[2 * i] / PANGO_SCALE, x1 = (double)ranges[2 * i + 1] / PANGO_SCALE;
+        cairo_rectangle(cr, x0, (double)lr.y / PANGO_SCALE, x1 - x0, (double)lr.height / PANGO_SCALE);
+        cairo_fill(cr);
+      }
+      g_free(ranges);
+      if (b > le && a <= le) {
+        double ex = (double)(lr.x + lr.width) / PANGO_SCALE;
+        cairo_rectangle(cr, ex, (double)lr.y / PANGO_SCALE, 6, (double)lr.height / PANGO_SCALE);
+        cairo_fill(cr);
+      }
+    }
+  } while (pango_layout_iter_next_line(it));
+  pango_layout_iter_free(it);
+}
+
+static void paint_edit(Slot *s, cairo_t *cr, Cmd *c) {
+  Edit *e = edit_find(c->name, 1);
+  if (!e) return;
+  e->vx = c->x; e->vy = c->y; e->vw = c->w; e->vh = c->h;
+  e->size = c->size > 0 ? c->size : 13;
+  e->mono = c->mono;
+  e->weight = c->weight > 0 ? c->weight : 400;
+  int focused = streq(s->focus, c->name);
+  cairo_save(cr);
+  cairo_rectangle(cr, c->x, c->y, c->w, c->h);
+  cairo_clip(cr);
+  PangoLayout *l = edit_layout(cr, e, 1);
+  int lw, lh;
+  pango_layout_get_pixel_size(l, &lw, &lh);
+  int pre_off = (e->pre && *e->pre) ? (int)strlen(e->pre) : 0;
+  int cidx = e->caret + (pre_off ? e->pre_cursor : 0);
+  PangoRectangle cp;
+  pango_layout_get_cursor_pos(l, cidx, &cp, NULL);
+  double cx = (double)cp.x / PANGO_SCALE, cy = (double)cp.y / PANGO_SCALE,
+         ch = (double)cp.height / PANGO_SCALE;
+  if (ch < 4) ch = e->size + 4;
+  if (e->reveal) {
+    if (cx - e->sx > c->w - 3) e->sx = cx - c->w + 3;
+    if (cx - e->sx < 0) e->sx = cx;
+    if (cy + ch - e->sy > c->h) e->sy = cy + ch - c->h;
+    if (cy - e->sy < 0) e->sy = cy;
+    e->reveal = 0;
+  }
+  double maxx = (double)lw - c->w + 3, maxy = (double)lh - c->h;
+  if (e->sx > maxx) e->sx = maxx;
+  if (e->sx < 0) e->sx = 0;
+  if (!e->multiline) e->sy = 0;
+  if (e->sy > maxy) e->sy = maxy;
+  if (e->sy < 0) e->sy = 0;
+  cairo_translate(cr, c->x - e->sx, c->y - e->sy);
+  int a, b;
+  sel_range(e, &a, &b);
+  if (b > a && !pre_off && focused) paint_sel(cr, l, a, b, c->c[1]);
+  else if (b > a && !pre_off) paint_sel(cr, l, a, b, (Col){c->c[1].r, c->c[1].g, c->c[1].b, c->c[1].a * 0.5});
+  if (e->t->len == 0 && !pre_off && c->text && *c->text) {
+    PangoLayout *ph = mk_layout(cr, c->text, e->size, e->mono, e->weight);
+    set_col(cr, c->c[3]);
+    pango_cairo_show_layout(cr, ph);
+    g_object_unref(ph);
+  } else {
+    set_col(cr, c->c[0]);
+    cairo_move_to(cr, 0, 0);
+    pango_cairo_show_layout(cr, l);
+  }
+  if (focused && g_blink) {
+    set_col(cr, c->c[2]);
+    cairo_rectangle(cr, cx, cy, 1.5, ch);
+    cairo_fill(cr);
+  }
+  g_object_unref(l);
+  cairo_restore(cr);
+#ifndef LYN_GUI_NO_GTK
+  if (!g_dump && focused && s->im) {
+    GdkRectangle r = {(int)(c->x + cx - e->sx), (int)(c->y + cy - e->sy), 2, (int)ch};
+    gtk_im_context_set_cursor_location(GTK_IM_CONTEXT(s->im), &r);
+  }
+#endif
+}
+
+static void paint_scrollbar(Slot *s, cairo_t *cr, const char *name) {
+  ScrollSt *st = scr_find(name, 0);
+  if (!st || st->content <= st->h) return;
+  double ty, th;
+  thumb_geom(st, &ty, &th);
+  int hot = streq(s->scr_drag, name) || in_rect(s->mx, s->my, st->x, st->y, st->w, st->h);
+  set_col(cr, hot ? st->barh : st->bar);
+  round_path(cr, st->x + st->w - 8, ty + 2, 5, th - 4, 2.5);
+  cairo_fill(cr);
+}
+
+static void render(Slot *s, cairo_t *cr) {
+  cairo_set_antialias(cr, CAIRO_ANTIALIAS_BEST);
+  cairo_set_font_options(cr, g_fopt);
+  cairo_set_source_rgb(cr, 0.07, 0.07, 0.08);
+  cairo_paint(cr);
+  for (int i = 0; i < s->ncmds; i++) {
+    Cmd *c = &s->cmds[i];
+    Col col = pick(s, c);
+    switch (c->kind) {
+    case D_FILL:
+      set_col(cr, col);
+      cairo_paint(cr);
+      break;
+    case D_RECT:
+      set_col(cr, col);
+      if (c->filled) {
+        cairo_rectangle(cr, c->x, c->y, c->w, c->h);
+        cairo_fill(cr);
+      } else {
+        stroke_style(cr, c->width);
+        cairo_rectangle(cr, c->x + 0.5, c->y + 0.5, c->w - 1, c->h - 1);
+        cairo_stroke(cr);
+      }
+      break;
+    case D_ROUND:
+      set_col(cr, col);
+      if (c->filled) {
+        round_path(cr, c->x, c->y, c->w, c->h, c->r);
+        cairo_fill(cr);
+      } else {
+        stroke_style(cr, c->width);
+        round_path(cr, c->x + 0.5, c->y + 0.5, c->w - 1, c->h - 1, c->r);
+        cairo_stroke(cr);
+      }
+      break;
+    case D_CIRCLE:
+      set_col(cr, col);
+      cairo_arc(cr, c->x, c->y, c->r > 0 ? c->r : 1, 0, 2 * G_PI);
+      if (c->filled) cairo_fill(cr);
+      else {
+        stroke_style(cr, c->width);
+        cairo_stroke(cr);
+      }
+      break;
+    case D_LINE:
+      set_col(cr, col);
+      stroke_style(cr, c->width);
+      cairo_move_to(cr, c->x + 0.5, c->y + 0.5);
+      cairo_line_to(cr, c->x2 + 0.5, c->y2 + 0.5);
+      cairo_stroke(cr);
+      break;
+    case D_GRAD: {
+      cairo_pattern_t *p = c->vertical ? cairo_pattern_create_linear(c->x, c->y, c->x, c->y + c->h)
+                                       : cairo_pattern_create_linear(c->x, c->y, c->x + c->w, c->y);
+      cairo_pattern_add_color_stop_rgba(p, 0, c->c[0].r, c->c[0].g, c->c[0].b, c->c[0].a);
+      cairo_pattern_add_color_stop_rgba(p, 1, c->c[1].r, c->c[1].g, c->c[1].b, c->c[1].a);
+      cairo_set_source(cr, p);
+      cairo_rectangle(cr, c->x, c->y, c->w, c->h);
+      cairo_fill(cr);
+      cairo_pattern_destroy(p);
+      break;
+    }
+    case D_SHADOW:
+      paint_shadow(cr, c);
+      break;
+    case D_TEXT: {
+      PangoLayout *l = mk_layout(cr, c->text, c->size, c->mono, c->weight);
+      if (c->w > 0) {
+        pango_layout_set_width(l, c->w * PANGO_SCALE);
+        pango_layout_set_ellipsize(l, PANGO_ELLIPSIZE_END);
+        pango_layout_set_single_paragraph_mode(l, TRUE);
+        pango_layout_set_alignment(l, c->align == 1 ? PANGO_ALIGN_CENTER
+                                                    : c->align == 2 ? PANGO_ALIGN_RIGHT : PANGO_ALIGN_LEFT);
+      }
+      set_col(cr, col);
+      cairo_move_to(cr, c->x, c->y);
+      pango_cairo_show_layout(cr, l);
+      g_object_unref(l);
+      break;
+    }
+    case D_IMAGE: {
+      cairo_surface_t *img = cairo_image_surface_create_from_png(c->text ? c->text : "");
+      if (cairo_surface_status(img) == CAIRO_STATUS_SUCCESS) {
+        int iw = cairo_image_surface_get_width(img), ih = cairo_image_surface_get_height(img);
+        if (iw > 0 && ih > 0) {
+          cairo_save(cr);
+          cairo_translate(cr, c->x, c->y);
+          cairo_scale(cr, (double)c->w / iw, (double)c->h / ih);
+          cairo_set_source_surface(cr, img, 0, 0);
+          cairo_paint(cr);
+          cairo_restore(cr);
+        }
+      }
+      cairo_surface_destroy(img);
+      break;
+    }
+    case D_CLIP:
+      cairo_save(cr);
+      cairo_rectangle(cr, c->x, c->y, c->w, c->h);
+      cairo_clip(cr);
+      break;
+    case D_UNCLIP:
+      cairo_restore(cr);
+      break;
+    case D_EDIT:
+      paint_edit(s, cr, c);
+      break;
+    case D_SCROLL_BEGIN: {
+      ScrollSt *st = scr_find(c->name, 0);
+      cairo_save(cr);
+      cairo_rectangle(cr, c->x, c->y, c->w, c->h);
+      cairo_clip(cr);
+      if (st) cairo_translate(cr, 0, -st->off);
+      break;
+    }
+    case D_SCROLL_END:
+      cairo_restore(cr);
+      paint_scrollbar(s, cr, c->name);
+      break;
+    }
+  }
+}
+
+static int snapshot_png(Slot *s, const char *path) {
+  int w = s->cw > 0 ? s->cw : 1280, h = s->ch > 0 ? s->ch : 800;
+  cairo_surface_t *sf = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h);
+  cairo_t *cr = cairo_create(sf);
+  render(s, cr);
+  cairo_destroy(cr);
+  cairo_status_t st = cairo_surface_write_to_png(sf, path);
+  cairo_surface_destroy(sf);
+  return st == CAIRO_STATUS_SUCCESS;
+}
+
+/* ------------------------------------------------------------ live (GTK) */
+
+#ifndef LYN_GUI_NO_GTK
+static int mods_of(GdkModifierType st) {
+  int m = 0;
+  if (st & GDK_SHIFT_MASK) m |= 1;
+  if (st & GDK_CONTROL_MASK) m |= 2;
+  if (st & GDK_ALT_MASK) m |= 4;
+  if (st & GDK_SUPER_MASK) m |= 8;
+  return m;
+}
+
+static void canvas_draw_cb(GtkDrawingArea *area, cairo_t *cr, int w, int h, gpointer data) {
+  (void)area;
+  Slot *s = slot((int)(intptr_t)data);
+  if (!s) return;
+  int sc = gtk_widget_get_scale_factor(GTK_WIDGET(s->area));
+  if (s->cw != w || s->ch != h || s->scale != sc) {
+    s->cw = w; s->ch = h; s->scale = sc > 0 ? sc : 1;
+    push_tok("resize");
+  }
+  Slot *win = slot(s->win);
+  if (win) {
+    s->maximized = gtk_window_is_maximized(GTK_WINDOW(win->w)) ? 1 : 0;
+    win->maximized = s->maximized;
+  }
+  render(s, cr);
+}
+
+static void cb_motion(GtkEventControllerMotion *ctl, double x, double y, gpointer d) {
+  Slot *s = slot((int)(intptr_t)d);
+  if (!s) return;
+  GdkModifierType st = gtk_event_controller_get_current_event_state(GTK_EVENT_CONTROLLER(ctl));
+  ev_motion(s, (int)(x + 0.5), (int)(y + 0.5), mods_of(st));
+}
+
+static void cb_leave(GtkEventControllerMotion *ctl, gpointer d) {
+  (void)ctl;
+  Slot *s = slot((int)(intptr_t)d);
+  if (!s) return;
+  if (s->hover[0]) {
+    s->hover[0] = 0;
+    push_tok("hover:");
+    plat_redraw(s);
+  }
+}
+
+static void cb_pressed(GtkGestureClick *g, int n, double x, double y, gpointer d) {
+  Slot *s = slot((int)(intptr_t)d);
+  if (!s) return;
+  PressCtx pc = {gtk_gesture_get_device(GTK_GESTURE(g)),
+                 gtk_event_controller_get_current_event_time(GTK_EVENT_CONTROLLER(g)),
+                 (int)gtk_gesture_single_get_current_button(GTK_GESTURE_SINGLE(g)), 1};
+  GdkModifierType st = gtk_event_controller_get_current_event_state(GTK_EVENT_CONTROLLER(g));
+  gtk_widget_grab_focus(GTK_WIDGET(s->area));
+  g_press = &pc;
+  ev_button(s, (int)(x + 0.5), (int)(y + 0.5), pc.button, mods_of(st), 1, n);
+  g_press = NULL;
+}
+
+static void cb_released(GtkGestureClick *g, int n, double x, double y, gpointer d) {
+  (void)n;
+  Slot *s = slot((int)(intptr_t)d);
+  if (!s) return;
+  GdkModifierType st = gtk_event_controller_get_current_event_state(GTK_EVENT_CONTROLLER(g));
+  ev_button(s, (int)(x + 0.5), (int)(y + 0.5),
+            (int)gtk_gesture_single_get_current_button(GTK_GESTURE_SINGLE(g)), mods_of(st), 0, 1);
+}
+
+static gboolean cb_scroll(GtkEventControllerScroll *ctl, double dx, double dy, gpointer d) {
+  Slot *s = slot((int)(intptr_t)d);
+  if (!s) return FALSE;
+  double k = gtk_event_controller_scroll_get_unit(ctl) == GDK_SCROLL_UNIT_WHEEL ? 48.0 : 1.0;
+  ev_scroll(s, s->mx, s->my, dx * k, dy * k);
+  return TRUE;
+}
+
+static gboolean cb_key(GtkEventControllerKey *ctl, guint keyval, guint keycode,
+                       GdkModifierType state, gpointer d) {
+  (void)ctl; (void)keycode;
+  Slot *s = slot((int)(intptr_t)d);
+  if (!s) return FALSE;
+  const char *name = gdk_keyval_name(keyval);
+  gunichar u = gdk_keyval_to_unicode(keyval);
+  char utf[8] = "";
+  if (u && g_unichar_isprint(u)) utf[g_unichar_to_utf8(u, utf)] = 0;
+  ev_key(s, name ? name : "", mods_of(state), utf);
+  return TRUE;
+}
+
+static void cb_im_commit(GtkIMContext *im, const char *str, gpointer d) {
+  (void)im;
+  Slot *s = slot((int)(intptr_t)d);
+  if (s) ev_text(s, str);
+}
+
+static void cb_im_pre(GtkIMContext *im, gpointer d) {
+  Slot *s = slot((int)(intptr_t)d);
+  if (!s) return;
+  Edit *e = focused_edit(s);
+  char *str = NULL;
+  int cur = 0;
+  gtk_im_context_get_preedit_string(im, &str, NULL, &cur);
+  if (e) {
+    g_free(e->pre);
+    e->pre = (str && *str) ? g_strdup(str) : NULL;
+    int bytes = 0;
+    if (e->pre) {
+      const char *p = e->pre;
+      for (int i = 0; i < cur && *p; i++) p = g_utf8_next_char(p);
+      bytes = (int)(p - e->pre);
+    }
+    e->pre_cursor = bytes;
+  }
+  g_free(str);
+  plat_redraw(s);
+}
+
+static void cb_destroy(GtkWidget *w, gpointer d) {
+  (void)w;
+  Slot *s = slot((int)(intptr_t)d);
+  if (s) {
+    s->w = NULL;
+    s->area = NULL;
+    if (s->canvas) {
+      Slot *c = slot(s->canvas);
+      if (c) c->area = NULL;
+    }
+  }
+  push_tok("quit");
+}
+
+static gboolean blink_cb(gpointer d) {
+  (void)d;
+  g_blink = !g_blink;
+  for (int i = 1; i < g_next; i++) {
+    Slot *s = &g_slots[i];
+    if (s->kind == 2 && s->focus[0] && focused_edit(s)) plat_redraw(s);
+  }
+  return G_SOURCE_CONTINUE;
+}
+#endif
+
+/* ----------------------------------------------------- slot/cmd helpers */
+
+static Cmd *push_cmd(Slot *s) {
+  if (s->ncmds >= MAX_CMDS) {
+    s->dropped++;
+    return NULL;
+  }
+  if (s->ncmds >= s->cap) {
+    int cap = s->cap ? s->cap * 2 : 256;
+    Cmd *n = realloc(s->cmds, (size_t)cap * sizeof(Cmd));
+    if (!n) return NULL;
+    s->cmds = n;
+    s->cap = cap;
+  }
+  Cmd *c = &s->cmds[s->ncmds++];
+  memset(c, 0, sizeof *c);
+  c->filled = 1;
+  c->width = 1;
+  return c;
+}
+
+static void cmds_clear(Slot *s) {
+  for (int i = 0; i < s->ncmds; i++) g_free(s->cmds[i].text);
+  s->ncmds = 0;
+  s->dropped = 0;
+  s->truncated = 0;
+}
+
+static Col DEF_TEXT = {0.93, 0.93, 0.95, 1};
+
+static void variants(Cmd *c, J *j, Col base) {
+  c->c[0] = parse_col(J_str(j, "color"), base);
+  cpy(c->on, sizeof c->on, J_str(j, "on"));
+  if (c->on[0]) {
+    if (J_has(j, "hv")) { c->c[1] = parse_col(J_str(j, "hv"), base); c->has |= 1; }
+    if (J_has(j, "pr")) { c->c[2] = parse_col(J_str(j, "pr"), base); c->has |= 2; }
+    if (J_has(j, "fc")) { c->c[3] = parse_col(J_str(j, "fc"), base); c->has |= 4; }
+  }
+}
+
+static Region *reg_add(Slot *s) {
+  if (s->nregs >= s->capr) {
+    int cap = s->capr ? s->capr * 2 : 64;
+    Region *n = realloc(s->regs, (size_t)cap * sizeof(Region));
+    if (!n) return NULL;
+    s->regs = n;
+    s->capr = cap;
+  }
+  Region *r = &s->regs[s->nregs++];
+  memset(r, 0, sizeof *r);
+  return r;
+}
+
+/* ----------------------------------------------------------- dialogs */
+
+#ifndef LYN_GUI_NO_GTK
+typedef struct {
+  int done;
+  int choice;
+  char *path;
+} DlgWait;
+
+static void alert_done(GObject *src, GAsyncResult *res, gpointer d) {
+  DlgWait *w = d;
+  w->choice = gtk_alert_dialog_choose_finish(GTK_ALERT_DIALOG(src), res, NULL);
+  w->done = 1;
+}
+
+static void file_done(GObject *src, GAsyncResult *res, gpointer d) {
+  DlgWait *w = d;
+  GFile *f = (w->choice == 1) ? gtk_file_dialog_save_finish(GTK_FILE_DIALOG(src), res, NULL)
+                              : gtk_file_dialog_open_finish(GTK_FILE_DIALOG(src), res, NULL);
+  if (f) {
+    w->path = g_file_get_path(f);
+    g_object_unref(f);
+  }
+  w->done = 1;
+}
+
+static GtkWindow *dlg_parent(void) {
+  Slot *w = last_window();
+  return w && w->w ? GTK_WINDOW(w->w) : NULL;
+}
+#endif
+
+static int do_alert(const char *title, const char *msg, int confirm) {
+  (void)title; (void)msg; (void)confirm;
+  if (g_dump) return 1;
+#ifndef LYN_GUI_NO_GTK
+  GtkAlertDialog *d = gtk_alert_dialog_new("%s", title && *title ? title : "Lyn");
+  gtk_alert_dialog_set_detail(d, msg ? msg : "");
+  gtk_alert_dialog_set_modal(d, TRUE);
+  static const char *two[] = {"Cancel", "OK", NULL};
+  static const char *one[] = {"OK", NULL};
+  gtk_alert_dialog_set_buttons(d, confirm ? two : one);
+  gtk_alert_dialog_set_cancel_button(d, confirm ? 0 : -1);
+  gtk_alert_dialog_set_default_button(d, confirm ? 1 : 0);
+  DlgWait w = {0, -1, NULL};
+  gtk_alert_dialog_choose(d, dlg_parent(), NULL, alert_done, &w);
+  while (!w.done) g_main_context_iteration(NULL, TRUE);
+  g_object_unref(d);
+  return confirm ? (w.choice == 1) : 1;
+#else
+  return 1;
+#endif
+}
+
+static char *do_file(const char *title, int save) {
+  if (g_dump) return g_strdup(save ? "/tmp/lyn_gui_dump_save.sql" : "/tmp/lyn_gui_dump_open.sql");
+#ifndef LYN_GUI_NO_GTK
+  GtkFileDialog *d = gtk_file_dialog_new();
+  gtk_file_dialog_set_title(d, title && *title ? title : (save ? "Save" : "Open"));
+  DlgWait w = {0, save ? 1 : 0, NULL};
+  if (save) gtk_file_dialog_save(d, dlg_parent(), NULL, file_done, &w);
+  else gtk_file_dialog_open(d, dlg_parent(), NULL, file_done, &w);
+  while (!w.done) g_main_context_iteration(NULL, TRUE);
+  g_object_unref(d);
+  return w.path ? w.path : g_strdup("");
+#else
+  (void)title;
+  return g_strdup("");
+#endif
+}
+
+/* ---------------------------------------------------------- init / ops */
 
 int lyn_gui_init(void) {
   if (g_inited) return 1;
   const char *env = getenv("LYN_GUI");
   if (env && strcmp(env, "dump") == 0) g_dump = 1;
+#ifdef LYN_GUI_NO_GTK
+  g_dump = 1;
+#endif
+#ifndef LYN_GUI_NO_GTK
   if (!g_dump) {
     gtk_init();
-    g_css = gtk_css_provider_new();
-    /* USER beats Adwaita so product themes (e.g. Zap iOS-clean) actually stick. */
-    gtk_style_context_add_provider_for_display(
-        gdk_display_get_default(), GTK_STYLE_PROVIDER(g_css),
-        GTK_STYLE_PROVIDER_PRIORITY_USER);
+    g_timeout_add(530, blink_cb, NULL);
   }
+#endif
+  g_fopt = cairo_font_options_create();
+  cairo_font_options_set_hint_metrics(g_fopt, CAIRO_HINT_METRICS_OFF);
+  cairo_font_options_set_antialias(g_fopt, CAIRO_ANTIALIAS_GRAY);
+  g_pctx = pango_font_map_create_context(pango_cairo_font_map_get_default());
+  pango_cairo_context_set_font_options(g_pctx, g_fopt);
+  g_clip = g_string_new("");
   g_inited = 1;
-  g_quit = 0;
-  dumpf("init");
+  tracef("init dump=%d", g_dump);
   return 1;
 }
 
 void lyn_gui_shutdown(void) {
   if (!g_inited) return;
-  dumpf("shutdown");
+  for (int i = 1; i < g_next; i++) {
+    cmds_clear(&g_slots[i]);
+    free(g_slots[i].cmds);
+    free(g_slots[i].regs);
+  }
   g_inited = 0;
 }
 
-int lyn_gui_window_open(const char *title, int w, int h) {
-  lyn_gui_init();
-  if (g_dump) {
-    int id = alloc_slot(W_WINDOW, NULL);
-    dumpf("window_open id=%d title=%s %dx%d", id, title ? title : "", w, h);
-    return id;
-  }
-  GtkWidget *win = gtk_window_new();
-  gtk_window_set_title(GTK_WINDOW(win), title ? title : "Lyn");
-  gtk_window_set_default_size(GTK_WINDOW(win), w > 0 ? w : 1100, h > 0 ? h : 720);
-  gtk_widget_add_css_class(win, "lyn-app");
-  GtkWidget *root = gtk_box_new(GTK_ORIENTATION_VERTICAL, 18);
-  gtk_widget_add_css_class(root, "lyn-root");
-  gtk_widget_set_margin_start(root, 28);
-  gtk_widget_set_margin_end(root, 28);
-  gtk_widget_set_margin_top(root, 24);
-  gtk_widget_set_margin_bottom(root, 22);
-  gtk_window_set_child(GTK_WINDOW(win), root);
-  g_signal_connect(win, "destroy", G_CALLBACK(on_destroy), NULL);
-  gtk_widget_set_visible(win, TRUE);
-  int id = alloc_slot(W_WINDOW, win);
-  g_slots[id].child = root;
-  dumpf("window_open id=%d", id);
-  return id;
-}
+static const char *K_QUERY[] = {
+    "window_open", "canvas", "canvas_size", "snapshot", "get", "next_event", "text_measure",
+    "edit_get", "clipboard_get", "alert", "file_open", "file_save", "version", "sim", "ping",
+    NULL};
 
-void lyn_gui_window_close(int id) {
-  Slot *s = slot(id);
-  if (!s || s->kind != W_WINDOW) return;
-  dumpf("window_close id=%d", id);
-  if (!g_dump && s->w) gtk_window_destroy(GTK_WINDOW(s->w));
-  s->kind = W_NONE;
-  s->w = NULL;
-  g_quit = 1;
-  push_ev("quit", id, "");
-}
-
-void lyn_gui_window_title(int id, const char *title) {
-  Slot *s = slot(id);
-  if (!s || s->kind != W_WINDOW) return;
-  dumpf("window_title id=%d %s", id, title ? title : "");
-  if (!g_dump && s->w) gtk_window_set_title(GTK_WINDOW(s->w), title ? title : "");
-}
-
-int lyn_gui_box(int parent, int vertical) {
-  lyn_gui_init();
-  if (g_dump) {
-    int id = alloc_slot(W_BOX, NULL);
-    dumpf("box id=%d parent=%d vert=%d", id, parent, vertical);
-    return id;
-  }
-  GtkWidget *p = parent_box(parent);
-  if (!p) return 0;
-  GtkWidget *box = gtk_box_new(
-      vertical ? GTK_ORIENTATION_VERTICAL : GTK_ORIENTATION_HORIZONTAL, 10);
-  gtk_widget_set_hexpand(box, TRUE);
-  gtk_widget_set_vexpand(box, TRUE);
-  gtk_widget_set_margin_start(box, 6);
-  gtk_widget_set_margin_end(box, 6);
-  gtk_widget_set_margin_top(box, 4);
-  gtk_widget_set_margin_bottom(box, 4);
-  gtk_box_append(GTK_BOX(p), box);
-  return alloc_slot(W_BOX, box);
-}
-
-int lyn_gui_label(int parent, const char *text) {
-  lyn_gui_init();
-  if (g_dump) {
-    int id = alloc_slot(W_LABEL, NULL);
-    dumpf("label id=%d %s", id, text ? text : "");
-    return id;
-  }
-  GtkWidget *p = parent_box(parent);
-  if (!p) return 0;
-  GtkWidget *lab = gtk_label_new(text ? text : "");
-  gtk_widget_set_halign(lab, GTK_ALIGN_START);
-  gtk_box_append(GTK_BOX(p), lab);
-  return alloc_slot(W_LABEL, lab);
-}
-
-int lyn_gui_button(int parent, const char *text) {
-  lyn_gui_init();
-  if (g_dump) {
-    int id = alloc_slot(W_BUTTON, NULL);
-    dumpf("button id=%d %s", id, text ? text : "");
-    return id;
-  }
-  GtkWidget *p = parent_box(parent);
-  if (!p) return 0;
-  GtkWidget *btn = gtk_button_new_with_label(text ? text : "OK");
-  int id = alloc_slot(W_BUTTON, btn);
-  g_signal_connect(btn, "clicked", G_CALLBACK(on_clicked), (gpointer)(intptr_t)id);
-  gtk_box_append(GTK_BOX(p), btn);
-  return id;
-}
-
-int lyn_gui_entry(int parent, const char *placeholder) {
-  lyn_gui_init();
-  if (g_dump) {
-    int id = alloc_slot(W_ENTRY, NULL);
-    dumpf("entry id=%d", id);
-    return id;
-  }
-  GtkWidget *p = parent_box(parent);
-  if (!p) return 0;
-  GtkWidget *e = gtk_entry_new();
-  if (placeholder) gtk_entry_set_placeholder_text(GTK_ENTRY(e), placeholder);
-  gtk_widget_set_hexpand(e, TRUE);
-  int id = alloc_slot(W_ENTRY, e);
-  g_signal_connect(e, "changed", G_CALLBACK(on_entry_changed), (gpointer)(intptr_t)id);
-  gtk_box_append(GTK_BOX(p), e);
-  return id;
-}
-
-int lyn_gui_text(int parent) {
-  lyn_gui_init();
-  if (g_dump) {
-    int id = alloc_slot(W_TEXT, NULL);
-    dumpf("text id=%d", id);
-    return id;
-  }
-  GtkWidget *p = parent_box(parent);
-  if (!p) return 0;
-  GtkWidget *view = gtk_text_view_new();
-  gtk_text_view_set_monospace(GTK_TEXT_VIEW(view), TRUE);
-  gtk_widget_set_vexpand(view, TRUE);
-  gtk_widget_set_hexpand(view, TRUE);
-  GtkWidget *scroll = gtk_scrolled_window_new();
-  gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroll), view);
-  gtk_widget_set_vexpand(scroll, TRUE);
-  gtk_box_append(GTK_BOX(p), scroll);
-  int id = alloc_slot(W_TEXT, view);
-  g_slots[id].child = scroll;
-  return id;
-}
-
-int lyn_gui_table(int parent, const char *columns_csv) {
-  lyn_gui_init();
-  int ncols = 1;
-  char *copy = columns_csv ? strdup(columns_csv) : strdup("col");
-  for (char *c = copy; *c; c++)
-    if (*c == ',') ncols++;
-  if (g_dump) {
-    int id = alloc_slot(W_TABLE, NULL);
-    g_slots[id].ncols = ncols;
-    dumpf("table id=%d cols=%s", id, copy);
-    free(copy);
-    return id;
-  }
-  GtkWidget *p = parent_box(parent);
-  if (!p) {
-    free(copy);
-    return 0;
-  }
-  GType *types = calloc((size_t)ncols, sizeof(GType));
-  for (int i = 0; i < ncols; i++) types[i] = G_TYPE_STRING;
-  GtkListStore *store = gtk_list_store_newv(ncols, types);
-  free(types);
-  GtkWidget *tree = gtk_tree_view_new_with_model(GTK_TREE_MODEL(store));
-  g_object_unref(store);
-  char *save = copy;
-  int col = 0;
-  for (char *tok = strtok(copy, ","); tok; tok = strtok(NULL, ","), col++) {
-    GtkCellRenderer *r = gtk_cell_renderer_text_new();
-    GtkTreeViewColumn *c =
-        gtk_tree_view_column_new_with_attributes(tok, r, "text", col, NULL);
-    gtk_tree_view_append_column(GTK_TREE_VIEW(tree), c);
-  }
-  free(save);
-  GtkWidget *scroll = gtk_scrolled_window_new();
-  gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroll), tree);
-  gtk_widget_set_vexpand(scroll, TRUE);
-  gtk_box_append(GTK_BOX(p), scroll);
-  int id = alloc_slot(W_TABLE, tree);
-  g_slots[id].child = scroll;
-  g_slots[id].ncols = ncols;
-  g_slots[id].store = GTK_LIST_STORE(gtk_tree_view_get_model(GTK_TREE_VIEW(tree)));
-  GtkTreeSelection *sel = gtk_tree_view_get_selection(GTK_TREE_VIEW(tree));
-  g_signal_connect(sel, "changed", G_CALLBACK(on_tree_sel), (gpointer)(intptr_t)id);
-  return id;
-}
-
-/* ---- Studio chrome ---- */
-
-int lyn_gui_menubar(int parent) {
-  lyn_gui_init();
-  if (g_dump) {
-    int id = alloc_slot(W_MENUBAR, NULL);
-    dumpf("menubar id=%d parent=%d", id, parent);
-    return id;
-  }
-  GtkWidget *p = parent_box(parent);
-  if (!p) return 0;
-  GtkWidget *bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
-  gtk_widget_add_css_class(bar, "menubar");
-  gtk_box_append(GTK_BOX(p), bar);
-  return alloc_slot(W_MENUBAR, bar);
-}
-
-int lyn_gui_menu(int menubar, const char *label) {
-  lyn_gui_init();
-  if (g_dump) {
-    int id = alloc_slot(W_MENU, NULL);
-    dumpf("menu id=%d bar=%d %s", id, menubar, label ? label : "");
-    return id;
-  }
-  Slot *mb = slot(menubar);
-  if (!mb || mb->kind != W_MENUBAR || !mb->w) return 0;
-  GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
-  GtkWidget *pop = gtk_popover_new();
-  gtk_popover_set_child(GTK_POPOVER(pop), box);
-  GtkWidget *btn = gtk_menu_button_new();
-  gtk_menu_button_set_label(GTK_MENU_BUTTON(btn), label ? label : "Menu");
-  gtk_menu_button_set_popover(GTK_MENU_BUTTON(btn), pop);
-  gtk_widget_add_css_class(btn, "flat");
-  gtk_box_append(GTK_BOX(mb->w), btn);
-  int id = alloc_slot(W_MENU, box);
-  g_slots[id].child = btn;
-  return id;
-}
-
-int lyn_gui_menu_item(int menu, const char *label) {
-  lyn_gui_init();
-  if (g_dump) {
-    int id = alloc_slot(W_MENU_ITEM, NULL);
-    dumpf("menu_item id=%d menu=%d %s", id, menu, label ? label : "");
-    return id;
-  }
-  Slot *m = slot(menu);
-  if (!m || m->kind != W_MENU || !m->w) return 0;
-  GtkWidget *btn = gtk_button_new_with_label(label ? label : "Item");
-  gtk_widget_add_css_class(btn, "flat");
-  int id = alloc_slot(W_MENU_ITEM, btn);
-  g_signal_connect(btn, "clicked", G_CALLBACK(on_clicked), (gpointer)(intptr_t)id);
-  gtk_box_append(GTK_BOX(m->w), btn);
-  return id;
-}
-
-int lyn_gui_toolbar(int parent) {
-  lyn_gui_init();
-  if (g_dump) {
-    int id = alloc_slot(W_TOOLBAR, NULL);
-    dumpf("toolbar id=%d parent=%d", id, parent);
-    return id;
-  }
-  GtkWidget *p = parent_box(parent);
-  if (!p) return 0;
-  GtkWidget *bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
-  gtk_widget_add_css_class(bar, "toolbar");
-  gtk_widget_set_margin_start(bar, 0);
-  gtk_widget_set_margin_end(bar, 0);
-  gtk_widget_set_margin_top(bar, 8);
-  gtk_widget_set_margin_bottom(bar, 8);
-  gtk_box_append(GTK_BOX(p), bar);
-  return alloc_slot(W_TOOLBAR, bar);
-}
-
-int lyn_gui_tool_button(int toolbar, const char *label) {
-  lyn_gui_init();
-  if (g_dump) {
-    int id = alloc_slot(W_TOOL_BTN, NULL);
-    dumpf("tool_button id=%d tb=%d %s", id, toolbar, label ? label : "");
-    return id;
-  }
-  Slot *tb = slot(toolbar);
-  if (!tb || tb->kind != W_TOOLBAR || !tb->w) return 0;
-  GtkWidget *btn = gtk_button_new_with_label(label ? label : "Go");
-  int id = alloc_slot(W_TOOL_BTN, btn);
-  g_signal_connect(btn, "clicked", G_CALLBACK(on_clicked), (gpointer)(intptr_t)id);
-  gtk_box_append(GTK_BOX(tb->w), btn);
-  return id;
-}
-
-int lyn_gui_notebook(int parent) {
-  lyn_gui_init();
-  if (g_dump) {
-    int id = alloc_slot(W_NOTEBOOK, NULL);
-    dumpf("notebook id=%d parent=%d", id, parent);
-    return id;
-  }
-  GtkWidget *p = parent_box(parent);
-  if (!p) return 0;
-  GtkWidget *nb = gtk_notebook_new();
-  gtk_widget_set_hexpand(nb, TRUE);
-  gtk_widget_set_vexpand(nb, TRUE);
-  gtk_box_append(GTK_BOX(p), nb);
-  return alloc_slot(W_NOTEBOOK, nb);
-}
-
-int lyn_gui_tab(int notebook, const char *title) {
-  lyn_gui_init();
-  if (g_dump) {
-    int id = alloc_slot(W_TAB, NULL);
-    dumpf("tab id=%d nb=%d %s", id, notebook, title ? title : "");
-    return id;
-  }
-  Slot *nb = slot(notebook);
-  if (!nb || nb->kind != W_NOTEBOOK || !nb->w) return 0;
-  GtkWidget *page = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
-  gtk_widget_set_hexpand(page, TRUE);
-  gtk_widget_set_vexpand(page, TRUE);
-  GtkWidget *lab = gtk_label_new(title ? title : "Tab");
-  gtk_notebook_append_page(GTK_NOTEBOOK(nb->w), page, lab);
-  return alloc_slot(W_TAB, page);
-}
-
-int lyn_gui_paned(int parent, int horizontal) {
-  lyn_gui_init();
-  if (g_dump) {
-    int id = alloc_slot(W_PANED, NULL);
-    dumpf("paned id=%d parent=%d h=%d", id, parent, horizontal);
-    return id;
-  }
-  GtkWidget *p = parent_box(parent);
-  if (!p) return 0;
-  GtkWidget *paned = gtk_paned_new(horizontal ? GTK_ORIENTATION_HORIZONTAL
-                                              : GTK_ORIENTATION_VERTICAL);
-  gtk_widget_set_hexpand(paned, TRUE);
-  gtk_widget_set_vexpand(paned, TRUE);
-  gtk_box_append(GTK_BOX(p), paned);
-  int id = alloc_slot(W_PANED, paned);
-  g_slots[id].paned_next = 0;
-  return id;
-}
-
-int lyn_gui_paned_box(int paned, int which) {
-  lyn_gui_init();
-  if (g_dump) {
-    int id = alloc_slot(W_BOX, NULL);
-    dumpf("paned_box id=%d paned=%d which=%d", id, paned, which);
-    return id;
-  }
-  Slot *pn = slot(paned);
-  if (!pn || pn->kind != W_PANED || !pn->w) return 0;
-  GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
-  gtk_widget_set_hexpand(box, TRUE);
-  gtk_widget_set_vexpand(box, TRUE);
-  if (which == 0)
-    gtk_paned_set_start_child(GTK_PANED(pn->w), box);
-  else
-    gtk_paned_set_end_child(GTK_PANED(pn->w), box);
-  return alloc_slot(W_BOX, box);
-}
-
-int lyn_gui_tree(int parent, const char *columns_csv) {
-  lyn_gui_init();
-  int ncols = 1;
-  char *copy = columns_csv ? strdup(columns_csv) : strdup("name");
-  for (char *c = copy; *c; c++)
-    if (*c == ',') ncols++;
-  if (g_dump) {
-    int id = alloc_slot(W_TREE, NULL);
-    g_slots[id].ncols = ncols;
-    dumpf("tree id=%d cols=%s", id, copy);
-    free(copy);
-    return id;
-  }
-  GtkWidget *p = parent_box(parent);
-  if (!p) {
-    free(copy);
-    return 0;
-  }
-  GType *types = calloc((size_t)ncols, sizeof(GType));
-  for (int i = 0; i < ncols; i++) types[i] = G_TYPE_STRING;
-  GtkTreeStore *store = gtk_tree_store_newv(ncols, types);
-  free(types);
-  GtkWidget *view = gtk_tree_view_new_with_model(GTK_TREE_MODEL(store));
-  g_object_unref(store);
-  char *save = copy;
-  int col = 0;
-  for (char *tok = strtok(copy, ","); tok; tok = strtok(NULL, ","), col++) {
-    GtkCellRenderer *r = gtk_cell_renderer_text_new();
-    GtkTreeViewColumn *c =
-        gtk_tree_view_column_new_with_attributes(tok, r, "text", col, NULL);
-    gtk_tree_view_append_column(GTK_TREE_VIEW(view), c);
-  }
-  free(save);
-  GtkWidget *scroll = gtk_scrolled_window_new();
-  gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroll), view);
-  gtk_widget_set_vexpand(scroll, TRUE);
-  gtk_box_append(GTK_BOX(p), scroll);
-  int id = alloc_slot(W_TREE, view);
-  g_slots[id].child = scroll;
-  g_slots[id].ncols = ncols;
-  g_slots[id].tstore = GTK_TREE_STORE(gtk_tree_view_get_model(GTK_TREE_VIEW(view)));
-  GtkTreeSelection *sel = gtk_tree_view_get_selection(GTK_TREE_VIEW(view));
-  g_signal_connect(sel, "changed", G_CALLBACK(on_tree_sel), (gpointer)(intptr_t)id);
-  return id;
-}
-
-int lyn_gui_tree_add(int tree, int parent_row, const char *cells_csv) {
-  Slot *s = slot(tree);
-  if (!s || s->kind != W_TREE) return 0;
-  dumpf("tree_add tree=%d parent_row=%d %s", tree, parent_row, cells_csv ? cells_csv : "");
-  if (g_dump) {
-    int id = alloc_slot(W_TREE, NULL); /* synthetic row id in dump */
-    return id;
-  }
-  if (!s->tstore) return 0;
-  GtkTreeIter parent_iter, iter;
-  GtkTreeIter *pp = NULL;
-  if (parent_row > 0) {
-    Slot *pr = slot(parent_row);
-    if (pr && pr->has_titer) {
-      parent_iter = pr->titer;
-      pp = &parent_iter;
-    }
-  }
-  gtk_tree_store_append(s->tstore, &iter, pp);
-  char *copy = cells_csv ? strdup(cells_csv) : strdup("");
-  int col = 0;
-  for (char *tok = strtok(copy, ","); tok && col < s->ncols;
-       tok = strtok(NULL, ","), col++) {
-    gtk_tree_store_set(s->tstore, &iter, col, tok, -1);
-  }
-  free(copy);
-  int id = alloc_slot(W_TREE, NULL);
-  g_slots[id].tstore = s->tstore;
-  g_slots[id].titer = iter;
-  g_slots[id].has_titer = 1;
-  g_slots[id].ncols = s->ncols;
-  return id;
-}
-
-int lyn_gui_check(int parent, const char *label, int checked) {
-  lyn_gui_init();
-  if (g_dump) {
-    int id = alloc_slot(W_CHECK, NULL);
-    dumpf("check id=%d %s checked=%d", id, label ? label : "", checked);
-    return id;
-  }
-  GtkWidget *p = parent_box(parent);
-  if (!p) return 0;
-  GtkWidget *c = gtk_check_button_new_with_label(label ? label : "");
-  gtk_check_button_set_active(GTK_CHECK_BUTTON(c), checked ? TRUE : FALSE);
-  int id = alloc_slot(W_CHECK, c);
-  g_signal_connect(c, "toggled", G_CALLBACK(on_check_toggled), (gpointer)(intptr_t)id);
-  gtk_box_append(GTK_BOX(p), c);
-  return id;
-}
-
-int lyn_gui_combo(int parent, const char *items_csv) {
-  lyn_gui_init();
-  if (g_dump) {
-    int id = alloc_slot(W_COMBO, NULL);
-    dumpf("combo id=%d %s", id, items_csv ? items_csv : "");
-    return id;
-  }
-  GtkWidget *p = parent_box(parent);
-  if (!p) return 0;
-  int n = 1;
-  char *copy = items_csv ? strdup(items_csv) : strdup("a");
-  for (char *c = copy; *c; c++)
-    if (*c == ',') n++;
-  const char **strs = calloc((size_t)n + 1, sizeof(char *));
-  int i = 0;
-  for (char *tok = strtok(copy, ","); tok && i < n; tok = strtok(NULL, ","), i++)
-    strs[i] = tok;
-  GtkWidget *dd = gtk_drop_down_new_from_strings(strs);
-  free(strs);
-  free(copy);
-  int id = alloc_slot(W_COMBO, dd);
-  g_signal_connect(dd, "notify::selected", G_CALLBACK(on_combo_selected),
-                   (gpointer)(intptr_t)id);
-  gtk_box_append(GTK_BOX(p), dd);
-  return id;
-}
-
-int lyn_gui_progress(int parent) {
-  lyn_gui_init();
-  if (g_dump) {
-    int id = alloc_slot(W_PROGRESS, NULL);
-    dumpf("progress id=%d", id);
-    return id;
-  }
-  GtkWidget *p = parent_box(parent);
-  if (!p) return 0;
-  GtkWidget *pb = gtk_progress_bar_new();
-  gtk_widget_set_hexpand(pb, TRUE);
-  gtk_box_append(GTK_BOX(p), pb);
-  return alloc_slot(W_PROGRESS, pb);
-}
-
-void lyn_gui_progress_set(int id, double frac) {
-  Slot *s = slot(id);
-  if (!s || s->kind != W_PROGRESS) return;
-  if (frac < 0) frac = 0;
-  if (frac > 1) frac = 1;
-  dumpf("progress_set id=%d %f", id, frac);
-  if (!g_dump && s->w) gtk_progress_bar_set_fraction(GTK_PROGRESS_BAR(s->w), frac);
-}
-
-int lyn_gui_status(int parent, const char *text) {
-  lyn_gui_init();
-  if (g_dump) {
-    int id = alloc_slot(W_STATUS, NULL);
-    dumpf("status id=%d %s", id, text ? text : "");
-    return id;
-  }
-  GtkWidget *p = parent_box(parent);
-  if (!p) return 0;
-  GtkWidget *lab = gtk_label_new(text ? text : "Ready");
-  gtk_widget_set_halign(lab, GTK_ALIGN_START);
-  gtk_widget_add_css_class(lab, "statusbar");
-  gtk_box_append(GTK_BOX(p), lab);
-  return alloc_slot(W_STATUS, lab);
-}
-
-int lyn_gui_alert(const char *title, const char *msg) {
-  lyn_gui_init();
-  dumpf("alert %s %s", title ? title : "", msg ? msg : "");
-  if (g_dump) return 1;
-  GtkAlertDialog *d = gtk_alert_dialog_new("%s", msg ? msg : "");
-  gtk_alert_dialog_set_modal(d, TRUE);
-  if (title) gtk_alert_dialog_set_detail(d, title);
-  /* Best-effort sync-ish: show and return ok without blocking forever in CI. */
-  gtk_alert_dialog_show(d, NULL);
-  g_object_unref(d);
-  return 1;
-}
-
-char *lyn_gui_file_open(const char *title) {
-  lyn_gui_init();
-  dumpf("file_open %s", title ? title : "");
-  if (g_dump) return strdup("/tmp/lyn_gui_dump_open.sql");
-  (void)title;
-  /* Interactive file dialogs are async in GTK4; Studio apps can deepen later. */
-  return strdup("");
-}
-
-char *lyn_gui_file_save(const char *title) {
-  lyn_gui_init();
-  dumpf("file_save %s", title ? title : "");
-  if (g_dump) return strdup("/tmp/lyn_gui_dump_save.sql");
-  (void)title;
-  return strdup("");
-}
-
-void lyn_gui_set_text(int id, const char *text) {
-  Slot *s = slot(id);
-  if (!s) return;
-  dumpf("set_text id=%d", id);
-  if (g_dump) return;
-  if (s->kind == W_LABEL || s->kind == W_STATUS)
-    gtk_label_set_text(GTK_LABEL(s->w), text ? text : "");
-  else if (s->kind == W_ENTRY)
-    gtk_editable_set_text(GTK_EDITABLE(s->w), text ? text : "");
-  else if (s->kind == W_BUTTON || s->kind == W_TOOL_BTN || s->kind == W_MENU_ITEM)
-    gtk_button_set_label(GTK_BUTTON(s->w), text ? text : "");
-  else if (s->kind == W_TEXT) {
-    GtkTextBuffer *buf = gtk_text_view_get_buffer(GTK_TEXT_VIEW(s->w));
-    gtk_text_buffer_set_text(buf, text ? text : "", -1);
-  }
-}
-
-char *lyn_gui_get_text(int id) {
-  Slot *s = slot(id);
-  if (!s) return strdup("");
-  if (g_dump) return strdup("");
-  if (s->kind == W_ENTRY)
-    return strdup(gtk_editable_get_text(GTK_EDITABLE(s->w)));
-  if (s->kind == W_TEXT) {
-    GtkTextBuffer *buf = gtk_text_view_get_buffer(GTK_TEXT_VIEW(s->w));
-    GtkTextIter a, b;
-    gtk_text_buffer_get_bounds(buf, &a, &b);
-    return gtk_text_buffer_get_text(buf, &a, &b, FALSE);
-  }
-  if (s->kind == W_LABEL || s->kind == W_STATUS)
-    return strdup(gtk_label_get_text(GTK_LABEL(s->w)));
-  return strdup("");
-}
-
-int lyn_gui_get_active(int id) {
-  Slot *s = slot(id);
-  if (!s || g_dump) return 0;
-  if (s->kind == W_CHECK)
-    return gtk_check_button_get_active(GTK_CHECK_BUTTON(s->w)) ? 1 : 0;
-  if (s->kind == W_COMBO)
-    return (int)gtk_drop_down_get_selected(GTK_DROP_DOWN(s->w));
+static int is_query(const char *op) {
+  for (int i = 0; K_QUERY[i]; i++)
+    if (streq(K_QUERY[i], op)) return 1;
   return 0;
 }
 
-void lyn_gui_set_active(int id, int active) {
-  Slot *s = slot(id);
-  if (!s) return;
-  dumpf("set_active id=%d %d", id, active);
-  if (g_dump) return;
-  if (s->kind == W_CHECK)
-    gtk_check_button_set_active(GTK_CHECK_BUTTON(s->w), active ? TRUE : FALSE);
-  else if (s->kind == W_COMBO)
-    gtk_drop_down_set_selected(GTK_DROP_DOWN(s->w), (guint)active);
-}
+static char *cell_int(int v) { return g_strdup_printf("%d", v); }
 
-void lyn_gui_table_clear(int id) {
-  Slot *s = slot(id);
-  if (!s || s->kind != W_TABLE) return;
-  dumpf("table_clear id=%d", id);
-  if (!g_dump && s->store) gtk_list_store_clear(s->store);
-}
-
-void lyn_gui_table_add_row(int id, const char *cells_csv) {
-  Slot *s = slot(id);
-  if (!s || s->kind != W_TABLE) return;
-  dumpf("table_add_row id=%d %s", id, cells_csv ? cells_csv : "");
-  if (g_dump || !s->store) return;
-  char *copy = cells_csv ? strdup(cells_csv) : strdup("");
-  GtkTreeIter iter;
-  gtk_list_store_append(s->store, &iter);
-  int col = 0;
-  for (char *tok = strtok(copy, ","); tok && col < s->ncols;
-       tok = strtok(NULL, ","), col++) {
-    gtk_list_store_set(s->store, &iter, col, tok, -1);
+static char *op_get(Slot *s, const char *k) {
+  if (!s) return g_strdup("");
+  if (streq(k, "mx")) return cell_int(s->mx);
+  if (streq(k, "my")) return cell_int(s->my);
+  if (streq(k, "down")) return cell_int(s->down);
+  if (streq(k, "btn")) return cell_int(s->btn);
+  if (streq(k, "mods")) return cell_int(s->mods);
+  if (streq(k, "w")) return cell_int(s->cw);
+  if (streq(k, "h")) return cell_int(s->ch);
+  if (streq(k, "scale")) return cell_int(s->scale);
+  if (streq(k, "hover")) return g_strdup(s->hover);
+  if (streq(k, "pressed")) return g_strdup(s->pressed);
+  if (streq(k, "focus")) return g_strdup(s->focus);
+  if (streq(k, "max")) return cell_int(s->maximized);
+  if (streq(k, "dropped")) return cell_int(s->dropped);
+  if (streq(k, "truncated")) return cell_int(s->truncated);
+  if (streq(k, "cmds")) return cell_int(s->ncmds);
+  if (streq(k, "regions")) return cell_int(s->nregs);
+  if (g_str_has_prefix(k, "scroll.")) {
+    ScrollSt *st = scr_find(k + 7, 0);
+    return cell_int(st ? (int)st->off : 0);
   }
-  free(copy);
+  if (g_str_has_prefix(k, "scrollmax.")) {
+    ScrollSt *st = scr_find(k + 10, 0);
+    return cell_int(st ? (int)scr_max(st) : 0);
+  }
+  if (g_str_has_prefix(k, "caret.")) {
+    Edit *e = edit_find(k + 6, 0);
+    return cell_int(e ? e->caret : 0);
+  }
+  if (g_str_has_prefix(k, "sel.")) {
+    Edit *e = edit_find(k + 4, 0);
+    int a = 0, b = 0;
+    if (e) sel_range(e, &a, &b);
+    return cell_int(b - a);
+  }
+  if (g_str_has_prefix(k, "len.")) {
+    Edit *e = edit_find(k + 4, 0);
+    return cell_int(e ? (int)e->t->len : 0);
+  }
+  return g_strdup("");
 }
 
-int lyn_gui_style(const char *css) {
-  lyn_gui_init();
-  dumpf("style bytes=%zu", css ? strlen(css) : 0);
-  if (g_dump) return 1;
-  if (!g_css) return 0;
-  gtk_css_provider_load_from_string(g_css, css ? css : "");
-  return 1;
-}
-
-void lyn_gui_add_class(int id, const char *klass) {
-  Slot *s = slot(id);
-  if (!s || !klass) return;
-  dumpf("add_class id=%d %s", id, klass);
-  if (g_dump || !s->w) return;
-  gtk_widget_add_css_class(s->w, klass);
-}
-
-void lyn_gui_remove_class(int id, const char *klass) {
-  Slot *s = slot(id);
-  if (!s || !klass) return;
-  dumpf("remove_class id=%d %s", id, klass);
-  if (g_dump || !s->w) return;
-  gtk_widget_remove_css_class(s->w, klass);
-}
-
-int lyn_gui_run(void) {
-  lyn_gui_init();
-  dumpf("run");
-  if (g_dump) return 0;
-  while (!g_quit) g_main_context_iteration(NULL, TRUE);
+static int fail(char **reply, const char *msg) {
+  *reply = g_strdup(msg);
   return 0;
 }
 
-int lyn_gui_poll(LynGuiEvent *out, int max, int *n_out) {
+int lyn_gui_exec(const char *json, const char *raw, size_t rawlen, char **reply, int *query) {
+  *reply = NULL;
+  if (query) *query = 0;
   lyn_gui_init();
-  if (!g_dump) {
-    while (g_main_context_pending(NULL))
-      g_main_context_iteration(NULL, FALSE);
-  } else {
-    dumpf("poll");
+  J j;
+  if (!j_parse(&j, json)) {
+    j_free(&j);
+    if (query) *query = 1;
+    return fail(reply, "bad json");
   }
-  int n = 0;
-  if (out && max > 0) {
-    while (g_ev_head != g_ev_tail && n < max) {
-      out[n++] = g_evq[g_ev_head];
-      g_ev_head = (g_ev_head + 1) % LYN_GUI_EVQ;
+  j.raw = raw;
+  j.rawlen = rawlen;
+  const char *op = J_str(&j, "op");
+  int q = is_query(op);
+  if (query) *query = q;
+  int ok = 1;
+  int id = J_int(&j, "id", 0);
+  Slot *cv = canvas_slot(id);
+
+#define NEED_CV()                                                                  \
+  if (!cv) { ok = fail(reply, "no canvas"); goto done; }
+
+  if (streq(op, "version")) {
+    *reply = g_strdup("gui-5.0.0-own");
+  } else if (streq(op, "ping")) {
+    *reply = g_strdup("pong");
+  } else if (streq(op, "shutdown")) {
+    g_shutdown = 1;
+  } else if (streq(op, "theme")) {
+    if (J_has(&j, "sans")) cpy(g_sans, sizeof g_sans, J_str(&j, "sans"));
+    if (J_has(&j, "mono")) cpy(g_mono, sizeof g_mono, J_str(&j, "mono"));
+    redraw_all();
+  } else if (streq(op, "window_open")) {
+    if (g_next >= MAX_SLOTS - 2) { ok = fail(reply, "slots full"); goto done; }
+    int w = J_int(&j, "w", 1280), h = J_int(&j, "h", 800);
+    int wid = g_next++;
+    Slot *s = &g_slots[wid];
+    memset(s, 0, sizeof *s);
+    s->kind = 1;
+    s->decorated = 1;
+    s->scale = 1;
+    s->cw = w; s->ch = h;
+    cpy(s->cursor, sizeof s->cursor, "default");
+#ifndef LYN_GUI_NO_GTK
+    if (!g_dump) {
+      GtkWidget *win = gtk_window_new();
+      gtk_window_set_title(GTK_WINDOW(win), J_has(&j, "title") ? J_str(&j, "title") : "Lyn");
+      gtk_window_set_default_size(GTK_WINDOW(win), w, h);
+      GtkWidget *area = gtk_drawing_area_new();
+      gtk_widget_set_hexpand(area, TRUE);
+      gtk_widget_set_vexpand(area, TRUE);
+      gtk_widget_set_focusable(area, TRUE);
+      gtk_window_set_child(GTK_WINDOW(win), area);
+      g_signal_connect(win, "destroy", G_CALLBACK(cb_destroy), (gpointer)(intptr_t)wid);
+      s->w = win;
+      s->area = area;
+      gtk_widget_set_visible(win, TRUE);
+      for (int i = 0; i < 60; i++) {
+        lyn_gui_pump();
+        if (gtk_widget_get_width(area) > 1) break;
+        g_usleep(2000);
+      }
+    }
+#endif
+    *reply = cell_int(wid);
+  } else if (streq(op, "window_title")) {
+    Slot *w = window_slot(id);
+    if (!w) { ok = fail(reply, "no window"); goto done; }
+#ifndef LYN_GUI_NO_GTK
+    if (!g_dump && w->w) gtk_window_set_title(GTK_WINDOW(w->w), J_str(&j, "title"));
+#endif
+  } else if (streq(op, "window_decorated")) {
+    Slot *w = window_slot(id);
+    if (!w) { ok = fail(reply, "no window"); goto done; }
+    w->decorated = J_int(&j, "decorated", 1);
+    if (w->canvas) { Slot *c = slot(w->canvas); if (c) c->decorated = w->decorated; }
+#ifndef LYN_GUI_NO_GTK
+    if (!g_dump && w->w) gtk_window_set_decorated(GTK_WINDOW(w->w), w->decorated ? TRUE : FALSE);
+#endif
+  } else if (streq(op, "window_min_size")) {
+    Slot *w = window_slot(id);
+    if (!w) { ok = fail(reply, "no window"); goto done; }
+    w->min_w = J_int(&j, "w", 0); w->min_h = J_int(&j, "h", 0);
+#ifndef LYN_GUI_NO_GTK
+    if (!g_dump && w->area) gtk_widget_set_size_request(GTK_WIDGET(w->area), w->min_w, w->min_h);
+#endif
+  } else if (streq(op, "window_minimize") || streq(op, "window_maximize") ||
+             streq(op, "window_fullscreen") || streq(op, "window_close")) {
+    Slot *w = window_slot(id);
+    if (!w) { ok = fail(reply, "no window"); goto done; }
+    Slot *c = w->canvas ? slot(w->canvas) : NULL;
+    if (!c) { ok = fail(reply, "no canvas"); goto done; }
+    if (streq(op, "window_minimize")) win_action(c, "min");
+    else if (streq(op, "window_close")) win_action(c, "close");
+    else if (streq(op, "window_maximize")) {
+      int want = J_has(&j, "on") ? J_int(&j, "on", 1) : !w->maximized;
+      if (want != w->maximized) win_action(c, "max");
+    } else {
+      int want = J_has(&j, "on") ? J_int(&j, "on", 1) : !w->fullscreen;
+      if (want != w->fullscreen) win_action(c, "fs");
+    }
+  } else if (streq(op, "canvas")) {
+    int pw = J_int(&j, "parent", 0);
+    Slot *w = pw ? window_slot(pw) : last_window();
+    if (!w) { ok = fail(reply, "no window"); goto done; }
+    if (w->canvas) { *reply = cell_int(w->canvas); goto done; }
+    int cid = g_next++;
+    Slot *c = &g_slots[cid];
+    memset(c, 0, sizeof *c);
+    c->kind = 2;
+    c->win = (int)(w - g_slots);
+    c->decorated = w->decorated;
+    c->scale = 1;
+    c->cw = w->cw; c->ch = w->ch;
+    cpy(c->cursor, sizeof c->cursor, "default");
+    w->canvas = cid;
+    c->w = w->w;
+    c->area = w->area;
+#ifndef LYN_GUI_NO_GTK
+    if (!g_dump && c->area) {
+      GtkWidget *area = GTK_WIDGET(c->area);
+      gpointer key = (gpointer)(intptr_t)cid;
+      gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(area), canvas_draw_cb, key, NULL);
+      GtkEventController *mo = gtk_event_controller_motion_new();
+      g_signal_connect(mo, "motion", G_CALLBACK(cb_motion), key);
+      g_signal_connect(mo, "leave", G_CALLBACK(cb_leave), key);
+      gtk_widget_add_controller(area, mo);
+      GtkGesture *click = gtk_gesture_click_new();
+      gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(click), 0);
+      g_signal_connect(click, "pressed", G_CALLBACK(cb_pressed), key);
+      g_signal_connect(click, "released", G_CALLBACK(cb_released), key);
+      gtk_widget_add_controller(area, GTK_EVENT_CONTROLLER(click));
+      GtkEventController *sc = gtk_event_controller_scroll_new(GTK_EVENT_CONTROLLER_SCROLL_BOTH_AXES);
+      g_signal_connect(sc, "scroll", G_CALLBACK(cb_scroll), key);
+      gtk_widget_add_controller(area, sc);
+      GtkIMContext *im = gtk_im_multicontext_new();
+      gtk_im_context_set_client_widget(im, area);
+      g_signal_connect(im, "commit", G_CALLBACK(cb_im_commit), key);
+      g_signal_connect(im, "preedit-changed", G_CALLBACK(cb_im_pre), key);
+      c->im = im;
+      GtkEventController *kc = gtk_event_controller_key_new();
+      gtk_event_controller_key_set_im_context(GTK_EVENT_CONTROLLER_KEY(kc), im);
+      g_signal_connect(kc, "key-pressed", G_CALLBACK(cb_key), key);
+      gtk_widget_add_controller(area, kc);
+      gtk_widget_grab_focus(area);
+      for (int i = 0; i < 20; i++) lyn_gui_pump();
+      int ww = gtk_widget_get_width(area), hh = gtk_widget_get_height(area);
+      if (ww > 1) c->cw = ww;
+      if (hh > 1) c->ch = hh;
+      c->scale = gtk_widget_get_scale_factor(area);
+    }
+#endif
+    *reply = cell_int(cid);
+  } else if (streq(op, "canvas_reset")) {
+    NEED_CV();
+    cmds_clear(cv);
+    cv->nregs = 0;
+  } else if (streq(op, "canvas_present")) {
+    NEED_CV();
+    if (cv->dropped) push_tok("overflow:%d", cv->dropped);
+    if (cv->truncated) push_tok("truncated:%d", cv->truncated);
+    plat_redraw(cv);
+  } else if (streq(op, "canvas_size")) {
+    NEED_CV();
+    lyn_gui_pump();
+    *reply = g_strdup_printf("%d,%d,%d", cv->cw, cv->ch, cv->scale);
+  } else if (streq(op, "snapshot")) {
+    NEED_CV();
+    if (!snapshot_png(cv, J_str(&j, "path"))) { ok = fail(reply, "snapshot failed"); goto done; }
+    *reply = g_strdup("ok");
+  } else if (streq(op, "get")) {
+    int cid = id;
+    if (!cid) { Slot *w = last_window(); cid = w ? w->canvas : 0; }
+    lyn_gui_pump();
+    *reply = op_get(canvas_slot(cid), J_str(&j, "k"));
+  } else if (streq(op, "next_event")) {
+    lyn_gui_pump();
+    if (g_eh == g_et) *reply = g_strdup("none");
+    else {
+      *reply = g_strdup(g_evq[g_eh]);
+      g_eh = (g_eh + 1) % EVQ;
+    }
+  } else if (streq(op, "text_measure")) {
+    int size = J_int(&j, "size", 13);
+    PangoLayout *l = mk_layout(NULL, J_text(&j), size, J_int(&j, "mono", 0), J_int(&j, "weight", 400));
+    int w, h;
+    pango_layout_get_pixel_size(l, &w, &h);
+    g_object_unref(l);
+    *reply = cell_int(streq(J_str(&j, "k"), "h") ? h : w);
+  } else if (streq(op, "region")) {
+    NEED_CV();
+    Region *r = reg_add(cv);
+    if (!r) { ok = fail(reply, "oom"); goto done; }
+    cpy(r->name, sizeof r->name, J_str(&j, "name"));
+    r->x = J_int(&j, "x", 0); r->y = J_int(&j, "y", 0);
+    r->w = J_int(&j, "w", 0); r->h = J_int(&j, "h", 0);
+    const char *k = J_str(&j, "kind");
+    r->kind = streq(k, "button") ? R_BUTTON : streq(k, "drag") ? R_DRAG : streq(k, "edit") ? R_EDIT
+              : streq(k, "none") ? R_NONE : R_AREA;
+    r->focusable = J_has(&j, "tab") ? J_int(&j, "tab", 0) : (r->kind == R_BUTTON || r->kind == R_EDIT);
+    cpy(r->cursor, sizeof r->cursor, J_str(&j, "cursor"));
+    cpy(r->act, sizeof r->act, J_str(&j, "act"));
+    cpy(r->in_, sizeof r->in_, J_str(&j, "in"));
+    if (r->kind == R_EDIT) edit_find(r->name, 1);
+  } else if (streq(op, "scroll_begin")) {
+    NEED_CV();
+    const char *name = J_str(&j, "name");
+    ScrollSt *st = scr_find(name, 1);
+    if (!st) { ok = fail(reply, "scroll full"); goto done; }
+    st->x = J_int(&j, "x", 0); st->y = J_int(&j, "y", 0);
+    st->w = J_int(&j, "w", 0); st->h = J_int(&j, "h", 0);
+    st->content = J_int(&j, "content", st->h);
+    st->bar = parse_col(J_has(&j, "bar") ? J_str(&j, "bar") : "#ffffff30", (Col){1, 1, 1, 0.19});
+    st->barh = parse_col(J_has(&j, "barh") ? J_str(&j, "barh") : "#ffffff66", (Col){1, 1, 1, 0.4});
+    scr_clamp(st);
+    Region *r = reg_add(cv);
+    if (r) {
+      cpy(r->name, sizeof r->name, name);
+      r->x = st->x; r->y = st->y; r->w = st->w; r->h = st->h;
+      r->kind = R_SCROLL;
+    }
+    Cmd *c = push_cmd(cv);
+    if (!c) { ok = fail(reply, "draw cap"); goto done; }
+    c->kind = D_SCROLL_BEGIN;
+    c->x = st->x; c->y = st->y; c->w = st->w; c->h = st->h;
+    cpy(c->name, sizeof c->name, name);
+  } else if (streq(op, "scroll_end")) {
+    NEED_CV();
+    Cmd *c = push_cmd(cv);
+    if (!c) { ok = fail(reply, "draw cap"); goto done; }
+    c->kind = D_SCROLL_END;
+    cpy(c->name, sizeof c->name, J_str(&j, "name"));
+  } else if (streq(op, "scroll_set")) {
+    ScrollSt *st = scr_find(J_str(&j, "name"), 0);
+    if (st) { st->off = J_int(&j, "off", 0); scr_clamp(st); }
+    redraw_all();
+  } else if (streq(op, "focus")) {
+    NEED_CV();
+    set_focus(cv, J_str(&j, "name"));
+  } else if (streq(op, "edit_cfg")) {
+    Edit *e = edit_find(J_str(&j, "name"), 1);
+    if (!e) { ok = fail(reply, "edits full"); goto done; }
+    e->multiline = J_int(&j, "multiline", e->multiline);
+    e->readonly = J_int(&j, "readonly", e->readonly);
+  } else if (streq(op, "edit_set")) {
+    Edit *e = edit_find(J_str(&j, "name"), 1);
+    if (!e) { ok = fail(reply, "edits full"); goto done; }
+    char *t = g_utf8_make_valid(J_text(&j), -1);
+    g_string_assign(e->t, t);
+    g_free(t);
+    e->caret = (int)e->t->len;
+    e->anchor = -1;
+    e->last_op = 0;
+    e->reveal = 1;
+    redraw_all();
+  } else if (streq(op, "edit_get")) {
+    Edit *e = edit_find(J_str(&j, "name"), 0);
+    *reply = g_strdup(e ? e->t->str : "");
+  } else if (streq(op, "edit_select_all")) {
+    Edit *e = edit_find(J_str(&j, "name"), 0);
+    if (e) edit_select_all(e);
+  } else if (streq(op, "clipboard_get")) {
+    *reply = clip_get_text();
+  } else if (streq(op, "clipboard_set")) {
+    clip_set_text(J_text(&j));
+  } else if (streq(op, "alert")) {
+    *reply = cell_int(do_alert(J_str(&j, "title"), J_text(&j), J_int(&j, "confirm", 0)));
+  } else if (streq(op, "file_open")) {
+    *reply = do_file(J_str(&j, "title"), 0);
+  } else if (streq(op, "file_save")) {
+    *reply = do_file(J_str(&j, "title"), 1);
+  } else if (streq(op, "sim")) {
+    Slot *s = cv;
+    if (!s) { Slot *w = last_window(); s = w ? canvas_slot(w->canvas) : NULL; }
+    if (!s) { ok = fail(reply, "no canvas"); goto done; }
+    const char *kind = J_str(&j, "kind");
+    int x = J_int(&j, "x", s->mx), y = J_int(&j, "y", s->my), mods = J_int(&j, "mods", 0);
+    if (streq(kind, "move")) ev_motion(s, x, y, mods);
+    else if (streq(kind, "down")) { ev_motion(s, x, y, mods); ev_button(s, x, y, J_int(&j, "btn", 1), mods, 1, J_int(&j, "n", 1)); }
+    else if (streq(kind, "up")) ev_button(s, x, y, J_int(&j, "btn", 1), mods, 0, 1);
+    else if (streq(kind, "click")) {
+      ev_motion(s, x, y, mods);
+      ev_button(s, x, y, J_int(&j, "btn", 1), mods, 1, J_int(&j, "n", 1));
+      ev_button(s, x, y, J_int(&j, "btn", 1), mods, 0, 1);
+    } else if (streq(kind, "scroll")) ev_scroll(s, x, y, 0, J_int(&j, "dy", 0));
+    else if (streq(kind, "key")) ev_key(s, J_str(&j, "key"), mods, J_str(&j, "ch"));
+    else if (streq(kind, "text")) ev_text(s, J_text(&j));
+    else if (streq(kind, "resize")) { s->cw = J_int(&j, "w", s->cw); s->ch = J_int(&j, "h", s->ch); push_tok("resize"); }
+    else { ok = fail(reply, "bad sim kind"); goto done; }
+    *reply = g_strdup("ok");
+  } else if (g_str_has_prefix(op, "draw_")) {
+    NEED_CV();
+    Cmd *c = push_cmd(cv);
+    if (!c) {
+      ok = fail(reply, "draw cap");
+      goto done;
+    }
+    c->x = J_int(&j, "x", 0); c->y = J_int(&j, "y", 0);
+    c->w = J_int(&j, "w", 0); c->h = J_int(&j, "h", 0);
+    if (streq(op, "draw_fill")) {
+      c->kind = D_FILL;
+      variants(c, &j, (Col){0.07, 0.07, 0.08, 1});
+    } else if (streq(op, "draw_rect")) {
+      c->kind = D_RECT;
+      c->filled = J_int(&j, "filled", 1);
+      c->width = J_int(&j, "width", 1);
+      variants(c, &j, DEF_TEXT);
+    } else if (streq(op, "draw_round")) {
+      c->kind = D_ROUND;
+      c->r = J_int(&j, "r", 6);
+      c->filled = J_int(&j, "filled", 1);
+      c->width = J_int(&j, "width", 1);
+      variants(c, &j, DEF_TEXT);
+    } else if (streq(op, "draw_circle")) {
+      c->kind = D_CIRCLE;
+      c->r = J_int(&j, "r", 8);
+      c->filled = J_int(&j, "filled", 1);
+      c->width = J_int(&j, "width", 1);
+      variants(c, &j, DEF_TEXT);
+    } else if (streq(op, "draw_line")) {
+      c->kind = D_LINE;
+      c->x2 = J_int(&j, "x2", 0); c->y2 = J_int(&j, "y2", 0);
+      c->width = J_int(&j, "width", 1);
+      variants(c, &j, DEF_TEXT);
+    } else if (streq(op, "draw_grad")) {
+      c->kind = D_GRAD;
+      c->vertical = J_int(&j, "vertical", 1);
+      c->c[0] = parse_col(J_str(&j, "c0"), (Col){0.1, 0.1, 0.12, 1});
+      c->c[1] = parse_col(J_str(&j, "c1"), (Col){0.07, 0.07, 0.08, 1});
+    } else if (streq(op, "draw_shadow")) {
+      c->kind = D_SHADOW;
+      c->r = J_int(&j, "r", 8);
+      c->blur = J_int(&j, "blur", 10);
+      c->c[0] = parse_col(J_str(&j, "color"), (Col){0, 0, 0, 0.4});
+    } else if (streq(op, "draw_text")) {
+      c->kind = D_TEXT;
+      c->size = J_int(&j, "size", 13);
+      c->mono = J_int(&j, "mono", 0);
+      c->weight = J_int(&j, "weight", 400);
+      c->align = J_int(&j, "align", 0);
+      variants(c, &j, DEF_TEXT);
+      const char *t = J_text(&j);
+      size_t n = strlen(t);
+      if (n > MAX_TEXT) {
+        n = MAX_TEXT;
+        cv->truncated++;
+        while (n > 0 && (t[n] & 0xC0) == 0x80) n--;
+      }
+      char *valid = g_utf8_make_valid(t, (gssize)n);
+      c->text = valid;
+    } else if (streq(op, "draw_image")) {
+      c->kind = D_IMAGE;
+      c->text = g_strdup(J_str(&j, "path"));
+    } else if (streq(op, "draw_clip")) {
+      c->kind = D_CLIP;
+    } else if (streq(op, "draw_unclip")) {
+      c->kind = D_UNCLIP;
+    } else if (streq(op, "draw_edit")) {
+      c->kind = D_EDIT;
+      c->size = J_int(&j, "size", 13);
+      c->mono = J_int(&j, "mono", 0);
+      c->weight = J_int(&j, "weight", 400);
+      cpy(c->name, sizeof c->name, J_str(&j, "name"));
+      c->c[0] = parse_col(J_str(&j, "color"), DEF_TEXT);
+      c->c[1] = parse_col(J_str(&j, "sel"), (Col){0.3, 0.45, 0.8, 0.45});
+      c->c[2] = parse_col(J_str(&j, "caret"), DEF_TEXT);
+      c->c[3] = parse_col(J_str(&j, "phc"), (Col){0.55, 0.55, 0.6, 1});
+      c->text = g_strdup(J_text(&j));
+      edit_find(c->name, 1);
+    } else {
+      cv->ncmds--;
+      ok = fail(reply, "unknown draw op");
     }
   } else {
-    g_ev_head = g_ev_tail; /* drain */
+    ok = fail(reply, "unknown op");
   }
-  if (n_out) *n_out = n;
-  if (g_dump) return 0;
-  return g_quit ? 0 : 1;
+done:
+  j_free(&j);
+  if (!ok && !*reply) *reply = g_strdup("error");
+  return ok;
+#undef NEED_CV
+}
+
+/* -------------------------------------------------------------- script */
+
+int lyn_gui_run_script(const char *buf, size_t len, LynGuiSink sink, void *ud) {
+  size_t i = 0;
+  int idx = 0;
+  g_shutdown = 0;
+  while (i < len) {
+    while (i < len && (buf[i] == '\n' || buf[i] == '\r' || buf[i] == ' ')) i++;
+    if (i >= len) break;
+    const char *raw = NULL;
+    size_t rawlen = 0;
+    if (buf[i] == '@') {
+      size_t j = i + 1, n = 0;
+      while (j < len && buf[j] >= '0' && buf[j] <= '9') n = n * 10 + (size_t)(buf[j++] - '0');
+      while (j < len && buf[j] == ' ') j++;
+      size_t e = j;
+      while (e < len && buf[e] != '\n') e++;
+      char *line = g_strndup(buf + j, e - j);
+      size_t rs = e < len ? e + 1 : e;
+      if (rs + n > len) n = len - rs;
+      char *rawbuf = g_strndup(buf + rs, n);
+      char *reply = NULL;
+      int q = 0;
+      int ok = lyn_gui_exec(line, rawbuf, n, &reply, &q);
+      if (sink) sink(ud, idx, q, ok, reply);
+      g_free(reply);
+      g_free(line);
+      g_free(rawbuf);
+      i = rs + n;
+      idx++;
+    } else {
+      size_t e = i;
+      while (e < len && buf[e] != '\n') e++;
+      char *line = g_strndup(buf + i, e - i);
+      char *reply = NULL;
+      int q = 0;
+      int ok = lyn_gui_exec(line, raw, rawlen, &reply, &q);
+      if (sink) sink(ud, idx, q, ok, reply);
+      g_free(reply);
+      g_free(line);
+      i = e < len ? e + 1 : e;
+      idx++;
+    }
+    if (g_shutdown) return 0;
+  }
+  return 1;
 }

@@ -1,71 +1,38 @@
-/* lyn-gui — desktop host primitives (Linux GTK4). Product API: std/gui.lyn */
+/* lyn-gui — own-drawn desktop host. GTK4 is only the Linux window/input shell;
+ * cairo + pango paint every pixel. Product API: std/gui.lyn + std/ui.lyn.
+ *
+ * Wire: one op per line (flat JSON object). Free text that must not be escaped is
+ * framed raw:   @<nbytes> {"op":"draw_text",...}\n<nbytes raw bytes>\n
+ * The raw bytes become the op's "text" field verbatim (quotes/newlines/unicode safe).
+ */
 #ifndef LYN_GUI_H
 #define LYN_GUI_H
+
+#include <stddef.h>
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-typedef struct {
-  char type[32];   /* clicked | changed | selected | activated | quit */
-  int id;
-  char detail[256];
-} LynGuiEvent;
-
 int lyn_gui_init(void);
 void lyn_gui_shutdown(void);
+int lyn_gui_is_dump(void); /* headless: no window, same logic, PNG snapshot works */
 
-int lyn_gui_window_open(const char *title, int w, int h);
-void lyn_gui_window_close(int id);
-void lyn_gui_window_title(int id, const char *title);
+/* Execute one op. Returns 1 ok / 0 error. *reply = malloc'd cell for query ops
+ * (or the error text when ok==0), else NULL. *is_query tells the caller whether
+ * the op yields a result cell. */
+int lyn_gui_exec(const char *json, const char *raw, size_t rawlen, char **reply,
+                 int *is_query);
 
-/* Layout: parent 0 = window body. Returns widget id. */
-int lyn_gui_box(int parent, int vertical /*1=vbox*/);
-int lyn_gui_label(int parent, const char *text);
-int lyn_gui_button(int parent, const char *text);
-int lyn_gui_entry(int parent, const char *placeholder);
-int lyn_gui_text(int parent /* multiline */);
-int lyn_gui_table(int parent, const char *columns_csv);
+/* Sink for scripts: called once per op. */
+typedef void (*LynGuiSink)(void *ud, int op_index, int is_query, int ok,
+                           const char *reply);
 
-/* Studio chrome */
-int lyn_gui_menubar(int parent);
-int lyn_gui_menu(int menubar, const char *label);
-int lyn_gui_menu_item(int menu, const char *label);
-int lyn_gui_toolbar(int parent);
-int lyn_gui_tool_button(int toolbar, const char *label);
-int lyn_gui_notebook(int parent);
-int lyn_gui_tab(int notebook, const char *title); /* returns page box id */
-int lyn_gui_paned(int parent, int horizontal /*1=h*/);
-int lyn_gui_paned_box(int paned, int which /*0=start 1=end*/);
-int lyn_gui_tree(int parent, const char *columns_csv);
-int lyn_gui_tree_add(int tree, int parent_row /*-1=root*/, const char *cells_csv);
-int lyn_gui_check(int parent, const char *label, int checked);
-int lyn_gui_combo(int parent, const char *items_csv);
-int lyn_gui_progress(int parent);
-void lyn_gui_progress_set(int id, double frac /*0..1*/);
-int lyn_gui_status(int parent, const char *text);
+/* Run a request buffer (framed ops). Returns 0 when `shutdown` was requested. */
+int lyn_gui_run_script(const char *buf, size_t len, LynGuiSink sink, void *ud);
 
-/* Dialogs — dump returns canned ok/path; interactive uses GTK dialogs. */
-int lyn_gui_alert(const char *title, const char *msg); /* 1=ok */
-char *lyn_gui_file_open(const char *title); /* malloc'd path; "" if cancel */
-char *lyn_gui_file_save(const char *title);
-
-void lyn_gui_set_text(int id, const char *text);
-char *lyn_gui_get_text(int id); /* malloc'd; caller free */
-int lyn_gui_get_active(int id); /* check/combo index or 0/1 */
-void lyn_gui_set_active(int id, int active);
-void lyn_gui_table_clear(int id);
-void lyn_gui_table_add_row(int id, const char *cells_csv);
-
-int lyn_gui_style(const char *css);
-void lyn_gui_add_class(int id, const char *klass);
-void lyn_gui_remove_class(int id, const char *klass);
-
-int lyn_gui_run(void);
-/* Process GTK + drain up to max events into out. Returns live (1) or quit (0). */
-int lyn_gui_poll(LynGuiEvent *out, int max, int *n_out);
-
-int lyn_gui_is_dump(void);
+/* Pump the native event loop without blocking. */
+void lyn_gui_pump(void);
 
 #ifdef __cplusplus
 }
