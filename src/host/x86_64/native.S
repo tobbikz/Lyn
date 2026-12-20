@@ -156,7 +156,17 @@ native_try:
 	movl	$0, aot_quiet(%rip)
 	movq	%r15, %rdi
 	call	system@PLT
-	xorl	%eax, %eax
+	/* propagate the child's status: exit code, or 128+signal (crash must not look like success) */
+	movl	%eax, %ecx
+	movl	%ecx, %edx
+	andl	$0x7f, %edx
+	jnz	.Lnat_sig
+	movl	%ecx, %eax
+	shrl	$8, %eax
+	andl	$0xff, %eax
+	jmp	.Lnret
+.Lnat_sig:
+	leal	128(%rdx), %eax
 	jmp	.Lnret
 .Lnat_eval:
 	# surface gap → eval (honest notice; #40 — no silent bridge)
