@@ -1,0 +1,398 @@
+m/font
+
+/// TrueType files read by Lyn: outlines to antialiased glyphs, cached for px_text.
+///   f := font.open("/path/font.ttf")        0 when it is not a usable TrueType file
+///   k := font.fallback(f, other)            characters missing in f come from other
+///   z := font.size(f, 14)                   a cache for one pixel size
+///   w := font.draw(surface, z, x, base, "text", 4294967295)      returns the width in px
+/// Not read yet: PostScript outlines (.otf), hinting, ligatures, emoji colours.
+
+/// file block: 0 data  8 units per em  16 long loca  24 loca  32 glyf  40 hmtx  48 metrics
+///   56 cmap  64 cmap format  72 ascent  80 descent  88 glyph count  96 fallback  104 points
+/// size block (the header px_text leaves free): 0 file  8 pixels  16 ascent px  24 line px
+
+f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
+f/g(h:I,o:I)>I/io{^ffi_get(h,o,8)}
+f/p(h:I,o:I,v:I)>I/io{^ffi_put(h,o,8,v)}
+f/u2(d:I,o:I)>I/io{^mem_be(d,o,2)}
+f/u4(d:I,o:I)>I/io{^mem_be(d,o,4)}
+f/s2(d:I,o:I)>I/io{
+  v:=mem_be(d,o,2)
+  ?v>=32768{^v-65536}
+  ^v
+}
+f/floor(x:F)>I{
+  i:=to_int(x)
+  ?to_float(i)>x{^i-1}
+  ^i
+}
+
+f/table(d:I,tag:I)>I/io{
+  n:=u2(d,4)
+  i:=0
+  @i<n{
+    ?u4(d,12+i*16)==tag{^u4(d,20+i*16)}
+    i=i+1
+  }
+  ^0
+}
+
+/// the Unicode table: format 12 when there is one, else format 4
+f/pick_cmap(f:I,d:I,t:I)>I/io{
+  n:=u2(d,t+2)
+  i:=0
+  best:=0
+  o:=0
+  fm:=0
+  r:=0
+  @i<n{
+    o=t+u4(d,t+8+i*8)
+    fm=u2(d,o)
+    ?fm==4{?best==0{best=4 r=p(f,56,o)}}
+    ?fm==12{best=12 r=p(f,56,o)}
+    i=i+1
+  }
+  r=p(f,64,best)
+  ^best
+}
+
+.f/open(path:S)>I/io,fs{
+  ?file_exists(path)==false{^0}
+  fh:=c("fopen",[path,"rb"])
+  ?fh==0{^0}
+  r:=c("fseek",[fh,0,2])
+  n:=c("ftell",[fh])
+  r=c("fseek",[fh,0,0])
+  d:=ffi_mem(n+64)
+  r=c("fread",[d,1,n,fh])
+  r=c("fclose",[fh])
+  v:=u4(d,0)
+  /// 0x00010000 or "true"
+  ?v!=65536{?v!=1953658213{r=ffi_free(d) ^0}}
+  head:=table(d,1751474532)
+  loca:=table(d,1819239265)
+  glyf:=table(d,1735162214)
+  cm:=table(d,1668112752)
+  hhea:=table(d,1751672161)
+  hmtx:=table(d,1752003704)
+  maxp:=table(d,1835104368)
+  ?head*loca/1000==0{r=ffi_free(d) ^0}
+  ?glyf==0{r=ffi_free(d) ^0}
+  f:=ffi_mem(128)
+  r=p(f,0,d)
+  r=p(f,8,u2(d,head+18))
+  r=p(f,16,u2(d,head+50))
+  r=p(f,24,loca)
+  r=p(f,32,glyf)
+  r=p(f,40,hmtx)
+  r=p(f,48,u2(d,hhea+34))
+  r=p(f,72,s2(d,hhea+4))
+  r=p(f,80,0-s2(d,hhea+6))
+  r=p(f,88,u2(d,maxp+4))
+  r=p(f,104,ffi_mem(65536))
+  ?pick_cmap(f,d,cm)==0{^0}
+  ^f
+}
+.f/fallback(f:I,other:I)>I/io{^p(f,96,other)}
+
+/// character to glyph number, 0 when the font does not have it
+f/glyph_of(f:I,cp:I)>I/io{
+  d:=g(f,0)
+  t:=g(f,56)
+  lo:=0
+  mid:=0
+  a:=0
+  ?g(f,64)==12{
+    hi:=u4(d,t+12)-1
+    @lo<=hi{
+      mid=(lo+hi)/2
+      a=t+16+mid*12
+      ?cp<u4(d,a){hi=mid-1}:{
+        ?cp>u4(d,a+4){lo=mid+1}:{^u4(d,a+8)+cp-u4(d,a)}
+      }
+    }
+    ^0
+  }
+  ?cp>65535{^0}
+  sx:=u2(d,t+6)
+  n:=sx/2
+  h2:=n-1
+  @lo<h2{
+    mid=(lo+h2)/2
+    ?u2(d,t+14+mid*2)<cp{lo=mid+1}:{h2=mid}
+  }
+  st:=u2(d,t+16+sx+lo*2)
+  ?cp<st{^0}
+  dl:=u2(d,t+16+sx*2+lo*2)
+  ra:=t+16+sx*3+lo*2
+  ro:=u2(d,ra)
+  v:=cp+dl
+  ?ro!=0{
+    v=u2(d,ra+ro+(cp-st)*2)
+    ?v==0{^0}
+    v=v+dl
+  }
+  ^v-(v/65536)*65536
+}
+
+f/glyph_at(f:I,i:I)>I/io{
+  d:=g(f,0)
+  l:=g(f,24)
+  a:=0
+  b:=0
+  ?i>=g(f,88){^0}
+  ?g(f,16)==1{
+    a=u4(d,l+i*4)
+    b=u4(d,l+i*4+4)
+  }:{
+    a=u2(d,l+i*2)*2
+    b=u2(d,l+i*2+2)*2
+  }
+  ?a==b{^0}
+  ^g(f,32)+a
+}
+
+/// points of a simple glyph into the scratch block, 24 bytes each: x F, y F, on I
+f/read_points(f:I,gl:I,n:I,s:F,ox:F,oy:F,base:I)>I/io{
+  d:=g(f,0)
+  k:=s2(d,gl)
+  o:=gl+10+k*2
+  o=o+2+u2(d,o)
+  i:=0
+  r:=0
+  fl:=0
+  rep:=0
+  q:=base
+  @i<n{
+    fl=mem_be(d,o,1)
+    o=o+1
+    rep=1
+    ?(fl/8)-(fl/16)*2==1{
+      rep=1+mem_be(d,o,1)
+      o=o+1
+    }
+    @rep>0{
+      ?i<n{r=p(q,16,fl)}
+      q=q+24
+      i=i+1
+      rep=rep-1
+    }
+  }
+  /// x then y: short forms carry the sign in the "same" bit
+  axis:=0
+  v:=0
+  sh:=0
+  sm:=0
+  @axis<2{
+    i=0
+    v=0
+    q=base
+    @i<n{
+      fl=g(q,16)
+      ?axis==0{
+        sh=(fl/2)-(fl/4)*2
+        sm=(fl/16)-(fl/32)*2
+      }:{
+        sh=(fl/4)-(fl/8)*2
+        sm=(fl/32)-(fl/64)*2
+      }
+      ?sh==1{
+        ?sm==1{v=v+mem_be(d,o,1)}:{v=v-mem_be(d,o,1)}
+        o=o+1
+      }:{
+        ?sm==0{
+          v=v+s2(d,o)
+          o=o+2
+        }
+      }
+      ?axis==0{r=ffi_putf(q,0,to_float(v)*s+ox)}:{r=ffi_putf(q,8,oy-to_float(v)*s)}
+      q=q+24
+      i=i+1
+    }
+    axis=axis+1
+  }
+  ^n
+}
+
+f/contour(acc:I,b:I,first:I,last:I)>I/io{
+  n:=last-first+1
+  ?n<2{^0}
+  a:=b+first*24
+  z:=b+last*24
+  sx:=ffi_getf(a,0)
+  sy:=ffi_getf(a,8)
+  i:=1
+  ?g(a,16)-(g(a,16)/2)*2==0{
+    /// starts on a control point: begin at the last point, or halfway to it
+    i=0
+    ?g(z,16)-(g(z,16)/2)*2==1{
+      sx=ffi_getf(z,0)
+      sy=ffi_getf(z,8)
+      n=n-1
+    }:{
+      sx=(sx+ffi_getf(z,0))/2.0
+      sy=(sy+ffi_getf(z,8))/2.0
+    }
+  }
+  px:=sx
+  py:=sy
+  cx:=0.0
+  cy:=0.0
+  open:=false
+  x:=0.0
+  y:=0.0
+  mx:=0.0
+  my:=0.0
+  r:=0
+  q:=0
+  @i<n{
+    q=a+i*24
+    x=ffi_getf(q,0)
+    y=ffi_getf(q,8)
+    ?g(q,16)-(g(q,16)/2)*2==1{
+      ?open==true{r=ol_quad(acc,px,py,cx,cy,x,y)}:{r=ol_line(acc,px,py,x,y)}
+      open=false
+      px=x
+      py=y
+    }:{
+      ?open==true{
+        mx=(cx+x)/2.0
+        my=(cy+y)/2.0
+        r=ol_quad(acc,px,py,cx,cy,mx,my)
+        px=mx
+        py=my
+      }
+      cx=x
+      cy=y
+      open=true
+    }
+    i=i+1
+  }
+  ?open==true{^ol_quad(acc,px,py,cx,cy,sx,sy)}
+  ^ol_line(acc,px,py,sx,sy)
+}
+
+f/outline(f:I,i:I,acc:I,s:F,ox:F,oy:F,deep:I)>I/io{
+  gl:=glyph_at(f,i)
+  ?gl==0{^0}
+  ?deep>5{^0}
+  d:=g(f,0)
+  k:=s2(d,gl)
+  r:=0
+  ?k>=0{
+    ?k==0{^0}
+    n:=u2(d,gl+10+(k-1)*2)+1
+    b:=g(f,104)
+    ?n>2700{^0}
+    r=read_points(f,gl,n,s,ox,oy,b)
+    j:=0
+    first:=0
+    last:=0
+    @j<k{
+      last=u2(d,gl+10+j*2)
+      r=contour(acc,b,first,last)
+      first=last+1
+      j=j+1
+    }
+    ^1
+  }
+  /// made of other glyphs (accented letters): offsets are used, scales are not
+  o:=gl+10
+  fl:=32
+  dx:=0
+  dy:=0
+  part:=0
+  @(fl/32)-(fl/64)*2==1{
+    fl=u2(d,o)
+    part=u2(d,o+2)
+    o=o+4
+    ?fl-(fl/2)*2==1{
+      dx=s2(d,o)
+      dy=s2(d,o+2)
+      o=o+4
+    }:{
+      dx=mem_be(d,o,1)
+      dy=mem_be(d,o+1,1)
+      ?dx>127{dx=dx-256}
+      ?dy>127{dy=dy-256}
+      o=o+2
+    }
+    ?(fl/2)-(fl/4)*2==0{
+      dx=0
+      dy=0
+    }
+    ?(fl/8)-(fl/16)*2==1{o=o+2}
+    ?(fl/64)-(fl/128)*2==1{o=o+4}
+    ?(fl/128)-(fl/256)*2==1{o=o+8}
+    r=outline(f,part,acc,s,ox+to_float(dx)*s,oy-to_float(dy)*s,deep+1)
+  }
+  ^1
+}
+
+.f/size(f:I,px:I)>I/io{
+  z:=ffi_mem(64+4096*32)
+  r:=p(z,0,f)
+  r=p(z,8,px)
+  s:=to_float(px)/to_float(g(f,8))
+  a:=to_int(to_float(g(f,72))*s+0.5)
+  r=p(z,16,a)
+  r=p(z,24,a+to_int(to_float(g(f,80))*s+0.5))
+  ^z
+}
+.f/ascent(z:I)>I/io{^g(z,16)}
+.f/line(z:I)>I/io{^g(z,24)}
+
+/// draw one character into the cache
+f/add(z:I,cp:I)>I/io{
+  f:=g(z,0)
+  /// a tab is four spaces wide, other control characters nothing
+  ?cp==9{^px_glyph(z,9,0,0,0,0,0,wide(z," ")*4)}
+  ?cp<32{^px_glyph(z,cp,0,0,0,0,0,0)}
+  i:=glyph_of(f,cp)
+  @i==0{
+    ?g(f,96)==0{
+      f=g(z,0)
+      i=0-1
+    }:{
+      f=g(f,96)
+      i=glyph_of(f,cp)
+    }
+  }
+  ?i<0{i=0}
+  d:=g(f,0)
+  s:=to_float(g(z,8))/to_float(g(f,8))
+  m:=i
+  ?m>=g(f,48){m=g(f,48)-1}
+  adv:=to_int(to_float(u2(d,g(f,40)+m*4))*s*64.0+0.5)
+  gl:=glyph_at(f,i)
+  ?gl==0{^px_glyph(z,cp,0,0,0,0,0,adv)}
+  x0:=floor(to_float(s2(d,gl+2))*s)-1
+  y0:=floor(0.0-to_float(s2(d,gl+8))*s)-1
+  w:=floor(to_float(s2(d,gl+6))*s)+3-x0
+  h:=floor(0.0-to_float(s2(d,gl+4))*s)+3-y0
+  acc:=ol_new(w,h)
+  r:=outline(f,i,acc,s,to_float(0-x0),to_float(0-y0),0)
+  ^px_glyph(z,cp,ol_mask(acc),w,h,x0,y0,adv)
+}
+
+/// width in 1/64 px
+.f/wide(z:I,s:S)>I/io{
+  w:=px_text(0,z,0.0,0.0,s,0)
+  r:=0
+  @w<0{
+    r=add(z,0-w)
+    w=px_text(0,z,0.0,0.0,s,0)
+  }
+  ^w
+}
+/// y is the baseline. surface 0 only measures.
+.f/draw(sf:I,z:I,x:F,y:F,s:S,colour:I)>I/io{
+  w:=px_text(sf,z,x,y,s,colour)
+  r:=0
+  @w<0{
+    r=add(z,0-w)
+    w=px_text(sf,z,x,y,s,colour)
+  }
+  ^(w+32)/64
+}
+.f/width(z:I,s:S)>I/io{^draw(0,z,0.0,0.0,s,0)}

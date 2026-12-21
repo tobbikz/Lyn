@@ -61,3 +61,15 @@ shell and returns the TAINTED text `Tn|CODE|STDOUT`.
 lyn script.lyn one two                              # args() is ["one","two"]
 lyn tools/patch.lyn FILE OLD_FILE NEW_FILE [COUNT]  # exact, counted replacement
 ```
+
+`push(list, value)` adds to the end of a list. `json_parse` reads all of JSON: escapes, nested
+objects, arrays, decimals, `true`, `null`. `map_or(m, key, other)` reads a map, record or JSON
+object with a default.
+
+## Calling the system from Lyn
+
+`src/host/x86_64/ffi.S`: `ffi_call(ffi_sym(0, "getpid"), [])` calls any function of the C
+library with integers, texts and decimals; `ffi_mem`, `ffi_get`, `ffi_put` work on raw memory.
+This tier always runs in the evaluator.
+
+`tests/dogfood/only_lyn.lyn` fails when a file in another language appears or grows.

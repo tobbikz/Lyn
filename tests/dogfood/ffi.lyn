@@ -1,0 +1,26 @@
+// expect: 4
+// expect: 1024
+// expect: 24
+// expect: 1 dos 3.25 4 5 6 7 8 9.5
+// expect: -7
+// expect: 2.5
+// expect: 0
+// expect: 59 -1 -1
+// expect: 3 -2
+m/ffitest
+f/main()>U/io{
+  c:=ffi_lib("libc.so.6")
+  m:=ffi_lib("libm.so.6")
+  print(ffi_call(ffi_sym(c,"strlen"),["hola"]))
+  print(ffi_callf(ffi_sym(m,"pow"),[2.0,10.0]))
+  b:=ffi_mem(256)
+  print(ffi_call(ffi_sym(c,"snprintf"),[b,256,"%d %s %.2f %d %d %d %d %d %.1f",1,"dos",3.25,4,5,6,7,8,9.5]))
+  print(ffi_str(b))
+  p:=ffi_put(b,8,4,0-7)
+  print(ffi_get(b,8,4))
+  p=ffi_putf(b,16,2.5)
+  print(ffi_getf(b,16))
+  print(ffi_sym(c,"no_such_fn"))
+  print(str_join([str_int(str_hex("#3b82f6",1,2)),str_int(str_hex("#zz",1,2)),str_int(str_hex("#1",1,6))]," "))
+  print(str_join([str_int(to_int(to_float(7)/2.0)),str_int(to_int(0.0-2.9))]," "))
+}

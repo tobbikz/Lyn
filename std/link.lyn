@@ -1,0 +1,101 @@
+m/link
+
+/// A local socket at DIR/sock between a program and the interface host: one request, one
+/// answer, closed. Used by std/gui.lyn on one side and tools/gui_host.lyn on the other.
+
+f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
+f/address(dir:S)>I/io{
+  path:=str_concat(dir,"/sock")
+  ?str_len(path)>107{^0}
+  a:=ffi_mem(112)
+  r:=ffi_put(a,0,2,1)
+  r=c("memcpy",[a+2,path,str_len(path)])
+  ^a
+}
+/// -1 when nobody listens there
+.f/dial(dir:S)>I/io{
+  a:=address(dir)
+  ?a==0{^0-1}
+  fd:=c("socket",[1,1,0])
+  r:=c("connect",[fd,a,110])
+  k:=ffi_free(a)
+  ?r!=0{
+    k=c("close",[fd])
+    ^0-1
+  }
+  ^fd
+}
+/// a listening socket, only for this user; -1 when it cannot be made
+.f/listen(dir:S)>I/io{
+  r:=c("mkdir",[dir,448])
+  a:=address(dir)
+  ?a==0{^0-1}
+  r=c("unlink",[str_concat(dir,"/sock")])
+  fd:=c("socket",[1,1,0])
+  r=c("bind",[fd,a,110])
+  ?r==0{r=c("listen",[fd,8])}
+  k:=ffi_free(a)
+  ?r!=0{^0-1}
+  ^fd
+}
+.f/accept(fd:I)>I/io{^c("accept",[fd,0,0])}
+.f/hang_up(fd:I)>I/io{^c("close",[fd])}
+
+/// everything until the other side stops: [memory, bytes], with a spare byte at the end
+.f/all(fd:I)>L[I]/io{
+  room:=65536
+  b:=ffi_mem(room+2)
+  n:=0
+  k:=1
+  t:=0
+  @k>0{
+    ?room-n<4096{
+      room=room*2
+      t=ffi_mem(room+2)
+      k=c("memcpy",[t,b,n])
+      k=ffi_free(b)
+      b=t
+    }
+    k=c("read",[fd,b+n,room-n])
+    ?k>0{n=n+k}
+  }
+  ^[b,n]
+}
+.f/send(fd:I,b:I,n:I)>I/io{
+  at:=0
+  k:=1
+  @at<n{
+    /// 16384: no signal when the other side is gone
+    k=c("send",[fd,b+at,n-at,16384])
+    ?k<=0{^0}
+    at=at+k
+  }
+  ^1
+}
+/// send a request and wait until it is done; false when there is no host
+.f/call(dir:S,s:S)>B/io{
+  fd:=dial(dir)
+  ?fd<0{^false}
+  n:=str_len(s)
+  b:=ffi_mem(n+1)
+  r:=c("memcpy",[b,s,n])
+  r=send(fd,b,n)
+  r=c("shutdown",[fd,1])
+  @c("read",[fd,b,1])>0{r=0}
+  r=ffi_free(b)
+  r=c("close",[fd])
+  ^true
+}
+/// wait for either socket, at most ms; b may be -1
+.f/wait(a:I,b:I,ms:I)>B/io{
+  p:=ffi_mem(16)
+  r:=ffi_put(p,0,4,a)
+  r=ffi_put(p,4,4,1)
+  r=ffi_put(p,8,4,b)
+  r=ffi_put(p,12,4,1)
+  r=c("poll",[p,2,ms])
+  /// did the first one get something?
+  r=ffi_get(p,6,2)
+  k:=ffi_free(p)
+  ^r!=0
+}
