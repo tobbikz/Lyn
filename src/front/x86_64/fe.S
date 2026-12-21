@@ -396,7 +396,7 @@ aalloc:
 	cmpq	%rdx, %rax
 	jnb	.L108
 	/* The arena must never move (AST nodes, strings and env values point into it):
-	   no realloc. Reserve a big virtual range once (MAP_NORESERVE) and bump inside it;
+	   no realloc. Reserve a big virtual range once (MAP_NORESERVE, 8 GiB, fallback 2 GiB) and bump inside it;
 	   pages are committed only when touched. Out of reserve -> abort (clean, no dangling pointers). */
 	testq	%rdi, %rdi
 	jne	.L106
@@ -404,7 +404,7 @@ aalloc:
 	.cfi_def_cfa_offset 32
 	movq	%rdx, 8(%rsp)
 	movq	%rcx, (%rsp)
-	movabsq	$68719476736, %rsi
+	movabsq	$8589934592, %rsi
 	xorl	%edi, %edi
 	movl	$3, %edx
 	movl	$16418, %ecx
@@ -413,7 +413,7 @@ aalloc:
 	call	mmap@PLT
 	cmpq	$-1, %rax
 	jne	.Lar_ok
-	movabsq	$4294967296, %rsi
+	movabsq	$2147483648, %rsi
 	xorl	%edi, %edi
 	movl	$3, %edx
 	movl	$16418, %ecx
@@ -423,11 +423,11 @@ aalloc:
 	cmpq	$-1, %rax
 	je	.L106
 	movq	%rax, arena(%rip)
-	movq	$4294967296, %rsi
+	movabsq	$2147483648, %rsi
 	jmp	.Lar_set
 .Lar_ok:
 	movq	%rax, arena(%rip)
-	movabsq	$68719476736, %rsi
+	movabsq	$8589934592, %rsi
 .Lar_set:
 	movq	%rsi, arena_cap(%rip)
 	movq	8(%rsp), %rdx
