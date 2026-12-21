@@ -3,6 +3,8 @@
  *   ffi_lib("libm.so.6") > I           handle, 0 when missing
  *   ffi_sym(lib, "cos") > I            address, 0 when missing; lib 0 = any loaded one
  *   ffi_call(sym, [args]) > I          Int Bool → integer, Str → char*, Float → double
+ *   ffi_int(sym, [args]) > I           the same, for C functions that return int: open is -1,
+ *                                      not 4294967295, when it fails
  *   ffi_callf(sym, [args]) > F         the same, for functions that return double
  *   ffi_mem(bytes) > I                 zeroed memory; ffi_free(ptr)
  *   ffi_get(ptr, off, size) > I        size 1 2 4 8, sign-extended
@@ -154,6 +156,14 @@ h_ffi_call:
 	subq	$8, %rsp
 	call	ffi_do
 	movq	%rax, %rdi
+	addq	$8, %rsp
+	jmp	sp_int
+
+	.globl	h_ffi_int
+h_ffi_int:
+	subq	$8, %rsp
+	call	ffi_do
+	movslq	%eax, %rdi
 	addq	$8, %rsp
 	jmp	sp_int
 
@@ -399,12 +409,13 @@ f_null:	.string	"ffi: null address (missing library or symbol?)"
 f_need:	.string	"ffi: arguments are (address, [Int | Str | Float | Bool ...])"
 f_size:	.string	"ffi: size must be 1, 2, 4 or 8"
 f_empty: .string ""
-	.globl	n_ffi_lib, n_ffi_sym, n_ffi_call, n_ffi_callf, n_ffi_mem, n_ffi_free
+	.globl	n_ffi_lib, n_ffi_sym, n_ffi_call, n_ffi_callf, n_ffi_int, n_ffi_mem, n_ffi_free
 	.globl	n_ffi_get, n_ffi_put, n_ffi_getf, n_ffi_putf, n_ffi_str
 n_ffi_lib: .string "ffi_lib"
 n_ffi_sym: .string "ffi_sym"
 n_ffi_call: .string "ffi_call"
 n_ffi_callf: .string "ffi_callf"
+n_ffi_int: .string "ffi_int"
 n_ffi_mem: .string "ffi_mem"
 n_ffi_free: .string "ffi_free"
 n_ffi_get: .string "ffi_get"

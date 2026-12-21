@@ -1,0 +1,40 @@
+m/bench
+i/sys
+/// bench [RUNS]              tests/bench compiled with --aot: median milliseconds of each
+f/root()>S/io{
+  r:=env_get("LYN_ROOT")
+  ?r!=""{^r}
+  me:=sys.full("/proc/self/exe")
+  ^str_slice(me,0,str_find(me,"/target/"))
+}
+f/main()>U/io,fs{
+  a:=args()
+  q:=sys.hush()
+  n:=5
+  ?len(a)>0{n=sys.number(get(a,0))}
+  me:=sys.full("/proc/self/exe")
+  dir:=str_concat(root(),"/tests/bench")
+  xs:=sys.names_in(dir)
+  bin:=str_concat("/tmp/lyn_bench_",str_int(sys.pid()))
+  i:=0
+  @i<len(xs){
+    r:=proc_run([me,"--aot",sys.join(dir,get(xs,i)),"-o",bin],"")
+    ?sys.can_run(bin)==false{
+      k:=sys.line(str_concat(get(xs,i)," does not compile with --aot"))
+      exit(1)
+    }
+    times:=[]
+    j:=0
+    @j<n{
+      t:=now_ms()
+      r=proc_run([bin],"")
+      times=push(times,str_int(now_ms()-t))
+      j=j+1
+    }
+    times=sys.sort(times,true)
+    k:=sys.line(str_join([sys.right(str_replace(get(xs,i),".lyn",""),10),sys.left(get(times,n/2),6)," ms"],""))
+    ok:=sys.unlink(bin)
+    ok=sys.unlink(str_concat(bin,".aot.S"))
+    i=i+1
+  }
+}

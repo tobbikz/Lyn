@@ -51,7 +51,11 @@ spine_try:
 	popq	%rax
 	movq	%rbx, (%rax)
 .Lsphit:
+	pushq	%rbx				/* nested calls change sp_last */
+	subq	$8, %rsp
 	call	*8(%rbx)
+	addq	$8, %rsp
+	popq	sp_last(%rip)
 	movl	$1, %eax
 	jmp	.Lspdone
 .Lspmiss:
@@ -67,6 +71,7 @@ spine_try:
 	.size	spine_try, .-spine_try
 	.local	sp_seen
 	.comm	sp_seen, 8192, 8
+	.comm	sp_last, 8, 8
 
 /* eval arg i → Val at rsp scratch via caller frame. Use 64-byte local in helpers. */
 	.globl	sp_eval
@@ -1101,8 +1106,7 @@ h_par_sum:
 	call	al_die
 
 h_remote_sum:
-	/* remote cluster deepen: second process via lyn itself on a temp list file is heavy.
-	 * Honesty: spawn `python3 -c sum` as remote worker stand-in, still local machine. */
+	/* no remote worker yet: the same sum, in this process */
 	call	h_par_sum
 	ret
 
@@ -7640,11 +7644,15 @@ sp_tab:
 	.quad	n_px_fade, h_px_fade
 	.quad	n_px_line, h_px_line
 	.quad	n_px_at, h_px_at
+	.quad	n_px_scale, h_px_scale
+	.quad	n_px_load, h_px_load
+	.quad	n_px_image, h_px_image
 	.quad	n_name_id, h_name_id
 	.quad	n_name_of, h_name_of
 	.quad	n_mem_ints, h_mem_ints
 	.quad	n_mem_count, h_mem_count
 	.quad	n_mem_nth, h_mem_nth
+	.quad	n_mem_words, h_mem_words
 	.quad	n_mem_lex, h_mem_lex
 	.quad	n_px_data, h_px_data
 	.quad	n_px_clip, h_px_clip
@@ -7663,6 +7671,7 @@ sp_tab:
 	.quad	n_ffi_sym, h_ffi_sym
 	.quad	n_ffi_call, h_ffi_call
 	.quad	n_ffi_callf, h_ffi_callf
+	.quad	n_ffi_int, h_ffi_int
 	.quad	n_ffi_mem, h_ffi_mem
 	.quad	n_ffi_free, h_ffi_free
 	.quad	n_ffi_get, h_ffi_get

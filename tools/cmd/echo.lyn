@@ -1,0 +1,11 @@
+m/echo
+i/sys
+/// echo [-n] TEXT...         the arguments on one line; -n without the end of line
+f/main()>U/io{
+  a:=args()
+  ?len(a)>0{?get(a,0)=="-n"{
+    r:=sys.put(str_join(list_slice(a,1,len(a))," "))
+    exit(0)
+  }}
+  r:=sys.line(str_join(a," "))
+}

@@ -1,0 +1,16 @@
+// expect: refusing to delete /
+// expect: refusing to delete a folder without a name
+// expect: refusing to delete the current folder or one above it: /home/ana
+// expect: refusing to delete the current folder or one above it: /home/ana/work
+// expect: [] [] []
+// what `lyn rm -r` must refuse; nothing is deleted here
+m/keep
+i/sys
+f/main()>U/io{
+  here:="/home/ana/work"
+  print(sys.keep("/",here))
+  print(sys.keep("",here))
+  print(sys.keep("/home/ana",here))
+  print(sys.keep("/home/ana/work",here))
+  print(str_join(["[",sys.keep("/home/ana/work/old",here),"] [",sys.keep("/home/an",here),"] [",sys.keep("/tmp/x",here),"]"],""))
+}

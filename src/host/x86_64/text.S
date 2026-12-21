@@ -762,11 +762,15 @@ tx_tab:
 	TX	px_fade, 1, 40
 	TX	px_line, 1, 40
 	TX	px_at, 1, 40
+	TX	px_scale, 1, 40
+	TX	px_load, 1, 41
+	TX	px_image, 1, 40
 	TX	name_id, 1, 40
 	TX	name_of, 2, 40
 	TX	mem_ints, 1, 40
 	TX	mem_count, 1, 40
 	TX	mem_nth, 1, 40
+	TX	mem_words, 1, 40
 	TX	mem_lex, 1, 40
 	TX	px_data, 1, 40
 	TX	px_clip, 1, 40
@@ -785,6 +789,7 @@ tx_tab:
 	TX	ffi_sym, 1, 40
 	TX	ffi_call, 1, 40
 	TX	ffi_callf, 4, 40
+	TX	ffi_int, 1, 40
 	TX	ffi_mem, 1, 40
 	TX	ffi_free, 1, 40
 	TX	ffi_get, 1, 40

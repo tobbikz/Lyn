@@ -1,0 +1,451 @@
+m/sys
+
+/// Files, folders and streams for commands (tools/cmd). Bytes are never changed on the way.
+/// This is the one file that knows the system: Linux now, one more per system later.
+
+f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
+/// for functions that return a C int
+f/ci(n:S,a:L)>I/io{^ffi_int(ffi_sym(0,n),a)}
+
+/// ---- arguments ---------------------------------------------------------------
+
+/// the letters given as options: ["-rf","a"] is "rf". "--" ends them, "-" is a name
+.f/flags(a:L[S])>S{
+  out:=""
+  i:=0
+  s:=""
+  @i<len(a){
+    s=get(a,i)
+    ?s=="--"{^out}
+    ?str_len(s)>1{?str_slice(s,0,1)=="-"{out=str_concat(out,str_slice(s,1,str_len(s)))}}
+    i=i+1
+  }
+  ^out
+}
+/// everything else; options in `takes` (" -n -name ") are followed by a value that is not a name
+.f/names(a:L[S],takes:S)>L[S]{
+  out:=[]
+  i:=0
+  s:=""
+  all:=false
+  @i<len(a){
+    s=get(a,i)
+    opt:=false
+    ?all==false{?str_len(s)>1{?str_slice(s,0,1)=="-"{opt=true}}}
+    ?opt==true{
+      ?s=="--"{all=true}
+      ?str_contains(takes,str_join([""," ",s," "],""))==true{i=i+1}
+    }:{out=push(out,s)}
+    i=i+1
+  }
+  ^out
+}
+.f/value(a:L[S],opt:S,other:S)>S{
+  i:=0
+  @i+1<len(a){
+    ?get(a,i)==opt{^get(a,i+1)}
+    i=i+1
+  }
+  ^other
+}
+.f/number(s:S)>I/io{
+  i:=0
+  @i<str_len(s){
+    ?str_contains("-0123456789",str_slice(s,i,i+1))==false{r:=fail(str_concat("not a number: ",s))}
+    i=i+1
+  }
+  ?s==""{^0}
+  ^json_parse(s)
+}
+
+/// ---- errors --------------------------------------------------------------------
+
+.f/say(s:S)>I/io{
+  t:=str_concat(s,"\n")
+  ^c("write",[2,t,str_len(t)])
+}
+/// message and exit 1
+.f/fail(s:S)>I/io{
+  r:=say(str_concat("lyn: ",s))
+  exit(1)
+}
+/// what went wrong with a path in the last call
+.f/why(path:S)>S/io{
+  ^str_join([path,ffi_str(c("strerror",[ffi_get(c("__errno_location",[]),0,4)]))],": ")
+}
+
+/// ---- streams -------------------------------------------------------------------
+
+.f/write(fd:I,b:I,n:I)>I/io{
+  at:=0
+  k:=0
+  @at<n{
+    k=c("write",[fd,b+at,n-at])
+    ?k<=0{exit(1)}
+    at=at+k
+  }
+  ^n
+}
+.f/put(s:S)>I/io{
+  n:=str_len(s)
+  ?n==0{^0}
+  k:=c("write",[1,s,n])
+  @k<n{
+    ?k<=0{exit(1)}
+    ^put(str_slice(s,k,n))
+  }
+  ^n
+}
+.f/line(s:S)>I/io{^put(str_concat(s,"\n"))}
+
+/// "-" is the standard input. -1 when it cannot be opened
+.f/open(path:S)>I/io{
+  ?path=="-"{^0}
+  ^ci("open",[path,0])
+}
+/// mode 0 new or emptied, 1 at the end
+.f/create(path:S,mode:I)>I/io{
+  how:=577
+  ?mode==1{how=1089}
+  ^ci("open",[path,how,438])
+}
+.f/close(fd:I)>I/io{^ci("close",[fd])}
+.f/copy(from:I,to:I)>I/io{
+  b:=ffi_mem(262144)
+  k:=1
+  r:=0
+  all:=0
+  @k>0{
+    k=c("read",[from,b,262144])
+    ?k>0{r=write(to,b,k) all=all+k}
+  }
+  r=ffi_free(b)
+  ?k<0{^0-1}
+  ^all
+}
+/// everything in a file or stream: [memory, bytes], with a zero after it. Ends on errors
+.f/all(path:S)>L[I]/io{
+  fd:=open(path)
+  ?fd<0{r:=fail(why(path))}
+  room:=65536
+  b:=ffi_mem(room+2)
+  n:=0
+  k:=1
+  t:=0
+  @k>0{
+    ?room-n<8192{
+      room=room*2
+      t=ffi_mem(room+2)
+      k=c("memcpy",[t,b,n])
+      k=ffi_free(b)
+      b=t
+    }
+    k=c("read",[fd,b+n,room-n])
+    ?k>0{n=n+k}
+  }
+  ?k<0{k=fail(why(path))}
+  ?fd>0{k=close(fd)}
+  ^[b,n]
+}
+/// the lines of files or of the standard input
+.f/lines(paths:L[S])>L[S]/io{
+  from:=paths
+  ?len(from)==0{from=["-"]}
+  out:=[]
+  i:=0
+  j:=0
+  a:=[0]
+  part:=[""]
+  s:=""
+  @i<len(from){
+    a=all(get(from,i))
+    s=ffi_str(get(a,0))
+    j=ffi_free(get(a,0))
+    ?s!=""{
+      ?str_slice(s,str_len(s)-1,str_len(s))=="\n"{s=str_slice(s,0,str_len(s)-1)}
+      part=str_split(s,"\n")
+      ?len(out)==0{out=part}:{
+        j=0
+        @j<len(part){out=push(out,get(part,j)) j=j+1}
+      }
+    }
+    i=i+1
+  }
+  ^out
+}
+
+/// ---- files ---------------------------------------------------------------------
+
+/// [kind, bytes, changed (seconds), mode, links, device, number]; kind 0 missing, 1 file,
+/// 2 folder, 3 link (only with follow false), 4 other
+.f/look(path:S,follow:B)>L[I]/io{
+  b:=ffi_mem(256)
+  how:=0
+  ?follow==false{how=256}
+  k:=ci("statx",[0-100,path,how,4095,b])
+  ?k!=0{
+    k=ffi_free(b)
+    ^[0,0,0,0,0,0,0]
+  }
+  m:=ffi_get(b,28,2)
+  ?m<0{m=m+65536}
+  t:=m/4096
+  kind:=4
+  ?t==8{kind=1}
+  ?t==4{kind=2}
+  ?t==10{kind=3}
+  out:=[kind,ffi_get(b,40,8),ffi_get(b,112,8),m-t*4096,ffi_get(b,16,4),ffi_get(b,136,4)*1048576+ffi_get(b,140,4),ffi_get(b,32,8)]
+  k=ffi_free(b)
+  ^out
+}
+.f/is_dir(path:S)>B/io{^get(look(path,true),0)==2}
+.f/there(path:S)>B/io{^get(look(path,false),0)!=0}
+.f/join(a:S,b:S)>S{
+  ?a==""{^b}
+  ?str_slice(a,str_len(a)-1,str_len(a))=="/"{^str_concat(a,b)}
+  ^str_join([a,b],"/")
+}
+f/no_slash(p:S)>S{
+  s:=p
+  @str_len(s)>1{
+    ?str_slice(s,str_len(s)-1,str_len(s))!="/"{^s}
+    s=str_slice(s,0,str_len(s)-1)
+  }
+  ^s
+}
+.f/base(p:S)>S{
+  s:=no_slash(p)
+  ?s=="/"{^s}
+  bits:=str_split(s,"/")
+  ^get(bits,len(bits)-1)
+}
+.f/folder(p:S)>S{
+  s:=no_slash(p)
+  n:=str_len(base(s))
+  k:=str_len(s)-n
+  ?s=="/"{^s}
+  ?k==0{^"."}
+  ^no_slash(str_slice(s,0,k))
+}
+/// names in a folder, sorted, without . and ..
+.f/names_in(dir:S)>L[S]/io,fs{
+  ?ci("access",[dir,4])!=0{r:=fail(why(dir))}
+  ^list_dir(dir)
+}
+.f/mkdir(path:S)>I/io{^ci("mkdir",[path,511])}
+/// with every missing folder above it
+.f/mkdirs(path:S)>I/io{
+  ?is_dir(path)==true{^0}
+  up:=folder(path)
+  r:=0
+  ?up!=path{?is_dir(up)==false{r=mkdirs(up)}}
+  ?r!=0{^r}
+  ^mkdir(path)
+}
+/// one file: contents, permissions and date of change. false when it failed
+.f/copy_file(a:S,b:S)>B/io{
+  from:=open(a)
+  ?from<0{^false}
+  /// the same file under two names would be emptied
+  x:=look(a,true)
+  y:=look(b,true)
+  ?get(y,0)!=0{?get(x,6)==get(y,6){?get(x,5)==get(y,5){r:=fail(str_join([a,"and",b,"are the same file"]," "))}}}
+  to:=create(b,0)
+  ?to<0{^false}
+  n:=copy(from,to)
+  r:=ci("fchmod",[to,get(x,3)])
+  r=close(from)
+  r=close(to)
+  ^n>=0
+}
+.f/copy_tree(a:S,b:S)>B/io,fs{
+  k:=look(a,false)
+  ?get(k,0)==3{
+    t:=ffi_mem(4100)
+    r:=c("readlink",[a,t,4096])
+    r=ci("unlink",[b])
+    r=ci("symlink",[ffi_str(t),b])
+    ^r==0
+  }
+  ?get(k,0)!=2{^copy_file(a,b)}
+  names:=names_in(a)
+  ?is_dir(b)==false{?mkdir(b)!=0{^false}}
+  ok:=true
+  i:=0
+  @i<len(names){
+    ?copy_tree(join(a,get(names,i)),join(b,get(names,i)))==false{ok=false}
+    i=i+1
+  }
+  ^ok
+}
+/// why a folder must not be deleted, "" when it may be: the root, or where we are or above it.
+/// Both are full paths. It only answers; nothing is touched
+.f/keep(whole:S,here:S)>S{
+  ?whole==""{^"refusing to delete a folder without a name"}
+  ?whole=="/"{^"refusing to delete /"}
+  ?str_find(str_concat(here,"/"),str_concat(whole,"/"))==0{^str_concat("refusing to delete the current folder or one above it: ",whole)}
+  ^""
+}
+/// links are removed, never followed
+.f/remove_tree(p:S)>B/io,fs{
+  ?get(look(p,false),0)!=2{^ci("unlink",[p])==0}
+  names:=names_in(p)
+  ok:=true
+  i:=0
+  @i<len(names){
+    ?remove_tree(join(p,get(names,i)))==false{ok=false}
+    i=i+1
+  }
+  ?ci("rmdir",[p])!=0{^false}
+  ^ok
+}
+.f/unlink(p:S)>B/io{^ci("unlink",[p])==0}
+.f/rename(a:S,b:S)>B/io{^ci("rename",[a,b])==0}
+.f/full(p:S)>S/io{
+  b:=ffi_mem(4100)
+  k:=c("realpath",[p,b])
+  ?k==0{^p}
+  s:=ffi_str(b)
+  k=ffi_free(b)
+  ^s
+}
+.f/touch(p:S)>B/io{
+  fd:=create(p,1)
+  ?fd<0{^false}
+  r:=ci("futimens",[fd,0])
+  r=close(fd)
+  ^r==0
+}
+.f/can_run(p:S)>B/io{
+  ?get(look(p,true),0)!=1{^false}
+  ^ci("access",[p,1])==0
+}
+.f/sleep_ms(ms:I)>I/io{^c("usleep",[ms*1000])}
+.f/cwd()>S/io{^full(".")}
+/// from here on messages go nowhere, also those of programs we start
+.f/hush()>I/io{
+  fd:=ci("open",["/dev/null",1])
+  ^ci("dup2",[fd,2])
+}
+.f/pid()>I/io{^c("getpid",[])}
+/// seconds since 1970 as text, by strftime
+.f/time_text(t:I,shape:S)>S/io{
+  b:=ffi_mem(400)
+  r:=ffi_put(b,0,8,t)
+  r=c("localtime_r",[b,b+16])
+  r=c("strftime",[b+100,290,shape,b+16])
+  s:=ffi_str(b+100)
+  r=ffi_free(b)
+  ^s
+}
+.f/now()>I/io{^c("time",[0])}
+/// NAME=value of this process
+.f/environment()>L[S]/io{
+  p:=ffi_get(ffi_sym(0,"environ"),0,8)
+  out:=[]
+  k:=ffi_get(p,0,8)
+  @k!=0{
+    out=push(out,ffi_str(k))
+    p=p+8
+    k=ffi_get(p,0,8)
+  }
+  ^out
+}
+
+/// ---- text ----------------------------------------------------------------------
+
+/// * any text, ? one character
+.f/matches(s:S,pat:S)>B{
+  i:=0
+  j:=0
+  star:=0-1
+  from:=0
+  k:=""
+  @i<str_len(s){
+    k=str_slice(pat,j,j+1)
+    hit:=false
+    ?j<str_len(pat){
+      ?k=="?"{hit=true}
+      ?k==str_slice(s,i,i+1){?k!="*"{hit=true}}
+    }
+    ?hit==true{
+      i=i+1
+      j=j+1
+    }:{
+      ?k=="*"{
+        star=j
+        from=i
+        j=j+1
+      }:{
+        ?star<0{^false}
+        from=from+1
+        i=from
+        j=star+1
+      }
+    }
+  }
+  @j<str_len(pat){
+    ?str_slice(pat,j,j+1)!="*"{^false}
+    j=j+1
+  }
+  ^true
+}
+.f/left(s:S,w:I)>S{
+  out:=s
+  @str_len(out)<w{out=str_concat(" ",out)}
+  ^out
+}
+.f/right(s:S,w:I)>S{
+  out:=s
+  @str_len(out)<w{out=str_concat(out," ")}
+  ^out
+}
+f/less(a:S,b:S,by_number:B)>B{
+  ?by_number==false{^a<b}
+  x:=lead(a)
+  y:=lead(b)
+  ?x==y{^a<b}
+  ^x<y
+}
+/// the number a line starts with, 0 without one
+.f/lead(s:S)>F{
+  t:=str_trim(s)
+  i:=0
+  @i<str_len(t){
+    ?str_contains("-0123456789.",str_slice(t,i,i+1))==false{t=str_slice(t,0,i)}
+    i=i+1
+  }
+  ?t==""{^0.0}
+  ?t=="-"{^0.0}
+  ?t=="."{^0.0}
+  ?str_slice(t,0,1)=="."{t=str_concat("0",t)}
+  ?str_find(t,".")<0{^to_float(json_parse(t))}
+  ^json_parse(t)
+}
+/// lines in order; equal ones keep their places
+.f/sort(xs:L[S],by_number:B)>L[S]{
+  n:=len(xs)
+  a:=xs
+  w:=1
+  @w<n{
+    b:=[]
+    lo:=0
+    @lo<n{
+      i:=lo
+      m:=lo+w
+      ?m>n{m=n}
+      j:=m
+      e:=lo+w*2
+      ?e>n{e=n}
+      @i+j<m+e{
+        take:=i<m
+        ?i<m{?j<e{?less(get(a,j),get(a,i),by_number)==true{take=false}}}
+        ?take==true{b=push(b,get(a,i)) i=i+1}:{b=push(b,get(a,j)) j=j+1}
+      }
+      lo=e
+    }
+    a=b
+    w=w*2
+  }
+  ^a
+}

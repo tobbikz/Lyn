@@ -1,0 +1,8 @@
+m/sleep
+i/sys
+/// sleep SECONDS             wait; decimals are fine
+f/main()>U/io{
+  a:=args()
+  ?len(a)!=1{r:=sys.fail("sleep SECONDS")}
+  r:=sys.sleep_ms(to_int(sys.lead(get(a,0))*1000.0))
+}
