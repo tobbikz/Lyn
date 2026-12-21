@@ -1,0 +1,5 @@
+m/mb
+i/ma
+.f/name(x: S) > S { ^str_concat("mb:", x) }
+f/run(x: S) > S { ^name(x) }
+f/runq(x: S) > S { ^mb.name(x) }

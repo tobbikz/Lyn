@@ -20,6 +20,33 @@ eval_call:
 	movq	%rdx, %r13			/* args */
 	movl	%ecx, %r12d			/* nargs */
 
+	/* a user-defined function shadows spine/surface/kit builtins of the same
+	 * unqualified name (#535): bloom prefilter, then find_fn to confirm */
+	movl	nfns(%rip), %eax
+	cmpl	%eax, ucb_n(%rip)
+	je	.Lucb_ok
+	call	ucb_rebuild
+.Lucb_ok:
+	movq	%r14, %rdi
+	call	ucb_hash
+	movl	%eax, %ecx
+	shrl	$3, %eax
+	andl	$7, %ecx
+	leaq	ucb_bits(%rip), %rdx
+	movzbl	(%rdx,%rax), %eax
+	btl	%ecx, %eax
+	jnc	.Lucb_no
+	movq	%r14, %rdi
+	movl	$46, %esi
+	call	strchr@PLT
+	testq	%rax, %rax
+	jne	.Lucb_no
+	movq	%r14, %rdi
+	call	find_fn
+	testq	%rax, %rax
+	jne	.Lcore_direct
+.Lucb_no:
+
 	movq	%r15, %rdi
 	movq	%r14, %rsi
 	movq	%r13, %rdx
@@ -171,6 +198,13 @@ eval_call:
 	call	surf_host_call
 	testl	%eax, %eax
 	jne	.Lret
+	movq	%r15, %rdi
+	movq	%r14, %rsi
+	movq	%r13, %rdx
+	movl	%r12d, %ecx
+	call	eval_call_core
+	jmp	.Lret
+.Lcore_direct:
 	movq	%r15, %rdi
 	movq	%r14, %rsi
 	movq	%r13, %rdx
@@ -1085,3 +1119,61 @@ al_\name:
 	ALW	acat, acat
 	ALW	astr, astr
 	ALW	aalloc, aalloc
+
+/* ---- user-fn name bloom (4096 bits) for #535 ---- */
+	.text
+/* ucb_hash(name) -> eax in [0,4096) */
+ucb_hash:
+	movl	$5381, %eax
+.Lucbh:
+	movzbl	(%rdi), %ecx
+	testl	%ecx, %ecx
+	je	.Lucbh_d
+	imull	$33, %eax, %eax
+	addl	%ecx, %eax
+	incq	%rdi
+	jmp	.Lucbh
+.Lucbh_d:
+	andl	$4095, %eax
+	ret
+/* rebuild from fns table (plain names at +8 of 96-byte entries) */
+ucb_rebuild:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	subq	$8, %rsp
+	leaq	ucb_bits(%rip), %rdi
+	xorl	%esi, %esi
+	movl	$512, %edx
+	call	memset@PLT
+	xorl	%ebx, %ebx
+.Lucbr:
+	cmpl	nfns(%rip), %ebx
+	jge	.Lucbr_d
+	leaq	(%rbx,%rbx,2), %rax
+	salq	$5, %rax
+	addq	fns(%rip), %rax
+	movq	8(%rax), %rdi
+	call	ucb_hash
+	movl	%eax, %ecx
+	shrl	$3, %eax
+	andl	$7, %ecx
+	movl	$1, %edx
+	shll	%cl, %edx
+	leaq	ucb_bits(%rip), %rcx
+	orb	%dl, (%rcx,%rax)
+	incl	%ebx
+	jmp	.Lucbr
+.Lucbr_d:
+	movl	nfns(%rip), %eax
+	movl	%eax, ucb_n(%rip)
+	addq	$8, %rsp
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+	.bss
+	.p2align 4
+ucb_bits:	.zero	512
+ucb_n:		.zero	4
+	.text
