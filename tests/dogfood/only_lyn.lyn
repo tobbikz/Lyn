@@ -4,7 +4,7 @@
 // a number when the file shrinks, delete the row when it is gone. Never add one.
 m/only_lyn
 
-f/left()>L{^["install.sh 93","install.ps1 51","scripts/build.sh 35","scripts/build_gui.sh 18"]}
+f/left()>L{^["install.sh 93","install.ps1 51","scripts/build.sh 35"]}
 
 f/foreign(name:S)>B{
   parts:=str_split(name,".")

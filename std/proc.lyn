@@ -1,0 +1,227 @@
+m/proc
+
+/// Programs that keep running beside us: started without a shell, with pipes or a terminal.
+/// They end when we end. Linux; one more file per system later (docs: std/sys.lyn).
+
+f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
+f/ci(n:S,a:L)>I/io{^ffi_int(ffi_sym(0,n),a)}
+
+/// list of texts as C wants it: pointers and a zero
+f/pointers(a:L[S])>I/io{
+  t:=ffi_mem(len(a)*8+8)
+  i:=0
+  r:=0
+  @i<len(a){
+    r=ffi_put(t,i*8,8,c("strdup",[get(a,i)]))
+    i=i+1
+  }
+  ^t
+}
+/// in the new process: never comes back
+f/become(argv:L[S],env:L[S],table:I)>I/io{
+  i:=0
+  r:=0
+  k:=0
+  @i<len(env){
+    k=str_find(get(env,i),"=")
+    ?k>0{r=c("setenv",[str_slice(get(env,i),0,k),str_slice(get(env,i),k+1,str_len(get(env,i))),1])}
+    i=i+1
+  }
+  i=3
+  @i<1024{r=ci("close",[i]) i=i+1}
+  /// signals we ignore must reach it
+  r=c("signal",[13,0])
+  r=ci("execvp",[get(argv,0),table])
+  r=c("_exit",[127])
+  ^0
+}
+f/pair()>L[I]/io{
+  t:=ffi_mem(8)
+  r:=ci("pipe",[t])
+  ?r!=0{^[0-1,0-1]}
+  out:=[ffi_get(t,0,4),ffi_get(t,4,4)]
+  r=ffi_free(t)
+  ^out
+}
+/// [process, its input, its output]; -1 for what is not connected. Process -1: could not start.
+/// mode 0 output, 1 output with errors, 2 only errors and no input, 3 nothing connected
+.f/start(argv:L[S],env:L[S],mode:I)>L[I]/io{
+  r:=c("signal",[13,1])
+  table:=pointers(argv)
+  a:=pair()
+  b:=pair()
+  ?get(b,1)<0{^[0-1,0-1,0-1]}
+  me:=ci("getpid",[])
+  pid:=ci("fork",[])
+  ?pid==0{
+    /// 1, 9: killed when the parent ends, also when it crashed
+    r=c("prctl",[1,9])
+    ?ci("getppid",[])!=me{r=c("_exit",[1])}
+    r=c("setsid",[])
+    nul:=ci("open",["/dev/null",2])
+    ?mode<2{r=ci("dup2",[get(a,0),0])}:{r=ci("dup2",[nul,0])}
+    ?mode<2{r=ci("dup2",[get(b,1),1])}:{r=ci("dup2",[nul,1])}
+    ?mode==1{r=ci("dup2",[get(b,1),2])}
+    ?mode==0{r=ci("dup2",[nul,2])}
+    ?mode==2{r=ci("dup2",[get(b,1),2])}
+    ?mode==3{r=ci("dup2",[nul,2])}
+    r=become(argv,env,table)
+  }
+  r=ci("close",[get(a,0)])
+  r=ci("close",[get(b,1)])
+  in:=get(a,1)
+  out:=get(b,0)
+  ?mode>=2{
+    r=ci("close",[in])
+    in=0-1
+  }
+  ?mode==3{
+    r=ci("close",[out])
+    out=0-1
+  }
+  ^[pid,in,out]
+}
+/// a program inside a terminal of its own: [process, terminal]
+.f/start_terminal(argv:L[S],env:L[S],rows:I,cols:I)>L[I]/io{
+  r:=c("signal",[13,1])
+  table:=pointers(argv)
+  m:=ci("posix_openpt",[258])
+  ?m<0{^[0-1,0-1]}
+  r=ci("grantpt",[m])
+  r=ci("unlockpt",[m])
+  name:=ffi_str(c("ptsname",[m]))
+  size:=ffi_mem(8)
+  r=ffi_put(size,0,2,rows)
+  r=ffi_put(size,2,2,cols)
+  me:=ci("getpid",[])
+  pid:=ci("fork",[])
+  ?pid==0{
+    r=c("prctl",[1,9])
+    ?ci("getppid",[])!=me{r=c("_exit",[1])}
+    r=c("setsid",[])
+    s:=ci("open",[name,2])
+    r=ci("ioctl",[s,21518,0])
+    r=ci("ioctl",[s,21524,size])
+    r=ci("dup2",[s,0])
+    r=ci("dup2",[s,1])
+    r=ci("dup2",[s,2])
+    r=become(argv,env,table)
+  }
+  ^[pid,m]
+}
+/// a program with our own terminal, input and output; waits for it: how it ended, 127 when it could not start
+.f/run_here(argv:L[S],env:L[S])>I/io{
+  table:=pointers(argv)
+  pid:=ci("fork",[])
+  r:=0
+  ?pid==0{r=become(argv,env,table)}
+  ?pid<0{^127}
+  st:=ffi_mem(8)
+  r=ci("waitpid",[pid,st,0])
+  v:=ffi_get(st,0,4)
+  r=ffi_free(st)
+  /// ended by a signal: 128 and its number, like shells say
+  ?v-v/128*128!=0{^128+v-v/128*128}
+  ^v/256
+}
+.f/alive(pid:I)>B/io{
+  ?pid<=0{^false}
+  ^ci("waitpid",[pid,0,1])==0
+}
+/// end it and everything it started
+.f/stop(pid:I)>I/io{
+  ?pid<=0{^0}
+  r:=ci("kill",[0-pid,9])
+  r=ci("kill",[pid,9])
+  ^ci("waitpid",[pid,0,0])
+}
+/// which of these can be read now (or ended): waits at most ms. Negative ones are skipped
+.f/ready(fds:L[I],ms:I)>L[I]/io{
+  n:=len(fds)
+  t:=ffi_mem(n*8+8)
+  i:=0
+  r:=0
+  @i<n{
+    r=ffi_put(t,i*8,4,get(fds,i))
+    r=ffi_put(t,i*8+4,4,1)
+    i=i+1
+  }
+  out:=[]
+  ?ci("poll",[t,n,ms])>0{
+    i=0
+    @i<n{
+      ?get(fds,i)>=0{?ffi_get(t,i*8+6,2)!=0{out=push(out,get(fds,i))}}
+      i=i+1
+    }
+  }
+  r=ffi_free(t)
+  ^out
+}
+/// up to n bytes into memory; 0 when the other side ended
+.f/read(fd:I,to:I,n:I)>I/io{
+  k:=c("read",[fd,to,n])
+  ?k<0{^0}
+  ^k
+}
+.f/write(fd:I,s:S)>B/io{
+  n:=str_len(s)
+  b:=c("strdup",[s])
+  at:=0
+  k:=1
+  @at<n{
+    k=c("write",[fd,b+at,n-at])
+    ?k<=0{
+      k=ffi_free(b)
+      ^false
+    }
+    at=at+k
+  }
+  k=ffi_free(b)
+  ^true
+}
+.f/close(fd:I)>I/io{
+  ?fd<0{^0}
+  ^ci("close",[fd])
+}
+
+/// words of a command line: spaces separate, quotes and backslash keep
+.f/words(s:S)>L[S]{
+  out:=[]
+  w:=""
+  some:=false
+  q:=""
+  i:=0
+  k:=""
+  @i<str_len(s){
+    k=str_slice(s,i,i+1)
+    ?q=="'"{
+      ?k=="'"{q=""}:{w=str_concat(w,k)}
+    }:{
+      ?k=="\\"{
+        i=i+1
+        w=str_concat(w,str_slice(s,i,i+1))
+        some=true
+      }:{
+        ?q=="\""{
+          ?k=="\""{q=""}:{w=str_concat(w,k)}
+        }:{
+          blank:=str_contains(" \t\n",k)
+          quote:=str_contains("'\"",k)
+          ?quote==true{q=k some=true}
+          ?blank==true{
+            ?some==true{out=push(out,w)}
+            w=""
+            some=false
+          }
+          ?blank==false{?quote==false{
+            w=str_concat(w,k)
+            some=true
+          }}
+        }
+      }
+    }
+    i=i+1
+  }
+  ?some==true{out=push(out,w)}
+  ^out
+}

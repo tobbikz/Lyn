@@ -1,0 +1,16 @@
+// expect: [["a","b,c","d \"e\"","line\nbreak"],["1","","ñ",""],["x"]]
+// expect: a,"b,c","d ""e"""
+// expect: {"name":"zap # no","n":1200,"f":-2.5,"on":true,"xs":["a","b"],"colors":{"bg":"#0a1426","deep":{"k":"v"}},"cmd":[{"id":"one","run":"echo \"hi\""},{"id":"two"}]}
+// expect: 0
+// expect: 2
+m/formats
+i/csv
+i/toml
+f/main()>U/io{
+  print(json_stringify(csv.read("a,\"b,c\",\"d \"\"e\"\"\",\"line\nbreak\"\r\n1,,ñ,\nx")))
+  print(csv.line(["a","b,c","d \"e\""]))
+  t:="name = \"zap # no\" # comment\nn = 1_200\nf = -2.5\non = true\nxs = [\"a\",\n  'b', # two\n]\n\n[colors]\nbg = \"#0a1426\"\n[colors.deep]\nk = 'v'\n[[cmd]]\nid = \"one\"\nrun = \"echo \\\"hi\\\"\"\n[[cmd]]\nid = \"two\"\n"
+  print(json_stringify(toml.read(t)))
+  print(toml.wrong(t))
+  print(toml.wrong("a = 1\nb ? 2\n"))
+}
