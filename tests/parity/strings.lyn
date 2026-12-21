@@ -1,0 +1,19 @@
+m/strings
+f/rep(n:I)>S{
+  s:=""
+  i:=0
+  @i<n{s=str_concat(s,"ab") i=i+1}
+  ^s
+}
+f/main()>U/io{
+  print(rep(5))
+  print(str_len(rep(200)))
+  print(str_slice("hello world",0,5))
+  ?rep(1)=="ab"{print("same")}:{print("diff")}
+  print(str_concat("n=",str_int(5000)))
+  a:=5000
+  c:=6000
+  ?a==c{print("eq")}:{print("ne")}
+  xs:=[10,20,30]
+  print(len(xs))
+}

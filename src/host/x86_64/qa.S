@@ -1,0 +1,1326 @@
+/* qa.S — `lyn qa` (parallel test runner) and `lyn grep` (literal search) (#561).
+ *
+ * lyn qa [-j JOBS] [-t SECONDS] [-k TEXT] [PATH...]      default PATH: $LYN_ROOT/tests
+ *   A .lyn file with `// expect...` comments is an expectation test; a file under a
+ *   parity/ directory must behave the same with --eval and by default. Other files
+ *   (helper modules, benchmarks) are ignored. Every run has a time limit.
+ * lyn grep [-i] [-l] [-c] TEXT [PATH...]                 default PATH: .
+ */
+	.section	.note.GNU-stack,"",@progbits
+	.text
+
+/* ---- directory walk: calls walk_cb(path) for each regular file ---- */
+/* rdi=path esi=d_type (0 unknown: ask lstat; -1: top level, follow links) */
+	.type	walk, @function
+walk:
+	pushq	%rbp
+	movq	%rsp, %rbp
+	pushq	%rbx
+	pushq	%r12
+	subq	$4240, %rsp			/* path 0..4095 · stat 4096.. */
+	movq	%rdi, %r12
+	cmpl	$8, %esi
+	je	.Lwk_file
+	cmpl	$4, %esi
+	je	.Lwk_dir
+	testl	%esi, %esi
+	jg	.Lwk_out
+	leaq	4096(%rsp), %rsi
+	je	1f
+	call	stat@PLT
+	jmp	2f
+1:	call	lstat@PLT
+2:	testl	%eax, %eax
+	jne	.Lwk_miss
+	movl	4096+24(%rsp), %eax
+	andl	$0170000, %eax
+	cmpl	$0040000, %eax
+	je	.Lwk_dir
+	cmpl	$0100000, %eax
+	jne	.Lwk_out
+.Lwk_file:
+	movq	%r12, %rdi
+	call	*walk_cb(%rip)
+	jmp	.Lwk_out
+.Lwk_dir:
+	movq	%r12, %rdi
+	call	opendir@PLT
+	testq	%rax, %rax
+	je	.Lwk_miss
+	movq	%rax, %rbx
+.Lwk_next:
+	movq	%rbx, %rdi
+	call	readdir@PLT
+	testq	%rax, %rax
+	je	.Lwk_close
+	leaq	19(%rax), %r8
+	movzbl	18(%rax), %eax
+	movl	%eax, 4096(%rsp)
+	movq	%r8, 4104(%rsp)
+	/* skip . .. .git target node_modules */
+	leaq	q_skip(%rip), %rax
+	movq	%rax, 4112(%rsp)
+.Lwk_sk:
+	movq	4112(%rsp), %rdi
+	cmpb	$0, (%rdi)
+	je	.Lwk_use
+	movq	4104(%rsp), %rsi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	je	.Lwk_next
+	addq	$16, 4112(%rsp)
+	jmp	.Lwk_sk
+.Lwk_use:
+	movq	%rsp, %rdi
+	movl	$4096, %esi
+	leaq	q_join(%rip), %rdx
+	movq	%r12, %rcx
+	movq	4104(%rsp), %r8
+	xorl	%eax, %eax
+	call	snprintf@PLT
+	cmpl	$4096, %eax
+	jge	.Lwk_next
+	movq	%rsp, %rdi
+	movl	4096(%rsp), %esi
+	call	walk
+	jmp	.Lwk_next
+.Lwk_close:
+	movq	%rbx, %rdi
+	call	closedir@PLT
+	jmp	.Lwk_out
+.Lwk_miss:
+	movq	stderr@GOTPCREL(%rip), %rax
+	movq	(%rax), %rdi
+	leaq	q_miss(%rip), %rsi
+	movq	%r12, %rdx
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	movl	$1, walk_err(%rip)
+.Lwk_out:
+	leaq	-16(%rbp), %rsp
+	popq	%r12
+	popq	%rbx
+	popq	%rbp
+	ret
+	.size	walk, .-walk
+
+/* rdi=path → rax=NUL-terminated contents (shared growing buffer) or 0, rdx=length */
+	.type	slurp, @function
+slurp:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	subq	$144, %rsp
+	xorl	%esi, %esi
+	xorl	%eax, %eax
+	call	open@PLT
+	testl	%eax, %eax
+	js	.Lsl_no
+	movl	%eax, %ebx
+	movl	%eax, %edi
+	movq	%rsp, %rsi
+	call	fstat@PLT
+	testl	%eax, %eax
+	jne	.Lsl_bad
+	movq	48(%rsp), %r12
+	leaq	1(%r12), %rsi
+	cmpq	slurp_cap(%rip), %rsi
+	jbe	1f
+	addq	%rsi, %rsi
+	movq	%rsi, slurp_cap(%rip)
+	movq	slurp_buf(%rip), %rdi
+	call	realloc@PLT
+	testq	%rax, %rax
+	je	.Lsl_bad
+	movq	%rax, slurp_buf(%rip)
+1:	xorl	%r13d, %r13d
+2:	movq	%r12, %rdx
+	subq	%r13, %rdx
+	jle	3f
+	movl	%ebx, %edi
+	movq	slurp_buf(%rip), %rsi
+	addq	%r13, %rsi
+	call	read@PLT
+	testq	%rax, %rax
+	jle	3f
+	addq	%rax, %r13
+	jmp	2b
+3:	movl	%ebx, %edi
+	call	close@PLT
+	movq	slurp_buf(%rip), %rax
+	movb	$0, (%rax,%r13)
+	movq	%r13, %rdx
+	jmp	.Lsl_ret
+.Lsl_bad:
+	movl	%ebx, %edi
+	call	close@PLT
+.Lsl_no:
+	xorl	%eax, %eax
+	xorl	%edx, %edx
+.Lsl_ret:
+	addq	$144, %rsp
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	slurp, .-slurp
+
+/* ---- lyn grep ---- */
+/* edi=argc rsi=argv → eax exit code: 0 found, 1 not found, 2 error */
+	.globl	lyn_grep_main
+	.type	lyn_grep_main, @function
+lyn_grep_main:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	movl	%edi, %r12d
+	movq	%rsi, %r13
+	movl	$2, %ebx
+.Lgm_o:
+	cmpl	%r12d, %ebx
+	jge	.Lgm_use
+	movq	(%r13,%rbx,8), %rax
+	cmpb	$'-', (%rax)
+	jne	.Lgm_pat
+	cmpb	$0, 1(%rax)
+	je	.Lgm_pat
+	incl	%ebx
+	cmpb	$'-', 1(%rax)			/* `--` ends options */
+	je	.Lgm_pat
+.Lgm_c:
+	incq	%rax
+	movzbl	(%rax), %ecx
+	testb	%cl, %cl
+	je	.Lgm_o
+	cmpb	$'i', %cl
+	jne	1f
+	movl	$1, gr_i(%rip)
+	jmp	.Lgm_c
+1:	cmpb	$'l', %cl
+	jne	1f
+	movl	$1, gr_l(%rip)
+	jmp	.Lgm_c
+1:	cmpb	$'c', %cl
+	jne	1f
+	movl	$1, gr_cnt(%rip)
+	jmp	.Lgm_c
+1:	cmpb	$'n', %cl			/* line numbers are always on */
+	je	.Lgm_c
+	jmp	.Lgm_use
+.Lgm_pat:
+	cmpl	%r12d, %ebx
+	jge	.Lgm_use
+	movq	(%r13,%rbx,8), %rdi
+	incl	%ebx
+	call	strdup@PLT
+	movq	%rax, gr_pat(%rip)
+	movq	%rax, %rdi
+	call	strlen@PLT
+	movq	%rax, gr_plen(%rip)
+	testq	%rax, %rax
+	je	.Lgm_use
+	cmpl	$0, gr_i(%rip)
+	je	1f
+	movq	gr_pat(%rip), %rdi
+	movq	%rdi, %rsi
+	movq	%rax, %rdx
+	call	lower
+1:	leaq	gr_file(%rip), %rax
+	movq	%rax, walk_cb(%rip)
+	cmpl	%r12d, %ebx
+	jl	2f
+	leaq	q_dot(%rip), %rdi
+	movl	$-1, %esi
+	call	walk
+	jmp	3f
+2:	movq	(%r13,%rbx,8), %rdi
+	movl	$-1, %esi
+	call	walk
+	incl	%ebx
+	cmpl	%r12d, %ebx
+	jl	2b
+3:	movl	$2, %eax
+	cmpl	$0, walk_err(%rip)
+	jne	.Lgm_ret
+	xorl	%eax, %eax
+	cmpq	$0, gr_hits(%rip)
+	sete	%al
+	jmp	.Lgm_ret
+.Lgm_use:
+	movq	stderr@GOTPCREL(%rip), %rax
+	movq	(%rax), %rsi
+	leaq	q_guse(%rip), %rdi
+	call	fputs@PLT
+	movl	$2, %eax
+.Lgm_ret:
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	lyn_grep_main, .-lyn_grep_main
+
+/* rdi=dst rsi=src rdx=len: ASCII lower case, 16 bytes at a time */
+	.type	lower, @function
+lower:
+	movdqa	q_A1(%rip), %xmm3
+	movdqa	q_Z1(%rip), %xmm4
+	movdqa	q_20(%rip), %xmm5
+	xorl	%ecx, %ecx
+1:	leaq	16(%rcx), %rax
+	cmpq	%rdx, %rax
+	ja	2f
+	movdqu	(%rsi,%rcx), %xmm0
+	movdqa	%xmm0, %xmm1
+	pcmpgtb	%xmm3, %xmm1			/* > 'A'-1 */
+	movdqa	%xmm4, %xmm2
+	pcmpgtb	%xmm0, %xmm2			/* < 'Z'+1 */
+	pand	%xmm2, %xmm1
+	pand	%xmm5, %xmm1
+	por	%xmm1, %xmm0
+	movdqu	%xmm0, (%rdi,%rcx)
+	movq	%rax, %rcx
+	jmp	1b
+2:	cmpq	%rdx, %rcx
+	jae	4f
+	movzbl	(%rsi,%rcx), %eax
+	leal	-65(%rax), %r8d
+	cmpb	$25, %r8b
+	ja	3f
+	orl	$32, %eax
+3:	movb	%al, (%rdi,%rcx)
+	incq	%rcx
+	jmp	2b
+4:	ret
+	.size	lower, .-lower
+
+	.type	gr_file, @function
+gr_file:
+	pushq	%rbp
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	pushq	%r15
+	subq	$40, %rsp
+	movq	%rdi, (%rsp)			/* path */
+	call	slurp
+	testq	%rax, %rax
+	je	.Lgf_out
+	movq	%rax, %rbx			/* text */
+	movq	%rdx, %r12			/* length */
+	cmpq	gr_plen(%rip), %rdx
+	jb	.Lgf_out
+	/* binary: NUL in the first KiB */
+	movl	$1024, %eax
+	cmpq	%rax, %rdx
+	cmova	%rax, %rdx
+	movq	%rbx, %rdi
+	xorl	%esi, %esi
+	call	memchr@PLT
+	testq	%rax, %rax
+	jne	.Lgf_out
+	movq	%rbx, %r13			/* text searched */
+	cmpl	$0, gr_i(%rip)
+	je	1f
+	cmpq	gr_lcap(%rip), %r12
+	jbe	2f
+	leaq	(%r12,%r12), %rsi
+	movq	%rsi, gr_lcap(%rip)
+	movq	gr_low(%rip), %rdi
+	call	realloc@PLT
+	movq	%rax, gr_low(%rip)
+2:	movq	gr_low(%rip), %r13
+	movq	%r13, %rdi
+	movq	%rbx, %rsi
+	movq	%r12, %rdx
+	call	lower
+1:	xorl	%r14d, %r14d			/* position */
+	movl	$1, %r15d			/* line of that position */
+	movq	$0, 8(%rsp)			/* hits here */
+.Lgf_find:
+	movq	%r12, %rsi
+	subq	%r14, %rsi
+	jbe	.Lgf_end
+	leaq	(%r13,%r14), %rdi
+	movq	gr_pat(%rip), %rdx
+	movq	gr_plen(%rip), %rcx
+	call	memmem@PLT
+	testq	%rax, %rax
+	je	.Lgf_end
+	subq	%r13, %rax
+	movq	%rax, %rbp			/* offset of the hit */
+	incq	gr_hits(%rip)
+	incq	8(%rsp)
+	cmpl	$0, gr_l(%rip)
+	jne	.Lgf_name
+	/* advance line start / number up to the hit */
+.Lgf_nl:
+	leaq	(%rbx,%r14), %rdi
+	movl	$10, %esi
+	movq	%rbp, %rdx
+	subq	%r14, %rdx
+	jle	.Lgf_line
+	call	memchr@PLT
+	testq	%rax, %rax
+	je	.Lgf_line
+	subq	%rbx, %rax
+	leaq	1(%rax), %r14
+	incl	%r15d
+	jmp	.Lgf_nl
+.Lgf_line:
+	leaq	(%rbx,%rbp), %rdi
+	movl	$10, %esi
+	movq	%r12, %rdx
+	subq	%rbp, %rdx
+	call	memchr@PLT
+	testq	%rax, %rax
+	jne	3f
+	leaq	(%rbx,%r12), %rax
+3:	subq	%rbx, %rax
+	movq	%rax, 16(%rsp)			/* end of line */
+	cmpl	$0, gr_cnt(%rip)
+	jne	4f
+	movq	%rax, %rcx
+	subq	%r14, %rcx
+	testq	%rcx, %rcx
+	jle	5f
+	cmpb	$13, -1(%rbx,%rax)
+	jne	5f
+	decq	%rcx
+5:	leaq	q_hit(%rip), %rdi
+	movq	(%rsp), %rsi
+	movl	%r15d, %edx
+	leaq	(%rbx,%r14), %r8
+	xorl	%eax, %eax
+	call	printf@PLT
+4:	movq	16(%rsp), %rax
+	leaq	1(%rax), %r14
+	incl	%r15d
+	jmp	.Lgf_find
+.Lgf_name:
+	movq	(%rsp), %rdi
+	call	puts@PLT
+	jmp	.Lgf_out
+.Lgf_end:
+	cmpl	$0, gr_cnt(%rip)
+	je	.Lgf_out
+	cmpq	$0, 8(%rsp)
+	je	.Lgf_out
+	leaq	q_cnt(%rip), %rdi
+	movq	(%rsp), %rsi
+	movq	8(%rsp), %rdx
+	xorl	%eax, %eax
+	call	printf@PLT
+.Lgf_out:
+	addq	$40, %rsp
+	popq	%r15
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	popq	%rbp
+	ret
+	.size	gr_file, .-gr_file
+
+/* ---- lyn qa ---- */
+/* edi=argc rsi=argv → eax exit code: 0 all passed, 1 failures, 2 usage */
+	.globl	lyn_qa_main
+	.type	lyn_qa_main, @function
+lyn_qa_main:
+	pushq	%rbp
+	movq	%rsp, %rbp
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	pushq	%r15
+	subq	$1096, %rsp			/* 0..1023 path · 1024 timespec */
+	movl	%edi, %r12d
+	movq	%rsi, %r13
+	movl	$84, %edi			/* _SC_NPROCESSORS_ONLN */
+	call	sysconf@PLT
+	movl	%eax, %r14d			/* jobs */
+	leaq	qa_add(%rip), %rax
+	movq	%rax, walk_cb(%rip)
+	movl	$2, %ebx
+.Lqm_o:
+	cmpl	%r12d, %ebx
+	jge	.Lqm_paths
+	movq	(%r13,%rbx,8), %rax
+	cmpb	$'-', (%rax)
+	jne	.Lqm_paths
+	movzbl	1(%rax), %r15d
+	incl	%ebx
+	cmpl	%r12d, %ebx
+	jge	.Lqm_use
+	movq	(%r13,%rbx,8), %rdi
+	incl	%ebx
+	cmpb	$'k', %r15b
+	jne	1f
+	movq	%rdi, qa_filter(%rip)
+	jmp	.Lqm_o
+1:	call	atoi@PLT
+	testl	%eax, %eax
+	jle	.Lqm_use
+	cmpb	$'j', %r15b
+	jne	1f
+	movl	%eax, %r14d
+	jmp	.Lqm_o
+1:	cmpb	$'t', %r15b
+	jne	.Lqm_use
+	imull	$1000, %eax, %eax
+	movl	%eax, qa_limit(%rip)
+	jmp	.Lqm_o
+.Lqm_paths:
+	leaq	1024(%rsp), %rsi
+	movl	$1, %edi
+	call	clock_gettime@PLT
+	cmpl	%r12d, %ebx
+	jl	2f
+	call	lyn_root
+	movq	%rsp, %rdi
+	movl	$1024, %esi
+	leaq	q_tests(%rip), %rdx
+	movq	%rax, %rcx
+	xorl	%eax, %eax
+	call	snprintf@PLT
+	movq	%rsp, %rdi
+	movl	$-1, %esi
+	call	walk
+	jmp	3f
+2:	movq	(%r13,%rbx,8), %rdi
+	movl	$-1, %esi
+	call	walk
+	incl	%ebx
+	cmpl	%r12d, %ebx
+	jl	2b
+3:	movl	$2, %eax
+	cmpl	$0, walk_err(%rip)
+	jne	.Lqm_ret
+	movslq	qa_n(%rip), %r12
+	testq	%r12, %r12
+	je	.Lqm_none
+	movq	qa_list(%rip), %rdi
+	movq	%r12, %rsi
+	movl	$8, %edx
+	leaq	qa_cmp(%rip), %rcx
+	call	qsort@PLT
+	/* one 1 KiB result per test, shared with the workers; slot 0 = next index */
+	leaq	1(%r12), %rsi
+	salq	$10, %rsi
+	xorl	%edi, %edi
+	movl	$3, %edx
+	movl	$0x21, %ecx
+	movl	$-1, %r8d
+	xorl	%r9d, %r9d
+	call	mmap@PLT
+	cmpq	$-1, %rax
+	je	.Lqm_use
+	movq	%rax, qa_shm(%rip)
+	cmpl	%r12d, %r14d
+	cmovg	%r12d, %r14d
+	xorl	%edi, %edi
+	call	fflush@PLT
+	xorl	%ebx, %ebx
+.Lqm_fork:
+	call	fork@PLT
+	testl	%eax, %eax
+	jne	.Lqm_parent
+.Lqm_work:
+	movl	$1, %eax
+	movq	qa_shm(%rip), %rcx
+	lock xaddl %eax, (%rcx)
+	cmpl	%r12d, %eax
+	jge	4f
+	movl	%eax, %edi
+	call	qa_one
+	jmp	.Lqm_work
+4:	xorl	%edi, %edi
+	call	_exit@PLT
+.Lqm_parent:
+	incl	%ebx
+	cmpl	%r14d, %ebx
+	jl	.Lqm_fork
+5:	movl	$-1, %edi
+	xorl	%esi, %esi
+	xorl	%edx, %edx
+	call	waitpid@PLT
+	testl	%eax, %eax
+	jg	5b
+	/* report */
+	xorl	%ebx, %ebx
+	xorl	%r13d, %r13d			/* failed */
+	xorl	%r15d, %r15d			/* runs */
+.Lqm_rep:
+	cmpl	%r12d, %ebx
+	jge	.Lqm_sum
+	leaq	1(%rbx), %rax
+	salq	$10, %rax
+	addq	qa_shm(%rip), %rax
+	addl	4(%rax), %r15d
+	cmpl	$1, (%rax)			/* 1 = passed, 0 = worker died, 2 = failed */
+	je	6f
+	incl	%r13d
+	leaq	16(%rax), %rdx
+	movq	qa_list(%rip), %rcx
+	movq	(%rcx,%rbx,8), %rsi
+	leaq	q_fail(%rip), %rdi
+	xorl	%eax, %eax
+	call	printf@PLT
+6:	incl	%ebx
+	jmp	.Lqm_rep
+.Lqm_sum:
+	leaq	1040(%rsp), %rsi
+	movl	$1, %edi
+	call	clock_gettime@PLT
+	movq	1040(%rsp), %rax
+	subq	1024(%rsp), %rax
+	imulq	$1000, %rax, %rax
+	movq	%rax, %rcx
+	movq	1048(%rsp), %rax
+	subq	1032(%rsp), %rax
+	cqto
+	movl	$1000000, %esi
+	idivq	%rsi
+	addq	%rax, %rcx
+	movl	%r12d, %esi
+	subl	%r13d, %esi
+	movl	%r13d, %edx
+	movq	%rcx, %r8
+	movl	%r15d, %ecx
+	movl	%r14d, %r9d
+	leaq	q_sum(%rip), %rdi
+	xorl	%eax, %eax
+	call	printf@PLT
+	xorl	%eax, %eax
+	testl	%r13d, %r13d
+	setne	%al
+	jmp	.Lqm_ret
+.Lqm_none:
+	leaq	q_none(%rip), %rdi
+	call	puts@PLT
+	movl	$2, %eax
+	jmp	.Lqm_ret
+.Lqm_use:
+	movq	stderr@GOTPCREL(%rip), %rax
+	movq	(%rax), %rsi
+	leaq	q_quse(%rip), %rdi
+	call	fputs@PLT
+	movl	$2, %eax
+.Lqm_ret:
+	leaq	-40(%rbp), %rsp
+	popq	%r15
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	popq	%rbp
+	ret
+	.size	lyn_qa_main, .-lyn_qa_main
+
+	.type	qa_cmp, @function
+qa_cmp:
+	movq	(%rdi), %rdi
+	movq	(%rsi), %rsi
+	jmp	strcmp@PLT
+	.size	qa_cmp, .-qa_cmp
+
+/* walk callback: keep tests */
+	.type	qa_add, @function
+qa_add:
+	pushq	%rbx
+	movq	%rdi, %rbx
+	call	strlen@PLT
+	cmpq	$4, %rax
+	jbe	.Lqa_no
+	cmpl	$0x6e796c2e, -4(%rbx,%rax)	/* ".lyn" */
+	jne	.Lqa_no
+	movq	qa_filter(%rip), %rsi
+	testq	%rsi, %rsi
+	je	1f
+	movq	%rbx, %rdi
+	call	strstr@PLT
+	testq	%rax, %rax
+	je	.Lqa_no
+1:	movq	%rbx, %rdi
+	leaq	q_parity(%rip), %rsi
+	call	strstr@PLT
+	testq	%rax, %rax
+	jne	.Lqa_yes
+	movq	%rbx, %rdi
+	call	slurp
+	testq	%rax, %rax
+	je	.Lqa_no
+	movq	%rax, %rdi
+	leaq	q_mark(%rip), %rsi
+	call	strstr@PLT
+	testq	%rax, %rax
+	je	.Lqa_no
+.Lqa_yes:
+	movslq	qa_n(%rip), %rsi
+	incl	qa_n(%rip)
+	leaq	8(,%rsi,8), %rsi
+	movq	qa_list(%rip), %rdi
+	call	realloc@PLT
+	movq	%rax, qa_list(%rip)
+	movq	%rbx, %rdi
+	call	strdup@PLT
+	movslq	qa_n(%rip), %rcx
+	movq	qa_list(%rip), %rdx
+	movq	%rax, -8(%rdx,%rcx,8)
+.Lqa_no:
+	popq	%rbx
+	ret
+	.size	qa_add, .-qa_add
+
+/* edi = test index. Runs in a worker; fills its result slot. */
+	.type	qa_one, @function
+qa_one:
+	pushq	%rbp
+	movq	%rsp, %rbp
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	pushq	%r15
+	subq	$24, %rsp
+	movslq	%edi, %rax
+	leaq	1(%rax), %rbx
+	salq	$10, %rbx
+	addq	qa_shm(%rip), %rbx		/* slot */
+	movq	qa_list(%rip), %rcx
+	movq	(%rcx,%rax,8), %r12		/* path */
+	movq	$0, qa_err(%rip)
+	movq	$0, qa_pre(%rip)
+	movq	$0, qa_args(%rip)
+	movl	$0, qa_nenv(%rip)
+	movl	$0, qa_hasexp(%rip)
+	movb	$0, qa_exp(%rip)
+	leaq	qa_exp(%rip), %r15		/* write position */
+	movq	%r12, %rdi
+	call	slurp
+	testq	%rax, %rax
+	je	.Lq1_nofile
+	movq	%rax, %r13
+.Lq1_line:
+	cmpb	$0, (%r13)
+	je	.Lq1_parsed
+	movq	%r13, %rdi
+	leaq	q_eol(%rip), %rsi
+	call	strcspn@PLT
+	leaq	(%r13,%rax), %r14		/* end of line */
+	movzbl	(%r14), %eax
+	movb	$0, (%r14)
+	testb	%al, %al
+	je	1f
+	incq	%r14
+1:	cmpw	$0x2f2f, (%r13)			/* only `//` lines */
+	jne	.Lq1_nextl
+	movq	%r13, %rdi
+	leaq	q_dexp(%rip), %rsi
+	movl	$11, %edx
+	call	strncmp@PLT
+	testl	%eax, %eax
+	jne	2f
+	cmpl	$0, qa_hasexp(%rip)
+	je	3f
+	movb	$10, (%r15)
+	incq	%r15
+3:	movl	$1, qa_hasexp(%rip)
+	leaq	11(%r13), %rdi
+	call	strlen@PLT
+	leaq	qa_exp+8000(%rip), %rcx
+	leaq	(%r15,%rax), %rdx
+	cmpq	%rcx, %rdx
+	jae	.Lq1_nextl
+	movq	%r15, %rdi
+	leaq	11(%r13), %rsi
+	call	stpcpy@PLT
+	movq	%rax, %r15
+	jmp	.Lq1_nextl
+2:	movq	%r13, %rdi
+	leaq	q_derr(%rip), %rsi
+	movl	$15, %edx
+	call	strncmp@PLT
+	testl	%eax, %eax
+	jne	2f
+	leaq	15(%r13), %rax
+	movq	%rax, qa_err(%rip)
+	jmp	.Lq1_nextl
+2:	movq	%r13, %rdi
+	leaq	q_dout(%rip), %rsi
+	movl	$15, %edx
+	call	strncmp@PLT
+	testl	%eax, %eax
+	jne	2f
+	leaq	15(%r13), %rax
+	movq	%rax, qa_pre(%rip)
+	jmp	.Lq1_nextl
+2:	movq	%r13, %rdi
+	leaq	q_denv(%rip), %rsi
+	movl	$8, %edx
+	call	strncmp@PLT
+	testl	%eax, %eax
+	jne	2f
+	movslq	qa_nenv(%rip), %rax
+	cmpl	$8, %eax
+	jge	.Lq1_nextl
+	leaq	8(%r13), %rcx
+	leaq	qa_env(%rip), %rdx
+	movq	%rcx, (%rdx,%rax,8)
+	incl	qa_nenv(%rip)
+	jmp	.Lq1_nextl
+2:	movq	%r13, %rdi
+	leaq	q_darg(%rip), %rsi
+	movl	$9, %edx
+	call	strncmp@PLT
+	testl	%eax, %eax
+	jne	.Lq1_nextl
+	leaq	9(%r13), %rax
+	movq	%rax, qa_args(%rip)
+.Lq1_nextl:
+	movq	%r14, %r13
+	jmp	.Lq1_line
+.Lq1_parsed:
+	/* expectation test? */
+	movl	qa_hasexp(%rip), %eax
+	cltq
+	orq	qa_err(%rip), %rax
+	orq	qa_pre(%rip), %rax
+	je	.Lq1_parity
+	movq	qa_args(%rip), %rdi
+	testq	%rdi, %rdi
+	jne	.Lq1_last
+	leaq	q_eval(%rip), %rdi
+	leaq	q_teval(%rip), %r14
+	call	.Lq1_tier
+	testl	%eax, %eax
+	je	.Lq1_out
+	xorl	%edi, %edi
+	leaq	q_tdef(%rip), %r14
+	call	.Lq1_tier
+	jmp	.Lq1_out
+.Lq1_last:
+	movq	%rdi, %r14
+	call	.Lq1_tier
+	jmp	.Lq1_out
+.Lq1_parity:
+	leaq	q_eval(%rip), %rdi
+	movq	%r12, %rsi
+	leaq	qa_out2(%rip), %rdx
+	call	qa_run
+	incl	4(%rbx)
+	movl	%eax, -48(%rbp)
+	leaq	qa_out2(%rip), %rdi
+	movl	$1, %esi
+	call	qa_norm
+	xorl	%edi, %edi
+	movq	%r12, %rsi
+	leaq	qa_out(%rip), %rdx
+	call	qa_run
+	incl	4(%rbx)
+	movl	%eax, %r13d
+	leaq	qa_out(%rip), %rdi
+	movl	$1, %esi
+	call	qa_norm
+	leaq	q_tpar(%rip), %r14
+	cmpl	$-1, %r13d
+	je	.Lq1_time
+	cmpl	$-1, -48(%rbp)
+	je	.Lq1_time
+	cmpl	%r13d, -48(%rbp)
+	jne	.Lq1_pdiff
+	cmpl	$128, %r13d			/* a crash is never a pass, even in both */
+	jge	.Lq1_pdiff
+	leaq	qa_out(%rip), %rdi
+	leaq	qa_out2(%rip), %rsi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	jne	.Lq1_pdiff
+	movl	$1, (%rbx)
+	jmp	.Lq1_out
+.Lq1_pdiff:
+	/* show both from the first line that differs */
+	movl	$2, (%rbx)
+	leaq	qa_out(%rip), %rdi
+	leaq	qa_out2(%rip), %rsi
+	movq	%rdi, %r9
+	movq	%rsi, %r10
+4:	movzbl	(%rdi), %eax
+	cmpb	(%rsi), %al
+	jne	5f
+	testb	%al, %al
+	je	5f
+	incq	%rdi
+	incq	%rsi
+	cmpb	$10, %al
+	jne	4b
+	movq	%rdi, %r9
+	movq	%rsi, %r10
+	jmp	4b
+5:	subq	$8, %rsp
+	pushq	%r9
+	leaq	16(%rbx), %rdi
+	movl	$1000, %esi
+	leaq	q_pdiff(%rip), %rdx
+	movl	-48(%rbp), %ecx
+	movq	%r10, %r8
+	movl	%r13d, %r9d
+	xorl	%eax, %eax
+	call	snprintf@PLT
+	addq	$16, %rsp
+.Lq1_out:
+	leaq	-40(%rbp), %rsp
+	popq	%r15
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	popq	%rbp
+	ret
+.Lq1_nofile:
+	movl	$2, (%rbx)
+	jmp	.Lq1_out
+.Lq1_time:
+	movl	$2, (%rbx)
+	leaq	16(%rbx), %rdi
+	movl	$1000, %esi
+	leaq	q_time(%rip), %rdx
+	movq	%r14, %rcx
+	movl	qa_limit(%rip), %r8d
+	xorl	%eax, %eax
+	call	snprintf@PLT
+	jmp	.Lq1_out
+
+/* local: rdi=flag r14=tier name. eax=1 passed (slot updated) */
+.Lq1_tier:
+	subq	$8, %rsp
+	movq	%r12, %rsi
+	leaq	qa_out(%rip), %rdx
+	call	qa_run
+	incl	4(%rbx)
+	movl	%eax, %r13d
+	leaq	qa_out(%rip), %rdi
+	xorl	%esi, %esi
+	call	qa_norm
+	cmpl	$-1, %r13d
+	je	.Lq1_time
+	cmpl	$128, %r13d
+	jge	.Lqt_bad
+	cmpq	$0, qa_pre(%rip)
+	jne	.Lqt_pre
+	cmpq	$0, qa_err(%rip)
+	jne	.Lqt_err
+	testl	%r13d, %r13d
+	jne	.Lqt_bad
+	leaq	qa_out(%rip), %rdi
+	leaq	qa_exp(%rip), %rsi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	jne	.Lqt_bad
+.Lqt_ok:
+	movl	$1, (%rbx)
+	movl	$1, %eax
+	addq	$8, %rsp
+	ret
+.Lqt_err:
+	testl	%r13d, %r13d
+	je	.Lqt_bad
+	leaq	qa_out(%rip), %rdi
+	movq	qa_err(%rip), %rsi
+	call	strstr@PLT
+	testq	%rax, %rax
+	jne	.Lqt_ok
+.Lqt_bad:
+	movl	$2, (%rbx)
+	leaq	16(%rbx), %rdi
+	movl	$1000, %esi
+	leaq	q_bad(%rip), %rdx
+	movq	%r14, %rcx
+	movl	%r13d, %r8d
+	leaq	qa_out(%rip), %r9
+	xorl	%eax, %eax
+	call	snprintf@PLT
+	xorl	%eax, %eax
+	addq	$8, %rsp
+	ret
+.Lqt_pre:
+	/* a|b|c: same number of lines, each starting with its part */
+	testl	%r13d, %r13d
+	je	.Lqt_bad
+	leaq	qa_out(%rip), %rdi
+	movq	qa_pre(%rip), %rsi
+6:	movzbl	(%rsi), %eax
+	testb	%al, %al
+	je	7f
+	cmpb	$'|', %al
+	je	7f
+	cmpb	(%rdi), %al
+	jne	.Lqt_bad
+	incq	%rsi
+	incq	%rdi
+	jmp	6b
+7:	movzbl	(%rdi), %ecx			/* rest of the line is free */
+	testb	%cl, %cl
+	je	8f
+	incq	%rdi
+	cmpb	$10, %cl
+	jne	7b
+	testb	%al, %al
+	je	.Lqt_bad
+	incq	%rsi
+	jmp	6b
+8:	testb	%al, %al
+	je	.Lqt_ok
+	jmp	.Lqt_bad
+	.size	qa_one, .-qa_one
+
+/* rdi=flag or 0, rsi=test path, rdx=64 KiB buffer
+ * → eax = exit code, 128+signal, or -1 when the time limit was hit */
+	.type	qa_run, @function
+qa_run:
+	pushq	%rbp
+	movq	%rsp, %rbp
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	pushq	%r15
+	subq	$88, %rsp			/* 0 pipe · 8 pollfd · 16 status · 24 ts · 40 argv[4] */
+	movq	%rdi, %r12
+	movq	%rsi, %r13
+	movq	%rdx, %r14
+	movq	%rsp, %rdi
+	movl	$02000000, %esi			/* O_CLOEXEC */
+	call	pipe2@PLT
+	call	fork@PLT
+	testl	%eax, %eax
+	je	.Lqr_child
+	movl	%eax, %ebx
+	movl	4(%rsp), %edi
+	call	close@PLT
+	/* also from the parent: no race with the kill below */
+	movl	%ebx, %edi
+	movl	%ebx, %esi
+	call	setpgid@PLT
+	leaq	24(%rsp), %rsi
+	movl	$1, %edi
+	call	clock_gettime@PLT
+	imulq	$1000, 24(%rsp), %rax
+	movq	%rax, %rcx
+	movq	32(%rsp), %rax
+	xorl	%edx, %edx
+	movl	$1000000, %esi
+	divq	%rsi
+	addq	%rcx, %rax
+	movslq	qa_limit(%rip), %rcx
+	addq	%rcx, %rax
+	movq	%rax, 40(%rsp)			/* deadline, ms */
+	xorl	%r15d, %r15d
+.Lqr_loop:
+	leaq	24(%rsp), %rsi
+	movl	$1, %edi
+	call	clock_gettime@PLT
+	imulq	$1000, 24(%rsp), %rax
+	movq	%rax, %rcx
+	movq	32(%rsp), %rax
+	xorl	%edx, %edx
+	movl	$1000000, %esi
+	divq	%rsi
+	addq	%rax, %rcx
+	movq	40(%rsp), %rdx
+	subq	%rcx, %rdx
+	jle	.Lqr_kill
+	movl	(%rsp), %eax
+	movl	%eax, 8(%rsp)
+	movl	$1, 12(%rsp)			/* POLLIN */
+	leaq	8(%rsp), %rdi
+	movl	$1, %esi
+	call	poll@PLT
+	testl	%eax, %eax
+	jle	.Lqr_loop
+	/* past 60 KiB the rest is read and dropped */
+	leaq	(%r14,%r15), %rsi
+	movl	$61440, %edx
+	subq	%r15, %rdx
+	jg	1f
+	leaq	qa_sink(%rip), %rsi
+	movl	$4096, %edx
+1:	movl	(%rsp), %edi
+	call	read@PLT
+	testq	%rax, %rax
+	jle	.Lqr_eof
+	cmpq	$61440, %r15
+	jge	.Lqr_loop
+	addq	%rax, %r15
+	jmp	.Lqr_loop
+.Lqr_kill:
+	movl	%ebx, %edi
+	negl	%edi
+	movl	$9, %esi
+	call	kill@PLT
+	movl	$-1, %r12d
+	jmp	2f
+.Lqr_eof:
+	xorl	%r12d, %r12d
+2:	movb	$0, (%r14,%r15)
+	movl	(%rsp), %edi
+	call	close@PLT
+	movl	%ebx, %edi
+	leaq	16(%rsp), %rsi
+	xorl	%edx, %edx
+	call	waitpid@PLT
+	movl	%r12d, %eax
+	testl	%eax, %eax
+	jne	3f
+	movl	16(%rsp), %ecx
+	movl	%ecx, %eax
+	andl	$0x7f, %eax
+	jne	4f
+	movl	%ecx, %eax
+	shrl	$8, %eax
+	andl	$0xff, %eax
+	jmp	3f
+4:	addl	$128, %eax
+3:	leaq	-40(%rbp), %rsp
+	popq	%r15
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	popq	%rbp
+	ret
+.Lqr_child:
+	xorl	%edi, %edi
+	xorl	%esi, %esi
+	call	setpgid@PLT
+	movl	4(%rsp), %edi
+	movl	$1, %esi
+	call	dup2@PLT
+	movl	4(%rsp), %edi
+	movl	$2, %esi
+	call	dup2@PLT
+	leaq	q_null(%rip), %rdi
+	xorl	%esi, %esi
+	xorl	%eax, %eax
+	call	open@PLT
+	movl	%eax, %edi
+	xorl	%esi, %esi
+	call	dup2@PLT
+	xorl	%ebx, %ebx
+5:	cmpl	qa_nenv(%rip), %ebx
+	jge	6f
+	leaq	qa_env(%rip), %rax
+	movq	(%rax,%rbx,8), %rdi
+	call	putenv@PLT
+	incl	%ebx
+	jmp	5b
+	/* run beside the test, so imports and messages use short paths */
+6:	movq	%r13, %rdi
+	movl	$'/', %esi
+	call	strrchr@PLT
+	testq	%rax, %rax
+	je	7f
+	movb	$0, (%rax)
+	movq	%r13, %rdi
+	leaq	1(%rax), %r13
+	call	chdir@PLT
+7:	leaq	q_lyn(%rip), %rax
+	movq	%rax, 40(%rsp)
+	leaq	48(%rsp), %rcx
+	testq	%r12, %r12
+	je	8f
+	movq	%r12, (%rcx)
+	addq	$8, %rcx
+8:	movq	%r13, (%rcx)
+	movq	$0, 8(%rcx)
+	leaq	q_self(%rip), %rdi
+	leaq	40(%rsp), %rsi
+	call	execv@PLT
+	movl	$127, %edi
+	call	_exit@PLT
+	.size	qa_run, .-qa_run
+
+/* rdi=text (edited in place) esi=1 for parity. Drops AOT-gap notices; for parity also
+ * the list of calls and the position of E506 / kit errors, which only eval knows. */
+	.type	qa_norm, @function
+qa_norm:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	pushq	%r15
+	movq	%rdi, %rbx			/* read */
+	movq	%rdi, %r12			/* write */
+	movq	%rdi, %r15			/* start */
+	movl	%esi, %r13d
+.Lqn_l:
+	cmpb	$0, (%rbx)
+	je	.Lqn_end
+	movq	%rbx, %rdi
+	movl	$10, %esi
+	call	strchrnul@PLT
+	movq	%rax, %r14			/* end of line */
+	leaq	q_n1(%rip), %rsi
+	movl	$8, %edx
+	call	.Lqn_is
+	je	.Lqn_skip
+	leaq	q_n2(%rip), %rsi
+	movl	$13, %edx
+	call	.Lqn_is
+	je	.Lqn_skip
+	testl	%r13d, %r13d
+	je	.Lqn_copy
+	leaq	q_n3(%rip), %rsi
+	movl	$13, %edx
+	call	.Lqn_is
+	je	.Lqn_skip
+	leaq	q_n4(%rip), %rsi
+	movl	$6, %edx
+	call	.Lqn_is
+	je	.Lqn_skip
+	leaq	q_n5(%rip), %rsi
+	movl	$9, %edx
+	call	.Lqn_is
+	je	.Lqn_cut
+	leaq	q_n6(%rip), %rsi
+	movl	$8, %edx
+	call	.Lqn_is
+	jne	.Lqn_copy
+.Lqn_cut:
+	movq	%rbx, %rdi
+	movq	%r14, %rsi
+	subq	%rbx, %rsi
+	leaq	q_infn(%rip), %rdx
+	movl	$8, %ecx
+	call	memmem@PLT
+	testq	%rax, %rax
+	je	.Lqn_copy
+	movq	%rax, %rdx
+	jmp	1f
+.Lqn_copy:
+	movq	%r14, %rdx
+1:	subq	%rbx, %rdx
+	movq	%r12, %rdi
+	movq	%rbx, %rsi
+	addq	%rdx, %r12
+	movzbl	(%r14), %eax			/* newline or end, before it can be overwritten */
+	movb	%al, qn_term(%rip)
+	call	memmove@PLT
+	movb	$10, (%r12)
+	incq	%r12
+	leaq	1(%r14), %rbx
+	cmpb	$0, qn_term(%rip)
+	jne	.Lqn_l
+	jmp	.Lqn_end
+.Lqn_skip:
+	movq	%r14, %rbx
+	cmpb	$0, (%rbx)
+	je	.Lqn_end
+	incq	%rbx
+	jmp	.Lqn_l
+.Lqn_end:
+	/* strip trailing newlines */
+3:	cmpq	%r15, %r12
+	jbe	4f
+	cmpb	$10, -1(%r12)
+	jne	4f
+	decq	%r12
+	jmp	3b
+4:	movb	$0, (%r12)
+	popq	%r15
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+.Lqn_is:
+	subq	$8, %rsp
+	movq	%rbx, %rdi
+	call	strncmp@PLT
+	addq	$8, %rsp
+	testl	%eax, %eax
+	ret
+	.size	qa_norm, .-qa_norm
+
+	.section	.rodata
+	.align	16
+q_A1:	.fill	16,1,64
+q_Z1:	.fill	16,1,91
+q_20:	.fill	16,1,32
+/* 16-byte entries, empty = end */
+q_skip:	.ascii	".\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0"
+	.ascii	"..\0\0\0\0\0\0\0\0\0\0\0\0\0\0"
+	.ascii	".git\0\0\0\0\0\0\0\0\0\0\0\0"
+	.ascii	"target\0\0\0\0\0\0\0\0\0\0"
+	.ascii	"node_modules\0\0\0\0"
+	.byte	0
+q_join:	.string	"%s/%s"
+q_miss:	.string	"lyn: cannot open %s\n"
+q_dot:	.string	"."
+q_hit:	.string	"%s:%d:%.*s\n"
+q_cnt:	.string	"%s:%lld\n"
+q_guse:	.string	"usage: lyn grep [-i] [-l] [-c] TEXT [PATH...]\n"
+q_quse:	.string	"usage: lyn qa [-j JOBS] [-t SECONDS] [-k TEXT] [PATH...]\n"
+q_tests: .string "%s/tests"
+q_none:	.string	"qa: no tests found"
+q_fail:	.string	"FAIL %s %s\n"
+q_sum:	.string	"qa: %d passed, %d failed (%d runs) in %lld ms, %d jobs\n"
+q_parity: .string "/parity/"
+q_mark:	.string	"// expect"
+q_eol:	.string	"\r\n"
+q_dexp:	.string	"// expect: "
+q_derr:	.string	"// expect-err: "
+q_dout:	.string	"// expect-out: "
+q_denv:	.string	"// env: "
+q_darg:	.string	"// args: "
+q_eval:	.string	"--eval"
+q_teval: .string "eval"
+q_tdef:	.string	"default"
+q_tpar:	.string	"parity"
+q_bad:	.string	"[%s] exit %d, got:\n%.700s"
+q_time:	.string	"[%s] stopped after %d ms"
+q_pdiff: .string "[parity]\n  eval    exit %d: %.400s\n  default exit %d: %.400s"
+q_null:	.string	"/dev/null"
+q_self:	.string	"/proc/self/exe"
+q_lyn:	.string	"lyn"
+q_n1:	.string	"AOT gap "
+q_n2:	.string	"lyn: AOT gap:"
+q_n3:	.string	"  called from"
+q_n4:	.string	"  ... "
+q_n5:	.string	"lyn: E506"
+q_n6:	.string	"lyn: kit"
+q_infn:	.string	" (in fn "
+
+	.data
+qa_limit: .long	10000				/* ms per run */
+
+	.bss
+	.align	8
+qn_term: .skip	8
+walk_cb: .skip	8
+slurp_buf: .skip 8
+slurp_cap: .skip 8
+gr_pat:	.skip	8
+gr_plen: .skip	8
+gr_hits: .skip	8
+gr_low:	.skip	8
+gr_lcap: .skip	8
+qa_filter: .skip 8
+qa_list: .skip	8
+qa_shm:	.skip	8
+qa_err:	.skip	8
+qa_pre:	.skip	8
+qa_args: .skip	8
+qa_env:	.skip	64
+walk_err: .skip	4
+gr_i:	.skip	4
+gr_l:	.skip	4
+gr_cnt:	.skip	4
+qa_n:	.skip	4
+qa_nenv: .skip	4
+qa_hasexp: .skip 4
+qa_exp:	.skip	8192
+qa_out:	.skip	65536
+qa_out2: .skip	65536
+qa_sink: .skip	4096

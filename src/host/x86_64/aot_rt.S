@@ -3,7 +3,76 @@
  * until a fuller runtime is linked.
  */
 	.section	.note.GNU-stack,"",@progbits
+/* every value of the program is a cell of gc.S (included below); nothing is freed by hand */
+#define malloc	lyn_aot_malloc
+#define strdup	lyn_aot_strdup
+#define free	lyn_aot_nofree
 	.text
+
+	.globl	lyn_aot_malloc
+	.type	lyn_aot_malloc, @function
+lyn_aot_malloc:
+	jmp	gc_alloc
+	.size	lyn_aot_malloc, .-lyn_aot_malloc
+	.type	lyn_aot_nofree, @function
+lyn_aot_nofree:
+	ret
+	.size	lyn_aot_nofree, .-lyn_aot_nofree
+	.type	lyn_aot_strdup, @function
+lyn_aot_strdup:
+	pushq	%rbx
+	pushq	%r12
+	subq	$8, %rsp
+	movq	%rdi, %rbx
+	call	strlen@PLT
+	leaq	1(%rax), %r12
+	movq	%r12, %rdi
+	call	gc_alloc
+	movq	%rax, %rdi
+	movq	%rbx, %rsi
+	movq	%r12, %rdx
+	call	memcpy@PLT
+	addq	$8, %rsp
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	lyn_aot_strdup, .-lyn_aot_strdup
+
+	/* a fresh string per call: a shared buffer made two str_int results alias */
+	.globl	lyn_aot_str_int
+	.type	lyn_aot_str_int, @function
+lyn_aot_str_int:
+	subq	$40, %rsp
+	movq	%rdi, %rcx
+	movq	%rsp, %rdi
+	movl	$32, %esi
+	leaq	.Lsi_fmt(%rip), %rdx
+	xorl	%eax, %eax
+	call	snprintf@PLT
+	movq	%rsp, %rdi
+	call	lyn_aot_strdup
+	addq	$40, %rsp
+	ret
+	.size	lyn_aot_str_int, .-lyn_aot_str_int
+
+	.globl	lyn_aot_str_float
+	.type	lyn_aot_str_float, @function
+lyn_aot_str_float:
+	subq	$40, %rsp
+	call	lyn_aot_primal
+	movq	%rax, %xmm0
+	movq	%rsp, %rdi
+	movl	$32, %esi
+	leaq	.Lsf_g(%rip), %rdx
+	movl	$1, %eax
+	call	snprintf@PLT
+	movq	%rsp, %rdi
+	call	lyn_aot_strdup
+	addq	$40, %rsp
+	ret
+	.size	lyn_aot_str_float, .-lyn_aot_str_float
+.Lsi_fmt: .string "%lld"
+.Lsf_g:	.string	"%g"
 
 	.globl	lyn_aot_write_file
 	.type	lyn_aot_write_file, @function
@@ -945,9 +1014,17 @@ lyn_aot_looks_str:
 	jne	.Lls0
 .Lls_okva:
 	xorl	%ecx, %ecx
+	call	.Lls_probe
+	jnz	.Lls0
 .Lls_l:
 	cmpl	$256, %ecx
 	jge	.Lls0
+	leaq	(%rbx,%rcx), %rax
+	testl	$4095, %eax			/* entering a new page */
+	jnz	.Lls_rd
+	call	.Lls_probe
+	jnz	.Lls0
+.Lls_rd:
 	movzbl	(%rbx,%rcx), %eax
 	testb	%al, %al
 	jz	.Lls1
@@ -971,7 +1048,216 @@ lyn_aot_looks_str:
 	xorl	%eax, %eax
 	popq	%rbx
 	ret
+	/* ZF=1 when (%rbx,%rcx) is readable. The word may be a plain Int (print(5000)),
+	 * so it must not be dereferenced first. rt_sigprocmask with a bad `how` copies
+	 * the set in, then fails: EFAULT = unreadable, EINVAL = readable. */
+.Lls_probe:
+	pushq	%rdi
+	pushq	%rsi
+	pushq	%rdx
+	pushq	%rcx
+	pushq	%r10
+	pushq	%r11
+	leaq	(%rbx,%rcx), %rsi
+	andq	$-8, %rsi
+	movq	$-1, %rdi
+	xorl	%edx, %edx
+	movl	$8, %r10d
+	movl	$14, %eax
+	syscall
+	popq	%r11
+	popq	%r10
+	popq	%rcx
+	popq	%rdx
+	popq	%rsi
+	popq	%rdi
+	cmpq	$-22, %rax
+	ret
 	.size	lyn_aot_looks_str, .-lyn_aot_looks_str
+
+	/* `jo lyn_aot_ovf` target: checked Int arithmetic overflowed */
+	.globl	lyn_aot_ovf
+	.type	lyn_aot_ovf, @function
+lyn_aot_ovf:
+	leaq	.Le513(%rip), %r12
+	/* r12 = message; the lyntrap record {line, fn} follows the cold call */
+.Laot_die:
+	movq	(%rsp), %r13
+	andq	$-16, %rsp
+	movq	stdout@GOTPCREL(%rip), %rax
+	movq	(%rax), %rdi
+	call	fflush@PLT
+	movq	stderr@GOTPCREL(%rip), %rbx
+	movq	(%rbx), %rdi
+	leaq	.Lmsgfmt(%rip), %rsi
+	movq	%r12, %rdx
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	movl	4(%r13), %ecx
+	movq	lyn_fntab@GOTPCREL(%rip), %rax
+	movq	(%rax,%rcx,8), %r14
+	cmpl	$0, .Laot_named(%rip)
+	je	3f
+	/* " (in fn mod.name) at ...": name = from the last dot before ')' */
+	movq	%r14, %rdi
+	movl	$')', %esi
+	call	strchr@PLT
+	movq	%rax, %rcx
+2:	decq	%rcx
+	cmpb	$'.', (%rcx)
+	jne	2b
+	incq	%rcx
+	movq	%rax, %rdx
+	subq	%rcx, %rdx
+	movq	(%rbx), %rdi
+	leaq	.Lnamefmt(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+3:	movq	%r14, %rsi
+	movq	(%rbx), %rdi
+	movl	(%r13), %edx
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	movl	$1, %edi
+	call	exit@PLT
+	.size	lyn_aot_ovf, .-lyn_aot_ovf
+
+	.globl	lyn_aot_div0
+	.type	lyn_aot_div0, @function
+lyn_aot_div0:
+	leaq	.Le514(%rip), %r12
+	jmp	.Laot_die
+	.size	lyn_aot_div0, .-lyn_aot_div0
+
+	.globl	lyn_aot_fuel
+	.type	lyn_aot_fuel, @function
+lyn_aot_fuel:
+	leaq	.Le504(%rip), %r12
+	jmp	.Laot_die
+	.size	lyn_aot_fuel, .-lyn_aot_fuel
+
+	/* typed printers: the compiler knows the type, nothing is guessed */
+	.globl	lyn_aot_print_int
+	.type	lyn_aot_print_int, @function
+lyn_aot_print_int:
+	subq	$8, %rsp
+	movq	%rdi, %rsi
+	leaq	.Lpfmt(%rip), %rdi
+	xorl	%eax, %eax
+	call	printf@PLT
+	addq	$8, %rsp
+	ret
+	.size	lyn_aot_print_int, .-lyn_aot_print_int
+
+	.globl	lyn_aot_print_bool
+	.type	lyn_aot_print_bool, @function
+lyn_aot_print_bool:
+	leaq	.Lbool_t(%rip), %rax
+	testq	%rdi, %rdi
+	leaq	.Lbool_f(%rip), %rdi
+	cmovne	%rax, %rdi
+	jmp	puts@PLT
+	.size	lyn_aot_print_bool, .-lyn_aot_print_bool
+
+	.globl	lyn_aot_print_float
+	.type	lyn_aot_print_float, @function
+lyn_aot_print_float:
+	subq	$8, %rsp
+	call	lyn_aot_primal
+	movq	%rax, %xmm0
+	leaq	.Lpffmt(%rip), %rdi
+	movl	$1, %eax
+	call	printf@PLT
+	addq	$8, %rsp
+	ret
+	.size	lyn_aot_print_float, .-lyn_aot_print_float
+
+	.globl	lyn_aot_pre, lyn_aot_post
+lyn_aot_pre:
+	leaq	.Le503a(%rip), %r12
+	movl	$1, .Laot_named(%rip)
+	jmp	.Laot_die
+lyn_aot_post:
+	leaq	.Le503b(%rip), %r12
+	movl	$1, .Laot_named(%rip)
+	jmp	.Laot_die
+
+	.globl	lyn_aot_assert_fail
+	.type	lyn_aot_assert_fail, @function
+lyn_aot_assert_fail:
+	leaq	.Lassert_msg(%rip), %r12
+	jmp	.Laot_die
+	.size	lyn_aot_assert_fail, .-lyn_aot_assert_fail
+
+	/* Stack overflow → E506 (eval's recursion limit) instead of a bare SIGSEGV.
+	 * Any other fault falls through to the default action (SA_RESETHAND). */
+	.type	lyn_aot_segv, @function
+lyn_aot_segv:
+	movq	16(%rsi), %rax			/* si_addr */
+	subq	160(%rdx), %rax			/* uc_mcontext rsp */
+	addq	$65536, %rax
+	cmpq	$131072, %rax
+	ja	1f
+	subq	$8, %rsp
+	movl	$2, %edi
+	leaq	.Le506(%rip), %rsi
+	movl	$.Le506_end-.Le506, %edx
+	call	write@PLT
+	xorl	%edi, %edi
+	call	fflush@PLT
+	movl	$1, %edi
+	call	_exit@PLT
+1:	ret
+	.size	lyn_aot_segv, .-lyn_aot_segv
+
+	.type	lyn_aot_segv_init, @function
+lyn_aot_segv_init:
+	subq	$184, %rsp
+	leaq	.Lsegv_stack(%rip), %rax
+	movq	%rax, (%rsp)
+	movq	$0, 8(%rsp)
+	movq	$65536, 16(%rsp)
+	movq	%rsp, %rdi
+	xorl	%esi, %esi
+	call	sigaltstack@PLT
+	movq	%rsp, %rdi
+	xorl	%eax, %eax
+	movl	$19, %ecx
+	rep stosq
+	leaq	lyn_aot_segv(%rip), %rax
+	movq	%rax, (%rsp)
+	movl	$0x88000004, 136(%rsp)		/* SIGINFO | ONSTACK | RESETHAND */
+	movl	$11, %edi
+	movq	%rsp, %rsi
+	xorl	%edx, %edx
+	call	sigaction@PLT
+	addq	$184, %rsp
+	ret
+	.size	lyn_aot_segv_init, .-lyn_aot_segv_init
+	.section	.init_array,"aw"
+	.align	8
+	.quad	lyn_aot_segv_init
+	.section	.rodata
+.Lassert_msg:	.string	"lyn: assert failed"
+.Lassert_end:
+.Le513:	.string	"lyn: E513: integer overflow"
+.Le513_end:
+.Lnamefmt:	.string	"%.*s"
+.Le503a:	.string	"lyn: E503: precondition failed in "
+.Le503b:	.string	"lyn: E503: postcondition failed in "
+	.local	.Laot_named
+	.comm	.Laot_named,4,4
+.Lmsgfmt:	.string	"%s"
+.Lpffmt:	.string	"%g\n"
+.Le514:	.string	"lyn: E514: division by zero"
+.Le514_end:
+.Le504:	.string	"lyn: E504: fuel exhausted"
+.Le504_end:
+.Le506:	.ascii	"lyn: E506: recursion limit\n"
+.Le506_end:
+	.local	.Lsegv_stack
+	.comm	.Lsegv_stack,65536,16
+	.text
 
 	/* ---- label / epistemic / provenance (AOT language surface) ---- */
 
@@ -1372,6 +1658,11 @@ lyn_aot_sh_eval:
 	pushq	%rbx
 	subq	$2048, %rsp
 	movq	%rdi, %rbx
+	/* same rejection as eval's kit: the command is pasted into bash -lc '%s' */
+	leaq	.Lsh_bad(%rip), %rsi
+	call	strpbrk@PLT
+	testq	%rax, %rax
+	jnz	.Lsh_reject
 	movq	%rsp, %rdi
 	movl	$2047, %esi
 	leaq	.Lsh_fmt(%rip), %rdx
@@ -1383,6 +1674,25 @@ lyn_aot_sh_eval:
 	addq	$2048, %rsp
 	popq	%rbx
 	ret
+.Lsh_reject:
+	movzbl	(%rax), %ecx
+	movq	%rax, %r8
+	subq	%rbx, %r8
+	movq	%rsp, %rdi
+	movl	$2047, %esi
+	leaq	.Lsh_rejfmt(%rip), %rdx
+	xorl	%eax, %eax
+	call	snprintf@PLT
+	movslq	%eax, %rbx
+	movq	stdout@GOTPCREL(%rip), %rax
+	movq	(%rax), %rdi
+	call	fflush@PLT
+	movl	$2, %edi
+	movq	%rsp, %rsi
+	movq	%rbx, %rdx
+	call	write@PLT
+	movl	$1, %edi
+	call	exit@PLT
 	.size	lyn_aot_sh_eval, .-lyn_aot_sh_eval
 
 	/* Provenance as AOT record: [n=5][name][val]×5 — vals are ptrs; step is int */
@@ -3773,6 +4083,8 @@ lyn_aot_mem_acl:
 .Lkit_r:	.string	"r"
 .Lsql_path:	.string	"/tmp/lyn_sql_q.sql"
 .Lsql_cmd:	.string	"sqlite3 -batch -json :memory: \".read /tmp/lyn_sql_q.sql\" 2>/dev/null"
+.Lsh_bad:	.string	"'\";|&`$\n"
+.Lsh_rejfmt:	.string	"lyn: kit: bad char 0x%02x at offset %ld (shell metacharacters ' \" ; | & ` $ and newline are rejected)\n"
 .Lsh_fmt:	.string	"bash -lc '%s' 2>/dev/null"
 .Ldec:	.string	"%llu"
 .Lpw_fmt:	.string	"{\"source\":\"%s\",\"agent\":\"%s\",\"reason\":\"%s\",\"parent\":\"%s\",\"step\":%lld}"
@@ -3804,3 +4116,9 @@ lyn_aot_mem_acl:
 	.align	8
 .Lmem_slots:
 	.zero	1536				/* 64 × 24 */
+
+#undef malloc
+#undef strdup
+#undef free
+#define LYN_AOT 1
+#include "gc.S"

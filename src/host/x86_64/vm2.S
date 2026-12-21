@@ -259,6 +259,9 @@ bc_run_v2:
 	imulq	%rax, %rsi
 	jmp	.Lv2ipush
 .Lv2div0:
+	leaq	sp_e514s(%rip), %rdi
+	xorl	%eax, %eax
+	call	al_die
 	xorl	%esi, %esi
 .Lv2ipush:
 	leaq	(%rbx,%rbx,4), %rax

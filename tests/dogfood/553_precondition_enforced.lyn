@@ -1,0 +1,4 @@
+// expect-err: E503: precondition failed in score
+m/pre553
+f/score(n:I)>I@pre{n>0}{^n+1}
+f/main()>U/io{print(score(0))}

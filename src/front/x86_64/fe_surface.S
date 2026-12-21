@@ -334,11 +334,14 @@ surf_primary_extra:
 	.globl	surf_record_lit
 	.type	surf_record_lit, @function
 surf_record_lit:
+	pushq	%rbp
+	movq	%rsp, %rbp
 	pushq	%rbx
 	pushq	%r12
 	pushq	%r13
 	pushq	%r14
 	pushq	%r15
+	subq	$8, %rsp			/* -48(%rbp): values */
 	movq	%rdi, %r15
 	call	surf_tok
 	cmpl	$8, (%rax)
@@ -387,16 +390,25 @@ surf_record_lit:
 	jne	.Lrl_grow
 	movl	$4, %r13d
 	movl	$32, %edi
+	pushq	%r8
+	pushq	%r8
 	call	al_aalloc
+	popq	%r8
+	popq	%r8
 	movq	%rax, %r12
 	movl	$32, %edi
+	pushq	%r8
+	pushq	%r8
 	call	al_aalloc
-	movq	%rax, %r9
-	jmp	.Lrl_put2
+	popq	%r8
+	popq	%r8
+	movq	%rax, -48(%rbp)
+	jmp	.Lrl_put
 .Lrl_grow:
 	addl	%r13d, %r13d
 	movslq	%r13d, %rdi
 	salq	$3, %rdi
+	pushq	%r8
 	pushq	%r8
 	call	al_aalloc
 	movq	%rax, %rdi
@@ -409,15 +421,15 @@ surf_record_lit:
 	salq	$3, %rdi
 	call	al_aalloc
 	movq	%rax, %rdi
-	movq	%r9, %rsi
+	movq	-48(%rbp), %rsi
 	movslq	%r14d, %rdx
 	salq	$3, %rdx
 	call	memcpy@PLT
-	movq	%rax, %r9
+	movq	%rax, -48(%rbp)
+	popq	%r8
 	popq	%r8
 .Lrl_put:
-	/* r9 may be unset on first non-grow path only; first path sets r9 */
-.Lrl_put2:
+	movq	-48(%rbp), %r9
 	movslq	%r14d, %rax
 	movq	%rbx, (%r12,%rax,8)
 	movq	%r8, (%r9,%rax,8)
@@ -441,6 +453,7 @@ surf_record_lit:
 	movl	$10, (%rbx)
 	movq	%r15, 16(%rbx)
 	movq	%r12, 24(%rbx)
+	movq	-48(%rbp), %r9
 	movq	%r9, 32(%rbx)
 	movl	%r14d, 40(%rbx)
 	movq	%rbx, %rax
@@ -454,11 +467,13 @@ surf_record_lit:
 .Lrl0:
 	xorl	%eax, %eax
 .Lrl_ret:
+	leaq	-40(%rbp), %rsp
 	popq	%r15
 	popq	%r14
 	popq	%r13
 	popq	%r12
 	popq	%rbx
+	popq	%rbp
 	ret
 	.size	surf_record_lit, .-surf_record_lit
 
@@ -3556,7 +3571,6 @@ surf_std_call:
 	cmpl	$3, %r12d
 	jne	.Lst0
 	subq	$152, %rsp
-	movl	$0, 132(%rsp)
 	xorl	%edi, %edi
 	leaq	(%rsp), %rdx
 	call	surf_arg
@@ -3566,6 +3580,7 @@ surf_std_call:
 	movl	$2, %edi
 	leaq	96(%rsp), %rdx
 	call	surf_arg
+	movl	$0, 132(%rsp)			/* after the args: it overlaps the padding of the third */
 	cmpl	$12, (%rsp)
 	jne	.Lst_bad2
 	cmpl	$2, 48(%rsp)
@@ -4042,125 +4057,7 @@ surf_json:
 	ret
 	.size	surf_json, .-surf_json
 
-	.type	surf_jstr, @function
-surf_jstr:
-	/* rdi=Val*. rax=string */
-	pushq	%rbx
-	movq	%rdi, %rbx
-	cmpl	$1, (%rbx)
-	je	.Ljs_i
-	cmpl	$2, (%rbx)
-	je	.Ljs_s
-	cmpl	$6, (%rbx)
-	je	.Ljs_r
-	leaq	.Lsurf_null(%rip), %rdi
-	call	al_astr
-	popq	%rbx
-	ret
-.Ljs_s:
-	movq	16(%rbx), %rdi
-	call	al_astr
-	popq	%rbx
-	ret
-.Ljs_i:
-	subq	$40, %rsp
-	movq	%rsp, %rdi
-	movl	$32, %esi
-	leaq	.Lsurf_lld(%rip), %rdx
-	movq	8(%rbx), %rcx
-	xorl	%eax, %eax
-	call	al_snprintf
-	movq	%rsp, %rdi
-	call	al_astr
-	addq	$40, %rsp
-	popq	%rbx
-	ret
-.Ljs_r:
-	subq	$264, %rsp
-	movb	$123, (%rsp)
-	movb	$0, 1(%rsp)
-	movl	$1, %r8d
-	xorl	%ecx, %ecx
-.Ljs_f:
-	cmpl	32(%rbx), %ecx
-	jge	.Ljs_end
-	testl	%ecx, %ecx
-	je	.Ljs_nf
-	movb	$44, (%rsp,%r8)
-	addl	$1, %r8d
-.Ljs_nf:
-	movb	$34, (%rsp,%r8)
-	addl	$1, %r8d
-	movq	24(%rbx), %rsi
-	movslq	%ecx, %rax
-	imulq	$48, %rax, %rax
-	movq	(%rsi,%rax), %rsi
-.Ljs_cp:
-	movzbl	(%rsi), %edx
-	testb	%dl, %dl
-	je	.Ljs_cq
-	movb	%dl, (%rsp,%r8)
-	addq	$1, %rsi
-	addl	$1, %r8d
-	jmp	.Ljs_cp
-.Ljs_cq:
-	movb	$34, (%rsp,%r8)
-	movb	$58, 1(%rsp,%r8)
-	addl	$2, %r8d
-	movq	24(%rbx), %rsi
-	movslq	%ecx, %rax
-	imulq	$48, %rax, %rax
-	leaq	8(%rsi,%rax), %rdi
-	pushq	%rcx
-	pushq	%r8
-	call	surf_jstr
-	popq	%r8
-	popq	%rcx
-	movq	%rax, %rsi
-	cmpl	$2, %eax
-	/* value kind unknown here; stringify ints without quotes via recursive already formatted.
-	   strings need quotes if field val kind 2. re-eval kind. */
-	movq	24(%rbx), %rdx
-	movslq	%ecx, %rax
-	imulq	$48, %rax, %rax
-	cmpl	$2, 8(%rdx,%rax)
-	jne	.Ljs_raw
-	movb	$34, (%rsp,%r8)
-	addl	$1, %r8d
-.Ljs_putq:
-	movzbl	(%rsi), %edx
-	testb	%dl, %dl
-	je	.Ljs_prq
-	movb	%dl, (%rsp,%r8)
-	addq	$1, %rsi
-	addl	$1, %r8d
-	jmp	.Ljs_putq
-.Ljs_prq:
-	movb	$34, (%rsp,%r8)
-	addl	$1, %r8d
-	jmp	.Ljs_nx
-.Ljs_raw:
-.Ljs_put:
-	movzbl	(%rsi), %edx
-	testb	%dl, %dl
-	je	.Ljs_pr
-	movb	%dl, (%rsp,%r8)
-	addq	$1, %rsi
-	addl	$1, %r8d
-	jmp	.Ljs_put
-.Ljs_pr:
-.Ljs_nx:
-	addl	$1, %ecx
-	jmp	.Ljs_f
-.Ljs_end:
-	movb	$125, (%rsp,%r8)
-	movb	$0, 1(%rsp,%r8)
-	movq	%rsp, %rdi
-	call	al_astr
-	addq	$264, %rsp
-	popq	%rbx
-	ret
-	.size	surf_jstr, .-surf_jstr
+/* surf_jstr: json.S */
 
 /* F-SAFE-02/03/04 — Lyn seal law (not full Rust borrow):
  *  E570 double-assign same local (single-writer)

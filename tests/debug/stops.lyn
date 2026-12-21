@@ -1,0 +1,9 @@
+// args: debug
+// expect: dbgstops.main at stops.lyn:8
+// expect:   |   print("ran")
+// expect: (lyn) 
+// expect: ran
+m/dbgstops
+f/main()>U/io{
+  print("ran")
+}

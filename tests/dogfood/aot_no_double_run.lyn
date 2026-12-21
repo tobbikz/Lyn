@@ -1,0 +1,6 @@
+// expect-out: once|lyn: assert failed
+m/oncerun
+f/main()>U/io{
+  print("once")
+  assert(1==2)
+}

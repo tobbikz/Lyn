@@ -1,0 +1,12 @@
+m/alias
+f/main()>U/io{
+  a:=str_int(1)
+  b:=str_int(22)
+  print(a)
+  print(b)
+  print(str_concat(str_int(3),str_int(4)))
+  x:=str_float(1.5)
+  y:=str_float(2.25)
+  print(x)
+  print(y)
+}

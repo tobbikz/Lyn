@@ -1,0 +1,3 @@
+// expect-err: line 3: compact item needs /
+m/oldsyntax
+f main()>U/io{print(1)}

@@ -1,0 +1,7 @@
+// args: --eval
+// expect-err: called from dbgcalls.main at calls.lyn:6
+m/dbgcalls
+f/bad(n:I)>I{^10/n}
+f/main()>U/io{
+  print(bad(0))
+}

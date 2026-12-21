@@ -1,0 +1,7 @@
+m/shadow
+f/main()>U/io{
+  i:=77
+  %i~range(0,2){print(i)}
+  print(i)
+  %w~["a","b"]{print(w)}
+}

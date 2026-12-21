@@ -1,0 +1,7 @@
+// expect-err: E513: integer overflow
+m/hash553
+f/main()>U/io{
+  h:=1
+  %k~range(0,100){h=(h+k)*31}
+  print(h)
+}

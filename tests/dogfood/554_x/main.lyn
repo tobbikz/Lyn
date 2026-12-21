@@ -1,0 +1,7 @@
+// expect-err: has no member `missing_member`
+m/main554
+i/dep554
+f/main()>U/io{
+  print(dep554.two(2))
+  print(dep554.missing_member(2))
+}

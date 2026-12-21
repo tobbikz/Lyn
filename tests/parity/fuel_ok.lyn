@@ -1,0 +1,7 @@
+m/fuelok
+f/lp(n:I)>I@fuel{50}{
+  i:=0
+  @i<n{i=i+1}
+  ^i
+}
+f/main()>U/io{print(lp(10)) print(lp(10))}
