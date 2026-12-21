@@ -56,7 +56,7 @@ surf_zero:
 surf_zero_body:
 	pxor	%xmm0, %xmm0
 	movl	$88, %edi
-	call	aalloc
+	call	al_aalloc
 	movups	%xmm0, (%rax)
 	movups	%xmm0, 16(%rax)
 	movups	%xmm0, 32(%rax)
@@ -241,14 +241,14 @@ surf_primary_extra:
 	jne	.Lpx_grow
 	movl	$4, %r13d
 	movl	$32, %edi
-	call	aalloc
+	call	al_aalloc
 	movq	%rax, %r12
 	jmp	.Lpx_store
 .Lpx_grow:
 	addl	%r13d, %r13d
 	movslq	%r13d, %rdi
 	salq	$3, %rdi
-	call	aalloc
+	call	al_aalloc
 	movq	%rax, %rdi
 	movq	%r12, %rsi
 	movslq	%r14d, %rdx
@@ -301,7 +301,7 @@ surf_primary_extra:
 	movl	24(%rax), %esi
 	leaq	.Lsurf_clos(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 .Lpx_ret:
 	addq	$8, %rsp
 	popq	%r14
@@ -368,10 +368,10 @@ surf_record_lit:
 	jne	.Lrl_grow
 	movl	$4, %r13d
 	movl	$32, %edi
-	call	aalloc
+	call	al_aalloc
 	movq	%rax, %r12
 	movl	$32, %edi
-	call	aalloc
+	call	al_aalloc
 	movq	%rax, %r9
 	jmp	.Lrl_put2
 .Lrl_grow:
@@ -379,7 +379,7 @@ surf_record_lit:
 	movslq	%r13d, %rdi
 	salq	$3, %rdi
 	pushq	%r8
-	call	aalloc
+	call	al_aalloc
 	movq	%rax, %rdi
 	movq	%r12, %rsi
 	movslq	%r14d, %rdx
@@ -388,7 +388,7 @@ surf_record_lit:
 	movq	%rax, %r12
 	movslq	%r13d, %rdi
 	salq	$3, %rdi
-	call	aalloc
+	call	al_aalloc
 	movq	%rax, %rdi
 	movq	%r9, %rsi
 	movslq	%r14d, %rdx
@@ -431,7 +431,7 @@ surf_record_lit:
 	movl	24(%rax), %esi
 	leaq	.Lsurf_rec(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 .Lrl0:
 	xorl	%eax, %eax
 .Lrl_ret:
@@ -499,7 +499,7 @@ surf_postfix:
 	movl	$4, %r13d
 	movl	$32, %edi
 	pushq	%r8
-	call	aalloc
+	call	al_aalloc
 	popq	%r8
 	movq	%rax, %r12
 	jmp	.Lpf_put
@@ -508,7 +508,7 @@ surf_postfix:
 	movslq	%r13d, %rdi
 	salq	$3, %rdi
 	pushq	%r8
-	call	aalloc
+	call	al_aalloc
 	movq	%rax, %rdi
 	movq	%r12, %rsi
 	movslq	%r14d, %rdx
@@ -588,7 +588,7 @@ surf_postfix:
 	movl	24(%rax), %esi
 	leaq	.Lsurf_post(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 	.size	surf_postfix, .-surf_postfix
 
 	.type	surf_env_find, @function
@@ -745,7 +745,7 @@ surf_unbound_body:
 .Lub:
 	pushq	%rsi
 	movq	%rsi, %rdi
-	call	find_fn
+	call	al_find_fn
 	popq	%rsi
 	testq	%rax, %rax
 	je	.Lub0
@@ -924,7 +924,7 @@ surf_cmp:
 	movl	$31, %esi
 	leaq	.Lsurf_lld(%rip), %rdx
 	xorl	%eax, %eax
-	call	snprintf@PLT
+	call	al_snprintf
 	movq	32(%rsp), %rdx
 	movq	16(%rdx), %rdi
 	leaq	(%rsp), %rsi
@@ -946,7 +946,7 @@ surf_cmp:
 	movl	$31, %esi
 	leaq	.Lsurf_lld(%rip), %rdx
 	xorl	%eax, %eax
-	call	snprintf@PLT
+	call	al_snprintf
 	movq	32(%rsp), %rsi
 	movq	16(%rsi), %rdi
 	leaq	(%rsp), %rsi
@@ -1004,7 +1004,7 @@ surf_call_clos:
 	movq	40(%rsi), %rdx
 	movq	%rdx, 32(%rsp)
 	movl	%eax, 56(%rsp)
-	call	env_push
+	call	al_env_push
 	movl	56(%rsp), %eax
 	addq	$48, %rsp
 	addl	$1, %eax
@@ -1019,7 +1019,7 @@ surf_call_clos:
 	jge	.Lcc_body
 	movq	(%r12,%r14,8), %rsi
 	leaq	16(%rsp), %rdi
-	call	eval_expr
+	call	eval_expr_al
 	movq	16(%rbx), %rax
 	movslq	%r14d, %rdx
 	movq	(%rax,%rdx,8), %rdi
@@ -1030,7 +1030,7 @@ surf_call_clos:
 	movups	%xmm0, 16(%rsp)
 	movq	96(%rsp), %rax
 	movq	%rax, 32(%rsp)
-	call	env_push
+	call	al_env_push
 	addq	$48, %rsp
 	addl	$1, %r14d
 	jmp	.Lcc_a
@@ -1039,7 +1039,7 @@ surf_call_clos:
 	je	.Lcc_stmts
 	movq	48(%rbx), %rsi
 	movq	64(%rsp), %rdi
-	call	eval_expr
+	call	eval_expr_al
 	jmp	.Lcc_done
 .Lcc_stmts:
 	movb	$0, 8(%rsp)
@@ -1145,7 +1145,7 @@ surf_eval_extra:
 	movl	40(%r12), %r13d
 	movslq	%r13d, %rdi
 	imulq	$48, %rdi, %rdi
-	call	aalloc
+	call	al_aalloc
 	movq	%rax, %r14
 	xorl	%eax, %eax
 .Lee_rf:
@@ -1161,7 +1161,7 @@ surf_eval_extra:
 	movslq	48(%rsp), %rcx
 	movq	(%rdx,%rcx,8), %rsi
 	leaq	(%rsp), %rdi
-	call	eval_expr
+	call	eval_expr_al
 	movl	48(%rsp), %eax
 	movslq	%eax, %rcx
 	imulq	$48, %rcx, %rcx
@@ -1184,7 +1184,7 @@ surf_eval_extra:
 .Lee_fld:
 	movq	48(%r12), %rsi
 	leaq	(%rsp), %rdi
-	call	eval_expr
+	call	eval_expr_al
 	cmpl	$6, (%rsp)
 	je	.Lee_fldok
 	cmpl	$8, (%rsp)
@@ -1228,7 +1228,7 @@ surf_eval_extra:
 	movq	16(%r12), %rsi
 	leaq	.Lsurf_field(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 .Lee_cl:
 	movl	env_n(%rip), %r13d
 	movslq	%r13d, %rdi
@@ -1237,7 +1237,7 @@ surf_eval_extra:
 	jne	.Lee_cs
 	movl	$8, %edi
 .Lee_cs:
-	call	aalloc
+	call	al_aalloc
 	movq	%rax, %r14
 	testl	%r13d, %r13d
 	jle	.Lee_cd
@@ -1266,7 +1266,7 @@ surf_eval_extra:
 .Lee_ap_ev:
 	movq	48(%r12), %rsi
 	leaq	(%rsp), %rdi
-	call	eval_expr
+	call	eval_expr_al
 	cmpl	$7, (%rsp)
 	je	.Lee_ac
 	cmpl	$9, (%rsp)
@@ -1309,7 +1309,7 @@ surf_eval_extra:
 	jmp	.Lee_ret
 .Lee_meth:
 	movl	$40, %edi
-	call	aalloc
+	call	al_aalloc
 	movq	%rax, %r14
 	movdqu	(%rsp), %xmm0
 	movups	%xmm0, (%r14)
@@ -1334,7 +1334,7 @@ surf_eval_extra:
 .Lee_bada:
 	leaq	.Lsurf_call(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 .Lee_ret:
 	addq	$56, %rsp
 	popq	%r14
@@ -1354,7 +1354,7 @@ surf_puts:
 	andq	$-16, %rsp
 	movq	stdout@GOTPCREL(%rip), %rax
 	movq	(%rax), %rsi
-	call	fputs@PLT
+	call	al_fputs
 	leave
 	ret
 	.size	surf_puts, .-surf_puts
@@ -1377,7 +1377,7 @@ surf_print:
 	movsd	8(%rbx), %xmm0
 	leaq	.Lsurf_fg(%rip), %rdi
 	movl	$1, %eax
-	call	printf@PLT
+	call	al_printf
 	movl	$1, %eax
 	popq	%rbx
 	ret
@@ -1385,7 +1385,7 @@ surf_print:
 	movq	16(%rbx), %rdi
 	call	surf_puts
 	movl	$123, %edi
-	call	putchar@PLT
+	call	al_putchar
 	movl	32(%rbx), %ecx
 	movq	24(%rbx), %r8
 	xorl	%edx, %edx
@@ -1398,7 +1398,7 @@ surf_print:
 	pushq	%rcx
 	pushq	%r8
 	movl	$44, %edi
-	call	putchar@PLT
+	call	al_putchar
 	popq	%r8
 	popq	%rcx
 	popq	%rdx
@@ -1411,7 +1411,7 @@ surf_print:
 	pushq	%r8
 	call	surf_puts
 	movl	$58, %edi
-	call	putchar@PLT
+	call	al_putchar
 	popq	%r8
 	popq	%rcx
 	popq	%rdx
@@ -1426,7 +1426,7 @@ surf_print:
 	pushq	%r8
 	leaq	.Lsurf_lld(%rip), %rdi
 	xorl	%eax, %eax
-	call	printf@PLT
+	call	al_printf
 	popq	%r8
 	popq	%rcx
 	popq	%rdx
@@ -1452,7 +1452,7 @@ surf_print:
 	pushq	%r8
 	leaq	.Lsurf_g(%rip), %rdi
 	movl	$1, %eax
-	call	printf@PLT
+	call	al_printf
 	popq	%r8
 	popq	%rcx
 	popq	%rdx
@@ -1461,9 +1461,9 @@ surf_print:
 	jmp	.Lpr_l
 .Lpr_e:
 	movl	$125, %edi
-	call	putchar@PLT
+	call	al_putchar
 	movl	$10, %edi
-	call	putchar@PLT
+	call	al_putchar
 	movl	$1, %eax
 	popq	%rbx
 	ret
@@ -1473,14 +1473,14 @@ surf_print:
 	cmpl	$0, 32(%rbx)
 	je	.Lpr_c0
 	movl	$40, %edi
-	call	putchar@PLT
+	call	al_putchar
 	movq	24(%rbx), %rdi
 	cmpl	$1, (%rdi)
 	jne	.Lpr_cs
 	movq	8(%rdi), %rsi
 	leaq	.Lsurf_lld(%rip), %rdi
 	xorl	%eax, %eax
-	call	printf@PLT
+	call	al_printf
 	jmp	.Lpr_cp
 .Lpr_cs:
 	cmpl	$2, (%rdi)
@@ -1489,10 +1489,10 @@ surf_print:
 	call	surf_puts
 .Lpr_cp:
 	movl	$41, %edi
-	call	putchar@PLT
+	call	al_putchar
 .Lpr_c0:
 	movl	$10, %edi
-	call	putchar@PLT
+	call	al_putchar
 	movl	$1, %eax
 	popq	%rbx
 	ret
@@ -1555,7 +1555,7 @@ surf_pat_record:
 	movl	$24, %edi
 	pushq	%r8
 	pushq	%rcx
-	call	aalloc
+	call	al_aalloc
 	popq	%rcx
 	movq	%rax, %rdi
 	movl	$24, %esi
@@ -1564,7 +1564,7 @@ surf_pat_record:
 	movq	%r9, %rcx
 	xorl	%eax, %eax
 	pushq	%rdi
-	call	snprintf@PLT
+	call	al_snprintf
 	popq	%r9
 	popq	%r8
 .Lpr_store:
@@ -1574,10 +1574,10 @@ surf_pat_record:
 	movl	$32, %edi
 	pushq	%r8
 	pushq	%r9
-	call	aalloc
+	call	al_aalloc
 	movq	%rax, %r12
 	movl	$32, %edi
-	call	aalloc
+	call	al_aalloc
 	movq	%rax, %r15
 	popq	%r9
 	popq	%r8
@@ -1590,7 +1590,7 @@ surf_pat_record:
 	salq	$3, %rdi
 	pushq	%r8
 	pushq	%r9
-	call	aalloc
+	call	al_aalloc
 	movq	%rax, %rdi
 	movq	%r12, %rsi
 	movslq	%r14d, %rdx
@@ -1599,7 +1599,7 @@ surf_pat_record:
 	movq	%rax, %r12
 	movslq	%r13d, %rdi
 	salq	$3, %rdi
-	call	aalloc
+	call	al_aalloc
 	movq	%rax, %rdi
 	movq	%r15, %rsi
 	movslq	%r14d, %rdx
@@ -1636,7 +1636,7 @@ surf_pat_record:
 	movl	24(%rax), %esi
 	leaq	.Lsurf_pat(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 .Lpr_ret:
 	popq	%r15
 	popq	%r14
@@ -1739,7 +1739,7 @@ surf_record_match:
 	movups	%xmm0, 16(%rsp)
 	movq	32(%rsi), %rax
 	movq	%rax, 32(%rsp)
-	call	env_push
+	call	al_env_push
 	addq	$48, %rsp
 	addl	$1, surf_pat_n(%rip)
 .Lrm_next:
@@ -1881,7 +1881,7 @@ surf_fn_after_name_body:
 	popq	%rcx
 	leaq	2(%rcx,%rax), %rdi
 	pushq	%rax
-	call	aalloc
+	call	al_aalloc
 	movq	%rax, %rdi
 	movq	%rbx, %rsi
 	pushq	%rax
@@ -2010,7 +2010,7 @@ surf_pat_ctor_body:
 	movl	$4, %r13d
 	movl	$32, %edi
 	pushq	%r8
-	call	aalloc
+	call	al_aalloc
 	popq	%r8
 	movq	%rax, %r12
 	jmp	.Lpc_st
@@ -2019,7 +2019,7 @@ surf_pat_ctor_body:
 	movslq	%r13d, %rdi
 	salq	$3, %rdi
 	pushq	%r8
-	call	aalloc
+	call	al_aalloc
 	movq	%rax, %rdi
 	movq	%r12, %rsi
 	movslq	%r14d, %rdx
@@ -2056,7 +2056,7 @@ surf_pat_ctor_body:
 	movl	24(%rax), %esi
 	leaq	.Lsurf_ctor(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 	.size	surf_pat_ctor, .-surf_pat_ctor
 
 	.type	surf_bind, @function
@@ -2073,7 +2073,7 @@ surf_bind_body:
 	movups	%xmm0, 16(%rsp)
 	movq	32(%rsi), %rax
 	movq	%rax, 32(%rsp)
-	call	env_push
+	call	al_env_push
 	addl	$1, surf_pat_n(%rip)
 	addq	$48, %rsp
 	ret
@@ -2184,7 +2184,7 @@ surf_eval_try:
 	movq	%rdi, %rbx
 	subq	$48, %rsp
 	leaq	(%rsp), %rdi
-	call	eval_expr
+	call	eval_expr_al
 	cmpl	$8, (%rsp)
 	jne	.Ltr_bad
 	movq	16(%rsp), %rdi
@@ -2226,7 +2226,7 @@ surf_eval_try:
 .Ltr_bad:
 	leaq	.Lsurf_try(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 .Ltr_ret:
 	addq	$48, %rsp
 	popq	%rbx
@@ -2296,7 +2296,7 @@ surf_try_ctor_body:
 	jne	.Ltca
 	movl	$8, %edi
 .Ltca:
-	call	aalloc
+	call	al_aalloc
 	movq	%rax, %r8
 	xorl	%ecx, %ecx
 .Ltcl:
@@ -2308,7 +2308,7 @@ surf_try_ctor_body:
 	movq	(%r13,%rax,8), %rsi
 	subq	$48, %rsp
 	leaq	(%rsp), %rdi
-	call	eval_expr
+	call	eval_expr_al
 	movq	56(%rsp), %r8
 	movl	48(%rsp), %ecx
 	movslq	%ecx, %rax
@@ -2360,7 +2360,7 @@ surf_call_meth:
 	movq	24(%r12), %rdi
 	call	strlen@PLT
 	leaq	2(%r15,%rax), %rdi
-	call	aalloc
+	call	al_aalloc
 	movq	%rax, %r15
 	movq	%rax, %rdi
 	movq	16(%r12), %rsi
@@ -2372,14 +2372,14 @@ surf_call_meth:
 	movq	24(%r12), %rsi
 	call	strcpy@PLT
 	movq	%r15, %rdi
-	call	find_fn
+	call	al_find_fn
 	testq	%rax, %rax
 	je	.Lcmth_bad
 	movq	%rax, (%rsp)
 	leal	1(%r14), %eax
 	movslq	%eax, %rdi
 	imulq	$40, %rdi, %rdi
-	call	aalloc
+	call	al_aalloc
 	movq	%rax, %r15
 	movq	32(%r12), %rsi
 	movq	%r15, %rdi
@@ -2392,7 +2392,7 @@ surf_call_meth:
 	movslq	%ecx, %rax
 	movq	(%r13,%rax,8), %rsi
 	leaq	16(%rsp), %rdi
-	call	eval_expr
+	call	eval_expr_al
 	movl	8(%rsp), %ecx
 	movslq	%ecx, %rax
 	addq	$1, %rax
@@ -2408,12 +2408,12 @@ surf_call_meth:
 	movq	(%rsp), %rsi
 	movq	%r15, %rdx
 	leal	1(%r14), %ecx
-	call	eval_fn
+	call	al_eval_fn
 	jmp	.Lcmth_ret
 .Lcmth_bad:
 	leaq	.Lsurf_call(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 .Lcmth_ret:
 	addq	$64, %rsp
 	popq	%r15
@@ -2459,7 +2459,7 @@ surf_try_method:
 	call	strlen@PLT
 	movq	%rax, %rdi
 	addq	$1, %rdi
-	call	aalloc
+	call	al_aalloc
 	movq	%rax, %rdi
 	movq	%r12, %rsi
 	call	strcpy@PLT
@@ -2493,7 +2493,7 @@ surf_try_method:
 	leaq	1(%r15), %rdi
 	call	strlen@PLT
 	leaq	2(%r8,%rax), %rdi
-	call	aalloc
+	call	al_aalloc
 	movq	%rax, %r12
 	movq	%rax, %rdi
 	movq	32(%rsp), %rsi
@@ -2505,14 +2505,14 @@ surf_try_method:
 	leaq	1(%r15), %rsi
 	call	strcpy@PLT
 	movq	%r12, %rdi
-	call	find_fn
+	call	al_find_fn
 	testq	%rax, %rax
 	je	.Ltm0
 	movq	%rax, 16(%rsp)
 	leal	1(%r14), %eax
 	movslq	%eax, %rdi
 	imulq	$40, %rdi, %rdi
-	call	aalloc
+	call	al_aalloc
 	movq	%rax, %r12
 	movq	%r12, %rdi
 	movq	8(%rsp), %rsi
@@ -2525,7 +2525,7 @@ surf_try_method:
 	movslq	%ecx, %rax
 	movq	(%r13,%rax,8), %rsi
 	leaq	32(%rsp), %rdi
-	call	eval_expr
+	call	eval_expr_al
 	movl	24(%rsp), %ecx
 	movslq	%ecx, %rax
 	addq	$1, %rax
@@ -2541,7 +2541,7 @@ surf_try_method:
 	movq	16(%rsp), %rsi
 	movq	%r12, %rdx
 	leal	1(%r14), %ecx
-	call	eval_fn
+	call	al_eval_fn
 	movl	$1, %eax
 	jmp	.Ltm_ret
 .Ltm0:
@@ -2672,7 +2672,7 @@ surf_host_call:
 	movl	32(%rsp), %ebx
 	movslq	%ebx, %rdi
 	imulq	$40, %rdi, %rdi
-	call	aalloc
+	call	al_aalloc
 	movq	%rax, %r14
 	movq	24(%rsp), %rsi
 	xorl	%ecx, %ecx
@@ -2734,7 +2734,7 @@ surf_host_call:
 	jne	.Lh_pa
 	movl	$8, %edi
 .Lh_pa:
-	call	aalloc
+	call	al_aalloc
 	movq	%rax, %r14
 	movq	24(%rsp), %rsi
 	xorl	%ecx, %ecx
@@ -2811,7 +2811,7 @@ surf_host_call:
 	jne	.Lh_sa
 	movl	$8, %edi
 .Lh_sa:
-	call	aalloc
+	call	al_aalloc
 	movq	%rax, %r14
 	xorl	%ecx, %ecx
 .Lh_slc:
@@ -2855,17 +2855,17 @@ surf_host_call:
 	movsd	8(%rsp), %xmm0
 	addq	$48, %rsp
 	movl	$64, %edi
-	call	aalloc
+	call	al_aalloc
 	movq	%rax, %rdi
 	movl	$64, %esi
 	leaq	.Lsurf_g(%rip), %rdx
 	movl	$1, %eax
 	subq	$16, %rsp
 	movq	%rdi, (%rsp)
-	call	snprintf@PLT
+	call	al_snprintf
 	movq	(%rsp), %rdi
 	addq	$16, %rsp
-	call	astr
+	call	al_astr
 	movl	$2, (%r15)
 	movq	$0, 8(%r15)
 	movq	%rax, 16(%r15)
@@ -2896,7 +2896,7 @@ surf_host_call:
 	leaq	192(%rsp), %rdx
 	call	surf_arg
 	movl	$240, %edi
-	call	aalloc
+	call	al_aalloc
 	movq	%rax, %rbx
 	leaq	.Lsurf_fk(%rip), %rax
 	movq	%rax, (%rbx)
@@ -3001,7 +3001,7 @@ surf_host_call:
 	jne	.Lh_iwbad
 	movq	24(%rsp), %rbx
 	movl	$256, %edi
-	call	aalloc
+	call	al_aalloc
 	movq	%rax, 40(%rsp)
 	movq	%rax, %rdi
 	movq	24(%rbx), %rcx
@@ -3018,10 +3018,10 @@ surf_host_call:
 	subq	$16, %rsp
 	movq	%rax, 0(%rsp)
 	movl	$1, %eax
-	call	snprintf@PLT
+	call	al_snprintf
 	addq	$16, %rsp
 	movq	40(%rsp), %rdi
-	call	astr
+	call	al_astr
 	addq	$48, %rsp
 	movl	$2, (%r15)
 	movq	$0, 8(%r15)
@@ -3043,7 +3043,7 @@ surf_host_call:
 	cmpl	$2, (%rsp)
 	jne	.Lh_ipbad
 	movq	16(%rsp), %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, %rbx
 	/* kind */
 	movq	%rbx, %rdi
@@ -3081,7 +3081,7 @@ surf_host_call:
 	call	surf_atof
 	movsd	%xmm0, 24(%rsp)
 	movl	$240, %edi
-	call	aalloc
+	call	al_aalloc
 	movq	%rax, %r9
 	leaq	.Lsurf_fk(%rip), %rax
 	movq	%rax, (%r9)
@@ -3164,13 +3164,13 @@ surf_applyv:
 	jmp	.Lav_bad
 .Lav_n:
 	movq	16(%r12), %rdi
-	call	find_fn
+	call	al_find_fn
 	testq	%rax, %rax
 	je	.Lav_bad
 	movq	%rbx, %rdi
 	movq	%rax, %rsi
 	movq	%r13, %rdx
-	call	eval_fn
+	call	al_eval_fn
 	jmp	.Lav_ret
 .Lav_bad:
 	movq	%rbx, %rdi
@@ -3217,7 +3217,7 @@ surf_closv:
 	movq	40(%rsi), %rdx
 	movq	%rdx, 32(%rsp)
 	movl	%eax, 40(%rsp)
-	call	env_push
+	call	al_env_push
 	movl	40(%rsp), %eax
 	addq	$48, %rsp
 	addl	$1, %eax
@@ -3243,7 +3243,7 @@ surf_closv:
 	movups	%xmm0, 16(%rsp)
 	movq	32(%rsi), %rax
 	movq	%rax, 32(%rsp)
-	call	env_push
+	call	al_env_push
 	addq	$48, %rsp
 	addl	$1, %r14d
 	jmp	.Lcv_a
@@ -3252,7 +3252,7 @@ surf_closv:
 	je	.Lcv_st
 	movq	48(%rbx), %rsi
 	movq	48(%rsp), %rdi
-	call	eval_expr
+	call	eval_expr_al
 	jmp	.Lcv_done
 .Lcv_st:
 	movb	$0, (%rsp)
@@ -3302,7 +3302,7 @@ surf_mklist:
 	jne	.Lml_a
 	movl	$8, %edi
 .Lml_a:
-	call	aalloc
+	call	al_aalloc
 	movq	%rax, %rdi
 	movq	%r12, %rsi
 	movslq	%r13d, %rdx
@@ -3334,7 +3334,7 @@ surf_some_body:
 	movq	%rdi, %rbx
 	movq	%rsi, %r12
 	movl	$40, %edi
-	call	aalloc
+	call	al_aalloc
 	movq	%r12, %rsi
 	movq	%rax, %rdi
 	pushq	%rax
@@ -3429,7 +3429,7 @@ surf_std_call:
 	jne	.Lst_ma
 	movl	$8, %edi
 .Lst_ma:
-	call	aalloc
+	call	al_aalloc
 	movq	%rax, 96(%rsp)
 	xorl	%r12d, %r12d
 .Lst_mi:
@@ -3482,7 +3482,7 @@ surf_std_call:
 	jne	.Lst_fa
 	movl	$8, %edi
 .Lst_fa:
-	call	aalloc
+	call	al_aalloc
 	movq	%rax, 144(%rsp)
 	xorl	%r12d, %r12d
 	xorl	%r13d, %r13d
@@ -3555,12 +3555,12 @@ surf_std_call:
 	leal	1(%rbx), %edi
 	movslq	%edi, %rdi
 	salq	$3, %rdi
-	call	aalloc
+	call	al_aalloc
 	movq	%rax, 136(%rsp)
 	leal	1(%rbx), %edi
 	movslq	%edi, %rdi
 	imulq	$40, %rdi, %rdi
-	call	aalloc
+	call	al_aalloc
 	movq	%rax, 144(%rsp)
 	xorl	%r12d, %r12d
 	xorl	%r13d, %r13d
@@ -3759,7 +3759,7 @@ surf_std_call:
 	leaq	.Lsurf_lld(%rip), %rdx
 	movq	56(%rsp), %rcx
 	xorl	%eax, %eax
-	call	snprintf@PLT
+	call	al_snprintf
 	leaq	112(%rsp), %rax
 	movq	%rax, 104(%rsp)
 	jmp	.Lst_sfmt_go
@@ -3777,7 +3777,7 @@ surf_std_call:
 	addq	%r13, %rax
 	addq	$8, %rax
 	movq	%rax, %rdi
-	call	aalloc
+	call	al_aalloc
 	movq	%rax, %r13
 	movq	%rax, %rdi
 .Lst_sfmt_c:
@@ -3897,7 +3897,7 @@ surf_json:
 	negq	%r12
 .Lj_np:
 	movl	$40, %edi
-	call	aalloc
+	call	al_aalloc
 	movl	$1, (%rax)
 	movq	%r12, 8(%rax)
 	movq	$0, 16(%rax)
@@ -3917,11 +3917,11 @@ surf_json:
 .Lj_se:
 	movb	$0, (%rbx)
 	movq	%r12, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, %r12
 	movb	$34, (%rbx)
 	movl	$40, %edi
-	call	aalloc
+	call	al_aalloc
 	movl	$2, (%rax)
 	movq	$0, 8(%rax)
 	movq	%r12, 16(%rax)
@@ -3933,7 +3933,7 @@ surf_json:
 	movl	$8, %r13d
 	movslq	%r13d, %rdi
 	imulq	$48, %rdi, %rdi
-	call	aalloc
+	call	al_aalloc
 	movq	%rax, %r12
 	xorl	%eax, %eax
 	movl	%eax, %r13d
@@ -3957,7 +3957,7 @@ surf_json:
 	jmp	.Lj_ks
 .Lj_ke:
 	movb	$0, (%rbx)
-	call	astr
+	call	al_astr
 	movslq	%r13d, %rcx
 	imulq	$48, %rcx, %rcx
 	movq	%rax, (%r12,%rcx)
@@ -4000,7 +4000,7 @@ surf_json:
 	jmp	.Lj_of
 .Lj_oe:
 	movl	$40, %edi
-	call	aalloc
+	call	al_aalloc
 	movl	$6, (%rax)
 	movq	$0, 8(%rax)
 	leaq	.Lsurf_json(%rip), %rcx
@@ -4010,7 +4010,7 @@ surf_json:
 	jmp	.Lj_ret
 .Lj_bad:
 	movl	$40, %edi
-	call	aalloc
+	call	al_aalloc
 	movl	$0, (%rax)
 	movq	$0, 8(%rax)
 	movq	$0, 16(%rax)
@@ -4035,12 +4035,12 @@ surf_jstr:
 	cmpl	$6, (%rbx)
 	je	.Ljs_r
 	leaq	.Lsurf_null(%rip), %rdi
-	call	astr
+	call	al_astr
 	popq	%rbx
 	ret
 .Ljs_s:
 	movq	16(%rbx), %rdi
-	call	astr
+	call	al_astr
 	popq	%rbx
 	ret
 .Ljs_i:
@@ -4050,9 +4050,9 @@ surf_jstr:
 	leaq	.Lsurf_lld(%rip), %rdx
 	movq	8(%rbx), %rcx
 	xorl	%eax, %eax
-	call	snprintf@PLT
+	call	al_snprintf
 	movq	%rsp, %rdi
-	call	astr
+	call	al_astr
 	addq	$40, %rsp
 	popq	%rbx
 	ret
@@ -4137,7 +4137,7 @@ surf_jstr:
 	movb	$125, (%rsp,%r8)
 	movb	$0, 1(%rsp,%r8)
 	movq	%rsp, %rdi
-	call	astr
+	call	al_astr
 	addq	$264, %rsp
 	popq	%rbx
 	ret
@@ -4334,14 +4334,14 @@ safe_own_scan:
 	movq	stderr(%rip), %rdi
 	leaq	.Lso_e570s(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, %edi
 	call	exit@PLT
 .Lso_e572:
 	movq	stderr(%rip), %rdi
 	leaq	.Lso_e572s(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, %edi
 	call	exit@PLT
 	.size	safe_own_scan, .-safe_own_scan
@@ -4426,7 +4426,7 @@ safe_own_use:
 	movq	stderr(%rip), %rdi
 	leaq	.Lso_e571s(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, %edi
 	call	exit@PLT
 	.size	safe_own_use, .-safe_own_use
@@ -4552,7 +4552,7 @@ surf_ad_run:
 	movsd	%xmm0, 136(%rsp)
 	movsd	%xmm1, 144(%rsp)
 	movl	$80, %edi
-	call	aalloc
+	call	al_aalloc
 	movl	$5, (%rax)
 	movsd	136(%rsp), %xmm0
 	movsd	%xmm0, 8(%rax)
@@ -4616,7 +4616,7 @@ surf_ad_call:
 	movsd	%xmm0, 16(%rsp)
 	movq	$0, 24(%rsp)
 	movl	$0, 32(%rsp)
-	call	env_push
+	call	al_env_push
 	addq	$48, %rsp
 	cmpq	$0, 48(%r12)
 	je	.Lac_cs
@@ -4630,7 +4630,7 @@ surf_ad_call:
 	jmp	.Lac_x
 .Lac_n:
 	movq	16(%rbx), %rdi
-	call	find_fn
+	call	al_find_fn
 	testq	%rax, %rax
 	je	.Lac_x
 	movq	%rax, %r12
@@ -4647,7 +4647,7 @@ surf_ad_call:
 	movsd	%xmm0, 16(%rsp)
 	movq	$0, 24(%rsp)
 	movl	$0, 32(%rsp)
-	call	env_push
+	call	al_env_push
 	addq	$48, %rsp
 	cmpq	$0, 48(%r12)
 	je	.Lac_fs
@@ -4708,7 +4708,7 @@ surf_ad_expr:
 	subq	$48, %rsp
 	movq	%rsp, %rdi
 	movq	%rbx, %rsi
-	call	eval_expr
+	call	eval_expr_al
 	movq	%rsp, %rdi
 	call	surf_num
 	pxor	%xmm1, %xmm1
@@ -4745,7 +4745,7 @@ surf_ad_expr:
 	subq	$48, %rsp
 	movq	%rsp, %rdi
 	movq	%rbx, %rsi
-	call	eval_expr
+	call	eval_expr_al
 	movq	%rsp, %rdi
 	call	surf_num
 	pxor	%xmm1, %xmm1
@@ -4965,7 +4965,7 @@ surf_ad_stmts:
 	movsd	%xmm1, 16(%rsp)
 	movq	$0, 24(%rsp)
 	movl	$0, 32(%rsp)
-	call	env_push
+	call	al_env_push
 	addq	$48, %rsp
 	jmp	.Las_n
 .Las_a:
@@ -5153,7 +5153,7 @@ surf_rev_call:
 	movq	$0, 16(%rsp)
 	movq	$0, 24(%rsp)
 	movl	$0, 32(%rsp)
-	call	env_push
+	call	al_env_push
 	addq	$48, %rsp
 	cmpq	$0, 48(%r12)
 	je	.Lrc_cs
@@ -5167,7 +5167,7 @@ surf_rev_call:
 	jmp	.Lrc_done
 .Lrc_n:
 	movq	16(%rbx), %rdi
-	call	find_fn
+	call	al_find_fn
 	testq	%rax, %rax
 	je	.Lrc_x
 	movq	%rax, %r12
@@ -5183,7 +5183,7 @@ surf_rev_call:
 	movq	$0, 16(%rsp)
 	movq	$0, 24(%rsp)
 	movl	$0, 32(%rsp)
-	call	env_push
+	call	al_env_push
 	addq	$48, %rsp
 	cmpq	$0, 48(%r12)
 	je	.Lrc_fs
@@ -5248,7 +5248,7 @@ surf_rev_expr:
 	subq	$48, %rsp
 	movq	%rsp, %rdi
 	movq	%rbx, %rsi
-	call	eval_expr
+	call	eval_expr_al
 	movq	%rsp, %rdi
 	call	surf_num
 	addq	$48, %rsp
@@ -5287,7 +5287,7 @@ surf_rev_expr:
 	subq	$48, %rsp
 	movq	%rsp, %rdi
 	movq	%rbx, %rsi
-	call	eval_expr
+	call	eval_expr_al
 	movq	%rsp, %rdi
 	call	surf_num
 	addq	$48, %rsp
@@ -5542,7 +5542,7 @@ surf_rev_stmts:
 	movq	$0, 16(%rsp)
 	movq	$0, 24(%rsp)
 	movl	$0, 32(%rsp)
-	call	env_push
+	call	al_env_push
 	addq	$48, %rsp
 	jmp	.Lrs_n
 .Lrs_a:
@@ -5861,7 +5861,7 @@ surf_fmt:
 	leaq	.Lfm_mod_c(%rip), %rdi
 .Lfm_mod_go:
 	xorl	%eax, %eax
-	call	printf@PLT
+	call	al_printf
 	xorl	%r12d, %r12d
 .Lfm_r:
 	cmpl	nrecs(%rip), %r12d
@@ -5880,7 +5880,7 @@ surf_fmt:
 	leaq	.Lfm_rec_c(%rip), %rdi
 .Lfm_rec_go:
 	xorl	%eax, %eax
-	call	printf@PLT
+	call	al_printf
 	xorl	%r14d, %r14d
 .Lfm_rf:
 	cmpl	24(%r13), %r14d
@@ -5888,16 +5888,16 @@ surf_fmt:
 	testl	%r14d, %r14d
 	je	.Lfm_rfn
 	movl	$32, %edi
-	call	putchar@PLT
+	call	al_putchar
 .Lfm_rfn:
 	movq	8(%r13), %rax
 	movslq	%r14d, %rcx
 	movq	(%rax,%rcx,8), %rsi
 	leaq	.Lfm_s(%rip), %rdi
 	xorl	%eax, %eax
-	call	printf@PLT
+	call	al_printf
 	movl	$58, %edi
-	call	putchar@PLT
+	call	al_putchar
 	movq	16(%r13), %rax
 	movslq	%r14d, %rcx
 	movl	(%rax,%rcx,4), %edi
@@ -5906,7 +5906,7 @@ surf_fmt:
 	jmp	.Lfm_rf
 .Lfm_re:
 	leaq	.Lfm_rb(%rip), %rdi
-	call	puts@PLT
+	call	al_puts
 	addl	$1, %r12d
 	jmp	.Lfm_r
 .Lfm_e0:
@@ -5928,7 +5928,7 @@ surf_fmt:
 	leaq	.Lfm_en_c(%rip), %rdi
 .Lfm_en_go:
 	xorl	%eax, %eax
-	call	printf@PLT
+	call	al_printf
 	xorl	%r14d, %r14d
 .Lfm_ev:
 	cmpl	16(%r13), %r14d
@@ -5936,19 +5936,19 @@ surf_fmt:
 	testl	%r14d, %r14d
 	je	.Lfm_evn
 	movl	$32, %edi
-	call	putchar@PLT
+	call	al_putchar
 .Lfm_evn:
 	movq	8(%r13), %rax
 	movslq	%r14d, %rcx
 	movq	(%rax,%rcx,8), %rsi
 	leaq	.Lfm_s(%rip), %rdi
 	xorl	%eax, %eax
-	call	printf@PLT
+	call	al_printf
 	addl	$1, %r14d
 	jmp	.Lfm_ev
 .Lfm_ee:
 	leaq	.Lfm_rb(%rip), %rdi
-	call	puts@PLT
+	call	al_puts
 	addl	$1, %r12d
 	jmp	.Lfm_e
 .Lfm_f0:
@@ -5964,7 +5964,7 @@ surf_fmt:
 	je	.Lfm_fn
 	leaq	.Lfm_pub(%rip), %rdi
 	xorl	%eax, %eax
-	call	printf@PLT
+	call	al_printf
 .Lfm_fn:
 	movq	8(%r13), %rsi
 	cmpl	$0, surf_fmt_compact(%rip)
@@ -5975,9 +5975,9 @@ surf_fmt:
 	leaq	.Lfm_fnm_c(%rip), %rdi
 .Lfm_fnm_go:
 	xorl	%eax, %eax
-	call	printf@PLT
+	call	al_printf
 	movl	$40, %edi
-	call	putchar@PLT
+	call	al_putchar
 	xorl	%r14d, %r14d
 .Lfm_fp:
 	cmpl	32(%r13), %r14d
@@ -5985,7 +5985,7 @@ surf_fmt:
 	testl	%r14d, %r14d
 	je	.Lfm_fpn
 	movl	$44, %edi
-	call	putchar@PLT
+	call	al_putchar
 .Lfm_fpn:
 	movq	24(%r13), %rax
 	movslq	%r14d, %rcx
@@ -5993,9 +5993,9 @@ surf_fmt:
 	movq	(%rax,%rcx), %rsi
 	leaq	.Lfm_s(%rip), %rdi
 	xorl	%eax, %eax
-	call	printf@PLT
+	call	al_printf
 	movl	$58, %edi
-	call	putchar@PLT
+	call	al_putchar
 	movq	24(%r13), %rax
 	movslq	%r14d, %rcx
 	salq	$4, %rcx
@@ -6005,36 +6005,36 @@ surf_fmt:
 	jmp	.Lfm_fp
 .Lfm_fpe:
 	movl	$41, %edi
-	call	putchar@PLT
+	call	al_putchar
 	movl	$62, %edi
-	call	putchar@PLT
+	call	al_putchar
 	movl	36(%r13), %edi
 	call	surf_fmt_ty
 	cmpl	$0, 40(%r13)
 	je	.Lfm_ct
 	leaq	.Lfm_io(%rip), %rdi
 	xorl	%eax, %eax
-	call	printf@PLT
+	call	al_printf
 .Lfm_ct:
 	cmpq	$0, 48(%r13)
 	je	.Lfm_post
 	leaq	.Lfm_pre(%rip), %rdi
 	xorl	%eax, %eax
-	call	printf@PLT
+	call	al_printf
 	movq	48(%r13), %rdi
 	call	surf_fmt_expr
 	movl	$125, %edi
-	call	putchar@PLT
+	call	al_putchar
 .Lfm_post:
 	cmpq	$0, 56(%r13)
 	je	.Lfm_fuel
 	leaq	.Lfm_pst(%rip), %rdi
 	xorl	%eax, %eax
-	call	printf@PLT
+	call	al_printf
 	movq	56(%r13), %rdi
 	call	surf_fmt_expr
 	movl	$125, %edi
-	call	putchar@PLT
+	call	al_putchar
 .Lfm_fuel:
 	cmpl	$0, 64(%r13)
 	je	.Lfm_body
@@ -6043,16 +6043,16 @@ surf_fmt:
 	leaq	.Lfm_fu(%rip), %rdi
 	movl	64(%r13), %esi
 	xorl	%eax, %eax
-	call	printf@PLT
+	call	al_printf
 .Lfm_body:
 	leaq	.Lfm_ob(%rip), %rdi
 	xorl	%eax, %eax
-	call	printf@PLT
+	call	al_printf
 	movq	80(%r13), %rdi
 	movl	88(%r13), %esi
 	call	surf_fmt_stmts
 	leaq	.Lfm_cb(%rip), %rdi
-	call	puts@PLT
+	call	al_puts
 	addl	$1, %r12d
 	jmp	.Lfm_f
 .Lfm_done:
@@ -6116,7 +6116,7 @@ surf_fmt_stmts:
 	testl	%ebx, %ebx
 	je	.Lfs_one
 	movl	$10, %edi
-	call	putchar@PLT
+	call	al_putchar
 .Lfs_one:
 	movslq	%ebx, %rax
 	salq	$7, %rax
@@ -6158,10 +6158,10 @@ surf_fmt_stmt:
 	movq	8(%rbx), %rsi
 	leaq	.Lfm_s(%rip), %rdi
 	xorl	%eax, %eax
-	call	printf@PLT
+	call	al_printf
 	leaq	.Lfm_bind(%rip), %rdi
 	xorl	%eax, %eax
-	call	printf@PLT
+	call	al_printf
 	movq	16(%rbx), %rdi
 	call	surf_fmt_expr
 	popq	%rbx
@@ -6170,33 +6170,33 @@ surf_fmt_stmt:
 	movq	8(%rbx), %rsi
 	leaq	.Lfm_s(%rip), %rdi
 	xorl	%eax, %eax
-	call	printf@PLT
+	call	al_printf
 	movl	$61, %edi
-	call	putchar@PLT
+	call	al_putchar
 	movq	16(%rbx), %rdi
 	call	surf_fmt_expr
 	popq	%rbx
 	ret
 .Lst_ret:
 	movl	$94, %edi
-	call	putchar@PLT
+	call	al_putchar
 	movq	16(%rbx), %rdi
 	call	surf_fmt_expr
 	popq	%rbx
 	ret
 .Lst_if:
 	movl	$63, %edi
-	call	putchar@PLT
+	call	al_putchar
 	movq	24(%rbx), %rdi
 	call	surf_fmt_expr
 	movl	$123, %edi
-	call	putchar@PLT
+	call	al_putchar
 	movq	32(%rbx), %rdi
 	movl	40(%rbx), %esi
 	call	surf_fmt_stmts
 	leaq	.Lfm_else(%rip), %rdi
 	xorl	%eax, %eax
-	call	printf@PLT
+	call	al_printf
 	movq	48(%rbx), %rdi
 	movl	56(%rbx), %esi
 	testq	%rdi, %rdi
@@ -6204,50 +6204,50 @@ surf_fmt_stmt:
 	call	surf_fmt_stmts
 .Lst_if0:
 	movl	$125, %edi
-	call	putchar@PLT
+	call	al_putchar
 	popq	%rbx
 	ret
 .Lst_wh:
 	movl	$64, %edi
-	call	putchar@PLT
+	call	al_putchar
 	movq	24(%rbx), %rdi
 	call	surf_fmt_expr
 	movl	$123, %edi
-	call	putchar@PLT
+	call	al_putchar
 	movq	64(%rbx), %rdi
 	movl	72(%rbx), %esi
 	call	surf_fmt_stmts
 	movl	$125, %edi
-	call	putchar@PLT
+	call	al_putchar
 	popq	%rbx
 	ret
 .Lst_for:
 	movl	$37, %edi
-	call	putchar@PLT
+	call	al_putchar
 	movq	112(%rbx), %rsi
 	leaq	.Lfm_s(%rip), %rdi
 	xorl	%eax, %eax
-	call	printf@PLT
+	call	al_printf
 	movl	$126, %edi
-	call	putchar@PLT
+	call	al_putchar
 	movq	120(%rbx), %rdi
 	call	surf_fmt_expr
 	movl	$123, %edi
-	call	putchar@PLT
+	call	al_putchar
 	movq	64(%rbx), %rdi
 	movl	72(%rbx), %esi
 	call	surf_fmt_stmts
 	movl	$125, %edi
-	call	putchar@PLT
+	call	al_putchar
 	popq	%rbx
 	ret
 .Lst_mt:
 	movl	$35, %edi
-	call	putchar@PLT
+	call	al_putchar
 	movq	24(%rbx), %rdi
 	call	surf_fmt_expr
 	movl	$123, %edi
-	call	putchar@PLT
+	call	al_putchar
 	pushq	%r12
 	subq	$8, %rsp
 	xorl	%r12d, %r12d
@@ -6257,14 +6257,14 @@ surf_fmt_stmt:
 	testl	%r12d, %r12d
 	je	.Lfmt_armn
 	movl	$32, %edi
-	call	putchar@PLT
+	call	al_putchar
 .Lfmt_armn:
 	movq	80(%rbx), %rax
 	movslq	%r12d, %rdx
 	movq	(%rax,%rdx,8), %rdi
 	call	surf_fmt_pat
 	movl	$62, %edi
-	call	putchar@PLT
+	call	al_putchar
 	movq	88(%rbx), %rax
 	movslq	%r12d, %rdx
 	movq	(%rax,%rdx,8), %rdi
@@ -6277,7 +6277,7 @@ surf_fmt_stmt:
 	addq	$8, %rsp
 	popq	%r12
 	movl	$125, %edi
-	call	putchar@PLT
+	call	al_putchar
 	popq	%rbx
 	ret
 	.size	surf_fmt_stmt, .-surf_fmt_stmt
@@ -6296,7 +6296,7 @@ surf_fmt_pat:
 	movq	16(%rbx), %rsi
 	leaq	.Lfm_s(%rip), %rdi
 	xorl	%eax, %eax
-	call	printf@PLT
+	call	al_printf
 	addq	$8, %rsp
 	popq	%r12
 	popq	%rbx
@@ -6305,9 +6305,9 @@ surf_fmt_pat:
 	movq	16(%rbx), %rsi
 	leaq	.Lfm_s(%rip), %rdi
 	xorl	%eax, %eax
-	call	printf@PLT
+	call	al_printf
 	movl	$123, %edi
-	call	putchar@PLT
+	call	al_putchar
 	xorl	%r12d, %r12d
 .Lpt_rf:
 	cmpl	40(%rbx), %r12d
@@ -6315,16 +6315,16 @@ surf_fmt_pat:
 	testl	%r12d, %r12d
 	je	.Lpt_rn
 	movl	$44, %edi
-	call	putchar@PLT
+	call	al_putchar
 .Lpt_rn:
 	movq	24(%rbx), %rax
 	movslq	%r12d, %rcx
 	movq	(%rax,%rcx,8), %rsi
 	leaq	.Lfm_s(%rip), %rdi
 	xorl	%eax, %eax
-	call	printf@PLT
+	call	al_printf
 	movl	$58, %edi
-	call	putchar@PLT
+	call	al_putchar
 	movq	32(%rbx), %rax
 	movslq	%r12d, %rcx
 	movq	(%rax,%rcx,8), %rsi
@@ -6334,12 +6334,12 @@ surf_fmt_pat:
 .Lpt_bind:
 	leaq	.Lfm_s(%rip), %rdi
 	xorl	%eax, %eax
-	call	printf@PLT
+	call	al_printf
 	addl	$1, %r12d
 	jmp	.Lpt_rf
 .Lpt_re:
 	movl	$125, %edi
-	call	putchar@PLT
+	call	al_putchar
 	addq	$8, %rsp
 	popq	%r12
 	popq	%rbx
@@ -6348,11 +6348,11 @@ surf_fmt_pat:
 	movq	16(%rbx), %rsi
 	leaq	.Lfm_s(%rip), %rdi
 	xorl	%eax, %eax
-	call	printf@PLT
+	call	al_printf
 	cmpl	$0, 40(%rbx)
 	je	.Lpt_cd
 	movl	$40, %edi
-	call	putchar@PLT
+	call	al_putchar
 	xorl	%r12d, %r12d
 .Lpt_ca:
 	cmpl	40(%rbx), %r12d
@@ -6360,7 +6360,7 @@ surf_fmt_pat:
 	testl	%r12d, %r12d
 	je	.Lpt_cn
 	movl	$44, %edi
-	call	putchar@PLT
+	call	al_putchar
 .Lpt_cn:
 	movq	24(%rbx), %rax
 	movslq	%r12d, %rcx
@@ -6370,7 +6370,7 @@ surf_fmt_pat:
 	jmp	.Lpt_ca
 .Lpt_cc:
 	movl	$41, %edi
-	call	putchar@PLT
+	call	al_putchar
 .Lpt_cd:
 	addq	$8, %rsp
 	popq	%r12
@@ -6417,17 +6417,17 @@ surf_fmt_expr:
 	je	.Lfx_try
 .Lfx_z:
 	movl	$48, %edi
-	call	putchar@PLT
+	call	al_putchar
 	jmp	.Lfx_d
 .Lfx_i:
 	leaq	.Lfm_lld(%rip), %rdi
 	movq	8(%rbx), %rsi
 	xorl	%eax, %eax
-	call	printf@PLT
+	call	al_printf
 	jmp	.Lfx_d
 .Lfx_s:
 	movl	$34, %edi
-	call	putchar@PLT
+	call	al_putchar
 	movq	16(%rbx), %r12
 .Lfx_sc:
 	movzbl	(%r12), %edi
@@ -6437,34 +6437,34 @@ surf_fmt_expr:
 	je	.Lfx_sq
 	cmpl	$92, %edi
 	je	.Lfx_sq
-	call	putchar@PLT
+	call	al_putchar
 	addq	$1, %r12
 	jmp	.Lfx_sc
 .Lfx_sq:
 	pushq	%rdi
 	movl	$92, %edi
-	call	putchar@PLT
+	call	al_putchar
 	popq	%rdi
-	call	putchar@PLT
+	call	al_putchar
 	addq	$1, %r12
 	jmp	.Lfx_sc
 .Lfx_se:
 	movl	$34, %edi
-	call	putchar@PLT
+	call	al_putchar
 	jmp	.Lfx_d
 .Lfx_id:
 	movq	16(%rbx), %rsi
 	leaq	.Lfm_s(%rip), %rdi
 	xorl	%eax, %eax
-	call	printf@PLT
+	call	al_printf
 	jmp	.Lfx_d
 .Lfx_call:
 	movq	24(%rbx), %rsi
 	leaq	.Lfm_s(%rip), %rdi
 	xorl	%eax, %eax
-	call	printf@PLT
+	call	al_printf
 	movl	$40, %edi
-	call	putchar@PLT
+	call	al_putchar
 	xorl	%r12d, %r12d
 .Lfx_ca:
 	cmpl	40(%rbx), %r12d
@@ -6472,7 +6472,7 @@ surf_fmt_expr:
 	testl	%r12d, %r12d
 	je	.Lfx_cn
 	movl	$44, %edi
-	call	putchar@PLT
+	call	al_putchar
 .Lfx_cn:
 	movq	32(%rbx), %rax
 	movslq	%r12d, %rcx
@@ -6482,11 +6482,11 @@ surf_fmt_expr:
 	jmp	.Lfx_ca
 .Lfx_cc:
 	movl	$41, %edi
-	call	putchar@PLT
+	call	al_putchar
 	jmp	.Lfx_d
 .Lfx_bin:
 	movl	$40, %edi
-	call	putchar@PLT
+	call	al_putchar
 	movq	48(%rbx), %rdi
 	call	surf_fmt_expr
 	movzbl	64(%rbx), %edi
@@ -6498,7 +6498,7 @@ surf_fmt_expr:
 	je	.Lfxb_ge
 	cmpl	$76, %edi
 	je	.Lfxb_le
-	call	putchar@PLT
+	call	al_putchar
 	jmp	.Lfxb_rhs
 .Lfxb_eq:
 	leaq	.Lfm_eq(%rip), %rdi
@@ -6513,16 +6513,16 @@ surf_fmt_expr:
 	leaq	.Lfm_le(%rip), %rdi
 .Lfxb_ops:
 	xorl	%eax, %eax
-	call	printf@PLT
+	call	al_printf
 .Lfxb_rhs:
 	movq	56(%rbx), %rdi
 	call	surf_fmt_expr
 	movl	$41, %edi
-	call	putchar@PLT
+	call	al_putchar
 	jmp	.Lfx_d
 .Lfx_list:
 	movl	$91, %edi
-	call	putchar@PLT
+	call	al_putchar
 	xorl	%r12d, %r12d
 .Lfx_la:
 	cmpl	80(%rbx), %r12d
@@ -6530,7 +6530,7 @@ surf_fmt_expr:
 	testl	%r12d, %r12d
 	je	.Lfx_ln
 	movl	$44, %edi
-	call	putchar@PLT
+	call	al_putchar
 .Lfx_ln:
 	movq	72(%rbx), %rax
 	movslq	%r12d, %rcx
@@ -6540,7 +6540,7 @@ surf_fmt_expr:
 	jmp	.Lfx_la
 .Lfx_le:
 	movl	$93, %edi
-	call	putchar@PLT
+	call	al_putchar
 	jmp	.Lfx_d
 .Lfx_bool:
 	cmpq	$0, 8(%rbx)
@@ -6551,21 +6551,21 @@ surf_fmt_expr:
 	leaq	.Lfm_false(%rip), %rdi
 .Lfx_bp:
 	xorl	%eax, %eax
-	call	printf@PLT
+	call	al_printf
 	jmp	.Lfx_d
 .Lfx_fl:
 	movsd	8(%rbx), %xmm0
 	leaq	.Lfm_g(%rip), %rdi
 	movl	$1, %eax
-	call	printf@PLT
+	call	al_printf
 	jmp	.Lfx_d
 .Lfx_rec:
 	movq	16(%rbx), %rsi
 	leaq	.Lfm_s(%rip), %rdi
 	xorl	%eax, %eax
-	call	printf@PLT
+	call	al_printf
 	movl	$123, %edi
-	call	putchar@PLT
+	call	al_putchar
 	xorl	%r12d, %r12d
 .Lfx_ra:
 	cmpl	40(%rbx), %r12d
@@ -6573,16 +6573,16 @@ surf_fmt_expr:
 	testl	%r12d, %r12d
 	je	.Lfx_rn
 	movl	$44, %edi
-	call	putchar@PLT
+	call	al_putchar
 .Lfx_rn:
 	movq	24(%rbx), %rax
 	movslq	%r12d, %rcx
 	movq	(%rax,%rcx,8), %rsi
 	leaq	.Lfm_s(%rip), %rdi
 	xorl	%eax, %eax
-	call	printf@PLT
+	call	al_printf
 	movl	$58, %edi
-	call	putchar@PLT
+	call	al_putchar
 	movq	32(%rbx), %rax
 	movslq	%r12d, %rcx
 	movq	(%rax,%rcx,8), %rdi
@@ -6591,21 +6591,21 @@ surf_fmt_expr:
 	jmp	.Lfx_ra
 .Lfx_re:
 	movl	$125, %edi
-	call	putchar@PLT
+	call	al_putchar
 	jmp	.Lfx_d
 .Lfx_fld:
 	movq	48(%rbx), %rdi
 	call	surf_fmt_expr
 	movl	$46, %edi
-	call	putchar@PLT
+	call	al_putchar
 	movq	16(%rbx), %rsi
 	leaq	.Lfm_s(%rip), %rdi
 	xorl	%eax, %eax
-	call	printf@PLT
+	call	al_printf
 	jmp	.Lfx_d
 .Lfx_cl:
 	movl	$124, %edi
-	call	putchar@PLT
+	call	al_putchar
 	xorl	%r12d, %r12d
 .Lfx_cp:
 	cmpl	8(%rbx), %r12d
@@ -6613,36 +6613,36 @@ surf_fmt_expr:
 	testl	%r12d, %r12d
 	je	.Lfx_cpn
 	movl	$44, %edi
-	call	putchar@PLT
+	call	al_putchar
 .Lfx_cpn:
 	movq	16(%rbx), %rax
 	movslq	%r12d, %rcx
 	movq	(%rax,%rcx,8), %rsi
 	leaq	.Lfm_s(%rip), %rdi
 	xorl	%eax, %eax
-	call	printf@PLT
+	call	al_printf
 	addl	$1, %r12d
 	jmp	.Lfx_cp
 .Lfx_cpe:
 	movl	$124, %edi
-	call	putchar@PLT
+	call	al_putchar
 	cmpq	$0, 48(%rbx)
 	je	.Lfx_cb
 	movl	$40, %edi
-	call	putchar@PLT
+	call	al_putchar
 	movq	48(%rbx), %rdi
 	call	surf_fmt_expr
 	movl	$41, %edi
-	call	putchar@PLT
+	call	al_putchar
 	jmp	.Lfx_d
 .Lfx_cb:
 	movl	$123, %edi
-	call	putchar@PLT
+	call	al_putchar
 	movq	32(%rbx), %rdi
 	movl	40(%rbx), %esi
 	call	surf_fmt_stmts
 	movl	$125, %edi
-	call	putchar@PLT
+	call	al_putchar
 	jmp	.Lfx_d
 .Lfx_ap:
 	movq	48(%rbx), %rdi
@@ -6650,17 +6650,17 @@ surf_fmt_expr:
 	jne	.Lfx_ap0
 	pushq	%rdi
 	movl	$40, %edi
-	call	putchar@PLT
+	call	al_putchar
 	popq	%rdi
 	call	surf_fmt_expr
 	movl	$41, %edi
-	call	putchar@PLT
+	call	al_putchar
 	jmp	.Lfx_ap1
 .Lfx_ap0:
 	call	surf_fmt_expr
 .Lfx_ap1:
 	movl	$40, %edi
-	call	putchar@PLT
+	call	al_putchar
 	xorl	%r12d, %r12d
 .Lfx_aa:
 	cmpl	40(%rbx), %r12d
@@ -6668,7 +6668,7 @@ surf_fmt_expr:
 	testl	%r12d, %r12d
 	je	.Lfx_an
 	movl	$44, %edi
-	call	putchar@PLT
+	call	al_putchar
 .Lfx_an:
 	movq	32(%rbx), %rax
 	movslq	%r12d, %rcx
@@ -6678,13 +6678,13 @@ surf_fmt_expr:
 	jmp	.Lfx_aa
 .Lfx_ae:
 	movl	$41, %edi
-	call	putchar@PLT
+	call	al_putchar
 	jmp	.Lfx_d
 .Lfx_try:
 	movq	48(%rbx), %rdi
 	call	surf_fmt_expr
 	movl	$63, %edi
-	call	putchar@PLT
+	call	al_putchar
 .Lfx_d:
 	addq	$8, %rsp
 	popq	%r12

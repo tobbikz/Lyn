@@ -110,7 +110,7 @@ ag_json_str:
 	movq	%rax, %r13
 	subq	%r12, %r13
 	leaq	1(%r13), %rdi
-	call	aalloc
+	call	al_aalloc
 	movq	%rax, %rbx
 	movq	%rbx, %rdi
 	movq	%r12, %rsi
@@ -192,10 +192,10 @@ ag_cap_intersect:
 	subq	$416, %rsp
 	/*  0:arr_a[16]  128:arr_b[16]  256:res[16]  384:na  388:nb  392:nres  396:scratch */
 	movq	%rsi, %r12
-	call	astr
+	call	al_astr
 	movq	%rax, %rbx
 	movq	%r12, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, %r12
 	movq	%rbx, %rdi
 	leaq	(%rsp), %rsi
@@ -269,7 +269,7 @@ ag_cap_intersect:
 	testl	%r14d, %r14d
 	jne	.Lci_pass
 	movl	$256, %edi
-	call	aalloc
+	call	al_aalloc
 	movq	%rax, %rbx
 	movb	$0, (%rbx)
 	xorl	%ecx, %ecx
@@ -294,7 +294,7 @@ ag_cap_intersect:
 	jmp	.Lci_j
 .Lci_jd:
 	movq	%rbx, %rdi
-	call	astr
+	call	al_astr
 	jmp	.Lci_ret
 .Lci_emp:
 	xorl	%eax, %eax
@@ -352,7 +352,7 @@ ag_pv_hash_str:
 	call	ag_field_int
 	movq	%rax, 48(%rsp)
 	movl	$256, %edi
-	call	aalloc
+	call	al_aalloc
 	movq	%rax, 56(%rsp)
 	/* variadic stack args */
 	movq	40(%rsp), %rax
@@ -367,21 +367,21 @@ ag_pv_hash_str:
 	movq	24(%rsp), %r8
 	movq	32(%rsp), %r9
 	xorl	%eax, %eax
-	call	snprintf@PLT
+	call	al_snprintf
 	movq	56(%rsp), %rdi
 	call	ag_fnv1a
 	movq	%rax, 64(%rsp)
 	movl	$24, %edi
-	call	aalloc
+	call	al_aalloc
 	movq	%rax, 72(%rsp)
 	movq	72(%rsp), %rdi
 	movl	$24, %esi
 	leaq	ag_llu_fmt(%rip), %rdx
 	movq	64(%rsp), %rcx
 	xorl	%eax, %eax
-	call	snprintf@PLT
+	call	al_snprintf
 	movq	72(%rsp), %rdi
-	call	astr
+	call	al_astr
 	addq	$88, %rsp
 	popq	%r12
 	popq	%rbx
@@ -502,7 +502,7 @@ h_hs_hello:
 	movq	%rax, 32(%rsp)		/* [4] nonce = "" */
 	movq	%rax, 40(%rsp)		/* [5] note = "" */
 	movl	$288, %edi
-	call	aalloc
+	call	al_aalloc
 	movq	%rax, %r14
 	movq	%r14, %rdi
 	leaq	(%rsp), %rsi
@@ -559,7 +559,7 @@ h_hs_ack:
 	leaq	ag_empty(%rip), %rax
 	movq	%rax, 120(%rsp)		/* note */
 	movl	$288, %edi
-	call	aalloc
+	call	al_aalloc
 	movq	%rax, %r14
 	movq	%r14, %rdi
 	leaq	80(%rsp), %rsi
@@ -574,7 +574,7 @@ h_hs_ack:
 .Lak_bad:
 	leaq	ag_e_needhs(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 	.size	h_hs_ack, .-h_hs_ack
 
 /* handshake_nack(hs, reason) → Handshake{phase:"nack", note:reason} */
@@ -620,7 +620,7 @@ h_hs_nack:
 	movq	48(%rsp), %rax
 	movq	%rax, 120(%rsp)		/* note = reason */
 	movl	$288, %edi
-	call	aalloc
+	call	al_aalloc
 	movq	%rax, %r14
 	movq	%r14, %rdi
 	leaq	80(%rsp), %rsi
@@ -635,7 +635,7 @@ h_hs_nack:
 .Lnk_bad:
 	leaq	ag_e_needhs(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 	.size	h_hs_nack, .-h_hs_nack
 
 /* handshake_ok(val) → Bool: is a Handshake record? */
@@ -736,7 +736,7 @@ h_hs_wire:
 	call	ag_hs_get
 	movq	%rax, 112(%rsp)
 	movl	$512, %edi
-	call	aalloc
+	call	al_aalloc
 	movq	%rax, 120(%rsp)
 	/* variadic: caps, nonce, note */
 	movq	96(%rsp), %rax
@@ -752,7 +752,7 @@ h_hs_wire:
 	movq	80(%rsp), %r8		/* from */
 	movq	88(%rsp), %r9		/* to */
 	xorl	%eax, %eax
-	call	snprintf@PLT
+	call	al_snprintf
 	movq	120(%rsp), %rdi		/* arena-allocated buf */
 	addq	$144, %rsp
 	popq	%r14
@@ -762,7 +762,7 @@ h_hs_wire:
 .Lwi_bad:
 	leaq	ag_e_needhs(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 	.size	h_hs_wire, .-h_hs_wire
 
 /* handshake_parse(json_str) → Handshake record */
@@ -779,7 +779,7 @@ h_hs_parse:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, %rbx
 	movq	%rbx, %rdi
 	leaq	ag_j_phase(%rip), %rsi
@@ -806,7 +806,7 @@ h_hs_parse:
 	call	ag_json_str
 	movq	%rax, 40(%rsp)
 	movl	$288, %edi
-	call	aalloc
+	call	al_aalloc
 	movq	%rax, %r14
 	movq	%r14, %rdi
 	leaq	(%rsp), %rsi
@@ -882,14 +882,14 @@ h_hs_neg:
 	movq	%rax, 160(%rsp)		/* nonce = "" */
 	movq	%rax, 168(%rsp)		/* note = "" */
 	movl	$288, %edi
-	call	aalloc
+	call	al_aalloc
 	movq	%rax, %r14		/* fields buf */
 	movq	%r14, %rdi
 	leaq	128(%rsp), %rsi
 	call	ag_hs_fill
 	/* alloc payload Val (40 B) for the record inside Some */
 	movl	$40, %edi
-	call	aalloc
+	call	al_aalloc
 	movq	%rax, %rbx		/* payload Val* */
 	movl	$6, (%rbx)
 	movl	$0, 4(%rbx)
@@ -1014,7 +1014,7 @@ h_pv_new:
 	call	sp_argi
 	movq	%rax, 32(%rsp)
 	movl	$240, %edi
-	call	aalloc
+	call	al_aalloc
 	movq	%rax, %r14
 	movq	%r14, %rdi
 	movq	(%rsp), %rsi
@@ -1084,7 +1084,7 @@ h_pv_hash:
 	addq	$56, %rsp
 	leaq	ag_e_needpv(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 .Lph_tail:
 	call	ag_pv_hash_str
 	movq	%rax, %rdi
@@ -1132,7 +1132,7 @@ h_pv_extend:
 	movq	%rax, 80(%rsp)
 	/* build child */
 	movl	$240, %edi
-	call	aalloc
+	call	al_aalloc
 	movq	%rax, %r14
 	movq	%r14, %rdi
 	movq	48(%rsp), %rsi
@@ -1151,7 +1151,7 @@ h_pv_extend:
 .Lpe_bad:
 	leaq	ag_e_needpv(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 	.size	h_pv_extend, .-h_pv_extend
 
 /* provenance_wire(pv) → Str: JSON serialisation */
@@ -1208,7 +1208,7 @@ h_pv_wire:
 	call	ag_field_int
 	movq	%rax, 96(%rsp)
 	movl	$512, %edi
-	call	aalloc
+	call	al_aalloc
 	movq	%rax, 104(%rsp)
 	/* variadic: parent, step */
 	movq	88(%rsp), %rax
@@ -1222,7 +1222,7 @@ h_pv_wire:
 	movq	72(%rsp), %r8
 	movq	80(%rsp), %r9
 	xorl	%eax, %eax
-	call	snprintf@PLT
+	call	al_snprintf
 	movq	104(%rsp), %rdi
 	addq	$128, %rsp
 	popq	%r14
@@ -1232,7 +1232,7 @@ h_pv_wire:
 .Lpw_bad:
 	leaq	ag_e_needpv(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 	.size	h_pv_wire, .-h_pv_wire
 
 /* provenance_parse(json_str) → Provenance record */
@@ -1249,7 +1249,7 @@ h_pv_parse:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, %rbx
 	movq	%rbx, %rdi
 	leaq	ag_j_source(%rip), %rsi
@@ -1272,7 +1272,7 @@ h_pv_parse:
 	call	ag_json_int
 	movq	%rax, 32(%rsp)
 	movl	$240, %edi
-	call	aalloc
+	call	al_aalloc
 	movq	%rax, %r14
 	movq	%r14, %rdi
 	movq	(%rsp), %rsi

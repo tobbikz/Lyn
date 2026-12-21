@@ -182,7 +182,7 @@ eval_call:
 	/* Lyn-jealous: foreign language eval doors removed */
 	leaq	e_poly(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 
 .Lpy:
 	/* unreachable — dispatch → .Lpoly_gone */
@@ -209,7 +209,7 @@ eval_call:
 	leaq	sh_fmt(%rip), %rdx
 	movq	%rbx, %rcx
 	xorl	%eax, %eax
-	call	snprintf@PLT
+	call	al_snprintf
 	movq	%rsp, %rdi
 	call	kit_popen_taint
 	addq	$2048, %rsp
@@ -226,7 +226,7 @@ eval_call:
 	leaq	js_fmt(%rip), %rdx
 	movq	%rbx, %rcx
 	xorl	%eax, %eax
-	call	snprintf@PLT
+	call	al_snprintf
 	movq	%rsp, %rdi
 	call	kit_popen_taint
 	addq	$2048, %rsp
@@ -331,7 +331,7 @@ eval_call:
 	call	kit_write
 	leaq	tn(%rip), %rdi
 	movq	%rbx, %rsi
-	call	acat
+	call	al_acat
 	jmp	.Lsetstr
 
 .Lcwrite:
@@ -341,7 +341,7 @@ eval_call:
 	call	kit_write
 	leaq	tn(%rip), %rdi
 	movq	%rbx, %rsi
-	call	acat
+	call	al_acat
 	jmp	.Lsetstr
 
 .Lbrowser:
@@ -353,7 +353,7 @@ eval_call:
 	movq	16(%r13), %rsi
 	subq	$48, %rsp
 	leaq	(%rsp), %rdi
-	call	eval_expr
+	call	eval_expr_al
 	cmpl	$2, (%rsp)
 	jne	.Lneedstr
 	movq	16(%rsp), %rbx
@@ -376,7 +376,7 @@ eval_call:
 	movq	(%r13), %rsi
 	subq	$48, %rsp
 	leaq	(%rsp), %rdi
-	call	eval_expr
+	call	eval_expr_al
 	cmpl	$2, (%rsp)
 	jne	.Lneedstr
 	movq	16(%rsp), %rbx
@@ -384,7 +384,7 @@ eval_call:
 	movq	8(%r13), %rsi
 	subq	$48, %rsp
 	leaq	(%rsp), %rdi
-	call	eval_expr
+	call	eval_expr_al
 	cmpl	$2, (%rsp)
 	jne	.Lneedstr
 	movq	16(%rsp), %r12
@@ -402,7 +402,7 @@ eval_call:
 	addq	$48, %rsp
 	leaq	e_browser(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 
 .Lsi:
 	call	kit_arg1_int
@@ -412,9 +412,9 @@ eval_call:
 	leaq	k_ifmt(%rip), %rdx
 	movq	%rax, %rcx
 	xorl	%eax, %eax
-	call	snprintf@PLT
+	call	al_snprintf
 	movq	%rsp, %rdi
-	call	astr
+	call	al_astr
 	addq	$32, %rsp
 	jmp	.Lsetstr
 
@@ -450,7 +450,7 @@ eval_call:
 	movq	(%r13), %rsi
 	subq	$48, %rsp
 	leaq	(%rsp), %rdi
-	call	eval_expr
+	call	eval_expr_al
 	movl	(%rsp), %eax
 	xorl	%edx, %edx
 	cmpl	$3, %eax
@@ -500,23 +500,23 @@ eval_call:
 .Larity:
 	leaq	e_arity(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 .Lneedstr:
 	leaq	e_str(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 .Lneedint:
 	leaq	e_int(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 .Lsqlfail:
 	leaq	e_sql(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 .Lafail:
 	leaq	e_assert(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 	.size	eval_call, .-eval_call
 
 /* check_expr helper: rdi=callee, rsi=fn effects (40=io 41=fs).
@@ -630,7 +630,7 @@ kit_check_call:
 	jne	.Lkstr
 	leaq	e_kitfs(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 .Lkio:
 	testq	%r12, %r12
 	je	.Lkstr
@@ -638,7 +638,7 @@ kit_check_call:
 	jne	.Lkstr
 	leaq	e_kitio(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 .Lkint:
 	movl	$1, %eax
 	popq	%r12
@@ -669,7 +669,7 @@ kit_arg1_str:
 	movq	(%r13), %rsi
 	subq	$48, %rsp
 	leaq	(%rsp), %rdi
-	call	eval_expr
+	call	eval_expr_al
 	cmpl	$2, (%rsp)
 	jne	.Lneedstr
 	movq	16(%rsp), %rax
@@ -685,7 +685,7 @@ kit_arg2_str:
 	movq	(%r13), %rsi
 	subq	$48, %rsp
 	leaq	(%rsp), %rdi
-	call	eval_expr
+	call	eval_expr_al
 	cmpl	$2, (%rsp)
 	jne	.Lneedstr
 	movq	16(%rsp), %rbx
@@ -693,7 +693,7 @@ kit_arg2_str:
 	movq	8(%r13), %rsi
 	subq	$48, %rsp
 	leaq	(%rsp), %rdi
-	call	eval_expr
+	call	eval_expr_al
 	cmpl	$2, (%rsp)
 	jne	.Lneedstr
 	movq	16(%rsp), %r12
@@ -709,7 +709,7 @@ kit_arg1_int:
 	movq	(%r13), %rsi
 	subq	$48, %rsp
 	leaq	(%rsp), %rdi
-	call	eval_expr
+	call	eval_expr_al
 	cmpl	$1, (%rsp)
 	jne	.Lneedint
 	movq	8(%rsp), %rax
@@ -725,7 +725,7 @@ kit_arg2_int:
 	movq	(%r13), %rsi
 	subq	$48, %rsp
 	leaq	(%rsp), %rdi
-	call	eval_expr
+	call	eval_expr_al
 	cmpl	$1, (%rsp)
 	jne	.Lneedint
 	movq	8(%rsp), %rbx
@@ -733,7 +733,7 @@ kit_arg2_int:
 	movq	8(%r13), %rsi
 	subq	$48, %rsp
 	leaq	(%rsp), %rdi
-	call	eval_expr
+	call	eval_expr_al
 	cmpl	$1, (%rsp)
 	jne	.Lneedint
 	movq	8(%rsp), %r12
@@ -748,15 +748,15 @@ kit_write:
 	pushq	%r12
 	movq	%rsi, %rbx
 	leaq	sql_w(%rip), %rsi
-	call	fopen@PLT
+	call	al_fopen
 	testq	%rax, %rax
 	je	.Lsqlfail
 	movq	%rax, %r12
 	movq	%rbx, %rdi
 	movq	%r12, %rsi
-	call	fputs@PLT
+	call	al_fputs
 	movq	%r12, %rdi
-	call	fclose@PLT
+	call	al_fclose
 	popq	%r12
 	popq	%rbx
 	ret
@@ -785,21 +785,21 @@ kit_write_wrap:
 .Lwwrap:
 	movq	%r15, %rdi
 	leaq	sql_w(%rip), %rsi
-	call	fopen@PLT
+	call	al_fopen
 	testq	%rax, %rax
 	je	.Lsqlfail
 	movq	%rax, %r15
 	movq	%r14, %rdi
 	movq	%r15, %rsi
-	call	fputs@PLT
+	call	al_fputs
 	movq	%rbx, %rdi
 	movq	%r15, %rsi
-	call	fputs@PLT
+	call	al_fputs
 	movq	%r13, %rdi
 	movq	%r15, %rsi
-	call	fputs@PLT
+	call	al_fputs
 	movq	%r15, %rdi
-	call	fclose@PLT
+	call	al_fclose
 	jmp	.Lwout
 .Lwraw:
 	movq	%r15, %rdi
@@ -845,7 +845,7 @@ kit_safe:
 .Lsbad:
 	leaq	e_bad(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 	.size	kit_safe, .-kit_safe
 
 /* json: allow [] {},. digits quotes already in payload — reject shell metas only */
@@ -877,7 +877,7 @@ kit_safe_json:
 .Ljbad:
 	leaq	e_bad(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 	.size	kit_safe_json, .-kit_safe_json
 
 /* popen cmd → "Tn|"+stdout (trim trailing CR/LF) */
@@ -887,7 +887,7 @@ kit_popen_taint:
 	pushq	%r12
 	subq	$65560, %rsp			/* keep SysV 16-byte align for popen */
 	leaq	k_r(%rip), %rsi
-	call	popen@PLT
+	call	al_popen
 	testq	%rax, %rax
 	je	.Lpbad
 	movq	%rax, %rbx
@@ -895,7 +895,7 @@ kit_popen_taint:
 	movq	%rbx, %rcx
 	movl	$65535, %edx
 	movl	$1, %esi
-	call	fread@PLT
+	call	al_fread
 	movq	%rax, %r12
 .Ltrim:
 	testq	%r12, %r12
@@ -911,12 +911,12 @@ kit_popen_taint:
 .Ltrimmed:
 	movb	$0, (%rsp,%r12)
 	movq	%rbx, %rdi
-	call	pclose@PLT
+	call	al_pclose
 	testl	%eax, %eax
 	jne	.Lpbad
 	leaq	tn(%rip), %rdi
 	movq	%rsp, %rsi
-	call	acat
+	call	al_acat
 	addq	$65560, %rsp
 	popq	%r12
 	popq	%rbx
@@ -924,7 +924,7 @@ kit_popen_taint:
 .Lpbad:
 	leaq	e_run(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 	.size	kit_popen_taint, .-kit_popen_taint
 
 	.section	.rodata
@@ -1003,3 +1003,85 @@ e_browser: .string	"E543: browser_eval engine firefox|chromium"
 e_kitio: .string	"E311: kit needs / io"
 e_kitfs: .string	"E311: html_write/css_write needs / fs"
 	.section	.note.GNU-stack,"",@progbits
+
+/* eval_expr_al: hand-written asm may reach eval_expr with rsp%16 != 0 (depends on the
+ * call depth parity of the caller). eval_expr is compiler output and uses aligned vector
+ * stores, so every hand-written caller goes through this realigning trampoline (rdi/rsi
+ * pass through untouched). Fixes SIGSEGV for nested user calls inside kit args (#544). */
+	.text
+	.globl	eval_expr_al
+	.type	eval_expr_al, @function
+eval_expr_al:
+	pushq	%rbp
+	movq	%rsp, %rbp
+	andq	$-16, %rsp
+	call	eval_expr
+	movq	%rbp, %rsp
+	popq	%rbp
+	ret
+	.size	eval_expr_al, .-eval_expr_al
+
+/* ---- alignment trampolines (#548, #544) ------------------------------------------
+ * Hand-written handlers reach libc and compiler-generated functions with rsp%16 that
+ * depends on how many registers each handler pushed; glibc / gcc code use aligned vector
+ * stores (movaps / vmovdqa) and fault when the call is misaligned (SIGSEGV in snprintf,
+ * vfprintf, fopen, sin ...). Every hand-written call to such a function goes through
+ * al_<fn>: it realigns the stack, forwards the register arguments untouched (rax / al
+ * keep the vararg count) and copies up to 6 stack arguments. */
+	.macro	ALW name, target
+	.text
+	.globl	al_\name
+	.type	al_\name, @function
+al_\name:
+	pushq	%rbp
+	movq	%rsp, %rbp
+	subq	$64, %rsp
+	andq	$-16, %rsp
+	movq	16(%rbp), %r10
+	movq	%r10, 0(%rsp)
+	movq	24(%rbp), %r10
+	movq	%r10, 8(%rsp)
+	movq	32(%rbp), %r10
+	movq	%r10, 16(%rsp)
+	movq	40(%rbp), %r10
+	movq	%r10, 24(%rsp)
+	movq	48(%rbp), %r10
+	movq	%r10, 32(%rsp)
+	movq	56(%rbp), %r10
+	movq	%r10, 40(%rsp)
+	call	\target
+	movq	%rbp, %rsp
+	popq	%rbp
+	ret
+	.size	al_\name, .-al_\name
+	.endm
+	ALW	snprintf, snprintf@PLT
+	ALW	fprintf, fprintf@PLT
+	ALW	printf, printf@PLT
+	ALW	putchar, putchar@PLT
+	ALW	puts, puts@PLT
+	ALW	fputs, fputs@PLT
+	ALW	fputc, fputc@PLT
+	ALW	fopen, fopen@PLT
+	ALW	fclose, fclose@PLT
+	ALW	fread, fread@PLT
+	ALW	fwrite, fwrite@PLT
+	ALW	fseek, fseek@PLT
+	ALW	ftell, ftell@PLT
+	ALW	sin, sin@PLT
+	ALW	cos, cos@PLT
+	ALW	popen, popen@PLT
+	ALW	pclose, pclose@PLT
+	ALW	system, system@PLT
+	ALW	sscanf, sscanf@PLT
+	ALW	atof, atof@PLT
+	ALW	strtod, strtod@PLT
+	ALW	nanosleep, nanosleep@PLT
+	ALW	die, die
+	ALW	eval_fn, eval_fn
+	ALW	find_fn, find_fn
+	ALW	env_push, env_push
+	ALW	aot_expr, aot_expr
+	ALW	acat, acat
+	ALW	astr, astr
+	ALW	aalloc, aalloc

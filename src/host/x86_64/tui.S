@@ -375,7 +375,7 @@ tui_append_int:
 	movl	$31, %esi
 	leaq	tui_ifmt(%rip), %rdx
 	xorl	%eax, %eax
-	call	snprintf@PLT
+	call	al_snprintf
 	leaq	(%rsp), %rdi
 	call	tui_append_cstr
 	addq	$40, %rsp
