@@ -64,7 +64,13 @@ lyn tools/patch.lyn FILE OLD_FILE NEW_FILE [COUNT]  # exact, counted replacement
 
 `push(list, value)` adds to the end of a list. `json_parse` reads all of JSON: escapes, nested
 objects, arrays, decimals, `true`, `null`. `map_or(m, key, other)` reads a map, record or JSON
-object with a default.
+object with a default. `keys(m)` gives its names in order. `json_ok(text)` says whether all of a
+text is JSON: `json_parse` of anything else is an empty value. Numbers keep every digit; a whole
+number longer than 64 bits becomes a decimal one.
+
+`std/proc.lyn` runs other programs without a shell: `proc.run(argv, env, input, ms)` gives how it
+ended and what it wrote, `run_quiet` leaves its errors out, `run_to` writes to a file, `run_here`
+shares this terminal, `start` keeps pipes open and `leave` lets it go on alone.
 
 ## Commands written in Lyn
 

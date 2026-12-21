@@ -7635,6 +7635,8 @@ sp_tab:
 	.quad	n_list_dir, h_list_dir
 	.quad	n_proc_run, h_proc_run
 	.quad	n_map_or, h_map_or
+	.quad	n_keys, h_keys
+	.quad	n_json_ok, h_json_ok
 	.quad	n_push, h_push
 	.quad	n_px_new, h_px_new
 	.quad	n_px_free, h_px_free
