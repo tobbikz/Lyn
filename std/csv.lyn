@@ -1,0 +1,95 @@
+m/csv
+
+/// Comma separated values, as spreadsheets write them: quotes, commas and line ends inside "".
+///   rows := csv.read(text)          list of rows, each a list of texts
+///   s := csv.line(["a","b,c"])      a,"b,c"
+
+.f/read(s:S)>L[L]/io{
+  out:=[]
+  row:=[]
+  n:=str_len(s)
+  b:=ffi_call(ffi_sym(0,"strdup"),[s])
+  i:=0
+  from:=0
+  k:=0
+  r:=0
+  field:=""
+  @i<n{
+    ?mem_be(b,i,1)==34{
+      /// inside quotes "" is one quote
+      field=""
+      i=i+1
+      from=i
+      inside:=true
+      @inside==true{
+        inside=false
+        ?i<n{
+          inside=true
+          ?mem_be(b,i,1)==34{
+            field=str_concat(field,str_slice(s,from,i))
+            i=i+1
+            inside=false
+            ?i<n{?mem_be(b,i,1)==34{
+              field=str_concat(field,"\"")
+              i=i+1
+              from=i
+              inside=true
+            }}
+          }:{i=i+1}
+        }:{field=str_concat(field,str_slice(s,from,n))}
+      }
+      from=i
+      i=stop(b,i,n)
+      field=str_concat(field,str_slice(s,from,i))
+    }:{
+      from=i
+      i=stop(b,i,n)
+      field=str_slice(s,from,i)
+    }
+    row=push(row,field)
+    k=10
+    ?i<n{k=mem_be(b,i,1)}
+    ?k==44{
+      i=i+1
+      /// a comma at the very end: one more, empty
+      ?i==n{
+        row=push(row,"")
+        out=push(out,row)
+      }
+    }:{
+      ?k==13{i=i+1}
+      ?i<n{?mem_be(b,i,1)==10{i=i+1}}
+      out=push(out,row)
+      row=[]
+    }
+  }
+  r=ffi_free(b)
+  ^out
+}
+/// the next comma or end of line
+f/stop(b:I,from:I,n:I)>I/io{
+  i:=from
+  @i<n{
+    k:=mem_be(b,i,1)
+    ?k==44{^i}
+    ?k==10{^i}
+    ?k==13{^i}
+    i=i+1
+  }
+  ^n
+}
+.f/line(row:L[S])>S{
+  out:=[]
+  i:=0
+  @i<len(row){
+    s:=get(row,i)
+    hard:=str_contains(s,",")
+    ?str_contains(s,"\"")==true{hard=true}
+    ?str_contains(s,"\n")==true{hard=true}
+    ?str_contains(s,"\r")==true{hard=true}
+    ?hard==true{s=str_join(["\"",str_replace(s,"\"","\"\""),"\""],"")}
+    out=push(out,s)
+    i=i+1
+  }
+  ^str_join(out,",")
+}
