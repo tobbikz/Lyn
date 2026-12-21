@@ -13,6 +13,7 @@ i/font
 /// Events: "move X Y MODS"  "down BTN X Y MODS"  "up BTN X Y MODS"  "wheel DY X Y MODS"
 ///         "key NAME MODS"  "text BYTES"  "size W H"  "leave"  "focus 1|0"  "expose"  "close"
 /// MODS adds 1 shift, 2 ctrl, 4 alt, 8 super. A key that types gives "text" on the next call.
+/// Positions and sizes are in units: one pixel, or more on a dense screen (scale).
 /// Colours: "#rrggbb" or "#rrggbbaa".
 
 /// window block: 0 system window  8 surface  16 what the screen shows  24 clip depth
@@ -27,8 +28,7 @@ f/p(h:I,o:I,v:I)>I/io{^ffi_put(h,o,8,v)}
   h:=ffi_mem(8192)
   r:=mem_ints(h,3600,w,hh)
   ?fonts(h)==0{^0}
-  r=p(h,8,px_new(w,hh))
-  r=p(h,16,px_new(w,hh))
+  r=surfaces(h)
   ^h
 }
 .f/resize(h:I,w:I,hh:I)>I/io{^mem_ints(h,3600,w,hh)}
@@ -40,6 +40,23 @@ f/p(h:I,o:I,v:I)>I/io{^ffi_put(h,o,8,v)}
   ?g(h,0)==0{^g(h,3608)}
   ^x11.height(g(h,0))
 }
+.f/scale(h:I)>I/io{
+  ?g(h,0)==0{^100}
+  ^x11.scale(g(h,0))
+}
+f/wide(h:I)>I/io{
+  ?g(h,0)==0{^g(h,3600)}
+  ^x11.wide(g(h,0))
+}
+f/high(h:I)>I/io{
+  ?g(h,0)==0{^g(h,3608)}
+  ^x11.high(g(h,0))
+}
+f/surfaces(h:I)>I/io{
+  r:=p(h,8,px_new(wide(h),high(h)))
+  r=p(h,16,px_new(wide(h),high(h)))
+  ^px_scale(g(h,8),scale(h))
+}
 /// the drawing surface for px_box and the other px_ kits, and a sized font for std/font.lyn
 .f/surface(h:I)>I/io{^g(h,8)}
 .f/face(h:I,size:I,style:I)>I/io{
@@ -49,7 +66,7 @@ f/p(h:I,o:I,v:I)>I/io{^ffi_put(h,o,8,v)}
   o:=600+(n*4+style)*8
   z:=g(h,o)
   ?z!=0{^z}
-  z=font.size(g(h,32+style*8),n)
+  z=font.scaled(g(h,32+style*8),n,scale(h))
   r:=p(h,o,z)
   ^z
 }
@@ -82,6 +99,9 @@ f/fonts(h:I)>I/io,fs{
   ?m==0{m=a}
   ?n==0{n=m}
   r:=0
+  /// Chinese, Japanese and Korean, when the system has them as TrueType
+  far:=first(["/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc","/usr/share/fonts/wenquanyi/wqy-zenhei/wqy-zenhei.ttc","/usr/share/fonts/wqy-zenhei/wqy-zenhei.ttc","/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf","/usr/share/fonts/droid/DroidSansFallbackFull.ttf"])
+  ?far!=0{r=font.fallback(a,far)}
   ?b!=a{r=font.fallback(b,a)}
   ?m!=a{r=font.fallback(m,a)}
   ?n!=a{?n!=m{r=font.fallback(n,a)}}
@@ -99,8 +119,7 @@ f/fonts(h:I)>I/io,fs{
     r=x11.close(x)
     ^0
   }
-  r=p(h,8,px_new(w,hh))
-  r=p(h,16,px_new(w,hh))
+  r=surfaces(h)
   ^h
 }
 .f/close(h:I)>I/io{
@@ -114,7 +133,7 @@ f/fonts(h:I)>I/io,fs{
   e:=x11.next(g(h,0),ms)
   ?e=="expose"{
     /// part of the window was lost: send all of it again
-    r:=px_box(g(h,16),0,0,width(h),height(h),0,4278255360)
+    r:=px_box(g(h,16),0,0,wide(h),high(h),0,4278255360)
   }
   ^e
 }
@@ -141,16 +160,15 @@ f/fonts(h:I)>I/io,fs{
 /// ---- drawing ---------------------------------------------------------------
 
 .f/begin(h:I)>I/io{
-  w:=width(h)
-  hh:=height(h)
+  w:=wide(h)
+  hh:=high(h)
   s:=g(h,8)
   r:=0
   ?ffi_get(s,0,4)*100000+ffi_get(s,4,4)!=w*100000+hh{
     r=px_free(s)
     r=px_free(g(h,16))
-    s=px_new(w,hh)
-    r=p(h,8,s)
-    r=p(h,16,px_new(w,hh))
+    r=surfaces(h)
+    s=g(h,8)
     r=px_box(g(h,16),0,0,w,hh,0,4278255360)
   }
   r=p(h,24,0)
@@ -191,10 +209,11 @@ f/fonts(h:I)>I/io,fs{
   r=p(h,o+16,c)
   r=p(h,o+24,d)
   r=p(h,24,n+1)
-  x0:=to_int(x+0.5)
-  y0:=to_int(y+0.5)
-  x1:=to_int(x+w+0.5)
-  y1:=to_int(y+hh+0.5)
+  k0:=to_float(scale(h))/100.0
+  x0:=to_int(x*k0+0.5)
+  y0:=to_int(y*k0+0.5)
+  x1:=to_int((x+w)*k0+0.5)
+  y1:=to_int((y+hh)*k0+0.5)
   ?x0<a{x0=a}
   ?y0<b{y0=b}
   ?x1>c{x1=c}

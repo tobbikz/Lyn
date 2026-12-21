@@ -1,0 +1,49 @@
+// expect: ok
+// The commands of tools/cmd, run as a person would, in a new folder under /tmp.
+m/basic
+i/sys
+
+f/run(a:L[S],input:S)>S/io{
+  r:=proc_run(a,input)
+  ^str_slice(r,3,str_len(r))
+}
+f/same(what:S,got:S,want:S)>I/io{
+  ?got==want{^0}
+  print(str_join(["FAIL",what,"got",got,"want",want]," "))
+  ^1
+}
+f/main()>U/io,fs{
+  q:=sys.hush()
+  l:=sys.full("/proc/self/exe")
+  d:=str_concat("/tmp/lyn_cmd_test_",str_int(sys.pid()))
+  r:=sys.mkdir(d)
+  a:=sys.join(d,"a")
+  b:=sys.join(d,"b")
+  bad:=same("tee",run([l,"tee",a],"uno\ndos $x 'y'\n\nñ"),"0|uno\ndos $x 'y'\n\nñ")
+  bad=bad+same("cat",run([l,"cat",a],""),"0|uno\ndos $x 'y'\n\nñ")
+  bad=bad+same("cat -n",run([l,"cat","-n",a],""),"0|     1  uno\n     2  dos $x 'y'\n     3  \n     4  ñ\n")
+  bad=bad+same("cat missing",str_slice(run([l,"cat",b],""),0,2),"1|")
+  bad=bad+same("cp",run([l,"cp",a,b],""),"0|")
+  bad=bad+same("cmp equal",run([l,"cmp",a,b],""),"0|")
+  bad=bad+same("echo",run([l,"echo","a  b","c"],""),"0|a  b c\n")
+  bad=bad+same("wc",run([l,"wc","-l",a],""),str_join(["0|       3 ",a,"\n"],""))
+  bad=bad+same("head",run([l,"head","-n","1",a],""),"0|uno\n")
+  bad=bad+same("tail",run([l,"tail","-n","1",a],""),"0|ñ")
+  bad=bad+same("sort -n",run([l,"sort","-n"],"10\n9\n2.5\n-3\n"),"0|-3\n2.5\n9\n10\n")
+  bad=bad+same("sort -ru",run([l,"sort","-ru"],"b\na\nb\n"),"0|b\na\n")
+  bad=bad+same("uniq -c",run([l,"uniq","-c"],"a\na\nb\n"),"0|      2 a\n      1 b\n")
+  sub:=sys.join(d,"x/y")
+  bad=bad+same("mkdir -p",run([l,"mkdir","-p",sub],""),"0|")
+  bad=bad+same("mv",run([l,"mv",b,sub],""),"0|")
+  bad=bad+same("find",run([l,"find",d,"-name","b*","-type","f"],""),str_join(["0|",sub,"/b\n"],""))
+  bad=bad+same("cp folder needs -r",str_slice(run([l,"cp",sub,b],""),0,2),"1|")
+  bad=bad+same("cp into itself",str_slice(run([l,"cp","-r",sys.join(d,"x"),sub],""),0,2),"1|")
+  bad=bad+same("cp -r",run([l,"cp","-r",sys.join(d,"x"),b],""),"0|")
+  bad=bad+same("ls",run([l,"ls",d],""),"0|a\nb/\nx/\n")
+  bad=bad+same("rm folder needs -r",str_slice(run([l,"rm",b],""),0,2),"1|")
+  bad=bad+same("rm -r",run([l,"rm","-r",b],""),"0|")
+  bad=bad+same("basename",run([l,"basename","/a/b.c/"],""),"0|b.c\n")
+  bad=bad+same("dirname",run([l,"dirname","/a/b.c"],""),"0|/a\n")
+  ok:=sys.remove_tree(d)
+  ?bad==0{print("ok")}
+}

@@ -1,0 +1,29 @@
+m/help
+i/sys
+/// help                      this list
+f/main()>U/io,fs{
+  r:=sys.line("lyn COMMAND ...   (tools/cmd, written in Lyn)")
+  root:=lyn_root()
+  xs:=sys.names_in(str_concat(root,"/tools/cmd"))
+  i:=0
+  j:=0
+  @i<len(xs){
+    part:=str_split(read_file(str_join([root,"/tools/cmd/",get(xs,i)],"")),"\n")
+    j=0
+    @j<len(part){
+      ?str_find(get(part,j),"/// ")==0{
+        r=sys.line(str_concat("  ",str_slice(get(part,j),4,str_len(get(part,j)))))
+        j=len(part)
+      }
+      j=j+1
+    }
+    i=i+1
+  }
+  r=sys.line("  grep [-i] [-l] [-c] TEXT [PATH...]   lines that contain a text")
+  r=sys.line("  qa, debug, prof, stat     tests, debugger, profiler, measurements: docs/QA_DEBUG.md")
+}
+f/lyn_root()>S/io{
+  r:=env_get("LYN_ROOT")
+  ?r!=""{^r}
+  ^str_slice(sys.full("/proc/self/exe"),0,str_find(sys.full("/proc/self/exe"),"/target/"))
+}

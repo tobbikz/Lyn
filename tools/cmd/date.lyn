@@ -1,0 +1,9 @@
+m/date
+i/sys
+/// date [+SHAPE]             now; SHAPE like '+%Y-%m-%d %H:%M:%S'
+f/main()>U/io{
+  a:=args()
+  shape:="%Y-%m-%d %H:%M:%S %z"
+  ?len(a)>0{?str_slice(get(a,0),0,1)=="+"{shape=str_slice(get(a,0),1,str_len(get(a,0)))}}
+  r:=sys.line(sys.time_text(sys.now(),shape))
+}

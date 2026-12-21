@@ -1,0 +1,8 @@
+m/basename
+i/sys
+/// basename PATH             the last part of a path
+f/main()>U/io{
+  a:=args()
+  ?len(a)<1{r:=sys.fail("basename PATH")}
+  r:=sys.line(sys.base(get(a,0)))
+}
