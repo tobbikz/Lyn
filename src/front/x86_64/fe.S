@@ -17196,10 +17196,12 @@ eval_fn:
 .Le506:
 	leaq	.Le506s(%rip), %rdi
 	xorl	%eax, %eax
+	subq	$8, %rsp		/* die needs rsp%16==0 (entered before the frame is set up) */
 	call	die
 .Le505:
 	leaq	.Le505s(%rip), %rdi
 	xorl	%eax, %eax
+	subq	$8, %rsp		/* die needs rsp%16==0 (entered before the frame is set up) */
 	call	die
 .L1897:
 	.cfi_restore_state

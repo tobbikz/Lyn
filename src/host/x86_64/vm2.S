@@ -13,7 +13,7 @@ bc_run_v2:
 	# 6 pushes + 8200: keep 16-byte align (8200%16==8)
 	movq	%rdi, %r12
 	leaq	.Lv2rb(%rip), %rsi
-	call	fopen@PLT
+	call	al_fopen
 	testq	%rax, %rax
 	je	.Lv2open
 	movq	%rax, %rbx
@@ -21,12 +21,12 @@ bc_run_v2:
 	movq	%rbx, %rcx
 	movl	$8, %edx
 	movl	$1, %esi
-	call	fread@PLT
+	call	al_fread
 	leaq	72(%rsp), %rdi
 	movq	%rbx, %rcx
 	movl	$4, %edx
 	movl	$1, %esi
-	call	fread@PLT
+	call	al_fread
 	movl	72(%rsp), %r13d
 	movl	%r13d, %edi
 	movl	$8, %esi
@@ -40,7 +40,7 @@ bc_run_v2:
 	movq	%rbx, %rcx
 	movl	$4, %edx
 	movl	$1, %esi
-	call	fread@PLT
+	call	al_fread
 	movl	76(%rsp), %r14d
 	leal	1(%r14), %edi
 	movl	$1, %esi
@@ -51,7 +51,7 @@ bc_run_v2:
 	movl	%r14d, %edx
 	movq	%rbx, %rcx
 	movl	$1, %esi
-	call	fread@PLT
+	call	al_fread
 	addl	$1, %ebp
 	cmpl	%r13d, %ebp
 	jb	.Lv2s
@@ -60,7 +60,7 @@ bc_run_v2:
 	movq	%rbx, %rcx
 	movl	$4, %edx
 	movl	$1, %esi
-	call	fread@PLT
+	call	al_fread
 	movl	88(%rsp), %r13d
 	movl	%r13d, %edi
 	movl	$24, %esi
@@ -74,12 +74,12 @@ bc_run_v2:
 	movq	%rbx, %rcx
 	movl	$4, %edx
 	movl	$1, %esi
-	call	fread@PLT
+	call	al_fread
 	leaq	20(%rsp), %rdi
 	movq	%rbx, %rcx
 	movl	$4, %edx
 	movl	$1, %esi
-	call	fread@PLT
+	call	al_fread
 	movl	20(%rsp), %edi
 	movl	$1, %esi
 	call	calloc@PLT
@@ -96,7 +96,7 @@ bc_run_v2:
 	movl	20(%rsp), %edx
 	movq	%rbx, %rcx
 	movl	$1, %esi
-	call	fread@PLT
+	call	al_fread
 	addl	$1, %ebp
 	jmp	.Lv2f
 .Lv2f0:
@@ -104,9 +104,9 @@ bc_run_v2:
 	movq	%rbx, %rcx
 	movl	$4, %edx
 	movl	$1, %esi
-	call	fread@PLT
+	call	al_fread
 	movq	%rbx, %rdi
-	call	fclose@PLT
+	call	al_fclose
 	# call frames: match eval recursion guard (1024); was 64 → deep_recursion_ok died "vm op"
 	movl	$1024, %edi
 	movl	$2640, %esi
@@ -157,11 +157,11 @@ bc_run_v2:
 .Lv2open:
 	leaq	.Lv2eopen(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 .Lv2bad:
 	leaq	.Lv2ebad(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 
 .Lv2op0:
 	movq	%r15, %rax
@@ -333,12 +333,12 @@ bc_run_v2:
 	movq	2824(%rsp,%rax), %rsi
 	leaq	.Lv2lld(%rip), %rdi
 	xorl	%eax, %eax
-	call	printf@PLT
+	call	al_printf
 	movq	%r15, %rax
 	jmp	.Lv2loop
 .Lv2ps:
 	movq	2832(%rsp,%rax), %rdi
-	call	puts@PLT
+	call	al_puts
 	movq	%r15, %rax
 	jmp	.Lv2loop
 
@@ -352,7 +352,7 @@ bc_run_v2:
 	leaq	(%rax,%rax,4), %rax
 	movq	2832(%rsp,%rdx,8), %rdi
 	movq	2832(%rsp,%rax,8), %rsi
-	call	acat
+	call	al_acat
 	movl	32(%rsp), %edx
 	leaq	(%rdx,%rdx,4), %rdx
 	movl	$2, 2816(%rsp,%rdx,8)
@@ -533,7 +533,7 @@ bc_run_v2:
 	leaq	.Lv2itoa(%rip), %rdx
 	movl	$32, %esi
 	leaq	128(%rsp), %rdi
-	call	snprintf@PLT
+	call	al_snprintf
 	leaq	128(%rsp), %rdi
 	call	strlen@PLT
 	leaq	1(%rax), %rdi
@@ -731,7 +731,7 @@ bc_run_v2:
 	# snprintf(buf,32,"%g", bits as double) — load into xmm0
 	movsd	160(%rsp), %xmm0
 	movb	$1, %al
-	call	snprintf@PLT
+	call	al_snprintf
 	leaq	128(%rsp), %rdi
 	call	strlen@PLT
 	leaq	1(%rax), %rdi
@@ -762,7 +762,7 @@ bc_run_v2:
 	jmp	.Lv2loop
 .Lv2abadi:
 	leaq	.Lv2eassert(%rip), %rdi
-	call	puts@PLT
+	call	al_puts
 	movl	$1, %edi
 	call	exit@PLT
 
