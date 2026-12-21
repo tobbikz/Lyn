@@ -1,0 +1,12 @@
+// expect: 3
+m/c
+.f/ry(ch: I) > I { ^(ch + 1) }
+.f/g(ch: I) > I {
+  ry := 5
+  ^ry
+}
+f/main()>U/io{
+  x := g(1)
+  y := ry(2)
+  print(str_int(y))
+}

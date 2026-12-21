@@ -553,9 +553,8 @@ acat:
 	.string	"%s.%s"
 	.text
 	.p2align 4
-	.globl	find_fn
-	.type	find_fn, @function
-find_fn:
+	.type	find_fn0, @function
+find_fn0:
 .LFB43:
 	.cfi_startproc
 	subq	$312, %rsp
@@ -649,7 +648,75 @@ find_fn:
 	call	__stack_chk_fail@PLT
 	.cfi_endproc
 .LFE43:
+	.size	find_fn0, .-find_fn0
+
+/* find_fn(name): an unqualified name resolves first to a function of the CALLER'S module
+ * (checker: chk_mod; evaluator: run_mod_arr[eval_depth], set by eval_fn), then to the first
+ * match anywhere (imports) as before. Fixes a module-local function losing to an imported
+ * function of the same name (#549, #534). */
+	.text
+	.p2align 4
+	.globl	find_fn
+	.type	find_fn, @function
+find_fn:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	pushq	%r15
+	movq	%rdi, %rbx
+	movl	$46, %esi
+	call	strchr@PLT
+	testq	%rax, %rax
+	jne	.Lff_orig
+	movq	chk_mod(%rip), %r12
+	testq	%r12, %r12
+	jne	.Lff_have
+	movslq	eval_depth(%rip), %rax
+	cmpq	$4095, %rax
+	ja	.Lff_orig
+	leaq	run_mod_arr(%rip), %rcx
+	movq	(%rcx,%rax,8), %r12
+	testq	%r12, %r12
+	je	.Lff_orig
+.Lff_have:
+	xorl	%r13d, %r13d
+.Lff_l:
+	cmpl	nfns(%rip), %r13d
+	jge	.Lff_orig
+	leaq	(%r13,%r13,2), %r14
+	salq	$5, %r14
+	addq	fns(%rip), %r14
+	movq	8(%r14), %rdi
+	movq	%rbx, %rsi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	jne	.Lff_n
+	movq	0(%r14), %rdi
+	movq	%r12, %rsi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	jne	.Lff_n
+	movq	%r14, %rax
+	jmp	.Lff_ret
+.Lff_n:
+	addl	$1, %r13d
+	jmp	.Lff_l
+.Lff_orig:
+	movq	%rbx, %rdi
+	call	find_fn0
+.Lff_ret:
+	popq	%r15
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
 	.size	find_fn, .-find_fn
+	.bss
+	.comm	chk_mod,8,8
+	.comm	run_mod_arr,32768,8
+	.text
 
 /* rdi=method short name (e.g. "tag"). rax=fn* whose name ends with .meth, else 0 */
 	.globl	find_method
@@ -5729,6 +5796,8 @@ aot_emit_fn:
 	movq	%rbp, 160(%rsp)
 	.cfi_offset 6, -32
 	movq	%rdi, %rbp
+	movq	0(%rdi), %rax
+	movq	%rax, chk_mod(%rip)
 	movq	%r13, 176(%rsp)
 	.cfi_offset 13, -16
 	movq	%fs:40, %r13
@@ -13394,6 +13463,8 @@ load_pipeline:
 	leaq	(%rbx,%r12), %rdx
 	movq	%rdx, (%rsp)
 	movl	$0, chk_n(%rip)
+	movq	0(%rdx), %rax
+	movq	%rax, chk_mod(%rip)
 	movq	%rdx, %rdi
 	call	ty_bind_fn
 	movq	(%rsp), %rdx
@@ -13434,6 +13505,7 @@ load_pipeline:
 	orl	%eax, %r13d
 	cmpl	%ebp, nfns(%rip)
 	jg	.L1377
+	movq	$0, chk_mod(%rip)
 	testb	%r13b, %r13b
 	je	.L1376
 	addq	$8, %rsp
@@ -17048,6 +17120,16 @@ eval_fn:
 	movq	%fs:40, %r15
 	movq	%r15, 152(%rsp)
 	movq	%rsi, %r15
+	movq	$0, chk_mod(%rip)
+	/* module of the running function, indexed by depth (find_fn: caller-module-first) */
+	movl	eval_depth(%rip), %edi
+	cmpl	$4095, %edi
+	ja	.Lrm_skip
+	movq	0(%r15), %rax
+	leaq	run_mod_arr(%rip), %r8
+	movslq	%edi, %rdi
+	movq	%rax, (%r8,%rdi,8)
+.Lrm_skip:
 /* fuel frame arming (F-HF-04): arr[depth-1] = @fuel amount (0 = no fuel
  * frame at this depth). Depth-indexed → no save/restore needed; nested
  * non-fuel frames read 0. Scratch: rax/rdi/r8 only (rcx=argc, rdx=args,
