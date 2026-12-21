@@ -1,0 +1,5 @@
+// expect-err: bad char 0x3b
+f/main()>U/io{
+  print("first")
+  x := sh_eval("echo a;b")
+}

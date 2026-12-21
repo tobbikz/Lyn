@@ -1,0 +1,4 @@
+// expect: 1
+f/main()>U/io{
+  print(str_int(str_contains("abc", "b")))
+}

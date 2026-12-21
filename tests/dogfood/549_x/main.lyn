@@ -1,0 +1,9 @@
+// expect: ma:x
+// expect: mb:x
+// expect: mb:x
+m/main
+i/ma
+i/mb
+f/main()>U/io{ print(ma.name("x"))
+ print(mb.run("x"))
+ print(mb.runq("x")) }

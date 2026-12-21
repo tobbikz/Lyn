@@ -1,0 +1,7 @@
+// expect: c
+m/g
+i/ui
+.f/panel() > S { ^"c" }
+f/main()>U/io{
+  print(panel())
+}

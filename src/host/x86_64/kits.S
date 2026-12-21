@@ -1,6 +1,10 @@
 /* Real host kits for Lyn FE. Results are TAINTED ("Tn|…") until verify_gate.
  * eval_call trampoline: host kits + assert → core FE.
  * SysV: rdi=Val* out, rsi=callee, rdx=Expr**, ecx=nargs
+ *
+ * LAW (#530): product SSOT is .lyn — not Python/Rust product engines.
+ * This .S file is HostCall/kit surface only. Polyglot language doors → E541.
+ * Desktop GUI primitives → gui.S / #531 (P0). Do not grow product apps here in C/py.
  */
 	.text
 	.globl	eval_call
@@ -15,6 +19,33 @@ eval_call:
 	movq	%rsi, %r14			/* callee */
 	movq	%rdx, %r13			/* args */
 	movl	%ecx, %r12d			/* nargs */
+
+	/* a user-defined function shadows spine/surface/kit builtins of the same
+	 * unqualified name (#535): bloom prefilter, then find_fn to confirm */
+	movl	nfns(%rip), %eax
+	cmpl	%eax, ucb_n(%rip)
+	je	.Lucb_ok
+	call	ucb_rebuild
+.Lucb_ok:
+	movq	%r14, %rdi
+	call	ucb_hash
+	movl	%eax, %ecx
+	shrl	$3, %eax
+	andl	$7, %ecx
+	leaq	ucb_bits(%rip), %rdx
+	movzbl	(%rdx,%rax), %eax
+	btl	%ecx, %eax
+	jnc	.Lucb_no
+	movq	%r14, %rdi
+	movl	$46, %esi
+	call	strchr@PLT
+	testq	%rax, %rax
+	jne	.Lucb_no
+	movq	%r14, %rdi
+	call	find_fn
+	testq	%rax, %rax
+	jne	.Lcore_direct
+.Lucb_no:
 
 	movq	%r15, %rdi
 	movq	%r14, %rsi
@@ -32,11 +63,12 @@ eval_call:
 	testl	%eax, %eax
 	jne	.Lret
 
+	/* polyglot language doors removed (Lyn-jealous): py/js/c/asm/lua/perl/deno */
 	leaq	k_py(%rip), %rsi
 	movq	%r14, %rdi
 	call	strcmp@PLT
 	testl	%eax, %eax
-	je	.Lpy
+	je	.Lpoly_gone
 
 	leaq	k_sql(%rip), %rsi
 	movq	%r14, %rdi
@@ -54,19 +86,19 @@ eval_call:
 	movq	%r14, %rdi
 	call	strcmp@PLT
 	testl	%eax, %eax
-	je	.Ljs
+	je	.Lpoly_gone
 
 	leaq	k_c(%rip), %rsi
 	movq	%r14, %rdi
 	call	strcmp@PLT
 	testl	%eax, %eax
-	je	.Lc
+	je	.Lpoly_gone
 
 	leaq	k_asm(%rip), %rsi
 	movq	%r14, %rdi
 	call	strcmp@PLT
 	testl	%eax, %eax
-	je	.Lasm
+	je	.Lpoly_gone
 
 	leaq	k_pg(%rip), %rsi
 	movq	%r14, %rdi
@@ -78,19 +110,19 @@ eval_call:
 	movq	%r14, %rdi
 	call	strcmp@PLT
 	testl	%eax, %eax
-	je	.Llua
+	je	.Lpoly_gone
 
 	leaq	k_perl(%rip), %rsi
 	movq	%r14, %rdi
 	call	strcmp@PLT
 	testl	%eax, %eax
-	je	.Lperl
+	je	.Lpoly_gone
 
 	leaq	k_deno(%rip), %rsi
 	movq	%r14, %rdi
 	call	strcmp@PLT
 	testl	%eax, %eax
-	je	.Ldeno
+	je	.Lpoly_gone
 
 	leaq	k_html(%rip), %rsi
 	movq	%r14, %rdi
@@ -172,53 +204,23 @@ eval_call:
 	movl	%r12d, %ecx
 	call	eval_call_core
 	jmp	.Lret
+.Lcore_direct:
+	movq	%r15, %rdi
+	movq	%r14, %rsi
+	movq	%r13, %rdx
+	movl	%r12d, %ecx
+	call	eval_call_core
+	jmp	.Lret
+
+.Lpoly_gone:
+	/* Lyn-jealous: foreign language eval doors removed */
+	leaq	e_poly(%rip), %rdi
+	xorl	%eax, %eax
+	call	al_die
 
 .Lpy:
-	cmpl	$3, %r12d
-	jne	.Larity
-	movq	(%r13), %rsi
-	leaq	-48(%rsp), %rdi
-	subq	$48, %rsp
-	call	eval_expr
-	cmpl	$2, (%rsp)
-	jne	.Lneedstr
-	movq	16(%rsp), %rbx			/* mod */
-	addq	$48, %rsp
-	movq	8(%r13), %rsi
-	subq	$48, %rsp
-	leaq	(%rsp), %rdi
-	call	eval_expr
-	cmpl	$2, (%rsp)
-	jne	.Lneedstr
-	movq	16(%rsp), %r12			/* attr — reuse r12 */
-	addq	$48, %rsp
-	movq	16(%r13), %rsi
-	subq	$48, %rsp
-	leaq	(%rsp), %rdi
-	call	eval_expr
-	cmpl	$2, (%rsp)
-	jne	.Lneedstr
-	movq	16(%rsp), %r13			/* args json */
-	addq	$48, %rsp
-	movq	%rbx, %rdi
-	call	kit_safe
-	movq	%r12, %rdi
-	call	kit_safe
-	movq	%r13, %rdi
-	call	kit_safe_json
-	subq	$2048, %rsp
-	movq	%rsp, %rdi
-	movl	$2047, %esi
-	leaq	py_fmt(%rip), %rdx
-	movq	%rbx, %rcx
-	movq	%r12, %r8
-	movq	%r13, %r9
-	xorl	%eax, %eax
-	call	snprintf@PLT
-	movq	%rsp, %rdi
-	call	kit_popen_taint
-	addq	$2048, %rsp
-	jmp	.Lsetstr
+	/* unreachable — dispatch → .Lpoly_gone */
+	jmp	.Lpoly_gone
 
 .Lsql:
 	call	kit_arg1_str
@@ -241,7 +243,7 @@ eval_call:
 	leaq	sh_fmt(%rip), %rdx
 	movq	%rbx, %rcx
 	xorl	%eax, %eax
-	call	snprintf@PLT
+	call	al_snprintf
 	movq	%rsp, %rdi
 	call	kit_popen_taint
 	addq	$2048, %rsp
@@ -258,7 +260,7 @@ eval_call:
 	leaq	js_fmt(%rip), %rdx
 	movq	%rbx, %rcx
 	xorl	%eax, %eax
-	call	snprintf@PLT
+	call	al_snprintf
 	movq	%rsp, %rdi
 	call	kit_popen_taint
 	addq	$2048, %rsp
@@ -363,7 +365,7 @@ eval_call:
 	call	kit_write
 	leaq	tn(%rip), %rdi
 	movq	%rbx, %rsi
-	call	acat
+	call	al_acat
 	jmp	.Lsetstr
 
 .Lcwrite:
@@ -373,7 +375,7 @@ eval_call:
 	call	kit_write
 	leaq	tn(%rip), %rdi
 	movq	%rbx, %rsi
-	call	acat
+	call	al_acat
 	jmp	.Lsetstr
 
 .Lbrowser:
@@ -385,7 +387,7 @@ eval_call:
 	movq	16(%r13), %rsi
 	subq	$48, %rsp
 	leaq	(%rsp), %rdi
-	call	eval_expr
+	call	eval_expr_al
 	cmpl	$2, (%rsp)
 	jne	.Lneedstr
 	movq	16(%rsp), %rbx
@@ -408,7 +410,7 @@ eval_call:
 	movq	(%r13), %rsi
 	subq	$48, %rsp
 	leaq	(%rsp), %rdi
-	call	eval_expr
+	call	eval_expr_al
 	cmpl	$2, (%rsp)
 	jne	.Lneedstr
 	movq	16(%rsp), %rbx
@@ -416,7 +418,7 @@ eval_call:
 	movq	8(%r13), %rsi
 	subq	$48, %rsp
 	leaq	(%rsp), %rdi
-	call	eval_expr
+	call	eval_expr_al
 	cmpl	$2, (%rsp)
 	jne	.Lneedstr
 	movq	16(%rsp), %r12
@@ -434,7 +436,7 @@ eval_call:
 	addq	$48, %rsp
 	leaq	e_browser(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 
 .Lsi:
 	call	kit_arg1_int
@@ -444,9 +446,9 @@ eval_call:
 	leaq	k_ifmt(%rip), %rdx
 	movq	%rax, %rcx
 	xorl	%eax, %eax
-	call	snprintf@PLT
+	call	al_snprintf
 	movq	%rsp, %rdi
-	call	astr
+	call	al_astr
 	addq	$32, %rsp
 	jmp	.Lsetstr
 
@@ -482,7 +484,7 @@ eval_call:
 	movq	(%r13), %rsi
 	subq	$48, %rsp
 	leaq	(%rsp), %rdi
-	call	eval_expr
+	call	eval_expr_al
 	movl	(%rsp), %eax
 	xorl	%edx, %edx
 	cmpl	$3, %eax
@@ -532,23 +534,23 @@ eval_call:
 .Larity:
 	leaq	e_arity(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 .Lneedstr:
 	leaq	e_str(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 .Lneedint:
 	leaq	e_int(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 .Lsqlfail:
 	leaq	e_sql(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 .Lafail:
 	leaq	e_assert(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 	.size	eval_call, .-eval_call
 
 /* check_expr helper: rdi=callee, rsi=fn effects (40=io 41=fs).
@@ -662,7 +664,7 @@ kit_check_call:
 	jne	.Lkstr
 	leaq	e_kitfs(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 .Lkio:
 	testq	%r12, %r12
 	je	.Lkstr
@@ -670,7 +672,7 @@ kit_check_call:
 	jne	.Lkstr
 	leaq	e_kitio(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 .Lkint:
 	movl	$1, %eax
 	popq	%r12
@@ -701,7 +703,7 @@ kit_arg1_str:
 	movq	(%r13), %rsi
 	subq	$48, %rsp
 	leaq	(%rsp), %rdi
-	call	eval_expr
+	call	eval_expr_al
 	cmpl	$2, (%rsp)
 	jne	.Lneedstr
 	movq	16(%rsp), %rax
@@ -717,7 +719,7 @@ kit_arg2_str:
 	movq	(%r13), %rsi
 	subq	$48, %rsp
 	leaq	(%rsp), %rdi
-	call	eval_expr
+	call	eval_expr_al
 	cmpl	$2, (%rsp)
 	jne	.Lneedstr
 	movq	16(%rsp), %rbx
@@ -725,7 +727,7 @@ kit_arg2_str:
 	movq	8(%r13), %rsi
 	subq	$48, %rsp
 	leaq	(%rsp), %rdi
-	call	eval_expr
+	call	eval_expr_al
 	cmpl	$2, (%rsp)
 	jne	.Lneedstr
 	movq	16(%rsp), %r12
@@ -741,8 +743,10 @@ kit_arg1_int:
 	movq	(%r13), %rsi
 	subq	$48, %rsp
 	leaq	(%rsp), %rdi
-	call	eval_expr
-	cmpl	$1, (%rsp)
+	call	eval_expr_al
+	movl	(%rsp), %eax
+	andl	$-3, %eax		/* Int or Bool (#540) */
+	cmpl	$1, %eax
 	jne	.Lneedint
 	movq	8(%rsp), %rax
 	addq	$56, %rsp
@@ -757,16 +761,20 @@ kit_arg2_int:
 	movq	(%r13), %rsi
 	subq	$48, %rsp
 	leaq	(%rsp), %rdi
-	call	eval_expr
-	cmpl	$1, (%rsp)
+	call	eval_expr_al
+	movl	(%rsp), %eax
+	andl	$-3, %eax		/* Int or Bool (#540) */
+	cmpl	$1, %eax
 	jne	.Lneedint
 	movq	8(%rsp), %rbx
 	addq	$48, %rsp
 	movq	8(%r13), %rsi
 	subq	$48, %rsp
 	leaq	(%rsp), %rdi
-	call	eval_expr
-	cmpl	$1, (%rsp)
+	call	eval_expr_al
+	movl	(%rsp), %eax
+	andl	$-3, %eax		/* Int or Bool (#540) */
+	cmpl	$1, %eax
 	jne	.Lneedint
 	movq	8(%rsp), %r12
 	addq	$56, %rsp
@@ -780,15 +788,15 @@ kit_write:
 	pushq	%r12
 	movq	%rsi, %rbx
 	leaq	sql_w(%rip), %rsi
-	call	fopen@PLT
+	call	al_fopen
 	testq	%rax, %rax
 	je	.Lsqlfail
 	movq	%rax, %r12
 	movq	%rbx, %rdi
 	movq	%r12, %rsi
-	call	fputs@PLT
+	call	al_fputs
 	movq	%r12, %rdi
-	call	fclose@PLT
+	call	al_fclose
 	popq	%r12
 	popq	%rbx
 	ret
@@ -817,21 +825,21 @@ kit_write_wrap:
 .Lwwrap:
 	movq	%r15, %rdi
 	leaq	sql_w(%rip), %rsi
-	call	fopen@PLT
+	call	al_fopen
 	testq	%rax, %rax
 	je	.Lsqlfail
 	movq	%rax, %r15
 	movq	%r14, %rdi
 	movq	%r15, %rsi
-	call	fputs@PLT
+	call	al_fputs
 	movq	%rbx, %rdi
 	movq	%r15, %rsi
-	call	fputs@PLT
+	call	al_fputs
 	movq	%r13, %rdi
 	movq	%r15, %rsi
-	call	fputs@PLT
+	call	al_fputs
 	movq	%r15, %rdi
-	call	fclose@PLT
+	call	al_fclose
 	jmp	.Lwout
 .Lwraw:
 	movq	%r15, %rdi
@@ -850,6 +858,7 @@ kit_write_wrap:
 	.type	kit_safe, @function
 kit_safe:
 	movq	%rdi, %rsi
+	movq	%rdi, %r8
 .Ls:
 	movzbl	(%rsi), %eax
 	testb	%al, %al
@@ -875,15 +884,20 @@ kit_safe:
 .Lsok:
 	ret
 .Lsbad:
+	movzbl	(%rsi), %edx
+	movq	%rsi, %rcx
+	subq	%r8, %rcx
+	movl	%edx, %esi
 	leaq	e_bad(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 	.size	kit_safe, .-kit_safe
 
 /* json: allow [] {},. digits quotes already in payload — reject shell metas only */
 	.type	kit_safe_json, @function
 kit_safe_json:
 	movq	%rdi, %rsi
+	movq	%rdi, %r8
 .Lj:
 	movzbl	(%rsi), %eax
 	testb	%al, %al
@@ -907,9 +921,13 @@ kit_safe_json:
 .Ljok:
 	ret
 .Ljbad:
+	movzbl	(%rsi), %edx
+	movq	%rsi, %rcx
+	subq	%r8, %rcx
+	movl	%edx, %esi
 	leaq	e_bad(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 	.size	kit_safe_json, .-kit_safe_json
 
 /* popen cmd → "Tn|"+stdout (trim trailing CR/LF) */
@@ -919,7 +937,7 @@ kit_popen_taint:
 	pushq	%r12
 	subq	$65560, %rsp			/* keep SysV 16-byte align for popen */
 	leaq	k_r(%rip), %rsi
-	call	popen@PLT
+	call	al_popen
 	testq	%rax, %rax
 	je	.Lpbad
 	movq	%rax, %rbx
@@ -927,7 +945,7 @@ kit_popen_taint:
 	movq	%rbx, %rcx
 	movl	$65535, %edx
 	movl	$1, %esi
-	call	fread@PLT
+	call	al_fread
 	movq	%rax, %r12
 .Ltrim:
 	testq	%r12, %r12
@@ -943,12 +961,12 @@ kit_popen_taint:
 .Ltrimmed:
 	movb	$0, (%rsp,%r12)
 	movq	%rbx, %rdi
-	call	pclose@PLT
+	call	al_pclose
 	testl	%eax, %eax
 	jne	.Lpbad
 	leaq	tn(%rip), %rdi
 	movq	%rsp, %rsi
-	call	acat
+	call	al_acat
 	addq	$65560, %rsp
 	popq	%r12
 	popq	%rbx
@@ -956,7 +974,7 @@ kit_popen_taint:
 .Lpbad:
 	leaq	e_run(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 	.size	kit_popen_taint, .-kit_popen_taint
 
 	.section	.rodata
@@ -1026,7 +1044,8 @@ br_cmd:	.string	"python3 \"${LYN_ROOT:-$HOME/Projects/lyn}/src/host/browser_eval
 e_arity: .string	"kit: arity"
 e_str:	.string	"kit: need Str args"
 e_int:	.string	"kit: need Int args"
-e_bad:	.string	"kit: bad chars"
+e_bad:	.string	"kit: bad char 0x%02x at offset %ld (shell metacharacters ' \" ; | & ` $ and newline are rejected)"
+e_poly:	.string	"E541: polyglot removed — author in Lyn (sql/net/pg hosts remain)"
 e_run:	.string	"kit: child failed"
 e_sql:	.string	"kit: sql open"
 e_assert: .string	"assert failed"
@@ -1034,3 +1053,143 @@ e_browser: .string	"E543: browser_eval engine firefox|chromium"
 e_kitio: .string	"E311: kit needs / io"
 e_kitfs: .string	"E311: html_write/css_write needs / fs"
 	.section	.note.GNU-stack,"",@progbits
+
+/* eval_expr_al: hand-written asm may reach eval_expr with rsp%16 != 0 (depends on the
+ * call depth parity of the caller). eval_expr is compiler output and uses aligned vector
+ * stores, so every hand-written caller goes through this realigning trampoline (rdi/rsi
+ * pass through untouched). Fixes SIGSEGV for nested user calls inside kit args (#544). */
+	.text
+	.globl	eval_expr_al
+	.type	eval_expr_al, @function
+eval_expr_al:
+	pushq	%rbp
+	movq	%rsp, %rbp
+	andq	$-16, %rsp
+	call	eval_expr
+	movq	%rbp, %rsp
+	popq	%rbp
+	ret
+	.size	eval_expr_al, .-eval_expr_al
+
+/* ---- alignment trampolines (#548, #544) ------------------------------------------
+ * Hand-written handlers reach libc and compiler-generated functions with rsp%16 that
+ * depends on how many registers each handler pushed; glibc / gcc code use aligned vector
+ * stores (movaps / vmovdqa) and fault when the call is misaligned (SIGSEGV in snprintf,
+ * vfprintf, fopen, sin ...). Every hand-written call to such a function goes through
+ * al_<fn>: it realigns the stack, forwards the register arguments untouched (rax / al
+ * keep the vararg count) and copies up to 6 stack arguments. */
+	.macro	ALW name, target
+	.text
+	.globl	al_\name
+	.type	al_\name, @function
+al_\name:
+	pushq	%rbp
+	movq	%rsp, %rbp
+	subq	$64, %rsp
+	andq	$-16, %rsp
+	movq	16(%rbp), %r10
+	movq	%r10, 0(%rsp)
+	movq	24(%rbp), %r10
+	movq	%r10, 8(%rsp)
+	movq	32(%rbp), %r10
+	movq	%r10, 16(%rsp)
+	movq	40(%rbp), %r10
+	movq	%r10, 24(%rsp)
+	movq	48(%rbp), %r10
+	movq	%r10, 32(%rsp)
+	movq	56(%rbp), %r10
+	movq	%r10, 40(%rsp)
+	call	\target
+	movq	%rbp, %rsp
+	popq	%rbp
+	ret
+	.size	al_\name, .-al_\name
+	.endm
+	ALW	snprintf, snprintf@PLT
+	ALW	fprintf, fprintf@PLT
+	ALW	printf, printf@PLT
+	ALW	putchar, putchar@PLT
+	ALW	puts, puts@PLT
+	ALW	fputs, fputs@PLT
+	ALW	fputc, fputc@PLT
+	ALW	fopen, fopen@PLT
+	ALW	fclose, fclose@PLT
+	ALW	fread, fread@PLT
+	ALW	fwrite, fwrite@PLT
+	ALW	fseek, fseek@PLT
+	ALW	ftell, ftell@PLT
+	ALW	sin, sin@PLT
+	ALW	cos, cos@PLT
+	ALW	popen, popen@PLT
+	ALW	pclose, pclose@PLT
+	ALW	system, system@PLT
+	ALW	sscanf, sscanf@PLT
+	ALW	atof, atof@PLT
+	ALW	strtod, strtod@PLT
+	ALW	nanosleep, nanosleep@PLT
+	ALW	die, die
+	ALW	eval_fn, eval_fn
+	ALW	find_fn, find_fn
+	ALW	env_push, env_push
+	ALW	aot_expr, aot_expr
+	ALW	acat, acat
+	ALW	astr, astr
+	ALW	aalloc, aalloc
+
+/* ---- user-fn name bloom (4096 bits) for #535 ---- */
+	.text
+/* ucb_hash(name) -> eax in [0,4096) */
+ucb_hash:
+	movl	$5381, %eax
+.Lucbh:
+	movzbl	(%rdi), %ecx
+	testl	%ecx, %ecx
+	je	.Lucbh_d
+	imull	$33, %eax, %eax
+	addl	%ecx, %eax
+	incq	%rdi
+	jmp	.Lucbh
+.Lucbh_d:
+	andl	$4095, %eax
+	ret
+/* rebuild from fns table (plain names at +8 of 96-byte entries) */
+ucb_rebuild:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	subq	$8, %rsp
+	leaq	ucb_bits(%rip), %rdi
+	xorl	%esi, %esi
+	movl	$512, %edx
+	call	memset@PLT
+	xorl	%ebx, %ebx
+.Lucbr:
+	cmpl	nfns(%rip), %ebx
+	jge	.Lucbr_d
+	leaq	(%rbx,%rbx,2), %rax
+	salq	$5, %rax
+	addq	fns(%rip), %rax
+	movq	8(%rax), %rdi
+	call	ucb_hash
+	movl	%eax, %ecx
+	shrl	$3, %eax
+	andl	$7, %ecx
+	movl	$1, %edx
+	shll	%cl, %edx
+	leaq	ucb_bits(%rip), %rcx
+	orb	%dl, (%rcx,%rax)
+	incl	%ebx
+	jmp	.Lucbr
+.Lucbr_d:
+	movl	nfns(%rip), %eax
+	movl	%eax, ucb_n(%rip)
+	addq	$8, %rsp
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+	.bss
+	.p2align 4
+ucb_bits:	.zero	512
+ucb_n:		.zero	4
+	.text

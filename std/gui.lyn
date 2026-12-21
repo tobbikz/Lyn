@@ -1,0 +1,333 @@
+m/gui
+
+/// lyn-gui door + frame builders (own-UI bar: see docs/GUI_BAR.md).
+///
+/// Runs under `lyn --eval` (no AOT: user fns segfault, str_slice/map_get missing in eval).
+/// Pure builders thread a frame string `f`; one `send(f)` = one round-trip for the whole frame.
+///   write_file(DIR/req, f)  ->  sh_eval("<cli> --call DIR")  ->  read_file(DIR/res.N)
+/// Query ops (next_event, get, edit_get, window_open, canvas, text_measure, file_open, ...)
+/// are numbered in order of appearance inside a request: first query -> res.0, second -> res.1 ...
+/// Free text never goes through JSON: `finr` frames it as `@<nbytes> {json}\n<bytes>\n`
+/// (quotes, backslashes, newlines and unicode are exact). Titles/names/colours are plain ASCII tokens.
+/// Host: GTK4 only provides the window + input; every pixel is cairo/pango from the paint list.
+
+.f/root() > S / io {
+  r := env_get("LYN_ROOT")
+  ?str_len(r)==0{
+    h := env_get("HOME")
+    r = str_concat(h, "/Projects/lyn")
+  }
+  ^r
+}
+
+.f/dir() > S / io {
+  d := env_get("LYN_GUI_DIR")
+  ?str_len(d)==0{
+    x := env_get("XDG_RUNTIME_DIR")
+    ?str_len(x)==0{ x = "/tmp" }
+    d = str_concat(x, "/lyn_gui")
+  }
+  ^d
+}
+
+.f/cli() > S / io {
+  c := env_get("LYN_GUI_CLI")
+  ?str_len(c)==0{
+    r := root()
+    c = str_concat(r, "/target/lyn_gui_cli")
+  }
+  ^c
+}
+
+/// Start the host daemon (idempotent: reuses a live one). Returns the cli's output.
+.f/start() > S / io {
+  c := cli()
+  d := dir()
+  ^sh_eval(str_concat(c, str_concat(" --daemon ", d)))
+}
+
+.f/stop() > S / io {
+  c := cli()
+  d := dir()
+  ^sh_eval(str_concat(c, str_concat(" --stop ", d)))
+}
+
+/// One round-trip: whole frame in, cells out.
+.f/send(f: S) > S / io,fs {
+  d := dir()
+  c := cli()
+  w := write_file(str_concat(d, "/req"), f)
+  ^sh_eval(str_concat(c, str_concat(" --call ", d)))
+}
+
+.f/cell(i: I) > S / io,fs {
+  d := dir()
+  ^read_file_soft(str_concat(d, str_concat("/res.", str_int(i))))
+}
+
+.f/cell_i(i: I) > I / io,fs {
+  ^json_parse(cell(i))
+}
+
+/// ---- builders -------------------------------------------------------------
+
+.f/begin() > S { ^"" }
+
+.f/o(op: S, id: I) > S {
+  ^str_concat(str_concat(str_concat("{\"op\":\"", op), "\",\"id\":"), str_int(id))
+}
+
+.f/kn(j: S, k: S, v: I) > S {
+  ^str_concat(j, str_concat(str_concat(str_concat(",\"", k), "\":"), str_int(v)))
+}
+
+.f/ks(j: S, k: S, v: S) > S {
+  ^str_concat(j, str_concat(str_concat(str_concat(",\"", k), "\":\""), str_concat(v, "\"")))
+}
+
+.f/box(j: S, x: I, y: I, w: I, h: I) > S {
+  a := kn(j, "x", x)
+  a = kn(a, "y", y)
+  a = kn(a, "w", w)
+  ^kn(a, "h", h)
+}
+
+/// colour variants resolved host-side: hover / pressed / focused (no round trip per hover)
+.f/var(j: S, on: S, hv: S, pr: S, fc: S) > S {
+  ?str_len(on)==0{ ^j }
+  a := ks(j, "on", on)
+  ?str_len(hv)>0{ a = ks(a, "hv", hv) }
+  ?str_len(pr)>0{ a = ks(a, "pr", pr) }
+  ?str_len(fc)>0{ a = ks(a, "fc", fc) }
+  ^a
+}
+
+.f/fin(f: S, j: S) > S {
+  ^str_concat(f, str_concat(j, "}\n"))
+}
+
+/// raw-text framing: `text` is delivered byte-exact
+.f/finr(f: S, j: S, text: S) > S {
+  hd := str_concat("@", str_concat(str_int(str_len(text)), " "))
+  ^str_concat(f, str_concat(hd, str_concat(j, str_concat("}\n", str_concat(text, "\n")))))
+}
+
+/// ---- session / window -----------------------------------------------------
+
+.f/version(f: S) > S { ^fin(f, o("version", 0)) }
+.f/ping(f: S) > S { ^fin(f, o("ping", 0)) }
+.f/shutdown(f: S) > S { ^fin(f, o("shutdown", 0)) }
+
+.f/theme(f: S, sans: S, mono: S) > S {
+  a := o("theme", 0)
+  ?str_len(sans)>0{ a = ks(a, "sans", sans) }
+  ?str_len(mono)>0{ a = ks(a, "mono", mono) }
+  ^fin(f, a)
+}
+
+/// query -> window id
+.f/window_open(f: S, title: S, w: I, h: I) > S {
+  a := ks(o("window_open", 0), "title", title)
+  a = kn(a, "w", w)
+  ^fin(f, kn(a, "h", h))
+}
+
+/// query -> canvas id
+.f/canvas(f: S, win: I) > S { ^fin(f, kn(o("canvas", 0), "parent", win)) }
+
+.f/window_title(f: S, win: I, title: S) > S { ^fin(f, ks(o("window_title", win), "title", title)) }
+.f/window_decorated(f: S, win: I, on: I) > S { ^fin(f, kn(o("window_decorated", win), "decorated", on)) }
+.f/window_min_size(f: S, win: I, w: I, h: I) > S { ^fin(f, kn(kn(o("window_min_size", win), "w", w), "h", h)) }
+.f/window_minimize(f: S, win: I) > S { ^fin(f, o("window_minimize", win)) }
+.f/window_maximize(f: S, win: I) > S { ^fin(f, o("window_maximize", win)) }
+.f/window_fullscreen(f: S, win: I) > S { ^fin(f, o("window_fullscreen", win)) }
+.f/window_close(f: S, win: I) > S { ^fin(f, o("window_close", win)) }
+
+/// ---- frame ----------------------------------------------------------------
+
+.f/reset(f: S, cv: I) > S { ^fin(f, o("canvas_reset", cv)) }
+.f/present(f: S, cv: I) > S { ^fin(f, o("canvas_present", cv)) }
+/// query -> "w,h,scale"
+.f/canvas_size(f: S, cv: I) > S { ^fin(f, o("canvas_size", cv)) }
+/// query -> "ok" (headless-safe PNG of the current paint list)
+.f/snapshot(f: S, cv: I, path: S) > S { ^fin(f, ks(o("snapshot", cv), "path", path)) }
+
+/// ---- paint ----------------------------------------------------------------
+
+.f/fill(f: S, cv: I, color: S) > S { ^fin(f, ks(o("draw_fill", cv), "color", color)) }
+
+.f/rect(f: S, cv: I, x: I, y: I, w: I, h: I, color: S) > S {
+  ^fin(f, ks(box(o("draw_rect", cv), x, y, w, h), "color", color))
+}
+
+.f/round(f: S, cv: I, x: I, y: I, w: I, h: I, r: I, color: S) > S {
+  ^fin(f, ks(kn(box(o("draw_round", cv), x, y, w, h), "r", r), "color", color))
+}
+
+.f/circle(f: S, cv: I, x: I, y: I, r: I, color: S) > S {
+  ^fin(f, ks(kn(kn(kn(o("draw_circle", cv), "x", x), "y", y), "r", r), "color", color))
+}
+
+.f/line(f: S, cv: I, x: I, y: I, x2: I, y2: I, wd: I, color: S) > S {
+  a := kn(kn(kn(kn(o("draw_line", cv), "x", x), "y", y), "x2", x2), "y2", y2)
+  ^fin(f, ks(kn(a, "width", wd), "color", color))
+}
+
+.f/grad(f: S, cv: I, x: I, y: I, w: I, h: I, c0: S, c1: S) > S {
+  ^fin(f, ks(ks(box(o("draw_grad", cv), x, y, w, h), "c0", c0), "c1", c1))
+}
+
+.f/shadow(f: S, cv: I, x: I, y: I, w: I, h: I, r: I, blur: I) > S {
+  ^fin(f, kn(kn(box(o("draw_shadow", cv), x, y, w, h), "r", r), "blur", blur))
+}
+
+.f/clip(f: S, cv: I, x: I, y: I, w: I, h: I) > S { ^fin(f, box(o("draw_clip", cv), x, y, w, h)) }
+/// translucent / offset group: everything until `group_end` is composited with alpha 0..255 and shifted by (dx, dy)
+.f/group(f: S, cv: I, dx: I, dy: I, alpha: I) > S { ^fin(f, box(o("draw_group", cv), dx, dy, alpha, 0)) }
+.f/group_end(f: S, cv: I) > S { ^fin(f, o("draw_group_end", cv)) }
+/// animation register: eased by the host at display rate. First sight sets it to `to` (no animation);
+/// a later change of `to` eases from the current value over `ms`
+.f/reg(f: S, name: S, to: I, ms: I) > S { ^fin(f, kn(kn(ks(o("reg_set", 0), "name", name), "to", to), "ms", ms)) }
+/// same, but a register seen for the first time starts at `from` (enter animations: use a fresh name per appearance)
+.f/reg_from(f: S, name: S, from: I, to: I, ms: I) > S {
+  ^fin(f, kn(kn(kn(ks(o("reg_set", 0), "name", name), "to", to), "from", from), "ms", ms))
+}
+/// linear variant of `reg_from` (progress sweeps)
+.f/reg_lin(f: S, name: S, from: I, to: I, ms: I) > S {
+  ^fin(f, kn(kn(kn(kn(ks(o("reg_set", 0), "name", name), "to", to), "from", from), "ms", ms), "lin", 1))
+}
+/// register-driven group: offset (dx, dy) + constants, opacity from register `ra` (0..255) when non-empty
+.f/group_r(f: S, cv: I, dx: I, dy: I, alpha: I, rx: S, ry: S, ra: S) > S {
+  j := box(o("draw_group", cv), dx, dy, alpha, 0)
+  ?str_len(rx)>0{ j = ks(j, "rx", rx) }
+  ?str_len(ry)>0{ j = ks(j, "ry", ry) }
+  ?str_len(ra)>0{ j = ks(j, "ra", ra) }
+  ^fin(f, j)
+}
+.f/unclip(f: S, cv: I) > S { ^fin(f, o("draw_unclip", cv)) }
+
+.f/image(f: S, cv: I, x: I, y: I, w: I, h: I, path: S) > S {
+  ^fin(f, ks(box(o("draw_image", cv), x, y, w, h), "path", path))
+}
+
+/// text (exact bytes). w>0 -> ellipsis at width; align 0 left, 1 centre, 2 right
+.f/text(f: S, cv: I, x: I, y: I, size: I, color: S, s: S) > S {
+  a := ks(kn(kn(kn(o("draw_text", cv), "x", x), "y", y), "size", size), "color", color)
+  ^finr(f, a, s)
+}
+
+.f/text_box(f: S, cv: I, x: I, y: I, w: I, align: I, size: I, color: S, s: S) > S {
+  a := kn(kn(kn(kn(o("draw_text", cv), "x", x), "y", y), "w", w), "align", align)
+  a = ks(kn(a, "size", size), "color", color)
+  ^finr(f, a, s)
+}
+
+/// query -> pixel width of `s` at `size`
+.f/text_w(f: S, size: I, mono: I, s: S) > S {
+  ^finr(f, kn(kn(ks(o("text_measure", 0), "k", "w"), "size", size), "mono", mono), s)
+}
+
+/// query -> pixel height of `s` at `size` (multi-line aware)
+.f/text_h(f: S, size: I, mono: I, s: S) > S {
+  ^finr(f, kn(kn(ks(o("text_measure", 0), "k", "h"), "size", size), "mono", mono), s)
+}
+
+/// ---- interaction (host keeps hover/pressed/focus/scroll/edit state) ---------
+
+/// kind: button | area | drag | edit | none.  act: close|min|max|fs on a button; `in` = scroll parent
+.f/region(f: S, cv: I, name: S, x: I, y: I, w: I, h: I, kind: S) > S {
+  ^fin(f, ks(ks(box(o("region", cv), x, y, w, h), "name", name), "kind", kind))
+}
+
+.f/region_x(f: S, cv: I, name: S, x: I, y: I, w: I, h: I, kind: S, act: S, inn: S, cursor: S) > S {
+  a := ks(ks(box(o("region", cv), x, y, w, h), "name", name), "kind", kind)
+  ?str_len(act)>0{ a = ks(a, "act", act) }
+  ?str_len(inn)>0{ a = ks(a, "in", inn) }
+  ?str_len(cursor)>0{ a = ks(a, "cursor", cursor) }
+  ^fin(f, a)
+}
+
+.f/region_tab(f: S, cv: I, name: S, x: I, y: I, w: I, h: I, kind: S, tab: I) > S {
+  ^fin(f, kn(ks(ks(box(o("region", cv), x, y, w, h), "name", name), "kind", kind), "tab", tab))
+}
+
+.f/scroll_begin(f: S, cv: I, name: S, x: I, y: I, w: I, h: I, content: I) > S {
+  ^fin(f, kn(ks(box(o("scroll_begin", cv), x, y, w, h), "name", name), "content", content))
+}
+/// horizontal + vertical scroll area (`contentw` > w enables sideways scroll: shift+wheel / trackpad / bar click)
+.f/scroll_begin_xy(f: S, cv: I, name: S, x: I, y: I, w: I, h: I, content: I, contentw: I) > S {
+  ^fin(f, kn(kn(ks(box(o("scroll_begin", cv), x, y, w, h), "name", name), "content", content), "contentw", contentw))
+}
+.f/scroll_end(f: S, cv: I, name: S) > S { ^fin(f, ks(o("scroll_end", cv), "name", name)) }
+.f/scroll_reset(f: S, name: S) > S { ^fin(f, kn(kn(ks(o("scroll_set", 0), "name", name), "off", 0), "offx", 0)) }
+.f/scroll_set(f: S, name: S, off: I) > S { ^fin(f, kn(ks(o("scroll_set", 0), "name", name), "off", off)) }
+
+.f/focus(f: S, cv: I, name: S) > S { ^fin(f, ks(o("focus", cv), "name", name)) }
+
+.f/edit_cfg(f: S, name: S, multiline: I, readonly: I) > S {
+  ^fin(f, kn(kn(ks(o("edit_cfg", 0), "name", name), "multiline", multiline), "readonly", readonly))
+}
+/// while `grab` is 1 the edit passes Up/Down/Return/Tab/Escape to the app as key:<name> events (autocomplete list)
+.f/edit_grab(f: S, name: S, grab: I) > S { ^fin(f, kn(ks(o("edit_cfg", 0), "name", name), "grab", grab)) }
+.f/edit_set(f: S, name: S, text: S) > S { ^finr(f, ks(o("edit_set", 0), "name", name), text) }
+/// query -> current text of the edit
+/// select bytes [from, to) of an edit (caret ends at `to`), then `edit_insert` replaces the selection
+.f/edit_select(f: S, name: S, from: I, to: I) > S { ^fin(f, kn(kn(ks(o("edit_select", 0), "name", name), "from", from), "to", to)) }
+.f/edit_insert(f: S, name: S, text: S) > S { ^finr(f, ks(o("edit_insert", 0), "name", name), text) }
+/// theme switch: lines "#from #to" remap colours app-wide when frames are parsed (empty text resets)
+.f/palette(f: S, pairs: S) > S { ^finr(f, o("palette", 0), pairs) }
+.f/edit_get(f: S, name: S) > S { ^fin(f, ks(o("edit_get", 0), "name", name)) }
+.f/edit_select_all(f: S, name: S) > S { ^fin(f, ks(o("edit_select_all", 0), "name", name)) }
+
+.f/clipboard_set(f: S, text: S) > S { ^finr(f, o("clipboard_set", 0), text) }
+.f/clipboard_get(f: S) > S { ^fin(f, o("clipboard_get", 0)) }
+
+/// query -> 1 ok / 0 cancel
+.f/alert(f: S, title: S, msg: S, confirm: I) > S {
+  ^finr(f, kn(ks(o("alert", 0), "title", title), "confirm", confirm), msg)
+}
+/// query -> path ("" on cancel)
+.f/file_open(f: S, title: S) > S { ^fin(f, ks(o("file_open", 0), "title", title)) }
+.f/file_save(f: S, title: S) > S { ^fin(f, ks(o("file_save", 0), "title", title)) }
+
+/// query -> one event token or "none":
+/// hover:<r> down:<r> click:<r> rclick:<r> focus:<r> blur:<r> edit:<e> submit:<e> scroll:<s>
+/// key:ctrl+r resize quit overflow:N truncated:N
+.f/next_event(f: S) > S { ^fin(f, o("next_event", 0)) }
+
+/// query -> host state (mx my down btn mods w h scale hover pressed focus max dropped truncated cmds regions
+/// scroll.<n> scrollmax.<n> caret.<n> sel.<n> len.<n>)
+.f/get(f: S, cv: I, k: S) > S { ^fin(f, ks(o("get", cv), "k", k)) }
+
+/// drain up to 8 events in one round-trip: cells 0..7
+.f/poll8(f: S) > S {
+  a := next_event(f)
+  a = next_event(a)
+  a = next_event(a)
+  a = next_event(a)
+  a = next_event(a)
+  a = next_event(a)
+  a = next_event(a)
+  ^next_event(a)
+}
+
+/// ---- scripted input (test hook / macros): same paths as real mouse + keyboard ----
+
+.f/sim_move(f: S, x: I, y: I) > S { ^fin(f, kn(kn(ks(o("sim", 0), "kind", "move"), "x", x), "y", y)) }
+.f/sim_down(f: S, x: I, y: I) > S { ^fin(f, kn(kn(ks(o("sim", 0), "kind", "down"), "x", x), "y", y)) }
+.f/sim_up(f: S, x: I, y: I) > S { ^fin(f, kn(kn(ks(o("sim", 0), "kind", "up"), "x", x), "y", y)) }
+.f/sim_click(f: S, x: I, y: I) > S { ^fin(f, kn(kn(ks(o("sim", 0), "kind", "click"), "x", x), "y", y)) }
+.f/sim_rclick(f: S, x: I, y: I) > S { ^fin(f, kn(kn(kn(ks(o("sim", 0), "kind", "click"), "x", x), "y", y), "btn", 3)) }
+.f/sim_dclick(f: S, x: I, y: I) > S { ^fin(f, kn(kn(kn(ks(o("sim", 0), "kind", "click"), "x", x), "y", y), "n", 2)) }
+.f/sim_hscroll(f: S, x: I, y: I, dx: I) > S {
+  ^fin(f, kn(kn(kn(ks(o("sim", 0), "kind", "scroll"), "x", x), "y", y), "dx", dx))
+}
+.f/sim_scroll(f: S, x: I, y: I, dy: I) > S {
+  ^fin(f, kn(kn(kn(ks(o("sim", 0), "kind", "scroll"), "x", x), "y", y), "dy", dy))
+}
+/// key = GDK key name (Return, Tab, BackSpace, a ...); mods bit 1 shift, 2 ctrl, 4 alt
+.f/sim_key(f: S, key: S, mods: I) > S {
+  ^fin(f, kn(ks(ks(o("sim", 0), "kind", "key"), "key", key), "mods", mods))
+}
+.f/sim_text(f: S, s: S) > S { ^finr(f, ks(o("sim", 0), "kind", "text"), s) }
+.f/sim_resize(f: S, w: I, h: I) > S { ^fin(f, kn(kn(ks(o("sim", 0), "kind", "resize"), "w", w), "h", h)) }

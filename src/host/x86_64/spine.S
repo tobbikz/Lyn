@@ -52,7 +52,7 @@ sp_eval:
 	movq	%rdx, %rdi
 	movq	%rax, %rsi
 	subq	$8, %rsp
-	call	eval_expr
+	call	eval_expr_al
 	addq	$8, %rsp
 	ret
 
@@ -100,7 +100,7 @@ sp_need:
 .Lsparity:
 	leaq	sp_arity(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 
 	.globl	sp_argi
 	.type	sp_argi, @function
@@ -119,7 +119,7 @@ sp_argi:
 .Lspni:
 	leaq	sp_needint(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 
 	.globl	sp_args
 	.type	sp_args, @function
@@ -135,7 +135,7 @@ sp_args:
 .Lspns:
 	leaq	sp_needstr(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 
 /* ---------- clock ---------- */
 h_clock_now:
@@ -318,7 +318,7 @@ h_label_ban:
 	jne	.Lbanok
 	leaq	sp_leak(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 .Lbanok:
 	ret
 
@@ -357,7 +357,7 @@ h_mem_put:
 .Lmemfull:
 	leaq	sp_full(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 
 h_mem_get:
 	movl	$1, %edi
@@ -724,12 +724,12 @@ h_scar:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 8(%rsp)
 	movl	$1, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 16(%rsp)
 	addl	$1, sp_scars(%rip)
 	/* store in scar_kv */
@@ -759,7 +759,7 @@ h_intro:
 	movl	$0, %edi
 	call	sp_need
 	movl	$528, %edi
-	call	aalloc
+	call	al_aalloc
 	movq	%rax, %r8
 	movl	sp_qon(%rip), %ecx
 	testl	%ecx, %ecx
@@ -962,7 +962,7 @@ h_macro_act:
 	jne	.Lma1
 	leaq	sp_noproof(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 .Lma1:
 	movl	$1, sp_macon(%rip)
 	movl	$1, %edi
@@ -1071,7 +1071,7 @@ h_par_sum:
 .Lpsbad:
 	leaq	sp_needlist(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 
 h_remote_sum:
 	/* remote cluster deepen: second process via lyn itself on a temp list file is heavy.
@@ -1364,7 +1364,7 @@ sp_call1:
 	leaq	(%rsp), %rdi
 	movq	%r14, %rsi
 	leaq	48(%rsp), %rdx
-	call	eval_fn
+	call	al_eval_fn
 	movq	8(%rsp), %rax
 	movq	%rbp, %rsp
 	popq	%rbp
@@ -1397,9 +1397,9 @@ h_infer_p:
 	movq	%rbx, %rcx
 	movl	%eax, %r8d
 	xorl	%eax, %eax
-	call	snprintf@PLT
+	call	al_snprintf
 	movq	%rsp, %rdi
-	call	astr
+	call	al_astr
 	addq	$64, %rsp
 	movl	$2, (%r15)
 	movq	$0, 8(%r15)
@@ -1425,7 +1425,7 @@ sp_run:
 	pushq	%r12
 	subq	$65560, %rsp
 	leaq	sp_r(%rip), %rsi
-	call	popen@PLT
+	call	al_popen
 	testq	%rax, %rax
 	je	.Lspdie
 	movq	%rax, %rbx
@@ -1433,11 +1433,11 @@ sp_run:
 	movl	$65535, %edx
 	movl	$1, %esi
 	movq	%rbx, %rcx
-	call	fread@PLT
+	call	al_fread
 	movq	%rax, %r12
 	movb	$0, (%rsp,%r12)
 	movq	%rbx, %rdi
-	call	pclose@PLT
+	call	al_pclose
 	testl	%eax, %eax
 	jne	.Lspdie
 	leaq	1(%r12), %rdi
@@ -1452,14 +1452,14 @@ sp_run:
 .Lspdie:
 	leaq	sp_runbad(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 
 	.type	sp_system, @function
 sp_system:
 	pushq	%rbp
 	movq	%rsp, %rbp
 	andq	$-16, %rsp
-	call	system@PLT
+	call	al_system
 	movq	%rbp, %rsp
 	popq	%rbp
 	ret
@@ -1488,7 +1488,7 @@ h_pqc_dec:
 .Lkemfail:
 	leaq	sp_kemfail(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 h_pqc_sign:
 	leaq	sp_sign(%rip), %rdi
 	call	sp_system
@@ -1546,16 +1546,16 @@ h_qpu:
 	movq	%rax, sp_tmp(%rip)
 	leaq	sp_qpath(%rip), %rdi
 	leaq	sp_w(%rip), %rsi
-	call	fopen@PLT
+	call	al_fopen
 	testq	%rax, %rax
 	je	.Lspdie
 	movq	%rax, %rbx
 	leaq	sp_qfmt(%rip), %rsi
 	movq	%rbx, %rdi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movq	%rbx, %rdi
-	call	fclose@PLT
+	call	al_fclose
 	leaq	sp_tnq(%rip), %rdi
 	jmp	sp_str
 
@@ -1573,7 +1573,7 @@ h_random_int:
 	jl	.Lrint0
 	leaq	sp_e509(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 .Lrint0:
 	xorl	%edi, %edi
 	call	sp_argi
@@ -1740,9 +1740,11 @@ h_verified:
 	leaq	sp_vfmt(%rip), %rdx
 	movq	(%rsp), %rcx
 	xorl	%eax, %eax
-	call	snprintf@PLT
+	call	al_snprintf
 	movq	%rsp, %rdi
+	call	al_astr			/* copy before the frame is released */
 	addq	$72, %rsp
+	movq	%rax, %rdi
 	jmp	sp_str
 h_infer:
 	movl	$1, %edi
@@ -1756,9 +1758,11 @@ h_infer:
 	leaq	sp_ffmt(%rip), %rdx
 	movq	(%rsp), %rcx
 	xorl	%eax, %eax
-	call	snprintf@PLT
+	call	al_snprintf
 	movq	%rsp, %rdi
+	call	al_astr			/* copy before the frame is released */
 	addq	$72, %rsp
+	movq	%rax, %rdi
 	jmp	sp_str
 h_assume:
 	movl	$1, %edi
@@ -1772,9 +1776,11 @@ h_assume:
 	leaq	sp_ffmt(%rip), %rdx
 	movq	(%rsp), %rcx
 	xorl	%eax, %eax
-	call	snprintf@PLT
+	call	al_snprintf
 	movq	%rsp, %rdi
+	call	al_astr			/* copy before the frame is released */
 	addq	$72, %rsp
+	movq	%rax, %rdi
 	jmp	sp_str
 h_fuse_answers:
 	movl	$2, %edi
@@ -1803,14 +1809,14 @@ h_fuse_answers:
 	je	.Lfaconcat
 	leaq	sp_arity(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 .Lfaconcat:
 	cmpl	$4, 160(%rsp)
 	jne	.Lfabad
 	movq	184(%rsp), %r8
 	movl	192(%rsp), %r9d
 	leaq	sp_empty(%rip), %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, %rbx
 	movl	$0, 200(%rsp)
 .Lfac:
@@ -1828,12 +1834,12 @@ h_fuse_answers:
 	je	.Lfacn
 	movq	%rbx, %rdi
 	leaq	sp_pipe(%rip), %rsi
-	call	acat
+	call	al_acat
 	movq	%rax, %rbx
 .Lfacn:
 	movq	%rbx, %rdi
 	movq	16(%r11), %rsi
-	call	acat
+	call	al_acat
 	movq	%rax, %rbx
 	addl	$1, 200(%rsp)
 	jmp	.Lfac
@@ -1920,12 +1926,12 @@ h_fuse_answers:
 	addq	$232, %rsp
 	leaq	sp_needlist(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 .Lfabad2:
 	addq	$232, %rsp
 	leaq	sp_needstr(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 h_fuse_intents:
 	movl	$1, %edi
 	call	sp_need
@@ -2010,7 +2016,7 @@ h_fuse_intents:
 	leaq	(%r8,%rax), %rcx
 	movq	%rcx, 224(%rsp)
 	movl	$40, %edi
-	call	aalloc
+	call	al_aalloc
 	movq	%rax, %r11
 	movq	%r11, %rdi
 	movq	224(%rsp), %rsi
@@ -2037,7 +2043,7 @@ h_fuse_intents:
 	addq	$232, %rsp
 	leaq	sp_needlist(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 
 /* ---------- tensor (F-ML-01/02) ----------
  * Ten Val: tag 6, str@16="Ten" marker, data@24=hdr, len@32=numel.
@@ -2067,7 +2073,7 @@ ten_load:
 .Ltenlb:
 	leaq	sp_tenneed(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 	.size	ten_load, .-ten_load
 h_tensor:
 	subq	$104, %rsp
@@ -2084,7 +2090,7 @@ h_tensor:
 	movq	%r12, 72(%rsp)
 	movq	%r12, %rdi
 	imulq	$40, %rdi, %rdi
-	call	aalloc
+	call	al_aalloc
 	movq	%rax, 56(%rsp)
 	movq	%rax, %rdi
 	movq	%rbx, %rsi
@@ -2092,14 +2098,14 @@ h_tensor:
 	imulq	$40, %rdx, %rdx
 	call	memcpy@PLT
 	movl	$32, %edi
-	call	aalloc
+	call	al_aalloc
 	movq	%rax, 64(%rsp)
 	movq	56(%rsp), %rdx
 	movq	%rdx, (%rax)
 	movq	72(%rsp), %rdx
 	movq	%rdx, 8(%rax)
 	movl	$8, %edi
-	call	aalloc
+	call	al_aalloc
 	movq	72(%rsp), %rdx
 	movq	%rdx, (%rax)
 	movq	64(%rsp), %rcx
@@ -2118,7 +2124,7 @@ h_tensor:
 .Ltenl2:
 	leaq	sp_tenneed2(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 h_tensor_rank:
 	subq	$8, %rsp
 	movl	$1, %edi
@@ -2150,7 +2156,7 @@ h_tensor_shape:
 	movq	%rbx, 80(%rsp)
 	movq	%r12, %rdi
 	imulq	$40, %rdi, %rdi
-	call	aalloc
+	call	al_aalloc
 	movq	%rax, 64(%rsp)
 	xorl	%r12d, %r12d
 .Ltshl:
@@ -2214,7 +2220,7 @@ h_tensor_get:
 .Ltgi:
 	leaq	sp_tenidx(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 h_tensor_reshape:
 	subq	$136, %rsp
 	movl	$2, %edi
@@ -2254,7 +2260,7 @@ h_tensor_reshape:
 	cmpq	128(%rsp), %rax
 	jne	.Ltrsz
 	movl	$32, %edi
-	call	aalloc
+	call	al_aalloc
 	movq	%rax, 128(%rsp)
 	movq	56(%rsp), %rcx
 	movq	(%rcx), %rdx
@@ -2263,7 +2269,7 @@ h_tensor_reshape:
 	movq	%rdx, 8(%rax)
 	movq	120(%rsp), %rdi
 	salq	$3, %rdi
-	call	aalloc
+	call	al_aalloc
 	movq	%rax, 56(%rsp)
 	xorl	%r9d, %r9d
 .Ltrcp:
@@ -2299,11 +2305,11 @@ h_tensor_reshape:
 .Ltrsz:
 	leaq	sp_tensz(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 .Ltrb2:
 	leaq	sp_tenneed2(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 h_tensor_add:
 	subq	$184, %rsp
 	movl	$2, %edi
@@ -2338,7 +2344,7 @@ h_tensor_add:
 	movq	%r12, 80(%rsp)
 	movq	%r12, %rdi
 	imulq	$40, %rdi, %rdi
-	call	aalloc
+	call	al_aalloc
 	movq	%rax, 72(%rsp)
 	xorl	%r12d, %r12d
 .Ltaadd:
@@ -2388,7 +2394,7 @@ h_tensor_add:
 	jmp	.Ltaadd
 .Ltaaddd:
 	movl	$32, %edi
-	call	aalloc
+	call	al_aalloc
 	movq	%rax, 104(%rsp)
 	movq	72(%rsp), %rcx
 	movq	%rcx, (%rax)
@@ -2401,7 +2407,7 @@ h_tensor_add:
 	movq	%rdx, 88(%rsp)
 	movq	24(%rcx), %rdi
 	salq	$3, %rdi
-	call	aalloc
+	call	al_aalloc
 	movq	%rax, 96(%rsp)
 	movq	%rax, %rdi
 	movq	88(%rsp), %rsi
@@ -2427,15 +2433,15 @@ h_tensor_add:
 .Ltasz:
 	leaq	sp_tensz(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 .Ltash:
 	leaq	sp_tensh(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 .Ltbad:
 	leaq	sp_tenop(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 
 /* ---------- task_contract (F-NS-05) ----------
  * Contract record: tag 6, marker "TaskContract", 4 fields x 48B:
@@ -2461,7 +2467,7 @@ h_task_contract:
 	leaq	120(%rsp), %rdx
 	call	sp_eval
 	movl	$192, %edi
-	call	aalloc
+	call	al_aalloc
 	leaq	sp_fgoal(%rip), %rcx
 	movq	%rcx, (%rax)
 	movdqu	(%rsp), %xmm0
@@ -2621,7 +2627,7 @@ sp_task:
 .Lttryok:
 	movq	%rax, 160(%rsp)
 	movl	$40, %edi
-	call	aalloc
+	call	al_aalloc
 	movq	160(%rsp), %rcx
 	movl	$1, (%rax)
 	movq	%rcx, 8(%rax)
@@ -2641,7 +2647,7 @@ sp_task:
 	je	.Lttryno
 	leaq	sp_taskfail(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 .Lttryno:
 	movl	$8, (%r15)
 	movq	$0, 8(%r15)
@@ -2654,7 +2660,7 @@ sp_task:
 .Ltbadc:
 	leaq	sp_badtc(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 .Ltchild:
 	movl	80(%rsp), %edi
 	call	close@PLT
@@ -2699,7 +2705,7 @@ sp_task:
 	leaq	sp_pct(%rip), %rdx
 	movq	144(%rsp), %rcx
 	movl	$1, %eax
-	call	snprintf@PLT
+	call	al_snprintf
 	movl	84(%rsp), %edi
 	leaq	96(%rsp), %rsi
 	movl	%eax, %edx
@@ -2753,7 +2759,7 @@ h_intent_from_task:
 	jne	.Ltbadc2
 	movq	112(%rax), %rbx
 	movl	$240, %edi
-	call	aalloc
+	call	al_aalloc
 	leaq	sp_knd(%rip), %rcx
 	movq	%rcx, (%rax)
 	movdqu	40(%rsp), %xmm0
@@ -2804,7 +2810,7 @@ h_intent_from_task:
 .Ltbadc2:
 	leaq	sp_badtc(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 
 /* ---------- G1 batch kits (BATCH.md F-AG-14 et al): oracle
  * corpus/batch_wave.lyn. Handler ctx: r15=Val* out, r14=name, r13=Expr**
@@ -2822,7 +2828,7 @@ sp_gnum:
 	je	.Lgk_numi
 	leaq	sp_neednum(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 .Lgk_numi:
 	cvtsi2sdq	8(%rdi), %xmm0
 	ret
@@ -3134,7 +3140,7 @@ h_dedup_put:
 	addq	$72, %rsp
 	leaq	sp_full(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 
 h_dedup_has:
 	movl	$1, %edi
@@ -3173,7 +3179,7 @@ h_dedup_get:
 	addq	%rax, %rdx
 	movq	%rdx, 16(%rsp)
 	movl	$40, %edi
-	call	aalloc
+	call	al_aalloc
 	movq	%rax, 24(%rsp)
 	movq	16(%rsp), %rsi
 	movq	24(%rsp), %rdi
@@ -3207,12 +3213,12 @@ h_lineage_link:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 16(%rsp)
 	movl	$1, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 24(%rsp)
 	movq	sp_dlx(%rip), %rcx
 	cmpq	$63, %rcx
@@ -3255,7 +3261,7 @@ h_lineage_link:
 	addq	$56, %rsp
 	leaq	sp_full(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 
 h_lineage_has:
 	movl	$1, %edi
@@ -3264,7 +3270,7 @@ h_lineage_has:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 16(%rsp)
 	movq	$0, 24(%rsp)
 .Lgk_lh_scan:
@@ -3305,7 +3311,7 @@ h_lineage_parents:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 16(%rsp)
 	movq	$0, 24(%rsp)
 	movq	$0, 32(%rsp)
@@ -3392,7 +3398,7 @@ h_dict_set:
 	cmpl	$2, 8(%rsp)
 	jne	.Lgk_ds_needs
 	movq	24(%rsp), %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 88(%rsp)
 	movl	$1, %edi
 	leaq	48(%rsp), %rdx
@@ -3450,12 +3456,12 @@ h_dict_set:
 	addq	$136, %rsp
 	leaq	sp_full(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 .Lgk_ds_needs:
 	addq	$136, %rsp
 	leaq	sp_needstr(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 
 h_dict_has:
 	movl	$1, %edi
@@ -3464,7 +3470,7 @@ h_dict_has:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 16(%rsp)
 	movq	$0, 24(%rsp)
 .Lgk_dhs_scan:
@@ -3504,7 +3510,7 @@ h_dict_get:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 16(%rsp)
 	movq	$0, 24(%rsp)
 .Lgk_dg2_scan:
@@ -3531,7 +3537,7 @@ h_dict_get:
 	addq	$8, %rax
 	movq	%rax, 24(%rsp)
 	movl	$40, %edi
-	call	aalloc
+	call	al_aalloc
 	movq	%rax, 32(%rsp)
 	movq	32(%rsp), %rdi
 	movq	24(%rsp), %rsi
@@ -3565,12 +3571,12 @@ h_sign_key:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 16(%rsp)
 	movl	$1, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 24(%rsp)
 	movq	$0, 32(%rsp)
 .Lgk_sk_scan:
@@ -3618,7 +3624,7 @@ h_sign_key:
 	addq	$56, %rsp
 	leaq	sp_full(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 
 h_sign:
 	movl	$2, %edi
@@ -3627,12 +3633,12 @@ h_sign:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 16(%rsp)
 	movl	$1, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 24(%rsp)
 	movq	$0, 32(%rsp)
 .Lgk_sg_scan:
@@ -3654,7 +3660,7 @@ h_sign:
 	addq	$56, %rsp
 	leaq	sp_sgnk(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 .Lgk_sg_hit:
 	movq	32(%rsp), %r8
 	movslq	%r8d, %rax
@@ -3681,12 +3687,12 @@ h_sign_verify:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 16(%rsp)
 	movl	$1, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 24(%rsp)
 	movl	$2, %edi
 	call	sp_argi
@@ -3750,7 +3756,7 @@ h_tx_begin:
 .Lgk_tb_full:
 	leaq	sp_full(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 
 h_tx_commit:
 	movl	$0, %edi
@@ -3794,7 +3800,7 @@ h_gc_touch:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 16(%rsp)
 	movl	$1, %edi
 	call	sp_argi
@@ -3845,7 +3851,7 @@ h_gc_touch:
 	addq	$56, %rsp
 	leaq	sp_full(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 
 h_gc_len:
 	movl	$0, %edi
@@ -3916,7 +3922,7 @@ h_replay_push:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	sp_rpx(%rip), %rcx
 	cmpq	$63, %rcx
 	jg	.Lgk_rp_full
@@ -3931,7 +3937,7 @@ h_replay_push:
 	addq	$56, %rsp
 	leaq	sp_full(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 
 h_replay_len:
 	movl	$0, %edi
@@ -3958,7 +3964,7 @@ h_replay_next:
 	movq	(%rdx,%rcx,8), %rdx
 	movq	%rdx, 16(%rsp)
 	movl	$40, %edi
-	call	aalloc
+	call	al_aalloc
 	movq	%rax, 24(%rsp)
 	movq	24(%rsp), %rcx
 	movl	$2, (%rcx)
@@ -3999,7 +4005,7 @@ h_half_set:
 	cmpl	$2, 8(%rsp)
 	jne	.Lgk_hs_needs
 	movq	24(%rsp), %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 136(%rsp)
 	movl	$1, %edi
 	leaq	48(%rsp), %rdx
@@ -4065,12 +4071,12 @@ h_half_set:
 	addq	$168, %rsp
 	leaq	sp_full(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 .Lgk_hs_needs:
 	addq	$168, %rsp
 	leaq	sp_needstr(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 
 h_half_get:
 	movl	$1, %edi
@@ -4079,7 +4085,7 @@ h_half_get:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 16(%rsp)
 	movq	$0, 24(%rsp)
 .Lgk_hg_scan:
@@ -4813,6 +4819,10 @@ h_audit_root:
 	jmp	sp_str
 
 h_audit_append:
+	/* parity wrapper: body does an even number of 8-byte pushes/subs, so SysV alignment only holds if it is entered with %rsp 16-aligned */
+	call	h_audit_append_body
+	ret
+h_audit_append_body:
 	/* audit_append(entry) → Str new_hash */
 	movl	$1, %edi
 	call	sp_need
@@ -4862,9 +4872,9 @@ h_audit_append:
 	leaq	sp_hashfmt(%rip), %rdx
 	movq	%rax, %rcx
 	xorl	%eax, %eax
-	call	snprintf@PLT
+	call	al_snprintf
 	movq	%rsp, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, %rbx
 	addq	$32, %rsp
 	/* store hash */
@@ -5057,7 +5067,7 @@ h_sleep_ms:
 	movq	%rdx, 8(%rsp)		/* tv_nsec */
 	movq	%rsp, %rdi
 	xorl	%esi, %esi
-	call	nanosleep@PLT
+	call	al_nanosleep
 	addq	$32, %rsp
 	xorl	%edi, %edi
 	jmp	sp_int
@@ -5075,9 +5085,9 @@ h_foreign:
 	leaq	sp_tnfmt(%rip), %rdx
 	movq	%rax, %rcx
 	xorl	%eax, %eax
-	call	snprintf@PLT
+	call	al_snprintf
 	movq	%rsp, %rdi
-	call	astr
+	call	al_astr
 	addq	$64, %rsp
 	movq	%rax, %rdi
 	jmp	sp_str
@@ -5128,9 +5138,9 @@ h_boundary_admit:
 	leaq	sp_tnfmt(%rip), %rdx
 	movq	%rax, %rcx
 	xorl	%eax, %eax
-	call	snprintf@PLT
+	call	al_snprintf
 	movq	%rsp, %rdi
-	call	astr
+	call	al_astr
 	addq	$64, %rsp
 	movq	%rax, %rdi
 	jmp	sp_str
@@ -5153,7 +5163,7 @@ h_verify_gate:
 	/* strip "Tn|", prepend "T|" */
 	leaq	3(%rbx), %rsi		/* points past "Tn|" */
 	leaq	sp_vg_pre(%rip), %rdi	/* "T|" */
-	call	acat
+	call	al_acat
 	movq	%rax, %rdi
 	jmp	sp_str
 .Lvg_pass:
@@ -5181,7 +5191,7 @@ h_ia_offer:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 48(%rsp)
 	movl	$1, %edi
 	leaq	(%rsp), %rdx
@@ -5224,7 +5234,7 @@ h_ia_offer_lat:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 48(%rsp)
 	movl	$1, %edi
 	leaq	(%rsp), %rdx
@@ -5319,7 +5329,7 @@ h_ia_route:
 	cmpq	$-1, 80(%rsp)
 	je	.Lrt_none
 	movl	$240, %edi
-	call	aalloc
+	call	al_aalloc
 	movq	%rax, %rbx
 	movq	80(%rsp), %rax
 	shlq	$5, %rax
@@ -5370,7 +5380,7 @@ h_ia_route:
 	movq	$0, 224(%rbx)
 	movq	$0, 232(%rbx)
 	movl	$40, %edi
-	call	aalloc
+	call	al_aalloc
 	movl	$6, (%rax)
 	movq	$0, 8(%rax)
 	leaq	sp_ict(%rip), %rcx
@@ -5443,7 +5453,7 @@ h_ia_route_fast:
 	cmpq	$-1, 80(%rsp)
 	je	.Lrf_none
 	movl	$240, %edi
-	call	aalloc
+	call	al_aalloc
 	movq	%rax, %rbx
 	movq	80(%rsp), %rax
 	shlq	$5, %rax
@@ -5494,7 +5504,7 @@ h_ia_route_fast:
 	movq	$0, 224(%rbx)
 	movq	$0, 232(%rbx)
 	movl	$40, %edi
-	call	aalloc
+	call	al_aalloc
 	movl	$6, (%rax)
 	movq	$0, 8(%rax)
 	leaq	sp_ict(%rip), %rcx
@@ -5654,7 +5664,7 @@ h_rep_record:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 8(%rsp)
 	/* eval arg 1 (Bool success) */
 	subq	$56, %rsp
@@ -5745,7 +5755,7 @@ h_rep_record:
 	addq	$72, %rsp
 	leaq	sp_full(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 
 h_rep_has:
 	movl	$1, %edi
@@ -5754,7 +5764,7 @@ h_rep_has:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 8(%rsp)
 	movq	$0, 16(%rsp)
 .Lrh_s:
@@ -5788,7 +5798,7 @@ h_rep_score:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 8(%rsp)
 	movq	$0, 16(%rsp)
 .Lrs_s:
@@ -5830,7 +5840,7 @@ h_rep_calibration:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 8(%rsp)
 	movq	$0, 16(%rsp)
 .Lrc_s:
@@ -5894,7 +5904,7 @@ h_stag_observe:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 8(%rsp)
 	movq	stag_last(%rip), %rdi
 	testq	%rdi, %rdi
@@ -5941,6 +5951,10 @@ h_state_cap:
 	jmp	sp_int
 
 h_state_checkpoint:
+	/* parity wrapper: body does an even number of 8-byte pushes/subs, so SysV alignment only holds if it is entered with %rsp 16-aligned */
+	call	h_state_checkpoint_body
+	ret
+h_state_checkpoint_body:
 	movl	$0, %edi
 	call	sp_need
 	subq	$64, %rsp
@@ -5963,9 +5977,9 @@ h_state_checkpoint:
 	movl	$48, %esi
 	leaq	sh_idfmt(%rip), %rdx
 	xorl	%eax, %eax
-	call	snprintf@PLT
+	call	al_snprintf
 	leaq	8(%rsp), %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, %rbx
 	movq	sh_cnt(%rip), %r8
 	movslq	%r8d, %rax
@@ -6042,14 +6056,14 @@ td_make_ten:
 	movq	%r8, 8(%rsp)
 	movq	%rbx, 16(%rsp)
 	movl	$32, %edi
-	call	aalloc
+	call	al_aalloc
 	movq	%rax, 24(%rsp)
 	movq	8(%rsp), %rdx
 	movq	%rdx, (%rax)
 	movq	16(%rsp), %rdx
 	movq	%rdx, 8(%rax)
 	movl	$8, %edi
-	call	aalloc
+	call	al_aalloc
 	movq	16(%rsp), %rdx
 	movq	%rdx, (%rax)
 	movq	24(%rsp), %rcx
@@ -6073,7 +6087,7 @@ h_td_zeros:
 	call	sp_argi
 	movq	%rax, %rbx
 	imulq	$40, %rbx, %rdi
-	call	aalloc
+	call	al_aalloc
 	movq	%rax, %r8
 	xorl	%esi, %esi
 .Ltd_z:
@@ -6098,7 +6112,7 @@ h_td_ones:
 	call	sp_argi
 	movq	%rax, %rbx
 	imulq	$40, %rbx, %rdi
-	call	aalloc
+	call	al_aalloc
 	movq	%rax, %r8
 	xorl	%esi, %esi
 .Ltd_o:
@@ -6123,7 +6137,7 @@ h_td_arange:
 	call	sp_argi
 	movq	%rax, %rbx
 	imulq	$40, %rbx, %rdi
-	call	aalloc
+	call	al_aalloc
 	movq	%rax, %r8
 	xorl	%esi, %esi
 .Ltd_a:
@@ -6151,7 +6165,7 @@ h_td_full:
 	call	sp_argi
 	movq	%rax, q_tmp(%rip)
 	imulq	$40, %rbx, %rdi
-	call	aalloc
+	call	al_aalloc
 	movq	%rax, %r8
 	xorl	%esi, %esi
 	movq	q_tmp(%rip), %rdx
@@ -6353,9 +6367,9 @@ h_oracle_add:
 	leaq	sp_tnfmt(%rip), %rdx
 	movq	%rax, %rcx
 	xorl	%eax, %eax
-	call	snprintf@PLT
+	call	al_snprintf
 	movq	%rsp, %rdi
-	call	astr
+	call	al_astr
 	addq	$64, %rsp
 	movq	%rax, %rdi
 	jmp	sp_str
@@ -6369,7 +6383,7 @@ h_scar_why:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 8(%rsp)
 	movq	$0, 16(%rsp)
 .Lsw_s:
@@ -6413,7 +6427,7 @@ h_scar_clear:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 8(%rsp)
 	movq	$0, 16(%rsp)
 .Lscl_s:
@@ -6495,6 +6509,10 @@ h_q_width:
 	jmp	sp_int
 
 h_q_measure_inferred:
+	/* parity wrapper: body does an even number of 8-byte pushes/subs, so SysV alignment only holds if it is entered with %rsp 16-aligned */
+	call	h_q_measure_inferred_body
+	ret
+h_q_measure_inferred_body:
 	/* measure_inferred(q) → Str "V|0" or "V|1" (epistemic) */
 	movl	$1, %edi
 	call	sp_need
@@ -6542,9 +6560,9 @@ h_q_measure_inferred:
 	leaq	qs_vfmt(%rip), %rdx
 	movslq	%ebx, %rcx
 	xorl	%eax, %eax
-	call	snprintf@PLT
+	call	al_snprintf
 	movq	%rsp, %rdi
-	call	astr
+	call	al_astr
 	addq	$32, %rsp
 	movq	%rax, %rdi
 	jmp	sp_str
@@ -6615,12 +6633,16 @@ h_q_coupling:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, q_cpl(%rip)
 	xorl	%edi, %edi
 	jmp	sp_int
 
 h_q_coupling_get:
+	/* parity wrapper: body does an even number of 8-byte pushes/subs, so SysV alignment only holds if it is entered with %rsp 16-aligned */
+	call	h_q_coupling_get_body
+	ret
+h_q_coupling_get_body:
 	movl	$0, %edi
 	call	sp_need
 	movq	q_cpl(%rip), %rdi
@@ -6635,9 +6657,9 @@ h_q_coupling_get:
 	leaq	qs_cplfmt(%rip), %rdx
 	movq	q_cpl(%rip), %rcx
 	xorl	%eax, %eax
-	call	snprintf@PLT
+	call	al_snprintf
 	movq	%rsp, %rdi
-	call	astr
+	call	al_astr
 	addq	$128, %rsp
 	movq	%rax, %rdi
 	jmp	sp_str
@@ -6981,9 +7003,9 @@ h_py_json_dumps:
 	leaq	sp_tnfmt(%rip), %rdx
 	movq	%rax, %rcx
 	xorl	%eax, %eax
-	call	snprintf@PLT
+	call	al_snprintf
 	movq	%rsp, %rdi
-	call	astr
+	call	al_astr
 	addq	$64, %rsp
 	movq	%rax, %rdi
 	jmp	sp_str
@@ -7003,9 +7025,9 @@ h_py_isqrt:
 	leaq	sp_tnfmt(%rip), %rdx
 	movq	%rax, %rcx
 	xorl	%eax, %eax
-	call	snprintf@PLT
+	call	al_snprintf
 	movq	%rsp, %rdi
-	call	astr
+	call	al_astr
 	addq	$64, %rsp
 	movq	%rax, %rdi
 	jmp	sp_str
@@ -7911,7 +7933,7 @@ g2_some_str:
 	subq	$24, %rsp
 	movq	%rdi, 8(%rsp)
 	movl	$40, %edi
-	call	aalloc
+	call	al_aalloc
 	movq	%rax, 16(%rsp)
 	movl	$2, (%rax)
 	movq	$0, 8(%rax)
@@ -7935,7 +7957,7 @@ g2_some_int:
 	subq	$24, %rsp
 	movq	%rdi, 8(%rsp)
 	movl	$40, %edi
-	call	aalloc
+	call	al_aalloc
 	movq	%rax, 16(%rsp)
 	movl	$1, (%rax)
 	movq	8(%rsp), %rcx
@@ -7971,12 +7993,12 @@ h_graft_set:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 16(%rsp)
 	movl	$1, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 24(%rsp)
 	movq	$0, 32(%rsp)
 .g2g_ss:
@@ -8025,7 +8047,7 @@ h_graft_set:
 	addq	$56, %rsp
 	leaq	sp_full(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 	.globl	h_graft_get
 h_graft_get:
 	movl	$1, %edi
@@ -8034,7 +8056,7 @@ h_graft_get:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 16(%rsp)
 	movq	$0, 24(%rsp)
 .g2g_gs:
@@ -8074,12 +8096,12 @@ h_merge_mind:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 16(%rsp)
 	movl	$1, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 24(%rsp)
 	movq	$0, 32(%rsp)
 .g2m_ss:
@@ -8128,7 +8150,7 @@ h_merge_mind:
 	addq	$56, %rsp
 	leaq	sp_full(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 	.globl	h_merge_minds_get
 h_merge_minds_get:
 	movl	$1, %edi
@@ -8137,7 +8159,7 @@ h_merge_minds_get:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 16(%rsp)
 	movq	$0, 24(%rsp)
 .g2m_gs:
@@ -8177,7 +8199,7 @@ h_merge_minds_has:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 16(%rsp)
 	movq	$0, 24(%rsp)
 .g2m_hs:
@@ -8211,12 +8233,12 @@ h_shape_cast:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 16(%rsp)
 	movl	$1, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 24(%rsp)
 	movq	$0, 32(%rsp)
 .g2sh_ss:
@@ -8265,7 +8287,7 @@ h_shape_cast:
 	addq	$56, %rsp
 	leaq	sp_full(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 	.globl	h_shape_of
 h_shape_of:
 	movl	$1, %edi
@@ -8274,7 +8296,7 @@ h_shape_of:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 16(%rsp)
 	movq	$0, 24(%rsp)
 .g2sh_gs:
@@ -8314,12 +8336,12 @@ h_schema_put:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 16(%rsp)
 	movl	$1, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 24(%rsp)
 	movq	$0, 32(%rsp)
 .g2sc_ss:
@@ -8368,7 +8390,7 @@ h_schema_put:
 	addq	$56, %rsp
 	leaq	sp_full(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 	.globl	h_schema_get
 h_schema_get:
 	movl	$1, %edi
@@ -8377,7 +8399,7 @@ h_schema_get:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 16(%rsp)
 	movq	$0, 24(%rsp)
 .g2sc_gs:
@@ -8417,7 +8439,7 @@ h_schema_has:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 16(%rsp)
 	movq	$0, 24(%rsp)
 .g2sc_hs:
@@ -8451,12 +8473,12 @@ h_locality_set:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 16(%rsp)
 	movl	$1, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 24(%rsp)
 	movq	$0, 32(%rsp)
 .g2lo_ss:
@@ -8505,7 +8527,7 @@ h_locality_set:
 	addq	$56, %rsp
 	leaq	sp_full(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 	.globl	h_locality_get
 h_locality_get:
 	movl	$1, %edi
@@ -8514,7 +8536,7 @@ h_locality_get:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 16(%rsp)
 	movq	$0, 24(%rsp)
 .g2lo_gs:
@@ -8554,12 +8576,12 @@ h_future_promise:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 16(%rsp)
 	movl	$1, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 24(%rsp)
 	movq	$0, 32(%rsp)
 .g2fu_ss:
@@ -8608,7 +8630,7 @@ h_future_promise:
 	addq	$56, %rsp
 	leaq	sp_full(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 	.globl	h_future_claim
 h_future_claim:
 	movl	$1, %edi
@@ -8617,7 +8639,7 @@ h_future_claim:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 16(%rsp)
 	movq	$0, 24(%rsp)
 .g2fu_gs:
@@ -8676,7 +8698,7 @@ h_future_has:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 16(%rsp)
 	movq	$0, 24(%rsp)
 .g2fu_hs:
@@ -8710,7 +8732,7 @@ h_metabolic_set:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, g2_metab(%rip)
 	movl	$1, %edi
 	addq	$24, %rsp
@@ -8733,7 +8755,7 @@ h_devil_advocate:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, g2_devil(%rip)
 	movl	$1, g2_devilon(%rip)
 	movl	$1, %edi
@@ -8757,7 +8779,7 @@ h_forget_after:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 16(%rsp)
 	movl	$1, %edi
 	call	sp_argi
@@ -8810,7 +8832,7 @@ h_forget_after:
 	addq	$56, %rsp
 	leaq	sp_full(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 
 	.globl	h_forget_has
 h_forget_has:
@@ -8820,7 +8842,7 @@ h_forget_has:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 16(%rsp)
 	movq	$0, 24(%rsp)
 .g2fh_s:
@@ -8901,7 +8923,7 @@ h_resonate_set:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 16(%rsp)
 	movl	$1, %edi
 	leaq	32(%rsp), %rdx
@@ -8957,7 +8979,7 @@ h_resonate_set:
 	addq	$72, %rsp
 	leaq	sp_full(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 
 	.globl	h_resonate_get
 h_resonate_get:
@@ -8967,7 +8989,7 @@ h_resonate_get:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 16(%rsp)
 	movq	$0, 24(%rsp)
 .g2rg_s:
@@ -9007,12 +9029,12 @@ h_resonate_couple:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 16(%rsp)
 	movl	$1, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 24(%rsp)
 	/* find a */
 	movq	$0, 32(%rsp)
@@ -9096,7 +9118,7 @@ h_resonate_couple:
 	addq	$72, %rsp
 	leaq	sp_needstr(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 	.globl	h_interfere_push
 h_interfere_push:
 	movl	$2, %edi
@@ -9105,7 +9127,7 @@ h_interfere_push:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 16(%rsp)
 	movl	$1, %edi
 	leaq	32(%rsp), %rdx
@@ -9133,7 +9155,7 @@ h_interfere_push:
 	addq	$72, %rsp
 	leaq	sp_full(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 
 	.globl	h_interfere_len
 h_interfere_len:
@@ -9280,7 +9302,7 @@ h_attention_fast:
 	addq	$56, %rsp
 	leaq	sp_needint(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 .g2af_i:
 	movl	16(%rsp), %eax
 	movl	%eax, g2_att(%rip)
@@ -9302,7 +9324,7 @@ h_parasite_set:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 16(%rsp)
 	movl	$1, %edi
 	leaq	32(%rsp), %rdx
@@ -9358,7 +9380,7 @@ h_parasite_set:
 	addq	$72, %rsp
 	leaq	sp_full(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 
 	.globl	h_parasite_trip
 h_parasite_trip:
@@ -9368,7 +9390,7 @@ h_parasite_trip:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 16(%rsp)
 	movl	$1, %edi
 	leaq	32(%rsp), %rdx
@@ -9420,7 +9442,7 @@ h_hallucinate_branch:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 16(%rsp)
 	movq	g2_hallx(%rip), %r8
 	cmpq	$31, %r8
@@ -9440,7 +9462,7 @@ h_hallucinate_branch:
 	addq	$40, %rsp
 	leaq	sp_full(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 
 	.globl	h_hallucinate_ok
 h_hallucinate_ok:
@@ -9450,7 +9472,7 @@ h_hallucinate_ok:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 16(%rsp)
 	movq	$0, 24(%rsp)
 .g2ho_s:
@@ -9490,7 +9512,7 @@ h_hallucinate_verify:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 16(%rsp)
 	movl	$1, %edi
 	leaq	32(%rsp), %rdx
@@ -9503,7 +9525,7 @@ h_hallucinate_verify:
 	addq	$72, %rsp
 	leaq	sp_needint(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 .g2hv_ok:
 	movl	40(%rsp), %eax
 	movl	%eax, 24(%rsp)
@@ -9543,7 +9565,7 @@ h_calcify_hit:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 16(%rsp)
 	movq	$0, 24(%rsp)
 .g2ch_s:
@@ -9590,7 +9612,7 @@ h_calcify_hit:
 	addq	$40, %rsp
 	leaq	sp_full(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 
 	.globl	h_calcify_count
 h_calcify_count:
@@ -9600,7 +9622,7 @@ h_calcify_count:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 16(%rsp)
 	movq	$0, 24(%rsp)
 .g2cc_s:
@@ -9640,7 +9662,7 @@ h_calcify_ready:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 16(%rsp)
 	movl	$1, %edi
 	call	sp_argi
@@ -9688,7 +9710,7 @@ h_lens_push:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	g2_lensx(%rip), %r8
 	cmpq	$31, %r8
 	jg	.g2lp_f
@@ -9703,7 +9725,7 @@ h_lens_push:
 	addq	$24, %rsp
 	leaq	sp_full(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 
 	.globl	h_lens_current
 h_lens_current:
@@ -9739,7 +9761,7 @@ h_regret_push:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	g2_regx(%rip), %r8
 	cmpq	$31, %r8
 	jg	.g2rp_f
@@ -9754,7 +9776,7 @@ h_regret_push:
 	addq	$24, %rsp
 	leaq	sp_full(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 
 	.globl	h_regret_len
 h_regret_len:
@@ -9783,17 +9805,17 @@ h_paradox_set:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 8(%rsp)
 	movl	$1, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 16(%rsp)
 	movl	$2, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 24(%rsp)
 	/* reuse count g2_pdx */
 	movq	g2_pdx(%rip), %r8
@@ -9817,7 +9839,7 @@ h_paradox_set:
 	addq	$56, %rsp
 	leaq	sp_full(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 
 	.globl	h_paradox_has
 h_paradox_has:
@@ -9827,7 +9849,7 @@ h_paradox_has:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 16(%rsp)
 	movq	$0, 24(%rsp)
 .g2ph_s:
@@ -9862,7 +9884,7 @@ h_paradox_collapse:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 16(%rsp)
 	movl	$1, %edi
 	call	sp_argi
@@ -9909,7 +9931,7 @@ h_reflex_arm:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, g2_reflex(%rip)
 	movl	$1, g2_reflexon(%rip)
 	movl	$1, %edi
@@ -9943,7 +9965,7 @@ h_scar_share:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 16(%rsp)
 	movl	$1, %edi
 	call	sp_args
@@ -9964,7 +9986,7 @@ h_scar_share:
 	addq	$40, %rsp
 	leaq	sp_full(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 
 	.globl	h_scar_has
 h_scar_has:
@@ -9974,7 +9996,7 @@ h_scar_has:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 16(%rsp)
 	/* check scar_kv first */
 	movq	$0, 24(%rsp)
@@ -10024,7 +10046,7 @@ h_dream_wall:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 16(%rsp)
 	movl	$1, %edi
 	leaq	32(%rsp), %rdx
@@ -10037,7 +10059,7 @@ h_dream_wall:
 	addq	$72, %rsp
 	leaq	sp_needint(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 .g2dw_ok:
 	movl	40(%rsp), %eax
 	movl	%eax, 24(%rsp)
@@ -10088,7 +10110,7 @@ h_dream_wall:
 	addq	$72, %rsp
 	leaq	sp_full(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 
 	.globl	h_dream_ok
 h_dream_ok:
@@ -10098,7 +10120,7 @@ h_dream_ok:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 16(%rsp)
 	movq	$0, 24(%rsp)
 .g2do_s:
@@ -10142,7 +10164,7 @@ h_dissent_push:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	g2_disx(%rip), %r8
 	cmpq	$31, %r8
 	jg	.g2dp_f
@@ -10157,7 +10179,7 @@ h_dissent_push:
 	addq	$24, %rsp
 	leaq	sp_full(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 
 	.globl	h_dissent_len
 h_dissent_len:
@@ -10187,7 +10209,7 @@ h_interrupt_push:
 	movl	$1, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 24(%rsp)
 	movq	g2_intx(%rip), %r8
 	cmpq	$31, %r8
@@ -10208,7 +10230,7 @@ h_interrupt_push:
 	addq	$40, %rsp
 	leaq	sp_full(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 
 	.globl	h_interrupt_len
 h_interrupt_len:
@@ -10286,7 +10308,7 @@ h_proptest_seed:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 16(%rsp)
 	movl	$1, %edi
 	call	sp_argi
@@ -10339,7 +10361,7 @@ h_proptest_seed:
 	addq	$40, %rsp
 	leaq	sp_full(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 
 	.globl	h_proptest_count
 h_proptest_count:
@@ -10349,7 +10371,7 @@ h_proptest_count:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 16(%rsp)
 	movq	$0, 24(%rsp)
 .g2prc_s:
@@ -10388,7 +10410,7 @@ h_stream_push:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 16(%rsp)
 	movl	$1, %edi
 	call	sp_argi
@@ -10413,7 +10435,7 @@ h_stream_push:
 	addq	$40, %rsp
 	leaq	sp_full(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 
 	.globl	h_stream_len
 h_stream_len:
@@ -10423,7 +10445,7 @@ h_stream_len:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 16(%rsp)
 	xorl	%eax, %eax
 	movq	%rax, 24(%rsp)
@@ -10457,7 +10479,7 @@ h_stream_take:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 16(%rsp)
 	movq	$0, 24(%rsp)
 .g2stt_s:
@@ -10517,7 +10539,7 @@ h_latent_put:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 16(%rsp)
 	movl	$1, %edi
 	call	sp_argi
@@ -10570,7 +10592,7 @@ h_latent_put:
 	addq	$40, %rsp
 	leaq	sp_full(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 
 	.globl	h_latent_has
 h_latent_has:
@@ -10580,7 +10602,7 @@ h_latent_has:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 16(%rsp)
 	movq	$0, 24(%rsp)
 .g2lh_s:
@@ -10615,7 +10637,7 @@ h_latent_get:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	call	astr
+	call	al_astr
 	movq	%rax, 16(%rsp)
 	movq	$0, 24(%rsp)
 .g2lg_s:

@@ -1,0 +1,6 @@
+// expect-err: (in fn e3.inner)
+m/e3
+.f/inner() > I { ^str_int() }
+f/main()>U/io{
+  print(str_int(inner()))
+}
