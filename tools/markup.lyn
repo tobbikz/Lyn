@@ -1,0 +1,74 @@
+m/markup
+
+/// What html_eval and css_eval answer with: the tags and text of a page, or the selectors
+/// of a style sheet, as JSON.   markup.lyn html | css
+
+f/letters(s:S,from:I)>I{
+  i:=from
+  @i<str_len(s){
+    ?str_contains(" \t\n/>",str_slice(s,i,i+1))==true{^i}
+    i=i+1
+  }
+  ^i
+}
+f/find(s:S,sub:S,from:I)>I{
+  k:=str_find(str_slice(s,from,str_len(s)),sub)
+  ?k<0{^k}
+  ^from+k
+}
+f/plain(s:S)>S{
+  t:=str_replace(str_replace(str_replace(s,"&lt;","<"),"&gt;",">"),"&quot;","\"")
+  ^str_replace(str_replace(str_replace(t,"&#39;","'"),"&nbsp;"," "),"&amp;","&")
+}
+f/html(s:S)>S{
+  tags:=[]
+  text:=""
+  i:=0
+  k:=0
+  e:=0
+  n:=str_len(s)
+  name:=""
+  @i<n{
+    k=find(s,"<",i)
+    ?k<0{k=n}
+    text=str_concat(text,str_trim(plain(str_slice(s,i,k))))
+    i=n
+    ?k<n{
+      ?str_slice(s,k,k+4)=="<!--"{e=find(s,"-->",k)+2}:{e=find(s,">",k)}
+      ?e<k{e=n}
+      name=str_lower(str_slice(s,k+1,letters(s,k+1)))
+      ?name!=""{?str_slice(name,0,1)!="!"{?str_slice(name,0,1)!="?"{
+        tags=push(tags,name)
+        /// script and style hold no tags of ours
+        ?name=="script"{e=find(s,"</script",e)-1}
+        ?name=="style"{e=find(s,"</style",e)-1}
+        ?e<k{e=n}
+      }}}
+      i=e+1
+    }
+  }
+  ^json_stringify(map_set(map_set(map_new(),"tags",tags),"text",text))
+}
+f/css(s:S)>S{
+  out:=[]
+  parts:=str_split(s,"{")
+  i:=0
+  p:=""
+  @i+1<len(parts){
+    p=get(parts,i)
+    ?str_find(p,"}")>=0{
+      bits:=str_split(p,"}")
+      p=get(bits,len(bits)-1)
+    }
+    p=str_trim(p)
+    ?p!=""{out=push(out,p)}
+    i=i+1
+  }
+  ^json_stringify(out)
+}
+f/main()>U/io,fs{
+  a:=args()
+  ?len(a)<1{exit(2)}
+  ?get(a,0)=="html"{print(html(read_file("/tmp/lyn_html_kit.html")))}
+  ?get(a,0)=="css"{print(css(read_file("/tmp/lyn_css_kit.css")))}
+}

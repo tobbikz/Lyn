@@ -1,0 +1,16 @@
+// expect: 111101111011110222222203304444
+// expect: 0
+m/lex
+f/main()>U/io{
+  s:="from with user 'it''s' 12 -- x"
+  n:=str_len(s)
+  a:=ffi_mem(n+1)
+  b:=ffi_mem(n+1)
+  r:=ffi_call(ffi_sym(0,"memcpy"),[a,s,n])
+  r=mem_lex(a,n,b," from with user ")
+  out:=""
+  i:=0
+  @i<n{out=str_concat(out,str_int(ffi_get(b,i,1))) i=i+1}
+  print(out)
+  print(ffi_get(b,n,1))
+}

@@ -1,4 +1,4 @@
-/* json.S — json_stringify for evaluator values. Any size, strings escaped. */
+/* json.S — json_stringify and json_parse for evaluator values, and map_or. */
 	.section	.note.GNU-stack,"",@progbits
 	.text
 
@@ -243,3 +243,460 @@ j_null:	.string	"null"
 j_ctl:	.string	"\\u%04x"
 j_nl:	.string	"\\n"
 j_tab:	.string	"\\t"
+	.text
+
+/* ---- reading -----------------------------------------------------------------
+ * surf_json: rdi=text → rax=Val*. Objects are records named Json (m.field, map_get,
+ * map_or), arrays lists, null None. Text that is not JSON gives an empty value. */
+	.globl	surf_json
+	.type	surf_json, @function
+surf_json:
+	pushq	%rbx
+	pushq	%r12
+	subq	$8, %rsp
+	movq	%rdi, %rbx
+	movl	$40, %edi
+	call	al_aalloc
+	movq	%rax, %r12
+	movq	%rax, %rdi
+	call	jr_val
+	testl	%eax, %eax
+	jne	1f
+	movl	$0, (%r12)
+	movq	$0, 8(%r12)
+	movq	$0, 16(%r12)
+	movq	$0, 24(%r12)
+	movl	$0, 32(%r12)
+1:	movq	%r12, %rax
+	addq	$8, %rsp
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	surf_json, .-surf_json
+
+/* rbx=cursor: skip blanks, al = the character there */
+	.type	jr_ws, @function
+jr_ws:
+1:	movzbl	(%rbx), %eax
+	cmpb	$32, %al
+	je	2f
+	cmpb	$10, %al
+	je	2f
+	cmpb	$13, %al
+	je	2f
+	cmpb	$9, %al
+	jne	3f
+2:	incq	%rbx
+	jmp	1b
+3:	ret
+	.size	jr_ws, .-jr_ws
+
+/* rdi=Val* to fill; rbx=cursor, moved past the value → eax 1, or 0 when it is not JSON */
+	.type	jr_val, @function
+jr_val:
+	pushq	%rbp
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	pushq	%r15
+	movq	%rdi, %r12
+	movq	$0, (%rdi)
+	movq	$0, 8(%rdi)
+	movq	$0, 16(%rdi)
+	movq	$0, 24(%rdi)
+	movq	$0, 32(%rdi)
+	call	jr_ws
+	cmpb	$'"', %al
+	je	.Ljr_str
+	cmpb	$'{', %al
+	je	.Ljr_obj
+	cmpb	$'[', %al
+	je	.Ljr_arr
+	cmpb	$'-', %al
+	je	.Ljr_num
+	cmpb	$'t', %al
+	je	.Ljr_true
+	cmpb	$'f', %al
+	je	.Ljr_false
+	cmpb	$'n', %al
+	je	.Ljr_null
+	subb	$'0', %al
+	cmpb	$9, %al
+	ja	.Ljr_no
+.Ljr_num:
+	movq	%rbx, %rdi
+	leaq	jr_numset(%rip), %rsi
+	call	strspn@PLT
+	movq	%rax, %rbp
+	movq	%rbx, %rdi
+	leaq	jr_intset(%rip), %rsi
+	call	strspn@PLT
+	subq	$16, %rsp
+	movq	%rbx, %rdi
+	movq	%rsp, %rsi
+	cmpq	%rax, %rbp
+	jne	1f
+	movl	$10, %edx
+	call	strtoll@PLT
+	movl	$1, (%r12)
+	movq	%rax, 8(%r12)
+	jmp	2f
+1:	call	strtod@PLT
+	movl	$5, (%r12)
+	movsd	%xmm0, 8(%r12)
+2:	movq	(%rsp), %rax
+	addq	$16, %rsp
+	cmpq	%rbx, %rax
+	je	.Ljr_no
+	movq	%rax, %rbx
+	jmp	.Ljr_yes
+.Ljr_str:
+	call	jr_text
+	testq	%rax, %rax
+	je	.Ljr_no
+	movl	$2, (%r12)
+	movq	%rax, 16(%r12)
+	jmp	.Ljr_yes
+.Ljr_true:
+	leaq	jr_t(%rip), %rsi
+	movl	$4, %ebp
+	call	jr_word
+	testl	%eax, %eax
+	jne	.Ljr_no
+	movl	$3, (%r12)
+	movq	$1, 8(%r12)
+	jmp	.Ljr_yes
+.Ljr_false:
+	leaq	jr_f(%rip), %rsi
+	movl	$5, %ebp
+	call	jr_word
+	testl	%eax, %eax
+	jne	.Ljr_no
+	movl	$3, (%r12)
+	jmp	.Ljr_yes
+.Ljr_null:
+	leaq	jr_n(%rip), %rsi
+	movl	$4, %ebp
+	call	jr_word
+	testl	%eax, %eax
+	jne	.Ljr_no
+	movl	$8, (%r12)
+	leaq	jr_none(%rip), %rax
+	movq	%rax, 16(%r12)
+	jmp	.Ljr_yes
+.Ljr_arr:
+	movl	$40, %ebp			/* item size */
+	movl	$4, (%r12)
+	jmp	1f
+.Ljr_obj:
+	movl	$48, %ebp
+	movl	$6, (%r12)
+	leaq	jr_rec(%rip), %rax
+	movq	%rax, 16(%r12)
+1:	incq	%rbx
+	xorl	%r13d, %r13d			/* count */
+	movl	$8, %r14d			/* room */
+	leaq	(,%rbp,8), %rdi
+	call	al_aalloc
+	movq	%rax, %r15
+	call	jr_ws
+	cmpb	$']', %al
+	je	.Ljr_shut
+	cmpb	$'}', %al
+	je	.Ljr_shut
+.Ljr_item:
+	cmpq	%r14, %r13
+	jb	2f
+	movq	%r14, %rdi
+	addq	%r14, %r14
+	imulq	%rbp, %rdi
+	addq	%rdi, %rdi
+	call	al_aalloc
+	movq	%rax, %rdi
+	movq	%r15, %rsi
+	movq	%rax, %r15
+	movq	%r13, %rdx
+	imulq	%rbp, %rdx
+	call	memcpy@PLT
+2:	cmpl	$48, %ebp
+	jne	3f
+	call	jr_ws
+	cmpb	$'"', %al
+	jne	.Ljr_no
+	call	jr_text
+	testq	%rax, %rax
+	je	.Ljr_no
+	movq	%r13, %rdx
+	imulq	%rbp, %rdx
+	movq	%rax, (%r15,%rdx)
+	call	jr_ws
+	cmpb	$':', %al
+	jne	.Ljr_no
+	incq	%rbx
+3:	movq	%r13, %rdi
+	imulq	%rbp, %rdi
+	leaq	-40(%rdi,%rbp), %rdi
+	addq	%r15, %rdi
+	call	jr_val
+	testl	%eax, %eax
+	je	.Ljr_no
+	incq	%r13
+	call	jr_ws
+	cmpb	$',', %al
+	jne	.Ljr_shut
+	incq	%rbx
+	jmp	.Ljr_item
+.Ljr_shut:
+	movl	$']', %ecx
+	movl	$'}', %edx
+	cmpl	$48, %ebp
+	cmove	%edx, %ecx
+	cmpb	%cl, %al
+	jne	.Ljr_no
+	incq	%rbx
+	movq	%r15, 24(%r12)
+	movl	%r13d, 32(%r12)
+.Ljr_yes:
+	movl	$1, %eax
+	jmp	9f
+.Ljr_no:
+	xorl	%eax, %eax
+9:	popq	%r15
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbp
+	ret
+	.size	jr_val, .-jr_val
+
+/* rsi=word ebp=length: eax 0 when it is here; the cursor moves past it */
+	.type	jr_word, @function
+jr_word:
+	subq	$8, %rsp
+	movq	%rbx, %rdi
+	movl	%ebp, %edx
+	call	strncmp@PLT
+	testl	%eax, %eax
+	jne	1f
+	addq	%rbp, %rbx
+1:	addq	$8, %rsp
+	ret
+	.size	jr_word, .-jr_word
+
+/* rbx at the opening quote → rax=decoded text, or 0. Escapes decoded, \u to UTF-8 */
+	.type	jr_text, @function
+jr_text:
+	pushq	%r12
+	pushq	%r13
+	subq	$8, %rsp
+	incq	%rbx
+	movq	%rbx, %rax
+1:	movzbl	(%rax), %ecx
+	testb	%cl, %cl
+	je	.Ljt_no
+	cmpb	$'"', %cl
+	je	3f
+	cmpb	$'\\', %cl
+	jne	2f
+	incq	%rax
+	cmpb	$0, (%rax)
+	je	.Ljt_no
+2:	incq	%rax
+	jmp	1b
+3:	subq	%rbx, %rax
+	leaq	8(%rax), %rdi
+	call	al_aalloc
+	movq	%rax, %r12
+	movq	%rax, %r13
+4:	movzbl	(%rbx), %eax
+	incq	%rbx
+	cmpb	$'"', %al
+	je	8f
+	cmpb	$'\\', %al
+	jne	7f
+	movzbl	(%rbx), %eax
+	incq	%rbx
+	cmpb	$'u', %al
+	je	5f
+	movl	$10, %ecx
+	cmpb	$'n', %al
+	cmove	%ecx, %eax
+	movl	$9, %ecx
+	cmpb	$'t', %al
+	cmove	%ecx, %eax
+	movl	$13, %ecx
+	cmpb	$'r', %al
+	cmove	%ecx, %eax
+	movl	$8, %ecx
+	cmpb	$'b', %al
+	cmove	%ecx, %eax
+	movl	$12, %ecx
+	cmpb	$'f', %al
+	cmove	%ecx, %eax
+	jmp	7f
+5:	call	jr_hex4
+	testl	%eax, %eax
+	jle	4b				/* not hex, or NUL: nothing to add */
+	movl	%eax, %edx
+	andl	$0xfc00, %edx
+	cmpl	$0xd800, %edx
+	jne	6f
+	cmpb	$'\\', (%rbx)
+	jne	6f
+	cmpb	$'u', 1(%rbx)
+	jne	6f
+	addq	$2, %rbx
+	movl	%eax, %r8d
+	call	jr_hex4
+	andl	$0x3ff, %eax
+	andl	$0x3ff, %r8d
+	shll	$10, %r8d
+	leal	0x10000(%rax,%r8), %eax
+6:	cmpl	$0x80, %eax
+	jb	7f
+	movl	%eax, %ecx
+	cmpl	$0x800, %eax
+	jb	62f
+	cmpl	$0x10000, %eax
+	jb	61f
+	shrl	$18, %ecx
+	orl	$0xf0, %ecx
+	movb	%cl, (%r13)
+	incq	%r13
+	movl	%eax, %ecx
+	shrl	$12, %ecx
+	call	69f
+	jmp	63f
+61:	shrl	$12, %ecx
+	orl	$0xe0, %ecx
+	movb	%cl, (%r13)
+	incq	%r13
+63:	movl	%eax, %ecx
+	shrl	$6, %ecx
+	call	69f
+	jmp	64f
+62:	shrl	$6, %ecx
+	orl	$0xc0, %ecx
+	movb	%cl, (%r13)
+	incq	%r13
+64:	movl	%eax, %ecx
+	call	69f
+	jmp	4b
+69:	andl	$0x3f, %ecx
+	orl	$0x80, %ecx
+	movb	%cl, (%r13)
+	incq	%r13
+	ret
+7:	movb	%al, (%r13)
+	incq	%r13
+	jmp	4b
+8:	movb	$0, (%r13)
+	movq	%r12, %rax
+	jmp	9f
+.Ljt_no:
+	xorl	%eax, %eax
+9:	addq	$8, %rsp
+	popq	%r13
+	popq	%r12
+	ret
+	.size	jr_text, .-jr_text
+
+/* four hex digits at the cursor → eax, or -1 without moving. Uses ecx edx */
+	.type	jr_hex4, @function
+jr_hex4:
+	xorl	%eax, %eax
+	xorl	%edx, %edx
+1:	movzbl	(%rbx,%rdx), %ecx
+	subl	$'0', %ecx
+	cmpl	$9, %ecx
+	jbe	2f
+	orl	$0x20, %ecx			/* letters: 'a' - '0' = 49 */
+	subl	$49, %ecx
+	cmpl	$5, %ecx
+	ja	3f
+	addl	$10, %ecx
+2:	shll	$4, %eax
+	orl	%ecx, %eax
+	incl	%edx
+	cmpl	$4, %edx
+	jb	1b
+	addq	$4, %rbx
+	ret
+3:	movl	$-1, %eax
+	ret
+	.size	jr_hex4, .-jr_hex4
+
+/* map_or(m, key, other): the value under key, or other. For maps, records and JSON */
+	.globl	h_map_or
+h_map_or:
+	subq	$88, %rsp
+	movl	$3, %edi
+	call	sp_need
+	xorl	%edi, %edi
+	movq	%rsp, %rdx
+	call	sp_eval
+	movl	$1, %edi
+	leaq	40(%rsp), %rdx
+	call	sp_eval
+	cmpl	$2, 40(%rsp)
+	jne	.Lmo_other
+	movl	32(%rsp), %ebx
+	movl	(%rsp), %eax
+	cmpl	$12, %eax
+	je	.Lmo_map
+	cmpl	$6, %eax
+	jne	.Lmo_other
+	movq	24(%rsp), %r14
+1:	decl	%ebx
+	js	.Lmo_other
+	movslq	%ebx, %rax
+	imulq	$48, %rax, %rax
+	leaq	(%r14,%rax), %rsi
+	movq	(%rsi), %rdi
+	leaq	8(%rsi), %rax
+	movq	%rax, 80(%rsp)
+	movq	56(%rsp), %rsi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	jne	1b
+	jmp	.Lmo_hit
+.Lmo_map:
+	movq	16(%rsp), %r14
+1:	decl	%ebx
+	js	.Lmo_other
+	movslq	%ebx, %rax
+	movq	(%r14,%rax,8), %rdi
+	imulq	$40, %rax, %rax
+	addq	24(%rsp), %rax
+	movq	%rax, 80(%rsp)
+	movq	56(%rsp), %rsi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	jne	1b
+.Lmo_hit:
+	movq	80(%rsp), %rsi
+	movdqu	(%rsi), %xmm0
+	movdqu	16(%rsi), %xmm1
+	movq	32(%rsi), %rax
+	movups	%xmm0, (%r15)
+	movups	%xmm1, 16(%r15)
+	movq	%rax, 32(%r15)
+	addq	$88, %rsp
+	ret
+.Lmo_other:
+	movl	$2, %edi
+	movq	%r15, %rdx
+	call	sp_eval
+	addq	$88, %rsp
+	ret
+
+	.section	.rodata
+jr_numset: .string "+-0123456789.eE"
+jr_intset: .string "-0123456789"
+jr_t:	.string	"true"
+jr_f:	.string	"false"
+jr_n:	.string	"null"
+jr_none: .string "None"
+jr_rec:	.string	"Json"
+	.globl	n_map_or
+n_map_or: .string "map_or"

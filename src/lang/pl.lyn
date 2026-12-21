@@ -42,16 +42,8 @@ m/pl
   css_write(path, doc)
 }
 
-.f/browser(html: S, js: S) > S / io {
-  browser_eval(html, js)
-}
-
-.f/browser_stub(url: S) > S {
-  taint(str_concat("browser:", url))
-}
-
 .f/kits_note() > S {
-  ^ "sql sh pg html browser"
+  ^ "sql sh pg html"
 }
 
 .f/fleet_ok() > B {

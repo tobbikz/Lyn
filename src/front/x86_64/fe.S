@@ -308,7 +308,7 @@ aot_need:
 	.section	.rodata.str1.8
 	.align 8
 .LC6:
-	.string	"lyn 1.10.0-wave5-kits\n  lyn <file>  (auto-AOT; gap→eval) | --eval <file> | --native <file> | --hot-patch base patch | --check | --fmt | harness | --compile | --vm | --aot in -o bin | --emit-asm in -o out.S | --version\n"
+	.string	"lyn 1.10.0-wave5-kits\n  lyn <file>  (auto-AOT; gap→eval) | --eval <file> | --native <file> | --hot-patch base patch | --check | --fmt | harness | --compile | --vm | --aot in -o bin | --emit-asm in -o out.S | --version\n  lyn help  (commands: cat ls cp find ...)\n"
 .LChot_patch:
 	.string	"--hot-patch"
 	.text
@@ -776,10 +776,11 @@ find_fn0:
 .LFE43:
 	.size	find_fn0, .-find_fn0
 
-/* find_fn(name): an unqualified name resolves first to a function of the CALLER'S module
- * (checker: chk_mod; evaluator: run_mod_arr[eval_depth], set by eval_fn), then to the first
- * match anywhere (imports) as before. Fixes a module-local function losing to an imported
- * function of the same name (#549, #534). */
+/* find_fn(name): an unqualified name is first a function of the CALLER'S module (checker:
+ * chk_mod; evaluator: run_mod_arr[eval_depth], set by eval_fn), then one of the language, then
+ * the first match in any import. A `get` in one module never hides the language's `get` in
+ * another. Answers are remembered per call site: a name in the tree keeps its address.
+ * (#549, #534) */
 	.text
 	.p2align 4
 	.globl	find_fn
@@ -791,25 +792,73 @@ find_fn:
 	pushq	%r14
 	pushq	%r15
 	movq	%rdi, %rbx
+	movq	chk_mod(%rip), %r12
+	testq	%r12, %r12
+	jne	1f
+	movslq	eval_depth(%rip), %rax
+	cmpq	$4095, %rax
+	ja	1f
+	leaq	run_mod_arr(%rip), %rcx
+	movq	(%rcx,%rax,8), %r12
+1:	movq	%rbx, %rax
+	leaq	(%rax,%r12,2), %rax
+	shrq	$3, %rax
+	andl	$4095, %eax
+	leaq	(%rax,%rax,4), %rax
+	leaq	ff_seen(%rip), %r15
+	leaq	(%r15,%rax,8), %r15		/* name module nfns copy answer */
+	cmpq	(%r15), %rbx
+	jne	2f
+	cmpq	8(%r15), %r12
+	jne	2f
+	movslq	nfns(%rip), %rax
+	cmpq	16(%r15), %rax
+	jne	2f
+	movq	%rbx, %rdi
+	movq	24(%r15), %rsi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	jne	2f
+	movq	32(%r15), %rax
+	jmp	9f
+2:	call	find_fn_slow
+	movq	%rax, %r13
+	movq	24(%r15), %rdi
+	call	free@PLT
+	movq	%rbx, %rdi
+	call	strdup@PLT
+	movq	%rax, 24(%r15)
+	movq	%rbx, (%r15)
+	movq	%r12, 8(%r15)
+	movslq	nfns(%rip), %rax
+	movq	%rax, 16(%r15)
+	movq	%r13, 32(%r15)
+	movq	%r13, %rax
+9:	popq	%r15
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	find_fn, .-find_fn
+
+/* rbx=name r12=module or 0 → rax. Keeps rbx r12 r15 */
+	.type	find_fn_slow, @function
+find_fn_slow:
+	pushq	%r13
+	pushq	%r14
+	subq	$8, %rsp
+	movq	%rbx, %rdi
 	movl	$46, %esi
 	call	strchr@PLT
 	testq	%rax, %rax
 	jne	.Lff_orig
-	movq	chk_mod(%rip), %r12
-	testq	%r12, %r12
-	jne	.Lff_have
-	movslq	eval_depth(%rip), %rax
-	cmpq	$4095, %rax
-	ja	.Lff_orig
-	leaq	run_mod_arr(%rip), %rcx
-	movq	(%rcx,%rax,8), %r12
 	testq	%r12, %r12
 	je	.Lff_orig
-.Lff_have:
 	xorl	%r13d, %r13d
 .Lff_l:
 	cmpl	nfns(%rip), %r13d
-	jge	.Lff_orig
+	jge	.Lff_core
 	leaq	(%r13,%r13,2), %r14
 	salq	$5, %r14
 	addq	fns(%rip), %r14
@@ -828,17 +877,77 @@ find_fn:
 .Lff_n:
 	addl	$1, %r13d
 	jmp	.Lff_l
+.Lff_core:
+	leaq	ff_core(%rip), %r14
+3:	cmpb	$0, (%r14)
+	je	4f
+	movq	%r14, %rdi
+	movq	%rbx, %rsi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	je	.Lff_none
+	movq	%r14, %rdi
+	call	strlen@PLT
+	leaq	1(%r14,%rax), %r14
+	jmp	3b
+4:	leaq	sp_tab(%rip), %r14
+5:	movq	(%r14), %rdi
+	testq	%rdi, %rdi
+	je	.Lff_orig
+	movq	%rbx, %rsi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	je	.Lff_none
+	addq	$16, %r14
+	jmp	5b
+.Lff_none:
+	xorl	%eax, %eax
+	jmp	.Lff_ret
 .Lff_orig:
 	movq	%rbx, %rdi
 	call	find_fn0
 .Lff_ret:
-	popq	%r15
+	addq	$8, %rsp
 	popq	%r14
 	popq	%r13
-	popq	%r12
-	popq	%rbx
 	ret
-	.size	find_fn, .-find_fn
+	.size	find_fn_slow, .-find_fn_slow
+	.section	.rodata
+ff_core:
+	.string	"get"
+	.string	"len"
+	.string	"print"
+	.string	"range"
+	.string	"abs"
+	.string	"clamp"
+	.string	"str_len"
+	.string	"str_int"
+	.string	"str_float"
+	.string	"str_concat"
+	.string	"str_slice"
+	.string	"str_contains"
+	.string	"str_format"
+	.string	"list_filter"
+	.string	"list_map"
+	.string	"list_pop"
+	.string	"list_rev"
+	.string	"list_set"
+	.string	"list_slice"
+	.string	"list_sum"
+	.string	"map_new"
+	.string	"map_get"
+	.string	"map_set"
+	.string	"json_parse"
+	.string	"json_stringify"
+	.string	"env_get"
+	.string	"read_file"
+	.string	"read_file_soft"
+	.string	"write_file"
+	.string	"http_get"
+	.byte	0
+	.text
+	.local	ff_seen
+	.comm	ff_seen, 163840, 16
 	.bss
 	.comm	chk_mod,8,8
 	.comm	chk_fn,8,8
@@ -14906,6 +15015,9 @@ eval_call_core:
 	movq	%fs:40, %r15
 	movq	%r15, 2048(%rsp)
 	movl	%ecx, %r15d
+	movl	ec_user(%rip), %eax		/* known to be a user function (kits.S) */
+	testl	%eax, %eax
+	jne	.Lec_user
 	call	strcmp@PLT
 	testl	%eax, %eax
 	je	.L1607
@@ -15109,6 +15221,12 @@ eval_call_core:
 	call	strcmp@PLT
 	testl	%eax, %eax
 	je	.L1635
+	jmp	.Lec_try
+.Lec_user:
+	movl	$0, ec_user(%rip)
+	cmpl	$2, %eax
+	je	.Lec_find			/* no variable has a dot in its name */
+.Lec_try:
 	movq	%rbx, %rdi
 	movq	%rbp, %rsi
 	movq	%r12, %rdx
@@ -15116,6 +15234,7 @@ eval_call_core:
 	call	surf_try_closure
 	testl	%eax, %eax
 	jne	.L1407
+.Lec_find:
 	movq	%rbp, %rdi
 	call	find_fn
 	movq	%rax, %r13

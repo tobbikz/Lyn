@@ -5,6 +5,7 @@
  *   str_replace(s, old, new) > S    every match        str_trim(s) > S
  *   str_lower(s) / str_upper(s) > S, ASCII
  *   str_split(s, sep) > L[S]        str_join(xs, sep) > S
+ *   push(xs, v) > L                 xs with v at the end
  *   args() > L[S]                   after `lyn FILE`   exit(code) / io
  *   file_exists(p) > B / fs         list_dir(p) > L[S] / fs, sorted
  *   proc_run(argv, stdin) > S / io  no shell; TAINTED "Tn|CODE|STDOUT"
@@ -12,6 +13,74 @@
  * Handlers follow spine.S: r15 = result Val, r13 = arguments, r12d = how many.
  */
 	.section	.note.GNU-stack,"",@progbits
+	.text
+
+/* push(xs, v) > L: the list with v at the end; xs itself does not change. Room is doubled,
+ * and the list remembers at 16 who owns the spare room (room, used): only the longest
+ * list writes there, so n pushes cost n steps and older copies stay as they were. */
+	.globl	h_push
+h_push:
+	pushq	%rbp
+	subq	$96, %rsp
+	movl	$2, %edi
+	call	sp_need
+	xorl	%edi, %edi
+	movq	%rsp, %rdx
+	call	sp_eval
+	movl	$1, %edi
+	leaq	48(%rsp), %rdx
+	call	sp_eval
+	cmpl	$4, (%rsp)
+	jne	9f
+	movslq	32(%rsp), %rbx			/* count */
+	movq	24(%rsp), %r14			/* items */
+	movq	16(%rsp), %rbp			/* owner */
+	testq	%rbp, %rbp
+	je	1f
+	cmpq	8(%rbp), %rbx
+	jne	1f
+	cmpq	(%rbp), %rbx
+	jb	2f
+1:	movl	$16, %edi
+	call	aalloc
+	movq	%rax, %rbp
+	leaq	4(%rbx,%rbx), %rdi
+	movq	%rdi, (%rbp)
+	leaq	(%rdi,%rdi,4), %rdi
+	shlq	$3, %rdi
+	call	aalloc
+	movq	%r14, %rsi
+	movq	%rax, %r14
+	movq	%rax, %rdi
+	leaq	(%rbx,%rbx,4), %rdx
+	shlq	$3, %rdx
+	je	2f
+	call	memcpy@PLT
+2:	leaq	(%rbx,%rbx,4), %rax
+	leaq	(%r14,%rax,8), %rdi
+	movdqu	48(%rsp), %xmm0
+	movdqu	64(%rsp), %xmm1
+	movq	80(%rsp), %rax
+	movups	%xmm0, (%rdi)
+	movups	%xmm1, 16(%rdi)
+	movq	%rax, 32(%rdi)
+	incq	%rbx
+	movq	%rbx, 8(%rbp)
+	movl	$4, (%r15)
+	movq	$0, 8(%r15)
+	movq	%rbp, 16(%r15)
+	movq	%r14, 24(%r15)
+	movl	%ebx, 32(%r15)
+	addq	$96, %rsp
+	popq	%rbp
+	ret
+9:	leaq	pu_need(%rip), %rdi
+	xorl	%eax, %eax
+	call	al_die
+	.section	.rodata
+pu_need: .string "push: the first argument must be a list"
+	.globl	n_push
+n_push:	.string	"push"
 	.text
 
 /* rax=Val array esi=count → list result */
@@ -683,6 +752,54 @@ tx_tab:
 	TX	file_exists, 3, 41
 	TX	list_dir, 5, 41
 	TX	proc_run, 2, 40
+	TX	map_or, 0, 0
+	TX	push, 5, 0
+	TX	px_new, 1, 40
+	TX	px_free, 1, 40
+	TX	px_sync, 1, 40
+	TX	px_save, 1, 40
+	TX	px_copy, 1, 40
+	TX	px_fade, 1, 40
+	TX	px_line, 1, 40
+	TX	px_at, 1, 40
+	TX	px_scale, 1, 40
+	TX	px_load, 1, 41
+	TX	px_image, 1, 40
+	TX	name_id, 1, 40
+	TX	name_of, 2, 40
+	TX	mem_ints, 1, 40
+	TX	mem_count, 1, 40
+	TX	mem_nth, 1, 40
+	TX	mem_words, 1, 40
+	TX	mem_lex, 1, 40
+	TX	px_data, 1, 40
+	TX	px_clip, 1, 40
+	TX	px_box, 1, 40
+	TX	px_ring, 1, 40
+	TX	px_text, 1, 40
+	TX	px_glyph, 1, 40
+	TX	ol_new, 1, 40
+	TX	ol_line, 1, 40
+	TX	ol_quad, 1, 40
+	TX	ol_mask, 1, 40
+	TX	mem_be, 1, 40
+	TX	str_code, 1, 0
+	TX	str_chr, 2, 0
+	TX	ffi_lib, 1, 40
+	TX	ffi_sym, 1, 40
+	TX	ffi_call, 1, 40
+	TX	ffi_callf, 4, 40
+	TX	ffi_int, 1, 40
+	TX	ffi_mem, 1, 40
+	TX	ffi_free, 1, 40
+	TX	ffi_get, 1, 40
+	TX	ffi_put, 1, 40
+	TX	ffi_getf, 4, 40
+	TX	ffi_putf, 1, 40
+	TX	ffi_str, 2, 40
+	TX	to_float, 4, 0
+	TX	to_int, 1, 0
+	TX	str_hex, 1, 0
 	.byte	0
 	.globl	n_str_find, n_str_count, n_str_replace, n_str_trim, n_str_split, n_str_join
 	.globl	n_str_lower, n_str_upper

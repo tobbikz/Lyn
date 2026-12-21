@@ -4085,7 +4085,7 @@ lyn_aot_mem_acl:
 .Lsql_cmd:	.string	"sqlite3 -batch -json :memory: \".read /tmp/lyn_sql_q.sql\" 2>/dev/null"
 .Lsh_bad:	.string	"'\";|&`$\n"
 .Lsh_rejfmt:	.string	"lyn: kit: bad char 0x%02x at offset %ld (shell metacharacters ' \" ; | & ` $ and newline are rejected)\n"
-.Lsh_fmt:	.string	"bash -lc '%s' 2>/dev/null"
+.Lsh_fmt:	.string	"%s 2>/dev/null"
 .Ldec:	.string	"%llu"
 .Lpw_fmt:	.string	"{\"source\":\"%s\",\"agent\":\"%s\",\"reason\":\"%s\",\"parent\":\"%s\",\"step\":%lld}"
 .Lpw_scanf:	.string	"{\"source\":\"%255[^\"]\",\"agent\":\"%255[^\"]\",\"reason\":\"%255[^\"]\",\"parent\":\"%255[^\"]\",\"step\":%lld}"
