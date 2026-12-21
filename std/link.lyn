@@ -4,6 +4,8 @@ m/link
 /// answer, closed. Used by std/gui.lyn on one side and tools/gui_host.lyn on the other.
 
 f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
+/// for functions that return a C int
+f/ci(n:S,a:L)>I/io{^ffi_int(ffi_sym(0,n),a)}
 f/address(dir:S)>I/io{
   path:=str_concat(dir,"/sock")
   ?str_len(path)>107{^0}
@@ -16,30 +18,30 @@ f/address(dir:S)>I/io{
 .f/dial(dir:S)>I/io{
   a:=address(dir)
   ?a==0{^0-1}
-  fd:=c("socket",[1,1,0])
-  r:=c("connect",[fd,a,110])
+  fd:=ci("socket",[1,1,0])
+  r:=ci("connect",[fd,a,110])
   k:=ffi_free(a)
   ?r!=0{
-    k=c("close",[fd])
+    k=ci("close",[fd])
     ^0-1
   }
   ^fd
 }
 /// a listening socket, only for this user; -1 when it cannot be made
 .f/listen(dir:S)>I/io{
-  r:=c("mkdir",[dir,448])
+  r:=ci("mkdir",[dir,448])
   a:=address(dir)
   ?a==0{^0-1}
-  r=c("unlink",[str_concat(dir,"/sock")])
-  fd:=c("socket",[1,1,0])
-  r=c("bind",[fd,a,110])
-  ?r==0{r=c("listen",[fd,8])}
+  r=ci("unlink",[str_concat(dir,"/sock")])
+  fd:=ci("socket",[1,1,0])
+  r=ci("bind",[fd,a,110])
+  ?r==0{r=ci("listen",[fd,8])}
   k:=ffi_free(a)
   ?r!=0{^0-1}
   ^fd
 }
-.f/accept(fd:I)>I/io{^c("accept",[fd,0,0])}
-.f/hang_up(fd:I)>I/io{^c("close",[fd])}
+.f/accept(fd:I)>I/io{^ci("accept",[fd,0,0])}
+.f/hang_up(fd:I)>I/io{^ci("close",[fd])}
 
 /// everything until the other side stops: [memory, bytes], with a spare byte at the end
 .f/all(fd:I)>L[I]/io{
@@ -83,7 +85,7 @@ f/address(dir:S)>I/io{
   r=c("shutdown",[fd,1])
   @c("read",[fd,b,1])>0{r=0}
   r=ffi_free(b)
-  r=c("close",[fd])
+  r=ci("close",[fd])
   ^true
 }
 /// wait for either socket, at most ms; b may be -1
@@ -93,7 +95,7 @@ f/address(dir:S)>I/io{
   r=ffi_put(p,4,4,1)
   r=ffi_put(p,8,4,b)
   r=ffi_put(p,12,4,1)
-  r=c("poll",[p,2,ms])
+  r=ci("poll",[p,2,ms])
   /// did the first one get something?
   r=ffi_get(p,6,2)
   k:=ffi_free(p)

@@ -3,12 +3,12 @@ i/gui
 i/ui
 
 /// Lyn Studio — runnable own-UI example (window, letters and pixels are all Lyn).
-///   scripts/run_example_studio.sh            real window (needs a display + `bash scripts/build_gui.sh`)
-///   LYN_STUDIO_SMOKE=/tmp/x scripts/...      scripted headless run: drives itself with sim input, writes PNGs
+///   lyn examples/studio.lyn                  real window
+///   LYN_GUI=dump LYN_STUDIO_SMOKE=/tmp/x lyn examples/studio.lyn    drives itself, no screen, writes PNGs
 /// Shows: undecorated window with painted title bar (drag / double-click maximize / min / max / close),
-/// edge resize, menu bar + dropdown with scrim, multiline editor (caret, selection, undo, clipboard, IME),
+/// edge resize, menu bar + dropdown with scrim, multiline editor (caret, selection, undo, clipboard),
 /// single-line field, scrolling list with scrollbar, tabs, Tab / Shift+Tab focus, Ctrl+R / Ctrl+O / Ctrl+S,
-/// native file dialogs, byte-exact text (quotes, newlines, unicode), host-measured text height.
+/// file dialogs, byte-exact text (quotes, newlines, unicode), host-measured text height.
 
 .f/seed() > S {
   ^"-- Lyn Studio: own-UI demo (quotes, 'single', \"double\", back\\slash, ñandú, 日本語)\nSELECT name, 'it''s ok' AS note\nFROM tables\nWHERE size > 10 AND label = \"ñandú\";\n"

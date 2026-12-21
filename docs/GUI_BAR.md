@@ -7,13 +7,13 @@ or any other library. From the system we take a surface for the pixels, keys and
 
 | Layer | File | What it does |
 |---|---|---|
-| Pixels | `src/host/x86_64/raster.S` | boxes, outlines, lines, glyph masks, fades, PNG |
+| Pixels | `src/host/x86_64/raster.S`, `png.S` | boxes, outlines, lines, glyph masks, fades, pictures |
 | Letters | `std/font.lyn` | reads TrueType files, draws and caches glyphs |
 | Linux | `std/x11.lyn` | speaks the display protocol over its socket: window, keys, clipboard |
 | Window | `std/win.lyn` | one API for programs that draw themselves (`examples/window.lyn`) |
 | Editor | `std/edit.lyn` | caret, selection, undo, words, code colours, line numbers |
 | Host | `std/host.lyn` | operations, hover, focus, scrolling, animation, dialogs |
-| Program | `tools/gui_host.lyn` | the host as a process: `--daemon`, `--serve`, `--call`, `--stop`, `--file` |
+| `lyn gui` | `tools/cmd/gui.lyn` | the host as a process: `--daemon`, `--serve`, `--call`, `--stop`, `--file` |
 | Builders | `std/gui.lyn`, `std/ui.lyn` | what products use |
 
 The host keeps what must not cost a round trip: hover, press and focus colours (`on` / `hv` /
@@ -24,8 +24,9 @@ minimise, maximise and close. The program owns layout, theme, state and logic.
 
 - **Windows and macOS.** Only `std/x11.lyn` knows Linux; each system needs its own file with the
   same functions. Before that the Lyn runtime itself has to run there: today it is Linux x86-64.
-- Native Wayland (XWayland works), several windows, screen scaling, input methods for Chinese,
-  Japanese or Korean, `draw_image`, `.otf` fonts, ligatures, colour emoji.
+- Native Wayland (XWayland works), several windows, input methods for Chinese, Japanese or
+  Korean, `.otf` fonts, ligatures, colour emoji. Chinese, Japanese and Korean letters need a
+  TrueType font (WenQuanYi, Droid Fallback); reading one was only tried with a Latin `.ttc`.
 - Fonts: DejaVu, Noto or Liberation from the system. The `theme` operation is accepted but does
   not change the family.
 
@@ -42,13 +43,17 @@ From `.lyn`, `gui.send` writes the frame to the socket `DIR/sock` and answers la
 - **Motion**: region hover / pressed / focus colours ease (~75 ms) instead of snapping. **Animation registers**: `reg(name, to, ms)` / `reg_from(name, from, to, ms)` / `reg_lin(..)` send a target once and the host eases the value at display rate (so animation does not depend on how fast Lyn can build frames); draw ops take `rx` / `ry` (add the register to x / y) and `group_r(dx, dy, alpha, rx, ry, ra)` (offset + opacity from registers, composited with alpha); `get reg.<name>` reads the current value. A register seen for the first time starts at `to` (no animation), so use a fresh name per appearance for enter animations. Headless snaps to the target unless `LYN_GUI_ANIM=1` (`tests/gui/ease.lyn`). Hit regions are not offset by groups.
 - **Input sim**: `sim_down`, `sim_up`, `sim_dclick`, `sim_rclick` (button 3 → `rclick:<region>` event).
 
+## Dense screens and pictures
+
+Positions and sizes are units. `Xft.dpi`, or `LYN_SCALE=150`, says how many pixels a unit takes;
+programs do not change. `draw_image` draws PNG files (8 bits per channel, not interlaced).
+
 ## Try it, test it
 
 ```bash
 lyn examples/window.lyn             # the window library alone
-scripts/run_example_studio.sh       # examples/studio.lyn in a real window
+lyn examples/studio.lyn             # a whole program in a real window
 lyn qa -k gui                       # operations, editing, focus, pixels, motion; no screen
-scripts/gui_studio_smoke.sh         # examples/studio.lyn driven end to end, no screen
 ```
 
 `scripts/build_gui.sh` compiles nothing: it leaves `target/lyn_gui_cli` and

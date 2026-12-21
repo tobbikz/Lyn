@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The interface host is Lyn (tools/gui_host.lyn): there is nothing to compile. This leaves
+# The interface host is Lyn (tools/cmd/gui.lyn): there is nothing to compile. This leaves
 # the commands that launchers look for.
 #   default      target/lyn_gui_cli            a real window
 #   --headless   target/lyn_gui_cli_headless   no screen, only pictures (tests)
@@ -12,7 +12,7 @@ OUT="${LYN_GUI_OUT:-$OUT}"
 rm -f "$OUT"
 cat >"$OUT" <<EOS
 #!/bin/sh
-LYN_ROOT="\${LYN_ROOT:-$ROOT}" ${MODE}exec "\${LYN_BIN:-$ROOT/target/debug/lyn}" --eval "$ROOT/tools/gui_host.lyn" "\$@"
+LYN_ROOT="\${LYN_ROOT:-$ROOT}" ${MODE}exec "\${LYN_BIN:-$ROOT/target/debug/lyn}" gui "\$@"
 EOS
 chmod +x "$OUT"
 echo "built $OUT"

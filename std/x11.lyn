@@ -12,10 +12,12 @@ m/x11
 ///   120 keysyms per key  128 first key code  136 last key code  144 pending accent
 ///   152 clipboard text  160 clipboard length  168 last event time  176 typed text buffer
 ///   184 typed pending  192 width  200 height  208 last pointer x  216 last pointer y
-///   224 cursor font  232 current cursor  240 root x  248 root y
+///   224 cursor font  232 current cursor  240 root x  248 root y  912 scale in percent
 ///   256.. atoms, 8 bytes each
 
 f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
+/// for functions that return a C int
+f/ci(n:S,a:L)>I/io{^ffi_int(ffi_sym(0,n),a)}
 f/g(h:I,o:I)>I/io{^ffi_get(h,o,8)}
 f/p(h:I,o:I,v:I)>I/io{^ffi_put(h,o,8,v)}
 f/u1(b:I,o:I)>I/io{^mem_be(b,o,1)}
@@ -68,7 +70,7 @@ f/fill(h:I,ms:I)>I/io{
   pf:=g(h,64)
   r:=ffi_put(pf,0,4,g(h,0))
   r=ffi_put(pf,4,4,1)
-  ?c("poll",[pf,1,ms])<=0{^0}
+  ?ci("poll",[pf,1,ms])<=0{^0}
   n:=g(h,80)
   k:=c("read",[g(h,0),g(h,72)+n,1048576-n])
   ?k<=0{^0-1}
@@ -143,11 +145,11 @@ f/env(n:S)>S/io{
 f/cookie(num:S,out:I)>I/io{
   path:=env("XAUTHORITY")
   ?path==""{path=str_concat(env("HOME"),"/.Xauthority")}
-  fd:=c("open",[path,0])
+  fd:=ci("open",[path,0])
   ?fd<0{^0}
   b:=ffi_mem(65600)
   n:=c("read",[fd,b,65536])
-  r:=c("close",[fd])
+  r:=ci("close",[fd])
   o:=0
   a:=0
   k:=0
@@ -180,22 +182,22 @@ f/display_no(d:S)>S{
 }
 
 f/dial(num:S)>I/io{
-  fd:=c("socket",[1,1,0])
+  fd:=ci("socket",[1,1,0])
   ?fd<0{^fd}
   path:=str_concat("/tmp/.X11-unix/X",num)
   sa:=ffi_mem(120)
   r:=ffi_put(sa,0,2,1)
   r=c("memcpy",[sa+2,path,str_len(path)])
-  r=c("connect",[fd,sa,110])
+  r=ci("connect",[fd,sa,110])
   ?r!=0{
     /// the same name in the abstract space
     r=c("memset",[sa+2,0,108])
     r=c("memcpy",[sa+3,path,str_len(path)])
-    r=c("connect",[fd,sa,3+str_len(path)])
+    r=ci("connect",[fd,sa,3+str_len(path)])
   }
   k:=ffi_free(sa)
   ?r!=0{
-    k=c("close",[fd])
+    k=ci("close",[fd])
     ^0-1
   }
   ^fd
@@ -304,8 +306,11 @@ f/load_keys(h:I)>I/io{
   ?g(h,32)<24{^0}
   win:=new_id(h)
   r=p(h,48,win)
-  r=p(h,192,w)
-  r=p(h,200,hh)
+  r=p(h,912,find_scale(h))
+  pw:=w*g(h,912)/100
+  ph:=hh*g(h,912)/100
+  r=p(h,192,pw)
+  r=p(h,200,ph)
   names:=atom_names()
   i:=0
   @i<len(names){
@@ -314,7 +319,7 @@ f/load_keys(h:I)>I/io{
   }
   r=load_keys(h)
   /// no background (never a blank flash while resizing), old pixels stay top-left
-  r=req(h,[1,1,1,0,2,11,4,win,4,g(h,24),2,0,2,0,2,w,2,hh,2,0,2,1,4,0,4,2065,4,0,4,1,4,6455423])
+  r=req(h,[1,1,1,0,2,11,4,win,4,g(h,24),2,0,2,0,2,pw,2,ph,2,0,2,1,4,0,4,2065,4,0,4,1,4,6455423])
   r=p(h,56,new_id(h))
   r=req(h,[1,55,1,0,2,4,4,g(h,56),4,win,4,0])
   r=set_title(h,title)
@@ -330,7 +335,7 @@ f/load_keys(h:I)>I/io{
   ^prop_text(h,at(h,2),at(h,3),s)
 }
 .f/min_size(h:I,w:I,hh:I)>I/io{
-  ^prop_longs(h,at(h,17),at(h,18),[16,0,0,0,0,w,hh,0,0,0,0,0,0,0,0,0,0,0])
+  ^prop_longs(h,at(h,17),at(h,18),[16,0,0,0,0,w*g(h,912)/100,hh*g(h,912)/100,0,0,0,0,0,0,0,0,0,0,0])
 }
 .f/decorate(h:I,on:I)>I/io{^prop_longs(h,at(h,4),at(h,4),[2,0,on,0,0])}
 .f/wait(h:I,ms:I)>I/io{
@@ -338,10 +343,38 @@ f/load_keys(h:I)>I/io{
   ^fill(h,ms)
 }
 .f/socket(h:I)>I/io{^g(h,0)}
-.f/width(h:I)>I/io{^g(h,192)}
-.f/height(h:I)>I/io{^g(h,200)}
+/// in units; the size in pixels is wide() and high()
+.f/width(h:I)>I/io{^g(h,192)*100/g(h,912)}
+.f/height(h:I)>I/io{^g(h,200)*100/g(h,912)}
+.f/wide(h:I)>I/io{^g(h,192)}
+.f/high(h:I)>I/io{^g(h,200)}
+/// 100, 125, 150... LYN_SCALE, or what the desktop says in Xft.dpi
+.f/scale(h:I)>I/io{^g(h,912)}
+f/find_scale(h:I)>I/io{
+  s:=env("LYN_SCALE")
+  k:=0
+  ?s!=""{k=json_parse(s)}:{
+    r:=req(h,[1,20,1,0,2,6,4,g(h,24),4,23,4,31,4,0,4,65536])
+    a:=reply(h)
+    ?a!=0{
+      ?u1(a,1)==8{
+        r=ffi_put(a,32+i4(a,16),1,0)
+        t:=ffi_str(a+32)
+        i:=str_find(t,"Xft.dpi:")
+        ?i>=0{
+          t=str_trim(get(str_split(str_slice(t,i+8,str_len(t)),"\n"),0))
+          k=json_parse(get(str_split(t,"."),0))*100/96
+        }
+      }
+      r=ffi_free(a)
+    }
+  }
+  ?k<75{^100}
+  ?k>400{^400}
+  ^((k+12)/25)*25
+}
 .f/close(h:I)>I/io{
-  r:=c("close",[g(h,0)])
+  r:=ci("close",[g(h,0)])
   r=ffi_free(g(h,64))
   r=ffi_free(g(h,72))
   r=ffi_free(g(h,88))
@@ -617,7 +650,7 @@ f/where(h:I,e:I)>S/io{
   r:=p(h,168,i4(e,4))
   r=p(h,240,s2(e,20))
   r=p(h,248,s2(e,22))
-  ^str_join([str_int(s2(e,24)),str_int(s2(e,26)),str_int(mods(u2(e,28)))]," ")
+  ^str_join([str_int(s2(e,24)*100/g(h,912)),str_int(s2(e,26)*100/g(h,912)),str_int(mods(u2(e,28)))]," ")
 }
 
 /// what the key just returned by next types, "" when nothing
@@ -700,7 +733,7 @@ f/event(h:I)>S/io{
     ?w==g(h,192){?hh==g(h,200){^""}}
     r=p(h,192,w)
     r=p(h,200,hh)
-    ^str_join(["size",str_int(w),str_int(hh)]," ")
+    ^str_join(["size",str_int(width(h)),str_int(height(h))]," ")
   }
   ?t==30{
     r=serve(h,e)

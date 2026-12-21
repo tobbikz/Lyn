@@ -308,7 +308,7 @@ aot_need:
 	.section	.rodata.str1.8
 	.align 8
 .LC6:
-	.string	"lyn 1.10.0-wave5-kits\n  lyn <file>  (auto-AOT; gap→eval) | --eval <file> | --native <file> | --hot-patch base patch | --check | --fmt | harness | --compile | --vm | --aot in -o bin | --emit-asm in -o out.S | --version\n"
+	.string	"lyn 1.10.0-wave5-kits\n  lyn <file>  (auto-AOT; gap→eval) | --eval <file> | --native <file> | --hot-patch base patch | --check | --fmt | harness | --compile | --vm | --aot in -o bin | --emit-asm in -o out.S | --version\n  lyn help  (commands: cat ls cp find ...)\n"
 .LChot_patch:
 	.string	"--hot-patch"
 	.text
@@ -15015,6 +15015,9 @@ eval_call_core:
 	movq	%fs:40, %r15
 	movq	%r15, 2048(%rsp)
 	movl	%ecx, %r15d
+	movl	ec_user(%rip), %eax		/* known to be a user function (kits.S) */
+	testl	%eax, %eax
+	jne	.Lec_user
 	call	strcmp@PLT
 	testl	%eax, %eax
 	je	.L1607
@@ -15218,6 +15221,12 @@ eval_call_core:
 	call	strcmp@PLT
 	testl	%eax, %eax
 	je	.L1635
+	jmp	.Lec_try
+.Lec_user:
+	movl	$0, ec_user(%rip)
+	cmpl	$2, %eax
+	je	.Lec_find			/* no variable has a dot in its name */
+.Lec_try:
 	movq	%rbx, %rdi
 	movq	%rbp, %rsi
 	movq	%r12, %rdx
@@ -15225,6 +15234,7 @@ eval_call_core:
 	call	surf_try_closure
 	testl	%eax, %eax
 	jne	.L1407
+.Lec_find:
 	movq	%rbp, %rdi
 	call	find_fn
 	movq	%rax, %r13

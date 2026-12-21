@@ -1,0 +1,29 @@
+m/rm
+i/sys
+/// rm [-r] [-f] PATH...      delete files, for good; -r folders with all they hold, -f missing is fine
+f/main()>U/io,fs{
+  a:=args()
+  f:=str_lower(sys.flags(a))
+  p:=sys.names(a,"")
+  ?len(p)==0{?str_contains(f,"f")==false{r:=sys.fail("rm [-r] [-f] PATH...")}}
+  bad:=0
+  i:=0
+  @i<len(p){
+    x:=get(p,i)
+    k:=get(sys.look(x,false),0)
+    why:=""
+    ?k==0{?str_contains(f,"f")==false{why=sys.why(x)}}
+    ?k==2{
+      why=sys.keep(sys.full(x),sys.cwd())
+      ?str_contains(f,"r")==false{why=str_concat(x," is a folder (use -r)")}
+      ?why==""{?sys.remove_tree(x)==false{why=sys.why(x)}}
+    }
+    ?k!=0{?k!=2{?sys.unlink(x)==false{why=sys.why(x)}}}
+    ?why!=""{
+      r:=sys.say(str_concat("lyn rm: ",why))
+      bad=1
+    }
+    i=i+1
+  }
+  exit(bad)
+}

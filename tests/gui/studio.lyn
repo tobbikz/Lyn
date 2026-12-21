@@ -1,0 +1,34 @@
+// expect: SMOKE tab=2
+// expect: SMOKE sel=5
+// expect: SMOKE status=selected table_5
+// expect: SMOKE last_bytes=171
+// expect: SMOKE log_bytes=44
+// expect: pictures 3
+// examples/studio.lyn from start to end without a screen: it clicks, types and saves pictures.
+m/studio_run
+i/sys
+f/set(k:S,v:S)>I/io{^ffi_call(ffi_sym(0,"setenv"),[k,v,1])}
+f/main()>U/io,fs{
+  d:=str_concat("/tmp/lyn_studio_",str_int(sys.pid()))
+  r:=sys.mkdir(d)
+  r=set("LYN_GUI","dump")
+  r=set("LYN_GUI_DIR",sys.join(d,"gui"))
+  r=set("LYN_STUDIO_SMOKE",sys.join(d,"p"))
+  me:=sys.full("/proc/self/exe")
+  root:=env_get("LYN_ROOT")
+  ?root==""{root=str_slice(me,0,str_find(me,"/target/"))}
+  out:=proc_run([me,"--eval",str_concat(root,"/examples/studio.lyn")],"")
+  xs:=str_split(out,"\n")
+  i:=0
+  @i<len(xs){
+    k:=str_find(get(xs,i),"SMOKE")
+    ?k>=0{print(str_slice(get(xs,i),k,str_len(get(xs,i))))}
+    i=i+1
+  }
+  n:=0
+  names:=["p_menu.png","p_out.png","p_log.png"]
+  i=0
+  @i<3{?get(sys.look(sys.join(d,get(names,i)),true),1)>1000{n=n+1} i=i+1}
+  print(str_concat("pictures ",str_int(n)))
+  ok:=sys.remove_tree(d)
+}
