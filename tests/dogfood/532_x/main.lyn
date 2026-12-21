@@ -1,0 +1,6 @@
+// expect-err: ignores ./intent.lyn
+m/main
+i/intent
+f/main()>U/io{
+  print(str_int(intent.nlines("a")))
+}
