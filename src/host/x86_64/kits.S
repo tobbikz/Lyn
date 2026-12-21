@@ -744,7 +744,9 @@ kit_arg1_int:
 	subq	$48, %rsp
 	leaq	(%rsp), %rdi
 	call	eval_expr_al
-	cmpl	$1, (%rsp)
+	movl	(%rsp), %eax
+	andl	$-3, %eax		/* Int or Bool (#540) */
+	cmpl	$1, %eax
 	jne	.Lneedint
 	movq	8(%rsp), %rax
 	addq	$56, %rsp
@@ -760,7 +762,9 @@ kit_arg2_int:
 	subq	$48, %rsp
 	leaq	(%rsp), %rdi
 	call	eval_expr_al
-	cmpl	$1, (%rsp)
+	movl	(%rsp), %eax
+	andl	$-3, %eax		/* Int or Bool (#540) */
+	cmpl	$1, %eax
 	jne	.Lneedint
 	movq	8(%rsp), %rbx
 	addq	$48, %rsp
@@ -768,7 +772,9 @@ kit_arg2_int:
 	subq	$48, %rsp
 	leaq	(%rsp), %rdi
 	call	eval_expr_al
-	cmpl	$1, (%rsp)
+	movl	(%rsp), %eax
+	andl	$-3, %eax		/* Int or Bool (#540) */
+	cmpl	$1, %eax
 	jne	.Lneedint
 	movq	8(%rsp), %r12
 	addq	$56, %rsp

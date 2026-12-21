@@ -13697,6 +13697,10 @@ aot_build:
 	.string	"%s/%s.lyn"
 .LCimp_std:
 	.string	"%s/std/%s.lyn"
+.LCimp_inlang:
+	.string	"/src/lang/"
+.LCimp_shadow:
+	.string	"lyn: warning: import `%s` loads the built-in src/lang/%s.lyn and ignores %s (rename your module)\n"
 	.section	.rodata.str1.8
 	.align 8
 .LC300:
@@ -13717,6 +13721,71 @@ import_module:
 	movq	%fs:40, %rbx
 	movq	%rbx, 1064(%rsp)
 	movq	%rdi, %rbx
+	/* #532: warn when a file beside the importer is shadowed by a src/lang built-in */
+	movq	cur_src_path(%rip), %rdi
+	testq	%rdi, %rdi
+	je	.Limp0_no
+	leaq	.LCimp_inlang(%rip), %rsi
+	call	strstr@PLT
+	testq	%rax, %rax
+	jne	.Limp0_no
+	call	lyn_root
+	movl	$1024, %esi
+	leaq	32(%rsp), %rdi
+	leaq	.LC160(%rip), %rdx
+	movq	%rax, %rcx
+	xorl	%eax, %eax
+	movq	%rbx, %r8
+	call	snprintf@PLT
+	leaq	.LC10(%rip), %rsi
+	leaq	32(%rsp), %rdi
+	call	fopen@PLT
+	testq	%rax, %rax
+	je	.Limp0_no
+	movq	%rax, %rdi
+	call	fclose@PLT
+	movq	cur_src_path(%rip), %rdi
+	testq	%rdi, %rdi
+	je	.Limp0_no
+	movl	$47, %esi
+	call	strrchr@PLT
+	testq	%rax, %rax
+	je	.Limp0_cwd
+	movb	$0, (%rax)
+	movq	%rax, %r12
+	leaq	32(%rsp), %rdi
+	movl	$1024, %esi
+	leaq	.LC162b(%rip), %rdx
+	movq	cur_src_path(%rip), %rcx
+	movq	%rbx, %r8
+	xorl	%eax, %eax
+	call	snprintf@PLT
+	movb	$47, (%r12)
+	jmp	.Limp0_try
+.Limp0_cwd:
+	leaq	32(%rsp), %rdi
+	movl	$1024, %esi
+	leaq	.LC162b(%rip), %rdx
+	leaq	.LC96(%rip), %rcx
+	movq	%rbx, %r8
+	xorl	%eax, %eax
+	call	snprintf@PLT
+.Limp0_try:
+	leaq	.LC10(%rip), %rsi
+	leaq	32(%rsp), %rdi
+	call	fopen@PLT
+	testq	%rax, %rax
+	je	.Limp0_no
+	movq	%rax, %rdi
+	call	fclose@PLT
+	movq	stderr(%rip), %rdi
+	leaq	.LCimp_shadow(%rip), %rsi
+	movq	%rbx, %rdx
+	movq	%rbx, %rcx
+	leaq	32(%rsp), %r8
+	xorl	%eax, %eax
+	call	fprintf@PLT
+.Limp0_no:
 	call	lyn_root
 	movl	$1024, %esi
 	leaq	32(%rsp), %rdi
