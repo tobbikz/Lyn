@@ -117,6 +117,7 @@ typedef struct {
   double scr_grab;
   int sel_drag, npress;
   int min_w, min_h;
+  unsigned tick, idle_ticks; /* frame-clock tick callback id while animating */
 } Slot;
 
 static Slot g_slots[MAX_SLOTS];
@@ -1888,6 +1889,26 @@ static int mods_of(GdkModifierType st) {
   return m;
 }
 
+/* Animations are driven by the frame clock: queue_draw() from inside a draw func is not a reliable
+ * way to get the next frame (measured: 2-6 draws/s in a real compositor), a tick callback is.
+ * The tick exists only while something animates, so an idle window stays idle. */
+static gboolean anim_tick(GtkWidget *w, GdkFrameClock *fc, gpointer d) {
+  (void)fc;
+  Slot *s = slot((int)(intptr_t)d);
+  if (!s) return G_SOURCE_REMOVE;
+  gtk_widget_queue_draw(w);
+  if (g_anim_busy) { s->idle_ticks = 0; return G_SOURCE_CONTINUE; }
+  if (++s->idle_ticks > 3) { s->tick = 0; return G_SOURCE_REMOVE; }
+  return G_SOURCE_CONTINUE;
+}
+
+static void anim_kick(Slot *s) {
+  if (!s || !s->area || s->tick) { if (s) s->idle_ticks = 0; return; }
+  s->idle_ticks = 0;
+  s->tick = gtk_widget_add_tick_callback(GTK_WIDGET(s->area), anim_tick, (gpointer)(intptr_t)(s - g_slots), NULL);
+}
+
+static int g_dbg_motion;
 static void canvas_draw_cb(GtkDrawingArea *area, cairo_t *cr, int w, int h, gpointer data) {
   (void)area;
   Slot *s = slot((int)(intptr_t)data);
@@ -1902,13 +1923,35 @@ static void canvas_draw_cb(GtkDrawingArea *area, cairo_t *cr, int w, int h, gpoi
     s->maximized = gtk_window_is_maximized(GTK_WINDOW(win->w)) ? 1 : 0;
     win->maximized = s->maximized;
   }
+  static int fps_on = -1;
+  if (fps_on < 0) fps_on = getenv("LYN_GUI_FPS") ? 1 : 0;
+  gint64 t0 = fps_on ? g_get_monotonic_time() : 0;
   render(s, cr);
-  if (g_anim_busy) gtk_widget_queue_draw(GTK_WIDGET(s->area));
+  if (fps_on) { /* LYN_GUI_FPS=1: per-second draw count, render cost and frame gap on stderr */
+    static gint64 last, win0;
+    static int n, over;
+    static double sum, mx, gsum, gmx;
+    gint64 t1 = g_get_monotonic_time();
+    double ms = (t1 - t0) / 1000.0, gap = last ? (t0 - last) / 1000.0 : 0;
+    last = t0;
+    n++; sum += ms; if (ms > mx) mx = ms;
+    gsum += gap; if (gap > gmx) gmx = gap;
+    if (ms > 16.6) over++;
+    if (!win0) win0 = t1;
+    if (t1 - win0 >= 1000000) {
+      fprintf(stderr, "gui-fps: %d draws/s, render avg %.1f max %.1f ms (%d > 16.6), gap avg %.1f max %.1f ms, busy=%d, %d cmds, motion=%d\n",
+              n, sum / n, mx, over, gsum / n, gmx, g_anim_busy, s->ncmds, g_dbg_motion);
+      g_dbg_motion = 0;
+      win0 = t1; n = over = 0; sum = mx = gsum = gmx = 0;
+    }
+  }
+  if (g_anim_busy) anim_kick(s);
 }
 
 static void cb_motion(GtkEventControllerMotion *ctl, double x, double y, gpointer d) {
   Slot *s = slot((int)(intptr_t)d);
   if (!s) return;
+  g_dbg_motion++;
   GdkModifierType st = gtk_event_controller_get_current_event_state(GTK_EVENT_CONTROLLER(ctl));
   ev_motion(s, (int)(x + 0.5), (int)(y + 0.5), mods_of(st));
 }
