@@ -124,6 +124,124 @@ f/pair()>L[I]/io{
   ?v-v/128*128!=0{^128+v-v/128*128}
   ^v/256
 }
+/// run a program to its end: [how it ended, what it wrote with its errors]. `input` is its standard
+/// input. More than `ms` milliseconds: it is killed and ends with 124; 0 is no limit.
+.f/run(argv:L[S],env:L[S],input:S,ms:I)>L[S]/io{
+  p:=begin(argv,env,input,true)
+  ^finish(p,ms)
+}
+/// the same without its errors
+.f/run_quiet(argv:L[S],env:L[S],input:S,ms:I)>L[S]/io{
+  p:=begin(argv,env,input,false)
+  ^finish(p,ms)
+}
+f/begin(argv:L[S],env:L[S],input:S,errors:B)>L[I]/io{
+  table:=pointers(argv)
+  b:=pair()
+  /// the input waits in memory: neither side can block the other
+  in:=ci("memfd_create",["in",0])
+  r:=0
+  t:=input
+  k:=1
+  @str_len(t)>0{
+    k=c("write",[in,t,str_len(t)])
+    ?k<=0{t=""}:{t=str_slice(t,k,str_len(t))}
+  }
+  r=c("lseek",[in,0,0])
+  pid:=ci("fork",[])
+  ?pid==0{
+    r=c("prctl",[1,9])
+    r=ci("dup2",[in,0])
+    r=ci("dup2",[get(b,1),1])
+    nul:=get(b,1)
+    ?errors==false{nul=ci("open",["/dev/null",2])}
+    r=ci("dup2",[nul,2])
+    r=become(argv,env,table)
+  }
+  r=ci("close",[in])
+  r=ci("close",[get(b,1)])
+  ^[pid,get(b,0)]
+}
+f/finish(p:L[I],ms:I)>L[S]/io{
+  pid:=get(p,0)
+  fd:=get(p,1)
+  room:=65536
+  m:=ffi_mem(room+2)
+  n:=0
+  k:=1
+  r:=0
+  late:=false
+  t0:=now_ms()
+  @k>0{
+    ?room-n<8192{
+      room=room*2
+      t:=ffi_mem(room+2)
+      r=c("memcpy",[t,m,n])
+      r=ffi_free(m)
+      m=t
+    }
+    go:=true
+    ?ms>0{
+      rest:=ms-(now_ms()-t0)
+      ?rest<=0{go=false}:{?len(ready([fd],rest))==0{go=false}}
+    }
+    ?go==true{
+      k=c("read",[fd,m+n,room-n])
+      ?k>0{n=n+k}
+    }:{
+      late=true
+      k=0
+      r=ci("kill",[pid,9])
+    }
+  }
+  r=ffi_put(m,n,1,0)
+  out:=ffi_str(m)
+  r=ffi_free(m)
+  r=ci("close",[fd])
+  st:=ffi_mem(8)
+  r=ci("waitpid",[pid,st,0])
+  v:=ffi_get(st,0,4)
+  r=ffi_free(st)
+  code:=v/256
+  ?v-v/128*128!=0{code=128+v-v/128*128}
+  ?late==true{code=124}
+  ^[str_int(code),out]
+}
+/// its output goes to a file, any size: [how it ended, its errors]
+.f/run_to(argv:L[S],env:L[S],path:S)>L[S]/io{
+  table:=pointers(argv)
+  b:=pair()
+  pid:=ci("fork",[])
+  r:=0
+  ?pid==0{
+    r=c("prctl",[1,9])
+    nul:=ci("open",["/dev/null",2])
+    to:=ci("open",[path,577,384])
+    ?to<0{r=c("_exit",[126])}
+    r=ci("dup2",[nul,0])
+    r=ci("dup2",[to,1])
+    r=ci("dup2",[get(b,1),2])
+    r=become(argv,env,table)
+  }
+  r=ci("close",[get(b,1)])
+  ^finish([pid,get(b,0)],0)
+}
+/// a program that goes on without us, in a group of its own; output and errors go to `path`: its process
+.f/leave(argv:L[S],env:L[S],path:S)>I/io{
+  table:=pointers(argv)
+  pid:=ci("fork",[])
+  r:=0
+  ?pid==0{
+    r=c("setsid",[])
+    nul:=ci("open",["/dev/null",2])
+    to:=ci("open",[path,577,384])
+    r=ci("dup2",[nul,0])
+    r=ci("dup2",[to,1])
+    r=ci("dup2",[to,2])
+    r=become(argv,env,table)
+  }
+  ^pid
+}
 .f/alive(pid:I)>B/io{
   ?pid<=0{^false}
   ^ci("waitpid",[pid,0,1])==0

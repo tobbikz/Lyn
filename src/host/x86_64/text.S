@@ -753,6 +753,8 @@ tx_tab:
 	TX	list_dir, 5, 41
 	TX	proc_run, 2, 40
 	TX	map_or, 0, 0
+	TX	keys, 5, 0
+	TX	json_ok, 3, 0
 	TX	push, 5, 0
 	TX	px_new, 1, 40
 	TX	px_free, 1, 40
