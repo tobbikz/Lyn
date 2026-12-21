@@ -154,6 +154,23 @@ aot_e400:
 	.cfi_startproc
 	cmpl	$0, compile_soft(%rip)
 	je	.Laot_e400_hard
+	cmpl	$0, aot_trace(%rip)		/* #552: LYN_TRACE=1 names the construct */
+	je	.Laot_e400_jmp
+	subq	$8, %rsp
+	movq	%rdi, %rdx
+	movq	stderr(%rip), %rdi
+	leaq	.LCgap(%rip), %rsi
+	movq	chk_fn(%rip), %rax
+	testq	%rax, %rax
+	je	.Laot_e400_nf
+	movq	0(%rax), %rcx
+	movq	8(%rax), %r8
+	leaq	.LCgap2(%rip), %rsi
+.Laot_e400_nf:
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	addq	$8, %rsp
+.Laot_e400_jmp:
 	leaq	compile_jmp(%rip), %rdi
 	movl	$1, %esi
 	call	longjmp@PLT
@@ -715,6 +732,9 @@ find_fn:
 	.size	find_fn, .-find_fn
 	.bss
 	.comm	chk_mod,8,8
+	.comm	chk_fn,8,8
+	.comm	aot_trace,4,4
+	.comm	run_fn_arr,32768,8
 	.comm	run_mod_arr,32768,8
 	.text
 
@@ -801,6 +821,8 @@ die:
 	# soft compile: longjmp to --vm/--native surface fallback instead of exit
 	cmpl	$0, compile_soft(%rip)
 	je	.Ldie_hard
+	cmpl	$0, aot_trace(%rip)		/* #552: LYN_TRACE=1 prints why AOT gave up */
+	jne	.Ldie_hard
 	leaq	compile_jmp(%rip), %rdi
 	movl	$1, %esi
 	call	longjmp@PLT
@@ -845,9 +867,36 @@ die:
 	movq	%rsp, %rdx
 	movq	%rbx, %rsi
 	call	vfprintf@PLT
+	/* #536: name the function being checked / evaluated */
+	movq	chk_fn(%rip), %rax
+	testq	%rax, %rax
+	jne	.Ldie_ctx
+	movslq	eval_depth(%rip), %rcx
+	testq	%rcx, %rcx
+	jle	.Ldie_nl
+	cmpq	$4095, %rcx
+	ja	.Ldie_nl
+	leaq	run_fn_arr(%rip), %rdx
+	movq	(%rdx,%rcx,8), %rax
+	testq	%rax, %rax
+	je	.Ldie_nl
+.Ldie_ctx:
+	movq	stderr(%rip), %rdi
+	leaq	.LCdie_in(%rip), %rsi
+	movq	0(%rax), %rdx
+	movq	8(%rax), %rcx
+	xorl	%eax, %eax
+	call	fprintf@PLT
+.Ldie_nl:
 	movq	stderr(%rip), %rsi
 	movl	$10, %edi
 	call	fputc@PLT
+	cmpl	$0, compile_soft(%rip)
+	je	.Ldie_exit
+	leaq	compile_jmp(%rip), %rdi
+	movl	$1, %esi
+	call	longjmp@PLT
+.Ldie_exit:
 	movl	$1, %edi
 	call	exit@PLT
 	.cfi_endproc
@@ -856,6 +905,14 @@ die:
 	.section	.rodata.str1.1
 .LC10:
 	.string	"rb"
+.LCgap:
+	.string	"lyn: AOT gap: %s\n"
+.LCgap2:
+	.string	"lyn: AOT gap: %s (in fn %s.%s)\n"
+.LCtrace:
+	.string	"LYN_TRACE"
+.LCdie_in:
+	.string	" (in fn %s.%s)"
 .LC11:
 	.string	"open %s"
 	.text
@@ -5798,6 +5855,7 @@ aot_emit_fn:
 	movq	%rdi, %rbp
 	movq	0(%rdi), %rax
 	movq	%rax, chk_mod(%rip)
+	movq	%rdi, chk_fn(%rip)
 	movq	%r13, 176(%rsp)
 	.cfi_offset 13, -16
 	movq	%fs:40, %r13
@@ -6396,8 +6454,8 @@ em_i64:
 	.string	"HOME"
 	.text
 	.p2align 4
-	.type	lyn_root, @function
-lyn_root:
+	.type	lyn_root0, @function
+lyn_root0:
 .LFB57:
 	.cfi_startproc
 	subq	$24, %rsp
@@ -6465,7 +6523,53 @@ lyn_root:
 	jmp	.L572
 	.cfi_endproc
 .LFE57:
+	.size	lyn_root0, .-lyn_root0
+
+/* lyn_root: $LYN_ROOT, else <checkout> when the binary lives in <checkout>/target/…,
+ * else $HOME/Projects/lyn, else "." (#550) */
+	.section	.rodata.str1.1
+.LCroot_exe:
+	.string	"/proc/self/exe"
+.LCroot_tgt:
+	.string	"/target/"
+	.text
+	.p2align 4
+	.type	lyn_root, @function
+lyn_root:
+	subq	$8, %rsp
+	leaq	.LC97(%rip), %rdi
+	call	getenv@PLT
+	testq	%rax, %rax
+	je	.Lrt_exe
+	cmpb	$0, (%rax)
+	jne	.Lrt_ret
+.Lrt_exe:
+	leaq	.LCroot_exe(%rip), %rdi
+	leaq	lyn_root_buf(%rip), %rsi
+	movl	$4095, %edx
+	call	readlink@PLT
+	testq	%rax, %rax
+	jle	.Lrt_home
+	leaq	lyn_root_buf(%rip), %rdi
+	movb	$0, (%rdi,%rax)
+	leaq	.LCroot_tgt(%rip), %rsi
+	call	strstr@PLT
+	testq	%rax, %rax
+	je	.Lrt_home
+	movb	$0, (%rax)
+	leaq	lyn_root_buf(%rip), %rax
+	cmpb	$0, (%rax)
+	jne	.Lrt_ret
+.Lrt_home:
+	addq	$8, %rsp
+	jmp	lyn_root0
+.Lrt_ret:
+	addq	$8, %rsp
+	ret
 	.size	lyn_root, .-lyn_root
+	.bss
+	.comm	lyn_root_buf,4096,8
+	.text
 	.section	.rodata.str1.1
 .LC99:
 	.string	"line %d: unterminated string"
@@ -13465,6 +13569,7 @@ load_pipeline:
 	movl	$0, chk_n(%rip)
 	movq	0(%rdx), %rax
 	movq	%rax, chk_mod(%rip)
+	movq	%rdx, chk_fn(%rip)
 	movq	%rdx, %rdi
 	call	ty_bind_fn
 	movq	(%rsp), %rdx
@@ -13506,6 +13611,7 @@ load_pipeline:
 	cmpl	%ebp, nfns(%rip)
 	jg	.L1377
 	movq	$0, chk_mod(%rip)
+	movq	$0, chk_fn(%rip)
 	testb	%r13b, %r13b
 	je	.L1376
 	addq	$8, %rsp
@@ -13603,13 +13709,8 @@ aot_build:
 	call	snprintf@PLT
 	movq	%rsp, %rdi
 	call	aot_emit_all
-	leaq	.LC97(%rip), %rdi
-	call	getenv@PLT
-	leaq	.LC96(%rip), %r9
-	testq	%rax, %rax
-	je	.L1382
-	cmpb	$0, (%rax)
-	cmovne	%rax, %r9
+	call	lyn_root			/* #550: LYN_ROOT, else $HOME/Projects/lyn, else . */
+	movq	%rax, %r9
 .L1382:
 	movl	aot_use_kernels(%rip), %esi
 	leaq	512(%rsp), %rbp
@@ -17190,6 +17291,7 @@ eval_fn:
 	movq	%r15, 152(%rsp)
 	movq	%rsi, %r15
 	movq	$0, chk_mod(%rip)
+	movq	$0, chk_fn(%rip)
 	/* module of the running function, indexed by depth (find_fn: caller-module-first) */
 	movl	eval_depth(%rip), %edi
 	cmpl	$4095, %edi
@@ -17198,6 +17300,8 @@ eval_fn:
 	leaq	run_mod_arr(%rip), %r8
 	movslq	%edi, %rdi
 	movq	%rax, (%r8,%rdi,8)
+	leaq	run_fn_arr(%rip), %r8
+	movq	%r15, (%r8,%rdi,8)
 .Lrm_skip:
 /* fuel frame arming (F-HF-04): arr[depth-1] = @fuel amount (0 = no fuel
  * frame at this depth). Depth-indexed → no save/restore needed; nested
@@ -17548,6 +17652,22 @@ main:
 	.cfi_startproc
 	subq	$216, %rsp
 	.cfi_def_cfa_offset 224
+	/* #551: line-buffer stdout so output survives a crash / reads well in pipes */
+	movq	%rdi, 8(%rsp)
+	movq	%rsi, 16(%rsp)
+	movq	stdout(%rip), %rdi
+	xorl	%esi, %esi
+	movl	$1, %edx
+	xorl	%ecx, %ecx
+	call	setvbuf@PLT
+	leaq	.LCtrace(%rip), %rdi
+	call	getenv@PLT
+	testq	%rax, %rax
+	setne	%al
+	movzbl	%al, %eax
+	movl	%eax, aot_trace(%rip)
+	movq	8(%rsp), %rdi
+	movq	16(%rsp), %rsi
 	movq	%fs:40, %rax
 	movq	%rax, 152(%rsp)
 	xorl	%eax, %eax
