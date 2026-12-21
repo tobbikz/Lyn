@@ -1,0 +1,7 @@
+// one checked accumulator loop
+m/benchsum
+f/main()>U/io{
+  s:=0
+  %k~range(0,1000000000){s=s+k}
+  print(s)
+}

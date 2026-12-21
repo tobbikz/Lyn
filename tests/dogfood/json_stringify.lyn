@@ -1,0 +1,20 @@
+// expect: {"n":7,"name":"abab","on":true,"ratio":1.5,"tags":["x","y"]}
+// expect: {"k":1,"on":false,"list":[1,2,3]}
+// expect: 2010
+m/jsonp
+r/St{n:I name:S on:B ratio:F tags:L[S]}
+f/twice(s:S)>S{^str_concat(s,s)}
+f/main()>U/io{
+  s:=St{n:7 name:twice("ab") on:true ratio:1.5 tags:["x","y"]}
+  print(json_stringify(s))
+  m:=map_new()
+  m=map_set(m,"k",1)
+  m=map_set(m,"on",false)
+  m=map_set(m,"list",[1,2,3])
+  print(json_stringify(m))
+  big:=""
+  i:=0
+  @i<200{big=str_concat(big,"0123456789") i=i+1}
+  b:=map_set(map_new(),"big",big)
+  print(str_len(json_stringify(b)))
+}

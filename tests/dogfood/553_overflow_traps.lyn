@@ -1,0 +1,7 @@
+// expect-err: E513: integer overflow
+m/ovf553
+f/mulup(n:I,a:I)>I{
+  ?(n==0){^a}
+  ^mulup(n-1,a*7)
+}
+f/main()>U/io{print(mulup(40,3))}

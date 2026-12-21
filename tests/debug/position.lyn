@@ -1,0 +1,8 @@
+// expect-err: E514: division by zero (in fn dbgpos.half) at position.lyn:6
+m/dbgpos
+f/half(a:I,b:I)>I{
+  r:=a+1
+  // the next line fails
+  ^r/b
+}
+f/main()>U/io{print(half(1,0))}

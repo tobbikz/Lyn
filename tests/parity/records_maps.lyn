@@ -1,0 +1,13 @@
+m/recmap
+r/St{n:I name:S}
+f/bump(s:St)>St{^St{n:s.n+1 name:s.name}}
+f/main()>U/io{
+  s:=St{n:1 name:"zed"}
+  s=bump(s)
+  s=bump(s)
+  print(s.n)
+  print(s.name)
+  m:=map_new()
+  m=map_set(m,"a",5)
+  #map_get(m,"a"){Some(v)>{print(v)} None>{print("none")}}
+}

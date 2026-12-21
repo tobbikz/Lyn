@@ -11,10 +11,36 @@ native_try:
 	pushq	%r15
 	movl	%edi, %r13d
 	movq	%rsi, %r12
+	movq	%rsi, gc_base(%rip)		/* argv lies above every frame */
 	cmpl	$2, %r13d
 	jl	.Lnno
 	movq	8(%r12), %rbx
 
+	leaq	n_qa(%rip), %rsi
+	movq	%rbx, %rdi
+	call	strcmp@PLT
+	leaq	lyn_qa_main(%rip), %rdx
+	testl	%eax, %eax
+	je	.Ltool
+	leaq	n_grep(%rip), %rsi
+	movq	%rbx, %rdi
+	call	strcmp@PLT
+	leaq	lyn_grep_main(%rip), %rdx
+	testl	%eax, %eax
+	je	.Ltool
+	leaq	n_stat(%rip), %rsi
+	movq	%rbx, %rdi
+	call	strcmp@PLT
+	leaq	lyn_stat_main(%rip), %rdx
+	testl	%eax, %eax
+	jne	.Lntool
+.Ltool:
+	movl	%r13d, %edi
+	movq	%r12, %rsi
+	call	*%rdx
+	movl	%eax, %edi
+	call	exit@PLT
+.Lntool:
 	leaq	n_obj(%rip), %rsi
 	movq	%rbx, %rdi
 	call	strcmp@PLT
@@ -55,7 +81,7 @@ native_try:
 	/* Auto-AOT: bare `lyn file.lyn` → try AOT, gap → eval (same as --native).
 	 * Opt out: --eval FILE · LYN_FORCE_EVAL=1 */
 	cmpl	$2, %r13d
-	jne	.Lnno_fe
+	jne	.Lnno_args
 	cmpb	$45, (%rbx)			/* leading '-' = flag */
 	je	.Lnno_fe
 	leaq	n_force_eval(%rip), %rdi
@@ -65,6 +91,23 @@ native_try:
 	cmpb	$0, (%rax)
 	je	.Lauto
 	/* LYN_FORCE_EVAL set → FE tree-walk */
+	jmp	.Lnno_fe
+.Lnno_args:
+	/* lyn FILE.lyn ARG...: run in eval, args() sees ARG... */
+	cmpb	$45, (%rbx)
+	je	.Lnno_fe
+	movq	%rbx, %rdi
+	call	strlen@PLT
+	cmpq	$4, %rax
+	jbe	.Lnno_fe
+	cmpl	$0x6e796c2e, -4(%rbx,%rax)
+	jne	.Lnno_fe
+	leaq	16(%r12), %rax
+	movq	%rax, tx_argv(%rip)
+	leal	-2(%r13), %eax
+	movl	%eax, tx_argc(%rip)
+	movq	%rbx, %r14
+	jmp	.Lnat_eval_quiet
 .Lnno_fe:
 	movl	$1, %eax
 	jmp	.Lnret
@@ -77,6 +120,10 @@ native_try:
 	cmpl	$3, %r13d
 	jl	.Lnusage
 	movq	16(%r12), %r14
+	leaq	24(%r12), %rax
+	movq	%rax, tx_argv(%rip)
+	leal	-3(%r13), %eax
+	movl	%eax, tx_argc(%rip)
 	jmp	.Lnat_eval_quiet
 
 .Lobj:
@@ -143,7 +190,18 @@ native_try:
 	movq	16(%r12), %r14
 	movl	$0, aot_quiet(%rip)
 .Lnat_go:
-	leaq	n_tmp(%rip), %r15
+	/* own directory per run: a fixed /tmp path let two `lyn` run each other's binary */
+	leaq	nat_dir(%rip), %rdi
+	call	mkdtemp@PLT
+	testq	%rax, %rax
+	jz	.Lnat_eval
+	leaq	nat_bin(%rip), %rdi
+	movl	$64, %esi
+	leaq	n_tmpfmt(%rip), %rdx
+	leaq	nat_dir(%rip), %rcx
+	xorl	%eax, %eax
+	call	al_snprintf
+	leaq	nat_bin(%rip), %r15
 	movl	$1, compile_soft(%rip)
 	leaq	compile_jmp(%rip), %rdi
 	call	setjmp@PLT
@@ -156,6 +214,9 @@ native_try:
 	movl	$0, aot_quiet(%rip)
 	movq	%r15, %rdi
 	call	al_system
+	movl	%eax, %r15d
+	call	nat_clean
+	movl	%r15d, %eax
 	/* propagate the child's status: exit code, or 128+signal (crash must not look like success) */
 	movl	%eax, %ecx
 	movl	%ecx, %edx
@@ -164,14 +225,20 @@ native_try:
 	movl	%ecx, %eax
 	shrl	$8, %eax
 	andl	$0xff, %eax
-	jmp	.Lnret
+	jz	.Lnret
+	jmp	.Lnat_exit
 .Lnat_sig:
 	leal	128(%rdx), %eax
-	jmp	.Lnret
+	/* The program ran: exit with its status. Returning non-zero means "not handled"
+	 * to main, which then ran the whole program a second time in eval. */
+.Lnat_exit:
+	movl	%eax, %edi
+	call	exit@PLT
 .Lnat_eval:
 	# surface gap → eval (honest notice; #40 — no silent bridge)
 	movl	$0, compile_soft(%rip)
 	movl	$0, aot_quiet(%rip)
+	call	nat_clean
 	movq	stderr(%rip), %rdi
 	leaq	n_bridge(%rip), %rsi
 	xorl	%eax, %eax
@@ -243,6 +310,32 @@ native_try:
 	popq	%rbx
 	ret
 	.size	native_try, .-native_try
+
+	.type	nat_clean, @function
+nat_clean:
+	subq	$136, %rsp
+	leaq	nat_bin(%rip), %rdi
+	cmpb	$0, (%rdi)
+	je	1f
+	call	unlink@PLT
+	movq	%rsp, %rdi
+	movl	$128, %esi
+	leaq	n_asmsuf(%rip), %rdx
+	leaq	nat_bin(%rip), %rcx
+	xorl	%eax, %eax
+	call	al_snprintf
+	movq	%rsp, %rdi
+	call	unlink@PLT
+	leaq	nat_dir(%rip), %rdi
+	call	rmdir@PLT
+1:	addq	$136, %rsp
+	ret
+	.size	nat_clean, .-nat_clean
+	.data
+nat_dir: .string "/tmp/lyn-XXXXXX"
+	.local	nat_bin
+	.comm	nat_bin,64,8
+	.text
 
 /* --flag OUT SRC  OR --flag SRC -o OUT → r15=OUT r14=SRC */
 	.type	n_paths, @function
@@ -1246,21 +1339,9 @@ aot_kit_call_body:
 	ret
 
 .Lepi:
-	/* epi_unwrap(x) — payload string after tag */
-	cmpl	$1, 40(%rbx)
-	jne	.Lakno
-	movq	32(%rbx), %rax
-	movq	(%rax), %rdi
-	call	al_aot_expr
-	movq	AF(%rip), %rdi
-	leaq	n_epi_call(%rip), %rsi
-	xorl	%eax, %eax
-	call	al_fprintf
-	movl	$1, aot_str(%rip)
-	movl	$1, %eax
-	popq	%r12
-	popq	%rbx
-	ret
+	/* AOT keeps epistemic values as "V|7" text, so the payload comes back as a string
+	 * while eval yields Int (#555). Gap until values carry a type. */
+	jmp	.Lakno
 
 .Letag:
 	cmpl	$1, 40(%rbx)
@@ -2441,6 +2522,8 @@ aot_kit_call_body:
 	ret
 
 .Ljstr:
+	/* values carry no type here: Bool and Float would come out wrong. Gap to eval. */
+	jmp	.Lakno
 	cmpl	$1, 40(%rbx)
 	jne	.Lakno
 	movq	32(%rbx), %rax
@@ -2776,6 +2859,9 @@ aot_kit_call_body:
 	.size	aot_kit_call_body, .-aot_kit_call_body
 
 	.section	.rodata
+n_qa:	.string	"qa"
+n_grep:	.string	"grep"
+n_stat:	.string	"stat"
 n_obj:	.string	"--emit-obj"
 n_asm:	.string	"--emit-asm"
 n_build: .string	"--build"
@@ -2786,7 +2872,7 @@ n_dis:	.string	"--disasm"
 n_o:	.string	"-o"
 n_cc_c:	.string	"cc -c -o '%s' '%s'"
 n_asmsuf: .string	"%s.aot.S"
-n_tmp:	.string	"/tmp/lyn_native_bin"
+n_tmpfmt: .string	"%s/run"
 n_main:	.string	"main"
 n_bridge: .string	"AOT gap → eval\n"
 n_dhead: .string	"Constant\nSetLocal\nPrint\nReturn"
@@ -2794,24 +2880,24 @@ n_use:	.string	"usage: lyn [--eval|--native] FILE | --aot/--build/--emit-asm …
 n_fail:	.string	"native: emit failed"
 n_si:	.string	"str_int"
 n_sf:	.string	"str_float"
-n_sftoa: .string	"  movq %%rax, %%xmm0\n  leaq .Ltoa(%%rip), %%rdi\n  movl $31, %%esi\n  leaq .Lftoa(%%rip), %%rdx\n  movb $1, %%al\n  call snprintf@PLT\n  leaq .Ltoa(%%rip), %%rax\n"
+n_sftoa: .string	"  movq %%rax, %%rdi\n  call lyn_aot_str_float\n"
 n_wa:	.string	"wrapping_add"
 n_ws:	.string	"wrapping_sub"
 n_wm:	.string	"wrapping_mul"
-n_sitoa: .string	"  movq %%rax, %%rcx\n  leaq .Ltoa(%%rip), %%rdi\n  movl $31, %%esi\n  leaq .Litoa(%%rip), %%rdx\n  xorl %%eax, %%eax\n  call snprintf@PLT\n  leaq .Ltoa(%%rip), %%rax\n"
-n_push:	.string	"  pushq %%rax\n"
-n_pop:	.string	"  movq %%rax, %%rsi\n  popq %%rdi\n"
+n_sitoa: .string	"  movq %%rax, %%rdi\n  call lyn_aot_str_int\n"
+n_push:	.string	"  leaq -8(%%rsp), %%rsp\n  pushq %%rax\n"
+n_pop:	.string	"  movq %%rax, %%rsi\n  popq %%rdi\n  leaq 8(%%rsp), %%rsp\n"
 n_kadd:	.string	"  call lyn_kernel_i64_add\n"
 n_ksub:	.string	"  call lyn_kernel_i64_sub\n"
 n_kmul:	.string	"  call lyn_kernel_i64_mul\n"
 n_assert: .string	"assert"
-n_as_chk: .string	"  testq %%rax, %%rax\n  jnz .L%d\n  movl $1, %%edi\n  call exit@PLT\n.L%d:\n"
+n_as_chk: .string	"  testq %%rax, %%rax\n  jnz .L%d\n  lynfail lyn_aot_assert_fail\n.L%d:\n"
 n_sconcat: .string	"str_concat"
 n_slen:	.string	"str_len"
 n_sslice: .string	"str_slice"
 n_scat_call: .string	"  call lyn_aot_str_concat\n"
 n_slen_call: .string	"  movq %%rax, %%rdi\n  call strlen@PLT\n"
-n_sslice_call: .string	"  movq %%rax, %%rdx\n  popq %%rsi\n  popq %%rdi\n  call lyn_aot_str_slice\n"
+n_sslice_call: .string	"  movq %%rax, %%rdx\n  popq %%rsi\n  leaq 8(%%rsp), %%rsp\n  popq %%rdi\n  leaq 8(%%rsp), %%rsp\n  call lyn_aot_str_slice\n"
 n_wfile: .string	"write_file"
 n_rfile: .string	"read_file"
 n_rfiles: .string	"read_file_soft"
@@ -2822,7 +2908,7 @@ n_env_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_env_get\n"
 n_len:	.string	"len"
 n_get:	.string	"get"
 n_len_call: .string	"  movq (%%rax), %%rax\n"
-n_get_call: .string	"  movq %%rax, %%rsi\n  popq %%rdi\n  movq 8(%%rdi,%%rsi,8), %%rax\n"
+n_get_call: .string	"  movq %%rax, %%rsi\n  popq %%rdi\n  leaq 8(%%rsp), %%rsp\n  movq 8(%%rdi,%%rsi,8), %%rax\n"
 n_sleep: .string	"sleep_ms"
 n_lsum:	.string	"list_sum"
 n_lset:	.string	"list_set"
@@ -2836,9 +2922,9 @@ n_sleep_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_sleep_ms\n"
 n_lsum_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_list_sum\n"
 n_psum_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_par_sum\n"
 n_psumn_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_par_sum_n\n"
-n_lset_call: .string	"  movq %%rax, %%rdx\n  popq %%rsi\n  popq %%rdi\n  call lyn_aot_list_set\n"
+n_lset_call: .string	"  movq %%rax, %%rdx\n  popq %%rsi\n  leaq 8(%%rsp), %%rsp\n  popq %%rdi\n  leaq 8(%%rsp), %%rsp\n  call lyn_aot_list_set\n"
 n_lpop_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_list_pop\n"
-n_lslice_call: .string	"  movq %%rax, %%rdx\n  popq %%rsi\n  popq %%rdi\n  call lyn_aot_list_slice\n"
+n_lslice_call: .string	"  movq %%rax, %%rdx\n  popq %%rsi\n  leaq 8(%%rsp), %%rsp\n  popq %%rdi\n  leaq 8(%%rsp), %%rsp\n  call lyn_aot_list_slice\n"
 n_http_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_http_get\n"
 n_abs_call: .string	"  cqto\n  movq %%rdx, %%rcx\n  xorq %%rcx, %%rax\n  subq %%rcx, %%rax\n"
 n_wout:	.string	"wire_out"
@@ -2876,37 +2962,36 @@ n_intent: .string	"intent"
 n_iok:	.string	"intent_ok"
 n_iw:	.string	"intent_wire"
 n_ip:	.string	"intent_parse"
-n_wout_call: .string	"  movq %%rax, %%r8\n  popq %%rcx\n  popq %%rdx\n  popq %%rsi\n  popq %%rdi\n  call lyn_aot_wire_out\n"
+n_wout_call: .string	"  movq %%rax, %%r8\n  popq %%rcx\n  leaq 8(%%rsp), %%rsp\n  popq %%rdx\n  leaq 8(%%rsp), %%rsp\n  popq %%rsi\n  leaq 8(%%rsp), %%rsp\n  popq %%rdi\n  leaq 8(%%rsp), %%rsp\n  call lyn_aot_wire_out\n"
 n_ik_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_intent_k\n"
 n_wiput_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_wire_inbox_put\n"
 n_wilast_call: .string	"  call lyn_aot_wire_inbox_last\n"
 n_hclr_call: .string	"  xorl %%eax, %%eax\n"
-n_hoff_call: .string	"  movq %%rax, %%rdx\n  popq %%rsi\n  popq %%rdi\n  call lyn_aot_h_offer\n"
+n_hoff_call: .string	"  movq %%rax, %%rdx\n  popq %%rsi\n  leaq 8(%%rsp), %%rsp\n  popq %%rdi\n  leaq 8(%%rsp), %%rsp\n  call lyn_aot_h_offer\n"
 n_hclaim_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_h_claim\n"
 n_sksum_call: .string	"  call lyn_aot_speak_k_sum\n"
 n_srI_call: .string	"  call lyn_aot_speak_r_I\n"
-n_epi_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_epi_unwrap\n"
 n_etag_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_epi_tag\n"
 n_isfor_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_is_foreign\n"
 n_sqleval_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_sql_eval\n"
 n_sheval_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_sh_eval\n"
-n_label_call: .string	"  movq %%rax, %%rsi\n  popq %%rdi\n  call lyn_aot_label\n"
+n_label_call: .string	"  movq %%rax, %%rsi\n  popq %%rdi\n  leaq 8(%%rsp), %%rsp\n  call lyn_aot_label\n"
 n_lok_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_label_ok\n"
 n_lof_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_label_of\n"
 n_lu_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_label_unwrap\n"
-n_lfl_call: .string	"  movq %%rax, %%rsi\n  popq %%rdi\n  call lyn_aot_label_flows\n"
+n_lfl_call: .string	"  movq %%rax, %%rsi\n  popq %%rdi\n  leaq 8(%%rsp), %%rsp\n  call lyn_aot_label_flows\n"
 n_ver_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_verified\n"
 n_taint_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_taint\n"
 n_infer_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_infer\n"
 n_assume_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_assume\n"
 n_vg_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_verify_gate\n"
-n_pv_call: .string	"  movq %%rax, %%r8\n  popq %%rcx\n  popq %%rdx\n  popq %%rsi\n  popq %%rdi\n  call lyn_aot_provenance\n"
+n_pv_call: .string	"  movq %%rax, %%r8\n  popq %%rcx\n  leaq 8(%%rsp), %%rsp\n  popq %%rdx\n  leaq 8(%%rsp), %%rsp\n  popq %%rsi\n  leaq 8(%%rsp), %%rsp\n  popq %%rdi\n  leaq 8(%%rsp), %%rsp\n  call lyn_aot_provenance\n"
 n_pvok_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_provenance_ok\n"
 n_pvh_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_provenance_hash\n"
-n_pve_call: .string	"  movq %%rax, %%rcx\n  popq %%rdx\n  popq %%rsi\n  popq %%rdi\n  call lyn_aot_provenance_extend\n"
+n_pve_call: .string	"  movq %%rax, %%rcx\n  popq %%rdx\n  leaq 8(%%rsp), %%rsp\n  popq %%rsi\n  leaq 8(%%rsp), %%rsp\n  popq %%rdi\n  leaq 8(%%rsp), %%rsp\n  call lyn_aot_provenance_extend\n"
 n_pvw_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_provenance_wire\n"
 n_pvp_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_provenance_parse\n"
-n_intent_call: .string	"  movq %%rax, %%r8\n  popq %%rcx\n  popq %%rdx\n  popq %%rsi\n  popq %%rdi\n  call lyn_aot_intent\n"
+n_intent_call: .string	"  movq %%rax, %%r8\n  popq %%rcx\n  leaq 8(%%rsp), %%rsp\n  popq %%rdx\n  leaq 8(%%rsp), %%rsp\n  popq %%rsi\n  leaq 8(%%rsp), %%rsp\n  popq %%rdi\n  leaq 8(%%rsp), %%rsp\n  call lyn_aot_intent\n"
 n_iok_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_intent_ok\n"
 n_iw_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_intent_wire\n"
 n_ip_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_intent_parse\n"
@@ -2938,22 +3023,22 @@ n_trs:	.string	"tensor_reshape"
 n_tad:	.string	"tensor_add"
 n_coli_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_col_i64\n"
 n_cfl_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_col_from_list\n"
-n_cget_call: .string	"  movq %%rax, %%rsi\n  popq %%rdi\n  call lyn_aot_col_get\n"
-n_cset_call: .string	"  movq %%rax, %%rdx\n  popq %%rsi\n  popq %%rdi\n  call lyn_aot_col_set\n"
+n_cget_call: .string	"  movq %%rax, %%rsi\n  popq %%rdi\n  leaq 8(%%rsp), %%rsp\n  call lyn_aot_col_get\n"
+n_cset_call: .string	"  movq %%rax, %%rdx\n  popq %%rsi\n  leaq 8(%%rsp), %%rsp\n  popq %%rdi\n  leaq 8(%%rsp), %%rsp\n  call lyn_aot_col_set\n"
 n_csum_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_col_sum\n"
-n_cma_call: .string	"  movq %%rax, %%rsi\n  popq %%rdi\n  call lyn_aot_col_map_add\n"
-n_cfg_call: .string	"  movq %%rax, %%rsi\n  popq %%rdi\n  call lyn_aot_col_filter_gt\n"
+n_cma_call: .string	"  movq %%rax, %%rsi\n  popq %%rdi\n  leaq 8(%%rsp), %%rsp\n  call lyn_aot_col_map_add\n"
+n_cfg_call: .string	"  movq %%rax, %%rsi\n  popq %%rdi\n  leaq 8(%%rsp), %%rsp\n  call lyn_aot_col_filter_gt\n"
 n_mmf_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_mmap_file\n"
 n_mml_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_mmap_len\n"
-n_mmi_call: .string	"  movq %%rax, %%rsi\n  popq %%rdi\n  call lyn_aot_mmap_i64\n"
+n_mmi_call: .string	"  movq %%rax, %%rsi\n  popq %%rdi\n  leaq 8(%%rsp), %%rsp\n  call lyn_aot_mmap_i64\n"
 n_mms_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_mmap_sum_i64\n"
 n_ten_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_tensor\n"
 n_tnul_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_tensor_numel\n"
 n_trk_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_tensor_rank\n"
-n_tg_call: .string	"  movq %%rax, %%rsi\n  popq %%rdi\n  call lyn_aot_tensor_get\n"
+n_tg_call: .string	"  movq %%rax, %%rsi\n  popq %%rdi\n  leaq 8(%%rsp), %%rsp\n  call lyn_aot_tensor_get\n"
 n_tsh_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_tensor_shape\n"
-n_trs_call: .string	"  movq %%rax, %%rsi\n  popq %%rdi\n  call lyn_aot_tensor_reshape\n"
-n_tad_call: .string	"  movq %%rax, %%rsi\n  popq %%rdi\n  call lyn_aot_tensor_add\n"
+n_trs_call: .string	"  movq %%rax, %%rsi\n  popq %%rdi\n  leaq 8(%%rsp), %%rsp\n  call lyn_aot_tensor_reshape\n"
+n_tad_call: .string	"  movq %%rax, %%rsi\n  popq %%rdi\n  leaq 8(%%rsp), %%rsp\n  call lyn_aot_tensor_add\n"
 n_mnew:	.string	"map_new"
 n_mset:	.string	"map_set"
 n_mget:	.string	"map_get"
@@ -2963,13 +3048,13 @@ n_sfmt:	.string	"str_format"
 n_lmap:	.string	"list_map"
 n_lfilt: .string	"list_filter"
 n_mnew_call: .string	"  call lyn_aot_map_new\n"
-n_mset_call: .string	"  movq %%rax, %%rdx\n  popq %%rsi\n  popq %%rdi\n  call lyn_aot_map_set\n"
-n_mget_call: .string	"  movq %%rax, %%rsi\n  popq %%rdi\n  call lyn_aot_map_get\n"
+n_mset_call: .string	"  movq %%rax, %%rdx\n  popq %%rsi\n  leaq 8(%%rsp), %%rsp\n  popq %%rdi\n  leaq 8(%%rsp), %%rsp\n  call lyn_aot_map_set\n"
+n_mget_call: .string	"  movq %%rax, %%rsi\n  popq %%rdi\n  leaq 8(%%rsp), %%rsp\n  call lyn_aot_map_get\n"
 n_jparse_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_json_parse\n"
 n_jstr_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_json_stringify\n"
-n_sfmt_call: .string	"  movq %%rax, %%rsi\n  popq %%rdi\n  call lyn_aot_str_format\n"
-n_lmap_call: .string	"  movq %%rax, %%rsi\n  popq %%rdi\n  call lyn_aot_list_map\n"
-n_lfilt_call: .string	"  movq %%rax, %%rsi\n  popq %%rdi\n  call lyn_aot_list_filter\n"
+n_sfmt_call: .string	"  movq %%rax, %%rsi\n  popq %%rdi\n  leaq 8(%%rsp), %%rsp\n  call lyn_aot_str_format\n"
+n_lmap_call: .string	"  movq %%rax, %%rsi\n  popq %%rdi\n  leaq 8(%%rsp), %%rsp\n  call lyn_aot_list_map\n"
+n_lfilt_call: .string	"  movq %%rax, %%rsi\n  popq %%rdi\n  leaq 8(%%rsp), %%rsp\n  call lyn_aot_list_filter\n"
 n_mput:	.string	"mem_put"
 n_mgetm: .string	"mem_get"
 n_mhas:	.string	"mem_has"
@@ -2982,14 +3067,14 @@ n_mgetm_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_mem_get\n"
 n_mhas_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_mem_has\n"
 n_mhash_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_mem_hash\n"
 n_mref_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_mem_ref\n"
-n_mpacl_call: .string	"  movq %%rax, %%rsi\n  popq %%rdi\n  call lyn_aot_mem_put_acl\n"
+n_mpacl_call: .string	"  movq %%rax, %%rsi\n  popq %%rdi\n  leaq 8(%%rsp), %%rsp\n  call lyn_aot_mem_put_acl\n"
 n_macl_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_mem_acl\n"
 n_grad:	.string	"grad"
 n_jvp:	.string	"jvp"
 n_grad_rev: .string	"grad_rev"
 n_vjp:	.string	"vjp"
 n_grad_lea: .string	"  leaq %s(%%rip), %%rdi\n"
-n_grad_call: .string	"  popq %%rsi\n  call lyn_aot_grad\n"
-n_jvp_call: .string	"  popq %%rdx\n  popq %%rsi\n  call lyn_aot_jvp\n"
-n_vjp_call: .string	"  popq %%rdx\n  popq %%rsi\n  call lyn_aot_vjp\n"
+n_grad_call: .string	"  popq %%rsi\n  leaq 8(%%rsp), %%rsp\n  call lyn_aot_grad\n"
+n_jvp_call: .string	"  popq %%rdx\n  leaq 8(%%rsp), %%rsp\n  popq %%rsi\n  leaq 8(%%rsp), %%rsp\n  call lyn_aot_jvp\n"
+n_vjp_call: .string	"  popq %%rdx\n  leaq 8(%%rsp), %%rsp\n  popq %%rsi\n  leaq 8(%%rsp), %%rsp\n  call lyn_aot_vjp\n"
 	.section	.note.GNU-stack,"",@progbits

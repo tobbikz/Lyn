@@ -1,0 +1,45 @@
+m/patch
+
+/// Exact text replacement for scripts and agents. The old text must occur exactly
+/// COUNT times (default 1); otherwise nothing is written and the exit code is 1.
+///
+///   lyn tools/patch.lyn FILE OLD_FILE NEW_FILE [COUNT]
+///
+/// OLD_FILE and NEW_FILE hold the texts, so no quoting is needed. CRLF files stay CRLF.
+
+f/lf(s:S)>S{^str_replace(s,"\r\n","\n")}
+
+f/to_int(s:S)>I{
+  n:=0
+  i:=0
+  k:=str_len(s)
+  @i<k{
+    n=n*10+str_find("0123456789",str_slice(s,i,i+1))
+    i=i+1
+  }
+  ^n
+}
+
+f/main()>U/io,fs{
+  a:=args()
+  ?len(a)<3{
+    print("usage: lyn tools/patch.lyn FILE OLD_FILE NEW_FILE [COUNT]")
+    exit(2)
+  }
+  file:=get(a,0)
+  raw:=read_file(file)
+  old:=lf(read_file(get(a,1)))
+  new:=lf(read_file(get(a,2)))
+  want:=1
+  ?len(a)>3{want=to_int(get(a,3))}
+  text:=lf(raw)
+  found:=str_count(text,old)
+  ?found!=want{
+    print(str_concat(str_concat(str_concat("patch: ",file),": found "),str_concat(str_int(found),str_concat(", wanted ",str_int(want)))))
+    exit(1)
+  }
+  out:=str_replace(text,old,new)
+  ?str_find(raw,"\r\n")>=0{out=str_replace(out,"\n","\r\n")}
+  write_file(file,out)
+  print(str_concat(str_concat("patched ",file),str_concat(" x",str_int(found))))
+}

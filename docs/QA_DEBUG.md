@@ -1,0 +1,63 @@
+# Build, test, search, debug
+
+```bash
+scripts/build.sh                 # Linux x86_64, needs only cc + binutils
+lyn qa                           # every test under $LYN_ROOT/tests, in parallel
+lyn qa -k 553 -t 5 -j 2 tests    # filter by path text, seconds per run, jobs
+lyn grep [-i] [-l] [-c] TEXT [PATH...]
+lyn debug app.lyn                # stop at the first statement
+lyn debug app.lyn 42 util_fn     # stop at line 42 and on entry to util_fn
+```
+
+## Tests are `.lyn` files
+
+Expectations are `//` comments; each test runs with `--eval` and by default:
+
+| Comment | Meaning |
+|---|---|
+| `// expect: TEXT` | output, one per line; exit 0 |
+| `// expect-err: TEXT` | output contains TEXT; exit is not 0 |
+| `// expect-out: a\|b` | exit is not 0; line N starts with part N |
+| `// env: K=V` | environment for the run |
+| `// args: --flag` | run once as `lyn --flag FILE` |
+
+A file under `parity/` needs no comments: `--eval` and the default tier must print the
+same, down to `file:line` in errors, and exit the same. Benchmarks: `scripts/bench.sh`.
+
+## Errors
+
+`lyn: E514: division by zero (in fn util.half) at util.lyn:3`, then one `called from`
+line per active call (eval only). AOT binaries carry line tables for gdb / addr2line.
+
+Debugger commands: `s` step, `n` next, `c` continue, `b LINE|FN`, `l` locals,
+`p NAME`, `t` calls, `q` quit. An empty line repeats the last one.
+
+In the debugger `m` prints time, memory, disk and collector totals, and `w` prints what
+each step cost.
+
+## Measure
+
+```bash
+lyn prof app.lyn          # evaluator: totals, then functions and lines by CPU time
+lyn stat [-n 5] app.lyn   # eval, build and native: wall, cpu, peak memory, disk, faults
+```
+
+`lyn prof` samples CPU time about every millisecond; calls and allocated bytes are exact.
+`disk` is what reached the device; `files` also counts cached reads, pipes and the terminal.
+
+## Memory
+
+The evaluator and AOT binaries collect garbage (`src/host/x86_64/gc.S`). `LYN_GC_STRESS=1 lyn qa`
+collects on every allocation and poisons freed cells: run it after touching eval or kits.
+
+## Scripts in Lyn, not Python
+
+`src/host/x86_64/text.S` adds what scripts need: `str_find`, `str_count`, `str_replace`,
+`str_split`, `str_join`, `str_trim`, `str_lower`, `str_upper`, `args`, `exit`,
+`file_exists`, `list_dir`, and `proc_run(argv, stdin)`, which starts a program without a
+shell and returns the TAINTED text `Tn|CODE|STDOUT`.
+
+```bash
+lyn script.lyn one two                              # args() is ["one","two"]
+lyn tools/patch.lyn FILE OLD_FILE NEW_FILE [COUNT]  # exact, counted replacement
+```
