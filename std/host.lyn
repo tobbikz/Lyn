@@ -23,8 +23,8 @@ i/gui
 ///   168 repaint  176 answers written  184 window open  192 click time  200 click x
 ///   208 click y  216 clicks  224 waking names  232 how many  240 last snapshot size
 ///   248 focused window
-/// name record, 64 bytes each: 0 scroll  8 edit  16 register  24 colour + 1  32 hover F
-///   40 press F  48 focus F  56 awake
+/// name record, 72 bytes each: 0 scroll  8 edit  16 register  24 colour + 1  32 hover F
+///   40 press F  48 focus F  56 awake  64 picture + 1
 /// canvas block: 0 commands  8 how many  16 room  24 regions  32 how many  40 room
 ///   48 texts  56 used  64 room  72 dropped  80 truncated  88 mouse x  96 mouse y  104 down
 ///   112 button  120 mods  128 hover  136 pressed  144 focus  152 dragged scroll bar
@@ -38,6 +38,8 @@ i/gui
 /// register: 0 now F  8 from F  16 to F  24 start  32 ms  40 linear
 
 f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
+/// for functions that return a C int
+f/ci(n:S,a:L)>I/io{^ffi_int(ffi_sym(0,n),a)}
 f/g(h:I,o:I)>I/io{^ffi_get(h,o,8)}
 f/p(h:I,o:I,v:I)>I/io{^ffi_put(h,o,8,v)}
 f/v(b:I,i:I)>I/io{^ffi_get(b,i*8,8)}
@@ -50,7 +52,7 @@ f/canvas()>I/io{
 }
 .f/make(headless:B)>I/io{
   h:=ffi_mem(512)
-  r:=mem_ints(h,24,ffi_mem(1024*64),1024,ffi_mem(4096),0,0,ffi_mem(8),1)
+  r:=mem_ints(h,24,ffi_mem(1024*72),1024,ffi_mem(4096),0,0,ffi_mem(8),1)
   r=p(h,104,ffi_mem(2048))
   r=p(h,224,ffi_mem(4096))
   ?headless==true{
@@ -73,12 +75,12 @@ f/rec(h:I,n:I)>I/io{
   room:=g(h,32)
   ?n>=room{
     more:=(n+1)*2
-    t:=ffi_mem(more*64)
-    r:=c("memcpy",[t,g(h,24),room*64])
+    t:=ffi_mem(more*72)
+    r:=c("memcpy",[t,g(h,24),room*72])
     r=ffi_free(g(h,24))
     r=mem_ints(h,24,t,more)
   }
-  ^g(h,24)+n*64
+  ^g(h,24)+n*72
 }
 f/name_get(h:I,n:I,o:I)>I/io{
   ?n==0{^0}
@@ -134,7 +136,7 @@ f/palette(h:I,text:S)>I/io{
   r=p(h,112,n)
   i=0
   @i<g(h,32){
-    r=p(g(h,24),i*64+24,0)
+    r=p(g(h,24),i*72+24,0)
     i=i+1
   }
   ^0
@@ -857,8 +859,16 @@ f/bars(sf:I,s:I,t:I,n:I,dx:I,dy:I)>I/io{
   ^r
 }
 
+/// a PNG file, read once; 0 when it cannot be read
+f/picture(h:I,n:I)>I/io,fs{
+  k:=name_get(h,n,64)
+  ?k!=0{^k-1}
+  t:=px_load(name_of(n))
+  r:=p(rec(h,n),64,t+1)
+  ^t
+}
 /// all commands of a canvas on the window's surface
-f/render(h:I,s:I)>I/io{
+f/render(h:I,s:I)>I/io,fs{
   w:=g(h,0)
   sf:=win.surface(w)
   now:=now_ms()
@@ -911,6 +921,7 @@ f/render(h:I,s:I)>I/io{
     ?kind==1{r=px_box(sf,0,0,win.width(w),win.height(w),0,k)}
     ?kind==6{r=gradient(sf,q,x,y)}
     ?kind==7{r=shadow(sf,q,x,y)}
+    ?kind==9{r=px_image(sf,picture(h,v(q,31)),x,y,v(q,3),v(q,4))}
     ?kind>=10{
       ?kind==12{r=paint_edit(h,s,q,x,y)}
       ?top<100{
@@ -978,7 +989,7 @@ f/paint_edit(h:I,s:I,q:I,x:I,y:I)>I/io{
   ^edit.paint(e,g(h,0),x,y,v(q,3),v(q,4),v(q,12),v(q,13),ffi_str(g(s,48)+v(q,32)),q+128,n==g(s,144),g(h,72))
 }
 /// the canvas, and over it a dialog when one is open
-.f/paint(h:I)>I/io{
+.f/paint(h:I)>I/io,fs{
   r:=win.begin(g(h,0))
   r=px_box(win.surface(g(h,0)),0,0,win.width(g(h,0)),win.height(g(h,0)),0,4279374356)
   ?g(h,152)!=0{r=render(h,g(h,152))}
@@ -1108,7 +1119,10 @@ f/draw(h:I,s:I,kind:I,j:Json,text:S)>S/io{
     r=p(q,224,id(map_or(j,"ra","")))
     ^""
   }
-  ?kind==9{^"eno pictures yet"}
+  ?kind==9{
+    r=p(q,248,id(map_or(j,"path","")))
+    ^""
+  }
   ?kind>=10{^""}
   r=p(q,128,k(h,j,"color",white))
   n=id(map_or(j,"on",""))
@@ -1557,7 +1571,7 @@ f/window_event(h:I,s:I,e:S)>I/io{
 }
 /// what the window has to say, then paint when something changed. Returns how many ms the
 /// caller may wait before the next turn
-.f/turn(h:I)>I/io{
+.f/turn(h:I)>I/io,fs{
   ?g(h,8)==1{^1000}
   ?g(h,184)==0{^1000}
   w:=g(h,0)
@@ -1649,7 +1663,7 @@ f/shut(h:I,keep:I)>I/io{
   ^dirty(h)
 }
 /// the next event of the dialog; waits for it
-f/ask(h:I)>S/io{
+f/ask(h:I)>S/io,fs{
   e:=told(h)
   ms:=0
   r:=0
@@ -1719,7 +1733,7 @@ f/alert(h:I,title:S,msg:S,confirm:I)>I/io,fs{
   ^ans
 }
 
-f/is_dir(p:S)>B/io{^c("access",[str_concat(p,"/."),0])==0}
+f/is_dir(p:S)>B/io{^ci("access",[str_concat(p,"/."),0])==0}
 f/parent(p:S)>S{
   i:=str_len(p)-1
   @i>0{

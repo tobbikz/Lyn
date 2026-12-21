@@ -1,0 +1,16 @@
+m/touch
+i/sys
+/// touch FILE...             make empty files, or set their date to now
+f/main()>U/io{
+  p:=sys.names(args(),"")
+  bad:=0
+  i:=0
+  @i<len(p){
+    ?sys.touch(get(p,i))==false{
+      r:=sys.say(str_concat("lyn touch: ",sys.why(get(p,i))))
+      bad=1
+    }
+    i=i+1
+  }
+  exit(bad)
+}

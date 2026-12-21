@@ -9,7 +9,8 @@ m/font
 
 /// file block: 0 data  8 units per em  16 long loca  24 loca  32 glyf  40 hmtx  48 metrics
 ///   56 cmap  64 cmap format  72 ascent  80 descent  88 glyph count  96 fallback  104 points
-/// size block (the header px_text leaves free): 0 file  8 pixels  16 ascent px  24 line px
+/// size block (the header px_text leaves free): 0 file  8 pixels  16 ascent  24 line height
+///   32 screen pixels per 100 units: what it tells and takes is in units
 
 f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
 f/g(h:I,o:I)>I/io{^ffi_get(h,o,8)}
@@ -27,11 +28,11 @@ f/floor(x:F)>I{
   ^i
 }
 
-f/table(d:I,tag:I)>I/io{
-  n:=u2(d,4)
+f/table(d:I,base:I,tag:I)>I/io{
+  n:=u2(d,base+4)
   i:=0
   @i<n{
-    ?u4(d,12+i*16)==tag{^u4(d,20+i*16)}
+    ?u4(d,base+12+i*16)==tag{^u4(d,base+20+i*16)}
     i=i+1
   }
   ^0
@@ -67,15 +68,21 @@ f/pick_cmap(f:I,d:I,t:I)>I/io{
   r=c("fread",[d,1,n,fh])
   r=c("fclose",[fh])
   v:=u4(d,0)
+  /// "ttcf": several fonts in a file, the first one
+  base:=0
+  ?v==1953784678{
+    base=u4(d,12)
+    v=u4(d,base)
+  }
   /// 0x00010000 or "true"
   ?v!=65536{?v!=1953658213{r=ffi_free(d) ^0}}
-  head:=table(d,1751474532)
-  loca:=table(d,1819239265)
-  glyf:=table(d,1735162214)
-  cm:=table(d,1668112752)
-  hhea:=table(d,1751672161)
-  hmtx:=table(d,1752003704)
-  maxp:=table(d,1835104368)
+  head:=table(d,base,1751474532)
+  loca:=table(d,base,1819239265)
+  glyf:=table(d,base,1735162214)
+  cm:=table(d,base,1668112752)
+  hhea:=table(d,base,1751672161)
+  hmtx:=table(d,base,1752003704)
+  maxp:=table(d,base,1835104368)
   ?head*loca/1000==0{r=ffi_free(d) ^0}
   ?glyf==0{r=ffi_free(d) ^0}
   f:=ffi_mem(128)
@@ -329,24 +336,43 @@ f/outline(f:I,i:I,acc:I,s:F,ox:F,oy:F,deep:I)>I/io{
   ^1
 }
 
-.f/size(f:I,px:I)>I/io{
+.f/size(f:I,px:I)>I/io{^scaled(f,px,100)}
+/// for a surface with px_scale(percent)
+.f/scaled(f:I,units:I,percent:I)>I/io{
+  px:=(units*percent+50)/100
   z:=ffi_mem(64+4096*32)
   r:=p(z,0,f)
   r=p(z,8,px)
   s:=to_float(px)/to_float(g(f,8))
+  s=s*100.0/to_float(percent)
   a:=to_int(to_float(g(f,72))*s+0.5)
   r=p(z,16,a)
   r=p(z,24,a+to_int(to_float(g(f,80))*s+0.5))
+  r=p(z,32,percent)
   ^z
 }
 .f/ascent(z:I)>I/io{^g(z,16)}
 .f/line(z:I)>I/io{^g(z,24)}
 
-/// draw one character into the cache
+/// a full cache starts again
 f/add(z:I,cp:I)>I/io{
+  ?ffi_get(z,56,4)>=3000{
+    i:=0
+    r:=0
+    @i<4096{
+      r=ffi_free(g(z,64+i*32+16))
+      i=i+1
+    }
+    r=ffi_call(ffi_sym(0,"memset"),[z+64,0,4096*32])
+    r=ffi_put(z,56,4,0)
+  }
+  ^add1(z,cp)
+}
+/// draw one character into the cache
+f/add1(z:I,cp:I)>I/io{
   f:=g(z,0)
   /// a tab is four spaces wide, other control characters nothing
-  ?cp==9{^px_glyph(z,9,0,0,0,0,0,wide(z," ")*4)}
+  ?cp==9{^px_glyph(z,9,0,0,0,0,0,wide(z," ")*4*g(z,32)/100)}
   ?cp<32{^px_glyph(z,cp,0,0,0,0,0,0)}
   i:=glyph_of(f,cp)
   @i==0{
@@ -383,7 +409,8 @@ f/add(z:I,cp:I)>I/io{
     r=add(z,0-w)
     w=px_text(0,z,0.0,0.0,s,0)
   }
-  ^w
+  ?g(z,32)==100{^w}
+  ^w*100/g(z,32)
 }
 /// y is the baseline. surface 0 only measures.
 .f/draw(sf:I,z:I,x:F,y:F,s:S,colour:I)>I/io{
@@ -393,6 +420,6 @@ f/add(z:I,cp:I)>I/io{
     r=add(z,0-w)
     w=px_text(sf,z,x,y,s,colour)
   }
-  ^(w+32)/64
+  ^(w*100/g(z,32)+32)/64
 }
 .f/width(z:I,s:S)>I/io{^draw(0,z,0.0,0.0,s,0)}

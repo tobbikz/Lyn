@@ -1,9 +1,11 @@
-m/gui_host
+m/gui_program
 i/host
 i/link
 i/win
 
-/// The interface host as a program (std/host.lyn does the work).
+/// gui --daemon|--serve|--call|--stop DIR   the interface host, for programs (docs/GUI_BAR.md)
+///
+/// std/host.lyn does the work.
 ///   --daemon DIR   start one in the background, return when it is ready
 ///   --serve DIR    the same, here
 ///   --call DIR     run the operations in DIR/req; answers in DIR/res.N
@@ -12,6 +14,8 @@ i/win
 /// LYN_GUI=dump draws without a screen.
 
 f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
+/// for functions that return a C int
+f/ci(n:S,a:L)>I/io{^ffi_int(ffi_sym(0,n),a)}
 f/dump()>B/io{^env_get("LYN_GUI")=="dump"}
 
 f/serve(dir:S)>I/io,fs{
@@ -44,8 +48,8 @@ f/serve(dir:S)>I/io,fs{
       }
     }
   }
-  r=c("unlink",[str_concat(dir,"/sock")])
-  r=c("unlink",[str_concat(dir,"/ready")])
+  r=ci("unlink",[str_concat(dir,"/sock")])
+  r=ci("unlink",[str_concat(dir,"/ready")])
   ^0
 }
 f/daemon(dir:S)>I/io,fs{
@@ -55,16 +59,16 @@ f/daemon(dir:S)>I/io,fs{
     print("running")
     ^0
   }
-  r:=c("mkdir",[dir,448])
-  r=c("unlink",[str_concat(dir,"/ready")])
-  me:=c("fork",[])
+  r:=ci("mkdir",[dir,448])
+  r=ci("unlink",[str_concat(dir,"/ready")])
+  me:=ci("fork",[])
   ?me==0{
     r=c("setsid",[])
-    nul:=c("open",["/dev/null",2])
-    log:=c("open",[str_concat(dir,"/log"),577,384])
-    r=c("dup2",[nul,0])
-    r=c("dup2",[log,1])
-    r=c("dup2",[log,2])
+    nul:=ci("open",["/dev/null",2])
+    log:=ci("open",[str_concat(dir,"/log"),577,384])
+    r=ci("dup2",[nul,0])
+    r=ci("dup2",[log,1])
+    r=ci("dup2",[log,2])
     r=c("_exit",[serve(dir)])
   }
   i:=0
@@ -102,7 +106,7 @@ f/main()>U/io,fs{
     exit(call(dir,read_file(p)))
   }
   fd:=0
-  ?what=="--file"{fd=c("open",[dir,0])}
+  ?what=="--file"{fd=ci("open",[dir,0])}
   ?fd<0{
     print("lyn gui: cannot read the file")
     exit(1)

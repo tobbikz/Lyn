@@ -2,9 +2,12 @@
  *
  * A surface is a block of memory: w:i32 h:i32 · clip x0 y0 x1 y1:i32 · data ptr at 24 ·
  * one 32-bit word per pixel, 0xXXRRGGBB, rows top to bottom without padding.
+ * A scale at 32 multiplies positions and sizes when drawing, so programs count in units
+ * that look the same on every screen (px_scale). px_clip always counts in pixels.
  * Colours are 0xAARRGGBB. Coordinates are Float (Int is accepted), so motion is smooth.
  *
  *   px_new(w, h) > I        px_free(s)       px_data(s) > I
+ *   px_scale(s, percent)                     100 is one pixel per unit
  *   px_clip(s, x, y, w, h)                   integers, cut to the surface
  *   px_box(s, x, y, w, h, r, colour)         filled, round corners, antialiased
  *   px_ring(s, x, y, w, h, r, lw, colour)    outline of width lw, inside the box
@@ -30,7 +33,8 @@
 	.section	.note.GNU-stack,"",@progbits
 	.set	S_CLIP, 8
 	.set	S_DATA, 24
-	.set	S_SIZE, 32
+	.set	S_SCALE, 32			/* screen pixels per unit, Float */
+	.set	S_SIZE, 40
 	.set	CACHE, 4096			/* glyphs per font block, power of two */
 	.text
 
@@ -59,6 +63,7 @@
 	.endm
 
 /* rdi=signature "iifs" rsi=out: evaluate all arguments. i Int, f Float or Int, s Str */
+	.globl	rs_args
 	.type	rs_args, @function
 rs_args:
 	pushq	%rbp
@@ -145,6 +150,8 @@ h_px_new:
 	movl	%edx, S_CLIP+8(%rax)
 	movl	%ecx, S_CLIP+12(%rax)
 	movq	%rbx, S_DATA(%rax)
+	movsd	r_one(%rip), %xmm0
+	movsd	%xmm0, S_SCALE(%rax)
 	movq	%rax, %rdi
 	addq	$24, %rsp
 	jmp	sp_int
@@ -167,6 +174,20 @@ h_px_free:
 .Lrs_zero:
 	xorl	%edi, %edi
 	addq	$8, %rsp
+	jmp	sp_int
+
+	.globl	h_px_scale
+h_px_scale:
+	subq	$24, %rsp
+	leaq	r_ii(%rip), %rdi
+	movq	%rsp, %rsi
+	call	rs_args
+	movq	(%rsp), %rax
+	cvtsi2sdq	8(%rsp), %xmm0
+	divsd	r_100(%rip), %xmm0
+	movsd	%xmm0, S_SCALE(%rax)
+	xorl	%edi, %edi
+	addq	$24, %rsp
 	jmp	sp_int
 
 	.globl	h_px_data
@@ -582,6 +603,14 @@ h_px_line:
 	je	9f
 	cvtsi2sdl	%eax, %xmm0
 	movsd	%xmm0, 72(%rsp)
+	movsd	S_SCALE(%rbx), %xmm7
+	movl	$8, %eax
+1:	movsd	(%rsp,%rax), %xmm0
+	mulsd	%xmm7, %xmm0
+	movsd	%xmm0, (%rsp,%rax)
+	addl	$8, %eax
+	cmpl	$48, %eax
+	jb	1b
 	movsd	40(%rsp), %xmm0
 	mulsd	r_half(%rip), %xmm0
 	addsd	r_half(%rip), %xmm0
@@ -883,6 +912,33 @@ h_mem_count:
 2:	addq	$24, %rsp
 	jmp	sp_int
 
+/* mem_words(ptr, n) > I: runs of bytes above a space */
+	.globl	h_mem_words
+h_mem_words:
+	subq	$24, %rsp
+	leaq	r_ii(%rip), %rdi
+	movq	%rsp, %rsi
+	call	rs_args
+	movq	(%rsp), %rsi
+	movq	8(%rsp), %rcx
+	xorl	%edi, %edi
+	movl	$1, %edx			/* the byte before was a blank */
+1:	testq	%rcx, %rcx
+	jle	2f
+	xorl	%eax, %eax
+	cmpb	$33, (%rsi)
+	setb	%al
+	xorl	$1, %eax
+	andl	%eax, %edx			/* a word starts here */
+	addq	%rdx, %rdi
+	movl	%eax, %edx
+	xorl	$1, %edx
+	incq	%rsi
+	decq	%rcx
+	jmp	1b
+2:	addq	$24, %rsp
+	jmp	sp_int
+
 	.globl	h_mem_nth
 h_mem_nth:
 	subq	$40, %rsp
@@ -1106,6 +1162,7 @@ h_px_clip:
 
 
 /* rdi=first pixel rsi=count r8d=colour r9d=alpha 0..255 */
+	.globl	rs_span
 	.type	rs_span, @function
 rs_span:
 	testq	%rsi, %rsi
@@ -1208,7 +1265,39 @@ rs_shape:
 	je	.Lsh_done
 	cvtsi2sdl	%eax, %xmm0
 	movsd	%xmm0, 48(%rsp)
-	movsd	8(%rdi), %xmm0			/* x */
+	movsd	S_SCALE(%rbx), %xmm7
+	ucomisd	r_one(%rip), %xmm7
+	je	3f
+	movl	$8, %eax			/* x y w h r lw */
+1:	movsd	(%rdi,%rax), %xmm0
+	mulsd	%xmm7, %xmm0
+	movsd	%xmm0, (%rdi,%rax)
+	addl	$8, %eax
+	cmpl	$56, %eax
+	jb	1b
+	/* square filled boxes land on whole pixels, or neighbours would show a seam */
+	xorpd	%xmm0, %xmm0
+	ucomisd	40(%rdi), %xmm0
+	jne	3f
+	ucomisd	48(%rdi), %xmm0
+	jne	3f
+	movl	$8, %eax
+2:	movsd	(%rdi,%rax), %xmm0
+	movapd	%xmm0, %xmm1
+	addsd	16(%rdi,%rax), %xmm1
+	cvtsd2si	%xmm0, %rcx
+	cvtsd2si	%xmm1, %rdx
+	subq	%rcx, %rdx
+	jg	21f
+	movl	$1, %edx			/* a thin line never disappears */
+21:	cvtsi2sdq	%rcx, %xmm0
+	cvtsi2sdq	%rdx, %xmm1
+	movsd	%xmm0, (%rdi,%rax)
+	movsd	%xmm1, 16(%rdi,%rax)
+	addl	$8, %eax
+	cmpl	$24, %eax
+	jb	2b
+3:	movsd	8(%rdi), %xmm0			/* x */
 	movsd	16(%rdi), %xmm1			/* y */
 	movsd	24(%rdi), %xmm2
 	movsd	32(%rdi), %xmm3
@@ -1625,6 +1714,12 @@ h_px_text:
 	shrl	$24, %eax
 	je	7f
 	movl	%eax, 56(%rsp)
+	movsd	16(%rsp), %xmm0
+	mulsd	S_SCALE(%r14), %xmm0
+	movsd	%xmm0, 16(%rsp)
+	movsd	24(%rsp), %xmm0
+	mulsd	S_SCALE(%r14), %xmm0
+	movsd	%xmm0, 24(%rsp)
 	xorl	%ebp, %ebp
 	movq	32(%rsp), %rbx
 3:	cmpb	$0, (%rbx)
@@ -2022,6 +2117,7 @@ r_one:	.double	1.0
 r_mone:	.double	-1.0
 r_max:	.double	16384.0
 r_64:	.double	64.0
+r_100:	.double	100.0
 r_onef:	.float	1.0
 r_255f:	.float	255.0
 r_i:	.string	"i"
@@ -2059,4 +2155,4 @@ r_size:	.string	"drawing: size out of range"
 n_\x:	.string	"\x"
 	.endr
 	.endm
-	NAMES	px_new, px_free, px_sync, px_save, px_copy, px_fade, px_line, px_at, name_id, name_of, mem_ints, mem_count, mem_nth, mem_lex, px_data, px_clip, px_box, px_ring, px_text, px_glyph, ol_new, ol_line, ol_quad, ol_mask, mem_be, str_code, str_chr
+	NAMES	px_scale, px_new, px_free, px_sync, px_save, px_copy, px_fade, px_line, px_at, name_id, name_of, mem_ints, mem_count, mem_nth, mem_words, mem_lex, px_data, px_clip, px_box, px_ring, px_text, px_glyph, ol_new, ol_line, ol_quad, ol_mask, mem_be, str_code, str_chr
