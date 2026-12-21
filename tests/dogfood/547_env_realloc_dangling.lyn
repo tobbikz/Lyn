@@ -1,0 +1,18 @@
+// expect: 150
+// env: MALLOC_MMAP_THRESHOLD_=1024
+// env: MALLOC_TOP_PAD_=0
+// #547: the eval env stack was realloc'ed (cap 64, 128, ..) while an assignment held a pointer
+// to its target slot across the RHS call; with a moving allocator the write went to freed memory
+// (wrong or missing values depending only on how much had been allocated before).
+m/envrec
+f/rec(n: I) > I {
+  a := n
+  b := n + 1
+  ?n==0{ ^0 }
+  r := 0
+  r = rec(n - 1)
+  ^(r + 1)
+}
+f/main()>U/io{
+  print(str_int(rec(150)))
+}
