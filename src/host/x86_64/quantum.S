@@ -20,7 +20,7 @@ q_check_qid:
 .Lbadqid:
 	leaq	q_e546(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 
 /* ── q_bump_gc: increment gate counter ── */
 	.type	q_bump_gc, @function
@@ -43,7 +43,7 @@ q_argf:
 	je	.Lqaf_i
 	leaq	q_neednum(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 .Lqaf_i:
 	cvtsi2sdq	16(%rsp), %xmm0
 	addq	$56, %rsp
@@ -170,7 +170,7 @@ q_quota_check:
 .Lqq_die:
 	leaq	q_e505(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 	.size	q_quota_check, .-q_quota_check
 
 /* ═══════════════════ Handlers ═══════════════════ */
@@ -226,7 +226,7 @@ h_qalloc:
 .Lqcap:
 	leaq	q_e545(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 
 /* ── h(q) — Hadamard ── */
 	.globl	h_h_gate
@@ -344,10 +344,10 @@ h_rx_gate:
 	/* save θ/2, compute cos and sin */
 	subq	$80, %rsp		/* 64 for matrix + 16 scratch */
 	movsd	%xmm0, 64(%rsp)	/* save θ/2 */
-	call	cos@PLT			/* xmm0 = cos(θ/2) */
+	call	al_cos			/* xmm0 = cos(θ/2) */
 	movsd	%xmm0, 72(%rsp)	/* save c */
 	movsd	64(%rsp), %xmm0
-	call	sin@PLT			/* xmm0 = sin(θ/2) */
+	call	al_sin			/* xmm0 = sin(θ/2) */
 	/* Build matrix on stack: [c,0, 0,-s, 0,-s, c,0] */
 	movsd	72(%rsp), %xmm1	/* c */
 	/* xmm0 = s */
@@ -394,10 +394,10 @@ h_ry_gate:
 	mulsd	%xmm1, %xmm0
 	subq	$80, %rsp
 	movsd	%xmm0, 64(%rsp)
-	call	cos@PLT
+	call	al_cos
 	movsd	%xmm0, 72(%rsp)
 	movsd	64(%rsp), %xmm0
-	call	sin@PLT
+	call	al_sin
 	movsd	72(%rsp), %xmm1	/* c */
 	/* xmm0 = s */
 	xorpd	%xmm2, %xmm2
@@ -442,10 +442,10 @@ h_rz_gate:
 	mulsd	%xmm1, %xmm0
 	subq	$80, %rsp
 	movsd	%xmm0, 64(%rsp)
-	call	cos@PLT
+	call	al_cos
 	movsd	%xmm0, 72(%rsp)
 	movsd	64(%rsp), %xmm0
-	call	sin@PLT
+	call	al_sin
 	movsd	72(%rsp), %xmm1	/* c = cos(θ/2) */
 	/* xmm0 = s = sin(θ/2) */
 	xorpd	%xmm2, %xmm2
@@ -611,6 +611,10 @@ h_ccx:
 	.globl	h_cnot
 	.type	h_cnot, @function
 h_cnot:
+	/* parity wrapper: body does an even number of 8-byte pushes/subs, so SysV alignment only holds if it is entered with %rsp 16-aligned */
+	call	h_cnot_body
+	ret
+h_cnot_body:
 	movl	$2, %edi
 	call	sp_need
 	xorl	%edi, %edi
@@ -637,7 +641,7 @@ h_cnot:
 	movslq	%ebx, %rcx
 	movq	q_tmp(%rip), %r8
 	xorl	%eax, %eax
-	call	snprintf@PLT
+	call	al_snprintf
 	movq	q_cpl(%rip), %rdi
 	movq	%rsp, %rsi
 	call	strstr@PLT
@@ -650,7 +654,7 @@ h_cnot:
 	movq	q_tmp(%rip), %rcx
 	movslq	%ebx, %r8
 	xorl	%eax, %eax
-	call	snprintf@PLT
+	call	al_snprintf
 	movq	q_cpl(%rip), %rdi
 	movq	%rsp, %rsi
 	call	strstr@PLT
@@ -659,11 +663,11 @@ h_cnot:
 	addq	$32, %rsp
 	leaq	q_e546(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 .Lcn_same:
 	leaq	q_e546_same(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 .Lcn_cplok:
 	addq	$32, %rsp
 .Lcn_nocpl:
@@ -779,7 +783,7 @@ h_measure:
 	je	.Lm_nobreak
 	leaq	q_e547(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 .Lm_nobreak:
 	xorl	%edi, %edi
 	call	sp_argi
@@ -978,7 +982,7 @@ h_measure_shots:
 .Lmsom:
 	leaq	q_e545(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 
 /* ── quantum_gate_count() → Int ── */
 	.globl	h_quantum_gate_count

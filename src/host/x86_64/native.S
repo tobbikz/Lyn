@@ -45,9 +45,39 @@ native_try:
 	testl	%eax, %eax
 	je	.Ldis
 
+	leaq	n_eval(%rip), %rsi
+	movq	%rbx, %rdi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	je	.Leval
+
 .Lnno:
+	/* Auto-AOT: bare `lyn file.lyn` → try AOT, gap → eval (same as --native).
+	 * Opt out: --eval FILE · LYN_FORCE_EVAL=1 */
+	cmpl	$2, %r13d
+	jne	.Lnno_fe
+	cmpb	$45, (%rbx)			/* leading '-' = flag */
+	je	.Lnno_fe
+	leaq	n_force_eval(%rip), %rdi
+	call	getenv@PLT
+	testq	%rax, %rax
+	jz	.Lauto
+	cmpb	$0, (%rax)
+	je	.Lauto
+	/* LYN_FORCE_EVAL set → FE tree-walk */
+.Lnno_fe:
 	movl	$1, %eax
 	jmp	.Lnret
+.Lauto:
+	movq	%rbx, %r14
+	movl	$1, aot_quiet(%rip)
+	jmp	.Lnat_go
+.Leval:
+	/* --eval FILE → force tree-walk (skip auto-AOT) */
+	cmpl	$3, %r13d
+	jl	.Lnusage
+	movq	16(%r12), %r14
+	jmp	.Lnat_eval_quiet
 
 .Lobj:
 	call	n_paths
@@ -59,7 +89,7 @@ native_try:
 	leaq	n_asmsuf(%rip), %rdx
 	movq	%r15, %rcx
 	xorl	%eax, %eax
-	call	snprintf@PLT
+	call	al_snprintf
 	movq	%rsp, %rdi
 	call	aot_emit_all
 	leaq	512(%rsp), %rdi
@@ -68,9 +98,9 @@ native_try:
 	movq	%r15, %rcx
 	movq	%rsp, %r8
 	xorl	%eax, %eax
-	call	snprintf@PLT
+	call	al_snprintf
 	leaq	512(%rsp), %rdi
-	call	system@PLT
+	call	al_system
 	addq	$1024, %rsp
 	testl	%eax, %eax
 	jne	.Lnfail
@@ -111,6 +141,8 @@ native_try:
 	cmpl	$3, %r13d
 	jl	.Lnusage
 	movq	16(%r12), %r14
+	movl	$0, aot_quiet(%rip)
+.Lnat_go:
 	leaq	n_tmp(%rip), %r15
 	movl	$1, compile_soft(%rip)
 	leaq	compile_jmp(%rip), %rdi
@@ -121,17 +153,30 @@ native_try:
 	movq	%r15, %rsi
 	call	aot_build
 	movl	$0, compile_soft(%rip)
+	movl	$0, aot_quiet(%rip)
 	movq	%r15, %rdi
-	call	system@PLT
-	xorl	%eax, %eax
+	call	al_system
+	/* propagate the child's status: exit code, or 128+signal (crash must not look like success) */
+	movl	%eax, %ecx
+	movl	%ecx, %edx
+	andl	$0x7f, %edx
+	jnz	.Lnat_sig
+	movl	%ecx, %eax
+	shrl	$8, %eax
+	andl	$0xff, %eax
+	jmp	.Lnret
+.Lnat_sig:
+	leal	128(%rdx), %eax
 	jmp	.Lnret
 .Lnat_eval:
 	# surface gap → eval (honest notice; #40 — no silent bridge)
 	movl	$0, compile_soft(%rip)
+	movl	$0, aot_quiet(%rip)
 	movq	stderr(%rip), %rdi
 	leaq	n_bridge(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
+.Lnat_eval_quiet:
 	movq	%r14, %rdi
 	call	load_pipeline
 	subq	$80, %rsp
@@ -163,7 +208,7 @@ native_try:
 	leaq	32(%rsp), %rdi
 	xorl	%edx, %edx
 	movq	8(%rsp), %rsi
-	call	eval_fn
+	call	al_eval_fn
 	addq	$80, %rsp
 	xorl	%eax, %eax
 	jmp	.Lnret
@@ -177,19 +222,19 @@ native_try:
 	movq	16(%r12), %rdi
 	call	load_pipeline
 	leaq	n_dhead(%rip), %rdi
-	call	puts@PLT
+	call	al_puts
 	xorl	%eax, %eax
 	jmp	.Lnret
 
 .Lnusage:
 	leaq	n_use(%rip), %rdi
-	call	puts@PLT
+	call	al_puts
 	movl	$2, %edi
 	call	exit@PLT
 .Lnfail:
 	leaq	n_fail(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	call	al_die
 .Lnret:
 	popq	%r15
 	popq	%r14
@@ -223,7 +268,16 @@ n_paths:
 /* AOT unknown call: wrapping_* / str_int. rdi=call expr. eax=1 handled. */
 	.globl	aot_kit_call
 	.type	aot_kit_call, @function
+/* SysV: the body does 2 pushes, which leaves %rsp 16-byte MISaligned at every call below (aot_expr ->
+   snprintf then faults on vmovdqa). The extra return address pushed by this wrapper flips the parity
+   once, instead of touching ~40 epilogues. */
 aot_kit_call:
+	call	aot_kit_call_body
+	ret
+	.size	aot_kit_call, .-aot_kit_call
+
+	.type	aot_kit_call_body, @function
+aot_kit_call_body:
 	pushq	%rbx
 	pushq	%r12
 	movq	%rdi, %rbx
@@ -441,6 +495,30 @@ aot_kit_call:
 	call	strcmp@PLT
 	testl	%eax, %eax
 	je	.Lepi
+
+	leaq	n_etag(%rip), %rsi
+	movq	%r12, %rdi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	je	.Letag
+
+	leaq	n_isfor(%rip), %rsi
+	movq	%r12, %rdi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	je	.Lisfor
+
+	leaq	n_sqleval(%rip), %rsi
+	movq	%r12, %rdi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	je	.Lsqleval
+
+	leaq	n_sheval(%rip), %rsi
+	movq	%r12, %rdi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	je	.Lsheval
 
 	/* label / epistemic / provenance */
 	leaq	n_label(%rip), %rsi
@@ -697,6 +775,122 @@ aot_kit_call:
 	testl	%eax, %eax
 	je	.Ltad
 
+	/* #522 builtins: map / json / str_format / list_map|filter */
+	leaq	n_mnew(%rip), %rsi
+	movq	%r12, %rdi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	je	.Lmnew
+
+	leaq	n_mset(%rip), %rsi
+	movq	%r12, %rdi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	je	.Lmset
+
+	leaq	n_mget(%rip), %rsi
+	movq	%r12, %rdi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	je	.Lmget
+
+	leaq	n_jparse(%rip), %rsi
+	movq	%r12, %rdi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	je	.Ljparse
+
+	leaq	n_jstr(%rip), %rsi
+	movq	%r12, %rdi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	je	.Ljstr
+
+	leaq	n_sfmt(%rip), %rsi
+	movq	%r12, %rdi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	je	.Lsfmt
+
+	leaq	n_lmap(%rip), %rsi
+	movq	%r12, %rdi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	je	.Llmap
+
+	leaq	n_lfilt(%rip), %rsi
+	movq	%r12, %rdi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	je	.Llfilt
+
+	leaq	n_mput(%rip), %rsi
+	movq	%r12, %rdi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	je	.Lmput
+
+	leaq	n_mgetm(%rip), %rsi
+	movq	%r12, %rdi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	je	.Lmgetm
+
+	leaq	n_mhas(%rip), %rsi
+	movq	%r12, %rdi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	je	.Lmhas
+
+	leaq	n_mhash(%rip), %rsi
+	movq	%r12, %rdi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	je	.Lmhash
+
+	leaq	n_mref(%rip), %rsi
+	movq	%r12, %rdi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	je	.Lmref
+
+	leaq	n_mpacl(%rip), %rsi
+	movq	%r12, %rdi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	je	.Lmpacl
+
+	leaq	n_macl(%rip), %rsi
+	movq	%r12, %rdi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	je	.Lmacl
+
+	leaq	n_grad(%rip), %rsi
+	movq	%r12, %rdi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	je	.Lgrad
+
+	leaq	n_jvp(%rip), %rsi
+	movq	%r12, %rdi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	je	.Ljvp
+
+	/* scalar R→R: grad_rev ≡ grad (cotangent 1); full tape later */
+	leaq	n_grad_rev(%rip), %rsi
+	movq	%r12, %rdi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	je	.Lgrad
+
+	leaq	n_vjp(%rip), %rsi
+	movq	%r12, %rdi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	je	.Lvjp
+
 	xorl	%eax, %eax
 	popq	%r12
 	popq	%rbx
@@ -707,11 +901,11 @@ aot_kit_call:
 	jne	.Lakno
 	movq	32(%rbx), %rax
 	movq	(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_sleep_call(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, %eax
 	popq	%r12
 	popq	%rbx
@@ -722,11 +916,11 @@ aot_kit_call:
 	jne	.Lakno
 	movq	32(%rbx), %rax
 	movq	(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_lsum_call(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, %eax
 	popq	%r12
 	popq	%rbx
@@ -737,25 +931,25 @@ aot_kit_call:
 	jne	.Lakno
 	movq	32(%rbx), %rax
 	movq	(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_push(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movq	32(%rbx), %rax
 	movq	8(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_push(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movq	32(%rbx), %rax
 	movq	16(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_lset_call(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, %eax
 	popq	%r12
 	popq	%rbx
@@ -766,11 +960,11 @@ aot_kit_call:
 	jne	.Lakno
 	movq	32(%rbx), %rax
 	movq	(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_lpop_call(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, %eax
 	popq	%r12
 	popq	%rbx
@@ -781,25 +975,25 @@ aot_kit_call:
 	jne	.Lakno
 	movq	32(%rbx), %rax
 	movq	(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_push(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movq	32(%rbx), %rax
 	movq	8(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_push(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movq	32(%rbx), %rax
 	movq	16(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_lslice_call(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, %eax
 	popq	%r12
 	popq	%rbx
@@ -810,11 +1004,11 @@ aot_kit_call:
 	jne	.Lakno
 	movq	32(%rbx), %rax
 	movq	(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_http_call(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, aot_str(%rip)
 	movl	$1, %eax
 	popq	%r12
@@ -826,11 +1020,11 @@ aot_kit_call:
 	jne	.Lakno
 	movq	32(%rbx), %rax
 	movq	(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_abs_call(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, %eax
 	popq	%r12
 	popq	%rbx
@@ -841,11 +1035,11 @@ aot_kit_call:
 	jne	.Lakno
 	movq	32(%rbx), %rax
 	movq	(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_psum_call(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, %eax
 	popq	%r12
 	popq	%rbx
@@ -856,11 +1050,11 @@ aot_kit_call:
 	jne	.Lakno
 	movq	32(%rbx), %rax
 	movq	(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_psumn_call(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, %eax
 	popq	%r12
 	popq	%rbx
@@ -872,39 +1066,39 @@ aot_kit_call:
 	jne	.Lakno
 	movq	32(%rbx), %rax
 	movq	(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_push(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movq	32(%rbx), %rax
 	movq	8(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_push(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movq	32(%rbx), %rax
 	movq	16(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_push(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movq	32(%rbx), %rax
 	movq	24(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_push(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movq	32(%rbx), %rax
 	movq	32(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_wout_call(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, aot_str(%rip)
 	movl	$1, %eax
 	popq	%r12
@@ -916,11 +1110,11 @@ aot_kit_call:
 	jne	.Lakno
 	movq	32(%rbx), %rax
 	movq	(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_ik_call(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, aot_str(%rip)
 	movl	$1, %eax
 	popq	%r12
@@ -932,11 +1126,11 @@ aot_kit_call:
 	jne	.Lakno
 	movq	32(%rbx), %rax
 	movq	(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_wiput_call(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, %eax
 	popq	%r12
 	popq	%rbx
@@ -948,7 +1142,7 @@ aot_kit_call:
 	movq	AF(%rip), %rdi
 	leaq	n_wilast_call(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, aot_str(%rip)
 	movl	$1, %eax
 	popq	%r12
@@ -961,7 +1155,7 @@ aot_kit_call:
 	movq	AF(%rip), %rdi
 	leaq	n_hclr_call(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, %eax
 	popq	%r12
 	popq	%rbx
@@ -972,25 +1166,25 @@ aot_kit_call:
 	jne	.Lakno
 	movq	32(%rbx), %rax
 	movq	(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_push(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movq	32(%rbx), %rax
 	movq	8(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_push(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movq	32(%rbx), %rax
 	movq	16(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_hoff_call(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, aot_str(%rip)
 	movl	$1, %eax
 	popq	%r12
@@ -1002,11 +1196,11 @@ aot_kit_call:
 	jne	.Lakno
 	movq	32(%rbx), %rax
 	movq	(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_hclaim_call(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, aot_str(%rip)
 	movl	$1, %eax
 	popq	%r12
@@ -1019,7 +1213,7 @@ aot_kit_call:
 	movq	AF(%rip), %rdi
 	leaq	n_sksum_call(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, aot_str(%rip)
 	movl	$1, %eax
 	popq	%r12
@@ -1032,7 +1226,7 @@ aot_kit_call:
 	movq	AF(%rip), %rdi
 	leaq	n_srI_call(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, aot_str(%rip)
 	movl	$1, %eax
 	popq	%r12
@@ -1045,23 +1239,88 @@ aot_kit_call:
 	movq	AF(%rip), %rdi
 	leaq	n_hclr_call(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, %eax
 	popq	%r12
 	popq	%rbx
 	ret
 
 .Lepi:
-	/* epi_unwrap(x) — parse V|/Tn|/Inf| string → i64 */
+	/* epi_unwrap(x) — payload string after tag */
 	cmpl	$1, 40(%rbx)
 	jne	.Lakno
 	movq	32(%rbx), %rax
 	movq	(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_epi_call(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
+	movl	$1, aot_str(%rip)
+	movl	$1, %eax
+	popq	%r12
+	popq	%rbx
+	ret
+
+.Letag:
+	cmpl	$1, 40(%rbx)
+	jne	.Lakno
+	movq	32(%rbx), %rax
+	movq	(%rax), %rdi
+	call	al_aot_expr
+	movq	AF(%rip), %rdi
+	leaq	n_etag_call(%rip), %rsi
+	xorl	%eax, %eax
+	call	al_fprintf
+	movl	$1, aot_str(%rip)
+	movl	$1, %eax
+	popq	%r12
+	popq	%rbx
+	ret
+
+.Lisfor:
+	cmpl	$1, 40(%rbx)
+	jne	.Lakno
+	movq	32(%rbx), %rax
+	movq	(%rax), %rdi
+	call	al_aot_expr
+	movq	AF(%rip), %rdi
+	leaq	n_isfor_call(%rip), %rsi
+	xorl	%eax, %eax
+	call	al_fprintf
+	movl	$1, aot_str(%rip)
+	movl	$1, %eax
+	popq	%r12
+	popq	%rbx
+	ret
+
+.Lsqleval:
+	cmpl	$1, 40(%rbx)
+	jne	.Lakno
+	movq	32(%rbx), %rax
+	movq	(%rax), %rdi
+	call	al_aot_expr
+	movq	AF(%rip), %rdi
+	leaq	n_sqleval_call(%rip), %rsi
+	xorl	%eax, %eax
+	call	al_fprintf
+	movl	$1, aot_str(%rip)
+	movl	$1, %eax
+	popq	%r12
+	popq	%rbx
+	ret
+
+.Lsheval:
+	cmpl	$1, 40(%rbx)
+	jne	.Lakno
+	movq	32(%rbx), %rax
+	movq	(%rax), %rdi
+	call	al_aot_expr
+	movq	AF(%rip), %rdi
+	leaq	n_sheval_call(%rip), %rsi
+	xorl	%eax, %eax
+	call	al_fprintf
+	movl	$1, aot_str(%rip)
 	movl	$1, %eax
 	popq	%r12
 	popq	%rbx
@@ -1072,18 +1331,18 @@ aot_kit_call:
 	jne	.Lakno
 	movq	32(%rbx), %rax
 	movq	(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_push(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movq	32(%rbx), %rax
 	movq	8(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_label_call(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, aot_str(%rip)
 	movl	$1, %eax
 	popq	%r12
@@ -1095,11 +1354,11 @@ aot_kit_call:
 	jne	.Lakno
 	movq	32(%rbx), %rax
 	movq	(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_lok_call(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, %eax
 	popq	%r12
 	popq	%rbx
@@ -1110,11 +1369,11 @@ aot_kit_call:
 	jne	.Lakno
 	movq	32(%rbx), %rax
 	movq	(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_lof_call(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, aot_str(%rip)
 	movl	$1, %eax
 	popq	%r12
@@ -1126,11 +1385,11 @@ aot_kit_call:
 	jne	.Lakno
 	movq	32(%rbx), %rax
 	movq	(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_lu_call(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, %eax
 	popq	%r12
 	popq	%rbx
@@ -1141,18 +1400,18 @@ aot_kit_call:
 	jne	.Lakno
 	movq	32(%rbx), %rax
 	movq	(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_push(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movq	32(%rbx), %rax
 	movq	8(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_lfl_call(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, %eax
 	popq	%r12
 	popq	%rbx
@@ -1163,11 +1422,11 @@ aot_kit_call:
 	jne	.Lakno
 	movq	32(%rbx), %rax
 	movq	(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_ver_call(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, aot_str(%rip)
 	movl	$1, %eax
 	popq	%r12
@@ -1179,11 +1438,11 @@ aot_kit_call:
 	jne	.Lakno
 	movq	32(%rbx), %rax
 	movq	(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_taint_call(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, aot_str(%rip)
 	movl	$1, %eax
 	popq	%r12
@@ -1195,11 +1454,11 @@ aot_kit_call:
 	jne	.Lakno
 	movq	32(%rbx), %rax
 	movq	(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_infer_call(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, aot_str(%rip)
 	movl	$1, %eax
 	popq	%r12
@@ -1211,11 +1470,11 @@ aot_kit_call:
 	jne	.Lakno
 	movq	32(%rbx), %rax
 	movq	(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_assume_call(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, aot_str(%rip)
 	movl	$1, %eax
 	popq	%r12
@@ -1227,11 +1486,11 @@ aot_kit_call:
 	jne	.Lakno
 	movq	32(%rbx), %rax
 	movq	(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_vg_call(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, aot_str(%rip)
 	movl	$1, %eax
 	popq	%r12
@@ -1243,39 +1502,39 @@ aot_kit_call:
 	jne	.Lakno
 	movq	32(%rbx), %rax
 	movq	(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_push(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movq	32(%rbx), %rax
 	movq	8(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_push(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movq	32(%rbx), %rax
 	movq	16(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_push(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movq	32(%rbx), %rax
 	movq	24(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_push(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movq	32(%rbx), %rax
 	movq	32(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_pv_call(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, %eax
 	popq	%r12
 	popq	%rbx
@@ -1286,11 +1545,11 @@ aot_kit_call:
 	jne	.Lakno
 	movq	32(%rbx), %rax
 	movq	(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_pvok_call(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, %eax
 	popq	%r12
 	popq	%rbx
@@ -1301,11 +1560,11 @@ aot_kit_call:
 	jne	.Lakno
 	movq	32(%rbx), %rax
 	movq	(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_pvh_call(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, aot_str(%rip)
 	movl	$1, %eax
 	popq	%r12
@@ -1317,32 +1576,32 @@ aot_kit_call:
 	jne	.Lakno
 	movq	32(%rbx), %rax
 	movq	(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_push(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movq	32(%rbx), %rax
 	movq	8(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_push(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movq	32(%rbx), %rax
 	movq	16(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_push(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movq	32(%rbx), %rax
 	movq	24(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_pve_call(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, %eax
 	popq	%r12
 	popq	%rbx
@@ -1353,11 +1612,11 @@ aot_kit_call:
 	jne	.Lakno
 	movq	32(%rbx), %rax
 	movq	(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_pvw_call(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, aot_str(%rip)
 	movl	$1, %eax
 	popq	%r12
@@ -1369,11 +1628,11 @@ aot_kit_call:
 	jne	.Lakno
 	movq	32(%rbx), %rax
 	movq	(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_pvp_call(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, %eax
 	popq	%r12
 	popq	%rbx
@@ -1385,39 +1644,39 @@ aot_kit_call:
 	jne	.Lakno
 	movq	32(%rbx), %rax
 	movq	(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_push(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movq	32(%rbx), %rax
 	movq	8(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_push(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movq	32(%rbx), %rax
 	movq	16(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_push(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movq	32(%rbx), %rax
 	movq	24(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_push(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movq	32(%rbx), %rax
 	movq	32(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_intent_call(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, %eax
 	popq	%r12
 	popq	%rbx
@@ -1428,11 +1687,11 @@ aot_kit_call:
 	jne	.Lakno
 	movq	32(%rbx), %rax
 	movq	(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_iok_call(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, %eax
 	popq	%r12
 	popq	%rbx
@@ -1443,11 +1702,11 @@ aot_kit_call:
 	jne	.Lakno
 	movq	32(%rbx), %rax
 	movq	(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_iw_call(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, aot_str(%rip)
 	movl	$1, %eax
 	popq	%r12
@@ -1459,11 +1718,11 @@ aot_kit_call:
 	jne	.Lakno
 	movq	32(%rbx), %rax
 	movq	(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_ip_call(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, %eax
 	popq	%r12
 	popq	%rbx
@@ -1475,11 +1734,11 @@ aot_kit_call:
 	jne	.Lakno
 	movq	32(%rbx), %rax
 	movq	(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_coli_call(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, %eax
 	popq	%r12
 	popq	%rbx
@@ -1489,11 +1748,11 @@ aot_kit_call:
 	jne	.Lakno
 	movq	32(%rbx), %rax
 	movq	(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_cfl_call(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, %eax
 	popq	%r12
 	popq	%rbx
@@ -1503,18 +1762,18 @@ aot_kit_call:
 	jne	.Lakno
 	movq	32(%rbx), %rax
 	movq	(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_push(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movq	32(%rbx), %rax
 	movq	8(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_cget_call(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, %eax
 	popq	%r12
 	popq	%rbx
@@ -1524,25 +1783,25 @@ aot_kit_call:
 	jne	.Lakno
 	movq	32(%rbx), %rax
 	movq	(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_push(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movq	32(%rbx), %rax
 	movq	8(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_push(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movq	32(%rbx), %rax
 	movq	16(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_cset_call(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, %eax
 	popq	%r12
 	popq	%rbx
@@ -1552,11 +1811,11 @@ aot_kit_call:
 	jne	.Lakno
 	movq	32(%rbx), %rax
 	movq	(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_csum_call(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, %eax
 	popq	%r12
 	popq	%rbx
@@ -1566,18 +1825,18 @@ aot_kit_call:
 	jne	.Lakno
 	movq	32(%rbx), %rax
 	movq	(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_push(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movq	32(%rbx), %rax
 	movq	8(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_cma_call(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, %eax
 	popq	%r12
 	popq	%rbx
@@ -1587,18 +1846,18 @@ aot_kit_call:
 	jne	.Lakno
 	movq	32(%rbx), %rax
 	movq	(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_push(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movq	32(%rbx), %rax
 	movq	8(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_cfg_call(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, %eax
 	popq	%r12
 	popq	%rbx
@@ -1608,11 +1867,11 @@ aot_kit_call:
 	jne	.Lakno
 	movq	32(%rbx), %rax
 	movq	(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_mmf_call(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, aot_str(%rip)
 	movl	$1, %eax
 	popq	%r12
@@ -1623,11 +1882,11 @@ aot_kit_call:
 	jne	.Lakno
 	movq	32(%rbx), %rax
 	movq	(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_mml_call(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, %eax
 	popq	%r12
 	popq	%rbx
@@ -1637,18 +1896,18 @@ aot_kit_call:
 	jne	.Lakno
 	movq	32(%rbx), %rax
 	movq	(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_push(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movq	32(%rbx), %rax
 	movq	8(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_mmi_call(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, %eax
 	popq	%r12
 	popq	%rbx
@@ -1658,11 +1917,11 @@ aot_kit_call:
 	jne	.Lakno
 	movq	32(%rbx), %rax
 	movq	(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_mms_call(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, %eax
 	popq	%r12
 	popq	%rbx
@@ -1672,11 +1931,11 @@ aot_kit_call:
 	jne	.Lakno
 	movq	32(%rbx), %rax
 	movq	(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_ten_call(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, %eax
 	popq	%r12
 	popq	%rbx
@@ -1686,11 +1945,11 @@ aot_kit_call:
 	jne	.Lakno
 	movq	32(%rbx), %rax
 	movq	(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_tnul_call(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, %eax
 	popq	%r12
 	popq	%rbx
@@ -1700,11 +1959,11 @@ aot_kit_call:
 	jne	.Lakno
 	movq	32(%rbx), %rax
 	movq	(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_trk_call(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, %eax
 	popq	%r12
 	popq	%rbx
@@ -1714,18 +1973,18 @@ aot_kit_call:
 	jne	.Lakno
 	movq	32(%rbx), %rax
 	movq	(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_push(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movq	32(%rbx), %rax
 	movq	8(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_tg_call(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, %eax
 	popq	%r12
 	popq	%rbx
@@ -1735,11 +1994,11 @@ aot_kit_call:
 	jne	.Lakno
 	movq	32(%rbx), %rax
 	movq	(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_tsh_call(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, %eax
 	popq	%r12
 	popq	%rbx
@@ -1749,18 +2008,18 @@ aot_kit_call:
 	jne	.Lakno
 	movq	32(%rbx), %rax
 	movq	(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_push(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movq	32(%rbx), %rax
 	movq	8(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_trs_call(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, %eax
 	popq	%r12
 	popq	%rbx
@@ -1770,18 +2029,18 @@ aot_kit_call:
 	jne	.Lakno
 	movq	32(%rbx), %rax
 	movq	(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_push(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movq	32(%rbx), %rax
 	movq	8(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_tad_call(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, %eax
 	popq	%r12
 	popq	%rbx
@@ -1792,11 +2051,11 @@ aot_kit_call:
 	jne	.Lakno
 	movq	32(%rbx), %rax
 	movq	(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_some_call(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, %eax
 	popq	%r12
 	popq	%rbx
@@ -1809,7 +2068,7 @@ aot_kit_call:
 	movq	AF(%rip), %rdi
 	leaq	n_none_call(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, %eax
 	popq	%r12
 	popq	%rbx
@@ -1820,11 +2079,11 @@ aot_kit_call:
 	jne	.Lakno
 	movq	32(%rbx), %rax
 	movq	(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_ok_call(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, %eax
 	popq	%r12
 	popq	%rbx
@@ -1835,11 +2094,11 @@ aot_kit_call:
 	jne	.Lakno
 	movq	32(%rbx), %rax
 	movq	(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_err_call(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, aot_str(%rip)
 	movl	$1, %eax
 	popq	%r12
@@ -1852,11 +2111,11 @@ aot_kit_call:
 	jne	.Lakno
 	movq	32(%rbx), %rax
 	movq	(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_len_call(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, %eax
 	popq	%r12
 	popq	%rbx
@@ -1868,18 +2127,18 @@ aot_kit_call:
 	jne	.Lakno
 	movq	32(%rbx), %rax
 	movq	(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_push(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movq	32(%rbx), %rax
 	movq	8(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_get_call(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, %eax
 	popq	%r12
 	popq	%rbx
@@ -1890,22 +2149,22 @@ aot_kit_call:
 	jne	.Lakno
 	movq	32(%rbx), %rax
 	movq	(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_push(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movq	32(%rbx), %rax
 	movq	8(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_pop(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movq	AF(%rip), %rdi
 	leaq	n_wfile_call(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, %eax
 	popq	%r12
 	popq	%rbx
@@ -1916,11 +2175,11 @@ aot_kit_call:
 	jne	.Lakno
 	movq	32(%rbx), %rax
 	movq	(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_rfile_call(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, aot_str(%rip)
 	movl	$1, %eax
 	popq	%r12
@@ -1932,11 +2191,11 @@ aot_kit_call:
 	jne	.Lakno
 	movq	32(%rbx), %rax
 	movq	(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_env_call(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, aot_str(%rip)
 	movl	$1, %eax
 	popq	%r12
@@ -1948,22 +2207,22 @@ aot_kit_call:
 	jne	.Lakno
 	movq	32(%rbx), %rax
 	movq	(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_push(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movq	32(%rbx), %rax
 	movq	8(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_pop(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movq	AF(%rip), %rdi
 	leaq	n_scat_call(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, aot_str(%rip)
 	movl	$1, %eax
 	popq	%r12
@@ -1975,11 +2234,11 @@ aot_kit_call:
 	jne	.Lakno
 	movq	32(%rbx), %rax
 	movq	(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_slen_call(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, %eax
 	popq	%r12
 	popq	%rbx
@@ -1991,25 +2250,25 @@ aot_kit_call:
 	jne	.Lakno
 	movq	32(%rbx), %rax
 	movq	(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_push(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movq	32(%rbx), %rax
 	movq	8(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_push(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movq	32(%rbx), %rax
 	movq	16(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_sslice_call(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, aot_str(%rip)
 	movl	$1, %eax
 	popq	%r12
@@ -2021,7 +2280,7 @@ aot_kit_call:
 	jne	.Lakno
 	movq	32(%rbx), %rax
 	movq	(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movl	aot_lbl(%rip), %edx
 	leal	1(%edx), %eax
 	movl	%eax, aot_lbl(%rip)
@@ -2029,7 +2288,7 @@ aot_kit_call:
 	movq	AF(%rip), %rdi
 	leaq	n_as_chk(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, %eax
 	popq	%r12
 	popq	%rbx
@@ -2040,11 +2299,11 @@ aot_kit_call:
 	jne	.Lakno
 	movq	32(%rbx), %rax
 	movq	(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_sitoa(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, aot_str(%rip)
 	movl	$1, %eax
 	popq	%r12
@@ -2057,11 +2316,11 @@ aot_kit_call:
 	jne	.Lakno
 	movq	32(%rbx), %rax
 	movq	(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_sftoa(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, aot_str(%rip)
 	movl	$1, %eax
 	popq	%r12
@@ -2081,48 +2340,457 @@ aot_kit_call:
 	jne	.Lakno
 	movq	32(%rbx), %rax
 	movq	(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_push(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movq	32(%rbx), %rax
 	movq	8(%rax), %rdi
-	call	aot_expr
+	call	al_aot_expr
 	movq	AF(%rip), %rdi
 	leaq	n_pop(%rip), %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movq	AF(%rip), %rdi
 	movq	%r12, %rsi
 	xorl	%eax, %eax
-	call	fprintf@PLT
+	call	al_fprintf
 	movl	$1, aot_use_kernels(%rip)
 	movl	$1, %eax
 	popq	%r12
 	popq	%rbx
 	ret
+.Lmnew:
+	/* map_new() / map_new[T]() — 0 args */
+	cmpl	$0, 40(%rbx)
+	jg	.Lakno
+	movq	AF(%rip), %rdi
+	leaq	n_mnew_call(%rip), %rsi
+	xorl	%eax, %eax
+	call	al_fprintf
+	movl	$1, %eax
+	popq	%r12
+	popq	%rbx
+	ret
+
+.Lmset:
+	cmpl	$3, 40(%rbx)
+	jne	.Lakno
+	movq	32(%rbx), %rax
+	movq	(%rax), %rdi
+	call	al_aot_expr
+	movq	AF(%rip), %rdi
+	leaq	n_push(%rip), %rsi
+	xorl	%eax, %eax
+	call	al_fprintf
+	movq	32(%rbx), %rax
+	movq	8(%rax), %rdi
+	call	al_aot_expr
+	movq	AF(%rip), %rdi
+	leaq	n_push(%rip), %rsi
+	xorl	%eax, %eax
+	call	al_fprintf
+	movq	32(%rbx), %rax
+	movq	16(%rax), %rdi
+	call	al_aot_expr
+	movq	AF(%rip), %rdi
+	leaq	n_mset_call(%rip), %rsi
+	xorl	%eax, %eax
+	call	al_fprintf
+	movl	$1, %eax
+	popq	%r12
+	popq	%rbx
+	ret
+
+.Lmget:
+	cmpl	$2, 40(%rbx)
+	jne	.Lakno
+	movq	32(%rbx), %rax
+	movq	(%rax), %rdi
+	call	al_aot_expr
+	movq	AF(%rip), %rdi
+	leaq	n_push(%rip), %rsi
+	xorl	%eax, %eax
+	call	al_fprintf
+	movq	32(%rbx), %rax
+	movq	8(%rax), %rdi
+	call	al_aot_expr
+	movq	AF(%rip), %rdi
+	leaq	n_mget_call(%rip), %rsi
+	xorl	%eax, %eax
+	call	al_fprintf
+	movl	$1, %eax
+	popq	%r12
+	popq	%rbx
+	ret
+
+.Ljparse:
+	cmpl	$1, 40(%rbx)
+	jne	.Lakno
+	movq	32(%rbx), %rax
+	movq	(%rax), %rdi
+	call	al_aot_expr
+	movq	AF(%rip), %rdi
+	leaq	n_jparse_call(%rip), %rsi
+	xorl	%eax, %eax
+	call	al_fprintf
+	movl	$1, %eax
+	popq	%r12
+	popq	%rbx
+	ret
+
+.Ljstr:
+	cmpl	$1, 40(%rbx)
+	jne	.Lakno
+	movq	32(%rbx), %rax
+	movq	(%rax), %rdi
+	call	al_aot_expr
+	movq	AF(%rip), %rdi
+	leaq	n_jstr_call(%rip), %rsi
+	xorl	%eax, %eax
+	call	al_fprintf
+	movl	$1, aot_str(%rip)
+	movl	$1, %eax
+	popq	%r12
+	popq	%rbx
+	ret
+
+.Lsfmt:
+	cmpl	$2, 40(%rbx)
+	jne	.Lakno
+	movq	32(%rbx), %rax
+	movq	(%rax), %rdi
+	call	al_aot_expr
+	movq	AF(%rip), %rdi
+	leaq	n_push(%rip), %rsi
+	xorl	%eax, %eax
+	call	al_fprintf
+	movq	32(%rbx), %rax
+	movq	8(%rax), %rdi
+	call	al_aot_expr
+	movq	AF(%rip), %rdi
+	leaq	n_sfmt_call(%rip), %rsi
+	xorl	%eax, %eax
+	call	al_fprintf
+	movl	$1, aot_str(%rip)
+	movl	$1, %eax
+	popq	%r12
+	popq	%rbx
+	ret
+
+.Llmap:
+	cmpl	$2, 40(%rbx)
+	jne	.Lakno
+	movq	32(%rbx), %rax
+	movq	(%rax), %rdi
+	call	al_aot_expr
+	movq	AF(%rip), %rdi
+	leaq	n_push(%rip), %rsi
+	xorl	%eax, %eax
+	call	al_fprintf
+	movq	32(%rbx), %rax
+	movq	8(%rax), %rdi
+	call	al_aot_expr
+	movq	AF(%rip), %rdi
+	leaq	n_lmap_call(%rip), %rsi
+	xorl	%eax, %eax
+	call	al_fprintf
+	movl	$1, %eax
+	popq	%r12
+	popq	%rbx
+	ret
+
+.Llfilt:
+	cmpl	$2, 40(%rbx)
+	jne	.Lakno
+	movq	32(%rbx), %rax
+	movq	(%rax), %rdi
+	call	al_aot_expr
+	movq	AF(%rip), %rdi
+	leaq	n_push(%rip), %rsi
+	xorl	%eax, %eax
+	call	al_fprintf
+	movq	32(%rbx), %rax
+	movq	8(%rax), %rdi
+	call	al_aot_expr
+	movq	AF(%rip), %rdi
+	leaq	n_lfilt_call(%rip), %rsi
+	xorl	%eax, %eax
+	call	al_fprintf
+	movl	$1, %eax
+	popq	%r12
+	popq	%rbx
+	ret
+
+.Lmput:
+	cmpl	$1, 40(%rbx)
+	jne	.Lakno
+	movq	32(%rbx), %rax
+	movq	(%rax), %rdi
+	call	al_aot_expr
+	movq	AF(%rip), %rdi
+	leaq	n_mput_call(%rip), %rsi
+	xorl	%eax, %eax
+	call	al_fprintf
+	movl	$1, %eax
+	popq	%r12
+	popq	%rbx
+	ret
+
+.Lmgetm:
+	cmpl	$1, 40(%rbx)
+	jne	.Lakno
+	movq	32(%rbx), %rax
+	movq	(%rax), %rdi
+	call	al_aot_expr
+	movq	AF(%rip), %rdi
+	leaq	n_mgetm_call(%rip), %rsi
+	xorl	%eax, %eax
+	call	al_fprintf
+	movl	$1, %eax
+	popq	%r12
+	popq	%rbx
+	ret
+
+.Lmhas:
+	cmpl	$1, 40(%rbx)
+	jne	.Lakno
+	movq	32(%rbx), %rax
+	movq	(%rax), %rdi
+	call	al_aot_expr
+	movq	AF(%rip), %rdi
+	leaq	n_mhas_call(%rip), %rsi
+	xorl	%eax, %eax
+	call	al_fprintf
+	movl	$1, %eax
+	popq	%r12
+	popq	%rbx
+	ret
+
+.Lmhash:
+	cmpl	$1, 40(%rbx)
+	jne	.Lakno
+	movq	32(%rbx), %rax
+	movq	(%rax), %rdi
+	call	al_aot_expr
+	movq	AF(%rip), %rdi
+	leaq	n_mhash_call(%rip), %rsi
+	xorl	%eax, %eax
+	call	al_fprintf
+	movl	$1, %eax
+	popq	%r12
+	popq	%rbx
+	ret
+
+.Lmref:
+	cmpl	$1, 40(%rbx)
+	jne	.Lakno
+	movq	32(%rbx), %rax
+	movq	(%rax), %rdi
+	call	al_aot_expr
+	movq	AF(%rip), %rdi
+	leaq	n_mref_call(%rip), %rsi
+	xorl	%eax, %eax
+	call	al_fprintf
+	movl	$1, %eax
+	popq	%r12
+	popq	%rbx
+	ret
+
+.Lmpacl:
+	cmpl	$2, 40(%rbx)
+	jne	.Lakno
+	movq	32(%rbx), %rax
+	movq	(%rax), %rdi
+	call	al_aot_expr
+	movq	AF(%rip), %rdi
+	leaq	n_push(%rip), %rsi
+	xorl	%eax, %eax
+	call	al_fprintf
+	movq	32(%rbx), %rax
+	movq	8(%rax), %rdi
+	call	al_aot_expr
+	movq	AF(%rip), %rdi
+	leaq	n_mpacl_call(%rip), %rsi
+	xorl	%eax, %eax
+	call	al_fprintf
+	movl	$1, %eax
+	popq	%r12
+	popq	%rbx
+	ret
+
+.Lmacl:
+	cmpl	$1, 40(%rbx)
+	jne	.Lakno
+	movq	32(%rbx), %rax
+	movq	(%rax), %rdi
+	call	al_aot_expr
+	movq	AF(%rip), %rdi
+	leaq	n_macl_call(%rip), %rsi
+	xorl	%eax, %eax
+	call	al_fprintf
+	movl	$1, aot_str(%rip)
+	movl	$1, %eax
+	popq	%r12
+	popq	%rbx
+	ret
+
+.Lgrad:
+	/* grad(fn,x) — fn bare ident; eval x first then lea fn (rdi must stay) */
+	cmpl	$2, 40(%rbx)
+	jne	.Lakno
+	movq	32(%rbx), %rax
+	movq	(%rax), %rax
+	cmpl	$2, (%rax)
+	jne	.Lakno
+	movq	16(%rax), %rdi
+	call	al_find_fn
+	testq	%rax, %rax
+	jz	.Lakno
+	movq	%rax, %r12			/* save fn* */
+	movq	32(%rbx), %rax
+	movq	8(%rax), %rdi
+	call	al_aot_expr
+	movq	AF(%rip), %rdi
+	leaq	n_push(%rip), %rsi
+	xorl	%eax, %eax
+	call	al_fprintf
+	subq	$128, %rsp
+	movq	%r12, %rsi
+	movq	%rsp, %rdi
+	call	aot_sym
+	movq	AF(%rip), %rdi
+	movq	%rsp, %rdx
+	leaq	n_grad_lea(%rip), %rsi
+	xorl	%eax, %eax
+	call	al_fprintf
+	addq	$128, %rsp
+	movq	AF(%rip), %rdi
+	leaq	n_grad_call(%rip), %rsi
+	xorl	%eax, %eax
+	call	al_fprintf
+	movl	$1, aot_float(%rip)
+	movl	$1, %eax
+	popq	%r12
+	popq	%rbx
+	ret
+
+.Ljvp:
+	cmpl	$3, 40(%rbx)
+	jne	.Lakno
+	movq	32(%rbx), %rax
+	movq	(%rax), %rax
+	cmpl	$2, (%rax)
+	jne	.Lakno
+	movq	16(%rax), %rdi
+	call	al_find_fn
+	testq	%rax, %rax
+	jz	.Lakno
+	movq	%rax, %r12
+	movq	32(%rbx), %rax
+	movq	8(%rax), %rdi
+	call	al_aot_expr
+	movq	AF(%rip), %rdi
+	leaq	n_push(%rip), %rsi
+	xorl	%eax, %eax
+	call	al_fprintf
+	movq	32(%rbx), %rax
+	movq	16(%rax), %rdi
+	call	al_aot_expr
+	movq	AF(%rip), %rdi
+	leaq	n_push(%rip), %rsi
+	xorl	%eax, %eax
+	call	al_fprintf
+	subq	$128, %rsp
+	movq	%r12, %rsi
+	movq	%rsp, %rdi
+	call	aot_sym
+	movq	AF(%rip), %rdi
+	movq	%rsp, %rdx
+	leaq	n_grad_lea(%rip), %rsi
+	xorl	%eax, %eax
+	call	al_fprintf
+	addq	$128, %rsp
+	movq	AF(%rip), %rdi
+	leaq	n_jvp_call(%rip), %rsi
+	xorl	%eax, %eax
+	call	al_fprintf
+	movl	$1, %eax
+	popq	%r12
+	popq	%rbx
+	ret
+
+.Lvjp:
+	/* vjp(fn,x,cot) — same arg shape as jvp; scalar cot*f' */
+	cmpl	$3, 40(%rbx)
+	jne	.Lakno
+	movq	32(%rbx), %rax
+	movq	(%rax), %rax
+	cmpl	$2, (%rax)
+	jne	.Lakno
+	movq	16(%rax), %rdi
+	call	al_find_fn
+	testq	%rax, %rax
+	jz	.Lakno
+	movq	%rax, %r12
+	movq	32(%rbx), %rax
+	movq	8(%rax), %rdi
+	call	al_aot_expr
+	movq	AF(%rip), %rdi
+	leaq	n_push(%rip), %rsi
+	xorl	%eax, %eax
+	call	al_fprintf
+	movq	32(%rbx), %rax
+	movq	16(%rax), %rdi
+	call	al_aot_expr
+	movq	AF(%rip), %rdi
+	leaq	n_push(%rip), %rsi
+	xorl	%eax, %eax
+	call	al_fprintf
+	subq	$128, %rsp
+	movq	%r12, %rsi
+	movq	%rsp, %rdi
+	call	aot_sym
+	movq	AF(%rip), %rdi
+	movq	%rsp, %rdx
+	leaq	n_grad_lea(%rip), %rsi
+	xorl	%eax, %eax
+	call	al_fprintf
+	addq	$128, %rsp
+	movq	AF(%rip), %rdi
+	leaq	n_vjp_call(%rip), %rsi
+	xorl	%eax, %eax
+	call	al_fprintf
+	movl	$1, aot_float(%rip)
+	movl	$1, %eax
+	popq	%r12
+	popq	%rbx
+	ret
+
 .Lakno:
 	xorl	%eax, %eax
 	popq	%r12
 	popq	%rbx
 	ret
-	.size	aot_kit_call, .-aot_kit_call
+	.size	aot_kit_call_body, .-aot_kit_call_body
 
 	.section	.rodata
 n_obj:	.string	"--emit-obj"
 n_asm:	.string	"--emit-asm"
 n_build: .string	"--build"
 n_nat:	.string	"--native"
+n_eval:	.string	"--eval"
+n_force_eval: .string	"LYN_FORCE_EVAL"
 n_dis:	.string	"--disasm"
 n_o:	.string	"-o"
 n_cc_c:	.string	"cc -c -o '%s' '%s'"
 n_asmsuf: .string	"%s.aot.S"
 n_tmp:	.string	"/tmp/lyn_native_bin"
 n_main:	.string	"main"
-n_bridge: .string	"native: AOT gap → eval\n"
+n_bridge: .string	"AOT gap → eval\n"
 n_dhead: .string	"Constant\nSetLocal\nPrint\nReturn"
-n_use:	.string	"native: bad argv"
+n_use:	.string	"usage: lyn [--eval|--native] FILE | --aot/--build/--emit-asm …"
 n_fail:	.string	"native: emit failed"
 n_si:	.string	"str_int"
 n_sf:	.string	"str_float"
@@ -2184,6 +2852,10 @@ n_sksum: .string	"speak_k_sum"
 n_srI:	.string	"speak_r_I"
 n_iclr:	.string	"intent_clear_offers"
 n_epi:	.string	"epi_unwrap"
+n_etag:	.string	"epi_tag"
+n_isfor: .string	"is_foreign"
+n_sqleval: .string	"sql_eval"
+n_sheval: .string	"sh_eval"
 n_label: .string	"label"
 n_lok:	.string	"label_ok"
 n_lof:	.string	"label_of"
@@ -2214,6 +2886,10 @@ n_hclaim_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_h_claim\n"
 n_sksum_call: .string	"  call lyn_aot_speak_k_sum\n"
 n_srI_call: .string	"  call lyn_aot_speak_r_I\n"
 n_epi_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_epi_unwrap\n"
+n_etag_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_epi_tag\n"
+n_isfor_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_is_foreign\n"
+n_sqleval_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_sql_eval\n"
+n_sheval_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_sh_eval\n"
 n_label_call: .string	"  movq %%rax, %%rsi\n  popq %%rdi\n  call lyn_aot_label\n"
 n_lok_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_label_ok\n"
 n_lof_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_label_of\n"
@@ -2278,4 +2954,42 @@ n_tg_call: .string	"  movq %%rax, %%rsi\n  popq %%rdi\n  call lyn_aot_tensor_get
 n_tsh_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_tensor_shape\n"
 n_trs_call: .string	"  movq %%rax, %%rsi\n  popq %%rdi\n  call lyn_aot_tensor_reshape\n"
 n_tad_call: .string	"  movq %%rax, %%rsi\n  popq %%rdi\n  call lyn_aot_tensor_add\n"
+n_mnew:	.string	"map_new"
+n_mset:	.string	"map_set"
+n_mget:	.string	"map_get"
+n_jparse: .string	"json_parse"
+n_jstr:	.string	"json_stringify"
+n_sfmt:	.string	"str_format"
+n_lmap:	.string	"list_map"
+n_lfilt: .string	"list_filter"
+n_mnew_call: .string	"  call lyn_aot_map_new\n"
+n_mset_call: .string	"  movq %%rax, %%rdx\n  popq %%rsi\n  popq %%rdi\n  call lyn_aot_map_set\n"
+n_mget_call: .string	"  movq %%rax, %%rsi\n  popq %%rdi\n  call lyn_aot_map_get\n"
+n_jparse_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_json_parse\n"
+n_jstr_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_json_stringify\n"
+n_sfmt_call: .string	"  movq %%rax, %%rsi\n  popq %%rdi\n  call lyn_aot_str_format\n"
+n_lmap_call: .string	"  movq %%rax, %%rsi\n  popq %%rdi\n  call lyn_aot_list_map\n"
+n_lfilt_call: .string	"  movq %%rax, %%rsi\n  popq %%rdi\n  call lyn_aot_list_filter\n"
+n_mput:	.string	"mem_put"
+n_mgetm: .string	"mem_get"
+n_mhas:	.string	"mem_has"
+n_mhash: .string	"mem_hash"
+n_mref:	.string	"mem_ref"
+n_mpacl: .string	"mem_put_acl"
+n_macl:	.string	"mem_acl"
+n_mput_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_mem_put\n"
+n_mgetm_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_mem_get\n"
+n_mhas_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_mem_has\n"
+n_mhash_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_mem_hash\n"
+n_mref_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_mem_ref\n"
+n_mpacl_call: .string	"  movq %%rax, %%rsi\n  popq %%rdi\n  call lyn_aot_mem_put_acl\n"
+n_macl_call: .string	"  movq %%rax, %%rdi\n  call lyn_aot_mem_acl\n"
+n_grad:	.string	"grad"
+n_jvp:	.string	"jvp"
+n_grad_rev: .string	"grad_rev"
+n_vjp:	.string	"vjp"
+n_grad_lea: .string	"  leaq %s(%%rip), %%rdi\n"
+n_grad_call: .string	"  popq %%rsi\n  call lyn_aot_grad\n"
+n_jvp_call: .string	"  popq %%rdx\n  popq %%rsi\n  call lyn_aot_jvp\n"
+n_vjp_call: .string	"  popq %%rdx\n  popq %%rsi\n  call lyn_aot_vjp\n"
 	.section	.note.GNU-stack,"",@progbits

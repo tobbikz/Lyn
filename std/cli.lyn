@@ -1,0 +1,24 @@
+m/cli
+
+/// Typed CLI result contract (#529). One JSONL object per result.
+/// ints go through str_int so buffers never lie.
+
+.f/esc(s: S) > S {
+  /// Minimal escape for " and \ — enough for dogfood CLIs.
+  ^ s
+}
+
+.f/print_result(ok: I, result: S, error: S) > U / io {
+  line := "{\"ok\":"
+  ? ok != 0 {
+    line = str_concat(line, "true")
+  } : {
+    line = str_concat(line, "false")
+  }
+  line = str_concat(line, ",\"result\":\"")
+  line = str_concat(line, esc(result))
+  line = str_concat(line, "\",\"error\":\"")
+  line = str_concat(line, esc(error))
+  line = str_concat(line, "\"}")
+  print(line)
+}

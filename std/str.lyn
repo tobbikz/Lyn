@@ -1,0 +1,12 @@
+m/str
+
+/// String helpers — prefer these over raw `str_int` in prints (#524).
+/// `str_int` may reuse a buffer; materialize with concat before a second call.
+
+.f/i_str(v: I) > S {
+  ^ str_concat(str_int(v), "")
+}
+
+.f/print_i(v: I) > U {
+  print(i_str(v))
+}

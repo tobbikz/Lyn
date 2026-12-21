@@ -1,0 +1,12 @@
+// expect: 3
+// expect: 9
+// #533: a variable named like an item keyword (i, m, f, r, e) at the end of a line swallowed the next line
+m/m1
+f/main()>U/io{
+  i := 3
+  stop := 0
+  stop = i
+  i = 9
+  print(str_int(stop))
+  print(str_int(i))
+}
