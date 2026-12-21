@@ -1,0 +1,20 @@
+// expect: -1
+// expect: 7
+// expect: -14
+// expect: -9
+// expect: eq
+// expect: lt
+// #537: unary minus / negative integer literals (`x := -1` was `lyn: line N: expr`)
+m/n
+f/neg(a: I) > I { ^-a }
+f/main()>U/io{
+  x := -1
+  y := 5 - -2
+  z := -(3 + 4) * 2
+  print(str_int(x))
+  print(str_int(y))
+  print(str_int(z))
+  print(str_int(neg(9)))
+  ?x==-1{ print("eq") }
+  ?x < 0{ print("lt") }
+}

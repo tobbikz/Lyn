@@ -207,7 +207,26 @@ surf_primary_extra:
 	je	.Lpx_null
 	cmpl	$37, %ecx
 	je	.Lpx_clos
+	cmpl	$31, %ecx
+	je	.Lpx_neg
 	xorl	%eax, %eax
+	jmp	.Lpx_ret
+.Lpx_neg:
+	/* unary minus (#537): `-x` / `-1` parse as `0 - x` */
+	addl	$1, tp(%rip)
+	call	parse_primary
+	movq	%rax, %r12
+	call	surf_zero
+	movq	%rax, %r13
+	movl	$1, 4(%r13)			/* Int literal 0: node kind 0, type 1, value at +8 */
+	call	surf_zero
+	movq	%rax, %rbx
+	movl	$4, (%rbx)
+	movl	$1, 4(%rbx)
+	movb	$45, 64(%rbx)
+	movq	%r13, 48(%rbx)
+	movq	%r12, 56(%rbx)
+	movq	%rbx, %rax
 	jmp	.Lpx_ret
 .Lpx_null:
 	/* `||` is one token. Nullary closure; `|` stays the param delimiter. */
