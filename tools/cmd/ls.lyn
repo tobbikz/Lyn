@@ -1,0 +1,54 @@
+m/ls
+i/sys
+/// ls [-l] [-a] [PATH...]    what a folder holds; -l size, date and permissions, -a hidden too
+f/rights(m:I)>S{
+  out:=""
+  bits:="rwxrwxrwx"
+  d:=256
+  i:=0
+  @i<9{
+    ?(m/d)-(m/d/2)*2==1{out=str_concat(out,str_slice(bits,i,i+1))}:{out=str_concat(out,"-")}
+    d=d/2
+    ?d==0{d=1}
+    i=i+1
+  }
+  ^out
+}
+f/show(name:S,path:S,long:B)>I/io{
+  k:=sys.look(path,false)
+  t:=name
+  ?get(k,0)==2{t=str_concat(name,"/")}
+  ?long==false{^sys.line(t)}
+  mark:="-"
+  ?get(k,0)==2{mark="d"}
+  ?get(k,0)==3{mark="l"}
+  ^sys.line(str_join([str_concat(mark,rights(get(k,3))),sys.left(str_int(get(k,1)),10),sys.time_text(get(k,2),"%Y-%m-%d %H:%M"),t]," "))
+}
+f/main()>U/io,fs{
+  a:=args()
+  f:=sys.flags(a)
+  paths:=sys.names(a,"")
+  ?len(paths)==0{paths=["."]}
+  long:=str_contains(f,"l")
+  i:=0
+  bad:=0
+  @i<len(paths){
+    p:=get(paths,i)
+    kind:=get(sys.look(p,true),0)
+    ?kind==0{bad=1 r:=sys.say(str_concat("lyn ls: ",sys.why(p)))}
+    ?kind==2{
+      ?len(paths)>1{r:=sys.line(str_concat(p,":"))}
+      xs:=sys.names_in(p)
+      j:=0
+      @j<len(xs){
+        n:=get(xs,j)
+        hide:=str_slice(n,0,1)=="."
+        ?str_contains(f,"a")==true{hide=false}
+        ?hide==false{r:=show(n,sys.join(p,n),long)}
+        j=j+1
+      }
+    }:{?kind!=0{r:=show(p,p,long)}}
+    i=i+1
+  }
+  exit(bad)
+}

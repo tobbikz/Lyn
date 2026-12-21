@@ -22,7 +22,7 @@ Expectations are `//` comments; each test runs with `--eval` and by default:
 | `// args: --flag` | run once as `lyn --flag FILE` |
 
 A file under `parity/` needs no comments: `--eval` and the default tier must print the
-same, down to `file:line` in errors, and exit the same. Benchmarks: `scripts/bench.sh`.
+same, down to `file:line` in errors, and exit the same. Benchmarks: `lyn bench`.
 
 ## Errors
 
@@ -61,3 +61,31 @@ shell and returns the TAINTED text `Tn|CODE|STDOUT`.
 lyn script.lyn one two                              # args() is ["one","two"]
 lyn tools/patch.lyn FILE OLD_FILE NEW_FILE [COUNT]  # exact, counted replacement
 ```
+
+`push(list, value)` adds to the end of a list. `json_parse` reads all of JSON: escapes, nested
+objects, arrays, decimals, `true`, `null`. `map_or(m, key, other)` reads a map, record or JSON
+object with a default.
+
+## Commands written in Lyn
+
+`lyn help` lists them: `cat ls cp mv rm mkdir touch head tail wc sort uniq find tree du tee cmp
+pwd which env sleep date echo basename dirname bench`. Each is one file in `tools/cmd`; a new
+command is a new file, and `lyn NAME` runs it. `std/sys.lyn` is the only one that knows the system.
+
+```bash
+lyn cat > notes.txt <<'EOF'
+any text, $as 'it' is
+EOF
+lyn find src -name '*.lyn' | lyn wc -l
+```
+
+`rm -r` refuses `/`, the current folder and any folder above it, and never follows links.
+
+## Calling the system from Lyn
+
+`src/host/x86_64/ffi.S`: `ffi_call(ffi_sym(0, "getpid"), [])` calls any function of the C
+library with integers, texts and decimals; `ffi_mem`, `ffi_get`, `ffi_put` work on raw memory.
+This tier always runs in the evaluator.
+
+`tests/dogfood/only_lyn.lyn` fails when a file in another language appears or grows, shell
+included, or when our assembly starts one more foreign program. Its lists are debt: they only shrink.

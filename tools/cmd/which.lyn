@@ -1,0 +1,23 @@
+m/which
+i/sys
+/// which NAME...             where a program is
+f/main()>U/io{
+  p:=args()
+  dirs:=str_split(env_get("PATH"),":")
+  bad:=0
+  i:=0
+  @i<len(p){
+    found:=false
+    j:=0
+    @j<len(dirs){
+      ?found==false{?sys.can_run(sys.join(get(dirs,j),get(p,i)))==true{
+        r:=sys.line(sys.join(get(dirs,j),get(p,i)))
+        found=true
+      }}
+      j=j+1
+    }
+    ?found==false{bad=1}
+    i=i+1
+  }
+  exit(bad)
+}

@@ -1,0 +1,22 @@
+// expect: [1,"two",[3]]
+// expect: 1
+// expect: [1, 9]
+// expect: 20000
+// expect: 199990000
+m/pushes
+f/main()>U/io{
+  a:=push([],1)
+  b:=push(push(a,"two"),[3])
+  c:=push(a,9)
+  print(json_stringify(b))
+  print(len(a))
+  print(c)
+  xs:=[]
+  i:=0
+  @i<20000{xs=push(xs,i) i=i+1}
+  print(len(xs))
+  t:=0
+  i=0
+  @i<len(xs){t=t+get(xs,i) i=i+1}
+  print(t)
+}

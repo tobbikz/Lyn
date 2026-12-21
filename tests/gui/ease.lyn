@@ -1,0 +1,34 @@
+// expect: ok
+// Registers move by themselves in real time and stop exactly on target.
+m/ease_test
+i/host
+i/gui
+
+f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
+f/ask(h:I,d:S,f:S)>I/io,fs{
+  k:=str_len(f)
+  b:=ffi_mem(k+2)
+  r:=c("memcpy",[b,f,k])
+  go:=host.run(h,b,k,d)
+  ^json_parse(read_file(str_concat(d,"/res.0")))
+}
+f/main()>U/io,fs{
+  d:=str_concat("/tmp/lyn_ease_",str_int(c("getpid",[])))
+  r:=c("mkdir",[d,448])
+  h:=host.make(true)
+  r=ffi_put(h,120,8,0)
+  r=ask(h,d,gui.canvas(gui.window_open("","t",100,100),0))
+  ok:=true
+  a:=ask(h,d,gui.get(gui.reg_from("","x",0,1000,1500),2,"reg.x"))
+  ?a>900{ok=false}
+  r=c("usleep",[100000])
+  b:=ask(h,d,gui.get("",2,"reg.x"))
+  ?b<=a{ok=false}
+  ?b>=1000{ok=false}
+  r=c("usleep",[1600000])
+  ?ask(h,d,gui.get("",2,"reg.x"))!=1000{ok=false}
+  /// a register seen first without a start does not move
+  ?ask(h,d,gui.get(gui.reg("","y",70,300),2,"reg.y"))!=70{ok=false}
+  r=c("system",[str_concat("rm -r ",d)])
+  ?ok==true{print("ok")}:{print(str_join(["a",str_int(a),"b",str_int(b)]," "))}
+}

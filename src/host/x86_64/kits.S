@@ -4,7 +4,7 @@
  *
  * LAW (#530): product SSOT is .lyn — not Python/Rust product engines.
  * This .S file is HostCall/kit surface only. Polyglot language doors → E541.
- * Desktop GUI primitives → gui.S / #531 (P0). Do not grow product apps here in C/py.
+ * Desktop GUI → raster.S + std/host.lyn (#531). Do not grow product apps here in C/py.
  */
 	.text
 	.globl	eval_call
@@ -19,6 +19,47 @@ eval_call:
 	movq	%rsi, %r14			/* callee */
 	movq	%rdx, %r13			/* args */
 	movl	%ecx, %r12d			/* nargs */
+
+	/* a call site keeps the address of its name: go straight to what it was last time.
+	 * entry: name, kind, target, copy of the name */
+	movq	%r14, %rax
+	shrq	$12, %rax
+	xorq	%r14, %rax
+	andl	$4095, %eax
+	shlq	$5, %rax
+	leaq	cs_seen(%rip), %rbx
+	addq	%rax, %rbx
+	cmpq	(%rbx), %r14
+	jne	.Lcs_new
+	movl	12(%rbx), %eax
+	cmpl	nfns(%rip), %eax
+	jne	.Lcs_new
+	movq	%r14, %rdi
+	movq	24(%rbx), %rsi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	jne	.Lcs_new
+	movl	8(%rbx), %eax
+	cmpl	$1, %eax
+	je	.Lcs_spine
+	cmpl	$3, %eax
+	jbe	.Lcs_user
+	cmpl	$4, %eax
+	je	.Lcore_direct
+	jmp	.Lkits
+.Lcs_spine:
+	movq	16(%rbx), %rbx
+	pushq	%r15
+	subq	$8, %rsp
+	call	*8(%rbx)
+	addq	$8, %rsp
+	popq	%r15
+	jmp	.Lret
+.Lcs_user:
+	decl	%eax				/* 1 a plain name, 2 module.name */
+	movl	%eax, ec_user(%rip)
+	jmp	.Lcore_direct
+.Lcs_new:
 
 	/* a user-defined function shadows spine/surface/kit builtins of the same
 	 * unqualified name (#535): bloom prefilter, then find_fn to confirm */
@@ -44,7 +85,15 @@ eval_call:
 	movq	%r14, %rdi
 	call	find_fn
 	testq	%rax, %rax
+	je	.Lucb_no
+	movq	%r14, %rdi
+	call	cs_core
+	testl	%eax, %eax
 	jne	.Lcore_direct
+	movl	$2, %edi
+	xorl	%esi, %esi
+	call	cs_note
+	jmp	.Lcore_direct
 .Lucb_no:
 
 	movq	%r15, %rdi
@@ -61,7 +110,30 @@ eval_call:
 	movl	%r12d, %ecx
 	call	spine_try
 	testl	%eax, %eax
-	jne	.Lret
+	je	.Lcs_miss
+	movl	$1, %edi
+	movq	sp_last(%rip), %rsi
+	call	cs_note
+	jmp	.Lret
+.Lcs_miss:
+	movq	%r14, %rdi
+	movl	$46, %esi
+	call	strchr@PLT
+	testq	%rax, %rax
+	je	1f
+	movq	%r14, %rdi
+	call	find_fn
+	testq	%rax, %rax
+	je	1f
+	movl	$3, %edi
+	xorl	%esi, %esi
+	call	cs_note
+	jmp	2f
+1:	movl	$5, %edi
+	xorl	%esi, %esi
+	call	cs_note
+2:
+.Lkits:
 
 	/* polyglot language doors removed (Lyn-jealous): py/js/c/asm/lua/perl/deno */
 	leaq	k_py(%rip), %rsi
@@ -152,7 +224,7 @@ eval_call:
 	movq	%r14, %rdi
 	call	strcmp@PLT
 	testl	%eax, %eax
-	je	.Lbrowser
+	je	.Lpoly_gone
 
 	leaq	k_assert(%rip), %rsi
 	movq	%r14, %rdi
@@ -198,6 +270,14 @@ eval_call:
 	call	surf_host_call
 	testl	%eax, %eax
 	jne	.Lret
+	movq	%r14, %rdi
+	call	cs_core
+	testl	%eax, %eax
+	je	1f
+	movl	$4, %edi
+	xorl	%esi, %esi
+	call	cs_note
+1:
 	movq	%r15, %rdi
 	movq	%r14, %rsi
 	movq	%r13, %rdx
@@ -217,10 +297,6 @@ eval_call:
 	leaq	e_poly(%rip), %rdi
 	xorl	%eax, %eax
 	call	al_die
-
-.Lpy:
-	/* unreachable — dispatch → .Lpoly_gone */
-	jmp	.Lpoly_gone
 
 .Lsql:
 	call	kit_arg1_str
@@ -249,49 +325,6 @@ eval_call:
 	addq	$2048, %rsp
 	jmp	.Lsetstr
 
-.Ljs:
-	call	kit_arg1_str
-	movq	%rax, %rbx
-	movq	%rbx, %rdi
-	call	kit_safe
-	subq	$2048, %rsp
-	movq	%rsp, %rdi
-	movl	$2047, %esi
-	leaq	js_fmt(%rip), %rdx
-	movq	%rbx, %rcx
-	xorl	%eax, %eax
-	call	al_snprintf
-	movq	%rsp, %rdi
-	call	kit_popen_taint
-	addq	$2048, %rsp
-	jmp	.Lsetstr
-
-.Lc:
-	call	kit_arg1_str
-	movq	%rax, %rbx
-	leaq	c_path(%rip), %rdi
-	leaq	c_pre(%rip), %rsi
-	movq	%rbx, %rdx
-	leaq	c_suf(%rip), %rcx
-	leaq	c_main(%rip), %r8
-	call	kit_write_wrap
-	leaq	c_cmd(%rip), %rdi
-	call	kit_popen_taint
-	jmp	.Lsetstr
-
-.Lasm:
-	call	kit_arg1_str
-	movq	%rax, %rbx
-	leaq	asm_path(%rip), %rdi
-	leaq	asm_pre(%rip), %rsi
-	movq	%rbx, %rdx
-	leaq	asm_suf(%rip), %rcx
-	leaq	asm_main(%rip), %r8
-	call	kit_write_wrap
-	leaq	asm_cmd(%rip), %rdi
-	call	kit_popen_taint
-	jmp	.Lsetstr
-
 .Lpg:
 	call	kit_arg1_str
 	movq	%rax, %rbx
@@ -302,39 +335,6 @@ eval_call:
 	xorl	%r8d, %r8d
 	call	kit_write_wrap
 	leaq	pg_cmd(%rip), %rdi
-	call	kit_popen_taint
-	jmp	.Lsetstr
-
-.Llua:
-	call	kit_arg1_str
-	movq	%rax, %rbx
-	leaq	lua_path(%rip), %rdi
-	movq	%rbx, %rsi
-	call	kit_write
-	leaq	lua_cmd(%rip), %rdi
-	call	kit_popen_taint
-	jmp	.Lsetstr
-
-.Lperl:
-	call	kit_arg1_str
-	movq	%rax, %rbx
-	leaq	perl_path(%rip), %rdi
-	movq	%rbx, %rsi
-	call	kit_write
-	leaq	perl_cmd(%rip), %rdi
-	call	kit_popen_taint
-	jmp	.Lsetstr
-
-.Ldeno:
-	call	kit_arg1_str
-	movq	%rax, %rbx
-	leaq	deno_path(%rip), %rdi
-	leaq	deno_pre(%rip), %rsi
-	movq	%rbx, %rdx
-	leaq	deno_suf(%rip), %rcx
-	xorl	%r8d, %r8d
-	call	kit_write_wrap
-	leaq	deno_cmd(%rip), %rdi
 	call	kit_popen_taint
 	jmp	.Lsetstr
 
@@ -377,66 +377,6 @@ eval_call:
 	movq	%rbx, %rsi
 	call	al_acat
 	jmp	.Lsetstr
-
-.Lbrowser:
-	leaq	k_ffox(%rip), %rbx
-	cmpl	$2, %r12d
-	je	.Lbr2
-	cmpl	$3, %r12d
-	jne	.Larity
-	movq	16(%r13), %rsi
-	subq	$48, %rsp
-	leaq	(%rsp), %rdi
-	call	eval_expr_al
-	cmpl	$2, (%rsp)
-	jne	.Lneedstr
-	movq	16(%rsp), %rbx
-	movq	%rbx, %rdi
-	leaq	k_ffox(%rip), %rsi
-	call	strcmp@PLT
-	testl	%eax, %eax
-	je	.Lbrok
-	movq	%rbx, %rdi
-	leaq	k_chrom(%rip), %rsi
-	call	strcmp@PLT
-	testl	%eax, %eax
-	jne	.Lbrbad
-.Lbrok:
-	addq	$48, %rsp
-.Lbr2:
-	leaq	br_eng(%rip), %rdi
-	movq	%rbx, %rsi
-	call	kit_write
-	movq	(%r13), %rsi
-	subq	$48, %rsp
-	leaq	(%rsp), %rdi
-	call	eval_expr_al
-	cmpl	$2, (%rsp)
-	jne	.Lneedstr
-	movq	16(%rsp), %rbx
-	addq	$48, %rsp
-	movq	8(%r13), %rsi
-	subq	$48, %rsp
-	leaq	(%rsp), %rdi
-	call	eval_expr_al
-	cmpl	$2, (%rsp)
-	jne	.Lneedstr
-	movq	16(%rsp), %r12
-	addq	$48, %rsp
-	leaq	br_html(%rip), %rdi
-	movq	%rbx, %rsi
-	call	kit_write
-	leaq	br_js(%rip), %rdi
-	movq	%r12, %rsi
-	call	kit_write
-	leaq	br_cmd(%rip), %rdi
-	call	kit_popen_taint
-	jmp	.Lsetstr
-.Lbrbad:
-	addq	$48, %rsp
-	leaq	e_browser(%rip), %rdi
-	xorl	%eax, %eax
-	call	al_die
 
 .Lsi:
 	call	kit_arg1_int
@@ -530,6 +470,82 @@ eval_call:
 	popq	%r12
 	popq	%rbx
 	ret
+
+/* remember r14 as kind edi, target rsi. Any stack alignment */
+	.type	cs_note, @function
+cs_note:
+	pushq	%rbp
+	movq	%rsp, %rbp
+	pushq	%rbx
+	pushq	%rdi
+	pushq	%rsi
+	subq	$8, %rsp
+	andq	$-16, %rsp
+	movq	%r14, %rax
+	shrq	$12, %rax
+	xorq	%r14, %rax
+	andl	$4095, %eax
+	shlq	$5, %rax
+	leaq	cs_seen(%rip), %rbx
+	addq	%rax, %rbx
+	movq	$0, (%rbx)
+	movq	24(%rbx), %rdi
+	call	free@PLT
+	movq	%r14, %rdi
+	call	strdup@PLT
+	movq	%rax, 24(%rbx)
+	movq	-24(%rbp), %rax
+	movq	%rax, 16(%rbx)
+	movq	-16(%rbp), %rax
+	movl	%eax, 8(%rbx)
+	movl	nfns(%rip), %eax
+	movl	%eax, 12(%rbx)
+	movq	%r14, (%rbx)
+	movq	-8(%rbp), %rbx
+	leave
+	ret
+	.size	cs_note, .-cs_note
+
+/* rdi=name → eax 1 when the evaluator itself answers it (eval_call_core), before any
+ * user function of the same name */
+	.type	cs_core, @function
+cs_core:
+	pushq	%rbx
+	pushq	%r12
+	subq	$8, %rsp
+	movq	%rdi, %r12
+	leaq	cs_names(%rip), %rbx
+1:	cmpb	$0, (%rbx)
+	je	2f
+	movq	%rbx, %rdi
+	movq	%r12, %rsi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	je	3f
+	movq	%rbx, %rdi
+	call	strlen@PLT
+	leaq	1(%rbx,%rax), %rbx
+	jmp	1b
+2:	xorl	%eax, %eax
+	jmp	4f
+3:	movl	$1, %eax
+4:	addq	$8, %rsp
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	cs_core, .-cs_core
+	.section	.rodata
+cs_names:
+	.irp	n, print, str_slice, str_contains, str_concat, str_len, abs, clamp, list_sum, list_rev, speak_k_sum, speak_k_r_sum, speak_k_ok, speak_k_ping, speak_k_pong, speak_k_goal, speak_k_step, speak_r_I, speak_r_S, speak_r_U, speak_b_none, join3, read_file, read_file_soft, write_file, env_get, intent_k, taint, is_tainted, epi_tag, epi_unwrap, verify_gate, http_get, wire_inbox_put, wire_inbox_last, h_offer, handshake_offer, h_claim, handshake_claim, h_clear, handshake_clear, wire_out
+	.string	"\n"
+	.endr
+	.byte	0
+	.text
+	.local	cs_seen
+	.comm	cs_seen, 131072, 32
+	.globl	ec_user
+	.comm	ec_user, 4, 4
+
 
 .Larity:
 	leaq	e_arity(%rip), %rdi
@@ -994,8 +1010,6 @@ k_css:	.string	"css_eval"
 k_hwrite: .string	"html_write"
 k_cwrite: .string	"css_write"
 k_browser: .string	"browser_eval"
-k_ffox:	.string	"firefox"
-k_chrom: .string	"chromium"
 k_assert: .string	"assert"
 k_si:	.string	"str_int"
 k_wa:	.string	"wrapping_add"
@@ -1009,48 +1023,23 @@ tn:	.string	"Tn|"
 sql_path: .string	"/tmp/lyn_sql_q.sql"
 sql_w:	.string	"w"
 sql_cmd: .string	"sqlite3 -batch -json :memory: \".read /tmp/lyn_sql_q.sql\" 2>/dev/null"
-py_fmt:	.string	"python3 -c 'import importlib,json,sys; m=importlib.import_module(sys.argv[1]); f=getattr(m,sys.argv[2]); a=json.loads(sys.argv[3]); r=f(*a) if isinstance(a,list) else f(a); sys.stdout.write(json.dumps(r) if not isinstance(r,str) else r)' '%s' '%s' '%s' 2>/dev/null"
-sh_fmt:	.string	"bash -lc '%s' 2>/dev/null"
-js_fmt:	.string	"node -p '%s' 2>/dev/null"
-c_path:	.string	"/tmp/lyn_c_kit.c"
-c_main:	.string	"main("
-c_pre:	.string	"#include <stdio.h>\nint main(void){\n"
-c_suf:	.string	"\nreturn 0;\n}\n"
-c_cmd:	.string	"cc -O0 -o /tmp/lyn_c_kit.bin /tmp/lyn_c_kit.c && /tmp/lyn_c_kit.bin 2>/dev/null | python3 -c 'import json,sys; sys.stdout.write(json.dumps(sys.stdin.read().rstrip(\"\\r\\n\")))'"
-asm_path: .string	"/tmp/lyn_asm_kit.S"
-asm_main: .string	"main:"
-asm_pre: .string	"\t.globl main\n\t.text\nmain:\n\tpushq %rbp\n\tmovq %rsp, %rbp\n"
-asm_suf: .string	"\n\tmovq %rax, %rsi\n\tleaq .Llynfmt(%rip), %rdi\n\txorl %eax, %eax\n\tcall printf\n\txorl %eax, %eax\n\tpopq %rbp\n\tret\n\t.section .rodata\n.Llynfmt:\n\t.string \"%ld\"\n"
-asm_cmd: .string	"cc -O0 -o /tmp/lyn_asm_kit.bin /tmp/lyn_asm_kit.S && /tmp/lyn_asm_kit.bin 2>/dev/null | python3 -c 'import json,sys; sys.stdout.write(json.dumps(sys.stdin.read().rstrip(\"\\r\\n\")))'"
+sh_fmt:	.string	"%s 2>/dev/null"
 pg_path: .string	"/tmp/lyn_pg_wrap.sql"
 pg_pre:	.string	"select coalesce(json_agg(t), '[]'::json) from (\n"
 pg_suf:	.string	"\n) t;\n"
 pg_cmd:	.string	"db=${LYN_PG_DB:-postgres}; psql -X -q -d \"$db\" -t -A -f /tmp/lyn_pg_wrap.sql 2>/dev/null"
-lua_path: .string	"/tmp/lyn_lua_kit.lua"
-lua_cmd: .string	"lua /tmp/lyn_lua_kit.lua 2>/dev/null"
-perl_path: .string	"/tmp/lyn_perl_kit.pl"
-perl_cmd: .string	"perl /tmp/lyn_perl_kit.pl 2>/dev/null"
-deno_path: .string	"/tmp/lyn_deno_kit.js"
-deno_pre: .string	"const r=("
-deno_suf: .string	");\nconsole.log(typeof r===\"string\"?r:JSON.stringify(r));\n"
-deno_cmd: .string	"NO_COLOR=1 deno run --quiet --no-prompt /tmp/lyn_deno_kit.js 2>/dev/null"
 html_path: .string	"/tmp/lyn_html_kit.html"
-html_cmd: .string	"python3 \"${LYN_ROOT:-$HOME/Projects/lyn}/src/host/html_css_eval.py\" html 2>/dev/null"
+html_cmd:	.string	"e=$(readlink /proc/$PPID/exe); \"$e\" --eval \"${LYN_ROOT:-${e%/target/*}}/tools/markup.lyn\" html 2>/dev/null"
 css_path: .string	"/tmp/lyn_css_kit.css"
-css_cmd: .string	"python3 \"${LYN_ROOT:-$HOME/Projects/lyn}/src/host/html_css_eval.py\" css 2>/dev/null"
-br_html: .string	"/tmp/lyn_browser.html"
-br_js:	.string	"/tmp/lyn_browser.js"
-br_eng:	.string	"/tmp/lyn_browser_eng"
-br_cmd:	.string	"python3 \"${LYN_ROOT:-$HOME/Projects/lyn}/src/host/browser_eval_ff.py\" 2>/dev/null"
+css_cmd:	.string	"e=$(readlink /proc/$PPID/exe); \"$e\" --eval \"${LYN_ROOT:-${e%/target/*}}/tools/markup.lyn\" css 2>/dev/null"
 e_arity: .string	"kit: arity"
 e_str:	.string	"kit: need Str args"
 e_int:	.string	"kit: need Int args"
 e_bad:	.string	"kit: bad char 0x%02x at offset %ld (shell metacharacters ' \" ; | & ` $ and newline are rejected)"
-e_poly:	.string	"E541: polyglot removed — author in Lyn (sql/net/pg hosts remain)"
+e_poly:	.string	"E541: removed: no other languages or browsers inside Lyn — author in Lyn (sql/net/pg hosts remain)"
 e_run:	.string	"kit: child failed"
 e_sql:	.string	"kit: sql open"
 e_assert: .string	"assert failed"
-e_browser: .string	"E543: browser_eval engine firefox|chromium"
 e_kitio: .string	"E311: kit needs / io"
 e_kitfs: .string	"E311: html_write/css_write needs / fs"
 	.section	.note.GNU-stack,"",@progbits

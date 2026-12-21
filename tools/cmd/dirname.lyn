@@ -1,0 +1,8 @@
+m/dirname
+i/sys
+/// dirname PATH              the folder part of a path
+f/main()>U/io{
+  a:=args()
+  ?len(a)<1{r:=sys.fail("dirname PATH")}
+  r:=sys.line(sys.folder(get(a,0)))
+}

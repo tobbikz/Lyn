@@ -1,0 +1,533 @@
+m/edit
+i/font
+i/win
+
+/// The text being edited: caret, selection, undo, words, mouse, code colours, painting.
+/// One line or many. Positions are byte offsets that always fall between characters.
+/// The host (std/host.lyn) owns the clipboard and the events.
+
+/// block: 0 name  8 text  16 bytes  24 caret  32 anchor (-1: no selection)  40 many lines
+///   48 read only  56 grab  64 scroll x  72 scroll y  80 x  88 y  96 w  104 h  112 caret x
+///   120 caret y  128 caret h  136 size  144 style  152 password  160 show the caret
+///   168 column kept by Up and Down (-1)  176 last operation  184 undo  192 how many
+///   200 redo  208 how many  216 classes for colours  224 classes are current
+
+f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
+.f/g(e:I,o:I)>I/io{^ffi_get(e,o,8)}
+.f/p(e:I,o:I,v:I)>I/io{^ffi_put(e,o,8,v)}
+
+.f/make(name:I)>I/io{
+  e:=ffi_mem(256)
+  r:=mem_ints(e,0,name,ffi_mem(8),0,0,0-1)
+  r=mem_ints(e,136,13,0)
+  r=p(e,168,0-1)
+  r=p(e,184,ffi_mem(1600))
+  r=p(e,200,ffi_mem(1600))
+  ^e
+}
+
+/// bytes a..b of the text
+.f/piece(e:I,a:I,b:I)>S/io{
+  ?b<=a{^""}
+  t:=g(e,8)
+  k:=ffi_get(t,b,1)
+  r:=ffi_put(t,b,1,0)
+  s:=ffi_str(t+a)
+  r=ffi_put(t,b,1,k)
+  ^s
+}
+.f/text(e:I)>S/io{^ffi_str(g(e,8))}
+
+/// put s in place of bytes a..b; the caret ends after it
+f/swap(e:I,a:I,b:I,s:S)>I/io{
+  n:=g(e,16)
+  k:=str_len(s)
+  t:=g(e,8)
+  u:=ffi_mem(n-(b-a)+k+8)
+  r:=c("memcpy",[u,t,a])
+  r=c("memcpy",[u+a,s,k])
+  r=c("memcpy",[u+a+k,t+b,n-b])
+  r=ffi_free(t)
+  r=mem_ints(e,8,u,n-(b-a)+k,a+k,0-1)
+  r=p(e,224,0)
+  ^p(e,160,1)
+}
+.f/set(e:I,s:S)>I/io{
+  r:=swap(e,0,g(e,16),s)
+  r=p(e,168,0-1)
+  ^p(e,176,0)
+}
+
+.f/sel_a(e:I)>I/io{
+  a:=g(e,32)
+  k:=g(e,24)
+  ?a<0{^k}
+  ?a<k{^a}
+  ^k
+}
+.f/sel_b(e:I)>I/io{
+  a:=g(e,32)
+  k:=g(e,24)
+  ?a>k{^a}
+  ^k
+}
+.f/selected(e:I)>S/io{^piece(e,sel_a(e),sel_b(e))}
+.f/select(e:I,from:I,to:I)>I/io{
+  a:=from
+  b:=to
+  ?a<0{a=0}
+  ?b>g(e,16){b=g(e,16)}
+  ?a>b{a=b}
+  r:=mem_ints(e,24,b,a)
+  ?a==b{r=p(e,32,0-1)}
+  ^p(e,160,1)
+}
+
+/// ---- undo ------------------------------------------------------------------
+
+/// keep the text on a stack of 100; o is where the stack is in the block
+f/keep(e:I,o:I)>I/io{
+  st:=g(e,o)
+  n:=g(e,o+8)
+  r:=0
+  ?n>=100{
+    r=ffi_free(g(st,0))
+    r=c("memmove",[st,st+16,1584])
+    n=99
+  }
+  k:=g(e,16)
+  t:=ffi_mem(k+8)
+  r=c("memcpy",[t,g(e,8),k])
+  r=mem_ints(st,n*16,t,g(e,24))
+  ^p(e,o+8,n+1)
+}
+f/drop(e:I,o:I)>I/io{
+  i:=g(e,o+8)
+  r:=0
+  @i>0{
+    i=i-1
+    r=ffi_free(g(g(e,o),i*16))
+  }
+  ^p(e,o+8,0)
+}
+f/mark(e:I)>I/io{
+  r:=keep(e,184)
+  ^drop(e,200)
+}
+/// from: 184 undoes, 200 redoes
+.f/back(e:I,from:I)>I/io{
+  n:=g(e,from+8)
+  ?n==0{^0}
+  r:=keep(e,384-from)
+  st:=g(e,from)
+  t:=g(st,n*16-16)
+  k:=g(st,n*16-8)
+  r=p(e,from+8,n-1)
+  r=ffi_free(g(e,8))
+  z:=c("strlen",[t])
+  ?k>z{k=z}
+  r=mem_ints(e,8,t,z,k,0-1)
+  r=p(e,224,0)
+  r=p(e,160,1)
+  ^p(e,176,0)
+}
+
+/// ---- characters and words ---------------------------------------------------
+
+f/next(e:I,i:I)>I/io{
+  n:=g(e,16)
+  k:=i+1
+  @k<n{
+    ?mem_be(g(e,8),k,1)/64!=2{^k}
+    k=k+1
+  }
+  ^n
+}
+f/prev(e:I,i:I)>I/io{
+  k:=i-1
+  @k>0{
+    ?mem_be(g(e,8),k,1)/64!=2{^k}
+    k=k-1
+  }
+  ^0
+}
+/// letters, digits, _ and everything above ASCII
+f/wordy(e:I,i:I)>B/io{
+  v:=mem_be(g(e,8),i,1)
+  ?v>=128{^true}
+  ?v==95{^true}
+  ?v<48{^false}
+  ?v<58{^true}
+  ?v<65{^false}
+  ?v<91{^true}
+  ?v<97{^false}
+  ^v<123
+}
+.f/word_next(e:I,from:I)>I/io{
+  i:=from
+  n:=g(e,16)
+  run:=true
+  @run==true{
+    run=false
+    ?i<n{?wordy(e,i)==false{i=next(e,i) run=true}}
+  }
+  run=true
+  @run==true{
+    run=false
+    ?i<n{?wordy(e,i)==true{i=next(e,i) run=true}}
+  }
+  ^i
+}
+.f/word_prev(e:I,from:I)>I/io{
+  i:=from
+  run:=true
+  @run==true{
+    run=false
+    ?i>0{?wordy(e,prev(e,i))==false{i=prev(e,i) run=true}}
+  }
+  run=true
+  @run==true{
+    run=false
+    ?i>0{?wordy(e,prev(e,i))==true{i=prev(e,i) run=true}}
+  }
+  ^i
+}
+.f/line_start(e:I,i:I)>I/io{
+  t:=g(e,8)
+  ^mem_nth(t,i,10,mem_count(t,i,10))
+}
+.f/line_end(e:I,i:I)>I/io{
+  n:=g(e,16)
+  k:=mem_nth(g(e,8)+i,n-i,10,1)
+  ?k<0{^n}
+  ^i+k-1
+}
+
+/// ---- moving and changing ----------------------------------------------------
+
+.f/move(e:I,to:I,extend:I)>I/io{
+  k:=to
+  n:=g(e,16)
+  ?k<0{k=0}
+  ?k>n{k=n}
+  a:=0-1
+  ?extend==1{
+    a=g(e,32)
+    ?a<0{a=g(e,24)}
+    ?a==k{a=0-1}
+  }
+  r:=mem_ints(e,24,k,a)
+  r=p(e,160,1)
+  r=p(e,168,0-1)
+  ^p(e,176,0)
+}
+/// 1 when the text changed
+.f/insert(e:I,s:S)>I/io{
+  ?s==""{^0}
+  ?g(e,48)==1{^0}
+  t:=s
+  ?g(e,40)==0{t=str_replace(str_replace(s,"\n"," "),"\r"," ")}:{t=str_replace(s,"\r\n","\n")}
+  a:=sel_a(e)
+  b:=sel_b(e)
+  /// letters typed one after another undo together
+  op:=1
+  ?b>a{op=2}
+  ?str_len(t)>4{op=2}
+  ?t==" "{op=2}
+  ?t=="\n"{op=2}
+  r:=0
+  ?op==2{r=mark(e)}:{?g(e,176)!=1{r=mark(e)}}
+  r=swap(e,a,b,t)
+  r=p(e,168,0-1)
+  r=p(e,176,op)
+  ^1
+}
+.f/cut(e:I,a:I,b:I)>I/io{
+  ?g(e,48)==1{^0}
+  ?b<=a{^0}
+  r:=mark(e)
+  r=swap(e,a,b,"")
+  r=p(e,168,0-1)
+  r=p(e,176,0)
+  ^1
+}
+
+/// ---- places on screen ---------------------------------------------------------
+
+/// what is shown for bytes a..b
+f/shown(e:I,a:I,b:I)>S/io{
+  s:=piece(e,a,b)
+  ?g(e,152)==0{^s}
+  k:="********"
+  @str_len(k)<b-a{k=str_concat(k,k)}
+  ^str_slice(k,0,b-a)
+}
+f/face(e:I,w:I)>I/io{^win.face(w,g(e,136),g(e,144))}
+f/x_of(e:I,z:I,i:I)>F/io{
+  ^to_float(font.wide(z,shown(e,line_start(e,i),i)))/64.0
+}
+/// the position nearest to x on the line that starts at a
+f/at_x(e:I,z:I,a:I,x:F)>I/io{
+  b:=line_end(e,a)
+  i:=a
+  k:=a
+  left:=0.0
+  w:=0.0
+  @i<b{
+    k=next(e,i)
+    w=to_float(font.wide(z,shown(e,i,k)))/64.0
+    ?left+w/2.0>=x{^i}
+    left=left+w
+    i=k
+  }
+  ^b
+}
+/// x, y inside the text (scroll already added)
+.f/index_at(e:I,w:I,x:I,y:I)>I/io{
+  z:=face(e,w)
+  ln:=0
+  ?y>0{ln=y/font.line(z)}
+  most:=mem_count(g(e,8),g(e,16),10)
+  ?ln>most{ln=most}
+  ^at_x(e,z,mem_nth(g(e,8),g(e,16),10,ln),to_float(x))
+}
+f/vertical(e:I,w:I,lines:I,extend:I)>I/io{
+  z:=face(e,w)
+  k:=g(e,24)
+  x:=g(e,168)
+  ?x<0{x=to_int(x_of(e,z,k)+0.5)}
+  ln:=mem_count(g(e,8),k,10)+lines
+  to:=g(e,16)
+  ?ln<0{to=0}:{
+    ?ln<=mem_count(g(e,8),g(e,16),10){to=at_x(e,z,mem_nth(g(e,8),g(e,16),10,ln),to_float(x))}
+  }
+  r:=move(e,to,extend)
+  ^p(e,168,x)
+}
+
+/// ---- keys -------------------------------------------------------------------
+
+/// 0 not for the editor, 1 done, 2 the text changed, 3 Return on a single line.
+/// mods: 1 shift  2 ctrl  4 alt
+.f/key(e:I,w:I,name:S,mods:I,typed:S)>I/io{
+  shift:=mods-(mods/2)*2
+  ctrl:=mods/2-(mods/4)*2
+  alt:=mods/4-(mods/8)*2
+  a:=sel_a(e)
+  b:=sel_b(e)
+  k:=g(e,24)
+  n:=g(e,16)
+  many:=g(e,40)
+  r:=0
+  to:=0
+  ?ctrl==1{?alt==0{
+    ?str_len(name)==1{
+      low:=str_lower(name)
+      ?low=="a"{r=select(e,0,n) ^1}
+      ?low=="z"{
+        ?shift==1{r=back(e,200)}:{r=back(e,184)}
+        ^2
+      }
+      ?low=="y"{r=back(e,200) ^2}
+    }
+  }}
+  ?name=="Left"{
+    ?ctrl==1{to=word_prev(e,k)}:{to=prev(e,k)}
+    ?shift==0{?b>a{to=a}}
+    r=move(e,to,shift)
+    ^1
+  }
+  ?name=="Right"{
+    ?ctrl==1{to=word_next(e,k)}:{to=next(e,k)}
+    ?shift==0{?b>a{to=b}}
+    r=move(e,to,shift)
+    ^1
+  }
+  ?name=="Up"{
+    ?many==1{r=vertical(e,w,0-1,shift)}:{r=move(e,0,shift)}
+    ^1
+  }
+  ?name=="Down"{
+    ?many==1{r=vertical(e,w,1,shift)}:{r=move(e,n,shift)}
+    ^1
+  }
+  ?name=="Page_Up"{r=vertical(e,w,0-10,shift) ^1}
+  ?name=="Page_Down"{r=vertical(e,w,10,shift) ^1}
+  ?name=="Home"{
+    ?ctrl==0{to=line_start(e,k)}
+    r=move(e,to,shift)
+    ^1
+  }
+  ?name=="End"{
+    to=n
+    ?ctrl==0{to=line_end(e,k)}
+    r=move(e,to,shift)
+    ^1
+  }
+  ?name=="BackSpace"{
+    ?b==a{
+      ?k==0{^1}
+      ?ctrl==1{a=word_prev(e,k)}:{a=prev(e,k)}
+    }
+    ^1+cut(e,a,b)
+  }
+  ?name=="Delete"{
+    ?b==a{
+      ?k==n{^1}
+      ?ctrl==1{b=word_next(e,k)}:{b=next(e,k)}
+    }
+    ^1+cut(e,a,b)
+  }
+  ?name=="Return"{
+    ?many==0{^3}
+    ?ctrl==1{^0}
+    ^1+insert(e,"\n")
+  }
+  ?name=="Escape"{^0}
+  ?typed!=""{?ctrl==0{?alt==0{^1+insert(e,typed)}}}
+  ^0
+}
+
+/// press at x, y of the window; clicks 1 places the caret, 2 takes the word, 3 the line
+.f/press(e:I,w:I,x:I,y:I,clicks:I,shift:I)>I/io{
+  i:=index_at(e,w,x-g(e,80)+g(e,64),y-g(e,88)+g(e,72))
+  r:=0
+  ?clicks>=3{^select(e,line_start(e,i),line_end(e,i))}
+  ?clicks==2{
+    b:=word_next(e,i)
+    a:=word_prev(e,b)
+    ?a>i{a=i}
+    ^select(e,a,b)
+  }
+  ^move(e,i,shift)
+}
+.f/drag(e:I,w:I,x:I,y:I)>I/io{
+  ^move(e,index_at(e,w,x-g(e,80)+g(e,64),y-g(e,88)+g(e,72)),1)
+}
+
+/// ---- painting ---------------------------------------------------------------
+
+f/sql()>S{
+  ^" select from where and or not null is in as join left right inner outer full cross on group by order having limit offset insert into values update set delete create drop alter table index unique database schema view show describe explain distinct union all case when then else end primary key foreign references default true false like between exists asc desc begin commit rollback databases schemas tables indexes metrics use with over using int integer bigint text varchar real float double boolean bool date timestamp json blob if add column rename to truncate grant revoke analyze vacuum "
+}
+/// colours: block of 10: text, selection, caret, hint, word, string, number, comment, line
+/// numbers, current line. One line of text, by classes when lang is 1
+f/paint_line(e:I,s:I,z:I,x:F,y:F,a:I,b:I,lang:I,k:I)>I/io{
+  ?lang==0{^font.draw(s,z,x,y,shown(e,a,b),g(k,0))}
+  t:=g(e,216)
+  i:=a
+  j:=a
+  v:=0
+  at:=x
+  part:=""
+  r:=0
+  @i<b{
+    v=ffi_get(t,i,1)
+    j=i+1
+    run:=true
+    @run==true{
+      run=false
+      ?j<b{?ffi_get(t,j,1)==v{j=j+1 run=true}}
+    }
+    part=piece(e,i,j)
+    ?v==0{r=font.draw(s,z,at,y,part,g(k,0))}:{r=font.draw(s,z,at,y,part,g(k,24+v*8))}
+    at=at+to_float(font.wide(z,part))/64.0
+    i=j
+  }
+  ^0
+}
+
+/// draw inside x, y, wd, h. gutter 1 shows line numbers
+.f/paint(e:I,w:I,x:I,y:I,wd:I,h:I,lang:I,gutter:I,hint:S,k:I,focused:B,blink:I)>I/io{
+  s:=win.surface(w)
+  z:=face(e,w)
+  lh:=font.line(z)
+  up:=font.ascent(z)
+  t:=g(e,8)
+  n:=g(e,16)
+  caret:=g(e,24)
+  lines:=mem_count(t,n,10)+1
+  r:=0
+  gw:=0
+  ?gutter==1{
+    d:=2
+    v:=lines
+    @v>=100{d=d+1 v=v/10}
+    gw=d*font.width(z,"0")+22
+  }
+  tw:=wd-gw
+  r=mem_ints(e,80,x+gw,y,tw,h)
+  cl:=mem_count(t,caret,10)
+  cx:=to_int(x_of(e,z,caret)+0.5)
+  cy:=cl*lh
+  sx:=g(e,64)
+  sy:=g(e,72)
+  ?g(e,160)==1{
+    ?cx-sx>tw-3{sx=cx-tw+3}
+    ?cx<sx{sx=cx}
+    ?cy+lh-sy>h{sy=cy+lh-h}
+    ?cy<sy{sy=cy}
+    r=p(e,160,0)
+  }
+  ?g(e,40)==0{sy=0}
+  ?sy>lines*lh-h{sy=lines*lh-h}
+  ?sy<0{sy=0}
+  ?lang==1{?g(e,224)==0{
+    r=ffi_free(g(e,216))
+    r=p(e,216,ffi_mem(n+8))
+    r=mem_lex(t,n,g(e,216),sql())
+    r=p(e,224,1)
+  }}
+  a:=sel_a(e)
+  b:=sel_b(e)
+  selk:=g(k,8)
+  ?focused==false{selk=selk-(selk/16777216/2+0)*16777216}
+  r=win.clip(w,to_float(x),to_float(y),to_float(wd),to_float(h))
+  ln:=sy/lh
+  la:=mem_nth(t,n,10,ln)
+  lb:=0
+  ly:=y+ln*lh-sy
+  widest:=0
+  x0:=0
+  x1:=0
+  num:=""
+  /// numbers first, then the text clipped to its own side
+  pass:=0
+  ?gutter==0{pass=1}
+  @pass<2{
+    ?pass==1{r=win.clip(w,to_float(x+gw),to_float(y),to_float(tw),to_float(h))}
+    ln=sy/lh
+    la=mem_nth(t,n,10,ln)
+    ly=y+ln*lh-sy
+    @ln<lines{
+      ?pass==0{
+        num=str_int(ln+1)
+        ?ln==cl{
+          ?focused==true{r=px_box(s,x,ly,wd,lh,0,g(k,72))}
+          r=font.draw(s,z,to_float(x+gw-12-font.width(z,num)),to_float(ly+up),num,g(k,0))
+        }:{r=font.draw(s,z,to_float(x+gw-12-font.width(z,num)),to_float(ly+up),num,g(k,64))}
+      }:{
+        lb=line_end(e,la)
+        ?b>a{?a<=lb{?b>=la{
+          x0=0
+          ?a>la{x0=font.width(z,shown(e,la,a))}
+          ?b>lb{x1=font.width(z,shown(e,la,lb))+6}:{x1=font.width(z,shown(e,la,b))}
+          r=px_box(s,x+gw-sx+x0,ly,x1-x0,lh,0,selk)
+        }}}
+        r=paint_line(e,s,z,to_float(x+gw-sx),to_float(ly+up),la,lb,lang,k)
+        la=lb+1
+      }
+      ly=ly+lh
+      ln=ln+1
+      ?ly>=y+h{ln=lines}
+    }
+    pass=pass+1
+  }
+  ?n==0{?hint!=""{r=font.draw(s,z,to_float(x+gw),to_float(y+up),hint,g(k,24))}}
+  ?focused==true{?blink==1{r=px_box(s,to_float(x+gw-sx+cx),y+cy-sy,1.5,lh,0,g(k,16))}}
+  r=win.unclip(w)
+  r=win.unclip(w)
+  ?gutter==0{r=0}
+  r=mem_ints(e,64,sx,sy)
+  ^mem_ints(e,112,x+gw-sx+cx,y+cy-sy,lh)
+}

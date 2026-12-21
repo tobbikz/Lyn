@@ -1,0 +1,18 @@
+m/head
+i/sys
+/// head [-n N] [FILE...]     the first lines, 10 unless N
+f/main()>U/io{
+  a:=args()
+  n:=sys.number(sys.value(a,"-n","10"))
+  p:=sys.names(a," -n ")
+  ?len(p)==0{p=["-"]}
+  i:=0
+  @i<len(p){
+    ?len(p)>1{r:=sys.line(str_join(["==>",get(p,i),"<=="]," "))}
+    t:=sys.all(get(p,i))
+    e:=mem_nth(get(t,0),get(t,1),10,n)
+    ?e<0{e=get(t,1)}
+    r:=sys.write(1,get(t,0),e)
+    i=i+1
+  }
+}

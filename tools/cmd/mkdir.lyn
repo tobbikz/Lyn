@@ -1,0 +1,21 @@
+m/mkdir
+i/sys
+/// mkdir [-p] PATH...        new folders; -p with the missing ones above, existing is fine
+f/main()>U/io{
+  a:=args()
+  p:=sys.names(a,"")
+  ?len(p)==0{r:=sys.fail("mkdir [-p] PATH...")}
+  deep:=str_contains(sys.flags(a),"p")
+  bad:=0
+  i:=0
+  @i<len(p){
+    r:=0
+    ?deep==true{r=sys.mkdirs(get(p,i))}:{r=sys.mkdir(get(p,i))}
+    ?r!=0{
+      r=sys.say(str_concat("lyn mkdir: ",sys.why(get(p,i))))
+      bad=1
+    }
+    i=i+1
+  }
+  exit(bad)
+}

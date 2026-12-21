@@ -1,0 +1,4 @@
+m/pwd
+i/sys
+/// pwd                       the current folder
+f/main()>U/io{r:=sys.line(sys.cwd())}

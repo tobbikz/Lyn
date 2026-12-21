@@ -41,6 +41,42 @@ native_try:
 	movl	%eax, %edi
 	call	exit@PLT
 .Lntool:
+	/* `lyn cat ...` runs tools/cmd/cat.lyn: a plain word that names a command there */
+	movq	%rbx, %rdi
+	leaq	n_word(%rip), %rsi
+	call	strspn@PLT
+	cmpb	$0, (%rbx,%rax)
+	jne	.Lncmd
+	movq	%rbx, %rdi
+	movl	$4, %esi
+	call	access@PLT
+	testl	%eax, %eax
+	je	.Lncmd				/* a file with that name wins */
+	call	lyn_root
+	movq	%rax, %rcx
+	subq	$1024, %rsp
+	movq	%rsp, %rdi
+	movl	$1023, %esi
+	leaq	n_cmdfmt(%rip), %rdx
+	movq	%rbx, %r8
+	xorl	%eax, %eax
+	call	al_snprintf
+	movq	%rsp, %rdi
+	movl	$4, %esi
+	call	access@PLT
+	testl	%eax, %eax
+	jne	1f
+	movq	%rsp, %rdi
+	call	strdup@PLT
+	addq	$1024, %rsp
+	movq	%rax, %r14
+	leaq	16(%r12), %rax
+	movq	%rax, tx_argv(%rip)
+	leal	-2(%r13), %eax
+	movl	%eax, tx_argc(%rip)
+	jmp	.Lnat_eval_quiet
+1:	addq	$1024, %rsp
+.Lncmd:
 	leaq	n_obj(%rip), %rsi
 	movq	%rbx, %rdi
 	call	strcmp@PLT
@@ -2860,6 +2896,8 @@ aot_kit_call_body:
 
 	.section	.rodata
 n_qa:	.string	"qa"
+n_word:	.string	"abcdefghijklmnopqrstuvwxyz"
+n_cmdfmt: .string	"%s/tools/cmd/%s.lyn"
 n_grep:	.string	"grep"
 n_stat:	.string	"stat"
 n_obj:	.string	"--emit-obj"

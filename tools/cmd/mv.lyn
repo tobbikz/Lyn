@@ -1,0 +1,32 @@
+m/mv
+i/sys
+/// mv FROM... TO             rename, or move into a folder (to another disk too)
+f/main()>U/io,fs{
+  p:=sys.names(args(),"")
+  n:=len(p)
+  ?n<2{r:=sys.fail("mv FROM... TO")}
+  to:=get(p,n-1)
+  into:=sys.is_dir(to)
+  ?n>2{?into==false{r:=sys.fail(str_concat(to," is not a folder"))}}
+  bad:=0
+  i:=0
+  @i<n-1{
+    from:=get(p,i)
+    dest:=to
+    ?into==true{dest=sys.join(to,sys.base(from))}
+    ?sys.rename(from,dest)==false{
+      w:=sys.why(from)
+      ok:=false
+      /// 18: another disk. The original goes only after a complete copy
+      ?str_contains(w,"cross-device")==true{
+        ?sys.copy_tree(from,dest)==true{ok=sys.remove_tree(from)}
+      }
+      ?ok==false{
+        r:=sys.say(str_concat("lyn mv: ",w))
+        bad=1
+      }
+    }
+    i=i+1
+  }
+  exit(bad)
+}
