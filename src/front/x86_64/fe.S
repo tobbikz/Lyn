@@ -335,15 +335,24 @@ env_push:
 	movq	env(%rip), %rdi
 	cmpl	%eax, %edx
 	jl	.L93
+	/* The env stack must never move: evaluators hold pointers to variable slots (assignment
+	   targets, argument values) across calls that push more locals, and a realloc at cap 64
+	   left them writing into freed memory (#547). Reserve a big virtual range once
+	   (MAP_NORESERVE, 4M entries * 48 B) and bump inside it; out of reserve -> E507. */
 	testl	%eax, %eax
-	jne	.L97
-	movl	$3072, %esi
-	movl	$64, %eax
-.L94:
+	jne	.Lenv_full
 	movq	%rcx, 8(%rsp)
 	movl	%edx, 4(%rsp)
-	movl	%eax, env_cap(%rip)
-	call	realloc@PLT
+	xorl	%edi, %edi
+	movl	$201326592, %esi
+	movl	$3, %edx
+	movl	$16418, %ecx
+	movl	$-1, %r8d
+	xorl	%r9d, %r9d
+	call	mmap@PLT
+	cmpq	$-1, %rax
+	je	.Lenv_full
+	movl	$4194304, env_cap(%rip)
 	movq	8(%rsp), %rcx
 	movslq	4(%rsp), %rdx
 	movq	%rax, env(%rip)
@@ -367,16 +376,18 @@ env_push:
 	ret
 	.p2align 4,,10
 	.p2align 3
-.L97:
+.Lenv_full:
 	.cfi_restore_state
-	addl	%eax, %eax
-	movslq	%eax, %rsi
-	leaq	(%rsi,%rsi,2), %rsi
-	salq	$4, %rsi
-	jmp	.L94
+	leaq	.Lenv_ovf(%rip), %rdi
+	xorl	%eax, %eax
+	call	die
 	.cfi_endproc
 .LFE69:
 	.size	env_push, .-env_push
+	.section	.rodata
+.Lenv_ovf:
+	.string	"E507: environment stack exhausted (too many live locals / recursion)"
+	.text
 	.section	.text.unlikely,"ax",@progbits
 .LCOLDB7:
 	.text

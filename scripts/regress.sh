@@ -3,7 +3,7 @@
 # Every tests/dogfood/*.lyn starts with directives in `//` comments:
 #   // expect: <exact stdout>         (may repeat; joined with newlines)
 #   // expect-err: <substring>        (stderr+stdout must contain it, exit != 0)
-#   // dir                            (run from the file's own directory)
+#   // env: NAME=value               (extra environment for the run; may repeat)
 # Run: scripts/regress.sh [name-substring]
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -18,7 +18,8 @@ for f in "$ROOT"/tests/dogfood/*.lyn "$ROOT"/tests/dogfood/*/main.lyn; do
   exp="$(grep -oP '^// expect: \K.*' "$f" | paste -sd '\n')"
   err="$(grep -oP '^// expect-err: \K.*' "$f" | head -1)"
   d="$(dirname "$f")"; base="$(basename "$f")"
-  out="$(cd "$d" && timeout 60 "$LYN" --eval "$base" 2>&1)"; rc=$?
+  envs=(); while IFS= read -r e; do [[ -n "$e" ]] && envs+=("$e"); done < <(grep -oP '^// env: \K.*' "$f")
+  out="$(cd "$d" && /usr/bin/env "${envs[@]}" timeout 60 "$LYN" --eval "$base" 2>&1)"; rc=$?
   if [[ -n "$err" ]]; then
     if [[ $rc -ne 0 && "$out" == *"$err"* ]]; then ok=1; else ok=0; fi
   else
