@@ -1,0 +1,24 @@
+// expect: a<b
+// expect: b>a
+// expect: a<=a
+// expect: a>=a
+// expect: abc<abd
+// expect: ab<abc
+// expect: eq
+// expect: ne
+// #538: string < > <= >= silently evaluated to false (AOT: compared pointers; now an AOT gap -> eval)
+m/s
+f/main()>U/io{
+  ?"a"<"b"{ print("a<b") }
+  ?"b"<"a"{ print("b<a") }
+  ?"b">"a"{ print("b>a") }
+  ?"a">"b"{ print("a>b") }
+  ?"a"<="a"{ print("a<=a") }
+  ?"a">="a"{ print("a>=a") }
+  ?"b"<="a"{ print("b<=a") }
+  ?"a">="b"{ print("a>=b") }
+  ?"abc"<"abd"{ print("abc<abd") }
+  ?"ab"<"abc"{ print("ab<abc") }
+  ?"a"=="a"{ print("eq") }
+  ?"a"!="b"{ print("ne") }
+}

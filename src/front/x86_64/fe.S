@@ -1405,6 +1405,8 @@ bc_run:
 	.string	"check: bin Int"
 .LCty:
 	.string	"check: type"
+.LCstrord:
+	.string	"string ordering (< > <= >=)"
 .LC17:
 	.string	"print"
 .LC18:
@@ -3202,6 +3204,23 @@ aot_expr:
 	call	fprintf@PLT
 	movq	56(%rbp), %rdi
 	call	aot_expr
+	/* #538: AOT values are untyped words: < > <= >= on strings would compare pointers.
+	   Leave string ordering to the evaluator (soft AOT gap). */
+	movzbl	64(%rbp), %eax
+	cmpb	$61, %al
+	je	.L412_ordok
+	cmpb	$33, %al
+	je	.L412_ordok
+	movq	48(%rbp), %rax
+	cmpl	$2, 4(%rax)
+	je	.L412_strord
+	movq	56(%rbp), %rax
+	cmpl	$2, 4(%rax)
+	jne	.L412_ordok
+.L412_strord:
+	leaq	.LCstrord(%rip), %rdi
+	call	aot_e400
+.L412_ordok:
 	/* == / != : lyn_aot_val_eq (strcmp when both C-strings) */
 	movzbl	64(%rbp), %eax
 	cmpb	$61, %al
@@ -16164,7 +16183,7 @@ eval_expr:
 	je	.L1756
 	xorl	%edx, %edx
 	cmpb	$33, %bpl
-	jne	.L1709
+	jne	.Lstr_ord
 	movl	$3, (%rbx)
 	testl	%eax, %eax
 	setne	%al
@@ -16182,6 +16201,10 @@ eval_expr:
 	jmp	.L1668
 	.p2align 4,,10
 	.p2align 3
+.Lstr_ord:
+	/* #538: string ordering < > <= >= : strcmp sign against 0 (was silently false) */
+	movslq	%eax, %rcx
+	jmp	.L1709
 .L1755:
 	.cfi_offset 6, -32
 	.cfi_offset 15, -16
