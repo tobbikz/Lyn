@@ -9913,6 +9913,7 @@ parse_ty:
 	.string	"line %d: expr"
 	.text
 	.p2align 4
+	.globl	parse_primary
 	.type	parse_primary, @function
 parse_primary:
 .LFB47:
@@ -12561,6 +12562,19 @@ compact_only_gate:
 	# bare f/r/e still an item keyword in this dialect
 	jmp	.Lcg_need
 .Lcg_need:
+	/* #533: an item keyword is first on its line (or follows the `.` of a private item);
+	   a variable named i / m / f / r / e at the end of a line must not swallow the next line */
+	testl	%ebx, %ebx
+	je	.Lcg_need2
+	leal	-1(%ebx), %eax
+	movslq	%eax, %rcx
+	salq	$5, %rcx
+	cmpl	$13, (%r12,%rcx)
+	je	.Lcg_need2
+	movl	24(%r12,%rcx), %eax
+	cmpl	24(%r14), %eax
+	jge	.Lcg_next
+.Lcg_need2:
 	leal	1(%ebx), %eax
 	cmpl	%r13d, %eax
 	jge	.Lcg_next
