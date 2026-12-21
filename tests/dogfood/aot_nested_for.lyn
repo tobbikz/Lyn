@@ -1,0 +1,20 @@
+// expect: 24
+// expect: 138
+m/nestfor
+f/inner(k:I)>I{
+  s:=0
+  %j~range(0,10){s=s+j}
+  ^s+k
+}
+f/main()>U/io{
+  c:=0
+  %i~range(0,2){
+    %j~range(0,3){
+      %k~range(0,4){c=c+1}
+    }
+  }
+  print(c)
+  t:=0
+  %i~range(0,3){t=t+inner(i)}
+  print(t)
+}

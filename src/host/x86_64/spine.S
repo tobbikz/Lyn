@@ -7589,6 +7589,19 @@ sp_tab:
 	.quad	n_tui_live, h_tui_live
 	.quad	n_tui_push_key, h_tui_push_key
 	.quad	n_tui_poll_key, h_tui_poll_key
+	.quad	n_str_find, h_str_find
+	.quad	n_str_count, h_str_count
+	.quad	n_str_replace, h_str_replace
+	.quad	n_str_trim, h_str_trim
+	.quad	n_str_lower, h_str_lower
+	.quad	n_str_upper, h_str_upper
+	.quad	n_str_split, h_str_split
+	.quad	n_str_join, h_str_join
+	.quad	n_args, h_args
+	.quad	n_exit, h_exit
+	.quad	n_file_exists, h_file_exists
+	.quad	n_list_dir, h_list_dir
+	.quad	n_proc_run, h_proc_run
 	.quad	0, 0
 
 n_clock_now: .string "clock_now"

@@ -1,0 +1,6 @@
+// expect-err: E506: recursion limit
+m/rec553
+f/down(n:I)>I{
+  ^down(n+1)+1
+}
+f/main()>U/io{print(down(0))}

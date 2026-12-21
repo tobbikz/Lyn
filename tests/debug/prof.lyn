@@ -1,0 +1,5 @@
+// args: prof
+// expect-err: profcase.boom
+m/profcase
+f/boom(n:I)>I{^10/n}
+f/main()>U/io{print(boom(0))}

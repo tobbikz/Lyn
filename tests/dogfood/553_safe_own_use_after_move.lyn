@@ -1,0 +1,9 @@
+// args: --safe-own
+// expect-err: E571: use-after-move
+m/mv553
+f/use(a:S)>I{
+  y:=a
+  z:=a
+  ^1
+}
+f/main()>U/io{print(use("k"))}

@@ -1,0 +1,2 @@
+m/errassert
+f/main()>U/io{print("once") assert(1==2)}

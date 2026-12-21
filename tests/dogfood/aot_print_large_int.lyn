@@ -1,0 +1,11 @@
+// expect: 5000
+// expect: 94000000000000
+// expect: ne
+m/bigint
+f/main()>U/io{
+  n:=5000
+  m:=6000
+  print(n)
+  print(94000000000000)
+  ?n==m{print("eq")}:{print("ne")}
+}

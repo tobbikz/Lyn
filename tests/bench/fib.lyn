@@ -1,0 +1,4 @@
+// recursion: 126 million calls
+m/benchfib
+f/fib(n:I)>I{?n<2{^n} ^fib(n-1)+fib(n-2)}
+f/main()>U/io{print(fib(38))}

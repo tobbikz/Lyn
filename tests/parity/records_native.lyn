@@ -1,0 +1,13 @@
+m/recnative
+r/St{n:I name:S on:B ratio:F}
+f/bump(s:St)>St{^St{n:s.n+1 name:str_concat(s.name,"!") on:s.on ratio:s.ratio}}
+f/main()>U/io{
+  s:=St{n:1 name:"zed" on:true ratio:1.5}
+  s=bump(s)
+  s=bump(s)
+  print(s.n)
+  print(s.name)
+  print(s.on)
+  print(s.ratio)
+  ?s.n==3{print("three")}:{print("other")}
+}

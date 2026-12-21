@@ -1,0 +1,10 @@
+// expect: 3 3 3 3 3
+// expect: ok
+m/escapes
+f/n(s:S)>S{^str_int(str_len(s))}
+f/put(p:S)>U/fs{write_file(p,"x\r\n")}
+f/main()>U/io,fs{
+  print(str_join([n("a\rb"),n("a\nb"),n("a\tb"),n("a\"b"),n("a\\b")]," "))
+  put("/tmp/lyn_escapes.txt")
+  ?read_file("/tmp/lyn_escapes.txt")=="x\r\n"{print("ok")}:{print("bad")}
+}

@@ -1,0 +1,6 @@
+// expect-err: check: type: expected Int, got Str (in fn dbgtypes.main) at types.lyn:5
+m/dbgtypes
+f/g(a:I)>I{^a}
+f/main()>U/io{
+  print(g("k"))
+}

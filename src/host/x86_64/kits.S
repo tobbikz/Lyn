@@ -648,10 +648,11 @@ kit_check_call:
 	call	kit_is
 	testl	%eax, %eax
 	jne	.Lkio
-	xorl	%eax, %eax
+	movq	%rbx, %rdi
+	movq	%r12, %rsi
 	popq	%r12
 	popq	%rbx
-	ret
+	jmp	text_check
 .Lkbool:
 	movl	$3, %eax
 	popq	%r12

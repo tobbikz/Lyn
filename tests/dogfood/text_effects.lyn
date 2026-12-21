@@ -1,0 +1,4 @@
+// expect-err: E311: proc_run needs / io
+m/texteff
+f/run()>S{^proc_run(["ls"],"")}
+f/main()>U/io{print(run())}

@@ -1,0 +1,7 @@
+// nested loops with a branch
+m/benchnested
+f/main()>U/io{
+  c:=0
+  %i~range(0,20000){%j~range(0,10000){?i<j{c=c+1}}}
+  print(c)
+}

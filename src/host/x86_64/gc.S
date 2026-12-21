@@ -1,0 +1,572 @@
+/* gc.S — memory of the evaluator (#546).
+ *
+ * Program text (AST, names) lives in the bump arena of fe.S and is never freed. After
+ * load, aalloc comes here: a mark-sweep collector over size-class cells. It is
+ * conservative: any aligned word in the roots or in a live cell that points into a
+ * cell keeps it, so the evaluator and the kits need no annotations.
+ * Roots: registers, C stack, .data/.bss, the malloc heap, the arena, the env stack.
+ *
+ * AOT binaries use the same collector: aot_rt.S includes this file with LYN_AOT, where
+ * the arena, the env stack and the profiler do not exist.
+ *
+ * LYN_GC_STRESS=N collects every N allocations and fills freed cells with 0xDB.
+ */
+	.section	.note.GNU-stack,"",@progbits
+	.set	BLK, 16				/* 64 KiB blocks */
+	.set	NBLK, 131072			/* 8 GiB */
+	.set	LARGE, 254
+	.set	CONT, 255
+	.set	GC_MIN, 33554432		/* collect at least every 32 MiB */
+	.text
+
+	.type	gc_boot, @function
+gc_boot:					/* before main: (argc, argv, envp) */
+	subq	$8, %rsp
+	movq	%rsi, gc_base(%rip)		/* argv lies above every frame */
+	movl	$-4, %edi			/* M_MMAP_MAX=0: malloc stays in the brk heap, */
+	xorl	%esi, %esi			/* which is scanned as a root */
+	call	mallopt@PLT
+	movl	$16, %edi
+	call	malloc@PLT
+	andq	$-4096, %rax
+	movq	%rax, gc_brk0(%rip)
+	leaq	c_stress(%rip), %rdi
+	call	getenv@PLT
+	testq	%rax, %rax
+	je	1f
+	movq	%rax, %rdi
+	call	atoi@PLT
+	movl	%eax, gc_stress(%rip)
+	movl	%eax, gc_count(%rip)
+1:	addq	$8, %rsp
+	ret
+	.size	gc_boot, .-gc_boot
+	.section	.init_array,"aw"
+	.align	8
+	.quad	gc_boot
+	.text
+
+/* reserve the heap and its tables, once */
+	.type	gc_init, @function
+gc_init:
+	movabsq	$8589934592+65536, %rsi
+	call	gc_map
+	addq	$65535, %rax
+	andq	$-65536, %rax
+	movq	%rax, gc_heap(%rip)
+	movl	$NBLK, %esi			/* class of each block, 0 = free */
+	call	gc_map
+	movq	%rax, gc_cls(%rip)
+	movl	$NBLK*4, %esi			/* LARGE: length; CONT: distance to the first */
+	call	gc_map
+	movq	%rax, gc_len(%rip)
+	movl	$NBLK*256, %esi			/* mark bits */
+	call	gc_map
+	movq	%rax, gc_bits(%rip)
+	movl	$536870912, %esi		/* mark stack */
+	call	gc_map
+	movq	%rax, gc_stk(%rip)
+	/* size (in 16-byte units) → class */
+	leaq	gc_sz(%rip), %rdx
+	leaq	gc_map16(%rip), %rdi
+	xorl	%ecx, %ecx
+	xorl	%eax, %eax
+1:	movl	%ecx, %esi
+	shll	$4, %esi
+2:	cmpl	(%rdx,%rax,4), %esi
+	jbe	3f
+	incl	%eax
+	jmp	2b
+3:	movb	%al, (%rdi,%rcx)
+	incl	%ecx
+	cmpl	$2048, %ecx
+	jbe	1b
+	movq	$GC_MIN, gc_limit(%rip)
+	ret
+gc_map:						/* rsi=size → rax, zero pages, no reserve */
+	xorl	%edi, %edi
+	movl	$3, %edx
+	movl	$0x4022, %r10d
+	movq	$-1, %r8
+	xorl	%r9d, %r9d
+	movl	$9, %eax
+	syscall
+	cmpq	$-4096, %rax
+	ja	gc_oom
+	ret
+	.size	gc_init, .-gc_init
+
+	.type	gc_oom, @function
+gc_oom:
+	andq	$-16, %rsp
+#ifdef LYN_AOT
+	xorl	%edi, %edi
+	call	fflush@PLT
+	movl	$2, %edi
+	leaq	c_oom(%rip), %rsi
+	movl	$25, %edx
+	call	write@PLT
+	movl	$1, %edi
+	call	exit@PLT
+#else
+	leaq	c_oom(%rip), %rdi
+	xorl	%eax, %eax
+	call	die
+#endif
+	.size	gc_oom, .-gc_oom
+
+/* rdi=bytes → rax zeroed memory. Clobbers only rax, rcx, rdx, rdi. */
+	.globl	gc_alloc
+	.type	gc_alloc, @function
+gc_alloc:
+	pushq	%rsi
+	pushq	%r8
+	pushq	%r9
+	pushq	%r10
+	pushq	%r11
+	pushq	%rbx
+	movq	%rdi, %rbx
+	cmpq	$0, gc_heap(%rip)
+	jne	1f
+	call	gc_init
+1:
+#ifndef LYN_AOT
+	cmpl	$0, prof_on(%rip)
+	je	2f
+	call	prof_alloc
+2:
+#endif
+	cmpl	$0, gc_stress(%rip)
+	jne	.Lga_stress
+.Lga_go:
+	movq	gc_used(%rip), %rax
+	cmpq	gc_limit(%rip), %rax
+	ja	.Lga_collect
+.Lga_get:
+	cmpq	$32768, %rbx
+	ja	.Lga_large
+	leaq	15(%rbx), %rax
+	shrq	$4, %rax
+	leaq	gc_map16(%rip), %rdx
+	movzbl	(%rdx,%rax), %r8d		/* class */
+	leaq	gc_sz(%rip), %rdx
+	movl	(%rdx,%r8,4), %r9d		/* cell size */
+	leaq	gc_free(%rip), %r10
+	movq	(%r10,%r8,8), %rax
+	testq	%rax, %rax
+	je	.Lga_block
+.Lga_pop:
+	/* the link is stored inverted, so a stale pointer does not chain through it */
+	movq	(%rax), %rcx
+	notq	%rcx
+	movq	%rcx, (%r10,%r8,8)
+	addq	%r9, gc_used(%rip)
+	movq	%rax, %rdx
+	movq	%rax, %rdi
+	movl	%r9d, %ecx
+	shrl	$3, %ecx
+	xorl	%eax, %eax
+	rep stosq
+	movq	%rdx, %rax
+.Lga_ret:
+	popq	%rbx
+	popq	%r11
+	popq	%r10
+	popq	%r9
+	popq	%r8
+	popq	%rsi
+	ret
+.Lga_block:
+	movl	$1, %esi
+	call	gc_run				/* rax=block index */
+	movq	gc_cls(%rip), %rdx
+	leal	1(%r8), %ecx
+	movb	%cl, (%rdx,%rax)
+	shlq	$BLK, %rax
+	addq	gc_heap(%rip), %rax
+	/* link the cells, lowest address first */
+	leaq	65536(%rax), %rdi
+	movq	%rax, %rdx
+2:	leaq	(%rdx,%r9), %rcx
+	leaq	(%rcx,%r9), %rsi
+	cmpq	%rdi, %rsi
+	ja	3f
+	movq	%rcx, %rsi
+	notq	%rsi
+	movq	%rsi, (%rdx)
+	movq	%rcx, %rdx
+	jmp	2b
+3:	movq	$-1, (%rdx)
+	jmp	.Lga_pop
+.Lga_large:
+	leaq	65535(%rbx), %rsi
+	shrq	$BLK, %rsi
+	movq	%rsi, %r9
+	call	gc_run
+	movq	gc_cls(%rip), %rdx
+	addq	%rax, %rdx
+	movq	gc_len(%rip), %rdi
+	leaq	(%rdi,%rax,4), %rdi
+	movb	$LARGE, (%rdx)
+	movl	%r9d, (%rdi)
+	movl	$1, %ecx
+4:	cmpq	%r9, %rcx
+	jae	5f
+	movb	$CONT, (%rdx,%rcx)
+	movl	%ecx, (%rdi,%rcx,4)
+	incq	%rcx
+	jmp	4b
+5:	shlq	$BLK, %r9
+	addq	%r9, gc_used(%rip)
+	shlq	$BLK, %rax
+	addq	gc_heap(%rip), %rax
+	movq	%rax, %rdx
+	movq	%rax, %rdi
+	movq	%r9, %rcx
+	shrq	$3, %rcx
+	xorl	%eax, %eax
+	rep stosq
+	movq	%rdx, %rax
+	jmp	.Lga_ret
+.Lga_stress:
+	decl	gc_count(%rip)
+	jg	.Lga_go
+	movl	gc_stress(%rip), %eax
+	movl	%eax, gc_count(%rip)
+.Lga_collect:
+	call	gc_collect
+	jmp	.Lga_get
+	.size	gc_alloc, .-gc_alloc
+
+/* rsi=number of blocks → rax=first of a free run. Keeps r8-r10. */
+	.type	gc_run, @function
+gc_run:
+	movq	gc_cls(%rip), %rdi
+	movq	gc_rover(%rip), %rax
+	movl	$2, %r11d			/* from the rover, then from 0 */
+1:	xorl	%ecx, %ecx			/* free blocks in a row */
+2:	cmpq	gc_top(%rip), %rax
+	jae	4f
+	cmpb	$1, (%rdi,%rax)			/* CF=1 when free */
+	jnc	3f
+	incq	%rcx
+	incq	%rax
+	cmpq	%rsi, %rcx
+	jb	2b
+	movq	%rax, gc_rover(%rip)
+	subq	%rsi, %rax
+	ret
+3:	incq	%rax
+	jmp	1b
+4:	decl	%r11d
+	je	5f
+	xorl	%eax, %eax
+	jmp	1b
+5:	movq	gc_top(%rip), %rax
+	leaq	(%rax,%rsi), %rcx
+	cmpq	$NBLK, %rcx
+	ja	gc_oom
+	movq	%rcx, gc_top(%rip)
+	movq	%rcx, gc_rover(%rip)
+	ret
+	.size	gc_run, .-gc_run
+
+	.type	gc_collect, @function
+gc_collect:
+	movl	$1, gc_busy(%rip)
+	pushq	%rbx				/* callee-saved registers become stack roots */
+	pushq	%rbp
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	pushq	%r15
+	call	gc_clock
+	subq	%rax, gc_ns(%rip)
+	leaq	gc_free(%rip), %rdi
+	movl	$21, %ecx
+	xorl	%eax, %eax
+	rep stosq
+	movq	gc_bits(%rip), %rdi
+	movq	gc_top(%rip), %rcx
+	shlq	$5, %rcx
+	rep stosq
+	/* fixed while marking: r12 heap r13 bytes in use r14 mark stack pointer r15 bits */
+	movq	gc_heap(%rip), %r12
+	movq	gc_top(%rip), %r13
+	shlq	$BLK, %r13
+	movq	gc_stk(%rip), %r14
+	movq	gc_bits(%rip), %r15
+	movq	%rsp, %rsi
+	movq	gc_base(%rip), %rbp
+	call	gc_range
+	leaq	__data_start(%rip), %rsi
+	leaq	_end(%rip), %rbp
+	call	gc_range
+	xorl	%edi, %edi
+	movl	$12, %eax			/* brk(0) */
+	syscall
+	movq	%rax, %rbp
+	movq	gc_brk0(%rip), %rsi
+	call	gc_range
+#ifndef LYN_AOT
+	movq	arena(%rip), %rsi
+	movq	arena_n(%rip), %rbp
+	addq	%rsi, %rbp
+	call	gc_range
+	movq	env(%rip), %rsi
+	movslq	env_n(%rip), %rax
+	leaq	(%rax,%rax,2), %rbp
+	salq	$4, %rbp
+	addq	%rsi, %rbp
+	call	gc_range
+#endif
+	call	gc_sweep
+	incq	gc_runs(%rip)
+	call	gc_clock
+	addq	%rax, gc_ns(%rip)
+	movl	$0, gc_busy(%rip)
+	popq	%r15
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbp
+	popq	%rbx
+	ret
+	.size	gc_collect, .-gc_collect
+
+	.type	gc_clock, @function
+gc_clock:					/* → rax = monotonic ns */
+	subq	$24, %rsp
+	movl	$1, %edi
+	movq	%rsp, %rsi
+	movl	$228, %eax
+	syscall
+	imulq	$1000000000, (%rsp), %rax
+	addq	8(%rsp), %rax
+	addq	$24, %rsp
+	ret
+	.size	gc_clock, .-gc_clock
+
+/* mark from every word of [rsi,rbp), then everything reachable */
+	.type	gc_range, @function
+gc_range:
+	addq	$7, %rsi
+	andq	$-8, %rsi
+.Lgr_w:
+	leaq	8(%rsi), %rax
+	cmpq	%rbp, %rax
+	ja	.Lgr_pop
+	movq	(%rsi), %rax
+	movq	%rax, %rdi
+	addq	$8, %rsi
+	subq	%r12, %rdi
+	cmpq	%r13, %rdi
+	jae	.Lgr_w
+	movq	%rdi, %rbx
+	shrq	$BLK, %rbx			/* block */
+	movq	gc_cls(%rip), %rcx
+	movzbl	(%rcx,%rbx), %ecx
+	testl	%ecx, %ecx
+	je	.Lgr_w
+	cmpl	$LARGE, %ecx
+	jae	.Lgr_large
+	leaq	gc_sz(%rip), %r8
+	movl	-4(%r8,%rcx,4), %r8d		/* cell size */
+	movzwl	%di, %eax
+	xorl	%edx, %edx
+	divl	%r8d				/* eax = cell */
+	leal	1(%rax), %ecx
+	imull	%r8d, %ecx
+	cmpl	$65536, %ecx
+	ja	.Lgr_w				/* unused tail of the block */
+	movq	%rbx, %rcx
+	shlq	$8, %rcx
+	addq	%r15, %rcx
+	btsl	%eax, (%rcx)
+	jc	.Lgr_w
+	imull	%r8d, %eax
+	shlq	$BLK, %rbx
+	addq	%rbx, %rax
+	addq	%r12, %rax
+	movq	%rax, (%r14)
+	movq	%r8, 8(%r14)
+	addq	$16, %r14
+	jmp	.Lgr_w
+.Lgr_large:
+	movq	gc_len(%rip), %rdx
+	jne	1f				/* flags: cmp LARGE */
+	jmp	2f
+1:	movl	(%rdx,%rbx,4), %eax
+	subq	%rax, %rbx
+2:	movq	%rbx, %rcx
+	shlq	$8, %rcx
+	btsl	$0, (%r15,%rcx)
+	jc	.Lgr_w
+	movl	(%rdx,%rbx,4), %eax
+	shlq	$BLK, %rax
+	shlq	$BLK, %rbx
+	addq	%r12, %rbx
+	movq	%rbx, (%r14)
+	movq	%rax, 8(%r14)
+	addq	$16, %r14
+	jmp	.Lgr_w
+.Lgr_pop:
+	cmpq	gc_stk(%rip), %r14
+	je	.Lgr_done
+	subq	$16, %r14
+	movq	(%r14), %rsi
+	movq	8(%r14), %rbp
+	addq	%rsi, %rbp
+	jmp	.Lgr_w
+.Lgr_done:
+	ret
+	.size	gc_range, .-gc_range
+
+	.type	gc_sweep, @function
+gc_sweep:
+	xorl	%ebx, %ebx			/* block */
+	xorl	%ebp, %ebp			/* live bytes */
+.Lgs_b:
+	cmpq	gc_top(%rip), %rbx
+	jae	.Lgs_done
+	movq	gc_cls(%rip), %rcx
+	movzbl	(%rcx,%rbx), %eax
+	testl	%eax, %eax
+	je	.Lgs_next
+	movq	%rbx, %r14
+	shlq	$8, %r14
+	addq	%r15, %r14			/* mark bits of the block */
+	cmpl	$LARGE, %eax
+	je	.Lgs_large
+	/* small: no mark at all → whole block free */
+	leaq	gc_sz(%rip), %rcx
+	movl	-4(%rcx,%rax,4), %r8d
+	leal	-1(%rax), %r9d			/* class */
+	xorl	%ecx, %ecx
+1:	cmpq	$0, (%r14,%rcx,8)
+	jne	.Lgs_cells
+	incl	%ecx
+	cmpl	$32, %ecx
+	jb	1b
+	movl	$1, %esi
+	call	gc_release
+	jmp	.Lgs_next
+.Lgs_cells:
+	movq	%rbx, %rdi
+	shlq	$BLK, %rdi
+	addq	%r12, %rdi			/* cell */
+	leaq	65536(%rdi), %r10
+	xorl	%edx, %edx			/* index */
+	leaq	gc_free(%rip), %r11
+	movq	(%r11,%r9,8), %rsi
+2:	leaq	(%rdi,%r8), %rax
+	cmpq	%r10, %rax
+	ja	4f
+	btl	%edx, (%r14)
+	jc	3f
+	cmpl	$0, gc_stress(%rip)
+	je	5f
+	pushq	%rdi
+	pushq	%rax
+	movl	%r8d, %ecx
+	movb	$0xDB, %al
+	rep stosb
+	popq	%rax
+	popq	%rdi
+5:	testq	%rsi, %rsi
+	jne	6f
+	movq	$-1, (%rdi)			/* end of list */
+	jmp	7f
+6:	notq	%rsi
+	movq	%rsi, (%rdi)
+7:	movq	%rdi, %rsi
+	subq	%r8, %rbp
+3:	addq	%r8, %rbp
+	incl	%edx
+	movq	%rax, %rdi
+	jmp	2b
+4:	movq	%rsi, (%r11,%r9,8)
+	jmp	.Lgs_next
+.Lgs_large:
+	movq	gc_len(%rip), %rcx
+	movl	(%rcx,%rbx,4), %esi
+	btl	$0, (%r14)
+	jc	8f
+	movq	%rsi, %r9
+	call	gc_release
+	leaq	(%rbx,%r9), %rbx
+	jmp	.Lgs_b
+8:	addq	%rsi, %rbx
+	shlq	$BLK, %rsi
+	addq	%rsi, %rbp
+	jmp	.Lgs_b
+.Lgs_next:
+	incq	%rbx
+	jmp	.Lgs_b
+.Lgs_done:
+	movq	gc_used(%rip), %rax
+	addq	%rax, gc_total(%rip)
+	movq	$0, gc_used(%rip)
+	movq	$0, gc_rover(%rip)
+	movq	%rbp, gc_live(%rip)
+	movq	$GC_MIN, %rax
+	cmpq	%rax, %rbp
+	cmovb	%rax, %rbp
+	movq	%rbp, gc_limit(%rip)
+	ret
+	.size	gc_sweep, .-gc_sweep
+
+/* rbx=block rsi=count: free for any class. Runs of 1 MiB or more go back to the system;
+ * returning every block cost more in page faults than the collection. Keeps r8-r10. */
+	.type	gc_release, @function
+gc_release:
+	movq	gc_cls(%rip), %rdi
+	addq	%rbx, %rdi
+	movq	%rsi, %rcx
+	xorl	%eax, %eax
+	rep stosb
+	cmpq	$16, %rsi
+	jb	1f
+	movq	%rbx, %rdi
+	shlq	$BLK, %rdi
+	addq	%r12, %rdi
+	shlq	$BLK, %rsi
+	movl	$4, %edx			/* MADV_DONTNEED */
+	movl	$28, %eax
+	syscall
+1:	ret
+	.size	gc_release, .-gc_release
+
+	.section	.rodata
+	.align	4
+gc_sz:	.long	32,48,64,96,128,192,256,384,512,768,1024,1536,2048,3072,4096,6144,8192,12288,16384,24576,32768
+c_stress: .string "LYN_GC_STRESS"
+#ifdef LYN_AOT
+c_oom:	.ascii	"lyn: E508: out of memory\n"
+#else
+c_oom:	.string	"E508: out of memory"
+#endif
+	.bss
+	.align	8
+	.globl	gc_on, gc_base, gc_live, gc_runs, gc_used, gc_total, gc_ns, gc_busy
+gc_total: .skip	8				/* bytes before the last collection */
+gc_ns:	.skip	8				/* time spent collecting */
+gc_heap: .skip	8
+gc_cls:	.skip	8
+gc_len:	.skip	8
+gc_bits: .skip	8
+gc_stk:	.skip	8
+gc_top:	.skip	8				/* blocks ever used */
+gc_rover: .skip	8
+gc_used: .skip	8				/* bytes since the last collection */
+gc_limit: .skip	8
+gc_live: .skip	8
+gc_runs: .skip	8
+gc_brk0: .skip	8
+gc_base: .skip	8				/* end of the C stack to scan */
+gc_free: .skip	168
+gc_on:	.skip	4
+gc_busy: .skip	4
+gc_stress: .skip 4
+gc_count: .skip	4
+gc_map16: .skip	2056
