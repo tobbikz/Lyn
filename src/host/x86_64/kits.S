@@ -858,6 +858,7 @@ kit_write_wrap:
 	.type	kit_safe, @function
 kit_safe:
 	movq	%rdi, %rsi
+	movq	%rdi, %r8
 .Ls:
 	movzbl	(%rsi), %eax
 	testb	%al, %al
@@ -883,6 +884,10 @@ kit_safe:
 .Lsok:
 	ret
 .Lsbad:
+	movzbl	(%rsi), %edx
+	movq	%rsi, %rcx
+	subq	%r8, %rcx
+	movl	%edx, %esi
 	leaq	e_bad(%rip), %rdi
 	xorl	%eax, %eax
 	call	al_die
@@ -892,6 +897,7 @@ kit_safe:
 	.type	kit_safe_json, @function
 kit_safe_json:
 	movq	%rdi, %rsi
+	movq	%rdi, %r8
 .Lj:
 	movzbl	(%rsi), %eax
 	testb	%al, %al
@@ -915,6 +921,10 @@ kit_safe_json:
 .Ljok:
 	ret
 .Ljbad:
+	movzbl	(%rsi), %edx
+	movq	%rsi, %rcx
+	subq	%r8, %rcx
+	movl	%edx, %esi
 	leaq	e_bad(%rip), %rdi
 	xorl	%eax, %eax
 	call	al_die
@@ -1034,7 +1044,7 @@ br_cmd:	.string	"python3 \"${LYN_ROOT:-$HOME/Projects/lyn}/src/host/browser_eval
 e_arity: .string	"kit: arity"
 e_str:	.string	"kit: need Str args"
 e_int:	.string	"kit: need Int args"
-e_bad:	.string	"kit: bad chars"
+e_bad:	.string	"kit: bad char 0x%02x at offset %ld (shell metacharacters ' \" ; | & ` $ and newline are rejected)"
 e_poly:	.string	"E541: polyglot removed — author in Lyn (sql/net/pg hosts remain)"
 e_run:	.string	"kit: child failed"
 e_sql:	.string	"kit: sql open"

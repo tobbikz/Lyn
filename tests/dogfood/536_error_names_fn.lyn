@@ -1,0 +1,6 @@
+// expect-err: (in fn e1.bad)
+m/e1
+.f/bad(x: I) > I { ^(x + "a") }
+f/main()>U/io{
+  print(str_int(bad(1)))
+}

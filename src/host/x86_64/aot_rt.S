@@ -1612,12 +1612,13 @@ lyn_aot_provenance_wire:
 	movq	16(%rbx), %rcx
 	movq	32(%rbx), %r8
 	movq	48(%rbx), %r9
-	/* stack: parent, step */
+	/* stack: pad, parent, step (rsp%16==0 at the call) */
+	subq	$8, %rsp
 	pushq	80(%rbx)
 	pushq	64(%rbx)
 	xorl	%eax, %eax
 	call	snprintf@PLT
-	addq	$16, %rsp
+	addq	$24, %rsp
 	popq	%rax
 	popq	%rbx
 	ret
@@ -1653,10 +1654,11 @@ lyn_aot_provenance_parse:
 	leaq	512(%rsp), %r8
 	leaq	768(%rsp), %r9
 	leaq	1024(%rsp), %rax
+	subq	$8, %rsp		/* pad: rsp%16==0 at the call */
 	pushq	%rax
 	xorl	%eax, %eax
 	call	sscanf@PLT
-	addq	$8, %rsp
+	addq	$16, %rsp
 .Lpp_build:
 	leaq	(%rsp), %rdi
 	call	strdup@PLT
