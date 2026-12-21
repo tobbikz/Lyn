@@ -4,7 +4,7 @@
  *
  * LAW (#530): product SSOT is .lyn — not Python/Rust product engines.
  * This .S file is HostCall/kit surface only. Polyglot language doors → E541.
- * Desktop GUI primitives → gui.S / #531 (P0). Do not grow product apps here in C/py.
+ * Desktop GUI → raster.S + std/host.lyn (#531). Do not grow product apps here in C/py.
  */
 	.text
 	.globl	eval_call

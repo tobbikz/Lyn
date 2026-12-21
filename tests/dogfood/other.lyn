@@ -1,0 +1,3 @@
+m/other
+.f/get(s:S)>S{^"from other"}
+.f/len(s:S)>I{^99}

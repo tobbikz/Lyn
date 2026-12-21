@@ -1,0 +1,62 @@
+// expect: ok
+// Only .lyn, our own .S, and the shell to start things. If we do not have it, we make it.
+// The list is what is left of other languages, in lines. It may only get shorter: lower a
+// number when the file shrinks, delete the row when it is gone. Never add one.
+m/only_lyn
+
+f/left()>L{^["src/host/browser_eval_ff.py 108","src/host/html_css_eval.py 32"]}
+
+f/foreign(name:S)>B{
+  parts:=str_split(name,".")
+  ?len(parts)<2{^false}
+  e:=str_concat(str_concat(" ",str_lower(get(parts,len(parts)-1)))," ")
+  ^str_contains(" c h cc cpp cxx hpp m mm py rs go js jsx ts tsx mjs java kt swift rb pl lua zig cs php ",e)
+}
+f/is_dir(p:S)>B/io{^ffi_call(ffi_sym(0,"access"),[str_concat(p,"/."),0])==0}
+f/allowed(p:S)>I{
+  i:=0
+  a:=""
+  @i<len(left()){
+    a=get(left(),i)
+    ?get(str_split(a," "),0)==p{^json_parse(get(str_split(a," "),1))}
+    i=i+1
+  }
+  ^0
+}
+f/walk(root:S,at:S)>I/io,fs{
+  names:=list_dir(str_concat(root,at))
+  bad:=0
+  i:=0
+  n:=""
+  p:=""
+  k:=0
+  @i<len(names){
+    n=get(names,i)
+    p=n
+    ?at!=""{p=str_join([at,n],"/")}
+    ?str_slice(n,0,1)!="."{?p!="target"{
+      ?is_dir(str_concat(root,p))==true{bad=bad+walk(root,p)}:{
+        ?foreign(n)==true{
+          k=str_count(read_file(str_concat(root,p)),"\n")
+          ?k>allowed(p){
+            print(str_join([p,"has",str_int(k),"lines of another language, allowed",str_int(allowed(p))]," "))
+            bad=bad+1
+          }
+        }
+      }
+    }}
+    i=i+1
+  }
+  ^bad
+}
+f/main()>U/io,fs{
+  /// the top of the repo: where lyn.toml is
+  root:="."
+  up:=0
+  @up<6{
+    ?file_exists(str_concat(root,"/lyn.toml"))==false{root=str_concat(root,"/..")}
+    up=up+1
+  }
+  ?file_exists(str_concat(root,"/src/host/x86_64/spine.S"))==false{print("cannot find the repo")}
+  ?walk(str_concat(root,"/"),"")==0{print("ok")}
+}

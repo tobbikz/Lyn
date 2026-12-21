@@ -1,0 +1,1869 @@
+m/host
+i/win
+i/font
+i/edit
+i/gui
+
+/// The interface host: runs the drawing and input operations that std/gui.lyn builds.
+/// It keeps what must answer at once without asking the program: hover, press and focus
+/// colours, Tab order, scrolling, text editing, animation, window moves and dialogs.
+///
+///   h := host.make(false)                   true: no screen, only pictures (tests)
+///   ok := host.run(h, ptr, bytes, dir, 0)   operations, one per line; answers in dir/res.N
+///   again := host.turn(h)                   window events, animation, painting
+///
+/// An operation is one JSON object. Free text is not escaped but follows it, counted:
+///   @5 {"op":"draw_text","id":2,"x":10,"y":10}\nhello\n
+/// docs/GUI_BAR.md lists operations and events.
+
+/// host block: 0 window  8 no screen  16 shut down  24 names  32 room for names
+///   40 events (texts)  48 first  56 last  64 clipboard text  72 caret visible  80 caret time
+///   88 something moves  96 last step  104 palette  112 pairs  120 no easing
+///   128 decorated  136 maximised  144 full screen  152 canvas  160 dialog canvas
+///   168 repaint  176 answers written  184 window open  192 click time  200 click x
+///   208 click y  216 clicks  224 waking names  232 how many  240 last snapshot size
+///   248 focused window
+/// name record, 64 bytes each: 0 scroll  8 edit  16 register  24 colour + 1  32 hover F
+///   40 press F  48 focus F  56 awake
+/// canvas block: 0 commands  8 how many  16 room  24 regions  32 how many  40 room
+///   48 texts  56 used  64 room  72 dropped  80 truncated  88 mouse x  96 mouse y  104 down
+///   112 button  120 mods  128 hover  136 pressed  144 focus  152 dragged scroll bar
+///   160 where it was taken  168 selecting  176 clicks  184 cursor
+/// command, 36 numbers: 0 kind 1 x 2 y 3 w 4 h 5 x2 6 y2 7 r 8 size 9 filled 10 mono 11 width
+///   12 vertical, language 13 blur, gutter 14 weight 15 align, password 16-25 colours
+///   26 27 28 registers for x, y, alpha  29 which colours change  30 on  31 name  32 text
+/// region, 10 numbers: 0 name 1 x 2 y 3 w 4 h 5 kind 6 takes focus 7 cursor 8 action 9 inside
+///   kinds: 0 area 1 button 2 drag 3 edit 4 scroll 5 none
+/// scroll: 0 x 8 y 16 w 24 h 32 offset 40 offset x 48 content 56 content w 64 bar 72 bar hot
+/// register: 0 now F  8 from F  16 to F  24 start  32 ms  40 linear
+
+f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
+f/g(h:I,o:I)>I/io{^ffi_get(h,o,8)}
+f/p(h:I,o:I,v:I)>I/io{^ffi_put(h,o,8,v)}
+f/v(b:I,i:I)>I/io{^ffi_get(b,i*8,8)}
+
+f/canvas()>I/io{
+  s:=ffi_mem(256)
+  r:=mem_ints(s,0,ffi_mem(256*288),0,256)
+  r=mem_ints(s,24,ffi_mem(64*80),0,64)
+  ^mem_ints(s,48,ffi_mem(65536),0,65536)*0+s
+}
+.f/make(headless:B)>I/io{
+  h:=ffi_mem(512)
+  r:=mem_ints(h,24,ffi_mem(1024*64),1024,ffi_mem(4096),0,0,ffi_mem(8),1)
+  r=p(h,104,ffi_mem(2048))
+  r=p(h,224,ffi_mem(4096))
+  ?headless==true{
+    r=p(h,8,1)
+    ?env_get("LYN_GUI_ANIM")==""{r=p(h,120,1)}
+  }
+  ^h
+}
+.f/window(h:I)>I/io{^g(h,0)}
+.f/surface(h:I)>I/io{^win.surface(g(h,0))}
+
+/// ---- names, colours ---------------------------------------------------------
+
+f/id(s:S)>I/io{
+  ?s==""{^0}
+  ^name_id(s)
+}
+/// the record of a name; its address is good until another name appears
+f/rec(h:I,n:I)>I/io{
+  room:=g(h,32)
+  ?n>=room{
+    more:=(n+1)*2
+    t:=ffi_mem(more*64)
+    r:=c("memcpy",[t,g(h,24),room*64])
+    r=ffi_free(g(h,24))
+    r=mem_ints(h,24,t,more)
+  }
+  ^g(h,24)+n*64
+}
+f/name_get(h:I,n:I,o:I)>I/io{
+  ?n==0{^0}
+  ^g(rec(h,n),o)
+}
+
+/// "#rgb", "#rrggbb" or "#rrggbbaa" through the palette to 0xAARRGGBB
+f/colour(h:I,s:S,other:I)>I/io{
+  ?s==""{^other}
+  n:=name_id(s)
+  k:=g(rec(h,n),24)
+  ?k!=0{^k-1}
+  z:=str_len(s)
+  x:=0
+  a:=255
+  ?str_slice(s,0,1)!="#"{^other}
+  ?z>=7{
+    x=str_hex(s,1,6)
+    ?z>=9{a=str_hex(s,7,2)}
+  }:{
+    ?z<4{^other}
+    x=str_hex(s,1,1)*1114112+str_hex(s,2,1)*4352+str_hex(s,3,1)*17
+  }
+  i:=0
+  t:=g(h,104)
+  @i<g(h,112){
+    ?v(t,i*2)==x{
+      x=v(t,i*2+1)
+      i=g(h,112)
+    }
+    i=i+1
+  }
+  x=x+a*16777216
+  r:=p(rec(h,n),24,x+1)
+  ^x
+}
+f/palette(h:I,text:S)>I/io{
+  words:=str_split(str_trim(str_replace(text,"\n"," "))," ")
+  i:=0
+  n:=0
+  a:=""
+  b:=""
+  r:=0
+  @i+1<len(words){
+    a=get(words,i)
+    b=get(words,i+1)
+    ?str_len(a)>=7{?str_len(b)>=7{?n<128{
+      r=mem_ints(g(h,104),n*16,str_hex(a,1,6),str_hex(b,1,6))
+      n=n+1
+    }}}
+    i=i+2
+  }
+  r=p(h,112,n)
+  i=0
+  @i<g(h,32){
+    r=p(g(h,24),i*64+24,0)
+    i=i+1
+  }
+  ^0
+}
+f/mix1(a:I,b:I,k:I,d:I)>I{
+  x:=a/d-(a/d/256)*256
+  y:=b/d-(b/d/256)*256
+  ^(x+(y-x)*k/256)*d
+}
+/// colour between a and b, k from 0.0 to 1.0
+f/mix(a:I,b:I,k:F)>I{
+  ?k<=0.0{^a}
+  ?k>=1.0{^b}
+  n:=to_int(k*256.0)
+  ^mix1(a,b,n,1)+mix1(a,b,n,256)+mix1(a,b,n,65536)+mix1(a,b,n,16777216)
+}
+
+/// ---- events for the program ---------------------------------------------------
+
+f/tell(h:I,s:S)>I/io{
+  n:=str_len(s)
+  t:=ffi_mem(n+1)
+  r:=c("memcpy",[t,s,n])
+  k:=g(h,56)
+  ?k-g(h,48)>=511{r=p(h,48,g(h,48)+1)}
+  r=p(g(h,40),(k-(k/512)*512)*8,t)
+  ^p(h,56,k+1)
+}
+f/told(h:I)>S/io{
+  k:=g(h,48)
+  ?k==g(h,56){^"none"}
+  t:=g(g(h,40),(k-(k/512)*512)*8)
+  s:=ffi_str(t)
+  r:=ffi_free(t)
+  r=p(h,48,k+1)
+  ^s
+}
+f/dirty(h:I)>I/io{^p(h,168,1)}
+f/awake(h:I)>I/io{^mem_ints(h,72,1,now_ms())}
+
+/// ---- clipboard ----------------------------------------------------------------
+
+f/clip_set(h:I,s:S)>I/io{
+  n:=str_len(s)
+  t:=ffi_mem(n+1)
+  r:=c("memcpy",[t,s,n])
+  r=ffi_free(g(h,64))
+  r=p(h,64,t)
+  ?g(h,8)==0{?g(h,0)!=0{r=win.copy(g(h,0),s)}}
+  ^0
+}
+f/clip_get(h:I)>S/io{
+  ?g(h,8)==0{?g(h,0)!=0{
+    s:=win.paste(g(h,0))
+    ?s!=""{^s}
+  }}
+  ^ffi_str(g(h,64))
+}
+
+/// ---- regions, scrolling, focus ------------------------------------------------
+
+f/region(s:I,i:I)>I/io{^g(s,24)+i*80}
+f/region_named(s:I,n:I)>I/io{
+  i:=g(s,32)-1
+  @i>=0{
+    ?g(region(s,i),0)==n{^region(s,i)}
+    i=i-1
+  }
+  ^0
+}
+f/inside(x:I,y:I,b:I)>B/io{
+  a:=v(b,1)
+  ?x<a{^false}
+  ?x>=a+v(b,3){^false}
+  a=v(b,2)
+  ?y<a{^false}
+  ^y<a+v(b,4)
+}
+f/in_scroll(x:I,y:I,t:I)>B/io{
+  ?x<v(t,0){^false}
+  ?y<v(t,1){^false}
+  ?x>=v(t,0)+v(t,2){^false}
+  ^y<v(t,1)+v(t,3)
+}
+f/scroll_of(h:I,n:I,create:I)>I/io{
+  ?n==0{^0}
+  t:=g(rec(h,n),0)
+  ?t==0{?create==1{
+    t=ffi_mem(80)
+    r:=p(rec(h,n),0,t)
+  }}
+  ^t
+}
+f/edit_of(h:I,n:I,create:I)>I/io{
+  ?n==0{^0}
+  e:=g(rec(h,n),8)
+  ?e==0{?create==1{
+    e=edit.make(n)
+    r:=p(rec(h,n),8,e)
+  }}
+  ^e
+}
+/// topmost region under the mouse, 0 when none
+f/region_at(h:I,s:I,x:I,y:I)>I/io{
+  i:=g(s,32)-1
+  b:=0
+  t:=0
+  @i>=0{
+    b=region(s,i)
+    ?v(b,5)!=4{
+      ?v(b,9)==0{?inside(x,y,b)==true{^b}}:{
+        t=scroll_of(h,v(b,9),0)
+        ?t!=0{?in_scroll(x,y,t)==true{?inside(x+v(t,5),y+v(t,4),b)==true{^b}}}
+      }
+    }
+    i=i-1
+  }
+  ^0
+}
+f/scroll_at(s:I,x:I,y:I)>I/io{
+  i:=g(s,32)-1
+  b:=0
+  @i>=0{
+    b=region(s,i)
+    ?v(b,5)==4{?inside(x,y,b)==true{^b}}
+    i=i-1
+  }
+  ^0
+}
+f/most(content:I,room:I)>I{
+  ?content>room{^content-room}
+  ^0
+}
+f/hold(x:I,top:I)>I{
+  ?x>top{^top}
+  ?x<0{^0}
+  ^x
+}
+f/scroll_fix(t:I)>I/io{
+  r:=p(t,32,hold(v(t,4),most(v(t,6),v(t,3))))
+  ^p(t,40,hold(v(t,5),most(v(t,7),v(t,2))))
+}
+f/thumb_h(t:I)>I/io{
+  a:=v(t,3)*v(t,3)/v(t,6)
+  ?a<28{a=28}
+  ?a>v(t,3){a=v(t,3)}
+  ^a
+}
+f/thumb_y(t:I)>I/io{
+  top:=most(v(t,6),v(t,3))
+  ?top==0{^v(t,1)}
+  ^v(t,1)+v(t,4)*(v(t,3)-thumb_h(t))/top
+}
+
+f/set_focus(h:I,s:I,n:I)>I/io{
+  was:=g(s,144)
+  ?was==n{^0}
+  r:=0
+  ?was!=0{r=tell(h,str_concat("blur:",name_of(was)))}
+  r=p(s,144,n)
+  ?n!=0{r=tell(h,str_concat("focus:",name_of(n)))}
+  r=awake(h)
+  ^dirty(h)
+}
+/// Tab and Shift+Tab
+f/focus_step(h:I,s:I,dir:I)>I/io{
+  order:=[]
+  now:=0-1
+  i:=0
+  b:=0
+  @i<g(s,32){
+    b=region(s,i)
+    ?v(b,6)!=0{
+      ?v(b,0)==g(s,144){now=len(order)}
+      order=push(order,v(b,0))
+    }
+    i=i+1
+  }
+  n:=len(order)
+  ?n==0{^0}
+  k:=now+dir
+  ?now<0{?dir<0{k=n-1}:{k=0}}
+  ?k<0{k=n-1}
+  ?k>=n{k=0}
+  ^set_focus(h,s,get(order,k))
+}
+f/focused_edit(h:I,s:I)>I/io{
+  n:=g(s,144)
+  ?n==0{^0}
+  b:=region_named(s,n)
+  ?b==0{^0}
+  ?v(b,5)!=3{^0}
+  ^edit_of(h,n,0)
+}
+
+/// ---- window -----------------------------------------------------------------
+
+f/act(h:I,what:S)>I/io{
+  w:=g(h,0)
+  live:=g(h,8)==0
+  r:=0
+  ?what=="max"{
+    r=p(h,136,1-g(h,136))
+    ?live==true{r=win.maximize(w)}
+  }
+  ?what=="fs"{
+    r=p(h,144,1-g(h,144))
+    ?live==true{r=win.fullscreen(w)}
+  }
+  ?what=="min"{?live==true{r=win.minimize(w)}}
+  ?what=="close"{r=tell(h,"quit")}
+  ^r
+}
+/// which edge of an undecorated window: 0 none, else 1 + direction clockwise from top-left
+f/edge(h:I,x:I,y:I)>I/io{
+  ?g(h,128)+g(h,136)+g(h,144)!=0{^0}
+  w:=win.width(g(h,0))
+  z:=win.height(g(h,0))
+  col:=1
+  ?x<6{col=0}
+  ?x>=w-6{col=2}
+  ?y<6{^col+1}
+  ?y>=z-6{^7-col}
+  ?col==0{^8}
+  ?col==2{^4}
+  ^0
+}
+f/cursor_kind(s:S)>I{
+  ?s=="text"{^1}
+  ?s=="pointer"{^2}
+  ?s=="col-resize"{^3}
+  ?s=="ew-resize"{^3}
+  ?s=="e-resize"{^3}
+  ?s=="w-resize"{^3}
+  ?s=="row-resize"{^4}
+  ?s=="ns-resize"{^4}
+  ?s=="n-resize"{^4}
+  ?s=="s-resize"{^4}
+  ?s=="wait"{^5}
+  ^0
+}
+f/show_cursor(h:I,s:I)>I/io{
+  ?g(h,8)==1{^0}
+  k:=0
+  e:=edge(h,g(s,88),g(s,96))
+  ?e>0{k=get([6,4,7,3,8,4,9,3],e-1)}:{
+    b:=0
+    ?g(s,128)!=0{b=region_named(s,g(s,128))}
+    ?b!=0{
+      ?v(b,7)!=0{k=cursor_kind(name_of(v(b,7)))}:{
+        ?v(b,5)==3{k=1}
+        ?v(b,5)==1{k=2}
+      }
+    }
+  }
+  ^win.cursor(g(h,0),k)
+}
+
+/// ---- mouse ------------------------------------------------------------------
+
+f/scrolled(h:I,n:I)>I/io{
+  r:=tell(h,str_concat("scroll:",name_of(n)))
+  ^dirty(h)
+}
+f/on_move(h:I,s:I,x:I,y:I,mods:I)>I/io{
+  r:=mem_ints(s,88,x,y)
+  r=p(s,120,mods)
+  n:=g(s,152)
+  ?n!=0{
+    t:=scroll_of(h,n,0)
+    track:=v(t,3)-thumb_h(t)
+    ?track>0{
+      r=p(t,32,(y-g(s,160)-v(t,1))*most(v(t,6),v(t,3))/track)
+      r=scroll_fix(t)
+      r=scrolled(h,n)
+    }
+  }
+  ?g(s,168)==1{
+    e:=focused_edit(h,s)
+    ?e!=0{
+      r=edit.drag(e,g(h,0),x,y)
+      r=awake(h)
+      r=dirty(h)
+    }
+  }
+  b:=region_at(h,s,x,y)
+  now:=0
+  ?b!=0{now=v(b,0)}
+  ?now!=g(s,128){
+    r=p(s,128,now)
+    r=tell(h,str_concat("hover:",name_of(now)))
+    r=dirty(h)
+  }
+  ^show_cursor(h,s)
+}
+f/page(h:I,s:I,x:I,y:I)>B/io{
+  /// a press on a scroll bar: take the thumb, or jump almost a page
+  b:=scroll_at(s,x,y)
+  ?b==0{^false}
+  n:=v(b,0)
+  t:=scroll_of(h,n,0)
+  r:=0
+  ?v(t,6)>v(t,3){?x>=v(t,0)+v(t,2)-12{
+    ty:=thumb_y(t)
+    ?y>=ty{?y<=ty+thumb_h(t){
+      r=mem_ints(s,152,n,y-ty)
+      r=dirty(h)
+      ^true
+    }}
+    ?y<ty{r=p(t,32,v(t,4)-v(t,3)*9/10)}:{r=p(t,32,v(t,4)+v(t,3)*9/10)}
+    r=scroll_fix(t)
+    r=scrolled(h,n)
+    ^true
+  }}
+  ?v(t,7)>v(t,2){?y>=v(t,1)+v(t,3)-12{
+    ?x<v(t,0)+v(t,2)/2{r=p(t,40,v(t,5)-v(t,2)*9/10)}:{r=p(t,40,v(t,5)+v(t,2)*9/10)}
+    r=scroll_fix(t)
+    r=scrolled(h,n)
+    ^true
+  }}
+  ^false
+}
+f/on_down(h:I,s:I,x:I,y:I,btn:I,mods:I,clicks:I)>I/io{
+  r:=mem_ints(s,88,x,y,1,btn,mods)
+  r=awake(h)
+  r=dirty(h)
+  live:=g(h,8)==0
+  ?btn==1{
+    e:=edge(h,x,y)
+    ?e>0{
+      ?live==true{r=win.drag(g(h,0),e-1)}
+      ^0
+    }
+  }
+  ?page(h,s,x,y)==true{^0}
+  b:=region_at(h,s,x,y)
+  ?b==0{
+    r=p(s,136,0)
+    ^set_focus(h,s,0)
+  }
+  n:=v(b,0)
+  kind:=v(b,5)
+  r=p(s,136,n)
+  ?v(b,6)!=0{r=set_focus(h,s,n)}
+  ?btn==1{
+    ?kind==3{
+      t:=edit_of(h,n,1)
+      r=edit.press(t,g(h,0),x,y,clicks,mods-(mods/2)*2)
+      ?clicks==1{r=p(s,168,1)}
+    }
+    ?kind==2{
+      ?clicks>=2{r=act(h,"max")}:{?live==true{r=win.drag(g(h,0),8)}}
+    }
+  }
+  r=p(s,176,clicks)
+  ^tell(h,str_concat("down:",name_of(n)))
+}
+f/on_up(h:I,s:I,x:I,y:I,btn:I,mods:I)>I/io{
+  was:=g(s,136)
+  r:=mem_ints(s,88,x,y,0,btn,mods)
+  r=mem_ints(s,152,0,0,0)
+  r=p(s,136,0)
+  r=dirty(h)
+  b:=region_at(h,s,x,y)
+  ?b==0{^0}
+  ?v(b,0)!=was{^0}
+  n:=name_of(was)
+  what:=v(b,8)
+  kind:=v(b,5)
+  ?btn==3{^tell(h,str_concat("rclick:",n))}
+  ?kind!=3{?kind!=5{
+    r=tell(h,str_concat("click:",n))
+    ?g(s,176)>=2{r=tell(h,str_concat("dclick:",n))}
+  }}
+  ?what!=0{r=act(h,name_of(what))}
+  ^0
+}
+f/on_wheel(h:I,s:I,x:I,y:I,dx0:I,dy0:I,mods:I)>I/io{
+  dx:=dx0
+  dy:=dy0
+  ?mods-(mods/2)*2==1{?dx==0{
+    dx=dy
+    dy=0
+  }}
+  r:=mem_ints(s,88,x,y)
+  b:=region_at(h,s,x,y)
+  ?b!=0{?v(b,5)==3{
+    e:=edit_of(h,v(b,0),0)
+    ?e!=0{?edit.g(e,40)==1{
+      r=edit.p(e,72,hold(edit.g(e,72)+dy,1000000000))
+      r=edit.p(e,64,hold(edit.g(e,64)+dx,1000000000))
+      ^scrolled(h,v(b,0))
+    }}
+  }}
+  b=scroll_at(s,x,y)
+  ?b==0{^0}
+  t:=scroll_of(h,v(b,0),0)
+  r=mem_ints(t,32,v(t,4)+dy,v(t,5)+dx)
+  r=scroll_fix(t)
+  ^scrolled(h,v(b,0))
+}
+
+/// ---- keyboard ---------------------------------------------------------------
+
+f/key_event(name:S,mods:I)>S{
+  s:="key:"
+  ?mods/2-(mods/4)*2==1{s=str_concat(s,"ctrl+")}
+  ?mods/4-(mods/8)*2==1{s=str_concat(s,"alt+")}
+  ?mods-(mods/2)*2==1{?str_len(name)>1{s=str_concat(s,"shift+")}}
+  ^str_concat(s,name)
+}
+f/changed(h:I,e:I)>I/io{
+  r:=awake(h)
+  r=tell(h,str_concat("edit:",name_of(edit.g(e,0))))
+  ^dirty(h)
+}
+f/grabs(name:S)>B{
+  ?name=="Up"{^true}
+  ?name=="Down"{^true}
+  ?name=="Return"{^true}
+  ?name=="Tab"{^true}
+  ^name=="Escape"
+}
+f/on_key(h:I,s:I,name0:S,mods:I,typed:S)>I/io{
+  name:=name0
+  back:=mods-(mods/2)*2
+  ?name=="ISO_Left_Tab"{name="Tab" back=1}
+  ?name=="KP_Enter"{name="Return"}
+  r:=awake(h)
+  r=p(s,120,mods)
+  r=dirty(h)
+  e:=focused_edit(h,s)
+  ctrl:=mods/2-(mods/4)*2
+  ?e!=0{?edit.g(e,56)==1{?ctrl==0{?grabs(name)==true{^tell(h,key_event(name,mods))}}}}
+  ?name=="Tab"{
+    ?back==1{^focus_step(h,s,0-1)}
+    ^focus_step(h,s,1)
+  }
+  ?e!=0{
+    low:=""
+    ?ctrl==1{?mods/4-(mods/8)*2==0{low=str_lower(name)}}
+    ?low=="c"{
+      ?edit.sel_b(e)>edit.sel_a(e){r=clip_set(h,edit.selected(e))}
+      ^0
+    }
+    ?low=="x"{
+      ?edit.sel_b(e)>edit.sel_a(e){?edit.g(e,48)==0{
+        r=clip_set(h,edit.selected(e))
+        r=edit.cut(e,edit.sel_a(e),edit.sel_b(e))
+        r=changed(h,e)
+      }}
+      ^0
+    }
+    ?low=="v"{
+      clip:=clip_get(h)
+      ?edit.insert(e,clip)==1{r=changed(h,e)}
+      ^0
+    }
+    k:=edit.key(e,g(h,0),name,mods,typed)
+    ?k==1{^0}
+    ?k==2{^changed(h,e)}
+    ?k==3{^tell(h,str_concat("submit:",name_of(edit.g(e,0))))}
+  }:{
+    ?g(s,144)!=0{
+      b:=region_named(s,g(s,144))
+      ?b!=0{?v(b,5)==1{
+        go:=name=="Return"
+        ?name=="space"{go=true}
+        what:=v(b,8)
+        ?go==true{
+          r=tell(h,str_concat("click:",name_of(v(b,0))))
+          ?what!=0{r=act(h,name_of(what))}
+          ^0
+        }
+      }}
+    }
+  }
+  ^tell(h,key_event(name,mods))
+}
+
+/// ---- animation ----------------------------------------------------------------
+
+/// a register eases to its target by itself; commands add it to x, y or use it as alpha
+f/reg_now(h:I,t:I,now:I)>F/io{
+  to:=ffi_getf(t,16)
+  ?ffi_getf(t,0)==to{^to}
+  ms:=g(t,32)
+  k:=1.0
+  ?ms>0{k=to_float(now-g(t,24))/to_float(ms)}
+  ?k>=1.0{
+    r:=ffi_putf(t,0,to)
+    ^to
+  }
+  ?g(t,40)==0{k=1.0-(1.0-k)*(1.0-k)*(1.0-k)}
+  from:=ffi_getf(t,8)
+  x:=from+(to-from)*k
+  r:=ffi_putf(t,0,x)
+  r=p(h,88,1)
+  ^x
+}
+f/reg_value(h:I,n:I)>I/io{
+  t:=name_get(h,n,16)
+  ?t==0{^0}
+  x:=reg_now(h,t,now_ms())
+  ?x<0.0{^0-to_int(0.5-x)}
+  ^to_int(x+0.5)
+}
+f/reg_set(h:I,n:I,to:I,from:I,has_from:B,ms:I,lin:I)>I/io{
+  t:=g(rec(h,n),16)
+  now:=now_ms()
+  r:=0
+  x:=0.0
+  ?t==0{
+    t=ffi_mem(48)
+    r=p(rec(h,n),16,t)
+    x=to_float(to)
+    ?has_from==true{x=to_float(from)}
+    r=ffi_putf(t,0,x)
+  }:{
+    x=reg_now(h,t,now)
+    ?ffi_getf(t,16)==to_float(to){^0}
+  }
+  r=ffi_putf(t,8,x)
+  r=ffi_putf(t,16,to_float(to))
+  r=mem_ints(t,24,now,ms,lin)
+  ?g(h,120)==1{r=ffi_putf(t,0,to_float(to))}
+  ?ms<=0{r=ffi_putf(t,0,to_float(to))}
+  ^dirty(h)
+}
+
+/// hover, press and focus levels move toward 0 or 1; only names that move are on the list
+f/wake(h:I,n:I)>I/io{
+  ?n==0{^0}
+  t:=rec(h,n)
+  ?g(t,56)==1{^0}
+  k:=g(h,232)
+  ?k>=500{^0}
+  r:=p(t,56,1)
+  r=p(g(h,224),k*8,n)
+  ^p(h,232,k+1)
+}
+f/toward(h:I,t:I,o:I,on:B,k:F)>B/io{
+  x:=ffi_getf(t,o)
+  to:=0.0
+  ?on==true{to=1.0}
+  d:=to-x
+  r:=0
+  ?d*d<0.0001{
+    r=ffi_putf(t,o,to)
+    ^on
+  }
+  r=ffi_putf(t,o,x+d*k)
+  r=p(h,88,1)
+  ^true
+}
+/// share of the way covered in dt ms with time constant c
+f/share(dt:I,k:F)>F{
+  x:=to_float(dt)/k
+  ^1.0-1.0/(1.0+x+x*x/2.0)
+}
+f/step(h:I,s:I)>I/io{
+  now:=now_ms()
+  dt:=now-g(h,96)
+  ?dt>50{dt=50}
+  ?dt<1{dt=1}
+  r:=p(h,96,now)
+  r=p(h,88,0)
+  hv:=g(s,128)
+  pr:=g(s,136)
+  fc:=g(s,144)
+  r=wake(h,hv)
+  r=wake(h,pr)
+  r=wake(h,fc)
+  kh:=share(dt,75.0)
+  kp:=share(dt,50.0)
+  kf:=share(dt,140.0)
+  ?g(h,120)==1{
+    kh=1.0
+    kp=1.0
+    kf=1.0
+  }
+  i:=0
+  j:=0
+  n:=0
+  t:=0
+  a:=false
+  b:=false
+  d:=false
+  q:=g(h,224)
+  @i<g(h,232){
+    n=v(q,i)
+    t=rec(h,n)
+    a=toward(h,t,32,n==hv,kh)
+    b=false
+    ?n==hv{b=n==pr}
+    b=toward(h,t,40,b,kp)
+    d=toward(h,t,48,n==fc,kf)
+    ?a==false{?b==false{?d==false{r=p(t,56,0)}}}
+    ?g(t,56)==1{
+      r=p(q,j*8,n)
+      j=j+1
+    }
+    i=i+1
+  }
+  r=p(h,232,j)
+  ?g(h,120)==1{r=p(h,88,0)}
+  ^0
+}
+
+/// ---- painting ---------------------------------------------------------------
+
+f/pick(h:I,q:I)>I/io{
+  k:=v(q,16)
+  has:=v(q,29)
+  ?has==0{^k}
+  t:=rec(h,v(q,30))
+  ?g(t,56)==0{^k}
+  ?has-(has/2)*2==1{k=mix(k,v(q,17),ffi_getf(t,32))}
+  ?has/2-(has/4)*2==1{k=mix(k,v(q,18),ffi_getf(t,40))}
+  ?has/4==1{k=mix(k,v(q,19),ffi_getf(t,48))}
+  ^k
+}
+f/style(mono:I,weight:I)>I{
+  ?weight>=600{^mono*2+1}
+  ^mono*2
+}
+/// text cut with … when it is wider than w
+f/fit(z:I,s:S,w:I)>S/io{
+  ?font.width(z,s)<=w{^s}
+  room:=w-font.width(z,"…")
+  ?room<=0{^""}
+  lo:=0
+  hi:=str_len(s)
+  mid:=0
+  @lo<hi{
+    mid=(lo+hi+1)/2
+    ?font.width(z,str_slice(s,0,mid))<=room{lo=mid}:{hi=mid-1}
+  }
+  /// not in the middle of a character
+  @lo>0{
+    k:=str_code(s,lo)
+    ?k/8!=65533{^str_concat(str_slice(s,0,lo),"…")}
+    lo=lo-1
+  }
+  ^"…"
+}
+f/draw_text(h:I,s:I,q:I,x:I,y:I,k:I)>I/io{
+  w:=g(h,0)
+  z:=win.face(w,v(q,8),style(v(q,10),v(q,14)))
+  sf:=win.surface(w)
+  t:=ffi_str(g(s,48)+v(q,32))
+  up:=font.ascent(z)
+  room:=v(q,3)
+  r:=0
+  ?room>0{
+    t=fit(z,str_replace(t,"\n"," "),room)
+    at:=x
+    ?v(q,15)==1{at=x+(room-font.width(z,t))/2}
+    ?v(q,15)==2{at=x+room-font.width(z,t)}
+    ^font.draw(sf,z,to_float(at),to_float(y+up),t,k)
+  }
+  ?str_find(t,"\n")<0{^font.draw(sf,z,to_float(x),to_float(y+up),t,k)}
+  lines:=str_split(t,"\n")
+  i:=0
+  @i<len(lines){
+    r=font.draw(sf,z,to_float(x),to_float(y+up+i*font.line(z)),get(lines,i),k)
+    i=i+1
+  }
+  ^r
+}
+f/shadow(sf:I,q:I,x:I,y0:I)>I/io{
+  n:=v(q,13)
+  ?n<=0{n=8}
+  ?n>32{n=32}
+  y:=y0+2
+  w:=v(q,3)
+  z:=v(q,4)
+  k:=v(q,16)
+  base:=k-(k/16777216)*16777216
+  a:=to_float(k/16777216)*0.07
+  /// the rings of a blur of n steps lie over each other: this is their sum at each distance
+  left:=1.0
+  i:=n
+  r:=0
+  @i>=0{
+    ?i>0{left=left*(1.0-a/255.0*(1.0-to_float(i)/to_float(n)*0.4))}
+    lw:=1
+    ?i==0{lw=3}
+    r=px_ring(sf,x-i,y-i,w+i*2,z+i*2,v(q,7)+i,lw,to_int((1.0-left)*255.0+0.5)*16777216+base)
+    i=i-1
+  }
+  ^r
+}
+f/gradient(sf:I,q:I,x:I,y:I)>I/io{
+  n:=v(q,3)
+  ?v(q,12)==1{n=v(q,4)}
+  i:=0
+  r:=0
+  k:=0
+  @i<n{
+    k=mix(v(q,16),v(q,17),(to_float(i)+0.5)/to_float(n))
+    ?v(q,12)==1{r=px_box(sf,x,y+i,v(q,3),1,0,k)}:{r=px_box(sf,x+i,y,1,v(q,4),0,k)}
+    i=i+1
+  }
+  ^r
+}
+f/bars(sf:I,s:I,t:I,n:I,dx:I,dy:I)>I/io{
+  k:=v(t,8)
+  ?g(s,152)==n{k=v(t,9)}
+  ?in_scroll(g(s,88),g(s,96),t)==true{k=v(t,9)}
+  r:=0
+  ?v(t,6)>v(t,3){r=px_box(sf,v(t,0)+dx+v(t,2)-8,thumb_y(t)+dy+2,5,thumb_h(t)-4,2.5,k)}
+  ?v(t,7)>v(t,2){
+    w:=v(t,2)
+    a:=w*w/v(t,7)
+    ?a<28{a=28}
+    x:=v(t,0)+dx+v(t,5)*(w-a)/most(v(t,7),w)
+    r=px_box(sf,x+2,v(t,1)+dy+v(t,3)-8,a-4,5,2.5,k)
+  }
+  ^r
+}
+
+/// all commands of a canvas on the window's surface
+f/render(h:I,s:I)>I/io{
+  w:=g(h,0)
+  sf:=win.surface(w)
+  now:=now_ms()
+  r:=step(h,s)
+  /// clips, scroll areas and groups nest: dx dy kind picture alpha
+  st:=ffi_mem(5120)
+  top:=0
+  dx:=0
+  dy:=0
+  i:=0
+  q:=0
+  x:=0
+  y:=0
+  kind:=0
+  k:=0
+  t:=0
+  n:=g(s,8)
+  base:=g(s,0)
+  off:=0.0
+  @i<n{
+    q=base+i*288
+    kind=v(q,0)
+    x=v(q,1)+dx
+    y=v(q,2)+dy
+    ?v(q,26)!=0{x=x+reg_value(h,v(q,26))}
+    ?v(q,27)!=0{y=y+reg_value(h,v(q,27))}
+    k=pick(h,q)
+    ?kind==8{r=draw_text(h,s,q,x,y,k)}
+    ?kind==2{
+      ?v(q,9)!=0{r=px_box(sf,x,y,v(q,3),v(q,4),0,k)}:{
+        off=to_float(1-v(q,11))/2.0
+        r=px_ring(sf,to_float(x)+off,to_float(y)+off,to_float(v(q,3))-off*2.0,to_float(v(q,4))-off*2.0,0,v(q,11),k)
+      }
+    }
+    ?kind==3{
+      ?v(q,9)!=0{r=px_box(sf,x,y,v(q,3),v(q,4),v(q,7),k)}:{
+        off=to_float(1-v(q,11))/2.0
+        r=px_ring(sf,to_float(x)+off,to_float(y)+off,to_float(v(q,3))-off*2.0,to_float(v(q,4))-off*2.0,v(q,7),v(q,11),k)
+      }
+    }
+    ?kind==5{r=px_line(sf,to_float(x)+0.5,to_float(y)+0.5,to_float(v(q,5)+x-v(q,1))+0.5,to_float(v(q,6)+y-v(q,2))+0.5,v(q,11),k)}
+    ?kind==4{
+      t=v(q,7)
+      ?t<1{t=1}
+      ?v(q,9)!=0{r=px_box(sf,x-t,y-t,t*2,t*2,t,k)}:{
+        off=to_float(t)+to_float(v(q,11))/2.0
+        r=px_ring(sf,to_float(x)-off,to_float(y)-off,off*2.0,off*2.0,off,v(q,11),k)
+      }
+    }
+    ?kind==1{r=px_box(sf,0,0,win.width(w),win.height(w),0,k)}
+    ?kind==6{r=gradient(sf,q,x,y)}
+    ?kind==7{r=shadow(sf,q,x,y)}
+    ?kind>=10{
+      ?kind==12{r=paint_edit(h,s,q,x,y)}
+      ?top<100{
+        ?kind==10{
+          r=mem_ints(st,top*40,dx,dy,1)
+          top=top+1
+          r=win.clip(w,to_float(x),to_float(y),to_float(v(q,3)),to_float(v(q,4)))
+        }
+        ?kind==13{
+          r=mem_ints(st,top*40,dx,dy,1)
+          top=top+1
+          r=win.clip(w,to_float(x),to_float(y),to_float(v(q,3)),to_float(v(q,4)))
+          t=scroll_of(h,v(q,31),0)
+          dx=dx-v(t,5)
+          dy=dy-v(t,4)
+        }
+        ?kind==15{
+          t=v(q,3)
+          ?v(q,28)!=0{t=reg_value(h,v(q,28))}
+          t=hold(t,255)
+          k=0
+          ?t<255{
+            k=px_new(ffi_get(sf,0,4),ffi_get(sf,4,4))
+            r=px_copy(k,sf)
+          }
+          r=mem_ints(st,top*40,dx,dy,2,k,t)
+          top=top+1
+          dx=x
+          dy=y
+        }
+      }
+      close:=false
+      ?kind==11{close=true}
+      ?kind==14{close=true}
+      ?kind==16{close=true}
+      ?close==true{?top>0{
+        top=top-1
+        t=st+top*40
+        dx=v(t,0)
+        dy=v(t,1)
+        ?v(t,2)==1{r=win.unclip(w)}:{
+          ?v(t,3)!=0{
+            r=px_fade(sf,v(t,3),v(t,4)*256/255)
+            r=px_free(v(t,3))
+          }
+        }
+        ?kind==14{
+          t=scroll_of(h,v(q,31),0)
+          ?t!=0{r=bars(sf,s,t,v(q,31),dx,dy)}
+        }
+      }}
+    }
+    i=i+1
+  }
+  @top>0{
+    top=top-1
+    ?v(st+top*40,2)==1{r=win.unclip(w)}
+  }
+  ^ffi_free(st)
+}
+f/paint_edit(h:I,s:I,q:I,x:I,y:I)>I/io{
+  n:=v(q,31)
+  e:=edit_of(h,n,1)
+  r:=mem_ints(e,136,v(q,8),style(v(q,10),v(q,14)),v(q,15))
+  ^edit.paint(e,g(h,0),x,y,v(q,3),v(q,4),v(q,12),v(q,13),ffi_str(g(s,48)+v(q,32)),q+128,n==g(s,144),g(h,72))
+}
+/// the canvas, and over it a dialog when one is open
+.f/paint(h:I)>I/io{
+  r:=win.begin(g(h,0))
+  r=px_box(win.surface(g(h,0)),0,0,win.width(g(h,0)),win.height(g(h,0)),0,4279374356)
+  ?g(h,152)!=0{r=render(h,g(h,152))}
+  busy:=g(h,88)
+  ?g(h,160)!=0{r=render(h,g(h,160))}
+  ?busy==1{r=p(h,88,1)}
+  ^p(h,168,0)
+}
+
+/// ---- operations ----------------------------------------------------------------
+
+f/canvas_of(h:I,n:I)>I/io{
+  ?n==2{^g(h,152)}
+  ?n==3{^g(h,160)}
+  ^0
+}
+/// a new command, 0 when there are too many
+f/command(s:I)>I/io{
+  n:=g(s,8)
+  ?n>=131072{
+    r:=p(s,72,g(s,72)+1)
+    ^0
+  }
+  ?n>=g(s,16){
+    more:=g(s,16)*2
+    t:=ffi_mem(more*288)
+    r:=c("memcpy",[t,g(s,0),n*288])
+    r=ffi_free(g(s,0))
+    r=p(s,0,t)
+    r=p(s,16,more)
+  }
+  r:=p(s,8,n+1)
+  q:=g(s,0)+n*288
+  r=mem_ints(q,208,0,0,0,0,0,0,0)
+  ^q
+}
+f/new_region(s:I)>I/io{
+  n:=g(s,32)
+  ?n>=g(s,40){
+    more:=n*2
+    t:=ffi_mem(more*80)
+    r:=c("memcpy",[t,g(s,24),n*80])
+    r=ffi_free(g(s,24))
+    r=p(s,24,t)
+    r=p(s,40,more)
+  }
+  r:=p(s,32,n+1)
+  ^region(s,n)
+}
+/// text kept until the canvas is reset; at most 64 KB
+f/keep(s:I,t0:S)>I/io{
+  t:=t0
+  n:=str_len(t)
+  r:=0
+  ?n>65536{
+    n=65536
+    @str_code(t,n)/8==65533{n=n-1}
+    t=str_slice(t,0,n)
+    r=p(s,80,g(s,80)+1)
+  }
+  at:=g(s,56)
+  ?at+n+1>g(s,64){
+    more:=(at+n+1)*2
+    b:=ffi_mem(more)
+    r=c("memcpy",[b,g(s,48),at])
+    r=ffi_free(g(s,48))
+    r=p(s,48,b)
+    r=p(s,64,more)
+  }
+  r=c("memcpy",[g(s,48)+at,t,n])
+  r=ffi_put(g(s,48),at+n,1,0)
+  r=p(s,56,at+n+1)
+  ^at
+}
+
+f/k(h:I,j:Json,name:S,other:I)>I/io{^colour(h,map_or(j,name,""),other)}
+
+f/draw_kind(op:S)>I{
+  ?op=="draw_text"{^8}
+  ?op=="draw_round"{^3}
+  ?op=="draw_rect"{^2}
+  ?op=="draw_line"{^5}
+  ?op=="draw_circle"{^4}
+  ?op=="draw_fill"{^1}
+  ?op=="draw_grad"{^6}
+  ?op=="draw_shadow"{^7}
+  ?op=="draw_image"{^9}
+  ?op=="draw_clip"{^10}
+  ?op=="draw_unclip"{^11}
+  ?op=="draw_edit"{^12}
+  ?op=="draw_group"{^15}
+  ?op=="draw_group_end"{^16}
+  ^0
+}
+f/draw(h:I,s:I,kind:I,j:Json,text:S)>S/io{
+  q:=command(s)
+  ?q==0{^"edraw cap"}
+  r:=mem_ints(q,0,kind,map_or(j,"x",0),map_or(j,"y",0),map_or(j,"w",0),map_or(j,"h",0),map_or(j,"x2",0),map_or(j,"y2",0),map_or(j,"r",6),map_or(j,"size",13),map_or(j,"filled",1),map_or(j,"mono",0),map_or(j,"width",1),0,0,map_or(j,"weight",400),0)
+  white:=4293782002
+  n:=0
+  n=id(map_or(j,"rx",""))
+  ?n!=0{r=p(q,208,n)}
+  n=id(map_or(j,"ry",""))
+  ?n!=0{r=p(q,216,n)}
+  ?kind==12{
+    r=mem_ints(q,96,map_or(j,"lang",0),map_or(j,"gutter",0),map_or(j,"weight",400),map_or(j,"pw",0))
+    r=mem_ints(q,128,k(h,j,"color",white),k(h,j,"sel",1934389196),k(h,j,"caret",white),k(h,j,"phc",4287401113))
+    r=mem_ints(q,160,k(h,j,"ckw",4291596139),k(h,j,"cstr",4285246323),k(h,j,"cnum",4280920760),k(h,j,"ccom",4286217605),k(h,j,"cgut",4286611596),k(h,j,"cline",184549375))
+    n=id(map_or(j,"name",""))
+    r=edit_of(h,n,1)
+    r=p(q,248,n)
+    ^str_slice(str_int(p(q,256,keep(s,text))),0,0)
+  }
+  ?kind==6{
+    r=p(q,96,map_or(j,"vertical",1))
+    r=mem_ints(q,128,k(h,j,"c0",4279900703),k(h,j,"c1",4279374356))
+    ^""
+  }
+  ?kind==7{
+    r=p(q,56,map_or(j,"r",8))
+    r=p(q,104,map_or(j,"blur",10))
+    r=p(q,128,k(h,j,"color",1711276032))
+    ^""
+  }
+  ?kind==4{r=p(q,56,map_or(j,"r",8))}
+  ?kind==15{
+    r=p(q,224,id(map_or(j,"ra","")))
+    ^""
+  }
+  ?kind==9{^"eno pictures yet"}
+  ?kind>=10{^""}
+  r=p(q,128,k(h,j,"color",white))
+  n=id(map_or(j,"on",""))
+  ?n!=0{
+    has:=0
+    a:=map_or(j,"hv","")
+    b:=map_or(j,"pr","")
+    d:=map_or(j,"fc","")
+    ?a!=""{has=1}
+    ?b!=""{has=has+2}
+    ?d!=""{has=has+4}
+    r=mem_ints(q,136,colour(h,a,white),colour(h,b,white),colour(h,d,white))
+    r=mem_ints(q,232,has,n)
+  }
+  ?kind==8{
+    r=p(q,120,map_or(j,"align",0))
+    r=p(q,256,keep(s,text))
+  }
+  ^""
+}
+
+f/num(x:I)>S{^str_concat("q",str_int(x))}
+
+f/state(h:I,s:I,key:S)>S/io{
+  ?s==0{^"q"}
+  w:=g(h,0)
+  ?key=="w"{^num(win.width(w))}
+  ?key=="h"{^num(win.height(w))}
+  ?key=="mx"{^num(g(s,88))}
+  ?key=="my"{^num(g(s,96))}
+  ?key=="down"{^num(g(s,104))}
+  ?key=="btn"{^num(g(s,112))}
+  ?key=="mods"{^num(g(s,120))}
+  ?key=="scale"{^"q1"}
+  ?key=="hover"{^str_concat("q",name_of(g(s,128)))}
+  ?key=="pressed"{^str_concat("q",name_of(g(s,136)))}
+  ?key=="focus"{^str_concat("q",name_of(g(s,144)))}
+  ?key=="max"{^num(g(h,136))}
+  ?key=="dropped"{^num(g(s,72))}
+  ?key=="truncated"{^num(g(s,80))}
+  ?key=="cmds"{^num(g(s,8))}
+  ?key=="regions"{^num(g(s,32))}
+  dot:=str_find(key,".")
+  ?dot<0{^"q"}
+  what:=str_slice(key,0,dot)
+  n:=name_id(str_slice(key,dot+1,str_len(key)))
+  ?what=="reg"{^num(reg_value(h,n))}
+  t:=scroll_of(h,n,0)
+  ?t!=0{
+    ?what=="scroll"{^num(v(t,4))}
+    ?what=="scrollx"{^num(v(t,5))}
+    ?what=="scrollmax"{^num(most(v(t,6),v(t,3)))}
+  }
+  e:=edit_of(h,n,0)
+  ?e!=0{
+    ?what=="caret"{^num(edit.g(e,24))}
+    ?what=="sel"{^num(edit.sel_b(e)-edit.sel_a(e))}
+    ?what=="selstart"{^num(edit.sel_a(e))}
+    ?what=="caretx"{^num(edit.g(e,112))}
+    ?what=="carety"{^num(edit.g(e,120)+edit.g(e,128))}
+    ?what=="len"{^num(edit.g(e,16))}
+  }
+  ^"q0"
+}
+
+f/sim(h:I,s:I,j:Json,text:S)>S/io{
+  kind:=map_or(j,"kind","")
+  x:=map_or(j,"x",g(s,88))
+  y:=map_or(j,"y",g(s,96))
+  mods:=map_or(j,"mods",0)
+  btn:=map_or(j,"btn",1)
+  n:=map_or(j,"n",1)
+  r:=0
+  ?kind=="move"{r=on_move(h,s,x,y,mods) ^"qok"}
+  ?kind=="down"{
+    r=on_move(h,s,x,y,mods)
+    r=on_down(h,s,x,y,btn,mods,n)
+    ^"qok"
+  }
+  ?kind=="up"{r=on_up(h,s,x,y,btn,mods) ^"qok"}
+  ?kind=="click"{
+    r=on_move(h,s,x,y,mods)
+    r=on_down(h,s,x,y,btn,mods,n)
+    r=on_up(h,s,x,y,btn,mods)
+    ^"qok"
+  }
+  ?kind=="scroll"{r=on_wheel(h,s,x,y,map_or(j,"dx",0),map_or(j,"dy",0),mods) ^"qok"}
+  ?kind=="key"{r=on_key(h,s,map_or(j,"key",""),mods,map_or(j,"ch","")) ^"qok"}
+  ?kind=="text"{
+    e:=focused_edit(h,s)
+    ?e!=0{?edit.insert(e,text)==1{r=changed(h,e)}}
+    ^"qok"
+  }
+  ?kind=="resize"{
+    ?g(h,8)==1{r=win.resize(g(h,0),map_or(j,"w",800),map_or(j,"h",600))}
+    r=tell(h,"resize")
+    ^"qok"
+  }
+  ?kind=="sleep"{r=c("usleep",[map_or(j,"ms",0)*1000]) ^"qok"}
+  ^"xbad sim kind"
+}
+
+/// one operation. The answer starts with q (a cell), x (a cell with an error), e (an error);
+/// "" when there is nothing to say
+f/exec(h:I,line:S,raw:S,has_raw:B)>S/io,fs{
+  ?str_slice(line,0,1)!="{"{^"xbad json"}
+  j:=json_parse(line)
+  op:=map_or(j,"op","")
+  ?op==""{^"xbad json"}
+  n:=map_or(j,"id",0)
+  s:=canvas_of(h,n)
+  r:=0
+  text:=raw
+  kind:=draw_kind(op)
+  ?has_raw==false{
+    ?kind==8{text=map_or(j,"text","")}
+    ?kind==0{text=map_or(j,"text","")}
+  }
+  ?kind!=0{
+    ?s==0{^"eno canvas"}
+    ^draw(h,s,kind,j,text)
+  }
+  name:=id(map_or(j,"name",""))
+  ?op=="region"{
+    ?s==0{^"eno canvas"}
+    b:=new_region(s)
+    what:=map_or(j,"kind","")
+    q:=0
+    ?what=="button"{q=1}
+    ?what=="drag"{q=2}
+    ?what=="edit"{q=3}
+    ?what=="none"{q=5}
+    tab:=0
+    ?q==1{tab=1}
+    ?q==3{tab=1 r=edit_of(h,name,1)}
+    r=mem_ints(b,0,name,map_or(j,"x",0),map_or(j,"y",0),map_or(j,"w",0),map_or(j,"h",0),q,map_or(j,"tab",tab),id(map_or(j,"cursor","")),id(map_or(j,"act","")),id(map_or(j,"in","")))
+    ^""
+  }
+  ?op=="next_event"{^str_concat("q",told(h))}
+  ?op=="get"{
+    ?s==0{s=g(h,152)}
+    ^state(h,s,map_or(j,"k",""))
+  }
+  ?op=="canvas_reset"{
+    ?s==0{^"eno canvas"}
+    r=p(s,8,0)
+    r=p(s,32,0)
+    r=p(s,56,0)
+    r=mem_ints(s,72,0,0)
+    ^""
+  }
+  ?op=="canvas_present"{
+    ?s==0{^"eno canvas"}
+    ?g(s,72)>0{r=tell(h,str_concat("overflow:",str_int(g(s,72))))}
+    ?g(s,80)>0{r=tell(h,str_concat("truncated:",str_int(g(s,80))))}
+    /// what is under a mouse that did not move may be new
+    r=dirty(h)
+    ^""
+  }
+  ?op=="scroll_begin"{
+    ?s==0{^"eno canvas"}
+    t:=scroll_of(h,name,1)
+    w:=map_or(j,"w",0)
+    z:=map_or(j,"h",0)
+    x:=map_or(j,"x",0)
+    y:=map_or(j,"y",0)
+    r=mem_ints(t,0,x,y,w,z)
+    r=mem_ints(t,48,map_or(j,"content",z),map_or(j,"contentw",w),k(h,j,"bar",822083583),k(h,j,"barh",1728053247))
+    r=scroll_fix(t)
+    b:=new_region(s)
+    r=mem_ints(b,0,name,x,y,w,z,4,0,0,0,0)
+    q:=command(s)
+    ?q==0{^"edraw cap"}
+    r=mem_ints(q,0,13,x,y,w,z)
+    r=p(q,248,name)
+    ^""
+  }
+  ?op=="scroll_end"{
+    ?s==0{^"eno canvas"}
+    q:=command(s)
+    ?q==0{^"edraw cap"}
+    r=p(q,0,14)
+    r=p(q,248,name)
+    ^""
+  }
+  ?op=="scroll_set"{
+    t:=scroll_of(h,name,0)
+    ?t!=0{
+      r=mem_ints(t,32,map_or(j,"off",0),map_or(j,"offx",v(t,5)))
+      r=scroll_fix(t)
+    }
+    r=dirty(h)
+    ^""
+  }
+  ?op=="edit_get"{
+    e:=edit_of(h,name,0)
+    ?e==0{^"q"}
+    ^str_concat("q",edit.text(e))
+  }
+  ?op=="edit_set"{
+    r=edit.set(edit_of(h,name,1),text)
+    r=dirty(h)
+    ^""
+  }
+  ?op=="edit_cfg"{
+    e:=edit_of(h,name,1)
+    r=mem_ints(e,40,map_or(j,"multiline",edit.g(e,40)),map_or(j,"readonly",edit.g(e,48)),map_or(j,"grab",edit.g(e,56)))
+    ^""
+  }
+  ?op=="focus"{
+    ?s==0{^"eno canvas"}
+    r=set_focus(h,s,name)
+    ^""
+  }
+  ?op=="reg_set"{
+    from:=map_or(j,"from",0-1000000)
+    r=reg_set(h,name,map_or(j,"to",0),from,from!=0-1000000,map_or(j,"ms",220),map_or(j,"lin",0))
+    ^""
+  }
+  ?op=="edit_select"{
+    e:=edit_of(h,name,0)
+    ?e!=0{r=edit.select(e,map_or(j,"from",0),map_or(j,"to",0))}
+    r=dirty(h)
+    ^""
+  }
+  ?op=="edit_insert"{
+    e:=edit_of(h,name,0)
+    ?e!=0{?edit.insert(e,text)==1{r=changed(h,e)}}
+    ^""
+  }
+  ?op=="edit_select_all"{
+    e:=edit_of(h,name,0)
+    ?e!=0{r=edit.select(e,0,edit.g(e,16))}
+    r=dirty(h)
+    ^""
+  }
+  ?op=="sim"{
+    ?s==0{s=g(h,152)}
+    ?s==0{^"xno canvas"}
+    ^sim(h,s,j,text)
+  }
+  ?op=="text_measure"{
+    z:=win.face(ruler(h),map_or(j,"size",13),style(map_or(j,"mono",0),map_or(j,"weight",400)))
+    lines:=str_split(text,"\n")
+    ?map_or(j,"k","w")=="h"{^num(font.line(z)*len(lines))}
+    i:=0
+    w:=0
+    @i<len(lines){
+      r=font.width(z,get(lines,i))
+      ?r>w{w=r}
+      i=i+1
+    }
+    ^num(w)
+  }
+  ?op=="snapshot"{
+    ?g(h,152)==0{^"xno canvas"}
+    r=paint(h)
+    ?win.snapshot(g(h,0),map_or(j,"path",""))!=0{^"xsnapshot failed"}
+    r=dirty(h)
+    ^"qok"
+  }
+  ?op=="clipboard_set"{r=clip_set(h,text) ^""}
+  ?op=="clipboard_get"{^str_concat("q",clip_get(h))}
+  ?op=="palette"{
+    r=palette(h,text)
+    r=dirty(h)
+    ^""
+  }
+  ?op=="version"{^"qgui-6.0.0-lyn"}
+  ?op=="ping"{^"qpong"}
+  ?op=="shutdown"{r=p(h,16,1) ^""}
+  ?op=="theme"{r=dirty(h) ^""}
+  ?op=="window_open"{^open(h,j)}
+  ?op=="canvas"{
+    ?g(h,184)==0{^"xno window"}
+    ?g(h,152)==0{r=p(h,152,canvas())}
+    ^"q2"
+  }
+  ?op=="canvas_size"{
+    ?s==0{^"xno canvas"}
+    ^str_concat("q",str_join([str_int(win.width(g(h,0))),str_int(win.height(g(h,0))),"1"],","))
+  }
+  ?op=="alert"{^num(alert(h,map_or(j,"title",""),text,map_or(j,"confirm",0)))}
+  ?op=="file_open"{^str_concat("q",ask_file(h,map_or(j,"title",""),false))}
+  ?op=="file_save"{^str_concat("q",ask_file(h,map_or(j,"title",""),true))}
+  ?str_find(op,"window_")==0{
+    ?g(h,184)==0{^"eno window"}
+    live:=g(h,8)==0
+    ?op=="window_title"{?live==true{r=win.title(g(h,0),map_or(j,"title",""))} ^""}
+    ?op=="window_decorated"{
+      on:=map_or(j,"decorated",1)
+      r=p(h,128,on)
+      ?live==true{r=win.decorate(g(h,0),on)}
+      ^""
+    }
+    ?op=="window_min_size"{?live==true{r=win.min_size(g(h,0),map_or(j,"w",0),map_or(j,"h",0))} ^""}
+    ?op=="window_minimize"{r=act(h,"min") ^""}
+    ?op=="window_close"{r=act(h,"close") ^""}
+    ?op=="window_maximize"{?map_or(j,"on",1-g(h,136))!=g(h,136){r=act(h,"max")} ^""}
+    ?op=="window_fullscreen"{?map_or(j,"on",1-g(h,144))!=g(h,144){r=act(h,"fs")} ^""}
+  }
+  ^"eunknown op"
+}
+/// text can be measured before there is a window
+f/ruler(h:I)>I/io,fs{
+  ?g(h,0)!=0{^g(h,0)}
+  ?g(h,248)==0{r:=p(h,248,win.headless(8,8))}
+  ^g(h,248)
+}
+f/open(h:I,j:Json)>S/io,fs{
+  ?g(h,184)==1{^"xone window at a time"}
+  w:=map_or(j,"w",1280)
+  z:=map_or(j,"h",800)
+  x:=0
+  ?g(h,8)==1{x=win.headless(w,z)}:{x=win.open(map_or(j,"title","Lyn"),w,z,0)}
+  ?x==0{^"xno display"}
+  r:=p(h,0,x)
+  r=p(h,128,1)
+  r=p(h,184,1)
+  ^"q1"
+}
+
+/// ---- a request ----------------------------------------------------------------
+
+/// bytes a..b of memory as text
+f/piece(b:I,from:I,to:I)>S/io{
+  ?to<=from{^""}
+  k:=ffi_get(b,to,1)
+  r:=ffi_put(b,to,1,0)
+  s:=ffi_str(b+from)
+  r=ffi_put(b,to,1,k)
+  ^s
+}
+/// run every operation in memory (which has a spare byte after it). With a directory the
+/// answers go to dir/res.N; otherwise one JSON line each is printed. false: asked to stop
+.f/run(h:I,b:I,n:I,dir:S)>B/io,fs{
+  i:=0
+  at:=0
+  end:=0
+  z:=0
+  cells:=0
+  count:=0
+  line:=""
+  raw:=""
+  has:=false
+  ans:=""
+  k:=""
+  r:=0
+  ch:=0
+  @i<n{
+    ch=mem_be(b,i,1)
+    ?ch<=32{i=i+1}:{
+      at=i
+      z=0
+      has=false
+      raw=""
+      ?ch==64{
+        /// @<bytes> {json}
+        has=true
+        at=i+1
+        ch=mem_be(b,at,1)
+        @ch>=48{
+          z=z*10+ch-48
+          at=at+1
+          ch=mem_be(b,at,1)
+        }
+        at=at+1
+      }
+      end=mem_nth(b+at,n-at,10,1)
+      ?end<0{end=n+1}:{end=at+end}
+      line=piece(b,at,end-1)
+      i=end
+      ?has==true{
+        ?i+z>n{z=n-i}
+        raw=piece(b,i,i+z)
+        i=i+z
+      }
+      ans=exec(h,line,raw,has)
+      k=str_slice(ans,0,1)
+      ?dir!=""{
+        ?k=="q"{r=put(dir,cells,str_slice(ans,1,str_len(ans))) cells=cells+1}
+        ?k=="x"{
+          r=put(dir,cells,str_concat("ERR:",str_slice(ans,1,str_len(ans))))
+          cells=cells+1
+        }
+        ?k=="e"{print(str_join(["lyn gui: operation",str_int(count),str_slice(ans,1,str_len(ans))]," "))}
+      }:{
+        r=say(count,k,str_slice(ans,1,str_len(ans)))
+      }
+      count=count+1
+      ?g(h,16)==1{^false}
+    }
+  }
+  ^true
+}
+f/put(dir:S,i:I,s:S)>I/io,fs{
+  r:=write_file(str_join([dir,"/res.",str_int(i)],""),s)
+  ^0
+}
+f/say(i:I,k:S,s:S)>I/io{
+  m:=map_set(map_new(),"i",i)
+  bad:=false
+  ?k=="x"{bad=true}
+  ?k=="e"{bad=true}
+  m=map_set(m,"ok",bad==false)
+  ?k!=""{m=map_set(m,"v",s)}
+  print(json_stringify(m))
+  ^0
+}
+
+/// ---- the window's own events ----------------------------------------------------
+
+f/word(s:S,i:I)>S{^get(str_split(s," "),i)}
+f/int(s:S,i:I)>I{^json_parse(word(s,i))}
+
+f/window_event(h:I,s:I,e:S)>I/io{
+  k:=word(e,0)
+  r:=0
+  ?k=="move"{^on_move(h,s,int(e,1),int(e,2),int(e,3))}
+  ?k=="down"{
+    x:=int(e,2)
+    y:=int(e,3)
+    now:=now_ms()
+    n:=1
+    dx:=x-g(h,200)
+    dy:=y-g(h,208)
+    ?now-g(h,192)<400{?dx*dx+dy*dy<26{n=g(h,216)+1}}
+    r=mem_ints(h,192,now,x,y,n)
+    r=on_move(h,s,x,y,int(e,4))
+    ^on_down(h,s,x,y,int(e,1),int(e,4),n)
+  }
+  ?k=="up"{^on_up(h,s,int(e,2),int(e,3),int(e,1),int(e,4))}
+  ?k=="wheel"{^on_wheel(h,s,int(e,2),int(e,3),0,int(e,1)*48,int(e,4))}
+  ?k=="hwheel"{^on_wheel(h,s,int(e,2),int(e,3),int(e,1)*48,0,int(e,4))}
+  ?k=="key"{^on_key(h,s,word(e,1),int(e,2),win.typed(g(h,0)))}
+  ?k=="text"{^on_key(h,s,"",0,str_slice(e,5,str_len(e)))}
+  ?k=="size"{r=tell(h,"resize")}
+  ?k=="leave"{
+    ?g(s,104)==0{
+      r=p(s,128,0)
+      r=tell(h,"hover:")
+    }
+  }
+  ?k=="close"{r=tell(h,"quit")}
+  ^dirty(h)
+}
+/// what the window has to say, then paint when something changed. Returns how many ms the
+/// caller may wait before the next turn
+.f/turn(h:I)>I/io{
+  ?g(h,8)==1{^1000}
+  ?g(h,184)==0{^1000}
+  w:=g(h,0)
+  s:=g(h,160)
+  ?s==0{s=g(h,152)}
+  ?s==0{^20}
+  e:="x"
+  r:=0
+  n:=0
+  @e!=""{
+    e=win.next(w,0)
+    ?e!=""{r=window_event(h,s,e)}
+    n=n+1
+    ?n>200{e=""}
+  }
+  now:=now_ms()
+  ?now-g(h,80)>530{
+    r=mem_ints(h,72,1-g(h,72),now)
+    ?focused_edit(h,s)!=0{r=dirty(h)}
+  }
+  ?g(h,168)+g(h,88)>0{
+    r=paint(h)
+    r=win.present(w)
+  }
+  ?g(h,88)==1{^8}
+  ^100
+}
+
+/// ---- dialogs --------------------------------------------------------------------
+
+/// run a frame of operations made with std/gui.lyn
+f/frame(h:I,f:S)>I/io,fs{
+  n:=str_len(f)
+  b:=ffi_mem(n+2)
+  r:=c("memcpy",[b,f,n])
+  i:=0
+  end:=0
+  z:=0
+  at:=0
+  raw:=""
+  has:=false
+  line:=""
+  a:=""
+  @i<n{
+    at=i
+    z=0
+    raw=""
+    has=mem_be(b,i,1)==64
+    ?has==true{
+      at=i+1
+      @mem_be(b,at,1)>=48{
+        z=z*10+mem_be(b,at,1)-48
+        at=at+1
+      }
+      at=at+1
+    }
+    end=at+mem_nth(b+at,n-at,10,1)
+    line=piece(b,at,end-1)
+    i=end
+    ?has==true{
+      raw=piece(b,i,i+z)
+      i=i+z+1
+    }
+    a=exec(h,line,raw,has)
+  }
+  ^ffi_free(b)
+}
+/// open a canvas over the main one with its own events
+f/over(h:I)>I/io{
+  s:=canvas()
+  r:=p(h,160,s)
+  keep:=ffi_mem(32)
+  r=mem_ints(keep,0,g(h,40),g(h,48),g(h,56))
+  r=mem_ints(h,40,ffi_mem(4096),0,0)
+  ^keep
+}
+f/shut(h:I,keep:I)>I/io{
+  s:=g(h,160)
+  r:=ffi_free(g(s,0))
+  r=ffi_free(g(s,24))
+  r=ffi_free(g(s,48))
+  r=ffi_free(s)
+  r=p(h,160,0)
+  r=ffi_free(g(h,40))
+  r=mem_ints(h,40,g(keep,0),g(keep,8),g(keep,16))
+  s=g(h,152)
+  r=mem_ints(s,128,0,0)
+  r=ffi_free(keep)
+  ^dirty(h)
+}
+/// the next event of the dialog; waits for it
+f/ask(h:I)>S/io{
+  e:=told(h)
+  ms:=0
+  r:=0
+  @e=="none"{
+    ms=turn(h)
+    r=win.wait(g(h,0),ms)
+    e=told(h)
+  }
+  ^e
+}
+f/button(f0:S,name:S,x:I,y:I,w:I,label:S,strong:B)>S{
+  k:="#2a3140"
+  over:="#343d50"
+  ?strong==true{k="#2f6bff" over="#5a8fff"}
+  f:=gui.region_x(f0,3,name,x,y,w,32,"button","","","pointer")
+  j:=gui.ks(gui.kn(gui.box(gui.o("draw_round",3),x,y,w,32),"r",7),"color",k)
+  f=gui.fin(f,gui.var(j,name,over,k,""))
+  j=gui.kn(gui.kn(gui.box(gui.o("draw_round",3),x-2,y-2,w+4,36),"r",9),"filled",0)
+  j=gui.var(gui.ks(gui.kn(j,"width",2),"color","#00000000"),name,"","","#8fb2ff")
+  f=gui.fin(f,j)
+  ^gui.text_box(f,3,x,y+8,w,1,13,"#ffffff",label)
+}
+f/panel(f0:S,h:I,w:I,z:I,title:S)>S/io{
+  x:=(win.width(g(h,0))-w)/2
+  y:=(win.height(g(h,0))-z)/2
+  f:=gui.reset(f0,3)
+  f=gui.rect(f,3,0,0,win.width(g(h,0)),win.height(g(h,0)),"#05080fa0")
+  f=gui.shadow(f,3,x,y,w,z,12,24)
+  f=gui.round(f,3,x,y,w,z,12,"#1a1f2a")
+  j:=gui.kn(gui.kn(gui.box(gui.o("draw_round",3),x,y,w,z),"r",12),"filled",0)
+  f=gui.fin(f,gui.ks(j,"color","#323a4a"))
+  a:=gui.kn(gui.kn(gui.kn(gui.o("draw_text",3),"x",x+20),"y",y+18),"weight",700)
+  ^gui.finr(f,gui.ks(gui.kn(a,"size",15),"color","#ffffff"),title)
+}
+/// a message with OK, and Cancel when confirm is 1. 1 = OK
+f/alert(h:I,title:S,msg:S,confirm:I)>I/io,fs{
+  ?g(h,8)==1{^1}
+  ?g(h,152)==0{^1}
+  keep:=over(h)
+  lines:=str_split(msg,"\n")
+  w:=440
+  z:=132+len(lines)*18
+  e:=""
+  ans:=0-1
+  r:=0
+  first:=true
+  @ans<0{
+    ?first==true{e="resize"}:{e=ask(h)}
+    ?e=="resize"{
+      x:=(win.width(g(h,0))-w)/2
+      y:=(win.height(g(h,0))-z)/2
+      f:=panel("",h,w,z,title)
+      f=gui.text(f,3,x+20,y+50,13,"#c3cad8",msg)
+      ?confirm==1{f=button(f,"no",x+w-216,y+z-48,94,"Cancel",false)}
+      f=button(f,"yes",x+w-114,y+z-48,94,"OK",true)
+      f=gui.present(f,3)
+      ?first==true{f=gui.focus(f,3,"yes")}
+      r=frame(h,f)
+      first=false
+    }
+    ?e=="click:yes"{ans=1}
+    ?e=="click:no"{ans=0}
+    ?e=="key:Escape"{ans=0}
+    ?e=="quit"{ans=0}
+  }
+  r=shut(h,keep)
+  ^ans
+}
+
+f/is_dir(p:S)>B/io{^c("access",[str_concat(p,"/."),0])==0}
+f/parent(p:S)>S{
+  i:=str_len(p)-1
+  @i>0{
+    ?str_slice(p,i,i+1)=="/"{^str_slice(p,0,i)}
+    i=i-1
+  }
+  ^"/"
+}
+f/join(d:S,n:S)>S{
+  ?d=="/"{^str_concat("/",n)}
+  ^str_join([d,n],"/")
+}
+/// folders first, hidden files left out
+f/entries(d:S)>L[S]/io,fs{
+  all:=list_dir(d)
+  dirs:=[]
+  files:=[]
+  i:=0
+  n:=""
+  @i<len(all){
+    n=get(all,i)
+    ?str_slice(n,0,1)!="."{
+      ?is_dir(join(d,n))==true{dirs=push(dirs,str_concat(n,"/"))}:{files=push(files,n)}
+    }
+    i=i+1
+  }
+  i=0
+  @i<len(files){
+    dirs=push(dirs,get(files,i))
+    i=i+1
+  }
+  ^dirs
+}
+f/file_frame(h:I,title:S,dir:S,names:L[S],sel:I,save:B)>S/io{
+  w:=620
+  z:=460
+  x:=(win.width(g(h,0))-w)/2
+  y:=(win.height(g(h,0))-z)/2
+  f:=panel("",h,w,z,title)
+  f=button(f,"up",x+20,y+48,44,"↑",false)
+  f=gui.text_box(f,3,x+76,y+56,w-96,0,13,"#9aa5b8",dir)
+  f=gui.round(f,3,x+20,y+90,w-40,260,8,"#12161f")
+  f=gui.scroll_begin(f,3,"files",x+20,y+94,w-40,252,len(names)*26)
+  i:=0
+  n:=""
+  yy:=0
+  k:=""
+  @i<len(names){
+    n=str_concat("f",str_int(i))
+    yy=y+94+i*26
+    f=gui.fin(f,gui.kn(gui.ks(gui.ks(gui.ks(gui.box(gui.o("region",3),x+20,yy,w-40,26),"name",n),"kind","button"),"in","files"),"tab",0))
+    k="#00000000"
+    ?i==sel{k="#1f3f7d"}
+    f=gui.fin(f,gui.var(gui.ks(gui.kn(gui.box(gui.o("draw_round",3),x+24,yy,w-56,26),"r",5),"color",k),n,"#253352","#1f3f7d",""))
+    n=get(names,i)
+    k="#d5dbe7"
+    ?str_slice(n,str_len(n)-1,str_len(n))=="/"{k="#7fb0ff"}
+    f=gui.text_box(f,3,x+36,yy+5,w-90,0,13,k,n)
+    i=i+1
+  }
+  f=gui.scroll_end(f,3,"files")
+  f=gui.round(f,3,x+20,y+362,w-40,34,7,"#12161f")
+  f=gui.region(f,3,"file name",x+20,y+362,w-40,34,"edit")
+  j:=gui.ks(gui.kn(gui.box(gui.o("draw_edit",3),x+32,y+370,w-64,20),"size",13),"name","file name")
+  f=gui.finr(f,gui.ks(j,"color","#ffffff"),"File name")
+  f=button(f,"no",x+w-216,y+z-48,94,"Cancel",false)
+  ?save==true{f=button(f,"yes",x+w-114,y+z-48,94,"Save",true)}:{f=button(f,"yes",x+w-114,y+z-48,94,"Open",true)}
+  ^gui.present(f,3)
+}
+/// choose a file; "" when cancelled
+f/ask_file(h:I,title0:S,save:B)>S/io,fs{
+  ?g(h,8)==1{
+    ?save==true{^"/tmp/lyn_gui_dump_save.sql"}
+    ^"/tmp/lyn_gui_dump_open.sql"
+  }
+  ?g(h,152)==0{^""}
+  title:=title0
+  ?title==""{?save==true{title="Save"}:{title="Open"}}
+  keep:=over(h)
+  dir:=env_get("PWD")
+  ?dir==""{dir=env_get("HOME")}
+  ?dir==""{dir="/"}
+  names:=entries(dir)
+  sel:=0-1
+  box:=edit_of(h,name_id("file name"),1)
+  r:=edit.set(box,"")
+  f:=gui.focus(file_frame(h,title,dir,names,sel,save),3,"file name")
+  r=frame(h,f)
+  out:=""
+  run:=true
+  e:=""
+  go:=false
+  n:=0
+  t:=""
+  draw:=false
+  @run==true{
+    e=ask(h)
+    go=false
+    draw=e=="resize"
+    ?str_find(e,"click:f")==0{
+      n=json_parse(str_slice(e,7,str_len(e)))
+      sel=n
+      t=get(names,n)
+      ?str_slice(t,str_len(t)-1,str_len(t))!="/"{r=edit.set(box,t)}
+      draw=true
+    }
+    ?str_find(e,"dclick:f")==0{
+      r=edit.set(box,get(names,sel))
+      go=true
+    }
+    ?e=="click:up"{r=edit.set(box,"..") go=true}
+    ?e=="click:yes"{go=true}
+    ?e=="submit:file name"{go=true}
+    ?e=="click:no"{run=false}
+    ?e=="key:Escape"{run=false}
+    ?e=="quit"{run=false}
+    ?go==true{
+      t=str_trim(edit.text(box))
+      ?t==""{?sel>=0{t=get(names,sel)}}
+      ?t==".."{t=parent(dir)}:{
+        ?str_slice(t,0,1)=="~"{t=str_concat(env_get("HOME"),str_slice(t,1,str_len(t)))}
+        ?t!=""{?str_slice(t,0,1)!="/"{t=join(dir,t)}}
+      }
+      ?str_len(t)>1{?str_slice(t,str_len(t)-1,str_len(t))=="/"{t=str_slice(t,0,str_len(t)-1)}}
+      ?t!=""{
+        ?is_dir(t)==true{
+          dir=t
+          names=entries(dir)
+          sel=0-1
+          r=edit.set(box,"")
+          r=frame(h,gui.scroll_reset("","files"))
+          draw=true
+        }:{
+          ok:=save
+          ?file_exists(t)==true{ok=true}
+          ?ok==true{
+            out=t
+            run=false
+          }
+        }
+      }
+    }
+    ?draw==true{r=frame(h,file_frame(h,title,dir,names,sel,save))}
+  }
+  r=shut(h,keep)
+  ^out
+}

@@ -1,0 +1,103 @@
+m/window
+i/win
+
+/// The window library in one screen: own title bar, hover, typing, wheel, animation.
+///   lyn examples/window.lyn              Escape or the red dot closes it
+///   lyn examples/window.lyn OUT.png      smoke: drives itself with xdotool, prints, exits
+
+f/word(s:S,i:I)>S{^get(str_split(s," "),i)}
+f/num(s:S,i:I)>I{^json_parse(word(s,i))}
+f/inside(x:I,y:I,a:I,b:I,w:I,h:I)>B{
+  ?x<a{^false}
+  ?y<b{^false}
+  ?x>=a+w{^false}
+  ^y<b+h
+}
+/// input in the background, as a person: the window keeps running meanwhile
+f/drive(n:I)>S/io{
+  k:=""
+  ?n==20{k="mousemove 120 150"}
+  ?n==40{k="click 1"}
+  ?n==60{k="type --delay 30 'Hola ñandú 1ú'"}
+  ?n==150{k="key BackSpace"}
+  ?n==170{k="click 5"}
+  ?k==""{^""}
+  ^proc_run(["sh","-c",str_concat(str_concat("xdotool ",k)," >/dev/null 2>&1 &")],"")
+}
+
+f/main()>U/io{
+  a:=args()
+  smoke:=len(a)>0
+  h:=win.open("Lyn window",640,360,1)
+  ?h==0{
+    print("no display")
+    exit(3)
+  }
+  typed:=""
+  clicks:=0
+  wheel:=0
+  over:=false
+  t0:=now_ms()
+  n:=0
+  busy:=0
+  worst:=0
+  run:=true
+  @run==true{
+    e:=win.next(h,16)
+    k:=word(e,0)
+    ?k=="close"{run=false}
+    ?k=="move"{
+      was:=over
+      over=inside(num(e,1),num(e,2),40,130,180,44)
+      ?was!=over{t0=now_ms()}
+    }
+    ?k=="down"{
+      ?over==true{clicks=clicks+1}
+      ?num(e,3)<40{
+        ?num(e,2)>600{run=false}:{r0:=win.drag(h,8)}
+      }
+    }
+    ?k=="wheel"{wheel=wheel+num(e,1)}
+    ?k=="text"{typed=str_concat(typed,str_slice(e,5,str_len(e)))}
+    ?k=="key"{
+      ?word(e,1)=="Escape"{run=false}
+      ?word(e,1)=="BackSpace"{typed=win.back(typed)}
+    }
+    now:=now_ms()
+    w:=to_float(win.width(h))
+    r:=win.begin(h)
+    r=win.box(h,0.0,0.0,w,to_float(win.height(h)),0.0,"#16181d")
+    r=win.box(h,0.0,0.0,w,40.0,0.0,"#20232b")
+    r=win.text(h,16.0,11.0,"Lyn window",14,1,"#e8eaf0")
+    r=win.box(h,w-28.0,14.0,12.0,12.0,6.0,"#f2585b")
+    q:=win.ease(t0,160,now)
+    ?over==false{q=1.0-q}
+    r=win.box(h,40.0,130.0,180.0,44.0,10.0,"#2b5fd9")
+    r=win.box(h,40.0,130.0,win.mix(0.0,180.0,q),44.0,10.0,"#5b8cff80")
+    r=win.text(h,60.0,142.0,str_concat("Clicks: ",str_int(clicks)),15,1,"#ffffff")
+    r=win.line_box(h,40.0,200.0,560.0,44.0,8.0,1.0,"#3a3f4b")
+    r=win.text(h,54.0,212.0,typed,15,2,"#d7dae2")
+    r=win.box(h,56.0+to_float(win.text_w(h,typed,15,2)),212.0,2.0,20.0,0.0,"#5b8cff")
+    r=win.text(h,40.0,70.0,"Todo esto lo dibuja Lyn",22,1,"#ffffff")
+    r=win.text(h,40.0,270.0,str_concat("Rueda: ",str_int(wheel)),13,0,"#9aa1b1")
+    s:=now-(now/2000)*2000
+    r=win.box(h,40.0+to_float(s)*0.25,310.0,60.0,6.0,3.0,"#4ade80")
+    r=win.present(h)
+    cost:=now_ms()-now
+    busy=busy+cost
+    ?cost>worst{worst=cost}
+    n=n+1
+    ?smoke==true{
+      o:=drive(n)
+      ?n==210{run=false}
+    }
+  }
+  ?smoke==true{
+    r:=win.snapshot(h,get(a,0))
+    print(str_concat("clicks ",str_int(clicks)))
+    print(str_concat("typed ",typed))
+    print(str_concat("wheel ",str_int(wheel)))
+    print(str_join(["frame ms:",str_int(busy/n),"average,",str_int(worst),"worst"]," "))
+  }
+  r:=win.close(h)
+}

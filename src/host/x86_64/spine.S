@@ -15,7 +15,27 @@ spine_try:
 	movq	%rsi, %r14
 	movq	%rdx, %r13
 	movl	%ecx, %r12d
-	leaq	sp_tab(%rip), %rbx
+	/* the name of a call site keeps its address: remember the row it matched */
+	movq	%r14, %rbx
+	shrq	$3, %rbx
+	andl	$1023, %ebx
+	leaq	sp_seen(%rip), %rax
+	leaq	(%rax,%rbx,8), %rbx
+	pushq	%rbx
+	movq	(%rbx), %rbx
+	testq	%rbx, %rbx
+	je	1f
+	movq	(%rbx), %rsi
+	movq	%r14, %rdi
+	subq	$8, %rsp
+	call	strcmp@PLT
+	addq	$8, %rsp
+	testl	%eax, %eax
+	jne	1f
+	addq	$8, %rsp
+	jmp	.Lsphit
+1:	leaq	sp_tab(%rip), %rbx
+	subq	$8, %rsp
 .Lspn:
 	movq	(%rbx), %rsi
 	testq	%rsi, %rsi
@@ -23,14 +43,19 @@ spine_try:
 	movq	%r14, %rdi
 	call	strcmp@PLT
 	testl	%eax, %eax
-	je	.Lsphit
+	je	.Lspnew
 	addq	$16, %rbx
 	jmp	.Lspn
+.Lspnew:
+	addq	$8, %rsp
+	popq	%rax
+	movq	%rbx, (%rax)
 .Lsphit:
 	call	*8(%rbx)
 	movl	$1, %eax
 	jmp	.Lspdone
 .Lspmiss:
+	addq	$16, %rsp
 	xorl	%eax, %eax
 .Lspdone:
 	popq	%r15
@@ -40,6 +65,8 @@ spine_try:
 	popq	%rbx
 	ret
 	.size	spine_try, .-spine_try
+	.local	sp_seen
+	.comm	sp_seen, 8192, 8
 
 /* eval arg i → Val at rsp scratch via caller frame. Use 64-byte local in helpers. */
 	.globl	sp_eval
@@ -7045,6 +7072,7 @@ h_taint1_stub:
 
 	.data
 	.align 8
+	.globl	sp_tab
 sp_tab:
 	.quad	n_clock_now, h_clock_now
 	.quad	n_clock_tick, h_clock_tick
@@ -7602,6 +7630,49 @@ sp_tab:
 	.quad	n_file_exists, h_file_exists
 	.quad	n_list_dir, h_list_dir
 	.quad	n_proc_run, h_proc_run
+	.quad	n_map_or, h_map_or
+	.quad	n_push, h_push
+	.quad	n_px_new, h_px_new
+	.quad	n_px_free, h_px_free
+	.quad	n_px_sync, h_px_sync
+	.quad	n_px_save, h_px_save
+	.quad	n_px_copy, h_px_copy
+	.quad	n_px_fade, h_px_fade
+	.quad	n_px_line, h_px_line
+	.quad	n_px_at, h_px_at
+	.quad	n_name_id, h_name_id
+	.quad	n_name_of, h_name_of
+	.quad	n_mem_ints, h_mem_ints
+	.quad	n_mem_count, h_mem_count
+	.quad	n_mem_nth, h_mem_nth
+	.quad	n_mem_lex, h_mem_lex
+	.quad	n_px_data, h_px_data
+	.quad	n_px_clip, h_px_clip
+	.quad	n_px_box, h_px_box
+	.quad	n_px_ring, h_px_ring
+	.quad	n_px_text, h_px_text
+	.quad	n_px_glyph, h_px_glyph
+	.quad	n_ol_new, h_ol_new
+	.quad	n_ol_line, h_ol_line
+	.quad	n_ol_quad, h_ol_quad
+	.quad	n_ol_mask, h_ol_mask
+	.quad	n_mem_be, h_mem_be
+	.quad	n_str_code, h_str_code
+	.quad	n_str_chr, h_str_chr
+	.quad	n_ffi_lib, h_ffi_lib
+	.quad	n_ffi_sym, h_ffi_sym
+	.quad	n_ffi_call, h_ffi_call
+	.quad	n_ffi_callf, h_ffi_callf
+	.quad	n_ffi_mem, h_ffi_mem
+	.quad	n_ffi_free, h_ffi_free
+	.quad	n_ffi_get, h_ffi_get
+	.quad	n_ffi_put, h_ffi_put
+	.quad	n_ffi_getf, h_ffi_getf
+	.quad	n_ffi_putf, h_ffi_putf
+	.quad	n_ffi_str, h_ffi_str
+	.quad	n_to_float, h_to_float
+	.quad	n_to_int, h_to_int
+	.quad	n_str_hex, h_str_hex
 	.quad	0, 0
 
 n_clock_now: .string "clock_now"

@@ -1,0 +1,20 @@
+// expect: {"s":"a\"b\\ñ😀","n":-7,"f":2.5,"t":true,"z":null,"l":[1,[2,{"k":"v"}],[]],"o":{}}
+// expect: a"b\ñ😀
+// expect: 2
+// expect: -1
+// expect: v
+// expect: 0
+// expect: 12
+m/jsonr
+f/main()>U/io{
+  m:=json_parse(" {\"s\" : \"a\\\"b\\\\\\u00f1\\ud83d\\ude00\", \"n\":-7,\"f\":2.5,\"t\":true,\"z\":null,\"l\":[1,[2,{\"k\":\"v\"}],[]],\"o\":{}}")
+  print(json_stringify(m))
+  print(m.s)
+  l:=map_or(m,"l",[])
+  print(get(get(l,1),0))
+  print(map_or(m,"nothing",0-1))
+  print(map_or(get(get(l,1),1),"k",""))
+  print(len(get(l,2)))
+  a:=json_parse("[0,1,2,3,4,5,6,7,8,9,10,11]")
+  print(len(a))
+}

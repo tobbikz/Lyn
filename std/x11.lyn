@@ -1,0 +1,742 @@
+m/x11
+
+/// The Linux screen, spoken to directly: Lyn writes the X11 protocol to the display's socket.
+/// No libX11: from the system we use only socket, read, write and poll.
+/// Desktops on Wayland accept this same protocol through XWayland.
+/// Used by std/win.lyn; programs should import win.
+
+/// connection block:
+///   0 socket  8 next resource id  16 id base  24 root  32 depth  40 max request bytes
+///   48 window  56 graphics context  64 out buffer  72 in buffer  80 bytes in it
+///   88 event queue (32 bytes each)  96 queue head  104 queue tail  112 key map
+///   120 keysyms per key  128 first key code  136 last key code  144 pending accent
+///   152 clipboard text  160 clipboard length  168 last event time  176 typed text buffer
+///   184 typed pending  192 width  200 height  208 last pointer x  216 last pointer y
+///   224 cursor font  232 current cursor  240 root x  248 root y
+///   256.. atoms, 8 bytes each
+
+f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
+f/g(h:I,o:I)>I/io{^ffi_get(h,o,8)}
+f/p(h:I,o:I,v:I)>I/io{^ffi_put(h,o,8,v)}
+f/u1(b:I,o:I)>I/io{^mem_be(b,o,1)}
+f/u2(b:I,o:I)>I/io{^mem_be(b,o,1)+mem_be(b,o+1,1)*256}
+f/s2(b:I,o:I)>I/io{
+  v:=u2(b,o)
+  ?v>=32768{^v-65536}
+  ^v
+}
+f/i4(b:I,o:I)>I/io{^ffi_get(b,o,4)}
+f/pad(n:I)>I{^((n+3)/4)*4}
+f/bit(v:I,b:I)>I{
+  q:=v/b
+  ^q-(q/2)*2
+}
+
+/// ---- socket ----------------------------------------------------------------
+
+f/send(h:I,ptr:I,n:I)>I/io{
+  at:=0
+  k:=0
+  @at<n{
+    k=c("write",[g(h,0),ptr+at,n-at])
+    ?k<=0{^0}
+    at=at+k
+  }
+  ^1
+}
+/// one request: list of [size, value, size, value...]
+f/req(h:I,a:L)>I/io{
+  b:=g(h,64)
+  i:=0
+  o:=0
+  r:=0
+  @i<len(a){
+    r=ffi_put(b,o,get(a,i),get(a,i+1))
+    o=o+get(a,i)
+    i=i+2
+  }
+  ^send(h,b,o)
+}
+f/new_id(h:I)>I/io{
+  v:=g(h,8)
+  r:=p(h,8,v+1)
+  ^v
+}
+
+/// read what is there (waiting up to ms); -1 when the display is gone
+f/fill(h:I,ms:I)>I/io{
+  pf:=g(h,64)
+  r:=ffi_put(pf,0,4,g(h,0))
+  r=ffi_put(pf,4,4,1)
+  ?c("poll",[pf,1,ms])<=0{^0}
+  n:=g(h,80)
+  k:=c("read",[g(h,0),g(h,72)+n,1048576-n])
+  ?k<=0{^0-1}
+  r=p(h,80,n+k)
+  ^k
+}
+/// take the first whole packet: events go to the queue, a reply is returned as new memory,
+/// -1 when no whole packet is there, 0 otherwise
+f/take(h:I)>I/io{
+  b:=g(h,72)
+  n:=g(h,80)
+  ?n<32{^0-1}
+  size:=32
+  t:=u1(b,0)
+  ?t==1{size=32+i4(b,4)*4}
+  out:=0
+  r:=0
+  ?size>1048576-64{
+    /// larger than the buffer: finish reading it straight into its own memory
+    out=ffi_mem(size)
+    r=c("memcpy",[out,b,n])
+    @n<size{
+      r=c("read",[g(h,0),out+n,size-n])
+      ?r<=0{^0-1}
+      n=n+r
+    }
+    r=p(h,80,0)
+    ^out
+  }
+  ?n<size{^0-1}
+  ?t==1{
+    out=ffi_mem(size)
+    r=c("memcpy",[out,b,size])
+  }
+  ?t>1{
+    e:=g(h,104)
+    ?e-g(h,96)<4096{
+      r=c("memcpy",[g(h,88)+(e-(e/4096)*4096)*32,b,32])
+      r=p(h,104,e+1)
+    }
+  }
+  r=c("memmove",[b,b+size,n-size])
+  r=p(h,80,n-size)
+  ^out
+}
+/// the reply to the request just sent; the caller frees it. 0 on error
+f/reply(h:I)>I/io{
+  r:=0
+  tries:=0
+  @tries<200{
+    r=take(h)
+    ?r>0{^r}
+    ?r==0-1{
+      ?fill(h,50)<0{^0}
+      tries=tries+1
+    }
+  }
+  ^0
+}
+
+/// ---- start -----------------------------------------------------------------
+
+f/be2(b:I,o:I)>I/io{^mem_be(b,o,2)}
+
+f/env(n:S)>S/io{
+  v:=c("getenv",[n])
+  ?v==0{^""}
+  ^ffi_str(v)
+}
+
+/// the access cookie for this display: writes 16 bytes to out, returns how many
+f/cookie(num:S,out:I)>I/io{
+  path:=env("XAUTHORITY")
+  ?path==""{path=str_concat(env("HOME"),"/.Xauthority")}
+  fd:=c("open",[path,0])
+  ?fd<0{^0}
+  b:=ffi_mem(65600)
+  n:=c("read",[fd,b,65536])
+  r:=c("close",[fd])
+  o:=0
+  a:=0
+  k:=0
+  nl:=0
+  dl:=0
+  found:=0
+  same:=false
+  @o+10<n{
+    a=o+4+be2(b,o+2)
+    k=be2(b,a)
+    same=k==0
+    ?k==str_len(num){?c("memcmp",[b+a+2,num,k])==0{same=true}}
+    a=a+2+k
+    nl=be2(b,a)
+    dl=be2(b,a+2+nl)
+    ?same==true{?nl==18{?dl==16{?found==0{
+      r=c("memcpy",[out,b+a+4+nl,16])
+      found=16
+    }}}}
+    o=a+4+nl+dl
+  }
+  r=ffi_free(b)
+  ^found
+}
+
+/// ":0.0" or "host:0" to the display number
+f/display_no(d:S)>S{
+  tail:=get(str_split(d,":"),1)
+  ^get(str_split(tail,"."),0)
+}
+
+f/dial(num:S)>I/io{
+  fd:=c("socket",[1,1,0])
+  ?fd<0{^fd}
+  path:=str_concat("/tmp/.X11-unix/X",num)
+  sa:=ffi_mem(120)
+  r:=ffi_put(sa,0,2,1)
+  r=c("memcpy",[sa+2,path,str_len(path)])
+  r=c("connect",[fd,sa,110])
+  ?r!=0{
+    /// the same name in the abstract space
+    r=c("memset",[sa+2,0,108])
+    r=c("memcpy",[sa+3,path,str_len(path)])
+    r=c("connect",[fd,sa,3+str_len(path)])
+  }
+  k:=ffi_free(sa)
+  ?r!=0{
+    k=c("close",[fd])
+    ^0-1
+  }
+  ^fd
+}
+
+f/atom_names()>L{^["WM_PROTOCOLS","WM_DELETE_WINDOW","_NET_WM_NAME","UTF8_STRING","_MOTIF_WM_HINTS","_NET_WM_MOVERESIZE","CLIPBOARD","TARGETS","LYN_CLIP","INCR","_NET_WM_STATE","_NET_WM_STATE_MAXIMIZED_VERT","_NET_WM_STATE_MAXIMIZED_HORZ","WM_CHANGE_STATE","_NET_WM_PID","WM_CLASS","_NET_WM_STATE_FULLSCREEN","WM_NORMAL_HINTS","WM_SIZE_HINTS"]}
+f/at(h:I,i:I)>I/io{^g(h,256+i*8)}
+
+f/atom(h:I,n:S)>I/io{
+  b:=g(h,64)
+  k:=str_len(n)
+  r:=c("memset",[b,0,k+16])
+  r=ffi_put(b,0,1,16)
+  r=ffi_put(b,2,2,2+pad(k)/4)
+  r=ffi_put(b,4,2,k)
+  r=c("memcpy",[b+8,n,k])
+  r=send(h,b,8+pad(k))
+  a:=reply(h)
+  ?a==0{^0}
+  v:=i4(a,8)
+  r=ffi_free(a)
+  ^v
+}
+
+/// data in 8, 16 or 32 bit units; mode 0 replaces, 2 appends
+f/prop(h:I,win:I,name:I,ty:I,fmt:I,ptr:I,units:I,mode:I)>I/io{
+  n:=units*fmt/8
+  r:=req(h,[1,18,1,mode,2,6+pad(n)/4,4,win,4,name,4,ty,1,fmt,1,0,2,0,4,units])
+  ?n==0{^r}
+  r=send(h,ptr,n)
+  ?pad(n)>n{
+    r=ffi_put(g(h,64),0,4,0)
+    r=send(h,g(h,64),pad(n)-n)
+  }
+  ^r
+}
+/// a text's bytes in memory that stays valid during the call
+f/prop_text(h:I,name:I,ty:I,s:S)>I/io{
+  n:=str_len(s)
+  t:=ffi_mem(n+4)
+  r:=c("memcpy",[t,s,n])
+  r=prop(h,g(h,48),name,ty,8,t,n,0)
+  ^ffi_free(t)
+}
+f/prop_longs(h:I,name:I,ty:I,a:L)>I/io{
+  t:=ffi_mem(len(a)*4+4)
+  i:=0
+  r:=0
+  @i<len(a){
+    r=ffi_put(t,i*4,4,get(a,i))
+    i=i+1
+  }
+  r=prop(h,g(h,48),name,ty,32,t,len(a),0)
+  ^ffi_free(t)
+}
+
+f/load_keys(h:I)>I/io{
+  lo:=g(h,128)
+  r:=req(h,[1,101,1,0,2,2,1,lo,1,g(h,136)-lo+1,2,0])
+  a:=reply(h)
+  ?a==0{^0}
+  ?g(h,112)!=0{r=ffi_free(g(h,112))}
+  r=p(h,112,a)
+  ^p(h,120,u1(a,1))
+}
+
+/// 0 when there is no display
+.f/open(title:S,w:I,hh:I,own:I)>I/io{
+  d:=env("DISPLAY")
+  ?d==""{^0}
+  num:=display_no(d)
+  fd:=dial(num)
+  ?fd<0{^0}
+  h:=ffi_mem(1024)
+  r:=p(h,0,fd)
+  r=p(h,64,ffi_mem(262144+64))
+  r=p(h,72,ffi_mem(1048576+64))
+  r=p(h,88,ffi_mem(4096*32))
+  r=p(h,176,ffi_mem(64))
+  b:=g(h,64)
+  k:=cookie(num,b+32)
+  r=ffi_put(b,0,1,108)
+  r=ffi_put(b,2,2,11)
+  ?k==16{
+    r=ffi_put(b,6,2,18)
+    r=ffi_put(b,8,2,16)
+    r=c("memcpy",[b+12,"MIT-MAGIC-COOKIE-1",18])
+    r=send(h,b,48)
+  }:{r=send(h,b,12)}
+  a:=g(h,72)
+  @g(h,80)<8{?fill(h,3000)<=0{^0}}
+  size:=8+u2(a,6)*4
+  @g(h,80)<size{?fill(h,3000)<=0{^0}}
+  r=p(h,80,0)
+  /// 1 = accepted; the pixels must be little-endian, as ours are
+  ?u1(a,0)!=1{^0}
+  ?u1(a,30)!=0{^0}
+  sc:=40+pad(u2(a,24))+u1(a,29)*8
+  r=p(h,16,i4(a,12))
+  r=p(h,8,i4(a,12))
+  r=p(h,24,i4(a,sc))
+  r=p(h,32,u1(a,sc+38))
+  r=p(h,40,u2(a,26)*4)
+  r=p(h,128,u1(a,34))
+  r=p(h,136,u1(a,35))
+  ?g(h,32)<24{^0}
+  win:=new_id(h)
+  r=p(h,48,win)
+  r=p(h,192,w)
+  r=p(h,200,hh)
+  names:=atom_names()
+  i:=0
+  @i<len(names){
+    r=p(h,256+i*8,atom(h,get(names,i)))
+    i=i+1
+  }
+  r=load_keys(h)
+  /// no background (never a blank flash while resizing), old pixels stay top-left
+  r=req(h,[1,1,1,0,2,11,4,win,4,g(h,24),2,0,2,0,2,w,2,hh,2,0,2,1,4,0,4,2065,4,0,4,1,4,6455423])
+  r=p(h,56,new_id(h))
+  r=req(h,[1,55,1,0,2,4,4,g(h,56),4,win,4,0])
+  r=set_title(h,title)
+  r=prop_text(h,at(h,15),31,"lyn")
+  r=prop_longs(h,at(h,0),4,[at(h,1)])
+  r=prop_longs(h,at(h,14),6,[c("getpid",[])])
+  ?own==1{r=prop_longs(h,at(h,4),at(h,4),[2,0,0,0,0])}
+  r=req(h,[1,8,1,0,2,2,4,win])
+  ^h
+}
+.f/set_title(h:I,s:S)>I/io{
+  r:=prop_text(h,39,31,s)
+  ^prop_text(h,at(h,2),at(h,3),s)
+}
+.f/min_size(h:I,w:I,hh:I)>I/io{
+  ^prop_longs(h,at(h,17),at(h,18),[16,0,0,0,0,w,hh,0,0,0,0,0,0,0,0,0,0,0])
+}
+.f/decorate(h:I,on:I)>I/io{^prop_longs(h,at(h,4),at(h,4),[2,0,on,0,0])}
+.f/wait(h:I,ms:I)>I/io{
+  ?g(h,96)<g(h,104){^0}
+  ^fill(h,ms)
+}
+.f/socket(h:I)>I/io{^g(h,0)}
+.f/width(h:I)>I/io{^g(h,192)}
+.f/height(h:I)>I/io{^g(h,200)}
+.f/close(h:I)>I/io{
+  r:=c("close",[g(h,0)])
+  r=ffi_free(g(h,64))
+  r=ffi_free(g(h,72))
+  r=ffi_free(g(h,88))
+  ^ffi_free(h)
+}
+
+/// rows y0..y1 of a w-wide image of 32-bit pixels
+.f/put(h:I,data:I,w:I,y0:I,y1:I)>I/io{
+  most:=(g(h,40)-64)/(w*4)
+  ?most<1{^0}
+  y:=y0
+  n:=0
+  r:=0
+  @y<y1{
+    n=y1-y
+    ?n>most{n=most}
+    r=req(h,[1,72,1,2,2,6+w*n,4,g(h,48),4,g(h,56),2,w,2,n,2,0,2,y,1,0,1,g(h,32),2,0])
+    ?send(h,data+y*w*4,w*n*4)==0{^0}
+    y=y+n
+  }
+  ^1
+}
+
+/// ---- keyboard --------------------------------------------------------------
+
+f/key_name(k:I)>S{
+  ?k==65307{^"Escape"}
+  ?k==65288{^"BackSpace"}
+  ?k==65289{^"Tab"}
+  ?k==65056{^"Tab"}
+  ?k==65293{^"Return"}
+  ?k==65421{^"Return"}
+  ?k==65535{^"Delete"}
+  ?k==65439{^"Delete"}
+  ?k==65379{^"Insert"}
+  ?k==65383{^"Menu"}
+  ?k==32{^"space"}
+  ?k>=65360{?k<=65367{^get(["Home","Left","Up","Right","Down","Page_Up","Page_Down","End"],k-65360)}}
+  ?k>=65429{?k<=65436{^get(["Home","Left","Up","Right","Down","Page_Up","Page_Down","End"],k-65429)}}
+  ?k>=65470{?k<=65481{^str_concat("F",str_int(k-65469))}}
+  names:=["exclam","quotedbl","numbersign","dollar","percent","ampersand","apostrophe","parenleft","parenright","asterisk","plus","comma","minus","period","slash"]
+  ?k>=33{?k<=47{^get(names,k-33)}}
+  ?k>=58{?k<=64{^get(["colon","semicolon","less","equal","greater","question","at"],k-58)}}
+  ?k>=91{?k<=96{^get(["bracketleft","backslash","bracketright","asciicircum","underscore","grave"],k-91)}}
+  ?k>=123{?k<=126{^get(["braceleft","bar","braceright","asciitilde"],k-123)}}
+  cp:=code(k)
+  ?cp>32{^str_chr(cp)}
+  ^""
+}
+/// what a key types, as a codepoint; 0 for keys that do not type
+f/code(k:I)>I{
+  ?k<32{^0}
+  ?k<127{^k}
+  ?k<160{^0}
+  ?k<256{^k}
+  ?k>16777216{?k<17891328{^k-16777216}}
+  ?k==8364{^k}
+  ?k>=65450{?k<=65465{^k-65408}}
+  ?k==65408{^32}
+  ^0
+}
+/// dead accents, as Spanish, Portuguese or French keyboards send them
+f/accent(k:I)>S{
+  ?k==65104{^"`"}
+  ?k==65105{^"´"}
+  ?k==65106{^"^"}
+  ?k==65107{^"~"}
+  ?k==65111{^"¨"}
+  ?k==65115{^"¸"}
+  ^""
+}
+f/compose(dead:I,s:S)>S{
+  a:=""
+  b:=""
+  ?dead==65104{a="aeiouAEIOU" b="àèìòùÀÈÌÒÙ"}
+  ?dead==65105{a="aeiouyAEIOUYncNC" b="áéíóúýÁÉÍÓÚÝńćŃĆ"}
+  ?dead==65106{a="aeiouAEIOU" b="âêîôûÂÊÎÔÛ"}
+  ?dead==65107{a="anoANO" b="ãñõÃÑÕ"}
+  ?dead==65111{a="aeiouyAEIOU" b="äëïöüÿÄËÏÖÜ"}
+  ?dead==65115{a="cC" b="çÇ"}
+  ?s==" "{^accent(dead)}
+  i:=0
+  @i<str_len(a){
+    /// every accented letter here takes two bytes
+    ?str_slice(a,i,i+1)==s{^str_slice(b,i*2,i*2+2)}
+    i=i+1
+  }
+  ^str_concat(accent(dead),s)
+}
+f/letter(k:I)>B{
+  ?k>=97{?k<=122{^true}}
+  ?k>=224{?k<=254{^k!=247}}
+  ^false
+}
+f/keysym(h:I,kc:I,st:I)>I/io{
+  per:=g(h,120)
+  o:=32+(kc-g(h,128))*per*4
+  m:=g(h,112)
+  /// second layout (state bits 13-14) sits at 2,3; AltGr at 4,5
+  base:=0
+  ?bit(st,8192)==1{?per>=4{base=2}}
+  ?bit(st,128)==1{?per>=6{?i4(m,o+16)!=0{base=4}}}
+  a:=i4(m,o+base*4)
+  b:=0
+  ?per>base+1{b=i4(m,o+base*4+4)}
+  ?a==0{
+    a=i4(m,o)
+    b=i4(m,o+4)
+  }
+  ?b==0{b=a}
+  sh:=bit(st,1)
+  ?letter(a)==true{?bit(st,2)==1{sh=1-sh}}
+  /// the number pad follows Num Lock
+  ?b>=65450{?b<=65465{
+    ?bit(st,16)==1{sh=1-sh}
+  }}
+  ?sh==1{^b}
+  ^a
+}
+f/mods(st:I)>I{^bit(st,1)+bit(st,4)*2+bit(st,8)*4+bit(st,64)*8}
+
+f/key(h:I,e:I)>S/io{
+  st:=u2(e,28)
+  k:=keysym(h,u1(e,1),st)
+  ?k<0{^""}
+  /// modifiers alone say nothing
+  ?k>=65505{?k<=65518{^""}}
+  ?k==65027{^""}
+  ?k==65407{^""}
+  dead:=g(h,144)
+  r:=0
+  ?accent(k)!=""{
+    r=p(h,144,k)
+    ^""
+  }
+  r=p(h,144,0)
+  m:=mods(st)
+  t:=""
+  ?m<2{
+    cp:=code(k)
+    ?cp>0{t=str_chr(cp)}
+    ?dead!=0{?t!=""{t=compose(dead,t)}}
+  }
+  ?t!=""{
+    r=c("memcpy",[g(h,176),t,str_len(t)])
+    r=ffi_put(g(h,176),str_len(t),1,0)
+    r=p(h,184,1)
+  }
+  n:=key_name(k)
+  ?n==""{
+    ?t==""{^""}
+    n=t
+  }
+  ^str_join(["key",n,str_int(m)]," ")
+}
+
+/// ---- clipboard -------------------------------------------------------------
+
+.f/copy(h:I,s:S)>I/io{
+  r:=0
+  ?g(h,152)!=0{r=ffi_free(g(h,152))}
+  n:=str_len(s)
+  t:=ffi_mem(n+4)
+  r=c("memcpy",[t,s,n])
+  r=p(h,152,t)
+  r=p(h,160,n)
+  ^req(h,[1,22,1,0,2,4,4,g(h,48),4,at(h,6),4,g(h,168)])
+}
+/// another program asks for what we copied
+f/serve(h:I,e:I)>I/io{
+  who:=i4(e,12)
+  want:=i4(e,20)
+  pr:=i4(e,24)
+  ?pr==0{pr=want}
+  ok:=0
+  r:=0
+  t:=g(h,152)
+  n:=g(h,160)
+  ?want==at(h,7){
+    b:=ffi_mem(16)
+    r=ffi_put(b,0,4,at(h,7))
+    r=ffi_put(b,4,4,at(h,3))
+    r=ffi_put(b,8,4,31)
+    r=prop(h,who,pr,4,32,b,3,0)
+    r=ffi_free(b)
+    ok=pr
+  }
+  ?t!=0{
+    ?want==31{ok=pr}
+    ?want==at(h,3){ok=pr}
+    ?want!=at(h,7){?ok!=0{
+      /// large texts go in pieces the display accepts
+      o:=0
+      k:=0
+      r=prop(h,who,pr,want,8,t,0,0)
+      @o<n{
+        k=n-o
+        ?k>200000{k=200000}
+        r=prop(h,who,pr,want,8,t+o,k,2)
+        o=o+k
+      }
+    }}
+  }
+  ^req(h,[1,25,1,0,2,11,4,who,4,0,1,31,1,0,2,0,4,i4(e,4),4,who,4,i4(e,16),4,want,4,ok,4,0,4,0])
+}
+f/read_clip(h:I)>S/io{
+  r:=req(h,[1,20,1,1,2,6,4,g(h,48),4,at(h,8),4,0,4,0,4,16777216])
+  a:=reply(h)
+  ?a==0{^""}
+  s:=""
+  ?i4(a,8)==at(h,9){s="INCR"}:{
+    ?u1(a,1)==8{
+      r=ffi_put(a,32+i4(a,16),1,0)
+      s=ffi_str(a+32)
+    }
+  }
+  r=ffi_free(a)
+  ^s
+}
+/// wait for an event of a type, serving our own copy meanwhile; other events stay queued
+f/wait_event(h:I,ty:I,ms:I)>I/io{
+  t0:=now_ms()
+  i:=g(h,96)
+  e:=0
+  t:=0
+  r:=0
+  @now_ms()-t0<ms{
+    @i<g(h,104){
+      e=g(h,88)+(i-(i/4096)*4096)*32
+      t=u1(e,0)
+      t=t-(t/128)*128
+      ?t==ty{
+        ?ty==28{
+          ?i4(e,8)==at(h,8){?u1(e,16)==0{r=ffi_put(e,0,1,2) r=ffi_put(e,1,1,0) ^1}}
+        }:{
+          r=c("memcpy",[g(h,176)+32,e,32])
+          r=ffi_put(e,0,1,127)
+          ^1
+        }
+      }
+      ?t==30{
+        r=serve(h,e)
+        r=ffi_put(e,0,1,127)
+      }
+      i=i+1
+    }
+    r=take(h)
+    ?r>0{r=ffi_free(r)}
+    ?r==0-1{?fill(h,20)<0{^0}}
+  }
+  ^0
+}
+.f/paste(h:I)>S/io{
+  r:=req(h,[1,24,1,0,2,6,4,g(h,48),4,at(h,6),4,at(h,3),4,at(h,8),4,g(h,168)])
+  ?wait_event(h,31,1500)==0{^""}
+  ?i4(g(h,176),32+20)==0{^""}
+  s:=read_clip(h)
+  ?s!="INCR"{^s}
+  /// a large text arrives in pieces until an empty one
+  all:=""
+  k:="x"
+  @k!=""{
+    ?wait_event(h,28,1500)==0{^all}
+    k=read_clip(h)
+    all=str_concat(all,k)
+  }
+  ^all
+}
+
+/// ---- events ----------------------------------------------------------------
+
+f/where(h:I,e:I)>S/io{
+  r:=p(h,168,i4(e,4))
+  r=p(h,240,s2(e,20))
+  r=p(h,248,s2(e,22))
+  ^str_join([str_int(s2(e,24)),str_int(s2(e,26)),str_int(mods(u2(e,28)))]," ")
+}
+
+/// what the key just returned by next types, "" when nothing
+.f/typed(h:I)>S/io{
+  ?g(h,184)==0{^""}
+  r:=p(h,184,0)
+  ^ffi_str(g(h,176))
+}
+
+/// next event as text, "" when nothing came in `ms`. See std/win.lyn for the list.
+.f/next(h:I,ms:I)>S/io{
+  r:=0
+  ?g(h,184)==1{
+    r=p(h,184,0)
+    ^str_concat("text ",ffi_str(g(h,176)))
+  }
+  left:=ms
+  s:=""
+  @1==1{
+    r=0
+    @r>=0{
+      r=take(h)
+      ?r>0{r=ffi_free(r) r=0}
+    }
+    @g(h,96)<g(h,104){
+      s=event(h)
+      ?s!=""{^s}
+    }
+    r=fill(h,left)
+    ?r<0{^"close"}
+    ?r==0{^""}
+    left=0
+  }
+  ^""
+}
+f/event(h:I)>S/io{
+  i:=g(h,96)
+  e:=g(h,88)+(i-(i/4096)*4096)*32
+  r:=p(h,96,i+1)
+  t:=u1(e,0)
+  t=t-(t/128)*128
+  ?t==6{
+    /// only the latest position matters
+    ?i+1<g(h,104){
+      ?u1(g(h,88)+(i+1-((i+1)/4096)*4096)*32,0)==6{^""}
+    }
+    ^str_concat("move ",where(h,e))
+  }
+  ?t==4{
+    b:=u1(e,1)
+    ?b==4{^str_concat("wheel -1 ",where(h,e))}
+    ?b==5{^str_concat("wheel 1 ",where(h,e))}
+    ?b==6{^str_concat("hwheel -1 ",where(h,e))}
+    ?b==7{^str_concat("hwheel 1 ",where(h,e))}
+    ^str_join(["down",str_int(b),where(h,e)]," ")
+  }
+  ?t==5{
+    b:=u1(e,1)
+    ?b>=4{?b<=7{^""}}
+    ^str_join(["up",str_int(b),where(h,e)]," ")
+  }
+  ?t==2{
+    r=p(h,168,i4(e,4))
+    ^key(h,e)
+  }
+  ?t==34{
+    r=load_keys(h)
+    ^""
+  }
+  ?t==8{^"leave"}
+  ?t==9{^"focus 1"}
+  ?t==10{^"focus 0"}
+  ?t==12{
+    ?u2(e,16)==0{^"expose"}
+    ^""
+  }
+  ?t==22{
+    w:=u2(e,20)
+    hh:=u2(e,22)
+    ?w==g(h,192){?hh==g(h,200){^""}}
+    r=p(h,192,w)
+    r=p(h,200,hh)
+    ^str_join(["size",str_int(w),str_int(hh)]," ")
+  }
+  ?t==30{
+    r=serve(h,e)
+    ^""
+  }
+  ?t==33{
+    ?i4(e,12)==at(h,1){^"close"}
+  }
+  ^""
+}
+
+/// message to the window manager
+f/tell(h:I,ty:I,a:I,b:I,d:I,x:I,y:I)>I/io{
+  ^req(h,[1,25,1,0,2,11,4,g(h,24),4,1572864,1,33,1,32,2,0,4,g(h,48),4,ty,4,a,4,b,4,d,4,x,4,y])
+}
+.f/drag(h:I,edge:I)>I/io{
+  r:=req(h,[1,27,1,0,2,2,4,0])
+  ^tell(h,at(h,5),g(h,240),g(h,248),edge,1,1)
+}
+.f/maximize(h:I)>I/io{^tell(h,at(h,10),2,at(h,11),at(h,12),1,0)}
+.f/fullscreen(h:I)>I/io{^tell(h,at(h,10),2,at(h,16),0,1,0)}
+.f/minimize(h:I)>I/io{^tell(h,at(h,13),3,0,0,0,0)}
+
+/// 0 arrow  1 text  2 hand  3 resize sideways  4 up-down  5 busy  6-9 corners, clockwise
+.f/cursor(h:I,kind:I)>I/io{
+  ?g(h,232)==kind{^0}
+  r:=0
+  ?g(h,224)==0{
+    f:=new_id(h)
+    r=p(h,224,f)
+    r=req(h,[1,45,1,0,2,5,4,f,2,6,2,0,4,1936880995,2,29295,2,0])
+  }
+  gl:=get([68,152,60,108,116,150,134,136,14,12],kind)
+  k:=new_id(h)
+  r=req(h,[1,94,1,0,2,8,4,k,4,g(h,224),4,g(h,224),2,gl,2,gl+1,2,0,2,0,2,0,2,65535,2,65535,2,65535])
+  r=req(h,[1,2,1,0,2,4,4,g(h,48),4,16384,4,k])
+  r=req(h,[1,95,1,0,2,2,4,k])
+  ^p(h,232,kind)
+}

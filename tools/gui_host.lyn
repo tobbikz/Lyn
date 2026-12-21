@@ -1,0 +1,113 @@
+m/gui_host
+i/host
+i/link
+i/win
+
+/// The interface host as a program (std/host.lyn does the work).
+///   --daemon DIR   start one in the background, return when it is ready
+///   --serve DIR    the same, here
+///   --call DIR     run the operations in DIR/req; answers in DIR/res.N
+///   --stop DIR     end it
+///   --file F, or nothing: run a file or the standard input, one JSON line per operation
+/// LYN_GUI=dump draws without a screen.
+
+f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
+f/dump()>B/io{^env_get("LYN_GUI")=="dump"}
+
+f/serve(dir:S)>I/io,fs{
+  fd:=link.listen(dir)
+  ?fd<0{
+    print(str_concat("lyn gui: cannot listen in ",dir))
+    ^1
+  }
+  h:=host.make(dump())
+  ok:=write_file(str_concat(dir,"/pid"),str_int(c("getpid",[])))
+  ok=write_file(str_concat(dir,"/ready"),"1")
+  run:=true
+  ms:=0
+  peer:=0
+  a:=[0]
+  r:=0
+  x:=0
+  @run==true{
+    ms=host.turn(h)
+    x=0-1
+    ?host.window(h)!=0{?dump()==false{x=win.socket(host.window(h))}}
+    ?link.wait(fd,x,ms)==true{
+      peer=link.accept(fd)
+      ?peer>=0{
+        a=link.all(peer)
+        run=host.run(h,get(a,0),get(a,1),dir)
+        r=ffi_free(get(a,0))
+        r=link.send(peer,ffi_sym(0,"environ"),0)
+        r=link.hang_up(peer)
+      }
+    }
+  }
+  r=c("unlink",[str_concat(dir,"/sock")])
+  r=c("unlink",[str_concat(dir,"/ready")])
+  ^0
+}
+f/daemon(dir:S)>I/io,fs{
+  fd:=link.dial(dir)
+  ?fd>=0{
+    fd=link.hang_up(fd)
+    print("running")
+    ^0
+  }
+  r:=c("mkdir",[dir,448])
+  r=c("unlink",[str_concat(dir,"/ready")])
+  me:=c("fork",[])
+  ?me==0{
+    r=c("setsid",[])
+    nul:=c("open",["/dev/null",2])
+    log:=c("open",[str_concat(dir,"/log"),577,384])
+    r=c("dup2",[nul,0])
+    r=c("dup2",[log,1])
+    r=c("dup2",[log,2])
+    r=c("_exit",[serve(dir)])
+  }
+  i:=0
+  @i<300{
+    ?file_exists(str_concat(dir,"/ready"))==true{
+      print("ok")
+      ^0
+    }
+    r=c("usleep",[20000])
+    i=i+1
+  }
+  print(str_join(["lyn gui: the host did not start, see ",dir,"/log"],""))
+  ^1
+}
+f/call(dir:S,s:S)>I/io{
+  ?link.call(dir,s)==true{^0}
+  print(str_join(["lyn gui: no host in",dir,"(run --daemon)"]," "))
+  ^1
+}
+f/main()>U/io,fs{
+  a:=args()
+  what:=""
+  dir:=""
+  ?len(a)>0{what=get(a,0)}
+  ?len(a)>1{dir=get(a,1)}
+  ?what=="--daemon"{exit(daemon(dir))}
+  ?what=="--serve"{exit(serve(dir))}
+  ?what=="--stop"{
+    r:=link.call(dir,"{\"op\":\"shutdown\"}\n")
+    exit(0)
+  }
+  ?what=="--call"{
+    p:=str_concat(dir,"/req")
+    ?len(a)>2{p=get(a,2)}
+    exit(call(dir,read_file(p)))
+  }
+  fd:=0
+  ?what=="--file"{fd=c("open",[dir,0])}
+  ?fd<0{
+    print("lyn gui: cannot read the file")
+    exit(1)
+  }
+  t:=link.all(fd)
+  h:=host.make(dump())
+  k:=host.run(h,get(t,0),get(t,1),"")
+}

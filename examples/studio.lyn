@@ -2,7 +2,7 @@ m/studio
 i/gui
 i/ui
 
-/// Lyn Studio — runnable own-UI example (window = GTK shell, every pixel painted from .lyn).
+/// Lyn Studio — runnable own-UI example (window, letters and pixels are all Lyn).
 ///   scripts/run_example_studio.sh            real window (needs a display + `bash scripts/build_gui.sh`)
 ///   LYN_STUDIO_SMOKE=/tmp/x scripts/...      scripted headless run: drives itself with sim input, writes PNGs
 /// Shows: undecorated window with painted title bar (drag / double-click maximize / min / max / close),

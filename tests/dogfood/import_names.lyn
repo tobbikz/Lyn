@@ -1,0 +1,11 @@
+// expect: 7
+// expect: from other
+// expect: 2
+// a function called `get` in an import does not hide the language's own `get`
+m/names
+i/other
+f/main()>U/io{
+  print(get([7,8],0))
+  print(other.get("x"))
+  print(len([1,2]))
+}

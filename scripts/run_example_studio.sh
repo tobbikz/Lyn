@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run the Lyn Studio own-UI example.
-#   bash scripts/run_example_studio.sh                 real window (GTK build)
+#   bash scripts/run_example_studio.sh                 real window
 #   LYN_STUDIO_SMOKE=/tmp/studio bash scripts/run_example_studio.sh --headless
 # Needs the repo-built toolchain (target/debug/lyn): arena fix, aligned AOT, eval str_slice/str_contains,
 # and `i/mod` resolving via $LYN_ROOT/std (no staging). Build: LYN_ROOT=$PWD bash ../Lyn-vault/scripts/build_lyn_fs.sh

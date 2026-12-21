@@ -1,15 +1,14 @@
 m/gui
+i/link
 
-/// lyn-gui door + frame builders (own-UI bar: see docs/GUI_BAR.md).
+/// Builders for the interface host (std/host.lyn, written in Lyn): see docs/GUI_BAR.md.
 ///
-/// Runs under `lyn --eval` (no AOT: user fns segfault, str_slice/map_get missing in eval).
-/// Pure builders thread a frame string `f`; one `send(f)` = one round-trip for the whole frame.
-///   write_file(DIR/req, f)  ->  sh_eval("<cli> --call DIR")  ->  read_file(DIR/res.N)
+/// Pure builders thread a frame string `f`; one `send(f)` = one round-trip for the whole frame,
+/// over a local socket in DIR. Answers are read from DIR/res.N.
 /// Query ops (next_event, get, edit_get, window_open, canvas, text_measure, file_open, ...)
 /// are numbered in order of appearance inside a request: first query -> res.0, second -> res.1 ...
 /// Free text never goes through JSON: `finr` frames it as `@<nbytes> {json}\n<bytes>\n`
 /// (quotes, backslashes, newlines and unicode are exact). Titles/names/colours are plain ASCII tokens.
-/// Host: GTK4 only provides the window + input; every pixel is cairo/pango from the paint list.
 
 .f/root() > S / io {
   r := env_get("LYN_ROOT")
@@ -52,12 +51,10 @@ m/gui
   ^sh_eval(str_concat(c, str_concat(" --stop ", d)))
 }
 
-/// One round-trip: whole frame in, cells out.
+/// One round-trip: whole frame in, cells out. Says so when there is no host.
 .f/send(f: S) > S / io,fs {
-  d := dir()
-  c := cli()
-  w := write_file(str_concat(d, "/req"), f)
-  ^sh_eval(str_concat(c, str_concat(" --call ", d)))
+  ?link.call(dir(), f)==true{ ^"" }
+  ^"no host"
 }
 
 .f/cell(i: I) > S / io,fs {

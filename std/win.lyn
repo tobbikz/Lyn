@@ -1,0 +1,249 @@
+m/win
+i/x11
+i/font
+
+/// A desktop window drawn by Lyn: our own pixels, letters and events. No library.
+/// src/host/x86_64/raster.S paints, std/font.lyn reads the letters, and a thin layer per
+/// system (std/x11.lyn on Linux) hands finished pixels over and brings keys and clicks back.
+///
+///   h := win.open("Title", 800, 600, 1)       0 when there is no display
+///   e := win.next(h, 16)                      waits up to 16 ms, "" when nothing happened
+///   k := win.begin(h)  ...draw...  k = win.present(h)
+///
+/// Events: "move X Y MODS"  "down BTN X Y MODS"  "up BTN X Y MODS"  "wheel DY X Y MODS"
+///         "key NAME MODS"  "text BYTES"  "size W H"  "leave"  "focus 1|0"  "expose"  "close"
+/// MODS adds 1 shift, 2 ctrl, 4 alt, 8 super. A key that types gives "text" on the next call.
+/// Colours: "#rrggbb" or "#rrggbbaa".
+
+/// window block: 0 system window  8 surface  16 what the screen shows  24 clip depth
+///   32 regular font  40 bold  48 mono  56 mono bold  64 clips, 32 bytes each (16)
+///   600.. sized fonts, 8 bytes each: size * 4 + style
+
+f/g(h:I,o:I)>I/io{^ffi_get(h,o,8)}
+f/p(h:I,o:I,v:I)>I/io{^ffi_put(h,o,8,v)}
+
+/// a window without a screen: draws and saves pictures, for tests
+.f/headless(w:I,hh:I)>I/io,fs{
+  h:=ffi_mem(8192)
+  r:=mem_ints(h,3600,w,hh)
+  ?fonts(h)==0{^0}
+  r=p(h,8,px_new(w,hh))
+  r=p(h,16,px_new(w,hh))
+  ^h
+}
+.f/resize(h:I,w:I,hh:I)>I/io{^mem_ints(h,3600,w,hh)}
+.f/width(h:I)>I/io{
+  ?g(h,0)==0{^g(h,3600)}
+  ^x11.width(g(h,0))
+}
+.f/height(h:I)>I/io{
+  ?g(h,0)==0{^g(h,3608)}
+  ^x11.height(g(h,0))
+}
+/// the drawing surface for px_box and the other px_ kits, and a sized font for std/font.lyn
+.f/surface(h:I)>I/io{^g(h,8)}
+.f/face(h:I,size:I,style:I)>I/io{
+  n:=size
+  ?n<6{n=6}
+  ?n>90{n=90}
+  o:=600+(n*4+style)*8
+  z:=g(h,o)
+  ?z!=0{^z}
+  z=font.size(g(h,32+style*8),n)
+  r:=p(h,o,z)
+  ^z
+}
+
+/// the first of these files that opens
+f/first(names:L)>I/io,fs{
+  i:=0
+  f:=0
+  @i<len(names){
+    f=font.open(get(names,i))
+    ?f!=0{^f}
+    i=i+1
+  }
+  ^0
+}
+f/places(file:S,noto:S,other:S)>L{
+  ^[str_concat("/usr/share/fonts/truetype/dejavu/",file),str_concat("/usr/share/fonts/TTF/",file),str_concat("/usr/share/fonts/dejavu/",file),str_concat("/usr/share/fonts/dejavu-sans-fonts/",file),str_concat("/usr/share/fonts/dejavu-sans-mono-fonts/",file),str_concat("/usr/share/fonts/truetype/noto/",noto),str_concat("/usr/share/fonts/noto/",noto),str_concat("/usr/share/fonts/truetype/liberation/",other),str_concat("/usr/share/fonts/liberation/",other)]
+}
+
+f/fonts(h:I)>I/io,fs{
+  a:=first(places("DejaVuSans.ttf","NotoSans-Regular.ttf","LiberationSans-Regular.ttf"))
+  ?a==0{
+    print("win: no usable .ttf font found")
+    ^0
+  }
+  b:=first(places("DejaVuSans-Bold.ttf","NotoSans-Bold.ttf","LiberationSans-Bold.ttf"))
+  m:=first(places("DejaVuSansMono.ttf","NotoSansMono-Regular.ttf","LiberationMono-Regular.ttf"))
+  n:=first(places("DejaVuSansMono-Bold.ttf","NotoSansMono-Bold.ttf","LiberationMono-Bold.ttf"))
+  ?b==0{b=a}
+  ?m==0{m=a}
+  ?n==0{n=m}
+  r:=0
+  ?b!=a{r=font.fallback(b,a)}
+  ?m!=a{r=font.fallback(m,a)}
+  ?n!=a{?n!=m{r=font.fallback(n,a)}}
+  r=mem_ints(h,32,a,b,m,n)
+  ^1
+}
+
+/// own = 1: no system title bar, the program draws its own
+.f/open(title:S,w:I,hh:I,own:I)>I/io,fs{
+  x:=x11.open(title,w,hh,own)
+  ?x==0{^0}
+  h:=ffi_mem(8192)
+  r:=p(h,0,x)
+  ?fonts(h)==0{
+    r=x11.close(x)
+    ^0
+  }
+  r=p(h,8,px_new(w,hh))
+  r=p(h,16,px_new(w,hh))
+  ^h
+}
+.f/close(h:I)>I/io{
+  r:=px_free(g(h,8))
+  r=px_free(g(h,16))
+  ?g(h,0)==0{^0}
+  ^x11.close(g(h,0))
+}
+
+.f/next(h:I,ms:I)>S/io{
+  e:=x11.next(g(h,0),ms)
+  ?e=="expose"{
+    /// part of the window was lost: send all of it again
+    r:=px_box(g(h,16),0,0,width(h),height(h),0,4278255360)
+  }
+  ^e
+}
+/// the window manager takes over: edge 8 moves, 0-7 resize clockwise from top-left
+.f/drag(h:I,edge:I)>I/io{^x11.drag(g(h,0),edge)}
+.f/maximize(h:I)>I/io{^x11.maximize(g(h,0))}
+.f/minimize(h:I)>I/io{^x11.minimize(g(h,0))}
+.f/title(h:I,s:S)>I/io{^x11.set_title(g(h,0),s)}
+.f/fullscreen(h:I)>I/io{^x11.fullscreen(g(h,0))}
+.f/min_size(h:I,w:I,hh:I)>I/io{^x11.min_size(g(h,0),w,hh)}
+/// the system's title bar: 1 shown, 0 the program draws its own
+.f/decorate(h:I,on:I)>I/io{^x11.decorate(g(h,0),on)}
+/// sleep until the window has something to say, at most ms
+.f/wait(h:I,ms:I)>I/io{^x11.wait(g(h,0),ms)}
+/// to wait for this window together with other sockets
+.f/socket(h:I)>I/io{^x11.socket(g(h,0))}
+/// what the last key types, taken at once instead of as the next "text" event
+.f/typed(h:I)>S/io{^x11.typed(g(h,0))}
+/// 0 arrow  1 text  2 hand  3 resize sideways  4 up-down  5 busy  6-9 corners, clockwise
+.f/cursor(h:I,kind:I)>I/io{^x11.cursor(g(h,0),kind)}
+.f/copy(h:I,s:S)>I/io{^x11.copy(g(h,0),s)}
+.f/paste(h:I)>S/io{^x11.paste(g(h,0))}
+
+/// ---- drawing ---------------------------------------------------------------
+
+.f/begin(h:I)>I/io{
+  w:=width(h)
+  hh:=height(h)
+  s:=g(h,8)
+  r:=0
+  ?ffi_get(s,0,4)*100000+ffi_get(s,4,4)!=w*100000+hh{
+    r=px_free(s)
+    r=px_free(g(h,16))
+    s=px_new(w,hh)
+    r=p(h,8,s)
+    r=p(h,16,px_new(w,hh))
+    r=px_box(g(h,16),0,0,w,hh,0,4278255360)
+  }
+  r=p(h,24,0)
+  ^px_clip(s,0,0,w,hh)
+}
+/// only the rows that changed travel to the screen
+.f/present(h:I)>I/io{
+  s:=g(h,8)
+  d:=px_sync(s,g(h,16))
+  ?d<0{^0}
+  y0:=d/65536
+  ^x11.put(g(h,0),px_data(s),ffi_get(s,0,4),y0,d-y0*65536)
+}
+/// the picture as a .ppm file; 0 when written
+.f/snapshot(h:I,path:S)>I/io{^px_save(g(h,8),path)}
+
+.f/rgb(k:S)>I{
+  v:=str_hex(k,1,6)
+  ?str_len(k)==9{^v+str_hex(k,7,2)*16777216}
+  ^v+4278190080
+}
+/// filled box; Float coordinates, so motion is smooth
+.f/box(h:I,x:F,y:F,w:F,hh:F,r:F,k:S)>I/io{^px_box(g(h,8),x,y,w,hh,r,rgb(k))}
+.f/line_box(h:I,x:F,y:F,w:F,hh:F,r:F,lw:F,k:S)>I/io{^px_ring(g(h,8),x,y,w,hh,r,lw,rgb(k))}
+
+/// clips nest: each one is cut to the one around it
+.f/clip(h:I,x:F,y:F,w:F,hh:F)>I/io{
+  s:=g(h,8)
+  n:=g(h,24)
+  ?n>15{^p(h,24,n+1)}
+  o:=64+n*32
+  a:=ffi_get(s,8,4)
+  b:=ffi_get(s,12,4)
+  c:=ffi_get(s,16,4)
+  d:=ffi_get(s,20,4)
+  r:=p(h,o,a)
+  r=p(h,o+8,b)
+  r=p(h,o+16,c)
+  r=p(h,o+24,d)
+  r=p(h,24,n+1)
+  x0:=to_int(x+0.5)
+  y0:=to_int(y+0.5)
+  x1:=to_int(x+w+0.5)
+  y1:=to_int(y+hh+0.5)
+  ?x0<a{x0=a}
+  ?y0<b{y0=b}
+  ?x1>c{x1=c}
+  ?y1>d{y1=d}
+  ?x1<x0{x1=x0}
+  ?y1<y0{y1=y0}
+  ^px_clip(s,x0,y0,x1-x0,y1-y0)
+}
+.f/unclip(h:I)>I/io{
+  n:=g(h,24)-1
+  ?n<0{^0}
+  o:=64+n*32
+  r:=p(h,24,n)
+  ?n>15{^0}
+  ^px_clip(g(h,8),g(h,o),g(h,o+8),g(h,o+16)-g(h,o),g(h,o+24)-g(h,o+8))
+}
+
+/// style: 0 sans  1 bold  2 mono  3 mono bold; size in pixels
+/// y is the top of the line. Returns the width
+.f/text(h:I,x:F,y:F,s:S,size:I,style:I,k:S)>I/io{
+  z:=face(h,size,style)
+  ^font.draw(g(h,8),z,x,y+to_float(font.ascent(z)),s,rgb(k))
+}
+.f/text_w(h:I,s:S,size:I,style:I)>I/io{^font.width(face(h,size,style),s)}
+.f/line_h(h:I,size:I,style:I)>I/io{^font.line(face(h,size,style))}
+
+/// the text without its last character (whole UTF-8 characters)
+.f/back(s:S)>S{
+  n:=str_len(s)
+  k:=1
+  v:=0
+  @k<5{
+    ?k<=n{
+      v=str_code(s,n-k)
+      ?v-(v/8)*8==k{?v/8!=65533{^str_slice(s,0,n-k)}}
+    }
+    k=k+1
+  }
+  ?n==0{^""}
+  ^str_slice(s,0,n-1)
+}
+
+/// ---- motion ----------------------------------------------------------------
+
+/// 0.0 to 1.0 with a soft landing: `now` between t0 and t0 + ms
+.f/ease(t0:I,ms:I,now:I)>F{
+  ?now>=t0+ms{^1.0}
+  ?now<=t0{^0.0}
+  k:=1.0-to_float(now-t0)/to_float(ms)
+  ^1.0-k*k*k
+}
+.f/mix(a:F,b:F,k:F)>F{^a+(b-a)*k}

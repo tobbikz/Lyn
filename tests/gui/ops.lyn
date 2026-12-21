@@ -1,0 +1,137 @@
+// expect: ok
+// env: LYN_GUI=dump
+// Operations, events, editing, focus, scrolling and pixels of the interface host.
+m/gui_host_test
+i/host
+i/gui
+
+f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
+/// run a frame and return the first n answers, joined by |
+f/ask(h:I,dir:S,f:S,n:I)>S/io,fs{
+  k:=str_len(f)
+  b:=ffi_mem(k+2)
+  r:=c("memcpy",[b,f,k])
+  go:=host.run(h,b,k,dir)
+  r=ffi_free(b)
+  out:=[]
+  i:=0
+  @i<n{
+    out=push(out,read_file(str_join([dir,"/res.",str_int(i)],"")))
+    i=i+1
+  }
+  ^str_join(out,"|")
+}
+f/same(what:S,got:S,want:S)>I/io{
+  ?got==want{^0}
+  print(str_join(["FAIL",what,"got",got,"want",want]," "))
+  ^1
+}
+f/at(h:I,x:I,y:I)>S/io{^str_int(px_at(host.surface(h),x,y))}
+f/events(h:I,d:S,n:I)>S/io,fs{
+  f:=""
+  i:=0
+  @i<n{f=gui.next_event(f) i=i+1}
+  ^ask(h,d,f,n)
+}
+
+f/main()>U/io,fs{
+  d:=str_concat("/tmp/lyn_gui_test_",str_int(c("getpid",[])))
+  r:=c("mkdir",[d,448])
+  h:=host.make(true)
+  bad:=same("open",ask(h,d,gui.canvas(gui.window_open("","t",640,400),0),2),"1|2")
+  f:=gui.window_decorated("",1,0)
+  f=gui.fill(gui.reset(f,2),2,"#101018")
+  f=gui.region(f,2,"drag",0,0,560,30,"drag")
+  f=gui.region_x(f,2,"close",600,0,40,30,"button","close","","")
+  f=gui.region(f,2,"b1",20,50,100,30,"button")
+  f=gui.fin(f,gui.var(gui.ks(gui.box(gui.o("draw_rect",2),20,50,100,30),"color","#202020"),"b1","#00ff00","#0000ff",""))
+  f=gui.region(f,2,"b2",140,50,100,30,"button")
+  f=gui.region(f,2,"ed",20,100,300,120,"edit")
+  f=gui.edit_cfg(f,"ed",1,0)
+  f=gui.finr(f,gui.kn(gui.kn(gui.ks(gui.box(gui.o("draw_edit",2),24,104,292,112),"name","ed"),"size",13),"mono",1),"hint")
+  f=gui.scroll_begin(f,2,"sc",340,100,200,120,1200)
+  f=gui.region_x(f,2,"r0",340,100,200,28,"button","","sc","")
+  f=gui.scroll_end(f,2,"sc")
+  f=gui.present(f,2)
+  s:=ask(h,d,f,0)
+
+  nasty:="it's \"q\" \\ \n\tnew line, ñandú 日本語 😀 {\"op\":\"x\"}"
+  bad=bad+same("text",ask(h,d,gui.edit_get(gui.edit_set("","ed",nasty),"ed"),1),nasty)
+  s=ask(h,d,gui.snapshot("",2,str_concat(d,"/a.png")),1)
+  bad=bad+same("idle colour",at(h,70,65),"2105376")
+  bad=bad+same("background",at(h,5,380),"1052696")
+
+  /// hover, press, click
+  s=ask(h,d,gui.sim_move("",30,60),1)
+  bad=bad+same("hover",events(h,d,2),"hover:b1|none")
+  s=ask(h,d,gui.snapshot("",2,str_concat(d,"/a.png")),1)
+  bad=bad+same("hover colour",at(h,70,65),"65280")
+  s=ask(h,d,gui.sim_down("",30,60),1)
+  s=ask(h,d,gui.snapshot("",2,str_concat(d,"/a.png")),1)
+  bad=bad+same("press colour",at(h,70,65),"255")
+  s=ask(h,d,gui.sim_up("",30,60),1)
+  bad=bad+same("click",events(h,d,4),"focus:b1|down:b1|click:b1|none")
+
+  /// Tab order
+  f=gui.sim_key(gui.focus("",2,""),"Tab",0)
+  f=gui.get(f,2,"focus")
+  f=gui.get(gui.sim_key(f,"Tab",0),2,"focus")
+  f=gui.get(gui.sim_key(f,"ISO_Left_Tab",1),2,"focus")
+  bad=bad+same("tab",ask(h,d,f,6),"ok|close|ok|b1|ok|close")
+
+  /// editing
+  f=gui.sim_click("",100,150)
+  f=gui.sim_text(gui.sim_key(f,"a",2),"héllo wörld")
+  bad=bad+same("replace all",ask(h,d,gui.edit_get(f,"ed"),4),"ok|ok|ok|héllo wörld")
+  f=gui.sim_key("","Left",3)
+  f=gui.sim_key(f,"c",2)
+  f=gui.sim_key(f,"BackSpace",0)
+  bad=bad+same("word cut",ask(h,d,gui.edit_get(f,"ed"),4),"ok|ok|ok|héllo ")
+  f=gui.sim_key(gui.sim_key("","v",2),"v",2)
+  bad=bad+same("paste",ask(h,d,gui.edit_get(f,"ed"),3),"ok|ok|héllo wörldwörld")
+  f=gui.sim_key(gui.sim_key(gui.sim_key("","z",2),"z",2),"z",2)
+  bad=bad+same("undo",ask(h,d,gui.edit_get(f,"ed"),4),"ok|ok|ok|héllo wörld")
+  f=gui.sim_key("","y",2)
+  bad=bad+same("redo",ask(h,d,gui.edit_get(f,"ed"),2),"ok|héllo ")
+  f=gui.sim_key(gui.sim_key(gui.edit_set("","ed","ab\ncdef\ng"),"Up",0),"End",0)
+  f=gui.get(gui.sim_key(f,"Up",0),2,"caret.ed")
+  bad=bad+same("up keeps lines",ask(h,d,f,4),"ok|ok|ok|2")
+
+  /// scrolling stops at the end
+  f=gui.get(gui.sim_scroll("",400,150,5),2,"scroll.sc")
+  f=gui.get(gui.sim_scroll(f,400,150,100000),2,"scroll.sc")
+  bad=bad+same("scroll",ask(h,d,f,4),"ok|5|ok|1080")
+
+  /// groups, clips, shapes
+  f=gui.fill(gui.reset("",2),2,"#000000")
+  f=gui.rect(gui.group(f,2,10,0,128),2,0,0,40,40,"#ffffff")
+  f=gui.group_end(f,2)
+  f=gui.rect(gui.clip(f,2,130,70,20,20),2,120,60,80,80,"#ff00ff")
+  f=gui.unclip(f,2)
+  f=gui.circle(gui.round(f,2,200,10,40,40,10,"#00ff00"),2,300,30,18,"#0000ff")
+  f=gui.line(f,2,400,10,440,50,3,"#ffff00")
+  f=gui.grad(f,2,10,200,20,100,"#ffffff","#000000")
+  s=ask(h,d,gui.snapshot(gui.present(f,2),2,str_concat(d,"/a.png")),1)
+  bad=bad+same("group",at(h,20,20),"8355711")
+  bad=bad+same("group moved",at(h,5,20),"0")
+  bad=bad+same("clip",str_concat(at(h,140,80),at(h,180,120)),"167119350")
+  bad=bad+same("round",str_concat(at(h,220,30),at(h,200,10)),"652800")
+  bad=bad+same("circle and line",str_concat(at(h,300,30),at(h,420,30)),"25516776960")
+
+  /// limits are said, errors are answers
+  f=gui.present(gui.text(gui.reset("",2),2,0,0,12,"#fff",big()),2)
+  s=events(h,d,60)
+  s=ask(h,d,f,0)
+  bad=bad+same("cut text",events(h,d,1),"truncated:1")
+  bad=bad+same("bad json",ask(h,d,"{not json}\n",1),"ERR:bad json")
+  s=ask(h,d,gui.window_close("",1),0)
+  bad=bad+same("close",events(h,d,1),"quit")
+  s=ask(h,d,"{\"op\":\"clipboard_set\",\"text\":\"\"}\n",0)
+  r=c("system",[str_concat("rm -r ",d)])
+  ?bad==0{print("ok")}
+}
+f/big()>S{
+  s:="0123456789"
+  @str_len(s)<70000{s=str_concat(s,s)}
+  ^s
+}
