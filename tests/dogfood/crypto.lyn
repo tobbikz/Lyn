@@ -6,6 +6,7 @@
 // expect: 0
 // expect: 6e2e359a2568f98041ba0728dd0d6981
 // expect: a8061dc1305136c6c22b8baf0c0127a9
+// expect: 0388dace60b6a392f328c2b971b2fe78 ab6e47d42cec13bdf53a67b21257bddf
 // expect: ["","c=biws,r=rOprNGfwEbeRWgbNEkqO%hvYDpWUa2RaTCAfuxFIlj)hNlF$k0,p=dHzbZapWIk4jUhN+Ute9ytag9zjfMHgsqmmiz7AndVQ=","6rriTRBi23WpRR/wtup+mMhUZUn/dB5nLTJRsjl95G4="]
 // expect: the server did not answer our question
 // expect: the server asks for too few rounds
@@ -13,7 +14,7 @@ m/crypto
 i/hash
 i/big
 i/scram
-/// published examples: FIPS 180-4, RFC 7748 5.2, RFC 5903 8.1, RFC 8439 2.4.2 and 2.5.2, RFC 7677 3
+/// published examples: FIPS 180-4, RFC 7748 5.2, RFC 5903 8.1, RFC 8439 2.4.2 and 2.5.2, AES-GCM test case 2 of its authors, RFC 7677 3
 f/x(s:S)>I/io{^hash.from_hex(s)}
 f/main()>U/io{
   print(hash.text(384,"abc"))
@@ -31,6 +32,19 @@ f/main()>U/io{
   o:=ffi_mem(16)
   r=mem_poly(o,x("85d6be7857556d337f4452fe42d506a80103808afb0db2fd4abff6af4149f51b"),ffi_call(ffi_sym(0,"strdup"),["Cryptographic Forum Research Group"]),34)
   print(hash.hex(o,16))
+  /// AES-GCM: a key, an iv and 16 bytes of zeros
+  k0:=big.zero(16)
+  h:=big.zero(16)
+  no:=big.zero(16)
+  d:=big.zero(48)
+  r=mem_aes(k0,16,no,h,16)
+  r=ffi_put(no,15,1,2)
+  r=mem_aes(k0,16,no,d,16)
+  r=ffi_put(d,31,1,128)
+  r=mem_ghash(o,h,d,32)
+  r=ffi_put(no,15,1,1)
+  r=mem_aes(k0,16,no,o,16)
+  print(str_join([hash.hex(d,16),hash.hex(o,16)]," "))
   s:="r=rOprNGfwEbeRWgbNEkqO%hvYDpWUa2RaTCAfuxFIlj)hNlF$k0,s=W22ZaJ0SNY7soEsUEjb6gQ==,i=4096"
   n:="rOprNGfwEbeRWgbNEkqO"
   print(json_stringify(scram.answer(256,"pencil",str_concat("n=user,r=",n),n,s)))

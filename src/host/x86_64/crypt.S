@@ -13,6 +13,8 @@
  *   mem_chacha(key, counter, nonce, data, n) > I   ChaCha20 over data, in place
  *   mem_poly(out, key, data, n) > I           Poly1305, 16 bytes
  *   mem_rows(job) > I                          rows of a database as JSON
+ *   mem_match(job) > I                         a pattern in a text
+ *   mem_aes(key, size, block, data, n) > I    mem_ghash(out, h, data, n) > I     for AES-GCM
  *   mem_same(a, b, n) > I                     1 when equal
  *   mem_rev(to, from, n) > I                  the same bytes backwards
  *   mem_unb64(to, from, n) > I                base64 to bytes, how many; skips other signs
@@ -942,9 +944,11 @@ h_mem_chacha:
  * and for each value its length (4 bytes, below 0 is null) and its text. It stops at another letter, at a message that is
  * not whole, or when there is no room, and leaves in job where it stopped.
  * job, 8 bytes each: 0 where to write  8 end of that room  16 data  24 end of the data  32 columns  40 how many columns
- *   48 bytes in all their names  56 rows so far  64 the letter
+ *   48 bytes in all their names  56 rows so far  64 the letter  72 the shape of a message:
+ *   0 as above (PostgreSQL)  1 MySQL: length (3 bytes, low first), a number, and values with their length in 1, 3, 4 or 9
+ *   bytes; it stops at the end mark (254 in a short message) and at an error (255)  2 one of those without its first 4 bytes
  * columns, 24 bytes each: where its `"name":` is, how long, and how to write it: 0 text, 1 whole number,
- *   2 t or f, 3 any number (as text when JSON would round it: over 15 digits, 18 when it is whole) */
+ *   2 t or f, 3 any number (as text when JSON would round it: over 15 digits, 18 when it is whole), 4 bytes as 0x and hexadecimal */
 	.globl	h_mem_rows
 h_mem_rows:
 	pushq	%rbp
@@ -960,6 +964,9 @@ h_mem_rows:
 	movq	16(%rbp), %rsi
 	movq	24(%rbp), %rax
 	subq	%rsi, %rax
+	cmpq	$1, 72(%rbp)
+	je	.Lrs_my
+	ja	.Lrs_bare
 	cmpq	$5, %rax
 	jl	.Lrs_stop
 	movb	(%rsi), %cl
@@ -993,6 +1000,7 @@ h_mem_rows:
 	cmpq	%r10, %rax
 	jne	.Lrw_bad
 	addq	$2, %rsi
+.Lrs_open:
 	cmpq	$0, 56(%rbp)
 	je	1f
 	movb	$',', (%rdi)
@@ -1007,6 +1015,8 @@ h_mem_rows:
 	movq	8(%r9), %rcx
 	rep movsb
 	movq	%r11, %rsi
+	cmpq	$0, 72(%rbp)
+	jne	.Lrs_mylen
 	leaq	4(%rsi), %rax
 	cmpq	%r8, %rax
 	ja	.Lrw_bad
@@ -1015,6 +1025,7 @@ h_mem_rows:
 	bswapl	%ecx
 	testl	%ecx, %ecx
 	js	.Lrw_null
+.Lrs_value:
 	leaq	(%rsi,%rcx), %r11		/* r11 = end of this value */
 	cmpq	%r8, %r11
 	ja	.Lrw_bad
@@ -1024,6 +1035,8 @@ h_mem_rows:
 	je	.Lrw_whole
 	cmpq	$2, %rax
 	je	.Lrw_bool
+	cmpq	$4, %rax
+	je	.Lrw_hex
 /* a number: rdx looks ahead, ebx counts digits */
 	movq	%rsi, %rdx
 	xorl	%ebx, %ebx
@@ -1113,6 +1126,26 @@ h_mem_rows:
 	movb	$'e', 4(%rdi)
 	addq	$5, %rdi
 	jmp	.Lrw_comma
+.Lrw_hex:
+	movl	$0x783022, (%rdi)		/* "0x */
+	addq	$3, %rdi
+1:	cmpq	%r11, %rsi
+	je	4f
+	movzbl	(%rsi), %eax
+	incq	%rsi
+	movl	%eax, %edx
+	shrl	$4, %eax
+	andl	$15, %edx
+	leaq	rw_hexa(%rip), %rcx
+	movb	(%rcx,%rax), %al
+	movb	(%rcx,%rdx), %ah
+	movw	%ax, (%rdi)
+	addq	$2, %rdi
+	jmp	1b
+4:	movb	$'"', (%rdi)
+	incq	%rdi
+	jmp	.Lrw_comma
+rw_hexa:	.ascii	"0123456789abcdef"
 .Lrw_null:
 	movl	$0x6c6c756e, (%rdi)		/* null */
 	addq	$4, %rdi
@@ -1163,7 +1196,11 @@ h_mem_rows:
 	incq	%rdi
 	jmp	.Lrw_comma
 .Lrw_end:
-	cmpq	$0, 40(%rbp)
+	cmpq	$0, 72(%rbp)
+	je	2f
+	cmpq	%r8, %rsi			/* nothing may be left over */
+	jne	.Lrw_bad
+2:	cmpq	$0, 40(%rbp)
 	je	1f
 	decq	%rdi				/* over the last comma */
 1:	movb	$'}', (%rdi)
@@ -1182,6 +1219,74 @@ h_mem_rows:
 	popq	%r12
 	popq	%rbp
 	jmp	sp_int
+/* a message of MySQL: rsi at it, rax bytes there */
+.Lrs_my:
+	cmpq	$5, %rax
+	jl	.Lrs_stop
+	movl	(%rsi), %r8d
+	andl	$0xffffff, %r8d
+	cmpl	$0xffffff, %r8d			/* it goes on in the next one: not here */
+	je	.Lrs_stop
+	testl	%r8d, %r8d
+	je	.Lrw_bad
+	cmpb	$254, 4(%rsi)
+	jae	.Lrs_stop
+	leaq	4(%r8), %rdx
+	cmpq	%rax, %rdx
+	ja	.Lrs_stop
+	addq	$4, %rsi
+	jmp	1f
+.Lrs_bare:
+	testq	%rax, %rax
+	jle	.Lrs_stop
+	movq	%rax, %r8
+1:	leaq	(%rsi,%r8), %r13
+	movq	40(%rbp), %r10
+	leaq	(%r8,%r8,2), %rax
+	leaq	8(%rax,%rax), %rax
+	leaq	(%rax,%r10,8), %rax
+	addq	48(%rbp), %rax
+	movq	(%rbp), %rdi
+	addq	%rdi, %rax
+	cmpq	8(%rbp), %rax
+	ja	.Lrs_stop
+	movq	32(%rbp), %r9
+	movq	%r13, %r8
+	jmp	.Lrs_open
+.Lrs_mylen:
+	cmpq	%r8, %rsi
+	jae	.Lrw_bad
+	movzbl	(%rsi), %ecx
+	incq	%rsi
+	cmpl	$251, %ecx
+	jb	.Lrs_value
+	je	.Lrw_null
+	movl	%ecx, %eax
+	movl	$2, %edx
+	cmpl	$252, %eax
+	je	1f
+	incl	%edx
+	cmpl	$253, %eax
+	je	1f
+	movl	$8, %edx
+	cmpl	$254, %eax
+	jne	.Lrw_bad
+1:	leaq	(%rsi,%rdx), %rax
+	cmpq	%r8, %rax
+	ja	.Lrw_bad
+	xorl	%ecx, %ecx
+2:	decq	%rdx
+	js	3f
+	shlq	$8, %rcx
+	movzbl	(%rsi,%rdx), %ebx
+	orq	%rbx, %rcx
+	jmp	2b
+3:	movq	%rax, %rsi
+	movq	%r8, %rax			/* before adding: a length can be anything */
+	subq	%rsi, %rax
+	cmpq	%rax, %rcx
+	ja	.Lrw_bad
+	jmp	.Lrs_value
 /* rdx over the digits that follow; eax 0 when there is none */
 .Lrw_digits:
 	xorl	%eax, %eax
@@ -1196,6 +1301,442 @@ h_mem_rows:
 	movl	$1, %eax
 	jmp	1b
 2:	ret
+
+/* mem_match(job) > I: looks for a pattern in a text; 1 when it is there. All the ways are followed at once, a step for each
+ * byte: no pattern can make it wait for ever. The first match, and of those the longest.
+ * job, 8 bytes each: 0 program  8 how many steps  16 text  24 its end  32 where to begin  40 work (72 bytes for each step + 64)
+ *   48 where it starts  56 where it ends
+ * a step, 24 bytes: what, x, y.  0 found  1 the byte x  2 a byte of the set at x (32 bytes, a bit each)  3 go to x  4 go to x and
+ * to y  5 beginning of the text  6 end  7 between a word and what is not  8 the other places. x and y in 3 and 4: step numbers */
+	.globl	h_mem_match
+h_mem_match:				/* 0 here list  8 there list  16 marks  24 stack  32 found start  40 turn  48 arguments */
+	pushq	%rbp
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	pushq	%r15
+	subq	$64, %rsp
+	leaq	c_iiiii+4(%rip), %rdi
+	leaq	48(%rsp), %rsi
+	call	rs_args
+	movq	48(%rsp), %rbp
+	movq	8(%rbp), %rcx
+	movq	40(%rbp), %rax
+	movq	%rax, (%rsp)
+	shlq	$4, %rcx
+	addq	%rcx, %rax
+	movq	%rax, 8(%rsp)
+	addq	%rcx, %rax
+	movq	%rax, 24(%rsp)
+	leaq	32(%rax,%rcx,2), %rax		/* the stack has two for each step */
+	movq	%rax, 16(%rsp)
+	movq	8(%rbp), %rcx
+	movq	%rax, %rdi
+	xorl	%eax, %eax
+	rep stosq
+	movq	$-1, 32(%rsp)
+	movq	$1, 40(%rsp)
+	xorl	%r13d, %r13d			/* r13 = how many here */
+	movq	32(%rbp), %r12			/* r12 = where we are */
+.Lmt_here:
+	cmpq	$-1, 32(%rsp)
+	jne	1f
+	cmpq	24(%rbp), %r12			/* not in the middle of a letter */
+	jae	0f
+	movb	(%r12), %al
+	andb	$0xc0, %al
+	cmpb	$0x80, %al
+	je	2f
+0:	movq	(%rsp), %rdi			/* nothing found yet: a match may start here too */
+	movq	%r13, %rsi
+	xorl	%edx, %edx
+	movq	%r12, %rcx
+	call	.Lmt_add
+	movq	%rsi, %r13
+	jmp	2f
+1:	testq	%r13, %r13
+	je	.Lmt_end
+2:	cmpq	24(%rbp), %r12
+	jae	.Lmt_end
+	incq	40(%rsp)
+	xorl	%r14d, %r14d			/* r14 = how many there */
+	xorl	%r15d, %r15d
+	movzbl	(%r12), %ebx
+	incq	%r12
+3:	cmpq	%r13, %r15
+	jae	6f
+	movq	%r15, %rax
+	incq	%r15
+	shlq	$4, %rax
+	addq	(%rsp), %rax
+	movq	(%rax), %rdx
+	movq	8(%rax), %rcx
+	cmpq	$-1, 32(%rsp)
+	je	4f
+	cmpq	32(%rsp), %rcx			/* it starts after the one that is found */
+	ja	3b
+4:	leaq	(%rdx,%rdx,2), %rax
+	shlq	$3, %rax
+	addq	(%rbp), %rax
+	cmpq	$1, (%rax)
+	jne	5f
+	cmpq	%rbx, 8(%rax)
+	jne	3b
+	jmp	51f
+5:	movq	8(%rax), %rax
+	btq	%rbx, (%rax)
+	jnc	3b
+51:	incq	%rdx
+	movq	8(%rsp), %rdi
+	movq	%r14, %rsi
+	call	.Lmt_add
+	movq	%rsi, %r14
+	jmp	3b
+6:	movq	(%rsp), %rax
+	movq	8(%rsp), %rcx
+	movq	%rcx, (%rsp)
+	movq	%rax, 8(%rsp)
+	movq	%r14, %r13
+	jmp	.Lmt_here
+.Lmt_end:
+	xorl	%edi, %edi
+	movq	32(%rsp), %rax
+	cmpq	$-1, %rax
+	je	1f
+	movq	%rax, 48(%rbp)
+	movl	$1, %edi
+1:	addq	$64, %rsp
+	popq	%r15
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbp
+	jmp	sp_int
+/* list rdi with rsi in it: step rdx of a match that starts at rcx, and all it goes to without reading. rsp is 8 lower here */
+.Lmt_add:
+	movq	32(%rsp), %r8			/* r8 = top of the stack */
+	movq	%rdx, (%r8)
+	addq	$8, %r8
+1:	cmpq	32(%rsp), %r8
+	je	9f
+	subq	$8, %r8
+	movq	(%r8), %rdx
+	movq	24(%rsp), %r9
+	movq	48(%rsp), %rax
+	cmpq	%rax, (%r9,%rdx,8)		/* somebody that started before is there */
+	je	1b
+	movq	%rax, (%r9,%rdx,8)
+	leaq	(%rdx,%rdx,2), %r9
+	shlq	$3, %r9
+	addq	(%rbp), %r9
+	movq	(%r9), %rax
+	cmpq	$2, %rax
+	ja	3f
+	testq	%rax, %rax
+	je	2f
+	movq	%rsi, %rax
+	shlq	$4, %rax
+	addq	%rdi, %rax
+	movq	%rdx, (%rax)
+	movq	%rcx, 8(%rax)
+	incq	%rsi
+	jmp	1b
+2:	movq	40(%rsp), %rax			/* found: from the first start, the last end */
+	cmpq	$-1, %rax
+	je	21f
+	cmpq	%rax, %rcx
+	ja	1b
+21:	movq	%rcx, 40(%rsp)
+	movq	%r12, 56(%rbp)
+	jmp	1b
+3:	cmpq	$4, %rax
+	ja	5f
+	jb	4f
+	movq	16(%r9), %rdx
+	movq	%rdx, (%r8)
+	addq	$8, %r8
+4:	movq	8(%r9), %rdx
+	movq	%rdx, (%r8)
+	addq	$8, %r8
+	jmp	1b
+5:	cmpq	$6, %rax
+	ja	7f
+	je	6f
+	cmpq	16(%rbp), %r12
+	jne	1b
+	jmp	8f
+6:	cmpq	24(%rbp), %r12
+	jne	1b
+	jmp	8f
+7:	movq	%rax, %r11			/* a letter before, a letter after */
+	xorl	%r10d, %r10d
+	cmpq	16(%rbp), %r12
+	je	71f
+	movzbl	-1(%r12), %eax
+	call	.Lmt_word
+	movl	%eax, %r10d
+71:	xorl	%eax, %eax
+	cmpq	24(%rbp), %r12
+	je	72f
+	movzbl	(%r12), %eax
+	call	.Lmt_word
+72:	xorl	%r10d, %eax
+	cmpq	$7, %r11
+	je	73f
+	xorl	$1, %eax
+73:	testl	%eax, %eax
+	je	1b
+8:	incq	%rdx				/* it holds: on to the next step */
+	movq	%rdx, (%r8)
+	addq	$8, %r8
+	jmp	1b
+9:	ret
+.Lmt_word:				/* eax a byte: 1 when it is in a word (letters, digits, _ and anything above ASCII) */
+	cmpl	$128, %eax
+	jae	2f
+	cmpl	$'_', %eax
+	je	2f
+	leal	-'0'(%rax), %r9d
+	cmpl	$9, %r9d
+	jbe	2f
+	orl	$32, %eax
+	subl	$'a', %eax
+	cmpl	$25, %eax
+	jbe	2f
+	xorl	%eax, %eax
+	ret
+2:	movl	$1, %eax
+	ret
+
+/* mem_aes(key, size, block, data, n) > I: AES in counter mode over data; size 16 or 32. block is the first counter block, its
+ * last 4 bytes count up. mem_ghash(out, h, data, n) > I: the sum of GCM, n a multiple of 16. Both give -1 when this
+ * processor has no instructions for it: there is no slow way here, a table would tell the key by its times */
+	.type	has_aes, @function
+has_aes:
+	pushq	%rbx
+	movl	$1, %eax
+	xorl	%ecx, %ecx
+	cpuid
+	movl	%ecx, %eax
+	andl	$0x02000202, %eax		/* AES, SSSE3, PCLMULQDQ */
+	cmpl	$0x02000202, %eax
+	sete	%al
+	popq	%rbx
+	ret
+	.size	has_aes, .-has_aes
+	.macro	KEY1 rcon, off
+	aeskeygenassist $\rcon, %xmm1, %xmm2
+	pshufd	$0xff, %xmm2, %xmm2
+	movdqa	%xmm1, %xmm3
+	pslldq	$4, %xmm3
+	pxor	%xmm3, %xmm1
+	pslldq	$4, %xmm3
+	pxor	%xmm3, %xmm1
+	pslldq	$4, %xmm3
+	pxor	%xmm3, %xmm1
+	pxor	%xmm2, %xmm1
+	movups	%xmm1, \off(%rsp)
+	.endm
+	.macro	KEY2 rcon, a, b, shuf, off
+	aeskeygenassist $\rcon, \b, %xmm2
+	pshufd	$\shuf, %xmm2, %xmm2
+	movdqa	\a, %xmm3
+	pslldq	$4, %xmm3
+	pxor	%xmm3, \a
+	pslldq	$4, %xmm3
+	pxor	%xmm3, \a
+	pslldq	$4, %xmm3
+	pxor	%xmm3, \a
+	pxor	%xmm2, \a
+	movups	\a, \off(%rsp)
+	.endm
+/* 0 round keys (15)  240 arguments */
+	.globl	h_mem_aes
+h_mem_aes:
+	subq	$296, %rsp
+	leaq	c_iiiii(%rip), %rdi
+	leaq	240(%rsp), %rsi
+	call	rs_args
+	call	has_aes
+	testb	%al, %al
+	je	.Lae_none
+	movq	240(%rsp), %rax
+	movdqu	(%rax), %xmm1
+	movups	%xmm1, (%rsp)
+	movl	$10, %r8d			/* rounds */
+	cmpq	$32, 248(%rsp)
+	je	1f
+	KEY1	0x01, 16
+	KEY1	0x02, 32
+	KEY1	0x04, 48
+	KEY1	0x08, 64
+	KEY1	0x10, 80
+	KEY1	0x20, 96
+	KEY1	0x40, 112
+	KEY1	0x80, 128
+	KEY1	0x1b, 144
+	KEY1	0x36, 160
+	jmp	2f
+1:	movl	$14, %r8d
+	movdqu	16(%rax), %xmm4
+	movups	%xmm4, 16(%rsp)
+	KEY2	0x01, %xmm1, %xmm4, 0xff, 32
+	KEY2	0x00, %xmm4, %xmm1, 0xaa, 48
+	KEY2	0x02, %xmm1, %xmm4, 0xff, 64
+	KEY2	0x00, %xmm4, %xmm1, 0xaa, 80
+	KEY2	0x04, %xmm1, %xmm4, 0xff, 96
+	KEY2	0x00, %xmm4, %xmm1, 0xaa, 112
+	KEY2	0x08, %xmm1, %xmm4, 0xff, 128
+	KEY2	0x00, %xmm4, %xmm1, 0xaa, 144
+	KEY2	0x10, %xmm1, %xmm4, 0xff, 160
+	KEY2	0x00, %xmm4, %xmm1, 0xaa, 176
+	KEY2	0x20, %xmm1, %xmm4, 0xff, 192
+	KEY2	0x00, %xmm4, %xmm1, 0xaa, 208
+	KEY2	0x40, %xmm1, %xmm4, 0xff, 224
+2:	movq	256(%rsp), %rax
+	movdqu	(%rax), %xmm5			/* the counter block, whole */
+	movl	12(%rax), %r9d
+	bswapl	%r9d
+	movq	264(%rsp), %rdi
+	movq	272(%rsp), %rsi
+3:	testq	%rsi, %rsi
+	jle	8f
+	movl	%r9d, %eax
+	bswapl	%eax
+	movd	%eax, %xmm6
+	movdqa	%xmm5, %xmm0
+	pslldq	$4, %xmm0			/* the last 4 bytes out, the number in */
+	psrldq	$4, %xmm0
+	pslldq	$12, %xmm6
+	por	%xmm6, %xmm0
+	incl	%r9d
+	movups	(%rsp), %xmm7
+	pxor	%xmm7, %xmm0
+	movl	$1, %ecx
+	leaq	16(%rsp), %rdx
+4:	movups	(%rdx), %xmm7
+	aesenc	%xmm7, %xmm0
+	addq	$16, %rdx
+	incl	%ecx
+	cmpl	%r8d, %ecx
+	jb	4b
+	movups	(%rdx), %xmm7
+	aesenclast %xmm7, %xmm0
+	cmpq	$16, %rsi
+	jb	5f
+	movdqu	(%rdi), %xmm7
+	pxor	%xmm7, %xmm0
+	movdqu	%xmm0, (%rdi)
+	addq	$16, %rdi
+	subq	$16, %rsi
+	jmp	3b
+5:	movups	%xmm0, 240(%rsp)
+	xorl	%ecx, %ecx
+6:	movb	240(%rsp,%rcx), %al
+	xorb	%al, (%rdi,%rcx)
+	incq	%rcx
+	cmpq	%rsi, %rcx
+	jb	6b
+8:	pxor	%xmm0, %xmm0			/* leave no key on the stack */
+	xorl	%ecx, %ecx
+9:	movups	%xmm0, (%rsp,%rcx)
+	addl	$16, %ecx
+	cmpl	$256, %ecx
+	jb	9b
+	pxor	%xmm1, %xmm1
+	pxor	%xmm4, %xmm4
+	xorl	%edi, %edi
+	addq	$296, %rsp
+	jmp	sp_int
+.Lae_none:
+	movq	$-1, %rdi
+	addq	$296, %rsp
+	jmp	sp_int
+
+	.globl	h_mem_ghash
+h_mem_ghash:
+	subq	$40, %rsp
+	leaq	c_iiii(%rip), %rdi
+	movq	%rsp, %rsi
+	call	rs_args
+	call	has_aes
+	testb	%al, %al
+	je	9f
+	movdqu	gh_turn(%rip), %xmm10
+	movq	8(%rsp), %rax
+	movdqu	(%rax), %xmm1
+	pshufb	%xmm10, %xmm1			/* xmm1 = h */
+	pxor	%xmm0, %xmm0			/* xmm0 = the sum */
+	movq	16(%rsp), %rsi
+	movq	24(%rsp), %rcx
+1:	subq	$16, %rcx
+	js	2f
+	movdqu	(%rsi), %xmm2
+	addq	$16, %rsi
+	pshufb	%xmm10, %xmm2
+	pxor	%xmm2, %xmm0
+	movdqa	%xmm0, %xmm3			/* sum * h, 256 bits in xmm6:xmm3 */
+	movdqa	%xmm0, %xmm4
+	movdqa	%xmm0, %xmm5
+	movdqa	%xmm0, %xmm6
+	pclmulqdq $0x00, %xmm1, %xmm3
+	pclmulqdq $0x10, %xmm1, %xmm4
+	pclmulqdq $0x01, %xmm1, %xmm5
+	pclmulqdq $0x11, %xmm1, %xmm6
+	pxor	%xmm5, %xmm4
+	movdqa	%xmm4, %xmm5
+	pslldq	$8, %xmm5
+	psrldq	$8, %xmm4
+	pxor	%xmm5, %xmm3
+	pxor	%xmm4, %xmm6
+	movdqa	%xmm3, %xmm7			/* one bit to the left: the bits are the other way round */
+	movdqa	%xmm6, %xmm8
+	psrld	$31, %xmm7
+	psrld	$31, %xmm8
+	pslld	$1, %xmm3
+	pslld	$1, %xmm6
+	movdqa	%xmm7, %xmm9
+	psrldq	$12, %xmm9
+	pslldq	$4, %xmm8
+	pslldq	$4, %xmm7
+	por	%xmm7, %xmm3
+	por	%xmm8, %xmm6
+	por	%xmm9, %xmm6
+	movdqa	%xmm3, %xmm7			/* and back to 128 bits */
+	movdqa	%xmm3, %xmm8
+	movdqa	%xmm3, %xmm9
+	pslld	$31, %xmm7
+	pslld	$30, %xmm8
+	pslld	$25, %xmm9
+	pxor	%xmm8, %xmm7
+	pxor	%xmm9, %xmm7
+	movdqa	%xmm7, %xmm8
+	psrldq	$4, %xmm8
+	pslldq	$12, %xmm7
+	pxor	%xmm7, %xmm3
+	movdqa	%xmm3, %xmm2
+	movdqa	%xmm3, %xmm4
+	movdqa	%xmm3, %xmm5
+	psrld	$1, %xmm2
+	psrld	$2, %xmm4
+	psrld	$7, %xmm5
+	pxor	%xmm4, %xmm2
+	pxor	%xmm5, %xmm2
+	pxor	%xmm8, %xmm2
+	pxor	%xmm2, %xmm3
+	pxor	%xmm3, %xmm6
+	movdqa	%xmm6, %xmm0
+	jmp	1b
+2:	pshufb	%xmm10, %xmm0
+	movq	(%rsp), %rax
+	movdqu	%xmm0, (%rax)
+	xorl	%edi, %edi
+	addq	$40, %rsp
+	jmp	sp_int
+9:	movq	$-1, %rdi
+	addq	$40, %rsp
+	jmp	sp_int
+gh_turn:	.byte	15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0
 
 /* h = (h + block) * r mod 2^130-5 on two words and a bit. r8 r9 r10 = h, r11 r14 = r, 48 = r1*5/4 */
 	.globl	h_mem_poly
@@ -1469,6 +2010,11 @@ n_mem_poly: .string "mem_poly"
 c_iiii:	.string	"iiii"
 	.globl	n_mem_rows
 n_mem_rows: .string "mem_rows"
+	.globl	n_mem_aes, n_mem_ghash
+n_mem_aes: .string "mem_aes"
+n_mem_ghash: .string "mem_ghash"
+	.globl	n_mem_match
+n_mem_match: .string "mem_match"
 	.globl	n_mem_sha
 n_mem_sha: .string "mem_sha"
 	.balign	4

@@ -969,6 +969,9 @@ tx_tab:
 	TX	big_swap, 1, 40
 	TX	big_less, 1, 40
 	TX	mem_same, 1, 40
+	TX	mem_match, 1, 40
+	TX	mem_aes, 1, 40
+	TX	mem_ghash, 1, 40
 	TX	mem_rows, 1, 40
 	TX	mem_rev, 1, 40
 	TX	mem_unb64, 1, 40

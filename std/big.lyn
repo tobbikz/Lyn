@@ -536,64 +536,69 @@ f/point(h:I,cu:L[S],key:I)>I/io{
   ^0
 }
 
-/// ---- a shared secret on P-256 (SP 800-56A) -------------------------------------------------------------
+/// ---- a shared secret on P-256 or P-384 (SP 800-56A) -------------------------------------------------------------
 
-/// a new pair: [secret (32 bytes), public (65 bytes)]; given: a secret that is already there, or 0
-.f/p256(given:I)>L[I]/io{
-  cu:=curve(32)
-  h:=ring(constant(get(cu,0),4),4)
-  o:=constant(get(cu,1),4)
-  k:=ffi_mem(32)
+.f/p256(given:I)>L[I]/io{^ec_pair(32,given)}
+.f/p256_with(secret:I,theirs:I)>I/io{^ec_with(32,secret,theirs)}
+/// size 32 is P-256, 48 P-384. A new pair: [secret (size bytes), public (1 and twice size)]; given: a secret that is already there, or 0
+.f/ec_pair(size:I,given:I)>L[I]/io{
+  n:=size/8
+  cu:=curve(size)
+  h:=ring(constant(get(cu,0),n),n)
+  o:=constant(get(cu,1),n)
+  k:=ffi_mem(size)
   r:=0
-  ?given!=0{r=mem_rev(k,given,32)}:{
+  ?given!=0{r=mem_rev(k,given,size)}:{
     fine:=false
     @fine==false{
-      ?c("getrandom",[k,32,0])!=32{^[0,0]}
-      fine=big_less(k,o,4)==1
-      ?is_zero(k,4)==true{fine=false}
+      ?c("getrandom",[k,size,0])!=size{^[0,0]}
+      fine=big_less(k,o,n)==1
+      ?is_zero(k,n)==true{fine=false}
     }
   }
   p:=multiply(h,cu,k,0,0)
-  b:=ffi_mem(65)
+  b:=ffi_mem(2*size+1)
   r=ffi_put(b,0,1,4)
-  i:=inverse(h,p+64)
-  x:=ffi_mem(32)
+  i:=inverse(h,p+2*size)
+  x:=ffi_mem(size)
   r=mul(h,x,p,i)
   r=out(h,x)
-  r=mem_rev(b+1,x,32)
-  r=mul(h,x,p+32,i)
+  r=mem_rev(b+1,x,size)
+  r=mul(h,x,p+size,i)
   r=out(h,x)
-  r=mem_rev(b+33,x,32)
-  s:=ffi_mem(32)
-  r=mem_rev(s,k,32)
-  r=burn(k,32)
-  r=burn(p,96)
-  r=burn(i,32)
+  r=mem_rev(b+1+size,x,size)
+  s:=ffi_mem(size)
+  r=mem_rev(s,k,size)
+  r=burn(k,size)
+  r=burn(p,3*size)
+  r=burn(i,size)
   r=ffi_free(x)
   r=ffi_free(o)
   r=drop(h)
   ^[s,b]
 }
-.f/p256_with(secret:I,theirs:I)>I/io{
-  cu:=curve(32)
-  h:=ring(constant(get(cu,0),4),4)
+/// the secret that both have, size bytes; 0 when theirs is not good
+.f/ec_with(size:I,secret:I,theirs:I)>I/io{
+  n:=size/8
+  cu:=curve(size)
+  h:=ring(constant(get(cu,0),n),n)
   q:=point(h,cu,theirs)
   ?q==0{
     r:=drop(h)
     ^0
   }
-  k:=ffi_mem(32)
-  r:=mem_rev(k,secret,32)
+  k:=ffi_mem(size)
+  r:=mem_rev(k,secret,size)
   p:=multiply(h,cu,k,0,q)
   b:=0
-  ?is_zero(p+64,4)==false{
+  ?is_zero(p+2*size,n)==false{
     x:=x_of(h,p)
-    b=ffi_mem(32)
-    r=mem_rev(b,x,32)
-    r=burn(x,32)
+    b=ffi_mem(size)
+    r=mem_rev(b,x,size)
+    r=burn(x,size)
   }
-  r=burn(k,32)
-  r=burn(p,96)
+  r=burn(k,size)
+  r=burn(p,3*size)
   r=ffi_free(q)
   r=drop(h)
   ^b

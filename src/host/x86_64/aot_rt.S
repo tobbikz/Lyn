@@ -77,14 +77,13 @@ lyn_aot_str_float:
 	.globl	lyn_aot_write_file
 	.type	lyn_aot_write_file, @function
 lyn_aot_write_file:
-	/* rdi=path, rsi=content → rax=0 ok / 1 err */
+	/* rdi=path, rsi=content > rax="". When it cannot be written whole the program ends, as in eval */
 	pushq	%rbx
 	pushq	%r12
-	subq	$8, %rsp			/* the C library wants 16 bytes, always */
-	movq	%rdi, %rbx
+	pushq	%r13
+	movq	%rdi, %r13
 	movq	%rsi, %r12
 	leaq	.Lwf_mode(%rip), %rsi
-	movq	%rbx, %rdi
 	call	fopen@PLT
 	testq	%rax, %rax
 	jz	.Lwf_err
@@ -92,19 +91,28 @@ lyn_aot_write_file:
 	movq	%r12, %rdi
 	movq	%rax, %rsi
 	call	fputs@PLT
+	movl	%eax, %r12d
 	movq	%rbx, %rdi
 	call	fclose@PLT
-	xorl	%eax, %eax
-	addq	$8, %rsp
+	orl	%r12d, %eax
+	js	.Lwf_err
+	leaq	.Lwf_none(%rip), %rax
+	popq	%r13
 	popq	%r12
 	popq	%rbx
 	ret
 .Lwf_err:
-	movl	$1, %eax
-	addq	$8, %rsp
-	popq	%r12
-	popq	%rbx
-	ret
+	xorl	%edi, %edi
+	call	fflush@PLT
+	movl	$2, %edi
+	leaq	.Lwf_msg(%rip), %rsi
+	movq	%r13, %rdx
+	xorl	%eax, %eax
+	call	dprintf@PLT
+	movl	$1, %edi
+	call	exit@PLT
+.Lwf_msg:	.string	"lyn: E_FS: write %s\n"
+.Lwf_none:	.string	""
 	.size	lyn_aot_write_file, .-lyn_aot_write_file
 
 	.globl	lyn_aot_read_file

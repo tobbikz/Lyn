@@ -4,7 +4,7 @@
 scripts/build.sh                 # Linux x86_64, needs only cc + binutils
 lyn qa                           # every test under $LYN_ROOT/tests, in parallel
 lyn qa -k 553 -t 5 -j 2 tests    # filter by path text, seconds per run, jobs
-lyn grep [-ivwnclqh] TEXT [PATH...]  
+lyn grep [-ivwnclqhrEFo] PATTERN [PATH...]  
 lyn debug app.lyn                # stop at the first statement
 lyn debug app.lyn 42 util_fn     # stop at line 42 and on entry to util_fn
 ```
@@ -78,10 +78,15 @@ address, `https://` too: `web.fetch("GET", url, [], "", 20000)` gives the status
 `web.save(url, path, 60000)` brings a file: it follows redirections and uses the proxy of the system.
 
 `std/hash.lyn` has SHA-256, 384 and 512, SHA-1, MD5, HMAC, PBKDF2 and base64; `std/scram.lyn` signs in
-with SCRAM. `std/tls.lyn` is a TLS 1.3 client (ChaCha20-Poly1305 with X25519 or P-256), over
+with SCRAM. `std/tls.lyn` is a TLS client, 1.3 and 1.2 (ChaCha20-Poly1305 or
+AES-128-GCM, with X25519, P-256 or P-384), over
 `std/big.lyn` (keys and signatures) and `std/x509.lyn` (certificates). The slow steps are ours, in
-`src/host/x86_64/crypt.S`. **It has had no outside review.** It does not do TLS 1.2, AES, resuming
-or revocation, and it is only the client side.
+`src/host/x86_64/crypt.S`. **It has had no outside review.** It does not do AES-256, resuming or
+revocation, and it is only the client side. A revoked certificate is accepted until it expires, as `curl` and `psql` do
+when nobody gives them a list.
+
+`std/pattern.lyn` looks for patterns: `p := pattern.make("er+or|fail(ed)?", "")`, `pattern.find(p, s, 0)` gives where,
+`pattern.has(p, s)`, `pattern.swap(p, s, "new")`. No pattern can make it wait for ever.
 
 `list_sort(xs, 0)` sorts by bytes and `list_sort(xs, 1)` by number; equal ones keep their order.
 `str_code(s, i)` is the letter at byte `i` times 8, plus how many bytes it takes: divide by 8.
