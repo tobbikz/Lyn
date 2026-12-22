@@ -35,7 +35,7 @@ i/net
   ^[how,s,port,path]
 }
 /// the number a line of hexadecimal starts with, -1 without one
-f/hex(s:S)>I{
+.f/hex(s:S)>I{
   n:=0
   t:=str_lower(s)
   @n<str_len(t){
@@ -45,7 +45,8 @@ f/hex(s:S)>I{
   ?n>8{^0-1}
   ^str_hex(t,0,n)
 }
-f/whole(s:S)>I{
+/// a number written with digits, -1 when it is something else
+.f/count(s:S)>I{
   n:=0
   ?s==""{^0-1}
   ?str_len(s)>12{^0-1}
@@ -98,7 +99,7 @@ f/answer(h:I,method:S)>L[S]/io{
         k:=str_find(s,":")
         name:=str_lower(str_trim(str_slice(s,0,k)))
         v:=str_trim(str_slice(s,k+1,str_len(s)))
-        ?name=="content-length"{size=whole(v)}
+        ?name=="content-length"{size=count(v)}
         ?name=="transfer-encoding"{chunks=str_contains(str_lower(v),"chunked")}
       }
     }

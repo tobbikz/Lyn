@@ -1158,6 +1158,77 @@ fopen_text:				/* fopen, but a folder is a miss: its size is not one */
 	popq	%rbx
 	ret
 	.size	fopen_text, .-fopen_text
+
+	.type	fread_all, @function
+fread_all:				/* FILE* > text in the arena: to the end, for /proc and pipes say no size */
+	pushq	%rbx
+	pushq	%rbp
+	pushq	%r12
+	pushq	%r13
+	subq	$8, %rsp
+	movq	%rdi, %rbx
+	xorl	%esi, %esi
+	movl	$2, %edx
+	call	fseek@PLT
+	movq	%rbx, %rdi
+	call	ftell@PLT
+	movq	%rax, %r12
+	testq	%rax, %rax
+	jg	1f
+	movl	$65536, %r12d
+1:	addq	$1, %r12			/* one more, to see the end without growing */
+	movq	%rbx, %rdi
+	xorl	%esi, %esi
+	xorl	%edx, %edx
+	call	fseek@PLT
+	movq	%rbx, %rdi
+	call	clearerr@PLT
+	movq	%r12, %rdi
+	call	malloc@PLT
+	movq	%rax, %rbp
+	xorl	%r13d, %r13d			/* r13 = bytes so far */
+2:	testq	%rbp, %rbp
+	je	4f
+	leaq	0(%rbp,%r13), %rdi
+	movl	$1, %esi
+	movq	%r12, %rdx
+	subq	%r13, %rdx
+	movq	%rbx, %rcx
+	call	fread@PLT
+	addq	%rax, %r13
+	testq	%rax, %rax
+	je	3f
+	cmpq	%r12, %r13
+	jb	2b
+	addq	%r12, %r12
+	movq	%rbp, %rdi
+	movq	%r12, %rsi
+	call	realloc@PLT
+	movq	%rax, %rbp
+	jmp	2b
+3:	leaq	1(%r13), %rdi
+	call	aalloc
+	movq	%rax, %r12
+	movq	%rax, %rdi
+	movq	%rbp, %rsi
+	movq	%r13, %rdx
+	call	memcpy@PLT
+	movb	$0, (%r12,%r13)
+	movq	%rbp, %rdi
+	call	free@PLT
+	movq	%r12, %rax
+	jmp	5f
+4:	leaq	.LC_nomem(%rip), %rdi
+	xorl	%eax, %eax
+	call	die
+5:	addq	$8, %rsp
+	popq	%r13
+	popq	%r12
+	popq	%rbp
+	popq	%rbx
+	ret
+.LC_nomem: .string "read_file: no memory for the file"
+	.size	fread_all, .-fread_all
 	.type	read_file, @function
 read_file:
 .LFB89:
@@ -13547,6 +13618,10 @@ parse_file_buf.isra.0:
 	subq	$88, %rsp
 	.cfi_def_cfa_offset 96
 	movq	%rdi, src(%rip)
+	cmpw	$0x2123, (%rdi)			/* "#!", the line that makes a file a program, */
+	jne	.Lno_hashbang
+	movw	$0x2f2f, (%rdi)			/* is a comment for us */
+.Lno_hashbang:
 	movq	%rbx, 40(%rsp)
 	.cfi_offset 3, -56
 	call	strlen@PLT
@@ -15727,26 +15802,9 @@ eval_call_core:
 	movq	%rax, %r12
 	testq	%rax, %rax
 	je	.L1645
-	xorl	%esi, %esi
-	movl	$2, %edx
 	movq	%rax, %rdi
-	call	fseek@PLT
-	movq	%r12, %rdi
-	call	ftell@PLT
-	xorl	%edx, %edx
-	xorl	%esi, %esi
-	movq	%r12, %rdi
-	movq	%rax, %r14
-	call	fseek@PLT
-	leaq	1(%r14), %rdi
-	call	aalloc
-	movq	%r12, %rcx
-	movq	%r14, %rdx
-	movl	$1, %esi
+	call	fread_all
 	movq	%rax, %rbp
-	movq	%rax, %rdi
-	call	fread@PLT
-	movb	$0, 0(%rbp,%r14)
 	movq	%r12, %rdi
 	call	fclose@PLT
 	jmp	.L1466

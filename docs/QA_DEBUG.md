@@ -75,6 +75,7 @@ shares this terminal, `start` keeps pipes open and `leave` lets it go on alone.
 `std/net.lyn` opens TCP connections with a time limit and reads lines or exact pieces from them;
 `std/http.lyn` asks one HTTP question on such a connection. `std/web.lyn` does both for an
 address, `https://` too: `web.fetch("GET", url, [], "", 20000)` gives the status and the body.
+`web.save(url, path, 60000)` brings a file: it follows redirections and uses the proxy of the system.
 
 `std/hash.lyn` has SHA-256, 384 and 512, SHA-1, MD5, HMAC, PBKDF2 and base64; `std/scram.lyn` signs in
 with SCRAM. `std/tls.lyn` is a TLS 1.3 client (ChaCha20-Poly1305 with X25519 or P-256), over
@@ -84,6 +85,23 @@ or revocation, and it is only the client side.
 
 `list_sort(xs, 0)` sorts by bytes and `list_sort(xs, 1)` by number; equal ones keep their order.
 `str_code(s, i)` is the letter at byte `i` times 8, plus how many bytes it takes: divide by 8.
+
+`read_file` reads to the end, also what says no size (`/proc`, pipes). A file that is not there ends the program,
+in eval and compiled. `sys.own_tmp("name")` is a folder for temporary files that only this user can open.
+
+`mem_rows(job)` turns the rows of a database that are in memory into JSON in one step: see `src/host/x86_64/crypt.S`.
+
+## A program in one file
+
+A first line that starts with `#!` is ignored, so a `.lyn` file can be run by its name:
+
+```lyn
+#!/usr/bin/env -S lyn --eval
+m/hello
+f/main()>U/io{print("hello")}
+```
+
+`chmod +x hello.lyn`, then `./hello.lyn`.
 
 ## Commands written in Lyn
 
