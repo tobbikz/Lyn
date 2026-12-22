@@ -26,7 +26,7 @@ f/draw(dir:S,pre:S,all:B)>I/io,fs{
   ^0
 }
 f/main()>U/io,fs{
-  a:=args()
+  a:=sys.known(args(),"a","")
   p:=sys.names(a,"")
   d:="."
   ?len(p)>0{d=get(p,0)}
