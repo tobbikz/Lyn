@@ -2,7 +2,7 @@ m/touch
 i/sys
 /// touch FILE...             make empty files, or set their date to now
 f/main()>U/io{
-  p:=sys.names(args(),"")
+  p:=sys.names(sys.known(args(),"",""),"")
   bad:=0
   i:=0
   @i<len(p){

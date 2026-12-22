@@ -1,10 +1,13 @@
 m/tail
 i/sys
-/// tail [-n N] [FILE...]     the last lines, 10 unless N
+/// tail [-n N] [-c N] [FILE...]   the last lines, 10 unless N; -n +N from line N on; -c bytes
 f/main()>U/io{
-  a:=args()
-  n:=sys.number(sys.value(a,"-n","10"))
-  p:=sys.names(a," -n ")
+  a:=sys.known(args(),""," -n -c ")
+  v:=sys.value(a,"-n","10")
+  on:=str_slice(v,0,1)=="+"
+  ?on==true{v=str_slice(v,1,str_len(v))}
+  n:=sys.number(v)
+  p:=sys.names(a," -n -c ")
   ?len(p)==0{p=["-"]}
   i:=0
   @i<len(p){
@@ -17,6 +20,16 @@ f/main()>U/io{
     ?z>0{?ffi_get(b,z-1,1)!=10{lines=lines+1}}
     from:=0
     ?lines>n{from=mem_nth(b,z,10,lines-n)}
+    ?on==true{
+      from=0
+      ?n>1{from=mem_nth(b,z,10,n-1)}
+      ?from<0{from=z}
+    }
+    q:=sys.number(sys.value(a,"-c","-1"))
+    ?q>=0{
+      from=z-q
+      ?from<0{from=0}
+    }
     r:=sys.write(1,b+from,z-from)
     i=i+1
   }

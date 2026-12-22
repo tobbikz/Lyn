@@ -2,7 +2,7 @@ m/tee
 i/sys
 /// tee [-a] FILE...          the standard input to the screen and to files; -a at their end
 f/main()>U/io{
-  a:=args()
+  a:=sys.known(args(),"a","")
   p:=sys.names(a,"")
   t:=sys.all("-")
   mode:=0

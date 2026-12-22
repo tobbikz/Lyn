@@ -363,3 +363,4 @@ do_usage:
 	call	sys_write
 	movl	$2, %edi
 	call	sys_exit
+	.section	.note.GNU-stack,"",@progbits

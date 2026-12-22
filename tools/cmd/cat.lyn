@@ -11,7 +11,7 @@ f/numbered(paths:L[S])>I/io{
   ^0
 }
 f/main()>U/io{
-  a:=args()
+  a:=sys.known(args(),"n","")
   paths:=sys.names(a,"")
   ?len(paths)==0{paths=["-"]}
   ?str_contains(sys.flags(a),"n")==true{exit(numbered(paths))}

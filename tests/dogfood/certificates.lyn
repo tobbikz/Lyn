@@ -1,0 +1,39 @@
+// expect: ok
+// expect: ok
+// expect: ok
+// expect: refused
+// expect: refused
+// expect: refused
+// expect: refused
+// expect: refused
+// expect: refused
+m/certificates
+i/x509
+/// a test authority (P-384) and the certificate it signed for db.test, *.wild.test and 10.0.0.7, 2024 to 2034
+f/ca()>S{^"-----BEGIN CERTIFICATE-----\nMIIBcjCB+aADAgECAgEHMAoGCCqGSM49BAMDMBIxEDAOBgNVBAMMB3Rlc3QgY2Ew\nHhcNMjQwMTAxMDAwMDAwWhcNMzQwMTAxMDAwMDAwWjASMRAwDgYDVQQDDAd0ZXN0\nIGNhMHYwEAYHKoZIzj0CAQYFK4EEACIDYgAE/Yuv/AHpSoBU7kHRxC8c0VVyl6qS\nN3T28Bc2BuJyoXTcoSihAWdNstJYMattVJS/Q2r78S8YyGL2C+cLmWs+YKjCILg5\n9JVuhaAU3P2LqjaS21FPIoEx40hBxmRmkNYkoyMwITAPBgNVHRMBAf8EBTADAQH/\nMA4GA1UdDwEB/wQEAwICBDAKBggqhkjOPQQDAwNoADBlAjEAhTvYoVTfqLtTU/KN\nW0ntiPVjuwds8JapNXnhv2z+X4RvMo/eLGxeJYxho7yFXQhnAjAp8wnVB6/CvRaQ\n3xs97P3DzkGUlGNVf3++fHfBmKNFcpS35ppNj1ytDeXKZ49N0O8=\n-----END CERTIFICATE-----\n"}
+f/leaf()>S{^"-----BEGIN CERTIFICATE-----\nMIIBajCB8KADAgECAgEHMAoGCCqGSM49BAMDMBIxEDAOBgNVBAMMB3Rlc3QgY2Ew\nHhcNMjQwMTAxMDAwMDAwWhcNMzQwMTAxMDAwMDAwWjASMRAwDgYDVQQDDAdkYi50\nZXN0MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE6JdyDok6vEjrpTacjGJb16sT\n4oeSwJTtcIyO/53hCOoscZeamedLM5S2BAdeM+pb0zPLmXTGQOPGQ9ZwA6R3PKM3\nMDUwDAYDVR0TAQH/BAIwADAlBgNVHREEHjAcggdkYi50ZXN0ggsqLndpbGQudGVz\ndIcECgAABzAKBggqhkjOPQQDAwNpADBmAjEAnsuV0zim0xrS3qKTSQ77qLBJTDbK\nMofMXG/04cme9qUNocyditC19yWOnhj/aUWIAjEAiACp0MIcUXaRblAaRq4DKL9X\nDuGMJ6/QEhzulBLeUiUWibjykRlHlAQH6WCcK/EK\n-----END CERTIFICATE-----\n"}
+f/say(s:S)>U/io{
+  ?s==""{print("ok")}:{print("refused")}
+}
+f/main()>U/io,fs{
+  a:="/tmp/lyn_test_ca.pem"
+  b:="/tmp/lyn_test_leaf.pem"
+  r:=write_file(a,ca())
+  r=write_file(b,leaf())
+  p:=x509.pem(b)
+  one:=[x509.read(get(p,0),get(p,1))]
+  now:=1800000000
+  say(x509.trust(one,"db.test",a,now))
+  say(x509.trust(one,"x.wild.test",a,now))
+  say(x509.trust(one,"10.0.0.7",a,now))
+  say(x509.trust(one,"other.test",a,now))
+  say(x509.trust(one,"a.b.wild.test",a,now))
+  say(x509.trust(one,"db.test","",now))
+  say(x509.trust(one,"db.test",a,1600000000))
+  say(x509.trust(one,"db.test",a,2100000000))
+  /// one bit of the certificate changed
+  t:=get(p,0)+100
+  r2:=ffi_put(t,0,1,mem_be(t,0,1)/2)
+  two:=x509.read(get(p,0),get(p,1))
+  ?len(two)==0{say("no")}:{say(x509.trust([two],"db.test",a,now))}
+}

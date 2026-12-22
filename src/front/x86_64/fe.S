@@ -14429,10 +14429,10 @@ merge_patch_pipeline:
 	.section	.rodata.str1.8
 	.align 8
 .LC156:
-	.string	"cc -O2 -pthread -o '%s' '%s' '%s/src/kernel/x86_64/i64_add.S' '%s/src/kernel/x86_64/i64_sub.S' '%s/src/kernel/x86_64/i64_mul.S' '%s/src/host/x86_64/aot_rt.S'"
+	.string	"cc -O2 -pthread -Wa,--noexecstack -o '%s' '%s' '%s/src/kernel/x86_64/i64_add.S' '%s/src/kernel/x86_64/i64_sub.S' '%s/src/kernel/x86_64/i64_mul.S' '%s/src/host/x86_64/aot_rt.S'"
 	.section	.rodata.str1.1
 .LC157:
-	.string	"cc -O2 -pthread -o '%s' '%s' '%s/src/host/x86_64/aot_rt.S'"
+	.string	"cc -O2 -pthread -Wa,--noexecstack -o '%s' '%s' '%s/src/host/x86_64/aot_rt.S'"
 .LC158:
 	.string	"aot link failed"
 .LC159:

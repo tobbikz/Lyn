@@ -1,0 +1,39 @@
+// expect: cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7
+// expect: ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f
+// expect: c3da55379de9c6908e94ea4df28d084f32eccf03491c71f754b4075577a28552
+// expect: 04dad0b65394221cf9b051e1feca5787d098dfe637fc90b9ef945d0c37725811805271a0461cdb8252d61f1c456fa3e59ab1f45b33accf5f58389e0577b8990bb3
+// expect: d6840f6b42f6edafd13116e0e12565202fef8e9ece7dce03812464d04b9442de
+// expect: 0
+// expect: 6e2e359a2568f98041ba0728dd0d6981
+// expect: a8061dc1305136c6c22b8baf0c0127a9
+// expect: ["","c=biws,r=rOprNGfwEbeRWgbNEkqO%hvYDpWUa2RaTCAfuxFIlj)hNlF$k0,p=dHzbZapWIk4jUhN+Ute9ytag9zjfMHgsqmmiz7AndVQ=","6rriTRBi23WpRR/wtup+mMhUZUn/dB5nLTJRsjl95G4="]
+// expect: the server did not answer our question
+// expect: the server asks for too few rounds
+m/crypto
+i/hash
+i/big
+i/scram
+/// published examples: FIPS 180-4, RFC 7748 5.2, RFC 5903 8.1, RFC 8439 2.4.2 and 2.5.2, RFC 7677 3
+f/x(s:S)>I/io{^hash.from_hex(s)}
+f/main()>U/io{
+  print(hash.text(384,"abc"))
+  print(hash.text(512,"abc"))
+  print(hash.hex(big.x25519(x("a546e36bf0527c9d3b16154b82465edd62144c0ac1fc5a18506a2244ba449ac4"),x("e6db6867583030db3594c1a424b15f7c726624ec26b3353b10a903a6d0ab1c4c")),32))
+  k:=big.p256(x("c88f01f510d9ac3f70a292daa2316de544e9aab8afe84049c62a9c57862d1433"))
+  print(hash.hex(get(k,1),65))
+  t:="04d12dfb5289c8d4f81208b70270398c342296970a0bccb74c736fc7554494bf6356fbf3ca366cc23e8157854c13c58d6aac23f046ada30f8353e74f33039872ab"
+  print(hash.hex(big.p256_with(get(k,0),x(t)),32))
+  /// a point that is not on the curve
+  print(big.p256_with(get(k,0),x(str_replace(t,"72ab","72ac"))))
+  p:=ffi_call(ffi_sym(0,"strdup"),["Ladies and Gentlemen of the class of '99: If I could offer you only one tip for the future, sunscreen would be it."])
+  r:=mem_chacha(x("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"),1,x("000000000000004a00000000"),p,114)
+  print(hash.hex(p,16))
+  o:=ffi_mem(16)
+  r=mem_poly(o,x("85d6be7857556d337f4452fe42d506a80103808afb0db2fd4abff6af4149f51b"),ffi_call(ffi_sym(0,"strdup"),["Cryptographic Forum Research Group"]),34)
+  print(hash.hex(o,16))
+  s:="r=rOprNGfwEbeRWgbNEkqO%hvYDpWUa2RaTCAfuxFIlj)hNlF$k0,s=W22ZaJ0SNY7soEsUEjb6gQ==,i=4096"
+  n:="rOprNGfwEbeRWgbNEkqO"
+  print(json_stringify(scram.answer(256,"pencil",str_concat("n=user,r=",n),n,s)))
+  print(get(scram.answer(256,"pencil","n=user,r=other","other",s),0))
+  print(get(scram.answer(256,"pencil",str_concat("n=user,r=",n),n,str_replace(s,"4096","10")),0))
+}

@@ -2,7 +2,7 @@ m/uniq
 i/sys
 /// uniq [-c] [FILE]          equal lines in a row become one; -c says how many
 f/main()>U/io{
-  a:=args()
+  a:=sys.known(args(),"c","")
   count:=str_contains(sys.flags(a),"c")
   xs:=sys.lines(sys.names(a,""))
   i:=0

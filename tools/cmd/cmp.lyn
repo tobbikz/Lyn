@@ -2,7 +2,7 @@ m/cmp
 i/sys
 /// cmp A B                   says where two files differ first; silent and 0 when equal
 f/main()>U/io{
-  p:=sys.names(args(),"")
+  p:=sys.names(sys.known(args(),"",""),"")
   ?len(p)!=2{r:=sys.fail("cmp A B")}
   a:=sys.all(get(p,0))
   b:=sys.all(get(p,1))

@@ -10,7 +10,7 @@ f/row(f:S,l:I,w:I,b:I,name:S)>I/io{
   ^sys.line(str_join(push(out,name)," "))
 }
 f/main()>U/io{
-  a:=args()
+  a:=sys.known(args(),"lwc","")
   f:=sys.flags(a)
   ?f==""{f="lwc"}
   p:=sys.names(a,"")

@@ -1,0 +1,537 @@
+m/x509
+i/hash
+i/big
+
+/// Certificates: reads them, and says whether a chain ends in one this system trusts.
+///   cs := x509.pem(path)                     every certificate of a file: [at, length] pairs
+///   s := x509.trust(chain,host,ca,now)       "" when it is good, else the reason
+/// Rules: signatures with SHA-2 only, dates, CA marks and path length, key usage, server purpose, and
+/// the name of the server among the alternative names (never the common name). A mark that is critical
+/// and not known here refuses the certificate, name constraints too. Revocation is not looked up.
+
+f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
+
+/// ---- DER --------------------------------------------------------------------------------
+
+/// [tag, body, end] of what starts at `at`; tag -1 when it does not fit before top
+f/der(at:I,top:I)>L[I]/io{
+  /// what is asked after a failure fails too, instead of reading elsewhere
+  no:=[0-1,top,top]
+  ?at+2>top{^no}
+  t:=mem_be(at,0,1)
+  n:=mem_be(at,1,1)
+  b:=at+2
+  ?n==128{^no}
+  ?n>128{
+    k:=n-128
+    ?k>3{^no}
+    ?b+k>top{^no}
+    n=mem_be(b,0,k)
+    /// the shortest way to write it is the only one
+    ?n<128{^no}
+    ?k==2{?n<256{^no}}
+    ?k==3{?n<65536{^no}}
+    b=b+k
+  }
+  ?b+n>top{^no}
+  ^[t,b,b+n]
+}
+f/hex(a:L[I])>S/io{^hash.hex(get(a,1),get(a,2)-get(a,1))}
+f/same(a:I,n:I,b:I,m:I)>B/io{
+  ?n!=m{^false}
+  ^mem_same(a,b,n)==1
+}
+/// days since 1970 of a date
+f/days(y0:I,m:I,d:I)>I{
+  y:=y0
+  ?m<=2{y=y-1}
+  era:=y/400
+  yoe:=y-era*400
+  mp:=m-3
+  ?m<=2{mp=m+9}
+  doy:=(153*mp+2)/5+d-1
+  ^era*146097+yoe*365+yoe/4-yoe/100+doy-719468
+}
+f/two(b:I,i:I)>I/io{
+  x:=mem_be(b,i,1)-48
+  y:=mem_be(b,i+1,1)-48
+  ?x<0{^0-1000}
+  ?y<0{^0-1000}
+  ?x>9{^0-1000}
+  ?y>9{^0-1000}
+  ^x*10+y
+}
+/// YYMMDDHHMMSSZ or YYYYMMDDHHMMSSZ in seconds, -1 when it is not that
+f/date(a:L[I])>I/io{
+  b:=get(a,1)
+  n:=get(a,2)-b
+  y:=0
+  ?get(a,0)==23{
+    ?n!=13{^0-1}
+    y=two(b,0)
+    ?y<50{y=y+2000}:{y=y+1900}
+    b=b+2
+  }:{
+    ?get(a,0)!=24{^0-1}
+    ?n!=15{^0-1}
+    y=two(b,0)*100+two(b,2)
+    b=b+4
+  }
+  ?mem_be(b,10,1)!=90{^0-1}
+  m:=two(b,0)
+  d:=two(b,2)
+  hh:=two(b,4)
+  mm:=two(b,6)
+  ss:=two(b,8)
+  ?y<1950{^0-1}
+  ?m<1{^0-1}
+  ?m>12{^0-1}
+  ?d<1{^0-1}
+  ?d>31{^0-1}
+  ?hh<0{^0-1}
+  ?hh>23{^0-1}
+  ?mm<0{^0-1}
+  ?mm>59{^0-1}
+  ?ss<0{^0-1}
+  ?ss>60{^0-1}
+  t:=days(y,m,d)*86400+hh*3600+mm*60+ss
+  /// before 1970: as old as it gets
+  ?t<0{^0}
+  ^t
+}
+
+/// ---- a certificate as numbers ------------------------------------------------------------------
+
+/// 0 at  1 length  2 signed part  3 its length  4 issuer  5 length  6 subject  7 length  8 from  9 until
+/// 10 how it is signed: 256 384 512, plus 1000 for ECDSA, 0 unknown  11 signature  12 length
+/// 13 key: 1 RSA, 32 P-256, 48 P-384, 0 other  14 number or point  15 length  16 exponent  17 length
+/// 18 is a CA  19 path length, -1 none  20 may sign certificates  21 may be a server  22 names  23 length
+/// 24 something critical is not known here  25 may sign
+f/signed_with(a:L[I])>I/io{
+  o:=der(get(a,1),get(a,2))
+  s:=hex(o)
+  ?get(o,0)!=6{^0}
+  ?s=="2a864886f70d01010b"{^256}
+  ?s=="2a864886f70d01010c"{^384}
+  ?s=="2a864886f70d01010d"{^512}
+  ?s=="2a8648ce3d040302"{^1256}
+  ?s=="2a8648ce3d040303"{^1384}
+  ?s=="2a8648ce3d040304"{^1512}
+  ^0
+}
+f/put(x:L[I],i:I,v:I)>L[I]{^list_set(x,i,v)}
+/// the key: a list with 13..17 set
+f/key(x0:L[I],a:L[I])>L[I]/io{
+  x:=x0
+  top:=get(a,2)
+  al:=der(get(a,1),top)
+  ?get(al,0)!=48{^x}
+  o:=der(get(al,1),get(al,2))
+  bits:=der(get(al,2),top)
+  ?get(bits,0)!=3{^x}
+  ?get(bits,2)-get(bits,1)<2{^x}
+  ?mem_be(get(bits,1),0,1)!=0{^x}
+  kind:=hex(o)
+  ?kind=="2a864886f70d010101"{
+    s:=der(get(bits,1)+1,get(bits,2))
+    ?get(s,0)!=48{^x}
+    n:=der(get(s,1),get(s,2))
+    e:=der(get(n,2),get(s,2))
+    ?get(n,0)!=2{^x}
+    ?get(e,0)!=2{^x}
+    ?get(n,2)==get(n,1){^x}
+    ?get(e,2)==get(e,1){^x}
+    x=put(put(x,14,get(n,1)),15,get(n,2)-get(n,1))
+    x=put(put(x,16,get(e,1)),17,get(e,2)-get(e,1))
+    ^put(x,13,1)
+  }
+  ?kind=="2a8648ce3d0201"{
+    cv:=hex(der(get(o,2),get(al,2)))
+    z:=0
+    ?cv=="2a8648ce3d030107"{z=32}
+    ?cv=="2b81040022"{z=48}
+    x=put(put(x,14,get(bits,1)+1),15,get(bits,2)-get(bits,1)-1)
+    ^put(x,13,z)
+  }
+  ^x
+}
+/// one extension: OID, critical?, OCTET STRING
+f/extension(x0:L[I],a:L[I])>L[I]/io{
+  x:=x0
+  o:=der(get(a,1),get(a,2))
+  ?get(o,0)!=6{^put(x,24,1)}
+  v:=der(get(o,2),get(a,2))
+  hard:=false
+  ?get(v,0)==1{
+    ?get(v,2)-get(v,1)!=1{^put(x,24,1)}
+    hard=mem_be(get(v,1),0,1)!=0
+    v=der(get(v,2),get(a,2))
+  }
+  ?get(v,0)!=4{^put(x,24,1)}
+  id:=hex(o)
+  b:=get(v,1)
+  top:=get(v,2)
+  /// basic constraints
+  ?id=="551d13"{
+    s:=der(b,top)
+    ?get(s,0)!=48{^put(x,24,1)}
+    at:=get(s,1)
+    ?at<get(s,2){
+      k:=der(at,get(s,2))
+      ?get(k,0)==1{
+        ?get(k,2)-get(k,1)==1{?mem_be(get(k,1),0,1)!=0{x=put(x,18,1)}}
+        at=get(k,2)
+      }
+    }
+    ?at<get(s,2){
+      k:=der(at,get(s,2))
+      ?get(k,0)!=2{^put(x,24,1)}
+      ?get(k,2)-get(k,1)!=1{^put(x,24,1)}
+      x=put(x,19,mem_be(get(k,1),0,1))
+    }
+    ^x
+  }
+  /// key usage: a string of bits
+  ?id=="551d0f"{
+    s:=der(b,top)
+    ?get(s,0)!=3{^put(x,24,1)}
+    ?get(s,2)-get(s,1)<2{^put(put(x,20,0),25,0)}
+    u:=mem_be(get(s,1),1,1)
+    sign:=0
+    ?u>=128{sign=1}
+    x=put(x,25,sign)
+    ^put(x,20,u/4-u/8*2)
+  }
+  /// what it is for
+  ?id=="551d25"{
+    s:=der(b,top)
+    ?get(s,0)!=48{^put(x,24,1)}
+    at:=get(s,1)
+    x=put(x,21,0)
+    @at<get(s,2){
+      k:=der(at,get(s,2))
+      ?get(k,0)!=6{^put(x,24,1)}
+      p:=hex(k)
+      ?p=="2b06010505070301"{x=put(x,21,1)}
+      ?p=="551d2500"{x=put(x,21,1)}
+      at=get(k,2)
+    }
+    ^x
+  }
+  /// alternative names
+  ?id=="551d11"{
+    s:=der(b,top)
+    ?get(s,0)!=48{^put(x,24,1)}
+    ^put(put(x,22,get(s,1)),23,get(s,2)-get(s,1))
+  }
+  ?hard==true{x=put(x,24,1)}
+  ^x
+}
+/// [] when it cannot be read
+.f/read(at:I,n:I)>L[I]/io{
+  no:=[]
+  x:=[at,n,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0-1,1,1,0,0,0,1]
+  all:=der(at,at+n)
+  ?get(all,0)!=48{^no}
+  ?get(all,2)!=at+n{^no}
+  tbs:=der(get(all,1),get(all,2))
+  ?get(tbs,0)!=48{^no}
+  x=put(put(x,2,get(all,1)),3,get(tbs,2)-get(all,1))
+  alg:=der(get(tbs,2),get(all,2))
+  ?get(alg,0)!=48{^no}
+  sig:=der(get(alg,2),get(all,2))
+  ?get(sig,0)!=3{^no}
+  ?get(sig,2)!=get(all,2){^no}
+  ?get(sig,2)-get(sig,1)<2{^no}
+  ?mem_be(get(sig,1),0,1)!=0{^no}
+  x=put(put(x,11,get(sig,1)+1),12,get(sig,2)-get(sig,1)-1)
+  x=put(x,10,signed_with(alg))
+  top:=get(tbs,2)
+  k:=der(get(tbs,1),top)
+  /// [0] version, then the serial number
+  v3:=false
+  ?get(k,0)==160{
+    v:=der(get(k,1),get(k,2))
+    v3=hex(v)=="02"
+    k=der(get(k,2),top)
+  }
+  ?get(k,0)!=2{^no}
+  in:=der(get(k,2),top)
+  ?get(in,0)!=48{^no}
+  /// the same algorithm inside and outside
+  ?same(get(k,2),get(in,2)-get(k,2),get(tbs,2),get(alg,2)-get(tbs,2))==false{^no}
+  iss:=der(get(in,2),top)
+  ?get(iss,0)!=48{^no}
+  x=put(put(x,4,get(in,2)),5,get(iss,2)-get(in,2))
+  when:=der(get(iss,2),top)
+  ?get(when,0)!=48{^no}
+  a:=der(get(when,1),get(when,2))
+  b:=der(get(a,2),get(when,2))
+  ?date(a)<0{^no}
+  ?date(b)<0{^no}
+  x=put(put(x,8,date(a)),9,date(b))
+  sub:=der(get(when,2),top)
+  ?get(sub,0)!=48{^no}
+  x=put(put(x,6,get(when,2)),7,get(sub,2)-get(when,2))
+  pk:=der(get(sub,2),top)
+  ?get(pk,0)!=48{^no}
+  x=key(x,pk)
+  p:=get(pk,2)
+  @p<top{
+    e:=der(p,top)
+    ?get(e,0)<0{^no}
+    ?get(e,0)==163{
+      ?v3==false{^no}
+      s:=der(get(e,1),get(e,2))
+      ?get(s,0)!=48{^no}
+      q:=get(s,1)
+      seen:="|"
+      @q<get(s,2){
+        one:=der(q,get(s,2))
+        ?get(one,0)!=48{^no}
+        id:=hex(der(get(one,1),get(one,2)))
+        /// twice the same: which one counts?
+        ?str_contains(seen,str_join(["|",id,"|"],""))==true{^no}
+        seen=str_join([seen,id,"|"],"")
+        x=extension(x,one)
+        q=get(one,2)
+      }
+    }
+    p=get(e,2)
+  }
+  ^x
+}
+
+/// ---- signatures and names -------------------------------------------------------------------------------
+
+/// is msg signed by the key of certificate x? how as in place 10; pss for RSA
+.f/signed(x:L[I],how:I,pss:B,sig:I,sl:I,msg:I,ml:I)>B/io{
+  k:=get(x,13)
+  ?how==0{^false}
+  ?how>1000{
+    ?k<32{^false}
+    ^big.ec_ok(k,how-1000,get(x,14),get(x,15),sig,sl,msg,ml)
+  }
+  ?k!=1{^false}
+  ^big.rsa_ok(how,get(x,14),get(x,15),get(x,16),get(x,17),sig,sl,msg,ml,pss)
+}
+f/made_by(x:L[I],up:L[I])>B/io{
+  ?same(get(x,4),get(x,5),get(up,6),get(up,7))==false{^false}
+  ^signed(up,get(x,10),false,get(x,11),get(x,12),get(x,2),get(x,3))
+}
+f/text(at:I,n:I)>S/io{
+  /// a zero inside is a trick: "good.example\0.evil.example"
+  ?n==0{^""}
+  ?c("memchr",[at,0,n])!=0{^""}
+  b:=ffi_mem(n+1)
+  r:=c("memcpy",[b,at,n])
+  r=ffi_put(b,n,1,0)
+  s:=ffi_str(b)
+  r=ffi_free(b)
+  ^s
+}
+/// * stands for one whole first label, and two more must follow
+.f/fits(name0:S,host0:S)>B{
+  name:=str_lower(name0)
+  host:=str_lower(host0)
+  ?str_slice(host,str_len(host)-1,str_len(host))=="."{host=str_slice(host,0,str_len(host)-1)}
+  ?name==""{^false}
+  ?name==host{^true}
+  ?str_slice(name,0,2)!="*."{^false}
+  rest:=str_slice(name,1,str_len(name))
+  ?str_count(rest,".")<2{^false}
+  ?str_contains(rest,"*")==true{^false}
+  k:=str_find(host,".")
+  ?k<1{^false}
+  ^str_slice(host,k,str_len(host))==rest
+}
+/// [memory, 4 or 16] of an address in numbers, [0,0] for a name
+.f/numeric(host:S)>L[I]/io{
+  b:=ffi_mem(16)
+  ?ffi_int(ffi_sym(0,"inet_pton"),[2,host,b])==1{^[b,4]}
+  ?ffi_int(ffi_sym(0,"inet_pton"),[10,host,b])==1{^[b,16]}
+  r:=ffi_free(b)
+  ^[0,0]
+}
+f/is_for(x:L[I],host:S)>B/io{
+  at:=get(x,22)
+  top:=at+get(x,23)
+  ip:=numeric(host)
+  @at<top{
+    k:=der(at,top)
+    ?get(k,0)<0{^false}
+    n:=get(k,2)-get(k,1)
+    ?get(k,0)==130{?get(ip,0)==0{?fits(text(get(k,1),n),host)==true{^true}}}
+    ?get(k,0)==135{?get(ip,0)!=0{?same(get(k,1),n,get(ip,0),get(ip,1))==true{^true}}}
+    at=get(k,2)
+  }
+  ^false
+}
+
+/// ---- files ------------------------------------------------------------------------------------------------
+
+/// the blocks of a PEM file whose title has `what`: [at, length, ...] in memory
+.f/blocks(path:S,what:S)>L[I]/io,fs{
+  out:=[]
+  ?file_exists(path)==false{^out}
+  s:=read_file(path)
+  mark:="-----BEGIN "
+  parts:=str_split(s,mark)
+  i:=1
+  @i<len(parts){
+    p:=get(parts,i)
+    k:=str_find(p,"-----")
+    ?k>0{?str_contains(str_slice(p,0,k),what)==true{
+      e:=str_find(p,"-----END")
+      ?e>k{
+        a:=hash.from64(str_slice(p,k+5,e))
+        out=push(out,get(a,0))
+        out=push(out,get(a,1))
+      }
+    }}
+    i=i+1
+  }
+  ^out
+}
+.f/pem(path:S)>L[I]/io,fs{^blocks(path,"CERTIFICATE")}
+/// where the system keeps the ones it trusts
+f/store()>S/io,fs{
+  xs:=[env_get("SSL_CERT_FILE"),"/etc/ssl/certs/ca-certificates.crt","/etc/pki/tls/certs/ca-bundle.crt","/etc/ssl/ca-bundle.pem","/etc/ssl/cert.pem"]
+  i:=0
+  @i<len(xs){
+    ?get(xs,i)!=""{?file_exists(get(xs,i))==true{^get(xs,i)}}
+    i=i+1
+  }
+  ^""
+}
+
+/// ---- the chain ----------------------------------------------------------------------------------------------
+
+/// "" or why a certificate cannot be used now. deep: how many are below it
+f/usable(x:L[I],deep:I,now:I)>S{
+  ?get(x,24)==1{^"it has a critical mark that is not known here"}
+  ?now<get(x,8){^"it is not valid yet"}
+  ?now>get(x,9){^"it has expired"}
+  ?get(x,21)==0{^"it is not for servers"}
+  ?deep>0{
+    ?get(x,18)==0{^"it is not an authority"}
+    ?get(x,20)==0{^"it may not sign certificates"}
+    ?get(x,19)>=0{?deep-1>get(x,19){^"the chain is longer than it allows"}}
+  }
+  ^""
+}
+/// roots: [at, length, ...]. more: the others the server sent
+f/climb(x:L[I],more:L[L[I]],roots:L[I],deep:I,now:I)>S/io{
+  i:=0
+  why:="nobody we trust signed it"
+  ?same(get(x,4),get(x,5),get(x,6),get(x,7))==true{why="it is signed by itself and not among the trusted ones"}
+  @i<len(roots){
+    at:=get(roots,i)
+    n:=get(roots,i+1)
+    /// itself, when it is a root
+    ?same(at,n,get(x,0),get(x,1))==true{?same(get(x,4),get(x,5),get(x,6),get(x,7))==true{^""}}
+    ?c("memmem",[at,n,get(x,4),get(x,5)])!=0{
+      up:=read(at,n)
+      ?len(up)>0{?same(get(x,4),get(x,5),get(up,6),get(up,7))==true{
+        s:=usable(up,deep+1,now)
+        ?s==""{?made_by(x,up)==true{^""}:{why="the signature of its authority is wrong"}}:{why=str_concat("its authority cannot be used: ",s)}
+      }}
+    }
+    i=i+2
+  }
+  ?deep>=8{^"the chain is too long"}
+  i=0
+  @i<len(more){
+    up:=get(more,i)
+    ?same(get(x,4),get(x,5),get(up,6),get(up,7))==true{?same(get(x,0),get(x,1),get(up,0),get(up,1))==false{
+      s:=usable(up,deep+1,now)
+      ?s==""{?made_by(x,up)==true{
+        /// used once: a circle ends
+        rest:=[]
+        j:=0
+        @j<len(more){
+          ?j!=i{rest=push(rest,get(more,j))}
+          j=j+1
+        }
+        s=climb(up,rest,roots,deep+1,now)
+        ?s==""{^""}
+        why=s
+      }:{why="the signature of its authority is wrong"}}:{why=str_concat("its authority cannot be used: ",s)}
+    }}
+    i=i+1
+  }
+  ^why
+}
+/// chain: certificates already read, the one of the server first. ca: a file with more to trust, or ""
+.f/trust(chain:L[L[I]],host:S,ca:S,now:I)>S/io,fs{
+  ?len(chain)==0{^"the server sent no certificate"}
+  x:=get(chain,0)
+  s:=usable(x,0,now)
+  ?s!=""{^s}
+  ?get(x,25)==0{^"its key may not sign"}
+  ?is_for(x,host)==false{^str_concat("it is not for ",host)}
+  roots:=[]
+  ?ca!=""{
+    ?file_exists(ca)==false{^str_concat("there is no file ",ca)}
+    roots=pem(ca)
+  }
+  st:=store()
+  ?st!=""{
+    all:=pem(st)
+    i:=0
+    @i<len(all){
+      roots=push(roots,get(all,i))
+      i=i+1
+    }
+  }
+  ?len(roots)==0{^"there is no list of trusted authorities on this system"}
+  ?len(chain)>10{^"the chain is too long"}
+  ^climb(x,list_slice(chain,1,len(chain)),roots,0,now)
+}
+
+/// ---- a key of our own -----------------------------------------------------------------------------------------
+
+/// [kind, n or 0, length, e, length, secret, length]; kind as in place 13, 0 when it cannot be read
+.f/secret(path:S)>L[I]/io,fs{
+  no:=[0,0,0,0,0,0,0]
+  a:=blocks(path,"PRIVATE KEY")
+  ?len(a)<2{^no}
+  s:=der(get(a,0),get(a,0)+get(a,1))
+  ?get(s,0)!=48{^no}
+  v:=der(get(s,1),get(s,2))
+  ?get(v,0)!=2{^no}
+  k:=der(get(v,2),get(s,2))
+  curve0:=0
+  /// PKCS #8: version, algorithm, the key inside an OCTET STRING
+  ?get(k,0)==48{
+    o:=der(get(k,1),get(k,2))
+    cv:=hex(der(get(o,2),get(k,2)))
+    ?cv=="2a8648ce3d030107"{curve0=32}
+    ?cv=="2b81040022"{curve0=48}
+    in:=der(get(k,2),get(s,2))
+    ?get(in,0)!=4{^no}
+    s=der(get(in,1),get(in,2))
+    ?get(s,0)!=48{^no}
+    v=der(get(s,1),get(s,2))
+    k=der(get(v,2),get(s,2))
+  }
+  /// SEC 1: version, OCTET STRING, [0] curve
+  ?get(k,0)==4{
+    ?curve0==0{
+      p:=der(get(k,2),get(s,2))
+      ?get(p,0)==160{
+        cv:=hex(der(get(p,1),get(p,2)))
+        ?cv=="2a8648ce3d030107"{curve0=32}
+        ?cv=="2b81040022"{curve0=48}
+      }
+    }
+    ^[curve0,0,0,0,0,get(k,1),get(k,2)-get(k,1)]
+  }
+  /// PKCS #1: version, n, e, d
+  ?get(k,0)!=2{^no}
+  e:=der(get(k,2),get(s,2))
+  d:=der(get(e,2),get(s,2))
+  ?get(e,0)!=2{^no}
+  ?get(d,0)!=2{^no}
+  ^[1,get(k,1),get(k,2)-get(k,1),get(e,1),get(e,2)-get(e,1),get(d,1),get(d,2)-get(d,1)]
+}

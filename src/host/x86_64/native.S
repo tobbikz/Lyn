@@ -22,12 +22,6 @@ native_try:
 	leaq	lyn_qa_main(%rip), %rdx
 	testl	%eax, %eax
 	je	.Ltool
-	leaq	n_grep(%rip), %rsi
-	movq	%rbx, %rdi
-	call	strcmp@PLT
-	leaq	lyn_grep_main(%rip), %rdx
-	testl	%eax, %eax
-	je	.Ltool
 	leaq	n_stat(%rip), %rsi
 	movq	%rbx, %rdi
 	call	strcmp@PLT
@@ -2898,7 +2892,6 @@ aot_kit_call_body:
 n_qa:	.string	"qa"
 n_word:	.string	"abcdefghijklmnopqrstuvwxyz"
 n_cmdfmt: .string	"%s/tools/cmd/%s.lyn"
-n_grep:	.string	"grep"
 n_stat:	.string	"stat"
 n_obj:	.string	"--emit-obj"
 n_asm:	.string	"--emit-asm"
@@ -2908,7 +2901,7 @@ n_eval:	.string	"--eval"
 n_force_eval: .string	"LYN_FORCE_EVAL"
 n_dis:	.string	"--disasm"
 n_o:	.string	"-o"
-n_cc_c:	.string	"cc -c -o '%s' '%s'"
+n_cc_c:	.string	"cc -Wa,--noexecstack -c -o '%s' '%s'"
 n_asmsuf: .string	"%s.aot.S"
 n_tmpfmt: .string	"%s/run"
 n_main:	.string	"main"

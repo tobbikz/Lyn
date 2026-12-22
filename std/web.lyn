@@ -1,0 +1,47 @@
+m/web
+i/net
+i/tls
+i/http
+i/proc
+
+/// One request to an address, with the certificate checked when it is https:
+///   a := web.fetch("GET","https://example.org/x",["Accept: text/plain"],"",20000)
+/// get(a,0) is the status, "0" without an answer; get(a,1) the body or the reason. Redirections are not followed.
+
+.f/fetch(method:S,url:S,heads:L[S],body:S,ms:I)>L[S]/io,fs{
+  a:=http.address(url)
+  how:=get(a,0)
+  ?how!="http"{?how!="https"{^["0",str_concat("not a web address: ",url)]}}
+  i:=0
+  @i<str_len(get(a,2)){
+    ?str_contains("0123456789",str_slice(get(a,2),i,i+1))==false{^["0",str_concat("not a port: ",get(a,2))]}
+    i=i+1
+  }
+  ?get(a,2)==""{^["0","the address has no port after :"]}
+  fd:=net.dial(get(a,1),json_parse(get(a,2)),ms)
+  ?fd<0{^["0",str_concat("connection failed: ",net.why())]}
+  o:=[fd,0]
+  ?how=="https"{
+    o=tls.open(fd,get(a,1),"verify","","","")
+    s:=tls.greeting(get(o,0))
+    ?s!="ok"{
+      r:=done(o)
+      ^["0",str_concat("connection failed: ",s)]
+    }
+  }
+  host:=get(a,1)
+  usual:="80"
+  ?how=="https"{usual="443"}
+  ?str_contains(host,":")==true{host=str_join(["[",host,"]"],"")}
+  ?get(a,2)!=usual{host=str_join([host,get(a,2)],":")}
+  path:=get(a,3)
+  ?path==""{path="/"}
+  out:=http.ask(get(o,0),get(o,0),method,host,path,heads,body,ms)
+  r:=done(o)
+  ^out
+}
+f/done(o:L[I])>I/io{
+  r:=net.close(get(o,0))
+  ?get(o,1)>0{r=proc.stop(get(o,1))}
+  ^r
+}
