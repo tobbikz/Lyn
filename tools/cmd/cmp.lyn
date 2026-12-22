@@ -2,21 +2,11 @@ m/cmp
 i/sys
 /// cmp A B                   says where two files differ first; silent and 0 when equal
 f/main()>U/io{
-  p:=sys.names(args(),"")
+  p:=sys.names(sys.known(args(),"",""),"")
   ?len(p)!=2{r:=sys.fail("cmp A B")}
-  a:=sys.all(get(p,0))
-  b:=sys.all(get(p,1))
-  n:=get(a,1)
-  ?get(b,1)<n{n=get(b,1)}
-  lo:=0
-  hi:=n
-  /// halve until one byte is left
-  @lo<hi{
-    m:=(lo+hi)/2
-    ?ffi_call(ffi_sym(0,"memcmp"),[get(a,0)+lo,get(b,0)+lo,m-lo+1])==0{lo=m+1}:{hi=m}
-  }
-  ?lo==n{?get(a,1)==get(b,1){exit(0)}}
-  line:=mem_count(get(a,0),lo,10)+1
-  r:=sys.line(str_join([get(p,0)," ",get(p,1)," differ: byte ",str_int(lo+1),", line ",str_int(line)],""))
+  at:=ffi_mem(16)
+  k:=io_cmp(sys.want(get(p,0)),sys.want(get(p,1)),at)
+  ?k==0{exit(0)}
+  r:=sys.line(str_join([get(p,0)," ",get(p,1)," differ: byte ",str_int(ffi_get(at,0,8)),", line ",str_int(ffi_get(at,8,8))],""))
   exit(1)
 }

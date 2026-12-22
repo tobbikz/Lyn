@@ -165,100 +165,6 @@ slurp:
 	ret
 	.size	slurp, .-slurp
 
-/* ---- lyn grep ---- */
-/* edi=argc rsi=argv → eax exit code: 0 found, 1 not found, 2 error */
-	.globl	lyn_grep_main
-	.type	lyn_grep_main, @function
-lyn_grep_main:
-	pushq	%rbx
-	pushq	%r12
-	pushq	%r13
-	movl	%edi, %r12d
-	movq	%rsi, %r13
-	movl	$2, %ebx
-.Lgm_o:
-	cmpl	%r12d, %ebx
-	jge	.Lgm_use
-	movq	(%r13,%rbx,8), %rax
-	cmpb	$'-', (%rax)
-	jne	.Lgm_pat
-	cmpb	$0, 1(%rax)
-	je	.Lgm_pat
-	incl	%ebx
-	cmpb	$'-', 1(%rax)			/* `--` ends options */
-	je	.Lgm_pat
-.Lgm_c:
-	incq	%rax
-	movzbl	(%rax), %ecx
-	testb	%cl, %cl
-	je	.Lgm_o
-	cmpb	$'i', %cl
-	jne	1f
-	movl	$1, gr_i(%rip)
-	jmp	.Lgm_c
-1:	cmpb	$'l', %cl
-	jne	1f
-	movl	$1, gr_l(%rip)
-	jmp	.Lgm_c
-1:	cmpb	$'c', %cl
-	jne	1f
-	movl	$1, gr_cnt(%rip)
-	jmp	.Lgm_c
-1:	cmpb	$'n', %cl			/* line numbers are always on */
-	je	.Lgm_c
-	jmp	.Lgm_use
-.Lgm_pat:
-	cmpl	%r12d, %ebx
-	jge	.Lgm_use
-	movq	(%r13,%rbx,8), %rdi
-	incl	%ebx
-	call	strdup@PLT
-	movq	%rax, gr_pat(%rip)
-	movq	%rax, %rdi
-	call	strlen@PLT
-	movq	%rax, gr_plen(%rip)
-	testq	%rax, %rax
-	je	.Lgm_use
-	cmpl	$0, gr_i(%rip)
-	je	1f
-	movq	gr_pat(%rip), %rdi
-	movq	%rdi, %rsi
-	movq	%rax, %rdx
-	call	lower
-1:	leaq	gr_file(%rip), %rax
-	movq	%rax, walk_cb(%rip)
-	cmpl	%r12d, %ebx
-	jl	2f
-	leaq	q_dot(%rip), %rdi
-	movl	$-1, %esi
-	call	walk
-	jmp	3f
-2:	movq	(%r13,%rbx,8), %rdi
-	movl	$-1, %esi
-	call	walk
-	incl	%ebx
-	cmpl	%r12d, %ebx
-	jl	2b
-3:	movl	$2, %eax
-	cmpl	$0, walk_err(%rip)
-	jne	.Lgm_ret
-	xorl	%eax, %eax
-	cmpq	$0, gr_hits(%rip)
-	sete	%al
-	jmp	.Lgm_ret
-.Lgm_use:
-	movq	stderr@GOTPCREL(%rip), %rax
-	movq	(%rax), %rsi
-	leaq	q_guse(%rip), %rdi
-	call	fputs@PLT
-	movl	$2, %eax
-.Lgm_ret:
-	popq	%r13
-	popq	%r12
-	popq	%rbx
-	ret
-	.size	lyn_grep_main, .-lyn_grep_main
-
 /* rdi=dst rsi=src rdx=len: ASCII lower case, 16 bytes at a time */
 	.type	lower, @function
 lower:
@@ -1260,7 +1166,6 @@ q_miss:	.string	"lyn: cannot open %s\n"
 q_dot:	.string	"."
 q_hit:	.string	"%s:%d:%.*s\n"
 q_cnt:	.string	"%s:%lld\n"
-q_guse:	.string	"usage: lyn grep [-i] [-l] [-c] TEXT [PATH...]\n"
 q_quse:	.string	"usage: lyn qa [-j JOBS] [-t SECONDS] [-k TEXT] [PATH...]\n"
 q_tests: .string "%s/tests"
 q_none:	.string	"qa: no tests found"

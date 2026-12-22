@@ -9,3 +9,4 @@ lyn_kernel_i64_mul:
         imulq   %rsi, %rax
         ret
         .size   lyn_kernel_i64_mul, .-lyn_kernel_i64_mul
+	.section	.note.GNU-stack,"",@progbits

@@ -1,0 +1,4 @@
+#!/usr/bin/env -S lyn --eval
+// expect: a program
+m/hashbang
+f/main()>U/io{print("a program")}
