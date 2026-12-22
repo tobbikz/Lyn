@@ -7,7 +7,7 @@ m/pattern
 ///   pattern.swap(p,s,"new")                     every match replaced
 /// . [abc] [^a-z] [[:digit:]] * + ? {2,5} | ( ) ^ $ \d \w \s \D \W \S \b \B \n \t and \ before anything else.
 /// . and [^ ] never take a line end. The first match, and of those the longest. Letters above ASCII are one letter. Groups do not remember what they had.
-/// ways: "i" any case; "b" as grep writes them: there | ( ) + ? { } are plain letters, and \| \( \) \+ \? \{ \} are not
+/// ways: "i" any case; "w" only where no letter, digit or _ is next to it; "b" as grep writes them: there | ( ) + ? { } are plain letters, and \| \( \) \+ \? \{ \} are not
 
 f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
 f/g(b:I,o:I)>I/io{^ffi_get(b,o,8)}
@@ -34,29 +34,29 @@ f/some(a:L[I])>L[I]{^also(a,[4,0-steps(a),1])}
 /// a set of bytes from ranges: [low, high, low, high...]; not: the others of ASCII
 f/bytes(r:L[I],not:B)>L[I]/io{
   m:=ffi_mem(32)
-  x:=c("memset",[m,0,32])
-  i:=0
-  @i<128{
-    in:=false
-    j:=0
-    @j<len(r){
-      ?i>=get(r,j){?i<=get(r,j+1){in=true}}
-      j=j+2
-    }
-    ?in!=not{x=bit(m,i)}
-    i=i+1
-  }
-  /// above ASCII: only as asked, letter by letter somewhere else
+  x:=mem_ints(m,0,0,0,0,0)
   j:=0
   @j<len(r){
-    ?get(r,j)>127{
-      i=get(r,j)
-      @i<=get(r,j+1){
-        x=bit(m,i)
-        i=i+1
-      }
+    i:=get(r,j)
+    k:=get(r,j+1)
+    @i<=k{
+      /// eight of them together when they are all there
+      ?i/8*8==i{?i+7<=k{
+        x=ffi_put(m,i/8,1,255)
+        i=i+7
+      }}
+      ?mem_be(m,i/8,1)<255{x=bit(m,i)}
+      i=i+1
     }
     j=j+2
+  }
+  /// the others of ASCII; above it only as asked, letter by letter somewhere else
+  ?not==true{
+    j=0
+    @j<16{
+      x=ffi_put(m,j,1,255-mem_be(m,j,1))
+      j=j+1
+    }
   }
   ^[2,m,0]
 }
@@ -67,7 +67,9 @@ f/bit(m:I,i:I)>I/io{
     k=k*2
     j=j-1
   }
-  ^ffi_put(m,i/8,1,mem_be(m,i/8,1)+k)
+  v:=mem_be(m,i/8,1)
+  ?v/k-v/k/2*2==1{^0}
+  ^ffi_put(m,i/8,1,v+k)
 }
 /// any letter above ASCII, whole
 f/wide()>L[I]/io{
@@ -505,6 +507,7 @@ f/set(h:I)>L[I]/io{
   r=mem_ints(h,40,fold,basic)
   a:=choice(h)
   ?g(h,32)==0{?end(h)==false{a=wrong(h,"a ) without its (")}}
+  ?str_contains(ways,"w")==true{a=also(also([9,0,0],a),[10,0,0])}
   p:=ffi_mem(32)
   n:=steps(a)+1
   code:=ffi_mem(n*24)
@@ -542,6 +545,67 @@ f/set(h:I)>L[I]/io{
   r=ffi_free(g(p,16))
   ?g(p,24)!=0{r=ffi_free(g(p,24))}
   ^ffi_free(p)
+}
+/// a text that every match has, as two lists of bytes: each letter is the one of the first or the one of the second
+/// (they differ with "i"). [first, second, 1 when it is all of the pattern]; empty lists without one
+.f/must(p:I)>L/io{
+  best:=[]
+  other:=[]
+  a:=[]
+  b:=[]
+  cover:=0
+  plain0:=1
+  i:=0
+  ?g(p,24)!=0{^[a,b,0]}
+  @i<g(p,8){
+    at:=g(p,0)+i*24
+    k:=g(at,0)
+    x:=0-1
+    y:=0-1
+    ?k==1{
+      x=g(at,8)
+      y=x
+    }
+    ?k==2{
+      y=pair(g(at,8))
+      ?y>0{x=y-32}
+    }
+    ?k>0{?x<0{plain0=0}}
+    ?k>2{
+      ?g(at,8)>cover{cover=g(at,8)}
+      ?k==4{?g(at,16)>cover{cover=g(at,16)}}
+    }
+    ?cover>i{x=0-1}
+    ?x==10{x=0-1}
+    ?x>=0{
+      a=push(a,x)
+      b=push(b,y)
+    }:{
+      ?len(a)>len(best){
+        best=a
+        other=b
+      }
+      a=[]
+      b=[]
+    }
+    i=i+1
+  }
+  ^[best,other,plain0]
+}
+/// a set that is one ASCII letter in both cases: the small one, 0 when it is anything else
+f/pair(m:I)>I/io{
+  ?ffi_get(m,0,8)!=0{^0}
+  ?ffi_get(m,16,8)!=0{^0}
+  ?ffi_get(m,24,8)!=0{^0}
+  v:=ffi_get(m,8,8)
+  w:=8589934594
+  i:=97
+  @i<123{
+    ?v==w{^i}
+    w=w*2
+    i=i+1
+  }
+  ^0
 }
 /// in memory: n bytes at `at`
 .f/find_at(p:I,at:I,n:I,from:I)>L[I]/io{
