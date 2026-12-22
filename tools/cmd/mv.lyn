@@ -2,7 +2,7 @@ m/mv
 i/sys
 /// mv FROM... TO             rename, or move into a folder (to another disk too)
 f/main()>U/io,fs{
-  p:=sys.names(args(),"")
+  p:=sys.names(sys.known(args(),"",""),"")
   n:=len(p)
   ?n<2{r:=sys.fail("mv FROM... TO")}
   to:=get(p,n-1)

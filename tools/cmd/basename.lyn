@@ -1,8 +1,13 @@
 m/basename
 i/sys
-/// basename PATH             the last part of a path
+/// basename PATH [END]       the last part of a path, without END
 f/main()>U/io{
   a:=args()
   ?len(a)<1{r:=sys.fail("basename PATH")}
-  r:=sys.line(sys.base(get(a,0)))
+  s:=sys.base(get(a,0))
+  ?len(a)>1{
+    n:=str_len(s)-str_len(get(a,1))
+    ?n>0{?str_slice(s,n,str_len(s))==get(a,1){s=str_slice(s,0,n)}}
+  }
+  r:=sys.line(s)
 }

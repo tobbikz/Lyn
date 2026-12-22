@@ -6465,3 +6465,4 @@ surf_fmt_expr:
 .Lty_fs: .string "F"
 .Lty_ls: .string "L"
 .Lty_t: .string "T"
+	.section	.note.GNU-stack,"",@progbits

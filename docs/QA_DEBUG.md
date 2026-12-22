@@ -4,7 +4,7 @@
 scripts/build.sh                 # Linux x86_64, needs only cc + binutils
 lyn qa                           # every test under $LYN_ROOT/tests, in parallel
 lyn qa -k 553 -t 5 -j 2 tests    # filter by path text, seconds per run, jobs
-lyn grep [-i] [-l] [-c] TEXT [PATH...]
+lyn grep [-ivwnclqh] TEXT [PATH...]  
 lyn debug app.lyn                # stop at the first statement
 lyn debug app.lyn 42 util_fn     # stop at line 42 and on entry to util_fn
 ```
@@ -73,14 +73,23 @@ ended and what it wrote, `run_quiet` leaves its errors out, `run_to` writes to a
 shares this terminal, `start` keeps pipes open and `leave` lets it go on alone.
 
 `std/net.lyn` opens TCP connections with a time limit and reads lines or exact pieces from them;
-`std/http.lyn` asks one HTTP question on such a connection. There is no TLS yet. `std/hash.lyn` has
-SHA-256, SHA-1, MD5, HMAC, PBKDF2 and base64; the block steps are ours, in `src/host/x86_64/crypt.S`.
+`std/http.lyn` asks one HTTP question on such a connection. `std/web.lyn` does both for an
+address, `https://` too: `web.fetch("GET", url, [], "", 20000)` gives the status and the body.
+
+`std/hash.lyn` has SHA-256, 384 and 512, SHA-1, MD5, HMAC, PBKDF2 and base64; `std/scram.lyn` signs in
+with SCRAM. `std/tls.lyn` is a TLS 1.3 client (ChaCha20-Poly1305 with X25519 or P-256), over
+`std/big.lyn` (keys and signatures) and `std/x509.lyn` (certificates). The slow steps are ours, in
+`src/host/x86_64/crypt.S`. **It has had no outside review.** It does not do TLS 1.2, AES, resuming
+or revocation, and it is only the client side.
+
+`list_sort(xs, 0)` sorts by bytes and `list_sort(xs, 1)` by number; equal ones keep their order.
+`str_code(s, i)` is the letter at byte `i` times 8, plus how many bytes it takes: divide by 8.
 
 ## Commands written in Lyn
 
 `lyn help` lists them: `cat ls cp mv rm mkdir touch head tail wc sort uniq find tree du tee cmp
 pwd which env sleep date echo basename dirname bench`. Each is one file in `tools/cmd`; a new
-command is a new file, and `lyn NAME` runs it. `std/sys.lyn` is the only one that knows the system.
+command is a new file, and `lyn NAME` runs it. An option they do not know is an error, never ignored. `std/sys.lyn` is the only one that knows the system.
 
 ```bash
 lyn cat > notes.txt <<'EOF'

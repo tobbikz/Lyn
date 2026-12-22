@@ -22,6 +22,70 @@ f/ci(n:S,a:L)>I/io{^ffi_int(ffi_sym(0,n),a)}
   }
   ^out
 }
+/// the same without the options in `takes` (" -n -name ") that are followed by a value
+.f/flags_of(a:L[S],takes:S)>S{
+  out:=[]
+  i:=0
+  @i<len(a){
+    s:=get(a,i)
+    ?s=="--"{^flags(out)}
+    ?str_contains(takes,str_join([" ",s," "],""))==true{i=i+1}:{out=push(out,s)}
+    i=i+1
+  }
+  ^flags(out)
+}
+/// stops with a message when there is an option that is neither one of `letters` nor in `takes`:
+/// an option that does nothing is worse than an error. -5 becomes -n 5 when -n takes a value
+.f/known(a:L[S],letters:S,takes:S)>L[S]/io{
+  out:=[]
+  i:=0
+  open:=true
+  @i<len(a){
+    s:=get(a,i)
+    n:=str_len(s)
+    opt:=false
+    ?open==true{?n>1{?str_slice(s,0,1)=="-"{opt=true}}}
+    out=push(out,s)
+    ?opt==true{
+      k:=str_slice(s,0,2)
+      digit:=str_contains("0123456789",str_slice(s,1,2))
+      ?digit==true{?str_contains(takes," -n ")==false{digit=false}}
+      two:=str_contains(takes,str_join([" ",k," "],""))
+      ?s=="--"{open=false}:{
+        ?str_contains(takes,str_join([" ",s," "],""))==true{
+          i=i+1
+          ?i>=len(a){r:=fail(str_concat("a value must follow ",s))}
+          out=push(out,get(a,i))
+        }:{
+          ?digit==true{out=push(list_set(out,len(out)-1,"-n"),str_slice(s,1,n))}:{
+            /// -n5 is -n 5
+            ?two==true{out=push(list_set(out,len(out)-1,k),str_slice(s,2,n))}:{
+              j:=1
+              @j<n{
+                ?str_contains(letters,str_slice(s,j,j+1))==false{
+                  r:=say(str_join(["lyn: unknown option ",s,". Options: ",str_trim(str_join([spread(letters),str_trim(takes)]," ")),"   (lyn help)"],""))
+                  exit(2)
+                }
+                j=j+1
+              }
+            }
+          }
+        }
+      }
+    }
+    i=i+1
+  }
+  ^out
+}
+f/spread(s:S)>S{
+  out:=[]
+  i:=0
+  @i<str_len(s){
+    out=push(out,str_concat("-",str_slice(s,i,i+1)))
+    i=i+1
+  }
+  ^str_join(out," ")
+}
 /// everything else; options in `takes` (" -n -name ") are followed by a value that is not a name
 .f/names(a:L[S],takes:S)>L[S]{
   out:=[]
@@ -213,6 +277,21 @@ f/no_slash(p:S)>S{
   }
   ^s
 }
+/// the folder a path is in: "/a" of "/a/b", "." of "b"
+.f/dir(p:S)>S{
+  xs:=str_split(p,"/")
+  n:=len(xs)-1
+  @n>0{
+    ?get(xs,n)!=""{
+      d:=str_join(list_slice(xs,0,n),"/")
+      ?d==""{^"/"}
+      ^d
+    }
+    n=n-1
+  }
+  ?str_slice(p,0,1)=="/"{^"/"}
+  ^"."
+}
 .f/base(p:S)>S{
   s:=no_slash(p)
   ?s=="/"{^s}
@@ -400,13 +479,6 @@ f/no_slash(p:S)>S{
   @str_len(out)<w{out=str_concat(out," ")}
   ^out
 }
-f/less(a:S,b:S,by_number:B)>B{
-  ?by_number==false{^a<b}
-  x:=lead(a)
-  y:=lead(b)
-  ?x==y{^a<b}
-  ^x<y
-}
 /// the number a line starts with, 0 without one
 .f/lead(s:S)>F{
   t:=str_trim(s)
@@ -424,28 +496,6 @@ f/less(a:S,b:S,by_number:B)>B{
 }
 /// lines in order; equal ones keep their places
 .f/sort(xs:L[S],by_number:B)>L[S]{
-  n:=len(xs)
-  a:=xs
-  w:=1
-  @w<n{
-    b:=[]
-    lo:=0
-    @lo<n{
-      i:=lo
-      m:=lo+w
-      ?m>n{m=n}
-      j:=m
-      e:=lo+w*2
-      ?e>n{e=n}
-      @i+j<m+e{
-        take:=i<m
-        ?i<m{?j<e{?less(get(a,j),get(a,i),by_number)==true{take=false}}}
-        ?take==true{b=push(b,get(a,i)) i=i+1}:{b=push(b,get(a,j)) j=j+1}
-      }
-      lo=e
-    }
-    a=b
-    w=w*2
-  }
-  ^a
+  ?by_number==true{^list_sort(xs,1)}
+  ^list_sort(xs,0)
 }

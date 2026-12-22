@@ -7626,6 +7626,7 @@ sp_tab:
 	.quad	n_str_replace, h_str_replace
 	.quad	n_str_trim, h_str_trim
 	.quad	n_str_lower, h_str_lower
+	.quad	n_list_sort, h_list_sort
 	.quad	n_str_upper, h_str_upper
 	.quad	n_str_split, h_str_split
 	.quad	n_str_join, h_str_join
@@ -7655,6 +7656,18 @@ sp_tab:
 	.quad	n_mem_count, h_mem_count
 	.quad	n_mem_sha, h_mem_sha
 	.quad	n_mem_xor, h_mem_xor
+	.quad	n_big_mont, h_big_mont
+	.quad	n_big_ninv, h_big_ninv
+	.quad	n_big_add, h_big_add
+	.quad	n_big_sub, h_big_sub
+	.quad	n_big_prog, h_big_prog
+	.quad	n_big_swap, h_big_swap
+	.quad	n_big_less, h_big_less
+	.quad	n_mem_same, h_mem_same
+	.quad	n_mem_rev, h_mem_rev
+	.quad	n_mem_unb64, h_mem_unb64
+	.quad	n_mem_chacha, h_mem_chacha
+	.quad	n_mem_poly, h_mem_poly
 	.quad	n_mem_stretch, h_mem_stretch
 	.quad	n_mem_nth, h_mem_nth
 	.quad	n_mem_words, h_mem_words

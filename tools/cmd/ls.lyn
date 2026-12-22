@@ -1,6 +1,6 @@
 m/ls
 i/sys
-/// ls [-l] [-a] [PATH...]    what a folder holds; -l size, date and permissions, -a hidden too
+/// ls [-lahrtdR] [PATH...]   what a folder holds: -l size, date and permissions, -a hidden too, -h short sizes, -t by date, -r backwards, -d the folder itself, -R below too
 f/rights(m:I)>S{
   out:=""
   bits:="rwxrwxrwx"
@@ -14,40 +14,110 @@ f/rights(m:I)>S{
   }
   ^out
 }
-f/show(name:S,path:S,long:B)>I/io{
+f/size(n:I,h:B)>S{
+  ?h==false{^str_int(n)}
+  u:=["","K","M","G","T"]
+  i:=0
+  v:=n
+  rest:=0
+  @v>=1024{
+    rest=v-v/1024*1024
+    v=v/1024
+    i=i+1
+  }
+  ?i==0{^str_int(n)}
+  ?v<10{^str_join([str_int(v),".",str_int(rest*10/1024),get(u,i)],"")}
+  ^str_concat(str_int(v),get(u,i))
+}
+f/show(name:S,path:S,f:S)>I/io{
   k:=sys.look(path,false)
   t:=name
   ?get(k,0)==2{t=str_concat(name,"/")}
-  ?long==false{^sys.line(t)}
+  ?str_contains(f,"l")==false{^sys.line(t)}
   mark:="-"
   ?get(k,0)==2{mark="d"}
-  ?get(k,0)==3{mark="l"}
-  ^sys.line(str_join([str_concat(mark,rights(get(k,3))),sys.left(str_int(get(k,1)),10),sys.time_text(get(k,2),"%Y-%m-%d %H:%M"),t]," "))
+  ?get(k,0)==3{
+    mark="l"
+    b:=ffi_mem(4097)
+    n:=ffi_call(ffi_sym(0,"readlink"),[path,b,4096])
+    ?n>0{
+      r:=ffi_put(b,n,1,0)
+      t=str_join([name," -> ",ffi_str(b)],"")
+    }
+  }
+  ^sys.line(str_join([str_concat(mark,rights(get(k,3))),sys.left(size(get(k,1),str_contains(f,"h")),10),sys.time_text(get(k,2),"%Y-%m-%d %H:%M"),t]," "))
+}
+/// by date, the newest first, or by name
+f/ordered(dir:S,xs:L[S],f:S)>L[S]/io{
+  out:=xs
+  ?str_contains(f,"t")==true{
+    ks:=[]
+    i:=0
+    @i<len(xs){
+      ks=push(ks,str_join([str_int(0-get(sys.look(sys.join(dir,get(xs,i)),false),2)),get(xs,i)]," "))
+      i=i+1
+    }
+    ks=list_sort(ks,1)
+    out=[]
+    i=0
+    @i<len(ks){
+      out=push(out,str_slice(get(ks,i),str_find(get(ks,i)," ")+1,str_len(get(ks,i))))
+      i=i+1
+    }
+  }
+  ?str_contains(f,"r")==true{?len(out)>1{out=list_rev(out)}}
+  ^out
+}
+f/folder(p:S,f:S,title:B)>I/io,fs{
+  ?title==true{r:=sys.line(str_concat(p,":"))}
+  xs:=ordered(p,sys.names_in(p),f)
+  sub:=[]
+  j:=0
+  @j<len(xs){
+    n:=get(xs,j)
+    hide:=str_slice(n,0,1)=="."
+    ?str_contains(f,"a")==true{hide=false}
+    ?hide==false{
+      r:=show(n,sys.join(p,n),f)
+      ?get(sys.look(sys.join(p,n),false),0)==2{sub=push(sub,sys.join(p,n))}
+    }
+    j=j+1
+  }
+  ?str_contains(f,"R")==true{
+    j=0
+    @j<len(sub){
+      r:=sys.line("")
+      r=folder(get(sub,j),f,true)
+      j=j+1
+    }
+  }
+  ^0
 }
 f/main()>U/io,fs{
-  a:=args()
+  a:=sys.known(args(),"1alrtdRh","")
   f:=sys.flags(a)
   paths:=sys.names(a,"")
   ?len(paths)==0{paths=["."]}
-  long:=str_contains(f,"l")
-  i:=0
+  dirs:=[]
   bad:=0
+  i:=0
   @i<len(paths){
     p:=get(paths,i)
     kind:=get(sys.look(p,true),0)
-    ?kind==0{bad=1 r:=sys.say(str_concat("lyn ls: ",sys.why(p)))}
-    ?kind==2{
-      ?len(paths)>1{r:=sys.line(str_concat(p,":"))}
-      xs:=sys.names_in(p)
-      j:=0
-      @j<len(xs){
-        n:=get(xs,j)
-        hide:=str_slice(n,0,1)=="."
-        ?str_contains(f,"a")==true{hide=false}
-        ?hide==false{r:=show(n,sys.join(p,n),long)}
-        j=j+1
-      }
-    }:{?kind!=0{r:=show(p,p,long)}}
+    ?str_contains(f,"d")==true{?kind==2{kind=1}}
+    ?kind==0{
+      bad=1
+      r:=sys.say(str_concat("lyn ls: ",sys.why(p)))
+    }
+    ?kind==2{dirs=push(dirs,p)}:{?kind!=0{r:=show(p,p,f)}}
+    i=i+1
+  }
+  many:=len(paths)>1
+  ?str_contains(f,"R")==true{many=true}
+  i=0
+  @i<len(dirs){
+    ?i>0{r:=sys.line("")}
+    r:=folder(get(dirs,i),f,many)
     i=i+1
   }
   exit(bad)

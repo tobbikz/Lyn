@@ -2,7 +2,7 @@ m/sort
 i/sys
 /// sort [-r] [-n] [-u] [FILE...]  lines in order; -r backwards, -n by number, -u once each
 f/main()>U/io{
-  a:=args()
+  a:=sys.known(args(),"rnu","")
   f:=sys.flags(a)
   xs:=sys.sort(sys.lines(sys.names(a,"")),str_contains(f,"n"))
   ?str_contains(f,"r")==true{xs=list_rev(xs)}
