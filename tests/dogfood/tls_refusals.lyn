@@ -1,7 +1,7 @@
 // expect: the server closed the connection
 // expect: a record is not right
-// expect: the server only speaks old TLS (1.2 or before)
-// expect: the server only speaks old TLS (1.2 or before)
+// expect: the server only speaks old TLS (1.1 or before)
+// expect: the hello of the server is not right
 // expect: a message is too long
 m/tls_refusals
 i/net

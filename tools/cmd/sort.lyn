@@ -4,16 +4,17 @@ i/sys
 f/main()>U/io{
   a:=sys.known(args(),"rnu","")
   f:=sys.flags(a)
-  xs:=sys.sort(sys.lines(sys.names(a,"")),str_contains(f,"n"))
-  ?str_contains(f,"r")==true{xs=list_rev(xs)}
-  once:=str_contains(f,"u")
-  out:=[]
+  how:=0
+  ?str_contains(f,"n")==true{how=1}
+  ?str_contains(f,"r")==true{how=how+2}
+  ?str_contains(f,"u")==true{how=how+4}
+  p:=sys.names(a,"")
+  ?len(p)==0{p=["-"]}
+  b:=ffi_mem(len(p)*8)
   i:=0
-  @i<len(xs){
-    keep:=true
-    ?once==true{?i>0{?get(xs,i)==get(xs,i-1){keep=false}}}
-    ?keep==true{out=push(out,get(xs,i))}
+  @i<len(p){
+    r:=ffi_put(b,i*8,8,sys.want(get(p,i)))
     i=i+1
   }
-  ?len(out)>0{r:=sys.line(str_join(out,"\n"))}
+  ?io_sort(b,len(p),how)<0{r:=sys.fail(sys.why(get(p,0)))}
 }
