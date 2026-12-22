@@ -1,0 +1,20 @@
+// expect: rw-p
+m/stack
+f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
+/// nothing on the stack can be run as code
+f/main()>U/io{
+  fd:=ffi_int(ffi_sym(0,"open"),["/proc/self/maps",0])
+  b:=c("calloc",[1,1048577])
+  at:=0
+  n:=1
+  @n>0{
+    n=c("read",[fd,b+at,1048576-at])
+    ?n>0{at=at+n}
+  }
+  xs:=str_split(ffi_str(b),"\n")
+  i:=0
+  @i<len(xs){
+    ?str_contains(get(xs,i),"[stack]")==true{print(get(str_split(get(xs,i)," "),1))}
+    i=i+1
+  }
+}

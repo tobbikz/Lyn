@@ -1,10 +1,10 @@
 m/hash
 
-/// Digests, in our own code (src/host/x86_64/crypt.S): sha256, sha1 and md5.
+/// Digests, in our own code (src/host/x86_64/crypt.S): sha256, sha384, sha512, sha1 and md5.
 ///   hash.text(256,"abc")               the digest as hex
-///   d := hash.of(256,at,n)             32 bytes in memory (20 for 1, 16 for 5); free it
+///   d := hash.of(256,at,n)             32 bytes in memory (48 for 384, 64 for 512, 20 for 1, 16 for 5); free it
 ///   d := hash.mac(256,key,k,at,n)      HMAC
-///   d := hash.stretch(256,pw,n,salt,m,rounds)   PBKDF2, one block
+///   d := hash.stretch(256,pw,n,salt,m,rounds)   PBKDF2, one block (256, 1 or 5)
 ///   hash.base64(at,n)   hash.from64(text)>[at,n]   hash.hex(at,n)
 /// sha1 and md5 are broken for signatures: only for old protocols that ask for them.
 
@@ -12,29 +12,54 @@ f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
 /// bytes of a digest
 .f/size(kind:I)>I{
   ?kind==256{^32}
+  ?kind==384{^48}
+  ?kind==512{^64}
   ?kind==1{^20}
   ^16
 }
+/// bytes in a block
+.f/block(kind:I)>I{
+  ?kind>256{^128}
+  ^64
+}
+/// 384 is 512 with another start and a shorter end
+f/step(kind:I,st:I,at:I,n:I)>I/io{
+  ?kind>256{^mem_sha(512,st,at,n)}
+  ^mem_sha(kind,st,at,n)
+}
 f/fresh(kind:I,st:I)>I/io{
+  r:=0
+  ?kind==512{^mem_ints(st,0,7640891576956012808,0-4942790177534073029,4354685564936845355,0-6534734903238641935,5840696475078001361,0-7276294671716946913,2270897969802886507,6620516959819538809)}
+  ?kind==384{^mem_ints(st,0,0-3766243637369397544,7105036623409894663,0-7973340178411365097,1526699215303891257,7436329637833083697,0-8163818279084223215,0-2662702644619276377,5167115440072839076)}
   ?kind==256{
-    r:=ffi_put(st,0,4,1779033703) r=ffi_put(st,4,4,3144134277) r=ffi_put(st,8,4,1013904242) r=ffi_put(st,12,4,2773480762)
-    r=ffi_put(st,16,4,1359893119) r=ffi_put(st,20,4,2600822924) r=ffi_put(st,24,4,528734635) r=ffi_put(st,28,4,1541459225)
+    r=ffi_put(st,0,4,1779033703)
+    r=ffi_put(st,4,4,3144134277)
+    r=ffi_put(st,8,4,1013904242)
+    r=ffi_put(st,12,4,2773480762)
+    r=ffi_put(st,16,4,1359893119)
+    r=ffi_put(st,20,4,2600822924)
+    r=ffi_put(st,24,4,528734635)
+    r=ffi_put(st,28,4,1541459225)
     ^r
   }
-  r:=ffi_put(st,0,4,1732584193) r=ffi_put(st,4,4,4023233417) r=ffi_put(st,8,4,2562383102) r=ffi_put(st,12,4,271733878)
+  r=ffi_put(st,0,4,1732584193)
+  r=ffi_put(st,4,4,4023233417)
+  r=ffi_put(st,8,4,2562383102)
+  r=ffi_put(st,12,4,271733878)
   ^ffi_put(st,16,4,3285377520)
 }
 /// n bytes at `at` after `before` bytes already counted; the digest goes to `out`
 f/finish(kind:I,st:I,at:I,n:I,before:I,out:I)>I/io{
-  whole:=n/64
-  r:=mem_sha(kind,st,at,whole)
-  b:=ffi_mem(128)
-  rest:=n-whole*64
-  r=c("memset",[b,0,128])
-  ?rest>0{r=c("memcpy",[b,at+whole*64,rest])}
+  z:=block(kind)
+  whole:=n/z
+  r:=step(kind,st,at,whole)
+  b:=ffi_mem(256)
+  rest:=n-whole*z
+  r=c("memset",[b,0,256])
+  ?rest>0{r=c("memcpy",[b,at+whole*z,rest])}
   r=ffi_put(b,rest,1,128)
   k:=1
-  ?rest>55{k=2}
+  ?rest>z-z/8-1{k=2}
   bits:=(before+n)*8
   hi:=bits/4294967296
   lo:=bits-hi*4294967296
@@ -42,23 +67,23 @@ f/finish(kind:I,st:I,at:I,n:I,before:I,out:I)>I/io{
     r=ffi_put(b,k*64-8,4,lo)
     r=ffi_put(b,k*64-4,4,hi)
   }:{
-    r=ffi_put(b,k*64-8,4,c("htonl",[hi]))
-    r=ffi_put(b,k*64-4,4,c("htonl",[lo]))
+    r=ffi_put(b,k*z-8,4,c("htonl",[hi]))
+    r=ffi_put(b,k*z-4,4,c("htonl",[lo]))
   }
-  r=mem_sha(kind,st,b,k)
+  r=step(kind,st,b,k)
   r=ffi_free(b)
   i:=0
+  w:=4
+  ?kind>256{w=8}
   @i<size(kind){
-    v:=ffi_get(st,i,4)
-    ?kind!=5{v=c("htonl",[v])}
-    r=ffi_put(out,i,4,v)
-    i=i+4
+    ?kind==5{r=c("memcpy",[out+i,st+i,4])}:{r=mem_rev(out+i,st+i,w)}
+    i=i+w
   }
   ^r
 }
 .f/of(kind:I,at:I,n:I)>I/io{
-  st:=ffi_mem(32)
-  out:=ffi_mem(32)
+  st:=ffi_mem(64)
+  out:=ffi_mem(64)
   r:=fresh(kind,st)
   r=finish(kind,st,at,n,0,out)
   r=ffi_free(st)
@@ -87,11 +112,12 @@ f/finish(kind:I,st:I,at:I,n:I,before:I,out:I)>I/io{
 
 /// the two states an HMAC starts from: 64 bytes, inner and outer
 f/pads(kind:I,key:I,k:I)>I/io{
-  two:=ffi_mem(64)
-  b:=ffi_mem(64)
-  mark:=ffi_mem(64)
-  r:=c("memset",[b,0,64])
-  ?k>64{
+  z:=block(kind)
+  two:=ffi_mem(128)
+  b:=ffi_mem(128)
+  mark:=ffi_mem(128)
+  r:=c("memset",[b,0,128])
+  ?k>z{
     d:=of(kind,key,k)
     r=c("memcpy",[b,d,size(kind)])
     r=ffi_free(d)
@@ -101,28 +127,34 @@ f/pads(kind:I,key:I,k:I)>I/io{
     /// 54 inside; then 106, which takes the 54 off and leaves 92
     v:=54
     ?turn==1{v=106}
-    r=c("memset",[mark,v,64])
-    r=mem_xor(b,mark,64)
-    r=fresh(kind,two+turn*32)
-    r=mem_sha(kind,two+turn*32,b,1)
+    r=c("memset",[mark,v,128])
+    r=mem_xor(b,mark,128)
+    r=fresh(kind,two+turn*far(kind))
+    r=step(kind,two+turn*far(kind),b,1)
     turn=turn+1
   }
-  r=c("memset",[b,0,64])
+  r=c("memset",[b,0,128])
   r=ffi_free(b)
   r=ffi_free(mark)
   ^two
 }
+/// where the second state is: 32 bytes on for mem_stretch, 64 for the long ones
+f/far(kind:I)>I{
+  ?kind>256{^64}
+  ^32
+}
 f/mac_from(kind:I,two:I,at:I,n:I,out:I)>I/io{
-  st:=ffi_mem(32)
-  r:=c("memcpy",[st,two,32])
-  r=finish(kind,st,at,n,64,out)
-  r=c("memcpy",[st,two+32,32])
-  r=finish(kind,st,out,size(kind),64,out)
+  st:=ffi_mem(64)
+  r:=c("memcpy",[st,two,far(kind)])
+  r=finish(kind,st,at,n,block(kind),out)
+  r=c("memcpy",[st,two+far(kind),far(kind)])
+  r=finish(kind,st,out,size(kind),block(kind),out)
+  r=c("memset",[st,0,64])
   ^ffi_free(st)
 }
 .f/mac(kind:I,key:I,k:I,at:I,n:I)>I/io{
   two:=pads(kind,key,k)
-  out:=ffi_mem(32)
+  out:=ffi_mem(64)
   r:=mac_from(kind,two,at,n,out)
   r=ffi_free(two)
   ^out
@@ -134,7 +166,7 @@ f/mac_from(kind:I,two:I,at:I,n:I,out:I)>I/io{
   r:=c("memcpy",[s,salt,m])
   r=ffi_put(s,m,4,16777216)
   u:=ffi_mem(32)
-  out:=ffi_mem(32)
+  out:=ffi_mem(64)
   r=mac_from(kind,two,s,m+4,u)
   r=c("memcpy",[out,u,32])
   /// all the other rounds have the same shape: two blocks made once
@@ -173,33 +205,21 @@ f/mac_from(kind:I,two:I,at:I,n:I,out:I)>I/io{
 }
 /// [memory, bytes]; characters outside the alphabet are skipped
 .f/from64(s:S)>L[I]/io{
-  d:="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
   b:=ffi_mem(str_len(s)+4)
-  n:=0
-  v:=0
-  have:=0
-  i:=0
-  r:=0
-  @i<str_len(s){
-    k:=str_find(d,str_slice(s,i,i+1))
-    ?k>=0{
-      v=v*64+k
-      have=have+6
-      ?have>=8{
-        have=have-8
-        p:=1
-        j:=0
-        @j<have{
-          p=p*2
-          j=j+1
-        }
-        r=ffi_put(b,n,1,v/p)
-        v=v-v/p*p
-        n=n+1
-      }
-    }
-    i=i+1
-  }
+  t:=c("strdup",[s])
+  n:=mem_unb64(b,t,str_len(s))
+  r:=ffi_free(t)
   r=ffi_put(b,n,1,0)
   ^[b,n]
+}
+/// two digits each -> memory
+.f/from_hex(s:S)>I/io{
+  n:=str_len(s)/2
+  b:=ffi_mem(n+16)
+  i:=0
+  @i<n{
+    r:=ffi_put(b,i,1,str_hex(s,i*2,2))
+    i=i+1
+  }
+  ^b
 }

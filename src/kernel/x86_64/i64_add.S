@@ -9,3 +9,4 @@ lyn_kernel_i64_add:
         addq    %rsi, %rax
         ret
         .size   lyn_kernel_i64_add, .-lyn_kernel_i64_add
+	.section	.note.GNU-stack,"",@progbits

@@ -230,7 +230,7 @@ aot_loc:
 .L76:
 	movq	(%r12,%rbx,8), %rdi
 	movq	%rbp, %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.L74
 	movl	%ebx, %r14d
@@ -290,7 +290,7 @@ aot_need:
 	leaq	AOT_LOCS(%rip), %rax
 	movq	(%rax,%rbx,8), %rdi
 	movq	%r12, %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lanl_hit
 	incl	%ebx
@@ -483,7 +483,7 @@ env_bind:
 	cmpb	(%r12), %cl
 	jne	.Lebn_l
 	movq	%r12, %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.Lebn_l
 .Lebn_hit:
@@ -708,7 +708,7 @@ find_fn0:
 .L131:
 	movq	8(%rbx), %rdi
 	movq	%r12, %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L129
 	addq	$1, %r13
@@ -727,7 +727,7 @@ find_fn0:
 	call	snprintf@PLT
 	movq	%r12, %rsi
 	movq	%rsp, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	movq	fns(%rip), %rbp
 	addq	%rbp, %rbx
 	testl	%eax, %eax
@@ -816,7 +816,7 @@ find_fn:
 	jne	2f
 	movq	%rbx, %rdi
 	movq	24(%r15), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	2f
 	movq	32(%r15), %rax
@@ -864,12 +864,12 @@ find_fn_slow:
 	addq	fns(%rip), %r14
 	movq	8(%r14), %rdi
 	movq	%rbx, %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.Lff_n
 	movq	0(%r14), %rdi
 	movq	%r12, %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.Lff_n
 	movq	%r14, %rax
@@ -883,23 +883,17 @@ find_fn_slow:
 	je	4f
 	movq	%r14, %rdi
 	movq	%rbx, %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lff_none
 	movq	%r14, %rdi
 	call	strlen@PLT
 	leaq	1(%r14,%rax), %r14
 	jmp	3b
-4:	leaq	sp_tab(%rip), %r14
-5:	movq	(%r14), %rdi
-	testq	%rdi, %rdi
+4:	movq	%rbx, %rdi
+	call	sp_row
+	testq	%rax, %rax
 	je	.Lff_orig
-	movq	%rbx, %rsi
-	call	strcmp@PLT
-	testl	%eax, %eax
-	je	.Lff_none
-	addq	$16, %r14
-	jmp	5b
 .Lff_none:
 	xorl	%eax, %eax
 	jmp	.Lff_ret
@@ -989,7 +983,7 @@ find_method:
 	leaq	1(%rax), %rdi
 	movq	%r12, %rsi
 	pushq	%r8
-	call	strcmp@PLT
+	call	qcmp
 	popq	%r8
 	testl	%eax, %eax
 	jne	.Lfm_next
@@ -1158,6 +1152,77 @@ fopen_text:				/* fopen, but a folder is a miss: its size is not one */
 	popq	%rbx
 	ret
 	.size	fopen_text, .-fopen_text
+
+	.type	fread_all, @function
+fread_all:				/* FILE* > text in the arena: to the end, for /proc and pipes say no size */
+	pushq	%rbx
+	pushq	%rbp
+	pushq	%r12
+	pushq	%r13
+	subq	$8, %rsp
+	movq	%rdi, %rbx
+	xorl	%esi, %esi
+	movl	$2, %edx
+	call	fseek@PLT
+	movq	%rbx, %rdi
+	call	ftell@PLT
+	movq	%rax, %r12
+	testq	%rax, %rax
+	jg	1f
+	movl	$65536, %r12d
+1:	addq	$1, %r12			/* one more, to see the end without growing */
+	movq	%rbx, %rdi
+	xorl	%esi, %esi
+	xorl	%edx, %edx
+	call	fseek@PLT
+	movq	%rbx, %rdi
+	call	clearerr@PLT
+	movq	%r12, %rdi
+	call	malloc@PLT
+	movq	%rax, %rbp
+	xorl	%r13d, %r13d			/* r13 = bytes so far */
+2:	testq	%rbp, %rbp
+	je	4f
+	leaq	0(%rbp,%r13), %rdi
+	movl	$1, %esi
+	movq	%r12, %rdx
+	subq	%r13, %rdx
+	movq	%rbx, %rcx
+	call	fread@PLT
+	addq	%rax, %r13
+	testq	%rax, %rax
+	je	3f
+	cmpq	%r12, %r13
+	jb	2b
+	addq	%r12, %r12
+	movq	%rbp, %rdi
+	movq	%r12, %rsi
+	call	realloc@PLT
+	movq	%rax, %rbp
+	jmp	2b
+3:	leaq	1(%r13), %rdi
+	call	aalloc
+	movq	%rax, %r12
+	movq	%rax, %rdi
+	movq	%rbp, %rsi
+	movq	%r13, %rdx
+	call	memcpy@PLT
+	movb	$0, (%r12,%r13)
+	movq	%rbp, %rdi
+	call	free@PLT
+	movq	%r12, %rax
+	jmp	5f
+4:	leaq	.LC_nomem(%rip), %rdi
+	xorl	%eax, %eax
+	call	die
+5:	addq	$8, %rsp
+	popq	%r13
+	popq	%r12
+	popq	%rbp
+	popq	%rbx
+	ret
+.LC_nomem: .string "read_file: no memory for the file"
+	.size	fread_all, .-fread_all
 	.type	read_file, @function
 read_file:
 .LFB89:
@@ -1896,7 +1961,7 @@ ty_find:
 	je	.Ltynx
 	pushq	%rdi
 	pushq	%rcx
-	call	strcmp@PLT
+	call	qcmp
 	popq	%rcx
 	popq	%rdi
 	testl	%eax, %eax
@@ -1955,7 +2020,7 @@ ty_set_body:
 	je	.Ltysn
 	movq	%rbx, %rdi
 	pushq	%rcx
-	call	strcmp@PLT
+	call	qcmp
 	popq	%rcx
 	testl	%eax, %eax
 	je	.Ltysw
@@ -2091,7 +2156,7 @@ rec_field_ty:					/* rdi=field name → eax type, 6 = unknown */
 	movq	8(%r13), %rax
 	movq	(%rax,%r14,8), %rdi
 	movq	%r12, %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	3f
 	movq	16(%r13), %rax
@@ -2228,7 +2293,7 @@ check_expr:
 	movl	%ecx, (%rsp)
 	movq	%rax, %rdi
 	movq	%rax, %r14
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.L234
 	testq	%rbp, %rbp
@@ -2333,32 +2398,32 @@ check_expr:
 	.cfi_restore_state
 	leaq	.LC18(%rip), %rsi
 	movq	%r14, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L342
 	leaq	.LC19(%rip), %rsi
 	movq	%r14, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L342
 	leaq	.LC21(%rip), %rsi
 	movq	%r14, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L242
 	leaq	.LC22(%rip), %rsi
 	movq	%r14, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L242
 	leaq	.LC23(%rip), %rsi
 	movq	%r14, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L242
 	leaq	.LC25(%rip), %rsi
 	movq	%r14, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.Lchk_xc
 	testq	%rbp, %rbp
@@ -2397,17 +2462,17 @@ check_expr:
 .Lchk_xc:
 	leaq	.LCxc_gs(%rip), %rsi
 	movq	%r14, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lchk_xc_need
 	leaq	.LCxc_as(%rip), %rsi
 	movq	%r14, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lchk_xc_need
 	leaq	.LCxc_fa(%rip), %rsi
 	movq	%r14, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.L245
 .Lchk_xc_need:
@@ -2421,97 +2486,97 @@ check_expr:
 .L245:
 	leaq	.LC27(%rip), %rsi
 	movq	%r14, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L244
 	leaq	.LC28(%rip), %rsi
 	movq	%r14, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L244
 	leaq	.LC29(%rip), %rsi
 	movq	%r14, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L244
 	leaq	.LC30(%rip), %rsi
 	movq	%r14, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L244
 	leaq	.LC31(%rip), %rsi
 	movq	%r14, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L244
 	leaq	.LC32(%rip), %rsi
 	movq	%r14, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L244
 	leaq	.LC33(%rip), %rsi
 	movq	%r14, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L244
 	leaq	.LC34(%rip), %rsi
 	movq	%r14, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L249u
 	leaq	.LC35(%rip), %rsi
 	movq	%r14, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L233
 	leaq	.LC36(%rip), %rsi
 	movq	%r14, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L233
 	leaq	.LC37(%rip), %rsi
 	movq	%r14, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L233
 	leaq	.LC38(%rip), %rsi
 	movq	%r14, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L244
 	leaq	.LC39(%rip), %rsi
 	movq	%r14, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L244
 	leaq	.LC40(%rip), %rsi
 	movq	%r14, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L244
 	leaq	.LC41(%rip), %rsi
 	movq	%r14, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L244
 	leaq	.LC42(%rip), %rsi
 	movq	%r14, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L246
 	leaq	.LC43(%rip), %rsi
 	movq	%r14, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L246
 	leaq	.LC44(%rip), %rsi
 	movq	%r14, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L340
 	leaq	.LC45(%rip), %rsi
 	movq	%r14, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	movl	(%rsp), %ecx
 	testl	%eax, %eax
 	je	.L345
@@ -2539,7 +2604,7 @@ check_expr:
 	jne	.L249k
 	leaq	.LClen(%rip), %rsi
 	movq	%r14, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.L249u
 	movl	$1, %eax
@@ -2699,7 +2764,7 @@ check_stmts:
 	jne	.Lforty_go
 	movq	24(%rax), %rdi
 	leaq	.LCrange(%rip), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	movl	$6, %esi
 	testl	%eax, %eax
 	jne	.Lforty_go
@@ -2815,7 +2880,7 @@ match_id:
 	movq	%rdi, %rsi
 	movq	%rax, %rdi
 	movl	%edx, 12(%rsp)
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L392
 	xorl	%eax, %eax
@@ -3858,7 +3923,7 @@ aot_expr:
 .L422:
 	movq	0(%rbp,%rbx,8), %rdi
 	movq	%r14, %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.L420
 	movl	%ebx, %r15d
@@ -3928,7 +3993,7 @@ aot_expr:
 	movq	%r15, 176(%rsp)
 	.cfi_offset 12, -32
 	.cfi_offset 15, -16
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.L435
 	cmpl	$1, 40(%rbp)
@@ -4008,7 +4073,7 @@ aot_expr:
 	testq	%rsi, %rsi
 	jz	.Laot_call_normal
 	movq	8(%r15), %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.Laot_call_normal
 	/* args already in rdi.. (reg.0); spill to frame slots. arity from callee. */
@@ -4694,7 +4759,7 @@ aot_try_match_int:
 	testq	%rdi, %rdi
 	je	.Latm0
 	leaq	.LCmunder(%rip), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.Latm0
 	incl	%r13d
@@ -4869,12 +4934,12 @@ aot_try_match_tagged:
 	/* ident: _ | None | nullary enum name (Dot) */
 	movq	16(%r15), %rdi
 	leaq	.LCmunder(%rip), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Latt_wild
 	movq	16(%r15), %rdi
 	leaq	.LCnone(%rip), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.Latt_nullary
 	/* None ident → tag 0 */
@@ -4971,28 +5036,28 @@ aot_try_match_tagged:
 .Latt_ctor:
 	movq	16(%r15), %rdi
 	leaq	.LCsome(%rip), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	1f
 	movl	$1, %edx
 	jmp	.Latt_ctag
 1:	movq	16(%r15), %rdi
 	leaq	.LCnone(%rip), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	2f
 	movl	$0, %edx
 	jmp	.Latt_ctag0
 2:	movq	16(%r15), %rdi
 	leaq	.LCok(%rip), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	3f
 	movl	$2, %edx
 	jmp	.Latt_ctag
 3:	movq	16(%r15), %rdi
 	leaq	.LCerr(%rip), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.Latt_cname
 	movl	$3, %edx
@@ -5032,7 +5097,7 @@ aot_try_match_tagged:
 	testq	%rdi, %rdi
 	je	.Latt_cnext
 	leaq	.LCmunder(%rip), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Latt_cnext
 	/* load payload then store to local */
@@ -5073,7 +5138,7 @@ aot_try_match_tagged:
 	jne	.Latt_body
 	movq	16(%rdi), %rdi
 	leaq	.LCmunder(%rip), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Latt_body
 	movq	24(%r15), %rax
@@ -5509,7 +5574,7 @@ aot_try_inc:
 	jne	.Lati0
 	movq	16(%rax), %rdi
 	movq	%r12, %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.Lati0
 	movq	56(%r13), %rax
@@ -5607,7 +5672,7 @@ aot_try_hot_while:
 	jne	.Lath0
 	movq	8(%r14), %rdi
 	movq	16(%rcx), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.Lath0
 	movq	8(%r14), %r15
@@ -5630,19 +5695,19 @@ aot_try_hot_while:
 	movq	48(%rax), %rcx
 	movq	8(%r14), %rdi
 	movq	16(%rcx), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.Lath0
 	/* Map: cond left=i, right=n; find which stmt incs i vs a */
 	movq	16(%r12), %rdi
 	movq	8(%r14), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lath_order_ok
 	/* maybe stmt0 is i and stmt1 is a — then r15 is a, need swap names */
 	movq	16(%r12), %rdi
 	movq	%r15, %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.Lath0
 	/* r15=i name, 8(%r14)=a name — swap into r15=a, keep i from r12 */
@@ -6044,7 +6109,7 @@ aot_has:
 	leaq	AOT_LOCS(%rip), %rax
 	movq	(%rax,%rbx,8), %rdi
 	movq	%r12, %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	3f
 	incl	%ebx
@@ -6078,7 +6143,7 @@ aot_for_body:
 	testq	%rdi, %rdi
 	je	.Lafr0
 	leaq	.LCrange(%rip), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.Lafr0
 	movq	120(%rbx), %rax
@@ -6135,7 +6200,7 @@ aot_for_body:
 	movq	8(%rax), %r14
 	movq	16(%rsi), %rdi
 	movq	%r14, %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.Lafr_gen
 	movq	112(%rbx), %rsi
@@ -6143,7 +6208,7 @@ aot_for_body:
 	movq	16(%rax), %rdx
 	movq	56(%rdx), %rdi
 	movq	16(%rdi), %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.Lafr_gen
 	/* r12=lo r13=hi; acc name @ 8(stmt) */
@@ -6214,12 +6279,12 @@ aot_for_body:
 	movq	64(%rbx), %rax
 	movq	8(%rax), %rdi
 	movq	16(%r12), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.Lafr_hash_bad
 	movq	112(%rbx), %rsi
 	movq	16(%r13), %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.Lafr_hash_bad
 	movq	64(%rbx), %rax
@@ -6871,7 +6936,7 @@ aot_emit_all:
 .L527:
 	movq	8(%rbx), %rdi
 	leaq	.LC85(%rip), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	cmove	%rbx, %r13
 	addq	$96, %rbx
@@ -6906,7 +6971,7 @@ aot_emit_all:
 	leaq	.LC85(%rip), %rsi
 	addq	%rbp, %r12
 	movq	8(%r12), %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L531
 	xorl	%esi, %esi
@@ -8381,7 +8446,7 @@ compile_expr:
 .L780:
 	movq	(%r12,%rbp,8), %rdi
 	movq	%r14, %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.L778
 	movq	32(%rsp), %r13
@@ -8434,7 +8499,7 @@ compile_expr:
 .L787:
 	movq	0(%r13,%rbp,8), %rdi
 	movq	%r14, %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.L785
 	movslq	%ebp, %rbp
@@ -8599,7 +8664,7 @@ compile_expr:
 	movq	24(%rsi), %r12
 	leaq	.LC17(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.L817
 	cmpl	$1, 40(%rbp)
@@ -8607,7 +8672,7 @@ compile_expr:
 .L817:
 	leaq	.LCsi(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.Lvmsf
 	cmpl	$1, 40(%rbp)
@@ -8645,7 +8710,7 @@ compile_expr:
 	/* str_float → op 24 */
 	leaq	.LCsf(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.Lvmassert
 	cmpl	$1, 40(%rbp)
@@ -8683,7 +8748,7 @@ compile_expr:
 	/* assert(cond) → compile cond; op 25 */
 	leaq	.LCassert(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.Lvmgrad
 	cmpl	$1, 40(%rbp)
@@ -8721,7 +8786,7 @@ compile_expr:
 	/* grad(fn,x) → compile x; op 26 + fn_index ; returns tangent Float */
 	leaq	.LCgrad(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.Lvmjvp
 	cmpl	$2, 40(%rbp)
@@ -8788,7 +8853,7 @@ compile_expr:
 	/* jvp(fn,x,seed) → op 27 + fn_idx; returns list [y, dy] */
 	leaq	.LCjvp(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.Lvmget
 	cmpl	$3, 40(%rbp)
@@ -8856,7 +8921,7 @@ compile_expr:
 	/* get(list, idx) → op 28 */
 	leaq	.LCget(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.Lvmw
 	cmpl	$2, 40(%rbp)
@@ -8897,7 +8962,7 @@ compile_expr:
 .Lvmw:
 	leaq	.LCwa(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.Lvmw2
 	movl	$3, %r13d
@@ -8905,7 +8970,7 @@ compile_expr:
 .Lvmw2:
 	leaq	.LCws(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.Lvmw3
 	movl	$4, %r13d
@@ -8913,7 +8978,7 @@ compile_expr:
 .Lvmw3:
 	leaq	.LCwm(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.Lvmuser
 	movl	$5, %r13d
@@ -9025,7 +9090,7 @@ compile_expr:
 .Lvmcat:
 	leaq	.LC27(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.L762
 	cmpl	$2, 40(%rbp)
@@ -9489,7 +9554,7 @@ compile_stmts:
 .L869:
 	movq	(%r15,%r12,8), %rdi
 	movq	8(%rsp), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.L867
 	movslq	%r12d, %rbx
@@ -9562,7 +9627,7 @@ compile_stmts:
 .L880:
 	movq	24(%rax), %rdi
 	leaq	.LC17(%rip), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.L949
 	.p2align 4
@@ -10062,7 +10127,7 @@ compile_stmts:
 	jne	.Lvmint
 	movq	16(%r15), %rdi
 	leaq	.LCmunder(%rip), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lvmbody
 .Lvmint:
@@ -10110,7 +10175,7 @@ compile_stmts:
 	jne	.Lvmb2
 	movq	16(%r15), %rdi
 	leaq	.LCmunder(%rip), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lvmnext
 .Lvmb2:
@@ -10188,7 +10253,7 @@ compile_stmts:
 	jne	.L860
 	movq	24(%r15), %rdi
 	leaq	.LCrange(%rip), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.L860
 	cmpl	$2, 40(%r15)
@@ -10426,7 +10491,7 @@ vm_local:
 	movq	%rbx, %rsi
 	pushq	%rcx
 	pushq	%r8
-	call	strcmp@PLT
+	call	qcmp
 	popq	%r8
 	popq	%rcx
 	testl	%eax, %eax
@@ -10506,7 +10571,7 @@ compile_v2_file:
 	addq	%rax, %rbp
 	movq	8(%rbp), %rdi
 	leaq	.LC85(%rip), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.Lcvn
 	movl	%r14d, 56(%rsp)
@@ -10727,7 +10792,7 @@ parse_ty:
 	.cfi_restore_state
 	leaq	.LC106(%rip), %rsi
 	movq	%rbx, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L966
 	cmpl	$73, %r15d
@@ -10737,7 +10802,7 @@ parse_ty:
 .L968:
 	leaq	.LC107(%rip), %rsi
 	movq	%rbx, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L961
 	cmpl	$83, %r15d
@@ -10747,7 +10812,7 @@ parse_ty:
 .L971:
 	leaq	.LC108(%rip), %rsi
 	movq	%rbx, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L972
 	cmpl	$66, %r15d
@@ -10757,7 +10822,7 @@ parse_ty:
 .L974:
 	leaq	.LC109(%rip), %rsi
 	movq	%rbx, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L975
 	cmpl	$70, %r15d
@@ -10772,7 +10837,7 @@ parse_ty:
 .L977:
 	leaq	.LC110(%rip), %rsi
 	movq	%rbx, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L978
 	cmpl	$76, %r15d
@@ -10783,7 +10848,7 @@ parse_ty:
 	leaq	.LC111(%rip), %rsi
 	movq	%rbx, %rdi
 	movl	$6, %r12d
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.L961
 .L980:
@@ -13005,7 +13070,7 @@ parse_fn:
 	movq	8(%r12), %rsi
 	pushq	%r10
 	pushq	%r11
-	call	strcmp@PLT
+	call	qcmp
 	popq	%r11
 	popq	%r10
 	testl	%eax, %eax
@@ -13204,7 +13269,7 @@ parse_fn:
 	leaq	.LC132(%rip), %rsi
 	movq	%rdi, (%rsp)
 	movq	%rdx, 8(%rsp)
-	call	strcmp@PLT
+	call	qcmp
 	movq	8(%rsp), %rdx
 	testl	%eax, %eax
 	jne	.L1235b
@@ -13213,7 +13278,7 @@ parse_fn:
 .L1235b:
 	movq	(%rsp), %rdi
 	leaq	.LCxc_eff(%rip), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	movq	8(%rsp), %rdx
 	testl	%eax, %eax
 	jne	.L1235c
@@ -13222,7 +13287,7 @@ parse_fn:
 .L1235c:
 	movq	(%rsp), %rdi
 	leaq	.LCtui_eff(%rip), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	movq	8(%rsp), %rdx
 	testl	%eax, %eax
 	jne	.L1233
@@ -13440,19 +13505,27 @@ compact_only_gate:
 	testq	%rdi, %rdi
 	je	.Lcg_next
 	leaq	.Lcg_words(%rip), %r8
+	movzbl	(%rdi), %eax
 .Lcg_w:
 	movq	(%r8), %rsi
 	testq	%rsi, %rsi
 	je	.Lcg_item
+	addq	$8, %r8
+	cmpb	(%rsi), %al			/* nearly always the first letter tells */
+	jne	.Lcg_w
+	subq	$8, %r8
 	pushq	%r8
-	call	strcmp@PLT
+	call	qcmp
 	popq	%r8
 	testl	%eax, %eax
 	je	.Lcg_bad
 	movq	8(%r14), %rdi
 	addq	$8, %r8
+	movzbl	(%rdi), %eax
 	jmp	.Lcg_w
 .Lcg_item:
+	cmpb	$0, 1(%rdi)			/* the names of items have one letter */
+	jne	.Lcg_next
 	movq	8(%r14), %rdi
 	leaq	.Lcg_m(%rip), %rsi
 	call	.Lcg_eq
@@ -13532,7 +13605,7 @@ compact_only_gate:
 	.type	.Lcg_eq, @function
 .Lcg_eq:
 	subq	$8, %rsp
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	sete	%al
 	movzbl	%al, %eax
@@ -13547,6 +13620,10 @@ parse_file_buf.isra.0:
 	subq	$88, %rsp
 	.cfi_def_cfa_offset 96
 	movq	%rdi, src(%rip)
+	cmpw	$0x2123, (%rdi)			/* "#!", the line that makes a file a program, */
+	jne	.Lno_hashbang
+	movw	$0x2f2f, (%rdi)			/* is a comment for us */
+.Lno_hashbang:
 	movq	%rbx, 40(%rsp)
 	.cfi_offset 3, -56
 	call	strlen@PLT
@@ -14304,6 +14381,8 @@ load_pipeline:
 	salq	$5, %r12
 	leaq	(%rbx,%r12), %rdx
 	movq	%rdx, (%rsp)
+	cmpq	$0, cmd_path(%rip)		/* our own commands were checked by the tests: `lyn --check tools/cmd/...` */
+	jne	.Ltyfn
 	movl	$0, chk_n(%rip)
 	movq	0(%rdx), %rax
 	movq	%rax, chk_mod(%rip)
@@ -14361,7 +14440,7 @@ load_pipeline:
 	movq	fns(%rip), %rbx
 	leaq	.LC85(%rip), %rsi
 	movq	8(%rbx,%r12), %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	sete	%al
 	addq	$1, %rbp
@@ -14429,10 +14508,10 @@ merge_patch_pipeline:
 	.section	.rodata.str1.8
 	.align 8
 .LC156:
-	.string	"cc -O2 -pthread -o '%s' '%s' '%s/src/kernel/x86_64/i64_add.S' '%s/src/kernel/x86_64/i64_sub.S' '%s/src/kernel/x86_64/i64_mul.S' '%s/src/host/x86_64/aot_rt.S'"
+	.string	"cc -O2 -pthread -Wa,--noexecstack -o '%s' '%s' '%s/src/kernel/x86_64/i64_add.S' '%s/src/kernel/x86_64/i64_sub.S' '%s/src/kernel/x86_64/i64_mul.S' '%s/src/host/x86_64/aot_rt.S'"
 	.section	.rodata.str1.1
 .LC157:
-	.string	"cc -O2 -pthread -o '%s' '%s' '%s/src/host/x86_64/aot_rt.S'"
+	.string	"cc -O2 -pthread -Wa,--noexecstack -o '%s' '%s' '%s/src/host/x86_64/aot_rt.S'"
 .LC158:
 	.string	"aot link failed"
 .LC159:
@@ -14678,7 +14757,7 @@ import_module:
 .L1397:
 	movq	(%rbx), %rdi
 	leaq	32(%rsp), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.L1405
 	movq	%r12, %rdi
@@ -14715,6 +14794,10 @@ import_module:
 	movb	$0, (%rbx,%rbp)
 	movq	%r12, %rdi
 	call	fclose@PLT
+	movq	%rbx, %rdi			/* a command: only what it uses of the module */
+	movq	%rbp, %rsi
+	leaq	32(%rsp), %rdx
+	call	prune
 	movl	nloaded(%rip), %eax
 	movq	loaded(%rip), %rdi
 	leal	1(%rax), %r12d
@@ -15038,207 +15121,207 @@ eval_call_core:
 	movl	ec_user(%rip), %eax		/* known to be a user function (kits.S) */
 	testl	%eax, %eax
 	jne	.Lec_user
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L1607
 	leaq	.LCev_ss(%rip), %rsi
 	movq	%rbp, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lev_str_slice
 	leaq	.LCev_sc(%rip), %rsi
 	movq	%rbp, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lev_str_contains
 	leaq	.LC27(%rip), %rsi
 	movq	%rbp, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L1608
 	leaq	.LC35(%rip), %rsi
 	movq	%rbp, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L1609
 	leaq	.LC36(%rip), %rsi
 	movq	%rbp, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L1610
 	leaq	.LC169(%rip), %rsi
 	movq	%rbp, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L1611
 	leaq	.LC37(%rip), %rsi
 	movq	%rbp, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L1612
 	leaq	.LC44(%rip), %rsi
 	movq	%rbp, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L1613
 	leaq	.LC170(%rip), %rsi
 	movq	%rbp, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L1614
 	leaq	.LC171(%rip), %rsi
 	movq	%rbp, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L1615
 	leaq	.LC172(%rip), %rsi
 	movq	%rbp, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L1616
 	leaq	.LC173(%rip), %rsi
 	movq	%rbp, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L1617
 	leaq	.LC174(%rip), %rsi
 	movq	%rbp, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L1618
 	leaq	.LC175(%rip), %rsi
 	movq	%rbp, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L1619
 	leaq	.LC176(%rip), %rsi
 	movq	%rbp, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L1620
 	leaq	.LC177(%rip), %rsi
 	movq	%rbp, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L1621
 	leaq	.LC178(%rip), %rsi
 	movq	%rbp, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L1622
 	leaq	.LC179(%rip), %rsi
 	movq	%rbp, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L1623
 	leaq	.LC180(%rip), %rsi
 	movq	%rbp, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L1624
 	leaq	.LC181(%rip), %rsi
 	movq	%rbp, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L1625
 	leaq	.LC21(%rip), %rsi
 	movq	%rbp, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L1443
 	leaq	.LC23(%rip), %rsi
 	movq	%rbp, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L1443
 	leaq	.LC22(%rip), %rsi
 	movq	%rbp, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L1626
 	leaq	.LC28(%rip), %rsi
 	movq	%rbp, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L1627
 	leaq	.LC29(%rip), %rsi
 	movq	%rbp, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L1628
 	leaq	.LC31(%rip), %rsi
 	movq	%rbp, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L1629
 	leaq	.LC45(%rip), %rsi
 	movq	%rbp, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L1630
 	leaq	.LC33(%rip), %rsi
 	movq	%rbp, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L1631
 	leaq	.LC34(%rip), %rsi
 	movq	%rbp, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L1632
 	leaq	.LC32(%rip), %rsi
 	movq	%rbp, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L1633
 	leaq	.LC25(%rip), %rsi
 	movq	%rbp, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L1634
 	leaq	.LC19(%rip), %rsi
 	movq	%rbp, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L1496
 	leaq	.LC30(%rip), %rsi
 	movq	%rbp, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L1496
 	leaq	.LC38(%rip), %rsi
 	movq	%rbp, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L1511
 	leaq	.LC40(%rip), %rsi
 	movq	%rbp, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L1511
 	leaq	.LC39(%rip), %rsi
 	movq	%rbp, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L1519
 	leaq	.LC41(%rip), %rsi
 	movq	%rbp, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L1519
 	leaq	.LC42(%rip), %rsi
 	movq	%rbp, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L1530
 	leaq	.LC43(%rip), %rsi
 	movq	%rbp, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L1530
 	leaq	.LC18(%rip), %rsi
 	movq	%rbp, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L1635
 	jmp	.Lec_try
@@ -15727,26 +15810,9 @@ eval_call_core:
 	movq	%rax, %r12
 	testq	%rax, %rax
 	je	.L1645
-	xorl	%esi, %esi
-	movl	$2, %edx
 	movq	%rax, %rdi
-	call	fseek@PLT
-	movq	%r12, %rdi
-	call	ftell@PLT
-	xorl	%edx, %edx
-	xorl	%esi, %esi
-	movq	%r12, %rdi
-	movq	%rax, %r14
-	call	fseek@PLT
-	leaq	1(%r14), %rdi
-	call	aalloc
-	movq	%r12, %rcx
-	movq	%r14, %rdx
-	movl	$1, %esi
+	call	fread_all
 	movq	%rax, %rbp
-	movq	%rax, %rdi
-	call	fread@PLT
-	movb	$0, 0(%rbp,%r14)
 	movq	%r12, %rdi
 	call	fclose@PLT
 	jmp	.L1466
@@ -15841,9 +15907,13 @@ eval_call_core:
 	movq	288(%rsp), %rdi
 	movq	%rax, %rsi
 	call	fputs@PLT
-	movq	%rbp, %rdi
+	movl	%eax, %r12d
+	movq	%rbp, %rdi			/* a full disk may show only when it closes */
 	call	fclose@PLT
-	jmp	.L1601
+	orl	%r12d, %eax
+	js	.L1646
+	leaq	.LC138(%rip), %rbp		/* --check says that it gives a text: an empty one */
+	jmp	.L1466
 .L1627:
 	movq	(%r12), %rsi
 	leaq	272(%rsp), %rdi
@@ -16145,7 +16215,7 @@ ta_parse_int:
 .L1499:
 	leaq	.LC19(%rip), %rsi
 	movq	%rbp, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.L1500
 	movq	(%r12), %rsi
@@ -16484,7 +16554,7 @@ ta_parse_int:
 	movq	%r14, %rsi
 	movq	(%rdx), %rdi
 	movq	%rdx, 8(%rsp)
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.L1526
 	movq	8(%rsp), %rdx
@@ -16575,7 +16645,7 @@ ta_parse_int:
 .L1645:
 	leaq	.LC23(%rip), %rsi
 	movq	%rbp, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.L1447
 	leaq	.LC138(%rip), %rdi
@@ -16623,13 +16693,13 @@ ta_parse_int:
 	leaq	320(%rsp), %rsi
 	movq	%rdx, 8(%rsp)
 	movq	%rdx, %r13
-	call	strcmp@PLT
+	call	qcmp
 	movq	%r13, %rdx
 	testl	%eax, %eax
 	jne	.L1540
 	movq	8(%r13), %rdi
 	leaq	1856(%rsp), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	movq	%r13, %rdx
 	testl	%eax, %eax
 	je	.L1537
@@ -16642,7 +16712,7 @@ ta_parse_int:
 .L1538:
 	leaq	.LCrange(%rip), %rsi
 	movq	%rbp, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.L1538d
 	cmpl	$2, %r15d
@@ -16694,7 +16764,7 @@ ta_parse_int:
 	/* loan(x) — identity (F-SAFE-04); checker tracks loan separately */
 	leaq	.LCloan(%rip), %rsi
 	movq	%rbp, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.L1538e
 	cmpl	$1, %r15d
@@ -16940,7 +17010,7 @@ eval_expr:
 .L1682:
 	movq	0(%rbp), %rdi
 	movq	%r14, %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.L1681
 	movdqu	8(%rbp), %xmm0
@@ -17203,7 +17273,7 @@ eval_expr:
 	movq	128(%rsp), %rsi
 	movq	80(%rsp), %rdi
 	movq	%rcx, (%rsp)
-	call	strcmp@PLT
+	call	qcmp
 	cmpb	$61, %bpl
 	movq	(%rsp), %rcx
 	pxor	%xmm0, %xmm0
@@ -17739,7 +17809,7 @@ eval_stmts:
 .L1805:
 	leaq	.LC124(%rip), %rsi
 	movq	%rbx, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L1845
 	cmpl	$2, 44(%rsp)
@@ -17751,7 +17821,7 @@ eval_stmts:
 .Lsurf_pat_tag:
 	movq	80(%rsp), %rsi
 	movq	%rbx, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.L1797
 	.p2align 4
@@ -17911,7 +17981,7 @@ eval_stmts:
 .L1778:
 	movq	(%r14), %rdi
 	movq	%rbp, %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.L1776
 	movq	16(%r13), %rsi
@@ -18522,14 +18592,14 @@ main:
 	je	.L1902
 	leaq	.LC215(%rip), %rsi
 	movq	%rbx, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L2068
 	leaq	.LC217(%rip), %rsi
 	movq	%rbx, %rdi
 	movq	%rbp, 176(%rsp)
 	.cfi_offset 6, -48
-	call	strcmp@PLT
+	call	qcmp
 	movl	%eax, %ebp
 	testl	%eax, %eax
 	jne	.L1903
@@ -18541,7 +18611,7 @@ main:
 	jle	.Lfmt_file
 	movq	%rdi, %r14
 	leaq	.Lfmt_compact(%rip), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.Lfmt_file0
 	cmpl	$4, %r13d
@@ -18688,7 +18758,7 @@ main:
 	.cfi_restore 14
 	leaq	.LCquantum(%rip), %rsi
 	movq	%rbx, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.Lnotquantum
 	movq	stdout(%rip), %rsi
@@ -18699,7 +18769,7 @@ main:
 .Lnotquantum:
 	leaq	.LClayered(%rip), %rsi
 	movq	%rbx, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.Lnotlayered
 	movq	stdout(%rip), %rsi
@@ -18710,14 +18780,14 @@ main:
 .Lnotlayered:
 	leaq	.LC229(%rip), %rsi
 	movq	%rbx, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.L1919
 	cmpl	$2, %r13d
 	je	.L2064
 	movq	16(%r12), %rdi
 	leaq	.LC191(%rip), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.Lharnessfile
 	call	read_stdin
@@ -18896,7 +18966,7 @@ main:
 	.cfi_offset 6, -48
 	leaq	.LC244(%rip), %rsi
 	movq	%rbx, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.L1953
 	cmpl	$2, %r13d
@@ -18956,7 +19026,7 @@ main:
 .Lvm_fb_n:
 	movq	8(%rbp), %rdi
 	leaq	.LC85(%rip), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	cmove	%rbp, %rbx
 	addl	$1, %r14d
@@ -19119,19 +19189,19 @@ main:
 .L1953:
 	leaq	.LC245(%rip), %rsi
 	movq	%rbx, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L2074
 	leaq	.LC251(%rip), %rsi
 	movq	%rbx, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.L1964
 	cmpl	$4, %r13d
 	jle	.L2064
 	movq	24(%r12), %rdi
 	leaq	.LC246(%rip), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.L2064
 	movq	16(%r12), %rbx
@@ -19241,7 +19311,7 @@ main:
 	leaq	.LC246(%rip), %rsi
 	movq	%r15, 208(%rsp)
 	.cfi_offset 15, -16
-	call	strcmp@PLT
+	call	qcmp
 	movl	%eax, %r15d
 	testl	%eax, %eax
 	jne	.L1904
@@ -19292,42 +19362,42 @@ main:
 	.cfi_restore_state
 	leaq	.LC253(%rip), %rsi
 	movq	%rbx, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L1966
 	leaq	.LC254(%rip), %rsi
 	movq	%rbx, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L1966
 	leaq	.LC255(%rip), %rsi
 	movq	%rbx, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.L1968
 	leaq	.LC256(%rip), %rsi
 	movq	%rbx, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lsafe_check
 	leaq	.LCprof(%rip), %rsi
 	movq	%rbx, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lprof
 	leaq	.LCdebug(%rip), %rsi
 	movq	%rbx, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Ldebug
 	leaq	.LCsafe_own(%rip), %rsi
 	movq	%rbx, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lsafe_own
 	leaq	.LChot_patch(%rip), %rsi
 	movq	%rbx, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lhot_patch
 	cmpb	$45, (%rbx)
@@ -19342,7 +19412,7 @@ main:
 .L1972:
 	movq	8(%rbp), %rdi
 	leaq	.LC85(%rip), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	cmove	%rbp, %rbx
 	addl	$1, %r12d
@@ -19366,7 +19436,7 @@ main:
 	jle	.L2064
 	movq	24(%r12), %rdi
 	leaq	.LC246(%rip), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.L2064
 	movq	32(%r12), %rsi
@@ -19394,7 +19464,7 @@ main:
 .Lhp_next:
 	movq	8(%rbp), %rdi
 	leaq	.LC85(%rip), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	cmove	%rbp, %rbx
 	addl	$1, %r14d
@@ -19462,7 +19532,7 @@ main:
 	movq	%rax, %r12
 	movq	8(%rax), %rdi
 	leaq	.LC85(%rip), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	cmove	%r12, %rbx
 	movl	dbg_on(%rip), %eax
@@ -19503,7 +19573,7 @@ main:
 .Lsc_next:
 	movq	8(%rbp), %rdi
 	leaq	.LC85(%rip), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	cmove	%rbp, %rbx
 	addl	$1, %r12d

@@ -1,0 +1,72 @@
+m/scram
+i/hash
+
+/// SCRAM (RFC 5802 and 7677): proves a password without sending it, and that the server knows it too.
+///   a := scram.start("ana")                      [first message without its head, our number]
+///   b := scram.answer(256,pw,get(a,0),get(a,1),said)   ["", last message, what the server must answer]
+///                                                or [reason, "", ""]
+/// kind 256 is SCRAM-SHA-256, 1 is SCRAM-SHA-1. Send "n,," in front of the first message.
+
+f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
+.f/part(s:S,k:S)>S{
+  xs:=str_split(s,",")
+  i:=0
+  @i<len(xs){
+    ?str_find(get(xs,i),str_concat(k,"="))==0{^str_slice(get(xs,i),str_len(k)+1,str_len(get(xs,i)))}
+    i=i+1
+  }
+  ^""
+}
+.f/start(user:S)>L[S]/io{
+  m:=ffi_mem(18)
+  ?c("getrandom",[m,18,0])!=18{^["",""]}
+  nonce:=hash.base64(m,18)
+  r:=ffi_free(m)
+  ^[str_join(["n=",str_replace(str_replace(user,"=","=3D"),",","=2C"),",r=",nonce],""),nonce]
+}
+f/count(s:S)>I{
+  ?s==""{^0}
+  ?str_len(s)>9{^0}
+  i:=0
+  @i<str_len(s){
+    ?str_contains("0123456789",str_slice(s,i,i+1))==false{^0}
+    i=i+1
+  }
+  ^json_parse(s)
+}
+.f/answer(kind:I,pw:S,first:S,nonce:S,said:S)>L[S]/io{
+  their:=part(said,"r")
+  ?nonce==""{^["no random numbers","",""]}
+  /// it must go on from our number, and ask for real work but not for ever
+  ?str_find(their,nonce)!=0{^["the server did not answer our question","",""]}
+  ?their==nonce{^["the server did not answer our question","",""]}
+  rounds:=count(part(said,"i"))
+  ?rounds<4096{^["the server asks for too few rounds","",""]}
+  ?rounds>10000000{^["the server asks for too many rounds","",""]}
+  z:=hash.size(kind)
+  salt:=hash.from64(part(said,"s"))
+  p:=c("strdup",[pw])
+  salted:=hash.stretch(kind,p,str_len(pw),get(salt,0),get(salt,1),rounds)
+  w1:=c("strdup",["Client Key"])
+  w2:=c("strdup",["Server Key"])
+  ck:=hash.mac(kind,salted,z,w1,10)
+  sk:=hash.mac(kind,salted,z,w2,10)
+  stored:=hash.of(kind,ck,z)
+  rest:=str_concat("c=biws,r=",their)
+  msg:=str_join([first,said,rest],",")
+  mm:=c("strdup",[msg])
+  sig:=hash.mac(kind,stored,z,mm,str_len(msg))
+  r:=mem_xor(ck,sig,z)
+  proof:=hash.base64(ck,z)
+  sv:=hash.mac(kind,sk,z,mm,str_len(msg))
+  want:=hash.base64(sv,z)
+  r=c("explicit_bzero",[salted,z])
+  r=c("explicit_bzero",[p,str_len(pw)])
+  xs:=[get(salt,0),p,salted,w1,w2,ck,sk,stored,mm,sig,sv]
+  i:=0
+  @i<len(xs){
+    r=ffi_free(get(xs,i))
+    i=i+1
+  }
+  ^["",str_join([rest,",p=",proof],""),want]
+}
