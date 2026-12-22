@@ -1,0 +1,36 @@
+-no-pie -rdynamic -Wl,--sort-section=name,-z,noseparate-code
+src/front/x86_64/fe.S
+src/front/x86_64/fe_surface.S
+src/front/x86_64/prune.S
+src/front/x86_64/image.S
+src/front/x86_64/words.S
+src/host/x86_64/agent.S
+src/host/x86_64/crypt.S
+src/host/x86_64/debug.S
+src/host/x86_64/ffi.S
+src/host/x86_64/gc.S
+src/host/x86_64/grep.S
+src/host/x86_64/jit.S
+src/host/x86_64/json.S
+src/host/x86_64/kits.S
+src/host/x86_64/mathf.S
+src/host/x86_64/native.S
+src/host/x86_64/png.S
+src/host/x86_64/pq.S
+src/host/x86_64/prof.S
+src/host/x86_64/qa.S
+src/host/x86_64/raster.S
+src/host/x86_64/quantum.S
+src/host/x86_64/scan.S
+src/host/x86_64/sort.S
+src/host/x86_64/spine.S
+src/host/x86_64/text.S
+src/host/x86_64/tui.S
+src/host/x86_64/unpack.S
+src/host/x86_64/vm2.S
+src/kernel/x86_64/cmp.S
+src/kernel/x86_64/i64_add.S
+src/kernel/x86_64/i64_mul.S
+src/kernel/x86_64/i64_sub.S
+src/kernel/x86_64/ovf.S
+-ldl -lpthread

@@ -730,11 +730,8 @@ bc_run_v2:
 	movq	%rax, 160(%rsp)
 	leaq	128(%rsp), %rdi
 	movl	$32, %esi
-	leaq	.Lv2ftoa(%rip), %rdx
-	# snprintf(buf,32,"%g", bits as double) — load into xmm0
 	movsd	160(%rsp), %xmm0
-	movb	$1, %al
-	call	al_snprintf
+	call	flt_put
 	leaq	128(%rsp), %rdi
 	call	strlen@PLT
 	leaq	1(%rax), %rdi
@@ -954,7 +951,6 @@ bc_run_v2:
 .Lv2ebad: .string	"vm op"
 .Lv2lld: .string	"%lld\n"
 .Lv2itoa: .string	"%lld"
-.Lv2ftoa: .string	"%g"
 .Lv2eassert: .string	"assert failed"
 	.align 8
 .Lv2one: .double 1.0

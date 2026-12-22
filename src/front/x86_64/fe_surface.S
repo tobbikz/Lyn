@@ -6,36 +6,13 @@
 /* rdi = NUL string of digits and one dot. xmm0 = value. */
 	.globl	surf_atof
 	.type	surf_atof, @function
-surf_atof:
-	pxor	%xmm0, %xmm0
-	movsd	.Lsurf_ten(%rip), %xmm2
-.Lat_i:
-	movzbl	(%rdi), %eax
-	testb	%al, %al
-	je	.Lat_done
-	cmpb	$46, %al
-	je	.Lat_dot
-	subb	$48, %al
-	mulsd	%xmm2, %xmm0
-	cvtsi2sdl	%eax, %xmm1
-	addsd	%xmm1, %xmm0
-	addq	$1, %rdi
-	jmp	.Lat_i
-.Lat_dot:
-	addq	$1, %rdi
-	movsd	.Lsurf_tenth(%rip), %xmm3
-.Lat_f:
-	movzbl	(%rdi), %eax
-	testb	%al, %al
-	je	.Lat_done
-	subb	$48, %al
-	cvtsi2sdl	%eax, %xmm1
-	mulsd	%xmm3, %xmm1
-	addsd	%xmm1, %xmm0
-	mulsd	.Lsurf_tenth(%rip), %xmm3
-	addq	$1, %rdi
-	jmp	.Lat_f
-.Lat_done:
+surf_atof:					/* the nearest one: digit by digit it was off in the last places */
+	pushq	%rbp
+	movq	%rsp, %rbp
+	andq	$-16, %rsp
+	xorl	%esi, %esi
+	call	strtod@PLT
+	leave
 	ret
 	.size	surf_atof, .-surf_atof
 
@@ -710,6 +687,8 @@ surf_enum_of:
 	.size	surf_enum_of, .-surf_enum_of
 
 	.type	surf_variant, @function
+	.globl	surf_variant_there
+surf_variant_there:
 surf_variant:
 	movl	nenums(%rip), %ecx
 	testl	%ecx, %ecx
@@ -1409,9 +1388,12 @@ surf_print:
 	ret
 .Lpr_f:
 	movsd	8(%rbx), %xmm0
-	leaq	.Lsurf_fg(%rip), %rdi
-	movl	$1, %eax
-	call	al_printf
+	subq	$48, %rsp
+	movq	%rsp, %rdi
+	call	flt_put
+	movq	%rsp, %rdi
+	call	puts@PLT
+	addq	$48, %rsp
 	movl	$1, %eax
 	popq	%rbx
 	ret
@@ -1484,9 +1466,7 @@ surf_print:
 	pushq	%rdx
 	pushq	%rcx
 	pushq	%r8
-	leaq	.Lsurf_g(%rip), %rdi
-	movl	$1, %eax
-	call	al_printf
+	call	flt_out
 	popq	%r8
 	popq	%rcx
 	popq	%rdx
@@ -2269,6 +2249,7 @@ surf_eval_try:
 
 	.globl	surf_is_ctor
 	.type	surf_is_ctor, @function
+	.globl	surf_is_ctor
 surf_is_ctor:
 	pushq	%rdi
 	leaq	.Lsurf_some(%rip), %rsi
@@ -2892,11 +2873,9 @@ surf_host_call:
 	call	al_aalloc
 	movq	%rax, %rdi
 	movl	$64, %esi
-	leaq	.Lsurf_g(%rip), %rdx
-	movl	$1, %eax
 	subq	$16, %rsp
 	movq	%rdi, (%rsp)
-	call	al_snprintf
+	call	flt_put
 	movq	(%rsp), %rdi
 	addq	$16, %rsp
 	call	al_astr
@@ -5472,17 +5451,9 @@ surf_rev_accum:
 	.string	"no field %s"
 .Lsurf_call:
 	.string	"not callable"
-.Lsurf_fg:
-	.string	"%g\n"
-.Lsurf_g:
-	.string	"%g"
 .Lsurf_lld:
 	.string	"%lld"
 	.align 8
-.Lsurf_ten:
-	.double 10.0
-.Lsurf_tenth:
-	.double 0.1
 .Lsurf_pat:
 	.string	"line %d: record pattern"
 .Lsurf_plit:
@@ -5888,8 +5859,19 @@ surf_fmt_stmt:
 	je	.Lst_mt
 	cmpl	$7, %eax
 	je	.Lst_for
+	leaq	wo_break(%rip), %rsi
+	cmpl	$8, %eax
+	je	1f
+	leaq	wo_cont(%rip), %rsi
+	cmpl	$9, %eax
+	je	1f
 	movq	16(%rbx), %rdi
 	call	surf_fmt_expr
+	popq	%rbx
+	ret
+1:	leaq	.Lfm_s(%rip), %rdi
+	xorl	%eax, %eax
+	call	al_printf
 	popq	%rbx
 	ret
 .Lst_bind:
@@ -6293,9 +6275,7 @@ surf_fmt_expr:
 	jmp	.Lfx_d
 .Lfx_fl:
 	movsd	8(%rbx), %xmm0
-	leaq	.Lfm_g(%rip), %rdi
-	movl	$1, %eax
-	call	al_printf
+	call	flt_lit
 	jmp	.Lfx_d
 .Lfx_rec:
 	movq	16(%rbx), %rsi
@@ -6451,7 +6431,6 @@ surf_fmt_expr:
 .Lfm_bind: .string ":="
 .Lfm_else: .string "}:{"
 .Lfm_lld: .string "%lld"
-.Lfm_g: .string "%g"
 .Lfm_true: .string "true"
 .Lfm_false: .string "false"
 .Lfm_eq: .string "=="

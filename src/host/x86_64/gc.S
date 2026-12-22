@@ -16,7 +16,7 @@
 	.set	NBLK, 131072			/* 8 GiB */
 	.set	LARGE, 254
 	.set	CONT, 255
-	.set	GC_MIN, 33554432		/* collect at least every 32 MiB */
+	.set	GC_MIN, 4194304		/* collect at least every 4 MiB: it fits in the cache, and less is as slow as more */
 	.text
 
 	.type	gc_boot, @function
@@ -49,38 +49,20 @@ gc_boot:					/* before main: (argc, argv, envp) */
 /* reserve the heap and its tables, once */
 	.type	gc_init, @function
 gc_init:
-	movabsq	$8589934592+65536, %rsi
-	call	gc_map
-	addq	$65535, %rax
-	andq	$-65536, %rax
-	movq	%rax, gc_heap(%rip)
-	movl	$NBLK, %esi			/* class of each block, 0 = free */
-	call	gc_map
-	movq	%rax, gc_cls(%rip)
-	movl	$NBLK*4, %esi			/* LARGE: length; CONT: distance to the first */
-	call	gc_map
-	movq	%rax, gc_len(%rip)
-	movl	$NBLK*256, %esi			/* mark bits */
-	call	gc_map
-	movq	%rax, gc_bits(%rip)
-	movl	$536870912, %esi		/* mark stack */
+	/* one piece: mark stack (512 MB), mark bits, lengths, classes, heap. Those that are used first are together, and share the
+	   pages of the system that say where memory is */
+	movabsq	$536870912+NBLK*256+NBLK*4+NBLK+8589934592+65536, %rsi
 	call	gc_map
 	movq	%rax, gc_stk(%rip)
-	/* size (in 16-byte units) → class */
-	leaq	gc_sz(%rip), %rdx
-	leaq	gc_map16(%rip), %rdi
-	xorl	%ecx, %ecx
-	xorl	%eax, %eax
-1:	movl	%ecx, %esi
-	shll	$4, %esi
-2:	cmpl	(%rdx,%rax,4), %esi
-	jbe	3f
-	incl	%eax
-	jmp	2b
-3:	movb	%al, (%rdi,%rcx)
-	incl	%ecx
-	cmpl	$2048, %ecx
-	jbe	1b
+	addq	$536870912, %rax
+	movq	%rax, gc_bits(%rip)		/* mark bits */
+	addq	$NBLK*256, %rax
+	movq	%rax, gc_len(%rip)		/* LARGE: length; CONT: distance to the first */
+	addq	$NBLK*4, %rax
+	movq	%rax, gc_cls(%rip)		/* class of each block, 0 = free */
+	addq	$NBLK+65535, %rax
+	andq	$-65536, %rax
+	movq	%rax, gc_heap(%rip)
 	movq	$GC_MIN, gc_limit(%rip)
 	ret
 gc_map:						/* rsi=size → rax, zero pages, no reserve */
@@ -556,6 +538,29 @@ gc_release:
 	.section	.rodata
 	.align	4
 gc_sz:	.long	32,48,64,96,128,192,256,384,512,768,1024,1536,2048,3072,4096,6144,8192,12288,16384,24576,32768
+	/* the class of a size, in units of 16 bytes: the first of gc_sz where it fits */
+gc_map16:
+	.fill	3, 1, 0
+	.fill	1, 1, 1
+	.fill	1, 1, 2
+	.fill	2, 1, 3
+	.fill	2, 1, 4
+	.fill	4, 1, 5
+	.fill	4, 1, 6
+	.fill	8, 1, 7
+	.fill	8, 1, 8
+	.fill	16, 1, 9
+	.fill	16, 1, 10
+	.fill	32, 1, 11
+	.fill	32, 1, 12
+	.fill	64, 1, 13
+	.fill	64, 1, 14
+	.fill	128, 1, 15
+	.fill	128, 1, 16
+	.fill	256, 1, 17
+	.fill	256, 1, 18
+	.fill	512, 1, 19
+	.fill	512, 1, 20
 c_stress: .string "LYN_GC_STRESS"
 #ifdef LYN_AOT
 c_oom:	.ascii	"lyn: E508: out of memory\n"
@@ -586,4 +591,3 @@ gc_on:	.skip	4
 gc_busy: .skip	4
 gc_stress: .skip 4
 gc_count: .skip	4
-gc_map16: .skip	2056

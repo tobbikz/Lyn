@@ -33,8 +33,18 @@ f/serve(dir:S)>I/io,fs{
   a:=[0]
   r:=0
   x:=0
+  held:=0-1
+  left:=0
   @run==true{
     ms=host.turn(h)
+    /// a program that waits is answered when there is news for it
+    ?held>=0{
+      left=host.waits(h)
+      ?left==0{
+        r=link.hang_up(held)
+        held=0-1
+      }:{?left<ms{ms=left}}
+    }
     x=0-1
     ?host.window(h)!=0{?dump()==false{x=win.socket(host.window(h))}}
     ?link.wait(fd,x,ms)==true{
@@ -43,11 +53,14 @@ f/serve(dir:S)>I/io,fs{
         a=link.all(peer)
         run=host.run(h,get(a,0),get(a,1),dir)
         r=ffi_free(get(a,0))
-        r=link.send(peer,ffi_sym(0,"environ"),0)
-        r=link.hang_up(peer)
+        ?host.waits(h)>0{
+          ?held>=0{r=link.hang_up(held)}
+          held=peer
+        }:{r=link.hang_up(peer)}
       }
     }
   }
+  ?held>=0{r=link.hang_up(held)}
   r=ci("unlink",[str_concat(dir,"/sock")])
   r=ci("unlink",[str_concat(dir,"/ready")])
   ^0

@@ -66,8 +66,8 @@ flowchart LR
   Intent[INTENT / human / agent] --> Src[".lyn + lyn_ir"]
   Src --> Check[check · effects · E###]
   Check --> Run{lower}
-  Run --> AutoAOT["auto-AOT · gap→eval"]
-  Run --> Eval["--eval tree-walk"]
+  Run --> AutoAOT["lyn FILE · machine code in the process"]
+  Run --> Eval["--tree evaluator"]
   Run --> VM[VM LYNBC002]
   Run --> AOT["--aot / pack kernels"]
   Run --> Hosts[web · tui · kits]
@@ -97,30 +97,17 @@ timeline
 
 ## Install (easy)
 
-**One command.** Same story on Linux, macOS, and Windows — Lyn installs `lyn` onto your PATH.
+Linux x86_64. It needs `cc`, `git` and nothing else; there is no script in another language.
 
 ```bash
-# Linux · macOS · Windows (Git Bash / WSL)
-curl -fsSL https://raw.githubusercontent.com/tobbikz/Lyn/main/install.sh | bash
-```
-
-```powershell
-# Windows PowerShell (same install, native .exe)
-irm https://raw.githubusercontent.com/tobbikz/Lyn/main/install.ps1 | iex
-```
-
-Then:
-
-```bash
-export PATH="${LYN_INSTALL_ROOT:-$HOME/.local}/bin:$PATH"   # Unix if needed
+git clone https://github.com/tobbikz/Lyn.git && cd Lyn
+mkdir -p target/debug && cc @src/lyn.txt -o target/debug/lyn   # the first one; after that, `lyn build`
+target/debug/lyn install                                       # ~/.local/lib/lyn and ~/.local/bin/lyn
+export PATH="$HOME/.local/bin:$PATH"
 lyn --version
 ```
 
-| Env | Default | Role |
-|-----|---------|------|
-| `LYN_INSTALL_ROOT` / `PREFIX` | `~/.local` (Unix) · `%LOCALAPPDATA%\lyn` (Windows) | Where `lyn` lands |
-| `LYN_ROOT` | `~/Projects/lyn` | Optional checkout if building from source |
-| `LYN_VAULT` | `~/Projects/Lyn-vault` | Optional vault if building from source |
+`lyn install /opt/lyn` puts it somewhere else. macOS and Windows wait for the runtime port: there is nothing to install there yet.
 
 ---
 
@@ -130,13 +117,13 @@ Same `lyn` binary — pick how hard you want to lower.
 
 | Mode | Command | Plain | Tech |
 |------|---------|-------|------|
-| **auto-AOT** (default) | `lyn file.lyn` | Just run — fast when it can | Try AOT → run binary; surface gap → **eval** + `AOT gap → eval` |
-| **eval** | `lyn --eval file.lyn` · `LYN_FORCE_EVAL=1` | Force tree-walk interpreter | Full language + kits; reference / debug |
+| **run** (default) | `lyn file.lyn` · `lyn --eval file.lyn` | Just run | Machine code made in the process (`jit.S`), without `cc`; what it does not cover asks the evaluator |
+| **tree** | `lyn --tree file.lyn` | The evaluator alone | Full language + kits; reference / debug |
 | **check** | `lyn --check file.lyn` | “Does this type-check?” — no run | Type / effect check only |
 | **fmt** | `lyn --fmt file.lyn` | Pretty-print from what Lyn understood | AST reprint |
 | **VM** | `lyn --compile in.lyn -o out.bc` · `lyn --vm out.bc` | Compile to bytecode, then run it | `LYNBC002` stack VM image |
-| **AOT** | `lyn --aot in.lyn -o bin` · `--emit-asm` · `--build` | Build a real binary ahead of time | Narrow lower; unsupported → **E400** (fail closed) |
-| **native** | `lyn --native file.lyn` | Same as default auto-AOT (explicit) | Same lower as AOT; gap → eval + stderr notice |
+| **AOT** | `lyn --aot in.lyn -o bin` · `--emit-asm` · `--build` | Build a real binary ahead of time | Through `cc`; what it cannot lower → `--alone`: this binary and the program in one file |
+| **native** | `lyn --native file.lyn` | The older way, through `cc` | Same lower as AOT; gap → the default way + stderr notice |
 | **harness** | `lyn harness …` | Talk to peers / agents on the wire | INTENT / `lyn_ir` — not prose |
 | **hot-patch** | `lyn --hot-patch base patch` | Patch a live program under the rules | Hot edit + re-check under law |
 
@@ -253,9 +240,10 @@ Three speeds — do not mix the claims:
 |------|------------|------|-------------|
 | **Pack kernels** | Freestanding asm (`algo10_x86_64.S`) · F-SPEED / #508 | Hand hot loops | **Beats both** on Top-10 (below) |
 | **`.lyn` → AOT** | `lyn --aot file.lyn` lowers to native · F-SUP-02/03 | **Language** hot path | **Beats both** on supported loops (sum/saxpy/hash/while) |
-| **`.lyn` tree-walk (eval)** | `lyn --eval file.lyn` (or AOT gap fallback) walks the AST | Correctness · full language · kits | **~100×+ slower** than C on tight loops — reference / debug, not the race |
+| **`.lyn` in the process** | `lyn file.lyn` · machine code made while it runs (`jit.S`) | Full language · kits | Not measured against them yet; `fib(38)` takes 2.5 times what the `cc` path takes |
+| **`.lyn` tree-walk** | `lyn --tree file.lyn` walks the AST | Correctness · full language · kits | **~100×+ slower** than C on tight loops — reference / debug, not the race |
 
-**Tree-walk** = eval visits each AST node in software. Measured (N=5 000 increment loop): eval ≈ **139×** C `-O3`; same program via **`--aot`** is in the C/Rust band and **wins** on F-SUP gates. So we do **not** try to make the interpreter beat `-O3` — we **lower** `.lyn` (widen AOT / fewer E400 fallbacks). That is how the *language* wins.
+**Tree-walk** = `--tree` visits each AST node in software. Measured (N=5 000 increment loop): eval ≈ **139×** C `-O3`; same program via **`--aot`** is in the C/Rust band and **wins** on F-SUP gates. So we do **not** try to make the interpreter beat `-O3` — we **lower** `.lyn` (widen AOT / fewer E400 fallbacks). That is how the *language* wins.
 
 **Bars (2026-12-17):** **F-AOT-100** 64/64 · **F-PARITY-100** 35-file language matrix (`vm_parity_smoke`) · **F-AOT-LANG+** · **F-AOT-DATA 100%** · **#522/#519/#517/#518** AOT ports · **polyglot language doors dropped** (E541; sql/sh/pg/net/browser hosts remain) · quantum stays E400.
 
@@ -353,7 +341,7 @@ Filed: [#530](https://github.com/tobbikz/Lyn/issues/530). Desktop GUI toolkit (P
 | Do | Don’t |
 |----|--------|
 | Ship new builtins/kits with **`aot_rt.S` + `aot_kit_call`** + corpus **AOT ≡ eval** | Land HostCall-only surfaces that stay forever-E400 without an issue |
-| Widen AOT for language/data/kit work (same bar as INTENT / Ten / `col_*`) | Assume `std/` or a `.lyn` wrapper makes a kit AOT automatically |
+| Widen AOT and `jit.S` for language/data/kit work (same bar as INTENT / Ten / `col_*`) | Assume `std/` or a `.lyn` wrapper makes a kit AOT automatically |
 | Open/track gaps under [#515](https://github.com/tobbikz/Lyn/issues/515) if a port is large | Silent `--native` bridges for new work (honesty notice is legacy, not the goal) |
 | Keep foreign power **TAINTED** until `verify_gate` | Claim AOT support without a smoke |
 

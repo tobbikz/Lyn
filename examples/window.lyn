@@ -25,7 +25,7 @@ f/drive(n:I)>S/io{
   ^proc_run(["sh","-c",str_concat(str_concat("xdotool ",k)," >/dev/null 2>&1 &")],"")
 }
 
-f/main()>U/io{
+f/main()>U/io,fs{
   a:=args()
   smoke:=len(a)>0
   h:=win.open("Lyn window",640,360,1)

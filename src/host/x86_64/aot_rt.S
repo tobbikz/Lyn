@@ -55,6 +55,41 @@ lyn_aot_str_int:
 	ret
 	.size	lyn_aot_str_int, .-lyn_aot_str_int
 
+	/* lyn_aot_flt(buf of 40, _, _, number): the shortest text that reads back as the same number */
+	.globl	lyn_aot_flt
+	.type	lyn_aot_flt, @function
+lyn_aot_flt:
+	pushq	%rbx
+	pushq	%r12
+	subq	$8, %rsp
+	movsd	%xmm0, (%rsp)
+	movq	%rdi, %rbx
+	movl	$15, %r12d
+.Laflt1:
+	movq	%rbx, %rdi
+	movl	$40, %esi
+	leaq	.Lafltg(%rip), %rdx
+	movl	%r12d, %ecx
+	movsd	(%rsp), %xmm0
+	movl	$1, %eax
+	call	snprintf@PLT
+	incl	%r12d
+	cmpl	$18, %r12d
+	je	.Laflt2
+	movq	%rbx, %rdi
+	xorl	%esi, %esi
+	call	strtod@PLT
+	movq	%xmm0, %rax
+	cmpq	(%rsp), %rax
+	jne	.Laflt1
+.Laflt2:
+	addq	$8, %rsp
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	lyn_aot_flt, .-lyn_aot_flt
+.Lafltg:	.string	"%.*g"
+
 	.globl	lyn_aot_str_float
 	.type	lyn_aot_str_float, @function
 lyn_aot_str_float:
@@ -63,16 +98,13 @@ lyn_aot_str_float:
 	movq	%rax, %xmm0
 	movq	%rsp, %rdi
 	movl	$32, %esi
-	leaq	.Lsf_g(%rip), %rdx
-	movl	$1, %eax
-	call	snprintf@PLT
+	call	lyn_aot_flt
 	movq	%rsp, %rdi
 	call	lyn_aot_strdup
 	addq	$40, %rsp
 	ret
 	.size	lyn_aot_str_float, .-lyn_aot_str_float
 .Lsi_fmt: .string "%lld"
-.Lsf_g:	.string	"%g"
 
 	.globl	lyn_aot_write_file
 	.type	lyn_aot_write_file, @function
@@ -1200,10 +1232,12 @@ lyn_aot_print_float:
 	subq	$8, %rsp
 	call	lyn_aot_primal
 	movq	%rax, %xmm0
-	leaq	.Lpffmt(%rip), %rdi
-	movl	$1, %eax
-	call	printf@PLT
-	addq	$8, %rsp
+	subq	$48, %rsp
+	movq	%rsp, %rdi
+	call	lyn_aot_flt
+	movq	%rsp, %rdi
+	call	puts@PLT
+	addq	$56, %rsp
 	ret
 	.size	lyn_aot_print_float, .-lyn_aot_print_float
 
@@ -1283,7 +1317,6 @@ lyn_aot_segv_init:
 	.local	.Laot_named
 	.comm	.Laot_named,4,4
 .Lmsgfmt:	.string	"%s"
-.Lpffmt:	.string	"%g\n"
 .Le514:	.string	"lyn: E514: division by zero"
 .Le514_end:
 .Le504:	.string	"lyn: E504: fuel exhausted"

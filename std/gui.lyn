@@ -274,6 +274,10 @@ f/host(what: S) > S / io {
 /// key:ctrl+r resize quit overflow:N truncated:N
 .f/next_event(f: S) > S { ^fin(f, o("next_event", 0)) }
 
+/// alone in its frame: send does not return until there is an event, something that moves, or ms have passed.
+/// A loop that has nothing to do waits here; asking again and again costs CPU all day
+.f/wait(f: S, ms: I) > S { ^fin(f, kn(o("wait", 0), "ms", ms)) }
+
 /// query -> host state (mx my down btn mods w h scale hover pressed focus max dropped truncated cmds regions
 /// scroll.<n> scrollmax.<n> caret.<n> sel.<n> len.<n>)
 .f/get(f: S, cv: I, k: S) > S { ^fin(f, ks(o("get", cv), "k", k)) }

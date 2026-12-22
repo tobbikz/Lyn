@@ -1,0 +1,14 @@
+// expect: -0.5
+// expect: 0.12345678901234567890
+// expect: 0.12345678901234567891
+// expect: 9007199254740992
+// expect: 9007199254740993
+// expect: 123456789012345678901
+// More digits than a double holds: still in order.
+m/sort_long
+i/sys
+i/proc
+f/main()>U/io,fs{
+  o:=proc.run_quiet([sys.full("/proc/self/exe"),"sort","-n"],[],"9007199254740993\n0.12345678901234567891\n123456789012345678901\n-0.5\n9007199254740992\n0.12345678901234567890\n",5000)
+  print(str_trim(get(o,1)))
+}

@@ -1,0 +1,6 @@
+// expect-err: E304: `break` outside of a loop
+m/break_outside
+f/main()>U/io{
+  print(1)
+  break
+}
