@@ -469,7 +469,8 @@ f/climb(x:L[I],more:L[L[I]],roots:L[I],deep:I,now:I)>S/io{
   s:=usable(x,0,now)
   ?s!=""{^s}
   ?get(x,25)==0{^"its key may not sign"}
-  ?is_for(x,host)==false{^str_concat("it is not for ",host)}
+  /// "": the caller does not want to know who it is for
+  ?host!=""{?is_for(x,host)==false{^str_concat("it is not for ",host)}}
   roots:=[]
   ?ca!=""{
     ?file_exists(ca)==false{^str_concat("there is no file ",ca)}

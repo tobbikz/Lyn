@@ -1,0 +1,590 @@
+m/pattern
+
+/// Patterns: is there something like this in a text, and where? The time grows with the text, never with how the
+/// pattern is written: all its ways are followed at once (mem_match, src/host/x86_64/crypt.S).
+///   p := pattern.make("er+or|fail(ed)?","")     pattern.trouble(p) is "" when it can be used
+///   pattern.has(p,s)      pattern.find(p,s,from)  >  [start, end] in bytes, [-1,-1] without one      pattern.free(p)
+///   pattern.swap(p,s,"new")                     every match replaced
+/// . [abc] [^a-z] [[:digit:]] * + ? {2,5} | ( ) ^ $ \d \w \s \D \W \S \b \B \n \t and \ before anything else.
+/// . and [^ ] never take a line end. The first match, and of those the longest. Letters above ASCII are one letter. Groups do not remember what they had.
+/// ways: "i" any case; "b" as grep writes them: there | ( ) + ? { } are plain letters, and \| \( \) \+ \? \{ \} are not
+
+f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
+f/g(b:I,o:I)>I/io{^ffi_get(b,o,8)}
+
+/// ---- pieces of program: three numbers for each step, and jumps counted from where they are ------------------------
+
+f/also(a:L[I],b:L[I])>L[I]{
+  out:=a
+  i:=0
+  @i<len(b){
+    out=push(out,get(b,i))
+    i=i+1
+  }
+  ^out
+}
+f/steps(a:L[I])>I{^len(a)/3}
+f/either(a:L[I],b:L[I])>L[I]{^also(also([4,1,steps(a)+2],also(a,[3,steps(b)+1,0])),b)}
+f/maybe(a:L[I])>L[I]{^also([4,1,steps(a)+1],a)}
+f/many(a:L[I])>L[I]{^also(also([4,1,steps(a)+2],a),[3,0-steps(a)-1,0])}
+f/some(a:L[I])>L[I]{^also(a,[4,0-steps(a),1])}
+
+/// ---- letters --------------------------------------------------------------------------------------------------------
+
+/// a set of bytes from ranges: [low, high, low, high...]; not: the others of ASCII
+f/bytes(r:L[I],not:B)>L[I]/io{
+  m:=ffi_mem(32)
+  x:=c("memset",[m,0,32])
+  i:=0
+  @i<128{
+    in:=false
+    j:=0
+    @j<len(r){
+      ?i>=get(r,j){?i<=get(r,j+1){in=true}}
+      j=j+2
+    }
+    ?in!=not{x=bit(m,i)}
+    i=i+1
+  }
+  /// above ASCII: only as asked, letter by letter somewhere else
+  j:=0
+  @j<len(r){
+    ?get(r,j)>127{
+      i=get(r,j)
+      @i<=get(r,j+1){
+        x=bit(m,i)
+        i=i+1
+      }
+    }
+    j=j+2
+  }
+  ^[2,m,0]
+}
+f/bit(m:I,i:I)>I/io{
+  k:=1
+  j:=i-i/8*8
+  @j>0{
+    k=k*2
+    j=j-1
+  }
+  ^ffi_put(m,i/8,1,mem_be(m,i/8,1)+k)
+}
+/// any letter above ASCII, whole
+f/wide()>L[I]/io{
+  t:=bytes([128,191],false)
+  two:=also(bytes([192,223],false),t)
+  three:=also(also(bytes([224,239],false),bytes([128,191],false)),bytes([128,191],false))
+  four:=also(also(also(bytes([240,247],false),bytes([128,191],false)),bytes([128,191],false)),bytes([128,191],false))
+  ^either(two,either(three,four))
+}
+f/any()>L[I]/io{^either(bytes([10,10],true),wide())}
+/// one letter as it is, its bytes one after another
+f/plain(k:S)>L[I]/io{
+  b:=c("strdup",[k])
+  out:=[]
+  i:=0
+  @i<str_len(k){
+    out=push(push(push(out,1),mem_be(b,i,1)),0)
+    i=i+1
+  }
+  i=ffi_free(b)
+  ^out
+}
+f/letter(k:S,fold:B)>L[I]/io{
+  ?fold==false{^plain(k)}
+  a:=str_lower(k)
+  b:=str_upper(k)
+  ?a==b{^plain(k)}
+  ?str_len(a)==1{
+    x:=str_code(a,0)/8
+    y:=str_code(b,0)/8
+    ^bytes([x,x,y,y],false)
+  }
+  ^either(plain(a),plain(b))
+}
+/// \d and the others: ranges, [] when it is not one of them
+f/class(k:S)>L[I]{
+  ?k=="d"{^[48,57]}
+  ?k=="w"{^[48,57,65,90,97,122,95,95]}
+  ?k=="s"{^[9,13,32,32]}
+  ^[]
+}
+f/named(k:S)>L[I]{
+  ?k=="digit"{^[48,57]}
+  ?k=="alpha"{^[65,90,97,122]}
+  ?k=="alnum"{^[48,57,65,90,97,122]}
+  ?k=="space"{^[9,13,32,32]}
+  ?k=="blank"{^[9,9,32,32]}
+  ?k=="upper"{^[65,90]}
+  ?k=="lower"{^[97,122]}
+  ?k=="punct"{^[33,47,58,64,91,96,123,126]}
+  ?k=="xdigit"{^[48,57,65,70,97,102]}
+  ^[]
+}
+
+/// ---- reading a pattern ------------------------------------------------------------------------------------------------
+
+/// state: 0 pattern (C text)  8 where  16 length  24 how deep  32 what is wrong (C text)  40 fold  48 as grep
+f/wrong(h:I,s:S)>L[I]/io{
+  ?g(h,32)==0{r:=ffi_put(h,32,8,c("strdup",[s]))}
+  ^[]
+}
+f/end(h:I)>B/io{
+  ?g(h,32)!=0{^true}
+  ^g(h,8)>=g(h,16)
+}
+/// the letter that is `more` letters ahead, whole
+f/peek(h:I,more:I)>S/io{
+  at:=g(h,8)
+  i:=0
+  k:=""
+  @i<=more{
+    at=at+str_len(k)
+    ?at>=g(h,16){^""}
+    v:=mem_be(g(h,0),at,1)
+    n:=1
+    ?v>191{n=2}
+    ?v>223{n=3}
+    ?v>239{n=4}
+    ?at+n>g(h,16){n=1}
+    b:=ffi_mem(n+1)
+    r:=c("memcpy",[b,g(h,0)+at,n])
+    r=ffi_put(b,n,1,0)
+    k=ffi_str(b)
+    r=ffi_free(b)
+    i=i+1
+  }
+  ^k
+}
+f/skip(h:I,s:S)>I/io{^ffi_put(h,8,8,g(h,8)+str_len(s))}
+/// the sign that is here, whatever way it is written: "" when it is a letter
+f/sign(h:I)>S/io{
+  k:=peek(h,0)
+  ?str_contains("|(){+?",k)==true{?k!=""{
+    ?g(h,48)==1{^""}
+    ^k
+  }}
+  ?k=="\\"{?g(h,48)==1{
+    k=peek(h,1)
+    ?k!=""{?str_contains("|(){+?",k)==true{^k}}
+    ^""
+  }}
+  ^""
+}
+f/skip_sign(h:I)>I/io{^ffi_put(h,8,8,g(h,8)+1+g(h,48))}
+f/choice(h:I)>L[I]/io{
+  a:=row(h)
+  @sign(h)=="|"{
+    r:=skip_sign(h)
+    a=either(a,row(h))
+  }
+  ^a
+}
+f/row(h:I)>L[I]/io{
+  out:=[]
+  first:=true
+  go:=true
+  @go==true{
+    s:=sign(h)
+    ?end(h)==true{go=false}
+    ?s=="|"{go=false}
+    ?s==")"{?g(h,24)>0{go=false}}
+    ?go==true{
+      out=also(out,repeated(h,first))
+      first=false
+      ?steps(out)>5000{
+        out=wrong(h,"the pattern is too big")
+        go=false
+      }
+    }
+  }
+  ^out
+}
+/// {2} {2,} {2,5}: [low, high], high -1 without a limit; [-1] when it is not one
+f/times(h:I)>L[I]/io{
+  close:="}"
+  ?g(h,48)==1{close="\\}"}
+  b:=g(h,0)+g(h,8)+1+g(h,48)
+  t:=ffi_str(b)
+  k:=str_find(t,close)
+  ?k<1{^[0-1]}
+  s:=str_slice(t,0,k)
+  xs:=str_split(s,",")
+  ?len(xs)>2{^[0-1]}
+  i:=0
+  @i<len(xs){
+    x:=get(xs,i)
+    ?str_len(x)>4{^[0-1]}
+    j:=0
+    @j<str_len(x){
+      ?str_contains("0123456789",str_slice(x,j,j+1))==false{^[0-1]}
+      j=j+1
+    }
+    i=i+1
+  }
+  ?get(xs,0)==""{^[0-1]}
+  lo:=json_parse(get(xs,0))
+  hi:=lo
+  ?len(xs)==2{
+    hi=0-1
+    ?get(xs,1)!=""{hi=json_parse(get(xs,1))}
+  }
+  r:=ffi_put(h,8,8,g(h,8)+1+g(h,48)+k+str_len(close))
+  ^[lo,hi]
+}
+f/repeated(h:I,first:B)>L[I]/io{
+  /// a star with nothing before it is a star
+  ?first==true{?peek(h,0)=="*"{
+    r:=skip(h,"*")
+    ^plain("*")
+  }}
+  a:=atom(h)
+  go:=true
+  @go==true{
+    s:=sign(h)
+    r:=0
+    go=false
+    ?peek(h,0)=="*"{
+      r=skip(h,"*")
+      a=many(a)
+      go=true
+    }
+    ?s=="+"{
+      r=skip_sign(h)
+      a=some(a)
+      go=true
+    }
+    ?s=="?"{
+      r=skip_sign(h)
+      a=maybe(a)
+      go=true
+    }
+    ?s=="{"{
+      n:=times(h)
+      ?get(n,0)>=0{
+        lo:=get(n,0)
+        hi:=0-1
+        hi=get(n,1)
+        ?hi>=0{?hi<lo{^wrong(h,"the numbers in { } are the other way round")}}
+        top:=lo
+        ?hi>lo{top=hi}
+        ?steps(a)*(top+1)>5000{^wrong(h,"the pattern is too big")}
+        out:=[]
+        i:=0
+        @i<lo{
+          out=also(out,copy(a))
+          i=i+1
+        }
+        ?hi<0{out=also(out,many(copy(a)))}:{
+          tail:=[]
+          @i<hi{
+            tail=maybe(also(copy(a),tail))
+            i=i+1
+          }
+          out=also(out,tail)
+        }
+        x:=drop_sets(a)
+        a=out
+        go=true
+      }
+    }
+  }
+  ^a
+}
+/// each piece has sets of its own, to be freed once
+f/copy(a:L[I])>L[I]/io{
+  out:=a
+  i:=0
+  @i<len(a){
+    ?get(a,i)==2{
+      m:=ffi_mem(32)
+      r:=c("memcpy",[m,get(a,i+1),32])
+      out=list_set(out,i+1,m)
+    }
+    i=i+3
+  }
+  ^out
+}
+f/drop_sets(a:L[I])>I/io{
+  i:=0
+  r:=0
+  @i<len(a){
+    ?get(a,i)==2{r=ffi_free(get(a,i+1))}
+    i=i+3
+  }
+  ^r
+}
+f/atom(h:I)>L[I]/io{
+  s:=sign(h)
+  fold:=g(h,40)==1
+  ?s=="("{
+    r:=skip_sign(h)
+    /// (?: is a group too: none of ours remembers
+    ?g(h,48)==0{?peek(h,0)=="?"{?peek(h,1)==":"{r=skip(h,"?:")}}}
+    r=ffi_put(h,24,8,g(h,24)+1)
+    ?g(h,24)>100{^wrong(h,"too many groups one in another")}
+    a:=choice(h)
+    ?sign(h)!=")"{^wrong(h,"a ( without its )")}
+    r=skip_sign(h)
+    r=ffi_put(h,24,8,g(h,24)-1)
+    ^a
+  }
+  ?s==")"{
+    ?g(h,48)==1{^wrong(h,"a \\) without its \\(")}
+    r:=skip(h,")")
+    ^plain(")")
+  }
+  ?s=="*"{^[]}
+  ?s!=""{?s!="{"{^wrong(h,str_join([s," with nothing before it"],""))}}
+  k:=peek(h,0)
+  r:=skip(h,k)
+  ?k=="."{^any()}
+  ?k=="["{^set(h)}
+  ?k=="^"{
+    /// as grep writes them it is a sign only at the beginning
+    ?g(h,48)==0{^[5,0,0]}
+    ?begins(h)==true{^[5,0,0]}
+    ^plain(k)
+  }
+  ?k=="$"{
+    ?g(h,48)==0{^[6,0,0]}
+    ?end(h)==true{^[6,0,0]}
+    t:=sign(h)
+    ?t=="|"{^[6,0,0]}
+    ?t==")"{^[6,0,0]}
+    ^plain(k)
+  }
+  ?k=="\\"{
+    k=peek(h,0)
+    ?k==""{^wrong(h,"a \\ at the end")}
+    r=skip(h,k)
+    ?k=="b"{^[7,0,0]}
+    ?k=="B"{^[8,0,0]}
+    ?k=="<"{^[7,0,0]}
+    ?k==">"{^[7,0,0]}
+    ?k=="n"{^plain("\n")}
+    ?k=="t"{^plain("\t")}
+    x:=class(k)
+    ?len(x)>0{
+      ?k=="w"{^either(bytes(x,false),wide())}
+      ^bytes(x,false)
+    }
+    x=class(str_lower(k))
+    ?len(x)>0{
+      ?k=="W"{^bytes(x,true)}
+      ^either(bytes(x,true),wide())
+    }
+    ^letter(k,fold)
+  }
+  ^letter(k,fold)
+}
+/// is the ^ just read at the beginning of the pattern, of a group or of another way?
+f/begins(h:I)>B/io{
+  at:=g(h,8)-1
+  ?at==0{^true}
+  ?at<2{^false}
+  ?mem_be(g(h,0),at-2,1)!=92{^false}
+  v:=mem_be(g(h,0),at-1,1)
+  ?v==40{^true}
+  ^v==124
+}
+/// [...]: ranges of ASCII together, letters above it one by one
+f/set(h:I)>L[I]/io{
+  not:=false
+  r:=0
+  ?peek(h,0)=="^"{
+    not=true
+    r=skip(h,"^")
+  }
+  fold:=g(h,40)==1
+  low:=[]
+  high:=[]
+  first:=true
+  go:=true
+  @go==true{
+    k:=peek(h,0)
+    ?k==""{^wrong(h,"a [ without its ]")}
+    r=skip(h,k)
+    last:=k
+    done:=false
+    ?k=="]"{?first==false{
+      go=false
+      done=true
+    }}
+    first=false
+    ?k=="["{?peek(h,0)==":"{
+      t:=ffi_str(g(h,0)+g(h,8)+1)
+      e:=str_find(t,":]")
+      ?e<0{^wrong(h,"a [: without its :]")}
+      x:=named(str_slice(t,0,e))
+      ?len(x)==0{^wrong(h,str_join(["there is no [:",str_slice(t,0,e),":]"],""))}
+      ?fold==true{?get(x,0)==65{?len(x)==2{x=[65,90,97,122]}}}
+      ?fold==true{?get(x,0)==97{x=[65,90,97,122]}}
+      low=also(low,x)
+      r=ffi_put(h,8,8,g(h,8)+e+3)
+      done=true
+    }}
+    ?done==false{
+      ?k=="\\"{
+        /// here too \ gives the letters that have no other way: \] \\ \d \n
+        k=peek(h,0)
+        ?k==""{^wrong(h,"a [ without its ]")}
+        r=skip(h,k)
+        x:=class(k)
+        ?len(x)>0{
+          low=also(low,x)
+          done=true
+        }
+        ?k=="n"{k="\n"}
+        ?k=="t"{k="\t"}
+        last=k
+      }
+    }
+    ?done==false{
+      ?peek(h,0)=="-"{?peek(h,1)!="]"{?peek(h,1)!=""{
+        r=skip(h,"-")
+        last=peek(h,0)
+        r=skip(h,last)
+        ?last=="\\"{
+          last=peek(h,0)
+          r=skip(h,last)
+        }
+      }}}
+      a:=str_code(k,0)/8
+      b:=str_code(last,0)/8
+      ?b<a{^wrong(h,"a range in [ ] is the other way round")}
+      ?b<128{
+        low=push(push(low,a),b)
+        ?fold==true{
+          /// the same letters in the other case
+          @a<=b{
+            u:=str_chr(a)
+            v:=str_code(str_lower(u),0)/8
+            w:=str_code(str_upper(u),0)/8
+            low=push(push(push(push(low,v),v),w),w)
+            a=a+1
+          }
+        }
+      }:{
+        ?a<128{
+          low=push(push(low,a),127)
+          a=128
+        }
+        ?b-a>2000{^wrong(h,"a range above ASCII with more than 2000 letters")}
+        @a<=b{
+          high=push(high,str_chr(a))
+          ?fold==true{high=push(push(high,str_lower(str_chr(a))),str_upper(str_chr(a)))}
+          a=a+1
+        }
+      }
+    }
+  }
+  ?not==true{
+    ?len(high)>0{^wrong(h,"[^ ] with letters above ASCII is not known yet")}
+    ^either(bytes(push(push(low,10),10),true),wide())
+  }
+  out:=bytes(low,false)
+  i:=0
+  @i<len(high){
+    out=either(out,plain(get(high,i)))
+    i=i+1
+  }
+  ^out
+}
+
+/// ---- what is used from outside ------------------------------------------------------------------------------------------
+
+/// pattern: 0 program  8 steps  16 work  24 what is wrong
+.f/make(s:S,ways:S)>I/io{
+  h:=ffi_mem(56)
+  r:=mem_ints(h,0,c("strdup",[s]),0,str_len(s),0,0)
+  fold:=0
+  ?str_contains(ways,"i")==true{fold=1}
+  basic:=0
+  ?str_contains(ways,"b")==true{basic=1}
+  r=mem_ints(h,40,fold,basic)
+  a:=choice(h)
+  ?g(h,32)==0{?end(h)==false{a=wrong(h,"a ) without its (")}}
+  p:=ffi_mem(32)
+  n:=steps(a)+1
+  code:=ffi_mem(n*24)
+  i:=0
+  @i<n-1{
+    k:=get(a,i*3)
+    x:=get(a,i*3+1)
+    y:=get(a,i*3+2)
+    ?k==3{x=x+i}
+    ?k==4{
+      x=x+i
+      y=y+i
+    }
+    r=mem_ints(code,i*24,k,x,y)
+    i=i+1
+  }
+  r=mem_ints(code,i*24,0,0,0)
+  r=mem_ints(p,0,code,n,ffi_mem(n*72+64),g(h,32))
+  r=ffi_free(g(h,0))
+  r=ffi_free(h)
+  ^p
+}
+.f/trouble(p:I)>S/io{
+  ?g(p,24)==0{^""}
+  ^ffi_str(g(p,24))
+}
+.f/free(p:I)>I/io{
+  i:=0
+  r:=0
+  @i<g(p,8){
+    ?g(g(p,0),i*24)==2{r=ffi_free(g(g(p,0),i*24+8))}
+    i=i+1
+  }
+  r=ffi_free(g(p,0))
+  r=ffi_free(g(p,16))
+  ?g(p,24)!=0{r=ffi_free(g(p,24))}
+  ^ffi_free(p)
+}
+/// in memory: n bytes at `at`
+.f/find_at(p:I,at:I,n:I,from:I)>L[I]/io{
+  ?g(p,24)!=0{^[0-1,0-1]}
+  j:=ffi_mem(64)
+  r:=mem_ints(j,0,g(p,0),g(p,8),at,at+n,at+from)
+  r=mem_ints(j,40,g(p,16),0,0)
+  out:=[0-1,0-1]
+  ?mem_match(j)==1{out=[g(j,48)-at,g(j,56)-at]}
+  r=ffi_free(j)
+  ^out
+}
+.f/find(p:I,s:S,from:I)>L[I]/io{
+  b:=c("strdup",[s])
+  out:=find_at(p,b,str_len(s),from)
+  r:=ffi_free(b)
+  ^out
+}
+.f/has(p:I,s:S)>B/io{^get(find(p,s,0),0)>=0}
+.f/swap(p:I,s:S,to:S)>S/io{
+  b:=c("strdup",[s])
+  n:=str_len(s)
+  out:=[]
+  /// at: what is copied already; from: where to look
+  at:=0
+  from:=0
+  @from<=n{
+    a:=find_at(p,b,n,from)
+    ?get(a,0)<0{from=n+1}:{
+      out=push(push(out,str_slice(s,at,get(a,0))),to)
+      at=get(a,1)
+      from=at
+      ?get(a,1)==get(a,0){
+        /// an empty one: look again from the next letter
+        from=from+1
+        in:=from<n
+        @in==true{
+          ?mem_be(b,from,1)/64==2{from=from+1}:{in=false}
+          ?from>=n{in=false}
+        }
+      }
+    }
+  }
+  r:=ffi_free(b)
+  ^str_concat(str_join(out,""),str_slice(s,at,n))
+}

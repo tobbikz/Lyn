@@ -15899,9 +15899,13 @@ eval_call_core:
 	movq	288(%rsp), %rdi
 	movq	%rax, %rsi
 	call	fputs@PLT
-	movq	%rbp, %rdi
+	movl	%eax, %r12d
+	movq	%rbp, %rdi			/* a full disk may show only when it closes */
 	call	fclose@PLT
-	jmp	.L1601
+	orl	%r12d, %eax
+	js	.L1646
+	leaq	.LC138(%rip), %rbp		/* --check says that it gives a text: an empty one */
+	jmp	.L1466
 .L1627:
 	movq	(%r12), %rsi
 	leaq	272(%rsp), %rdi

@@ -7664,6 +7664,9 @@ sp_tab:
 	.quad	n_big_swap, h_big_swap
 	.quad	n_big_less, h_big_less
 	.quad	n_mem_same, h_mem_same
+	.quad	n_mem_match, h_mem_match
+	.quad	n_mem_aes, h_mem_aes
+	.quad	n_mem_ghash, h_mem_ghash
 	.quad	n_mem_rows, h_mem_rows
 	.quad	n_mem_rev, h_mem_rev
 	.quad	n_mem_unb64, h_mem_unb64
