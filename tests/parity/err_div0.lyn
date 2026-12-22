@@ -1,6 +1,0 @@
-m/errdiv
-f/main()>U/io{
-  a:=0
-  print("start")
-  print(5/a)
-}

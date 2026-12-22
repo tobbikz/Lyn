@@ -1,0 +1,266 @@
+m/dns
+i/ip
+
+/// The addresses of a name, as the system is told to find them: /etc/hosts, and then the servers of /etc/resolv.conf.
+///   dns.find("db.local",5000)    a list of addresses as ip.parse gives them, IPv4 first; [] when it has none
+/// Each server is asked for IPv4 and IPv6 at once, by UDP, and by TCP when the answer does not fit.
+
+f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
+f/ci(n:S,a:L)>I/io{^ffi_int(ffi_sym(0,n),a)}
+f/words(s:S)>L[S]{
+  out:=[]
+  %w~str_split(str_replace(s,"\t"," ")," "){?w!=""{out=push(out,w)}}
+  ^out
+}
+f/text(path:S)>S/io{
+  fd:=ci("open",[path,524288])
+  ?fd<0{^""}
+  b:=ffi_mem(1048577)
+  n:=0
+  k:=1
+  @k>0 and n<1048576{
+    k=c("read",[fd,b+n,1048576-n])
+    ?k>0{n=n+k}
+  }
+  k=ci("close",[fd])
+  s:=ffi_str(b)
+  k=ffi_free(b)
+  ^s
+}
+f/lines(path:S)>L[S]/io{
+  out:=[]
+  %l~str_split(text(path),"\n"){
+    k:=str_find(l,"#")
+    ?k>=0{l=str_slice(l,0,k)}
+    out=push(out,str_trim(l))
+  }
+  ^out
+}
+f/by_hosts(name:S)>L[L[I]]/io{
+  v4:=[]
+  v6:=[]
+  %l~lines("/etc/hosts"){
+    w:=words(str_lower(l))
+    %i~range(1,len(w)){
+      ?get(w,i)==name{
+        a:=ip.parse(get(w,0))
+        ?len(a)==4{v4=push(v4,a)}
+        ?len(a)==16{v6=push(v6,a)}
+      }
+    }
+  }
+  %a~v6{v4=push(v4,a)}
+  ^v4
+}
+/// a question: number, name, kind 1 (IPv4) or 28 (IPv6). [memory, bytes]; [0,0] when the name cannot be one
+f/question(id:I,name:S,kind:I)>L[I]/io{
+  b:=ffi_mem(300)
+  r:=ffi_put(b,0,1,id/256)
+  r=ffi_put(b,1,1,id-id/256*256)
+  r=ffi_put(b,2,1,1)
+  r=ffi_put(b,5,1,1)
+  at:=12
+  %w~str_split(name,"."){
+    n:=str_len(w)
+    ?n<1 or n>63 or at+n>260{
+      r=ffi_free(b)
+      ^[0,0]
+    }
+    r=ffi_put(b,at,1,n)
+    r=c("memcpy",[b+at+1,w,n])
+    at=at+n+1
+  }
+  r=ffi_put(b,at+2,1,kind)
+  r=ffi_put(b,at+4,1,1)
+  ^[b,at+5]
+}
+/// after a name that starts at i; -1 when it does not end
+f/after(b:I,i0:I,n:I)>I/io{
+  i:=i0
+  @i<n{
+    k:=mem_be(b,i,1)
+    ?k==0{^i+1}
+    ?k>=192{^i+2}
+    i=i+k+1
+  }
+  ^0-1
+}
+/// the addresses in an answer to the question id: [state, addresses]. state 0 good (may be none), 1 the server could not, 2 it
+/// does not fit, 3 it is not the answer
+f/answer(b:I,n:I,id:I,kind:I)>L/io{
+  ?n<12{^[3,[]]}
+  ?mem_be(b,0,2)!=id or mem_be(b,2,1)<128{^[3,[]]}
+  ?mem_be(b,2,1)/2-mem_be(b,2,1)/4*2==1{^[2,[]]}
+  code:=mem_be(b,3,1)-mem_be(b,3,1)/16*16
+  ?code==3{^[0,[]]}
+  ?code!=0{^[1,[]]}
+  i:=12
+  %q~range(0,mem_be(b,4,2)){
+    i=after(b,i,n)
+    ?i<0{^[1,[]]}
+    i=i+4
+  }
+  out:=[]
+  %q~range(0,mem_be(b,6,2)){
+    i=after(b,i,n)
+    ?i<0 or i+10>n{^[1,out]}
+    k:=mem_be(b,i,2)
+    m:=mem_be(b,i+8,2)
+    ?i+10+m>n{^[1,out]}
+    ?k==kind{?m==4 or m==16{
+      a:=[]
+      %j~range(0,m){a=push(a,mem_be(b,i+10+j,1))}
+      out=push(out,a)
+    }}
+    i=i+10+m
+  }
+  ^[0,out]
+}
+f/ready(fd:I,what:I,ms:I)>B/io{
+  t:=ffi_mem(8)
+  r:=ffi_put(t,0,4,fd)
+  r=ffi_put(t,4,4,what)
+  k:=ci("poll",[t,1,ms])
+  r=ffi_free(t)
+  ^k>0
+}
+f/now()>I/io{
+  t:=ffi_mem(16)
+  r:=c("clock_gettime",[1,t])
+  v:=ffi_get(t,0,8)*1000+ffi_get(t,8,8)/1000000
+  r=ffi_free(t)
+  ^v
+}
+/// the same question by TCP
+f/by_tcp(server:L[I],q:L[I],id:I,kind:I,ms:I)>L/io{
+  no:=[1,[]]
+  a:=ip.place(server,53)
+  fam:=2
+  ?len(server)==16{fam=10}
+  fd:=ci("socket",[fam,526337,0])
+  r:=ci("connect",[fd,get(a,0),get(a,1)])
+  r=ffi_free(get(a,0))
+  ?ready(fd,4,ms)==false{r=ci("close",[fd]) ^no}
+  b:=ffi_mem(65600)
+  r=ffi_put(b,0,1,0)
+  r=ffi_put(b,1,1,get(q,1))
+  r=c("memcpy",[b+2,get(q,0),get(q,1)])
+  r=c("send",[fd,b,get(q,1)+2,16384])
+  n:=0
+  want:=2
+  @n<want{
+    ?ready(fd,1,ms)==false{want=0}:{
+      r=c("read",[fd,b+n,want-n])
+      ?r<=0{want=0}:{
+        n=n+r
+        ?n==2{want=2+mem_be(b,0,2)}
+      }
+    }
+  }
+  r=ci("close",[fd])
+  out:=no
+  ?want>2{out=answer(b+2,n-2,id,kind)}
+  r=ffi_free(b)
+  ^out
+}
+/// both questions to one server: [did it answer, addresses]
+f/ask(server:L[I],name:S,ms:I)>L/io{
+  t:=ffi_mem(8)
+  r:=c("getrandom",[t,2,0])
+  id:=mem_be(t,0,2)/4*4
+  r=ffi_free(t)
+  kinds:=[1,28]
+  qs:=[question(id,name,1),question(id+1,name,28)]
+  ?get(get(qs,0),0)==0{^[1,[]]}
+  a:=ip.place(server,53)
+  fam:=2
+  ?len(server)==16{fam=10}
+  fd:=ci("socket",[fam,526338,0])
+  r=ci("connect",[fd,get(a,0),get(a,1)])
+  r=ffi_free(get(a,0))
+  %q~qs{r=c("send",[fd,get(q,0),get(q,1),16384])}
+  got:=[[],[]]
+  said:=[0,0]
+  b:=ffi_mem(4096)
+  end:=now()+ms
+  left:=ms
+  @left>0 and get(said,0)+get(said,1)<2{
+    ?ready(fd,1,left)==true{
+      n:=c("recv",[fd,b,4096,0])
+      ?n<0{left=0}
+      %i~range(0,2){
+        x:=answer(b,n,id+i,get(kinds,i))
+        ?get(x,0)==2{x=by_tcp(server,get(qs,i),id+i,get(kinds,i),ms)}
+        ?get(x,0)==0{
+          said=list_set(said,i,1)
+          got=list_set(got,i,get(x,1))
+        }
+        ?get(x,0)==1{left=0}
+      }
+    }
+    ?left>0{left=end-now()}
+  }
+  r=ci("close",[fd])
+  r=ffi_free(b)
+  %q~qs{r=ffi_free(get(q,0))}
+  out:=get(got,0)
+  %x~get(got,1){out=push(out,x)}
+  ^[get(said,0),out]
+}
+.f/find(host:S,ms:I)>L[L[I]]/io{
+  a:=ip.parse(host)
+  ?len(a)>0{^[a]}
+  name:=str_lower(host)
+  whole:=str_len(name)>0 and str_slice(name,str_len(name)-1,str_len(name))=="."
+  ?whole{name=str_slice(name,0,str_len(name)-1)}
+  ?name==""{^[]}
+  out:=by_hosts(name)
+  ?len(out)>0{^out}
+  /// these never go to the network
+  ?name=="localhost" or (str_len(name)>10 and str_find(name,".localhost")==str_len(name)-10){^[[127,0,0,1],[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1]]}
+  servers:=[]
+  ends:=[]
+  wait:=5000
+  times:=2
+  dots:=1
+  %l~lines("/etc/resolv.conf"){
+    w:=words(l)
+    ?len(w)>1{
+      ?get(w,0)=="nameserver"{
+        s:=ip.parse(get(str_split(get(w,1),"%"),0))
+        ?len(s)>0{servers=push(servers,s)}
+      }
+      ?get(w,0)=="search" or get(w,0)=="domain"{ends=list_slice(w,1,len(w))}
+      ?get(w,0)=="options"{%o~w{
+        ?str_find(o,"timeout:")==0{wait=json_parse(str_slice(o,8,str_len(o)))*1000}
+        ?str_find(o,"attempts:")==0{times=json_parse(str_slice(o,9,str_len(o)))}
+        ?str_find(o,"ndots:")==0{dots=json_parse(str_slice(o,6,str_len(o)))}
+      }}
+    }
+  }
+  ?len(servers)==0{servers=[[127,0,0,1]]}
+  /// which names: as it is, and with what the system adds
+  names:=[]
+  ?whole==false{%e~ends{names=push(names,str_join([name,e],"."))}}
+  ?str_count(name,".")>=dots or whole{
+    all:=[name]
+    %n~names{all=push(all,n)}
+    names=all
+  }:{names=push(names,name)}
+  end:=now()+ms
+  %n~names{
+    gone:=false
+    %k~range(0,times){
+      %s~servers{
+        left:=end-now()
+        ?left<=0{^[]}
+        ?left>wait{left=wait}
+        x:=ask(s,n,left)
+        ?len(get(x,1))>0{^get(x,1)}
+        ?get(x,0)==1{gone=true break}
+      }
+      ?gone{break}
+    }
+  }
+  ^[]
+}

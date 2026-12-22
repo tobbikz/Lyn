@@ -6,9 +6,6 @@
  * cell keeps it, so the evaluator and the kits need no annotations.
  * Roots: registers, C stack, .data/.bss, the malloc heap, the arena, the env stack.
  *
- * AOT binaries use the same collector: aot_rt.S includes this file with LYN_AOT, where
- * the arena, the env stack and the profiler do not exist.
- *
  * LYN_GC_STRESS=N collects every N allocations and fills freed cells with 0xDB.
  */
 	.section	.note.GNU-stack,"",@progbits
@@ -81,20 +78,9 @@ gc_map:						/* rsi=size → rax, zero pages, no reserve */
 	.type	gc_oom, @function
 gc_oom:
 	andq	$-16, %rsp
-#ifdef LYN_AOT
-	xorl	%edi, %edi
-	call	fflush@PLT
-	movl	$2, %edi
-	leaq	c_oom(%rip), %rsi
-	movl	$25, %edx
-	call	write@PLT
-	movl	$1, %edi
-	call	exit@PLT
-#else
 	leaq	c_oom(%rip), %rdi
 	xorl	%eax, %eax
 	call	die
-#endif
 	.size	gc_oom, .-gc_oom
 
 /* rdi=bytes → rax zeroed memory. Clobbers only rax, rcx, rdx, rdi. */
@@ -112,12 +98,10 @@ gc_alloc:
 	jne	1f
 	call	gc_init
 1:
-#ifndef LYN_AOT
 	cmpl	$0, prof_on(%rip)
 	je	2f
 	call	prof_alloc
 2:
-#endif
 	cmpl	$0, gc_stress(%rip)
 	jne	.Lga_stress
 .Lga_go:
@@ -298,7 +282,7 @@ gc_collect:
 	movq	gc_base(%rip), %rbp
 	call	gc_range
 	leaq	__data_start(%rip), %rsi
-	leaq	_end(%rip), %rbp
+	leaq	no_roots(%rip), %rbp
 	call	gc_range
 	xorl	%edi, %edi
 	movl	$12, %eax			/* brk(0) */
@@ -306,7 +290,6 @@ gc_collect:
 	movq	%rax, %rbp
 	movq	gc_brk0(%rip), %rsi
 	call	gc_range
-#ifndef LYN_AOT
 	movq	arena(%rip), %rsi
 	movq	arena_n(%rip), %rbp
 	addq	%rsi, %rbp
@@ -317,7 +300,6 @@ gc_collect:
 	salq	$4, %rbp
 	addq	%rsi, %rbp
 	call	gc_range
-#endif
 	call	gc_sweep
 	incq	gc_runs(%rip)
 	call	gc_clock
@@ -562,11 +544,7 @@ gc_map16:
 	.fill	512, 1, 19
 	.fill	512, 1, 20
 c_stress: .string "LYN_GC_STRESS"
-#ifdef LYN_AOT
-c_oom:	.ascii	"lyn: E508: out of memory\n"
-#else
 c_oom:	.string	"E508: out of memory"
-#endif
 	.bss
 	.align	8
 	.globl	gc_on, gc_base, gc_live, gc_runs, gc_used, gc_total, gc_ns, gc_busy

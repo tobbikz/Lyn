@@ -1,0 +1,25 @@
+m/printing
+r/P{x:I y:F}
+f/main()>U/io{
+ print([[1,2],[2.5,true],P{x:1 y:2.0},Some(3),Ok([1]),None])
+ print(map_set(map_new(),"a",1))
+ print(P{x:1 y:2.5}) print(Some("a")) print([]) print(|x|x)
+ print(1==1)
+ g:=|n|{?n<2{^1} ^n*2}
+ print([g(1),g(5)])
+ fact:=|n|{?n<2{^1} ^n*fact(n-1)}
+ print(fact(10))
+ mk:=|a| |b|a+b
+ q:=mk(3)
+ print(q(4))
+}
+// expect: [[1, 2], [2.5, true], P{x:1,y:2}, Some(3), Ok([1]), None]
+// expect: {a:1}
+// expect: P{x:1,y:2.5}
+// expect: Some(a)
+// expect: []
+// expect: <function>
+// expect: true
+// expect: [1, 10]
+// expect: 3628800
+// expect: 7

@@ -1,0 +1,27 @@
+// A program in assembly, made and run without any other program; and what a mistake looks like.
+m/as_test
+i/proc
+i/sys
+f/main()>U/io,fs{
+  lyn:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("lyn_as_test")
+  a:=sys.join(d,"a.S")
+  b:=sys.join(d,"b.S")
+  out:=sys.join(d,"p")
+  ok:=write_file(a,"/* two files */\n\t.macro SYS n\n\tmovl\t$\\n, %eax\n\tsyscall\n\t.endm\n\t.text\n\t.globl _start\n_start:\tleaq\ttext(%rip), %rsi\n\tmovl\t$size, %edx\n\tmovl\t$1, %edi\n\tSYS 1\n\tcall\tbye\n\t.section .rodata\ntext:\t.ascii\t\"made by lyn\\n\"\n\t.set\tsize, .-text\n")
+  ok=write_file(b,"\t.text\n\t.globl bye\nbye:\tmovl\tcount(%rip), %edi\n1:\tincl\t%edi\n\tcmpl\t$7, %edi\n\tjb\t1b\n\tmovl\t$60, %eax\n\tsyscall\n\t.data\ncount:\t.long\t0\n")
+  print(proc.run([lyn,"as","-o",out,a,b],[],"",9000))
+  print(proc.run([out],[],"",9000))
+  ok=write_file(b,"\t.text\n\tmovl\t$1, %eax\n\tmovq\t$1, %rxx\n")
+  r:=proc.run([lyn,"as","-o",out,b],[],"",9000)
+  print(str_contains(get(r,1),"b.S:3: there is no such register: %rxx"))
+  ok=write_file(b,"\t.text\n\tcall\tnobody_here\n")
+  r=proc.run([lyn,"as","-o",out,a,b],[],"",9000)
+  print(str_trim(get(r,1)))
+  ok=sys.remove_tree(d)
+}
+// expect: [0, ]
+// expect: [7, made by lyn
+// expect: ]
+// expect: true
+// expect: lyn: nobody has bye

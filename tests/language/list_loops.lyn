@@ -1,0 +1,16 @@
+m/listloops
+f/main()>U/io{
+  %w~["red","green","blue"]{print(str_concat(w,"!"))}
+  %x~[1.5,2.5]{print(x)}
+  %b~[true,false]{print(b)}
+  %n~[10,20]{print(n+1)}
+}
+// expect: red!
+// expect: green!
+// expect: blue!
+// expect: 1.5
+// expect: 2.5
+// expect: true
+// expect: false
+// expect: 11
+// expect: 21

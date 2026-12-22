@@ -1,0 +1,11 @@
+m/errpost
+f/cap(n:I)>I@post{ret<=100}{
+  ?n==7{^7}
+  n*2
+}
+f/main()>U/io{
+  print(cap(7))
+  print(cap(50))
+  print(cap(51))
+}
+// expect-err: lyn: E503: postcondition failed in cap (in fn errpost.cap) at err_post.lyn:4

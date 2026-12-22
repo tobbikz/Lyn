@@ -1,0 +1,28 @@
+m/scopes
+f/pick(v:I)>I{
+  w:=0
+  #Some(9){Some(v)>{w=v} None>{w=0}}
+  ^v*100+w
+}
+f/main()>U/io{
+  x:=1
+  ?x==1{x:=2 y:=7}
+  print(x)
+  print(y)
+  i:=0
+  @i<3{z:=i i=i+1}
+  print(z)
+  %k~range(0,3){last:=k*10 k2:=k}
+  print(last)
+  print(k2)
+  %k~range(0,2){last:=k}
+  print(last)
+  print(pick(3))
+}
+// expect: 2
+// expect: 7
+// expect: 2
+// expect: 20
+// expect: 2
+// expect: 1
+// expect: 309

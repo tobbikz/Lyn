@@ -1,9 +1,8 @@
 /* qa.S — `lyn qa` (parallel test runner) and `lyn grep` (literal search) (#561).
  *
  * lyn qa [-j JOBS] [-t SECONDS] [-k TEXT] [PATH...]      default PATH: $LYN_ROOT/tests
- *   A .lyn file with `// expect...` comments is an expectation test; a file under a
- *   parity/ directory must behave the same with --tree, --eval and --native. Other files
- *   (helper modules, benchmarks) are ignored. Every run has a time limit.
+ *   A .lyn file with `// expect...` comments is a test. Other files (helper modules,
+ *   benchmarks) are ignored. Every run has a time limit.
  * lyn grep [-i] [-l] [-c] TEXT [PATH...]                 default PATH: .
  */
 	.section	.note.GNU-stack,"",@progbits
@@ -89,7 +88,7 @@ walk:
 	call	closedir@PLT
 	jmp	.Lwk_out
 .Lwk_miss:
-	movq	stderr@GOTPCREL(%rip), %rax
+	leaq	stderr(%rip), %rax
 	movq	(%rax), %rdi
 	leaq	q_miss(%rip), %rsi
 	movq	%r12, %rdx
@@ -508,7 +507,7 @@ lyn_qa_main:
 	movl	$2, %eax
 	jmp	.Lqm_ret
 .Lqm_use:
-	movq	stderr@GOTPCREL(%rip), %rax
+	leaq	stderr(%rip), %rax
 	movq	(%rax), %rsi
 	leaq	q_quse(%rip), %rdi
 	call	fputs@PLT
@@ -549,11 +548,6 @@ qa_add:
 	testq	%rax, %rax
 	je	.Lqa_no
 1:	movq	%rbx, %rdi
-	leaq	q_parity(%rip), %rsi
-	call	strstr@PLT
-	testq	%rax, %rax
-	jne	.Lqa_yes
-	movq	%rbx, %rdi
 	call	slurp
 	testq	%rax, %rax
 	je	.Lqa_no
@@ -688,105 +682,17 @@ qa_one:
 	movq	%r14, %r13
 	jmp	.Lq1_line
 .Lq1_parsed:
-	/* expectation test? */
-	movl	qa_hasexp(%rip), %eax
-	cltq
-	orq	qa_err(%rip), %rax
-	orq	qa_pre(%rip), %rax
-	je	.Lq1_parity
 	movq	qa_args(%rip), %rdi
 	testq	%rdi, %rdi
 	jne	.Lq1_last
-	leaq	q_eval(%rip), %rdi
-	leaq	q_teval(%rip), %r14
-	call	.Lq1_tier
-	testl	%eax, %eax
-	je	.Lq1_out
-	leaq	q_tree(%rip), %rdi
-	leaq	q_ttree(%rip), %r14
-	call	.Lq1_tier
-	testl	%eax, %eax
-	je	.Lq1_out
-	leaq	q_nat(%rip), %rdi
-	leaq	q_tnat(%rip), %r14
+	xorl	%edi, %edi
+	leaq	q_run(%rip), %r14
 	call	.Lq1_tier
 	jmp	.Lq1_out
 .Lq1_last:
 	movq	%rdi, %r14
 	call	.Lq1_tier
 	jmp	.Lq1_out
-.Lq1_parity:					/* the evaluator against machine code, then against what `cc` links */
-	leaq	q_eval(%rip), %rax
-	movq	%rax, qa_other(%rip)
-.Lq1_par2:
-	leaq	q_tree(%rip), %rdi
-	movq	%r12, %rsi
-	leaq	qa_out2(%rip), %rdx
-	call	qa_run
-	incl	4(%rbx)
-	movl	%eax, -48(%rbp)
-	leaq	qa_out2(%rip), %rdi
-	movl	$1, %esi
-	call	qa_norm
-	movq	qa_other(%rip), %rdi
-	movq	%r12, %rsi
-	leaq	qa_out(%rip), %rdx
-	call	qa_run
-	incl	4(%rbx)
-	movl	%eax, %r13d
-	leaq	qa_out(%rip), %rdi
-	movl	$1, %esi
-	call	qa_norm
-	leaq	q_tpar(%rip), %r14
-	cmpl	$-1, %r13d
-	je	.Lq1_time
-	cmpl	$-1, -48(%rbp)
-	je	.Lq1_time
-	cmpl	%r13d, -48(%rbp)
-	jne	.Lq1_pdiff
-	cmpl	$128, %r13d			/* a crash is never a pass, even in both */
-	jge	.Lq1_pdiff
-	leaq	qa_out(%rip), %rdi
-	leaq	qa_out2(%rip), %rsi
-	call	strcmp@PLT
-	testl	%eax, %eax
-	jne	.Lq1_pdiff
-	leaq	q_nat(%rip), %rax
-	cmpq	%rax, qa_other(%rip)
-	movq	%rax, qa_other(%rip)
-	jne	.Lq1_par2
-	movl	$1, (%rbx)
-	jmp	.Lq1_out
-.Lq1_pdiff:
-	/* show both from the first line that differs */
-	movl	$2, (%rbx)
-	leaq	qa_out(%rip), %rdi
-	leaq	qa_out2(%rip), %rsi
-	movq	%rdi, %r9
-	movq	%rsi, %r10
-4:	movzbl	(%rdi), %eax
-	cmpb	(%rsi), %al
-	jne	5f
-	testb	%al, %al
-	je	5f
-	incq	%rdi
-	incq	%rsi
-	cmpb	$10, %al
-	jne	4b
-	movq	%rdi, %r9
-	movq	%rsi, %r10
-	jmp	4b
-5:	subq	$8, %rsp
-	pushq	%r9
-	leaq	16(%rbx), %rdi
-	movl	$1000, %esi
-	leaq	q_pdiff(%rip), %rdx
-	movl	-48(%rbp), %ecx
-	movq	%r10, %r8
-	movl	%r13d, %r9d
-	xorl	%eax, %eax
-	call	snprintf@PLT
-	addq	$16, %rsp
 .Lq1_out:
 	leaq	-40(%rbp), %rsp
 	popq	%r15
@@ -810,7 +716,7 @@ qa_one:
 	call	snprintf@PLT
 	jmp	.Lq1_out
 
-/* local: rdi=flag r14=tier name. eax=1 passed (slot updated) */
+/* local: rdi=flag or 0, r14=how it is called. eax=1 passed (slot updated) */
 .Lq1_tier:
 	subq	$8, %rsp
 	movq	%r12, %rsi
@@ -819,7 +725,6 @@ qa_one:
 	incl	4(%rbx)
 	movl	%eax, %r13d
 	leaq	qa_out(%rip), %rdi
-	xorl	%esi, %esi
 	call	qa_norm
 	cmpl	$-1, %r13d
 	je	.Lq1_time
@@ -1059,105 +964,20 @@ qa_run:
 	call	_exit@PLT
 	.size	qa_run, .-qa_run
 
-/* rdi=text (edited in place) esi=1 for parity. Drops AOT-gap notices; for parity also
- * the list of calls and the position of E506 / kit errors, which only eval knows. */
+/* rdi=text (edited in place): without the ends of line at its end */
 	.type	qa_norm, @function
 qa_norm:
-	pushq	%rbx
-	pushq	%r12
-	pushq	%r13
-	pushq	%r14
-	pushq	%r15
-	movq	%rdi, %rbx			/* read */
-	movq	%rdi, %r12			/* write */
-	movq	%rdi, %r15			/* start */
-	movl	%esi, %r13d
-.Lqn_l:
-	cmpb	$0, (%rbx)
-	je	.Lqn_end
-	movq	%rbx, %rdi
-	movl	$10, %esi
-	call	strchrnul@PLT
-	movq	%rax, %r14			/* end of line */
-	leaq	q_n1(%rip), %rsi
-	movl	$8, %edx
-	call	.Lqn_is
-	je	.Lqn_skip
-	leaq	q_n2(%rip), %rsi
-	movl	$13, %edx
-	call	.Lqn_is
-	je	.Lqn_skip
-	testl	%r13d, %r13d
-	je	.Lqn_copy
-	leaq	q_n3(%rip), %rsi
-	movl	$13, %edx
-	call	.Lqn_is
-	je	.Lqn_skip
-	leaq	q_n4(%rip), %rsi
-	movl	$6, %edx
-	call	.Lqn_is
-	je	.Lqn_skip
-	leaq	q_n5(%rip), %rsi
-	movl	$9, %edx
-	call	.Lqn_is
-	je	.Lqn_cut
-	leaq	q_n6(%rip), %rsi
-	movl	$8, %edx
-	call	.Lqn_is
-	jne	.Lqn_copy
-.Lqn_cut:
-	movq	%rbx, %rdi
-	movq	%r14, %rsi
-	subq	%rbx, %rsi
-	leaq	q_infn(%rip), %rdx
-	movl	$8, %ecx
-	call	memmem@PLT
-	testq	%rax, %rax
-	je	.Lqn_copy
-	movq	%rax, %rdx
-	jmp	1f
-.Lqn_copy:
-	movq	%r14, %rdx
-1:	subq	%rbx, %rdx
-	movq	%r12, %rdi
-	movq	%rbx, %rsi
-	addq	%rdx, %r12
-	movzbl	(%r14), %eax			/* newline or end, before it can be overwritten */
-	movb	%al, qn_term(%rip)
-	call	memmove@PLT
-	movb	$10, (%r12)
-	incq	%r12
-	leaq	1(%r14), %rbx
-	cmpb	$0, qn_term(%rip)
-	jne	.Lqn_l
-	jmp	.Lqn_end
-.Lqn_skip:
-	movq	%r14, %rbx
-	cmpb	$0, (%rbx)
-	je	.Lqn_end
-	incq	%rbx
-	jmp	.Lqn_l
-.Lqn_end:
-	/* strip trailing newlines */
-3:	cmpq	%r15, %r12
-	jbe	4f
-	cmpb	$10, -1(%r12)
-	jne	4f
-	decq	%r12
-	jmp	3b
-4:	movb	$0, (%r12)
-	popq	%r15
-	popq	%r14
-	popq	%r13
-	popq	%r12
-	popq	%rbx
-	ret
-.Lqn_is:
-	subq	$8, %rsp
-	movq	%rbx, %rdi
-	call	strncmp@PLT
-	addq	$8, %rsp
-	testl	%eax, %eax
+	pushq	%rdi
+	call	strlen@PLT
+	popq	%rdi
+	addq	%rdi, %rax
+1:	cmpq	%rdi, %rax
+	jbe	2f
+	cmpb	$10, -1(%rax)
+	jne	2f
+	decq	%rax
+	jmp	1b
+2:	movb	$0, (%rax)
 	ret
 	.size	qa_norm, .-qa_norm
 
@@ -1175,7 +995,6 @@ q_skip:	.ascii	".\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0"
 	.byte	0
 q_join:	.string	"%s/%s"
 q_miss:	.string	"lyn: cannot open %s\n"
-q_dot:	.string	"."
 q_hit:	.string	"%s:%d:%.*s\n"
 q_cnt:	.string	"%s:%lld\n"
 q_quse:	.string	"usage: lyn qa [-j JOBS] [-t SECONDS] [-k TEXT] [PATH...]\n"
@@ -1183,7 +1002,6 @@ q_tests: .string "%s/tests"
 q_none:	.string	"qa: no tests found"
 q_fail:	.string	"FAIL %s %s\n"
 q_sum:	.string	"qa: %d passed, %d failed (%d runs) in %lld ms, %d jobs\n"
-q_parity: .string "/parity/"
 q_mark:	.string	"// expect"
 q_eol:	.string	"\r\n"
 q_dexp:	.string	"// expect: "
@@ -1191,33 +1009,18 @@ q_derr:	.string	"// expect-err: "
 q_dout:	.string	"// expect-out: "
 q_denv:	.string	"// env: "
 q_darg:	.string	"// args: "
-q_eval:	.string	"--eval"
-q_teval: .string "eval"
-q_tree:	.string	"--tree"
-q_ttree: .string "tree"
-q_nat:	.string	"--native"
-q_tnat:	.string	"native"
-q_tpar:	.string	"parity"
 q_bad:	.string	"[%s] exit %d, got:\n%.700s"
 q_time:	.string	"[%s] stopped after %d ms"
-q_pdiff: .string "[parity]\n  --tree  exit %d: %.400s\n  code    exit %d: %.400s"
+q_run:	.string	"run"
 q_null:	.string	"/dev/null"
 q_self:	.string	"/proc/self/exe"
 q_lyn:	.string	"lyn"
-q_n1:	.string	"AOT gap "
-q_n2:	.string	"lyn: AOT gap:"
-q_n3:	.string	"  called from"
-q_n4:	.string	"  ... "
-q_n5:	.string	"lyn: E506"
-q_n6:	.string	"lyn: kit"
-q_infn:	.string	" (in fn "
 
 	.data
 qa_limit: .long	10000				/* ms per run */
 
 	.bss
 	.align	8
-qn_term: .skip	8
 walk_cb: .skip	8
 slurp_buf: .skip 8
 slurp_cap: .skip 8
@@ -1227,7 +1030,6 @@ gr_hits: .skip	8
 gr_low:	.skip	8
 gr_lcap: .skip	8
 qa_filter: .skip 8
-qa_other: .skip	8
 qa_list: .skip	8
 qa_shm:	.skip	8
 qa_err:	.skip	8
@@ -1241,19 +1043,15 @@ gr_cnt:	.skip	4
 qa_n:	.skip	4
 qa_nenv: .skip	4
 qa_hasexp: .skip 4
-	.pushsection .bss.z,"aw",@nobits
+	.pushsection .bss.zz,"aw",@nobits
 	.balign	64
 qa_exp:	.skip	8192	
 	.popsection
-	.pushsection .bss.z,"aw",@nobits
+	.pushsection .bss.zz,"aw",@nobits
 	.balign	64
 qa_out:	.skip	65536	
 	.popsection
-	.pushsection .bss.z,"aw",@nobits
-	.balign	64
-qa_out2:	.skip	65536	
-	.popsection
-	.pushsection .bss.z,"aw",@nobits
+	.pushsection .bss.zz,"aw",@nobits
 	.balign	64
 qa_sink:	.skip	4096	
 	.popsection

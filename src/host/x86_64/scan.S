@@ -11,7 +11,7 @@
 	.section .note.GNU-stack,"",@progbits
 	.bss
 	.balign	64
-	.pushsection .bss.z,"aw",@nobits
+	.pushsection .bss.zz,"aw",@nobits
 	.balign	64
 ob_b:	.skip	PIECE + 64	
 	.popsection

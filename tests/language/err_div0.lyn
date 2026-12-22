@@ -1,0 +1,7 @@
+m/errdiv
+f/main()>U/io{
+  a:=0
+  print("start")
+  print(5/a)
+}
+// expect-err: lyn: E514: division by zero (in fn errdiv.main) at err_div0.lyn:5
