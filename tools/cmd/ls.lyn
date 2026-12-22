@@ -70,6 +70,23 @@ f/ordered(dir:S,xs:L[S],f:S)>L[S]/io{
 }
 f/folder(p:S,f:S,title:B)>I/io,fs{
   ?title==true{r:=sys.line(str_concat(p,":"))}
+  plain:=true
+  i:=0
+  @i<str_len(f){
+    ?str_contains("1la",str_slice(f,i,i+1))==false{plain=false}
+    i=i+1
+  }
+  ?plain==true{
+    /// the usual ones, without stopping at each name here (src/host/x86_64/sort.S)
+    j:=ffi_mem(128)
+    what:=3
+    ?str_contains(f,"l")==true{what=4}
+    hidden:=0
+    ?str_contains(f,"a")==true{hidden=1}
+    r:=mem_ints(j,0,what,0,hidden,1)
+    r=io_walk(j,p)
+    ^ffi_get(j,64,8)
+  }
   xs:=ordered(p,sys.names_in(p),f)
   sub:=[]
   j:=0
@@ -117,7 +134,7 @@ f/main()>U/io,fs{
   i=0
   @i<len(dirs){
     ?i>0{r:=sys.line("")}
-    r:=folder(get(dirs,i),f,many)
+    ?folder(get(dirs,i),f,many)>0{bad=1}
     i=i+1
   }
   exit(bad)

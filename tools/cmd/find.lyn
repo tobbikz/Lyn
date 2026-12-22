@@ -1,32 +1,38 @@
 m/find
 i/sys
 /// find [DIR...] [-name 'P*'] [-type f|d] [-maxdepth N]   every path below, by name (* and ?) and kind
-f/walk(p:S,pat:S,kind:S,deep:I)>I/io,fs{
-  k:=get(sys.look(p,false),0)
-  ok:=true
-  ?pat!=""{ok=sys.matches(sys.base(p),pat)}
-  ?kind=="f"{?k!=1{ok=false}}
-  ?kind=="d"{?k!=2{ok=false}}
-  ?ok==true{r:=sys.line(p)}
-  ?deep==0{k=0}
-  ?k==2{
-    xs:=sys.names_in(p)
-    i:=0
-    @i<len(xs){
-      r:=walk(sys.join(p,get(xs,i)),pat,kind,deep-1)
-      i=i+1
-    }
-  }
-  ^0
-}
-f/main()>U/io,fs{
+f/main()>U/io{
   a:=sys.known(args(),""," -name -type -maxdepth ")
   p:=sys.names(a," -name -type -maxdepth ")
   ?len(p)==0{p=["."]}
+  like:=sys.value(a,"-name","")
+  t:=sys.value(a,"-type","")
+  deep:=sys.number(sys.value(a,"-maxdepth","-1"))
+  kind:=0
+  ?t=="f"{kind=1}
+  ?t=="d"{kind=2}
+  ?t!=""{?kind==0{r:=sys.fail("-type is f or d")}}
+  j:=ffi_mem(128)
+  bad:=0
   i:=0
   @i<len(p){
-    ?sys.there(get(p,i))==false{r:=sys.fail(sys.why(get(p,i)))}
-    r:=walk(get(p,i),sys.value(a,"-name",""),sys.value(a,"-type",""),sys.number(sys.value(a,"-maxdepth","-1")))
+    path:=get(p,i)
+    k:=get(sys.look(path,false),0)
+    ?k==0{r:=sys.fail(sys.why(path))}
+    pat:=0
+    ok:=true
+    ?like!=""{
+      pat=ffi_call(ffi_sym(0,"strdup"),[like])
+      ok=sys.matches(sys.base(path),like)
+    }
+    ?kind!=0{?k!=kind{ok=false}}
+    ?ok==true{r:=sys.line(path)}
+    ?k==2{
+      r:=mem_ints(j,0,0,pat,kind,deep)
+      r=io_walk(j,path)
+      ?ffi_get(j,64,8)>0{bad=1}
+    }
     i=i+1
   }
+  exit(bad)
 }

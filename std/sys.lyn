@@ -167,6 +167,12 @@ f/spread(s:S)>S{
   ?path=="-"{^0}
   ^ci("open",[path,0])
 }
+/// the same, but the program ends when it cannot be opened
+.f/want(path:S)>I/io{
+  fd:=open(path)
+  ?fd<0{r:=fail(why(path))}
+  ^fd
+}
 /// mode 0 new or emptied, 1 at the end
 .f/create(path:S,mode:I)>I/io{
   how:=577
@@ -175,10 +181,18 @@ f/spread(s:S)>S{
 }
 .f/close(fd:I)>I/io{^ci("close",[fd])}
 .f/copy(from:I,to:I)>I/io{
-  b:=ffi_mem(262144)
+  /// between files the system does it without passing them through here
+  done:=0
   k:=1
+  @k>0{
+    k=c("copy_file_range",[from,0,to,0,1073741824,0])
+    ?k>0{done=done+k}
+  }
+  ?k==0{?done>0{^done}}
+  b:=ffi_mem(262144)
+  k=1
   r:=0
-  all:=0
+  all:=done
   @k>0{
     k=c("read",[from,b,262144])
     ?k>0{r=write(to,b,k) all=all+k}
