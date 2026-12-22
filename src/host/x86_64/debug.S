@@ -75,11 +75,45 @@ dbg_unpack:
 1:	ret
 	.size	dbg_unpack, .-dbg_unpack
 
+/* functions that were written where they are called (opt.S) leave one mark for all of their lines, 0xfe000000 and where they are in the
+ * code: how many above it, and then each: here they become lines. Only rax rcx rdx rsi r8 r9 are lost */
+	.globl	run_rows
+	.type	run_rows, @function
+run_rows:
+	movslq	call_depth(%rip), %rcx
+	movl	$4095, %eax
+	cmpq	%rax, %rcx
+	cmovg	%rax, %rcx
+	leaq	run_loc_arr(%rip), %rdx
+1:	testq	%rcx, %rcx
+	jle	9f
+	movl	(%rdx,%rcx,4), %eax
+	cmpl	$0xfe000000, %eax
+	jae	2f
+	decq	%rcx
+	jmp	1b
+2:	andl	$0x1ffffff, %eax
+	leaq	0x60000000(%rax), %rsi		/* JB of jit.S */
+	movslq	(%rsi), %r8
+	subq	%r8, %rcx
+	jle	9f
+	leaq	(%rdx,%rcx,4), %r9
+3:	addq	$4, %rsi
+	movl	(%rsi), %eax
+	movl	%eax, (%r9)
+	addq	$4, %r9
+	decq	%r8
+	jns	3b
+	decq	%rcx
+	jmp	1b
+9:	ret
+
 /* rdi how deep > rax the function that runs there. A fast one (jit.S) only leaves its line, with the highest bit set: it is the last
  * function of that file that begins before it */
 	.globl	run_fn_at
 	.type	run_fn_at, @function
 run_fn_at:
+	call	run_rows
 	leaq	run_loc_arr(%rip), %rax
 	movl	(%rax,%rdi,4), %ecx
 	testl	%ecx, %ecx
@@ -123,6 +157,7 @@ dbg_die_ctx:
 	call	.Ldc_at
 	jmp	.Ldc_out
 .Ldc_run:
+	call	run_rows
 	movslq	call_depth(%rip), %rbx
 	testq	%rbx, %rbx
 	jle	.Ldc_parse

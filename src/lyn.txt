@@ -21,6 +21,7 @@ src/host/x86_64/json.S
 src/host/x86_64/kits.S
 src/host/x86_64/mathf.S
 src/host/x86_64/native.S
+src/host/x86_64/opt.S
 src/host/x86_64/png.S
 src/host/x86_64/pq.S
 src/host/x86_64/prof.S

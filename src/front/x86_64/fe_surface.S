@@ -193,14 +193,18 @@ surf_primary_extra:
 	addl	$1, tp(%rip)
 	call	parse_primary
 	movq	%rax, %r12
-	call	surf_zero
+	cmpl	$9, (%r12)			/* -1.5 is a number */
+	jne	1f
+	btcq	$63, 8(%r12)
+	jmp	.Lpx_ret
+1:	call	surf_zero
 	movq	%rax, %r13
 	movl	$1, 4(%r13)			/* Int literal 0: node kind 0, type 1, value at +8 */
 	call	surf_zero
 	movq	%rax, %rbx
 	movl	$4, (%rbx)
 	movl	$1, 4(%rbx)
-	movb	$45, 64(%rbx)
+	movw	$0x100|45, 64(%rbx)		/* and that it was written like that: check_expr */
 	movq	%r13, 48(%rbx)
 	movq	%r12, 56(%rbx)
 	movq	%rbx, %rax

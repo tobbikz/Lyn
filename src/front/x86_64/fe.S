@@ -1493,7 +1493,15 @@ check_expr:
 	cmpl	$1, %r14d
 	jne	.L233f
 	cmpl	$4, %eax
-	je	.L231
+	jne	.L233f
+	cmpb	$1, 65(%rbx)			/* -x of a Float (surf_primary_extra): the 0 is one too */
+	jne	.L231
+	movq	48(%rbx), %rdx
+	movl	$9, (%rdx)
+	movl	$4, 4(%rdx)
+	movabsq	$-9223372036854775808, %rcx
+	movq	%rcx, 8(%rdx)
+	movl	$4, %r14d
 .L233f:
 	cmpl	$4, %r14d
 	jne	.L233

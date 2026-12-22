@@ -70,13 +70,15 @@ lyn prof app.lyn [ARGS]   # totals, then functions and lines by CPU time
 lyn stat [-n 5] app.lyn   # in the process, build, and the built file: wall, cpu, peak memory, disk, faults
 ```
 
+`lyn debug` and `lyn prof` use the code of `jit.S`, a line at a time, not that of the optimizer (`opt.S`): `lyn stat` measures what really runs.
+
 `lyn prof` samples CPU time about every millisecond; calls and allocated bytes are exact.
 `disk` is what reached the device; `files` also counts cached reads, pipes and the terminal.
 
 ## Memory
 
 Programs collect garbage (`src/host/x86_64/gc.S`), after 4 MB of it or as much as what lives. `LYN_GC_STRESS=1 lyn qa`
-collects on every allocation and poisons freed cells: run it after touching `jit.S` or kits. What the collector never has to look at goes in the section `.bss.zz`.
+collects on every allocation and poisons freed cells: run it after touching `jit.S`, `opt.S` or kits. What the collector never has to look at goes in the section `.bss.zz`.
 
 ## Scripts in Lyn, not Python
 

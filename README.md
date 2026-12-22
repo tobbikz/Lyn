@@ -37,7 +37,7 @@ Lyn is not a framework you “pick.” Nobody picks TCP every morning: the world
 
 | Domain | What works today | Still open (optional deepen) |
 |--------|------------------|------------------------------|
-| **Language / systems** | Parse · check · effects · every function as machine code (`jit.S`) · own C library, assembler and linker · `fmt --compact` | Windows and macOS · faster code against C `-O3` — see Performance |
+| **Language / systems** | Parse · check · effects · every function as machine code (`jit.S`) · own C library, assembler and linker · `fmt --compact` | Windows and macOS |
 | **Agents / AI↔AI wire** | Harness · INTENT · E540 · fleets | More fleet recipes / peer kits |
 | **ML / tensors / AD** | `Ten` · grad/VJP · rewrite twins (`F-ML-03e`) | Auto rewriter **F-ML-04** |
 | **Quantum + PQC (local)** | CPU sim · PQC local (`F-LANG-06c`/`07b`) | QPU HW / HSM → [#459](https://github.com/tobbikz/Lyn/issues/459)/[#460](https://github.com/tobbikz/Lyn/issues/460) |
@@ -97,20 +97,26 @@ timeline
 
 Linux x86_64. Lyn builds itself: its own assembler and linker (`std/x86.lyn`), its own C library. No `cc`, `as`, `ld` or libc.
 
+On a computer without a Lyn, get `lyn-linux-x86_64` from the [last release](https://github.com/tobbikz/Lyn/releases) and run it. It needs no
+other program, not even a shell:
+
 ```bash
-git clone https://github.com/tobbikz/Lyn.git && cd Lyn
-lyn build                        # with any Lyn that runs: target/debug/lyn, in half a second
-target/debug/lyn install         # ~/.local/lib/lyn and ~/.local/bin/lyn
+chmod +x lyn-linux-x86_64
+./lyn-linux-x86_64               # makes Lyn from its text, looks that it is the same byte by byte, installs it in ~/.local
 export PATH="$HOME/.local/bin:$PATH"
 lyn --version
 ```
 
-On a computer without a Lyn, copy the file `target/debug/lyn` from one that has it: it is static and needs nothing. With no copy at hand, any
-assembler for x86-64 can make the first one, once; nothing in the repo calls it:
+That one file is a program in Lyn with Lyn and its text inside (`tools/first.lyn`). `--check` only makes it and looks; a PREFIX installs it
+somewhere else. When what the text makes is not what the file brings, it says so and installs nothing.
+
+To work on Lyn, with a Lyn installed:
 
 ```bash
-mkdir -p target/debug
-cc -nostdlib -static -no-pie -Wl,--sort-section=name,-z,noseparate-code @src/lyn.txt -o target/debug/lyn && target/debug/lyn build
+git clone https://github.com/tobbikz/Lyn.git && cd Lyn
+lyn build                        # target/debug/lyn, in half a second
+target/debug/lyn install         # ~/.local/lib/lyn and ~/.local/bin/lyn
+target/debug/lyn seed            # target/lyn-linux-x86_64: the file of a release
 ```
 
 `lyn install /opt/lyn` puts it somewhere else. macOS and Windows wait for the runtime port: there is nothing to install there yet.
@@ -238,19 +244,41 @@ Two things — do not mix the claims:
 
 | Path | What it is | vs C |
 |------|------------|------|
-| **`.lyn`** | `lyn file.lyn` or `lyn --aot`: the same machine code | **Slower than C `-O3`** today: table below |
+| **`.lyn`** | `lyn file.lyn` or `lyn --aot`: the same machine code | As fast as C `-O3` or faster in the programs of the table below |
 | **Pack kernels** | Hand-written asm, outside of this repo (`$LYN_VAULT`) · #508 | Beats C++ and Rust on Top-10 (table of 2026-12-17). It says nothing about programs in Lyn |
 
-Measured 2026-12-22, median of 5 to 9 runs, 2 cores. `before` is the best of the ways that were removed (through `cc`, or the evaluator with machine code):
+Measured 2026-12-22, median of 5 runs, 2 cores, start of the program included. `before` is the version without an optimizer. Whole numbers of
+Lyn say when they do not fit and lists when a place is not there; those of C do not. The programs are in `tests/bench`. The C is `gcc -O3` 13, the same algorithm by hand:
 
 | Program | before | now | C `-O3` | now / C |
 |---|---|---|---|---|
-| `fib(35)` | 60.5 ms | 53.8 ms | 14.3 ms | 3.8 |
-| 200 million `s + (i + i - i / 7)`, overflow checked | 434 ms | 323 ms | 117 ms | 2.8 |
-| 100 million `x * 0.5 + 1.25` | 653 ms | 616 ms | 158 ms | 3.9 |
-| go over a list of 1 million, 50 times | 706 ms | 330 ms | 22 ms | 15 |
+| `ack(2, 300)`, 400 times: recursion | 169.0 ms | 1.5 ms | 28.2 ms | 0.05 |
+| `fib(35)` | 54.9 ms | 1.0 ms | 14.1 ms | 0.07 |
+| `tak`: recursion | 178.1 ms | 3.6 ms | 48.8 ms | 0.07 |
+| random numbers (multiply, add, 31 bits) | 500.8 ms | 69.9 ms | 126.5 ms | 0.55 |
+| product of two lists of 10,000 numbers, 5,000 times | 285.5 ms | 10.9 ms | 18.1 ms | 0.60 |
+| eight queens | 1.5 ms | 1.2 ms | 1.8 ms | 0.66 |
+| primes by division | 64.0 ms | 62.8 ms | 94.8 ms | 0.66 |
+| 100 million `x * 0.5 + 1.25` | 623.6 ms | 108.8 ms | 161.5 ms | 0.67 |
+| biggest of a list, and a list of the even ones, 1,000 times | 577.3 ms | 13.1 ms | 18.9 ms | 0.69 |
+| 200 million `s + (i + i - i / 7)` | 339.2 ms | 88.5 ms | 119.2 ms | 0.74 |
+| Collatz: steps of each number | 349.0 ms | 149.8 ms | 190.9 ms | 0.78 |
+| build a list of 200,000, 20 times | 304.2 ms | 3.8 ms | 4.2 ms | 0.91 |
+| Mandelbrot, 500 x 500 | 140.1 ms | 33.3 ms | 35.0 ms | 0.95 |
+| sum of the digits of 5 million numbers | 118.3 ms | 22.2 ms | 22.7 ms | 0.98 |
+| go over a list of 1 million, 50 times | 269.0 ms | 26.0 ms | 26.1 ms | 1.00 |
+| go over a list of Floats and add them | 739.2 ms | 28.5 ms | 28.2 ms | 1.01 |
+| greatest common divisors | 109.8 ms | 100.5 ms | 100.0 ms | 1.01 |
+| pi as a sum of fractions | 226.0 ms | 56.8 ms | 55.4 ms | 1.03 |
 
-A list keeps 40 bytes for each value; that is the largest gap.
+`fib`, `ack` and `tak` win by asking less: a function of up to three whole numbers that only computes, and calls itself from two places,
+remembers its last answers. With that turned off, `ack` and `tak` took 53 and 72 ms: twice and 1.5 times those of C. A recursion that never asks the
+same twice is still that slow. Up to 3% of difference is noise.
+
+What does it: `src/host/x86_64/opt.S`, a compiler of loops and functions of numbers and of lists of numbers (ranges, inlining, registers, no
+repeated work), 8 bytes for each number of a list, and four numbers at a time (AVX2, where the processor has it) for sums, products and
+the biggest or smallest of a list. A file made with `--aot` may go to another processor: it does not use FMA, and
+`x * 0.5 + 1.25` takes there 160 ms, as in C. Loops with texts, maps, records or lists of lists are not in it: they run as before.
 
 ### Hot-path Top-10 (pack asm · fair three-way)
 
