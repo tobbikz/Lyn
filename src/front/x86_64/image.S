@@ -1,5 +1,7 @@
 /* A command starts as it was after it was read, not from its text: <binary>.images/NAME holds that, one file for each.
- *   lyn --images            makes them all; scripts/build.sh does it
+ *   lyn --images            makes them all; `lyn build` does it
+ *   lyn --alone SRC OUT     a program as one file that needs nothing else of ours: this binary with an image behind it. `lyn --aot` does
+ *                           it for what its own compiler cannot take yet
  *   image_load(path)        in the place of load_pipeline for a command: from its image, or from its text when there is none or
  *                           when the binary or one of the files that it was made from has changed
  * What the program is lives in two places: the arena, that is at the same address in every process that uses an image, and the
@@ -8,13 +10,14 @@
  * is no image rather than a wrong one.
  *
  * File: 0 mark (8)  8 bytes of the arena  16 where they start in the file  24 variables  32 size and date of the binary (16)
- *       48 files  56 path of the command (1024), then the files (path 1008, size, date), then the variables (address, value)
+ *       48 files  56 path of the command (1024)  1088 code (32), then the files (path 1008, size, date), then the variables (address, value)
  */
 	.set	AT, 0x100000000000		/* where the arena goes */
 	.set	SPACE, 8589934592
 	.set	FILES, 10
 	.set	PATCH, 65536			/* most bytes of variables */
-	.set	HEAD, 1088+FILES*1024
+	.set	CODE, 1088			/* its code (jit.S): bytes of the table, of the code, and where they are in the file */
+	.set	HEAD, 1152+FILES*1024
 	.section .note.GNU-stack,"",@progbits
 	.bss
 	.balign	64
@@ -23,10 +26,16 @@ img_at:	.skip	8				/* AT when the arena is there, or has to go there */
 img_on:	.skip	8				/* one is being made: all memory comes from the arena */
 img_brk: .skip	8
 img_old: .skip	8
+img_size: .skip	8
 img_new: .skip	8
 img_exe: .skip	4200
+img_out: .skip	8				/* --alone: what is being made */
 img_name: .skip	4400
 img_b:	.skip	HEAD+PATCH
+	.data
+	.balign	8
+	.globl	self_off
+self_off: .quad	0				/* where the image of this program is in its own file: written there by --alone */
 	.text
 
 /* ---- memory of who reads programs: as in C, but from the arena while an image is made. What came from an arena is never given back */
@@ -85,6 +94,8 @@ fe_realloc:
 	movq	%rbx, %rsi
 	movq	-8(%rbx), %rdx
 	call	memcpy@PLT
+	movq	%rbx, %rdi
+	call	fe_free
 	movq	%r12, %rax
 	addq	$8, %rsp
 	popq	%r12
@@ -99,6 +110,65 @@ fe_free:
 	movabsq	$SPACE, %rax
 	cmpq	%rax, %rcx
 	jae	free@PLT
+	/* in the arena it is not used again, but its whole pages are zeros from now on, and an image has holes there */
+	movq	-8(%rdi), %rsi
+	addq	%rdi, %rsi
+	andq	$-4096, %rsi
+	addq	$4095, %rdi
+	andq	$-4096, %rdi
+	subq	%rdi, %rsi
+	jbe	1f
+	movl	$4, %edx			/* MADV_DONTNEED */
+	jmp	madvise@PLT
+1:	ret
+
+/* edi a file, rsi memory, rdx how many bytes, rcx where in the file: writes only the pages that are not zeros; the file gets
+ * its size. > rax how many bytes, less when it could not */
+	.type	im_put, @function
+im_put:
+	pushq	%rbx
+	pushq	%rbp
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	movl	%edi, %ebp
+	movq	%rsi, %rbx
+	movq	%rdx, %r12
+	movq	%rcx, %r13
+	xorl	%r14d, %r14d			/* r14 = how many are done */
+	movq	%rcx, %rsi
+	addq	%rdx, %rsi
+	call	ftruncate@PLT
+	testl	%eax, %eax
+	jne	9f
+1:	cmpq	%r12, %r14
+	jae	9f
+	movq	%r12, %rdx
+	subq	%r14, %rdx
+	cmpq	$4096, %rdx
+	jb	3f
+	movl	$4096, %edx
+	leaq	(%rbx,%r14), %rdi
+	movl	$512, %ecx
+	xorl	%eax, %eax
+	repe scasq
+	jne	3f
+	addq	$4096, %r14
+	jmp	1b
+3:	movl	%ebp, %edi
+	leaq	(%rbx,%r14), %rsi
+	leaq	(%r13,%r14), %rcx
+	call	pwrite@PLT
+	testq	%rax, %rax
+	jle	9f
+	addq	%rax, %r14
+	jmp	1b
+9:	movq	%r14, %rax
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbp
+	popq	%rbx
 	ret
 
 /* ---- which image ---------------------------------------------------------------------------------------------- */
@@ -121,6 +191,19 @@ img_find:
 	pushq	%rbx
 	pushq	%r12
 	subq	$8, %rsp
+	movq	img_out(%rip), %rcx
+	testq	%rcx, %rcx
+	je	1f
+	leaq	img_name(%rip), %rdi
+	movl	$4390, %esi
+	leaq	im_part(%rip), %rdx
+	xorl	%eax, %eax
+	call	snprintf@PLT
+	xorl	%eax, %eax
+	xorl	%edx, %edx
+	xorl	%ecx, %ecx
+	jmp	10f
+1:
 	leaq	im_self(%rip), %rdi
 	leaq	img_exe(%rip), %rsi
 	movl	$4095, %edx
@@ -158,28 +241,56 @@ img_take:
 	pushq	%r12
 	pushq	%r13
 	pushq	%r14
+	leaq	im_self(%rip), %rdi
+	cmpq	$0, self_off(%rip)
+	jne	1f
 	call	img_find
 	testl	%eax, %eax
 	jne	.Lit_no
 	movq	%rdx, %r13
 	movq	%rcx, %r14
 	leaq	img_name(%rip), %rdi
-	movl	$0x80000, %esi
+1:	movl	$0x80000, %esi
 	xorl	%eax, %eax
 	call	open@PLT
 	movl	%eax, %ebp
 	testl	%eax, %eax
 	js	.Lit_no
-	leaq	img_b(%rip), %rbx
-	movl	%ebp, %edi
-	movq	%rbx, %rsi
-	movl	$HEAD+PATCH, %edx
-	call	read@PLT
-	cmpq	$HEAD, %rax
+	movl	%ebp, %edi			/* mapped and not read: only the pages that are looked at are brought */
+	xorl	%esi, %esi
+	movl	$2, %edx
+	call	lseek@PLT
+	movq	%rax, img_size(%rip)
+	subq	self_off(%rip), %rax
+	cmpq	$HEAD, %rax			/* a small one ends before the most there can be */
 	jl	.Lit_shut
+	xorl	%edi, %edi
+	movl	$HEAD+PATCH, %esi
+	movl	$3, %edx
+	movl	$2, %ecx
+	movl	%ebp, %r8d
+	movq	self_off(%rip), %r9
+	call	mmap@PLT
+	cmpq	$-1, %rax
+	je	.Lit_shut
+	movq	%rax, %rbx
 	movq	im_mark(%rip), %rax
 	cmpq	%rax, (%rbx)
 	jne	.Lit_shut
+	movq	self_off(%rip), %rax
+	testq	%rax, %rax
+	je	4f
+	addq	%rax, 16(%rbx)
+	addq	%rax, CODE+16(%rbx)
+	addq	%rax, CODE+24(%rbx)
+4:
+	movq	img_size(%rip), %rax		/* is it whole? */
+	movq	CODE+24(%rbx), %rcx
+	addq	CODE+8(%rbx), %rcx
+	cmpq	%rcx, %rax
+	jb	.Lit_shut
+	cmpq	$0, self_off(%rip)
+	jne	2f
 	cmpq	%r13, 32(%rbx)
 	jne	.Lit_shut
 	cmpq	%r14, 40(%rbx)
@@ -190,7 +301,7 @@ img_take:
 	testl	%eax, %eax
 	jne	.Lit_shut
 	/* the files that it was made from */
-	leaq	1088(%rbx), %r13
+	leaq	1152(%rbx), %r13
 	movq	48(%rbx), %r14
 	cmpq	$FILES, %r14
 	ja	.Lit_shut
@@ -239,6 +350,9 @@ img_take:
 	decq	%rcx
 	jmp	3b
 4:	movl	%ebp, %edi
+	leaq	CODE(%rbx), %rsi
+	call	nat_take
+	movl	%ebp, %edi
 	call	close@PLT
 	movabsq	$AT, %rax
 	movq	%rax, img_at(%rip)
@@ -260,6 +374,16 @@ img_take:
 	.globl	image_load
 	.type	image_load, @function
 image_load:
+	cmpq	$0, self_off(%rip)
+	je	1f
+	subq	$8, %rsp
+	call	img_take
+	testl	%eax, %eax
+	leaq	im_torn(%rip), %rdi
+	je	al_die
+	addq	$8, %rsp
+	ret
+1:
 	cmpq	$0, cmd_path(%rip)
 	je	load_pipeline
 	pushq	%rdi
@@ -378,6 +502,13 @@ image_make:
 	movq	$1, img_on(%rip)
 	movq	cmd_path(%rip), %rdi
 	call	load_pipeline
+	movl	$8192, %edi			/* the names of the kits, in order to be found (spine.S) */
+	movl	gc_on(%rip), %r12d
+	movl	$0, gc_on(%rip)			/* in the arena, with the program */
+	call	al_aalloc
+	movl	%r12d, gc_on(%rip)
+	movq	%rax, %r11
+	call	sp_fill
 	movq	$0, img_on(%rip)
 	/* what the tokens were is not needed any more, and it is most of it: it stays in the file, nobody reads it */
 	movl	$1, %ebp
@@ -417,11 +548,14 @@ image_make:
 	movl	$1023, %edx
 	call	strncpy@PLT
 	movslq	nloaded(%rip), %rax
-	movq	%rax, 48(%rbx)
+	cmpq	$0, img_out(%rip)
+	je	1f
+	xorl	%eax, %eax			/* it goes without its files */
+1:	movq	%rax, 48(%rbx)
 	cmpq	$FILES, %rax
 	ja	.Lim_bad
 	xorl	%r12d, %r12d
-	leaq	1088(%rbx), %r13
+	leaq	1152(%rbx), %r13
 2:	cmpq	48(%rbx), %r12
 	jae	3f
 	movq	loaded(%rip), %rax
@@ -488,6 +622,15 @@ image_make:
 	leaq	HEAD+4095(%rdx), %rax
 	andq	$-4096, %rax
 	movq	%rax, 16(%rbx)
+	leaq	CODE(%rbx), %rdi
+	call	nat_all
+	movq	16(%rbx), %rax
+	addq	8(%rbx), %rax
+	movq	%rax, CODE+16(%rbx)
+	addq	CODE(%rbx), %rax
+	addq	$4095, %rax
+	andq	$-4096, %rax
+	movq	%rax, CODE+24(%rbx)
 	/* to a new file, that takes its name when it is whole */
 	movl	$5, %ebp
 	leaq	img_exe(%rip), %rdi
@@ -517,8 +660,22 @@ image_make:
 	movabsq	$AT, %rsi
 	movq	8(%rbx), %rdx
 	movq	16(%rbx), %rcx
-	call	pwrite@PLT
+	call	im_put
 	cmpq	8(%rbx), %rax
+	jne	.Lim_bad
+	movl	%r14d, %edi
+	movl	$0x5f000000, %esi
+	movq	CODE(%rbx), %rdx
+	movq	CODE+16(%rbx), %rcx
+	call	pwrite@PLT
+	cmpq	CODE(%rbx), %rax
+	jne	.Lim_bad
+	movl	%r14d, %edi
+	movl	$0x60000000, %esi
+	movq	CODE+8(%rbx), %rdx
+	movq	CODE+24(%rbx), %rcx
+	call	pwrite@PLT
+	cmpq	CODE+8(%rbx), %rax
 	jne	.Lim_bad
 	movl	%r14d, %edi
 	call	close@PLT
@@ -547,6 +704,154 @@ image_make:
 	popq	%r13
 	popq	%r12
 	popq	%rbp
+	popq	%rbx
+	ret
+
+/* lyn --alone SRC OUT: rdi rsi them. Does not come back */
+	.globl	image_alone
+	.type	image_alone, @function
+image_alone:
+	andq	$-16, %rsp
+	subq	$48, %rsp			/* 0 its text  8 its size  16 the image  24 its size  32 turns left */
+	movq	%rdi, %r12
+	movq	%rsi, %r13
+	movq	%rsi, img_out(%rip)
+	leaq	cmd_text(%rip), %rdi		/* names of files that are kept may not be on the stack */
+	movq	%rdi, cmd_path(%rip)
+	movq	%r12, %rsi
+	movl	$1023, %edx
+	call	strncpy@PLT
+	call	image_make
+	movl	%eax, %ebx
+	testl	%eax, %eax
+	je	2f
+	leaq	im_turn(%rip), %rdi		/* once more, with the heap somewhere else */
+	call	getenv@PLT
+	movl	$'9', %ecx
+	testq	%rax, %rax
+	je	1f
+	movzbl	(%rax), %ecx
+1:	cmpl	$'0', %ecx
+	leaq	im_large(%rip), %rdi
+	movl	%ebx, %esi
+	je	9f
+	decl	%ecx
+	movl	%ecx, (%rsp)
+	leaq	im_turn(%rip), %rdi
+	movq	%rsp, %rsi
+	movl	$1, %edx
+	call	setenv@PLT
+	leaq	im_self(%rip), %rdi
+	movq	%rdi, %rsi
+	leaq	im_flag(%rip), %rdx
+	movq	%r12, %rcx
+	movq	%r13, %r8
+	xorl	%r9d, %r9d
+	xorl	%eax, %eax
+	call	execl@PLT
+2:	leaq	im_self(%rip), %rdi
+	leaq	8(%rsp), %rsi
+	call	im_read
+	movq	%rax, (%rsp)
+	leaq	img_name(%rip), %rdi
+	leaq	24(%rsp), %rsi
+	call	im_read
+	movq	%rax, 16(%rsp)
+	leaq	img_name(%rip), %rdi
+	call	unlink@PLT
+	movq	(%rsp), %rdi
+	movq	8(%rsp), %rsi
+	addq	$4095, %rsi
+	andq	$-4096, %rsi
+	/* where self_off is in the file */
+	movq	32(%rdi), %rcx
+	addq	%rdi, %rcx			/* its segments */
+	movzwl	56(%rdi), %edx
+	leaq	self_off(%rip), %rax
+3:	decl	%edx
+	js	8f
+	cmpl	$1, (%rcx)
+	jne	4f
+	movq	%rax, %r8
+	subq	16(%rcx), %r8
+	jb	4f
+	cmpq	32(%rcx), %r8
+	jae	4f
+	addq	8(%rcx), %r8
+	movq	%rsi, (%rdi,%r8)
+	jmp	5f
+4:	addq	$56, %rcx
+	jmp	3b
+5:	movq	%rsi, %r14
+	movq	%r13, %rdi
+	call	unlink@PLT			/* it may be running */
+	movq	%r13, %rdi
+	movl	$577, %esi
+	movl	$0755, %edx
+	xorl	%eax, %eax
+	call	open@PLT
+	movl	%eax, %ebx
+	testl	%eax, %eax
+	js	8f
+	movl	%ebx, %edi
+	movq	(%rsp), %rsi
+	movq	8(%rsp), %rdx
+	call	write@PLT
+	cmpq	8(%rsp), %rax
+	jne	8f
+	movl	%ebx, %edi
+	movq	16(%rsp), %rsi
+	movq	24(%rsp), %rdx
+	movq	%r14, %rcx
+	call	im_put
+	cmpq	24(%rsp), %rax
+	jne	8f
+	movq	stderr(%rip), %rdi
+	leaq	im_made(%rip), %rsi
+	movq	%r12, %rdx
+	movq	%r13, %rcx
+	xorl	%eax, %eax
+	call	al_fprintf
+	xorl	%edi, %edi
+	call	exit@PLT
+8:	leaq	im_large(%rip), %rdi
+	movl	$9, %esi
+9:	xorl	%eax, %eax
+	call	al_die
+/* rdi a file, rsi where its size goes > rax its bytes */
+im_read:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	movq	%rsi, %r12
+	leaq	im_r(%rip), %rsi
+	call	fopen@PLT
+	testq	%rax, %rax
+	je	8b
+	movq	%rax, %rbx
+	movq	%rax, %rdi
+	xorl	%esi, %esi
+	movl	$2, %edx
+	call	fseek@PLT
+	movq	%rbx, %rdi
+	call	ftell@PLT
+	movq	%rax, (%r12)
+	movq	%rbx, %rdi
+	call	rewind@PLT
+	movq	(%r12), %rdi
+	addq	$4096, %rdi
+	call	malloc@PLT
+	movq	%rax, %r13
+	movq	%rax, %rdi
+	movl	$1, %esi
+	movq	(%r12), %rdx
+	movq	%rbx, %rcx
+	call	fread@PLT
+	movq	%rbx, %rdi
+	call	fclose@PLT
+	movq	%r13, %rax
+	popq	%r13
+	popq	%r12
 	popq	%rbx
 	ret
 
@@ -663,6 +968,11 @@ images_all:
 
 	.section .rodata
 	.balign	8
+im_part: .string	"%s.part"
+im_torn: .string	"this program is not whole: its file was cut or changed"
+im_large: .string	"cannot make it as one file (step %d)"
+im_made: .string	"aot %s \342\206\222 %s (one file: its code and our runtime, no cc)\n"
+im_flag: .string	"--alone"
 im_mark: .ascii	"lynimg01"
 im_self: .string "/proc/self/exe"
 im_fmt:	.string	"%s.images/%s"

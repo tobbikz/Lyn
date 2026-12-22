@@ -1,0 +1,13 @@
+// expect: "a b"
+// expect: "q\"x\n"
+// expect: 5
+// expect: null
+// expect: a b
+m/json_text
+f/main()>U/io{
+  print(json_stringify("a b"))
+  print(json_stringify("q\"x\n"))
+  print(json_stringify(5))
+  print(json_stringify(json_parse("null")))
+  print(json_parse(json_stringify("a b")))
+}

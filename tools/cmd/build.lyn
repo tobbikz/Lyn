@@ -1,0 +1,24 @@
+m/build
+i/sys
+i/proc
+/// build [OUT]               this checkout of Lyn, by itself; OUT is target/debug/lyn
+/// Without a Lyn yet:   mkdir -p target/debug && cc @src/lyn.txt -o target/debug/lyn
+f/must(argv:L[S])>U/io{
+  ?proc.run_here(argv,[])!=0{r:=sys.fail(str_concat("this did not work: ",str_join(argv," ")))}
+}
+f/main()>U/io,fs{
+  p:=sys.names(sys.known(args(),"",""),"")
+  ?file_exists("src/lyn.txt")==false{r:=sys.fail("run it in the folder of Lyn, where src/lyn.txt is")}
+  out:="target/debug/lyn"
+  ?len(p)>0{out=get(p,0)}
+  r:=sys.mkdirs(sys.folder(out))
+  cc:=env_get("CC")
+  ?cc==""{cc="cc"}
+  /// to the side and then in its place: it may be the one that is running
+  new:=str_concat(out,".new")
+  must([cc,"@src/lyn.txt","-o",new])
+  ?sys.rename(new,out)==false{r=sys.fail(sys.why(out))}
+  ok:=sys.remove_tree(str_concat(out,".images"))
+  must([sys.full(out),"--images"])
+  r=sys.line(str_concat("built ",out))
+}

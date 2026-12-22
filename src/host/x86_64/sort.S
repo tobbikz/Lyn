@@ -9,12 +9,17 @@
 	.section .note.GNU-stack,"",@progbits
 	.bss
 	.balign	64
-so_h:	.skip	8*256*8
+	.pushsection .bss.z,"aw",@nobits
+	.balign	64
+so_h:	.skip	8*256*8	
+	.popsection
+so_long: .skip	8				/* a number was seen that a double cannot hold */
 	.section .rodata
 	.balign	16
 so_nl:	.fill	16, 1, 10
 s_ii:	.string	"iii"
-so_10:	.double	10.0
+	.balign	8
+so_10:	.double	1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18, 1e19, 1e20, 1e21, 1e22
 	.text
 
 /* rdi, rsi: two lines, each up to its line end > eax below, at or above 0 */
@@ -95,7 +100,6 @@ ln_num:
 4:	xorl	%eax, %eax
 	xorl	%edx, %edx			/* digits after the point; r9: the point was there */
 	xorl	%r9d, %r9d
-	xorl	%r10d, %r10d			/* digits that do not fit any more */
 5:	movzbl	(%rsi), %ecx
 	incq	%rsi
 	subl	$'0', %ecx
@@ -108,30 +112,27 @@ ln_num:
 	leaq	(%rcx,%rax,2), %rax
 	addl	%r9d, %edx
 	jmp	5b
-6:	incl	%r10d
-	subl	%r9d, %r10d
-	jmp	5b
+6:	jmp	5b				/* it does not fit any more */
 7:	cmpl	$'.'-'0', %ecx
 	jne	8f
 	testl	%r9d, %r9d
 	jne	8f
 	incl	%r9d
 	jmp	5b
-8:	cvtsi2sdq %rax, %xmm0
-	movsd	so_10(%rip), %xmm1
-9:	testl	%edx, %edx
-	je	10f
-	divsd	%xmm1, %xmm0
-	decl	%edx
-	jmp	9b
-10:	cmpl	$400, %r10d
-	jbe	11f
-	movl	$400, %r10d
-11:	testl	%r10d, %r10d
+8:	movabsq	$1000000000000000, %r11		/* up to 15 digits and one division: nearest, so in order. More: num_cmp */
+	cmpq	%r11, %rax
+	jae	9f
+	cmpl	$22, %edx
+	ja	9f
+	cvtsi2sdq %rax, %xmm0
+	testl	%edx, %edx
 	je	12f
-	mulsd	%xmm1, %xmm0
-	decl	%r10d
-	jmp	11b
+	leaq	so_10(%rip), %r11
+	divsd	(%r11,%rdx,8), %xmm0
+	jmp	12f
+9:	movl	$1, so_long(%rip)
+	xorl	%eax, %eax
+	ret
 12:	movq	%xmm0, %rax
 	btcq	$63, %rax
 	testl	%r8d, %r8d
@@ -144,6 +145,182 @@ ln_num:
 13:	ret
 14:	btsq	$63, %rax
 	notq	%rax
+	ret
+
+/* the number that the line rdi starts with: r8 below 0, 0 or above  rsi rcx its whole digits and how many, no zeros first
+ * rdx rax those after the point, no zeros last. Uses r9 */
+	.type	num_parts, @function
+num_parts:
+	movl	$1, %r8d
+1:	movzbl	(%rdi), %eax
+	incq	%rdi
+	cmpb	$' ', %al
+	je	1b
+	cmpb	$9, %al
+	je	1b
+	cmpb	$'-', %al
+	jne	2f
+	movq	$-1, %r8
+	incq	%rdi
+2:	decq	%rdi
+3:	cmpb	$'0', (%rdi)
+	jne	4f
+	incq	%rdi
+	jmp	3b
+4:	movq	%rdi, %rsi
+5:	movzbl	(%rdi), %eax
+	leal	-'0'(%rax), %r9d
+	cmpl	$9, %r9d
+	ja	6f
+	incq	%rdi
+	jmp	5b
+6:	movq	%rdi, %rcx
+	subq	%rsi, %rcx
+	xorl	%edx, %edx
+	cmpb	$'.', %al
+	movl	$0, %eax
+	jne	9f
+	incq	%rdi
+	movq	%rdi, %rdx
+7:	movzbl	(%rdi), %r9d
+	subl	$'0', %r9d
+	cmpl	$9, %r9d
+	ja	9f
+	incq	%rdi
+	testl	%r9d, %r9d
+	je	7b
+	movq	%rdi, %rax			/* after the last one that counts */
+	subq	%rdx, %rax
+	jmp	7b
+9:	movq	%rcx, %r9
+	orq	%rax, %r9
+	jne	10f
+	xorl	%r8d, %r8d
+10:	ret
+
+/* line rdi > rax a number without sign that is in order with them: how big, and the first 15 digits. The same: num_cmp */
+	.type	num_key, @function
+num_key:
+	subq	$8, %rsp
+	call	num_parts
+	movq	%rax, %r9
+	leaq	(%rdx,%r9), %r10		/* r10 = the end of those after the point */
+	leaq	(%rsi,%rcx), %r11		/* r11 = the end of the whole ones */
+	xorl	%eax, %eax
+	testq	%r8, %r8
+	je	8f
+	testq	%rcx, %rcx
+	jne	2f
+1:	cmpb	$'0', (%rdx)			/* below 1: so many zeros less */
+	jne	2f
+	incq	%rdx
+	decq	%rcx
+	jmp	1b
+2:	cmpq	$1000, %rcx
+	jg	6f
+	cmpq	$-1000, %rcx
+	jl	7f
+	leaq	1024(%rcx), %rdi		/* rdi = how big */
+	movl	$15, %ecx
+3:	cmpq	%r11, %rsi
+	jae	4f
+	movzbl	(%rsi), %r9d
+	incq	%rsi
+	jmp	5f
+4:	movl	$'0', %r9d
+	cmpq	%r10, %rdx
+	jae	5f
+	movzbl	(%rdx), %r9d
+	incq	%rdx
+5:	leaq	(%rax,%rax,4), %rax
+	leaq	-'0'(%r9,%rax,2), %rax
+	decl	%ecx
+	jne	3b
+	shlq	$50, %rdi
+	addq	%rdi, %rax
+	jmp	8f
+6:	movq	$2047, %rax
+	shlq	$50, %rax
+	jmp	8f
+7:	movl	$1, %eax
+	shlq	$50, %rax
+8:	testq	%r8, %r8
+	jns	9f
+	negq	%rax
+9:	btcq	$63, %rax
+	addq	$8, %rsp
+	ret
+
+/* two pairs by the numbers of their lines, however long; the same: by place */
+	.type	num_cmp, @function
+num_cmp:
+	pushq	%rbx
+	pushq	%rbp
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	pushq	%r15
+	subq	$24, %rsp
+	movq	8(%rdi), %rdi
+	movq	8(%rsi), %rbx
+	movq	%rdi, (%rsp)
+	movq	%rbx, 8(%rsp)
+	call	num_parts
+	movq	%rsi, %r12
+	movq	%rcx, %r13
+	movq	%rdx, %r14
+	movq	%rax, %r15
+	movq	%r8, %rbp
+	movq	%rbx, %rdi
+	call	num_parts
+	cmpq	%r8, %rbp
+	jl	7f
+	jg	8f
+	testq	%rbp, %rbp
+	je	6f
+	cmpq	%rcx, %r13
+	jb	3f
+	ja	4f
+	movq	%rdx, %rbx
+	movq	%rax, 16(%rsp)
+	movq	%r12, %rdi
+	movq	%r13, %rdx
+	call	memcmp@PLT
+	testl	%eax, %eax
+	js	3f
+	jne	4f
+	movq	%r14, %rdi
+	movq	%rbx, %rsi
+	movq	16(%rsp), %rdx
+	cmpq	%rdx, %r15
+	cmovb	%r15, %rdx
+	testq	%rdx, %rdx
+	je	2f
+	call	memcmp@PLT
+	testl	%eax, %eax
+	js	3f
+	jne	4f
+2:	cmpq	16(%rsp), %r15
+	jb	3f
+	je	6f
+4:	testq	%rbp, %rbp			/* the first one is further from zero */
+	js	7f
+	jmp	8f
+3:	testq	%rbp, %rbp
+	js	8f
+7:	movl	$-1, %eax
+	jmp	9f
+6:	movq	8(%rsp), %rax
+	cmpq	%rax, (%rsp)
+	jb	7b
+8:	movl	$1, %eax
+9:	addq	$24, %rsp
+	popq	%r15
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbp
+	popq	%rbx
 	ret
 
 /* rdi pairs, rsi as much room, rdx how many: in order by the first of each pair; equal ones keep their places */
@@ -492,6 +669,7 @@ h_io_sort:
 	movq	48(%rsp), %rbx
 	movq	24(%rsp), %rdi
 	movq	%r12, %r13
+	movl	$0, so_long(%rip)
 	testb	$1, 16(%rsp)
 	jne	71f
 7:	movq	%rdi, 8(%rbx)
@@ -515,6 +693,46 @@ h_io_sort:
 	decq	%r13
 	jne	71b
 	movq	48(%rsp), %rdi
+	cmpl	$0, so_long(%rip)
+	je	73f
+	movq	%rdi, %rbx
+	movq	%r12, %r13
+74:	movq	8(%rbx), %rdi
+	call	num_key
+	movq	%rax, (%rbx)
+	addq	$16, %rbx
+	decq	%r13
+	jne	74b
+	movq	48(%rsp), %rdi
+	movq	56(%rsp), %rsi
+	movq	%r12, %rdx
+	call	by_key
+	movq	48(%rsp), %rbx
+	movq	%r12, %r14
+	shlq	$4, %r14
+	addq	%rbx, %r14
+75:	cmpq	%r14, %rbx			/* those with the same key, by all of their digits */
+	jae	8f
+	movq	(%rbx), %rax
+	leaq	16(%rbx), %r13
+76:	cmpq	%r14, %r13
+	jae	77f
+	cmpq	%rax, (%r13)
+	jne	77f
+	addq	$16, %r13
+	jmp	76b
+77:	movq	%r13, %rsi
+	subq	%rbx, %rsi
+	shrq	$4, %rsi
+	movq	%rbx, %rdi
+	movq	%r13, %rbx
+	cmpq	$1, %rsi
+	je	75b
+	movl	$16, %edx
+	leaq	num_cmp(%rip), %rcx
+	call	qsort@PLT
+	jmp	75b
+73:
 	cmpq	$FEW, %r12
 	jbe	72f
 	movq	56(%rsp), %rsi
@@ -1118,4 +1336,7 @@ wk_shape: .string "%Y-%m-%d %H:%M "
 wk_min:	.quad	-0x7fffffffffffffff
 	.bss
 wk_date: .skip	32
-wk_link: .skip	4112
+	.pushsection .bss.z,"aw",@nobits
+	.balign	64
+wk_link:	.skip	4112	
+	.popsection

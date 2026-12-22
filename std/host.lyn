@@ -22,7 +22,7 @@ i/gui
 ///   128 decorated  136 maximised  144 full screen  152 canvas  160 dialog canvas
 ///   168 repaint  176 answers written  184 window open  192 click time  200 click x
 ///   208 click y  216 clicks  224 waking names  232 how many  240 last snapshot size
-///   248 focused window
+///   248 focused window  256 the program waits: until when, 0 no  264 the mouse moved with a button down  272 since when it waits
 /// name record, 72 bytes each: 0 scroll  8 edit  16 register  24 colour + 1  32 hover F
 ///   40 press F  48 focus F  56 awake  64 picture + 1
 /// canvas block: 0 commands  8 how many  16 room  24 regions  32 how many  40 room
@@ -1262,6 +1262,12 @@ f/exec(h:I,line:S,raw:S,has_raw:B)>S/io,fs{
     ^""
   }
   ?op=="next_event"{^str_concat("q",told(h))}
+  /// the one that serves keeps the answer until there is news: see waits
+  ?op=="wait"{
+    r=now_ms()
+    r=mem_ints(h,256,r+map_or(j,"ms",0),g(h,264),r)
+    ^""
+  }
   ?op=="get"{
     ?s==0{s=g(h,152)}
     ^state(h,s,map_or(j,"k",""))
@@ -1541,7 +1547,10 @@ f/int(s:S,i:I)>I{^json_parse(word(s,i))}
 f/window_event(h:I,s:I,e:S)>I/io{
   k:=word(e,0)
   r:=0
-  ?k=="move"{^on_move(h,s,int(e,1),int(e,2),int(e,3))}
+  ?k=="move"{
+    ?g(s,104)!=0{r=p(h,264,1)}
+    ^on_move(h,s,int(e,1),int(e,2),int(e,3))
+  }
   ?k=="down"{
     x:=int(e,2)
     y:=int(e,3)
@@ -1568,6 +1577,21 @@ f/window_event(h:I,s:I,e:S)>I/io{
   }
   ?k=="close"{r=tell(h,"quit")}
   ^dirty(h)
+}
+/// for the one that serves: how many ms a program that said "wait" goes on waiting. 0 when it did not, or when there is
+/// something to tell it, something that moves, or the time is over
+.f/waits(h:I)>I/io{
+  t:=g(h,256)
+  ?t==0{^0}
+  now:=now_ms()
+  left:=t-now
+  ?g(h,48)==g(h,56){?g(h,16)==0{
+    /// while something moves it is told too, but not more often than a person can see
+    ?g(h,88)+g(h,264)>0{?left>g(h,272)+30-now{left=g(h,272)+30-now}}
+    ?left>0{^left}
+  }}
+  t=mem_ints(h,256,0,0)
+  ^0
 }
 /// what the window has to say, then paint when something changed. Returns how many ms the
 /// caller may wait before the next turn
@@ -1596,8 +1620,13 @@ f/window_event(h:I,s:I,e:S)>I/io{
     r=paint(h)
     r=win.present(w)
   }
-  ?g(h,88)==1{^8}
-  ^100
+  /// 60 times each second, with the 4 that painting takes
+  ?g(h,88)==1{^12}
+  /// until the caret changes
+  ?focused_edit(h,s)==0{^1000}
+  now=530-(now_ms()-g(h,80))
+  ?now<1{^1}
+  ^now
 }
 
 /// ---- dialogs --------------------------------------------------------------------

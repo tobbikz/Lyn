@@ -1,0 +1,37 @@
+// expect: it waited
+// expect: it did not wait
+// expect: click:b
+// `wait` is answered when the time is over, or at once when there is an event.
+m/wait_test
+i/gui
+i/sys
+f/now()>I/io{
+  b:=ffi_mem(16)
+  r:=ffi_call(ffi_sym(0,"clock_gettime"),[1,b])
+  ^ffi_get(b,0,8)*1000+ffi_get(b,8,8)/1000000
+}
+f/main()>U/io,fs{
+  d:=sys.own_tmp("gui_wait")
+  r:=ffi_call(ffi_sym(0,"setenv"),["LYN_GUI_DIR",d,1])
+  r=ffi_call(ffi_sym(0,"setenv"),["LYN_GUI","dump",1])
+  s:=gui.start()
+  s=gui.send(gui.canvas(gui.window_open(gui.begin(),"t",200,100),0))
+  cv:=gui.cell_i(1)
+  f:=gui.reset(gui.begin(),cv)
+  f=gui.region(f,cv,"b",0,0,100,50,"button")
+  s=gui.send(gui.present(f,cv))
+  s=gui.send(gui.poll8(gui.begin()))
+  t:=now()
+  s=gui.send(gui.wait(gui.begin(),300))
+  t=now()-t
+  ?t>=290{print("it waited")}:{print(t)}
+  s=gui.send(gui.sim_click(gui.begin(),10,10))
+  t=now()
+  s=gui.send(gui.wait(gui.begin(),5000))
+  t=now()-t
+  ?t<1000{print("it did not wait")}:{print(t)}
+  s=gui.send(gui.poll8(gui.begin()))
+  %i~[0,1,2,3,4,5,6,7]{?str_find(gui.cell(i),"click:")==0{print(gui.cell(i))}}
+  s=gui.stop()
+  ok:=sys.remove_tree(d)
+}

@@ -1,0 +1,37 @@
+// expect: ok
+// expect: it was revoked
+// expect: ok
+// expect: the list of revoked ones is out of date
+// expect: there is no list of revoked ones of its authority
+// expect: the list of revoked ones is not signed by its authority
+m/revoked
+i/x509
+/// an authority, its list (it revokes 0x1234567; good for 2026) and two certificates for a.test, one of them revoked
+f/ca()>S{^"-----BEGIN CERTIFICATE-----\nMIIBJzCBzqADAgECAgEBMAoGCCqGSM49BAMCMBMxETAPBgNVBAMMCEx5biB0ZXN0\nMB4XDTI2MDEwMTAwMDAwMFoXDTM1MTIzMDAwMDAwMFowEzERMA8GA1UEAwwITHlu\nIHRlc3QwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAATCMhA1M1ZtRuUJpdIgTBEt\nFtVV5vsyxsn6wNvZZcZqiywAo9HfpKgkumINcG6bq7AVELHrerPzKGRdCtEWiHaN\noxMwETAPBgNVHRMBAf8EBTADAQH/MAoGCCqGSM49BAMCA0gAMEUCIQCbYDjP2F1N\nJ+tsXiUDYbRJglFDnUEZXYbDg/1rdxpmpAIgcVVlvLo0HlPaoLKIrbLrDcsT4q4Y\n1jfsHULfPZZosnc=\n-----END CERTIFICATE-----\n"}
+f/list()>S{^"-----BEGIN X509 CRL-----\nMIG0MFsCAQEwCgYIKoZIzj0EAwIwEzERMA8GA1UEAwwITHluIHRlc3QXDTI2MDEw\nMTAwMDAwMFoXDTI3MDEwMTAwMDAwMFowFzAVAgQBI0VnFw0yNjAxMDEwMDAwMDBa\nMAoGCCqGSM49BAMCA0kAMEYCIQC4arDybB4h6I1v61OxhnQ3nGE30srpDlLv2c86\n1zTyZgIhAK/PGacMS1TBW8FkoMUIVuMIRi4R91DNL60Vv70pDeMr\n-----END X509 CRL-----\n"}
+f/other()>S{^"-----BEGIN X509 CRL-----\nMIG0MFwCAQEwCgYIKoZIzj0EAwIwFDESMBAGA1UEAwwJTHluIG90aGVyFw0yNjAx\nMDEwMDAwMDBaFw0yNzAxMDEwMDAwMDBaMBcwFQIEASNFZxcNMjYwMTAxMDAwMDAw\nWjAKBggqhkjOPQQDAgNIADBFAiBkiX3DE0M5XBzjG+B16vII47ROSBSR9IaNAw6E\nFdaUWAIhAOO4/SQuRJHAX8VCqG7uNsn5G31KJ3Xxnhs6jT6v4qit\n-----END X509 CRL-----\n"}
+f/good()>S{^"-----BEGIN CERTIFICATE-----\nMIIBOTCB36ADAgECAgQBI0VoMAoGCCqGSM49BAMCMBMxETAPBgNVBAMMCEx5biB0\nZXN0MB4XDTI2MDEwMTAwMDAwMFoXDTM1MTIzMDAwMDAwMFowETEPMA0GA1UEAwwG\nYS50ZXN0MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEzCmHcp4htiPA+DW5fHP1\nPCBWwpu0pHLjdLQWmJlFkbB+N3731hksJmRd6xCxqZbMtQZeINXn5NnDSNZa5JT0\n9qMjMCEwDAYDVR0TAQH/BAIwADARBgNVHREECjAIggZhLnRlc3QwCgYIKoZIzj0E\nAwIDSQAwRgIhANpE026HTWTnvkWmgxN3QjlG0sFLrJEKM+XDLs9WuXbhAiEAndK7\n1VnNFbPaf8ObvurtaT8euC9/4J0ofKbvi4SJGXY=\n-----END CERTIFICATE-----\n"}
+f/bad()>S{^"-----BEGIN CERTIFICATE-----\nMIIBOTCB36ADAgECAgQBI0VnMAoGCCqGSM49BAMCMBMxETAPBgNVBAMMCEx5biB0\nZXN0MB4XDTI2MDEwMTAwMDAwMFoXDTM1MTIzMDAwMDAwMFowETEPMA0GA1UEAwwG\nYS50ZXN0MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEC2FBuvtSrhhfCK9ynrWD\np97nulCqgEP0mgchUMsr53ZJaT0WL8quf2TFf1o3p6JXU/FXNrzGDSko92CBTzfW\nI6MjMCEwDAYDVR0TAQH/BAIwADARBgNVHREECjAIggZhLnRlc3QwCgYIKoZIzj0E\nAwIDSQAwRgIhAIlJv34Iv2APa+S6JIjU7Az59KGH39uZoBXP/yCApvIWAiEA5udK\nL/UK83TCA6gimKYyrQK71u6ItS9Z+CX03DepuQg=\n-----END CERTIFICATE-----\n"}
+f/ask(who:S,ca:S,now:I)>U/io,fs{
+  a:=str_concat("/tmp/lyn_test_crl_",str_int(ffi_call(ffi_sym(0,"getpid"),[])))
+  b:=str_concat(a,"_leaf")
+  r:=write_file(a,ca)
+  r=write_file(b,who)
+  p:=x509.pem(b)
+  s:=x509.trust([x509.read(get(p,0),get(p,1))],"a.test",a,now)
+  ?s==""{print("ok")}:{print(s)}
+  r=ffi_call(ffi_sym(0,"unlink"),[a])
+  r=ffi_call(ffi_sym(0,"unlink"),[b])
+}
+f/main()>U/io,fs{
+  both:=str_concat(ca(),list())
+  ask(good(),both,1780000000)
+  ask(bad(),both,1780000000)
+  /// without a list nobody says that it is revoked
+  ask(bad(),ca(),1780000000)
+  ask(good(),both,1810000000)
+  /// a list of somebody else does not speak for this authority
+  ask(good(),str_concat(ca(),other()),1780000000)
+  /// one bit of the list changed
+  ask(good(),str_concat(ca(),str_replace(list(),"ZgIhAK/PGa","ZgIhAK/PGA")),1780000000)
+}
