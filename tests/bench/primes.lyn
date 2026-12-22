@@ -1,0 +1,18 @@
+m/primes
+f/prime(n:I)>B{
+  ?n<4{^n>1}
+  ?n-n/2*2==0{^false}
+  d:=3
+  @d*d<=n{
+    ?n-n/d*d==0{^false}
+    d=d+2
+  }
+  ^true
+}
+f/main()>U/io{
+  c:=0
+  %i~range(0,1000000){
+    ?prime(i){c=c+1}
+  }
+  print(c)
+}

@@ -1,0 +1,49 @@
+// expect: made from its text, the same bytes: true
+// expect: lyn 1.: true
+// expect: this file is not whole: download it again
+// expect: it could not make itself
+// `lyn seed`: one file that makes Lyn from its text, looks, and installs it without any other program.
+m/seed_test
+i/sys
+i/proc
+f/yes(b:B)>S{
+  ?b{^"true"}
+  ^"false"
+}
+f/says(r:L)>S{
+  x:=str_trim(get(r,1))
+  ls:=str_split(x,"\n")
+  s:=get(ls,len(ls)-1)
+  p:=str_find(s,": ")
+  ?p<0{^s}
+  ^str_slice(s,p+2,str_len(s))
+}
+f/main()>U/io,fs{
+  d:=sys.own_tmp("seed_test")
+  me:=sys.full("/proc/self/exe")
+  one:=sys.join(d,"one")
+  r:=0
+  ?get(proc.run_quiet([me,"seed",one],[],"",60000),0)!="0"{print("it was not made")}
+  bare:=["LYN_ROOT=","PATH=/nonexistent"]
+  a:=proc.run([one,sys.join(d,"to")],bare,"",60000)
+  print(str_concat("made from its text, the same bytes: ",yes(str_contains(get(a,1),"made from its text, the same bytes: sha256 "))))
+  b:=proc.run([sys.join(d,"to/bin/lyn"),"--version"],bare,"",20000)
+  print(str_concat("lyn 1.: ",yes(str_contains(get(b,1),"lyn 1."))))
+  /// without its end, and with other bytes in its text
+  w:=sys.all(one)
+  half:=sys.join(d,"half")
+  fd:=sys.create(half,0)
+  r=sys.write(fd,get(w,0),get(w,1)-1000)
+  r=sys.close(fd)
+  r=ffi_call(ffi_sym(0,"chmod"),[half,493])
+  print(says(proc.run([half,"--check"],bare,"",60000)))
+  p:=get(w,1)-1500000
+  %k~range(0,4000){r=ffi_put(get(w,0),p+k,1,33)}
+  bad:=sys.join(d,"bad")
+  fd=sys.create(bad,0)
+  r=sys.write(fd,get(w,0),get(w,1))
+  r=sys.close(fd)
+  r=ffi_call(ffi_sym(0,"chmod"),[bad,493])
+  print(says(proc.run([bad,"--check"],bare,"",60000)))
+  ok:=sys.remove_tree(d)
+}

@@ -1,0 +1,11 @@
+m/ack
+f/ack(m:I,n:I)>I{
+  ?m==0{^n+1}
+  ?n==0{^ack(m-1,1)}
+  ^ack(m-1,ack(m,n-1))
+}
+f/main()>U/io{
+  s:=0
+  %i~range(0,400){s=s+ack(2,300)}
+  print(s)
+}
