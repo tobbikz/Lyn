@@ -1,0 +1,909 @@
+m/pqc
+i/hash
+
+/// Keys and signatures that hold against a quantum computer too, at the highest level of each:
+///   ML-KEM-1024 (FIPS 203), to agree on a secret      ML-DSA-87 (FIPS 204), to sign       SLH-DSA-SHA2-128s (FIPS 205), to sign with nothing but hashes
+/// Everything is memory. Seeds and random numbers come from the caller: pqc.random(n). What is secret is wiped with pqc.wipe(at,n).
+///   ks := pqc.kem_keys(seed)            seed 64 bytes > [public (1568), secret (3168)]
+///   cs := pqc.kem_lock(public,m)        m 32 random bytes > [what is sent (1568), the secret (32)]; [0,0] for a public key that is not one
+///   s := pqc.kem_open(secret,sent)      > the same secret; another one, without saying so, when what came is not right
+///   ks := pqc.dsa_keys(seed)            32 > [public (2592), secret (4896)]
+///   s := pqc.dsa_sign(secret,at,n,rnd)  rnd 32 random bytes, or 32 zeros > 4627 bytes
+///   ok := pqc.dsa_ok(public,at,n,sig)
+///   ks := pqc.slh_keys(seed)            48 > [public (32), secret (64)]
+///   s := pqc.slh_sign(secret,at,n,rnd)  rnd 16 > 7856 bytes: a second or less      ok := pqc.slh_ok(public,at,n,sig)
+/// It has had no outside review. The slow steps are in src/host/x86_64/pq.S.
+
+f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
+f/copy(to:I,from:I,n:I)>I/io{^c("memcpy",[to,from,n])}
+f/zeros(n:I)>I/io{^ffi_mem(n+16)}
+.f/wipe(at:I,n:I)>I/io{
+  r:=c("explicit_bzero",[at,n])
+  ^ffi_free(at)
+}
+.f/random(n:I)>I/io{
+  b:=ffi_mem(n+16)
+  at:=0
+  @at<n{
+    k:=n-at
+    ?k>256{k=256}
+    ?ffi_int(ffi_sym(0,"getentropy"),[b+at,k])!=0{exit(1)}
+    at=at+k
+  }
+  ^b
+}
+/// SHA-3 and SHAKE of pieces one after another: [at, bytes, at, bytes...]
+f/sponge(rate:I,last:I,xs:L[I],m:I)>I/io{
+  n:=0
+  i:=0
+  @i<len(xs){
+    n=n+get(xs,i+1)
+    i=i+2
+  }
+  b:=ffi_mem(n+16)
+  at:=0
+  i=0
+  r:=0
+  @i<len(xs){
+    r=copy(b+at,get(xs,i),get(xs,i+1))
+    at=at+get(xs,i+1)
+    i=i+2
+  }
+  out:=ffi_mem(m+16)
+  j:=ffi_mem(48)
+  r=mem_ints(j,0,rate,last,b,n)
+  r=mem_ints(j,32,out,m)
+  r=mem_sponge(j)
+  r=wipe(b,n)
+  r=ffi_free(j)
+  ^out
+}
+.f/sha3_256(xs:L[I])>I/io{^sponge(136,6,xs,32)}
+.f/sha3_512(xs:L[I])>I/io{^sponge(72,6,xs,64)}
+.f/shake128(xs:L[I],m:I)>I/io{^sponge(168,31,xs,m)}
+.f/shake256(xs:L[I],m:I)>I/io{^sponge(136,31,xs,m)}
+
+/// ---- polynomials ------------------------------------------------------------------------------------------------
+
+f/ring(what:I,q:I,a:I,b:I,out:I,bits:I,other:I)>I/io{
+  j:=ffi_mem(72)
+  r:=mem_ints(j,0,what,q,a,b)
+  r=mem_ints(j,32,out,0,0,bits)
+  r=ffi_put(j,64,8,other)
+  k:=mem_ring(j)
+  r=ffi_free(j)
+  ^k
+}
+/// to the other side (0), back (1), or a product there (3): roots, as many as n
+f/turn(what:I,q:I,a:I,b:I,out:I,roots:I,n:I,last:I)>I/io{
+  j:=ffi_mem(72)
+  r:=mem_ints(j,0,what,q,a,b)
+  r=mem_ints(j,32,out,roots,n,0)
+  r=ffi_put(j,64,8,last)
+  k:=mem_ring(j)
+  r=ffi_free(j)
+  ^k
+}
+/// g to the powers 0 1 2..., each at the place whose bits are those of the power the other way round
+f/roots(g:I,q:I,bits:I)>I/io{
+  n:=1
+  i:=0
+  @i<bits{
+    n=n*2
+    i=i+1
+  }
+  b:=ffi_mem(n*4)
+  v:=1
+  i=0
+  @i<n{
+    x:=i
+    y:=0
+    j:=0
+    @j<bits{
+      y=y*2+x-x/2*2
+      x=x/2
+      j=j+1
+    }
+    r:=ffi_put(b,y*4,4,v)
+    v=v*g
+    v=v-v/q*q
+    i=i+1
+  }
+  ^b
+}
+/// the same thing for k polynomials one after another
+f/each(k:I,what:I,q:I,a:I,b:I,out:I,bits:I,other:I)>I/io{
+  i:=0
+  s:=0
+  @i<k{
+    s=s+ring(what,q,a+i*1024,b+i*1024,out+i*1024,bits,other)
+    i=i+1
+  }
+  ^s
+}
+f/each_turn(k:I,what:I,q:I,a:I,z:I,n:I,last:I)>I/io{
+  i:=0
+  r:=0
+  @i<k{
+    r=turn(what,q,a+i*1024,0,0,z,n,last)
+    i=i+1
+  }
+  ^r
+}
+/// k polynomials to bytes with so many bits a number, and back
+f/pack(k:I,a:I,out:I,bits:I)>I/io{
+  i:=0
+  r:=0
+  @i<k{
+    r=ring(10,3,a+i*1024,0,out+i*bits*32,bits,0)
+    i=i+1
+  }
+  ^r
+}
+f/unpack(k:I,a:I,out:I,bits:I)>I/io{
+  i:=0
+  r:=0
+  @i<k{
+    r=ring(11,3,a+i*bits*32,0,out+i*1024,bits,0)
+    i=i+1
+  }
+  ^r
+}
+/// two bytes after a seed
+f/tail(a:I,b:I)>I/io{
+  t:=ffi_mem(8)
+  r:=ffi_put(t,0,1,a)
+  r=ffi_put(t,1,1,b)
+  ^t
+}
+
+/// ---- ML-KEM-1024: q 3329, 4 polynomials, small numbers from -2 to 2 --------------------------------------------------
+
+/// the matrix that all know: row i, column j at (i*4+j)*1024
+f/kem_matrix(rho:I)>I/io{
+  m:=zeros(16384)
+  i:=0
+  @i<16{
+    t:=tail(i-i/4*4,i/4)
+    n:=0
+    many:=672
+    @n<256{
+      s:=shake128([rho,32,t,2],many)
+      n=ring(6,3329,s,0,m+i*1024,many,0)
+      many=many+168
+      r:=ffi_free(s)
+    }
+    r:=ffi_free(t)
+    i=i+1
+  }
+  ^m
+}
+f/kem_small(k:I,seed:I,first:I)>I/io{
+  v:=zeros(k*1024)
+  i:=0
+  @i<k{
+    t:=tail(first+i,0)
+    s:=shake256([seed,32,t,1],128)
+    r:=ring(8,3329,s,0,v+i*1024,0,0)
+    r=wipe(s,128)
+    r=ffi_free(t)
+    i=i+1
+  }
+  ^v
+}
+/// out = out + row by column, on the other side. step: how far apart the numbers of the row are
+f/kem_sum(row:I,step:I,v:I,out:I,g:I)>I/io{
+  i:=0
+  r:=0
+  @i<4{
+    r=turn(3,3329,row+i*step*1024,v+i*1024,out,g,128,0)
+    i=i+1
+  }
+  ^r
+}
+/// the roots of the pairs: 17 to 2*rev(i)+1
+f/kem_pairs(z:I)>I/io{
+  g:=ffi_mem(512)
+  i:=0
+  @i<128{
+    v:=mem_le(z+i*4)
+    v=v*v-v*v/3329*3329
+    v=v*17
+    r:=ffi_put(g,i*4,4,v-v/3329*3329)
+    i=i+1
+  }
+  ^g
+}
+f/mem_le(p:I)>I/io{^ffi_get(p,0,4)}
+.f/kem_keys(seed:I)>L[I]/io{
+  four:=tail(4,0)
+  g:=sha3_512([seed,32,four,1])
+  rho:=g
+  z:=roots(17,3329,7)
+  p:=kem_pairs(z)
+  a:=kem_matrix(rho)
+  s:=kem_small(4,g+32,0)
+  t:=kem_small(4,g+32,4)
+  r:=each_turn(4,0,3329,s,z,128,0)
+  r=each_turn(4,0,3329,t,z,128,0)
+  i:=0
+  @i<4{
+    r=kem_sum(a+i*4096,1,s,t+i*1024,p)
+    i=i+1
+  }
+  pk:=zeros(1568)
+  r=pack(4,t,pk,12)
+  r=copy(pk+1536,rho,32)
+  sk:=zeros(3168)
+  r=pack(4,s,sk,12)
+  r=copy(sk+1536,pk,1568)
+  h:=sha3_256([pk,1568])
+  r=copy(sk+3104,h,32)
+  r=copy(sk+3136,seed+32,32)
+  r=ffi_free(h)
+  r=wipe(s,4096)
+  r=wipe(t,4096)
+  r=wipe(g,64)
+  r=ffi_free(a)
+  r=ffi_free(z)
+  r=ffi_free(p)
+  r=ffi_free(four)
+  ^[pk,sk]
+}
+f/kem_cipher(pk:I,m:I,coins:I)>I/io{
+  z:=roots(17,3329,7)
+  p:=kem_pairs(z)
+  a:=kem_matrix(pk+1536)
+  t:=zeros(4096)
+  r:=unpack(4,pk,t,12)
+  y:=kem_small(4,coins,0)
+  u:=zeros(4096)
+  v:=zeros(1024)
+  r=each_turn(4,0,3329,y,z,128,0)
+  i:=0
+  @i<4{
+    /// by columns: the matrix lying down
+    r=kem_sum(a+i*1024,4,y,u+i*1024,p)
+    i=i+1
+  }
+  r=kem_sum(t,1,y,v,p)
+  r=each_turn(4,1,3329,u,z,128,3303)
+  r=each_turn(1,1,3329,v,z,128,3303)
+  e1:=kem_small(4,coins,4)
+  e2:=kem_small(1,coins,8)
+  r=each(4,4,3329,u,e1,u,0,0)
+  r=ring(4,3329,v,e2,v,0,0)
+  w:=zeros(1024)
+  r=ring(11,3,m,0,w,1,0)
+  r=ring(13,3329,w,0,w,1,0)
+  r=ring(4,3329,v,w,v,0,0)
+  r=each(4,12,3329,u,0,u,11,0)
+  r=ring(12,3329,v,0,v,5,0)
+  out:=zeros(1568)
+  r=pack(4,u,out,11)
+  r=pack(1,v,out+1408,5)
+  r=wipe(y,4096)
+  r=wipe(e1,4096)
+  r=wipe(e2,1024)
+  r=wipe(w,1024)
+  r=wipe(v,1024)
+  r=wipe(u,4096)
+  r=ffi_free(t)
+  r=ffi_free(a)
+  r=ffi_free(z)
+  r=ffi_free(p)
+  ^out
+}
+/// every number of a public key has to be below q
+f/kem_right(pk:I)>B/io{
+  t:=zeros(4096)
+  r:=unpack(4,pk,t,12)
+  /// 0 less each number modulo q twice gives it back only when it was below q
+  u:=zeros(4096)
+  r=each(4,14,3329,t,0,u,0,0)
+  r=each(4,14,3329,u,0,u,0,0)
+  same:=mem_same(t,u,4096)==1
+  r=ffi_free(t)
+  r=ffi_free(u)
+  ^same
+}
+.f/kem_lock(pk:I,m:I)>L[I]/io{
+  ?kem_right(pk)==false{^[0,0]}
+  h:=sha3_256([pk,1568])
+  g:=sha3_512([m,32,h,32])
+  ct:=kem_cipher(pk,m,g+32)
+  k:=zeros(32)
+  r:=copy(k,g,32)
+  r=wipe(g,64)
+  r=ffi_free(h)
+  ^[ct,k]
+}
+.f/kem_open(sk:I,ct:I)>I/io{
+  z:=roots(17,3329,7)
+  p:=kem_pairs(z)
+  u:=zeros(4096)
+  v:=zeros(1024)
+  s:=zeros(4096)
+  w:=zeros(1024)
+  r:=unpack(4,ct,u,11)
+  r=unpack(1,ct+1408,v,5)
+  r=each(4,13,3329,u,0,u,11,0)
+  r=ring(13,3329,v,0,v,5,0)
+  r=unpack(4,sk,s,12)
+  r=each_turn(4,0,3329,u,z,128,0)
+  r=kem_sum(s,1,u,w,p)
+  r=turn(1,3329,w,0,0,z,128,3303)
+  r=ring(5,3329,v,w,w,0,0)
+  r=ring(12,3329,w,0,w,1,0)
+  m:=zeros(32)
+  r=ring(10,3,w,0,m,1,0)
+  g:=sha3_512([m,32,sk+3104,32])
+  no:=shake256([sk+3136,32,ct,1568],32)
+  again:=kem_cipher(sk+1536,m,g+32)
+  /// one or the other, without a jump that says which
+  k:=zeros(32)
+  r=ring(21,3329,g,no,k,32,mem_same(ct,again,1568))
+  r=wipe(m,32)
+  r=wipe(g,64)
+  r=wipe(no,32)
+  r=wipe(s,4096)
+  r=wipe(w,1024)
+  r=wipe(again,1568)
+  r=ffi_free(u)
+  r=ffi_free(v)
+  r=ffi_free(z)
+  r=ffi_free(p)
+  ^k
+}
+
+/// ---- ML-DSA-87: q 8380417, 8 by 7 polynomials, small numbers from -2 to 2 --------------------------------------------------
+
+f/q()>I{^8380417}
+f/dsa_matrix(rho:I)>I/io{
+  m:=zeros(57344)
+  i:=0
+  @i<56{
+    t:=tail(i-i/7*7,i/7)
+    n:=0
+    many:=840
+    @n<256{
+      s:=shake128([rho,32,t,2],many)
+      n=ring(7,q(),s,0,m+i*1024,many,0)
+      many=many+168
+      r:=ffi_free(s)
+    }
+    r:=ffi_free(t)
+    i=i+1
+  }
+  ^m
+}
+f/dsa_small(k:I,seed:I,first:I)>I/io{
+  v:=zeros(k*1024)
+  i:=0
+  @i<k{
+    t:=tail(first+i,0)
+    n:=0
+    many:=272
+    @n<256{
+      s:=shake256([seed,64,t,2],many)
+      n=ring(9,q(),s,0,v+i*1024,many,0)
+      r:=wipe(s,many)
+      many=many+136
+    }
+    r:=ffi_free(t)
+    i=i+1
+  }
+  ^v
+}
+/// the matrix by seven polynomials, to eight; all on the other side
+f/dsa_product(a:I,v:I)>I/io{
+  out:=zeros(8192)
+  i:=0
+  r:=0
+  @i<8{
+    j:=0
+    @j<7{
+      r=ring(2,q(),a+(i*7+j)*1024,v+j*1024,out+i*1024,0,0)
+      j=j+1
+    }
+    i=i+1
+  }
+  ^out
+}
+/// one polynomial by k others, and back to this side
+f/dsa_by(one:I,v:I,k:I,z:I)>I/io{
+  out:=zeros(k*1024)
+  i:=0
+  r:=0
+  @i<k{
+    r=ring(2,q(),one,v+i*1024,out+i*1024,0,0)
+    i=i+1
+  }
+  r=each_turn(k,1,q(),out,z,256,8347681)
+  ^out
+}
+.f/dsa_keys(seed:I)>L[I]/io{
+  t:=tail(8,7)
+  g:=shake256([seed,32,t,2],128)
+  z:=roots(1753,q(),8)
+  a:=dsa_matrix(g)
+  s1:=dsa_small(7,g+32,0)
+  s2:=dsa_small(8,g+32,7)
+  h1:=zeros(7168)
+  r:=copy(h1,s1,7168)
+  r=each_turn(7,0,q(),h1,z,256,0)
+  w:=dsa_product(a,h1)
+  r=each_turn(8,1,q(),w,z,256,8347681)
+  r=each(8,4,q(),w,s2,w,0,0)
+  high:=zeros(8192)
+  low:=zeros(8192)
+  r=each(8,15,q(),w,low,high,0,0)
+  pk:=zeros(2592)
+  r=copy(pk,g,32)
+  r=pack(8,high,pk+32,10)
+  sk:=zeros(4896)
+  r=copy(sk,g,32)
+  r=copy(sk+32,g+96,32)
+  tr:=shake256([pk,2592],64)
+  r=copy(sk+64,tr,64)
+  r=each(7,14,q(),s1,0,s1,0,2)
+  r=pack(7,s1,sk+128,3)
+  r=each(8,14,q(),s2,0,s2,0,2)
+  r=pack(8,s2,sk+800,3)
+  r=each(8,14,q(),low,0,low,0,4096)
+  r=pack(8,low,sk+1568,13)
+  r=wipe(g,128)
+  r=wipe(s1,7168)
+  r=wipe(s2,8192)
+  r=wipe(h1,7168)
+  r=wipe(low,8192)
+  r=ffi_free(w)
+  r=ffi_free(high)
+  r=ffi_free(tr)
+  r=ffi_free(a)
+  r=ffi_free(z)
+  r=ffi_free(t)
+  ^[pk,sk]
+}
+/// the polynomial with 60 numbers that are 1 or -1, from what the message gave
+f/dsa_ball(ct:I)>I/io{
+  v:=zeros(1024)
+  s:=shake256([ct,64],1024)
+  at:=8
+  i:=196
+  @i<256{
+    j:=mem_be(s,at,1)
+    at=at+1
+    @j>i{
+      j=mem_be(s,at,1)
+      at=at+1
+    }
+    r:=ffi_put(v,i*4,4,ffi_get(v,j*4,4))
+    k:=i-196
+    b:=mem_be(s,k/8,1)
+    m:=k-k/8*8
+    @m>0{
+      b=b/2
+      m=m-1
+    }
+    x:=1
+    ?b-b/2*2==1{x=q()-1}
+    r=ffi_put(v,j*4,4,x)
+    i=i+1
+  }
+  r:=ffi_free(s)
+  ^v
+}
+f/dsa_message(tr:I,at:I,n:I)>I/io{
+  t:=tail(0,0)
+  mu:=shake256([tr,64,t,2,at,n],64)
+  r:=ffi_free(t)
+  ^mu
+}
+.f/dsa_sign(sk:I,at:I,n:I,rnd:I)>I/io{
+  z:=roots(1753,q(),8)
+  a:=dsa_matrix(sk)
+  s1:=zeros(7168)
+  s2:=zeros(8192)
+  t0:=zeros(8192)
+  r:=unpack(7,sk+128,s1,3)
+  r=each(7,14,q(),s1,0,s1,0,2)
+  r=unpack(8,sk+800,s2,3)
+  r=each(8,14,q(),s2,0,s2,0,2)
+  r=unpack(8,sk+1568,t0,13)
+  r=each(8,14,q(),t0,0,t0,0,4096)
+  r=each_turn(7,0,q(),s1,z,256,0)
+  r=each_turn(8,0,q(),s2,z,256,0)
+  r=each_turn(8,0,q(),t0,z,256,0)
+  mu:=dsa_message(sk+64,at,n)
+  rho:=shake256([sk+32,32,rnd,32,mu,64],64)
+  sig:=0
+  kappa:=0
+  @sig==0{
+    y:=zeros(7168)
+    i:=0
+    @i<7{
+      t:=tail(kappa+i-(kappa+i)/256*256,(kappa+i)/256)
+      s:=shake256([rho,64,t,2],640)
+      r=unpack(1,s,y+i*1024,20)
+      r=wipe(s,640)
+      r=ffi_free(t)
+      i=i+1
+    }
+    r=each(7,14,q(),y,0,y,0,524288)
+    hy:=zeros(7168)
+    r=copy(hy,y,7168)
+    r=each_turn(7,0,q(),hy,z,256,0)
+    w:=dsa_product(a,hy)
+    r=each_turn(8,1,q(),w,z,256,8347681)
+    high:=zeros(8192)
+    low:=zeros(8192)
+    r=each(8,16,q(),w,low,high,0,0)
+    w1:=zeros(1024)
+    r=pack(8,high,w1,4)
+    ct:=shake256([mu,64,w1,1024],64)
+    ch:=dsa_ball(ct)
+    r=turn(0,q(),ch,0,0,z,256,0)
+    cs1:=dsa_by(ch,s1,7,z)
+    cs2:=dsa_by(ch,s2,8,z)
+    r=each(7,4,q(),y,cs1,cs1,0,0)
+    r=each(8,5,q(),w,cs2,w,0,0)
+    r=each(8,16,q(),w,low,high,0,0)
+    /// limits: 2^19-120 and 261888-120
+    out:=each(7,17,q(),cs1,0,0,524168,0)+each(8,17,q(),low,0,0,261768,0)
+    ?out==0{
+      ct0:=dsa_by(ch,t0,8,z)
+      out=each(8,17,q(),ct0,0,0,261888,0)
+      ?out==0{
+        r=each(8,4,q(),w,ct0,ct0,0,0)
+        ones:=each(8,18,q(),ct0,w,high,0,0)
+        ?ones<76{
+          sig=zeros(4627)
+          r=copy(sig,ct,64)
+          r=each(7,14,q(),cs1,0,cs1,0,524288)
+          r=pack(7,cs1,sig+64,20)
+          /// where the hints are, and after them how many there are up to each polynomial
+          k:=0
+          i=0
+          @i<8{
+            j:=0
+            @j<256{
+              ?ffi_get(high,(i*256+j)*4,4)==1{
+                r=ffi_put(sig,4544+k,1,j)
+                k=k+1
+              }
+              j=j+1
+            }
+            r=ffi_put(sig,4619+i,1,k)
+            i=i+1
+          }
+        }
+      }
+      r=wipe(ct0,8192)
+    }
+    kappa=kappa+7
+    r=wipe(y,7168)
+    r=wipe(hy,7168)
+    r=wipe(cs1,7168)
+    r=wipe(cs2,8192)
+    r=wipe(low,8192)
+    r=wipe(w,8192)
+    r=ffi_free(high)
+    r=ffi_free(w1)
+    r=ffi_free(ct)
+    r=ffi_free(ch)
+  }
+  r=wipe(s1,7168)
+  r=wipe(s2,8192)
+  r=wipe(t0,8192)
+  r=wipe(rho,64)
+  r=ffi_free(mu)
+  r=ffi_free(a)
+  r=ffi_free(z)
+  ^sig
+}
+/// the hints of a signature, 0 when they are not written as they have to be
+f/dsa_hints(p:I)>I/io{
+  h:=zeros(8192)
+  k:=0
+  i:=0
+  ok:=true
+  @i<8{
+    e:=mem_be(p,75+i,1)
+    ?e<k{ok=false}
+    ?e>75{ok=false}
+    first:=k
+    @k<e{
+      ?ok==false{k=e}:{
+        ?k>first{?mem_be(p,k,1)<=mem_be(p,k-1,1){ok=false}}
+        r:=ffi_put(h,(i*256+mem_be(p,k,1))*4,4,1)
+        k=k+1
+      }
+    }
+    i=i+1
+  }
+  @k<75{
+    ?mem_be(p,k,1)!=0{ok=false}
+    k=k+1
+  }
+  ?ok==true{^h}
+  r:=ffi_free(h)
+  ^0
+}
+.f/dsa_ok(pk:I,at:I,n:I,sig:I)>B/io{
+  h:=dsa_hints(sig+4544)
+  ?h==0{^false}
+  v:=zeros(7168)
+  r:=unpack(7,sig+64,v,20)
+  r=each(7,14,q(),v,0,v,0,524288)
+  ok:=each(7,17,q(),v,0,0,524168,0)==0
+  z:=roots(1753,q(),8)
+  a:=dsa_matrix(pk)
+  tr:=shake256([pk,2592],64)
+  mu:=dsa_message(tr,at,n)
+  ch:=dsa_ball(sig)
+  r=turn(0,q(),ch,0,0,z,256,0)
+  r=each_turn(7,0,q(),v,z,256,0)
+  w:=dsa_product(a,v)
+  t1:=zeros(8192)
+  r=unpack(8,pk+32,t1,10)
+  r=each(8,20,q(),t1,0,0,13,0)
+  r=each_turn(8,0,q(),t1,z,256,0)
+  ct1:=dsa_by(ch,t1,8,z)
+  r=each_turn(8,1,q(),w,z,256,8347681)
+  r=each(8,5,q(),w,ct1,w,0,0)
+  r=each(8,19,q(),w,h,w,0,0)
+  w1:=zeros(1024)
+  r=pack(8,w,w1,4)
+  ct:=shake256([mu,64,w1,1024],64)
+  ?mem_same(ct,sig,64)!=1{ok=false}
+  xs:=[h,v,z,a,tr,mu,ch,w,t1,ct1,w1,ct]
+  i:=0
+  @i<len(xs){
+    r=ffi_free(get(xs,i))
+    i=i+1
+  }
+  ^ok
+}
+
+/// ---- SLH-DSA-SHA2-128s: 7 trees of 512 keys one above another, and 14 of 4096 numbers for the message ------------------------------
+
+/// what mem_slh needs: 0 job (96)  96 the start of SHA-256 with the seed that all know (32)  128 the address (22)
+f/slh_job(pkseed:I,skseed:I)>I/io{
+  j:=zeros(160)
+  st:=hash.from_hex("67e6096a85ae67bb72f36e3c3af54fa57f520e518c68059babd9831f19cde05b")
+  r:=copy(j+96,st,32)
+  b:=zeros(64)
+  r=copy(b,pkseed,16)
+  r=mem_sha(256,j+96,b,1)
+  r=ffi_free(b)
+  r=ffi_free(st)
+  r=mem_ints(j,0,0,j+96,j+128,0)
+  r=ffi_put(j,48,8,skseed)
+  ^j
+}
+f/be(p:I,v0:I,k:I)>I/io{
+  v:=v0
+  i:=k-1
+  r:=0
+  @i>=0{
+    r=ffi_put(p,i,1,v-v/256*256)
+    v=v/256
+    i=i-1
+  }
+  ^r
+}
+f/slh_where(j:I,layer:I,tree:I,kind:I,pair:I)>I/io{
+  a:=j+128
+  r:=be(a,layer,1)
+  r=be(a+1,tree,8)
+  r=be(a+9,kind,1)
+  r=be(a+10,pair,4)
+  r=be(a+14,0,4)
+  ^be(a+18,0,4)
+}
+f/slh_hash(j:I,at:I,n:I,out:I)>I/io{
+  r:=mem_ints(j,24,at,n,out)
+  r=ffi_put(j,0,8,0)
+  ^mem_slh(j)
+}
+/// the 35 numbers from 0 to 15 that a one-time key signs: 32 of the 16 bytes, 3 that keep them from growing
+f/slh_digits(at:I)>L[I]/io{
+  out:=[]
+  sum:=0
+  i:=0
+  @i<16{
+    v:=mem_be(at,i,1)
+    out=push(push(out,v/16),v-v/16*16)
+    sum=sum+30-v/16-v+v/16*16
+    i=i+1
+  }
+  ^push(push(push(out,sum/256),sum/16-sum/256*16),sum-sum/16*16)
+}
+/// the root of the tree at this place, with the way up from leaf idx to auth
+f/slh_tree(j:I,what:I,levels:I,start:I,idx:I,auth:I,out:I)>I/io{
+  r:=ffi_put(j,0,8,what)
+  r=ffi_put(j,40,8,out)
+  r=mem_ints(j,56,idx,auth,levels,start)
+  ^mem_slh(j)
+}
+.f/slh_keys(seed:I)>L[I]/io{
+  sk:=zeros(64)
+  r:=copy(sk,seed,48)
+  j:=slh_job(sk+32,sk)
+  r=slh_where(j,6,0,0,0)
+  r=slh_tree(j,2,9,0,0-1,0,sk+48)
+  pk:=zeros(32)
+  r=copy(pk,sk+32,32)
+  r=ffi_free(j)
+  ^[pk,sk]
+}
+/// the message as 30 bytes that depend on R and the key: what is signed below, which tree, which leaf
+f/slh_message(rr:I,pk:I,at:I,n:I)>I/io{
+  b:=ffi_mem(50+n+16)
+  t:=tail(0,0)
+  r:=copy(b,rr,16)
+  r=copy(b+16,pk,32)
+  r=copy(b+48,t,2)
+  r=copy(b+50,at,n)
+  h:=hash.of(256,b,50+n)
+  d:=zeros(68)
+  r=copy(d,rr,16)
+  r=copy(d+16,pk,16)
+  r=copy(d+32,h,32)
+  out:=hash.of(256,d,68)
+  r=ffi_free(b)
+  r=ffi_free(t)
+  r=ffi_free(h)
+  r=ffi_free(d)
+  ^out
+}
+/// tree: 54 bits of 7 bytes; leaf: 9 bits of 2
+f/slh_tree_of(d:I)>I/io{
+  v:=mem_be(d,21,7)
+  ^v-v/18014398509481984*18014398509481984
+}
+f/slh_leaf_of(d:I)>I/io{
+  v:=mem_be(d,28,2)
+  ^v-v/512*512
+}
+/// 12 bits number i
+f/slh_index(d:I,i:I)>I/io{
+  v:=mem_be(d,i*12/8,2)
+  ?i-i/2*2==0{^v/16}
+  ^v-v/4096*4096
+}
+.f/slh_sign(sk:I,at:I,n:I,rnd:I)>I/io{
+  sig:=zeros(7856)
+  /// R
+  b:=ffi_mem(18+n+16)
+  r:=copy(b,rnd,16)
+  r=ffi_put(b,16,2,0)
+  r=copy(b+18,at,n)
+  mac:=hash.mac(256,sk+16,16,b,18+n)
+  r=copy(sig,mac,16)
+  d:=slh_message(sig,sk+32,at,n)
+  tree:=slh_tree_of(d)
+  leaf:=slh_leaf_of(d)
+  j:=slh_job(sk+32,sk)
+  /// the message, by 14 trees
+  p:=sig+16
+  tops:=zeros(224)
+  i:=0
+  @i<14{
+    k:=slh_index(d,i)
+    r=slh_where(j,0,tree,6,leaf)
+    r=be(j+146,i*4096+k,4)
+    r=slh_hash(j,sk,16,p)
+    r=slh_where(j,0,tree,3,leaf)
+    r=slh_tree(j,3,12,i*4096,k,p+16,tops+i*16)
+    p=p+208
+    i=i+1
+  }
+  root:=zeros(16)
+  r=slh_where(j,0,tree,4,leaf)
+  r=slh_hash(j,tops,224,root)
+  /// and each root by a key of the tree above
+  layer:=0
+  @layer<7{
+    ds:=slh_digits(root)
+    i=0
+    @i<35{
+      r=slh_where(j,layer,tree,5,leaf)
+      r=be(j+142,i,4)
+      r=slh_hash(j,sk,16,p+i*16)
+      r=slh_where(j,layer,tree,0,leaf)
+      r=be(j+142,i,4)
+      r=mem_ints(j,24,p+i*16,16,p+i*16)
+      r=mem_ints(j,80,0,get(ds,i))
+      r=ffi_put(j,0,8,1)
+      r=mem_slh(j)
+      i=i+1
+    }
+    r=slh_where(j,layer,tree,0,0)
+    r=slh_tree(j,2,9,0,leaf,p+560,root)
+    p=p+704
+    leaf=tree-tree/512*512
+    tree=tree/512
+    layer=layer+1
+  }
+  r=wipe(b,18+n)
+  r=ffi_free(mac)
+  r=ffi_free(d)
+  r=ffi_free(tops)
+  r=ffi_free(root)
+  r=ffi_free(j)
+  ^sig
+}
+/// up from a leaf (in node, that changes) with what is beside the way. Address: type and pair are there already
+f/slh_up(j:I,node:I,idx0:I,start:I,auth:I,levels:I)>I/io{
+  idx:=idx0
+  b:=zeros(32)
+  z:=0
+  r:=0
+  at:=start+idx0
+  @z<levels{
+    odd:=idx-idx/2*2
+    r=copy(b+odd*16,node,16)
+    r=copy(b+16-odd*16,auth+z*16,16)
+    idx=idx/2
+    at=at/2
+    r=be(j+142,z+1,4)
+    r=be(j+146,at,4)
+    r=slh_hash(j,b,32,node)
+    z=z+1
+  }
+  ^ffi_free(b)
+}
+.f/slh_ok(pk:I,at:I,n:I,sig:I)>B/io{
+  d:=slh_message(sig,pk,at,n)
+  tree:=slh_tree_of(d)
+  leaf:=slh_leaf_of(d)
+  j:=slh_job(pk,0)
+  p:=sig+16
+  tops:=zeros(224)
+  i:=0
+  r:=0
+  @i<14{
+    k:=slh_index(d,i)
+    r=slh_where(j,0,tree,3,leaf)
+    r=be(j+146,i*4096+k,4)
+    r=slh_hash(j,p,16,tops+i*16)
+    r=slh_up(j,tops+i*16,k,i*4096,p+16,12)
+    p=p+208
+    i=i+1
+  }
+  root:=zeros(16)
+  r=slh_where(j,0,tree,4,leaf)
+  r=slh_hash(j,tops,224,root)
+  ends:=zeros(560)
+  layer:=0
+  @layer<7{
+    ds:=slh_digits(root)
+    r=slh_where(j,layer,tree,0,leaf)
+    i=0
+    @i<35{
+      r=be(j+142,i,4)
+      r=mem_ints(j,24,p+i*16,16,ends+i*16)
+      r=mem_ints(j,80,get(ds,i),15-get(ds,i))
+      r=ffi_put(j,0,8,1)
+      r=mem_slh(j)
+      i=i+1
+    }
+    r=slh_where(j,layer,tree,1,leaf)
+    r=slh_hash(j,ends,560,root)
+    r=slh_where(j,layer,tree,2,0)
+    r=slh_up(j,root,leaf,0,p+560,9)
+    p=p+704
+    leaf=tree-tree/512*512
+    tree=tree/512
+    layer=layer+1
+  }
+  ok:=mem_same(root,pk+16,16)==1
+  r=ffi_free(d)
+  r=ffi_free(tops)
+  r=ffi_free(ends)
+  r=ffi_free(root)
+  r=ffi_free(j)
+  ^ok
+}

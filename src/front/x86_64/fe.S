@@ -348,7 +348,7 @@ tok_push:
 .L88:
 	movl	%edx, 12(%rsp)
 	movl	%eax, tok_cap(%rip)
-	call	realloc@PLT
+	call	fe_realloc
 	movslq	12(%rsp), %rdx
 	movq	%rax, toks(%rip)
 	movq	%rax, %rdi
@@ -542,7 +542,7 @@ aalloc:
 	movq	%rdx, 8(%rsp)
 	movq	%rcx, (%rsp)
 	movabsq	$8589934592, %rsi
-	xorl	%edi, %edi
+	movq	img_at(%rip), %rdi		/* 0, or where an image wants it */
 	movl	$3, %edx
 	movl	$16418, %ecx
 	movl	$-1, %r8d
@@ -824,9 +824,9 @@ find_fn:
 2:	call	find_fn_slow
 	movq	%rax, %r13
 	movq	24(%r15), %rdi
-	call	free@PLT
+	call	fe_free
 	movq	%rbx, %rdi
-	call	strdup@PLT
+	call	fe_strdup
 	movq	%rax, 24(%r15)
 	movq	%rbx, (%r15)
 	movq	%r12, 8(%r15)
@@ -1178,7 +1178,7 @@ fread_all:				/* FILE* > text in the arena: to the end, for /proc and pipes say 
 	movq	%rbx, %rdi
 	call	clearerr@PLT
 	movq	%r12, %rdi
-	call	malloc@PLT
+	call	fe_malloc
 	movq	%rax, %rbp
 	xorl	%r13d, %r13d			/* r13 = bytes so far */
 2:	testq	%rbp, %rbp
@@ -1197,7 +1197,7 @@ fread_all:				/* FILE* > text in the arena: to the end, for /proc and pipes say 
 	addq	%r12, %r12
 	movq	%rbp, %rdi
 	movq	%r12, %rsi
-	call	realloc@PLT
+	call	fe_realloc
 	movq	%rax, %rbp
 	jmp	2b
 3:	leaq	1(%r13), %rdi
@@ -1209,7 +1209,7 @@ fread_all:				/* FILE* > text in the arena: to the end, for /proc and pipes say 
 	call	memcpy@PLT
 	movb	$0, (%r12,%r13)
 	movq	%rbp, %rdi
-	call	free@PLT
+	call	fe_free
 	movq	%r12, %rax
 	jmp	5f
 4:	leaq	.LC_nomem(%rip), %rdi
@@ -1254,7 +1254,7 @@ read_file:
 	movq	%rax, %r12
 	call	fseek@PLT
 	leaq	1(%r12), %rdi
-	call	malloc@PLT
+	call	fe_malloc
 	movq	%rbx, %rcx
 	movq	%r12, %rdx
 	movl	$1, %esi
@@ -1293,7 +1293,7 @@ read_stdin_body:
 	pushq	%r12
 	xorl	%r12d, %r12d
 	movl	$4096, %edi
-	call	malloc@PLT
+	call	fe_malloc
 	movq	%rax, %rbx
 	testq	%rbx, %rbx
 	je	.Lrsbad
@@ -1308,7 +1308,7 @@ read_stdin_body:
 	je	.Lrsdone
 	movq	%rbx, %rdi
 	leaq	8192(%r12), %rsi
-	call	realloc@PLT
+	call	fe_realloc
 	testq	%rax, %rax
 	je	.Lrsbad
 	movq	%rax, %rbx
@@ -1375,7 +1375,7 @@ bc_run:
 	movl	$8, %esi
 	leaq	28(%rsp), %r14
 	movq	%rdi, %rbx
-	call	calloc@PLT
+	call	fe_calloc
 	movq	%rax, %r12
 	testl	%ebx, %ebx
 	je	.L144
@@ -1392,7 +1392,7 @@ bc_run:
 	movl	28(%rsp), %ebx
 	movl	$1, %edi
 	leal	1(%rbx), %esi
-	call	calloc@PLT
+	call	fe_calloc
 	movl	%ebx, %edx
 	movq	%r13, %rcx
 	movl	$1, %esi
@@ -1410,7 +1410,7 @@ bc_run:
 	call	fread@PLT
 	movl	28(%rsp), %ebx
 	movq	%rbx, %rdi
-	call	malloc@PLT
+	call	fe_malloc
 	movq	%r13, %rcx
 	movq	%rbx, %rdx
 	movl	$1, %esi
@@ -7198,7 +7198,7 @@ em_i64:
 	movslq	%eax, %rsi
 .L562:
 	movl	%eax, 12(%rbx)
-	call	realloc@PLT
+	call	fe_realloc
 	movslq	8(%rbx), %rdx
 	movq	%rax, (%rbx)
 	movq	%rax, %rdi
@@ -8315,7 +8315,7 @@ compile_expr:
 	movslq	%eax, %rsi
 .Lcef3:
 	movl	%eax, 12(%rbx)
-	call	realloc@PLT
+	call	fe_realloc
 	movslq	8(%rbx), %rdx
 	movq	%rax, (%rbx)
 	movq	%rax, %rdi
@@ -8360,7 +8360,7 @@ compile_expr:
 	movslq	%eax, %rsi
 .L784:
 	movl	%eax, 12(%rbx)
-	call	realloc@PLT
+	call	fe_realloc
 	movslq	8(%rbx), %rdx
 	movq	%rax, (%rbx)
 	movq	%rax, %rdi
@@ -8418,7 +8418,7 @@ compile_expr:
 	movl	$256, %eax
 .L776:
 	movl	%eax, 12(%rbx)
-	call	realloc@PLT
+	call	fe_realloc
 	movslq	8(%rbx), %rdx
 	movq	%rax, (%rbx)
 	movq	%rax, %rdi
@@ -8515,7 +8515,7 @@ compile_expr:
 	movl	$256, %eax
 .L792:
 	movl	%eax, 12(%rbx)
-	call	realloc@PLT
+	call	fe_realloc
 	movslq	8(%rbx), %rdx
 	movq	%rax, (%rbx)
 	movq	%rax, %rdi
@@ -8571,7 +8571,7 @@ compile_expr:
 	movl	$256, %eax
 .L795:
 	movl	%eax, 12(%rbx)
-	call	realloc@PLT
+	call	fe_realloc
 	movslq	8(%rbx), %rdx
 	movq	%rax, (%rbx)
 	movq	%rax, %rdi
@@ -8692,7 +8692,7 @@ compile_expr:
 	movl	$256, %eax
 .Lvmsie3:
 	movl	%eax, 12(%rbx)
-	call	realloc@PLT
+	call	fe_realloc
 	movslq	8(%rbx), %rdx
 	movq	%rax, (%rbx)
 	movq	%rax, %rdi
@@ -8730,7 +8730,7 @@ compile_expr:
 	movl	$256, %eax
 .Lvmsfe3:
 	movl	%eax, 12(%rbx)
-	call	realloc@PLT
+	call	fe_realloc
 	movslq	8(%rbx), %rdx
 	movq	%rax, (%rbx)
 	movq	%rax, %rdi
@@ -8768,7 +8768,7 @@ compile_expr:
 	movl	$256, %eax
 .Lvmase3:
 	movl	%eax, 12(%rbx)
-	call	realloc@PLT
+	call	fe_realloc
 	movslq	8(%rbx), %rdx
 	movq	%rax, (%rbx)
 	movq	%rax, %rdi
@@ -8832,7 +8832,7 @@ compile_expr:
 	movl	$256, %eax
 .Lvmge3:
 	movl	%eax, 12(%rbx)
-	call	realloc@PLT
+	call	fe_realloc
 	movslq	8(%rbx), %rdx
 	movq	%rax, (%rbx)
 	movq	%rax, %rdi
@@ -8900,7 +8900,7 @@ compile_expr:
 	movl	$256, %eax
 .Lvmje3:
 	movl	%eax, 12(%rbx)
-	call	realloc@PLT
+	call	fe_realloc
 	movslq	8(%rbx), %rdx
 	movq	%rax, (%rbx)
 	movq	%rax, %rdi
@@ -8945,7 +8945,7 @@ compile_expr:
 	movl	$256, %eax
 .Lvmgte3:
 	movl	%eax, 12(%rbx)
-	call	realloc@PLT
+	call	fe_realloc
 	movslq	8(%rbx), %rdx
 	movq	%rax, (%rbx)
 	movq	%rax, %rdi
@@ -9006,7 +9006,7 @@ compile_expr:
 	movl	$256, %eax
 .Lvmwe3:
 	movl	%eax, 12(%rbx)
-	call	realloc@PLT
+	call	fe_realloc
 	movslq	8(%rbx), %rdx
 	movq	%rax, (%rbx)
 	movq	%rax, %rdi
@@ -9067,7 +9067,7 @@ compile_expr:
 	movl	$256, %eax
 .Lvmue3:
 	movl	%eax, 12(%rbx)
-	call	realloc@PLT
+	call	fe_realloc
 	movslq	8(%rbx), %rdx
 	movq	%rax, (%rbx)
 	movq	%rax, %rdi
@@ -9114,7 +9114,7 @@ compile_expr:
 	movslq	%eax, %rsi
 .L821:
 	movl	%eax, 12(%rbx)
-	call	realloc@PLT
+	call	fe_realloc
 	movslq	8(%rbx), %rdx
 	movq	%rax, (%rbx)
 	movq	%rax, %rdi
@@ -9161,7 +9161,7 @@ compile_expr:
 .L782:
 	movl	%eax, 28(%rbx)
 	movq	%r12, %rdi
-	call	realloc@PLT
+	call	fe_realloc
 	movl	24(%rbx), %r15d
 	movq	%rax, 16(%rbx)
 	movq	%rax, %r12
@@ -9264,7 +9264,7 @@ compile_expr:
 	movslq	%eax, %rsi
 .L819:
 	movl	%eax, 12(%rbx)
-	call	realloc@PLT
+	call	fe_realloc
 	movslq	8(%rbx), %rdx
 	movq	%rax, (%rbx)
 	movq	%rax, %rdi
@@ -9287,7 +9287,7 @@ compile_expr:
 	movslq	%eax, %rsi
 .L814:
 	movl	%eax, 12(%rbx)
-	call	realloc@PLT
+	call	fe_realloc
 	movslq	8(%rbx), %rdx
 	movq	%rax, (%rbx)
 	movq	%rax, %rdi
@@ -9308,7 +9308,7 @@ compile_expr:
 	movslq	%eax, %rsi
 .L808:
 	movl	%eax, 12(%rbx)
-	call	realloc@PLT
+	call	fe_realloc
 	movslq	8(%rbx), %rdx
 	movq	%rax, (%rbx)
 	movq	%rax, %rdi
@@ -9329,7 +9329,7 @@ compile_expr:
 	movslq	%eax, %rsi
 .L816:
 	movl	%eax, 12(%rbx)
-	call	realloc@PLT
+	call	fe_realloc
 	movslq	8(%rbx), %rdx
 	movq	%rax, (%rbx)
 	movq	%rax, %rdi
@@ -9350,7 +9350,7 @@ compile_expr:
 	movslq	%eax, %rsi
 .L812:
 	movl	%eax, 12(%rbx)
-	call	realloc@PLT
+	call	fe_realloc
 	movslq	8(%rbx), %rdx
 	movq	%rax, (%rbx)
 	movq	%rax, %rdi
@@ -9371,7 +9371,7 @@ compile_expr:
 	movslq	%eax, %rsi
 .L806:
 	movl	%eax, 12(%rbx)
-	call	realloc@PLT
+	call	fe_realloc
 	movslq	8(%rbx), %rdx
 	movq	%rax, (%rbx)
 	movq	%rax, %rdi
@@ -9392,7 +9392,7 @@ compile_expr:
 	movslq	%eax, %rsi
 .L810:
 	movl	%eax, 12(%rbx)
-	call	realloc@PLT
+	call	fe_realloc
 	movslq	8(%rbx), %rdx
 	movq	%rax, (%rbx)
 	movq	%rax, %rdi
@@ -9416,7 +9416,7 @@ compile_expr:
 	jne	.L845
 	movl	$8, %esi
 	movl	$64, %edi
-	call	calloc@PLT
+	call	fe_calloc
 	movq	%rax, 32(%rbx)
 	movq	%rax, %r13
 .L845:
@@ -9570,7 +9570,7 @@ compile_stmts:
 	movslq	%eax, %rsi
 .L875:
 	movl	%eax, 12(%r13)
-	call	realloc@PLT
+	call	fe_realloc
 	movslq	8(%r13), %rdx
 	movq	%rax, 0(%r13)
 	movq	%rax, %rdi
@@ -9587,7 +9587,7 @@ compile_stmts:
 	movslq	%eax, %rsi
 .L877:
 	movl	%eax, 12(%r13)
-	call	realloc@PLT
+	call	fe_realloc
 	movslq	8(%r13), %rdx
 	movq	%rax, 0(%r13)
 	movq	%rax, %rdi
@@ -9672,7 +9672,7 @@ compile_stmts:
 	movslq	%eax, %rsi
 .L900:
 	movl	%eax, 12(%r13)
-	call	realloc@PLT
+	call	fe_realloc
 	movslq	8(%r13), %rdx
 	movq	%rax, 0(%r13)
 	movq	%rax, %rdi
@@ -9691,7 +9691,7 @@ compile_stmts:
 	movslq	%eax, %rsi
 .L902:
 	movl	%eax, 12(%r13)
-	call	realloc@PLT
+	call	fe_realloc
 	movslq	8(%r13), %rdx
 	movq	%rax, 0(%r13)
 	movq	%rax, %rdi
@@ -9729,7 +9729,7 @@ compile_stmts:
 	movslq	%eax, %rsi
 .L886:
 	movl	%eax, 12(%r13)
-	call	realloc@PLT
+	call	fe_realloc
 	movslq	8(%r13), %rdx
 	movq	%rax, 0(%r13)
 	movq	%rax, %rdi
@@ -9748,7 +9748,7 @@ compile_stmts:
 	movslq	%eax, %rsi
 .L888:
 	movl	%eax, 12(%r13)
-	call	realloc@PLT
+	call	fe_realloc
 	movslq	8(%r13), %rdx
 	movq	%rax, 0(%r13)
 	movq	%rax, %rdi
@@ -9809,7 +9809,7 @@ compile_stmts:
 	movslq	%eax, %rsi
 .L894:
 	movl	%eax, 12(%r13)
-	call	realloc@PLT
+	call	fe_realloc
 	movslq	8(%r13), %rdx
 	movq	%rax, 0(%r13)
 	movq	%rax, %rdi
@@ -9839,7 +9839,7 @@ compile_stmts:
 	movslq	%eax, %rsi
 .L892:
 	movl	%eax, 12(%r13)
-	call	realloc@PLT
+	call	fe_realloc
 	movslq	8(%r13), %rdx
 	movq	%rax, 0(%r13)
 	movq	%rax, %rdi
@@ -9916,7 +9916,7 @@ compile_stmts:
 .L908:
 	movl	%ecx, 12(%r13)
 	movl	%edx, 8(%rsp)
-	call	realloc@PLT
+	call	fe_realloc
 	movl	8(%rsp), %edx
 	movq	%rax, 0(%r13)
 	movq	%rax, %rdi
@@ -9947,7 +9947,7 @@ compile_stmts:
 	movslq	%eax, %rsi
 .L906:
 	movl	%eax, 12(%r13)
-	call	realloc@PLT
+	call	fe_realloc
 	movslq	8(%r13), %rdx
 	movq	%rax, 0(%r13)
 	movq	%rax, %rdi
@@ -10036,7 +10036,7 @@ compile_stmts:
 	movl	$256, %eax
 .L882:
 	movl	%eax, 12(%r13)
-	call	realloc@PLT
+	call	fe_realloc
 	movslq	8(%r13), %rdx
 	movq	%rax, 0(%r13)
 	movq	%rax, %rdi
@@ -10072,7 +10072,7 @@ compile_stmts:
 	movl	$256, %eax
 .L884:
 	movl	%eax, 12(%r13)
-	call	realloc@PLT
+	call	fe_realloc
 	movslq	8(%r13), %rdx
 	movq	%rax, 0(%r13)
 	movq	%rax, %rdi
@@ -10348,7 +10348,7 @@ compile_stmts:
 	jne	.L871
 	movl	$8, %esi
 	movl	$64, %edi
-	call	calloc@PLT
+	call	fe_calloc
 	movq	%rax, 32(%r13)
 	movq	%rax, %r15
 	jmp	.L871
@@ -10390,7 +10390,7 @@ vm_seed_params:
 	pushq	%rcx
 	movl	$64, %edi
 	movl	$8, %esi
-	call	calloc@PLT
+	call	fe_calloc
 	popq	%rcx
 	movq	%rax, 32(%rbp)
 .Lvsp1:
@@ -10427,7 +10427,7 @@ vm_em_ret:
 	movl	%esi, %eax
 	movslq	%esi, %rsi
 	movl	%eax, 12(%rbx)
-	call	realloc@PLT
+	call	fe_realloc
 	movslq	8(%rbx), %rdx
 	movq	%rax, (%rbx)
 	movq	%rax, %rdi
@@ -10461,7 +10461,7 @@ vm_op_body:
 	movslq	%esi, %rsi
 	movl	%eax, 12(%rbx)
 	pushq	%r8
-	call	realloc@PLT
+	call	fe_realloc
 	popq	%r8
 	movslq	8(%rbx), %rdx
 	movq	%rax, (%rbx)
@@ -10506,7 +10506,7 @@ vm_local:
 	jne	.Lvla
 	movl	$64, %edi
 	movl	$8, %esi
-	call	calloc@PLT
+	call	fe_calloc
 	movq	%rax, 32(%rbp)
 	movq	%rax, %r8
 .Lvla:
@@ -10548,7 +10548,7 @@ compile_v2_file:
 	movl	nfns(%rip), %r15d
 	movl	%r15d, %edi
 	movl	$16, %esi
-	call	calloc@PLT
+	call	fe_calloc
 	movq	%rax, 48(%rsp)
 	xorl	%r14d, %r14d
 	movl	$-1, 56(%rsp)
@@ -10557,12 +10557,12 @@ compile_v2_file:
 	jge	.Lcvw
 	# reset code buf keep string table
 	movq	(%rsp), %rdi
-	call	free@PLT
+	call	fe_free
 	movq	$0, (%rsp)
 	movl	$0, 8(%rsp)
 	movl	$0, 12(%rsp)
 	movq	32(%rsp), %rdi
-	call	free@PLT
+	call	fe_free
 	movq	$0, 32(%rsp)
 	movl	$0, 40(%rsp)
 	movq	fns(%rip), %rbp
@@ -11079,7 +11079,7 @@ parse_primary:
 	xorl	%r15d, %r15d
 .L1015:
 	movq	%r12, %rdi
-	call	realloc@PLT
+	call	fe_realloc
 	movq	%rax, %r12
 .L1021:
 	leaq	(%r12,%r15,8), %rdx
@@ -11119,7 +11119,7 @@ parse_primary:
 	call	memcpy@PLT
 	movl	%ebp, 80(%rbx)
 	movq	%r12, %rdi
-	call	free@PLT
+	call	fe_free
 	jmp	.L1007
 	.p2align 4,,10
 	.p2align 3
@@ -11273,7 +11273,7 @@ parse_primary:
 	movl	$4, %r15d
 .L1027:
 	movq	%r12, %rdi
-	call	realloc@PLT
+	call	fe_realloc
 	movq	%rax, %r12
 .L1031:
 	leaq	(%r12,%r14,8), %rdx
@@ -11314,7 +11314,7 @@ parse_primary:
 	movl	(%rsp), %ecx
 	movq	%r12, %rdi
 	movl	%ecx, 40(%rbx)
-	call	free@PLT
+	call	fe_free
 	jmp	.L1007
 	.p2align 4,,10
 	.p2align 3
@@ -12158,15 +12158,15 @@ parse_one_stmt:
 	movq	%rcx, 56(%rsp)
 	movq	%rdx, 32(%rsp)
 	movq	%rsi, 16(%rsp)
-	call	realloc@PLT
+	call	fe_realloc
 	movq	16(%rsp), %rsi
 	movq	%r14, %rdi
 	movq	%rax, %r15
-	call	realloc@PLT
+	call	fe_realloc
 	movq	(%rsp), %rsi
 	movq	%r13, %rdi
 	movq	%rax, %r14
-	call	realloc@PLT
+	call	fe_realloc
 	movl	68(%rsp), %r8d
 	movq	56(%rsp), %rcx
 	movq	32(%rsp), %rdx
@@ -12415,11 +12415,11 @@ parse_one_stmt:
 	movq	%rax, %rbp
 	call	memcpy@PLT
 	movq	%r15, %rdi
-	call	free@PLT
+	call	fe_free
 	movq	%r14, %rdi
-	call	free@PLT
+	call	fe_free
 	movq	%r13, %rdi
-	call	free@PLT
+	call	fe_free
 	movq	72(%rsp), %rax
 	movq	16(%rsp), %r8
 	movq	%rbp, 192(%rsp)
@@ -12746,7 +12746,7 @@ parse_block_into:
 	xorl	%r13d, %r13d
 	movq	%rbx, %rdi
 	movl	$8, %ebp
-	call	realloc@PLT
+	call	fe_realloc
 	movq	%rax, %rbx
 .L1204:
 	movq	%r14, %rdi
@@ -12773,7 +12773,7 @@ parse_block_into:
 	movq	%rbx, %rdi
 	movq	%rsi, %rbp
 	salq	$7, %rsi
-	call	realloc@PLT
+	call	fe_realloc
 	movq	%rax, %rbx
 	jmp	.L1204
 	.p2align 4,,10
@@ -12818,7 +12818,7 @@ parse_block_into:
 	movq	80(%rsp), %r15
 	addq	$88, %rsp
 	.cfi_def_cfa_offset 8
-	jmp	free@PLT
+	jmp	fe_free
 .L1213:
 	.cfi_restore_state
 	movl	24(%rdx), %esi
@@ -12954,7 +12954,7 @@ parse_fn:
 	salq	$4, %rsi
 .L1224:
 	movq	%rbx, %rdi
-	call	realloc@PLT
+	call	fe_realloc
 	movq	%rax, %rbx
 .L1223:
 	movslq	tp(%rip), %rdx
@@ -13000,7 +13000,7 @@ parse_fn:
 	call	memcpy@PLT
 	movq	%rbx, %rdi
 	movl	%r14d, 96(%rsp)
-	call	free@PLT
+	call	fe_free
 	movq	$1000000, 128(%rsp)
 	cmpl	$14, (%r15)
 	je	.L1238
@@ -13038,7 +13038,7 @@ parse_fn:
 	movaps	%xmm0, 48(%rsp)
 	movaps	%xmm1, 16(%rsp)
 	movl	%eax, fn_cap(%rip)
-	call	realloc@PLT
+	call	fe_realloc
 	movdqa	48(%rsp), %xmm0
 	movslq	44(%rsp), %rdx
 	movq	%rax, fns(%rip)
@@ -13834,11 +13834,11 @@ parse_file_buf.isra.0:
 .L1308:
 	movq	%r12, %rdi
 	movl	%edx, 16(%rsp)
-	call	realloc@PLT
+	call	fe_realloc
 	movq	8(%rsp), %rsi
 	movq	%rbp, %rdi
 	movq	%rax, %r12
-	call	realloc@PLT
+	call	fe_realloc
 	movl	16(%rsp), %edx
 	movq	%rax, %rbp
 .L1307:
@@ -13904,16 +13904,16 @@ parse_file_buf.isra.0:
 	movq	%r13, %rdi
 	call	memcpy@PLT
 	movq	%r12, %rdi
-	call	free@PLT
+	call	fe_free
 	movq	%rbp, %rdi
-	call	free@PLT
+	call	fe_free
 	movl	nrecs(%rip), %eax
 	movq	recs(%rip), %rdi
 	leal	1(%rax), %r12d
 	movslq	%r12d, %rbp
 	salq	$5, %rbp
 	movq	%rbp, %rsi
-	call	realloc@PLT
+	call	fe_realloc
 	movq	24(%rsp), %rsi
 	movl	%r12d, nrecs(%rip)
 	movq	%rax, recs(%rip)
@@ -13972,7 +13972,7 @@ parse_file_buf.isra.0:
 	movq	%r14, %rdi
 	movl	%r8d, 16(%rsp)
 	movq	%rdx, 8(%rsp)
-	call	realloc@PLT
+	call	fe_realloc
 	movl	16(%rsp), %r8d
 	movq	8(%rsp), %rdx
 	movq	%rax, %r14
@@ -14094,14 +14094,14 @@ parse_file_buf.isra.0:
 	movq	%rax, %r13
 	call	memcpy@PLT
 	movq	%r14, %rdi
-	call	free@PLT
+	call	fe_free
 	movl	nenums(%rip), %eax
 	movq	enums(%rip), %rdi
 	leal	1(%rax), %ebp
 	movslq	%ebp, %rax
 	leaq	(%rax,%rax,2), %rbx
 	leaq	0(,%rbx,8), %rsi
-	call	realloc@PLT
+	call	fe_realloc
 	movl	%ebp, nenums(%rip)
 	movq	%rax, enums(%rip)
 	leaq	-24(%rax,%rbx,8), %rax
@@ -14326,7 +14326,7 @@ load_pipeline:
 	movq	$0, arena(%rip)
 	movq	$0, arena_cap(%rip)
 	movq	$0, arena_n(%rip)
-	call	free@PLT
+	call	fe_free
 	leaq	.LC139(%rip), %rax
 	movq	%rbp, %rdi
 	movq	$0, toks(%rip)
@@ -14352,7 +14352,7 @@ load_pipeline:
 	leal	1(%rax), %r13d
 	movslq	%r13d, %rbx
 	leaq	0(,%rbx,8), %rsi
-	call	realloc@PLT
+	call	fe_realloc
 	movq	%rbp, %rdi
 	movl	%r13d, nloaded(%rip)
 	movq	%rax, loaded(%rip)
@@ -14482,7 +14482,7 @@ merge_patch_pipeline:
 	subq	$8, %rsp
 	movq	%rdi, %rbx
 	movq	toks(%rip), %rdi
-	call	free@PLT
+	call	fe_free
 	movq	$0, toks(%rip)
 	movl	$0, tok_cap(%rip)
 	movl	$0, tok_n(%rip)
@@ -14784,7 +14784,7 @@ import_module:
 	movq	%rax, %rbp
 	call	fseek@PLT
 	leaq	1(%rbp), %rdi
-	call	malloc@PLT
+	call	fe_malloc
 	movq	%r12, %rcx
 	movq	%rbp, %rdx
 	movl	$1, %esi
@@ -14804,7 +14804,7 @@ import_module:
 	movslq	%r12d, %rbp
 	salq	$3, %rbp
 	movq	%rbp, %rsi
-	call	realloc@PLT
+	call	fe_realloc
 	leaq	32(%rsp), %rdi
 	movl	%r12d, nloaded(%rip)
 	movq	%rax, loaded(%rip)
@@ -14843,7 +14843,7 @@ import_module:
 	movq	(%rsp), %rcx
 	movq	%rcx, cur_src_path(%rip)
 	movq	%rbx, %rdi
-	call	free@PLT
+	call	fe_free
 	movq	24(%rsp), %rsi
 	movl	20(%rsp), %ecx
 	movq	%r12, src_i(%rip)
@@ -15055,10 +15055,10 @@ import_module:
 	.section	.rodata.str1.8
 	.align 8
 .LC197:
-	.string	"curl -fsSL --max-time 5 --max-filesize 1048576 '%s' 2>/dev/null"
+	.string	"e=$(readlink /proc/$PPID/exe); \"$e\" --eval \"${LYN_ROOT:-${e%%/target/*}}/tools/fetch.lyn\" '%s' 2>/dev/null"
 	.section	.rodata.str1.1
 .LC198:
-	.string	"E_NET: curl"
+	.string	"E_NET: tools/fetch.lyn"
 .LC199:
 	.string	"E_NET: http_get failed"
 .LC200:
@@ -16618,7 +16618,7 @@ ta_parse_int:
 	imulq	$24, %rdx, %rdx
 	movq	%rdx, %rsi
 	movq	%rdx, (%rsp)
-	call	realloc@PLT
+	call	fe_realloc
 	movq	(%rsp), %rdx
 	movl	8(%rsp), %ecx
 	movq	%r14, %rdi

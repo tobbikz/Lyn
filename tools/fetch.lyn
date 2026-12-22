@@ -1,0 +1,19 @@
+m/fetch
+i/sys
+i/web
+
+/// What http_get asks for: the page at an address to the standard output. 5 seconds and 1 MB at most; ends with 1 without it.
+f/main()>U/io,fs{
+  r:=ffi_call(ffi_sym(0,"alarm"),[5])
+  p:=sys.join(sys.own_tmp("lyn_get"),str_int(sys.pid()))
+  s:=web.save(get(args(),0),p,5000)
+  ?s!=""{
+    ok:=sys.unlink(p)
+    r=sys.fail(s)
+  }
+  size:=get(sys.look(p,false),1)
+  fd:=sys.open(p)
+  ok:=sys.unlink(p)
+  ?size>1048576{r=sys.fail("it is more than 1 MB")}
+  r=sys.copy(fd,1)
+}
