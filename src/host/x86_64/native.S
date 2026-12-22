@@ -57,21 +57,18 @@ native_try:
 2:
 	call	lyn_root
 	movq	%rax, %rcx
-	subq	$1024, %rsp
-	movq	%rsp, %rdi
+	leaq	cmd_text(%rip), %rdi
 	movl	$1023, %esi
 	leaq	n_cmdfmt(%rip), %rdx
 	movq	%rbx, %r8
 	xorl	%eax, %eax
 	call	al_snprintf
-	movq	%rsp, %rdi
+	leaq	cmd_text(%rip), %rdi
 	movl	$4, %esi
 	call	access@PLT
 	testl	%eax, %eax
-	jne	1f
-	movq	%rsp, %rdi
-	call	strdup@PLT
-	addq	$1024, %rsp
+	jne	.Lncmd
+	leaq	cmd_text(%rip), %rax
 	movq	%rax, %r14
 	movq	%rax, cmd_path(%rip)
 	leaq	16(%r12), %rax
@@ -79,8 +76,16 @@ native_try:
 	leal	-2(%r13), %eax
 	movl	%eax, tx_argc(%rip)
 	jmp	.Lnat_eval_quiet
-1:	addq	$1024, %rsp
 .Lncmd:
+	leaq	n_images(%rip), %rsi
+	movq	%rbx, %rdi
+	call	qcmp
+	testl	%eax, %eax
+	jne	1f
+	call	images_all
+	movl	%eax, %edi
+	call	exit@PLT
+1:
 	leaq	n_obj(%rip), %rsi
 	movq	%rbx, %rdi
 	call	qcmp
@@ -285,7 +290,7 @@ native_try:
 	call	al_fprintf
 .Lnat_eval_quiet:
 	movq	%r14, %rdi
-	call	load_pipeline
+	call	image_load
 	subq	$80, %rsp
 	movl	$0, (%rsp)			/* i */
 	movq	$0, 8(%rsp)			/* main fn* */
@@ -2901,6 +2906,7 @@ aot_kit_call_body:
 	.section	.rodata
 n_qa:	.string	"qa"
 n_word:	.string	"abcdefghijklmnopqrstuvwxyz"
+n_images: .string	"--images"
 n_cmdfmt: .string	"%s/tools/cmd/%s.lyn"
 n_stat:	.string	"stat"
 n_obj:	.string	"--emit-obj"

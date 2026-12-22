@@ -46,6 +46,7 @@
 	.endm
 
 /* rdi=state rsi=data rdx=blocks */
+	.globl	sha256_go
 	.type	sha256_go, @function
 sha256_go:
 	ENTER	256

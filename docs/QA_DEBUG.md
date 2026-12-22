@@ -79,11 +79,16 @@ address, `https://` too: `web.fetch("GET", url, [], "", 20000)` gives the status
 
 `std/hash.lyn` has SHA-256, 384 and 512, SHA-1, MD5, HMAC, PBKDF2 and base64; `std/scram.lyn` signs in
 with SCRAM. `std/tls.lyn` is a TLS client, 1.3 and 1.2 (ChaCha20-Poly1305 or
-AES-128-GCM, with X25519, P-256 or P-384), over
+AES-GCM of 128 or 256 bits, with X25519, P-256 or P-384), over
 `std/big.lyn` (keys and signatures) and `std/x509.lyn` (certificates). The slow steps are ours, in
-`src/host/x86_64/crypt.S`. **It has had no outside review.** It does not do AES-256, resuming or
+`src/host/x86_64/crypt.S`. **It has had no outside review.** It does not do resuming or
 revocation, and it is only the client side. A revoked certificate is accepted until it expires, as `curl` and `psql` do
 when nobody gives them a list.
+
+`std/pqc.lyn` has the ciphers that a quantum computer would not break: ML-KEM-1024 (`kem_keys`, `kem_lock`, `kem_open`), ML-DSA-87
+(`dsa_keys`, `dsa_sign`, `dsa_ok`) and SLH-DSA-SHA2-128s (`slh_keys`, `slh_sign`, `slh_ok`), and SHA-3. It gives the same bytes as OpenSSL
+3.6.5; it has had no outside review either. The `pqc_` functions use it by `tools/pqc_tool.lyn`, with the keys in `/tmp/lyn_pqc_<user>`, that only this
+user can open. `http_get` uses `tools/fetch.lyn`. Neither `openssl` nor `curl` is started any more.
 
 `std/pattern.lyn` looks for patterns: `p := pattern.make("er+or|fail(ed)?", "")`, `pattern.find(p, s, 0)` gives where,
 `pattern.has(p, s)`, `pattern.swap(p, s, "new")`. No pattern can make it wait for ever.
@@ -127,8 +132,10 @@ lyn find src -name '*.lyn' | lyn wc -l
 They go through big files in assembly (`src/host/x86_64/scan.S`, `grep.S`, `sort.S`), 256 KB at a time: `io_count`, `io_lines`,
 `io_last`, `io_number`, `io_uniq`, `io_cmp`, `io_grep`, `io_sort` and `io_walk` are for any program. With 40 MB they are faster than
 those of GNU (`wc` 14 times, `sort` 3.7, `grep` 2 to 7); `wc -l`, `du`, `cat` and `grep -r` are about equal. With small files the
-start decides, and there they lose: 1.6 to 2.8 ms against 1.1 to 1.5. A command is started with only what it uses of its modules
-(`src/front/x86_64/prune.S`) and without `--check`: `tests/cmd/bulk.lyn` checks them all. `sort` goes by bytes, as with `LC_ALL=C`.
+start decides: 1.3 to 1.6 ms, 1.0 to 1.5 times those of GNU. A command is started with only what it uses of its modules
+(`src/front/x86_64/prune.S`) and already read: `lyn --images`, that the build calls, leaves one file for each in `target/debug/lyn.images`
+(`src/front/x86_64/image.S`). When the binary, the command or a module of it changed, its text is read as before. `LYN_IMAGES=why` says why
+an image was not used. They start without `--check`: `tests/cmd/bulk.lyn` checks them all. `sort` goes by bytes, as with `LC_ALL=C`.
 
 `rm -r` refuses `/`, the current folder and any folder above it, and never follows links.
 

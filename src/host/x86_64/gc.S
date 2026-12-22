@@ -177,6 +177,11 @@ gc_alloc:
 	popq	%rsi
 	ret
 .Lga_block:
+	/* the cells of a block are linked a page at a time: a short program does not touch the others */
+	leaq	gc_tail(%rip), %rdx
+	movq	(%rdx,%r8,8), %rax
+	testq	%rax, %rax
+	jne	1f
 	movl	$1, %esi
 	call	gc_run				/* rax=block index */
 	movq	gc_cls(%rip), %rdx
@@ -184,19 +189,27 @@ gc_alloc:
 	movb	%cl, (%rdx,%rax)
 	shlq	$BLK, %rax
 	addq	gc_heap(%rip), %rax
-	/* link the cells, lowest address first */
-	leaq	65536(%rax), %rdi
+1:	/* link the cells, lowest address first */
+	movq	%rax, %rdi
+	orq	$65535, %rdi
+	incq	%rdi				/* end of the block */
+	leaq	4096(%rax), %r11
 	movq	%rax, %rdx
 2:	leaq	(%rdx,%r9), %rcx
 	leaq	(%rcx,%r9), %rsi
 	cmpq	%rdi, %rsi
 	ja	3f
+	cmpq	%r11, %rcx
+	jae	4f
 	movq	%rcx, %rsi
 	notq	%rsi
 	movq	%rsi, (%rdx)
 	movq	%rcx, %rdx
 	jmp	2b
-3:	movq	$-1, (%rdx)
+3:	xorl	%ecx, %ecx			/* that was the last one */
+4:	movq	$-1, (%rdx)
+	leaq	gc_tail(%rip), %rsi
+	movq	%rcx, (%rsi,%r8,8)
 	jmp	.Lga_pop
 .Lga_large:
 	leaq	65535(%rbx), %rsi
@@ -285,6 +298,9 @@ gc_collect:
 	leaq	gc_free(%rip), %rdi
 	movl	$21, %ecx
 	xorl	%eax, %eax
+	rep stosq
+	leaq	gc_tail(%rip), %rdi		/* the sweep looks at every cell, linked or not */
+	movl	$21, %ecx
 	rep stosq
 	movq	gc_bits(%rip), %rdi
 	movq	gc_top(%rip), %rcx
@@ -565,6 +581,7 @@ gc_runs: .skip	8
 gc_brk0: .skip	8
 gc_base: .skip	8				/* end of the C stack to scan */
 gc_free: .skip	168
+gc_tail: .skip	168				/* cells of the newest block of each class that are not linked yet */
 gc_on:	.skip	4
 gc_busy: .skip	4
 gc_stress: .skip 4
