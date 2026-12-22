@@ -1,0 +1,41 @@
+// expect: ["200","holas"]
+// expect: ["201","abcdefghijklmnopqrstuvwxyz0123"]
+// expect: ["0","the answer was cut"]
+// expect: -1
+// expect: Connection refused
+// expect: ["https","a.b","443","/c/d"]
+// expect: ["http","::1","90",""]
+m/network
+i/net
+i/http
+f/main()>U/io{
+  l:=net.listen(0)
+  port:=net.port_of(l)
+  me:=ffi_int(ffi_sym(0,"fork"),[])
+  ?me==0{
+    n:=0
+    @n<3{
+      fd:=net.accept(l)
+      h:=net.reader(fd,3000)
+      s:=net.line(h)
+      x:=s
+      @x!=""{x=net.line(h)}
+      ok:=true
+      ?n==0{ok=net.say(fd,"HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nholas")}
+      ?n==1{ok=net.say(fd,"HTTP/1.1 201 Made\r\nTransfer-Encoding: chunked\r\n\r\n4\r\nabcd\r\n1a;x=1\r\nefghijklmnopqrstuvwxyz0123\r\n0\r\n\r\n")}
+      ?n==2{ok=net.say(fd,"HTTP/1.1 200 OK\r\nContent-Length: 50\r\n\r\nshort")}
+      r:=net.close(fd)
+      n=n+1
+    }
+    r:=ffi_call(ffi_sym(0,"_exit"),[0])
+  }
+  i:=0
+  @i<3{
+    fd:=net.dial("localhost",port,2000)
+    print(json_stringify(http.ask(fd,fd,"GET","h","/a",[],"",2000)))
+    r:=net.close(fd)
+    i=i+1
+  }
+  print(net.dial("127.0.0.1",1,500)) print(net.why())
+  print(json_stringify(http.address("https://a.b/c/d"))) print(json_stringify(http.address("[::1]:90")))
+}

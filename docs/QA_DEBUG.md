@@ -72,6 +72,10 @@ number longer than 64 bits becomes a decimal one.
 ended and what it wrote, `run_quiet` leaves its errors out, `run_to` writes to a file, `run_here`
 shares this terminal, `start` keeps pipes open and `leave` lets it go on alone.
 
+`std/net.lyn` opens TCP connections with a time limit and reads lines or exact pieces from them;
+`std/http.lyn` asks one HTTP question on such a connection. There is no TLS yet. `std/hash.lyn` has
+SHA-256, SHA-1, MD5, HMAC, PBKDF2 and base64; the block steps are ours, in `src/host/x86_64/crypt.S`.
+
 ## Commands written in Lyn
 
 `lyn help` lists them: `cat ls cp mv rm mkdir touch head tail wc sort uniq find tree du tee cmp
