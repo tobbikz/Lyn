@@ -22,7 +22,7 @@ u_win:	.skip	8				/* how far back it may look */
 u_sent:	.skip	8				/* before it everything was given */
 u_crc:	.skip	8
 u_all:	.skip	8
-	.pushsection .bss.z,"aw",@nobits
+	.pushsection .bss.zz,"aw",@nobits
 	.balign	64
 u_tab:	.skip	8*256*4	/* CRC-32, eight tables */
 	.popsection
@@ -33,7 +33,7 @@ u_ss:	.skip	32				/* SHA-256: the state */
 u_sb:	.skip	128				/* what does not fill 64 */
 u_sn:	.skip	8				/* how many bytes */
 x_kind:	.skip	8				/* which sum an xz says */
-	.pushsection .bss.z,"aw",@nobits
+	.pushsection .bss.zz,"aw",@nobits
 	.balign	64
 u_c64:	.skip	256*8	
 	.popsection
@@ -42,11 +42,11 @@ u_xn:	.skip	8				/* how many bytes */
 u_xb:	.skip	32				/* those that do not fill 32 */
 u_len:	.skip	1024
 u_cnt:	.skip	256
-	.pushsection .bss.z,"aw",@nobits
+	.pushsection .bss.zz,"aw",@nobits
 	.balign	64
 u_t1:	.skip	65536*2	/* tables of codes */
 	.popsection
-	.pushsection .bss.z,"aw",@nobits
+	.pushsection .bss.zz,"aw",@nobits
 	.balign	64
 u_t2:	.skip	65536*2	
 	.popsection
@@ -1012,7 +1012,7 @@ u_hslow:
 	.bss
 	.balign	64
 b_tt:	.skip	8				/* 900,000 numbers of 4 bytes */
-	.pushsection .bss.z,"aw",@nobits
+	.pushsection .bss.zz,"aw",@nobits
 	.balign	64
 b_sel:	.skip	18002+64	
 	.popsection
@@ -1021,11 +1021,11 @@ b_seq:	.skip	256
 b_len:	.skip	6*260
 b_base:	.skip	6*24*4				/* for each table and length: the last code, aligned to the top of 20 bits, + 1 */
 b_from:	.skip	6*24*4				/* what to take from a code for its place among the symbols */
-	.pushsection .bss.z,"aw",@nobits
+	.pushsection .bss.zz,"aw",@nobits
 	.balign	64
 b_sym:	.skip	6*260*2	
 	.popsection
-	.pushsection .bss.z,"aw",@nobits
+	.pushsection .bss.zz,"aw",@nobits
 	.balign	64
 b_fast:	.skip	6*1024*2	/* for the next 10 bits: symbol*32+length, 0 when it is longer */
 	.popsection
@@ -1519,20 +1519,20 @@ b_table:
 z_lit:	.skip	8				/* the letters of a block: 128 KB */
 z_litn:	.skip	8
 z_end:	.skip	8				/* end of the block */
-	.pushsection .bss.z,"aw",@nobits
+	.pushsection .bss.zz,"aw",@nobits
 	.balign	64
 z_huf:	.skip	4096*2	/* for the next bits: letter + 256*how many bits it takes */
 	.popsection
 z_hbit:	.skip	8				/* how many bits, 0: no table yet */
-	.pushsection .bss.z,"aw",@nobits
+	.pushsection .bss.zz,"aw",@nobits
 	.balign	64
 z_ll:	.skip	8+512*8	/* a table: how many bits at its start; then new state (2), bits (1), code (1), and 4 spare */
 	.popsection
-	.pushsection .bss.z,"aw",@nobits
+	.pushsection .bss.zz,"aw",@nobits
 	.balign	64
 z_of:	.skip	8+512*8	
 	.popsection
-	.pushsection .bss.z,"aw",@nobits
+	.pushsection .bss.zz,"aw",@nobits
 	.balign	64
 z_ml:	.skip	8+512*8	
 	.popsection
@@ -1541,7 +1541,6 @@ z_wt:	.skip	256+8				/* weights */
 z_norm:	.skip	256*2
 z_next:	.skip	256*2
 z_rep:	.skip	24
-z_seq:	.skip	8
 	.text
 
 	.macro	ZGET				/* ecx bits (0 to 56) > rax. rdx is lost */

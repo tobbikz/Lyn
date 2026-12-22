@@ -1,4 +1,6 @@
 m/net
+i/ip
+i/dns
 
 /// TCP connections with a time limit, and a reader that hands out lines and exact pieces.
 ///   fd := net.dial("db.local",6379,5000)      -1 when it cannot; net.why() says the reason
@@ -23,11 +25,14 @@ f/errno()>I/io{^ffi_get(c("__errno_location",[]),0,4)}
   r=ffi_free(t)
   ^k>0
 }
-f/try(ai:I,ms:I)>I/io{
+f/try(a:L[I],port:I,ms:I)>I/io{
+  fam:=2
+  ?len(a)==16{fam=10}
   /// 2048 | 524288: does not wait, closed in programs we start
-  fd:=ci("socket",[ffi_get(ai,4,4),526337,ffi_get(ai,12,4)])
+  fd:=ci("socket",[fam,526337,6])
   ?fd<0{^0-1}
-  r:=ci("connect",[fd,g(ai,24),ffi_get(ai,16,4)])
+  to:=ip.place(a,port)
+  r:=ci("connect",[fd,get(to,0),get(to,1)])
   bad:=0
   ?r!=0{
     bad=errno()
@@ -42,6 +47,7 @@ f/try(ai:I,ms:I)>I/io{
       }:{bad=110}
     }
   }
+  r=ffi_free(get(to,0))
   ?bad!=0{
     r=ci("close",[fd])
     r=ffi_put(c("__errno_location",[]),0,4,bad)
@@ -58,31 +64,17 @@ f/try(ai:I,ms:I)>I/io{
 }
 /// every address the name has, one after another
 .f/dial(host:S,port:I,ms:I)>I/io{
-  hint:=ffi_mem(48)
-  r:=c("memset",[hint,0,48])
-  r=ffi_put(hint,8,4,1)
-  to:=ffi_mem(8)
-  r=p(to,0,0)
-  k:=ci("getaddrinfo",[host,str_int(port),hint,to])
-  r=ffi_free(hint)
-  first:=g(to,0)
-  r=ffi_free(to)
-  ?k!=0{
+  all:=dns.find(host,ms)
+  ?len(all)==0{
     /// 113: no route to that host
-    r=ffi_put(c("__errno_location",[]),0,4,113)
+    r:=ffi_put(c("__errno_location",[]),0,4,113)
     ^0-1
   }
-  a:=first
-  fd:=0-1
-  @a!=0{
-    fd=try(a,ms)
-    a=g(a,40)
-    ?fd>=0{a=0}
+  %a~all{
+    fd:=try(a,port,ms)
+    ?fd>=0{^fd}
   }
-  bad:=errno()
-  r=c("freeaddrinfo",[first])
-  r=ffi_put(c("__errno_location",[]),0,4,bad)
-  ^fd
+  ^0-1
 }
 /// a server for this computer only. port 0: any free one, see port_of
 .f/listen(port:I)>I/io{

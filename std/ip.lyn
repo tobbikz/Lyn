@@ -1,0 +1,79 @@
+m/ip
+
+/// Addresses in numbers.
+///   ip.parse("10.0.0.7")    [10,0,0,7]      ip.parse("fe80::1")   16 numbers      ip.parse("a name")   []
+///   ip.place(a,port)        [memory, bytes]: a sockaddr for connect; ffi_free it
+
+/// a number from 0 to `most`, -1 when it is not one
+f/part(s:S,most:I)>I{
+  n:=str_len(s)
+  ?n<1 or n>3{^0-1}
+  v:=0
+  %i~range(0,n){
+    d:=str_find("0123456789",str_slice(s,i,i+1))
+    ?d<0{^0-1}
+    v=v*10+d
+  }
+  ?n>1 and str_slice(s,0,1)=="0"{^0-1}
+  ?v>most{^0-1}
+  ^v
+}
+f/four(s:S)>L[I]{
+  a:=str_split(s,".")
+  ?len(a)!=4{^[]}
+  out:=[]
+  %w~a{
+    v:=part(w,255)
+    ?v<0{^[]}
+    out=push(out,v)
+  }
+  ^out
+}
+/// groups of four digits, one after another; an IPv4 may be the last
+f/groups(s:S)>L[I]{
+  ?s==""{^[]}
+  a:=str_split(s,":")
+  out:=[]
+  %i~range(0,len(a)){
+    w:=get(a,i)
+    ?str_contains(w,"."){
+      v:=four(w)
+      ?len(v)==0 or i!=len(a)-1{^[0-1]}
+      %b~v{out=push(out,b)}
+    }:{
+      ?str_len(w)<1 or str_len(w)>4{^[0-1]}
+      v:=str_hex(w,0,str_len(w))
+      ?v<0{^[0-1]}
+      out=push(push(out,v/256),v-v/256*256)
+    }
+  }
+  ^out
+}
+.f/parse(s:S)>L[I]{
+  ?str_contains(s,":")==false{^four(s)}
+  k:=str_find(s,"::")
+  ?k<0{
+    a:=groups(s)
+    ?len(a)==16{^a}
+    ^[]
+  }
+  a:=groups(str_slice(s,0,k))
+  b:=groups(str_slice(s,k+2,str_len(s)))
+  ?str_contains(str_slice(s,k+1,str_len(s)),"::"){^[]}
+  ?len(a)==1 or len(b)==1{^[]}
+  ?len(a)+len(b)>14{^[]}
+  @len(a)+len(b)<16{a=push(a,0)}
+  %x~b{a=push(a,x)}
+  ^a
+}
+.f/place(a:L[I],port:I)>L[I]/io{
+  b:=ffi_mem(28)
+  r:=ffi_put(b,2,1,port/256)
+  r=ffi_put(b,3,1,port-port/256*256)
+  at:=4
+  ?len(a)==16{at=8}
+  %i~range(0,len(a)){r=ffi_put(b,at+i,1,get(a,i))}
+  ?at==8{r=ffi_put(b,0,2,10) ^[b,28]}
+  r=ffi_put(b,0,2,2)
+  ^[b,16]
+}

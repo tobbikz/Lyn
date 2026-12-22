@@ -1,0 +1,11 @@
+m/lists
+f/main()>U/io{
+  xs:=range(0,1000000)
+  t:=0
+  k:=0
+  @k<50{
+    %x~xs{t=t+x}
+    k=k+1
+  }
+  print(t)
+}

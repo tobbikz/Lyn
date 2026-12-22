@@ -1,0 +1,20 @@
+m/manyargs
+f/sum9(a:I,b:I,c:I,d:I,e1:I,g:I,h:I,i:I,j:I)>I{
+  t:=a+b*10
+  ^t+c*100+d*1000+e1*10000+g*100000+h*1000000+i*10000000+j*100000000
+}
+f/row(id:I,name:S,a:I,b:I,c:I,d:I,note:S,z:I)>S{
+  ^str_concat(str_concat(name,note),str_int(id+a+b+c+d+z))
+}
+f/down(n:I,a:I,b:I,c:I,d:I,g:I,acc:I)>I{
+  ?n==0{^acc}
+  ^down(n-1,a,b,c,d,g,acc+a+g)
+}
+f/main()>U/io{
+  print(sum9(1,2,3,4,5,6,7,8,9))
+  print(row(1,"zed",sum9(1,0,0,0,0,0,0,0,0),2,3,4,"/x",sum9(0,1,0,0,0,0,0,0,0)))
+  print(down(200,1,2,3,4,5,0))
+}
+// expect: 987654321
+// expect: zed/x21
+// expect: 1200

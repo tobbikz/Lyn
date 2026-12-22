@@ -1,0 +1,13 @@
+// calls deeper than the lines that are kept (4095), fast and not, and back
+m/deep_calls
+f/down(n:I)>I{?n==0{^0} ^down(n-1)+1}
+f/words(n:I,s:S)>I{?n==0{^str_len(s)} ^words(n-1,s)+down(3)}
+f/main()>U/io{
+  recursion_limit(9000)
+  print(down(8000))
+  print(words(6000,"ab"))
+  print(down(10))
+}
+// expect: 8000
+// expect: 18002
+// expect: 10

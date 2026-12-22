@@ -1,0 +1,42 @@
+m/types
+f/sq(x:F)>F{^x*x}
+f/pos(n:I)>B{^n>0}
+f/name(n:I)>S{?n==1{^"one"} ^"many"}
+f/main()>U/io{
+  print(1.5)
+  print(1.5+2.0)
+  y:=2.5
+  print(y)
+  print(sq(1.5))
+  z:=sq(y)
+  print(z)
+  print(true)
+  print(1==2)
+  b:=pos(3)
+  print(b)
+  print(name(1))
+  s:=name(2)
+  print(s)
+  ?1.5+1.5==3.0{print("feq")}:{print("fne")}
+  ?y==2.5{print("yeq")}:{print("yne")}
+  print(94000000000000)
+  print(0-5000)
+  print(7/2)
+  print(0-7/2)
+}
+// expect: 1.5
+// expect: 3.5
+// expect: 2.5
+// expect: 2.25
+// expect: 6.25
+// expect: true
+// expect: false
+// expect: true
+// expect: one
+// expect: many
+// expect: feq
+// expect: yeq
+// expect: 94000000000000
+// expect: -5000
+// expect: 3
+// expect: -3

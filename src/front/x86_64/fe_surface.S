@@ -603,6 +603,7 @@ surf_postfix:
 	.size	surf_postfix, .-surf_postfix
 
 	.type	surf_env_find, @function
+	.globl	surf_env_find
 surf_env_find:
 	movl	env_n(%rip), %ecx
 	testl	%ecx, %ecx
@@ -636,6 +637,7 @@ surf_env_find:
 	.size	surf_env_find, .-surf_env_find
 
 	.type	surf_enum_of, @function
+	.globl	surf_enum_of
 surf_enum_of:
 	pushq	%rbx
 	movq	%rdi, %rbx
@@ -784,6 +786,10 @@ surf_num:
 	je	.Ln_f
 	cmpl	$1, %eax
 	je	.Ln_i
+	cmpl	$11, %eax			/* one that carries its derivative */
+	je	.Ln_f
+	cmpl	$13, %eax
+	je	.Ln_f
 	xorl	%eax, %eax
 	ret
 .Ln_f:
@@ -807,6 +813,16 @@ surf_bin:
 	movq	%rsi, %r12
 	movq	%rdx, %r13
 	movl	%ecx, %r8d
+	movl	(%r12), %eax
+	movl	(%r13), %edx
+	cmpl	$13, %eax
+	je	.Lb_tape
+	cmpl	$13, %edx
+	je	.Lb_tape
+	cmpl	$11, %eax
+	je	.Lb_dual
+	cmpl	$11, %edx
+	je	.Lb_dual
 	cmpl	$5, (%r12)
 	je	.Lb_go
 	cmpl	$5, (%r13)
@@ -847,6 +863,99 @@ surf_bin:
 	movl	$0, 32(%rbx)
 	movl	$1, %eax
 	jmp	.Lb_ret
+/* a value and its derivative beside it (grad, jvp): xmm1 xmm3 the left one, xmm0 xmm2 the right one */
+.Lb_dual:
+	movq	%r12, %rdi
+	call	surf_num
+	testl	%eax, %eax
+	je	.Lb_no
+	movsd	%xmm0, %xmm1
+	pxor	%xmm3, %xmm3
+	cmpl	$11, (%r12)
+	jne	1f
+	movsd	16(%r12), %xmm3
+1:	movq	%r13, %rdi
+	call	surf_num
+	testl	%eax, %eax
+	je	.Lb_no
+	pxor	%xmm2, %xmm2
+	cmpl	$11, (%r13)
+	jne	1f
+	movsd	16(%r13), %xmm2
+1:	cmpl	$'+', %r8d
+	jne	1f
+	addsd	%xmm0, %xmm1
+	addsd	%xmm2, %xmm3
+	jmp	4f
+1:	cmpl	$'-', %r8d
+	jne	1f
+	subsd	%xmm0, %xmm1
+	subsd	%xmm2, %xmm3
+	jmp	4f
+1:	mulsd	%xmm0, %xmm3
+	mulsd	%xmm1, %xmm2
+	cmpl	$'*', %r8d
+	jne	1f
+	mulsd	%xmm0, %xmm1
+	addsd	%xmm2, %xmm3
+	jmp	4f
+1:	divsd	%xmm0, %xmm1
+	subsd	%xmm2, %xmm3
+	mulsd	%xmm0, %xmm0
+	divsd	%xmm0, %xmm3
+4:	movl	$11, (%rbx)
+	movsd	%xmm3, 16(%rbx)
+	jmp	.Lb_ad
+/* a value that remembers where it comes from (grad_rev, vjp): 16 its place on the tape */
+.Lb_tape:
+	subq	$32, %rsp
+	movl	%r8d, 16(%rsp)
+	movq	%r12, %rdi
+	call	surf_tapeof
+	testl	%eax, %eax
+	js	.Lb_tno
+	movl	%eax, (%rsp)
+	movsd	%xmm0, 8(%rsp)
+	movq	%r13, %rdi
+	call	surf_tapeof
+	testl	%eax, %eax
+	js	.Lb_tno
+	movl	%eax, %edx
+	movl	(%rsp), %esi
+	movsd	8(%rsp), %xmm1
+	movl	16(%rsp), %r8d
+	addq	$32, %rsp
+	movl	$2, %edi
+	cmpl	$'+', %r8d
+	jne	1f
+	addsd	%xmm0, %xmm1
+	jmp	4f
+1:	incl	%edi
+	cmpl	$'-', %r8d
+	jne	1f
+	subsd	%xmm0, %xmm1
+	jmp	4f
+1:	incl	%edi
+	cmpl	$'*', %r8d
+	jne	1f
+	mulsd	%xmm0, %xmm1
+	jmp	4f
+1:	incl	%edi
+	divsd	%xmm0, %xmm1
+4:	movsd	%xmm1, 8(%rbx)
+	movsd	%xmm1, %xmm0
+	call	surf_rev_push
+	movsd	8(%rbx), %xmm1
+	movl	$13, (%rbx)
+	movslq	%eax, %rax
+	movq	%rax, 16(%rbx)
+.Lb_ad:	movsd	%xmm1, 8(%rbx)
+	movq	$0, 24(%rbx)
+	movl	$0, 32(%rbx)
+	movl	$1, %eax
+	jmp	.Lb_ret
+.Lb_tno:
+	addq	$32, %rsp
 .Lb_no:
 	xorl	%eax, %eax
 .Lb_ret:
@@ -862,10 +971,13 @@ surf_bin:
 surf_cmp:
 	pushq	%rbx
 	movq	%rdi, %rbx
-	cmpl	$5, (%rsi)
-	je	.Lc_go
-	cmpl	$5, (%rdx)
-	jne	.Lc_no
+	movl	$1<<5|1<<11|1<<13, %eax
+	movl	(%rsi), %r8d
+	btl	%r8d, %eax
+	jc	.Lc_go
+	movl	(%rdx), %r8d
+	btl	%r8d, %eax
+	jnc	.Lc_no
 .Lc_go:
 	movl	%ecx, %r8d
 	movq	%rdx, %r9
@@ -983,379 +1095,40 @@ surf_cmp:
 	ret
 	.size	surf_cmp, .-surf_cmp
 
-	.globl	surf_call_clos
-	.type	surf_call_clos, @function
-surf_call_clos:
-	/* rdi=out, rsi=closure val, rdx=arg expr**, ecx=nargs */
+/* rdi where, rsi a value, rdx a name that is not one of its fields: the method with that name */
+	.globl	surf_method
+	.type	surf_method, @function
+surf_method:
 	pushq	%rbx
 	pushq	%r12
 	pushq	%r13
-	pushq	%r14
-	pushq	%r15
-	pushq	%rbp
-	subq	$72, %rsp
-	movq	%rdi, 64(%rsp)
-	movq	%rsi, %r15
-	movq	%rdx, %r12
-	movl	%ecx, %r13d
-	movl	env_n(%rip), %ebp
-	movq	24(%r15), %rbx
-	movl	32(%r15), %r14d
-	xorl	%eax, %eax
-.Lcc_cap:
-	cmpl	%r14d, %eax
-	jge	.Lcc_args
-	movslq	%eax, %rdx
-	imulq	$48, %rdx, %rdx
-	leaq	(%rbx,%rdx), %rsi
-	subq	$48, %rsp
-	movq	(%rsi), %rdi
-	movdqu	8(%rsi), %xmm0
-	movups	%xmm0, (%rsp)
-	movdqu	24(%rsi), %xmm0
-	movups	%xmm0, 16(%rsp)
-	movq	40(%rsi), %rdx
-	movq	%rdx, 32(%rsp)
-	movl	%eax, 56(%rsp)
-	call	al_env_push
-	movl	56(%rsp), %eax
-	addq	$48, %rsp
-	addl	$1, %eax
-	jmp	.Lcc_cap
-.Lcc_args:
-	movq	16(%r15), %rbx
-	xorl	%r14d, %r14d
-.Lcc_a:
-	cmpl	%r13d, %r14d
-	jge	.Lcc_body
-	cmpl	8(%rbx), %r14d
-	jge	.Lcc_body
-	movq	(%r12,%r14,8), %rsi
-	leaq	16(%rsp), %rdi
-	call	eval_expr_al
-	movq	16(%rbx), %rax
-	movslq	%r14d, %rdx
-	movq	(%rax,%rdx,8), %rdi
-	subq	$48, %rsp
-	movdqu	64(%rsp), %xmm0
-	movups	%xmm0, (%rsp)
-	movdqu	80(%rsp), %xmm0
-	movups	%xmm0, 16(%rsp)
-	movq	96(%rsp), %rax
-	movq	%rax, 32(%rsp)
-	call	al_env_push
-	addq	$48, %rsp
-	addl	$1, %r14d
-	jmp	.Lcc_a
-.Lcc_body:
-	cmpq	$0, 48(%rbx)
-	je	.Lcc_stmts
-	movq	48(%rbx), %rsi
-	movq	64(%rsp), %rdi
-	call	eval_expr_al
-	jmp	.Lcc_done
-.Lcc_stmts:
-	movb	$0, 8(%rsp)
-	leaq	16(%rsp), %rdi
-	movq	32(%rbx), %rsi
-	movl	40(%rbx), %edx
-	leaq	8(%rsp), %rcx
-	call	eval_stmts
-	movq	64(%rsp), %rdi
-	movdqu	16(%rsp), %xmm0
-	movups	%xmm0, (%rdi)
-	movdqu	32(%rsp), %xmm0
-	movups	%xmm0, 16(%rdi)
-	movq	48(%rsp), %rax
-	movq	%rax, 32(%rdi)
-.Lcc_done:
-	movl	%ebp, env_n(%rip)
-	addq	$72, %rsp
-	popq	%rbp
-	popq	%r15
-	popq	%r14
-	popq	%r13
-	popq	%r12
-	popq	%rbx
-	ret
-	.size	surf_call_clos, .-surf_call_clos
-
-/* rdi=out rsi=name rdx=args ecx=nargs. eax=1 if local closure called. */
-	.globl	surf_try_closure
-	.type	surf_try_closure, @function
-surf_try_closure:
-	/* parity wrapper: body does an even number of 8-byte pushes/subs, so SysV alignment only holds if it is entered with %rsp 16-aligned */
-	call	surf_try_closure_body
-	ret
-surf_try_closure_body:
-	pushq	%rbx
-	pushq	%rdi
-	pushq	%rdx
-	pushq	%rcx
-	movq	%rsi, %rdi
-	call	surf_env_find
-	popq	%rcx
-	popq	%rdx
-	popq	%rdi
-	testq	%rax, %rax
-	je	.Ltc0
-	cmpl	$7, 8(%rax)
-	je	.Ltc_cl
-	cmpl	$10, 8(%rax)
-	jne	.Ltc0
-	movq	24(%rax), %rsi
-	call	eval_call
-	movl	$1, %eax
-	popq	%rbx
-	ret
-.Ltc_cl:
-	leaq	8(%rax), %rsi
-	call	surf_call_clos
-	movl	$1, %eax
-	popq	%rbx
-	ret
-.Ltc0:
-	xorl	%eax, %eax
-	popq	%rbx
-	ret
-	.size	surf_try_closure, .-surf_try_closure
-
-/* rdi=out, rsi=expr. kinds 9..13 */
-	.globl	surf_eval_extra
-	.type	surf_eval_extra, @function
-surf_eval_extra:
-	pushq	%rbx
-	pushq	%r12
-	pushq	%r13
-	pushq	%r14
-	subq	$56, %rsp
 	movq	%rdi, %rbx
 	movq	%rsi, %r12
-	movl	(%r12), %eax
-	cmpl	$9, %eax
-	je	.Lee_f
-	cmpl	$10, %eax
-	je	.Lee_r
-	cmpl	$11, %eax
-	je	.Lee_fld
-	cmpl	$12, %eax
-	je	.Lee_cl
-	cmpl	$13, %eax
-	je	.Lee_ap
-	cmpl	$15, %eax
-	je	.Lee_try
-	movl	$0, (%rbx)
-	jmp	.Lee_ret
-.Lee_f:
-	movl	$5, (%rbx)
-	movq	8(%r12), %rax
-	movq	%rax, 8(%rbx)
-	movq	$0, 16(%rbx)
-	movq	$0, 24(%rbx)
-	movl	$0, 32(%rbx)
-	jmp	.Lee_ret
-.Lee_r:
-	movl	40(%r12), %r13d
-	movslq	%r13d, %rdi
-	imulq	$48, %rdi, %rdi
-	call	al_aalloc
-	movq	%rax, %r14
-	xorl	%eax, %eax
-.Lee_rf:
-	cmpl	%r13d, %eax
-	jge	.Lee_rd
-	movl	%eax, 48(%rsp)
-	movq	24(%r12), %rdx
-	movslq	%eax, %rcx
-	movq	(%rdx,%rcx,8), %rdx
-	imulq	$48, %rcx, %rcx
-	movq	%rdx, (%r14,%rcx)
-	movq	32(%r12), %rdx
-	movslq	48(%rsp), %rcx
-	movq	(%rdx,%rcx,8), %rsi
-	leaq	(%rsp), %rdi
-	call	eval_expr_al
-	movl	48(%rsp), %eax
-	movslq	%eax, %rcx
-	imulq	$48, %rcx, %rcx
-	movdqu	(%rsp), %xmm0
-	movups	%xmm0, 8(%r14,%rcx)
-	movdqu	16(%rsp), %xmm0
-	movups	%xmm0, 24(%r14,%rcx)
-	movq	32(%rsp), %rdx
-	movq	%rdx, 40(%r14,%rcx)
-	addl	$1, %eax
-	jmp	.Lee_rf
-.Lee_rd:
-	movl	$6, (%rbx)
-	movq	$0, 8(%rbx)
-	movq	16(%r12), %rax
-	movq	%rax, 16(%rbx)
-	movq	%r14, 24(%rbx)
-	movl	%r13d, 32(%rbx)
-	jmp	.Lee_ret
-.Lee_fld:
-	movq	48(%r12), %rsi
-	leaq	(%rsp), %rdi
-	call	eval_expr_al
-	cmpl	$6, (%rsp)
-	je	.Lee_fldok
-	cmpl	$8, (%rsp)
-	je	.Lee_meth
-	jmp	.Lee_badf
-.Lee_fldok:
-	movl	32(%rsp), %ecx
-	movq	24(%rsp), %rdx
-	xorl	%eax, %eax
-.Lee_ff:
-	cmpl	%ecx, %eax
-	jge	.Lee_meth
-	movslq	%eax, %r8
-	imulq	$48, %r8, %r8
-	movq	(%rdx,%r8), %rdi
-	movq	16(%r12), %rsi
-	movl	%eax, 48(%rsp)
-	movl	%ecx, 52(%rsp)
-	movq	%rdx, 40(%rsp)
-	call	qcmp
-	movl	%eax, %r9d
-	movl	48(%rsp), %eax
-	movl	52(%rsp), %ecx
-	movq	40(%rsp), %rdx
-	testl	%r9d, %r9d
-	je	.Lee_fg
-	addl	$1, 48(%rsp)
-	movl	48(%rsp), %eax
-	jmp	.Lee_ff
-.Lee_fg:
-	movslq	48(%rsp), %rax
-	imulq	$48, %rax, %rax
-	movdqu	8(%rdx,%rax), %xmm0
-	movups	%xmm0, (%rbx)
-	movdqu	24(%rdx,%rax), %xmm0
-	movups	%xmm0, 16(%rbx)
-	movq	40(%rdx,%rax), %rcx
-	movq	%rcx, 32(%rbx)
-	jmp	.Lee_ret
-.Lee_badf:
-	movq	16(%r12), %rsi
+	movq	%rdx, %r13
+	cmpl	$6, (%rsi)
+	je	1f
+	cmpl	$8, (%rsi)
+	je	1f
+	movq	%rdx, %rsi
 	leaq	.Lsurf_field(%rip), %rdi
 	xorl	%eax, %eax
 	call	al_die
-.Lee_cl:
-	movl	env_n(%rip), %r13d
-	movslq	%r13d, %rdi
-	imulq	$48, %rdi, %rdi
-	testq	%rdi, %rdi
-	jne	.Lee_cs
-	movl	$8, %edi
-.Lee_cs:
+1:	movl	$40, %edi
 	call	al_aalloc
-	movq	%rax, %r14
-	testl	%r13d, %r13d
-	jle	.Lee_cd
-	movq	env(%rip), %rsi
-	movq	%r14, %rdi
-	movslq	%r13d, %rdx
-	imulq	$48, %rdx, %rdx
-	call	memcpy@PLT
-.Lee_cd:
-	movl	$7, (%rbx)
-	movq	$0, 8(%rbx)
-	movq	%r12, 16(%rbx)
-	movq	%r14, 24(%rbx)
-	movl	%r13d, 32(%rbx)
-	jmp	.Lee_ret
-.Lee_ap:
-	movq	48(%r12), %rsi
-	cmpl	$2, (%rsi)
-	jne	.Lee_ap_ev
-	movq	%rbx, %rdi
-	movq	16(%rsi), %rsi
-	movq	32(%r12), %rdx
-	movl	40(%r12), %ecx
-	call	eval_call
-	jmp	.Lee_ret
-.Lee_ap_ev:
-	movq	48(%r12), %rsi
-	leaq	(%rsp), %rdi
-	call	eval_expr_al
-	cmpl	$7, (%rsp)
-	je	.Lee_ac
-	cmpl	$9, (%rsp)
-	je	.Lee_am
-	cmpl	$10, (%rsp)
-	je	.Lee_af
-	cmpl	$2, (%rsp)
-	jne	.Lee_bada
-	movq	%rbx, %rdi
-	movq	16(%rsp), %rsi
-	movq	32(%r12), %rdx
-	movl	40(%r12), %ecx
-	call	eval_call
-	jmp	.Lee_ret
-.Lee_ac:
-	movq	%rbx, %rdi
-	leaq	(%rsp), %rsi
-	movq	32(%r12), %rdx
-	movl	40(%r12), %ecx
-	call	surf_call_clos
-	jmp	.Lee_ret
-.Lee_am:
-	movq	%rbx, %rdi
-	leaq	(%rsp), %rsi
-	movq	32(%r12), %rdx
-	movl	40(%r12), %ecx
-	call	surf_call_meth
-	jmp	.Lee_ret
-.Lee_af:
-	movq	%rbx, %rdi
-	movq	16(%rsp), %rsi
-	movq	32(%r12), %rdx
-	movl	40(%r12), %ecx
-	call	eval_call
-	jmp	.Lee_ret
-.Lee_try:
-	movq	48(%r12), %rsi
-	movq	%rbx, %rdi
-	call	surf_eval_try
-	jmp	.Lee_ret
-.Lee_meth:
-	movl	$40, %edi
-	call	al_aalloc
-	movq	%rax, %r14
-	movdqu	(%rsp), %xmm0
-	movups	%xmm0, (%r14)
-	movdqu	16(%rsp), %xmm0
-	movups	%xmm0, 16(%r14)
-	movq	32(%rsp), %rax
-	movq	%rax, 32(%r14)
+	movq	%rax, %rdi
+	movq	%r12, %rsi
+	call	surf_vcopy
 	movl	$9, (%rbx)
 	movq	$0, 8(%rbx)
-	cmpl	$6, (%r14)
-	jne	.Lee_mtag
-	movq	16(%r14), %rax
-	jmp	.Lee_mset
-.Lee_mtag:
-	movq	16(%r14), %rax
-.Lee_mset:
-	movq	%rax, 16(%rbx)
 	movq	16(%r12), %rax
-	movq	%rax, 24(%rbx)
-	movq	%r14, 32(%rbx)
-	jmp	.Lee_ret
-.Lee_bada:
-	leaq	.Lsurf_call(%rip), %rdi
-	xorl	%eax, %eax
-	call	al_die
-.Lee_ret:
-	addq	$56, %rsp
-	popq	%r14
+	movq	%rax, 16(%rbx)
+	movq	%r13, 24(%rbx)
+	movq	%rdi, 32(%rbx)
 	popq	%r13
 	popq	%r12
 	popq	%rbx
 	ret
-	.size	surf_eval_extra, .-surf_eval_extra
+	.size	surf_method, .-surf_method
 
 /* rdi=val. eax=1 if printed. */
 /* fputs(str, stdout): surf_print used to call fputs with no stream (garbage %rsi -> segfault).
@@ -1365,7 +1138,7 @@ surf_puts:
 	pushq	%rbp
 	movq	%rsp, %rbp
 	andq	$-16, %rsp
-	movq	stdout@GOTPCREL(%rip), %rax
+	leaq	stdout(%rip), %rax
 	movq	(%rax), %rsi
 	call	al_fputs
 	leave
@@ -1375,155 +1148,141 @@ surf_puts:
 	.globl	surf_print
 	.type	surf_print, @function
 surf_print:
-	pushq	%rbx
-	movq	%rdi, %rbx
-	cmpl	$5, (%rbx)
-	je	.Lpr_f
-	cmpl	$6, (%rbx)
-	je	.Lpr_r
-	cmpl	$8, (%rbx)
-	je	.Lpr_c
+	cmpl	$0, (%rdi)
+	jne	1f
 	xorl	%eax, %eax
-	popq	%rbx
 	ret
-.Lpr_f:
-	movsd	8(%rbx), %xmm0
-	subq	$48, %rsp
+1:	subq	$8, %rsp
+	call	surf_out
+	movl	$10, %edi
+	call	al_putchar
+	movl	$1, %eax
+	addq	$8, %rsp
+	ret
+/* any value, without an end of line: rdi it */
+surf_out:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	subq	$56, %rsp
+	movq	%rdi, %rbx
+	movl	(%rbx), %eax
+	movq	16(%rbx), %rdi
+	cmpl	$2, %eax
+	je	.Lpr_text
+	cmpl	$10, %eax
+	je	.Lpr_text
+	cmpl	$1, %eax
+	jne	1f
+	movq	8(%rbx), %rsi
+	leaq	.Lsurf_lld(%rip), %rdi
+	xorl	%eax, %eax
+	call	al_printf
+	jmp	.Lpr_out
+1:	cmpl	$3, %eax
+	jne	1f
+	leaq	.Lsurf_true(%rip), %rdi
+	leaq	.Lsurf_false(%rip), %rax
+	cmpq	$0, 8(%rbx)
+	cmove	%rax, %rdi
+.Lpr_text:
+	call	surf_puts
+	jmp	.Lpr_out
+1:	cmpl	$5, %eax
+	je	2f
+	cmpl	$11, %eax
+	je	2f
+	cmpl	$13, %eax
+	jne	3f
+2:	movsd	8(%rbx), %xmm0
 	movq	%rsp, %rdi
 	call	flt_put
 	movq	%rsp, %rdi
-	call	puts@PLT
-	addq	$48, %rsp
-	movl	$1, %eax
-	popq	%rbx
-	ret
-.Lpr_r:
-	movq	16(%rbx), %rdi
+	jmp	.Lpr_text
+3:	movl	$'[' | ']'<<8, %r14d		/* its letters, and 1 when its things have names */
+	movl	$40, %r13d
+	cmpl	$4, %eax
+	je	5f
+	movl	$'(' | ')'<<8, %r14d
+	cmpl	$8, %eax
+	je	4f
+	movl	$'{' | '}'<<8 | 1<<16, %r14d
+	movl	$48, %r13d
+	movq	$0, 48(%rsp)
+	cmpl	$6, %eax
+	je	4f
+	movl	$40, %r13d
+	movq	%rdi, 48(%rsp)			/* a map: its names are beside */
+	cmpl	$12, %eax
+	je	5f
+	leaq	.Lsurf_fnv(%rip), %rdi
+	cmpl	$7, %eax
+	je	.Lpr_text
+	cmpl	$9, %eax
+	jne	.Lpr_out
+	jmp	.Lpr_text
+4:	testq	%rdi, %rdi			/* what it is */
+	je	5f
 	call	surf_puts
-	movl	$123, %edi
-	call	al_putchar
-	movl	32(%rbx), %ecx
-	movq	24(%rbx), %r8
-	xorl	%edx, %edx
-.Lpr_l:
-	cmpl	%ecx, %edx
-	jge	.Lpr_e
-	testl	%edx, %edx
-	je	.Lpr_n
-	pushq	%rdx
-	pushq	%rcx
-	pushq	%r8
-	movl	$44, %edi
-	call	al_putchar
-	popq	%r8
-	popq	%rcx
-	popq	%rdx
-.Lpr_n:
-	movslq	%edx, %rax
-	imulq	$48, %rax, %rax
-	movq	(%r8,%rax), %rdi
-	pushq	%rdx
-	pushq	%rcx
-	pushq	%r8
-	call	surf_puts
-	movl	$58, %edi
-	call	al_putchar
-	popq	%r8
-	popq	%rcx
-	popq	%rdx
-	movslq	%edx, %rax
-	imulq	$48, %rax, %rax
-	leaq	8(%r8,%rax), %rdi
-	cmpl	$1, (%rdi)
-	jne	.Lpr_s
-	movq	8(%rdi), %rsi
-	pushq	%rdx
-	pushq	%rcx
-	pushq	%r8
-	leaq	.Lsurf_lld(%rip), %rdi
-	xorl	%eax, %eax
-	call	al_printf
-	popq	%r8
-	popq	%rcx
-	popq	%rdx
-	jmp	.Lpr_nx
-.Lpr_s:
-	cmpl	$2, 8(%r8,%rax)
-	jne	.Lpr_ff
-	movq	24(%r8,%rax), %rdi
-	pushq	%rdx
-	pushq	%rcx
-	pushq	%r8
-	call	surf_puts
-	popq	%r8
-	popq	%rcx
-	popq	%rdx
-	jmp	.Lpr_nx
-.Lpr_ff:
-	cmpl	$5, 8(%r8,%rax)
-	jne	.Lpr_nx
-	movsd	16(%r8,%rax), %xmm0
-	pushq	%rdx
-	pushq	%rcx
-	pushq	%r8
-	call	flt_out
-	popq	%r8
-	popq	%rcx
-	popq	%rdx
-.Lpr_nx:
-	addl	$1, %edx
-	jmp	.Lpr_l
-.Lpr_e:
-	movl	$125, %edi
-	call	al_putchar
-	movl	$10, %edi
-	call	al_putchar
-	movl	$1, %eax
-	popq	%rbx
-	ret
-.Lpr_c:
-	movq	16(%rbx), %rdi
-	call	surf_puts
+	cmpl	$8, (%rbx)
+	jne	5f
 	cmpl	$0, 32(%rbx)
-	je	.Lpr_c0
-	movl	$40, %edi
+	je	.Lpr_out
+5:	movzbl	%r14b, %edi
 	call	al_putchar
-	movq	24(%rbx), %rdi
-	cmpl	$1, (%rdi)
-	jne	.Lpr_cs
-	movq	8(%rdi), %rsi
-	leaq	.Lsurf_lld(%rip), %rdi
-	xorl	%eax, %eax
-	call	al_printf
-	jmp	.Lpr_cp
-.Lpr_cs:
-	cmpl	$2, (%rdi)
-	jne	.Lpr_cp
-	movq	16(%rdi), %rdi
+	movq	24(%rbx), %r12
+	movl	32(%rbx), %ebx
+	jmp	8f
+6:	testl	$1<<16, %r14d
+	je	7f
+	movq	(%r12), %rdi
+	movq	48(%rsp), %rax
+	testq	%rax, %rax
+	je	61f
+	movq	(%rax), %rdi
+	addq	$8, 48(%rsp)
+61:	call	surf_puts
+	movl	$':', %edi
+	call	al_putchar
+	leaq	-40(%r12,%r13), %rdi
+	call	surf_out
+	addq	%r13, %r12
+	testl	%ebx, %ebx
+	je	9f
+	movl	$',', %edi
+	call	al_putchar
+	jmp	8f
+7:	movq	%r12, %rdi
+	call	surf_out
+	addq	%r13, %r12
+	testl	%ebx, %ebx
+	je	9f
+	leaq	.Lsurf_comma(%rip), %rdi
 	call	surf_puts
-.Lpr_cp:
-	movl	$41, %edi
+8:	decl	%ebx
+	jns	6b
+9:	movl	%r14d, %edi
+	shrl	$8, %edi
+	movzbl	%dil, %edi
 	call	al_putchar
-.Lpr_c0:
-	movl	$10, %edi
-	call	al_putchar
-	movl	$1, %eax
+.Lpr_out:
+	addq	$56, %rsp
+	popq	%r14
+	popq	%r13
+	popq	%r12
 	popq	%rbx
 	ret
+	.section .rodata
+.Lsurf_true: .string "true"
+.Lsurf_false: .string "false"
+.Lsurf_fnv: .string "<function>"
+.Lsurf_comma: .string ", "
+	.text
 	.size	surf_print, .-surf_print
 
 	.data
 	.align 4
-surf_pat_n:
-	.long 0
-	.globl	surf_early
-surf_early:
-	.long 0
-	.globl	surf_early_v
-	.align 8
-surf_early_v:
-	.zero 40
-
 	.text
 /* rdi = ident pattern expr. If next is `{`, parse record pattern and return it. */
 	.globl	surf_pat_record
@@ -1660,132 +1419,6 @@ surf_pat_record:
 	ret
 	.size	surf_pat_record, .-surf_pat_record
 
-/* rdi=pattern kind 14, rsi=scrutinee val. eax=1 match; binds pushed. */
-	.globl	surf_record_match
-	.type	surf_record_match, @function
-surf_record_match:
-	pushq	%rbx
-	pushq	%r12
-	pushq	%r13
-	pushq	%r14
-	pushq	%r15
-	subq	$16, %rsp
-	movl	$0, surf_pat_n(%rip)
-	cmpl	$6, (%rsi)
-	jne	.Lrm0
-	movq	%rdi, %rbx
-	movq	%rsi, %r15
-	movq	16(%rbx), %rdi
-	movq	16(%r15), %rsi
-	testq	%rsi, %rsi
-	je	.Lrm_fields
-	call	qcmp
-	testl	%eax, %eax
-	jne	.Lrm0
-.Lrm_fields:
-	movl	40(%rbx), %r12d
-	xorl	%r13d, %r13d
-.Lrm_f:
-	cmpl	%r12d, %r13d
-	jge	.Lrm_ok
-	movq	24(%rbx), %rax
-	movslq	%r13d, %rdx
-	movq	(%rax,%rdx,8), %r14
-	movl	32(%r15), %ecx
-	movq	24(%r15), %r8
-	xorl	%edx, %edx
-.Lrm_find:
-	cmpl	%ecx, %edx
-	jge	.Lrm0
-	movslq	%edx, %rax
-	imulq	$48, %rax, %rax
-	movq	(%r8,%rax), %rdi
-	movq	%r14, %rsi
-	movl	%edx, 12(%rsp)
-	movl	%ecx, 8(%rsp)
-	movq	%r8, (%rsp)
-	call	qcmp
-	movl	12(%rsp), %edx
-	movl	8(%rsp), %ecx
-	movq	(%rsp), %r8
-	testl	%eax, %eax
-	je	.Lrm_hit
-	addl	$1, %edx
-	jmp	.Lrm_find
-.Lrm_hit:
-	movq	32(%rbx), %rax
-	movslq	%r13d, %rcx
-	movq	(%rax,%rcx,8), %rdi
-	cmpb	$35, (%rdi)
-	jne	.Lrm_wild
-	movslq	%edx, %rax
-	imulq	$48, %rax, %rax
-	cmpl	$1, 8(%r8,%rax)
-	jne	.Lrm0
-	movq	%rdi,  (%rsp)
-	pushq	%rdx
-	pushq	%rcx
-	pushq	%r8
-	leaq	1(%rdi), %rdi
-	call	atoi@PLT
-	popq	%r8
-	popq	%rcx
-	popq	%rdx
-	movslq	%edx, %rsi
-	imulq	$48, %rsi, %rsi
-	movslq	%eax, %rax
-	cmpq	%rax, 16(%r8,%rsi)
-	jne	.Lrm0
-	jmp	.Lrm_next
-.Lrm_wild:
-	cmpb	$95, (%rdi)
-	jne	.Lrm_bind
-	cmpb	$0, 1(%rdi)
-	je	.Lrm_next
-.Lrm_bind:
-	movslq	%edx, %rax
-	imulq	$48, %rax, %rax
-	leaq	8(%r8,%rax), %rsi
-	subq	$48, %rsp
-	movdqu	(%rsi), %xmm0
-	movups	%xmm0, (%rsp)
-	movdqu	16(%rsi), %xmm0
-	movups	%xmm0, 16(%rsp)
-	movq	32(%rsi), %rax
-	movq	%rax, 32(%rsp)
-	call	al_env_push
-	addq	$48, %rsp
-	addl	$1, surf_pat_n(%rip)
-.Lrm_next:
-	addl	$1, %r13d
-	jmp	.Lrm_f
-.Lrm_ok:
-	movl	$1, %eax
-	jmp	.Lrm_ret
-.Lrm0:
-	call	surf_pat_unbind
-	xorl	%eax, %eax
-.Lrm_ret:
-	addq	$16, %rsp
-	popq	%r15
-	popq	%r14
-	popq	%r13
-	popq	%r12
-	popq	%rbx
-	ret
-	.size	surf_record_match, .-surf_record_match
-
-	.globl	surf_pat_unbind
-	.type	surf_pat_unbind, @function
-surf_pat_unbind:
-	movl	surf_pat_n(%rip), %eax
-	testl	%eax, %eax
-	je	.Lpu
-	subl	%eax, env_n(%rip)
-	movl	$0, surf_pat_n(%rip)
-.Lpu:
-	ret
-	.size	surf_pat_unbind, .-surf_pat_unbind
 
 	.globl	surf_ty_args
 	.type	surf_ty_args, @function
@@ -2073,113 +1706,6 @@ surf_pat_ctor_body:
 	call	al_die
 	.size	surf_pat_ctor, .-surf_pat_ctor
 
-	.type	surf_bind, @function
-surf_bind:
-	/* parity wrapper: body does an even number of 8-byte pushes/subs, so SysV alignment only holds if it is entered with %rsp 16-aligned */
-	call	surf_bind_body
-	ret
-surf_bind_body:
-	/* rdi=name rsi=val */
-	subq	$48, %rsp
-	movdqu	(%rsi), %xmm0
-	movups	%xmm0, (%rsp)
-	movdqu	16(%rsi), %xmm0
-	movups	%xmm0, 16(%rsp)
-	movq	32(%rsi), %rax
-	movq	%rax, 32(%rsp)
-	call	al_env_push
-	addl	$1, surf_pat_n(%rip)
-	addq	$48, %rsp
-	ret
-	.size	surf_bind, .-surf_bind
-
-/* rdi=pattern rsi=val. eax=1 match. binds on success; caller unbinds. */
-	.globl	surf_ctor_match
-	.type	surf_ctor_match, @function
-surf_ctor_match:
-	pushq	%rbx
-	pushq	%r12
-	pushq	%r13
-	pushq	%r14
-	pushq	%r15
-	movq	%rdi, %rbx
-	movq	%rsi, %r15
-	movl	surf_pat_n(%rip), %eax
-	movl	%eax, %r14d
-	cmpl	$8, (%r15)
-	jne	.Lcm0
-	movq	16(%rbx), %rdi
-	movq	16(%r15), %rsi
-	call	qcmp
-	testl	%eax, %eax
-	jne	.Lcm0
-	movl	40(%rbx), %r12d
-	cmpl	32(%r15), %r12d
-	jne	.Lcm0
-	xorl	%r13d, %r13d
-.Lcm_i:
-	cmpl	%r12d, %r13d
-	jge	.Lcm_ok
-	movq	24(%rbx), %rax
-	movslq	%r13d, %rdx
-	movq	(%rax,%rdx,8), %rcx
-	movq	24(%r15), %rax
-	imulq	$40, %rdx, %rdx
-	leaq	(%rax,%rdx), %rsi
-	movl	(%rcx), %eax
-	cmpl	$0, %eax
-	je	.Lcm_int
-	cmpl	$15, %eax
-	je	.Lcm_nest
-	cmpl	$2, %eax
-	jne	.Lcm_fail
-	movq	16(%rcx), %rdi
-	cmpb	$95, (%rdi)
-	jne	.Lcm_bind
-	cmpb	$0, 1(%rdi)
-	je	.Lcm_next
-.Lcm_bind:
-	movq	%rsi, %r8
-	movq	16(%rcx), %rdi
-	movq	%r8, %rsi
-	call	surf_bind
-	jmp	.Lcm_next
-.Lcm_int:
-	cmpl	$1, (%rsi)
-	jne	.Lcm_fail
-	movq	8(%rcx), %rax
-	cmpq	8(%rsi), %rax
-	jne	.Lcm_fail
-	jmp	.Lcm_next
-.Lcm_nest:
-	movq	%rcx, %rdi
-	call	surf_ctor_match
-	testl	%eax, %eax
-	je	.Lcm_fail
-.Lcm_next:
-	addl	$1, %r13d
-	jmp	.Lcm_i
-.Lcm_ok:
-	movl	$1, %eax
-	jmp	.Lcm_ret
-.Lcm_fail:
-.Lcm0:
-	movl	surf_pat_n(%rip), %eax
-	subl	%r14d, %eax
-	jle	.Lcm_z
-	subl	%eax, env_n(%rip)
-	movl	%r14d, surf_pat_n(%rip)
-.Lcm_z:
-	xorl	%eax, %eax
-.Lcm_ret:
-	popq	%r15
-	popq	%r14
-	popq	%r13
-	popq	%r12
-	popq	%rbx
-	ret
-	.size	surf_ctor_match, .-surf_ctor_match
-
 	.type	surf_vcopy, @function
 surf_vcopy:
 	movdqu	(%rsi), %xmm0
@@ -2191,14 +1717,15 @@ surf_vcopy:
 	ret
 	.size	surf_vcopy, .-surf_vcopy
 
-	.globl	surf_eval_try
-	.type	surf_eval_try, @function
-surf_eval_try:
+/* e?  rdi where the value inside of Ok or Some goes, rsi e > eax 1 when it is Err or None: that goes to rdi, and the function ends */
+	.globl	surf_try
+	.type	surf_try, @function
+surf_try:
 	pushq	%rbx
 	movq	%rdi, %rbx
 	subq	$48, %rsp
 	leaq	(%rsp), %rdi
-	call	eval_expr_al
+	call	surf_vcopy
 	cmpl	$8, (%rsp)
 	jne	.Ltr_bad
 	movq	16(%rsp), %rdi
@@ -2222,13 +1749,10 @@ surf_eval_try:
 	testl	%eax, %eax
 	jne	.Ltr_bad
 .Ltr_no:
-	leaq	surf_early_v(%rip), %rdi
-	leaq	(%rsp), %rsi
-	call	surf_vcopy
-	movl	$1, surf_early(%rip)
 	movq	%rbx, %rdi
 	leaq	(%rsp), %rsi
 	call	surf_vcopy
+	movl	$1, %eax
 	jmp	.Ltr_ret
 .Ltr_yes:
 	cmpl	$0, 32(%rsp)
@@ -2236,6 +1760,7 @@ surf_eval_try:
 	movq	%rbx, %rdi
 	movq	24(%rsp), %rsi
 	call	surf_vcopy
+	xorl	%eax, %eax
 	jmp	.Ltr_ret
 .Ltr_bad:
 	leaq	.Lsurf_try(%rip), %rdi
@@ -2245,7 +1770,7 @@ surf_eval_try:
 	addq	$48, %rsp
 	popq	%rbx
 	ret
-	.size	surf_eval_try, .-surf_eval_try
+	.size	surf_try, .-surf_try
 
 	.globl	surf_is_ctor
 	.type	surf_is_ctor, @function
@@ -2285,160 +1810,6 @@ surf_is_ctor:
 	ret
 	.size	surf_is_ctor, .-surf_is_ctor
 
-/* rdi=out rsi=name rdx=args ecx=nargs. eax=1 if constructed. */
-	.globl	surf_try_ctor
-	.type	surf_try_ctor, @function
-surf_try_ctor:
-	/* parity wrapper: body does an even number of 8-byte pushes/subs, so SysV alignment only holds if it is entered with %rsp 16-aligned */
-	call	surf_try_ctor_body
-	ret
-surf_try_ctor_body:
-	pushq	%rbx
-	pushq	%r12
-	pushq	%r13
-	pushq	%r14
-	movq	%rdi, %rbx
-	movq	%rsi, %r12
-	movq	%rdx, %r13
-	movl	%ecx, %r14d
-	movq	%r12, %rdi
-	call	surf_is_ctor
-	testl	%eax, %eax
-	je	.Ltcn
-	movslq	%r14d, %rdi
-	imulq	$40, %rdi, %rdi
-	testq	%rdi, %rdi
-	jne	.Ltca
-	movl	$8, %edi
-.Ltca:
-	call	al_aalloc
-	movq	%rax, %r8
-	xorl	%ecx, %ecx
-.Ltcl:
-	cmpl	%r14d, %ecx
-	jge	.Ltcd
-	pushq	%r8
-	pushq	%rcx
-	movslq	%ecx, %rax
-	movq	(%r13,%rax,8), %rsi
-	subq	$48, %rsp
-	leaq	(%rsp), %rdi
-	call	eval_expr_al
-	movq	56(%rsp), %r8
-	movl	48(%rsp), %ecx
-	movslq	%ecx, %rax
-	imulq	$40, %rax, %rax
-	addq	%r8, %rax
-	movq	%rax, %rdi
-	leaq	(%rsp), %rsi
-	call	surf_vcopy
-	addq	$48, %rsp
-	popq	%rcx
-	popq	%r8
-	addl	$1, %ecx
-	jmp	.Ltcl
-.Ltcd:
-	movl	$8, (%rbx)
-	movq	$0, 8(%rbx)
-	movq	%r12, 16(%rbx)
-	movq	%r8, 24(%rbx)
-	movl	%r14d, 32(%rbx)
-	movl	$1, %eax
-	jmp	.Ltcr
-.Ltcn:
-	xorl	%eax, %eax
-.Ltcr:
-	popq	%r14
-	popq	%r13
-	popq	%r12
-	popq	%rbx
-	ret
-	.size	surf_try_ctor, .-surf_try_ctor
-
-/* rdi=out rsi=method val rdx=args ecx=nargs */
-	.globl	surf_call_meth
-	.type	surf_call_meth, @function
-surf_call_meth:
-	pushq	%rbx
-	pushq	%r12
-	pushq	%r13
-	pushq	%r14
-	pushq	%r15
-	subq	$64, %rsp
-	movq	%rdi, %rbx
-	movq	%rsi, %r12
-	movq	%rdx, %r13
-	movl	%ecx, %r14d
-	movq	16(%r12), %rdi
-	call	strlen@PLT
-	movq	%rax, %r15
-	movq	24(%r12), %rdi
-	call	strlen@PLT
-	leaq	2(%r15,%rax), %rdi
-	call	al_aalloc
-	movq	%rax, %r15
-	movq	%rax, %rdi
-	movq	16(%r12), %rsi
-	call	strcpy@PLT
-	movq	%r15, %rdi
-	call	strlen@PLT
-	movb	$46, (%r15,%rax)
-	leaq	1(%r15,%rax), %rdi
-	movq	24(%r12), %rsi
-	call	strcpy@PLT
-	movq	%r15, %rdi
-	call	al_find_fn
-	testq	%rax, %rax
-	je	.Lcmth_bad
-	movq	%rax, (%rsp)
-	leal	1(%r14), %eax
-	movslq	%eax, %rdi
-	imulq	$40, %rdi, %rdi
-	call	al_aalloc
-	movq	%rax, %r15
-	movq	32(%r12), %rsi
-	movq	%r15, %rdi
-	call	surf_vcopy
-	xorl	%ecx, %ecx
-.Lcmth_a:
-	cmpl	%r14d, %ecx
-	jge	.Lcmth_go
-	movl	%ecx, 8(%rsp)
-	movslq	%ecx, %rax
-	movq	(%r13,%rax,8), %rsi
-	leaq	16(%rsp), %rdi
-	call	eval_expr_al
-	movl	8(%rsp), %ecx
-	movslq	%ecx, %rax
-	addq	$1, %rax
-	imulq	$40, %rax, %rax
-	leaq	(%r15,%rax), %rdi
-	leaq	16(%rsp), %rsi
-	call	surf_vcopy
-	movl	8(%rsp), %ecx
-	addl	$1, %ecx
-	jmp	.Lcmth_a
-.Lcmth_go:
-	movq	%rbx, %rdi
-	movq	(%rsp), %rsi
-	movq	%r15, %rdx
-	leal	1(%r14), %ecx
-	call	al_eval_fn
-	jmp	.Lcmth_ret
-.Lcmth_bad:
-	leaq	.Lsurf_call(%rip), %rdi
-	xorl	%eax, %eax
-	call	al_die
-.Lcmth_ret:
-	addq	$64, %rsp
-	popq	%r15
-	popq	%r14
-	popq	%r13
-	popq	%r12
-	popq	%rbx
-	ret
-	.size	surf_call_meth, .-surf_call_meth
-
 	.type	surf_arg, @function
 surf_arg:
 	/* edi=index rsi=dest ; uses caller r13 args */
@@ -2447,129 +1818,8 @@ surf_arg:
 	movq	%rsi, %rax
 	movq	%rdx, %rdi
 	movq	%rax, %rsi
-	jmp	eval_expr
+	jmp	val_of
 	.size	surf_arg, .-surf_arg
-
-/* rdi=out rsi=name rdx=args ecx=nargs. eax=1 if receiver.method called. */
-	.globl	surf_try_method
-	.type	surf_try_method, @function
-surf_try_method:
-	pushq	%rbx
-	pushq	%r12
-	pushq	%r13
-	pushq	%r14
-	pushq	%r15
-	subq	$80, %rsp
-	movq	%rdi, %rbx
-	movq	%rsi, %r12
-	movq	%rdx, %r13
-	movl	%ecx, %r14d
-	movq	%r12, %rdi
-	movl	$46, %esi
-	call	strrchr@PLT
-	testq	%rax, %rax
-	je	.Ltm0
-	movq	%rax, %r15
-	movq	%r12, %rdi
-	call	strlen@PLT
-	movq	%rax, %rdi
-	addq	$1, %rdi
-	call	al_aalloc
-	movq	%rax, %rdi
-	movq	%r12, %rsi
-	call	strcpy@PLT
-	movq	%r15, %rdx
-	subq	%r12, %rdx
-	movb	$0, (%rax,%rdx)
-	movq	%rax, (%rsp)
-	movq	%rax, %rdi
-	call	surf_env_find
-	testq	%rax, %rax
-	je	.Ltm0
-	leaq	8(%rax), %rsi
-	cmpl	$6, (%rsi)
-	je	.Ltm_ty
-	cmpl	$8, (%rsi)
-	jne	.Ltm0
-	movq	%rsi, 8(%rsp)
-	movq	16(%rsi), %rdi
-	call	surf_enum_of
-	movq	8(%rsp), %rsi
-	testq	%rax, %rax
-	jne	.Ltm_en
-.Ltm_ty:
-	movq	16(%rsi), %rax
-.Ltm_en:
-	movq	%rax, 32(%rsp)
-	movq	%rax, %rdi
-	movq	%rsi, 8(%rsp)
-	call	strlen@PLT
-	movq	%rax, %r8
-	leaq	1(%r15), %rdi
-	call	strlen@PLT
-	leaq	2(%r8,%rax), %rdi
-	call	al_aalloc
-	movq	%rax, %r12
-	movq	%rax, %rdi
-	movq	32(%rsp), %rsi
-	call	strcpy@PLT
-	movq	%r12, %rdi
-	call	strlen@PLT
-	movb	$46, (%r12,%rax)
-	leaq	1(%r12,%rax), %rdi
-	leaq	1(%r15), %rsi
-	call	strcpy@PLT
-	movq	%r12, %rdi
-	call	al_find_fn
-	testq	%rax, %rax
-	je	.Ltm0
-	movq	%rax, 16(%rsp)
-	leal	1(%r14), %eax
-	movslq	%eax, %rdi
-	imulq	$40, %rdi, %rdi
-	call	al_aalloc
-	movq	%rax, %r12
-	movq	%r12, %rdi
-	movq	8(%rsp), %rsi
-	call	surf_vcopy
-	xorl	%ecx, %ecx
-.Ltm_a:
-	cmpl	%r14d, %ecx
-	jge	.Ltm_go
-	movl	%ecx, 24(%rsp)
-	movslq	%ecx, %rax
-	movq	(%r13,%rax,8), %rsi
-	leaq	32(%rsp), %rdi
-	call	eval_expr_al
-	movl	24(%rsp), %ecx
-	movslq	%ecx, %rax
-	addq	$1, %rax
-	imulq	$40, %rax, %rax
-	leaq	(%r12,%rax), %rdi
-	leaq	32(%rsp), %rsi
-	call	surf_vcopy
-	movl	24(%rsp), %ecx
-	addl	$1, %ecx
-	jmp	.Ltm_a
-.Ltm_go:
-	movq	%rbx, %rdi
-	movq	16(%rsp), %rsi
-	movq	%r12, %rdx
-	leal	1(%r14), %ecx
-	call	al_eval_fn
-	movl	$1, %eax
-	jmp	.Ltm_ret
-.Ltm0:
-	xorl	%eax, %eax
-.Ltm_ret:
-	addq	$80, %rsp
-	popq	%r15
-	popq	%r14
-	popq	%r13
-	popq	%r12
-	popq	%rbx
-	ret
-	.size	surf_try_method, .-surf_try_method
 
 	.globl	surf_host_call
 	.type	surf_host_call, @function
@@ -3152,154 +2402,6 @@ surf_vzero:
 	ret
 	.size	surf_vzero, .-surf_vzero
 
-	.type	surf_applyv, @function
-surf_applyv:
-	/* rdi=out rsi=fn val rdx=Val* ecx=n */
-	pushq	%rbx
-	pushq	%r12
-	pushq	%r13
-	pushq	%r14
-	subq	$16, %rsp
-	movq	%rdi, %rbx
-	movq	%rsi, %r12
-	movq	%rdx, %r13
-	movl	%ecx, %r14d
-	cmpl	$10, (%r12)
-	je	.Lav_n
-	cmpl	$7, (%r12)
-	jne	.Lav_bad
-	movl	env_n(%rip), %eax
-	movl	%eax, (%rsp)
-	movq	16(%r12), %r12
-	movq	24(%rsi), %rsi
-	movl	32(%r12), %ecx
-	/* restore closure val pointer: r12 was overwritten. redo. */
-	jmp	.Lav_bad
-.Lav_n:
-	movq	16(%r12), %rdi
-	call	al_find_fn
-	testq	%rax, %rax
-	je	.Lav_bad
-	movq	%rbx, %rdi
-	movq	%rax, %rsi
-	movq	%r13, %rdx
-	call	al_eval_fn
-	jmp	.Lav_ret
-.Lav_bad:
-	movq	%rbx, %rdi
-	call	surf_vzero
-.Lav_ret:
-	addq	$16, %rsp
-	popq	%r14
-	popq	%r13
-	popq	%r12
-	popq	%rbx
-	ret
-	.size	surf_applyv, .-surf_applyv
-
-	.type	surf_closv, @function
-surf_closv:
-	/* rdi=out rsi=closure val rdx=Val* ecx=n */
-	pushq	%rbx
-	pushq	%r12
-	pushq	%r13
-	pushq	%r14
-	pushq	%r15
-	pushq	%rbp
-	subq	$72, %rsp
-	movq	%rdi, 48(%rsp)
-	movq	%rsi, %r15
-	movq	%rdx, %r12
-	movl	%ecx, %r13d
-	movl	env_n(%rip), %ebp
-	movq	24(%r15), %rbx
-	movl	32(%r15), %r14d
-	xorl	%eax, %eax
-.Lcv_cap:
-	cmpl	%r14d, %eax
-	jge	.Lcv_args
-	movslq	%eax, %rdx
-	imulq	$48, %rdx, %rdx
-	leaq	(%rbx,%rdx), %rsi
-	subq	$48, %rsp
-	movq	(%rsi), %rdi
-	movdqu	8(%rsi), %xmm0
-	movups	%xmm0, (%rsp)
-	movdqu	24(%rsi), %xmm0
-	movups	%xmm0, 16(%rsp)
-	movq	40(%rsi), %rdx
-	movq	%rdx, 32(%rsp)
-	movl	%eax, 40(%rsp)
-	call	al_env_push
-	movl	40(%rsp), %eax
-	addq	$48, %rsp
-	addl	$1, %eax
-	jmp	.Lcv_cap
-.Lcv_args:
-	movq	16(%r15), %rbx
-	xorl	%r14d, %r14d
-.Lcv_a:
-	cmpl	%r13d, %r14d
-	jge	.Lcv_body
-	cmpl	8(%rbx), %r14d
-	jge	.Lcv_body
-	movq	16(%rbx), %rax
-	movslq	%r14d, %rdx
-	movq	(%rax,%rdx,8), %rdi
-	movslq	%r14d, %rdx
-	imulq	$40, %rdx, %rdx
-	leaq	(%r12,%rdx), %rsi
-	subq	$48, %rsp
-	movdqu	(%rsi), %xmm0
-	movups	%xmm0, (%rsp)
-	movdqu	16(%rsi), %xmm0
-	movups	%xmm0, 16(%rsp)
-	movq	32(%rsi), %rax
-	movq	%rax, 32(%rsp)
-	call	al_env_push
-	addq	$48, %rsp
-	addl	$1, %r14d
-	jmp	.Lcv_a
-.Lcv_body:
-	cmpq	$0, 48(%rbx)
-	je	.Lcv_st
-	movq	48(%rbx), %rsi
-	movq	48(%rsp), %rdi
-	call	eval_expr_al
-	jmp	.Lcv_done
-.Lcv_st:
-	movb	$0, (%rsp)
-	leaq	8(%rsp), %rdi
-	movq	32(%rbx), %rsi
-	movl	40(%rbx), %edx
-	movq	%rsp, %rcx
-	call	eval_stmts
-	movq	48(%rsp), %rdi
-	movdqu	8(%rsp), %xmm0
-	movups	%xmm0, (%rdi)
-	movdqu	24(%rsp), %xmm0
-	movups	%xmm0, 16(%rdi)
-	movq	40(%rsp), %rax
-	movq	%rax, 32(%rdi)
-.Lcv_done:
-	movl	%ebp, env_n(%rip)
-	addq	$72, %rsp
-	popq	%rbp
-	popq	%r15
-	popq	%r14
-	popq	%r13
-	popq	%r12
-	popq	%rbx
-	ret
-	.size	surf_closv, .-surf_closv
-
-	.type	surf_callv, @function
-surf_callv:
-	cmpl	$7, (%rsi)
-	je	surf_closv
-	jmp	surf_applyv
-	.size	surf_callv, .-surf_callv
-
 	.type	surf_mklist, @function
 surf_mklist:
 	/* rdi=out rsi=Val* edx=n */
@@ -3464,7 +2566,7 @@ surf_std_call:
 	imulq	$40, %rax, %rax
 	addq	%rax, %rdx
 	movl	$1, %ecx
-	call	surf_callv
+	call	nat_callv
 	addl	$1, %r12d
 	jmp	.Lst_mi
 .Lst_md:
@@ -3510,7 +2612,7 @@ surf_std_call:
 	leaq	96(%rsp), %rdi
 	leaq	48(%rsp), %rsi
 	movl	$1, %ecx
-	call	surf_callv
+	call	nat_callv
 	cmpl	$3, 96(%rsp)
 	jne	.Lst_fk
 	cmpq	$0, 104(%rsp)
@@ -4190,22 +3292,26 @@ surf_ad:
 .Lad_g:
 	cmpl	$2, %r12d
 	jne	.Lad_no
+	movl	$11, %edi
 	call	surf_ad_run
 	jmp	.Lad_yes
 .Lad_j:
 	cmpl	$3, %r12d
 	jne	.Lad_no
+	movl	$11, %edi
 	call	surf_ad_run
 	jmp	.Lad_yes
 .Lad_gr:
 	cmpl	$2, %r12d
 	jne	.Lad_no
-	call	surf_rev_run
+	movl	$13, %edi
+	call	surf_ad_run
 	jmp	.Lad_yes
 .Lad_vj:
 	cmpl	$3, %r12d
 	jne	.Lad_no
-	call	surf_rev_run
+	movl	$13, %edi
+	call	surf_ad_run
 	jmp	.Lad_yes
 .Lad_no:
 	popq	%rbx
@@ -4217,531 +3323,6 @@ surf_ad:
 	ret
 	.size	surf_ad, .-surf_ad
 
-	.type	surf_ad_run, @function
-surf_ad_run:
-	/* uses kit regs: r15 out, r13 args, r12 nargs. writes out. */
-	pushq	%rbx
-	movl	%r12d, %ebx
-	pushq	%r12
-	pushq	%r14
-	subq	$160, %rsp
-	xorl	%edi, %edi
-	leaq	(%rsp), %rdx
-	call	surf_arg
-	movl	$1, %edi
-	leaq	48(%rsp), %rdx
-	call	surf_arg
-	leaq	48(%rsp), %rdi
-	call	surf_num
-	testl	%eax, %eax
-	je	.Lar_bad
-	movsd	%xmm0, 104(%rsp)
-	movsd	.Lsurf_one(%rip), %xmm1
-	cmpl	$3, %ebx
-	jne	.Lar_seed
-	movl	$2, %edi
-	leaq	96(%rsp), %rdx
-	/* 96 overlaps? use 112 */
-	leaq	112(%rsp), %rdx
-	call	surf_arg
-	leaq	112(%rsp), %rdi
-	call	surf_num
-	movsd	%xmm0, %xmm1
-.Lar_seed:
-	movsd	%xmm1, 120(%rsp)
-	movl	env_n(%rip), %eax
-	movl	%eax, 128(%rsp)
-	leaq	(%rsp), %rsi
-	movsd	104(%rsp), %xmm0
-	movsd	120(%rsp), %xmm1
-	call	surf_ad_call
-	movl	128(%rsp), %eax
-	movl	%eax, env_n(%rip)
-	cmpl	$3, %ebx
-	je	.Lar_pair
-	movl	$5, (%r15)
-	movsd	%xmm1, 8(%r15)
-	movq	$0, 16(%r15)
-	movq	$0, 24(%r15)
-	movl	$0, 32(%r15)
-	jmp	.Lar_ok
-.Lar_pair:
-	movsd	%xmm0, 136(%rsp)
-	movsd	%xmm1, 144(%rsp)
-	movl	$80, %edi
-	call	al_aalloc
-	movl	$5, (%rax)
-	movsd	136(%rsp), %xmm0
-	movsd	%xmm0, 8(%rax)
-	movq	$0, 16(%rax)
-	movq	$0, 24(%rax)
-	movl	$0, 32(%rax)
-	movl	$5, 40(%rax)
-	movsd	144(%rsp), %xmm0
-	movsd	%xmm0, 48(%rax)
-	movq	$0, 56(%rax)
-	movq	$0, 64(%rax)
-	movl	$0, 72(%rax)
-	movl	$4, (%r15)
-	movq	$0, 8(%r15)
-	movq	$0, 16(%r15)
-	movq	%rax, 24(%r15)
-	movl	$2, 32(%r15)
-.Lar_ok:
-	addq	$160, %rsp
-	popq	%r14
-	popq	%r12
-	popq	%rbx
-	ret
-.Lar_bad:
-	movl	$0, (%r15)
-	addq	$160, %rsp
-	popq	%r14
-	popq	%r12
-	popq	%rbx
-	ret
-	.size	surf_ad_run, .-surf_ad_run
-
-	.type	surf_ad_call, @function
-surf_ad_call:
-	/* rsi=fn val. primal at 104 of caller? use xmm from 104/120 stored by caller in locals.
-	   This function expects primal bits in  - read from caller stack is fragile.
-	   Re-read: caller stores primal 104(%rsp) seed 120(%rsp) BEFORE call, and this function's
-	   stack is new. Caller must pass xmm0 primal xmm1 seed. */
-	pushq	%rbx
-	pushq	%r12
-	pushq	%r13
-	movq	%rsi, %rbx
-	subq	$16, %rsp
-	movsd	%xmm0, (%rsp)
-	movsd	%xmm1, 8(%rsp)
-	cmpl	$10, (%rbx)
-	je	.Lac_n
-	cmpl	$7, (%rbx)
-	jne	.Lac_x
-	movq	16(%rbx), %r12
-	movl	8(%r12), %eax
-	testl	%eax, %eax
-	jle	.Lac_x
-	movq	16(%r12), %rax
-	movq	(%rax), %rdi
-	subq	$48, %rsp
-	movl	$11, (%rsp)
-	movsd	48(%rsp), %xmm0
-	movsd	%xmm0, 8(%rsp)
-	movsd	56(%rsp), %xmm0
-	movsd	%xmm0, 16(%rsp)
-	movq	$0, 24(%rsp)
-	movl	$0, 32(%rsp)
-	call	al_env_push
-	addq	$48, %rsp
-	cmpq	$0, 48(%r12)
-	je	.Lac_cs
-	movq	48(%r12), %rsi
-	call	surf_ad_expr
-	jmp	.Lac_x
-.Lac_cs:
-	movq	32(%r12), %rsi
-	movl	40(%r12), %edx
-	call	surf_ad_stmts
-	jmp	.Lac_x
-.Lac_n:
-	movq	16(%rbx), %rdi
-	call	al_find_fn
-	testq	%rax, %rax
-	je	.Lac_x
-	movq	%rax, %r12
-	movl	32(%r12), %eax
-	testl	%eax, %eax
-	jle	.Lac_x
-	movq	24(%r12), %rax
-	movq	(%rax), %rdi
-	subq	$48, %rsp
-	movl	$11, (%rsp)
-	movsd	48(%rsp), %xmm0
-	movsd	%xmm0, 8(%rsp)
-	movsd	56(%rsp), %xmm0
-	movsd	%xmm0, 16(%rsp)
-	movq	$0, 24(%rsp)
-	movl	$0, 32(%rsp)
-	call	al_env_push
-	addq	$48, %rsp
-	cmpq	$0, 48(%r12)
-	je	.Lac_fs
-	movq	48(%r12), %rsi
-	call	surf_ad_expr
-	jmp	.Lac_x
-.Lac_fs:
-	movq	80(%r12), %rsi
-	movl	88(%r12), %edx
-	call	surf_ad_stmts
-.Lac_x:
-	addq	$16, %rsp
-	popq	%r13
-	popq	%r12
-	popq	%rbx
-	ret
-	.size	surf_ad_call, .-surf_ad_call
-
-	.type	surf_ad_expr, @function
-surf_ad_expr:
-	/* rsi=expr. xmm0 primal xmm1 tangent */
-	pushq	%rbx
-	movq	%rsi, %rbx
-	movl	(%rbx), %eax
-	cmpl	$0, %eax
-	je	.Lax_i
-	cmpl	$9, %eax
-	je	.Lax_f
-	cmpl	$2, %eax
-	je	.Lax_id
-	cmpl	$4, %eax
-	je	.Lax_bin
-	cmpl	$5, %eax
-	je	.Lax_cmp
-	cmpl	$13, %eax
-	je	.Lax_ap
-	cmpl	$3, %eax
-	je	.Lax_call
-	pxor	%xmm0, %xmm0
-	pxor	%xmm1, %xmm1
-	popq	%rbx
-	ret
-.Lax_call:
-	/* F-ML-03c: call kind 3 — get / list_sum / other via eval (const wrt x) */
-	movq	24(%rbx), %rdi
-	testq	%rdi, %rdi
-	je	.Lax_z
-	leaq	.Lsurf_get(%rip), %rsi
-	call	qcmp
-	testl	%eax, %eax
-	je	.Lax_get
-	movq	24(%rbx), %rdi
-	leaq	.Lsurf_lsum(%rip), %rsi
-	call	qcmp
-	testl	%eax, %eax
-	je	.Lax_lsum
-	/* constant call: eval_expr then num, tangent 0 */
-	subq	$48, %rsp
-	movq	%rsp, %rdi
-	movq	%rbx, %rsi
-	call	eval_expr_al
-	movq	%rsp, %rdi
-	call	surf_num
-	pxor	%xmm1, %xmm1
-	addq	$48, %rsp
-	popq	%rbx
-	ret
-.Lax_get:
-	/* get(listlit, intlit): AD the selected element */
-	cmpl	$2, 40(%rbx)
-	jne	.Lax_get_ev
-	movq	32(%rbx), %rax
-	movq	(%rax), %r8
-	movq	8(%rax), %r9
-	testq	%r8, %r8
-	je	.Lax_get_ev
-	testq	%r9, %r9
-	je	.Lax_get_ev
-	cmpl	$7, (%r8)
-	jne	.Lax_get_ev
-	cmpl	$0, (%r9)
-	jne	.Lax_get_ev
-	movl	8(%r9), %ecx
-	cmpl	%ecx, 80(%r8)
-	jle	.Lax_z
-	testl	%ecx, %ecx
-	js	.Lax_z
-	movslq	%ecx, %rax
-	movq	72(%r8), %rdx
-	movq	(%rdx,%rax,8), %rsi
-	call	surf_ad_expr
-	popq	%rbx
-	ret
-.Lax_get_ev:
-	subq	$48, %rsp
-	movq	%rsp, %rdi
-	movq	%rbx, %rsi
-	call	eval_expr_al
-	movq	%rsp, %rdi
-	call	surf_num
-	pxor	%xmm1, %xmm1
-	addq	$48, %rsp
-	popq	%rbx
-	ret
-.Lax_lsum:
-	/* list_sum(listlit): sum primals/tangents of elems */
-	cmpl	$1, 40(%rbx)
-	jne	.Lax_z
-	movq	32(%rbx), %rax
-	movq	(%rax), %r8
-	testq	%r8, %r8
-	je	.Lax_z
-	cmpl	$7, (%r8)
-	jne	.Lax_z
-	pushq	%r12
-	pushq	%r13
-	pushq	%r14
-	subq	$16, %rsp
-	movl	80(%r8), %r12d
-	movq	72(%r8), %r13
-	pxor	%xmm0, %xmm0
-	pxor	%xmm1, %xmm1
-	movsd	%xmm0, (%rsp)
-	movsd	%xmm1, 8(%rsp)
-	xorl	%r14d, %r14d
-.Lax_ls_i:
-	cmpl	%r12d, %r14d
-	jge	.Lax_ls_d
-	movslq	%r14d, %rax
-	movq	(%r13,%rax,8), %rsi
-	call	surf_ad_expr
-	addsd	(%rsp), %xmm0
-	addsd	8(%rsp), %xmm1
-	movsd	%xmm0, (%rsp)
-	movsd	%xmm1, 8(%rsp)
-	incl	%r14d
-	jmp	.Lax_ls_i
-.Lax_ls_d:
-	movsd	(%rsp), %xmm0
-	movsd	8(%rsp), %xmm1
-	addq	$16, %rsp
-	popq	%r14
-	popq	%r13
-	popq	%r12
-	popq	%rbx
-	ret
-.Lax_i:
-	cvtsi2sdq	8(%rbx), %xmm0
-	pxor	%xmm1, %xmm1
-	popq	%rbx
-	ret
-.Lax_f:
-	movsd	8(%rbx), %xmm0
-	pxor	%xmm1, %xmm1
-	popq	%rbx
-	ret
-.Lax_id:
-	movq	16(%rbx), %rdi
-	call	surf_env_find
-	testq	%rax, %rax
-	je	.Lax_z
-	cmpl	$11, 8(%rax)
-	je	.Lax_d
-	leaq	8(%rax), %rdi
-	call	surf_num
-	pxor	%xmm1, %xmm1
-	popq	%rbx
-	ret
-.Lax_d:
-	movsd	16(%rax), %xmm0
-	movsd	24(%rax), %xmm1
-	popq	%rbx
-	ret
-.Lax_z:
-	pxor	%xmm0, %xmm0
-	pxor	%xmm1, %xmm1
-	popq	%rbx
-	ret
-.Lax_bin:
-	pushq	%r12
-	subq	$32, %rsp
-	movq	48(%rbx), %rsi
-	call	surf_ad_expr
-	movsd	%xmm0, (%rsp)
-	movsd	%xmm1, 8(%rsp)
-	movq	56(%rbx), %rsi
-	call	surf_ad_expr
-	movsd	%xmm0, 16(%rsp)
-	movsd	%xmm1, 24(%rsp)
-	movzbl	64(%rbx), %eax
-	movsd	(%rsp), %xmm0
-	movsd	8(%rsp), %xmm1
-	movsd	16(%rsp), %xmm2
-	movsd	24(%rsp), %xmm3
-	cmpl	$43, %eax
-	je	.Lax_add
-	cmpl	$45, %eax
-	je	.Lax_sub
-	cmpl	$42, %eax
-	je	.Lax_mul
-	cmpl	$47, %eax
-	jne	.Lax_bout
-	divsd	%xmm2, %xmm0
-	movsd	%xmm1, %xmm4
-	mulsd	%xmm2, %xmm4
-	movsd	(%rsp), %xmm5
-	mulsd	%xmm3, %xmm5
-	subsd	%xmm5, %xmm4
-	movsd	%xmm2, %xmm5
-	mulsd	%xmm2, %xmm5
-	divsd	%xmm5, %xmm4
-	movsd	%xmm4, %xmm1
-	jmp	.Lax_bout
-.Lax_add:
-	addsd	%xmm2, %xmm0
-	addsd	%xmm3, %xmm1
-	jmp	.Lax_bout
-.Lax_sub:
-	subsd	%xmm2, %xmm0
-	subsd	%xmm3, %xmm1
-	jmp	.Lax_bout
-.Lax_mul:
-	movsd	%xmm0, %xmm4
-	mulsd	%xmm2, %xmm0
-	mulsd	%xmm3, %xmm4
-	movsd	16(%rsp), %xmm5
-	mulsd	8(%rsp), %xmm5
-	addsd	%xmm5, %xmm4
-	movsd	%xmm4, %xmm1
-.Lax_bout:
-	addq	$32, %rsp
-	popq	%r12
-	popq	%rbx
-	ret
-.Lax_cmp:
-	subq	$32, %rsp
-	movq	48(%rbx), %rsi
-	call	surf_ad_expr
-	movsd	%xmm0, (%rsp)
-	movq	56(%rbx), %rsi
-	call	surf_ad_expr
-	movsd	(%rsp), %xmm2
-	ucomisd	%xmm0, %xmm2
-	setb	%al
-	seta	%ah
-	movzbl	64(%rbx), %edx
-	cmpl	$60, %edx
-	je	.Lax_lt
-	cmpl	$62, %edx
-	je	.Lax_gt
-	xorpd	%xmm0, %xmm0
-	jmp	.Lax_cd
-.Lax_lt:
-	movzbl	%al, %eax
-	cvtsi2sd	%eax, %xmm0
-	jmp	.Lax_cd
-.Lax_gt:
-	movzbl	%ah, %eax
-	cvtsi2sd	%eax, %xmm0
-.Lax_cd:
-	pxor	%xmm1, %xmm1
-	addq	$32, %rsp
-	popq	%rbx
-	ret
-.Lax_ap:
-	pxor	%xmm0, %xmm0
-	pxor	%xmm1, %xmm1
-	popq	%rbx
-	ret
-	.size	surf_ad_expr, .-surf_ad_expr
-
-	.type	surf_ad_stmts, @function
-surf_ad_stmts:
-	/* rsi=stmts edx=n. xmm0/xmm1 last value */
-	pushq	%rbx
-	pushq	%r12
-	pushq	%r13
-	pushq	%r14
-	movq	%rsi, %rbx
-	movl	%edx, %r12d
-	xorl	%r13d, %r13d
-	pxor	%xmm0, %xmm0
-	pxor	%xmm1, %xmm1
-.Las:
-	cmpl	%r12d, %r13d
-	jge	.Las_ret
-	movslq	%r13d, %rax
-	salq	$7, %rax
-	leaq	(%rbx,%rax), %r14
-	movl	(%r14), %eax
-	cmpl	$1, %eax
-	je	.Las_b
-	cmpl	$2, %eax
-	je	.Las_a
-	cmpl	$3, %eax
-	je	.Las_r
-	cmpl	$4, %eax
-	je	.Las_if
-	cmpl	$5, %eax
-	je	.Las_w
-	cmpl	$0, %eax
-	je	.Las_e
-	jmp	.Las_n
-.Las_e:
-	movq	16(%r14), %rsi
-	call	surf_ad_expr
-	jmp	.Las_n
-.Las_b:
-	movq	16(%r14), %rsi
-	call	surf_ad_expr
-	subq	$48, %rsp
-	movq	8(%r14), %rdi
-	movl	$11, (%rsp)
-	movsd	%xmm0, 8(%rsp)
-	movsd	%xmm1, 16(%rsp)
-	movq	$0, 24(%rsp)
-	movl	$0, 32(%rsp)
-	call	al_env_push
-	addq	$48, %rsp
-	jmp	.Las_n
-.Las_a:
-	movq	16(%r14), %rsi
-	call	surf_ad_expr
-	movq	8(%r14), %rdi
-	movsd	%xmm0, %xmm2
-	movsd	%xmm1, %xmm3
-	call	surf_env_find
-	testq	%rax, %rax
-	je	.Las_n
-	movl	$11, 8(%rax)
-	movsd	%xmm2, 16(%rax)
-	movsd	%xmm3, 24(%rax)
-	jmp	.Las_n
-.Las_r:
-	movq	16(%r14), %rsi
-	call	surf_ad_expr
-	jmp	.Las_ret
-.Las_if:
-	movq	24(%r14), %rsi
-	call	surf_ad_expr
-	xorpd	%xmm2, %xmm2
-	ucomisd	%xmm2, %xmm0
-	je	.Las_el
-	movl	40(%r14), %edx
-	movq	32(%r14), %rsi
-	call	surf_ad_stmts
-	jmp	.Las_n
-.Las_el:
-	movl	56(%r14), %edx
-	movq	48(%r14), %rsi
-	testq	%rsi, %rsi
-	je	.Las_n
-	call	surf_ad_stmts
-	jmp	.Las_n
-.Las_w:
-	/* while (kind 5): cond @24, body @64/n @72 — duals through taken iters */
-.Las_w_top:
-	movq	24(%r14), %rsi
-	call	surf_ad_expr
-	xorpd	%xmm2, %xmm2
-	ucomisd	%xmm2, %xmm0
-	je	.Las_n
-	movl	72(%r14), %edx
-	movq	64(%r14), %rsi
-	call	surf_ad_stmts
-	jmp	.Las_w_top
-.Las_n:
-	addl	$1, %r13d
-	jmp	.Las
-.Las_ret:
-	popq	%r14
-	popq	%r13
-	popq	%r12
-	popq	%rbx
-	ret
-	.size	surf_ad_stmts, .-surf_ad_stmts
-
 /* ---- reverse-mode AD (F-ML-03): tape + VJP --------------------------------
  * Tape entry 32B: op(i32) pad(i32) p0(i32) p1(i32) primal(f64) adj(f64)
  * op: 0=const 1=input 2=add 3=sub 4=mul 5=div
@@ -4751,7 +3332,7 @@ surf_ad_stmts:
 surf_rev_push:
 	/* edi=op esi=p0 edx=p1 xmm0=primal → eax=idx */
 	movl	rev_tape_n(%rip), %eax
-	cmpl	$4096, %eax
+	cmpl	$65536, %eax
 	jge	.Lrp_ov
 	movslq	%eax, %rcx
 	salq	$5, %rcx
@@ -4767,19 +3348,38 @@ surf_rev_push:
 	movl	%ecx, rev_tape_n(%rip)
 	ret
 .Lrp_ov:
-	movl	$-1, %eax
-	ret
+	leaq	.Lsurf_adfull(%rip), %rdi
+	xorl	%eax, %eax
+	call	al_die
 	.size	surf_rev_push, .-surf_rev_push
 
-	.type	surf_rev_run, @function
-surf_rev_run:
-	/* kit regs: r15 out, r13 args, r12 nargs. grad_rev nargs=2, vjp=3. */
+/* rdi a number > eax its place on the tape, xmm0 what it is; -1 when it is none */
+	.type	surf_tapeof, @function
+surf_tapeof:
+	call	surf_num
+	testl	%eax, %eax
+	je	1f
+	movl	16(%rdi), %eax
+	cmpl	$13, (%rdi)
+	je	2f
+	xorl	%edi, %edi			/* one that does not depend on x */
+	movl	$-1, %esi
+	movl	$-1, %edx
+	jmp	surf_rev_push
+1:	movl	$-1, %eax
+2:	ret
+
+/* grad f x, jvp f x v (edi 11) and grad_rev, vjp (edi 13): the function is called with an x that carries its derivative, or that remembers
+ * what is done with it; all of it is the usual code. r15 where, r13 arguments, r12 how many */
+	.type	surf_ad_run, @function
+surf_ad_run:
+	pushq	%rbp
+	movq	%rsp, %rbp
 	pushq	%rbx
-	movl	%r12d, %ebx
-	pushq	%r12
 	pushq	%r14
-	subq	$160, %rsp
-	movl	$0, rev_tape_n(%rip)
+	subq	$176, %rsp			/* 0 f  48 x or v  96 what goes in  136 what comes out */
+	andq	$-16, %rsp
+	movl	%edi, %ebx
 	xorl	%edi, %edi
 	leaq	(%rsp), %rdx
 	call	surf_arg
@@ -4789,540 +3389,89 @@ surf_rev_run:
 	leaq	48(%rsp), %rdi
 	call	surf_num
 	testl	%eax, %eax
-	je	.Lrr_bad
+	je	.Lar_bad
 	movsd	%xmm0, 104(%rsp)
 	movsd	.Lsurf_one(%rip), %xmm1
-	cmpl	$3, %ebx
-	jne	.Lrr_seed
+	movsd	%xmm1, 112(%rsp)
+	cmpl	$3, %r12d
+	jne	1f
 	movl	$2, %edi
-	leaq	112(%rsp), %rdx
+	leaq	48(%rsp), %rdx
 	call	surf_arg
-	leaq	112(%rsp), %rdi
+	leaq	48(%rsp), %rdi
 	call	surf_num
-	movsd	%xmm0, %xmm1
-.Lrr_seed:
-	movsd	%xmm1, 120(%rsp)
-	movl	env_n(%rip), %eax
-	movl	%eax, 128(%rsp)
-	leaq	(%rsp), %rsi
-	movsd	104(%rsp), %xmm0
-	call	surf_rev_call
-	movl	%eax, 132(%rsp)
-	movl	128(%rsp), %eax
-	movl	%eax, env_n(%rip)
-	cmpl	$0, 132(%rsp)
-	js	.Lrr_bad
-	movl	132(%rsp), %edi
-	movsd	120(%rsp), %xmm0
-	call	surf_rev_back
-	movl	rev_input_idx(%rip), %eax
-	movslq	%eax, %rcx
-	salq	$5, %rcx
-	leaq	rev_tape(%rip), %r8
-	movsd	24(%r8,%rcx), %xmm0
-	movl	$5, (%r15)
-	movsd	%xmm0, 8(%r15)
-	movq	$0, 16(%r15)
-	movq	$0, 24(%r15)
-	movl	$0, 32(%r15)
-	jmp	.Lrr_ok
-.Lrr_bad:
-	movl	$0, (%r15)
-.Lrr_ok:
-	addq	$160, %rsp
-	popq	%r14
-	popq	%r12
-	popq	%rbx
-	ret
-	.size	surf_rev_run, .-surf_rev_run
-
-	.type	surf_rev_call, @function
-surf_rev_call:
-	/* rsi=fn val, xmm0=primal x → eax=out tape idx */
-	pushq	%rbx
-	pushq	%r12
-	pushq	%r13
-	movq	%rsi, %rbx
-	subq	$16, %rsp
-	movsd	%xmm0, (%rsp)
-	/* tape INPUT */
+	testl	%eax, %eax
+	je	.Lar_bad
+	movsd	%xmm0, 112(%rsp)
+1:	movq	112(%rsp), %r14
+	movl	%ebx, 96(%rsp)
+	movq	$0, 120(%rsp)
+	movl	$0, 128(%rsp)
+	cmpl	$13, %ebx
+	jne	2f
+	movl	$0, rev_tape_n(%rip)
 	movl	$1, %edi
 	movl	$-1, %esi
 	movl	$-1, %edx
-	movsd	(%rsp), %xmm0
+	movsd	104(%rsp), %xmm0
 	call	surf_rev_push
-	movl	%eax, rev_input_idx(%rip)
-	movl	%eax, 8(%rsp)
-	cmpl	$10, (%rbx)
-	je	.Lrc_n
-	cmpl	$7, (%rbx)
-	jne	.Lrc_x
-	movq	16(%rbx), %r12
-	movl	8(%r12), %eax
+	movq	$0, 112(%rsp)
+2:	leaq	136(%rsp), %rdi
+	leaq	(%rsp), %rsi
+	leaq	96(%rsp), %rdx
+	movl	$1, %ecx
+	call	nat_callv
+	leaq	136(%rsp), %rdi
+	call	surf_num
 	testl	%eax, %eax
-	jle	.Lrc_x
-	movq	16(%r12), %rax
-	movq	(%rax), %rdi
-	subq	$48, %rsp
-	movl	$12, (%rsp)
-	movslq	56(%rsp), %rax
+	je	.Lar_bad
+	movsd	%xmm0, 104(%rsp)
+	pxor	%xmm1, %xmm1			/* what does not depend on x */
+	cmpl	%ebx, 136(%rsp)
+	jne	3f
+	movsd	152(%rsp), %xmm1
+	cmpl	$13, %ebx
+	jne	3f
+	movl	152(%rsp), %edi
+	movq	%r14, %xmm0
+	call	surf_rev_back
+	movsd	24+rev_tape(%rip), %xmm1	/* x is the first */
+3:	movl	$5, (%r15)
+	movsd	%xmm1, 8(%r15)
+	movq	$0, 16(%r15)
+	movq	$0, 24(%r15)
+	movl	$0, 32(%r15)
+	cmpl	$11, %ebx
+	jne	4f
+	cmpl	$3, %r12d
+	jne	4f
+	movl	$5, (%rsp)			/* [f(x), its derivative in the direction v] */
+	movq	104(%rsp), %rax
 	movq	%rax, 8(%rsp)
 	movq	$0, 16(%rsp)
 	movq	$0, 24(%rsp)
 	movl	$0, 32(%rsp)
-	call	al_env_push
-	addq	$48, %rsp
-	cmpq	$0, 48(%r12)
-	je	.Lrc_cs
-	movq	48(%r12), %rsi
-	call	surf_rev_expr
-	jmp	.Lrc_done
-.Lrc_cs:
-	movq	32(%r12), %rsi
-	movl	40(%r12), %edx
-	call	surf_rev_stmts
-	jmp	.Lrc_done
-.Lrc_n:
-	movq	16(%rbx), %rdi
-	call	al_find_fn
-	testq	%rax, %rax
-	je	.Lrc_x
-	movq	%rax, %r12
-	movl	32(%r12), %eax
-	testl	%eax, %eax
-	jle	.Lrc_x
-	movq	24(%r12), %rax
-	movq	(%rax), %rdi
-	subq	$48, %rsp
-	movl	$12, (%rsp)
-	movslq	56(%rsp), %rax
-	movq	%rax, 8(%rsp)
-	movq	$0, 16(%rsp)
-	movq	$0, 24(%rsp)
-	movl	$0, 32(%rsp)
-	call	al_env_push
-	addq	$48, %rsp
-	cmpq	$0, 48(%r12)
-	je	.Lrc_fs
-	movq	48(%r12), %rsi
-	call	surf_rev_expr
-	jmp	.Lrc_done
-.Lrc_fs:
-	movq	80(%r12), %rsi
-	movl	88(%r12), %edx
-	call	surf_rev_stmts
-	jmp	.Lrc_done
-.Lrc_x:
-	movl	$-1, %eax
-.Lrc_done:
-	addq	$16, %rsp
-	popq	%r13
-	popq	%r12
-	popq	%rbx
-	ret
-	.size	surf_rev_call, .-surf_rev_call
-
-	.type	surf_rev_expr, @function
-surf_rev_expr:
-	/* rsi=expr → eax=tape idx, xmm0=primal */
-	pushq	%rbx
-	movq	%rsi, %rbx
-	movl	(%rbx), %eax
-	cmpl	$0, %eax
-	je	.Lrx_i
-	cmpl	$9, %eax
-	je	.Lrx_f
-	cmpl	$2, %eax
-	je	.Lrx_id
-	cmpl	$4, %eax
-	je	.Lrx_bin
-	cmpl	$5, %eax
-	je	.Lrx_cmp
-	cmpl	$13, %eax
-	je	.Lrx_ap
-	cmpl	$3, %eax
-	je	.Lrx_call
-	pxor	%xmm0, %xmm0
-	xorl	%edi, %edi
-	movl	$-1, %esi
-	movl	$-1, %edx
-	call	surf_rev_push
-	popq	%rbx
-	ret
-.Lrx_call:
-	movq	24(%rbx), %rdi
-	testq	%rdi, %rdi
-	je	.Lrx_z
-	leaq	.Lsurf_get(%rip), %rsi
-	call	qcmp
-	testl	%eax, %eax
-	je	.Lrx_get
-	movq	24(%rbx), %rdi
-	leaq	.Lsurf_lsum(%rip), %rsi
-	call	qcmp
-	testl	%eax, %eax
-	je	.Lrx_lsum
-	subq	$48, %rsp
-	movq	%rsp, %rdi
-	movq	%rbx, %rsi
-	call	eval_expr_al
-	movq	%rsp, %rdi
-	call	surf_num
-	addq	$48, %rsp
-	xorl	%edi, %edi
-	movl	$-1, %esi
-	movl	$-1, %edx
-	call	surf_rev_push
-	popq	%rbx
-	ret
-.Lrx_get:
-	cmpl	$2, 40(%rbx)
-	jne	.Lrx_get_ev
-	movq	32(%rbx), %rax
-	movq	(%rax), %r8
-	movq	8(%rax), %r9
-	testq	%r8, %r8
-	je	.Lrx_get_ev
-	testq	%r9, %r9
-	je	.Lrx_get_ev
-	cmpl	$7, (%r8)
-	jne	.Lrx_get_ev
-	cmpl	$0, (%r9)
-	jne	.Lrx_get_ev
-	movl	8(%r9), %ecx
-	cmpl	%ecx, 80(%r8)
-	jle	.Lrx_z
-	testl	%ecx, %ecx
-	js	.Lrx_z
-	movslq	%ecx, %rax
-	movq	72(%r8), %rdx
-	movq	(%rdx,%rax,8), %rsi
-	call	surf_rev_expr
-	popq	%rbx
-	ret
-.Lrx_get_ev:
-	subq	$48, %rsp
-	movq	%rsp, %rdi
-	movq	%rbx, %rsi
-	call	eval_expr_al
-	movq	%rsp, %rdi
-	call	surf_num
-	addq	$48, %rsp
-	xorl	%edi, %edi
-	movl	$-1, %esi
-	movl	$-1, %edx
-	call	surf_rev_push
-	popq	%rbx
-	ret
-.Lrx_lsum:
-	cmpl	$1, 40(%rbx)
-	jne	.Lrx_z
-	movq	32(%rbx), %rax
-	movq	(%rax), %r8
-	testq	%r8, %r8
-	je	.Lrx_z
-	cmpl	$7, (%r8)
-	jne	.Lrx_z
-	pushq	%r12
-	pushq	%r13
-	pushq	%r14
-	pushq	%r15
-	subq	$16, %rsp
-	movl	80(%r8), %r12d
-	movq	72(%r8), %r13
-	pxor	%xmm0, %xmm0
-	movsd	%xmm0, (%rsp)
-	movl	$-1, 8(%rsp)
-	xorl	%r14d, %r14d
-	movl	$-1, %r15d
-.Lrx_ls_i:
-	cmpl	%r12d, %r14d
-	jge	.Lrx_ls_d
-	movslq	%r14d, %rax
-	movq	(%r13,%rax,8), %rsi
-	call	surf_rev_expr
-	addsd	(%rsp), %xmm0
-	movsd	%xmm0, (%rsp)
-	/* chain: push add node linking prev tape idx with this elem */
-	movl	8(%rsp), %esi
-	movl	%eax, %edx
-	movl	$2, %edi
-	call	surf_rev_push
-	movl	%eax, 8(%rsp)
-	incl	%r14d
-	jmp	.Lrx_ls_i
-.Lrx_ls_d:
-	movl	8(%rsp), %eax
-	movsd	(%rsp), %xmm0
-	addq	$16, %rsp
-	popq	%r15
+	leaq	40(%rsp), %rdi
+	movq	%r15, %rsi
+	call	surf_vcopy
+	movq	%r15, %rdi
+	movq	%rsp, %rsi
+	movl	$2, %edx
+	call	surf_mklist
+4:	leaq	-16(%rbp), %rsp
 	popq	%r14
-	popq	%r13
-	popq	%r12
 	popq	%rbx
+	popq	%rbp
 	ret
-.Lrx_i:
-	cvtsi2sdq	8(%rbx), %xmm0
-	xorl	%edi, %edi
-	movl	$-1, %esi
-	movl	$-1, %edx
-	call	surf_rev_push
-	popq	%rbx
-	ret
-.Lrx_f:
-	movsd	8(%rbx), %xmm0
-	xorl	%edi, %edi
-	movl	$-1, %esi
-	movl	$-1, %edx
-	call	surf_rev_push
-	popq	%rbx
-	ret
-.Lrx_id:
-	movq	16(%rbx), %rdi
-	call	surf_env_find
-	testq	%rax, %rax
-	je	.Lrx_z
-	cmpl	$12, 8(%rax)
-	je	.Lrx_t
-	leaq	8(%rax), %rdi
-	call	surf_num
-	xorl	%edi, %edi
-	movl	$-1, %esi
-	movl	$-1, %edx
-	call	surf_rev_push
-	popq	%rbx
-	ret
-.Lrx_t:
-	movl	16(%rax), %eax
-	movslq	%eax, %rcx
-	salq	$5, %rcx
-	leaq	rev_tape(%rip), %r8
-	movsd	16(%r8,%rcx), %xmm0
-	popq	%rbx
-	ret
-.Lrx_z:
-	pxor	%xmm0, %xmm0
-	xorl	%edi, %edi
-	movl	$-1, %esi
-	movl	$-1, %edx
-	call	surf_rev_push
-	popq	%rbx
-	ret
-.Lrx_bin:
-	pushq	%r12
-	pushq	%r13
-	pushq	%r14
-	subq	$16, %rsp
-	movq	48(%rbx), %rsi
-	call	surf_rev_expr
-	movl	%eax, %r12d
-	movsd	%xmm0, (%rsp)
-	movq	56(%rbx), %rsi
-	call	surf_rev_expr
-	movl	%eax, %r13d
-	movsd	%xmm0, 8(%rsp)
-	movzbl	64(%rbx), %eax
-	movsd	(%rsp), %xmm0
-	movsd	8(%rsp), %xmm1
-	cmpl	$43, %eax
-	je	.Lrx_add
-	cmpl	$45, %eax
-	je	.Lrx_sub
-	cmpl	$42, %eax
-	je	.Lrx_mul
-	cmpl	$47, %eax
-	jne	.Lrx_bout
-	/* div */
-	divsd	%xmm1, %xmm0
-	movl	$5, %edi
-	jmp	.Lrx_bpush
-.Lrx_add:
-	addsd	%xmm1, %xmm0
-	movl	$2, %edi
-	jmp	.Lrx_bpush
-.Lrx_sub:
-	subsd	%xmm1, %xmm0
-	movl	$3, %edi
-	jmp	.Lrx_bpush
-.Lrx_mul:
-	mulsd	%xmm1, %xmm0
-	movl	$4, %edi
-.Lrx_bpush:
-	movl	%r12d, %esi
-	movl	%r13d, %edx
-	call	surf_rev_push
-	jmp	.Lrx_bdone
-.Lrx_bout:
-	/* unknown binop → const 0 */
-	pxor	%xmm0, %xmm0
-	xorl	%edi, %edi
-	movl	$-1, %esi
-	movl	$-1, %edx
-	call	surf_rev_push
-.Lrx_bdone:
-	addq	$16, %rsp
-	popq	%r14
-	popq	%r13
-	popq	%r12
-	popq	%rbx
-	ret
-.Lrx_cmp:
-	subq	$32, %rsp
-	movq	48(%rbx), %rsi
-	call	surf_rev_expr
-	movsd	%xmm0, (%rsp)
-	movq	56(%rbx), %rsi
-	call	surf_rev_expr
-	movsd	(%rsp), %xmm2
-	ucomisd	%xmm0, %xmm2
-	setb	%al
-	seta	%ah
-	movzbl	64(%rbx), %edx
-	cmpl	$60, %edx
-	je	.Lrx_lt
-	cmpl	$62, %edx
-	je	.Lrx_gt
-	xorpd	%xmm0, %xmm0
-	jmp	.Lrx_cd
-.Lrx_lt:
-	movzbl	%al, %eax
-	cvtsi2sd	%eax, %xmm0
-	jmp	.Lrx_cd
-.Lrx_gt:
-	movzbl	%ah, %eax
-	cvtsi2sd	%eax, %xmm0
-.Lrx_cd:
-	/* compare → const (no parent edges; same as fwd tangent 0) */
-	xorl	%edi, %edi
-	movl	$-1, %esi
-	movl	$-1, %edx
-	call	surf_rev_push
-	addq	$32, %rsp
-	popq	%rbx
-	ret
-.Lrx_ap:
-	pxor	%xmm0, %xmm0
-	xorl	%edi, %edi
-	movl	$-1, %esi
-	movl	$-1, %edx
-	call	surf_rev_push
-	popq	%rbx
-	ret
-	.size	surf_rev_expr, .-surf_rev_expr
-
-	.type	surf_rev_stmts, @function
-surf_rev_stmts:
-	/* rsi=stmts edx=n → eax=last tape idx */
-	pushq	%rbx
-	pushq	%r12
-	pushq	%r13
-	pushq	%r14
-	pushq	%r15
-	movq	%rsi, %rbx
-	movl	%edx, %r12d
-	xorl	%r13d, %r13d
-	movl	$-1, %r15d
-.Lrs:
-	cmpl	%r12d, %r13d
-	jge	.Lrs_ret
-	movslq	%r13d, %rax
-	salq	$7, %rax
-	leaq	(%rbx,%rax), %r14
-	movl	(%r14), %eax
-	cmpl	$1, %eax
-	je	.Lrs_b
-	cmpl	$2, %eax
-	je	.Lrs_a
-	cmpl	$3, %eax
-	je	.Lrs_r
-	cmpl	$4, %eax
-	je	.Lrs_if
-	cmpl	$5, %eax
-	je	.Lrs_w
-	cmpl	$0, %eax
-	je	.Lrs_e
-	jmp	.Lrs_n
-.Lrs_e:
-	movq	16(%r14), %rsi
-	call	surf_rev_expr
-	movl	%eax, %r15d
-	jmp	.Lrs_n
-.Lrs_b:
-	movq	16(%r14), %rsi
-	call	surf_rev_expr
-	movl	%eax, %r15d
-	subq	$48, %rsp
-	movq	8(%r14), %rdi
-	movl	$12, (%rsp)
-	movslq	%r15d, %rax
-	movq	%rax, 8(%rsp)
-	movq	$0, 16(%rsp)
-	movq	$0, 24(%rsp)
-	movl	$0, 32(%rsp)
-	call	al_env_push
-	addq	$48, %rsp
-	jmp	.Lrs_n
-.Lrs_a:
-	movq	16(%r14), %rsi
-	call	surf_rev_expr
-	movl	%eax, %r15d
-	movq	8(%r14), %rdi
-	call	surf_env_find
-	testq	%rax, %rax
-	je	.Lrs_n
-	movl	$12, 8(%rax)
-	movslq	%r15d, %rcx
-	movq	%rcx, 16(%rax)
-	jmp	.Lrs_n
-.Lrs_r:
-	movq	16(%r14), %rsi
-	call	surf_rev_expr
-	movl	%eax, %r15d
-	jmp	.Lrs_ret
-.Lrs_if:
-	movq	24(%r14), %rsi
-	call	surf_rev_expr
-	xorpd	%xmm2, %xmm2
-	ucomisd	%xmm2, %xmm0
-	je	.Lrs_el
-	movl	40(%r14), %edx
-	movq	32(%r14), %rsi
-	call	surf_rev_stmts
-	movl	%eax, %r15d
-	jmp	.Lrs_n
-.Lrs_el:
-	movl	56(%r14), %edx
-	movq	48(%r14), %rsi
-	testq	%rsi, %rsi
-	je	.Lrs_n
-	call	surf_rev_stmts
-	movl	%eax, %r15d
-	jmp	.Lrs_n
-.Lrs_w:
-	/* while (kind 5): record tape ops on taken iterations */
-.Lrs_w_top:
-	movq	24(%r14), %rsi
-	call	surf_rev_expr
-	xorpd	%xmm2, %xmm2
-	ucomisd	%xmm2, %xmm0
-	je	.Lrs_n
-	movl	72(%r14), %edx
-	movq	64(%r14), %rsi
-	call	surf_rev_stmts
-	movl	%eax, %r15d
-	jmp	.Lrs_w_top
-.Lrs_n:
-	addl	$1, %r13d
-	jmp	.Lrs
-.Lrs_ret:
-	movl	%r15d, %eax
-	popq	%r15
-	popq	%r14
-	popq	%r13
-	popq	%r12
-	popq	%rbx
-	ret
-	.size	surf_rev_stmts, .-surf_rev_stmts
+.Lar_bad:
+	leaq	.Lsurf_adbad(%rip), %rdi
+	xorl	%eax, %eax
+	call	al_die
+	.size	surf_ad_run, .-surf_ad_run
+	.section .rodata
+.Lsurf_adbad: .string "a derivative is of a function that takes a number and gives one, at a number"
+.Lsurf_adfull: .string "a derivative by grad_rev or vjp of more than 65536 operations"
+	.text
 
 	.type	surf_rev_back, @function
 surf_rev_back:
@@ -5449,8 +3598,6 @@ surf_rev_accum:
 	.string	"line %d: postfix"
 .Lsurf_field:
 	.string	"no field %s"
-.Lsurf_call:
-	.string	"not callable"
 .Lsurf_lld:
 	.string	"%lld"
 	.align 8
@@ -5516,10 +3663,6 @@ surf_rev_accum:
 	.string	"json_stringify"
 .Lsurf_sfmt:
 	.string	"str_format"
-.Lsurf_json:
-	.string	"Json"
-.Lsurf_null:
-	.string	"null"
 .Lsurf_grad:
 	.string	"grad"
 .Lsurf_jvp:
@@ -5528,10 +3671,6 @@ surf_rev_accum:
 	.string	"grad_rev"
 .Lsurf_vjp:
 	.string	"vjp"
-.Lsurf_lsum:
-	.string	"list_sum"
-.Lsurf_get:
-	.string	"get"
 .Lsurf_wfmt:
 	.string	"%s|%g|%s|%s|%lld"
 	.align 8
@@ -5548,8 +3687,6 @@ rev_tape:
 	.zero	131072
 	.align 4
 rev_tape_n:
-	.long	0
-rev_input_idx:
 	.long	0
 
 	.text

@@ -1,0 +1,37 @@
+m/control
+f/fact(n:I)>I{?n<2{^1} ^n*fact(n-1)}
+f/fib(n:I)>I{?n<2{^n} ^fib(n-1)+fib(n-2)}
+f/early(k:I)>I{
+  %i~range(0,10){?i==k{^i*100}}
+  ^0-1
+}
+.f/pane(p:I)>S{#p{0>"Explorer"1>"Structure"_>"Pane"}}
+f/main()>U/io{
+  print(fact(20))
+  print(fib(18))
+  t:=0
+  %a~range(0,4){%b~range(0,3){%c~range(0,2){t=t+early(a+b+c)}}}
+  print(t)
+  n:=0
+  @n<50000{n=n+1 t=t+n}
+  print(t)
+  %i~range(0,3){print(i)}
+  %v~[4,5]{print(v*1000)}
+  print(pane(1))
+  print(pane(9))
+  h:=1
+  %k~range(0,6){h=(h+k)*31}
+  print(h)
+}
+// expect: 2432902008176640000
+// expect: 2584
+// expect: 7200
+// expect: 1250032200
+// expect: 0
+// expect: 1
+// expect: 2
+// expect: 4000
+// expect: 5000
+// expect: Structure
+// expect: Pane
+// expect: 918073246

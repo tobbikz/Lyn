@@ -1,11 +1,12 @@
 # host
 
-Glue between kernels and the hosted CLI / AOT.
+What a program in Lyn stands on, in assembly for Linux x86-64. Nothing here is linked with a library of someone else.
 
 | File | Role |
 |------|------|
-| `x86_64/abi.S` | Host ABI (`print`, …) |
-| `x86_64/arith.S` | Int arith wrappers over `kernel/` |
-| `x86_64/rt.S` | Thin AOT `main` → `lyn_main` |
-
-Overflow smoke driver lives in `Lyn-vault/pack/host/` (not here).
+| `x86_64/native.S` | Entry of `lyn` and its options |
+| `x86_64/jit.S` | Machine code from the parsed program, at the first call of each function |
+| `x86_64/core/` | Our C library: system calls, memory, heap, text, numbers, time |
+| `x86_64/gc.S` | The collector |
+| `x86_64/debug.S`, `prof.S`, `qa.S` | `lyn debug`, `lyn prof` and `lyn stat`, `lyn qa` |
+| `x86_64/kits.S`, `spine.S`, … | Built-in functions |

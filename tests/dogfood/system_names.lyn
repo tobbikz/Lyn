@@ -1,0 +1,36 @@
+// Every function of the system that std/ and tools/ ask for by its name is one that we have.
+m/system_names
+i/sys
+f/names(text:S,mark:S)>L[S]{
+  out:=[]
+  ps:=str_split(text,mark)
+  %i~range(1,len(ps)){
+    w:=get(str_split(get(ps,i),"\""),0)
+    ?str_len(w)>1 and str_contains(w," ")==false and str_contains(w,",")==false{out=push(out,w)}
+  }
+  ^out
+}
+f/main()>U/io,fs{
+  root:="."
+  %k~range(0,6){?sys.there(str_concat(root,"/lyn.toml"))==false{root=str_concat(root,"/..")}}
+  n:=0
+  %d~["std","tools","tools/cmd"]{
+    %f~sys.names_in(sys.join(root,d)){
+      ?str_contains(f,".lyn"){
+        text:=read_file(str_join([root,d,f],"/"))
+        marks:=["ffi_sym(0,\""]
+        %w~["c","ci","c0"]{
+          ?str_contains(text,str_join(["f/",w,"(n:S,a:L"],"")){marks=push(marks,str_join([" ",w,"(\""],"")) marks=push(marks,str_join(["=",w,"(\""],"")) marks=push(marks,str_join(["^",w,"(\""],""))}
+        }
+        %m~marks{
+          %x~names(text,m){
+            n=n+1
+            ?ffi_sym(0,x)==0{print(str_join([d,f,"asks for",x]," "))}
+          }
+        }
+      }
+    }
+  }
+  print(n>150)
+}
+// expect: true
