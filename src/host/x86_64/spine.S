@@ -131,13 +131,13 @@ sp_fill:
 	ret
 	.size	sp_row, .-sp_row
 	.local	sp_ixb
-	.pushsection .bss.z,"aw",@nobits
+	.pushsection .bss.zz,"aw",@nobits
 	.balign	8
 sp_ixb:	.skip	8192	
 	.popsection
 	.comm	sp_ix, 8, 8
 	.local	sp_seen
-	.pushsection .bss.z,"aw",@nobits
+	.pushsection .bss.zz,"aw",@nobits
 	.balign	8
 sp_seen:	.skip	8192	
 	.popsection
@@ -154,7 +154,7 @@ sp_eval:
 	movq	%rdx, %rdi
 	movq	%rax, %rsi
 	subq	$8, %rsp
-	call	eval_expr_al
+	call	val_of_al
 	addq	$8, %rsp
 	ret
 
@@ -854,7 +854,7 @@ h_scar:
 	addq	$40, %rsp
 	jmp	sp_int
 /* introspect(): snapshot record (11 fields × 48B), marker "Introspect".
- * Fields: quota(-1 si no seteado), recursion(eval_depth),
+ * Fields: quota(-1 si no seteado), recursion(call_depth),
  * recursion_limit(1024 si no seteado), world, sandbox(0), sandbox_on(1),
  * clock, fuel(-1 sin @fuel; live sp_fuelarr), lod(1 default), skills(sp_skhas), scars.
  */
@@ -881,7 +881,7 @@ h_intro:
 	movl	$0, 40(%r8)
 	leaq	sp_inq(%rip), %rcx
 	movq	%rcx, (%r8)
-	movl	eval_depth(%rip), %ecx
+	movl	call_depth(%rip), %ecx
 	movl	$1, 56(%r8)
 	movslq	%ecx, %rcx
 	movq	%rcx, 64(%r8)
@@ -934,7 +934,7 @@ h_intro:
 	movl	$0, 328(%r8)
 	leaq	sp_inc(%rip), %rcx
 	movq	%rcx, 288(%r8)
-	movl	eval_depth(%rip), %ecx
+	movl	call_depth(%rip), %ecx
 	movslq	%ecx, %rcx
 	decq	%rcx
 	cmpq	$4095, %rcx
@@ -1480,7 +1480,7 @@ sp_call1:
 	leaq	(%rsp), %rdi
 	movq	%r14, %rsi
 	leaq	48(%rsp), %rdx
-	call	al_eval_fn
+	call	al_fn_call
 	movq	8(%rsp), %rax
 	movq	%rbp, %rsp
 	popq	%rbp
@@ -1756,7 +1756,7 @@ h_recursion_limit_clear:
 h_recursion_depth:
 	movl	$0, %edi
 	call	sp_need
-	movl	eval_depth(%rip), %edi
+	movl	call_depth(%rip), %edi
 	jmp	sp_int
 h_resource_compute:
 	movl	$0, %edi
@@ -2801,22 +2801,11 @@ sp_task:
 	movl	128(%rsp), %edi
 	call	close@PLT
 .Ltchsil:
-	cmpl	$7, 40(%rsp)
-	je	.Ltchcl
-	cmpl	$10, 40(%rsp)
-	jne	.Ltchbad
-	leaq	136(%rsp), %rdi
-	movq	56(%rsp), %rsi
-	xorl	%edx, %edx
-	xorl	%ecx, %ecx
-	call	eval_call
-	jmp	.Ltchres
-.Ltchcl:
 	leaq	136(%rsp), %rdi
 	leaq	40(%rsp), %rsi
 	xorl	%edx, %edx
 	xorl	%ecx, %ecx
-	call	surf_call_clos
+	call	nat_callv
 .Ltchres:
 	cmpl	$1, 136(%rsp)
 	jne	.Ltchbad
@@ -4432,7 +4421,6 @@ sp_priv: .string "private"
 sp_owner: .string "owner"
 sp_strat: .string "serial-then-fork"
 sp_v1: .string "1.0.0"
-sp_ifmt: .string "quota=%d recursion_limit=%d world=%d lod=%d skills=%d latency_ms=0 stale=0"
 sp_pfmt: .string "Inf|%lld|p=%lld"
 sp_tnkem: .string "Tn|ml-kem-1024+ml-dsa-87+slh-dsa"
 sp_tnss: .string "Tn|ml-kem-1024-ss"
@@ -8063,7 +8051,6 @@ sp_quota: .skip 4
 sp_recl: .skip 4
 sp_lod: .skip 4
 sp_scars: .skip 4
-sp_ibuf: .skip 256
 sp_prune: .skip 4
 sp_prhas: .skip 4
 sp_prproof: .skip 8
@@ -8113,7 +8100,7 @@ sp_hfx:	.skip 8
 sp_pain:	.skip 8
 sp_hunt:	.skip 8
 sp_sil:	.skip 8
-	.pushsection .bss.z,"aw",@nobits
+	.pushsection .bss.zz,"aw",@nobits
 	.balign	64
 sp_fuelarr:	.skip	32768	
 	.popsection

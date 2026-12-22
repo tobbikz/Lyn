@@ -37,7 +37,7 @@ Lyn is not a framework you “pick.” Nobody picks TCP every morning: the world
 
 | Domain | What works today | Still open (optional deepen) |
 |--------|------------------|------------------------------|
-| **Language / systems** | Parse · check · effects · asm FE · eval · VM · AOT/native · `fmt --compact` | **F-AOT-100** + **F-AOT-LANG+** (closures/Option/Result/label/prov/epi/enum methods/INTENT) · **F-AOT-DATA** bar · F-PARITY-100 35-file matrix · kits stay E400 — see Performance |
+| **Language / systems** | Parse · check · effects · every function as machine code (`jit.S`) · own C library, assembler and linker · `fmt --compact` | Windows and macOS |
 | **Agents / AI↔AI wire** | Harness · INTENT · E540 · fleets | More fleet recipes / peer kits |
 | **ML / tensors / AD** | `Ten` · grad/VJP · rewrite twins (`F-ML-03e`) | Auto rewriter **F-ML-04** |
 | **Quantum + PQC (local)** | CPU sim · PQC local (`F-LANG-06c`/`07b`) | QPU HW / HSM → [#459](https://github.com/tobbikz/Lyn/issues/459)/[#460](https://github.com/tobbikz/Lyn/issues/460) |
@@ -67,9 +67,7 @@ flowchart LR
   Src --> Check[check · effects · E###]
   Check --> Run{lower}
   Run --> AutoAOT["lyn FILE · machine code in the process"]
-  Run --> Eval["--tree evaluator"]
-  Run --> VM[VM LYNBC002]
-  Run --> AOT["--aot / pack kernels"]
+  Run --> AOT["--aot · one file"]
   Run --> Hosts[web · tui · kits]
   Check -.-> Diagnose[diagnose · hot-patch]
   Diagnose -.-> Src
@@ -97,14 +95,28 @@ timeline
 
 ## Install (easy)
 
-Linux x86_64. It needs `cc`, `git` and nothing else; there is no script in another language.
+Linux x86_64. Lyn builds itself: its own assembler and linker (`std/x86.lyn`), its own C library. No `cc`, `as`, `ld` or libc.
+
+On a computer without a Lyn, get `lyn-linux-x86_64` from the [last release](https://github.com/tobbikz/Lyn/releases) and run it. It needs no
+other program, not even a shell:
+
+```bash
+chmod +x lyn-linux-x86_64
+./lyn-linux-x86_64               # makes Lyn from its text, looks that it is the same byte by byte, installs it in ~/.local
+export PATH="$HOME/.local/bin:$PATH"
+lyn --version
+```
+
+That one file is a program in Lyn with Lyn and its text inside (`tools/first.lyn`). `--check` only makes it and looks; a PREFIX installs it
+somewhere else. When what the text makes is not what the file brings, it says so and installs nothing.
+
+To work on Lyn, with a Lyn installed:
 
 ```bash
 git clone https://github.com/tobbikz/Lyn.git && cd Lyn
-mkdir -p target/debug && cc @src/lyn.txt -o target/debug/lyn   # the first one; after that, `lyn build`
-target/debug/lyn install                                       # ~/.local/lib/lyn and ~/.local/bin/lyn
-export PATH="$HOME/.local/bin:$PATH"
-lyn --version
+lyn build                        # target/debug/lyn, in half a second
+target/debug/lyn install         # ~/.local/lib/lyn and ~/.local/bin/lyn
+target/debug/lyn seed            # target/lyn-linux-x86_64: the file of a release
 ```
 
 `lyn install /opt/lyn` puts it somewhere else. macOS and Windows wait for the runtime port: there is nothing to install there yet.
@@ -113,17 +125,15 @@ lyn --version
 
 ## Compile & run
 
-Same `lyn` binary — pick how hard you want to lower.
+There is one way to run: each function becomes machine code at its first call. There is no interpreter and no virtual machine.
 
 | Mode | Command | Plain | Tech |
 |------|---------|-------|------|
-| **run** (default) | `lyn file.lyn` · `lyn --eval file.lyn` | Just run | Machine code made in the process (`jit.S`), without `cc`; what it does not cover asks the evaluator |
-| **tree** | `lyn --tree file.lyn` | The evaluator alone | Full language + kits; reference / debug |
+| **run** | `lyn file.lyn [ARG...]` | Just run | Machine code made in the process (`jit.S`), no file on disk |
 | **check** | `lyn --check file.lyn` | “Does this type-check?” — no run | Type / effect check only |
 | **fmt** | `lyn --fmt file.lyn` | Pretty-print from what Lyn understood | AST reprint |
-| **VM** | `lyn --compile in.lyn -o out.bc` · `lyn --vm out.bc` | Compile to bytecode, then run it | `LYNBC002` stack VM image |
-| **AOT** | `lyn --aot in.lyn -o bin` · `--emit-asm` · `--build` | Build a real binary ahead of time | Through `cc`; what it cannot lower → `--alone`: this binary and the program in one file |
-| **native** | `lyn --native file.lyn` | The older way, through `cc` | Same lower as AOT; gap → the default way + stderr notice |
+| **AOT** | `lyn --aot in.lyn -o bin` | Build a real binary ahead of time | This binary and the program, already machine code, in one file of about 340 KB that needs nothing |
+| **as** | `lyn as -o out a.S b.S` | Assemble and link | x86-64, AT&T syntax, static Linux program |
 | **harness** | `lyn harness …` | Talk to peers / agents on the wire | INTENT / `lyn_ir` — not prose |
 | **hot-patch** | `lyn --hot-patch base patch` | Patch a live program under the rules | Hot edit + re-check under law |
 
@@ -131,16 +141,14 @@ Same `lyn` binary — pick how hard you want to lower.
 lyn "$LYN_VAULT/corpus/hello.lyn"
 lyn --check "$LYN_VAULT/corpus/hello.lyn"
 lyn --aot "$LYN_VAULT/corpus/hello.lyn" -o /tmp/hi && /tmp/hi
-lyn --emit-asm "$LYN_VAULT/corpus/hello.lyn" -o /tmp/hi.S
 ```
 
 ```mermaid
 flowchart TB
   FE[src/front fe.S] --> Bin[lyn]
-  Host[src/host · kernel · cli] --> Bin
-  Bin --> Eval[eval]
-  Bin --> VM[VM]
-  Bin --> AOT[AOT / native]
+  Host[src/host] --> Bin
+  Bin --> Run[machine code in the process]
+  Bin --> AOT["--aot: one file"]
 ```
 
 ---
@@ -185,19 +193,17 @@ f/main()>U/io{n:=0@n<3{n=(n+1)}?n==3{print("looped")}:{print("fail")}}
 
 | Path | Role |
 |------|------|
-| `src/front/` | Frontend — lex → check → eval / compile (`fe.S`) |
-| `src/host/` | Host surface — kits, spine, native, quantum, tui, … |
-| `src/kernel/` | Hot int / cmp / overflow primitives |
-| `src/cli/` | `lyn` entry |
+| `src/front/` | Frontend — lex → parse → check (`fe.S`) |
+| `src/host/x86_64/jit.S` | Machine code from the parsed program |
+| `src/host/x86_64/core/` | Our C library: system calls, memory, heap, text, numbers, time |
+| `src/host/` | `lyn` entry (`native.S`), debugger, tests, collector, kits, … |
 | `src/lang/` | `.lyn` policy / kit wrappers over HostCall |
-| `runtime/` | Extra asm helpers |
-| `std/` | Prelude |
+| `std/` | Library in Lyn: TLS, network, archives, the assembler (`x86.lyn`), … |
+| `tools/cmd/` | One file for each `lyn NAME` |
 
 ```mermaid
 flowchart TB
-  CLI[src/cli] --> FE[src/front]
-  FE --> Host[src/host]
-  FE --> Kernel[src/kernel]
+  FE[src/front] --> Host[src/host]
   Lang[src/lang .lyn] --> Host
   Std[std] --> FE
 ```
@@ -208,11 +214,11 @@ flowchart TB
 
 | Pillar | Reality |
 |--------|---------|
-| **Language** | `.lyn` → parse → check → eval · VM · AOT |
+| **Language** | `.lyn` → parse → check → machine code |
 | **Law** | Effects · `@pre/@post/@fuel` · E### · epistemic lattice |
 | **Wire** | `lyn harness` INTENT · prose → **E540** · fleets |
-| **Runtime** | Asm FE (`src/front` · `src/host` · `src/kernel`) — **no** Rust under `crates/` (**F-ASM-99**) |
-| **Lower** | default `lyn file` = auto-AOT · `--aot` / `--emit-asm` / `--native` · soft gap → eval · hard `--aot` → **E400** |
+| **Runtime** | Asm FE (`src/front` · `src/host`) — **no** Rust under `crates/` (**F-ASM-99**) |
+| **Lower** | `lyn file` in the process · `--aot` one file · what cannot be compiled is an error, never a slower way |
 
 ---
 
@@ -234,18 +240,45 @@ flowchart TB
 
 ## Performance
 
-Three speeds — do not mix the claims:
+Two things — do not mix the claims:
 
-| Path | What it is | Role | vs C++/Rust |
-|------|------------|------|-------------|
-| **Pack kernels** | Freestanding asm (`algo10_x86_64.S`) · F-SPEED / #508 | Hand hot loops | **Beats both** on Top-10 (below) |
-| **`.lyn` → AOT** | `lyn --aot file.lyn` lowers to native · F-SUP-02/03 | **Language** hot path | **Beats both** on supported loops (sum/saxpy/hash/while) |
-| **`.lyn` in the process** | `lyn file.lyn` · machine code made while it runs (`jit.S`) | Full language · kits | Not measured against them yet; `fib(38)` takes 2.5 times what the `cc` path takes |
-| **`.lyn` tree-walk** | `lyn --tree file.lyn` walks the AST | Correctness · full language · kits | **~100×+ slower** than C on tight loops — reference / debug, not the race |
+| Path | What it is | vs C |
+|------|------------|------|
+| **`.lyn`** | `lyn file.lyn` or `lyn --aot`: the same machine code | As fast as C `-O3` or faster in the programs of the table below |
+| **Pack kernels** | Hand-written asm, outside of this repo (`$LYN_VAULT`) · #508 | Beats C++ and Rust on Top-10 (table of 2026-12-17). It says nothing about programs in Lyn |
 
-**Tree-walk** = `--tree` visits each AST node in software. Measured (N=5 000 increment loop): eval ≈ **139×** C `-O3`; same program via **`--aot`** is in the C/Rust band and **wins** on F-SUP gates. So we do **not** try to make the interpreter beat `-O3` — we **lower** `.lyn` (widen AOT / fewer E400 fallbacks). That is how the *language* wins.
+Measured 2026-12-22, median of 5 runs, 2 cores, start of the program included. `before` is the version without an optimizer. Whole numbers of
+Lyn say when they do not fit and lists when a place is not there; those of C do not. The programs are in `tests/bench`. The C is `gcc -O3` 13, the same algorithm by hand:
 
-**Bars (2026-12-17):** **F-AOT-100** 64/64 · **F-PARITY-100** 35-file language matrix (`vm_parity_smoke`) · **F-AOT-LANG+** · **F-AOT-DATA 100%** · **#522/#519/#517/#518** AOT ports · **polyglot language doors dropped** (E541; sql/sh/pg/net/browser hosts remain) · quantum stays E400.
+| Program | before | now | C `-O3` | now / C |
+|---|---|---|---|---|
+| `ack(2, 300)`, 400 times: recursion | 169.0 ms | 1.5 ms | 28.2 ms | 0.05 |
+| `fib(35)` | 54.9 ms | 1.0 ms | 14.1 ms | 0.07 |
+| `tak`: recursion | 178.1 ms | 3.6 ms | 48.8 ms | 0.07 |
+| random numbers (multiply, add, 31 bits) | 500.8 ms | 69.9 ms | 126.5 ms | 0.55 |
+| product of two lists of 10,000 numbers, 5,000 times | 285.5 ms | 10.9 ms | 18.1 ms | 0.60 |
+| eight queens | 1.5 ms | 1.2 ms | 1.8 ms | 0.66 |
+| primes by division | 64.0 ms | 62.8 ms | 94.8 ms | 0.66 |
+| 100 million `x * 0.5 + 1.25` | 623.6 ms | 108.8 ms | 161.5 ms | 0.67 |
+| biggest of a list, and a list of the even ones, 1,000 times | 577.3 ms | 13.1 ms | 18.9 ms | 0.69 |
+| 200 million `s + (i + i - i / 7)` | 339.2 ms | 88.5 ms | 119.2 ms | 0.74 |
+| Collatz: steps of each number | 349.0 ms | 149.8 ms | 190.9 ms | 0.78 |
+| build a list of 200,000, 20 times | 304.2 ms | 3.8 ms | 4.2 ms | 0.91 |
+| Mandelbrot, 500 x 500 | 140.1 ms | 33.3 ms | 35.0 ms | 0.95 |
+| sum of the digits of 5 million numbers | 118.3 ms | 22.2 ms | 22.7 ms | 0.98 |
+| go over a list of 1 million, 50 times | 269.0 ms | 26.0 ms | 26.1 ms | 1.00 |
+| go over a list of Floats and add them | 739.2 ms | 28.5 ms | 28.2 ms | 1.01 |
+| greatest common divisors | 109.8 ms | 100.5 ms | 100.0 ms | 1.01 |
+| pi as a sum of fractions | 226.0 ms | 56.8 ms | 55.4 ms | 1.03 |
+
+`fib`, `ack` and `tak` win by asking less: a function of up to three whole numbers that only computes, and calls itself from two places,
+remembers its last answers. With that turned off, `ack` and `tak` took 53 and 72 ms: twice and 1.5 times those of C. A recursion that never asks the
+same twice is still that slow. Up to 3% of difference is noise.
+
+What does it: `src/host/x86_64/opt.S`, a compiler of loops and functions of numbers and of lists of numbers (ranges, inlining, registers, no
+repeated work), 8 bytes for each number of a list, and four numbers at a time (AVX2, where the processor has it) for sums, products and
+the biggest or smallest of a list. A file made with `--aot` may go to another processor: it does not use FMA, and
+`x * 0.5 + 1.25` takes there 160 ms, as in C. Loops with texts, maps, records or lists of lists are not in it: they run as before.
 
 ### Hot-path Top-10 (pack asm · fair three-way)
 
@@ -270,34 +303,10 @@ Same algorithms in **Lyn pack asm · C++ (`-O3`) · Rust (`opt-level=3`)** — w
 | **9 · CRC32** | ~0.086 ms | ~7.73 ms | ~4.10 ms | **+99%** | **+98%** | win |
 | **10 · SAXPY** | ~0.040 ms | ~0.062 ms | ~0.062 ms | **+36%** | **+36%** | win |
 
-**All Top-10 win** vs C++ and Rust (strict `lyn < other`, median-of-7; 16/16 gate loops). This table is **pack asm**, not tree-walk eval.
-
-### `.lyn` → AOT (language path · F-SUP)
-
-Same idea as Top-10, but the **source is `.lyn`** lowered with `lyn --aot` (not tree-walk). Gate: each algo Lyn/C and Lyn/Rust **&lt; 1.0**.
-
-| Algo | vs C++ | vs Rust | Suite |
-|------|--------|---------|-------|
-| hot-while | **~+58%** | **~+59%** | F-SUP-02 |
-| sum / saxpy / hash / while | **all win** (hash ~+2%, while ~+60%) | **all win** | F-SUP-03 |
-
-### Recursion + parallelism (AOT)
-
-Honest baselines: recursion vs `gcc -O3 -fno-optimize-sibling-calls` (stock `-O3` turns `down` into `xor;ret` and `fact` into a loop). Parallel list sum vs serial C and OpenMP 2-thread (anti-DCE).
-
-| Workload | Result | Notes |
-|----------|--------|-------|
-| Tail-rec `down(100)` | **win ~3×** vs C no-sib | Dynamic frames + self-TCO (`jmp`) |
-| `fact(12)` (non-tail) | **win** vs C no-sib | Param in `%rbx`, `lea -1`, `imul %rbx`, `jcc` on flags |
-| `par_sum` on int lists | **win** vs serial C **and** OpenMP×2 | `aot_rt.S` main+1 pthread, 4× unroll, `-pthread` |
-| Pack Top-10 + F-SUP-02/03 | **all win** | unchanged |
-
-Stock `gcc -O3` without `-fno-optimize-sibling-calls` is **not** the recursion bar — it deletes the work. Tree-walk eval is still the slow path; these wins are **`.lyn` → AOT**.
+**All Top-10 win** vs C++ and Rust (strict `lyn < other`, median-of-7; 16/16 gate loops). This table is **pack asm**, not programs in Lyn.
 
 ```bash
 "$LYN_VAULT/scripts/f_speed_algo10_bench.sh"
-"$LYN_VAULT/scripts/f_sup_02_bench.sh"
-"$LYN_VAULT/scripts/f_sup_03_multi_algo.sh"
 "$LYN_VAULT/scripts/f_lang_10_compile_lean.sh"
 "$LYN_VAULT/scripts/f_speed_product_bench.sh"
 "$LYN_VAULT/scripts/f_super_mem_bench.sh"
@@ -324,28 +333,23 @@ Same language as humans — one `.lyn` surface. Peers speak **wire**, not chat.
 |---------|-----------|
 | OS/FFI shim marked TAINTED; `.lyn` remains the API | Shipping Lattice/Zap/**product engines** as Python/Node/Rust *SSOT* “to move faster” |
 | Thin native **window shell** (e.g. OS webview) while UI logic is Lyn | Growing Studio/DB logic in that shell as the real codebase |
-| Track gaps with issues + AOT ports | “We’ll rewrite to Lyn later” without an issue |
+| Track gaps with issues | “We’ll rewrite to Lyn later” without an issue |
 
-Filed: [#530](https://github.com/tobbikz/Lyn/issues/530). Desktop GUI toolkit (P0): [#531](https://github.com/tobbikz/Lyn/issues/531). Banners in `kits.S` / `aot_rt.S`.
+Filed: [#530](https://github.com/tobbikz/Lyn/issues/530). Desktop GUI toolkit (P0): [#531](https://github.com/tobbikz/Lyn/issues/531). Banners in `kits.S`.
 
 **GUI own-UI bar:** products paint every pixel on `gui.canvas` (`std/ui.lyn` kit); the host keeps hover/focus/scroll/edit state. Window, letters and pixels are Lyn too: no GTK, cairo or other library. Linux today; Windows and macOS wait for the runtime port. Runnable example: `lyn examples/studio.lyn`. Bar + toolchain findings: [`docs/GUI_BAR.md`](docs/GUI_BAR.md).
-
-**AOT arguments (#525):** user functions lower with up to 48 arguments; the first six travel in registers.
 
 ---
 
 ## Contributions
 
-**Default path is AOT.** Lyn’s production hot path is `lyn --aot` (fail-closed **E400** when something cannot lower). Eval is the reference interpreter — not where new product work should stop.
+**There is one way to run.** A function that cannot become machine code is an error with a number, not a slower way. A new piece of the language goes in `jit.S`.
 
 | Do | Don’t |
 |----|--------|
-| Ship new builtins/kits with **`aot_rt.S` + `aot_kit_call`** + corpus **AOT ≡ eval** | Land HostCall-only surfaces that stay forever-E400 without an issue |
-| Widen AOT and `jit.S` for language/data/kit work (same bar as INTENT / Ten / `col_*`) | Assume `std/` or a `.lyn` wrapper makes a kit AOT automatically |
-| Open/track gaps under [#515](https://github.com/tobbikz/Lyn/issues/515) if a port is large | Silent `--native` bridges for new work (honesty notice is legacy, not the goal) |
-| Keep foreign power **TAINTED** until `verify_gate` | Claim AOT support without a smoke |
-
-Port queue (kits still E400 today): [#515](https://github.com/tobbikz/Lyn/issues/515) · children #516–#522.
+| Write it in `.lyn`; what needs a system call or speed, in assembly | Link, load, vendor or download the library of someone else |
+| Ship each change with a test under `tests/` and a measure before and after | Bring back an interpreter “to compare” |
+| Keep foreign power **TAINTED** until `verify_gate` | Claim support without a test |
 
 ---
 

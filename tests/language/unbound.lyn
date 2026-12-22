@@ -1,0 +1,5 @@
+// A function does not see the variables of who calls it.
+m/unbound
+f/f(x:I)>I{^x+y}
+f/main()>U/io{y:=3 print(f(1)) print(y)}
+// expect-err: lyn: E311: unbound y (in fn unbound.f) at unbound.lyn:3

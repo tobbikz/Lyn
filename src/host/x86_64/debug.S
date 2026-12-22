@@ -2,7 +2,7 @@
  *
  * Every statement keeps its position in the 4 bytes after its kind:
  *   (index into loaded[] << 20) | line        0 = unknown
- * Pointers in eval_fn / eval_stmts keep one entry per depth, so an error can name
+ * Pointers in fn_call / eval_stmts keep one entry per depth, so an error can name
  * the statement of every active call.
  */
 	.section	.note.GNU-stack,"",@progbits
@@ -66,6 +66,7 @@ dbg_unpack:
 	movl	%edi, %edx
 	andl	$0xfffff, %edx
 	shrl	$20, %edi
+	andl	$0x7ff, %edi
 	leaq	d_q(%rip), %rax
 	cmpl	nloaded(%rip), %edi
 	jge	1f
@@ -73,6 +74,75 @@ dbg_unpack:
 	movq	(%rax,%rdi,8), %rax
 1:	ret
 	.size	dbg_unpack, .-dbg_unpack
+
+/* functions that were written where they are called (opt.S) leave one mark for all of their lines, 0xfe000000 and where they are in the
+ * code: how many above it, and then each: here they become lines. Only rax rcx rdx rsi r8 r9 are lost */
+	.globl	run_rows
+	.type	run_rows, @function
+run_rows:
+	movslq	call_depth(%rip), %rcx
+	movl	$4095, %eax
+	cmpq	%rax, %rcx
+	cmovg	%rax, %rcx
+	leaq	run_loc_arr(%rip), %rdx
+1:	testq	%rcx, %rcx
+	jle	9f
+	movl	(%rdx,%rcx,4), %eax
+	cmpl	$0xfe000000, %eax
+	jae	2f
+	decq	%rcx
+	jmp	1b
+2:	andl	$0x1ffffff, %eax
+	leaq	0x60000000(%rax), %rsi		/* JB of jit.S */
+	movslq	(%rsi), %r8
+	subq	%r8, %rcx
+	jle	9f
+	leaq	(%rdx,%rcx,4), %r9
+3:	addq	$4, %rsi
+	movl	(%rsi), %eax
+	movl	%eax, (%r9)
+	addq	$4, %r9
+	decq	%r8
+	jns	3b
+	decq	%rcx
+	jmp	1b
+9:	ret
+
+/* rdi how deep > rax the function that runs there. A fast one (jit.S) only leaves its line, with the highest bit set: it is the last
+ * function of that file that begins before it */
+	.globl	run_fn_at
+	.type	run_fn_at, @function
+run_fn_at:
+	call	run_rows
+	leaq	run_loc_arr(%rip), %rax
+	movl	(%rax,%rdi,4), %ecx
+	testl	%ecx, %ecx
+	js	1f
+	leaq	run_fn_arr(%rip), %rax
+	movq	(%rax,%rdi,8), %rax
+	ret
+1:	andl	$0x7fffffff, %ecx
+	movl	%ecx, %r8d
+	andl	$0x7ff00000, %r8d		/* no line of another file */
+	movq	fns(%rip), %rdx
+	movslq	nfns(%rip), %rsi
+	xorl	%eax, %eax
+2:	decq	%rsi
+	js	4f
+	cmpl	$0, 88(%rdx)
+	jle	3f
+	movq	80(%rdx), %r9
+	movl	4(%r9), %r9d
+	cmpl	%ecx, %r9d
+	ja	3f
+	cmpl	%r8d, %r9d
+	jb	3f
+	movl	%r9d, %r8d
+	movq	%rdx, %rax
+3:	addq	$96, %rdx
+	jmp	2b
+4:	ret
+	.size	run_fn_at, .-run_fn_at
 
 /* called by die after the message: " at file:line", then the active calls */
 	.globl	dbg_die_ctx
@@ -87,7 +157,8 @@ dbg_die_ctx:
 	call	.Ldc_at
 	jmp	.Ldc_out
 .Ldc_run:
-	movslq	eval_depth(%rip), %rbx
+	call	run_rows
+	movslq	call_depth(%rip), %rbx
 	testq	%rbx, %rbx
 	jle	.Ldc_parse
 	cmpq	$4095, %rbx
@@ -103,12 +174,12 @@ dbg_die_ctx:
 	js	.Ldc_more
 	movq	%rbx, %rdi
 	leaq	d_from(%rip), %rsi
-	movq	stderr@GOTPCREL(%rip), %rax
+	leaq	stderr(%rip), %rax
 	movq	(%rax), %rdx
 	call	dbg_frame
 	jmp	.Ldc_bt
 .Ldc_more:
-	movq	stderr@GOTPCREL(%rip), %rax
+	leaq	stderr(%rip), %rax
 	movq	(%rax), %rdi
 	leaq	d_more(%rip), %rsi
 	movl	%ebx, %edx
@@ -119,7 +190,7 @@ dbg_die_ctx:
 	movq	cur_src_path(%rip), %rdx
 	testq	%rdx, %rdx
 	je	.Ldc_out
-	movq	stderr@GOTPCREL(%rip), %rax
+	leaq	stderr(%rip), %rax
 	movq	(%rax), %rdi
 	leaq	d_infile(%rip), %rsi
 	xorl	%eax, %eax
@@ -136,7 +207,7 @@ dbg_die_ctx:
 	call	dbg_unpack
 	movl	%edx, %ecx
 	movq	%rax, %rdx
-	movq	stderr@GOTPCREL(%rip), %rax
+	leaq	stderr(%rip), %rax
 	movq	(%rax), %rdi
 	leaq	d_at(%rip), %rsi
 	xorl	%eax, %eax
@@ -152,14 +223,14 @@ dbg_crash:
 	movl	%edi, %ebx
 	xorl	%edi, %edi
 	call	fflush@PLT
-	movq	stderr@GOTPCREL(%rip), %rax
+	leaq	stderr(%rip), %rax
 	movq	(%rax), %rdi
 	leaq	d_crash(%rip), %rsi
 	movl	%ebx, %edx
 	xorl	%eax, %eax
 	call	fprintf@PLT
 	call	dbg_die_ctx
-	movq	stderr@GOTPCREL(%rip), %rax
+	leaq	stderr(%rip), %rax
 	movq	(%rax), %rsi
 	movl	$10, %edi
 	call	fputc@PLT
@@ -217,8 +288,12 @@ dbg_frame:
 	call	dbg_unpack
 	movq	%rax, %r8
 	movl	%edx, %r9d
-	leaq	run_fn_arr(%rip), %rax
-	movq	(%rax,%rbx,8), %rax
+	pushq	%r8
+	pushq	%r9
+	movq	%rbx, %rdi
+	call	run_fn_at
+	popq	%r9
+	popq	%r8
 	testq	%rax, %rax
 	je	1f
 	movq	(%rax), %rdx
@@ -270,106 +345,9 @@ ty_die_arity:
 	.size	ty_die_arity, .-ty_die_arity
 
 /* ---- AOT: line info and the names used by run-time traps ---- */
-	.globl	dbg_aot_head
-	.type	dbg_aot_head, @function
-dbg_aot_head:
-	pushq	%rbx
-	movq	AF(%rip), %rsi
-	leaq	d_macro(%rip), %rdi
-	call	fputs@PLT
-	xorl	%ebx, %ebx
-1:	cmpl	nloaded(%rip), %ebx
-	jge	2f
-	movq	AF(%rip), %rdi
-	leaq	d_file(%rip), %rsi
-	leal	1(%rbx), %edx
-	movq	loaded(%rip), %rax
-	movq	(%rax,%rbx,8), %rcx
-	xorl	%eax, %eax
-	call	fprintf@PLT
-	incl	%ebx
-	jmp	1b
-2:	popq	%rbx
-	ret
-	.size	dbg_aot_head, .-dbg_aot_head
 
 /* rdi = statement about to be lowered */
-	.globl	dbg_aot_stmt
-	.type	dbg_aot_stmt, @function
-dbg_aot_stmt:
-	movl	4(%rdi), %edi
-	movl	%edi, chk_loc(%rip)
-	testl	%edi, %edi
-	je	1f
-	subq	$8, %rsp
-	movl	%edi, %edx
-	shrl	$20, %edx
-	incl	%edx
-	movl	%edi, %ecx
-	andl	$0xfffff, %ecx
-	movl	%ecx, %r8d
-	movq	chk_fn(%rip), %rax
-	subq	fns(%rip), %rax
-	movl	%edx, %r10d
-	xorl	%edx, %edx
-	movl	$96, %r9d
-	divq	%r9
-	movl	%eax, %r9d
-	movl	%r10d, %edx
-	movq	AF(%rip), %rdi
-	leaq	d_loc(%rip), %rsi
-	xorl	%eax, %eax
-	call	fprintf@PLT
-	addq	$8, %rsp
-1:	ret
-	.size	dbg_aot_stmt, .-dbg_aot_stmt
 
-	.globl	dbg_aot_tail
-	.type	dbg_aot_tail, @function
-dbg_aot_tail:
-	pushq	%rbx
-	pushq	%r12
-	subq	$8, %rsp
-	movq	AF(%rip), %rsi
-	leaq	d_tab(%rip), %rdi
-	call	fputs@PLT
-	xorl	%ebx, %ebx
-1:	cmpl	nfns(%rip), %ebx
-	jge	2f
-	movq	AF(%rip), %rdi
-	leaq	d_tabq(%rip), %rsi
-	movl	%ebx, %edx
-	xorl	%eax, %eax
-	call	fprintf@PLT
-	incl	%ebx
-	jmp	1b
-2:	xorl	%ebx, %ebx
-3:	cmpl	nfns(%rip), %ebx
-	jge	4f
-	leaq	(%rbx,%rbx,2), %r12
-	salq	$5, %r12
-	addq	fns(%rip), %r12
-	xorl	%edi, %edi
-	cmpl	$0, 88(%r12)
-	jle	5f
-	movq	80(%r12), %rax
-	movl	4(%rax), %edi
-5:	call	dbg_unpack
-	movq	%rax, %r9
-	movq	AF(%rip), %rdi
-	leaq	d_tabs(%rip), %rsi
-	movl	%ebx, %edx
-	movq	(%r12), %rcx
-	movq	8(%r12), %r8
-	xorl	%eax, %eax
-	call	fprintf@PLT
-	incl	%ebx
-	jmp	3b
-4:	addq	$8, %rsp
-	popq	%r12
-	popq	%rbx
-	ret
-	.size	dbg_aot_tail, .-dbg_aot_tail
 
 /* ---- lyn debug ---- */
 /* rdi = statement about to run. Called by eval_stmts only when dbg_on. */
@@ -385,7 +363,7 @@ dbg_stmt:
 	subq	$288, %rsp
 	andq	$-16, %rsp
 	movq	%rdi, %rbx
-	movslq	eval_depth(%rip), %r12
+	movslq	call_depth(%rip), %r12
 	cmpq	$4095, %r12
 	ja	.Lds_out
 	leaq	run_fn_arr(%rip), %rax
@@ -431,7 +409,7 @@ dbg_stmt:
 1:
 	movq	%r12, %rdi
 	leaq	d_stop(%rip), %rsi
-	movq	stdout@GOTPCREL(%rip), %rax
+	leaq	stdout(%rip), %rax
 	movq	(%rax), %rdx
 	call	dbg_frame
 	movl	4(%rbx), %edi
@@ -440,12 +418,12 @@ dbg_stmt:
 	leaq	d_prompt(%rip), %rdi
 	xorl	%eax, %eax
 	call	printf@PLT
-	movq	stdout@GOTPCREL(%rip), %rax
+	leaq	stdout(%rip), %rax
 	movq	(%rax), %rdi
 	call	fflush@PLT
 	movq	%rsp, %rdi
 	movl	$255, %esi
-	movq	stdin@GOTPCREL(%rip), %rax
+	leaq	stdin(%rip), %rax
 	movq	(%rax), %rdx
 	call	fgets@PLT
 	testq	%rax, %rax
@@ -518,7 +496,7 @@ dbg_stmt:
 	jle	.Lds_prompt
 	movq	%r14, %rdi
 	leaq	d_btl(%rip), %rsi
-	movq	stdout@GOTPCREL(%rip), %rax
+	leaq	stdout(%rip), %rax
 	movq	(%rax), %rdx
 	call	dbg_frame
 	decq	%r14
@@ -528,9 +506,16 @@ dbg_stmt:
 	movl	(%rax,%r12,4), %r14d
 4:	cmpl	env_n(%rip), %r14d
 	jge	.Lds_prompt
+	movslq	%r14d, %rax
+	leaq	(%rax,%rax,2), %rax
+	salq	$4, %rax
+	addq	env(%rip), %rax
+	movq	(%rax), %rax
+	cmpb	$0, (%rax)			/* it has no value yet */
+	je	5f
 	movl	%r14d, %edi
 	call	dbg_var
-	incl	%r14d
+5:	incl	%r14d
 	jmp	4b
 .Lds_p:
 	/* innermost binding of the name in this call */
@@ -651,7 +636,7 @@ dbg_src:
 	call	dbg_unpack
 	movq	%rax, %rdi
 	movl	%edx, %esi
-	movq	stdout@GOTPCREL(%rip), %rax
+	leaq	stdout(%rip), %rax
 	movq	(%rax), %rdx
 	jmp	dbg_src_to
 	.size	dbg_src, .-dbg_src
@@ -728,14 +713,7 @@ d_arity: .string	"check: type: `%s` takes %d argument(s), got %d"
 	.align	8
 d_tynames:
 	.ascii	"U\0\0\0\0\0\0\0Int\0\0\0\0\0Str\0\0\0\0\0Bool\0\0\0\0Float\0\0\0List\0\0\0\0?\0\0\0\0\0\0\0"
-d_file:	.string	"  .file %d \"%s\"\n"
-d_loc:	.string	"  .loc %d %d\n  .set lyn_loc, %d\n  .set lyn_fnix, %d\n"
-d_tab:	.string	"  .section .data.rel.ro,\"aw\"\n  .align 8\n  .globl lyn_fntab\nlyn_fntab:\n"
-d_tabq:	.string	"  .quad .LW%d\n"
-d_tabs:	.string	".LW%d:\n  .string \" (in fn %s.%s) at %s:%%d\\n\"\n"
 /* A trap costs one never-taken jump; its position sits after a cold call. */
-d_macro:
-	.string	"  .set lyn_loc, 0\n  .set lyn_fnix, 0\n  .macro lynfail tgt\n  call \\tgt\n  .long lyn_loc, lyn_fnix\n  .endm\n  .macro lyntrap cc, tgt\n  \\cc 771f\n  .subsection 1\n771:\n  lynfail \\tgt\n  .subsection 0\n  .endm\n"
 d_stop:	.string	"%s.%s at %s:%d\n"
 d_btl:	.string	"  %s.%s at %s:%d\n"
 d_srcl:	.string	"  | %s\n"
@@ -768,17 +746,17 @@ ty_want: .skip	4
 dbg_last: .skip	4
 dbg_watch: .skip 4
 	.align	16
-	.pushsection .bss.z,"aw",@nobits
+	.pushsection .bss.zz,"aw",@nobits
 	.balign	64
 dbg_stack:	.skip	65536	
 	.popsection
 	.align	8
 	.globl	run_loc_arr, run_env_arr
-	.pushsection .bss.z,"aw",@nobits
+	.pushsection .bss.zz,"aw",@nobits
 	.balign	64
-run_loc_arr:	.skip	16384	
+run_loc_arr:	.skip	16448	
 	.popsection
-	.pushsection .bss.z,"aw",@nobits
+	.pushsection .bss.zz,"aw",@nobits
 	.balign	64
 run_env_arr:	.skip	16384	
 	.popsection

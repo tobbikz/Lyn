@@ -1,7 +1,7 @@
 # Build, test, search, debug
 
 ```bash
-lyn build                        # Linux x86_64, needs only cc + binutils; src/lyn.txt says what goes in
+lyn build                        # Linux x86_64, by itself: std/x86.lyn assembles and links; src/lyn.txt says what goes in
 lyn install                      # to ~/.local, whole: lib/lyn and bin/lyn. Another place: lyn install /opt/lyn
 lyn qa                           # every test under $LYN_ROOT/tests, in parallel
 lyn qa -k 553 -t 5 -j 2 tests    # filter by path text, seconds per run, jobs
@@ -10,26 +10,25 @@ lyn debug app.lyn                # stop at the first statement
 lyn debug app.lyn 42 util_fn     # stop at line 42 and on entry to util_fn; after -- the arguments of the program
 ```
 
-The first time there is no Lyn to build Lyn: `mkdir -p target/debug && cc @src/lyn.txt -o target/debug/lyn`, then
-`target/debug/lyn build`. It takes less than a second.
+It takes half a second and needs a Lyn that runs, of any version since 2026-12-22; the README says how to get the first one. The same sources give the same bytes.
 
 ## How a program runs
 
 | Command | What happens |
 |---|---|
-| `lyn FILE`, `lyn --eval FILE` | each function becomes x86-64 machine code inside the process (`src/host/x86_64/jit.S`): at its first call when it has a loop, else at the third. No `cc`, no file on disk |
-| `lyn --tree FILE` | the evaluator alone. The reference to compare with |
-| `lyn --native FILE` | the older way through `cc`; what it cannot lower goes to the first one |
-| `lyn --aot FILE -o OUT` | a binary. With `cc` when it can; if not, `lyn --alone FILE OUT` |
-| `lyn --alone FILE OUT` | one file with this binary and the program, its machine code included. It takes its own arguments and needs neither `cc` nor `lyn` |
+| `lyn FILE [ARG...]`, `lyn --eval FILE` | each function becomes x86-64 machine code inside the process at its first call (`src/host/x86_64/jit.S`). No file on disk |
+| `lyn --aot FILE -o OUT`, `lyn --alone FILE OUT` | one file with this binary and the program, its machine code included. It takes its own arguments and does not need `lyn` |
 
-The evaluator is still needed: functions with contracts, `@fuel` or `?`, records and closures ask it for those steps, and so do
-the debugger and `lyn prof`. `LYN_NAT=why` says what a program leaves to it; `LYN_NAT=0` turns the machine code off.
+There is no interpreter. What cannot become machine code is an error. `lyn debug` and `lyn prof` run the same machine code; while they do, the
+functions of only numbers use the usual form, so that every value can be seen.
+
+A function sees its parameters, its own variables and those of its module, not the ones of who called it: a name that is not there is `E311`.
 
 ## What `lyn --check` finds
 
 `E300` a function that does not exist · `E303` a wrong number of arguments, built-ins too · `E304` `break` or `continue` outside of a loop ·
-`E311` an effect (`/io`, `/fs`, `/net`) that a called function has and this one does not declare.
+`E311` an effect (`/io`, `/fs`, `/net`) that a called function has and this one does not declare, or a name that nothing gives a value to.
+It compiles the whole file, also a module without `main`.
 While it runs, `E515` is `get` outside of a list: it does not give 0 any more.
 
 ## Words
@@ -41,8 +40,7 @@ They are words only where they can be one, so a variable named `not` still works
 
 ## Tests are `.lyn` files
 
-Expectations are `//` comments; each test runs three times: `--tree`, `--eval` and `--native`, and
-the three must say the same:
+Expectations are `//` comments; each test runs once:
 
 | Comment | Meaning |
 |---|---|
@@ -52,13 +50,12 @@ the three must say the same:
 | `// env: K=V` | environment for the run |
 | `// args: --flag` | run once as `lyn --flag FILE` |
 
-A file under `parity/` needs no comments: the three tiers must print the
-same, down to `file:line` in errors, and exit the same. Benchmarks: `lyn bench`.
+`tests/language` has the language, `tests/dogfood` what programs of ours found, `tests/cmd` the commands. Benchmarks: `lyn bench`.
 
 ## Errors
 
 `lyn: E514: division by zero (in fn util.half) at util.lyn:3`, then one `called from`
-line per active call. AOT binaries carry line tables for gdb / addr2line.
+line per active call.
 
 Debugger commands: `s` step, `n` next, `c` continue, `b LINE|FN`, `l` locals,
 `p NAME`, `t` calls, `q` quit. An empty line repeats the last one.
@@ -69,18 +66,19 @@ each step cost. They include the network: bytes in and out and connections, also
 ## Measure
 
 ```bash
-lyn prof app.lyn [ARGS]   # evaluator: totals, then functions and lines by CPU time
-lyn stat [-n 5] app.lyn   # eval, build and native: wall, cpu, peak memory, disk, faults
+lyn prof app.lyn [ARGS]   # totals, then functions and lines by CPU time
+lyn stat [-n 5] app.lyn   # in the process, build, and the built file: wall, cpu, peak memory, disk, faults
 ```
 
+`lyn debug` and `lyn prof` use the code of `jit.S`, a line at a time, not that of the optimizer (`opt.S`): `lyn stat` measures what really runs.
+
 `lyn prof` samples CPU time about every millisecond; calls and allocated bytes are exact.
-`prof` and the debugger run without machine code, so that they can look at every step.
 `disk` is what reached the device; `files` also counts cached reads, pipes and the terminal.
 
 ## Memory
 
-The evaluator and AOT binaries collect garbage (`src/host/x86_64/gc.S`), after 4 MB of it or as much as what lives. `LYN_GC_STRESS=1 lyn qa`
-collects on every allocation and poisons freed cells: run it after touching eval or kits.
+Programs collect garbage (`src/host/x86_64/gc.S`), after 4 MB of it or as much as what lives. `LYN_GC_STRESS=1 lyn qa`
+collects on every allocation and poisons freed cells: run it after touching `jit.S`, `opt.S` or kits. What the collector never has to look at goes in the section `.bss.zz`.
 
 ## Scripts in Lyn, not Python
 
@@ -132,12 +130,11 @@ wrong. No name can leave the folder. `lyn unpack` does it from a terminal. `mem_
 `list_sort(xs, 0)` sorts by bytes and `list_sort(xs, 1)` by number; equal ones keep their order.
 `str_code(s, i)` is the letter at byte `i` times 8, plus how many bytes it takes: divide by 8.
 
-`read_file` reads to the end, also what says no size (`/proc`, pipes). A file that is not there ends the program,
-in eval and compiled. `sys.own_tmp("name")` is a folder for temporary files that only this user can open.
+`read_file` reads to the end, also what says no size (`/proc`, pipes). A file that is not there ends the program. `sys.own_tmp("name")` is a folder for temporary files that only this user can open.
 
 `mem_rows(job)` turns the rows of a database that are in memory into JSON in one step: see `src/host/x86_64/crypt.S`.
 
-`sin cos tan asin acos atan atan2 exp ln pow sqrt floor ceil` are ours (`src/host/x86_64/mathf.S`); libm is not linked. Against the exact value, 20,000 of each:
+`sin cos tan asin acos atan atan2 exp ln pow sqrt floor ceil` are ours (`src/host/x86_64/mathf.S`); no libm. Against the exact value, 20,000 of each:
 within 0.75 units of the last place, and 0.89 for `atan`, 0.96 for `atan2` and 1.73 for `tan`. Without FMA they use the x87 unit, slower.
 
 ## A program in one file
@@ -145,7 +142,7 @@ within 0.75 units of the last place, and 0.89 for `atan`, 0.96 for `atan2` and 1
 A first line that starts with `#!` is ignored, so a `.lyn` file can be run by its name:
 
 ```lyn
-#!/usr/bin/env -S lyn --eval
+#!/usr/bin/env lyn
 m/hello
 f/main()>U/io{print("hello")}
 ```
@@ -154,7 +151,7 @@ f/main()>U/io{print("hello")}
 
 ## Commands written in Lyn
 
-`lyn help` lists them: `build install cat ls cp mv rm mkdir touch head tail wc sort uniq find tree du tee cmp
+`lyn help` lists them: `as build install cat ls cp mv rm mkdir touch head tail wc sort uniq find tree du tee cmp
 pwd which env sleep date echo basename dirname unpack bench`. Each is one file in `tools/cmd`; a new
 command is a new file, and `lyn NAME` runs it. An option they do not know is an error, never ignored. `std/sys.lyn` is the only one that knows the system.
 

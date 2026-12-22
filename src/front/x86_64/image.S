@@ -600,7 +600,15 @@ image_make:
 	subq	$img_at, %rcx
 	cmpq	$img_b+HEAD-img_at, %rcx
 	jb	5f
-	cmpq	$cmd_path, %r12
+	cmpq	$core_data, %r12		/* nor those of the memory, the files and the environment */
+	jb	40f
+	cmpq	$core_data_end, %r12
+	jb	5f
+40:	cmpq	$core_bss, %r12
+	jb	401f
+	cmpq	$core_bss_end, %r12
+	jb	5f
+401:	cmpq	$cmd_path, %r12
 	jb	41f
 	cmpq	$pr_ends, %r12
 	jb	5f

@@ -842,7 +842,7 @@ h_list_dir:
 	movq	%rax, %rdi
 	movq	%rsp, %rsi
 	leaq	tx_nodots(%rip), %rdx
-	movq	alphasort@GOTPCREL(%rip), %rcx
+	leaq	alphasort(%rip), %rcx
 	call	scandir@PLT
 	testl	%eax, %eax
 	js	9f

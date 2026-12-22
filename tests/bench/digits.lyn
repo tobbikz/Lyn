@@ -1,0 +1,14 @@
+m/digits
+f/sumd(n:I)>I{
+  s:=0
+  @n>0{
+    s=s+n-n/10*10
+    n=n/10
+  }
+  ^s
+}
+f/main()>U/io{
+  t:=0
+  %i~range(0,5000000){t=t+sumd(i)}
+  print(t)
+}

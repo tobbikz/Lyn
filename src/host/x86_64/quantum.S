@@ -1018,12 +1018,6 @@ h_quantum_barrier:
 	.globl	q_one
 q_one:	.double 1.0
 q_half:	.double 0.5
-q_inv_sqrt2:
-	.double 0.70710678118654752440	/* 1/√2 */
-q_neg_inv_sqrt2:
-	.double -0.70710678118654752440
-q_neg_one:
-	.double -1.0
 
 /* sign-flip mask (bit 63 set) for xorpd negate */
 	.align 16

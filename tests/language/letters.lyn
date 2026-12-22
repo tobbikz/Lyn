@@ -1,0 +1,29 @@
+m/letters
+f/main()>U/io{
+  s:="ñandú €𝄞!"
+  print(str_len(s))
+  print(txt_len(s))
+  print(txt_slice(s,0,5))
+  print(txt_slice(s,6,8))
+  print(txt_slice(s,7,99))
+  print(txt_slice(s,0-3,1))
+  print(str_concat("[",str_concat(txt_slice(s,5,2),"]")))
+  print(txt_len(""))
+  back:=""
+  %c~txt_list(s){back=str_concat(c,back)}
+  print(back)
+  bad:=str_slice("ñ€",1,4)
+  print(txt_len(bad))
+  print(len(txt_list(bad)))
+}
+// expect: 16
+// expect: 9
+// expect: ñandú
+// expect: €𝄞
+// expect: 𝄞!
+// expect: ñ
+// expect: []
+// expect: 0
+// expect: !𝄞€ údnañ
+// expect: 3
+// expect: 3

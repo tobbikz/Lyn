@@ -1,12 +1,12 @@
-m tui
+m/tui
 
 /// Optional TUI kit (! tui) — not language core.
 
-.f open_default() > U / tui {
+.f/open_default() > U / tui {
   tui_open(80, 24)
 }
 
-.f banner(msg: S) > U / tui {
+.f/banner(msg: S) > U / tui {
   tui_clear()
   tui_put(0, 0, msg)
   tui_present()

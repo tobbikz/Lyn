@@ -9,10 +9,9 @@
 // expect: 3 -2
 m/ffitest
 f/main()>U/io{
-  c:=ffi_lib("libc.so.6")
-  m:=ffi_lib("libm.so.6")
+  c:=0
   print(ffi_call(ffi_sym(c,"strlen"),["hola"]))
-  print(ffi_callf(ffi_sym(m,"pow"),[2.0,10.0]))
+  print(ffi_callf(ffi_sym(c,"pow"),[2.0,10.0]))
   b:=ffi_mem(256)
   print(ffi_call(ffi_sym(c,"snprintf"),[b,256,"%d %s %.2f %d %d %d %d %d %.1f",1,"dos",3.25,4,5,6,7,8,9.5]))
   print(ffi_str(b))

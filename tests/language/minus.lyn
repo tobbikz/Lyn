@@ -1,0 +1,14 @@
+// `-` before a Float: a number of the program, a variable, a call.
+// expect: -1.5 -2.5 -5 -3.5 3.5 -3
+m/minus
+f/same(y:F)>F{^y}
+f/main()>U/io{
+  x:=2.5
+  a:=-1.5
+  b:=-x
+  c:=2.0*-same(x)
+  d:=-(x+1.0)
+  e:=1.0- -x
+  n:=3
+  print(str_join([str_float(a),str_float(b),str_float(c),str_float(d),str_float(e),str_int(-n)]," "))
+}

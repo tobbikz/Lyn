@@ -1,4 +1,5 @@
 m/x509
+i/ip
 i/hash
 i/big
 
@@ -350,11 +351,11 @@ f/text(at:I,n:I)>S/io{
 }
 /// [memory, 4 or 16] of an address in numbers, [0,0] for a name
 .f/numeric(host:S)>L[I]/io{
+  a:=ip.parse(host)
+  ?len(a)==0{^[0,0]}
   b:=ffi_mem(16)
-  ?ffi_int(ffi_sym(0,"inet_pton"),[2,host,b])==1{^[b,4]}
-  ?ffi_int(ffi_sym(0,"inet_pton"),[10,host,b])==1{^[b,16]}
-  r:=ffi_free(b)
-  ^[0,0]
+  %i~range(0,len(a)){r:=ffi_put(b,i,1,get(a,i))}
+  ^[b,len(a)]
 }
 f/is_for(x:L[I],host:S)>B/io{
   at:=get(x,22)

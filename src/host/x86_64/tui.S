@@ -451,7 +451,7 @@ tui_mode:	.skip	4
 tui_cols:	.skip	4
 tui_rows:	.skip	4
 tui_bp:		.skip	4
-	.pushsection .bss.z,"aw",@nobits
+	.pushsection .bss.zz,"aw",@nobits
 	.balign	64
 tui_buf:	.skip	65536	
 	.popsection
