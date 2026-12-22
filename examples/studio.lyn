@@ -286,7 +286,7 @@ f/main()>U/io,fs{
     }
     ?str_len(log)>1500{ log = "activity log\n" }
     n = (n + 1)
-    sleep_ms(30)
+    ?str_len(smoke) + dirty>0{ sleep_ms(30) }:{ r = gui.send(gui.wait(gui.begin(), 1000)) }
   }
   r = gui.send(gui.shutdown(gui.begin()))
 }

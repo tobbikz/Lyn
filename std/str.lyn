@@ -7,6 +7,6 @@ m/str
   ^ str_concat(str_int(v), "")
 }
 
-.f/print_i(v: I) > U {
+.f/print_i(v: I) > U/io {
   print(i_str(v))
 }

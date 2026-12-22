@@ -1,0 +1,37 @@
+m/install
+i/sys
+i/proc
+/// install [PREFIX]          this Lyn for this user: PREFIX/lib/lyn has it whole, PREFIX/bin/lyn is a link to it; PREFIX is ~/.local
+f/main()>U/io,fs{
+  p:=sys.names(sys.known(args(),"",""),"")
+  prefix:=str_concat(env_get("HOME"),"/.local")
+  ?len(p)>0{prefix=get(p,0)}
+  me:=sys.full("/proc/self/exe")
+  at:=str_find(me,"/target/")
+  ?at<0{r:=sys.fail("run it with the lyn of a checkout")}
+  from:=str_slice(me,0,at)
+  home:=sys.join(prefix,"lib/lyn")
+  new:=str_concat(home,".new")
+  ?sys.there(home)==true{?sys.full(home)==from{r:=sys.fail("this one is the installed one")}}
+  ?sys.there(home)==true{?file_exists(sys.join(home,"src/lyn.txt"))==false{r:=sys.fail(str_concat(home," is there and it is not a Lyn: nothing was changed"))}}
+  ok:=sys.remove_tree(new)
+  r:=sys.mkdirs(str_concat(new,"/target/release"))
+  %d~["std","tools","src"]{
+    ?sys.copy_tree(sys.join(from,d),sys.join(new,d))==false{r=sys.fail(str_concat("cannot copy ",d))}
+  }
+  ?sys.copy_file(me,str_concat(new,"/target/release/lyn"))==false{r=sys.fail(sys.why(new))}
+  /// the old one goes only when the new one is whole
+  ok=sys.remove_tree(home)
+  ?sys.rename(new,home)==false{r=sys.fail(sys.why(home))}
+  bin:=str_concat(home,"/target/release/lyn")
+  r=proc.run_here([bin,"--images"],[])
+  r=sys.mkdirs(sys.join(prefix,"bin"))
+  link:=sys.join(prefix,"bin/lyn")
+  ok=sys.unlink(link)
+  r=ffi_int(ffi_sym(0,"symlink"),[sys.full(bin),link])
+  ?r!=0{r=sys.fail(sys.why(link))}
+  r=sys.line(str_concat("installed ",link))
+  ?str_contains(str_join([":",env_get("PATH"),":"],""),str_join([":",sys.folder(link),":"],""))==false{
+    r=sys.line(str_join(["add it to your PATH: export PATH=\"",sys.folder(link),":$PATH\""],""))
+  }
+}

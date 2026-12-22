@@ -508,6 +508,7 @@ cs_note:
 
 /* rdi=name → eax 1 when the evaluator itself answers it (eval_call_core), before any
  * user function of the same name */
+	.globl	cs_core
 	.type	cs_core, @function
 cs_core:
 	pushq	%rbx
@@ -542,7 +543,10 @@ cs_names:
 	.byte	0
 	.text
 	.local	cs_seen
-	.comm	cs_seen, 131072, 32
+	.pushsection .bss.z,"aw",@nobits
+	.balign	32
+cs_seen:	.skip	131072	
+	.popsection
 	.globl	ec_user
 	.comm	ec_user, 4, 4
 
@@ -1108,86 +1112,20 @@ al_\name:
 	ALW	fwrite, fwrite@PLT
 	ALW	fseek, fseek@PLT
 	ALW	ftell, ftell@PLT
-/* sine and cosine of xmm0, without the library of mathematics: an angle less whole quarters of a turn, with pi in three parts
- * of 33, 33 and 64 bits, and then what the processor has. Beyond 2^30 quarters that is not exact any more: then the library is opened after all */
-	.globl	al_sin, al_cos
-al_sin:
-	xorl	%eax, %eax
-	jmp	1f
-al_cos:
-	movl	$1, %eax
-1:	subq	$24, %rsp
-	movsd	%xmm0, (%rsp)
-	fldl	(%rsp)
-	fldt	trig_n(%rip)
-	fmul	%st(1), %st
-	frndint					/* n quarters, x */
-	fld	%st(0)
-	fistpll	8(%rsp)
-	fldt	trig_1(%rip)
-	fmul	%st(1), %st
-	fsubrp	%st, %st(2)
-	fldt	trig_2(%rip)
-	fmul	%st(1), %st
-	fsubrp	%st, %st(2)
-	fldt	trig_3(%rip)
-	fmulp	%st, %st(1)
-	fsubrp	%st, %st(1)
-	movq	8(%rsp), %rcx
-	addq	$0x40000000, %rcx
-	shrq	$31, %rcx
-	jne	5f
-	addq	8(%rsp), %rax
-	testb	$1, %al
-	jne	2f
-	fsin
-	jmp	3f
-2:	fcos
-3:	testb	$2, %al
-	je	4f
-	fchs
-4:	fstpl	(%rsp)
-	movsd	(%rsp), %xmm0
-	addq	$24, %rsp
-	ret
-5:	fstp	%st(0)
-	leaq	trig_s(%rip), %rdi
-	leaq	trig_c(%rip), %rcx
-	testb	%al, %al
-	cmovne	%rcx, %rdi
-	call	math_sym
-	movsd	(%rsp), %xmm0
-	addq	$24, %rsp
-	jmp	*%rax
-/* rdi a name > rax where it is in the library of mathematics of the system, 0 without it */
+/* rdi a name of C's mathematics > rax our function for it (mathf.S), 0 when we have none. For ffi_sym(0,"sin"): no library is opened */
+	.text
 	.globl	math_sym
 math_sym:
-	pushq	%rbx
-	movq	%rdi, %rbx
-	leaq	trig_l(%rip), %rdi
-	movl	$2, %esi
-	call	dlopen@PLT
+	subq	$8, %rsp
+	cmpl	$'l'|'o'<<8|'g'<<16, (%rdi)
+	jne	1f
+	leaq	n_ln(%rip), %rdi		/* log is ln */
+1:	call	ma_find
 	testq	%rax, %rax
-	je	1f
-	movq	%rax, %rdi
-	movq	%rbx, %rsi
-	call	dlsym@PLT
-1:	popq	%rbx
+	je	2f
+	movq	8(%rax), %rax
+2:	addq	$8, %rsp
 	ret
-	.section .rodata
-trig_s:	.string	"sin"
-trig_c:	.string	"cos"
-trig_l:	.string	"libm.so.6"
-	.balign	16
-trig_n:	.quad	0xa2f9836e4e44152a
-	.word	0x3ffe, 0, 0, 0
-trig_1:	.quad	0xc90fdaa200000000
-	.word	0x3fff, 0, 0, 0
-trig_2:	.quad	0x85a308d300000000
-	.word	0x3fdd, 0, 0, 0
-trig_3:	.quad	0x98cc51701b839a25
-	.word	0x3fba, 0, 0, 0
-	.text
 	ALW	popen, popen@PLT
 	ALW	pclose, pclose@PLT
 	ALW	system, system@PLT

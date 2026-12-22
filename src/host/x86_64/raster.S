@@ -1114,7 +1114,10 @@ h_mem_lex:
 	ret
 
 	.local	nm_heads
-	.comm	nm_heads, 65536, 16
+	.pushsection .bss.z,"aw",@nobits
+	.balign	16
+nm_heads:	.skip	65536	
+	.popsection
 	.local	nm_all
 	.comm	nm_all, 8, 8
 	.local	nm_n

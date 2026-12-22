@@ -344,10 +344,10 @@ h_rx_gate:
 	/* save θ/2, compute cos and sin */
 	subq	$80, %rsp		/* 64 for matrix + 16 scratch */
 	movsd	%xmm0, 64(%rsp)	/* save θ/2 */
-	call	al_cos			/* xmm0 = cos(θ/2) */
+	call	ma_cos			/* xmm0 = cos(θ/2) */
 	movsd	%xmm0, 72(%rsp)	/* save c */
 	movsd	64(%rsp), %xmm0
-	call	al_sin			/* xmm0 = sin(θ/2) */
+	call	ma_sin			/* xmm0 = sin(θ/2) */
 	/* Build matrix on stack: [c,0, 0,-s, 0,-s, c,0] */
 	movsd	72(%rsp), %xmm1	/* c */
 	/* xmm0 = s */
@@ -394,10 +394,10 @@ h_ry_gate:
 	mulsd	%xmm1, %xmm0
 	subq	$80, %rsp
 	movsd	%xmm0, 64(%rsp)
-	call	al_cos
+	call	ma_cos
 	movsd	%xmm0, 72(%rsp)
 	movsd	64(%rsp), %xmm0
-	call	al_sin
+	call	ma_sin
 	movsd	72(%rsp), %xmm1	/* c */
 	/* xmm0 = s */
 	xorpd	%xmm2, %xmm2
@@ -442,10 +442,10 @@ h_rz_gate:
 	mulsd	%xmm1, %xmm0
 	subq	$80, %rsp
 	movsd	%xmm0, 64(%rsp)
-	call	al_cos
+	call	ma_cos
 	movsd	%xmm0, 72(%rsp)
 	movsd	64(%rsp), %xmm0
-	call	al_sin
+	call	ma_sin
 	movsd	72(%rsp), %xmm1	/* c = cos(θ/2) */
 	/* xmm0 = s = sin(θ/2) */
 	xorpd	%xmm2, %xmm2

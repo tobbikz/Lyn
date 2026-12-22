@@ -308,7 +308,7 @@ aot_need:
 	.section	.rodata.str1.8
 	.align 8
 .LC6:
-	.string	"lyn 1.10.0-wave5-kits\n  lyn <file>  (auto-AOT; gap→eval) | --eval <file> | --native <file> | --hot-patch base patch | --check | --fmt | harness | --compile | --vm | --aot in -o bin | --emit-asm in -o out.S | --version\n  lyn help  (commands: cat ls cp find ...)\n"
+	.string	"lyn 1.10.0-wave5-kits\n  lyn <file> | --tree <file> | --native <file> | --alone in out | --hot-patch base patch | --check | --fmt | harness | --compile | --vm | --aot in -o bin | --emit-asm in -o out.S | --version\n  lyn help  (commands: cat ls cp find ...)\n"
 .LChot_patch:
 	.string	"--hot-patch"
 	.text
@@ -941,13 +941,24 @@ ff_core:
 	.byte	0
 	.text
 	.local	ff_seen
-	.comm	ff_seen, 163840, 16
+	.pushsection .bss.z,"aw",@nobits
+	.balign	16
+ff_seen:	.skip	163840	
+	.popsection
 	.bss
 	.comm	chk_mod,8,8
 	.comm	chk_fn,8,8
 	.comm	aot_trace,4,4
-	.comm	run_fn_arr,32768,8
-	.comm	run_mod_arr,32768,8
+	.pushsection .bss.z,"aw",@nobits
+	.globl	run_fn_arr
+	.balign	8
+run_fn_arr:	.skip	32768	
+	.popsection
+	.pushsection .bss.z,"aw",@nobits
+	.globl	run_mod_arr
+	.balign	8
+run_mod_arr:	.skip	32768	
+	.popsection
 	.text
 
 /* rdi=method short name (e.g. "tag"). rax=fn* whose name ends with .meth, else 0 */
@@ -2288,6 +2299,11 @@ check_expr:
 	cmpl	%edx, 40(%rbx)
 	jg	.L225
 .L226:
+	movl	%ecx, 12(%rsp)
+	movq	%rbx, %rdi
+	movq	%rbp, %rsi
+	call	call_check			/* text.S: is there such a function, with so many arguments, and may we call it */
+	movl	12(%rsp), %ecx
 	movq	24(%rbx), %rax
 	leaq	.LC17(%rip), %rsi
 	movl	%ecx, (%rsp)
@@ -2703,7 +2719,11 @@ check_stmts:
 .L356:
 	movl	4(%rbx), %eax
 	movl	%eax, chk_loc(%rip)
-	movq	16(%rbx), %rdi
+	cmpl	$8, (%rbx)
+	jb	1f
+	cmpl	$0, chk_loops(%rip)
+	je	.Lck_noloop
+1:	movq	16(%rbx), %rdi
 	testq	%rdi, %rdi
 	je	.L348
 	movq	%r12, %rsi
@@ -2808,7 +2828,9 @@ check_stmts:
 	je	.L353
 	movl	72(%rbx), %esi
 	movq	%r12, %rdx
+	incl	chk_loops(%rip)
 	call	check_stmts
+	decl	chk_loops(%rip)
 .L353:
 	movl	12(%rsp), %eax
 	movl	%eax, chk_n(%rip)
@@ -7364,7 +7386,11 @@ lyn_root:
 	ret
 	.size	lyn_root, .-lyn_root
 	.bss
-	.comm	lyn_root_buf,4096,8
+	.pushsection .bss.z,"aw",@nobits
+	.globl	lyn_root_buf
+	.balign	8
+lyn_root_buf:	.skip	4096	
+	.popsection
 	.text
 	.section	.rodata.str1.1
 .LC99:
@@ -11538,8 +11564,8 @@ parse_add:
 .LFE49:
 	.size	parse_add, .-parse_add
 	.p2align 4
-	.type	parse_cmp, @function
-parse_cmp:
+	.type	parse_cmp0, @function
+parse_cmp0:
 .LFB50:
 	.cfi_startproc
 	pushq	%r12
@@ -11637,7 +11663,7 @@ parse_cmp:
 	jmp	.L1075
 	.cfi_endproc
 .LFE50:
-	.size	parse_cmp, .-parse_cmp
+	.size	parse_cmp0, .-parse_cmp0
 	.p2align 4
 	.type	parse_and, @function
 parse_and:
@@ -11804,6 +11830,14 @@ parse_one_stmt:
 	movaps	%xmm0, 176(%rsp)
 	movaps	%xmm0, 192(%rsp)
 	movaps	%xmm0, 208(%rsp)
+	call	stmt_leave			/* break, continue */
+	testl	%eax, %eax
+	je	.Lpos_other
+	movl	%eax, 96(%rsp)
+	movq	%rdx, 112(%rsp)
+	jmp	.L1101
+.Lpos_other:
+	leaq	.LC121(%rip), %rdi
 	call	match_id
 	testb	%al, %al
 	jne	.L1097
@@ -11874,6 +11908,23 @@ parse_one_stmt:
 	je	.L1178
 	cmpl	$2, %eax
 	je	.L1179
+	cmpl	$3, %eax			/* a text */
+	jne	.Lpat_name
+	movl	$88, %edi
+	movq	%rsi, (%rsp)
+	movl	%edx, 16(%rsp)
+	call	aalloc
+	movq	(%rsp), %rsi
+	movl	16(%rsp), %edx
+	movq	%rax, %rcx
+	movl	$1, (%rcx)
+	movl	$2, 4(%rcx)
+	movq	8(%rsi), %rax
+	movq	%rax, 16(%rcx)
+	incl	%edx
+	movl	%edx, tp(%rip)
+	jmp	.L1125
+.Lpat_name:
 	cmpl	$1, %eax
 	jne	.L1126
 	movl	$88, %edi
@@ -13634,6 +13685,7 @@ parse_file_buf.isra.0:
 	movl	$0, tok_n(%rip)
 	movl	$0, tp(%rip)
 	call	lex_all
+	call	words_all
 	call	compact_only_gate
 	leaq	.LC139(%rip), %rax
 	leaq	.LC140(%rip), %rdi
@@ -14451,7 +14503,18 @@ load_pipeline:
 	movq	$0, chk_fn(%rip)
 	testb	%r13b, %r13b
 	je	.L1376
-	movl	$1, gc_on(%rip)
+	cmpq	$0, img_at(%rip)
+	jne	2f
+	cmpl	$16384, tok_cap(%rip)		/* the pieces of the text of a big program are not needed any more: 32 bytes each */
+	jl	1f
+2:	movq	toks(%rip), %rdi
+	call	fe_free
+	movq	$0, toks(%rip)
+	movl	$0, tok_cap(%rip)
+	movl	$0, tok_n(%rip)
+	xorl	%edi, %edi
+	call	malloc_trim@PLT
+1:	movl	$1, gc_on(%rip)
 	addq	$8, %rsp
 	.cfi_remember_state
 	.cfi_def_cfa_offset 40
@@ -14843,6 +14906,8 @@ import_module:
 	movq	(%rsp), %rcx
 	movq	%rcx, cur_src_path(%rip)
 	movq	%rbx, %rdi
+	call	fe_free
+	movq	toks(%rip), %rdi		/* those of the module */
 	call	fe_free
 	movq	24(%rsp), %rsi
 	movl	20(%rsp), %ecx
@@ -16886,7 +16951,7 @@ eval_expr:
 	cmpl	$8, (%rsi)
 	jbe	.Lsurf_ek
 	cmpl	$15, (%rsi)
-	ja	.L1669
+	ja	.Leval_there
 	movq	%rbp, 176(%rsp)
 	movq	%rsi, %rbp
 	movq	%rbx, %rdi
@@ -16918,6 +16983,17 @@ eval_expr:
 	.text
 	.p2align 4,,10
 	.p2align 3
+.Leval_there:				/* 16: a value that jit.S has already */
+	cmpl	$16, (%rsi)
+	jne	.L1669
+	movq	8(%rsi), %rax
+	movdqu	(%rax), %xmm0
+	movups	%xmm0, (%rbx)
+	movdqu	16(%rax), %xmm0
+	movups	%xmm0, 16(%rbx)
+	movq	32(%rax), %rax
+	movq	%rax, 32(%rbx)
+	jmp	.L1668
 .L1746:
 	movq	176(%rsp), %rbp
 	.cfi_restore 6
@@ -17587,7 +17663,7 @@ eval_stmts:
 	popq	%rcx
 	popq	%rax
 	cmpl	$7, 0(%r13)
-	ja	.L1765
+	ja	.Lev_leave
 	movl	0(%r13), %eax
 	movslq	(%r12,%rax,4), %rax
 	addq	%r12, %rax
@@ -17626,7 +17702,7 @@ eval_stmts:
 	movl	176(%rsp), %eax
 	movl	%eax, 60(%rsp)
 	cmpb	$0, (%rbx)
-	jne	.L1847
+	jne	.Lev_wh_left
 .L1769:
 	movq	24(%r13), %rsi
 	leaq	336(%rsp), %rdi
@@ -17733,10 +17809,12 @@ eval_stmts:
 	movl	176(%rsp), %ecx
 	movaps	%xmm3, (%rsp)
 	cmpb	$0, (%r15)
-	jne	.L1847
+	jne	.Lev_for_left
+.Lev_for_next:
 	addq	$40, %rbx
 	cmpq	%rbx, %r14
 	jne	.L1791
+.Lev_for_end:
 	movq	%rax, 48(%rsp)
 	movl	%edx, 56(%rsp)
 	movl	%ecx, 60(%rsp)
@@ -17768,6 +17846,18 @@ eval_stmts:
 	.p2align 4,,10
 	.p2align 3
 .L1793:
+	cmpl	$1, %eax			/* a text */
+	jne	.L1793n
+	cmpl	$2, 44(%rsp)
+	jne	.L1797
+	movq	16(%rcx), %rdi
+	movq	80(%rsp), %rsi
+	call	qcmp
+	testl	%eax, %eax
+	jne	.L1797
+	jmp	.L1845
+.L1793n:
+
 	testl	%eax, %eax
 	jne	.L1797
 	testb	%bpl, %bpl
@@ -18020,6 +18110,29 @@ eval_stmts:
 .L1854:
 	movq	88(%rsp), %r13
 	jmp	.L1777
+.Lev_leave:				/* break and continue: 2 and 3 where ^ says 1, until a loop takes it */
+	movl	0(%r13), %eax
+	subl	$6, %eax
+	movq	32(%rsp), %rcx
+	movb	%al, (%rcx)
+	pxor	%xmm0, %xmm0
+	movq	72(%rsp), %r15
+	movups	%xmm0, (%r15)
+	movups	%xmm0, 16(%r15)
+	movq	$0, 32(%r15)
+	jmp	.L1848
+.Lev_wh_left:
+	cmpb	$2, (%rbx)
+	jb	.L1847
+	movb	$0, (%rbx)
+	je	.L1777
+	jmp	.L1769
+.Lev_for_left:
+	cmpb	$2, (%r15)
+	jb	.L1847
+	movb	$0, (%r15)
+	je	.Lev_for_end
+	jmp	.Lev_for_next
 .L1765:
 	movq	16(%r13), %rsi
 	leaq	144(%rsp), %rbp
@@ -18145,6 +18258,9 @@ sp_e514s:
 	.type	eval_fn, @function
 	.globl	eval_fn
 eval_fn:
+	jmp	nat_go				/* jit.S: as machine code, or here */
+	.globl	eval_fn_body
+eval_fn_body:
 .LFB76:
 	.cfi_startproc
 	addl	$1, eval_depth(%rip)
@@ -18401,6 +18517,14 @@ eval_fn:
 	.cfi_def_cfa_offset 8
 	subl	$1, eval_depth(%rip)
 	ret
+	.globl	nat_e505, nat_e506, nat_e507
+nat_e506: leaq	.Le506s(%rip), %rdi
+	jmp	1f
+nat_e505: leaq	.Le505s(%rip), %rdi
+	jmp	1f
+nat_e507: leaq	.Lenv_ovf(%rip), %rdi
+1:	xorl	%eax, %eax
+	call	die
 .Le506:
 	leaq	.Le506s(%rip), %rdi
 	xorl	%eax, %eax
@@ -18514,7 +18638,7 @@ eval_fn:
 	.section	.rodata.str1.8
 	.align 8
 .LC243:
-	.base64	"eyJsaSI6MSwiayI6IiVzIiwiYyI6JXMsInIiOiIlcyIsImIiOiIlcyIsImYiOiVzfQoA"
+	.byte	123,34,108,105,34,58,49,44,34,107,34,58,34,37,115,34,44,34,99,34,58,37,115,44,34,114,34,58,34,37,115,34,44,34,98,34,58,34,37,115,34,44,34,102,34,58,37,115,125,10,0
 	.section	.rodata.str1.1
 .Lv2rb2:
 	.string	"rb"
@@ -18531,7 +18655,7 @@ eval_fn:
 .LC249:
 	.string	"LYNBC001"
 .LC250:
-	.base64	"Y29tcGlsZWQgJXMg4oaSICVzCgA="
+	.byte	99,111,109,112,105,108,101,100,32,37,115,32,226,134,146,32,37,115,10,0
 .LC251:
 	.string	"--emit-asm"
 .LC252:
@@ -18579,7 +18703,10 @@ main:
 	movq	%rbx, 168(%rsp)
 	cmpl	$1, %edi
 	.cfi_offset 3, -56
-	jle	.L2067
+	jg	.Lmain_go
+	cmpq	$0, self_off(%rip)		/* a program made by --alone */
+	je	.L2067
+.Lmain_go:
 	movq	8(%rsi), %rbx
 	movq	%r12, 184(%rsp)
 	.cfi_offset 12, -40
@@ -19492,6 +19619,8 @@ main:
 	cmpl	$2, %r13d
 	je	.L2064
 	movl	$1, prof_on(%rip)
+	movl	$3, %ebp			/* what follows the file is for the program */
+	call	own_args
 	jmp	.Lsafe_own
 .Ldebug:
 	/* debug FILE [LINE|FN ...]: stop at the first statement, or at the breakpoints */
@@ -19506,7 +19635,17 @@ main:
 	jge	.Lsafe_own
 	movl	$0, dbg_mode(%rip)
 	movq	(%r12,%rbp,8), %rdi
-	call	dbg_add_bp
+	cmpw	$0x2d2d, (%rdi)			/* -- : from here on they are for the program */
+	jne	1f
+	cmpb	$0, 2(%rdi)
+	jne	1f
+	incl	%ebp
+	call	own_args
+	cmpl	$4, %ebp			/* none before it: stop at the first statement */
+	jne	.Lsafe_own
+	movl	$1, dbg_mode(%rip)
+	jmp	.Lsafe_own
+1:	call	dbg_add_bp
 	incl	%ebp
 	jmp	.Ldebug_a
 .Lsafe_own:
@@ -19753,10 +19892,12 @@ reg.0:
 	.local	AOT_NS
 	.comm	AOT_NS,4,4
 	.local	AOT_STRS
-	.comm	AOT_STRS,2048,32
+	.pushsection .bss.z,"aw",@nobits
+	.balign	32
+AOT_STRS:	.skip	2048	
+	.popsection
 	.globl	AF
 	.comm	AF,8,8
-	.local	env_cap
 	.comm	env_cap,4,4
 	.globl	env_n
 	.comm	env_n,4,4
@@ -19767,7 +19908,11 @@ reg.0:
 	.comm	chk_nm,1024,8
 	.local	chk_ty
 	.comm	chk_ty,512,4
-	.comm	http_buf,65536,32
+	.pushsection .bss.z,"aw",@nobits
+	.globl	http_buf
+	.balign	32
+http_buf:	.skip	65536	
+	.popsection
 	.globl	env
 	.comm	env,8,8
 	.local	noffers
@@ -19812,7 +19957,6 @@ cur_mod:
 	.comm	tp,4,4
 	.local	tok_cap
 	.comm	tok_cap,4,4
-	.local	tok_n
 	.comm	tok_n,4,4
 	.globl	toks
 	.comm	toks,8,8
@@ -19847,3 +19991,36 @@ line_no:
 	.long	-1074790400
 	.ident	"GCC: (GNU) 16.2.1 20260810"
 	.section	.note.GNU-stack,"",@progbits
+
+/* used by jit.S */
+	.globl	eval_stmts, eval_expr, eval_fn_body, env_push, env, env_n, env_cap, fns, nfns, chk_mod, chk_fn, eval_depth, die, find_fn
+	.globl	run_mod_arr, run_fn_arr, run_loc_arr, run_env_arr, aalloc
+	.globl	ty_find
+	.globl	toks, tok_n, tp, parse_cmp0
+	.local	chk_loops
+	.comm	chk_loops, 4, 4
+	.text
+.Lck_noloop:
+	leaq	wo_break(%rip), %rsi
+	leaq	wo_cont(%rip), %rax
+	cmpl	$8, (%rbx)
+	cmovne	%rax, %rsi
+	leaq	.Lck_nl(%rip), %rdi
+	xorl	%eax, %eax
+	call	die
+	.section .rodata
+.Lck_nl: .string "E304: `%s` outside of a loop"
+	.text
+
+	.text
+	/* the arguments from number ebp on, of r13d at r12, are the ones that args() gives */
+	.type	own_args, @function
+own_args:
+	leaq	(%r12,%rbp,8), %rax
+	movq	%rax, tx_argv(%rip)
+	movl	%r13d, %eax
+	subl	%ebp, %eax
+	jns	1f
+	xorl	%eax, %eax
+1:	movl	%eax, tx_argc(%rip)
+	ret

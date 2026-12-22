@@ -1,0 +1,5 @@
+// expect-err: E303: str_len takes 1 arguments, not 2
+m/check_count
+f/main()>U/io{
+  ?1==2{print(str_len("a","b"))}
+}

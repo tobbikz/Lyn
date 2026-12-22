@@ -68,9 +68,10 @@ spine_try:
 	.type	sp_row, @function
 sp_row:
 	pushq	%rbx
-	cmpl	$0, sp_made(%rip)
+	movq	sp_ix(%rip), %r11
+	testq	%r11, %r11
 	je	5f
-1:	leaq	sp_ix(%rip), %r11
+1:
 	call	8f
 2:	andl	$2047, %eax
 	movl	(%r11,%rax,4), %ebx
@@ -90,9 +91,16 @@ sp_row:
 4:	movl	%ebx, %eax
 	popq	%rbx
 	ret
-5:	pushq	%rdi
+5:	leaq	sp_ixb(%rip), %r11
+	call	sp_fill
+	jmp	1b
+	/* the names in 8 KB of zeros at r11. An image of a command brings it made: src/front/x86_64/image.S */
+	.globl	sp_fill
+sp_fill:
+	pushq	%rbx
+	pushq	%rdi
+	movq	%r11, sp_ix(%rip)
 	leaq	sp_tab(%rip), %rbx
-	leaq	sp_ix(%rip), %r11
 6:	movq	(%rbx), %rdi
 	testq	%rdi, %rdi
 	je	7f
@@ -105,9 +113,9 @@ sp_row:
 62:	movl	%ebx, (%r11,%rax,4)
 	addq	$16, %rbx
 	jmp	6b
-7:	movl	$1, sp_made(%rip)
-	popq	%rdi
-	jmp	1b
+7:	popq	%rdi
+	popq	%rbx
+	ret
 8:	xorl	%eax, %eax			/* rdi a name > eax its number; rsi rcx are lost */
 	movq	%rdi, %rsi
 9:	movzbl	(%rsi), %ecx
@@ -122,11 +130,17 @@ sp_row:
 	xorl	%ecx, %eax
 	ret
 	.size	sp_row, .-sp_row
-	.local	sp_ix, sp_made
-	.comm	sp_ix, 8192, 8
-	.comm	sp_made, 4, 4
+	.local	sp_ixb
+	.pushsection .bss.z,"aw",@nobits
+	.balign	8
+sp_ixb:	.skip	8192	
+	.popsection
+	.comm	sp_ix, 8, 8
 	.local	sp_seen
-	.comm	sp_seen, 8192, 8
+	.pushsection .bss.z,"aw",@nobits
+	.balign	8
+sp_seen:	.skip	8192	
+	.popsection
 	.comm	sp_last, 8, 8
 
 /* eval arg i → Val at rsp scratch via caller frame. Use 64-byte local in helpers. */
@@ -786,6 +800,7 @@ h_quota:
 	call	sp_argi
 	movl	%eax, sp_quota(%rip)
 	movl	$1, sp_qon(%rip)
+	movl	$0, nat_lim(%rip)
 	movl	%eax, %edi
 	jmp	sp_int
 h_reclimit:
@@ -794,6 +809,7 @@ h_reclimit:
 	xorl	%edi, %edi
 	call	sp_argi
 	movl	%eax, sp_recl(%rip)
+	movl	$0, nat_lim(%rip)
 	movl	%eax, %edi
 	jmp	sp_int
 h_lod:
@@ -1318,8 +1334,9 @@ h_get:
 	call	sp_argi
 	cmpl	$4, 8(%rsp)
 	jne	.Lget0
-	cmpl	40(%rsp), %eax
-	jge	.Lget0
+	movslq	40(%rsp), %rsi
+	cmpq	%rsi, %rax
+	jae	get_far
 	movq	32(%rsp), %rsi
 	movslq	%eax, %rax
 	imulq	$40, %rax, %rax
@@ -1347,9 +1364,21 @@ h_get:
 	addq	$56, %rsp
 	jmp	sp_str
 .Lget0:
-	addq	$56, %rsp
-	xorl	%edi, %edi
-	jmp	sp_int
+	leaq	get_need(%rip), %rdi
+1:	andq	$-16, %rsp
+	xorl	%eax, %eax
+	call	al_die
+get_far: movq	%rax, %rdi
+	.globl	get_out
+get_out:					/* rdi an index that is not in a list of rsi */
+	movq	%rsi, %rdx
+	movq	%rdi, %rsi
+	leaq	get_far_t(%rip), %rdi
+	jmp	1b
+	.section .rodata
+get_need: .string "get: the first argument must be a list"
+get_far_t: .string "E515: get: there is no element %ld, the list has %ld"
+	.text
 
 /* autodiff integer finite diff on unary user fn name */
 h_grad:
@@ -7766,6 +7795,22 @@ sp_tab:
 	.quad	n_mem_be, h_mem_be
 	.quad	n_str_code, h_str_code
 	.quad	n_str_chr, h_str_chr
+	.quad	n_txt_len, h_txt_len
+	.quad	n_sin, h_sin
+	.quad	n_cos, h_cos
+	.quad	n_tan, h_tan
+	.quad	n_asin, h_asin
+	.quad	n_acos, h_acos
+	.quad	n_atan, h_atan
+	.quad	n_atan2, h_atan2
+	.quad	n_exp, h_exp
+	.quad	n_ln, h_ln
+	.quad	n_pow, h_pow
+	.quad	n_sqrt, h_sqrt
+	.quad	n_floor, h_floor
+	.quad	n_ceil, h_ceil
+	.quad	n_txt_slice, h_txt_slice
+	.quad	n_txt_list, h_txt_list
 	.quad	n_ffi_lib, h_ffi_lib
 	.quad	n_ffi_sym, h_ffi_sym
 	.quad	n_ffi_call, h_ffi_call
@@ -8005,7 +8050,10 @@ sp_memn: .skip 4
 sp_mem_gid: .skip 4
 sp_world: .skip 4
 sp_wmark: .skip 64
-sp_mem: .skip 3072
+	.pushsection .bss.z,"aw",@nobits
+	.balign	64
+sp_mem:	.skip	3072	
+	.popsection
 sp_skn: .skip 8
 sp_skv: .skip 8
 sp_skc: .skip 8
@@ -8039,11 +8087,17 @@ sp_ent_used: .skip 4
 sp_ent_on: .skip 4
 	.align 8
 	/* G1 batch kit stores (BATCH.md). Fixed tables; counts are 8B. */
-sp_dd:	.skip 2560
+	.pushsection .bss.z,"aw",@nobits
+	.balign	64
+sp_dd:	.skip	2560	
+	.popsection
 sp_ddx:	.skip 8
 sp_dl:	.skip 1024
 sp_dlx:	.skip 8
-sp_dt:	.skip 3072
+	.pushsection .bss.z,"aw",@nobits
+	.balign	64
+sp_dt:	.skip	3072	
+	.popsection
 sp_dtx:	.skip 8
 sp_sg:	.skip 512
 sp_sgx:	.skip 8
@@ -8059,7 +8113,10 @@ sp_hfx:	.skip 8
 sp_pain:	.skip 8
 sp_hunt:	.skip 8
 sp_sil:	.skip 8
-sp_fuelarr: .skip 32768
+	.pushsection .bss.z,"aw",@nobits
+	.balign	64
+sp_fuelarr:	.skip	32768	
+	.popsection
 .globl	sp_fuelarr
 .globl	sp_quota
 .globl	sp_recl
@@ -8080,7 +8137,10 @@ sp_ckpt_memn:	.skip 32	/* 8 × 4 */
 sp_ckpt_clk:	.skip 64	/* 8 × 8 */
 sp_ckpt_lod:	.skip 32	/* 8 × 4 */
 sp_ckpt_lodon:	.skip 32	/* 8 × 4 */
-sp_ckpt_mem:	.skip 24576	/* 8 × 3072 */
+	.pushsection .bss.z,"aw",@nobits
+	.balign	64
+sp_ckpt_mem:	.skip	24576	/* 8 × 3072 */
+	.popsection
 /* degrade: up to 16 entries */
 sp_deg_cnt:	.skip 4
 	.align 8
@@ -8102,7 +8162,10 @@ sp_ws_cnt:	.skip 4
 	.align 8
 sp_ws_names:	.skip 32	/* 4 × 8 */
 sp_ws_memn:	.skip 16	/* 4 × 4 */
-sp_ws_mem:	.skip 12288	/* 4 × 3072 */
+	.pushsection .bss.z,"aw",@nobits
+	.balign	64
+sp_ws_mem:	.skip	12288	/* 4 × 3072 */
+	.popsection
 
 /* ==== G2 batch_wave2 (inlined) ==== */
 /* G2 batch kits — batch_wave2.lyn (F-XC / HF / PH / NS). Linked with spine.S.
@@ -11359,7 +11422,10 @@ g2_strmx: .skip 8
 g2_lat: .skip 512
 g2_latx: .skip 8
 	.align 8
-ia_offers: .skip 4096
+	.pushsection .bss.z,"aw",@nobits
+	.balign	64
+ia_offers:	.skip	4096	
+	.popsection
 ia_count: .skip 8
 	/* reputation store: 16 entries × 40B (ptr, total, succ, sum_conf, spare) */
 	.align 8
@@ -11376,7 +11442,10 @@ sh_nextid: .skip 8
 sh_ids: .skip 64
 sh_memn: .skip 32
 	/* tool streams: 128 entries × 16B (stream_id, value) */
-ts_store: .skip 2048
+	.pushsection .bss.z,"aw",@nobits
+	.balign	64
+ts_store:	.skip	2048	
+	.popsection
 ts_cnt: .skip 8
 ts_nextid: .skip 8
 	/* scar KV store: 32 entries × 16B (key ptr, reason ptr) */
