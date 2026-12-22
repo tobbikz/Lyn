@@ -88,6 +88,9 @@ when nobody gives them a list.
 `std/pattern.lyn` looks for patterns: `p := pattern.make("er+or|fail(ed)?", "")`, `pattern.find(p, s, 0)` gives where,
 `pattern.has(p, s)`, `pattern.swap(p, s, "new")`. No pattern can make it wait for ever.
 
+`std/pack.lyn` opens tar (also gzip, bzip2, zstd and xz), zip and `.deb`: `pack.open("a.tgz", "folder", [], 0)` gives `""` or what is
+wrong. No name can leave the folder. `lyn unpack` does it from a terminal. `mem_unpack` and `mem_msgpack` are the same for memory.
+
 `list_sort(xs, 0)` sorts by bytes and `list_sort(xs, 1)` by number; equal ones keep their order.
 `str_code(s, i)` is the letter at byte `i` times 8, plus how many bytes it takes: divide by 8.
 
@@ -111,7 +114,7 @@ f/main()>U/io{print("hello")}
 ## Commands written in Lyn
 
 `lyn help` lists them: `cat ls cp mv rm mkdir touch head tail wc sort uniq find tree du tee cmp
-pwd which env sleep date echo basename dirname bench`. Each is one file in `tools/cmd`; a new
+pwd which env sleep date echo basename dirname unpack bench`. Each is one file in `tools/cmd`; a new
 command is a new file, and `lyn NAME` runs it. An option they do not know is an error, never ignored. `std/sys.lyn` is the only one that knows the system.
 
 ```bash
@@ -120,6 +123,12 @@ any text, $as 'it' is
 EOF
 lyn find src -name '*.lyn' | lyn wc -l
 ```
+
+They go through big files in assembly (`src/host/x86_64/scan.S`, `grep.S`, `sort.S`), 256 KB at a time: `io_count`, `io_lines`,
+`io_last`, `io_number`, `io_uniq`, `io_cmp`, `io_grep`, `io_sort` and `io_walk` are for any program. With 40 MB they are faster than
+those of GNU (`wc` 14 times, `sort` 3.7, `grep` 2 to 7); `wc -l`, `du`, `cat` and `grep -r` are about equal. With small files the
+start decides, and there they lose: 1.6 to 2.8 ms against 1.1 to 1.5. A command is started with only what it uses of its modules
+(`src/front/x86_64/prune.S`) and without `--check`: `tests/cmd/bulk.lyn` checks them all. `sort` goes by bytes, as with `LC_ALL=C`.
 
 `rm -r` refuses `/`, the current folder and any folder above it, and never follows links.
 

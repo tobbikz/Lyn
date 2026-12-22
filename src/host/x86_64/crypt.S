@@ -1309,17 +1309,27 @@ rw_hexa:	.ascii	"0123456789abcdef"
  * a step, 24 bytes: what, x, y.  0 found  1 the byte x  2 a byte of the set at x (32 bytes, a bit each)  3 go to x  4 go to x and
  * to y  5 beginning of the text  6 end  7 between a word and what is not  8 the other places. x and y in 3 and 4: step numbers */
 	.globl	h_mem_match
-h_mem_match:				/* 0 here list  8 there list  16 marks  24 stack  32 found start  40 turn  48 arguments */
+h_mem_match:
+	subq	$24, %rsp
+	leaq	c_iiiii+4(%rip), %rdi
+	movq	%rsp, %rsi
+	call	rs_args
+	movq	(%rsp), %rdi
+	call	mt_run
+	movl	%eax, %edi
+	addq	$24, %rsp
+	jmp	sp_int
+	.globl	mt_run
+	.type	mt_run, @function
+mt_run:					/* rdi job > eax. 0 here list  8 there list  16 marks  24 stack  32 found start  40 turn */
 	pushq	%rbp
+	pushq	%rbx
 	pushq	%r12
 	pushq	%r13
 	pushq	%r14
 	pushq	%r15
-	subq	$64, %rsp
-	leaq	c_iiiii+4(%rip), %rdi
-	leaq	48(%rsp), %rsi
-	call	rs_args
-	movq	48(%rsp), %rbp
+	subq	$56, %rsp
+	movq	%rdi, %rbp
 	movq	8(%rbp), %rcx
 	movq	40(%rbp), %rax
 	movq	%rax, (%rsp)
@@ -1405,13 +1415,15 @@ h_mem_match:				/* 0 here list  8 there list  16 marks  24 stack  32 found start
 	je	1f
 	movq	%rax, 48(%rbp)
 	movl	$1, %edi
-1:	addq	$64, %rsp
+1:	movl	%edi, %eax
+	addq	$56, %rsp
 	popq	%r15
 	popq	%r14
 	popq	%r13
 	popq	%r12
+	popq	%rbx
 	popq	%rbp
-	jmp	sp_int
+	ret
 /* list rdi with rsi in it: step rdx of a match that starts at rcx, and all it goes to without reading. rsp is 8 lower here */
 .Lmt_add:
 	movq	32(%rsp), %r8			/* r8 = top of the stack */
@@ -1480,7 +1492,13 @@ h_mem_match:				/* 0 here list  8 there list  16 marks  24 stack  32 found start
 	je	72f
 	movzbl	(%r12), %eax
 	call	.Lmt_word
-72:	xorl	%r10d, %eax
+72:	cmpq	$9, %r11			/* 9 no letter before  10 no letter after */
+	jb	74f
+	ja	75f
+	movl	%r10d, %eax
+75:	xorl	$1, %eax
+	jmp	73f
+74:	xorl	%r10d, %eax
 	cmpq	$7, %r11
 	je	73f
 	xorl	$1, %eax

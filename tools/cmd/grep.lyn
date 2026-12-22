@@ -5,26 +5,6 @@ i/pattern
 /// Patterns as grep has them: . [] * ^ $ and \| \( \) \+ \? \{ \}; with -E: | ( ) + ? { }; with -F the text as it is. Also \d \w \s \b. See std/pattern.lyn
 /// Folders are walked, without hidden ones. With no PATH: the standard input when something is sent to it, else this folder. 1 when nothing is found, 2 when a file cannot be read or the pattern is wrong.
 /// A name comes before each line when there may be several files.
-f/letter(k:S)>B{
-  ?k==""{^false}
-  ?str_code(k,0)/8>127{^true}
-  ^str_contains("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789",k)
-}
-f/has(s:S,t:S,word:B)>B{
-  ?word==false{^str_contains(s,t)}
-  from:=0
-  @true==true{
-    k:=str_find(str_slice(s,from,str_len(s)),t)
-    ?k<0{^false}
-    a:=from+k
-    b:=a+str_len(t)
-    free:=letter(str_slice(s,b,b+1))==false
-    ?a>0{?letter(str_slice(s,a-1,a))==true{free=false}}
-    ?free==true{^true}
-    from=a+1
-  }
-  ^false
-}
 /// has it anything that is more than itself?
 f/signs(t:S,f:S)>B{
   all:="\\.[*^$"
@@ -36,167 +16,110 @@ f/signs(t:S,f:S)>B{
   }
   ^false
 }
-/// the same for a pattern: line by line, where the file is in memory
-f/search_like(p:I,n:I,name:S,x:I,f:S,most:I,after:I)>I/io{
-  no:=str_contains(f,"v")
-  quiet:=str_contains(f,"q")
-  ?str_contains(f,"l")==true{quiet=true}
-  ?str_contains(f,"c")==true{quiet=true}
-  number:=str_contains(f,"n")
-  part:=str_contains(f,"o")
-  out:=[]
-  c:=0
-  left:=0
-  at:=0
-  i:=0
-  @at<n{
-    i=i+1
-    e:=ffi_call(ffi_sym(0,"memchr"),[p+at,10,n-at])
-    k:=n-at
-    ?e!=0{k=e-p-at}
-    a:=pattern.find_at(x,p+at,k,0)
-    ok:=(get(a,0)>=0)!=no
-    sep:=":"
-    ?ok==true{
-      c=c+1
-      left=after
-    }:{?left>0{
-      left=left-1
-      ok=true
-      sep="-"
-    }}
-    ?ok==true{?quiet==false{
-      pre:=""
-      ?name!=""{pre=str_concat(name,sep)}
-      ?number==true{pre=str_join([pre,str_int(i),sep],"")}
-      ?part==false{out=push(out,str_concat(pre,text(p+at,k)))}:{
-        @get(a,0)>=0{
-          ?get(a,1)>get(a,0){out=push(out,str_concat(pre,text(p+at+get(a,0),get(a,1)-get(a,0))))}
-          next0:=get(a,1)
-          ?get(a,1)==get(a,0){next0=next0+1}
-          a=[0-1,0-1]
-          ?next0<k{a=pattern.find_at(x,p+at,k,next0)}
-        }
-      }
-    }}
-    at=at+k+1
-    ?most>0{?c>=most{?left==0{at=n}}}
-  }
-  ?len(out)>0{r:=sys.line(str_join(out,"\n"))}
-  ^c
-}
-f/text(at:I,n:I)>S/io{
-  t:=ffi_mem(n+1)
-  r:=ffi_call(ffi_sym(0,"memcpy"),[t,at,n])
-  r=ffi_put(t,n,1,0)
-  s:=ffi_str(t)
-  r=ffi_free(t)
-  ^s
-}
-/// how many lines of this file count; prints them unless told not to. x: the pattern, 0 for a text as it is
-f/search(path:S,name:S,t:S,x:I,f:S,most:I,after:I)>I/io{
-  ?path!="-"{?ffi_int(ffi_sym(0,"access"),[path,4])!=0{
-    r:=sys.say(str_concat("lyn grep: ",sys.why(path)))
-    ^0-1
-  }}
-  a:=sys.all(path)
-  p:=get(a,0)
-  n:=get(a,1)
-  zero:=ffi_call(ffi_sym(0,"memchr"),[p,0,n])
-  ?zero!=0{
-    /// not text: a zero ends our texts, so the whole of it is looked at in memory, as it is
-    found:=false
-    ?x==0{found=ffi_call(ffi_sym(0,"memmem"),[p,n,t,str_len(t)])!=0}:{found=get(pattern.find_at(x,p,n,0),0)>=0}
-    r:=ffi_free(p)
-    ?found==false{^0}
-    loud:=true
-    ?str_contains(f,"q")==true{loud=false}
-    ?str_contains(f,"l")==true{loud=false}
-    ?str_contains(f,"c")==true{loud=false}
-    ?loud==true{r=sys.line(str_join(["binary file ",path," has it"],""))}
-    ^1
-  }
-  ?x!=0{
-    k:=search_like(p,n,name,x,f,most,after)
-    r:=ffi_free(p)
-    ^k
-  }
-  s:=ffi_str(p)
-  r:=ffi_free(p)
-  any:=str_contains(f,"i")
-  no:=str_contains(f,"v")
-  word:=str_contains(f,"w")
-  low:=s
-  ?any==true{low=str_lower(s)}
-  hit:=str_contains(low,t)
-  ?no==false{?hit==false{^0}}
-  quiet:=str_contains(f,"q")
-  ?str_contains(f,"l")==true{quiet=true}
-  ?str_contains(f,"c")==true{quiet=true}
-  ?s==""{^0}
-  ?str_slice(s,str_len(s)-1,str_len(s))=="\n"{
-    s=str_slice(s,0,str_len(s)-1)
-    low=str_slice(low,0,str_len(low)-1)
-  }
-  xs:=str_split(s,"\n")
-  ys:=xs
-  ?any==true{ys=str_split(low,"\n")}
-  number:=str_contains(f,"n")
-  out:=[]
-  c:=0
-  left:=0
-  i:=0
-  @i<len(ys){
-    ok:=has(get(ys,i),t,word)!=no
-    sep:=":"
-    ?ok==true{
-      c=c+1
-      left=after
-    }:{
-      ?left>0{
-        left=left-1
-        ok=true
-        sep="-"
-      }
-    }
-    ?ok==true{?quiet==false{
-      pre:=""
-      ?name!=""{pre=str_concat(name,sep)}
-      ?number==true{pre=str_join([pre,str_int(i+1),sep],"")}
-      out=push(out,str_concat(pre,get(xs,i)))
-    }}
-    i=i+1
-    ?most>0{?c>=most{?left==0{i=len(ys)}}}
-  }
-  ?len(out)>0{r=sys.line(str_join(out,"\n"))}
-  ^c
-}
-f/files(p:S)>L[S]/io,fs{
-  out:=[]
-  k:=get(sys.look(p,false),0)
-  ?k==1{^[p]}
-  ?k!=2{^out}
-  xs:=sys.names_in(p)
+/// bytes one after another in memory, with room after them
+f/bytes(xs:L[I])>I/io{
+  m:=ffi_mem(len(xs)+32)
   i:=0
   @i<len(xs){
-    n:=get(xs,i)
-    ?str_slice(n,0,1)!="."{
-      more:=files(sys.join(p,n))
-      j:=0
-      @j<len(more){
-        out=push(out,get(more,j))
-        j=j+1
-      }
-    }
+    r:=ffi_put(m,i,1,get(xs,i))
     i=i+1
   }
-  ^out
+  ^m
+}
+/// what io_grep needs (src/host/x86_64/grep.S): x the pattern, 0 for t as it is
+f/job(t:S,x:I,f:S,most:I,after:I)>I/io{
+  j:=ffi_mem(128)
+  r:=ffi_call(ffi_sym(0,"memset"),[j,0,128])
+  how:=0
+  ?str_contains(f,"v")==true{how=how+1}
+  ?str_contains(f,"c")==true{?str_contains(f,"q")==false{how=how+2}}
+  ?str_contains(f,"n")==true{how=how+4}
+  ?str_contains(f,"o")==true{how=how+16}
+  ?str_contains(f,"l")==true{how=how+32}
+  ?str_contains(f,"q")==true{how=how+32}
+  ?str_contains(f,"q")==true{f=str_replace(f,"c","")}
+  ?how>31{?str_contains(f,"c")==false{how=how+2}}
+  ?x==0{
+    ?str_contains(f,"w")==true{how=how+8}
+    b:=t
+    ?str_contains(f,"i")==true{
+      t=str_lower(t)
+      b=str_upper(t)
+    }
+    r=mem_ints(j,16,ffi_call(ffi_sym(0,"strdup"),[t]),ffi_call(ffi_sym(0,"strdup"),[b]),str_len(t),1)
+  }:{
+    n:=ffi_get(x,8,8)
+    r=mem_ints(j,48,ffi_get(x,0,8),n)
+    r=ffi_put(j,80,8,ffi_get(x,16,8))
+    m:=pattern.must(x)
+    a:=get(m,0)
+    ?len(a)>1{r=mem_ints(j,16,bytes(a),bytes(get(m,1)),len(a),get(m,2))}
+  }
+  r=mem_ints(j,64,most,after)
+  r=ffi_put(j,0,8,how)
+  ^j
+}
+/// how many lines of this file count; prints them unless told not to
+f/search(path:S,name:S,j:I)>I/io{
+  fd:=sys.open(path)
+  ?fd<0{
+    r:=sys.say(str_concat("lyn grep: ",sys.why(path)))
+    ^0-1
+  }
+  pre:=0
+  ?name!=""{pre=ffi_call(ffi_sym(0,"strdup"),[name])}
+  r:=ffi_put(j,8,8,pre)
+  n:=io_grep(j,fd)
+  ?n<0{r=sys.say(str_concat("lyn grep: ",sys.why(path)))}
+  ?fd>0{r=sys.close(fd)}
+  ?pre!=0{r=ffi_free(pre)}
+  how:=ffi_get(j,0,8)
+  ?n>0{?ffi_get(j,112,8)==1{?how-how/4*4<2{r=sys.line(str_join(["binary file ",path," has it"],""))}}}
+  ^n
+}
+/// the same for all that is below a folder, without what starts with a dot
+f/below(path:S,named:B,j:I,f:S)>I/io{
+  w:=ffi_mem(128)
+  how:=0
+  ?named==true{how=1}
+  ?str_contains(f,"c")==true{how=how+4}
+  ?str_contains(f,"l")==true{how=how+2}
+  ?str_contains(f,"q")==true{how=8}
+  skip:=0
+  ?path=="."{skip=2}
+  r:=mem_ints(w,0,1,0,0,0-1)
+  r=mem_ints(w,32,j,how,skip)
+  n:=io_walk(w,path)
+  ?ffi_get(w,64,8)>0{^0-n-1}
+  ^n
+}
+/// how many letters of ASCII a text has
+f/ascii(t:S)>I{
+  n:=0
+  i:=0
+  @i<str_len(t){
+    ?str_code(t,i)/8<128{n=n+1}
+    i=i+1
+  }
+  ^n
 }
 f/main()>U/io,fs{
   a:=sys.known(args(),"ivwnclqhHrFEos"," -m -A -e ")
   f:=sys.flags_of(a," -m -A -e ")
   p:=sys.names(a," -m -A -e ")
   t:=sys.value(a,"-e","")
+  ?t!=""{
+    /// what follows -e is a text, also when it looks like an option
+    k:=0
+    @get(a,k)!="-e"{k=k+1}
+    b:=list_slice(a,0,k)
+    k=k+2
+    @k<len(a){
+      b=push(b,get(a,k))
+      k=k+1
+    }
+    a=b
+  }
   ?t==""{
     ?len(p)==0{
       r:=sys.say("lyn grep: which text?  lyn grep [-ivwnclqh] [-m N] [-A N] TEXT [PATH...]")
@@ -208,13 +131,16 @@ f/main()>U/io,fs{
   x:=0
   like:=signs(t,f)
   ?str_contains(f,"F")==true{like=false}
-  ?str_contains(f,"o")==true{like=true}
+  ?t==""{like=true}
+  /// a letter above ASCII has two cases of other bytes
+  ?str_contains(f,"i")==true{?str_len(str_lower(t))!=str_len(str_upper(t)){like=true}}
+  ?str_contains(f,"i")==true{?str_len(t)!=ascii(t){like=true}}
   ?like==true{
     q:=t
     ways:="b"
     ?str_contains(f,"E")==true{ways=""}
     ?str_contains(f,"F")==true{
-      /// as it is, for -o: every sign with a \ before it
+      /// as it is: every sign with a \ before it
       ways=""
       q=""
       i:=0
@@ -225,7 +151,7 @@ f/main()>U/io,fs{
       }
     }
     ?str_contains(f,"w")==true{
-      ?ways=="b"{q=str_join(["\\b\\(",q,"\\)\\b"],"")}:{q=str_join(["\\b(",q,")\\b"],"")}
+      ways=str_concat(ways,"w")
     }
     ?str_contains(f,"i")==true{ways=str_concat(ways,"i")}
     x=pattern.make(q,ways)
@@ -234,7 +160,7 @@ f/main()>U/io,fs{
       exit(2)
     }
   }
-  ?str_contains(f,"i")==true{t=str_lower(t)}
+  j0:=job(t,x,f,sys.number(sys.value(a,"-m","0")),sys.number(sys.value(a,"-A","0")))
   many:=len(p)>1
   ?len(p)==0{
     /// a pipe or a file on the standard input is what to read; a terminal is not
@@ -248,50 +174,43 @@ f/main()>U/io,fs{
   hits:=0
   i:=0
   @i<len(p){
-    xs:=[get(p,i)]
-    ?get(p,i)!="-"{
-      k:=get(sys.look(get(p,i),true),0)
-      ?k==0{
-        r:=sys.say(str_concat("lyn grep: ",sys.why(get(p,i))))
-        bad=1
-        xs=[]
-      }
-      ?k==2{
-        many=true
-        xs=files(get(p,i))
-      }
+    one:=get(p,i)
+    k:=1
+    ?one!="-"{k=get(sys.look(one,true),0)}
+    n:=0
+    ?k==0{
+      r:=sys.say(str_concat("lyn grep: ",sys.why(one)))
+      bad=1
     }
-    j:=0
-    @j<len(xs){
-      one:=get(xs,j)
-      show:=str_slice(one,0,2)=="./"
-      name:=one
-      ?show==true{?get(p,i)=="."{name=str_slice(one,2,str_len(one))}}
+    ?k==2{
+      n=below(one,str_contains(f,"h")==false,j0,f)
+      many=true
+      ?n<0{
+        bad=1
+        n=0-n-1
+      }
+    }:{?k>0{
       pre:=""
-      ?many==true{pre=name}
-      ?str_contains(f,"H")==true{pre=name}
+      ?many==true{pre=one}
+      ?str_contains(f,"H")==true{pre=one}
       ?str_contains(f,"h")==true{pre=""}
-      n:=search(one,pre,t,x,f,sys.number(sys.value(a,"-m","0")),sys.number(sys.value(a,"-A","0")))
+      n=search(one,pre,j0)
       ?n<0{
         bad=1
         n=0
       }
-      ?n>0{
-        hits=hits+n
-        ?str_contains(f,"q")==true{exit(0)}
-        ?str_contains(f,"l")==true{r:=sys.line(name)}
-      }
-      ?str_contains(f,"c")==true{
-        ?str_contains(f,"l")==false{
-          c:=str_int(n)
-          ?pre!=""{c=str_join([pre,c],":")}
-          show=len(xs)==1
-          ?n>0{show=true}
-          ?show==true{r:=sys.line(c)}
+      ?str_contains(f,"q")==false{
+        ?str_contains(f,"l")==true{?n>0{r:=sys.line(one)}}:{
+          ?str_contains(f,"c")==true{
+            c:=str_int(n)
+            ?pre!=""{c=str_join([pre,c],":")}
+            r:=sys.line(c)
+          }
         }
       }
-      j=j+1
-    }
+    }}
+    hits=hits+n
+    ?hits>0{?str_contains(f,"q")==true{exit(0)}}
     i=i+1
   }
   ?bad==1{exit(2)}
