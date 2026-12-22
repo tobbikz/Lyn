@@ -750,7 +750,7 @@ d_unb:	.string	"  no variable `%s` here\n"
 d_won:	.string	"  showing the cost of each step"
 d_woff:	.string	"  step cost off"
 d_bpset: .string	"  breakpoint at %s\n"
-d_help:	.string	"  s step   n next (over calls)   c continue   b LINE|FN breakpoint\n  l locals   p NAME print   t trace of calls\n  m measure: time, memory, disk   w cost of each step on/off   q quit   (empty line repeats)"
+d_help:	.string	"  s step   n next (over calls)   c continue   b LINE|FN breakpoint\n  l locals   p NAME print   t trace of calls\n  m measure: time, memory, disk, network   w cost of each step on/off   q quit   (empty line repeats)"
 
 	.bss
 	.align	8
@@ -768,8 +768,17 @@ ty_want: .skip	4
 dbg_last: .skip	4
 dbg_watch: .skip 4
 	.align	16
-dbg_stack: .skip 65536
+	.pushsection .bss.z,"aw",@nobits
+	.balign	64
+dbg_stack:	.skip	65536	
+	.popsection
 	.align	8
 	.globl	run_loc_arr, run_env_arr
-run_loc_arr: .skip 16384
-run_env_arr: .skip 16384
+	.pushsection .bss.z,"aw",@nobits
+	.balign	64
+run_loc_arr:	.skip	16384	
+	.popsection
+	.pushsection .bss.z,"aw",@nobits
+	.balign	64
+run_env_arr:	.skip	16384	
+	.popsection

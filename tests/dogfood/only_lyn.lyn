@@ -1,10 +1,11 @@
 // expect: ok
 // Only .lyn and our own .S. If we do not have it, we make it in Lyn.
-// The list is debt: what is left of other languages, in lines. It may only get shorter: lower
-// a number when the file shrinks, delete the row when it is gone. Never add one.
+// The list is debt: what is left of other languages, as "file lines". It is empty since `lyn build` and `lyn install`. Never add one.
+// Lyn is the language; what is made with it (Zap, for one) is a product, and Lyn is never bent for a product.
+// Still foreign and not counted here: cc (it assembles and links) and libc. Called and not ours: sqlite3 for sql_eval, psql for pg_eval.
 m/only_lyn
 
-f/left()>L{^["install.sh 93","install.ps1 51","scripts/build.sh 35"]}
+f/left()>L{^[]}
 
 f/foreign(name:S)>B{
   parts:=str_split(name,".")

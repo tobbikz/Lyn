@@ -47,19 +47,76 @@ h_ffi_sym:
 	call	sp_args
 	movq	%rbx, %rdi
 	movq	%rax, %rsi
-	pushq	%rax
-	pushq	%rax
-	call	dlsym@PLT			/* library 0: search everything loaded */
-	popq	%rdi
-	popq	%rcx
-	testq	%rax, %rax
-	jne	1f
-	testq	%rbx, %rbx
-	jne	1f
-	call	math_sym			/* and what we do not load ourselves */
-1:	movq	%rax, %rdi
+	call	ffi_find
+	movq	%rax, %rdi
 	addq	$8, %rsp
 	jmp	sp_int
+
+/* rdi a library, 0 all, rsi a name > rax its address. The last ones of library 0 are kept: name (56), address (8) */
+	.globl	ffi_find
+	.type	ffi_find, @function
+ffi_find:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	pushq	%rbp
+	movq	%rsp, %rbp
+	andq	$-16, %rsp
+	movq	%rdi, %rbx
+	movq	%rsi, %r12
+	testq	%rdi, %rdi
+	jne	2f
+	xorl	%eax, %eax
+	xorl	%ecx, %ecx
+1:	movzbl	(%rsi,%rcx), %edx
+	testl	%edx, %edx
+	je	3f
+	imull	$31, %eax
+	addl	%edx, %eax
+	incl	%ecx
+	cmpl	$55, %ecx
+	jb	1b
+2:	xorl	%r13d, %r13d
+	jmp	4f
+3:	andl	$127, %eax
+	shll	$6, %eax
+	leaq	ffi_seen(%rip), %r13
+	addq	%rax, %r13
+	movq	%r13, %rdi
+	call	qcmp
+	testl	%eax, %eax
+	jne	4f
+	movq	56(%r13), %rax
+	testq	%rax, %rax
+	jne	9f
+4:	movq	%rbx, %rdi
+	movq	%r12, %rsi
+	call	dlsym@PLT			/* library 0: search everything loaded */
+	testq	%rax, %rax
+	jne	5f
+	testq	%rbx, %rbx
+	jne	9f
+	movq	%r12, %rdi
+	call	math_sym			/* and what we do not load ourselves */
+	jmp	9f
+5:	testq	%r13, %r13
+	je	9f
+	movq	%rax, 56(%r13)
+	movq	%r13, %rdi
+	movq	%r12, %rsi
+	call	strcpy@PLT
+	movq	56(%r13), %rax
+9:	movq	%rbp, %rsp
+	popq	%rbp
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+	.local	ffi_seen
+	.pushsection .bss.z,"aw",@nobits
+	.balign	16
+ffi_seen:	.skip	8192	
+	.popsection
 
 /* evaluates (sym, [args]) and calls. rax / xmm0 as the function left them */
 	.type	ffi_do, @function
@@ -86,6 +143,8 @@ ffi_do:
 	jne	.Lff_need
 	movslq	32(%rsp), %r12			/* count */
 	movq	24(%rsp), %rbx			/* Val array, alive through the frame */
+	.globl	ffi_go, ffi_bad
+ffi_go:
 	/* room for every argument on the stack, 16-aligned; the registers are taken out first */
 	leaq	1(%r12), %rax
 	andq	$-2, %rax
@@ -142,7 +201,11 @@ ffi_do:
 	movq	24(%r11), %rcx
 	movq	32(%r11), %r8
 	movq	40(%r11), %r9
+	movq	(%r11), %rbx			/* a file, for who counts */
 	call	*%r14
+	cmpq	$0, net_c(%rip)
+	jne	net_count
+ffi_out:
 	leaq	-32(%rbp), %rsp
 	popq	%r15
 	popq	%r14
@@ -153,12 +216,95 @@ ffi_do:
 .Lff_null:
 	leaq	f_null(%rip), %rdi
 	jmp	7f
+ffi_bad:
 .Lff_need:
 	leaq	f_need(%rip), %rdi
 7:	andq	$-16, %rsp
 	xorl	%eax, %eax
 	call	al_die
 	.size	ffi_do, .-ffi_do
+
+/* under the profiler or the debugger: bytes that went by the network. rax what the function r14 gave, rbx its first argument. The
+ * counters are shared, so that the process that speaks TLS for us counts too */
+	.type	net_count, @function
+net_count:
+	pushq	%rax
+	subq	$40, %rsp
+	movsd	%xmm0, (%rsp)
+	testq	%rax, %rax
+	js	9f
+	leaq	net_sym(%rip), %r12
+	cmpq	$0, (%r12)
+	jne	2f
+	leaq	net_names(%rip), %r15
+1:	xorl	%edi, %edi			/* the functions, the first time */
+	movq	%r15, %rsi
+	call	dlsym@PLT
+	movq	%rax, (%r12)
+	addq	$8, %r12
+	addq	$16, %r15
+	cmpb	$0, (%r15)
+	jne	1b
+	leaq	net_sym(%rip), %r12
+2:	xorl	%r15d, %r15d
+3:	cmpq	%r14, (%r12,%r15,8)
+	je	4f
+	incl	%r15d
+	cmpl	$7, %r15d
+	jb	3b
+	jmp	9f
+4:	movl	%ebx, %edi			/* is it a socket of IPv4 or IPv6? */
+	movl	$1, %esi
+	movl	$39, %edx			/* SO_DOMAIN */
+	leaq	16(%rsp), %rcx
+	leaq	24(%rsp), %r8
+	movl	$4, (%r8)
+	call	getsockopt@PLT
+	testl	%eax, %eax
+	jne	9f
+	movl	16(%rsp), %eax
+	cmpl	$2, %eax
+	je	5f
+	cmpl	$10, %eax
+	jne	9f
+5:	movq	net_c(%rip), %rcx
+	movq	40(%rsp), %rax
+	cmpl	$6, %r15d			/* connect */
+	jne	6f
+	lock incq 16(%rcx)
+	jmp	9f
+6:	andl	$1, %r15d			/* 0 comes in, 1 goes out */
+	lock addq %rax, (%rcx,%r15,8)
+9:	movsd	(%rsp), %xmm0
+	addq	$40, %rsp
+	popq	%rax
+	jmp	ffi_out
+	.section .rodata
+net_names: .ascii "read\0\0\0\0\0\0\0\0\0\0\0\0write\0\0\0\0\0\0\0\0\0\0\0recv\0\0\0\0\0\0\0\0\0\0\0\0send\0\0\0\0\0\0\0\0\0\0\0\0"
+	.ascii	"recvfrom\0\0\0\0\0\0\0\0sendto\0\0\0\0\0\0\0\0\0\0connect\0\0\0\0\0\0\0\0\0"
+	.byte	0
+	.text
+	.globl	net_begin
+net_begin:
+	subq	$8, %rsp
+	cmpq	$0, net_c(%rip)
+	jne	9f
+	xorl	%edi, %edi
+	movl	$4096, %esi
+	movl	$3, %edx
+	movl	$0x21, %ecx			/* SHARED ANONYMOUS */
+	movl	$-1, %r8d
+	xorl	%r9d, %r9d
+	call	mmap@PLT
+	cmpq	$-1, %rax
+	je	9f
+	movq	%rax, net_c(%rip)
+9:	addq	$8, %rsp
+	ret
+	.globl	net_c
+	.comm	net_c, 8, 8
+	.local	net_sym
+	.comm	net_sym, 56, 8
 
 	.globl	h_ffi_call
 h_ffi_call:

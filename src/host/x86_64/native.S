@@ -12,7 +12,15 @@ native_try:
 	movl	%edi, %r13d
 	movq	%rsi, %r12
 	movq	%rsi, gc_base(%rip)		/* argv lies above every frame */
-	cmpl	$2, %r13d
+	cmpq	$0, self_off(%rip)		/* a program made by --alone: all that follows are its arguments */
+	je	1f
+	leaq	8(%r12), %rax
+	movq	%rax, tx_argv(%rip)
+	leal	-1(%r13), %eax
+	movl	%eax, tx_argc(%rip)
+	movq	(%r12), %r14
+	jmp	.Lnat_eval_quiet
+1:	cmpl	$2, %r13d
 	jl	.Lnno
 	movq	8(%r12), %rbx
 
@@ -86,7 +94,57 @@ native_try:
 	movl	%eax, %edi
 	call	exit@PLT
 1:
-	leaq	n_obj(%rip), %rsi
+	leaq	n_alone(%rip), %rsi
+	movq	%rbx, %rdi
+	call	qcmp
+	testl	%eax, %eax
+	jne	1f
+	cmpl	$4, %r13d
+	jne	.Lnusage
+	movq	16(%r12), %rdi
+	movq	24(%r12), %rsi
+	call	image_alone
+1:	leaq	n_aot(%rip), %rsi
+	movq	%rbx, %rdi
+	call	qcmp
+	testl	%eax, %eax
+	jne	1f
+	cmpl	$5, %r13d
+	jne	1f
+	movq	24(%r12), %rdi
+	leaq	n_o(%rip), %rsi
+	call	qcmp
+	testl	%eax, %eax
+	jne	1f
+	movl	$1, compile_soft(%rip)
+	leaq	compile_jmp(%rip), %rdi
+	call	setjmp@PLT
+	testl	%eax, %eax
+	jne	2f
+	movq	16(%r12), %rdi
+	movq	32(%r12), %rsi
+	call	aot_build
+	xorl	%edi, %edi
+	call	exit@PLT
+2:	leaq	n_exe(%rip), %rdi		/* what the compiler for cc does not take yet: as one file, with our runtime */
+	leaq	n_lyn(%rip), %rsi
+	leaq	n_alone(%rip), %rdx
+	movq	16(%r12), %rcx
+	movq	32(%r12), %r8
+	xorl	%r9d, %r9d
+	xorl	%eax, %eax
+	andq	$-16, %rsp
+	call	execl@PLT
+	movl	$1, %edi
+	call	exit@PLT
+1:	leaq	n_tree(%rip), %rsi		/* --tree FILE: the evaluator alone, without machine code */
+	movq	%rbx, %rdi
+	call	qcmp
+	testl	%eax, %eax
+	jne	1f
+	movl	$2, nat_state(%rip)
+	jmp	.Leval
+1:	leaq	n_obj(%rip), %rsi
 	movq	%rbx, %rdi
 	call	qcmp
 	testl	%eax, %eax
@@ -123,8 +181,7 @@ native_try:
 	je	.Leval
 
 .Lnno:
-	/* Auto-AOT: bare `lyn file.lyn` → try AOT, gap → eval (same as --native).
-	 * Opt out: --eval FILE · LYN_FORCE_EVAL=1 */
+	/* bare `lyn file.lyn`: machine code made here (jit.S), the same as --eval. --native goes by `cc` */
 	cmpl	$2, %r13d
 	jne	.Lnno_args
 	cmpb	$45, (%rbx)			/* leading '-' = flag */
@@ -132,9 +189,9 @@ native_try:
 	leaq	n_force_eval(%rip), %rdi
 	call	getenv@PLT
 	testq	%rax, %rax
-	jz	.Lauto
+	jz	.Lplain
 	cmpb	$0, (%rax)
-	je	.Lauto
+	je	.Lplain
 	/* LYN_FORCE_EVAL set → FE tree-walk */
 	jmp	.Lnno_fe
 .Lnno_args:
@@ -156,10 +213,9 @@ native_try:
 .Lnno_fe:
 	movl	$1, %eax
 	jmp	.Lnret
-.Lauto:
+.Lplain:
 	movq	%rbx, %r14
-	movl	$1, aot_quiet(%rip)
-	jmp	.Lnat_go
+	jmp	.Lnat_eval_quiet
 .Leval:
 	/* --eval FILE → force tree-walk (skip auto-AOT) */
 	cmpl	$3, %r13d
@@ -233,7 +289,7 @@ native_try:
 	cmpl	$3, %r13d
 	jl	.Lnusage
 	movq	16(%r12), %r14
-	movl	$0, aot_quiet(%rip)
+	movl	$1, aot_quiet(%rip)
 .Lnat_go:
 	/* own directory per run: a fixed /tmp path let two `lyn` run each other's binary */
 	leaq	nat_dir(%rip), %rdi
@@ -932,17 +988,8 @@ aot_kit_call_body:
 	testl	%eax, %eax
 	je	.Lmget
 
-	leaq	n_jparse(%rip), %rsi
-	movq	%r12, %rdi
-	call	qcmp
-	testl	%eax, %eax
-	je	.Ljparse
-
-	leaq	n_jstr(%rip), %rsi
-	movq	%r12, %rdi
-	call	qcmp
-	testl	%eax, %eax
-	je	.Ljstr
+	/* json_parse and json_stringify are not made here (#603): the ones there were knew neither escapes, nor lists, nor lengths.
+	 * They are a gap: the program goes as one file with our runtime (image.S) */
 
 	leaq	n_sfmt(%rip), %rsi
 	movq	%r12, %rdi
@@ -2907,6 +2954,11 @@ aot_kit_call_body:
 n_qa:	.string	"qa"
 n_word:	.string	"abcdefghijklmnopqrstuvwxyz"
 n_images: .string	"--images"
+n_alone: .string	"--alone"
+n_aot:	.string	"--aot"
+n_tree:	.string	"--tree"
+n_exe:	.string	"/proc/self/exe"
+n_lyn:	.string	"lyn"
 n_cmdfmt: .string	"%s/tools/cmd/%s.lyn"
 n_stat:	.string	"stat"
 n_obj:	.string	"--emit-obj"
@@ -2923,7 +2975,7 @@ n_tmpfmt: .string	"%s/run"
 n_main:	.string	"main"
 n_bridge: .string	"AOT gap → eval\n"
 n_dhead: .string	"Constant\nSetLocal\nPrint\nReturn"
-n_use:	.string	"usage: lyn [--eval|--native] FILE | --aot/--build/--emit-asm …"
+n_use:	.string	"usage: lyn [--tree|--native] FILE | --aot SRC -o OUT | --alone SRC OUT | --check FILE"
 n_fail:	.string	"native: emit failed"
 n_si:	.string	"str_int"
 n_sf:	.string	"str_float"

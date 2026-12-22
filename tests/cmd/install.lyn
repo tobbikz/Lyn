@@ -1,0 +1,23 @@
+// expect: hello from the installed one
+// expect: true
+// expect: it is not a Lyn: nothing was changed
+// `lyn install PLACE`: whole, runs from there, and does not remove what is not ours.
+m/install
+i/sys
+i/proc
+f/main()>U/io,fs{
+  d:=sys.own_tmp("install_test")
+  me:=sys.full("/proc/self/exe")
+  a:=proc.run_quiet([me,"install",d],[],"",60000)
+  bin:=sys.join(d,"bin/lyn")
+  t:=sys.join(d,"t.txt")
+  r:=write_file(t,"hello from the installed one\n")
+  b:=proc.run_quiet([bin,"cat",t],["LYN_ROOT="],"",20000)
+  print(str_trim(get(b,1)))
+  print(str_contains(get(proc.run_quiet([bin,"--version"],[],"",20000),1),"lyn 1."))
+  ok:=sys.unlink(sys.join(d,"lib/lyn/src/lyn.txt"))
+  c:=proc.run([me,"install",d],[],"",60000)
+  s:=str_trim(get(c,1))
+  print(str_slice(s,str_find(s,"it is not"),str_len(s)))
+  ok=sys.remove_tree(d)
+}

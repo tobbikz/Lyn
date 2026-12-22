@@ -1,0 +1,5 @@
+// expect-err: E300: there is no function `nope`
+m/check_unknown
+f/main()>U/io{
+  ?1==2{print(nope(1))}
+}

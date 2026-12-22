@@ -1,0 +1,8 @@
+// expect-err: E311: loud needs / io
+m/check_effect
+f/loud()>I/io{
+  print("x")
+  ^1
+}
+f/quiet()>I{^loud()}
+f/main()>U/io{print(quiet())}

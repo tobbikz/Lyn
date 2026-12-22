@@ -12,7 +12,8 @@ i/x509
 /// mode "require" only encrypts: anybody can be at the other end. "verify" also checks the certificate
 /// and that it is for `host`. ca is a file with more authorities to trust; cert and key are ours, for
 /// servers that ask. A process of its own does it, so that the keys are never in the caller.
-/// Not here: TLS 1.1 and older, RSA key exchange, CBC, resuming a session, revocation.
+/// Revoked certificates: std/x509.lyn looks in the lists it is given (`ca` or SSL_CRL_FILE); it does not go for them.
+/// Not here: TLS 1.1 and older, RSA key exchange, CBC, resuming a session, OCSP.
 /// It has had no outside review yet.
 
 f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}

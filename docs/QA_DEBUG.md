@@ -1,17 +1,48 @@
 # Build, test, search, debug
 
 ```bash
-scripts/build.sh                 # Linux x86_64, needs only cc + binutils
+lyn build                        # Linux x86_64, needs only cc + binutils; src/lyn.txt says what goes in
+lyn install                      # to ~/.local, whole: lib/lyn and bin/lyn. Another place: lyn install /opt/lyn
 lyn qa                           # every test under $LYN_ROOT/tests, in parallel
 lyn qa -k 553 -t 5 -j 2 tests    # filter by path text, seconds per run, jobs
 lyn grep [-ivwnclqhrEFo] PATTERN [PATH...]  
 lyn debug app.lyn                # stop at the first statement
-lyn debug app.lyn 42 util_fn     # stop at line 42 and on entry to util_fn
+lyn debug app.lyn 42 util_fn     # stop at line 42 and on entry to util_fn; after -- the arguments of the program
 ```
+
+The first time there is no Lyn to build Lyn: `mkdir -p target/debug && cc @src/lyn.txt -o target/debug/lyn`, then
+`target/debug/lyn build`. It takes less than a second.
+
+## How a program runs
+
+| Command | What happens |
+|---|---|
+| `lyn FILE`, `lyn --eval FILE` | each function becomes x86-64 machine code inside the process (`src/host/x86_64/jit.S`): at its first call when it has a loop, else at the third. No `cc`, no file on disk |
+| `lyn --tree FILE` | the evaluator alone. The reference to compare with |
+| `lyn --native FILE` | the older way through `cc`; what it cannot lower goes to the first one |
+| `lyn --aot FILE -o OUT` | a binary. With `cc` when it can; if not, `lyn --alone FILE OUT` |
+| `lyn --alone FILE OUT` | one file with this binary and the program, its machine code included. It takes its own arguments and needs neither `cc` nor `lyn` |
+
+The evaluator is still needed: functions with contracts, `@fuel` or `?`, records and closures ask it for those steps, and so do
+the debugger and `lyn prof`. `LYN_NAT=why` says what a program leaves to it; `LYN_NAT=0` turns the machine code off.
+
+## What `lyn --check` finds
+
+`E300` a function that does not exist · `E303` a wrong number of arguments, built-ins too · `E304` `break` or `continue` outside of a loop ·
+`E311` an effect (`/io`, `/fs`, `/net`) that a called function has and this one does not declare.
+While it runs, `E515` is `get` outside of a list: it does not give 0 any more.
+
+## Words
+
+`and`, `or` and `not` work on booleans and stop as soon as they know; `break` and `continue` are for the nearest loop; `%x~xs{...}` goes over a list.
+They are words only where they can be one, so a variable named `not` still works.
+
+`str_len`, `str_slice` and `str_find` count bytes. `txt_len`, `txt_slice` and `txt_list` count letters: `str_len("ñandú")` is 7, `txt_len("ñandú")` is 5.
 
 ## Tests are `.lyn` files
 
-Expectations are `//` comments; each test runs with `--eval` and by default:
+Expectations are `//` comments; each test runs three times: `--tree`, `--eval` and `--native`, and
+the three must say the same:
 
 | Comment | Meaning |
 |---|---|
@@ -21,33 +52,34 @@ Expectations are `//` comments; each test runs with `--eval` and by default:
 | `// env: K=V` | environment for the run |
 | `// args: --flag` | run once as `lyn --flag FILE` |
 
-A file under `parity/` needs no comments: `--eval` and the default tier must print the
+A file under `parity/` needs no comments: the three tiers must print the
 same, down to `file:line` in errors, and exit the same. Benchmarks: `lyn bench`.
 
 ## Errors
 
 `lyn: E514: division by zero (in fn util.half) at util.lyn:3`, then one `called from`
-line per active call (eval only). AOT binaries carry line tables for gdb / addr2line.
+line per active call. AOT binaries carry line tables for gdb / addr2line.
 
 Debugger commands: `s` step, `n` next, `c` continue, `b LINE|FN`, `l` locals,
 `p NAME`, `t` calls, `q` quit. An empty line repeats the last one.
 
 In the debugger `m` prints time, memory, disk and collector totals, and `w` prints what
-each step cost.
+each step cost. They include the network: bytes in and out and connections, also those of the process that does TLS.
 
 ## Measure
 
 ```bash
-lyn prof app.lyn          # evaluator: totals, then functions and lines by CPU time
+lyn prof app.lyn [ARGS]   # evaluator: totals, then functions and lines by CPU time
 lyn stat [-n 5] app.lyn   # eval, build and native: wall, cpu, peak memory, disk, faults
 ```
 
 `lyn prof` samples CPU time about every millisecond; calls and allocated bytes are exact.
+`prof` and the debugger run without machine code, so that they can look at every step.
 `disk` is what reached the device; `files` also counts cached reads, pipes and the terminal.
 
 ## Memory
 
-The evaluator and AOT binaries collect garbage (`src/host/x86_64/gc.S`). `LYN_GC_STRESS=1 lyn qa`
+The evaluator and AOT binaries collect garbage (`src/host/x86_64/gc.S`), after 4 MB of it or as much as what lives. `LYN_GC_STRESS=1 lyn qa`
 collects on every allocation and poisons freed cells: run it after touching eval or kits.
 
 ## Scripts in Lyn, not Python
@@ -81,9 +113,10 @@ address, `https://` too: `web.fetch("GET", url, [], "", 20000)` gives the status
 with SCRAM. `std/tls.lyn` is a TLS client, 1.3 and 1.2 (ChaCha20-Poly1305 or
 AES-GCM of 128 or 256 bits, with X25519, P-256 or P-384), over
 `std/big.lyn` (keys and signatures) and `std/x509.lyn` (certificates). The slow steps are ours, in
-`src/host/x86_64/crypt.S`. **It has had no outside review.** It does not do resuming or
-revocation, and it is only the client side. A revoked certificate is accepted until it expires, as `curl` and `psql` do
-when nobody gives them a list.
+`src/host/x86_64/crypt.S`. **It has had no outside review.** It does not resume
+a session, and it is only the client side. Revoked certificates are refused when there is a list of them (PEM `X509 CRL`), in the file `ca` or in the one
+that `SSL_CRL_FILE` names; then each authority of the chain must have one, signed and in date. Without a list a revoked certificate is accepted until it expires,
+as `curl` and `psql` do. Nobody goes to the network for lists, nor for OCSP.
 
 `std/pqc.lyn` has the ciphers that a quantum computer would not break: ML-KEM-1024 (`kem_keys`, `kem_lock`, `kem_open`), ML-DSA-87
 (`dsa_keys`, `dsa_sign`, `dsa_ok`) and SLH-DSA-SHA2-128s (`slh_keys`, `slh_sign`, `slh_ok`), and SHA-3. It gives the same bytes as OpenSSL
@@ -104,6 +137,9 @@ in eval and compiled. `sys.own_tmp("name")` is a folder for temporary files that
 
 `mem_rows(job)` turns the rows of a database that are in memory into JSON in one step: see `src/host/x86_64/crypt.S`.
 
+`sin cos tan asin acos atan atan2 exp ln pow sqrt floor ceil` are ours (`src/host/x86_64/mathf.S`); libm is not linked. Against the exact value, 20,000 of each:
+within 0.75 units of the last place, and 0.89 for `atan`, 0.96 for `atan2` and 1.73 for `tan`. Without FMA they use the x87 unit, slower.
+
 ## A program in one file
 
 A first line that starts with `#!` is ignored, so a `.lyn` file can be run by its name:
@@ -118,7 +154,7 @@ f/main()>U/io{print("hello")}
 
 ## Commands written in Lyn
 
-`lyn help` lists them: `cat ls cp mv rm mkdir touch head tail wc sort uniq find tree du tee cmp
+`lyn help` lists them: `build install cat ls cp mv rm mkdir touch head tail wc sort uniq find tree du tee cmp
 pwd which env sleep date echo basename dirname unpack bench`. Each is one file in `tools/cmd`; a new
 command is a new file, and `lyn NAME` runs it. An option they do not know is an error, never ignored. `std/sys.lyn` is the only one that knows the system.
 
@@ -132,7 +168,7 @@ lyn find src -name '*.lyn' | lyn wc -l
 They go through big files in assembly (`src/host/x86_64/scan.S`, `grep.S`, `sort.S`), 256 KB at a time: `io_count`, `io_lines`,
 `io_last`, `io_number`, `io_uniq`, `io_cmp`, `io_grep`, `io_sort` and `io_walk` are for any program. With 40 MB they are faster than
 those of GNU (`wc` 14 times, `sort` 3.7, `grep` 2 to 7); `wc -l`, `du`, `cat` and `grep -r` are about equal. With small files the
-start decides: 1.3 to 1.6 ms, 1.0 to 1.5 times those of GNU. A command is started with only what it uses of its modules
+start decides: `ls`, `sort` and `find` are faster than those of GNU (0.78 to 0.96 of their time); `echo`, `cat`, `grep`, `wc` and `head` are slower (1.04 to 1.10). A command is started with only what it uses of its modules
 (`src/front/x86_64/prune.S`) and already read: `lyn --images`, that the build calls, leaves one file for each in `target/debug/lyn.images`
 (`src/front/x86_64/image.S`). When the binary, the command or a module of it changed, its text is read as before. `LYN_IMAGES=why` says why
 an image was not used. They start without `--check`: `tests/cmd/bulk.lyn` checks them all. `sort` goes by bytes, as with `LC_ALL=C`.
@@ -143,7 +179,7 @@ an image was not used. They start without `--check`: `tests/cmd/bulk.lyn` checks
 
 `src/host/x86_64/ffi.S`: `ffi_call(ffi_sym(0, "getpid"), [])` calls any function of the C
 library with integers, texts and decimals; `ffi_mem`, `ffi_get`, `ffi_put` work on raw memory.
-This tier always runs in the evaluator.
+Calls are made from the machine code too, and the place of each function is remembered.
 
 `tests/dogfood/only_lyn.lyn` fails when a file in another language appears or grows, shell
 included, or when our assembly starts one more foreign program. Its lists are debt: they only shrink.

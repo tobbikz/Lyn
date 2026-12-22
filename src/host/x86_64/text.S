@@ -5,6 +5,7 @@
  *   str_replace(s, old, new) > S    every match        str_trim(s) > S
  *   str_lower(s) / str_upper(s) > S, ASCII
  *   str_split(s, sep) > L[S]        str_join(xs, sep) > S
+ *   str_* count bytes. By letters: txt_len(s) > I   txt_slice(s, from, to) > S   txt_list(s) > L[S]
  *   push(xs, v) > L                 xs with v at the end
  *   args() > L[S]                   after `lyn FILE`   exit(code) / io
  *   file_exists(p) > B / fs         list_dir(p) > L[S] / fs, sorted
@@ -81,6 +82,168 @@ h_push:
 pu_need: .string "push: the first argument must be a list"
 	.globl	n_push
 n_push:	.string	"push"
+	.text
+
+/* ---- texts by letters, not by bytes: a letter is a whole UTF-8 sequence, and a byte that is not part of a good one counts as one ---- */
+
+/* rsi where a letter begins > rax how many bytes it has (0 at the end). Only rcx rdx are lost */
+	.type	tx_letter, @function
+tx_letter:
+	movzbl	(%rsi), %ecx
+	xorl	%eax, %eax
+	testl	%ecx, %ecx
+	je	9f
+	incl	%eax
+	cmpl	$0xc2, %ecx
+	jb	9f
+	movl	$2, %edx
+	cmpl	$0xe0, %ecx
+	jb	1f
+	incl	%edx
+	cmpl	$0xf0, %ecx
+	jb	1f
+	incl	%edx
+	cmpl	$0xf4, %ecx
+	ja	9f
+1:	movl	$1, %ecx
+2:	movzbl	(%rsi,%rcx), %eax		/* the rest are 10xxxxxx */
+	andl	$0xc0, %eax
+	cmpl	$0x80, %eax
+	movl	$1, %eax
+	jne	9f
+	incl	%ecx
+	cmpl	%edx, %ecx
+	jb	2b
+	movl	%edx, %eax
+9:	ret
+
+/* txt_len(s) > I: letters in it */
+	.globl	h_txt_len
+h_txt_len:
+	subq	$8, %rsp
+	movl	$1, %edi
+	call	sp_need
+	xorl	%edi, %edi
+	call	sp_args
+	movq	%rax, %rsi
+	xorl	%edi, %edi
+1:	call	tx_letter
+	testl	%eax, %eax
+	je	2f
+	addq	%rax, %rsi
+	incq	%rdi
+	jmp	1b
+2:	addq	$8, %rsp
+	jmp	sp_int
+
+/* txt_slice(s, from, to) > S: letters from up to to, that is not in it. Outside of the text there is nothing, as in str_slice */
+	.globl	h_txt_slice
+h_txt_slice:
+	pushq	%rbp
+	subq	$32, %rsp
+	movl	$3, %edi
+	call	sp_need
+	xorl	%edi, %edi
+	call	sp_args
+	movq	%rax, (%rsp)
+	movl	$1, %edi
+	call	sp_argi
+	movq	%rax, 8(%rsp)
+	movl	$2, %edi
+	call	sp_argi
+	movq	%rax, %rdi
+	movq	(%rsp), %rsi
+	movq	8(%rsp), %r8
+	xorl	%r9d, %r9d
+1:	cmpq	%r8, %r9			/* to the first */
+	jge	2f
+	call	tx_letter
+	testl	%eax, %eax
+	je	2f
+	addq	%rax, %rsi
+	incq	%r9
+	jmp	1b
+2:	movq	%rsi, %rbx
+3:	cmpq	%rdi, %r9
+	jge	4f
+	call	tx_letter
+	testl	%eax, %eax
+	je	4f
+	addq	%rax, %rsi
+	incq	%r9
+	jmp	3b
+4:	movq	%rsi, %r14
+	subq	%rbx, %r14
+	leaq	1(%r14), %rdi
+	call	aalloc
+	movq	%rax, %rbp
+	movq	%rax, %rdi
+	movq	%rbx, %rsi
+	movq	%r14, %rdx
+	call	memcpy@PLT
+	movb	$0, (%rbp,%r14)
+	movl	$2, (%r15)
+	movq	$0, 8(%r15)
+	movq	%rbp, 16(%r15)
+	movq	$0, 24(%r15)
+	movl	$0, 32(%r15)
+	addq	$32, %rsp
+	popq	%rbp
+	ret
+
+/* txt_list(s) > L[S]: its letters, one by one: %c~txt_list(s){...} */
+	.globl	h_txt_list
+h_txt_list:
+	pushq	%rbp
+	subq	$32, %rsp
+	movl	$1, %edi
+	call	sp_need
+	xorl	%edi, %edi
+	call	sp_args
+	movq	%rax, %rbx
+	movq	%rax, %rsi
+	xorl	%edi, %edi
+1:	call	tx_letter
+	testl	%eax, %eax
+	je	2f
+	addq	%rax, %rsi
+	incq	%rdi
+	jmp	1b
+2:	movq	%rdi, %r14
+	call	tx_vals
+	movq	%rax, %rbp
+	movq	%rax, (%rsp)
+	movl	%r14d, 8(%rsp)
+3:	decq	%r14
+	js	4f
+	movl	$5, %edi
+	call	aalloc				/* a letter and its end; it is all zeros */
+	movl	$0, (%rax)
+	movb	$0, 4(%rax)
+	movl	$2, (%rbp)
+	movq	%rax, 16(%rbp)
+	movq	%rax, %r8
+	movq	%rbx, %rsi
+	call	tx_letter
+	xorl	%ecx, %ecx
+5:	movzbl	(%rbx,%rcx), %edx
+	movb	%dl, (%r8,%rcx)
+	incl	%ecx
+	cmpl	%eax, %ecx
+	jb	5b
+	addq	%rax, %rbx
+	addq	$40, %rbp
+	jmp	3b
+4:	movq	(%rsp), %rax
+	movl	8(%rsp), %esi
+	addq	$32, %rsp
+	popq	%rbp
+	jmp	tx_list
+	.section .rodata
+	.globl	n_txt_len, n_txt_slice, n_txt_list
+n_txt_len: .string "txt_len"
+n_txt_slice: .string "txt_slice"
+n_txt_list: .string "txt_list"
 	.text
 
 /* rax=Val array esi=count → list result */
@@ -888,6 +1051,205 @@ qcmp:
 1:	jmp	strcmp@PLT
 	.size	qcmp, .-qcmp
 
+	.globl	text_check
+/* --check: rdi a call, rsi the function that it is in (0 outside of any). Ends the program when nothing has that name, when it takes
+ * another number of arguments, or when it does what this function does not say that it does. The arguments of a function of the program
+ * are looked at by check_user_args */
+	.globl	call_check
+	.type	call_check, @function
+call_check:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	pushq	%rbp
+	movq	%rsp, %rbp
+	subq	$264, %rsp
+	andq	$-16, %rsp
+	movq	%rdi, %rbx
+	movq	%rsi, %r12
+	movq	24(%rbx), %r13
+	movq	%r13, %rdi			/* a closure in a variable */
+	call	ty_find
+	cmpl	$-1, %eax
+	jne	.Lcc_ok
+	movq	%r13, %rdi
+	movl	$'.', %esi
+	call	strrchr@PLT
+	movq	%rax, %r14
+	testq	%rax, %rax
+	je	1f
+	subq	%r13, %rax			/* x.method(): x is a variable */
+	cmpq	$250, %rax
+	ja	.Lcc_ok
+	movq	%rsp, %rdi
+	movq	%r13, %rsi
+	movq	%rax, %rdx
+	movb	$0, (%rsp,%rax)
+	call	memcpy@PLT
+	movq	%rsp, %rdi
+	call	ty_find
+	cmpl	$-1, %eax
+	jne	.Lcc_ok
+	jmp	2f
+1:	movq	%r13, %rdi			/* the ones that a function of the program cannot replace */
+	call	cs_core
+	testl	%eax, %eax
+	jne	.Lcc_core
+2:	movq	%r13, %rdi
+	call	find_fn
+	testq	%rax, %rax
+	je	3f
+	testq	%r12, %r12			/* what it does, its caller does */
+	je	.Lcc_ok
+	xorl	%ecx, %ecx
+21:	cmpb	$0, 40(%rax,%rcx)
+	je	22f
+	cmpb	$0, 40(%r12,%rcx)
+	je	.Lcc_effect
+22:	incl	%ecx
+	cmpl	$3, %ecx
+	jb	21b
+	jmp	.Lcc_ok
+3:	movq	%r13, %rdi
+	call	sp_row
+	testq	%rax, %rax
+	je	.Lcc_core
+	movq	8(%rax), %rdi
+	call	cc_takes
+	jmp	.Lcc_count
+.Lcc_core:					/* names that are not in sp_tab: here with how many they take */
+	leaq	cc_tab(%rip), %r14
+4:	movzbl	(%r14), %eax
+	testl	%eax, %eax
+	je	5f
+	leaq	1(%r14), %rdi
+	movq	%r13, %rsi
+	call	qcmp
+	testl	%eax, %eax
+	movzbl	(%r14), %eax
+	leal	-'0'(%rax), %eax
+	je	.Lcc_count
+	leaq	1(%r14), %rdi
+	call	strlen@PLT
+	leaq	2(%r14,%rax), %r14
+	jmp	4b
+5:	movq	%r13, %rdi
+	call	surf_is_ctor
+	testl	%eax, %eax
+	jne	.Lcc_ok
+	movq	%r13, %rdi
+	call	surf_variant_there
+	testq	%rax, %rax
+	jne	.Lcc_ok
+	movq	%r13, %rdi
+	movl	$'.', %esi
+	call	strrchr@PLT
+	testq	%rax, %rax
+	leaq	cc_none(%rip), %rdi
+	movq	%r13, %rsi
+	je	9f
+	movb	$0, (%rax)
+	leaq	1(%rax), %rdx
+	leaq	cc_member(%rip), %rdi
+9:	xorl	%eax, %eax
+	call	die
+.Lcc_count:					/* eax how many it takes, -1 any */
+	testl	%eax, %eax
+	js	.Lcc_ok
+	cmpl	40(%rbx), %eax
+	je	.Lcc_ok
+	leaq	cc_many(%rip), %rdi
+	movq	%r13, %rsi
+	movl	%eax, %edx
+	movl	40(%rbx), %ecx
+	jmp	9b
+.Lcc_effect:
+	leaq	cc_eff(%rip), %rdx
+	leaq	(%rdx,%rcx,4), %rdx
+	leaq	t_eff(%rip), %rdi
+	movq	%r13, %rsi
+	jmp	9b
+.Lcc_ok:
+	movq	%rbp, %rsp
+	popq	%rbp
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	call_check, .-call_check
+
+/* rdi a handler > eax how many arguments it wants, -1 when it does not say so at once. It is read from its own code: the first call
+ * is sp_need with a number in edi, or rs_args with a text that has a letter for each */
+	.type	cc_takes, @function
+cc_takes:
+	xorl	%ecx, %ecx
+	movl	$-1, %eax
+	xorl	%r9d, %r9d			/* a text that was loaded in rdi */
+1:	cmpl	$48, %ecx
+	jae	9f
+	cmpb	$0xe8, (%rdi,%rcx)
+	je	4f
+	cmpb	$0xbf, (%rdi,%rcx)		/* mov edi, n */
+	jne	2f
+	movl	1(%rdi,%rcx), %edx
+	cmpl	$32, %edx
+	ja	3f
+	movl	%edx, %eax
+	addl	$5, %ecx
+	jmp	1b
+2:	movl	(%rdi,%rcx), %edx
+	cmpw	$0xff31, %dx			/* xor edi, edi */
+	jne	21f
+	xorl	%eax, %eax
+	addl	$2, %ecx
+	jmp	1b
+21:	andl	$0xffffff, %edx
+	cmpl	$0x3d8d48, %edx			/* lea rdi, text */
+	jne	3f
+	movslq	3(%rdi,%rcx), %rdx
+	leaq	7(%rdi,%rcx), %r9
+	addq	%rdx, %r9
+	addl	$7, %ecx
+	jmp	1b
+3:	incl	%ecx
+	jmp	1b
+4:	movslq	1(%rdi,%rcx), %rdx
+	leaq	5(%rdi,%rcx), %r8
+	addq	%rdx, %r8
+	leaq	sp_need(%rip), %rdx
+	cmpq	%rdx, %r8
+	je	9f
+	movl	$-1, %eax
+	leaq	rs_args(%rip), %rdx
+	cmpq	%rdx, %r8
+	jne	9f
+	testq	%r9, %r9
+	je	9f
+	movq	%r9, %rdi
+	subq	$8, %rsp
+	call	strlen@PLT
+	addq	$8, %rsp
+9:	ret
+	.section	.rodata
+cc_none: .string "E300: there is no function `%s`"
+cc_member: .string "E300: module `%s` has no member `%s`"
+cc_many: .string "E303: %s takes %d arguments, not %d"
+cc_eff:	.ascii	"io\0\0fs\0\0net\0"
+cc_tab:						/* `/` is any number */
+	.irp	n, 1print, 3str_slice, 2str_contains, 2str_concat, 1str_len, 1abs, 3clamp, 1list_sum, 1list_rev, 1speak_k_sum, 1speak_k_r_sum, /speak_k_ok, /speak_k_ping, /speak_k_pong, /speak_k_goal, /speak_k_step, /speak_r_I, /speak_r_S, /speak_r_U, /speak_b_none, 3join3, 1read_file, 1read_file_soft, 2write_file, 1env_get, 1intent_k, 1taint, 1is_tainted, 1epi_tag, 1epi_unwrap, 1verify_gate, 1http_get, /wire_inbox_put, /wire_inbox_last, /h_offer, /handshake_offer, /h_claim, /handshake_claim, /h_clear, /handshake_clear, /wire_out
+	.string	"\n"
+	.endr
+	.irp	n, 1py_call, 1sql_eval, 1sh_eval, 1js_eval, 1c_eval, 1asm_eval, 1pg_eval, 1lua_eval, 1perl_eval, 1deno_eval, 1html_eval, 1css_eval, 2html_write, 2css_write, 1browser_eval, 1assert, 1str_int, 2wrapping_add, 2wrapping_sub, 2wrapping_mul, 1is_foreign
+	.string	"\n"
+	.endr
+	.irp	n, 1len, 3list_set, /list_pop, 3list_slice, 1str_float, /intent, /intent_ok, /intent_wire, /intent_parse, 2list_map, 2list_filter, 0map_new, 3map_set, 2map_get, 1json_parse, 1json_stringify, /str_format, /grad, /jvp, /grad_rev, /vjp, 2get, 2range, 1loan, /Some, /Ok, /Err, /Intent, /Json
+	.string	"\n"
+	.endr
+	.byte	0
+	.text
+
 	.type	text_check, @function
 text_check:
 	pushq	%rbx
@@ -1036,6 +1398,22 @@ tx_tab:
 	TX	to_float, 4, 0
 	TX	to_int, 1, 0
 	TX	str_hex, 1, 0
+	TX	txt_len, 1, 0
+	TX	sin, 4, 0
+	TX	cos, 4, 0
+	TX	tan, 4, 0
+	TX	asin, 4, 0
+	TX	acos, 4, 0
+	TX	atan, 4, 0
+	TX	atan2, 4, 0
+	TX	exp, 4, 0
+	TX	ln, 4, 0
+	TX	pow, 4, 0
+	TX	sqrt, 4, 0
+	TX	floor, 4, 0
+	TX	ceil, 4, 0
+	TX	txt_slice, 2, 0
+	TX	txt_list, 5, 0
 	.byte	0
 	.globl	n_str_find, n_str_count, n_str_replace, n_str_trim, n_str_split, n_str_join
 	.globl	n_str_lower, n_str_upper

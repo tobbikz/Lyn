@@ -13,12 +13,7 @@ surf_jstr:
 	subq	$16, %rsp
 	andq	$-16, %rsp
 	movq	%rdi, %rbx
-	cmpl	$2, (%rbx)
-	jne	1f
-	movq	16(%rbx), %rdi
-	call	al_astr
-	jmp	2f
-1:	movq	%rsp, %rdi
+	movq	%rsp, %rdi
 	leaq	8(%rsp), %rsi
 	call	open_memstream@PLT
 	movq	%rax, %r12
@@ -33,7 +28,7 @@ surf_jstr:
 	movq	(%rsp), %rdi
 	call	free@PLT
 	movq	%rbx, %rax
-2:	leaq	-16(%rbp), %rsp
+	leaq	-16(%rbp), %rsp
 	popq	%r12
 	popq	%rbx
 	popq	%rbp
@@ -808,3 +803,91 @@ jr_none: .string "None"
 jr_rec:	.string	"Json"
 	.globl	n_map_or
 n_map_or: .string "map_or"
+
+	.text
+	/* flt_put(buf of 40, _, _, number): the shortest text that reads back as the same number */
+	.globl	flt_put
+	.type	flt_put, @function
+flt_put:
+	pushq	%rbx
+	pushq	%r12
+	subq	$8, %rsp
+	movsd	%xmm0, (%rsp)
+	movq	%rdi, %rbx
+	movl	$15, %r12d
+.Lflt1:
+	movq	%rbx, %rdi
+	movl	$40, %esi
+	leaq	.Lfltg(%rip), %rdx
+	movl	%r12d, %ecx
+	movsd	(%rsp), %xmm0
+	movl	$1, %eax
+	call	snprintf@PLT
+	incl	%r12d
+	cmpl	$18, %r12d
+	je	.Lflt2
+	movq	%rbx, %rdi
+	xorl	%esi, %esi
+	call	strtod@PLT
+	movq	%xmm0, %rax
+	cmpq	(%rsp), %rax
+	jne	.Lflt1
+.Lflt2:
+	addq	$8, %rsp
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	flt_put, .-flt_put
+.Lfltg:	.string	"%.*g"
+
+	/* flt_out(number): the same, to the output, without end of line */
+	.globl	flt_out
+flt_out:
+	pushq	%rbp
+	movq	%rsp, %rbp
+	subq	$48, %rsp
+	andq	$-16, %rsp
+	movq	%rsp, %rdi
+	call	flt_put
+	movq	%rsp, %rdi
+	movq	stdout(%rip), %rsi
+	call	fputs@PLT
+	leave
+	ret
+
+	/* flt_lit(number): as it is written in a program: with a point, never with an exponent */
+	.globl	flt_lit
+flt_lit:
+	pushq	%rbp
+	movq	%rsp, %rbp
+	pushq	%rbx
+	pushq	%r12
+	subq	$800, %rsp
+	andq	$-16, %rsp
+	movsd	%xmm0, 784(%rsp)
+	movl	$1, %ebx
+1:	movq	%rsp, %rdi
+	movl	$780, %esi
+	leaq	flt_f(%rip), %rdx
+	movl	%ebx, %ecx
+	movsd	784(%rsp), %xmm0
+	movl	$1, %eax
+	call	snprintf@PLT
+	incl	%ebx
+	cmpl	$400, %ebx
+	je	2f
+	movq	%rsp, %rdi
+	xorl	%esi, %esi
+	call	strtod@PLT
+	movq	%xmm0, %rax
+	cmpq	784(%rsp), %rax
+	jne	1b
+2:	movq	%rsp, %rdi
+	movq	stdout(%rip), %rsi
+	call	fputs@PLT
+	leaq	-16(%rbp), %rsp
+	popq	%r12
+	popq	%rbx
+	popq	%rbp
+	ret
+flt_f:	.string	"%.*f"

@@ -3,8 +3,8 @@
  * job (64 bytes; 64 bytes after what is packed must be there too, whatever they hold): 0 kind: 1 gzip  2 bzip2  3 zstd  4 xz  5 deflate alone   8 the bytes  16 how many  24 file for what comes out
  *                 32 gives how many came out  40 their CRC-32 (kinds 1 and 5)
  * What comes out goes through one buffer of the size that the format may look back at, so that files of any size can be opened.
- * What comes out is compared with the sum that is inside: CRC-32 (gzip, bzip2, xz), CRC-64 (xz), XXH64 (zstd). Not done: the
- * SHA-256 that xz may have instead, and the index at the end of xz.
+ * What comes out is compared with the sum that is inside: CRC-32 (gzip, bzip2, xz), CRC-64 or SHA-256 (xz), XXH64 (zstd). Not
+ * done: the index at the end of xz.
  *
  * In all of this file: r12 what comes in  r13 its end  r14 where the next byte goes  r15 from there on the buffer has to be emptied
  * rbx bits that were read  ebp how many. An error goes straight out, from wherever it is.
@@ -22,18 +22,34 @@ u_win:	.skip	8				/* how far back it may look */
 u_sent:	.skip	8				/* before it everything was given */
 u_crc:	.skip	8
 u_all:	.skip	8
-u_tab:	.skip	8*256*4				/* CRC-32, eight tables */
+	.pushsection .bss.z,"aw",@nobits
+	.balign	64
+u_tab:	.skip	8*256*4	/* CRC-32, eight tables */
+	.popsection
 u_msb:	.skip	256*4				/* the one of bzip2 */
 u_made:	.skip	8
-u_how:	.skip	8				/* the sum: 0 none  1 CRC-32  2 CRC-64  3 XXH64 */
-u_c64:	.skip	256*8
+u_how:	.skip	8				/* the sum: 0 none  1 CRC-32  2 CRC-64  3 XXH64  4 SHA-256 */
+u_ss:	.skip	32				/* SHA-256: the state */
+u_sb:	.skip	128				/* what does not fill 64 */
+u_sn:	.skip	8				/* how many bytes */
+x_kind:	.skip	8				/* which sum an xz says */
+	.pushsection .bss.z,"aw",@nobits
+	.balign	64
+u_c64:	.skip	256*8	
+	.popsection
 u_xx:	.skip	32				/* XXH64: four sums */
 u_xn:	.skip	8				/* how many bytes */
 u_xb:	.skip	32				/* those that do not fill 32 */
 u_len:	.skip	1024
 u_cnt:	.skip	256
-u_t1:	.skip	65536*2				/* tables of codes */
-u_t2:	.skip	65536*2
+	.pushsection .bss.z,"aw",@nobits
+	.balign	64
+u_t1:	.skip	65536*2	/* tables of codes */
+	.popsection
+	.pushsection .bss.z,"aw",@nobits
+	.balign	64
+u_t2:	.skip	65536*2	
+	.popsection
 	.text
 
 	.type	u_bad, @function
@@ -365,6 +381,54 @@ u_buffer:
 	subq	$SPARE+64, %r15
 	ret
 
+/* SHA-256 of rsi bytes at rdi, after those before */
+	.type	u_sha, @function
+u_sha:
+	pushq	%rbx
+	pushq	%rbp
+	pushq	%r12
+	movq	%rdi, %rbx
+	movq	%rsi, %rbp
+	movq	u_sn(%rip), %r12
+	addq	%rsi, u_sn(%rip)
+	andl	$63, %r12d
+	je	2f
+	movl	$64, %edx			/* the block that was begun */
+	subq	%r12, %rdx
+	cmpq	%rbp, %rdx
+	cmova	%rbp, %rdx
+	leaq	u_sb(%rip), %rdi
+	addq	%r12, %rdi
+	addq	%rdx, %r12
+	movq	%rbx, %rsi
+	addq	%rdx, %rbx
+	subq	%rdx, %rbp
+	call	memcpy@PLT
+	cmpq	$64, %r12
+	jb	9f
+	leaq	u_ss(%rip), %rdi
+	leaq	u_sb(%rip), %rsi
+	movl	$1, %edx
+	call	sha256_go
+2:	movq	%rbp, %rdx
+	shrq	$6, %rdx
+	je	3f
+	leaq	u_ss(%rip), %rdi
+	movq	%rbx, %rsi
+	movq	%rbp, %rax
+	andq	$-64, %rax
+	addq	%rax, %rbx
+	andl	$63, %ebp
+	call	sha256_go
+3:	leaq	u_sb(%rip), %rdi
+	movq	%rbx, %rsi
+	movq	%rbp, %rdx
+	call	memcpy@PLT
+9:	popq	%r12
+	popq	%rbp
+	popq	%rbx
+	ret
+
 /* gives what there is, and keeps what may be looked back at. Only rax rcx rdx rsi rdi r8-r11 are lost */
 	.type	u_flush, @function
 u_flush:
@@ -389,7 +453,11 @@ u_flush:
 	jne	12f
 	call	u_sum64
 	jmp	1f
-12:	call	u_xxh
+12:	cmpq	$3, %rcx
+	jne	13f
+	call	u_xxh
+	jmp	1f
+13:	call	u_sha
 1:	testq	%rbp, %rbp
 	je	2f
 	movq	u_job(%rip), %rcx
@@ -944,14 +1012,23 @@ u_hslow:
 	.bss
 	.balign	64
 b_tt:	.skip	8				/* 900,000 numbers of 4 bytes */
-b_sel:	.skip	18002+64
+	.pushsection .bss.z,"aw",@nobits
+	.balign	64
+b_sel:	.skip	18002+64	
+	.popsection
 b_mtf:	.skip	256
 b_seq:	.skip	256
 b_len:	.skip	6*260
 b_base:	.skip	6*24*4				/* for each table and length: the last code, aligned to the top of 20 bits, + 1 */
 b_from:	.skip	6*24*4				/* what to take from a code for its place among the symbols */
-b_sym:	.skip	6*260*2
-b_fast:	.skip	6*1024*2			/* for the next 10 bits: symbol*32+length, 0 when it is longer */
+	.pushsection .bss.z,"aw",@nobits
+	.balign	64
+b_sym:	.skip	6*260*2	
+	.popsection
+	.pushsection .bss.z,"aw",@nobits
+	.balign	64
+b_fast:	.skip	6*1024*2	/* for the next 10 bits: symbol*32+length, 0 when it is longer */
+	.popsection
 b_cnt:	.skip	260*4
 	.text
 
@@ -1442,11 +1519,23 @@ b_table:
 z_lit:	.skip	8				/* the letters of a block: 128 KB */
 z_litn:	.skip	8
 z_end:	.skip	8				/* end of the block */
-z_huf:	.skip	4096*2				/* for the next bits: letter + 256*how many bits it takes */
+	.pushsection .bss.z,"aw",@nobits
+	.balign	64
+z_huf:	.skip	4096*2	/* for the next bits: letter + 256*how many bits it takes */
+	.popsection
 z_hbit:	.skip	8				/* how many bits, 0: no table yet */
-z_ll:	.skip	8+512*8				/* a table: how many bits at its start; then new state (2), bits (1), code (1), and 4 spare */
-z_of:	.skip	8+512*8
-z_ml:	.skip	8+512*8
+	.pushsection .bss.z,"aw",@nobits
+	.balign	64
+z_ll:	.skip	8+512*8	/* a table: how many bits at its start; then new state (2), bits (1), code (1), and 4 spare */
+	.popsection
+	.pushsection .bss.z,"aw",@nobits
+	.balign	64
+z_of:	.skip	8+512*8	
+	.popsection
+	.pushsection .bss.z,"aw",@nobits
+	.balign	64
+z_ml:	.skip	8+512*8	
+	.popsection
 z_w:	.skip	8+64*8
 z_wt:	.skip	256+8				/* weights */
 z_norm:	.skip	256*2
@@ -2789,6 +2878,7 @@ u_xz:
 	jne	u_bad
 	movzbl	7(%r12), %eax
 	andl	$15, %eax
+	movl	%eax, x_kind(%rip)
 	leaq	x_sums(%rip), %rcx
 	movzbl	(%rcx,%rax), %eax
 	movq	%rax, 24(%rsp)
@@ -2839,7 +2929,15 @@ u_xz:
 	ja	11f
 	movl	%eax, %ecx
 	shrl	$2, %ecx			/* 0, 4 and 8 bytes: none, CRC-32, CRC-64 */
-11:	movq	%rcx, u_how(%rip)
+11:	cmpl	$10, x_kind(%rip)
+	jne	12f
+	movl	$4, %ecx
+	movdqa	x_iv(%rip), %xmm0
+	movdqa	x_iv+16(%rip), %xmm1
+	movups	%xmm0, u_ss(%rip)
+	movups	%xmm1, u_ss+16(%rip)
+	movq	$0, u_sn(%rip)
+12:	movq	%rcx, u_how(%rip)
 .Lxz_piece:
 	cmpq	%r15, %r14
 	jb	1f
@@ -2986,12 +3084,47 @@ u_xz:
 	notq	%rax
 	cmpq	$1, u_how(%rip)
 	jb	.Lxz_block
-	ja	1f
+	ja	3f
 	cmpl	-4(%r12), %eax
 	jne	u_bad
 	jmp	.Lxz_block
-1:	cmpq	-8(%r12), %rax
+3:	cmpq	$2, u_how(%rip)
+	jne	4f
+	cmpq	-8(%r12), %rax
 	jne	u_bad
+	jmp	.Lxz_block
+4:	movq	u_sn(%rip), %rax		/* the end of SHA-256: 0x80, zeros, how many bits */
+	movl	%eax, %ecx
+	andl	$63, %ecx
+	leaq	u_sb(%rip), %rsi
+	leaq	1(%rsi,%rcx), %rdi
+	movb	$0x80, -1(%rdi)
+	movl	$1, %edx
+	cmpl	$56, %ecx
+	jb	5f
+	incl	%edx
+5:	shlq	$3, %rax
+	bswapq	%rax
+	movq	%rax, %r8
+	movl	%edx, %ecx
+	shll	$6, %ecx
+	addq	%rsi, %rcx
+	movq	%rcx, %r9
+	subq	%rdi, %rcx
+	xorl	%eax, %eax
+	rep stosb
+	movq	%r8, -8(%r9)
+	leaq	u_ss(%rip), %rdi
+	call	sha256_go
+	xorl	%ecx, %ecx
+6:	leaq	u_ss(%rip), %rax
+	movl	(%rax,%rcx,4), %eax
+	bswapl	%eax
+	cmpl	-32(%r12,%rcx,4), %eax
+	jne	u_bad
+	incl	%ecx
+	cmpl	$8, %ecx
+	jb	6b
 	jmp	.Lxz_block
 .Lxz_index:
 	/* it says again how big all was. Is there another file after it? */
@@ -2999,6 +3132,8 @@ u_xz:
 	ret
 	.section .rodata
 x_after: .byte	0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 4, 5
+	.balign	16
+x_iv:	.long	0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19
 x_sums:	.byte	0, 4, 4, 4, 8, 8, 8, 16, 16, 16, 32, 32, 32, 64, 64, 64
 	.text
 

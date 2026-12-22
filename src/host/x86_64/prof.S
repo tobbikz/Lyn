@@ -19,7 +19,8 @@
 	.set	R_VCS, 104
 	.set	R_ICS, 112
 	.set	R_ALLOC, 120			/* bytes allocated by the evaluator */
-	.set	R_SIZE, 128
+	.set	R_NET, 128			/* came in, went out, connections */
+	.set	R_SIZE, 152
 	.set	HASHN, 4096
 	.text
 
@@ -31,6 +32,15 @@ res_snap:
 	pushq	%r12
 	subq	$152, %rsp
 	movq	%rdi, %rbx
+	call	net_begin
+	movq	net_c(%rip), %rcx
+	testq	%rcx, %rcx
+	je	1f
+	movdqu	(%rcx), %xmm0
+	movups	%xmm0, R_NET(%rbx)
+	movq	16(%rcx), %rax
+	movq	%rax, R_NET+16(%rbx)
+1:
 	movl	$1, %edi
 	movq	%rsp, %rsi
 	call	clock_gettime@PLT
@@ -197,6 +207,20 @@ res_print:
 	subq	R_IO+24(%r12), %rcx
 	movq	%rbx, %rdi
 	leaq	p_files(%rip), %rsi
+	movl	$2, %eax
+	call	fprintf@PLT
+	movq	R_NET(%r13), %rax
+	subq	R_NET(%r12), %rax
+	cvtsi2sdq	%rax, %xmm0
+	divsd	p_1024(%rip), %xmm0
+	movq	R_NET+8(%r13), %rax
+	subq	R_NET+8(%r12), %rax
+	cvtsi2sdq	%rax, %xmm1
+	divsd	p_1024(%rip), %xmm1
+	movq	R_NET+16(%r13), %rdx
+	subq	R_NET+16(%r12), %rdx
+	movq	%rbx, %rdi
+	leaq	p_net(%rip), %rsi
 	movl	$2, %eax
 	call	fprintf@PLT
 	movq	R_MINF(%r13), %rdx
@@ -809,6 +833,7 @@ p_iof:	.string	"rchar: %lld wchar: %lld syscr: %lld syscw: %lld read_bytes: %lld
 p_time:	.string	"  time    %.2f ms wall   %.2f ms cpu in program   %.2f ms cpu in system   (%.0f%% cpu)\n"
 p_mem:	.string	"  memory  %.1f MB now   %.1f MB peak\n"
 p_gc:	.string	"  values  %.2f MB allocated   %.2f MB live at last collection   %lld collections, %.2f ms\n"
+p_net:	.string	"  network %.1f KB in   %.1f KB out   %lld connections\n"
 p_disk:	.string	"  disk    %.1f KB read   %.1f KB written\n"
 p_files: .string "  files   %.1f KB read in %lld calls   %.1f KB written in %lld calls   (pipes and terminal included)\n"
 p_sys:	.string	"  system  %lld page faults (%lld from disk)   %lld waits   %lld preemptions\n"
@@ -849,5 +874,11 @@ prof_on: .skip	4
 st_runs: .skip	4
 st_bin:	.skip	64
 st_asm:	.skip	80
-p_lines: .skip	HASHN*8
-st_res:	.skip	R_SIZE*100
+	.pushsection .bss.z,"aw",@nobits
+	.balign	64
+p_lines:	.skip	HASHN*8	
+	.popsection
+	.pushsection .bss.z,"aw",@nobits
+	.balign	64
+st_res:	.skip	R_SIZE*100	
+	.popsection

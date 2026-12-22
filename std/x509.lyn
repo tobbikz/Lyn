@@ -7,7 +7,9 @@ i/big
 ///   s := x509.trust(chain,host,ca,now)       "" when it is good, else the reason
 /// Rules: signatures with SHA-2 only, dates, CA marks and path length, key usage, server purpose, and
 /// the name of the server among the alternative names (never the common name). A mark that is critical
-/// and not known here refuses the certificate, name constraints too. Revocation is not looked up.
+/// and not known here refuses the certificate, name constraints too.
+/// Revocation: with lists of revoked ones (PEM "X509 CRL") in the file SSL_CRL_FILE names, or in the one of `ca`, the certificate of the
+/// server needs a list of its authority that is signed by it and not out of date, and may not be in it. Nothing is asked of the network.
 
 f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
 
@@ -106,7 +108,7 @@ f/date(a:L[I])>I/io{
 /// 10 how it is signed: 256 384 512, plus 1000 for ECDSA, 0 unknown  11 signature  12 length
 /// 13 key: 1 RSA, 32 P-256, 48 P-384, 0 other  14 number or point  15 length  16 exponent  17 length
 /// 18 is a CA  19 path length, -1 none  20 may sign certificates  21 may be a server  22 names  23 length
-/// 24 something critical is not known here  25 may sign
+/// 24 something critical is not known here  25 may sign  26 serial number  27 length
 f/signed_with(a:L[I])>I/io{
   o:=der(get(a,1),get(a,2))
   s:=hex(o)
@@ -230,7 +232,7 @@ f/extension(x0:L[I],a:L[I])>L[I]/io{
 /// [] when it cannot be read
 .f/read(at:I,n:I)>L[I]/io{
   no:=[]
-  x:=[at,n,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0-1,1,1,0,0,0,1]
+  x:=[at,n,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0-1,1,1,0,0,0,1,0,0]
   all:=der(at,at+n)
   ?get(all,0)!=48{^no}
   ?get(all,2)!=at+n{^no}
@@ -256,6 +258,7 @@ f/extension(x0:L[I],a:L[I])>L[I]/io{
     k=der(get(k,2),top)
   }
   ?get(k,0)!=2{^no}
+  x=put(put(x,26,get(k,1)),27,get(k,2)-get(k,1))
   in:=der(get(k,2),top)
   ?get(in,0)!=48{^no}
   /// the same algorithm inside and outside
@@ -420,8 +423,85 @@ f/usable(x:L[I],deep:I,now:I)>S{
   }
   ^""
 }
+/// is x in the list of its authority? lists: [at, length, ...]. "" when it is good, else why not
+f/revoked(x:L[I],up:L[I],lists:L[I],deep:I,now:I)>S/io{
+  ?len(lists)==0{^""}
+  why:=""
+  ?deep==0{why="there is no list of revoked ones of its authority"}
+  i:=0
+  @i<len(lists){
+    top:=get(lists,i)+get(lists,i+1)
+    all:=der(get(lists,i),top)
+    i=i+2
+    tbs:=der(get(all,1),get(all,2))
+    ?get(all,0)!=48 or get(tbs,0)!=48{continue}
+    end:=get(tbs,2)
+    k:=der(get(tbs,1),end)
+    ?get(k,0)==2{k=der(get(k,2),end)}
+    iss:=der(get(k,2),end)
+    ?get(k,0)!=48 or get(iss,0)!=48{continue}
+    ?same(get(k,2),get(iss,2)-get(k,2),get(x,4),get(x,5))==false{continue}
+    alg:=der(end,get(all,2))
+    sig:=der(get(alg,2),get(all,2))
+    ?get(alg,0)!=48 or get(sig,0)!=3 or get(sig,2)-get(sig,1)<2{continue}
+    ?signed(up,signed_with(alg),false,get(sig,1)+1,get(sig,2)-get(sig,1)-1,get(all,1),end-get(all,1))==false{
+      why="the list of revoked ones is not signed by its authority"
+      continue
+    }
+    from:=der(get(iss,2),end)
+    ?date(from)<0{continue}
+    ?now<date(from){
+      why="the list of revoked ones is not valid yet"
+      continue
+    }
+    t:=der(get(from,2),end)
+    ?get(t,0)==23 or get(t,0)==24{
+      ?now>date(t){
+        why="the list of revoked ones is out of date"
+        continue
+      }
+      t=der(get(t,2),end)
+    }
+    ones:=[0,0,0]
+    ?get(t,0)==48{
+      ones=t
+      t=der(get(t,2),end)
+    }
+    /// what is critical in it and we do not know: it does not speak of all, or of others
+    known:=true
+    ?get(t,0)==160{
+      s:=der(get(t,1),get(t,2))
+      q:=get(s,1)
+      @q<get(s,2){
+        one:=der(q,get(s,2))
+        ?get(one,0)<0{
+          known=false
+          break
+        }
+        o:=der(get(one,1),get(one,2))
+        v:=der(get(o,2),get(one,2))
+        ?get(v,0)==1{?mem_be(get(v,1),0,1)!=0{known=false}}
+        q=get(one,2)
+      }
+    }
+    ?known==false{
+      why="the list of revoked ones has a critical mark that is not known here"
+      continue
+    }
+    q:=get(ones,1)
+    @q<get(ones,2){
+      one:=der(q,get(ones,2))
+      ?get(one,0)!=48{^"the list of revoked ones cannot be read"}
+      n:=der(get(one,1),get(one,2))
+      ?same(get(n,1),get(n,2)-get(n,1),get(x,26),get(x,27))==true{^"it was revoked"}
+      q=get(one,2)
+    }
+    ^""
+  }
+  ^why
+}
 /// roots: [at, length, ...]. more: the others the server sent
-f/climb(x:L[I],more:L[L[I]],roots:L[I],deep:I,now:I)>S/io{
+f/climb(x:L[I],more:L[L[I]],roots:L[I],lists:L[I],deep:I,now:I)>S/io{
   i:=0
   why:="nobody we trust signed it"
   ?same(get(x,4),get(x,5),get(x,6),get(x,7))==true{why="it is signed by itself and not among the trusted ones"}
@@ -434,7 +514,7 @@ f/climb(x:L[I],more:L[L[I]],roots:L[I],deep:I,now:I)>S/io{
       up:=read(at,n)
       ?len(up)>0{?same(get(x,4),get(x,5),get(up,6),get(up,7))==true{
         s:=usable(up,deep+1,now)
-        ?s==""{?made_by(x,up)==true{^""}:{why="the signature of its authority is wrong"}}:{why=str_concat("its authority cannot be used: ",s)}
+        ?s==""{?made_by(x,up)==true{^revoked(x,up,lists,deep,now)}:{why="the signature of its authority is wrong"}}:{why=str_concat("its authority cannot be used: ",s)}
       }}
     }
     i=i+2
@@ -446,6 +526,8 @@ f/climb(x:L[I],more:L[L[I]],roots:L[I],deep:I,now:I)>S/io{
     ?same(get(x,4),get(x,5),get(up,6),get(up,7))==true{?same(get(x,0),get(x,1),get(up,0),get(up,1))==false{
       s:=usable(up,deep+1,now)
       ?s==""{?made_by(x,up)==true{
+        s=revoked(x,up,lists,deep,now)
+        ?s!=""{^s}
         /// used once: a circle ends
         rest:=[]
         j:=0
@@ -453,7 +535,7 @@ f/climb(x:L[I],more:L[L[I]],roots:L[I],deep:I,now:I)>S/io{
           ?j!=i{rest=push(rest,get(more,j))}
           j=j+1
         }
-        s=climb(up,rest,roots,deep+1,now)
+        s=climb(up,rest,roots,lists,deep+1,now)
         ?s==""{^""}
         why=s
       }:{why="the signature of its authority is wrong"}}:{why=str_concat("its authority cannot be used: ",s)}
@@ -487,7 +569,19 @@ f/climb(x:L[I],more:L[L[I]],roots:L[I],deep:I,now:I)>S/io{
   }
   ?len(roots)==0{^"there is no list of trusted authorities on this system"}
   ?len(chain)>10{^"the chain is too long"}
-  ^climb(x,list_slice(chain,1,len(chain)),roots,0,now)
+  lists:=[]
+  ?ca!=""{lists=blocks(ca,"X509 CRL")}
+  file:=env_get("SSL_CRL_FILE")
+  ?file!=""{
+    more:=blocks(file,"X509 CRL")
+    ?len(more)==0{^str_concat("there is no list of revoked ones in ",file)}
+    i:=0
+    @i<len(more){
+      lists=push(lists,get(more,i))
+      i=i+1
+    }
+  }
+  ^climb(x,list_slice(chain,1,len(chain)),roots,lists,0,now)
 }
 
 /// ---- a key of our own -----------------------------------------------------------------------------------------

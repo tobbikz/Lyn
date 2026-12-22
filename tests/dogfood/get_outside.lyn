@@ -1,0 +1,7 @@
+// expect-err: E515: get: there is no element 3, the list has 3
+m/get_outside
+f/main()>U/io{
+  xs:=[1,2,3]
+  i:=3
+  print(get(xs,i))
+}

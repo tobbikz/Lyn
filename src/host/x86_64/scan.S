@@ -11,7 +11,10 @@
 	.section .note.GNU-stack,"",@progbits
 	.bss
 	.balign	64
-ob_b:	.skip	PIECE + 64
+	.pushsection .bss.z,"aw",@nobits
+	.balign	64
+ob_b:	.skip	PIECE + 64	
+	.popsection
 ob_n:	.skip	8
 
 	.section .rodata
