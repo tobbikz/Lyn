@@ -51,7 +51,7 @@ f/walk(root:S,at:S)>I/io,fs{
 }
 /// programs our own assembly still starts: how many times each is named
 f/called(root:S)>I/io,fs{
-  debt:=["sqlite3 2","psql 1","openssl 20","curl 2"]
+  debt:=["sqlite3 2","psql 1"]
   all:=str_split(" python3 python node perl ruby lua deno php jq wget sqlite3 psql openssl curl bash "," ")
   text:=""
   dirs:=["src/host/x86_64","src/front/x86_64"]

@@ -982,6 +982,9 @@ tx_tab:
 	TX	big_less, 1, 40
 	TX	mem_same, 1, 40
 	TX	mem_match, 1, 40
+	TX	mem_sponge, 1, 40
+	TX	mem_ring, 1, 40
+	TX	mem_slh, 1, 40
 	TX	mem_unpack, 1, 40
 	TX	mem_msgpack, 2, 40
 	TX	io_count, 1, 40
@@ -990,6 +993,7 @@ tx_tab:
 	TX	io_number, 1, 40
 	TX	io_uniq, 1, 40
 	TX	io_cmp, 1, 40
+	TX	io_copy, 1, 40
 	TX	io_grep, 1, 40
 	TX	io_sort, 1, 40
 	TX	io_walk, 1, 40

@@ -460,6 +460,67 @@ h_io_count:
 	popq	%rbx
 	jmp	sp_int
 
+/* io_copy(from, to) > I     all that is left of one file to another: how many bytes, -1 when it cannot be read; ends when it
+ * cannot be written. Between files the system does it without passing them through here */
+	.globl	h_io_copy
+h_io_copy:
+	pushq	%rbx
+	pushq	%r12
+	subq	$24, %rsp
+	leaq	s_iii+1(%rip), %rdi
+	movq	%rsp, %rsi
+	call	rs_args
+	xorl	%ebx, %ebx
+1:	movl	(%rsp), %edi
+	xorl	%esi, %esi
+	movl	8(%rsp), %edx
+	xorl	%ecx, %ecx
+	movl	$0x40000000, %r8d
+	xorl	%r9d, %r9d
+	call	copy_file_range@PLT
+	testq	%rax, %rax
+	jle	2f
+	addq	%rax, %rbx
+	jmp	1b
+2:	jne	3f				/* 0 is the end, but /proc says 0 at the start too */
+	testq	%rbx, %rbx
+	jne	8f
+3:	movl	(%rsp), %edi
+	leaq	ob_b(%rip), %rsi
+	movl	$PIECE, %edx
+	call	read@PLT
+	testq	%rax, %rax
+	je	8f
+	js	7f
+	addq	%rax, %rbx
+	movq	%rax, %r12
+	leaq	ob_b(%rip), %rcx
+	movq	%rcx, 16(%rsp)
+4:	movl	8(%rsp), %edi
+	movq	16(%rsp), %rsi
+	movq	%r12, %rdx
+	call	write@PLT
+	testq	%rax, %rax
+	jle	5f
+	addq	%rax, 16(%rsp)
+	subq	%rax, %r12
+	jne	4b
+	jmp	3b
+5:	call	__errno_location@PLT
+	cmpl	$4, (%rax)
+	je	4b
+	movl	$1, %edi
+	call	_exit@PLT
+7:	call	__errno_location@PLT
+	cmpl	$4, (%rax)
+	je	3b
+	movq	$-1, %rbx
+8:	movq	%rbx, %rdi
+	addq	$24, %rsp
+	popq	%r12
+	popq	%rbx
+	jmp	sp_int
+
 /* ---- pieces of a file ------------------------------------------------------------------------------------ */
 
 /* rdi bytes, rsi where they end, rdx n > rax after the line end number n, or 0; rdx how many are missing then */
@@ -934,7 +995,8 @@ h_io_cmp:
 	ret
 
 	.section .rodata
-	.globl	n_io_count, n_io_lines, n_io_last, n_io_number, n_io_uniq, n_io_cmp
+n_io_copy: .string "io_copy"
+	.globl	n_io_copy, n_io_count, n_io_lines, n_io_last, n_io_number, n_io_uniq, n_io_cmp
 n_io_count: .string "io_count"
 n_io_lines: .string "io_lines"
 n_io_last: .string "io_last"
