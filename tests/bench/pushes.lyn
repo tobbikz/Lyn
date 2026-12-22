@@ -1,0 +1,15 @@
+m/pushes
+f/main()>U/io{
+  t:=0
+  %r~range(0,20){
+    xs:=[]
+    i:=0
+    @i<200000{
+      xs=push(xs,i*3)
+      i=i+1
+    }
+    %x~xs{t=t+x}
+    t=t+len(xs)+get(xs,7)
+  }
+  print(t)
+}

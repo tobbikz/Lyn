@@ -1,0 +1,32 @@
+m/mandel
+f/dot(cr:F,ci:F)>I{
+  x:=0.0
+  y:=0.0
+  k:=0
+  @k<200{
+    a:=x*x
+    b:=y*y
+    ?a+b>4.0{^k}
+    y=2.0*x*y+ci
+    x=a-b+cr
+    k=k+1
+  }
+  ^k
+}
+f/main()>U/io{
+  s:=0
+  j:=0
+  y:=0.0-1.0
+  @j<500{
+    i:=0
+    x:=0.0-2.0
+    @i<500{
+      s=s+dot(x,y)
+      x=x+0.006
+      i=i+1
+    }
+    y=y+0.004
+    j=j+1
+  }
+  print(s)
+}

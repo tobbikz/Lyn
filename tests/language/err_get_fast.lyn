@@ -1,0 +1,16 @@
+// get outside of a list, in a loop that only has numbers: which one, and where.
+// expect-err: E515: get: there is no element 5, the list has 5 (in fn err_get_fast.walk) at err_get_fast.lyn:8
+m/err_get_fast
+f/walk(xs:L[I],n:I)>I{
+  t:=0
+  i:=0
+  @i<n{
+    t=t+get(xs,i)
+    i=i+1
+  }
+  ^t
+}
+f/main()>U/io{
+  print(walk(range(0,5),5))
+  print(walk(range(0,5),6))
+}

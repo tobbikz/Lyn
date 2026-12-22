@@ -1,0 +1,14 @@
+m/floatlist
+f/main()>U/io{
+  xs:=[]
+  x:=0.5
+  %i~range(0,100000){
+    xs=push(xs,x)
+    x=x*1.0001
+  }
+  t:=0.0
+  %r~range(0,500){
+    %y~xs{t=t+y*0.5}
+  }
+  print(t)
+}

@@ -1,0 +1,10 @@
+m/sevenths
+f/main()>U/io{
+  s:=0
+  i:=0
+  @i<200000000{
+    s=s+(i+i-i/7)
+    i=i+1
+  }
+  print(s)
+}

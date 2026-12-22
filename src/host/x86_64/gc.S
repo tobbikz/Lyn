@@ -197,7 +197,14 @@ gc_alloc:
 	jmp	4b
 5:	shlq	$BLK, %r9
 	addq	%r9, gc_used(%rip)
+	cmpl	$0, gc_nums(%rip)
+	je	6f
+	orl	$0x80000000, (%rdi)		/* nobody looks for addresses in it, and it is not made 0 */
+	movl	$0, gc_nums(%rip)
 	shlq	$BLK, %rax
+	addq	gc_heap(%rip), %rax
+	jmp	.Lga_ret
+6:	shlq	$BLK, %rax
 	addq	gc_heap(%rip), %rax
 	movq	%rax, %rdx
 	movq	%rax, %rdi
@@ -250,6 +257,168 @@ gc_run:
 	ret
 	.size	gc_run, .-gc_run
 
+/* rdi bytes for numbers only: what was there may be there still > rax */
+	.globl	gc_raw
+	.type	gc_raw, @function
+gc_raw:
+	cmpl	$0, gc_on(%rip)
+	je	aalloc
+	cmpq	$32768, %rdi
+	jbe	gc_alloc
+	pushq	%rdi
+	cmpq	$0, gc_heap(%rip)
+	jne	1f
+	call	gc_init
+1:	popq	%rdi
+	movl	$1, gc_nums(%rip)
+	jmp	gc_alloc
+
+/* rdi what gc_raw gave, that nobody else knows, rsi bytes of it in use, rdx bytes wanted > rax the same with that room, or another place */
+	.globl	gc_grow
+	.type	gc_grow, @function
+gc_grow:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	pushq	%r15
+	movq	%rdi, %rbx
+	movq	%rsi, %r12
+	movq	%rdx, %r13
+	xorl	%r14d, %r14d			/* blocks that it has */
+	testq	%rdi, %rdi
+	je	5f
+	cmpl	$0, gc_on(%rip)
+	je	5f
+	movq	%rdi, %rax
+	subq	gc_heap(%rip), %rax
+	shrq	$BLK, %rax
+	movq	%rax, %r15
+	movq	gc_cls(%rip), %rcx
+	cmpb	$LARGE, (%rcx,%rax)
+	jne	5f
+	movq	gc_len(%rip), %rdx
+	movl	(%rdx,%rax,4), %r14d
+	andl	$0x7fffffff, %r14d
+	leaq	65535(%r13), %rsi
+	shrq	$BLK, %rsi			/* are the next ones free? */
+	movq	%r14, %rdi
+1:	cmpq	%rsi, %rdi
+	jae	3f
+	leaq	(%r15,%rdi), %r8
+	cmpq	gc_top(%rip), %r8
+	jae	2f
+	cmpb	$0, (%rcx,%r8)
+	jne	5f
+2:	incq	%rdi
+	jmp	1b
+3:	leaq	(%r15,%rsi), %r8
+	cmpq	$NBLK, %r8
+	jae	5f
+	cmpq	gc_top(%rip), %r8
+	jbe	31f
+	movq	%r8, gc_top(%rip)
+	movq	%r8, gc_rover(%rip)
+31:	movl	%esi, %eax
+	orl	$0x80000000, %eax
+	movl	%eax, (%rdx,%r15,4)
+	movq	%rsi, %rax
+	subq	%r14, %rax
+	shlq	$BLK, %rax
+	addq	%rax, gc_used(%rip)
+	leaq	(%rdx,%r15,4), %rdx
+	addq	%r15, %rcx
+4:	cmpq	%rsi, %r14
+	jae	41f
+	movb	$CONT, (%rcx,%r14)
+	movl	%r14d, (%rdx,%r14,4)
+	incq	%r14
+	jmp	4b
+41:	movq	%rbx, %rax
+	jmp	9f
+5:	movq	%r13, %rdi			/* another place, and the old one is free now */
+	call	gc_raw
+	movq	%rax, %r13
+	movq	%rbx, %rsi
+	movq	%rax, %rdi
+	movq	%r12, %rcx
+	shrq	$3, %rcx
+	rep movsq
+	testq	%rbx, %rbx
+	je	6f
+	movq	%rbx, %rdi
+	call	gc_drop
+6:	movq	%r13, %rax
+9:	popq	%r15
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+/* rdi what gc_raw or gc_grow gave: nobody needs it any more */
+	.globl	gc_drop
+	.type	gc_drop, @function
+gc_drop:
+	cmpl	$0, gc_on(%rip)
+	je	9f
+	movq	%rdi, %rax
+	subq	gc_heap(%rip), %rax
+	shrq	$BLK, %rax
+	cmpq	gc_top(%rip), %rax
+	jae	9f
+	movq	gc_cls(%rip), %rcx
+	movzbl	(%rcx,%rax), %edx
+	cmpl	$LARGE, %edx
+	je	2f
+	cmpl	$CONT, %edx
+	je	9f
+	decl	%edx				/* a cell: the first of those that are free */
+	js	9f
+	leaq	gc_sz(%rip), %rcx
+	movl	(%rcx,%rdx,4), %ecx
+	subq	%rcx, gc_used(%rip)
+	jae	31f
+	movq	$0, gc_used(%rip)		/* it is from before the last collection */
+31:	cmpl	$0, gc_stress(%rip)
+	je	3f
+	pushq	%rdi
+	movb	$0xDB, %al
+	rep stosb
+	popq	%rdi
+3:	leaq	gc_free(%rip), %rcx
+	movq	(%rcx,%rdx,8), %rax
+	movq	%rdi, (%rcx,%rdx,8)
+	testq	%rax, %rax
+	jne	4f
+	leaq	-1(%rax), %rax
+	jmp	5f
+4:	notq	%rax
+5:	movq	%rax, (%rdi)
+9:	ret
+2:	pushq	%rbx
+	pushq	%r12
+	subq	$8, %rsp
+	movq	%rax, %rbx
+	movq	gc_heap(%rip), %r12
+	movq	gc_len(%rip), %rdx
+	movl	(%rdx,%rax,4), %esi
+	andl	$0x7fffffff, %esi
+	movq	%rsi, %rcx
+	shlq	$BLK, %rcx
+	subq	%rcx, gc_used(%rip)
+	jae	3f
+	movq	$0, gc_used(%rip)
+3:	cmpq	gc_rover(%rip), %rbx
+	jae	1f
+	movq	%rbx, gc_rover(%rip)		/* the next one goes there: it is still in the processor */
+1:	call	gc_release
+	addq	$8, %rsp
+	popq	%r12
+	popq	%rbx
+9:	ret
+	.local	gc_nums
+	.comm	gc_nums, 4, 4
+
 	.type	gc_collect, @function
 gc_collect:
 	movl	$1, gc_busy(%rip)
@@ -272,6 +441,7 @@ gc_collect:
 	movq	gc_top(%rip), %rcx
 	shlq	$5, %rcx
 	rep stosq
+	call	pk_forget
 	/* fixed while marking: r12 heap r13 bytes in use r14 mark stack pointer r15 bits */
 	movq	gc_heap(%rip), %r12
 	movq	gc_top(%rip), %r13
@@ -383,6 +553,8 @@ gc_range:
 	btsl	$0, (%r15,%rcx)
 	jc	.Lgr_w
 	movl	(%rdx,%rbx,4), %eax
+	testl	%eax, %eax			/* only numbers in it (gc_raw) */
+	js	.Lgr_w
 	shlq	$BLK, %rax
 	shlq	$BLK, %rbx
 	addq	%r12, %rbx
@@ -470,6 +642,7 @@ gc_sweep:
 .Lgs_large:
 	movq	gc_len(%rip), %rcx
 	movl	(%rcx,%rbx,4), %esi
+	andl	$0x7fffffff, %esi
 	btl	$0, (%r14)
 	jc	8f
 	movq	%rsi, %r9
@@ -496,7 +669,7 @@ gc_sweep:
 	ret
 	.size	gc_sweep, .-gc_sweep
 
-/* rbx=block rsi=count: free for any class. Runs of 1 MiB or more go back to the system;
+/* rbx=block rsi=count: free for any class. Runs of 4 MiB or more go back to the system;
  * returning every block cost more in page faults than the collection. Keeps r8-r10. */
 	.type	gc_release, @function
 gc_release:
@@ -505,7 +678,7 @@ gc_release:
 	movq	%rsi, %rcx
 	xorl	%eax, %eax
 	rep stosb
-	cmpq	$16, %rsi
+	cmpq	$64, %rsi
 	jb	1f
 	movq	%rbx, %rdi
 	shlq	$BLK, %rdi

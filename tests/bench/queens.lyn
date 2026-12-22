@@ -1,0 +1,18 @@
+m/queens
+f/put(all:I,cols:I,l:I,r:I)>I{
+  ?cols==all{^1}
+  n:=0
+  bit:=1
+  @bit<=all{
+    ?cols/bit-cols/bit/2*2==0{
+      ?l/bit-l/bit/2*2==0{
+        ?r/bit-r/bit/2*2==0{
+          n=n+put(all,cols+bit,(l+bit)*2,(r+bit)/2)
+        }
+      }
+    }
+    bit=bit*2
+  }
+  ^n
+}
+f/main()>U/io{print(put(511,0,0,0))}
