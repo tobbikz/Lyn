@@ -2,7 +2,7 @@ m/cp
 i/sys
 /// cp [-r] FROM... TO        copy files; -r folders with all they hold
 f/main()>U/io,fs{
-  a:=args()
+  a:=sys.known(args(),"r","")
   p:=sys.names(a,"")
   n:=len(p)
   ?n<2{r:=sys.fail("cp [-r] FROM... TO")}

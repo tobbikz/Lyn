@@ -1,0 +1,265 @@
+m/toml
+
+/// Settings files in TOML, read into the same shape as JSON:  d := toml.read(text)
+///   map_or(d,"name","")    tables are objects, [[tables]] are lists of objects
+/// Texts, numbers, true and false, lists on one or more lines, comments, dotted table names.
+/// Not read: dates (they stay as text), inline tables, """ texts of many lines.
+/// A line it does not understand is skipped; toml.wrong(text) gives the number of the first one.
+
+/// A document is built as JSON text and parsed once at the end.
+f/quote(s:S)>S{
+  t:=json_stringify([s])
+  ^str_slice(t,1,str_len(t)-1)
+}
+/// the line without its comment; a # inside quotes stays
+f/bare(s:S)>S{
+  q:=""
+  i:=0
+  k:=""
+  @i<str_len(s){
+    k=str_slice(s,i,i+1)
+    ?q==""{
+      ?k=="#"{^str_trim(str_slice(s,0,i))}
+      ?k=="\""{q=k}
+      ?k=="'"{q=k}
+    }:{
+      ?k=="\\"{?q=="\""{i=i+1}}
+      ?k==q{q=""}
+    }
+    i=i+1
+  }
+  ^str_trim(s)
+}
+f/digits(s:S,more:S)>B{
+  i:=0
+  ?s==""{^false}
+  @i<str_len(s){
+    ?str_contains(str_concat("0123456789",more),str_slice(s,i,i+1))==false{^false}
+    i=i+1
+  }
+  ^true
+}
+/// where the value that starts at i ends: a comma or a closing bracket outside quotes
+f/cut(s:S,from:I)>I{
+  q:=""
+  deep:=0
+  i:=from
+  k:=""
+  @i<str_len(s){
+    k=str_slice(s,i,i+1)
+    ?q==""{
+      ?k=="\""{q=k}
+      ?k=="'"{q=k}
+      ?k=="["{deep=deep+1}
+      ?k=="]"{
+        ?deep==0{^i}
+        deep=deep-1
+      }
+      ?k==","{?deep==0{^i}}
+    }:{
+      ?k=="\\"{?q=="\""{i=i+1}}
+      ?k==q{q=""}
+    }
+    i=i+1
+  }
+  ^i
+}
+/// a value as JSON, "" when it is not one
+f/value(s0:S)>S{
+  s:=str_trim(s0)
+  n:=str_len(s)
+  a:=str_slice(s,0,1)
+  z:=str_slice(s,n-1,n)
+  ?n==0{^""}
+  ?a=="\""{
+    ?n<2{^""}
+    ?z!="\""{^""}
+    ?raw_ok(str_slice(s,1,n-1))==false{^""}
+    ^s
+  }
+  ?a=="'"{
+    ?n<2{^""}
+    ?z!="'"{^""}
+    ^quote(str_slice(s,1,n-1))
+  }
+  ?s=="true"{^s}
+  ?s=="false"{^s}
+  ?a=="["{
+    ?z!="]"{^""}
+    out:=[]
+    i:=1
+    @i<n-1{
+      e:=cut(s,i)
+      part:=str_trim(str_slice(s,i,e))
+      ?part!=""{
+        v:=value(part)
+        ?v==""{^""}
+        out=push(out,v)
+      }
+      i=e+1
+    }
+    ^str_join(["[",str_join(out,","),"]"],"")
+  }
+  t:=str_replace(s,"_","")
+  sign:=""
+  ?a=="-"{sign="-" t=str_slice(t,1,str_len(t))}
+  ?a=="+"{t=str_slice(t,1,str_len(t))}
+  ?digits(t,"")==true{^str_concat(sign,t)}
+  ?digits(t,".")==true{?str_count(t,".")==1{?str_slice(t,0,1)!="."{?str_slice(t,str_len(t)-1,str_len(t))!="."{^str_concat(sign,t)}}}}
+  /// a date: digits with - : T Z
+  ?digits(t,"-:.TZ+ ")==true{^quote(s)}
+  ^""
+}
+/// no quote ends the text early
+f/raw_ok(s:S)>B{
+  i:=0
+  k:=""
+  @i<str_len(s){
+    k=str_slice(s,i,i+1)
+    ?k=="\""{^false}
+    ?k=="\\"{
+      i=i+1
+      ?i==str_len(s){^false}
+    }
+    i=i+1
+  }
+  ^true
+}
+f/key(s0:S)>S{
+  s:=str_trim(s0)
+  n:=str_len(s)
+  a:=str_slice(s,0,1)
+  ?a=="\""{^str_slice(s,1,n-1)}
+  ?a=="'"{^str_slice(s,1,n-1)}
+  ^s
+}
+/// where the = of a line is, outside quotes
+f/equals(s:S)>I{
+  q:=""
+  i:=0
+  k:=""
+  @i<str_len(s){
+    k=str_slice(s,i,i+1)
+    ?q==""{
+      ?k=="="{^i}
+      ?k=="\""{q=k}
+      ?k=="'"{q=k}
+    }:{?k==q{q=""}}
+    i=i+1
+  }
+  ^0-1
+}
+
+/// pairs of a table as JSON; tables below it are found by their longer names
+f/table(names:L[S],bodies:L[S],many:L[B],at:S,i0:I)>S{
+  fields:=[]
+  ?i0>=0{?get(bodies,i0)!=""{fields=push(fields,get(bodies,i0))}}
+  done:=[]
+  i:=0
+  pre:=at
+  ?at!=""{pre=str_concat(at,".")}
+  @i<len(names){
+    n:=get(names,i)
+    mine:=n!=""
+    ?str_find(n,pre)!=0{mine=false}
+    ?mine==true{
+      rest:=str_slice(n,str_len(pre),str_len(n))
+      first:=get(str_split(rest,"."),0)
+      seen:=str_contains(str_concat("\n",str_concat(str_join(done,"\n"),"\n")),str_join(["\n",first,"\n"],""))
+      ?first==""{seen=true}
+      ?seen==false{
+        done=push(done,first)
+        whole:=str_concat(pre,first)
+        one:=[]
+        list:=false
+        j:=0
+        @j<len(names){
+          ?get(names,j)==whole{
+            ?get(many,j)==true{list=true}
+            one=push(one,table(names,bodies,many,whole,j))
+          }
+          j=j+1
+        }
+        ?len(one)==0{one=push(one,table(names,bodies,many,whole,0-1))}
+        v:=get(one,len(one)-1)
+        ?list==true{v=str_join(["[",str_join(one,","),"]"],"")}
+        fields=push(fields,str_join([quote(first),v],":"))
+      }
+    }
+    i=i+1
+  }
+  ^str_join(["{",str_join(fields,","),"}"],"")
+}
+/// [json, number of the first line that made no sense or 0]
+f/parse(text:S)>L[S]{
+  xs:=str_split(str_replace(text,"\r",""),"\n")
+  names:=[""]
+  bodies:=[""]
+  many:=[false]
+  body:=[]
+  bad:=0
+  i:=0
+  @i<len(xs){
+    s:=bare(get(xs,i))
+    ln:=i+1
+    ok:=s==""
+    ?str_slice(s,0,1)=="["{
+      two:=str_slice(s,0,2)=="[["
+      bodies=list_set(bodies,len(bodies)-1,str_join(body,","))
+      body=[]
+      n:=str_trim(str_replace(str_replace(s,"[",""),"]",""))
+      parts:=str_split(n,".")
+      j:=0
+      clean:=[]
+      @j<len(parts){clean=push(clean,key(get(parts,j))) j=j+1}
+      names=push(names,str_join(clean,"."))
+      bodies=push(bodies,"")
+      many=push(many,two)
+      ok=n!=""
+    }:{
+      e:=equals(s)
+      ?e>0{
+        v:=str_trim(str_slice(s,e+1,str_len(s)))
+        /// a list goes on until its bracket closes
+        ?str_slice(v,0,1)=="["{
+          @open(v)==true{
+            i=i+1
+            ?i>=len(xs){v=str_concat(v,"]")}:{v=str_join([v,bare(get(xs,i))]," ")}
+          }
+        }
+        w:=value(v)
+        ?w!=""{
+          body=push(body,str_join([quote(key(str_slice(s,0,e))),w],":"))
+          ok=true
+        }
+      }
+    }
+    ?ok==false{?bad==0{bad=ln}}
+    i=i+1
+  }
+  bodies=list_set(bodies,len(bodies)-1,str_join(body,","))
+  ^[table(names,bodies,many,"",0),str_int(bad)]
+}
+/// has a list more [ than ]?
+f/open(s:S)>B{
+  q:=""
+  deep:=0
+  i:=0
+  k:=""
+  @i<str_len(s){
+    k=str_slice(s,i,i+1)
+    ?q==""{
+      ?k=="\""{q=k}
+      ?k=="'"{q=k}
+      ?k=="["{deep=deep+1}
+      ?k=="]"{deep=deep-1}
+    }:{
+      ?k=="\\"{?q=="\""{i=i+1}}
+      ?k==q{q=""}
+    }
+    i=i+1
+  }
+  ^deep>0
+}
+.f/read(text:S)>Json{^json_parse(get(parse(text),0))}
+.f/wrong(text:S)>I{^json_parse(get(parse(text),1))}

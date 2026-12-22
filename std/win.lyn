@@ -99,9 +99,19 @@ f/fonts(h:I)>I/io,fs{
   ?m==0{m=a}
   ?n==0{n=m}
   r:=0
-  /// Chinese, Japanese and Korean, when the system has them as TrueType
-  far:=first(["/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc","/usr/share/fonts/wenquanyi/wqy-zenhei/wqy-zenhei.ttc","/usr/share/fonts/wqy-zenhei/wqy-zenhei.ttc","/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf","/usr/share/fonts/droid/DroidSansFallbackFull.ttf"])
-  ?far!=0{r=font.fallback(a,far)}
+  /// Chinese, Japanese and Korean: every one there is, each covers what the last one lacks
+  far:=["/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc","/usr/share/fonts/wenquanyi/wqy-zenhei/wqy-zenhei.ttc","/usr/share/fonts/wqy-zenhei/wqy-zenhei.ttc","/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf","/usr/share/fonts/droid/DroidSansFallbackFull.ttf",
+    "/usr/share/fonts/truetype/nanum/NanumGothic.ttf","/mnt/c/Windows/Fonts/msyh.ttc","/mnt/c/Windows/Fonts/msgothic.ttc","/mnt/c/Windows/Fonts/malgun.ttf"]
+  last:=a
+  i:=0
+  @i<len(far){
+    o:=font.open(get(far,i))
+    ?o!=0{
+      r=font.fallback(last,o)
+      last=o
+    }
+    i=i+1
+  }
   ?b!=a{r=font.fallback(b,a)}
   ?m!=a{r=font.fallback(m,a)}
   ?n!=a{?n!=m{r=font.fallback(n,a)}}

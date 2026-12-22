@@ -84,11 +84,28 @@ json_val:
 	andl	$0x7ff, %eax
 	cmpl	$0x7ff, %eax			/* inf / nan have no JSON form */
 	je	.Ljv_null
+	subq	$48, %rsp
+	movl	$15, %r13d
+1:	movq	%rsp, %rdi
+	movl	$40, %esi
+	leaq	j_flt(%rip), %rdx
+	movl	%r13d, %ecx
 	movsd	8(%rbx), %xmm0
-	leaq	j_flt(%rip), %rsi
-	movq	%r12, %rdi
 	movl	$1, %eax
-	call	fprintf@PLT
+	call	snprintf@PLT
+	cmpl	$17, %r13d
+	je	2f
+	incl	%r13d
+	movq	%rsp, %rdi			/* reads back the same? */
+	xorl	%esi, %esi
+	call	strtod@PLT
+	movq	%xmm0, %rax
+	cmpq	8(%rbx), %rax
+	jne	1b
+2:	movq	%rsp, %rdi
+	movq	%r12, %rsi
+	call	fputs@PLT
+	addq	$48, %rsp
 	jmp	.Ljv_ret
 .Ljv_bool:
 	leaq	j_true(%rip), %rdi
@@ -236,7 +253,7 @@ json_str:
 
 	.section	.rodata
 j_int:	.string	"%lld"
-j_flt:	.string	"%.15g"
+j_flt:	.string	"%.*g"
 j_true:	.string	"true"
 j_false: .string "false"
 j_null:	.string	"null"
@@ -336,8 +353,20 @@ jr_val:
 	movq	%rsp, %rsi
 	cmpq	%rax, %rbp
 	jne	1f
+	call	__errno_location@PLT
+	movl	$0, (%rax)
+	movq	%rbx, %rdi
+	movq	%rsp, %rsi
 	movl	$10, %edx
 	call	strtoll@PLT
+	movq	%rax, %rbp
+	call	__errno_location@PLT
+	movl	(%rax), %ecx
+	movq	%rbp, %rax
+	movq	%rbx, %rdi
+	movq	%rsp, %rsi
+	testl	%ecx, %ecx			/* longer than 64 bits: a Float, not another number */
+	jne	1f
 	movl	$1, (%r12)
 	movq	%rax, 8(%r12)
 	jmp	2f
@@ -690,7 +719,86 @@ h_map_or:
 	addq	$88, %rsp
 	ret
 
+/* keys(m): the names in a map, record or JSON object, in order */
+	.globl	h_keys
+h_keys:
+	subq	$56, %rsp
+	movl	$1, %edi
+	call	sp_need
+	xorl	%edi, %edi
+	movq	%rsp, %rdx
+	call	sp_eval
+	xorl	%ebx, %ebx
+	movl	(%rsp), %eax
+	cmpl	$12, %eax
+	je	1f
+	cmpl	$6, %eax
+	jne	2f
+1:	movslq	32(%rsp), %rbx
+2:	leaq	8(,%rbx,8), %rdi
+	leaq	(%rdi,%rdi,4), %rdi
+	call	al_aalloc
+	movq	%rax, %r14
+	movl	$4, (%r15)
+	movq	$0, 8(%r15)
+	movq	$0, 16(%r15)
+	movq	%rax, 24(%r15)
+	movl	%ebx, 32(%r15)
+	movl	$0, 36(%r15)
+	xorl	%ecx, %ecx
+3:	cmpq	%rbx, %rcx
+	jae	5f
+	imulq	$48, %rcx, %rdx
+	addq	24(%rsp), %rdx
+	cmpl	$12, (%rsp)
+	jne	4f
+	movq	16(%rsp), %rdx
+	leaq	(%rdx,%rcx,8), %rdx
+4:	movq	(%rdx), %rdx
+	leaq	(%rcx,%rcx,4), %rax
+	leaq	(%r14,%rax,8), %rax
+	movq	$2, (%rax)
+	movq	$0, 8(%rax)
+	movq	%rdx, 16(%rax)
+	movq	$0, 24(%rax)
+	movq	$0, 32(%rax)
+	incq	%rcx
+	jmp	3b
+5:	addq	$56, %rsp
+	ret
+
+/* json_ok(text): is all of it one JSON value? */
+	.globl	h_json_ok
+h_json_ok:
+	subq	$56, %rsp
+	movl	$1, %edi
+	call	sp_need
+	xorl	%edi, %edi
+	movq	%rsp, %rdx
+	call	sp_eval
+	movl	$3, (%r15)
+	movq	$0, 8(%r15)
+	movq	$0, 16(%r15)
+	movq	$0, 24(%r15)
+	movq	$0, 32(%r15)
+	cmpl	$2, (%rsp)
+	jne	9f
+	movq	16(%rsp), %rbx
+	movq	%rsp, %rdi
+	call	jr_val
+	testl	%eax, %eax
+	je	9f
+	call	jr_ws
+	testb	%al, %al
+	jne	9f
+	movq	$1, 8(%r15)
+9:	addq	$56, %rsp
+	ret
+
 	.section	.rodata
+	.globl	n_keys, n_json_ok
+n_keys:	.string	"keys"
+n_json_ok: .string "json_ok"
 jr_numset: .string "+-0123456789.eE"
 jr_intset: .string "-0123456789"
 jr_t:	.string	"true"

@@ -36,3 +36,4 @@ lyn_asm_mul_ovf:
         movzbl  %al, %eax
         ret
         .size   lyn_asm_mul_ovf, .-lyn_asm_mul_ovf
+	.section	.note.GNU-stack,"",@progbits

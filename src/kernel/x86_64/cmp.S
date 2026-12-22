@@ -31,3 +31,4 @@ lyn_asm_cmp_gt:
         setg    %al
         ret
         .size   lyn_asm_cmp_gt, .-lyn_asm_cmp_gt
+	.section	.note.GNU-stack,"",@progbits
