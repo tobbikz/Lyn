@@ -1,0 +1,8 @@
+m/errfuelfor
+f/lp()>I@fuel{20}{
+  s:=0
+  %k~range(0,100){s=s+k}
+  ^s
+}
+f/main()>U/io{print(lp())}
+// expect-err: lyn: E504: fuel exhausted (in fn errfuelfor.lp) at err_fuel_for.lyn:4

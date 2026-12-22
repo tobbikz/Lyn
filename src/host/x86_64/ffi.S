@@ -1,7 +1,7 @@
-/* ffi.S — call shared libraries from Lyn, without C.
+/* ffi.S — call our own functions and the system by address.
  *
- *   ffi_lib("libm.so.6") > I           handle, 0 when missing
- *   ffi_sym(lib, "cos") > I            address, 0 when missing; lib 0 = any loaded one
+ *   ffi_sym(0, "cos") > I              address, 0 when we have none by that name: they are our own (core/ and mathf.S), with the
+ *                                      names and arguments that C uses. No library is loaded, ever: ffi_lib says so
  *   ffi_call(sym, [args]) > I          Int Bool → integer, Str → char*, Float → double
  *   ffi_int(sym, [args]) > I           the same, for C functions that return int: open is -1,
  *                                      not 4294967295, when it fails
@@ -28,12 +28,10 @@ h_ffi_lib:
 	call	sp_need
 	xorl	%edi, %edi
 	call	sp_args
-	movq	%rax, %rdi
-	movl	$0x102, %esi			/* RTLD_NOW | RTLD_GLOBAL */
-	call	dlopen@PLT
-	movq	%rax, %rdi
-	addq	$8, %rsp
-	jmp	sp_int
+	leaq	f_lib(%rip), %rdi
+	movq	%rax, %rsi
+	xorl	%eax, %eax
+	call	al_die
 
 	.globl	h_ffi_sym
 h_ffi_sym:
@@ -89,13 +87,13 @@ ffi_find:
 	movq	56(%r13), %rax
 	testq	%rax, %rax
 	jne	9f
-4:	movq	%rbx, %rdi
-	movq	%r12, %rsi
-	call	dlsym@PLT			/* library 0: search everything loaded */
-	testq	%rax, %rax
-	jne	5f
+4:	xorl	%eax, %eax
 	testq	%rbx, %rbx
 	jne	9f
+	movq	%r12, %rdi
+	call	own_sym
+	testq	%rax, %rax
+	jne	5f
 	movq	%r12, %rdi
 	call	math_sym			/* and what we do not load ourselves */
 	jmp	9f
@@ -113,7 +111,7 @@ ffi_find:
 	popq	%rbx
 	ret
 	.local	ffi_seen
-	.pushsection .bss.z,"aw",@nobits
+	.pushsection .bss.zz,"aw",@nobits
 	.balign	16
 ffi_seen:	.skip	8192	
 	.popsection
@@ -237,9 +235,8 @@ net_count:
 	cmpq	$0, (%r12)
 	jne	2f
 	leaq	net_names(%rip), %r15
-1:	xorl	%edi, %edi			/* the functions, the first time */
-	movq	%r15, %rsi
-	call	dlsym@PLT
+1:	movq	%r15, %rdi			/* the functions, the first time */
+	call	own_sym
 	movq	%rax, (%r12)
 	addq	$8, %r12
 	addq	$16, %r15
@@ -561,6 +558,7 @@ h_str_hex:
 	.section	.rodata
 f_flt:	.string	"to_int: need a Float"
 f_null:	.string	"ffi: null address (missing library or symbol?)"
+f_lib:	.string	"E516: %s: Lyn loads no libraries of others; ffi_sym(0, name) has our own functions"
 f_need:	.string	"ffi: arguments are (address, [Int | Str | Float | Bool ...])"
 f_size:	.string	"ffi: size must be 1, 2, 4 or 8"
 f_empty: .string ""

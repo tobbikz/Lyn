@@ -265,13 +265,11 @@ mt_pi4:	.double	0.7853981633974483
 mt_big:	.double	1073741824.0
 mt_max:	.double	709.782712893384
 mt_min:	.double	-745.1332191019412
-mt_low:	.double	-708.0
 mt_inf:	.quad	0x7ff0000000000000
 mt_nan:	.quad	0x7ff8000000000000
 mt_2p54: .double 18014398509481984.0
 mt_pi:	.quad	0x400921fb54442d18, 0x3ca1a62633145c07
 mt_2m64: .quad	0x3bf0000000000000
-mt_32:	.double	32.0
 mt_shift: .quad	0x4338000000000000			/* 1.5 * 2^52: added, a number is made whole and its last bits are that number */
 mt_32f:	.float	32.0
 	.balign	8

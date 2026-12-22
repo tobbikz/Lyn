@@ -1,0 +1,2291 @@
+m/x86
+i/sys
+
+/// An assembler and a linker for x86-64: files of assembly (the syntax of AT&T, as this repo writes it) become one program for Linux
+/// that needs nothing else. No other program is run.
+///   s := x86.build(["a.S","b.S"],"out")      "" when it went well, else what is wrong and where
+/// Sections: .text* .rodata* .init_array .data .data.core .bss .bss.core .bss.z .bss.zz, in this order in the program. __init_array_start,
+/// __init_array_end and _end are made here. Jumps are short when they can be, as other assemblers do it.
+///
+/// Everything here works on numbers and memory, so all of it is fast code. `a` is a table of 8-byte places:
+///   0 the section now  1 sections  2 names (64 bytes each) 3 how many  4 things to fill in at the end 5 how many
+///   6 names of this file, by hash  7 names of all files  8 instructions  9 registers  10 11 12 value, + name, - name of an expression
+///   13 kinds of letters  15 file  16 where we are in it  17 stack of sections 18 how many  19 labels that are numbers  20 macros, by hash
+///   22 room for text 24 operands  25 repeat or lock  26 files done  40.. the operands, 10 places each:
+///   0 kind (1 register 2 number 3 memory)  1 register  2 its bytes (16 xmm 32 ymm 10 st)  3 4 5 value  6 base  7 index  8 scale  9 1 with a `*`, 4 when the address has 32 bits
+
+f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
+f/ci(n:S,a:L)>I/io{^ffi_int(ffi_sym(0,n),a)}
+f/g(a:I,i:I)>I/io{^ffi_get(a,i*8,8)}
+f/s(a:I,i:I,v:I)>U/io{x:=ffi_put(a,i*8,8,v)}
+f/ch(p:I)>I/io{^mem_be(p,0,1)}
+f/room(n:I)>I/io{^c("mmap",[0,n,3,16418,0-1,0])}
+
+/// ---- names ------------------------------------------------------------------------------------------------------------
+
+f/hash(p:I,n:I)>I/io{
+  h:=n
+  %i~range(0,n){
+    h=h*31+mem_be(p+i,0,1)
+    ?h>1000000000000{h=h-h/1048573*1048573}
+  }
+  ^h-h/65536*65536
+}
+f/same(p:I,q:I,n:I)>B/io{
+  %i~range(0,n){?mem_be(p+i,0,1)!=mem_be(q+i,0,1){^false}}
+  ^true
+}
+/// what is called p[n] in the table t of chains, 0 when nothing is: 0 the name, 8 its letters, 48 the next one
+f/find(t:I,p:I,n:I,h:I)>I/io{
+  r:=ffi_get(t,h*8,8)
+  @r!=0{
+    ?ffi_get(r,8,8)==n and same(ffi_get(r,0,8),p,n){^r}
+    r=ffi_get(r,48,8)
+  }
+  ^0
+}
+f/chain(t:I,r:I,h:I)>U/io{
+  x:=ffi_put(r,48,8,ffi_get(t,h*8,8))
+  x=ffi_put(t,h*8,8,r)
+}
+/// a name that nobody has: 16 its section (0-1 not known, 0 a number, else the section) 24 where 32 after which break 40 flags 56 more
+///   flags: 1 for all files  2 .comm (24 bytes, 56 align)  4 another name (56) and a number (24)
+f/fresh(a:I,p:I,n:I)>I/io{
+  r:=g(a,2)+g(a,3)*64
+  s(a,3,g(a,3)+1)
+  x:=ffi_put(r,0,8,p)
+  x=ffi_put(r,8,8,n)
+  x=ffi_put(r,16,8,0-1)
+  ^r
+}
+f/name(a:I,p:I,n:I)>I/io{
+  h:=hash(p,n)
+  r:=find(g(a,6),p,n,h)
+  ?r==0{
+    r=fresh(a,p,n)
+    chain(g(a,6),r,h)
+  }
+  ^r
+}
+/// the name r is here
+f/here(a:I,r:I)>U/io{
+  k:=g(a,0)
+  x:=ffi_put(r,16,8,k)
+  x=ffi_put(r,24,8,ffi_get(k,8,8))
+  x=ffi_put(r,32,8,ffi_get(k,24,8))
+}
+
+/// ---- mistakes ---------------------------------------------------------------------------------------------------------
+
+f/bad(a:I,p:I,why:I)>U/io{
+  line:=1
+  %i~range(g(a,14),g(a,16)){?ch(i)==10{line=line+1}}
+  n:=0
+  @n<70 and ch(p+n)!=10 and ch(p+n)!=0{n=n+1}
+  r:=sys.fail(str_join([ffi_str(g(a,15)),":",str_int(line),": ",wrong(why),": ",str_slice(ffi_str(p),0,n)],""))
+}
+f/wrong(k:I)>S{
+  #k{
+    1>{^"this value cannot be read"}
+    2>{^"there is no such register"}
+    3>{^"there is no such instruction"}
+    4>{^"these operands do not go together"}
+    5>{^"there is no such section"}
+    6>{^"there is no such directive"}
+    7>{^"it has no end"}
+    8>{^"this name is there twice"}
+    9>{^"it has to be a number that is known here"}
+    10>{^"an end without a beginning"}
+    _>{^"wrong"}
+  }
+}
+
+/// ---- expressions: the value goes to 10 11 12, what is given back is where they end --------------------------------------------
+
+/// spaces and comments, but not the end of the line
+f/skip(p:I)>I/io{
+  @true{
+    k:=ch(p)
+    ?k==32 or k==9{p=p+1}:{
+      ?k==47 and ch(p+1)==42{
+        p=p+2
+        @ch(p)!=42 or ch(p+1)!=47{p=p+1}
+        p=p+2
+      }:{^p}
+    }
+  }
+  ^p
+}
+f/word(a:I,p:I)>I/io{
+  t:=g(a,13)
+  @mem_be(t+ch(p),0,1)>0{p=p+1}
+  ^p
+}
+f/digit(k:I)>I{
+  ?k>=48 and k<=57{^k-48}
+  ?k>=97 and k<=102{^k-87}
+  ?k>=65 and k<=70{^k-55}
+  ^99
+}
+f/twice(x:I)>I{
+  ?x>=4611686018427387904{^(x-4611686018427387904)*2-9223372036854775807-1}
+  ?x<0-4611686018427387904{^(x+4611686018427387904)*2+9223372036854775807+1}
+  ^x*2
+}
+f/shl(x:I,n:I)>I{
+  %i~range(0,n){x=twice(x)}
+  ^x
+}
+f/half(x:I)>I{
+  ?x<0{^(x-1)/2}
+  ^x/2
+}
+/// k: 1 and  2 or  3 one of them
+f/bits(x:I,y:I,k:I)>I{
+  out:=0
+  bit:=1
+  %i~range(0,64){
+    p:=x-half(x)*2
+    q:=y-half(y)*2
+    r:=p*q
+    ?k==2{r=p+q-p*q}
+    ?k==3{r=p+q-2*p*q}
+    ?r==1{?i==63{out=out-9223372036854775807-1}:{out=out+bit}}
+    ?i<62{bit=bit*2}
+    x=half(x)
+    y=half(y)
+    ?i==62{bit=0}
+    ?i==61{bit=4611686018427387904}
+  }
+  ^out
+}
+/// 64 bits from two halves
+f/join(hi:I,lo:I)>I{
+  hi=hi-hi/4294967296*4294967296
+  ?hi>=2147483648{hi=hi-4294967296}
+  ^hi*4294967296+lo
+}
+/// + and * that forget what does not fit in 64 bits
+f/plus(x:I,y:I)>I{
+  ?x<4611686018427387904 and x>0-4611686018427387904 and y<4611686018427387904 and y>0-4611686018427387904{^x+y}
+  xl:=low32(x)
+  yl:=low32(y)
+  ^join(low32((x-xl)/4294967296)+low32((y-yl)/4294967296)+(xl+yl)/4294967296,low32(xl+yl))
+}
+f/low32(x:I)>I{
+  x=x-x/4294967296*4294967296
+  ?x<0{^x+4294967296}
+  ^x
+}
+f/times(x:I,y:I)>I{
+  ?x<2147483648 and x>0-2147483648 and y<2147483648 and y>0-2147483648{^x*y}
+  out:=0
+  %i~range(0,64){
+    ?y-half(y)*2==1{out=plus(out,x)}
+    y=half(y)
+    x=twice(x)
+  }
+  ^out
+}
+f/number(a:I,p:I)>I/io{
+  base:=10
+  ?ch(p)==48{
+    k:=ch(p+1)
+    ?k==120 or k==88{base=16 p=p+2}:{
+      ?k==98 and digit(ch(p+2))<2{base=2 p=p+2}:{?digit(k)<8{base=8 p=p+1}}
+    }
+  }
+  hi:=0
+  lo:=0
+  from:=p
+  d:=digit(ch(p))
+  @d<base{
+    lo=lo*base+d
+    hi=hi*base+lo/4294967296
+    lo=lo-lo/4294967296*4294967296
+    hi=hi-hi/4294967296*4294967296
+    p=p+1
+    d=digit(ch(p))
+  }
+  s(a,10,join(hi,lo))
+  s(a,11,0)
+  s(a,12,0)
+  /// 1f and 1b: a label that is a number
+  k:=ch(p)
+  ?base==10 or p==from{?k==102 or k==98{?mem_be(g(a,13)+ch(p+1),0,1)==0{
+    t:=g(a,19)+lo*16
+    r:=0
+    ?k==98{r=ffi_get(t,0,8)}:{
+      r=ffi_get(t,8,8)
+      ?r==0{
+        r=fresh(a,from,0)
+        x:=ffi_put(t,8,8,r)
+      }
+    }
+    ?r==0{bad(a,from,1)}
+    s(a,10,0)
+    s(a,11,r)
+    ^p+1
+  }}}
+  ^p
+}
+f/letter(a:I,p:I)>I/io{
+  k:=ch(p)
+  p=p+1
+  ?k==92{
+    k=ch(p)
+    p=p+1
+    ?k==110{k=10}
+    ?k==116{k=9}
+    ?k==114{k=13}
+    ?k==48{k=0}
+  }
+  ?ch(p)==39{p=p+1}
+  s(a,10,k)
+  s(a,11,0)
+  s(a,12,0)
+  ^p
+}
+f/atom(a:I,p:I)>I/io{
+  p=skip(p)
+  k:=ch(p)
+  ?digit(k)<10{^number(a,p)}
+  ?k==40{
+    p=skip(value(a,p+1))
+    ?ch(p)!=41{bad(a,p,1)}
+    ^p+1
+  }
+  ?k==45{
+    p=atom(a,p+1)
+    ?g(a,10)!=0-9223372036854775807-1{s(a,10,0-g(a,10))}
+    x:=g(a,11)
+    s(a,11,g(a,12))
+    s(a,12,x)
+    ^p
+  }
+  ?k==43{^atom(a,p+1)}
+  ?k==126{
+    p=atom(a,p+1)
+    s(a,10,0-1-g(a,10))
+    ^p
+  }
+  ?k==39{^letter(a,p+1)}
+  e:=word(a,p)
+  ?e==p{bad(a,p,1)}
+  s(a,10,0)
+  s(a,12,0)
+  ?e==p+1 and k==46{
+    r:=fresh(a,p,0)
+    here(a,r)
+    s(a,11,r)
+    ^e
+  }
+  r:=name(a,p,e-p)
+  ?ffi_get(r,16,8)==0{
+    s(a,10,ffi_get(r,24,8))
+    s(a,11,0)
+  }:{s(a,11,r)}
+  /// name@PLT is the name
+  ?ch(e)==64{e=word(a,e+1)}
+  ^e
+}
+/// * / % << >>
+f/high(a:I,p:I)>I/io{
+  p=skip(atom(a,p))
+  @true{
+    k:=ch(p)
+    n:=0
+    ?k==42{n=1}
+    ?k==47{n=2}
+    ?k==37{?mem_be(g(a,13)+ch(p+1),0,1)==0{n=3}}
+    ?k==60 and ch(p+1)==60{n=4}
+    ?k==62 and ch(p+1)==62{n=5}
+    ?n==0{^p}
+    x:=g(a,10)
+    q:=g(a,11)
+    m:=g(a,12)
+    ?n>3{p=p+1}
+    p=skip(atom(a,p+1))
+    y:=g(a,10)
+    ?g(a,11)!=0{bad(a,p,1)}
+    ?q!=0 or m!=0{
+      /// (end - start) / 16 before the two are known: it is divided at the end
+      ?n!=2 or q==0 or m==0 or x!=0{bad(a,p,1)}
+      s(a,11,q)
+      s(a,12,m)
+      s(a,33,y)
+      ^p
+    }
+    ?n==1{x=times(x,y)}
+    ?n==2{x=x/y}
+    ?n==3{x=x-x/y*y}
+    ?n==4{x=shl(x,y)}
+    ?n==5{%i~range(0,y){x=half(x)}}
+    s(a,10,x)
+  }
+  ^p
+}
+/// | & ^
+f/middle(a:I,p:I)>I/io{
+  p=high(a,p)
+  @true{
+    k:=ch(p)
+    n:=0
+    ?k==38{n=1}
+    ?k==124{n=2}
+    ?k==94{n=3}
+    ?n==0{^p}
+    x:=g(a,10)
+    p=high(a,p+1)
+    s(a,10,bits(x,g(a,10),n))
+  }
+  ^p
+}
+/// + -
+f/value(a:I,p:I)>I/io{
+  p=middle(a,p)
+  @true{
+    k:=ch(p)
+    ?k!=43 and k!=45{^p}
+    x:=g(a,10)
+    q:=g(a,11)
+    m:=g(a,12)
+    p=middle(a,p+1)
+    q2:=g(a,11)
+    m2:=g(a,12)
+    ?k==45{
+      y:=g(a,10)
+      ?y<=0-9223372036854775807{bad(a,p,1)}
+      s(a,10,plus(x,0-y))
+      t:=q2
+      q2=m2
+      m2=t
+    }:{s(a,10,plus(x,g(a,10)))}
+    ?q==0{q=q2}:{?q2!=0{bad(a,p,1)}}
+    ?m==0{m=m2}:{?m2!=0{bad(a,p,1)}}
+    ?q!=0 and m!=0{
+      /// two places with nothing that can grow between them: their distance is known
+      ?ffi_get(q,16,8)==ffi_get(m,16,8) and ffi_get(q,16,8)>0{?ffi_get(q,32,8)==ffi_get(m,32,8){
+        s(a,10,g(a,10)+ffi_get(q,24,8)-ffi_get(m,24,8))
+        q=0
+        m=0
+      }}
+    }
+    s(a,11,q)
+    s(a,12,m)
+  }
+  ^p
+}
+/// a number that has to be known already
+f/plain(a:I,p:I)>I/io{
+  e:=value(a,p)
+  ?g(a,11)!=0 or g(a,12)!=0{bad(a,p,9)}
+  ^e
+}
+
+/// ---- bytes ---------------------------------------------------------------------------------------------------------------
+
+f/b1(a:I,v:I)>U/io{
+  k:=g(a,0)
+  n:=ffi_get(k,8,8)
+  x:=ffi_put(ffi_get(k,0,8)+n,0,1,v)
+  x=ffi_put(k,8,8,n+1)
+}
+f/bn(a:I,v:I,size:I)>U/io{
+  k:=g(a,0)
+  n:=ffi_get(k,8,8)
+  p:=ffi_get(k,0,8)+n
+  x:=0
+  ?size==1{x=ffi_put(p,0,1,v)}
+  ?size==2{x=ffi_put(p,0,2,v)}
+  ?size==4{x=ffi_put(p,0,4,v)}
+  ?size==8{x=ffi_put(p,0,8,v)}
+  x=ffi_put(k,8,8,n+size)
+}
+/// size bytes (100 more: the distance from after them) that are v + the name q - the name m, when all places are known
+f/later(a:I,v:I,q:I,m:I,size:I)>U/io{
+  k:=g(a,0)
+  r:=g(a,4)+g(a,5)*64
+  s(a,5,g(a,5)+1)
+  x:=ffi_put(r,0,8,k)
+  x=ffi_put(r,8,8,ffi_get(k,8,8))
+  x=ffi_put(r,16,8,ffi_get(k,24,8))
+  x=ffi_put(r,24,8,size)
+  x=ffi_put(r,32,8,q)
+  x=ffi_put(r,40,8,m)
+  x=ffi_put(r,48,8,v)
+  ?m!=0{
+    x=ffi_put(r,56,8,g(a,33))
+    s(a,33,0)
+  }
+  bn(a,0,size-size/100*100)
+}
+/// the value of an expression, or of the operand o when it is one, in size bytes
+f/put(a:I,o:I,size:I)>U/io{
+  ?g(o,1)==0 and g(o,2)==0{bn(a,g(o,0),size)}:{later(a,g(o,0),g(o,1),g(o,2),size)}
+}
+/// a place where the bytes may grow: 0 where 8 kind (0 align 1 jmp 2 jcc) 16 how much | name  24 fill | number  32 bytes now
+/// 40 the condition | most of them  48 what the ones before it take
+f/gap(a:I,kind:I,what:I,more:I,size:I,cc:I)>U/io{
+  k:=g(a,0)
+  n:=ffi_get(k,24,8)
+  r:=ffi_get(k,16,8)+n*64
+  x:=ffi_put(k,24,8,n+1)
+  x=ffi_put(r,0,8,ffi_get(k,8,8))
+  x=ffi_put(r,8,8,kind)
+  x=ffi_put(r,16,8,what)
+  x=ffi_put(r,24,8,more)
+  x=ffi_put(r,32,8,size)
+  x=ffi_put(r,40,8,cc)
+}
+
+/// ---- operands -------------------------------------------------------------------------------------------------------------
+
+f/register(a:I,p:I,o:I)>I/io{
+  e:=word(a,p)
+  r:=find(g(a,9),p,e-p,hash(p,e-p))
+  ?r==0{bad(a,p-1,2)}
+  s(o,0,1)
+  s(o,1,ffi_get(r,16,8))
+  s(o,2,ffi_get(r,24,8))
+  ?ffi_get(r,24,8)==10 and ch(e)==40{
+    s(o,1,ch(e+1)-48)
+    ^e+3
+  }
+  ^e
+}
+f/operand(a:I,p:I,o:I)>I/io{
+  s(o,9,0)
+  k:=ch(p)
+  ?k==42{
+    s(o,9,1)
+    p=skip(p+1)
+    k=ch(p)
+    ?k==37{
+      p=register(a,p+1,o)
+      s(o,9,1)
+      ^skip(p)
+    }
+  }
+  ?k==37{^skip(register(a,p+1,o))}
+  ?k==36{
+    p=value(a,p+1)
+    s(o,0,2)
+    s(o,3,g(a,10))
+    s(o,4,g(a,11))
+    s(o,5,g(a,12))
+    ^p
+  }
+  s(o,0,3)
+  s(o,6,0-1)
+  s(o,7,0-1)
+  s(o,8,1)
+  s(a,10,0)
+  s(a,11,0)
+  s(a,12,0)
+  at:=0
+  ?k==40{
+    q:=ch(skip(p+1))
+    ?q==37 or q==44{at=1}
+  }
+  ?at==0{p=value(a,p)}
+  s(o,3,g(a,10))
+  s(o,4,g(a,11))
+  s(o,5,g(a,12))
+  ?ch(p)==40{
+    p=skip(p+1)
+    t:=a+4000
+    ?ch(p)==37{
+      p=skip(register(a,p+1,t))
+      s(o,6,g(t,1))
+      ?g(t,2)==4{s(o,9,4)}
+    }
+    ?ch(p)==44{
+      p=skip(p+1)
+      ?ch(p)==37{
+        p=skip(register(a,p+1,t))
+        s(o,7,g(t,1))
+        ?g(t,2)==4{s(o,9,4)}
+      }
+      ?ch(p)==44{
+        p=plain(a,p+1)
+        s(o,8,g(a,10))
+      }
+    }
+    ?ch(p)!=41{bad(a,p,1)}
+    p=skip(p+1)
+  }
+  ^p
+}
+/// the operands of a line > where it ends
+f/operands(a:I,p:I)>I/io{
+  n:=0
+  p=skip(p)
+  k:=ch(p)
+  ?k==10 or k==59 or k==0 or k==35{
+    s(a,24,0)
+    ^p
+  }
+  @true{
+    p=operand(a,p,a+320+n*80)
+    n=n+1
+    ?ch(p)!=44{
+      s(a,24,n)
+      ^p
+    }
+    p=skip(p+1)
+  }
+  ^p
+}
+
+/// ---- encoding ---------------------------------------------------------------------------------------------------------------
+
+f/low(x:I)>I{^x-x/8*8}
+/// the register of an operand; 100 more for %sil and its kind, that need a REX
+f/reg(o:I)>I/io{
+  ?g(o,2)==1 and g(o,1)>3 and g(o,1)<8{^g(o,1)+100}
+  ?g(o,2)==101{^g(o,1)}
+  ^g(o,1)
+}
+f/small(v:I)>B{^v>=0-128 and v<128}
+/// ModRM and what follows it; n bytes come after them
+f/tail(a:I,r:I,o:I,n:I)>U/io{
+  r=low(r)*8
+  ?g(o,0)==1{b1(a,192+r+low(g(o,1)))}:{
+    base:=g(o,6)
+    ix:=g(o,7)
+    v:=g(o,3)
+    named:=g(o,4)
+    ?base==16{
+      b1(a,r+5)
+      ?named==0{bn(a,v,4)}:{later(a,v-n,named,g(o,5),104)}
+    }:{
+      ?base<0{
+        ?ix<0{b1(a,r+4) b1(a,37)}:{b1(a,r+4) b1(a,scale(g(o,8))*64+low(ix)*8+5)}
+        put(a,o+24,4)
+      }:{
+        mode:=2
+        ?named==0{
+          ?small(v){mode=1}
+          ?v==0 and low(base)!=5{mode=0}
+        }
+        ?ix<0 and low(base)!=4{b1(a,mode*64+r+low(base))}:{
+          b1(a,mode*64+r+4)
+          ?ix<0{b1(a,32+low(base))}:{b1(a,scale(g(o,8))*64+low(ix)*8+low(base))}
+        }
+        ?mode==1{b1(a,v)}
+        ?mode==2{put(a,o+24,4)}
+      }
+    }
+  }
+}
+f/scale(k:I)>I{
+  ?k==1{^0}
+  ?k==2{^1}
+  ?k==4{^2}
+  ^3
+}
+/// an instruction with a ModRM. how: 1 REX.W + 256*prefix + 65536*(1 0F  2 0F38  3 0F3A)
+f/rm(a:I,how:I,op:I,r:I,o:I,n:I)>U/io{
+  map:=how/65536
+  pre:=how/256-map*256
+  w:=how-how/256*256
+  ?g(o,0)==3 and g(o,9)==4{b1(a,103)}
+  ?pre!=0{b1(a,pre)}
+  need:=0
+  ?r>=100{r=r-100 need=1}
+  rex:=w*8+r/8*4
+  ?g(o,0)==1{
+    x:=reg(o)
+    ?x>=100{x=x-100 need=1}
+    rex=rex+x/8
+  }:{
+    ?g(o,6)>=8 and g(o,6)<16{rex=rex+1}
+    ?g(o,7)>=8{rex=rex+2}
+  }
+  ?rex+need>0{b1(a,64+rex)}
+  ?map>0{
+    b1(a,15)
+    ?map==2{b1(a,56)}
+    ?map==3{b1(a,58)}
+  }
+  b1(a,op)
+  tail(a,r,o,n)
+}
+/// what says the size of an operation
+f/sized(size:I)>I{
+  ?size==8{^1}
+  ?size==2{^26112}
+  ^0
+}
+/// a register that is a part of the opcode
+f/inside(a:I,how:I,op:I,r:I)>U/io{
+  map:=how/65536
+  pre:=how/256-map*256
+  w:=how-how/256*256
+  ?pre!=0{b1(a,pre)}
+  need:=0
+  ?r>=100{r=r-100 need=1}
+  ?w+r/8+need>0{b1(a,64+w*8+r/8)}
+  ?map>0{b1(a,15)}
+  b1(a,op+low(r))
+}
+/// the number of an operand as size bytes have it: 0xffffffff in 4 is 0-1
+f/fit(o:I,size:I)>I/io{
+  v:=g(o,3)
+  ?size==4 and v>2147483647 and v<4294967296{v=v-4294967296}
+  ?size==2 and v>32767 and v<65536{v=v-65536}
+  ?size==1 and v>127 and v<256{v=v-256}
+  s(o,3,v)
+  ^v
+}
+f/alu(a:I,n:I,size:I)>U/io{
+  x:=a+320
+  y:=a+400
+  how:=sized(size)
+  wide:=1
+  ?size==1{wide=0}
+  ?g(x,0)==2{
+    v:=fit(x,size)
+    ?size==1{
+      ?g(y,0)==1 and g(y,1)==0 and g(y,2)==1{b1(a,n*8+4)}:{rm(a,how,128,n,y,1)}
+      put(a,x+24,1)
+    }:{
+      ?small(v) and g(x,4)==0{
+        rm(a,how,131,n,y,1)
+        b1(a,v)
+      }:{
+        k:=4
+        ?size==2{k=2}
+        ?g(y,0)==1 and g(y,1)==0{inside(a,how,n*8+5,0)}:{rm(a,how,129,n,y,k)}
+        put(a,x+24,k)
+      }
+    }
+  }:{
+    ?g(x,0)==1{rm(a,how,n*8+wide,reg(x),y,0)}:{
+      ?g(y,0)!=1{bad(a,g(a,27),4)}
+      rm(a,how,n*8+2+wide,reg(y),x,0)
+    }
+  }
+}
+f/mov(a:I,size:I)>U/io{
+  x:=a+320
+  y:=a+400
+  how:=sized(size)
+  wide:=1
+  ?size==1{wide=0}
+  ?g(x,0)==2{
+    v:=fit(x,size)
+    k:=size
+    ?size==8{k=4}
+    ?g(y,0)==1{
+      ?size==8{
+        ?g(x,4)==0 and (v>2147483647 or v<0-2147483648){
+          inside(a,1,184,g(y,1))
+          bn(a,v,8)
+        }:{
+          rm(a,1,199,0,y,4)
+          put(a,x+24,4)
+        }
+      }:{
+        ?size==1{inside(a,0,176,reg(y))}:{inside(a,how,184,g(y,1))}
+        put(a,x+24,size)
+      }
+    }:{
+      rm(a,how,198+wide,0,y,k)
+      put(a,x+24,k)
+    }
+  }:{
+    ?g(x,0)==1{rm(a,how,136+wide,reg(x),y,0)}:{
+      ?g(y,0)!=1{bad(a,g(a,27),4)}
+      rm(a,how,138+wide,reg(y),x,0)
+    }
+  }
+}
+f/test(a:I,size:I)>U/io{
+  x:=a+320
+  y:=a+400
+  how:=sized(size)
+  wide:=1
+  ?size==1{wide=0}
+  ?g(x,0)==2{
+    v:=fit(x,size)
+    k:=size
+    ?size==8{k=4}
+    ?g(y,0)==1 and g(y,1)==0 and g(y,2)<100{inside(a,how,168+wide,0)}:{rm(a,how,246+wide,0,y,k)}
+    put(a,x+24,k)
+  }:{
+    ?g(x,0)==1{rm(a,how,132+wide,reg(x),y,0)}:{rm(a,how,132+wide,reg(y),x,0)}
+  }
+}
+f/shift(a:I,n:I,size:I)>U/io{
+  x:=a+320
+  y:=a+400
+  how:=sized(size)
+  wide:=1
+  ?size==1{wide=0}
+  ?g(a,24)==1{rm(a,how,208+wide,n,x,0)}:{
+    ?g(x,0)==2{
+      ?g(x,3)==1 and g(x,4)==0{rm(a,how,208+wide,n,y,0)}:{
+        rm(a,how,192+wide,n,y,1)
+        put(a,x+24,1)
+      }
+    }:{rm(a,how,210+wide,n,y,0)}
+  }
+}
+f/imul(a:I,size:I)>U/io{
+  x:=a+320
+  y:=a+400
+  z:=a+480
+  how:=sized(size)
+  n:=g(a,24)
+  ?n==1{?size==1{rm(a,how,246,5,x,0)}:{rm(a,how,247,5,x,0)}}:{
+    ?g(x,0)==2{
+      v:=fit(x,size)
+      ?n==2{z=y}
+      ?small(v) and g(x,4)==0{
+        rm(a,how,107,reg(z),y,1)
+        b1(a,v)
+      }:{
+        k:=4
+        ?size==2{k=2}
+        rm(a,how,105,reg(z),y,k)
+        put(a,x+24,k)
+      }
+    }:{rm(a,how+65536,175,reg(y),x,0)}
+  }
+}
+f/bit(a:I,n:I,size:I)>U/io{
+  x:=a+320
+  y:=a+400
+  how:=sized(size)+65536
+  ?g(x,0)==2{
+    rm(a,how,186,n,y,1)
+    put(a,x+24,1)
+  }:{rm(a,how,131+n*8,reg(x),y,0)}
+}
+f/xchg(a:I,size:I)>U/io{
+  x:=a+320
+  y:=a+400
+  how:=sized(size)
+  wide:=1
+  ?size==1{wide=0}
+  ?g(x,0)==1 and g(y,0)==1 and size>1 and (g(x,1)==0 or g(y,1)==0){
+    r:=g(x,1)
+    ?r==0{r=g(y,1)}
+    ?r==0 and size==8{b1(a,144)}:{?r==0 and size==4{rm(a,0,135,0,y,0)}:{inside(a,how,144,r)}}
+  }:{
+    ?g(x,0)==1{rm(a,how,134+wide,reg(x),y,0)}:{rm(a,how,134+wide,reg(y),x,0)}
+  }
+}
+/// VEX. how: 1 W + 256*(0, 1 66, 2 F3, 3 F2) + 65536*map. r the register, v the second one (0-1 none)
+f/vex(a:I,how:I,op:I,r:I,v:I,o:I)>U/io{
+  map:=how/65536
+  pp:=how/256-map*256
+  w:=how-how/256*256
+  ?v<0{v=0}
+  b:=0
+  x:=0
+  ?g(o,0)==1{b=g(o,1)/8}:{
+    ?g(o,6)>=8 and g(o,6)<16{b=1}
+    ?g(o,7)>=8{x=1}
+  }
+  ?b+x+w==0 and map==1{
+    b1(a,197)
+    b1(a,(1-r/8)*128+(15-v)*8+pp)
+  }:{
+    b1(a,196)
+    b1(a,(1-r/8)*128+(1-x)*64+(1-b)*32+map)
+    b1(a,w*128+(15-v)*8+pp)
+  }
+  b1(a,op)
+}
+f/avx(a:I,how:I,op:I,form:I)>U/io{
+  n:=g(a,24)
+  o:=a+320
+  d:=a+320+(n-1)*80
+  #form{
+    2>{vex(a,how,op,g(d,1),0-1,o) tail(a,g(d,1),o,0)}
+    3>{
+      vex(a,how,op,g(d,1),g(a+400,1),o)
+      tail(a,g(d,1),o,0)
+    }
+    4>{
+      o=a+400
+      vex(a,how,op,g(d,1),g(a+480,1),o)
+      tail(a,g(d,1),o,1)
+      put(a,a+320+24,1)
+    }
+    5>{
+      ?g(o,0)==1 and g(d,0)==3{
+        vex(a,how,op+1,g(o,1),0-1,d)
+        tail(a,g(o,1),d,0)
+      }:{
+        ?g(o,0)==1 and g(o,1)>7 and g(d,1)<8{
+          vex(a,how,op+1,g(o,1),0-1,d)
+          tail(a,g(o,1),d,0)
+        }:{
+          vex(a,how,op,g(d,1),0-1,o)
+          tail(a,g(d,1),o,0)
+        }
+      }
+    }
+    _>{bad(a,g(a,27),4)}
+  }
+}
+
+/// ---- instructions -------------------------------------------------------------------------------------------------------------
+
+/// the condition that p[n] says (o 0 no 1 b 2 ...), 99 when it is none
+f/cond(p:I,n:I)>I/io{
+  ?n<1 or n>3{^99}
+  k:=ch(p)
+  no:=0
+  ?k==110 and n>1{
+    no=1
+    p=p+1
+    n=n-1
+    k=ch(p)
+  }
+  q:=0
+  ?n==2{q=ch(p+1)}
+  ?n>2{^99}
+  r:=99
+  ?n==1{
+    ?k==111{r=0}
+    ?k==98 or k==99{r=2}
+    ?k==101 or k==122{r=4}
+    ?k==97{r=7}
+    ?k==115{r=8}
+    ?k==112{r=10}
+    ?k==108{r=12}
+    ?k==103{r=15}
+  }:{
+    ?q==101{
+      ?k==97{r=3}
+      ?k==98{r=6}
+      ?k==103{r=13}
+      ?k==108{r=14}
+    }
+  }
+  ?r==99{^99}
+  ?no==0{^r}
+  ?r-r/2*2==0{^r+1}
+  ^r-1
+}
+f/suffix(k:I)>I{
+  ?k==98{^1}
+  ?k==119{^2}
+  ?k==108{^4}
+  ?k==113{^8}
+  ^0
+}
+/// the size that the registers say when the name does not
+f/told(a:I)>I/io{
+  n:=g(a,24)-1
+  @n>=0{
+    o:=a+320+n*80
+    ?g(o,0)==1{
+      k:=g(o,2)
+      ?k>100{^1}
+      ?k<10{^k}
+    }
+    n=n-1
+  }
+  ^0
+}
+f/jump(a:I,cc:I)>U/io{
+  o:=a+320
+  ?g(o,9)==1{rm(a,0,255,4,o,0)}:{
+    ?g(o,0)!=3 or g(o,4)==0{bad(a,g(a,27),4)}
+    ?cc<0{gap(a,1,g(o,4),g(o,3),2,0)}:{gap(a,2,g(o,4),g(o,3),2,cc)}
+  }
+}
+f/lea(a:I,size:I)>U/io{rm(a,sized(size),141,reg(a+400),a+320,0)}
+/// SSE: how as in rm; form 0 register, memory or register  1 with a number first  2 that can be stored (op+1, or p3)
+f/sse(a:I,how:I,op:I,form:I)>U/io{
+  x:=a+320
+  y:=a+400
+  ?form==1{
+    rm(a,how,op,g(a+480,1),y,1)
+    put(a,x+24,1)
+  }:{
+    ?form>1 and g(y,0)==3{rm(a,how,form,g(x,1),y,0)}:{rm(a,how,op,g(y,1),x,0)}
+  }
+}
+/// movd movq: between registers of both kinds and memory
+f/movq(a:I,w:I)>U/io{
+  x:=a+320
+  y:=a+400
+  xx:=g(x,0)==1 and g(x,2)==16
+  yx:=g(y,0)==1 and g(y,2)==16
+  ?xx==false and yx==false{
+    ?w==0{bad(a,g(a,27),4)}
+    mov(a,8)
+  }:{?w==1 and xx and yx{rm(a,243*256+65536,126,g(y,1),x,0)}:{
+    ?w==1 and yx and g(x,0)==3{rm(a,243*256+65536,126,g(y,1),x,0)}:{
+      ?w==1 and xx and g(y,0)==3{rm(a,102*256+65536,214,g(x,1),y,0)}:{
+        ?yx{rm(a,w+102*256+65536,110,g(y,1),x,0)}:{rm(a,w+102*256+65536,126,g(x,1),y,0)}
+      }
+    }
+  }}
+}
+f/bytes(a:I,v:I,n:I)>U/io{
+  ?n>1{bytes(a,v/256,n-1)}
+  b1(a,v-v/256*256)
+}
+f/encode(a:I,r:I,size:I)>U/io{
+  x:=a+320
+  y:=a+400
+  k:=ffi_get(r,16,8)
+  p1:=ffi_get(r,24,8)
+  p2:=ffi_get(r,32,8)
+  p3:=ffi_get(r,40,8)
+  ?size==0{size=told(a)}
+  #k{
+    3>{mov(a,size)}
+    1>{alu(a,p1,size)}
+    5>{lea(a,size)}
+    4>{test(a,size)}
+    2>{bytes(a,p1,p2)}
+    6>{
+      ?g(x,0)==2{
+        ?small(g(x,3)) and g(x,4)==0{b1(a,106) b1(a,g(x,3))}:{b1(a,104) put(a,x+24,4)}
+      }:{?g(x,0)==1{inside(a,0,80,g(x,1))}:{rm(a,0,255,6,x,0)}}
+    }
+    7>{?g(x,0)==1{inside(a,0,88,g(x,1))}:{rm(a,0,143,0,x,0)}}
+    8>{
+      w:=1
+      ?size==1{w=0}
+      rm(a,sized(size),254+w,p1,x,0)
+    }
+    9>{
+      w:=1
+      ?size==1{w=0}
+      rm(a,sized(size),246+w,p1,x,0)
+    }
+    10>{shift(a,p1,size)}
+    11>{imul(a,size)}
+    12>{inside(a,1,184,g(y,1)) put(a,x+24,8)}
+    13>{
+      /// movz movs: p2 the size it gives, p1 the opcode, in 0F when p3
+      rm(a,sized(p2)+65536*p3,p1,reg(y),x,0)
+    }
+    14>{xchg(a,size)}
+    15>{inside(a,sized(size)+65536,200,g(x,1))}
+    16>{bit(a,p1,size)}
+    17>{
+      ?g(x,0)==2{
+        rm(a,sized(size)+65536,p1,reg(y),a+480,1)
+        put(a,x+24,1)
+      }:{rm(a,sized(size)+65536,p1+1,reg(y),a+480,0)}
+    }
+    18>{
+      ?size==2 and p1!=0{
+        b1(a,102)
+        size=4
+      }
+      rm(a,sized(size)+p1*256+65536,p2,reg(y),x,0)
+    }
+    19>{jump(a,0-1)}
+    20>{
+      ?g(x,9)==1{rm(a,0,255,2,x,0)}:{
+        b1(a,232)
+        later(a,g(x,3),g(x,4),0,104)
+      }
+    }
+    21>{sse(a,p1,p2,p3)}
+    23>{movq(a,p1)}
+    24>{
+      w:=0
+      ?size==8{w=1}
+      rm(a,w+p1*256+65536,p2,g(y,1),x,0)
+    }
+    25>{
+      w:=0
+      ?g(y,2)==8{w=1}
+      rm(a,w+p1*256+65536,p2,g(y,1),x,0)
+    }
+    26>{
+      rm(a,102*256+65536,p1,p2,y,1)
+      put(a,x+24,1)
+    }
+    27>{avx(a,p1,p2,p3)}
+    28>{rm(a,0,p1,p2,x,0)}
+    29>{
+      i:=g(x,1)
+      ?g(a,24)==0{i=1}
+      ?g(a,24)==2{
+        /// the first one is st: it goes to the other
+        ?g(x,1)==0 and g(y,1)!=0{b1(a,p1+4) i=g(y,1)}:{b1(a,p1)}
+      }:{b1(a,p1)}
+      b1(a,p2+i)
+    }
+    31>{rm(a,65536,24,p1,x,0)}
+    32>{rm(a,131072,p1,g(a+480,1),y,0)}
+    34>{
+      w:=1
+      ?size==1{w=0}
+      rm(a,sized(size)+65536,p1+w,reg(x),y,0)
+    }
+    35>{
+      /// VEX between a register of the usual kind and one of these: p3 1 when that one is the first
+      w:=0
+      ?told(a)==8{w=1}
+      ?p3==1{
+        ?g(x,2)==16{
+          vex(a,p1+w,p2,g(x,1),0-1,y)
+          tail(a,g(x,1),y,0)
+        }:{
+          vex(a,p1+w,p2-16,g(y,1),0-1,x)
+          tail(a,g(y,1),x,0)
+        }
+      }:{
+        ?p3==3{
+          vex(a,p1+w,p2,g(a+480,1),g(y,1),x)
+          tail(a,g(a+480,1),x,0)
+        }:{
+          vex(a,p1+w,p2,g(y,1),0-1,x)
+          tail(a,g(y,1),x,0)
+        }
+      }
+    }
+    _>{bad(a,g(a,27),3)}
+  }
+}
+f/instruction(a:I,p:I,n:I,h:I)>I/io{
+  t:=g(a,8)
+  r:=find(t,p,n,h)
+  ?r!=0{
+    encode(a,r,0)
+    ^0
+  }
+  k:=ch(p)
+  /// jcc setcc cmovcc
+  ?k==106{
+    cc:=cond(p+1,n-1)
+    ?cc<99{
+      jump(a,cc)
+      ^0
+    }
+  }
+  ?k==115 and ch(p+1)==101 and ch(p+2)==116{
+    cc:=cond(p+3,n-3)
+    ?cc<99{
+      rm(a,65536,144+cc,0,a+320,0)
+      ^0
+    }
+  }
+  size:=suffix(ch(p+n-1))
+  ?k==99 and ch(p+1)==109 and ch(p+2)==111{
+    cc:=cond(p+4,n-4)
+    ?cc<99{size=told(a)}:{cc=cond(p+4,n-5)}
+    ?cc<99{
+      rm(a,sized(size)+65536,64+cc,reg(a+400),a+320,0)
+      ^0
+    }
+  }
+  ?size>0{
+    r=find(t,p,n-1,hash(p,n-1))
+    ?r!=0{
+      encode(a,r,size)
+      ^0
+    }
+  }
+  bad(a,p,3)
+  ^0
+}
+/// name kind numbers: everything that is not a condition
+f/instructions()>S{
+  ^str_join(["add 1 0 or 1 1 adc 1 2 sbb 1 3 and 1 4 sub 1 5 xor 1 6 cmp 1 7 mov 3 test 4 lea 5 push 6 pop 7 inc 8 0 dec 8 1 not 9 2 neg 9 3 mul 9 4 div 9 6 idiv 9 7",
+  "rol 10 0 ror 10 1 rcl 10 2 rcr 10 3 shl 10 4 sal 10 4 shr 10 5 sar 10 7 imul 11 movabs 12 xchg 14 bswap 15 bt 16 4 bts 16 5 btr 16 6 btc 16 7",
+  "shld 17 164 shrd 17 172 bsf 18 0 188 bsr 18 0 189 popcnt 18 243 184 lzcnt 18 243 189 tzcnt 18 243 188 jmp 19 call 20 xadd 34 192 cmpxchg 34 176",
+  "movzbw 13 182 2 1 movzbl 13 182 4 1 movzbq 13 182 8 1 movzwl 13 183 4 1 movzwq 13 183 8 1 movsbw 13 190 2 1 movsbl 13 190 4 1 movsbq 13 190 8 1",
+  "movswl 13 191 4 1 movswq 13 191 8 1 movslq 13 99 8 0",
+  "ret 2 195 1 leave 2 201 1 hlt 2 244 1 ud2 2 3851 2 nop 2 144 1 pause 2 62352 2 syscall 2 3845 2 cpuid 2 4002 2 rdtsc 2 3889 2 xgetbv 2 983504 3 clc 2 248 1 stc 2 249 1 cmc 2 245 1 cld 2 252 1 std 2 253 1",
+  "cltq 2 18584 2 cwtl 2 152 1 cltd 2 153 1 cqto 2 18585 2 movsb 2 164 1 movsw 2 26277 2 movsl 2 165 1 movsq 2 18597 2 stosb 2 170 1 stosw 2 26283 2 stosl 2 171 1 stosq 2 18603 2",
+  "lodsb 2 172 1 lodsl 2 173 1 lodsq 2 18605 2 scasb 2 174 1 scasw 2 26287 2 scasl 2 175 1 scasq 2 18607 2 cmpsb 2 166 1 cmpsl 2 167 1 cmpsq 2 18599 2",
+  "lfence 2 1027816 3 mfence 2 1027824 3 sfence 2 1027832 3 prefetchnta 31 0 prefetcht0 31 1 prefetcht1 31 2 prefetcht2 31 3",
+  "fld1 2 55784 2 fldl2t 2 55785 2 fldl2e 2 55786 2 fldpi 2 55787 2 fldlg2 2 55788 2 fldln2 2 55789 2 fldz 2 55790 2 fchs 2 55776 2 fabs 2 55777 2 f2xm1 2 55792 2 fyl2x 2 55793 2 fptan 2 55794 2 fpatan 2 55795 2",
+  "fprem1 2 55797 2 fprem 2 55800 2 fyl2xp1 2 55801 2 fsqrt 2 55802 2 fsincos 2 55803 2 frndint 2 55804 2 fscale 2 55805 2 fsin 2 55806 2 fcos 2 55807 2 fnstsw 2 57312 2 fninit 2 56291 2",
+  "fxch 29 217 200 fld 29 217 192 fstp 29 221 216 fadd 29 216 192 fmul 29 216 200 fsub 29 216 224 fsubr 29 216 232 fdiv 29 216 240 fdivr 29 216 248 faddp 29 222 192 fmulp 29 222 200 fsubp 29 222 224 fsubrp 29 222 232 fdivp 29 222 240 fdivrp 29 222 248 fucomip 29 223 232 fcomip 29 223 240 fucomi 29 219 232",
+  "flds 28 217 0 fldl 28 221 0 fsts 28 217 2 fstl 28 221 2 fstps 28 217 3 fstpl 28 221 3 fldt 28 219 5 fstpt 28 219 7 fildl 28 219 0 fildq 28 223 5 fistpl 28 219 3 fistpq 28 223 7 fldcw 28 217 5 fnstcw 28 217 7 ldmxcsr 28 4014 2 stmxcsr 28 4014 3"]," ")
+}
+/// SSE and AVX. prefix (0 66 F2 F3), map, opcode, form or the opcode that stores
+f/vectors()>S{
+  ^str_join(["movaps 0 1 28 29 movups 0 1 10 11 movapd 66 1 28 29 movupd 66 1 10 11 movss F3 1 10 11 movsd F2 1 10 11 movdqa 66 1 6F 7F movdqu F3 1 6F 7F lddqu F2 1 F0 0 movntdq 66 1 0 E7",
+  "addps 0 1 58 0 addpd 66 1 58 0 addss F3 1 58 0 addsd F2 1 58 0 mulps 0 1 59 0 mulpd 66 1 59 0 mulss F3 1 59 0 mulsd F2 1 59 0 subps 0 1 5C 0 subpd 66 1 5C 0 subss F3 1 5C 0 subsd F2 1 5C 0",
+  "divps 0 1 5E 0 divpd 66 1 5E 0 divss F3 1 5E 0 divsd F2 1 5E 0 minss F3 1 5D 0 minsd F2 1 5D 0 maxss F3 1 5F 0 maxsd F2 1 5F 0 sqrtss F3 1 51 0 sqrtsd F2 1 51 0 sqrtps 0 1 51 0 sqrtpd 66 1 51 0",
+  "andps 0 1 54 0 andpd 66 1 54 0 andnps 0 1 55 0 andnpd 66 1 55 0 orps 0 1 56 0 orpd 66 1 56 0 xorps 0 1 57 0 xorpd 66 1 57 0 ucomiss 0 1 2E 0 ucomisd 66 1 2E 0 comiss 0 1 2F 0 comisd 66 1 2F 0",
+  "unpcklps 0 1 14 0 unpcklpd 66 1 14 0 unpckhpd 66 1 15 0 movhlps 0 1 12 0 movlhps 0 1 16 0 shufps 0 1 C6 1 shufpd 66 1 C6 1 cvtsd2ss F2 1 5A 0 cvtss2sd F3 1 5A 0 cvtdq2pd F3 1 E6 0 cvtdq2ps 0 1 5B 0 cvttps2dq F3 1 5B 0",
+  "pxor 66 1 EF 0 por 66 1 EB 0 pand 66 1 DB 0 pandn 66 1 DF 0 paddb 66 1 FC 0 paddw 66 1 FD 0 paddd 66 1 FE 0 paddq 66 1 D4 0 psubb 66 1 F8 0 psubw 66 1 F9 0 psubd 66 1 FA 0 psubq 66 1 FB 0",
+  "pmullw 66 1 D5 0 pmulhw 66 1 E5 0 pmulhuw 66 1 E4 0 pmuludq 66 1 F4 0 pmaddwd 66 1 F5 0 pmaddubsw 66 2 04 0 pmulld 66 2 40 0 psadbw 66 1 F6 0 pavgb 66 1 E0 0 pminub 66 1 DA 0 pmaxub 66 1 DE 0 pminsw 66 1 EA 0 pmaxsw 66 1 EE 0",
+  "pcmpeqb 66 1 74 0 pcmpeqw 66 1 75 0 pcmpeqd 66 1 76 0 pcmpgtb 66 1 64 0 pcmpgtw 66 1 65 0 pcmpgtd 66 1 66 0 pmovmskb 66 1 D7 0 movmskpd 66 1 50 0 packuswb 66 1 67 0 packsswb 66 1 63 0 packssdw 66 1 6B 0 packusdw 66 2 2B 0",
+  "punpcklbw 66 1 60 0 punpcklwd 66 1 61 0 punpckldq 66 1 62 0 punpcklqdq 66 1 6C 0 punpckhbw 66 1 68 0 punpckhwd 66 1 69 0 punpckhdq 66 1 6A 0 punpckhqdq 66 1 6D 0 pshufb 66 2 00 0 pshufd 66 1 70 1 pshuflw F2 1 70 1 pshufhw F3 1 70 1",
+  "palignr 66 3 0F 1 pblendw 66 3 0E 1 pinsrd 66 3 22 1 pinsrw 66 1 C4 1 pclmulqdq 66 3 44 1 roundsd 66 3 0B 1 pmovzxbw 66 2 30 0 pmovzxwd 66 2 33 0 ptest 66 2 17 0",
+  "aesenc 66 2 DC 0 aesenclast 66 2 DD 0 aesdec 66 2 DE 0 aesdeclast 66 2 DF 0 aesimc 66 2 DB 0 aeskeygenassist 66 3 DF 1 sha256msg1 0 2 CC 0 sha256msg2 0 2 CD 0 sha1nexte 0 2 C8 0 sha1msg1 0 2 C9 0 sha1msg2 0 2 CA 0 sha1rnds4 0 3 CC 1"]," ")
+}
+f/avxes()>S{
+  /// prefix (0, 66 F3 F2 as 0 1 2 3), W, map, opcode, form
+  ^str_join(["vaddsd 3 0 1 58 3 vsubsd 3 0 1 5C 3 vmulsd 3 0 1 59 3 vdivsd 3 0 1 5E 3 vsqrtsd 3 0 1 51 3 vaddss 2 0 1 58 3 vsubss 2 0 1 5C 3 vmulss 2 0 1 59 3 vdivss 2 0 1 5E 3 vrcpss 2 0 1 53 3 vcvtsd2ss 3 0 1 5A 3 vcvtss2sd 2 0 1 5A 3",
+  "vandpd 1 0 1 54 3 vorpd 1 0 1 56 3 vxorpd 1 0 1 57 3 vandps 0 0 1 54 3 vxorps 0 0 1 57 3 vminsd 3 0 1 5D 3 vmaxsd 3 0 1 5F 3 vucomisd 1 0 1 2E 2 vcomisd 1 0 1 2F 2 vmovapd 1 0 1 28 5 vmovaps 0 0 1 28 5 vmovsd 3 0 1 10 5 vmovss 2 0 1 10 5",
+  "vfmadd132sd 1 1 2 99 3 vfmadd213sd 1 1 2 A9 3 vfmadd231sd 1 1 2 B9 3 vfmsub132sd 1 1 2 9B 3 vfmsub213sd 1 1 2 AB 3 vfmsub231sd 1 1 2 BB 3 vfnmadd132sd 1 1 2 9D 3 vfnmadd213sd 1 1 2 AD 3 vfnmadd231sd 1 1 2 BD 3 vroundsd 1 0 3 0B 4"]," ")
+}
+f/hex(s:S)>I/io{
+  n:=0
+  p:=c("strdup",[s])
+  %i~range(0,str_len(s)){n=n*16+digit(ch(p+i))}
+  x:=ffi_free(p)
+  ^n
+}
+f/entry(a:I,t:I,w:S,v:L[I])>U/io{
+  r:=g(a,28)
+  s(a,28,r+64)
+  p:=c("strdup",[w])
+  n:=str_len(w)
+  x:=ffi_put(r,0,8,p)
+  x=ffi_put(r,8,8,n)
+  %i~range(0,len(v)){x=ffi_put(r,16+i*8,8,get(v,i))}
+  chain(t,r,hash(p,n))
+}
+/// once: the letters, the registers and the instructions
+f/begin()>I/io{
+  a:=room(65536)
+  s(a,1,room(65536))
+  s(a,2,room(268435456))
+  s(a,4,room(134217728))
+  s(a,6,room(524288))
+  s(a,7,room(524288))
+  s(a,8,room(524288))
+  s(a,9,room(524288))
+  s(a,13,room(4096))
+  s(a,17,room(4096))
+  s(a,19,room(1048576))
+  s(a,20,room(524288))
+  s(a,22,room(268435456))
+  s(a,28,room(262144))
+  x:=0
+  %i~range(0,256){?(i>=97 and i<=122) or (i>=65 and i<=90) or (i>=48 and i<=57) or i==95 or i==46 or i==36{x=ffi_put(g(a,13)+i,0,1,1)}}
+  t:=g(a,9)
+  names:=str_split("rax rcx rdx rbx rsp rbp rsi rdi r8 r9 r10 r11 r12 r13 r14 r15 eax ecx edx ebx esp ebp esi edi r8d r9d r10d r11d r12d r13d r14d r15d ax cx dx bx sp bp si di r8w r9w r10w r11w r12w r13w r14w r15w al cl dl bl spl bpl sil dil r8b r9b r10b r11b r12b r13b r14b r15b"," ")
+  sizes:=[8,4,2,1]
+  %i~range(0,64){entry(a,t,get(names,i),[i-i/16*16,get(sizes,i/16)])}
+  names=["ah","ch","dh","bh"]
+  %i~range(0,4){entry(a,t,get(names,i),[i+4,101])}
+  %i~range(0,16){
+    entry(a,t,str_concat("xmm",str_int(i)),[i,16])
+    entry(a,t,str_concat("ymm",str_int(i)),[i,32])
+  }
+  entry(a,t,"rip",[16,8])
+  entry(a,t,"st",[0,10])
+  t=g(a,8)
+  w:=str_split(instructions()," ")
+  i:=0
+  @i<len(w){
+    name:=get(w,i)
+    v:=[]
+    i=i+1
+    more:=true
+    @more and i<len(w){
+      k:=get(w,i)
+      d:=str_slice(k,0,1)
+      ?d>="0" and d<="9"{v=push(v,json_parse(k)) i=i+1}:{more=false}
+    }
+    entry(a,t,name,v)
+  }
+  w=str_split(vectors()," ")
+  i=0
+  @i<len(w){
+    op:=hex(get(w,i+3))
+    form:=hex(get(w,i+4))
+    ?form==op{form=0}
+    entry(a,t,get(w,i),[21,hex(get(w,i+1))*256+hex(get(w,i+2))*65536,op,form])
+    i=i+5
+  }
+  w=str_split(avxes()," ")
+  i=0
+  @i<len(w){
+    entry(a,t,get(w,i),[27,hex(get(w,i+2))+hex(get(w,i+1))*256+hex(get(w,i+3))*65536,hex(get(w,i+4)),hex(get(w,i+5))])
+    i=i+6
+  }
+  entry(a,t,"movd",[23,0])
+  entry(a,t,"movq",[23,1])
+  entry(a,t,"cvtsi2sd",[24,242,42])
+  entry(a,t,"cvtsi2ss",[24,243,42])
+  entry(a,t,"cvtsd2si",[25,242,45])
+  entry(a,t,"cvttsd2si",[25,242,44])
+  entry(a,t,"cvtss2si",[25,243,45])
+  entry(a,t,"cvttss2si",[25,243,44])
+  w=str_split("psrlw 113 2 psraw 113 4 psllw 113 6 psrld 114 2 psrad 114 4 pslld 114 6 psrlq 115 2 psrldq 115 3 psllq 115 6 pslldq 115 7"," ")
+  i=0
+  @i<len(w){
+    entry(a,t,get(w,i),[26,json_parse(get(w,i+1)),json_parse(get(w,i+2))])
+    i=i+3
+  }
+  entry(a,t,"sha256rnds2",[32,203])
+  entry(a,t,"vmovd",[35,65536+256,126,1])
+  entry(a,t,"vmovq",[35,65536+256,126,1])
+  entry(a,t,"vcvtsi2sd",[35,65536+768,42,3])
+  entry(a,t,"vcvtsd2si",[35,65536+768,45,2])
+  entry(a,t,"vcvttsd2si",[35,65536+768,44,2])
+  entry(a,t,"vcvtss2si",[35,65536+512,45,2])
+  ^a
+}
+
+/// ---- sections and directives ------------------------------------------------------------------------------------------------------
+
+/// the section number k (1 on): 0 its bytes 8 how many 16 places that may grow 24 how many 32 1 when it is only room 40 address 48 its bytes at the end
+/// 56 the most that somebody wants it aligned to  64 1 when this file used it
+f/part(a:I,k:I)>I/io{^g(a,1)+k*128}
+f/begins(p:I,w:I,n:I)>B/io{^c("strncmp",[p,w,n])==0}
+f/section(a:I,p:I,n:I)>U/io{
+  k:=0
+  t:=str_slice(ffi_str(p),0,n)
+  ?t==".text" or str_contains(t,".text."){k=1}
+  ?t==".rodata" or str_contains(t,".rodata."){k=2}
+  ?t==".init_array"{k=3}
+  ?t==".data" or str_contains(t,".data.rel"){k=4}
+  ?t==".data.core"{k=5}
+  ?t==".bss"{k=6}
+  ?t==".bss.core"{k=7}
+  ?t==".bss.z"{k=8}
+  ?t==".bss.zz"{k=9}
+  ?str_contains(t,".note") or t==".comment"{k=10}
+  ?k==0{bad(a,p,5)}
+  go(a,part(a,k))
+}
+f/go(a:I,r:I)>U/io{
+  s(a,0,r)
+  ?g(r,0)==0{
+    s(r,0,room(67108864))
+    s(r,2,room(67108864))
+    ?r>=part(a,6) and r<part(a,10){s(r,4,1)}
+  }
+  ?g(r,8)==0{
+    /// what each file brings begins at a multiple of 16, but the list of what runs first has no holes
+    s(r,8,1)
+    ?r==part(a,3){align(a,8)}:{align(a,16)}
+  }
+}
+f/align(a:I,n:I)>U/io{
+  k:=g(a,0)
+  ?n>g(k,7){s(k,7,n)}
+  fill:=0
+  ?k==part(a,1){fill=144}
+  gap(a,0,n,fill,0,1000000)
+}
+f/word_is(p:I,n:I,w:S)>B/io{^str_slice(ffi_str(p),0,n)==w}
+f/text_of(a:I,p:I,zero:I)>I/io{
+  @true{
+    p=skip(p)
+    ?ch(p)!=34{^p}
+    p=p+1
+    @ch(p)!=34{
+      k:=ch(p)
+      p=p+1
+      ?k==92{
+        k=ch(p)
+        p=p+1
+        ?k==110{k=10}
+        ?k==116{k=9}
+        ?k==114{k=13}
+        ?k==98{k=8}
+        ?k==102{k=12}
+        ?k==118{k=11}
+        ?k>=48 and k<=55{
+          k=k-48
+          i:=0
+          @i<2 and ch(p)>=48 and ch(p)<=55{
+            k=k*8+ch(p)-48
+            p=p+1
+            i=i+1
+          }
+        }
+      }
+      b1(a,k)
+    }
+    p=p+1
+    ?zero==1{b1(a,0)}
+    p=skip(p)
+    ?ch(p)!=44{^p}
+    p=p+1
+  }
+  ^p
+}
+f/numbers(a:I,p:I,size:I)>I/io{
+  @true{
+    p=value(a,p)
+    ?g(a,11)==0 and g(a,12)==0{bn(a,g(a,10),size)}:{later(a,g(a,10),g(a,11),g(a,12),size)}
+    ?ch(p)!=44{^p}
+    p=p+1
+  }
+  ^p
+}
+/// the 4 bytes nearest to a Float of 8 (its bits), of those that are neither tiny nor huge
+f/single(b:I)>I{
+  neg:=0
+  ?b<0{
+    neg=2147483648
+    b=b+9223372036854775807+1
+  }
+  ?b==0{^neg}
+  e:=b/4503599627370496
+  m:=b-e*4503599627370496
+  q:=m/536870912
+  left:=m-q*536870912
+  ?left>268435456 or (left==268435456 and q-q/2*2==1){q=q+1}
+  ^neg+(e-896)*8388608+q
+}
+f/floats(a:I,p:I,size:I)>I/io{
+  @true{
+    p=skip(p)
+    e:=p
+    @ch(e)>32 and ch(e)!=44{e=e+1}
+    t:=c("strndup",[p,e-p])
+    x:=ffi_putf(t,0,ffi_callf(ffi_sym(0,"strtod"),[t,0]))
+    ?size==8{bn(a,ffi_get(t,0,8),8)}:{bn(a,single(ffi_get(t,0,8)),4)}
+    x=ffi_free(t)
+    p=skip(e)
+    ?ch(p)!=44{^p}
+    p=p+1
+  }
+  ^p
+}
+f/some(a:I,p:I)>I/io{
+  /// a number after a comma, 0-1 in 10 when there is none
+  p=skip(p)
+  ?ch(p)!=44{
+    s(a,10,0-1)
+    ^p
+  }
+  p=skip(p+1)
+  ?ch(p)==44{
+    s(a,10,0-1)
+    ^p
+  }
+  ^plain(a,p)
+}
+f/fill(a:I,n:I,v:I)>U/io{
+  k:=g(a,0)
+  at:=g(k,1)
+  ?g(k,4)==0{x:=c("memset",[g(k,0)+at,v,n])}
+  s(k,1,at+n)
+}
+f/flagged(a:I,p:I,bit:I)>I/io{
+  @true{
+    p=skip(p)
+    e:=word(a,p)
+    r:=name(a,p,e-p)
+    x:=ffi_put(r,40,8,bits(ffi_get(r,40,8),bit,2))
+    p=skip(e)
+    ?ch(p)!=44{^p}
+    p=p+1
+  }
+  ^p
+}
+/// one letter further; a text, a letter in quotes and a comment are one
+f/over(p:I)>I/io{
+  k:=ch(p)
+  ?k==34{
+    p=p+1
+    @ch(p)!=34 and ch(p)!=10{
+      ?ch(p)==92{p=p+1}
+      p=p+1
+    }
+    ^p+1
+  }
+  ?k==39{
+    p=p+1
+    ?ch(p)==92{p=p+1}
+    p=p+1
+    ?ch(p)==39{p=p+1}
+    ^p
+  }
+  ?k==47 and ch(p+1)==42{^skip(p)}
+  ?k==35{
+    @ch(p)!=10 and ch(p)!=0{p=p+1}
+    ^p
+  }
+  ^p+1
+}
+f/line_end(p:I)>I/io{
+  @ch(p)!=10 and ch(p)!=0{p=over(p)}
+  ^p
+}
+/// a directive, p[n] with its point > where it ends
+f/directive(a:I,p:I,n:I)>I/io{
+  w:=str_slice(ffi_str(p),0,n)
+  q:=skip(p+n)
+  ?w==".quad"{^numbers(a,q,8)}
+  ?w==".long" or w==".int"{^numbers(a,q,4)}
+  ?w==".byte"{^numbers(a,q,1)}
+  ?w==".short" or w==".word" or w==".value"{^numbers(a,q,2)}
+  ?w==".string" or w==".asciz"{^text_of(a,q,1)}
+  ?w==".ascii"{^text_of(a,q,0)}
+  ?w==".globl" or w==".global"{^flagged(a,q,1)}
+  ?str_contains(" .type .size .file .ident .extern .local .hidden .weak .loc .altmacro ",str_join([" ",w," "],"")){^line_end(q)}
+  ?w==".text" or w==".data" or w==".bss"{
+    section(a,p,n)
+    ^q
+  }
+  ?w==".section" or w==".pushsection"{
+    ?w==".pushsection"{
+      s(g(a,17),g(a,18),g(a,0))
+      s(a,18,g(a,18)+1)
+    }
+    e:=word(a,q)
+    section(a,q,e-q)
+    ^line_end(e)
+  }
+  ?w==".popsection"{
+    ?g(a,18)==0{bad(a,p,10)}
+    s(a,18,g(a,18)-1)
+    s(a,0,g(g(a,17),g(a,18)))
+    ^q
+  }
+  ?w==".balign" or w==".align" or w==".p2align"{
+    q=plain(a,q)
+    k:=g(a,10)
+    ?w==".p2align"{k=shl(1,k)}
+    q=some(a,q)
+    v:=g(a,10)
+    q=some(a,q)
+    most:=g(a,10)
+    sec:=g(a,0)
+    ?k>g(sec,7){s(sec,7,k)}
+    ?v<0{
+      v=0
+      ?sec==part(a,1){v=144}
+    }
+    ?most<0{most=1000000}
+    ?k>1{gap(a,0,k,v,0,most)}
+    ^q
+  }
+  ?w==".skip" or w==".space" or w==".zero"{
+    q=plain(a,q)
+    k:=g(a,10)
+    q=some(a,q)
+    v:=g(a,10)
+    ?v<0{v=0}
+    fill(a,k,v)
+    ^q
+  }
+  ?w==".fill"{
+    q=plain(a,q)
+    k:=g(a,10)
+    q=some(a,q)
+    size:=g(a,10)
+    ?size<0{size=1}
+    q=some(a,q)
+    v:=g(a,10)
+    ?v<0{v=0}
+    %i~range(0,k){bn(a,v,size)}
+    ^q
+  }
+  ?w==".double"{^floats(a,q,8)}
+  ?w==".float" or w==".single"{^floats(a,q,4)}
+  ?w==".set" or w==".equ"{
+    e:=word(a,q)
+    r:=name(a,q,e-q)
+    q=skip(e)
+    ?ch(q)==44{q=q+1}
+    ^give(a,r,q)
+  }
+  ?w==".comm"{
+    e:=word(a,q)
+    r:=name(a,q,e-q)
+    q=some(a,e)
+    size:=g(a,10)
+    q=some(a,q)
+    al:=g(a,10)
+    ?al<1{al=16}
+    old:=ffi_get(r,40,8)
+    x:=ffi_put(r,40,8,bits(old,2,2))
+    x=ffi_put(r,24,8,size)
+    x=ffi_put(r,56,8,al)
+    ^q
+  }
+  bad(a,p,6)
+  ^q
+}
+/// name = expression
+f/give(a:I,r:I,q:I)>I/io{
+  q=value(a,q)
+  x:=0
+  ?g(a,12)!=0{bad(a,q,9)}
+  ?g(a,11)==0{
+    x=ffi_put(r,16,8,0)
+    x=ffi_put(r,24,8,g(a,10))
+  }:{
+    x=ffi_put(r,40,8,bits(ffi_get(r,40,8),4,2))
+    x=ffi_put(r,24,8,g(a,10))
+    x=ffi_put(r,56,8,g(a,11))
+  }
+  ^q
+}
+
+/// ---- macros ------------------------------------------------------------------------------------------------------------------------
+
+/// where the line begins that ends what began: the words up go one deeper, down one back
+f/closing(a:I,p:I,up:S,down:S)>I/io{
+  deep:=1
+  @true{
+    p=skip(p)
+    ?ch(p)==0{bad(a,p,7)}
+    e:=word(a,p)
+    ?e>p{
+      w:=str_join([" ",str_slice(ffi_str(p),0,e-p)," "],"")
+      ?str_contains(up,w){deep=deep+1}
+      ?str_contains(down,w){
+        deep=deep-1
+        ?deep==0{^p}
+      }
+      /// after a label
+      ?ch(e)==58{
+        t:=skip(e+1)
+        z:=word(a,t)
+        ?z>t{?str_contains(up,str_join([" ",str_slice(ffi_str(t),0,z-t)," "],"")){deep=deep+1}}
+      }
+    }
+    p=line_end(p)
+    ?ch(p)==10{p=p+1}
+  }
+  ^p
+}
+/// a macro: 16 its parameters (name, letters, usual value, letters, 1 all the rest) 24 how many 32 its text 40 letters
+f/define(a:I,p:I)>I/io{
+  p=skip(p)
+  e:=word(a,p)
+  r:=c("calloc",[1,64])
+  x:=ffi_put(r,0,8,p)
+  x=ffi_put(r,8,8,e-p)
+  chain(g(a,20),r,hash(p,e-p))
+  v:=c("calloc",[20,40])
+  x=ffi_put(r,16,8,v)
+  n:=0
+  p=skip(e)
+  ?ch(p)==44{p=skip(p+1)}
+  @ch(p)!=10{
+    e=word(a,p)
+    ?e==p{bad(a,p,1)}
+    t:=v+n*40
+    x=ffi_put(t,0,8,p)
+    x=ffi_put(t,8,8,e-p)
+    n=n+1
+    p=skip(e)
+    ?ch(p)==58{
+      ?ch(p+1)==118{x=ffi_put(t,32,8,1)}
+      p=skip(word(a,p+1))
+    }
+    ?ch(p)==61{
+      p=skip(p+1)
+      e=p
+      @ch(e)!=44 and ch(e)>32{e=e+1}
+      x=ffi_put(t,16,8,p)
+      x=ffi_put(t,24,8,e-p)
+      p=skip(e)
+    }
+    ?ch(p)==44{p=skip(p+1)}
+  }
+  x=ffi_put(r,24,8,n)
+  p=p+1
+  e=closing(a,p," .macro "," .endm ")
+  x=ffi_put(r,32,8,p)
+  x=ffi_put(r,40,8,e-p)
+  ^line_end(e)
+}
+/// one argument from p on > where it ends; 10 where it begins, 11 its letters. A text loses its quotes
+f/argument(a:I,p:I)>I/io{
+  ?ch(p)==34{
+    e:=p+1
+    @ch(e)!=34{
+      ?ch(e)==92{e=e+1}
+      e=e+1
+    }
+    s(a,10,p+1)
+    s(a,11,e-p-1)
+    ^skip(e+1)
+  }
+  e:=p
+  deep:=0
+  going:=true
+  @going{
+    k:=ch(e)
+    ?k==40{deep=deep+1}
+    ?k==41{deep=deep-1}
+    ?k==10 or k==0 or k==59{going=false}
+    ?k==47 and ch(e+1)==42{going=false}
+    ?k==44 and deep<=0{going=false}
+    ?(k==32 or k==9) and deep<=0{
+      /// a space ends it, but not around a sign
+      z:=ch(skip(e))
+      b:=ch(e-1)
+      ?sign(z) or sign(b){}:{going=false}
+    }
+    ?k==39 and going{
+      e=e+1
+      ?ch(e)==92{e=e+1}
+    }
+    ?going{e=e+1}
+  }
+  s(a,10,p)
+  n:=e-p
+  @n>0 and (ch(p+n-1)==32 or ch(p+n-1)==9){n=n-1}
+  s(a,11,n)
+  ^skip(e)
+}
+f/sign(k:I)>B{^k==43 or k==45 or k==42 or k==124 or k==60 or k==62 or k==38}
+/// the text p[n] with the values v (where, letters) for the n2 names at t (40 bytes each) > where it is now, with a zero after it
+f/filled(a:I,p:I,n:I,t:I,v:I,k:I)>I/io{
+  out:=g(a,22)
+  w:=out
+  e:=p+n
+  x:=0
+  @p<e{
+    b:=ch(p)
+    ?b!=92{
+      x=ffi_put(w,0,1,b)
+      w=w+1
+      p=p+1
+    }:{
+      ?ch(p+1)==40 and ch(p+2)==41{p=p+3}:{
+        q:=word(a,p+1)
+        m:=q-p-1
+        hit:=0-1
+        /// the longest name that is there: \nx is not \n and an x
+        @hit<0 and m>0{
+          %i~range(0,k){?ffi_get(t+i*40,8,8)==m{?same(ffi_get(t+i*40,0,8),p+1,m){hit=i}}}
+          ?hit<0{m=m-1}
+        }
+        ?hit<0{
+          x=ffi_put(w,0,1,92)
+          w=w+1
+          p=p+1
+        }:{
+          from:=ffi_get(v+hit*16,0,8)
+          z:=ffi_get(v+hit*16,8,8)
+          %i~range(0,z){x=ffi_put(w+i,0,1,ch(from+i))}
+          w=w+z
+          p=p+1+m
+        }
+      }
+    }
+  }
+  x=ffi_put(w,0,1,10)
+  x=ffi_put(w+1,0,1,0)
+  s(a,22,w+2)
+  ^out
+}
+/// the macro r is used at p > where the line ends
+f/use(a:I,r:I,p:I)>I/io{
+  k:=ffi_get(r,24,8)
+  t:=ffi_get(r,16,8)
+  v:=c("calloc",[k+1,16])
+  x:=0
+  %i~range(0,k){
+    x=ffi_put(v+i*16,0,8,ffi_get(t+i*40,16,8))
+    x=ffi_put(v+i*16,8,8,ffi_get(t+i*40,24,8))
+  }
+  p=skip(p)
+  i:=0
+  @ch(p)!=10 and ch(p)!=0 and ch(p)!=59{
+    ?i>=k{bad(a,p,4)}
+    at:=i
+    ?ffi_get(t+i*40,32,8)==1{
+      e:=p
+      @ch(e)!=10 and ch(e)!=0 and (ch(e)!=47 or ch(e+1)!=42){e=over(e)}
+      s(a,10,p)
+      s(a,11,e-p)
+      p=skip(e)
+    }:{
+      /// name=value
+      e:=word(a,p)
+      ?e>p and ch(e)==61{
+        %j~range(0,k){?ffi_get(t+j*40,8,8)==e-p{?same(ffi_get(t+j*40,0,8),p,e-p){at=j}}}
+        p=e+1
+      }
+      p=argument(a,p)
+    }
+    ?ch(p)==44 or g(a,11)>0{
+      x=ffi_put(v+at*16,0,8,g(a,10))
+      x=ffi_put(v+at*16,8,8,g(a,11))
+    }
+    ?ch(p)==44{p=skip(p+1)}
+    i=i+1
+  }
+  text:=filled(a,ffi_get(r,32,8),ffi_get(r,40,8),t,v,k)
+  run(a,text)
+  x=ffi_free(v)
+  ^p
+}
+/// .irp name, a, b, c   and   .rept n
+f/again(a:I,p:I,each:B)>I/io{
+  t:=c("calloc",[1,40])
+  v:=c("calloc",[1,16])
+  list:=0
+  times:=0
+  x:=0
+  ?each{
+    p=skip(p)
+    e:=word(a,p)
+    x=ffi_put(t,0,8,p)
+    x=ffi_put(t,8,8,e-p)
+    p=skip(e)
+    ?ch(p)==44{p=skip(p+1)}
+    list=p
+    p=line_end(p)
+  }:{
+    p=plain(a,p)
+    times=g(a,10)
+    p=line_end(p)
+  }
+  p=p+1
+  e:=closing(a,p," .irp .rept .irpc "," .endr ")
+  ?each{
+    q:=list
+    @ch(q)!=10{
+      q=argument(a,q)
+      x=ffi_put(v,0,8,g(a,10))
+      x=ffi_put(v,8,8,g(a,11))
+      ?ch(q)==44{q=skip(q+1)}
+      run(a,filled(a,p,e-p,t,v,1))
+    }
+  }:{%i~range(0,times){run(a,filled(a,p,e-p,t,v,0))}}
+  ^line_end(e)
+}
+/// .if n ... .else ... .endif
+f/maybe(a:I,p:I)>I/io{
+  p=skip(plain(a,p))
+  yes:=g(a,10)!=0
+  k:=ch(p)
+  ?k==60 or k==62 or k==61 or k==33{
+    left:=g(a,10)
+    also:=ch(p+1)==61
+    ?also{p=p+1}
+    p=plain(a,p+1)
+    right:=g(a,10)
+    ?k==60{yes=left<right}
+    ?k==62{yes=left>right}
+    ?k==61{yes=left==right}
+    ?k==33{yes=left!=right}
+    ?also and (k==60 or k==62){?left==right{yes=true}}
+  }
+  p=line_end(p)+1
+  e:=closing(a,p," .if "," .endif ")
+  /// where .else is, of this one
+  m:=p
+  other:=0
+  deep:=0
+  @m<e{
+    q:=skip(m)
+    z:=word(a,q)
+    ?z>q{
+      w:=str_slice(ffi_str(q),0,z-q)
+      ?w==".if"{deep=deep+1}
+      ?w==".endif"{deep=deep-1}
+      ?w==".else" and deep==0{other=q}
+    }
+    m=line_end(m)+1
+  }
+  none:=c("calloc",[1,40])
+  ?other==0{?yes{run(a,filled(a,p,e-p,none,none,0))}}:{
+    ?yes{run(a,filled(a,p,other-p,none,none,0))}:{
+      p=line_end(other)+1
+      run(a,filled(a,p,e-p,none,none,0))
+    }
+  }
+  ^line_end(e)
+}
+
+/// ---- a text ------------------------------------------------------------------------------------------------------------------------
+
+/// what is not usual: a directive at p[n]
+f/special(a:I,p:I,n:I)>I/io{
+  ?word_is(p,n,".macro"){^define(a,p+n)}
+  ?word_is(p,n,".irp"){^again(a,p+n,true)}
+  ?word_is(p,n,".rept"){^again(a,p+n,false)}
+  ?word_is(p,n,".if"){^maybe(a,p+n)}
+  ^directive(a,p,n)
+}
+f/run(a:I,p:I)>I/io{
+  top:=p==g(a,14)
+  @true{
+    p=skip(p)
+    ?top{s(a,16,p)}
+    k:=ch(p)
+    ?k==0{^0}
+    ?k==10 or k==59{p=p+1}:{
+      ?k==35{p=line_end(p)}:{
+        e:=word(a,p)
+        ?e==p{bad(a,p,1)}
+        q:=skip(e)
+        ?ch(q)==58{
+          ?digit(k)<10{
+            /// a label that is a number: who waits for it, and who comes after
+            x:=number(a,p)
+            t:=g(a,19)+g(a,10)*16
+            r:=ffi_get(t,8,8)
+            ?r==0{r=fresh(a,p,0)}
+            here(a,r)
+            x=ffi_put(t,0,8,r)
+            x=ffi_put(t,8,8,0)
+          }:{
+            r:=name(a,p,e-p)
+            ?ffi_get(r,16,8)!=0-1{bad(a,p,8)}
+            here(a,r)
+          }
+          p=q+1
+        }:{
+          ?k==46{p=special(a,p,e-p)}:{
+            ?ch(q)==61{p=give(a,name(a,p,e-p),q+1)}:{
+              h:=hash(p,e-p)
+              m:=find(g(a,20),p,e-p,h)
+              ?m!=0{p=use(a,m,e)}:{
+                s(a,27,p)
+                n:=prefix(p,e-p)
+                ?n>0{p=twofold(a,skip(e),n)}:{
+                  q=operands(a,e)
+                  instruction(a,p,e-p,h)
+                  p=q
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  ^0
+}
+/// a rep before an instruction; the 66 of one of 2 bytes goes before it
+f/twofold(a:I,p:I,n:I)>I/io{
+  e:=word(a,p)
+  r:=find(g(a,8),p,e-p,hash(p,e-p))
+  ?r!=0{?ffi_get(r,16,8)==2 and ffi_get(r,24,8)/256==102{
+    b1(a,102)
+    b1(a,n)
+    b1(a,ffi_get(r,24,8)-26112)
+    ^e
+  }}
+  b1(a,n)
+  ^p
+}
+/// rep repe repz repne repnz lock
+f/prefix(p:I,n:I)>I/io{
+  k:=ch(p)
+  ?k==114 and n>=3 and n<=5 and ch(p+1)==101 and ch(p+2)==112{
+    ?n==3{^243}
+    ?ch(p+3)==101 or ch(p+3)==122{?n==4{^243}}
+    ?ch(p+3)==110 and n==5{^242}
+  }
+  ?k==108 and n==4 and ch(p+1)==111 and ch(p+2)==99 and ch(p+3)==107{^240}
+  ^0
+}
+
+/// ---- all files ------------------------------------------------------------------------------------------------------------------------
+
+/// the names of this file that others may see go to the others
+f/share(a:I,from:I)>U/io{
+  t:=g(a,7)
+  x:=0
+  i:=from
+  @i<g(a,3){
+    r:=g(a,2)+i*64
+    n:=ffi_get(r,8,8)
+    k:=ffi_get(r,16,8)
+    f:=ffi_get(r,40,8)
+    shared:=f==1 or f==3 or f==5 or (f==2 and k<0)
+    unknown:=k<0 and f/4*4!=f and f!=4 or (k<0 and f==0) or (k<0 and f==1)
+    ?n>0 and f<4 and (shared or k<0){
+      p:=ffi_get(r,0,8)
+      h:=hash(p,n)
+      o:=find(t,p,n,h)
+      have:=k>=0 or f>=2
+      ?o==0{
+        /// a copy of its own: this one points to it
+        o=g(a,2)+g(a,30)*64
+        s(a,30,g(a,30)+1)
+        x=ffi_put(o,0,8,p)
+        x=ffi_put(o,8,8,n)
+        x=ffi_put(o,16,8,0-1)
+        x=ffi_put(o,40,8,0)
+        x=ffi_put(o,56,8,0)
+        chain(t,o,h)
+      }
+      ?have{
+        ?ffi_get(o,56,8)!=0 and k>=0{?ffi_get(ffi_get(o,56,8),16,8)>=0{
+          s(a,14,p)
+          s(a,16,p)
+          bad(a,p,8)
+        }}
+        ?ffi_get(o,56,8)==0 or k>=0{x=ffi_put(o,56,8,r)}
+      }
+      ?k<0 and f<2{
+        x=ffi_put(r,40,8,8)
+        x=ffi_put(r,56,8,o)
+      }
+    }
+    i=i+1
+  }
+}
+/// the section of a name, and its place in 10. 0 for a number, 0-1 when nobody has it
+f/find_out(a:I,r:I)>I/io{
+  add:=0
+  n:=0
+  @n<20{
+    n=n+1
+    f:=ffi_get(r,40,8)
+    ?f==8{
+      o:=ffi_get(r,56,8)
+      r=ffi_get(o,56,8)
+      ?r==0{
+        s(a,31,o)
+        ^0-1
+      }
+    }:{
+      ?f>=4 and f<8{
+        add=add+ffi_get(r,24,8)
+        r=ffi_get(r,56,8)
+      }:{
+        k:=ffi_get(r,16,8)
+        ?k<0{
+          s(a,31,r)
+          ^k
+        }
+        s(a,10,add+ffi_get(r,24,8))
+        s(a,31,r)
+        ?k>0{s(a,10,g(a,10)+ffi_get(g(k,2)+ffi_get(r,32,8)*64,48,8))}
+        ^k
+      }
+    }
+  }
+  ^0-1
+}
+/// one turn over the places of the section k that may grow > 1 when one of them did
+f/turn(a:I,k:I)>I/io{
+  n:=g(k,3)
+  b:=g(k,2)
+  more:=0
+  sum:=0
+  x:=0
+  %i~range(0,n){
+    r:=b+i*64
+    x=ffi_put(r,48,8,sum)
+    kind:=ffi_get(r,8,8)
+    size:=ffi_get(r,32,8)
+    ?kind==0{
+      at:=ffi_get(r,0,8)+sum
+      al:=ffi_get(r,16,8)
+      size=(at+al-1)/al*al-at
+      ?size>ffi_get(r,40,8){size=0}
+      x=ffi_put(r,32,8,size)
+    }
+    sum=sum+size
+  }
+  x=ffi_put(b+n*64,48,8,sum)
+  s(k,6,g(k,1)+sum)
+  %i~range(0,n){
+    r:=b+i*64
+    ?ffi_get(r,8,8)>0{?ffi_get(r,32,8)==2{
+      long:=true
+      t:=ffi_get(r,16,8)
+      ?find_out(a,t)==k{
+        d:=g(a,10)+ffi_get(r,24,8)-(ffi_get(r,0,8)+ffi_get(r,48,8)+2)
+        ?small(d){long=false}
+      }
+      ?long{
+        more=1
+        size:=5
+        ?ffi_get(r,8,8)==2{size=6}
+        x=ffi_put(r,32,8,size)
+      }
+    }}
+  }
+  ^more
+}
+f/nops(p:I,n:I)>U/io{
+  /// as few instructions as can be, 11 bytes at most
+  x:=0
+  @n>0{
+    k:=n
+    ?k>11{k=11}
+    w:=k
+    q:=p
+    ?w==11{
+      x=ffi_put(q,0,1,102)
+      q=q+1
+      w=10
+    }
+    ?w==10{
+      x=ffi_put(q,0,2,11878)
+      q=q+2
+      w=8
+    }
+    ?w==1{x=ffi_put(q,0,1,144)}
+    ?w==2{x=ffi_put(q,0,2,36966)}
+    ?w==3{x=ffi_put(q,0,1,15) x=ffi_put(q,1,2,31)}
+    ?w==4{x=ffi_put(q,0,4,4202255)}
+    ?w==5{x=ffi_put(q,0,4,4464399) x=ffi_put(q,4,1,0)}
+    ?w==6{x=ffi_put(q,0,1,102) x=ffi_put(q,1,4,4464399) x=ffi_put(q,5,1,0)}
+    ?w==7{x=ffi_put(q,0,4,8396559) x=ffi_put(q,4,4,0)}
+    ?w==8{x=ffi_put(q,0,4,8658703) x=ffi_put(q,4,4,0)}
+    ?w==9{x=ffi_put(q,0,1,102) x=ffi_put(q,1,4,8658703) x=ffi_put(q,5,4,0)}
+    p=p+k
+    n=n-k
+  }
+}
+/// the bytes of the section k at `to`, each place that may grow as it is now
+f/copy(a:I,k:I,to:I)>U/io{
+  from:=g(k,0)
+  at:=0
+  n:=g(k,3)
+  b:=g(k,2)
+  x:=0
+  %i~range(0,n){
+    r:=b+i*64
+    pos:=ffi_get(r,0,8)
+    x=c("memcpy",[to,from+at,pos-at])
+    to=to+pos-at
+    at=pos
+    size:=ffi_get(r,32,8)
+    kind:=ffi_get(r,8,8)
+    ?kind==0{
+      v:=ffi_get(r,24,8)
+      ?v==144{nops(to,size)}:{x=c("memset",[to,v,size])}
+    }:{
+      t:=ffi_get(r,16,8)
+      sec:=find_out(a,t)
+      ?sec<0{sec=nobody(a)}
+      d:=g(a,10)+ffi_get(r,24,8)
+      ?sec>0{d=d+g(sec,5)}
+      d=d-(g(k,5)+pos+ffi_get(r,48,8)+size)
+      cc:=ffi_get(r,40,8)
+      ?kind==1{
+        ?size==2{x=ffi_put(to,0,1,235) x=ffi_put(to,1,1,d)}:{x=ffi_put(to,0,1,233) x=ffi_put(to,1,4,d)}
+      }:{
+        ?size==2{x=ffi_put(to,0,1,112+cc) x=ffi_put(to,1,1,d)}:{x=ffi_put(to,0,1,15) x=ffi_put(to,1,1,128+cc) x=ffi_put(to,2,4,d)}
+      }
+    }
+    to=to+size
+  }
+  x=c("memcpy",[to,from+at,g(k,1)-at])
+}
+f/nobody(a:I)>I/io{
+  ?g(a,32)==1{
+    s(a,10,0)
+    ^0
+  }
+  o:=g(a,31)
+  r:=sys.fail(str_concat("nobody has ",str_slice(ffi_str(ffi_get(o,0,8)),0,ffi_get(o,8,8))))
+  ^0
+}
+f/far(a:I,r:I)>I/io{
+  k:=find_out(a,r)
+  ?k<0{k=nobody(a)}
+  ?k==0{^g(a,10)}
+  ^g(k,5)+g(a,10)
+}
+/// the names that the linker gives
+f/given(a:I,w:S,k:I,at:I)>U/io{
+  p:=c("strdup",[w])
+  n:=str_len(w)
+  o:=find(g(a,7),p,n,hash(p,n))
+  ?o!=0{?ffi_get(o,56,8)==0{
+    r:=fresh(a,p,n)
+    x:=ffi_put(r,16,8,k)
+    x=ffi_put(r,24,8,at)
+    ?k>0{x=ffi_put(r,32,8,0)}
+    x=ffi_put(o,56,8,r)
+  }}
+}
+/// what is only .comm goes to .bss
+f/commons(a:I,from:I,to:I)>U/io{
+  k:=part(a,6)
+  i:=from
+  x:=0
+  @i<to{
+    r:=g(a,2)+i*64
+    f:=ffi_get(r,40,8)
+    ?(f==2 or f==3) and ffi_get(r,16,8)<0{
+      size:=ffi_get(r,24,8)
+      al:=ffi_get(r,56,8)
+      go(a,k)
+      align(a,al)
+      here(a,r)
+      s(k,1,g(k,1)+size)
+      x=ffi_put(r,40,8,1)
+      x=ffi_put(r,56,8,0)
+    }
+    i=i+1
+  }
+}
+f/read(a:I,f:S)>U/io{
+  m:=sys.all(f)
+  s(a,14,get(m,0))
+  s(a,15,c("strdup",[f]))
+  s(a,16,get(m,0))
+  x:=c("memset",[g(a,6),0,524288])
+  x=c("memset",[g(a,19),0,1048576])
+  x=c("memset",[g(a,20),0,524288])
+  %i~range(1,11){s(part(a,i),8,0)}
+  s(a,18,0)
+  from:=g(a,3)
+  go(a,part(a,1))
+  run(a,get(m,0))
+  commons(a,from,g(a,3))
+  share(a,from)
+}
+/// the files become the program `out` > "" or what is wrong
+.f/build(files:L[S],out:S)>S/io{
+  a:=begin()
+  s(a,30,3000000)
+  %f~files{read(a,f)}
+  ^link(a,out)
+}
+/// the bytes of the sections of one file, for tests: to.1 is .text, to.2 .rodata, to.4 .data. Names of other files count as 0
+.f/parts(file:S,to:S)>U/io{
+  a:=begin()
+  s(a,30,3000000)
+  s(a,32,1)
+  read(a,file)
+  %i~range(1,6){?g(part(a,i),0)==0{go(a,part(a,i))}}
+  %i~range(1,6){
+    k:=part(a,i)
+    more:=1
+    @more==1{more=turn(a,k)}
+    s(k,5,0)
+  }
+  %i~range(1,6){
+    k:=part(a,i)
+    b:=room(g(k,6)+4096)
+    copy(a,k,b)
+    /// distances inside of the section are known already
+    %j~range(0,g(a,5)){
+      r:=g(a,4)+j*64
+      ?ffi_get(r,0,8)==k{
+        ?ffi_get(r,24,8)==104{
+          ?find_out(a,ffi_get(r,32,8))==k{fix(a,r,b,b)}
+        }:{?ffi_get(r,40,8)!=0{fix(a,r,b,b)}}
+      }
+    }
+    fd:=sys.create(str_join([to,".",str_int(i)],""),0)
+    x:=sys.write(fd,b,g(k,6))
+    x=sys.close(fd)
+  }
+}
+f/link(a:I,out:S)>S/io{
+  base:=4194304
+  %i~range(1,11){?g(part(a,i),0)==0{go(a,part(a,i))}}
+  given(a,"__init_array_start",part(a,3),0)
+  given(a,"__init_array_end",0,0)
+  given(a,"_end",0,0)
+  %i~range(1,10){
+    more:=1
+    @more==1{more=turn(a,part(a,i))}
+  }
+  /// where they go: headers, what is run and read; then what is written; then room
+  at:=base+232
+  file:=0
+  x:=0
+  %i~range(1,10){
+    k:=part(a,i)
+    al:=g(k,7)
+    ?al<16{al=16}
+    ?i==3{
+      file=at-base
+      at=at+4096
+    }
+    at=(at+al-1)/al*al
+    s(k,5,at)
+    at=at+g(k,6)
+  }
+  text_end:=g(part(a,2),5)+g(part(a,2),6)
+  data:=g(part(a,3),5)
+  data_end:=g(part(a,5),5)+g(part(a,5),6)
+  /// the file and the memory agree in their last 12 bits
+  off:=file
+  ?data-base-off!=(data-base-off)/4096*4096{off=off+(data-base-off)-(data-base-off)/4096*4096}
+  give_end(a,"__init_array_end",data+g(part(a,3),6))
+  give_end(a,"_end",at)
+  total:=off+data_end-data
+  b:=room(total+4096)
+  %i~range(1,6){
+    k:=part(a,i)
+    to:=b+g(k,5)-base
+    ?i>2{to=b+off+g(k,5)-data}
+    copy(a,k,to)
+  }
+  /// and what was left for the end
+  n:=g(a,5)
+  %i~range(0,n){fix(a,g(a,4)+i*64,b-base,b+off-data)}
+  start:=c("strdup",["_start"])
+  o:=find(g(a,7),start,6,hash(start,6))
+  ?o==0{^"there is no _start"}
+  ?ffi_get(o,56,8)==0{^"there is no _start"}
+  x=ffi_put(b,0,4,1179403647)
+  x=ffi_put(b,4,4,65794)
+  x=ffi_put(b,16,2,2)
+  x=ffi_put(b,18,2,62)
+  x=ffi_put(b,20,4,1)
+  x=ffi_put(b,24,8,far(a,ffi_get(o,56,8)))
+  x=ffi_put(b,32,8,64)
+  x=ffi_put(b,52,2,64)
+  x=ffi_put(b,54,2,56)
+  x=ffi_put(b,56,2,3)
+  x=ffi_put(b,58,2,64)
+  header(b+64,1,5,0,base,text_end-base,text_end-base,4096)
+  header(b+120,1,6,off,data,data_end-data,at-data,4096)
+  header(b+176,1685382481,6,0,0,0,0,16)
+  fd:=ci("open",[out,577,493])
+  ?fd<0{^sys.why(out)}
+  x=sys.write(fd,b,total)
+  x=sys.close(fd)
+  ^""
+}
+f/header(p:I,kind:I,how:I,off:I,at:I,size:I,room:I,al:I)>U/io{
+  x:=ffi_put(p,0,4,kind)
+  x=ffi_put(p,4,4,how)
+  x=ffi_put(p,8,8,off)
+  x=ffi_put(p,16,8,at)
+  x=ffi_put(p,24,8,at)
+  x=ffi_put(p,32,8,size)
+  x=ffi_put(p,40,8,room)
+  x=ffi_put(p,48,8,al)
+}
+f/give_end(a:I,w:S,at:I)>U/io{
+  p:=c("strdup",[w])
+  n:=str_len(w)
+  o:=find(g(a,7),p,n,hash(p,n))
+  ?o!=0{
+    r:=ffi_get(o,56,8)
+    ?r!=0{?ffi_get(r,16,8)==0{x:=ffi_put(r,24,8,at)}}
+  }
+}
+/// one thing that waited: b1 and b2 what brings an address of the first or the second part to where it is now
+f/fix(a:I,r:I,b1:I,b2:I)>U/io{
+  k:=ffi_get(r,0,8)
+  size:=ffi_get(r,24,8)
+  at:=g(k,5)+ffi_get(r,8,8)+ffi_get(g(k,2)+ffi_get(r,16,8)*64,48,8)
+  v:=ffi_get(r,48,8)
+  q:=ffi_get(r,32,8)
+  m:=ffi_get(r,40,8)
+  ?q!=0{v=v+far(a,q)}
+  ?m!=0{
+    v=v-far(a,m)
+    ?ffi_get(r,56,8)!=0{v=v/ffi_get(r,56,8)}
+  }
+  p:=at+b1
+  ?k>=part(a,3){p=at+b2}
+  x:=0
+  ?size>100{
+    v=v-(at+4)
+    size=4
+  }
+  ?size==4{
+    ?v>4294967295 or v<0-2147483648{x=sys.fail("a distance is too long")}
+    x=ffi_put(p,0,4,v)
+  }
+  ?size==8{x=ffi_put(p,0,8,v)}
+  ?size==2{x=ffi_put(p,0,2,v)}
+  ?size==1{x=ffi_put(p,0,1,v)}
+}

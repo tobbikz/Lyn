@@ -1,0 +1,51 @@
+// The bytes that x86.lyn makes of instructions of all kinds, chosen at random. What is expected here was made by GNU as.
+m/assembler
+i/sys
+i/x86
+f/main()>U/io,fs{
+  d:=sys.own_tmp("lyn_assembler")
+  a:=sys.join(d,"a.S")
+  ok:=write_file(a,source())
+  x86.parts(a,sys.join(d,"p"))
+  m:=sys.all(sys.join(d,"p.1"))
+  row:=""
+  digits:="0123456789abcdef"
+  %i~range(0,get(m,1)){
+    b:=mem_be(get(m,0)+i,0,1)
+    row=str_join([row,str_slice(digits,b/16,b/16+1),str_slice(digits,b-b/16*16,b-b/16*16+1)],"")
+    ?str_len(row)==96{print(row) row=""}
+  }
+  print(row)
+  ok=sys.remove_tree(d)
+}
+f/source()>S{^".text\nlab0:\nxchgl %edi,%ebx\nbtsq $0,%r15\nimulq 128(%r10),%rbx\npopq %rsi\nmovapd %xmm6,-128(%rbx,%r10,8)\npopq %rbx\nmovsbl %cl,%ecx\ncvtsi2sdq 128(%r15),%xmm1\ncmpw $-128,%si\npushq (%rdi,%r11)\npunpckhbw 1000(%r9,%r9,4),%xmm14\nimulq $1,%rax\nshrb -70000(%rdx)\npaddq 1000(%r12,%rbx,8),%xmm9\npushq -128(%r15,%r12)\nvmulss -70000(%r9,%r15,1),%xmm8,%xmm3\nshrw %cx\nfld1\nxchgw %dx,%r12w\nvfmadd213sd 96640,%xmm10,%xmm15\nmovswq 128(%rsi,%rdi,1),%rsi\nshrdl $3,%r11d,-8(%rdi)\nimulq $1000,%rdi,%rbx\nmovd %xmm13,%r13d\njmp *(%rsp)\nnotq %r15\nbtl %r8d,%eax\nmovq %xmm6,%xmm11\nsetnl (,%rsi,8)\nmovd %r12d,%xmm13\nmovups %xmm13,%xmm3\ncmovpq %r12,%r15\nmovapd (%r11),%xmm8\nroundsd $49,(%r11),%xmm5\npushq $1000\nmull %r9d\nbswapq %r8\ncmovoq 1000(%rbp,%r12,1),%rax\npsubb (%rbx,%r14,4),%xmm6\naeskeygenassist $53,%xmm4,%xmm4\nshrdw %cl,%sp,%sp\ncvtsd2siq 128(%rbx,%rcx),%rsp\nsetz %spl\nleaw lab2(%rip),%r12w\nbtsq $0,lab2(%rip)\nandb $0,-8(%r10,%rcx,1)\nbtrl $0,127(%rsi)\ncmpq $65535,(1<<4)+3(%r12)\nshldq $3,%rax,%r15\nxorq %r9,%rax\nmovzbq %r11b,%r14\nvcvtsd2ss %xmm0,%xmm1,%xmm3\npushq %r10\ncmovnzq %rcx,%rbp\nmovss 8(%rbx),%xmm4\nmovabsq $9080517477289633670,%rbx\nsarb %dil\njmp *-70000(%r15,%rcx,1)\nshrdl $3,%ecx,%ebp\nmovd 128(%rdi,%rdx,1),%xmm3\nxorl $255,%r14d\nvfmadd231sd %xmm1,%xmm15,%xmm6\npushq %rbp\ncall *30398\nsbbl -128(%r10),%ecx\nadcb %r11b,%r15b\nlab1:\nimulq $256,(%r15,%r11),%rsp\nmovq (%r15,%rcx,8),%rbp\nmovq %xmm7,%r14\nmovslq 0x7fffffff(%rbp),%rax\nimulw -128(%r14),%r13w\njmp *lab3(%rip)\npaddb 0x7fffffff(%r15,%r9,4),%xmm11\nmovslq %edx,%rcx\nimulw $17525,%r13w\naddw 1000(%r13),%dx\npunpckhbw -128(%r11),%xmm4\nlzcntw 1000(%r13),%dx\nbtq %r10,%rbx\nmovabsq $-972157028623068728,%r12\npushq $1000\nshrl %esp\naesdeclast -8(,%r15,2),%xmm10\npushq %r9\nmovslq (%r9,%rsi,8),%r10\nxchgw %ax,%bx\npcmpeqb %xmm5,%xmm4\nxorl (1<<4)+3(%rsi,%r9,4),%r11d\ndecq (%rax)\nxchgw %r12w,lab3(%rip)\nmovb %r15b,1000(%rcx,%r13,1)\nrolq $1,1000(%rcx)\nshrdl %cl,%r14d,(%rdx,%r14)\nshrb %dl\nvmulss (%rsi),%xmm0,%xmm5\npclmulqdq $26,%xmm3,%xmm12\nbswapq %r13\nmovups %xmm0,%xmm6\npackuswb -128(%r10,%r10,4),%xmm13\nimulq $-128,%r13,%r11\nandq $1000,127(%r8)\nbtw %bx,-128(%r11)\njbe lab1\nshrdl %cl,%ebx,8565\nbswapq %rcx\npshuflw $228,%xmm4,%xmm10\npushq $0\ntestl %r15d,%esp\nshldw %cl,%bp,(%r13)\nmovsbw %r10b,%r10w\nvfmadd231sd %xmm13,%xmm7,%xmm1\nsets %al\nsubw %si,lab3(%rip)\nxorq $-2147483648,%rbp\npopq -70000(%rbp)\npunpcklbw -70000(%r12),%xmm2\nbswapl %r10d\nadcb 1000(%r10,%rdx),%cl\nandb %r9b,1000(%rdi)\nlock cmpxchgq %rcx,(%rdx)\nandq $-2147483648,%r8\nimulq $127,%r15,%r9\ncmovbeq 0x7fffffff(%rbx),%r11\nbtrw %r10w,%bx\nxchgb %r10b,%bl\nvfmadd213sd %xmm9,%xmm14,%xmm3\ncvtsi2sdl %ecx,%xmm5\ncmovnbew %r10w,%r11w\nsarq %rcx\nimulq $128,%rdx\npblendw $155,-70000(%rax),%xmm15\nlab2:\npsubb %xmm2,%xmm8\nsetnl (%rsi)\nsbbl (%r15),%r14d\npsrldq $3,%xmm11\nmovd (%r11,%rbx,1),%xmm3\nbtrq $14,%rcx\nadcb $-1,%r14b\nvsqrtsd -128(,%r8,8),%xmm4,%xmm3\nimulq $-405742113,%r15\nbswapq %rdi\nbtcl %r14d,%esp\nmovabsq $8073126505359732618,%rdi\nshrb -128(,%rax,2)\nbswapq %rcx\nmovabsq $7556274961834267002,%r14\njmp lab1\nmovsd %xmm4,-128(%rdx)\npushq $-2147483648\nmovslq %r8d,%r14\npalignr $140,128(%r10,%rsi,4),%xmm3\nsubb 127(,%r13,8),%sil\nmovslq 1000(%rsi,%r15,4),%rsp\nnotb 128(%rbp)\ncmpq 1000(%r11),%r13\npushq %r12\npmullw %xmm8,%xmm14\nbtsw $11,%sp\nbsfq 128(%rsp),%r10\nnotq %rbx\nsetnbe %r13b\nbtsl $8,%r14d\nmovabsq $6726537083897977310,%r8\nadcq %r9,8(%r12)\nimull $0,%r14d\npsubb lab2(%rip),%xmm3\nimulq $-1817474092,%rcx\nimulw 0x7fffffff(%rax,%r8,2),%di\nimulq $255,-70000(%r11),%r10\nvfmadd213sd %xmm14,%xmm8,%xmm12\nsetno 128(%r15)\nandpd %xmm10,%xmm1\njmp *-8(%rdx,%rax,2)\npunpckhbw %xmm1,%xmm7\npushq 128(%rcx)\nxchgq %rsi,%r14\nfldl 8(%rsp)\ncvttsd2sil %xmm11,%ecx\nlzcntl %r12d,%r14d\npushq $-1\nmovq 127(%r9,%r10,1),%r9\npushq $1000\nbtq $14,%rdx\nud2\nxorl %edi,(1<<4)+3(%rax,%rbp,8)\njmp lab2\ncmpl %r14d,127(%rsp,%r15,1)\npushq (1<<4)+3(%r12,%r15,2)\ncvtsi2sdl (1<<4)+3(%rdx,%rbx),%xmm1\nbswapq %rsp\nimulq 0x7fffffff(%rsp,%r13,8),%rax\nsbbq %rsi,0x7fffffff(%r13,%rax,2)\nmovss %xmm12,0x7fffffff(%rcx)\npslld $5,%xmm1\nandb $5,128(%r10)\npunpcklqdq %xmm6,%xmm5\nlab3:\nmovslq 8(%rsi,%rdx,4),%rsi\nimulq $255,-70000(,%r13,4),%r10\npsubb -70000(%r14),%xmm2\nmovslq %ebp,%r15\npushq $128\nsetns %bpl\npushq %r12\nmovabsq $2438194003966841488,%rsi\nmovabsq $-1442572628225794638,%rbp\nimull $255,%edi\nnotb %r14b\nbswapl %edi\njbe lab3\npushq $256\nxchgq %rsp,%r13\npshufhw $244,-8(%r8),%xmm12\npminub %xmm1,%xmm14\nxchgq %rbp,%rbp\nsarl %r13d\nbswapl %r9d\nadcl 8(%rax),%r15d\npslld $5,%xmm12\nimulq $7,%r15\njmp *-70000(%r12)\npsadbw %xmm11,%xmm9\nmovsbw %sil,%di\nleaw lab2(%rip),%r10w\nvfnmadd231sd (%r8),%xmm1,%xmm14\nmovslq %ebx,%rbx\nmovslq 1000(%r8),%r15\nsetng lab1(%rip)\npsubb %xmm15,%xmm3\nimull %r13d,%r10d\nshll %cl,%r8d\nmovabsq $-6117078127692510239,%rdx\nshrq %rbp\ncall *(%r9,%r15)\nshrq %rax\nbswapq %r10\nsubb %bpl,%al\nmovsd -8(%r9),%xmm9\nsetle %r15b\ncmovgl %r8d,%r13d\ncmovpl %r14d,%r8d\npmovmskb %xmm14,%r11d\nmovw %r9w,127(%r13,%rdi)\nmovslq (%r11),%r13\npshufd $139,%xmm7,%xmm7\nmovslq %r14d,%r15\nimull lab2(%rip),%r13d\npopq %rdx\nincw %cx\nmovzbq %al,%r15\norpd lab0(%rip),%xmm2\nshrl $1,%eax\nlock cmpxchgq %rcx,(%rdx)\nmovabsq $1327561503123260667,%r12\nmulw %r11w\nlzcntl 70512,%ebx\nidivw -70000(%rax)\ncqto\nsubw $0,0x7fffffff(%rcx)\nsbbl %ebx,1000(%rcx)\nshldw %cl,%dx,%r13w\n"}
+// expect: 87fb490fbaef00490faf9a800000005e66420f2974d3805b0fbec9f2490f2a8f800000006683fe8042ff341f66470f68
+// expect: b489e8030000486bc001d0aa90eefeff66450fd48cdce803000043ff742780c4813a599c3990eefeff66d1e9d9e86641
+// expect: 87d4c462a9a93c2580790100480fbfb43e80000000440fac5ff8034869dfe803000066450f7eedff242449f7d7440fa3
+// expect: c0f3440f7ede0f9d04f50000000066450f6eec410f10dd4d0f4afc66450f280366410f3a0b2b3168e803000041f7e149
+// expect: 0fc84a0f408425e803000066420ff834b3660f3adfe435660fade4f2480f2da40b80000000400f94c466448d25e20100
+// expect: 00480fba2dd9010000004180640af8000fba767f0049817c2413ffff0000490fa4c7034c31c84d0fb6f3c5f35ad84152
+// expect: 480f45e9f30f10630848bb862793f2887a047e40d0ff41ffa40f90eefeff0faccd03660f6e9c17800000004181f6ff00
+// expect: 0000c4e281b9f155ff1425be760000411b4a804510df4b69241f00010000498b2ccf66490f7efe486385ffffff7f6645
+// expect: 0faf6e80ff25bd02000066470ffc9c8fffffff7f4863ca664569ed754466410395e803000066410f68638066f3410fbd
+// expect: 95e80300004c0fa3d349bcc8d1054b553482f268e8030000d1ec66460f38df147df8ffffff41514d6314f16693660f74
+// expect: e546335c8e1348ff0866448725560200004688bc29e803000048d181e8030000460fad3432d0eac5fa592e66440f3a44
+// expect: e31a490fcd0f10f066470f676c92804d6bdd804981607fe803000066410fa35b800f862fffffff0fad1c257521000048
+// expect: 0fc9f2440f70d4e46a004485fc66410fa56d0066450fbed2c4c2c1b9cd0f98c0662935e00100004881f5000000808f85
+// expect: 90eefeff66410f60942490eefeff410fca41128c12e803000044208fe8030000f0480fb10a4981e0000000804d6bcf7f
+// expect: 4c0f469bffffff7f66440fb3d34486d3c4c289a9d9f20f2ae966450f47da48d1f94869d28000000066440f3a0eb890ee
+// expect: feff9b66440ff8c20f9d06451b3766410f73db0366410f6e1c1b480fbaf10e4180d6ffc4a15b511cc580ffffff4d69ff
+// expect: dfddd0e7480fcf440fbbf448bf8aefc18ac8810970d02c4580ffffff480fc949be7a514ffd0a48dd68e938fefffff20f
+// expect: 11628068000000804d63f066410f3a0f9cb2800000008c422a34ed7f0000004a63a4bee8030000f695800000004d3bab
+// expect: e8030000415466450fd5f0660fbaec0b4c0fbc94248000000048f7d3410f97c5410fbaee0849b8de193bced675595d4d
+// expect: 114c2408456bf600660ff81d33ffffff4869c9d48bab9366420fafbc40ffffff7f4d699390eefeffff000000c442b9a9
+// expect: e6410f91878000000066410f54caff6442f8660f68f9ffb1800000004987f6dd442408f2410f2ccbf3450fbdf46aff4f
+// expect: 8b4c117f68e8030000480fbae20e0f0b317ce813e9cafeffff4639743c7f43ff747c13f20f2a4c1a13480fcc4a0faf84
+// expect: ecffffff7f4919b445ffffff7ff3440f11a1ffffff7f660f72f1054180a28000000005660f6cee48637496084e6914ad
+// expect: 90eefeffff00000066410ff89690eefeff4c63fd6880000000400f99c5415448be9052ee4b8734d62148bdb25de673d6
+// expect: f3faeb69ffff00000041f6d60fcf76b768000100004987e5f3450f7060f8f466440fdaf14887ed41d1fd410fc9441378
+// expect: 0866410f72f4054d6bff0741ffa42490eefeff66450ff6cb66400fbefe66448d15fefdffffc442f1bd304863db4d63b8
+// expect: e80300000f9e057bfcffff66410ff8df450fafd541d3e048bae18b933fdac51bab48d1ed43ff143948d1e8490fca4028
+// expect: e8f2450f1049f8410f9ec7450f4fe8450f4ac666450fd7de6645894c3d7f4d632b660f70ff8b4d63fe440faf2d92fdff
+// expect: ff5a66ffc14c0fb6f8660f5615affaffffd1e8f0480fb10a49bcfb44254327726c126641f7e3f30fbd1c257013010066
+// expect: f7b890eefeff48996683a9ffffff7f001999e803000066410fa5d5

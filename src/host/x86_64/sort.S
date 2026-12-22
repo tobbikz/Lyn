@@ -9,7 +9,7 @@
 	.section .note.GNU-stack,"",@progbits
 	.bss
 	.balign	64
-	.pushsection .bss.z,"aw",@nobits
+	.pushsection .bss.zz,"aw",@nobits
 	.balign	64
 so_h:	.skip	8*256*8	
 	.popsection
@@ -1336,7 +1336,7 @@ wk_shape: .string "%Y-%m-%d %H:%M "
 wk_min:	.quad	-0x7fffffffffffffff
 	.bss
 wk_date: .skip	32
-	.pushsection .bss.z,"aw",@nobits
+	.pushsection .bss.zz,"aw",@nobits
 	.balign	64
 wk_link:	.skip	4112	
 	.popsection

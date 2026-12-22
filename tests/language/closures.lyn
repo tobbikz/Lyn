@@ -1,0 +1,60 @@
+m/closures
+r/P{x:I y:I}
+f/P.sum(p:P,k:I)>I{^p.x+p.y+k}
+f/adder(n:I)>Fn{^|x|x+n}
+f/ap(g:Fn,v:I)>I{^g(v)}
+f/dbl(x:I)>I{^x*2}
+f/safe(a:I,b:I)>Result{
+  ?b==0{^Err("div")}
+  ^Ok(a/b)
+}
+f/two(a:I,b:I)>Result{
+  x:=safe(a,b)?
+  y:=safe(x,2)?
+  ^Ok(y+1)
+}
+f/show(r:Result)>U/io{
+  #r{Ok(v)>{print(str_concat("ok ",str_int(v)))} Err(e)>{print(str_concat("err ",e))}}
+}
+f/main()>U/io{
+  p:=P{x:1 y:2}
+  print(p.x+p.y)
+  print(p.sum(10))
+  k:=5
+  g:=|a,b|{c:=a*b ^c+k}
+  k=100
+  print(g(2,3))
+  print(ap(dbl,21))
+  print(ap(|q|q+k,1))
+  h:=adder(7)
+  print(h(1))
+  print(adder(8)(2))
+  show(two(20,2))
+  show(two(20,0))
+  xs:=list_map([1,2,3],|z|z*k)
+  print(len(xs))
+  print(get(xs,2))
+  i:=0
+  @i<4{ i=i+1
+ ?i==2{continue}
+ #Some(i){Some(3)>{break} Some(w)>{print(w)} None>{}}}
+  print(i)
+  #p{P{x:1,y:q}>{print(q)} _>{print("no")}}
+  n:=||42
+  print(n())
+}
+// expect: 3
+// expect: 13
+// expect: 11
+// expect: 42
+// expect: 101
+// expect: 8
+// expect: 10
+// expect: ok 6
+// expect: err div
+// expect: 3
+// expect: 300
+// expect: 1
+// expect: 3
+// expect: 2
+// expect: 42

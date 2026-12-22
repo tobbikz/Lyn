@@ -1,5 +1,5 @@
 /* Real host kits for Lyn FE. Results are TAINTED ("Tn|…") until verify_gate.
- * eval_call trampoline: host kits + assert → core FE.
+ * kit_call trampoline: host kits + assert → core FE.
  * SysV: rdi=Val* out, rsi=callee, rdx=Expr**, ecx=nargs
  *
  * LAW (#530): product SSOT is .lyn — not Python/Rust product engines.
@@ -7,9 +7,9 @@
  * Desktop GUI → raster.S + std/host.lyn (#531). Do not grow product apps here in C/py.
  */
 	.text
-	.globl	eval_call
-	.type	eval_call, @function
-eval_call:
+	.globl	kit_call
+	.type	kit_call, @function
+kit_call:
 	pushq	%rbx
 	pushq	%r12
 	pushq	%r13
@@ -282,14 +282,14 @@ eval_call:
 	movq	%r14, %rsi
 	movq	%r13, %rdx
 	movl	%r12d, %ecx
-	call	eval_call_core
+	call	kit_core
 	jmp	.Lret
 .Lcore_direct:
 	movq	%r15, %rdi
 	movq	%r14, %rsi
 	movq	%r13, %rdx
 	movl	%r12d, %ecx
-	call	eval_call_core
+	call	kit_core
 	jmp	.Lret
 
 .Lpoly_gone:
@@ -396,19 +396,22 @@ eval_call:
 	call	kit_arg2_int
 	movq	%rbx, %rdi
 	movq	%r12, %rsi
-	call	lyn_kernel_i64_add
+	movq	%rdi, %rax
+	addq	%rsi, %rax
 	jmp	.Lsetint
 .Lws:
 	call	kit_arg2_int
 	movq	%rbx, %rdi
 	movq	%r12, %rsi
-	call	lyn_kernel_i64_sub
+	movq	%rdi, %rax
+	subq	%rsi, %rax
 	jmp	.Lsetint
 .Lwm:
 	call	kit_arg2_int
 	movq	%rbx, %rdi
 	movq	%r12, %rsi
-	call	lyn_kernel_i64_mul
+	movq	%rdi, %rax
+	imulq	%rsi, %rax
 .Lsetint:
 	movl	$1, (%r15)
 	movq	%rax, 8(%r15)
@@ -424,7 +427,7 @@ eval_call:
 	movq	(%r13), %rsi
 	subq	$48, %rsp
 	leaq	(%rsp), %rdi
-	call	eval_expr_al
+	call	val_of_al
 	movl	(%rsp), %eax
 	xorl	%edx, %edx
 	cmpl	$3, %eax
@@ -506,7 +509,7 @@ cs_note:
 	ret
 	.size	cs_note, .-cs_note
 
-/* rdi=name → eax 1 when the evaluator itself answers it (eval_call_core), before any
+/* rdi=name → eax 1 when the evaluator itself answers it (kit_core), before any
  * user function of the same name */
 	.globl	cs_core
 	.type	cs_core, @function
@@ -543,7 +546,7 @@ cs_names:
 	.byte	0
 	.text
 	.local	cs_seen
-	.pushsection .bss.z,"aw",@nobits
+	.pushsection .bss.zz,"aw",@nobits
 	.balign	32
 cs_seen:	.skip	131072	
 	.popsection
@@ -571,7 +574,7 @@ cs_seen:	.skip	131072
 	leaq	e_assert(%rip), %rdi
 	xorl	%eax, %eax
 	call	al_die
-	.size	eval_call, .-eval_call
+	.size	kit_call, .-kit_call
 
 /* check_expr helper: rdi=callee, rsi=fn effects (40=io 41=fs).
  * eax=0 unknown, 2 Str kit, 3 Bool. Dies on E311. */
@@ -724,7 +727,7 @@ kit_arg1_str:
 	movq	(%r13), %rsi
 	subq	$48, %rsp
 	leaq	(%rsp), %rdi
-	call	eval_expr_al
+	call	val_of_al
 	cmpl	$2, (%rsp)
 	jne	.Lneedstr
 	movq	16(%rsp), %rax
@@ -740,7 +743,7 @@ kit_arg2_str:
 	movq	(%r13), %rsi
 	subq	$48, %rsp
 	leaq	(%rsp), %rdi
-	call	eval_expr_al
+	call	val_of_al
 	cmpl	$2, (%rsp)
 	jne	.Lneedstr
 	movq	16(%rsp), %rbx
@@ -748,7 +751,7 @@ kit_arg2_str:
 	movq	8(%r13), %rsi
 	subq	$48, %rsp
 	leaq	(%rsp), %rdi
-	call	eval_expr_al
+	call	val_of_al
 	cmpl	$2, (%rsp)
 	jne	.Lneedstr
 	movq	16(%rsp), %r12
@@ -760,11 +763,11 @@ kit_arg2_str:
 kit_arg1_int:
 	cmpl	$1, %r12d
 	jne	.Larity
-	subq	$8, %rsp			/* 16-byte align for nested eval_fn movaps */
+	subq	$8, %rsp			/* 16-byte align for nested fn_call movaps */
 	movq	(%r13), %rsi
 	subq	$48, %rsp
 	leaq	(%rsp), %rdi
-	call	eval_expr_al
+	call	val_of_al
 	movl	(%rsp), %eax
 	andl	$-3, %eax		/* Int or Bool (#540) */
 	cmpl	$1, %eax
@@ -782,7 +785,7 @@ kit_arg2_int:
 	movq	(%r13), %rsi
 	subq	$48, %rsp
 	leaq	(%rsp), %rdi
-	call	eval_expr_al
+	call	val_of_al
 	movl	(%rsp), %eax
 	andl	$-3, %eax		/* Int or Bool (#540) */
 	cmpl	$1, %eax
@@ -792,7 +795,7 @@ kit_arg2_int:
 	movq	8(%r13), %rsi
 	subq	$48, %rsp
 	leaq	(%rsp), %rdi
-	call	eval_expr_al
+	call	val_of_al
 	movl	(%rsp), %eax
 	andl	$-3, %eax		/* Int or Bool (#540) */
 	cmpl	$1, %eax
@@ -1048,22 +1051,6 @@ e_kitio: .string	"E311: kit needs / io"
 e_kitfs: .string	"E311: html_write/css_write needs / fs"
 	.section	.note.GNU-stack,"",@progbits
 
-/* eval_expr_al: hand-written asm may reach eval_expr with rsp%16 != 0 (depends on the
- * call depth parity of the caller). eval_expr is compiler output and uses aligned vector
- * stores, so every hand-written caller goes through this realigning trampoline (rdi/rsi
- * pass through untouched). Fixes SIGSEGV for nested user calls inside kit args (#544). */
-	.text
-	.globl	eval_expr_al
-	.type	eval_expr_al, @function
-eval_expr_al:
-	pushq	%rbp
-	movq	%rsp, %rbp
-	andq	$-16, %rsp
-	call	eval_expr
-	movq	%rbp, %rsp
-	popq	%rbp
-	ret
-	.size	eval_expr_al, .-eval_expr_al
 
 /* ---- alignment trampolines (#548, #544) ------------------------------------------
  * Hand-written handlers reach libc and compiler-generated functions with rsp%16 that
@@ -1105,13 +1092,9 @@ al_\name:
 	ALW	putchar, putchar@PLT
 	ALW	puts, puts@PLT
 	ALW	fputs, fputs@PLT
-	ALW	fputc, fputc@PLT
 	ALW	fopen, fopen@PLT
 	ALW	fclose, fclose@PLT
 	ALW	fread, fread@PLT
-	ALW	fwrite, fwrite@PLT
-	ALW	fseek, fseek@PLT
-	ALW	ftell, ftell@PLT
 /* rdi a name of C's mathematics > rax our function for it (mathf.S), 0 when we have none. For ffi_sym(0,"sin"): no library is opened */
 	.text
 	.globl	math_sym
@@ -1129,15 +1112,10 @@ math_sym:
 	ALW	popen, popen@PLT
 	ALW	pclose, pclose@PLT
 	ALW	system, system@PLT
-	ALW	sscanf, sscanf@PLT
-	ALW	atof, atof@PLT
-	ALW	strtod, strtod@PLT
 	ALW	nanosleep, nanosleep@PLT
 	ALW	die, die
-	ALW	eval_fn, eval_fn
+	ALW	fn_call, fn_call
 	ALW	find_fn, find_fn
-	ALW	env_push, env_push
-	ALW	aot_expr, aot_expr
 	ALW	acat, acat
 	ALW	astr, astr
 	ALW	aalloc, aalloc

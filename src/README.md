@@ -7,11 +7,9 @@ Implementation of the Lyn language (asm). Rust toolchain was removed (F-ASM-100)
 
 | Dir | Role | Status |
 |-----|------|--------|
-| [kernel/](kernel/) | Int64 ops, cmp, overflow | live |
-| [cli/](cli/) | `lyn` / `lyn-hosted` entry | live |
-| [host/](host/) | ABI, print/arith glue, AOT `rt` | live |
+| [host/](host/) | `lyn` entry, machine code (`jit.S`), our C library (`core/`), collector, debugger, tests, kits | live |
 | [lang/](lang/) | App, policy, and kit wrappers. Primitives migrate to asm. | live |
-| [front/](front/) | Spaced-dense FE (lex→check→eval+compile) | live |
+| [front/](front/) | Spaced-dense FE (lex→parse→check) | live |
 
 Docs, corpus, examples, smokes: `~/Projects/Lyn-vault/`.
 

@@ -1,4 +1,10 @@
--no-pie -rdynamic -Wl,--sort-section=name,-z,noseparate-code
+src/host/x86_64/core/sys.S
+src/host/x86_64/core/mem.S
+src/host/x86_64/core/heap.S
+src/host/x86_64/core/out.S
+src/host/x86_64/core/digits.S
+src/host/x86_64/core/time.S
+src/host/x86_64/core/more.S
 src/front/x86_64/fe.S
 src/front/x86_64/fe_surface.S
 src/front/x86_64/prune.S
@@ -15,6 +21,7 @@ src/host/x86_64/json.S
 src/host/x86_64/kits.S
 src/host/x86_64/mathf.S
 src/host/x86_64/native.S
+src/host/x86_64/opt.S
 src/host/x86_64/png.S
 src/host/x86_64/pq.S
 src/host/x86_64/prof.S
@@ -27,10 +34,3 @@ src/host/x86_64/spine.S
 src/host/x86_64/text.S
 src/host/x86_64/tui.S
 src/host/x86_64/unpack.S
-src/host/x86_64/vm2.S
-src/kernel/x86_64/cmp.S
-src/kernel/x86_64/i64_add.S
-src/kernel/x86_64/i64_mul.S
-src/kernel/x86_64/i64_sub.S
-src/kernel/x86_64/ovf.S
--ldl -lpthread

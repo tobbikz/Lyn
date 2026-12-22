@@ -1,0 +1,6 @@
+m/errdivovf
+f/main()>U/io{
+  a:=0-9223372036854775807-1
+  print(a/(0-1))
+}
+// expect-err: lyn: E513: integer overflow (in fn errdivovf.main) at err_div_ovf.lyn:4

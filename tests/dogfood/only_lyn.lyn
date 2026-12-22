@@ -2,7 +2,8 @@
 // Only .lyn and our own .S. If we do not have it, we make it in Lyn.
 // The list is debt: what is left of other languages, as "file lines". It is empty since `lyn build` and `lyn install`. Never add one.
 // Lyn is the language; what is made with it (Zap, for one) is a product, and Lyn is never bent for a product.
-// Still foreign and not counted here: cc (it assembles and links) and libc. Called and not ours: sqlite3 for sql_eval, psql for pg_eval.
+// The C library and the C compiler are gone too: `lyn build` assembles and links by itself. Called and not ours: sqlite3 for sql_eval,
+// psql for pg_eval.
 m/only_lyn
 
 f/left()>L{^[]}
@@ -53,15 +54,15 @@ f/walk(root:S,at:S)>I/io,fs{
 /// programs our own assembly still starts: how many times each is named
 f/called(root:S)>I/io,fs{
   debt:=["sqlite3 2","psql 1"]
-  all:=str_split(" python3 python node perl ruby lua deno php jq wget sqlite3 psql openssl curl bash "," ")
+  all:=str_split(" python3 python node perl ruby lua deno php jq wget sqlite3 psql openssl curl bash cc gcc clang as ld "," ")
   text:=""
-  dirs:=["src/host/x86_64","src/front/x86_64"]
+  dirs:=["src/host/x86_64","src/host/x86_64/core","src/front/x86_64"]
   i:=0
   j:=0
   @i<len(dirs){
     xs:=list_dir(str_concat(root,get(dirs,i)))
     j=0
-    @j<len(xs){text=str_concat(text,read_file(str_join([root,get(dirs,i),"/",get(xs,j)],""))) j=j+1}
+    %x~xs{?str_contains(x,".S")==true{text=str_concat(text,read_file(str_join([root,get(dirs,i),"/",x],"")))}}
     i=i+1
   }
   bad:=0

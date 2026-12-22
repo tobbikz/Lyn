@@ -55,41 +55,17 @@ res_snap:
 	call	res_from_ru
 	movq	$0, R_RSS(%rbx)
 	leaq	p_statm(%rip), %rdi
-	leaq	p_r(%rip), %rsi
-	call	fopen@PLT
-	testq	%rax, %rax
-	je	1f
-	movq	%rax, %r12
-	movq	%rax, %rdi
-	leaq	p_statmf(%rip), %rsi
-	leaq	R_RSS(%rbx), %rdx
-	xorl	%eax, %eax
-	call	fscanf@PLT
-	shlq	$2, R_RSS(%rbx)
-	movq	%r12, %rdi
-	call	fclose@PLT
-1:	leaq	p_io(%rip), %rdi
-	leaq	p_r(%rip), %rsi
-	call	fopen@PLT
-	testq	%rax, %rax
-	je	2f
-	movq	%rax, %r12
-	movq	%rax, %rdi
-	leaq	p_iof(%rip), %rsi
-	leaq	R_IO(%rbx), %rdx
-	leaq	R_IO+8(%rbx), %rcx
-	leaq	R_IO+16(%rbx), %r8
-	leaq	R_IO+24(%rbx), %r9
-	leaq	R_IO+40(%rbx), %rax
-	pushq	%rax
-	leaq	R_IO+32(%rbx), %rax
-	pushq	%rax
-	xorl	%eax, %eax
-	call	fscanf@PLT
-	addq	$16, %rsp
-	movq	%r12, %rdi
-	call	fclose@PLT
-2:	movq	gc_total(%rip), %rax
+	movq	%rsp, %rsi
+	movl	$2, %edx
+	call	res_nums
+	movq	8(%rsp), %rax
+	shlq	$2, %rax			/* pages */
+	movq	%rax, R_RSS(%rbx)
+	leaq	p_io(%rip), %rdi
+	leaq	R_IO(%rbx), %rsi
+	movl	$6, %edx
+	call	res_nums
+movq	gc_total(%rip), %rax
 	addq	gc_used(%rip), %rax
 	movq	%rax, R_ALLOC(%rbx)
 	addq	$152, %rsp
@@ -97,6 +73,62 @@ res_snap:
 	popq	%rbx
 	ret
 	.size	res_snap, .-res_snap
+
+/* rdi a file of the system, rsi where the first edx numbers in it go */
+	.type	res_nums, @function
+res_nums:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	subq	$1024, %rsp
+	movq	%rsi, %rbx
+	movl	%edx, %r12d
+	xorl	%esi, %esi
+	call	open@PLT
+	movl	%eax, %r13d
+	xorl	%edx, %edx
+	testl	%eax, %eax
+	js	1f
+	movl	%eax, %edi
+	movq	%rsp, %rsi
+	movl	$1023, %edx
+	call	read@PLT
+	xorl	%edx, %edx
+	testq	%rax, %rax
+	cmovnsq	%rax, %rdx
+	pushq	%rdx
+	pushq	%rdx
+	movl	%r13d, %edi
+	call	close@PLT
+	popq	%rdx
+	popq	%rdx
+1:	movb	$0, (%rsp,%rdx)
+	movq	%rsp, %rsi
+2:	xorl	%eax, %eax
+3:	movzbl	(%rsi), %ecx			/* up to a digit */
+	testl	%ecx, %ecx
+	je	5f
+	incq	%rsi
+	subl	$'0', %ecx
+	cmpl	$9, %ecx
+	ja	3b
+4:	leaq	(%rax,%rax,4), %rax
+	leaq	(%rcx,%rax,2), %rax
+	movzbl	(%rsi), %ecx
+	subl	$'0', %ecx
+	cmpl	$9, %ecx
+	ja	5f
+	incq	%rsi
+	jmp	4b
+5:	movq	%rax, (%rbx)
+	addq	$8, %rbx
+	decl	%r12d
+	jne	2b
+	addq	$1024, %rsp
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
 
 /* rdi=struct rusage rsi=snapshot */
 	.type	res_from_ru, @function
@@ -251,7 +283,7 @@ prof_dbg_m:
 	subq	$8, %rsp
 	leaq	p_s1(%rip), %rdi
 	call	res_snap
-	movq	stdout@GOTPCREL(%rip), %rax
+	leaq	stdout(%rip), %rax
 	movq	(%rax), %rdi
 	leaq	p_s0(%rip), %rsi
 	leaq	p_s1(%rip), %rdx
@@ -370,7 +402,7 @@ prof_alloc:
 	pushq	%rax
 	pushq	%rdx
 	pushq	%rcx
-	movslq	eval_depth(%rip), %rcx
+	movslq	call_depth(%rip), %rcx
 	leaq	-1(%rcx), %rax
 	cmpq	$4094, %rax
 	ja	1f
@@ -393,7 +425,7 @@ prof_tick:
 	cmpl	$0, gc_busy(%rip)
 	je	1f
 	incq	p_gcticks(%rip)
-1:	movslq	eval_depth(%rip), %rsi
+1:	movslq	call_depth(%rip), %rsi
 	leaq	-1(%rsi), %rax
 	cmpq	$4094, %rax
 	ja	9f
@@ -459,7 +491,7 @@ prof_report:
 	call	res_snap
 	xorl	%edi, %edi
 	call	fflush@PLT
-	movq	stderr@GOTPCREL(%rip), %rax
+	leaq	stderr(%rip), %rax
 	movq	(%rax), %rbx
 	movq	%rbx, %rdi
 	leaq	p_s0(%rip), %rsi
@@ -677,7 +709,7 @@ lyn_stat_main:
 	xorl	%eax, %eax
 	jmp	.Lst_ret
 .Lst_use:
-	movq	stderr@GOTPCREL(%rip), %rax
+	leaq	stderr(%rip), %rax
 	movq	(%rax), %rsi
 	leaq	p_suse(%rip), %rdi
 	call	fputs@PLT
@@ -825,11 +857,8 @@ p_1e3:	.double	1000.0
 p_100:	.double	100.0
 p_1024:	.double	1024.0
 p_mb:	.double	1048576.0
-p_r:	.string	"r"
 p_statm: .string "/proc/self/statm"
-p_statmf: .string "%*d %lld"
 p_io:	.string	"/proc/self/io"
-p_iof:	.string	"rchar: %lld wchar: %lld syscr: %lld syscw: %lld read_bytes: %lld write_bytes: %lld"
 p_time:	.string	"  time    %.2f ms wall   %.2f ms cpu in program   %.2f ms cpu in system   (%.0f%% cpu)\n"
 p_mem:	.string	"  memory  %.1f MB now   %.1f MB peak\n"
 p_gc:	.string	"  values  %.2f MB allocated   %.2f MB live at last collection   %lld collections, %.2f ms\n"
@@ -845,10 +874,10 @@ p_lrow:	.string	"  %5.1f%%  %s:%d"
 p_shead: .string "            wall ms   best ms    cpu ms   peak MB   read KB  write KB   faults  switches   (median of %d)\n"
 p_srow:	.string	"  %-7s %9.2f %9.2f %9.2f %9.1f %9.1f %9.1f %8lld %9lld"
 p_exit:	.string	"   exit %d"
-p_neval: .string "eval"
+p_neval: .string "run"
 p_nbuild: .string "build"
-p_nnat:	.string	"native"
-p_gap:	.string	"  native  not available: AOT gap (LYN_TRACE=1 lyn FILE names it)"
+p_nnat:	.string	"file"
+p_gap:	.string	"  file    not available: it does not compile"
 p_self:	.string	"/proc/self/exe"
 p_eval:	.string	"--eval"
 p_aot:	.string	"--aot"
@@ -874,11 +903,11 @@ prof_on: .skip	4
 st_runs: .skip	4
 st_bin:	.skip	64
 st_asm:	.skip	80
-	.pushsection .bss.z,"aw",@nobits
+	.pushsection .bss.zz,"aw",@nobits
 	.balign	64
 p_lines:	.skip	HASHN*8	
 	.popsection
-	.pushsection .bss.z,"aw",@nobits
+	.pushsection .bss.zz,"aw",@nobits
 	.balign	64
 st_res:	.skip	R_SIZE*100	
 	.popsection

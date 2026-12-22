@@ -1,0 +1,53 @@
+// loops of numbers inside of functions that do other things too: their variables live in registers meanwhile
+m/fast_loops
+f/find(t:I)>I{
+  i:=0
+  @i<1000{?i*i>t{^i}
+ i=i+1}
+  ^0-1
+}
+f/main()>U/io{
+  a:=1 b:=2.5 c:=true d:=0
+  %i~range(0,10){
+    a=a+i
+    ?i==3{continue}
+    b=b+1.0
+    ?i==8{break}
+    late:=i*2
+    c=late>4
+  }
+  print(a) print(b) print(c) print(late)
+  @d<5{d=d+1 %k~range(0,d){a=a+k}}
+  print(a) print(d)
+  never:=7
+  %i~range(3,3){never=0 nope:=1}
+  print(never)
+  print(find(50))
+  print(find(5000000))
+  %k~range(0,4){k=k*2 a=a+k}
+  print(a)
+  s:=0
+  %n~range(0,6){s=s+n/2*n-n}
+  print(s)
+  %n~range(1,4){
+    j:=0
+    @j<2{j=j+1 s=s+n*j}
+    print(str_concat("n",str_int(n)))
+  }
+  print(s)
+}
+// expect: 37
+// expect: 10.5
+// expect: true
+// expect: 14
+// expect: 57
+// expect: 5
+// expect: 7
+// expect: 8
+// expect: -1
+// expect: 69
+// expect: 8
+// expect: n1
+// expect: n2
+// expect: n3
+// expect: 26
