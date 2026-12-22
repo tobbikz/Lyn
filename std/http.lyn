@@ -1,0 +1,130 @@
+m/http
+i/net
+
+/// One HTTP request on a connection that is already open (net.dial, or any pair of streams).
+///   a := http.ask(in,out,"GET","example.org","/x",["Accept: text/plain"],"",20000)
+///   get(a,0) is the status ("0": no answer), get(a,1) the body or the reason
+///   http.address("http://host:80/base")  >  [scheme, host, port, path]
+
+.f/address(url:S)>L[S]{
+  s:=url
+  how:="http"
+  k:=str_find(s,"://")
+  ?k>0{
+    how=str_lower(str_slice(s,0,k))
+    s=str_slice(s,k+3,str_len(s))
+  }
+  path:=""
+  k=str_find(s,"/")
+  ?k>=0{
+    path=str_slice(s,k,str_len(s))
+    s=str_slice(s,0,k)
+  }
+  port:="80"
+  ?how=="https"{port="443"}
+  /// [::1]:80
+  e:=str_find(s,"]")
+  rest:=s
+  ?e>0{rest=str_slice(s,e,str_len(s))}
+  k=str_find(rest,":")
+  ?k>=0{
+    port=str_slice(rest,k+1,str_len(rest))
+    ?e>0{s=str_slice(s,0,e+1)}:{s=str_slice(s,0,k)}
+  }
+  ?e>0{s=str_slice(s,1,e)}
+  ^[how,s,port,path]
+}
+/// the number a line of hexadecimal starts with, -1 without one
+.f/hex(s:S)>I{
+  n:=0
+  t:=str_lower(s)
+  @n<str_len(t){
+    ?str_contains("0123456789abcdef",str_slice(t,n,n+1))==false{t=str_slice(t,0,n)}:{n=n+1}
+  }
+  ?n==0{^0-1}
+  ?n>8{^0-1}
+  ^str_hex(t,0,n)
+}
+/// a number written with digits, -1 when it is something else
+.f/count(s:S)>I{
+  n:=0
+  ?s==""{^0-1}
+  ?str_len(s)>12{^0-1}
+  @n<str_len(s){
+    ?str_contains("0123456789",str_slice(s,n,n+1))==false{^0-1}
+    n=n+1
+  }
+  ^json_parse(s)
+}
+f/no(s:S)>L[S]{^["0",s]}
+
+.f/ask(in:I,out:I,method:S,host:S,path:S,heads:L[S],body:S,ms:I)>L[S]/io{
+  q:=[str_join([method," ",path," HTTP/1.1"],""),str_concat("Host: ",host),"Connection: close"]
+  i:=0
+  @i<len(heads){
+    /// a line end inside would be another header
+    ?str_contains(get(heads,i),"\n")==true{^no("a header has a line end in it")}
+    ?str_contains(get(heads,i),"\r")==true{^no("a header has a line end in it")}
+    q=push(q,get(heads,i))
+    i=i+1
+  }
+  ?str_contains(path," ")==true{^no("the address has a blank in it")}
+  ?str_contains(path,"\n")==true{^no("the address has a line end in it")}
+  ?body!=""{q=push(q,str_concat("Content-Length: ",str_int(str_len(body))))}:{
+    ?method=="POST"{q=push(q,"Content-Length: 0")}
+    ?method=="PUT"{q=push(q,"Content-Length: 0")}
+  }
+  ?net.say(out,str_join([str_join(q,"\r\n"),"\r\n\r\n",body],""))==false{^no("the connection closed before the question left")}
+  h:=net.reader(in,ms)
+  a:=answer(h,method)
+  r:=net.free(h)
+  ^a
+}
+f/answer(h:I,method:S)>L[S]/io{
+  status:="1"
+  size:=0-1
+  chunks:=false
+  /// 100 Continue comes before the real one
+  @str_slice(status,0,1)=="1"{
+    s:=net.line(h)
+    ?str_find(s,"HTTP/1.")!=0{
+      ?net.lost(h)==true{^no("no answer from the server")}
+      ^no(str_concat("not an HTTP answer: ",str_slice(s,0,80)))
+    }
+    status=str_slice(s,9,12)
+    more:=true
+    @more==true{
+      s=net.line(h)
+      ?s==""{more=false}:{
+        k:=str_find(s,":")
+        name:=str_lower(str_trim(str_slice(s,0,k)))
+        v:=str_trim(str_slice(s,k+1,str_len(s)))
+        ?name=="content-length"{size=count(v)}
+        ?name=="transfer-encoding"{chunks=str_contains(str_lower(v),"chunked")}
+      }
+    }
+    ?net.lost(h)==true{^no("the answer was cut")}
+  }
+  ?method=="HEAD"{^[status,""]}
+  ?status=="204"{^[status,""]}
+  ?status=="304"{^[status,""]}
+  ?chunks==true{
+    out:=[]
+    n:=1
+    @n>0{
+      n=hex(net.line(h))
+      ?n<0{^no("the answer was cut")}
+      ?n>0{
+        ?net.need(h,n)==false{^no("the answer was cut")}
+        out=push(out,net.text(h,n))
+        s:=net.line(h)
+      }
+    }
+    ^[status,str_join(out,"")]
+  }
+  ?size>=0{
+    ?net.need(h,size)==false{^no("the answer was cut")}
+    ^[status,net.text(h,size)]
+  }
+  ^[status,net.rest(h)]
+}

@@ -21,8 +21,8 @@ expand_b64() {
   done < "$1"
 }
 
-SRC=(front/x86_64/fe front/x86_64/fe_surface)
-for m in agent debug ffi gc json kits native png prof qa raster quantum spine text tui vm2; do SRC+=("host/x86_64/$m"); done
+SRC=(front/x86_64/fe front/x86_64/fe_surface front/x86_64/prune)
+for m in agent crypt debug ffi gc grep json kits native png prof qa raster quantum scan sort spine text tui unpack vm2; do SRC+=("host/x86_64/$m"); done
 for k in cmp i64_add i64_mul i64_sub ovf; do SRC+=("kernel/x86_64/$k"); done
 objs=()
 for s in "${SRC[@]}"; do

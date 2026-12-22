@@ -8,3 +8,4 @@ lyn_kernel_i64_sub:
         sub     x0, x0, x1
         ret
         .size   lyn_kernel_i64_sub, .-lyn_kernel_i64_sub
+	.section	.note.GNU-stack,"",%progbits

@@ -34,3 +34,4 @@ lyn_asm_mul_ovf:
         cset    w0, ne
         ret
         .size   lyn_asm_mul_ovf, .-lyn_asm_mul_ovf
+	.section	.note.GNU-stack,"",%progbits

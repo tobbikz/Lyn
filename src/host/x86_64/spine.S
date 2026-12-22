@@ -28,25 +28,18 @@ spine_try:
 	movq	(%rbx), %rsi
 	movq	%r14, %rdi
 	subq	$8, %rsp
-	call	strcmp@PLT
+	call	qcmp
 	addq	$8, %rsp
 	testl	%eax, %eax
 	jne	1f
 	addq	$8, %rsp
 	jmp	.Lsphit
-1:	leaq	sp_tab(%rip), %rbx
-	subq	$8, %rsp
-.Lspn:
-	movq	(%rbx), %rsi
-	testq	%rsi, %rsi
-	je	.Lspmiss
+1:	subq	$8, %rsp
 	movq	%r14, %rdi
-	call	strcmp@PLT
-	testl	%eax, %eax
-	je	.Lspnew
-	addq	$16, %rbx
-	jmp	.Lspn
-.Lspnew:
+	call	sp_row
+	movq	%rax, %rbx
+	testq	%rax, %rax
+	je	.Lspmiss
 	addq	$8, %rsp
 	popq	%rax
 	movq	%rbx, (%rax)
@@ -69,6 +62,69 @@ spine_try:
 	popq	%rbx
 	ret
 	.size	spine_try, .-spine_try
+
+/* rdi a name > rax its row in sp_tab, 0 when it is not there. An index by the letters of the name, made the first time */
+	.globl	sp_row
+	.type	sp_row, @function
+sp_row:
+	pushq	%rbx
+	cmpl	$0, sp_made(%rip)
+	je	5f
+1:	leaq	sp_ix(%rip), %r11
+	call	8f
+2:	andl	$2047, %eax
+	movl	(%r11,%rax,4), %ebx
+	testl	%ebx, %ebx
+	je	4f
+	movq	(%rbx), %rsi			/* the program is loaded below 4 GB */
+	xorl	%ecx, %ecx
+3:	movb	(%rdi,%rcx), %dl
+	cmpb	(%rsi,%rcx), %dl
+	jne	31f
+	incq	%rcx
+	testb	%dl, %dl
+	jne	3b
+	jmp	4f
+31:	incl	%eax
+	jmp	2b
+4:	movl	%ebx, %eax
+	popq	%rbx
+	ret
+5:	pushq	%rdi
+	leaq	sp_tab(%rip), %rbx
+	leaq	sp_ix(%rip), %r11
+6:	movq	(%rbx), %rdi
+	testq	%rdi, %rdi
+	je	7f
+	call	8f
+61:	andl	$2047, %eax
+	cmpl	$0, (%r11,%rax,4)
+	je	62f
+	incl	%eax
+	jmp	61b
+62:	movl	%ebx, (%r11,%rax,4)
+	addq	$16, %rbx
+	jmp	6b
+7:	movl	$1, sp_made(%rip)
+	popq	%rdi
+	jmp	1b
+8:	xorl	%eax, %eax			/* rdi a name > eax its number; rsi rcx are lost */
+	movq	%rdi, %rsi
+9:	movzbl	(%rsi), %ecx
+	testl	%ecx, %ecx
+	je	10f
+	imull	$33, %eax
+	addl	%ecx, %eax
+	incq	%rsi
+	jmp	9b
+10:	movl	%eax, %ecx
+	shrl	$11, %ecx
+	xorl	%ecx, %eax
+	ret
+	.size	sp_row, .-sp_row
+	.local	sp_ix, sp_made
+	.comm	sp_ix, 8192, 8
+	.comm	sp_made, 4, 4
 	.local	sp_seen
 	.comm	sp_seen, 8192, 8
 	.comm	sp_last, 8, 8
@@ -257,7 +313,7 @@ h_label_ok:
 	movq	sp_labn(%rip), %rsi
 	testq	%rsi, %rsi
 	je	.Llabno
-	call	strcmp@PLT
+	call	qcmp
 	xorl	%edi, %edi
 	testl	%eax, %eax
 	sete	%dil
@@ -301,7 +357,7 @@ sp_rank:
 	pushq	%rbx
 	movq	%rdi, %rbx
 	leaq	sp_pub(%rip), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.Lrk1
 	xorl	%eax, %eax
@@ -310,7 +366,7 @@ sp_rank:
 .Lrk1:
 	movq	%rbx, %rdi
 	leaq	sp_intn(%rip), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.Lrk2
 	movl	$1, %eax
@@ -568,12 +624,12 @@ h_mem_acl_ok:
 	leaq	sp_mem(%rip), %rdx
 	movq	32(%rdx,%rbx), %rdi
 	leaq	sp_priv(%rip), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.Laclpub
 	movq	%r8, %rdi
 	leaq	sp_owner(%rip), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	xorl	%edi, %edi
 	testl	%eax, %eax
 	sete	%dil
@@ -653,7 +709,7 @@ h_skill_has:
 	xorl	%ebx, %ebx
 	testq	%rsi, %rsi
 	je	.Lsh0
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	sete	%bl
 .Lsh0:
@@ -716,7 +772,7 @@ h_semver:
 	call	sp_args
 	movq	%rax, %rsi
 	movq	sp_tmp(%rip), %rdi
-	call	strcmp@PLT
+	call	qcmp
 	xorl	%edi, %edi
 	testl	%eax, %eax
 	setge	%dil
@@ -1237,14 +1293,14 @@ h_kg_has:
 	xorl	%ebx, %ebx
 	testq	%rsi, %rsi
 	je	.Lkg0
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.Lkg0
 	movl	$1, %edi
 	call	sp_args
 	movq	%rax, %rdi
 	movq	sp_kgo(%rip), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	sete	%bl
 .Lkg0:
@@ -1376,7 +1432,7 @@ sp_call1:
 	je	.Lscmiss
 	movq	8(%r14), %rdi
 	movq	%r12, %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lscgo
 	addq	$96, %r14
@@ -1827,15 +1883,15 @@ h_fuse_answers:
 	jne	.Lfabad2
 	movq	16(%rsp), %rsi
 	leaq	sp_maj(%rip), %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lfamaj
 	leaq	sp_first(%rip), %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lfafirst
 	leaq	sp_concat(%rip), %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lfaconcat
 	leaq	sp_arity(%rip), %rdi
@@ -1927,7 +1983,7 @@ h_fuse_answers:
 	movq	224(%rsp), %rax
 	movq	16(%rax), %rdi
 	movq	16(%rcx), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.Lfojn
 	addl	$1, 212(%rsp)
@@ -2010,7 +2066,7 @@ h_fuse_intents:
 	movq	24(%rax), %rcx
 	movq	24(%rcx), %rsi
 	movq	200(%rsp), %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.Lfinone
 	movq	184(%rsp), %r8
@@ -2095,7 +2151,7 @@ ten_load:
 	je	.Ltenlb
 	movq	%rax, %rsi
 	leaq	sp_ten(%rip), %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.Ltenlb
 	movq	32(%rsp), %rax
@@ -2556,7 +2612,7 @@ h_task_contract_ok:
 	testq	%rdi, %rdi
 	je	.Ltkod0
 	leaq	sp_tcn(%rip), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.Ltkod0
 	movl	$1, %edi
@@ -2603,13 +2659,13 @@ sp_task:
 	testq	%rdi, %rdi
 	je	.Ltbadc
 	leaq	sp_tcn(%rip), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.Ltbadc
 	movq	160(%rsp), %rax
 	movq	96(%rax), %rdi
 	leaq	sp_fbud(%rip), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.Ltbadc
 	movq	160(%rsp), %rax
@@ -2776,13 +2832,13 @@ h_intent_from_task:
 	testq	%rdi, %rdi
 	je	.Ltbadc2
 	leaq	sp_tcn(%rip), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.Ltbadc2
 	movq	200(%rsp), %rax
 	movq	96(%rax), %rdi
 	leaq	sp_fbud(%rip), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.Ltbadc2
 	movq	200(%rsp), %rax
@@ -2973,7 +3029,7 @@ sp_canon:
 .Lgk_cz_str:
 	movq	16(%rax), %rdi
 	movq	16(%rcx), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	sete	%al
 	movzbl	%al, %eax
@@ -3010,7 +3066,7 @@ sp_canon:
 	jne	.Lgk_cz0
 	movq	16(%rax), %rdi
 	movq	16(%rcx), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.Lgk_cz0
 	cmpl	$1, %edx
@@ -3022,7 +3078,7 @@ sp_canon:
 .Lgk_cz_rec:
 	movq	16(%rax), %rdi
 	movq	16(%rcx), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.Lgk_cz0
 	movl	32(%rax), %r8d
@@ -3047,7 +3103,7 @@ sp_canon:
 	addq	%r9, %rsi
 	movq	(%rdi), %rdi
 	movq	(%rsi), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.Lgk_cz0
 	movq	24(%rsp), %rdi
@@ -3265,7 +3321,7 @@ h_lineage_link:
 	addq	%rcx, %rax
 	movq	(%rax), %rdi
 	movq	16(%rsp), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lgk_ll_dup
 	addq	$1, 32(%rsp)
@@ -3315,13 +3371,13 @@ h_lineage_has:
 	movq	%rax, 32(%rsp)
 	movq	(%rax), %rdi
 	movq	16(%rsp), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lgk_lh1
 	movq	32(%rsp), %rax
 	movq	8(%rax), %rdi
 	movq	16(%rsp), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lgk_lh1
 	addq	$1, 24(%rsp)
@@ -3356,7 +3412,7 @@ h_lineage_parents:
 	addq	%rcx, %rax
 	movq	(%rax), %rdi
 	movq	16(%rsp), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.Lgk_lpa_cn
 	addq	$1, 24(%rsp)
@@ -3386,7 +3442,7 @@ h_lineage_parents:
 	movq	%rax, 48(%rsp)
 	movq	(%rax), %rdi
 	movq	16(%rsp), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.Lgk_lpa_sn
 	movq	48(%rsp), %rax
@@ -3445,7 +3501,7 @@ h_dict_set:
 	addq	%rcx, %rax
 	movq	(%rax), %rdi
 	movq	88(%rsp), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lgk_ds_upd
 	addq	$1, 96(%rsp)
@@ -3514,7 +3570,7 @@ h_dict_has:
 	addq	%rcx, %rax
 	movq	(%rax), %rdi
 	movq	16(%rsp), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lgk_dhs1
 	addq	$1, 24(%rsp)
@@ -3554,7 +3610,7 @@ h_dict_get:
 	addq	%rcx, %rax
 	movq	(%rax), %rdi
 	movq	16(%rsp), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lgk_dg2_hit
 	addq	$1, 24(%rsp)
@@ -3620,7 +3676,7 @@ h_sign_key:
 	addq	%rcx, %rax
 	movq	(%rax), %rdi
 	movq	16(%rsp), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lgk_sk_upd
 	addq	$1, 32(%rsp)
@@ -3682,7 +3738,7 @@ h_sign:
 	addq	%rcx, %rax
 	movq	(%rax), %rdi
 	movq	16(%rsp), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lgk_sg_hit
 	addq	$1, 32(%rsp)
@@ -3739,7 +3795,7 @@ h_sign_verify:
 	addq	%rcx, %rax
 	movq	(%rax), %rdi
 	movq	16(%rsp), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lgk_sv_hit
 	addq	$1, 40(%rsp)
@@ -3847,7 +3903,7 @@ h_gc_touch:
 	addq	%rcx, %rax
 	movq	(%rax), %rdi
 	movq	16(%rsp), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lgk_gt_upd
 	addq	$1, 32(%rsp)
@@ -4063,7 +4119,7 @@ h_half_set:
 	addq	%rcx, %rax
 	movq	(%rax), %rdi
 	movq	136(%rsp), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lgk_hs_upd
 	addq	$1, 160(%rsp)
@@ -4129,7 +4185,7 @@ h_half_get:
 	addq	%rcx, %rax
 	movq	(%rax), %rdi
 	movq	16(%rsp), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lgk_hg_hit
 	addq	$1, 24(%rsp)
@@ -4411,7 +4467,7 @@ h_sandbox_has:
 	pushq	%rdx
 	pushq	%r8
 	movq	%rbx, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	popq	%r8
 	popq	%rdx
 	movl	%eax, %r9d
@@ -4425,18 +4481,18 @@ h_sandbox_has:
 	leaq	sp_def_io(%rip), %rsi
 	movq	%rbx, %rdi
 	pushq	%rbx
-	call	strcmp@PLT
+	call	qcmp
 	popq	%rbx
 	testl	%eax, %eax
 	je	.Lsh_yes
 	leaq	sp_def_fs(%rip), %rsi
 	movq	%rbx, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lsh_yes
 	leaq	sp_def_async(%rip), %rsi
 	movq	%rbx, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lsh_yes
 .Lsh_no:
@@ -4614,7 +4670,7 @@ h_degrade_route:
 	leaq	sp_deg_mode(%rip), %rdi
 	leaq	sp_deg_degraded(%rip), %rsi
 	pushq	%rbx
-	call	strcmp@PLT
+	call	qcmp
 	popq	%rbx
 	testl	%eax, %eax
 	jne	.Ldr_kind
@@ -4630,7 +4686,7 @@ h_degrade_route:
 	movq	%rbx, %rdi
 	pushq	%rax
 	pushq	%rcx
-	call	strcmp@PLT
+	call	qcmp
 	popq	%rcx
 	movl	%eax, %r9d
 	popq	%rax
@@ -4714,7 +4770,7 @@ h_constitution_has:
 	movq	%rbx, %rdi
 	pushq	%rax
 	pushq	%rcx
-	call	strcmp@PLT
+	call	qcmp
 	popq	%rcx
 	movl	%eax, %r9d
 	popq	%rax
@@ -4750,7 +4806,7 @@ h_constitution_ok:
 	movq	%rbx, %rdi
 	pushq	%rax
 	pushq	%rcx
-	call	strcmp@PLT
+	call	qcmp
 	popq	%rcx
 	movl	%eax, %r9d
 	popq	%rax
@@ -4763,7 +4819,7 @@ h_constitution_ok:
 	leaq	sp_con_vals(%rip), %rdx
 	movq	(%rdx,%rax,8), %rdi
 	movq	%r14, %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	sete	%al
 	movzbl	%al, %edi
@@ -4790,7 +4846,7 @@ h_constitution_get:
 	movq	%rbx, %rdi
 	pushq	%rax
 	pushq	%rcx
-	call	strcmp@PLT
+	call	qcmp
 	popq	%rcx
 	movl	%eax, %r9d
 	popq	%rax
@@ -4978,7 +5034,7 @@ h_world_has_stash:
 	movq	%rbx, %rdi
 	pushq	%rax
 	pushq	%rcx
-	call	strcmp@PLT
+	call	qcmp
 	popq	%rcx
 	movl	%eax, %r9d
 	popq	%rax
@@ -5014,7 +5070,7 @@ h_merge_world:
 	movq	%rbx, %rdi
 	pushq	%rax
 	pushq	%rcx
-	call	strcmp@PLT
+	call	qcmp
 	popq	%rcx
 	movl	%eax, %r9d
 	popq	%rax
@@ -5062,7 +5118,7 @@ h_world_drop_stash:
 	movq	%rbx, %rdi
 	pushq	%rax
 	pushq	%rcx
-	call	strcmp@PLT
+	call	qcmp
 	popq	%rcx
 	movl	%eax, %r9d
 	popq	%rax
@@ -5340,7 +5396,7 @@ h_ia_route:
 	movq	%rdx, 104(%rsp)
 	movq	(%rdx), %rdi
 	movq	48(%rsp), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.Lrt_next
 	movq	104(%rsp), %rdx
@@ -5464,7 +5520,7 @@ h_ia_route_fast:
 	movq	%rdx, 104(%rsp)
 	movq	(%rdx), %rdi
 	movq	48(%rsp), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.Lrf_next
 	movq	104(%rsp), %rdx
@@ -5634,7 +5690,7 @@ h_sandbox_revoke:
 	movslq	%esi, %r9
 	movq	(%rdx,%r9,8), %rdi
 	movq	%rbx, %rsi
-	call	strcmp@PLT
+	call	qcmp
 	popq	%rcx
 	popq	%r8
 	popq	%rsi
@@ -5734,7 +5790,7 @@ h_rep_record:
 	addq	%rcx, %rax
 	movq	(%rax), %rdi
 	movq	8(%rsp), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lrr_upd
 	addq	$1, 64(%rsp)
@@ -5808,7 +5864,7 @@ h_rep_has:
 	addq	%rcx, %rax
 	movq	(%rax), %rdi
 	movq	8(%rsp), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lrh1
 	addq	$1, 16(%rsp)
@@ -5842,7 +5898,7 @@ h_rep_score:
 	addq	%rcx, %rax
 	movq	(%rax), %rdi
 	movq	8(%rsp), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lrs_h
 	addq	$1, 16(%rsp)
@@ -5884,7 +5940,7 @@ h_rep_calibration:
 	addq	%rcx, %rax
 	movq	(%rax), %rdi
 	movq	8(%rsp), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lrc_h
 	addq	$1, 16(%rsp)
@@ -5941,7 +5997,7 @@ h_stag_observe:
 	testq	%rdi, %rdi
 	je	.Lso_new
 	movq	8(%rsp), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lso_same
 .Lso_new:
@@ -6427,7 +6483,7 @@ h_scar_why:
 	addq	%rcx, %rax
 	movq	(%rax), %rdi
 	movq	8(%rsp), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lsw_h
 	addq	$1, 16(%rsp)
@@ -6471,7 +6527,7 @@ h_scar_clear:
 	addq	%rcx, %rax
 	movq	(%rax), %rdi
 	movq	8(%rsp), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lscl_found
 	addq	$1, 16(%rsp)
@@ -7626,6 +7682,7 @@ sp_tab:
 	.quad	n_str_replace, h_str_replace
 	.quad	n_str_trim, h_str_trim
 	.quad	n_str_lower, h_str_lower
+	.quad	n_list_sort, h_list_sort
 	.quad	n_str_upper, h_str_upper
 	.quad	n_str_split, h_str_split
 	.quad	n_str_join, h_str_join
@@ -7635,6 +7692,8 @@ sp_tab:
 	.quad	n_list_dir, h_list_dir
 	.quad	n_proc_run, h_proc_run
 	.quad	n_map_or, h_map_or
+	.quad	n_keys, h_keys
+	.quad	n_json_ok, h_json_ok
 	.quad	n_push, h_push
 	.quad	n_px_new, h_px_new
 	.quad	n_px_free, h_px_free
@@ -7651,6 +7710,36 @@ sp_tab:
 	.quad	n_name_of, h_name_of
 	.quad	n_mem_ints, h_mem_ints
 	.quad	n_mem_count, h_mem_count
+	.quad	n_mem_sha, h_mem_sha
+	.quad	n_mem_xor, h_mem_xor
+	.quad	n_big_mont, h_big_mont
+	.quad	n_big_ninv, h_big_ninv
+	.quad	n_big_add, h_big_add
+	.quad	n_big_sub, h_big_sub
+	.quad	n_big_prog, h_big_prog
+	.quad	n_big_swap, h_big_swap
+	.quad	n_big_less, h_big_less
+	.quad	n_mem_same, h_mem_same
+	.quad	n_mem_match, h_mem_match
+	.quad	n_mem_aes, h_mem_aes
+	.quad	n_mem_ghash, h_mem_ghash
+	.quad	n_mem_rows, h_mem_rows
+	.quad	n_mem_unpack, h_mem_unpack
+	.quad	n_mem_msgpack, h_mem_msgpack
+	.quad	n_io_count, h_io_count
+	.quad	n_io_lines, h_io_lines
+	.quad	n_io_last, h_io_last
+	.quad	n_io_number, h_io_number
+	.quad	n_io_uniq, h_io_uniq
+	.quad	n_io_cmp, h_io_cmp
+	.quad	n_io_grep, h_io_grep
+	.quad	n_io_sort, h_io_sort
+	.quad	n_io_walk, h_io_walk
+	.quad	n_mem_rev, h_mem_rev
+	.quad	n_mem_unb64, h_mem_unb64
+	.quad	n_mem_chacha, h_mem_chacha
+	.quad	n_mem_poly, h_mem_poly
+	.quad	n_mem_stretch, h_mem_stretch
 	.quad	n_mem_nth, h_mem_nth
 	.quad	n_mem_words, h_mem_words
 	.quad	n_mem_lex, h_mem_lex
@@ -8104,7 +8193,7 @@ h_graft_set:
 	addq	%rcx, %rax
 	movq	(%rax), %rdi
 	movq	16(%rsp), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.g2g_su
 	addq	$1, 32(%rsp)
@@ -8162,7 +8251,7 @@ h_graft_get:
 	addq	%rcx, %rax
 	movq	(%rax), %rdi
 	movq	16(%rsp), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.g2g_gh
 	addq	$1, 24(%rsp)
@@ -8207,7 +8296,7 @@ h_merge_mind:
 	addq	%rcx, %rax
 	movq	(%rax), %rdi
 	movq	16(%rsp), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.g2m_su
 	addq	$1, 32(%rsp)
@@ -8265,7 +8354,7 @@ h_merge_minds_get:
 	addq	%rcx, %rax
 	movq	(%rax), %rdi
 	movq	16(%rsp), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.g2m_gh
 	addq	$1, 24(%rsp)
@@ -8305,7 +8394,7 @@ h_merge_minds_has:
 	addq	%rcx, %rax
 	movq	(%rax), %rdi
 	movq	16(%rsp), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.g2m_h1
 	addq	$1, 24(%rsp)
@@ -8344,7 +8433,7 @@ h_shape_cast:
 	addq	%rcx, %rax
 	movq	(%rax), %rdi
 	movq	16(%rsp), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.g2sh_su
 	addq	$1, 32(%rsp)
@@ -8402,7 +8491,7 @@ h_shape_of:
 	addq	%rcx, %rax
 	movq	(%rax), %rdi
 	movq	16(%rsp), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.g2sh_gh
 	addq	$1, 24(%rsp)
@@ -8447,7 +8536,7 @@ h_schema_put:
 	addq	%rcx, %rax
 	movq	(%rax), %rdi
 	movq	16(%rsp), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.g2sc_su
 	addq	$1, 32(%rsp)
@@ -8505,7 +8594,7 @@ h_schema_get:
 	addq	%rcx, %rax
 	movq	(%rax), %rdi
 	movq	16(%rsp), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.g2sc_gh
 	addq	$1, 24(%rsp)
@@ -8545,7 +8634,7 @@ h_schema_has:
 	addq	%rcx, %rax
 	movq	(%rax), %rdi
 	movq	16(%rsp), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.g2sc_h1
 	addq	$1, 24(%rsp)
@@ -8584,7 +8673,7 @@ h_locality_set:
 	addq	%rcx, %rax
 	movq	(%rax), %rdi
 	movq	16(%rsp), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.g2lo_su
 	addq	$1, 32(%rsp)
@@ -8642,7 +8731,7 @@ h_locality_get:
 	addq	%rcx, %rax
 	movq	(%rax), %rdi
 	movq	16(%rsp), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.g2lo_gh
 	addq	$1, 24(%rsp)
@@ -8687,7 +8776,7 @@ h_future_promise:
 	addq	%rcx, %rax
 	movq	(%rax), %rdi
 	movq	16(%rsp), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.g2fu_su
 	addq	$1, 32(%rsp)
@@ -8745,7 +8834,7 @@ h_future_claim:
 	addq	%rcx, %rax
 	movq	(%rax), %rdi
 	movq	16(%rsp), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.g2fu_gh
 	addq	$1, 24(%rsp)
@@ -8804,7 +8893,7 @@ h_future_has:
 	addq	%rcx, %rax
 	movq	(%rax), %rdi
 	movq	16(%rsp), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.g2fu_h1
 	addq	$1, 24(%rsp)
@@ -8889,7 +8978,7 @@ h_forget_after:
 	addq	%rcx, %rax
 	movq	(%rax), %rdi
 	movq	16(%rsp), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.g2f_u
 	addq	$1, 32(%rsp)
@@ -8948,7 +9037,7 @@ h_forget_has:
 	addq	%rcx, %rax
 	movq	(%rax), %rdi
 	movq	16(%rsp), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.g2fh1
 	addq	$1, 24(%rsp)
@@ -9036,7 +9125,7 @@ h_resonate_set:
 	addq	%rcx, %rax
 	movq	(%rax), %rdi
 	movq	16(%rsp), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.g2rs_u
 	addq	$1, 48(%rsp)
@@ -9095,7 +9184,7 @@ h_resonate_get:
 	addq	%rcx, %rax
 	movq	(%rax), %rdi
 	movq	16(%rsp), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.g2rg1
 	addq	$1, 24(%rsp)
@@ -9142,7 +9231,7 @@ h_resonate_couple:
 	addq	%rcx, %rax
 	movq	(%rax), %rdi
 	movq	16(%rsp), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	1f
 	movq	32(%rsp), %rax
@@ -9163,7 +9252,7 @@ h_resonate_couple:
 	addq	%rcx, %rax
 	movq	(%rax), %rdi
 	movq	24(%rsp), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	1f
 	movq	32(%rsp), %rax
@@ -9437,7 +9526,7 @@ h_parasite_set:
 	addq	%rcx, %rax
 	movq	(%rax), %rdi
 	movq	16(%rsp), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.g2ps_u
 	addq	$1, 48(%rsp)
@@ -9503,7 +9592,7 @@ h_parasite_trip:
 	addq	%rcx, %rax
 	movq	(%rax), %rdi
 	movq	16(%rsp), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.g2pt1
 	addq	$1, 48(%rsp)
@@ -9578,7 +9667,7 @@ h_hallucinate_ok:
 	addq	%rcx, %rax
 	movq	(%rax), %rdi
 	movq	16(%rsp), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.g2ho1
 	addq	$1, 24(%rsp)
@@ -9633,7 +9722,7 @@ h_hallucinate_verify:
 	addq	%rcx, %rax
 	movq	(%rax), %rdi
 	movq	16(%rsp), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.g2hv_u
 	addq	$1, 48(%rsp)
@@ -9671,7 +9760,7 @@ h_calcify_hit:
 	addq	%rcx, %rax
 	movq	(%rax), %rdi
 	movq	16(%rsp), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.g2ch_u
 	addq	$1, 24(%rsp)
@@ -9728,7 +9817,7 @@ h_calcify_count:
 	addq	%rcx, %rax
 	movq	(%rax), %rdi
 	movq	16(%rsp), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.g2cc1
 	addq	$1, 24(%rsp)
@@ -9772,7 +9861,7 @@ h_calcify_ready:
 	addq	%rcx, %rax
 	movq	(%rax), %rdi
 	movq	16(%rsp), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.g2cr1
 	addq	$1, 32(%rsp)
@@ -9955,7 +10044,7 @@ h_paradox_has:
 	addq	%rcx, %rax
 	movq	(%rax), %rdi
 	movq	16(%rsp), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.g2ph1
 	addq	$1, 24(%rsp)
@@ -9993,7 +10082,7 @@ h_paradox_collapse:
 	addq	%rcx, %rax
 	movq	(%rax), %rdi
 	movq	16(%rsp), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.g2pc_h
 	addq	$1, 32(%rsp)
@@ -10103,7 +10192,7 @@ h_scar_has:
 	addq	%rcx, %rax
 	movq	(%rax), %rdi
 	movq	16(%rsp), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.g2shs1
 	addq	$1, 24(%rsp)
@@ -10118,7 +10207,7 @@ h_scar_has:
 	leaq	g2_scars(%rip), %rcx
 	movq	(%rcx,%r8,8), %rdi
 	movq	16(%rsp), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.g2shs1
 	addq	$1, 24(%rsp)
@@ -10167,7 +10256,7 @@ h_dream_wall:
 	addq	%rcx, %rax
 	movq	(%rax), %rdi
 	movq	16(%rsp), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.g2dw_u
 	addq	$1, 48(%rsp)
@@ -10226,7 +10315,7 @@ h_dream_ok:
 	addq	%rcx, %rax
 	movq	(%rax), %rdi
 	movq	16(%rsp), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.g2do_h
 	addq	$1, 24(%rsp)
@@ -10418,7 +10507,7 @@ h_proptest_seed:
 	addq	%rcx, %rax
 	movq	(%rax), %rdi
 	movq	16(%rsp), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.g2prs_u
 	addq	$1, 32(%rsp)
@@ -10477,7 +10566,7 @@ h_proptest_count:
 	addq	%rcx, %rax
 	movq	(%rax), %rdi
 	movq	16(%rsp), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.g2prc1
 	addq	$1, 24(%rsp)
@@ -10553,7 +10642,7 @@ h_stream_len:
 	addq	%rcx, %rax
 	movq	(%rax), %rdi
 	movq	16(%rsp), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	1f
 	addq	$1, 24(%rsp)
@@ -10585,7 +10674,7 @@ h_stream_take:
 	addq	%rcx, %rax
 	movq	(%rax), %rdi
 	movq	16(%rsp), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.g2stt_h
 	addq	$1, 24(%rsp)
@@ -10649,7 +10738,7 @@ h_latent_put:
 	addq	%rcx, %rax
 	movq	(%rax), %rdi
 	movq	16(%rsp), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.g2lt_u
 	addq	$1, 32(%rsp)
@@ -10708,7 +10797,7 @@ h_latent_has:
 	addq	%rcx, %rax
 	movq	(%rax), %rdi
 	movq	16(%rsp), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.g2lh1
 	addq	$1, 24(%rsp)
@@ -10743,7 +10832,7 @@ h_latent_get:
 	addq	%rcx, %rax
 	movq	(%rax), %rdi
 	movq	16(%rsp), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.g2lg_h
 	addq	$1, 24(%rsp)

@@ -1,0 +1,29 @@
+// expect: 6 11
+// expect: 2 6
+// expect: -1 -1
+// expect: 0 5
+// expect: x-x, ñx
+// expect: a ( without its )
+// expect: -1 -1
+m/patterns
+i/pattern
+f/say(s:S,ways:S,t:S)>U/io{
+  p:=pattern.make(s,ways)
+  a:=pattern.find(p,t,0)
+  print(str_join([str_int(get(a,0)),str_int(get(a,1))]," "))
+  r:=pattern.free(p)
+}
+f/main()>U/io{
+  say("er+or|fail(ed)?","","an un-error failed... ERROR")
+  /// the first one, and of those the longest; a letter above ASCII is one
+  say("a|ab.|a.[ñé]","","--abñc")
+  say("^b$","","ab")
+  /// as grep writes them
+  say("\\(ab\\)\\{2\\}\\+c\\|zz","bi","ABABc")
+  p:=pattern.make("[0-9]+","")
+  print(pattern.swap(p,"12-345, ñ6","x"))
+  print(pattern.trouble(pattern.make("(a","")))
+  /// no pattern makes it wait for ever
+  t:="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  say("(a*)*(a*)*(a|aa)*b","",t)
+}

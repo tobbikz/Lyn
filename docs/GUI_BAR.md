@@ -58,3 +58,7 @@ lyn qa -k gui                       # operations, editing, focus, pixels, motion
 
 The host is `lyn gui` (`tools/cmd/gui.lyn`): nothing to compile. `LYN_GUI=dump` runs it without a
 screen. `LYN_GUI_CLI` names another host.
+
+Chinese, Japanese and Korean come from every font of a list in `std/win.lyn` that the system has, one
+after another. Checked with Microsoft YaHei, MS Gothic, Yu Gothic, Malgun Gothic and SimSun. Fonts with
+PostScript outlines (`.otf`, most Noto CJK packages) are not read yet.

@@ -18,19 +18,13 @@ native_try:
 
 	leaq	n_qa(%rip), %rsi
 	movq	%rbx, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	leaq	lyn_qa_main(%rip), %rdx
-	testl	%eax, %eax
-	je	.Ltool
-	leaq	n_grep(%rip), %rsi
-	movq	%rbx, %rdi
-	call	strcmp@PLT
-	leaq	lyn_grep_main(%rip), %rdx
 	testl	%eax, %eax
 	je	.Ltool
 	leaq	n_stat(%rip), %rsi
 	movq	%rbx, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	leaq	lyn_stat_main(%rip), %rdx
 	testl	%eax, %eax
 	jne	.Lntool
@@ -51,7 +45,16 @@ native_try:
 	movl	$4, %esi
 	call	access@PLT
 	testl	%eax, %eax
-	je	.Lncmd				/* a file with that name wins */
+	jne	2f
+	movq	%rbx, %rdi			/* a file with that name wins, a folder does not */
+	movl	$0x090000, %esi
+	xorl	%eax, %eax
+	call	open@PLT
+	testl	%eax, %eax
+	js	.Lncmd
+	movl	%eax, %edi
+	call	close@PLT
+2:
 	call	lyn_root
 	movq	%rax, %rcx
 	subq	$1024, %rsp
@@ -70,6 +73,7 @@ native_try:
 	call	strdup@PLT
 	addq	$1024, %rsp
 	movq	%rax, %r14
+	movq	%rax, cmd_path(%rip)
 	leaq	16(%r12), %rax
 	movq	%rax, tx_argv(%rip)
 	leal	-2(%r13), %eax
@@ -79,37 +83,37 @@ native_try:
 .Lncmd:
 	leaq	n_obj(%rip), %rsi
 	movq	%rbx, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lobj
 
 	leaq	n_asm(%rip), %rsi
 	movq	%rbx, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lasm
 
 	leaq	n_build(%rip), %rsi
 	movq	%rbx, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lbuild
 
 	leaq	n_nat(%rip), %rsi
 	movq	%rbx, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lnat
 
 	leaq	n_dis(%rip), %rsi
 	movq	%rbx, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Ldis
 
 	leaq	n_eval(%rip), %rsi
 	movq	%rbx, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Leval
 
@@ -209,7 +213,7 @@ native_try:
 	jl	.Lnusage
 	movq	24(%r12), %rdi
 	leaq	n_o(%rip), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lnno
 	movq	16(%r12), %r15			/* OUT */
@@ -294,7 +298,7 @@ native_try:
 	movq	24(%rsp), %rax
 	movq	8(%rax), %rdi
 	leaq	n_main(%rip), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.Lnat_en1
 	movq	24(%rsp), %rax
@@ -380,7 +384,7 @@ n_paths:
 	jl	.Lnusage
 	movq	24(%r12), %rdi
 	leaq	n_o(%rip), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.Lppos
 	cmpl	$5, %r13d
@@ -414,609 +418,609 @@ aot_kit_call_body:
 
 	leaq	n_si(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lsi
 
 	leaq	n_sf(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lsf
 
 	leaq	n_wa(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lwa
 
 	leaq	n_ws(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lws
 
 	leaq	n_wm(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lwm
 
 	/* F-LANG-11: assert(cond) → test + exit(1) if false */
 	leaq	n_assert(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lass
 
 	/* F-AOT-100 slice: str_concat / str_len / str_slice */
 	leaq	n_sconcat(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lscat
 
 	leaq	n_slen(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lslen
 
 	leaq	n_sslice(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lsslice
 
 	leaq	n_wfile(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lwfile
 
 	leaq	n_rfile(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lrfile
 
 	leaq	n_rfiles(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lrfile
 
 	leaq	n_envget(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lenvget
 
 	leaq	n_len(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Llen
 
 	leaq	n_get(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lget
 
 	leaq	n_sleep(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lsleep
 
 	leaq	n_lsum(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Llsum
 
 	leaq	n_lset(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Llset
 
 	leaq	n_lpop(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Llpop
 
 	leaq	n_lslice(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Llslice
 
 	leaq	n_http(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lhttp
 
 	leaq	n_abs(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Labs
 
 	leaq	n_psum(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lpsum
 
 	leaq	n_psumn(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lpsumn
 
 	/* F-AOT-100 wire/intent surface (libc stubs in aot_rt.S) */
 	leaq	n_wout(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lwout
 
 	leaq	n_ik(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lik
 
 	leaq	n_wiput(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lwiput
 
 	leaq	n_wilast(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lwilast
 
 	leaq	n_hclr(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lhclr
 
 	leaq	n_hoff(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lhoff
 
 	leaq	n_hclaim(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lhclaim
 
 	leaq	n_sksum(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lsksum
 
 	leaq	n_srI(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.LsrI
 
 	leaq	n_iclr(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Liclr
 
 	leaq	n_epi(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lepi
 
 	leaq	n_etag(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Letag
 
 	leaq	n_isfor(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lisfor
 
 	leaq	n_sqleval(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lsqleval
 
 	leaq	n_sheval(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lsheval
 
 	/* label / epistemic / provenance */
 	leaq	n_label(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Llabel
 
 	leaq	n_lok(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Llok
 
 	leaq	n_lof(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Llof
 
 	leaq	n_lu(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Llu
 
 	leaq	n_lfl(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Llfl
 
 	leaq	n_ver(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lver
 
 	leaq	n_taint(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Ltaint
 
 	leaq	n_infer(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Linfer
 
 	leaq	n_assume(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lassume
 
 	leaq	n_vg(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lvg
 
 	leaq	n_pv(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lpv
 
 	leaq	n_pvok(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lpvok
 
 	leaq	n_pvh(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lpvh
 
 	leaq	n_pve(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lpve
 
 	leaq	n_pvw(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lpvw
 
 	leaq	n_pvp(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lpvp
 
 	/* F-AG-07 Intent schema */
 	leaq	n_intent(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lintent
 
 	leaq	n_iok(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Liok
 
 	leaq	n_iw(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Liw
 
 	leaq	n_ip(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lip
 
 	leaq	n_some(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lsome
 
 	leaq	n_none(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lnone
 
 	leaq	n_ok(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lok
 
 	leaq	n_err(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lerr
 
 	/* F-AOT-DATA columnar / mmap / Ten */
 	leaq	n_coli(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lcoli
 
 	leaq	n_cfl(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lcfl
 
 	leaq	n_cget(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lcget
 
 	leaq	n_cset(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lcset
 
 	leaq	n_csum(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lcsum
 
 	leaq	n_cma(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lcma
 
 	leaq	n_cfg(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lcfg
 
 	leaq	n_mmf(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lmmf
 
 	leaq	n_mml(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lmml
 
 	leaq	n_mmi(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lmmi
 
 	leaq	n_mms(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lmms
 
 	leaq	n_ten(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lten
 
 	leaq	n_tnul(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Ltnul
 
 	leaq	n_trk(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Ltrk
 
 	leaq	n_tg(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Ltg
 
 	leaq	n_tsh(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Ltsh
 
 	leaq	n_trs(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Ltrs
 
 	leaq	n_tad(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Ltad
 
 	/* #522 builtins: map / json / str_format / list_map|filter */
 	leaq	n_mnew(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lmnew
 
 	leaq	n_mset(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lmset
 
 	leaq	n_mget(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lmget
 
 	leaq	n_jparse(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Ljparse
 
 	leaq	n_jstr(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Ljstr
 
 	leaq	n_sfmt(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lsfmt
 
 	leaq	n_lmap(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Llmap
 
 	leaq	n_lfilt(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Llfilt
 
 	leaq	n_mput(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lmput
 
 	leaq	n_mgetm(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lmgetm
 
 	leaq	n_mhas(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lmhas
 
 	leaq	n_mhash(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lmhash
 
 	leaq	n_mref(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lmref
 
 	leaq	n_mpacl(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lmpacl
 
 	leaq	n_macl(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lmacl
 
 	leaq	n_grad(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lgrad
 
 	leaq	n_jvp(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Ljvp
 
 	/* scalar R→R: grad_rev ≡ grad (cotangent 1); full tape later */
 	leaq	n_grad_rev(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lgrad
 
 	leaq	n_vjp(%rip), %rsi
 	movq	%r12, %rdi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lvjp
 
@@ -2898,7 +2902,6 @@ aot_kit_call_body:
 n_qa:	.string	"qa"
 n_word:	.string	"abcdefghijklmnopqrstuvwxyz"
 n_cmdfmt: .string	"%s/tools/cmd/%s.lyn"
-n_grep:	.string	"grep"
 n_stat:	.string	"stat"
 n_obj:	.string	"--emit-obj"
 n_asm:	.string	"--emit-asm"
@@ -2908,7 +2911,7 @@ n_eval:	.string	"--eval"
 n_force_eval: .string	"LYN_FORCE_EVAL"
 n_dis:	.string	"--disasm"
 n_o:	.string	"-o"
-n_cc_c:	.string	"cc -c -o '%s' '%s'"
+n_cc_c:	.string	"cc -Wa,--noexecstack -c -o '%s' '%s'"
 n_asmsuf: .string	"%s.aot.S"
 n_tmpfmt: .string	"%s/run"
 n_main:	.string	"main"
