@@ -424,7 +424,7 @@ h_list_sort:
 	movq	16(%rsi), %rsi
 	cmpq	$0, 56(%rsp)
 	jne	.Lls_left			/* the same number: the first one stays first */
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	js	.Lls_right
 .Lls_left:
@@ -876,6 +876,18 @@ h_proc_run:
 
 /* checker: rdi=name rsi=fn* → eax type (0 = not ours). Dies when the effect is missing. */
 	.globl	text_check
+/* strcmp for looking names up in tables: nearly always the first letter tells */
+	.globl	qcmp
+	.type	qcmp, @function
+qcmp:
+	movzbl	(%rdi), %eax
+	movzbl	(%rsi), %ecx
+	subl	%ecx, %eax
+	je	1f
+	ret
+1:	jmp	strcmp@PLT
+	.size	qcmp, .-qcmp
+
 	.type	text_check, @function
 text_check:
 	pushq	%rbx
@@ -888,7 +900,7 @@ text_check:
 	je	8f
 	movq	%rbx, %rdi
 	movq	%r12, %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	2f
 	addq	$16, %rbx
@@ -969,6 +981,20 @@ tx_tab:
 	TX	big_swap, 1, 40
 	TX	big_less, 1, 40
 	TX	mem_same, 1, 40
+	TX	mem_match, 1, 40
+	TX	mem_unpack, 1, 40
+	TX	mem_msgpack, 2, 40
+	TX	io_count, 1, 40
+	TX	io_lines, 1, 40
+	TX	io_last, 1, 40
+	TX	io_number, 1, 40
+	TX	io_uniq, 1, 40
+	TX	io_cmp, 1, 40
+	TX	io_grep, 1, 40
+	TX	io_sort, 1, 40
+	TX	io_walk, 1, 40
+	TX	mem_aes, 1, 40
+	TX	mem_ghash, 1, 40
 	TX	mem_rows, 1, 40
 	TX	mem_rev, 1, 40
 	TX	mem_unb64, 1, 40
