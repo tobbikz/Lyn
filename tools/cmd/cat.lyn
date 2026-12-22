@@ -2,16 +2,18 @@ m/cat
 i/sys
 /// cat [-n] [FILE...]        files one after another; the standard input without FILE or with -
 f/numbered(paths:L[S])>I/io{
-  xs:=sys.lines(paths)
+  n:=0
   i:=0
-  @i<len(xs){
-    r:=sys.line(str_join([sys.left(str_int(i+1),6),get(xs,i)],"  "))
+  @i<len(paths){
+    fd:=sys.want(get(paths,i))
+    n=io_number(fd,n,6)
+    ?fd>0{r:=sys.close(fd)}
     i=i+1
   }
   ^0
 }
 f/main()>U/io{
-  a:=args()
+  a:=sys.known(args(),"n","")
   paths:=sys.names(a,"")
   ?len(paths)==0{paths=["-"]}
   ?str_contains(sys.flags(a),"n")==true{exit(numbered(paths))}

@@ -1,37 +1,36 @@
 m/wc
 i/sys
 /// wc [-l] [-w] [-c] [FILE...]   lines, words and bytes, or only the ones asked for
-f/row(f:S,l:I,w:I,b:I,name:S)>I/io{
+f/row(f:S,b:I,name:S)>I/io{
   out:=[]
-  ?str_contains(f,"l")==true{out=push(out,sys.left(str_int(l),8))}
-  ?str_contains(f,"w")==true{out=push(out,sys.left(str_int(w),8))}
-  ?str_contains(f,"c")==true{out=push(out,sys.left(str_int(b),8))}
+  ?str_contains(f,"l")==true{out=push(out,sys.left(str_int(ffi_get(b,0,8)),8))}
+  ?str_contains(f,"w")==true{out=push(out,sys.left(str_int(ffi_get(b,8,8)),8))}
+  ?str_contains(f,"c")==true{out=push(out,sys.left(str_int(ffi_get(b,16,8)),8))}
   ?name==""{^sys.line(str_trim(str_join(out," ")))}
   ^sys.line(str_join(push(out,name)," "))
 }
 f/main()>U/io{
-  a:=args()
+  a:=sys.known(args(),"lwc","")
   f:=sys.flags(a)
   ?f==""{f="lwc"}
+  what:=0
+  ?str_contains(f,"l")==true{what=1}
+  ?str_contains(f,"w")==true{what=what+2}
   p:=sys.names(a,"")
-  l:=0
-  w:=0
-  b:=0
-  i:=0
   from:=p
   ?len(p)==0{from=["-"]}
+  b:=ffi_mem(24)
+  t:=ffi_mem(24)
+  r:=mem_ints(t,0,0,0,0)
+  i:=0
   @i<len(from){
-    t:=sys.all(get(from,i))
-    x:=mem_count(get(t,0),get(t,1),10)
-    y:=mem_words(get(t,0),get(t,1))
+    r=io_count(sys.want(get(from,i)),what,b)
     name:=""
     ?len(p)>0{name=get(p,i)}
-    r:=row(f,x,y,get(t,1),name)
-    r=ffi_free(get(t,0))
-    l=l+x
-    w=w+y
-    b=b+get(t,1)
+    ?r<0{r=sys.fail(sys.why(name))}
+    r=row(f,b,name)
+    r=mem_ints(t,0,ffi_get(t,0,8)+ffi_get(b,0,8),ffi_get(t,8,8)+ffi_get(b,8,8),ffi_get(t,16,8)+ffi_get(b,16,8))
     i=i+1
   }
-  ?len(p)>1{r:=row(f,l,w,b,"total")}
+  ?len(p)>1{r=row(f,t,"total")}
 }

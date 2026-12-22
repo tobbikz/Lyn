@@ -1,0 +1,538 @@
+m/pack
+i/sys
+
+/// Opens what others packed: tar (as it is, or in gzip, bzip2, zstd, xz), zip, and the .deb of Debian. Nothing is run for it.
+///   s := pack.open("a.tar.gz","folder",[],0)              "" when it went well, else what is wrong
+///   s := pack.open("a.tgz","folder",["x/bin"],1)          only x/bin and what is below, without the first part of its name
+///   m := pack.bytes(kind,at,n)                            [memory, bytes] of something packed in memory; [0,0] when it is damaged
+/// Kinds: 0 as it is  1 gzip  2 bzip2  3 zstd  4 xz  5 deflate. The work is in src/host/x86_64/unpack.S.
+/// No name can leave the folder: not with .., not from the root, not through a link that came before.
+
+f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
+f/ci(n:S,a:L)>I/io{^ffi_int(ffi_sym(0,n),a)}
+f/g(b:I,o:I)>I/io{^ffi_get(b,o,8)}
+
+/// a file as memory, with zeros after it: [where, bytes]
+.f/map(path:S)>L[I]/io{
+  k:=sys.look(path,true)
+  n:=get(k,1)
+  ?get(k,0)!=1{^[0,0]}
+  size:=(n/4096+2)*4096
+  at:=c("mmap",[0,size,3,34,0-1,0])
+  fd:=sys.open(path)
+  ?fd<0{^[0,0]}
+  /// over the first pages; at least one page of zeros stays after them
+  ?n>0{
+    r:=c("mmap",[at,n,3,18,fd,0])
+    ?r!=at{^[0,0]}
+  }
+  r:=sys.close(fd)
+  ^[at,n]
+}
+.f/unmap(m:L[I])>I/io{^c("munmap",[get(m,0),(get(m,1)/4096+2)*4096])}
+.f/kind(at:I,n:I)>I/io{
+  ?n<6{^0}
+  a:=mem_be(at,0,2)
+  ?a==8075{^1}
+  ?a==16986{?mem_be(at,2,1)==104{^2}}
+  ?mem_be(at,0,4)==682962941{^3}
+  ?mem_be(at,0,4)==4248271448{^4}
+  ^0
+}
+f/job(kind:I,at:I,n:I,fd:I)>I/io{
+  j:=ffi_mem(64)
+  r:=mem_ints(j,0,kind,at,n,fd)
+  ^j
+}
+.f/bytes(kind:I,at:I,n:I)>L[I]/io{
+  fd:=ci("memfd_create",["pack",0])
+  j:=job(kind,at,n,fd)
+  k:=mem_unpack(j)
+  size:=g(j,32)
+  r:=ffi_free(j)
+  r=c("lseek",[fd,0,0])
+  b:=ffi_mem(size+64)
+  got:=0
+  @got<size{
+    r=c("read",[fd,b+got,size-got])
+    ?r<=0{k=1 got=size}:{got=got+r}
+  }
+  r=sys.close(fd)
+  ?k!=0{
+    r=ffi_free(b)
+    ^[0,0]
+  }
+  r=c("memset",[b+size,0,64])
+  ^[b,size]
+}
+
+/// ---- names -------------------------------------------------------------------------------------------------
+
+/// what a name is here: without its first parts, "" when it is not wanted
+f/wanted(name0:S,only:L[S],strip:I)>S{
+  name:=name0
+  @str_slice(name,0,2)=="./"{name=str_slice(name,2,str_len(name))}
+  @str_len(name)>0{
+    ?str_slice(name,str_len(name)-1,str_len(name))!="/"{^cut(name,only,strip)}
+    name=str_slice(name,0,str_len(name)-1)
+  }
+  ^""
+}
+f/cut(name:S,only:L[S],strip:I)>S{
+  ok:=len(only)==0
+  i:=0
+  @i<len(only){
+    o:=get(only,i)
+    ?name==o{ok=true}
+    ?str_find(name,str_concat(o,"/"))==0{ok=true}
+    i=i+1
+  }
+  ?ok==false{^""}
+  ?strip==0{^name}
+  xs:=str_split(name,"/")
+  ?len(xs)<=strip{^""}
+  ^str_join(list_slice(xs,strip,len(xs)),"/")
+}
+/// state: 0 pipe  8 buffer  16 from  24 to  32 process  40 the last folder that was looked at (text)
+/// makes the folder of a name; what is wrong with it, or ""
+f/place(h:I,dir:S,name:S)>S/io,fs{
+  ?str_slice(name,0,1)=="/"{^str_concat("a name from the root: ",name)}
+  ?str_contains(str_join(["/",name,"/"],""),"/../")==true{^str_concat("a name that leaves the folder: ",name)}
+  xs:=str_split(name,"/")
+  n:=len(xs)-1
+  up:=str_join(list_slice(xs,0,n),"/")
+  ?up==ffi_str(g(h,40)){^""}
+  p:=dir
+  i:=0
+  @i<n{
+    p=sys.join(p,get(xs,i))
+    k:=get(sys.look(p,false),0)
+    ?k==0{?sys.mkdir(p)!=0{^sys.why(p)}}:{
+      /// a link to somewhere inside, as lib to usr/lib, is as good as a folder
+      ?k==3{?inside(dir,p)==false{^str_concat("a name that goes through a link to the outside: ",name)}}:{?k!=2{^str_concat("not a folder: ",p)}}
+    }
+    i=i+1
+  }
+  r:=ffi_free(g(h,40))
+  r=ffi_put(h,40,8,c("strdup",[up]))
+  ^""
+}
+f/inside(dir:S,p:S)>B/io{
+  a:=sys.full(dir)
+  b:=sys.full(p)
+  ?sys.is_dir(p)==false{^false}
+  ^str_find(str_concat(b,"/"),str_concat(a,"/"))==0
+}
+/// a new file for this name, in the place of what is there
+f/fresh(p:S,mode:I)>I/io{
+  r:=ci("unlink",[p])
+  fd:=ci("open",[p,131777,mode-mode/512*512])
+  ^fd
+}
+
+/// ---- tar ---------------------------------------------------------------------------------------------------------
+
+/// at least n bytes in the buffer (n up to 256 KB); how many there are
+f/need(h:I,n:I)>I/io{
+  from:=g(h,16)
+  to:=g(h,24)
+  ?to-from>=n{^to-from}
+  b:=g(h,8)
+  r:=c("memmove",[b,b+from,to-from])
+  to=to-from
+  r=ffi_put(h,16,8,0)
+  @to<n{
+    r=c("read",[g(h,0),b+to,524288-to])
+    ?r<=0{n=0}:{to=to+r}
+  }
+  r=ffi_put(h,24,8,to)
+  ^to
+}
+f/skip(h:I,n0:I)>B/io{
+  n:=n0
+  @n>0{
+    k:=need(h,1)
+    ?k<=0{^false}
+    ?k>n{k=n}
+    r:=ffi_put(h,16,8,g(h,16)+k)
+    n=n-k
+  }
+  ^true
+}
+/// the next n bytes to a file
+f/pour(h:I,fd:I,n0:I)>B/io{
+  n:=n0
+  @n>0{
+    k:=need(h,1)
+    ?k<=0{^false}
+    ?k>n{k=n}
+    r:=sys.write(fd,g(h,8)+g(h,16),k)
+    r=ffi_put(h,16,8,g(h,16)+k)
+    n=n-k
+  }
+  ^true
+}
+/// text of at most n bytes, that ends at a zero before
+f/text(at:I,n:I)>S/io{
+  b:=c("strndup",[at,n])
+  s:=ffi_str(b)
+  r:=ffi_free(b)
+  ^s
+}
+f/octal(at:I,n:I)>I/io{
+  /// big ones are written as bytes
+  ?mem_be(at,0,1)>127{^mem_be(at,n-8,8)}
+  b:=c("strndup",[at,n])
+  v:=c("strtoull",[b,0,8])
+  r:=ffi_free(b)
+  ^v
+}
+/// the next n bytes as text, for the names that do not fit
+f/said(h:I,n:I)>S/io{
+  ?n>262144{^""}
+  ?need(h,n)<n{^""}
+  s:=text(g(h,8)+g(h,16),n)
+  r:=skip(h,(n+511)/512*512)
+  ^s
+}
+/// "27 path=a/b\n12 size=5\n": one of them
+f/pax(t:S,k:S)>S{
+  s:=t
+  @s!=""{
+    a:=str_find(s," ")
+    ?a<1{^""}
+    n:=0
+    i:=0
+    @i<a{
+      n=n*10+str_code(s,i)/8-48
+      i=i+1
+    }
+    ?n<a+2{^""}
+    one:=str_slice(s,a+1,n-1)
+    ?str_find(one,str_concat(k,"="))==0{^str_slice(one,str_len(k)+1,str_len(one))}
+    s=str_slice(s,n,str_len(s))
+  }
+  ^""
+}
+f/tar(h:I,dir:S,only:L[S],strip:I)>S/io,fs{
+  name:=""
+  link:=""
+  size:=0-1
+  bad:=""
+  @true==true{
+    ?need(h,512)<512{
+      ?g(h,24)==0{^""}
+      ^"it ends too soon"
+    }
+    at:=g(h,8)+g(h,16)
+    ?mem_be(at,0,1)==0{^""}
+    n:=octal(at+124,12)
+    ?size>=0{n=size}
+    k:=mem_be(at,156,1)
+    mode:=octal(at+100,8)
+    ?name==""{
+      name=text(at,100)
+      ?mem_be(at,257,4)==1970500705{?mem_be(at,345,1)!=0{?mem_be(at,262,1)!=32{name=str_join([text(at+345,155),name],"/")}}}
+    }
+    ?link==""{link=text(at+157,100)}
+    ?n<0{^"a size that is not right"}
+    ?mem_be(at,257,4)!=1970500705{?octal(at+148,8)!=total(at){^"this is not a tar"}}
+    r:=ffi_put(h,16,8,g(h,16)+512)
+    keep:=false
+    /// L K: the name or the link of the next one; x: many things about it; g: about all
+    ?k==76{
+      name=said(h,n)
+      keep=true
+    }
+    ?k==75{
+      link=said(h,n)
+      name=""
+      keep=true
+    }
+    ?k==120{
+      t:=said(h,n)
+      name=pax(t,"path")
+      link=pax(t,"linkpath")
+      s:=pax(t,"size")
+      ?s!=""{size=json_parse(s)}
+      keep=true
+    }
+    ?k==103{
+      ok:=skip(h,(n+511)/512*512)
+      name=""
+      link=""
+      keep=true
+    }
+    ?keep==false{
+      to:=wanted(name,only,strip)
+      file:=k==48
+      ?k==0{file=true}
+      ?k==55{file=true}
+      done:=false
+      ?to!=""{
+        p:=sys.join(dir,to)
+        bad=place(h,dir,to)
+        ?bad!=""{^bad}
+        ?file==true{
+          fd:=fresh(p,mode)
+          ?fd<0{^sys.why(p)}
+          done=true
+          ?pour(h,fd,n)==false{^"it ends too soon"}
+          r=sys.close(fd)
+          ?skip(h,(n+511)/512*512-n)==false{^"it ends too soon"}
+        }
+        ?k==53{?sys.is_dir(p)==false{?sys.mkdir(p)!=0{^sys.why(p)}}}
+        ?k==50{
+          r=ci("unlink",[p])
+          ?ci("symlink",[link,p])!=0{^sys.why(p)}
+        }
+        ?k==49{
+          from:=wanted(link,[],strip)
+          ?from==""{^str_concat("a link to nothing: ",name)}
+          bad=place(h,dir,from)
+          ?bad!=""{^bad}
+          r=ci("unlink",[p])
+          ?ci("link",[sys.join(dir,from),p])!=0{^sys.why(p)}
+        }
+      }
+      ?done==false{?k!=53{?skip(h,(n+511)/512*512)==false{^"it ends too soon"}}}
+      name=""
+      link=""
+      size=0-1
+    }
+  }
+  ^""
+}
+/// the sum of a header, with blanks where the sum itself is
+f/total(at:I)>I/io{
+  n:=256
+  i:=0
+  @i<512{
+    ?i<148{n=n+mem_be(at,i,1)}
+    ?i>155{n=n+mem_be(at,i,1)}
+    i=i+1
+  }
+  ^n
+}
+/// a tar in memory, packed or not: another process opens it, and we read what it writes
+.f/from_memory(at:I,n:I,dir:S,only:L[S],strip:I)>S/io,fs{
+  two:=ffi_mem(8)
+  ?ci("pipe",[two])!=0{^sys.why("pipe")}
+  a:=ffi_get(two,0,4)
+  b:=ffi_get(two,4,4)
+  r:=ffi_free(two)
+  r=ci("fcntl",[b,1031,1048576])
+  pid:=ci("fork",[])
+  ?pid==0{
+    r=sys.close(a)
+    k:=kind(at,n)
+    ?k==0{r=sys.write(b,at,n)}:{r=mem_unpack(job(k,at,n,b))}
+    ?k==0{r=0}
+    r=c("_exit",[r])
+  }
+  r=sys.close(b)
+  ?pid<0{^sys.why("fork")}
+  h:=ffi_mem(64)
+  r=mem_ints(h,0,a,ffi_mem(524288+64),0,0)
+  r=ffi_put(h,40,8,c("strdup",["/"]))
+  s:=tar(h,dir,only,strip)
+  /// all of it has to be read, or the sum at its end is not checked
+  ?s==""{
+    @need(h,1)>0{r=ffi_put(h,16,8,g(h,24))}
+  }
+  r=sys.close(a)
+  st:=ffi_mem(8)
+  r=ci("waitpid",[pid,st,0])
+  v:=ffi_get(st,0,4)
+  ?s==""{?v!=0{
+    s="it is damaged, or it is not whole"
+    ?v==512{s="it is packed in a way that is not known here"}
+  }}
+  r=ffi_free(g(h,8))
+  r=ffi_free(g(h,40))
+  r=ffi_free(h)
+  r=ffi_free(st)
+  ^s
+}
+
+/// ---- zip ---------------------------------------------------------------------------------------------------------------
+
+/// numbers with the lowest byte first
+f/two(p:I)>I/io{^mem_be(p,0,1)+mem_be(p,1,1)*256}
+f/four(p:I)>I/io{^two(p)+two(p+2)*65536}
+f/eight(p:I)>I/io{^four(p)+four(p+4)*4294967296}
+/// a number of a zip that did not fit in its 4 bytes is among what is added to the entry: in this order, only those that did not
+/// fit. e where that starts, n its size, which one from 0
+f/big(e:I,n:I,which:I)>I/io{
+  p:=e
+  @p+4<=e+n{
+    size:=two(p+2)
+    ?two(p)==1{
+      ?which*8+8<=size{?p+4+size<=e+n{^eight(p+4+which*8)}}
+      ^0-1
+    }
+    p=p+4+size
+  }
+  ^0-1
+}
+/// what is in a zip: [name, where its bytes are, how many, how many when open, way, CRC-32, permissions]
+.f/list(at:I,n:I)>L[L]/io{
+  p:=at+n-22
+  low:=p-65536
+  ?low<at{low=at}
+  @p>=low{
+    ?four(p)==101010256{low=p+1}:{p=p-1}
+  }
+  ?p<at{^[]}
+  ?four(p)!=101010256{^[]}
+  k:=two(p+10)
+  q:=at+four(p+16)
+  /// too many or too far: another end before this one says it
+  ?p-20>=at{?four(p-20)==117853008{
+    e:=eight(p-12)
+    ?e<0{^[]}
+    ?e+56>n{^[]}
+    ?four(at+e)!=101075792{^[]}
+    k=eight(at+e+32)
+    q=at+eight(at+e+48)
+  }}
+  out:=[]
+  @k>0{
+    ?q<at{^[]}
+    ?q+46>at+n{^[]}
+    ?four(q)!=33639248{^[]}
+    name:=text(q+46,two(q+28))
+    ?q+46+two(q+28)+two(q+30)>at+n{^[]}
+    more:=q+46+two(q+28)
+    size:=four(q+20)
+    whole:=four(q+24)
+    from:=four(q+42)
+    which:=0
+    ?whole==4294967295{
+      whole=big(more,two(q+30),which)
+      which=which+1
+    }
+    ?size==4294967295{
+      size=big(more,two(q+30),which)
+      which=which+1
+    }
+    ?from==4294967295{from=big(more,two(q+30),which)}
+    ?size<0{^[]}
+    ?from<0{^[]}
+    ?size>n{^[]}
+    ?from>n{^[]}
+    e:=at+from
+    ?e+30>at+n{^[]}
+    ?four(e)!=67324752{^[]}
+    e=e+30+two(e+26)+two(e+28)
+    ?e+size>at+n{^[]}
+    out=push(out,[name,str_int(e),str_int(size),str_int(whole),str_int(two(q+10)),str_int(four(q+16)),str_int(two(q+40))])
+    q=q+46+two(q+28)+two(q+30)+two(q+32)
+    k=k-1
+  }
+  ^out
+}
+f/num(m:L[S],i:I)>I{^json_parse(get(m,i))}
+f/zip(at:I,n:I,dir:S,only:L[S],strip:I)>S/io,fs{
+  xs:=list(at,n)
+  ?len(xs)==0{^"this zip is damaged"}
+  h:=ffi_mem(64)
+  r:=ffi_put(h,40,8,c("strdup",["/"]))
+  i:=0
+  @i<len(xs){
+    m:=get(xs,i)
+    name:=get(m,0)
+    to:=wanted(name,only,strip)
+    ?to!=""{
+      bad:=place(h,dir,to)
+      ?bad!=""{^bad}
+      p:=sys.join(dir,to)
+      mode:=num(m,6)
+      ?str_slice(name,str_len(name)-1,str_len(name))=="/"{?sys.is_dir(p)==false{?sys.mkdir(p)!=0{^sys.why(p)}}}:{
+        ?mode==0{mode=420}
+        ?mode/4096==10{
+          b:=member(at,m)
+          ?get(b,0)==0{^str_concat("damaged: ",name)}
+          r=ci("unlink",[p])
+          ?ci("symlink",[text(get(b,0),get(b,1)),p])!=0{^sys.why(p)}
+          r=ffi_free(get(b,0))
+        }:{
+          fd:=fresh(p,mode)
+          ?fd<0{^sys.why(p)}
+          bad=pull(m,fd)
+          r=sys.close(fd)
+          ?bad!=""{^str_join([bad,name],": ")}
+        }
+      }
+    }
+    i=i+1
+  }
+  r=ffi_free(g(h,40))
+  r=ffi_free(h)
+  ^""
+}
+/// one of `list`, open, to a file
+f/pull(m:L[S],fd:I)>S/io{
+  way:=num(m,4)
+  ?way==0{
+    r:=sys.write(fd,num(m,1),num(m,2))
+    ^""
+  }
+  ?way!=8{^"packed in a way that is not known here"}
+  j:=job(5,num(m,1),num(m,2),fd)
+  k:=mem_unpack(j)
+  ok:=k==0
+  ?g(j,32)!=num(m,3){ok=false}
+  ?g(j,40)!=num(m,5){ok=false}
+  r:=ffi_free(j)
+  ?ok==true{^""}
+  ^"damaged"
+}
+f/member(at:I,m:L[S])>L[I]/io{
+  ?num(m,4)==8{^bytes(5,num(m,1),num(m,2))}
+  b:=ffi_mem(num(m,2)+64)
+  r:=c("memcpy",[b,num(m,1),num(m,2)])
+  ^[b,num(m,2)]
+}
+
+/// ---- all of them ----------------------------------------------------------------------------------------------------------
+
+/// the parts of an ar, as a .deb is: [name, where, bytes]
+f/parts(at:I,n:I)>L[L]/io{
+  out:=[]
+  p:=at+8
+  @p+60<=at+n{
+    name:=str_trim(text(p,16))
+    size:=c("atoll",[text(p+48,10)])
+    ?size<0{^out}
+    ?p+60+size>at+n{^out}
+    out=push(out,[str_replace(name,"/",""),str_int(p+60),str_int(size)])
+    p=p+60+size+size-size/2*2
+  }
+  ^out
+}
+.f/open(path:S,dir:S,only:L[S],strip:I)>S/io,fs{
+  m:=map(path)
+  at:=get(m,0)
+  n:=get(m,1)
+  ?at==0{^sys.why(path)}
+  ?sys.mkdirs(dir)!=0{^sys.why(dir)}
+  s:="this is not a file of those that are known here"
+  ?n>=8{
+    a:=mem_be(at,0,4)
+    ?a==1347093252{s=zip(at,n,dir,only,strip)}:{
+      ?a==557605234{
+        xs:=parts(at,n)
+        s="there is no data.tar in it"
+        i:=0
+        @i<len(xs){
+          ?str_find(get(get(xs,i),0),"data.tar")==0{s=from_memory(num(get(xs,i),1),num(get(xs,i),2),dir,only,strip)}
+          i=i+1
+        }
+      }:{s=from_memory(at,n,dir,only,strip)}
+    }
+  }
+  r:=unmap(m)
+  ?s==""{^""}
+  ^str_join([path,s],": ")
+}

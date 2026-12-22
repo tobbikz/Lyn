@@ -292,7 +292,7 @@ h_str_trim:
 h_str_upper:
 	movl	$'a', %ebx
 	jmp	1f
-h_str_lower:					/* ASCII only; other bytes stay */
+h_str_lower:					/* ASCII and accented Latin letters; other bytes stay */
 	movl	$'A', %ebx
 1:	subq	$8, %rsp
 	movl	$1, %edi
@@ -309,7 +309,18 @@ h_str_lower:					/* ASCII only; other bytes stay */
 	cmpb	$25, %dl
 	ja	4f
 	xorb	$32, (%rcx)
-4:	incq	%rcx
+4:	cmpb	$0xc3, (%rcx)			/* À..Þ and à..þ, but not × and ÷ */
+	jne	5f
+	movzbl	1(%rcx), %edx
+	subl	$0x3f, %edx
+	subl	%ebx, %edx
+	cmpb	$0x1e, %dl
+	ja	5f
+	cmpb	$0x17, %dl
+	je	5f
+	xorb	$32, 1(%rcx)
+	incq	%rcx
+5:	incq	%rcx
 	jmp	2b
 3:	movl	$2, (%r15)
 	movq	$0, 8(%r15)
@@ -318,6 +329,182 @@ h_str_lower:					/* ASCII only; other bytes stay */
 	movl	$0, 32(%r15)
 	addq	$8, %rsp
 	ret
+
+/* list_sort(xs, how) > L: a list of texts in order, equal ones keep their places. how 0 by bytes,
+ * 1 by the number each starts with (0 without one). Merge sort on 16-byte entries: key, item */
+	.globl	h_list_sort
+h_list_sort:
+	pushq	%rbp
+	subq	$144, %rsp			/* 0 list 48 how 96 n 104 a 112 b 120 width 128 lo */
+	movl	$2, %edi
+	call	sp_need
+	xorl	%edi, %edi
+	movq	%rsp, %rdx
+	call	sp_eval
+	movl	$1, %edi
+	leaq	48(%rsp), %rdx
+	call	sp_eval
+	cmpl	$4, (%rsp)
+	jne	.Lls_bad
+	cmpl	$1, 48(%rsp)
+	jne	.Lls_bad
+	movslq	32(%rsp), %rax
+	movq	%rax, 96(%rsp)
+	shlq	$5, %rax
+	leaq	16(%rax), %rdi
+	call	malloc@PLT
+	testq	%rax, %rax
+	je	.Lls_bad
+	movq	%rax, 104(%rsp)
+	movq	96(%rsp), %rcx
+	shlq	$4, %rcx
+	addq	%rcx, %rax
+	movq	%rax, 112(%rsp)
+	xorl	%ebx, %ebx
+1:	cmpq	96(%rsp), %rbx
+	jge	3f
+	leaq	(%rbx,%rbx,4), %rbp
+	shlq	$3, %rbp
+	addq	24(%rsp), %rbp
+	cmpl	$2, (%rbp)
+	jne	.Lls_free
+	movq	%rbx, %r14
+	shlq	$4, %r14
+	addq	104(%rsp), %r14
+	movq	%rbp, 8(%r14)
+	pxor	%xmm0, %xmm0
+	cmpq	$0, 56(%rsp)
+	je	2f
+	movq	16(%rbp), %rdi
+	xorl	%esi, %esi
+	call	strtod@PLT
+	ucomisd	%xmm0, %xmm0			/* "nan" is not a number here */
+	jnp	2f
+	pxor	%xmm0, %xmm0
+2:	movsd	%xmm0, (%r14)
+	incq	%rbx
+	jmp	1b
+3:	movq	$1, 120(%rsp)
+.Lls_pass:
+	movq	120(%rsp), %rax
+	cmpq	96(%rsp), %rax
+	jge	.Lls_done
+	movq	$0, 128(%rsp)
+.Lls_run:					/* merge [lo,mid) and [mid,end) into b */
+	movq	128(%rsp), %rbx			/* i */
+	movq	96(%rsp), %rdx
+	cmpq	%rdx, %rbx
+	jge	.Lls_swap
+	movq	120(%rsp), %rax
+	leaq	(%rbx,%rax), %r14		/* j */
+	cmpq	%rdx, %r14
+	cmovg	%rdx, %r14
+	leaq	(%r14,%rax), %rbp		/* end */
+	cmpq	%rdx, %rbp
+	cmovg	%rdx, %rbp
+	movq	%r14, 136(%rsp)			/* mid */
+.Lls_step:
+	cmpq	136(%rsp), %rbx
+	jge	.Lls_right
+	cmpq	%rbp, %r14
+	jge	.Lls_left
+	movq	%rbx, %rsi
+	movq	%r14, %rdi
+	shlq	$4, %rsi
+	shlq	$4, %rdi
+	addq	104(%rsp), %rsi
+	addq	104(%rsp), %rdi
+	movsd	(%rdi), %xmm0
+	ucomisd	(%rsi), %xmm0
+	ja	.Lls_left
+	jb	.Lls_right
+	movq	8(%rdi), %rdi
+	movq	8(%rsi), %rsi
+	movq	16(%rdi), %rdi
+	movq	16(%rsi), %rsi
+	cmpq	$0, 56(%rsp)
+	jne	.Lls_left			/* the same number: the first one stays first */
+	call	qcmp
+	testl	%eax, %eax
+	js	.Lls_right
+.Lls_left:
+	movq	%rbx, %rsi
+	incq	%rbx
+	jmp	.Lls_put
+.Lls_right:
+	cmpq	%rbp, %r14
+	jge	.Lls_ran
+	movq	%r14, %rsi
+	incq	%r14
+.Lls_put:
+	shlq	$4, %rsi
+	addq	104(%rsp), %rsi
+	movdqu	(%rsi), %xmm0
+	movq	128(%rsp), %rdi
+	incq	128(%rsp)
+	shlq	$4, %rdi
+	addq	112(%rsp), %rdi
+	movups	%xmm0, (%rdi)
+	jmp	.Lls_step
+.Lls_ran:
+	movq	%rbp, 128(%rsp)
+	jmp	.Lls_run
+.Lls_swap:
+	movq	104(%rsp), %rax
+	movq	112(%rsp), %rdx
+	movq	%rdx, 104(%rsp)
+	movq	%rax, 112(%rsp)
+	shlq	$1, 120(%rsp)
+	jmp	.Lls_pass
+.Lls_done:
+	movl	96(%rsp), %edi
+	call	tx_vals
+	movq	%rax, %rbp
+	xorl	%ebx, %ebx
+1:	cmpq	96(%rsp), %rbx
+	jge	2f
+	movq	%rbx, %rsi
+	shlq	$4, %rsi
+	addq	104(%rsp), %rsi
+	movq	8(%rsi), %rsi
+	leaq	(%rbx,%rbx,4), %rdi
+	leaq	(%rbp,%rdi,8), %rdi
+	movdqu	(%rsi), %xmm0
+	movdqu	16(%rsi), %xmm1
+	movq	32(%rsi), %rax
+	movups	%xmm0, (%rdi)
+	movups	%xmm1, 16(%rdi)
+	movq	%rax, 32(%rdi)
+	incq	%rbx
+	jmp	1b
+2:	movq	104(%rsp), %rdi			/* the lower half is what malloc gave */
+	movq	112(%rsp), %rax
+	cmpq	%rax, %rdi
+	cmova	%rax, %rdi
+	call	free@PLT
+	movl	$4, (%r15)
+	movq	$0, 8(%r15)
+	movq	$0, 16(%r15)
+	movq	%rbp, 24(%r15)
+	movq	96(%rsp), %rax
+	movl	%eax, 32(%r15)
+	movl	$0, 36(%r15)
+	addq	$144, %rsp
+	popq	%rbp
+	ret
+.Lls_free:
+	movq	104(%rsp), %rdi
+	call	free@PLT
+.Lls_bad:
+	leaq	tx_lsbad(%rip), %rdi
+	xorl	%eax, %eax
+	call	die
+
+	.section	.rodata
+	.globl	n_list_sort
+n_list_sort: .string "list_sort"
+tx_lsbad: .string "list_sort(xs, how): a list of texts and 0 or 1"
+	.text
 
 	.globl	h_str_split
 h_str_split:
@@ -689,6 +876,18 @@ h_proc_run:
 
 /* checker: rdi=name rsi=fn* → eax type (0 = not ours). Dies when the effect is missing. */
 	.globl	text_check
+/* strcmp for looking names up in tables: nearly always the first letter tells */
+	.globl	qcmp
+	.type	qcmp, @function
+qcmp:
+	movzbl	(%rdi), %eax
+	movzbl	(%rsi), %ecx
+	subl	%ecx, %eax
+	je	1f
+	ret
+1:	jmp	strcmp@PLT
+	.size	qcmp, .-qcmp
+
 	.type	text_check, @function
 text_check:
 	pushq	%rbx
@@ -701,7 +900,7 @@ text_check:
 	je	8f
 	movq	%rbx, %rdi
 	movq	%r12, %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	2f
 	addq	$16, %rbx
@@ -756,6 +955,7 @@ tx_tab:
 	TX	keys, 5, 0
 	TX	json_ok, 3, 0
 	TX	push, 5, 0
+	TX	list_sort, 5, 0
 	TX	px_new, 1, 40
 	TX	px_free, 1, 40
 	TX	px_sync, 1, 40
@@ -773,6 +973,33 @@ tx_tab:
 	TX	mem_count, 1, 40
 	TX	mem_sha, 1, 40
 	TX	mem_xor, 1, 40
+	TX	big_mont, 1, 40
+	TX	big_ninv, 1, 40
+	TX	big_add, 1, 40
+	TX	big_sub, 1, 40
+	TX	big_prog, 1, 40
+	TX	big_swap, 1, 40
+	TX	big_less, 1, 40
+	TX	mem_same, 1, 40
+	TX	mem_match, 1, 40
+	TX	mem_unpack, 1, 40
+	TX	mem_msgpack, 2, 40
+	TX	io_count, 1, 40
+	TX	io_lines, 1, 40
+	TX	io_last, 1, 40
+	TX	io_number, 1, 40
+	TX	io_uniq, 1, 40
+	TX	io_cmp, 1, 40
+	TX	io_grep, 1, 40
+	TX	io_sort, 1, 40
+	TX	io_walk, 1, 40
+	TX	mem_aes, 1, 40
+	TX	mem_ghash, 1, 40
+	TX	mem_rows, 1, 40
+	TX	mem_rev, 1, 40
+	TX	mem_unb64, 1, 40
+	TX	mem_chacha, 1, 40
+	TX	mem_poly, 1, 40
 	TX	mem_stretch, 1, 40
 	TX	mem_nth, 1, 40
 	TX	mem_words, 1, 40

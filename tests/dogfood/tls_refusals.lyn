@@ -1,0 +1,43 @@
+// expect: the server closed the connection
+// expect: a record is not right
+// expect: the server only speaks old TLS (1.1 or before)
+// expect: the hello of the server is not right
+// expect: a message is too long
+m/tls_refusals
+i/net
+i/tls
+i/proc
+/// servers that are not what they should be: a reason each time, and never a connection
+f/main()>U/io,fs{
+  /// silence, plain text, an alert 70, a hello too short, a message of 16 MB
+  xs:=["","485454502f312e3120343030","15030300020246","160303000802000004030300ff","160303000802ffffff00000000"]
+  l:=net.listen(0)
+  me:=ffi_int(ffi_sym(0,"fork"),[])
+  i:=0
+  ?me==0{
+    @i<len(xs){
+      fd:=net.accept(l)
+      h:=net.reader(fd,3000)
+      ok:=net.need(h,200)
+      s:=get(xs,i)
+      j:=0
+      b:=ffi_mem(64)
+      r:=0
+      @j<str_len(s)/2{
+        r=ffi_put(b,j,1,str_hex(s,j*2,2))
+        j=j+1
+      }
+      ?j>0{ok=net.send(fd,b,j)}
+      r=net.close(fd)
+      i=i+1
+    }
+    r:=ffi_call(ffi_sym(0,"_exit"),[0])
+  }
+  @i<len(xs){
+    o:=tls.open(net.dial("127.0.0.1",net.port_of(l),2000),"localhost","verify","","","")
+    print(tls.greeting(get(o,0)))
+    r:=net.close(get(o,0))
+    r=proc.stop(get(o,1))
+    i=i+1
+  }
+}
