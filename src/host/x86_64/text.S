@@ -771,6 +771,9 @@ tx_tab:
 	TX	name_of, 2, 40
 	TX	mem_ints, 1, 40
 	TX	mem_count, 1, 40
+	TX	mem_sha, 1, 40
+	TX	mem_xor, 1, 40
+	TX	mem_stretch, 1, 40
 	TX	mem_nth, 1, 40
 	TX	mem_words, 1, 40
 	TX	mem_lex, 1, 40

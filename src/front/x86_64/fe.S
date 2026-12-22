@@ -1138,6 +1138,26 @@ die:
 	.string	"open %s"
 	.text
 	.p2align 4
+	.type	fopen_text, @function
+fopen_text:				/* fopen, but a folder is a miss: its size is not one */
+	pushq	%rbx
+	call	fopen@PLT
+	movq	%rax, %rbx
+	testq	%rax, %rax
+	je	1f
+	movq	%rax, %rdi
+	call	fgetc@PLT
+	movq	%rbx, %rdi
+	call	ferror@PLT
+	testl	%eax, %eax
+	je	1f
+	movq	%rbx, %rdi
+	call	fclose@PLT
+	xorl	%ebx, %ebx
+1:	movq	%rbx, %rax
+	popq	%rbx
+	ret
+	.size	fopen_text, .-fopen_text
 	.type	read_file, @function
 read_file:
 .LFB89:
@@ -15703,7 +15723,7 @@ eval_call_core:
 	movq	288(%rsp), %rdi
 	leaq	.LC10(%rip), %rsi
 	movq	288(%rsp), %r14
-	call	fopen@PLT
+	call	fopen_text
 	movq	%rax, %r12
 	testq	%rax, %rax
 	je	.L1645
@@ -16248,7 +16268,7 @@ ta_parse_int:
 .L1500:
 	leaq	.LC10(%rip), %rsi
 	movq	%r14, %rdi
-	call	fopen@PLT
+	call	fopen_text
 	movq	%rax, %r12
 	testq	%rax, %rax
 	je	.L1605

@@ -1,0 +1,235 @@
+m/net
+
+/// TCP connections with a time limit, and a reader that hands out lines and exact pieces.
+///   fd := net.dial("db.local",6379,5000)      -1 when it cannot; net.why() says the reason
+///   h := net.reader(fd,20000)                 each wait at most 20 s
+///   s := net.line(h)   ok := net.need(h,n)   p := net.at(h)   r := net.skip(h,n)   net.lost(h)
+///   net.send(fd,ptr,n)   net.say(fd,"text")   net.listen(port)   net.accept(fd)   net.close(fd)
+
+f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
+f/ci(n:S,a:L)>I/io{^ffi_int(ffi_sym(0,n),a)}
+f/g(h:I,o:I)>I/io{^ffi_get(h,o,8)}
+f/p(h:I,o:I,v:I)>I/io{^ffi_put(h,o,8,v)}
+f/errno()>I/io{^ffi_get(c("__errno_location",[]),0,4)}
+/// the reason the last call failed
+.f/why()>S/io{^ffi_str(c("strerror",[errno()]))}
+
+/// ready to read (1) or to write (4) within ms
+.f/ready(fd:I,what:I,ms:I)>B/io{
+  t:=ffi_mem(8)
+  r:=ffi_put(t,0,4,fd)
+  r=ffi_put(t,4,4,what)
+  k:=ci("poll",[t,1,ms])
+  r=ffi_free(t)
+  ^k>0
+}
+f/try(ai:I,ms:I)>I/io{
+  /// 2048 | 524288: does not wait, closed in programs we start
+  fd:=ci("socket",[ffi_get(ai,4,4),526337,ffi_get(ai,12,4)])
+  ?fd<0{^0-1}
+  r:=ci("connect",[fd,g(ai,24),ffi_get(ai,16,4)])
+  bad:=0
+  ?r!=0{
+    bad=errno()
+    ?bad==115{
+      ?ready(fd,4,ms)==true{
+        t:=ffi_mem(8)
+        r=ffi_put(t,0,4,0)
+        r=ffi_put(t,4,4,4)
+        r=ci("getsockopt",[fd,1,4,t,t+4])
+        bad=ffi_get(t,0,4)
+        r=ffi_free(t)
+      }:{bad=110}
+    }
+  }
+  ?bad!=0{
+    r=ci("close",[fd])
+    r=ffi_put(c("__errno_location",[]),0,4,bad)
+    ^0-1
+  }
+  fl:=ci("fcntl",[fd,3,0])
+  r=ci("fcntl",[fd,4,fl-2048])
+  /// small questions leave at once
+  t:=ffi_mem(8)
+  r=ffi_put(t,0,4,1)
+  r=ci("setsockopt",[fd,6,1,t,4])
+  r=ffi_free(t)
+  ^fd
+}
+/// every address the name has, one after another
+.f/dial(host:S,port:I,ms:I)>I/io{
+  hint:=ffi_mem(48)
+  r:=c("memset",[hint,0,48])
+  r=ffi_put(hint,8,4,1)
+  to:=ffi_mem(8)
+  r=p(to,0,0)
+  k:=ci("getaddrinfo",[host,str_int(port),hint,to])
+  r=ffi_free(hint)
+  first:=g(to,0)
+  r=ffi_free(to)
+  ?k!=0{
+    /// 113: no route to that host
+    r=ffi_put(c("__errno_location",[]),0,4,113)
+    ^0-1
+  }
+  a:=first
+  fd:=0-1
+  @a!=0{
+    fd=try(a,ms)
+    a=g(a,40)
+    ?fd>=0{a=0}
+  }
+  bad:=errno()
+  r=c("freeaddrinfo",[first])
+  r=ffi_put(c("__errno_location",[]),0,4,bad)
+  ^fd
+}
+/// a server for this computer only. port 0: any free one, see port_of
+.f/listen(port:I)>I/io{
+  fd:=ci("socket",[2,524289,0])
+  t:=ffi_mem(16)
+  r:=c("memset",[t,0,16])
+  r=ffi_put(t,0,4,1)
+  r=ci("setsockopt",[fd,1,2,t,4])
+  r=ffi_put(t,0,2,2)
+  r=ffi_put(t,2,1,port/256)
+  r=ffi_put(t,3,1,port-port/256*256)
+  r=ffi_put(t,4,1,127)
+  r=ffi_put(t,5,1,0)
+  r=ffi_put(t,7,1,1)
+  k:=ci("bind",[fd,t,16])
+  ?k==0{k=ci("listen",[fd,16])}
+  r=ffi_free(t)
+  ?k==0{^fd}
+  r=ci("close",[fd])
+  ^0-1
+}
+.f/port_of(fd:I)>I/io{
+  t:=ffi_mem(24)
+  r:=ffi_put(t,16,4,16)
+  r=ci("getsockname",[fd,t,t+16])
+  v:=mem_be(t,2,2)
+  r=ffi_free(t)
+  ^v
+}
+.f/accept(fd:I)>I/io{^ci("accept",[fd,0,0])}
+.f/close(fd:I)>I/io{^ci("close",[fd])}
+/// all of it, or false. A pipe works too
+.f/send(fd:I,b:I,n:I)>B/io{
+  at:=0
+  k:=0
+  r:=c("signal",[13,1])
+  @at<n{
+    k=c("write",[fd,b+at,n-at])
+    ?k<=0{^false}
+    at=at+k
+  }
+  ^true
+}
+.f/say(fd:I,s:S)>B/io{
+  b:=c("strdup",[s])
+  ok:=send(fd,b,str_len(s))
+  r:=ffi_free(b)
+  ^ok
+}
+
+/// reader: 0 fd  8 memory  16 from  24 to  32 room  40 ms per wait  48 lost
+.f/reader(fd:I,ms:I)>I/io{
+  h:=ffi_mem(56)
+  r:=mem_ints(h,0,fd,ffi_mem(65537),0,0,65536)
+  r=mem_ints(h,40,ms,0)
+  ^h
+}
+.f/free(h:I)>I/io{
+  r:=ffi_free(g(h,8))
+  ^ffi_free(h)
+}
+/// the other side is gone or too slow
+.f/lost(h:I)>B/io{^g(h,48)==1}
+.f/at(h:I)>I/io{^g(h,8)+g(h,16)}
+.f/have(h:I)>I/io{^g(h,24)-g(h,16)}
+.f/skip(h:I,n:I)>I/io{^p(h,16,g(h,16)+n)}
+/// one more read; room for at least `want` bytes in a row
+f/fill(h:I,want:I)>B/io{
+  ?lost(h)==true{^false}
+  b:=g(h,8)
+  from:=g(h,16)
+  n:=g(h,24)-from
+  r:=0
+  ?from>0{?g(h,32)-from<want{
+    r=c("memmove",[b,b+from,n])
+    r=mem_ints(h,16,0,n)
+    from=0
+  }}
+  ?g(h,32)<want{
+    room:=want+want/2
+    t:=ffi_mem(room+1)
+    r=c("memcpy",[t,b,n])
+    r=ffi_free(b)
+    r=p(h,8,t)
+    r=p(h,32,room)
+    b=t
+  }
+  ?g(h,24)==g(h,32){
+    r=c("memmove",[b,b+from,n])
+    r=mem_ints(h,16,0,n)
+    ?n==g(h,32){^fill(h,n+65536)}
+  }
+  k:=0
+  ?ready(g(h,0),1,g(h,40))==true{k=c("read",[g(h,0),b+g(h,24),g(h,32)-g(h,24)])}
+  ?k<=0{
+    r=p(h,48,1)
+    ^false
+  }
+  r=p(h,24,g(h,24)+k)
+  ^true
+}
+/// are there n bytes at at(h)? waits for them
+.f/need(h:I,n:I)>B/io{
+  @have(h)<n{?fill(h,n)==false{^false}}
+  ^true
+}
+/// n bytes as text, and past them
+.f/text(h:I,n:I)>S/io{
+  ?need(h,n)==false{^""}
+  b:=at(h)
+  t:=ffi_mem(n+1)
+  r:=c("memcpy",[t,b,n])
+  r=ffi_put(t,n,1,0)
+  s:=ffi_str(t)
+  r=ffi_free(t)
+  r=skip(h,n)
+  ^s
+}
+/// up to the end of line, without it. "" also when the other side is gone: ask lost(h)
+.f/line(h:I)>S/io{
+  seen:=0
+  go:=true
+  @go==true{
+    n:=have(h)
+    k:=0
+    ?n>seen{k=c("memchr",[at(h)+seen,10,n-seen])}
+    ?k!=0{
+      s:=text(h,k-at(h))
+      r:=skip(h,1)
+      ?str_len(s)>0{?str_slice(s,str_len(s)-1,str_len(s))=="\r"{^str_slice(s,0,str_len(s)-1)}}
+      ^s
+    }
+    seen=n
+    /// no line is longer than 16 MB
+    ?n>16777216{r:=p(h,48,1)}
+    go=fill(h,n+4096)
+  }
+  ^""
+}
+/// all there is until the other side closes
+.f/rest(h:I)>S/io{
+  @fill(h,have(h)+65536)==true{}
+  ^text0(h,have(h))
+}
+f/text0(h:I,n:I)>S/io{
+  r:=ffi_put(at(h),n,1,0)
+  s:=ffi_str(at(h))
+  r=skip(h,n)
+  ^s
+}

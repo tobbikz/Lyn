@@ -7653,6 +7653,9 @@ sp_tab:
 	.quad	n_name_of, h_name_of
 	.quad	n_mem_ints, h_mem_ints
 	.quad	n_mem_count, h_mem_count
+	.quad	n_mem_sha, h_mem_sha
+	.quad	n_mem_xor, h_mem_xor
+	.quad	n_mem_stretch, h_mem_stretch
 	.quad	n_mem_nth, h_mem_nth
 	.quad	n_mem_words, h_mem_words
 	.quad	n_mem_lex, h_mem_lex
