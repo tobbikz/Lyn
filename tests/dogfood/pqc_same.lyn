@@ -1,0 +1,71 @@
+// expect: ok
+// ML-KEM-1024, ML-DSA-87 and SLH-DSA-SHA2-128s of std/pqc.lyn. The hashes are of what OpenSSL 3.6.5 makes from the same seeds.
+m/pqc_same
+i/pqc
+i/hash
+i/sys
+
+f/seed(first:I,n:I)>I/io{
+  p:=ffi_mem(n+8)
+  i:=0
+  @i<n{
+    r:=ffi_put(p,i,1,first+i)
+    i=i+1
+  }
+  ^p
+}
+f/same(what:S,p:I,n:I,want:S)>I/io{
+  h:=str_slice(hash.hex(hash.of(256,p,n),32),0,16)
+  ?h==want{^0}
+  print(str_join([what,h,"and not",want]," "))
+  ^1
+}
+f/no(what:S,b:B)>I/io{
+  ?b==false{^0}
+  print(str_concat(what," passed after a change"))
+  ^1
+}
+f/turn(p:I,at:I)>I/io{^ffi_put(p,at,1,255-mem_be(p,at,1))}
+f/main()>U/io{
+  bad:=0
+  m:=seed(7,40)
+  k:=pqc.kem_keys(seed(0,64))
+  bad=bad+same("kem public",get(k,0),1568,"c7b8fa0aa471d5ae")
+  c:=pqc.kem_lock(get(k,0),seed(100,32))
+  s:=pqc.kem_open(get(k,1),get(c,0))
+  bad=bad+same("kem text",get(c,0),1568,"1fe22ad629280fa1")
+  bad=bad+same("kem secret",s,32,"425369e77aec9c2d")
+  ?mem_same(s,get(c,1),32)!=1{bad=bad+1 print("two secrets")}
+  r:=turn(get(c,0),1567)
+  bad=bad+same("kem changed",pqc.kem_open(get(k,1),get(c,0)),32,"bf27dd8120714776")
+
+  d:=pqc.dsa_keys(seed(1,32))
+  bad=bad+same("dsa public",get(d,0),2592,"5a4abf269018c438")
+  g:=pqc.dsa_sign(get(d,1),m,40,ffi_mem(32))
+  bad=bad+same("dsa signature",g,4627,"94ce5123bc63d0c2")
+  ?pqc.dsa_ok(get(d,0),m,40,g)==false{bad=bad+1 print("dsa: no")}
+  xs:=[0,70,4544,4620]
+  i:=0
+  @i<4{
+    r=turn(g,get(xs,i))
+    bad=bad+no("dsa",pqc.dsa_ok(get(d,0),m,40,g))
+    r=turn(g,get(xs,i))
+    i=i+1
+  }
+  bad=bad+no("dsa message",pqc.dsa_ok(get(d,0),m,39,g))
+
+  h:=pqc.slh_keys(seed(2,48))
+  bad=bad+same("slh public",get(h,0),32,"9c4da0da555f5337")
+  g=pqc.slh_sign(get(h,1),m,40,get(h,0))
+  bad=bad+same("slh signature",g,7856,"29e7891362d782b2")
+  ?pqc.slh_ok(get(h,0),m,40,g)==false{bad=bad+1 print("slh: no")}
+  xs=[0,16,40,2928,7000,7855]
+  i=0
+  @i<6{
+    r=turn(g,get(xs,i))
+    bad=bad+no("slh",pqc.slh_ok(get(h,0),m,40,g))
+    r=turn(g,get(xs,i))
+    i=i+1
+  }
+  ?bad==0{print("ok")}
+}

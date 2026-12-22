@@ -21,8 +21,8 @@ expand_b64() {
   done < "$1"
 }
 
-SRC=(front/x86_64/fe front/x86_64/fe_surface front/x86_64/prune)
-for m in agent crypt debug ffi gc grep json kits native png prof qa raster quantum scan sort spine text tui unpack vm2; do SRC+=("host/x86_64/$m"); done
+SRC=(front/x86_64/fe front/x86_64/fe_surface front/x86_64/prune front/x86_64/image)
+for m in agent crypt debug ffi gc grep json kits native png pq prof qa raster quantum scan sort spine text tui unpack vm2; do SRC+=("host/x86_64/$m"); done
 for k in cmp i64_add i64_mul i64_sub ovf; do SRC+=("kernel/x86_64/$k"); done
 objs=()
 for s in "${SRC[@]}"; do
@@ -31,5 +31,5 @@ for s in "${SRC[@]}"; do
   "$CC" -c -o "$o.o" "$o.S"
   objs+=("$o.o")
 done
-"$CC" -no-pie -rdynamic -o "$OUT" "${objs[@]}" -lm -ldl -lpthread
-echo "built $OUT ($("$OUT" --version))"
+"$CC" -no-pie -rdynamic -o "$OUT" "${objs[@]}" -ldl -lpthread
+rm -rf "$OUT.images"; "$OUT" --images; echo "built $OUT ($("$OUT" --version))"

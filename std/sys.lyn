@@ -180,27 +180,8 @@ f/spread(s:S)>S{
   ^ci("open",[path,how,438])
 }
 .f/close(fd:I)>I/io{^ci("close",[fd])}
-.f/copy(from:I,to:I)>I/io{
-  /// between files the system does it without passing them through here
-  done:=0
-  k:=1
-  @k>0{
-    k=c("copy_file_range",[from,0,to,0,1073741824,0])
-    ?k>0{done=done+k}
-  }
-  ?k==0{?done>0{^done}}
-  b:=ffi_mem(262144)
-  k=1
-  r:=0
-  all:=done
-  @k>0{
-    k=c("read",[from,b,262144])
-    ?k>0{r=write(to,b,k) all=all+k}
-  }
-  r=ffi_free(b)
-  ?k<0{^0-1}
-  ^all
-}
+/// all that is left of one to the other: how many bytes, -1 when it cannot be read
+.f/copy(from:I,to:I)>I/io{^io_copy(from,to)}
 /// everything in a file or stream: [memory, bytes], with a zero after it. Ends on errors
 .f/all(path:S)>L[I]/io{
   fd:=open(path)

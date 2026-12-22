@@ -5,14 +5,14 @@ i/big
 i/x509
 
 /// TLS, the client side: 1.3 (RFC 8446), and 1.2 (RFC 5246) for servers that have nothing newer.
-/// ChaCha20-Poly1305 or AES-128-GCM, always with a key made for this connection on X25519 or P-256.
+/// ChaCha20-Poly1305 or AES-GCM of 128 or 256 bits, always with a key made for this connection on X25519 or P-256.
 ///   o := tls.open(fd,host,mode,ca,cert,key)     [fd, process]: talk to that fd as if it were the server
 ///   s := tls.greeting(get(o,0))                 "ok", or why not
 /// mode "verify-ca" is "verify" without looking at who the certificate is for.
 /// mode "require" only encrypts: anybody can be at the other end. "verify" also checks the certificate
 /// and that it is for `host`. ca is a file with more authorities to trust; cert and key are ours, for
 /// servers that ask. A process of its own does it, so that the keys are never in the caller.
-/// Not here: TLS 1.1 and older, RSA key exchange, CBC, AES-256, resuming a session, revocation.
+/// Not here: TLS 1.1 and older, RSA key exchange, CBC, resuming a session, revocation.
 /// It has had no outside review yet.
 
 f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
@@ -34,8 +34,8 @@ f/be(b:I,at:I,k:I,v0:I)>I/io{
 
 /// ---- HKDF -------------------------------------------------------------------------------------
 
-/// one block of expand is enough: nothing here is longer than 32 bytes
-f/label(secret:I,name:S,ctx:I,cl:I,n:I)>I/io{
+/// one block of expand is enough: nothing here is longer than the digest, of z bytes
+f/label(z:I,secret:I,name:S,ctx:I,cl:I,n:I)>I/io{
   t:=str_concat("tls13 ",name)
   b:=ffi_mem(str_len(t)+cl+16)
   at:=be(b,0,2,n)
@@ -44,29 +44,41 @@ f/label(secret:I,name:S,ctx:I,cl:I,n:I)>I/io{
   at=be(b,at+str_len(t),1,cl)
   ?cl>0{r=c("memcpy",[b+at,ctx,cl])}
   at=be(b,at+cl,1,1)
-  d:=hash.mac(256,secret,32,b,at)
+  d:=hash.mac(z*8,secret,z,b,at)
   r=ffi_free(b)
   ^d
 }
 
-/// ---- one direction: 0 key  8 iv  16 count  24 secret  32 cipher (32 ChaCha20, 16 AES-128)  40 1 in TLS 1.2 ---------
+/// ---- one direction: 0 key  8 iv  16 count  24 secret  32 cipher  40 1 in TLS 1.2 -------------------------
+/// cipher: 32 ChaCha20, 16 AES-128, 48 AES-256, that goes with SHA-384 and not SHA-256
+f/key_size(cipher:I)>I{
+  ?cipher==48{^32}
+  ^cipher
+}
+f/digest_size(cipher:I)>I{
+  ?cipher==48{^48}
+  ^32
+}
 
 f/keys(secret:I,cipher:I)>I/io{
   w:=ffi_mem(48)
-  r:=mem_ints(w,0,label(secret,"key",0,0,cipher),label(secret,"iv",0,0,12),0,secret)
+  z:=digest_size(cipher)
+  r:=mem_ints(w,0,label(z,secret,"key",0,0,key_size(cipher)),label(z,secret,"iv",0,0,12),0,secret)
   r=mem_ints(w,32,cipher,0)
   ^w
 }
 f/rekey(w:I)>I/io{
-  s:=label(g(w,24),"traffic upd",0,0,32)
-  r:=big.burn(g(w,0),g(w,32))
-  r=big.burn(g(w,24),32)
-  r=mem_ints(w,0,label(s,"key",0,0,g(w,32)),label(s,"iv",0,0,12),0,s)
+  z:=digest_size(g(w,32))
+  k:=key_size(g(w,32))
+  s:=label(z,g(w,24),"traffic upd",0,0,z)
+  r:=big.burn(g(w,0),k)
+  r=big.burn(g(w,24),z)
+  r=mem_ints(w,0,label(z,s,"key",0,0,k),label(z,s,"iv",0,0,12),0,s)
   ^r
 }
 /// AES-GCM in 1.2 has 4 secret bytes of its iv and sends the other 8 before each record
 f/sent(w:I)>I/io{
-  ?g(w,40)==1{?g(w,32)==16{^8}}
+  ?g(w,40)==1{?g(w,32)!=32{^8}}
   ^0
 }
 f/nonce(w:I)>I/io{
@@ -80,7 +92,7 @@ f/nonce(w:I)>I/io{
 f/cipher(w:I,no:I,d:I,n:I)>I/io{
   ?g(w,32)==32{^mem_chacha(g(w,0),1,no,d,n)}
   r:=be(no,12,4,2)
-  ^mem_aes(g(w,0),16,no,d,n)
+  ^mem_aes(g(w,0),key_size(g(w,32)),no,d,n)
 }
 /// the mark of a record: what goes before it (a, m bytes) and its n encrypted bytes at d
 f/tag(w:I,no:I,a:I,m:I,d:I,n:I)>I/io{
@@ -100,12 +112,12 @@ f/tag(w:I,no:I,a:I,m:I,d:I,n:I)>I/io{
   }:{
     h:=big.zero(16)
     e:=big.zero(16)
-    r=mem_aes(g(w,0),16,e,h,16)
+    r=mem_aes(g(w,0),key_size(g(w,32)),e,h,16)
     r=be(b,y+z,8,m*8)
     r=be(b,y+z+8,8,n*8)
     r=mem_ghash(o,h,b,y+z+16)
     r=be(no,12,4,1)
-    r=mem_aes(g(w,0),16,no,o,16)
+    r=mem_aes(g(w,0),key_size(g(w,32)),no,o,16)
     r=big.burn(h,16)
     r=ffi_free(e)
   }
@@ -231,7 +243,7 @@ f/take(h:I,w:I)>L[I]/io{
 /// ---- messages of the handshake ------------------------------------------------------------------------------
 
 /// 0 fd  8 reader  16 what was said, both sides  24 its length  32 room  40 read keys  48 write keys
-/// 56 messages that came  64 from  72 to  80 room  88 text of what went wrong (0 none)
+/// 56 messages that came  64 from  72 to  80 room  88 text of what went wrong (0 none)  96 bytes of a digest
 f/wrong(s:I,t:S)>L[I]/io{
   ?g(s,88)==0{r:=p(s,88,c("strdup",[t]))}
   ^[0-1,0,0]
@@ -248,7 +260,7 @@ f/remember(s:I,b:I,n:I)>I/io{
   r:=c("memcpy",[g(s,16)+g(s,24),b,n])
   ^p(s,24,g(s,24)+n)
 }
-f/so_far(s:I)>I/io{^hash.of(256,g(s,16),g(s,24))}
+f/so_far(s:I)>I/io{^hash.of(g(s,96)*8,g(s,16),g(s,24))}
 f/alert(d:I)>S/io{
   k:=mem_be(d,1,1)
   ?k==40{^"the server found nothing in common with us"}
@@ -330,9 +342,9 @@ f/hello(s:I,host:S,random:I,public:I,second:I,again:L[I])>I/io{
   r=c("memmove",[b+at+33,b+at+32,32])
   r=be(b,at+32,1,32)
   at=at+65
-  /// 1.3: ChaCha20, AES-128. 1.2: the same two, for ECDSA and RSA certificates
+  /// 1.3: ChaCha20, AES-128, AES-256. 1.2: the same, for ECDSA and RSA certificates
   xs:=[4867]
-  ?can_aes()==true{xs=[4867,4865,52393,52392,49195,49199]}:{xs=[4867,52393,52392]}
+  ?can_aes()==true{xs=[4867,4865,4866,52393,52392,49195,49199,49196,49200]}:{xs=[4867,52393,52392]}
   at=be(b,at,2,len(xs)*2)
   i:=0
   @i<len(xs){
@@ -438,7 +450,17 @@ f/extension(b:I,n:I,kind:I)>L[I]/io{
   }
   ^out
 }
-/// the hello of the server: [version (13, 12), cipher (32, 16), its half of the key (its length first, 2 bytes), its random
+/// the cipher that a hello of 1.3 asks for, 0 when it is none of ours
+f/suite_of(b:I,n:I)>I/io{
+  at:=35+mem_be(b,34,1)
+  ?at+3>n{^0}
+  k:=mem_be(b,at,2)
+  ?k==4867{^32}
+  ?k==4865{^16}
+  ?k==4866{^48}
+  ^0
+}
+/// the hello of the server: [version (13, 12), cipher (32, 16, 48), its half of the key (its length first, 2 bytes), its random
 /// numbers, 1 when the secret is tied to all (1.2)]; [0...] when it went wrong
 f/server_hello(s:I,random:I)>L[I]/io{
   no:=[0,0,0,0,0]
@@ -464,7 +486,12 @@ f/server_hello(s:I,random:I)>L[I]/io{
       ?get(ck,1)>2{ck=[get(ck,0)+2,get(ck,1)-2]}:{ck=[0,0]}
     }}
     ?clean(s)==false{fine=false}
-    ?fine==true{^[1,0,get(ck,0),0,get(ck,1)]}
+    suite0:=suite_of(b,n)
+    ?suite0==0{fine=false}
+    ?fine==true{
+      r:=p(s,96,digest_size(suite0))
+      ^[1,suite0,get(ck,0),0,get(ck,1)]
+    }
     w=wrong(s,"the server wants another curve than X25519, P-256 or P-384")
     ^no
   }
@@ -497,6 +524,8 @@ f/server_hello(s:I,random:I)>L[I]/io{
     ?suite==52392{cipher0=32}
     ?suite==49195{cipher0=16}
     ?suite==49199{cipher0=16}
+    ?suite==49196{cipher0=48}
+    ?suite==49200{cipher0=48}
     ?cipher0==0{
       w=wrong(s,"the hello of the server is not right")
       ^no
@@ -504,13 +533,13 @@ f/server_hello(s:I,random:I)>L[I]/io{
     bound:=0
     m:=extension(get(exts,0),get(exts,1),23)
     ?get(m,0)>0{bound=1}
+    r:=p(s,96,digest_size(cipher0))
     ^[12,cipher0,0,b+2,bound]
   }
   ?get(ver,1)!=2{ok=false}:{?mem_be(get(ver,0),0,2)!=772{ok=false}}
   ?sl!=32{ok=false}:{?mem_same(b+35,random+32,32)==0{ok=false}}
   cipher1:=0
-  ?suite==4867{cipher1=32}
-  ?suite==4865{cipher1=16}
+  ?suite!=0{cipher1=suite_of(b,n)}
   ?cipher1==0{ok=false}
   k:=extension(get(exts,0),get(exts,1),51)
   size:=32
@@ -528,6 +557,7 @@ f/server_hello(s:I,random:I)>L[I]/io{
     w=wrong(s,"the hello of the server is not right")
     ^no
   }
+  r:=p(s,96,digest_size(cipher1))
   ^[13,cipher1,get(k,0)+2,b+2,1]
 }
 /// the certificates of a Certificate message, already read
@@ -563,25 +593,27 @@ f/chain_of(b:I,n:I,old:B)>L[L[I]]/io{
 /// what is signed at the end: 64 blanks, who, a zero, the digest of what was said
 f/to_sign(who:S,s:I)>L[I]/io{
   n:=str_len(who)
-  b:=ffi_mem(64+n+1+32)
+  z:=g(s,96)
+  b:=ffi_mem(64+n+1+z)
   r:=c("memset",[b,32,64])
   r=c("memcpy",[b+64,who,n])
   r=ffi_put(b,64+n,1,0)
   d:=so_far(s)
-  r=c("memcpy",[b+65+n,d,32])
+  r=c("memcpy",[b+65+n,d,z])
   r=ffi_free(d)
-  ^[b,97+n]
+  ^[b,65+n+z]
 }
 f/schemes()>L[I]{^[1027,1256,1283,1384,2052,256,2053,384,2054,512]}
 f/finished(secret:I,s:I)>I/io{
-  k:=label(secret,"finished",0,0,32)
+  z:=g(s,96)
+  k:=label(z,secret,"finished",0,0,z)
   d:=so_far(s)
-  m:=hash.mac(256,k,32,d,32)
-  r:=big.burn(k,32)
+  m:=hash.mac(z*8,k,z,d,z)
+  r:=big.burn(k,z)
   r=ffi_free(d)
   ^m
 }
-f/derived(from:I,name:S,d:I)>I/io{^label(from,name,d,32,32)}
+f/derived(z:I,from:I,name:S,d:I)>I/io{^label(z,from,name,d,z,z)}
 /// our certificates and the proof that the key is ours. false: it went wrong
 f/show_ours(s:I,ctx:I,cl:I,cert:S,key:S)>B/io,fs{
   cs:=[]
@@ -659,27 +691,27 @@ f/known(chain:L[L[I]],host:S,mode:S,ca:S)>S/io,fs{
 
 /// ---- TLS 1.2 ---------------------------------------------------------------------------------------------------
 
-/// what TLS 1.2 makes keys with: n bytes from a secret, a name and some more
-f/prf(secret:I,sl:I,name:S,seed:I,dl:I,n:I)>I/io{
+/// what TLS 1.2 makes keys with: n bytes, with a digest of z, from a secret, a name and some more
+f/prf(z:I,secret:I,sl:I,name:S,seed:I,dl:I,n:I)>I/io{
   k:=str_len(name)
   m:=ffi_mem(k+dl)
   r:=c("memcpy",[m,name,k])
   r=c("memcpy",[m+k,seed,dl])
-  o:=ffi_mem(n+32)
-  a:=hash.mac(256,secret,sl,m,k+dl)
+  o:=ffi_mem(n+z)
+  a:=hash.mac(z*8,secret,sl,m,k+dl)
   at:=0
   @at<n{
-    b:=ffi_mem(32+k+dl)
-    r=c("memcpy",[b,a,32])
-    r=c("memcpy",[b+32,m,k+dl])
-    d:=hash.mac(256,secret,sl,b,32+k+dl)
-    r=c("memcpy",[o+at,d,32])
-    r=big.burn(d,32)
+    b:=ffi_mem(z+k+dl)
+    r=c("memcpy",[b,a,z])
+    r=c("memcpy",[b+z,m,k+dl])
+    d:=hash.mac(z*8,secret,sl,b,z+k+dl)
+    r=c("memcpy",[o+at,d,z])
+    r=big.burn(d,z)
     r=ffi_free(b)
-    d=hash.mac(256,secret,sl,a,32)
+    d=hash.mac(z*8,secret,sl,a,z)
     r=ffi_free(a)
     a=d
-    at=at+32
+    at=at+z
   }
   r=ffi_free(a)
   r=ffi_free(m)
@@ -688,13 +720,14 @@ f/prf(secret:I,sl:I,name:S,seed:I,dl:I,n:I)>I/io{
 f/keys12(block:I,cipher0:I,mine:B)>I/io{
   /// both keys, then both beginnings of the iv: the client first
   il:=12
-  ?cipher0==16{il=4}
+  ?cipher0!=32{il=4}
+  kl:=key_size(cipher0)
   k:=0
   ?mine==false{k=1}
-  key:=ffi_mem(cipher0)
-  r:=c("memcpy",[key,block+k*cipher0,cipher0])
+  key:=ffi_mem(kl)
+  r:=c("memcpy",[key,block+k*kl,kl])
   iv:=big.zero(12)
-  r=c("memcpy",[iv,block+2*cipher0+k*il,il])
+  r=c("memcpy",[iv,block+2*kl+k*il,il])
   w:=ffi_mem(48)
   r=mem_ints(w,0,key,iv,0,0)
   r=mem_ints(w,32,cipher0,1)
@@ -767,6 +800,7 @@ f/our_proof(s:I,cert:S,key:S,algs:I,al:I)>S/io,fs{
 /// after the hello of a server with 1.2. secret: of our half on P-256; rnd: our random numbers, and our half on X25519 at 64
 f/shake12(s:I,host:S,mode:S,ca:S,cert:S,key:S,rnd:I,secret:I,sh:L[I])>S/io,fs{
   cipher0:=get(sh,1)
+  dz:=digest_size(cipher0)
   both:=ffi_mem(64)
   r:=c("memcpy",[both,rnd,32])
   r=c("memcpy",[both+32,get(sh,3),32])
@@ -862,8 +896,8 @@ f/shake12(s:I,host:S,mode:S,ca:S,cert:S,key:S,rnd:I,secret:I,sh:L[I])>S/io,fs{
   master:=0
   ?get(sh,4)==1{
     d:=so_far(s)
-    master=prf(shared,sl,"extended master secret",d,32,48)
-  }:{master=prf(shared,sl,"master secret",both,64,48)}
+    master=prf(dz,shared,sl,"extended master secret",d,dz,48)
+  }:{master=prf(dz,shared,sl,"master secret",both,64,48)}
   r=big.burn(shared,sl)
   ?asked==true{?cert!=""{
     e:=our_proof(s,cert,key,algs,al)
@@ -873,13 +907,13 @@ f/shake12(s:I,host:S,mode:S,ca:S,cert:S,key:S,rnd:I,secret:I,sh:L[I])>S/io,fs{
   turned:=ffi_mem(64)
   r=c("memcpy",[turned,both+32,32])
   r=c("memcpy",[turned+32,both,32])
-  block:=prf(master,48,"key expansion",turned,64,96)
+  block:=prf(dz,master,48,"key expansion",turned,64,96)
   one:=ffi_mem(1)
   r=ffi_put(one,0,1,1)
   ok=write(g(s,0),0,20,one,1)
   r=p(s,48,keys12(block,cipher0,true))
   d:=so_far(s)
-  f:=prf(master,48,"client finished",d,32,12)
+  f:=prf(dz,master,48,"client finished",d,dz,12)
   ok=put_message(s,20,f,12)
   ?ok==false{
     a=take(g(s,8),0)
@@ -888,7 +922,7 @@ f/shake12(s:I,host:S,mode:S,ca:S,cert:S,key:S,rnd:I,secret:I,sh:L[I])>S/io,fs{
     ^"the server closed the connection"
   }
   d=so_far(s)
-  f=prf(master,48,"server finished",d,32,12)
+  f=prf(dz,master,48,"server finished",d,dz,12)
   /// from its change of cipher on, everything is encrypted
   a=take(g(s,8),0)
   ?get(a,0)==21{?get(a,2)==2{
@@ -926,14 +960,17 @@ f/shake(s:I,host:S,mode:S,ca:S,cert:S,key:S)>S/io,fs{
     /// of our first hello only its digest stays (RFC 8446, 4.4.1)
     third=big.ec_pair(48,0)
     ?get(third,0)==0{^"no random numbers"}
-    d0:=hash.of(256,g(s,16),n1)
+    dl:=g(s,96)
+    d0:=hash.of(dl*8,g(s,16),n1)
     rest:=g(s,24)-n1
-    r=c("memmove",[g(s,16)+36,g(s,16)+n1,rest])
-    r=be(g(s,16),0,4,4261412896)
-    r=c("memcpy",[g(s,16)+4,d0,32])
-    r=p(s,24,36+rest)
+    r=c("memmove",[g(s,16)+4+dl,g(s,16)+n1,rest])
+    r=be(g(s,16),0,4,4261412864+dl)
+    r=c("memcpy",[g(s,16)+4,d0,dl])
+    r=p(s,24,4+dl+rest)
     r=hello(s,host,rnd,pub,get(two,1),[get(third,1),get(sh,2),get(sh,4)])
+    first:=get(sh,1)
     sh=server_hello(s,rnd)
+    ?get(sh,0)==13{?get(sh,1)!=first{^"the server changed its mind about the cipher"}}
     ?get(sh,0)==1{^"the server does not know which curve it wants"}
     ?get(sh,0)==12{^"the server changed its mind about the version"}
   }
@@ -956,25 +993,26 @@ f/shake(s:I,host:S,mode:S,ca:S,cert:S,key:S)>S/io,fs{
   }
   r=big.burn(get(two,0),32)
   r=c("explicit_bzero",[mine,32])
-  z:=big.zero(32)
+  z:=big.zero(48)
+  dz:=g(s,96)
   ?shared==0{^"the key of the server is worth nothing"}
   ?mem_same(shared,z,32)==1{^"the key of the server is worth nothing"}
   /// from here every secret comes from the one before (RFC 8446, 7.1)
-  none:=hash.of(256,z,0)
-  early:=hash.mac(256,z,32,z,32)
-  d1:=derived(early,"derived",none)
-  hs:=hash.mac(256,d1,32,shared,sl)
+  none:=hash.of(dz*8,z,0)
+  early:=hash.mac(dz*8,z,dz,z,dz)
+  d1:=derived(dz,early,"derived",none)
+  hs:=hash.mac(dz*8,d1,dz,shared,sl)
   r=big.burn(shared,sl)
   d:=so_far(s)
-  cs:=derived(hs,"c hs traffic",d)
-  ss:=derived(hs,"s hs traffic",d)
-  d2:=derived(hs,"derived",none)
-  master:=hash.mac(256,d2,32,z,32)
-  r=big.burn(hs,32)
-  cs2:=ffi_mem(32)
-  r=c("memcpy",[cs2,cs,32])
-  ss2:=ffi_mem(32)
-  r=c("memcpy",[ss2,ss,32])
+  cs:=derived(dz,hs,"c hs traffic",d)
+  ss:=derived(dz,hs,"s hs traffic",d)
+  d2:=derived(dz,hs,"derived",none)
+  master:=hash.mac(dz*8,d2,dz,z,dz)
+  r=big.burn(hs,dz)
+  cs2:=ffi_mem(dz)
+  r=c("memcpy",[cs2,cs,dz])
+  ss2:=ffi_mem(dz)
+  r=c("memcpy",[ss2,ss,dz])
   r=p(s,40,keys(ss,kind0))
   r=p(s,48,keys(cs,kind0))
   a:=want(s,8,"the extensions")
@@ -1021,26 +1059,26 @@ f/shake(s:I,host:S,mode:S,ca:S,cert:S,key:S)>S/io,fs{
   fin:=finished(ss2,s)
   a=want(s,20,"the end of the handshake")
   ?get(a,0)<0{^""}
-  ?get(a,2)!=32{^"the end of the handshake is not right"}
-  ?mem_same(fin,get(a,1),32)==0{^"the end of the handshake is not right"}
+  ?get(a,2)!=dz{^"the end of the handshake is not right"}
+  ?mem_same(fin,get(a,1),dz)==0{^"the end of the handshake is not right"}
   ?clean(s)==false{^"something came after the handshake"}
   d=so_far(s)
-  ca1:=derived(master,"c ap traffic",d)
-  sa1:=derived(master,"s ap traffic",d)
+  ca1:=derived(dz,master,"c ap traffic",d)
+  sa1:=derived(dz,master,"s ap traffic",d)
   one:=ffi_mem(1)
   r=ffi_put(one,0,1,1)
   ok:=write(g(s,0),0,20,one,1)
   ?asked==true{?show_ours(s,ctx,cl,cert,key)==false{^last_word(s,sa1,kind0)}}
   fin=finished(cs2,s)
-  b:=ffi_mem(36)
+  b:=ffi_mem(4+dz)
   r=be(b,0,1,20)
-  r=be(b,1,3,32)
-  r=c("memcpy",[b+4,fin,32])
-  ok=write(g(s,0),g(s,48),22,b,36)
+  r=be(b,1,3,dz)
+  r=c("memcpy",[b+4,fin,dz])
+  ok=write(g(s,0),g(s,48),22,b,4+dz)
   ?ok==false{^last_word(s,sa1,kind0)}
-  r=big.burn(cs2,32)
-  r=big.burn(ss2,32)
-  r=big.burn(master,32)
+  r=big.burn(cs2,dz)
+  r=big.burn(ss2,dz)
+  r=big.burn(master,dz)
   r=p(s,40,keys(sa1,kind0))
   r=p(s,48,keys(ca1,kind0))
   r=mem_ints(s,64,0,0)
@@ -1146,7 +1184,7 @@ f/pump(s:I,in:I)>I/io{
     ?ci("getppid",[])!=me{r=c("_exit",[1])}
     r=ci("close",[ours])
     r=c("signal",[13,1])
-    s:=big.zero(96)
+    s:=big.zero(112)
     r=p(s,0,fd)
     r=p(s,8,net.reader(fd,20000))
     r=p(s,16,ffi_mem(16384))

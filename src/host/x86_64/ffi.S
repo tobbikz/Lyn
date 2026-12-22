@@ -47,8 +47,17 @@ h_ffi_sym:
 	call	sp_args
 	movq	%rbx, %rdi
 	movq	%rax, %rsi
+	pushq	%rax
+	pushq	%rax
 	call	dlsym@PLT			/* library 0: search everything loaded */
-	movq	%rax, %rdi
+	popq	%rdi
+	popq	%rcx
+	testq	%rax, %rax
+	jne	1f
+	testq	%rbx, %rbx
+	jne	1f
+	call	math_sym			/* and what we do not load ourselves */
+1:	movq	%rax, %rdi
 	addq	$8, %rsp
 	jmp	sp_int
 

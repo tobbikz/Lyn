@@ -16,6 +16,9 @@ pr_no:	.skip	8				/* something was not as expected */
 pr_set:	.skip	WORDS*8
 pr_fn:	.skip	FNS*32				/* start, end, hash of the name, 1 when it stays */
 pr_path: .skip	1088
+	.globl	cmd_text, pr_ends
+cmd_text: .skip	1024			/* what cmd_path points to */
+pr_ends:
 	.text
 
 /* rdi a name > rax its hash, rdi after it. r8 r9 are lost */

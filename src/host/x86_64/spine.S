@@ -1561,12 +1561,12 @@ h_pqc_keygen:
 h_pqc_enc:
 	leaq	sp_enc(%rip), %rdi
 	call	sp_system
+	testl	%eax, %eax
+	jne	.Lspdie
 	leaq	sp_tnss(%rip), %rdi
 	jmp	sp_str
 h_pqc_dec:
 	leaq	sp_dec(%rip), %rdi
-	call	sp_system
-	leaq	sp_cmpss(%rip), %rdi
 	call	sp_system
 	testl	%eax, %eax
 	jne	.Lkemfail
@@ -1579,6 +1579,8 @@ h_pqc_dec:
 h_pqc_sign:
 	leaq	sp_sign(%rip), %rdi
 	call	sp_system
+	testl	%eax, %eax
+	jne	.Lspdie
 	leaq	sp_tnsig(%rip), %rdi
 	jmp	sp_str
 h_pqc_ver:
@@ -1594,6 +1596,8 @@ h_pqc_ver:
 h_pqc_hyb:
 	leaq	sp_hyb(%rip), %rdi
 	call	sp_system
+	testl	%eax, %eax
+	jne	.Lspdie
 	leaq	sp_tnhyb(%rip), %rdi
 	jmp	sp_str
 h_pqc_rotate:
@@ -1621,7 +1625,7 @@ h_pqc_slh_ver:
 	leaq	sp_slhv(%rip), %rdi
 	call	sp_system
 	testl	%eax, %eax
-	jne	.Lspdie
+	jne	.Lsigbad
 	leaq	sp_tnslh(%rip), %rdi
 	jmp	sp_str
 
@@ -4402,11 +4406,11 @@ sp_v1: .string "1.0.0"
 sp_ifmt: .string "quota=%d recursion_limit=%d world=%d lod=%d skills=%d latency_ms=0 stale=0"
 sp_pfmt: .string "Inf|%lld|p=%lld"
 sp_tnkem: .string "Tn|ml-kem-1024+ml-dsa-87+slh-dsa"
-sp_tnss: .string "Tn|ml-kem-768-ss"
-sp_tnsig: .string "Tn|ml-dsa-65-sig"
-sp_tnok: .string "Tn|ml-dsa-65-ok"
-sp_tnno: .string "Tn|ml-dsa-65-bad"
-sp_tnhyb: .string "Tn|x25519-mlkem768"
+sp_tnss: .string "Tn|ml-kem-1024-ss"
+sp_tnsig: .string "Tn|ml-dsa-87-sig"
+sp_tnok: .string "Tn|ml-dsa-87-ok"
+sp_tnno: .string "Tn|ml-dsa-87-bad"
+sp_tnhyb: .string "Tn|x25519-mlkem1024"
 sp_tnq: .string "Tn|/tmp/lyn_qpu_evidence.json"
 sp_qpath: .string "/tmp/lyn_qpu_evidence.json"
 sp_qfmt: .string "{\"backend\":\"sim\",\"hw\":false,\"tainted\":true,\"circuit\":{\"gates\":[]},\"note\":\"no vendor credentials; door evidence only\"}\n"
@@ -4421,18 +4425,20 @@ sp_tnpre: .string "Tn|"
 sp_vg_pre: .string "V|"
 sp_deg_degraded: .string "degraded"
 sp_deg_normal: .string "normal"
-/* F-LANG-06b: strongest local OpenSSL PQC — ML-KEM-1024 + ML-DSA-87 + SLH-DSA */
-sp_kg: .string "openssl genpkey -algorithm ML-KEM-1024 -out /tmp/lyn_mlkem.pem >/dev/null 2>&1 && openssl pkey -in /tmp/lyn_mlkem.pem -pubout -out /tmp/lyn_mlkem.pub >/dev/null 2>&1 && openssl genpkey -algorithm ML-DSA-87 -out /tmp/lyn_mldsa.pem >/dev/null 2>&1 && openssl pkey -in /tmp/lyn_mldsa.pem -pubout -out /tmp/lyn_mldsa.pub >/dev/null 2>&1 && openssl genpkey -algorithm SLH-DSA-SHA2-128s -out /tmp/lyn_slh.pem >/dev/null 2>&1 && openssl pkey -in /tmp/lyn_slh.pem -pubout -out /tmp/lyn_slh.pub >/dev/null 2>&1"
-sp_enc: .string "openssl pkeyutl -encap -pubin -inkey /tmp/lyn_mlkem.pub -out /tmp/lyn_kem.ct -secret /tmp/lyn_kem.ss1 >/dev/null 2>&1"
-sp_dec: .string "openssl pkeyutl -decap -inkey /tmp/lyn_mlkem.pem -in /tmp/lyn_kem.ct -secret /tmp/lyn_kem.ss2 >/dev/null 2>&1"
-sp_cmpss: .string "cmp -s /tmp/lyn_kem.ss1 /tmp/lyn_kem.ss2"
-sp_sign: .string "printf lyn-pqc > /tmp/lyn_pqc.msg && openssl pkeyutl -sign -inkey /tmp/lyn_mldsa.pem -rawin -in /tmp/lyn_pqc.msg -out /tmp/lyn_pqc.sig >/dev/null 2>&1"
-sp_ver: .string "openssl pkeyutl -verify -pubin -inkey /tmp/lyn_mldsa.pub -rawin -in /tmp/lyn_pqc.msg -sigfile /tmp/lyn_pqc.sig >/dev/null 2>&1"
-sp_hyb: .string "openssl genpkey -algorithm X25519 -out /tmp/lyn_x.pem >/dev/null 2>&1 && openssl genpkey -algorithm ML-KEM-1024 -out /tmp/lyn_hyb_kem.pem >/dev/null 2>&1 && test -s /tmp/lyn_mlkem.pem"
-sp_rot: .string "test -s /tmp/lyn_mlkem.pem && cp /tmp/lyn_mlkem.pem /tmp/lyn_mlkem.prev.pem && cp /tmp/lyn_mldsa.pem /tmp/lyn_mldsa.prev.pem && openssl genpkey -algorithm ML-KEM-1024 -out /tmp/lyn_mlkem.pem >/dev/null 2>&1 && openssl pkey -in /tmp/lyn_mlkem.pem -pubout -out /tmp/lyn_mlkem.pub >/dev/null 2>&1 && openssl genpkey -algorithm ML-DSA-87 -out /tmp/lyn_mldsa.pem >/dev/null 2>&1 && openssl pkey -in /tmp/lyn_mldsa.pem -pubout -out /tmp/lyn_mldsa.pub >/dev/null 2>&1"
-sp_rev: .string "rm -f /tmp/lyn_mlkem.pem /tmp/lyn_mlkem.pub /tmp/lyn_mldsa.pem /tmp/lyn_mldsa.pub /tmp/lyn_slh.pem /tmp/lyn_slh.pub /tmp/lyn_kem.ct /tmp/lyn_kem.ss1 /tmp/lyn_kem.ss2 /tmp/lyn_pqc.sig && test ! -e /tmp/lyn_mlkem.pem"
-sp_slhs: .string "printf lyn-slh > /tmp/lyn_slh.msg && openssl pkeyutl -sign -inkey /tmp/lyn_slh.pem -rawin -in /tmp/lyn_slh.msg -out /tmp/lyn_slh.sig >/dev/null 2>&1"
-sp_slhv: .string "openssl pkeyutl -verify -pubin -inkey /tmp/lyn_slh.pub -rawin -in /tmp/lyn_slh.msg -sigfile /tmp/lyn_slh.sig >/dev/null 2>&1"
+/* F-LANG-06b: ML-KEM-1024, ML-DSA-87 and SLH-DSA of std/pqc.lyn, by tools/pqc_tool.lyn */
+	.macro	PQC what
+	.string	"e=$(readlink /proc/$PPID/exe); \"$e\" --eval \"${LYN_ROOT:-${e%/target/*}}/tools/pqc_tool.lyn\" \what"
+	.endm
+sp_kg: PQC keygen
+sp_enc: PQC enc
+sp_dec: PQC dec
+sp_sign: PQC sign
+sp_ver: PQC ver
+sp_hyb: PQC hyb
+sp_rot: PQC rotate
+sp_rev: PQC revoke
+sp_slhs: PQC slhs
+sp_slhv: PQC slhv
 sp_tnrot: .string "Tn|pqc-rotated-mlkem1024-mldsa87"
 sp_tnrev: .string "Tn|pqc-revoked"
 sp_tnslh: .string "Tn|slh-dsa-sha2-128s-ok"
@@ -7724,6 +7730,9 @@ sp_tab:
 	.quad	n_mem_aes, h_mem_aes
 	.quad	n_mem_ghash, h_mem_ghash
 	.quad	n_mem_rows, h_mem_rows
+	.quad	n_mem_sponge, h_mem_sponge
+	.quad	n_mem_ring, h_mem_ring
+	.quad	n_mem_slh, h_mem_slh
 	.quad	n_mem_unpack, h_mem_unpack
 	.quad	n_mem_msgpack, h_mem_msgpack
 	.quad	n_io_count, h_io_count
@@ -7732,6 +7741,7 @@ sp_tab:
 	.quad	n_io_number, h_io_number
 	.quad	n_io_uniq, h_io_uniq
 	.quad	n_io_cmp, h_io_cmp
+	.quad	n_io_copy, h_io_copy
 	.quad	n_io_grep, h_io_grep
 	.quad	n_io_sort, h_io_sort
 	.quad	n_io_walk, h_io_walk
