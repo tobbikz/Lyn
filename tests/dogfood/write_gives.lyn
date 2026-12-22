@@ -1,0 +1,9 @@
+// expect: []ñ
+// expect: 0
+m/write_gives
+/// write_file gives an empty text, that can be used
+f/main()>U/io,fs{
+  a:=write_file("/tmp/lyn_test_gives","ñ")
+  print(str_join(["[",a,"]",read_file("/tmp/lyn_test_gives")],""))
+  print(str_len(a))
+}

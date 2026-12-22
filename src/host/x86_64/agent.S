@@ -1360,3 +1360,4 @@ n_pv_hash:	.string	"provenance_hash"
 n_pv_extend:	.string	"provenance_extend"
 n_pv_wire:	.string	"provenance_wire"
 n_pv_parse:	.string	"provenance_parse"
+	.section	.note.GNU-stack,"",@progbits

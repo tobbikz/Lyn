@@ -2,7 +2,7 @@ m/rm
 i/sys
 /// rm [-r] [-f] PATH...      delete files, for good; -r folders with all they hold, -f missing is fine
 f/main()>U/io,fs{
-  a:=args()
+  a:=sys.known(args(),"rf","")
   f:=str_lower(sys.flags(a))
   p:=sys.names(a,"")
   ?len(p)==0{?str_contains(f,"f")==false{r:=sys.fail("rm [-r] [-f] PATH...")}}

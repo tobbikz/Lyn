@@ -2,7 +2,7 @@ m/mkdir
 i/sys
 /// mkdir [-p] PATH...        new folders; -p with the missing ones above, existing is fine
 f/main()>U/io{
-  a:=args()
+  a:=sys.known(args(),"p","")
   p:=sys.names(a,"")
   ?len(p)==0{r:=sys.fail("mkdir [-p] PATH...")}
   deep:=str_contains(sys.flags(a),"p")

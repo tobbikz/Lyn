@@ -2,19 +2,12 @@ m/uniq
 i/sys
 /// uniq [-c] [FILE]          equal lines in a row become one; -c says how many
 f/main()>U/io{
-  a:=args()
-  count:=str_contains(sys.flags(a),"c")
-  xs:=sys.lines(sys.names(a,""))
-  i:=0
-  n:=0
-  @i<len(xs){
-    n=n+1
-    last:=true
-    ?i+1<len(xs){last=get(xs,i+1)!=get(xs,i)}
-    ?last==true{
-      ?count==true{r:=sys.line(str_join([sys.left(str_int(n),7),get(xs,i)]," "))}:{r:=sys.line(get(xs,i))}
-      n=0
-    }
-    i=i+1
-  }
+  a:=sys.known(args(),"c","")
+  how:=0
+  ?str_contains(sys.flags(a),"c")==true{how=1}
+  p:=sys.names(a,"")
+  ?len(p)>1{r:=sys.fail("uniq [-c] [FILE]")}
+  from:="-"
+  ?len(p)==1{from=get(p,0)}
+  ?io_uniq(sys.want(from),how)<0{r:=sys.fail(sys.why(from))}
 }

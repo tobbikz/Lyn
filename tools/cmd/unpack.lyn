@@ -1,0 +1,11 @@
+m/unpack
+i/sys
+i/pack
+/// unpack [-C DIR] [-s N] FILE [NAME...]   opens a tar (also .gz .bz2 .zst .xz), a zip or a .deb in DIR; only NAMEs and what is below; -s without the first N parts of the names
+f/main()>U/io,fs{
+  a:=sys.known(args(),""," -C -s ")
+  p:=sys.names(a," -C -s ")
+  ?len(p)==0{r:=sys.fail("unpack [-C DIR] [-s N] FILE [NAME...]")}
+  s:=pack.open(get(p,0),sys.value(a,"-C","."),list_slice(p,1,len(p)),sys.number(sys.value(a,"-s","0")))
+  ?s!=""{r:=sys.fail(s)}
+}

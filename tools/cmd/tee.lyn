@@ -1,19 +1,28 @@
 m/tee
 i/sys
-/// tee [-a] FILE...          the standard input to the screen and to files; -a at their end
+/// tee [-a] FILE...          the standard input to the screen and to files, as it comes; -a at their end
 f/main()>U/io{
-  a:=args()
+  a:=sys.known(args(),"a","")
   p:=sys.names(a,"")
-  t:=sys.all("-")
   mode:=0
   ?str_contains(sys.flags(a),"a")==true{mode=1}
-  r:=sys.write(1,get(t,0),get(t,1))
+  to:=[1]
   i:=0
   @i<len(p){
     fd:=sys.create(get(p,i),mode)
-    ?fd<0{r=sys.fail(sys.why(get(p,i)))}
-    r=sys.write(fd,get(t,0),get(t,1))
-    r=sys.close(fd)
+    ?fd<0{r:=sys.fail(sys.why(get(p,i)))}
+    to=push(to,fd)
     i=i+1
+  }
+  b:=ffi_mem(262144)
+  read:=ffi_sym(0,"read")
+  k:=ffi_call(read,[0,b,262144])
+  @k>0{
+    i=0
+    @i<len(to){
+      r:=sys.write(get(to,i),b,k)
+      i=i+1
+    }
+    k=ffi_call(read,[0,b,262144])
   }
 }

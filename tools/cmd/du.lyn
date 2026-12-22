@@ -1,22 +1,23 @@
 m/du
 i/sys
 /// du [PATH...]              bytes in files and folders, with everything below
-f/size(p:S)>I/io,fs{
-  k:=sys.look(p,false)
-  ?get(k,0)!=2{^get(k,1)}
-  xs:=sys.names_in(p)
-  n:=0
-  i:=0
-  @i<len(xs){n=n+size(sys.join(p,get(xs,i))) i=i+1}
-  ^n
-}
-f/main()>U/io,fs{
-  p:=sys.names(args(),"")
+f/main()>U/io{
+  p:=sys.names(sys.known(args(),"s",""),"")
   ?len(p)==0{p=["."]}
+  j:=ffi_mem(128)
+  bad:=0
   i:=0
   @i<len(p){
-    ?sys.there(get(p,i))==false{r:=sys.fail(sys.why(get(p,i)))}
-    r:=sys.line(str_join([sys.left(str_int(size(get(p,i))),12),get(p,i)]," "))
+    k:=sys.look(get(p,i),false)
+    ?get(k,0)==0{r:=sys.fail(sys.why(get(p,i)))}
+    n:=get(k,1)
+    ?get(k,0)==2{
+      r:=mem_ints(j,0,2,0,0,0-1)
+      n=io_walk(j,get(p,i))
+      ?ffi_get(j,64,8)>0{bad=1}
+    }
+    r:=sys.line(str_join([sys.left(str_int(n),12),get(p,i)]," "))
     i=i+1
   }
+  exit(bad)
 }

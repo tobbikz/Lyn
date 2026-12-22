@@ -1,0 +1,61 @@
+// expect: gz as it was; damaged: refused
+// expect: bz2 as it was; damaged: refused
+// expect: zst as it was; damaged: refused
+// expect: xz as it was; damaged: refused
+// expect: zip as it was; damaged: refused
+// expect: a name that leaves the folder: ../out
+// expect: {"a":[1,-2,"\u0001ñ\"",null,true],"b":"00ff"}
+m/packed
+i/hash
+i/pack
+i/sys
+/// a folder with a file, a link to that folder and a file through it, packed by others in five ways
+f/write(p:S,m:L[I],n:I)>I/io{
+  fd:=sys.create(p,0)
+  r:=sys.write(fd,get(m,0),n)
+  ^sys.close(fd)
+}
+f/right(d:S)>B/io,fs{
+  a:=read_file(sys.join(d,"bin/x"))
+  ?str_len(a)!=3501{^false}
+  ?str_count(a,"faro ")!=700{^false}
+  ^read_file(sys.join(d,"to/y"))=="by the link\n"
+}
+f/main()>U/io,fs{
+  d:=str_concat("/tmp/lyn_pack_test_",str_int(sys.pid()))
+  r:=sys.mkdir(d)
+  xs:=[
+    "gz H4sIAAAAAAAC/+2YSwqDMBRFM3YV2UHU5rMehRalRcWmUHffKAVBWjp6UtpzBueFl0EGd3QzmLrtzF1JkieCc8tMbKf3691zHwrvlM7VDtyusRrTk+o/OVVjrxFCCCGEEEIIfZUygf43mNhLd8wP/f/FOZSH1P/L9DVB/5dlzt9M8vl7a9/nX9ht/vOK/58dqCcdm6O+tN05UwAAAADw8zwANHCoSQAeAAA=",
+    "bz2 QlpoOTFBWSZTWdi04bcABfffgMqQQAD/gAAAgDZzbd5gCCggAJAxk0yBk0MgyNMCMEVFT9GonoymJo0/UAepo9Ul5z7dsEshfMBPrYVYRhgMY6w0N4JAHHvqkwUVE6Y1cpTNAhNgK0pxkrS4N8SfDhthQp9sz4+bo78GSGb3BVEw5e65KKiRvqZ/t2bd0BVEhaun0qqJZs6cSxaJluR/xdyRThQkNi04bcA=",
+    "zst KLUv/WQAHd0DAAKFEBGQPQbAUPbKCjNj5WFR+qcCpAdxQhnaw2GzQ8Yh56QtKBZ1QlZM+U+xqAeB2uU+xu3CN3+Eo0RUSuMIqXEtJmSiBhQgIGnGzOrwYf4fGxDqiOC1xw8wlS6VBBAK2sAcgKTmOYpJC76eH3UATLwPw8NFUDgogOUE44cDz+8=",
+    "xz /Td6WFoAAATm1rRGAgAhARYAAAB0L+Wj4B3/AJZdADgLyEbUHjEfJG1BFWyieGOTYFMqp+09hLcolNWZcH03iI9X0v+tVYgTfdwX5FhYUvBKXjNTcASxgx5lS+ElB4eYp0uLOXxkk4xMaq/wOpyy3t3c3ersILmySk0s1TmSIuDoExY6tpIeZC0X7dshPAQgqSQUVuqizjcXR8OllLr9Q1Z63/K/wubCh2qKIC0bJNHgV1R7AAAAAOT80OtAaepeAAGyAYA8AADc5R9pscRn+wIAAAAABFla",
+    "zip UEsDBBQAAAAIAFlGll0oESfBIAAAAK0NAAAHAAAAcC9iaW4veO3EIQ0AAAgAME8KqmGwbPQX1ED84l072ZIkSZKkT8UBUEsDBBQAAAAAAFlGll1gi5Q7DAAAAAwAAAAGAAAAcC90by95YnkgdGhlIGxpbmsKUEsBAhQDFAAAAAgAWUaWXSgRJ8EgAAAArQ0AAAcAAAAAAAAAAAAAAIABAAAAAHAvYmluL3hQSwECFAMUAAAAAABZRpZdYIuUOwwAAAAMAAAABgAAAAAAAAAAAAAAgAFFAAAAcC90by95UEsFBgAAAAACAAIAaQAAAHUAAAAAAA=="]
+  i:=0
+  @i<len(xs){
+    x:=str_split(get(xs,i)," ")
+    p:=sys.join(d,get(x,0))
+    m:=hash.from64(get(x,1))
+    r=write(p,m,get(m,1))
+    to:=str_concat(p,".d")
+    s:=pack.open(p,to,[],1)
+    say:=str_concat("is not right: ",s)
+    ?s==""{?right(to)==true{say="as it was"}}
+    /// one byte of what is packed changes
+    at:=get(m,0)+get(m,1)/3
+    ?get(x,0)=="zip"{at=get(m,0)+45}
+    r=ffi_put(at,0,1,255-mem_be(at,0,1))
+    r=write(p,m,get(m,1))
+    bad:="taken as good"
+    ?pack.open(p,str_concat(p,".e"),[],0)!=""{bad="refused"}
+    print(str_join([get(x,0)," ",say,"; damaged: ",bad],""))
+    i=i+1
+  }
+  m:=hash.from64("H4sIAAAAAAAC/9PT088vLWGgKTAAAnNTUzANBOg0EBgisUHiZuYGJgwKBgx0AKXFJYlFQCsZRiaoYBgFo2AUjIJRMBIBANh+h7AACAAA")
+  p:=sys.join(d,"evil")
+  r=write(p,m,get(m,1))
+  s:=pack.open(p,sys.join(d,"o"),[],0)
+  print(str_slice(s,str_len(p)+2,str_len(s)))
+  k:=hash.from_hex("82a1619501fea401c3b122c0c3a162c40200ff")
+  ok:=sys.remove_tree(d)
+  print(mem_msgpack(k,19))
+}

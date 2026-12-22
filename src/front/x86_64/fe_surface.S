@@ -641,7 +641,7 @@ surf_env_find:
 	movq	%rdi, %r8
 	pushq	%rdx
 	pushq	%rdi
-	call	strcmp@PLT
+	call	qcmp
 	popq	%rdi
 	popq	%rdx
 	testl	%eax, %eax
@@ -682,7 +682,7 @@ surf_enum_of:
 	pushq	%r8
 	pushq	%r9
 	pushq	%r10
-	call	strcmp@PLT
+	call	qcmp
 	popq	%r10
 	popq	%r9
 	popq	%r8
@@ -729,7 +729,7 @@ surf_variant:
 	pushq	%r9
 	pushq	%r10
 	pushq	%rax
-	call	strcmp@PLT
+	call	qcmp
 	movl	%eax, %r11d
 	popq	%rax
 	popq	%r10
@@ -962,7 +962,7 @@ surf_cmp:
 	movq	32(%rsp), %rdx
 	movq	16(%rdx), %rdi
 	leaq	(%rsp), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	addq	$40, %rsp
 	testl	%eax, %eax
 	sete	%al
@@ -984,7 +984,7 @@ surf_cmp:
 	movq	32(%rsp), %rsi
 	movq	16(%rsi), %rdi
 	leaq	(%rsp), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	addq	$40, %rsp
 	testl	%eax, %eax
 	sete	%al
@@ -1238,7 +1238,7 @@ surf_eval_extra:
 	movl	%eax, 48(%rsp)
 	movl	%ecx, 52(%rsp)
 	movq	%rdx, 40(%rsp)
-	call	strcmp@PLT
+	call	qcmp
 	movl	%eax, %r9d
 	movl	48(%rsp), %eax
 	movl	52(%rsp), %ecx
@@ -1699,7 +1699,7 @@ surf_record_match:
 	movq	16(%r15), %rsi
 	testq	%rsi, %rsi
 	je	.Lrm_fields
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.Lrm0
 .Lrm_fields:
@@ -1724,7 +1724,7 @@ surf_record_match:
 	movl	%edx, 12(%rsp)
 	movl	%ecx, 8(%rsp)
 	movq	%r8, (%rsp)
-	call	strcmp@PLT
+	call	qcmp
 	movl	12(%rsp), %edx
 	movl	8(%rsp), %ecx
 	movq	(%rsp), %r8
@@ -2130,7 +2130,7 @@ surf_ctor_match:
 	jne	.Lcm0
 	movq	16(%rbx), %rdi
 	movq	16(%r15), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.Lcm0
 	movl	40(%rbx), %r12d
@@ -2223,22 +2223,22 @@ surf_eval_try:
 	jne	.Ltr_bad
 	movq	16(%rsp), %rdi
 	leaq	.Lsurf_ok(%rip), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Ltr_yes
 	movq	16(%rsp), %rdi
 	leaq	.Lsurf_some(%rip), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Ltr_yes
 	movq	16(%rsp), %rdi
 	leaq	.Lsurf_err(%rip), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Ltr_no
 	movq	16(%rsp), %rdi
 	leaq	.Lsurf_none(%rip), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	jne	.Ltr_bad
 .Ltr_no:
@@ -2272,22 +2272,22 @@ surf_eval_try:
 surf_is_ctor:
 	pushq	%rdi
 	leaq	.Lsurf_some(%rip), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lic1
 	movq	(%rsp), %rdi
 	leaq	.Lsurf_ok(%rip), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lic1
 	movq	(%rsp), %rdi
 	leaq	.Lsurf_err(%rip), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lic1
 	movq	(%rsp), %rdi
 	leaq	.Lsurf_none(%rip), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lic1
 	movq	(%rsp), %rdi
@@ -2604,47 +2604,47 @@ surf_host_call:
 	movl	%ecx, %r12d
 	movq	%r14, %rdi
 	leaq	.Lsurf_len(%rip), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lh_len
 	movq	%r14, %rdi
 	leaq	.Lsurf_lset(%rip), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lh_set
 	movq	%r14, %rdi
 	leaq	.Lsurf_lpop(%rip), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lh_pop
 	movq	%r14, %rdi
 	leaq	.Lsurf_lslice(%rip), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lh_sl
 	movq	%r14, %rdi
 	leaq	.Lsurf_sf(%rip), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lh_sf
 	movq	%r14, %rdi
 	leaq	.Lsurf_intn(%rip), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lh_int
 	movq	%r14, %rdi
 	leaq	.Lsurf_iok(%rip), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lh_iok
 	movq	%r14, %rdi
 	leaq	.Lsurf_iw(%rip), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lh_iw
 	movq	%r14, %rdi
 	leaq	.Lsurf_ip(%rip), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lh_ip
 	call	surf_std_call
@@ -3403,42 +3403,42 @@ surf_std_call:
 	pushq	%rbx
 	movq	%r14, %rdi
 	leaq	.Lsurf_lm(%rip), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lfmt_map
 	movq	%r14, %rdi
 	leaq	.Lsurf_lf(%rip), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lst_flt
 	movq	%r14, %rdi
 	leaq	.Lsurf_mn(%rip), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lst_mn
 	movq	%r14, %rdi
 	leaq	.Lsurf_ms(%rip), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lst_ms
 	movq	%r14, %rdi
 	leaq	.Lsurf_mg(%rip), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lst_mg
 	movq	%r14, %rdi
 	leaq	.Lsurf_jp(%rip), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lst_jp
 	movq	%r14, %rdi
 	leaq	.Lsurf_js(%rip), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lst_js
 	movq	%r14, %rdi
 	leaq	.Lsurf_sfmt(%rip), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lst_sfmt
 	xorl	%eax, %eax
@@ -3605,7 +3605,7 @@ surf_std_call:
 	movslq	%r12d, %rax
 	movq	(%rsi,%rax,8), %rdi
 	movq	64(%rsp), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lst_srep
 	movq	136(%rsp), %rdi
@@ -3708,7 +3708,7 @@ surf_std_call:
 	movslq	%ebx, %rax
 	movq	(%rsi,%rax,8), %rdi
 	movq	64(%rsp), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lst_gy
 	addl	$1, %ebx
@@ -3941,7 +3941,7 @@ safe_own_scan:
 	movq	%r15, %rdi
 	pushq	%rcx
 	pushq	%rdx
-	call	strcmp@PLT
+	call	qcmp
 	popq	%rdx
 	popq	%rcx
 	testl	%eax, %eax
@@ -3967,7 +3967,7 @@ safe_own_scan:
 	je	.Lso_ur
 	leaq	.Lso_loan(%rip), %rsi
 	pushq	%rax
-	call	strcmp@PLT
+	call	qcmp
 	popq	%rdx
 	testl	%eax, %eax
 	jne	.Lso_ur
@@ -3997,7 +3997,7 @@ safe_own_scan:
 	pushq	%rdx
 	pushq	%r8
 	pushq	%r9
-	call	strcmp@PLT
+	call	qcmp
 	popq	%r9
 	popq	%r8
 	popq	%rdx
@@ -4035,7 +4035,7 @@ safe_own_scan:
 	pushq	%rdx
 	pushq	%r8
 	pushq	%r9
-	call	strcmp@PLT
+	call	qcmp
 	popq	%r9
 	popq	%r8
 	popq	%rdx
@@ -4149,7 +4149,7 @@ safe_own_use:
 	movq	(%r13,%rax,8), %rsi
 	movq	%r12, %rdi
 	pushq	%rcx
-	call	strcmp@PLT
+	call	qcmp
 	popq	%rcx
 	testl	%eax, %eax
 	je	.Lsu_e571
@@ -4187,22 +4187,22 @@ surf_ad:
 	movq	%rsi, %rbx
 	movq	%rbx, %rdi
 	leaq	.Lsurf_grad(%rip), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lad_g
 	movq	%rbx, %rdi
 	leaq	.Lsurf_jvp(%rip), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lad_j
 	movq	%rbx, %rdi
 	leaq	.Lsurf_grad_rev(%rip), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lad_gr
 	movq	%rbx, %rdi
 	leaq	.Lsurf_vjp(%rip), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lad_vj
 	popq	%rbx
@@ -4434,12 +4434,12 @@ surf_ad_expr:
 	testq	%rdi, %rdi
 	je	.Lax_z
 	leaq	.Lsurf_get(%rip), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lax_get
 	movq	24(%rbx), %rdi
 	leaq	.Lsurf_lsum(%rip), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lax_lsum
 	/* constant call: eval_expr then num, tangent 0 */
@@ -4975,12 +4975,12 @@ surf_rev_expr:
 	testq	%rdi, %rdi
 	je	.Lrx_z
 	leaq	.Lsurf_get(%rip), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lrx_get
 	movq	24(%rbx), %rdi
 	leaq	.Lsurf_lsum(%rip), %rsi
-	call	strcmp@PLT
+	call	qcmp
 	testl	%eax, %eax
 	je	.Lrx_lsum
 	subq	$48, %rsp
@@ -6465,3 +6465,4 @@ surf_fmt_expr:
 .Lty_fs: .string "F"
 .Lty_ls: .string "L"
 .Lty_t: .string "T"
+	.section	.note.GNU-stack,"",@progbits

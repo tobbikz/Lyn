@@ -1,0 +1,34 @@
+// expect: 2 {"n":-7,"t":"a\"\u0001ñ"},{"n":null,"t":""}
+// expect: 1 {"n":true,"t":1.50}
+// expect: 1 {"n":false,"t":"0.1234567890123456"}
+// expect: 1 {"n":false,"t":"NaN"}
+// expect: -1 
+// expect: 0 
+m/rows
+i/hash
+/// mem_rows: messages with rows of a database -> JSON
+f/say(hex:S,a:I,b:I)>I/io{
+  n:=str_len(hex)/2
+  d:=hash.from_hex(hex)
+  cols:=ffi_mem(48)
+  r:=mem_ints(cols,0,ffi_call(ffi_sym(0,"strdup"),["\"n\":"]),4,a)
+  r=mem_ints(cols,24,ffi_call(ffi_sym(0,"strdup"),["\"t\":"]),4,b)
+  out:=ffi_mem(1000)
+  j:=ffi_mem(80)
+  r=mem_ints(j,0,out,out+999,d,d+n,cols)
+  r=mem_ints(j,40,2,8,0,68,0)
+  k:=mem_rows(j)
+  r=ffi_put(ffi_get(j,0,8),0,1,0)
+  print(str_join([str_int(k),ffi_str(out)]," "))
+  ^0
+}
+f/main()>U/io{
+  /// two rows, and the beginning of another
+  r:=say("44000000150002000000022d3700000005612201c3b1440000000e0002ffffffff000000004400",1,0)
+  r=say("44000000130002000000017400000004312e3530",2,3)
+  r=say("44000000210002000000016600000012302e31323334353637383930313233343536",2,3)
+  r=say("4400000011000200000000000000034e614e",2,3)
+  /// a length that goes past the end of its message, and a row of three
+  r=say("440000001100020000000131000000093232",1,0)
+  r=say("5a0000000549",1,0)
+}
