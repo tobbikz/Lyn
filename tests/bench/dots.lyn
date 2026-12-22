@@ -1,0 +1,18 @@
+m/dots
+f/dot(a:L[I],b:L[I])>I{
+  s:=0
+  i:=0
+  n:=len(a)
+  @i<n{
+    s=s+get(a,i)*get(b,i)
+    i=i+1
+  }
+  ^s
+}
+f/main()>U/io{
+  a:=range(0,10000)
+  b:=range(5,10005)
+  t:=0
+  %r~range(0,5000){t=t+dot(a,b)/1000}
+  print(t)
+}

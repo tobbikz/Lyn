@@ -1,0 +1,120 @@
+// What opt.S does to numbers says the same as adding them one by one.
+// expect: 499999500000
+// expect: -499999500000
+// expect: 4999995000000000
+// expect: 9223372036854775807
+// expect: 832040 832040
+// expect: 61 125
+// expect: 7 -3
+// expect: 117
+// expect: 1000
+// expect: [0, 7, 14, 21, 28]
+// expect: 4950 0.5 4950
+// expect: 5 120
+// expect: -7 -2 -1 1
+// expect: 1073741823 7
+m/fast_numbers
+f/sum(xs:L[I],t:I)>I{
+  %x~xs{t=t+x}
+  ^t
+}
+f/one(xs:L[I],t:I)>I{
+  i:=0
+  @i<len(xs){
+    t=t+get(xs,i)
+    i=i+1
+  }
+  ^t
+}
+f/times(xs:L[I],k:I)>L[I]{
+  ys:=[]
+  %x~xs{ys=push(ys,x*k)}
+  ^ys
+}
+f/fib(n:I)>I{
+  ?n<2{^n}
+  ^fib(n-1)+fib(n-2)
+}
+f/slow(n:I,a:I,b:I)>I{
+  ?n==0{^a}
+  ^slow(n-1,b,a+b)
+}
+f/ack(m:I,n:I)>I{
+  ?m==0{^n+1}
+  ?n==0{^ack(m-1,1)}
+  ^ack(m-1,ack(m,n-1))
+}
+f/tak(x:I,y:I,z:I)>I{
+  ?y>=x{^z}
+  ^tak(tak(x-1,y,z),tak(y-1,z,x),tak(z-1,x,y))
+}
+f/steps(n:I)>I{
+  k:=0
+  @n!=1{
+    ?n-n/2*2==0{n=n/2}:{n=3*n+1}
+    k=k+1
+  }
+  ^k
+}
+f/down(n:I)>I{
+  ?n==0{^1000}
+  ^down(n-1)
+}
+f/gcd(a:I,b:I)>I{
+  @b!=0{
+    t:=a-a/b*b
+    a=b
+    b=t
+  }
+  ^a
+}
+f/main()>U/io{
+  xs:=range(0,1000000)
+  ?sum(xs,5)!=one(xs,5){print("bad")}
+  print(sum(xs,0))
+  print(sum(times(xs,-1),0))
+  big:=times(xs,10000)
+  ?sum(big,3)!=one(big,3){print("bad")}
+  print(sum(big,0))
+  /// close to the end, but not over it
+  print(sum(range(0,100),9223372036854775807-4950))
+  print(str_join([str_int(fib(30)),str_int(slow(30,0,1))]," "))
+  print(str_join([str_int(ack(2,29)),str_int(ack(3,4))]," "))
+  print(str_join([str_int(tak(14,7,3)),str_int(gcd(21,-12))]," "))
+  print(steps(97)-1)
+  print(down(1000))
+  print(times(range(0,5),7))
+  n:=0
+  f:=[]
+  %i~range(0,100){
+    n=n+i
+    f=push(f,0.5)
+  }
+  same:=f
+  f=push(f,1.5)
+  t:=0.0
+  %y~same{t=t+y}
+  ?t!=50.0{print("bad")}
+  print(str_join([str_int(n),str_float(get(f,99)),str_int(sum(range(0,100),0))]," "))
+  z:=0
+  p:=1
+  %i~range(1,6){
+    z=i
+    p=p*i
+  }
+  print(str_join([str_int(z),str_int(p)]," "))
+  /// to 0 and not down, also below 0
+  a:=0-15
+  s:=[]
+  %d~[2,7,8]{s=push(s,str_int(a/d))}
+  s=push(s,str_int(a/-10))
+  print(str_join(s," "))
+  h:=0
+  x:=42
+  %i~range(0,12){
+    x=x*1103515245+12345
+    x=x-x/2147483648*2147483648
+    ?x>1073741824{h=h+1}
+  }
+  print(str_join([str_int(x-x/1073741824*1073741824+1073741823-(x-x/1073741824*1073741824)),str_int(h)]," "))
+}

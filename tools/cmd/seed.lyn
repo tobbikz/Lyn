@@ -1,0 +1,45 @@
+m/seed
+i/sys
+i/proc
+i/hash
+/// seed [OUT]                Lyn and its text in one file, for a computer that has none: run there it makes itself again and installs. OUT is target/lyn-linux-x86_64
+f/add(to:I,from:S,path:S,name:S)>I/io,fs{
+  p:=sys.join(from,path)
+  ?sys.is_dir(p){
+    n:=0
+    %x~sys.sort(sys.names_in(p),false){n=n+add(to,from,sys.join(path,x),sys.join(name,x))}
+    ^n
+  }
+  k:=sys.look(p,true)
+  ?get(k,0)==0{r:=sys.fail(sys.why(p))}
+  w:=sys.all(p)
+  h:=str_join([str_int(get(w,1)),"\n",name,"\n"],"")
+  r:=c("write",[to,h,str_len(h)])
+  ?sys.write(to,get(w,0),get(w,1))!=get(w,1){r=sys.fail("the disk is full?")}
+  r=ffi_free(get(w,0))
+  ^1
+}
+f/main()>U/io,fs{
+  r:=0
+  p:=sys.names(sys.known(args(),"",""),"")
+  me:=sys.full("/proc/self/exe")
+  at:=str_find(me,"/target/")
+  ?at<0{r=sys.fail("run it with the lyn of a checkout")}
+  from:=str_slice(me,0,at)
+  out:=sys.join(from,"target/lyn-linux-x86_64")
+  ?len(p)>0{out=get(p,0)}
+  w:=proc.run([me,"--alone",sys.join(from,"tools/first.lyn"),out],[],"",60000)
+  ?get(w,0)!="0"{r=sys.fail(str_concat("it could not be made: ",get(w,1)))}
+  start:=get(sys.look(out,true),1)
+  to:=c("open",[out,1025,0])
+  ?to<0{r=sys.fail(sys.why(out))}
+  n:=add(to,from,str_slice(me,at+1,str_len(me)),"target/release/lyn")
+  %d~["LICENSE","README.md","src","std","tools"]{n=n+add(to,from,d,d)}
+  z:=str_int(start)
+  @str_len(z)<16{z=str_concat("0",z)}
+  r=c("write",[to,z,16])
+  r=sys.close(to)
+  w=sys.all(out)
+  r=sys.line(str_join(["made ",out,": ",str_int(n)," files, ",str_int(get(w,1)/1024)," KB, sha256 ",hash.hex(hash.of(256,get(w,0),get(w,1)),32)],""))
+}
+f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}

@@ -1,0 +1,22 @@
+m/biggest
+f/top(xs:L[I])>I{
+  m:=0
+  %x~xs{?x>m{m=x}}
+  ^m
+}
+f/evens(xs:L[I])>I{
+  ys:=[]
+  %x~xs{?x-x/2*2==0{ys=push(ys,x*3)}}
+  ^len(ys)+get(ys,len(ys)-1)
+}
+f/main()>U/io{
+  xs:=[]
+  v:=12345
+  %i~range(0,20000){
+    v=(v*1103515245+12345)-(v*1103515245+12345)/2147483648*2147483648
+    xs=push(xs,v)
+  }
+  t:=0
+  %r~range(0,1000){t=t+top(xs)+evens(xs)}
+  print(t)
+}
