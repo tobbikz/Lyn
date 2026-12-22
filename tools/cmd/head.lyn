@@ -9,16 +9,22 @@ f/main()>U/io{
   i:=0
   @i<len(p){
     ?len(p)>1{r:=sys.line(str_join(["==>",get(p,i),"<=="]," "))}
-    t:=sys.all(get(p,i))
-    e:=mem_nth(get(t,0),get(t,1),10,n)
-    ?n==0{e=0}
-    ?e<0{e=get(t,1)}
+    fd:=sys.want(get(p,i))
     b:=sys.number(sys.value(a,"-c","-1"))
-    ?b>=0{
-      e=b
-      ?e>get(t,1){e=get(t,1)}
+    ?b<0{?io_lines(fd,n)<0{r:=sys.fail(sys.why(get(p,i)))}}:{
+      m:=ffi_mem(65536)
+      @b>0{
+        k:=65536
+        ?b<k{k=b}
+        k=ffi_call(ffi_sym(0,"read"),[fd,m,k])
+        ?k<=0{b=0}:{
+          r:=sys.write(1,m,k)
+          b=b-k
+        }
+      }
+      k:=ffi_free(m)
     }
-    r:=sys.write(1,get(t,0),e)
+    ?fd>0{k:=sys.close(fd)}
     i=i+1
   }
 }

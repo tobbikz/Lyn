@@ -1,0 +1,93 @@
+// expect: ok
+// The commands on files bigger than the pieces they are read in (256 KB), and whether each one is right by itself:
+// `lyn cat` starts without looking at its types, so this test does.
+m/bulk
+i/sys
+i/pattern
+
+f/run(a:L[S],input:S)>S/io{
+  r:=proc_run(a,input)
+  ^str_slice(r,3,str_len(r))
+}
+f/same(what:S,got:S,want:S)>I/io{
+  ?got==want{^0}
+  print(str_join(["FAIL",what,"got",str_slice(got,0,200),"want",str_slice(want,0,200)]," "))
+  ^1
+}
+f/times(s:S,n:I)>S{
+  xs:=[]
+  i:=0
+  @i<n{
+    xs=push(xs,s)
+    i=i+1
+  }
+  ^str_join(xs,"")
+}
+/// are these lines in order, and are they the ones of xs?
+f/sorted(what:S,out:S,xs:L[S])>I/io{
+  ys:=str_split(str_slice(out,2,str_len(out)-1),"\n")
+  zs:=list_sort(xs,0)
+  ?len(ys)!=len(zs){^same(what,str_int(len(ys)),str_int(len(zs)))}
+  i:=0
+  @i<len(ys){
+    ?get(ys,i)!=get(zs,i){^same(what,get(ys,i),get(zs,i))}
+    i=i+1
+  }
+  ^0
+}
+f/main()>U/io,fs{
+  l:=sys.full("/proc/self/exe")
+  root:=str_slice(l,0,str_find(l,"/target/"))
+  cmds:=str_concat(root,"/tools/cmd")
+  bad:=0
+  xs:=sys.names_in(cmds)
+  i:=0
+  @i<len(xs){
+    bad=bad+same(get(xs,i),run([l,"--check",sys.join(cmds,get(xs,i))],""),"0|check ok\n")
+    i=i+1
+  }
+  d:=str_concat("/tmp/lyn_bulk_test_",str_int(sys.pid()))
+  r:=sys.mkdir(d)
+  a:=sys.join(d,"a")
+  /// a line that ends where a piece ends, one longer than a piece, and a last one without its end
+  long:=times("x",262143)
+  t:=write_file(a,str_join([long,"faro 1","",str_concat(long,"yy faro 2"),"faro 3","faro 3","end"],"\n"))
+  bad=bad+same("wc",str_join(str_split(run([l,"wc",a],"")," "),""),str_join(["0|611",str_int(524322),a,"\n"],""))
+  bad=bad+same("grep",run([l,"grep","-n","^faro",a],""),"0|2:faro 1\n5:faro 3\n6:faro 3\n")
+  bad=bad+same("grep -c",run([l,"grep","-c","faro",a],""),"0|4\n")
+  bad=bad+same("grep -o",run([l,"grep","-no","y* faro [0-9]",a],""),"0|4:yy faro 2\n")
+  bad=bad+same("grep -A",run([l,"grep","-A","1","-m","1","faro",a],""),"0|faro 1\n\n")
+  bad=bad+same("tail",run([l,"tail","-n","3",a],""),"0|faro 3\nfaro 3\nend")
+  bad=bad+same("tail 0",run([l,"tail","-n","0"],"a\nb"),"0|")
+  bad=bad+same("head",run([l,"head","-n","3",a],""),str_join(["0|",long,"\nfaro 1\n\n"],""))
+  bad=bad+same("uniq",run([l,"uniq","-c"],"a\na\n\nb"),"0|      2 a\n      1 \n      1 b\n")
+  b:=sys.join(d,"b")
+  t=write_file(b,str_join([long,"faro 1","",str_concat(long,"yy faro 2"),"faro 3","faro 4","end"],"\n"))
+  bad=bad+same("cmp",run([l,"cmp",a,b],""),str_join(["1|",a," ",b," differ: byte 524318, line 6\n"],""))
+  /// 6,001 lines, many with the same beginning
+  xs=[]
+  x:=7
+  i=0
+  @i<6001{
+    x=x*1103515245+12345
+    x=x-x/2147483648*2147483648
+    k:=str_int(x/65536)
+    ?i-i/3*3==0{k=str_concat("the same at the beginning ",k)}
+    ?i-i/7*7==0{k=""}
+    xs=push(xs,k)
+    i=i+1
+  }
+  t=write_file(b,str_join(xs,"\n"))
+  bad=bad+sorted("sort",run([l,"sort",b],""),xs)
+  bad=bad+same("sort -n",run([l,"sort","-n"],"10\n9 b\n-1.5\n9 a\n\n-20\n0.5\n"),"0|-20\n-1.5\n\n0.5\n9 b\n9 a\n10\n")
+  bad=bad+same("sort -u",run([l,"sort","-ur"],"b\na\t\na\nb\n"),"0|b\na\t\na\n")
+  /// a folder with the name of a command does not hide it
+  r=sys.mkdir(sys.join(d,"echo"))
+  bad=bad+same("folder",run(["/usr/bin/env","-C",d,l,"echo","hi"],""),"0|hi\n")
+  bad=bad+same("ls",run([l,"ls",d],""),"0|a\nb\necho/\n")
+  bad=bad+same("du",str_trim(str_slice(run([l,"du",a],""),2,14)),"524322")
+  r=sys.unlink(a)
+  r=sys.unlink(b)
+  r=sys.remove_tree(d)
+  ?bad==0{print("ok")}
+}
