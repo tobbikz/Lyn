@@ -1,0 +1,46 @@
+// expect: echo hola ñ|
+// expect: false
+// expect: tty 30 110
+// expect: 7
+// expect: 127
+// expect: ["3","hola\nb c\n"]
+// expect: ["0","hola"]
+// expect: ["124",""]
+// expect: 1988895
+// expect: [a b][c'd][][e"f]
+m/procs
+i/proc
+f/take(fd:I,want:S)>S/io{
+  b:=ffi_mem(4100)
+  out:=""
+  n:=0
+  t:=now_ms()
+  @now_ms()-t<3000{
+    ?len(proc.ready([fd],50))>0{
+      n=proc.read(fd,b,4096)
+      ?n<=0{^out}
+      n=ffi_put(b,n,1,0)
+      out=str_concat(out,ffi_str(b))
+      ?str_contains(out,want)==true{^out}
+    }
+  }
+  ^out
+}
+f/main()>U/io{
+  p:=proc.start(["cat"],[],0)
+  ok:=proc.write(get(p,1),"echo hola ñ|")
+  print(take(get(p,2),"|"))
+  r:=proc.stop(get(p,0))
+  print(proc.alive(get(p,0)))
+  t:=proc.start_terminal(["sh","-c","test -t 0 && echo tty $(stty size)"],["TERM=xterm"],30,110)
+  print(str_trim(take(get(t,1),"110")))
+  r=proc.stop(get(t,0))
+  print(proc.run_here(["sh","-c","test \"$ZZ\" = si && exit 7"],["ZZ=si"]))
+  print(proc.run_here(["/no/such"],[]))
+  print(json_stringify(proc.run(["sh","-c","cat; echo $A >&2; exit 3"],["A=b c"],"hola\n",0)))
+  print(json_stringify(proc.run_quiet(["sh","-c","cat; echo x >&2"],[],"hola",0)))
+  print(json_stringify(proc.run(["sleep","5"],[],"",100)))
+  print(str_len(get(proc.run(["seq","1","300000"],[],"",0),1)))
+  w:=proc.words("'a b' c\\'d \"\" 'e\"f'")
+  print(str_join(["[",str_join(w,"]["),"]"],""))
+}

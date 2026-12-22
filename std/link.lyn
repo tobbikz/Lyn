@@ -6,8 +6,7 @@ m/link
 f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
 /// for functions that return a C int
 f/ci(n:S,a:L)>I/io{^ffi_int(ffi_sym(0,n),a)}
-f/address(dir:S)>I/io{
-  path:=str_concat(dir,"/sock")
+f/address(path:S)>I/io{
   ?str_len(path)>107{^0}
   a:=ffi_mem(112)
   r:=ffi_put(a,0,2,1)
@@ -15,8 +14,9 @@ f/address(dir:S)>I/io{
   ^a
 }
 /// -1 when nobody listens there
-.f/dial(dir:S)>I/io{
-  a:=address(dir)
+.f/dial(dir:S)>I/io{^dial_at(str_concat(dir,"/sock"))}
+.f/dial_at(path:S)>I/io{
+  a:=address(path)
   ?a==0{^0-1}
   fd:=ci("socket",[1,1,0])
   r:=ci("connect",[fd,a,110])
@@ -30,12 +30,18 @@ f/address(dir:S)>I/io{
 /// a listening socket, only for this user; -1 when it cannot be made
 .f/listen(dir:S)>I/io{
   r:=ci("mkdir",[dir,448])
-  a:=address(dir)
+  ^listen_at(str_concat(dir,"/sock"))
+}
+.f/listen_at(path:S)>I/io{
+  a:=address(path)
   ?a==0{^0-1}
-  r=ci("unlink",[str_concat(dir,"/sock")])
+  r:=ci("unlink",[path])
+  /// nobody else may open it, from the first moment
+  was:=ci("umask",[127])
   fd:=ci("socket",[1,1,0])
   r=ci("bind",[fd,a,110])
   ?r==0{r=ci("listen",[fd,8])}
+  was=ci("umask",[was])
   k:=ffi_free(a)
   ?r!=0{^0-1}
   ^fd
@@ -73,6 +79,19 @@ f/address(dir:S)>I/io{
     at=at+k
   }
   ^1
+}
+/// send a request and return what comes back; "" when nobody answers
+.f/ask_at(path:S,s:S)>S/io{
+  fd:=dial_at(path)
+  ?fd<0{^""}
+  n:=str_len(s)
+  r:=send(fd,c("strdup",[s]),n)
+  r=c("shutdown",[fd,1])
+  a:=all(fd)
+  r=ci("close",[fd])
+  out:=ffi_str(get(a,0))
+  r=ffi_free(get(a,0))
+  ^out
 }
 /// send a request and wait until it is done; false when there is no host
 .f/call(dir:S,s:S)>B/io{

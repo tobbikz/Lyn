@@ -1,0 +1,12 @@
+// expect: true
+// expect: 0
+// expect: ñ
+/// a file of /proc says that its size is 0
+m/read_whole
+f/main()>U/io,fs{
+  print(str_len(read_file("/proc/version"))>10)
+  r:=write_file("/tmp/lyn_test_whole","")
+  print(str_len(read_file("/tmp/lyn_test_whole")))
+  r=write_file("/tmp/lyn_test_whole","ñ")
+  print(read_file("/tmp/lyn_test_whole"))
+}

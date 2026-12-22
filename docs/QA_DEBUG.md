@@ -4,7 +4,7 @@
 scripts/build.sh                 # Linux x86_64, needs only cc + binutils
 lyn qa                           # every test under $LYN_ROOT/tests, in parallel
 lyn qa -k 553 -t 5 -j 2 tests    # filter by path text, seconds per run, jobs
-lyn grep [-i] [-l] [-c] TEXT [PATH...]
+lyn grep [-ivwnclqhrEFo] PATTERN [PATH...]  
 lyn debug app.lyn                # stop at the first statement
 lyn debug app.lyn 42 util_fn     # stop at line 42 and on entry to util_fn
 ```
@@ -64,13 +64,58 @@ lyn tools/patch.lyn FILE OLD_FILE NEW_FILE [COUNT]  # exact, counted replacement
 
 `push(list, value)` adds to the end of a list. `json_parse` reads all of JSON: escapes, nested
 objects, arrays, decimals, `true`, `null`. `map_or(m, key, other)` reads a map, record or JSON
-object with a default.
+object with a default. `keys(m)` gives its names in order. `json_ok(text)` says whether all of a
+text is JSON: `json_parse` of anything else is an empty value. Numbers keep every digit; a whole
+number longer than 64 bits becomes a decimal one.
+
+`std/proc.lyn` runs other programs without a shell: `proc.run(argv, env, input, ms)` gives how it
+ended and what it wrote, `run_quiet` leaves its errors out, `run_to` writes to a file, `run_here`
+shares this terminal, `start` keeps pipes open and `leave` lets it go on alone.
+
+`std/net.lyn` opens TCP connections with a time limit and reads lines or exact pieces from them;
+`std/http.lyn` asks one HTTP question on such a connection. `std/web.lyn` does both for an
+address, `https://` too: `web.fetch("GET", url, [], "", 20000)` gives the status and the body.
+`web.save(url, path, 60000)` brings a file: it follows redirections and uses the proxy of the system.
+
+`std/hash.lyn` has SHA-256, 384 and 512, SHA-1, MD5, HMAC, PBKDF2 and base64; `std/scram.lyn` signs in
+with SCRAM. `std/tls.lyn` is a TLS client, 1.3 and 1.2 (ChaCha20-Poly1305 or
+AES-128-GCM, with X25519, P-256 or P-384), over
+`std/big.lyn` (keys and signatures) and `std/x509.lyn` (certificates). The slow steps are ours, in
+`src/host/x86_64/crypt.S`. **It has had no outside review.** It does not do AES-256, resuming or
+revocation, and it is only the client side. A revoked certificate is accepted until it expires, as `curl` and `psql` do
+when nobody gives them a list.
+
+`std/pattern.lyn` looks for patterns: `p := pattern.make("er+or|fail(ed)?", "")`, `pattern.find(p, s, 0)` gives where,
+`pattern.has(p, s)`, `pattern.swap(p, s, "new")`. No pattern can make it wait for ever.
+
+`std/pack.lyn` opens tar (also gzip, bzip2, zstd and xz), zip and `.deb`: `pack.open("a.tgz", "folder", [], 0)` gives `""` or what is
+wrong. No name can leave the folder. `lyn unpack` does it from a terminal. `mem_unpack` and `mem_msgpack` are the same for memory.
+
+`list_sort(xs, 0)` sorts by bytes and `list_sort(xs, 1)` by number; equal ones keep their order.
+`str_code(s, i)` is the letter at byte `i` times 8, plus how many bytes it takes: divide by 8.
+
+`read_file` reads to the end, also what says no size (`/proc`, pipes). A file that is not there ends the program,
+in eval and compiled. `sys.own_tmp("name")` is a folder for temporary files that only this user can open.
+
+`mem_rows(job)` turns the rows of a database that are in memory into JSON in one step: see `src/host/x86_64/crypt.S`.
+
+## A program in one file
+
+A first line that starts with `#!` is ignored, so a `.lyn` file can be run by its name:
+
+```lyn
+#!/usr/bin/env -S lyn --eval
+m/hello
+f/main()>U/io{print("hello")}
+```
+
+`chmod +x hello.lyn`, then `./hello.lyn`.
 
 ## Commands written in Lyn
 
 `lyn help` lists them: `cat ls cp mv rm mkdir touch head tail wc sort uniq find tree du tee cmp
-pwd which env sleep date echo basename dirname bench`. Each is one file in `tools/cmd`; a new
-command is a new file, and `lyn NAME` runs it. `std/sys.lyn` is the only one that knows the system.
+pwd which env sleep date echo basename dirname unpack bench`. Each is one file in `tools/cmd`; a new
+command is a new file, and `lyn NAME` runs it. An option they do not know is an error, never ignored. `std/sys.lyn` is the only one that knows the system.
 
 ```bash
 lyn cat > notes.txt <<'EOF'
@@ -78,6 +123,12 @@ any text, $as 'it' is
 EOF
 lyn find src -name '*.lyn' | lyn wc -l
 ```
+
+They go through big files in assembly (`src/host/x86_64/scan.S`, `grep.S`, `sort.S`), 256 KB at a time: `io_count`, `io_lines`,
+`io_last`, `io_number`, `io_uniq`, `io_cmp`, `io_grep`, `io_sort` and `io_walk` are for any program. With 40 MB they are faster than
+those of GNU (`wc` 14 times, `sort` 3.7, `grep` 2 to 7); `wc -l`, `du`, `cat` and `grep -r` are about equal. With small files the
+start decides, and there they lose: 1.6 to 2.8 ms against 1.1 to 1.5. A command is started with only what it uses of its modules
+(`src/front/x86_64/prune.S`) and without `--check`: `tests/cmd/bulk.lyn` checks them all. `sort` goes by bytes, as with `LC_ALL=C`.
 
 `rm -r` refuses `/`, the current folder and any folder above it, and never follows links.
 
