@@ -12,7 +12,21 @@ f/main()>U/io{
   i:=0
   @i<len(p){
     ?len(p)>1{r:=sys.line(str_join(["==>",get(p,i),"<=="]," "))}
-    t:=sys.all(get(p,i))
+    /// the end of a file is found from its end; the rest needs all of it
+    done:=false
+    q:=sys.number(sys.value(a,"-c","-1"))
+    ?on==false{?q<0{
+      fd:=sys.want(get(p,i))
+      at:=io_last(fd,n)
+      ?at>=0{
+        r:=ffi_call(ffi_sym(0,"lseek"),[fd,at,0])
+        ?n>0{r=sys.copy(fd,1)}
+        done=true
+      }
+      ?fd>0{r:=sys.close(fd)}
+    }}
+    t:=[0,0]
+    ?done==false{t=sys.all(get(p,i))}
     b:=get(t,0)
     z:=get(t,1)
     lines:=mem_count(b,z,10)
@@ -20,17 +34,17 @@ f/main()>U/io{
     ?z>0{?ffi_get(b,z-1,1)!=10{lines=lines+1}}
     from:=0
     ?lines>n{from=mem_nth(b,z,10,lines-n)}
+    ?n==0{?on==false{from=z}}
     ?on==true{
       from=0
       ?n>1{from=mem_nth(b,z,10,n-1)}
       ?from<0{from=z}
     }
-    q:=sys.number(sys.value(a,"-c","-1"))
     ?q>=0{
       from=z-q
       ?from<0{from=0}
     }
-    r:=sys.write(1,b+from,z-from)
+    ?done==false{r:=sys.write(1,b+from,z-from)}
     i=i+1
   }
 }
