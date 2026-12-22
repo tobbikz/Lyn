@@ -80,6 +80,7 @@ lyn_aot_write_file:
 	/* rdi=path, rsi=content → rax=0 ok / 1 err */
 	pushq	%rbx
 	pushq	%r12
+	subq	$8, %rsp			/* the C library wants 16 bytes, always */
 	movq	%rdi, %rbx
 	movq	%rsi, %r12
 	leaq	.Lwf_mode(%rip), %rsi
@@ -94,11 +95,13 @@ lyn_aot_write_file:
 	movq	%rbx, %rdi
 	call	fclose@PLT
 	xorl	%eax, %eax
+	addq	$8, %rsp
 	popq	%r12
 	popq	%rbx
 	ret
 .Lwf_err:
 	movl	$1, %eax
+	addq	$8, %rsp
 	popq	%r12
 	popq	%rbx
 	ret
@@ -107,15 +110,24 @@ lyn_aot_write_file:
 	.globl	lyn_aot_read_file
 	.type	lyn_aot_read_file, @function
 lyn_aot_read_file:
-	/* rdi=path → rax=malloc'd NUL-terminated bytes; miss → malloc "" */
+	/* rdi=path > rax=malloc'd text, to the end: /proc and pipes say no size. A miss ends the program, as in eval */
 	pushq	%rbx
 	pushq	%r12
 	pushq	%r13
+	pushq	%r14
+	subq	$8, %rsp
+	movq	%rdi, %r14
 	leaq	.Lrf_mode(%rip), %rsi
 	call	fopen@PLT
 	testq	%rax, %rax
 	jz	.Lrf_miss
 	movq	%rax, %rbx
+	movq	%rbx, %rdi			/* a folder opens, and cannot be read */
+	call	fgetc@PLT
+	movq	%rbx, %rdi
+	call	ferror@PLT
+	testl	%eax, %eax
+	jnz	.Lrf_miss
 	movq	%rbx, %rdi
 	xorl	%esi, %esi
 	movl	$2, %edx
@@ -123,49 +135,64 @@ lyn_aot_read_file:
 	movq	%rbx, %rdi
 	call	ftell@PLT
 	movq	%rax, %r12
-	testq	%r12, %r12
-	js	.Lrf_close_fail
+	testq	%rax, %rax
+	jg	1f
+	movl	$65536, %r12d
+1:	addq	$1, %r12
 	movq	%rbx, %rdi
 	xorl	%esi, %esi
 	xorl	%edx, %edx
 	call	fseek@PLT
+	movq	%rbx, %rdi
+	call	clearerr@PLT
 	leaq	1(%r12), %rdi
 	call	malloc@PLT
-	testq	%rax, %rax
-	jz	.Lrf_close_fail
 	movq	%rax, %r13
-	movq	%rax, %rdi
+	xorl	%r14d, %r14d
+2:	testq	%r13, %r13
+	jz	.Lrf_null
+	leaq	0(%r13,%r14), %rdi
 	movl	$1, %esi
 	movq	%r12, %rdx
+	subq	%r14, %rdx
 	movq	%rbx, %rcx
 	call	fread@PLT
-	movb	$0, 0(%r13,%r12)
+	addq	%rax, %r14
+	testq	%rax, %rax
+	je	3f
+	cmpq	%r12, %r14
+	jb	2b
+	addq	%r12, %r12
+	movq	%r13, %rdi
+	leaq	1(%r12), %rsi
+	call	realloc@PLT
+	movq	%rax, %r13
+	jmp	2b
+3:	movb	$0, 0(%r13,%r14)
 	movq	%rbx, %rdi
 	call	fclose@PLT
 	movq	%r13, %rax
-	popq	%r13
-	popq	%r12
-	popq	%rbx
-	ret
-.Lrf_close_fail:
-	movq	%rbx, %rdi
-	call	fclose@PLT
-.Lrf_miss:
-	movl	$1, %edi
-	call	malloc@PLT
-	testq	%rax, %rax
-	jz	.Lrf_null
-	movb	$0, (%rax)
+.Lrf_done:
+	addq	$8, %rsp
+	popq	%r14
 	popq	%r13
 	popq	%r12
 	popq	%rbx
 	ret
 .Lrf_null:
 	xorl	%eax, %eax
-	popq	%r13
-	popq	%r12
-	popq	%rbx
-	ret
+	jmp	.Lrf_done
+.Lrf_miss:
+	xorl	%edi, %edi
+	call	fflush@PLT
+	movl	$2, %edi
+	leaq	.Lrf_msg(%rip), %rsi
+	movq	%r14, %rdx
+	xorl	%eax, %eax
+	call	dprintf@PLT
+	movl	$1, %edi
+	call	exit@PLT
+.Lrf_msg:	.string	"lyn: E_FS: open %s\n"
 	.size	lyn_aot_read_file, .-lyn_aot_read_file
 
 	.globl	lyn_aot_env_get

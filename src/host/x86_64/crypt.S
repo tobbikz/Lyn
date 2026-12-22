@@ -12,6 +12,7 @@
  *   big_less(a, b, n) > I                     1 when a < b
  *   mem_chacha(key, counter, nonce, data, n) > I   ChaCha20 over data, in place
  *   mem_poly(out, key, data, n) > I           Poly1305, 16 bytes
+ *   mem_rows(job) > I                          rows of a database as JSON
  *   mem_same(a, b, n) > I                     1 when equal
  *   mem_rev(to, from, n) > I                  the same bytes backwards
  *   mem_unb64(to, from, n) > I                base64 to bytes, how many; skips other signs
@@ -936,6 +937,266 @@ h_mem_chacha:
 	addq	$168, %rsp
 	jmp	sp_int
 
+/* mem_rows(job) > I: the rows of a database that are waiting, as JSON with commas between them; how many now, -1 when one
+ * is broken. Each comes in a message: a letter, its length (4 bytes, high first, itself included), how many values (2 bytes),
+ * and for each value its length (4 bytes, below 0 is null) and its text. It stops at another letter, at a message that is
+ * not whole, or when there is no room, and leaves in job where it stopped.
+ * job, 8 bytes each: 0 where to write  8 end of that room  16 data  24 end of the data  32 columns  40 how many columns
+ *   48 bytes in all their names  56 rows so far  64 the letter
+ * columns, 24 bytes each: where its `"name":` is, how long, and how to write it: 0 text, 1 whole number,
+ *   2 t or f, 3 any number (as text when JSON would round it: over 15 digits, 18 when it is whole) */
+	.globl	h_mem_rows
+h_mem_rows:
+	pushq	%rbp
+	pushq	%r12
+	pushq	%r13
+	subq	$16, %rsp
+	leaq	c_iiiii+4(%rip), %rdi
+	movq	%rsp, %rsi
+	call	rs_args
+	movq	(%rsp), %rbp			/* rbp = job */
+	xorl	%r12d, %r12d			/* r12 = rows now */
+.Lrs_one:
+	movq	16(%rbp), %rsi
+	movq	24(%rbp), %rax
+	subq	%rsi, %rax
+	cmpq	$5, %rax
+	jl	.Lrs_stop
+	movb	(%rsi), %cl
+	cmpb	64(%rbp), %cl
+	jne	.Lrs_stop
+	movl	1(%rsi), %ecx
+	bswapl	%ecx
+	movl	%ecx, %r8d			/* above 2^31 too: it is just too long */
+	cmpq	$6, %r8
+	jb	.Lrw_bad
+	leaq	1(%r8), %rdx
+	cmpq	%rax, %rdx
+	ja	.Lrs_stop
+	addq	%rsi, %rdx
+	movq	%rdx, %r13			/* r13 = the next message */
+	movq	40(%rbp), %r10
+	leaq	(%r8,%r8,2), %rax		/* 6*n + 8*columns + names + 8 */
+	leaq	8(%rax,%rax), %rax
+	leaq	(%rax,%r10,8), %rax
+	addq	48(%rbp), %rax
+	movq	(%rbp), %rdi
+	addq	%rdi, %rax
+	cmpq	8(%rbp), %rax
+	ja	.Lrs_stop
+	movq	32(%rbp), %r9
+	movq	%r13, %r8			/* r8 = end of this one */
+	addq	$5, %rsi
+	movzwl	(%rsi), %eax
+	rolw	$8, %ax
+	movzwl	%ax, %eax
+	cmpq	%r10, %rax
+	jne	.Lrw_bad
+	addq	$2, %rsi
+	cmpq	$0, 56(%rbp)
+	je	1f
+	movb	$',', (%rdi)
+	incq	%rdi
+1:	movb	$'{', (%rdi)
+	incq	%rdi
+.Lrw_next:
+	testq	%r10, %r10
+	je	.Lrw_end
+	movq	%rsi, %r11
+	movq	(%r9), %rsi
+	movq	8(%r9), %rcx
+	rep movsb
+	movq	%r11, %rsi
+	leaq	4(%rsi), %rax
+	cmpq	%r8, %rax
+	ja	.Lrw_bad
+	movl	(%rsi), %ecx
+	movq	%rax, %rsi
+	bswapl	%ecx
+	testl	%ecx, %ecx
+	js	.Lrw_null
+	leaq	(%rsi,%rcx), %r11		/* r11 = end of this value */
+	cmpq	%r8, %r11
+	ja	.Lrw_bad
+	movq	16(%r9), %rax
+	cmpq	$1, %rax
+	jb	.Lrw_text
+	je	.Lrw_whole
+	cmpq	$2, %rax
+	je	.Lrw_bool
+/* a number: rdx looks ahead, ebx counts digits */
+	movq	%rsi, %rdx
+	xorl	%ebx, %ebx
+	cmpq	%r11, %rdx
+	je	.Lrw_text
+	cmpb	$'-', (%rdx)
+	jne	1f
+	incq	%rdx
+1:	cmpq	%r11, %rdx
+	je	.Lrw_text
+	cmpb	$'0', (%rdx)
+	jne	2f
+	incq	%rdx				/* 0 is alone before the point */
+	incl	%ebx
+	jmp	3f
+2:	call	.Lrw_digits
+	testl	%eax, %eax
+	je	.Lrw_text
+3:	cmpq	%r11, %rdx
+	jne	4f
+	cmpl	$18, %ebx
+	ja	.Lrw_text
+	jmp	.Lrw_copy
+4:	cmpb	$'.', (%rdx)
+	jne	5f
+	incq	%rdx
+	call	.Lrw_digits
+	testl	%eax, %eax
+	je	.Lrw_text
+	cmpq	%r11, %rdx
+	je	7f
+5:	movb	(%rdx), %al
+	orb	$32, %al
+	cmpb	$'e', %al
+	jne	.Lrw_text
+	incq	%rdx
+	cmpq	%r11, %rdx
+	je	.Lrw_text
+	cmpb	$'+', (%rdx)
+	je	6f
+	cmpb	$'-', (%rdx)
+	jne	61f
+6:	incq	%rdx
+61:	call	.Lrw_digits
+	testl	%eax, %eax
+	je	.Lrw_text
+	cmpq	%r11, %rdx
+	jne	.Lrw_text
+7:	cmpl	$15, %ebx
+	ja	.Lrw_text
+.Lrw_copy:
+	movq	%r11, %rcx
+	subq	%rsi, %rcx
+	rep movsb
+.Lrw_comma:
+	movq	%r11, %rsi
+.Lrw_comma2:
+	movb	$',', (%rdi)
+	incq	%rdi
+	addq	$24, %r9
+	decq	%r10
+	jmp	.Lrw_next
+.Lrw_whole:
+	movq	%rsi, %rdx
+	xorl	%ebx, %ebx
+	cmpq	%r11, %rdx
+	je	.Lrw_text
+	cmpb	$'-', (%rdx)
+	jne	1f
+	incq	%rdx
+1:	call	.Lrw_digits
+	testl	%eax, %eax
+	je	.Lrw_text
+	cmpq	%r11, %rdx
+	je	.Lrw_copy
+	jmp	.Lrw_text
+.Lrw_bool:
+	movl	$0x736c6166, %eax		/* fals e */
+	testl	%ecx, %ecx
+	je	1f
+	cmpb	$'t', (%rsi)
+	jne	1f
+	movl	$0x65757274, (%rdi)		/* true */
+	addq	$4, %rdi
+	jmp	.Lrw_comma
+1:	movl	%eax, (%rdi)
+	movb	$'e', 4(%rdi)
+	addq	$5, %rdi
+	jmp	.Lrw_comma
+.Lrw_null:
+	movl	$0x6c6c756e, (%rdi)		/* null */
+	addq	$4, %rdi
+	jmp	.Lrw_comma2
+.Lrw_text:
+	movb	$'"', (%rdi)
+	incq	%rdi
+1:	cmpq	%r11, %rsi
+	je	4f
+	movzbl	(%rsi), %eax
+	incq	%rsi
+	cmpl	$32, %eax
+	jb	3f
+	cmpl	$'"', %eax
+	je	2f
+	cmpl	$'\\', %eax
+	je	2f
+	movb	%al, (%rdi)
+	incq	%rdi
+	jmp	1b
+2:	movb	$'\\', (%rdi)
+	movb	%al, 1(%rdi)
+	addq	$2, %rdi
+	jmp	1b
+3:	movb	$'\\', (%rdi)
+	movb	$'n', 1(%rdi)
+	addq	$2, %rdi
+	cmpl	$10, %eax
+	je	1b
+	movb	$'t', -1(%rdi)
+	cmpl	$9, %eax
+	je	1b
+	movb	$'u', -1(%rdi)
+	movw	$0x3030, (%rdi)
+	movl	%eax, %edx
+	shrl	$4, %edx
+	addl	$'0', %edx
+	movb	%dl, 2(%rdi)
+	andl	$15, %eax
+	leal	'0'(%rax), %edx
+	leal	'a'-10(%rax), %eax
+	cmpl	$'9', %edx
+	cmovbe	%edx, %eax
+	movb	%al, 3(%rdi)
+	addq	$4, %rdi
+	jmp	1b
+4:	movb	$'"', (%rdi)
+	incq	%rdi
+	jmp	.Lrw_comma
+.Lrw_end:
+	cmpq	$0, 40(%rbp)
+	je	1f
+	decq	%rdi				/* over the last comma */
+1:	movb	$'}', (%rdi)
+	incq	%rdi
+	movq	%rdi, (%rbp)
+	movq	%r13, 16(%rbp)
+	incq	56(%rbp)
+	incq	%r12
+	jmp	.Lrs_one
+.Lrw_bad:
+	movq	$-1, %r12
+.Lrs_stop:
+	movq	%r12, %rdi
+	addq	$16, %rsp
+	popq	%r13
+	popq	%r12
+	popq	%rbp
+	jmp	sp_int
+/* rdx over the digits that follow; eax 0 when there is none */
+.Lrw_digits:
+	xorl	%eax, %eax
+1:	cmpq	%r11, %rdx
+	je	2f
+	movzbl	(%rdx), %ecx
+	subl	$'0', %ecx
+	cmpl	$9, %ecx
+	ja	2f
+	incq	%rdx
+	incl	%ebx
+	movl	$1, %eax
+	jmp	1b
+2:	ret
+
 /* h = (h + block) * r mod 2^130-5 on two words and a bit. r8 r9 r10 = h, r11 r14 = r, 48 = r1*5/4 */
 	.globl	h_mem_poly
 h_mem_poly:
@@ -1206,6 +1467,8 @@ n_mem_unb64: .string "mem_unb64"
 n_mem_chacha: .string "mem_chacha"
 n_mem_poly: .string "mem_poly"
 c_iiii:	.string	"iiii"
+	.globl	n_mem_rows
+n_mem_rows: .string "mem_rows"
 	.globl	n_mem_sha
 n_mem_sha: .string "mem_sha"
 	.balign	4

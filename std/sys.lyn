@@ -249,7 +249,7 @@ f/spread(s:S)>S{
   k:=ci("statx",[0-100,path,how,4095,b])
   ?k!=0{
     k=ffi_free(b)
-    ^[0,0,0,0,0,0,0]
+    ^[0,0,0,0,0,0,0,0-1]
   }
   m:=ffi_get(b,28,2)
   ?m<0{m=m+65536}
@@ -258,7 +258,7 @@ f/spread(s:S)>S{
   ?t==8{kind=1}
   ?t==4{kind=2}
   ?t==10{kind=3}
-  out:=[kind,ffi_get(b,40,8),ffi_get(b,112,8),m-t*4096,ffi_get(b,16,4),ffi_get(b,136,4)*1048576+ffi_get(b,140,4),ffi_get(b,32,8)]
+  out:=[kind,ffi_get(b,40,8),ffi_get(b,112,8),m-t*4096,ffi_get(b,16,4),ffi_get(b,136,4)*1048576+ffi_get(b,140,4),ffi_get(b,32,8),ffi_get(b,20,4)]
   k=ffi_free(b)
   ^out
 }
@@ -377,6 +377,25 @@ f/no_slash(p:S)>S{
   }
   ?ci("rmdir",[p])!=0{^false}
   ^ok
+}
+/// a folder for temporary files that only this user can open: NAME_UID in TMPDIR, or /tmp. The program ends when
+/// somebody else has made it first: what is written there could be read or changed
+.f/own_tmp(name:S)>S/io{
+  d:=env_get("TMPDIR")
+  ?d==""{d="/tmp"}
+  uid:=ci("getuid",[])
+  p:=join(d,str_join([name,str_int(uid)],"_"))
+  r:=ci("mkdir",[p,448])
+  a:=look(p,false)
+  ok:=get(a,0)==2
+  ?get(a,7)!=uid{ok=false}
+  /// 63 is what the group and the others could do
+  m:=get(a,3)
+  ?m-m/64*64!=0{ok=false}
+  ?ok==true{^p}
+  r=say(str_concat(p," is not a folder of ours: remove it, or set TMPDIR to another place"))
+  exit(1)
+  ^""
 }
 .f/unlink(p:S)>B/io{^ci("unlink",[p])==0}
 .f/rename(a:S,b:S)>B/io{^ci("rename",[a,b])==0}

@@ -3,6 +3,8 @@ i/net
 i/tls
 i/http
 i/proc
+i/sys
+i/hash
 
 /// One request to an address, with the certificate checked when it is https:
 ///   a := web.fetch("GET","https://example.org/x",["Accept: text/plain"],"",20000)
@@ -44,4 +46,183 @@ f/done(o:L[I])>I/io{
   r:=net.close(get(o,0))
   ?get(o,1)>0{r=proc.stop(get(o,1))}
   ^r
+}
+
+/// ---- files --------------------------------------------------------------------------------------------
+
+/// Brings a file, following redirections (never from https to http) and through the proxy of the system
+/// (HTTPS_PROXY, HTTP_PROXY, NO_PROXY). "" when it is there whole, else why not.
+///   why := web.save("https://example.org/a.tgz","/tmp/a.tgz",60000)     the time is for each wait
+.f/save(url0:S,path:S,ms:I)>S/io,fs{
+  url:=url0
+  turn:=0
+  @turn<10{
+    turn=turn+1
+    a:=one_file(url,path,ms)
+    ?get(a,0)=="file"{^""}
+    ?get(a,0)!="go"{^get(a,1)}
+    to:=get(a,1)
+    was:=http.address(url)
+    ?str_slice(to,0,1)=="/"{
+      ?str_slice(to,0,2)=="//"{to=str_join([get(was,0),":",to],"")}:{to=str_concat(str_slice(url,0,str_find(url,"://")+3+slash(url)),to)}
+    }
+    ?get(was,0)=="https"{?get(http.address(to),0)!="https"{^str_concat("sent to an address without encryption: ",to)}}
+    url=to
+  }
+  ^"too many redirections"
+}
+/// where the path starts, counted after ://
+f/slash(url:S)>I{
+  s:=str_slice(url,str_find(url,"://")+3,str_len(url))
+  k:=str_find(s,"/")
+  ?k<0{^str_len(s)}
+  ^k
+}
+f/setting(a:S)>S/io{
+  s:=env_get(a)
+  ?s!=""{^s}
+  ^env_get(str_lower(a))
+}
+f/direct(host:S)>B/io{
+  xs:=str_split(setting("NO_PROXY"),",")
+  i:=0
+  @i<len(xs){
+    s:=str_trim(get(xs,i))
+    ?str_slice(s,0,1)=="*"{s=str_slice(s,1,str_len(s))}
+    ?s!=""{
+      ?s==host{^true}
+      t:=s
+      ?str_slice(t,0,1)!="."{t=str_concat(".",t)}
+      k:=str_len(host)-str_len(t)
+      ?k>0{?str_slice(host,k,str_len(host))==t{^true}}
+    }
+    i=i+1
+  }
+  ^false
+}
+/// [fd, process of the TLS] and the reason in the second list
+f/line_to(a:L[S],ms:I,why:I)>L[I]/io,fs{
+  name:="HTTP_PROXY"
+  ?get(a,0)=="https"{name="HTTPS_PROXY"}
+  px:=setting(name)
+  ?direct(get(a,1))==true{px=""}
+  host:=get(a,1)
+  port:=get(a,2)
+  auth:=""
+  ?px!=""{
+    k:=str_find(px,"@")
+    ?k>0{
+      s:=str_find(px,"://")
+      auth=str_slice(px,s+3,k)
+      px=str_concat("http://",str_slice(px,k+1,str_len(px)))
+    }
+    p:=http.address(px)
+    host=get(p,1)
+    port=get(p,2)
+  }
+  fd:=net.dial(host,json_parse(port),ms)
+  ?fd<0{
+    r:=ffi_put(why,0,8,ffi_call(ffi_sym(0,"strdup"),[str_join(["connection to ",host," failed: ",net.why()],"")]))
+    ^[0-1,0]
+  }
+  ?get(a,0)!="https"{^[fd,0]}
+  ?px!=""{
+    q:=str_join(["CONNECT ",get(a,1),":",get(a,2)," HTTP/1.1\r\nHost: ",get(a,1),":",get(a,2),"\r\n"],"")
+    ?auth!=""{q=str_join([q,"Proxy-Authorization: Basic ",hash.text64(auth),"\r\n"],"")}
+    ok:=net.say(fd,str_concat(q,"\r\n"))
+    h:=net.reader(fd,ms)
+    s:=net.line(h)
+    t:=s
+    @t!=""{t=net.line(h)}
+    r:=net.free(h)
+    ?str_slice(s,8,12)!=" 200"{
+      r=ffi_put(why,0,8,ffi_call(ffi_sym(0,"strdup"),[str_concat("the proxy says no: ",s)]))
+      r=net.close(fd)
+      ^[0-1,0]
+    }
+  }
+  o:=tls.open(fd,get(a,1),"verify","","","")
+  s:=tls.greeting(get(o,0))
+  ?s=="ok"{^o}
+  r:=done(o)
+  r=ffi_put(why,0,8,ffi_call(ffi_sym(0,"strdup"),[s]))
+  ^[0-1,0]
+}
+/// what is waiting goes to the file: n bytes, or all of it when n is below 0
+f/pour(h:I,to:I,n0:I)>B/io{
+  n:=n0
+  @n!=0{
+    ?net.need(h,1)==false{^n<0}
+    k:=net.have(h)
+    ?n>0{?k>n{k=n}}
+    at:=0
+    @at<k{
+      w:=ffi_call(ffi_sym(0,"write"),[to,net.at(h)+at,k-at])
+      ?w<=0{^false}
+      at=at+w
+    }
+    r:=net.skip(h,k)
+    ?n>0{n=n-k}
+  }
+  ^true
+}
+f/one_file(url:S,path:S,ms:I)>L[S]/io,fs{
+  a:=http.address(url)
+  ?get(a,0)!="http"{?get(a,0)!="https"{^["no",str_concat("not a web address: ",url)]}}
+  ?http.count(get(a,2))<1{^["no",str_concat("not a port: ",get(a,2))]}
+  why:=ffi_mem(8)
+  r:=ffi_put(why,0,8,0)
+  o:=line_to(a,ms,why)
+  ?get(o,0)<0{^["no",ffi_str(ffi_get(why,0,8))]}
+  p:=get(a,3)
+  ?p==""{p="/"}
+  ?get(a,0)=="http"{?setting("HTTP_PROXY")!=""{?direct(get(a,1))==false{p=url}}}
+  ok:=net.say(get(o,0),str_join(["GET ",str_replace(p," ","%20")," HTTP/1.1\r\nHost: ",get(a,1),"\r\nUser-Agent: lyn\r\nAccept: */*\r\nConnection: close\r\n\r\n"],""))
+  h:=net.reader(get(o,0),ms)
+  out:=body_to(h,path)
+  r=net.free(h)
+  r=done(o)
+  ^out
+}
+f/body_to(h:I,path:S)>L[S]/io{
+  s:=net.line(h)
+  ?str_find(s,"HTTP/1.")!=0{^["no","no answer from the server"]}
+  status:=str_slice(s,9,12)
+  size:=0-1
+  chunks:=false
+  to:=""
+  s=net.line(h)
+  @s!=""{
+    k:=str_find(s,":")
+    name:=str_lower(str_trim(str_slice(s,0,k)))
+    v:=str_trim(str_slice(s,k+1,str_len(s)))
+    ?name=="content-length"{size=http.count(v)}
+    ?name=="transfer-encoding"{chunks=str_contains(str_lower(v),"chunked")}
+    ?name=="location"{to=v}
+    s=net.line(h)
+  }
+  ?str_slice(status,0,1)=="3"{?to!=""{^["go",to]}}
+  ?status!="200"{^["no",str_concat("the server answered ",status)]}
+  part:=str_concat(path,".part")
+  fd:=sys.create(part,0)
+  ?fd<0{^["no",sys.why(part)]}
+  ok:=true
+  ?chunks==true{
+    n:=1
+    @n>0{
+      n=http.hex(net.line(h))
+      ?n<0{ok=false}
+      ?n>0{
+        ok=pour(h,fd,n)
+        ?ok==false{n=0}:{s=net.line(h)}
+      }
+    }
+  }:{ok=pour(h,fd,size)}
+  r:=sys.close(fd)
+  ?ok==false{
+    gone:=sys.unlink(part)
+    ^["no","the file was cut before its end, or there is no room for it"]
+  }
+  ?sys.rename(part,path)==false{^["no",sys.why(path)]}
+  ^["file",""]
 }

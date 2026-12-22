@@ -190,5 +190,17 @@ f/main()>U/io,fs{
     i=i+1
   }
   ?bad==1{exit(2)}
-  ?hits==0{exit(1)}
+  ?hits==0{
+    /// somebody used to patterns would take this silence for "it is not there"
+    like:=str_slice(t,0,1)=="^"
+    ?str_slice(t,str_len(t)-1,str_len(t))=="$"{like=true}
+    xs:=["\\|",".*","\\w","\\s","\\b","\\.","\\(","[a-z]","[0-9]"]
+    i=0
+    @i<len(xs){
+      ?str_contains(t,get(xs,i))==true{like=true}
+      i=i+1
+    }
+    ?like==true{?str_contains(f,"q")==false{r:=sys.say("lyn grep: nothing. The text is taken as it is: there are no patterns yet")}}
+    exit(1)
+  }
 }
