@@ -4444,7 +4444,7 @@ sp_deg_degraded: .string "degraded"
 sp_deg_normal: .string "normal"
 /* F-LANG-06b: ML-KEM-1024, ML-DSA-87 and SLH-DSA of std/pqc.lyn, by tools/pqc_tool.lyn */
 	.macro	PQC what
-	.string	"e=$(readlink /proc/$PPID/exe); \"$e\" --eval \"${LYN_ROOT:-${e%/target/*}}/tools/pqc_tool.lyn\" \what"
+	.string	"\001tools/pqc_tool.lyn \what"
 	.endm
 sp_kg: PQC keygen
 sp_enc: PQC enc

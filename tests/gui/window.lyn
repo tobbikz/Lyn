@@ -1,0 +1,73 @@
+// expect: window all right
+// A real window, where there is somebody to show it to: its sizes, its text, the clipboard and what the system
+// does with it. Without a screen there is nothing to try. The clipboard gets back the text that it had.
+m/window_test
+i/win
+i/sys
+f/say(n:S,ok:B)>I/io{
+  ?ok==true{^0}
+  print(str_concat("FAIL ",n))
+  ^1
+}
+/// what arrives in `ms`, until one that begins like `want`
+f/until(h:I,want:S,ms:I)>S/io{
+  t0:=now_ms()
+  @now_ms()-t0<ms{
+    e:=win.next(h,20)
+    ?str_find(e,want)==0{^e}
+  }
+  ^""
+}
+f/draw(h:I,k:S)>I/io{
+  r:=win.begin(h)
+  r=win.box(h,0.0,0.0,2000.0,2000.0,0.0,k)
+  r=win.text(h,20.0,20.0,"Lyn: a window of ours ñ",16,0,"#ffffff")
+  ^win.present(h)
+}
+f/main()>U/io,fs{
+  screen:=true
+  ?sys.windows()==false{?env_get("DISPLAY")==""{screen=false}}
+  h:=0
+  ?screen==true{h=win.open("Lyn ñ",420,260,0)}
+  ?h==0{
+    print("window all right")
+    exit(0)
+  }
+  bad:=0
+  e:=until(h,"focus",400)
+  r:=draw(h,"#202830")
+  bad=bad+say("size at first",win.width(h)==420 and win.height(h)==260)
+  had:=win.paste(h)
+  r=win.copy(h,"one ñ €\ntwo\t3")
+  bad=bad+say("copy and paste",win.paste(h)=="one ñ €\ntwo\t3")
+  xs:=[]
+  %i~range(0,9000){xs=push(xs,str_concat("ñ ",str_int(i)))}
+  long:=str_join(xs," ")
+  r=win.copy(h,long)
+  bad=bad+say("a long one",win.paste(h)==long)
+  r=win.copy(h,had)
+  r=win.title(h,"Lyn: another title ñ")
+  ?sys.windows()==true{
+    r=win.maximize(h)
+    e=until(h,"size",1500)
+    r=draw(h,"#203830")
+    bad=bad+say(str_concat("maximized: ",e),win.width(h)>420 and win.height(h)>260)
+    r=win.maximize(h)
+    e=until(h,"size",1500)
+    bad=bad+say(str_concat("as it was: ",e),win.width(h)==420 and win.height(h)==260)
+    r=win.fullscreen(h)
+    e=until(h,"size",1500)
+    r=draw(h,"#382030")
+    full:=win.height(h)
+    bad=bad+say(str_concat("the whole screen: ",e),full>260)
+    r=win.fullscreen(h)
+    e=until(h,"size",1500)
+    bad=bad+say(str_concat("and back: ",e),win.width(h)==420 and win.height(h)==260)
+    r=win.decorate(h,0)
+    r=draw(h,"#202830")
+    e=until(h,"size",300)
+    bad=bad+say(str_concat("without its title: ",str_join([str_int(win.width(h)),str_int(win.height(h))],"x")),win.width(h)>=420 and win.height(h)>=260)
+  }
+  r=win.close(h)
+  ?bad==0{print("window all right")}
+}

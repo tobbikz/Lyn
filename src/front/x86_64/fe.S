@@ -2191,6 +2191,8 @@ lyn_root0:
 	.section	.rodata.str1.1
 .LCroot_exe:
 	.string	"/proc/self/exe"
+.LCroot_lib:
+	.string	"/lib/lyn/src/lyn.txt"
 .LCroot_tgt:
 	.string	"/target/"
 	.text
@@ -2217,11 +2219,36 @@ lyn_root:
 	leaq	.LCroot_tgt(%rip), %rsi
 	call	strstr@PLT
 	testq	%rax, %rax
-	je	.Lrt_home
+	je	.Lrt_beside
 	movb	$0, (%rax)
 	leaq	lyn_root_buf(%rip), %rax
 	cmpb	$0, (%rax)
 	jne	.Lrt_ret
+.Lrt_beside:				/* PREFIX/bin/lyn and PREFIX/lib/lyn, when that one is no link (`lyn install`) */
+	leaq	lyn_root_buf(%rip), %rdi
+	movl	$'/', %esi
+	call	strrchr@PLT
+	testq	%rax, %rax
+	je	.Lrt_home
+	movb	$0, (%rax)
+	leaq	lyn_root_buf(%rip), %rdi
+	movl	$'/', %esi
+	call	strrchr@PLT
+	testq	%rax, %rax
+	je	.Lrt_home
+	movq	%rax, (%rsp)
+	leaq	.LCroot_lib(%rip), %rsi
+	movq	%rax, %rdi
+	call	strcpy@PLT
+	leaq	lyn_root_buf(%rip), %rdi
+	xorl	%esi, %esi
+	call	access@PLT
+	testl	%eax, %eax
+	jne	.Lrt_home
+	movq	(%rsp), %rax
+	movb	$0, 8(%rax)
+	leaq	lyn_root_buf(%rip), %rax
+	jmp	.Lrt_ret
 .Lrt_home:
 	addq	$8, %rsp
 	jmp	lyn_root0
@@ -2692,6 +2719,37 @@ lex_all:
 	movl	$13, %eax			/* \\r was read as the letter r */
 	cmpb	$114, %r10b
 	je	.L633
+	cmpb	$120, %r10b			/* \x1b: a byte, by its two digits; it was read as x1b */
+	jne	.Lhex_no
+	movzbl	1(%rsi), %eax
+	call	.Lhex_one
+	js	.Lhex_no
+	movl	%eax, %ecx
+	shll	$4, %ecx
+	movzbl	2(%rsi), %eax
+	call	.Lhex_one
+	js	.Lhex_no
+	orl	%ecx, %eax
+	je	.Lhex_no			/* a text ends there */
+	addq	$2, %rdi
+	jmp	.L633
+.Lhex_one:					/* the digit al > eax, less than 0 when it is not one */
+	subl	$'0', %eax
+	js	1f
+	cmpl	$10, %eax
+	jb	2f
+	orl	$32, %eax
+	subl	$'a'-'0', %eax
+	js	1f
+	cmpl	$6, %eax
+	jae	1f
+	addl	$10, %eax
+2:	testl	%eax, %eax
+	ret
+1:	movl	$-1, %eax
+	testl	%eax, %eax
+	ret
+.Lhex_no:
 	cmpb	$116, %r10b
 	movl	%r10d, %eax
 	cmove	%r11d, %eax
@@ -8043,7 +8101,7 @@ import_module:
 	.section	.rodata.str1.8
 	.align 8
 .LC197:
-	.string	"e=$(readlink /proc/$PPID/exe); \"$e\" --eval \"${LYN_ROOT:-${e%%/target/*}}/tools/fetch.lyn\" '%s' 2>/dev/null"
+	.string	"\002tools/fetch.lyn %s"
 	.section	.rodata.str1.1
 .LC198:
 	.string	"E_NET: tools/fetch.lyn"
