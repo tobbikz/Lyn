@@ -7797,6 +7797,7 @@ sp_tab:
 	.quad	n_sqrt, h_sqrt
 	.quad	n_floor, h_floor
 	.quad	n_ceil, h_ceil
+	.quad	n_fma, h_fma
 	.quad	n_txt_slice, h_txt_slice
 	.quad	n_txt_list, h_txt_list
 	.quad	n_ffi_lib, h_ffi_lib

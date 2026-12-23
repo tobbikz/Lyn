@@ -1890,7 +1890,39 @@ jmath:
 	movq	8(%rax), %rdi
 	call	.Ljm_ok
 	jne	8f
-	movl	$8, %edi
+	cmpl	$3, 40(%rbx)
+	jne	11f
+	movq	32(%rbx), %rax
+	movq	16(%rax), %rdi
+	call	.Ljm_ok
+	jne	8f
+	movl	$16, %edi			/* three: the first two wait in memory */
+	call	jnew
+	pushq	%rax
+	pushq	%rax
+	movq	32(%rbx), %rax
+	movq	(%rax), %rdi
+	call	jf
+	movq	(%rsp), %rsi
+	JM	0x11, 0, 0xf2000000|OF
+	movq	32(%rbx), %rax
+	movq	8(%rax), %rdi
+	call	jf
+	movq	(%rsp), %rsi
+	addq	$8, %rsi
+	JM	0x11, 0, 0xf2000000|OF
+	movq	32(%rbx), %rax
+	movq	16(%rax), %rdi
+	call	jf
+	EM	0x0f,0x28,0xd0			/* movaps xmm2,xmm0 */
+	movq	(%rsp), %rsi
+	addq	$8, %rsi
+	JM	0x10, 1, 0xf2000000|OF
+	popq	%rsi
+	popq	%rsi
+	JM	0x10, 0, 0xf2000000|OF
+	jmp	2f
+11:	movl	$8, %edi
 	call	jnew
 	pushq	%rax
 	movq	32(%rbx), %rax
