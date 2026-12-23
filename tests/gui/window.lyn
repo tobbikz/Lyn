@@ -30,7 +30,7 @@ f/main()>U/io,fs{
   h:=0
   ?screen==true{h=win.open("Lyn ñ",420,260,0)}
   ?h==0{
-    print("window all right")
+    ?sys.windows()==true{print("FAIL no window")}:{print("window all right")}
     exit(0)
   }
   bad:=0
