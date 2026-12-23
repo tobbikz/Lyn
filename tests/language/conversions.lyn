@@ -1,0 +1,26 @@
+/// to_float and to_int in functions and loops of numbers.
+m/conversions
+f/half(x:I)>F{^to_float(x)*0.5}
+f/tr(x:F)>I{^to_int(x*1.5)}
+f/main()>U/io{
+  t:=0
+  s:=0.0
+  %i~range(0-5,1000){s=s+half(i) t=t+tr(to_float(i)*0.7)+to_int(half(i))}
+  print(s) print(t)
+  print(to_int(0.0/0.0)) print(to_int(1.0/0.0)) print(to_int(0.0-2.9)) print(to_float(3))
+  i:=0
+  u:=0
+  @i<2000{
+    x:=to_float(i*i-1000)/3.0
+    u=u+to_int(x)-to_int(0.0-x)
+    i=i+1
+  }
+  print(u)
+}
+// expect: 249742.5
+// expect: 773472
+// expect: -9223372036854775808
+// expect: -9223372036854775808
+// expect: -2
+// expect: 3
+// expect: 1775110466

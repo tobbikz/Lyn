@@ -1,0 +1,36 @@
+/// Rounds made one, where something is worked out twice and one of them is for nobody.
+m/rounds_joined
+f/main()>U/io{
+  s:=0
+  g:=0.0
+  u:=0.5
+  %i~range(0,2){
+    fz:=0.0-1.0
+    j:=0
+    @j<5{
+      a:=i*j
+      b:=(j+7)
+      c:=i
+      x:=fz
+      y:=u
+      k:=0
+      @k<5{
+        b=a/3
+        x=(((x/x)/(y-x))-u)
+        b=a-a/7*7+c-c/5*5
+        a=a+1
+        b=b+1
+        ?a==1{break}
+        k=k+1
+      }
+      s=s+b
+      fz=fz+0.25
+      j=j+1
+    }
+    u=u+0.125
+  }
+  print(s)
+  print(g)
+}
+// expect: 27
+// expect: 0

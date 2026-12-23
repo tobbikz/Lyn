@@ -684,20 +684,29 @@ jk_names:
 /* rdi a call of a kit > eax 1 when it is strict, edx its type (1 3 4, 6 not known) */
 	.type	jkind, @function
 jkind:
+	pushq	%rdi
 	movq	24(%rdi), %rdi
 	pushq	%rdi
 	call	jslot
 	popq	%rdi
 	testl	%eax, %eax
+	popq	%rax				/* the call */
 	jns	1f
+	pushq	%rax
 	call	jres
+	popq	%rcx
 	movl	36(%r11), %eax
 	movl	40(%r11), %edx
 	cmpl	$K_AT, 32(%r11)			/* get, in a loop of opt.S: what its lists have */
 	jne	2f
 	cmpl	$0, opt_elem(%rip)
 	je	2f
-	movl	opt_elem(%rip), %edx
+	pushq	%rax
+	movq	32(%rcx), %rdi
+	movq	(%rdi), %rdi
+	call	opt_listk
+	movl	%eax, %edx
+	popq	%rax
 2:	ret
 1:	xorl	%eax, %eax
 	movl	$6, %edx
@@ -1342,7 +1351,16 @@ ji:
 	cmpl	$5, %eax
 	je	.Lji_cmp
 	cmpl	$3, %eax
-	je	.Lji_call
+	jne	.Lji_gen
+	movq	%rbx, %rdi
+	call	opt_conv
+	cmpl	$2, %eax
+	jne	.Lji_call
+	movq	32(%rbx), %rax
+	movq	(%rax), %rdi
+	call	jf
+	EM	0xf2,0x48,0x0f,0x2c,0xc0	/* cvttsd2si rax,xmm0 */
+	jmp	.Lji_out
 .Lji_gen:
 	cmpl	$0, jpure(%rip)
 	jne	jno				/* any other: as a value, and its number */
@@ -1714,6 +1732,13 @@ jf:
 	JM	0x10, 0, 0xf2000000|OF
 	jmp	.Ljf_out
 1:	movq	%rbx, %rdi
+	call	opt_conv
+	cmpl	$1, %eax
+	jne	11f
+	movq	32(%rbx), %rax			/* a whole number is one also as it is */
+	movq	(%rax), %rbx
+	jmp	.Ljf_int
+11:	movq	%rbx, %rdi
 	call	jmath
 	testl	%eax, %eax
 	jne	.Ljf_out
@@ -1768,7 +1793,58 @@ jf:
 	popq	%rbx
 	ret
 /* rdi a call: of sin, pow...? then it is made straight, its answer in xmm0 > eax 1 */
-	.type	jmath, @function
+/* is the expression rdi to_float of a whole number (eax 1), or to_int of a Float (2)? > eax */
+	.globl	opt_conv
+opt_conv:
+	pushq	%rbx
+	pushq	%r12
+	subq	$8, %rsp
+	movq	%rdi, %rbx
+	xorl	%r12d, %r12d
+	cmpl	$3, (%rbx)
+	jne	8f
+	cmpl	$1, 40(%rbx)
+	jne	8f
+	movq	24(%rbx), %rdi
+	cmpl	$0x695f6f74, (%rdi)		/* to_i */
+	jne	1f
+	cmpw	$0x746e, 4(%rdi)
+	jne	8f
+	cmpb	$0, 6(%rdi)
+	jne	8f
+	movl	$2, %r12d
+	jmp	2f
+1:	cmpl	$0x665f6f74, (%rdi)		/* to_f */
+	jne	8f
+	cmpl	$0x74616f6c, 4(%rdi)		/* loat */
+	jne	8f
+	cmpb	$0, 8(%rdi)
+	jne	8f
+	movl	$1, %r12d
+2:	call	jslot
+	testl	%eax, %eax
+	jns	8f
+	movq	24(%rbx), %rdi
+	call	juser
+	testq	%rax, %rax
+	jne	8f
+	movq	32(%rbx), %rax
+	movq	(%rax), %rdi
+	call	jt
+	cmpl	$1, %r12d
+	je	3f
+	cmpl	$4, %eax
+	jne	8f
+	movl	%r12d, %eax
+	jmp	9f
+3:	cmpl	$1, %eax
+	jne	8f
+	jmp	9f
+8:	xorl	%eax, %eax
+9:	addq	$8, %rsp
+	popq	%r12
+	popq	%rbx
+	ret
 jmath:
 	pushq	%rbx
 	pushq	%r12
@@ -3383,7 +3459,11 @@ jinl:
 	PTR	%rcx, 0xbe
 	CALLS	nat_recis
 	jmp	.Ljk_yes
-1:	CALLS	nat_islist
+1:	JM	0x8b, 1				/* its tag: a list of any kind? */
+	EM	0x48,0xb8
+	movabsq	$1<<4|7<<44, %rax		/* PKI PKF PKS */
+	call	je8
+	EM	0x48,0x0f,0xa3,0xc8,0x0f,0x92,0xc0,0x0f,0xb6,0xc0
 	jmp	.Ljk_yes
 2:	addq	$24, %rsi			/* mov rax,[p+24]; mov rax,[rax+48*i+16] */
 	JM	0x8b, 0, W
@@ -3752,6 +3832,16 @@ jstmts:
 	call	juser
 	testq	%rax, %rax
 	jne	3f
+	movq	16(%rbx), %rdi			/* nor what is taken out of a list or a record: it is read first */
+	movq	24(%rdi), %rdi
+	call	jkit
+	cmpl	$K_ROW, %eax
+	je	20f
+	cmpl	$K_FF, %eax
+	jne	2f
+20:	leaq	jpk(%rip), %rcx
+	cmpb	$0, (%rcx,%r13)
+	je	3f
 2:	movl	$40, %edi
 	call	jnew
 	pushq	%rax
@@ -7579,6 +7669,23 @@ nat_grows:
 	ret
 /* the same, the value at rsi */
 	.type	nat_push, @function
+	.globl	nat_wants
+nat_wants:					/* the variable at rdi, a list of numbers that grows, will have rsi of them */
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	subq	$8, %rsp
+	movq	%rdi, %rbx
+	movl	(%rbx), %eax
+	subl	$PKI, %eax
+	cmpl	$1, %eax			/* or PKF */
+	ja	8f
+	movq	%rsi, %r14
+	movslq	32(%rbx), %r13
+	movq	24(%rbx), %rax
+	movl	$1, %r12d
+	jmp	33f
 nat_push:
 	call	nat_wide
 	pushq	%rbx
@@ -7639,6 +7746,8 @@ nat_push:
 32:	movq	$1, 16(%rbx)
 	movq	%rax, 24(%rbx)
 	movq	%r14, 8(%rbx)
+	cmpq	$1, %r12
+	je	8f
 4:	movq	8(%r12), %rcx
 	movq	%rcx, (%rax,%r13,8)
 	incq	%r13
