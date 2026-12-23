@@ -300,7 +300,8 @@ The three last columns are with `LYN_MEMO=0`. Up to 3% of difference is noise. W
 - The record that gets another one is a tie with C `-O3` here (2%), and 9% less than it on an i7-1355U. Each round waits for the one before it. Lyn makes the round in
   one step, that rounds once, as a guess, and beside it the two steps that the program says: where a bit is not the same, those are the ones that count. Which way is
   sooner depends on the processor, so both are measured with the first rounds and the rest is done with that one. The digits are those of C `-O3`. Native C does
-  only the one step: it takes less and says other last digits. A program in Lyn that wants that says it, `fma(a, b, c)`, and then it takes less than native C
+  only the one step: it takes less and says other last digits (`-3.67605013500175e+108`, and it is `-3.67605013499969e+108`). Native C with `-ffp-contract=off`, that
+  says the digits of the program, takes more than Lyn: 10.1 ms here, and 8.6 against 7.1 on the i7. A program in Lyn that wants that says it, `fma(a, b, c)`, and then it takes less than native C
   and native Rust, with the same digits as they.
 - `x * (1 - x) * 3.9` is a tie with all of them: three steps that wait for one another, in all. The guess was tried here too, and it is wrong once in eight: slower.
 
