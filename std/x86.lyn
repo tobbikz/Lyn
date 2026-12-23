@@ -4,6 +4,7 @@ i/sys
 /// An assembler and a linker for x86-64: files of assembly (the syntax of AT&T, as this repo writes it) become one program for Linux
 /// that needs nothing else. No other program is run.
 ///   s := x86.build(["a.S","b.S"],"out")      "" when it went well, else what is wrong and where
+///   s := x86.build_windows(files,"out.exe")  the same for Windows: `syscall` is a call of win_sys, and it begins at win_start (core/win.S)
 /// Sections: .text* .rodata* .init_array .data .data.core .bss .bss.core .bss.z .bss.zz, in this order in the program. __init_array_start,
 /// __init_array_end and _end are made here. Jumps are short when they can be, as other assemblers do it.
 ///
@@ -989,7 +990,12 @@ f/encode(a:I,r:I,size:I)>U/io{
     1>{alu(a,p1,size)}
     5>{lea(a,size)}
     4>{test(a,size)}
-    2>{bytes(a,p1,p2)}
+    2>{
+      ?p1==3845 and g(a,34)!=0{
+        b1(a,232)
+        later(a,0,name(a,g(a,34),7),0,104)
+      }:{bytes(a,p1,p2)}
+    }
     6>{
       ?g(x,0)==2{
         ?small(g(x,3)) and g(x,4)==0{b1(a,106) b1(a,g(x,3))}:{b1(a,104) put(a,x+24,4)}
@@ -2187,6 +2193,13 @@ f/read(a:I,f:S)>U/io{
   %f~files{read(a,f)}
   ^link(a,out)
 }
+.f/build_windows(files:L[S],out:S)>S/io{
+  a:=begin()
+  s(a,30,3000000)
+  s(a,34,c("strdup",["win_sys"]))
+  %f~files{read(a,f)}
+  ^link(a,out)
+}
 /// the bytes of the sections of one file, for tests: to.1 is .text, to.2 .rodata, to.4 .data. Names of other files count as 0
 .f/parts(file:S,to:S)>U/io{
   a:=begin()
@@ -2220,6 +2233,7 @@ f/read(a:I,f:S)>U/io{
 }
 f/link(a:I,out:S)>S/io{
   base:=4194304
+  win:=g(a,34)!=0
   %i~range(1,11){?g(part(a,i),0)==0{go(a,part(a,i))}}
   given(a,"__init_array_start",part(a,3),0)
   given(a,"__init_array_end",0,0)
@@ -2230,6 +2244,7 @@ f/link(a:I,out:S)>S/io{
   }
   /// where they go: headers, what is run and read; then what is written; then room
   at:=base+232
+  ?win==true{at=base+4096}
   file:=0
   x:=0
   %i~range(1,10){
@@ -2239,6 +2254,8 @@ f/link(a:I,out:S)>S/io{
     ?i==3{
       file=at-base
       at=at+4096
+      /// the parts of a program of Windows begin with a page
+      ?win==true{at=(at-1)/4096*4096}
     }
     at=(at+al-1)/al*al
     s(k,5,at)
@@ -2249,20 +2266,33 @@ f/link(a:I,out:S)>S/io{
   data_end:=g(part(a,5),5)+g(part(a,5),6)
   /// the file and the memory agree in their last 12 bits
   off:=file
-  ?data-base-off!=(data-base-off)/4096*4096{off=off+(data-base-off)-(data-base-off)/4096*4096}
+  ?win==true{off=(text_end-base-4096+1024+511)/512*512}:{?data-base-off!=(data-base-off)/4096*4096{off=off+(data-base-off)-(data-base-off)/4096*4096}}
   give_end(a,"__init_array_end",data+g(part(a,3),6))
   give_end(a,"_end",at)
   total:=off+data_end-data
   b:=room(total+4096)
+  /// where the first part is in the file, less where it is in memory
+  tb:=b-base
+  ?win==true{tb=b+1024-base-4096}
   %i~range(1,6){
     k:=part(a,i)
-    to:=b+g(k,5)-base
+    to:=tb+g(k,5)
     ?i>2{to=b+off+g(k,5)-data}
     copy(a,k,to)
   }
   /// and what was left for the end
   n:=g(a,5)
-  %i~range(0,n){fix(a,g(a,4)+i*64,b-base,b+off-data)}
+  %i~range(0,n){fix(a,g(a,4)+i*64,tb,b+off-data)}
+  ?win==true{
+    bad:=headers(a,b,base,text_end,off,data,data_end,at)
+    ?bad!=""{^bad}
+    size:=(total+511)/512*512
+    fd:=ci("open",[out,577,493])
+    ?fd<0{^sys.why(out)}
+    x=sys.write(fd,b,size)
+    x=sys.close(fd)
+    ^""
+  }
   start:=c("strdup",["_start"])
   o:=find(g(a,7),start,6,hash(start,6))
   ?o==0{^"there is no _start"}
@@ -2285,6 +2315,71 @@ f/link(a:I,out:S)>S/io{
   ?fd<0{^sys.why(out)}
   x=sys.write(fd,b,total)
   x=sys.close(fd)
+  ^""
+}
+/// where a name of all files is, 0 when nobody has it
+f/found(a:I,w:S)>I/io{
+  p:=c("strdup",[w])
+  n:=str_len(w)
+  o:=find(g(a,7),p,n,hash(p,n))
+  ?o==0{^0}
+  ?ffi_get(o,56,8)==0{^0}
+  ^far(a,ffi_get(o,56,8))
+}
+/// what goes before a program of Windows (PE32+): two parts, always at the same place, and what it asks of the system at win_imports
+f/headers(a:I,b:I,base:I,text_end:I,off:I,data:I,data_end:I,end:I)>S/io{
+  start:=found(a,"win_start")
+  asks:=found(a,"win_imports")
+  ?start==0 or asks==0{^"there is no win_start or no win_imports"}
+  x:=ffi_put(b,0,2,23117)
+  x=ffi_put(b,60,4,128)
+  h:=b+128
+  x=ffi_put(h,0,4,17744)
+  x=ffi_put(h,4,2,34404)
+  x=ffi_put(h,6,2,2)
+  x=ffi_put(h,20,2,240)
+  /// it does not move, it runs, it knows of more than 2 GB
+  x=ffi_put(h,22,2,35)
+  o:=h+24
+  x=ffi_put(o,0,2,523)
+  ts:=text_end-base-4096
+  ds:=(data_end-data+511)/512*512
+  x=ffi_put(o,4,4,off-1024)
+  x=ffi_put(o,8,4,ds)
+  x=ffi_put(o,16,4,start-base)
+  x=ffi_put(o,20,4,4096)
+  x=ffi_put(o,24,8,base)
+  x=ffi_put(o,32,4,4096)
+  x=ffi_put(o,36,4,512)
+  x=ffi_put(o,40,2,6)
+  x=ffi_put(o,48,2,6)
+  x=ffi_put(o,56,4,(end-base+4095)/4096*4096)
+  x=ffi_put(o,60,4,1024)
+  /// a program of the console; its data does not run
+  x=ffi_put(o,68,2,3)
+  x=ffi_put(o,70,2,33024)
+  /// the stack is all there from the beginning: nobody asks for it page by page
+  x=ffi_put(o,72,8,16777216)
+  x=ffi_put(o,80,8,16777216)
+  x=ffi_put(o,88,8,1048576)
+  x=ffi_put(o,96,8,4096)
+  x=ffi_put(o,108,4,16)
+  x=ffi_put(o,120,4,asks-base)
+  x=ffi_put(o,124,4,60)
+  t:=o+240
+  x=c("memcpy",[t,".text",5])
+  x=ffi_put(t,8,4,ts)
+  x=ffi_put(t,12,4,4096)
+  x=ffi_put(t,16,4,off-1024)
+  x=ffi_put(t,20,4,1024)
+  x=ffi_put(t,36,4,1610612768)
+  t=t+40
+  x=c("memcpy",[t,".data",5])
+  x=ffi_put(t,8,4,end-data)
+  x=ffi_put(t,12,4,data-base)
+  x=ffi_put(t,16,4,ds)
+  x=ffi_put(t,20,4,off)
+  x=ffi_put(t,36,4,3221225536)
   ^""
 }
 f/header(p:I,kind:I,how:I,off:I,at:I,size:I,room:I,al:I)>U/io{

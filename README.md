@@ -95,7 +95,7 @@ timeline
 
 ## Install (easy)
 
-Linux x86_64. Lyn builds itself: its own assembler and linker (`std/x86.lyn`), its own C library. No `cc`, `as`, `ld` or libc.
+Linux and Windows x86_64 (Windows: the console, see below). Lyn builds itself: its own assembler and linker (`std/x86.lyn`), its own C library. No `cc`, `as`, `ld` or libc.
 
 On a computer without a Lyn, get `lyn-linux-x86_64` from the [last release](https://github.com/tobbikz/Lyn/releases) and run it. It needs no
 other program, not even a shell:
@@ -119,7 +119,13 @@ target/debug/lyn install         # ~/.local/lib/lyn and ~/.local/bin/lyn
 target/debug/lyn seed            # target/lyn-linux-x86_64: the file of a release
 ```
 
-`lyn install /opt/lyn` puts it somewhere else. macOS and Windows wait for the runtime port: there is nothing to install there yet.
+`lyn install /opt/lyn` puts it somewhere else. macOS waits for the runtime port: there is nothing to install there yet.
+
+**Windows.** `lyn build --windows` makes `target/lyn.exe`, one file of 460 KB that needs nothing; there `lyn build` makes itself, and the bytes are the same as from Linux. It
+runs programs, `lyn qa`, the commands, `--aot` (a `.exe` of its own), other programs, the network and TLS with the certificates that Windows trusts. What it asks of the
+system is in one file, `src/host/x86_64/core/win.S`. `C:\Users\me` is `/c/Users/me` too. Tried with Wine: 143 of the 160 runs of `lyn qa` pass. Not there yet: windows on
+the screen (`std/gui.lyn`), terminals of its own (`proc.start_terminal`), images of the commands, `lyn seed`, `lyn as` for Windows, the kits that ask `sh`
+(`html_*`, `css_*` and the ones of `pqc`), and programs that `fork` one that has to live beside them.
 
 ---
 
@@ -304,6 +310,9 @@ The three last columns are with `LYN_MEMO=0`. Up to 3% of difference is noise. W
   says the digits of the program, takes more than Lyn: 10.1 ms here, and 8.6 against 7.1 on the i7. A program in Lyn that wants that says it, `fma(a, b, c)`, and then it takes less than native C
   and native Rust, with the same digits as they.
 - `x * (1 - x) * 3.9` is a tie with all of them: three steps that wait for one another, in all. The guess was tried here too, and it is wrong once in eight: slower.
+- A function that gets two lists and gives a new one, called 200 times with 20,000 Floats (`tests/bench/mapped.lyn`, not in the table): 19 ms, and C `-O3` 4.2. The loop is
+  as fast as in C; what takes the time is that the answer of a function is a list of values, not of numbers, and it is made again each time. Written in the loop
+  that calls it, it is 2 ms.
 
 What two of the numbers are, so that nobody takes them for what they are not. `x * 0.5 + 1.25` comes to 2.5 after some fifty rounds and stays there: Lyn sees that
 a round left it as it was, to the last bit, and the ones that are left are over. C and Rust do the 100 million. While the number changes, each round takes the same as

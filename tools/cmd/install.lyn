@@ -24,6 +24,14 @@ f/main()>U/io,fs{
   ok=sys.remove_tree(home)
   ?sys.rename(new,home)==false{r=sys.fail(sys.why(home))}
   bin:=str_concat(home,"/target/release/lyn")
+  ?str_contains(me,".exe")==true{
+    /// Windows: links are not for everybody there
+    ok=sys.unlink(str_concat(bin,".exe"))
+    ok=sys.rename(bin,str_concat(bin,".exe"))
+    r=sys.line(str_join(["installed ",bin,".exe"],""))
+    r=sys.line(str_join(["add its folder to your Path: ",sys.folder(bin)],""))
+    exit(0)
+  }
   r=proc.run_here([bin,"--images"],[])
   r=sys.mkdirs(sys.join(prefix,"bin"))
   link:=sys.join(prefix,"bin/lyn")

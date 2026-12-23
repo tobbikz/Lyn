@@ -204,6 +204,9 @@ f/spread(s:S)>S{
   }
   ?k<0{k=fail(why(path))}
   ?fd>0{k=close(fd)}
+  /// the zero: memory that somebody had before is not clean
+  k=ffi_put(b,n,1,0)
+  k=ffi_put(b,n+1,1,0)
   ^[b,n]
 }
 /// the lines of files or of the standard input

@@ -1,0 +1,18 @@
+m/mapped
+f/mixed(xs:L[F],ys:L[F],k:F)>L[F]{
+  zs:=[]
+  i:=0
+  @i<len(xs){zs=push(zs,fma(get(xs,i),k,get(ys,i))) i=i+1}
+  ^zs
+}
+f/main()>U/io{
+  xs:=[]
+  ys:=[]
+  %i~range(0,20000){xs=push(xs,to_float(i)*0.37) ys=push(ys,to_float(i)*0.5)}
+  s:=0.0
+  %k~range(0,200){
+    zs:=mixed(xs,ys,2.5)
+    s=s+get(zs,k)
+  }
+  print(s)
+}

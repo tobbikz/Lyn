@@ -1,0 +1,55 @@
+/// A function that gets lists and gives another one, called many times: what its loop asks before it begins is about its own variables, and nothing that another
+/// loop left. And `fma` over lists, that goes by fours, rounds each one once.
+m/list_functions
+f/mixed(xs:L[F],ys:L[F],k:F)>L[F]{
+  zs:=[]
+  i:=0
+  @i<len(xs){zs=push(zs,fma(get(xs,i),k,get(ys,i))) i=i+1}
+  ^zs
+}
+f/twice(xs:L[I],n:I)>L[I]{
+  zs:=[]
+  i:=0
+  @i<n{
+    ?get(xs,i)>5{zs=push(zs,get(xs,i)*2)}
+    i=i+1
+  }
+  ^zs
+}
+f/main()>U/io{
+  xs:=[]
+  ys:=[]
+  is:=[]
+  %i~range(0,103){xs=push(xs,1.0+to_float(i)*0.0000000149011612) ys=push(ys,0.0-1.0) is=push(is,i-3)}
+  t:=0
+  s:=0.0
+  %r~range(0,50){
+    zs:=mixed(xs,ys,1.0000000149011612)
+    s=s+get(zs,r)
+    t=t+len(twice(is,103))+get(twice(is,r+20),2)
+  }
+  zs:=mixed(xs,ys,1.0000000149011612)
+  %i~[0,1,2,3,4,50,101,102]{
+    print(get(zs,i))
+    print(get(zs,i)==fma(get(xs,i),1.0000000149011612,0.0-1.0))
+  }
+  print(s) print(t)
+}
+// expect: 1.4901161193847656e-08
+// expect: true
+// expect: 2.980232260973992e-08
+// expect: true
+// expect: 4.470348402563218e-08
+// expect: true
+// expect: 5.960464544152444e-08
+// expect: true
+// expect: 7.45058068574167e-08
+// expect: true
+// expect: 7.599592322105053e-07
+// expect: true
+// expect: 1.5199184648650998e-06
+// expect: true
+// expect: 1.5348196262809921e-06
+// expect: true
+// expect: 1.8998980801043786e-05
+// expect: 5500

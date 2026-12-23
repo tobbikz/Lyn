@@ -2,21 +2,40 @@ m/build
 i/sys
 i/proc
 i/x86
-/// build [OUT]               this checkout of Lyn, by itself and with nothing else; OUT is target/debug/lyn
+/// build [--windows | --linux] [OUT]   this checkout of Lyn, by itself and with nothing else, for the system where it runs or for the
+/// other one: the bytes are the same. OUT is target/debug/lyn, or target/lyn.exe for Windows
 /// It needs a Lyn that runs: the one that is there, or any other (lyn build in this folder).
 f/main()>U/io,fs{
-  p:=sys.names(sys.known(args(),"",""),"")
+  here:=str_contains(sys.full("/proc/self/exe"),".exe")
+  win:=here
+  given:=[]
+  %s~args(){
+    ?s=="--windows"{win=true}:{?s=="--linux"{win=false}:{given=push(given,s)}}
+  }
+  p:=sys.names(sys.known(given,"",""),"")
   ?file_exists("src/lyn.txt")==false{r:=sys.fail("run it in the folder of Lyn, where src/lyn.txt is")}
   out:="target/debug/lyn"
+  ?win==true{out="target/lyn.exe"}
   ?len(p)>0{out=get(p,0)}
   r:=sys.mkdirs(sys.folder(out))
   files:=[]
   %w~str_split(read_file("src/lyn.txt"),"\n"){?str_contains(w,".S"){files=push(files,str_trim(w))}}
   /// to the side and then in its place: it may be the one that is running
   new:=str_concat(out,".new")
-  bad:=x86.build(files,new)
+  bad:=""
+  ?win==true{
+    /// beside the other ones of the system: an image of a command has not their variables
+    all:=[get(files,0),"src/host/x86_64/core/win.S"]
+    %w~list_slice(files,1,len(files)){all=push(all,w)}
+    bad=x86.build_windows(all,new)
+  }:{bad=x86.build(files,new)}
   ?bad!=""{r=sys.fail(bad)}
   ?sys.rename(new,out)==false{r=sys.fail(sys.why(out))}
+  /// images are only for Linux, and made there
+  ?win==true or here==true{
+    r=sys.line(str_concat("built ",out))
+    exit(0)
+  }
   ok:=sys.remove_tree(str_concat(out,".images"))
   ?proc.run_here([sys.full(out),"--images"],[])!=0{r=sys.fail("its images could not be made")}
   r=sys.line(str_concat("built ",out))

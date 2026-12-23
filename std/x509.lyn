@@ -11,6 +11,8 @@ i/big
 /// and not known here refuses the certificate, name constraints too.
 /// Revocation: with lists of revoked ones (PEM "X509 CRL") in the file SSL_CRL_FILE names, or in the one of `ca`, the certificate of the
 /// server needs a list of its authority that is signed by it and not out of date, and may not be in it. Nothing is asked of the network.
+/// The other way is an answer of its authority that the server itself brings (OCSP, RFC 6960): `stapled` reads it. One that says "revoked"
+/// refuses the certificate. Without a good one it goes on as before, but not when the certificate says that it always comes with one.
 
 f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
 
@@ -110,6 +112,7 @@ f/date(a:L[I])>I/io{
 /// 13 key: 1 RSA, 32 P-256, 48 P-384, 0 other  14 number or point  15 length  16 exponent  17 length
 /// 18 is a CA  19 path length, -1 none  20 may sign certificates  21 may be a server  22 names  23 length
 /// 24 something critical is not known here  25 may sign  26 serial number  27 length
+/// 28 it has to come with an answer of OCSP  29 it may sign those  30 its key as it is written  31 length
 f/signed_with(a:L[I])>I/io{
   o:=der(get(a,1),get(a,2))
   s:=hex(o)
@@ -134,6 +137,7 @@ f/key(x0:L[I],a:L[I])>L[I]/io{
   ?get(bits,0)!=3{^x}
   ?get(bits,2)-get(bits,1)<2{^x}
   ?mem_be(get(bits,1),0,1)!=0{^x}
+  x=put(put(x,30,get(bits,1)+1),31,get(bits,2)-get(bits,1)-1)
   kind:=hex(o)
   ?kind=="2a864886f70d010101"{
     s:=der(get(bits,1)+1,get(bits,2))
@@ -217,6 +221,20 @@ f/extension(x0:L[I],a:L[I])>L[I]/io{
       p:=hex(k)
       ?p=="2b06010505070301"{x=put(x,21,1)}
       ?p=="551d2500"{x=put(x,21,1)}
+      ?p=="2b06010505070309"{x=put(x,29,1)}
+      at=get(k,2)
+    }
+    ^x
+  }
+  /// what it asks of the server (RFC 7633): 5 is an answer of OCSP
+  ?id=="2b06010505070118"{
+    s:=der(b,top)
+    ?get(s,0)!=48{^put(x,24,1)}
+    at:=get(s,1)
+    @at<get(s,2){
+      k:=der(at,get(s,2))
+      ?get(k,0)!=2{^put(x,24,1)}
+      ?hex(k)=="05"{x=put(x,28,1)}
       at=get(k,2)
     }
     ^x
@@ -233,7 +251,7 @@ f/extension(x0:L[I],a:L[I])>L[I]/io{
 /// [] when it cannot be read
 .f/read(at:I,n:I)>L[I]/io{
   no:=[]
-  x:=[at,n,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0-1,1,1,0,0,0,1,0,0]
+  x:=[at,n,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0-1,1,1,0,0,0,1,0,0,0,0,0,0]
   all:=der(at,at+n)
   ?get(all,0)!=48{^no}
   ?get(all,2)!=at+n{^no}
@@ -501,6 +519,118 @@ f/revoked(x:L[I],up:L[I],lists:L[I],deep:I,now:I)>S/io{
   }
   ^why
 }
+/// who signed x, among the ones the server sent and the ones we trust; [] nobody
+f/signer(x:L[I],more:L[L[I]],roots:L[I])>L[I]/io{
+  %up~more{?made_by(x,up)==true{^up}}
+  i:=0
+  @i<len(roots){
+    ?c("memmem",[get(roots,i),get(roots,i+1),get(x,4),get(x,5)])!=0{
+      up:=read(get(roots,i),get(roots,i+1))
+      ?len(up)>0{?made_by(x,up)==true{^up}}
+    }
+    i=i+2
+  }
+  ^[]
+}
+/// n bytes of an answer of OCSP about x, whose authority is up: 1 it is good, 2 it was revoked, 0 the answer is worth nothing: broken, of
+/// another one, out of date, or not signed by who may
+.f/stapled(x:L[I],up:L[I],at:I,n:I,now:I)>I/io{
+  all:=der(at,at+n)
+  st:=der(get(all,1),get(all,2))
+  ?get(all,0)!=48 or get(st,0)!=10{^0}
+  ?hex(st)!="00"{^0}
+  in:=der(get(st,2),get(all,2))
+  s:=der(get(in,1),get(in,2))
+  ?get(in,0)!=160 or get(s,0)!=48{^0}
+  o:=der(get(s,1),get(s,2))
+  ?hex(o)!="2b0601050507300101"{^0}
+  box:=der(get(o,2),get(s,2))
+  ?get(box,0)!=4{^0}
+  basic:=der(get(box,1),get(box,2))
+  ?get(basic,0)!=48{^0}
+  tbs:=der(get(basic,1),get(basic,2))
+  alg:=der(get(tbs,2),get(basic,2))
+  sig:=der(get(alg,2),get(basic,2))
+  ?get(tbs,0)!=48 or get(alg,0)!=48 or get(sig,0)!=3{^0}
+  ?get(sig,2)-get(sig,1)<2{^0}
+  how:=signed_with(alg)
+  msg:=get(basic,1)
+  ml:=get(tbs,2)-msg
+  /// by the authority, or by one that the authority made for this
+  ok:=signed(up,how,false,get(sig,1)+1,get(sig,2)-get(sig,1)-1,msg,ml)
+  ?ok==false{
+    cs:=der(get(sig,2),get(basic,2))
+    ?get(cs,0)!=160{^0}
+    q:=der(get(cs,1),get(cs,2))
+    ?get(q,0)!=48{^0}
+    p:=get(q,1)
+    many:=0
+    @p<get(q,2) and many<4 and ok==false{
+      k:=der(p,get(q,2))
+      ?get(k,0)!=48{^0}
+      y:=read(p,get(k,2)-p)
+      ?len(y)>0{?get(y,29)==1 and get(y,24)==0 and get(y,25)==1{?now>=get(y,8) and now<=get(y,9){?made_by(y,up)==true{
+        ok=signed(y,how,false,get(sig,1)+1,get(sig,2)-get(sig,1)-1,msg,ml)
+      }}}}
+      p=get(k,2)
+      many=many+1
+    }
+  }
+  ?ok==false{^0}
+  end:=get(tbs,2)
+  k:=der(get(tbs,1),end)
+  ?get(k,0)==160{k=der(get(k,2),end)}
+  ?get(k,0)!=161 and get(k,0)!=162{^0}
+  k=der(get(k,2),end)
+  ?date(k)<0{^0}
+  list:=der(get(k,2),end)
+  ?get(list,0)!=48{^0}
+  p:=get(list,1)
+  @p<get(list,2){
+    one:=der(p,get(list,2))
+    ?get(one,0)!=48{^0}
+    p=get(one,2)
+    id:=der(get(one,1),get(one,2))
+    al:=der(get(id,1),get(id,2))
+    nh:=der(get(al,2),get(id,2))
+    kh:=der(get(nh,2),get(id,2))
+    no:=der(get(kh,2),get(id,2))
+    ?get(id,0)!=48 or get(al,0)!=48 or get(nh,0)!=4 or get(kh,0)!=4 or get(no,0)!=2{^0}
+    ?same(get(no,1),get(no,2)-get(no,1),get(x,26),get(x,27))==false{continue}
+    /// the digest here is only a name, not a signature: SHA-1 is what everybody uses for it
+    d:=hex(der(get(al,1),get(al,2)))
+    kind:=0
+    z:=20
+    ?d=="2b0e03021a"{kind=1}
+    ?d=="608648016503040201"{
+      kind=256
+      z=32
+    }
+    ?kind==0{continue}
+    a:=hash.of(kind,get(up,6),get(up,7))
+    b:=hash.of(kind,get(up,30),get(up,31))
+    fine:=same(a,z,get(nh,1),get(nh,2)-get(nh,1)) and same(b,z,get(kh,1),get(kh,2)-get(kh,1))
+    r:=ffi_free(a)
+    r=ffi_free(b)
+    ?fine==false{continue}
+    say:=der(get(id,2),get(one,2))
+    from:=der(get(say,2),get(one,2))
+    ?date(from)<0{^0}
+    /// clocks differ: five minutes
+    ?now+300<date(from){continue}
+    t:=der(get(from,2),get(one,2))
+    until:=date(from)+604800
+    ?get(t,0)==160{
+      until=date(der(get(t,1),get(t,2)))
+      ?until<0{^0}
+    }
+    ?now>until+300{continue}
+    ?get(say,0)==161{^2}
+    ?get(say,0)==128{^1}
+    ^0
+  }
+  ^0
+}
 /// roots: [at, length, ...]. more: the others the server sent
 f/climb(x:L[I],more:L[L[I]],roots:L[I],lists:L[I],deep:I,now:I)>S/io{
   i:=0
@@ -545,8 +675,10 @@ f/climb(x:L[I],more:L[L[I]],roots:L[I],lists:L[I],deep:I,now:I)>S/io{
   }
   ^why
 }
-/// chain: certificates already read, the one of the server first. ca: a file with more to trust, or ""
-.f/trust(chain:L[L[I]],host:S,ca:S,now:I)>S/io,fs{
+/// chain: certificates already read, the one of the server first. ca: a file with more to trust, or "". at, n: the answer of OCSP that came
+/// with it, 0 0 without one
+.f/trust(chain:L[L[I]],host:S,ca:S,now:I)>S/io,fs{^trusted(chain,host,ca,now,0,0)}
+.f/trusted(chain:L[L[I]],host:S,ca:S,now:I,at:I,n:I)>S/io,fs{
   ?len(chain)==0{^"the server sent no certificate"}
   x:=get(chain,0)
   s:=usable(x,0,now)
@@ -582,7 +714,17 @@ f/climb(x:L[I],more:L[L[I]],roots:L[I],lists:L[I],deep:I,now:I)>S/io{
       i=i+1
     }
   }
-  ^climb(x,list_slice(chain,1,len(chain)),roots,lists,0,now)
+  rest:=list_slice(chain,1,len(chain))
+  s=climb(x,rest,roots,lists,0,now)
+  ?s!=""{^s}
+  says:=0
+  ?n>0{
+    up:=signer(x,rest,roots)
+    ?len(up)>0{says=stapled(x,up,at,n,now)}
+  }
+  ?says==2{^"it was revoked"}
+  ?says==0{?get(x,28)==1{^"it has to come with a proof of its authority that it was not revoked, and the server has no good one"}}
+  ^""
 }
 
 /// ---- a key of our own -----------------------------------------------------------------------------------------
