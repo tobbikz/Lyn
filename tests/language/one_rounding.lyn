@@ -1,0 +1,39 @@
+/// fma(a,b,c) is a*b+c rounded once, in any processor: in loops, by itself, with whole numbers, and with what is too big or too small.
+m/one_rounding
+f/sum(xs:L[F],ys:L[F])>F{
+  t:=0.0
+  i:=0
+  @i<len(xs){t=fma(get(xs,i),get(ys,i),t) i=i+1}
+  ^t
+}
+f/main()>U/io{
+  print(fma(3,4,5)) print(fma(2.5,2,0.0-5.0))
+  a:=0.1
+  print(fma(a,a,0.0-a*a)) print(fma(a,10.0,0.0-1.0)) print(a*10.0-1.0)
+  xs:=[]
+  %i~range(0,300){xs=push(xs,to_float(i)/7.0-3.0)}
+  print(sum(xs,xs))
+  x:=1.0
+  v:=0.0
+  %i~range(0,1000){
+    w:=fma(v,0.01,x)
+    v=fma(x,0.0-0.01,v)
+    x=w
+  }
+  print(x) print(v)
+  big:=pow(2.0,1023.0)
+  tiny:=pow(2.0,0.0-1074.0)
+  print(fma(big,2.0,0.0-big)) print(fma(tiny,0.5,tiny)) print(fma(tiny,tiny,1.0)) print(fma(big,big,0.0-big))
+}
+// expect: 17
+// expect: 0
+// expect: -8.326672684688674e-19
+// expect: 5.551115123125783e-17
+// expect: 0
+// expect: 147013.26530612246
+// expect: -0.8822800182040436
+// expect: 0.5716181960724352
+// expect: 8.98846567431158e+307
+// expect: 9.88131291682493e-324
+// expect: 1
+// expect: inf
