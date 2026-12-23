@@ -685,18 +685,15 @@ h_map_or:
 	jne	1b
 	jmp	.Lmo_hit
 .Lmo_map:
-	movq	16(%rsp), %r14
-1:	decl	%ebx
+	movq	16(%rsp), %rdi
+	movq	56(%rsp), %rsi
+	movl	%ebx, %edx
+	call	mfind
+	testq	%rax, %rax
 	js	.Lmo_other
-	movslq	%ebx, %rax
-	movq	(%r14,%rax,8), %rdi
 	imulq	$40, %rax, %rax
 	addq	24(%rsp), %rax
 	movq	%rax, 80(%rsp)
-	movq	56(%rsp), %rsi
-	call	strcmp@PLT
-	testl	%eax, %eax
-	jne	1b
 .Lmo_hit:
 	movq	80(%rsp), %rsi
 	movdqu	(%rsi), %xmm0

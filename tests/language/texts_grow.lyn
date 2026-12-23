@@ -1,0 +1,95 @@
+m/texts_grow
+/// a text that grows at its end, by several ways, while others keep what it was
+f/twice(s:S)>S{^str_concat(s,s)}
+f/row(n:I)>S{
+  s:=""
+  i:=0
+  @i<n{s=str_concat(str_concat(s,str_int(i)),",") i=i+1}
+  ^s
+}
+f/count(s:S,c:I)>I{
+  n:=0
+  i:=0
+  @i<str_len(s){
+    ?str_code(s,i)/8==c{n=n+1}
+    i=i+1
+  }
+  ^n
+}
+f/main()>U/io{
+  s:="a"
+  old:=s
+  all:=[]
+  i:=0
+  @i<6{
+    s=str_concat(s,"bc")
+    ?i==2{old=s}
+    all=push(all,s)
+    i=i+1
+  }
+  print(s) print(old) print(all)
+  s=str_concat(s,s)
+  print(str_len(s))
+  s=str_concat(str_concat(s,"-"),str_int(str_len(s)))
+  print(s)
+  print(str_len(row(5000)))
+  print(row(12))
+  print(twice(row(3)))
+  t:="ñandú, €uro, 𝄞 y más"
+  u:=""
+  i=0
+  @i<str_len(t){
+    c:=str_code(t,i)
+    ?str_slice(t,i,i+1)==","{u=str_concat(u,";")}:{u=str_concat(u,str_chr(c/8))}
+    i=i+c-c/8*8
+  }
+  print(u)
+  u=""
+  i=0
+  @i<30{u=str_concat(str_concat(u,str_slice(t,i,i+2)),t) i=i+7}
+  print(str_len(u))
+  print(count(row(400),44))
+  print(count(t,8364))
+  n:=0
+  i=0-3
+  @i<40{
+    ?str_slice(t,2,4)==str_slice(t,2,4)&&str_slice("abc",i,i+1)!="b"{n=n+1}
+    n=n+str_code(t,i)
+    i=i+1
+  }
+  print(n)
+  i=0
+  n=0
+  k:="key=value;key=other;kei=no;"
+  @i<str_len(k){
+    ?str_slice(k,i,i+4)=="key="{n=n+1}
+    ?str_slice(k,i,i+3)!="kei"{n=n+100}
+    i=i+1
+  }
+  print(n)
+  i=0
+  n=0
+  e:="one, two"
+  @i<str_len(e)+2{
+    ?str_slice(e,i,i*3)=="two"{n=n+1}
+    ?str_slice(e,i,99)=="wo"{n=n+10}
+    ?str_slice(e,i,i+9)=="o"{n=n+100}
+    i=i+1
+  }
+  print(n)
+}
+// expect: abcbcbcbcbcbc
+// expect: abcbcbc
+// expect: [abc, abcbc, abcbcbc, abcbcbcbc, abcbcbcbcbc, abcbcbcbcbcbc]
+// expect: 26
+// expect: abcbcbcbcbcbcabcbcbcbcbcbc-26
+// expect: 23890
+// expect: 0,1,2,3,4,5,6,7,8,9,10,11,
+// expect: 0,1,2,0,1,2,
+// expect: ñandú; €uro; 𝄞 y más
+// expect: 148
+// expect: 400
+// expect: 1
+// expect: 5229070
+// expect: 2602
+// expect: 111

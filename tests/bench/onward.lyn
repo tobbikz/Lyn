@@ -1,0 +1,18 @@
+m/onward
+f/go(xs:L[I])>I{
+  zs:=[]
+  s:=0
+  %x~xs{s=s+x zs=push(zs,s)}
+  ^get(zs,len(zs)-1)
+}
+f/main()>U/io{
+  xs:=[]
+  v:=12345
+  %i~range(0,20000){
+    v=(v*1103515245+12345)-(v*1103515245+12345)/2147483648*2147483648
+    xs=push(xs,v)
+  }
+  t:=0
+  %r~range(0,1000){t=t+go(xs)}
+  print(t)
+}

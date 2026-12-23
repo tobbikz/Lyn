@@ -1527,6 +1527,7 @@ rs_find:
 	.size	rs_find, .-rs_find
 
 /* rsi → UTF-8: eax=codepoint ecx=bytes. A bad byte counts as one character U+FFFD */
+	.globl	rs_utf8
 	.type	rs_utf8, @function
 rs_utf8:
 	movzbl	(%rsi), %eax

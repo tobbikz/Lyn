@@ -1,0 +1,58 @@
+m/number_sums
+/// loops that only add what goes with their index, or count: all of it at once (nat_fold), and the same when it cannot be
+f/steps(i:I,n:I,by:I)>I/io{
+  s:=0
+  @i<n{
+    s=s+i*3+1
+    i=i+by
+  }
+  print(i)
+  ^s
+}
+f/count(n:I,k:I)>I{
+  a:=0
+  b:=0
+  %i~range(0,n){
+    ?i<k{a=a+1}
+    ?i>=k{b=b+1}
+  }
+  ^a*1000000+b
+}
+f/main()>U/io{
+  s:=0 %k~range(0,1000000){s=s+k} print(s)
+  s=0-7 %k~range(0,100000){s=s+k*k} print(s)
+  s=5 %k~range(0,1000){s=s-k} print(s)
+  s=0 %k~range(0,1000){s=s+k s=s-2*k} print(s)
+  print(steps(3,1000,1)) print(steps(3,1000,7)) print(steps(0-50,1000,3)) print(steps(5,5,1)) print(steps(0,70,1))
+  print(count(1000,300)) print(count(1000,0-1)) print(count(1000,1000)) print(count(1000,9000000000000000000)) print(count(70,69))
+  c:=0
+  %i~range(0,300){%j~range(0,200){?i<j{c=c+1}}}
+  print(c)
+  %i~range(0,300){%j~range(0,200){?j==i{c=c+1}}}
+  print(c)
+  s=9223372036854770000
+  %k~range(0,101){s=s+k}
+  print(s)
+}
+// expect: 499999500000
+// expect: 333328333349993
+// expect: -499495
+// expect: -499500
+// expect: 1000
+// expect: 1499488
+// expect: 1004
+// expect: 214643
+// expect: 1000
+// expect: 497525
+// expect: 5
+// expect: 0
+// expect: 70
+// expect: 7315
+// expect: 300000700
+// expect: 1000
+// expect: 1000000000
+// expect: 1000000000
+// expect: 69000001
+// expect: 19900
+// expect: 20100
+// expect: 9223372036854775050

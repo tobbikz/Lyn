@@ -1,0 +1,67 @@
+m/dead_question
+/// what a loop works out and nobody reads
+f/rounds(i:I,j:I,u:F,fz:F)>I{
+  a:=i
+  x:=u
+  k:=0
+  @k<5{
+    ?a>23{a=a+1}
+    x=((fz*4.0)-fz)
+    ?k>12{^7}
+    x=((u*(x+fz))*fz)
+    k=k+1
+  }
+  ^k
+}
+f/first(j:I)>I{
+  a:=j
+  c:=j
+  k:=0
+  @k<11{
+    c=c+1
+    ?c>9{a=c/2+k}
+    ?c==4{^k}
+    k=k+1
+  }
+  ^0-1
+}
+f/main()>U/io{
+  a:=0
+  n:=0
+  i:=0
+  @i<20{
+    ?a>4{a=a+1}
+    n=n+i
+    i=i+1
+  }
+  print(n)
+  print(rounds(1,2,0.5,0.25)+rounds(30,2,0.5,0.25))
+  f:=range(0,70000)
+  t:=0
+  %x~f{t=t+x}
+  print(t)
+  print(get(f,69999))
+  f=push(f,5)
+  print(len(f)) print(get(f,70000))
+  k:=0
+  @k<3{
+    i=0
+    @i<len(f){w:=get(f,i) t=t-w i=i+1}
+    k=k+1
+  }
+  print(t)
+  %j~range(0,6){print(first(j))}
+}
+// expect: 190
+// expect: 10
+// expect: 2449965000
+// expect: 69999
+// expect: 70001
+// expect: 5
+// expect: -4899930015
+// expect: 3
+// expect: 2
+// expect: 1
+// expect: 0
+// expect: -1
+// expect: -1

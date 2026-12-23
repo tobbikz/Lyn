@@ -804,6 +804,15 @@ f/avx(a:I,how:I,op:I,form:I)>U/io{
   n:=g(a,24)
   o:=a+320
   d:=a+320+(n-1)*80
+  /// one of 32 bytes among them: the whole instruction is of 32
+  i:=0
+  wide:=false
+  @i<n{
+    q:=a+320+i*80
+    ?g(q,0)==1 and g(q,2)==32{wide=true}
+    i=i+1
+  }
+  ?wide{how=how+1024}
   #form{
     2>{vex(a,how,op,g(d,1),0-1,o) tail(a,g(d,1),o,0)}
     3>{
@@ -830,7 +839,40 @@ f/avx(a:I,how:I,op:I,form:I)>U/io{
         }
       }
     }
-    _>{bad(a,g(a,27),4)}
+    6>{
+      o=a+400
+      vex(a,how,op,g(o,1),0-1,d)
+      tail(a,g(o,1),d,1)
+      put(a,a+320+24,1)
+    }
+    7>{
+      ?g(o,0)==1 and (g(d,0)==3 or g(o,1)>7 and g(d,1)<8){
+        vex(a,how,op+16,g(o,1),0-1,d)
+        tail(a,g(o,1),d,0)
+      }:{
+        vex(a,how,op,g(d,1),0-1,o)
+        tail(a,g(d,1),o,0)
+      }
+    }
+    9>{
+      o=a+400
+      vex(a,how,op,g(d,1),0-1,o)
+      tail(a,g(d,1),o,1)
+      put(a,a+320+24,1)
+    }
+    8>{
+      b1(a,197)
+      b1(a,248)
+      b1(a,op)
+    }
+    _>{
+      /// 16 and more: by a number, and form-16 is where the register goes
+      ?form<16{bad(a,g(a,27),4)}
+      o=a+400
+      vex(a,how,op,form-16,g(d,1),o)
+      tail(a,form-16,o,1)
+      put(a,a+320+24,1)
+    }
   }
 }
 
@@ -1129,7 +1171,10 @@ f/avxes()>S{
   /// prefix (0, 66 F3 F2 as 0 1 2 3), W, map, opcode, form
   ^str_join(["vaddsd 3 0 1 58 3 vsubsd 3 0 1 5C 3 vmulsd 3 0 1 59 3 vdivsd 3 0 1 5E 3 vsqrtsd 3 0 1 51 3 vaddss 2 0 1 58 3 vsubss 2 0 1 5C 3 vmulss 2 0 1 59 3 vdivss 2 0 1 5E 3 vrcpss 2 0 1 53 3 vcvtsd2ss 3 0 1 5A 3 vcvtss2sd 2 0 1 5A 3",
   "vandpd 1 0 1 54 3 vorpd 1 0 1 56 3 vxorpd 1 0 1 57 3 vandps 0 0 1 54 3 vxorps 0 0 1 57 3 vminsd 3 0 1 5D 3 vmaxsd 3 0 1 5F 3 vucomisd 1 0 1 2E 2 vcomisd 1 0 1 2F 2 vmovapd 1 0 1 28 5 vmovaps 0 0 1 28 5 vmovsd 3 0 1 10 5 vmovss 2 0 1 10 5",
-  "vfmadd132sd 1 1 2 99 3 vfmadd213sd 1 1 2 A9 3 vfmadd231sd 1 1 2 B9 3 vfmsub132sd 1 1 2 9B 3 vfmsub213sd 1 1 2 AB 3 vfmsub231sd 1 1 2 BB 3 vfnmadd132sd 1 1 2 9D 3 vfnmadd213sd 1 1 2 AD 3 vfnmadd231sd 1 1 2 BD 3 vroundsd 1 0 3 0B 4"]," ")
+  "vfmadd132sd 1 1 2 99 3 vfmadd213sd 1 1 2 A9 3 vfmadd231sd 1 1 2 B9 3 vfmsub132sd 1 1 2 9B 3 vfmsub213sd 1 1 2 AB 3 vfmsub231sd 1 1 2 BB 3 vfnmadd132sd 1 1 2 9D 3 vfnmadd213sd 1 1 2 AD 3 vfnmadd231sd 1 1 2 BD 3 vroundsd 1 0 3 0B 4",
+  "vaddpd 1 0 1 58 3 vsubpd 1 0 1 5C 3 vmulpd 1 0 1 59 3 vmaxpd 1 0 1 5F 3 vminpd 1 0 1 5D 3 vunpckhpd 1 0 1 15 3 vpaddq 1 0 1 D4 3 vpor 1 0 1 EB 3 vpand 1 0 1 DB 3 vpxor 1 0 1 EF 3 vpcmpgtq 1 0 2 37 3 vpcmpeqq 1 0 2 29 3",
+  "vdivpd 1 0 1 5E 3 vroundpd 1 0 3 09 9 vpmuldq 1 0 2 28 3 vpermd 1 0 2 36 3 vmovmskpd 1 0 1 50 2 vptest 1 0 2 17 2 vbroadcastsd 1 0 2 19 2 vpbroadcastq 1 0 2 59 2 vextractf128 1 0 3 19 6 vextracti128 1 0 3 39 6 vmovupd 1 0 1 10 5 vmovups 0 0 1 10 5 vmovdqu 2 0 1 6F 7 vzeroupper 0 0 1 77 8",
+  "vpaddd 1 0 1 FE 3 vpmaddwd 1 0 1 F5 3 vpsubd 1 0 1 FA 3 vpsubq 1 0 1 FB 3 vpmaxsd 1 0 2 3D 3 vpminsd 1 0 2 39 3 vpmuludq 1 0 1 F4 3 vpunpckhqdq 1 0 1 6D 3 vpsrad 1 0 1 72 14 vpslld 1 0 1 72 16 vpsrld 1 0 1 72 12 vpsrlq 1 0 1 73 12 vpsllq 1 0 1 73 16"]," ")
 }
 f/hex(s:S)>I/io{
   n:=0

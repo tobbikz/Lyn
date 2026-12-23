@@ -1,0 +1,32 @@
+m/texts_joined
+/// a text that gets the same letters each time, and some one after another
+f/main()>U/io{
+  s:=""
+  %i~range(0,1000){s=str_concat(s,"ab")}
+  print(str_len(s)) print(str_slice(s,995,1005))
+  s="x"
+  i:=0
+  @i<10{s=str_concat(s,"abc") i=i+1}
+  print(s)
+  s=""
+  %i~range(0,7){
+    s=str_concat(s,"<")
+    s=str_concat(s,"b>")
+    s=str_concat(s,str_int(i))
+    s=str_concat(s,"</")
+    s=str_concat(s,"b>")
+  }
+  print(s)
+  s=""
+  %i~range(0,5){
+    s=str_concat(s,"a")
+    ?str_len(s)>3{s=str_concat(s,"!")}
+    s=str_concat(s,"bc")
+  }
+  print(s)
+}
+// expect: 2000
+// expect: bababababa
+// expect: xabcabcabcabcabcabcabcabcabcabc
+// expect: <b>0</b><b>1</b><b>2</b><b>3</b><b>4</b><b>5</b><b>6</b>
+// expect: abca!bca!bca!bca!bc

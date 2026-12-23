@@ -2442,6 +2442,7 @@ surf_mklist:
 	.size	surf_mklist, .-surf_mklist
 
 	.type	surf_some, @function
+	.globl	surf_some, surf_none
 surf_some:
 	/* parity wrapper: body does an even number of 8-byte pushes/subs, so SysV alignment only holds if it is entered with %rsp 16-aligned */
 	call	surf_some_body
@@ -2670,105 +2671,11 @@ surf_std_call:
 	jne	.Lst_bad2
 	cmpl	$2, 48(%rsp)
 	jne	.Lst_bad2
-	movl	32(%rsp), %ebx
-	leal	1(%rbx), %edi
-	movslq	%edi, %rdi
-	salq	$3, %rdi
-	call	al_aalloc
-	movq	%rax, 136(%rsp)
-	leal	1(%rbx), %edi
-	movslq	%edi, %rdi
-	imulq	$40, %rdi, %rdi
-	call	al_aalloc
-	movq	%rax, 144(%rsp)
-	xorl	%r12d, %r12d
-	xorl	%r13d, %r13d
-.Lst_sc:
-	cmpl	%ebx, %r12d
-	jge	.Lst_si
-	movq	16(%rsp), %rsi
-	movslq	%r12d, %rax
-	movq	(%rsi,%rax,8), %rdi
-	movq	64(%rsp), %rsi
-	call	qcmp
-	testl	%eax, %eax
-	je	.Lst_srep
-	movq	136(%rsp), %rdi
-	movslq	%r13d, %rax
-	movq	16(%rsp), %rsi
-	movslq	%r12d, %rdx
-	movq	(%rsi,%rdx,8), %rcx
-	movq	%rcx, (%rdi,%rax,8)
-	movq	144(%rsp), %rdi
-	movslq	%r13d, %rax
-	imulq	$40, %rax, %rax
-	addq	%rax, %rdi
-	movq	24(%rsp), %rsi
-	movslq	%r12d, %rdx
-	imulq	$40, %rdx, %rdx
-	addq	%rdx, %rsi
-	call	surf_vcopy
-	addl	$1, %r13d
-	addl	$1, %r12d
-	jmp	.Lst_sc
-.Lst_srep:
-	movq	136(%rsp), %rdi
-	movslq	%r13d, %rax
-	movq	64(%rsp), %rcx
-	movq	%rcx, (%rdi,%rax,8)
-	movq	144(%rsp), %rdi
-	movslq	%r13d, %rax
-	imulq	$40, %rax, %rax
-	addq	%rax, %rdi
-	leaq	96(%rsp), %rsi
-	call	surf_vcopy
-	addl	$1, %r13d
-	movl	$1, 132(%rsp)
-	addl	$1, %r12d
-	/* copy rest unchanged */
-.Lst_sr2:
-	cmpl	%ebx, %r12d
-	jge	.Lst_sd
-	movq	136(%rsp), %rdi
-	movslq	%r13d, %rax
-	movq	16(%rsp), %rsi
-	movslq	%r12d, %rdx
-	movq	(%rsi,%rdx,8), %rcx
-	movq	%rcx, (%rdi,%rax,8)
-	movq	144(%rsp), %rdi
-	movslq	%r13d, %rax
-	imulq	$40, %rax, %rax
-	addq	%rax, %rdi
-	movq	24(%rsp), %rsi
-	movslq	%r12d, %rdx
-	imulq	$40, %rdx, %rdx
-	addq	%rdx, %rsi
-	call	surf_vcopy
-	addl	$1, %r13d
-	addl	$1, %r12d
-	jmp	.Lst_sr2
-.Lst_si:
-	cmpl	$0, 132(%rsp)
-	jne	.Lst_sd
-	movq	136(%rsp), %rdi
-	movslq	%r13d, %rax
-	movq	64(%rsp), %rcx
-	movq	%rcx, (%rdi,%rax,8)
-	movq	144(%rsp), %rdi
-	movslq	%r13d, %rax
-	imulq	$40, %rax, %rax
-	addq	%rax, %rdi
-	leaq	96(%rsp), %rsi
-	call	surf_vcopy
-	addl	$1, %r13d
-.Lst_sd:
-	movl	$12, (%r15)
-	movq	$0, 8(%r15)
-	movq	136(%rsp), %rax
-	movq	%rax, 16(%r15)
-	movq	144(%rsp), %rax
-	movq	%rax, 24(%r15)
-	movl	%r13d, 32(%r15)
+	movq	%r15, %rdi			/* words.S */
+	movq	%rsp, %rsi
+	leaq	48(%rsp), %rdx
+	leaq	96(%rsp), %rcx
+	call	nat_mapset
 	addq	$152, %rsp
 	movl	$1, %eax
 	popq	%rbx
@@ -2785,33 +2692,12 @@ surf_std_call:
 	call	surf_arg
 	cmpl	$12, (%rsp)
 	jne	.Lst_badg
-	xorl	%ebx, %ebx
-.Lst_gf:
-	cmpl	32(%rsp), %ebx
-	jge	.Lst_gn
-	movq	16(%rsp), %rsi
-	movslq	%ebx, %rax
-	movq	(%rsi,%rax,8), %rdi
-	movq	64(%rsp), %rsi
-	call	qcmp
-	testl	%eax, %eax
-	je	.Lst_gy
-	addl	$1, %ebx
-	jmp	.Lst_gf
-.Lst_gy:
-	movq	24(%rsp), %rsi
-	movslq	%ebx, %rax
-	imulq	$40, %rax, %rax
-	addq	%rax, %rsi
+	cmpl	$2, 48(%rsp)
+	jne	.Lst_badg
 	movq	%r15, %rdi
-	call	surf_some
-	addq	$104, %rsp
-	movl	$1, %eax
-	popq	%rbx
-	ret
-.Lst_gn:
-	movq	%r15, %rdi
-	call	surf_none
+	movq	%rsp, %rsi
+	leaq	48(%rsp), %rdx
+	call	nat_mapget
 	addq	$104, %rsp
 	movl	$1, %eax
 	popq	%rbx
