@@ -1,0 +1,47 @@
+m/list_filters
+/// lists that get what another one has, or a part of it: four at a time (nat_filt)
+f/show(ys:L[I])>U/io{
+  h:=0
+  %y~ys{h=h*31+y-(h*31+y)/1000003*1000003}
+  print(len(ys)) print(h)
+}
+f/main()>U/io{
+  xs:=[]
+  %i~range(0,3001){xs=push(xs,i*7919-i*7919/1009*1009-300)}
+  ys:=[] %x~xs{?x-x/2*2==0{ys=push(ys,x*3)}} show(ys)
+  ys=[] %x~xs{?x-x/8*8!=3{ys=push(ys,x-5)}} show(ys)
+  ys=[1,2,3] %x~xs{?x<0{ys=push(ys,0-x)}} show(ys)
+  ys=[] %x~xs{?x*2+1>=700{ys=push(ys,(x+1)*1000)}} show(ys)
+  ys=[] %x~xs{?x<=0-200{}:{ys=push(ys,x)}} show(ys)
+  ys=[] %x~xs{ys=push(ys,x*2147483647)} show(ys)
+  ys=[] %i~range(0,2000){ys=push(ys,i*3)} show(ys)
+  ys=[] %i~range(5,1500){?i-i/16*16==9{ys=push(ys,i*10+1)}} show(ys)
+  zs:=[]
+  %x~xs{
+    v:=x
+    ?x==17{v=4611686018427387904}
+    ?x==0-250{v=0-2147483649}
+    zs=push(zs,v)
+  }
+  ys=[] %x~zs{?x>100{ys=push(ys,x+1)}} show(ys)
+  ys=[] %x~zs{?x!=9{ys=push(ys,x-7)}} print(len(ys))
+}
+// expect: 1502
+// expect: -469321
+// expect: 2736
+// expect: -596687
+// expect: 896
+// expect: 995754
+// expect: 1068
+// expect: 857029
+// expect: 2700
+// expect: 116424
+// expect: 3001
+// expect: -200283
+// expect: 2000
+// expect: 68896
+// expect: 94
+// expect: 661527
+// expect: 1811
+// expect: 954449
+// expect: 2998

@@ -32,6 +32,7 @@ src/host/x86_64/scan.S
 src/host/x86_64/sort.S
 src/host/x86_64/words.S
 src/host/x86_64/recs.S
+src/host/x86_64/fsum.S
 src/host/x86_64/spine.S
 src/host/x86_64/text.S
 src/host/x86_64/tui.S

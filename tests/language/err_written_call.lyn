@@ -1,0 +1,20 @@
+m/errwritten
+r/P{a:I b:I}
+f/deep(s:S,k:I)>I{
+  ?k>40{^100/(k-41)}
+  ^str_len(s)
+}
+f/mid(p:P,s:S,i:I)>I{
+  z:=deep(s,p.a+i)
+  ^z+p.b
+}
+f/main()>U/io{
+  p:=P{a:1 b:2}
+  s:="hello"
+  t:=0
+  %i~range(0,100){
+    t=t+mid(p,s,i)
+  }
+  print(t)
+}
+// expect-err: lyn: E514: division by zero (in fn errwritten.deep) at err_written_call.lyn:4

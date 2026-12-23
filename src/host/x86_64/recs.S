@@ -38,16 +38,13 @@
 /* rdi rsi two names > ZF the same. The others are kept */
 rsame:	cmpq	%rdi, %rsi
 	je	9f
-	pushq	%rdi
-	pushq	%rsi
-	pushq	%rbp
-	movq	%rsp, %rbp
-	andq	$-16, %rsp
-	call	strcmp@PLT
-	leave
-	popq	%rsi
-	popq	%rdi
+	xorl	%ecx, %ecx
+1:	movzbl	(%rdi,%rcx), %eax
+	cmpb	(%rsi,%rcx), %al
+	jne	9f
+	incl	%ecx
 	testl	%eax, %eax
+	jne	1b
 9:	ret
 /* rdi bytes, zeros, that stay > rax */
 rroom:	pushq	%rbp
@@ -93,6 +90,8 @@ rwalk:
 	movl	%esi, %r12d
 1:	decl	%r12d
 	js	9f
+	cmpl	$0, r_stop(%rip)		/* it is not going to be used */
+	jne	9f
 	movq	%rbx, %rdi
 	call	*r_s(%rip)
 	testl	%eax, %eax
@@ -162,6 +161,8 @@ rwalke:
 	movq	(%rdi), %rbx
 	testq	%rbx, %rbx
 	je	9f
+	cmpl	$0, r_stop(%rip)
+	jne	9f
 	call	*r_e(%rip)
 	testl	%eax, %eax
 	jne	9f
@@ -197,6 +198,7 @@ rwalke:
 	leaq	(%r12,%r13,8), %rdi
 	call	rwalke
 	jmp	8b
+	.globl	rwalk, rnone, r_s, r_e, r_stop
 rnone:	xorl	%eax, %eax
 	ret
 
@@ -537,6 +539,8 @@ rlook_e:
 	call	rsame
 	jne	3f
 8:	movl	$1, r_bad(%rip)			/* as it is: somebody wants the record */
+	movl	r_dry(%rip), %eax
+	movl	%eax, r_stop(%rip)
 3:	xorl	%eax, %eax
 	ROUT
 rlook_s:
@@ -873,8 +877,18 @@ rdo_s:						/* p = P{x: a ...}: ?true{ new:=a ... p:x=new ... } */
 	movl	4(%rbx), %eax
 	movl	84(%r12), %ecx
 	testl	%ecx, %ecx
-	cmovne	%ecx, %eax
-	movl	%eax, r_line(%rip)
+	je	12f
+	movl	r_sn(%rip), %edx		/* what another function made: both lines, of there and of here, for run_marks */
+	cmpl	$SITES, %edx
+	cmovaeq	%rcx, %rax
+	jae	12f
+	leaq	r_site(%rip), %rsi
+	movl	%ecx, (%rsi,%rdx,8)
+	movl	%eax, 4(%rsi,%rdx,8)
+	leal	0x7d000000(%rdx), %eax
+	incl	%edx
+	movl	%edx, r_sn(%rip)
+12:	movl	%eax, r_line(%rip)
 	leal	(%r13,%r13), %esi
 	call	rblock
 	movq	%rax, (%rsp)
@@ -989,6 +1003,7 @@ rrecord:
 	movq	%r12, %rdi
 	movl	$1, %esi
 	call	rwalk
+	movl	$0, r_stop(%rip)
 	cmpl	$0, r_bad(%rip)
 	movl	$0, r_bad(%rip)
 	jne	1b
@@ -1224,6 +1239,7 @@ rcols:
 	movl	72(%rbx), %esi
 	call	rwalk
 	movl	$0, r_dry(%rip)
+	movl	$0, r_stop(%rip)
 	movl	r_bad(%rip), %eax
 	orl	r_sets(%rip), %eax
 	jne	8f
@@ -2043,7 +2059,17 @@ recs_fn:
 	call	rbind
 	incl	%r12d
 	jmp	1b
-2:	movq	80(%rbx), %rdi
+2:	leaq	i_know(%rip), %rdi
+	xorl	%eax, %eax
+	movl	$512, %ecx
+	rep stosq
+	movl	$0, i_n(%rip)
+	movl	$0, i_in(%rip)
+	movl	$0, i_dep(%rip)
+	movq	80(%rbx), %rdi
+	movl	88(%rbx), %esi
+	call	rins
+	movq	80(%rbx), %rdi
 	movl	88(%rbx), %esi
 	call	rdo
 9:	ROUT
@@ -2054,6 +2080,1009 @@ rclos_e:
 	movl	$1, r_found(%rip)
 	movl	$1, %eax
 	ret
+
+/* ---- a function of a text or a record, written in the loop that calls it -------------------------------------------------------------------
+ *
+ *     @i<n{ t=t+colour(s,i) .. }   @i<n{ ?true{ \2a:i:=i  \2a::=0  \2a:c:=str_code(s,\2a:i)/8  ?\2a:c<48{\2a::=1}:{ .. }  t=t+\2a: } .. }
+ *
+ * opt.S writes those of numbers alone. Here a call that is worked out always, and before anything that somebody can see, goes before its statement: what it
+ * is given that is a variable takes the place of the parameter, and for the rest there is a variable. `?c{^a} rest` is `?c{r=a}:{rest}`. The lines are marks
+ * of both functions (r_site), so an error says the one that it was in. */
+	.set	IMAX, 32				/* names of its own */
+	.bss
+	.balign	8
+i_in:	.skip	4				/* how many loops we are in */
+i_dep:	.skip	4				/* functions one in another */
+i_n:	.skip	4				/* how many were written, in all */
+i_vn:	.skip	4
+i_fn:	.skip	8				/* the function, the call, the names of its own */
+i_call:	.skip	8
+i_v:	.skip	8*IMAX
+i_pre:	.skip	8				/* what its names begin with, and the name of its answer */
+i_res:	.skip	8
+i_line:	.skip	8				/* the line of the call */
+i_at:	.skip	8				/* the statements that go before: so many, and room */
+i_an:	.skip	8
+i_aset:	.skip	8				/* the parameters that it changes, a bit each */
+i_cnt:	.skip	8
+i_tn:	.skip	8				/* names whose kind is being looked for */
+i_t:	.skip	8*16
+i_know:	.skip	16*256				/* names that somebody asked for: rknown */
+	.text
+
+/* what is known of the name rdi in this function > rax: 8 is it a variable  9 its kind, or -1 nobody asked */
+rknown:
+	RIN
+	movq	%rdi, %rbx
+	xorl	%eax, %eax
+	xorl	%ecx, %ecx
+1:	movzbl	(%rbx,%rcx), %edx
+	testl	%edx, %edx
+	je	2f
+	imull	$31, %eax, %eax
+	addl	%edx, %eax
+	incl	%ecx
+	jmp	1b
+2:	andl	$255, %eax
+	shll	$4, %eax
+	leaq	i_know(%rip), %r12
+	addq	%rax, %r12
+	movq	(%r12), %rsi
+	testq	%rsi, %rsi
+	je	3f
+	movq	%rbx, %rdi
+	call	rsame
+	je	9f
+3:	movq	%rbx, %rdi
+	call	risvar
+	movq	%rbx, (%r12)
+	movb	%al, 8(%r12)
+	movb	$-1, 9(%r12)
+9:	movq	%r12, %rax
+	ROUT
+
+/* the statements rdi, esi of them: with the calls of the loops that there are */
+rins:
+	RIN
+	movq	%rdi, %rbx
+	movl	%esi, %r12d
+1:	decl	%r12d
+	js	9f
+	movl	(%rbx), %eax
+	cmpl	$3, %eax
+	jbe	2f
+	cmpl	$4, %eax
+	je	4f
+	cmpl	$5, %eax
+	je	5f
+	cmpl	$7, %eax
+	je	5f
+	cmpl	$6, %eax
+	jne	8f
+	movslq	104(%rbx), %r14
+61:	decq	%r14
+	js	8f
+	movq	88(%rbx), %rdx
+	movq	(%rdx,%r14,8), %rdi
+	movq	96(%rbx), %rdx
+	movl	(%rdx,%r14,4), %esi
+	call	rins
+	jmp	61b
+2:	leaq	16(%rbx), %rsi
+	jmp	3f
+5:	incl	i_in(%rip)
+	movq	64(%rbx), %rdi
+	movl	72(%rbx), %esi
+	call	rins
+	decl	i_in(%rip)
+	jmp	8f
+4:	movq	32(%rbx), %rdi
+	movl	40(%rbx), %esi
+	call	rins
+	movq	48(%rbx), %rdi
+	movl	56(%rbx), %esi
+	testq	%rdi, %rdi
+	je	41f
+	call	rins
+41:	leaq	24(%rbx), %rsi
+3:	cmpl	$0, i_in(%rip)
+	je	8f
+	movq	%rbx, %rdi
+	call	rhoist
+8:	subq	$-128, %rbx
+	jmp	1b
+9:	ROUT
+
+/* the statement rdi, whose expression is at the place rsi: the calls that can be go before it, and it is `?true{ those, it }` */
+rhoist:
+	RIN
+	cmpq	$0, (%rsi)
+	je	9f
+	movq	%rdi, %rbx
+	movq	%rsi, %r12
+	movq	$0, i_an(%rip)
+	movl	4(%rbx), %eax
+	movl	%eax, i_line(%rip)
+	movq	%r12, %rdi
+	call	rlook
+	movslq	i_an(%rip), %r13
+	testl	%r13d, %r13d
+	je	9f
+	leal	1(%r13), %esi
+	call	rblock
+	movq	%rax, %r14
+	movq	%rax, %rdi
+	movq	i_at(%rip), %rsi
+	movq	%r13, %rcx
+	shlq	$4, %rcx
+	rep movsq
+	movq	%rbx, %rsi
+	movl	$16, %ecx
+	rep movsq
+	movl	$88, %edi
+	call	rroom
+	movl	$8, (%rax)			/* true */
+	movq	$1, 8(%rax)
+	movq	%rax, %rsi
+	movl	4(%rbx), %r12d
+	movq	%rbx, %rdi
+	movq	%r14, %rdx
+	leal	1(%r13), %ecx
+	xorl	%r8d, %r8d
+	call	rif
+	movl	%r12d, 4(%rbx)
+	cmpl	$3, i_dep(%rip)			/* and those that are in what was written */
+	jge	9f
+	incl	i_dep(%rip)
+	movq	%r14, %rdi
+	leal	1(%r13), %esi
+	call	rins
+	decl	i_dep(%rip)
+9:	ROUT
+
+/* the expression at the place rdi, in the order in which it is worked out > eax 1 nothing after this can go before it */
+rlook:
+	RIN
+	movq	%rdi, %rbp
+	movq	(%rdi), %rbx
+	testq	%rbx, %rbx
+	je	8f
+	movl	(%rbx), %eax
+	cmpl	$2, %eax
+	jbe	8f
+	cmpl	$3, %eax
+	je	3f
+	cmpl	$5, %eax
+	jbe	4f
+	cmpl	$7, %eax
+	je	7f
+	cmpl	$8, %eax
+	je	8f
+	cmpl	$9, %eax
+	je	8f
+	cmpl	$10, %eax
+	je	10f
+	cmpl	$11, %eax
+	jne	9f
+	leaq	48(%rbx), %rdi
+	call	rlook
+	ROUT
+4:	leaq	48(%rbx), %rdi
+	call	rlook
+	testl	%eax, %eax
+	jne	9f
+	movzbl	64(%rbx), %eax			/* and, or: the second one, not always */
+	cmpl	$'&', %eax
+	je	9f
+	cmpl	$'|', %eax
+	je	9f
+	leaq	56(%rbx), %rdi
+	call	rlook
+	ROUT
+7:	movq	72(%rbx), %r12
+	movslq	80(%rbx), %r13
+	jmp	31f
+10:	movq	32(%rbx), %r12
+	movslq	40(%rbx), %r13
+	jmp	31f
+3:	movq	32(%rbx), %r12
+	movslq	40(%rbx), %r13
+31:	xorl	%r14d, %r14d
+32:	cmpq	%r13, %r14
+	jge	33f
+	leaq	(%r12,%r14,8), %rdi
+	call	rlook
+	testl	%eax, %eax
+	jne	9f
+	incq	%r14
+	jmp	32b
+33:	cmpl	$3, (%rbx)
+	jne	8f
+	movq	24(%rbx), %rdi
+	call	jres
+	movq	16(%r11), %rsi
+	testq	%rsi, %rsi
+	je	34f
+	movq	%rbp, %rdi
+	call	rwrite
+	xorl	$1, %eax
+	ROUT
+34:	leaq	i_pure(%rip), %r12		/* those that only look */
+35:	cmpb	$0, (%r12)
+	je	9f
+	movq	%r12, %rdi
+	movq	24(%rbx), %rsi
+	call	rsame
+	jne	36f
+	movq	24(%rbx), %rdi			/* and it is not a variable */
+	call	rknown
+	cmpb	$1, 8(%rax)
+	je	9f
+	jmp	8f
+36:	incq	%r12
+	cmpb	$0, -1(%r12)
+	jne	36b
+	jmp	35b
+8:	xorl	%eax, %eax
+	ROUT
+9:	movl	$1, %eax
+	ROUT
+	.section	.rodata
+i_pure:	.string	"str_code"
+	.string	"str_len"
+	.string	"len"
+	.string	"get"
+	.string	"abs"
+	.string	"min"
+	.string	"max"
+	.string	"str_slice"
+	.string	"str_concat"
+	.string	"str_int"
+	.string	"str_chr"
+	.string	"str_contains"
+	.string	"map_or"
+	.byte	0
+	.text
+
+/* the call at the place rdi, of the function rsi: written before the statement > eax 1 it is */
+rwrite:
+	RIN	24
+	movq	%rdi, 8(%rsp)
+	movq	(%rdi), %rbx
+	movq	%rsi, %r12
+	cmpq	r_f(%rip), %r12
+	je	8f
+	cmpl	$60, i_n(%rip)
+	jae	8f
+	movl	32(%r12), %r13d
+	cmpl	40(%rbx), %r13d
+	jne	8f
+	cmpl	$12, %r13d
+	ja	8f
+	movl	36(%r12), %eax			/* it gives a number or a text */
+	decl	%eax
+	cmpl	$3, %eax
+	ja	8f
+	movslq	88(%r12), %rax
+	decq	%rax
+	cmpq	$30, %rax
+	jae	8f
+	cmpq	$0, 48(%r12)
+	jne	8f
+	cmpq	$0, 56(%r12)
+	jne	8f
+	cmpb	$0, 72(%r12)
+	jne	8f
+	movq	(%r12), %rax			/* of this module: names mean the same */
+	cmpq	chk_mod(%rip), %rax
+	jne	8f
+	xorl	%r14d, %r14d			/* not only of numbers: those are for opt.S */
+	movq	24(%r12), %rcx
+101:	cmpl	%r13d, %r14d
+	jge	8f
+	movl	8(%rcx), %eax
+	addq	$16, %rcx
+	incl	%r14d
+	cmpl	$1, %eax
+	je	101b
+	cmpl	$3, %eax
+	je	101b
+	cmpl	$4, %eax
+	je	101b
+	movq	24(%rbx), %rdi			/* and it is not a variable with that name */
+	call	rknown
+	cmpb	$1, 8(%rax)
+	je	8f
+	xorl	%r14d, %r14d			/* what it gets is of the kind that it says */
+	xorl	%r15d, %r15d
+1:	cmpl	%r13d, %r14d
+	jge	2f
+	movslq	%r14d, %rcx
+	shlq	$4, %rcx
+	addq	24(%r12), %rcx
+	movl	8(%rcx), %ebp
+	cmpl	$1, %ebp
+	je	11f
+	cmpl	$3, %ebp
+	je	11f
+	cmpl	$4, %ebp
+	je	11f
+	incl	%r15d
+	cmpl	$5, %ebp			/* anything */
+	ja	12f
+11:	movq	32(%rbx), %rax
+	movq	(%rax,%r14,8), %rdi
+	movq	$0, i_tn(%rip)
+	call	rkind
+	cmpl	%ebp, %eax
+	jne	8f
+12:	incl	%r14d
+	jmp	1b
+2:	testl	%r15d, %r15d
+	je	8f
+	/* its names, and only what is known here */
+	movq	%rbx, i_call(%rip)
+	movq	%r12, i_fn(%rip)
+	movl	$0, i_vn(%rip)
+	movq	$0, i_aset(%rip)
+	movq	$0, i_cnt(%rip)
+	leaq	rin_s(%rip), %rcx
+	leaq	rin_e(%rip), %rdx
+	movq	80(%r12), %rdi
+	movl	88(%r12), %esi
+	call	rvisit
+	testl	%eax, %eax
+	jne	8f
+	cmpl	$160, i_cnt(%rip)
+	ja	8f
+	/* a copy, with the names of this one */
+	movl	i_n(%rip), %eax
+	incl	i_n(%rip)
+	movl	$26, %ecx
+	xorl	%edx, %edx
+	divl	%ecx
+	addl	$'a', %eax
+	addl	$'a', %edx
+	movb	$2, 16(%rsp)
+	movb	%al, 17(%rsp)
+	movb	%dl, 18(%rsp)
+	movb	$0, 19(%rsp)
+	leaq	16(%rsp), %rdi
+	leaq	i_none(%rip), %rsi
+	call	rname
+	movq	%rax, i_res(%rip)
+	leaq	16(%rsp), %rdi
+	movq	%rdi, i_pre(%rip)
+	movq	80(%r12), %rdi
+	movl	88(%r12), %esi
+	call	rcopys
+	movq	%rax, %rbp
+	leaq	ren_s(%rip), %rcx
+	leaq	ren_e(%rip), %rdx
+	movq	%rbp, %rdi
+	movl	88(%r12), %esi
+	call	rvisit
+	testl	%eax, %eax
+	jne	8f
+	movq	%rbp, %rdi
+	movl	88(%r12), %esi
+	call	rret
+	testl	%eax, %eax
+	jle	8f
+	movl	%eax, %r15d
+	/* after what there is already: what it gets, its answer, and it */
+	leal	1(%r13,%r15), %edi
+	call	rmore
+	movl	i_line(%rip), %eax
+	movl	%eax, r_line(%rip)
+	xorl	%r14d, %r14d
+3:	cmpl	%r13d, %r14d
+	jge	4f
+	movl	%r14d, %edi
+	call	rbyname
+	testl	%eax, %eax
+	jne	31f
+	movslq	%r14d, %rcx
+	shlq	$4, %rcx
+	addq	24(%r12), %rcx
+	movq	(%rcx), %rsi
+	movq	i_pre(%rip), %rdi
+	call	rname
+	movq	%rax, %rsi
+	movq	32(%rbx), %rax
+	movq	(%rax,%r14,8), %rdx
+	movl	$1, %edi
+	call	rput
+	incl	i_an(%rip)
+31:	incl	%r14d
+	jmp	3b
+4:	movl	36(%r12), %edi			/* 0, "", false or 0.0 */
+	call	rzero
+	movq	%rax, %rdx
+	movq	i_res(%rip), %rsi
+	movl	$1, %edi
+	call	rput
+	movq	r_at(%rip), %rdi
+	movq	%rbp, %rsi
+	movslq	%r15d, %rcx
+	shlq	$4, %rcx
+	rep movsq
+	leal	1(%r15), %eax
+	addl	%eax, i_an(%rip)
+	movq	i_res(%rip), %rdi
+	call	rvar
+	movq	8(%rsp), %rcx
+	movq	%rax, (%rcx)
+	movl	$1, %eax
+	ROUT	24
+8:	xorl	%eax, %eax
+	ROUT	24
+	.section	.rodata
+i_none:	.string	""
+	.text
+
+/* room for edi statements more after the i_an of i_at > r_at */
+rmore:
+	RIN
+	movslq	i_an(%rip), %rbx
+	leal	(%rdi,%rbx), %esi
+	call	rblock
+	movq	%rax, %rdi
+	movq	i_at(%rip), %rsi
+	movq	%rax, i_at(%rip)
+	movq	%rbx, %rcx
+	shlq	$4, %rcx
+	rep movsq
+	movq	%rdi, r_at(%rip)
+	ROUT
+
+/* what there is before there is an answer, of the kind edi > rax */
+rzero:
+	pushq	%rbx
+	movl	%edi, %ebx
+	movl	$88, %edi
+	call	rroom
+	cmpl	$1, %ebx
+	je	9f
+	cmpl	$2, %ebx
+	je	2f
+	cmpl	$3, %ebx
+	je	3f
+	movl	$9, (%rax)
+	jmp	9f
+3:	movl	$8, (%rax)
+	jmp	9f
+2:	movl	$1, (%rax)
+	leaq	i_none(%rip), %rcx
+	movq	%rcx, 8(%rax)
+	movq	%rcx, 16(%rax)
+9:	popq	%rbx
+	ret
+
+/* the statements rdi, esi of them, with who looks in rcx and rdx > eax 1 somebody said no. Who was looking goes on after it */
+rvisit:
+	pushq	r_s(%rip)
+	pushq	r_e(%rip)
+	pushq	r_bad(%rip)
+	movq	%rcx, r_s(%rip)
+	movq	%rdx, r_e(%rip)
+	movl	$0, r_bad(%rip)
+	call	rwalk
+	movl	r_bad(%rip), %eax
+	popq	r_bad(%rip)
+	popq	r_e(%rip)
+	popq	r_s(%rip)
+	ret
+
+/* its parameter with the name rdi > eax which one, -1 none */
+rpar:
+	RIN
+	movq	%rdi, %rbx
+	movq	i_fn(%rip), %r12
+	movslq	32(%r12), %r13
+1:	decq	%r13
+	js	9f
+	movq	%r13, %rax
+	shlq	$4, %rax
+	addq	24(%r12), %rax
+	movq	(%rax), %rdi
+	movq	%rbx, %rsi
+	call	rsame
+	jne	1b
+9:	movl	%r13d, %eax
+	ROUT
+/* the name rdi is one that it gives a value to */
+rown:
+	RIN
+	movq	%rdi, %rbx
+	call	rpar
+	testl	%eax, %eax
+	js	1f
+	btsl	%eax, i_aset(%rip)
+	ROUT
+1:	movslq	i_vn(%rip), %r12
+2:	decq	%r12
+	js	3f
+	leaq	i_v(%rip), %rcx
+	movq	(%rcx,%r12,8), %rsi
+	movq	%rbx, %rdi
+	call	rsame
+	jne	2b
+	ROUT
+3:	movslq	i_vn(%rip), %r12
+	cmpl	$IMAX, %r12d
+	jae	4f
+	incl	i_vn(%rip)
+	leaq	i_v(%rip), %rcx
+	movq	%rbx, (%rcx,%r12,8)
+	ROUT
+4:	movl	$1, r_bad(%rip)
+	ROUT
+/* the first look: which names it has of its own */
+rin_s:
+	movl	(%rdi), %eax
+	cmpl	$7, %eax
+	ja	2f
+	cmpl	$6, %eax
+	je	2f
+	cmpl	$1, %eax
+	je	1f
+	cmpl	$2, %eax
+	je	1f
+	cmpl	$7, %eax
+	jne	rnone
+	movq	112(%rdi), %rdi
+	call	rown
+	jmp	rnone
+1:	movq	8(%rdi), %rdi
+	call	rown
+	jmp	rnone
+2:	movl	$1, r_bad(%rip)
+	jmp	rnone
+rin_e:	incl	i_cnt(%rip)
+	movq	(%rdi), %rax
+	cmpl	$3, (%rax)			/* who is called is not one of its own */
+	jne	1f
+	movq	24(%rax), %rdi
+	call	rpar
+	testl	%eax, %eax
+	js	rnone
+	movl	$1, r_bad(%rip)
+	jmp	rnone
+1:	cmpl	$12, (%rax)
+	jb	rnone
+	movl	$1, r_bad(%rip)
+	jmp	rnone
+
+/* does what the parameter edi gets take its place? > eax */
+rbyname:
+	pushq	%rdi
+	movslq	%edi, %rcx
+	movq	i_fn(%rip), %rax
+	movq	24(%rax), %rax
+	movq	%rcx, %rdx
+	shlq	$4, %rdx
+	movl	8(%rax,%rdx), %edx		/* a text, or anything */
+	xorl	%eax, %eax
+	cmpl	$2, %edx
+	je	1f
+	cmpl	$5, %edx
+	jbe	9f
+1:	btl	%ecx, i_aset(%rip)
+	jc	9f
+	movq	i_call(%rip), %rdx
+	movq	32(%rdx), %rdx
+	movq	(%rdx,%rcx,8), %rdx
+	cmpl	$2, (%rdx)
+	sete	%al
+9:	popq	%rdi
+	ret
+
+/* the copy: each name is another one, and its lines are of both functions */
+ren_s:
+	RIN
+	movq	%rdi, %rbx
+	movl	4(%rbx), %ecx
+	movl	i_line(%rip), %eax
+	call	rmark
+	movl	%eax, 4(%rbx)
+	movl	(%rbx), %eax
+	leaq	8(%rbx), %r12
+	cmpl	$1, %eax
+	je	1f
+	cmpl	$2, %eax
+	je	1f
+	leaq	112(%rbx), %r12
+	cmpl	$7, %eax
+	jne	9f
+1:	movq	(%r12), %rsi
+	movq	i_pre(%rip), %rdi
+	call	rname
+	movq	%rax, (%r12)
+9:	xorl	%eax, %eax
+	ROUT
+ren_e:
+	RIN
+	movq	%rdi, %rbp
+	movq	(%rdi), %rbx
+	cmpl	$2, (%rbx)
+	je	1f
+	cmpl	$3, (%rbx)
+	jne	9f
+	movslq	i_vn(%rip), %r12
+11:	decq	%r12
+	js	9f
+	leaq	i_v(%rip), %rcx
+	movq	(%rcx,%r12,8), %rsi
+	movq	24(%rbx), %rdi
+	call	rsame
+	jne	11b
+	jmp	4f
+1:	movq	16(%rbx), %rdi
+	call	rpar
+	testl	%eax, %eax
+	js	2f
+	movl	%eax, %r12d
+	movl	%eax, %edi
+	call	rbyname
+	testl	%eax, %eax
+	je	3f
+	movq	i_call(%rip), %rax
+	movq	32(%rax), %rax
+	movq	(%rax,%r12,8), %rax
+	movq	%rax, (%rbp)
+	jmp	8f
+2:	movslq	i_vn(%rip), %r12		/* one of its own, or nobody knows what it is */
+21:	decq	%r12
+	js	4f
+	leaq	i_v(%rip), %rcx
+	movq	(%rcx,%r12,8), %rsi
+	movq	16(%rbx), %rdi
+	call	rsame
+	jne	21b
+3:	movq	16(%rbx), %rsi
+	movq	i_pre(%rip), %rdi
+	call	rname
+	movq	%rax, %rdi
+	call	rvar
+	movq	%rax, (%rbp)
+8:	movl	$1, %eax
+	ROUT
+4:	movl	$1, r_bad(%rip)
+9:	xorl	%eax, %eax
+	ROUT
+
+/* the line ecx, of a function that is written where the line eax is > eax what says both */
+rmark:
+	movl	r_sn(%rip), %edx
+	leaq	r_site(%rip), %rsi
+	testl	%edx, %edx
+	je	1f
+	cmpl	%ecx, -8(%rsi,%rdx,8)		/* the same as the last one */
+	jne	1f
+	cmpl	%eax, -4(%rsi,%rdx,8)
+	jne	1f
+	decl	%edx
+	jmp	2f
+1:	cmpl	$SITES, %edx
+	cmovaeq	%rcx, %rax
+	jae	3f
+	movl	%ecx, (%rsi,%rdx,8)
+	movl	%eax, 4(%rsi,%rdx,8)
+	incl	r_sn(%rip)
+2:	leal	0x7d000000(%rdx), %eax
+3:	ret
+
+/* the statements rdi, esi of them, that end with an answer: now they give it to i_res, and nothing comes after it > eax how many they are now, 0 there is
+ * no answer in them, -1 it cannot be */
+rret:
+	RIN	24
+	movq	%rdi, %rbx
+	movl	%esi, %r12d
+	xorl	%r13d, %r13d
+1:	cmpl	%r12d, %r13d
+	jge	7f
+	movl	(%rbx), %eax
+	cmpl	$3, %eax
+	je	3f
+	cmpl	$4, %eax
+	je	4f
+	cmpl	$5, %eax
+	je	5f
+	cmpl	$7, %eax
+	je	5f
+	cmpl	$2, %eax
+	ja	8f
+2:	incl	%r13d
+	subq	$-128, %rbx
+	jmp	1b
+5:	movq	64(%rbx), %rdi			/* none from inside of a loop */
+	movl	72(%rbx), %esi
+	call	rhas
+	testl	%eax, %eax
+	je	2b
+	jmp	8f
+3:	cmpq	$0, 16(%rbx)
+	je	8f
+	movl	$2, (%rbx)
+	movq	i_res(%rip), %rax
+	movq	%rax, 8(%rbx)
+	leal	1(%r13), %eax
+	ROUT	24
+4:	movq	32(%rbx), %rdi
+	movl	40(%rbx), %esi
+	call	rret
+	testl	%eax, %eax
+	js	8f
+	movl	%eax, %r14d
+	xorl	%eax, %eax
+	movq	48(%rbx), %rdi
+	movl	56(%rbx), %esi
+	testq	%rdi, %rdi
+	je	41f
+	call	rret
+	testl	%eax, %eax
+	js	8f
+41:	movl	%eax, %r15d
+	orl	%r14d, %eax
+	je	2b
+	testl	%r14d, %r14d
+	je	42f
+	movl	%r14d, 40(%rbx)
+42:	testl	%r15d, %r15d
+	je	43f
+	movl	%r15d, 56(%rbx)
+	testl	%r14d, %r14d
+	jne	6f
+43:	leaq	128(%rbx), %rdi			/* what comes after goes where there was no answer */
+	movl	%r12d, %esi
+	subl	%r13d, %esi
+	decl	%esi
+	call	rret
+	testl	%eax, %eax
+	jle	8f
+	movl	%eax, %r12d
+	leaq	48(%rbx), %rbp
+	testl	%r14d, %r14d
+	jne	44f
+	leaq	32(%rbx), %rbp
+44:	cmpq	$0, (%rbp)
+	jne	45f
+	leaq	128(%rbx), %rax
+	movq	%rax, (%rbp)
+	movl	%r12d, 8(%rbp)
+	jmp	6f
+45:	movslq	8(%rbp), %r14
+	leal	(%r14,%r12), %esi
+	call	rblock
+	movq	%rax, %rdi
+	movq	(%rbp), %rsi
+	movq	%rax, (%rbp)
+	movq	%r14, %rcx
+	shlq	$4, %rcx
+	rep movsq
+	leaq	128(%rbx), %rsi
+	movslq	%r12d, %rcx
+	shlq	$4, %rcx
+	rep movsq
+	addl	%r12d, 8(%rbp)
+6:	leal	1(%r13), %eax
+	ROUT	24
+7:	xorl	%eax, %eax
+	ROUT	24
+8:	movl	$-1, %eax
+	ROUT	24
+/* is there an answer in the statements rdi, esi of them? > eax */
+rhas:
+	leaq	rhas_s(%rip), %rcx
+	leaq	rnone1(%rip), %rdx
+	jmp	rvisit
+rhas_s:	cmpl	$3, (%rdi)
+	jne	rnone
+	movl	$1, r_bad(%rip)
+rnone1:	movl	$1, %eax
+	ret
+
+/* of what kind is the expression rdi for sure? > eax 1 Int 2 a text 3 Bool 4 Float, 0 nobody knows, 5 as what it is being asked about */
+rkind:
+	RIN
+	movq	%rdi, %rbx
+	movl	(%rbx), %eax
+	cmpl	$15, %eax
+	ja	9f
+	cmpl	$2, %eax
+	je	2f
+	cmpl	$3, %eax
+	je	3f
+	cmpl	$4, %eax
+	je	4f
+	leaq	i_kinds(%rip), %rcx
+	movzbl	(%rcx,%rax), %eax
+	ROUT
+	.section	.rodata
+i_kinds: .byte	1, 2, 0, 0, 0, 3, 0, 0, 3, 4, 0, 0, 0, 0, 0, 0
+	.text
+4:	movq	48(%rbx), %rdi
+	call	rkind
+	movl	%eax, %r12d
+	movq	56(%rbx), %rdi
+	call	rkind
+	cmpl	$5, %r12d
+	cmove	%eax, %r12d
+	cmpl	$5, %eax
+	cmove	%r12d, %eax
+	cmpl	%eax, %r12d
+	jne	9f
+	cmpl	$2, %eax			/* texts are not added, and what is asked with and, or is a Bool */
+	je	9f
+	cmpl	$3, %eax
+	je	9f
+	ROUT
+3:	movq	24(%rbx), %rdi
+	call	rknown
+	cmpb	$1, 8(%rax)
+	je	9f
+	movq	24(%rbx), %rdi
+	call	jres
+	movq	16(%r11), %rax
+	testq	%rax, %rax
+	je	31f
+	movl	36(%rax), %eax
+	cmpl	$4, %eax
+	ja	9f
+	ROUT
+31:	leaq	i_gives(%rip), %r12
+32:	movzbl	(%r12), %r13d
+	testl	%r13d, %r13d
+	je	9f
+	incq	%r12
+	movq	%r12, %rdi
+	movq	24(%rbx), %rsi
+	call	rsame
+	je	34f
+33:	incq	%r12
+	cmpb	$0, -1(%r12)
+	jne	33b
+	jmp	32b
+34:	movl	%r13d, %eax
+	ROUT
+	.section	.rodata
+i_gives: .string "\1str_code"
+	.string	"\1str_len"
+	.string	"\1len"
+	.string	"\2str_concat"
+	.string	"\2str_slice"
+	.string	"\2str_int"
+	.string	"\2str_chr"
+	.string	"\2str_join"
+	.string	"\2str_trim"
+	.string	"\2read_file"
+	.string	"\2str_replace"
+	.byte	0
+	.text
+2:	movq	16(%rbx), %rdi			/* a variable, that somebody asked for before */
+	call	rknown
+	movsbl	9(%rax), %eax
+	testl	%eax, %eax
+	js	20f
+	ROUT
+20:	movslq	i_tn(%rip), %r12		/* is it being looked for already? */
+	cmpl	$15, %r12d
+	jae	9f
+	leaq	i_t(%rip), %r13
+21:	decq	%r12
+	js	22f
+	movq	(%r13,%r12,8), %rsi
+	movq	16(%rbx), %rdi
+	call	rsame
+	jne	21b
+	movl	$5, %eax
+	ROUT
+22:	movslq	i_tn(%rip), %r12
+	incl	i_tn(%rip)
+	movq	16(%rbx), %rax
+	movq	%rax, (%r13,%r12,8)
+	movl	$5, %r14d			/* what all of those who give it something say */
+	movq	r_f(%rip), %r13
+	movslq	32(%r13), %rbp
+23:	decq	%rbp
+	js	24f
+	movq	%rbp, %rcx
+	shlq	$4, %rcx
+	addq	24(%r13), %rcx
+	movq	(%rcx), %rdi
+	movq	16(%rbx), %rsi
+	call	rsame
+	jne	23b
+	movq	%rbp, %rcx
+	shlq	$4, %rcx
+	addq	24(%r13), %rcx
+	movl	8(%rcx), %r14d
+	cmpl	$4, %r14d
+	ja	25f
+24:	pushq	i_kn(%rip)
+	pushq	i_kk(%rip)
+	movq	16(%rbx), %rax
+	movq	%rax, i_kn(%rip)
+	movl	%r14d, i_kk(%rip)
+	leaq	rkind_s(%rip), %rcx
+	leaq	rnone1(%rip), %rdx
+	movq	80(%r13), %rdi
+	movl	88(%r13), %esi
+	call	rvisit
+	movl	i_kk(%rip), %r14d
+	popq	i_kk(%rip)
+	popq	i_kn(%rip)
+25:	decl	i_tn(%rip)
+	jne	251f
+	movq	16(%rbx), %rdi			/* it is so for all */
+	call	rknown
+	movl	%r14d, %ecx
+	xorl	%edx, %edx
+	cmpl	$4, %ecx
+	cmova	%edx, %ecx
+	movb	%cl, 9(%rax)
+251:	movl	%r14d, %eax
+	cmpl	$4, %eax
+	ja	26f
+	ROUT
+26:	cmpl	$0, i_tn(%rip)			/* only because of itself */
+	je	9f
+	cmpl	$5, %eax
+	jne	9f
+	ROUT
+9:	xorl	%eax, %eax
+	ROUT
+	.bss
+	.balign	8
+i_kn:	.skip	8				/* the variable, and its kind until now */
+i_kk:	.skip	8
+	.text
+rkind_s:
+	RIN
+	movq	%rdi, %rbx
+	movl	(%rbx), %eax
+	cmpl	$1, %eax
+	je	1f
+	cmpl	$2, %eax
+	je	1f
+	cmpl	$7, %eax
+	jne	8f
+	movq	112(%rbx), %rdi			/* that of a loop: only of a range */
+	movq	i_kn(%rip), %rsi
+	call	rsame
+	jne	8f
+	xorl	%r12d, %r12d
+	movq	120(%rbx), %rax
+	cmpl	$3, (%rax)
+	jne	2f
+	movq	24(%rax), %rdi
+	leaq	jk_range(%rip), %rsi
+	call	rsame
+	jne	2f
+	movl	$1, %r12d
+	jmp	2f
+1:	movq	8(%rbx), %rdi
+	movq	i_kn(%rip), %rsi
+	call	rsame
+	jne	8f
+	movq	16(%rbx), %rdi
+	xorl	%r12d, %r12d
+	testq	%rdi, %rdi
+	je	2f
+	call	rkind
+	movl	%eax, %r12d
+2:	cmpl	$5, %r12d
+	je	8f
+	movl	i_kk(%rip), %eax
+	cmpl	$5, %eax
+	je	3f
+	cmpl	%eax, %r12d
+	je	8f
+	xorl	%r12d, %r12d
+3:	movl	%r12d, i_kk(%rip)
+8:	xorl	%eax, %eax
+	ROUT
 
 /* ---- what the loops ask when they run ----------------------------------------------------------------------------------------------------- */
 
@@ -2294,7 +3323,12 @@ k_len:	.string	"len"
 r_new:	.string	"new"
 r_i:	.string	"at"
 r_l:	.string	"list"
+	.set	SITES, 2048
+	.globl	r_site, r_sn
 	.bss
+	.balign	8
+r_site:	.skip	8*SITES
+r_sn:	.skip	4
 	.balign	8
 r_s:	.skip	8
 r_e:	.skip	8
@@ -2308,6 +3342,7 @@ r_want:	.skip	8
 r_row:	.skip	8
 r_loop:	.skip	8
 r_bad:	.skip	8
+r_stop:	.skip	8				/* r_bad, for who has nothing to do with the rest once it is 1 */
 r_line:	.skip	4
 r_n:	.skip	4
 r_cn:	.skip	4

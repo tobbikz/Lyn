@@ -236,6 +236,8 @@ gc_alloc:
 	jmp	.Lga_ret
 6:	shlq	$BLK, %rax
 	addq	gc_heap(%rip), %rax
+	cmpl	$0, gc_new(%rip)
+	jne	.Lga_ret
 	movq	%rax, %rdx
 	movq	%rax, %rdi
 	movq	%r9, %rcx
@@ -269,6 +271,7 @@ gc_run:
 	incq	%rax
 	cmpq	%rsi, %rcx
 	jb	2b
+	movl	$0, gc_new(%rip)
 	movq	%rax, gc_rover(%rip)
 	subq	%rsi, %rax
 	ret
@@ -278,7 +281,8 @@ gc_run:
 	je	5f
 	xorl	%eax, %eax
 	jmp	1b
-5:	movq	gc_top(%rip), %rax
+5:	movl	$1, gc_new(%rip)		/* nobody was ever there: it is all zeros */
+	movq	gc_top(%rip), %rax
 	leaq	(%rax,%rsi), %rcx
 	cmpq	$NBLK, %rcx
 	ja	gc_oom
@@ -478,7 +482,27 @@ gc_collect:
 	shlq	$BLK, %r13
 	movq	gc_stk(%rip), %r14
 	movq	gc_bits(%rip), %r15
-	movq	%rsp, %rsi
+	movq	%rsp, %rcx
+	subq	$160, %rsp
+	andq	$-32, %rsp
+	movq	%rcx, 152(%rsp)
+	cmpl	$0, avx2(%rip)
+	jne	1f
+	call	nat_cpu
+1:	cmpl	$1, avx2(%rip)
+	jne	2f
+	vmovups	%ymm0, (%rsp)			/* who asks for memory keeps these */
+	vmovups	%ymm1, 32(%rsp)
+	vmovups	%ymm5, 64(%rsp)
+	vmovups	%ymm6, 96(%rsp)
+	movabsq	$0x8000000000000000, %rax
+	leaq	(%rax,%r13), %rcx
+	vmovq	%rcx, %xmm6
+	vpbroadcastq %xmm6, %ymm6
+	subq	%r12, %rax
+	vmovq	%rax, %xmm5
+	vpbroadcastq %xmm5, %ymm5
+2:	movq	152(%rsp), %rsi
 	movq	gc_base(%rip), %rbp
 	call	gc_range
 	leaq	__data_start(%rip), %rsi
@@ -500,6 +524,13 @@ gc_collect:
 	salq	$4, %rbp
 	addq	%rsi, %rbp
 	call	gc_range
+	cmpl	$1, avx2(%rip)
+	jne	3f
+	vmovups	(%rsp), %ymm0
+	vmovups	32(%rsp), %ymm1
+	vmovups	64(%rsp), %ymm5
+	vmovups	96(%rsp), %ymm6
+3:	movq	152(%rsp), %rsp
 	call	gc_sweep
 	incq	gc_runs(%rip)
 	call	gc_clock
@@ -532,6 +563,26 @@ gc_clock:					/* → rax = monotonic ns */
 gc_range:
 	addq	$7, %rsi
 	andq	$-8, %rsi
+	jmp	.Lgr_far
+	/* most words are not of the heap: eight at once, while none is. ymm5 is what makes the first address of it the least number, ymm6 the
+	   first one after it so */
+	.balign	16
+1:	vmovdqu	(%rsi), %ymm0
+	vmovdqu	32(%rsi), %ymm1
+	vpaddq	%ymm5, %ymm0, %ymm0
+	vpaddq	%ymm5, %ymm1, %ymm1
+	vpcmpgtq %ymm0, %ymm6, %ymm0
+	vpcmpgtq %ymm1, %ymm6, %ymm1
+	vpor	%ymm1, %ymm0, %ymm0
+	vptest	%ymm0, %ymm0
+	jne	.Lgr_w
+	addq	$64, %rsi
+.Lgr_far:
+	leaq	64(%rsi), %rax
+	cmpq	%rbp, %rax
+	ja	.Lgr_w
+	cmpl	$1, avx2(%rip)
+	je	1b
 .Lgr_w:
 	leaq	8(%rsi), %rax
 	cmpq	%rbp, %rax
@@ -571,7 +622,9 @@ gc_range:
 	movq	%rax, (%r14)
 	movq	%r8, 8(%r14)
 	addq	$16, %r14
-	jmp	.Lgr_w
+	testl	$56, %esi
+	jne	.Lgr_w
+	jmp	.Lgr_far
 .Lgr_large:
 	movq	gc_len(%rip), %rdx
 	jne	1f				/* flags: cmp LARGE */
@@ -599,6 +652,8 @@ gc_range:
 	movq	(%r14), %rsi
 	movq	8(%r14), %rbp
 	addq	%rsi, %rbp
+	cmpq	$256, 8(%r14)
+	jae	.Lgr_far
 	jmp	.Lgr_w
 .Lgr_done:
 	ret
@@ -765,6 +820,7 @@ gc_used: .skip	8				/* bytes since the last collection */
 gc_limit: .skip	8
 gc_live: .skip	8
 gc_runs: .skip	8
+gc_new:	.skip	8				/* 1 when gc_run gave blocks for the first time */
 gc_brk0: .skip	8
 gc_base: .skip	8				/* end of the C stack to scan */
 gc_free: .skip	168
