@@ -1,0 +1,29 @@
+/// The rows of a list of lists, added: a sum that does not fit, after rows of small numbers.
+m/err_rows
+f/all(g:L[L[I]])>I{
+  t:=0
+  r:=0
+  @r<3{
+    i:=0
+    @i<len(g){
+      j:=0
+      @j<len(get(g,i)){t=t+get(get(g,i),j) j=j+1}
+      i=i+1
+    }
+    r=r+1
+  }
+  ^t
+}
+f/row(n:I,off:I,big:I)>L[I]{
+  xs:=[]
+  %i~range(0,n){
+    v:=i*977-i*977/65536*65536-off
+    ?i==n-1{v=big}
+    xs=push(xs,v)
+  }
+  ^xs
+}
+f/main()>U/io{
+  print(all([row(300,32768,9223372036854775807),row(40,32768,0)]))
+}
+// expect-err: lyn: E513: integer overflow (in fn err_rows.all) at err_rows.lyn:10

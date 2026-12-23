@@ -79,6 +79,7 @@ lyn stat [-n 5] app.lyn   # in the process, build, and the built file: wall, cpu
 
 Programs collect garbage (`src/host/x86_64/gc.S`), after 4 MB of it or as much as what lives. `LYN_GC_STRESS=1 lyn qa`
 collects on every allocation and poisons freed cells: run it after touching `jit.S`, `opt.S` or kits. What the collector never has to look at goes in the section `.bss.zz`.
+`LYN_MEMO=0` turns off the memory of answers of the functions that call themselves: to measure without it.
 
 ## Scripts in Lyn, not Python
 
@@ -136,6 +137,9 @@ wrong. No name can leave the folder. `lyn unpack` does it from a terminal. `mem_
 
 `sin cos tan asin acos atan atan2 exp ln pow sqrt floor ceil` are ours (`src/host/x86_64/mathf.S`); no libm. Against the exact value, 20,000 of each:
 within 0.75 units of the last place, and 0.89 for `atan`, 0.96 for `atan2` and 1.73 for `tan`. Without FMA they use the x87 unit, slower.
+
+`fma(a, b, c)` is `a*b + c` rounded once, and `a*b + c` is still rounded twice: a program that wants the first one says so. The digits are the same in any
+processor: the ones without that instruction do it with whole numbers, some thirty times slower. Against the instruction, 100 million of each kind of number: the same bits.
 
 ## A program in one file
 

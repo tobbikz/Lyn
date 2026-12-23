@@ -1,0 +1,24 @@
+/// A call that says the same in each round is made once; not when its arguments change, nor when there is no round.
+m/once
+f/ack(m:I,n:I)>I{
+  ?m==0{^n+1}
+  ?n==0{^ack(m-1,1)}
+  ^ack(m-1,ack(m,n-1))
+}
+f/down(a:I,b:I)>I{
+  ?a<1{^100/b}
+  ^down(a-1,b)*2
+}
+f/go(k:I,n:I)>I/io{
+  s:=0
+  %i~range(0,n){s=s+ack(2,k)}
+  %i~range(0,n){s=s+ack(1,i)+down(3,k)}
+  %o~range(0,3){%i~range(0,n){s=s+ack(o,k)}}
+  ^s
+}
+f/main()>U/io{
+  print(go(20,300)) print(go(5,1)) print(go(0,0))
+}
+// expect: 96150
+// expect: 201
+// expect: 0

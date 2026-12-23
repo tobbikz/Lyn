@@ -1,0 +1,19 @@
+m/pairs
+r/P{x:I y:I}
+f/dist(p:P,q:P)>I{
+  dx:=p.x-q.x
+  dy:=p.y-q.y
+  ^dx*dx+dy*dy
+}
+f/main()>U/io{
+  ps:=[]
+  i:=0
+  @i<2000{ps=push(ps,P{x:i*7-i*7/100*100 y:i*13-i*13/90*90}) i=i+1}
+  t:=0
+  %p~ps{
+    %q~ps{
+      ?dist(p,q)<500{t=t+1}
+    }
+  }
+  print(t)
+}

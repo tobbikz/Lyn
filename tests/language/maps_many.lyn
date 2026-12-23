@@ -1,0 +1,62 @@
+m/maps_many
+/// maps of many names: who has the old one keeps it, and the order is that in which they came
+f/fill(n:I)>M{
+  m:=map_new()
+  i:=0
+  @i<n{m=map_set(m,str_concat("name",str_int(i)),i) i=i+1}
+  ^m
+}
+f/main()>U/io{
+  m:=fill(3000)
+  print(len(m))
+  print(map_or(m,"name0",0-1))
+  print(map_or(m,"name2999",0-1))
+  print(map_or(m,"name3000",0-1))
+  t:=0
+  i:=0
+  @i<3000{t=t+map_or(m,str_concat("name",str_int(i)),0) i=i+1}
+  print(t)
+  a:=fill(5)
+  b:=map_set(a,"x",1)
+  c:=map_set(a,"y",2)
+  d:=map_set(b,"name2",99)
+  print(a) print(b) print(c) print(d)
+  b=map_set(b,"z",3)
+  b=map_set(b,"x",4)
+  keep:=b
+  b=map_set(b,"x",5)
+  b=map_set(b,"w",6)
+  print(keep) print(b)
+  long:="a name that has more than sixteen letters, and more than thirty two"
+  b=map_set(b,long,7)
+  b=map_set(b,str_concat(long,"!"),8)
+  print(map_or(b,str_concat("a name that has more than sixteen letters",", and more than thirty two"),0))
+  print(map_or(b,str_concat(long,"!"),0))
+  print(map_or(b,str_concat(long,"?"),0))
+  #map_get(b,"w"){Some(v)>{print(v)} None>{print("none")}}
+  #map_get(b,""){Some(v)>{print(v)} None>{print("none")}}
+  words:=str_split("the cat and the dog and the bird","" )
+  ws:=str_split("the cat and the dog and the bird"," ")
+  n:=map_new()
+  %w~ws{n=map_set(n,w,map_or(n,w,0)+1)}
+  print(n)
+  print(keys(n))
+}
+// expect: 3000
+// expect: 0
+// expect: 2999
+// expect: -1
+// expect: 4498500
+// expect: {name0:0,name1:1,name2:2,name3:3,name4:4}
+// expect: {name0:0,name1:1,name2:2,name3:3,name4:4,x:1}
+// expect: {name0:0,name1:1,name2:2,name3:3,name4:4,y:2}
+// expect: {name0:0,name1:1,name2:99,name3:3,name4:4,x:1}
+// expect: {name0:0,name1:1,name2:2,name3:3,name4:4,x:4,z:3}
+// expect: {name0:0,name1:1,name2:2,name3:3,name4:4,x:5,z:3,w:6}
+// expect: 7
+// expect: 8
+// expect: 0
+// expect: 6
+// expect: none
+// expect: {the:3,cat:1,and:2,dog:1,bird:1}
+// expect: [the, cat, and, dog, bird]

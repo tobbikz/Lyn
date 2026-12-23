@@ -143,21 +143,43 @@ im_put:
 	jne	9f
 1:	cmpq	%r12, %r14
 	jae	9f
-	movq	%r12, %rdx
-	subq	%r14, %rdx
+	movq	%r14, %rsi			/* rsi..r8 what goes in one time: pages one after another that say something */
+	movq	%r14, %r8
+2:	movq	%r12, %rdx
+	subq	%r8, %rdx
 	cmpq	$4096, %rdx
-	jb	3f
-	movl	$4096, %edx
-	leaq	(%rbx,%r14), %rdi
-	movl	$512, %ecx
-	xorl	%eax, %eax
-	repe scasq
-	jne	3f
+	jb	4f				/* the end of it, or nothing */
+	leaq	(%rbx,%r8), %rdi
+	leaq	4096(%rdi), %rcx
+	pxor	%xmm1, %xmm1
+21:	movdqu	(%rdi), %xmm0
+	movdqu	16(%rdi), %xmm2
+	movdqu	32(%rdi), %xmm3
+	por	%xmm2, %xmm0
+	movdqu	48(%rdi), %xmm2
+	por	%xmm3, %xmm0
+	por	%xmm2, %xmm0
+	pcmpeqb	%xmm1, %xmm0
+	pmovmskb %xmm0, %eax
+	cmpl	$0xffff, %eax
+	jne	22f
+	addq	$64, %rdi
+	cmpq	%rcx, %rdi
+	jb	21b
+22:	cmpl	$0xffff, %eax
+	je	3f
+	addq	$4096, %r8
+	jmp	2b
+3:	cmpq	%rsi, %r8
+	jne	5f
 	addq	$4096, %r14
 	jmp	1b
-3:	movl	%ebp, %edi
-	leaq	(%rbx,%r14), %rsi
-	leaq	(%r13,%r14), %rcx
+4:	movq	%r12, %r8
+5:	movq	%r8, %rdx
+	subq	%rsi, %rdx
+	leaq	(%r13,%rsi), %rcx
+	addq	%rbx, %rsi
+	movl	%ebp, %edi
 	call	pwrite@PLT
 	testq	%rax, %rax
 	jle	9f
@@ -490,13 +512,55 @@ image_make:
 	/* the variables as they are now */
 	movq	$_end, %r12
 	subq	$__data_start, %r12
-	movq	%r12, %rdi
-	call	malloc@PLT
+	xorl	%edi, %edi			/* zeros: what is zero is not copied */
+	movq	%r12, %rsi
+	movl	$3, %edx
+	movl	$0x22, %ecx
+	movq	$-1, %r8
+	xorl	%r9d, %r9d
+	call	mmap@PLT
 	movq	%rax, img_old(%rip)
-	movq	%rax, %rdi
-	movq	$__data_start, %rsi
-	movq	%r12, %rdx
+	movq	$__data_start, %rbx		/* a page at a time, without what is only for making code: it is most of it */
+	movq	%rax, %r13
+101:	movq	$_end, %rdx
+	subq	%rbx, %rdx
+	jbe	105f
+	movl	$4096, %eax
+	cmpq	%rax, %rdx
+	cmovaq	%rax, %rdx
+	leaq	(%rbx,%rdx), %rax
+	cmpq	$oz_from, %rbx
+	jb	102f
+	cmpq	$oz_to, %rax
+	jbe	104f
+102:	cmpq	$jz_from, %rbx
+	jb	103f
+	cmpq	$jz_to, %rax
+	jbe	104f
+103:	xorl	%ecx, %ecx
+	pxor	%xmm1, %xmm1
+1031:	leaq	32(%rcx), %rax
+	cmpq	%rdx, %rax
+	ja	1032f
+	movdqu	(%rbx,%rcx), %xmm0
+	movdqu	16(%rbx,%rcx), %xmm2
+	por	%xmm2, %xmm0
+	pcmpeqb	%xmm1, %xmm0
+	pmovmskb %xmm0, %esi
+	movq	%rax, %rcx
+	cmpl	$0xffff, %esi
+	je	1031b
+1032:	cmpq	$4096, %rcx
+	jne	1033f
+	cmpl	$0xffff, %esi
+	je	104f
+1033:	movq	%r13, %rdi
+	movq	%rbx, %rsi
 	call	memcpy@PLT
+104:	addq	$4096, %rbx
+	addq	$4096, %r13
+	jmp	101b
+105:
 	movabsq	$AT, %rax
 	movq	%rax, img_at(%rip)
 	movq	$1, img_on(%rip)
@@ -524,10 +588,49 @@ image_make:
 	addq	$7, %r12
 	andq	$-8, %r12
 	addq	%rbx, %r12
-1:	movq	(%rbx), %rax
+	/* four at a time while each one is of the arena, that begins at 1<<44, or a number less than where the heap begins */
+	movq	img_brk(%rip), %rax
+	movl	$0x7fffffff, %ecx
+	cmpq	%rcx, %rax
+	cmovaq	%rcx, %rax
+	movd	%eax, %xmm5
+	pshufd	$0, %xmm5, %xmm5
+	movl	$0x1000, %eax
+	movd	%eax, %xmm6
+	pshufd	$0, %xmm6, %xmm6
+	pxor	%xmm7, %xmm7
+1:	leaq	32(%rbx), %rax
+	cmpq	%r12, %rax
+	ja	12f
+	movdqu	(%rbx), %xmm0
+	movdqu	16(%rbx), %xmm1
+	movdqa	%xmm0, %xmm2
+	shufps	$0xdd, %xmm1, %xmm2		/* upper halves */
+	shufps	$0x88, %xmm1, %xmm0		/* lower */
+	movdqa	%xmm5, %xmm3
+	pcmpgtd	%xmm0, %xmm3
+	pcmpgtd	%xmm0, %xmm7
+	pandn	%xmm3, %xmm7			/* 0 <= it < brk */
+	pxor	%xmm3, %xmm3
+	pcmpeqd	%xmm2, %xmm3
+	pand	%xmm7, %xmm3
+	pxor	%xmm7, %xmm7
+	pcmpeqd	%xmm6, %xmm2
+	por	%xmm3, %xmm2
+	pmovmskb %xmm2, %eax
+	cmpl	$0xffff, %eax
+	jne	12f
+	addq	$32, %rbx
+	jmp	14f
+12:	leaq	32(%rbx), %rdx
+	cmpq	%r12, %rdx
+	cmovaq	%r12, %rdx
+11:	movq	(%rbx), %rax
 	STRAY	.Lim_far
 	addq	$8, %rbx
-	cmpq	%r12, %rbx
+	cmpq	%rdx, %rbx
+	jb	11b
+14:	cmpq	%r12, %rbx
 	jb	1b
 	/* head */
 	movl	$3, %ebp
@@ -590,10 +693,58 @@ image_make:
 	movq	$__data_start, %r12
 	movq	img_old(%rip), %r14
 	xorl	%edx, %edx
+	/* 64 bytes at a time while they are as they were, up to the next of the places where something is left out */
+45:	movq	$_end, %rcx
+	movq	$oz_from, %rax
+	cmpq	%rax, %r12
+	ja	42f
+	cmpq	%rax, %rcx
+	cmovaq	%rax, %rcx
+42:	movq	$jz_from, %rax
+	cmpq	%rax, %r12
+	ja	43f
+	cmpq	%rax, %rcx
+	cmovaq	%rax, %rcx
+43:	leaq	64(%r12), %rax
+	cmpq	%rcx, %rax
+	ja	4f
+	movdqu	(%r12), %xmm0
+	movdqu	(%r14), %xmm1
+	pcmpeqb	%xmm1, %xmm0
+	movdqu	16(%r12), %xmm1
+	movdqu	16(%r14), %xmm2
+	pcmpeqb	%xmm2, %xmm1
+	pand	%xmm1, %xmm0
+	movdqu	32(%r12), %xmm1
+	movdqu	32(%r14), %xmm2
+	pcmpeqb	%xmm2, %xmm1
+	pand	%xmm1, %xmm0
+	movdqu	48(%r12), %xmm1
+	movdqu	48(%r14), %xmm2
+	pcmpeqb	%xmm2, %xmm1
+	pand	%xmm1, %xmm0
+	pmovmskb %xmm0, %eax
+	cmpl	$0xffff, %eax
+	jne	4f
+	addq	$64, %r12
+	addq	$64, %r14
+	jmp	43b
 4:	leaq	8(%r12), %rax
 	cmpq	$_end, %rax
 	ja	6f
-	movq	(%r12), %rax
+	cmpq	$oz_from, %r12
+	jne	400f
+	addq	$oz_to, %r14
+	subq	$oz_from, %r14
+	movq	$oz_to, %r12
+	jmp	4b
+400:	cmpq	$jz_from, %r12
+	jne	402f
+	addq	$jz_to, %r14
+	subq	$jz_from, %r14
+	movq	$jz_to, %r12
+	jmp	4b
+402:	movq	(%r12), %rax
 	cmpq	(%r14), %rax
 	je	5f
 	movq	%r12, %rcx
@@ -622,6 +773,8 @@ image_make:
 	incq	%rdx
 5:	addq	$8, %r12
 	addq	$8, %r14
+	testl	$56, %r12d
+	je	45b
 	jmp	4b
 6:	movq	%rdx, 24(%rbx)
 	shlq	$4, %rdx
@@ -631,8 +784,46 @@ image_make:
 	andq	$-4096, %rax
 	movq	%rax, 16(%rbx)
 	leaq	CODE(%rbx), %rdi
+	movl	$0, gc_on(%rip)			/* what the code points to is of the arena too, and goes with it */
 	call	nat_all
-	movq	16(%rbx), %rax
+	movq	arena_n(%rip), %rax
+	leaq	arena_n(%rip), %rdx
+	movq	img_new(%rip), %rcx
+	movq	24(%rbx), %rsi
+1:	decq	%rsi
+	js	2f
+	cmpq	%rdx, (%rcx)
+	je	11f
+	addq	$16, %rcx
+	jmp	1b
+11:	movq	%rax, 8(%rcx)
+2:	addq	$4095, %rax
+	andq	$-4096, %rax
+	movq	%rax, 8(%rbx)
+	/* and the lines of what was written where it is called (r_site): they were not there before */
+	movq	24(%rbx), %rdx
+	movq	%rdx, %rcx
+	shlq	$4, %rcx
+	addq	img_new(%rip), %rcx
+	leaq	r_site(%rip), %rsi
+	movslq	r_sn(%rip), %rdi
+3:	decq	%rdi
+	js	4f
+	movq	(%rsi), %rax
+	movq	%rsi, (%rcx)
+	movq	%rax, 8(%rcx)
+	addq	$8, %rsi
+	addq	$16, %rcx
+	incq	%rdx
+	jmp	3b
+4:	movq	%rdx, 24(%rbx)
+	shlq	$4, %rdx
+	movl	$4, %ebp
+	cmpq	$PATCH, %rdx
+	ja	.Lim_bad
+	leaq	HEAD+4095(%rdx), %rax
+	andq	$-4096, %rax
+	movq	%rax, 16(%rbx)
 	addq	8(%rbx), %rax
 	movq	%rax, CODE+16(%rbx)
 	addq	CODE(%rbx), %rax

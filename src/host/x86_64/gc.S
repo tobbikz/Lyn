@@ -12,6 +12,7 @@
 	.set	BLK, 16				/* 64 KiB blocks */
 	.set	NBLK, 131072			/* 8 GiB */
 	.set	LARGE, 254
+	.set	GC_BIG, 32<<20
 	.set	CONT, 255
 	.set	GC_MIN, 4194304		/* collect at least every 4 MiB: it fits in the cache, and less is as slow as more */
 	.text
@@ -61,6 +62,14 @@ gc_init:
 	andq	$-65536, %rax
 	movq	%rax, gc_heap(%rip)
 	movq	$GC_MIN, gc_limit(%rip)
+	leaq	(GC_BIG+0x1fffff)(%rax), %rdi	/* who needs more than 32 MB gets them in pages of 2 MB: the system gives one each time that it is touched */
+	andq	$-0x200000, %rdi
+	movabsq	$8589934592, %rsi
+	addq	%rax, %rsi
+	subq	%rdi, %rsi
+	movl	$14, %edx
+	movl	$28, %eax			/* madvise(.., MADV_HUGEPAGE). When it cannot be, it is as it was */
+	syscall
 	ret
 gc_map:						/* rsi=size → rax, zero pages, no reserve */
 	xorl	%edi, %edi
@@ -87,7 +96,37 @@ gc_oom:
 	.globl	gc_alloc
 	.type	gc_alloc, @function
 gc_alloc:
-	pushq	%rsi
+	cmpq	$256, %rdi			/* a small one, when there is one waiting: most of them */
+	ja	2f
+	movl	gc_stress(%rip), %eax
+	orl	prof_on(%rip), %eax
+	jne	2f
+	movq	gc_used(%rip), %rax
+	cmpq	gc_limit(%rip), %rax
+	ja	2f
+	leaq	15(%rdi), %rcx
+	shrq	$4, %rcx
+	leaq	gc_map16(%rip), %rdx
+	movzbl	(%rdx,%rcx), %ecx
+	leaq	gc_free(%rip), %rdx
+	leaq	(%rdx,%rcx,8), %rdx
+	movq	(%rdx), %rax
+	testq	%rax, %rax
+	je	2f
+	movq	(%rax), %rdi
+	notq	%rdi
+	movq	%rdi, (%rdx)
+	leaq	gc_sz(%rip), %rdx
+	movl	(%rdx,%rcx,4), %ecx
+	addq	%rcx, gc_used(%rip)
+	leaq	(%rax,%rcx), %rdi
+	negq	%rcx
+1:	movq	$0, (%rdi,%rcx)
+	movq	$0, 8(%rdi,%rcx)
+	addq	$16, %rcx
+	jne	1b
+	ret
+2:	pushq	%rsi
 	pushq	%r8
 	pushq	%r9
 	pushq	%r10
@@ -206,6 +245,8 @@ gc_alloc:
 	jmp	.Lga_ret
 6:	shlq	$BLK, %rax
 	addq	gc_heap(%rip), %rax
+	cmpl	$0, gc_new(%rip)
+	jne	.Lga_ret
 	movq	%rax, %rdx
 	movq	%rax, %rdi
 	movq	%r9, %rcx
@@ -239,6 +280,7 @@ gc_run:
 	incq	%rax
 	cmpq	%rsi, %rcx
 	jb	2b
+	movl	$0, gc_new(%rip)
 	movq	%rax, gc_rover(%rip)
 	subq	%rsi, %rax
 	ret
@@ -248,7 +290,8 @@ gc_run:
 	je	5f
 	xorl	%eax, %eax
 	jmp	1b
-5:	movq	gc_top(%rip), %rax
+5:	movl	$1, gc_new(%rip)		/* nobody was ever there: it is all zeros */
+	movq	gc_top(%rip), %rax
 	leaq	(%rax,%rsi), %rcx
 	cmpq	$NBLK, %rcx
 	ja	gc_oom
@@ -448,7 +491,27 @@ gc_collect:
 	shlq	$BLK, %r13
 	movq	gc_stk(%rip), %r14
 	movq	gc_bits(%rip), %r15
-	movq	%rsp, %rsi
+	movq	%rsp, %rcx
+	subq	$160, %rsp
+	andq	$-32, %rsp
+	movq	%rcx, 152(%rsp)
+	cmpl	$0, avx2(%rip)
+	jne	1f
+	call	nat_cpu
+1:	cmpl	$1, avx2(%rip)
+	jne	2f
+	vmovups	%ymm0, (%rsp)			/* who asks for memory keeps these */
+	vmovups	%ymm1, 32(%rsp)
+	vmovups	%ymm5, 64(%rsp)
+	vmovups	%ymm6, 96(%rsp)
+	movabsq	$0x8000000000000000, %rax
+	leaq	(%rax,%r13), %rcx
+	vmovq	%rcx, %xmm6
+	vpbroadcastq %xmm6, %ymm6
+	subq	%r12, %rax
+	vmovq	%rax, %xmm5
+	vpbroadcastq %xmm5, %ymm5
+2:	movq	152(%rsp), %rsi
 	movq	gc_base(%rip), %rbp
 	call	gc_range
 	leaq	__data_start(%rip), %rsi
@@ -470,6 +533,13 @@ gc_collect:
 	salq	$4, %rbp
 	addq	%rsi, %rbp
 	call	gc_range
+	cmpl	$1, avx2(%rip)
+	jne	3f
+	vmovups	(%rsp), %ymm0
+	vmovups	32(%rsp), %ymm1
+	vmovups	64(%rsp), %ymm5
+	vmovups	96(%rsp), %ymm6
+3:	movq	152(%rsp), %rsp
 	call	gc_sweep
 	incq	gc_runs(%rip)
 	call	gc_clock
@@ -502,6 +572,26 @@ gc_clock:					/* → rax = monotonic ns */
 gc_range:
 	addq	$7, %rsi
 	andq	$-8, %rsi
+	jmp	.Lgr_far
+	/* most words are not of the heap: eight at once, while none is. ymm5 is what makes the first address of it the least number, ymm6 the
+	   first one after it so */
+	.balign	16
+1:	vmovdqu	(%rsi), %ymm0
+	vmovdqu	32(%rsi), %ymm1
+	vpaddq	%ymm5, %ymm0, %ymm0
+	vpaddq	%ymm5, %ymm1, %ymm1
+	vpcmpgtq %ymm0, %ymm6, %ymm0
+	vpcmpgtq %ymm1, %ymm6, %ymm1
+	vpor	%ymm1, %ymm0, %ymm0
+	vptest	%ymm0, %ymm0
+	jne	.Lgr_w
+	addq	$64, %rsi
+.Lgr_far:
+	leaq	64(%rsi), %rax
+	cmpq	%rbp, %rax
+	ja	.Lgr_w
+	cmpl	$1, avx2(%rip)
+	je	1b
 .Lgr_w:
 	leaq	8(%rsi), %rax
 	cmpq	%rbp, %rax
@@ -541,7 +631,9 @@ gc_range:
 	movq	%rax, (%r14)
 	movq	%r8, 8(%r14)
 	addq	$16, %r14
-	jmp	.Lgr_w
+	testl	$56, %esi
+	jne	.Lgr_w
+	jmp	.Lgr_far
 .Lgr_large:
 	movq	gc_len(%rip), %rdx
 	jne	1f				/* flags: cmp LARGE */
@@ -569,6 +661,8 @@ gc_range:
 	movq	(%r14), %rsi
 	movq	8(%r14), %rbp
 	addq	%rsi, %rbp
+	cmpq	$256, 8(%r14)
+	jae	.Lgr_far
 	jmp	.Lgr_w
 .Lgr_done:
 	ret
@@ -662,6 +756,12 @@ gc_sweep:
 	movq	$0, gc_used(%rip)
 	movq	$0, gc_rover(%rip)
 	movq	%rbp, gc_live(%rip)
+	leaq	(,%rbp,4), %rcx			/* while there is little and it grows, not so often: up to 64 MiB */
+	movq	$64<<20, %rax
+	cmpq	%rax, %rcx
+	cmovaq	%rax, %rcx
+	cmpq	%rcx, %rbp
+	cmovbq	%rcx, %rbp
 	movq	$GC_MIN, %rax
 	cmpq	%rax, %rbp
 	cmovb	%rax, %rbp
@@ -723,6 +823,7 @@ c_oom:	.string	"E508: out of memory"
 	.globl	gc_on, gc_base, gc_live, gc_runs, gc_used, gc_total, gc_ns, gc_busy
 gc_total: .skip	8				/* bytes before the last collection */
 gc_ns:	.skip	8				/* time spent collecting */
+	.globl	gc_heap, gc_top
 gc_heap: .skip	8
 gc_cls:	.skip	8
 gc_len:	.skip	8
@@ -734,6 +835,7 @@ gc_used: .skip	8				/* bytes since the last collection */
 gc_limit: .skip	8
 gc_live: .skip	8
 gc_runs: .skip	8
+gc_new:	.skip	8				/* 1 when gc_run gave blocks for the first time */
 gc_brk0: .skip	8
 gc_base: .skip	8				/* end of the C stack to scan */
 gc_free: .skip	168

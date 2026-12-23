@@ -164,8 +164,14 @@ tok_push:
 	jl	.L87
 	testl	%eax, %eax
 	jne	.L91
-	movl	$8192, %esi
-	movl	$256, %eax
+	movq	src_n(%rip), %rax		/* of the length of the text: there are more letters than three to each piece, nearly always */
+	xorl	%edx, %edx
+	movl	$3, %ecx
+	divq	%rcx
+	xorl	%edx, %edx
+	addl	$256, %eax
+	movl	%eax, %esi
+	salq	$5, %rsi
 .L88:
 	movl	%edx, 12(%rsp)
 	movl	%eax, tok_cap(%rip)
@@ -405,7 +411,7 @@ astr:
 	call	strlen@PLT
 	leaq	1(%rax), %rbx
 	movq	%rbx, %rdi
-	call	aalloc
+	call	gc_raw				/* letters only */
 	addq	$8, %rsp
 	movq	%rbx, %rdx
 	movq	%rbp, %rsi
@@ -442,83 +448,54 @@ acat:
 	popq	%r12
 	ret
 	.size	acat, .-acat
-	.section	.rodata.str1.1
-.LC8:
-	.string	"%s.%s"
 	.text
 	.p2align 4
 	.type	find_fn0, @function
+/* rdi a name, or module.name > rax the first function that is called so, 0 none */
 find_fn0:
-	subq	$312, %rsp
-	movq	%rbx, 280(%rsp)
-	movq	$0, %rax
-	movq	%rax, 264(%rsp)
-	xorl	%eax, %eax
-	movl	nfns(%rip), %eax
-	testl	%eax, %eax
-	jle	.L117
-	movq	%rbp, 288(%rsp)
-	movq	fns(%rip), %rbp
-	movq	%r12, 296(%rsp)
-	movq	%rdi, %r12
-	movq	%r13, 304(%rsp)
-	xorl	%r13d, %r13d
-	jmp	.L121
-	.p2align 4,,10
-	.p2align 3
-.L131:
-	movq	8(%rbx), %rdi
-	movq	%r12, %rsi
-	call	qcmp
-	testl	%eax, %eax
-	je	.L129
-	addq	$1, %r13
-	cmpl	%r13d, nfns(%rip)
-	jle	.L130
-.L121:
-	leaq	0(%r13,%r13,2), %rbx
-	movl	$256, %esi
-	movq	%rsp, %rdi
-	xorl	%eax, %eax
-	salq	$5, %rbx
-	leaq	.LC8(%rip), %rdx
-	addq	%rbx, %rbp
-	movq	0(%rbp), %rcx
-	movq	8(%rbp), %r8
-	call	snprintf@PLT
-	movq	%r12, %rsi
-	movq	%rsp, %rdi
-	call	qcmp
-	movq	fns(%rip), %rbp
-	addq	%rbp, %rbx
-	testl	%eax, %eax
-	jne	.L131
-.L129:
-	movq	288(%rsp), %rbp
-	movq	296(%rsp), %r12
-	movq	304(%rsp), %r13
-.L116:
-	movq	264(%rsp), %rax
-	subq	$0, %rax
-	jne	.L132
-	movq	%rbx, %rax
-	movq	280(%rsp), %rbx
-	addq	$312, %rsp
+	movslq	nfns(%rip), %rcx
+	movq	fns(%rip), %rax
+	leaq	(%rcx,%rcx,2), %rcx
+	shlq	$5, %rcx
+	addq	%rax, %rcx			/* where they end */
+1:	cmpq	%rcx, %rax
+	jae	9f
+	movq	8(%rax), %r8			/* its name alone */
+	xorl	%edx, %edx
+2:	movzbl	(%rdi,%rdx), %esi
+	cmpb	(%r8,%rdx), %sil
+	jne	3f
+	incq	%rdx
+	testl	%esi, %esi
+	jne	2b
 	ret
-	.p2align 4,,10
-	.p2align 3
-.L130:
-	movq	288(%rsp), %rbp
-	movq	296(%rsp), %r12
-	movq	304(%rsp), %r13
-.L117:
-	xorl	%ebx, %ebx
-	jmp	.L116
-.L132:
-	movq	%rbp, 288(%rsp)
-	movq	%r12, 296(%rsp)
-	movq	%r13, 304(%rsp)
-	call	abort@PLT
+3:	movq	(%rax), %r8			/* its module, a point and its name */
+	testq	%r8, %r8
+	je	8f
+	xorl	%edx, %edx
+4:	movzbl	(%r8,%rdx), %esi
+	testl	%esi, %esi
+	je	5f
+	cmpb	(%rdi,%rdx), %sil
+	jne	8f
+	incq	%rdx
+	jmp	4b
+5:	cmpb	$46, (%rdi,%rdx)
+	jne	8f
+	leaq	1(%rdi,%rdx), %r9
+	movq	8(%rax), %r8
+	xorl	%edx, %edx
+6:	movzbl	(%r9,%rdx), %esi
+	cmpb	(%r8,%rdx), %sil
+	jne	8f
+	incq	%rdx
+	testl	%esi, %esi
+	jne	6b
+	ret
+8:	addq	$96, %rax
+	jmp	1b
+9:	xorl	%eax, %eax
+	ret
 	.size	find_fn0, .-find_fn0
 
 /* find_fn(name): an unqualified name is first a function of the CALLER'S module (checker:
@@ -812,6 +789,7 @@ die:
 	movq	chk_fn(%rip), %rax
 	testq	%rax, %rax
 	jne	.Ldie_ctx
+	call	run_marks
 	movslq	call_depth(%rip), %rcx
 	testq	%rcx, %rcx
 	jle	.Ldie_nl
@@ -1547,7 +1525,13 @@ check_expr:
 	cmpl	$4, %r14d
 	je	.L233r
 	cmpl	$4, %eax
+	je	.L233r
+	cmpl	$6, %r14d			/* nobody knows what they are, nor what they give: x*x of a L[F] */
 	jne	.L233s
+	cmpl	$6, %eax
+	jne	.L233s
+	movl	$6, %ecx
+	jmp	.L233s
 .L233r:
 	movl	$4, %ecx
 .L233s:
@@ -4215,7 +4199,12 @@ compile_expr:
 	.p2align 4
 	.type	parse_ty, @function
 	.globl	parse_ty
+	.pushsection .bss
+	.balign	4
+ty_in:	.skip	4				/* what the last type was a list of, 0 it was none */
+	.popsection
 parse_ty:
+	movl	$0, ty_in(%rip)
 	pushq	%r15
 	pushq	%r14
 	pushq	%r13
@@ -4338,6 +4327,7 @@ parse_ty:
 	addl	$2, %r13d
 	movl	%r13d, tp(%rip)
 	call	parse_ty
+	movl	%eax, ty_in(%rip)
 	movslq	tp(%rip), %rdx
 	movq	%rdx, %rax
 	salq	$5, %rdx
@@ -6175,6 +6165,8 @@ parse_fn:
 	movups	%xmm0, (%rbx,%rax)
 	movq	%r12, (%rbx,%rax)
 	movl	%r15d, 8(%rbx,%rax)
+	movl	ty_in(%rip), %ecx		/* of what, when it is a list: opt.S */
+	movl	%ecx, 12(%rbx,%rax)
 	movq	%rdx, %rax
 	salq	$5, %rdx
 	leaq	0(%r13,%rdx), %rsi
@@ -6769,8 +6761,14 @@ compact_only_gate:
 	movslq	%eax, %rcx
 	salq	$5, %rcx
 	cmpl	$13, (%r12,%rcx)
+	jne	1f
+	testq	%rcx, %rcx			/* the dot is the first on its line, or it is a field: p.f */
 	je	.Lcg_need2
-	movl	24(%r12,%rcx), %eax
+	movl	24-32(%r12,%rcx), %eax
+	cmpl	24(%r12,%rcx), %eax
+	jge	.Lcg_next
+	jmp	.Lcg_need2
+1:	movl	24(%r12,%rcx), %eax
 	cmpl	24(%r14), %eax
 	jge	.Lcg_next
 .Lcg_need2:

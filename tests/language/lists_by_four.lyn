@@ -1,0 +1,97 @@
+/// Lists made four numbers at a time: all of them, those that are so, of whole numbers and of Floats, and Floats added in their order.
+m/lists_by_four
+f/go(xs:L[I],fs:L[F],g:F)>I/io{
+  a:=[]
+  b:=[]
+  c:=[0.5]
+  d:=[]
+  s:=0.0
+  n:=0
+  i:=0
+  @i<len(xs){
+    a=push(a,get(xs,i)*3-i)
+    ?get(xs,i)>300 and get(xs,i)<700{b=push(b,get(xs,i))}
+    i=i+1
+  }
+  i=0
+  @i<len(xs){
+    c=push(c,get(fs,i)*g+1.0)
+    ?get(fs,i)*get(fs,i)<100.0{d=push(d,to_float(i))}
+    i=i+1
+  }
+  i=0
+  @i<len(xs){
+    s=s+get(fs,i)/3.0
+    ?get(fs,i)>=to_float(get(xs,i))*0.1{n=n+1}
+    i=i+1
+  }
+  print(len(a)) print(len(b)) print(len(c)) print(len(d)) print(s) print(n)
+  t:=0
+  %v~a{t=t+v}
+  %v~b{t=t+v*7}
+  print(t)
+  u:=0.0
+  %v~c{u=u+v}
+  %v~d{u=u+v}
+  print(u)
+  print(get(c,len(c)-1))
+  ^0
+}
+f/main()>U/io{
+  %n~[0,3,33,200,3000]{
+    xs:=[]
+    fs:=[]
+    x:=5
+    %i~range(0,n){
+      x=(x*1103515245+12345)-(x*1103515245+12345)/2147483648*2147483648
+      xs=push(xs,x-x/1000*1000)
+      fs=push(fs,to_float(x-x/977*977)*0.1)
+    }
+    q:=go(xs,fs,0.3)
+  }
+}
+// expect: 0
+// expect: 0
+// expect: 1
+// expect: 0
+// expect: 0
+// expect: 0
+// expect: 0
+// expect: 0.5
+// expect: 0.5
+// expect: 3
+// expect: 1
+// expect: 4
+// expect: 0
+// expect: 37.366666666666674
+// expect: 1
+// expect: 6260
+// expect: 37.129999999999995
+// expect: 4.449999999999999
+// expect: 33
+// expect: 12
+// expect: 34
+// expect: 4
+// expect: 505.3333333333333
+// expect: 14
+// expect: 88292
+// expect: 553.3
+// expect: 16.810000000000002
+// expect: 200
+// expect: 75
+// expect: 201
+// expect: 23
+// expect: 3170.3666666666672
+// expect: 84
+// expect: 536070
+// expect: 5020.83
+// expect: 23.2
+// expect: 3000
+// expect: 1179
+// expect: 3001
+// expect: 319
+// expect: 48332.866666666785
+// expect: 1441
+// expect: 4128090
+// expect: 520856.07999999996
+// expect: 23.86

@@ -1,0 +1,15 @@
+m/field_names
+r/P{a:I f:F r:I}
+f/st(p:P)>P{^P{a:p.a f:p.f r:p.r}}
+f/ad(p:P)>I{^p.r a:=1}
+f/main()>U/io{
+  p:=P{a:1 f:2.5 r:3}
+  print(st(p))
+  print(p.f)
+  t:=p.r
+  t=t+1
+  print(t)
+}
+// expect: P{a:1,f:2.5,r:3}
+// expect: 2.5
+// expect: 4

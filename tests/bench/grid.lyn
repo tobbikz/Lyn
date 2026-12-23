@@ -1,0 +1,18 @@
+m/grid
+f/main()>U/io{
+  g:=[]
+  i:=0
+  @i<300{g=push(g,range(i,i+300)) i=i+1}
+  t:=0
+  r:=0
+  @r<2000{
+    i=0
+    @i<300{
+      j:=0
+      @j<300{t=t+get(get(g,i),j) j=j+1}
+      i=i+1
+    }
+    r=r+1
+  }
+  print(t)
+}

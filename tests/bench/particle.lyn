@@ -1,0 +1,10 @@
+m/particle
+r/P{x:F v:F n:I}
+f/step(p:P)>P{^P{x:p.x+p.v*0.01 v:p.v-p.x*0.01 n:p.n+1}}
+f/main()>U/io{
+  p:=P{x:1.0 v:0.0 n:0}
+  i:=0
+  @i<5000000{p=step(p) i=i+1}
+  print(p.n)
+  print(p.x)
+}

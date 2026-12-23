@@ -1,0 +1,13 @@
+m/build
+f/main()>U/io{
+  r:=0
+  t:=0
+  @r<20{
+    s:=""
+    i:=0
+    @i<200000{s=str_concat(s,"ab") i=i+1}
+    t=t+str_len(s)
+    r=r+1
+  }
+  print(t)
+}

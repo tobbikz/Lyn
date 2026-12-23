@@ -1,0 +1,15 @@
+m/errrecord
+r/Q{a:I b:I}
+f/step(q:Q)>Q{
+  ^Q{a:q.b b:q.a*4+q.b}
+}
+f/main()>U/io{
+  q:=Q{a:1 b:2}
+  i:=0
+  @i<200{
+    q=step(q)
+    i=i+1
+  }
+  print(q.a)
+}
+// expect-err: lyn: E513: integer overflow (in fn errrecord.step) at err_written_record.lyn:4
