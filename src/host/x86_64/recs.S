@@ -3276,18 +3276,6 @@ nat_rowv:
 	jne	1b
 	movq	8(%rdx), %rdx
 	jmp	nat_listrow
-/* is the variable at rdi a list, of any kind? > rax */
-	.globl	nat_islist
-nat_islist:
-	movl	(%rdi), %ecx
-	movl	$1, %eax
-	cmpl	$4, %ecx
-	je	1f
-	subl	$44, %ecx			/* PKI PKF PKS */
-	cmpl	$3, %ecx
-	jb	1f
-	xorl	%eax, %eax
-1:	ret
 /* the field number edx of the record rsi to rdi */
 	.globl	nat_rfld
 nat_rfld:

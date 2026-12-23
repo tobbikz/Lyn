@@ -1,0 +1,84 @@
+/// Loops that are done four rounds at a time say what they always said: choices, the biggest and the smallest, random numbers, a number too big in the middle.
+m/by_four
+f/list(n:I,off:I,at:I,big:I)>L[I]{
+  xs:=[]
+  x:=77
+  %i~range(0,n){
+    x=(x*1103515245+12345)-(x*1103515245+12345)/2147483648*2147483648
+    v:=x-x/1000*1000-off
+    ?i==at{v=big}
+    xs=push(xs,v)
+  }
+  ^xs
+}
+f/some(xs:L[I],k:I)>I/io{
+  a:=0
+  b:=0
+  c:=0
+  hi:=0-1000000
+  lo:=1000000
+  %x~xs{
+    d:=x-k
+    ?d<0{d=0-d}
+    a=a+d
+    ?x<10 or x>900{b=b+1}
+    ?x>100 and x<500{c=c+x*2}:{c=c-1}
+    ?x>hi{hi=x}
+    ?x<lo{lo=x}
+  }
+  print(a) print(b) print(c) print(hi) print(lo)
+  ^0
+}
+f/two(xs:L[I],ys:L[I])>I{
+  t:=0
+  i:=0
+  @i<len(xs){
+    y:=get(xs,i)*get(ys,i)
+    ?y>250000{y=250000}
+    ?get(xs,i)-get(xs,i)/3*3==0{t=t+y}:{t=t-i}
+    i=i+1
+  }
+  ^t
+}
+f/main()>U/io{
+  xs:=list(1000,0,5000,0)
+  q:=some(xs,500)
+  q=some(list(1000,500,5000,0),0-20)
+  q=some(list(1000,500,700,4611686018427387904),3)
+  q=some(list(20,500,700,0),3)
+  print(two(xs,list(1003,300,5000,0)))
+  x:=42
+  h:=0
+  s:=0
+  %i~range(0,5000){
+    x=x*69069+1
+    x=x-x/65536*65536
+    ?x>30000{h=h+1}
+    s=s+x/7+i
+  }
+  print(x) print(h) print(s)
+}
+// expect: 247678
+// expect: 103
+// expect: 239904
+// expect: 999
+// expect: 3
+// expect: 248248
+// expect: 506
+// expect: 239862
+// expect: 499
+// expect: -497
+// expect: 4611686018427635270
+// expect: 506
+// expect: 239862
+// expect: 4611686018427387904
+// expect: -497
+// expect: 5320
+// expect: 14
+// expect: 2482
+// expect: 438
+// expect: -459
+// expect: 41429052
+// expect: 30274
+// expect: 2730
+// expect: 35882130

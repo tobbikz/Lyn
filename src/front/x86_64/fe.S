@@ -4199,7 +4199,12 @@ compile_expr:
 	.p2align 4
 	.type	parse_ty, @function
 	.globl	parse_ty
+	.pushsection .bss
+	.balign	4
+ty_in:	.skip	4				/* what the last type was a list of, 0 it was none */
+	.popsection
 parse_ty:
+	movl	$0, ty_in(%rip)
 	pushq	%r15
 	pushq	%r14
 	pushq	%r13
@@ -4322,6 +4327,7 @@ parse_ty:
 	addl	$2, %r13d
 	movl	%r13d, tp(%rip)
 	call	parse_ty
+	movl	%eax, ty_in(%rip)
 	movslq	tp(%rip), %rdx
 	movq	%rdx, %rax
 	salq	$5, %rdx
@@ -6159,6 +6165,8 @@ parse_fn:
 	movups	%xmm0, (%rbx,%rax)
 	movq	%r12, (%rbx,%rax)
 	movl	%r15d, 8(%rbx,%rax)
+	movl	ty_in(%rip), %ecx		/* of what, when it is a list: opt.S */
+	movl	%ecx, 12(%rbx,%rax)
 	movq	%rdx, %rax
 	salq	$5, %rdx
 	leaq	0(%r13,%rdx), %rsi
