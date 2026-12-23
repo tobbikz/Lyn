@@ -1,0 +1,61 @@
+/// A text that gets one, two or three letters in each round gets those of many rounds at once: as many rounds as there are, and with others in between.
+m/letters_joined
+f/grow(n:I,s0:S)>S{
+  s:=s0
+  i:=0
+  @i<n{s=str_concat(s,"ab") i=i+1}
+  ^s
+}
+f/three(n:I)>S{
+  s:=""
+  i:=0
+  @i<n{s=str_concat(s,"xyz") i=i+1}
+  ^s
+}
+f/one(n:I)>S/io{
+  s:="-"
+  u:=""
+  i:=0
+  @i<n{
+    s=str_concat(s,"é")
+    ?i==17{u=s}
+    i=i+1
+  }
+  print(u)
+  ^s
+}
+f/main()>U/io{
+  %n~[0,1,14,15,16,31,47]{print(grow(n,"")) print(three(n)) print(one(n))}
+  print(grow(16,"it was here "))
+  print(str_len(grow(100000,"x")))
+}
+// expect: 
+// expect: 
+// expect: 
+// expect: -
+// expect: ab
+// expect: xyz
+// expect: 
+// expect: -é
+// expect: abababababababababababababab
+// expect: xyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyz
+// expect: 
+// expect: -éééééééééééééé
+// expect: ababababababababababababababab
+// expect: xyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyz
+// expect: 
+// expect: -ééééééééééééééé
+// expect: abababababababababababababababab
+// expect: xyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyz
+// expect: 
+// expect: -éééééééééééééééé
+// expect: ababababababababababababababababababababababababababababababab
+// expect: xyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyz
+// expect: -éééééééééééééééééé
+// expect: -ééééééééééééééééééééééééééééééé
+// expect: ababababababababababababababababababababababababababababababababababababababababababababababab
+// expect: xyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyzxyz
+// expect: -éééééééééééééééééé
+// expect: -ééééééééééééééééééééééééééééééééééééééééééééééé
+// expect: it was here abababababababababababababababab
+// expect: 200001

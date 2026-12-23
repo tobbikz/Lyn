@@ -1,0 +1,7 @@
+m/wander
+f/main()>U/io{
+  x:=0.3
+  i:=0
+  @i<30000000{x=x*(1.0-x)*3.9 i=i+1}
+  print(x)
+}

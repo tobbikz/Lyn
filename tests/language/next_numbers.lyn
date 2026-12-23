@@ -1,0 +1,83 @@
+m/next_numbers
+/// x=(x*a+c) of so many bits: each one from the first (oleap)
+f/go(x:I,n:I)>U/io{
+  h:=0
+  xs:=[]
+  %i~range(0,n){
+    x=x*1103515245+12345
+    x=x-x/2147483648*2147483648
+    ?x>1073741824{h=h+1}
+    xs=push(xs,x)
+  }
+  print(x) print(h)
+  y:=x
+  s:=0
+  i:=0
+  @i<n{
+    y=y*69069
+    y=y-y/65536*65536
+    s=s+y
+    i=i+1
+  }
+  print(y) print(s)
+}
+f/main()>U/io{
+  %n~range(0,10){go(42,n)}
+  go(42,1000) go(0,1003) go(8000000000,7) go(0-5,1)
+}
+// expect: 42
+// expect: 0
+// expect: 42
+// expect: 0
+// expect: 1250496027
+// expect: 1
+// expect: 43679
+// expect: 43679
+// expect: 1116302264
+// expect: 2
+// expect: 4216
+// expect: 43728
+// expect: 1000676753
+// expect: 2
+// expect: 64677
+// expect: 104699
+// expect: 1668674806
+// expect: 3
+// expect: 35670
+// expect: 173160
+// expect: 908095735
+// expect: 3
+// expect: 63739
+// expect: 210879
+// expect: 71666532
+// expect: 3
+// expect: 58692
+// expect: 310152
+// expect: 896336333
+// expect: 3
+// expect: 31265
+// expect: 278187
+// expect: 1736731266
+// expect: 4
+// expect: 9922
+// expect: 306416
+// expect: 1314989459
+// expect: 5
+// expect: 56983
+// expect: 367487
+// expect: 1363713826
+// expect: 522
+// expect: 48738
+// expect: 31892528
+// expect: 1658530295
+// expect: 499
+// expect: 24675
+// expect: 33098149
+// expect: 449639163
+// expect: 2
+// expect: 45767
+// expect: 246093
+// expect: -1222596584
+// expect: 0
+// expect: -11464
+// expect: -11464

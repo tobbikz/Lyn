@@ -1,0 +1,84 @@
+m/float_sums
+/// sums of Floats in their order, whatever is done at once: the same digits as one after another
+f/grown(n:I,x:F,by:F,more:F)>L[F]{
+  xs:=[]
+  %i~range(0,n){
+    xs=push(xs,x)
+    x=x*by+more
+  }
+  ^xs
+}
+f/sum(xs:L[F],t:F)>F{
+  %x~xs{t=t+x}
+  ^t
+}
+f/less(xs:L[F],t:F)>F{
+  %x~xs{t=t-x}
+  ^t
+}
+f/times(xs:L[F],k:F)>F{
+  t:=0.0
+  %x~xs{t=t+x*k}
+  ^t
+}
+f/squares(xs:L[F])>F{
+  t:=0.0
+  %x~xs{t=t+x*x}
+  ^t
+}
+f/all(xs:L[F])>U/io{
+  print(sum(xs,0.0)) print(sum(xs,1000000000000000.0)) print(less(xs,0.25)) print(less(xs,0.0-3.0)) print(times(xs,0.1)) print(times(xs,0.0-7.5)) print(squares(xs))
+}
+f/main()>U/io{
+  a:=grown(5000,0.5,1.0001,0.0)
+  b:=grown(5000,1.0,0.0-1.0007,0.1)
+  c:=grown(5000,123456.75,0.999,0.0)
+  d:=grown(3000,4503599627370497.0,1.0,0.5)
+  e:=grown(500,0.1,1.0,0.0)
+  g:=grown(161,0.3,1.01,0.0)
+  all(a) all(b) all(c) all(d) all(e) all(g)
+  print(sum(d,9007199254740991.0))
+}
+// expect: 3243.400279655763
+// expect: 1000000000003222.6
+// expect: -3243.150279655763
+// expect: -3246.400279655763
+// expect: 324.34002796557644
+// expect: -24325.502097418273
+// expect: 2147.575029779884
+// expect: 234.68198934554448
+// expect: 1000000000000233.8
+// expect: -234.4319893455446
+// expect: -237.68198934554437
+// expect: 23.46819893455454
+// expect: -1760.1149200915863
+// expect: 704353.4180788194
+// expect: 122626983.36104852
+// expect: 1000000122626983.1
+// expect: -122626983.11104852
+// expect: -122626986.36104852
+// expect: 12262698.336104842
+// expect: -919702375.2078701
+// expect: 7624252430158.78
+// expect: 1.351079888211149e+19
+// expect: 1.351179888211149e+19
+// expect: -1.351079888211149e+19
+// expect: -1.351079888211149e+19
+// expect: 1.3510798882111475e+18
+// expect: -1.0133099161583618e+20
+// expect: 6.084722881095502e+34
+// expect: 50.00000000000044
+// expect: 1000000000000062.5
+// expect: -49.75000000000044
+// expect: -53.00000000000048
+// expect: 4.999999999999938
+// expect: -375
+// expect: 4.999999999999938
+// expect: 118.88893853045971
+// expect: 1000000000000118.9
+// expect: -118.63893853045971
+// expect: -121.88893853045971
+// expect: 11.888893853045975
+// expect: -891.6670389784484
+// expect: 105.81052744640314
+// expect: 1.351980608136623e+19

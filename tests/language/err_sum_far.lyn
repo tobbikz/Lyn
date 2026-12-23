@@ -1,0 +1,9 @@
+m/errsumfar
+f/main()>U/io{
+  s:=9223372036854770000
+  %k~range(0,1000){
+    s=s+k
+  }
+  print(s)
+}
+// expect-err: lyn: E513: integer overflow (in fn errsumfar.main) at err_sum_far.lyn:5
