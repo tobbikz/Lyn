@@ -1,0 +1,33 @@
+/// The rows of a list of lists, added: numbers of 16 bits, of 32, and one that is too big for each.
+m/small_rows
+f/all(g:L[L[I]])>I{
+  t:=0
+  r:=0
+  @r<3{
+    i:=0
+    @i<len(g){
+      j:=0
+      @j<len(get(g,i)){t=t+get(get(g,i),j) j=j+1}
+      i=i+1
+    }
+    r=r+1
+  }
+  ^t
+}
+f/row(n:I,off:I,big:I)>L[I]{
+  xs:=[]
+  %i~range(0,n){
+    v:=i*977-i*977/65536*65536-off
+    ?i==n-1{v=big}
+    xs=push(xs,v)
+  }
+  ^xs
+}
+f/main()>U/io{
+  print(all([row(300,32768,32767),row(16,32768,0-32768),row(15,0,1),row(17,32768,5)]))
+  print(all([row(300,32768,32768),row(47,32768,0-32769),row(33,0,4)]))
+  print(all([row(70000,32768,0-9),row(31,40000,4611686018427387)]))
+}
+// expect: -3564504
+// expect: -1477905
+// expect: 13835058051311802
