@@ -1412,6 +1412,7 @@ tx_tab:
 	TX	sqrt, 4, 0
 	TX	floor, 4, 0
 	TX	ceil, 4, 0
+	TX	fma, 4, 0
 	TX	txt_slice, 2, 0
 	TX	txt_list, 5, 0
 	.byte	0
