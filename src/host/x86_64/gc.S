@@ -492,7 +492,7 @@ gc_collect:
 	movq	gc_stk(%rip), %r14
 	movq	gc_bits(%rip), %r15
 	movq	%rsp, %rcx
-	subq	$160, %rsp
+	subq	$192, %rsp
 	andq	$-32, %rsp
 	movq	%rcx, 152(%rsp)
 	cmpl	$0, avx2(%rip)
@@ -504,6 +504,13 @@ gc_collect:
 	vmovups	%ymm1, 32(%rsp)
 	vmovups	%ymm5, 64(%rsp)
 	vmovups	%ymm6, 96(%rsp)
+	.irp	r, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15
+	vpor	%ymm\r, %ymm0, %ymm0		/* has somebody something in the upper halves? */
+	.endr
+	vmovups	%ymm0, 160(%rsp)
+	movq	176(%rsp), %rax
+	orq	184(%rsp), %rax
+	movq	%rax, 144(%rsp)
 	movabsq	$0x8000000000000000, %rax
 	leaq	(%rax,%r13), %rcx
 	vmovq	%rcx, %xmm6
@@ -539,6 +546,9 @@ gc_collect:
 	vmovups	32(%rsp), %ymm1
 	vmovups	64(%rsp), %ymm5
 	vmovups	96(%rsp), %ymm6
+	cmpq	$0, 144(%rsp)
+	jne	3f
+	vzeroupper				/* no: then they have to be as nobody had used them, or each Float after this takes a hundred times more */
 3:	movq	152(%rsp), %rsp
 	call	gc_sweep
 	incq	gc_runs(%rip)

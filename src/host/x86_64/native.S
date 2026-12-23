@@ -186,11 +186,17 @@ native_try:
 	movl	%eax, 16(%rsp)
 	movq	fns(%rip), %rax
 	movq	%rax, 24(%rsp)
+	leaq	n_beside(%rip), %rdi		/* it begins with main; one that was started to work beside another one, with who that says */
+	call	getenv@PLT
+	leaq	n_main(%rip), %rcx
+	testq	%rax, %rax
+	cmoveq	%rcx, %rax
+	movq	%rax, 32(%rsp)
 	jmp	.Lnat_el
 .Lnat_en:
 	movq	24(%rsp), %rax
 	movq	8(%rax), %rdi
-	leaq	n_main(%rip), %rsi
+	movq	32(%rsp), %rsi
 	call	qcmp
 	testl	%eax, %eax
 	jne	.Lnat_en1
@@ -242,6 +248,7 @@ n_build: .string	"--build"
 n_eval:	.string	"--eval"
 n_o:	.string	"-o"
 n_main:	.string	"main"
+n_beside: .string "LYN_BESIDE"
 n_use:	.string	"usage: lyn FILE [ARG...] | --check FILE | --aot FILE -o OUT | debug FILE | prof FILE | qa"
 n_ws:	.string	"wrapping_sub"
 n_push:	.string	"  leaq -8(%%rsp), %%rsp\n  pushq %%rax\n"

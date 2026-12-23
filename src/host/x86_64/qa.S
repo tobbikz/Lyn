@@ -938,8 +938,11 @@ qa_run:
 	call	putenv@PLT
 	incl	%ebx
 	jmp	5b
-	/* run beside the test, so imports and messages use short paths */
+	/* run beside the test, so imports and messages use short paths. In a copy of its name: on Windows this memory is still of who called (core/win.S) */
 6:	movq	%r13, %rdi
+	call	strdup@PLT
+	movq	%rax, %r13
+	movq	%r13, %rdi
 	movl	$'/', %esi
 	call	strrchr@PLT
 	testq	%rax, %rax

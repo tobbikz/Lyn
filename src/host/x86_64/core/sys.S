@@ -14,7 +14,7 @@ core_data:
 	.section .bss.core,"aw",@nobits
 	.balign	16
 core_bss:
-	.globl	errno, environ
+	.globl	errno, environ, env_own
 errno:	.skip	8
 environ: .skip	8
 at_exit: .skip	8

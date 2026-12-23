@@ -1,7 +1,7 @@
 # Build, test, search, debug
 
 ```bash
-lyn build                        # Linux x86_64, by itself: std/x86.lyn assembles and links; src/lyn.txt says what goes in
+lyn build                        # for this system, by itself (--windows, --linux: for the other one): std/x86.lyn assembles and links; src/lyn.txt says what goes in
 lyn install                      # to ~/.local, whole: lib/lyn and bin/lyn. Another place: lyn install /opt/lyn
 lyn qa                           # every test under $LYN_ROOT/tests, in parallel
 lyn qa -k 553 -t 5 -j 2 tests    # filter by path text, seconds per run, jobs
@@ -112,10 +112,15 @@ address, `https://` too: `web.fetch("GET", url, [], "", 20000)` gives the status
 with SCRAM. `std/tls.lyn` is a TLS client, 1.3 and 1.2 (ChaCha20-Poly1305 or
 AES-GCM of 128 or 256 bits, with X25519, P-256 or P-384), over
 `std/big.lyn` (keys and signatures) and `std/x509.lyn` (certificates). The slow steps are ours, in
-`src/host/x86_64/crypt.S`. **It has had no outside review.** It does not resume
-a session, and it is only the client side. Revoked certificates are refused when there is a list of them (PEM `X509 CRL`), in the file `ca` or in the one
-that `SSL_CRL_FILE` names; then each authority of the chain must have one, signed and in date. Without a list a revoked certificate is accepted until it expires,
-as `curl` and `psql` do. Nobody goes to the network for lists, nor for OCSP.
+`src/host/x86_64/crypt.S`. **It has had no outside review.** It is only the client side.
+A second connection to the same server goes on from the first one (TLS 1.3, `psk_dhe_ke`): new keys, and no certificates nor signatures; from 17 to 5 ms with a
+local server. A ticket is used once and for an hour at most, only by who asks with the same name, mode and files, and it is in memory that the connections of the
+process share, so that memory has a secret that could open a new connection, never the ones there were. Sessions of 1.2 are not resumed, and none on Windows, where connections
+share no memory.
+Revoked certificates are refused when there is a list of them (PEM `X509 CRL`), in the file `ca` or in the one
+that `SSL_CRL_FILE` names; then each authority of the chain must have one, signed and in date. They are refused too when the server brings an answer of its
+authority that says so (OCSP stapling), and when the certificate says that it always brings one and there is no good one. Without any of that a revoked certificate
+is accepted until it expires, as `curl` and `psql` do. Nobody goes to the network for lists, nor for OCSP.
 
 `std/pqc.lyn` has the ciphers that a quantum computer would not break: ML-KEM-1024 (`kem_keys`, `kem_lock`, `kem_open`), ML-DSA-87
 (`dsa_keys`, `dsa_sign`, `dsa_ok`) and SLH-DSA-SHA2-128s (`slh_keys`, `slh_sign`, `slh_ok`), and SHA-3. It gives the same bytes as OpenSSL

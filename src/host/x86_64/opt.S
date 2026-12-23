@@ -10141,6 +10141,7 @@ ovlo:	.skip	4
 	.set	VUNPH, 0x6d|V66|V0F
 	.set	VPERQ, 0x00|V66|V3A|VW|VL
 	.set	VPER2, 0x46|V66|V3A|VL
+	.set	VFMPD, 0xb8|V66|V38|VW|VL
 	.set	VSDST, 0x11|VF2|V0F
 	.set	VSDLD, 0x10|VF2|V0F
 	.macro	VX op, d, v, m
@@ -11025,7 +11026,13 @@ ovline:
 	call	ovadd
 	jmp	2b
 40:	cmpb	$0, CC(%rbp,%rbx)
+	je	401f
+	cmpl	$1, opt_fma(%rip)		/* `fma` of the program: rounded once, here too */
 	jne	.Lov_no
+	movl	%ebx, %eax
+	call	ovadd
+	jmp	2b
+401:
 	movl	$O_FMUL|1<<8, %edi		/* made of two: the product has all its digits, there is only one way to add it (ofuse) */
 	movl	A(%rbp,%rbx), %esi
 	movl	B(%rbp,%rbx), %edx
@@ -12692,7 +12699,35 @@ ovbody:
 	VX	VSUBPD, %r12d, %r12d, 16(%rsp)
 	movl	%r12d, %eax
 	jmp	.Lob_put
-62:	cmpl	$O_VMAX, %ecx
+62:	cmpl	$O_FMA, %ecx			/* d = c; d = a*b + d */
+	jne	621f
+	movl	IM(%rbp,%rbx), %eax
+	call	ovwhere
+	movl	%eax, (%rsp)
+	call	ovget
+	movl	%eax, 16(%rsp)
+	VX	VLDU, 16(%rsp), $0, (%rsp)
+	movl	%r12d, %eax
+	call	ovreg
+	movl	%eax, (%rsp)
+	movl	%edx, 4(%rsp)
+	movl	%r13d, %eax
+	call	ovwhere
+	movl	%eax, 8(%rsp)
+	VX	VFMPD, 16(%rsp), (%rsp), 8(%rsp)
+	movl	%r12d, %eax
+	call	ovdone
+	movl	%r13d, %eax
+	call	ovdone
+	movl	IM(%rbp,%rbx), %eax
+	call	ovdone
+	cmpl	$0, 4(%rsp)
+	je	622f
+	movl	(%rsp), %eax
+	btsl	%eax, ovfree(%rip)
+622:	movl	16(%rsp), %eax
+	jmp	.Lob_put
+621:	cmpl	$O_VMAX, %ecx
 	jb	7f
 	cmpl	$O_VMIN, %ecx
 	ja	7f
@@ -19200,6 +19235,8 @@ ogiven:						/* rsp is as it was; eax 1: again */
 	movl	8(%rcx), %eax
 	cmpl	$8, %eax
 	jne	530f
+	leaq	ogrow(%rip), %rcx		/* a list that grows is not a number that does: nothing of that is asked of it */
+	movb	$0, (%rcx,%r12)
 	call	oplist
 	jmp	54f
 530:

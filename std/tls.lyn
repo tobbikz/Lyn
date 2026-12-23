@@ -12,8 +12,12 @@ i/x509
 /// mode "require" only encrypts: anybody can be at the other end. "verify" also checks the certificate
 /// and that it is for `host`. ca is a file with more authorities to trust; cert and key are ours, for
 /// servers that ask. A process of its own does it, so that the keys are never in the caller.
-/// Revoked certificates: std/x509.lyn looks in the lists it is given (`ca` or SSL_CRL_FILE); it does not go for them.
-/// Not here: TLS 1.1 and older, RSA key exchange, CBC, resuming a session, OCSP.
+/// Revoked certificates: std/x509.lyn looks in the lists it is given (`ca` or SSL_CRL_FILE), and in the answer of the authority that the server
+/// brings (OCSP); it does not go to the network for them.
+/// A second connection to the same server goes on from the first one (1.3 only), with keys of its own: no certificates, no signatures. For an
+/// hour at most: then the certificate is looked at again. What it needs for that is in memory that the connections of this process share, and
+/// never on a disk.
+/// Not here: TLS 1.1 and older, RSA key exchange, CBC, resuming a session of 1.2.
 /// It has had no outside review yet.
 
 f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
@@ -241,10 +245,103 @@ f/take(h:I,w:I)>L[I]/io{
   ^[0-1,0,0]
 }
 
+/// ---- tickets, to go on from a connection before (RFC 8446, 4.6.1) -----------------------------------------------
+/// A room of 64 places of 4096 bytes, that this process shares with those of its connections:
+/// 0 digest of the rest  32 of whom  64 until when (seconds)  72 since when (ms)  80 what is added to its age  88 cipher  96 the secret (48)
+/// 144 bytes of the ticket  152 it. Two may write in one place at once: then its digest is not right, and it is nobody's.
+
+f/room()>I/io{
+  /// where it is, and of which process: one that comes from us has its own
+  me:=str_concat(str_int(ci("getpid",[])),":")
+  was:=env_get("LYN_TLS_ROOM")
+  ?str_slice(was,0,str_len(me))==me{^json_parse(str_slice(was,str_len(me),str_len(was)))}
+  at:=c("mmap",[0,262144,3,33,0-1,0])
+  ?at<4096{^0}
+  r:=c("madvise",[at,262144,16])
+  r=c("setenv",["LYN_TLS_ROOM",str_concat(me,str_int(at)),1])
+  ^at
+}
+/// of whom a ticket is: the same server, asked the same way
+f/whose(fd:I,asked:S)>I/io{
+  n:=str_len(asked)
+  b:=big.zero(n+128)
+  l:=ffi_mem(8)
+  r:=ffi_put(l,0,4,120)
+  r=ci("getpeername",[fd,b,l])
+  r=c("memcpy",[b+128,asked,n])
+  d:=hash.of(256,b,n+128)
+  r=ffi_free(b)
+  r=ffi_free(l)
+  ^d
+}
+f/sealed(e:I)>B/io{
+  n:=g(e,144)
+  ?n<1 or n>3900{^false}
+  d:=hash.of(256,e+32,120+n)
+  ok:=mem_same(d,e,32)==1
+  r:=ffi_free(d)
+  ^ok
+}
+/// a ticket for them, copied, 0 when there is none. It is used once: who listens cannot tell that both connections are ours
+f/ticket_for(at:I,who:I)>I/io{
+  ?at==0{^0}
+  now:=c("time",[0])
+  i:=0
+  @i<64{
+    e:=at+i*4096
+    ?g(e,64)>now{?mem_same(e+32,who,32)==1{
+      b:=ffi_mem(4096)
+      r:=c("memcpy",[b,e,4096])
+      r=p(e,64,0)
+      ?sealed(b)==true{?mem_same(b+32,who,32)==1{^b}}
+      r=ffi_free(b)
+    }}
+    i=i+1
+  }
+  ^0
+}
+/// the server gave one: n bytes at b
+f/keep_ticket(s:I,b:I,n:I)>I/io{
+  at:=g(s,120)
+  ?at==0 or g(s,112)==0 or n<13{^0}
+  life:=mem_be(b,0,4)
+  nl:=mem_be(b,8,1)
+  ?9+nl+2>n or life<1{^0}
+  tl:=mem_be(b,9+nl,2)
+  ?11+nl+tl>n or tl<1 or tl>3900{^0}
+  ?life>3600{life=3600}
+  now:=c("time",[0])
+  e:=at+4096*(ci("getpid",[])-ci("getpid",[])/64*64)
+  i:=0
+  @i<64{
+    ?g(at+i*4096,64)<=now{
+      e=at+i*4096
+      break
+    }
+    i=i+1
+  }
+  z:=g(s,96)
+  m:=big.zero(4096)
+  r:=c("memcpy",[m+32,g(s,128),32])
+  r=mem_ints(m,64,now+life,now_ms(),mem_be(b,4,4),g(g(s,40),32))
+  k:=label(z,g(s,112),"resumption",b+9,nl,z)
+  r=c("memcpy",[m+96,k,z])
+  r=big.burn(k,z)
+  r=p(m,144,tl)
+  r=c("memcpy",[m+152,b+11+nl,tl])
+  d:=hash.of(256,m+32,120+tl)
+  r=c("memcpy",[m,d,32])
+  r=ffi_free(d)
+  r=c("memcpy",[e,m,152+tl])
+  r=big.burn(m,4096)
+  ^1
+}
+
 /// ---- messages of the handshake ------------------------------------------------------------------------------
 
 /// 0 fd  8 reader  16 what was said, both sides  24 its length  32 room  40 read keys  48 write keys
 /// 56 messages that came  64 from  72 to  80 room  88 text of what went wrong (0 none)  96 bytes of a digest
+/// 104 the ticket that we showed (0 none)  112 the secret that tickets come from  120 the room for them  128 of whom they are
 f/wrong(s:I,t:S)>L[I]/io{
   ?g(s,88)==0{r:=p(s,88,c("strdup",[t]))}
   ^[0-1,0,0]
@@ -335,7 +432,8 @@ f/can_aes()>B/io{
 }
 /// again: 0, or what the server asked for in its place: [memory of our half on P-384, its cookie, length of the cookie]
 f/hello(s:I,host:S,random:I,public:I,second:I,again:L[I])>I/io{
-  b:=ffi_mem(760+str_len(host)+get(again,2))
+  tk:=g(s,104)
+  b:=ffi_mem(5000+str_len(host)+get(again,2))
   at:=be(b,0,1,1)
   at=be(b,4,2,771)
   r:=c("memcpy",[b+at,random,64])
@@ -427,8 +525,47 @@ f/hello(s:I,host:S,random:I,public:I,second:I,again:L[I])>I/io{
     r=c("memcpy",[b+at,second,65])
     at=at+65
   }
-  r=be(b,ext,2,at-ext-2)
-  r=be(b,1,3,at-4)
+  /// what its authority says of its certificate, if the server has it; and how we could go on from here another time: with new keys
+  at=be(b,at,2,5)
+  at=be(b,at,2,5)
+  at=be(b,at,1,1)
+  at=be(b,at,4,0)
+  at=be(b,at,2,45)
+  at=be(b,at,2,2)
+  at=be(b,at,2,257)
+  ?tk==0{
+    r=be(b,ext,2,at-ext-2)
+    r=be(b,1,3,at-4)
+  }:{
+    /// the ticket goes last, and after it the proof that we know its secret: over all that is before
+    tl:=g(tk,144)
+    z:=digest_size(g(tk,88))
+    at=be(b,at,2,41)
+    at=be(b,at,2,tl+z+11)
+    at=be(b,at,2,tl+6)
+    at=be(b,at,2,tl)
+    r=c("memcpy",[b+at,tk+152,tl])
+    age:=now_ms()-g(tk,72)
+    ?age<0{age=0}
+    age=age+g(tk,80)
+    at=be(b,at+tl,4,age-age/4294967296*4294967296)
+    r=be(b,ext,2,at+z+3-ext-2)
+    r=be(b,1,3,at+z+3-4)
+    zero:=big.zero(48)
+    none:=hash.of(z*8,zero,0)
+    early:=hash.mac(z*8,zero,z,tk+96,z)
+    bk:=derived(z,early,"res binder",none)
+    fk:=label(z,bk,"finished",0,0,z)
+    d:=hash.of(z*8,b,at)
+    m:=hash.mac(z*8,fk,z,d,z)
+    at=be(b,at,2,z+1)
+    at=be(b,at,1,z)
+    r=c("memcpy",[b+at,m,z])
+    at=at+z
+    r=big.burn(early,z)
+    r=big.burn(bk,z)
+    r=big.burn(fk,z)
+  }
   r=remember(s,b,at)
   ok:=write(g(s,0),0,22,b,at)
   r=ffi_free(b)
@@ -462,9 +599,9 @@ f/suite_of(b:I,n:I)>I/io{
   ^0
 }
 /// the hello of the server: [version (13, 12), cipher (32, 16, 48), its half of the key (its length first, 2 bytes), its random
-/// numbers, 1 when the secret is tied to all (1.2)]; [0...] when it went wrong
+/// numbers, 1 when the secret is tied to all (1.2), 1 when it takes our ticket]; [0...] when it went wrong
 f/server_hello(s:I,random:I)>L[I]/io{
-  no:=[0,0,0,0,0]
+  no:=[0,0,0,0,0,0]
   a:=want(s,2,"the hello of the server")
   ?get(a,0)<0{^no}
   b:=get(a,1)
@@ -491,7 +628,7 @@ f/server_hello(s:I,random:I)>L[I]/io{
     ?suite0==0{fine=false}
     ?fine==true{
       r:=p(s,96,digest_size(suite0))
-      ^[1,suite0,get(ck,0),0,get(ck,1)]
+      ^[1,suite0,get(ck,0),0,get(ck,1),0]
     }
     w=wrong(s,"the server wants another curve than X25519, P-256 or P-384")
     ^no
@@ -535,7 +672,10 @@ f/server_hello(s:I,random:I)>L[I]/io{
     m:=extension(get(exts,0),get(exts,1),23)
     ?get(m,0)>0{bound=1}
     r:=p(s,96,digest_size(cipher0))
-    ^[12,cipher0,0,b+2,bound]
+    m=extension(get(exts,0),get(exts,1),5)
+    proof:=0
+    ?get(m,0)>0{proof=1}
+    ^[12,cipher0,0,b+2,bound,proof]
   }
   ?get(ver,1)!=2{ok=false}:{?mem_be(get(ver,0),0,2)!=772{ok=false}}
   ?sl!=32{ok=false}:{?mem_same(b+35,random+32,32)==0{ok=false}}
@@ -554,12 +694,22 @@ f/server_hello(s:I,random:I)>L[I]/io{
     ?mem_be(get(k,0),0,2)!=group{ok=false}
     ?mem_be(get(k,0),2,2)!=size{ok=false}
   }
+  goes:=0
+  m:=extension(get(exts,0),get(exts,1),41)
+  ?get(m,0)!=0{
+    /// only the first one, that is the only one; and with the same digest
+    goes=1
+    ?g(s,104)==0 or get(m,1)!=2{ok=false}:{
+      ?mem_be(get(m,0),0,2)!=0{ok=false}
+      ?digest_size(g(g(s,104),88))!=digest_size(cipher1){ok=false}
+    }
+  }
   ?ok==false{
     w=wrong(s,"the hello of the server is not right")
     ^no
   }
   r:=p(s,96,digest_size(cipher1))
-  ^[13,cipher1,get(k,0)+2,b+2,1]
+  ^[13,cipher1,get(k,0)+2,b+2,1,goes]
 }
 /// the certificates of a Certificate message, already read
 f/chain_of(b:I,n:I,old:B)>L[L[I]]/io{
@@ -590,6 +740,23 @@ f/chain_of(b:I,n:I,old:B)>L[L[I]]/io{
     ?len(out)>10{^[]}
   }
   ^out
+}
+/// the answer of OCSP that comes with the first certificate: [at, length], [0,0] without it. In 1.2 it is a message, and this is all of it
+f/proof(b:I,n:I)>L[I]/io{
+  ?n<5{^[0,0]}
+  ?mem_be(b,0,1)!=1{^[0,0]}
+  ?mem_be(b,1,3)!=n-4{^[0,0]}
+  ^[b+4,n-4]
+}
+f/proof_of(b:I,n:I)>L[I]/io{
+  ?n<9{^[0,0]}
+  at:=7+mem_be(b,4,3)
+  ?at+2>n{^[0,0]}
+  e:=mem_be(b,at,2)
+  ?at+2+e>n{^[0,0]}
+  a:=extension(b+at+2,e,5)
+  ?get(a,0)<1{^[0,0]}
+  ^proof(get(a,0),get(a,1))
 }
 /// what is signed at the end: 64 blanks, who, a zero, the digest of what was said
 f/to_sign(who:S,s:I)>L[I]/io{
@@ -679,12 +846,12 @@ f/last_word(s:I,secret:I,cipher0:I)>S/io{
   ^"the server closed the connection"
 }
 /// "" when the certificate is good for what was asked
-f/known(chain:L[L[I]],host:S,mode:S,ca:S)>S/io,fs{
+f/known(chain:L[L[I]],host:S,mode:S,ca:S,by:L[I])>S/io,fs{
   ?mode!="require"{
     ?host==""{?mode!="verify-ca"{^"there is no name to check the certificate with"}}
     name:=host
     ?mode=="verify-ca"{name=""}
-    why:=x509.trust(chain,name,ca,c("time",[0]))
+    why:=x509.trusted(chain,name,ca,c("time",[0]),get(by,0),get(by,1))
     ?why!=""{^str_concat("the certificate of the server is refused: ",why)}
   }
   ^""
@@ -809,9 +976,20 @@ f/shake12(s:I,host:S,mode:S,ca:S,cert:S,key:S,rnd:I,secret:I,sh:L[I])>S/io,fs{
   ?get(a,0)<0{^""}
   chain:=chain_of(get(a,1),get(a,2),true)
   ?len(chain)==0{^"the certificate of the server cannot be read"}
-  /// its half of the key, signed
-  a=want(s,12,"the key of the server")
+  /// what its authority says of it: it said that it would send it, and it may not do it
+  by:=[0,0]
+  a=message(s)
   ?get(a,0)<0{^""}
+  ?get(a,0)==22{
+    ?get(sh,5)==0{^"the server sent what nobody asked for"}
+    r=remember(s,get(a,1)-4,get(a,2)+4)
+    by=proof(get(a,1),get(a,2))
+    a=message(s)
+    ?get(a,0)<0{^""}
+  }
+  /// its half of the key, signed
+  ?get(a,0)!=12{^str_join(["expected the key of the server, got message ",str_int(get(a,0))],"")}
+  r=remember(s,get(a,1)-4,get(a,2)+4)
   b:=get(a,1)
   n:=get(a,2)
   bad:="the key of the server is not right"
@@ -843,7 +1021,7 @@ f/shake12(s:I,host:S,mode:S,ca:S,cert:S,key:S,rnd:I,secret:I,sh:L[I])>S/io,fs{
   r=c("memcpy",[m+64,b,4+size])
   ?x509.signed(get(chain,0),how,pss,b+4+size+4,sl,m,68+size)==false{^"the signature of the server is not right"}
   r=ffi_free(m)
-  bad=known(chain,host,mode,ca)
+  bad=known(chain,host,mode,ca,by)
   ?bad!=""{^bad}
   a=message(s)
   ?get(a,0)<0{^""}
@@ -953,7 +1131,8 @@ f/shake(s:I,host:S,mode:S,ca:S,cert:S,key:S)>S/io,fs{
   pub:=big.x25519(mine,0)
   two:=big.p256(0)
   ?get(two,0)==0{^"no random numbers"}
-  r:=hello(s,host,rnd,pub,get(two,1),[0,0,0])
+  r:=p(s,104,ticket_for(g(s,120),g(s,128)))
+  r=hello(s,host,rnd,pub,get(two,1),[0,0,0])
   n1:=g(s,24)
   sh:=server_hello(s,rnd)
   third:=[0,0]
@@ -968,6 +1147,8 @@ f/shake(s:I,host:S,mode:S,ca:S,cert:S,key:S)>S/io,fs{
     r=be(g(s,16),0,4,4261412864+dl)
     r=c("memcpy",[g(s,16)+4,d0,dl])
     r=p(s,24,4+dl+rest)
+    /// the ticket is not shown again
+    r=p(s,104,0)
     r=hello(s,host,rnd,pub,get(two,1),[get(third,1),get(sh,2),get(sh,4)])
     first:=get(sh,1)
     sh=server_hello(s,rnd)
@@ -1000,7 +1181,10 @@ f/shake(s:I,host:S,mode:S,ca:S,cert:S,key:S)>S/io,fs{
   ?mem_same(shared,z,32)==1{^"the key of the server is worth nothing"}
   /// from here every secret comes from the one before (RFC 8446, 7.1)
   none:=hash.of(dz*8,z,0)
-  early:=hash.mac(dz*8,z,dz,z,dz)
+  goes:=get(sh,5)==1
+  ikm:=z
+  ?goes==true{ikm=g(s,104)+96}
+  early:=hash.mac(dz*8,z,dz,ikm,dz)
   d1:=derived(dz,early,"derived",none)
   hs:=hash.mac(dz*8,d1,dz,shared,sl)
   r=big.burn(shared,sl)
@@ -1018,45 +1202,50 @@ f/shake(s:I,host:S,mode:S,ca:S,cert:S,key:S)>S/io,fs{
   r=p(s,48,keys(cs,kind0))
   a:=want(s,8,"the extensions")
   ?get(a,0)<0{^""}
-  a=message(s)
-  ?get(a,0)<0{^""}
   asked:=false
   ctx:=0
   cl:=0
-  ?get(a,0)==13{
-    r=remember(s,get(a,1)-4,get(a,2)+4)
-    asked=true
-    cl=mem_be(get(a,1),0,1)
-    ctx=get(a,1)+1
-    ?cl+1>get(a,2){^"a question for our certificate is not right"}
+  /// who knew the secret of the ticket is who we looked at then: nothing more is shown
+  ?goes==false{
     a=message(s)
     ?get(a,0)<0{^""}
+    ?get(a,0)==13{
+      r=remember(s,get(a,1)-4,get(a,2)+4)
+      asked=true
+      cl=mem_be(get(a,1),0,1)
+      ctx=get(a,1)+1
+      ?cl+1>get(a,2){^"a question for our certificate is not right"}
+      a=message(s)
+      ?get(a,0)<0{^""}
+    }
+    ?get(a,0)!=11{^"the server did not send its certificate"}
+    chain:=chain_of(get(a,1),get(a,2),false)
+    crt:=get(a,1)
+    crtn:=get(a,2)
+    r=remember(s,get(a,1)-4,get(a,2)+4)
+    ?len(chain)==0{^"the certificate of the server cannot be read"}
+    leaf:=get(chain,0)
+    /// it must have the key of that certificate, whether we trust it or not
+    t:=to_sign("TLS 1.3, server CertificateVerify",s)
+    a=want(s,15,"the signature of the server")
+    ?get(a,0)<0{^""}
+    ?get(a,2)<4{^"the signature of the server is not right"}
+    how:=0
+    xs:=schemes()
+    i:=0
+    @i<len(xs){
+      ?mem_be(get(a,1),0,2)==get(xs,i){how=get(xs,i+1)}
+      i=i+2
+    }
+    sl:=mem_be(get(a,1),2,2)
+    ?sl!=get(a,2)-4{^"the signature of the server is not right"}
+    /// 1.3 ties the digest to the curve
+    ?how==1256{?get(leaf,13)!=32{how=0}}
+    ?how==1384{?get(leaf,13)!=48{how=0}}
+    ?x509.signed(leaf,how,true,get(a,1)+4,sl,get(t,0),get(t,1))==false{^"the signature of the server is not right"}
+    bad:=known(chain,host,mode,ca,proof_of(crt,crtn))
+    ?bad!=""{^bad}
   }
-  ?get(a,0)!=11{^"the server did not send its certificate"}
-  chain:=chain_of(get(a,1),get(a,2),false)
-  r=remember(s,get(a,1)-4,get(a,2)+4)
-  ?len(chain)==0{^"the certificate of the server cannot be read"}
-  leaf:=get(chain,0)
-  /// it must have the key of that certificate, whether we trust it or not
-  t:=to_sign("TLS 1.3, server CertificateVerify",s)
-  a=want(s,15,"the signature of the server")
-  ?get(a,0)<0{^""}
-  ?get(a,2)<4{^"the signature of the server is not right"}
-  how:=0
-  xs:=schemes()
-  i:=0
-  @i<len(xs){
-    ?mem_be(get(a,1),0,2)==get(xs,i){how=get(xs,i+1)}
-    i=i+2
-  }
-  sl:=mem_be(get(a,1),2,2)
-  ?sl!=get(a,2)-4{^"the signature of the server is not right"}
-  /// 1.3 ties the digest to the curve
-  ?how==1256{?get(leaf,13)!=32{how=0}}
-  ?how==1384{?get(leaf,13)!=48{how=0}}
-  ?x509.signed(leaf,how,true,get(a,1)+4,sl,get(t,0),get(t,1))==false{^"the signature of the server is not right"}
-  bad:=known(chain,host,mode,ca)
-  ?bad!=""{^bad}
   fin:=finished(ss2,s)
   a=want(s,20,"the end of the handshake")
   ?get(a,0)<0{^""}
@@ -1077,6 +1266,13 @@ f/shake(s:I,host:S,mode:S,ca:S,cert:S,key:S)>S/io,fs{
   r=c("memcpy",[b+4,fin,dz])
   ok=write(g(s,0),g(s,48),22,b,4+dz)
   ?ok==false{^last_word(s,sa1,kind0)}
+  r=remember(s,b,4+dz)
+  d=so_far(s)
+  r=p(s,112,derived(dz,master,"res master",d))
+  ?g(s,104)!=0{
+    r=big.burn(g(s,104),4096)
+    r=p(s,104,0)
+  }
   r=big.burn(cs2,dz)
   r=big.burn(ss2,dz)
   r=big.burn(master,dz)
@@ -1102,7 +1298,7 @@ f/arrived(s:I,in:I)>B/io{
     ?get(a,2)!=4{^false}
     ^mem_be(get(a,1),0,4)==0
   }
-  /// tickets to resume are not used; a change of keys is obeyed
+  /// tickets are kept; a change of keys is obeyed
   ?get(a,2)<1{^false}
   r:=0
   ?g(s,72)+get(a,2)>g(s,80){
@@ -1136,7 +1332,10 @@ f/arrived(s:I,in:I)>B/io{
         r=ffi_free(m)
         r=rekey(g(s,48))
       }
-    }:{?kind!=4{^false}}
+    }:{
+      ?kind!=4{^false}
+      r=keep_ticket(s,b+4,n)
+    }
   }
   ?clean(s)==true{r=mem_ints(s,64,0,0)}
   ^true
@@ -1170,6 +1369,52 @@ f/pump(s:I,in:I)>I/io{
   }
   ^0
 }
+/// the work of a process of its own: fd is the server, `theirs` who asked for it. It does not come back
+f/serve(fd:I,theirs:I,host:S,mode:S,ca:S,cert:S,key:S,at:I,who:I)>I/io,fs{
+  s:=big.zero(160)
+  r:=p(s,120,at)
+  r=p(s,128,who)
+  r=p(s,0,fd)
+  r=p(s,8,net.reader(fd,20000))
+  r=p(s,16,ffi_mem(16384))
+  r=p(s,32,16384)
+  r=p(s,56,ffi_mem(16384))
+  r=p(s,80,16384)
+  why:=shake(s,host,mode,ca,cert,key)
+  ?why!="ok"{
+    ?g(s,88)!=0{why=ffi_str(g(s,88))}
+    ?why==""{why="the handshake did not end"}
+    ok:=net.say(theirs,str_concat(str_replace(why,"\n"," "),"\n"))
+    r=c("_exit",[1])
+  }
+  ok:=net.say(theirs,"ok\n")
+  r=pump(s,theirs)
+  r=c("_exit",[0])
+  ^0
+}
+/// Windows cannot make a copy of a process: there the other one is this same program, started again, that begins here and not in main (LYN_BESIDE)
+.f/tls_beside()>U/io,fs{
+  a:=str_split(env_get("LYN_BESIDE_ASKED"),"\n")
+  %n~["LYN_BESIDE","LYN_BESIDE_ASKED"]{r:=c("unsetenv",[n])}
+  /// nothing is shared between them: each connection looks at the certificates
+  r:=serve(0,1,get(a,0),get(a,1),get(a,2),get(a,3),get(a,4),0,whose(0,""))
+}
+f/again(fd:I,theirs:I,asked:S)>I/io{
+  r:=c("setenv",["LYN_BESIDE","tls_beside",1])
+  r=c("setenv",["LYN_BESIDE_ASKED",asked,1])
+  r=ci("dup2",[fd,0])
+  r=ci("dup2",[theirs,1])
+  t:=big.zero(16)
+  r=p(t,0,c("strdup",["lyn"]))
+  r=ci("execv",["/proc/self/again",t])
+  r=c("_exit",[1])
+  ^0
+}
+f/windows()>B/io{
+  t:=big.zero(400)
+  r:=c("uname",[t])
+  ^ffi_str(t)=="Windows"
+}
 .f/open(fd:I,host:S,mode:S,ca:S,cert:S,key:S)>L[I]/io,fs{
   t:=ffi_mem(8)
   ?ci("socketpair",[1,524289,0,t])!=0{^[0-1,0]}
@@ -1177,31 +1422,20 @@ f/pump(s:I,in:I)>I/io{
   theirs:=ffi_get(t,4,4)
   r:=ffi_free(t)
   me:=ci("getpid",[])
+  at:=room()
+  asked:=str_join([host,mode,ca,cert,key],"\n")
+  who:=whose(fd,asked)
+  other:=windows()
   pid:=ci("fork",[])
   ?pid==0{
+    ?other==true{r=again(fd,theirs,asked)}
     r=c("prctl",[1,9])
     /// no picture of this memory on a disk
     r=c("prctl",[4,0])
     ?ci("getppid",[])!=me{r=c("_exit",[1])}
     r=ci("close",[ours])
     r=c("signal",[13,1])
-    s:=big.zero(112)
-    r=p(s,0,fd)
-    r=p(s,8,net.reader(fd,20000))
-    r=p(s,16,ffi_mem(16384))
-    r=p(s,32,16384)
-    r=p(s,56,ffi_mem(16384))
-    r=p(s,80,16384)
-    why:=shake(s,host,mode,ca,cert,key)
-    ?why!="ok"{
-      ?g(s,88)!=0{why=ffi_str(g(s,88))}
-      ?why==""{why="the handshake did not end"}
-      ok:=net.say(theirs,str_concat(str_replace(why,"\n"," "),"\n"))
-      r=c("_exit",[1])
-    }
-    ok:=net.say(theirs,"ok\n")
-    r=pump(s,theirs)
-    r=c("_exit",[0])
+    r=serve(fd,theirs,host,mode,ca,cert,key,at,who)
   }
   r=ci("close",[theirs])
   r=ci("close",[fd])
