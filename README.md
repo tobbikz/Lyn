@@ -244,58 +244,66 @@ Two things — do not mix the claims:
 
 | Path | What it is | vs C |
 |------|------------|------|
-| **`.lyn`** | `lyn file.lyn` or `lyn --aot`: the same machine code | Faster than C `-O3` in 24 of the 26 programs of the table below; the other two are said there |
+| **`.lyn`** | `lyn file.lyn` or `lyn --aot`: the same machine code | Faster than C `-O3` in 26 of the 28 programs of the table below and the same in the 2 last ones, and faster than Rust `opt-level=3` in 27; the other one is said there |
 | **Pack kernels** | Hand-written asm, outside of this repo (`$LYN_VAULT`) · #508 | Beats C++ and Rust on Top-10 (table of 2026-12-17). It says nothing about programs in Lyn |
 
-Measured 2026-12-22, median of 7 runs, 2 cores, start of the program included. `before` is the version without an optimizer; for texts, maps,
-records and lists of lists, the one before this. Whole numbers of Lyn say when they do not fit and lists when a place is not there; those of C do
-not. The programs are in `tests/bench`. The C is `gcc -O3` 13, the same algorithm by hand (the map: open addressing, FNV).
+Measured 2026-12-22, the best of 9 runs of each, 2 cores, start of the program included. Whole numbers of Lyn say when they do not fit and lists when a
+place is not there; those of C and Rust as measured here do not say the first one. The programs are in `tests/bench`. The C is `gcc -O3` 13 and the Rust
+`rustc -C opt-level=3` 1.97, the same algorithm by hand (the map: open addressing and FNV in C, `HashMap` in Rust).
 
-A function of up to three whole numbers that only computes and calls itself from two places remembers its last answers. `LYN_MEMO=0` turns that
-off; the last column compares C with that one, so nothing wins there by asking less:
+A function of up to three whole numbers that only computes and calls itself from two places remembers its last answers. `LYN_MEMO=0` turns that off: the
+second column says it, so nothing wins against C there by asking less:
 
-| Program | before | now | now, `LYN_MEMO=0` | C `-O3` | `LYN_MEMO=0` / C |
-|---|---|---|---|---|---|
-| `fib(38)`: recursion | 219.8 ms | 0.6 ms | 0.8 ms | 55.6 ms | 0.01 |
-| `ack(2, 300)`, 400 times: recursion | 169.0 ms | 2.4 ms | 14.1 ms | 26.6 ms | 0.53 |
-| `tak`: recursion | 178.1 ms | 4.1 ms | 20.7 ms | 47.2 ms | 0.44 |
-| a tree of calls, each one with another question | 71.6 ms | 1.8 ms | 21.2 ms | 20.0 ms | 1.06 |
-| go over a list of 1 million, 50 times | 269.0 ms | 10.6 ms | same | 21.5 ms | 0.49 |
-| build a text of 400,000 letters, two at a time, 20 times | more than 25 s | 4.3 ms | same | 8.7 ms | 0.49 |
-| random numbers (multiply, add, 31 bits) | 500.8 ms | 68.3 ms | same | 124.0 ms | 0.55 |
-| Mandelbrot, 500 x 500 | 140.1 ms | 19.6 ms | same | 33.1 ms | 0.59 |
-| product of two lists of 10,000 numbers, 5,000 times | 285.5 ms | 10.7 ms | same | 18.1 ms | 0.59 |
-| primes by division | 64.0 ms | 57.8 ms | same | 93.3 ms | 0.62 |
-| look at each letter of a text of 737,000, 100 times | more than 25 s | 21.4 ms | same | 34.6 ms | 0.62 |
-| greatest common divisors | 109.8 ms | 59.3 ms | same | 92.9 ms | 0.64 |
-| Collatz: steps of each number | 349.0 ms | 126.5 ms | same | 194.1 ms | 0.65 |
-| 100 million `x * 0.5 + 1.25` | 623.6 ms | 108.3 ms | same | 161.5 ms | 0.67 |
-| pi as a sum of fractions | 226.0 ms | 36.4 ms | same | 54.1 ms | 0.67 |
-| biggest of a list, and a list of the even ones, 1,000 times | 577.3 ms | 13.6 ms | same | 19.6 ms | 0.69 |
-| eight queens | 1.5 ms | 1.2 ms | 1.4 ms | 1.7 ms | 0.82 |
-| go over a list of 100,000 records, 300 times | 563.6 ms | 44.7 ms | same | 61.5 ms | 0.73 |
-| add a list of lists, 300 x 300, 2,000 times | 1,353 ms | 24.1 ms | same | 32.8 ms | 0.73 |
-| 200 million `s + (i + i - i / 7)` | 339.2 ms | 87.9 ms | same | 116.7 ms | 0.75 |
-| cut a text at its commas, and compare the pieces | 11,692 ms | 7.8 ms | same | 10.1 ms | 0.77 |
-| sum of the digits of 5 million numbers | 118.3 ms | 19.1 ms | same | 22.8 ms | 0.84 |
-| build a list of 200,000, 20 times | 304.2 ms | 3.3 ms | same | 3.5 ms | 0.94 |
-| count words in a map of 3,000 names, 900,000 times | 20,067 ms | 15.3 ms | same | 16.3 ms | 0.94 |
-| a record that gets another one, 5 million times | 490.7 ms | 8.8 ms | same | 9.2 ms | 0.96 |
-| go over a list of Floats and add them | 739.2 ms | 27.5 ms | same | 27.9 ms | 0.99 |
+| Program | Lyn | Lyn, `LYN_MEMO=0` | C `-O3` | Rust | Lyn / C | Lyn / Rust |
+|---|---|---|---|---|---|---|
+| `fib(38)`: recursion | 0.8 ms | 0.8 ms | 50.7 ms | 93.3 ms | 0.02 | 0.01 |
+| `ack(2, 300)`, 400 times: recursion | 1.2 ms | 12.3 ms | 23.8 ms | 1.3 ms | 0.52 | 9.46 |
+| `tak`: recursion | 2.8 ms | 18.2 ms | 43.7 ms | 72.2 ms | 0.42 | 0.25 |
+| a tree of calls, each one with another question | 1.4 ms | 13.0 ms | 18.5 ms | 30.0 ms | 0.70 | 0.43 |
+| eight queens | 1.0 ms | 1.2 ms | 1.4 ms | 1.4 ms | 0.86 | 0.86 |
+| sum of the numbers up to 1,000 million | 0.4 ms | same | 0.8 ms | 1.0 ms | 0.50 | 0.40 |
+| count pairs `i < j`, 20,000 x 10,000 | 0.8 ms | same | 52.6 ms | 35.5 ms | 0.02 | 0.02 |
+| random numbers (multiply, add, 31 bits) | 30.7 ms | same | 116.0 ms | 59.9 ms | 0.26 | 0.51 |
+| primes by division | 27.4 ms | same | 95.9 ms | 60.6 ms | 0.29 | 0.45 |
+| build a text of 400,000 letters, two at a time, 20 times | 2.9 ms | same | 7.9 ms | 3.2 ms | 0.37 | 0.91 |
+| go over a list of 1 million, 50 times | 10.9 ms | same | 21.4 ms | 20.4 ms | 0.51 | 0.53 |
+| go over a list of 100,000 Floats and add them, 500 times | 15.9 ms | same | 27.7 ms | 29.5 ms | 0.57 | 0.54 |
+| biggest of a list, and a list of the even ones, 1,000 times | 9.8 ms | same | 17.1 ms | 10.9 ms | 0.57 | 0.90 |
+| Mandelbrot, 500 x 500 | 17.9 ms | same | 30.2 ms | 30.1 ms | 0.59 | 0.59 |
+| letters of a text of 737,000, 100 times | 19.8 ms | same | 32.4 ms | 38.1 ms | 0.61 | 0.52 |
+| count words in a map of 3,000 names, 900,000 times | 10.1 ms | same | 16.2 ms | 11.7 ms | 0.62 | 0.86 |
+| greatest common divisors | 54.0 ms | same | 85.5 ms | 69.2 ms | 0.63 | 0.78 |
+| Collatz: steps of each number | 111.4 ms | same | 175.9 ms | 135.0 ms | 0.63 | 0.83 |
+| product of two lists of 10,000 numbers, 5,000 times | 10.9 ms | same | 17.0 ms | 22.4 ms | 0.64 | 0.49 |
+| pi as a sum of fractions | 36.7 ms | same | 57.3 ms | 57.7 ms | 0.64 | 0.64 |
+| 100 million `x * 0.5 + 1.25` | 97.9 ms | same | 147.0 ms | 147.0 ms | 0.67 | 0.67 |
+| go over a list of 100,000 records, 300 times | 31.3 ms | same | 46.8 ms | 36.0 ms | 0.67 | 0.87 |
+| add a list of lists, 300 x 300, 2,000 times | 22.8 ms | same | 31.9 ms | 53.0 ms | 0.71 | 0.43 |
+| 200 million `s + (i + i - i / 7)` | 81.6 ms | same | 108.1 ms | 100.0 ms | 0.75 | 0.82 |
+| cut a text at its commas, and compare the pieces | 8.8 ms | same | 11.1 ms | 11.7 ms | 0.79 | 0.75 |
+| sum of the digits of 5 million numbers | 19.9 ms | same | 22.0 ms | 24.9 ms | 0.90 | 0.80 |
+| build a list of 200,000, 20 times | 2.8 ms | same | 2.9 ms | 4.5 ms | 0.97 | 0.62 |
+| a record that gets another one, 5 million times | 8.0 ms | same | 8.2 ms | 10.2 ms | 0.98 | 0.78 |
 
-Two are not won. Floats are added one after another, in Lyn and in C: another order gives another answer, so both wait for the processor, and
-0.99 is the same. The tree of calls goes from 0.85 to 1.5 of the time of C, by how deep it is: each call of Lyn keeps more registers than one of C.
-Up to 3% of difference is noise.
+The two last columns are with `LYN_MEMO=0`. `ack` is the one that Rust wins there: it sees that the 400 calls are the same one and makes it once. With its
+memory Lyn does too, and both take the same. The two last ones are a tie with C; in the record each round waits for the one before it, in both. Up to 3% of difference is noise.
 
-What does it: `src/host/x86_64/opt.S`, a compiler of loops and functions of numbers, of lists of numbers and of texts (ranges, inlining,
-registers, no repeated work, two rounds at a time when one waits for a division), and four numbers at a time (AVX2, where the processor has it).
-`recs.S` writes loops with records and lists of lists another way before that: a field is a variable, and a list of records is a list for each
-field. `words.S` has the texts and the maps: a text that grows is written at its end, and a map has an index. What a loop supposes is asked before
-it, and the usual code is there when it is not so. A file made with `--aot`, and the image of a command, have both: with FMA and without it; the
-processor where it runs says which.
+C and Rust made for this very processor (`-march=native`, `target-cpu=native`) are another thing, for they have four numbers at a time too: then C wins the
+product of two lists (8.7 ms), the list of lists (16.5) and the record (6.8, with other last digits), and Rust the biggest of a list (8.8), the random
+numbers (26.3) and the sum with `i / 7` (74.0). A program in Lyn is made once for every processor and asks where it runs.
 
-What still goes the usual way: loops that call a function with a text or a record in it, that take apart a `match` with names, or that change
-the lists inside of a list.
+Not in the table, and slower than C: comparing each record of a list with each other one (`?dist(p,q)<500`), 7 ms where C takes 5.
+
+What does it: `src/host/x86_64/opt.S`, a compiler of loops and functions of numbers, of lists of numbers and of texts (ranges, inlining, registers, no
+repeated work, some rounds at a time when one waits for another). What a loop only adds is worked out at once, as gcc and LLVM do; lists that are added,
+filtered or made from another one, and the search of a divisor, go by fours and eights (`fsum.S`; AVX2, where the processor has it). Floats are added with
+the same digits as one after another: `fsum.S` says why. `recs.S` writes loops another way before that: a field is a variable, a list of records is a list
+for each field, and a function of a text or a record is written in the loop that calls it. `words.S` has the texts and the maps: a text that grows is
+written at its end, and a map has an index. What a loop supposes is asked before it, and the usual code is there when it is not so. A file made with
+`--aot`, and the image of a command, have both: with FMA and without it; the processor where it runs says which.
+
+`lyn build`, that makes Lyn with Lyn: 170 ms, and 905 before. The commands (`lyn cat`, `lyn grep`, `lyn wc`...) with a small file: half of the time of those
+of GNU.
 
 ### Hot-path Top-10 (pack asm · fair three-way)
 

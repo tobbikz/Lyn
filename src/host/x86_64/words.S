@@ -192,6 +192,30 @@ nat_code:
 	addq	$88, %rsp
 	ret
 
+/* str_slice(ffi_str(p), a, b): rdi where, rsi p, rdx and rcx from and to. Nothing after b is read */
+	.globl	nat_cut
+	.type	nat_cut, @function
+nat_cut:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	subq	$8, %rsp
+	movq	%rdi, %rbx
+	movq	%rdx, %r12
+	movq	%rcx, %r13
+	movq	%rsi, %rdi
+	xorl	%eax, %eax
+	testq	%rdi, %rdi
+	je	.Lns_go
+1:	cmpq	%r13, %rax
+	jge	.Lns_go
+	cmpb	$0, (%rdi,%rax)
+	je	.Lns_go
+	incq	%rax
+	jmp	1b
+	.size	nat_cut, .-nat_cut
+
 /* str_slice(s, a, b): rdi where, rsi a value, rdx and rcx from and to */
 	.globl	nat_slice
 	.type	nat_slice, @function
@@ -207,6 +231,7 @@ nat_slice:
 	movq	%rsi, %rdi
 	call	wtext
 	jc	5f
+.Lns_go:
 	xorl	%ecx, %ecx
 	testq	%r12, %r12
 	cmovs	%rcx, %r12
@@ -1061,7 +1086,33 @@ nat_mapput:
 	jne	6f
 	cmpl	$2, (%rsi)
 	jne	6f
-	pushq	%rbx
+	movq	16(%rsi), %rax			/* the name that was looked for the last time: map_or right before, most times */
+	cmpq	%rax, w_key(%rip)
+	jne	5f
+	movq	tl_epoch(%rip), %rcx
+	cmpq	%rcx, w_key+8(%rip)
+	jne	5f
+	movq	16(%rdi), %r8
+	cmpq	%r8, w_key+24(%rip)
+	jne	5f
+	movslq	w_key+20(%rip), %rax
+	cmpq	32(%rdi), %rax
+	jge	5f
+	leaq	(%rax,%rax,4), %rcx
+	shlq	$3, %rcx
+	addq	24(%rdi), %rcx
+	movq	(%rdx), %rax
+	movq	%rax, (%rcx)
+	movq	8(%rdx), %rax
+	movq	%rax, 8(%rcx)
+	movq	16(%rdx), %rax
+	movq	%rax, 16(%rcx)
+	movq	24(%rdx), %rax
+	movq	%rax, 24(%rcx)
+	movq	32(%rdx), %rax
+	movq	%rax, 32(%rcx)
+	ret
+5:	pushq	%rbx
 	pushq	%r12
 	pushq	%r13
 	pushq	%r14
@@ -1129,6 +1180,130 @@ nat_mapor:
 	jne	8f
 1:	cmpl	$2, (%rdx)
 	jne	8f
+	/* mhash and mfind for a short name, that is not the one of the last time */
+	movq	16(%rdx), %r9
+	movq	16(%rsi), %r8
+	cmpq	%r9, w_key(%rip)
+	je	7f
+	testl	$4095, %r8d
+	je	7f
+	movabsq	$0x6D61705F6C796E21, %rax
+	xorq	%r8, %rax
+	cmpq	%rax, -8(%r8)
+	jne	7f
+	pushq	%rbx
+	movl	%r9d, %ebx			/* the hash of that text, when it is known: where it is, is enough while nothing is freed */
+	andl	$4095<<4, %ebx
+	leaq	w_seen(%rip), %r11
+	addq	%rbx, %r11
+	movl	8(%r11), %r10d
+	movl	tl_epoch(%rip), %eax
+	cmpq	(%r11), %r9
+	jne	2f
+	cmpl	%eax, 12(%r11)
+	jne	2f
+3:	movq	%r9, w_key(%rip)
+	movq	tl_epoch(%rip), %rax
+	movq	%rax, w_key+8(%rip)
+	movl	%r10d, w_key+16(%rip)
+	movq	$0, w_key+24(%rip)
+	movl	%r10d, %ebx
+	movq	-32(%r8), %rdx
+	leaq	(%r8,%rdx,8), %rdx
+31:	andq	-16(%r8), %rbx
+	movq	(%rdx,%rbx,8), %rax
+	incl	%ebx
+	testq	%rax, %rax
+	je	5f
+	cmpl	%r10d, %eax
+	jne	31b
+	shrq	$32, %rax
+	cmpl	%eax, 32(%rsi)
+	jb	31b
+	decl	%eax
+	movq	(%r8,%rax,8), %r11
+	cmpq	%r11, %r9
+	jne	32f
+4:	movl	%eax, w_key+20(%rip)
+	movq	%r8, w_key+24(%rip)
+	leaq	(%rax,%rax,4), %rax
+	movq	24(%rsi), %rcx
+	leaq	(%rcx,%rax,8), %rcx
+5:	popq	%rbx
+	movq	(%rcx), %rax
+	movq	%rax, (%rdi)
+	movq	8(%rcx), %rax
+	movq	%rax, 8(%rdi)
+	movups	16(%rcx), %xmm1
+	movups	%xmm1, 16(%rdi)
+	movq	32(%rcx), %rax
+	movq	%rax, 32(%rdi)
+	ret
+2:	movl	%r9d, %eax
+	andl	$4095, %eax
+	cmpl	$4080, %eax
+	ja	61f
+	movdqu	(%r9), %xmm0
+	pxor	%xmm1, %xmm1
+	pcmpeqb	%xmm0, %xmm1
+	pmovmskb %xmm1, %eax
+	testl	%eax, %eax
+	je	61f
+	bsfl	%eax, %eax
+	leaq	w_mask+16(%rip), %rdx
+	subq	%rax, %rdx
+	movdqu	(%rdx), %xmm1
+	pand	%xmm0, %xmm1
+	movq	%xmm1, %rax
+	psrldq	$8, %xmm1
+	movq	%xmm1, %rdx
+	movabsq	$0x9E3779B97F4A7C15, %r10
+	xorq	%r10, %rax
+	movabsq	$0xD6E8FEB86659FD93, %r10
+	xorq	%r10, %rdx
+	mulq	%rdx
+	xorq	%rdx, %rax
+	movq	%rax, %r10
+	shrq	$32, %r10
+	xorl	%eax, %r10d
+	movq	%r9, (%r11)
+	movl	%r10d, 8(%r11)
+	movl	tl_epoch(%rip), %eax
+	movl	%eax, 12(%r11)
+	jmp	3b
+32:	movl	%r11d, %ebx			/* the same letters somewhere else? */
+	orl	%r9d, %ebx
+	andl	$4095, %ebx
+	cmpl	$4080, %ebx
+	ja	6f
+	movdqu	(%r11), %xmm1
+	movdqu	(%r9), %xmm0
+	pxor	%xmm2, %xmm2
+	pcmpeqb	%xmm0, %xmm2
+	pcmpeqb	%xmm1, %xmm0
+	pmovmskb %xmm2, %ebx			/* where it ends */
+	pmovmskb %xmm0, %r11d
+	testl	%ebx, %ebx
+	je	6f
+	notl	%r11d
+	leal	-1(%rbx), %r10d
+	xorl	%ebx, %r10d
+	testl	%r10d, %r11d
+	je	4b
+6:						/* another name with that hash, a long one, or one where a page ends: all of it again */
+	movq	$0, w_key(%rip)
+61:	popq	%rbx
+	subq	$56, %rsp
+	movq	$2, (%rsp)
+	movq	$0, 8(%rsp)
+	movq	%r9, 16(%rsp)
+	movq	$0, 24(%rsp)
+	movq	$0, 32(%rsp)
+	movq	%rsp, %rdx
+	call	7f
+	addq	$56, %rsp
+	ret
+7:
 	pushq	%rbx
 	pushq	%r12
 	pushq	%r13
@@ -1222,6 +1397,10 @@ w1tab:
 	.globl	tl_epoch
 	.balign	8
 tl_epoch: .skip	8
+	.pushsection .bss.zz,"aw",@nobits
+	.balign	16
+w_seen:	.skip	16*4096				/* texts whose hash is known: where it is, the hash, and tl_epoch then */
+	.popsection
 w_num:	.skip	32
 w_key:	.skip	32				/* the last name looked for: it, when, its hash and its place in the names at 24 */
 	.pushsection .bss.zz,"aw",@nobits

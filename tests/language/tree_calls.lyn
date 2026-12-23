@@ -1,0 +1,53 @@
+m/tree_calls
+/// a tree of calls: the last ones have a code of their own (osmall). Below 0, big ones, two that get smaller, and one that goes over
+f/walk(n:I,x:I)>I{
+  ?n==0{^x-x/7*7}
+  ^walk(n-1,x*2+1)+walk(n-1,x*3+2)
+}
+f/both(a:I,b:I,x:I)>I{
+  ?a<=0{^x}
+  ?b<=0{^0-x}
+  ^both(a-1,b-2,x+1)-both(a-2,b-1,x*2)
+}
+f/below(n:I,x:I)>I{
+  ?n<0-3{^x+n}
+  ^below(n-1,x-n)+below(n-2,x+n)
+}
+f/three(n:I,x:I)>I{
+  ?n<2{^x}
+  ^three(n-1,x+1)+three(n-2,x+2)+three(n-3,x+3)
+}
+f/main()>U/io{
+  %n~range(0,16){print(walk(n,1))}
+  print(walk(12,0-9)) print(walk(10,4000000000000))
+  print(both(15,15,1)) print(both(9,30,7)) print(both(0-4,3,5))
+  print(below(14,0)) print(below(0-9,3)) print(below(3,0-100))
+  print(three(17,0)) print(three(1,9)) print(three(0-5,2))
+}
+// expect: 1
+// expect: 8
+// expect: 11
+// expect: 11
+// expect: 37
+// expect: 107
+// expect: 169
+// expect: 239
+// expect: 613
+// expect: 1523
+// expect: 2641
+// expect: 4391
+// expect: 9997
+// expect: 22667
+// expect: 41689
+// expect: 75359
+// expect: -14380
+// expect: 2479
+// expect: -3264
+// expect: 117
+// expect: 5
+// expect: -151348
+// expect: -6
+// expect: -3568
+// expect: 424936
+// expect: 9
+// expect: 2

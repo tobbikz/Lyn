@@ -55,6 +55,7 @@
 	.set	O_STORE, 18
 	.set	O_MATH, 19
 	.set	O_CALL, 20
+	.set	OLASTS, 0x5A			/* in a call, at 84: it is for the code of osmall */
 	.set	O_BR, 21
 	.set	O_JMP, 22
 	.set	O_LABEL, 23
@@ -111,6 +112,7 @@ oL:	.skip	24*2048				/* functions written where they are called: 0 of whom  4 li
 oSi:	.skip	12*2048				/* marks: 0 where it goes in the code  4 line  8 level */
 oS:	.skip	16*4096				/* ends: 0 label  4 line  8 level  12 which */
 oWk:	.skip	4*OMAX
+oRd:	.skip	OMAX				/* in othread: how many steps read each one, or more */
 oLp:	.skip	16*64				/* the loops that we are in: 0 the step before it  */
 oLs:	.skip	16*1024				/* all loops: 0 first step  4 last  8 12 their places */
 oCp:	.skip	4*4096				/* where the calls are */
@@ -187,6 +189,16 @@ onn:	.skip	4				/* supposed: 1 no argument is below 0 (asked at the way in)  2 n
 obits:	.skip	4				/* 31 when it multiplies or divides them by one another, 47 otherwise */
 ohard:	.skip	4
 onnbad:	.skip	4				/* which of them is not so */
+osmk:	.skip	4				/* it is being made for the last calls: the argument osmj is below this, and nobody is called */
+osmj:	.skip	4
+oscall:	.skip	4				/* the call that is being written is that one */
+osmn:	.skip	4				/* what osmk was */
+osmm:	.skip	4
+	.balign	8
+osmb:	.skip	8				/* what the function was before osmall put its question there */
+	.balign	8
+osmat:	.skip	8				/* where that code is, 0 there is none */
+osmat2:	.skip	8				/* and past its question of whether the arguments are as it supposes */
 oself3:	.skip	4				/* 1 it calls itself, with a whole number */
 	.balign	8
 oelse:	.skip	8				/* the function without supposing */
@@ -1932,7 +1944,15 @@ ocallit:
 	jns	520b
 	btsl	$0, %esi
 	jmp	520b
-521:	testl	$1, onn(%rip)
+521:	cmpl	$0, oscall(%rip)
+	je	5211f
+	testl	%esi, %esi			/* that code: 2 all is as it supposes  3 it has to ask */
+	sete	%cl
+	movzbl	%cl, %ecx
+	xorl	$3, %ecx
+	movb	%cl, CC(%r9,%r15)
+	jmp	525f
+5211:	testl	$1, onn(%rip)
 	je	522f
 	testl	$1, %esi
 	jne	522f
@@ -1962,6 +1982,7 @@ ocallit:
 	incl	%ecx
 	jmp	53b
 54:	movl	$1, ocalls(%rip)
+	movl	$0, oscall(%rip)
 	movl	%r15d, %eax
 	cmpl	$0, 48(%rsp)
 	je	9f
@@ -2044,7 +2065,11 @@ olight:
 	je	2f
 	cmpl	$5, %eax
 	je	2f
-	xorl	%eax, %eax
+	cmpl	$3, %eax
+	jne	3f
+	cmpl	$OLASTS, 84(%rbx)
+	je	1f
+3:	xorl	%eax, %eax
 	popq	%rbx
 	ret
 2:	movq	48(%rbx), %rdi
@@ -2108,7 +2133,11 @@ ocall:
 2:	movq	%r12, %rdi
 	call	opure
 	movl	%eax, 48(%rsp)
-	testl	%eax, %eax
+	cmpl	$OLASTS, 84(%rbx)
+	jne	21f
+	movl	$1, oscall(%rip)
+	jmp	59f
+21:	testl	%eax, %eax
 	je	4f
 	leaq	oAv(%rip), %r8			/* was it called already with the same? */
 	leaq	oV(%rip), %r9
@@ -6486,7 +6515,26 @@ oaddr:
 olast:
 	IN
 	leaq	oV(%rip), %rbp
+	leaq	oPh(%rip), %r15			/* how many go to each label: none of what is done here changes it */
+	movq	%r15, %rdi
+	xorl	%eax, %eax
+	movl	on(%rip), %ecx
+	shrl	$7, %ecx
+	incl	%ecx
+	rep stosq
 	movl	$64, %ebx
+4:	movl	NX(%rbp,%rbx), %ebx
+	testl	%ebx, %ebx
+	je	5f
+	movzbl	(%rbp,%rbx), %edx
+	subl	$O_BR, %edx
+	cmpl	$1, %edx
+	ja	4b
+	movl	IM(%rbp,%rbx), %eax
+	shrl	$6, %eax
+	incl	(%r15,%rax,4)
+	jmp	4b
+5:	movl	$64, %ebx
 1:	movl	NX(%rbp,%rbx), %ebx
 11:	testl	%ebx, %ebx
 	je	9f
@@ -6532,20 +6580,9 @@ olast:
 	call	omoved
 	testl	%eax, %eax
 	jne	1b
-	xorl	%ecx, %ecx			/* nobody else goes there */
-	movl	$64, %eax
-4:	movl	NX(%rbp,%rax), %eax
-	testl	%eax, %eax
-	je	5f
-	movzbl	(%rbp,%rax), %edx
-	subl	$O_BR, %edx
-	cmpl	$1, %edx
-	ja	4b
-	cmpl	%r13d, IM(%rbp,%rax)
-	jne	4b
-	incl	%ecx
-	jmp	4b
-5:	cmpl	$1, %ecx
+	movl	%r13d, %eax			/* nobody else goes there */
+	shrl	$6, %eax
+	cmpl	$1, (%r15,%rax,4)
 	jne	1b
 	movq	IM(%rbp,%r14), %rax
 	movq	%rax, IM(%rbp,%rbx)
@@ -7714,6 +7751,8 @@ nat_most:
 	jns	5b
 	addq	$136, %rsp
 9:	ret
+	.globl	nat_cpu, avx2
+nat_cpu:
 .Lsu_cpu:					/* is there AVX2? 1 yes 2 no */
 	pushq	%rax
 	pushq	%rbx
@@ -7737,8 +7776,10 @@ nat_most:
 1:	popq	%rbx
 	popq	%rax
 	ret
-	.local	avx2
-	.comm	avx2, 4, 4
+	.pushsection .bss
+	.balign	4
+avx2:	.skip	4
+	.popsection
 .Loe_bound:
 	movl	A(%rbx), %eax
 	call	owhere
@@ -8080,6 +8121,10 @@ nat_most:
 	movq	oself(%rip), %rdi
 	cmpb	$1, CC(%rbx)			/* nothing to ask */
 	cmove	oself2(%rip), %rdi
+	cmpb	$2, CC(%rbx)
+	cmove	osmat2(%rip), %rdi
+	cmpb	$3, CC(%rbx)
+	cmove	osmat(%rip), %rdi
 	call	jcallq
 	jmp	4f
 3:	call	jindex
@@ -8105,7 +8150,11 @@ nat_most:
 .Loe_label:
 	cmpb	$1, CC(%rbx)			/* where a loop begins: at 32, that a short one is not in two lines */
 	jne	2f
+	call	ofold
+	call	ofilt
+	call	odivs
 	call	odots
+	call	ofdots
 1:	movq	jp(%rip), %rcx
 	negl	%ecx
 	andl	$31, %ecx
@@ -8486,6 +8535,1408 @@ orsp:	movslq	oframe(%rip), %rcx		/* rsp + or - (edi 0, 5) the frame */
 	movl	$4, %edx
 	jmp	oimmop
 
+/* Does the loop of the label rbx only add numbers that go with its index, or ones when it is below something? Then all of its rounds but the last are done
+ * before it, at once (nat_fold, fsum.S). And when it adds what some lists have there, times a number each, many at a time (nat_lin) */
+	.set	NFA, 9*8			/* as fsum.S has them */
+	.set	NFS, 10*8
+	.set	NFSUMS, 3
+	.bss
+	.balign	8
+oFv:	.skip	72*24				/* what each step is: 0 which  4 the sum that it goes on from, 0 none; and 8 + 16 j + 24 j j, and 32 40 48 56
+						   times what the lists have at j */
+oFl:	.skip	8*4				/* those lists: 0 where  4 how many it has */
+oFln:	.skip	4
+oFneg:	.skip	4				/* 1 the numbers of some sum have both signs */
+oFm:	.skip	8*7				/* the biggest number of each kind in a value */
+oFn:	.skip	8
+	.text
+ofold:
+	IN	120				/* 0 the index  4 the end of a round  8 how many sums  12 a label  16 the sums  28 what each is by now  40 how many ones each
+						   52 those  76 the new index  80 the biggest numbers */
+	leaq	(%rsp), %rdi
+	xorl	%eax, %eax
+	movl	$15, %ecx
+	rep stosq
+	movq	$0, oFn(%rip)
+	movq	$0, oFln(%rip)
+	leaq	oFm(%rip), %rdi
+	movl	$7, %ecx
+	rep stosq
+	leaq	oV(%rip), %r12
+	movq	%rbx, %r13
+	subq	%r12, %r13			/* the label */
+	movl	$64, %eax			/* one comes to it from above */
+1:	movl	%eax, %ecx
+	movl	NX(%r12,%rcx), %eax
+	testl	%eax, %eax
+	je	.Lfo_no
+	cmpl	%r13d, %eax
+	jne	1b
+	cmpb	$O_JMP, (%r12,%rcx)
+	jne	.Lfo_no
+	cmpl	%r13d, IM(%r12,%rcx)
+	jne	.Lfo_no
+	movl	%r13d, %ebx			/* its question, and by it the index */
+2:	movl	NX(%r12,%rbx), %ebx
+	testl	%ebx, %ebx
+	je	.Lfo_no
+	cmpb	$O_BR, (%r12,%rbx)
+	jne	2b
+	cmpl	%r13d, IM(%r12,%rbx)
+	jne	.Lfo_no
+	testb	$F_FLO, FL(%r12,%rbx)
+	jne	.Lfo_no
+	movzbl	CC(%r12,%rbx), %eax
+	cmpl	$12, %eax
+	je	21f
+	cmpl	$14, %eax
+	jne	.Lfo_no
+21:	movl	%ebx, 4(%rsp)
+	movl	B(%r12,%rbx), %eax
+	call	.Lfo_before
+	jne	.Lfo_no
+	movl	A(%r12,%rbx), %eax
+22:	cmpb	$O_PHI, (%r12,%rax)
+	je	23f
+	cmpb	$O_ADD, (%r12,%rax)
+	jne	.Lfo_no
+	movl	A(%r12,%rax), %eax
+	jmp	22b
+23:	cmpb	$0, TY(%r12,%rax)
+	jne	.Lfo_no
+	movl	%eax, (%rsp)
+	movl	%r13d, %ebx
+.Lfo_next:
+	movl	NX(%r12,%rbx), %ebx
+	movzbl	(%r12,%rbx), %ecx
+	cmpl	$O_JMP, %ecx			/* to the next one, that is a label */
+	jne	3f
+	movl	NX(%r12,%rbx), %eax
+	cmpl	%eax, IM(%r12,%rbx)
+	jne	.Lfo_no
+	cmpl	$0, MV(%r12,%rbx)
+	jne	.Lfo_no
+	cmpb	$O_LABEL, (%r12,%rax)
+	jne	.Lfo_no
+	cmpb	$0, CC(%r12,%rax)
+	jne	.Lfo_no
+	movl	%eax, %ebx
+	jmp	.Lfo_next
+3:	cmpl	$O_BR, %ecx
+	je	.Lfo_br
+	testb	$F_LIVE, FL(%r12,%rbx)
+	je	.Lfo_next
+	cmpb	$0, TY(%r12,%rbx)
+	jne	.Lfo_no
+	cmpl	$O_PHI, %ecx
+	jne	4f
+	movl	%ebx, %eax
+	call	.Lfo_new
+	cmpl	(%rsp), %ebx
+	jne	31f
+	movq	$1, 16(%r9)
+	jmp	.Lfo_next
+31:	movl	8(%rsp), %ecx
+	cmpl	$NFSUMS, %ecx
+	jae	.Lfo_no
+	incl	8(%rsp)
+	movl	%ebx, 16(%rsp,%rcx,4)
+	movl	%ebx, 28(%rsp,%rcx,4)
+	incl	%ecx
+	movl	%ecx, 4(%r9)
+	jmp	.Lfo_next
+4:	cmpl	$O_ADD, %ecx
+	je	5f
+	cmpl	$O_SUB, %ecx
+	je	5f
+	cmpl	$O_MUL, %ecx
+	je	6f
+	cmpl	$O_LEA, %ecx
+	je	7f
+	cmpl	$O_MORE, %ecx
+	je	8f
+	cmpl	$O_BOUND, %ecx
+	je	.Lfo_bound
+	cmpl	$O_ELEM, %ecx
+	jne	.Lfo_no
+	movl	(%rsp), %eax
+	cmpl	%eax, B(%r12,%rbx)
+	jne	.Lfo_no
+	movl	A(%r12,%rbx), %eax
+	call	.Lfo_before
+	jne	.Lfo_no
+	movl	oFln(%rip), %r14d
+	leaq	oFl(%rip), %rcx
+	xorl	%edx, %edx
+41:	cmpl	%r14d, %edx
+	jae	42f
+	cmpl	%eax, (%rcx,%rdx,8)
+	je	43f
+	incl	%edx
+	jmp	41b
+42:	cmpl	$4, %edx
+	jae	.Lfo_no
+	incl	oFln(%rip)
+	movl	%eax, (%rcx,%rdx,8)
+	movl	$0, 4(%rcx,%rdx,8)
+43:	movl	%edx, %r14d
+	movl	%ebx, %eax
+	call	.Lfo_new
+	movq	$1, 32(%r9,%r14,8)
+	call	.Lfo_big
+	jmp	.Lfo_next
+.Lfo_bound:					/* j is below something: it is asked once, for the last one */
+	movl	(%rsp), %eax
+	cmpl	%eax, A(%r12,%rbx)
+	jne	.Lfo_no
+	movl	B(%r12,%rbx), %eax
+	call	.Lfo_before
+	jne	.Lfo_no
+	movl	104(%rsp), %ecx
+	xorl	%edx, %edx
+44:	cmpl	%ecx, %edx
+	jae	45f
+	cmpl	%eax, 80(%rsp,%rdx,4)
+	je	.Lfo_next
+	incl	%edx
+	jmp	44b
+45:	cmpl	$4, %edx
+	jae	.Lfo_no
+	movl	%eax, 80(%rsp,%rdx,4)
+	incl	104(%rsp)
+	jmp	.Lfo_next
+5:	movl	B(%r12,%rbx), %eax
+	call	.Lfo_get
+	movq	%r9, %r15
+	movl	A(%r12,%rbx), %eax
+	call	.Lfo_get
+	movq	%r9, %r14
+	cmpb	$O_ADD, (%r12,%rbx)
+	jne	51f
+	cmpl	$0, 4(%r15)
+	je	51f
+	xchgq	%r14, %r15
+51:	cmpl	$0, 4(%r15)			/* only one sum */
+	jne	.Lfo_no
+	call	.Lfo_last
+	movl	4(%r14), %ecx
+	testl	%ecx, %ecx
+	je	511f
+	movl	$8, %esi			/* what is added now goes the same way as what was added before */
+510:	movq	(%r14,%rsi), %rax
+	movq	%rax, %rdx
+	negq	%rdx
+	cmpb	$O_SUB, (%r12,%rbx)
+	cmovneq	%rax, %rdx
+	testq	%rdx, %rdx
+	jns	5101f
+	movl	$1, oFneg(%rip)
+5101:	addl	$8, %esi
+	cmpl	$32, %esi
+	jb	510b
+	cmpb	$O_SUB, (%r12,%rbx)
+	jne	511f
+	cmpl	$0, 36(%rsp,%rcx,4)		/* the ones have + */
+	jne	.Lfo_no
+511:	movl	%ebx, %eax
+	call	.Lfo_new
+	movl	4(%r14), %ecx
+	movl	%ecx, 4(%r9)
+	movl	$8, %esi
+	xorl	%edi, %edi			/* the signs that there are */
+52:	movq	(%r15,%rsi), %rax
+	cmpb	$O_SUB, (%r12,%rbx)
+	jne	53f
+	negq	%rax
+53:	addq	(%r14,%rsi), %rax
+	movq	%rax, (%r9,%rsi)
+	movslq	%eax, %rdx
+	cmpq	%rdx, %rax
+	jne	.Lfo_no
+	testq	%rax, %rax
+	je	55f
+	js	54f
+	orl	$1, %edi
+	jmp	55f
+54:	orl	$2, %edi
+55:	addl	$8, %esi
+	cmpl	$64, %esi
+	jb	52b
+	testl	$2, %edi			/* one with a sign and one without, or one of its own that is below 0: not for nat_fold */
+	je	550f
+	cmpl	$3, %edi
+	je	551f
+	cmpl	$0, 4(%r9)
+	jne	550f
+551:	movl	$1, oFneg(%rip)
+550:	call	.Lfo_big
+	cmpl	$0, 4(%r9)
+	je	.Lfo_next
+56:	movl	%ebx, 24(%rsp,%rcx,4)
+	jmp	.Lfo_next
+6:	movl	B(%r12,%rbx), %eax
+	call	.Lfo_get
+	movq	%r9, %r15
+	movl	A(%r12,%rbx), %eax
+	call	.Lfo_get
+	movq	%r9, %r14
+	movl	4(%r14), %eax
+	orl	4(%r15), %eax
+	jne	.Lfo_no
+	cmpl	$0, oFln(%rip)
+	jne	.Lfo_scale
+	movq	16(%r14), %rax			/* no more than j j */
+	imulq	24(%r15), %rax
+	movq	24(%r14), %rcx
+	imulq	16(%r15), %rcx
+	orq	%rcx, %rax
+	movq	24(%r14), %rcx
+	imulq	24(%r15), %rcx
+	orq	%rcx, %rax
+	jne	.Lfo_no
+	movl	%ebx, %eax
+	call	.Lfo_new
+	movq	8(%r14), %rax
+	imulq	8(%r15), %rax
+	movq	%rax, 8(%r9)
+	movq	8(%r14), %rax
+	imulq	16(%r15), %rax
+	movq	16(%r14), %rcx
+	imulq	8(%r15), %rcx
+	addq	%rcx, %rax
+	movq	%rax, 16(%r9)
+	movq	8(%r14), %rax
+	imulq	24(%r15), %rax
+	movq	24(%r14), %rcx
+	imulq	8(%r15), %rcx
+	addq	%rcx, %rax
+	movq	16(%r14), %rcx
+	imulq	16(%r15), %rcx
+	addq	%rcx, %rax
+	movq	%rax, 24(%r9)
+	call	.Lfo_big
+	jmp	.Lfo_next
+.Lfo_scale:					/* with lists: one of them is only a number */
+	movl	$2, %edx
+61:	movl	$16, %esi
+	xorl	%eax, %eax
+62:	orq	(%r15,%rsi), %rax
+	addl	$8, %esi
+	cmpl	$64, %esi
+	jb	62b
+	testq	%rax, %rax
+	je	63f
+	xchgq	%r14, %r15
+	decl	%edx
+	jne	61b
+	jmp	.Lfo_no
+63:	movl	%ebx, %eax
+	call	.Lfo_new
+	movl	$8, %esi
+64:	movq	(%r14,%rsi), %rax
+	imulq	8(%r15), %rax
+	jo	.Lfo_no
+	movq	%rax, (%r9,%rsi)
+	addl	$8, %esi
+	cmpl	$64, %esi
+	jb	64b
+	call	.Lfo_big
+	jmp	.Lfo_next
+7:	movl	A(%r12,%rbx), %eax
+	call	.Lfo_get
+	movq	%r9, %r14
+	cmpl	$0, 4(%r14)
+	jne	.Lfo_no
+	movl	%ebx, %eax
+	call	.Lfo_new
+	movzbl	CC(%r12,%rbx), %edx
+	movl	$8, %esi
+71:	movq	(%r14,%rsi), %rax
+	imulq	%rdx, %rax
+	movq	%rax, (%r9,%rsi)
+	addl	$8, %esi
+	cmpl	$64, %esi
+	jb	71b
+	movq	IM(%r12,%rbx), %rax
+	addq	%rax, 8(%r9)
+	jns	72f
+	movl	$1, oFneg(%rip)
+72:
+	call	.Lfo_big
+	jmp	.Lfo_next
+8:	movl	A(%r12,%rbx), %eax
+	call	.Lfo_get
+	movq	%r9, %r14
+	movl	4(%r14), %ecx
+	testl	%ecx, %ecx
+	je	.Lfo_no
+	call	.Lfo_last
+	movq	8(%r14), %rax
+	orq	16(%r14), %rax
+	orq	24(%r14), %rax
+	js	.Lfo_no
+	movl	$1, 108(%rsp)
+	movl	36(%rsp,%rcx,4), %edx
+	cmpl	$2, %edx
+	jae	.Lfo_no
+	incl	36(%rsp,%rcx,4)
+	leal	-2(%rdx,%rcx,2), %eax
+	movl	IM(%r12,%rbx), %r15d
+	movl	%r15d, 52(%rsp,%rax,4)
+	movl	A(%r12,%r15), %eax		/* j and more, and something that is from before */
+	call	.Lfo_side
+	movl	%eax, %r8d
+	movl	B(%r12,%r15), %eax
+	call	.Lfo_side
+	orl	%r8d, %eax
+	cmpl	$3, %eax
+	jne	.Lfo_no
+	movzbl	CC(%r12,%r15), %eax
+	cmpl	$4, %eax
+	je	81f
+	subl	$12, %eax
+	cmpl	$3, %eax
+	ja	.Lfo_no
+81:	testb	$F_FLO, FL(%r12,%r15)
+	jne	.Lfo_no
+	movl	%ebx, %eax
+	call	.Lfo_new
+	movl	4(%r14), %ecx
+	movl	%ecx, 4(%r9)
+	movups	8(%r14), %xmm0
+	movups	%xmm0, 8(%r9)
+	movups	24(%r14), %xmm0
+	movups	%xmm0, 24(%r9)
+	movups	40(%r14), %xmm0
+	movups	%xmm0, 40(%r9)
+	movq	56(%r14), %rax
+	movq	%rax, 56(%r9)
+	movl	%ebx, 24(%rsp,%rcx,4)
+	jmp	.Lfo_next
+.Lfo_br:
+	cmpl	4(%rsp), %ebx
+	jne	.Lfo_no
+	cmpl	$0, 8(%rsp)
+	je	.Lfo_no
+	movl	MV(%r12,%rbx), %r14d		/* each gets its new one */
+	xorl	%r15d, %r15d
+1:	testl	%r14d, %r14d
+	je	3f
+	leaq	oM(%rip), %rcx
+	movl	(%rcx,%r14), %edx
+	movl	4(%rcx,%r14), %eax
+	movl	8(%rcx,%r14), %r14d
+	incl	%r15d
+	cmpl	(%rsp), %edx
+	jne	2f
+	movl	%eax, 76(%rsp)
+	call	.Lfo_get
+	cmpl	$0, 4(%r9)
+	jne	.Lfo_no
+	cmpq	$1, 16(%r9)
+	jne	.Lfo_no
+	cmpq	$0, 24(%r9)
+	jne	.Lfo_no
+	cmpq	$1, 8(%r9)
+	jl	.Lfo_no
+	jmp	1b
+2:	xorl	%ecx, %ecx
+21:	cmpl	8(%rsp), %ecx
+	jae	.Lfo_no
+	cmpl	%edx, 16(%rsp,%rcx,4)
+	je	22f
+	incl	%ecx
+	jmp	21b
+22:	cmpl	%eax, 28(%rsp,%rcx,4)
+	jne	.Lfo_no
+	jmp	1b
+3:	movl	8(%rsp), %eax
+	incl	%eax
+	cmpl	%eax, %r15d
+	jne	.Lfo_no
+	cmpl	$0, 76(%rsp)
+	je	.Lfo_no
+	movl	A(%r12,%rbx), %eax
+	call	.Lfo_get
+	cmpl	$0, 4(%r9)
+	jne	.Lfo_no
+	cmpq	$1, 16(%r9)
+	jne	.Lfo_no
+	cmpq	$0, 24(%r9)
+	jne	.Lfo_no
+	movq	%r9, %r15
+	cmpl	$0, oFln(%rip)
+	jne	.Lfo_lin
+	cmpl	$0, 104(%rsp)
+	jne	.Lfo_no
+	cmpl	$0, oFneg(%rip)
+	jne	.Lfo_no
+	call	.Lfo_far
+	jmp	9f
+.Lfo_far:					/* more than 64 to go? */
+	subq	$8, %rsp
+	xorl	%edi, %edi
+	movl	B(%r12,%rbx), %eax
+	call	oload
+	movl	16(%rsp), %eax
+	call	owhere
+	ENC	0x2b|W, $0, %eax
+	movl	$7, %edi
+	xorl	%edx, %edx
+	movl	$64, %ecx
+	call	oimmop
+	call	jnewl
+	movl	%eax, 16+12(%rsp)
+	movl	%eax, %esi
+	movl	$12, %eax
+	call	jjump
+	addq	$8, %rsp
+	movl	8(%rsp), %eax
+	xorl	%edi, %edi
+	jmp	.Lfo_put
+9:
+	movl	B(%r12,%rbx), %eax
+	movl	$8, %edi
+	call	.Lfo_put
+	movl	76(%rsp), %eax
+	call	.Lfo_get
+	movq	8(%r9), %rcx
+	movl	$16, %edi
+	call	.Lfo_imm
+	movq	8(%r15), %rcx
+	movl	$24, %edi
+	call	.Lfo_imm
+	movslq	8(%rsp), %rcx
+	movl	$32, %edi
+	call	.Lfo_imm
+	xorl	%ecx, %ecx
+	cmpb	$14, CC(%r12,%rbx)
+	sete	%cl
+	movl	$40, %edi
+	call	.Lfo_imm
+	movq	oFm+0(%rip), %rcx
+	movl	$48, %edi
+	call	.Lfo_imm
+	movq	oFm+8(%rip), %rcx
+	movl	$56, %edi
+	call	.Lfo_imm
+	movq	oFm+16(%rip), %rcx
+	movl	$64, %edi
+	call	.Lfo_imm
+	xorl	%ebx, %ebx
+4:	cmpl	8(%rsp), %ebx
+	jae	7f
+	imull	$NFS, %ebx, %r15d
+	addl	$NFA, %r15d
+	movl	16(%rsp,%rbx,4), %eax
+	movl	%r15d, %edi
+	call	.Lfo_put
+	movl	28(%rsp,%rbx,4), %eax
+	call	.Lfo_get
+	movq	%r9, %r14
+	movq	8(%r14), %rcx
+	leal	8(%r15), %edi
+	call	.Lfo_imm
+	movq	16(%r14), %rcx
+	leal	16(%r15), %edi
+	call	.Lfo_imm
+	movq	24(%r14), %rcx
+	leal	24(%r15), %edi
+	call	.Lfo_imm
+	addl	$32, %r15d
+	xorl	%ebp, %ebp
+5:	cmpl	40(%rsp,%rbx,4), %ebp
+	jae	6f
+	leal	(%rbp,%rbx,2), %eax
+	movl	52(%rsp,%rax,4), %r14d		/* the question */
+	movzbl	CC(%r12,%r14), %ecx
+	movl	A(%r12,%r14), %eax
+	call	.Lfo_side
+	cmpl	$1, %eax
+	je	51f
+	/* the index is the second one: the other way round */
+	movl	B(%r12,%r14), %eax
+	call	.Lfo_get
+	cmpl	$4, %ecx
+	je	50f
+	xorl	$3, %ecx			/* < and >, >= and <= */
+50:	movl	A(%r12,%r14), %r14d
+	jmp	52f
+51:	movl	A(%r12,%r14), %eax
+	call	.Lfo_get
+	movl	B(%r12,%r14), %r14d
+52:	movq	8(%r9), %r9
+	pushq	%r9
+	pushq	%r9
+	movl	%r15d, %edi
+	call	.Lfo_imm
+	popq	%rcx
+	popq	%rcx
+	leal	8(%r15), %edi
+	call	.Lfo_imm
+	movl	%r14d, %eax
+	leal	16(%r15), %edi
+	call	.Lfo_put
+	addl	$24, %r15d
+	incl	%ebp
+	jmp	5b
+6:	cmpl	$2, %ebp
+	jae	61f
+	xorl	%ecx, %ecx
+	movl	%r15d, %edi
+	call	.Lfo_imm
+61:	incl	%ebx
+	jmp	4b
+7:	EM	0x48,0x81,0xec,0xb0,0,0,0
+	movl	$0x89, %edi
+	call	okeeps
+	leaq	nat_fold(%rip), %rdi
+	call	jcallq
+	movl	$0x8b, %edi
+	call	okeeps
+	EM	0x48,0x81,0xc4,0xb0,0,0,0
+	movl	(%rsp), %eax
+	xorl	%edi, %edi
+	call	.Lfo_take
+	xorl	%ebx, %ebx
+8:	cmpl	8(%rsp), %ebx
+	jae	81f
+	imull	$NFS, %ebx, %edi
+	addl	$NFA, %edi
+	movl	16(%rsp,%rbx,4), %eax
+	call	.Lfo_take
+	incl	%ebx
+	jmp	8b
+81:	movl	12(%rsp), %edi
+	call	jhere
+.Lfo_no:
+	OUT	120
+/* the same, with lists */
+.Lfo_lin:
+	cmpl	$0, 108(%rsp)			/* no ones there, no j; one more each time */
+	jne	.Lfo_no
+	movl	oFm+8(%rip), %eax
+	orl	oFm+16(%rip), %eax
+	cmpl	$1, %eax
+	ja	.Lfo_no
+	cmpb	$12, CC(%r12,%rbx)
+	jne	.Lfo_no
+	cmpq	$1, 8(%r15)
+	jne	.Lfo_no
+	movl	76(%rsp), %eax
+	cmpl	%eax, A(%r12,%rbx)
+	jne	.Lfo_no
+	movl	oFm+24(%rip), %eax		/* the numbers together: up to 1024 */
+	addl	oFm+32(%rip), %eax
+	addl	oFm+40(%rip), %eax
+	addl	oFm+48(%rip), %eax
+	cmpl	$1024, %eax
+	ja	.Lfo_no
+	xorl	%ebp, %ebp			/* the sums: of what there is in lists */
+1:	movl	28(%rsp,%rbp,4), %eax
+	call	.Lfo_get
+	cmpq	$0, 16(%r9)
+	jne	.Lfo_no
+	incl	%ebp
+	cmpl	8(%rsp), %ebp
+	jb	1b
+	cmpl	$1, %ebp			/* one list as it is: odots does it */
+	jne	2f
+	cmpl	$1, oFln(%rip)
+	jne	2f
+	cmpq	$0, 8(%r9)
+	jne	2f
+	cmpq	$1, 32(%r9)
+	je	.Lfo_no
+2:	call	.Lfo_far
+	movl	B(%r12,%rbx), %eax
+	movl	$8, %edi
+	call	.Lfo_put
+	movslq	8(%rsp), %rcx
+	movl	$16, %edi
+	call	.Lfo_imm
+	movslq	oFln(%rip), %rcx
+	movl	$24, %edi
+	call	.Lfo_imm
+	xorl	%ebp, %ebp
+3:	leaq	oFl(%rip), %rcx
+	movl	(%rcx,%rbp,8), %eax
+	leal	32(,%rbp,8), %edi
+	call	.Lfo_put
+	incl	%ebp
+	cmpl	oFln(%rip), %ebp
+	jb	3b
+	xorl	%ebp, %ebp			/* who j has to be below of */
+4:	cmpl	104(%rsp), %ebp
+	jae	5f
+	movl	80(%rsp,%rbp,4), %eax
+	leal	64(,%rbp,8), %edi
+	call	.Lfo_put
+	incl	%ebp
+	jmp	4b
+5:	cmpl	$4, %ebp
+	jae	6f
+	movl	B(%r12,%rbx), %eax
+	leal	64(,%rbp,8), %edi
+	call	.Lfo_put
+	incl	%ebp
+	jmp	5b
+6:	xorl	%ebp, %ebp
+7:	imull	$56, %ebp, %r15d
+	addl	$96, %r15d
+	movl	16(%rsp,%rbp,4), %eax
+	movl	%r15d, %edi
+	call	.Lfo_put
+	movl	28(%rsp,%rbp,4), %eax
+	call	.Lfo_get
+	movq	%r9, %r14
+	movq	8(%r14), %rcx
+	leal	8(%r15), %edi
+	call	.Lfo_imm
+	movl	$32, %r13d
+8:	movq	(%r14,%r13), %rcx
+	leal	-16(%r15,%r13), %edi
+	call	.Lfo_imm
+	addl	$8, %r13d
+	cmpl	$64, %r13d
+	jb	8b
+	incl	%ebp
+	cmpl	8(%rsp), %ebp
+	jb	7b
+	EM	0x48,0x81,0xec,0xb0,0,0,0
+	movl	$0x89, %edi
+	call	okeeps
+	leaq	nat_lin(%rip), %rdi
+	call	jcallq
+	movl	$0x8b, %edi
+	call	okeeps
+	EM	0x48,0x81,0xc4,0xb0,0,0,0
+	movl	(%rsp), %eax
+	xorl	%edi, %edi
+	call	.Lfo_take
+	xorl	%ebp, %ebp
+81:	imull	$56, %ebp, %edi
+	addl	$96, %edi
+	movl	16(%rsp,%rbp,4), %eax
+	call	.Lfo_take
+	incl	%ebp
+	cmpl	8(%rsp), %ebp
+	jb	81b
+	movl	12(%rsp), %edi
+	call	jhere
+	jmp	.Lfo_no
+/* the value eax to edi of nat_fa, and from there to its place */
+.Lfo_put:
+	pushq	%rdi
+	xorl	%edi, %edi
+	call	oload
+	EM	0x48,0x89,0x04,0x25
+	popq	%rax
+	addl	$nat_fa, %eax
+	jmp	je4
+.Lfo_take:
+	pushq	%rax
+	pushq	%rdi
+	EM	0x48,0x8b,0x04,0x25
+	popq	%rax
+	addl	$nat_fa, %eax
+	call	je4
+	popq	%rax
+	movl	RG(%r12,%rax), %edi
+	xorl	%esi, %esi
+	jmp	omov
+/* the number rcx to edi of nat_fa: it has no more than 32 bits */
+.Lfo_imm:
+	pushq	%rcx
+	pushq	%rdi
+	EM	0x48,0xc7,0x04,0x25
+	popq	%rax
+	addl	$nat_fa, %eax
+	call	je4
+	popq	%rax
+	jmp	je4
+/* is the value eax from before the loop? > ZF */
+.Lfo_before:
+	cmpb	$O_CONST, (%r12,%rax)
+	je	1f
+	movl	PS(%r12,%rax), %ecx
+	cmpl	PS(%r12,%r13), %ecx
+	jae	2f
+	cmpl	%ecx, %ecx
+	ret
+2:	testl	%esp, %esp
+1:	ret
+/* the value eax in a question > eax 1 it is j and more  2 it is from before  0 something else. rcx r8 are kept */
+.Lfo_side:
+	pushq	%rcx
+	call	.Lfo_before
+	popq	%rcx
+	jne	1f
+	movl	$2, %eax
+	ret
+1:	leaq	oFv(%rip), %r9
+	movl	oFn(%rip), %edx
+2:	decl	%edx
+	js	3f
+	cmpl	(%r9), %eax
+	je	4f
+	addq	$72, %r9
+	jmp	2b
+4:	cmpl	$0, 4(%r9)
+	jne	3f
+	cmpq	$1, 16(%r9)
+	jne	3f
+	cmpq	$0, 24(%r9)
+	jne	3f
+	movl	$1, %eax
+	ret
+3:	xorl	%eax, %eax
+	ret
+/* a new one for the step eax > r9 */
+.Lfo_new:
+	movslq	oFn(%rip), %r9
+	cmpl	$24, %r9d
+	jae	.Lfo_bad
+	incl	oFn(%rip)
+	leaq	(%r9,%r9,8), %r9
+	leaq	oFv(%rip), %rdx
+	leaq	(%rdx,%r9,8), %r9
+	movl	%eax, (%r9)
+	movl	$0, 4(%r9)
+	pxor	%xmm0, %xmm0
+	movups	%xmm0, 8(%r9)
+	movups	%xmm0, 24(%r9)
+	movups	%xmm0, 40(%r9)
+	movups	%xmm0, 56(%r9)
+	ret
+/* what the step eax is > r9. When nobody knows, the loop stays as it is. rcx is kept */
+.Lfo_get:
+	leaq	oFv(%rip), %r9
+	movl	oFn(%rip), %edx
+1:	decl	%edx
+	js	2f
+	cmpl	(%r9), %eax
+	je	3f
+	addq	$72, %r9
+	jmp	1b
+2:	cmpb	$O_CONST, (%r12,%rax)
+	jne	.Lfo_bad
+	movq	IM(%r12,%rax), %rdx
+	shrq	$31, %rdx
+	jne	.Lfo_bad
+	cmpl	$24, oFn(%rip)
+	jae	.Lfo_bad
+	pushq	IM(%r12,%rax)
+	call	.Lfo_new
+	popq	8(%r9)
+3:	ret
+/* the sum r14 has to be what it is by now */
+.Lfo_last:
+	movl	4(%r14), %ecx
+	testl	%ecx, %ecx
+	je	1f
+	movl	(%r14), %eax
+	cmpl	%eax, 8+24(%rsp,%rcx,4)
+	jne	.Lfo_bad
+1:	ret
+/* what r9 is, among the biggest, without signs. ecx is kept */
+.Lfo_big:
+	movl	$8, %esi
+1:	movq	(%r9,%rsi), %rax
+	movq	%rax, %rdx
+	negq	%rdx
+	cmovns	%rdx, %rax
+	movq	%rax, %rdx
+	shrq	$31, %rdx
+	jne	.Lfo_bad
+	leaq	oFm-8(%rip), %rdx
+	cmpq	%rax, (%rdx,%rsi)
+	jae	2f
+	movq	%rax, (%rdx,%rsi)
+2:	addl	$8, %esi
+	cmpl	$64, %esi
+	jb	1b
+	ret
+.Lfo_bad:					/* called from the function itself */
+	addq	$8, %rsp
+	jmp	.Lfo_no
+
+/* Does the loop of the label rbx only give to a list what another one has, or those of its numbers that are so? Then four at a time, before it (nat_filt,
+ * fsum.S) */
+ofilt:
+	IN	72				/* 0 the index  4 the number  8 its question: a step  12 what is asked: 0 1 2  16 the push  20 the end  24 the new index
+						   28 where it goes on  32 a label  36 against  40 x&this, or times  48 and more */
+	xorl	%eax, %eax
+	movq	%rsp, %rdi
+	movl	$9, %ecx
+	rep stosq
+	movq	$0, oFn(%rip)
+	leaq	oV(%rip), %r12
+	movq	%rbx, %r13
+	subq	%r12, %r13			/* the label */
+	movl	$64, %eax			/* one comes to it from above */
+1:	movl	%eax, %ecx
+	movl	NX(%r12,%rcx), %eax
+	testl	%eax, %eax
+	je	.Lfi_no
+	cmpl	%r13d, %eax
+	jne	1b
+	cmpb	$O_JMP, (%r12,%rcx)
+	jne	.Lfi_no
+	cmpl	%r13d, IM(%r12,%rcx)
+	jne	.Lfi_no
+	movl	NX(%r12,%r13), %ebx		/* one phi, and what a list has there */
+	cmpb	$O_PHI, (%r12,%rbx)
+	jne	.Lfi_no
+	cmpb	$0, TY(%r12,%rbx)
+	jne	.Lfi_no
+	movl	%ebx, (%rsp)
+	call	.Lfi_next
+	cmpl	$O_ELEM, %ecx
+	je	11f
+	movl	(%rsp), %eax			/* no list: the index itself */
+	movl	%eax, 4(%rsp)
+	call	.Lfo_new
+	movq	$1, 16(%r9)
+	jmp	.Lfi_this
+11:
+	cmpb	$0, TY(%r12,%rbx)
+	jne	.Lfi_no
+	movl	(%rsp), %eax
+	cmpl	%eax, B(%r12,%rbx)
+	jne	.Lfi_no
+	movl	A(%r12,%rbx), %eax
+	call	.Lfo_before
+	jne	.Lfi_no
+	movl	%ebx, 4(%rsp)
+	movl	%ebx, %eax
+	call	.Lfo_new			/* as in ofold, and j is x here */
+	movq	$1, 16(%r9)
+.Lfi_step:
+	call	.Lfi_next
+.Lfi_this:
+	cmpl	$O_BR, %ecx
+	je	.Lfi_br
+	cmpl	$O_PUSH, %ecx
+	je	.Lfi_push
+	cmpb	$0, TY(%r12,%rbx)
+	jne	.Lfi_no
+	cmpl	$O_AND, %ecx
+	jne	2f
+	movl	4(%rsp), %eax			/* only for the question */
+	cmpl	%eax, A(%r12,%rbx)
+	jne	.Lfi_no
+	cmpl	$0, 12(%rsp)
+	jne	.Lfi_no
+	movl	B(%r12,%rbx), %eax
+	cmpb	$O_CONST, (%r12,%rax)
+	jne	.Lfi_no
+	movq	IM(%r12,%rax), %rax
+	movslq	%eax, %rcx
+	cmpq	%rcx, %rax
+	jne	.Lfi_no
+	movq	%rax, 40(%rsp)
+	movl	%ebx, 8(%rsp)
+	movl	$2, 12(%rsp)
+	jmp	.Lfi_step
+2:	movl	A(%r12,%rbx), %eax
+	call	.Lfi_get
+	movq	%r9, %r14
+	cmpl	$O_LEA, %ecx
+	je	3f
+	movl	B(%r12,%rbx), %eax
+	cmpb	$O_CONST, (%r12,%rax)
+	jne	.Lfi_no
+	movq	IM(%r12,%rax), %rbp
+	cmpl	$O_ADD, %ecx
+	je	21f
+	cmpl	$O_SUB, %ecx
+	jne	22f
+	negq	%rbp
+21:	movl	%ebx, %eax
+	call	.Lfo_new
+	movq	8(%r14), %rax
+	addq	%rbp, %rax
+	jo	.Lfi_no
+	movq	%rax, 8(%r9)
+	movq	16(%r14), %rax
+	movq	%rax, 16(%r9)
+	jmp	4f
+22:	cmpl	$O_MUL, %ecx
+	jne	.Lfi_no
+	movl	%ebx, %eax
+	call	.Lfo_new
+	movq	8(%r14), %rax
+	imulq	%rbp, %rax
+	jo	.Lfi_no
+	movq	%rax, 8(%r9)
+	movq	16(%r14), %rax
+	imulq	%rbp, %rax
+	jo	.Lfi_no
+	movq	%rax, 16(%r9)
+	jmp	4f
+3:	movl	%ebx, %eax
+	call	.Lfo_new
+	movzbl	CC(%r12,%rbx), %ecx
+	movq	8(%r14), %rax
+	imulq	%rcx, %rax
+	addq	IM(%r12,%rbx), %rax
+	movq	%rax, 8(%r9)
+	movq	16(%r14), %rax
+	imulq	%rcx, %rax
+	movq	%rax, 16(%r9)
+4:	movslq	8(%r9), %rax			/* of 32 bits, on the way too */
+	cmpq	%rax, 8(%r9)
+	jne	.Lfi_no
+	movslq	16(%r9), %rax
+	cmpq	%rax, 16(%r9)
+	jne	.Lfi_no
+	cmpl	$6, oFn(%rip)
+	jae	.Lfi_no
+	jmp	.Lfi_step
+.Lfi_push:
+	cmpl	$0, 16(%rsp)
+	jne	.Lfi_no
+	movl	%ebx, 16(%rsp)
+	movl	B(%r12,%rbx), %eax
+	call	.Lfi_get
+	call	.Lfi_next
+	movl	28(%rsp), %eax
+	testl	%eax, %eax
+	je	6f
+	cmpl	$O_JMP, %ecx			/* where those that are not so go on */
+	jne	5f
+	cmpl	%eax, IM(%r12,%rbx)
+	jne	.Lfi_no
+	cmpl	$0, MV(%r12,%rbx)
+	jne	.Lfi_no
+	movl	NX(%r12,%rbx), %ebx
+5:	cmpl	28(%rsp), %ebx
+	jne	.Lfi_no
+	cmpb	$0, CC(%r12,%rbx)
+	jne	.Lfi_no
+	call	.Lfi_next
+6:	cmpl	$O_ADD, %ecx
+	jne	.Lfi_no
+	movl	(%rsp), %eax
+	cmpl	%eax, A(%r12,%rbx)
+	jne	.Lfi_no
+	movl	B(%r12,%rbx), %eax
+	cmpb	$O_CONST, (%r12,%rax)
+	jne	.Lfi_no
+	cmpq	$1, IM(%r12,%rax)
+	jne	.Lfi_no
+	movl	%ebx, 24(%rsp)
+	call	.Lfi_next
+	cmpl	$O_BR, %ecx
+	jne	.Lfi_no
+	cmpl	%r13d, IM(%r12,%rbx)
+	jne	.Lfi_no
+	cmpb	$12, CC(%r12,%rbx)
+	jne	.Lfi_no
+	movl	24(%rsp), %eax
+	cmpl	%eax, A(%r12,%rbx)
+	jne	.Lfi_no
+	movl	B(%r12,%rbx), %eax
+	movl	%eax, 20(%rsp)
+	call	.Lfo_before
+	jne	.Lfi_no
+	movl	MV(%r12,%rbx), %ecx
+	testl	%ecx, %ecx
+	je	.Lfi_no
+	leaq	oM(%rip), %rdx
+	cmpl	$0, 8(%rdx,%rcx)
+	jne	.Lfi_no
+	movl	24(%rsp), %eax
+	cmpl	%eax, 4(%rdx,%rcx)
+	jne	.Lfi_no
+	jmp	.Lfi_is
+.Lfi_br:					/* is it so? To what gives it, or to where it goes on */
+	cmpl	$0, 28(%rsp)
+	jne	.Lfi_no
+	cmpl	$0, 16(%rsp)
+	jne	.Lfi_no
+	testb	$F_FLO, FL(%r12,%rbx)
+	jne	.Lfi_no
+	cmpl	$0, MV(%r12,%rbx)
+	jne	.Lfi_no
+	movl	NX(%r12,%rbx), %r14d
+	cmpb	$O_JMP, (%r12,%r14)
+	jne	.Lfi_no
+	cmpl	$0, MV(%r12,%r14)
+	jne	.Lfi_no
+	movl	NX(%r12,%r14), %r15d
+	cmpb	$O_LABEL, (%r12,%r15)
+	jne	.Lfi_no
+	cmpb	$0, CC(%r12,%r15)
+	jne	.Lfi_no
+	movzbl	CC(%r12,%rbx), %ebp
+	movl	IM(%r12,%r14), %eax
+	cmpl	%r15d, IM(%r12,%rbx)
+	je	7f
+	movl	IM(%r12,%rbx), %eax		/* the other way round */
+	xorl	$1, %ebp
+	cmpl	%r15d, IM(%r12,%r14)
+	jne	.Lfi_no
+7:	movl	%eax, 28(%rsp)
+	movl	%ebp, %ecx
+	shrl	$1, %ecx
+	cmpl	$2, %ecx
+	je	71f
+	cmpl	$6, %ecx
+	jb	.Lfi_no
+	cmpl	$7, %ecx
+	ja	.Lfi_no
+71:	movl	%ebp, 56(%rsp)
+	movl	B(%r12,%rbx), %eax
+	movl	%eax, 36(%rsp)
+	call	.Lfo_before
+	jne	.Lfi_no
+	movl	A(%r12,%rbx), %eax
+	cmpl	$2, 12(%rsp)
+	jne	72f
+	cmpl	8(%rsp), %eax
+	je	73f
+	jmp	.Lfi_no
+72:	call	.Lfi_get
+	movl	$1, 12(%rsp)
+	movq	16(%r9), %rax
+	movq	%rax, 40(%rsp)
+	movq	8(%r9), %rax
+	movq	%rax, 48(%rsp)
+73:	movl	%r15d, %ebx
+	jmp	.Lfi_step
+.Lfi_is:					/* it is so. More than 16 to go? */
+	movl	64(%rsp), %eax
+	testl	%eax, %eax
+	je	85f
+	cmpl	%eax, 20(%rsp)
+	jne	.Lfi_no
+85:
+	xorl	%edi, %edi
+	movl	20(%rsp), %eax
+	call	oload
+	movl	(%rsp), %eax
+	call	owhere
+	ENC	0x2b|W, $0, %eax
+	movl	$7, %edi
+	xorl	%edx, %edx
+	movl	$16, %ecx
+	call	oimmop
+	call	jnewl
+	movl	%eax, 32(%rsp)
+	movl	%eax, %esi
+	movl	$12, %eax
+	call	jjump
+	movl	(%rsp), %eax
+	xorl	%edi, %edi
+	call	.Lfo_put
+	movl	20(%rsp), %eax
+	movl	$8, %edi
+	call	.Lfo_put
+	movl	4(%rsp), %eax
+	cmpl	(%rsp), %eax
+	jne	83f
+	xorl	%ecx, %ecx
+	movl	$16, %edi
+	call	.Lfo_imm
+	jmp	84f
+83:	movl	A(%r12,%rax), %eax
+	movl	$16, %edi
+	call	.Lfo_put
+84:
+	movslq	12(%rsp), %rcx
+	movl	$32, %edi
+	call	.Lfo_imm
+	movslq	56(%rsp), %rcx
+	movl	$40, %edi
+	call	.Lfo_imm
+	movq	40(%rsp), %rcx
+	movl	$48, %edi
+	call	.Lfo_imm
+	movq	48(%rsp), %rcx
+	movl	$56, %edi
+	call	.Lfo_imm
+	cmpl	$0, 12(%rsp)
+	je	8f
+	movl	36(%rsp), %eax
+	movl	$72, %edi
+	call	.Lfo_put
+8:	movl	16(%rsp), %eax
+	movl	B(%r12,%rax), %eax
+	call	.Lfi_get
+	movq	%r9, %r14
+	movq	16(%r14), %rcx
+	movl	$80, %edi
+	call	.Lfo_imm
+	movq	8(%r14), %rcx
+	movl	$88, %edi
+	call	.Lfo_imm
+	/* the variable, and how many it has, that may be in a register: at 32 of it */
+	movl	16(%rsp), %ebx
+	movl	A(%r12,%rbx), %eax
+	movl	$24, %edi
+	call	.Lfo_put
+	movl	IM(%r12,%rbx), %eax
+	call	owhere
+	movl	%eax, %ebp
+	cmpl	$16, %eax
+	jae	81f
+	call	.Lfi_len
+	movl	$0x89, %edi			/* mov [rax+32], how many */
+	call	omem
+81:	EM	0x48,0x81,0xec,0xb0,0,0,0
+	movl	$0x89, %edi
+	call	okeeps
+	leaq	nat_filt(%rip), %rdi
+	leaq	nat_filtj(%rip), %rax
+	movl	4(%rsp), %ecx
+	cmpl	(%rsp), %ecx
+	cmoveq	%rax, %rdi
+	call	jcallq
+	movl	$0x8b, %edi
+	call	okeeps
+	EM	0x48,0x81,0xc4,0xb0,0,0,0
+	cmpl	$16, %ebp
+	jae	82f
+	EM	0x48,0x8b,0x04,0x25		/* mov rax, [the variable] */
+	movl	$nat_fa+24, %eax
+	call	je4
+	call	.Lfi_len
+	movl	$0x63|W, %edi
+	call	omem
+82:	movl	(%rsp), %eax
+	xorl	%edi, %edi
+	call	.Lfo_take
+	movl	32(%rsp), %edi
+	call	jhere
+.Lfi_no:
+	OUT	72
+.Lfi_len:					/* the register ebp and [rax+32], for omem */
+	movl	%ebp, %esi
+	xorl	%ecx, %ecx
+	movl	$-1, %edx
+	movl	$32, %r8d
+	ret
+.Lfi_next:					/* the next one that somebody needs > ebx, ecx its kind */
+	movl	NX(%r12,%rbx), %ebx
+	movzbl	(%r12,%rbx), %ecx
+	testl	%ebx, %ebx
+	je	1f
+	cmpl	$O_JMP, %ecx
+	jae	2f
+	cmpl	$O_BR, %ecx
+	je	2f
+	testb	$F_LIVE, FL(%r12,%rbx)
+	je	.Lfi_next
+2:	cmpl	$O_BOUND, %ecx			/* the index is below what it is always below of */
+	jne	3f
+	movl	8(%rsp), %eax
+	cmpl	%eax, A(%r12,%rbx)
+	jne	3f
+	movl	B(%r12,%rbx), %eax
+	cmpl	$0, 8+64(%rsp)
+	je	21f
+	cmpl	%eax, 8+64(%rsp)
+	jne	3f
+21:	movl	%eax, 8+64(%rsp)
+	jmp	.Lfi_next
+3:	ret
+1:	movl	$O_END, %ecx
+	ret
+.Lfi_get:					/* what the step eax is, times x and more > r9. ecx is kept */
+	leaq	oFv(%rip), %r9
+	movl	oFn(%rip), %edx
+1:	decl	%edx
+	js	2f
+	cmpl	(%r9), %eax
+	je	3f
+	addq	$72, %r9
+	jmp	1b
+2:	addq	$8, %rsp
+	jmp	.Lfi_no
+3:	ret
+
+/* Does the loop of the label rbx look for a number that divides another one, d, d+s, d+2s..., while d is below something, or its square is? Then most of
+ * those that do not are looked at before it, eight at a time (nat_divs, fsum.S) */
+odivs:
+	IN	56				/* 0 d  4 what is left  8 the number  12 the next one  16 the end  20 how: 0 1 its square is <= <, 2 3 it is  24 how
+						   much more  32 a label */
+	leaq	oV(%rip), %r12
+	movq	%rbx, %r13
+	subq	%r12, %r13			/* the label */
+	movl	$64, %eax			/* one comes to it from above */
+1:	movl	%eax, %ecx
+	movl	NX(%r12,%rcx), %eax
+	testl	%eax, %eax
+	je	9f
+	cmpl	%r13d, %eax
+	jne	1b
+	cmpb	$O_JMP, (%r12,%rcx)
+	jne	9f
+	cmpl	%r13d, IM(%r12,%rcx)
+	jne	9f
+	movl	NX(%r12,%r13), %ebx
+	cmpb	$O_PHI, (%r12,%rbx)
+	jne	9f
+	cmpb	$0, TY(%r12,%rbx)
+	jne	9f
+	movl	%ebx, (%rsp)
+	call	.Lfi_step1
+	cmpl	$O_REM, %ecx
+	jne	9f
+	movl	(%rsp), %eax
+	cmpl	%eax, B(%r12,%rbx)
+	jne	9f
+	movl	A(%r12,%rbx), %eax
+	movl	%eax, 8(%rsp)
+	call	.Lfo_before
+	jne	9f
+	movl	%ebx, 4(%rsp)
+	call	.Lfi_step1
+	cmpl	$O_SAME, %ecx
+	jne	2f
+	movl	4(%rsp), %eax
+	cmpl	%eax, A(%r12,%rbx)
+	jne	9f
+	movl	%ebx, 4(%rsp)
+	call	.Lfi_step1
+2:	cmpl	$O_BR, %ecx			/* nothing is left? */
+	jne	9f
+	testb	$F_FLO, FL(%r12,%rbx)
+	jne	9f
+	movl	4(%rsp), %eax
+	cmpl	%eax, A(%r12,%rbx)
+	jne	9f
+	movl	B(%r12,%rbx), %eax
+	cmpb	$O_CONST, (%r12,%rax)
+	jne	9f
+	cmpq	$0, IM(%r12,%rax)
+	jne	9f
+	movl	NX(%r12,%rbx), %edx
+	cmpb	$O_JMP, (%r12,%rdx)
+	jne	9f
+	movzbl	CC(%r12,%rbx), %ecx
+	cmpl	$5, %ecx
+	je	21f
+	cmpl	$4, %ecx
+	jne	9f
+	movl	%edx, %ebx			/* the way of those that do not */
+21:	cmpl	$0, MV(%r12,%rbx)
+	jne	9f
+	movl	IM(%r12,%rbx), %ebx
+	cmpb	$O_LABEL, (%r12,%rbx)
+	jne	9f
+	cmpb	$0, CC(%r12,%rbx)
+	jne	9f
+	call	.Lfi_step1
+	cmpl	$O_ADD, %ecx
+	jne	9f
+	movl	(%rsp), %eax
+	cmpl	%eax, A(%r12,%rbx)
+	jne	9f
+	movl	B(%r12,%rbx), %eax
+	cmpb	$O_CONST, (%r12,%rax)
+	jne	9f
+	movq	IM(%r12,%rax), %rax
+	leaq	-1(%rax), %rdx
+	cmpq	$1<<20, %rdx
+	jae	9f
+	movq	%rax, 24(%rsp)
+	movl	%ebx, 12(%rsp)
+	movl	%ebx, %r14d			/* what is asked about */
+	movl	$2, 20(%rsp)
+	call	.Lfi_step1
+	cmpl	$O_MUL, %ecx
+	jne	3f
+	cmpl	%r14d, A(%r12,%rbx)
+	jne	9f
+	cmpl	%r14d, B(%r12,%rbx)
+	jne	9f
+	movl	%ebx, %r14d
+	movl	$0, 20(%rsp)
+	call	.Lfi_step1
+3:	cmpl	$O_BR, %ecx
+	jne	9f
+	cmpl	%r13d, IM(%r12,%rbx)
+	jne	9f
+	testb	$F_FLO, FL(%r12,%rbx)
+	jne	9f
+	cmpl	%r14d, A(%r12,%rbx)
+	jne	9f
+	movzbl	CC(%r12,%rbx), %ecx
+	cmpl	$14, %ecx
+	je	31f
+	incl	20(%rsp)
+	cmpl	$12, %ecx
+	jne	9f
+31:	movl	B(%r12,%rbx), %eax
+	movl	%eax, 16(%rsp)
+	call	.Lfo_before
+	jne	9f
+	movl	MV(%r12,%rbx), %ecx
+	testl	%ecx, %ecx
+	je	9f
+	leaq	oM(%rip), %rdx
+	cmpl	$0, 8(%rdx,%rcx)
+	jne	9f
+	movl	12(%rsp), %eax
+	cmpl	%eax, 4(%rdx,%rcx)
+	jne	9f
+	xorl	%edi, %edi			/* it is so. Is the end far? */
+	movl	16(%rsp), %eax
+	call	oload
+	movl	$7, %edi
+	xorl	%edx, %edx
+	movl	$1024, %ecx
+	call	oimmop
+	call	jnewl
+	movl	%eax, 32(%rsp)
+	movl	%eax, %esi
+	movl	$12, %eax
+	call	jjump
+	EM	0x48,0x89,0x04,0x25
+	movl	$nat_fa+24, %eax
+	call	je4
+	movl	(%rsp), %eax
+	xorl	%edi, %edi
+	call	.Lfo_put
+	movl	8(%rsp), %eax
+	movl	$8, %edi
+	call	.Lfo_put
+	movq	24(%rsp), %rcx
+	movl	$16, %edi
+	call	.Lfo_imm
+	movslq	20(%rsp), %rcx
+	movl	$32, %edi
+	call	.Lfo_imm
+	EM	0x48,0x81,0xec,0xb0,0,0,0
+	movl	$0x89, %edi
+	call	okeeps
+	leaq	nat_divs(%rip), %rdi
+	call	jcallq
+	movl	$0x8b, %edi
+	call	okeeps
+	EM	0x48,0x81,0xc4,0xb0,0,0,0
+	movl	(%rsp), %eax
+	xorl	%edi, %edi
+	call	.Lfo_take
+	movl	32(%rsp), %edi
+	call	jhere
+9:	OUT	56
+.Lfi_step1:					/* the next one that somebody needs > ebx, ecx its kind */
+	movl	NX(%r12,%rbx), %ebx
+	movzbl	(%r12,%rbx), %ecx
+	testl	%ebx, %ebx
+	je	1f
+	cmpl	$O_BR, %ecx
+	je	2f
+	testb	$F_LIVE, FL(%r12,%rbx)
+	je	.Lfi_step1
+2:	ret
+1:	movl	$O_END, %ecx
+	ret
+
 /* Does the loop of the label rbx only add numbers of a list, or products of two, or look for the biggest? Then most of it is done before it */
 odots:
 	IN	56				/* 0 the index  4 the sum  8 12 the numbers  16 what is added  20 the new sum  24 the end  28 the new index  32 who is asked to be below  40 it looks for: 1 the biggest 2 the smallest */
@@ -8806,6 +10257,305 @@ odots:
 81:	ret
 	.set	Q8, 8
 
+/* Does the loop of the label rbx only add Floats of a list to one, or those by a number, or by those of another list? Then most of it is done before it,
+ * with the same answer (fsum.S) */
+ofdots:
+	IN	56				/* 0 the index  4 the sum  8 the first Float  12 the second one, or the number  16 what is added  20 the new sum  24 the end
+						   28 the new index  32 who is asked to be below  36 a label  40 it is taken away */
+	xorl	%eax, %eax
+	movq	%rax, (%rsp)
+	movq	%rax, 8(%rsp)
+	movq	%rax, 16(%rsp)
+	movq	%rax, 24(%rsp)
+	movq	%rax, 32(%rsp)
+	movq	%rax, 40(%rsp)
+	leaq	oV(%rip), %r12
+	movq	%rbx, %r13
+	subq	%r12, %r13			/* the label */
+	movl	%r13d, %ebx
+	movl	$64, %eax			/* one comes to it from above */
+1:	movl	%eax, %ecx
+	movl	NX(%r12,%rcx), %eax
+	testl	%eax, %eax
+	je	9f
+	cmpl	%r13d, %eax
+	jne	1b
+	cmpb	$O_JMP, (%r12,%rcx)
+	jne	9f
+	cmpl	%r13d, IM(%r12,%rcx)
+	jne	9f
+2:	movl	NX(%r12,%rbx), %ebx
+	testl	%ebx, %ebx
+	je	9f
+	movzbl	(%r12,%rbx), %ecx
+	cmpl	$O_JMP, %ecx			/* to the next one, that is a label */
+	jne	21f
+	movl	NX(%r12,%rbx), %eax
+	cmpl	%eax, IM(%r12,%rbx)
+	jne	9f
+	cmpl	$0, MV(%r12,%rbx)
+	jne	9f
+	cmpb	$O_LABEL, (%r12,%rax)
+	jne	9f
+	cmpb	$0, CC(%r12,%rax)
+	jne	9f
+	movl	%eax, %ebx
+	jmp	2b
+21:	cmpl	$O_BR, %ecx
+	je	5f
+	testb	$F_LIVE, FL(%r12,%rbx)
+	je	2b
+	movl	A(%r12,%rbx), %r14d
+	movl	B(%r12,%rbx), %r15d
+	cmpl	$O_PHI, %ecx
+	jne	22f
+	cmpb	$0, TY(%r12,%rbx)
+	jne	211f
+	cmpl	$0, (%rsp)
+	jne	9f
+	movl	%ebx, (%rsp)
+	jmp	2b
+211:	cmpl	$0, 4(%rsp)
+	jne	9f
+	movl	%ebx, 4(%rsp)
+	jmp	2b
+22:	cmpl	$O_BOUND, %ecx
+	jne	23f
+	cmpl	%r14d, (%rsp)
+	jne	9f
+	movl	PS(%r12,%r15), %eax
+	cmpl	PS(%r12,%r13), %eax
+	jae	9f
+	movl	32(%rsp), %eax
+	testl	%eax, %eax
+	je	221f
+	cmpl	%eax, %r15d
+	jne	9f
+221:	movl	%r15d, 32(%rsp)
+	jmp	2b
+23:	cmpl	$O_ELEM, %ecx
+	jne	3f
+	cmpb	$0, TY(%r12,%rbx)
+	je	9f
+	cmpl	%r15d, (%rsp)
+	jne	9f
+	movl	PS(%r12,%r14), %eax		/* the list is from before */
+	cmpl	PS(%r12,%r13), %eax
+	jae	9f
+	cmpl	$0, 12(%rsp)
+	jne	9f
+	movl	8(%rsp), %eax
+	movl	%eax, 12(%rsp)
+	movl	%ebx, 8(%rsp)
+	movl	%ebx, 16(%rsp)
+	jmp	2b
+3:	cmpl	$O_FMUL, %ecx
+	jne	4f
+	movl	8(%rsp), %eax
+	testl	%eax, %eax
+	je	9f
+	cmpl	%eax, 16(%rsp)			/* only one product */
+	jne	9f
+	movl	12(%rsp), %edx
+	testl	%edx, %edx
+	jne	31f
+	cmpl	%eax, %r14d
+	je	32f
+	xchgl	%r14d, %r15d
+	cmpl	%eax, %r14d
+	jne	9f
+32:	cmpl	%eax, %r15d			/* by itself */
+	je	33f
+	cmpb	$O_FCONST, (%r12,%r15)		/* by a number that is from before */
+	je	33f
+	movl	PS(%r12,%r15), %ecx
+	cmpl	PS(%r12,%r13), %ecx
+	jae	9f
+33:	movl	%r15d, 12(%rsp)
+	jmp	35f
+31:	cmpl	%eax, %r14d
+	jne	34f
+	cmpl	%edx, %r15d
+	jne	9f
+	jmp	35f
+34:	cmpl	%edx, %r14d
+	jne	9f
+	cmpl	%eax, %r15d
+	jne	9f
+35:	movl	%ebx, 16(%rsp)
+	jmp	2b
+4:	cmpl	$O_ADD, %ecx
+	jne	43f
+	cmpl	(%rsp), %r14d			/* the index and 1 */
+	jne	9f
+	cmpb	$O_CONST, (%r12,%r15)
+	jne	9f
+	cmpq	$1, IM(%r12,%r15)
+	jne	9f
+	cmpl	$0, 28(%rsp)
+	jne	9f
+	movl	%ebx, 28(%rsp)
+	jmp	2b
+43:	movl	4(%rsp), %eax			/* the sum and what is added */
+	movl	16(%rsp), %edx
+	testl	%edx, %edx
+	je	9f
+	cmpl	$0, 20(%rsp)
+	jne	9f
+	cmpl	$O_FSUB, %ecx
+	jne	44f
+	movl	$4, 40(%rsp)
+	jmp	45f
+44:	cmpl	$O_FADD, %ecx
+	jne	9f
+	cmpl	%eax, %r14d
+	je	45f
+	xchgl	%r14d, %r15d
+45:	cmpl	%eax, %r14d
+	jne	9f
+	cmpl	%edx, %r15d
+	jne	9f
+	movl	%ebx, 20(%rsp)
+	jmp	2b
+5:	cmpl	%r13d, IM(%r12,%rbx)		/* back while it is below the end */
+	jne	9f
+	cmpb	$12, CC(%r12,%rbx)
+	jne	9f
+	testb	$F_FLO, FL(%r12,%rbx)
+	jne	9f
+	cmpl	$0, 20(%rsp)
+	je	9f
+	movl	16(%rsp), %eax			/* two lists are only multiplied */
+	cmpb	$O_FMUL, (%r12,%rax)
+	je	51f
+	cmpl	$0, 12(%rsp)
+	jne	9f
+51:	movl	28(%rsp), %eax
+	testl	%eax, %eax
+	je	9f
+	cmpl	%eax, A(%r12,%rbx)
+	jne	9f
+	movl	B(%r12,%rbx), %eax
+	movl	%eax, 24(%rsp)
+	cmpl	$0, 32(%rsp)
+	je	52f
+	cmpl	%eax, 32(%rsp)
+	jne	9f
+52:	cmpb	$O_FCONST, (%r12,%rax)
+	jbe	53f
+	movl	PS(%r12,%rax), %ecx
+	cmpl	PS(%r12,%r13), %ecx
+	jae	9f
+53:	movl	MV(%r12,%rbx), %ecx		/* and each gets its new one */
+	leaq	oM(%rip), %rdx
+	xorl	%esi, %esi
+54:	testl	%ecx, %ecx
+	je	56f
+	movl	(%rdx,%rcx), %eax
+	movl	4(%rdx,%rcx), %edi
+	movl	8(%rdx,%rcx), %ecx
+	incl	%esi
+	cmpl	(%rsp), %eax
+	jne	55f
+	cmpl	28(%rsp), %edi
+	jne	9f
+	jmp	54b
+55:	cmpl	4(%rsp), %eax
+	jne	9f
+	cmpl	20(%rsp), %edi
+	jne	9f
+	jmp	54b
+56:	cmpl	$2, %esi
+	jne	9f
+	xorl	%edi, %edi			/* that it is: more than 160? */
+	movl	24(%rsp), %eax
+	call	oload
+	movl	(%rsp), %eax
+	call	owhere
+	ENC	0x2b|W, $0, %eax
+	movl	$7, %edi
+	xorl	%edx, %edx
+	movl	$160, %ecx
+	call	oimmop
+	call	jnewl
+	movl	%eax, 36(%rsp)
+	movl	%eax, %esi
+	movl	$12, %eax
+	call	jjump
+	EM	0x48,0x81,0xec,0xb0,0,0,0
+	movl	$0x89, %edi
+	call	okeeps
+	addl	$22, obias(%rip)
+	movl	4(%rsp), %eax			/* the sum after those, and then the number */
+	call	owhere
+	movl	%eax, %esi
+	movl	$16, %edi
+	call	omov
+	EM	0xf2,0x0f,0x11,0x84,0x24,0xa0,0,0,0
+	movl	40(%rsp), %r15d
+	movl	12(%rsp), %ebp
+	testl	%ebp, %ebp
+	je	58f
+	cmpb	$O_ELEM, (%r12,%rbp)
+	je	57f
+	incl	%r15d
+	cmpb	$O_FCONST, (%r12,%rbp)
+	jne	59f
+	EM	0x48,0xb8			/* movabs rax, it */
+	movq	IM(%r12,%rbp), %rax
+	call	je8
+	EM	0x48,0x89,0x84,0x24,0xa8,0,0,0
+	xorl	%ebp, %ebp
+	jmp	58f
+59:	movl	%ebp, %eax
+	call	owhere
+	movl	%eax, %esi
+	movl	$16, %edi
+	call	omov
+	EM	0xf2,0x0f,0x11,0x84,0x24,0xa8,0,0,0
+	xorl	%ebp, %ebp
+	jmp	58f
+57:	addl	$2, %r15d
+58:	movl	$RAX, otemp(%rip)
+	movl	$0, opn(%rip)
+	movl	8(%rsp), %eax
+	movl	A(%r12,%rax), %eax
+	movl	$7, %edi
+	call	opair
+	testl	%ebp, %ebp
+	je	6f
+	movl	A(%r12,%rbp), %eax
+	movl	$6, %edi
+	call	opair
+6:	movl	(%rsp), %eax
+	movl	$RDX, %edi
+	call	opair
+	movl	24(%rsp), %eax
+	movl	$RCX, %edi
+	call	opair
+	call	omoves
+	movl	$8, %edi
+	movslq	%r15d, %rcx
+	call	onum
+	leaq	nat_fsum(%rip), %rdi
+	call	jcallq
+	EM	0xf2,0x0f,0x10,0x84,0x24,0xa0,0,0,0
+	subl	$22, obias(%rip)
+	movl	$0x8b, %edi
+	call	okeeps
+	EM	0x48,0x81,0xc4,0xb0,0,0,0
+	movl	4(%rsp), %eax
+	movl	RG(%r12,%rax), %edi
+	movl	$16, %esi
+	call	omov
+	movl	(%rsp), %eax
+	movl	RG(%r12,%rax), %edi
+	movl	$RDX, %esi
+	call	omov
+	movl	36(%rsp), %edi
+	call	jhere
+9:	OUT	56
+
 /* the registers that a call does not keep, to the 160 bytes at rsp (edi 0x89) or back (0x8b) */
 okeeps:
 	pushq	%r12
@@ -8997,7 +10747,10 @@ okeep1:	.byte	6,7,8,9,10,11,18,19,20,21,22,23,24,25,26,27,28,29,30,31
 	incl	%r14d
 	jmp	31b
 32:	call	omoves
-	movq	obase0(%rip), %rdi
+	cmpl	$0, other(%rip)			/* r13 had a number: the line of who is called again */
+	je	33f
+	ENC	0x8b|W, $13, o13(%rip)
+33:	movq	obase0(%rip), %rdi
 	call	jcallq
 	call	oout
 	jmp	21b
@@ -9293,6 +11046,13 @@ oparam:	pushq	%rbx
 	movzbl	obits(%rip), %ecx
 	movl	$1, %edx
 	shlq	%cl, %rdx
+	decq	%rdx
+	movq	%rdx, HI(%r9,%r12)
+	movslq	osmk(%rip), %rdx
+	testl	%edx, %edx
+	je	2f
+	cmpl	osmj(%rip), %ebx
+	jne	2f
 	decq	%rdx
 	movq	%rdx, HI(%r9,%r12)
 2:	leaq	oEn(%rip), %r8
@@ -9929,6 +11689,8 @@ ofn1:
 	movq	%rsi, obase0(%rip)
 	movl	$0, oreg(%rip)
 	movl	$0, onn(%rip)
+	movl	$0, osmk(%rip)
+	movq	$0, osmat(%rip)
 	movl	$0, ohard(%rip)
 	movl	$0, oself3(%rip)
 	movl	$4, odeep(%rip)
@@ -9947,32 +11709,184 @@ ofn1:
 	cmpl	$0, ohard(%rip)
 	jne	11f
 	movl	$47, obits(%rip)
-11:	movl	$7, onn(%rip)
-cmpl	$1, osites0(%rip)		/* from one place: it grows by the same each time */
-	jne	2f
+11:	movl	$15, onn(%rip)			/* all of it at once: also that the arguments have up to 31 bits, that with those less can go over */
+	cmpl	$1, osites0(%rip)		/* from one place: it grows by the same each time */
+	jne	21f
 	movl	$19, odeep(%rip)
 	movl	$1, odeep1(%rip)
+	jmp	2f
+21:	call	osmall
 2:	movl	$0, onnbad(%rip)
 	call	ostart
 	testq	%rax, %rax
 	je	4f
 	movl	onnbad(%rip), %ecx		/* what was supposed is not so: again without it */
 	andl	onn(%rip), %ecx
-	je	5f
+	je	3f				/* it is so, each thing while the others are */
 	notl	%ecx
 	andl	%ecx, onn(%rip)
-	jmp	6f
-5:	btsl	$3, onn(%rip)			/* it is so. Once more, for arguments of up to 31 bits: with those less can go over */
-	jc	3f
-6:	movq	oJp(%rip), %rcx
+	movq	oJp(%rip), %rcx
 	movq	%rcx, jp(%rip)
 	movl	oJx(%rip), %ecx
 	movl	%ecx, jfix(%rip)
 	jmp	2b
 4:	movq	(%rsp), %rax
 3:	movl	$0, onn(%rip)
+	movq	osmb(%rip), %rcx
+	testq	%rcx, %rcx
+	je	31f
+	movq	oroot(%rip), %rdx
+	movq	%rcx, 80(%rdx)
+	decl	88(%rdx)
+	movq	$0, osmb(%rip)
+31:
 	addq	$8, %rsp
 1:	ret
+
+/* A tree of calls has as many last calls as all of the others together. When an argument gets smaller each time, `f(n-1)`, those are the ones where it
+ * is small: for them there is another code, with all that is below them written in it, that calls nobody and keeps nothing of who called */
+osmall:
+	IN
+	movq	oroot(%rip), %rbx
+	cmpl	$1, 36(%rbx)
+	jne	9f
+	movl	32(%rbx), %ecx
+	cmpl	$8, %ecx
+	ja	9f
+	movl	$1, %eax
+	shll	%cl, %eax
+	decl	%eax
+	movl	%eax, osmm(%rip)
+	leaq	rnone(%rip), %rax
+	movq	%rax, r_s(%rip)
+	leaq	osm_e(%rip), %rax
+	movq	%rax, r_e(%rip)
+	movq	80(%rbx), %rdi
+	movl	$0, r_stop(%rip)
+	movl	88(%rbx), %esi
+	call	rwalk
+	movl	osmm(%rip), %eax
+	testl	%eax, %eax
+	je	9f
+	bsfl	%eax, %eax
+	movl	%eax, osmj(%rip)
+	movl	onn(%rip), %r12d
+	movl	$9, onn(%rip)
+	movl	odeep(%rip), %eax
+	incl	%eax
+	movl	%eax, osmk(%rip)
+	movl	%eax, osmn(%rip)
+	call	ostart
+	movq	%rax, osmat(%rip)
+	movl	$0, osmk(%rip)
+	movl	%r12d, onn(%rip)
+	testq	%rax, %rax
+	je	9f
+	/* and the function is, until it is done, `?n<K{^that one} ` and what it was */
+	movslq	88(%rbx), %rdi
+	incq	%rdi
+	shlq	$7, %rdi
+	call	jalloc
+	movq	%rax, %r13
+	leaq	128(%rax), %rdi
+	movq	80(%rbx), %rsi
+	movslq	88(%rbx), %rcx
+	shlq	$4, %rcx
+	rep movsq
+	movl	$128+88*3+64, %edi
+	call	jalloc
+	movq	%rax, %r12			/* the statement ^f(n, ..) */
+	leaq	128(%r12), %r14			/* f(n, ..) */
+	movl	$3, (%r12)
+	movq	%r14, 16(%r12)
+	movq	80(%rbx), %rax
+	movl	4(%rax), %eax
+	movl	%eax, 4(%r12)
+	movl	%eax, 4(%r13)
+	movl	$3, (%r14)
+	movq	8(%rbx), %rax
+	movq	%rax, 24(%r14)
+	leaq	88*3(%r14), %r15
+	movq	%r15, 32(%r14)
+	movl	32(%rbx), %eax
+	movl	%eax, 40(%r14)
+	movl	$OLASTS, 84(%r14)
+	xorl	%ebp, %ebp
+1:	cmpl	32(%rbx), %ebp
+	jge	2f
+	movl	$88, %edi
+	call	jalloc
+	movq	%rax, (%r15,%rbp,8)
+	movl	$2, (%rax)
+	movq	%rbp, %rcx
+	shlq	$4, %rcx
+	addq	24(%rbx), %rcx
+	movq	(%rcx), %rcx
+	movq	%rcx, 16(%rax)
+	incl	%ebp
+	jmp	1b
+2:	leaq	88(%r14), %rcx			/* n < K */
+	movl	$5, (%rcx)
+	movb	$'<', 64(%rcx)
+	movslq	osmj(%rip), %rax
+	movq	(%r15,%rax,8), %rax
+	movq	%rax, 48(%rcx)
+	leaq	88(%rcx), %rdx
+	movq	%rdx, 56(%rcx)
+	movslq	osmn(%rip), %rax
+	movq	%rax, 8(%rdx)
+	movl	$4, (%r13)
+	movq	%rcx, 24(%r13)
+	movq	%r12, 32(%r13)
+	movl	$1, 40(%r13)
+	movq	80(%rbx), %rax
+	movq	%rax, osmb(%rip)
+	movq	%r13, 80(%rbx)
+	incl	88(%rbx)
+9:	OUT
+/* rdi the place of an expression: in the calls of itself, which arguments are what they were less a number */
+osm_e:
+	IN
+	movq	(%rdi), %rbx
+	cmpl	$3, (%rbx)
+	jne	9f
+	movq	24(%rbx), %rdi
+	call	jres
+	movq	oroot(%rip), %r12
+	cmpq	%r12, 16(%r11)
+	jne	9f
+	movslq	40(%rbx), %r13
+1:	decq	%r13
+	js	9f
+	movq	32(%rbx), %rax
+	movq	(%rax,%r13,8), %r14
+	cmpl	$4, (%r14)
+	jne	8f
+	cmpb	$'-', 64(%r14)
+	jne	8f
+	movq	56(%r14), %rax
+	cmpl	$0, (%rax)
+	jne	8f
+	cmpq	$0, 8(%rax)
+	jle	8f
+	movq	48(%r14), %rax
+	cmpl	$2, (%rax)
+	jne	8f
+	movq	16(%rax), %rdi
+	movq	%r13, %rcx
+	shlq	$4, %rcx
+	addq	24(%r12), %rcx
+	movq	(%rcx), %rsi
+	call	qcmp
+	testl	%eax, %eax
+	je	1b
+8:	movl	%r13d, %ecx
+	movl	$-2, %eax
+	roll	%cl, %eax
+	andl	%eax, osmm(%rip)
+	jmp	1b
+9:	xorl	%eax, %eax
+	OUT
 
 /* the loop rdi, in the function being made > eax 0 it cannot be  1 done  2 done, and the usual one has to follow, before the label edx */
 	.globl	opt_loop
@@ -10136,7 +12050,18 @@ ogiven:						/* rsp is as it was; eax 1: again */
 	movl	%edx, (%rcx,%rax)
 	movl	%r12d, 4(%rcx,%rax)
 411:	call	opasses
-	movl	onsp(%rip), %eax
+	cmpl	$0, osmk(%rip)			/* the one for the last calls calls nobody, or it is of no use */
+	je	414f
+	leaq	oV(%rip), %r9
+	movl	$64, %ecx
+413:	movl	NX(%r9,%rcx), %ecx
+	testl	%ecx, %ecx
+	je	414f
+	cmpb	$O_CALL, (%r9,%rcx)
+	jne	413b
+	xorl	%eax, %eax
+	jmp	ogiven
+414:	movl	onsp(%rip), %eax
 	leal	64(,%rax,8), %eax
 	movl	%eax, o13(%rip)
 	cmpl	$0, other(%rip)
@@ -10149,7 +12074,13 @@ ogiven:						/* rsp is as it was; eax 1: again */
 	andq	$-16, %rax
 	movq	%rax, jp(%rip)
 	movq	%rax, oself(%rip)
+	cmpl	$0, osmk(%rip)
+	je	416f
 	call	onnask
+	movq	jp(%rip), %rax
+	movq	%rax, osmat2(%rip)
+	jmp	411f
+416:	call	onnask
 	movq	jp(%rip), %rax
 	movq	%rax, oself2(%rip)
 	call	oremember
@@ -12125,22 +14056,25 @@ ouguard:
 	cmpb	$O_CONST, (%rbp,%r12)
 	jne	2f
 	movq	IM(%rbp,%r12), %rdi
-	decq	%rdi
+	movslq	ouTm(%rip), %rax
+	subq	%rax, %rdi
 	call	oconst
 	jmp	3f
-2:	movq	$-1, %rdi
+2:	movslq	ouTm(%rip), %rdi
+	negq	%rdi
 	call	oconst
 	movl	%eax, %edx
 	movl	%r12d, %esi
 	movl	$O_ADD, %edi
 	call	onew
 	movq	LO(%rbp,%r12), %rdx
-	decq	%rdx
+	movslq	ouTm(%rip), %rcx
+	subq	%rcx, %rdx
 	jno	21f
-	incq	%rdx
+	addq	%rcx, %rdx
 21:	movq	%rdx, LO(%rbp,%rax)
 	movq	HI(%rbp,%r12), %rdx
-	decq	%rdx
+	subq	%rcx, %rdx
 	movq	%rdx, HI(%rbp,%rax)
 	call	oins
 3:	movl	%eax, oun1(%rip)
@@ -12491,6 +14425,7 @@ ounroll:
 	movl	ouF(%rip), %ebx			/* what is in it */
 	xorl	%r12d, %r12d
 	xorl	%r13d, %r13d
+	movl	$1, ouTm(%rip)
 1:	cmpl	ouB(%rip), %ebx
 	je	3f
 	incl	%r12d
@@ -12506,9 +14441,33 @@ ounroll:
 	jne	.Lun_next
 	movl	%eax, %ebx
 	jmp	2f
-11:	call	ocan
+11:	cmpl	$O_APP, %ecx			/* a text that gets some letters more: those of some rounds at once (ojoinapp) */
+	jne	110f
+	movzbl	CC(%rbp,%rbx), %ecx
+	cmpl	$3, %ecx
+	ja	.Lun_next
+	cmpl	$1, ouTm(%rip)			/* only one, and nothing else that asks for it */
 	jne	.Lun_next
-	cmpl	$O_FDIV, %ecx
+	testl	%r13d, %r13d
+	jne	.Lun_next
+	movl	$7, %eax
+	xorl	%edx, %edx
+	divl	%ecx
+	decl	%eax
+	movl	%eax, ouTm(%rip)
+	incl	%r13d
+	jmp	2f
+110:	call	ocan
+	jne	.Lun_next
+	cmpl	$O_AND, %ecx
+	jne	12f
+	call	oleapq
+	testl	%eax, %eax
+	je	2f
+	movl	$3, ouTm(%rip)
+	incl	%r13d
+	jmp	2f
+12:	cmpl	$O_FDIV, %ecx
 	jne	2f
 	movl	%ebx, %edi
 	call	ofeeds
@@ -12523,6 +14482,15 @@ ounroll:
 	ja	.Lun_next
 	cmpl	$64*(OMAX-400), on(%rip)
 	jae	.Lun_next
+	cmpl	$1, ouTm(%rip)
+	je	31f
+	movl	ouJ0(%rip), %edi		/* the end less three is a number: the index begins above -2^62 */
+	movl	oui(%rip), %esi
+	call	ogets
+	movabsq	$-1<<62, %rcx
+	cmpq	%rcx, LO(%rbp,%rax)
+	jl	.Lun_next
+31:
 	movl	on(%rip), %eax
 	movl	%eax, on0(%rip)
 	leaq	oMb(%rip), %rax
@@ -12534,24 +14502,37 @@ ounroll:
 	call	ouguard
 	call	ophis
 	call	9f				/* once */
-	movl	ouL(%rip), %ebx			/* the second time each phi is what it got */
+	movl	ouTm(%rip), %r12d		/* and each other time the phis are what they got */
+40:	movq	omap(%rip), %r14
+	leaq	oMa(%rip), %r15
+	leaq	oMb(%rip), %rax
+	cmpq	%rax, %r14
+	cmovneq	%rax, %r15
+	movq	%r15, omap(%rip)
+	call	omap0
+	movl	ouL(%rip), %ebx
 4:	movl	NX(%rbp,%rbx), %ebx
 	cmpb	$O_PHI, (%rbp,%rbx)
 	jne	5f
 	movl	ouB(%rip), %edi
 	movl	%ebx, %esi
 	call	ogets
+	movq	%r14, omap(%rip)
 	call	omapv
 	movl	%ebx, %ecx
 	shrl	$6, %ecx
-	leaq	oMb(%rip), %rdx
-	movl	%eax, (%rdx,%rcx,4)
+	movl	%eax, (%r15,%rcx,4)
 	jmp	4b
-5:	leaq	oMb(%rip), %rax
-	movq	%rax, omap(%rip)
+5:	movq	%r15, omap(%rip)
 	call	9f
+	decl	%r12d
+	jne	40b
 	call	ouend
-	movl	ouF(%rip), %ebx			/* two divisions, one */
+	cmpl	$1, ouTm(%rip)
+	je	56f
+	call	oleap
+	jmp	.Lun_next
+56:	movl	ouF(%rip), %ebx			/* two divisions, one */
 6:	cmpl	ouB(%rip), %ebx
 	je	.Lun_next
 	cmpb	$O_FDIV, (%rbp,%rbx)
@@ -12581,6 +14562,212 @@ ounroll:
 92:	movl	NX(%rbp,%rbx), %ebx
 	jmp	91b
 93:	ret
+/* A text that gets some letters, and then some more: all of them at once, when they are 7 at most and nobody looks in between */
+ojoinapp:
+	IN
+	leaq	oV(%rip), %rbp
+	xorl	%r12d, %r12d			/* the one before, and the step before it */
+	xorl	%r13d, %r13d
+	movl	$64, %ebx
+1:	movl	%ebx, %r14d
+	movl	NX(%rbp,%rbx), %ebx
+	testl	%ebx, %ebx
+	je	9f
+	movzbl	(%rbp,%rbx), %ecx
+	cmpl	$O_APP, %ecx
+	je	3f
+	testl	%r12d, %r12d
+	je	1b
+	cmpl	$O_ADD, %ecx			/* only numbers, that are not how long it is */
+	jb	2f
+	cmpl	$O_MUL, %ecx
+	ja	2f
+	testb	$F_TRAP, FL(%rbp,%rbx)
+	jne	2f
+	movl	IM(%rbp,%r12), %eax
+	cmpl	%eax, A(%rbp,%rbx)
+	je	2f
+	cmpl	%eax, B(%rbp,%rbx)
+	je	2f
+	cmpl	%r12d, A(%rbp,%rbx)
+	je	2f
+	cmpl	%r12d, B(%rbp,%rbx)
+	jne	1b
+2:	xorl	%r12d, %r12d
+	jmp	1b
+3:	movzbl	CC(%rbp,%rbx), %r15d
+	cmpl	$7, %r15d
+	ja	2b
+	testl	%r12d, %r12d
+	je	5f
+	movl	A(%rbp,%rbx), %eax
+	cmpl	%eax, A(%rbp,%r12)
+	jne	5f
+	movl	IM(%rbp,%rbx), %eax
+	cmpl	%eax, IM(%rbp,%r12)
+	jne	5f
+	movzbl	CC(%rbp,%r12), %ecx
+	leal	(%rcx,%r15), %eax
+	cmpl	$7, %eax
+	ja	5f
+	movl	$16, %edi
+	call	jalloc
+	movq	HI(%rbp,%r12), %rsi		/* both, one after the other */
+	movzbl	CC(%rbp,%r12), %ecx
+	xorl	%edx, %edx
+41:	movb	(%rsi,%rdx), %r8b
+	movb	%r8b, (%rax,%rdx)
+	incl	%edx
+	cmpl	%ecx, %edx
+	jb	41b
+	movq	HI(%rbp,%rbx), %rsi
+	addl	%ecx, %r15d
+42:	movb	(%rsi), %r8b
+	incq	%rsi
+	movb	%r8b, (%rax,%rdx)
+	incl	%edx
+	cmpl	%r15d, %edx
+	jb	42b
+	movb	$0, (%rax,%rdx)
+	movq	%rax, HI(%rbp,%rbx)
+	movb	%r15b, CC(%rbp,%rbx)
+	movl	NX(%rbp,%r12), %eax		/* the first one leaves the list */
+	movl	%eax, NX(%rbp,%r13)
+	movb	$0, (%rbp,%r12)
+	cmpl	%r12d, %r14d
+	jne	5f
+	movl	%r13d, %r14d
+5:	movl	%ebx, %r12d
+	movl	%r14d, %r13d
+	jmp	1b
+9:	OUT
+
+/* is the step rbx, an AND of the loop, what x is after x=(x*a+c) of so many bits, 31 at most? > eax 1 */
+oleapq:
+	xorl	%eax, %eax
+	movl	%ebx, %edi
+	call	oleap1
+	jc	9f
+	movl	A(%rbp,%rsi), %esi		/* x */
+	cmpb	$O_PHI, (%rbp,%rsi)
+	jne	8f
+	movl	ouB(%rip), %edi
+	call	ogets
+	cmpl	%ebx, %eax
+	jne	8f
+	movl	$1, %eax
+	ret
+8:	xorl	%eax, %eax
+9:	ret
+/* the step edi: is it (x*a+c) of so many bits? > CF no; rsi the product, r8 a, r9 c, r10 the mask, r11d the sum or 0 */
+oleap1:
+	cmpb	$O_AND, (%rbp,%rdi)
+	jne	8f
+	movl	B(%rbp,%rdi), %eax
+	cmpb	$O_CONST, (%rbp,%rax)
+	jne	8f
+	movq	IM(%rbp,%rax), %r10
+	movq	%r10, %rax
+	shrq	$31, %rax
+	jne	8f
+	leaq	1(%r10), %rax
+	testq	%rax, %r10
+	jne	8f
+	xorl	%r9d, %r9d
+	xorl	%r11d, %r11d
+	movl	A(%rbp,%rdi), %esi
+	cmpb	$O_ADD, (%rbp,%rsi)
+	jne	1f
+	movl	%esi, %r11d
+	movl	B(%rbp,%rsi), %eax
+	cmpb	$O_CONST, (%rbp,%rax)
+	jne	8f
+	movq	IM(%rbp,%rax), %r9
+	movq	%r9, %rax
+	shrq	$31, %rax
+	jne	8f
+	movl	A(%rbp,%rsi), %esi
+1:	cmpb	$O_MUL, (%rbp,%rsi)
+	jne	8f
+	movl	B(%rbp,%rsi), %eax
+	cmpb	$O_CONST, (%rbp,%rax)
+	jne	8f
+	movq	IM(%rbp,%rax), %r8
+	movq	%r8, %rax
+	shrq	$31, %rax
+	jne	8f
+	cmpq	$1, %r8
+	jbe	8f
+	clc
+	ret
+8:	stc
+	ret
+/* x=(x*a+c) of so many bits, time after time: each one from the first x and not from the one before, so that nobody waits. (x*a+c)*b+d is x*(a*b)+(c*b+d),
+ * and of so many bits it does not matter whether they went over */
+oleap:
+	IN	56
+	leaq	oV(%rip), %rbp
+	movl	$64, %ebx
+1:	movl	%ebx, %r12d			/* the step before it */
+	movl	NX(%rbp,%rbx), %ebx
+	testl	%ebx, %ebx
+	je	9f
+	movl	%ebx, %edi
+	call	oleap1
+	jc	1b
+	movl	%esi, (%rsp)
+	movl	%r11d, 4(%rsp)
+	movq	%r8, 8(%rsp)
+	movq	%r9, 16(%rsp)
+	movq	%r10, 24(%rsp)
+	movl	A(%rbp,%rsi), %edi
+	call	oleap1				/* of another one of them? */
+	jc	1b
+	cmpq	24(%rsp), %r10
+	jne	1b
+	movl	A(%rbp,%rsi), %r14d
+	movq	8(%rsp), %rax
+	imulq	%rax, %r9
+	addq	16(%rsp), %r9
+	andq	%r10, %r9
+	movq	%r9, 40(%rsp)
+	imulq	%rax, %r8
+	andq	%r10, %r8
+	cmpq	$1, %r8
+	jbe	1b
+	movq	%r8, 32(%rsp)
+	movl	(%rsp), %eax			/* what it was does not go over: both are below 2^31 */
+	andb	$~F_TRAP, FL(%rbp,%rax)
+	movl	4(%rsp), %eax
+	testl	%eax, %eax
+	je	2f
+	andb	$~F_TRAP, FL(%rbp,%rax)
+2:	movl	%r12d, ocur(%rip)
+	movq	32(%rsp), %rdi
+	call	oconst
+	movl	%eax, %edx
+	movl	%r14d, %esi
+	movl	$O_MUL, %edi
+	call	onew
+	call	oins
+	movl	%eax, %r15d
+	movq	40(%rsp), %rdi
+	testq	%rdi, %rdi
+	je	3f
+	call	oconst
+	movl	%eax, %edx
+	movl	%r15d, %esi
+	movl	$O_ADD, %edi
+	call	onew
+	call	oins
+	movl	%eax, %r15d
+3:	movl	%r15d, A(%rbp,%rbx)
+	jmp	1b
+9:	OUT	56
+	.bss
+	.balign	4
+ouTm:	.skip	4				/* how many times more it is written: 1, or 3 */
+	.text
 /* the phis of the new loop, for ouend */
 ophis:	leaq	oMa(%rip), %rsi
 	leaq	oMp(%rip), %rdi
@@ -13281,6 +15468,7 @@ ojdo:
 	leaq	oMa(%rip), %rax
 	movq	%rax, omap(%rip)
 	call	omap0
+	movl	$1, ouTm(%rip)
 	call	ouguard
 	call	ophis
 	/* the first round begins, and what the second one needs to do so */
@@ -13765,9 +15953,11 @@ oside:
 	movb	$0, (%r15,%r12)
 9:	OUT
 
-/* a place where ways meet only to go on together to another one: each way goes there by itself. rbx the label > eax 1 it was so */
+/* a place where ways meet only to go on together to another one: each way goes there by itself. rbx the label > eax 1 it was so, 2 and what
+   oways says is as it is now */
 ofwd:
 	IN	24
+	movl	%ebx, 16(%rsp)
 	movl	%ebx, %r12d
 	xorl	%r13d, %r13d
 1:	movl	NX(%rbp,%r12), %r12d
@@ -13815,19 +16005,10 @@ ofwd:
 	call	.Lof_only			/* that phi only by what adds */
 	jne	8f
 	jmp	2b
-21:	movl	%r12d, orsid(%rip)
-	movl	$0, orbad(%rip)
-	movl	$64, %r13d
-3:	movl	NX(%rbp,%r13), %r13d
-	testl	%r13d, %r13d
-	je	32f
-	cmpb	$O_PHI, (%rbp,%r13)
-	je	3b
-	movl	%r13d, %edi
-	leaq	7f(%rip), %rsi
-	call	oeach
-	jmp	3b
-32:	cmpl	$0, orbad(%rip)
+21:	movl	%r12d, %eax
+	shrl	$6, %eax
+	leaq	oRd(%rip), %rcx
+	cmpb	$0, (%rcx,%rax)
 	jne	8f
 	leaq	oM(%rip), %r15
 	movl	$20, %r13d
@@ -13929,12 +16110,50 @@ ofwd:
 	cmpl	%r12d, otail(%rip)
 	jne	63f
 	movl	%r13d, otail(%rip)
-63:	movl	$1, %eax
+63:	/* who comes from where, as oways says it */
+	cmpl	$0, 8(%rsp)			/* there are steps that it has not seen */
+	jne	69f
+	testl	%r14d, %r14d
+	je	64f
+	cmpb	$O_LABEL, (%rbp,%r14)
+	jne	69f
+	movl	%r14d, %eax
+	shrl	$6, %eax
+	movl	%r13d, (%rcx,%rax,4)
+64:	leaq	oPh(%rip), %rsi
+	leaq	oPn(%rip), %rdi
+	movl	(%rsp), %r12d			/* the jump: out of the list of where it went */
+	movl	IM(%rbp,%r12), %ebx
+	shrl	$6, %ebx
+	leaq	(%rsi,%rbx,4), %rdx
+65:	movl	(%rdx), %eax
+	testl	%eax, %eax
+	je	69f
+	movl	%eax, %ecx
+	shrl	$6, %ecx
+	leaq	(%rdi,%rcx,4), %rcx
+	cmpl	%r12d, %eax
+	je	66f
+	movq	%rcx, %rdx
+	jmp	65b
+66:	movl	(%rcx), %eax
+	movl	%eax, (%rdx)
+	movl	16(%rsp), %eax			/* and there those that came here */
+	shrl	$6, %eax
+	movl	(%rsi,%rax,4), %ecx
+	movl	$0, (%rsi,%rax,4)
+	movl	(%rsi,%rbx,4), %r8d
+	movl	%ecx, (%rsi,%rbx,4)
+67:	shrl	$6, %ecx
+	leaq	(%rdi,%rcx,4), %rdx
+	movl	(%rdx), %ecx
+	testl	%ecx, %ecx
+	jne	67b
+	movl	%r8d, (%rdx)
+	movl	$2, %eax
 	jmp	9f
-7:	cmpl	%eax, orsid(%rip)
-	jne	71f
-	movl	$1, orbad(%rip)
-71:	ret
+69:	movl	$1, %eax
+	jmp	9f
 8:	xorl	%eax, %eax
 9:	OUT	24
 /* ZF: where somebody would have to add in the middle of a question there is none */
@@ -13959,21 +16178,13 @@ ofwd:
 3:	ret
 /* ZF: the phi r12 is read by the step 8(rsp) of who asks, and by nobody else */
 .Lof_only:
-	movl	%r12d, orsid(%rip)
 	movl	$0, orbad(%rip)
-	movl	$64, %r13d
-1:	movl	NX(%rbp,%r13), %r13d
-	testl	%r13d, %r13d
-	je	2f
-	cmpb	$O_PHI, (%rbp,%r13)
-	je	1b
-	cmpl	8+8(%rsp), %r13d
-	je	1b
-	movl	%r13d, %edi
-	leaq	7b(%rip), %rsi
-	call	oeach
-	jmp	1b
-2:	leaq	oM(%rip), %r15
+	movl	%r12d, %eax
+	shrl	$6, %eax
+	leaq	oRd(%rip), %rcx
+	cmpb	$1, (%rcx,%rax)
+	jne	6f
+	leaq	oM(%rip), %r15
 	movl	$20, %r13d
 3:	cmpl	omn(%rip), %r13d
 	jae	5f
@@ -13988,7 +16199,7 @@ ofwd:
 4:	addl	$20, %r13d
 	jmp	3b
 5:	cmpl	$0, orbad(%rip)
-	ret
+6:	ret
 /* what the way r13 gave to the phi, and the number: in 12(rsp) of who asks */
 .Lof_add:
 	pushq	%r12
@@ -14008,6 +16219,12 @@ ofwd:
 	movl	%r14d, %esi
 	movl	B(%rbp,%r12), %edx
 	call	onew
+	movl	%eax, %ecx
+	movl	A(%rbp,%rax), %eax
+	call	ordone
+	movl	B(%rbp,%rcx), %eax
+	call	ordone
+	movl	%ecx, %eax
 	movl	LN(%rbp,%r12), %ecx
 	movl	%ecx, LN(%rbp,%rax)
 	movl	MV(%rbp,%r12), %ecx
@@ -14028,10 +16245,44 @@ ofwd:
 	popq	%r12
 	ret
 
+ordone:						/* one more reads eax */
+	shrl	$6, %eax
+	leaq	oRd(%rip), %rdx
+	cmpb	$100, (%rdx,%rax)
+	jae	1f
+	incb	(%rdx,%rax)
+1:	ret
+/* how many read each one. Those that are made after this have 2: more than what is looked for */
+ordall:
+	IN
+	leaq	oRd(%rip), %rdi
+	movl	on(%rip), %r12d
+	shrl	$6, %r12d
+	xorl	%eax, %eax
+	movl	%r12d, %ecx
+	rep stosb
+	movl	$OMAX, %ecx
+	subl	%r12d, %ecx
+	movb	$2, %al
+	rep stosb
+	movl	$64, %ebx
+1:	movl	NX(%rbp,%rbx), %ebx
+	testl	%ebx, %ebx
+	je	2f
+	cmpb	$O_PHI, (%rbp,%rbx)
+	je	1b
+	movl	%ebx, %edi
+	leaq	ordone(%rip), %rsi
+	call	oeach
+	jmp	1b
+2:	OUT
+
 othread:
 	IN	24
 	leaq	oV(%rip), %rbp
 	movl	$200, (%rsp)			/* so many at most */
+	movl	$64, 8(%rsp)
+	movl	$0, 4(%rsp)
 	cmpl	$64*2000, on(%rip)
 	ja	.Lth_out
 	call	oways				/* a jump to what comes next, where nobody else goes, is nothing */
@@ -14063,20 +16314,34 @@ othread:
 	jmp	.Lth_flat
 2:	movl	%r12d, %ebx
 	jmp	.Lth_flat
-.Lth_again:
+.Lth_again:					/* on from what was before the place that changed; from the beginning until there is nothing in a whole round */
 	call	oways
-	movl	$64, %ebx
+	cmpl	$64, 8(%rsp)
+	jne	.Lth_on
+	call	ordall
+.Lth_on:
+	movl	8(%rsp), %ebx
 .Lth_next:
 	movl	NX(%rbp,%rbx), %ebx
 	testl	%ebx, %ebx
-	je	.Lth_out
+	je	.Lth_end
 	cmpb	$O_LABEL, (%rbp,%rbx)
 	jne	.Lth_next
 	cmpb	$0, CC(%rbp,%rbx)
 	jne	.Lth_next
+	movl	%ebx, %eax
+	shrl	$6, %eax
+	leaq	oPv(%rip), %rcx
+	movl	(%rcx,%rax,4), %eax
+	movl	%eax, 8(%rsp)
 	call	ofwd
 	testl	%eax, %eax
-	jne	.Lth_again
+	je	1f
+	movl	$1, 4(%rsp)
+	cmpl	$2, %eax
+	je	.Lth_on
+	jmp	.Lth_again
+1:
 	movl	%ebx, %r12d			/* phis, and a question about something else */
 1:	movl	NX(%rbp,%r12), %r12d
 	cmpb	$O_PHI, (%rbp,%r12)
@@ -14117,7 +16382,9 @@ othread:
 	jmp	2b
 3:	leaq	oKl(%rip), %rdi
 	xorl	%eax, %eax
-	movl	$OMAX/8, %ecx
+	movl	on(%rip), %ecx
+	shrl	$9, %ecx
+	incl	%ecx
 	rep stosq
 	movl	%ebx, %eax			/* does each way know? */
 	shrl	$6, %eax
@@ -14147,6 +16414,16 @@ othread:
 	je	.Lth_next
 	call	othrow
 	decl	(%rsp)
+	je	.Lth_out
+	movl	$1, 4(%rsp)
+	cmpl	$2, %eax
+	je	.Lth_on
+	jmp	.Lth_again
+.Lth_end:
+	movl	$64, 8(%rsp)
+	movl	4(%rsp), %eax
+	movl	$0, 4(%rsp)
+	testl	%eax, %eax
 	jne	.Lth_again
 .Lth_out:
 	OUT	24
@@ -14164,19 +16441,24 @@ othread:
 /* is each one who reads a phi of otK on one side? > eax. What it is there goes to oMa (when it is so) and oMb (when not): new phis */
 	.bss
 orbad:	.skip	4
+orread:	.skip	4				/* 0 when no step reads the phis of otK */
 orsid:	.skip	4
 	.text
 oreads:
 	IN
 	leaq	oSd(%rip), %rdi
 	xorl	%eax, %eax
-	movl	$OMAX/8, %ecx
+	movl	on(%rip), %ecx
+	shrl	$9, %ecx
+	incl	%ecx
+	movl	%ecx, %edx
 	rep stosq
 	leaq	oIn(%rip), %rdi			/* the phis are marked */
-	movl	$OMAX/8, %ecx
+	movl	%edx, %ecx
 	rep stosq
 	movl	otK(%rip), %ebx
 	xorl	%r12d, %r12d
+	xorl	%r13d, %r13d
 1:	movl	NX(%rbp,%rbx), %ebx
 	cmpb	$O_PHI, (%rbp,%rbx)
 	jne	2f
@@ -14184,12 +16466,18 @@ oreads:
 	shrl	$6, %eax
 	leaq	oIn(%rip), %rcx
 	movb	$1, (%rcx,%rax)
+	leaq	oRd(%rip), %rcx
+	movzbl	(%rcx,%rax), %eax
+	orl	%eax, %r13d
 	incl	%r12d
 	jmp	1b
 2:	movl	$1, %eax
+	movl	%r13d, orread(%rip)
 	testl	%r12d, %r12d
 	je	9f
 	movl	$0, orbad(%rip)
+	testl	%r13d, %r13d			/* only the moves read them */
+	je	4f
 	movl	$64, %ebx
 3:	movl	NX(%rbp,%rbx), %ebx
 	testl	%ebx, %ebx
@@ -14277,6 +16565,8 @@ othrow:
 	movl	%eax, (%rdx,%rcx,4)
 	jmp	1b
 3:	/* who reads them: by side */
+	cmpl	$0, orread(%rip)
+	je	4f
 	movl	$64, %ebx
 31:	movl	NX(%rbp,%rbx), %ebx
 	testl	%ebx, %ebx
@@ -14349,7 +16639,63 @@ othrow:
 	movl	NX(%rbp,%rbx), %ebx
 	jmp	61b
 62:	movl	%r14d, NX(%rbp,%r12)
-	OUT	24
+	/* who comes from where, as oways says it > eax 2; 1 it does not know */
+	movl	$1, %eax
+	testl	%r14d, %r14d
+	je	63f
+	cmpb	$O_LABEL, (%rbp,%r14)
+	jne	69f
+	movl	%r14d, %ecx
+	shrl	$6, %ecx
+	leaq	oPv(%rip), %rdx
+	movl	%r12d, (%rdx,%rcx,4)
+63:	leaq	oPh(%rip), %rsi
+	leaq	oPn(%rip), %rdi
+	movl	otK(%rip), %ecx
+	shrl	$6, %ecx
+	movl	(%rsi,%rcx,4), %r8d
+	movl	$0, (%rsi,%rcx,4)
+	movl	otT(%rip), %r10d		/* only the question came to these */
+	shrl	$6, %r10d
+	movl	$0, (%rsi,%r10,4)
+	movl	otF(%rip), %r11d
+	shrl	$6, %r11d
+	movl	$0, (%rsi,%r11,4)
+64:	testl	%r8d, %r8d
+	je	66f
+	movl	%r8d, %ecx
+	shrl	$6, %ecx
+	movl	(%rdi,%rcx,4), %r9d
+	leaq	oWk(%rip), %rdx
+	movl	%r11d, %eax
+	cmpl	$1, (%rdx,%rcx,4)
+	cmove	%r10d, %eax
+	movl	(%rsi,%rax,4), %edx
+	movl	%edx, (%rdi,%rcx,4)
+	movl	%r8d, (%rsi,%rax,4)
+	movl	%r9d, %r8d
+	jmp	64b
+66:	movl	otT(%rip), %edi			/* and the new phis */
+	call	67f
+	movl	otF(%rip), %edi
+	call	67f
+	movl	$2, %eax
+69:	OUT	24
+67:	leaq	oPv(%rip), %rdx
+	leaq	oBl(%rip), %rsi
+	movl	%edi, %eax
+68:	movl	NX(%rbp,%rax), %ecx
+	testl	%ecx, %ecx
+	je	681f
+	movl	%ecx, %r8d
+	shrl	$6, %r8d
+	movl	%eax, (%rdx,%r8,4)
+	cmpb	$O_PHI, (%rbp,%rcx)
+	jne	681f
+	movl	%edi, (%rsi,%r8,4)
+	movl	%ecx, %eax
+	jmp	68b
+681:	ret
 8:	/* the value at rdi */
 	movl	(%rdi), %eax
 	shrl	$6, %eax
@@ -14617,6 +16963,7 @@ opasses:
 	call	oforever
 	call	ojam
 	call	ounroll
+	call	ojoinapp
 	call	oalive
 	call	oascii
 	call	onearcall

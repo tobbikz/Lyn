@@ -1,0 +1,16 @@
+m/errfilter
+f/main()>U/io{
+  xs:=[]
+  %i~range(0,200){
+    v:=i
+    ?i==150{v=4611686018427387904}
+    xs=push(xs,v)
+  }
+  ys:=[]
+  %x~xs{
+    ys=push(ys,
+      x*3)
+  }
+  print(len(ys))
+}
+// expect-err: lyn: E513: integer overflow (in fn errfilter.main) at err_filter_ovf.lyn:11

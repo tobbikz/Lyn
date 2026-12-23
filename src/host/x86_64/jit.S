@@ -99,6 +99,7 @@ je4:	movq	jp(%rip), %r11			/* eax. r11 is lost */
 	movl	%eax, (%r11)
 	addq	$4, jp(%rip)
 	ret
+	.globl	je8
 je8:	movq	jp(%rip), %r11
 	movq	%rax, (%r11)
 	addq	$8, jp(%rip)
@@ -352,10 +353,16 @@ jslot:
 	movq	(%r13), %rdi
 	cmpq	%rdi, %r12
 	je	2f
-	movq	%r12, %rsi
-	call	qcmp
-	testl	%eax, %eax
+	movzwl	(%r12), %eax
+	cmpw	(%rdi), %ax
 	jne	1b
+	xorl	%ecx, %ecx
+11:	movzbl	(%rdi,%rcx), %eax
+	cmpb	(%r12,%rcx), %al
+	jne	1b
+	incl	%ecx
+	testl	%eax, %eax
+	jne	11b
 2:	cmpq	$0, 16(%r13)
 	jne	4f
 	testl	%r14d, %r14d
@@ -524,6 +531,41 @@ jres:
 	.balign	16
 jnames:	.skip	49152	
 	.popsection
+
+/* is the expression rdi ffi_str(an Int)? > eax 1 */
+	.type	jmemq, @function
+jmemq:
+	pushq	%rbx
+	movq	%rdi, %rbx
+	cmpl	$3, (%rdi)
+	jne	8f
+	cmpl	$1, 40(%rdi)
+	jne	8f
+	movq	24(%rdi), %rdi
+	call	jslot
+	testl	%eax, %eax
+	jns	8f
+	movq	24(%rbx), %rdi
+	call	juser
+	testq	%rax, %rax
+	jne	8f
+	movq	24(%rbx), %rdi
+	call	jrow
+	testq	%rax, %rax
+	je	8f
+	leaq	h_ffi_str(%rip), %rcx
+	cmpq	%rcx, 8(%rax)
+	jne	8f
+	movq	32(%rbx), %rdi
+	movq	(%rdi), %rdi
+	call	jt
+	cmpl	$1, %eax
+	jne	8f
+	popq	%rbx
+	ret
+8:	xorl	%eax, %eax
+	popq	%rbx
+	ret
 
 /* rdi a name of a call > rax the function of the program that it is, 0 when it is not one */
 	.type	juser, @function
@@ -2290,7 +2332,59 @@ jval:
 	movq	48(%rbx), %rdi
 	movq	%r14, %rsi
 	call	jval
+	movq	56(%rbx), %rdi			/* and a number of the program: only the long way needs it as a value */
+	cmpl	$0, (%rdi)
+	jne	5f
+	movslq	8(%rdi), %rax
+	cmpq	8(%rdi), %rax
+	jne	5f
+	movzbl	64(%rbx), %eax
+	cmpl	$'+', %eax
+	je	4f
+	cmpl	$'-', %eax
+	jne	5f
+4:	call	jnewl
+	movl	%eax, jbin_l(%rip)
+	movq	%r14, %rsi
+	JM	0x83, 7
+	EM	1
+	movl	jbin_l(%rip), %esi
+	movl	$5, %eax
+	call	jjump
+	leaq	8(%r14), %rsi
+	JM	0x8b, 0, W
+	EM	0x48
+	movl	$0x05, %eax			/* add rax,it  or sub */
+	cmpb	$'+', 64(%rbx)
+	je	41f
+	movl	$0x2d, %eax
+41:	movq	jp(%rip), %r11
+	movb	%al, (%r11)
+	incq	jp(%rip)
 	movq	56(%rbx), %rdi
+	movl	8(%rdi), %eax
+	call	je4
+	movl	jbin_l(%rip), %esi
+	xorl	%eax, %eax
+	call	jjump
+	movl	$1, %edi
+	movq	%r12, %rsi
+	call	jstore
+	call	jnewl
+	movl	%eax, %r13d
+	movl	%eax, %esi
+	movl	$-1, %eax
+	call	jjump
+	movl	jbin_l(%rip), %edi
+	call	jhere
+	movq	56(%rbx), %rdi
+	leaq	40(%r14), %rsi
+	call	jval
+	call	.Ljv_bincall
+	movl	%r13d, %edi
+	call	jhere
+	jmp	.Ljv_out
+5:	movq	56(%rbx), %rdi
 	leaq	40(%r14), %rsi
 	call	jval
 	movzbl	64(%rbx), %eax
@@ -2873,6 +2967,10 @@ jcall:
 	cmpl	$1, %eax
 	jne	.Ljl_strict
 	movq	(%r14), %rdi
+	call	jmemq
+	testl	%eax, %eax
+	jne	6f
+	movq	(%r14), %rdi
 	call	jraw1
 	call	jplace
 	movq	%rax, %r13
@@ -2895,6 +2993,30 @@ jcall:
 	movq	%r12, %rsi
 	JM	0x8d, 7, W
 	CALLS	nat_slice
+	jmp	.Ljl_out
+6:	movl	$16, %edi			/* str_slice(ffi_str(p), a, b): of what is there, only that is looked at */
+	call	jnew
+	movq	%rax, %r13
+	movq	(%r14), %rdi
+	movq	32(%rdi), %rdi
+	movq	(%rdi), %rdi
+	call	ji
+	movq	%r13, %rsi
+	JM	0x89, 0, W
+	movq	8(%r14), %rdi
+	call	ji
+	leaq	8(%r13), %rsi
+	JM	0x89, 0, W
+	movq	16(%r14), %rdi
+	call	ji
+	EM	0x48,0x89,0xc1
+	leaq	8(%r13), %rsi
+	JM	0x8b, 2, W
+	movq	%r13, %rsi
+	JM	0x8b, 6, W
+	movq	%r12, %rsi
+	JM	0x8d, 7, W
+	CALLS	nat_cut
 	jmp	.Ljl_out
 .Ljl_at:					/* get(list, i) */
 	cmpl	$2, 40(%rbx)
@@ -7391,6 +7513,7 @@ nat_range:
 	jmp	5b
 
 /* the variable at rdi, a list, gets one more: the Int rsi */
+	.globl	nat_pushi
 	.type	nat_pushi, @function
 nat_pushi:
 	cmpl	$PKI, (%rdi)

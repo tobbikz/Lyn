@@ -1,0 +1,53 @@
+m/list_sums
+/// what several lists have at the same place, each times a number, to one sum or to more: 1024 at a time (nat_lin), and one by one when a number is big
+r/P{x:I y:I w:I}
+f/main()>U/io{
+  ps:=[]
+  a:=[]
+  b:=[]
+  %i~range(0,3000){
+    ps=push(ps,P{x:i*7-3000 y:i*i w:5-i})
+    a=push(a,i*3-1000)
+    b=push(b,1000000-i*i)
+  }
+  t:=0
+  u:=9
+  %p~ps{t=t+p.x*2+p.y}
+  print(t)
+  %p~ps{
+    t=t-p.x*5+p.w
+    u=u+p.y-3
+  }
+  print(t) print(u)
+  i:=0
+  @i<len(a){
+    t=t+get(a,i)*100-get(b,i)
+    i=i+1
+  }
+  print(t)
+  i=0
+  @i<2500{
+    t=t+(get(a,i)-get(b,i))*7
+    i=i+1
+  }
+  print(t)
+  c:=[]
+  %i~range(0,3000){
+    v:=i
+    ?i==2047{v=4000000000000000000}
+    ?i==2048{v=0-4000000000000000000}
+    c=push(c,v)
+  }
+  i=0
+  @i<3000{
+    t=t+get(c,i)*2-get(a,i)
+    i=i+1
+  }
+  print(t)
+}
+// expect: 9040479500
+// expect: 8923548500
+// expect: 8995491509
+// expect: 15968599000
+// expect: 34953159000
+// expect: 34951652310

@@ -1,0 +1,26 @@
+// expect: closures.lyn same
+// expect: strings.lyn same
+// expect: records_native.lyn same
+// expect: calls_with_texts.lyn same
+// expect: texts_joined.lyn same
+// expect: err_written_call.lyn same
+// expect: err_written_record.lyn same
+// What a program says is the same when it is one file of its own (--aot): its code was made in another process, and what it points to has to go with it.
+m/same_alone
+i/sys
+i/proc
+f/main()>U/io,fs{
+  d:=sys.own_tmp("same_alone")
+  bin:=sys.join(d,"p")
+  me:=sys.full("/proc/self/exe")
+  %n~["closures.lyn","strings.lyn","records_native.lyn","calls_with_texts.lyn","texts_joined.lyn","err_written_call.lyn","err_written_record.lyn"]{
+    src:=str_concat("../language/",n)
+    a:=proc.run_quiet([me,"--aot",src,"-o",bin],[],"",20000)
+    b:=proc.run_quiet([bin],[],"",9000)
+    c:=proc.run_quiet([me,src],[],"",9000)
+    same:=get(b,0)==get(c,0) and get(b,1)==get(c,1)
+    r:=sys.line(str_concat(n,if_same(same)))
+  }
+  ok:=sys.remove_tree(d)
+}
+f/if_same(b:B)>S{?b{^" same"} ^" another thing"}

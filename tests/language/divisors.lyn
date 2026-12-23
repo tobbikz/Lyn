@@ -1,0 +1,39 @@
+m/divisors
+/// the first number that divides another one: eight at a time (nat_divs)
+f/first(n:I)>I{
+  ?n-n/2*2==0{^2}
+  d:=3
+  @d*d<=n{
+    ?n-n/d*d==0{^d}
+    d=d+2
+  }
+  ^n
+}
+f/from(n:I,d:I,e:I)>I{
+  @d<e{
+    ?n-n/d*d==0{^d}
+    d=d+1
+  }
+  ^0-d
+}
+f/main()>U/io{
+  c:=0
+  %i~range(3,20000){?first(i)==i{c=c+1}}
+  print(c)
+  print(first(1000003*1000003)) print(first(999983*1000003)) print(first(4503599627370449)) print(first(9007199254740881)) print(first(10403)) print(first(1022117))
+  print(from(1000003,2,2000)) print(from(1000003,2,1100000)) print(from(4611686018427387904,3,5000)) print(from(1009*7919,900,8000)) print(from(1009*7919,1010,7919)) print(from(1009*7919,1010,7920)) print(from(0-35,2,3000))
+}
+// expect: 2261
+// expect: 1000003
+// expect: 999983
+// expect: 4503599627370449
+// expect: 9007199254740881
+// expect: 101
+// expect: 1009
+// expect: -2000
+// expect: 1000003
+// expect: 4
+// expect: 1009
+// expect: -7919
+// expect: 7919
+// expect: 5
