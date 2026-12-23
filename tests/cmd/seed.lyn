@@ -2,6 +2,7 @@
 // expect: lyn 1.: true
 // expect: this file is not whole: download it again
 // expect: it could not make itself
+// limit: 90
 // `lyn seed`: one file that makes Lyn from its text, looks, and installs it without any other program.
 m/seed_test
 i/sys

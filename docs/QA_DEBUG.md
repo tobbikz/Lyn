@@ -49,6 +49,7 @@ Expectations are `//` comments; each test runs once:
 | `// expect-out: a\|b` | exit is not 0; line N starts with part N |
 | `// env: K=V` | environment for the run |
 | `// args: --flag` | run once as `lyn --flag FILE` |
+| `// limit: 90` | it may take so many seconds (the others, 10, or `-t`) |
 
 `tests/language` has the language, `tests/dogfood` what programs of ours found, `tests/cmd` the commands. Benchmarks: `lyn bench`.
 
