@@ -1,0 +1,1717 @@
+m/sh
+i/sys
+i/proc
+
+/// sh -c TEXT [NAME ARG...]   the shell, for what is written for one: | && || ; & ! ( ) { } if while until for case, functions, < > >> 2>&1 <<,
+/// $x ${x:-y} ${x%y} $(..) $((..)) "" '' * ? [a-z], and cd test printf read export and the others that have to be of it
+/// sh FILE [ARG...]          the same from a file; without anything, from the standard input, and with a terminal line by line
+///
+/// Other programs are looked for in PATH. Where the system has no shell of its own (Windows) this one is /bin/sh, and cat, ls, grep.. are those of Lyn.
+
+/// h: 0 where we are  8 how the last one ended  16 1 it is only read, not done  24 1 break 2 continue 3 return  32 loops  40 where the lines after << end
+/// 48 more than 0: something comes after this  56 the last one with &  64 set -e  72 how many of `if` and && are asking
+f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
+f/ci(n:S,a:L)>I/io{^ffi_int(ffi_sym(0,n),a)}
+f/g(h:I,o:I)>I/io{^ffi_get(h,o,8)}
+f/p(h:I,o:I,v:I)>I/io{^ffi_put(h,o,8,v)}
+f/at(s:S,i:I)>S{^str_slice(s,i,i+1)}
+/// another process that goes on from here: 0 for it. Where the system has no `fork` it goes first, here (Windows): what it wrote in h is not for us
+f/split(h:I)>I/io{
+  k:=ffi_mem(128)
+  r:=c("memcpy",[k,h,128])
+  pid:=ci("fork",[])
+  ?pid==0{^0}
+  r=c("memcpy",[h,k,128])
+  r=ffi_free(k)
+  ^pid
+}
+f/ends(h:I,v:I)>I/io{
+  ?g(h,16)==0{^p(h,8,v)}
+  ^0
+}
+f/wrong(m:S,how:I)>I/io{
+  r:=sys.say(str_concat("sh: ",m))
+  r=c("_exit",[how])
+  ^0
+}
+
+/// ---- text ----------------------------------------------------------------------------------------------------------------
+
+/// blanks, a \ at the end of a line, and what goes after #
+f/blanks(s:S,h:I)>I/io{
+  i:=g(h,0)
+  n:=str_len(s)
+  go:=true
+  @go==true{
+    k:=at(s,i)
+    go=false
+    ?i<n{
+      ?k==" " or k=="\t" or k=="\r"{i=i+1 go=true}
+      ?k=="\\"{?at(s,i+1)=="\n"{i=i+2 go=true}}
+      ?k=="#"{
+        ?i==0{go=true}:{?str_contains(" \t\n;&|(",at(s,i-1))==true{go=true}}
+        ?go==true{@i<n and at(s,i)!="\n"{i=i+1}}
+      }
+    }
+  }
+  ^p(h,0,i)
+}
+/// and the ends of lines: after one, what was under << is behind us
+f/lines(s:S,h:I)>I/io{
+  r:=blanks(s,h)
+  go:=true
+  @go==true{
+    go=false
+    k:=at(s,g(h,0))
+    ?k=="\n"{
+      go=true
+      r=p(h,0,g(h,0)+1)
+      ?g(h,40)>0{r=p(h,0,g(h,40)) r=p(h,40,0)}
+      r=blanks(s,h)
+    }
+    ?k==";"{?at(s,g(h,0)+1)!=";"{
+      go=true
+      r=p(h,0,g(h,0)+1)
+      r=blanks(s,h)
+    }}
+  }
+  ^0
+}
+/// the word of letters that is here, whole: `if` `do` `}`..; "" when it is another thing
+f/key(s:S,h:I)>S/io{
+  i:=g(h,0)
+  k:=at(s,i)
+  ?k=="{" or k=="}" or k=="!"{
+    ?str_contains(" \t\n;)|&",at(s,i+1))==true{^k}
+    ^""
+  }
+  j:=i
+  @str_contains("abcdefghijklmnopqrstuvwxyz",at(s,j))==true and at(s,j)!=""{j=j+1}
+  ?j==i{^""}
+  ?str_contains(" \t\n;()|&<>",at(s,j))==false{^""}
+  ^str_slice(s,i,j)
+}
+f/want(s:S,h:I,w:S)>I/io{
+  r:=lines(s,h)
+  ?key(s,h)!=w and str_slice(s,g(h,0),g(h,0)+str_len(w))!=w{r=wrong(str_join(["it should say `",w,"` here: ",str_slice(s,g(h,0),g(h,0)+30)],""),2)}
+  ^p(h,0,g(h,0)+str_len(w))
+}
+f/letter(k:S)>B{
+  ?k==""{^false}
+  ^str_contains("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_",k)
+}
+f/digit(k:S)>B{
+  ?k==""{^false}
+  ^str_contains("0123456789",k)
+}
+/// where the name that begins at i ends
+f/named(s:S,i:I)>I{
+  ?letter(at(s,i))==false{^i}
+  j:=i
+  @letter(at(s,j))==true or digit(at(s,j))==true{j=j+1}
+  ^j
+}
+f/number(s:S)>I{
+  t:=str_trim(s)
+  ?t==""{^0}
+  less:=at(t,0)=="-"
+  i:=0
+  ?less==true or at(t,0)=="+"{i=1}
+  v:=0
+  @digit(at(t,i))==true{v=v*10+str_code(t,i)/8-48 i=i+1}
+  ?less==true{^0-v}
+  ^v
+}
+/// Inside of a word: \x01 is where one ends and another begins, \x02 says that the next letter is only itself, \x03 that there is a word, though it is empty
+f/only(v:S)>S{
+  ^str_replace(str_replace(str_replace(str_replace(v,"\\","\x02\\"),"*","\x02*"),"?","\x02?"),"[","\x02[")
+}
+f/plain(v:S)>S{^str_replace(str_replace(v,"\x02",""),"\x03","")}
+f/apart(v:S)>S{^str_replace(str_replace(str_replace(v," ","\x01"),"\t","\x01"),"\n","\x01")}
+
+/// does the pattern q (as above) say all of s?
+f/like(s:S,i:I,q:S,j:I)>B{
+  ?j>=str_len(q){^i>=str_len(s)}
+  k:=at(q,j)
+  ?k=="*"{
+    t:=i
+    @t<=str_len(s){
+      ?like(s,t,q,j+1)==true{^true}
+      t=t+1
+    }
+    ^false
+  }
+  ?k=="\x03"{^like(s,i,q,j+1)}
+  ?i>=str_len(s){^false}
+  ?k=="?"{^like(s,i+1,q,j+1)}
+  ?k=="["{
+    e:=j+1
+    no:=false
+    ?at(q,e)=="!" or at(q,e)=="^"{no=true e=e+1}
+    b:=e
+    hit:=false
+    v:=str_code(s,i)
+    @e<str_len(q) and (at(q,e)!="]" or e==b){
+      ?at(q,e+1)=="-" and at(q,e+2)!="]"{
+        ?v>=str_code(q,e){?v<=str_code(q,e+2){hit=true}}
+        e=e+3
+      }:{
+        ?at(q,e)==at(s,i){hit=true}
+        e=e+1
+      }
+    }
+    ?e<str_len(q){
+      ?hit==no{^false}
+      ^like(s,i+1,q,e+1)
+    }
+  }
+  ?k=="\x02"{
+    ?at(q,j+1)!=at(s,i){^false}
+    ^like(s,i+1,q,j+2)
+  }
+  ?k!=at(s,i){^false}
+  ^like(s,i+1,q,j+1)
+}
+/// has it a * ? or [ that is more than itself?
+f/wild(q:S)>B{
+  t:=str_replace(str_replace(str_replace(q,"\x02*",""),"\x02?",""),"\x02[","")
+  ^str_contains(t,"*")==true or str_contains(t,"?")==true or str_contains(t,"[")==true
+}
+/// the files that are like q; q itself when there are none
+f/files(q:S)>L[S]/io,fs{
+  parts:=str_split(q,"/")
+  xs:=[""]
+  i:=0
+  @i<len(parts){
+    w:=get(parts,i)
+    ys:=[]
+    %d~xs{
+      ?wild(w)==true{
+        dir:=d
+        ?dir==""{dir="."}
+        ?ci("access",[dir,4])==0{
+          ?sys.is_dir(dir)==true{%f~list_dir(dir){
+            ok:=like(f,0,w,0)
+            ?at(f,0)=="."{?at(plain(w),0)!="."{ok=false}}
+            ?ok==true{ys=push(ys,str_concat(d,f))}
+          }}
+        }
+      }:{ys=push(ys,str_concat(d,plain(w)))}
+    }
+    i=i+1
+    ?i<len(parts){
+      xs=[]
+      %d~ys{xs=push(xs,str_concat(d,"/"))}
+    }:{xs=ys}
+  }
+  out:=[]
+  %d~xs{?sys.there(d)==true{out=push(out,d)}}
+  ?len(out)==0{^[plain(q)]}
+  ^out
+}
+/// the words that one word of the text is
+f/words(w:S)>L[S]/io,fs{
+  out:=[]
+  %x~str_split(w,"\x01"){?x!=""{
+    ?wild(x)==true{%y~files(x){out=push(out,y)}}:{out=push(out,plain(x))}
+  }}
+  ^out
+}
+
+/// ---- $((..)) ---------------------------------------------------------------------------------------------------------------
+
+/// k: 0 where we are
+f/spaces(s:S,k:I)>S/io{
+  @str_contains(" \t\n",at(s,g(k,0)))==true and at(s,g(k,0))!=""{r:=p(k,0,g(k,0)+1)}
+  ^at(s,g(k,0))
+}
+f/one(s:S,k:I)>I/io{
+  t:=spaces(s,k)
+  i:=g(k,0)
+  r:=p(k,0,i+1)
+  ?t=="("{
+    v:=sum(s,k,0)
+    t=spaces(s,k)
+    r=p(k,0,g(k,0)+1)
+    ^v
+  }
+  ?t=="-"{^0-one(s,k)}
+  ?t=="+"{^one(s,k)}
+  ?t=="!"{
+    ?one(s,k)==0{^1}
+    ^0
+  }
+  ?digit(t)==true{
+    j:=i
+    ?str_slice(s,i,i+2)=="0x" or str_slice(s,i,i+2)=="0X"{
+      j=i+2
+      @at(s,j)!="" and str_contains("0123456789abcdefABCDEF",at(s,j))==true{j=j+1}
+      r=p(k,0,j)
+      ^str_hex(s,i+2,j-i-2)
+    }
+    ?t=="0"{
+      v:=0
+      @digit(at(s,j))==true{v=v*8+str_code(s,j)/8-48 j=j+1}
+      r=p(k,0,j)
+      ^v
+    }
+    @digit(at(s,j))==true{j=j+1}
+    r=p(k,0,j)
+    ^number(str_slice(s,i,j))
+  }
+  j:=named(s,i)
+  ?j==i{r=wrong(str_concat("this is no number: ",s),2)}
+  r=p(k,0,j)
+  name:=str_slice(s,i,j)
+  ?spaces(s,k)=="=" and at(s,g(k,0)+1)!="="{
+    r=p(k,0,g(k,0)+1)
+    v:=sum(s,k,0)
+    r=c("setenv",[name,str_int(v),1])
+    ^v
+  }
+  ^number(env_get(name))
+}
+f/yes(b:B)>I{
+  ?b==true{^1}
+  ^0
+}
+f/power(o:S)>I{
+  ?o=="*" or o=="/" or o=="%"{^6}
+  ?o=="+" or o=="-"{^5}
+  ?o=="<" or o==">" or o=="<=" or o==">="{^4}
+  ?o=="==" or o=="!="{^3}
+  ?o=="&&"{^2}
+  ?o=="||"{^1}
+  ^0
+}
+f/sum(s:S,k:I,least:I)>I/io{
+  v:=one(s,k)
+  go:=true
+  @go==true{
+    o:=spaces(s,k)
+    i:=g(k,0)
+    ?power(str_slice(s,i,i+2))>0{o=str_slice(s,i,i+2)}
+    w:=power(o)
+    ?w==0 or w<=least{go=false}:{
+      r:=p(k,0,i+str_len(o))
+      b:=sum(s,k,w)
+      ?(o=="/" or o=="%") and b==0{r=wrong("division by 0",2)}
+      ?o=="*"{v=v*b}
+      ?o=="/"{v=v/b}
+      ?o=="%"{v=v-v/b*b}
+      ?o=="+"{v=v+b}
+      ?o=="-"{v=v-b}
+      ?o=="<"{v=yes(v<b)}
+      ?o==">"{v=yes(v>b)}
+      ?o=="<="{v=yes(v<=b)}
+      ?o==">="{v=yes(v>=b)}
+      ?o=="=="{v=yes(v==b)}
+      ?o=="!="{v=yes(v!=b)}
+      ?o=="&&"{v=yes(v!=0 and b!=0)}
+      ?o=="||"{v=yes(v!=0 or b!=0)}
+    }
+  }
+  ^v
+}
+f/count(s:S)>S/io{
+  k:=ffi_mem(8)
+  r:=p(k,0,0)
+  v:=sum(s,k,0)
+  r=ffi_free(k)
+  ^str_int(v)
+}
+
+/// ---- words -------------------------------------------------------------------------------------------------------------------
+
+/// what the text t says, done by another process
+f/output(t:S,h:I,a:L[S])>S/io,fs{
+  pair:=ffi_mem(8)
+  r:=ci("pipe",[pair])
+  pid:=split(h)
+  ?pid==0{
+    r=ci("dup2",[ffi_get(pair,4,4),1])
+    r=ci("close",[ffi_get(pair,0,4)])
+    ?ffi_get(pair,4,4)!=1{r=ci("close",[ffi_get(pair,4,4)])}
+    r=p(h,48,0)
+    r=all(t,h,a)
+    r=c("_exit",[g(h,8)])
+  }
+  r=ci("close",[ffi_get(pair,4,4)])
+  fd:=ffi_get(pair,0,4)
+  b:=ffi_mem(65537)
+  xs:=[]
+  n:=ci("read",[fd,b,65536])
+  @n>0{
+    r=ffi_put(b,n,1,0)
+    xs=push(xs,ffi_str(b))
+    n=ci("read",[fd,b,65536])
+  }
+  r=ci("close",[fd])
+  r=p(h,8,ended(pid))
+  r=ffi_free(b)
+  r=ffi_free(pair)
+  out:=str_join(xs,"")
+  @str_len(out)>0 and at(out,str_len(out)-1)=="\n"{out=str_slice(out,0,str_len(out)-1)}
+  ^out
+}
+f/ended(pid:I)>I/io{
+  st:=ffi_mem(8)
+  r:=ci("waitpid",[pid,st,0])
+  v:=ffi_get(st,0,4)
+  ?r<0{v=32512}
+  r=ffi_free(st)
+  ?v-v/128*128!=0{^128+v-v/128*128}
+  ^v/256-v/65536*256
+}
+/// the value of $name
+f/value(n:S,h:I,a:L[S])>S/io{
+  ?n=="?"{^str_int(g(h,8))}
+  ?n=="$"{^str_int(c("getpid",[]))}
+  ?n=="!"{^str_int(g(h,56))}
+  ?n=="#"{^str_int(len(a)-1)}
+  ?n=="-"{^""}
+  ?n=="@" or n=="*"{^str_join(list_slice(a,1,len(a))," ")}
+  ?digit(at(n,0))==true{
+    ?number(n)<len(a){^get(a,number(n))}
+    ^""
+  }
+  ?n=="PPID"{^str_int(c("getppid",[]))}
+  ^env_get(n)
+}
+f/is_set(n:S,a:L[S])>B/io{
+  ?digit(at(n,0))==true{^number(n)<len(a)}
+  ?n=="@" or n=="*"{^len(a)>1}
+  ?letter(at(n,0))==false{^true}
+  ^c("getenv",[n])!=0
+}
+/// what goes before the } of ${..}: where it ends
+f/until(s:S,h:I,a:L[S])>S/io,fs{
+  w:=word(s,h,a,2)
+  r:=0
+  ?at(s,g(h,0))!="}"{r=wrong("a ${ without its }",2)}
+  r=p(h,0,g(h,0)+1)
+  ^w
+}
+f/cut(v:S,q:S,o:S)>S{
+  n:=str_len(v)
+  i:=0
+  ?o=="#"{
+    @i<=n{?like(str_slice(v,0,i),0,q,0)==true{^str_slice(v,i,n)} i=i+1}
+    ^v
+  }
+  ?o=="##"{
+    i=n
+    @i>=0{?like(str_slice(v,0,i),0,q,0)==true{^str_slice(v,i,n)} i=i-1}
+    ^v
+  }
+  ?o=="%"{
+    i=n
+    @i>=0{?like(str_slice(v,i,n),0,q,0)==true{^str_slice(v,0,i)} i=i-1}
+    ^v
+  }
+  @i<=n{?like(str_slice(v,i,n),0,q,0)==true{^str_slice(v,0,i)} i=i+1}
+  ^v
+}
+/// $ is here. inside: 1 between " ", or where words are not made apart
+f/dollar(s:S,h:I,a:L[S],inside:I)>S/io,fs{
+  i:=g(h,0)+1
+  k:=at(s,i)
+  quiet:=g(h,16)!=0
+  v:=""
+  r:=0
+  ?str_slice(s,i,i+2)=="(("{
+    e:=i+2
+    deep:=0
+    @e<str_len(s) and (deep>0 or str_slice(s,e,e+2)!="))"){
+      ?at(s,e)=="("{deep=deep+1}
+      ?at(s,e)==")"{deep=deep-1}
+      e=e+1
+    }
+    r=p(h,0,e+2)
+    ?quiet==true{^""}
+    ^count(inner(str_slice(s,i+2,e),h,a))
+  }
+  ?k=="("{
+    r=p(h,0,i+1)
+    r=p(h,16,g(h,16)+1)
+    r=row(s,h,a)
+    r=p(h,16,g(h,16)-1)
+    ?at(s,g(h,0))!=")"{r=wrong("a $( without its )",2)}
+    e:=g(h,0)
+    r=p(h,0,e+1)
+    ?quiet==true{^""}
+    v=output(str_slice(s,i+1,e),h,a)
+  }:{?k=="{"{
+    j:=i+1
+    size:=false
+    ?at(s,j)=="#"{?at(s,j+1)!="}"{size=true j=j+1}}
+    e:=named(s,j)
+    ?e==j{
+      e=j+1
+      ?digit(at(s,j))==true{@digit(at(s,e))==true{e=e+1}}
+    }
+    n:=str_slice(s,j,e)
+    o:=at(s,e)
+    ?o==":"{o=str_slice(s,e,e+2)}
+    ?o=="#" or o=="%"{?at(s,e+1)==o{o=str_concat(o,o)}}
+    ?quiet==false{v=value(n,h,a)}
+    ?o=="}"{
+      r=p(h,0,e+1)
+      ?size==true{v=str_int(str_len(v))}
+      ?n=="@" and inside==1 and quiet==false{^each(a)}
+    }:{
+      r=p(h,0,e+str_len(o))
+      there:=is_set(n,a)==true
+      ?at(o,0)==":"{?v==""{there=false}}
+      last:=at(o,str_len(o)-1)
+      use:=false
+      ?last=="-" or last=="=" or last=="?"{use=there==false}
+      ?last=="+"{use=there==true}
+      ?at(o,0)=="#" or at(o,0)=="%"{use=true}
+      ?use==false{r=p(h,16,g(h,16)+1)}
+      w:=until(s,h,a)
+      ?use==false{r=p(h,16,g(h,16)-1)}
+      ?quiet==false{
+        ?at(o,0)=="#" or at(o,0)=="%"{v=cut(v,w,o)}:{
+          ?last=="+"{
+            v=""
+            ?use==true{^w}
+          }:{?use==true{
+            ?last=="?"{r=wrong(str_join([n,": ",plain(w)],""),2)}
+            ?last=="="{r=c("setenv",[n,plain(w),1])}
+            ^w
+          }}
+        }
+      }
+    }
+  }:{
+    e:=named(s,i)
+    ?e==i{
+      ?k!="" and str_contains("?$!#@*-0123456789",k)==true{e=i+1}
+    }
+    ?e==i{
+      r=p(h,0,i)
+      ^"$"
+    }
+    r=p(h,0,e)
+    ?quiet==true{^""}
+    ?k=="@" and inside==1{^each(a)}
+    v=value(str_slice(s,i,e),h,a)
+  }}
+  ?inside==1{^only(v)}
+  ^apart(v)
+}
+/// "$@": each one is a word
+f/each(a:L[S])>S{
+  xs:=[]
+  i:=1
+  @i<len(a){
+    xs=push(xs,str_concat("\x03",only(get(a,i))))
+    i=i+1
+  }
+  ^str_join(xs,"\x01")
+}
+/// `..` is here
+f/older(s:S,h:I,a:L[S],inside:I)>S/io,fs{
+  i:=g(h,0)+1
+  e:=i
+  @e<str_len(s) and at(s,e)!="`"{
+    ?at(s,e)=="\\"{e=e+1}
+    e=e+1
+  }
+  r:=p(h,0,e+1)
+  ?g(h,16)!=0{^""}
+  v:=output(str_replace(str_replace(str_replace(str_slice(s,i,e),"\\`","`"),"\\$","$"),"\\\\","\\"),h,a)
+  ?inside==1{^only(v)}
+  ^apart(v)
+}
+/// what is between " ", and what is under <<: only $ ` and some \ are more than letters
+f/inner(t:S,h:I,a:L[S])>S/io,fs{
+  k:=ffi_mem(128)
+  r:=c("memcpy",[k,h,128])
+  r=p(k,0,0)
+  out:=[]
+  @g(k,0)<str_len(t){
+    x:=at(t,g(k,0))
+    ?x=="$"{out=push(out,plain(dollar(t,k,a,1)))}:{
+      ?x=="`"{out=push(out,plain(older(t,k,a,1)))}:{
+        ?x=="\\" and str_contains("$`\\\n",at(t,g(k,0)+1))==true{
+          x=at(t,g(k,0)+1)
+          ?x=="\n"{x=""}
+          r=p(k,0,g(k,0)+1)
+        }
+        out=push(out,x)
+        r=p(k,0,g(k,0)+1)
+      }
+    }
+  }
+  r=p(h,8,g(k,8))
+  r=ffi_free(k)
+  ^str_join(out,"")
+}
+/// the word that is here, done. how: 0 as any other  1 it goes to a variable: it is not made apart  2 before a }
+f/word(s:S,h:I,a:L[S],how:I)>S/io,fs{
+  out:=[]
+  go:=true
+  r:=0
+  stop:=" \t\n\r;&|<>()"
+  ?how==2{stop="}"}
+  inside:=0
+  ?how==1{inside=1}
+  @go==true{
+    i:=g(h,0)
+    k:=at(s,i)
+    ?k=="" or str_contains(stop,k)==true{go=false}:{
+      ?k=="'"{
+        e:=i+1
+        @at(s,e)!="'"{
+          ?e>=str_len(s){r=wrong("a ' without the other one",2)}
+          e=e+1
+        }
+        out=push(out,str_concat("\x03",only(str_slice(s,i+1,e))))
+        r=p(h,0,e+1)
+      }:{?k=="\""{
+        out=push(out,"\x03")
+        r=p(h,0,i+1)
+        @at(s,g(h,0))!="\""{
+          j:=g(h,0)
+          x:=at(s,j)
+          ?x==""{r=wrong("a \" without the other one",2)}
+          ?x=="$"{out=push(out,dollar(s,h,a,1))}:{?x=="`"{out=push(out,older(s,h,a,1))}:{
+            ?x=="\\" and str_contains("$`\"\\\n",at(s,j+1))==true{
+              x=at(s,j+1)
+              j=j+1
+              ?x=="\n"{x=""}
+              r=p(h,0,j+1)
+              out=push(out,only(x))
+            }:{
+              e:=j+1
+              @e<str_len(s) and str_contains("$`\"\\",at(s,e))==false{e=e+1}
+              r=p(h,0,e)
+              out=push(out,only(str_slice(s,j,e)))
+            }
+          }}
+        }
+        r=p(h,0,g(h,0)+1)
+      }:{?k=="\\"{
+        x:=at(s,i+1)
+        ?x!="\n"{out=push(out,str_concat("\x03\x02",x))}
+        r=p(h,0,i+2)
+      }:{?k=="$"{out=push(out,dollar(s,h,a,inside))}:{?k=="`"{out=push(out,older(s,h,a,inside))}:{
+        ?k=="~" and len(out)==0 and str_contains(" \t\n;/)",at(s,i+1))==true{
+          out=push(out,only(env_get("HOME")))
+          r=p(h,0,i+1)
+        }:{
+          e:=i+1
+          @e<str_len(s) and str_contains(stop,at(s,e))==false and str_contains("'\"\\$`",at(s,e))==false{e=e+1}
+          out=push(out,str_slice(s,i,e))
+          r=p(h,0,e)
+        }
+      }}}}}
+    }
+  }
+  ^str_join(out,"")
+}
+
+/// ---- files -------------------------------------------------------------------------------------------------------------------
+
+/// is there a < or > here, with its number? where the sign is, or -1
+f/sign(s:S,i:I)>I{
+  j:=i
+  @digit(at(s,j))==true{j=j+1}
+  ?at(s,j)=="<" or at(s,j)==">"{^j}
+  ?j==i{?str_slice(s,i,i+2)=="&>"{^i}}
+  ^0-1
+}
+/// all of them: each one is three texts: its number, the sign, the file
+f/signs(s:S,h:I,a:L[S],was:L[S])>L[S]/io,fs{
+  out:=was
+  r:=blanks(s,h)
+  j:=sign(s,g(h,0))
+  @j>=0{
+    i:=g(h,0)
+    n:=str_slice(s,i,j)
+    o:=at(s,j)
+    ?str_contains(" >> >& <& << &> >| <> ",str_join([" ",str_slice(s,j,j+2)," "],""))==true{o=str_slice(s,j,j+2)}
+    ?n==""{
+      n="1"
+      ?at(o,0)=="<"{n="0"}
+    }
+    r=p(h,0,j+str_len(o))
+    tabs:=false
+    ?o=="<<"{?at(s,g(h,0))=="-"{tabs=true r=p(h,0,g(h,0)+1)}}
+    r=blanks(s,h)
+    ?o=="<<"{out=push(push(push(out,n),o),under(s,h,a,tabs))}:{
+      w:=word(s,h,a,1)
+      out=push(push(push(out,n),o),plain(w))
+    }
+    r=blanks(s,h)
+    j=sign(s,g(h,0))
+  }
+  ^out
+}
+/// the lines after this one, up to the one that only has the word that is here
+f/under(s:S,h:I,a:L[S],tabs:B)>S/io,fs{
+  i:=g(h,0)
+  @g(h,0)<str_len(s) and str_contains(" \t\n;&|<>)",at(s,g(h,0)))==false{r:=p(h,0,g(h,0)+1)}
+  w:=str_slice(s,i,g(h,0))
+  e:=str_replace(str_replace(str_replace(w,"'",""),"\"",""),"\\","")
+  b:=g(h,40)
+  ?b==0{
+    b=g(h,0)
+    @b<str_len(s) and at(s,b)!="\n"{b=b+1}
+    b=b+1
+  }
+  xs:=[]
+  go:=true
+  @go==true{
+    n:=b
+    @n<str_len(s) and at(s,n)!="\n"{n=n+1}
+    line:=str_slice(s,b,n)
+    ?tabs==true{@at(line,0)=="\t"{line=str_slice(line,1,str_len(line))}}
+    ?line==e or b>=str_len(s){go=false}:{xs=push(xs,line)}
+    b=n+1
+  }
+  ?b>str_len(s){b=str_len(s)}
+  r:=p(h,40,b)
+  ?g(h,16)!=0 or len(xs)==0{^""}
+  t:=str_concat(str_join(xs,"\n"),"\n")
+  ?w==e{^inner(t,h,a)}
+  ^t
+}
+/// the files of xs in their places. keep: what they were, to put it back
+f/open_all(xs:L[S],keep:B)>L[I]/io{
+  old:=[]
+  i:=0
+  r:=0
+  @i<len(xs){
+    n:=number(get(xs,i))
+    o:=get(xs,i+1)
+    w:=get(xs,i+2)
+    ?keep==true{
+      old=push(push(old,n),ci("fcntl",[n,0,20]))
+      ?o=="&>"{old=push(push(old,2),ci("fcntl",[2,0,20]))}
+    }
+    fd:=0-1
+    ?o=="<"{fd=ci("open",[w,0])}
+    ?o==">" or o==">|" or o=="&>"{fd=ci("open",[w,577,438])}
+    ?o==">>"{fd=ci("open",[w,1089,438])}
+    ?o=="<>"{fd=ci("open",[w,66,438])}
+    ?o=="<<"{
+      fd=ci("memfd_create",["sh",0])
+      r=c("write",[fd,w,str_len(w)])
+      r=ci("lseek",[fd,0,0])
+    }
+    ?o==">&" or o=="<&"{
+      ?w=="-"{r=ci("close",[n])}:{r=ci("dup2",[number(w),n])}
+    }:{
+      ?fd<0{
+        r=back(old)
+        r=sys.say(str_concat("sh: ",sys.why(w)))
+        ^[0-1]
+      }
+      ?fd!=n{
+        r=ci("dup2",[fd,n])
+        r=ci("close",[fd])
+      }
+      ?o=="&>"{r=ci("dup2",[1,2])}
+    }
+    i=i+3
+  }
+  ^old
+}
+f/back(old:L[I])>I/io{
+  i:=len(old)-2
+  r:=0
+  @i>=0{
+    ?get(old,i+1)<0{r=ci("close",[get(old,i)])}:{
+      r=ci("dup2",[get(old,i+1),get(old,i)])
+      r=ci("close",[get(old,i+1)])
+    }
+    i=i-2
+  }
+  ^0
+}
+
+/// ---- what is of the shell -----------------------------------------------------------------------------------------------------
+
+f/ask(a:L[S],k:I)>B/io{
+  /// k: 0 where we are, in a list of words
+  v:=both(a,k)
+  @g(k,0)<len(a) and get(a,g(k,0))=="-o"{
+    r:=p(k,0,g(k,0)+1)
+    w:=both(a,k)
+    v=v==true or w==true
+  }
+  ^v
+}
+f/both(a:L[S],k:I)>B/io{
+  v:=single(a,k)
+  @g(k,0)<len(a) and get(a,g(k,0))=="-a"{
+    r:=p(k,0,g(k,0)+1)
+    w:=single(a,k)
+    v=v==true and w==true
+  }
+  ^v
+}
+f/single(a:L[S],k:I)>B/io{
+  i:=g(k,0)
+  n:=len(a)-i
+  ?n<=0{^false}
+  x:=get(a,i)
+  r:=0
+  ?n>=3{
+    o:=get(a,i+1)
+    y:=get(a,i+2)
+    ?str_contains(" = == != < > -eq -ne -lt -le -gt -ge -nt -ot -ef ",str_join([" ",o," "],""))==true{
+      r=p(k,0,i+3)
+      ?o=="=" or o=="=="{^x==y}
+      ?o=="!="{^x!=y}
+      ?o=="<"{^x<y}
+      ?o==">"{^x>y}
+      ?o=="-nt"{^get(sys.look(x,true),2)>get(sys.look(y,true),2)}
+      ?o=="-ot"{^get(sys.look(x,true),2)<get(sys.look(y,true),2)}
+      ?o=="-ef"{^sys.full(x)==sys.full(y)}
+      m:=number(x)
+      q:=number(y)
+      ?o=="-eq"{^m==q}
+      ?o=="-ne"{^m!=q}
+      ?o=="-lt"{^m<q}
+      ?o=="-le"{^m<=q}
+      ?o=="-gt"{^m>q}
+      ^m>=q
+    }
+  }
+  ?x=="!" and n>1{
+    r=p(k,0,i+1)
+    ^single(a,k)==false
+  }
+  ?x=="(" and n>2{
+    r=p(k,0,i+1)
+    v:=ask(a,k)
+    r=p(k,0,g(k,0)+1)
+    ^v
+  }
+  ?n>=2 and str_len(x)==2 and at(x,0)=="-"{
+    y:=get(a,i+1)
+    t:=at(x,1)
+    ?str_contains("efdrwxsznthLpSbcgku",t)==true{
+      r=p(k,0,i+2)
+      ?t=="z"{^y==""}
+      ?t=="n"{^y!=""}
+      ?t=="t"{^ci("isatty",[number(y)])==1}
+      ?t=="L" or t=="h"{^get(sys.look(y,false),0)==3}
+      l:=sys.look(y,true)
+      ?t=="e"{^get(l,0)!=0}
+      ?t=="f"{^get(l,0)==1}
+      ?t=="d"{^get(l,0)==2}
+      ?t=="s"{^get(l,1)>0}
+      ?t=="r"{^ci("access",[y,4])==0}
+      ?t=="w"{^ci("access",[y,2])==0}
+      ?t=="x"{^ci("access",[y,1])==0}
+      ^get(l,0)==4
+    }
+  }
+  r=p(k,0,i+1)
+  ^x!=""
+}
+f/test(a:L[S])>I/io{
+  k:=ffi_mem(8)
+  r:=p(k,0,0)
+  v:=ask(a,k)
+  over:=g(k,0)<len(a)
+  r=ffi_free(k)
+  ?over==true{
+    r=sys.say(str_concat("sh: test: this is too much: ",str_join(a," ")))
+    ^2
+  }
+  ^1-yes(v)
+}
+/// \n and the others
+f/escapes(s:S)>S/io{
+  out:=[]
+  i:=0
+  @i<str_len(s){
+    k:=at(s,i)
+    ?k!="\\"{
+      e:=i+1
+      @e<str_len(s) and at(s,e)!="\\"{e=e+1}
+      out=push(out,str_slice(s,i,e))
+      i=e
+    }:{
+      x:=at(s,i+1)
+      i=i+2
+      j:=0-1
+      ?x!=""{j=str_find("abefnrtv\\\"'",x)}
+      ?j>=0{out=push(out,get(["\x07","\x08","\x1b","\x0c","\n","\r","\t","\x0b","\\","\"","'"],j))}:{
+        ?x=="x"{
+          v:=0
+          n:=0
+          @n<2 and at(s,i)!="" and str_contains("0123456789abcdefABCDEF",at(s,i))==true{
+            v=v*16+str_hex(at(s,i),0,1)
+            i=i+1
+            n=n+1
+          }
+          out=push(out,byte(v))
+        }:{?x!="" and str_contains("01234567",x)==true{
+          v:=0
+          n:=0
+          i=i-1
+          ?x=="0"{i=i+1}
+          @n<3 and at(s,i)!="" and str_contains("01234567",at(s,i))==true{
+            v=v*8+str_code(s,i)/8-48
+            i=i+1
+            n=n+1
+          }
+          out=push(out,byte(v))
+        }:{out=push(out,str_concat("\\",x))}}
+      }
+    }
+  }
+  ^str_join(out,"")
+}
+f/byte(v:I)>S/io{
+  b:=ffi_mem(2)
+  r:=ffi_put(b,0,1,v)
+  r=ffi_put(b,1,1,0)
+  s:=ffi_str(b)
+  r=ffi_free(b)
+  ^s
+}
+/// printf SHAPE [WHAT...]: again while there is something left
+f/shaped(a:L[S])>S/io{
+  s:=get(a,1)
+  j:=2
+  out:=[]
+  b:=ffi_mem(4096)
+  again:=true
+  @again==true{
+    i:=0
+    first:=j
+    @i<str_len(s){
+      ?at(s,i)!="%"{
+        e:=i
+        @e<str_len(s) and at(s,e)!="%"{e=e+1}
+        out=push(out,escapes(str_slice(s,i,e)))
+        i=e
+      }:{?at(s,i+1)=="%"{
+        out=push(out,"%")
+        i=i+2
+      }:{
+        e:=i+1
+        way:="%"
+        @at(s,e)!="" and str_contains("-+ #0123456789.*",at(s,e))==true{
+          ?at(s,e)=="*"{
+            n:="0"
+            ?j<len(a){n=get(a,j) j=j+1}
+            way=str_concat(way,n)
+          }:{way=str_concat(way,at(s,e))}
+          e=e+1
+        }
+        k:=at(s,e)
+        v:=""
+        ?j<len(a){v=get(a,j) j=j+1}
+        ?k=="s"{?way=="%"{out=push(out,v)}:{
+          r:=c("snprintf",[b,4096,str_concat(way,"s"),v])
+          out=push(out,ffi_str(b))
+        }}
+        ?k=="b"{out=push(out,escapes(v))}
+        ?k=="c"{out=push(out,at(v,0))}
+        ?k!="" and str_contains("diouxX",k)==true{
+          n:=number(v)
+          ?str_slice(v,0,2)=="0x"{n=str_hex(v,2,str_len(v)-2)}
+          ?at(v,0)=="'" or at(v,0)=="\""{n=str_code(v,1)/8}
+          r:=c("snprintf",[b,4096,str_join([way,"l",k],""),n])
+          out=push(out,ffi_str(b))
+        }
+        i=e+1
+      }}
+    }
+    again=j<len(a) and j>first
+  }
+  r:=ffi_free(b)
+  ^str_join(out,"")
+}
+/// a line of the standard input to variables; one letter at a time, so that what comes after it is for others
+f/read(a:L[S])>I/io{
+  b:=ffi_mem(2)
+  names:=[]
+  raw:=false
+  i:=1
+  @i<len(a){
+    ?get(a,i)=="-r"{raw=true}:{names=push(names,get(a,i))}
+    i=i+1
+  }
+  ?len(names)==0{names=["REPLY"]}
+  xs:=[]
+  n:=ci("read",[0,b,1])
+  some:=n>0
+  r:=ffi_put(b,1,1,0)
+  go:=n>0
+  end:=1
+  @go==true{
+    k:=ffi_str(b)
+    ?k=="\n"{end=0 go=false}:{
+      ?k=="\\" and raw==false{
+        n=ci("read",[0,b,1])
+        k=ffi_str(b)
+        ?k=="\n"{k=""}
+      }
+      xs=push(xs,k)
+      n=ci("read",[0,b,1])
+      go=n>0
+    }
+  }
+  r=ffi_free(b)
+  s:=str_join(xs,"")
+  sep:=" \t\n"
+  ?c("getenv",["IFS"])!=0{sep=env_get("IFS")}
+  i=0
+  @i<len(names){
+    ?sep!=""{@at(s,0)!="" and str_contains(sep,at(s,0))==true and str_contains(" \t\n",at(s,0))==true{s=str_slice(s,1,str_len(s))}}
+    e:=str_len(s)
+    ?i<len(names)-1{
+      e=0
+      @e<str_len(s) and str_contains(sep,at(s,e))==false{e=e+1}
+    }
+    v:=str_slice(s,0,e)
+    ?i==len(names)-1 and sep!=""{@str_len(v)>0 and str_contains(sep,at(v,str_len(v)-1))==true{v=str_slice(v,0,str_len(v)-1)}}
+    r=c("setenv",[get(names,i),v,1])
+    s=str_slice(s,e+1,str_len(s))
+    i=i+1
+  }
+  ^end
+}
+/// where a program is; "" nowhere
+f/place(n:S)>S/io{
+  ?str_contains(n,"/")==true{
+    ?sys.can_run(n)==true{^n}
+    ^""
+  }
+  dirs:=env_get("PATH")
+  ?dirs==""{dirs="/bin:/usr/bin"}
+  %d~str_split(dirs,":"){?sys.can_run(sys.join(d,n))==true{^sys.join(d,n)}}
+  ^""
+}
+f/ours(n:S)>B{^str_contains(" : true false echo printf cd pwd exit export unset set test [ read shift eval . source wait kill type command umask return trap break continue local readonly times hash alias unalias exec ",str_join([" ",n," "],""))}
+f/given(x:S)>I/io{
+  k:=str_find(x,"=")
+  r:=0
+  ?k>0{r=c("setenv",[str_slice(x,0,k),str_slice(x,k+1,str_len(x)),1])}
+  ^r
+}
+/// one of those: how it ended
+f/own(w:L[S],h:I,a:L[S])>I/io,fs{
+  n:=get(w,0)
+  r:=0
+  i:=1
+  x:=""
+  ?len(w)>1{x=get(w,1)}
+  ?n=="false"{^1}
+  ?n=="echo"{
+    end:="\n"
+    esc:=false
+    @i<len(w) and (get(w,i)=="-n" or get(w,i)=="-e" or get(w,i)=="-ne" or get(w,i)=="-en"){
+      ?str_contains(get(w,i),"n")==true{end=""}
+      ?str_contains(get(w,i),"e")==true{esc=true}
+      i=i+1
+    }
+    t:=str_join(list_slice(w,i,len(w))," ")
+    ?esc==true{t=escapes(t)}
+    r=sys.put(str_concat(t,end))
+    ^0
+  }
+  ?n=="printf"{
+    ?len(w)<2{^2}
+    r=sys.put(shaped(w))
+    ^0
+  }
+  ?n=="cd"{
+    ?x==""{x=env_get("HOME")}
+    ?x=="-"{x=env_get("OLDPWD")}
+    old:=sys.cwd()
+    ?ci("chdir",[x])!=0{
+      r=sys.say(str_concat("sh: cd: ",sys.why(x)))
+      ^1
+    }
+    r=c("setenv",["OLDPWD",old,1])
+    r=c("setenv",["PWD",sys.cwd(),1])
+    ^0
+  }
+  ?n=="pwd"{r=sys.line(sys.cwd()) ^0}
+  ?n=="exit"{
+    v:=g(h,8)
+    ?x!=""{v=number(x)}
+    exit(v-v/256*256)
+  }
+  ?n=="return"{
+    r=p(h,24,3)
+    ?x!=""{^number(x)}
+    ^g(h,8)
+  }
+  ?n=="break"{r=p(h,24,1) ^0}
+  ?n=="continue"{r=p(h,24,2) ^0}
+  ?n=="export" or n=="local" or n=="readonly"{
+    @i<len(w){r=given(get(w,i)) i=i+1}
+    ^0
+  }
+  ?n=="unset"{
+    @i<len(w){r=c("unsetenv",[get(w,i)]) i=i+1}
+    ^0
+  }
+  ?n=="set"{
+    ?at(x,0)=="-"{?str_contains(x,"e")==true{r=p(h,64,1)}}
+    ?x=="+e"{r=p(h,64,0)}
+    ^0
+  }
+  ?n=="test"{^test(list_slice(w,1,len(w)))}
+  ?n=="["{
+    ?get(w,len(w)-1)!="]"{r=sys.say("sh: a [ without its ]") ^2}
+    ^test(list_slice(w,1,len(w)-1))
+  }
+  ?n=="read"{^read(w)}
+  ?n=="eval"{
+    r=again(str_join(list_slice(w,1,len(w))," "),h,a)
+    ^g(h,8)
+  }
+  ?n=="." or n=="source"{
+    ?sys.there(x)==false{r=sys.say(str_concat("sh: ",sys.why(x))) ^1}
+    r=again(read_file(x),h,a)
+    ^g(h,8)
+  }
+  ?n=="wait"{
+    ?x!=""{^ended(number(x))}
+    st:=ffi_mem(8)
+    @ci("wait",[st])>0{r=0}
+    r=ffi_free(st)
+    ^0
+  }
+  ?n=="kill"{
+    s:=15
+    ?at(x,0)=="-"{
+      s=number(str_slice(x,1,str_len(x)))
+      ?s==0 and x!="-0"{s=str_find("..HUP,INT,QUIT,ILL,TRAP,ABRT,BUS,FPE,KILL,USR1,SEGV,USR2,PIPE,ALRM,TERM",str_slice(x,1,str_len(x)))
+        s=len(str_split(str_slice("..HUP,INT,QUIT,ILL,TRAP,ABRT,BUS,FPE,KILL,USR1,SEGV,USR2,PIPE,ALRM,TERM",0,s),","))
+      }
+      i=2
+    }
+    bad:=0
+    @i<len(w){
+      ?ci("kill",[number(get(w,i)),s])!=0{bad=1}
+      i=i+1
+    }
+    ^bad
+  }
+  ?n=="command" and (x=="-v" or x=="-V"){
+    y:=get(w,2)
+    ?ours(y)==true or env_get(str_concat("LYN_SH_F_",y))!=""{r=sys.line(y) ^0}
+    ?place(y)==""{^1}
+    r=sys.line(place(y))
+    ^0
+  }
+  ?n=="type"{
+    ?ours(x)==true{r=sys.line(str_concat(x," is of the shell")) ^0}
+    ?place(x)==""{r=sys.line(str_concat(x,": it is not there")) ^1}
+    r=sys.line(str_join([x," is ",place(x)],""))
+    ^0
+  }
+  ^0
+}
+/// another text, here
+f/again(t:S,h:I,a:L[S])>I/io,fs{
+  i:=g(h,0)
+  e:=g(h,40)
+  r:=p(h,48,g(h,48)+1)
+  r=p(h,40,0)
+  r=all(t,h,a)
+  r=p(h,48,g(h,48)-1)
+  r=p(h,40,e)
+  ^p(h,0,i)
+}
+
+/// ---- doing it -------------------------------------------------------------------------------------------------------------------
+
+/// this process is the program w from now on
+f/become(w:L[S],sets:L[S],h:I)>I/io{
+  r:=0
+  %x~sets{r=given(x)}
+  n:=len(w)
+  t:=ffi_mem(n*8+8)
+  i:=0
+  @i<n{
+    r=ffi_put(t,i*8,8,c("strdup",[get(w,i)]))
+    i=i+1
+  }
+  r=ffi_put(t,n*8,8,0)
+  r=c("signal",[13,0])
+  r=ci("execvp",[get(w,0),t])
+  e:=ffi_get(c("__errno_location",[]),0,4)
+  ?e==2{r=wrong(str_concat(get(w,0),": it is not there"),127)}
+  ^wrong(sys.why(get(w,0)),126)
+}
+/// NAME=x.. PROGRAM words < > ..
+f/simple(s:S,h:I,a:L[S])>I/io,fs{
+  sets:=[]
+  w:=[]
+  fs:=[]
+  r:=0
+  quiet:=g(h,16)!=0
+  begin:=g(h,0)
+  was:=g(h,8)
+  r=p(h,8,0-1)
+  go:=true
+  @go==true{
+    fs=signs(s,h,a,fs)
+    i:=g(h,0)
+    k:=at(s,i)
+    ?k=="" or str_contains("\n;&|()",k)==true{go=false}:{
+      e:=named(s,i)
+      ?len(w)==0 and e>i and at(s,e)=="="{
+        r=p(h,0,e+1)
+        v:=word(s,h,a,1)
+        sets=push(sets,str_concat(str_slice(s,i,e+1),plain(v)))
+      }:{
+        ?g(h,8)<0 and quiet==false{r=p(h,8,was)}
+        x:=word(s,h,a,0)
+        ?len(w)==0 and str_slice(s,g(h,0),g(h,0)+2)=="()"{
+          /// name() { .. }
+          r=p(h,0,g(h,0)+2)
+          r=lines(s,h)
+          i=g(h,0)
+          r=p(h,16,g(h,16)+1)
+          r=command(s,h,a)
+          r=p(h,16,g(h,16)-1)
+          ?quiet==false{r=c("setenv",[str_concat("LYN_SH_F_",plain(x)),str_slice(s,i,g(h,0)),1])}
+          ^ends(h,0)
+        }
+        ?quiet==false{%y~words(x){w=push(w,y)}}:{w=push(w,"x")}
+      }
+    }
+  }
+  ?g(h,0)==begin{r=wrong(str_concat("what is this? ",str_slice(s,begin,begin+30)),2)}
+  ?quiet==true{^p(h,8,was)}
+  sub:=g(h,8)
+  ?sub<0{sub=0}
+  r=p(h,8,was)
+  ?len(w)==0{
+    %x~sets{r=given(x)}
+    old:=open_all(fs,true)
+    r=back(old)
+    ^p(h,8,sub)
+  }
+  n:=get(w,0)
+  body:=env_get(str_concat("LYN_SH_F_",n))
+  ?n=="exec"{
+    old:=open_all(fs,false)
+    ?len(w)>1{r=become(list_slice(w,1,len(w)),sets,h)}
+    ^p(h,8,0)
+  }
+  ?n=="command" and len(w)>1{?at(get(w,1),0)!="-"{w=list_slice(w,1,len(w)) n=get(w,0) body=""}}
+  ?body!="" or ours(n)==true{
+    ?n!="shift"{%x~sets{r=given(x)}}
+    old:=open_all(fs,true)
+    ?len(old)==1{^p(h,8,1)}
+    ?body!=""{
+      r=again(body,h,w)
+      ?g(h,24)==3{r=p(h,24,0)}
+    }:{r=p(h,8,own(w,h,a))}
+    ^back(old)
+  }
+  ?g(h,48)==0{
+    /// nothing comes after it: it takes our place
+    r=blanks(s,h)
+    i:=g(h,0)
+    @str_contains(" \t\n\r;",at(s,i))==true and at(s,i)!=""{i=i+1}
+    ?i>=str_len(s) and g(h,40)==0{
+      old:=open_all(fs,false)
+      ?len(old)==1{exit(1)}
+      r=become(w,sets,h)
+    }
+  }
+  pid:=split(h)
+  ?pid==0{
+    old:=open_all(fs,false)
+    ?len(old)==1{r=c("_exit",[1])}
+    r=become(w,sets,h)
+  }
+  ^p(h,8,ended(pid))
+}
+/// from here to where it ends, without doing it
+f/pass(s:S,h:I,a:L[S],what:I)>I/io,fs{
+  r:=p(h,16,g(h,16)+1)
+  ?what==0{r=command(s,h,a)}:{r=row(s,h,a)}
+  r=p(h,16,g(h,16)-1)
+  ^g(h,0)
+}
+/// ( .. ) { .. } if while until for case, with what goes after it: < > ..
+f/compound(s:S,h:I,a:L[S],k:S)>I/io,fs{
+  r:=0
+  i:=g(h,0)
+  ?g(h,16)==0{
+    /// its files first
+    r=p(h,16,1)
+    r=body_of(s,h,a,k)
+    r=p(h,16,0)
+    e:=g(h,40)
+    fs:=signs(s,h,a,[])
+    end:=g(h,0)
+    e2:=g(h,40)
+    r=p(h,0,i)
+    r=p(h,48,g(h,48)+1)
+    ?k=="("{
+      pid:=split(h)
+      ?pid==0{
+        old:=open_all(fs,false)
+        ?len(old)==1{r=c("_exit",[1])}
+        r=body_of(s,h,a,k)
+        r=c("_exit",[g(h,8)])
+      }
+      r=p(h,8,ended(pid))
+    }:{
+      old:=open_all(fs,true)
+      ?len(old)==1{r=p(h,8,1)}:{
+        r=p(h,40,0)
+        r=body_of(s,h,a,k)
+        r=back(old)
+      }
+    }
+    r=p(h,48,g(h,48)-1)
+    r=p(h,0,end)
+    r=p(h,40,e2)
+    ^0
+  }
+  r=body_of(s,h,a,k)
+  fs:=signs(s,h,a,[])
+  ^0
+}
+f/body_of(s:S,h:I,a:L[S],k:S)>I/io,fs{
+  r:=p(h,0,g(h,0)+str_len(k))
+  ?k=="("{
+    r=row(s,h,a)
+    ^want(s,h,")")
+  }
+  ?k=="{"{
+    r=row(s,h,a)
+    ^want(s,h,"}")
+  }
+  ?k=="if"{^choice(s,h,a)}
+  ?k=="for"{^for_each(s,h,a)}
+  ?k=="case"{^cases(s,h,a)}
+  ^while_so(s,h,a,k=="until")
+}
+/// a condition: set -e says nothing about it
+f/condition(s:S,h:I,a:L[S])>B/io,fs{
+  r:=p(h,72,g(h,72)+1)
+  r=row(s,h,a)
+  r=p(h,72,g(h,72)-1)
+  ^g(h,8)==0
+}
+f/choice(s:S,h:I,a:L[S])>I/io,fs{
+  quiet:=g(h,16)!=0
+  done:=quiet
+  r:=0
+  k:="elif"
+  @k=="elif"{
+    ok:=false
+    ?done==true{r=pass(s,h,a,1)}:{ok=condition(s,h,a)}
+    r=want(s,h,"then")
+    ?ok==true{
+      r=p(h,8,0)
+      r=row(s,h,a)
+      done=true
+    }:{r=pass(s,h,a,1)}
+    r=lines(s,h)
+    k=key(s,h)
+    ?k=="elif"{r=p(h,0,g(h,0)+4)}
+  }
+  ?k=="else"{
+    r=p(h,0,g(h,0)+4)
+    ?done==true{r=pass(s,h,a,1)}:{
+      r=p(h,8,0)
+      r=row(s,h,a)
+      done=true
+    }
+  }
+  ?done==false{r=p(h,8,0)}
+  ^want(s,h,"fi")
+}
+/// after a round: does the loop go on?
+f/goes_on(h:I)>B/io{
+  b:=g(h,24)
+  ?b==0{^true}
+  ?b==3{^false}
+  r:=p(h,24,0)
+  ^b==2
+}
+f/while_so(s:S,h:I,a:L[S],turned:B)>I/io,fs{
+  i:=g(h,0)
+  r:=0
+  ?g(h,16)!=0{
+    r=row(s,h,a)
+    r=want(s,h,"do")
+    r=row(s,h,a)
+    ^want(s,h,"done")
+  }
+  go:=true
+  v:=0
+  @go==true{
+    r=p(h,0,i)
+    ok:=condition(s,h,a)
+    ?turned==true{ok=ok==false}
+    r=want(s,h,"do")
+    ?ok==true{
+      r=row(s,h,a)
+      v=g(h,8)
+      go=goes_on(h)
+      ?go==false{r=pass_end(s,h,a,i)}
+    }:{
+      r=pass(s,h,a,1)
+      go=false
+    }
+  }
+  ?g(h,24)==0{r=p(h,8,v)}
+  ^want(s,h,"done")
+}
+/// a `break` left the round in the middle: to its end
+f/pass_end(s:S,h:I,a:L[S],i:I)>I/io,fs{
+  r:=p(h,0,i)
+  r=pass(s,h,a,1)
+  r=want(s,h,"do")
+  ^pass(s,h,a,1)
+}
+f/for_each(s:S,h:I,a:L[S])>I/io,fs{
+  r:=blanks(s,h)
+  i:=g(h,0)
+  e:=named(s,i)
+  name:=str_slice(s,i,e)
+  r=p(h,0,e)
+  quiet:=g(h,16)!=0
+  xs:=list_slice(a,1,len(a))
+  r=lines(s,h)
+  ?key(s,h)=="in"{
+    xs=[]
+    r=p(h,0,g(h,0)+2)
+    r=blanks(s,h)
+    @at(s,g(h,0))!="" and str_contains("\n;",at(s,g(h,0)))==false{
+      w:=word(s,h,a,0)
+      ?quiet==false{%x~words(w){xs=push(xs,x)}}
+      r=blanks(s,h)
+    }
+  }
+  r=want(s,h,"do")
+  ?quiet==true{
+    r=row(s,h,a)
+    ^want(s,h,"done")
+  }
+  i=g(h,0)
+  end:=pass(s,h,a,1)
+  j:=0
+  r=p(h,8,0)
+  @j<len(xs){
+    r=c("setenv",[name,get(xs,j),1])
+    r=p(h,0,i)
+    r=row(s,h,a)
+    j=j+1
+    ?goes_on(h)==false{j=len(xs)}
+  }
+  r=p(h,0,end)
+  ^want(s,h,"done")
+}
+f/cases(s:S,h:I,a:L[S])>I/io,fs{
+  quiet:=g(h,16)!=0
+  r:=blanks(s,h)
+  v:=plain(word(s,h,a,1))
+  r=want(s,h,"in")
+  r=lines(s,h)
+  done:=quiet
+  ?quiet==false{r=p(h,8,0)}
+  @key(s,h)!="esac"{
+    ?g(h,0)>=str_len(s){r=wrong("a `case` without its `esac`",2)}
+    ?at(s,g(h,0))=="("{r=p(h,0,g(h,0)+1)}
+    hit:=false
+    more:=true
+    @more==true{
+      r=blanks(s,h)
+      q:=word(s,h,a,1)
+      ?done==false{?like(v,0,q,0)==true{hit=true}}
+      r=blanks(s,h)
+      more=at(s,g(h,0))=="|"
+      ?more==true{r=p(h,0,g(h,0)+1)}
+    }
+    r=want(s,h,")")
+    ?hit==true and done==false{
+      r=row(s,h,a)
+      done=true
+    }:{r=pass(s,h,a,1)}
+    r=lines(s,h)
+    ?str_slice(s,g(h,0),g(h,0)+2)==";;"{r=p(h,0,g(h,0)+2)}
+    r=lines(s,h)
+  }
+  ^p(h,0,g(h,0)+4)
+}
+f/command(s:S,h:I,a:L[S])>I/io,fs{
+  k:=key(s,h)
+  ?at(s,g(h,0))=="("{k="("}
+  ?k=="(" or k=="{" or k=="if" or k=="while" or k=="until" or k=="for" or k=="case"{^compound(s,h,a,k)}
+  ^simple(s,h,a)
+}
+/// one, or many with | between them: each is a process
+f/pipes(s:S,h:I,a:L[S])>I/io,fs{
+  r:=blanks(s,h)
+  no:=false
+  @key(s,h)=="!"{
+    no=no==false
+    r=p(h,0,g(h,0)+1)
+    r=blanks(s,h)
+  }
+  i:=g(h,0)
+  under_:=g(h,40)
+  e:=pass(s,h,a,0)
+  r=blanks(s,h)
+  more:=at(s,g(h,0))=="|" and at(s,g(h,0)+1)!="|"
+  ?g(h,16)!=0{
+    @more==true{
+      r=p(h,0,g(h,0)+1)
+      r=lines(s,h)
+      r=command(s,h,a)
+      r=blanks(s,h)
+      more=at(s,g(h,0))=="|" and at(s,g(h,0)+1)!="|"
+    }
+    ^0
+  }
+  ?no==true{r=p(h,48,g(h,48)+1)}
+  ?more==false{
+    r=p(h,0,i)
+    r=p(h,40,under_)
+    r=command(s,h,a)
+    ?no==true{
+      r=p(h,48,g(h,48)-1)
+      ?g(h,8)==0{r=p(h,8,1)}:{r=p(h,8,0)}
+    }
+    ^0
+  }
+  from:=0-1
+  pair:=ffi_mem(8)
+  last:=0
+  pids:=[]
+  go:=true
+  @go==true{
+    ?more==true{r=ci("pipe",[pair])}
+    pid:=split(h)
+    ?pid==0{
+      ?from>=0{
+        r=ci("dup2",[from,0])
+        r=ci("close",[from])
+      }
+      ?more==true{
+        r=ci("dup2",[ffi_get(pair,4,4),1])
+        r=ci("close",[ffi_get(pair,0,4)])
+        r=ci("close",[ffi_get(pair,4,4)])
+      }
+      r=p(h,40,0)
+      r=p(h,48,0)
+      t:=str_slice(s,i,e)
+      ?str_contains(t,"<<")==true{
+        r=p(h,0,i)
+        r=p(h,40,under_)
+        r=p(h,48,1)
+        r=command(s,h,a)
+      }:{r=all(t,h,a)}
+      r=c("_exit",[g(h,8)])
+    }
+    pids=push(pids,pid)
+    ?from>=0{r=ci("close",[from])}
+    ?more==true{
+      r=ci("close",[ffi_get(pair,4,4)])
+      from=ffi_get(pair,0,4)
+      r=p(h,0,g(h,0)+1)
+      r=lines(s,h)
+      i=g(h,0)
+      under_=g(h,40)
+      e=pass(s,h,a,0)
+      r=blanks(s,h)
+      more=at(s,g(h,0))=="|" and at(s,g(h,0)+1)!="|"
+    }:{go=false}
+  }
+  %x~pids{last=ended(x)}
+  r=ffi_free(pair)
+  r=p(h,8,last)
+  ?no==true{
+    r=p(h,48,g(h,48)-1)
+    r=p(h,8,yes(last==0))
+  }
+  ^0
+}
+/// with && and ||
+f/chain(s:S,h:I,a:L[S])>I/io,fs{
+  quiet:=g(h,16)!=0
+  go:=true
+  r:=0
+  todo:=true
+  asked:=false
+  @go==true{
+    i:=g(h,0)
+    ?quiet==false{
+      /// is it asked how it ends? Then set -e lets it be
+      under_:=g(h,40)
+      r=p(h,16,1)
+      r=pipes(s,h,a)
+      r=p(h,16,0)
+      r=blanks(s,h)
+      o:=str_slice(s,g(h,0),g(h,0)+2)
+      asked=o=="&&" or o=="||"
+      ?todo==true{
+        r=p(h,0,i)
+        r=p(h,40,under_)
+        ?asked==true{r=p(h,48,g(h,48)+1)}
+        r=pipes(s,h,a)
+        ?asked==true{r=p(h,48,g(h,48)-1)}
+      }
+    }:{r=pipes(s,h,a)}
+    r=blanks(s,h)
+    o:=str_slice(s,g(h,0),g(h,0)+2)
+    ?o=="&&" or o=="||"{
+      r=p(h,0,g(h,0)+2)
+      r=lines(s,h)
+      ?o=="&&"{todo=g(h,8)==0}:{todo=g(h,8)!=0}
+      ?g(h,24)!=0{todo=false}
+    }:{go=false}
+  }
+  ?quiet==false{?todo==true and g(h,64)==1 and g(h,72)==0 and g(h,8)!=0 and g(h,24)==0{exit(g(h,8))}}
+  ^0
+}
+/// what goes one after another, up to a word that ends it: ) } then do fi.. or the end of the text
+f/row(s:S,h:I,a:L[S])>I/io,fs{
+  r:=lines(s,h)
+  go:=true
+  @go==true{
+    k:=key(s,h)
+    ?g(h,0)>=str_len(s) or at(s,g(h,0))==")" or str_slice(s,g(h,0),g(h,0)+2)==";;"{go=false}
+    ?k!="" and str_contains(" } then elif else fi do done esac ",str_join([" ",k," "],""))==true{go=false}
+    ?go==true{
+      i:=g(h,0)
+      quiet:=g(h,16)!=0
+      ?g(h,24)!=0 and quiet==false{
+        /// break, continue, return: the rest is only read
+        r=p(h,16,1)
+        r=chain(s,h,a)
+        r=p(h,16,0)
+      }:{
+        beside:=false
+        under_:=g(h,40)
+        ?quiet==false{
+          r=p(h,16,1)
+          r=chain(s,h,a)
+          r=p(h,16,0)
+          r=blanks(s,h)
+          beside=at(s,g(h,0))=="&"
+        }
+        ?beside==true{
+          pid:=split(h)
+          ?pid==0{
+            r=ci("open",["/dev/null",0])
+            ?r>0{r=ci("dup2",[r,0])}
+            r=p(h,0,i)
+            r=p(h,40,under_)
+            r=p(h,48,1)
+            r=chain(s,h,a)
+            r=c("_exit",[g(h,8)])
+          }
+          r=p(h,56,pid)
+          r=p(h,8,0)
+        }:{
+          r=p(h,0,i)
+          r=p(h,40,under_)
+          r=chain(s,h,a)
+        }
+      }
+      r=blanks(s,h)
+      ?at(s,g(h,0))=="&"{r=p(h,0,g(h,0)+1)}
+      ?g(h,0)==i{r=wrong(str_concat("what is this? ",str_slice(s,i,i+30)),2)}
+      r=lines(s,h)
+    }
+  }
+  ^0
+}
+f/all(t:S,h:I,a:L[S])>I/io,fs{
+  r:=p(h,0,0)
+  r=p(h,40,0)
+  r=row(t,h,a)
+  ?g(h,0)<str_len(t){r=wrong(str_concat("what is this? ",str_slice(t,g(h,0),g(h,0)+30)),2)}
+  ^0
+}
+/// a line of the terminal, with its end; "" when there are no more
+f/typed()>S/io{
+  b:=ffi_mem(4097)
+  n:=ci("read",[0,b,4096])
+  ?n<=0{^""}
+  r:=ffi_put(b,n,1,0)
+  s:=ffi_str(b)
+  r=ffi_free(b)
+  ^s
+}
+/// is the text t whole, or is there more to come (a ' without the other one, an `if` without its `fi`)? Another process looks, without a word
+f/whole(t:S,h:I,a:L[S])>B/io,fs{
+  pid:=split(h)
+  ?pid==0{
+    r:=ci("dup2",[ci("open",["/dev/null",1]),2])
+    r=p(h,16,1)
+    r=all(t,h,a)
+    r=c("_exit",[0])
+  }
+  ^ended(pid)==0
+}
+/// with somebody who writes: each thing is done when it is whole
+f/talk(h:I,a:L[S])>I/io,fs{
+  r:=c("signal",[2,1])
+  t:=""
+  more:=""
+  go:=true
+  @go==true{
+    now:="$ "
+    ?c("getenv",["PS1"])!=0{now=env_get("PS1")}
+    ?t!=""{now="> "}
+    r=sys.put(now)
+    more=typed()
+    ?more==""{go=false}:{
+      t=str_concat(t,str_replace(more,"\r\n","\n"))
+      ?str_trim(t)==""{t=""}:{
+        ?whole(t,h,a)==true or (more=="\n" and str_slice(t,str_len(t)-2,str_len(t))=="\n\n"){
+          r=p(h,48,1)
+          ?whole(t,h,a)==true{r=all(t,h,a)}:{r=sys.say("sh: this is not whole") r=p(h,8,2)}
+          r=p(h,24,0)
+          t=""
+        }
+      }
+    }
+  }
+  ^g(h,8)
+}
+f/main()>U/io,fs{
+  xs:=args()
+  h:=ffi_mem(128)
+  r:=c("memset",[h,0,128])
+  t:=""
+  a:=["sh"]
+  i:=0
+  @i<len(xs) and at(get(xs,i),0)=="-" and get(xs,i)!="-" and str_contains(get(xs,i),"c")==false{
+    ?str_contains(get(xs,i),"e")==true{r=p(h,64,1)}
+    i=i+1
+  }
+  ?i<len(xs) and at(get(xs,i),0)=="-" and str_contains(get(xs,i),"c")==true{
+    ?str_contains(get(xs,i),"e")==true{r=p(h,64,1)}
+    ?i+1>=len(xs){r=sys.fail("sh -c TEXT")}
+    t=get(xs,i+1)
+    ?i+2<len(xs){a=list_slice(xs,i+2,len(xs))}
+  }:{?i<len(xs) and get(xs,i)!="-"{
+    fd:=sys.want(get(xs,i))
+    r=sys.close(fd)
+    t=read_file(get(xs,i))
+    a=list_slice(xs,i,len(xs))
+  }:{?ci("isatty",[0])==1{exit(talk(h,a))}:{
+    m:=sys.all("-")
+    t=ffi_str(get(m,0))
+  }}}
+  r=all(t,h,a)
+  exit(g(h,8))
+}

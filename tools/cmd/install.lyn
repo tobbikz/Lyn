@@ -1,7 +1,7 @@
 m/install
 i/sys
 i/proc
-/// install [PREFIX]          this Lyn for this user: PREFIX/lib/lyn has it whole, PREFIX/bin/lyn is a link to it; PREFIX is ~/.local
+/// install [PREFIX]          this Lyn for this user: PREFIX/lib/lyn has it whole, PREFIX/bin/lyn is the same file with another name; PREFIX is ~/.local
 f/main()>U/io,fs{
   p:=sys.names(sys.known(args(),"",""),"")
   prefix:=str_concat(env_get("HOME"),"/.local")
@@ -24,17 +24,22 @@ f/main()>U/io,fs{
   ok=sys.remove_tree(home)
   ?sys.rename(new,home)==false{r=sys.fail(sys.why(home))}
   bin:=str_concat(home,"/target/release/lyn")
-  ?str_contains(me,".exe")==true{
-    /// Windows: links are not for everybody there
-    ok=sys.unlink(str_concat(bin,".exe"))
+  r=sys.mkdirs(sys.join(prefix,"bin"))
+  link:=sys.join(prefix,"bin/lyn")
+  ?sys.windows()==true{
+    /// links are not for everybody there: another name for the same file, or a copy
     ok=sys.rename(bin,str_concat(bin,".exe"))
-    r=sys.line(str_join(["installed ",bin,".exe"],""))
-    r=sys.line(str_join(["add its folder to your Path: ",sys.folder(bin)],""))
+    bin=str_concat(bin,".exe")
+    link=str_concat(link,".exe")
+    ok=sys.unlink(link)
+    ?ffi_int(ffi_sym(0,"link"),[bin,link])!=0{?sys.copy_file(bin,link)==false{r=sys.fail(sys.why(link))}}
+    r=sys.line(str_concat("installed ",link))
+    ?str_contains(str_lower(str_join([":",env_get("PATH"),":"],"")),str_lower(str_join([":",sys.full(sys.folder(link)),":"],"")))==false{
+      r=sys.line(str_concat("add its folder to your Path: ",str_replace(sys.folder(sys.full(link)),"/","\\")))
+    }
     exit(0)
   }
   r=proc.run_here([bin,"--images"],[])
-  r=sys.mkdirs(sys.join(prefix,"bin"))
-  link:=sys.join(prefix,"bin/lyn")
   ok=sys.unlink(link)
   r=ffi_int(ffi_sym(0,"symlink"),[sys.full(bin),link])
   ?r!=0{r=sys.fail(sys.why(link))}

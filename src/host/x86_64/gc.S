@@ -171,7 +171,16 @@ gc_alloc:
 	movl	%r9d, %ecx
 	shrl	$3, %ecx
 	xorl	%eax, %eax
-	rep stosq
+	cmpl	$64, %ecx			/* a small one: `rep` takes longer to begin than all of it */
+	ja	2f
+1:	movq	%rax, (%rdi)
+	movq	%rax, 8(%rdi)
+	addq	$16, %rdi
+	subl	$2, %ecx
+	jg	1b
+	movq	%rdx, %rax
+	jmp	.Lga_ret
+2:	rep stosq
 	movq	%rdx, %rax
 .Lga_ret:
 	popq	%rbx

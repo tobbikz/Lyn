@@ -1,0 +1,11 @@
+m/stty
+i/sys
+/// stty size                 how many lines and columns the terminal has
+f/main()>U/io{
+  a:=args()
+  ?len(a)!=1 or str_join(a,"")!="size"{r:=sys.fail("stty size")}
+  b:=ffi_mem(8)
+  r:=ffi_int(ffi_sym(0,"ioctl"),[0,21523,b])
+  ?r!=0{r=sys.fail("the standard input is not a terminal")}
+  r=sys.line(str_join([str_int(ffi_get(b,0,2)),str_int(ffi_get(b,2,2))]," "))
+}

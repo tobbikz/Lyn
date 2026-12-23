@@ -1,0 +1,25 @@
+m/seq
+i/sys
+/// seq [FROM [STEP]] TO      whole numbers, a line each
+f/main()>U/io{
+  a:=args()
+  n:=len(a)
+  ?n<1 or n>3{r:=sys.fail("seq [FROM [STEP]] TO")}
+  from:=1
+  step:=1
+  to:=sys.number(get(a,n-1))
+  ?n>1{from=sys.number(get(a,0))}
+  ?n>2{step=sys.number(get(a,1))}
+  ?step==0{r:=sys.fail("the step is 0")}
+  out:=[]
+  r:=0
+  @(step>0 and from<=to) or (step<0 and from>=to){
+    out=push(out,str_int(from))
+    from=from+step
+    ?len(out)>9999{
+      r=sys.line(str_join(out,"\n"))
+      out=[]
+    }
+  }
+  ?len(out)>0{r=sys.line(str_join(out,"\n"))}
+}
