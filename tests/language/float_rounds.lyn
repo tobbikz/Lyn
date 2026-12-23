@@ -1,0 +1,138 @@
+/// Loops of Floats where each round waits for the one before it: done eight rounds at a time, some of them with a guess that is checked. The digits are the same,
+/// with few rounds and with many, also when the guess is wrong, and with infinities, zeros with a sign and what is no number.
+m/float_rounds
+f/pair(x0:F,y0:F,n:I)>F/io{
+  x:=x0
+  y:=y0
+  i:=0
+  t:=0
+  @i<n{
+    a:=x+y*0.01
+    b:=y-x*0.01
+    x=a
+    y=b
+    t=t+3
+    i=i+1
+  }
+  print(i) print(t) print(x)
+  ^y
+}
+f/step(x0:F,y0:F,n:I)>F/io{
+  x:=x0
+  y:=y0
+  i:=5
+  @i<n{
+    a:=fma(y,0.001,x)
+    b:=fma(x,0.0-0.001,y)
+    x=a
+    y=b
+    i=i+1
+  }
+  print(i) print(x)
+  ^y
+}
+f/kept(x0:F,u0:F,w0:F,c:F,n:I)>F/io{
+  x:=x0
+  y:=x0
+  z:=0.0
+  u:=u0
+  w:=w0
+  i:=1
+  @i<n{
+    x=fma(0.0000001,x,u)
+    y=x
+    z=fma(w,w,w)
+    u=c
+    w=w
+    i=i+1
+  }
+  print(i) print(y) print(z) print(u)
+  ^x
+}
+f/near(x0:F,y0:F,n:I)>F/io{
+  x:=x0
+  y:=y0
+  i:=0
+  @i<n{
+    a:=(x+y*0.06)*0.9
+    b:=y*0.9-x*0.05
+    x=a
+    y=b
+    i=i+1
+  }
+  print(x)
+  ^y
+}
+f/main()>U/io{
+  %n~[0,1,17,23,24,25,40003]{print(pair(1.0,0.0,n))}
+  print(pair(0.0-0.0,0.0,30)) print(pair(1.0/0.0,1.0,30)) print(pair(0.001,1000.0,50000))
+  %n~[5,29,30,40003]{print(step(1.0,0.0,n))}
+  print(kept(1.0,0.7,3.3,0.0,65)) print(kept(0.0-2.7,0.7,0.123,0.5,63))
+  print(near(1.0,2.0,60)) print(near(3.0,0.7,40000))
+}
+// expect: 0
+// expect: 0
+// expect: 1
+// expect: 0
+// expect: 1
+// expect: 3
+// expect: 1
+// expect: -0.01
+// expect: 17
+// expect: 51
+// expect: 0.9864237876264308
+// expect: -0.16932061860554432
+// expect: 23
+// expect: 69
+// expect: 0.97478844910202
+// expect: -0.22823236244924708
+// expect: 24
+// expect: 72
+// expect: 0.9725061254775276
+// expect: -0.2379802469402673
+// expect: 25
+// expect: 75
+// expect: 0.9701263230081248
+// expect: -0.24770530819504255
+// expect: 40003
+// expect: 120009
+// expect: -3.77630845226694
+// expect: 6.3516221946426805
+// expect: 30
+// expect: 90
+// expect: 0
+// expect: 0
+// expect: 30
+// expect: 90
+// expect: -nan
+// expect: -nan
+// expect: 50000
+// expect: 150000
+// expect: -5517.7179124690765
+// expect: -10859.597228334107
+// expect: 5
+// expect: 1
+// expect: 0
+// expect: 29
+// expect: 0.9997240106258654
+// expect: -0.023997976042503654
+// expect: 30
+// expect: 0.9997000126498229
+// expect: -0.02499770005312952
+// expect: 40003
+// expect: -0.6788785746374971
+// expect: -0.7615330279482022
+// expect: 65
+// expect: 0
+// expect: 14.19
+// expect: 0
+// expect: 0
+// expect: 63
+// expect: 0.500000050000005
+// expect: 0.138129
+// expect: 0.5
+// expect: 0.500000050000005
+// expect: -0.0031787427397472192
+// expect: -0.0031727739387704193
+// expect: 9.88131291682493e-324
+// expect: 2.47032822920623e-323
