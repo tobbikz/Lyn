@@ -13585,10 +13585,10 @@ ovgen:
 	movl	B(%rbp,%rcx), %ecx
 	cmpl	%ecx, B(%rbp,%r13)
 	jne	32f
+	testq	%r14, %r14			/* it ends when i + ovcadj gets there, and this one is not after that */
+	js	32f
 	cmpq	%r14, ovcadj(%rip)
-	jne	32f
-	testq	%r14, %r14
-	je	3b
+	jge	3b
 32:	movl	(%rax), %eax
 	movl	$RDX, %edi
 	call	oload
