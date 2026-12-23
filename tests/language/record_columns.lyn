@@ -1,0 +1,53 @@
+/// A list of records that only one variable has keeps each field apart. Nobody sees it: as a value, in another variable, given to a function, or with a record of another shape.
+m/record_columns
+r/P{x:I w:F name:S on:B}
+f/make(n:I)>L[P]{
+  ps:=[]
+  %i~range(0,n){ps=push(ps,P{x:i w:to_float(i)/4.0 name:str_concat("n",str_int(i)) on:i>2})}
+  ^ps
+}
+f/tell(ps:L[P])>I/io{
+  t:=0
+  u:=""
+  f:=0.0
+  %p~ps{
+    t=t+p.x
+    f=f+p.w
+    u=str_concat(u,p.name)
+    ?p.on{t=t+1000}
+  }
+  print(u) print(f)
+  ^t
+}
+f/main()>U/io{
+  print(tell(make(12)))
+  ps:=[]
+  i:=0
+  @i<40{ps=push(ps,P{x:i*i w:0.5 name:"q" on:false}) i=i+1}
+  t:=0
+  %p~ps{t=t+p.x}
+  print(t) print(len(ps))
+  %p~ps{?len(ps)<50{ps=push(ps,P{x:1 w:1.5 name:str_int(p.x) on:true})} t=t+p.x}
+  print(t) print(len(ps))
+  qs:=ps
+  ps=push(ps,P{x:7 w:7.0 name:"seven" on:true})
+  print(len(qs)) print(len(ps)) print(get(ps,50).name) print(get(qs,49).name)
+  ps=[]
+  ps=push(ps,P{x:3 w:2.0 name:"new" on:true})
+  print(tell(ps)) print(get(ps,0))
+}
+// expect: n0n1n2n3n4n5n6n7n8n9n10n11
+// expect: 16.5
+// expect: 9066
+// expect: 20540
+// expect: 40
+// expect: 41080
+// expect: 50
+// expect: 50
+// expect: 51
+// expect: seven
+// expect: 81
+// expect: new
+// expect: 2
+// expect: 1003
+// expect: P{x:3,w:2,name:new,on:true}

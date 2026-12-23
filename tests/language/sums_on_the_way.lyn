@@ -1,0 +1,66 @@
+/// A list with what a sum has in each round, and questions about it: also with numbers so big that they are not done four at a time.
+m/sums_on_the_way
+f/on(xs:L[I],s0:I)>I/io{
+  zs:=[]
+  s:=s0
+  hi:=0
+  n:=0
+  %x~xs{
+    s=s+x
+    zs=push(zs,s)
+    ?s>hi{hi=s}
+    ?s>5000{n=n+1}
+  }
+  print(len(zs)) print(hi) print(n)
+  h:=0
+  %z~zs{h=h*3+z-(h*3+z)/1000003*1000003}
+  print(h)
+  ^s
+}
+f/before(xs:L[I])>I{
+  zs:=[]
+  s:=0
+  %x~xs{
+    zs=push(zs,s)
+    ?x>3 and x<90{s=s+x}:{s=s-1}
+  }
+  t:=0
+  %z~zs{t=t+z}
+  ^t+s
+}
+f/list(n:I,big:I)>L[I]{
+  xs:=[]
+  %i~range(0,n){xs=push(xs,i*37-i*37/101*101-20+big)}
+  ^xs
+}
+f/main()>U/io{
+  print(on(list(1000,0),0)) print(on(list(33,0),0-7)) print(on(list(5,0),9)) print(on(list(700,1000000000000),4)) print(on(list(300,0),4611686018427380000))
+  print(before(list(1000,0))) print(before(list(2,0)))
+}
+// expect: 1000
+// expect: 30010
+// expect: 834
+// expect: 949506
+// expect: 30010
+// expect: 33
+// expect: 992
+// expect: 0
+// expect: -578544
+// expect: 992
+// expect: 5
+// expect: 77
+// expect: 0
+// expect: 38
+// expect: 77
+// expect: 700
+// expect: 700000000020976
+// expect: 700
+// expect: 61815
+// expect: 700000000020976
+// expect: 300
+// expect: 4611686018427388968
+// expect: 300
+// expect: 112364
+// expect: 4611686018427388968
+// expect: 15881183
+// expect: 15

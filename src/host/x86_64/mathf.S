@@ -1,6 +1,7 @@
 /* Mathematics on Float, ours: no libm.
  *
  *   sin cos tan asin acos atan (x) > F      atan2(y,x) > F      exp ln sqrt floor ceil (x) > F      pow(x,y) > F
+ *   fma(a,b,c) > F   a*b+c, rounded once: the nearest to the exact one, in any processor
  *   An Int is taken as a Float. Angles are radians. What has no answer (ln(0-1), sqrt(0-1)) is not a number, as in every language.
  *
  * Each ma_ function has x in xmm0 (y in xmm1) and leaves its answer in xmm0. Range reduction, small tables and polynomials that were made
@@ -279,8 +280,8 @@ mt_1100: .double 1100.0
 	.text
 
 /* has it FMA? once */
-	.type	ma_fma, @function
-ma_fma:
+	.type	ma_hasf, @function
+ma_hasf:
 	movl	ma_has(%rip), %eax
 	testl	%eax, %eax
 	je	1f
@@ -304,7 +305,7 @@ ma_fma:
 	movl	$1, %ecx
 2:	movl	%ecx, ma_has(%rip)
 	popq	%rbx
-	jmp	ma_fma
+	jmp	ma_hasf
 	.local	ma_has
 	.comm	ma_has, 4, 4
 
@@ -1094,6 +1095,248 @@ ma_floor:
 	orpd	%xmm1, %xmm0
 9:	ret
 
+/* ---- a*b+c rounded once ---- */
+
+	.globl	ma_fma, ma_fmas
+ma_fma:
+	cmpl	$1, ma_has(%rip)
+	jne	1f
+	vfmadd213sd %xmm2, %xmm1, %xmm0
+	ret
+1:	cmpl	$0, ma_has(%rip)
+	jne	ma_fmas
+	subq	$24, %rsp
+	movsd	%xmm0, (%rsp)
+	movsd	%xmm1, 8(%rsp)
+	movsd	%xmm2, 16(%rsp)
+	call	ma_hasf
+	movsd	(%rsp), %xmm0
+	movsd	8(%rsp), %xmm1
+	movsd	16(%rsp), %xmm2
+	addq	$24, %rsp
+	jmp	ma_fma
+/* the same without that unit: with whole numbers of 128 bits. All registers but xmm0 are kept */
+ma_fmas:
+	.irp	r, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, rbx, rbp, r12, r13
+	pushq	%\r
+	.endr
+	movabsq	$0x7ff0000000000000, %r11
+	movq	%xmm0, %rsi
+	movq	%xmm1, %rdi
+	movq	%xmm2, %rbp
+	.irp	r, rsi, rdi			/* infinite, or not a number: as the two operations say */
+	movq	%\r, %rax
+	andq	%r11, %rax
+	cmpq	%r11, %rax
+	je	.Lfs_two
+	.endr
+	movq	%rbp, %rax
+	andq	%r11, %rax
+	cmpq	%r11, %rax
+	je	.Lfs_c
+	leaq	(%rsi,%rsi), %rax		/* a product that is 0 has no digits to lose */
+	testq	%rax, %rax
+	je	.Lfs_two
+	leaq	(%rdi,%rdi), %rax
+	testq	%rax, %rax
+	je	.Lfs_two
+	movq	%rsi, %rbx
+	xorq	%rdi, %rbx			/* the sign of the product */
+	movq	%rsi, %rax
+	call	.Lfs_split
+	movq	%rax, %r8
+	movq	%rcx, %r9
+	movq	%rdi, %rax
+	call	.Lfs_split
+	addq	%rcx, %r9			/* r9 its exponent */
+	mulq	%r8				/* rdx:rax the product, 106 bits at most */
+	bsrq	%rdx, %rcx
+	jne	1f
+	bsrq	%rax, %rcx
+	subq	$64, %rcx
+1:	movl	$61, %esi			/* its first bit to the place 125 */
+	subl	%ecx, %esi
+	subq	%rsi, %r9
+	movl	%esi, %ecx
+	call	.Lfs_left
+	leaq	(%rbp,%rbp), %rcx
+	testq	%rcx, %rcx
+	jne	2f
+	xorl	%r8d, %r8d			/* only the product */
+	xorl	%r10d, %r10d
+	jmp	.Lfs_round
+2:	movq	%rax, %r12			/* rdx:r12 the product; r8:r10 the other one, r13 its exponent */
+	movq	%rdx, %r13
+	movq	%rbp, %rax
+	call	.Lfs_split
+	bsrq	%rax, %rdx
+	movl	$61, %esi
+	subl	%edx, %esi			/* (64 more: it goes to the high half) */
+	xchgq	%rcx, %rsi			/* cl how much, rsi the exponent */
+	shlq	%cl, %rax
+	subq	%rcx, %rsi
+	subq	$64, %rsi
+	movq	%rax, %r8
+	xorl	%r10d, %r10d
+	movq	%r13, %rdx
+	movq	%r12, %rax
+	movq	%rsi, %r13
+	cmpq	%r13, %r9			/* the big one goes first: rdx:rax r9, and its sign in rbx */
+	jge	3f
+	xchgq	%r8, %rdx
+	xchgq	%r10, %rax
+	xchgq	%r13, %r9
+	xchgq	%rbp, %rbx
+3:	movq	%r9, %rcx			/* the other one as many places to the right. What falls: a 1 in the last one */
+	subq	%r13, %rcx
+	je	6f
+	cmpq	$127, %rcx
+	jbe	4f
+	xorl	%r8d, %r8d
+	movl	$1, %r10d
+	jmp	6f
+4:	xorl	%esi, %esi
+	cmpl	$64, %ecx
+	jb	5f
+	testq	%r10, %r10
+	setne	%sil
+	movq	%r8, %r10
+	xorl	%r8d, %r8d
+	subl	$64, %ecx
+5:	xorl	%edi, %edi
+	movq	%r10, %r11
+	shrdq	%cl, %r10, %rdi
+	testl	%ecx, %ecx
+	je	51f
+	testq	%rdi, %rdi
+	setne	%dil
+	movzbl	%dil, %edi
+	orq	%rdi, %rsi
+	shrdq	%cl, %r8, %r10
+	shrq	%cl, %r8
+51:	orq	%rsi, %r10
+6:	movq	%rbx, %rcx
+	xorq	%rbp, %rcx
+	js	7f
+	addq	%r10, %rax
+	adcq	%r8, %rdx
+	jmp	.Lfs_round
+7:	subq	%r10, %rax
+	sbbq	%r8, %rdx
+	jnc	8f
+	notq	%rdx				/* it was the smaller one */
+	negq	%rax
+	sbbq	$-1, %rdx
+	movq	%rbp, %rbx
+8:	movq	%rax, %rcx
+	orq	%rdx, %rcx
+	jne	.Lfs_round
+	xorpd	%xmm0, %xmm0			/* nothing is left: 0 */
+	jmp	.Lfs_out
+.Lfs_round:					/* rdx:rax 2^r9, not 0, sign rbx */
+	bsrq	%rdx, %rcx
+	je	1f
+	addq	$64, %rcx
+	jmp	2f
+1:	bsrq	%rax, %rcx
+2:	addq	%r9, %rcx			/* the exponent of its first bit */
+	cmpq	$1023, %rcx
+	jg	.Lfs_big
+	leaq	-52(%rcx), %rsi			/* and that of the last one that stays */
+	cmpq	$-1074, %rsi
+	jge	3f
+	movq	$-1074, %rsi
+3:	movq	%rsi, %r12
+	subq	%r9, %rsi			/* so many go away */
+	jle	7f
+	xorl	%r8d, %r8d			/* r8 the first of those that go, at the top, and whether there is something after it */
+	cmpq	$128, %rsi
+	jb	31f
+	je	32f
+	xorl	%eax, %eax			/* less than half of the least one */
+	jmp	8f
+32:	movq	%rdx, %r8
+	orq	$1, %r8
+	xorl	%eax, %eax
+	jmp	5f
+31:	movl	%esi, %ecx
+	xorl	%edi, %edi
+	cmpl	$64, %ecx
+	jb	4f
+	movq	%rax, %rdi			/* what falls first */
+	movq	%rdx, %rax
+	xorl	%edx, %edx
+	subl	$64, %ecx
+	jne	4f
+	movq	%rdi, %r8
+	jmp	5f
+4:	shrdq	%cl, %rax, %r8
+	testq	%rdi, %rdi
+	je	41f
+	orq	$1, %r8
+41:	shrdq	%cl, %rdx, %rax
+	shrq	%cl, %rdx
+5:	btq	$63, %r8			/* the nearest; at half, the even one */
+	jnc	8f
+	shlq	$1, %r8
+	jne	6f
+	testl	$1, %eax
+	je	8f
+6:	incq	%rax
+	jmp	8f
+7:	negq	%rsi
+	movl	%esi, %ecx
+	shlq	%cl, %rax
+8:	btq	$52, %rax			/* with its first bit or, near 0, without */
+	jc	81f
+	btq	$53, %rax
+	jnc	82f
+81:	leaq	1074(%r12), %rcx
+	shlq	$52, %rcx
+	addq	%rcx, %rax
+82:	btrq	$63, %rbx
+	jnc	83f
+	btsq	$63, %rax
+83:	movq	%rax, %xmm0
+	jmp	.Lfs_out
+.Lfs_big:
+	movabsq	$0x7ff0000000000000, %rax
+	jmp	82b
+.Lfs_c:						/* only c: that is the answer */
+	movapd	%xmm2, %xmm0
+	addsd	%xmm2, %xmm0
+	jmp	.Lfs_out
+.Lfs_two:
+	mulsd	%xmm1, %xmm0
+	addsd	%xmm2, %xmm0
+.Lfs_out:
+	.irp	r, r13, r12, rbp, rbx, r11, r10, r9, r8, rdi, rsi, rdx, rcx, rax
+	popq	%\r
+	.endr
+	ret
+.Lfs_split:					/* the bits rax > rax 2^rcx, without sign */
+	movq	%rax, %rcx
+	shrq	$52, %rcx
+	andl	$2047, %ecx
+	shlq	$12, %rax
+	shrq	$12, %rax
+	testl	%ecx, %ecx
+	je	1f
+	btsq	$52, %rax
+	subq	$1075, %rcx
+	ret
+1:	movq	$-1074, %rcx
+	ret
+.Lfs_left:					/* rdx:rax ecx places */
+	cmpl	$64, %ecx
+	jb	1f
+	movq	%rax, %rdx
+	xorl	%eax, %eax
+	subl	$64, %ecx
+1:	shldq	%cl, %rax, %rdx
+	shlq	%cl, %rax
+	ret
+
 /* ---- a processor without FMA: with the x87 unit, 64 bits ---- */
 	.macro	X87A name, n
 \name:	cmpl	$0, ma_has(%rip)
@@ -1101,7 +1344,7 @@ ma_floor:
 	subq	$24, %rsp
 	movsd	%xmm0, (%rsp)
 	movsd	%xmm1, 8(%rsp)
-	call	ma_fma
+	call	ma_hasf
 	movsd	(%rsp), %xmm0
 	movsd	8(%rsp), %xmm1
 	leaq	24(%rsp), %rsp
@@ -1292,6 +1535,7 @@ ma_tab:						/* name, function, how many arguments */
 	MA	sqrt, 1
 	MA	floor, 1
 	MA	ceil, 1
+	MA	fma, 3
 	.quad	0
 	.macro	MH name, n
 	.globl	n_\name, h_\name
@@ -1319,6 +1563,7 @@ h_\name:
 	MH	sqrt, 1
 	MH	floor, 1
 	MH	ceil, 1
+	MH	fma, 3
 h_math1:
 	xorl	%edi, %edi
 	call	ma_arg
@@ -1332,6 +1577,21 @@ h_math2:
 	movl	$1, %edi
 	call	ma_arg
 	movapd	%xmm0, %xmm1
+	movsd	40(%rsp), %xmm0
+	call	*48(%rsp)
+	addq	$56, %rsp
+	jmp	ma_give
+h_math3:
+	xorl	%edi, %edi
+	call	ma_arg
+	movsd	%xmm0, 40(%rsp)
+	movl	$1, %edi
+	call	ma_arg
+	movsd	%xmm0, 32(%rsp)
+	movl	$2, %edi
+	call	ma_arg
+	movapd	%xmm0, %xmm2
+	movsd	32(%rsp), %xmm1
 	movsd	40(%rsp), %xmm0
 	call	*48(%rsp)
 	addq	$56, %rsp

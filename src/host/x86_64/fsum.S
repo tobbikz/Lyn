@@ -563,7 +563,7 @@ nat_filt:
 	pushq	%r13
 	pushq	%r14
 	pushq	%r15
-	subq	$8, %rsp
+	subq	$24, %rsp			/* 0 how many one by one  8 where it began, and with how many */
 	AVXQ	.Lft_no
 	leaq	nat_fa(%rip), %rbx
 	movq	(%rbx), %r12
@@ -573,6 +573,9 @@ nat_filt:
 	movq	24(%rbx), %rbp
 	testq	%r12, %r12
 	js	.Lft_no
+	movq	%r12, 8(%rsp)
+	movslq	32(%rbp), %rax
+	movq	%rax, 16(%rsp)
 .Lft_go:
 	movslq	32(%rbp), %r14
 	movq	8(%rbp), %r15			/* the last place where four can be written, and one more */
@@ -597,114 +600,152 @@ nat_filt:
 	jne	2f
 1:	movl	$15, %r8d
 2:	movl	32(%rbx), %edx
-	leaq	-4(%r13), %r10
-	leaq	-4(%r15), %r11
+	/* eight at a time: so many times as there are numbers and there is room for all of them */
+	.macro	FTN
+	movq	%r13, %r10
+	subq	%r12, %r10
+	movq	%r15, %r11
+	subq	%r14, %r11
+	cmpq	%r11, %r10
+	cmovgq	%r11, %r10
+	sarq	$3, %r10
+	jle	.Lft_one
+	leaq	(%rdi,%r14,8), %r14		/* where it writes */
+	.endm
+	.macro	FTE				/* some number has more than 32 bits, or they are all done */
+	subq	%rdi, %r14
+	sarq	$3, %r14
+	jmp	.Lft_one
+	.endm
+	.macro	FTL no				/* the next eight, and whether they have 32 bits */
+	vmovdqu	(%rsi,%r12,8), %ymm0
+	vmovdqu	32(%rsi,%r12,8), %ymm6
+	vpaddq	%ymm8, %ymm0, %ymm1
+	vpaddq	%ymm8, %ymm6, %ymm7
+	vpor	%ymm7, %ymm1, %ymm1
+	vptest	%ymm9, %ymm1
+	jne	\no
+	.endm
+	.macro	FTG x, m			/* those of x that m says, times and more, go to their places */
+	vmovmskpd \m, %eax
+	xorl	%r8d, %eax
+	vpmuldq	%ymm13, \x, \x
+	movl	%eax, %ecx
+	vpaddq	%ymm14, \x, \x
+	shll	$5, %ecx
+	vmovdqu	(%r9,%rcx), %ymm5
+	vpermd	\x, %ymm5, \x
+	vmovdqu	\x, (%r14)
+	popcntl	%eax, %eax
+	leaq	(%r14,%rax,8), %r14
+	.endm
 	testl	%edx, %edx
 	je	.Lft_all
 	andl	$-2, %ecx
 	cmpl	$4, %ecx
 	je	.Lft_eq
-	/* below or above */
-	.balign	16
-3:	cmpq	%r10, %r12
-	jg	.Lft_one
-	cmpq	%r11, %r14
-	jg	.Lft_one
-	vmovdqu	(%rsi,%r12,8), %ymm0
-	vpaddq	%ymm8, %ymm0, %ymm1
-	vptest	%ymm9, %ymm1
-	jne	.Lft_one
-	vpand	%ymm10, %ymm0, %ymm3
 	cmpl	$2, %edx
-	je	31f
+	je	.Lft_andb
+	movl	40(%rbx), %ecx
+	cmpl	$14, %ecx			/* 12 13 below  14 15 above */
+	jae	.Lft_ab
+	FTN
+	.balign	32
+3:	FTL	31f
 	vpmuldq	%ymm10, %ymm0, %ymm3
+	vpmuldq	%ymm10, %ymm6, %ymm4
 	vpaddq	%ymm11, %ymm3, %ymm3
-31:	vpcmpgtq %ymm12, %ymm3, %ymm4
-	cmpl	$14, 40(%rbx)			/* 12 13 below  14 15 above */
+	vpaddq	%ymm11, %ymm4, %ymm4
+	vpcmpgtq %ymm3, %ymm12, %ymm3
+	vpcmpgtq %ymm4, %ymm12, %ymm4
+	FTG	%ymm0, %ymm3
+	FTG	%ymm6, %ymm4
+	addq	$8, %r12
+	decl	%r10d
+	jne	3b
+31:	FTE
+.Lft_ab:
+	FTN
+	.balign	32
+3:	FTL	31f
+	vpmuldq	%ymm10, %ymm0, %ymm3
+	vpmuldq	%ymm10, %ymm6, %ymm4
+	vpaddq	%ymm11, %ymm3, %ymm3
+	vpaddq	%ymm11, %ymm4, %ymm4
+	vpcmpgtq %ymm12, %ymm3, %ymm3
+	vpcmpgtq %ymm12, %ymm4, %ymm4
+	FTG	%ymm0, %ymm3
+	FTG	%ymm6, %ymm4
+	addq	$8, %r12
+	decl	%r10d
+	jne	3b
+31:	FTE
+.Lft_andb:					/* a few bits, below or above */
+	movl	40(%rbx), %ecx
+	FTN
+3:	FTL	31f
+	vpand	%ymm10, %ymm0, %ymm3
+	vpand	%ymm10, %ymm6, %ymm4
+	cmpl	$14, 40(%rbx)
 	jae	32f
-	vpcmpgtq %ymm3, %ymm12, %ymm4
-32:	vmovmskpd %ymm4, %eax
-	xorl	%r8d, %eax
-	vpmuldq	%ymm13, %ymm0, %ymm2
-	vpaddq	%ymm14, %ymm2, %ymm2
-	movl	%eax, %ecx
-	shll	$5, %ecx
-	vmovdqu	(%r9,%rcx), %ymm5
-	vpermd	%ymm2, %ymm5, %ymm2
-	vmovdqu	%ymm2, (%rdi,%r14,8)
-	popcntl	%eax, %eax
-	addq	%rax, %r14
-	addq	$4, %r12
-	jmp	3b
+	vpcmpgtq %ymm3, %ymm12, %ymm3
+	vpcmpgtq %ymm4, %ymm12, %ymm4
+	jmp	33f
+32:	vpcmpgtq %ymm12, %ymm3, %ymm3
+	vpcmpgtq %ymm12, %ymm4, %ymm4
+33:	FTG	%ymm0, %ymm3
+	FTG	%ymm6, %ymm4
+	addq	$8, %r12
+	decl	%r10d
+	jne	3b
+31:	FTE
 .Lft_eq:
 	cmpl	$2, %edx
 	je	.Lft_and
-	.balign	16
-4:	cmpq	%r10, %r12
-	jg	.Lft_one
-	cmpq	%r11, %r14
-	jg	.Lft_one
-	vmovdqu	(%rsi,%r12,8), %ymm0
-	vpaddq	%ymm8, %ymm0, %ymm1
-	vptest	%ymm9, %ymm1
-	jne	.Lft_one
+	FTN
+	.balign	32
+3:	FTL	31f
 	vpmuldq	%ymm10, %ymm0, %ymm3
+	vpmuldq	%ymm10, %ymm6, %ymm4
 	vpaddq	%ymm11, %ymm3, %ymm3
-	vpcmpeqq %ymm12, %ymm3, %ymm4
-	vmovmskpd %ymm4, %eax
-	xorl	%r8d, %eax
-	vpmuldq	%ymm13, %ymm0, %ymm2
-	vpaddq	%ymm14, %ymm2, %ymm2
-	movl	%eax, %ecx
-	shll	$5, %ecx
-	vmovdqu	(%r9,%rcx), %ymm5
-	vpermd	%ymm2, %ymm5, %ymm2
-	vmovdqu	%ymm2, (%rdi,%r14,8)
-	popcntl	%eax, %eax
-	addq	%rax, %r14
-	addq	$4, %r12
-	jmp	4b
-	.balign	16
+	vpaddq	%ymm11, %ymm4, %ymm4
+	vpcmpeqq %ymm12, %ymm3, %ymm3
+	vpcmpeqq %ymm12, %ymm4, %ymm4
+	FTG	%ymm0, %ymm3
+	FTG	%ymm6, %ymm4
+	addq	$8, %r12
+	decl	%r10d
+	jne	3b
+31:	FTE
 .Lft_and:
-	cmpq	%r10, %r12
-	jg	.Lft_one
-	cmpq	%r11, %r14
-	jg	.Lft_one
-	vmovdqu	(%rsi,%r12,8), %ymm0
-	vpaddq	%ymm8, %ymm0, %ymm1
-	vptest	%ymm9, %ymm1
-	jne	.Lft_one
+	FTN
+	.balign	32
+3:	FTL	31f
 	vpand	%ymm10, %ymm0, %ymm3
-	vpcmpeqq %ymm12, %ymm3, %ymm4
-	vmovmskpd %ymm4, %eax
-	xorl	%r8d, %eax
-	vpmuldq	%ymm13, %ymm0, %ymm2
-	vpaddq	%ymm14, %ymm2, %ymm2
-	movl	%eax, %ecx
-	shll	$5, %ecx
-	vmovdqu	(%r9,%rcx), %ymm5
-	vpermd	%ymm2, %ymm5, %ymm2
-	vmovdqu	%ymm2, (%rdi,%r14,8)
-	popcntl	%eax, %eax
-	addq	%rax, %r14
-	addq	$4, %r12
-	jmp	.Lft_and
-	.balign	16
+	vpand	%ymm10, %ymm6, %ymm4
+	vpcmpeqq %ymm12, %ymm3, %ymm3
+	vpcmpeqq %ymm12, %ymm4, %ymm4
+	FTG	%ymm0, %ymm3
+	FTG	%ymm6, %ymm4
+	addq	$8, %r12
+	decl	%r10d
+	jne	3b
+31:	FTE
 .Lft_all:
-	cmpq	%r10, %r12
-	jg	.Lft_one
-	cmpq	%r11, %r14
-	jg	.Lft_one
-	vmovdqu	(%rsi,%r12,8), %ymm0
-	vpaddq	%ymm8, %ymm0, %ymm1
-	vptest	%ymm9, %ymm1
-	jne	.Lft_one
-	vpmuldq	%ymm13, %ymm0, %ymm2
-	vpaddq	%ymm14, %ymm2, %ymm2
-	vmovdqu	%ymm2, (%rdi,%r14,8)
-	addq	$4, %r14
-	addq	$4, %r12
-	jmp	.Lft_all
+	FTN
+	.balign	32
+3:	FTL	31f
+	vpmuldq	%ymm13, %ymm0, %ymm0
+	vpmuldq	%ymm13, %ymm6, %ymm6
+	vpaddq	%ymm14, %ymm0, %ymm0
+	vpaddq	%ymm14, %ymm6, %ymm6
+	vmovdqu	%ymm0, (%r14)
+	vmovdqu	%ymm6, 32(%r14)
+	addq	$64, %r14
+	addq	$8, %r12
+	decl	%r10d
+	jne	3b
+31:	FTE
 .Lft_one:					/* eight of them, one after another */
 	movl	%r14d, 32(%rbp)
 	movl	$8, (%rsp)
@@ -751,12 +792,41 @@ nat_filt:
 	decl	(%rsp)
 	jne	5b
 	leaq	nat_fa(%rip), %rbx
+	movslq	32(%rbp), %rax			/* no room? Then for all that will be there, if it goes on like this */
+	leaq	8(%rax), %rcx
+	cmpq	8(%rbp), %rcx
+	jbe	.Lft_go
+	subq	16(%rsp), %rax
+	cmpq	$32, %rax
+	jl	.Lft_go
+	leaq	(%rax,%rax,8), %rax
+	movq	%r13, %rcx
+	subq	%r12, %rcx
+	mulq	%rcx
+	movq	%r12, %rcx
+	subq	8(%rsp), %rcx
+	shlq	$3, %rcx
+	cmpq	%rcx, %rdx
+	jae	.Lft_go
+	divq	%rcx
+	movslq	32(%rbp), %rcx
+	leaq	32(%rax,%rcx), %rdx		/* the usual way when it is less than twice as much, but at the end */
+	leaq	(%rcx,%rcx), %rax
+	cmpq	%rax, %rdx
+	jae	8f
+	cmpq	$256, %rcx
+	jb	.Lft_go
+8:	movq	%rsi, %r14
+	movq	%rbp, %rdi
+	movq	%rdx, %rsi
+	call	nat_wants
+	movq	%r14, %rsi
 	jmp	.Lft_go
 .Lft_end:
 	movq	%r12, nat_fa(%rip)
 	vzeroupper
 .Lft_no:
-	addq	$8, %rsp
+	addq	$24, %rsp
 	popq	%r15
 	popq	%r14
 	popq	%r13
@@ -823,6 +893,7 @@ ft_0123: .quad	0, 1, 2, 3, 4
 	.macro	FTP a, b, c, d
 	.long	2*\a, 2*\a+1, 2*\b, 2*\b+1, 2*\c, 2*\c+1, 2*\d, 2*\d+1
 	.endm
+	.globl	ft_perm
 ft_perm:					/* those of four that go first: a bit each */
 	FTP	0, 0, 0, 0
 	FTP	0, 0, 0, 0
