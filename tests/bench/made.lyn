@@ -1,0 +1,14 @@
+m/made
+r/P{x:I y:I name:S}
+f/main()>U/io{
+  t:=0
+  r:=0
+  @r<20{
+    ps:=[]
+    i:=0
+    @i<100000{ps=push(ps,P{x:i y:i*3 name:"p"}) i=i+1}
+    %p~ps{t=t+p.x+p.y}
+    r=r+1
+  }
+  print(t)
+}

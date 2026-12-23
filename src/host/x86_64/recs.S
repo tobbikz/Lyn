@@ -13,6 +13,7 @@
  */
 	.section	.note.GNU-stack,"",@progbits
 	.set	RN, 64				/* fields at most */
+	.set	PKR, 49				/* a list of records that only this variable has */
 	.text
 
 	.macro	RIN n=8
@@ -23,6 +24,15 @@
 	pushq	%r15
 	pushq	%rbp
 	subq	$\n, %rsp
+	.endm
+	.macro	ROUT_ n=8
+	addq	$\n, %rsp
+	popq	%rbp
+	popq	%r15
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbx
 	.endm
 	.macro	ROUT n=8
 	addq	$\n, %rsp
@@ -1367,7 +1377,8 @@ rcols:
 	shlq	$4, %rcx
 	rep movsq
 	/* before it: i:=0 */
-	movl	$2, %esi
+	movl	40(%rsp), %esi
+	addl	$2, %esi
 	call	rblock
 	movq	%rax, %r12
 	xorl	%edi, %edi
@@ -1401,12 +1412,43 @@ rcols:
 	call	rtwo
 	movq	8(%rsp), %rcx
 	movq	%rax, 24(%rcx)
+	xorl	%r14d, %r14d			/* and after it nobody reads the columns */
+611:	cmpl	24(%rbp), %r14d
+	jge	613f
+	movl	%r14d, %edi
+	call	rused
+	testl	%eax, %eax
+	je	612f
+	movl	$88, %edi
+	call	rroom
+	movl	$7, (%rax)
+	pushq	%rax
+	pushq	%rax
+	movl	%r14d, %edi
+	movl	$1, %esi
+	call	rfvar
+	movq	%rax, %rsi
+	popq	%rdx
+	popq	%rdx
+	movl	$2, %edi
+	call	rput
+612:	incl	%r14d
+	jmp	611b
+613:
 	/* and before: the list, its columns, and the question */
 	movl	40(%rsp), %esi
 	addl	$2, %esi
 	call	rblock
 	movq	%rax, %r15
-	movq	r_p(%rip), %rdi
+	movq	120(%rbx), %rax
+	movl	$1, rl_more(%rip)
+	cmpl	$2, (%rax)			/* a variable: from there */
+	jne	60f
+	movl	$0, rl_more(%rip)
+	movq	16(%rax), %rax
+	movq	%rax, (%rsp)
+	jmp	61f
+60:	movq	r_p(%rip), %rdi
 	leaq	r_l(%rip), %rsi
 	call	rname
 	movq	%rax, (%rsp)
@@ -1414,7 +1456,7 @@ rcols:
 	movq	120(%rbx), %rdx
 	movl	$1, %edi
 	call	rput
-	xorl	%r14d, %r14d
+61:	xorl	%r14d, %r14d
 7:	cmpl	24(%rbp), %r14d
 	jge	72f
 	movl	%r14d, %edi
@@ -1463,7 +1505,8 @@ rcols:
 	movq	%rax, %rdi
 	movq	32(%rsp), %rsi
 	movq	%r12, %rdx
-	movl	$2, %ecx
+	movl	40(%rsp), %ecx
+	addl	$2, %ecx
 	movq	%r13, %r8
 	call	rif
 	movl	$88, %edi
@@ -1474,7 +1517,8 @@ rcols:
 	movq	%rbx, %rdi
 	movq	%r15, %rdx
 	movl	40(%rsp), %ecx
-	addl	$2, %ecx
+	incl	%ecx
+	addl	rl_more(%rip), %ecx
 	xorl	%r8d, %r8d
 	call	rif
 	movq	8(%rsp), %rax
@@ -1483,6 +1527,8 @@ rcols:
 	xorl	%eax, %eax
 	ROUT	56
 
+	.local	rl_more
+	.comm	rl_more, 4, 4			/* 1 the list was no variable: it has one now */
 /* ---- the row of a list of lists ---------------------------------------------------------------------------------------------------------- */
 
 /* get(g, i) with g and i that do not change in the loop, first argument of get or of len: r_row */
@@ -1921,6 +1967,528 @@ rsum:
 8:	xorl	%eax, %eax
 	ROUT	24
 
+/* ---- a list that gets records ----------------------------------------------------------------------------------------------------------------
+ *
+ *     @i<n{ .. ps=push(ps,P{x:i y:i*3 name:"p"}) .. }    ps:x:=[] ps:y:=[]  @i<n{ .. ps:x=push(ps:x,i) ps:y=push(ps:y,i*3) .. }  ps=\1rows(ps,P{x:ps:x y:ps:y name:"p"})
+ *
+ * when the loop does not look at ps, and each field is a number, or always the same text. Then opt.S sees a loop of numbers and lists of them.
+ */
+/* what each statement and each expression says about it. r_dry 1 they are only looked at: who finds what cannot be sets r_bad */
+rmk_s:
+	RIN
+	movq	%rdi, %rbx
+	movl	(%rbx), %eax
+	cmpl	$2, %eax
+	ja	3f
+	movq	16(%rbx), %r12
+	testq	%r12, %r12
+	je	9f
+	cmpl	$2, %eax
+	jne	1f
+	call	rmk_q
+	testl	%eax, %eax
+	jne	5f
+1:	cmpq	$0, r_p(%rip)			/* another thing goes to it */
+	je	9f
+	movq	8(%rbx), %rdi
+	movq	r_p(%rip), %rsi
+	testq	%rdi, %rdi
+	je	9f
+	call	rsame
+	je	8f
+	jmp	9f
+3:	cmpl	$7, %eax
+	jne	9f
+	cmpq	$0, r_p(%rip)
+	je	9f
+	movq	112(%rbx), %rdi
+	movq	r_p(%rip), %rsi
+	call	rsame
+	jne	9f
+8:	movl	$1, r_bad(%rip)
+9:	xorl	%eax, %eax
+	ROUT
+5:	movq	32(%r12), %rax			/* a record for it. What it has inside is looked at too */
+	movq	8(%rax), %rbp
+	xorl	%r14d, %r14d
+51:	cmpl	40(%rbp), %r14d
+	jge	52f
+	movq	32(%rbp), %rax
+	leaq	(%rax,%r14,8), %rdi
+	call	rwalke
+	incl	%r14d
+	jmp	51b
+52:	cmpl	$0, r_bad(%rip)
+	jne	7f
+	cmpl	$0, r_dry(%rip)
+	jne	7f
+	movl	4(%rbx), %eax			/* written again: one push for each number */
+	movl	%eax, r_line(%rip)
+	movl	40(%rbp), %esi
+	call	rblock
+	movq	%rax, %r15
+	xorl	%r14d, %r14d
+	xorl	%r13d, %r13d
+6:	cmpl	40(%rbp), %r14d
+	jge	62f
+	movq	32(%rbp), %rax
+	movq	(%rax,%r14,8), %rdx
+	cmpl	$1, (%rdx)
+	je	61f
+	pushq	%rdx
+	pushq	%rdx
+	movq	24(%rbp), %rax
+	movq	(%rax,%r14,8), %rsi
+	call	rmk_col
+	movq	%rax, %r12
+	movq	%rax, %rdi
+	call	rvar
+	movq	%rax, %rsi
+	popq	%rdx
+	popq	%rdx
+	leaq	n_push(%rip), %rdi
+	xorl	%ecx, %ecx
+	call	rcall
+	movq	%rax, %rdx
+	movq	%r12, %rsi
+	movl	$2, %edi
+	call	rput
+	incl	%r13d
+61:	incl	%r14d
+	jmp	6b
+62:	movl	$88, %edi
+	call	rroom
+	movl	$8, (%rax)
+	movq	$1, 8(%rax)
+	movq	%rax, %rsi
+	movq	%rbx, %rdi
+	movq	%r15, %rdx
+	movl	%r13d, %ecx
+	xorl	%r8d, %r8d
+	call	rif
+7:	movl	$1, %eax
+	ROUT
+/* is the statement rbx, that gives r12, a push of a record to itself, as the other ones? > eax. The first one says which: r_p, r_mk */
+rmk_q:
+	pushq	%r13
+	pushq	%r14
+	pushq	%rbp
+	cmpl	$3, (%r12)
+	jne	8f
+	cmpl	$2, 40(%r12)
+	jne	8f
+	movq	24(%r12), %rdi
+	leaq	n_push(%rip), %rsi
+	call	rsame
+	jne	8f
+	movq	32(%r12), %rax
+	movq	8(%rax), %rbp
+	movq	(%rax), %rax
+	cmpl	$2, (%rax)
+	jne	8f
+	cmpl	$10, (%rbp)
+	jne	8f
+	movq	16(%rax), %rdi
+	movq	8(%rbx), %rsi
+	call	rsame
+	jne	8f
+	cmpq	$0, r_p(%rip)
+	jne	1f
+	cmpl	$0, r_dry(%rip)
+	je	8f
+	movq	16(%rbp), %rdi
+	call	rdecl
+	testq	%rax, %rax
+	je	8f
+	movq	%rax, r_dec(%rip)
+	movl	40(%rbp), %ecx
+	cmpl	24(%rax), %ecx
+	jne	8f
+	decl	%ecx
+	cmpl	$8, %ecx
+	jae	8f
+	movq	8(%rbx), %rdi
+	call	rmk_here
+	testl	%eax, %eax
+	je	8f
+	movq	8(%rbx), %rax
+	movq	%rax, r_p(%rip)
+	movq	%rbp, r_mk(%rip)
+	jmp	2f
+1:	movq	8(%rbx), %rdi
+	movq	r_p(%rip), %rsi
+	call	rsame
+	jne	8f
+	cmpq	%rbp, r_mk(%rip)
+	je	7f
+	movq	r_mk(%rip), %rax		/* another one, the same fields in the same places */
+	movq	16(%rax), %rdi
+	movq	16(%rbp), %rsi
+	call	rsame
+	jne	8f
+	movq	r_mk(%rip), %rax
+	movl	40(%rax), %eax
+	cmpl	%eax, 40(%rbp)
+	jne	8f
+2:	cmpl	$0, r_dry(%rip)
+	je	7f
+	xorl	%r13d, %r13d
+	xorl	%r14d, %r14d			/* how many are numbers */
+3:	cmpl	40(%rbp), %r13d
+	jge	6f
+	movq	24(%rbp), %rax
+	movq	(%rax,%r13,8), %rdi
+	movq	r_mk(%rip), %rax
+	movq	24(%rax), %rax
+	movq	(%rax,%r13,8), %rsi
+	call	rsame
+	jne	5f
+	movq	24(%rbp), %rax
+	movq	(%rax,%r13,8), %rsi
+	call	rfield				/* > which one of its kind, or -1 */
+	testl	%eax, %eax
+	js	5f
+	movq	r_dec(%rip), %rcx
+	movq	16(%rcx), %rcx
+	movslq	%eax, %rdx
+	movl	(%rcx,%rdx,4), %edx
+	movq	32(%rbp), %rax
+	movq	(%rax,%r13,8), %rdi
+	cmpl	$1, (%rdi)
+	je	4f
+	incl	%r14d
+	cmpl	$1, %edx
+	je	31f
+	cmpl	$4, %edx
+	jne	5f
+31:	incl	%r13d
+	jmp	3b
+4:	cmpl	$1, %edx			/* a text */
+	je	5f
+	cmpl	$3, %edx
+	je	5f
+	cmpl	$4, %edx
+	je	5f
+	movq	16(%rdi), %rdi
+	movq	r_mk(%rip), %rax
+	movq	32(%rax), %rax
+	movq	(%rax,%r13,8), %rax
+	cmpl	$1, (%rax)
+	jne	5f
+	movq	16(%rax), %rsi
+	call	rsame
+	je	31b
+5:	movl	$1, r_bad(%rip)
+	jmp	8f
+6:	testl	%r14d, %r14d
+	je	5b
+7:	movl	$1, %eax
+	jmp	9f
+8:	xorl	%eax, %eax
+9:	popq	%rbp
+	popq	%r14
+	popq	%r13
+	ret
+rmk_e:
+	movq	(%rdi), %rax
+	movl	(%rax), %ecx
+	cmpl	$12, %ecx
+	je	1f
+	cmpl	$13, %ecx
+	je	1f
+	cmpl	$14, %ecx
+	je	1f
+	cmpl	$15, %ecx
+	je	1f
+	cmpl	$2, %ecx
+	jne	2f
+	cmpl	$2, r_dry(%rip)			/* the second time: who is it */
+	jne	2f
+	movq	16(%rax), %rdi
+	movq	r_p(%rip), %rsi
+	subq	$8, %rsp
+	call	rsame
+	leaq	8(%rsp), %rsp
+	jne	2f
+1:	movl	$1, r_bad(%rip)
+2:	xorl	%eax, %eax
+	ret
+/* the variable of the field rsi */
+rmk_col:
+	movq	r_p(%rip), %rdi
+	jmp	rname
+/* does the variable rdi begin in the loop that we are in, or in no loop? > eax */
+rmk_here:
+	RIN
+	movq	%rdi, %rbx
+	movslq	r_n(%rip), %r12
+	leaq	r_names(%rip), %r13
+1:	decq	%r12
+	cmpl	r_lb(%rip), %r12d
+	jl	2f
+	movq	(%r13,%r12,8), %rsi
+	movq	%rbx, %rdi
+	call	rsame
+	jne	1b
+	movl	$1, %eax
+	ROUT
+2:	xorl	%eax, %eax
+	ROUT
+/* the loop rdi > rax it, that is somewhere else now, or 0 */
+rmakes:
+	RIN	8
+	movq	%rdi, %rbx
+	movq	$0, r_p(%rip)
+	movl	$0, r_bad(%rip)
+	movl	$0, r_stop(%rip)
+	movl	$1, r_dry(%rip)
+	RVIS	rmk_s, rmk_e
+	movl	$1, %esi
+	call	rwalk
+	cmpl	$0, r_bad(%rip)
+	jne	8f
+	cmpq	$0, r_p(%rip)
+	je	8f
+	movl	$2, r_dry(%rip)
+	movq	%rbx, %rdi
+	movl	$1, %esi
+	call	rwalk
+	cmpl	$0, r_bad(%rip)
+	jne	8f
+	movq	r_mk(%rip), %rbp
+	movq	%rbx, %rdi
+	movl	$1, %esi
+	call	rcopys
+	movq	%rax, %r12
+	movl	$0, r_dry(%rip)
+	movq	%r12, %rdi
+	movl	$1, %esi
+	call	rwalk
+	movl	4(%rbx), %eax
+	movl	%eax, r_line(%rip)
+	movl	$88, %edi			/* the record of the lists */
+	call	rroom
+	movq	%rax, %r13
+	movq	%rax, %rdi
+	movq	%rbp, %rsi
+	movl	$11, %ecx
+	rep	movsq
+	movslq	40(%rbp), %rdi
+	shlq	$3, %rdi
+	addq	$8, %rdi
+	call	rroom
+	movq	%rax, 32(%r13)
+	movl	40(%rbp), %esi
+	addl	$2, %esi
+	call	rblock
+	movq	%rax, %r14
+	xorl	%r15d, %r15d
+1:	cmpl	40(%rbp), %r15d
+	jge	3f
+	movq	32(%rbp), %rax
+	movq	(%rax,%r15,8), %rdx
+	cmpl	$1, (%rdx)
+	je	2f
+	movq	24(%rbp), %rax
+	movq	(%rax,%r15,8), %rsi
+	call	rmk_col
+	movq	%rax, (%rsp)
+	movl	$88, %edi
+	call	rroom
+	movl	$7, (%rax)			/* [] */
+	movq	%rax, %rdx
+	movq	(%rsp), %rsi
+	movl	$1, %edi
+	call	rput
+	movq	(%rsp), %rdi
+	call	rbind
+	movq	(%rsp), %rdi
+	call	rvar
+	movq	%rax, %rdx
+2:	movq	32(%r13), %rax
+	movq	%rdx, (%rax,%r15,8)
+	incl	%r15d
+	jmp	1b
+3:	movq	r_at(%rip), %rdi		/* the loop */
+	movq	%rdi, (%rsp)
+	movq	%r12, %rsi
+	movl	$16, %ecx
+	rep	movsq
+	subq	$-128, r_at(%rip)
+	movq	r_p(%rip), %rdi
+	call	rvar
+	movq	%rax, %rsi
+	movq	%r13, %rdx
+	leaq	k_rows(%rip), %rdi
+	xorl	%ecx, %ecx
+	call	rcall
+	movq	%rax, %rdx
+	movq	r_p(%rip), %rsi
+	movl	$2, %edi
+	call	rput
+	movl	$88, %edi
+	call	rroom
+	movl	$8, (%rax)
+	movq	$1, 8(%rax)
+	movq	%rax, %rsi
+	movq	%r14, %rdx
+	movq	r_at(%rip), %rcx
+	subq	%r14, %rcx
+	shrq	$7, %rcx
+	movq	%rbx, %rdi
+	xorl	%r8d, %r8d
+	call	rif
+	movq	(%rsp), %rax
+	ROUT	8
+8:	movl	$0, r_bad(%rip)
+	movl	$0, r_dry(%rip)
+	xorl	%eax, %eax
+	ROUT	8
+	.local	r_mk, r_lb
+	.comm	r_mk, 8, 8			/* the first of those records */
+	.comm	r_lb, 4, 4			/* the names from here on are of the loop that we are in */
+
+/* what those lists have goes to the variable rdi, a list: rsi the name of the record, rdx 16 for each field (its name, the variable of its list or the
+ * text), ecx how many, r8d which ones are texts */
+	.globl	nat_rows
+	.type	nat_rows, @function
+nat_rows:
+	RIN	56+48*8				/* 0 the name  8 texts  16 how many records  24 room  56 a record */
+	movq	%rdi, %rbx
+	movq	%rdx, %r12
+	movl	%ecx, %r13d
+	movq	%rsi, (%rsp)
+	movl	%r8d, 8(%rsp)
+	xorl	%r14d, %r14d
+	movl	$1, %r15d			/* all of them are numbers here */
+	movabsq	$9223372036854775807, %rax
+	movq	%rax, 24(%rsp)
+1:	cmpl	%r13d, %r14d
+	jge	2f
+	btl	%r14d, 8(%rsp)
+	jc	13f
+	movq	%r14, %rax
+	shlq	$4, %rax
+	movq	8(%r12,%rax), %rdi
+	movslq	32(%rdi), %rcx
+	movq	%rcx, 16(%rsp)
+	testq	%rcx, %rcx
+	je	.Lnw_out
+	call	nat_wide
+	movl	(%rdi), %eax
+	subl	$44, %eax			/* PKI PKF */
+	cmpl	$1, %eax
+	jbe	11f
+	xorl	%r15d, %r15d
+11:	movq	8(%rdi), %rax
+	cmpq	24(%rsp), %rax
+	cmovgq	24(%rsp), %rax
+	movq	%rax, 24(%rsp)
+13:	incl	%r14d
+	jmp	1b
+2:	testl	%r15d, %r15d
+	je	5f
+	cmpl	$4, (%rbx)
+	jne	5f
+	cmpl	$0, 32(%rbx)
+	jne	5f
+	cmpl	$0, gc_on(%rip)
+	je	5f
+	leal	(%r13,%r13,2), %edi
+	leal	24(,%rdi,8), %edi
+	call	aalloc
+	movq	%rax, %rbp
+	movq	(%rsp), %rax
+	movq	%rax, (%rbp)
+	movq	%r13, 8(%rbp)
+	movq	$0, 16(%rbp)
+	xorl	%r14d, %r14d
+3:	cmpl	%r13d, %r14d
+	jge	4f
+	movq	%r14, %rax
+	shlq	$4, %rax
+	leaq	(%r12,%rax), %rsi
+	leaq	(%r14,%r14,2), %rax
+	leaq	24(%rbp,%rax,8), %r15
+	movq	(%rsi), %rax
+	movq	%rax, (%r15)
+	movq	8(%rsi), %rdi
+	btl	%r14d, 8(%rsp)
+	jc	32f
+	movl	(%rdi), %eax
+	subl	$44, %eax
+	leaq	1(,%rax,4), %rax		/* 1 or 5 */
+	movq	%rax, 8(%r15)
+	movq	24(%rdi), %rax
+	movq	%rax, 16(%r15)
+	cmpq	$1, 16(%rdi)
+	je	31f
+	movq	$1, 16(%rbp)			/* somebody else has it: it stays */
+31:	movq	$4, (%rdi)			/* that variable has nothing now */
+	movq	$0, 8(%rdi)
+	movq	$0, 16(%rdi)
+	movq	$0, 24(%rdi)
+	movq	$0, 32(%rdi)
+	incl	%r14d
+	jmp	3b
+32:	movq	$2, 8(%r15)
+	movq	%rdi, 32(%rsp)
+	movq	24(%rsp), %rdi
+	shlq	$3, %rdi
+	call	aalloc
+	movq	%rax, 16(%r15)
+	movq	%rax, %rdi
+	movq	32(%rsp), %rax
+	movq	16(%rsp), %rcx
+	rep	stosq
+	incl	%r14d
+	jmp	3b
+4:	movq	$49, (%rbx)			/* PKR */
+	movq	24(%rsp), %rax
+	movq	%rax, 8(%rbx)
+	movq	$0, 16(%rbx)
+	movq	%rbp, 24(%rbx)
+	movq	16(%rsp), %rax
+	movq	%rax, 32(%rbx)
+	jmp	.Lnw_out
+5:	xorl	%r15d, %r15d			/* one after another */
+51:	cmpq	16(%rsp), %r15
+	jge	.Lnw_out
+	xorl	%r14d, %r14d
+52:	cmpl	%r13d, %r14d
+	jge	56f
+	leaq	(%r14,%r14,2), %rbp
+	shlq	$4, %rbp
+	leaq	56(%rsp,%rbp), %rbp
+	movq	%r14, %rax
+	shlq	$4, %rax
+	leaq	(%r12,%rax), %rsi
+	movq	(%rsi), %rax
+	movq	%rax, (%rbp)
+	movq	8(%rsi), %rsi
+	btl	%r14d, 8(%rsp)
+	jc	54f
+	leaq	8(%rbp), %rdi
+	movq	%r15, %rdx
+	call	nat_get
+	jmp	55f
+54:	movq	$2, 8(%rbp)
+	movq	$0, 16(%rbp)
+	movq	%rsi, 24(%rbp)
+	movq	$0, 32(%rbp)
+	movq	$0, 40(%rbp)
+55:	incl	%r14d
+	jmp	52b
+56:	movq	%rbx, %rdi
+	movq	(%rsp), %rsi
+	leaq	56(%rsp), %rdx
+	movl	%r13d, %ecx
+	call	nat_pushrec
+	incq	%r15
+	jmp	51b
+.Lnw_out:
+	ROUT	56+48*8
+
 /* ---- all of a function ------------------------------------------------------------------------------------------------------------------- */
 
 /* the statements rdi, esi of them */
@@ -1984,7 +2552,16 @@ rloop:
 	RIN
 	movq	%rdi, %rbx
 	movl	r_n(%rip), %r13d
-	movl	$6, %r12d
+	movl	r_lb(%rip), %r14d
+	movl	$2, %r12d			/* lists that get records */
+5:	movq	%rbx, %rdi
+	call	rmakes
+	testq	%rax, %rax
+	je	6f
+	movq	%rax, %rbx
+	decl	%r12d
+	jne	5b
+6:	movl	$6, %r12d
 1:	movq	%rbx, %rdi			/* a record at a time, a row at a time */
 	call	rrecord
 	testq	%rax, %rax
@@ -2014,10 +2591,13 @@ rloop:
 	jne	4f
 	movq	112(%rbx), %rdi
 	call	rbind
-4:	movq	64(%rbx), %rdi
+4:	movl	r_n(%rip), %eax
+	movl	%eax, r_lb(%rip)
+	movq	64(%rbx), %rdi
 	movl	72(%rbx), %esi
 	call	rdo
 	movl	%r13d, r_n(%rip)
+	movl	%r14d, r_lb(%rip)
 	ROUT
 
 /* the function rdi, before it is compiled for the first time */
@@ -2040,6 +2620,7 @@ recs_fn:
 	movq	%rbx, r_f(%rip)
 	movl	$0, r_n(%rip)
 	movl	$0, r_deep(%rip)
+	movl	$0, r_lb(%rip)
 	movl	$0, r_rows(%rip)
 	movq	80(%rbx), %rdi			/* a closure in it may write any of its variables */
 	movl	88(%rbx), %esi
@@ -3139,6 +3720,8 @@ nat_col:
 	movq	$0, 16(%rbx)
 	movq	$0, 24(%rbx)
 	movq	$0, 32(%rbx)
+	cmpl	$PKR, (%rsi)
+	je	rows_col
 	cmpl	$4, (%rsi)
 	jne	9f
 	movq	24(%rsi), %r12
@@ -3241,6 +3824,298 @@ nat_col:
 7:	movq	%rcx, (%rbx)
 9:	ROUT
 
+/* ---- lists of records that are made here ----------------------------------------------------------------------------------------------------
+ *
+ * `ps = push(ps, P{x:.. y:..})`, when nobody else has the list: each field of all of them goes one after another, 8 bytes each. The variable has the
+ * kind PKR: 24 what it has (below), 32 how many, 8 for how many there is room. Only a variable has that kind (jpk), as with those of numbers (jit.S):
+ * who wants it as a value finds a list like any other (nat_unpack), and from then on it is one.
+ *	0 the name of the record  8 how many fields  16 how many variables read its columns  24.. of each field: its name, its kind, where
+ */
+	.set	PKRN, 16			/* fields at most */
+/* the variable at rdi, a list, gets one more: a record rsi, its fields at rdx (48 each: name, value), ecx how many */
+	.globl	nat_pushrec
+	.type	nat_pushrec, @function
+nat_pushrec:
+	cmpl	$PKR, (%rdi)
+	jne	5f
+	movq	24(%rdi), %r8
+	cmpq	(%r8), %rsi
+	jne	8f
+	cmpq	8(%r8), %rcx
+	jne	8f
+	movslq	32(%rdi), %rax
+	cmpq	8(%rdi), %rax
+	jae	4f
+1:	leaq	24(%r8), %r9			/* are they as the other ones? */
+	movq	%rdx, %r10
+	movl	%ecx, %r11d
+2:	movq	(%r10), %rax
+	cmpq	(%r9), %rax
+	jne	8f
+	movl	8(%r10), %eax
+	cmpl	8(%r9), %eax
+	jne	8f
+	addq	$24, %r9
+	addq	$48, %r10
+	decl	%r11d
+	jne	2b
+	leaq	24(%r8), %r9
+	movslq	32(%rdi), %rax
+3:	xorl	%r10d, %r10d
+	movl	8(%r9), %esi
+	cmpl	$2, %esi
+	sete	%r10b				/* a text is 8 later */
+	movq	16(%rdx,%r10,8), %rsi
+	movq	16(%r9), %r10
+	movq	%rsi, (%r10,%rax,8)
+	addq	$24, %r9
+	addq	$48, %rdx
+	decl	%ecx
+	jne	3b
+	incq	%rax
+	movq	%rax, 32(%rdi)
+	ret
+4:	RIN					/* there is no room */
+	movq	%rdi, %rbx
+	movq	%rsi, %r14
+	movq	%rdx, %r12
+	movq	%rcx, %r13
+	movq	8(%rbx), %rsi
+	addq	%rsi, %rsi
+	call	rows_room
+	movq	%rbx, %rdi
+	movq	%r12, %rdx
+	movq	%r13, %rcx
+	movq	24(%rbx), %r8
+	movq	%r14, %rsi
+	ROUT_
+	jmp	1b
+5:	cmpl	$4, (%rdi)			/* the first one? */
+	jne	8f
+	cmpl	$0, 32(%rdi)
+	jne	8f
+	cmpl	$0, gc_on(%rip)
+	je	8f
+	leal	-1(%rcx), %eax
+	cmpl	$PKRN, %eax
+	jae	8f
+	movl	%ecx, %r11d
+	movq	%rdx, %r10
+6:	movl	8(%r10), %eax
+	cmpl	$5, %eax
+	ja	8f
+	movl	$1<<1|1<<2|1<<3|1<<5, %r9d
+	btl	%eax, %r9d
+	jnc	8f
+	addq	$48, %r10
+	decl	%r11d
+	jne	6b
+	RIN
+	movq	%rdi, %rbx
+	movq	%rsi, %r14
+	movq	%rdx, %r12
+	movq	%rcx, %r13
+	leaq	(%r13,%r13,2), %rdi
+	leaq	24(,%rdi,8), %rdi
+	call	aalloc
+	movq	%r14, (%rax)
+	movq	%r13, 8(%rax)
+	movq	$0, 16(%rax)
+	leaq	24(%rax), %r9
+	movq	%r12, %r10
+	movl	%r13d, %r11d
+7:	movq	(%r10), %rcx
+	movq	%rcx, (%r9)
+	movl	8(%r10), %ecx
+	movq	%rcx, 8(%r9)
+	movq	$0, 16(%r9)
+	addq	$24, %r9
+	addq	$48, %r10
+	decl	%r11d
+	jne	7b
+	movq	%rax, 24(%rbx)
+	movq	$PKR, (%rbx)
+	movq	$0, 8(%rbx)
+	movq	$0, 16(%rbx)
+	movq	$0, 32(%rbx)
+	movq	%rbx, %rdi
+	movl	$8, %esi
+	call	rows_room
+	movq	%rbx, %rdi
+	movq	%r12, %rdx
+	movq	%r13, %rcx
+	movq	24(%rbx), %r8
+	movq	%r14, %rsi
+	ROUT_
+	jmp	1b
+8:	RIN	40				/* a record as any other */
+	movq	%rdi, %rbx
+	movq	%rsp, %rdi
+	call	nat_rec
+	movq	%rbx, %rdi
+	movq	%rsp, %rsi
+	call	nat_push
+	ROUT	40
+
+/* the columns of the variable rdi will have room for rsi */
+rows_room:
+	RIN
+	movq	%rdi, %rbx
+	movq	%rsi, %r12
+	movq	24(%rbx), %r13
+	movslq	32(%rbx), %r14
+	movq	8(%r13), %r15
+	leaq	24(%r13), %rbp
+1:	cmpl	$2, 8(%rbp)
+	je	2f
+	cmpq	$0, 16(%r13)
+	jne	3f
+	movq	16(%rbp), %rdi
+	leaq	(,%r14,8), %rsi
+	leaq	(,%r12,8), %rdx
+	call	gc_grow
+	jmp	5f
+2:	leaq	(,%r12,8), %rdi			/* the collector looks at texts */
+	call	aalloc
+	jmp	4f
+3:	leaq	(,%r12,8), %rdi
+	call	gc_raw
+4:	movq	16(%rbp), %rsi
+	movq	%rax, %rdi
+	movq	%r14, %rcx
+	rep movsq
+5:	movq	%rax, 16(%rbp)
+	addq	$24, %rbp
+	decq	%r15
+	jne	1b
+	movq	%r12, 8(%rbx)
+	ROUT
+
+/* the variable at rdi, of the kind PKR, is a list like any other */
+	.globl	nat_unrows
+	.type	nat_unrows, @function
+nat_unrows:
+	RIN	24
+	movq	%rdi, %rbx
+	movq	24(%rbx), %r12
+	movslq	32(%rbx), %r13
+	leaq	(%r13,%r13,4), %rdi
+	shlq	$3, %rdi
+	call	aalloc
+	movq	%rax, (%rsp)
+	movq	8(%r12), %r14
+	xorl	%r15d, %r15d
+	xorl	%ebp, %ebp			/* the places for their fields: of 16 records at a time */
+1:	cmpq	%r13, %r15
+	jge	5f
+	testl	$15, %r15d
+	jne	2f
+	movq	%r13, %rdi
+	subq	%r15, %rdi
+	movl	$16, %eax
+	cmpq	%rax, %rdi
+	cmovgq	%rax, %rdi
+	imulq	%r14, %rdi
+	leaq	(%rdi,%rdi,2), %rdi
+	shlq	$4, %rdi
+	call	aalloc
+	movq	%rax, %rbp
+2:	leaq	(%r15,%r15,4), %rax
+	movq	(%rsp), %rdi
+	leaq	(%rdi,%rax,8), %rdi
+	movq	$6, (%rdi)
+	movq	(%r12), %rax
+	movq	%rax, 16(%rdi)
+	movq	%rbp, 24(%rdi)
+	movq	%r14, 32(%rdi)
+	leaq	24(%r12), %r9
+	movl	%r14d, %ecx
+3:	movq	(%r9), %rax
+	movq	%rax, (%rbp)
+	movq	8(%r9), %rdx
+	movq	%rdx, 8(%rbp)
+	xorl	%esi, %esi
+	cmpl	$2, %edx
+	sete	%sil
+	movq	16(%r9), %rax
+	movq	(%rax,%r15,8), %rax
+	movq	%rax, 16(%rbp,%rsi,8)
+	addq	$24, %r9
+	addq	$48, %rbp
+	decl	%ecx
+	jne	3b
+	incq	%r15
+	jmp	1b
+5:	movq	(%rsp), %rax
+	movq	$4, (%rbx)
+	movq	$0, 8(%rbx)
+	movq	$0, 16(%rbx)
+	movq	%rax, 24(%rbx)
+	ROUT	24
+
+/* nat_col of one of those: the column is there */
+rows_col:
+	movq	24(%rsi), %r12
+	movslq	32(%rsi), %r13
+	movq	%rdx, %r14
+	movl	%ecx, %r15d
+	movl	8(%r12), %ebp
+	movq	%r12, %r9
+1:	addq	$24, %r9
+	decl	%ebp
+	js	9f
+	movq	(%r9), %rdi
+	movq	%r14, %rsi
+	call	rsame
+	jne	1b
+	movl	%r15d, %eax
+	cmpl	$4, %eax
+	jne	2f
+	incl	%eax
+2:	cmpl	%eax, 8(%r9)
+	jne	9f
+	incq	16(%r12)
+	movq	16(%r9), %rax
+	call	.Lnc_put
+	movq	%r12, 16(%rbx)			/* whose it is */
+	ROUT
+/* the variable at rdi, one of those, gets another thing: its columns are free, when nobody else reads them */
+	.globl	rows_drop
+rows_drop:
+	movq	$4, (%rdi)
+	movq	24(%rdi), %rax
+	movq	$0, 8(%rdi)
+	movq	$0, 24(%rdi)
+	movq	$0, 32(%rdi)
+	cmpq	$0, 16(%rax)
+	jne	2f
+	pushq	%rbx
+	pushq	%r12
+	subq	$8, %rsp
+	leaq	24(%rax), %rbx
+	movq	8(%rax), %r12
+1:	movq	16(%rbx), %rdi
+	movq	$0, 16(%rbx)
+	call	gc_drop
+	addq	$24, %rbx
+	decq	%r12
+	jne	1b
+	addq	$8, %rsp
+	popq	%r12
+	popq	%rbx
+2:	ret
+.Lnc_put:
+	movq	%rax, 24(%rbx)
+	movq	%r13, 32(%rbx)
+	movq	%r13, 8(%rbx)
+	movl	$44, %ecx
+	cmpl	$4, %r15d
+	jne	1f
+	incl	%ecx
+1:	movq	%rcx, (%rbx)
+	ret
+9:	ROUT
+
 /* element number rdx of the list rsi, when it is there and is a list, to rdi; false when not */
 	.globl	nat_listrow
 	.type	nat_listrow, @function
@@ -3291,7 +4166,7 @@ nat_rfld:
 	ret
 
 	.section	.rodata
-	.globl	k_is, k_int, k_bool, k_flo, k_col, k_row, k_ok
+	.globl	k_is, k_int, k_bool, k_flo, k_col, k_row, k_ok, k_rows
 k_is:	.byte	1
 	.string	"is"
 k_int:	.byte	1
@@ -3304,6 +4179,8 @@ k_col:	.byte	1
 	.string	"col"
 k_row:	.byte	1
 	.string	"row"
+k_rows:	.byte	1
+	.string	"rows"
 k_ok:	.byte	1
 	.string	"ok"
 k_get:	.string	"get"
