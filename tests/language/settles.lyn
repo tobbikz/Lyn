@@ -1,0 +1,52 @@
+/// A loop of Floats that comes to a number that does not change ends as if it had gone on: the same digits, and the same index after it.
+m/settles
+f/root(a:F,n:I)>F/io{
+  x:=a
+  i:=0
+  @i<n{x=(x+a/x)*0.5 i=i+1}
+  print(i)
+  ^x
+}
+f/both(n:I)>F/io{
+  x:=1.0
+  y:=0.0
+  i:=3
+  @i<n{x=y*0.5+0.75 y=x*0.25-0.1 i=i+1}
+  print(i) print(y)
+  ^x
+}
+f/never(n:I)>F{
+  x:=0.3
+  %i~range(0,n){x=3.9*x*(1.0-x)}
+  ^x
+}
+f/sign(n:I)>F{
+  x:=0.0
+  i:=0
+  @i<n{x=0.0-x*1.0 x=x*(0.0-1.0) i=i+1}
+  ^1.0/x
+}
+f/main()>U/io{
+  print(root(2.0,3)) print(root(2.0,100)) print(root(2.0,0)) print(root(1000000007.0,1000000000))
+  print(both(2)) print(both(9)) print(both(5000)) print(never(1000)) print(sign(7)) print(sign(8))
+}
+// expect: 3
+// expect: 1.4142156862745097
+// expect: 100
+// expect: 1.414213562373095
+// expect: 0
+// expect: 2
+// expect: 1000000000
+// expect: 31622.776712363513
+// expect: 3
+// expect: 0
+// expect: 1
+// expect: 9
+// expect: 0.09999961853027342
+// expect: 0.7999984741210937
+// expect: 5000
+// expect: 0.1
+// expect: 0.8
+// expect: 0.5918380868798642
+// expect: -inf
+// expect: -inf

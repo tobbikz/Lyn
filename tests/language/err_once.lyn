@@ -1,0 +1,13 @@
+/// A call that is made once, before the loop, says its error where it is, and after what the program had shown.
+m/erronce
+f/down(a:I,b:I)>I{
+  ?a<1{^100/b}
+  ^down(a-1,b)*2
+}
+f/main()>U/io{
+  print("so far")
+  t:=0
+  %i~range(0,4){t=t+down(2,0)}
+  print(t)
+}
+// expect-err: lyn: E514: division by zero (in fn erronce.down) at err_once.lyn:4
