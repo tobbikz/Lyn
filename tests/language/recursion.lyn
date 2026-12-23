@@ -1,0 +1,25 @@
+m/recursion
+/// functions that call themselves: numbers below 0, big ones, from one place and from two, and at the end
+f/fib(n:I)>I{?n<2{^n} ^fib(n-1)+fib(n-2)}
+f/ack(m:I,n:I)>I{?m==0{^n+1} ?n==0{^ack(m-1,1)} ^ack(m-1,ack(m,n-1))}
+f/down(n:I)>I{?n<0-50{^n} ^down(n-7)+1}
+f/even(n:I,a:I)>I{?n==0{^a} ^even(n-1,a+n)}
+f/walk(n:I,d:I)>I{?n<=0{^d} ^walk(n-1,d*2+1)+walk(n-2,d*2)}
+f/half(n:I)>I{?n>0-3&&n<3{^n} ^half(n/2)-half(n/3)}
+f/main()>U/io{
+  print(fib(24)) print(fib(0-5))
+  print(ack(2,9))
+  print(down(1000)) print(down(0-60))
+  print(even(900,0))
+  print(walk(14,1))
+  print(half(3000000)) print(half(0-1000000))
+}
+// expect: 46368
+// expect: -5
+// expect: 21
+// expect: 94
+// expect: -60
+// expect: 405450
+// expect: 3053109
+// expect: -4404
+// expect: -5657

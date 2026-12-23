@@ -87,7 +87,37 @@ gc_oom:
 	.globl	gc_alloc
 	.type	gc_alloc, @function
 gc_alloc:
-	pushq	%rsi
+	cmpq	$256, %rdi			/* a small one, when there is one waiting: most of them */
+	ja	2f
+	movl	gc_stress(%rip), %eax
+	orl	prof_on(%rip), %eax
+	jne	2f
+	movq	gc_used(%rip), %rax
+	cmpq	gc_limit(%rip), %rax
+	ja	2f
+	leaq	15(%rdi), %rcx
+	shrq	$4, %rcx
+	leaq	gc_map16(%rip), %rdx
+	movzbl	(%rdx,%rcx), %ecx
+	leaq	gc_free(%rip), %rdx
+	leaq	(%rdx,%rcx,8), %rdx
+	movq	(%rdx), %rax
+	testq	%rax, %rax
+	je	2f
+	movq	(%rax), %rdi
+	notq	%rdi
+	movq	%rdi, (%rdx)
+	leaq	gc_sz(%rip), %rdx
+	movl	(%rdx,%rcx,4), %ecx
+	addq	%rcx, gc_used(%rip)
+	leaq	(%rax,%rcx), %rdi
+	negq	%rcx
+1:	movq	$0, (%rdi,%rcx)
+	movq	$0, 8(%rdi,%rcx)
+	addq	$16, %rcx
+	jne	1b
+	ret
+2:	pushq	%rsi
 	pushq	%r8
 	pushq	%r9
 	pushq	%r10
@@ -723,6 +753,7 @@ c_oom:	.string	"E508: out of memory"
 	.globl	gc_on, gc_base, gc_live, gc_runs, gc_used, gc_total, gc_ns, gc_busy
 gc_total: .skip	8				/* bytes before the last collection */
 gc_ns:	.skip	8				/* time spent collecting */
+	.globl	gc_heap, gc_top
 gc_heap: .skip	8
 gc_cls:	.skip	8
 gc_len:	.skip	8
