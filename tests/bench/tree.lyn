@@ -1,0 +1,11 @@
+m/tree
+f/walk(n:I,x:I)>I{
+  ?n==0{^x-x/7*7}
+  ^walk(n-1,x*2+1)+walk(n-1,x*3+2)
+}
+f/main()>U/io{
+  t:=0
+  n:=17
+  @n<24{t=t+walk(n,1) n=n+1}
+  print(t)
+}

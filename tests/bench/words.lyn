@@ -1,0 +1,13 @@
+m/words
+f/main()>U/io{
+  ws:=[]
+  i:=0
+  @i<3000{ws=push(ws,str_concat("word",str_int(i*7))) i=i+1}
+  m:=map_new()
+  r:=0
+  @r<300{
+    %w~ws{m=map_set(m,w,map_or(m,w,0)+1)}
+    r=r+1
+  }
+  print(map_or(m,"word77",0))
+}

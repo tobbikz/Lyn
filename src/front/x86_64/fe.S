@@ -6769,8 +6769,14 @@ compact_only_gate:
 	movslq	%eax, %rcx
 	salq	$5, %rcx
 	cmpl	$13, (%r12,%rcx)
+	jne	1f
+	testq	%rcx, %rcx			/* the dot is the first on its line, or it is a field: p.f */
 	je	.Lcg_need2
-	movl	24(%r12,%rcx), %eax
+	movl	24-32(%r12,%rcx), %eax
+	cmpl	24(%r12,%rcx), %eax
+	jge	.Lcg_next
+	jmp	.Lcg_need2
+1:	movl	24(%r12,%rcx), %eax
 	cmpl	24(%r14), %eax
 	jge	.Lcg_next
 .Lcg_need2:

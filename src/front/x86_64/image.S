@@ -143,21 +143,29 @@ im_put:
 	jne	9f
 1:	cmpq	%r12, %r14
 	jae	9f
-	movq	%r12, %rdx
-	subq	%r14, %rdx
+	movq	%r14, %rsi			/* rsi..r8 what goes in one time: pages one after another that say something */
+	movq	%r14, %r8
+2:	movq	%r12, %rdx
+	subq	%r8, %rdx
 	cmpq	$4096, %rdx
-	jb	3f
-	movl	$4096, %edx
-	leaq	(%rbx,%r14), %rdi
+	jb	4f				/* the end of it, or nothing */
+	leaq	(%rbx,%r8), %rdi
 	movl	$512, %ecx
 	xorl	%eax, %eax
 	repe scasq
-	jne	3f
+	je	3f
+	addq	$4096, %r8
+	jmp	2b
+3:	cmpq	%rsi, %r8
+	jne	5f
 	addq	$4096, %r14
 	jmp	1b
-3:	movl	%ebp, %edi
-	leaq	(%rbx,%r14), %rsi
-	leaq	(%r13,%r14), %rcx
+4:	movq	%r12, %r8
+5:	movq	%r8, %rdx
+	subq	%rsi, %rdx
+	leaq	(%r13,%rsi), %rcx
+	addq	%rbx, %rsi
+	movl	%ebp, %edi
 	call	pwrite@PLT
 	testq	%rax, %rax
 	jle	9f
@@ -493,10 +501,30 @@ image_make:
 	movq	%r12, %rdi
 	call	malloc@PLT
 	movq	%rax, img_old(%rip)
-	movq	%rax, %rdi
-	movq	$__data_start, %rsi
-	movq	%r12, %rdx
+	movq	$__data_start, %rbx		/* a page at a time, without what is only for making code: it is most of it */
+	movq	%rax, %r13
+101:	movq	$_end, %rdx
+	subq	%rbx, %rdx
+	jbe	105f
+	movl	$4096, %eax
+	cmpq	%rax, %rdx
+	cmovaq	%rax, %rdx
+	leaq	(%rbx,%rdx), %rax
+	cmpq	$oz_from, %rbx
+	jb	102f
+	cmpq	$oz_to, %rax
+	jbe	104f
+102:	cmpq	$jz_from, %rbx
+	jb	103f
+	cmpq	$jz_to, %rax
+	jbe	104f
+103:	movq	%r13, %rdi
+	movq	%rbx, %rsi
 	call	memcpy@PLT
+104:	addq	$4096, %rbx
+	addq	$4096, %r13
+	jmp	101b
+105:
 	movabsq	$AT, %rax
 	movq	%rax, img_at(%rip)
 	movq	$1, img_on(%rip)
@@ -593,7 +621,19 @@ image_make:
 4:	leaq	8(%r12), %rax
 	cmpq	$_end, %rax
 	ja	6f
-	movq	(%r12), %rax
+	cmpq	$oz_from, %r12
+	jne	400f
+	addq	$oz_to, %r14
+	subq	$oz_from, %r14
+	movq	$oz_to, %r12
+	jmp	4b
+400:	cmpq	$jz_from, %r12
+	jne	402f
+	addq	$jz_to, %r14
+	subq	$jz_from, %r14
+	movq	$jz_to, %r12
+	jmp	4b
+402:	movq	(%r12), %rax
 	cmpq	(%r14), %rax
 	je	5f
 	movq	%r12, %rcx
