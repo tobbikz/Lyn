@@ -643,6 +643,7 @@ jkit0:
 	.set	K_FF, 24
 	.set	K_COL, 25
 	.set	K_ROW, 26
+	.set	K_ROWS, 27
 jk_names:
 	JK	K_BE, mem_be
 	JK	K_GET, ffi_get
@@ -678,6 +679,7 @@ jk_names:
 	JKR	K_FF, float
 	JKR	K_COL, col
 	JKR	K_ROW, row
+	JKR	K_ROWS, rows
 	JK	0, ""
 	.text
 
@@ -876,6 +878,7 @@ jrange:
 	.set	PKF, 45
 	.set	PKT, 47				/* a text and a map that only this variable has (words.S) */
 	.set	PKM, 48
+	.set	PKR, 49				/* and a list of records (recs.S) */
 	.set	PKS, 46				/* whole numbers of 4 bytes: what a long range gives. Who wants 8 asks nat_wide */
 /* rdi an expression, esi the variable that gets it > eax 1 range(a,b)  2 push(itself,x)  3 str_concat(itself,x), or
  * with another one in the place of itself  4 map_set(itself,k,v)  0 another thing */
@@ -903,6 +906,13 @@ jpackable:
 	jmp	12f
 11:	cmpl	$2, 40(%rbx)
 	jne	8f
+	movq	24(%rbx), %rdi
+	leaq	k_rows(%rip), %rsi		/* 6: what some lists have, as records (recs.S) */
+	call	qcmp
+	movl	%eax, %edx
+	movl	$6, %eax
+	testl	%edx, %edx
+	je	9f
 	movq	24(%rbx), %rdi
 	leaq	n_concat(%rip), %rsi
 	call	qcmp
@@ -2194,6 +2204,19 @@ jval:
 	call	jnobody
 	jmp	.Ljv_out
 .Ljv_rec:					/* T{a: 1, b: 2} */
+	call	jfields
+	movq	%r12, %rsi
+	JM	0x8d, 7, W
+	PTR	16(%rbx), 0xbe
+	movq	%r14, %rsi
+	JM	0x8d, 2, W
+	EM	0xb9
+	movl	%r13d, %eax
+	call	je4
+	CALLS	nat_rec
+	jmp	.Ljv_out
+/* the fields of the record rbx, with their names > r14 where, r13 how many */
+jfields:
 	movslq	40(%rbx), %r13
 	leaq	(%r13,%r13,2), %rdi
 	shll	$4, %edi
@@ -2221,16 +2244,7 @@ jval:
 	jmp	1b
 2:	popq	%r15
 	popq	%r15
-	movq	%r12, %rsi
-	JM	0x8d, 7, W
-	PTR	16(%rbx), 0xbe
-	movq	%r14, %rsi
-	JM	0x8d, 2, W
-	EM	0xb9
-	movl	%r13d, %eax
-	call	je4
-	CALLS	nat_rec
-	jmp	.Ljv_out
+	ret
 .Ljv_field:					/* e.name */
 	movq	48(%rbx), %rdi
 	call	jplace
@@ -3428,10 +3442,8 @@ jinl:
 	cmpl	$1, 40(%rbx)
 	jne	.Ljk_no
 	movq	(%r14), %rdi
-	cmpl	$K_LEN, %r12d
-	jne	1f
-	call	jraw1
-1:	call	jplace
+	call	jraw1				/* both know them all */
+	call	jplace
 	movq	%rax, %rsi
 	JM	0x8d, 7, W
 	cmpl	$K_LEN, %r12d
@@ -3461,7 +3473,7 @@ jinl:
 	jmp	.Ljk_yes
 1:	JM	0x8b, 1				/* its tag: a list of any kind? */
 	EM	0x48,0xb8
-	movabsq	$1<<4|7<<44, %rax		/* PKI PKF PKS */
+	movabsq	$1<<4|7<<44|1<<PKR, %rax	/* PKI PKF PKS */
 	call	je8
 	EM	0x48,0x0f,0xa3,0xc8,0x0f,0x92,0xc0,0x0f,0xb6,0xc0
 	jmp	.Ljk_yes
@@ -3825,7 +3837,7 @@ jstmts:
 	je	1f
 	movq	16(%rbx), %rdi			/* a call of ours, or a text, does not read it once it writes it */
 	cmpl	$1, (%rdi)
-	je	3f
+	je	20f				/* (what it had made is free then) */
 	cmpl	$3, (%rdi)
 	jne	2f
 	movq	24(%rdi), %rdi
@@ -3896,6 +3908,8 @@ jpacks:
 	je	1f
 	cmpl	$5, %eax
 	je	.Ljp_col
+	cmpl	$6, %eax
+	je	.Ljp_rows
 	cmpl	$3, %eax
 	jae	.Ljp_words
 	movl	%r13d, %eax			/* push(itself,x) */
@@ -3915,7 +3929,27 @@ jpacks:
 	JM	0x8d, 7, W
 	CALLS	nat_pushi
 	jmp	7f
-2:	movl	$40, %edi
+2:	movq	32(%rbx), %rax
+	movq	8(%rax), %rax
+	cmpl	$10, (%rax)			/* a record */
+	jne	21f
+	cmpl	$0, 40(%rax)
+	je	21f
+	movq	%rax, %rbx
+	movq	%r14, %r12
+	call	jfields
+	movq	%r12, %rsi
+	JM	0x8d, 7, W
+	PTR	16(%rbx), 0xbe
+	movq	%r14, %rsi
+	JM	0x8d, 2, W
+	EM	0xb9
+	movl	%r13d, %eax
+	call	je4
+	movq	%r12, %r14
+	CALLS	nat_pushrec
+	jmp	7f
+21:	movl	$40, %edi
 	call	jnew
 	movq	%rax, %r12
 	movq	32(%rbx), %rax
@@ -3981,6 +4015,59 @@ jpacks:
 	movl	8(%rax), %eax
 	call	je4
 	CALLS	nat_col
+	jmp	7b
+.Ljp_rows:					/* each field: its name, and where its list is, or its text */
+	pushq	%r15
+	subq	$8, %rsp
+	movq	32(%rbx), %rax
+	movq	8(%rax), %rbx
+	movslq	40(%rbx), %rdi
+	shll	$4, %edi
+	call	jnew
+	movq	%rax, %r12
+	xorl	%r13d, %r13d
+	movl	$0, (%rsp)
+1:	cmpl	40(%rbx), %r13d
+	jge	4f
+	movq	24(%rbx), %rax
+	movq	(%rax,%r13,8), %rcx
+	PTR	%rcx, 0xb8
+	movq	%r13, %rsi
+	shlq	$4, %rsi
+	addq	%r12, %rsi
+	JM	0x89, 0, W
+	movq	32(%rbx), %rax
+	movq	(%rax,%r13,8), %rdi
+	cmpl	$1, (%rdi)
+	jne	2f
+	btsl	%r13d, (%rsp)
+	movq	16(%rdi), %rcx
+	PTR	%rcx, 0xb8
+	jmp	3f
+2:	call	jraw1
+	call	jplace
+	movq	%rax, %rsi
+	JM	0x8d, 0, W
+3:	movq	%r13, %rsi
+	shlq	$4, %rsi
+	leaq	8(%r12,%rsi), %rsi
+	JM	0x89, 0, W
+	incl	%r13d
+	jmp	1b
+4:	movq	%r14, %rsi
+	JM	0x8d, 7, W
+	PTR	16(%rbx), 0xbe
+	movq	%r12, %rsi
+	JM	0x8d, 2, W
+	EM	0xb9
+	movl	%r13d, %eax
+	call	je4
+	EM	0x41,0xb8
+	movl	(%rsp), %eax
+	call	je4
+	CALLS	nat_rows
+	addq	$8, %rsp
+	popq	%r15
 	jmp	7b
 .Ljp_words:
 	movl	%eax, %edx
@@ -7347,7 +7434,7 @@ nat_packed:
 	xorl	%eax, %eax
 	cmpl	$4, (%rdi)
 	jne	7f
-	andl	$15, %esi			/* 9: 4 bytes each when they fit, and then what it gives is odd */
+	andl	$15, %esi			/* 9: 4 bytes each when they fit, and then what it gives is odd; with 2 more, 2 bytes each */
 	movslq	32(%rdi), %rdx
 	movq	24(%rdi), %rcx
 	testq	%rdx, %rdx
@@ -7412,6 +7499,7 @@ nat_packed:
 	call	gc_raw
 	xorl	%ecx, %ecx
 	movq	%rbx, %rdx
+	xorl	%r8d, %r8d			/* have they all 16 bits? */
 22:	cmpl	$1, (%rdx)
 	jne	5f
 	movq	8(%rdx), %rsi
@@ -7419,11 +7507,25 @@ nat_packed:
 	cmpq	%rsi, %rdi
 	jne	23f
 	movl	%esi, (%rax,%rcx,4)
+	movswl	%si, %edi
+	xorl	%esi, %edi
+	orl	%edi, %r8d
 	addq	$40, %rdx
 	incq	%rcx
 	cmpq	%r12, %rcx
 	jb	22b
 	orq	$1, %rax
+	testl	%r8d, %r8d
+	jne	6f
+	cmpq	$16, %r12
+	jb	6f
+	xorl	%ecx, %ecx
+24:	movl	-1(%rax,%rcx,4), %esi
+	movw	%si, -1(%rax,%rcx,2)
+	incq	%rcx
+	cmpq	%r12, %rcx
+	jb	24b
+	orq	$2, %rax			/* 2 bytes each */
 	jmp	6f
 23:	leaq	(,%r12,8), %rdi			/* one is too big */
 	movl	$1, %esi
@@ -7469,6 +7571,7 @@ pk_tab:	.skip	32*PKN
 	.popsection
 
 /* the variable at rdi, that is called rsi if it has a value already, gets another one: the numbers that only it knew are free */
+	.globl	nat_drop
 	.type	nat_drop, @function
 nat_drop:
 	cmpq	%rsi, -8(%rdi)
@@ -7478,15 +7581,25 @@ nat_drop:
 	cmpl	$PKS, (%rdi)
 	ja	1f
 	cmpq	$1, 16(%rdi)
-	jne	9f
+	jne	2f
 	movq	$4, (%rdi)
 	movq	24(%rdi), %rdi
 	jmp	gc_drop
-1:	cmpl	$PKT, (%rdi)
+1:	cmpl	$PKR, (%rdi)
+	je	rows_drop
+	cmpl	$PKT, (%rdi)
 	jne	9f
 	movq	$2, (%rdi)
 	movq	16(%rdi), %rdi
 	jmp	gc_drop
+2:	movq	16(%rdi), %rax			/* a column of a list of records (nat_col): one less that reads them */
+	testq	%rax, %rax
+	je	9f
+	movq	$4, (%rdi)
+	movq	$0, 8(%rdi)
+	movq	$0, 16(%rdi)
+	movq	$0, 32(%rdi)
+	decq	16(%rax)
 9:	ret
 
 /* the variable at rdi has numbers of 4 bytes? Then of 8. All registers are kept */
@@ -7861,7 +7974,9 @@ nat_unpack:
 	movq	$0, 24(%rdi)
 	movq	$0, 32(%rdi)
 	ret
-9:	movq	$12, (%rdi)
+9:	cmpl	$PKR, (%rdi)
+	je	nat_unrows
+	movq	$12, (%rdi)
 	ret
 
 /* get: rdi where, rsi a list, rdx which */
@@ -7891,6 +8006,8 @@ nat_get:
 	movq	%rax, %rsi
 	jmp	get_out
 3:	xchgq	%rdi, %rsi
+	cmpl	$PKR, (%rdi)
+	je	31f
 	call	nat_wide
 	xchgq	%rdi, %rsi
 	movl	(%rsi), %ecx
@@ -7908,6 +8025,15 @@ nat_get:
 	movups	%xmm0, 16(%rdi)
 	movq	$0, 32(%rdi)
 	ret
+
+31:	pushq	%rsi
+	pushq	%rdi
+	pushq	%rdx
+	call	nat_unrows
+	popq	%rdx
+	popq	%rsi
+	popq	%rdi
+	jmp	nat_get
 
 /* len of a list, a map or a text; of anything else as the evaluator says it */
 nat_len:
@@ -7934,8 +8060,17 @@ nat_strlen:
 	jmp	tlen
 1:	movq	32(%rdi), %rax
 	cmpl	$PKT, (%rdi)
-	jne	3f
+	jne	2f
 	ret
+2:	cmpl	$PKI, (%rdi)
+	jb	3f
+	pushq	%rsi
+	pushq	%rdi
+	pushq	%rdi
+	call	nat_unpack
+	popq	%rdi
+	popq	%rdi
+	popq	%rsi
 3:	subq	$88, %rsp
 	movl	$16, 48(%rsp)
 	movq	%rdi, 56(%rsp)
@@ -8132,6 +8267,7 @@ nat_setname:
 	ret
 
 /* a record: rdi where, rsi what it is, rdx its fields (48: name, value), ecx how many */
+	.globl	nat_rec, nat_push, nat_wide, nat_get
 	.type	nat_rec, @function
 nat_rec:
 	pushq	%rbx

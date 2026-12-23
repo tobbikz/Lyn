@@ -1,0 +1,76 @@
+/// Loops that look for a letter or a number, many at a time, stop where they always stopped: near, far, at the end, nowhere, and after others.
+m/looks_for
+f/cut(s:S,c:S)>I/io{
+  a:=0
+  k:=0
+  i:=0
+  @i<str_len(s){
+    ?str_slice(s,i,i+1)==","{
+      ?str_slice(s,a,i)==c{k=k+1}
+      a=i+1
+    }
+    i=i+1
+  }
+  print(k) print(a)
+  ^i
+}
+f/where(xs:L[I],k:I)>I{
+  i:=0
+  @i<len(xs) and get(xs,i)!=k{i=i+1}
+  ^i
+}
+f/first_big(xs:L[I],k:I)>I{
+  i:=0
+  @i<len(xs){
+    ?get(xs,i)>k{break}
+    i=i+1
+  }
+  ^i
+}
+f/times(xs:L[I],k:I)>I{
+  t:=0
+  i:=0
+  @i<len(xs){
+    ?get(xs,i)==k{t=t+i}
+    i=i+1
+  }
+  ^t
+}
+f/comma(s:S)>I{
+  i:=0
+  @i<str_len(s) and str_slice(s,i,i+1)!=","{i=i+1}
+  ^i
+}
+f/main()>U/io{
+  s:=""
+  %i~range(0,90){s=str_concat(s,"ab,abc,a_longer_one_that_is_far_from_the_next_comma_and_from_the_one_before_it_too,ñ,")}
+  print(cut(s,"ab")) print(cut("","ab")) print(cut(",ab,",""))
+  xs:=[]
+  %i~range(0,300){xs=push(xs,i*7-i/13*50)}
+  print(where(xs,0)) print(where(xs,get(xs,9))) print(where(xs,get(xs,299))) print(where(xs,0-77))
+  print(first_big(xs,100)) print(first_big(xs,900)) print(first_big(xs,100000))
+  print(times(xs,get(xs,200))) print(times(xs,5)) print(times([5,1,5],5))
+  print(comma(s)) print(comma("none here")) print(comma(str_slice(s,8,200)))
+}
+// expect: 90
+// expect: 7740
+// expect: 7740
+// expect: 0
+// expect: 0
+// expect: 0
+// expect: 1
+// expect: 4
+// expect: 4
+// expect: 0
+// expect: 9
+// expect: 299
+// expect: 300
+// expect: 22
+// expect: 272
+// expect: 300
+// expect: 200
+// expect: 0
+// expect: 2
+// expect: 2
+// expect: 9
+// expect: 74
