@@ -1,0 +1,76 @@
+m/calls_with_texts
+/// functions of a text or a record, called in a loop: they are written there
+r/P{x:I y:I}
+f/colour(s:S,i:I)>I{
+  c:=str_code(s,i)/8
+  ?c<48{^1}
+  ?c<58{^2}
+  ?c<97{
+    k:=c-65
+    ^30+k
+  }
+  ^4
+}
+f/word(s:S,i:I)>S{
+  j:=i
+  @j<str_len(s) and str_code(s,j)/8!=32{j=j+1}
+  ^str_slice(s,i,j)
+}
+f/near(p:P,q:P)>B{^dist(p,q)<200}
+f/dist(p:P,q:P)>I{
+  dx:=p.x-q.x
+  dy:=p.y-q.y
+  ^dx*dx+dy*dy
+}
+f/kind(s:S,n:I,big:B)>I{
+  ?big{
+    ?n>3{n=n*2}:{^0-1}
+    ^n
+  }:{
+    ?str_len(s)>n{^str_len(s)}
+  }
+  ^n+100
+}
+f/none(s:S)>F{?s==""{^1.5} ^0.25}
+f/main()>U/io{
+  s:="let x1 = Foo(7, bar) é end"
+  t:=0
+  i:=0
+  c:=9
+  @i<str_len(s){
+    t=t*3+colour(s,i)-t/100*300
+    ?colour(s,i)==4{c=c+1}
+    i=i+1
+  }
+  print(t) print(c)
+  %i~range(0,6){print(word(s,i*4))}
+  ps:=[]
+  %i~range(0,40){ps=push(ps,P{x:i*7-i*7/50*50 y:i*13-i*13/45*45})}
+  t=0
+  far:=0
+  %p~ps{
+    %q~ps{
+      ?near(p,q){t=t+1}
+      ?dist(p,q)>far{far=dist(p,q)}
+    }
+  }
+  print(t) print(far)
+  t=0
+  %i~range(0,12){t=t+kind(s,i*3,i>4)+kind("",i,false)*1000}
+  print(t)
+  z:=0.0
+  %w~["","a","","b"]{z=z+none(w)}
+  print(z)
+}
+// expect: 196
+// expect: 23
+// expect: let
+// expect: x1
+// expect: 
+// expect: (7,
+// expect: bar)
+// expect: 
+// expect: 220
+// expect: 2938
+// expect: 1266471
+// expect: 3.5

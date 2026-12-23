@@ -59,10 +59,24 @@ dbg_file_ix:
 9:	ret
 	.size	dbg_file_ix, .-dbg_file_ix
 
+/* The line of what another function made and was written here (recs.S) is 0x7d000000 and which: r_site has its line there, and that of the call.
+ * The register l gets the first one, as a function that only leaves its line does; t is lost */
+	.macro	MARK l, q, t
+	movl	\l, d_mark(%rip)
+	andl	$0x7ffff800, d_mark(%rip)
+	cmpl	$0x7d000000, d_mark(%rip)
+	jne	71f
+	andl	$0x7ff, \l
+	leaq	r_site(%rip), \t
+	movl	(\t,\q,8), \l
+	orl	$0x80000000, \l
+71:
+	.endm
 /* edi = packed position → rax = path, edx = line */
 	.globl	dbg_unpack
 	.type	dbg_unpack, @function
 dbg_unpack:
+	MARK	%edi, %rdi, %rax
 	movl	%edi, %edx
 	andl	$0xfffff, %edx
 	shrl	$20, %edi
@@ -108,6 +122,50 @@ run_rows:
 	jmp	1b
 9:	ret
 
+/* the same, for who is going to say it and end: and what was written in another one takes a place of its own */
+	.globl	run_marks
+	.type	run_marks, @function
+run_marks:
+	call	run_rows
+	pushq	%rdi
+	leaq	run_loc_arr(%rip), %rdx
+	leaq	run_fn_arr(%rip), %rdi
+	xorl	%ecx, %ecx
+1:	incl	%ecx
+	movslq	call_depth(%rip), %r8
+	cmpl	$4094, %r8d
+	jg	9f
+	cmpl	%r8d, %ecx
+	jg	9f
+	movl	(%rdx,%rcx,4), %eax
+	movl	%eax, %r9d
+	andl	$0x7ffff800, %r9d
+	cmpl	$0x7d000000, %r9d
+	jne	1b
+	incl	call_depth(%rip)
+2:	movl	(%rdx,%r8,4), %r9d
+	movl	%r9d, 4(%rdx,%r8,4)
+	movq	(%rdi,%r8,8), %r9
+	movq	%r9, 8(%rdi,%r8,8)
+	decq	%r8
+	cmpq	%rcx, %r8
+	jge	2b
+	leaq	r_site(%rip), %rsi
+	movl	%eax, %r9d
+	andl	$0x7ff, %r9d
+	leaq	(%rsi,%r9,8), %rsi
+	andl	$0x80000000, %eax
+	orl	4(%rsi), %eax
+	movl	%eax, (%rdx,%rcx,4)
+	movl	(%rsi), %eax
+	orl	$0x80000000, %eax
+	movl	%eax, 4(%rdx,%rcx,4)
+	decl	%ecx				/* the line of the call may be one of those too */
+	jmp	1b
+9:	popq	%rdi
+	ret
+	.size	run_marks, .-run_marks
+
 /* rdi how deep > rax the function that runs there. A fast one (jit.S) only leaves its line, with the highest bit set: it is the last
  * function of that file that begins before it */
 	.globl	run_fn_at
@@ -116,6 +174,7 @@ run_fn_at:
 	call	run_rows
 	leaq	run_loc_arr(%rip), %rax
 	movl	(%rax,%rdi,4), %ecx
+	MARK	%ecx, %rcx, %rax
 	testl	%ecx, %ecx
 	js	1f
 	leaq	run_fn_arr(%rip), %rax
@@ -157,7 +216,7 @@ dbg_die_ctx:
 	call	.Ldc_at
 	jmp	.Ldc_out
 .Ldc_run:
-	call	run_rows
+	call	run_marks
 	movslq	call_depth(%rip), %rbx
 	testq	%rbx, %rbx
 	jle	.Ldc_parse
@@ -697,6 +756,8 @@ dbg_src_to:
 	ret
 	.size	dbg_src_to, .-dbg_src_to
 
+	.bss
+d_mark:	.skip	4
 	.section	.rodata
 d_q:	.string	"?"
 d_sigs:	.byte	11, 7, 8, 4, 6, 0		/* SEGV BUS FPE ILL ABRT */

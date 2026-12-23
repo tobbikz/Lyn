@@ -1,0 +1,14 @@
+m/looks
+f/where(xs:L[I],k:I)>I{
+  i:=0
+  @i<len(xs) and get(xs,i)!=k{i=i+1}
+  ^i
+}
+f/main()>U/io{
+  xs:=[]
+  i:=0
+  @i<20000{xs=push(xs,i*7) i=i+1}
+  t:=0
+  %r~range(0,2000){t=t+where(xs,(r+17999)*7)}
+  print(t)
+}
