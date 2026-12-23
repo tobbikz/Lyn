@@ -1,0 +1,18 @@
+// What nobody uses goes over all the same, also in a loop that is done four rounds at a time.
+// expect-err: E513: integer overflow (in fn err_unused.go) at err_unused.lyn:9
+m/err_unused
+f/go(xs:L[I])>I{
+  t:=0
+  i:=0
+  @i<len(xs){
+    ?get(xs,i)>5{t=t+1}
+    y:=get(xs,i)*get(xs,i)*get(xs,i)
+    i=i+1
+  }
+  ^t
+}
+f/main()>U/io{
+  xs:=[]
+  %i~range(0,500){xs=push(xs,i*10000)}
+  print(go(xs))
+}

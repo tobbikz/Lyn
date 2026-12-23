@@ -12,6 +12,7 @@
 	.set	BLK, 16				/* 64 KiB blocks */
 	.set	NBLK, 131072			/* 8 GiB */
 	.set	LARGE, 254
+	.set	GC_BIG, 32<<20
 	.set	CONT, 255
 	.set	GC_MIN, 4194304		/* collect at least every 4 MiB: it fits in the cache, and less is as slow as more */
 	.text
@@ -61,6 +62,14 @@ gc_init:
 	andq	$-65536, %rax
 	movq	%rax, gc_heap(%rip)
 	movq	$GC_MIN, gc_limit(%rip)
+	leaq	(GC_BIG+0x1fffff)(%rax), %rdi	/* who needs more than 32 MB gets them in pages of 2 MB: the system gives one each time that it is touched */
+	andq	$-0x200000, %rdi
+	movabsq	$8589934592, %rsi
+	addq	%rax, %rsi
+	subq	%rdi, %rsi
+	movl	$14, %edx
+	movl	$28, %eax			/* madvise(.., MADV_HUGEPAGE). When it cannot be, it is as it was */
+	syscall
 	ret
 gc_map:						/* rsi=size → rax, zero pages, no reserve */
 	xorl	%edi, %edi
@@ -747,6 +756,12 @@ gc_sweep:
 	movq	$0, gc_used(%rip)
 	movq	$0, gc_rover(%rip)
 	movq	%rbp, gc_live(%rip)
+	leaq	(,%rbp,4), %rcx			/* while there is little and it grows, not so often: up to 64 MiB */
+	movq	$64<<20, %rax
+	cmpq	%rax, %rcx
+	cmovaq	%rax, %rcx
+	cmpq	%rcx, %rbp
+	cmovbq	%rcx, %rbp
 	movq	$GC_MIN, %rax
 	cmpq	%rax, %rbp
 	cmovb	%rax, %rbp
