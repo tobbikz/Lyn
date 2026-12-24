@@ -5595,6 +5595,8 @@ osink:
 	je	3f
 	cmpl	$O_BR, %ecx
 	je	3f
+	testb	$F_LIVE, FL(%rbp,%r12)		/* who is not needed does not read: it was not counted either (olive) */
+	je	2b
 	movl	%ebx, osinkv(%rip)
 	movl	$0, osinkn(%rip)
 	movl	%r12d, %edi
@@ -5609,9 +5611,12 @@ osink:
 	je	32f
 	cmpl	%ebx, 4(%rdx,%rax)
 	je	33f
-	movl	8(%rdx,%rax), %eax
+311:	movl	8(%rdx,%rax), %eax
 	jmp	31b
-33:	cmpl	$O_BR, %ecx
+33:	movl	(%rdx,%rax), %edi		/* nor a phi that nobody needs */
+	testb	$F_LIVE, FL(%rbp,%rdi)
+	je	311b
+	cmpl	$O_BR, %ecx
 	je	1b
 	jmp	4f
 32:	cmpl	$O_BR, %ecx
@@ -11148,6 +11153,7 @@ ovline:
 	movl	%ecx, (%rax)
 	movl	%ebx, 4(%rax)
 	movl	%edx, 8(%rax)
+	movl	$0, 12(%rax)			/* nobody was there yet: this place has what another loop left */
 	incl	oven(%rip)
 	ret
 1:	movl	$1, ovbad(%rip)
