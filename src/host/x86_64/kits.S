@@ -554,8 +554,8 @@ cs_note:
 	ret
 	.size	cs_note, .-cs_note
 
-/* rdi=name → eax 1 when the evaluator itself answers it (kit_core), before any
- * user function of the same name */
+/* rdi=name > eax 1 when the language itself answers it (kit_core), before any function of another module with that name. One of the module that
+ * asks goes first: there it is a function like any other (#746) */
 	.globl	cs_core
 	.type	cs_core, @function
 cs_core:
@@ -577,7 +577,11 @@ cs_core:
 	jmp	1b
 2:	xorl	%eax, %eax
 	jmp	4f
-3:	movl	$1, %eax
+3:	movq	%r12, %rdi
+	call	own_fn
+	testq	%rax, %rax
+	sete	%al
+	movzbl	%al, %eax
 4:	addq	$8, %rsp
 	popq	%r12
 	popq	%rbx
@@ -1381,7 +1385,7 @@ math_sym:
 
 /* ---- user-fn name bloom (4096 bits) for #535 ---- */
 	.text
-/* ucb_hash(name) -> eax in [0,4096) */
+/* ucb_hash(name) -> eax in [0,32768) */
 ucb_hash:
 	movl	$5381, %eax
 .Lucbh:
@@ -1393,7 +1397,27 @@ ucb_hash:
 	incq	%rdi
 	jmp	.Lucbh
 .Lucbh_d:
-	andl	$4095, %eax
+	andl	$32767, %eax
+	ret
+/* ucb_may(name) > eax 0 when no function of the program has that name. It may say 1 when none has it */
+	.globl	ucb_may, ucb_n
+	.type	ucb_may, @function
+ucb_may:
+	pushq	%rdi
+	movl	nfns(%rip), %eax
+	cmpl	%eax, ucb_n(%rip)
+	je	1f
+	call	ucb_rebuild
+	movq	(%rsp), %rdi
+1:	call	ucb_hash
+	movl	%eax, %ecx
+	shrl	$3, %eax
+	andl	$7, %ecx
+	leaq	ucb_bits(%rip), %rdx
+	movzbl	(%rdx,%rax), %eax
+	shrl	%cl, %eax
+	andl	$1, %eax
+	popq	%rdi
 	ret
 /* rebuild from fns table (plain names at +8 of 96-byte entries) */
 ucb_rebuild:
@@ -1403,7 +1427,7 @@ ucb_rebuild:
 	subq	$8, %rsp
 	leaq	ucb_bits(%rip), %rdi
 	xorl	%esi, %esi
-	movl	$512, %edx
+	movl	$4096, %edx
 	call	memset@PLT
 	xorl	%ebx, %ebx
 .Lucbr:
@@ -1433,6 +1457,6 @@ ucb_rebuild:
 	ret
 	.bss
 	.p2align 4
-ucb_bits:	.zero	512
+ucb_bits:	.zero	4096
 ucb_n:		.zero	4
 	.text

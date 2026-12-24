@@ -40,7 +40,7 @@ f/be(b:I,at:I,k:I,v0:I)>I/io{
 /// ---- HKDF -------------------------------------------------------------------------------------
 
 /// one block of expand is enough: nothing here is longer than the digest, of z bytes
-f/label(z:I,secret:I,name:S,ctx:I,cl:I,n:I)>I/io{
+.f/label(z:I,secret:I,name:S,ctx:I,cl:I,n:I)>I/io{
   t:=str_concat("tls13 ",name)
   b:=ffi_mem(str_len(t)+cl+16)
   at:=be(b,0,2,n)
@@ -65,7 +65,7 @@ f/digest_size(cipher:I)>I{
   ^32
 }
 
-f/keys(secret:I,cipher:I)>I/io{
+.f/keys(secret:I,cipher:I)>I/io{
   w:=ffi_mem(48)
   z:=digest_size(cipher)
   r:=mem_ints(w,0,label(z,secret,"key",0,0,key_size(cipher)),label(z,secret,"iv",0,0,12),0,secret)
@@ -189,7 +189,7 @@ f/write(fd:I,w:I,kind:I,d:I,n:I)>B/io{
   ^ok
 }
 /// the next record: [kind, at, length]; kind 0 gone, -1 wrong. What is at `at` lasts until the next one
-f/take(h:I,w:I)>L[I]/io{
+.f/take(h:I,w:I)>L[I]/io{
   ?net.need(h,5)==false{^[0,0,0]}
   kind:=mem_be(net.at(h),0,1)
   n:=mem_be(net.at(h),3,2)

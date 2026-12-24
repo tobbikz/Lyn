@@ -48,6 +48,8 @@ f/main()>U/io,fs{
   bad=bad+try(me,d,str_concat("f/id[T,W](x:T,ys:L[W])>T{^(x:T)}\nr/B[K]{v:K w:M[S,K]}\nf/g(b:B[I],t:Ten[F],q:Q,v:V[I],w:Inf[S],z:Tn[S])>Result{^Ok(1)}",main),"")
   bad=bad+try(me,d,str_concat("f/g(a:I,b:S,c:B,d:F,e:L,h:M,i:Fn,j:Json,k:L[L[I]],l:M[S,L[F]])>U{x:=a}",main),"")
   bad=bad+try(me,d,str_concat("f/g(p:Late)>Late{^p}\nr/Late{x:I next:L[Late]}",main),"")
+  // until #709 and #710 say what they are, Option and Result are two names, and nothing is said of what is in them
+  bad=bad+try(me,d,"f/one(n:I)>Option{?n==1{^Some(\"a\")} ^None}\nf/two(n:I)>Result{?n==1{^Ok(n)} ^Err(\"no\")}\nf/g(a:Option,b:Result)>I{^1}\nf/main()>U/io{print(g(one(1),two(2)))}\n","")
   ok:=sys.remove_tree(d)
   ?bad==0{print("ok")}
 }
