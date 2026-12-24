@@ -125,7 +125,7 @@ target/debug/lyn seed            # target/lyn-linux-x86_64: the file of a releas
 runs programs, `lyn qa`, the commands, `--aot` (a `.exe` of its own), other programs, the network and TLS with the certificates that Windows trusts, windows on the screen
 (`std/w32.lyn`), terminals (`proc.start_terminal`), a `fork` that lives beside who made it, `lyn seed`, `lyn install` and `lyn as`. `sh` is `lyn sh`: nothing else has to be
 there. What it asks of the system is in one file, `src/host/x86_64/core/win.S`, by the DLLs that every Windows has. `C:\Users\me` is `/c/Users/me` too.
-Tried with Wine: 161 of the 162 runs of `lyn qa` pass; the other one needs links to folders, that Wine does not make, and passes on Windows. Not there yet: images of the commands (each one
+Tried with Wine: 163 of the 164 runs of `lyn qa` pass; the other one needs links to folders, that Wine does not make, and passes on Windows. Not there yet: images of the commands (each one
 is read when it starts, some 12 ms), and sessions of TLS that are kept from one process to another.
 
 ---
