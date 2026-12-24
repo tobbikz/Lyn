@@ -1,4 +1,5 @@
 // expect: ok
+// limit: 20
 // What the fields of a record get (E309): what is of another type is refused, and what nobody knows is not.
 m/check_fields_get
 i/sys

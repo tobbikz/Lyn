@@ -75,23 +75,7 @@ h_tui_present:
 	.size	h_tui_present, .-h_tui_present
 
 /* ---- tui_theme(S) ---- no-op in dump */
-	.globl	h_tui_theme
-	.type	h_tui_theme, @function
-h_tui_theme:
-	movl	$1, %edi
-	call	sp_need
-	jmp	tui_ret_unit
-	.size	h_tui_theme, .-h_tui_theme
-
 /* ---- tui_layout(S) ---- no-op in dump */
-	.globl	h_tui_layout
-	.type	h_tui_layout, @function
-h_tui_layout:
-	movl	$1, %edi
-	call	sp_need
-	jmp	tui_ret_unit
-	.size	h_tui_layout, .-h_tui_layout
-
 /* ---- tui_masthead(S) ---- append "[ S ]\n" */
 	.globl	h_tui_masthead
 	.type	h_tui_masthead, @function
@@ -310,33 +294,8 @@ h_tui_list_row:
 	.size	h_tui_list_row, .-h_tui_list_row
 
 /* ---- tui_live() → Int 0 (dump mode) ---- */
-	.globl	h_tui_live
-	.type	h_tui_live, @function
-h_tui_live:
-	movl	$0, %edi
-	call	sp_need
-	xorl	%edi, %edi
-	jmp	sp_int
-	.size	h_tui_live, .-h_tui_live
-
 /* ---- tui_push_key(S) ---- no-op in dump */
-	.globl	h_tui_push_key
-	.type	h_tui_push_key, @function
-h_tui_push_key:
-	movl	$1, %edi
-	call	sp_need
-	jmp	tui_ret_unit
-	.size	h_tui_push_key, .-h_tui_push_key
-
 /* ---- tui_poll_key() → None (dump) ---- */
-	.globl	h_tui_poll_key
-	.type	h_tui_poll_key, @function
-h_tui_poll_key:
-	movl	$0, %edi
-	call	sp_need
-	jmp	g2_none
-	.size	h_tui_poll_key, .-h_tui_poll_key
-
 /* ---- helpers ---- */
 
 /* append C string at rdi to tui_buf; truncate silently at capacity.

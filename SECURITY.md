@@ -37,6 +37,9 @@ Each line has the test that shows it: `lyn qa -k NAME`.
 - **Effects are not a wall.** `/io`, `/fs`, `/net` and `/ffi` say what a function does, and nothing stops the program when it runs. Who calls our assembly or the system by address says `/ffi` (#764),
   and who gets a connection says `/net` (#767); after that, nothing looks at what is done there, and `/ffi` stays in the module that has it: who calls that module sees
   what its functions say of themselves.
+- **There is no sandbox in Lyn, nor an emergency stop, nor a list of prompts that it refuses.** `sandbox_enter`, `cap_delegate`, `estop_interrupt`,
+  `finance_kill_switch`, `refuse_autonomous_treat`, `sign`, `audit_verify` and others end the program with E330 and give no answer (#760). `mem_acl_ok` only
+  says whether somebody may read: `mem_get` does not ask it.
 - **Raw memory** (`ffi_*`, `mem_*`) is not looked at: see [docs/QA_DEBUG.md](docs/QA_DEBUG.md).
 - **`sql_eval` can read files of this user**: `select data from fsdir('/etc/hostname')`. The safe mode of sqlite3 lets it.
 - **`pg_eval` as a superuser is not a wall**: some functions of the server read and write files or go out by another connection (`pg_read_file`, `dblink`). Connect as

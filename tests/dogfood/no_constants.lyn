@@ -1,0 +1,110 @@
+// expect: the same whatever happens: 0
+// limit: 120
+// A function of the language that always answers the same thing looks as if it had done something. One that is new and does so fails here: either it does what
+// its name says, or it is h_notyet and ends with E330 (#761). Two looks, and what each one cannot see is said:
+//   the code of each one of sp_tab: it asks for arguments and never looks at them, or it has nothing but an answer that is written in it
+//   what it says: each one that gives a text gets two different things, and it is not the same text twice
+// It is not seen when it gives the same number, B or Unit after a look at its arguments: that is what the ones that keep something do. BUILTINS.md has them.
+m/no_constants
+i/sys
+i/proc
+
+/// these are right as they are: of a text that is not JSON they make a record with nothing in it
+f/known(n:S)>B{^n=="handshake_parse" or n=="provenance_parse"}
+f/any(s:S,l:L[S])>B{
+  %x~l{?str_find(s,x)>=0{^true}}
+  ^false
+}
+/// the code of h_name: its lines until the next function, without what only says how many arguments it takes, comments and room in the stack
+f/code(lines:L[S],h:S)>L[S]{
+  out:=[]
+  in:=false
+  at:=str_concat(h,":")
+  %l~lines{
+    ?in==true and str_find(l,"h_")==0{^out}
+    ?in==true and str_find(l,"\t")==0{
+      ?any(l,["sp_need\n","call\tsp_need",", %edi","/*","* ",", %rsp","\t."])==false or str_find(l,"(%rip)")>0{out=push(out,l)}
+    }
+    ?str_find(l,at)==0{in=true}
+  }
+  ^out
+}
+/// does it call somebody, or read something that can change? An address alone, `leaq`, is of what is written there
+f/reads(c:L[S])>B{
+  %l~c{?str_find(l,"call\t")>0 or str_find(l,"(%r")>0 and str_find(l,"\tleaq")<0{^true}}
+  ^false
+}
+f/says(me:S,dir:S,what:S)>S/io,fs{
+  file:=str_concat(dir,"/a.lyn")
+  write_file(file,str_join(["m/a\nf/main()>U/io,fs,net,ffi,xc{\n  a:=",what,"\n  print(a)\n}\n"],""))
+  r:=proc.run([me,file],[],"",20000)
+  ?get(r,0)!="0"{^""}
+  ^get(r,1)
+}
+/// those that take something get "a" and then "b", or 1 and then 2: is it the same text?
+f/same_text(me:S,d:S,lines:L[S],name:M,starts:M)>I/io,fs{
+  bad:=0
+  %l~lines{
+    ?str_find(l,"\t.quad\tn_")==0 and str_find(l,", h_")>0 and str_find(l,", h_notyet")<0{
+      p:=str_split(str_slice(l,7,str_len(l)),", ")
+      n:=map_or(name,get(p,0),"")
+      at:=map_or(starts,str_trim(get(p,1)),0-1)
+      k:=0
+      ?at>=0{%c~list_slice(lines,at,at+12){?k==0 and str_find(c,"\tmovl\t$")==0 and str_find(c,", %edi")>0{k=sys.number(str_slice(c,7,str_find(c,",")))}}}
+      ?k>0 and k<6 and known(n)==false and any(n,["px_","io_","ffi_","big_","ol_","exit","sleep_ms","random_","sample_","_run"])==false{
+        %v~[["\"a\"","\"b\""],["1","2"]]{
+          said:=[]
+          %x~v{
+            xs:=[]
+            %z~range(0,k){xs=push(xs,x)}
+            said=push(said,says(me,d,str_join([n,"(",str_join(xs,","),")"],"")))
+          }
+          t:=get(said,0)
+          ?str_len(t)>6 and t==get(said,1){bad=bad+1 print(str_join([n," says the same of two things: ",t],""))}
+        }
+      }
+    }
+  }
+  ^bad
+}
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("no_constants")
+  lines:=[]
+  %f~["spine.S","agent.S","quantum.S","tui.S","json.S"]{%l~str_split(read_file(str_concat("../../src/host/x86_64/",f)),"\n"){lines=push(lines,l)}}
+  name:=map_new()
+  %l~lines{?str_find(l,"n_")==0 and str_find(l,".string")>0{name=map_set(name,get(str_split(l,":"),0),get(str_split(l,"\""),1))}}
+  starts:=map_new()
+  i:=0
+  @i<len(lines){
+    l:=get(lines,i)
+    ?str_find(l,"h_")==0{starts=map_set(starts,get(str_split(l,":"),0),i)}
+    i=i+1
+  }
+  bad:=0
+  seen:=0
+  looks:=["sp_arg","sp_eval","sp_named","q_argf","ten_load","rs_args","tx_two","tx_strs","ffi_do","ffi_at","ka_given","h_","sp_task","\tjmp\t1f"]
+  %l~lines{
+    ?str_find(l,"\t.quad\tn_")==0 and str_find(l,", h_")>0{
+      p:=str_split(str_slice(l,7,str_len(l)),", ")
+      n:=map_or(name,get(p,0),"")
+      h:=str_trim(get(p,1))
+      at:=map_or(starts,h,0-1)
+      ?n!="" and h!="h_notyet" and at>=0 and known(n)==false{
+        seen=seen+1
+        c:=code(list_slice(lines,at,at+120),h)
+        body:=str_join(c,"\n")
+        all:=str_join(list_slice(lines,at,at+8),"\n")
+        none:=str_find(all,"xorl\t%edi, %edi\n\tcall\tsp_need")>=0 or str_find(all,"movl\t$0, %edi\n\tcall\tsp_need")>=0
+        ?any(body,looks)==false{
+          ?none==false{bad=bad+1 print(str_concat(n," does not look at its arguments"))}
+          ?none==true and reads(c)==false{bad=bad+1 print(str_concat(n," has only what it answers"))}
+        }
+      }
+    }
+  }
+  ?sys.windows()==false{bad=bad+same_text(me,d,lines,name,starts)}
+  ?seen<300{bad=bad+1 print("there are not so few")}
+  k:=sys.remove_tree(d)
+  print(str_concat("the same whatever happens: ",str_int(bad)))
+}

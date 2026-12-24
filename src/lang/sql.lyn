@@ -3,14 +3,6 @@ i/langslot
 
 /// F-PL-15 — Lyn table store + host sqlite3 via sql_eval (TAINTED JSON).
 
-.f/available() > B {
-  true
-}
-
-.f/dry(q: S) > S {
-  taint(str_concat("sql.dry:", q))
-}
-
 .f/path(table: S) > S / io {
   langslot.path("sql_", table)
 }

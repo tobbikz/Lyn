@@ -1,5 +1,4 @@
-/* Language spine + PQC/QPU doors. Core builtins return plain Val.
- * PQC/QPU strings stay "Tn|…" until verify_gate. OpenSSL ML-KEM/ML-DSA.
+/* Language spine. Core builtins return plain Val.
  * SysV spine_try: rdi=Val* out, rsi=callee, rdx=Expr**, ecx=nargs → eax 1 hit / 0 miss
  */
 	.text
@@ -785,19 +784,14 @@ h_commit:
 .Lcmw:
 	xorl	%edi, %edi
 	jmp	sp_int
-h_wstrat:
-	movl	$0, %edi
-	call	sp_need
-	leaq	sp_strat(%rip), %rdi
-	jmp	sp_str
-
 /* ---------- skills ---------- */
 h_skill_reg:
 	movl	$3, %edi
 	call	sp_need
 	xorl	%edi, %edi
 	call	sp_args
-	movq	%rax, sp_skn(%rip)
+	leaq	sp_skn(%rip), %rdi
+	call	sp_one
 	movl	$1, %edi
 	call	sp_args
 	movq	%rax, sp_skv(%rip)
@@ -863,7 +857,8 @@ h_skill_synth:
 	call	sp_need
 	xorl	%edi, %edi
 	call	sp_args
-	movq	%rax, sp_skn(%rip)
+	leaq	sp_skn(%rip), %rdi
+	call	sp_one
 	movl	$1, %edi
 	call	sp_args
 	movq	%rax, sp_skbody(%rip)
@@ -872,23 +867,8 @@ h_skill_synth:
 	movl	$1, sp_skhas(%rip)
 	movq	%rax, %rdi
 	jmp	sp_str
-h_skill_compile:
-	movl	$1, %edi
-	call	sp_need
-	movq	sp_skn(%rip), %rdi
-	subq	$8, %rsp
-	call	sp_named
-	addq	$8, %rsp
-	testl	%eax, %eax
-	je	1f
-	movq	sp_skbody(%rip), %rdi
-	testq	%rdi, %rdi
-	jne	.Lscb
-1:	leaq	sp_empty(%rip), %rdi
-.Lscb:
-	jmp	sp_str
 h_semver:
-	/* skill_semver_ge(a,b): strcmp major.minor — lexical on equal width is enough for 1.2.0 */
+	/* skill_semver_ge(a,b): 1.10.0 is not less than 1.9.0. Number by number; one that is not there is 0 */
 	movl	$2, %edi
 	call	sp_need
 	xorl	%edi, %edi
@@ -898,11 +878,38 @@ h_semver:
 	call	sp_args
 	movq	%rax, %rsi
 	movq	sp_tmp(%rip), %rdi
-	call	qcmp
-	xorl	%edi, %edi
-	testl	%eax, %eax
-	setge	%dil
+1:	call	3f
+	movq	%rax, %r8
+	xchgq	%rdi, %rsi
+	call	3f
+	xchgq	%rdi, %rsi
+	cmpq	%rax, %r8
+	jne	2f
+	movb	(%rdi), %al
+	orb	(%rsi), %al
+	jne	1b
+	xorl	%eax, %eax			/* the same */
+	cmpq	%rax, %rax
+2:	setae	%dil
+	movzbl	%dil, %edi
 	jmp	sp_bool
+3:	xorl	%eax, %eax			/* the number at rdi, and past its point > rax */
+4:	movzbl	(%rdi), %ecx
+	testl	%ecx, %ecx
+	je	6f
+	incq	%rdi
+	cmpl	$'.', %ecx
+	je	6f
+	subl	$'0', %ecx
+	cmpl	$9, %ecx
+	ja	5f
+	imulq	$10, %rax, %rax
+	addq	%rcx, %rax
+	jmp	4b
+5:	leaq	sp_nover(%rip), %rdi
+	xorl	%eax, %eax
+	call	al_die
+6:	ret
 
 /* ---------- introspect ---------- */
 h_quota:
@@ -1032,7 +1039,7 @@ h_intro:
 	leaq	sp_ins(%rip), %rcx
 	movq	%rcx, 192(%r8)
 	movl	$1, 248(%r8)
-	movq	$1, 256(%r8)
+	movq	$0, 256(%r8)			/* there is no sandbox (E330) */
 	movq	$0, 264(%r8)
 	movq	$0, 272(%r8)
 	movl	$0, 280(%r8)
@@ -1109,52 +1116,13 @@ h_intro:
 	ret
 
 /* ---------- prune / macro / total ---------- */
-h_prune_put:
-	movl	$2, %edi
-	call	sp_need
-	movl	$1, %edi
-	call	sp_argn
-	movl	%eax, sp_prune(%rip)
-	movl	$1, sp_prhas(%rip)
-	movl	%eax, %edi
-	jmp	sp_int
-h_prune_len:
-	movl	$0, %edi
-	call	sp_need
-	movl	sp_prhas(%rip), %edi
-	jmp	sp_int
-h_prune_get:
-	movl	$1, %edi
-	call	sp_need
-	movl	sp_prune(%rip), %edi
-	jmp	sp_int
-h_prune_drop:
-	movl	$1, %edi
-	call	sp_need
-	movl	$0, sp_prhas(%rip)
-	xorl	%edi, %edi
-	jmp	sp_int
-h_prune_proof:
-	cmpl	$1, %r12d
-	je	.Lppr1
-	movl	$2, %edi
-	call	sp_need
-	movl	$1, %edi
-	jmp	.Lppr2
-.Lppr1:
-	xorl	%edi, %edi
-.Lppr2:
-	call	sp_args
-	movq	%rax, sp_prproof(%rip)
-	movq	%rax, %rdi
-	jmp	sp_str
-
 h_macro_reg:
 	movl	$2, %edi
 	call	sp_need
 	xorl	%edi, %edi
 	call	sp_args
-	movq	%rax, sp_macn(%rip)
+	leaq	sp_macn(%rip), %rdi
+	call	sp_one
 	movl	$1, %edi
 	call	sp_args
 	movq	%rax, sp_macb(%rip)
@@ -1197,14 +1165,6 @@ h_macro_act:
 	movl	$1, sp_macon(%rip)
 	movl	$1, %edi
 	jmp	sp_bool
-h_macro_proof:
-	movl	$1, %edi
-	call	sp_need
-	xorl	%edi, %edi
-	call	sp_args
-	movq	%rax, sp_macproof(%rip)
-	movq	%rax, %rdi
-	jmp	sp_str
 h_macro_body:
 	movl	$1, %edi
 	call	sp_need
@@ -1221,6 +1181,36 @@ h_macro_body:
 .Lmb:
 	jmp	sp_str
 
+/* the names that are kept for what is not made yet: nobody gets an answer from them. --check says so first (call_check, in text.S) */
+	.globl	h_notyet
+h_notyet:
+	movq	%r14, %rsi
+	.globl	not_yet
+not_yet:
+	leaq	n_notyet(%rip), %rdi
+	xorl	%eax, %eax
+	call	al_die
+/* there is no room for one more */
+sp_nofit:
+	leaq	sp_full(%rip), %rdi
+sp_no:	xorl	%eax, %eax
+	call	al_die
+/* the name rax goes to rdi, that has room for one only: with another one there, a second one is what is not made yet */
+sp_one:
+	movq	%rax, %rsi
+	movq	(%rdi), %rax
+	movq	%rsi, (%rdi)
+	testq	%rax, %rax
+	je	1f
+	movq	%rax, %rdi
+	call	qcmp
+	testl	%eax, %eax
+	je	1f
+	leaq	sp_second(%rip), %rdi
+	movq	%r14, %rsi
+	xorl	%eax, %eax
+	call	al_die
+1:	ret
 h_total_set:
 	movl	$1, %edi
 	call	sp_need
@@ -1257,28 +1247,7 @@ h_total_clear:
 	movl	$0, sp_total(%rip)
 	xorl	%edi, %edi
 	jmp	sp_int
-h_total_prove:
-	/* static proof sketch: budget >= 0 and name non-empty */
-	movl	$1, %edi
-	call	sp_need
-	xorl	%edi, %edi
-	call	sp_args
-	cmpb	$0, (%rax)
-	je	.Ltp0
-	cmpl	$0, sp_total(%rip)
-	jl	.Ltp0
-	movl	$1, %edi
-	jmp	sp_bool
-.Ltp0:
-	xorl	%edi, %edi
-	jmp	sp_bool
-
 /* ---------- ml ---------- */
-h_workers:
-	movl	$0, %edi
-	call	sp_need
-	movl	$2, %edi
-	jmp	sp_int
 h_par_sum:
 	movl	$1, %edi
 	call	sp_need
@@ -1312,11 +1281,6 @@ h_par_sum:
 	xorl	%eax, %eax
 	call	al_die
 
-h_remote_sum:
-	/* no remote worker yet: the same sum, in this process */
-	call	h_par_sum
-	ret
-
 h_sample_b:
 	movl	$1, %edi
 	call	sp_need
@@ -1325,7 +1289,7 @@ h_sample_b:
 	leaq	8(%rsp), %rdx
 	call	sp_eval
 	/* accepts Int or Double: p==0.0 -> false, p==1.0 -> true,
-	 * otherwise deterministic clock-parity sample (batch_wave) */
+	 * otherwise a toss with that chance */
 	leaq	8(%rsp), %rdi
 	call	sp_gnum
 	pxor	%xmm1, %xmm1
@@ -1337,8 +1301,7 @@ h_sample_b:
 	ucomisd	%xmm1, %xmm0
 	ja	.Lsbno
 	je	.Lsb1
-	movl	sp_clock(%rip), %eax
-	andl	$1, %eax
+	call	sp_toss
 	movl	%eax, %edi
 	addq	$56, %rsp
 	jmp	sp_bool
@@ -1381,6 +1344,16 @@ sp_pick:
 	imull	$1103515245, %eax, %eax
 	addl	$12345, %eax
 	movl	%eax, sp_rng(%rip)
+	ret
+/* a toss that gives 1 with the chance xmm0, from 0 to 1 > eax. The numbers are those of random_int: random_seed says where they begin */
+	.globl	sp_toss
+sp_toss:
+	call	3b
+	cvtsi2sdq	%rax, %xmm1
+	mulsd	sp_g32(%rip), %xmm1		/* 0 to 1, without the 1 */
+	xorl	%eax, %eax
+	ucomisd	%xmm1, %xmm0
+	seta	%al
 	ret
 h_sample_u:
 	movl	$2, %edi
@@ -1454,36 +1427,63 @@ h_kg_put:
 	call	sp_need
 	xorl	%edi, %edi
 	call	sp_args
-	movq	%rax, sp_kgs(%rip)
+	movq	%rax, %rbx
 	movl	$1, %edi
 	call	sp_args
-	movq	%rax, sp_kgo(%rip)
-	movl	$1, %edi
+	movq	%rax, %rdi
+	call	kg_there
+	testl	%eax, %eax
+	jne	1f
+	movl	sp_kgn(%rip), %ecx
+	cmpl	$63, %ecx
+	jg	sp_nofit
+	shll	$4, %ecx
+	leaq	sp_kg(%rip), %rdx
+	movq	%rbx, (%rdx,%rcx)
+	movq	%rdi, 8(%rdx,%rcx)
+	incl	sp_kgn(%rip)
+1:	movl	$1, %edi
 	jmp	sp_int
 h_kg_has:
 	movl	$2, %edi
 	call	sp_need
 	xorl	%edi, %edi
 	call	sp_args
-	movq	%rax, %rdi
-	movq	sp_kgs(%rip), %rsi
-	xorl	%ebx, %ebx
-	testq	%rsi, %rsi
-	je	.Lkg0
-	call	qcmp
-	testl	%eax, %eax
-	jne	.Lkg0
+	movq	%rax, %rbx
 	movl	$1, %edi
 	call	sp_args
 	movq	%rax, %rdi
-	movq	sp_kgo(%rip), %rsi
+	call	kg_there
+	movl	%eax, %edi
+	jmp	sp_bool
+/* is the pair rbx rdi one of those that kg_put keeps? > eax. rdi is kept */
+kg_there:
+	pushq	%r12
+	pushq	%r13
+	pushq	%rdi
+	movl	sp_kgn(%rip), %r12d
+	leaq	sp_kg(%rip), %r13
+1:	decl	%r12d
+	js	8f
+	movq	(%r13), %rdi
+	movq	%rbx, %rsi
 	call	qcmp
 	testl	%eax, %eax
-	sete	%bl
-.Lkg0:
-	movl	%ebx, %edi
-	jmp	sp_bool
-
+	jne	2f
+	movq	8(%r13), %rdi
+	movq	(%rsp), %rsi
+	call	qcmp
+	testl	%eax, %eax
+	je	7f
+2:	addq	$16, %r13
+	jmp	1b
+7:	movl	$1, %eax
+	jmp	9f
+8:	xorl	%eax, %eax
+9:	popq	%rdi
+	popq	%r13
+	popq	%r12
+	ret
 h_get:
 	movl	$2, %edi
 	call	sp_need
@@ -1685,15 +1685,6 @@ h_infer_p:
 	movl	$0, 32(%r15)
 	ret
 
-h_cap_del:
-	movl	$1, %edi
-	call	sp_need
-	xorl	%edi, %edi
-	call	sp_args
-	movq	%rax, sp_cap(%rip)
-	movq	%rax, %rdi
-	jmp	sp_str
-
 /* ---------- PQC / QPU ---------- */
 	.type	sp_run, @function
 sp_run:
@@ -1730,136 +1721,6 @@ sp_run:
 	leaq	sp_runbad(%rip), %rdi
 	xorl	%eax, %eax
 	call	al_die
-
-	.type	sp_system, @function
-sp_system:
-	pushq	%rbp
-	movq	%rsp, %rbp
-	andq	$-16, %rsp
-	call	al_system
-	movq	%rbp, %rsp
-	popq	%rbp
-	ret
-
-h_pqc_keygen:
-	xorl	%edi, %edi
-	call	sp_need
-	leaq	sp_kg(%rip), %rdi
-	call	sp_system
-	testl	%eax, %eax
-	jne	.Lspdie
-	leaq	sp_tnkem(%rip), %rdi
-	jmp	sp_str
-h_pqc_enc:
-	xorl	%edi, %edi
-	call	sp_need
-	leaq	sp_enc(%rip), %rdi
-	call	sp_system
-	testl	%eax, %eax
-	jne	.Lspdie
-	leaq	sp_tnss(%rip), %rdi
-	jmp	sp_str
-h_pqc_dec:
-	xorl	%edi, %edi
-	call	sp_need
-	leaq	sp_dec(%rip), %rdi
-	call	sp_system
-	testl	%eax, %eax
-	jne	.Lkemfail
-	leaq	sp_tnss(%rip), %rdi
-	jmp	sp_str
-.Lkemfail:
-	leaq	sp_kemfail(%rip), %rdi
-	xorl	%eax, %eax
-	call	al_die
-h_pqc_sign:
-	xorl	%edi, %edi
-	call	sp_need
-	leaq	sp_sign(%rip), %rdi
-	call	sp_system
-	testl	%eax, %eax
-	jne	.Lspdie
-	leaq	sp_tnsig(%rip), %rdi
-	jmp	sp_str
-h_pqc_ver:
-	xorl	%edi, %edi
-	call	sp_need
-	leaq	sp_ver(%rip), %rdi
-	call	sp_system
-	testl	%eax, %eax
-	jne	.Lsigbad
-	leaq	sp_tnok(%rip), %rdi
-	jmp	sp_str
-.Lsigbad:
-	leaq	sp_tnno(%rip), %rdi
-	jmp	sp_str
-h_pqc_hyb:
-	xorl	%edi, %edi
-	call	sp_need
-	leaq	sp_hyb(%rip), %rdi
-	call	sp_system
-	testl	%eax, %eax
-	jne	.Lspdie
-	leaq	sp_tnhyb(%rip), %rdi
-	jmp	sp_str
-h_pqc_rotate:
-	xorl	%edi, %edi
-	call	sp_need
-	leaq	sp_rot(%rip), %rdi
-	call	sp_system
-	testl	%eax, %eax
-	jne	.Lspdie
-	leaq	sp_tnrot(%rip), %rdi
-	jmp	sp_str
-h_pqc_revoke:
-	xorl	%edi, %edi
-	call	sp_need
-	leaq	sp_rev(%rip), %rdi
-	call	sp_system
-	testl	%eax, %eax
-	jne	.Lspdie
-	leaq	sp_tnrev(%rip), %rdi
-	jmp	sp_str
-h_pqc_slh_sign:
-	xorl	%edi, %edi
-	call	sp_need
-	leaq	sp_slhs(%rip), %rdi
-	call	sp_system
-	testl	%eax, %eax
-	jne	.Lspdie
-	leaq	sp_tnslh(%rip), %rdi
-	jmp	sp_str
-h_pqc_slh_ver:
-	xorl	%edi, %edi
-	call	sp_need
-	leaq	sp_slhv(%rip), %rdi
-	call	sp_system
-	testl	%eax, %eax
-	jne	.Lsigbad
-	leaq	sp_tnslh(%rip), %rdi
-	jmp	sp_str
-
-h_qpu:
-	movl	$1, %edi
-	call	sp_need
-	xorl	%edi, %edi
-	call	sp_args
-	movq	%rax, sp_tmp(%rip)
-	leaq	sp_qpath(%rip), %rdi
-	leaq	sp_w(%rip), %rsi
-	call	al_fopen
-	testq	%rax, %rax
-	je	.Lspdie
-	movq	%rax, %rbx
-	leaq	sp_qfmt(%rip), %rsi
-	movq	%rbx, %rdi
-	xorl	%eax, %eax
-	call	al_fprintf
-	movq	%rbx, %rdi
-	call	al_fclose
-	leaq	sp_tnq(%rip), %rdi
-	jmp	sp_str
-
 h_infer0:
 	ret
 
@@ -2009,16 +1870,6 @@ h_lod_pick:
 	movq	%r15, %rdx
 	call	sp_eval
 	ret
-h_stats_available:
-	movl	$0, %edi
-	call	sp_need
-	xorl	%edi, %edi
-	jmp	sp_bool
-h_ml_available:
-	movl	$0, %edi
-	call	sp_need
-	xorl	%edi, %edi
-	jmp	sp_bool
 h_verified:
 	movl	$1, %edi
 	call	sp_need
@@ -3606,8 +3457,16 @@ h_lineage_link:
 	movq	16(%rsp), %rsi
 	call	qcmp
 	testl	%eax, %eax
+	jne	1f
+	movslq	32(%rsp), %rax			/* the same one is not kept twice; another one of the same is */
+	imulq	$16, %rax, %rax
+	leaq	sp_dl(%rip), %rcx
+	movq	8(%rcx,%rax), %rdi
+	movq	24(%rsp), %rsi
+	call	qcmp
+	testl	%eax, %eax
 	je	.Lgk_ll_dup
-	addq	$1, 32(%rsp)
+1:	addq	$1, 32(%rsp)
 	jmp	.Lgk_ll_scan
 .Lgk_ll_dup:
 	movl	$1, %edi
@@ -3933,180 +3792,6 @@ h_dict_get:
 	ret
 
 /* --- F-TR-01: signatures (toy FNV, not crypto) --- */
-
-h_sign_key:
-	movl	$2, %edi
-	call	sp_need
-	subq	$56, %rsp
-	xorl	%edi, %edi
-	call	sp_args
-	movq	%rax, %rdi
-	call	al_astr
-	movq	%rax, 16(%rsp)
-	movl	$1, %edi
-	call	sp_args
-	movq	%rax, %rdi
-	call	al_astr
-	movq	%rax, 24(%rsp)
-	movq	$0, 32(%rsp)
-.Lgk_sk_scan:
-	movq	32(%rsp), %r8
-	cmpq	sp_sgx(%rip), %r8
-	jge	.Lgk_sk_add
-	movslq	%r8d, %rax
-	imulq	$16, %rax, %rax
-	leaq	sp_sg(%rip), %rcx
-	addq	%rcx, %rax
-	movq	(%rax), %rdi
-	movq	16(%rsp), %rsi
-	call	qcmp
-	testl	%eax, %eax
-	je	.Lgk_sk_upd
-	addq	$1, 32(%rsp)
-	jmp	.Lgk_sk_scan
-.Lgk_sk_upd:
-	movq	32(%rsp), %r8
-	movslq	%r8d, %rax
-	imulq	$16, %rax, %rax
-	leaq	sp_sg(%rip), %rcx
-	addq	%rcx, %rax
-	movq	24(%rsp), %rcx
-	movq	%rcx, 8(%rax)
-	jmp	.Lgk_sk_done
-.Lgk_sk_add:
-	movq	32(%rsp), %r8
-	cmpq	$31, %r8
-	jg	.Lgk_sk_full
-	movslq	%r8d, %rax
-	imulq	$16, %rax, %rax
-	leaq	sp_sg(%rip), %rcx
-	addq	%rcx, %rax
-	movq	16(%rsp), %rcx
-	movq	%rcx, (%rax)
-	movq	24(%rsp), %rcx
-	movq	%rcx, 8(%rax)
-	addq	$1, sp_sgx(%rip)
-.Lgk_sk_done:
-	movl	$1, %edi
-	addq	$56, %rsp
-	jmp	sp_int
-.Lgk_sk_full:
-	addq	$56, %rsp
-	leaq	sp_full(%rip), %rdi
-	xorl	%eax, %eax
-	call	al_die
-
-h_sign:
-	movl	$2, %edi
-	call	sp_need
-	subq	$56, %rsp
-	xorl	%edi, %edi
-	call	sp_args
-	movq	%rax, %rdi
-	call	al_astr
-	movq	%rax, 16(%rsp)
-	movl	$1, %edi
-	call	sp_args
-	movq	%rax, %rdi
-	call	al_astr
-	movq	%rax, 24(%rsp)
-	movq	$0, 32(%rsp)
-.Lgk_sg_scan:
-	movq	32(%rsp), %r8
-	cmpq	sp_sgx(%rip), %r8
-	jge	.Lgk_sg_miss
-	movslq	%r8d, %rax
-	imulq	$16, %rax, %rax
-	leaq	sp_sg(%rip), %rcx
-	addq	%rcx, %rax
-	movq	(%rax), %rdi
-	movq	16(%rsp), %rsi
-	call	qcmp
-	testl	%eax, %eax
-	je	.Lgk_sg_hit
-	addq	$1, 32(%rsp)
-	jmp	.Lgk_sg_scan
-.Lgk_sg_miss:
-	addq	$56, %rsp
-	leaq	sp_sgnk(%rip), %rdi
-	xorl	%eax, %eax
-	call	al_die
-.Lgk_sg_hit:
-	movq	32(%rsp), %r8
-	movslq	%r8d, %rax
-	imulq	$16, %rax, %rax
-	leaq	sp_sg(%rip), %rcx
-	addq	%rcx, %rax
-	movq	8(%rax), %rdi
-	call	sp_fnv
-	movq	%rax, 40(%rsp)
-	movq	24(%rsp), %rdi
-	call	sp_fnv
-	movq	40(%rsp), %rcx
-	movabsq	$0x9e3779b97f4a7c15, %rdx
-	imulq	%rdx, %rcx
-	xorq	%rcx, %rax
-	movq	%rax, %rdi
-	addq	$56, %rsp
-	jmp	sp_int
-
-h_sign_verify:
-	movl	$3, %edi
-	call	sp_need
-	subq	$56, %rsp
-	xorl	%edi, %edi
-	call	sp_args
-	movq	%rax, %rdi
-	call	al_astr
-	movq	%rax, 16(%rsp)
-	movl	$1, %edi
-	call	sp_args
-	movq	%rax, %rdi
-	call	al_astr
-	movq	%rax, 24(%rsp)
-	movl	$2, %edi
-	call	sp_argi
-	movq	%rax, 32(%rsp)
-	movq	$0, 40(%rsp)
-.Lgk_sv_scan:
-	movq	40(%rsp), %r8
-	cmpq	sp_sgx(%rip), %r8
-	jge	.Lgk_sv_miss
-	movslq	%r8d, %rax
-	imulq	$16, %rax, %rax
-	leaq	sp_sg(%rip), %rcx
-	addq	%rcx, %rax
-	movq	(%rax), %rdi
-	movq	16(%rsp), %rsi
-	call	qcmp
-	testl	%eax, %eax
-	je	.Lgk_sv_hit
-	addq	$1, 40(%rsp)
-	jmp	.Lgk_sv_scan
-.Lgk_sv_miss:
-	xorl	%edi, %edi
-	addq	$56, %rsp
-	jmp	sp_bool
-.Lgk_sv_hit:
-	movq	40(%rsp), %r8
-	movslq	%r8d, %rax
-	imulq	$16, %rax, %rax
-	leaq	sp_sg(%rip), %rcx
-	addq	%rcx, %rax
-	movq	8(%rax), %rdi
-	call	sp_fnv
-	movq	%rax, 48(%rsp)
-	movq	24(%rsp), %rdi
-	call	sp_fnv
-	movq	48(%rsp), %rcx
-	movabsq	$0x9e3779b97f4a7c15, %rdx
-	imulq	%rdx, %rcx
-	xorq	%rcx, %rax
-	cmpq	32(%rsp), %rax
-	sete	%dl
-	movzbl	%dl, %edi
-	addq	$56, %rsp
-	jmp	sp_bool
 
 /* --- F-HF-14: tx over CoW worlds (mem slot truncate) --- */
 
@@ -4669,6 +4354,11 @@ sp_needint: .string "spine: need Int"
 sp_needstr: .string "spine: need Str"
 sp_needpos: .string "spine: need an Int that is not less than 0, and this one is %lld"
 sp_needcnt: .string "spine: need an Int from 0 to 2147483647, and this one is %lld"
+sp_sealed: .string "constitution_set: it is sealed, and nothing more goes in"
+	.balign	8
+sp_g32:	.quad	0x3df0000000000000		/* 2 to the -32 */
+sp_nover: .string "skill_semver_ge: a version is numbers with points: 1.10.0"
+sp_second: .string "E330: a second name in `%s` does not exist yet: it keeps one only (#761)"
 sp_needbool: .string "spine: need Bool"
 sp_nolabel: .string "label_unwrap: `%s` is not what label() marked last"
 sp_nomem: .string "memory: there is nothing with the number %lld: mem_put gives them"
@@ -4678,30 +4368,15 @@ sp_full: .string "spine: mem full"
 sp_leak: .string "E560: secret must not flow to public"
 sp_noproof: .string "E561: macro proof required"
 sp_runbad: .string "spine: kit failed"
-sp_kemfail: .string "pqc: kem secret mismatch"
 sp_r: .string "r"
-sp_w: .string "w"
 sp_empty: .string ""
 sp_pub: .string "public"
 sp_intn: .string "internal"
 sp_priv: .string "private"
 sp_owner: .string "owner"
-sp_strat: .string "serial-then-fork"
 sp_v1: .string "1.0.0"
 sp_pfmt: .string "Inf|%lld|p=%lld"
-sp_tnkem: .string "Tn|ml-kem-1024+ml-dsa-87+slh-dsa"
-sp_tnss: .string "Tn|ml-kem-1024-ss"
-sp_tnsig: .string "Tn|ml-dsa-87-sig"
-sp_tnok: .string "Tn|ml-dsa-87-ok"
-sp_tnno: .string "Tn|ml-dsa-87-bad"
-sp_tnhyb: .string "Tn|x25519-mlkem1024"
-sp_tnq: .string "Tn|/tmp/lyn_qpu_evidence.json"
-sp_qpath: .string "/tmp/lyn_qpu_evidence.json"
-sp_qfmt: .string "{\"backend\":\"sim\",\"hw\":false,\"tainted\":true,\"circuit\":{\"gates\":[]},\"note\":\"no vendor credentials; door evidence only\"}\n"
 /* strings for new spine-host builtins */
-sp_def_io: .string "io"
-sp_def_fs: .string "fs"
-sp_def_async: .string "async"
 sp_hash0: .string "0"
 sp_hashfmt: .string "%llu"
 sp_tnfmt: .string "Tn|%lld"
@@ -4709,129 +4384,8 @@ sp_tnpre: .string "Tn|"
 sp_vg_pre: .string "V|"
 sp_deg_degraded: .string "degraded"
 sp_deg_normal: .string "normal"
-/* F-LANG-06b: ML-KEM-1024, ML-DSA-87 and SLH-DSA of std/pqc.lyn, by tools/pqc_tool.lyn */
-	.macro	PQC what
-	.string	"\001tools/pqc_tool.lyn \what"
-	.endm
-sp_kg: PQC keygen
-sp_enc: PQC enc
-sp_dec: PQC dec
-sp_sign: PQC sign
-sp_ver: PQC ver
-sp_hyb: PQC hyb
-sp_rot: PQC rotate
-sp_rev: PQC revoke
-sp_slhs: PQC slhs
-sp_slhv: PQC slhv
-sp_tnrot: .string "Tn|pqc-rotated-mlkem1024-mldsa87"
-sp_tnrev: .string "Tn|pqc-revoked"
-sp_tnslh: .string "Tn|slh-dsa-sha2-128s-ok"
-
 /* ==== Cap-block / sandbox builtins (F-NS-10) ==== */
 	.text
-h_sandbox_has:
-	/* sandbox_has(cap_str) → Bool */
-	movl	$1, %edi
-	call	sp_need
-	xorl	%edi, %edi
-	call	sp_args
-	movq	%rax, %rbx
-	movl	sp_cb_depth(%rip), %ecx
-	testl	%ecx, %ecx
-	jle	.Lsh_def
-	/* search current depth's allow-list */
-	subl	$1, %ecx
-	movslq	%ecx, %rcx
-	leaq	sp_cb_scnt(%rip), %rdx
-	movl	(%rdx,%rcx,4), %r8d
-	leaq	sp_cb_stack(%rip), %rdx
-	imulq	$64, %rcx, %rcx
-	addq	%rcx, %rdx
-	xorl	%eax, %eax
-.Lsh_sl:
-	cmpl	%r8d, %eax
-	jge	.Lsh_no
-	movslq	%eax, %r9
-	movq	(%rdx,%r9,8), %rsi
-	pushq	%rax
-	pushq	%rdx
-	pushq	%r8
-	movq	%rbx, %rdi
-	call	qcmp
-	popq	%r8
-	popq	%rdx
-	movl	%eax, %r9d
-	popq	%rax
-	testl	%r9d, %r9d
-	je	.Lsh_yes
-	addl	$1, %eax
-	jmp	.Lsh_sl
-.Lsh_def:
-	/* depth 0: check default caps: "io" and "fs" */
-	leaq	sp_def_io(%rip), %rsi
-	movq	%rbx, %rdi
-	pushq	%rbx
-	call	qcmp
-	popq	%rbx
-	testl	%eax, %eax
-	je	.Lsh_yes
-	leaq	sp_def_fs(%rip), %rsi
-	movq	%rbx, %rdi
-	call	qcmp
-	testl	%eax, %eax
-	je	.Lsh_yes
-	leaq	sp_def_async(%rip), %rsi
-	movq	%rbx, %rdi
-	call	qcmp
-	testl	%eax, %eax
-	je	.Lsh_yes
-.Lsh_no:
-	xorl	%edi, %edi
-	jmp	sp_bool
-.Lsh_yes:
-	movl	$1, %edi
-	jmp	sp_bool
-
-h_cap_block_enter:
-	/* cap_block_enter(cap_str) — push one-cap level */
-	movl	$1, %edi
-	call	sp_need
-	xorl	%edi, %edi
-	call	sp_args
-	movq	%rax, %rbx
-	movl	sp_cb_depth(%rip), %ecx
-	cmpl	$7, %ecx
-	jg	.Lcbe_done
-	movslq	%ecx, %rcx
-	leaq	sp_cb_stack(%rip), %rdx
-	imulq	$64, %rcx, %rax
-	addq	%rax, %rdx
-	movq	%rbx, (%rdx)
-	leaq	sp_cb_scnt(%rip), %rdx
-	movl	$1, (%rdx,%rcx,4)
-	addl	$1, sp_cb_depth(%rip)
-.Lcbe_done:
-	xorl	%edi, %edi
-	jmp	sp_int
-
-h_cap_block_leave:
-	/* cap_block_leave() — pop level */
-	movl	$0, %edi
-	call	sp_need
-	cmpl	$0, sp_cb_depth(%rip)
-	jle	.Lcbl_done
-	subl	$1, sp_cb_depth(%rip)
-.Lcbl_done:
-	xorl	%edi, %edi
-	jmp	sp_int
-
-h_sandbox_depth:
-	/* sandbox_depth() → Int */
-	movl	$0, %edi
-	call	sp_need
-	movl	sp_cb_depth(%rip), %edi
-	jmp	sp_int
-
 /* ==== Checkpoint / Rewind builtins (F-AG-12) ==== */
 h_checkpoint:
 	/* checkpoint() → Int id. Snapshots memn, clock, lod. */
@@ -4938,7 +4492,7 @@ h_degrade_set:
 	call	sp_args
 	movl	sp_deg_cnt(%rip), %ecx
 	cmpl	$15, %ecx
-	jg	.Lds_done
+	jg	sp_nofit
 	movslq	%ecx, %rcx
 	leaq	sp_deg_map(%rip), %rdx
 	movq	%rbx, (%rdx,%rcx,8)
@@ -5022,8 +4576,9 @@ h_constitution_set:
 	/* constitution_set(key, val) */
 	movl	$2, %edi
 	call	sp_need
+	leaq	sp_sealed(%rip), %rdi
 	cmpl	$0, sp_con_sealed(%rip)
-	jne	.Lcs_done
+	jne	sp_no
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, %rbx
@@ -5031,7 +4586,7 @@ h_constitution_set:
 	call	sp_args
 	movl	sp_con_cnt(%rip), %ecx
 	cmpl	$15, %ecx
-	jg	.Lcs_done
+	jg	sp_nofit
 	movslq	%ecx, %rcx
 	leaq	sp_con_keys(%rip), %rdx
 	movq	%rbx, (%rdx,%rcx,8)
@@ -5209,7 +4764,7 @@ h_audit_append_body:
 	/* compute simple hash: djb2 of (prev_root + entry) */
 	movl	sp_aud_cnt(%rip), %ecx
 	cmpl	$63, %ecx
-	jg	.Laa_full
+	jg	sp_nofit
 	/* get previous root */
 	testl	%ecx, %ecx
 	je	.Laa_first
@@ -5262,16 +4817,6 @@ h_audit_append_body:
 	addl	$1, sp_aud_cnt(%rip)
 	movq	%rbx, %rdi
 	jmp	sp_str
-.Laa_full:
-	leaq	sp_hash0(%rip), %rdi
-	jmp	sp_str
-
-h_audit_verify:
-	/* audit_verify() → Bool (always true for valid chain) */
-	movl	$0, %edi
-	call	sp_need
-	movl	$1, %edi
-	jmp	sp_bool
 
 /* ==== Merge-world / stash builtins (F-WD-02) ==== */
 h_world_stash:
@@ -5911,113 +5456,6 @@ ia_neg1:
 
 /* ==== F-AG-11 sandbox extras ==== */
 	.text
-h_sandbox_active:
-	movl	$0, %edi
-	call	sp_need
-	movl	$1, %edi
-	jmp	sp_bool
-
-h_sandbox_enter:
-	movl	$0, %edi
-	call	sp_need
-	movl	sp_cb_depth(%rip), %ecx
-	cmpl	$7, %ecx
-	jg	.Lse_done
-	movslq	%ecx, %rcx
-	leaq	sp_cb_scnt(%rip), %rdx
-	movl	$0, (%rdx,%rcx,4)
-	addl	$1, sp_cb_depth(%rip)
-.Lse_done:
-	xorl	%edi, %edi
-	jmp	sp_int
-
-h_sandbox_grant:
-	movl	$1, %edi
-	call	sp_need
-	xorl	%edi, %edi
-	call	sp_args
-	movq	%rax, %rbx
-	movl	sp_cb_depth(%rip), %ecx
-	testl	%ecx, %ecx
-	jle	.Lsg_done
-	subl	$1, %ecx
-	movslq	%ecx, %rcx
-	leaq	sp_cb_scnt(%rip), %rdx
-	movl	(%rdx,%rcx,4), %r8d
-	cmpl	$7, %r8d
-	jg	.Lsg_done
-	leaq	sp_cb_stack(%rip), %rdx
-	imulq	$64, %rcx, %rax
-	addq	%rax, %rdx
-	movslq	%r8d, %r9
-	movq	%rbx, (%rdx,%r9,8)
-	leaq	sp_cb_scnt(%rip), %rdx
-	addl	$1, (%rdx,%rcx,4)
-.Lsg_done:
-	xorl	%edi, %edi
-	jmp	sp_int
-
-h_sandbox_revoke:
-	movl	$1, %edi
-	call	sp_need
-	xorl	%edi, %edi
-	call	sp_args
-	movq	%rax, %rbx
-	movl	sp_cb_depth(%rip), %ecx
-	testl	%ecx, %ecx
-	jle	.Lsr_done
-	subl	$1, %ecx
-	movslq	%ecx, %rcx
-	leaq	sp_cb_scnt(%rip), %rdx
-	movl	(%rdx,%rcx,4), %r8d
-	leaq	sp_cb_stack(%rip), %rdx
-	imulq	$64, %rcx, %rax
-	addq	%rax, %rdx
-	xorl	%esi, %esi
-.Lsr_scan:
-	cmpl	%r8d, %esi
-	jge	.Lsr_done
-	pushq	%rdx
-	pushq	%rsi
-	pushq	%r8
-	pushq	%rcx
-	movslq	%esi, %r9
-	movq	(%rdx,%r9,8), %rdi
-	movq	%rbx, %rsi
-	call	qcmp
-	popq	%rcx
-	popq	%r8
-	popq	%rsi
-	popq	%rdx
-	testl	%eax, %eax
-	je	.Lsr_found
-	addl	$1, %esi
-	jmp	.Lsr_scan
-.Lsr_found:
-	subl	$1, %r8d
-	cmpl	%esi, %r8d
-	jle	.Lsr_upd
-	movslq	%r8d, %r9
-	movq	(%rdx,%r9,8), %rax
-	movslq	%esi, %r9
-	movq	%rax, (%rdx,%r9,8)
-.Lsr_upd:
-	leaq	sp_cb_scnt(%rip), %rdx
-	movl	%r8d, (%rdx,%rcx,4)
-.Lsr_done:
-	xorl	%edi, %edi
-	jmp	sp_int
-
-h_sandbox_leave:
-	movl	$0, %edi
-	call	sp_need
-	cmpl	$0, sp_cb_depth(%rip)
-	jle	.Lsl_done
-	subl	$1, sp_cb_depth(%rip)
-.Lsl_done:
-	xorl	%edi, %edi
-	jmp	sp_int
-
 /* ==== now_ms ==== */
 h_now_ms:
 	movl	$0, %edi
@@ -6301,8 +5739,14 @@ h_stag_observe:
 	jmp	sp_bool
 .Lso_same:
 	addq	$1, stag_cnt(%rip)
-	movl	$1, %edi
-	addq	$24, %rsp
+	movl	$1, %edi			/* false when it is seen for the time that the limit says, and with no limit never */
+	movq	stag_lim(%rip), %rax
+	testq	%rax, %rax
+	jle	1f
+	cmpq	%rax, stag_cnt(%rip)
+	jl	1f
+	xorl	%edi, %edi
+1:	addq	$24, %rsp
 	jmp	sp_bool
 
 h_stag_streak:
@@ -6843,36 +6287,6 @@ h_scar_clear:
 
 /* ==== quantum inventory stubs ==== */
 	.text
-h_q_dump:
-	movl	$0, %edi
-	call	sp_need
-	leaq	qs_dump(%rip), %rdi
-	jmp	sp_str
-
-h_q_bloch:
-	movl	$1, %edi
-	call	sp_need
-	xorl	%edi, %edi
-	call	sp_argi
-	leaq	qs_bloch(%rip), %rdi
-	jmp	sp_str
-
-h_q_fidelity:
-	movl	$0, %edi
-	call	sp_need
-	/* if noise on, return 1.0 - noise_rate */
-	cmpl	$0, q_noisy(%rip)
-	je	.Lqf_clean
-	movsd	q_one(%rip), %xmm0
-	movsd	q_noise_rate(%rip), %xmm1
-	subsd	%xmm1, %xmm0
-	movq	%xmm0, %rax
-	jmp	g2_dbl
-.Lqf_clean:
-	movsd	q_one(%rip), %xmm0
-	movq	%xmm0, %rax
-	jmp	g2_dbl
-
 h_q_width:
 	movl	$0, %edi
 	call	sp_need
@@ -6938,19 +6352,6 @@ h_q_measure_inferred_body:
 	movq	%rax, %rdi
 	jmp	sp_str
 
-h_q_noisy:
-	/* quantum_noisy(flag, rate) — set noise flag; noop for sim */
-	movl	$2, %edi
-	call	sp_need
-	xorl	%edi, %edi
-	call	sp_argi
-	movl	%eax, q_noisy(%rip)
-	movl	$1, %edi
-	call	q_argf
-	movsd	%xmm0, q_noise_rate(%rip)
-	xorl	%edi, %edi
-	jmp	sp_int
-
 h_q_spam:
 	/* quantum_spam(rate) — set SPAM error rate. If >0, measure flips deterministic result */
 	movl	$1, %edi
@@ -6958,42 +6359,6 @@ h_q_spam:
 	xorl	%edi, %edi
 	call	q_argf
 	movsd	%xmm0, q_spam_rate(%rip)
-	xorl	%edi, %edi
-	jmp	sp_int
-
-h_q_circ:
-	movl	$0, %edi
-	call	sp_need
-	leaq	qs_circ(%rip), %rdi
-	jmp	sp_str
-
-h_q_qasm_emit:
-	movl	$0, %edi
-	call	sp_need
-	leaq	qs_qasm(%rip), %rdi
-	jmp	sp_str
-
-h_q_qasm_ingest:
-	/* quantum_qasm_ingest(qasm_str) — noop stub, sets up 2 qubits */
-	movl	$1, %edi
-	call	sp_need
-	xorl	%edi, %edi
-	call	sp_args
-	/* parse qubit count from qreg line; for stub just set nq=2, amp[0]=1 */
-	movl	$0, q_nq(%rip)
-	movq	$0, q_gcnt(%rip)
-	leaq	q_amp(%rip), %rdi
-	xorl	%eax, %eax
-	movl	$16, %ecx
-.Lqqi_z:
-	movq	%rax, (%rdi)
-	addq	$8, %rdi
-	decl	%ecx
-	jnz	.Lqqi_z
-	leaq	q_amp(%rip), %rdi
-	movsd	q_one(%rip), %xmm0
-	movsd	%xmm0, (%rdi)
-	movl	$2, q_nq(%rip)
 	xorl	%edi, %edi
 	jmp	sp_int
 
@@ -7048,183 +6413,22 @@ h_q_break_measure:
 	xorl	%edi, %edi
 	jmp	sp_int
 
-h_q_commute_opt:
-	movl	$0, %edi
-	call	sp_need
-	movq	q_gcnt(%rip), %rdi
-	jmp	sp_int
-
-h_q_schedule:
-	movl	$0, %edi
-	call	sp_need
-	leaq	qs_schedule(%rip), %rdi
-	jmp	sp_str
-
-h_q_basis_native:
-	movl	$0, %edi
-	call	sp_need
-	leaq	qs_basis(%rip), %rdi
-	jmp	sp_str
-
 h_q_reset_qubit:
-	/* quantum_reset_qubit(q) — force qubit to |0⟩ */
+	/* quantum_reset_qubit(q) — it is measured, and turned when it was 1 */
 	movl	$1, %edi
 	call	sp_need
 	xorl	%edi, %edi
 	call	sp_argi
 	call	q_check_qid
-	movq	%rax, %rbx		/* save qubit id in rbx */
-	/* measure deterministically, if 1 apply X */
-	movl	%ebx, %ecx
-	movl	$1, %r8d
-	shll	%cl, %r8d
-	movl	q_nq(%rip), %ecx
-	movl	$1, %r9d
-	shll	%cl, %r9d
-	leaq	q_amp(%rip), %r10
-	xorpd	%xmm6, %xmm6
-	xorpd	%xmm7, %xmm7
-	xorl	%esi, %esi
-.Lqrq_l:
-	cmpl	%r9d, %esi
-	jge	.Lqrq_d
-	movslq	%esi, %rax
-	shlq	$4, %rax
-	movsd	(%r10,%rax), %xmm0
-	mulsd	%xmm0, %xmm0
-	movsd	8(%r10,%rax), %xmm1
-	mulsd	%xmm1, %xmm1
-	addsd	%xmm1, %xmm0
-	testl	%r8d, %esi
-	jnz	.Lqrq_1
-	addsd	%xmm0, %xmm6
-	jmp	.Lqrq_n
-.Lqrq_1:
-	addsd	%xmm0, %xmm7
-.Lqrq_n:
-	incl	%esi
-	jmp	.Lqrq_l
-.Lqrq_d:
-	ucomisd	%xmm6, %xmm7
-	jbe	.Lqrq_ok
-	/* qubit is |1⟩, apply X to flip it */
-	movl	%ebx, %edi
+	pushq	%rax
+	call	q_fall
+	popq	%rdi
+	testl	%ebx, %ebx
+	je	1f
 	leaq	q_mat_x(%rip), %rsi
 	call	q_apply_gate1
-.Lqrq_ok:
-	xorl	%edi, %edi
+1:	xorl	%edi, %edi
 	jmp	sp_int
-
-h_q_tenant_enter:
-	movl	$1, %edi
-	call	sp_need
-	xorl	%edi, %edi
-	call	sp_args
-	/* save current q_nq, set to 0 */
-	movl	q_nq(%rip), %eax
-	movl	%eax, q_saved_nq(%rip)
-	movl	$0, q_nq(%rip)
-	xorl	%edi, %edi
-	jmp	sp_int
-
-h_q_tenant_leave:
-	movl	$0, %edi
-	call	sp_need
-	/* restore saved q_nq */
-	movl	q_saved_nq(%rip), %eax
-	movl	%eax, q_nq(%rip)
-	xorl	%edi, %edi
-	jmp	sp_int
-
-h_q_qiskit_json:
-	movl	$0, %edi
-	call	sp_need
-	leaq	qs_qiskit(%rip), %rdi
-	jmp	sp_str
-
-h_q_svg:
-	movl	$0, %edi
-	call	sp_need
-	leaq	qs_svg(%rip), %rdi
-	jmp	sp_str
-
-h_q_route:
-	movl	$2, %edi
-	call	sp_need
-	leaq	qs_route(%rip), %rdi
-	jmp	sp_str
-
-h_q_optimize:
-	movl	$0, %edi
-	call	sp_need
-	movq	q_gcnt(%rip), %rax
-	testq	%rax, %rax
-	jg	.Lqop_ok
-	movl	$1, %eax
-.Lqop_ok:
-	movq	%rax, %rdi
-	jmp	sp_int
-
-h_q_cost:
-	movl	$0, %edi
-	call	sp_need
-	leaq	qs_cost(%rip), %rdi
-	jmp	sp_str
-
-h_q_job_save:
-	movl	$1, %edi
-	call	sp_need
-	leaq	qs_job_save(%rip), %rdi
-	jmp	sp_str
-
-h_q_job_status:
-	movl	$1, %edi
-	call	sp_need
-	leaq	qs_job_status(%rip), %rdi
-	jmp	sp_str
-
-h_q_job_replay:
-	movl	$0, %edi
-	call	sp_need
-	leaq	qs_job_replay(%rip), %rdi
-	jmp	sp_str
-
-h_q_t1_t2:
-	movl	$2, %edi
-	call	sp_need
-	xorl	%edi, %edi
-	jmp	sp_int
-
-h_q_idle:
-	movl	$2, %edi
-	call	sp_need
-	xorl	%edi, %edi
-	jmp	sp_int
-
-h_q_syndrome_zz:
-	movl	$2, %edi
-	call	sp_need
-	xorl	%edi, %edi
-	jmp	sp_int
-
-h_q_depolarize:
-	movl	$2, %edi
-	call	sp_need
-	xorl	%edi, %edi
-	jmp	sp_int
-
-h_q_amp_damp:
-	movl	$2, %edi
-	call	sp_need
-	xorl	%edi, %edi
-	jmp	sp_int
-
-h_q_phase_damp:
-	movl	$2, %edi
-	call	sp_need
-	xorl	%edi, %edi
-	jmp	sp_int
-
 h_q_qubit:
 	/* qubit(id) → Int id (identity; maps user idx to sim qubit) */
 	movl	$1, %edi
@@ -7235,132 +6439,6 @@ h_q_qubit:
 	jmp	sp_int
 
 /* ==== tainted vendor/kit stubs (Tn|...) ==== */
-h_vendor_sim:
-	movl	$2, %edi
-	call	sp_need
-	leaq	qs_tn_vendor(%rip), %rdi
-	jmp	sp_str
-
-h_ibm_quantum:
-	movl	$1, %edi
-	call	sp_need
-	leaq	qs_tn_ibm(%rip), %rdi
-	jmp	sp_str
-
-h_aws_braket:
-	movl	$1, %edi
-	call	sp_need
-	leaq	qs_tn_aws(%rip), %rdi
-	jmp	sp_str
-
-h_azure_quantum:
-	movl	$1, %edi
-	call	sp_need
-	leaq	qs_tn_azure(%rip), %rdi
-	jmp	sp_str
-
-h_decoder_kit:
-	movl	$0, %edi
-	call	sp_need
-	leaq	qs_tn_decoder(%rip), %rdi
-	jmp	sp_str
-
-h_surface_code_stub:
-	movl	$1, %edi
-	call	sp_need
-	leaq	qs_surface(%rip), %rdi
-	jmp	sp_str
-
-h_shor9_stub:
-	movl	$0, %edi
-	call	sp_need
-	leaq	qs_shor9(%rip), %rdi
-	jmp	sp_str
-
-h_bb84_qkd_demo:
-	movl	$0, %edi
-	call	sp_need
-	leaq	qs_bb84(%rip), %rdi
-	jmp	sp_str
-
-h_q_network_stub:
-	movl	$1, %edi
-	call	sp_need
-	leaq	qs_network(%rip), %rdi
-	jmp	sp_str
-
-h_adiabatic_schedule:
-	movl	$0, %edi
-	call	sp_need
-	leaq	qs_adiabatic(%rip), %rdi
-	jmp	sp_str
-
-h_aer_sim:
-	movl	$1, %edi
-	call	sp_need
-	leaq	qs_tn_aer(%rip), %rdi
-	jmp	sp_str
-
-h_vqe_qaoa:
-	movl	$1, %edi
-	call	sp_need
-	leaq	qs_tn_vqe(%rip), %rdi
-	jmp	sp_str
-
-h_q_pulse:
-	movl	$1, %edi
-	call	sp_need
-	leaq	qs_pulse(%rip), %rdi
-	jmp	sp_str
-
-h_q_zne:
-	movl	$1, %edi
-	call	sp_need
-	leaq	qs_zne(%rip), %rdi
-	jmp	sp_str
-
-h_q_pec:
-	movl	$1, %edi
-	call	sp_need
-	leaq	qs_pec(%rip), %rdi
-	jmp	sp_str
-
-h_q_dd:
-	movl	$1, %edi
-	call	sp_need
-	leaq	qs_dd(%rip), %rdi
-	jmp	sp_str
-
-h_q_volume:
-	movl	$1, %edi
-	call	sp_need
-	leaq	qs_volume(%rip), %rdi
-	jmp	sp_str
-
-h_q_rb:
-	movl	$1, %edi
-	call	sp_need
-	leaq	qs_rb(%rip), %rdi
-	jmp	sp_str
-
-h_process_tomo:
-	movl	$1, %edi
-	call	sp_need
-	leaq	qs_tomo(%rip), %rdi
-	jmp	sp_str
-
-h_photonic_kit:
-	movl	$1, %edi
-	call	sp_need
-	leaq	qs_tn_photonic(%rip), %rdi
-	jmp	sp_str
-
-h_annealer_kit:
-	movl	$1, %edi
-	call	sp_need
-	leaq	qs_tn_annealer(%rip), %rdi
-	jmp	sp_str
-
 /* ==== py_lib TAINTED stubs ==== */
 h_py_json_dumps:
 	/* py_json_dumps_int(n) → "Tn|<n>" */
@@ -7413,16 +6491,6 @@ h_py_isqrt:
 	jmp	sp_str
 
 /* generic stubs: 0-arg → Str, 0-or-1-arg → tainted Str */
-h_str0_stub:
-	/* any arity → long Str stub */
-	leaq	qs_generic(%rip), %rdi
-	jmp	sp_str
-
-h_taint1_stub:
-	/* any arity → tainted Str stub */
-	leaq	qs_tn_generic(%rip), %rdi
-	jmp	sp_str
-
 	.data
 	.align 8
 	.globl	sp_tab
@@ -7451,38 +6519,38 @@ sp_tab:
 	.quad	n_fw, h_fork
 	.quad	n_aw, h_abort
 	.quad	n_cw, h_commit
-	.quad	n_ws, h_wstrat
+	.quad	n_ws, h_notyet
 	.quad	n_sr, h_skill_reg
 	.quad	n_sh, h_skill_has
 	.quad	n_sl, h_skill_len
 	.quad	n_sc, h_skill_caps
 	.quad	n_sv, h_skill_ver
 	.quad	n_ss, h_skill_synth
-	.quad	n_scomp, h_skill_compile
+	.quad	n_scomp, h_notyet
 	.quad	n_sem, h_semver
 	.quad	n_qs, h_quota
 	.quad	n_rl, h_reclimit
 	.quad	n_lod, h_lod
 	.quad	n_scar, h_scar
 	.quad	n_in, h_intro
-	.quad	n_pp, h_prune_put
-	.quad	n_pl, h_prune_len
-	.quad	n_pg, h_prune_get
-	.quad	n_pd, h_prune_drop
-	.quad	n_ppr, h_prune_proof
+	.quad	n_pp, h_notyet
+	.quad	n_pl, h_notyet
+	.quad	n_pg, h_notyet
+	.quad	n_pd, h_notyet
+	.quad	n_ppr, h_notyet
 	.quad	n_mr, h_macro_reg
 	.quad	n_mact, h_macro_active
 	.quad	n_mac, h_macro_act
-	.quad	n_mpr, h_macro_proof
+	.quad	n_mpr, h_notyet
 	.quad	n_mb, h_macro_body
 	.quad	n_ts, h_total_set
 	.quad	n_tl, h_total_left
 	.quad	n_tt, h_total_tick
 	.quad	n_tc, h_total_clear
-	.quad	n_tp, h_total_prove
-	.quad	n_nw, h_workers
+	.quad	n_tp, h_notyet
+	.quad	n_nw, h_notyet
 	.quad	n_ps, h_par_sum
-	.quad	n_rs, h_remote_sum
+	.quad	n_rs, h_notyet
 	.quad	n_sb, h_sample_b
 	.quad	n_su, h_sample_u
 	.quad	n_seed, h_seed
@@ -7494,18 +6562,18 @@ sp_tab:
 	.quad	n_grad, h_grad
 	.quad	n_jvp, h_jvp
 	.quad	n_ip, h_infer_p
-	.quad	n_cd, h_cap_del
-	.quad	n_pkg, h_pqc_keygen
-	.quad	n_pe, h_pqc_enc
-	.quad	n_pd2, h_pqc_dec
-	.quad	n_psg, h_pqc_sign
-	.quad	n_pv, h_pqc_ver
-	.quad	n_ph, h_pqc_hyb
-	.quad	n_prot, h_pqc_rotate
-	.quad	n_prev, h_pqc_revoke
-	.quad	n_pslh, h_pqc_slh_sign
-	.quad	n_pslhv, h_pqc_slh_ver
-	.quad	n_qpu, h_qpu
+	.quad	n_cd, h_notyet
+	.quad	n_pkg, h_notyet
+	.quad	n_pe, h_notyet
+	.quad	n_pd2, h_notyet
+	.quad	n_psg, h_notyet
+	.quad	n_pv, h_notyet
+	.quad	n_ph, h_notyet
+	.quad	n_prot, h_notyet
+	.quad	n_prev, h_notyet
+	.quad	n_pslh, h_notyet
+	.quad	n_pslhv, h_notyet
+	.quad	n_qpu, h_notyet
 	.quad	n_ri, h_random_int
 	.quad	n_ql, h_quota_left
 	.quad	n_qc, h_quota_clear
@@ -7520,8 +6588,8 @@ sp_tab:
 	.quad	n_ec, h_entropy_clear
 	.quad	n_lg, h_lod_get
 	.quad	n_lp, h_lod_pick
-	.quad	n_sa, h_stats_available
-	.quad	n_ma2, h_ml_available
+	.quad	n_sa, h_notyet
+	.quad	n_ma2, h_notyet
 	.quad	n_fa, h_fuse_answers
 	.quad	n_fi, h_fuse_intents
 	.quad	n_ver, h_verified
@@ -7552,9 +6620,9 @@ sp_tab:
 	.quad	n_khas, h_dict_has
 	.quad	n_klen, h_dict_len
 	.quad	n_kget, h_dict_get
-	.quad	n_skey, h_sign_key
-	.quad	n_ssgn, h_sign
-	.quad	n_svrf, h_sign_verify
+	.quad	n_skey, h_notyet
+	.quad	n_ssgn, h_notyet
+	.quad	n_svrf, h_notyet
 	.quad	n_txbe, h_tx_begin
 	.quad	n_txco, h_tx_commit
 	.quad	n_txab, h_tx_abort
@@ -7669,7 +6737,7 @@ sp_tab:
 	.quad	n_cx, h_cnot
 	.quad	n_cz, h_cz
 	.quad	n_measure, h_measure
-	.quad	n_quantum_barrier, h_quantum_barrier
+	.quad	n_quantum_barrier, h_notyet
 	.quad	n_rx_gate, h_rx_gate
 	.quad	n_ry_gate, h_ry_gate
 	.quad	n_rz_gate, h_rz_gate
@@ -7678,7 +6746,7 @@ sp_tab:
 	.quad	n_toffoli, h_ccx
 	.quad	n_measure_shots, h_measure_shots
 	.quad	n_quantum_gate_count, h_quantum_gate_count
-	.quad	n_quantum_depth, h_quantum_depth
+	.quad	n_quantum_depth, h_notyet
 	/* intent auction (F-PH-06, F-TR-05) */
 	.quad	n_iacl, h_ia_clear
 	.quad	n_ialn, h_ia_len
@@ -7687,10 +6755,10 @@ sp_tab:
 	.quad	n_iaol, h_ia_offer_lat
 	.quad	n_iarf, h_ia_route_fast
 	/* cap_block / sandbox (F-NS-10) */
-	.quad	n_sandbox_has, h_sandbox_has
-	.quad	n_cap_block_enter, h_cap_block_enter
-	.quad	n_cap_block_leave, h_cap_block_leave
-	.quad	n_sandbox_depth, h_sandbox_depth
+	.quad	n_sandbox_has, h_notyet
+	.quad	n_cap_block_enter, h_notyet
+	.quad	n_cap_block_leave, h_notyet
+	.quad	n_sandbox_depth, h_notyet
 	/* checkpoint / rewind (F-AG-12) */
 	.quad	n_checkpoint, h_checkpoint
 	.quad	n_checkpoint_has, h_checkpoint_has
@@ -7712,7 +6780,7 @@ sp_tab:
 	.quad	n_audit_len, h_audit_len
 	.quad	n_audit_root, h_audit_root
 	.quad	n_audit_append, h_audit_append
-	.quad	n_audit_verify, h_audit_verify
+	.quad	n_audit_verify, h_notyet
 	/* merge_world / stash (F-WD-02) */
 	.quad	n_world_stash, h_world_stash
 	.quad	n_world_has_stash, h_world_has_stash
@@ -7742,11 +6810,11 @@ sp_tab:
 	.quad	n_pv_wire, h_pv_wire
 	.quad	n_pv_parse, h_pv_parse
 	/* sandbox extras (F-AG-11) */
-	.quad	n_sandbox_active, h_sandbox_active
-	.quad	n_sandbox_enter, h_sandbox_enter
-	.quad	n_sandbox_grant, h_sandbox_grant
-	.quad	n_sandbox_revoke, h_sandbox_revoke
-	.quad	n_sandbox_leave, h_sandbox_leave
+	.quad	n_sandbox_active, h_notyet
+	.quad	n_sandbox_enter, h_notyet
+	.quad	n_sandbox_grant, h_notyet
+	.quad	n_sandbox_revoke, h_notyet
+	.quad	n_sandbox_leave, h_notyet
 	/* now_ms */
 	.quad	n_now_ms, h_now_ms
 	/* reputation (F-TR-02) */
@@ -7786,168 +6854,168 @@ sp_tab:
 	.quad	n_scar_len2, h_scar_len2
 	.quad	n_scar_clear, h_scar_clear
 	/* quantum inventory stubs */
-	.quad	n_q_dump, h_q_dump
-	.quad	n_q_bloch, h_q_bloch
-	.quad	n_q_fidelity, h_q_fidelity
+	.quad	n_q_dump, h_notyet
+	.quad	n_q_bloch, h_notyet
+	.quad	n_q_fidelity, h_notyet
 	.quad	n_q_width, h_q_width
 	.quad	n_q_measure_inferred, h_q_measure_inferred
-	.quad	n_q_noisy, h_q_noisy
+	.quad	n_q_noisy, h_notyet
 	.quad	n_q_spam, h_q_spam
-	.quad	n_q_circ, h_q_circ
-	.quad	n_q_qasm_emit, h_q_qasm_emit
-	.quad	n_q_qasm_ingest, h_q_qasm_ingest
+	.quad	n_q_circ, h_notyet
+	.quad	n_q_qasm_emit, h_notyet
+	.quad	n_q_qasm_ingest, h_notyet
 	.quad	n_q_coupling, h_q_coupling
 	.quad	n_q_coupling_get, h_q_coupling_get
 	.quad	n_q_break_measure, h_q_break_measure
-	.quad	n_q_commute_opt, h_q_commute_opt
-	.quad	n_q_schedule, h_q_schedule
-	.quad	n_q_basis_native, h_q_basis_native
+	.quad	n_q_commute_opt, h_notyet
+	.quad	n_q_schedule, h_notyet
+	.quad	n_q_basis_native, h_notyet
 	.quad	n_q_reset_qubit, h_q_reset_qubit
-	.quad	n_q_tenant_enter, h_q_tenant_enter
-	.quad	n_q_tenant_leave, h_q_tenant_leave
-	.quad	n_q_qiskit_json, h_q_qiskit_json
-	.quad	n_q_svg, h_q_svg
-	.quad	n_q_route, h_q_route
-	.quad	n_q_optimize, h_q_optimize
-	.quad	n_q_cost, h_q_cost
-	.quad	n_q_job_save, h_q_job_save
-	.quad	n_q_job_status, h_q_job_status
-	.quad	n_q_job_replay, h_q_job_replay
-	.quad	n_q_t1_t2, h_q_t1_t2
-	.quad	n_q_idle, h_q_idle
-	.quad	n_q_syndrome_zz, h_q_syndrome_zz
-	.quad	n_q_depolarize, h_q_depolarize
-	.quad	n_q_amp_damp, h_q_amp_damp
-	.quad	n_q_phase_damp, h_q_phase_damp
+	.quad	n_q_tenant_enter, h_notyet
+	.quad	n_q_tenant_leave, h_notyet
+	.quad	n_q_qiskit_json, h_notyet
+	.quad	n_q_svg, h_notyet
+	.quad	n_q_route, h_notyet
+	.quad	n_q_optimize, h_notyet
+	.quad	n_q_cost, h_notyet
+	.quad	n_q_job_save, h_notyet
+	.quad	n_q_job_status, h_notyet
+	.quad	n_q_job_replay, h_notyet
+	.quad	n_q_t1_t2, h_notyet
+	.quad	n_q_idle, h_notyet
+	.quad	n_q_syndrome_zz, h_notyet
+	.quad	n_q_depolarize, h_notyet
+	.quad	n_q_amp_damp, h_notyet
+	.quad	n_q_phase_damp, h_notyet
 	.quad	n_q_qubit, h_q_qubit
 	/* tainted vendor/kit stubs */
-	.quad	n_vendor_sim, h_vendor_sim
-	.quad	n_ibm_quantum, h_ibm_quantum
-	.quad	n_aws_braket, h_aws_braket
-	.quad	n_azure_quantum, h_azure_quantum
-	.quad	n_decoder_kit, h_decoder_kit
-	.quad	n_surface_code_stub, h_surface_code_stub
-	.quad	n_shor9_stub, h_shor9_stub
-	.quad	n_bb84_qkd_demo, h_bb84_qkd_demo
-	.quad	n_q_network_stub, h_q_network_stub
-	.quad	n_adiabatic_schedule, h_adiabatic_schedule
-	.quad	n_aer_sim, h_aer_sim
-	.quad	n_vqe_qaoa, h_vqe_qaoa
-	.quad	n_q_pulse, h_q_pulse
-	.quad	n_q_zne, h_q_zne
-	.quad	n_q_pec, h_q_pec
-	.quad	n_q_dd, h_q_dd
-	.quad	n_q_volume, h_q_volume
-	.quad	n_q_rb, h_q_rb
-	.quad	n_process_tomo, h_process_tomo
-	.quad	n_photonic_kit, h_photonic_kit
-	.quad	n_annealer_kit, h_annealer_kit
+	.quad	n_vendor_sim, h_notyet
+	.quad	n_ibm_quantum, h_notyet
+	.quad	n_aws_braket, h_notyet
+	.quad	n_azure_quantum, h_notyet
+	.quad	n_decoder_kit, h_notyet
+	.quad	n_surface_code_stub, h_notyet
+	.quad	n_shor9_stub, h_notyet
+	.quad	n_bb84_qkd_demo, h_notyet
+	.quad	n_q_network_stub, h_notyet
+	.quad	n_adiabatic_schedule, h_notyet
+	.quad	n_aer_sim, h_notyet
+	.quad	n_vqe_qaoa, h_notyet
+	.quad	n_q_pulse, h_notyet
+	.quad	n_q_zne, h_notyet
+	.quad	n_q_pec, h_notyet
+	.quad	n_q_dd, h_notyet
+	.quad	n_q_volume, h_notyet
+	.quad	n_q_rb, h_notyet
+	.quad	n_process_tomo, h_notyet
+	.quad	n_photonic_kit, h_notyet
+	.quad	n_annealer_kit, h_notyet
 	/* quantum_close50 stubs */
-	.quad	n_cirq_cloud, h_taint1_stub
-	.quad	n_ionq_rigetti, h_taint1_stub
-	.quad	n_tui_bloch_amp, h_str0_stub
-	.quad	n_q_bench_wall, h_str0_stub
-	.quad	n_state_tomo_stub, h_str0_stub
-	.quad	n_hamiltonian_pauli, h_str0_stub
-	.quad	n_trotterize, h_str0_stub
-	.quad	n_ansatz_hw, h_str0_stub
-	.quad	n_param_shift_kit, h_taint1_stub
-	.quad	n_pennylane_kit, h_taint1_stub
-	.quad	n_qutip_kit, h_taint1_stub
-	.quad	n_openfermion_kit, h_taint1_stub
-	.quad	n_gpu_sv_backend, h_str0_stub
-	.quad	n_mps_backend, h_str0_stub
-	.quad	n_distributed_sim, h_str0_stub
-	.quad	n_clifford_t_cost, h_str0_stub
-	.quad	n_magic_state_iface, h_str0_stub
-	.quad	n_lattice_surgery, h_str0_stub
-	.quad	n_zx_rewrite_kit, h_taint1_stub
-	.quad	n_circuit_diff, h_str0_stub
-	.quad	n_resource_estimator, h_taint1_stub
-	.quad	n_classical_callback, h_str0_stub
-	.quad	n_job_priority, h_str0_stub
-	.quad	n_calibration_schema, h_str0_stub
-	.quad	n_drift_detect, h_str0_stub
-	.quad	n_qml_hybrid_kit, h_taint1_stub
-	.quad	n_quil_cirq_import, h_str0_stub
-	.quad	n_edu_notebook_pack, h_str0_stub
-	.quad	n_f_qu_finalize, h_str0_stub
-	.quad	n_repeater_stub, h_str0_stub
-	.quad	n_blind_qc_stub, h_str0_stub
-	.quad	n_qmemory_buffer, h_str0_stub
-	.quad	n_cv_gaussian_stub, h_str0_stub
-	.quad	n_boson_sampling_stub, h_str0_stub
-	.quad	n_neutral_atom_kit, h_taint1_stub
-	.quad	n_spin_qubit_profile, h_str0_stub
-	.quad	n_cryo_control_meta, h_str0_stub
-	.quad	n_crosstalk_model, h_str0_stub
-	.quad	n_leakage_model, h_str0_stub
-	.quad	n_mbqc_sketch, h_str0_stub
-	.quad	n_cluster_state, h_str0_stub
-	.quad	n_shannon_demo, h_str0_stub
-	.quad	n_distill_protocol, h_str0_stub
-	.quad	n_teleport_intent, h_str0_stub
-	.quad	n_superdense_demo, h_str0_stub
-	.quad	n_fingerprint_toy, h_str0_stub
-	.quad	n_hhl_toy, h_str0_stub
-	.quad	n_qwalk_demo, h_str0_stub
+	.quad	n_cirq_cloud, h_notyet
+	.quad	n_ionq_rigetti, h_notyet
+	.quad	n_tui_bloch_amp, h_notyet
+	.quad	n_q_bench_wall, h_notyet
+	.quad	n_state_tomo_stub, h_notyet
+	.quad	n_hamiltonian_pauli, h_notyet
+	.quad	n_trotterize, h_notyet
+	.quad	n_ansatz_hw, h_notyet
+	.quad	n_param_shift_kit, h_notyet
+	.quad	n_pennylane_kit, h_notyet
+	.quad	n_qutip_kit, h_notyet
+	.quad	n_openfermion_kit, h_notyet
+	.quad	n_gpu_sv_backend, h_notyet
+	.quad	n_mps_backend, h_notyet
+	.quad	n_distributed_sim, h_notyet
+	.quad	n_clifford_t_cost, h_notyet
+	.quad	n_magic_state_iface, h_notyet
+	.quad	n_lattice_surgery, h_notyet
+	.quad	n_zx_rewrite_kit, h_notyet
+	.quad	n_circuit_diff, h_notyet
+	.quad	n_resource_estimator, h_notyet
+	.quad	n_classical_callback, h_notyet
+	.quad	n_job_priority, h_notyet
+	.quad	n_calibration_schema, h_notyet
+	.quad	n_drift_detect, h_notyet
+	.quad	n_qml_hybrid_kit, h_notyet
+	.quad	n_quil_cirq_import, h_notyet
+	.quad	n_edu_notebook_pack, h_notyet
+	.quad	n_f_qu_finalize, h_notyet
+	.quad	n_repeater_stub, h_notyet
+	.quad	n_blind_qc_stub, h_notyet
+	.quad	n_qmemory_buffer, h_notyet
+	.quad	n_cv_gaussian_stub, h_notyet
+	.quad	n_boson_sampling_stub, h_notyet
+	.quad	n_neutral_atom_kit, h_notyet
+	.quad	n_spin_qubit_profile, h_notyet
+	.quad	n_cryo_control_meta, h_notyet
+	.quad	n_crosstalk_model, h_notyet
+	.quad	n_leakage_model, h_notyet
+	.quad	n_mbqc_sketch, h_notyet
+	.quad	n_cluster_state, h_notyet
+	.quad	n_shannon_demo, h_notyet
+	.quad	n_distill_protocol, h_notyet
+	.quad	n_teleport_intent, h_notyet
+	.quad	n_superdense_demo, h_notyet
+	.quad	n_fingerprint_toy, h_notyet
+	.quad	n_hhl_toy, h_notyet
+	.quad	n_qwalk_demo, h_notyet
 	/* quantum_close50b extras */
-	.quad	n_qaoa_maxcut_kit, h_taint1_stub
-	.quad	n_vqe_h2_kit, h_taint1_stub
-	.quad	n_active_space_helper, h_str0_stub
-	.quad	n_excited_state_kit, h_taint1_stub
-	.quad	n_grape_control_kit, h_taint1_stub
-	.quad	n_compile_ion_native, h_str0_stub
-	.quad	n_compile_supercond, h_str0_stub
-	.quad	n_layout_schedule, h_str0_stub
-	.quad	n_sabre_route, h_str0_stub
-	.quad	n_circuit_cutting, h_str0_stub
-	.quad	n_wire_cutting, h_str0_stub
-	.quad	n_shadow_tomo_kit, h_taint1_stub
-	.quad	n_classical_shadows, h_str0_stub
-	.quad	n_qasm_dataset_pack, h_str0_stub
-	.quad	n_q_ci_matrix, h_str0_stub
-	.quad	n_qasm_fuzz_pack, h_str0_stub
-	.quad	n_amp_dump_caps, h_str0_stub
-	.quad	n_q_operators_doc, h_str0_stub
+	.quad	n_qaoa_maxcut_kit, h_notyet
+	.quad	n_vqe_h2_kit, h_notyet
+	.quad	n_active_space_helper, h_notyet
+	.quad	n_excited_state_kit, h_notyet
+	.quad	n_grape_control_kit, h_notyet
+	.quad	n_compile_ion_native, h_notyet
+	.quad	n_compile_supercond, h_notyet
+	.quad	n_layout_schedule, h_notyet
+	.quad	n_sabre_route, h_notyet
+	.quad	n_circuit_cutting, h_notyet
+	.quad	n_wire_cutting, h_notyet
+	.quad	n_shadow_tomo_kit, h_notyet
+	.quad	n_classical_shadows, h_notyet
+	.quad	n_qasm_dataset_pack, h_notyet
+	.quad	n_q_ci_matrix, h_notyet
+	.quad	n_qasm_fuzz_pack, h_notyet
+	.quad	n_amp_dump_caps, h_notyet
+	.quad	n_q_operators_doc, h_notyet
 	/* quantum_later_smoke extras */
-	.quad	n_ftqc_nongoal, h_str0_stub
-	.quad	n_density_matrix_stub, h_str0_stub
+	.quad	n_ftqc_nongoal, h_notyet
+	.quad	n_density_matrix_stub, h_notyet
 	/* ==== domain-kit + py smoke stubs (TAINTED) ==== */
 	/* airflow */
-	.quad	n_af_dag_write, h_taint1_stub
+	.quad	n_af_dag_write, h_notyet
 	/* bio */
-	.quad	n_fasta_parse_kit, h_taint1_stub
-	.quad	n_dna_complement, h_taint1_stub
-	.quad	n_dual_use_refuse, h_taint1_stub
-	.quad	n_bio_kits_list, h_taint1_stub
+	.quad	n_fasta_parse_kit, h_notyet
+	.quad	n_dna_complement, h_notyet
+	.quad	n_dual_use_refuse, h_notyet
+	.quad	n_bio_kits_list, h_notyet
 	/* domains_close50d */
-	.quad	n_wire_reject_embeddings, h_taint1_stub
-	.quad	n_weather_api_kit, h_taint1_stub
-	.quad	n_estop_interrupt, h_taint1_stub
-	.quad	n_ohlc_market_kit, h_taint1_stub
-	.quad	n_climate_kits_list, h_taint1_stub
-	.quad	n_robotics_kits_list, h_taint1_stub
+	.quad	n_wire_reject_embeddings, h_notyet
+	.quad	n_weather_api_kit, h_notyet
+	.quad	n_estop_interrupt, h_notyet
+	.quad	n_ohlc_market_kit, h_notyet
+	.quad	n_climate_kits_list, h_notyet
+	.quad	n_robotics_kits_list, h_notyet
 	/* finance */
-	.quad	n_order_ticket_intent, h_taint1_stub
-	.quad	n_finance_kill_switch, h_taint1_stub
-	.quad	n_finance_kits_list, h_taint1_stub
+	.quad	n_order_ticket_intent, h_notyet
+	.quad	n_finance_kill_switch, h_notyet
+	.quad	n_finance_kits_list, h_notyet
 	/* framework_http */
-	.quad	n_flask_app_write, h_taint1_stub
-	.quad	n_fastapi_app_write, h_taint1_stub
-	.quad	n_express_app_write, h_taint1_stub
+	.quad	n_flask_app_write, h_notyet
+	.quad	n_fastapi_app_write, h_notyet
+	.quad	n_express_app_write, h_notyet
 	/* future_domains */
-	.quad	n_future_space_kit, h_taint1_stub
-	.quad	n_future_domains_list, h_taint1_stub
+	.quad	n_future_space_kit, h_notyet
+	.quad	n_future_domains_list, h_notyet
 	/* law */
-	.quad	n_statute_ingest_kit, h_taint1_stub
-	.quad	n_refuse_uol_prompts, h_taint1_stub
-	.quad	n_law_kits_list, h_taint1_stub
+	.quad	n_statute_ingest_kit, h_notyet
+	.quad	n_refuse_uol_prompts, h_notyet
+	.quad	n_law_kits_list, h_notyet
 	/* medic */
-	.quad	n_fhir_read_kit, h_taint1_stub
-	.quad	n_cds_suggest_kit, h_taint1_stub
-	.quad	n_refuse_autonomous_treat, h_taint1_stub
-	.quad	n_medic_kits_list, h_taint1_stub
+	.quad	n_fhir_read_kit, h_notyet
+	.quad	n_cds_suggest_kit, h_notyet
+	.quad	n_refuse_autonomous_treat, h_notyet
+	.quad	n_medic_kits_list, h_notyet
 	/* py_lib stubs */
 	.quad	n_py_json_dumps_int, h_py_json_dumps
 	.quad	n_py_math_isqrt, h_py_isqrt
@@ -7956,8 +7024,8 @@ sp_tab:
 	.quad	n_tui_close, h_tui_close
 	.quad	n_tui_clear, h_tui_clear
 	.quad	n_tui_present, h_tui_present
-	.quad	n_tui_theme, h_tui_theme
-	.quad	n_tui_layout, h_tui_layout
+	.quad	n_tui_theme, h_notyet
+	.quad	n_tui_layout, h_notyet
 	.quad	n_tui_masthead, h_tui_masthead
 	.quad	n_tui_title, h_tui_title
 	.quad	n_tui_status, h_tui_status
@@ -7967,9 +7035,9 @@ sp_tab:
 	.quad	n_tui_section, h_tui_section
 	.quad	n_tui_line, h_tui_line
 	.quad	n_tui_list_row, h_tui_list_row
-	.quad	n_tui_live, h_tui_live
-	.quad	n_tui_push_key, h_tui_push_key
-	.quad	n_tui_poll_key, h_tui_poll_key
+	.quad	n_tui_live, h_notyet
+	.quad	n_tui_push_key, h_notyet
+	.quad	n_tui_poll_key, h_notyet
 	.quad	n_str_find, h_str_find
 	.quad	n_str_count, h_str_count
 	.quad	n_str_replace, h_str_replace
@@ -8239,7 +7307,6 @@ sp_pct: .string "%lld"
 sp_taskfail: .string "task: fail"
 sp_badtc: .string "task: contract"
 sp_neednum: .string "spine: need Num"
-sp_sgnk: .string "sign: no key"
 sp_gL2: .quad 0x3fe62e42fefa39ef
 sp_g1: .quad 0x3ff0000000000000
 sp_gHalf: .quad 0x3fe0000000000000
@@ -8324,9 +7391,6 @@ sp_quota: .skip 4
 sp_recl: .skip 4
 sp_lod: .skip 4
 sp_scars: .skip 4
-sp_prune: .skip 4
-sp_prhas: .skip 4
-sp_prproof: .skip 8
 sp_macn: .skip 8
 sp_macb: .skip 8
 sp_macon: .skip 4
@@ -8334,11 +7398,10 @@ sp_macproof: .skip 8
 sp_total: .skip 4
 sp_ton: .skip 4
 sp_rng: .skip 4
-sp_kgs: .skip 8
-sp_kgo: .skip 8
+sp_kgn: .skip 8
+sp_kg:	.skip 1024
 sp_gx: .skip 8
 sp_gv: .skip 8
-sp_cap: .skip 8
 sp_qon: .skip 4
 sp_lodon: .skip 4
 sp_res: .skip 4
@@ -8359,8 +7422,6 @@ sp_dlx:	.skip 8
 sp_dt:	.skip	3072	
 	.popsection
 sp_dtx:	.skip 8
-sp_sg:	.skip 512
-sp_sgx:	.skip 8
 sp_txs:	.skip 512
 sp_txd:	.skip 8
 sp_gc:	.skip 1024
@@ -8386,10 +7447,7 @@ sp_fuelarr:	.skip	32768
 /* ==== New spine-host BSS (cap_block, checkpoint, degrade, constitution, audit, stash) ==== */
 	.align 8
 /* cap_block: 8-deep sandbox stack, up to 8 caps per level */
-sp_cb_depth:	.skip 4
 	.align 8
-sp_cb_stack:	.skip 512	/* 8 levels × 8 ptrs × 8 bytes */
-sp_cb_scnt:	.skip 32	/* 8 levels × 4 bytes count */
 /* checkpoint: up to 8 snapshots */
 sp_ckpt_next:	.skip 4
 	.align 8
@@ -11572,47 +10630,11 @@ n_medic_kits_list: .string "medic_kits_list"
 n_py_json_dumps_int: .string "py_json_dumps_int"
 n_py_math_isqrt: .string "py_math_isqrt"
 	/* quantum stub strings */
-qs_dump: .string "{\"state\":\"quantum_dump_stub\",\"nq\":3,\"amps\":[1,0,0,0,0,0,0,0]}"
-qs_bloch: .string "{\"bloch\":{\"x\":0.0,\"y\":0.0,\"z\":1.0},\"qubit\":0}"
-qs_circ: .string "{\"gates\":[\"h\",\"cx\"],\"qubits\":2,\"depth\":2}"
-qs_qasm: .string "OPENQASM 2.0;\nqreg q[2];\nh q[0];\ncx q[0],q[1];\nmeasure q[0];\nmeasure q[1];"
-qs_schedule: .string "{\"schedule\":[{\"t\":0,\"gate\":\"h\"},{\"t\":1,\"gate\":\"cx\"}]}"
-qs_basis: .string "{\"basis\":[\"rx\",\"ry\",\"cz\"],\"native\":true}"
-qs_qiskit: .string "{\"qiskit\":{\"gates\":[\"h\",\"cx\"],\"qubits\":2}}"
-qs_svg: .string "<svg xmlns='http://www.w3.org/2000/svg' width='200' height='100'><text>circuit</text></svg>"
-qs_route: .string "{\"route\":[0,1,2],\"swaps\":1}"
-qs_cost: .string "{\"cost\":{\"gates\":2,\"depth\":2,\"t_count\":0}}"
-qs_job_save: .string "{\"job\":\"j1\",\"status\":\"saved\"}"
-qs_job_status: .string "{\"job\":\"j1\",\"status\":\"completed\"}"
-qs_job_replay: .string "{\"replay\":{\"gates\":[\"h\",\"cx\"],\"results\":[0]}}"
-qs_pulse: .string "{\"pulse\":{\"drive\":1,\"duration\":100,\"shape\":\"gaussian\"}}"
-qs_zne: .string "{\"zne\":{\"scale\":2.0,\"extrapolated\":true}}"
-qs_pec: .string "{\"pec\":{\"overhead\":4.0,\"corrected\":true}}"
-qs_dd: .string "{\"dd\":{\"sequences\":2,\"protocol\":\"XY4\"}}"
-qs_volume: .string "{\"qv\":{\"qubits\":3,\"heavy_output\":0.7}}"
-qs_rb: .string "{\"rb\":{\"length\":8,\"fidelity\":0.99}}"
-qs_tomo: .string "{\"process_tomography\":{\"qubits\":1,\"fidelity\":0.98}}"
-qs_surface: .string "{\"surface_code\":{\"distance\":3,\"logical_qubits\":1,\"rounds\":3}}"
-qs_shor9: .string "{\"shor9\":{\"code_qubits\":9,\"logical\":1,\"type\":\"bit+phase\"}}"
-qs_bb84: .string "{\"bb84\":{\"key_bits\":8,\"error_rate\":0.0,\"protocol\":\"qkd\"}}"
-qs_network: .string "{\"network\":{\"nodes\":3,\"entangled_pairs\":2,\"protocol\":\"entswap\"}}"
-qs_adiabatic: .string "{\"adiabatic\":{\"T\":10.0,\"steps\":50,\"schedule\":\"linear\"}}"
 	/* tainted vendor strings */
-qs_tn_vendor: .string "Tn|{\"vendor\":\"qiskit\",\"backend\":\"aer\",\"shots\":1024}"
-qs_tn_ibm: .string "Tn|{\"ibm\":{\"backend\":\"ibm_brisbane\",\"shots\":1024}}"
-qs_tn_aws: .string "Tn|{\"braket\":{\"device\":\"sv1\",\"shots\":1024}}"
-qs_tn_azure: .string "Tn|{\"azure\":{\"target\":\"ionq.qpu\",\"shots\":1024}}"
-qs_tn_decoder: .string "Tn|{\"decoder\":{\"type\":\"mwpm\",\"distance\":3}}"
-qs_tn_aer: .string "Tn|{\"aer\":{\"method\":\"statevector\",\"noise\":null}}"
-qs_tn_vqe: .string "Tn|{\"vqe\":{\"optimizer\":\"COBYLA\",\"p\":1,\"energy\":-1.5}}"
-qs_tn_photonic: .string "Tn|{\"photonic\":{\"modes\":4,\"type\":\"gaussian\"}}"
-qs_tn_annealer: .string "Tn|{\"annealer\":{\"qubits\":64,\"topology\":\"pegasus\"}}"
 	/* misc format strings */
 qs_vfmt: .string "V|%lld"
 qs_cplfmt: .string "{\"coupling\":\"%s\"}"
 	/* generic stubs (>8 chars) */
-qs_generic: .string "{\"stub\":true,\"type\":\"quantum_inventory\"}"
-qs_tn_generic: .string "Tn|{\"stub\":true,\"type\":\"quantum_inventory\"}"
 
 	.bss
 	.align 8

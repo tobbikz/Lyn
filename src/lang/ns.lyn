@@ -6,26 +6,6 @@ m/ns
   ^ "V"
 }
 
-.f/prune(body: S) > S {
-  ^ body
-}
-
-.f/cap_enter(name: S) > S {
-  str_concat("cap:", name)
-}
-
-.f/dry_ok() > B {
-  true
-}
-
 .f/task_ok(budget: I, cost: I) > B {
   ^ (cost < budget)
-}
-
-.f/inspect(fuel: I) > I {
-  ^ fuel
-}
-
-.f/latent_hit(q: S) > S {
-  taint(str_concat("lat:", q))
 }

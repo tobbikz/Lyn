@@ -1,0 +1,46 @@
+// `lyn --fmt` and `lyn --fmt --compact` write the same program: it runs as before, no comment is lost, twice is as once, and what cannot be read is
+// not written at all (#804 #805).
+m/fmt_same
+i/sys
+i/proc
+
+f/fmt(how:L[S],file:S)>S/io{
+  args:=[sys.full("/proc/self/exe"),"--fmt"]
+  %h~how{args=push(args,h)}
+  ^str_join(proc.run(push(args,file),[],"",20000),"|")
+}
+/// the text, formatted: it has to be want, to say the same when it runs, and to stay when it is formatted again
+f/try(d:S,how:L[S],text:S,want:S,says:S)>I/io,fs{
+  file:=str_concat(d,"/a.lyn")
+  bad:=0
+  write_file(file,text)
+  got:=fmt(how,file)
+  ?got!=str_concat("0|",want){print(str_join(["FAIL",str_join(how," "),"gave",got],"\n")) bad=1}
+  write_file(file,want)
+  again:=fmt(how,file)
+  ?again!=str_concat("0|",want){print(str_join(["FAIL a second time",str_join(how," "),"gave",again],"\n")) bad=1}
+  out:=str_join(proc.run([sys.full("/proc/self/exe"),file],[],"",20000),"|")
+  ?out!=str_concat("0|",says){print(str_join(["FAIL",str_join(how," "),"runs as",out],"\n")) bad=1}
+  ^bad
+}
+f/main()>U/io,fs{
+  d:=sys.own_tmp("fmt_same")
+  bad:=0
+  // what was lost before: comments, parentheses, a match with numbers, types, a text of two lines, a decimal, a minus after a minus
+  text:="// first  \nm/a\nr/P{ x : I  y:F }\n\n/// of p\nf/k( p : I ) > S {\n      #p{ 0 > \"zero\"   2>\"two // no\" _ > \"many\" } // why\n}\nf/main( ) > U / io {\n x := P{ x : 1  y : 2.5 }\n\n\n   ? x.x >= 1 and not ( x.x == 2 ) {\n print( k( 0 ) ) print( k( 2 ) )\n }  :  {\n // never\n }\n print( 7 - ( 3 - x.x ) * 2 - -1 )\n print( \"a\n   b\" )\n}\n\n"
+  says:="zero\ntwo // no\n4\na\n   b\n"
+  bad=bad+try(d,[],text,"// first  \nm/a\nr/P{x:I y:F}\n\n/// of p\nf/k(p:I)>S{\n  #p{0>\"zero\" 2>\"two // no\" _>\"many\"} // why\n}\nf/main()>U/io{\n  x:=P{x:1 y:2.5}\n\n\n  ?x.x>=1 and not (x.x==2){\n    print(k(0)) print(k(2))\n  }:{\n    // never\n  }\n  print(7-(3-x.x)*2- -1)\n  print(\"a\n   b\")\n}\n",says)
+  bad=bad+try(d,["--compact"],text,"// first  \nm/a\nr/P{x:I y:F}\n/// of p\nf/k(p:I)>S{\n #p{0>\"zero\"2>\"two // no\"_>\"many\"} // why\n}\nf/main()>U/io{\n x:=P{x:1 y:2.5}\n ?x.x>=1 and not(x.x==2){\n print(k(0))print(k(2))\n }:{\n // never\n }\n print(7-(3-x.x)*2- -1)\n print(\"a\n   b\")\n}\n",says)
+  // a module, that has no main
+  file:=str_concat(d,"/a.lyn")
+  write_file(file,"m/web\n.f/one( ) > I { ^1 } // it\n")
+  got:=fmt([],file)
+  ?got!="0|m/web\n.f/one()>I{^1} // it\n"{print(str_concat("FAIL a module: ",got)) bad=bad+1}
+  // what is no program: an error, and nothing of it is written
+  write_file(file,"m/a\nf/main() > U/io {\n  print(1\n}\n")
+  got=fmt([],file)
+  ?str_find(got,"1|lyn: line ")!=0 or str_find(got,"m/a")>=0{print(str_concat("FAIL a bad one: ",got)) bad=bad+1}
+  ok:=sys.remove_tree(d)
+  ?bad==0{print("ok")}
+}
+// expect: ok

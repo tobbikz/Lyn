@@ -1,5 +1,5 @@
 /* quantum.S — CPU state-vector quantum simulator (≤3 qubits)
- * Lyn asm-first: SSE2 complex arithmetic, deterministic measure.
+ * Lyn asm-first: SSE2 complex arithmetic. A measure is a toss (random_seed says where it begins).
  * State: q_nq qubits, q_amp[8] complex doubles (re,im packed).
  * Errors: E545 cap exceeded, E546 bad qubit id.
  * SysV: handlers entered via spine_try (r15=Val* out, r13=Expr** args,
@@ -23,6 +23,14 @@ q_check_qid:
 	call	al_die
 
 /* ── q_bump_gc: increment gate counter ── */
+	.type	q_toss, @function
+q_toss:						/* 1 with the chance xmm7 of xmm6 + xmm7 > eax. xmm6 xmm7 rcx rsi r8 are kept */
+	movsd	%xmm6, %xmm1
+	addsd	%xmm7, %xmm1
+	movsd	%xmm7, %xmm0
+	divsd	%xmm1, %xmm0
+	jmp	sp_toss
+
 	.type	q_bump_gc, @function
 q_bump_gc:
 	addq	$1, q_gcnt(%rip)
@@ -769,7 +777,7 @@ h_cz:
 	xorl	%edi, %edi
 	jmp	sp_int
 
-/* ── measure(q) → Int 0 or 1 (deterministic) ──
+/* ── measure(q) → Int 0 or 1, with the chances that the state has ──
  * p0 = Σ|amp[i]|² (bit_q=0), p1 = Σ|amp[i]|² (bit_q=1).
  * result = p1>p0 ? 1 : 0 (tie→0).  Zero loser subspace, renormalize.
  */
@@ -788,7 +796,12 @@ h_measure:
 	xorl	%edi, %edi
 	call	sp_argi
 	call	q_check_qid
-	/* rax = qubit id */
+	call	q_bump_gc
+	call	q_fall
+	jmp	.Lm_seen
+/* the qubit rax is measured: the state is what is left > ebx what it was */
+	.globl	q_fall
+q_fall:
 	movl	%eax, %ecx
 	movl	$1, %r8d
 	shll	%cl, %r8d		/* mask */
@@ -796,7 +809,6 @@ h_measure:
 	movl	$1, %r9d
 	shll	%cl, %r9d		/* dim */
 	leaq	q_amp(%rip), %r10
-	call	q_bump_gc
 	/* accumulate p0, p1 */
 	xorpd	%xmm6, %xmm6		/* p0 */
 	xorpd	%xmm7, %xmm7		/* p1 */
@@ -823,9 +835,9 @@ h_measure:
 	incl	%esi
 	jmp	.Lmp
 .Lmpd:
-	/* decide: result = p1 > p0 ? 1 : 0 */
-	ucomisd	%xmm6, %xmm7		/* compare p1 vs p0 */
-	ja	.Lm_one			/* p1 > p0 → 1 */
+	call	q_toss
+	testl	%eax, %eax
+	jne	.Lm_one
 	/* result = 0: zero bit_q=1 states, keep bit_q=0 */
 	xorl	%ebx, %ebx		/* result = 0 */
 	movsd	%xmm6, %xmm5		/* p_win = p0 */
@@ -882,18 +894,20 @@ h_measure:
 	incl	%esi
 	jmp	.Lmr
 .Lmrd:
-	/* SPAM flip: if q_spam_rate > 0, flip result */
-	movsd	q_spam_rate(%rip), %xmm0
+	ret
+.Lm_seen:
+	movsd	q_spam_rate(%rip), %xmm0	/* and sometimes who reads it is wrong */
 	xorpd	%xmm1, %xmm1
 	ucomisd	%xmm1, %xmm0
 	jbe	.Lm_nospam
-	xorl	$1, %ebx
+	call	sp_toss
+	xorl	%eax, %ebx
 .Lm_nospam:
 	movl	%ebx, %edi
 	jmp	sp_int
 
-/* ── measure_shots(q, n) → List[Int] (non-destructive deterministic) ──
- * Compute the deterministic bit without collapse, return n copies.
+/* ── measure_shots(q, n) → List[Int] (the state stays as it was) ──
+ * n tosses with the chances that the state has.
  */
 	.globl	h_measure_shots
 	.type	h_measure_shots, @function
@@ -906,6 +920,10 @@ h_measure_shots:
 	movq	%rax, %rbx		/* rbx = qubit id */
 	movl	$1, %edi
 	call	sp_argi
+	testq	%rax, %rax
+	js	.Lmsom
+	cmpq	$10000000, %rax
+	jg	.Lmsom
 	movq	%rax, q_tmp(%rip)	/* n = shot count */
 	call	q_bump_gc
 	/* compute p0, p1 non-destructively */
@@ -939,17 +957,15 @@ h_measure_shots:
 	incl	%esi
 	jmp	.Lmsp
 .Lmspd:
-	/* bit = p1 > p0 ? 1 : 0 */
-	xorl	%ebx, %ebx
-	ucomisd	%xmm6, %xmm7
-	jbe	.Lmsb0
-	movl	$1, %ebx
-.Lmsb0:
 	/* malloc(n * 40) for list elements */
 	movq	q_tmp(%rip), %rdi
 	imulq	$40, %rdi, %rdi
 	subq	$8, %rsp		/* align stack for malloc */
+	movsd	%xmm7, (%rsp)
+	movsd	%xmm6, q_even(%rip)
 	call	malloc@PLT
+	movsd	(%rsp), %xmm7
+	movsd	q_even(%rip), %xmm6
 	addq	$8, %rsp
 	testq	%rax, %rax
 	jz	.Lmsom
@@ -960,10 +976,11 @@ h_measure_shots:
 .Lmsf:
 	cmpq	%rcx, %rsi
 	jge	.Lmsfd
+	call	q_toss			/* each one is another toss */
+	movl	%eax, %edx
 	movslq	%esi, %rax
 	imulq	$40, %rax, %rax
 	movl	$1, (%r8,%rax)		/* tag = Int */
-	movslq	%ebx, %rdx
 	movq	%rdx, 8(%r8,%rax)	/* i64 = bit */
 	movq	$0, 16(%r8,%rax)	/* str = NULL */
 	movq	$0, 24(%r8,%rax)	/* ptr = NULL */
@@ -994,23 +1011,7 @@ h_quantum_gate_count:
 	jmp	sp_int
 
 /* ── quantum_depth() → Int (= gate_count for serial sim) ── */
-	.globl	h_quantum_depth
-	.type	h_quantum_depth, @function
-h_quantum_depth:
-	movl	$0, %edi
-	call	sp_need
-	movq	q_gcnt(%rip), %rdi
-	jmp	sp_int
-
 /* ── quantum_barrier() → Int 0 (noop) ── */
-	.globl	h_quantum_barrier
-	.type	h_quantum_barrier, @function
-h_quantum_barrier:
-	movl	$0, %edi
-	call	sp_need
-	xorl	%edi, %edi
-	jmp	sp_int
-
 /* ═══════════════ Read-only data ═══════════════ */
 	.section .rodata
 	.align 16
@@ -1126,11 +1127,9 @@ q_amp:	.skip 128		/* 8 × (re,im) = 8 × 16 bytes */
 q_gcnt:	.skip 8			/* gate counter */
 	.globl	q_tmp
 q_tmp:	.skip 8			/* scratch for multi-arg handlers */
-	.globl	q_noisy
-q_noisy: .skip 4		/* noise flag */
+	.balign	8
+q_even:	.skip 8
 	.align 8
-	.globl	q_noise_rate
-q_noise_rate: .skip 8		/* noise rate (double) */
 	.globl	q_spam_rate
 q_spam_rate: .skip 8		/* SPAM error rate */
 	.globl	q_break
@@ -1138,7 +1137,5 @@ q_break: .skip 4		/* break_measure flag */
 	.align 8
 	.globl	q_cpl
 q_cpl:	.skip 8			/* coupling constraint string ptr */
-	.globl	q_saved_nq
-q_saved_nq: .skip 4		/* saved nq for tenant isolation */
 
 	.section	.note.GNU-stack,"",@progbits

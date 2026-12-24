@@ -19,10 +19,6 @@ i/langslot
   epi_tag(x)
 }
 
-.f/dry() > B {
-  true
-}
-
 .f/clock_tick(t: I) > I {
   ^ (t + 1)
 }
@@ -41,10 +37,6 @@ i/langslot
 
 .f/replay_path(id: S) > S / io {
   langslot.path("replay_", id)
-}
-
-.f/seed(n: I) > I {
-  ^ n
 }
 
 .f/ftp_magic() > S {

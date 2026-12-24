@@ -16,10 +16,20 @@ f/try(dir:S,how:L[S],body:S,want:S)>I/io,fs{
   print(str_join(["FAIL",body,"want",want,"got",out]," "))
   ^1
 }
+/// it ends with an error of its own, whatever it says
+f/ends(dir:S,body:S)>I/io,fs{
+  file:=str_concat(dir,"/a.lyn")
+  write_file(file,str_join(["m/a\nf/main()>U/io{\n",body,"\n}\n"],""))
+  out:=str_join(proc.run([sys.full("/proc/self/exe"),file],[],"",20000),"|")
+  ?str_find(out,"1|lyn: ")==0 and str_contains(out,"internal error")==false{^0}
+  print(str_join(["FAIL",body,"got",out]," "))
+  ^1
+}
 f/no(f:S,want:S,n:S,got:S)>S{^str_join(["`",f,"` takes ",want," as argument ",n,", and here it gets ",got," (in fn a.main)"],"")}
 f/main()>U/io,fs{
   d:=sys.own_tmp("check_builtins")
   bad:=0
+  kind_at:=0
   c:=["--check"]
   bad=bad+try(d,c,"print(str_len(5))",no("str_len","S","1","I"))
   bad=bad+try(d,c,"print(str_concat(\"a\",5))",no("str_concat","S","2","I"))
@@ -44,6 +54,16 @@ f/main()>U/io,fs{
   bad=bad+try(d,[],"print(str_len(\"abc\")) print(abs(-2)) print(td_ones(2))","")
   bad=bad+try(d,[],"s:=\"\" %k~[\"a\",\"b\"]{s=str_concat(s,k)} print(s)","")
   bad=bad+try(d,[],"j:=json_parse(\"{\\\"k\\\":\\\"v\\\"}\") print(join3(\"a\",j.k,str_concat(j.k,\"c\"))) print(str_len(j.k))","")
+  // what is no list has no things: each function that takes one says so, and so does a loop
+  %v~["5","null","\\\"ab\\\"","{\\\"k\\\":1}","2.5","true"]{
+    name:=get(["I","None, or a value of an enum","S","a record","F","B"],kind_at)
+    kind_at=kind_at+1
+    x:=str_join(["x:=get([json_parse(\"",v,"\")],0) "],"")
+    %u~["print(get(x,0))","i:=0 print(get(x,i))","t:=0 %i~range(0,3){t=t+get(x,i)} print(t)","print(get(get([x],0),1))"]{bad=bad+try(d,[],str_concat(x,u),no("get","L","1",name))}
+    %u~["print(push(x,1))","x2:=x x2=push(x2,1) print(x2)","%q~x{print(q)}","print(list_rev(x))","print(list_slice(x,0,1))","print(str_join(x,\",\"))"]{bad=bad+ends(d,str_concat(x,u))}
+  }
+  bad=bad+try(d,[],"x:=get([td_ones(2)],0) print(get(x,0))",no("get","L","1","a record"))
+  bad=bad+try(d,[],"x:=get([json_parse(\"[7,8]\")],0) print(get(x,1)) %q~x{print(q)}","")
   ok:=sys.remove_tree(d)
   ?bad==0{print("ok")}
 }

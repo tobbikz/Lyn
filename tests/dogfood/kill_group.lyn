@@ -1,35 +1,54 @@
 // expect: what the first one left: ended
 // expect: what the other one left: goes on
-// `proc.stop` ends what a program left behind, also when that program ended before; and nothing of another one.
+// limit: 30
+// `proc.stop` ends what a program left behind, also when that program ended before; and nothing of another one. Nothing here rests on how long anything
+// takes: what is left behind says who it is, and waits for the file `go`, that is made after proc.stop.
 m/kill_group
 i/proc
 i/sys
-/// one that ends at once and leaves another that writes in `p` after a while
-f/leaves(me:S,p:S)>I/io,fs{
-  ^proc.leave([me,"sh","-c",str_join(["('",me,"' sleep 1; echo late > '",p,"') & echo now > '",p,".now'"],"")],[],"/dev/null")
+/// one that ends at once and leaves another, that says who it is in `p.up` and writes in `p` when there is a `go`
+f/leaves(me:S,d:S,name:S)>I/io,fs{
+  p:=sys.join(d,name)
+  ^proc.leave([me,"sh","-c",str_join(["'",me,"' '",sys.join(d,"waits.lyn"),"' '",p,"' '",sys.join(d,"go"),"' &"],"")],[],"/dev/null")
 }
-f/there(p:S,ms:I)>B/io,fs{
+f/there(p:S)>B/io,fs{
   t0:=now_ms()
-  @now_ms()-t0<ms{
+  @now_ms()-t0<20000{
     ?file_exists(p)==true{^true}
     r:=sys.sleep_ms(10)
   }
   ^false
 }
+/// is that process there? It is not one that this program started, so proc.alive does not know
+f/lives(pid:I)>B/io,ffi{^ffi_int(ffi_sym(0,"kill"),[pid,0])==0}
+/// did it end? A `false` waits, so that one that is slow in ending is not taken for one that goes on
+f/ended(pid:I)>B/io{
+  t0:=now_ms()
+  @now_ms()-t0<5000{
+    ?lives(pid)==false{^true}
+    r:=sys.sleep_ms(10)
+  }
+  ^false
+}
+f/words(b:B,x:S,y:S)>S{?b==true{^x} ^y}
 f/main()>U/io,fs{
-  d:=sys.join(sys.own_tmp("kill_group"),str_int(now_ms()))
-  ok:=sys.mkdirs(d)
+  d:=sys.own_tmp("kill_group")
   me:=sys.full("/proc/self/exe")
-  one:=leaves(me,sys.join(d,"a"))
-  two:=leaves(me,sys.join(d,"b"))
-  both:=there(sys.join(d,"a.now"),5000) and there(sys.join(d,"b.now"),5000)
-  r:=sys.sleep_ms(100)
-  r=proc.stop(one)
-  other:=there(sys.join(d,"b"),6000)
-  r=sys.sleep_ms(300)
-  print(str_concat("what the first one left: ",words(file_exists(sys.join(d,"a")),"goes on","ended")))
-  print(str_concat("what the other one left: ",words(both and other,"goes on","ended")))
+  write_file(sys.join(d,"waits.lyn"),"m/waits\ni/sys\nf/main()>U/io,fs{\n  a:=args()\n  p:=get(a,0)\n  write_file(str_concat(p,\".new\"),str_int(sys.pid()))\n  ok:=sys.rename(str_concat(p,\".new\"),str_concat(p,\".up\"))\n  n:=0\n  @file_exists(get(a,1))==false and n<3000{r:=sys.sleep_ms(10) n=n+1}\n  ?n<3000{write_file(p,\"late\")}\n}\n")
+  one:=leaves(me,d,"a")
+  two:=leaves(me,d,"b")
+  a:=sys.join(d,"a")
+  b:=sys.join(d,"b")
+  both:=there(str_concat(a,".up")) and there(str_concat(b,".up"))
+  ?both==false{print("they did not start")}
+  first:=sys.number(read_file(str_concat(a,".up")))
+  alive:=lives(first)
+  r:=proc.stop(one)
+  gone:=ended(first)
+  write_file(sys.join(d,"go"),"")
+  other:=there(b)
+  print(str_concat("what the first one left: ",words(both and alive and gone and file_exists(a)==false,"ended","goes on")))
+  print(str_concat("what the other one left: ",words(other,"goes on","ended")))
   r=proc.stop(two)
   left:=sys.remove_tree(d)
 }
-f/words(b:B,x:S,y:S)>S{?b==true{^x} ^y}

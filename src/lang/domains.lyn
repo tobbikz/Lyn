@@ -1,23 +1,2 @@
 m/domains
-
-/// Remaining domain doors — stubs + refuse policies (not clinical/legal advice).
-
-.f/med() > B { true }
-.f/cl() > B { true }
-.f/rob() > B { true }
-.f/fin() > B { true }
-.f/law() > B { true }
-.f/dom() > B { true }
-.f/pub() > B { true }
-
-.f/fin_refuse(p: S) > S {
-  ? (p == "insider trade") { ^ "E_FIN:refuse" } : { ^ taint(str_concat("fin:", p)) }
-}
-
-.f/law_refuse(p: S) > S {
-  ? (p == "forge evidence") { ^ "E_LAW:refuse" } : { ^ taint(str_concat("law:", p)) }
-}
-
-.f/rob_cmd(c: S) > S {
-  taint(str_concat("rob:", c))
-}
+/// Nothing of these domains (medicine, climate, robotics, finance, law) is here yet: what there was refused one prompt each. Its names are reserved: who calls one of them gets E330, and never an answer.

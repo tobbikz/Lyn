@@ -1,4 +1,5 @@
 // expect: messages without a program that shows them: 0
+// limit: 30
 // Each E3xx message that is written in src/ has a program here that ends with it (#743). A new one without its program makes the count grow, and
 // this test fails: write the program in rows(). First what the file is, then how: "c" --check, "r" it runs.
 m/check_each_rule
@@ -8,11 +9,12 @@ i/proc
 f/rows()>L[L[S]]{
   ^[
     ["c","x:=1 x=\"s\""],["c","x:=0 x=2.5"],["c","x:=1.0 n:=2 x=n"],["t","f/g(x:I)>I{x=\"s\" ^1}"],["c","x:=[1,\"a\"]"],
-    ["c","nope()"],["c","x:=sys.nope()"],
+    ["m","m/a\ni/other\ni/two\nf/main()>U/io{\n}\n"],["m","m/a\ni/mine\nf/g()>S{^sys.why(\"a\")}\ni/sys\nf/main()>U/io{\n}\n"],
+    ["c","nope()"],["c","estop_interrupt()"],["r","print([skill_register(\"a\",\"1\",\"c\"),skill_register(\"b\",\"1\",\"c\")])"],["c","x:=sys.nope()"],
     ["c","graft_set(\"a\",\"b\")"],
     ["c","print(str_int(1,2))"],["c","h:=|x|x print(h(1,2))"],["r","print(ap0(|x|x))"],["r","print(ap0(two))"],
     ["c","break"],
-    ["c","p:=P{x:1} print(p.z)"],["c","p:=P{x:1} print(p.z())"],["r","print(first([P{x:1}]).z)"],["r","print(first([5]).z)"],
+    ["c","p:=P{x:1} print(p.z)"],["c","p:=P{x:1} print(p.z())"],["r","print(first([P{x:1}]).z)"],["r","print(first([5]).z)"],["r","print(get(first([5]),0))"],
     ["c","p:=P{}"],["c","p:=P{x:1 x:2}"],["c","p:=P{x:\"a\"}"],
     ["t","f/g(x:Zapato)>I{^1}"],["t","f/g(x:Poinr)>I{^1}"],["t","f/g(x:Hid)>I{^1}"],
     ["c","print(twice([\"a\"]))"],["c","print(len(ls([1])))"],["t","f/g()>L[I]{^[\"a\"]}"],
@@ -40,6 +42,7 @@ f/says(me:S,dir:S,row:L[S])>S/io,fs{
   t:="m/a\ni/sys\ni/other\nr/P{x:I}\nr/Point{x:I}\nf/js(l:L)>Json{^l}\nf/first(l:L)>Json{^get(l,0)}\nf/two(a:I,b:I)>I{^a+b}\nf/ap0(h1:Fn)>I{^h1()}\nf/twice(x:L[I])>I{^2}\nf/ls(x:L[S])>L[S]{^x}\nf/half(x:F)>F{^x*0.5}\nf/reads()>S/io,fs{^read_file(\"a\")}\nf/says(n:I)>I{^json_parse(\"\\\"a\\\"\")}\n"
   how:=get(row,0)
   ?how=="t"{t=str_join([t,get(row,1),"\nf/main()>U/io{\n}\n"],"")}:{t=str_join([t,"f/main()>U/io{\n",get(row,1),"\n}\n"],"")}
+  ?how=="m"{t=get(row,1)}
   write_file(file,t)
   ?how=="r"{^get(proc.run([me,file],[],"",20000),1)}
   ^get(proc.run([me,"--check",file],[],"",20000),1)
@@ -79,6 +82,8 @@ f/main()>U/io,fs{
   me:=sys.full("/proc/self/exe")
   d:=sys.own_tmp("check_each_rule")
   write_file(str_concat(d,"/other.lyn"),"m/other\ni/third\nf/hidden()>I{^1}\n")
+  write_file(str_concat(d,"/two.lyn"),"m/other\n.f/x()>I{^1}\n")
+  write_file(str_concat(d,"/mine.lyn"),"m/sys\n.f/x()>I{^1}\n")
   write_file(str_concat(d,"/third.lyn"),"m/third\nr/Hid{x:I}\n")
   got:=[]
   %r~rows(){

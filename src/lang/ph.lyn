@@ -24,7 +24,3 @@ i/langslot
 .f/stagnate(prev: S, now: S) > B {
   ^ (prev == now)
 }
-
-.f/stream_n(n: I) > I {
-  ^ n
-}

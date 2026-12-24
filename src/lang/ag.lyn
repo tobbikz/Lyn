@@ -15,10 +15,6 @@ m/ag
   ^ "ok"
 }
 
-.f/dense_ok() > B {
-  true
-}
-
 .f/fuel_ok(used: I, cap: I) > B {
   ^ (used < cap)
 }
@@ -27,14 +23,6 @@ m/ag
   ^ "io fs net"
 }
 
-.f/check_before_run() > B {
-  true
-}
-
 .f/err(code: S) > S {
   str_concat("E", code)
-}
-
-.f/sandbox_note() > B {
-  true
 }

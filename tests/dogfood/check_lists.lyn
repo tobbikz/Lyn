@@ -1,4 +1,5 @@
 // expect: ok
+// limit: 30
 // What lists and maps have (E310), where a function takes one and where it gives one: what is of another type is refused, and what nobody
 // knows is not.
 m/check_lists
