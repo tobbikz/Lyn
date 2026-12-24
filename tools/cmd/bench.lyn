@@ -15,7 +15,7 @@ f/main()>U/io,fs{
   me:=sys.full("/proc/self/exe")
   dir:=str_concat(root(),"/tests/bench")
   xs:=sys.names_in(dir)
-  bin:=str_concat("/tmp/lyn_bench_",str_int(sys.pid()))
+  bin:=sys.join(sys.own_tmp("lyn_bench"),str_int(sys.pid()))
   i:=0
   @i<len(xs){
     r:=proc_run([me,"--aot",sys.join(dir,get(xs,i)),"-o",bin],"")

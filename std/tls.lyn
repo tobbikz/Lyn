@@ -20,8 +20,8 @@ i/x509
 /// Not here: TLS 1.1 and older, RSA key exchange, CBC, resuming a session of 1.2.
 /// It has had no outside review yet.
 
-f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
-f/ci(n:S,a:L)>I/io{^ffi_int(ffi_sym(0,n),a)}
+f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
+f/ci(n:S,a:L)>I/io,ffi{^ffi_int(ffi_sym(0,n),a)}
 f/g(h:I,o:I)>I/io{^ffi_get(h,o,8)}
 f/p(h:I,o:I,v:I)>I/io{^ffi_put(h,o,8,v)}
 /// big-endian number of k bytes
@@ -1415,7 +1415,7 @@ f/windows()>B/io{
   r:=c("uname",[t])
   ^ffi_str(t)=="Windows"
 }
-.f/open(fd:I,host:S,mode:S,ca:S,cert:S,key:S)>L[I]/io,fs{
+.f/open(fd:I,host:S,mode:S,ca:S,cert:S,key:S)>L[I]/io,fs,net{
   t:=ffi_mem(8)
   ?ci("socketpair",[1,524289,0,t])!=0{^[0-1,0]}
   ours:=ffi_get(t,0,4)

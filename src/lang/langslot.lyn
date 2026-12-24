@@ -1,0 +1,11 @@
+m/langslot
+i/sys
+
+/// Where the modules of this folder keep what has a name: files in a folder that only this user can open (sys.own_tmp), and not in /tmp with names that
+/// anybody can guess, where somebody else could leave a link or read them. A name cannot leave the folder: / \ : and % are written as %2f %5c %3a %25.
+
+.f/path(kind: S, key: S) > S / io {
+  k := str_replace(str_replace(key, "%", "%25"), "/", "%2f")
+  k = str_replace(str_replace(k, "\\", "%5c"), ":", "%3a")
+  ^ sys.join(sys.own_tmp("lyn_lang"), str_concat(kind, k))
+}

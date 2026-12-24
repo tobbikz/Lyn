@@ -8,7 +8,7 @@
 m/hashes
 i/hash
 /// published examples: FIPS 180-4, RFC 1321, RFC 4231 (case 2), RFC 6070 and 7914, RFC 4648
-f/b(s:S)>I/io{^ffi_call(ffi_sym(0,"strdup"),[s])}
+f/b(s:S)>I/io,ffi{^ffi_call(ffi_sym(0,"strdup"),[s])}
 f/main()>U/io{
   print(hash.text(256,"abc"))
   print(hash.text(256,"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"))

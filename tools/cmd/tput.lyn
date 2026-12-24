@@ -1,7 +1,7 @@
 m/tput
 i/sys
 /// tput cup LINE COLUMN | clear | cols | lines | bold | smul | rev | sgr0 | setaf N | setab N | civis | cnorm   what a terminal is told for it
-f/main()>U/io{
+f/main()>U/io,ffi{
   a:=args()
   ?len(a)==0{r:=sys.fail("tput cup LINE COLUMN | clear | cols | lines | bold | smul | rev | sgr0 | setaf N | setab N | civis | cnorm")}
   w:=get(a,0)

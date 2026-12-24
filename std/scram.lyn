@@ -7,7 +7,7 @@ i/hash
 ///                                                or [reason, "", ""]
 /// kind 256 is SCRAM-SHA-256, 1 is SCRAM-SHA-1. Send "n,," in front of the first message.
 
-f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
+f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
 .f/part(s:S,k:S)>S{
   xs:=str_split(s,",")
   i:=0

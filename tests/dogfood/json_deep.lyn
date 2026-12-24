@@ -1,0 +1,46 @@
+// expect: 20000 true 1 40000
+// expect: 6666 true 1
+// expect: more: 0
+// JSON has a limit of 20,000 lists and objects, one inside of the other: that many work. With one more, or 200,000, json_ok says false, so that who gets
+// it from outside can ask first, and json_parse and json_stringify end with an error that says so: never signal 11 (#752). It is the limit of --check for ( and [.
+m/json_deep
+i/sys
+i/proc
+
+f/many(s:S,n:I)>S{
+  l:=[]
+  %i~range(0,n){l=push(l,s)}
+  ^str_join(l,"")
+}
+f/all(open:S,in:S,close:S,n:I)>S{^str_join([many(open,n),in,many(close,n)],"")}
+f/yes(b:B)>S{?b==true{^"true"} ^"false"}
+/// the error of a program that does that, one process each
+f/no(me:S,dir:S,body:S)>I/io,fs{
+  file:=str_concat(dir,"/a.lyn")
+  write_file(file,str_join(["m/a\nf/js(l:L)>Json{^get(l,0)}\nf/deep(n:I)>L{a:=[] @n>1{a=[a] n=n-1} ^a}\nf/maps(n:I)>Json{a:=js([map_new()]) @n>1{a=js([map_set(map_new(),\"a\",a)]) n=n-1} ^a}\nf/main()>U/io,fs{\n  t:=read_file(\"",dir,"/t\")\n  ",body,"\n}\n"],""))
+  t:=get(proc.run([me,file],[],"",60000),1)
+  ?str_find(t,"E324")>=0 and str_find(t,"the limit is 20000")>=0{^0}
+  print(str_join([body," : ",str_slice(t,0,200)],""))
+  ^1
+}
+f/main()>U/io,fs{
+  s:=all("[","","]",20000)
+  v:=json_parse(s)
+  back:=json_stringify(v)
+  print(str_join(["20000",yes(json_ok(s)),str_int(len(v)),str_int(str_len(back))]," "))
+  o:=all("{\"a\":[[","1","]]}",6666)
+  print(str_join(["6666",yes(json_ok(o) and json_stringify(json_parse(o))==o),str_int(len(keys(json_parse(o))))]," "))
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("json_deep")
+  n:=0
+  %x~[all("[","","]",20001),all("[","","]",200000),many("[",200000),many("{\"a\":",200000),many("[{\"a\":",200000)]{
+    write_file(str_concat(d,"/t"),x)
+    ?json_ok(x)==true{n=n+1 print("json_ok says that it can be read")}
+    n=n+no(me,d,"x:=json_parse(t)")
+  }
+  n=n+no(me,d,"print(str_len(json_stringify(deep(20001))))")+no(me,d,"print(str_len(json_stringify(deep(200000))))")
+  n=n+no(me,d,"print(str_len(json_stringify(maps(200000))))")+no(me,d,"print(canon_hash(deep(200000)))")+no(me,d,"print(canon_eq(deep(200000),deep(200000)))")
+  ?json_ok(s)==false{n=n+1 print("and after those json_ok does not read a good one")}
+  k:=sys.remove_tree(d)
+  print(str_concat("more: ",str_int(n)))
+}

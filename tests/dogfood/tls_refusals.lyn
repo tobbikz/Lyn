@@ -8,7 +8,7 @@ i/net
 i/tls
 i/proc
 /// servers that are not what they should be: a reason each time, and never a connection
-f/main()>U/io,fs{
+f/main()>U/io,fs,ffi,net{
   /// silence, plain text, an alert 70, a hello too short, a message of 16 MB
   xs:=["","485454502f312e3120343030","15030300020246","160303000802000004030300ff","160303000802ffffff00000000"]
   l:=net.listen(0)

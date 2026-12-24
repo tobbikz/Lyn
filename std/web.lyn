@@ -10,7 +10,7 @@ i/hash
 ///   a := web.fetch("GET","https://example.org/x",["Accept: text/plain"],"",20000)
 /// get(a,0) is the status, "0" without an answer; get(a,1) the body or the reason. Redirections are not followed.
 
-.f/fetch(method:S,url:S,heads:L[S],body:S,ms:I)>L[S]/io,fs{
+.f/fetch(method:S,url:S,heads:L[S],body:S,ms:I)>L[S]/io,fs,net{
   a:=http.address(url)
   how:=get(a,0)
   ?how!="http"{?how!="https"{^["0",str_concat("not a web address: ",url)]}}
@@ -53,7 +53,7 @@ f/done(o:L[I])>I/io{
 /// Brings a file, following redirections (never from https to http) and through the proxy of the system
 /// (HTTPS_PROXY, HTTP_PROXY, NO_PROXY). "" when it is there whole, else why not.
 ///   why := web.save("https://example.org/a.tgz","/tmp/a.tgz",60000)     the time is for each wait
-.f/save(url0:S,path:S,ms:I)>S/io,fs{
+.f/save(url0:S,path:S,ms:I)>S/io,fs,net{
   url:=url0
   turn:=0
   @turn<10{
@@ -101,7 +101,7 @@ f/direct(host:S)>B/io{
   ^false
 }
 /// [fd, process of the TLS] and the reason in the second list
-f/line_to(a:L[S],ms:I,why:I)>L[I]/io,fs{
+f/line_to(a:L[S],ms:I,why:I)>L[I]/io,fs,ffi,net{
   name:="HTTP_PROXY"
   ?get(a,0)=="https"{name="HTTPS_PROXY"}
   px:=setting(name)
@@ -149,7 +149,7 @@ f/line_to(a:L[S],ms:I,why:I)>L[I]/io,fs{
   ^[0-1,0]
 }
 /// what is waiting goes to the file: n bytes, or all of it until the server closes when n is below 0
-f/pour(h:I,to:I,n0:I)>B/io{
+f/pour(h:I,to:I,n0:I)>B/io,ffi{
   n:=n0
   @n!=0{
     ?net.need(h,1)==false{^n<0 and net.gone(h)==1}
@@ -166,7 +166,7 @@ f/pour(h:I,to:I,n0:I)>B/io{
   }
   ^true
 }
-f/one_file(url:S,path:S,ms:I)>L[S]/io,fs{
+f/one_file(url:S,path:S,ms:I)>L[S]/io,fs,net{
   a:=http.address(url)
   ?get(a,0)!="http"{?get(a,0)!="https"{^["no",str_concat("not a web address: ",url)]}}
   ?http.count(get(a,2))<1{^["no",str_concat("not a port: ",get(a,2))]}

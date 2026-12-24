@@ -31,7 +31,7 @@ f/main()>U/io,fs{
   bad=bad+try(me,d,"f/main()>U/io{print(other.of(P{x:1}))}","`of` takes other.P as `p`, and here it gets a.P")
   bad=bad+try(me,d,"f/g()>P{^P{x:1}}\nf/main()>U/io{p:=P{x:1} print(get_x(p)+p.plus(g())) print(other.of(other.mk()))}","")
   bad=bad+try(me,d,"f/main()>U/io{q:=Q{x:1} print(any(q)+m(q)) print(id(q).x) print(get_x(json_parse(\"{}\")))}","")
-  bad=bad+try(me,d,"f/main()>U/io{p:=P{x:1}\n ?1==2{p=Q{x:1}}\n print(get_x(p))}","")
+  bad=bad+try(me,d,"f/main()>U/io{p:=P{x:1}\n ?1==2{p:=Q{x:1}}\n print(get_x(p))}","")
   ok:=sys.remove_tree(d)
   ?bad==0{print("ok")}
 }

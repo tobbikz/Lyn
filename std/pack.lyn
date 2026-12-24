@@ -9,8 +9,8 @@ i/sys
 /// No name can leave the folder: not with .., not from the root, not through a link that came before. A link itself may point anywhere, as in tar.
 /// What is cut or was changed is an error, as far as what is inside says it: a tar alone has a sum of each header and none of the files.
 
-f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
-f/ci(n:S,a:L)>I/io{^ffi_int(ffi_sym(0,n),a)}
+f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
+f/ci(n:S,a:L)>I/io,ffi{^ffi_int(ffi_sym(0,n),a)}
 f/g(b:I,o:I)>I/io{^ffi_get(b,o,8)}
 
 /// a file as memory, with zeros after it: [where, bytes]

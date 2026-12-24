@@ -15,8 +15,8 @@ i/sys
 ///   22 room for text 24 operands  25 repeat or lock  26 files done  40.. the operands, 10 places each:
 ///   0 kind (1 register 2 number 3 memory)  1 register  2 its bytes (16 xmm 32 ymm 10 st)  3 4 5 value  6 base  7 index  8 scale  9 1 with a `*`, 4 when the address has 32 bits
 
-f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
-f/ci(n:S,a:L)>I/io{^ffi_int(ffi_sym(0,n),a)}
+f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
+f/ci(n:S,a:L)>I/io,ffi{^ffi_int(ffi_sym(0,n),a)}
 f/g(a:I,i:I)>I/io{^ffi_get(a,i*8,8)}
 f/s(a:I,i:I,v:I)>U/io{x:=ffi_put(a,i*8,8,v)}
 f/ch(p:I)>I/io{^mem_be(p,0,1)}
@@ -1387,7 +1387,7 @@ f/single(b:I)>I{
   ?left>268435456 or (left==268435456 and q-q/2*2==1){q=q+1}
   ^neg+(e-896)*8388608+q
 }
-f/floats(a:I,p:I,size:I)>I/io{
+f/floats(a:I,p:I,size:I)>I/io,ffi{
   @true{
     p=skip(p)
     e:=p

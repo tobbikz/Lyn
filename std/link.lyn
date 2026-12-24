@@ -3,9 +3,9 @@ m/link
 /// A local socket at DIR/sock between a program and the interface host: one request, one
 /// answer, closed. Used by std/gui.lyn on one side and tools/gui_host.lyn on the other.
 
-f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
+f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
 /// for functions that return a C int
-f/ci(n:S,a:L)>I/io{^ffi_int(ffi_sym(0,n),a)}
+f/ci(n:S,a:L)>I/io,ffi{^ffi_int(ffi_sym(0,n),a)}
 f/address(path:S)>I/io{
   ?str_len(path)>107{^0}
   a:=ffi_mem(112)

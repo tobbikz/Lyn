@@ -13,9 +13,9 @@ i/win
 ///   --file F, or nothing: run a file or the standard input, one JSON line per operation
 /// LYN_GUI=dump draws without a screen.
 
-f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
+f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
 /// for functions that return a C int
-f/ci(n:S,a:L)>I/io{^ffi_int(ffi_sym(0,n),a)}
+f/ci(n:S,a:L)>I/io,ffi{^ffi_int(ffi_sym(0,n),a)}
 f/dump()>B/io{^env_get("LYN_GUI")=="dump"}
 
 f/serve(dir:S)>I/io,fs{

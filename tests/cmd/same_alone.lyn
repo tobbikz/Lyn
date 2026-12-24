@@ -1,33 +1,28 @@
-// expect: closures.lyn same
-// expect: strings.lyn same
-// expect: records_native.lyn same
-// expect: calls_with_texts.lyn same
-// expect: texts_joined.lyn same
-// expect: err_written_call.lyn same
-// expect: err_written_record.lyn same
+// expect: ok
 // What a program says is the same when it is one file of its own (--aot): its code was made in another process, and what it points to has to go with it.
 m/same_alone
 i/sys
 i/proc
+i/qamade
 f/main()>U/io,fs{
   d:=sys.own_tmp("same_alone")
   bin:=sys.join(d,"p")
   me:=sys.full("/proc/self/exe")
+  bad:=0
   %n~["closures.lyn","strings.lyn","records_native.lyn","calls_with_texts.lyn","texts_joined.lyn","err_written_call.lyn","err_written_record.lyn"]{
     src:=str_concat("../language/",n)
-    a:=proc.run_quiet([me,"--aot",src,"-o",bin],[],"",20000)
-    b:=proc.run_quiet([bin],[],"",9000)
-    c:=proc.run_quiet([me,src],[],"",9000)
-    same:=get(b,0)==get(c,0) and get(b,1)==get(c,1)
-    r:=sys.line(str_concat(n,if_same(same)))
-    ?same==false{
-      ?get(a,0)!="0"{r=sys.line(str_concat("  it was not made: ",get(a,1)))}:{
-        ?sys.there(bin)==false{r=sys.line("  it was made, and somebody took it away before it started: an antivirus does that")}:{
-          r=sys.line(str_join(["  it ended with ",get(b,0),", and not with ",get(c,0),"; it said: ",get(b,1)],""))
+    why:=qamade.file(src,bin,[])
+    ?why!=""{bad=bad+1 print(str_join([n,why]," "))}:{
+      b:=qamade.run([bin],[],9000)
+      ?qamade.taken(b)==false{
+        c:=proc.run_quiet([me,src],[],"",9000)
+        ?get(b,0)!=get(c,0) or get(b,1)!=get(c,1){
+          bad=bad+1
+          print(str_join([n," another thing: it ended with ",get(b,0),", and not with ",get(c,0),"; it said: ",get(b,1)],""))
         }
       }
     }
   }
+  ?bad==0{print("ok")}
   ok:=sys.remove_tree(d)
 }
-f/if_same(b:B)>S{?b{^" same"} ^" another thing"}

@@ -7,7 +7,7 @@ i/big
 ///   keygen enc dec sign ver hyb rotate revoke slhs slhv       ends with 1 when it is not right
 
 f/at(n:S)>S/io{^sys.join(sys.own_tmp("lyn_pqc"),n)}
-f/save(n:S,p:I,k:I)>I/io{
+f/save(n:S,p:I,k:I)>I/io,ffi{
   fd:=ffi_int(ffi_sym(0,"open"),[at(n),131649,384])
   ?fd<0{r:=sys.fail(sys.why(at(n)))}
   r:=sys.write(fd,p,k)
@@ -33,7 +33,7 @@ f/keys()>I/io{
   r=pqc.wipe(get(k,1),4896)
   ^pqc.wipe(s,32)
 }
-f/words(s:S)>L[I]/io{^[ffi_call(ffi_sym(0,"strdup"),[s]),str_len(s)]}
+f/words(s:S)>L[I]/io,ffi{^[ffi_call(ffi_sym(0,"strdup"),[s]),str_len(s)]}
 f/yes(ok:B)>U/io{?ok==false{exit(1)}}
 f/main()>U/io{
   o:=get(args(),0)

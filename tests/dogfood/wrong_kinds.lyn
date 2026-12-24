@@ -1,0 +1,102 @@
+// expect: bad: 0
+// limit: 120
+// What --check does not know, as what comes from outside, is looked at when the program runs: each function of the language gets here something that it
+// does not take, and it ends with an error that says so, or gives what is right. Never signal 11, nor a value that is not true (#748). One process each.
+m/wrong_kinds
+i/sys
+i/proc
+
+/// what a program says when it prints that. In it j("...") is what that JSON has, and nobody knows of what kind it is
+f/says(me:S,dir:S,what:S)>S/io,fs{
+  file:=str_concat(dir,"/a.lyn")
+  head:="m/a\nr/P{x:I}\ne/V{Two(a:I,b:I)}\nf/one(a:I)>I{^a}\nf/j(s:S)>Json{^json_parse(s)}\nf/js(l:L)>Json{^get(l,0)}\nf/main()>U/io,fs,net,ffi,xc{\n  a:="
+  write_file(file,str_join([head,what,"\n  print([\"=\",a])\n}\n"],""))
+  ^get(proc.run([me,file],[],"",20000),1)
+}
+/// each one: what is printed, and what has to be in what it says
+f/rows()>L[L[S]]{
+  ^[
+    ["label_unwrap(\"a\")","is not what label() marked last"],["label_unwrap(j(\"5\"))","need Str"],["label_unwrap(label(\"a\",[1,2.5]))","[1, 2.5]"],
+    ["mem_acl(5)","there is nothing with the number 5"],["mem_acl(j(\"-1\"))","there is nothing"],["mem_acl_ok(5,\"a\")","there is nothing"],
+    ["mem_acl_ok(mem_put(1)+4294967296,\"a\")","there is nothing"],["mem_acl_ok(mem_put_acl(\"x\",\"private\"),\"owner\")","=, true"],
+    ["mem_acl_ok(mem_put_acl(\"x\",\"private\"),\"another\")","=, false"],["mem_get(mem_put(2.5))","=, 2.5"],["mem_get(mem_put([1,\"a\"]))","[1, a]"],
+    ["[mem_put(\"a\"),mem_put(\"b\"),mem_put(\"a\"),mem_hash(2),mem_hash(3)]","[1, 2, 3, 2, 1]"],
+    ["td_full(5,j(\"\\\"a\\\"\"))","need Int"],["td_zeros(j(\"\\\"a\\\"\"))","need Int"],["td_ones(j(\"4611686018427387904\"))","need an Int from 0"],
+    ["td_len(j(\"5\"))","need Ten"],["td_len(j(\"{}\"))","need Ten"],["tensor(j(\"[\\\"a\\\"]\"))","need Num"],
+    ["canon_eq(P{x:1},P{x:1})","=, true"],["canon_eq(P{x:1},P{x:2})","=, false"],["canon_eq(Two(1,2),Two(1,3))","=, false"],["canon_eq(Some([1]),Some([1]))","=, true"],
+    ["canon_eq(map_set(map_new(),\"a\",[1]),map_set(map_new(),\"a\",[1]))","=, true"],["canon_eq(td_ones(2),td_zeros(2))","=, false"],["canon_eq(td_ones(2),P{x:1})","=, false"],
+    ["canon_eq(j(\"{\\\"a\\\":[1,{\\\"b\\\":2}]}\"),j(\"{\\\"a\\\":[1,{\\\"b\\\":2}]}\"))","=, true"],
+    ["canon_hash([1])==canon_hash([2])","=, false"],["canon_hash([1])==canon_hash([1])","=, true"],["canon_hash(5)==canon_hash(0-3)","=, false"],
+    ["provenance_hash(P{x:1})","need Provenance"],["provenance_wire(j(\"{}\"))","need Provenance"],["provenance_ok(j(\"{\\\"source\\\":\\\"a\\\"}\"))","=, false"],
+    ["handshake_wire(P{x:1})","need Handshake"],["handshake_ack(j(\"{}\"),\"a\")","need Handshake"],["handshake_negotiate(P{x:1},td_ones(2))","None"],
+    ["intent_wire(P{x:1})","E319"],["intent_wire(intent(1,\"x\",2,3,\"a\"))","E319"],["intent_wire(intent(\"k\",0.5,\"r\",\"b\",3))","k|0.5|r|b|3"],["intent_route(P{x:1})","None"],
+    ["wire_out(\"a\")","E303"],["wire_out(j(\"5\"),1,\"S\",\"b\",8)","E319"],["wire_out(\"a\",1,\"S\",\"b\",\"8\")","\"k\":\"a\",\"c\":1,"],
+    ["h_offer()","E303"],["h_offer(\"a\",1)","E303"],["handshake_offer(\"a\")","E303"],["h_offer(\"a\",j(\"[]\"),1)","E319"],["h_claim()","E303"],["handshake_claim()","E303"],
+    ["h_claim(j(\"5\"))","E319"],["wire_inbox_put()","E303"],["Some(1,2)","E303"],["pqc_sign(\"a\")","E303"],
+    ["abs(j(\"2.5\"))","`abs` takes I as argument 1, and here it gets F"],["abs(j(\"null\"))","gets None"],["abs(j(\"-3\"))","=, 3"],["abs(td_ones(1))","gets a record"],
+    ["clamp(j(\"2.5\"),0,1)","`clamp` takes I as argument 1"],["clamp(5,0,j(\"\\\"a\\\"\"))","as argument 3, and here it gets S"],["clamp(j(\"5\"),0,j(\"3\"))","=, 3"],
+    ["list_sum(j(\"5\"))","`list_sum` takes L as argument 1, and here it gets I"],["list_sum(j(\"[1,2.5]\"))","=, 3.5"],["list_rev(j(\"{}\"))","gets a record"],
+    ["list_set(j(\"[1]\"),j(\"\\\"a\\\"\"),2)","as argument 2"],["list_slice(j(\"[1]\"),j(\"2.5\"),2)","as argument 2"],["list_pop(j(\"true\"))","gets B"],
+    ["keys(j(\"[1]\"))","`keys` takes M or a record as argument 1, and here it gets L"],["keys(j(\"null\"))","=, []"],["keys(j(\"{\\\"a\\\":1}\"))","=, [a]"],["keys(js([td_ones(2)]))","E319"],
+    ["map_or(j(\"[1]\"),\"a\",7)","E319"],["map_or(j(\"null\"),\"a\",7)","=, 7"],["map_or(j(\"{}\"),j(\"5\"),7)","as argument 2"],["map_or(js([td_ones(2)]),\"a\",7)","E319"],
+    ["json_stringify([td_ones(2)])","=, [[1,1]]"],["taint(j(\"2.5\"))","`taint` takes S or I"],["taint(j(\"5\"))","Tn|5"],
+    ["par_sum(j(\"[\\\"a\\\"]\"))","need Int"],["par_sum([9223372036854775807,1])","E513"],["sample_bernoulli(j(\"5\"))","from 0 to 1"],["sleep_ms(j(\"-3\"))","not less than 0"],
+    ["py_math_isqrt(j(\"-3\"))","not less than 0"],["py_math_isqrt(9223372036854775807)","Tn|3037000499"],["quota_set(j(\"-3\"))","need an Int from 0"],["recursion_limit(j(\"4294967301\"))","need an Int from 0"],
+    ["random_int(0-3,0-3)","=, -3"],["sample_uniform(5000000000,5000000000)","=, 5000000000"],["ns_ok([1],j(\"-1\"),1)","=, false"],["ns_and(4294967296,4294967296)","=, true"],
+    ["rep_record(\"a\",j(\"[1]\"),1)","need Bool"],["dedup_has(1)","=, false"],["fractal_set(4294967301)","=, 4294967301"],["clock_merge(9223372036854775807)","E513"],
+    ["[skill_register(\"a\",\"1\",\"c\"),skill_version(\"a\"),skill_version(\"b\")]","[1, 1, ]"],["[macro_register(\"a\",\"b\"),macro_body(\"c\")]","[a, ]"],
+    ["[macro_register(\"a\",\"b\"),macro_activate(\"c\")]","E561"]
+  ]
+}
+/// is it one that this test does not call? Those that take addresses, what is of the net or of other programs, and those that end it or wait
+f/apart(n:S)>B{
+  %p~["px_","io_","big_","ol_","ffi_","pqc_"]{?str_find(n,p)==0{^true}}
+  %p~["exit","http_get","sleep_ms","mem_ints","mem_count","mem_sha","mem_xor","mem_same","mem_match","mem_sponge","mem_ring","mem_slh","mem_unpack","mem_msgpack","mem_aes","mem_ghash","mem_rows","mem_rev","mem_unb64","mem_chacha","mem_poly","mem_stretch","mem_nth","mem_words","mem_lex","mem_be"]{?n==p{^true}}
+  ^false
+}
+/// the names that spine.S, agent.S, quantum.S and tui.S have for what a program calls
+f/names()>L[S]/io,fs{
+  out:=[]
+  %f~["spine.S","agent.S","quantum.S","tui.S"]{
+    %line~str_split(read_file(str_concat("../../src/host/x86_64/",f)),"\n"){
+      ?str_find(line,"n_")==0 and str_find(line,".string")>0{
+        n:=get(str_split(line,"\""),1)
+        ?apart(n)==false{out=push(out,n)}
+      }
+    }
+  }
+  ^out
+}
+/// how many arguments it takes, from what --check says when it gets one
+f/takes(t:S)>I/io{
+  at:=str_find(t," takes ")
+  ?at<0 or str_find(t,"E303")<0{^1}
+  ^sys.number(get(str_split(str_slice(t,at+7,str_len(t))," "),0))
+}
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("wrong_kinds")
+  bad:=0
+  %r~rows(){
+    t:=says(me,d,get(r,0))
+    ?str_find(t,get(r,1))<0 or str_find(t,"signal")>=0{bad=bad+1 print(str_join([get(r,0),": ",t],""))}
+  }
+  ?sys.windows()==false{
+    all:=names()
+    ?len(all)<400{bad=bad+1 print("there are not so few names")}
+    %n~all{
+      %v~["j(\"{\\\"a\\\":1}\")","j(\"7000000000\")"]{
+        t:=says(me,d,str_join([n,"(",v,")"],""))
+        k:=takes(t)
+        ?k>1{
+          vs:=[]
+          %z~range(0,k){vs=push(vs,v)}
+          t=says(me,d,str_join([n,"(",str_join(vs,","),")"],""))
+        }
+        ?str_find(t,"signal")>=0{bad=bad+1 print(str_join([n," with ",v,": ",t],""))}
+      }
+    }
+  }
+  k:=sys.remove_tree(d)
+  print(str_concat("bad: ",str_int(bad)))
+}

@@ -23,7 +23,7 @@ f/wrong(q:S,r:L[S])>I/io{
   print(str_join(["wrong: ",str_slice(q,0,90)," gave ",get(r,0)," ",str_slice(get(r,1),0,400)],""))
   ^1
 }
-f/fake(dir:S,body:S)>S/io,fs{
+f/fake(dir:S,body:S)>S/io,fs,ffi{
   p:=sys.join(dir,"psql")
   r:=write_file(p,str_join(["#!/bin/sh\nPATH=/bin:/usr/bin\n",body,"\n"],""))
   r2:=ffi_int(ffi_sym(0,"chmod"),[p,448])

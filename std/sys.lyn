@@ -3,9 +3,9 @@ m/sys
 /// Files, folders and streams for commands (tools/cmd). Bytes are never changed on the way.
 /// This is the one file that knows the system: Linux now, one more per system later.
 
-f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
+f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
 /// for functions that return a C int
-f/ci(n:S,a:L)>I/io{^ffi_int(ffi_sym(0,n),a)}
+f/ci(n:S,a:L)>I/io,ffi{^ffi_int(ffi_sym(0,n),a)}
 
 /// ---- arguments ---------------------------------------------------------------
 

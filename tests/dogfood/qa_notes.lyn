@@ -1,0 +1,19 @@
+// expect: ok
+// What a test wants said at the end goes in a line with `qa-note: `: it is not looked at, and is said only when the test passes (#743).
+m/qa_notes
+i/sys
+i/proc
+
+f/test(name:S,want:S,said:S)>S{^str_join(["// expect: ",want,"\nm/",name,"\nf/main()>U/io{\n  print(\"qa-note: ",name," said it\")\n  print(\"",said,"\")\n}\n"],"")}
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("qa_notes")
+  write_file(str_concat(d,"/good.lyn"),test("good","a","a"))
+  r:=proc.run([me,"qa",d],[],"",20000)
+  ok:=get(r,0)=="0" and str_find(get(r,1),"qa: 1 passed, 0 failed")>=0 and str_find(get(r,1),"\nqa: good said it\n")>0
+  write_file(str_concat(d,"/wrong.lyn"),test("wrong","a","b"))
+  r2:=proc.run([me,"qa",d],[],"",20000)
+  ok2:=get(r2,0)=="1" and str_find(get(r2,1),"qa: good said it")>0 and str_find(get(r2,1),"wrong said it")<0
+  k:=sys.remove_tree(d)
+  ?ok and ok2{print("ok")}:{print(str_join([get(r,1),get(r2,1)],"\n"))}
+}

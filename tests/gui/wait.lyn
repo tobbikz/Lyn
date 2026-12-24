@@ -5,12 +5,12 @@
 m/wait_test
 i/gui
 i/sys
-f/now()>I/io{
+f/now()>I/io,ffi{
   b:=ffi_mem(16)
   r:=ffi_call(ffi_sym(0,"clock_gettime"),[1,b])
   ^ffi_get(b,0,8)*1000+ffi_get(b,8,8)/1000000
 }
-f/main()>U/io,fs{
+f/main()>U/io,fs,ffi{
   d:=sys.own_tmp("gui_wait")
   r:=ffi_call(ffi_sym(0,"setenv"),["LYN_GUI_DIR",d,1])
   r=ffi_call(ffi_sym(0,"setenv"),["LYN_GUI","dump",1])

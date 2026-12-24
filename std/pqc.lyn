@@ -14,14 +14,14 @@ i/hash
 ///   s := pqc.slh_sign(secret,at,n,rnd)  rnd 16 > 7856 bytes: a second or less      ok := pqc.slh_ok(public,at,n,sig)
 /// It has had no outside review. The slow steps are in src/host/x86_64/pq.S.
 
-f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
+f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
 f/copy(to:I,from:I,n:I)>I/io{^c("memcpy",[to,from,n])}
 f/zeros(n:I)>I/io{^ffi_mem(n+16)}
 .f/wipe(at:I,n:I)>I/io{
   r:=c("explicit_bzero",[at,n])
   ^ffi_free(at)
 }
-.f/random(n:I)>I/io{
+.f/random(n:I)>I/io,ffi{
   b:=ffi_mem(n+16)
   at:=0
   @at<n{

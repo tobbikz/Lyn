@@ -4,7 +4,7 @@ m/ease_test
 i/host
 i/gui
 
-f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
+f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
 f/ask(h:I,d:S,f:S)>I/io,fs{
   k:=str_len(f)
   b:=ffi_mem(k+2)
