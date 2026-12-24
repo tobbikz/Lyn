@@ -28,8 +28,14 @@ A function sees its parameters, its own variables and those of its module, not t
 
 `E300` a function that does not exist · `E303` a wrong number of arguments, built-ins too · `E304` `break` or `continue` outside of a loop ·
 `E311` an effect (`/io`, `/fs`, `/net`) that a called function has and this one does not declare, or a name that nothing gives a value to.
+`E305` a field, or a method, that a record does not have · `E306` a record made without one of its fields · `E307` a field given twice ·
+`E308` a type or a record that nobody declares, or of a module that this one does not import ·
+`E309` a field that gets a value of another type than the one it declares ·
+`E310` a list or a map whose things are of another type than the function says that it takes, or gives (`L[S]` where there is `L[I]`).
+An `I` can be where there is an `F` in a list or a field. What nobody knows before it runs is not said.
 It compiles the whole file, also a module without `main`.
 While it runs, `E515` is `get` outside of a list: it does not give 0 any more.
+Where the kind of record is not known before (json, what a closure gets, a list of different things), `E305` ends the run.
 
 ## Words
 

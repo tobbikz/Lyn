@@ -1,0 +1,7 @@
+// expect-err: E306: record `P` is made without its field `y` (in fn check_field_missing.main) at check_field_missing.lyn:5
+m/check_field_missing
+r/P{x:I y:I}
+f/main()>U/io{
+  q:=P{x:1}
+  print(q.y+1)
+}

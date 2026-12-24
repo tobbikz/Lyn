@@ -1,0 +1,76 @@
+// expect: ok
+// What lists and maps have (E310), where a function takes one and where it gives one: what is of another type is refused, and what nobody
+// knows is not.
+m/check_lists
+i/sys
+i/proc
+
+f/lyn(args:L[S])>S/io{^str_join(proc.run(args,[],"",20000),"|")}
+/// what is in main, after more functions. "" when it has to be right
+f/try(me:S,dir:S,more:S,body:S,want:S)>I/io,fs{
+  recs:="m/a\ni/other\nr/P{x:I}\nr/Q{z:I}\nr/Bag{l:L[S]}\n"
+  fns:="f/li(xs:L[I])>I{t:=0 %x~xs{t=t+x} ^t}\nf/ls(n:I,xs:L[S])>I{^len(xs)+n}\nf/lf(xs:L[F])>I{^len(xs)}\nf/ll(xs:L[L[I]])>I{^len(xs)}\nf/lp(xs:L[P])>I{^len(xs)}\nf/lb(xs:L[B])>I{^len(xs)}\nf/any(xs:L)>I{^len(xs)}\nf/mi(m:M[S,I])>I{^map_or(m,\"a\",0)}\nf/ml(m:M[S,L[I]])>I{^1}\nf/id[T](xs:L[T])>L[T]{^xs}\nf/P.has(self:P,xs:L[I])>I{^len(xs)}\n"
+  file:=str_concat(dir,"/a.lyn")
+  write_file(file,str_join([recs,fns,more,"\nf/main()>U/io{\n",body,"\n}\n"],""))
+  out:=lyn([me,"--check",file])
+  ?want==""{?out=="0|check ok\n"{^0}}:{
+    ?str_find(out,str_join(["1|lyn: E310: ",want," (in fn a."],""))==0{?lyn([me,file])==out{^0}}
+  }
+  print(str_join(["FAIL",more,body,"want",want,"got",out]," "))
+  ^1
+}
+f/takes(f:S,want:S,name:S,got:S)>S{^str_join(["`",f,"` takes ",want," as `",name,"`, and here it gets ",got],"")}
+f/gives(want:S,got:S)>S{^str_join(["`g` says that it gives ",want,", and here it gives ",got],"")}
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("check_lists")
+  write_file(str_concat(d,"/other.lyn"),"m/other\n.f/sum(xs:L[I])>I{^len(xs)}\n.f/names()>L[S]{^[\"a\"]}\n")
+  bad:=0
+  no:=takes("li","L[I]","xs","L[S]")
+  bad=bad+try(me,d,"","print(li([\"a\",\"b\"]))",no)
+  bad=bad+try(me,d,"","print(li([1,\"b\"]))",no)
+  bad=bad+try(me,d,"","xs:=[]\n xs=push(xs,\"a\")\n print(li(xs))",no)
+  bad=bad+try(me,d,"","xs:=[\"a\"]\n %k~range(0,2){print(li(list_rev(xs)))}",no)
+  bad=bad+try(me,d,"","print(li(str_split(\"1,2\",\",\")))",no)
+  bad=bad+try(me,d,"","print(li(other.names()))",no)
+  bad=bad+try(me,d,"","b:=Bag{l:[]}\n print(li(b.l))",no)
+  bad=bad+try(me,d,"","f:=|k|li([str_int(k)]) print(f(1))",no)
+  bad=bad+try(me,d,"","print([li([\"a\"])])",no)
+  bad=bad+try(me,d,"","?li([\"a\"])==0{print(1)}",no)
+  bad=bad+try(me,d,"f/g(ys:L[S])>I{^li(ys)}","print(g([]))",no)
+  bad=bad+try(me,d,"","print(li([1.5]))",takes("li","L[I]","xs","L[F]"))
+  bad=bad+try(me,d,"","print(li([true]))",takes("li","L[I]","xs","L[B]"))
+  bad=bad+try(me,d,"","print(li([[1]]))",takes("li","L[I]","xs","L[L[I]]"))
+  bad=bad+try(me,d,"","print(ls(1,[1]))",takes("ls","L[S]","xs","L[I]"))
+  bad=bad+try(me,d,"","print(lp([Q{z:1}]))",takes("lp","L[P]","xs","L[Q]"))
+  bad=bad+try(me,d,"","print(other.sum([\"a\"]))",takes("sum","L[I]","xs","L[S]"))
+  bad=bad+try(me,d,"","p:=P{x:1} print(p.has([\"a\"]))",takes("P.has","L[I]","xs","L[S]"))
+  // one in another, and maps
+  bad=bad+try(me,d,"","print(ll([[\"a\"]]))",takes("ll","L[L[I]]","xs","L[L[S]]"))
+  bad=bad+try(me,d,"","print(ll([[1],[\"a\"]]))",takes("ll","L[L[I]]","xs","L[L[S]]"))
+  bad=bad+try(me,d,"","print(ll([1]))",takes("ll","L[L[I]]","xs","L[I]"))
+  bad=bad+try(me,d,"","m:=map_new()\n m=map_set(m,\"a\",\"b\")\n print(mi(m))",takes("mi","M[S,I]","m","M[S,S]"))
+  bad=bad+try(me,d,"","m:=map_set(map_new(),\"a\",[\"b\"])\n print(ml(m))",takes("ml","M[S,L[I]]","m","M[S,L[S]]"))
+  // what a function gives
+  bad=bad+try(me,d,"f/g()>L[I]{^[\"a\"]}","print(1)",gives("L[I]","L[S]"))
+  bad=bad+try(me,d,"f/g()>L[I]{[\"a\"]}","print(1)",gives("L[I]","L[S]"))
+  bad=bad+try(me,d,"f/g(n:I)>L[I]{?n==1{^[1]} ^[str_int(n)]}","print(1)",gives("L[I]","L[S]"))
+  bad=bad+try(me,d,"f/g()>M[S,I]{^map_set(map_new(),\"a\",1.5)}","print(1)",gives("M[S,I]","M[S,F]"))
+  // the ones that are right: an I where there is an F is the same number, and L is a list of anything
+  bad=bad+try(me,d,"","print(li([]))\n print(li([1,2]))\n print(li(range(0,3)))\n print(ls(1,[\"a\"]))\n print(lb([1==1]))","")
+  bad=bad+try(me,d,"","print(lf([1,2]))\n print(lf([1,2.5]))\n print(lf([1.5]))\n print(any([1,\"a\"]))\n print(any([[1]]))","")
+  bad=bad+try(me,d,"","print(ll([]))\n print(ll([[]]))\n print(ll([[],[1]]))\n print(lp([P{x:1}]))\n p:=P{x:1} print(p.has([1]))","")
+  bad=bad+try(me,d,"","print(mi(map_new()))\n print(mi(map_set(map_new(),\"a\",1)))\n print(mi(P{x:1}))\n print(ml(map_set(map_new(),\"a\",[])))","")
+  bad=bad+try(me,d,"f/g()>L[S]{f:=||{^[1]} x:=f() ^[\"a\"]}\nf/h(n:I)>L{?n==1{^[1]} ^[\"a\"]}","print(len(g())+len(h(1)))","")
+  bad=bad+try(me,d,"","print(li(id([1])))\n print(ls(1,id([\"a\"])))","")
+  // what nobody can know
+  bad=bad+try(me,d,"f/g(xs:L)>I{^li(xs)}","print(li(json_parse(\"[1]\")))\n print(g([1]))\n print(li(list_map([\"a\"],|k|str_len(k))))","")
+  bad=bad+try(me,d,"","xs:=[\"a\"]\n ?1==1{xs=[1]}\n print(li(xs))","")
+  bad=bad+try(me,d,"","f:=|xs|li(xs) print(f([1]))\n x:=get([1,\"a\"],0) print(li([x]))","")
+  // a kind that changes after somebody asked for it, in a loop, and a closure with the name of a function
+  bad=bad+try(me,d,"","xs:=[1]\n %k~range(0,2){print(li(xs)) xs=[\"a\"]}","")
+  bad=bad+try(me,d,"f/g()>L[S]{^[\"a\"]}","%k~range(0,2){?k==1{print(li(g()))}\n g:=||[1]}","")
+  bad=bad+try(me,d,"","ys:=[]\n xs:=[]\n %k~range(0,3){ys=xs xs=push(xs,\"a\")}\n print(li(ys))",no)
+  ok:=sys.remove_tree(d)
+  ?bad==0{print("ok")}
+}

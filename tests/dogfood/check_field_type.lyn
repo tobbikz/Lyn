@@ -1,0 +1,7 @@
+// expect-err: E309: the field `x` of the record `P` is I, and here it gets S (in fn check_field_type.main) at check_field_type.lyn:5
+m/check_field_type
+r/P{x:I}
+f/main()>U/io{
+  p:=P{x:"some text"}
+  print(p.x)
+}

@@ -1,0 +1,16 @@
+// expect-err: E305: `P` has no field `z` (in fn run_field.main) at run_field.lyn:12
+// A list of different things says nothing to --check: it is said when the field is asked for, and nothing false is added before.
+m/run_field
+r/P{x:I y:I}
+r/Q{z:I}
+f/some()>L{^[Q{z:5},P{x:1 y:2}]}
+f/main()>U/io{
+  s:=0
+  i:=0
+  @i<2{
+    q:=get(some(),i)
+    s=s+q.z
+    i=i+1
+  }
+  print(s)
+}

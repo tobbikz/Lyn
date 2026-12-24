@@ -1,0 +1,53 @@
+// expect: ok
+// The names of types and records (E308): each program that is wrong, with what is said of it, and the ones that are right.
+m/check_types_there
+i/sys
+i/proc
+
+f/lyn(args:L[S])>S/io{^str_join(proc.run(args,[],"",20000),"|")}
+/// a whole program. want is "" when it has to be right
+f/try(me:S,dir:S,text:S,want:S)>I/io,fs{
+  file:=str_concat(dir,"/a.lyn")
+  write_file(file,str_concat("m/a\n",text))
+  got:=lyn([me,"--check",file])
+  ?want==""{?got=="0|check ok\n"{^0}}:{
+    ?str_find(got,str_join(["lyn: E308: ",want," (in fn a."],""))>=0{?str_slice(got,0,2)=="1|"{^0}}
+  }
+  print(str_join(["FAIL",text,"want",want,"got",got]," "))
+  ^1
+}
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("check_types_there")
+  write_file(str_concat(d,"/deep.lyn"),"m/deep\nr/Deep{d:I}\n.f/dd()>Deep{^Deep{d:1}}\n")
+  write_file(str_concat(d,"/mid.lyn"),"m/mid\ni/deep\nr/Mid{x:Deep}\ne/Hue{Dark(I) Lite}\n.f/mm()>Mid{^Mid{x:deep.dd()}}\n.f/dp()>Deep{^deep.dd()}\n")
+  main:="\nf/main()>U/io{print(1)}\n"
+  far:=": there are I, S, B, F, U, L[..], M[..], Fn, Json, and the records and enums of the program"
+  bad:=0
+  // one that is like it, in each place where a type is written
+  bad=bad+try(me,d,str_concat("r/Shoe{x:I}\nf/g(x:Shoee)>I{^1}",main),"there is no type `Shoee`: is it `Shoe`?")
+  bad=bad+try(me,d,str_concat("e/Shoe{Red Blue}\nf/g(x:I,y:shoe)>I{^1}",main),"there is no type `shoe`: is it `Shoe`?")
+  bad=bad+try(me,d,str_concat("f/g(x:I)>Jsom{^x}",main),"there is no type `Jsom`: is it `Json`?")
+  bad=bad+try(me,d,str_concat("r/P{x:I y:json}",main),"there is no type `json`: is it `Json`?")
+  bad=bad+try(me,d,str_concat("f/g(x:L[json])>I{^1}",main),"there is no type `json`: is it `Json`?")
+  bad=bad+try(me,d,str_concat("f/g(x:M[S,L[json]])>I{^1}",main),"there is no type `json`: is it `Json`?")
+  bad=bad+try(me,d,"f/main()>U/io{x:=(1:json) print(x)}\n","there is no type `json`: is it `Json`?")
+  // nothing is like it, and a T that nobody said that it can be any
+  bad=bad+try(me,d,str_concat("f/g()>F32{^1.0}",main),str_concat("there is no type `F32`",far))
+  bad=bad+try(me,d,str_concat("f/id[T](x:T)>T{^x}\nf/g(x:Wide)>I{^1}",main),str_concat("there is no type `Wide`",far))
+  // a record that nobody declares
+  bad=bad+try(me,d,"r/P{x:I}\nf/main()>U/io{p:=Pp{x:1} print(p.x)}\n","there is no record `Pp`: is it `P`?")
+  bad=bad+try(me,d,"f/main()>U/io{p:=Point{x:1} print(p.x)}\n","there is no record `Point`")
+  bad=bad+try(me,d,"r/Point{x:I}\nf/main()>U/io{#Point{x:1}{Pont{x:v}>{print(v)} _>{print(0)}}}\n","there is no record `Pont`: is it `Point`?")
+  // one of a module that this one does not import
+  bad=bad+try(me,d,"i/mid\nf/main()>U/io{p:=Deep{d:1} print(p.d)}\n","`Deep` is of the module `deep`, and `a` does not import it")
+  bad=bad+try(me,d,str_concat("i/mid\nf/g(d:Deep)>I{^d.d}",main),"`Deep` is of the module `deep`, and `a` does not import it")
+  // the ones that are right: what comes from there does not have to be named
+  bad=bad+try(me,d,"i/mid\nf/g(h:Hue,m:Mid)>I{^m.x.d}\nf/main()>U/io{print(g(Lite,mid.mm())) print(mid.dp().d)}\n","")
+  bad=bad+try(me,d,"i/mid\ni/deep\nf/g(d:Deep)>I{^d.d}\nf/main()>U/io{print(g(mid.dp())) p:=Deep{d:2} print(p.d)}\n","")
+  bad=bad+try(me,d,str_concat("f/id[T,W](x:T,ys:L[W])>T{^(x:T)}\nr/B[K]{v:K w:M[S,K]}\nf/g(b:B[I],t:Ten[F],q:Q,v:V[I],w:Inf[S],z:Tn[S])>Result{^Ok(1)}",main),"")
+  bad=bad+try(me,d,str_concat("f/g(a:I,b:S,c:B,d:F,e:L,h:M,i:Fn,j:Json,k:L[L[I]],l:M[S,L[F]])>U{x:=a}",main),"")
+  bad=bad+try(me,d,str_concat("f/g(p:Late)>Late{^p}\nr/Late{x:I next:L[Late]}",main),"")
+  ok:=sys.remove_tree(d)
+  ?bad==0{print("ok")}
+}
