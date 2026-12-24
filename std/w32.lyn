@@ -224,11 +224,21 @@ f/row(h:I)>I/io{
 
 /// ---- clipboard -------------------------------------------------------------
 
+/// the clipboard is ours: one at a time has it, and who keeps what was copied takes it as soon as there is something
+f/mine(h:I)>B/io{
+  i:=0
+  @i<100{
+    ?do(h,"OpenClipboard",[g(h,0)])!=0{^true}
+    r:=c("usleep",[10000])
+    i=i+1
+  }
+  ^false
+}
 .f/copy(h:I,t:S)>I/io{
   b:=wide_text(h,str_replace(str_replace(t,"\r\n","\n"),"\n","\r\n"))
   n:=0
   @ffi_get(b,n,2)!=0{n=n+2}
-  ?do(h,"OpenClipboard",[g(h,0)])==0{^0}
+  ?mine(h)==false{^ffi_free(b)}
   r:=do(h,"EmptyClipboard",[])
   k:=do(h,"GlobalAlloc",[2,n+2])
   r=c("memcpy",[do(h,"GlobalLock",[k]),b,n+2])
@@ -238,7 +248,7 @@ f/row(h:I)>I/io{
   ^ffi_free(b)
 }
 .f/paste(h:I)>S/io{
-  ?do(h,"OpenClipboard",[g(h,0)])==0{^""}
+  ?mine(h)==false{^""}
   k:=do(h,"GetClipboardData",[13])
   t:=""
   r:=0

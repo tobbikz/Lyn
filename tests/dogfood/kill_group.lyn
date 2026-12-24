@@ -1,0 +1,35 @@
+// expect: what the first one left: ended
+// expect: what the other one left: goes on
+// `proc.stop` ends what a program left behind, also when that program ended before; and nothing of another one.
+m/kill_group
+i/proc
+i/sys
+/// one that ends at once and leaves another that writes in `p` after a while
+f/leaves(me:S,p:S)>I/io,fs{
+  ^proc.leave([me,"sh","-c",str_join(["('",me,"' sleep 1; echo late > '",p,"') & echo now > '",p,".now'"],"")],[],"/dev/null")
+}
+f/there(p:S,ms:I)>B/io,fs{
+  t0:=now_ms()
+  @now_ms()-t0<ms{
+    ?file_exists(p)==true{^true}
+    r:=sys.sleep_ms(10)
+  }
+  ^false
+}
+f/main()>U/io,fs{
+  d:=sys.join(sys.own_tmp("kill_group"),str_int(now_ms()))
+  ok:=sys.mkdirs(d)
+  me:=sys.full("/proc/self/exe")
+  one:=leaves(me,sys.join(d,"a"))
+  two:=leaves(me,sys.join(d,"b"))
+  ok=there(sys.join(d,"a.now"),5000) and there(sys.join(d,"b.now"),5000)
+  r:=sys.sleep_ms(100)
+  r=proc.stop(one)
+  other:=there(sys.join(d,"b"),6000)
+  r=sys.sleep_ms(300)
+  print(str_concat("what the first one left: ",words(file_exists(sys.join(d,"a")),"goes on","ended")))
+  print(str_concat("what the other one left: ",words(ok and other,"goes on","ended")))
+  r=proc.stop(two)
+  ok=sys.remove_tree(d)
+}
+f/words(b:B,x:S,y:S)>S{?b==true{^x} ^y}
