@@ -1,0 +1,31 @@
+m/given
+r/P{x:I y:I}
+f/ints(n:I)>L[I]{
+  o:=[]
+  %i~range(0,n){o=push(o,i*3)}
+  ^o
+}
+f/evens(xs:L[I])>L[I]{
+  o:=[]
+  %x~xs{?x-x/2*2==0{o=push(o,x)}}
+  ^o
+}
+f/sum(xs:L[I])>I{
+  s:=0
+  %x~xs{s=s+x}
+  ^s
+}
+f/recs(n:I)>L[P]{
+  o:=[]
+  %i~range(0,n){o=push(o,P{x:i y:i*2})}
+  ^o
+}
+f/main()>U/io{
+  t:=0
+  %k~range(0,2000){t=t+sum(evens(ints(5000)))+k}
+  %k~range(0,1000){
+    ps:=recs(1000)
+    %p~ps{t=t+p.x+p.y}
+  }
+  print(t)
+}

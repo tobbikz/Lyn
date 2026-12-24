@@ -171,7 +171,16 @@ gc_alloc:
 	movl	%r9d, %ecx
 	shrl	$3, %ecx
 	xorl	%eax, %eax
-	rep stosq
+	cmpl	$64, %ecx			/* a small one: `rep` takes longer to begin than all of it */
+	ja	2f
+1:	movq	%rax, (%rdi)
+	movq	%rax, 8(%rdi)
+	addq	$16, %rdi
+	subl	$2, %ecx
+	jg	1b
+	movq	%rdx, %rax
+	jmp	.Lga_ret
+2:	rep stosq
 	movq	%rdx, %rax
 .Lga_ret:
 	popq	%rbx
@@ -301,6 +310,38 @@ gc_run:
 	.size	gc_run, .-gc_run
 
 /* rdi bytes for numbers only: what was there may be there still > rax */
+/* the same, and who asks writes all that it says to have: one that was used before comes as it is, without zeros first */
+	.globl	gc_rawn
+	.type	gc_rawn, @function
+gc_rawn:
+	cmpq	$32768, %rdi
+	ja	gc_raw
+	movl	gc_stress(%rip), %eax
+	orl	prof_on(%rip), %eax
+	jne	gc_raw
+	cmpl	$0, gc_on(%rip)
+	je	gc_raw
+	movq	gc_used(%rip), %rax
+	cmpq	gc_limit(%rip), %rax
+	ja	gc_raw
+	leaq	15(%rdi), %rcx
+	shrq	$4, %rcx
+	leaq	gc_map16(%rip), %rdx
+	movzbl	(%rdx,%rcx), %ecx
+	leaq	gc_free(%rip), %rdx
+	leaq	(%rdx,%rcx,8), %rdx
+	movq	(%rdx), %rax
+	testq	%rax, %rax
+	je	gc_raw
+	movq	(%rax), %rdi
+	notq	%rdi
+	movq	%rdi, (%rdx)
+	leaq	gc_sz(%rip), %rdx
+	movl	(%rdx,%rcx,4), %ecx
+	addq	%rcx, gc_used(%rip)
+	movq	$0, (%rax)
+	ret
+
 	.globl	gc_raw
 	.type	gc_raw, @function
 gc_raw:

@@ -20,6 +20,13 @@ f/main()>U/io,fs{
     c:=proc.run_quiet([me,src],[],"",9000)
     same:=get(b,0)==get(c,0) and get(b,1)==get(c,1)
     r:=sys.line(str_concat(n,if_same(same)))
+    ?same==false{
+      ?get(a,0)!="0"{r=sys.line(str_concat("  it was not made: ",get(a,1)))}:{
+        ?sys.there(bin)==false{r=sys.line("  it was made, and somebody took it away before it started: an antivirus does that")}:{
+          r=sys.line(str_join(["  it ended with ",get(b,0),", and not with ",get(c,0),"; it said: ",get(b,1)],""))
+        }
+      }
+    }
   }
   ok:=sys.remove_tree(d)
 }

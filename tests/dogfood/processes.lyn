@@ -33,7 +33,8 @@ f/main()>U/io{
   r:=proc.stop(get(p,0))
   print(proc.alive(get(p,0)))
   t:=proc.start_terminal(["sh","-c","test -t 0 && echo tty $(stty size)"],["TERM=xterm"],30,110)
-  print(str_trim(take(get(t,1),"110")))
+  /// some systems draw it again: the text is the same
+  print(str_trim(proc.plain(take(get(t,1),"110"))))
   r=proc.stop(get(t,0))
   print(proc.run_here(["sh","-c","test \"$ZZ\" = si && exit 7"],["ZZ=si"]))
   print(proc.run_here(["/no/such"],[]))

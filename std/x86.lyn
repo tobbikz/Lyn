@@ -2358,9 +2358,9 @@ f/headers(a:I,b:I,base:I,text_end:I,off:I,data:I,data_end:I,end:I)>S/io{
   /// a program of the console; its data does not run
   x=ffi_put(o,68,2,3)
   x=ffi_put(o,70,2,33024)
-  /// the stack is all there from the beginning: nobody asks for it page by page
+  /// only for the first steps: win_stack (core/win.S) makes ours
   x=ffi_put(o,72,8,16777216)
-  x=ffi_put(o,80,8,16777216)
+  x=ffi_put(o,80,8,65536)
   x=ffi_put(o,88,8,1048576)
   x=ffi_put(o,96,8,4096)
   x=ffi_put(o,108,4,16)

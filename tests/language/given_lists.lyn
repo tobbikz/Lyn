@@ -1,0 +1,127 @@
+/// A list that a function made goes to who called it as it is, its numbers together, and to a function that only reads it too: nobody else may see that.
+m/given_lists
+r/P{x:I y:F name:S}
+f/ints(n:I)>L[I]{
+  o:=[]
+  %i~range(0,n){o=push(o,i*3-4)}
+  ^o
+}
+f/evens(xs:L[I])>L[I]{
+  o:=[]
+  %x~xs{?x-x/2*2==0{o=push(o,x)}}
+  ^o
+}
+f/half(xs:L[I])>L[I]{
+  o:=[]
+  i:=0
+  @i<len(xs){o=push(o,get(xs,i)) i=i+2}
+  ^o
+}
+/// it gives what it got
+f/same(xs:L[I])>L[I]{^xs}
+f/longer(xs:L[I],n:I)>L[I]{
+  %i~range(0,n){xs=push(xs,i)}
+  ^xs
+}
+f/deep(xs:L[I])>L[I]{
+  ?len(xs)<4{^xs}
+  ^deep(half(xs))
+}
+f/sum(xs:L[I])>I{
+  s:=0
+  %x~xs{s=s+x}
+  ^s
+}
+/// one that prints cannot be a fast loop: the numbers one at a time
+f/show(xs:L[I])>U/io{
+  %x~xs{print(x)}
+}
+f/kept(xs:L[I])>L{^[xs,xs]}
+f/adder(xs:L[I])>I{
+  g:=|a|a+get(xs,1)+len(xs)
+  ^g(10)
+}
+f/mixed(n:I)>L{
+  o:=[]
+  %i~range(0,n){o=push(o,i)}
+  o=push(o,"end")
+  ^o
+}
+f/recs(n:I)>L[P]{
+  o:=[]
+  %i~range(0,n){o=push(o,P{x:i y:to_float(i)/2.0 name:str_int(i)})}
+  ^o
+}
+f/sure(n:I)>L[I]@post{len(ret)==n}{
+  o:=[]
+  %i~range(0,n){o=push(o,i)}
+  ^o
+}
+f/main()>U/io{
+  a:=ints(50)
+  b:=evens(a)
+  print(sum(a)) print(sum(b)) print(len(b))
+  c:=same(a)
+  a=push(a,1000)
+  print(len(c)) print(len(a)) print(sum(c)) print(sum(a))
+  c=push(c,5)
+  print(get(a,50)) print(get(c,50))
+  %r~range(0,300){a=longer(ints(20),r) c=evens(a) b=same(c)}
+  print(sum(a)) print(sum(b)) print(sum(c))
+  show(deep(ints(100)))
+  k:=kept(b)
+  b=ints(3)
+  print(len(get(k,1))) print(b)
+  print(adder(ints(7)))
+  print(mixed(2))
+  t:=0.0
+  %r~range(0,200){
+    ps:=recs(40)
+    %p~ps{t=t+p.y+to_float(p.x)}
+    ?r==199{print(get(ps,39))}
+  }
+  print(t)
+  qs:=recs(3)
+  ps:=qs
+  qs=push(qs,P{x:9 y:0.5 name:"q"})
+  print(ps) print(len(qs))
+  print(sum(sure(10)))
+  w:=ints(5)
+  %x~w{w=push(w,x)}
+  print(w)
+  %x~w{?len(w)<14{w=half(w) w=push(w,x) print(sum(w))}}
+}
+// expect: 3475
+// expect: 1700
+// expect: 25
+// expect: 50
+// expect: 51
+// expect: 3475
+// expect: 4475
+// expect: 1000
+// expect: 5
+// expect: 45041
+// expect: 22580
+// expect: 22580
+// expect: -4
+// expect: 188
+// expect: 160
+// expect: [-4, -1, 2]
+// expect: 16
+// expect: [0, 1, end]
+// expect: P{x:39,y:19.5,name:39}
+// expect: 234000
+// expect: [P{x:0,y:0,name:0}, P{x:1,y:0.5,name:1}, P{x:2,y:1,name:2}]
+// expect: 4
+// expect: 45
+// expect: [-4, -1, 2, 5, 8, -4, -1, 2, 5, 8]
+// expect: 6
+// expect: 8
+// expect: 3
+// expect: 3
+// expect: 9
+// expect: 0
+// expect: -9
+// expect: -3
+// expect: 3
+// expect: 9

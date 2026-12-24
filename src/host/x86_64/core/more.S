@@ -766,6 +766,11 @@ own_tab:
 	.quad	N_wait, wait
 	.quad	N_wait4, wait4
 	.quad	N_waitpid, waitpid
+	.quad	N_win_call, ui_call
+	.quad	N_win_dll, ui_dll
+	.quad	N_win_events, ui_events
+	.quad	N_win_proc, ui_proc
+	.quad	N_win_window, ui_window
 	.quad	N_write, write
 	.quad	N_writev, writev
 own_end:
@@ -1004,6 +1009,11 @@ N_utimensat:	.string	"utimensat"
 N_wait:	.string	"wait"
 N_wait4:	.string	"wait4"
 N_waitpid:	.string	"waitpid"
+N_win_call:	.string	"win_call"
+N_win_dll:	.string	"win_dll"
+N_win_events:	.string	"win_events"
+N_win_proc:	.string	"win_proc"
+N_win_window:	.string	"win_window"
 N_write:	.string	"write"
 N_writev:	.string	"writev"
 	.globl	core_data_end, core_bss_end

@@ -1,0 +1,536 @@
+m/w32
+i/keys
+
+/// The windows of Windows, for std/win.lyn: what std/x11.lyn is for Linux, with the same functions. What Windows calls by itself (who answers for the window) is
+/// in core/win.S; all the rest is asked here, by the name that each thing has in user32.dll and gdi32.dll.
+
+/// h: the room of core/win.S (0 the window  8 16 what it says, read and written  24 the pointer  32 40 smallest size  48 1 without a title of the system
+///   56 the picture  64 72 its size  80 what it is  88 the edge  128.. functions  256.. what it says), and from
+/// 2400 on ours: 0 wide  8 high  16 scale  24 numbers for a call  32 a message (48)  40 what was typed  48 1 there is  56 which pointer  64 the mouse is in
+///   72 1 all of the screen  80 how it was (44)  88 half of a letter  96 the file for poll  104 its number of module  112 buttons that are down
+///   200.. functions of Windows, by the order of names()
+
+f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
+f/g(h:I,o:I)>I/io{^ffi_get(h,o,8)}
+f/p(h:I,o:I,v:I)>I/io{^ffi_put(h,o,8,v)}
+f/m(h:I,o:I)>I/io{^ffi_get(h,2400+o,8)}
+f/s(h:I,o:I,v:I)>I/io{^ffi_put(h,2400+o,8,v)}
+/// a number of 4 bytes, as Windows gives it: with its sign
+f/low(v:I)>I{
+  k:=v-v/65536*65536
+  ?k<0{k=k+65536}
+  ?k>32767{^k-65536}
+  ^k
+}
+f/word(v:I)>I{
+  k:=low(v)
+  ?k<0{^k+65536}
+  ^k
+}
+f/high_word(v:I)>I{
+  k:=v/65536
+  ?v<0{?k*65536!=v{k=k-1}}
+  ^k
+}
+
+f/user()>L[S]{
+  ^["DefWindowProcW","SetCursor","BeginPaint","EndPaint","IsZoomed","GetQueueStatus","MsgWaitForMultipleObjects","RegisterClassExW","CreateWindowExW","ShowWindow",
+    "PeekMessageW","TranslateMessage","DispatchMessageW","SetWindowTextW","SetWindowPos","GetClientRect","GetWindowLongPtrW","SetWindowLongPtrW","GetDC","ReleaseDC",
+    "LoadCursorW","GetKeyState","SetCapture","ReleaseCapture","ScreenToClient","OpenClipboard","CloseClipboard","EmptyClipboard","SetClipboardData","GetClipboardData",
+    "SendMessageW","GetCursorPos","TrackMouseEvent","AdjustWindowRectEx","GetWindowPlacement","SetWindowPlacement","MonitorFromWindow","GetMonitorInfoW","DestroyWindow",
+    "MapVirtualKeyW","GetSystemMetrics","SetProcessDPIAware","LoadIconW","GetForegroundWindow","SetForegroundWindow"]
+}
+f/more()>L[S]{^["MultiByteToWideChar","WideCharToMultiByte","GlobalAlloc","GlobalLock","GlobalUnlock","GetModuleHandleW"]}
+/// a function of Windows by its place in user() and more()
+f/index(n:S)>I{
+  i:=0
+  %x~user(){
+    ?x==n{^i}
+    i=i+1
+  }
+  %x~more(){
+    ?x==n{^i}
+    i=i+1
+  }
+  ?n=="StretchDIBits"{^i}
+  ^0-1
+}
+f/call(h:I,k:I,a:L[I])>I/io{
+  b:=m(h,24)
+  i:=0
+  r:=0
+  %x~a{
+    r=ffi_put(b,i*8,8,x)
+    i=i+1
+  }
+  ^c("win_call",[m(h,200+k*8),b,i])
+}
+/// the same by its name: for what is not done many times
+f/do(h:I,n:S,a:L[I])>I/io{^call(h,index(n),a)}
+/// a text as Windows wants it: 2 bytes each letter
+f/wide_text(h:I,t:S)>I/io{
+  n:=str_len(t)
+  b:=ffi_mem(n*2+4)
+  z:=c("strdup",[t])
+  r:=do(h,"MultiByteToWideChar",[65001,0,z,0-1,b,n+1])
+  r=ffi_free(z)
+  ^b
+}
+f/from_wide(h:I,b:I,n:I)>S/io{
+  z:=ffi_mem(n*3+4)
+  k:=do(h,"WideCharToMultiByte",[65001,0,b,n,z,n*3+3,0,0])
+  r:=ffi_put(z,k,1,0)
+  t:=ffi_str(z)
+  r=ffi_free(z)
+  ^t
+}
+
+/// 0 when there is no window to have
+.f/open(title:S,w:I,hh:I,own:I)>I/io{
+  u:=c("win_dll",["user32.dll"])
+  gd:=c("win_dll",["gdi32.dll"])
+  k3:=c("win_dll",["kernel32.dll"])
+  ?u==0 or gd==0{^0}
+  h:=ffi_mem(4096)
+  r:=c("memset",[h,0,4096])
+  r=s(h,24,ffi_mem(160))
+  r=s(h,32,ffi_mem(64))
+  r=s(h,80,ffi_mem(64))
+  r=c("memset",[m(h,32),0,64])
+  i:=0
+  %x~user(){
+    r=s(h,200+i*8,c("win_proc",[u,x]))
+    i=i+1
+  }
+  %x~more(){
+    r=s(h,200+i*8,c("win_proc",[k3,x]))
+    i=i+1
+  }
+  r=s(h,200+i*8,c("win_proc",[gd,"StretchDIBits"]))
+  j:=128
+  %x~["DefWindowProcW","SetCursor","BeginPaint","EndPaint","StretchDIBits","IsZoomed","GetQueueStatus","MsgWaitForMultipleObjects"]{
+    r=p(h,j,m(h,200+index(x)*8))
+    j=j+8
+  }
+  /// its pixels are those of the screen
+  r=do(h,"SetProcessDPIAware",[])
+  k:=100
+  t:=env_get("LYN_SCALE")
+  ?t!=""{k=json_parse(t)}:{
+    dpi:=c("win_proc",[u,"GetDpiForSystem"])
+    ?dpi!=0{k=c("win_call",[dpi,m(h,24),0])*100/96}
+  }
+  ?k<75{k=100}
+  ?k>400{k=400}
+  k=((k+12)/25)*25
+  r=s(h,16,k)
+  mod:=do(h,"GetModuleHandleW",[0])
+  r=s(h,104,mod)
+  name:=wide_text(h,"lyn")
+  answers:=c("win_window",[h])
+  r=p(h,24,do(h,"LoadCursorW",[0,32512]))
+  /// WNDCLASSEXW: 80 bytes
+  cl:=ffi_mem(80)
+  r=c("memset",[cl,0,80])
+  r=ffi_put(cl,0,4,80)
+  r=ffi_put(cl,4,4,3)
+  r=p(cl,8,answers)
+  r=p(cl,24,mod)
+  r=p(cl,32,do(h,"LoadIconW",[0,32512]))
+  r=p(cl,64,name)
+  r=do(h,"RegisterClassExW",[cl])
+  /// BITMAPINFO: 32 bits each pixel, the first row is the one above
+  bi:=ffi_mem(48)
+  r=c("memset",[bi,0,48])
+  r=ffi_put(bi,0,4,40)
+  r=ffi_put(bi,12,2,1)
+  r=ffi_put(bi,14,2,32)
+  r=p(h,80,bi)
+  r=p(h,48,own)
+  r=p(h,88,do(h,"GetSystemMetrics",[32])+do(h,"GetSystemMetrics",[92]))
+  size:=ffi_mem(16)
+  pw:=w*k/100
+  ph:=hh*k/100
+  r=ffi_put(size,0,4,0)
+  r=ffi_put(size,4,4,0)
+  r=ffi_put(size,8,4,pw)
+  r=ffi_put(size,12,4,ph)
+  ?own!=1{r=do(h,"AdjustWindowRectEx",[size,13565952,0,0])}
+  x:=do(h,"CreateWindowExW",[0,name,wide_text(h,title),13565952,0-2147483648,0-2147483648,ffi_get(size,8,4)-ffi_get(size,0,4),ffi_get(size,12,4)-ffi_get(size,4,4),0,0,mod,0])
+  ?x==0{^0}
+  r=p(h,0,x)
+  r=s(h,96,c("win_events",[]))
+  ?own==1{r=framed(h)}
+  r=do(h,"ShowWindow",[x,5])
+  r=do(h,"SetForegroundWindow",[x])
+  r=do(h,"GetClientRect",[x,size])
+  r=s(h,0,ffi_get(size,8,4))
+  r=s(h,8,ffi_get(size,12,4))
+  r=ffi_free(size)
+  r=ffi_free(cl)
+  ^h
+}
+/// the edge is another one now
+f/framed(h:I)>I/io{^do(h,"SetWindowPos",[g(h,0),0,0,0,0,0,55])}
+.f/set_title(h:I,t:S)>I/io{
+  b:=wide_text(h,t)
+  r:=do(h,"SetWindowTextW",[g(h,0),b])
+  ^ffi_free(b)
+}
+.f/min_size(h:I,w:I,hh:I)>I/io{
+  r:=p(h,32,w*m(h,16)/100)
+  ^p(h,40,hh*m(h,16)/100)
+}
+.f/decorate(h:I,on:I)>I/io{
+  ?g(h,48)==1-on{^0}
+  r:=p(h,48,1-on)
+  ^framed(h)
+}
+.f/wait(h:I,ms:I)>I/io{
+  ?g(h,8)<g(h,16){^0}
+  ^c("poll",[row(h),1,ms])
+}
+f/row(h:I)>I/io{
+  b:=m(h,32)+48
+  r:=ffi_put(b,0,4,m(h,96))
+  r=ffi_put(b,4,4,1)
+  ^b
+}
+.f/socket(h:I)>I/io{^m(h,96)}
+.f/width(h:I)>I/io{^m(h,0)*100/m(h,16)}
+.f/height(h:I)>I/io{^m(h,8)*100/m(h,16)}
+.f/wide(h:I)>I/io{^m(h,0)}
+.f/high(h:I)>I/io{^m(h,8)}
+.f/scale(h:I)>I/io{^m(h,16)}
+.f/close(h:I)>I/io{
+  r:=p(h,56,0)
+  r=do(h,"DestroyWindow",[g(h,0)])
+  ^ffi_int(ffi_sym(0,"close"),[m(h,96)])
+}
+
+/// rows y0..y1 of a w-wide image of 32-bit pixels. The whole image stays there until the next time: Windows asks for it when it wants
+.f/put(h:I,data:I,w:I,y0:I,y1:I)>I/io{
+  r:=p(h,56,data)
+  r=p(h,64,w)
+  r=p(h,72,m(h,8))
+  bi:=g(h,80)
+  r=ffi_put(bi,4,4,w)
+  r=ffi_put(bi,8,4,y0-y1)
+  dc:=do(h,"GetDC",[g(h,0)])
+  r=do(h,"StretchDIBits",[dc,0,y0,w,y1-y0,0,0,w,y1-y0,data+y0*w*4,bi,0,13369376])
+  r=do(h,"ReleaseDC",[g(h,0),dc])
+  ^1
+}
+
+/// ---- clipboard -------------------------------------------------------------
+
+/// the clipboard is ours: one at a time has it, and who keeps what was copied takes it as soon as there is something
+f/mine(h:I)>B/io{
+  i:=0
+  @i<100{
+    ?do(h,"OpenClipboard",[g(h,0)])!=0{^true}
+    r:=c("usleep",[10000])
+    i=i+1
+  }
+  ^false
+}
+.f/copy(h:I,t:S)>I/io{
+  b:=wide_text(h,str_replace(str_replace(t,"\r\n","\n"),"\n","\r\n"))
+  n:=0
+  @ffi_get(b,n,2)!=0{n=n+2}
+  ?mine(h)==false{^ffi_free(b)}
+  r:=do(h,"EmptyClipboard",[])
+  k:=do(h,"GlobalAlloc",[2,n+2])
+  r=c("memcpy",[do(h,"GlobalLock",[k]),b,n+2])
+  r=do(h,"GlobalUnlock",[k])
+  r=do(h,"SetClipboardData",[13,k])
+  r=do(h,"CloseClipboard",[])
+  ^ffi_free(b)
+}
+.f/paste(h:I)>S/io{
+  ?mine(h)==false{^""}
+  k:=do(h,"GetClipboardData",[13])
+  t:=""
+  r:=0
+  ?k!=0{
+    b:=do(h,"GlobalLock",[k])
+    n:=0
+    @ffi_get(b,n*2,2)!=0{n=n+1}
+    ?n>0{t=from_wide(h,b,n)}
+    r=do(h,"GlobalUnlock",[k])
+  }
+  r=do(h,"CloseClipboard",[])
+  ^str_replace(t,"\r\n","\n")
+}
+
+/// ---- events ----------------------------------------------------------------
+
+/// is that key down?
+f/down(h:I,k:I)>I/io{
+  ?low(do(h,"GetKeyState",[k]))<0{^1}
+  ^0
+}
+f/mods(h:I)>I/io{
+  v:=down(h,16)+down(h,17)*2+down(h,18)*4
+  ?down(h,91)+down(h,92)>0{v=v+8}
+  ^v
+}
+f/place(h:I,x:I,y:I)>S/io{^str_join([str_int(x*100/m(h,16)),str_int(y*100/m(h,16)),str_int(mods(h))]," ")}
+.f/typed(h:I)>S/io{
+  ?m(h,48)==0{^""}
+  r:=s(h,48,0)
+  ^ffi_str(m(h,40))
+}
+f/says(h:I,t:S)>I/io{
+  ?m(h,40)!=0{r:=ffi_free(m(h,40))}
+  r:=s(h,40,c("strdup",[t]))
+  ^s(h,48,1)
+}
+/// a letter of 16 bits: the text, or "" when the other half has to come
+f/letter(h:I,v:I)>S/io{
+  k:=word(v)
+  ?k>=55296{?k<56320{
+    r:=s(h,88,k)
+    ^""
+  }}
+  ?k>=56320{?k<57344{
+    o:=m(h,88)
+    r:=s(h,88,0)
+    ?o==0{^""}
+    ^str_chr((o-55296)*1024+k-56320+65536)
+  }}
+  ?k<32 or k==127{^""}
+  ^str_chr(k)
+}
+/// what the thread has next; false nothing. from, to: which ones (0 0 any)
+f/got(h:I,from:I,to:I)>B/io{^word(do(h,"PeekMessageW",[m(h,32),0,from,to,1]))!=0}
+/// the name of the key k of Windows, with the names of std/x11.lyn
+f/key_name(h:I,k:I,t:S,mod:I)>S/io{
+  ?k==27{^"Escape"}
+  ?k==8{^"BackSpace"}
+  ?k==9{^"Tab"}
+  ?k==13{^"Return"}
+  ?k==46{^"Delete"}
+  ?k==45{^"Insert"}
+  ?k==93{^"Menu"}
+  ?k==32{^"space"}
+  ?k>=33 and k<=40{^get(["Page_Up","Page_Down","End","Home","Left","Up","Right","Down"],k-33)}
+  ?k>=112 and k<=123{^str_concat("F",str_int(k-111))}
+  ?t!=""{?str_len(t)==1{^keys.name(str_code(t,0)/8)} ^t}
+  ?k>=65 and k<=90{
+    ?mod-mod/2*2==1{^str_chr(k)}
+    ^str_chr(k+32)
+  }
+  ?k>=48 and k<=57{^str_chr(k)}
+  ?k>=96 and k<=105{^str_chr(k-48)}
+  v:=word(do(h,"MapVirtualKeyW",[k,2]))
+  ?v>32{^keys.name(v)}
+  ^""
+}
+f/key(h:I)>S/io{
+  b:=m(h,32)
+  k:=word(g(b,16))
+  mod:=mods(h)
+  r:=do(h,"TranslateMessage",[b])
+  t:=""
+  /// what it types comes right after it. 258 a letter  259 an accent that waits  262 263 the same with Alt
+  @got(h,258,265)==true{
+    w:=ffi_get(b,8,4)
+    ?w==258 or w==262{t=str_concat(t,letter(h,g(b,16)))}
+  }
+  /// the other Alt is Ctrl and Alt at once: when it types, it is neither
+  ?t!=""{
+    ?mod-mod/8*8>=6{mod=mod-6}
+    ?mod-mod/4*4>=2{t=""}
+  }
+  n:=key_name(h,k,t,mod)
+  ?t!=""{?mod-mod/8*8<4{r=says(h,t)}}
+  ?n==""{
+    ?t==""{^""}
+    r=s(h,48,0)
+    ^str_concat("text ",t)
+  }
+  ^str_join(["key",n,str_int(mod)]," ")
+}
+/// a message of the thread
+f/message(h:I)>S/io{
+  b:=m(h,32)
+  w:=ffi_get(b,8,4)
+  a:=g(b,16)
+  l:=g(b,24)
+  r:=0
+  x:=low(l)
+  y:=low(high_word(l))
+  ?w==512{
+    ?m(h,64)==0{
+      /// say when it leaves
+      e:=ffi_mem(24)
+      r=ffi_put(e,0,4,24)
+      r=ffi_put(e,4,4,2)
+      r=p(e,8,g(h,0))
+      r=p(e,16,0)
+      r=do(h,"TrackMouseEvent",[e])
+      r=ffi_free(e)
+      r=s(h,64,1)
+    }
+    ^str_concat("move ",place(h,x,y))
+  }
+  ?w>=513 and w<=521{
+    /// 513 left  516 right  519 middle: down, up, twice
+    n:=(w-513)/3
+    k:=w-513-n*3
+    q:=str_int(get([1,3,2],n))
+    ?k==1{
+      r=s(h,112,m(h,112)-1)
+      ?m(h,112)<=0{
+        r=s(h,112,0)
+        r=do(h,"ReleaseCapture",[])
+      }
+      ^str_join(["up",q,place(h,x,y)]," ")
+    }
+    r=s(h,112,m(h,112)+1)
+    r=do(h,"SetCapture",[g(h,0)])
+    ^str_join(["down",q,place(h,x,y)]," ")
+  }
+  ?w==522 or w==526{
+    at:=ffi_mem(8)
+    r=ffi_put(at,0,4,x)
+    r=ffi_put(at,4,4,y)
+    r=do(h,"ScreenToClient",[g(h,0),at])
+    x=ffi_get(at,0,4)
+    y=ffi_get(at,4,4)
+    r=ffi_free(at)
+    /// 120 is one step; a fine wheel gives less each time
+    v:=m(h,120)+low(high_word(a))
+    ?w==526{v=0-low(high_word(a))}
+    n:=v/120
+    ?w==522{r=s(h,120,v-n*120)}
+    ?n==0{^""}
+    q:="wheel "
+    ?w==526{q="hwheel "}
+    ^str_join([q,str_int(0-n)," ",place(h,x,y)],"")
+  }
+  ?w==675{
+    r=s(h,64,0)
+    ^"leave"
+  }
+  ?w==256 or w==260{
+    ?w==260 and word(a)==115{
+      r=do(h,"DispatchMessageW",[b])
+      ^""
+    }
+    ^key(h)
+  }
+  ?w==257 or w==261{^""}
+  ?w==258{
+    t:=letter(h,a)
+    ?t==""{^""}
+    ^str_concat("text ",t)
+  }
+  ?w==18{^"close"}
+  r=do(h,"DispatchMessageW",[b])
+  ^""
+}
+/// what who answers for the window has kept
+f/kept(h:I)>S/io{
+  i:=g(h,8)
+  b:=h+256+(i-i/64*64)*32
+  r:=p(h,8,i+1)
+  w:=g(b,0)
+  ?w==16{^"close"}
+  ?w==7{^"focus 1"}
+  ?w==8{^"focus 0"}
+  ?w==5{
+    l:=g(b,16)
+    pw:=word(l)
+    ph:=word(high_word(l))
+    ?pw==m(h,0){?ph==m(h,8){^""}}
+    ?pw==0 or ph==0{^""}
+    r=s(h,0,pw)
+    r=s(h,8,ph)
+    ^str_join(["size",str_int(width(h)),str_int(height(h))]," ")
+  }
+  ^""
+}
+/// next event as text, "" when nothing came in `ms`. See std/win.lyn for the list
+.f/next(h:I,ms:I)>S/io{
+  ?m(h,48)==1{
+    r:=s(h,48,0)
+    ^str_concat("text ",ffi_str(m(h,40)))
+  }
+  t:=""
+  r:=0
+  left:=ms
+  @left>=0{
+    more:=true
+    @more==true{
+      @g(h,8)<g(h,16){
+        t=kept(h)
+        ?t!=""{^t}
+      }
+      more=got(h,0,0)
+      ?more==true{
+        t=message(h)
+        ?t!=""{^t}
+      }
+    }
+    ?g(h,8)>=g(h,16){
+      ?left==0{^""}
+      ?c("poll",[row(h),1,left])==0{^""}
+      left=0
+    }
+  }
+  ^""
+}
+
+/// ---- what the system does with it ----------------------------------------------
+
+/// edge 8 moves, 0-7 are the sides clockwise from top-left
+.f/drag(h:I,edge:I)>I/io{
+  at:=ffi_mem(8)
+  r:=do(h,"GetCursorPos",[at])
+  xy:=word(ffi_get(at,0,4))+word(ffi_get(at,4,4))*65536
+  r=ffi_free(at)
+  r=do(h,"ReleaseCapture",[])
+  r=s(h,112,0)
+  /// from here on Windows has the mouse, until the button is up
+  ^do(h,"SendMessageW",[g(h,0),161,get([13,12,14,11,17,15,16,10,2],edge),xy])
+}
+.f/maximize(h:I)>I/io{
+  ?do(h,"IsZoomed",[g(h,0)])!=0{^do(h,"ShowWindow",[g(h,0),9])}
+  ^do(h,"ShowWindow",[g(h,0),3])
+}
+.f/minimize(h:I)>I/io{^do(h,"ShowWindow",[g(h,0),6])}
+.f/fullscreen(h:I)>I/io{
+  w:=g(h,0)
+  was:=m(h,80)
+  r:=0
+  ?m(h,72)==1{
+    r=s(h,72,0)
+    r=do(h,"SetWindowLongPtrW",[w,0-16,m(h,128)])
+    r=do(h,"SetWindowPlacement",[w,was])
+    ^framed(h)
+  }
+  r=s(h,72,1)
+  r=ffi_put(was,0,4,44)
+  r=do(h,"GetWindowPlacement",[w,was])
+  st:=do(h,"GetWindowLongPtrW",[w,0-16])
+  r=s(h,128,st)
+  i:=ffi_mem(48)
+  r=ffi_put(i,0,4,40)
+  r=do(h,"GetMonitorInfoW",[do(h,"MonitorFromWindow",[w,2]),i])
+  /// without its title and its edge: WS_OVERLAPPEDWINDOW
+  r=do(h,"SetWindowLongPtrW",[w,0-16,st-13565952])
+  x:=ffi_get(i,4,4)
+  y:=ffi_get(i,8,4)
+  r=do(h,"SetWindowPos",[w,0,x,y,ffi_get(i,12,4)-x,ffi_get(i,16,4)-y,544])
+  ^ffi_free(i)
+}
+/// 0 arrow  1 text  2 hand  3 resize sideways  4 up-down  5 busy  6-9 corners, clockwise
+.f/cursor(h:I,kind:I)>I/io{
+  ?m(h,56)==kind{^0}
+  k:=do(h,"LoadCursorW",[0,get([32512,32513,32649,32644,32645,32514,32642,32643,32642,32643],kind)])
+  r:=p(h,24,k)
+  r=do(h,"SetCursor",[k])
+  ^s(h,56,kind)
+}
