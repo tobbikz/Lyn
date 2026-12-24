@@ -45,7 +45,7 @@ f/main()>U/io,fs{
   @str_len(z)<16{z=str_concat("0",z)}
   r=c("write",[to,z,16])
   r=sys.close(to)
-  w=sys.all(out)
-  r=sys.line(str_join(["made ",out,": ",str_int(n)," files, ",str_int(get(w,1)/1024)," KB, sha256 ",hash.hex(hash.of(256,get(w,0),get(w,1)),32)],""))
+  all:=sys.all(out)
+  r=sys.line(str_join(["made ",out,": ",str_int(n)," files, ",str_int(get(all,1)/1024)," KB, sha256 ",hash.hex(hash.of(256,get(all,0),get(all,1)),32)],""))
 }
-f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
+f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}

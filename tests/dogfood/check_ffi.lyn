@@ -1,0 +1,40 @@
+// expect: ok
+// A function that calls the functions of C (ffi_call, ffi_callf, ffi_int) says so, /ffi: with them it can open a file without /fs. Who calls that
+// function does not have to.
+m/check_ffi
+i/sys
+i/proc
+
+/// what is in the file. how: [] runs it, ["--check"] does not. want "" when it has to be right
+f/try(dir:S,how:L[S],text:S,want:S)>I/io,fs{
+  file:=str_concat(dir,"/a.lyn")
+  write_file(file,str_join(str_split(text,"/dev/null"),file))
+  args:=[sys.full("/proc/self/exe")]
+  %h~how{args=push(args,h)}
+  out:=str_join(proc.run(push(args,file),[],"",20000),"|")
+  ?want==""{?str_find(out,"0|")==0{^0}}:{?str_find(out,str_concat("1|lyn: ",want))==0{^0}}
+  print(str_join(["FAIL",text,"want",want,"got",out]," "))
+  ^1
+}
+f/main()>U/io,fs{
+  d:=sys.own_tmp("check_ffi")
+  bad:=0
+  c:=["--check"]
+  bad=bad+try(d,c,"m/a\nf/main()>U/io{\n  fd:=ffi_call(ffi_sym(0,\"open\"),[\"/dev/null\",0])\n  print(fd>2)\n}\n","E311: ffi_call needs / ffi (in fn a.main) at")
+  bad=bad+try(d,c,"m/a\nf/main()>U/io,fs,net{\n  fd:=ffi_call(ffi_sym(0,\"open\"),[\"/dev/null\",0])\n  print(fd>2)\n}\n","E311: ffi_call needs / ffi (in fn a.main) at")
+  bad=bad+try(d,[],"m/a\nf/main()>U/io{\n  fd:=ffi_call(ffi_sym(0,\"open\"),[\"/dev/null\",0])\n  print(fd>2)\n}\n","E311: ffi_call needs / ffi (in fn a.main) at")
+  bad=bad+try(d,c,"m/a\nf/main()>U/io{\n  print(ffi_int(ffi_sym(0,\"getpid\"),[])>0)\n}\n","E311: ffi_int needs / ffi (in fn a.main) at")
+  bad=bad+try(d,c,"m/a\nf/main()>U/io{\n  g:=ffi_call print(g(ffi_sym(0,\"getpid\"),[])>0)\n}\n","E311: ffi_call needs / ffi (in fn a.main) at")
+  bad=bad+try(d,c,"m/a\nf/main()>U/io{\n  h:=|n|ffi_call(ffi_sym(0,n),[]) print(h(\"getpid\")>0)\n}\n","E311: ffi_call needs / ffi (in fn a.main) at")
+  bad=bad+try(d,[],"m/a\nf/main()>U/io,ffi{\n  fd:=ffi_call(ffi_sym(0,\"open\"),[\"/dev/null\",0])\n  print(fd>2)\n}\n","")
+  bad=bad+try(d,[],"m/a\nf/pid()>I/io,ffi{^ffi_call(ffi_sym(0,\"getpid\"),[])}\nf/main()>U/io{\n  print(pid()>0)\n}\n","")
+  bad=bad+try(d,[],"m/a\nf/main()>U/io{\n  m:=ffi_mem(8) r:=ffi_put(m,0,8,5) print(ffi_get(m,0,8)) r=ffi_free(m)\n}\n","")
+  // what is in a closure, and a function that is taken as a value, count for the function where they are written
+  bad=bad+try(d,c,"m/a\nf/w(p:S)>S/io,fs{^read_file(p)}\nf/main()>U/io{\n  h:=|p|w(p) print(h(\"/dev/null\"))\n}\n","E311: w needs / fs (in fn a.main) at")
+  bad=bad+try(d,c,"m/a\nf/w(p:S)>S/io,fs{^read_file(p)}\nf/main()>U/io{\n  h:=|p|{x:=read_file(p) ^x} print(h(\"/dev/null\"))\n}\n","E311: fs op needs / fs (in fn a.main) at")
+  bad=bad+try(d,c,"m/a\nf/w(p:S)>S/io,fs{^read_file(p)}\nf/main()>U/io{\n  g:=w print(g(\"/dev/null\"))\n}\n","E311: w needs / fs (in fn a.main) at")
+  bad=bad+try(d,c,"m/a\nf/w(p:S)>S/io,fs{^read_file(p)}\nf/main()>U/io{\n  h:=|p|nope(p) print(h(1))\n}\n","E300: there is no function `nope` (in fn a.main) at")
+  bad=bad+try(d,[],"m/a\nf/w(p:S)>S/io,fs{^read_file(p)}\nf/main()>U/io,fs{\n  h:=|p|w(p) print(h(\"/dev/null\")) g:=w print(g(\"/dev/null\")) k:=|n|{?n<2{^1} ^n*k(n-1)} print(k(4))\n}\n","")
+  ok:=sys.remove_tree(d)
+  ?bad==0{print("ok")}
+}

@@ -1367,6 +1367,7 @@ rec_field_ty:					/* rdi=field name → eax type, 6 = unknown */
 	.size	rec_field_ty, .-rec_field_ty
 
 	.type	check_expr, @function
+	.globl	check_expr
 check_expr:
 	movl	(%rdi), %ecx
 	cmpl	$3, %ecx
@@ -1481,6 +1482,9 @@ check_expr:
 	call	own_fn
 	testq	%rax, %rax
 	jne	.Lchk_own
+	movq	24(%rbx), %rdi
+	movq	%rbp, %rsi
+	call	rk_ffi
 	movl	12(%rsp), %ecx
 	movq	24(%rbx), %rax
 	leaq	.LC17(%rip), %rsi
@@ -1577,6 +1581,9 @@ check_expr:
 	call	ty_find
 	cmpl	$-1, %eax
 	jne	.L220g
+	movq	16(%rbx), %rdi			/* g:=ffi_call is the same */
+	movq	%rbp, %rsi
+	call	rk_ffi
 	movl	$6, %eax
 .L220g:
 	movl	%eax, 4(%rbx)
@@ -1593,11 +1600,11 @@ check_expr:
 	je	.L233r
 	cmpl	$4, %eax
 	je	.L233r
-	cmpl	$6, %r14d			/* nobody knows what they are, nor what they give: x*x of a L[F] */
-	jne	.L233s
+	cmpl	$6, %r14d			/* nobody knows what one is, nor what they give: x*x of a L[F], and x/2 */
+	je	1f
 	cmpl	$6, %eax
 	jne	.L233s
-	movl	$6, %ecx
+1:	movl	$6, %ecx
 	jmp	.L233s
 .L233r:
 	movl	$4, %ecx
@@ -2655,7 +2662,16 @@ lex_all:
 	je	.L752
 	movq	%rbp, src_i(%rip)
 .L611:
-	movl	$2, 32(%rsp)
+	movq	%rbp, %rax			/* one of 18 digits always fits */
+	subq	%r13, %rax
+	cmpq	$18, %rax
+	jb	1f
+	leaq	(%r15,%rbp), %rsi
+	leaq	-1(%r15,%r13), %rdi
+	movq	%r15, %rdx
+	movl	12(%rsp), %ecx
+	call	surf_whole
+1:	movl	$2, 32(%rsp)
 	movq	$0, 40(%rsp)
 	movq	%rbx, 48(%rsp)
 .L729:
@@ -6198,9 +6214,9 @@ parse_block_into:
 .LC134:
 	.string	"fuel"
 .LC135:
-	.string	"fuel int"
+	.string	"line %d: @fuel{..} takes a number that is written there"
 .LC136:
-	.string	"line %d: bad contract"
+	.string	"line %d: bad contract: @pre{..} and @post{..} take one condition, and @fuel{..} one number"
 .LC137:
 	.string	"pre"
 	.text
@@ -6441,6 +6457,8 @@ parse_fn:
 	movb	%al, 43(%rdi,%rdx)
 	movzbl	108(%rsp), %eax
 	movb	%al, 44(%rdi,%rdx)
+	movzbl	109(%rsp), %eax
+	movb	%al, 45(%rdi,%rdx)
 	movq	%r13, 64(%rdi,%rdx)
 	movb	%r12b, 72(%rdi,%rdx)
 	movq	%rbp, 80(%rdi,%rdx)
@@ -6618,8 +6636,15 @@ parse_fn:
 	call	qcmp
 	movq	8(%rsp), %rdx
 	testl	%eax, %eax
-	jne	.L1233
+	jne	.L1235d
 	movb	$1, 108(%rsp)
+	jmp	.L1233
+.L1235d:
+	movq	(%rsp), %rdi			/* one that a function only says, or no effect */
+	movl	-40(%rdx), %esi
+	call	surf_effect
+	movq	8(%rsp), %rdx
+	orb	%al, 109(%rsp)			/* 1 it was ffi */
 	jmp	.L1233
 	.p2align 4,,10
 	.p2align 3
@@ -6701,31 +6726,19 @@ parse_fn:
 	call	die
 .L1278:
 	call	abort@PLT
-.L1269:
-	movl	24(%rax), %esi
-	movl	$6, %edx
-	leaq	.LC112(%rip), %rdi
-	xorl	%eax, %eax
-	call	die
+.L1246:
+.L1281:
+.L1269:						/* no { after @pre, @post or @fuel, or its } is not there */
 .L1271:
+	call	surf_tok
 	movl	24(%rax), %esi
-	movl	$7, %edx
-	leaq	.LC112(%rip), %rdi
+	leaq	.LC136(%rip), %rdi
 	xorl	%eax, %eax
 	call	die
 .L1282:
+	call	surf_tok
+	movl	24(%rax), %esi
 	leaq	.LC135(%rip), %rdi
-	xorl	%eax, %eax
-	call	die
-.L1281:
-	movl	24(%rdx), %esi
-	leaq	.LC112(%rip), %rdi
-	movl	$6, %edx
-	xorl	%eax, %eax
-	call	die
-.L1246:
-	movl	24(%rdx), %esi
-	leaq	.LC136(%rip), %rdi
 	xorl	%eax, %eax
 	call	die
 	.size	parse_fn, .-parse_fn
@@ -6965,6 +6978,7 @@ parse_file_buf.isra.0:
 	call	lex_all
 	call	words_all
 	call	compact_only_gate
+	call	surf_deep
 	leaq	.LC139(%rip), %rax
 	leaq	.LC140(%rip), %rdi
 	movq	%rax, cur_mod(%rip)

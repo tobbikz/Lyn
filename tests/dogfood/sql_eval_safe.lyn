@@ -83,7 +83,7 @@ f/walls(dir:S,made:S)>I/io,fs{
   ^bad
 }
 /// a link that somebody left at the names of before
-f/link(dir:S)>I/io,fs{
+f/link(dir:S)>I/io,fs,ffi{
   bad:=0
   mine:=sys.join(dir,"mine")
   i:=0
@@ -100,7 +100,7 @@ f/link(dir:S)>I/io,fs{
   }
   ^bad
 }
-f/fake(dir:S,name:S)>I/io,fs{
+f/fake(dir:S,name:S)>I/io,fs,ffi{
   p:=sys.join(dir,name)
   r:=write_file(p,"#!/bin/sh\nPATH=/bin:/usr/bin\necho \"[$*]\"\nsleep 0.2\ncat\necho no >&2\n")
   ^ffi_int(ffi_sym(0,"chmod"),[p,448])

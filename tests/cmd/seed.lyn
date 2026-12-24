@@ -19,7 +19,7 @@ f/says(r:L)>S{
   ?p<0{^s}
   ^str_slice(s,p+2,str_len(s))
 }
-f/main()>U/io,fs{
+f/main()>U/io,fs,ffi{
   d:=sys.own_tmp("seed_test")
   me:=sys.full("/proc/self/exe")
   one:=sys.join(d,"one")

@@ -54,9 +54,26 @@ ag_rec_field:
 	popq	%rbx
 	ret
 
+/* is the value rdi a record rsi? > ZF. The others are kept but rax rcx rdx */
+	.type	ag_is, @function
+ag_is:
+	cmpl	$6, (%rdi)
+	jne	9f
+	movq	16(%rdi), %rdi
+1:	movzbl	(%rdi), %eax
+	cmpb	(%rsi), %al
+	jne	9f
+	incq	%rdi
+	incq	%rsi
+	testb	%al, %al
+	jne	1b
+9:	ret
+
 /* ag_field_str(rdi=Val*) → rax=char* */
 	.type	ag_field_str, @function
 ag_field_str:
+	testq	%rdi, %rdi			/* it has no such field */
+	je	1f
 	cmpl	$2, (%rdi)
 	jne	1f
 	movq	16(%rdi), %rax
@@ -67,6 +84,8 @@ ag_field_str:
 /* ag_field_int(rdi=Val*) → rax=i64 */
 	.type	ag_field_int, @function
 ag_field_int:
+	testq	%rdi, %rdi
+	je	1f
 	cmpl	$1, (%rdi)
 	jne	1f
 	movq	8(%rdi), %rax
@@ -533,7 +552,9 @@ h_hs_ack:
 	movl	$1, %edi
 	call	sp_args
 	movq	%rax, 48(%rsp)		/* to */
-	cmpl	$6, (%rsp)
+	leaq	(%rsp), %rdi
+	leaq	ag_m_hs(%rip), %rsi
+	call	ag_is
 	jne	.Lak_bad
 	movq	24(%rsp), %rbx		/* d2=fields */
 	movl	32(%rsp), %ebp		/* cnt */
@@ -594,7 +615,9 @@ h_hs_nack:
 	movl	$1, %edi
 	call	sp_args
 	movq	%rax, 48(%rsp)		/* reason */
-	cmpl	$6, (%rsp)
+	leaq	(%rsp), %rdi
+	leaq	ag_m_hs(%rip), %rsi
+	call	ag_is
 	jne	.Lnk_bad
 	movq	24(%rsp), %rbx
 	movl	32(%rsp), %ebp
@@ -675,7 +698,9 @@ h_hs_done:
 	xorl	%edi, %edi
 	leaq	8(%rsp), %rdx
 	call	sp_eval
-	cmpl	$6, 8(%rsp)
+	leaq	8(%rsp), %rdi
+	leaq	ag_m_hs(%rip), %rsi
+	call	ag_is
 	jne	.Ldn_no
 	movq	32(%rsp), %rdi		/* d2=fields */
 	movl	40(%rsp), %esi		/* cnt */
@@ -713,7 +738,9 @@ h_hs_wire:
 	xorl	%edi, %edi
 	leaq	24(%rsp), %rdx
 	call	sp_eval
-	cmpl	$6, 24(%rsp)
+	leaq	24(%rsp), %rdi
+	leaq	ag_m_hs(%rip), %rsi
+	call	ag_is
 	jne	.Lwi_bad
 	movq	48(%rsp), %rbx		/* d2=fields */
 	movl	56(%rsp), %ebp		/* cnt */
@@ -838,9 +865,13 @@ h_hs_neg:
 	movl	$1, %edi
 	leaq	48(%rsp), %rdx
 	call	sp_eval
-	cmpl	$6, (%rsp)
+	leaq	(%rsp), %rdi
+	leaq	ag_m_hs(%rip), %rsi
+	call	ag_is
 	jne	.Lng_none
-	cmpl	$6, 48(%rsp)
+	leaq	48(%rsp), %rdi
+	leaq	ag_m_hs(%rip), %rsi
+	call	ag_is
 	jne	.Lng_none
 	/* extract a.caps, a.from */
 	movq	24(%rsp), %rbx
@@ -1042,7 +1073,9 @@ h_pv_ok:
 	xorl	%edi, %edi
 	leaq	8(%rsp), %rdx
 	call	sp_eval
-	cmpl	$6, 8(%rsp)
+	leaq	8(%rsp), %rdi
+	leaq	ag_m_pv(%rip), %rsi
+	call	ag_is
 	jne	.Lpok_no
 	movq	32(%rsp), %rdi		/* d2=fields */
 	movl	40(%rsp), %esi		/* cnt */
@@ -1074,7 +1107,9 @@ h_pv_hash:
 	xorl	%edi, %edi
 	leaq	8(%rsp), %rdx
 	call	sp_eval
-	cmpl	$6, 8(%rsp)
+	leaq	8(%rsp), %rdi
+	leaq	ag_m_pv(%rip), %rsi
+	call	ag_is
 	jne	.Lph_bad
 	movq	32(%rsp), %rdi		/* d2=fields */
 	movl	40(%rsp), %esi		/* cnt */
@@ -1105,7 +1140,9 @@ h_pv_extend:
 	xorl	%edi, %edi
 	leaq	(%rsp), %rdx
 	call	sp_eval
-	cmpl	$6, (%rsp)
+	leaq	(%rsp), %rdi
+	leaq	ag_m_pv(%rip), %rsi
+	call	ag_is
 	jne	.Lpe_bad
 	movl	$1, %edi
 	call	sp_args
@@ -1168,7 +1205,9 @@ h_pv_wire:
 	xorl	%edi, %edi
 	leaq	16(%rsp), %rdx
 	call	sp_eval
-	cmpl	$6, 16(%rsp)
+	leaq	16(%rsp), %rdi
+	leaq	ag_m_pv(%rip), %rsi
+	call	ag_is
 	jne	.Lpw_bad
 	movq	40(%rsp), %rbx		/* d2=fields */
 	movl	48(%rsp), %ebp		/* cnt */

@@ -66,9 +66,29 @@ f/css(s:S)>S{
   }
   ^json_stringify(out)
 }
+/// what comes by its input: html_eval and css_eval leave it in no file. Without std/sys.lyn, that takes longer to read than all of this
+f/given()>S/io,ffi{
+  room:=65536
+  b:=ffi_mem(room+1)
+  n:=0
+  k:=1
+  @k>0{
+    ?n==room{
+      t:=ffi_mem(room*2+1)
+      r:=ffi_call(ffi_sym(0,"memcpy"),[t,b,n])
+      r=ffi_free(b)
+      b=t
+      room=room*2
+    }
+    k=ffi_call(ffi_sym(0,"read"),[0,b+n,room-n])
+    ?k>0{n=n+k}
+  }
+  z:=ffi_put(b,n,1,0)
+  ^ffi_str(b)
+}
 f/main()>U/io,fs{
   a:=args()
   ?len(a)<1{exit(2)}
-  ?get(a,0)=="html"{print(html(read_file("/tmp/lyn_html_kit.html")))}
-  ?get(a,0)=="css"{print(css(read_file("/tmp/lyn_css_kit.css")))}
+  ?get(a,0)=="html"{print(html(given()))}
+  ?get(a,0)=="css"{print(css(given()))}
 }

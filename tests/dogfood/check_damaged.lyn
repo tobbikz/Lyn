@@ -1,0 +1,60 @@
+// expect: ok
+// limit: 60
+// A program that is damaged, or that has too much inside of something else (E324), ends with a normal error and not with a signal: 20,000
+// parentheses are right, 200,000 are not.
+m/check_damaged
+i/sys
+i/proc
+
+f/many(s:S,n:I)>S{
+  ?n==0{^""}
+  h:=many(s,n/2)
+  ?n/2*2==n{^str_concat(h,h)}
+  ^str_join([h,h,s],"")
+}
+/// want "" when it has to be right
+f/try(dir:S,how:L[S],text:S,want:S)>I/io,fs{
+  file:=str_concat(dir,"/a.lyn")
+  write_file(file,text)
+  args:=[sys.full("/proc/self/exe")]
+  %h~how{args=push(args,h)}
+  out:=str_join(proc.run(push(args,file),[],"",30000),"|")
+  ?want==""{?str_find(out,"0|")==0{^0}}:{?str_find(out,str_concat("1|lyn: ",want))==0{^0}}
+  print(str_join(["FAIL",str_slice(text,0,120),"want",want,"got",str_slice(out,0,200)]," "))
+  ^1
+}
+f/main()>U/io,fs{
+  d:=sys.own_tmp("check_damaged")
+  bad:=0
+  c:=["--check"]
+  far:=": E324: there is too much inside of something else: the limit is 20000 ( or [, or some 1250 {"
+  // open, how many, what is in the middle, close
+  %n~[20000,200000]{
+    want:=""
+    ?n>20000{want=str_concat("line 3",far)}
+    %how~[c,[]]{
+      %p~[["(","1",")"],["[","1","]"],["-","1",""],["not ","true",""],["1+","1",""],["true&&","true",""]]{
+        m:=n
+        ?n==20000 and (get(p,0)=="-" or get(p,0)=="1+"){m=4000}			// right too, and slow
+        text:=str_join(["m/a\nf/main()>U/io{\nx:=",many(get(p,0),m),get(p,1),many(get(p,2),m),"\n}\n"],"")
+        bad=bad+try(d,how,text,want)
+      }
+    }
+  }
+  bad=bad+try(d,c,str_join(["m/a\nf/main()>U/io{\n",many("?1==1{",1000),"print(1)",many("}",1000),"\n}\n"],""),"")
+  bad=bad+try(d,c,str_join(["m/a\nf/main()>U/io{\n",many("?1==1{",20000),"print(1)",many("}",20000),"\n}\n"],""),str_concat("line 3",far))
+  bad=bad+try(d,c,str_concat("m/a\nf/main()>U/io{\n",many("(",200000)),str_concat("line 3",far))
+  bad=bad+try(d,c,str_join(["m/a\nf/main()>U/io{\nx:=1\n",many("x=x+1 y:=[x,-x]\n",20000),"}\n"],""),"")
+
+  end:="\nf/main()>U/io{print(lp(10))}\n"
+  one:=": bad contract: @pre{..} and @post{..} take one condition, and @fuel{..} one number"
+  bad=bad+try(d,c,str_join(["m/a\nf/lp(n:I)>I@fuel{50i=i+1}\n  ^i\n}",end],""),str_concat("line 2",one))
+  bad=bad+try(d,[],str_join(["m/a\nf/lp(n:I)>I@fuel{50i=i+1}\n  ^i\n}",end],""),str_concat("line 2",one))
+  bad=bad+try(d,c,str_join(["m/a\nf/lp(n:I)>I@fuel 5}{^n}",end],""),str_concat("line 2",one))
+  bad=bad+try(d,c,str_join(["m/a\nf/lp(n:I)>I@pre{n=1}{^n}",end],""),str_concat("line 2",one))
+  bad=bad+try(d,c,str_join(["m/a\nf/lp(n:I)>I@fuel{n}{^n}",end],""),"line 2: @fuel{..} takes a number that is written there")
+  bad=bad+try(d,c,"m/a\nf/lp(n:I)>I@fuel{50",str_concat("line 2",one))
+  bad=bad+try(d,[],"m/a\nf/k(n:I)>Fn{^|g|g(n)}\nf/main()>U/io{print(k(2)(|x|{y:=x*2 ^y}))}\n","")
+  ok:=sys.remove_tree(d)
+  ?bad==0{print("ok")}
+}

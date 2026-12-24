@@ -7,7 +7,7 @@ i/hash
 ///   ./lyn-linux-x86_64 --check     only makes it and looks
 /// It needs no other program. After it: for each file its length, its name and its bytes; at the end where that begins, in 16 digits.
 
-f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
+f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
 /// from here to the end of the line: the text, and what comes after
 f/line_at(p:I)>L/io{
   k:=p
@@ -69,7 +69,7 @@ f/main()>U/io,fs{
   was:=sys.cwd()
   ?c("chdir",[dir])!=0{r=sys.fail(sys.why(dir))}
   ?proc.run_here([bin,"build",str_concat(dir,"/made")],[])!=0{
-    r=sys.remove_tree(dir)
+    left:=sys.remove_tree(dir)
     r=sys.fail("it could not make itself")
   }
   one:=digest(bin)
@@ -78,6 +78,6 @@ f/main()>U/io,fs{
   r=c("chdir",[was])
   bad:=0
   ?only==false{bad=proc.run_here([bin,"install",prefix],[])}
-  r=sys.remove_tree(dir)
+  left:=sys.remove_tree(dir)
   ?bad!=0{r=sys.fail("it could not be installed")}
 }

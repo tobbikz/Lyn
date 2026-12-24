@@ -1,0 +1,150 @@
+// expect: ok
+// limit: 60
+// == and != of lists, maps, records and enums look at what they have inside (#1045): lists in order, maps and records name by name. With every
+// form that a list has in memory, and the same when it runs, with prof, with --aot and with LYN_GC_STRESS=1. What it does not compare is an error.
+m/same_inside
+i/sys
+i/proc
+r/P{x:I y:I}
+r/Q{x:I y:I}
+r/Deep{l:L[L[I]] m:M[S,P] f:F}
+e/Color{Red GreenGreenGreenGreen Mixed(I)}
+
+f/say(ok:B,what:S)>I/io{
+  ?ok{^0}
+  print(str_concat("FAIL ",what))
+  ^1
+}
+/// the same values, when nobody knows what they are
+f/any(l:L)>Json{^get(l,0)}
+f/twin(n:I)>L[I]@post{ret==[n,n]}{^[n,n]}
+f/built(n:I)>L[I]{
+  xs:=[]
+  %k~range(0,n){xs=push(xs,k)}
+  ^xs
+}
+f/fill(names:L[S])>M[S,I]{
+  m:=map_new()
+  %n~names{m=map_set(m,n,str_len(n))}
+  ^m
+}
+f/many(n:I,back:B)>M[S,I]{
+  m:=map_new()
+  %k~range(0,n){
+    i:=k
+    ?back{i=n-1-k}
+    m=map_set(m,str_concat("k",str_int(i)),i)
+  }
+  ^m
+}
+f/lists()>I/io{
+  bad:=say([1,2]==[1,2] and not ([1,2]!=[1,2]),"[1,2]==[1,2]")
+  bad=bad+say([1,2]!=[1,3] and not ([1,2]==[1,3]),"[1,2]!=[1,3]")
+  bad=bad+say([]!=[1] and [1]!=[] and []==[],"[]")
+  bad=bad+say([1,2]!=[1,2,3] and [1,2]!=[2,1],"how many, and in order")
+  bad=bad+say([1,2]==[1.0,2.0] and [1,2]!=[1.0,2.5],"I and F")
+  bad=bad+say(["a","b"]==["a",str_slice("abc",1,2)] and ["a"]!=["b"],"S")
+  bad=bad+say([true,false]==[true,false] and [true]!=[false],"B")
+  bad=bad+say([[1],[2,3]]==[[1],[2,3]] and [[1],[2,3]]!=[[1],[2,4]],"lists in lists")
+  // ones that grow here, and their numbers are together
+  xs:=[]
+  ys:=[]
+  %k~range(0,100){xs=push(xs,k) ys=push(ys,k)}
+  bad=bad+say(xs==ys and xs==range(0,100) and xs==xs,"grown")
+  zs:=xs
+  xs=push(xs,100)
+  bad=bad+say(xs!=ys and zs==ys and zs!=xs,"shared, and one grows")
+  ys=push(ys,100)
+  bad=bad+say(xs==ys and xs==built(101),"both grow")
+  ys=list_set(ys,50,0-1)
+  bad=bad+say(xs!=ys and list_slice(xs,0,50)==list_slice(ys,0,50) and list_slice(xs,50,60)!=list_slice(ys,50,60),"one changes")
+  fs:=[]
+  gs:=[]
+  %k~range(0,50){fs=push(fs,to_float(k)*0.5) gs=push(gs,to_float(k)/2.0)}
+  bad=bad+say(fs==gs and gs!=push(fs,1.0),"grown, of F")
+  ss:=[]
+  %k~range(0,50){ss=push(ss,str_int(k))}
+  bad=bad+say(ss==str_split(str_join(ss,","),","),"grown, of S")
+  n:=0
+  %l~[[1],[2],[1],[]]{?l==[1]{n=n+1}}
+  bad=bad+say(n==2 and len(list_filter([[1],[2],[1]],|l|l==[1]))==2,"in a loop, and in list_filter")
+  bad=bad+say(twin(3)==[3,3],"@post")
+  ^bad
+}
+f/named()>I/io{
+  bad:=say((P{x:1 y:2}==P{x:1 y:2}) and (P{y:2 x:1}==P{x:1 y:2}) and P{x:1 y:2}!=P{x:1 y:3},"records")
+  ps:=[]
+  qs:=[]
+  %k~range(0,40){ps=push(ps,P{x:k y:k*k}) qs=push(qs,P{x:k y:k*k})}
+  bad=bad+say(ps==qs and (get(ps,3)==P{x:3 y:9}) and get(ps,3)!=get(qs,4),"a list of records")
+  rs:=ps
+  qs=list_set(qs,39,P{x:0 y:0})
+  bad=bad+say(ps!=qs and rs==ps,"and one changes")
+  bad=bad+say(fill(["a","bb","ccc"])==fill(["ccc","a","bb"]) and fill(["a","bb"])!=fill(["a","cc"]) and fill(["a"])!=fill(["a","bb"]),"maps")
+  bad=bad+say(map_set(fill(["a"]),"a",5)!=fill(["a"]) and map_new()==map_new() and map_new()!=fill(["a"]),"a map with another value")
+  bad=bad+say(many(700,false)==many(700,true) and many(700,false)!=map_set(many(700,true),"k7",0),"big maps, filled from the other end")
+  a:=Deep{l:[[1],[]] m:map_set(map_new(),"p",P{x:1 y:2}) f:1.5}
+  b:=Deep{l:[[1],[]] m:map_set(map_new(),"p",P{x:1 y:2}) f:1.5}
+  c:=Deep{l:[[1],[]] m:map_set(map_new(),"p",P{x:1 y:3}) f:1.5}
+  bad=bad+say(a==b and a!=c,"all together")
+  bad=bad+say([Red,Mixed(1)]==[Red,Mixed(1)] and [Mixed(1)]!=[Mixed(2)] and [Red]!=[GreenGreenGreenGreen],"enums")
+  // one that is an argument is there as its name, whatever its letters are
+  bad=bad+say(push([],GreenGreenGreenGreen)==[GreenGreenGreenGreen] and push([],Red)!=[GreenGreenGreenGreen],"enums as arguments")
+  bad=bad+say([Some(1)]==[Some(1)] and [Some(1)]!=[Some(2)] and [Some(1)]!=[None],"Some and None")
+  ^bad
+}
+f/unknown()>I/io{
+  j:=json_parse("{\"a\":[1,2,{\"b\":null}],\"c\":1.5}")
+  k:=json_parse("{\"c\":1.5,\"a\":[1,2,{\"b\":null}]}")
+  bad:=say(j==k and j.a==k.a and j.a!=json_parse("[1,2,{\"b\":0}]"),"json")
+  bad=bad+say(json_parse("{\"a\":1}")==fill(["a"]) and json_parse("{\"a\":2}")!=fill(["a"]),"json and a map")
+  bad=bad+say(json_parse("[1]")!=json_parse("[\"1\"]") and json_parse("[1]")!=json_parse("[true]") and json_parse("[[]]")!=json_parse("[\"\"]"),"other types inside")
+  bad=bad+say(any([[1]])!=any([map_new()]) and any([[]])!=any([""]) and any([[0]])!=any([0]) and any([P{x:1 y:2}])!=any([Q{x:1 y:2}]),"other types")
+  bad=bad+say(any([Some(0)])!=any([None]) and any([Red])!=any([0]) and any([None])==any([json_parse("null")]),"None")
+  // null is no text, not the empty one either, and it is like None
+  e:=json_parse("{\"n\":null,\"t\":\"\"}")
+  bad=bad+say(e.n!="" and not (e.n=="") and not (""==e.n) and e.n!="a" and not (e.n=="a"),"null and a text")
+  bad=bad+say(e.n==None and None==e.n and e.t=="" and e.t!=None and map_or(e,"n","")!="" and map_or(e,"z","")=="","null and None")
+  same:=|a,b|a==b
+  bad=bad+say(same([1],any([[1]])) and not same([1],any([[2]])),"in a closure")
+  // what is not a number is as == says outside of a list
+  i:=get(json_parse("[1e999]"),0)
+  nan:=i-i
+  bad=bad+say(([nan]==[nan])==(nan==nan) and ([nan]==[1.0])==(nan==1.0),"not a number")
+  ^bad
+}
+f/fails(dir:S,how:S,body:S,want:S)>I/io,fs{
+  file:=str_concat(dir,"/a.lyn")
+  write_file(file,str_join(["m/a\nr/P{x:I}\nr/Q{x:I}\nf/any(l:L)>Json{^get(l,0)}\nf/main()>U/io{\n",body,"\n}\n"],""))
+  a:=[sys.full("/proc/self/exe")]
+  ?how!=""{a=push(a,how)}
+  out:=str_join(proc.run(push(a,file),[],"",20000),"|")
+  ^say(str_find(out,str_concat("1|lyn: ",want))==0,str_join([body," gave ",out],""))
+}
+f/main()>U/io,fs{
+  ?len(args())>0{print(lists()+named()+unknown())}:{
+    bad:=lists()+named()+unknown()
+    me:=sys.full("/proc/self/exe")
+    file:=str_concat(str_slice(me,0,str_find(me,"/target/")),"/tests/dogfood/same_inside.lyn")
+    d:=sys.own_tmp("same_inside")
+    bad=bad+say(str_join(proc.run_quiet([me,file,"x"],["LYN_GC_STRESS=1"],"",50000),"|")=="0|0\n","with LYN_GC_STRESS=1")
+    bad=bad+say(str_join(proc.run_quiet([me,"prof",file,"x"],[],"",20000),"|")=="0|0\n","with prof")
+    r:=proc.run_quiet([me,"--aot",file,"-o",str_concat(d,"/a")],[],"",20000)
+    r=proc.run_quiet([str_concat(d,"/a"),"x"],[],"",20000)
+    ?get(r,0)=="127"{print("it was made, and somebody took it away before it started (127): an antivirus does that")}
+    bad=bad+say(str_join(r,"|")=="0|0\n",str_concat("with --aot: ",str_join(r,"|")))
+    two:="compares two values of the same type, and here it gets "
+    bad=bad+fails(d,"--check","print([1]==map_new())",str_join(["E321: `==` ",two,"L[I] and M"],""))
+    bad=bad+fails(d,"--check","print(P{x:1}!=Q{x:1})",str_join(["E321: `!=` ",two,"P and Q"],""))
+    bad=bad+fails(d,"--check","print([1]==[\"a\"])",str_join(["E321: `==` ",two,"L[I] and L[S]"],""))
+    bad=bad+fails(d,"--check","print([1]==1)",str_join(["E321: `==` ",two,"L[I] and I"],""))
+    bad=bad+fails(d,"--check","print([1]<[2])","E321: `<` compares two numbers or two texts, and here it gets L[I] and L[I]")
+    fun:="E321: a function is not like another one or not: == and != do not compare them"
+    bad=bad+fails(d,"--check","h:=|x|x print(h==h)",fun)
+    bad=bad+fails(d,"","print(any([|x|x])==any([|x|x]))",fun)
+    bad=bad+fails(d,"","print([1,|x|x]!=[1,|x|x])",fun)
+    bad=bad+fails(d,"","a:=[] b:=[] %k~range(0,30000){a=[a] b=[b]} print(any([a])==any([b]))","E324: == of two values with more than 20000 one inside of the other")
+    ok:=sys.remove_tree(d)
+    ?bad==0{print("ok")}
+  }
+}

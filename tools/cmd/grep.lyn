@@ -27,7 +27,7 @@ f/bytes(xs:L[I])>I/io{
   ^m
 }
 /// what io_grep needs (src/host/x86_64/grep.S): x the pattern, 0 for t as it is
-f/job(t:S,x:I,f:S,most:I,after:I)>I/io{
+f/job(t:S,x:I,f:S,most:I,after:I)>I/io,ffi{
   j:=ffi_mem(128)
   r:=ffi_call(ffi_sym(0,"memset"),[j,0,128])
   how:=0
@@ -60,7 +60,7 @@ f/job(t:S,x:I,f:S,most:I,after:I)>I/io{
   ^j
 }
 /// how many lines of this file count; prints them unless told not to
-f/search(path:S,name:S,j:I)>I/io{
+f/search(path:S,name:S,j:I)>I/io,ffi{
   fd:=sys.open(path)
   ?fd<0{
     r:=sys.say(str_concat("lyn grep: ",sys.why(path)))
@@ -103,7 +103,7 @@ f/ascii(t:S)>I{
   }
   ^n
 }
-f/main()>U/io,fs{
+f/main()>U/io,fs,ffi{
   a:=sys.known(args(),"ivwnclqhHrFEos"," -m -A -e ")
   f:=sys.flags_of(a," -m -A -e ")
   p:=sys.names(a," -m -A -e ")

@@ -1,22 +1,23 @@
 m/skill
+i/langslot
 
 /// Skill registry — do not downgrade an existing deep mark.
 
-.f/register(name: S, ver: S) > S / fs {
-  cur := read_file_soft(str_concat("/tmp/lyn_mem_skill_", name))
+.f/register(name: S, ver: S) > S / io,fs {
+  cur := read_file_soft(langslot.path("mem_skill_", name))
   ? (cur == "deep") {
     ^ name
   } : {
-    write_file(str_concat("/tmp/lyn_mem_skill_", name), ver)
+    write_file(langslot.path("mem_skill_", name), ver)
     ^ name
   }
 }
 
-.f/has(name: S) > B / fs {
-  v := read_file_soft(str_concat("/tmp/lyn_mem_skill_", name))
+.f/has(name: S) > B / io,fs {
+  v := read_file_soft(langslot.path("mem_skill_", name))
   ^ (str_len(v) > 0)
 }
 
-.f/get(name: S) > S / fs {
-  read_file_soft(str_concat("/tmp/lyn_mem_skill_", name))
+.f/get(name: S) > S / io,fs {
+  read_file_soft(langslot.path("mem_skill_", name))
 }

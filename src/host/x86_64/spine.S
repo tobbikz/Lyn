@@ -223,6 +223,72 @@ sp_argi:
 	xorl	%eax, %eax
 	call	al_die
 
+/* sp_argi, for a number that is not less than 0; sp_argn, and that goes in 31 bits. sp_argm: how many things, where less than 0 is none */
+	.type	sp_argp, @function
+sp_argp:
+	subq	$8, %rsp
+	call	sp_argi
+	addq	$8, %rsp
+	testq	%rax, %rax
+	js	.Lspnp
+	ret
+.Lspnp:
+	leaq	sp_needpos(%rip), %rdi
+	movq	%rax, %rsi
+	xorl	%eax, %eax
+	call	al_die
+sp_argn:
+	subq	$8, %rsp
+	call	sp_argi
+	addq	$8, %rsp
+.Lspn31:
+	cmpq	$0x7fffffff, %rax
+	ja	.Lspnn
+	ret
+.Lspnn:
+	leaq	sp_needcnt(%rip), %rdi
+	movq	%rax, %rsi
+	xorl	%eax, %eax
+	call	al_die
+/* sp_argi, for the number of one thing: one that has more than 32 bits is of nobody, and comes as -1 */
+sp_argid:
+	subq	$8, %rsp
+	call	sp_argi
+	addq	$8, %rsp
+	movslq	%eax, %rcx
+	cmpq	%rcx, %rax
+	je	1f
+	movq	$-1, %rax
+1:	ret
+sp_argm:
+	subq	$8, %rsp
+	call	sp_argi
+	addq	$8, %rsp
+	testq	%rax, %rax
+	jns	.Lspn31
+	xorl	%eax, %eax
+	ret
+
+/* is the first argument the name rdi, that somebody kept (0 nobody)? > eax 1 it is */
+	.type	sp_named, @function
+sp_named:
+	pushq	%rdi
+	xorl	%edi, %edi
+	call	sp_args
+	popq	%rdi
+	testq	%rdi, %rdi
+	je	1f
+	movq	%rax, %rsi
+	subq	$8, %rsp
+	call	qcmp
+	addq	$8, %rsp
+	testl	%eax, %eax
+	sete	%al
+	movzbl	%al, %eax
+	ret
+1:	xorl	%eax, %eax
+	ret
+
 	.globl	sp_args
 	.type	sp_args, @function
 sp_args:
@@ -261,6 +327,7 @@ h_clock_merge:
 	movq	%rax, sp_clock(%rip)
 .Lcm0:
 	addq	$1, sp_clock(%rip)
+	jo	nat_ovf
 	movq	sp_clock(%rip), %rdi
 	jmp	sp_int
 h_hb:
@@ -304,18 +371,11 @@ h_label:
 	xorl	%edi, %edi
 	call	sp_args
 	movq	%rax, sp_labn(%rip)
-	/* store payload as stringified later; keep raw second arg kind */
-	subq	$56, %rsp
+	subq	$8, %rsp
 	movl	$1, %edi
-	leaq	8(%rsp), %rdx
+	leaq	sp_labv(%rip), %rdx
 	call	sp_eval
-	movl	8(%rsp), %eax
-	movl	%eax, sp_labk(%rip)
-	movq	16(%rsp), %rax
-	movq	%rax, sp_labi(%rip)
-	movq	24(%rsp), %rax
-	movq	%rax, sp_labs(%rip)
-	addq	$56, %rsp
+	addq	$8, %rsp
 	movq	sp_labn(%rip), %rdi
 	jmp	sp_str
 h_label_ok:
@@ -345,13 +405,26 @@ h_label_of:
 h_label_unwrap:
 	movl	$1, %edi
 	call	sp_need
-	cmpl	$1, sp_labk(%rip)
-	jne	.Llu_s
-	movq	sp_labi(%rip), %rdi
-	jmp	sp_int
-.Llu_s:
-	movq	sp_labs(%rip), %rdi
-	jmp	sp_str
+	movq	sp_labn(%rip), %rdi
+	subq	$8, %rsp
+	call	sp_named
+	addq	$8, %rsp
+	testl	%eax, %eax
+	je	1f
+	leaq	sp_labv(%rip), %rsi
+	jmp	sp_give
+1:	xorl	%edi, %edi
+	call	sp_args
+	leaq	sp_nolabel(%rip), %rdi
+	movq	%rax, %rsi
+	xorl	%eax, %eax
+	call	al_die
+/* the answer is the value at rsi */
+sp_give:
+	movq	%r15, %rdi
+	movl	$5, %ecx
+	rep movsq
+	ret
 h_label_flows:
 	movl	$2, %edi
 	call	sp_need
@@ -432,9 +505,16 @@ h_mem_put:
 	xorl	%edi, %edi
 	leaq	8(%rsp), %rdx
 	call	sp_eval
-	movl	sp_memn(%rip), %ecx
-	cmpl	$63, %ecx
+	cmpl	$63, sp_memn(%rip)
 	jg	.Lmemfull
+	movl	$40, %edi
+	call	al_aalloc
+	leaq	8(%rsp), %rsi
+	movq	%rax, %rdi
+	movl	$5, %ecx
+	rep movsq
+	movq	%rax, 24(%rsp)
+	movl	sp_memn(%rip), %ecx
 	movslq	%ecx, %rax
 	imulq	$48, %rax, %rax
 	leaq	sp_mem(%rip), %rdx
@@ -465,7 +545,7 @@ h_mem_get:
 	movl	$1, %edi
 	call	sp_need
 	xorl	%edi, %edi
-	call	sp_argi
+	call	sp_argid
 	movl	%eax, %r8d		/* target hash/ID */
 	/* search slots 0..memn-1 for hash match */
 	movl	sp_memn(%rip), %ecx
@@ -481,17 +561,8 @@ h_mem_get:
 	addl	$1, %eax
 	jmp	.Lmg_scan
 .Lmg_found:
-	movslq	%eax, %rax
-	imulq	$48, %rax, %rax
-	addq	%rax, %rdx
-	movl	(%rdx), %eax
-	cmpl	$2, %eax
-	je	.Lmg_s
-	movq	8(%rdx), %rdi
-	jmp	sp_int
-.Lmg_s:
-	movq	16(%rdx), %rdi
-	jmp	sp_str
+	movq	16(%rdx,%r9), %rsi
+	jmp	sp_give
 .Lmemmiss:
 	xorl	%edi, %edi
 	jmp	sp_int
@@ -500,7 +571,7 @@ h_mem_has:
 	movl	$1, %edi
 	call	sp_need
 	xorl	%edi, %edi
-	call	sp_argi
+	call	sp_argid
 	movl	%eax, %r8d
 	xorl	%edi, %edi
 	testl	%r8d, %r8d
@@ -527,7 +598,7 @@ h_mem_hash:
 	movl	$1, %edi
 	call	sp_need
 	xorl	%edi, %edi
-	call	sp_argi
+	call	sp_argid
 	/* content hash: find slot with hash==eax, then find earlier slot with equal int */
 	movl	%eax, %ebx	/* target ID */
 	/* first find the slot for this ID */
@@ -543,30 +614,41 @@ h_mem_hash:
 	addl	$1, %ecx
 	jmp	.Lmh_find
 .Lmh_got:
-	movq	8(%rdx,%rax), %r9	/* value of target slot */
-	/* now scan all slots for first with same value */
-	xorl	%ecx, %ecx
+	pushq	16(%rdx,%rax)		/* the value */
+	pushq	$0
+	subq	$8, %rsp
+	/* now scan all slots for first with same value: there is one, itself */
 .Lmhscan:
-	cmpl	sp_memn(%rip), %ecx
-	jge	.Lmhdone
-	movslq	%ecx, %rax
-	imulq	$48, %rax, %rax
-	cmpq	%r9, 8(%rdx,%rax)
+	imulq	$48, 8(%rsp), %rax
+	leaq	sp_mem(%rip), %rdx
+	movq	16(%rdx,%rax), %rsi
+	movq	16(%rsp), %rdi
+	movq	$0, sp_cdeep(%rip)
+	call	sp_canon
+	testl	%eax, %eax
 	jne	.Lmhn
-	movl	24(%rdx,%rax), %edi
+	incq	8(%rsp)
+	movslq	sp_memn(%rip), %rax
+	cmpq	%rax, 8(%rsp)
+	jl	.Lmhscan
+	addq	$24, %rsp			/* a number that is not a number is not like itself */
+	movl	%ebx, %edi
 	jmp	sp_int
 .Lmhn:
-	addl	$1, %ecx
-	jmp	.Lmhscan
+	imulq	$48, 8(%rsp), %rax
+	leaq	sp_mem(%rip), %rdx
+	movl	24(%rdx,%rax), %edi
+	addq	$24, %rsp
+	jmp	sp_int
 .Lmhdone:
-	movl	%ebx, %edi
+	xorl	%edi, %edi			/* nobody has that number */
 	jmp	sp_int
 
 h_mem_ref:
 	movl	$1, %edi
 	call	sp_need
 	xorl	%edi, %edi
-	call	sp_argi
+	call	sp_argid
 	movl	%eax, %ebx
 	testl	%ebx, %ebx
 	jle	.Lmref0
@@ -607,7 +689,7 @@ h_mem_put_acl:
 	imulq	$48, %rcx, %rcx
 	leaq	sp_mem(%rip), %rdx
 	movq	%rax, 32(%rdx,%rcx)
-	movl	sp_memn(%rip), %edi
+	movl	24(%rdx,%rcx), %edi		/* its number, as mem_put gives it */
 	jmp	sp_int
 
 h_mem_acl:
@@ -615,12 +697,25 @@ h_mem_acl:
 	call	sp_need
 	xorl	%edi, %edi
 	call	sp_argi
-	subl	$1, %eax
-	movslq	%eax, %rax
-	imulq	$48, %rax, %rax
-	leaq	sp_mem(%rip), %rdx
-	movq	32(%rdx,%rax), %rdi
+	call	sp_memat
+	movq	32(%rdx), %rdi
 	jmp	sp_str
+/* the number rax of something in the memory > rdx where it is */
+sp_memat:
+	leaq	sp_mem(%rip), %rdx
+	movl	sp_memn(%rip), %ecx
+1:	decl	%ecx
+	js	2f
+	movslq	24(%rdx), %rsi
+	cmpq	%rsi, %rax
+	je	3f
+	addq	$48, %rdx
+	jmp	1b
+2:	leaq	sp_nomem(%rip), %rdi
+	movq	%rax, %rsi
+	xorl	%eax, %eax
+	call	al_die
+3:	ret
 
 h_mem_acl_ok:
 	/* cross-agent: arg0 ref, arg1 agent acl; private only if agent=="owner" */
@@ -628,20 +723,19 @@ h_mem_acl_ok:
 	call	sp_need
 	xorl	%edi, %edi
 	call	sp_argi
-	movl	%eax, %ebx
+	movq	%rax, %rbx
 	movl	$1, %edi
 	call	sp_args
 	movq	%rax, %r8
-	subl	$1, %ebx
-	movslq	%ebx, %rbx
-	imulq	$48, %rbx, %rbx
-	leaq	sp_mem(%rip), %rdx
-	movq	32(%rdx,%rbx), %rdi
+	movq	%rbx, %rax
+	call	sp_memat
+	movq	32(%rdx), %rdi
+	movq	%r8, %rbx
 	leaq	sp_priv(%rip), %rsi
 	call	qcmp
 	testl	%eax, %eax
 	jne	.Laclpub
-	movq	%r8, %rdi
+	movq	%rbx, %rdi
 	leaq	sp_owner(%rip), %rsi
 	call	qcmp
 	xorl	%edi, %edi
@@ -737,19 +831,31 @@ h_skill_len:
 h_skill_caps:
 	movl	$1, %edi
 	call	sp_need
+	movq	sp_skn(%rip), %rdi
+	subq	$8, %rsp
+	call	sp_named
+	addq	$8, %rsp
+	testl	%eax, %eax
+	je	1f
 	movq	sp_skc(%rip), %rdi
 	testq	%rdi, %rdi
 	jne	.Lsc1
-	leaq	sp_empty(%rip), %rdi
+1:	leaq	sp_empty(%rip), %rdi
 .Lsc1:
 	jmp	sp_str
 h_skill_ver:
 	movl	$1, %edi
 	call	sp_need
+	movq	sp_skn(%rip), %rdi
+	subq	$8, %rsp
+	call	sp_named
+	addq	$8, %rsp
+	testl	%eax, %eax
+	je	1f
 	movq	sp_skv(%rip), %rdi
 	testq	%rdi, %rdi
 	jne	.Lsv1
-	leaq	sp_empty(%rip), %rdi
+1:	leaq	sp_empty(%rip), %rdi
 .Lsv1:
 	jmp	sp_str
 h_skill_synth:
@@ -769,10 +875,16 @@ h_skill_synth:
 h_skill_compile:
 	movl	$1, %edi
 	call	sp_need
+	movq	sp_skn(%rip), %rdi
+	subq	$8, %rsp
+	call	sp_named
+	addq	$8, %rsp
+	testl	%eax, %eax
+	je	1f
 	movq	sp_skbody(%rip), %rdi
 	testq	%rdi, %rdi
 	jne	.Lscb
-	leaq	sp_empty(%rip), %rdi
+1:	leaq	sp_empty(%rip), %rdi
 .Lscb:
 	jmp	sp_str
 h_semver:
@@ -797,7 +909,7 @@ h_quota:
 	movl	$1, %edi
 	call	sp_need
 	xorl	%edi, %edi
-	call	sp_argi
+	call	sp_argn
 	movl	%eax, sp_quota(%rip)
 	movl	$1, sp_qon(%rip)
 	movl	$0, nat_lim(%rip)
@@ -807,7 +919,7 @@ h_reclimit:
 	movl	$1, %edi
 	call	sp_need
 	xorl	%edi, %edi
-	call	sp_argi
+	call	sp_argn
 	movl	%eax, sp_recl(%rip)
 	movl	$0, nat_lim(%rip)
 	movl	%eax, %edi
@@ -816,7 +928,7 @@ h_lod:
 	movl	$1, %edi
 	call	sp_need
 	xorl	%edi, %edi
-	call	sp_argi
+	call	sp_argn
 	movl	%eax, sp_lod(%rip)
 	movl	$1, sp_lodon(%rip)
 	movl	%eax, %edi
@@ -1001,7 +1113,7 @@ h_prune_put:
 	movl	$2, %edi
 	call	sp_need
 	movl	$1, %edi
-	call	sp_argi
+	call	sp_argn
 	movl	%eax, sp_prune(%rip)
 	movl	$1, sp_prhas(%rip)
 	movl	%eax, %edi
@@ -1056,15 +1168,29 @@ h_macro_reg:
 h_macro_active:
 	movl	$1, %edi
 	call	sp_need
-	movl	sp_macon(%rip), %edi
+	movq	sp_macn(%rip), %rdi
+	subq	$8, %rsp
+	call	sp_named
+	addq	$8, %rsp
+	andl	sp_macon(%rip), %eax
+	movl	%eax, %edi
 	jmp	sp_bool
 h_macro_act:
 	movl	$1, %edi
 	call	sp_need
-	/* proof gate: second optional not required; require sp_macproof set */
+	/* proof gate: second optional not required; require sp_macproof set. And it is the one that was registered last, when any was */
+	movq	sp_macn(%rip), %rdi
+	testq	%rdi, %rdi
+	je	1f
+	subq	$8, %rsp
+	call	sp_named
+	addq	$8, %rsp
+	testl	%eax, %eax
+	je	2f
+1:
 	cmpq	$0, sp_macproof(%rip)
 	jne	.Lma1
-	leaq	sp_noproof(%rip), %rdi
+2:	leaq	sp_noproof(%rip), %rdi
 	xorl	%eax, %eax
 	call	al_die
 .Lma1:
@@ -1082,10 +1208,16 @@ h_macro_proof:
 h_macro_body:
 	movl	$1, %edi
 	call	sp_need
+	movq	sp_macn(%rip), %rdi
+	subq	$8, %rsp
+	call	sp_named
+	addq	$8, %rsp
+	testl	%eax, %eax
+	je	1f
 	movq	sp_macb(%rip), %rdi
 	testq	%rdi, %rdi
 	jne	.Lmb
-	leaq	sp_empty(%rip), %rdi
+1:	leaq	sp_empty(%rip), %rdi
 .Lmb:
 	jmp	sp_str
 
@@ -1093,7 +1225,7 @@ h_total_set:
 	movl	$1, %edi
 	call	sp_need
 	xorl	%edi, %edi
-	call	sp_argi
+	call	sp_argn
 	movl	%eax, sp_total(%rip)
 	/* setting a budget arms it: total_left must report it before
 	 * the first tick (batch_wave oracle). total_tick keeps ton=1. */
@@ -1165,7 +1297,10 @@ h_par_sum:
 	jge	.Lpsdone
 	movslq	%edx, %rdi
 	imulq	$40, %rdi, %rdi
+	cmpl	$1, (%rsi,%rdi)
+	jne	.Lspni
 	addq	8(%rsi,%rdi), %rax
+	jo	nat_ovf
 	addl	$1, %edx
 	jmp	.Lps
 .Lpsdone:
@@ -1195,15 +1330,22 @@ h_sample_b:
 	call	sp_gnum
 	pxor	%xmm1, %xmm1
 	ucomisd	%xmm1, %xmm0
+	jp	.Lsbno
+	jb	.Lsbno
 	je	.Lsb0
 	movsd	sp_g1(%rip), %xmm1
 	ucomisd	%xmm1, %xmm0
+	ja	.Lsbno
 	je	.Lsb1
 	movl	sp_clock(%rip), %eax
 	andl	$1, %eax
 	movl	%eax, %edi
 	addq	$56, %rsp
 	jmp	sp_bool
+.Lsbno:
+	leaq	sp_nochance(%rip), %rdi
+	xorl	%eax, %eax
+	call	al_die
 .Lsb0:
 	xorl	%edi, %edi
 	addq	$56, %rsp
@@ -1212,30 +1354,48 @@ h_sample_b:
 	movl	$1, %edi
 	addq	$56, %rsp
 	jmp	sp_bool
+/* a number from rbx to rax, that is not less > rdi. More than 32 bits of them take the generator twice */
+sp_pick:
+	movq	%rax, %rcx
+	subq	%rbx, %rcx
+	incq	%rcx				/* 0: any number of 64 bits */
+	call	3f
+	xorl	%edx, %edx
+	leaq	-1(%rcx), %rdi
+	shrq	$32, %rdi
+	jne	1f
+	divl	%ecx
+	jmp	2f
+1:	movq	%rax, %rdi
+	shlq	$32, %rdi
+	call	3f
+	orq	%rdi, %rax
+	movq	%rax, %rdx
+	testq	%rcx, %rcx
+	je	2f
+	xorl	%edx, %edx
+	divq	%rcx
+2:	leaq	(%rbx,%rdx), %rdi
+	ret
+3:	movl	sp_rng(%rip), %eax
+	imull	$1103515245, %eax, %eax
+	addl	$12345, %eax
+	movl	%eax, sp_rng(%rip)
+	ret
 h_sample_u:
 	movl	$2, %edi
 	call	sp_need
 	xorl	%edi, %edi
 	call	sp_argi
-	movl	%eax, %ebx
+	movq	%rax, %rbx
 	movl	$1, %edi
 	call	sp_argi
-	subl	%ebx, %eax
-	addl	$1, %eax
-	movl	%eax, %ecx
-	testl	%ecx, %ecx
-	jle	.Lsu0
-	movl	sp_rng(%rip), %eax
-	imull	$1103515245, %eax, %eax
-	addl	$12345, %eax
-	movl	%eax, sp_rng(%rip)
-	xorl	%edx, %edx
-	divl	%ecx
-	addl	%ebx, %edx
-	movl	%edx, %edi
+	cmpq	%rbx, %rax
+	jl	.Lsu0
+	call	sp_pick
 	jmp	sp_int
 .Lsu0:
-	movl	%ebx, %edi
+	movq	%rbx, %rdi
 	jmp	sp_int
 h_seed:
 	movl	$1, %edi
@@ -1243,7 +1403,7 @@ h_seed:
 	xorl	%edi, %edi
 	call	sp_argi
 	movl	%eax, sp_rng(%rip)
-	movl	%eax, %edi
+	movq	%rax, %rdi
 	jmp	sp_int
 
 h_ns_ok:
@@ -1256,16 +1416,18 @@ h_ns_ok:
 	call	sp_eval
 	movl	$1, %edi
 	call	sp_argi
-	movl	%eax, %ebx
+	movq	%rax, %rbx
 	movl	$2, %edi
 	call	sp_argi
 	cmpl	$4, 8(%rsp)
-	jne	.Lnsno
-	cmpl	40(%rsp), %ebx
-	jge	.Lnsno
+	jne	.Lpsbad
+	movslq	40(%rsp), %rsi
+	cmpq	%rsi, %rbx
+	jae	.Lnsno
 	movq	32(%rsp), %rsi
-	movslq	%ebx, %rbx
 	imulq	$40, %rbx, %rbx
+	cmpl	$1, (%rsi,%rbx)
+	jne	.Lnsno
 	cmpq	%rax, 8(%rsi,%rbx)
 	sete	%dil
 	movzbl	%dil, %edi
@@ -1280,12 +1442,11 @@ h_ns_and:
 	call	sp_need
 	xorl	%edi, %edi
 	call	sp_argi
-	movl	%eax, %ebx
+	movq	%rax, %rbx
 	movl	$1, %edi
 	call	sp_argi
-	andl	%ebx, %eax
 	xorl	%edi, %edi
-	testl	%eax, %eax
+	testq	%rbx, %rax
 	setne	%dil
 	jmp	sp_bool
 h_kg_put:
@@ -1581,6 +1742,8 @@ sp_system:
 	ret
 
 h_pqc_keygen:
+	xorl	%edi, %edi
+	call	sp_need
 	leaq	sp_kg(%rip), %rdi
 	call	sp_system
 	testl	%eax, %eax
@@ -1588,6 +1751,8 @@ h_pqc_keygen:
 	leaq	sp_tnkem(%rip), %rdi
 	jmp	sp_str
 h_pqc_enc:
+	xorl	%edi, %edi
+	call	sp_need
 	leaq	sp_enc(%rip), %rdi
 	call	sp_system
 	testl	%eax, %eax
@@ -1595,6 +1760,8 @@ h_pqc_enc:
 	leaq	sp_tnss(%rip), %rdi
 	jmp	sp_str
 h_pqc_dec:
+	xorl	%edi, %edi
+	call	sp_need
 	leaq	sp_dec(%rip), %rdi
 	call	sp_system
 	testl	%eax, %eax
@@ -1606,6 +1773,8 @@ h_pqc_dec:
 	xorl	%eax, %eax
 	call	al_die
 h_pqc_sign:
+	xorl	%edi, %edi
+	call	sp_need
 	leaq	sp_sign(%rip), %rdi
 	call	sp_system
 	testl	%eax, %eax
@@ -1613,6 +1782,8 @@ h_pqc_sign:
 	leaq	sp_tnsig(%rip), %rdi
 	jmp	sp_str
 h_pqc_ver:
+	xorl	%edi, %edi
+	call	sp_need
 	leaq	sp_ver(%rip), %rdi
 	call	sp_system
 	testl	%eax, %eax
@@ -1623,6 +1794,8 @@ h_pqc_ver:
 	leaq	sp_tnno(%rip), %rdi
 	jmp	sp_str
 h_pqc_hyb:
+	xorl	%edi, %edi
+	call	sp_need
 	leaq	sp_hyb(%rip), %rdi
 	call	sp_system
 	testl	%eax, %eax
@@ -1630,6 +1803,8 @@ h_pqc_hyb:
 	leaq	sp_tnhyb(%rip), %rdi
 	jmp	sp_str
 h_pqc_rotate:
+	xorl	%edi, %edi
+	call	sp_need
 	leaq	sp_rot(%rip), %rdi
 	call	sp_system
 	testl	%eax, %eax
@@ -1637,6 +1812,8 @@ h_pqc_rotate:
 	leaq	sp_tnrot(%rip), %rdi
 	jmp	sp_str
 h_pqc_revoke:
+	xorl	%edi, %edi
+	call	sp_need
 	leaq	sp_rev(%rip), %rdi
 	call	sp_system
 	testl	%eax, %eax
@@ -1644,6 +1821,8 @@ h_pqc_revoke:
 	leaq	sp_tnrev(%rip), %rdi
 	jmp	sp_str
 h_pqc_slh_sign:
+	xorl	%edi, %edi
+	call	sp_need
 	leaq	sp_slhs(%rip), %rdi
 	call	sp_system
 	testl	%eax, %eax
@@ -1651,6 +1830,8 @@ h_pqc_slh_sign:
 	leaq	sp_tnslh(%rip), %rdi
 	jmp	sp_str
 h_pqc_slh_ver:
+	xorl	%edi, %edi
+	call	sp_need
 	leaq	sp_slhv(%rip), %rdi
 	call	sp_system
 	testl	%eax, %eax
@@ -1697,29 +1878,19 @@ h_random_int:
 .Lrint0:
 	xorl	%edi, %edi
 	call	sp_argi
-	movl	%eax, %ebx
+	movq	%rax, %rbx
 	movl	$1, %edi
 	call	sp_argi
-	subl	%ebx, %eax
-	addl	$1, %eax
-	movl	%eax, %ecx
-	testl	%ecx, %ecx
-	jle	.Lrint0u
-	movl	sp_rng(%rip), %eax
-	imull	$1103515245, %eax, %eax
-	addl	$12345, %eax
-	movl	%eax, sp_rng(%rip)
-	xorl	%edx, %edx
-	divl	%ecx
-	addl	%ebx, %edx
-	movl	%edx, %edi
+	cmpq	%rbx, %rax
+	jl	.Lrint0u
+	call	sp_pick
 	cmpl	$0, sp_ent_on(%rip)
 	je	.Lrint1
 	addl	$1, sp_ent_used(%rip)
 .Lrint1:
 	jmp	sp_int
 .Lrint0u:
-	movl	%ebx, %edi
+	movq	%rbx, %rdi
 	jmp	sp_int
 h_quota_left:
 	movl	$0, %edi
@@ -1773,7 +1944,7 @@ h_entropy_set:
 	movl	$1, %edi
 	call	sp_need
 	xorl	%edi, %edi
-	call	sp_argi
+	call	sp_argn
 	movl	%eax, sp_ent_max(%rip)
 	movl	$0, sp_ent_used(%rip)
 	movl	$1, sp_ent_on(%rip)
@@ -2208,7 +2379,20 @@ h_tensor:
 	movq	32(%rsp), %rbx
 	movslq	40(%rsp), %r12
 	movq	%r12, 72(%rsp)
-	movq	%r12, %rdi
+	xorl	%ecx, %ecx			/* its things are numbers */
+1:	cmpq	%r12, %rcx
+	jge	2f
+	leaq	(%rcx,%rcx,4), %rax
+	movl	(%rbx,%rax,8), %eax
+	incq	%rcx
+	cmpl	$1, %eax
+	je	1b
+	cmpl	$5, %eax
+	je	1b
+	leaq	sp_neednum(%rip), %rdi
+	xorl	%eax, %eax
+	call	al_die
+2:	movq	%r12, %rdi
 	imulq	$40, %rdi, %rdi
 	call	al_aalloc
 	movq	%rax, 56(%rsp)
@@ -2684,6 +2868,8 @@ sp_task:
 	call	sp_eval
 	cmpl	$6, (%rsp)
 	jne	.Ltbadc
+	cmpl	$4, 32(%rsp)
+	jl	.Ltbadc
 	movq	24(%rsp), %rax
 	testq	%rax, %rax
 	je	.Ltbadc
@@ -2846,6 +3032,8 @@ h_intent_from_task:
 	call	sp_eval
 	cmpl	$6, (%rsp)
 	jne	.Ltbadc2
+	cmpl	$4, 32(%rsp)
+	jl	.Ltbadc2
 	movq	24(%rsp), %rax
 	testq	%rax, %rax
 	je	.Ltbadc2
@@ -3009,6 +3197,9 @@ sp_canon:
 	 * Preserves rbx/r12-r15 (handler ctx). Recurses on list elems and
 	 * record fields (48B slots: name ptr @48i, Val @48i+8). */
 	subq	$72, %rsp
+	incq	sp_cdeep(%rip)
+	cmpq	$20000, sp_cdeep(%rip)
+	jg	.Lgk_deep
 	movq	%rdi, 8(%rsp)
 	movq	%rsi, 16(%rsp)
 	movq	8(%rsp), %rax
@@ -3031,6 +3222,8 @@ sp_canon:
 	je	.Lgk_cz_opt
 	cmpl	$6, %r8d
 	je	.Lgk_cz_rec
+	cmpl	$12, %r8d
+	je	.Lgk_cz_map
 	movq	24(%rax), %rdx
 	cmpq	24(%rcx), %rdx
 	sete	%al
@@ -3091,18 +3284,50 @@ sp_canon:
 	call	qcmp
 	testl	%eax, %eax
 	jne	.Lgk_cz0
-	cmpl	$1, %edx
-	jne	.Lgk_cz1
-	movq	24(%rax), %rdi
-	movq	24(%rcx), %rsi
-	call	sp_canon
-	jmp	.Lgk_czfin
+	movq	8(%rsp), %rax			/* and what it carries */
+	movq	16(%rsp), %rcx
+	jmp	.Lgk_cz_list
+	/* two Ten: as many numbers, in as many rows and columns, and the same ones */
+.Lgk_cz_ten:
+	movq	24(%rax), %rax
+	movq	24(%rcx), %rcx
+	movq	8(%rax), %r9
+	cmpq	8(%rcx), %r9
+	jne	.Lgk_cz0
+	movq	24(%rax), %rdx
+	cmpq	24(%rcx), %rdx
+	jne	.Lgk_cz0
+	movq	16(%rax), %rdi
+	movq	16(%rcx), %rsi
+1:	decq	%rdx
+	js	2f
+	movq	(%rdi,%rdx,8), %r8
+	cmpq	(%rsi,%rdx,8), %r8
+	jne	.Lgk_cz0
+	jmp	1b
+2:	movq	(%rax), %rdi
+	movq	(%rcx), %rsi
+	movq	%rdi, 24(%rsp)
+	movq	%rsi, 32(%rsp)
+	movq	$0, 40(%rsp)
+	movq	%r9, 48(%rsp)
+	jmp	.Lgk_cz_ll
 .Lgk_cz_rec:
 	movq	16(%rax), %rdi
 	movq	16(%rcx), %rsi
 	call	qcmp
 	testl	%eax, %eax
 	jne	.Lgk_cz0
+	movq	8(%rsp), %rax
+	movq	16(%rsp), %rcx
+	leaq	sp_ten(%rip), %rdx		/* a Ten has no fields */
+	cmpq	16(%rcx), %rdx
+	jne	1f
+	cmpq	16(%rax), %rdx
+	je	.Lgk_cz_ten
+	jmp	.Lgk_cz0
+1:	cmpq	16(%rax), %rdx
+	je	.Lgk_cz0
 	movl	32(%rax), %r8d
 	cmpl	32(%rcx), %r8d
 	jne	.Lgk_cz0
@@ -3128,6 +3353,8 @@ sp_canon:
 	call	qcmp
 	testl	%eax, %eax
 	jne	.Lgk_cz0
+	movslq	40(%rsp), %r9			/* qcmp does not keep it */
+	imulq	$48, %r9, %r9
 	movq	24(%rsp), %rdi
 	addq	%r9, %rdi
 	addq	$8, %rdi
@@ -3145,8 +3372,46 @@ sp_canon:
 .Lgk_cz1:
 	movl	$1, %eax
 .Lgk_czfin:
+	decq	sp_cdeep(%rip)
 	addq	$72, %rsp
 	ret
+.Lgk_deep:
+	leaq	n_ceq(%rip), %rsi
+	jmp	json_deep
+	/* a map: each name of one is in the other, with the same */
+.Lgk_cz_map:
+	movslq	32(%rax), %r8
+	movslq	32(%rcx), %rdx
+	cmpq	%r8, %rdx
+	jne	.Lgk_cz0
+	movq	%r8, 48(%rsp)
+	movq	$0, 40(%rsp)
+1:	movq	40(%rsp), %r8
+	cmpq	48(%rsp), %r8
+	jge	.Lgk_cz1
+	movq	8(%rsp), %rax
+	movq	16(%rax), %rax
+	movq	(%rax,%r8,8), %rsi
+	movq	16(%rsp), %rax
+	movq	16(%rax), %rdi
+	movl	32(%rax), %edx
+	call	mfind
+	testq	%rax, %rax
+	js	.Lgk_cz0
+	leaq	(%rax,%rax,4), %rsi
+	movq	16(%rsp), %rax
+	movq	24(%rax), %rax
+	leaq	(%rax,%rsi,8), %rsi
+	movq	40(%rsp), %rdi
+	leaq	(%rdi,%rdi,4), %rdi
+	movq	8(%rsp), %rax
+	movq	24(%rax), %rax
+	leaq	(%rax,%rdi,8), %rdi
+	call	sp_canon
+	testl	%eax, %eax
+	je	.Lgk_cz0
+	incq	40(%rsp)
+	jmp	1b
 
 /* --- F-AG-14 / F-HF-06: canon + dedup --- */
 
@@ -3162,6 +3427,7 @@ h_canon_eq:
 	call	sp_eval
 	leaq	8(%rsp), %rdi
 	leaq	48(%rsp), %rsi
+	movq	$0, sp_cdeep(%rip)
 	call	sp_canon
 	movl	%eax, %edi
 	addq	$104, %rsp
@@ -3176,18 +3442,12 @@ h_canon_hash:
 	call	sp_eval
 	cmpl	$2, 8(%rsp)
 	je	.Lgk_ch_s
-	movabsq	$0xcbf29ce484222325, %rax
-	movabsq	$0x100000001b, %rcx
-	leaq	8(%rsp), %rdx
-	xorl	%r8d, %r8d
-.Lgk_ch_n:
-	cmpq	$8, %r8
-	je	.Lgk_ch_e
-	movzbq	(%rdx,%r8), %r9
-	xorq	%r9, %rax
-	imulq	%rcx, %rax
-	addq	$1, %r8
-	jmp	.Lgk_ch_n
+	leaq	8(%rsp), %rdi			/* anything else: what it is and what it has inside, as JSON says it */
+	call	surf_jstr
+	movq	%rax, %rdi
+	call	sp_fnv
+	movslq	8(%rsp), %rcx
+	xorq	%rcx, %rax
 .Lgk_ch_e:
 	movq	%rax, %rdi
 	addq	$56, %rsp
@@ -3221,6 +3481,7 @@ h_dedup_put:
 	addq	%rcx, %rax
 	leaq	8(%rsp), %rdi
 	movq	%rax, %rsi
+	movq	$0, sp_cdeep(%rip)
 	call	sp_canon
 	testl	%eax, %eax
 	jne	.Lgk_dp_hit
@@ -3255,11 +3516,11 @@ h_dedup_has:
 	movl	$1, %edi
 	call	sp_need
 	xorl	%edi, %edi
-	call	sp_argi
+	call	sp_argid
 	subl	$1, %eax
 	js	.Lgk_dh0
 	cmpl	sp_ddx(%rip), %eax
-	jg	.Lgk_dh0
+	jge	.Lgk_dh0
 	movl	$1, %edi
 	jmp	sp_bool
 .Lgk_dh0:
@@ -3277,7 +3538,7 @@ h_dedup_get:
 	call	sp_need
 	subq	$56, %rsp
 	xorl	%edi, %edi
-	call	sp_argi
+	call	sp_argid
 	subl	$1, %eax
 	js	.Lgk_dg0
 	cmpl	sp_ddx(%rip), %eax
@@ -4406,6 +4667,12 @@ h_silence_tick:
 sp_arity: .string "spine: arity"
 sp_needint: .string "spine: need Int"
 sp_needstr: .string "spine: need Str"
+sp_needpos: .string "spine: need an Int that is not less than 0, and this one is %lld"
+sp_needcnt: .string "spine: need an Int from 0 to 2147483647, and this one is %lld"
+sp_needbool: .string "spine: need Bool"
+sp_nolabel: .string "label_unwrap: `%s` is not what label() marked last"
+sp_nomem: .string "memory: there is nothing with the number %lld: mem_put gives them"
+sp_nochance: .string "sample_bernoulli: how likely is a number from 0 to 1"
 sp_needlist: .string "spine: need List"
 sp_full: .string "spine: mem full"
 sp_leak: .string "E560: secret must not flow to public"
@@ -4610,7 +4877,7 @@ h_checkpoint_has:
 	movl	$1, %edi
 	call	sp_need
 	xorl	%edi, %edi
-	call	sp_argi
+	call	sp_argid
 	xorl	%edi, %edi
 	testl	%eax, %eax
 	jle	.Lckh_no
@@ -4625,7 +4892,7 @@ h_rewind:
 	movl	$1, %edi
 	call	sp_need
 	xorl	%edi, %edi
-	call	sp_argi
+	call	sp_argid
 	subl	$1, %eax
 	js	.Lrw_done
 	cmpl	sp_ckpt_next(%rip), %eax
@@ -5165,7 +5432,7 @@ h_sleep_ms:
 	movl	$1, %edi
 	call	sp_need
 	xorl	%edi, %edi
-	call	sp_argi
+	call	sp_argp
 	/* convert ms to timespec: seconds = ms/1000, nsec = (ms%1000)*1000000 */
 	subq	$32, %rsp
 	movq	%rax, %rcx
@@ -5309,7 +5576,7 @@ h_ia_offer:
 	cmpl	$5, (%rsp)
 	je	.Lio_fd
 	cmpl	$1, (%rsp)
-	jne	.Lio_skip
+	jne	.Lspni
 	cvtsi2sdq	8(%rsp), %xmm0
 	jmp	.Lio_fc
 .Lio_fd:
@@ -5352,7 +5619,7 @@ h_ia_offer_lat:
 	cmpl	$5, (%rsp)
 	je	.Lol_fd
 	cmpl	$1, (%rsp)
-	jne	.Lol_skip
+	jne	.Lspni
 	cvtsi2sdq	8(%rsp), %xmm0
 	jmp	.Lol_fc
 .Lol_fd:
@@ -5391,8 +5658,10 @@ h_ia_route:
 	xorl	%edi, %edi
 	leaq	(%rsp), %rdx
 	call	sp_eval
-	cmpl	$6, (%rsp)
-	jne	.Lrt_none
+	leaq	(%rsp), %rdi
+	call	kg_intent
+	testl	%eax, %eax
+	je	.Lrt_none
 	movq	24(%rsp), %rax
 	testq	%rax, %rax
 	je	.Lrt_none
@@ -5515,8 +5784,10 @@ h_ia_route_fast:
 	xorl	%edi, %edi
 	leaq	(%rsp), %rdx
 	call	sp_eval
-	cmpl	$6, (%rsp)
-	jne	.Lrf_none
+	leaq	(%rsp), %rdi
+	call	kg_intent
+	testl	%eax, %eax
+	je	.Lrf_none
 	movq	24(%rsp), %rax
 	testq	%rax, %rax
 	je	.Lrf_none
@@ -5781,16 +6052,14 @@ h_rep_record:
 	movl	$1, %edi
 	leaq	8(%rsp), %rdx
 	call	sp_eval
-	movq	$0, %rcx
-	cmpl	$3, 8(%rsp)
-	jne	.Lrr_b1
-	cmpq	$0, 16(%rsp)
-	je	.Lrr_b1
-	movq	$1, %rcx
-.Lrr_b1:
-	cmpl	$1, 8(%rsp)
-	jne	.Lrr_b2
 	movq	16(%rsp), %rcx
+	cmpl	$1, 8(%rsp)
+	je	.Lrr_b2
+	cmpl	$3, 8(%rsp)
+	je	.Lrr_b2
+	leaq	sp_needbool(%rip), %rdi
+	xorl	%eax, %eax
+	call	al_die
 .Lrr_b2:
 	addq	$56, %rsp
 	movq	%rcx, 16(%rsp)
@@ -6130,7 +6399,7 @@ h_state_rewind:
 	movl	$1, %edi
 	call	sp_need
 	xorl	%edi, %edi
-	call	sp_argi
+	call	sp_argp
 	/* rewind by 'lag' steps */
 	movq	sh_cnt(%rip), %rcx
 	subq	%rax, %rcx
@@ -6194,7 +6463,7 @@ h_td_zeros:
 	movl	$1, %edi
 	call	sp_need
 	xorl	%edi, %edi
-	call	sp_argi
+	call	sp_argm
 	movq	%rax, %rbx
 	imulq	$40, %rbx, %rdi
 	call	al_aalloc
@@ -6219,7 +6488,7 @@ h_td_ones:
 	movl	$1, %edi
 	call	sp_need
 	xorl	%edi, %edi
-	call	sp_argi
+	call	sp_argm
 	movq	%rax, %rbx
 	imulq	$40, %rbx, %rdi
 	call	al_aalloc
@@ -6244,7 +6513,7 @@ h_td_arange:
 	movl	$1, %edi
 	call	sp_need
 	xorl	%edi, %edi
-	call	sp_argi
+	call	sp_argm
 	movq	%rax, %rbx
 	imulq	$40, %rbx, %rdi
 	call	al_aalloc
@@ -6269,7 +6538,7 @@ h_td_full:
 	movl	$2, %edi
 	call	sp_need
 	xorl	%edi, %edi
-	call	sp_argi
+	call	sp_argm
 	movq	%rax, %rbx
 	movl	$1, %edi
 	call	sp_argi
@@ -6301,23 +6570,15 @@ h_td_len:
 	xorl	%edi, %edi
 	leaq	8(%rsp), %rdx
 	call	sp_eval
-	cmpl	$6, 8(%rsp)
-	jne	.Ltd_l4
-	/* Ten: numel from header */
-	movq	32(%rsp), %rax
-	testq	%rax, %rax
-	je	.Ltd_l0
-	movq	8(%rax), %rdi
-	addq	$56, %rsp
-	jmp	sp_int
-.Ltd_l4:
 	cmpl	$4, 8(%rsp)
 	jne	.Ltd_l0
 	movl	40(%rsp), %edi
 	addq	$56, %rsp
 	jmp	sp_int
 .Ltd_l0:
-	xorl	%edi, %edi
+	xorl	%edi, %edi			/* a Ten, or nothing that has a length */
+	call	ten_load
+	movq	8(%rax), %rdi
 	addq	$56, %rsp
 	jmp	sp_int
 
@@ -7125,10 +7386,19 @@ h_py_isqrt:
 	movl	$1, %edi
 	call	sp_need
 	xorl	%edi, %edi
-	call	sp_argi
+	call	sp_argp
+	movq	%rax, %rcx
 	cvtsi2sdq	%rax, %xmm0
 	sqrtsd	%xmm0, %xmm0
 	cvttsd2siq	%xmm0, %rax
+1:	movq	%rax, %rdx			/* an F has 53 bits: it may be one more */
+	imulq	%rdx, %rdx
+	jo	2f
+	cmpq	%rcx, %rdx
+	jle	3f
+2:	decq	%rax
+	jmp	1b
+3:
 	subq	$64, %rsp
 	movq	%rsp, %rdi
 	movl	$64, %esi
@@ -7714,6 +7984,8 @@ sp_tab:
 	.quad	n_file_exists, h_file_exists
 	.quad	n_list_dir, h_list_dir
 	.quad	n_proc_run, h_proc_run
+	.quad	n_sql_ask, h_sql_ask
+	.quad	n_pg_ask, h_pg_ask
 	.quad	n_map_or, h_map_or
 	.quad	n_keys, h_keys
 	.quad	n_json_ok, h_json_ok
@@ -7924,6 +8196,7 @@ n_tsh: .string "tensor_shape"
 n_tg: .string "tensor_get"
 n_trs: .string "tensor_reshape"
 n_tad: .string "tensor_add"
+	.globl	sp_ten
 sp_ten: .string "Ten"
 sp_tenneed: .string "spine: need Ten"
 sp_tenneed2: .string "spine: tensor need List"
@@ -8031,9 +8304,8 @@ sp_snap: .string "Introspect"
 sp_clock: .skip 8
 sp_vclock: .skip 64
 sp_labn: .skip 8
-sp_labk: .skip 4
-sp_labi: .skip 8
-sp_labs: .skip 8
+sp_cdeep: .skip 8
+sp_labv: .skip 40
 sp_tmp: .skip 8
 sp_memn: .skip 4
 sp_mem_gid: .skip 4
@@ -9026,7 +9298,6 @@ h_forget_after:
 	movq	%rax, 16(%rsp)
 	movl	$1, %edi
 	call	sp_argi
-	movslq	%eax, %rax
 	movq	%rax, 24(%rsp)
 	movq	$0, 32(%rsp)
 .g2f_s:
@@ -9453,7 +9724,6 @@ h_idle_dream:
 	call	sp_need
 	xorl	%edi, %edi
 	call	sp_argi
-	movslq	%eax, %rax
 	movq	%rax, g2_idle(%rip)
 	movq	%rax, %rdi
 	jmp	sp_int
@@ -9517,7 +9787,6 @@ h_fractal_set:
 	call	sp_need
 	xorl	%edi, %edi
 	call	sp_argi
-	movslq	%eax, %rax
 	movq	%rax, g2_frac(%rip)
 	movq	%rax, %rdi
 	jmp	sp_int
@@ -9909,7 +10178,6 @@ h_calcify_ready:
 	movq	%rax, 16(%rsp)
 	movl	$1, %edi
 	call	sp_argi
-	movslq	%eax, %rax
 	movq	%rax, 24(%rsp)
 	movq	$0, 32(%rsp)
 .g2cr_s:
@@ -10447,7 +10715,6 @@ h_interrupt_push:
 	subq	$40, %rsp
 	xorl	%edi, %edi
 	call	sp_argi
-	movslq	%eax, %rax
 	movq	%rax, 16(%rsp)
 	movl	$1, %edi
 	call	sp_args
@@ -10555,7 +10822,6 @@ h_proptest_seed:
 	movq	%rax, 16(%rsp)
 	movl	$1, %edi
 	call	sp_argi
-	movslq	%eax, %rax
 	movq	%rax, 24(%rsp)
 	movq	$0, 32(%rsp)
 .g2prs_s:
@@ -10657,7 +10923,6 @@ h_stream_push:
 	movq	%rax, 16(%rsp)
 	movl	$1, %edi
 	call	sp_argi
-	movslq	%eax, %rax
 	movq	%rax, 24(%rsp)
 	movq	g2_strmx(%rip), %r8
 	cmpq	$63, %r8
@@ -10786,7 +11051,6 @@ h_latent_put:
 	movq	%rax, 16(%rsp)
 	movl	$1, %edi
 	call	sp_argi
-	movslq	%eax, %rax
 	movq	%rax, 24(%rsp)
 	movq	$0, 32(%rsp)
 .g2lt_s:

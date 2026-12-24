@@ -7249,6 +7249,13 @@ oops:	.long	0x03|W, 0x2b|W, 0xaf|W|OF
 	movl	A(%rbx), %eax
 	call	owhere
 	movl	%eax, %r12d
+	testl	%eax, %eax			/* a number: when rounds are copied (ocopy) one may come here, and it is in no place */
+	jns	10f
+	movl	%eax, %esi
+	movl	$RCX, %edi
+	movl	%edi, %r12d
+	call	omov
+10:
 	movzbl	CC(%rbx), %r13d
 	cmpl	$1, %r13d
 	je	1f

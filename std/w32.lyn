@@ -10,7 +10,7 @@ i/keys
 ///   72 1 all of the screen  80 how it was (44)  88 half of a letter  96 the file for poll  104 its number of module  112 buttons that are down
 ///   200.. functions of Windows, by the order of names()
 
-f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
+f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
 f/g(h:I,o:I)>I/io{^ffi_get(h,o,8)}
 f/p(h:I,o:I,v:I)>I/io{^ffi_put(h,o,8,v)}
 f/m(h:I,o:I)>I/io{^ffi_get(h,2400+o,8)}
@@ -202,7 +202,7 @@ f/row(h:I)>I/io{
 .f/wide(h:I)>I/io{^m(h,0)}
 .f/high(h:I)>I/io{^m(h,8)}
 .f/scale(h:I)>I/io{^m(h,16)}
-.f/close(h:I)>I/io{
+.f/close(h:I)>I/io,ffi{
   r:=p(h,56,0)
   r=do(h,"DestroyWindow",[g(h,0)])
   ^ffi_int(ffi_sym(0,"close"),[m(h,96)])

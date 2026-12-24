@@ -7,7 +7,7 @@
 m/rows
 i/hash
 /// mem_rows: messages with rows of a database -> JSON
-f/say(hex:S,a:I,b:I)>I/io{
+f/say(hex:S,a:I,b:I)>I/io,ffi{
   n:=str_len(hex)/2
   d:=hash.from_hex(hex)
   cols:=ffi_mem(48)

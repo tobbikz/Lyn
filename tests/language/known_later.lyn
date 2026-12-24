@@ -1,0 +1,126 @@
+/// Values that are known from the second round on: a round that is copied works with numbers where the first one had a variable. All that may be done
+/// with one of them, below 0 and above, also when nobody reads it.
+m/known_later
+f/parts(xs:L[I],k:I)>I{
+  a:=1
+  s:=0
+  t:=0
+  %x~xs{
+    s=s+(a-a/8*8)+(a/3*3)
+    t=t+a/7+a/1000003
+    a=5
+  }
+  ^s*1000+t
+}
+f/below(xs:L[I],k:I)>I{
+  a:=k
+  s:=0
+  t:=0
+  u:=0
+  %x~xs{
+    s=s+(a-a/8*8)+(a/3*3)
+    t=t+a/7-a/2+a/1000003
+    u=u+a*2+(a*5+1)-(0-a)
+    a=0-123456789
+  }
+  ^s+t*3+u*7
+}
+f/big(xs:L[I],k:I)>I{
+  a:=k
+  s:=0
+  %x~xs{
+    s=s+(a-a/16*16)+(a/3-a/3/5*5)+(a/7-a/7/11*11)
+    a=4611686018427387903
+  }
+  ^s
+}
+/// one that nobody reads in the end
+f/unread(xs:L[I],k:I)>I{
+  a:=1
+  s:=0
+  %x~xs{
+    s=((a-a/8*8)+(a/3*3))
+    a=5
+  }
+  ^k
+}
+/// asked, chosen, counted, and made a Float
+f/asked(xs:L[I],k:I)>F{
+  a:=k
+  n:=0
+  m:=0
+  g:=1.0
+  %x~xs{
+    ?a>3{n=n+1}
+    ?a-a/4*4==1{m=a/3}:{m=m+a}
+    g=(g+to_float(a/3))/3.0
+    a=5
+  }
+  ^to_float(n*100+m)+g
+}
+/// two rounds of the outer one at a time
+f/outer(xs:L[I],k:F)>F{
+  a:=7
+  g:=1.0
+  s:=0
+  %i~range(0,31){
+    %j~range(0,3){g=(g+k)/2.0*1.5-0.25}
+    s=s+a/3+a-a/9*9
+    a=11
+  }
+  ^g+to_float(s)
+}
+f/main()>U/io{
+  %n~[0,1,2,3,4,5,8,33,100]{
+    xs:=[]
+    %i~range(0,n){xs=push(xs,i)}
+    print(parts(xs,1)) print(below(xs,0-77)) print(big(xs,12345678901)) print(unread(xs,9)) print(asked(xs,2))
+  }
+  print(outer([],2.0))
+}
+// expect: 0
+// expect: 0
+// expect: 0
+// expect: 9
+// expect: 1
+// expect: 1000
+// expect: -4304
+// expect: 7
+// expect: 9
+// expect: 2.3333333333333335
+// expect: 9000
+// expect: -6904766514
+// expect: 23
+// expect: 9
+// expect: 101.44444444444444
+// expect: 17000
+// expect: -13809528724
+// expect: 39
+// expect: 9
+// expect: 201.4814814814815
+// expect: 25000
+// expect: -20714290934
+// expect: 55
+// expect: 9
+// expect: 301.4938271604938
+// expect: 33000
+// expect: -27619053144
+// expect: 71
+// expect: 9
+// expect: 401.49794238683126
+// expect: 57000
+// expect: -48333339774
+// expect: 119
+// expect: 9
+// expect: 701.4999237921048
+// expect: 257000
+// expect: -220952395024
+// expect: 519
+// expect: 9
+// expect: 3201.5
+// expect: 793000
+// expect: -683571463094
+// expect: 1591
+// expect: 9
+// expect: 9901.5
+// expect: 163.9999999999904

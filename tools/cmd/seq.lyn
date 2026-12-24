@@ -3,7 +3,7 @@ i/sys
 /// seq [FROM [STEP]] TO      whole numbers, a line each
 ///
 /// A number is what it has before its last three digits, that is the same for many, and those three with the end of the line: four letters that are ready.
-f/main()>U/io{
+f/main()>U/io,ffi{
   a:=args()
   n:=len(a)
   ?n<1 or n>3{r:=sys.fail("seq [FROM [STEP]] TO")}
@@ -49,7 +49,7 @@ f/main()>U/io{
   }
   p=flush(b,p)
 }
-f/one(b:I,p:I,v:I)>I/io{
+f/one(b:I,p:I,v:I)>I/io,ffi{
   s:=str_concat(str_int(v),"\n")
   r:=ffi_call(ffi_sym(0,"memcpy"),[b+p,s,str_len(s)])
   ^p+str_len(s)

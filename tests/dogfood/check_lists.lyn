@@ -65,10 +65,10 @@ f/main()>U/io,fs{
   bad=bad+try(me,d,"","print(li(id([1])))\n print(ls(1,id([\"a\"])))","")
   // what nobody can know
   bad=bad+try(me,d,"f/g(xs:L)>I{^li(xs)}","print(li(json_parse(\"[1]\")))\n print(g([1]))\n print(li(list_map([\"a\"],|k|str_len(k))))","")
-  bad=bad+try(me,d,"","xs:=[\"a\"]\n ?1==1{xs=[1]}\n print(li(xs))","")
+  bad=bad+try(me,d,"","xs:=[\"a\"]\n ?1==1{xs:=[1]}\n print(li(xs))","")
   bad=bad+try(me,d,"","f:=|xs|li(xs) print(f([1]))\n x:=get([1,\"a\"],0) print(li([x]))","")
   // a kind that changes after somebody asked for it, in a loop, and a closure with the name of a function
-  bad=bad+try(me,d,"","xs:=[1]\n %k~range(0,2){print(li(xs)) xs=[\"a\"]}","")
+  bad=bad+try(me,d,"","xs:=[1]\n %k~range(0,2){print(li(xs)) xs:=[\"a\"]}","")
   bad=bad+try(me,d,"f/g()>L[S]{^[\"a\"]}","%k~range(0,2){?k==1{print(li(g()))}\n g:=||[1]}","")
   bad=bad+try(me,d,"","ys:=[]\n xs:=[]\n %k~range(0,3){ys=xs xs=push(xs,\"a\")}\n print(li(ys))",no)
   ok:=sys.remove_tree(d)

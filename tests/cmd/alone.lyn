@@ -1,31 +1,29 @@
-// expect: --eval|a b
-// expect: 3
-// expect: sha 2cf24dba5fb0a30e
-// expect: gone
-// expect: hi
+// expect: ok
 // `lyn --aot` of a program that calls C functions: one file that runs without us, with its own arguments.
 m/alone
 i/sys
 i/proc
-i/hash
+i/qamade
+f/same(got:S,want:S)>I/io{
+  ?got==want{^0}
+  print(str_join(["it gave",got,"and not",want]," "))
+  ^1
+}
 f/main()>U/io,fs{
   d:=sys.own_tmp("alone_test")
   src:=sys.join(d,"p.lyn")
   bin:=sys.join(d,"p")
   me:=sys.full("/proc/self/exe")
   r:=write_file(src,str_join(["m/p","i/hash","i/sys","f/main()>U/io{","  r:=sys.line(str_join(args(),\"|\"))","  t:=\"hello\"","  r=sys.line(str_concat(\"sha \",str_slice(hash.text(256,t),0,16)))","  exit(3)","}",""],"\n"))
-  a:=proc.run_quiet([me,"--aot",src,"-o",bin],[],"",20000)
-  b:=proc.run_quiet([bin,"--eval","a b"],[],"",5000)
-  out:=str_split(get(b,1),"\n")
-  r2:=sys.line(get(out,0))
-  r2=sys.line(get(b,0))
-  r2=sys.line(get(out,1))
+  bad:=same(qamade.file(src,bin,[]),"")
+  b:=qamade.run([bin,"--eval","a b"],[],5000)
+  ?qamade.taken(b)==false{bad=bad+same(str_join(b,"|"),"3|--eval|a b\nsha 2cf24dba5fb0a30e\n")}
   /// a very small one too
-  r2=write_file(src,"m/p\nf/main()>U/io{print(\"hi\")}\n")
-  a=proc.run_quiet([me,"--alone",src,bin],[],"",20000)
-  c:=proc.run_quiet([bin],[],"",5000)
-  ok:=sys.unlink(src)
-  ok=sys.unlink(bin)
-  ?sys.there(bin)==false{r2=sys.line("gone")}
-  r2=sys.line(str_trim(get(c,1)))
+  r=write_file(src,"m/p\nf/main()>U/io{print(\"hi\")}\n")
+  a:=proc.run_quiet([me,"--alone",src,bin],[],"",20000)
+  bad=bad+same(get(a,0),"0")
+  b=qamade.run([bin],[],5000)
+  ?qamade.taken(b)==false{bad=bad+same(str_join(b,"|"),"0|hi\n")}
+  ok:=sys.remove_tree(d)
+  ?bad==0{print("ok")}
 }

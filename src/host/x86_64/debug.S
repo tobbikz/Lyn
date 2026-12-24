@@ -288,7 +288,24 @@ dbg_crash:
 	movl	%ebx, %edx
 	xorl	%eax, %eax
 	call	fprintf@PLT
-	call	dbg_die_ctx
+	cmpq	$0, chk_fn(%rip)		/* in which function, as the errors say it */
+	jne	1f
+	call	run_marks
+	movslq	call_depth(%rip), %rdi
+	leaq	-1(%rdi), %rax
+	cmpq	$4095, %rax
+	jae	1f
+	call	run_fn_at
+	testq	%rax, %rax
+	je	1f
+	leaq	d_in(%rip), %rsi
+	movq	(%rax), %rdx
+	movq	8(%rax), %rcx
+	leaq	stderr(%rip), %rax
+	movq	(%rax), %rdi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+1:	call	dbg_die_ctx
 	leaq	stderr(%rip), %rax
 	movq	(%rax), %rsi
 	movl	$10, %edi
@@ -766,6 +783,7 @@ d_mark:	.skip	4
 	.section	.rodata
 d_q:	.string	"?"
 d_sigs:	.byte	11, 7, 8, 4, 6, 0		/* SEGV BUS FPE ILL ABRT */
+d_in:	.string " (in fn %s.%s)"
 d_crash: .string "lyn: internal error: signal %d"
 d_r:	.string	"r"
 d_nl:	.string	"\r\n"

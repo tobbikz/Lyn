@@ -86,8 +86,8 @@ f/main()>U/io,fs{
   bad=bad+same("folder",run(["/usr/bin/env","-C",d,l,"echo","hi"],""),"0|hi\n")
   bad=bad+same("ls",run([l,"ls",d],""),"0|a\nb\necho/\n")
   bad=bad+same("du",str_trim(str_slice(run([l,"du",a],""),2,14)),"524322")
-  r=sys.unlink(a)
-  r=sys.unlink(b)
-  r=sys.remove_tree(d)
+  gone:=sys.unlink(a)
+  gone=sys.unlink(b)
+  gone=sys.remove_tree(d)
   ?bad==0{print("ok")}
 }
