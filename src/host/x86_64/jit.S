@@ -894,6 +894,8 @@ jpackable:
 	jne	8f
 	cmpl	$0, dbg_on(%rip)
 	jne	8f
+	cmpl	$0, opt_off(%rip)
+	jne	8f
 	cmpl	$3, 40(%rbx)
 	jne	11f
 	movq	24(%rbx), %rdi
@@ -4049,6 +4051,8 @@ jgive:
 	jne	9f
 	cmpl	$0, dbg_on(%rip)
 	jne	9f
+	cmpl	$0, opt_off(%rip)
+	jne	9f
 	cmpl	$3, (%rdi)
 	jne	1f
 	movl	40(%rdi), %edx
@@ -4140,6 +4144,8 @@ jgives:
 	cmpl	$5, 36(%rdi)
 	jb	9f
 	cmpl	$0, dbg_on(%rip)
+	jne	9f
+	cmpl	$0, opt_off(%rip)
 	jne	9f
 	cmpl	$4, jgdeep(%rip)
 	jge	9f
@@ -4332,6 +4338,8 @@ jasks:
 jpkname:
 	cmpl	$0, dbg_on(%rip)
 	jne	8f
+	cmpl	$0, opt_off(%rip)
+	jne	8f
 	cmpl	$2, (%rdi)
 	jne	8f
 	movq	16(%rdi), %rdi
@@ -4421,6 +4429,8 @@ jreads1:
 	pushq	jrd_clos(%rip)
 	xorl	%eax, %eax
 	cmpl	$0, dbg_on(%rip)
+	jne	9f
+	cmpl	$0, opt_off(%rip)
 	jne	9f
 	cmpl	$3, %edx
 	jge	9f
@@ -5774,6 +5784,8 @@ jfastloop:
 	movl	%eax, jbefore+8(%rip)
 	cmpl	$0, prof_on(%rip)
 	jne	3f
+	cmpl	$0, opt_off(%rip)
+	jne	3f
 	movq	%rbx, %rdi
 	call	opt_loop
 	testl	%eax, %eax
@@ -6655,6 +6667,7 @@ jcompile1:
 	movq	%rsp, jsp(%rip)
 	movq	%rsp, jsp_all(%rip)
 	movq	%rbp, jrbp(%rip)
+	call	opt_ask
 	movq	jp(%rip), %r12
 	leaq	jgtab(%rip), %rdi
 	movl	$256, %ecx
@@ -6717,9 +6730,11 @@ jcompile1:
 	movb	%al, (%rcx,%rdx)
 13:	incl	%r13d
 	jmp	1b
-2:	movq	%rbx, %rdi
+2:	cmpl	$0, opt_off(%rip)
+	jne	21f
+	movq	%rbx, %rdi
 	call	recs_fn
-	movq	80(%rbx), %rdi
+21:	movq	80(%rbx), %rdi
 	movl	88(%rbx), %esi
 	call	jwalk
 	movl	$1, jpass(%rip)
@@ -6764,6 +6779,7 @@ jcompile1:
 	jne	.Ljc_usual
 	movl	dbg_on(%rip), %eax
 	orl	prof_on(%rip), %eax
+	orl	opt_off(%rip), %eax
 	orb	72(%rbx), %al
 	jne	.Ljc_usual
 	movq	48(%rbx), %rax

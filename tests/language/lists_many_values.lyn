@@ -1,0 +1,82 @@
+/// Lists that grow in a loop with more values than registers: all that they get is there, whoever knows how many they have.
+m/lists_many_values
+f/pairs(xs:L[I],n:I,a:I)>I/io{
+  s:=0
+  ys:=[]
+  %i~range(0,5){
+    %x~xs{
+      %y~xs{
+        s=s+(i+1)
+        ?y<=1{
+          break
+        }
+      }
+      s=((x+x)+i)
+    }
+    %z~range(3,n){
+      ys=push(ys,(a+s))
+      ?(z-a)>1{continue}
+    }
+  }
+  ^s+len(ys)
+}
+/// the same without a way out of any loop
+f/sums(xs:L[I],n:I,a:I)>I/io{
+  s:=7
+  t:=0
+  ys:=[]
+  zs:=[]
+  %i~range(0,8){
+    %x~xs{
+      %j~range(1,n){
+        s=s+((a+j)+0)
+        t=t+((x+j)+(x+3))
+      }
+    }
+    %y~xs{
+      ?(y-y/10*10)<n{s=s+1}
+      ys=push(ys,y+i)
+    }
+  }
+  k:=0
+  %y~ys{k=k+y}
+  print(len(ys)) print(k)
+  ^s+t+len(ys)+len(zs)
+}
+/// only those that are so
+f/some(xs:L[I],n:I,a:I)>I/io{
+  s:=7
+  t:=0
+  ys:=[]
+  %i~range(0,8){
+    %x~xs{
+      %j~range(1,n){
+        s=s+((a+j)+0)
+        t=t+((x+j)+(x+3))
+      }
+    }
+    %y~xs{
+      ?(y-y/10*10)<5{s=s+1}
+      ?y>60{ys=push(ys,y*2)}
+    }
+  }
+  k:=0
+  %y~ys{k=k+y}
+  print(len(ys)) print(k)
+  ^s+t
+}
+f/main()>U/io{
+  print(pairs([],100,1)) print(pairs([5],100,1)) print(pairs([1,5],64,2))
+  xs:=[]
+  %i~range(0,46){xs=push(xs,100-i)}
+  print(sums(xs,33,1)) print(some(xs,33,1))
+}
+// expect: 485
+// expect: 499
+// expect: 319
+// expect: 368
+// expect: 29808
+// expect: 2261735
+// expect: 320
+// expect: 51520
+// expect: 2261167

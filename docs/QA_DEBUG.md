@@ -77,6 +77,10 @@ lyn prof app.lyn [ARGS]   # totals, then functions and lines by CPU time
 lyn stat [-n 5] app.lyn   # in the process, build, and the built file: wall, cpu, peak memory, disk, faults
 ```
 
+`LYN_OPT=0 lyn FILE` runs a program without the optimizer (`opt.S`, `recs.S`, and lists and texts that only one variable has): the code of `jit.S` as
+`lyn debug` has it, and only the output of the program. It is to compare both, and to go on when the optimizer is wrong; loops take several times as long. It says
+how code is made: a file of `--aot` and the image of a command have theirs already.
+
 `lyn debug` and `lyn prof` use the code of `jit.S`, a line at a time, not that of the optimizer (`opt.S`): `lyn stat` measures what really runs.
 
 `lyn prof` samples CPU time about every millisecond; calls and allocated bytes are exact.
