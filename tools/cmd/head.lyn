@@ -1,7 +1,7 @@
 m/head
 i/sys
 /// head [-n N] [-c N] [FILE...]   the first lines, 10 unless N; -c bytes
-f/main()>U/io{
+f/main()>U/io,ffi{
   a:=sys.known(args(),""," -n -c ")
   n:=sys.number(sys.value(a,"-n","10"))
   p:=sys.names(a," -n -c ")

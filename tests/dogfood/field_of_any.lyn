@@ -1,0 +1,58 @@
+// expect: ok
+// limit: 60
+// A field, or a method, asked of a value that is no record of that type, when nobody could know it before: a normal error, and never a signal or a
+// number out of its memory. A # goes on with its next case. The same when it runs, with LYN_OPT=0, with prof and with --aot.
+m/field_of_any
+i/sys
+i/proc
+
+f/runs(me:S,file:S,how:S)>S/io{
+  r:=[]
+  ?how==""{r=proc.run([me,file],[],"",20000)}
+  ?how=="LYN_OPT=0"{r=proc.run([me,file],["LYN_OPT=0"],"",20000)}
+  ?how=="prof"{r=proc.run([me,"prof",file],[],"",20000)}
+  ?how=="--aot"{
+    r=proc.run([me,"--aot",file,"-o",str_concat(file,".x")],[],"",20000)
+    r=proc.run([str_concat(file,".x")],[],"",20000)
+    ?get(r,0)=="127"{print("it was made, and somebody took it away before it started (127): an antivirus does that")}
+  }
+  ^str_join(r,"|")
+}
+/// what: the value, use: what is asked of x, and of l, that has it. want: how it begins, "" any error of a field
+f/try(me:S,dir:S,ways:L[S],rec:S,what:S,use:S,want:S)>I/io,fs{
+  file:=str_concat(dir,"/a.lyn")
+  pre:=str_replace("m/a\nr/P{z:I w:I}\nr/Q{y:I}\ne/C{Red Big(I)}\nf/P.go(self:P,n:I)>I{^self.z+n}\nf/two(a:I)>I{^a}\nf/rd(p:P)>I{^p.z}\nf/rows(l:L[P])>I{t:=0 %p~l{t=t+p.z*p.w} ^t}\nf/col(l:L[P])>L[I]{o:=[] %p~l{o=push(o,p.z)} ^o}\nf/hide(l:L)>L{^l}\nf/some_more(l:L)>L{o:=[] %k~range(0,40){o=push(o,P{z:k w:k})} %x~l{o=push(o,x)} %k~range(0,40){o=push(o,P{z:k w:k})} ^o}\n","P",rec)
+  write_file(file,str_join([pre,"f/main()>U/io{\nl:=hide([",str_replace(what,"P{",str_concat(rec,"{")),"])\nx:=get(l,0)\n",use,"\n}\n"],""))
+  bad:=0
+  %how~ways{
+    out:=runs(me,file,how)
+    ok:=str_find(out,want)==0
+    ?want==""{ok=str_find(out,"1|")==0 and (str_contains(out,"E305: ") or str_contains(out,"E300: module"))}
+    ?ok==false{bad=bad+1 print(str_join(["FAIL",how,rec,what,":",use,"want",want,"got",out]," "))}
+  }
+  ^bad
+}
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("field_of_any")
+  all:=["","LYN_OPT=0","prof","--aot"]
+  bad:=0
+  uses:=["print(x.z)","print(x.go(1))","print(get(l,0).go(1))","print(rd(x))","%q~l{print(q.z)}","h:=|q|q.w print(h(x))","print(rows(l))","print(col(l))","print(rows(some_more(l)))","print(col(some_more(l)))"]
+  // a Ten has its numbers where a record has its fields: each way, and beside records of the user that are called Ten
+  %u~uses{
+    bad=bad+try(me,d,all,"P","td_ones(2)",u,"")
+    ?str_contains(u,"get(l,0)")==false and u!="print(x.go(1))"{bad=bad+try(me,d,all,"Ten","td_ones(2)",u,"")}
+  }
+  // all in one: what one says does not depend on how it runs, and that is looked at above
+  %v~["2.5","5","true","\"abc\"","[1,2]","[P{z:1 w:2}]","json_parse(\"null\")","|a|a","two","Red","Big(3)","Some(P{z:1 w:2})","Q{y:1}","map_set(map_new(),\"k\",1)","json_parse(\"{}\")"]{
+    %u~["print(x.z)","print(x.go(1))","print(rows(l))"]{bad=bad+try(me,d,[""],"P",v,u,"")}
+    bad=bad+try(me,d,["LYN_OPT=0"],"P",v,"print(col(l))","")
+    bad=bad+try(me,d,[""],"P",v,"#x{P{z:a}>print(a) _>print(\"other\")}","0|other")
+  }
+  %rec~["P","Ten"]{
+    bad=bad+try(me,d,all,rec,"td_ones(2)",str_join(["#x{",rec,"{z:a}>print(a) _>print(\"other\")}"],""),"0|other")
+    bad=bad+try(me,d,all,rec,"P{z:1 w:2}",str_join(["#x{",rec,"{z:a}>print(a) _>print(\"other\")}\nprint([x.z,x.go(1),rows(l),rows(some_more(l))])\nprint(col(l))\nprint([x==",rec,"{z:1 w:2},x==td_ones(2)])\nprint(x)"],""),str_join(["0|1\n[1, 2, 2, 41082]\n[1]\n[true, false]\n",rec,"{z:1,w:2}\n"],""))
+  }
+  left:=sys.remove_tree(d)
+  ?bad==0{print("ok")}
+}

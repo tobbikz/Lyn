@@ -5,7 +5,7 @@ m/gui_host_test
 i/host
 i/gui
 
-f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
+f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
 /// run a frame and return the first n answers, joined by |
 f/ask(h:I,dir:S,f:S,n:I)>S/io,fs{
   k:=str_len(f)

@@ -9,7 +9,7 @@ i/net
 i/web
 i/sys
 /// /a sends to /b, that gives 200000 bytes in pieces; /cut promises more than it has; /loop never ends
-f/serve(fd:I)>I/io{
+f/serve(fd:I)>I/io,ffi{
   h:=net.reader(fd,3000)
   s:=net.line(h)
   x:=s
@@ -35,7 +35,7 @@ f/serve(fd:I)>I/io{
   }
   ^net.close(fd)
 }
-f/main()>U/io,fs{
+f/main()>U/io,fs,ffi,net{
   l:=net.listen(0)
   me:=ffi_int(ffi_sym(0,"fork"),[])
   ?me==0{

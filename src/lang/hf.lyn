@@ -1,4 +1,5 @@
 m/hf
+i/langslot
 
 /// F-HF — epistemic + budget/label/replay/flow lite.
 
@@ -38,8 +39,8 @@ m/hf
   ^ kind
 }
 
-.f/replay_path(id: S) > S {
-  str_concat("/tmp/lyn_replay_", id)
+.f/replay_path(id: S) > S / io {
+  langslot.path("replay_", id)
 }
 
 .f/seed(n: I) > I {

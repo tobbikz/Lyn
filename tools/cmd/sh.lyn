@@ -10,8 +10,8 @@ i/proc
 
 /// h: 0 where we are  8 how the last one ended  16 1 it is only read, not done  24 1 break 2 continue 3 return  32 loops  40 where the lines after << end
 /// 48 more than 0: something comes after this  56 the last one with &  64 set -e  72 how many of `if` and && are asking
-f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
-f/ci(n:S,a:L)>I/io{^ffi_int(ffi_sym(0,n),a)}
+f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
+f/ci(n:S,a:L)>I/io,ffi{^ffi_int(ffi_sym(0,n),a)}
 f/g(h:I,o:I)>I/io{^ffi_get(h,o,8)}
 f/p(h:I,o:I,v:I)>I/io{^ffi_put(h,o,8,v)}
 f/at(s:S,i:I)>S{^str_slice(s,i,i+1)}

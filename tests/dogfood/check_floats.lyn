@@ -4,6 +4,7 @@
 m/check_floats
 i/sys
 i/proc
+i/qamade
 
 r/P{x:F l:L[F] m:M[S,F]}
 r/V{a:F}
@@ -76,8 +77,9 @@ f/main()>U/io,fs{
   // one file says the same: it does not go by the text
   file:=str_concat(d,"/a.lyn")
   write_file(file,"m/a\nf/q(x:F,y:F)>F{^x/y}\nf/main()>U/io{print(q(1,2))}\n")
-  r:=proc.run([me,"--aot",file,"-o",str_concat(d,"/a")],[],"",20000)
-  bad=bad+same("--aot",str_join(proc.run([str_concat(d,"/a")],[],"",20000),"|"),"0|0.5\n")
+  bad=bad+same("--aot",qamade.file(file,str_concat(d,"/a"),[]),"")
+  r:=qamade.run_all([str_concat(d,"/a")],[],20000)
+  ?qamade.taken(r)==false{bad=bad+same("--aot",str_join(r,"|"),"0|0.5\n")}
   ok:=sys.remove_tree(d)
   ?bad==0{print("ok")}
 }

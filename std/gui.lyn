@@ -21,7 +21,7 @@ i/link
 }
 
 /// the host program: LYN_GUI_CLI, or `lyn gui` of the Lyn that runs this
-f/host(what: S) > S / io {
+f/host(what: S) > S / io,ffi {
   c := env_get("LYN_GUI_CLI")
   ?str_len(c)>0{ ^proc_run([c, what, dir()], "") }
   b := ffi_mem(4100)

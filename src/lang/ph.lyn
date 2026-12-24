@@ -1,9 +1,10 @@
 m/ph
+i/langslot
 
 /// F-PH lite — skill synth + clocks + intent route + dict + LOD alias.
 
-.f/synth(name: S) > S / fs {
-  write_file(str_concat("/tmp/lyn_mem_skill_", name), "synth")
+.f/synth(name: S) > S / io,fs {
+  write_file(langslot.path("mem_skill_", name), "synth")
   ^ name
 }
 
@@ -11,13 +12,13 @@ m/ph
   wire_out(kind, "1", "S", "-", "4")
 }
 
-.f/dict_put(k: S, v: S) > S / fs {
-  write_file(str_concat("/tmp/lyn_dict_", k), v)
+.f/dict_put(k: S, v: S) > S / io,fs {
+  write_file(langslot.path("dict_", k), v)
   ^ v
 }
 
-.f/dict_get(k: S) > S / fs {
-  read_file_soft(str_concat("/tmp/lyn_dict_", k))
+.f/dict_get(k: S) > S / io,fs {
+  read_file_soft(langslot.path("dict_", k))
 }
 
 .f/stagnate(prev: S, now: S) > B {

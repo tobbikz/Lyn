@@ -1,0 +1,55 @@
+// expect: ok
+// A variable has the type that it was made with (E325), and a list that is written has things of one type, unless it goes to what is declared as L:
+// a parameter, a field, what a function gives. What nobody knows is not said, [] and map_new() get what comes, and := makes it again.
+m/check_one_type
+i/sys
+i/proc
+
+/// what is in main. how: [] runs it, ["--check"] does not. want "" when it has to be right
+f/try(dir:S,how:L[S],body:S,want:S)>I/io,fs{
+  file:=str_concat(dir,"/a.lyn")
+  write_file(file,str_join(["m/a\nr/P{x:I}\nr/Q{y:F}\nr/Any{l:L}\nf/any(l:L)>L{^l}\nf/half(x:F)>F{^x/2}\nf/main()>U/io{\n",body,"\n}\n"],""))
+  args:=[sys.full("/proc/self/exe")]
+  %h~how{args=push(args,h)}
+  out:=str_join(proc.run(push(args,file),[],"",20000),"|")
+  ?want==""{?str_find(out,"0|")==0{^0}}:{?str_find(out,str_join(["1|lyn: ",want," (in fn a.main)"],""))==0{^0}}
+  print(str_join(["FAIL",body,"want",want,"got",out]," "))
+  ^1
+}
+f/main()>U/io,fs{
+  d:=sys.own_tmp("check_one_type")
+  bad:=0
+  c:=["--check"]
+  bad=bad+try(d,c,"x:=1\nx=\"s\"","E325: `x` is I since line 8, and here it gets S: a variable does not change its type. Give the new one another name")
+  bad=bad+try(d,c,"s:=\"a\"\n?1==1{s=2}","E325: `s` is S since line 8, and here it gets I: a variable does not change its type. Give the new one another name")
+  bad=bad+try(d,c,"ok:=1 ok=1==1","E325: `ok` is I since line 8, and here it gets B: a variable does not change its type. Give the new one another name")
+  bad=bad+try(d,c,"y:=0 y=2.5","E325: `y` is I since line 8, and here it gets F: a variable does not change its type. Write that first number as an F: 0.0")
+  bad=bad+try(d,c,"n:=3 y:=0.0 y=n","E325: `y` is F since line 8, and here it gets I: an I is not an F, only a number that is written there is: 1.0, or to_float(n)")
+  bad=bad+try(d,c,"p:=P{x:1} p=Q{y:1.0}","E325: `p` is P since line 8, and here it gets Q: a variable does not change its type. Give the new one another name")
+  bad=bad+try(d,c,"xs:=[\"a\"] %k~range(0,2){xs=[k]}","E325: `xs` is L[S] since line 8, and here it gets L[I]: a variable does not change its type. Give the new one another name")
+  bad=bad+try(d,c,"f:=|a|a+1 f=3","E325: `f` is a function since line 8, and here it gets I: a variable does not change its type. Give the new one another name")
+  bad=bad+try(d,c,"x:=1 h:=|k|{x=\"s\" ^k} print(h(1))","E325: `x` is I since line 8, and here it gets S: a variable does not change its type. Give the new one another name")
+  bad=bad+try(d,c,"x:=[1,\"a\",2.5]","E325: a list has things of one type. One with several is for what is declared as L: a parameter, a field, or what a function gives")
+  bad=bad+try(d,c,"x:=[[\"a\",1],[\"b\",2]]","E325: a list has things of one type. One with several is for what is declared as L: a parameter, a field, or what a function gives")
+  bad=bad+try(d,c,"x:=[P{x:1},Q{y:1.0}]","E325: a list has things of one type. One with several is for what is declared as L: a parameter, a field, or what a function gives")
+  bad=bad+try(d,c,"x:=[] x=[1,\"a\"]","E325: a list has things of one type. One with several is for what is declared as L: a parameter, a field, or what a function gives")
+  bad=bad+try(d,c,"%x~[1,\"a\"]{print(x)}","E325: a list has things of one type. One with several is for what is declared as L: a parameter, a field, or what a function gives")
+  bad=bad+try(d,[],"x:=1 x=2 x=x+1 print(x) x:=\"s\" print(x)","")
+  bad=bad+try(d,[],"y:=0.0 y=1\n?y/2!=0.5{print(get([],1))}","")
+  bad=bad+try(d,[],"xs:=[] xs=push(xs,1) print(xs) xs=[\"a\"] print(xs)","")
+  bad=bad+try(d,[],"xs:=[1,2.5] xs=[1] xs=push(xs,2.5) print(xs)","")
+  bad=bad+try(d,[],"xs:=[1.5] xs=[1,2]\n?get(xs,0)/2!=0.5{print(get([],1))}","")
+  bad=bad+try(d,[],"x:=json_parse(\"1\") x=\"s\" x=[1,\"a\"] print(x)","")
+  bad=bad+try(d,[],"l:=any([1,\"a\",2.5]) l=[2,\"b\"] print(l) a:=Any{l:[1,\"a\"]} print(a.l)","")
+  bad=bad+try(d,[],"m:=map_new() m=map_set(m,\"a\",1) m=map_set(m,\"b\",\"c\") print(m)","")
+  bad=bad+try(d,[],"f:=|a|a+1 f=|b|b*2 print(f(3)) fs:=[|a|a,|b|b+1] print(len(fs))","")
+  bad=bad+try(d,[],"o:=None o=Some(1) print(o)","")
+  bad=bad+try(d,[],"print(json_stringify([1,\"a\",2.5]))","")
+  // --safe-check says it too, and asks for more: there a variable gets its value once (E570)
+  bad=bad+try(d,["--safe-check"],"x:=1\nx=\"s\"","E325: `x` is I since line 8, and here it gets S: a variable does not change its type. Give the new one another name")
+  ok:=write_file(sys.join(d,"b.lyn"),"m/b\nf/main()>U/io{\nx:=1\nx=2\nprint(x)\n}\n")
+  out:=str_join(proc.run([sys.full("/proc/self/exe"),"--safe-check",sys.join(d,"b.lyn")],[],"",20000),"|")
+  ?str_contains(out,"E570")==false{bad=bad+1 print(out)}
+  left:=sys.remove_tree(d)
+  ?bad==0{print("ok")}
+}

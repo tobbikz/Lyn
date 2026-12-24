@@ -4,7 +4,7 @@ m/csv
 ///   rows := csv.read(text)          list of rows, each a list of texts
 ///   s := csv.line(["a","b,c"])      a,"b,c"
 
-.f/read(s:S)>L[L]/io{
+.f/read(s:S)>L[L]/io,ffi{
   out:=[]
   row:=[]
   n:=str_len(s)

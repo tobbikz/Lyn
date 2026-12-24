@@ -1,8 +1,8 @@
 // expect: rw-p
 m/stack
-f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
+f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
 /// nothing on the stack can be run as code
-f/main()>U/io{
+f/main()>U/io,ffi{
   fd:=ffi_int(ffi_sym(0,"open"),["/proc/self/maps",0])
   b:=c("calloc",[1,1048577])
   at:=0

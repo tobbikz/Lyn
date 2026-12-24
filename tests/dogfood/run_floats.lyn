@@ -5,6 +5,7 @@
 m/run_floats
 i/sys
 i/proc
+i/qamade
 r/P{x:F l:L[F]}
 f/q(x:F,y:F)>F{^x/y}
 f/ap(g:Fn)>F{^g(1,2)}
@@ -55,10 +56,12 @@ f/main()>U/io,fs{
     bad:=0
     ?all()!=want{bad=1 print(all())}
     ?str_join(proc.run_quiet([me,"prof",file,"x"],[],"",20000),"|")!=str_join(["0|",want,"\n"],""){bad=1 print("prof")}
-    r:=proc.run_quiet([me,"--aot",file,"-o",str_concat(d,"/a")],[],"",20000)
-    ?str_join(proc.run_quiet([str_concat(d,"/a"),"x"],[],"",20000),"|")!=str_join(["0|",want,"\n"],""){bad=1 print("--aot")}
+    why:=qamade.file(file,str_concat(d,"/a"),[])
+    ?why!=""{bad=1 print(why)}
+    b:=qamade.run([str_concat(d,"/a"),"x"],[],20000)
+    ?qamade.taken(b)==false and str_join(b,"|")!=str_join(["0|",want,"\n"],""){bad=1 print("--aot")}
     write_file(str_concat(d,"/a.lyn"),"m/a\nf/q(x:F)>F{^x}\nf/main()>U/io{print(q(json_parse(\"9007199254740993\")))}\n")
-    r=proc.run([me,str_concat(d,"/a.lyn")],[],"",20000)
+    r:=proc.run([me,str_concat(d,"/a.lyn")],[],"",20000)
     ?str_find(get(r,1),"lyn: E317: no F is 9007199254740993: they have 53 bits (in fn a.main) at ")!=0{bad=1 print(r)}
     ok:=sys.remove_tree(d)
     ?bad==0{print("ok")}

@@ -3,7 +3,7 @@ i/sys
 i/web
 
 /// What http_get asks for: the page at an address to the standard output. 5 seconds and 1 MB at most; ends with 1 without it.
-f/main()>U/io,fs{
+f/main()>U/io,fs,ffi,net{
   r:=ffi_call(ffi_sym(0,"alarm"),[5])
   p:=sys.join(sys.own_tmp("lyn_get"),str_int(sys.pid()))
   s:=web.save(get(args(),0),p,5000)

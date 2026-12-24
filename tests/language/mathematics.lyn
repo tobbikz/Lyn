@@ -9,7 +9,7 @@ f/near(what:S,got:F,want:F)>I/io{
   print(str_concat(what," is wrong"))
   ^1
 }
-f/main()>U/io{
+f/main()>U/io,ffi{
   pi:=3.141592653589793
   b:=near("sin",sin(1.0),0.8414709848078965)
   b=b+near("sin far",sin(1000000.0),0.0-0.34999350217129294)

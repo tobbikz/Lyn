@@ -3,8 +3,8 @@ m/proc
 /// Programs that keep running beside us: started without a shell, with pipes or a terminal.
 /// They end when we end. Linux; one more file per system later (docs: std/sys.lyn).
 
-f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
-f/ci(n:S,a:L)>I/io{^ffi_int(ffi_sym(0,n),a)}
+f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
+f/ci(n:S,a:L)>I/io,ffi{^ffi_int(ffi_sym(0,n),a)}
 
 /// list of texts as C wants it: pointers and a zero
 f/pointers(a:L[S])>I/io{
@@ -20,7 +20,9 @@ f/pointers(a:L[S])>I/io{
 /// the same, for who calls execvp by itself
 .f/table(a:L[S])>I/io{^pointers(a)}
 /// in the new process: never comes back
-f/become(argv:L[S],env:L[S],table:I)>I/io{
+f/become(argv:L[S],env:L[S],table:I)>I/io{^become_or(argv,env,table,0)}
+/// note: where to write why it could not, for who started it, or 0
+f/become_or(argv:L[S],env:L[S],table:I,note:I)>I/io{
   i:=0
   r:=0
   k:=0
@@ -34,6 +36,7 @@ f/become(argv:L[S],env:L[S],table:I)>I/io{
   /// signals we ignore must reach it
   r=c("signal",[13,0])
   r=ci("execvp",[get(argv,0),table])
+  ?note!=0{r=ffi_put(note,0,8,ffi_get(c("__errno_location",[]),0,4))}
   r=c("_exit",[127])
   ^0
 }
@@ -129,15 +132,25 @@ f/pair()>L[I]/io{
 /// run a program to its end: [how it ended, what it wrote with its errors]. `input` is its standard
 /// input. More than `ms` milliseconds: it is killed and ends with 124; 0 is no limit.
 .f/run(argv:L[S],env:L[S],input:S,ms:I)>L[S]/io{
-  p:=begin(argv,env,input,true)
+  p:=begin(argv,env,input,true,0)
   ^finish(p,ms)
 }
 /// the same without its errors
 .f/run_quiet(argv:L[S],env:L[S],input:S,ms:I)>L[S]/io{
-  p:=begin(argv,env,input,false)
+  p:=begin(argv,env,input,false,0)
   ^finish(p,ms)
 }
-f/begin(argv:L[S],env:L[S],input:S,errors:B)>L[I]/io{
+/// without input, and one thing more: 0 when it started, or the number of why not (2 it is not there, 13 it may not)
+.f/run_why(argv:L[S],env:L[S],ms:I,errors:B)>L[S]/io{
+  /// memory that both have
+  note:=c("mmap",[0,4096,3,33,0-1,0])
+  p:=begin(argv,env,"",errors,note)
+  r:=finish(p,ms)
+  no:=ffi_get(note,0,8)
+  k:=c("munmap",[note,4096])
+  ^push(r,str_int(no))
+}
+f/begin(argv:L[S],env:L[S],input:S,errors:B,note:I)>L[I]/io{
   table:=pointers(argv)
   b:=pair()
   /// the input waits in memory: neither side can block the other
@@ -158,7 +171,7 @@ f/begin(argv:L[S],env:L[S],input:S,errors:B)>L[I]/io{
     nul:=get(b,1)
     ?errors==false{nul=ci("open",["/dev/null",2])}
     r=ci("dup2",[nul,2])
-    r=become(argv,env,table)
+    r=become_or(argv,env,table,note)
   }
   r=ci("close",[in])
   r=ci("close",[get(b,1)])

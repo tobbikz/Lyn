@@ -8,7 +8,7 @@ f/open(at:I,n:I)>U/io{
   r:=pack.bytes(4,at,n)
   ?len(r)<2{print("refused")}:{?get(r,1)==0{print("refused")}:{print(str_join([str_int(get(r,1)),str_slice(ffi_str(get(r,0)),0,9)]," "))}}
 }
-f/main()>U/io{
+f/main()>U/io,ffi{
   b:=hash.from64("/Td6WFoAAArh+wyhAgAhARYAAAB0L+Wj4ACVAAtdADOb7Mggr8MDwAAAAACAhwjOfGBQ+B4G6YobHJwruknBUvS+C10wtTkQHFdCyQABP5YBAAAAcNSD0Lbp3xwCAAAAAApZWg==")
   /// 64 more after it, as mem_unpack asks
   p:=ffi_mem(get(b,1)+64)

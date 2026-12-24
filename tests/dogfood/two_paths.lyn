@@ -1,4 +1,4 @@
-// expect: 157 programs, 150 from seed 1: the same with the optimizer and without it
+// expect: 158 programs, 150 from seed 1: the same with the optimizer and without it
 // limit: 60
 /// Programs made at random, each one run twice: as always, and with LYN_OPT=0, that has nothing of the optimizer. The output, the errors and how it ends have to
 /// be the same. One that is not is made as short as it can be, and printed. The seed says which program it is, always the same one.
@@ -38,8 +38,14 @@ f/float(g:I)>S/io{^pick(g,["0.0","0.1","0.5","1.0","1.25","2.0","3.0","7.5","0.0
 f/whole(g:I,e:See,k:I)>S/io{
   v:=pick(g,e.i)
   ?k<=0 or chance(g,30)==true{?chance(g,72)==true{^v} ^small(g)}
-  o:=rnd(g,20)
+  o:=rnd(g,22)
   a:=whole(g,e,k-1)
+  ?o>=20{
+    /// what is left of the same one by one number, beside something with another
+    c:=pick(g,["2","4","8","16","3","7","10"])
+    q:=pick(g,["3","5","7","9","10","1000003","2","8"])
+    ^j(["((",v,"-",v,"/",c,"*",c,")",pick(g,["+","-","+"]),pick(g,[j(["(",v,"/",q,"*",q,")"]),j(["(",v,"-",v,"/",q,"*",q,")"]),j(["(",v,"/",q,")"])]),")"])
+  }
   ?o<7{^j(["(",a,"+",whole(g,e,k-1),")"])}
   ?o<10{^j(["(",a,"-",whole(g,e,k-1),")"])}
   ?o<13{^j(["(",a,"*",pick(g,["2","3","4","5","7","10"]),")"])}
@@ -127,15 +133,20 @@ f/loop(g:I,e:See,kind:I,deep:I,d:I)>L[S]/io{
   o:=rnd(g,100)
   near:=z
   steps:=false
+  many:=str_len(far)>2 or far=="48" or far=="60"
   in:=with_i(e,z)
   ?o<34 and kind!=1{
+    many=true
     ?chance(g,85)==true or len(e.us)==0{out=push(out,j([tab(d),"%",z,"~",pick(g,e.xs),"{"]))}:{
       out=push(out,j([tab(d),"%",z,"~",pick(g,e.us),"{"]))
       in=with_f(e,z)
       near=""
     }
   }:{
-    ?chance(g,16)==true{far=pick(g,["n","len(xs)"])}
+    ?chance(g,16)==true{
+      far=pick(g,["n","len(xs)"])
+      many=true
+    }
     ?o<82{
       from:=pick(g,["0","0","0","0","1","2","a"])
       ?from=="2" and chance(g,60)==true{far="3"}
@@ -159,7 +170,18 @@ f/loop(g:I,e:See,kind:I,deep:I,d:I)>L[S]/io{
     ?i<n{
       more:=10
       ?deep==0{more=38}
-      ?deep<2 and chance(g,more)==true{out=all(out,loop(g,in,kind,deep+1,d+1))}:{out=push(out,one(g,in,near,d+1))}
+      ?deep<2 and chance(g,more)==true{
+        /// in one with many rounds, only one more: three of them take minutes, and all of the memory, without the optimizer
+        down:=deep+1
+        ?many==true{down=2}
+        out=all(out,loop(g,in,kind,down,d+1))
+      }:{out=push(out,one(g,in,near,d+1))}
+    }
+  }
+  /// something is always the same from the second round on
+  ?chance(g,22)==true{
+    ?len(e.mf)>0 and (len(e.mi)==0 or chance(g,35)==true){out=push(out,j([tab(d+1),pick(g,e.mf),"=",float(g)]))}:{
+      ?len(e.mi)>0{out=push(out,j([tab(d+1),pick(g,e.mi),"=",pick(g,["0","1","3","5","7","0-1","0-9","16","100","123456789"])]))}
     }
   }
   ?steps==true{out=push(out,j([tab(d+1),z,"=",z,"+1"]))}
@@ -215,11 +237,18 @@ f/makes(g:I,f:S,helped:B)>L[S]/io{
   ?len(t)>0{deep=1}
   out=all(out,loop(g,e,k,deep,1))
   ?chance(g,35)==true{out=all(out,loop(g,e,k,deep,1))}
-  %v~mi{?chance(g,75)==true{out=push(out,j(["  print(",v,")"]))}}
-  %v~mf{?chance(g,75)==true{out=push(out,j(["  print(",v,")"]))}}
-  %v~ys{out=push(out,j(["  print(",v,")"]))}
-  %v~ws{out=push(out,j(["  print(",v,")"]))}
-  %v~p{out=push(out,j(["  print(",v,")"]))}
+  /// a loop for nothing: nobody reads what it leaves
+  ?chance(g,12)==true{
+    v:=name(g,"u")
+    out=push(out,j(["  ",v,":=",small(g)]))
+    out=all(out,loop(g,See{i:push(ri,v) f:rf xs:["xs"] us:["us"] mi:[v] mf:[] ys:[] ws:[] p:[] t:[] h:false},0,1,1))
+  }
+  %v~mi{?chance(g,62)==true{out=push(out,j(["  print(",v,")"]))}}
+  %v~mf{?chance(g,62)==true{out=push(out,j(["  print(",v,")"]))}}
+  /// what is in them, and if it is like what is in others
+  %v~ys{out=push(push(out,j(["  print(",v,")"])),j(["  print([",v,"==xs,",v,"==list_slice(xs,0,len(",v,")),",v,"!=list_rev(list_rev(",v,"))])"]))}
+  %v~ws{out=push(push(out,j(["  print(",v,")"])),j(["  print([",v,"==us,",v,"==list_slice(us,0,len(",v,")),",v,"!=list_rev(list_rev(",v,"))])"]))}
+  %v~p{out=push(push(out,j(["  print(",v,")"])),j(["  print([",v,"==P{x:",v,".x y:",v,".y z:",v,".z},[",v,"]!=[P{x:n y:b z:a}]])"]))}
   %v~t{out=push(out,j(["  print(",v,")"]))}
   out=push(out,"  ^0")
   ^push(out,"}")
@@ -258,7 +287,7 @@ f/program(seed:I)>L[S]/io{
 /// ---- both ways
 
 /// how it ended and what it said, its errors too. More than 20 seconds: 124
-f/ended(p:L[I])>L[S]/io{
+f/ended(p:L[I])>L[S]/io,ffi{
   out:=get(p,2)
   n:=0
   k:=1
@@ -403,7 +432,7 @@ f/main()>U/io,fs{
   first:=told("LYN_SEED",1)
   /// those that found each fault that there was, the day that this was made. When what makes programs changes they are others: look for them again
   before:=[]
-  ?env_get("LYN_TRY")=="" and env_get("LYN_SEED")==""{before=[1676,2332,3339,6895,8840,9236,41]}
+  ?env_get("LYN_TRY")=="" and env_get("LYN_SEED")==""{before=[29,619,1507,1829,2382,2663,10612,23999]}
   n:=told("LYN_TRY",150)
   ?env_get("LYN_SHOW")!=""{
     print(str_join(program(first),"\n"))
@@ -434,7 +463,7 @@ f/main()>U/io,fs{
     }
     i=i+1
   }
-  ok=sys.remove_tree(d)
+  left:=sys.remove_tree(d)
   ?late>0{print(str_concat(str_int(late)," of them took too long without the optimizer: not compared"))}
   ?wrong>0{
     print(j([str_int(wrong)," of the first ",str_int(i)," programs: not the same"]))

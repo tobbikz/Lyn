@@ -1,0 +1,83 @@
+// expect: ok
+// What the modules of src/lang keep with a name, and what html_eval and css_eval get, is in no file of /tmp whose name others can guess: it is in a folder
+// that only this user can open, or in none. A name cannot leave that folder.
+m/lang_slots
+i/sys
+i/proc
+i/mem
+i/state
+i/skill
+i/grow
+i/ph
+i/prov
+i/scar
+i/tr
+i/worlds
+i/hf
+i/sql
+f/same(what:S,got:S,want:S)>I/io{
+  ?got==want{^0}
+  print(str_join([what,"gave",got,"and not",want]," "))
+  ^1
+}
+f/work(d:S)>I/io,fs{
+  bad:=0
+  evil:="../../x/..\\y:%z"
+  %k~["a",evil]{
+    x:=mem.put(k,"1")
+    x=state.put(k,"2")
+    x=skill.register(k,"3")
+    x=ph.dict_put(k,"4")
+    x=prov.stamp(k,"5")
+    x=scar.r(k,"6")
+    x=sql.put_row(k,"7")
+    bad=bad+same(k,str_join([mem.get(k),state.at(k),skill.get(k),ph.dict_get(k),prov.recall(k),scar.why(k),sql.get_row(k)],""),"1234567")
+    x=grow.deepen(k)
+    x=skill.register(k,"3")
+    bad=bad+same(k,str_join([skill.get(k),grow.level(k)],""),"deepdeep")
+    x=worlds.fork(k,mem.path(k))
+    bad=bad+same(k,worlds.read(k),"1")
+    %p~[mem.path(k),worlds.sandbox(k),hf.replay_path(k),sql.path(k)]{?sys.dir(p)!=d{bad=bad+same("a folder",p,d)}}
+  }
+  t:=tr.audit("one")
+  bad=bad+same("not here",mem.get("nobody"),"")
+  /// two that are not the same name are not the same file
+  y:=mem.put("a/b","1")
+  y=mem.put("a%2fb","2")
+  bad=bad+same("two names",str_concat(mem.get("a/b"),mem.get("a%2fb")),"12")
+  ^bad
+}
+f/main()>U/io,fs,ffi{
+  ?len(args())>0{
+    d:=sys.own_tmp("lyn_lang")
+    ?work(d)==0{print("fine")}
+    ?sys.windows()==false{?get(sys.look(d,false),3)!=448{print("others can open it")}}
+  }:{
+    top:=sys.join(sys.own_tmp("lang_slots"),str_int(sys.pid()))
+    ok:=sys.mkdirs(top)
+    me:=sys.full("/proc/self/exe")
+    bad:=same("the modules",get(proc.run([me,"lang_slots.lyn","x"],[str_concat("TMPDIR=",top)],"",20000),1),"fine\n")
+    /// nothing is there but that folder
+    bad=bad+same("files",str_int(len(list_dir(top))),"1")
+    ok2:=sys.remove_tree(top)
+    /// a link that somebody left at the names of before, where that is possible
+    mine:=sys.join(sys.own_tmp("lang_slots"),str_concat("mine",str_int(sys.pid())))
+    x:=write_file(mine,"mine")
+    %n~["/tmp/lyn_html_kit.html","/tmp/lyn_css_kit.css"]{
+      ok2=sys.unlink(n)
+      ?ffi_int(ffi_sym(0,"symlink"),[mine,n])==0{
+        x=html_eval("<p>x</p>")
+        x=css_eval("p{a:b}")
+        bad=bad+same(n,read_file(mine),"mine")
+        ok2=sys.unlink(n)
+      }
+    }
+    ok2=sys.unlink(mine)
+    bad=bad+same("html",html_eval("<p>a&amp;b</p>"),"Tn|{\"tags\":[\"p\"],\"text\":\"a&b\"}")
+    /// more than what is read at once
+    long:="<b>"
+    @str_len(long)<200000{long=str_concat(long,"word ")}
+    bad=bad+same("long",str_int(str_count(html_eval(long),"word")),str_int(str_count(long,"word")))
+    ?bad==0{print("ok")}
+  }
+}

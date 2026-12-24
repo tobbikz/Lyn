@@ -29,7 +29,7 @@ f/size(n:I,h:B)>S{
   ?v<10{^str_join([str_int(v),".",str_int(rest*10/1024),get(u,i)],"")}
   ^str_concat(str_int(v),get(u,i))
 }
-f/show(name:S,path:S,f:S)>I/io{
+f/show(name:S,path:S,f:S)>I/io,ffi{
   k:=sys.look(path,false)
   t:=name
   ?get(k,0)==2{t=str_concat(name,"/")}

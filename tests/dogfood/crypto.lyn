@@ -16,7 +16,7 @@ i/big
 i/scram
 /// published examples: FIPS 180-4, RFC 7748 5.2, RFC 5903 8.1, RFC 8439 2.4.2 and 2.5.2, AES-GCM test case 2 of its authors, RFC 7677 3
 f/x(s:S)>I/io{^hash.from_hex(s)}
-f/main()>U/io{
+f/main()>U/io,ffi{
   print(hash.text(384,"abc"))
   print(hash.text(512,"abc"))
   print(hash.hex(big.x25519(x("a546e36bf0527c9d3b16154b82465edd62144c0ac1fc5a18506a2244ba449ac4"),x("e6db6867583030db3594c1a424b15f7c726624ec26b3353b10a903a6d0ab1c4c")),32))

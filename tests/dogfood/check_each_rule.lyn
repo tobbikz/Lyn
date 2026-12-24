@@ -1,0 +1,102 @@
+// expect: messages without a program that shows them: 0
+// Each E3xx message that is written in src/ has a program here that ends with it (#743). A new one without its program makes the count grow, and
+// this test fails: write the program in rows(). First what the file is, then how: "c" --check, "r" it runs.
+m/check_each_rule
+i/sys
+i/proc
+
+f/rows()>L[L[S]]{
+  ^[
+    ["c","x:=1 x=\"s\""],["c","x:=0 x=2.5"],["c","x:=1.0 n:=2 x=n"],["t","f/g(x:I)>I{x=\"s\" ^1}"],["c","x:=[1,\"a\"]"],
+    ["c","nope()"],["c","x:=sys.nope()"],
+    ["c","graft_set(\"a\",\"b\")"],
+    ["c","print(str_int(1,2))"],["c","h:=|x|x print(h(1,2))"],["r","print(ap0(|x|x))"],["r","print(ap0(two))"],
+    ["c","break"],
+    ["c","p:=P{x:1} print(p.z)"],["c","p:=P{x:1} print(p.z())"],["r","print(first([P{x:1}]).z)"],["r","print(first([5]).z)"],
+    ["c","p:=P{}"],["c","p:=P{x:1 x:2}"],["c","p:=P{x:\"a\"}"],
+    ["t","f/g(x:Zapato)>I{^1}"],["t","f/g(x:Poinr)>I{^1}"],["t","f/g(x:Hid)>I{^1}"],
+    ["c","print(twice([\"a\"]))"],["c","print(len(ls([1])))"],["t","f/g()>L[I]{^[\"a\"]}"],
+    ["c","print(q)"],["t","f/g()>I{print(1) ^1}"],["t","f/g()>S{^sh_eval(\"a\")}"],["c","x:=http_get(\"a\")"],["c","x:=html_write(\"a\",\"b\")"],
+    ["c","print(read_file(\"a\"))"],["c","r:=reads()"],["c","x:=ffi_call(1,[])"],
+    ["r","print(says(1))"],
+    ["t","f/g(n:I)>I{?n>1{^1}}"],["c","x:=other.hidden()"],["t","f/ls(n:I)>I{^1}"],
+    ["c","print(half(9007199254740993))"],["r","print(half(json_parse(\"9007199254740993\")))"],
+    ["c","n:=2 print(n*1.5)"],["c","print(1/2*1.5)"],
+    ["c","print(str_len(5))"],["c","h:=|x|x+1 print(h(\"a\"))"],["r","print(str_len(json_parse(\"5\")))"],
+    ["c","print(\"a\"*2)"],["r","print(json_parse(\"[]\")*2)"],
+    ["c","?1{print(1)}"],["c","print(1<\"a\")"],["c","print([1]==1)"],["c","h:=|x|x print(h==h)"],["r","print(js([two])==js([two]))"],["r","a:=[] b:=[] %k~range(0,21000){a=[a] b=[b]} print(js(a)==js(b))"],["r","print(json_parse(\"[]\")<2)"],
+    ["r","a:=[] %k~range(0,21000){a=[a]} print(canon_eq(js(a),js(a)))"],
+    ["t","f/g()>I/zapato{^1}"],["t","f/g()>I/fz{^1}"],
+    ["c","print(9223372036854775808)"],
+    ["c",many("(",40000)]
+  ]
+}
+f/many(s:S,n:I)>S{
+  ?n<2{^s}
+  ^str_concat(many(s,n/2),many(s,n-n/2))
+}
+f/says(me:S,dir:S,row:L[S])>S/io,fs{
+  file:=str_concat(dir,"/a.lyn")
+  t:="m/a\ni/sys\ni/other\nr/P{x:I}\nr/Point{x:I}\nf/js(l:L)>Json{^l}\nf/first(l:L)>Json{^get(l,0)}\nf/two(a:I,b:I)>I{^a+b}\nf/ap0(h1:Fn)>I{^h1()}\nf/twice(x:L[I])>I{^2}\nf/ls(x:L[S])>L[S]{^x}\nf/half(x:F)>F{^x*0.5}\nf/reads()>S/io,fs{^read_file(\"a\")}\nf/says(n:I)>I{^json_parse(\"\\\"a\\\"\")}\n"
+  how:=get(row,0)
+  ?how=="t"{t=str_join([t,get(row,1),"\nf/main()>U/io{\n}\n"],"")}:{t=str_join([t,"f/main()>U/io{\n",get(row,1),"\n}\n"],"")}
+  write_file(file,t)
+  ?how=="r"{^get(proc.run([me,file],[],"",20000),1)}
+  ^get(proc.run([me,"--check",file],[],"",20000),1)
+}
+/// the texts between " in a file that have an E3 and two digits
+f/messages(path:S)>L[S]/io,fs{
+  out:=[]
+  %line~str_split(read_file(path),"\n"){
+    inside:=true
+    %p~str_split(line,"\""){
+      inside=not inside
+      at:=str_find(p,"E3")
+      ?at>=0 and inside{?str_slice(p,at+4,at+6)==": "{out=push(out,p)}}
+    }
+  }
+  ^out
+}
+/// has the text everything of the message, but what is put in where it has a %? In its order
+f/is_it(text:S,m:S)>B{
+  s:=text
+  first:=true
+  %p0~str_split(m,"%"){
+    p:=p0
+    ?first==false{
+      n:=1
+      ?str_slice(p,0,2)=="ll"{n=3}
+      p=str_slice(p,n,str_len(p))
+    }
+    first=false
+    at:=str_find(s,p)
+    ?at<0{^false}
+    s=str_slice(s,at+str_len(p),str_len(s))
+  }
+  ^true
+}
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("check_each_rule")
+  write_file(str_concat(d,"/other.lyn"),"m/other\ni/third\nf/hidden()>I{^1}\n")
+  write_file(str_concat(d,"/third.lyn"),"m/third\nr/Hid{x:I}\n")
+  got:=[]
+  %r~rows(){
+    t:=says(me,d,r)
+    ?str_find(t,"E3")<0{print(str_join(["no error of --check in ",str_slice(get(r,1),0,60)," : ",t],""))}
+    got=push(got,t)
+  }
+  n:=0
+  all:=0
+  %f~["front/x86_64/fe.S","front/x86_64/fe_surface.S","host/x86_64/text.S","host/x86_64/kits.S","host/x86_64/jit.S","host/x86_64/json.S","host/x86_64/spine.S","host/x86_64/words.S"]{
+    %m~messages(str_concat("../../src/",f)){
+      seen:=false
+      all=all+1
+      %t~got{?is_it(t,m){seen=true}}
+      ?seen==false{n=n+1 print(str_join(["nothing shows ",f," ",m],""))}
+    }
+  }
+  ok:=sys.remove_tree(d)
+  print(str_join(["qa-note: messages of the checker: ",str_int(all),", without a program that shows them: ",str_int(n)],""))
+  print(str_concat("messages without a program that shows them: ",str_int(n)))
+}

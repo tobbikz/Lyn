@@ -118,7 +118,7 @@ f/tell(fd:I,s0:S)>I/io{
   }
   ^0
 }
-f/serve(l:I,xs:L[S])>I/io{
+f/serve(l:I,xs:L[S])>I/io,net{
   fd:=net.accept(l)
   h:=net.reader(fd,3000)
   s:=net.line(h)
@@ -131,7 +131,7 @@ f/serve(l:I,xs:L[S])>I/io{
   ?str_contains(what,"WAIT")==true{^0}
   ^net.close(fd)
 }
-f/main()>U/io,fs{
+f/main()>U/io,fs,ffi,net{
   xs:=cases()
   l:=net.listen(0)
   port:=net.port_of(l)

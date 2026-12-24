@@ -13,7 +13,7 @@ i/pack
 i/sys
 i/x509
 
-f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
+f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
 f/good()>L[S]{^[
   "gz|AecAGP8fiwgAAAAAAAL/7ZhLDoIwFEU7dhVvBbSlH6YugE1A8BeRJlgH7t7qwEHFOCCtJNwzOGV+uX3p6zhLjghUxrzOQHxOfFupBCPDMnC7+mYkYiul402W/K3W3/K31ug4fyUsI4H8k7NvRkcQBEEQBEEQBEHQopTi/efdIvc/WkpGZYf3f2q84+2f9z9CyI/9j7bY/2ShvZM/7qg/DecNA6uj4AXf1m441OEPSNj/id6/Oy+rMup/9RwXVKP/yRlmwC8zQPVWk//P+S+i+a+ULBXmfw76cPWjBQAAAAAA6+EBo6M5tQAoAAA=",
   "gz two|k+/mYAABpv9vbxjyNSjwtD6UW2rOsOTK5wkC4UJHfnvLdPYJCN23r0l9HzJp4cOb1+QOGUf/ralc/XmaxYWWdZuPHfKx151pkfpf69PW+qsKf//tDU3q/sv/vkPVmAECGpZKFP6/uufJ/34L9z2qd/4v3s1osO9pG4MIA4M8wvKrhnyHFESOfTSv7ipv+qQhEsZ/QDUn6UpE5iKLimpPdt+OTmdn8X33mRJb7fXPZi05pVJ8TS87bJ3Srbrvp3duPifInfvgp0e7tbFpVk2hlXzlriOv+xZYzn11xe7MR5FP3Ctu/O9/Z382+77432p7niOMf8PFwwO2i06IM/7+v/yft+H/3ot7D/65f2jK/roQkIMu9JnrT3ygBnIjNgAA",

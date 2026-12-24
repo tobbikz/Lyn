@@ -8,8 +8,8 @@ i/dns
 ///   s := net.line(h)   ok := net.need(h,n)   p := net.at(h)   r := net.skip(h,n)   net.lost(h)
 ///   net.send(fd,ptr,n)   net.say(fd,"text")   net.listen(port)   net.accept(fd)   net.close(fd)
 
-f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
-f/ci(n:S,a:L)>I/io{^ffi_int(ffi_sym(0,n),a)}
+f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
+f/ci(n:S,a:L)>I/io,ffi{^ffi_int(ffi_sym(0,n),a)}
 f/g(h:I,o:I)>I/io{^ffi_get(h,o,8)}
 f/p(h:I,o:I,v:I)>I/io{^ffi_put(h,o,8,v)}
 f/errno()>I/io{^ffi_get(c("__errno_location",[]),0,4)}
@@ -25,7 +25,7 @@ f/errno()>I/io{^ffi_get(c("__errno_location",[]),0,4)}
   r=ffi_free(t)
   ^k>0
 }
-f/try(a:L[I],port:I,ms:I)>I/io{
+f/try(a:L[I],port:I,ms:I)>I/io,net{
   fam:=2
   ?len(a)==16{fam=10}
   /// 2048 | 524288: does not wait, closed in programs we start
@@ -63,7 +63,7 @@ f/try(a:L[I],port:I,ms:I)>I/io{
   ^fd
 }
 /// every address the name has, one after another
-.f/dial(host:S,port:I,ms:I)>I/io{
+.f/dial(host:S,port:I,ms:I)>I/io,net{
   all:=dns.find(host,ms)
   ?len(all)==0{
     /// 113: no route to that host
@@ -77,7 +77,7 @@ f/try(a:L[I],port:I,ms:I)>I/io{
   ^0-1
 }
 /// a server for this computer only. port 0: any free one, see port_of
-.f/listen(port:I)>I/io{
+.f/listen(port:I)>I/io,net{
   fd:=ci("socket",[2,524289,0])
   t:=ffi_mem(16)
   r:=c("memset",[t,0,16])
@@ -104,7 +104,7 @@ f/try(a:L[I],port:I,ms:I)>I/io{
   r=ffi_free(t)
   ^v
 }
-.f/accept(fd:I)>I/io{^ci("accept",[fd,0,0])}
+.f/accept(fd:I)>I/io,net{^ci("accept",[fd,0,0])}
 .f/close(fd:I)>I/io{^ci("close",[fd])}
 /// all of it, or false. A pipe works too
 .f/send(fd:I,b:I,n:I)>B/io{

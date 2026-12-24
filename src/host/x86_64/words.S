@@ -682,6 +682,38 @@ wdigits:
 
 /* ---- maps ------------------------------------------------------------------------------------------------------------------------ */
 
+/* The hash of a name goes with two numbers that this process takes from the system when it starts, and that nobody else knows. With numbers that all know,
+ * who chooses the names (a JSON that comes from outside) chooses them with one hash, and then each one is compared with all the others: 16,000 of
+ * them took 600 ms and not 1. The order of a map is not that of its hashes, so it does not change. What it is not: a proof for cryptography */
+	.section .init_array,"aw"
+	.align	8
+	.quad	w_boot
+	.data
+	.balign	16
+w_seed:	.quad	0x9E3779B97F4A7C15, 0xD6E8FEB86659FD93
+	.text
+	.type	w_boot, @function
+w_boot:	subq	$24, %rsp
+	movq	%rsp, %rdi
+	movl	$16, %esi
+	xorl	%edx, %edx
+	call	getrandom@PLT
+	cmpq	$16, %rax
+	je	1f
+	rdtsc					/* the system gives none: better than nothing */
+	shlq	$32, %rdx
+	orq	%rdx, %rax
+	movq	%rax, (%rsp)
+	addq	%rsp, %rax
+	movq	%rax, 8(%rsp)
+1:	movq	(%rsp), %rax
+	xorq	%rax, w_seed(%rip)
+	movq	8(%rsp), %rax
+	xorq	%rax, w_seed+8(%rip)
+	addq	$24, %rsp
+	ret
+	.size	w_boot, .-w_boot
+
 /* rsi a text > r8d its hash. rsi, rdi, r9 to r11 are kept */
 	.type	mhash, @function
 mhash:
@@ -703,9 +735,9 @@ mhash:
 	movq	%xmm0, %rax
 	psrldq	$8, %xmm0
 	movq	%xmm0, %rdx
-2:	movabsq	$0x9E3779B97F4A7C15, %rcx
+2:	movq	w_seed(%rip), %rcx
 	xorq	%rcx, %rax
-	movabsq	$0xD6E8FEB86659FD93, %rcx
+	movq	w_seed+8(%rip), %rcx
 	xorq	%rcx, %rdx
 	mulq	%rdx
 	xorq	%rdx, %rax
@@ -761,6 +793,7 @@ mhash:
 /* the names rdi, the first rdx of them, and the name rsi > rax which one, or -1; r8d its hash and ZF when they have an index (mhead) */
 	.globl	mfind
 	.type	mfind, @function
+	.globl	mfind
 mfind:
 	pushq	%rbx
 	pushq	%r12
@@ -1257,9 +1290,9 @@ nat_mapor:
 	movq	%xmm1, %rax
 	psrldq	$8, %xmm1
 	movq	%xmm1, %rdx
-	movabsq	$0x9E3779B97F4A7C15, %r10
+	movq	w_seed(%rip), %r10
 	xorq	%r10, %rax
-	movabsq	$0xD6E8FEB86659FD93, %r10
+	movq	w_seed+8(%rip), %r10
 	xorq	%r10, %rdx
 	mulq	%rdx
 	xorq	%rdx, %rax
