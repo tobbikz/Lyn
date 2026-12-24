@@ -863,6 +863,7 @@ die:
 	.string	"open %s"
 	.text
 	.p2align 4
+	.globl	fopen_text
 	.type	fopen_text, @function
 fopen_text:				/* fopen, but a folder is a miss: its size is not one */
 	pushq	%rbx
@@ -872,7 +873,13 @@ fopen_text:				/* fopen, but a folder is a miss: its size is not one */
 	je	1f
 	movq	%rax, %rdi
 	call	fgetc@PLT
-	movq	%rbx, %rdi
+	movl	%eax, %edi			/* back it goes: a pipe cannot be read again from its start */
+	testl	%eax, %eax
+	js	2f
+	movq	%rbx, %rsi
+	call	ungetc@PLT
+	jmp	1f
+2:	movq	%rbx, %rdi
 	call	ferror@PLT
 	testl	%eax, %eax
 	je	1f
@@ -884,8 +891,8 @@ fopen_text:				/* fopen, but a folder is a miss: its size is not one */
 	ret
 	.size	fopen_text, .-fopen_text
 
-	.type	fread_all, @function
-fread_all:				/* FILE* > text in the arena: to the end, for /proc and pipes say no size */
+	.type	fread_raw, @function
+fread_raw:				/* FILE* > rax its text, of fe_malloc, with a zero after it, rdx how long: to the end, for /proc and pipes say no size */
 	pushq	%rbx
 	pushq	%rbp
 	pushq	%r12
@@ -931,23 +938,38 @@ fread_all:				/* FILE* > text in the arena: to the end, for /proc and pipes say 
 	call	fe_realloc
 	movq	%rax, %rbp
 	jmp	2b
-3:	leaq	1(%r13), %rdi
-	call	aalloc
-	movq	%rax, %r12
-	movq	%rax, %rdi
-	movq	%rbp, %rsi
+3:	movb	$0, 0(%rbp,%r13)
+	movq	%rbp, %rax
 	movq	%r13, %rdx
-	call	memcpy@PLT
-	movb	$0, (%r12,%r13)
-	movq	%rbp, %rdi
-	call	fe_free
-	movq	%r12, %rax
-	jmp	5f
+	addq	$8, %rsp
+	popq	%r13
+	popq	%r12
+	popq	%rbp
+	popq	%rbx
+	ret
 4:	leaq	.LC_nomem(%rip), %rdi
 	xorl	%eax, %eax
 	call	die
-5:	addq	$8, %rsp
-	popq	%r13
+	.size	fread_raw, .-fread_raw
+
+	.type	fread_all, @function
+fread_all:				/* the same, in the arena */
+	pushq	%rbx
+	pushq	%rbp
+	pushq	%r12
+	call	fread_raw
+	movq	%rax, %rbx
+	movq	%rdx, %rbp
+	leaq	1(%rdx), %rdi
+	call	aalloc
+	movq	%rax, %r12
+	movq	%rax, %rdi
+	movq	%rbx, %rsi
+	leaq	1(%rbp), %rdx
+	call	memcpy@PLT
+	movq	%rbx, %rdi
+	call	fe_free
+	movq	%r12, %rax
 	popq	%r12
 	popq	%rbp
 	popq	%rbx
@@ -955,42 +977,25 @@ fread_all:				/* FILE* > text in the arena: to the end, for /proc and pipes say 
 .LC_nomem: .string "read_file: no memory for the file"
 	.size	fread_all, .-fread_all
 	.type	read_file, @function
-read_file:
-	pushq	%r12
-	leaq	.LC10(%rip), %rsi
-	pushq	%rbp
-	movq	%rdi, %rbp
+read_file:				/* rdi the path of a program > its text, of fe_malloc. A folder is none, and a pipe is read to its end */
 	pushq	%rbx
-	call	fopen@PLT
+	pushq	%rbp
+	subq	$8, %rsp
+	movq	%rdi, %rbp
+	leaq	.LC10(%rip), %rsi
+	call	fopen_text
 	testq	%rax, %rax
 	je	.L140
 	movq	%rax, %rbx
-	movl	$2, %edx
-	xorl	%esi, %esi
 	movq	%rax, %rdi
-	call	fseek@PLT
-	movq	%rbx, %rdi
-	call	ftell@PLT
-	xorl	%edx, %edx
-	xorl	%esi, %esi
-	movq	%rbx, %rdi
-	movq	%rax, %r12
-	call	fseek@PLT
-	leaq	1(%r12), %rdi
-	call	fe_malloc
-	movq	%rbx, %rcx
-	movq	%r12, %rdx
-	movl	$1, %esi
+	call	fread_raw
 	movq	%rax, %rbp
-	movq	%rax, %rdi
-	call	fread@PLT
-	movb	$0, 0(%rbp,%r12)
 	movq	%rbx, %rdi
 	call	fclose@PLT
 	movq	%rbp, %rax
-	popq	%rbx
+	addq	$8, %rsp
 	popq	%rbp
-	popq	%r12
+	popq	%rbx
 	ret
 .L140:
 	movq	%rbp, %rsi
@@ -1478,6 +1483,10 @@ check_expr:
 	movq	%rbx, %rdi
 	movq	%rbp, %rsi
 	call	call_check			/* text.S: is there such a function, with so many arguments, and may we call it */
+	movq	24(%rbx), %rdi			/* a closure in a variable goes before any function, also of a module that nobody asked for */
+	call	ty_find
+	cmpl	$-1, %eax
+	jne	.L249u
 	movq	24(%rbx), %rdi			/* one of this module goes before the ones of the language */
 	call	own_fn
 	testq	%rax, %rax
@@ -2344,6 +2353,7 @@ lyn_root_buf:	.skip	4096
 	.string	"line %d: bad char '%c'"
 	.text
 	.p2align 4
+	.globl	lex_all, src, src_i, src_n, tok_cap, read_file	/* fmt.S */
 	.type	lex_all, @function
 lex_all:
 	subq	$120, %rsp
@@ -2618,10 +2628,6 @@ lex_all:
 	jbe	.Lsurf_frac
 .Lsurf_fracdone:
 	movq	%rbp, src_i(%rip)
-	movq	%r15, 56(%rsp)
-	movq	%r14, 64(%rsp)
-	movq	%rbp, 72(%rsp)
-	movq	%rbx, 88(%rsp)
 	movq	%rbp, %rax
 .Lsurf_back:
 	subq	$1, %rax
@@ -2649,10 +2655,6 @@ lex_all:
 	movb	$0, (%rax,%rdx)
 	movq	%rax, %rdi
 	call	surf_atof
-	movq	56(%rsp), %r15
-	movq	64(%rsp), %r14
-	movq	72(%rsp), %rbp
-	movq	88(%rsp), %rbx
 	movsd	%xmm0, 48(%rsp)
 	movl	$38, 32(%rsp)
 	movq	$0, 40(%rsp)
@@ -6403,51 +6405,34 @@ parse_fn:
 	/* F-HOT-01: replace stmts of existing fn by name when hot_fn_replace≠0 */
 	cmpl	$0, hot_fn_replace(%rip)
 	je	.L1252_append
-	subq	$32, %rsp
+	subq	$48, %rsp
 	movaps	%xmm1, (%rsp)
-	movq	%rbp, 16(%rsp)
-	movl	%ebx, 24(%rsp)
-	movq	8(%rsp), %rdi
-	testq	%rdi, %rdi
-	je	.L1252_hotmiss
-	xorl	%r10d, %r10d
-	movq	fns(%rip), %r11
-.L1252_hotf:
-	cmpl	nfns(%rip), %r10d
-	jge	.L1252_hotmiss
-	movslq	%r10d, %rax
-	leaq	(%rax,%rax,2), %rax
-	salq	$5, %rax
-	leaq	(%r11,%rax), %r12
-	movq	8(%r12), %rsi
-	pushq	%r10
-	pushq	%r11
-	call	qcmp
-	popq	%r11
-	popq	%r10
-	testl	%eax, %eax
-	je	.L1252_hothit
-	incl	%r10d
-	jmp	.L1252_hotf
-.L1252_hothit:
-	movq	16(%rsp), %rax
-	movq	%rax, 80(%r12)
-	movl	24(%rsp), %eax
-	movl	%eax, 88(%r12)
-	addq	$32, %rsp
-	jmp	.L1252_done
-.L1252_hotmiss:
+	movq	%r8, 16(%rsp)
+	movq	%rcx, 24(%rsp)
+	movl	%r9d, 32(%rsp)
+	movq	(%rsp), %rdi			/* the one of that module, with that name */
+	movq	8(%rsp), %rsi
+	call	mod_hot_at
+	movl	32(%rsp), %r9d
+	movq	24(%rsp), %rcx
+	movq	16(%rsp), %r8
 	movdqa	(%rsp), %xmm1
-	movq	16(%rsp), %rbp
-	movl	24(%rsp), %ebx
-	addq	$32, %rsp
+	movdqa	112+48(%rsp), %xmm0
+	addq	$48, %rsp
 	movq	fns(%rip), %rdi
 	movslq	nfns(%rip), %rdx
+	testl	%eax, %eax
+	js	.L1252_append
+	movslq	%eax, %rdx
+	leaq	(%rdx,%rdx,2), %rdx
+	salq	$5, %rdx
+	jmp	.L1252_there
 .L1252_append:
 	leal	1(%rdx), %eax
 	leaq	(%rdx,%rdx,2), %rdx
 	salq	$5, %rdx
 	movl	%eax, nfns(%rip)
+.L1252_there:
 	movb	%r9b, 16(%rdi,%rdx)
 	movq	%r8, 24(%rdi,%rdx)
 	movq	%rcx, 32(%rdi,%rdx)
@@ -7001,10 +6986,12 @@ parse_file_buf.isra.0:
 .L1286:
 	cmpl	$1, %esi
 	jne	.L1356
-	movq	8(%rcx), %rdx
+	movq	8(%rcx), %rdi
 	addl	$1, %eax
 	movl	%eax, tp(%rip)
-	movq	%rdx, cur_mod(%rip)
+	call	mod_new				/* its name, or another one when somebody has it */
+	movq	%rax, cur_mod(%rip)
+	movslq	tp(%rip), %rax
 .L1288:
 	cltq
 	salq	$5, %rax
@@ -7608,6 +7595,9 @@ load_pipeline:
 	pushq	%rbp
 	movq	%rdi, %rbp
 	movq	%rdi, cur_src_path(%rip)
+	movq	%rdi, mod_prog(%rip)
+	movl	$0, mod_n(%rip)
+	movq	$0, mod_root(%rip)
 	movl	$0, gc_on(%rip)
 	pushq	%rbx
 	subq	$8, %rsp
@@ -7660,7 +7650,13 @@ load_pipeline:
 	movq	%rax, 0(%r13)
 	call	parse_file_buf.isra.0
 	call	rk_file_end
-	call	rk_all
+	cmpl	$0, fm_only(%rip)		/* --fmt only wants to know that it can be read (fmt.S) */
+	jne	.Lcheck_nomain
+	movq	mod_hot(%rip), %rdi		/* --hot-patch: and what changes in it */
+	testq	%rdi, %rdi
+	je	1f
+	call	merge_patch_pipeline
+1:	call	rk_all
 	movl	nfns(%rip), %eax
 	testl	%eax, %eax
 	jle	.L1376
@@ -7794,6 +7790,14 @@ merge_patch_pipeline:
 	movq	$0, toks(%rip)
 	movl	$0, tok_cap(%rip)
 	movl	$0, tok_n(%rip)
+	movl	nloaded(%rip), %r12d		/* its lines are of its file */
+	leal	1(%r12), %esi
+	shlq	$3, %rsi
+	movq	loaded(%rip), %rdi
+	call	fe_realloc
+	movq	%rax, loaded(%rip)
+	movq	%rbx, (%rax,%r12,8)
+	incl	nloaded(%rip)
 	movq	%rbx, %rdi
 	movq	%rbx, cur_src_path(%rip)
 	call	read_file
@@ -7809,20 +7813,8 @@ merge_patch_pipeline:
 	.size	merge_patch_pipeline, .-merge_patch_pipeline
 
 	.section	.rodata.str1.1
-.LC160:
-	.string	"%s/src/lang/%s.lyn"
-.LC161:
-	.string	"%s/%s.lyn"
 .LC162:
 	.string	"import: cannot open %s"
-.LC162b:
-	.string	"%s/%s.lyn"
-.LCimp_std:
-	.string	"%s/std/%s.lyn"
-.LCimp_inlang:
-	.string	"/src/lang/"
-.LCimp_shadow:
-	.string	"lyn: warning: import `%s` loads the built-in src/lang/%s.lyn and ignores %s (rename your module)\n"
 	.section	.rodata.str1.8
 	.align 8
 .LC300:
@@ -7837,86 +7829,13 @@ import_module:
 	movq	$0, %rbx
 	movq	%rbx, 1064(%rsp)
 	movq	%rdi, %rbx
-	/* #532: warn when a file beside the importer is shadowed by a src/lang built-in */
-	movq	cur_src_path(%rip), %rdi
-	testq	%rdi, %rdi
-	je	.Limp0_no
-	leaq	.LCimp_inlang(%rip), %rsi
-	call	strstr@PLT
-	testq	%rax, %rax
-	jne	.Limp0_no
-	call	lyn_root
-	movl	$1024, %esi
-	leaq	32(%rsp), %rdi
-	leaq	.LC160(%rip), %rdx
-	movq	%rax, %rcx
-	xorl	%eax, %eax
-	movq	%rbx, %r8
-	call	snprintf@PLT
-	leaq	.LC10(%rip), %rsi
-	leaq	32(%rsp), %rdi
-	call	fopen@PLT
-	testq	%rax, %rax
-	je	.Limp0_no
-	movq	%rax, %rdi
-	call	fclose@PLT
-	movq	cur_src_path(%rip), %rdi
-	testq	%rdi, %rdi
-	je	.Limp0_no
-	movl	$47, %esi
-	call	strrchr@PLT
-	testq	%rax, %rax
-	je	.Limp0_cwd
-	movb	$0, (%rax)
-	movq	%rax, %r12
-	leaq	32(%rsp), %rdi
-	movl	$1024, %esi
-	leaq	.LC162b(%rip), %rdx
-	movq	cur_src_path(%rip), %rcx
-	movq	%rbx, %r8
-	xorl	%eax, %eax
-	call	snprintf@PLT
-	movb	$47, (%r12)
-	jmp	.Limp0_try
-.Limp0_cwd:
-	leaq	32(%rsp), %rdi
-	movl	$1024, %esi
-	leaq	.LC162b(%rip), %rdx
-	leaq	.LC96(%rip), %rcx
-	movq	%rbx, %r8
-	xorl	%eax, %eax
-	call	snprintf@PLT
-.Limp0_try:
-	leaq	.LC10(%rip), %rsi
-	leaq	32(%rsp), %rdi
-	call	fopen@PLT
-	testq	%rax, %rax
-	je	.Limp0_no
-	movq	%rax, %rdi
-	call	fclose@PLT
-	movq	stderr(%rip), %rdi
-	leaq	.LCimp_shadow(%rip), %rsi
-	movq	%rbx, %rdx
-	movq	%rbx, %rcx
-	leaq	32(%rsp), %r8
-	xorl	%eax, %eax
-	call	fprintf@PLT
-.Limp0_no:
-	call	lyn_root
-	movl	$1024, %esi
-	leaq	32(%rsp), %rdi
-	leaq	.LC160(%rip), %rdx
-	movq	%rax, %rcx
-	xorl	%eax, %eax
-	movq	%rbx, %r8
-	call	snprintf@PLT
-	leaq	.LC10(%rip), %rsi
-	leaq	32(%rsp), %rdi
-	call	fopen@PLT
-	testq	%rax, %rax
-	je	.L1404
 	movq	%rbp, 1088(%rsp)
+	movq	%rbx, %rdi
+	leaq	32(%rsp), %rsi
+	call	mod_find			/* where it is, for who imports it: fe_surface.S */
 	movq	%rax, %r12
+	testq	%rax, %rax
+	je	.Limp_die
 .L1394:
 	movl	nloaded(%rip), %eax
 	testl	%eax, %eax
@@ -7933,38 +7852,25 @@ import_module:
 .L1397:
 	movq	(%rbx), %rdi
 	leaq	32(%rsp), %rsi
-	call	qcmp
+	call	mod_path			/* a.lyn is ./a.lyn too */
 	testl	%eax, %eax
 	jne	.L1405
 	movq	%r12, %rdi
 	call	fclose@PLT
+	leaq	32(%rsp), %rdi
+	movq	(%rbx), %rsi
+	call	strcpy@PLT
 	jmp	.L1393
 	.p2align 4,,10
 	.p2align 3
 .L1395:
-	movl	$2, %edx
-	xorl	%esi, %esi
 	movq	%r12, %rdi
 	movq	%r13, 1104(%rsp)
 	movq	%r14, 1112(%rsp)
 	movq	%r15, 1120(%rsp)
-	call	fseek@PLT
-	movq	%r12, %rdi
-	call	ftell@PLT
-	xorl	%edx, %edx
-	xorl	%esi, %esi
-	movq	%r12, %rdi
-	movq	%rax, %rbp
-	call	fseek@PLT
-	leaq	1(%rbp), %rdi
-	call	fe_malloc
-	movq	%r12, %rcx
-	movq	%rbp, %rdx
-	movl	$1, %esi
+	call	fread_raw
 	movq	%rax, %rbx
-	movq	%rax, %rdi
-	call	fread@PLT
-	movb	$0, (%rbx,%rbp)
+	movq	%rdx, %rbp
 	movq	%r12, %rdi
 	call	fclose@PLT
 	movq	%rbx, %rdi			/* a command: only what it uses of the module */
@@ -8039,6 +7945,8 @@ import_module:
 .L1393:
 	leaq	32(%rsp), %rdi
 	call	rk_import
+	leaq	32(%rsp), %rdi
+	call	mod_say
 	movq	1064(%rsp), %rax
 	subq	$0, %rax
 	jne	.L1406
@@ -8047,90 +7955,6 @@ import_module:
 	movq	1096(%rsp), %r12
 	addq	$1128, %rsp
 	ret
-.L1404:
-	call	lyn_root
-	movq	%rbx, %r8
-	movl	$1024, %esi
-	leaq	.LC161(%rip), %rdx
-	movq	%rax, %rcx
-	leaq	32(%rsp), %rdi
-	xorl	%eax, %eax
-	call	snprintf@PLT
-	leaq	.LC10(%rip), %rsi
-	leaq	32(%rsp), %rdi
-	call	fopen@PLT
-	movq	%rbp, 1088(%rsp)
-	movq	%rax, %r12
-	testq	%rax, %rax
-	jne	.L1394
-	/* third path: dirname(cur_src_path)/name.lyn */
-	movq	cur_src_path(%rip), %rdi
-	testq	%rdi, %rdi
-	je	.Limp_std
-	movl	$47, %esi
-	call	strrchr@PLT
-	testq	%rax, %rax
-	je	.Limp_cwd
-	/* NUL-terminate the dirname temporarily */
-	movb	$0, (%rax)
-	movq	%rax, %r12		/* save slash pos to restore */
-	/* snprintf(buf, 1024, "%s/%s.lyn", dirname, name) */
-	leaq	32(%rsp), %rdi
-	movl	$1024, %esi
-	leaq	.LC162b(%rip), %rdx
-	movq	cur_src_path(%rip), %rcx
-	movq	%rbx, %r8
-	xorl	%eax, %eax
-	call	snprintf@PLT
-	/* restore the '/' */
-	movb	$47, (%r12)
-	jmp	.Limp_try3
-.Limp_cwd:
-	/* no slash: file is in cwd; try "./%s.lyn" */
-	leaq	32(%rsp), %rdi
-	movl	$1024, %esi
-	leaq	.LC162b(%rip), %rdx
-	leaq	.LC96(%rip), %rcx
-	movq	%rbx, %r8
-	xorl	%eax, %eax
-	call	snprintf@PLT
-.Limp_try3:
-	leaq	.LC10(%rip), %rsi
-	leaq	32(%rsp), %rdi
-	call	fopen@PLT
-	movq	%rax, %r12
-	testq	%rax, %rax
-	jne	.L1394
-.Limp_std:
-	/* fourth path: $LYN_ROOT/std/name.lyn */
-	call	lyn_root
-	leaq	32(%rsp), %rdi
-	movl	$1024, %esi
-	leaq	.LCimp_std(%rip), %rdx
-	movq	%rax, %rcx
-	movq	%rbx, %r8
-	xorl	%eax, %eax
-	call	snprintf@PLT
-	leaq	.LC10(%rip), %rsi
-	leaq	32(%rsp), %rdi
-	call	fopen@PLT
-	movq	%rax, %r12
-	testq	%rax, %rax
-	jne	.L1394
-	/* fifth path: ./name.lyn (cwd) */
-	leaq	32(%rsp), %rdi
-	movl	$1024, %esi
-	leaq	.LC162b(%rip), %rdx
-	leaq	.LC96(%rip), %rcx
-	movq	%rbx, %r8
-	xorl	%eax, %eax
-	call	snprintf@PLT
-	leaq	.LC10(%rip), %rsi
-	leaq	32(%rsp), %rdi
-	call	fopen@PLT
-	movq	%rax, %r12
-	testq	%rax, %rax
-	jne	.L1394
 .Limp_die:
 	movq	%rbx, %rsi
 	leaq	.LC162(%rip), %rdi
@@ -8217,6 +8041,7 @@ import_module:
 .LC197:
 	.string	"\002tools/fetch.lyn %s"
 	.section	.rodata.str1.1
+http_tool: .string	"tools/fetch.lyn"
 .LC198:
 	.string	"E_NET: tools/fetch.lyn"
 .LC199:
@@ -9375,6 +9200,12 @@ ta_parse_int:
 	xorl	%eax, %eax
 	call	die
 .L1490:
+	leaq	http_tool(%rip), %rdi
+	pushq	%rcx
+	pushq	%rcx
+	call	self_need
+	popq	%rcx
+	popq	%rcx
 	leaq	.LC197(%rip), %rdx
 	movl	$1536, %esi
 	leaq	320(%rsp), %rdi
@@ -10032,6 +9863,8 @@ nat_e507: leaq	.Lenv_ovf(%rip), %rdi
 	.string	"--safe-check"
 .LC257:
 	.string	"check ok"
+.LChp_ok:
+	.string	"hot-patch ok: %d functions change, %d are new\n"
 .LCsc_ok:
 	.string	"safe-check ok"
 	.section	.text.startup,"ax",@progbits
@@ -10057,7 +9890,12 @@ main:
 	cmpl	$1, %edi
 	jg	.Lmain_go
 	cmpq	$0, self_off(%rip)		/* a program made by --alone */
+	jne	.Lmain_go
+	testl	%edi, %edi
 	je	.L2067
+	movq	(%rsi), %rax
+	cmpb	$1, (%rax)			/* one of our tools (native_try) */
+	jne	.L2067
 .Lmain_go:
 	movq	8(%rsi), %rbx
 	movq	%r12, 184(%rsp)
@@ -10081,26 +9919,20 @@ main:
 	jne	.L1903
 	cmpl	$2, %r13d
 	je	.L2064
-	movl	$0, surf_fmt_compact(%rip)
+	movq	%r14, 200(%rsp)			/* fmt.S */
 	movq	16(%r12), %rdi
-	cmpl	$3, %r13d
-	jle	.Lfmt_file
-	movq	%rdi, %r14
+	xorl	%r14d, %r14d
 	leaq	.Lfmt_compact(%rip), %rsi
 	call	qcmp
 	testl	%eax, %eax
-	jne	.Lfmt_file0
+	jne	1f
 	cmpl	$4, %r13d
 	jl	.L2064
-	movl	$1, surf_fmt_compact(%rip)
-	movq	24(%r12), %rdi
-	jmp	.Lfmt_file
-.Lfmt_file0:
-	movq	%r14, %rdi
-.Lfmt_file:
-	movq	%r14, 200(%rsp)
-	call	load_pipeline
-	call	surf_fmt
+	incl	%r14d
+1:	movslq	%r14d, %rax
+	movq	16(%r12,%rax,8), %rdi
+	movl	%r14d, %esi
+	call	fmt_file
 	jmp	.L1905fmt
 	movq	cur_mod(%rip), %rsi
 	xorl	%eax, %eax
@@ -10672,40 +10504,21 @@ main:
 	je	.Lhot_patch
 	jmp	.L2064
 .Lhot_patch:
-	/* lyn --hot-patch base.lyn patch.lyn — run, merge patch, run again */
+	/* lyn --hot-patch base.lyn patch.lyn: does the program stand with the functions of the patch in it? It is looked at and not run */
 	cmpl	$4, %r13d
 	jl	.L2064
+	movq	24(%r12), %rax
+	movq	%rax, mod_hot(%rip)
 	movq	16(%r12), %rdi
+	movl	$1, nat_checks(%rip)
 	call	load_pipeline
-	movl	nfns(%rip), %r13d
-	movq	fns(%rip), %rbp
-	xorl	%r14d, %r14d
-	xorl	%ebx, %ebx
-	jmp	.Lhp_find
-.Lhp_next:
-	movq	8(%rbp), %rdi
-	leaq	.LC85(%rip), %rsi
-	call	qcmp
-	testl	%eax, %eax
-	cmove	%rbp, %rbx
-	addl	$1, %r14d
-	addq	$96, %rbp
-.Lhp_find:
-	cmpl	%r14d, %r13d
-	jg	.Lhp_next
-	testq	%rbx, %rbx
-	je	.L2079
 	leaq	32(%rsp), %rdi
-	xorl	%edx, %edx
-	movq	%rbx, %rsi
-	call	fn_call
-	movq	24(%r12), %rdi
-	call	merge_patch_pipeline
-	call	nat_again
-	leaq	32(%rsp), %rdi
-	xorl	%edx, %edx
-	movq	%rbx, %rsi
-	call	fn_call
+	call	nat_all
+	leaq	.LChp_ok(%rip), %rdi
+	movl	mod_hots(%rip), %esi
+	movl	mod_hots+4(%rip), %edx
+	xorl	%eax, %eax
+	call	printf@PLT
 	movq	176(%rsp), %rbp
 	jmp	.L1902
 .Lprof:
@@ -10791,11 +10604,14 @@ main:
 	call	fn_call
 	movq	176(%rsp), %rbp
 	jmp	.L1902
-.Lsafe_check:
+.Lsafe_check:					/* all that --check looks at, and who has each value (E570 to E572). Nothing runs */
 	cmpl	$2, %r13d
 	je	.L2064
 	movq	16(%r12), %rdi
+	movl	$1, nat_checks(%rip)
 	call	load_pipeline
+	leaq	32(%rsp), %rdi
+	call	nat_all
 	movl	nfns(%rip), %r13d
 	movq	fns(%rip), %rbp
 	xorl	%r12d, %r12d
@@ -10814,13 +10630,8 @@ main:
 	jg	.Lsc_next
 	testq	%rbx, %rbx
 	je	.Lsc_ok
-	/* F-SAFE-02/03: Lyn uniq/move seal before eval */
 	movq	%rbx, %rdi
 	call	safe_own_scan
-	leaq	32(%rsp), %rdi
-	xorl	%edx, %edx
-	movq	%rbx, %rsi
-	call	fn_call
 .Lsc_ok:
 	leaq	.LCsc_ok(%rip), %rdi
 	call	puts@PLT
@@ -10978,7 +10789,6 @@ cur_mod:
 	.comm	recs,8,8
 	.globl	tp
 	.comm	tp,4,4
-	.local	tok_cap
 	.comm	tok_cap,4,4
 	.comm	tok_n,4,4
 	.globl	toks
@@ -10989,11 +10799,8 @@ cur_mod:
 	.size	line_no, 4
 line_no:
 	.long	1
-	.local	src_i
 	.comm	src_i,8,8
-	.local	src_n
 	.comm	src_n,8,8
-	.local	src
 	.comm	src,8,8
 	.local	arena_cap
 	.comm	arena_cap,8,8

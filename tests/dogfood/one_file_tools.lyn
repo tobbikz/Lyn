@@ -1,0 +1,52 @@
+// expect: ok
+// A program made with --aot has inside what the language starts for it (http_get, html_eval, css_eval, the window host of std/gui.lyn). It started itself in the
+// place of Lyn, and that one again, without end. Here each program looks first at what it was started with, and says `again` and ends: it cannot go on, whatever
+// Lyn made it.
+m/one_file_tools
+i/net
+i/sys
+i/qamade
+
+/// the program with body in its main, made in d and run with more, says want
+f/try(d:S,top:S,body:S,more:L[S],want:S)>I/io,fs{
+  write_file(sys.join(d,"p.lyn"),str_join(["m/p\n",top,"f/main()>U/io,fs,ffi,net{\n  ?len(args())>0{print(\"again\") exit(3)}\n  ",body,"\n}\n"],""))
+  out:=sys.join(d,"p.exe")
+  why:=qamade.file(sys.join(d,"p.lyn"),out,[])
+  ?why!=""{print(str_join(["FAIL",body,"is not made:",why]," ")) ^1}
+  r:=qamade.run_all(push_all([out],more),[],20000)
+  ?qamade.taken(r)==true{^0}
+  got:=str_join(r,"|")
+  ?str_find(got,want)==0{^0}
+  print(str_join(["FAIL",body,"want",want,"got",got]," "))
+  ^1
+}
+f/push_all(a:L[S],b:L[S])>L[S]{%x~b{a=push(a,x)} ^a}
+/// answers once, for http_get
+f/serve(l:I)>U/io,ffi,net{
+  fd:=net.accept(l)
+  h:=net.reader(fd,3000)
+  x:=net.line(h)
+  @x!=""{x=net.line(h)}
+  ok:=net.say(fd,"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nholas")
+  r:=net.close(fd)
+}
+f/main()>U/io,fs,ffi,net{
+  d:=sys.own_tmp("one_file_tools")
+  bad:=try(d,"","print(html_eval(\"<p>a&amp;b</p>\"))",[],"0|Tn|{\"tags\":[\"p\"],\"text\":\"a&b\"}\n")
+  bad=bad+try(d,"","print(css_eval(\"p{a:b}\"))",[],"0|Tn|[\"p\"]\n")
+  /// what is asked of Lyn, it does not do
+  bad=bad+try(d,"","print(1)",["--eval","/x/tools/markup.lyn","html"],"1|lyn: E331: this program is not Lyn: it does not run `tools/markup.lyn`")
+  l:=net.listen(0)
+  me:=ffi_int(ffi_sym(0,"fork"),[])
+  ?me==0{
+    serve(l)
+    r:=ffi_call(ffi_sym(0,"_exit"),[0])
+  }
+  bad=bad+try(d,"",str_join(["print(http_get(\"http://127.0.0.1:",str_int(net.port_of(l)),"/a\"))"],""),[],"0|Tn|holas\n")
+  r:=ffi_call(ffi_sym(0,"kill"),[me,9])
+  /// the host of the windows, without a screen
+  g:=str_join(["r:=ffi_call(ffi_sym(0,\"setenv\"),[\"LYN_GUI_DIR\",\"",str_replace(sys.join(d,"g"),"\\","/"),"\",1])\n  r=ffi_call(ffi_sym(0,\"setenv\"),[\"LYN_GUI\",\"dump\",1])\n  print(gui.start())\n  s:=gui.stop()"],"")
+  bad=bad+try(d,"i/gui\n",g,[],"0|Tn|0|ok\n")
+  ok:=sys.remove_tree(d)
+  ?bad==0{print("ok")}
+}

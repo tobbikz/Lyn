@@ -1,0 +1,95 @@
+// expect: ok
+// limit: 60
+// A module of the program with the name of one of ours: each module gets the one that it imports, whatever goes first, also through two of them. And
+// nothing else changes: the same program with another name for its module says the same, in each way to run it. Two of the program are an error.
+m/same_modules
+i/sys
+i/proc
+i/qamade
+
+/// a module that is called name, with functions, a record and a method, that ours has too
+f/ours_like(name:S)>S{
+  ^str_replace("m/NAME\nr/P{x:I}\ne/Kind{One Two(I)}\n.f/why(s:S)>S{^str_concat(\"the one of the program: \",s)}\n.f/mkdirs(p:S)>I/io{r:=c(1) ^0-9}\n.f/is_dir(p:S)>B/io{^help(p)}\nf/help(p:S)>B/io{print(\"asked the program\") ^false}\nf/c(n:I)>I{^n}\n.f/text(kind:I,s:S)>S{^s}\n.f/path(a:S,b:S)>S{^\"mine\"}\n.f/k_ping()>S{^\"mine\"}\n.f/dial(host:S,port:I,ms:I)>I/io{^77}\n.f/make(n:I)>P{^P{x:n}}\n.f/P.twice(self:P)>I{^self.x*2}\n.f/through(g:Fn)>I{^g(20)+c(1)}\n","NAME",name)
+}
+f/main_of(name:S,first:S,then:S,use:S)>S{
+  t:="m/main\nIMPORTS\nf/var(NAME:P)>I{^NAME.x+NAME.twice()}\nf/main()>U/io,fs,net{\n  print(NAME.why(\"a\"))\n  h:=|s|NAME.why(s)\n  print(h(\"b\"))\n  p:=NAME.make(4)\n  print([p.x,p.twice(),var(p),NAME.through(|v|v+1)])\n  print([NAME.path(\"a\",\"b\"),NAME.k_ping(),NAME.text(1,\"t\")])\n  #p{P{x:a}>print(a)}\n  print(USE)\n  print(NAME.is_dir(\"/\"))\n}\n"
+  ^str_replace(str_replace(str_replace(t,"IMPORTS",str_join(["i/",first,"\ni/",then],"")),"NAME",name),"USE",use)
+}
+f/says(me:S,dir:S,how:S)>S/io{
+  file:=str_concat(dir,"/main.lyn")
+  ?how==""{^str_join(proc.run([me,file],[],"",20000),"|")}
+  ?how=="LYN_OPT=0"{^str_join(proc.run([me,file],[how],"",20000),"|")}
+  ?how=="here"{^str_join(proc.run(["/usr/bin/env","-C",dir,me,"main.lyn"],[],"",20000),"|")}
+  ?how=="prof"{^str_concat(get(str_split(str_join(proc.run([me,how,file],[],"",20000),"|"),"\n  time"),0),"\n")}
+  why:=qamade.file(file,str_concat(dir,"/main.x"),[])
+  // with web, or with one of src/lang, --aot of Windows does not make it, whatever the modules are called: that is another fault
+  ?why!=""{?sys.windows()==true and str_contains(why,"cannot make it as one file (step 4)")==true{^""} ^why}
+  r:=qamade.run_all([str_concat(dir,"/main.x")],[],20000)
+  ?qamade.taken(r)==true{^""}
+  ^str_join(r,"|")
+}
+/// the module name of the program, and what one of ours that imports ours says
+f/try(me:S,d:S,name:S,ours:S,use:S)>I/io,fs{
+  bad:=0
+  want:=""
+  %round~range(0,3){
+    called:=name
+    ?round==0{called=str_concat("other_",name)}
+    dir:=sys.join(d,str_join([name,ours,str_int(round)],"_"))
+    r:=sys.mkdirs(dir)
+    w:=write_file(str_join([dir,"/",called,".lyn"],""),ours_like(called))
+    ?round==2{w=write_file(str_concat(dir,"/main.lyn"),main_of(called,ours,called,use))}:{w=write_file(str_concat(dir,"/main.lyn"),main_of(called,called,ours,use))}
+    ?round==0{want=says(me,dir,"")}
+    ways:=["","LYN_OPT=0","prof","--aot"]
+    ?sys.windows()==false{ways=push(ways,"here")}
+    %how~ways{
+      got:=says(me,dir,how)
+      ?got!="" and (got!=want or str_find(got,"0|the one of the program: a\nthe one of the program: b\n[4, 8, 12, 22]\n[mine, mine, t]\n4\n")!=0){bad=bad+1 print(str_join(["FAIL",name,ours,str_int(round),how,"want",want,"got",got]," "))}
+    }
+    got:=str_join(proc.run([me,"--check",str_concat(dir,"/main.lyn")],[],"",20000),"|")
+    ?got!="0|check ok\n"{bad=bad+1 print(str_join(["FAIL --check",name,got]," "))}
+  }
+  ^bad
+}
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("same_modules")
+  bad:=0
+  bad=bad+try(me,d,"sys","pack","pack.open(\"/there/is/none\",\"/tmp\",[],0)")
+  bad=bad+try(me,d,"hash","scram","len(scram.start(\"user\"))")
+  // through two of them: web, http, net and dns
+  bad=bad+try(me,d,"net","web","web.fetch(\"GET\",\"http://127.0.0.1:1/\",[],\"\",500)")
+  // the ones of src/lang had the name before, with a warning
+  bad=bad+try(me,d,"speak","intent","intent.sum_ask(\"a\",\"b\",\"c\")")
+  bad=bad+try(me,d,"langslot","grow","grow.has(\"zz\")")
+  bad=bad+try(me,d,"stats","hash","hash.text(256,\"a\")")
+
+  // what is said of one of ours says its file, and prof does too
+  dir:=sys.join(d,"sys_pack_1")
+  w:=write_file(str_concat(dir,"/main.lyn"),"m/main\ni/sys\ni/pack\nf/main()>U/io,fs{\n  print(sys.why(\"a\"))\n  x:=pack.open(\"/there/is/none\",\"/tmp\",[],0)\n}\n")
+  got:=str_join(proc.run([me,"prof",str_concat(dir,"/main.lyn")],[],"",20000),"|")
+  ?str_contains(got," std/sys.why")==false or str_contains(got," sys.why")==false{bad=bad+1 print(got)}
+
+  // two of the program, in two folders: a.lyn of app, and the one of this folder, that b imports
+  both:=sys.join(d,"both")
+  r:=sys.mkdirs(sys.join(both,"app"))
+  w=write_file(sys.join(both,"app/a.lyn"),"m/a\n.f/x()>I{^1}\n")
+  w=write_file(sys.join(both,"app/main.lyn"),"m/main\ni/a\ni/b\nf/main()>U/io{print([a.x(),b.y()])}\n")
+  w=write_file(sys.join(both,"a.lyn"),"m/a\n.f/x()>I{^2}\n")
+  w=write_file(sys.join(both,"b.lyn"),"m/b\ni/a\n.f/y()>I{^a.x()*10}\n")
+  ?sys.windows()==false{
+    got=str_join(proc.run(["/usr/bin/env","-C",both,me,"app/main.lyn"],[],"",20000),"|")
+    ?str_find(got,"1|lyn: E326: two modules of the program are called `a`: app/a.lyn and ./a.lyn")!=0{bad=bad+1 print(got)}
+  }
+  // one module that two import, and one that imports who imports it, are only one
+  w=write_file(sys.join(both,"app/b.lyn"),"m/b\ni/a\ni/c\n.f/y()>I{^a.x()*10}\n")
+  w=write_file(sys.join(both,"app/c.lyn"),"m/c\ni/b\ni/main\n.f/z()>I{^b.y()}\n")
+  got=str_join(proc.run([me,sys.join(both,"app/main.lyn")],[],"",20000),"|")
+  ?got!="0|[1, 10]\n"{bad=bad+1 print(got)}
+  // a closure of the program that is called like a private function of somebody else
+  w=write_file(sys.join(both,"app/main.lyn"),"m/main\ni/pack\nf/main()>U/io{\n  g:=|x|x+1\n  c:=|x|x+2\n  print([g(1),c(1)])\n}\n")
+  got=str_join(proc.run([me,sys.join(both,"app/main.lyn")],[],"",20000),"|")
+  ?got!="0|[2, 3]\n"{bad=bad+1 print(got)}
+  left:=sys.remove_tree(d)
+  ?bad==0{print("ok")}
+}

@@ -14,11 +14,37 @@ native_try:
 	movq	%rsi, gc_base(%rip)		/* argv lies above every frame */
 	cmpq	$0, self_off(%rip)		/* a program made by --alone: all that follows are its arguments */
 	je	1f
+	call	self_begin
 	leaq	8(%r12), %rax
 	movq	%rax, tx_argv(%rip)
 	leal	-1(%r13), %eax
 	movl	%eax, tx_argc(%rip)
 	movq	(%r12), %r14
+	jmp	.Lnat_eval_quiet
+1:	movq	(%r12), %rdi			/* its name is a byte 1 and tools/x.lyn: it was started by this same program (sh_go, tx_run) to run that */
+	cmpb	$1, (%rdi)
+	jne	1f
+	leaq	1(%rdi), %rbx
+	call	lyn_root
+	movq	%rax, %rcx
+	leaq	cmd_text(%rip), %rdi
+	movl	$1023, %esi
+	leaq	n_toolfmt(%rip), %rdx
+	movq	%rbx, %r8
+	xorl	%eax, %eax
+	call	al_snprintf
+	leaq	cmd_text(%rip), %r14
+	leaq	n_tcmd(%rip), %rdi		/* those of tools/cmd have an image */
+	movq	%rbx, %rsi
+	movl	$10, %edx
+	call	strncmp@PLT
+	testl	%eax, %eax
+	jne	2f
+	movq	%r14, cmd_path(%rip)
+2:	leaq	8(%r12), %rax
+	movq	%rax, tx_argv(%rip)
+	leal	-1(%r13), %eax
+	movl	%eax, tx_argc(%rip)
 	jmp	.Lnat_eval_quiet
 1:	cmpl	$2, %r13d
 	jl	.Lnno
@@ -104,6 +130,16 @@ native_try:
 	movq	16(%r12), %rdi
 	movq	24(%r12), %rsi
 	call	image_alone
+1:	leaq	n_part(%rip), %rsi
+	movq	%rbx, %rdi
+	call	qcmp
+	testl	%eax, %eax
+	jne	1f
+	cmpl	$4, %r13d
+	jne	.Lnusage
+	movq	16(%r12), %rdi
+	movq	24(%r12), %rsi
+	call	image_part
 1:	leaq	n_aot(%rip), %rsi		/* --aot SRC -o OUT, --build OUT SRC: the same */
 	movq	%rbx, %rdi
 	call	qcmp
@@ -241,6 +277,9 @@ n_qa:	.string	"qa"
 n_word:	.string	"abcdefghijklmnopqrstuvwxyz"
 n_images: .string	"--images"
 n_alone: .string	"--alone"
+n_part:	.string	"--part"
+n_toolfmt: .string	"%s/%s"
+n_tcmd:	.string	"tools/cmd/"
 n_aot:	.string	"--aot"
 n_cmdfmt: .string	"%s/tools/cmd/%s.lyn"
 n_stat:	.string	"stat"

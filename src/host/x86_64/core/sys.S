@@ -638,7 +638,7 @@ sh_name: .string "sh"
 sh_c:	.string	"-c"
 	.text
 /* the shell with the text rdi, in the place of this process. A text that begins with a byte 1 or 2 (it does not say what goes wrong) is of a program of ours,
- * `tools/x.lyn and what it gets`: this same Lyn runs it, and nobody else is asked */
+ * `tools/x.lyn and what it gets`: this same program runs it, started by that name with a byte 1 before (native_try), and nobody else is asked */
 sh_go:	cmpb	$2, (%rdi)
 	ja	sh_true
 	pushq	%rbp
@@ -659,27 +659,22 @@ sh_go:	cmpb	$2, (%rdi)
 	movl	$' ', %esi
 	call	strchrnul
 	movq	%rax, %r12
-	call	lyn_root
-	movq	%rax, %rcx
 	leaq	64(%rsp), %rdi
 	movl	$4096, %esi
 	leaq	sh_tool(%rip), %rdx
-	movl	%r12d, %r8d
-	subl	%ebx, %r8d
-	movq	%rbx, %r9
+	movl	%r12d, %ecx
+	subl	%ebx, %ecx
+	movq	%rbx, %r8
 	xorl	%eax, %eax
 	call	snprintf
 	cmpb	$0, (%r12)
 	je	2f
 	incq	%r12
-2:	leaq	sh_self(%rip), %rdi
-	movq	%rdi, (%rsp)
-	leaq	sh_eval(%rip), %rax
-	movq	%rax, 8(%rsp)
-	leaq	64(%rsp), %rax
-	movq	%rax, 16(%rsp)
-	movq	%r12, 24(%rsp)
-	movq	$0, 32(%rsp)
+2:	leaq	64(%rsp), %rax
+	movq	%rax, (%rsp)
+	movq	%r12, 8(%rsp)
+	movq	$0, 16(%rsp)
+	leaq	sh_self(%rip), %rdi
 	movq	%rsp, %rsi
 	call	execv
 	movl	$127, %edi
@@ -687,8 +682,7 @@ sh_go:	cmpb	$2, (%rdi)
 	.section .rodata
 sh_null: .string "/dev/null"
 sh_self: .string "/proc/self/exe"
-sh_eval: .string "--eval"
-sh_tool: .string "%s/%.*s"
+sh_tool: .string "\001%.*s"
 	.text
 sh_true: subq	$8, %rsp
 	movq	%rdi, %rcx

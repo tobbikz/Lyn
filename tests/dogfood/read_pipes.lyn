@@ -1,0 +1,56 @@
+// expect: ok
+// `read_file` gives all of what is not a file on a disk too: a pipe lost its first byte. Files, pipes with a name, the standard input, /proc, empty ones, and
+// what does not fit in a pipe at once.
+m/read_pipes
+i/sys
+i/proc
+
+f/c(n:S,a:L)>I/io,ffi{^ffi_int(ffi_sym(0,n),a)}
+f/same(what:S,got:S,want:S)>I/io{
+  ?got==want{^0}
+  print(str_join(["FAIL",what,str_int(str_len(got)),"bytes of",str_int(str_len(want)),str_slice(got,0,40)]," "))
+  ^1
+}
+/// text by a pipe, that another process writes
+f/piped(text:S)>I/io,fs,ffi{
+  t:=ffi_mem(8)
+  r:=c("pipe2",[t,524288])
+  from:=ffi_get(t,0,4)
+  to:=ffi_get(t,4,4)
+  me:=c("fork",[])
+  ?me==0{
+    write_file(str_concat("/proc/self/fd/",str_int(to)),text)
+    r=c("_exit",[0])
+  }
+  r=c("close",[to])
+  bad:=same("a pipe",read_file(str_concat("/proc/self/fd/",str_int(from))),text)
+  r=c("close",[from])
+  r=c("waitpid",[me,0,0])
+  ^bad
+}
+f/main()>U/io,fs,ffi{
+  d:=sys.own_tmp("read_pipes")
+  big:="0123456789abcdef"
+  @str_len(big)<1000000{big=str_concat(big,big)}
+  bad:=0
+  f:=sys.join(d,"f")
+  p:=sys.join(d,"p.lyn")
+  write_file(p,"m/p\nf/main()>U/io,fs{s:=read_file(\"/dev/stdin\") print(str_len(s)) print(str_slice(s,0,20))}\n")
+  %t~["","x","\n","hello\n","two\nlines",str_slice(big,0,65535),str_slice(big,0,65536),str_slice(big,0,65537),big]{
+    write_file(f,t)
+    bad=bad+same("a file",read_file(f),t)
+    bad=bad+same("a file, soft",read_file_soft(f),t)
+    ?sys.windows()==false{
+      bad=bad+piped(t)
+      out:=proc.run([sys.full("/proc/self/exe"),p],[],t,20000)
+      bad=bad+same("the standard input",str_join(out,"|"),str_join(["0|",str_int(str_len(t)),"\n",str_slice(t,0,20),"\n"],""))
+    }
+  }
+  ?sys.windows()==false{
+    /// it says that its size is 0
+    ?str_find(read_file("/proc/version"),"Linux version")!=0{print("FAIL /proc/version") bad=bad+1}
+  }
+  ?read_file_soft(d)!=""{print("FAIL a folder has no text") bad=bad+1}
+  ok:=sys.remove_tree(d)
+  ?bad==0{print("ok")}
+}

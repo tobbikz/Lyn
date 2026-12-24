@@ -1,6 +1,7 @@
 // expect: sent: ok
 // expect: errors: ok
 // expect: server: ok
+// limit: 20
 // #771: a text for pg_eval gives no orders to psql (\! \o \copy \gexec :name), changes no data, and a mistake is an error with what the server says.
 // A program of the test takes the name of psql, so psql has not to be there: it shows what psql gets, and says what psql says when something goes wrong
 // (not on Windows, that has no sh). With LYN_TEST_PG=1 the same is asked to a real server, the one that PGHOST, PGUSER and LYN_PG_DB say: only one to throw

@@ -1,4 +1,5 @@
 // expect: ok
+// limit: 30
 // The fields of records (E305, E306, E307): each program that is wrong, with what is said of it, and the ones that are right.
 m/check_records
 i/sys

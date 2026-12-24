@@ -58,7 +58,7 @@ On Linux x86-64, with the optimizer and without it. Windows runs the same code, 
 | Hole | Where to look |
 |---|---|
 | The marks of outside text do nothing | #753, #754, #755, #756, #757, #758 |
-| Safety functions that only say that they worked | #760 |
+| There is no sandbox, no emergency stop, no signature nor audit that proves anything: those names end the program with E330 | `docs/BUILTINS.md`, #760 |
 | Effects can be gone around by who says `/ffi` | #764 |
 | `--safe-check` and `--hot-patch` run the program | #806 |
 | Nothing stops a text from outside inside of a query of `sql_eval` or `pg_eval` | #691 |
@@ -66,6 +66,6 @@ On Linux x86-64, with the optimizer and without it. Windows runs the same code, 
 | JSON with too much inside ends the program in `json_parse`, with an error; `json_ok` tells before | `src/host/x86_64/json.S`, `json_deep` |
 | Raw memory | `docs/QA_DEBUG.md`, "Nothing protects raw memory" |
 | A TLS connection that is cut looks as if it ended well | `std/tls.lyn`, `pump` |
-| Two files in `/tmp` with a fixed name: `lyn_wire_inbox.jsonl` and `lyn_qpu_evidence.json` | `src/front/x86_64/fe.S`, `src/host/x86_64/spine.S` |
+| A file in `/tmp` with a fixed name: `lyn_wire_inbox.jsonl` | `src/front/x86_64/fe.S` |
 | `sh_eval` lets `>` and any command go | `src/host/x86_64/kits.S`, `kit_safe` |
 | Files taken away by an antivirus on Windows | #961 |

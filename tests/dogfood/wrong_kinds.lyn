@@ -32,7 +32,7 @@ f/rows()>L[L[S]]{
     ["intent_wire(P{x:1})","E319"],["intent_wire(intent(1,\"x\",2,3,\"a\"))","E319"],["intent_wire(intent(\"k\",0.5,\"r\",\"b\",3))","k|0.5|r|b|3"],["intent_route(P{x:1})","None"],
     ["wire_out(\"a\")","E303"],["wire_out(j(\"5\"),1,\"S\",\"b\",8)","E319"],["wire_out(\"a\",1,\"S\",\"b\",\"8\")","\"k\":\"a\",\"c\":1,"],
     ["h_offer()","E303"],["h_offer(\"a\",1)","E303"],["handshake_offer(\"a\")","E303"],["h_offer(\"a\",j(\"[]\"),1)","E319"],["h_claim()","E303"],["handshake_claim()","E303"],
-    ["h_claim(j(\"5\"))","E319"],["wire_inbox_put()","E303"],["Some(1,2)","E303"],["pqc_sign(\"a\")","E303"],
+    ["h_claim(j(\"5\"))","E319"],["wire_inbox_put()","E303"],["Some(1,2)","E303"],["pqc_sign(\"a\")","E330"],
     ["abs(j(\"2.5\"))","`abs` takes I as argument 1, and here it gets F"],["abs(j(\"null\"))","gets None"],["abs(j(\"-3\"))","=, 3"],["abs(td_ones(1))","gets a record"],
     ["clamp(j(\"2.5\"),0,1)","`clamp` takes I as argument 1"],["clamp(5,0,j(\"\\\"a\\\"\"))","as argument 3, and here it gets S"],["clamp(j(\"5\"),0,j(\"3\"))","=, 3"],
     ["list_sum(j(\"5\"))","`list_sum` takes L as argument 1, and here it gets I"],["list_sum(j(\"[1,2.5]\"))","=, 3.5"],["list_rev(j(\"{}\"))","gets a record"],

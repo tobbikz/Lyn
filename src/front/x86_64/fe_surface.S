@@ -3626,10 +3626,6 @@ surf_rev_accum:
 	.double 1.0
 
 	.bss
-	.globl	surf_fmt_compact
-	.align 4
-surf_fmt_compact:
-	.long	0
 	.align 32
 rev_tape:
 	.zero	131072
@@ -3638,906 +3634,6 @@ rev_tape_n:
 	.long	0
 
 	.text
-	.globl	surf_fmt
-	.type	surf_fmt, @function
-surf_fmt:
-	pushq	%rbx
-	pushq	%r12
-	pushq	%r13
-	pushq	%r14
-	pushq	%r15
-	movq	cur_mod(%rip), %rsi
-	cmpl	$0, surf_fmt_compact(%rip)
-	jne	.Lfm_mod_cuse
-	leaq	.Lfm_mod(%rip), %rdi
-	jmp	.Lfm_mod_go
-.Lfm_mod_cuse:
-	leaq	.Lfm_mod_c(%rip), %rdi
-.Lfm_mod_go:
-	xorl	%eax, %eax
-	call	al_printf
-	xorl	%r12d, %r12d
-.Lfm_r:
-	cmpl	nrecs(%rip), %r12d
-	jge	.Lfm_e0
-	movq	recs(%rip), %rax
-	movslq	%r12d, %rcx
-	salq	$5, %rcx
-	addq	%rcx, %rax
-	movq	%rax, %r13
-	movq	(%r13), %rsi
-	cmpl	$0, surf_fmt_compact(%rip)
-	jne	.Lfm_rec_cuse
-	leaq	.Lfm_rec(%rip), %rdi
-	jmp	.Lfm_rec_go
-.Lfm_rec_cuse:
-	leaq	.Lfm_rec_c(%rip), %rdi
-.Lfm_rec_go:
-	xorl	%eax, %eax
-	call	al_printf
-	xorl	%r14d, %r14d
-.Lfm_rf:
-	cmpl	24(%r13), %r14d
-	jge	.Lfm_re
-	testl	%r14d, %r14d
-	je	.Lfm_rfn
-	movl	$32, %edi
-	call	al_putchar
-.Lfm_rfn:
-	movq	8(%r13), %rax
-	movslq	%r14d, %rcx
-	movq	(%rax,%rcx,8), %rsi
-	leaq	.Lfm_s(%rip), %rdi
-	xorl	%eax, %eax
-	call	al_printf
-	movl	$58, %edi
-	call	al_putchar
-	movq	16(%r13), %rax
-	movslq	%r14d, %rcx
-	movl	(%rax,%rcx,4), %edi
-	call	surf_fmt_ty
-	addl	$1, %r14d
-	jmp	.Lfm_rf
-.Lfm_re:
-	leaq	.Lfm_rb(%rip), %rdi
-	call	al_puts
-	addl	$1, %r12d
-	jmp	.Lfm_r
-.Lfm_e0:
-	xorl	%r12d, %r12d
-.Lfm_e:
-	cmpl	nenums(%rip), %r12d
-	jge	.Lfm_f0
-	movq	enums(%rip), %rax
-	movslq	%r12d, %rcx
-	imulq	$24, %rcx, %rcx
-	addq	%rcx, %rax
-	movq	%rax, %r13
-	movq	(%r13), %rsi
-	cmpl	$0, surf_fmt_compact(%rip)
-	jne	.Lfm_en_cuse
-	leaq	.Lfm_en(%rip), %rdi
-	jmp	.Lfm_en_go
-.Lfm_en_cuse:
-	leaq	.Lfm_en_c(%rip), %rdi
-.Lfm_en_go:
-	xorl	%eax, %eax
-	call	al_printf
-	xorl	%r14d, %r14d
-.Lfm_ev:
-	cmpl	16(%r13), %r14d
-	jge	.Lfm_ee
-	testl	%r14d, %r14d
-	je	.Lfm_evn
-	movl	$32, %edi
-	call	al_putchar
-.Lfm_evn:
-	movq	8(%r13), %rax
-	movslq	%r14d, %rcx
-	movq	(%rax,%rcx,8), %rsi
-	leaq	.Lfm_s(%rip), %rdi
-	xorl	%eax, %eax
-	call	al_printf
-	addl	$1, %r14d
-	jmp	.Lfm_ev
-.Lfm_ee:
-	leaq	.Lfm_rb(%rip), %rdi
-	call	al_puts
-	addl	$1, %r12d
-	jmp	.Lfm_e
-.Lfm_f0:
-	xorl	%r12d, %r12d
-.Lfm_f:
-	cmpl	nfns(%rip), %r12d
-	jge	.Lfm_done
-	movq	fns(%rip), %r13
-	movslq	%r12d, %rax
-	imulq	$96, %rax, %rax
-	addq	%rax, %r13
-	cmpb	$0, 16(%r13)
-	je	.Lfm_fn
-	leaq	.Lfm_pub(%rip), %rdi
-	xorl	%eax, %eax
-	call	al_printf
-.Lfm_fn:
-	movq	8(%r13), %rsi
-	cmpl	$0, surf_fmt_compact(%rip)
-	jne	.Lfm_fnm_cuse
-	leaq	.Lfm_fnm(%rip), %rdi
-	jmp	.Lfm_fnm_go
-.Lfm_fnm_cuse:
-	leaq	.Lfm_fnm_c(%rip), %rdi
-.Lfm_fnm_go:
-	xorl	%eax, %eax
-	call	al_printf
-	movl	$40, %edi
-	call	al_putchar
-	xorl	%r14d, %r14d
-.Lfm_fp:
-	cmpl	32(%r13), %r14d
-	jge	.Lfm_fpe
-	testl	%r14d, %r14d
-	je	.Lfm_fpn
-	movl	$44, %edi
-	call	al_putchar
-.Lfm_fpn:
-	movq	24(%r13), %rax
-	movslq	%r14d, %rcx
-	salq	$4, %rcx
-	movq	(%rax,%rcx), %rsi
-	leaq	.Lfm_s(%rip), %rdi
-	xorl	%eax, %eax
-	call	al_printf
-	movl	$58, %edi
-	call	al_putchar
-	movq	24(%r13), %rax
-	movslq	%r14d, %rcx
-	salq	$4, %rcx
-	movl	8(%rax,%rcx), %edi
-	call	surf_fmt_ty
-	addl	$1, %r14d
-	jmp	.Lfm_fp
-.Lfm_fpe:
-	movl	$41, %edi
-	call	al_putchar
-	movl	$62, %edi
-	call	al_putchar
-	movl	36(%r13), %edi
-	call	surf_fmt_ty
-	cmpl	$0, 40(%r13)
-	je	.Lfm_ct
-	leaq	.Lfm_io(%rip), %rdi
-	xorl	%eax, %eax
-	call	al_printf
-.Lfm_ct:
-	cmpq	$0, 48(%r13)
-	je	.Lfm_post
-	leaq	.Lfm_pre(%rip), %rdi
-	xorl	%eax, %eax
-	call	al_printf
-	movq	48(%r13), %rdi
-	call	surf_fmt_expr
-	movl	$125, %edi
-	call	al_putchar
-.Lfm_post:
-	cmpq	$0, 56(%r13)
-	je	.Lfm_fuel
-	leaq	.Lfm_pst(%rip), %rdi
-	xorl	%eax, %eax
-	call	al_printf
-	movq	56(%r13), %rdi
-	call	surf_fmt_expr
-	movl	$125, %edi
-	call	al_putchar
-.Lfm_fuel:
-	cmpl	$0, 64(%r13)
-	je	.Lfm_body
-	cmpl	$1000000, 64(%r13)
-	je	.Lfm_body
-	leaq	.Lfm_fu(%rip), %rdi
-	movl	64(%r13), %esi
-	xorl	%eax, %eax
-	call	al_printf
-.Lfm_body:
-	leaq	.Lfm_ob(%rip), %rdi
-	xorl	%eax, %eax
-	call	al_printf
-	movq	80(%r13), %rdi
-	movl	88(%r13), %esi
-	call	surf_fmt_stmts
-	leaq	.Lfm_cb(%rip), %rdi
-	call	al_puts
-	addl	$1, %r12d
-	jmp	.Lfm_f
-.Lfm_done:
-	popq	%r15
-	popq	%r14
-	popq	%r13
-	popq	%r12
-	popq	%rbx
-	ret
-	.size	surf_fmt, .-surf_fmt
-
-	.type	surf_fmt_ty, @function
-surf_fmt_ty:
-	cmpl	$0, %edi
-	je	.Lty_u
-	cmpl	$1, %edi
-	je	.Lty_i
-	cmpl	$2, %edi
-	je	.Lty_s
-	cmpl	$3, %edi
-	je	.Lty_b
-	cmpl	$4, %edi
-	je	.Lty_f
-	cmpl	$5, %edi
-	je	.Lty_l
-	leaq	.Lty_t(%rip), %rdi
-	jmp	.Lty_p
-.Lty_u:
-	leaq	.Lty_us(%rip), %rdi
-	jmp	.Lty_p
-.Lty_i:
-	leaq	.Lty_is(%rip), %rdi
-	jmp	.Lty_p
-.Lty_s:
-	leaq	.Lty_ss(%rip), %rdi
-	jmp	.Lty_p
-.Lty_b:
-	leaq	.Lty_bs(%rip), %rdi
-	jmp	.Lty_p
-.Lty_f:
-	leaq	.Lty_fs(%rip), %rdi
-	jmp	.Lty_p
-.Lty_l:
-	leaq	.Lty_ls(%rip), %rdi
-.Lty_p:
-	xorl	%eax, %eax
-	jmp	printf@PLT
-	.size	surf_fmt_ty, .-surf_fmt_ty
-
-	.type	surf_fmt_stmts, @function
-surf_fmt_stmts:
-	pushq	%rbx
-	pushq	%r12
-	pushq	%r13
-	movq	%rdi, %r12
-	movl	%esi, %r13d
-	xorl	%ebx, %ebx
-.Lfs:
-	cmpl	%r13d, %ebx
-	jge	.Lfs_d
-	testl	%ebx, %ebx
-	je	.Lfs_one
-	movl	$10, %edi
-	call	al_putchar
-.Lfs_one:
-	movslq	%ebx, %rax
-	salq	$7, %rax
-	leaq	(%r12,%rax), %rdi
-	call	surf_fmt_stmt
-	addl	$1, %ebx
-	jmp	.Lfs
-.Lfs_d:
-	popq	%r13
-	popq	%r12
-	popq	%rbx
-	ret
-	.size	surf_fmt_stmts, .-surf_fmt_stmts
-
-	.type	surf_fmt_stmt, @function
-surf_fmt_stmt:
-	pushq	%rbx
-	movq	%rdi, %rbx
-	movl	(%rbx), %eax
-	cmpl	$1, %eax
-	je	.Lst_bind
-	cmpl	$2, %eax
-	je	.Lst_as
-	cmpl	$3, %eax
-	je	.Lst_ret
-	cmpl	$4, %eax
-	je	.Lst_if
-	cmpl	$5, %eax
-	je	.Lst_wh
-	cmpl	$6, %eax
-	je	.Lst_mt
-	cmpl	$7, %eax
-	je	.Lst_for
-	leaq	wo_break(%rip), %rsi
-	cmpl	$8, %eax
-	je	1f
-	leaq	wo_cont(%rip), %rsi
-	cmpl	$9, %eax
-	je	1f
-	movq	16(%rbx), %rdi
-	call	surf_fmt_expr
-	popq	%rbx
-	ret
-1:	leaq	.Lfm_s(%rip), %rdi
-	xorl	%eax, %eax
-	call	al_printf
-	popq	%rbx
-	ret
-.Lst_bind:
-	movq	8(%rbx), %rsi
-	leaq	.Lfm_s(%rip), %rdi
-	xorl	%eax, %eax
-	call	al_printf
-	leaq	.Lfm_bind(%rip), %rdi
-	xorl	%eax, %eax
-	call	al_printf
-	movq	16(%rbx), %rdi
-	call	surf_fmt_expr
-	popq	%rbx
-	ret
-.Lst_as:
-	movq	8(%rbx), %rsi
-	leaq	.Lfm_s(%rip), %rdi
-	xorl	%eax, %eax
-	call	al_printf
-	movl	$61, %edi
-	call	al_putchar
-	movq	16(%rbx), %rdi
-	call	surf_fmt_expr
-	popq	%rbx
-	ret
-.Lst_ret:
-	movl	$94, %edi
-	call	al_putchar
-	movq	16(%rbx), %rdi
-	call	surf_fmt_expr
-	popq	%rbx
-	ret
-.Lst_if:
-	movl	$63, %edi
-	call	al_putchar
-	movq	24(%rbx), %rdi
-	call	surf_fmt_expr
-	movl	$123, %edi
-	call	al_putchar
-	movq	32(%rbx), %rdi
-	movl	40(%rbx), %esi
-	call	surf_fmt_stmts
-	leaq	.Lfm_else(%rip), %rdi
-	xorl	%eax, %eax
-	call	al_printf
-	movq	48(%rbx), %rdi
-	movl	56(%rbx), %esi
-	testq	%rdi, %rdi
-	je	.Lst_if0
-	call	surf_fmt_stmts
-.Lst_if0:
-	movl	$125, %edi
-	call	al_putchar
-	popq	%rbx
-	ret
-.Lst_wh:
-	movl	$64, %edi
-	call	al_putchar
-	movq	24(%rbx), %rdi
-	call	surf_fmt_expr
-	movl	$123, %edi
-	call	al_putchar
-	movq	64(%rbx), %rdi
-	movl	72(%rbx), %esi
-	call	surf_fmt_stmts
-	movl	$125, %edi
-	call	al_putchar
-	popq	%rbx
-	ret
-.Lst_for:
-	movl	$37, %edi
-	call	al_putchar
-	movq	112(%rbx), %rsi
-	leaq	.Lfm_s(%rip), %rdi
-	xorl	%eax, %eax
-	call	al_printf
-	movl	$126, %edi
-	call	al_putchar
-	movq	120(%rbx), %rdi
-	call	surf_fmt_expr
-	movl	$123, %edi
-	call	al_putchar
-	movq	64(%rbx), %rdi
-	movl	72(%rbx), %esi
-	call	surf_fmt_stmts
-	movl	$125, %edi
-	call	al_putchar
-	popq	%rbx
-	ret
-.Lst_mt:
-	movl	$35, %edi
-	call	al_putchar
-	movq	24(%rbx), %rdi
-	call	surf_fmt_expr
-	movl	$123, %edi
-	call	al_putchar
-	pushq	%r12
-	subq	$8, %rsp
-	xorl	%r12d, %r12d
-.Lfmt_arm:
-	cmpl	104(%rbx), %r12d
-	jge	.Lfmt_arme
-	testl	%r12d, %r12d
-	je	.Lfmt_armn
-	movl	$32, %edi
-	call	al_putchar
-.Lfmt_armn:
-	movq	80(%rbx), %rax
-	movslq	%r12d, %rdx
-	movq	(%rax,%rdx,8), %rdi
-	call	surf_fmt_pat
-	movl	$62, %edi
-	call	al_putchar
-	movq	88(%rbx), %rax
-	movslq	%r12d, %rdx
-	movq	(%rax,%rdx,8), %rdi
-	movq	96(%rbx), %rax
-	movl	(%rax,%rdx,4), %esi
-	call	surf_fmt_stmts
-	addl	$1, %r12d
-	jmp	.Lfmt_arm
-.Lfmt_arme:
-	addq	$8, %rsp
-	popq	%r12
-	movl	$125, %edi
-	call	al_putchar
-	popq	%rbx
-	ret
-	.size	surf_fmt_stmt, .-surf_fmt_stmt
-
-	.type	surf_fmt_pat, @function
-surf_fmt_pat:
-	pushq	%rbx
-	pushq	%r12
-	subq	$8, %rsp
-	movq	%rdi, %rbx
-	movl	(%rbx), %eax
-	cmpl	$14, %eax
-	je	.Lpt_rec
-	cmpl	$15, %eax
-	je	.Lpt_ct
-	movq	16(%rbx), %rsi
-	leaq	.Lfm_s(%rip), %rdi
-	xorl	%eax, %eax
-	call	al_printf
-	addq	$8, %rsp
-	popq	%r12
-	popq	%rbx
-	ret
-.Lpt_rec:
-	movq	16(%rbx), %rsi
-	leaq	.Lfm_s(%rip), %rdi
-	xorl	%eax, %eax
-	call	al_printf
-	movl	$123, %edi
-	call	al_putchar
-	xorl	%r12d, %r12d
-.Lpt_rf:
-	cmpl	40(%rbx), %r12d
-	jge	.Lpt_re
-	testl	%r12d, %r12d
-	je	.Lpt_rn
-	movl	$44, %edi
-	call	al_putchar
-.Lpt_rn:
-	movq	24(%rbx), %rax
-	movslq	%r12d, %rcx
-	movq	(%rax,%rcx,8), %rsi
-	leaq	.Lfm_s(%rip), %rdi
-	xorl	%eax, %eax
-	call	al_printf
-	movl	$58, %edi
-	call	al_putchar
-	movq	32(%rbx), %rax
-	movslq	%r12d, %rcx
-	movq	(%rax,%rcx,8), %rsi
-	cmpb	$35, (%rsi)
-	jne	.Lpt_bind
-	addq	$1, %rsi
-.Lpt_bind:
-	leaq	.Lfm_s(%rip), %rdi
-	xorl	%eax, %eax
-	call	al_printf
-	addl	$1, %r12d
-	jmp	.Lpt_rf
-.Lpt_re:
-	movl	$125, %edi
-	call	al_putchar
-	addq	$8, %rsp
-	popq	%r12
-	popq	%rbx
-	ret
-.Lpt_ct:
-	movq	16(%rbx), %rsi
-	leaq	.Lfm_s(%rip), %rdi
-	xorl	%eax, %eax
-	call	al_printf
-	cmpl	$0, 40(%rbx)
-	je	.Lpt_cd
-	movl	$40, %edi
-	call	al_putchar
-	xorl	%r12d, %r12d
-.Lpt_ca:
-	cmpl	40(%rbx), %r12d
-	jge	.Lpt_cc
-	testl	%r12d, %r12d
-	je	.Lpt_cn
-	movl	$44, %edi
-	call	al_putchar
-.Lpt_cn:
-	movq	24(%rbx), %rax
-	movslq	%r12d, %rcx
-	movq	(%rax,%rcx,8), %rdi
-	call	surf_fmt_pat
-	addl	$1, %r12d
-	jmp	.Lpt_ca
-.Lpt_cc:
-	movl	$41, %edi
-	call	al_putchar
-.Lpt_cd:
-	addq	$8, %rsp
-	popq	%r12
-	popq	%rbx
-	ret
-	.size	surf_fmt_pat, .-surf_fmt_pat
-
-	.type	surf_fmt_expr, @function
-surf_fmt_expr:
-	pushq	%rbx
-	pushq	%r12
-	subq	$8, %rsp
-	movq	%rdi, %rbx
-	testq	%rbx, %rbx
-	je	.Lfx_z
-	movl	(%rbx), %eax
-	cmpl	$0, %eax
-	je	.Lfx_i
-	cmpl	$1, %eax
-	je	.Lfx_s
-	cmpl	$2, %eax
-	je	.Lfx_id
-	cmpl	$3, %eax
-	je	.Lfx_call
-	cmpl	$4, %eax
-	je	.Lfx_bin
-	cmpl	$5, %eax
-	je	.Lfx_bin
-	cmpl	$7, %eax
-	je	.Lfx_list
-	cmpl	$8, %eax
-	je	.Lfx_bool
-	cmpl	$9, %eax
-	je	.Lfx_fl
-	cmpl	$10, %eax
-	je	.Lfx_rec
-	cmpl	$11, %eax
-	je	.Lfx_fld
-	cmpl	$12, %eax
-	je	.Lfx_cl
-	cmpl	$13, %eax
-	je	.Lfx_ap
-	cmpl	$15, %eax
-	je	.Lfx_try
-.Lfx_z:
-	movl	$48, %edi
-	call	al_putchar
-	jmp	.Lfx_d
-.Lfx_i:
-	leaq	.Lfm_lld(%rip), %rdi
-	movq	8(%rbx), %rsi
-	xorl	%eax, %eax
-	call	al_printf
-	jmp	.Lfx_d
-.Lfx_s:
-	movl	$34, %edi
-	call	al_putchar
-	movq	16(%rbx), %r12
-.Lfx_sc:
-	movzbl	(%r12), %edi
-	testl	%edi, %edi
-	je	.Lfx_se
-	cmpl	$34, %edi
-	je	.Lfx_sq
-	cmpl	$92, %edi
-	je	.Lfx_sq
-	call	al_putchar
-	addq	$1, %r12
-	jmp	.Lfx_sc
-.Lfx_sq:
-	pushq	%rdi
-	movl	$92, %edi
-	call	al_putchar
-	popq	%rdi
-	call	al_putchar
-	addq	$1, %r12
-	jmp	.Lfx_sc
-.Lfx_se:
-	movl	$34, %edi
-	call	al_putchar
-	jmp	.Lfx_d
-.Lfx_id:
-	movq	16(%rbx), %rsi
-	leaq	.Lfm_s(%rip), %rdi
-	xorl	%eax, %eax
-	call	al_printf
-	jmp	.Lfx_d
-.Lfx_call:
-	leaq	n_asf(%rip), %rax		/* the checker put it: rk_later_f */
-	cmpq	%rax, 24(%rbx)
-	jne	1f
-	movq	32(%rbx), %rax
-	movq	(%rax), %rdi
-	call	surf_fmt_expr
-	jmp	.Lfx_d
-1:
-	movq	24(%rbx), %rsi
-	leaq	.Lfm_s(%rip), %rdi
-	xorl	%eax, %eax
-	call	al_printf
-	movl	$40, %edi
-	call	al_putchar
-	xorl	%r12d, %r12d
-.Lfx_ca:
-	cmpl	40(%rbx), %r12d
-	jge	.Lfx_cc
-	testl	%r12d, %r12d
-	je	.Lfx_cn
-	movl	$44, %edi
-	call	al_putchar
-.Lfx_cn:
-	movq	32(%rbx), %rax
-	movslq	%r12d, %rcx
-	movq	(%rax,%rcx,8), %rdi
-	call	surf_fmt_expr
-	addl	$1, %r12d
-	jmp	.Lfx_ca
-.Lfx_cc:
-	movl	$41, %edi
-	call	al_putchar
-	jmp	.Lfx_d
-.Lfx_bin:
-	movl	$40, %edi
-	call	al_putchar
-	movq	48(%rbx), %rdi
-	call	surf_fmt_expr
-	movzbl	64(%rbx), %edi
-	cmpl	$61, %edi
-	je	.Lfxb_eq
-	cmpl	$33, %edi
-	je	.Lfxb_ne
-	cmpl	$71, %edi
-	je	.Lfxb_ge
-	cmpl	$76, %edi
-	je	.Lfxb_le
-	call	al_putchar
-	jmp	.Lfxb_rhs
-.Lfxb_eq:
-	leaq	.Lfm_eq(%rip), %rdi
-	jmp	.Lfxb_ops
-.Lfxb_ne:
-	leaq	.Lfm_ne(%rip), %rdi
-	jmp	.Lfxb_ops
-.Lfxb_ge:
-	leaq	.Lfm_ge(%rip), %rdi
-	jmp	.Lfxb_ops
-.Lfxb_le:
-	leaq	.Lfm_le(%rip), %rdi
-.Lfxb_ops:
-	xorl	%eax, %eax
-	call	al_printf
-.Lfxb_rhs:
-	movq	56(%rbx), %rdi
-	call	surf_fmt_expr
-	movl	$41, %edi
-	call	al_putchar
-	jmp	.Lfx_d
-.Lfx_list:
-	movl	$91, %edi
-	call	al_putchar
-	xorl	%r12d, %r12d
-.Lfx_la:
-	cmpl	80(%rbx), %r12d
-	jge	.Lfx_le
-	testl	%r12d, %r12d
-	je	.Lfx_ln
-	movl	$44, %edi
-	call	al_putchar
-.Lfx_ln:
-	movq	72(%rbx), %rax
-	movslq	%r12d, %rcx
-	movq	(%rax,%rcx,8), %rdi
-	call	surf_fmt_expr
-	addl	$1, %r12d
-	jmp	.Lfx_la
-.Lfx_le:
-	movl	$93, %edi
-	call	al_putchar
-	jmp	.Lfx_d
-.Lfx_bool:
-	cmpq	$0, 8(%rbx)
-	je	.Lfx_bf
-	leaq	.Lfm_true(%rip), %rdi
-	jmp	.Lfx_bp
-.Lfx_bf:
-	leaq	.Lfm_false(%rip), %rdi
-.Lfx_bp:
-	xorl	%eax, %eax
-	call	al_printf
-	jmp	.Lfx_d
-.Lfx_fl:
-	movsd	8(%rbx), %xmm0
-	call	flt_lit
-	jmp	.Lfx_d
-.Lfx_rec:
-	movq	16(%rbx), %rsi
-	leaq	.Lfm_s(%rip), %rdi
-	xorl	%eax, %eax
-	call	al_printf
-	movl	$123, %edi
-	call	al_putchar
-	xorl	%r12d, %r12d
-.Lfx_ra:
-	cmpl	40(%rbx), %r12d
-	jge	.Lfx_re
-	testl	%r12d, %r12d
-	je	.Lfx_rn
-	movl	$44, %edi
-	call	al_putchar
-.Lfx_rn:
-	movq	24(%rbx), %rax
-	movslq	%r12d, %rcx
-	movq	(%rax,%rcx,8), %rsi
-	leaq	.Lfm_s(%rip), %rdi
-	xorl	%eax, %eax
-	call	al_printf
-	movl	$58, %edi
-	call	al_putchar
-	movq	32(%rbx), %rax
-	movslq	%r12d, %rcx
-	movq	(%rax,%rcx,8), %rdi
-	call	surf_fmt_expr
-	addl	$1, %r12d
-	jmp	.Lfx_ra
-.Lfx_re:
-	movl	$125, %edi
-	call	al_putchar
-	jmp	.Lfx_d
-.Lfx_fld:
-	movq	48(%rbx), %rdi
-	call	surf_fmt_expr
-	movl	$46, %edi
-	call	al_putchar
-	movq	16(%rbx), %rsi
-	leaq	.Lfm_s(%rip), %rdi
-	xorl	%eax, %eax
-	call	al_printf
-	jmp	.Lfx_d
-.Lfx_cl:
-	movl	$124, %edi
-	call	al_putchar
-	xorl	%r12d, %r12d
-.Lfx_cp:
-	cmpl	8(%rbx), %r12d
-	jge	.Lfx_cpe
-	testl	%r12d, %r12d
-	je	.Lfx_cpn
-	movl	$44, %edi
-	call	al_putchar
-.Lfx_cpn:
-	movq	16(%rbx), %rax
-	movslq	%r12d, %rcx
-	movq	(%rax,%rcx,8), %rsi
-	leaq	.Lfm_s(%rip), %rdi
-	xorl	%eax, %eax
-	call	al_printf
-	addl	$1, %r12d
-	jmp	.Lfx_cp
-.Lfx_cpe:
-	movl	$124, %edi
-	call	al_putchar
-	cmpq	$0, 48(%rbx)
-	je	.Lfx_cb
-	movl	$40, %edi
-	call	al_putchar
-	movq	48(%rbx), %rdi
-	call	surf_fmt_expr
-	movl	$41, %edi
-	call	al_putchar
-	jmp	.Lfx_d
-.Lfx_cb:
-	movl	$123, %edi
-	call	al_putchar
-	movq	32(%rbx), %rdi
-	movl	40(%rbx), %esi
-	call	surf_fmt_stmts
-	movl	$125, %edi
-	call	al_putchar
-	jmp	.Lfx_d
-.Lfx_ap:
-	movq	48(%rbx), %rdi
-	cmpl	$12, (%rdi)
-	jne	.Lfx_ap0
-	pushq	%rdi
-	movl	$40, %edi
-	call	al_putchar
-	popq	%rdi
-	call	surf_fmt_expr
-	movl	$41, %edi
-	call	al_putchar
-	jmp	.Lfx_ap1
-.Lfx_ap0:
-	call	surf_fmt_expr
-.Lfx_ap1:
-	movl	$40, %edi
-	call	al_putchar
-	xorl	%r12d, %r12d
-.Lfx_aa:
-	cmpl	40(%rbx), %r12d
-	jge	.Lfx_ae
-	testl	%r12d, %r12d
-	je	.Lfx_an
-	movl	$44, %edi
-	call	al_putchar
-.Lfx_an:
-	movq	32(%rbx), %rax
-	movslq	%r12d, %rcx
-	movq	(%rax,%rcx,8), %rdi
-	call	surf_fmt_expr
-	addl	$1, %r12d
-	jmp	.Lfx_aa
-.Lfx_ae:
-	movl	$41, %edi
-	call	al_putchar
-	jmp	.Lfx_d
-.Lfx_try:
-	movq	48(%rbx), %rdi
-	call	surf_fmt_expr
-	movl	$63, %edi
-	call	al_putchar
-.Lfx_d:
-	addq	$8, %rsp
-	popq	%r12
-	popq	%rbx
-	ret
-	.size	surf_fmt_expr, .-surf_fmt_expr
-
-	.section	.rodata
-.Lfm_mod: .string "m %s\n"
-.Lfm_mod_c: .string "m/%s\n"
-.Lfm_rec: .string "r %s{"
-.Lfm_rec_c: .string "r/%s{"
-.Lfm_en: .string "e %s{"
-.Lfm_en_c: .string "e/%s{"
-.Lfm_rb: .string "}"
-.Lfm_pub: .string "."
-.Lfm_fnm: .string "f %s"
-.Lfm_fnm_c: .string "f/%s"
-.Lfm_s: .string "%s"
-.Lfm_io: .string "/io"
-.Lfm_pre: .string "@pre{"
-.Lfm_pst: .string "@post{"
-.Lfm_fu: .string "@fuel{%d}"
-.Lfm_ob: .string "{"
-.Lfm_cb: .string "}"
-.Lfm_bind: .string ":="
-.Lfm_else: .string "}:{"
-.Lfm_lld: .string "%lld"
-.Lfm_true: .string "true"
-.Lfm_false: .string "false"
-.Lfm_eq: .string "=="
-.Lfm_ne: .string "!="
-.Lfm_ge: .string ">="
-.Lfm_le: .string "<="
-.Lty_us: .string "U"
-.Lty_is: .string "I"
-.Lty_ss: .string "S"
-.Lty_bs: .string "B"
-.Lty_fs: .string "F"
-.Lty_ls: .string "L"
-.Lty_t: .string "T"
-
 /* ---- records and lists: what they have, and of which kind each expression is ---------------------------------------------------------------
  * Before the types of a function are looked at, rk_check goes over it for the records of the program and what is in lists and maps (E305 to E310, E314 to E318). A name has
  * one kind in all of the function: what every value that it is given has in common. So the order does not matter, and what nobody can
@@ -4815,15 +3911,27 @@ rk_decl:
 	.type	rk_fn_end, @function
 rk_fn_end:
 	cmpl	$0, hot_fn_replace(%rip)
-	jne	1f
-	leaq	rk_fnl(%rip), %rdi
+	je	2f
+	movslq	mod_ix(%rip), %rax		/* in the place of the one that was there */
+	testl	%eax, %eax
+	js	2f
+	shlq	$4, %rax
+	movq	rk_fnl(%rip), %rcx
+	movq	rk_ln(%rip), %rdx
+	movq	%rdx, (%rcx,%rax)
+	movq	rk_fn(%rip), %rcx
+	movq	rk_at(%rip), %rdx
+	movq	%rdx, (%rcx,%rax)
+	movq	rk_give(%rip), %rdx
+	movq	%rdx, 8(%rcx,%rax)
+	ret
+2:	leaq	rk_fnl(%rip), %rdi
 	movq	rk_ln(%rip), %rsi
 	call	rk_put
 	leaq	rk_fn(%rip), %rdi
 	movq	rk_at(%rip), %rsi
 	movq	rk_give(%rip), %rdx
 	jmp	rk_put
-1:	ret
 
 /* the record was read */
 	.globl	rk_rec_end
@@ -4925,6 +4033,584 @@ rk_end:
 	ret
 
 /* ---- names of types ------------------------------------------------------------------------------------------------------------------- */
+
+/* ---- which module is which ----------------------------------------------------------------------------------------------------------------
+ * A module is its file. One of the program can have the name of one of ours (sys, pack, str ..), and then each module gets the one that it
+ * imports: ours looks among ours, and who is of the program looks beside itself first. When two have the same name one of them gets another
+ * one, that is its file without the .lyn (std/sys), and so do the words of who imports it: sys.why is std/sys.why there. All the rest, the
+ * code, --aot and prof, only see two names. A program without two of them has nothing of this but a look at the names of its modules.
+ */
+	.set	MODS, 1024
+	.bss
+	.balign	8
+	.globl	mod_prog, mod_n, mod_root, mod_hot, mod_hots
+mod_hot: .skip	8				/* the file with what changes, --hot-patch */
+mod_hots: .skip	8				/* how many functions of it were there, and how many are new */
+mod_ix:	.skip	8				/* which one it is, -1 a new one */
+mod_prog: .skip	8				/* the file of the program */
+mod_root: .skip	8				/* where ours are */
+mod_n:	.skip	8
+mod_tab: .skip	24*MODS				/* file, the name that it says, the one that it has */
+mod_buf: .skip	1040
+	.text
+
+/* the file that is in the way rdi, is it of ours, in std or in src/lang? > eax 0 no  1 std  2 src/lang. Loses rcx rdx r8 r9 */
+	.type	mod_ours, @function
+mod_ours:
+	pushq	%rbx
+	movq	%rdi, %rbx
+	movq	mod_root(%rip), %rsi
+	testq	%rsi, %rsi
+	jne	1f
+	call	lyn_root
+	movq	%rax, %rdi
+	call	al_astr
+	movq	%rax, mod_root(%rip)
+	movq	%rax, %rsi
+1:	movq	%rbx, %rdi
+2:	movzbl	(%rsi), %eax
+	testb	%al, %al
+	je	3f
+	cmpb	(%rdi), %al
+	jne	8f
+	incq	%rdi
+	incq	%rsi
+	jmp	2b
+3:	cmpl	$'/'|'s'<<8|'t'<<16|'d'<<24, (%rdi)
+	je	4f
+	movabsq	$0x6E616C2F6372732F, %rax	/* /src/lan */
+	cmpq	%rax, (%rdi)
+	jne	8f
+	cmpw	$'g'|'/'<<8, 8(%rdi)
+	jne	8f
+	movl	$2, %eax
+	jmp	9f
+4:	cmpb	$'/', 4(%rdi)
+	jne	8f
+	movl	$1, %eax
+	jmp	9f
+8:	xorl	%eax, %eax
+9:	popq	%rbx
+	ret
+
+/* the file rdi/rsi.lyn, where rdi has rdx letters of a way: to the 1024 bytes r8 > rax it open, 0 it is not there */
+mod_open:
+	pushq	%rbx
+	movq	%r8, %rbx
+	movq	%rdi, %r8
+	movl	%edx, %ecx
+	movq	%rsi, %r9
+	movq	%rbx, %rdi
+	movl	$1024, %esi
+	leaq	mo_way(%rip), %rdx
+	xorl	%eax, %eax
+	call	al_snprintf
+	movq	%rbx, %rdi
+	leaq	mo_r(%rip), %rsi
+	call	fopen_text
+	popq	%rbx
+	ret
+
+/* who is in cur_src_path imports rdi: the way to its file goes to rsi, 1024 bytes > rax it open, 0 there is none. Ours look among ours; the
+ * others beside themselves, then in std and src/lang, and then where they always did: with ours, and in this folder */
+	.globl	mod_find
+	.type	mod_find, @function
+mod_find:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	movq	%rdi, %rbx
+	movq	%rsi, %r12
+	movq	cur_src_path(%rip), %rdi
+	call	mod_ours
+	movl	%eax, %r13d
+	testl	%eax, %eax
+	jne	3f
+	movq	cur_src_path(%rip), %rdi	/* beside itself */
+	xorl	%edx, %edx
+	xorl	%eax, %eax
+1:	movzbl	(%rdi,%rax), %ecx
+	incq	%rax
+	testl	%ecx, %ecx
+	je	2f
+	cmpl	$'/', %ecx
+	jne	1b
+	leaq	-1(%rax), %rdx
+	movl	$1, %r13d
+	jmp	1b
+2:	testl	%r13d, %r13d
+	jne	21f
+	leaq	mo_here(%rip), %rdi
+	movl	$1, %edx
+21:	movq	%rbx, %rsi
+	movq	%r12, %r8
+	call	mod_open
+	testq	%rax, %rax
+	jne	9f
+	movl	$1, %r13d
+	call	5f				/* std, src/lang */
+	jne	9f
+	movl	$2, %r13d
+	call	5f
+	jne	9f
+	movq	mod_root(%rip), %rdi
+	call	6f
+	jne	9f
+	leaq	mo_here(%rip), %rdi
+	call	6f
+	jmp	9f
+3:	call	5f				/* one of ours: beside it, and then the other ones */
+	jne	9f
+	xorl	$3, %r13d
+	call	5f
+9:	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+5:	leaq	mod_buf(%rip), %rdi		/* in the part r13d of ours > rax, ZF */
+	movl	$1040, %esi
+	leaq	mo_std(%rip), %rdx
+	leaq	mo_lang(%rip), %rax
+	cmpl	$2, %r13d
+	cmove	%rax, %rdx
+	movq	mod_root(%rip), %rcx
+	xorl	%eax, %eax
+	call	al_snprintf
+	leaq	mod_buf(%rip), %rdi
+6:	movl	$1023, %edx
+	movq	%rbx, %rsi
+	movq	%r12, %r8
+	call	mod_open
+	testq	%rax, %rax
+	ret
+
+/* are the ways rdi and rsi the same one, but for a ./ before? > eax 0 yes */
+	.globl	mod_path
+	.type	mod_path, @function
+mod_path:
+	cmpw	$'.'|'/'<<8, (%rdi)
+	jne	1f
+	addq	$2, %rdi
+	jmp	mod_path
+1:	cmpw	$'.'|'/'<<8, (%rsi)
+	jne	2f
+	addq	$2, %rsi
+	jmp	1b
+2:	jmp	qcmp
+
+/* the name that the file rdi has when somebody else has its own: std/sys, src/lang/str, or its way for one of the program > rax. A point is
+ * between a module and its function, so there is none in it */
+mod_other:
+	pushq	%rbx
+	pushq	%r12
+	subq	$8, %rsp
+	movq	%rdi, %rbx
+	call	mod_ours
+	testl	%eax, %eax
+	je	1f
+	movq	mod_root(%rip), %rdi
+	call	strlen@PLT
+	leaq	1(%rbx,%rax), %rbx
+1:	movq	%rbx, %rdi
+	call	al_astr
+	movq	%rax, %rbx
+	movq	%rax, %rdi
+	call	strlen@PLT
+	leaq	-4(%rbx,%rax), %rcx
+	cmpl	$'.'|'l'<<8|'y'<<16|'n'<<24, (%rcx)
+	jne	2f
+	movb	$0, (%rcx)
+2:	movq	%rbx, %rcx
+	cmpw	$'.'|'/'<<8, (%rcx)
+	jne	3f
+	addq	$2, %rcx
+	movq	%rcx, %rbx
+3:	movzbl	(%rcx), %eax
+	incq	%rcx
+	testl	%eax, %eax
+	je	4f
+	cmpl	$'.', %eax
+	jne	3b
+	movb	$'_', -1(%rcx)
+	jmp	3b
+4:	movq	%rbx, %rax
+	addq	$8, %rsp
+	popq	%r12
+	popq	%rbx
+	ret
+
+/* the file that is read says that it is the module rdi > rax the name that it gets */
+	.globl	mod_new
+	.type	mod_new, @function
+mod_new:
+	pushq	%rbx
+	pushq	%rbp
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	movq	%rdi, %rbx
+	movq	%rdi, %r12			/* the one that it gets */
+	cmpl	$0, hot_fn_replace(%rip)	/* new text for one that is there. When it does not say which, it is for the program */
+	je	1f
+	leaq	mod_tab(%rip), %r14
+	movl	mod_n(%rip), %r13d
+0:	decl	%r13d
+	js	0f
+	movq	16(%r14), %rdi
+	movq	%rbx, %rsi
+	call	qcmp
+	testl	%eax, %eax
+	je	9f
+	addq	$24, %r14
+	jmp	0b
+0:	cmpl	$0, mod_n(%rip)
+	je	9f
+	movq	mod_tab+16(%rip), %r12
+	jmp	9f
+1:
+	movq	cur_src_path(%rip), %rdi
+	testq	%rdi, %rdi
+	je	9f
+	cmpl	$0, mod_n(%rip)			/* the first one is the program */
+	je	8f
+	call	mod_ours
+	movl	%eax, %ebp
+	testl	%eax, %eax
+	je	2f
+	movq	cur_src_path(%rip), %rdi	/* one of ours: is there one of the program that is called like its file? Then that one has the name */
+	movl	$'/', %esi
+	call	strrchr@PLT
+	leaq	1(%rax), %r14
+	movq	mod_prog(%rip), %rdi
+	movl	$'/', %esi
+	call	strrchr@PLT
+	movq	mod_prog(%rip), %r8
+	movq	%rax, %rcx
+	subq	%r8, %rcx
+	testq	%rax, %rax
+	jne	1f
+	leaq	mo_here(%rip), %r8
+	movl	$1, %ecx
+1:	movq	%r14, %r9
+	leaq	mod_buf(%rip), %rdi
+	movl	$1040, %esi
+	leaq	mo_beside(%rip), %rdx
+	xorl	%eax, %eax
+	call	al_snprintf
+	leaq	mod_buf(%rip), %rdi
+	movq	cur_src_path(%rip), %rsi
+	call	mod_path
+	testl	%eax, %eax
+	je	2f
+	leaq	mod_buf(%rip), %rdi
+	xorl	%esi, %esi
+	call	access@PLT
+	testl	%eax, %eax
+	je	7f
+2:	xorl	%r13d, %r13d			/* has another file that name? */
+3:	cmpl	mod_n(%rip), %r13d
+	jge	8f
+	imulq	$24, %r13, %r14
+	leaq	mod_tab(%rip), %rax
+	addq	%rax, %r14
+	incl	%r13d
+	movq	16(%r14), %rdi
+	movq	%rbx, %rsi
+	call	qcmp
+	testl	%eax, %eax
+	jne	3b
+	movq	(%r14), %rdi
+	movq	cur_src_path(%rip), %rsi
+	call	mod_path
+	testl	%eax, %eax
+	je	9f
+	testl	%ebp, %ebp
+	jne	7f
+	movq	(%r14), %rdi
+	call	mod_ours
+	testl	%eax, %eax
+	jne	7f
+	leaq	mo_two(%rip), %rdi		/* two of the program */
+	movq	%rbx, %rsi
+	movq	(%r14), %rdx
+	movq	cur_src_path(%rip), %rcx
+	xorl	%eax, %eax
+	call	al_die
+7:	movq	cur_src_path(%rip), %rdi
+	call	mod_other
+	movq	%rax, %r12
+8:	movslq	mod_n(%rip), %rax
+	cmpl	$MODS, %eax
+	jge	9f
+	incl	mod_n(%rip)
+	imulq	$24, %rax, %rax
+	leaq	mod_tab(%rip), %rcx
+	addq	%rax, %rcx
+	movq	cur_src_path(%rip), %rax
+	movq	%rax, (%rcx)
+	movq	%rbx, 8(%rcx)
+	movq	%r12, 16(%rcx)
+9:	movq	%r12, %rax
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbp
+	popq	%rbx
+	ret
+
+/* the function rsi of the module rdi, that a patch has > eax its number in the program, -1 it is a new one */
+	.globl	mod_hot_at
+	.type	mod_hot_at, @function
+mod_hot_at:
+	pushq	%rbx
+	pushq	%rbp
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	movq	%rdi, %r12
+	movq	%rsi, %r13
+	xorl	%ebx, %ebx
+	movq	fns(%rip), %rbp
+1:	movl	$-1, %r14d
+	cmpl	nfns(%rip), %ebx
+	jge	8f
+	movq	8(%rbp), %rdi
+	movq	%r13, %rsi
+	call	qcmp
+	testl	%eax, %eax
+	jne	2f
+	movq	(%rbp), %rdi
+	movq	%r12, %rsi
+	call	qcmp
+	testl	%eax, %eax
+	je	7f
+2:	incl	%ebx
+	addq	$96, %rbp
+	jmp	1b
+7:	movl	%ebx, %r14d
+8:	movl	%r14d, mod_ix(%rip)
+	leaq	mod_hots(%rip), %rax
+	cmpl	$0, %r14d
+	jge	9f
+	addq	$4, %rax
+9:	incl	(%rax)
+	movl	%r14d, %eax
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbp
+	popq	%rbx
+	ret
+
+/* the module that is read imported the file rdi: when that one has another name than it says, its words say that one from here on */
+	.globl	mod_say
+	.type	mod_say, @function
+mod_say:
+	pushq	%rbx
+	pushq	%rbp
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	pushq	%r15
+	subq	$24, %rsp
+	movq	%rdi, %rbp
+	movslq	mod_n(%rip), %rbx
+	imulq	$24, %rbx, %rbx
+	leaq	mod_tab(%rip), %rax
+	addq	%rax, %rbx
+1:	leaq	mod_tab(%rip), %rax
+	subq	$24, %rbx
+	cmpq	%rax, %rbx
+	jb	9f
+	movq	8(%rbx), %rax			/* nearly always all of them have their own */
+	cmpq	16(%rbx), %rax
+	je	1b
+	movq	(%rbx), %rdi
+	movq	%rbp, %rsi
+	call	mod_path
+	testl	%eax, %eax
+	jne	1b
+	movq	toks(%rip), %r12
+	movslq	tok_n(%rip), %r13
+	shlq	$5, %r13
+	addq	%r12, %r13			/* where they end */
+	movq	%r12, (%rsp)			/* what there is up to here */
+	movslq	tp(%rip), %rax
+	shlq	$5, %rax
+	addq	%r12, %rax
+	movq	%rax, 8(%rsp)
+	/* item after item, as a variable of a function may have the name of a module: there it is the variable */
+2:	cmpq	%r13, %r12
+	jae	9f
+	movq	%r12, %r14			/* r12 to r14: one item */
+3:	addq	$32, %r14
+	cmpq	%r13, %r14
+	jae	4f
+	movq	%r14, %rdi
+	call	mod_item
+	jne	3b
+4:	movq	%r12, %r15
+	xorl	%ebp, %ebp			/* 1 after its first { */
+5:	cmpq	%r14, %r15			/* is there such a variable? */
+	jae	6f
+	cmpl	$6, (%r15)
+	jne	51f
+	movl	$1, %ebp
+51:	movq	%r15, %rdi
+	addq	$32, %r15
+	call	mod_word
+	jne	5b
+	movl	32(%rdi), %eax
+	cmpl	$13, %eax
+	je	5b
+	movl	-32(%rdi), %ecx			/* p.sys, f/sys, i/sys */
+	cmpl	$13, %ecx
+	je	5b
+	cmpl	$33, %ecx
+	je	5b
+	cmpl	$11, %eax			/* f(sys:I), and not >S/io,sys{ .. In the body: not P{sys:1} */
+	sete	%al
+	movzbl	%al, %eax
+	cmpl	%ebp, %eax
+	je	5b
+	jmp	8f
+6:	movq	%r12, %r15
+7:	cmpq	%r14, %r15
+	jae	8f
+	movq	%r15, %rdi
+	addq	$32, %r15
+	call	mod_word
+	jne	7b
+	cmpl	$13, 32(%rdi)
+	jne	7b
+	cmpl	$1, 64(%rdi)
+	jne	7b
+	movl	24(%rdi), %eax			/* i/sys, and the .f/ of the next line */
+	cmpl	32+24(%rdi), %eax
+	jne	7b
+	cmpq	(%rsp), %rdi
+	je	71f
+	cmpl	$13, -32(%rdi)
+	je	7b
+71:	cmpq	8(%rsp), %rdi			/* it was read already */
+	jb	10f
+	call	mod_has
+	jne	7b
+	movq	16(%rbx), %rax
+	movq	%rax, 8(%rdi)
+	jmp	7b
+8:	movq	%r14, %r12
+	jmp	2b
+9:	addq	$24, %rsp
+	popq	%r15
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbp
+	popq	%rbx
+	ret
+10:	movl	24(%rdi), %esi
+	leaq	mo_late(%rip), %rdi
+	movq	8(%rbx), %rdx
+	movq	%rdx, %rcx
+	xorl	%eax, %eax
+	call	al_die
+/* who imports the module rbx is called like it: does it have what is after the point of the piece rdi, or is it one of its own? > ZF. When they
+ * are not, all of them are of rbx. Keeps rdi */
+mod_has:
+	pushq	%rdi
+	pushq	%r12
+	pushq	%r13
+	movq	8+64(%rdi), %r12
+	movq	8(%rbx), %rdi
+	movq	cur_mod(%rip), %rsi
+	call	qcmp
+	xorl	%ecx, %ecx
+	testl	%eax, %eax
+	jne	8f
+	xorl	%r13d, %r13d
+1:	cmpl	nfns(%rip), %r13d
+	jge	2f
+	leaq	(%r13,%r13,2), %rsi
+	shlq	$5, %rsi
+	addq	fns(%rip), %rsi
+	incl	%r13d
+	movq	16(%rbx), %rax
+	cmpq	%rax, (%rsi)
+	jne	1b
+	movq	8(%rsi), %rdi
+	movq	%r12, %rsi
+	call	qcmp
+	testl	%eax, %eax
+	jne	1b
+	jmp	8f
+2:	xorl	%r13d, %r13d
+3:	cmpl	nrecs(%rip), %r13d
+	jge	4f
+	movq	%r13, %rsi
+	shlq	$4, %rsi
+	addq	rk_rec(%rip), %rsi
+	movq	8(%rsi), %rax
+	movq	%r13, %rsi
+	shlq	$5, %rsi
+	addq	recs(%rip), %rsi
+	incl	%r13d
+	cmpq	16(%rbx), %rax
+	jne	3b
+	movq	(%rsi), %rdi
+	movq	%r12, %rsi
+	call	qcmp
+	testl	%eax, %eax
+	jne	3b
+	jmp	8f
+4:	movl	$1, %ecx
+8:	xorl	%eax, %eax
+	testl	%ecx, %ecx
+	popq	%r13
+	popq	%r12
+	popq	%rdi
+	ret
+/* is the piece rdi the name that the module rbx says? > ZF. Keeps rdi */
+mod_word:
+	cmpl	$1, (%rdi)
+	jne	1f
+	movq	8(%rbx), %rsi
+	movq	8(%rdi), %rax
+	movzbl	(%rsi), %ecx
+	cmpb	%cl, (%rax)
+	jne	1f
+	pushq	%rdi
+	movq	%rax, %rdi
+	call	qcmp
+	popq	%rdi
+	testl	%eax, %eax
+1:	ret
+/* does an item begin at the piece rdi: f/ r/ e/ i/ first on its line, or with a point before? > ZF */
+mod_item:
+	cmpl	$1, (%rdi)
+	jne	1f
+	cmpl	$33, 32(%rdi)
+	jne	1f
+	movq	8(%rdi), %rax
+	cmpb	$0, 1(%rax)
+	jne	1f
+	movl	24(%rdi), %eax
+	cmpl	-32+24(%rdi), %eax
+	jne	2f
+	cmpl	$13, -32(%rdi)			/* .f/ */
+1:	ret
+2:	xorl	%eax, %eax
+	ret
+	.section .rodata
+mo_r:	.string	"r"
+mo_here: .string "."
+mo_way:	.string	"%.*s/%s.lyn"
+mo_beside: .string "%.*s/%s"
+mo_std:	.string	"%s/std"
+mo_lang: .string "%s/src/lang"
+mo_two:	.string	"E326: two modules of the program are called `%s`: %s and %s"
+mo_late: .string "line %d: E326: there are two modules that are called `%s`: write i/%s before what uses it"
+	.text
 
 /* does the module rdi see what the module rsi declares: is it the same one, or does it import it? > eax */
 	.type	rk_sees, @function

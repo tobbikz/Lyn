@@ -367,22 +367,17 @@ kit_call:
 	call	kit_arg1_str
 	popq	%r8
 	movq	%rax, %rbx
-	subq	$4096+48, %rsp			/* this same Lyn: --eval tools/markup.lyn html */
-	leaq	k_self(%rip), %rax
+	leaq	1+k_markup(%rip), %rdi
+	pushq	%r8
+	pushq	%r8
+	call	self_need
+	popq	%r8
+	popq	%r8
+	subq	$32, %rsp
+	leaq	k_markup(%rip), %rax		/* this same program runs it (native_try) */
 	movq	%rax, (%rsp)
-	leaq	k_eval(%rip), %rax
-	movq	%rax, 8(%rsp)
-	leaq	48(%rsp), %rax
-	movq	%rax, 16(%rsp)
-	movq	%r8, 24(%rsp)
-	movq	$0, 32(%rsp)
-	call	lyn_root
-	leaq	48(%rsp), %rdi
-	movl	$4096, %esi
-	leaq	k_markup(%rip), %rdx
-	movq	%rax, %rcx
-	xorl	%eax, %eax
-	call	al_snprintf
+	movq	%r8, 8(%rsp)
+	movq	$0, 16(%rsp)
 	movq	%rsp, %rdi
 	leaq	k_none(%rip), %rsi
 	movq	%rbx, %rdx
@@ -390,7 +385,7 @@ kit_call:
 	leaq	k_markwhy(%rip), %r8
 	xorl	%r9d, %r9d
 	call	kit_ask
-	addq	$4096+48, %rsp
+	addq	$32, %rsp
 	jmp	.Lsetstr
 
 .Lhwrite:
@@ -1859,6 +1854,8 @@ kit_ask:
 	testq	%rax, %rax
 	je	.Lka_start
 	movq	(%rbx), %rsi
+	cmpb	$2, (%rsi)			/* the byte 1 of a tool of ours is not said */
+	adcq	$0, %rsi
 	cmpl	$127, %ecx
 	je	.Lka_none
 	testl	%ecx, %ecx
@@ -1896,6 +1893,8 @@ kit_ask:
 	ret
 .Lka_start:
 	movq	(%rbx), %rsi
+	cmpb	$2, (%rsi)			/* the byte 1 of a tool of ours is not said */
+	adcq	$0, %rsi
 	leaq	e_start(%rip), %rdi
 	jmp	9f
 .Lka_none:
@@ -1929,6 +1928,8 @@ kit_ask:
 	jmp	9f
 8:	movl	28(%rsp), %edx
 	movq	(%rbx), %rsi
+	cmpb	$2, (%rsi)			/* the byte 1 of a tool of ours is not said */
+	adcq	$0, %rsi
 	movq	%r14, %rcx
 	leaq	e_ended(%rip), %rdi
 9:	xorl	%eax, %eax
@@ -2174,9 +2175,7 @@ pg_o8:	.string	"-"				/* its input */
 pg_why:	.string	"it could not ask the database (LYN_PG_DB, PGHOST, PGUSER...)"
 k_is_html: .string "html"
 k_is_css: .string "css"
-k_self:	.string	"/proc/self/exe"
-k_eval:	.string	"--eval"
-k_markup: .string "%s/tools/markup.lyn"
+k_markup: .string "\001tools/markup.lyn"
 k_markwhy: .string "tools/markup.lyn has to be beside this Lyn"
 e_arity: .string	"kit: arity"
 e_str:	.string	"kit: need Str args"
@@ -2281,7 +2280,7 @@ ucb_hash:
 	andl	$32767, %eax
 	ret
 /* ucb_may(name) > eax 0 when no function of the program has that name. It may say 1 when none has it */
-	.globl	ucb_may, ucb_n
+	.globl	ucb_may, ucb_n, ucb_bits, ucb_bits_end
 	.type	ucb_may, @function
 ucb_may:
 	pushq	%rdi
@@ -2339,5 +2338,6 @@ ucb_rebuild:
 	.bss
 	.p2align 4
 ucb_bits:	.zero	4096
+ucb_bits_end:
 ucb_n:		.zero	4
 	.text

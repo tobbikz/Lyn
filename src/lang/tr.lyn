@@ -3,14 +3,6 @@ i/langslot
 
 /// F-TR — trust spine lite (sign/reputation/constitution/audit/route).
 
-.f/sign(mod: S) > S {
-  str_concat("sig:", mod)
-}
-
-.f/rep(domain: S, score: I) > I {
-  ^ score
-}
-
 .f/constitution() > S {
   ^ "effects-fuel-epi-e540"
 }
