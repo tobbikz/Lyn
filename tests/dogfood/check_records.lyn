@@ -1,0 +1,86 @@
+// expect: ok
+// The fields of records (E305, E306, E307): each program that is wrong, with what is said of it, and the ones that are right.
+m/check_records
+i/sys
+i/proc
+
+f/lyn(args:L[S])>S/io{
+  r:=proc.run(args,[],"",20000)
+  ^str_join(r,"|")
+}
+/// what is in main, with the same records before it. "" when it has to be right
+f/try(me:S,dir:S,body:S,want:S)>I/io,fs{
+  decl:="m/a\ni/shapes\nr/P{x:I y:I w:I}\nr/Q{x:I z:S}\nr/Box{p:P ps:L[P] n:I}\ne/Col{Red Blue}\n"
+  fns:="f/mk(n:I)>P{^P{x:n y:n w:n}}\nf/many()>L[P]{^[mk(1),mk(2)]}\nf/mix()>L{^[mk(1),Q{x:1 z:\"a\"}]}\nf/P.sum(self:P)>I{^self.x+self.y}\nf/P.up(self:P)>P{^mk(self.x+1)}\nf/same[P](v:P)>P{^v}\n"
+  file:=str_concat(dir,"/a.lyn")
+  write_file(file,str_join([decl,fns,"f/main()>U/io{\n",body,"\n}\n"],""))
+  got:=lyn([me,"--check",file])
+  ?want==""{?got=="0|check ok\n"{^0}}:{
+    /// a plain run says the same, and it does not start
+    ?str_find(got,str_join(["lyn: ",want," (in fn a.main) at "],""))>=0{
+      ?str_slice(got,0,2)=="1|"{?lyn([me,file])==got{^0}}
+    }
+  }
+  print(str_join(["FAIL",body,"want",want,"got",got]," "))
+  ^1
+}
+f/no(r:S,n:S)>S{^str_join(["E305: record `",r,"` has no field `",n,"`"],"")}
+f/less(r:S,n:S)>S{^str_join(["E306: record `",r,"` is made without its field `",n,"`"],"")}
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("check_records")
+  write_file(str_concat(d,"/shapes.lyn"),"m/shapes\nr/P{a:I b:I}\nr/Dot{px:I py:I}\n.f/dot()>Dot{^Dot{px:1 py:2}}\n.f/pair()>P{^P{a:1 b:2}}\n.f/dots()>L[Dot]{^[dot()]}\n")
+  bad:=0
+  // a field that is not there: of a variable, of what a function gives, of a record in a record, of what is in a list
+  bad=bad+try(me,d,"p:=mk(1) print(p.z)",no("P","z"))
+  bad=bad+try(me,d,"print(mk(1).z)",no("P","z"))
+  bad=bad+try(me,d,"print(P{x:1 y:2 w:3}.z)",no("P","z"))
+  bad=bad+try(me,d,"b:=Box{p:mk(1) ps:[] n:1} print(b.p.n)",no("P","n"))
+  bad=bad+try(me,d,"b:=Box{p:mk(1) ps:[] n:1} %q~b.ps{print(q.n)}",no("P","n"))
+  bad=bad+try(me,d,"%q~many(){print(q.z)}",no("P","z"))
+  bad=bad+try(me,d,"%q~[mk(1),mk(2)]{print(q.z)}",no("P","z"))
+  bad=bad+try(me,d,"print(get(many(),0).z)",no("P","z"))
+  bad=bad+try(me,d,"xs:=[]\n xs=push(xs,mk(1))\n q:=get(xs,0)\n print(q.z)",no("P","z"))
+  bad=bad+try(me,d,"xss:=[many()] %xs~xss{%q~xs{print(q.z)}}",no("P","z"))
+  bad=bad+try(me,d,"p:=mk(1) print(p.up().z)",no("P","z"))
+  // also inside of a closure, of the arguments of a call, and after another value of the same kind
+  bad=bad+try(me,d,"p:=mk(1) f:=|k|k+p.z print(f(1))",no("P","z"))
+  bad=bad+try(me,d,"p:=mk(1) p=P{x:p.x y:p.y w:p.z}",no("P","z"))
+  bad=bad+try(me,d,"p:=mk(1) i:=0 @i<3{p=mk(p.x+p.z) i=i+1}",no("P","z"))
+  bad=bad+try(me,d,"p:=mk(1) #p{P{x:a z:b}>{print(a+b)} _>{print(0)}}",no("P","z"))
+  bad=bad+try(me,d,"#mk(1){P{x:a y:b}>{print(a+b)} _>{print(0)}} print(mk(1).b)",no("P","b"))
+  bad=bad+try(me,d,"p:=mk(1) print(p.nope())","E305: record `P` has no method `nope`")
+  // two records with a field of the same name, and one of another module: also when its name is that of one of ours
+  bad=bad+try(me,d,"q:=Q{x:1 z:\"a\"} print(q.x) print(q.y)",no("Q","y"))
+  bad=bad+try(me,d,"print(shapes.dot().x)",no("Dot","x"))
+  bad=bad+try(me,d,"%q~shapes.dots(){print(q.x)}",no("Dot","x"))
+  bad=bad+try(me,d,"print(shapes.pair().x)",no("P","x"))
+  bad=bad+try(me,d,"q:=Dot{px:1} print(q.px)",less("Dot","py"))
+  // made without a field: the first, one in the middle, the last, all of them
+  bad=bad+try(me,d,"p:=P{y:1 w:1}",less("P","x"))
+  bad=bad+try(me,d,"p:=P{x:1 w:1}",less("P","y"))
+  bad=bad+try(me,d,"p:=P{x:1 y:1}",less("P","w"))
+  bad=bad+try(me,d,"p:=P{}",less("P","x"))
+  bad=bad+try(me,d,"b:=Box{p:P{x:1 y:2} ps:[] n:1}",less("P","w"))
+  bad=bad+try(me,d,"f:=|k|P{x:k y:k}",less("P","w"))
+  // one that it does not have, and one that is there twice
+  bad=bad+try(me,d,"p:=P{x:1 y:2 w:3 z:4}",no("P","z"))
+  bad=bad+try(me,d,"p:=P{x:1 y:2 zz:3}",no("P","zz"))
+  bad=bad+try(me,d,"p:=P{x:1 y:2 x:3 w:4}","E307: record `P` is made with its field `x` twice")
+  // the ones that are right
+  bad=bad+try(me,d,"p:=P{w:3 x:1 y:2} print(p.x+p.y+p.w)","")
+  bad=bad+try(me,d,"b:=Box{n:1 ps:many() p:mk(2)} print(b.p.x+get(b.ps,0).y+b.n)","")
+  bad=bad+try(me,d,"p:=mk(1) print(p.sum()) print(p.up().up().x) g:=p.sum print(g())","")
+  bad=bad+try(me,d,"q:=shapes.pair() print(q.a+q.b+shapes.dot().px) p:=mk(1) print(p.x)","")
+  bad=bad+try(me,d,"#shapes.pair(){P{a:v}>{print(v)} _>{print(0)}}","")
+  // what nobody can know here: other kinds in the same variable or list, a closure, json, the T of a function
+  bad=bad+try(me,d,"p:=mk(1)\n ?1==1{p=Q{x:1 z:\"a\"}} print(p.z)","")
+  bad=bad+try(me,d,"%q~mix(){print(q.x)}","")
+  bad=bad+try(me,d,"%q~[mk(1),Q{x:1 z:\"a\"}]{?q.x>5{print(q.z)}}","")
+  bad=bad+try(me,d,"f:=|p|p.z print(f(Q{x:1 z:\"a\"}))","")
+  bad=bad+try(me,d,"p:=mk(1) p=json_parse(\"{\\\"z\\\":1}\") print(p.z)","")
+  bad=bad+try(me,d,"q:=same(Q{x:1 z:\"a\"}) print(q.z)","")
+  bad=bad+try(me,d,"c:=Red #c{Red>{print(1)} _>{print(2)}} print(len([]))","")
+  ok:=sys.remove_tree(d)
+  ?bad==0{print("ok")}
+}

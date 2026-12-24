@@ -1,0 +1,4 @@
+// expect-err: E310: `s` takes L[I] as `xs`, and here it gets L[S] (in fn check_list.main) at check_list.lyn:4
+m/check_list
+f/s(xs:L[I])>I{t:=0 %x~xs{t=t+x} ^t}
+f/main()>U/io{print(s(["a","b"]))}
