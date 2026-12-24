@@ -1,0 +1,83 @@
+// expect: ok
+// A number that is written where an F is declared is that F, and it is one when it runs: half of 1 is 0.5. What is of type I is refused
+// with what to do (E310, E309), and a number that no F is, too (E317).
+m/check_floats
+i/sys
+i/proc
+
+r/P{x:F l:L[F] m:M[S,F]}
+r/V{a:F}
+f/V.by(self:V,k:F)>F{^self.a*k}
+f/half(x:F)>F{^x/2.0}
+/// x with itself: with an I it would be 0 and 0
+f/quot(x:F,y:F)>F{^x/y}
+f/one()>F{^1}
+f/last()>F{3}
+f/ways(n:I)>F{?n==1{7}:{#n{2>{^9} _>-5}}}
+f/ls()>L[F]{^[1,2.5,-3]}
+f/sum(xs:L[F])>F{t:=0.0 %x~xs{t=t+x} ^t}
+f/each(xs:L[F],by:F)>L[F]{ys:=[] %x~xs{ys=push(ys,x/by)} ^ys}
+f/first(xs:L[L[F]])>F{^get(get(xs,0),0)}
+f/more(xs:L[F])>L[F]{
+  xs=push(xs,3)
+  ^list_set(xs,0,5)
+}
+f/with(m:M[S,F])>M[S,F]{^map_set(m,"z",3)}
+f/same(what:S,got:S,want:S)>I/io{
+  ?got==want{^0}
+  print(str_join(["FAIL",what,"got",got,"want",want]," "))
+  ^1
+}
+f/try(me:S,dir:S,body:S,want:S)>I/io,fs{
+  file:=str_concat(dir,"/a.lyn")
+  before:="m/a\nr/P{x:F l:L[F]}\nf/half(x:F)>F{^x/2.0}\nf/n()>I{^3}\nf/ls(xs:L[F])>I{^len(xs)}\nf/ms(m:M[S,F])>I{^1}\n"
+  write_file(file,str_join([before,body,"\n"],""))
+  out:=str_join(proc.run([me,"--check",file],[],"",20000),"|")
+  ^same(body,str_slice(out,0,str_len(want)),want)
+}
+f/main()>U/io,fs{
+  bad:=0
+  // as an argument, also of a sum of numbers that are written, and what a function gives
+  a:=[quot(1,2),quot(-3,2),quot((0-3),4),quot(2*3-1,2),quot((1),1+1),half(5),one()/2.0,last()/2.0,ways(1)/2.0,ways(2)/2.0,ways(3)/2.0]
+  bad=bad+same("argument",json_stringify(a),"[0.5,-1.5,-0.75,2.5,0.5,2.5,0.5,1.5,3.5,4.5,-2.5]")
+  // in a field, in a list, in a list of a list, in a map
+  p:=P{x:7 l:[1,2,3] m:map_new()}
+  v:=V{a:3}
+  bad=bad+same("field",json_stringify([p.x/p.x,p.x/2.0,get(p.l,0)/get(p.l,1),v.by(3)/2.0]),"[1,3.5,0.5,4.5]")
+  bad=bad+same("list",json_stringify([sum([1,2,3])/4.0,sum([1,2.5])/2.0,get(ls(),0)/2.0,first([[1],[2]])/2.0]),"[1.5,1.75,0.5,0.5]")
+  bad=bad+same("each",json_stringify(each([1,2,3],4)),"[0.25,0.5,0.75]")
+  bad=bad+same("push",json_stringify(each(more([1.5]),2)),"[2.5,1.5]")
+  #map_get(with(p.m),"z"){Some(x)>{bad=bad+same("map",str_float(quot(x,2)),"1.5")} None>{bad=bad+1}}
+  // it is equal to that F, and it says itself as an I does
+  bad=bad+same("equal",json_stringify([one()==1.0,quot(1,1)<1.5,quot(4,1)>3.5,one()]),"[true,true,true,1]")
+  bad=bad+same("2^53",str_float(quot(9007199254740992,1)-1.0),"9007199254740991")
+  f:=|k|quot(1,2)+k
+  bad=bad+same("closure",str_float(f(0.25)),"0.75")
+
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("check_floats")
+  how:=": an I is not an F, only a number that is written there is: 1.0, or to_float(n) (in fn a."
+  arg:=str_join(["1|lyn: E310: `half` takes F as `x`, and here it gets I",how,"main) at "],"")
+  bad=bad+try(me,d,"f/main()>U/io{x:=1 print(half(x))}",arg)
+  bad=bad+try(me,d,"f/main()>U/io{print(half(n()))}",arg)
+  bad=bad+try(me,d,"f/main()>U/io{print(half(1/2))}",arg)
+  bad=bad+try(me,d,"f/main()>U/io{g:=|k|half(len([k])) print(g(1))}",arg)
+  bad=bad+try(me,d,"f/g(n:I)>F{^n}\nf/main()>U/io{print(1)}",str_join(["1|lyn: E310: `g` says that it gives F, and here it gives I",how,"g) at "],""))
+  bad=bad+try(me,d,"f/g(n:I)>F{?n==1{2}:{n}}\nf/main()>U/io{print(1)}",str_join(["1|lyn: E310: `g` says that it gives F, and here it gives I",how,"g) at "],""))
+  bad=bad+try(me,d,"f/main()>U/io{x:=P{x:n() l:[]}}",str_join(["1|lyn: E309: the field `x` of the record `P` is F, and here it gets I",how,"main) at "],""))
+  bad=bad+try(me,d,"f/main()>U/io{x:=P{x:1 l:[1,n()]}}",str_join(["1|lyn: E309: the field `l` of the record `P` is L[F], and here it gets L[I]",how,"main) at "],""))
+  bad=bad+try(me,d,"f/main()>U/io{xs:=[1,2] print(ls(xs))}",str_join(["1|lyn: E310: `ls` takes L[F] as `xs`, and here it gets L[I]",how,"main) at "],""))
+  bad=bad+try(me,d,"f/main()>U/io{xs:=[1,2.5] print(ls(xs))}",str_join(["1|lyn: E310: `ls` takes L[F] as `xs`, and here it gets L[I and F]",how,"main) at "],""))
+  bad=bad+try(me,d,"f/main()>U/io{print(ms(map_set(map_new(),\"a\",1)))}",str_join(["1|lyn: E310: `ms` takes M[S,F] as `m`, and here it gets M[S,I]",how,"main) at "],""))
+  // more than 53 bits
+  bad=bad+try(me,d,"f/main()>U/io{print(half(9007199254740993))}","1|lyn: E317: no F is 9007199254740993: they have 53 bits. Write the F that you want (in fn a.main) at ")
+  bad=bad+try(me,d,"f/main()>U/io{print(ls([-9223372036854775807]))}","1|lyn: E317: no F is -9223372036854775807: they have 53 bits. Write the F that you want (in fn a.main) at ")
+  bad=bad+try(me,d,"f/main()>U/io{print(half(18014398509481984)) print(half(to_float(n()))) print(ls([to_float(n()),2.5]))}","0|check ok")
+  // one file says the same: it does not go by the text
+  file:=str_concat(d,"/a.lyn")
+  write_file(file,"m/a\nf/q(x:F,y:F)>F{^x/y}\nf/main()>U/io{print(q(1,2))}\n")
+  r:=proc.run([me,"--aot",file,"-o",str_concat(d,"/a")],[],"",20000)
+  bad=bad+same("--aot",str_join(proc.run([str_concat(d,"/a")],[],"",20000),"|"),"0|0.5\n")
+  ok:=sys.remove_tree(d)
+  ?bad==0{print("ok")}
+}

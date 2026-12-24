@@ -1,0 +1,43 @@
+// expect: ok
+// Many fields, parameters of a closure, arguments and things in a pattern: with 33 the memory for them grew twice for each one until there was none.
+m/long_records
+i/sys
+i/proc
+
+/// a, the number k and b, for each k less than n, with c between them
+f/each(n:I,a:S,b:S,c:S,twice:B)>S{
+  xs:=[]
+  %k~range(0,n){
+    t:=str_join([a,str_int(k),b],"")
+    ?twice{t=str_concat(t,str_int(k))}
+    xs=push(xs,t)
+  }
+  ^str_join(xs,c)
+}
+f/try(me:S,dir:S,text:S,want:S)>I/io,fs{
+  file:=str_concat(dir,"/a.lyn")
+  write_file(file,str_concat("m/a\n",text))
+  r:=proc.run([me,file],[],"",20000)
+  ?str_join(r,"|")==want{^0}
+  print(str_join(["FAIL",str_slice(text,0,60),"got",str_slice(str_join(r,"|"),0,200)]," "))
+  ^1
+}
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("long_records")
+  bad:=0
+  %n~[16,17,32,33,64,65,200]{
+    last:=str_int(n-1)
+    want:=str_join(["0|",last,"\n"],"")
+    bad=bad+try(me,d,str_join(["r/W{",each(n,"f",":I"," ",false),"}\nf/main()>U/io{w:=W{",each(n,"f",":"," ",true),"} print(w.f",last,")}\n"],""),want)
+  }
+  %n~[4,5,33,60]{
+    last:=str_int(n-1)
+    want:=str_join(["0|",last,"\n"],"")
+    bad=bad+try(me,d,str_join(["f/main()>U/io{g:=|",each(n,"a","",",",false),"|a",last," print(g(",each(n,"","",",",false),"))}\n"],""),want)
+    bad=bad+try(me,d,str_join(["f/g()>Fn{^|",each(n,"a","",",",false),"|a",last,"}\nf/main()>U/io{print(g()(",each(n,"","",",",false),"))}\n"],""),want)
+    bad=bad+try(me,d,str_join(["e/E{Big(I)}\nf/main()>U/io{#Big(",each(n,"","",",",false),"){Big(",each(n,"a","",",",false),")>{print(a",last,")} _>{print(0)}}}\n"],""),want)
+  }
+  ok:=sys.remove_tree(d)
+  ?bad==0{print("ok")}
+}

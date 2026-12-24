@@ -1,0 +1,37 @@
+// expect: ok
+// Only what is `.f/` can be used from another module (E314).
+m/check_private
+i/sys
+i/proc
+
+f/lyn(args:L[S])>S/io{^str_join(proc.run(args,[],"",20000),"|")}
+f/try(me:S,dir:S,body:S,name:S)>I/io,fs{
+  file:=str_concat(dir,"/a.lyn")
+  write_file(file,str_join(["m/a\ni/util\nf/mine()>I{^1}\nf/ap(g:Fn)>I{^g()}\nf/main()>U/io{\n",body,"\n}\n"],""))
+  out:=lyn([me,"--check",file])
+  ?name==""{?out=="0|check ok\n"{^0}}:{
+    ?str_find(out,str_join(["1|lyn: E314: `",name,"` is private of the module `util`: only its `.f/` functions can be used from `a` (in fn a.main) at "],""))==0{
+      ?lyn([me,file])==out{^0}
+    }
+  }
+  print(str_join(["FAIL",body,"got",out]," "))
+  ^1
+}
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("check_private")
+  write_file(str_concat(d,"/util.lyn"),"m/util\nr/P{x:I}\nf/hidden()>I{^7}\n.f/open()>I{^hidden()+util.hidden()}\n.f/mk()>P{^P{x:3}}\nf/P.tag(self:P)>I{^self.x}\n.f/P.pub(self:P)>I{^self.tag()}\n")
+  bad:=0
+  bad=bad+try(me,d,"print(util.hidden())","hidden")
+  bad=bad+try(me,d,"print(hidden())","hidden")
+  bad=bad+try(me,d,"?1==2{print(ap(hidden))}","hidden")
+  bad=bad+try(me,d,"f:=|k|util.hidden()+k print(f(1))","hidden")
+  bad=bad+try(me,d,"p:=util.mk() print(p.tag())","P.tag")
+  bad=bad+try(me,d,"p:=util.mk() g:=p.tag print(g())","P.tag")
+  bad=bad+try(me,d,"print(util.mk().tag())","P.tag")
+  bad=bad+try(me,d,"print(util.open()) print(open()) print(ap(open)) print(mine()) print(a.mine()) print(ap(mine))","")
+  bad=bad+try(me,d,"p:=util.mk() print(p.pub()) print(p.x)","")
+  bad=bad+try(me,d,"hidden:=3 print(hidden) f:=|hidden|hidden+1 print(f(1))","")
+  ok:=sys.remove_tree(d)
+  ?bad==0{print("ok")}
+}

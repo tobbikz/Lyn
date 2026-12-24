@@ -366,13 +366,17 @@ prof_start:
 	ret
 	.size	prof_start, .-prof_start
 
-/* fn* in rax → its record in rax. Clobbers rdx, rcx. */
+/* fn* in rax → its record in rax. Clobbers rdx, rcx. What a closure is made of (jclos) is not one of fns: all of them have the one after
+ * the last */
 	.type	prof_rec, @function
 prof_rec:
 	subq	fns(%rip), %rax
 	xorl	%edx, %edx
 	movl	$96, %ecx
 	divq	%rcx
+	movslq	nfns(%rip), %rcx
+	cmpq	%rcx, %rax
+	cmovaq	%rcx, %rax
 	leaq	(%rax,%rax,4), %rax
 	shlq	$3, %rax
 	addq	p_fn(%rip), %rax
@@ -507,7 +511,7 @@ prof_report:
 	movl	$-1, %r13d
 	movq	p_fn(%rip), %r8
 1:	cmpl	nfns(%rip), %r12d
-	jge	4f
+	jg	4f
 	leaq	(%r12,%r12,4), %rax
 	leaq	(%r8,%rax,8), %rax
 	cmpq	$0, (%rax)			/* never called or already printed */
@@ -545,8 +549,13 @@ prof_report:
 	shlq	$5, %rax
 	addq	fns(%rip), %rax
 	movq	(%r14), %rdx
+	leaq	p_clos(%rip), %rcx
+	leaq	p_closa(%rip), %r8
+	cmpl	nfns(%rip), %r13d
+	je	41f
 	movq	(%rax), %rcx
 	movq	8(%rax), %r8
+41:
 	movq	%rbx, %rdi
 	leaq	p_frow(%rip), %rsi
 	movl	$3, %eax
@@ -868,6 +877,8 @@ p_files: .string "  files   %.1f KB read in %lld calls   %.1f KB written in %lld
 p_sys:	.string	"  system  %lld page faults (%lld from disk)   %lld waits   %lld preemptions\n"
 p_step:	.string	"  cost of the step: %.1f us cpu, %lld bytes allocated\n"
 p_fhead: .string "\n    self   total      calls   allocated  function\n"
+p_clos:	.string	"closures"
+p_closa: .string "all"
 p_frow:	.string	"  %5.1f%%  %5.1f%% %10lld %8.1f KB  %s.%s\n"
 p_lhead: .string "\n    self  line\n"
 p_lrow:	.string	"  %5.1f%%  %s:%d"

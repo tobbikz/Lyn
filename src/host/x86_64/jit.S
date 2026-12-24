@@ -2222,7 +2222,7 @@ jval:
 	je	.Ljv_i
 	movl	(%rbx), %eax
 	cmpl	$3, %eax
-	je	.Ljv_call
+	je	.Ljv_call0
 	cmpl	$4, %eax
 	je	.Ljv_bin
 	cmpl	$10, %eax
@@ -2248,10 +2248,37 @@ jval:
 	movl	$10, %r13d
 	testq	%rax, %rax
 	je	1f
-	movq	8(%rax), %rcx
+	movq	%rax, %rdi			/* with its module: who calls it may have another one with that name */
+	call	jfull
+	movq	%rax, %rcx
 	jmp	.Ljv_tag
 1:	movq	16(%rbx), %rdi
 	call	jnobody
+	jmp	.Ljv_out
+.Ljv_call0:
+	leaq	n_asf(%rip), %rax
+	cmpq	%rax, 24(%rbx)
+	jne	.Ljv_call
+	movq	32(%rbx), %rax			/* what may be an I where an F was declared: rk_later_f of fe_surface.S put it */
+	movq	(%rax), %rdi
+	movq	%r12, %rsi
+	call	jval
+	movq	%r12, %rsi
+	JM	0x83, 7
+	EM	5				/* cmp dword [it], 5: a Float, nearly always */
+	call	jnewl
+	movl	%eax, %r13d
+	movl	%eax, %esi
+	movl	$4, %eax
+	call	jjump
+	movq	%r12, %rsi
+	JM	0x8d, 7, W
+	EM	0xbe
+	movl	8(%rbx), %eax
+	call	je4
+	CALLS	nat_asf
+	movl	%r13d, %edi
+	call	jhere
 	jmp	.Ljv_out
 .Ljv_rec:					/* T{a: 1, b: 2} */
 	call	jfields
@@ -9732,6 +9759,38 @@ nat_callc:
 	xorl	%eax, %eax
 	call	die
 
+/* the name of the function rdi with its module, m.f > rax */
+	.type	jfull, @function
+jfull:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	movq	%rdi, %rbx
+	movq	(%rbx), %rdi
+	movq	8(%rbx), %rax
+	testq	%rdi, %rdi
+	je	9f
+	call	strlen@PLT
+	movq	%rax, %r12
+	movq	8(%rbx), %rdi
+	call	strlen@PLT
+	leaq	2(%r12,%rax), %rdi
+	call	jalloc
+	movq	%rax, %r13
+	movq	%rax, %rdi
+	movq	(%rbx), %rsi
+	movq	%r12, %rcx
+	rep movsb
+	movb	$'.', (%rdi)
+	incq	%rdi
+	movq	8(%rbx), %rsi
+	call	strcpy@PLT
+	movq	%r13, %rax
+9:	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+
 /* a function by its name: rdi where, rsi the name, rdx arguments, ecx how many. One of the program, or a kit */
 	.type	nat_byname, @function
 nat_byname:
@@ -9746,8 +9805,25 @@ nat_byname:
 	je	2f
 	cmpl	32(%rax), %r14d
 	jne	1f
+	movq	%rax, %r12
+	movq	24(%rax), %r15			/* a list where it takes a L[F]: nobody could look at what it has before */
+11:	decq	%r14
+	js	13f
+	movq	%r14, %rax
+	shlq	$4, %rax
+	addq	%r15, %rax
+	cmpl	$5, 8(%rax)
+	jne	11b
+	cmpl	$4, 12(%rax)
+	jne	11b
+	imulq	$40, %r14, %rdi
+	addq	%r13, %rdi
+	movl	$1, %esi
+	call	nat_asf
+	jmp	11b
+13:	movslq	32(%r12), %r14
 	movq	%rbx, %rdi
-	movq	%rax, %rsi
+	movq	%r12, %rsi
 	movq	%r13, %rdx
 	movl	%r14d, %ecx
 	call	fn_call
@@ -9877,6 +9953,47 @@ nat_loose:
 	movq	%rsi, %r12
 	movq	%rdx, %r13
 	movl	%ecx, %r14d
+	movq	24(%rsi), %rax			/* an I where it takes an F: with that F it is a call like any other */
+	movl	32(%rsi), %ecx
+4:	decl	%ecx
+	js	9f
+	cmpl	$4, 8(%rax)
+	jne	5f
+	cmpl	$1, (%rdx)
+	je	6f
+5:	addq	$16, %rax
+	addq	$40, %rdx
+	jmp	4b
+6:	movslq	32(%r12), %r15			/* they are of who calls: a copy */
+	imulq	$40, %r15, %rax
+	addq	$15, %rax
+	andq	$-16, %rax
+	subq	%rax, %rsp
+	movq	%rsp, %rdi
+	movq	%r13, %rsi
+	leaq	(%r15,%r15,4), %rcx
+	rep movsq
+	movq	%rsp, %r13
+7:	decq	%r15
+	js	8f
+	movq	%r15, %rax
+	shlq	$4, %rax
+	addq	24(%r12), %rax
+	cmpl	$4, 8(%rax)
+	jne	7b
+	imulq	$40, %r15, %rdi
+	addq	%r13, %rdi
+	xorl	%esi, %esi
+	call	nat_asf
+	jmp	7b
+8:	movq	%rbx, %rdi
+	movq	%r12, %rsi
+	movq	%r13, %rdx
+	movl	%r14d, %ecx
+	call	fn_call
+	UNFRAME
+	ret
+9:
 	leaq	jloose(%rip), %r15
 	movq	(%r15), %rax
 1:	testq	%rax, %rax
@@ -9958,6 +10075,65 @@ nat_prof:
 	call	prof_call
 	popq	%r15
 	ret
+/* the value rdi goes where an F was declared, inside of esi lists: each I in it is made the F that it is. One that no F is ends the program. The
+ * list is another one when something changes: others may have it */
+	.globl	nat_asf
+	.type	nat_asf, @function
+nat_asf:
+	testl	%esi, %esi
+	jne	1f
+	cmpl	$1, (%rdi)
+	jne	9f
+	movq	8(%rdi), %rax
+	cvtsi2sdq	%rax, %xmm0
+	movabsq	$0x43e0000000000000, %rcx	/* 2^63 comes back as another one */
+	movq	%xmm0, %rdx
+	cmpq	%rcx, %rdx
+	je	8f
+	cvttsd2siq	%xmm0, %rcx
+	cmpq	%rcx, %rax
+	jne	8f
+	movl	$5, (%rdi)
+	movq	%rdx, 8(%rdi)
+9:	ret
+8:	movq	%rax, %rsi
+	leaq	n_exact(%rip), %rdi
+	andq	$-16, %rsp
+	xorl	%eax, %eax
+	call	die
+1:	cmpl	$4, (%rdi)
+	jne	9b
+	movslq	32(%rdi), %rcx
+	movq	24(%rdi), %rdx
+	cmpl	$1, %esi			/* is there any? Nearly never */
+	jne	3f
+2:	decq	%rcx
+	js	9b
+	cmpl	$1, (%rdx)
+	leaq	40(%rdx), %rdx
+	jne	2b
+3:	FRAME	0
+	movq	%rdi, %rbx
+	leal	-1(%rsi), %r12d
+	movslq	32(%rdi), %r13
+	testq	%r13, %r13
+	jle	5f
+	imulq	$40, %r13, %rdi
+	call	aalloc
+	movq	%rax, %r14
+	movq	24(%rbx), %rsi
+	movq	%rax, %rdi
+	leaq	(%r13,%r13,4), %rcx
+	rep movsq
+	movq	%r14, 24(%rbx)
+4:	movq	%r14, %rdi
+	movl	%r12d, %esi
+	call	nat_asf
+	addq	$40, %r14
+	decq	%r13
+	jne	4b
+5:	UNFRAME
+	ret
 /* a list for esi things, with nothing in it yet, at rdi */
 nat_room4:
 	pushq	%rbx
@@ -9982,6 +10158,7 @@ nat_put:
 	VCOPY	%rsi, %rcx
 	ret
 	.section .rodata
+n_exact: .string "E317: no F is %lld: they have 53 bits"
 n_unb:	.string	"E311: unbound %s"
 n_notc:	.string	"not callable"
 n_few:	.string	"E303: a closure takes %d argument(s), it got %d"

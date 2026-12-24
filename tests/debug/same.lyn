@@ -1,0 +1,33 @@
+// expect: ok
+// limit: 60
+// `lyn prof` and `lyn debug` say what a plain run says, and end like it, with every program of tests/language and with modules.
+// Not settles.lyn: what the optimizer sees at once there takes 8 seconds a line at a time.
+m/same_debug
+i/sys
+i/proc
+
+f/said(what:S,file:S,got:L[S],want:L[S])>I/io{
+  ?get(got,0)==get(want,0){?get(got,1)==get(want,1){^0}}
+  print(str_join(["FAIL",what,file,"ended with",get(got,0),"and not with",get(want,0)]," "))
+  ^1
+}
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  tests:=str_concat(str_slice(me,0,str_find(me,"/target/")),"/tests/")
+  files:=[str_concat(tests,"dogfood/549_x/main.lyn"),str_concat(tests,"debug/position.lyn")]
+  %n~list_dir(str_concat(tests,"language")){
+    ?str_contains(n,".lyn") and n!="settles.lyn"{files=push(files,str_join([tests,"language/",n],""))}
+  }
+  bad:=0
+  %f~files{
+    want:=proc.run_quiet([me,f],[],"",20000)
+    bad=bad+said("prof",f,proc.run_quiet([me,"prof",f],[],"",20000),want)
+    r:=proc.run_quiet([me,"debug",f],[],"c\n",20000)
+    out:=get(r,1)
+    at:=str_find(out,"(lyn) ")
+    ?at>=0{out=str_slice(out,at+6,str_len(out))}
+    bad=bad+said("debug",f,[get(r,0),out],want)
+  }
+  ?len(files)<40{bad=1 print("the programs are not where they were")}
+  ?bad==0{print("ok")}
+}
