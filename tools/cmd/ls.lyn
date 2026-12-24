@@ -96,7 +96,7 @@ f/folder(p:S,f:S,title:B)>I/io,fs{
     ?str_contains(f,"a")==true{hide=false}
     ?hide==false{
       r:=show(n,sys.join(p,n),f)
-      ?get(sys.look(sys.join(p,n),false),0)==2{sub=push(sub,sys.join(p,n))}
+      ?get(sys.look(sys.join(p,n),false),0)==2{sub=push(sub,sys.below(p,n))}
     }
     j=j+1
   }

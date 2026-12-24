@@ -32,10 +32,11 @@ f/unpack(dir:S)>I/io,fs{
     h:=line_at(p)
     w=line_at(get(h,1))
     size:=sys.number(get(h,0))
-    path:=sys.join(dir,get(w,0))
+    name:=get(w,0)
+    path:=sys.below(dir,name)
     p=get(w,1)
     ?size<0 or p+size>end{r:=sys.fail("this file is not whole: download it again")}
-    r:=sys.mkdirs(sys.folder(path))
+    r:=sys.mkdirs(sys.below(dir,sys.folder(name)))
     fd:=sys.create(path,0)
     ?fd<0{r=sys.fail(sys.why(path))}
     ?sys.write(fd,p,size)!=size{r=sys.fail(sys.why(path))}

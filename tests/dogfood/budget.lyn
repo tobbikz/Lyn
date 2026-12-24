@@ -1,0 +1,101 @@
+// expect: ok
+// What run_task and try_task run ends when it did as many steps as its budget says, and @fuel{N} is N steps of each call of its function. A step is a statement
+// that runs, or a turn of a loop that has none. It is the same number in every way to run a program. The loops that would never end are not here as such, but
+// long: with a Lyn that does not count, this test fails and ends.
+m/budget
+i/sys
+i/proc
+i/qamade
+
+f/text()>S{^"r/P{x:I v:I}
+f/step(p:P)>P{^P{x:p.x+p.v v:p.v}}
+f/loops(n:I)>I{
+  i:=0
+  @i<n{i=i+1}
+  ^i
+}
+f/big()>I{^loops(3000000)}
+f/five()>I{^loops(5)}
+f/empty()>I{
+  %k~range(0,30000000){}
+  ^1
+}
+f/cond(n:I)>B{^n<0}
+f/recs()>I{
+  p:=P{x:0 v:1}
+  i:=0
+  @i<20{p=step(p) i=i+1}
+  ^p.x
+}
+f/mapped()>I{^list_sum(list_map([1,2,3],|q|{^loops(q)}))}
+f/lie()>I{^run_task(task_contract(\"g\",\"m\",1000000000000,\"f\"),big)}
+f/inner()>I{
+  c:=task_contract(\"g\",\"m\",50,\"f\")
+  ^run_task(c,five)+run_task(c,five)
+}
+f/fails()>I{^1/0}
+f/t(n:I,g:Fn)>S{^json_stringify(try_task(task_contract(\"g\",\"m\",n,\"f\"),g))}
+f/least(g:Fn)>I{
+  lo:=0
+  hi:=10000
+  @hi-lo>1{
+    m:=(lo+hi)/2
+    ?t(m,g)==\"null\"{lo=m}:{hi=m}
+  }
+  ^hi
+}
+f/one()>I@fuel{1}{^7}
+f/two()>I@fuel{1}{
+  a:=1
+  ^a
+}
+f/hollow(n:I)>I@fuel{100}{
+  %k~range(0,n){}
+  ^1
+}
+f/turns(n:I)>I@fuel{100}{
+  @cond(n)==true{}
+  @n>0{n=n-1}
+  ^1
+}
+"}
+f/try(d:S,body:S,want:S)>I/io,fs{
+  file:=sys.join(d,"a.lyn")
+  write_file(file,str_join(["m/a\n",text(),"f/main()>U/io{\n  ",body,"\n}\n"],""))
+  bad:=0
+  %how~["","LYN_OPT=0","--aot"]{
+    r:=[""]
+    ?how=="--aot"{
+      why:=qamade.file(file,sys.join(d,"a.exe"),[])
+      ?why!=""{print(why)}
+      r=qamade.run_all([sys.join(d,"a.exe")],[],20000)
+    }:{
+      env:=[]
+      ?how!=""{env=[how]}
+      r=proc.run([sys.full("/proc/self/exe"),file],env,"",20000)
+    }
+    got:=str_join(r,"|")
+    ?str_find(got,want)!=0{?qamade.taken(r)==false{
+      print(str_join(["FAIL",how,body,"want",want,"got",got]," "))
+      bad=1
+    }}
+  }
+  ^bad
+}
+f/main()>U/io,fs{
+  d:=sys.own_tmp("budget")
+  over:="1|lyn: E504: the budget of run_task is over: what it runs has more than 100 steps (in fn a.main)"
+  c:="run_task(task_contract(\"g\",\"m\",100,\"f\"),"
+  bad:=try(d,str_join(["print(",c,"big))"],""),over)
+  bad=bad+try(d,str_join(["print(",c,"empty))"],""),over)
+  bad=bad+try(d,str_join(["print(",c,"fails))"],""),"1|lyn: E519: run_task: the function gave no I")
+  /// what is run here before stays as fast, and right, after
+  bad=bad+try(d,"k:=7 print(recs()) print(mapped()) print([t(100,big),t(100,five),t(1000,recs),t(1000,mapped),t(1000,||{^loops(k)}),t(100000,lie),t(0,five)]) print([big(),recs(),mapped()])","0|20\n6\n[null, 5, 20, 6, 7, null, null]\n[3000000, 20, 6]\n")
+  bad=bad+try(d,"k:=7 print([least(five),least(recs),least(mapped),least(inner),least(||{^loops(k)}),t(3,||{^loops(k)})])","0|[9, 64, 19, 20, 11, null]\n")
+  bad=bad+try(d,"print(one()) print(hollow(97)) print(turns(48)) print(turns(97))","0|7\n1\n1\n1\n")
+  bad=bad+try(d,"print(two())","1|lyn: E504: fuel exhausted (in fn a.two)")
+  bad=bad+try(d,"print(hollow(30000000))","1|lyn: E504: fuel exhausted (in fn a.hollow)")
+  bad=bad+try(d,"print(turns(98))","1|lyn: E504: fuel exhausted (in fn a.turns)")
+  ok:=sys.remove_tree(d)
+  ?bad==0{print("ok")}
+}

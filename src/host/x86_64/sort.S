@@ -870,7 +870,10 @@ wk_like:
 
 /* everything in the folder that is open as edi, whose path is the one of the job; esi how deep. rbx job. Closes it
  * 0 what the system gave  8 its room  16 pairs  24 how deep  32 size of the path before  40 the name in the path  48 what lstat says
+ * 208 which folder it is, when it is closed while what is below is looked at
  * r12 fd  r13 how many bytes, then how many names  r14 which pair  r15 where a record is  rbp kind */
+	.set	WKOPEN, 128			/* so many levels stay open. Further down each folder is closed before the one below, and opened again as its .. */
+	.set	WKDEEP, 20000			/* the stack has room for these, and not for many more */
 	.type	wk_dir, @function
 wk_dir:
 	pushq	%rbp
@@ -878,7 +881,8 @@ wk_dir:
 	pushq	%r13
 	pushq	%r14
 	pushq	%r15
-	subq	$208, %rsp
+	subq	$224, %rsp
+	incl	wk_level(%rip)
 	movl	%edi, %r12d
 	movslq	%esi, %rsi
 	movq	%rsi, 24(%rsp)
@@ -1158,6 +1162,8 @@ wk_dir:
 	movq	24(%rsp), %rax
 	cmpq	$1, %rax
 	je	.Lwd_next
+	cmpl	$WKDEEP, wk_level(%rip)
+	jae	5f
 	movl	%r12d, %edi
 	movq	40(%rsp), %rsi
 	movl	$0x0b0000, %edx			/* O_DIRECTORY O_NOFOLLOW O_CLOEXEC */
@@ -1165,14 +1171,47 @@ wk_dir:
 	call	openat@PLT
 	testl	%eax, %eax
 	js	.Lwd_bad
-	movl	%eax, %edi
+	movl	%eax, %ebp
+	cmpl	$WKOPEN, wk_level(%rip)
+	jbe	2f
+	movl	%r12d, %edi			/* there may be thousands of levels, and a process has some 1,000 files */
+	leaq	48(%rsp), %rsi
+	call	fstat@PLT
+	movdqu	48(%rsp), %xmm0
+	movups	%xmm0, 208(%rsp)
+	movl	%r12d, %edi
+	call	close@PLT
+	movl	$-1, %r12d
+2:	movl	%ebp, %edi
 	movq	24(%rsp), %rsi
 	decq	%rsi
 	testq	%rsi, %rsi
 	jns	1f
 	movq	$-1, %rsi
 1:	call	wk_dir
-	jmp	.Lwd_stop
+	testl	%r12d, %r12d
+	jns	.Lwd_stop
+	movq	32(%rsp), %rax			/* the way to this one, in the place of what was below */
+	movq	%rax, 96(%rbx)
+	movq	80(%rbx), %rcx
+	movb	$0, (%rcx,%rax)
+	movl	wk_up(%rip), %r12d
+	call	.Lwd_same
+	je	.Lwd_stop
+	movq	80(%rbx), %rdi			/* by its name: Windows does not have the .. of what is very deep */
+	movl	$0x090000, %esi
+	xorl	%eax, %eax
+	call	open@PLT
+	movl	%eax, %r12d
+	call	.Lwd_same
+	je	.Lwd_stop
+	call	__errno_location@PLT		/* somebody moved it: the rest of it cannot be seen */
+	movl	$2, (%rax)
+	call	wk_bad
+	jmp	.Lwd_end
+5:	call	__errno_location@PLT
+	movl	$36, (%rax)			/* the name is too long */
+	jmp	.Lwd_bad
 .Lwd_grep:
 	cmpl	$8, %ebp
 	jne	.Lwd_next
@@ -1240,19 +1279,56 @@ wk_dir:
 	cmpq	%r13, %r14
 	jb	.Lwd_each
 .Lwd_end:
+	decl	wk_level(%rip)
+	cmpl	$WKOPEN, wk_level(%rip)		/* the one above was closed */
+	jbe	1f
+	movl	$-1, wk_up(%rip)
+	testl	%r12d, %r12d
+	js	2f
+	movl	%r12d, %edi
+	leaq	wk_dots(%rip), %rsi
+	movl	$0x090000, %edx
+	xorl	%eax, %eax
+	call	openat@PLT
+	movl	%eax, wk_up(%rip)
+1:	testl	%r12d, %r12d
+	js	2f
 	movl	%r12d, %edi
 	call	close@PLT
+2:
 	movq	(%rsp), %rdi
 	call	free@PLT
 	movq	16(%rsp), %rdi
 	call	free@PLT
-	addq	$208, %rsp
+	addq	$224, %rsp
 	popq	%r15
 	popq	%r14
 	popq	%r13
 	popq	%r12
 	popq	%rbp
 	ret
+/* is r12 the folder that was closed? ZF. When it is not, r12 is closed and below 0. The frame is 8 further */
+.Lwd_same:
+	testl	%r12d, %r12d
+	js	8f
+	subq	$8, %rsp
+	movl	%r12d, %edi
+	leaq	48+16(%rsp), %rsi
+	call	fstat@PLT
+	addq	$8, %rsp
+	movdqu	48+8(%rsp), %xmm0
+	movdqu	208+8(%rsp), %xmm1
+	pcmpeqb	%xmm1, %xmm0
+	pmovmskb %xmm0, %eax
+	cmpl	$0xffff, %eax
+	je	9f
+	subq	$8, %rsp
+	movl	%r12d, %edi
+	call	close@PLT
+	addq	$8, %rsp
+	movl	$-1, %r12d
+8:	testl	%r12d, %r12d			/* it is below 0 */
+9:	ret
 .Lwd_stop:				/* back from a folder: is it enough? */
 	cmpq	$1, (%rbx)
 	jne	.Lwd_next
@@ -1283,6 +1359,7 @@ h_io_walk:
 	movq	$0, 80(%rbx)
 	movq	$0, 88(%rbx)
 	movq	$0, 96(%rbx)
+	movl	$0, wk_level(%rip)
 	movq	8(%rsp), %rdi
 	call	strlen@PLT
 	movq	%rax, %r12
@@ -1330,12 +1407,16 @@ wk_colon: .string ":"
 wk_rwx:	.string	"rwxrwxrwx"
 wk_slash: .string "/\n"
 wk_to:	.string	" -> "
+wk_dots: .string ".."
 wk_shape: .string "%Y-%m-%d %H:%M "
 	.data
 	.balign	8
 wk_min:	.quad	-0x7fffffffffffffff
 	.bss
 wk_date: .skip	32
+	.balign	4
+wk_level: .skip	4				/* how many of wk_dir are one inside of the other */
+wk_up:	.skip	4				/* the folder above the one that was just left, below 0 none */
 	.pushsection .bss.zz,"aw",@nobits
 	.balign	64
 wk_link:	.skip	4112	

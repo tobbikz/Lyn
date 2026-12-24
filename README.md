@@ -2,7 +2,7 @@
 
 **The cognitive OS of the digital world** — one shared physics for programs, peers, fleets, and hosts.
 
-Humans and agents author the same `.lyn`. Effects, contracts, and INTENT are native. Foreign power enters through kits and stays **TAINTED** until `verify_gate`. Peer wire is `lyn_ir` / INTENT — **not Markdown** (prose → **E540**).
+Humans and agents author the same `.lyn`. Effects, contracts, and INTENT are native. What comes from outside is marked by itself, and `--check` does not let it get to a path, SQL, a command or a page until a function that looks at it says so ([how, and what it does not see](docs/MARKS.md)). Peer wire is `lyn_ir` / INTENT — **not Markdown** (prose → **E540**).
 
 ```lyn
 m/hello
@@ -20,18 +20,18 @@ lyn corpus/hello.lyn    # → hello from lyn
 
 Lyn is not a framework you “pick.” Nobody picks TCP every morning: the world runs *on* it. Same bar here — leave optionality until serious software is written and operated **on** Lyn.
 
-**%** = product depth toward that bar (evidence / corpus / kits under law). Inventory filed ≠ 100%. A domain **door** (TAINTED kit + security note) ≈ **20%**; deepen is the rest.
+There is a **%** only where it can be counted. A domain that has only reserved names is **0%** ([which ones](docs/BUILTINS.md)).
 
-| Layer | Means | % |
+| Layer | Means | Today |
 |-------|--------|---|
-| **Universal default** | Models, IDEs, robots, clouds, orgs speak Lyn first; bridges fade — Lyn replaces dual stacks | **35%** |
-| **Certainty economy** | Skills, contracts, reputation trade in Lyn manifests | **100%** |
-| **One shared physics** | Same effects / `@fuel` / epistemic law — script → fleets → worlds | **100%** |
-| **Indistinguishable authors** | Human, agent, AGI sign the same object (`lyn_ir` + INTENT) | **100%** |
+| **Universal default** | Models, IDEs, robots, clouds, orgs speak Lyn first; bridges fade — Lyn replaces dual stacks | Lyn and [Zap](https://github.com/tobbikz/Zap) are written in it; nobody else that we know of |
+| **Certainty economy** | Skills, contracts, reputation trade in Lyn manifests | **0%**: one skill, no signature |
+| **One shared physics** | Same effects / `@fuel` / epistemic law — script → fleets → worlds | Effects are checked. What comes from outside cannot get to a path, SQL or a command without a verifier |
+| **Indistinguishable authors** | Human, agent, AGI sign the same object (`lyn_ir` + INTENT) | The same object, yes. There is no signature |
 
 ### Domains — pick up work here
 
-**%** = depth toward a usable vertical (not “language core done”). A **door** (TAINTED kit + security note) ≈ **20%**; deepen is corpus, APIs, and real workloads. Anyone (or you) can own a row.
+**%** = depth toward a usable vertical (not “language core done”). A name that is reserved and gives an error is not depth. Anyone (or you) can own a row.
 
 #### Supported (core closed — ship / dogfood)
 
@@ -40,13 +40,13 @@ Lyn is not a framework you “pick.” Nobody picks TCP every morning: the world
 | **Language / systems** | Parse · check · effects · every function as machine code (`jit.S`) · own C library, assembler and linker · `fmt --compact` | macOS |
 | **Agents / AI↔AI wire** | Harness · INTENT · E540 · fleets | More fleet recipes / peer kits |
 | **ML / tensors / AD** | `Ten` · grad/VJP · rewrite twins (`F-ML-03e`) | Auto rewriter **F-ML-04** |
-| **Quantum + PQC (local)** | CPU sim · PQC local (`F-LANG-06c`/`07b`) | QPU HW / HSM → [#459](https://github.com/tobbikz/Lyn/issues/459)/[#460](https://github.com/tobbikz/Lyn/issues/460) |
+| **Quantum + PQC (local)** | CPU simulator of up to 3 qubits · ciphers in `std/pqc.lyn`, without outside review | QPU HW / HSM → [#459](https://github.com/tobbikz/Lyn/issues/459)/[#460](https://github.com/tobbikz/Lyn/issues/460) |
 
-#### Doors open (supported as effect kits — need domain owners)
+#### Names that are reserved (0% each — need domain owners)
 
-| Domain | Door (TAINTED) | What's left to develop |
+| Domain | An effect that is only said; no function yet | What's left to develop |
 |--------|----------------|------------------------|
-| **Biotech** | effect `bio` | Inventory → real pipelines · deepen past 20% |
+| **Biotech** | effect `bio` | Real pipelines |
 | **Medicine / clinical** | effect `medic` | Clinical workflows · **not** a medical device |
 | **Climate / energy** | effect `climate` | Weather/carbon models · data kits |
 | **Robotics / control** | effect `robotics` | ROS2/sim/e-stop · control loops |
@@ -59,7 +59,7 @@ Lyn is not a framework you “pick.” Nobody picks TCP every morning: the world
 |--------|--------|-------|
 | **Crypto / smart contracts / chain** | **0%** | [#499](https://github.com/tobbikz/Lyn/issues/499) |
 | **JEPA / world-models** | **0%** | [#505](https://github.com/tobbikz/Lyn/issues/505) |
-| **Future stubs** (15) | **~5%** stubs | space · edu · manuf · logistics · materials · ag · mobility · semi · cyber-def · identity · ocean · sim · media · a11y · science-ops |
+| **Future stubs** (15) | **0%** | space · edu · manuf · logistics · materials · ag · mobility · semi · cyber-def · identity · ocean · sim · media · a11y · science-ops |
 
 ```mermaid
 flowchart LR
@@ -75,20 +75,20 @@ flowchart LR
 
 ```mermaid
 timeline
-  title Domains — supported → doors → planned
+  title Domains — supported → reserved → planned
   section Supported
     Language core : live
     Agents wire : live
     ML AD : F-ML-03e live
     Quantum PQC local : 06c+07b live
-  section Doors — need owners
-    Biotech Medicine Climate : 20% each
-    Robotics Finance Law : 20% each
+  section Reserved — need owners
+    Biotech Medicine Climate : 0% each
+    Robotics Finance Law : 0% each
   section Planned
     Crypto chain : 0% #499
     JEPA : 0% #505
     F-ML-04 · QPU HW/HSM : open
-    Future 15 stubs : 5%
+    Future 15 : 0%
 ```
 
 ---
@@ -178,7 +178,7 @@ flowchart TB
 | match | `#e{pat>{…}}` | |
 | return | `^expr` | |
 | List / Map / Tensor | `L[I]` · `M[S,I]` · `Ten[F]` | |
-| Epistemic | `V[T]` · `Inf[T]` · `Tn[T]` | Verified / Inferred / Tainted |
+| Epistemic | `V[T]` · `Inf[T]` · `Tn[T]` | Verified / Inferred / Tainted. `V[S,path]` is verified for one use |
 
 ```lyn
 m/hello
@@ -380,7 +380,7 @@ Same language as humans — one `.lyn` surface. Peers speak **wire**, not chat.
 | Author / edit `.lyn` + `lyn_ir` | Invent a second “agent dialect” or revive verbose/spaced |
 | Control peers with `lyn harness` / INTENT / outbox | Treat Markdown or prose as protocol (→ **E540**) |
 | Put app logic in `.lyn`; primitives in asm HostCall | Grow Rust (or other) product surfaces under `crates/` |
-| Keep foreign kits **TAINTED** until `verify_gate` | Trust unsealed foreign power as verified |
+| Check what comes from outside before it gets to SQL, a command or a path | Trust unsealed foreign power as verified |
 
 ### No product shortcuts (harness law)
 
@@ -406,7 +406,7 @@ Filed: [#530](https://github.com/tobbikz/Lyn/issues/530). Desktop GUI toolkit (P
 |----|--------|
 | Write it in `.lyn`; what needs a system call or speed, in assembly | Link, load, vendor or download the library of someone else |
 | Ship each change with a test under `tests/` and a measure before and after | Bring back an interpreter “to compare” |
-| Keep foreign power **TAINTED** until `verify_gate` | Claim support without a test |
+| Check what comes from outside before it gets to SQL, a command or a path | Claim support without a test |
 
 ---
 

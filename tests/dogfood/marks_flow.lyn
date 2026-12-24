@@ -1,0 +1,213 @@
+// expect: ok
+// limit: 60
+/// #833: programs made at random, where texts from outside (or not) go through variables, lists, records, maps, closures, functions and loops, and get to a path, a command or a
+/// question of SQL. Two simple answers from outside of the compiler say what `lyn --check` has to say:
+///   what gets there  the same program runs with the text "Q" in the place of what comes from outside, and shows what gets to each place. With a Q in it, it has to be refused
+///   what cannot      who gives something to whom, all together, without order and without who calls. When nothing from outside can come to a place that way, it has to pass
+/// Between both the compiler may say one or the other: how many those are is what it does not know, and is said with LYN_SHOW=1.
+///
+/// More of them:   LYN_TRY=20000 LYN_SEED=5000 lyn tests/dogfood/marks_flow.lyn
+m/marks_flow
+i/proc
+i/sys
+
+f/rnd(g:I,n:I)>I/io{
+  x:=ffi_get(g,0,8)*1103515245+12345
+  x=x-x/2147483648*2147483648
+  w:=ffi_put(g,0,8,x)
+  ^(x/64)-(x/64)/n*n
+}
+f/pick(g:I,xs:L[S])>S/io{^get(xs,rnd(g,len(xs)))}
+f/j(xs:L[S])>S{^str_join(xs,"")}
+
+/// what is written: the text, who gives to whom ("f1.a<f1.b"), how many functions it may call, and the variable that got something last
+r/W{text:S gives:L[S] calls:I last:S}
+f/add(w:W,text:S,to:S,from:L[S])>W{
+  xs:=w.gives
+  %f~from{xs=push(xs,j([to,"<",f]))}
+  l:=w.last
+  ?str_slice(to,str_len(to)-2,str_len(to)-1)=="t"{l=str_slice(to,str_len(to)-2,str_len(to))}
+  ^W{text:str_concat(w.text,text) gives:xs calls:w.calls last:l}
+}
+/// a text of the function f: its variables are t0 to t3, its parameters a and b
+f/any(g:I,w:W)>S/io{
+  ?rnd(g,2)==0{^w.last}
+  ^pick(g,["t0","t1","t2","t3","a","b"])
+}
+f/outside(g:I)>S/io{^pick(g,["read_file(\"/etc/hostname\")","sh_eval(\"echo a\")","get(str_split(read_file(\"/etc/hostname\"),\"-\"),0)","map_or(json_parse(read_file(\"/etc/hostname\")),\"a\",\"\")","taint(\"a\")","proc_run([\"date\"],\"\")","get(net_like(),1)","str_int(infer(4))"])}
+/// one statement; deep: how many blocks may be in it
+f/one(g:I,w0:W,f:S,deep:I)>W/io{
+  w:=w0
+  t:=pick(g,["t0","t1","t2","t3"])
+  x:=any(g,w)
+  y:=any(g,w)
+  q:=str_concat(f,".")
+  o:=rnd(g,42)
+  ?o==0 or o>38{^add(w,j([" ",t,"=OUT(",outside(g),")"]),str_concat(q,t),["OUT"])}
+  ?o==1{^add(w,j([" ",t,"=\"lit\""]),"-",[])}
+  ?o<5{^add(w,j([" ",t,"=str_concat(",x,",",y,")"]),str_concat(q,t),[str_concat(q,x),str_concat(q,y)])}
+  ?o==5{^add(w,j([" ",t,"=str_slice(",x,",0,9)"]),str_concat(q,t),[str_concat(q,x)])}
+  ?o==6{^add(w,j([" ",t,"=str_replace(\"c-d\",\"-\",",x,")"]),str_concat(q,t),[str_concat(q,x)])}
+  ?o==7{^add(w,j([" l=push(l,",x,")"]),str_concat(q,"l"),[str_concat(q,x)])}
+  ?o==8{^add(w,j([" l=[",x,",",y,"]"]),str_concat(q,"l"),[str_concat(q,x),str_concat(q,y)])}
+  ?o==9{^add(w,j([" l=list_set(l,0,",x,")"]),str_concat(q,"l"),[str_concat(q,x)])}
+  ?o==10{^add(w,j([" l=str_split(",x,",\",\")"]),str_concat(q,"l"),[str_concat(q,x)])}
+  ?o==11{^add(w,j([" ",t,"=str_join(l,\"\")"]),str_concat(q,t),[str_concat(q,"l")])}
+  ?o==12{^add(w,j([" ",t,"=get(l,",pick(g,["0","len(l)-1"]),")"]),str_concat(q,t),[str_concat(q,"l")])}
+  ?o==13{^add(w,j([" %z~l{",t,"=str_concat(",t,",z)}"]),str_concat(q,t),[str_concat(q,"l")])}
+  ?o==14{^add(w,j([" l=list_map(l,|v|str_concat(v,",x,"))"]),str_concat(q,"l"),[str_concat(q,x)])}
+  ?o==15{^add(add(w,j([" p=P{x:",x," y:",y,"}"]),str_concat(q,"px"),[str_concat(q,x)]),"",str_concat(q,"py"),[str_concat(q,y)])}
+  ?o==16{^add(w,j([" ",t,"=p.x"]),str_concat(q,t),[str_concat(q,"px")])}
+  ?o==17{^add(w,j([" ",t,"=p.y"]),str_concat(q,t),[str_concat(q,"py")])}
+  ?o==18{^add(w,j([" ",t,"=p.both()"]),str_concat(q,t),[str_concat(q,"px"),str_concat(q,"py")])}
+  ?o==19{^add(w,j([" #p{P{x:u y:v}>{",t,"=str_concat(v,\"\")}}"]),str_concat(q,t),[str_concat(q,"py")])}
+  ?o==20{^add(w,j([" m=map_set(m,\"",pick(g,["a","b"]),"\",",x,")"]),str_concat(q,"m"),[str_concat(q,x)])}
+  ?o==21{^add(w,j([" ",t,"=map_or(m,\"",pick(g,["a","b"]),"\",\"no\")"]),str_concat(q,t),[str_concat(q,"m")])}
+  ?o==22{^add(add(w,j([" ",t,"=h(",x,")"]),str_concat(q,"hv"),[str_concat(q,x)]),"",str_concat(q,t),[str_concat(q,"hv"),str_concat(q,"t0")])}
+  ?o==23{^add(add(w,j([" ",t,"=give(h,",x,")"]),str_concat(q,"hv"),[str_concat(q,x)]),"",str_concat(q,t),[str_concat(q,"hv"),str_concat(q,"t0")])}
+  ?o==24{^add(w,j([" ",t,"=str_int(str_len(",x,"))"]),"-",[])}
+  /// a verifier is asked where it is used: what it gives is good there
+  ?o==25{^add(w,j([" GOOD(good(",x,"))"]),"-",[])}
+  ?o<29 and w.calls>0{
+    c:=str_int(rnd(g,w.calls))
+    k:=j(["f",c,"."])
+    w=add(w,j([" ",t,"=f",c,"(",x,",",y,",",pick(g,["0","1","2"]),")"]),str_concat(k,"a"),[str_concat(q,x)])
+    ^add(add(w,"",str_concat(k,"b"),[str_concat(q,y)]),"",str_concat(q,t),[str_concat(k,"r")])
+  }
+  ?o<31 and deep>0{
+    w=add(w,j(["\n ?n==",pick(g,["0","1","2"]),"{"]),"-",[])
+    %i~range(0,1+rnd(g,3)){w=one(g,w,f,deep-1)}
+    ?rnd(g,2)==0{
+      w=add(w,"}:{","-",[])
+      %i~range(0,1+rnd(g,2)){w=one(g,w,f,deep-1)}
+    }
+    ?rnd(g,5)==0{w=add(w,j(["\n ^",x,"\n"]),str_concat(q,"r"),[str_concat(q,x)])}
+    ^add(w,"}","-",[])
+  }
+  ?o<33 and deep>0{
+    i:=str_concat("i",str_int(deep))
+    w=add(w,j([" %",i,"~range(0,3){"]),"-",[])
+    %k~range(0,1+rnd(g,3)){w=one(g,w,f,deep-1)}
+    ?rnd(g,4)==0{w=add(w,j(["\n ?",i,"==1{",pick(g,["break","continue"]),"}"]),"-",[])}
+    %k~range(0,rnd(g,2)){w=one(g,w,f,deep-1)}
+    ^add(w,"}","-",[])
+  }
+  k:=rnd(g,9)
+  more:=")"
+  ?k==6{more=",\"\")"}
+  ^add(w,j([" PLACE",str_int(k),"(",x,more]),"PLACE",[str_concat(q,x)])
+}
+f/made(g:I)>W/io{
+  w:=W{text:"" gives:[] calls:0 last:"t0"}
+  n:=1+rnd(g,4)
+  %k~range(0,n){
+    f:=str_concat("f",str_int(k))
+    q:=str_concat(f,".")
+    /// t0 is what its closure has: only what it is when it is made, but the simple answer does not know that
+    w=add(w,j(["f/",f,"(a:S,b:S,n:I)>S/io,fs,ffi{\n t0:=",pick(g,["\"x\"","a","b"])," t1:=\"y\" t2:=",pick(g,["b","\"z\""])," t3:=\"w\" l:=[\"l\"] p:=P{x:\"1\" y:\"2\"} m:=map_new() h:=|v|str_concat(v,t0)\n"]),str_concat(q,"t0"),[str_concat(q,"a"),str_concat(q,"b")])
+    w=add(w,"",str_concat(q,"t2"),[str_concat(q,"b")])
+    ?rnd(g,3)==0{
+      /// it calls itself, with its arguments the other way round
+      x:=any(g,w)
+      w=add(w,j(["\n ?n>0{t3=",f,"(b,",x,",n-1)}"]),str_concat(q,"a"),[str_concat(q,"b")])
+      w=add(add(w,"",str_concat(q,"b"),[str_concat(q,x)]),"",str_concat(q,"t3"),[str_concat(q,"r")])
+    }
+    %s~range(0,2+rnd(g,9)){w=one(g,w,f,2)}
+    r:=any(g,w)
+    w=add(w,j(["\n ^",r,"\n}\n"]),str_concat(q,"r"),[str_concat(q,r)])
+    w=W{text:w.text gives:w.gives calls:k+1 last:"t0"}
+  }
+  ^add(w,j(["f/main()>U/io,fs,ffi{x:=",str_concat("f",str_int(n-1)),"(\"1\",\"2\",2)}\n"]),"-",[])
+}
+/// can something from outside get to a place, whatever the order is?
+f/may(gives:L[S])>B{
+  hot:=map_set(map_new(),"OUT",true)
+  more:=true
+  @more{
+    more=false
+    %e~gives{
+      at:=str_find(e,"<")
+      to:=str_slice(e,0,at)
+      ?map_or(hot,to,false)==false{?map_or(hot,str_slice(e,at+1,str_len(e)),false)==true{hot=map_set(hot,to,true) more=true}}
+    }
+  }
+  ^map_or(hot,"PLACE",false)==true
+}
+f/head(good:S)>S{^j(["m/a\nr/P{x:S y:S}\nf/P.both(self:P)>S{^str_concat(self.x,self.y)}\nf/give(h:Fn,x:S)>S{^h(x)}\nf/net_like()>L[S]/io,fs{^[\"1\",read_file(\"/etc/hostname\")]}\n",good])}
+f/real(text:S)>S{
+  s:=str_replace(str_replace(str_replace(text,"OUT(","same("),"GOOD(","read_file("),"PLACE6(","write_file(")
+  s=str_replace(str_replace(s,"PLACE7(","sql_eval("),"PLACE8(","sh_eval(")
+  ^j([head("f/same(s:S)>S{^s}\nf/PLACE0(s:S)>U/io,fs{write_file(s,\"\")}\nf/PLACE1(s:S)>U/io{x:=sql_eval(s)}\nf/PLACE2(s:S)>U/io{x:=sh_eval(s)}\nf/PLACE3(s:S)>U/io{x:=proc_run([s,\"a\"],\"\")}\nf/PLACE4(s:S)>U/io,ffi{x:=ffi_int(ffi_sym(0,\"unlink\"),[s])}\nf/PLACE5(s:S)>U/io,fs{x:=list_dir(s)}\nf/good(s:Tn[S])>V[S,path]{\n ?str_contains(s,\"/\"){^\"\"}\n ^s\n}\n"),s])
+}
+/// the same with a Q in the place of what comes from outside, and it shows what gets to each place
+f/twin(text:S)>S{
+  s:=text
+  out:=[]
+  %l~str_split(s,"OUT("){
+    ?len(out)==0{out=[l]}:{
+      /// to its last )
+      deep:=1
+      i:=0
+      @deep>0{
+        c:=str_slice(l,i,i+1)
+        ?c=="("{deep=deep+1}
+        ?c==")"{deep=deep-1}
+        i=i+1
+      }
+      out=push(out,str_concat("\"Q\"",str_slice(l,i,str_len(l))))
+    }
+  }
+  s=str_join(out,"")
+  %p~["0(","1(","2(","3(","4(","5(","7(","8("]{s=str_replace(s,str_concat("PLACE",p),"print(")}
+  s=str_replace(s,"PLACE6(","shown(")
+  ^j([head("f/good(s:S)>S{^s}\nf/shown(a:S,b:S)>U/io{print(a)}\n"),str_replace(s,"GOOD(","str_len(")])
+}
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  dir:=sys.join(sys.own_tmp("lyn_marks_flow"),str_int(sys.pid()))
+  r:=sys.mkdir(dir)
+  show:=env_get("LYN_SHOW")!=""
+  tries:=200
+  ?sys.windows(){tries=30}
+  ?env_get("LYN_TRY")!=""{tries=json_parse(env_get("LYN_TRY"))}
+  seed:=1
+  ?env_get("LYN_SEED")!=""{seed=json_parse(env_get("LYN_SEED"))}
+  g:=ffi_mem(16)
+  bad:=0
+  /// how many got there, how many could not, how many are between, and how many of those passed
+  n:=[0,0,0,0]
+  a:=sys.join(dir,"a.lyn")
+  b:=sys.join(dir,"b.lyn")
+  %k~range(seed,seed+tries){
+    ?bad<3{
+      x:=ffi_put(g,0,8,k*7919+17)
+      w:=made(g)
+      write_file(a,real(w.text))
+      write_file(b,twin(w.text))
+      c:=proc.run([me,"--check",a],[],"",20000)
+      said:=str_contains(get(c,1),"E340")
+      right:=said or get(c,0)=="0"
+      o:=proc.run([me,b],[],"",20000)
+      gets:=str_contains(get(o,1),"Q")
+      /// what runs on and on is not looked at
+      ?get(o,0)!="0"{right=get(o,0)=="124" or str_contains(get(o,1),"recursion")}
+      can:=may(w.gives)
+      i:=2
+      ?gets==true{i=0}:{?can==false{i=1}}
+      n=list_set(n,i,get(n,i)+1)
+      ?i==2 and said==false{n=list_set(n,3,get(n,3)+1)}
+      why:=""
+      ?right==false{why="it does not run, or --check says something else"}
+      ?gets==true and said==false{why="what comes from outside got there, and --check says nothing"}
+      ?can==false and said==true{why="nothing from outside can get there, and --check refuses it"}
+      ?gets==true and can==false{why="the simple answer is wrong"}
+      ?why!=""{
+        bad=bad+1
+        print(j(["seed ",str_int(k),": ",why,"\n",get(c,1),"\n",str_slice(get(o,1),0,300),"\n",real(w.text)]))
+      }
+    }
+  }
+  ?show==true{print(j([str_int(get(n,0))," got there, ",str_int(get(n,1))," could not, ",str_int(get(n,2))," between: ",str_int(get(n,3))," of them passed"]))}
+  left:=sys.remove_tree(dir)
+  ?bad==0{print("ok")}
+}

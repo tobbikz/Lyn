@@ -20,6 +20,10 @@ The host keeps what must not cost a round trip: hover, press and focus colours (
 `pr` / `fc`), Tab order, scroll offsets and bars, the text being edited, window move, resize,
 minimise, maximise and close. The program owns layout, theme, state and logic.
 
+`gui.start()` starts the host, or takes the one that is there, and says for which program: the host ends less than
+two seconds after the last of its programs, also when they crashed. `lyn gui --daemon DIR`, by hand and without a
+process, goes on until `--stop`.
+
 ## Not there yet
 
 - **macOS.** `std/x11.lyn` knows Linux and `std/w32.lyn` Windows, with the same functions; macOS needs its own,

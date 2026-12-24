@@ -10,3 +10,7 @@ m/str
 .f/print_i(v: I) > U/io {
   print(i_str(v))
 }
+
+/// The letter at byte i as its number (Unicode): "p" is 112, "ñ" 241. 0 past the end. `str_code` is that times 8, plus how many bytes it takes,
+/// for who goes on to the next one: i=i+str_code(s,i)-str_code(s,i)/8*8
+.f/letter(s:S,i:I)>I{^str_code(s,i)/8}

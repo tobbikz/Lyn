@@ -21,7 +21,7 @@ native_try:
 	movl	%eax, tx_argc(%rip)
 	movq	(%r12), %r14
 	jmp	.Lnat_eval_quiet
-1:	movq	(%r12), %rdi			/* its name is a byte 1 and tools/x.lyn: it was started by this same program (sh_go, tx_run) to run that */
+1:	movq	(%r12), %rdi			/* its name is a byte 1 and tools/x.lyn: it was started by this same program (tx_run) to run that */
 	cmpb	$1, (%rdi)
 	jne	1f
 	leaq	1(%rdi), %rbx

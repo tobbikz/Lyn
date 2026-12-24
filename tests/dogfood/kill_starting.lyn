@@ -1,0 +1,52 @@
+// expect: rounds where it started: 6
+// expect: rounds where somebody went on after proc.stop: 0
+// limit: 60
+// `proc.stop` in the middle of the starts: a program that is starting others one after another, and is stopped when the first of them is there, leaves
+// none behind, not even the one that it was starting at that moment. All of them have the same pipe for what they write: it ends when none of them is
+// there, also one that never came to do anything.
+m/kill_starting
+i/proc
+i/sys
+f/many()>I{^40}
+/// 1 it started and nobody went on, 0 somebody did, -1 it did not start
+f/round(me:S,w:S)>I/io{
+  job:=str_join(["'",me,"' '",w,"' & "],"")
+  t:=[]
+  k:=0
+  @k<many(){t=push(t,job) k=k+1}
+  p:=proc.start([me,"sh","-c",str_join(t,"")],[],0)
+  out:=get(p,2)
+  m:=ffi_mem(64)
+  up:=false
+  ?len(proc.ready([out],20000))>0{up=proc.read(out,m,1)>0}
+  stopped:=proc.stop(get(p,0))
+  ended:=false
+  t0:=now_ms()
+  @ended==false and now_ms()-t0<3000{
+    ?len(proc.ready([out],3000))>0{ended=proc.read(out,m,64)<=0}
+  }
+  x:=proc.close(out)
+  x=proc.close(get(p,1))
+  x=ffi_free(m)
+  ?up==false{^0-1}
+  ?ended{^1}
+  ^0
+}
+f/main()>U/io,fs{
+  d:=sys.own_tmp(str_concat("kill_starting",str_int(sys.pid())))
+  w:=sys.join(d,"waits.lyn")
+  write_file(w,"m/waits\ni/sys\nf/main()>U/io{print(\"here\") r:=sys.sleep_ms(8000)}\n")
+  me:=sys.full("/proc/self/exe")
+  up:=0
+  on:=0
+  k:=0
+  @k<6{
+    n:=round(me,w)
+    ?n>=0{up=up+1}
+    ?n==0{on=on+1}
+    k=k+1
+  }
+  gone:=sys.remove_tree(d)
+  print(str_concat("rounds where it started: ",str_int(up)))
+  print(str_concat("rounds where somebody went on after proc.stop: ",str_int(on)))
+}

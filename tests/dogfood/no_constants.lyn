@@ -1,7 +1,7 @@
 // expect: the same whatever happens: 0
 // limit: 120
 // A function of the language that always answers the same thing looks as if it had done something. One that is new and does so fails here: either it does what
-// its name says, or it is h_notyet and ends with E330 (#761). Two looks, and what each one cannot see is said:
+// its name says, or it is h_notyet or h_nomark and ends with E330 (#761). Two looks, and what each one cannot see is said:
 //   the code of each one of sp_tab: it asks for arguments and never looks at them, or it has nothing but an answer that is written in it
 //   what it says: each one that gives a text gets two different things, and it is not the same text twice
 // It is not seen when it gives the same number, B or Unit after a look at its arguments: that is what the ones that keep something do. BUILTINS.md has them.
@@ -90,7 +90,7 @@ f/main()>U/io,fs{
       n:=map_or(name,get(p,0),"")
       h:=str_trim(get(p,1))
       at:=map_or(starts,h,0-1)
-      ?n!="" and h!="h_notyet" and at>=0 and known(n)==false{
+      ?n!="" and h!="h_notyet" and h!="h_nomark" and at>=0 and known(n)==false{
         seen=seen+1
         c:=code(list_slice(lines,at,at+120),h)
         body:=str_join(c,"\n")

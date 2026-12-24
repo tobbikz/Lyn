@@ -29,7 +29,7 @@ f/main()>U/io{
     t=t+j
   }
   print(t)
-  text:="aéb€a\u{1}"
+  text:="aéb€au{1}"
   n:=0
   k:=0
   z:=str_len(text)

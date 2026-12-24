@@ -1,0 +1,202 @@
+// expect: ok
+// limit: 90
+/// #833: what comes from outside is refused in each place that hurts, by each way that it can get there (E340), and what does not come from outside is not. Each source goes
+/// with each way, each way with each place and each source with each place. The ways that are longer, at random, are in marks_flow.lyn.
+m/marks_places
+i/proc
+i/sys
+
+f/sources()>L[L[S]]{
+  ^[["read_file","read_file(\"a\")"],["read_file_soft","read_file_soft(\"a\")"],["list_dir","get(list_dir(\"/\"),0)"],["http_get","http_get(\"http://a/\")"],["sh_eval","sh_eval(\"date\")"],
+    ["proc_run","proc_run([\"date\"],\"\")"],["sql_eval","sql_eval(\"select 1\")"],["pg_eval","pg_eval(\"select 1\")"],["sql_ask","sql_ask(\"select ?\",[1])"],["pg_ask","pg_ask(\"select $1\",[1])"],
+    ["json","map_or(json_parse(read_file(\"a\")),\"k\",\"\")"],["memory","ffi_str(ffi_mem(8))"],["stdin","ffi_str(get(sys.all(\"-\"),0))"],["proc.run","get(proc.run([\"date\"],[],\"\",9),1)"],
+    ["net","net.line(net.reader(net.dial(\"a\",1,9),9))"],["web","get(web.fetch(\"GET\",\"http://a/\",[],\"\",9),1)"],["infer","str_int(infer(5))"],["taint","taint(\"a\")"],
+    ["a head","given()"],["a number","str_int(ffi_get(ffi_mem(8),0,8))"],["dns","str_int(get(get(dns.find(\"a\",9),0),0))"],["a store","dict_get(\"a\")"]]
+}
+/// what it is, what goes before main, what goes in it, and the text that gets there. SRC is the source, LIT one of the program
+f/ways()>L[L[S]]{
+  ^[["itself","","","SRC"],["a variable","","x:=SRC","x"],["changed later","","x:=LIT\n x=SRC","x"],["in one case","","x:=LIT\n ?k==1{x=SRC}","x"],["in the other case","","x:=LIT\n ?k==1{x=LIT}:{x=SRC}","x"],
+    ["joined","","","str_concat(LIT,SRC)"],["joined before","","","str_join([SRC,LIT],\"/\")"],["cut","","","str_slice(SRC,0,2)"],["trimmed","","","str_trim(SRC)"],["another case","","","str_upper(SRC)"],["replaced","","","str_replace(LIT,\"a\",SRC)"],
+    ["split","","","get(str_split(SRC,\",\"),1)"],["a letter","","","str_chr(str_code(SRC,0))"],["a number","","","str_int(json_parse(SRC))"],
+    ["a list","","xs:=[LIT,SRC]","get(xs,1)"],["pushed","","xs:=push([LIT],SRC)","get(xs,len(xs)-1)"],["put in a list","","xs:=list_set([LIT,LIT],1,SRC)","get(xs,1)"],["a loop","","x:=LIT\n %y~[LIT,SRC]{x=y}","x"],["the next round","","x:=LIT\n y:=LIT\n %i~range(0,3){x=y y=SRC}","x"],
+    ["a break","","x:=LIT\n %i~range(0,3){?i==1{x=SRC break}}","x"],["a while","","x:=LIT\n i:=0\n @i<3{x=str_concat(x,SRC) i=i+1}","x"],["a part of a list","","xs:=list_slice([LIT,SRC],1,2)","get(xs,0)"],["the other way round","","","get(list_rev([LIT,SRC]),0)"],
+    ["a map","","m:=map_set(map_new(),\"a\",SRC)","map_or(m,\"a\",LIT)"],["the names of a map","","m:=map_set(map_new(),SRC,1)","get(keys(m),0)"],["a record","r/P{a:S b:S}\n","p:=P{a:LIT b:SRC}","p.b"],["a method","r/P{a:S b:S}\nf/P.m(self:P)>S{^self.b}\n","p:=P{a:LIT b:SRC}","p.m()"],
+    ["a pattern","r/P{a:S b:S}\n","p:=P{a:LIT b:SRC}\n x:=LIT\n #p{P{a:u b:v}>{x=v}}","x"],["a record in a list","r/P{a:S b:S}\n","ps:=[P{a:LIT b:SRC}]\n x:=LIT\n %p~ps{x=p.b}","x"],["a variant","e/K{Two(S)}\n","e:=Two(SRC)\n x:=LIT\n #e{Two(v)>{x=v} _>{x=LIT}}","x"],
+    ["json again","","","json_stringify([SRC])"],["a closure","","h:=|v|str_concat(v,LIT)","h(SRC)"],["what a closure has","","y:=SRC\n h:=|v|str_concat(v,y)","h(LIT)"],["what a closure writes","","y:=LIT\n h:=|v|{y=v ^v}\n z:=h(SRC)\n x:=y","str_concat(x,h(SRC))"],
+    ["a closure that is given","f/use(h:Fn,x:S)>S{^h(x)}\n","","use(|v|v,SRC)"],["a closure that comes back","f/make(x:S)>Fn{^|v|str_concat(v,x)}\n","h:=make(SRC)","h(LIT)"],["a closure in a record","r/H{h:Fn}\n","p:=H{h:|v|v}\n h:=p.h","h(SRC)"],["list_map","","xs:=list_map([SRC],|v|str_concat(v,LIT))","get(xs,0)"],
+    ["a function as a value","f/id(x:S)>S{^x}\n","h:=id","h(SRC)"],
+    ["a function","f/id(x:S)>S{^x}\n","","id(SRC)"],["two functions","f/id(x:S)>S{^x}\nf/two(x:S,y:S)>S{^id(str_concat(y,x))}\n","","two(SRC,LIT)"],["a function that calls itself","f/id(x:S,n:I)>S{\n ?n==0{^x}\n ^id(str_concat(x,\"a\"),n-1)\n}\n","","id(SRC,3)"],
+    ["two that call each other","f/id(x:S,y:S,n:I)>S{\n ?n==0{^x}\n ^other(y,x,n-1)\n}\nf/other(x:S,y:S,n:I)>S{\n ?n==0{^\"a\"}\n ^id(x,y,n-1)\n}\n","","id(LIT,SRC,4)"],["a list that a function gives","f/all(x:S)>L[S]{^[\"a\",x]}\n","","get(all(SRC),1)"],
+    ["another module","","","sys.join(LIT,SRC)"],["the last thing of a function","f/id(x:S)>S{\n ?x==\"\"{\"a\"}:{x}\n}\n","","id(SRC)"],["V of nobody","f/id(x:V[S])>V[S]{^x}\n","","id(SRC)"]]
+}
+/// the place, and how it is written with X
+f/places()>L[L[S]]{
+  ^[["write_file","write_file(X,\"a\")"],["read_file","z:=read_file(X)"],["read_file_soft","z:=read_file_soft(X)"],["list_dir","z:=list_dir(X)"],["sys.open","z:=sys.open(X)"],["sys.create","z:=sys.create(X,1)"],["sys.unlink","z:=sys.unlink(X)"],
+    ["sys.rename","z:=sys.rename(\"a\",X)"],["sys.mkdirs","z:=sys.mkdirs(X)"],["sys.remove_tree","z:=sys.remove_tree(X)"],["open of C","z:=ffi_int(ffi_sym(0,\"open\"),[X,0])"],["px_load","z:=px_load(X)"],["html_write","z:=html_write(X,\"a\")"],
+    ["html","z:=html_write(\"a\",X)"],["sql_eval","z:=sql_eval(X)"],["pg_eval","z:=pg_eval(X)"],["sql_ask","z:=sql_ask(X,[])"],["pg_ask","z:=pg_ask(X,[])"],["sh_eval","z:=sh_eval(X)"],["system of C","z:=ffi_int(ffi_sym(0,\"system\"),[X])"],
+    ["proc_run","z:=proc_run([X,\"a\"],\"\")"],["proc.run","z:=proc.run([X,\"a\"],[],\"\",9)"],["proc.start","z:=proc.start([X],[],0)"],["sh -c","z:=proc_run([\"sh\",\"-c\",X],\"\")"],["a shell by proc","z:=proc.start([\"env\",\"/bin/bash\",\"-lc\",X,\"a\"],[],0)"],["execl of C","z:=ffi_int(ffi_sym(0,\"execl\"),[\"/bin/sh\",\"sh\",\"-c\",X,0])"],["execv of C","z:=ffi_int(ffi_sym(0,\"execv\"),[X,0])"],["a function of C that nobody knows","z:=ffi_int(ffi_sym(0,\"sqlite3_exec\"),[X])"]]
+}
+/// what is right, whole programs
+f/good()>L[S]{
+  h:="f/main()>U/io,fs,net,ffi{\n t:=read_file(\"a\")\n "
+  ^[str_concat(h,"z:=sql_ask(\"select ?\",[t])\n}\n"),str_concat(h,"z:=pg_ask(\"select $1\",[t])\n}\n"),str_concat(h,"z:=proc_run([\"echo\",t],t)\n}\n"),str_concat(h,"z:=proc.run([\"echo\",t],[t],t,9)\n}\n"),
+    str_concat(h,"write_file(\"b\",t)\n}\n"),str_concat(h,"write_file(\"b\",str_concat(\"c\",t))\n print(t)\n}\n"),str_concat(h,"z:=sys.look(t,true)\n k:=file_exists(t)\n}\n"),str_concat(h,"write_file(str_concat(\"b\",str_int(len(str_split(t,\",\")))),\"\")\n}\n"),
+    str_concat(h,"x:=\"b\"\n ?str_contains(t,\"a\"){x=\"c\"}\n write_file(x,t)\n}\n"),str_concat(h,"xs:=[\"b\",t]\n write_file(get(xs,0),get(xs,1))\n}\n"),str_concat(h,"x:=t\n x=\"b\"\n write_file(x,t)\n}\n"),
+    str_concat("r/P{a:S b:S}\n",str_concat(h,"p:=P{a:\"b\" b:t}\n write_file(p.a,p.b)\n}\n")),str_concat("f/id(x:S)>S{^x}\n",str_concat(h,"write_file(id(\"b\"),id(t))\n}\n")),
+    str_concat("f/ok(s:Tn[S])>V[S,path]{\n assert(str_contains(s,\"/\")==false)\n ^s\n}\n",str_concat(h,"write_file(ok(t),t)\n}\n")),str_concat("f/ok(s:S)>V[S,sql]{\n ?s==\"a\"{^\"select 1\"}\n ^\"select 2\"\n}\n",str_concat(h,"z:=sql_eval(ok(t))\n}\n")),
+    str_concat("f/ok(s:Tn[S])>V[S,path]{\n ?s==\"\"{^\"b\"}\n ^s\n}\nf/save(p:V[S,path],x:S)>U/io,fs{write_file(p,x)}\n",str_concat(h,"save(ok(t),t)\n xs:=[ok(t)]\n save(get(xs,0),t)\n save(\"b\",t)\n}\n")),
+    str_concat("f/esc(s:Tn[S])>V[S,html]{^str_replace(str_replace(s,\"&\",\"&amp;\"),\"<\",\"&lt;\")}\n",str_concat(h,"z:=html_write(\"b\",esc(t))\n}\n")),str_concat(h,"p:=sys.below(\"b\",t)\n write_file(p,t)\n z:=sys.remove_tree(\"b\")\n z=sys.mkdirs(p)==0\n write_file(sys.beside(p,\".new\"),t)\n k:=web.save(\"http://a/\",p,9)\n}\n")]
+}
+/// what is good for something else, or for nobody (E340, E341): whole programs, and what is to be said
+f/wrong()>L[L[S]]{
+  v:="f/ok(s:Tn[S])>V[S,path]{\n assert(str_contains(s,\"/\")==false)\n ^s\n}\nf/main()>U/io,fs,ffi{\n t:=read_file(\"a\")\n "
+  ^[[str_concat(v,"z:=sql_eval(ok(t))\n}\n"),"E341: `sql_eval` takes a question of SQL, and what it gets here was only verified as V[S,path]"],[str_concat(v,"z:=sh_eval(ok(t))\n}\n"),"E341"],[str_concat(v,"z:=proc_run([ok(t)],\"\")\n}\n"),"E341"],
+    [str_concat(v,"write_file(str_concat(ok(t),\"a\"),t)\n}\n"),"E340: `write_file` takes a path"],[str_concat(v,"write_file(str_slice(ok(t),1,3),t)\n}\n"),"E340"],[str_concat(v,"write_file(str_join([ok(t),\"b\"],\"/\"),t)\n}\n"),"E340"],
+    [str_concat("f/save(p:V[S,path])>U/io,fs{write_file(p,\"\")}\n",str_concat(v,"save(t)\n}\n")),"E340: `save` takes a path"],[str_concat("f/save(p:V[S,sql])>U/io{print(p)}\n",str_concat(v,"save(ok(t))\n}\n")),"E341: `save` takes a question of SQL"],
+    ["f/save(p:V[S,path])>U/io{z:=sh_eval(p)}\nf/main()>U/io{print(\"a\")}\n","E341: `sh_eval` takes a command"],["f/save(p:Tn[S])>U/io,fs{write_file(p,\"\")}\nf/main()>U/io{print(\"a\")}\n","E340: `write_file` takes a path, and here it gets `p`, that is not verified"],
+    ["f/g(n:I,x:S)>S/io,fs{\n ?n==0{^\"a\"}\n z:=g(n-1,x)\n write_file(z,\"\")\n ^x\n}\nf/main()>U/io,fs{print(g(3,read_file(\"a\")))}\n","E340"],
+    ["f/g(n:I,x:S)>S/io,fs{\n ?n==0{^\"a\"}\n z:=k(n-1,x)\n write_file(z,\"\")\n ^z\n}\nf/k(n:I,x:S)>S/io,fs{\n ?n==3{^x}\n ^g(n,x)\n}\nf/main()>U/io,fs{print(g(6,read_file(\"a\")))}\n","E340"],
+    ["f/main()>U/io,fs{\n xs:=[\"a\",\"b\"]\n xs=list_set(xs,0,read_file(\"a\"))\n write_file(get(xs,0),\"\")\n}\n","E340"],
+    ["f/use(l:L,i:I,x:S)>U/io,fs{\n g:=get(l,i)\n z:=g(x)\n}\nf/main()>U/io,fs{use([\"a\",|v|write_file(v,\"\")],len(args())+1,read_file(\"a\"))}\n","E340"],
+    ["f/ok(s:Tn[S])>V[S,path]{^s}\nf/main()>U/io{print(\"a\")}\n","E342"],["f/ok(s:Tn[S])>V[S,path]{^str_concat(\"b/\",s)}\nf/main()>U/io{print(\"a\")}\n","E342"],["f/ok(s:Tn[S])>V[S,paht]{^s}\nf/main()>U/io{print(\"a\")}\n","E343: V[T,paht]"],
+    ["f/main()>U/io,fs{write_file(read_file(\"a\"),\"\")}\n","what `read_file` brings from outside in a.main at"],["f/main()>U/io{z:=sh_eval(str_int(infer(5)))}\n","what `infer` guesses in a.main at"]]
+}
+/// command lines, xs: t, from outside, is the command of a shell in these
+f/commands()>L[S]{
+  ^["xs:=[\"/bin/bash\",\"-lc\",t]",
+    "xs:=[\"env\",\"A=b\",\"sh\",\"-c\",t]",
+    "xs:=[\"cmd.exe\",\"/c\",t]",
+    "xs:=[\"cmd\",\"/s\",\"/k\",\"dir\",t]",
+    "xs:=[\"C:\\\\Windows\\\\System32\\\\CMD.EXE\",\"/c\",t]",
+    "xs:=[\"PowerShell\",\"-NoProfile\",\"-Command\",t]",
+    "xs:=[\"pwsh\",t]",
+    "xs:=[\"busybox\",\"sh\",\"-c\",t]",
+    "xs:=[\"bash\",\"-o\",\"pipefail\",\"-c\",t]",
+    "xs:=[\"sh\",\"-c\",\"--\",t]",
+    "xs:=[\"sh\",\"-e\",\"-c\",str_concat(\"ls \",t)]",
+    "xs:=[\"lyn\",\"sh\",\"-c\",t]\n xs=list_slice(xs,1,4)",
+    "xs:=[\"sh\",\"-c\",\"\"]\n xs=list_set(xs,2,t)",
+    "s:=\"sh\"\n ?k==1{s=\"zsh\"}\n xs:=[s,\"-c\",t]",
+    "xs:=[\"ls\"]\n ?k==1{xs=[\"sh\",\"-c\"]}\n xs=push(xs,t)",
+    "xs:=[]\n xs=push(xs,\"sh\")\n ?k==1{xs=push(xs,\"-x\")}\n xs=push(xs,\"-c\")\n xs=push(xs,t)",
+    "xs:=shell(\"ksh\",t)",
+    "p:=P{a:[\"dash\",\"-c\"] b:t}\n xs:=push(p.a,p.b)"]
+}
+/// here it may be the program itself, as the list may have had nothing
+f/programs()>L[S]{
+  ^["xs:=[]\n ?k==1{xs=[\"echo\"]}\n xs=push(xs,t)",
+    "xs:=list_slice([\"echo\"],k,1)\n xs=push(xs,t)",
+    "xs:=list_filter([\"echo\"],|v|v==\"a\")\n xs=push(xs,t)",
+    "xs:=[]\n %i~range(0,k){xs=push(xs,\"a\")}\n xs=push(xs,t)"]
+}
+/// and here it is an argument, or somebody looked at it
+f/arguments()>L[S]{
+  ^["xs:=[\"sh\",\"-c\",\"echo \\\"$1\\\"\",\"sh\",t]",
+    "xs:=[\"sh\",\"-c\",\"ls \\\"$@\\\"\",\"sh\"]\n %x~[t,\"-c\"]{xs=push(xs,x)}",
+    "xs:=[\"sh\",\"-c\",\"ls $1\",\"sh\",\"-c\",t]",
+    "xs:=[\"grep\",\"-c\",t]",
+    "xs:=[\"sh\",\"a.sh\",t]",
+    "xs:=[\"powershell\",\"-File\",\"a.ps1\",t]",
+    "xs:=[\"bash\",\"-x\",\"a\",t]",
+    "xs:=[]\n xs=push(xs,\"ls\")\n ?k==1{xs=push(xs,\"-l\")}\n xs=push(xs,t)",
+    "xs:=[\"echo\",\"-c\",t]",
+    "xs:=[\"sh\",\"-c\",ok(t)]",
+    "xs:=[\"/bin/bash\",\"-lc\",ok(t),\"bash\",t]"]
+}
+/// a program that starts that list, by std/proc or by the language
+f/line(s:S,how:S)>S{
+  ^str_join(["r/P{a:L[S] b:S}\nf/shell(s:S,x:S)>L[S]{^[s,\"-c\",x]}\nf/ok(s:Tn[S])>V[S,shell]{\n assert(s==\"ls\")\n ^s\n}\nf/main()>U/io,fs,ffi{\n k:=len(args())\n t:=read_file(\"a\")\n ",s,"\n ",how,"\n}\n"],"")
+}
+f/check(me:S,file:S,text:S)>S/io,fs{
+  mods:="m/a\n"
+  %m~["sys","proc","net","web","dns"]{?str_contains(text,str_concat(m,".")){mods=str_join([mods,"i/",m,"\n"],"")}}
+  write_file(file,str_concat(mods,text))
+  ^str_join(proc.run([me,"--check",file],[],"",20000),"|")
+}
+f/text(s:S,w:L[S],p:S)>S{
+  t:=str_join([get(w,1),"f/given()>Tn[S]{^\"a\"}\nf/main()>U/io,fs,net,ffi{\n k:=len(args())\n ",get(w,2),"\n ",str_replace(p,"X",get(w,3)),"\n}\n"],"")
+  ^str_replace(str_replace(t,"LIT","\"b\""),"SRC",s)
+}
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  dir:=sys.join(sys.own_tmp("lyn_marks_places"),str_int(sys.pid()))
+  r:=sys.mkdir(dir)
+  file:=sys.join(dir,"a.lyn")
+  bad:=0
+  n:=0
+  ss:=sources()
+  ws:=ways()
+  ps:=places()
+  /// which ones go together: 1000000*source + 1000*way + place
+  all:=[]
+  %i~range(0,len(ss)){%k~range(0,len(ws)){all=push(all,i*1000000+k*1000+(i*7+k)-(i*7+k)/len(ps)*len(ps))}}
+  %i~range(0,len(ps)){%k~range(0,len(ws)){all=push(all,(i+k)*1000000-(i+k)/len(ss)*len(ss)*1000000+k*1000+i)}}
+  %i~range(0,len(ss)){%k~range(0,len(ps)){all=push(all,i*1000000+(i*5+k)*1000-(i*5+k)/len(ws)*len(ws)*1000+k)}}
+  /// 4000 programs; on Windows, where each start takes long, one of each 40: what --check says is the same code there
+  every:=1
+  ?sys.windows(){every=40}
+  k0:=0
+  %a~all{
+    k0=k0+1
+    ?k0-k0/every*every!=0{continue}
+    s:=get(ss,a/1000000)
+    w:=get(ws,a/1000-a/1000000*1000)
+    p:=get(ps,a-a/1000*1000)
+    t:=text(get(s,1),w,get(p,1))
+    said:=check(me,file,t)
+    n=n+1
+    ?str_contains(said,"E340: ")==false{?bad<5{print(str_join(["not refused: ",get(s,0)," / ",get(w,0)," / ",get(p,0)," : ",said,t],""))} bad=bad+1}
+  }
+  /// the same without anything from outside
+  own:=["\"c\"","get(args(),0)","env_get(\"HOME\")","str_int(len(args()))"]
+  %i~range(0,len(ws)){%k~range(0,len(ps)){
+    k0=k0+1
+    ?get(get(ps,k),0)!="a function of C that nobody knows" and k0-k0/every*every==0{
+      w:=get(ws,i)
+      t:=text(get(own,(i+k)-(i+k)/4*4),w,get(get(ps,k),1))
+      said:=check(me,file,t)
+      n=n+1
+      ?str_find(said,"0|check ok")!=0{?bad<5{print(str_join(["refused: ",get(w,0)," / ",get(get(ps,k),0)," : ",said,t],""))} bad=bad+1}
+    }
+  }}
+  %t~good(){
+    said:=check(me,file,t)
+    n=n+1
+    ?str_find(said,"0|check ok")!=0{bad=bad+1 print(str_concat(said,t))}
+  }
+  %x~wrong(){
+    said:=check(me,file,get(x,0))
+    n=n+1
+    ?str_contains(said,get(x,1))==false{bad=bad+1 print(str_concat(said,get(x,0)))}
+  }
+  %h~["z:=proc_run(xs,\"\")","z:=proc.run(xs,[],\"\",9)"]{
+    %x~commands(){
+      said:=check(me,file,line(x,h))
+      n=n+1
+      ?str_contains(said,"takes a command, and here it gets what `read_file`")==false{bad=bad+1 print(str_concat(said,x))}
+    }
+    %x~programs(){
+      said:=check(me,file,line(x,h))
+      n=n+1
+      ?str_contains(said,"takes the name of a program, and")==false{bad=bad+1 print(str_concat(said,x))}
+    }
+    %x~arguments(){
+      said:=check(me,file,line(x,h))
+      n=n+1
+      ?str_find(said,"0|check ok")!=0{bad=bad+1 print(str_concat(said,x))}
+    }
+  }
+  /// a program that is only run, and one without the optimizer, are refused too, and nothing of them runs
+  write_file(file,"m/a\nf/main()>U/io,fs{\n  print(\"it runs\")\n  write_file(read_file(\"/etc/hostname\"),\"\")\n}\n")
+  %h~[["","LYN_OPT=1"],["prof","LYN_OPT=1"],["","LYN_OPT=0"],["--aot","LYN_OPT=1"]]{
+    l:=[me]
+    ?get(h,0)!=""{l=push(l,get(h,0))}
+    l=push(l,file)
+    ?get(h,0)=="--aot"{l=push(push(l,"-o"),sys.join(dir,"a.x"))}
+    said:=str_join(proc.run(l,[get(h,1)],"",20000),"|")
+    ?str_contains(said,"E340") and str_contains(said,"it runs")==false{n=n+1}:{bad=bad+1 print(str_join([get(h,0),get(h,1),said]," "))}
+  }
+  ?env_get("LYN_SHOW")!=""{print(str_concat(str_int(n)," programs"))}
+  left:=sys.remove_tree(dir)
+  ?bad==0{print("ok")}:{print(str_concat(str_int(bad)," are not as they should be"))}
+}

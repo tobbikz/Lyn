@@ -4,10 +4,10 @@
 // expect: [hi there]
 // expect: 4
 // expect: aa--bb--cc
-// expect: Tn|0|a b;c 'd' $HOME
-// expect: Tn|0|from stdin
-// expect: Tn|3|
-// expect: Tn|127|
+// expect: 0|a b;c 'd' $HOME
+// expect: 0|from stdin
+// expect: 3|
+// expect: 127|
 // expect: true false
 // expect: abc ñ XYZ1
 m/textkits

@@ -146,15 +146,20 @@ sp_seen:	.skip	8192
 	.globl	sp_eval
 	.type	sp_eval, @function
 sp_eval:
-	/* rdi = index, rsi = Val* dest */
+	/* rdi = index, rdx = Val* dest */
 	movslq	%edi, %rdi
+	pushq	%rdi
+	pushq	%rdx
 	movq	(%r13,%rdi,8), %rsi
-	movq	%rsi, %rax
 	movq	%rdx, %rdi
-	movq	%rax, %rsi
 	subq	$8, %rsp
 	call	val_of_al
 	addq	$8, %rsp
+	popq	%rdx
+	popq	%rdi
+	movl	(%rdx), %ecx
+	movl	%edi, sp_at(%rip)		/* for sp_wrong */
+	movl	%ecx, sp_atk(%rip)
 	ret
 
 	.globl	sp_int
@@ -195,11 +200,50 @@ sp_str:
 	.globl	sp_need
 	.type	sp_need, @function
 sp_need:
+	movq	%r14, sp_who(%rip)		/* for what is said of its arguments */
 	cmpl	%edi, %r12d
 	jne	.Lsparity
 	ret
+/* the argument that was looked at last is not what it has to be: rsi says what. Its name, which one it is and what it was are kept by sp_need and sp_eval */
+	.globl	sp_wrong
+sp_wrong:
+	movq	sp_who(%rip), %r14
+	movl	sp_at(%rip), %edi
+	incl	%edi
+	movl	sp_atk(%rip), %ecx
+	andq	$-16, %rsp
+	jmp	kg_wrong
+/* it was the first one, and its kind is eax */
+	.globl	sp_first1
+sp_first1:
+	movl	$0, sp_at(%rip)
+	movl	%eax, sp_atk(%rip)
+	ret
+	.section .rodata
+	.globl	w_i, w_s, w_b, w_l, w_n, w_ten, w_nums, w_task, w_texts, w_hs, w_pv, w_f, w_ib
+w_i:	.string	"I"
+w_s:	.string	"S"
+w_b:	.string	"B"
+w_ib:	.string	"I or B"
+w_l:	.string	"L"
+w_f:	.string	"F"
+w_n:	.string	"I or F"
+w_ten:	.string	"a Ten"
+w_nums:	.string	"a list of numbers"
+w_task:	.string	"what task_contract() gives"
+w_ints: .string "a list of intents"
+w_texts: .string "a list of S"
+w_hs:	.string	"a Handshake"
+w_pv:	.string	"a Provenance"
+	.text
+	.comm	sp_who, 8, 8
+	.comm	sp_at, 4, 4
+	.comm	sp_atk, 4, 4
 .Lsparity:
-	leaq	sp_arity(%rip), %rdi
+	movl	%edi, %edx
+	leaq	kg_many(%rip), %rdi
+	movq	%r14, %rsi
+	movl	%r12d, %ecx
 	xorl	%eax, %eax
 	call	al_die
 
@@ -218,9 +262,8 @@ sp_argi:
 	addq	$56, %rsp
 	ret
 .Lspni:
-	leaq	sp_needint(%rip), %rdi
-	xorl	%eax, %eax
-	call	al_die
+	leaq	w_i(%rip), %rsi
+	jmp	sp_wrong
 
 /* sp_argi, for a number that is not less than 0; sp_argn, and that goes in 31 bits. sp_argm: how many things, where less than 0 is none */
 	.type	sp_argp, @function
@@ -233,7 +276,10 @@ sp_argp:
 	ret
 .Lspnp:
 	leaq	sp_needpos(%rip), %rdi
-	movq	%rax, %rsi
+	movq	%rax, %rcx
+	movq	sp_who(%rip), %rsi
+	movl	sp_at(%rip), %edx
+	incl	%edx
 	xorl	%eax, %eax
 	call	al_die
 sp_argn:
@@ -246,7 +292,10 @@ sp_argn:
 	ret
 .Lspnn:
 	leaq	sp_needcnt(%rip), %rdi
-	movq	%rax, %rsi
+	movq	%rax, %rcx
+	movq	sp_who(%rip), %rsi
+	movl	sp_at(%rip), %edx
+	incl	%edx
 	xorl	%eax, %eax
 	call	al_die
 /* sp_argi, for the number of one thing: one that has more than 32 bits is of nobody, and comes as -1 */
@@ -300,9 +349,8 @@ sp_args:
 	addq	$56, %rsp
 	ret
 .Lspns:
-	leaq	sp_needstr(%rip), %rdi
-	xorl	%eax, %eax
-	call	al_die
+	leaq	w_s(%rip), %rsi
+	jmp	sp_wrong
 
 /* ---------- clock ---------- */
 h_clock_now:
@@ -1182,6 +1230,44 @@ h_macro_body:
 	jmp	sp_str
 
 /* the names that are kept for what is not made yet: nobody gets an answer from them. --check says so first (call_check, in text.S) */
+/* what was a letter in the text, and is a type now (docs/MARKS.md): who asks for one of them gets the way that there is */
+	.globl	h_nomark
+h_nomark:
+	movq	%r14, %rsi
+	.globl	no_mark
+no_mark:
+	call	nm_way
+	leaq	nm_no(%rip), %rdi
+	movq	%rax, %rdx
+	xorl	%eax, %eax
+	call	al_die
+/* rsi a name > rax what there is in its place, 0 and ZF when it is not one of them. rsi is kept */
+	.globl	nm_way
+nm_way:
+	leaq	nm_tab(%rip), %rdx
+1:	movq	(%rdx), %rdi
+	xorl	%eax, %eax
+	testq	%rdi, %rdi
+	je	9f
+	xorl	%ecx, %ecx
+2:	movb	(%rdi,%rcx), %al
+	cmpb	(%rsi,%rcx), %al
+	jne	3f
+	incq	%rcx
+	testb	%al, %al
+	jne	2b
+	movq	8(%rdx), %rax
+	testq	%rax, %rax
+9:	ret
+3:	addq	$16, %rdx
+	jmp	1b
+/* taint(x), infer(x), assume(x): the value as it is. What they say of it is for --check only */
+h_same:
+	movl	$1, %edi
+	call	sp_need
+	xorl	%edi, %edi
+	movq	%r15, %rdx
+	jmp	sp_eval
 	.globl	h_notyet
 h_notyet:
 	movq	%r14, %rsi
@@ -1267,7 +1353,7 @@ h_par_sum:
 	movslq	%edx, %rdi
 	imulq	$40, %rdi, %rdi
 	cmpl	$1, (%rsi,%rdi)
-	jne	.Lspni
+	jne	.Lpsno
 	addq	8(%rsi,%rdi), %rax
 	jo	nat_ovf
 	addl	$1, %edx
@@ -1276,10 +1362,11 @@ h_par_sum:
 	addq	$56, %rsp
 	movq	%rax, %rdi
 	jmp	sp_int
+.Lpsno:	leaq	w_nums(%rip), %rsi
+	jmp	sp_wrong
 .Lpsbad:
-	leaq	sp_needlist(%rip), %rdi
-	xorl	%eax, %eax
-	call	al_die
+	leaq	w_l(%rip), %rsi
+	jmp	sp_wrong
 
 h_sample_b:
 	movl	$1, %edi
@@ -1393,7 +1480,7 @@ h_ns_ok:
 	movl	$2, %edi
 	call	sp_argi
 	cmpl	$4, 8(%rsp)
-	jne	.Lpsbad
+	jne	.Lnsbad
 	movslq	40(%rsp), %rsi
 	cmpq	%rsi, %rbx
 	jae	.Lnsno
@@ -1406,6 +1493,11 @@ h_ns_ok:
 	movzbl	%dil, %edi
 	addq	$56, %rsp
 	jmp	sp_bool
+.Lnsbad:
+	movl	8(%rsp), %eax
+	call	sp_first1
+	leaq	w_l(%rip), %rsi
+	jmp	sp_wrong
 .Lnsno:
 	addq	$56, %rsp
 	xorl	%edi, %edi
@@ -1525,7 +1617,10 @@ h_get:
 	addq	$56, %rsp
 	jmp	sp_str
 .Lget0:
-	leaq	get_need(%rip), %rdi
+	movl	8(%rsp), %eax
+	call	sp_first1
+	leaq	w_l(%rip), %rsi
+	jmp	sp_wrong
 1:	andq	$-16, %rsp
 	xorl	%eax, %eax
 	call	al_die
@@ -1537,7 +1632,6 @@ get_out:					/* rdi an index that is not in a list of rsi */
 	leaq	get_far_t(%rip), %rdi
 	jmp	1b
 	.section .rodata
-get_need: .string "get: the first argument must be a list"
 get_far_t: .string "E515: get: there is no element %ld, the list has %ld"
 	.text
 
@@ -1659,32 +1753,6 @@ sp_call1:
 	ret
 
 /* ---------- epistemic p ---------- */
-h_infer_p:
-	movl	$2, %edi
-	call	sp_need
-	xorl	%edi, %edi
-	call	sp_argi
-	movq	%rax, %rbx
-	movl	$1, %edi
-	call	sp_argi
-	subq	$64, %rsp
-	leaq	sp_pfmt(%rip), %rdx
-	movq	%rsp, %rdi
-	movl	$63, %esi
-	movq	%rbx, %rcx
-	movl	%eax, %r8d
-	xorl	%eax, %eax
-	call	al_snprintf
-	movq	%rsp, %rdi
-	call	al_astr
-	addq	$64, %rsp
-	movl	$2, (%r15)
-	movq	$0, 8(%r15)
-	movq	%rax, 16(%r15)
-	movq	$0, 24(%r15)
-	movl	$0, 32(%r15)
-	ret
-
 /* ---------- PQC / QPU ---------- */
 	.type	sp_run, @function
 sp_run:
@@ -1870,60 +1938,6 @@ h_lod_pick:
 	movq	%r15, %rdx
 	call	sp_eval
 	ret
-h_verified:
-	movl	$1, %edi
-	call	sp_need
-	subq	$72, %rsp
-	xorl	%edi, %edi
-	call	sp_argi
-	movq	%rax, (%rsp)
-	movq	%rsp, %rdi
-	movl	$64, %esi
-	leaq	sp_vfmt(%rip), %rdx
-	movq	(%rsp), %rcx
-	xorl	%eax, %eax
-	call	al_snprintf
-	movq	%rsp, %rdi
-	call	al_astr			/* copy before the frame is released */
-	addq	$72, %rsp
-	movq	%rax, %rdi
-	jmp	sp_str
-h_infer:
-	movl	$1, %edi
-	call	sp_need
-	subq	$72, %rsp
-	xorl	%edi, %edi
-	call	sp_argi
-	movq	%rax, (%rsp)
-	movq	%rsp, %rdi
-	movl	$64, %esi
-	leaq	sp_ffmt(%rip), %rdx
-	movq	(%rsp), %rcx
-	xorl	%eax, %eax
-	call	al_snprintf
-	movq	%rsp, %rdi
-	call	al_astr			/* copy before the frame is released */
-	addq	$72, %rsp
-	movq	%rax, %rdi
-	jmp	sp_str
-h_assume:
-	movl	$1, %edi
-	call	sp_need
-	subq	$72, %rsp
-	xorl	%edi, %edi
-	call	sp_argi
-	movq	%rax, (%rsp)
-	movq	%rsp, %rdi
-	movl	$64, %esi
-	leaq	sp_ffmt(%rip), %rdx
-	movq	(%rsp), %rcx
-	xorl	%eax, %eax
-	call	al_snprintf
-	movq	%rsp, %rdi
-	call	al_astr			/* copy before the frame is released */
-	addq	$72, %rsp
-	movq	%rax, %rdi
-	jmp	sp_str
 h_fuse_answers:
 	movl	$2, %edi
 	call	sp_need
@@ -1949,7 +1963,7 @@ h_fuse_answers:
 	call	qcmp
 	testl	%eax, %eax
 	je	.Lfaconcat
-	leaq	sp_arity(%rip), %rdi
+	leaq	sp_mode(%rip), %rdi
 	xorl	%eax, %eax
 	call	al_die
 .Lfaconcat:
@@ -1971,7 +1985,7 @@ h_fuse_answers:
 	imulq	$40, %r11, %r11
 	addq	%r8, %r11
 	cmpl	$2, (%r11)
-	jne	.Lfabad2
+	jne	.Lfabad
 	testl	%r10d, %r10d
 	je	.Lfacn
 	movq	%rbx, %rdi
@@ -1997,7 +2011,7 @@ h_fuse_answers:
 	jle	.Lfabad
 	movq	184(%rsp), %r8
 	cmpl	$2, (%r8)
-	jne	.Lfabad2
+	jne	.Lfabad
 	movq	16(%r8), %rdi
 	addq	$232, %rsp
 	jmp	sp_str
@@ -2021,7 +2035,7 @@ h_fuse_answers:
 	addq	%r8, %rax
 	movq	%rax, 224(%rsp)
 	cmpl	$2, (%rax)
-	jne	.Lfabad2
+	jne	.Lfabad
 	movl	$1, 212(%rsp)
 	movl	$0, 220(%rsp)
 .Lfoj:
@@ -2065,15 +2079,14 @@ h_fuse_answers:
 	addq	$232, %rsp
 	jmp	sp_str
 .Lfabad:
-	addq	$232, %rsp
-	leaq	sp_needlist(%rip), %rdi
-	xorl	%eax, %eax
-	call	al_die
+	movl	160(%rsp), %eax
+	call	sp_first1
+	leaq	w_texts(%rip), %rsi
+	jmp	sp_wrong
 .Lfabad2:
 	addq	$232, %rsp
-	leaq	sp_needstr(%rip), %rdi
-	xorl	%eax, %eax
-	call	al_die
+	leaq	w_s(%rip), %rsi
+	jmp	sp_wrong
 h_fuse_intents:
 	movl	$1, %edi
 	call	sp_need
@@ -2087,8 +2100,12 @@ h_fuse_intents:
 	movl	192(%rsp), %r9d
 	testl	%r9d, %r9d
 	jle	.Lfinone
-	cmpl	$6, (%r8)
-	jne	.Lfimbad
+	movq	%r8, %rdi
+	call	kg_intent
+	testl	%eax, %eax
+	je	.Lfimbad
+	movq	184(%rsp), %r8
+	movl	192(%rsp), %r9d
 	movq	24(%r8), %rax
 	movq	24(%rax), %r10
 	testq	%r10, %r10
@@ -2116,8 +2133,12 @@ h_fuse_intents:
 	movslq	%eax, %rax
 	imulq	$40, %rax, %rax
 	addq	%r8, %rax
-	cmpl	$6, (%rax)
-	jne	.Lfimbad
+	movq	%rax, 224(%rsp)
+	movq	%rax, %rdi
+	call	kg_intent
+	testl	%eax, %eax
+	je	.Lfimbad
+	movq	224(%rsp), %rax
 	movq	24(%rax), %rcx
 	movq	24(%rcx), %rsi
 	movq	200(%rsp), %rdi
@@ -2183,9 +2204,8 @@ h_fuse_intents:
 	ret
 .Lfimbad:
 	addq	$232, %rsp
-	leaq	sp_needlist(%rip), %rdi
-	xorl	%eax, %eax
-	call	al_die
+	leaq	w_ints(%rip), %rsi
+	jmp	sp_wrong
 
 /* ---------- tensor (F-ML-01/02) ----------
  * Ten Val: tag 6, str@16="Ten" marker, data@24=hdr, len@32=numel.
@@ -2213,9 +2233,8 @@ ten_load:
 	addq	$56, %rsp
 	ret
 .Ltenlb:
-	leaq	sp_tenneed(%rip), %rdi
-	xorl	%eax, %eax
-	call	al_die
+	leaq	w_ten(%rip), %rsi
+	jmp	sp_wrong
 	.size	ten_load, .-ten_load
 h_tensor:
 	subq	$104, %rsp
@@ -2240,9 +2259,8 @@ h_tensor:
 	je	1b
 	cmpl	$5, %eax
 	je	1b
-	leaq	sp_neednum(%rip), %rdi
-	xorl	%eax, %eax
-	call	al_die
+	leaq	w_nums(%rip), %rsi
+	jmp	sp_wrong
 2:	movq	%r12, %rdi
 	imulq	$40, %rdi, %rdi
 	call	al_aalloc
@@ -2277,9 +2295,8 @@ h_tensor:
 	addq	$104, %rsp
 	ret
 .Ltenl2:
-	leaq	sp_tenneed2(%rip), %rdi
-	xorl	%eax, %eax
-	call	al_die
+	leaq	w_nums(%rip), %rsi
+	jmp	sp_wrong
 h_tensor_rank:
 	subq	$8, %rsp
 	movl	$1, %edi
@@ -2373,6 +2390,7 @@ h_tensor_get:
 	addq	$104, %rsp
 	ret
 .Ltgi:
+	movq	%rax, %rsi
 	leaq	sp_tenidx(%rip), %rdi
 	xorl	%eax, %eax
 	call	al_die
@@ -2462,9 +2480,8 @@ h_tensor_reshape:
 	xorl	%eax, %eax
 	call	al_die
 .Ltrb2:
-	leaq	sp_tenneed2(%rip), %rdi
-	xorl	%eax, %eax
-	call	al_die
+	leaq	w_nums(%rip), %rsi
+	jmp	sp_wrong
 h_tensor_add:
 	subq	$184, %rsp
 	movl	$2, %edi
@@ -2703,13 +2720,13 @@ h_try_task:
 	call	sp_need
 	movl	$1, %edi
 	jmp	sp_task
-/* sp_task: rdi = mode (0=run_task, 1=try_task). Frame 184 (==8 mod 16).
+/* sp_task: rdi = mode (0=run_task, 1=try_task). Frame 248 (==8 mod 16).
  * slots: 0..39 contract Val | 40..79 thunk Val | 80/84 pipe fds | 88 pid
- *        96..127 result text | 128 n | 132 status | 136..175 out Val (child)
- *        176 mode
+ *        128 n | 132 status | 136..175 out Val (child)
+ *        176 mode | 180 168 task_on and task_left before | 96 steps that it may do | 184..247 result text: the answer and how many it did, or ! when they were not enough
  */
 sp_task:
-	subq	$184, %rsp
+	subq	$248, %rsp
 	movl	%edi, 176(%rsp)
 	xorl	%edi, %edi
 	leaq	(%rsp), %rdx
@@ -2741,7 +2758,17 @@ sp_task:
 	movq	160(%rsp), %rax
 	cmpl	$1, 104(%rax)
 	jne	.Ltbadc
-	movq	112(%rax), %rbx
+	movq	112(%rax), %rax
+	cmpl	$0, task_on(%rip)		/* one inside of another has what is left of that one, at most */
+	je	1f
+	movq	task_left(%rip), %rcx
+	cmpq	%rcx, %rax
+	cmovgq	%rcx, %rax
+1:	movq	%rax, 96(%rsp)
+	movl	task_on(%rip), %eax
+	movl	%eax, 180(%rsp)
+	movq	task_left(%rip), %rax
+	movq	%rax, 168(%rsp)
 	leaq	80(%rsp), %rdi
 	call	pipe@PLT
 	testl	%eax, %eax
@@ -2750,11 +2777,17 @@ sp_task:
 	testl	%eax, %eax
 	je	.Ltchild
 	movl	%eax, 88(%rsp)
-	movl	84(%rsp), %edi
+	movq	168(%rsp), %rax			/* on Windows it was in this process */
+	movq	%rax, task_left(%rip)
+	movl	180(%rsp), %eax
+	cmpl	task_on(%rip), %eax
+	je	1f
+	call	nat_untask
+1:	movl	84(%rsp), %edi
 	call	close@PLT
 	movl	80(%rsp), %edi
-	leaq	96(%rsp), %rsi
-	movl	$31, %edx
+	leaq	184(%rsp), %rsi
+	movl	$63, %edx
 	xorl	%eax, %eax
 	call	read@PLT
 	movl	%eax, 128(%rsp)
@@ -2770,16 +2803,23 @@ sp_task:
 	movl	128(%rsp), %ecx
 	testl	%ecx, %ecx
 	jle	.Ltfail
-	movb	$0, 96(%rsp,%rcx)
-	leaq	96(%rsp), %rdi
+	movb	$0, 184(%rsp,%rcx)
+	leaq	184(%rsp), %rdi
+	leaq	96(%rsp), %rsi
+	movl	$10, %edx
+	call	strtoll@PLT
+	movq	%rax, 160(%rsp)
+	movq	96(%rsp), %rdi			/* what it did is of who called it too */
 	xorl	%esi, %esi
 	movl	$10, %edx
 	call	strtoll@PLT
+	subq	%rax, task_left(%rip)
+	movq	160(%rsp), %rax
 	cmpl	$1, 176(%rsp)
 	je	.Lttryok
 	movq	%rax, %rdi
 	call	sp_int
-	addq	$184, %rsp
+	addq	$248, %rsp
 	ret
 .Lttryok:
 	movq	%rax, 160(%rsp)
@@ -2797,11 +2837,22 @@ sp_task:
 	movq	%rcx, 16(%r15)
 	movq	%rax, 24(%r15)
 	movl	$1, 32(%r15)
-	addq	$184, %rsp
+	addq	$248, %rsp
 	ret
 .Ltfail:
+	movq	96(%rsp), %rax
+	subq	%rax, task_left(%rip)
 	cmpl	$1, 176(%rsp)
 	je	.Lttryno
+	cmpl	$1, 128(%rsp)
+	jne	1f
+	cmpb	$'!', 184(%rsp)
+	jne	1f
+	leaq	sp_taskover(%rip), %rdi
+	movq	96(%rsp), %rsi
+	xorl	%eax, %eax
+	call	al_die
+1:
 	leaq	sp_taskfail(%rip), %rdi
 	xorl	%eax, %eax
 	call	al_die
@@ -2812,12 +2863,11 @@ sp_task:
 	movq	%rcx, 16(%r15)
 	movq	$0, 24(%r15)
 	movl	$0, 32(%r15)
-	addq	$184, %rsp
+	addq	$248, %rsp
 	ret
 .Ltbadc:
-	leaq	sp_badtc(%rip), %rdi
-	xorl	%eax, %eax
-	call	al_die
+	leaq	w_task(%rip), %rsi
+	jmp	sp_wrong
 .Ltchild:
 	movl	80(%rsp), %edi
 	call	close@PLT
@@ -2838,6 +2888,14 @@ sp_task:
 	movl	128(%rsp), %edi
 	call	close@PLT
 .Ltchsil:
+	movq	96(%rsp), %rax
+	movq	%rax, task_left(%rip)
+	movl	84(%rsp), %eax
+	movl	%eax, task_fd(%rip)
+	cmpl	$0, task_on(%rip)
+	jne	1f
+	call	nat_task
+1:
 	leaq	136(%rsp), %rdi
 	leaq	40(%rsp), %rsi
 	xorl	%edx, %edx
@@ -2846,14 +2904,16 @@ sp_task:
 .Ltchres:
 	cmpl	$1, 136(%rsp)
 	jne	.Ltchbad
-	leaq	96(%rsp), %rdi
-	movl	$32, %esi
-	leaq	sp_pct(%rip), %rdx
+	leaq	184(%rsp), %rdi
+	movl	$64, %esi
+	leaq	sp_two(%rip), %rdx
 	movq	144(%rsp), %rcx
-	movl	$1, %eax
+	movq	96(%rsp), %r8
+	subq	task_left(%rip), %r8
+	xorl	%eax, %eax
 	call	al_snprintf
 	movl	84(%rsp), %edi
-	leaq	96(%rsp), %rsi
+	leaq	184(%rsp), %rsi
 	movl	%eax, %edx
 	call	write@PLT
 	xorl	%edi, %edi
@@ -2956,9 +3016,8 @@ h_intent_from_task:
 	addq	$232, %rsp
 	ret
 .Ltbadc2:
-	leaq	sp_badtc(%rip), %rdi
-	xorl	%eax, %eax
-	call	al_die
+	leaq	w_task(%rip), %rsi
+	jmp	sp_wrong
 
 /* ---------- G1 batch kits (BATCH.md F-AG-14 et al): oracle
  * corpus/batch_wave.lyn. Handler ctx: r15=Val* out, r14=name, r13=Expr**
@@ -2974,9 +3033,8 @@ sp_gnum:
 	je	.Lgk_numd
 	cmpl	$1, (%rdi)
 	je	.Lgk_numi
-	leaq	sp_neednum(%rip), %rdi
-	xorl	%eax, %eax
-	call	al_die
+	leaq	w_n(%rip), %rsi
+	jmp	sp_wrong
 .Lgk_numi:
 	cvtsi2sdq	8(%rdi), %xmm0
 	ret
@@ -3688,9 +3746,8 @@ h_dict_set:
 	call	al_die
 .Lgk_ds_needs:
 	addq	$136, %rsp
-	leaq	sp_needstr(%rip), %rdi
-	xorl	%eax, %eax
-	call	al_die
+	leaq	w_s(%rip), %rsi
+	jmp	sp_wrong
 
 h_dict_has:
 	movl	$1, %edi
@@ -4129,9 +4186,8 @@ h_half_set:
 	call	al_die
 .Lgk_hs_needs:
 	addq	$168, %rsp
-	leaq	sp_needstr(%rip), %rdi
-	xorl	%eax, %eax
-	call	al_die
+	leaq	w_s(%rip), %rsi
+	jmp	sp_wrong
 
 h_half_get:
 	movl	$1, %edi
@@ -4349,25 +4405,21 @@ h_silence_tick:
 	jmp	sp_int
 
 	.section	.rodata
-sp_arity: .string "spine: arity"
-sp_needint: .string "spine: need Int"
-sp_needstr: .string "spine: need Str"
-sp_needpos: .string "spine: need an Int that is not less than 0, and this one is %lld"
-sp_needcnt: .string "spine: need an Int from 0 to 2147483647, and this one is %lld"
-sp_sealed: .string "constitution_set: it is sealed, and nothing more goes in"
+sp_mode: .string "E517: fuse_answers: how is `majority`, `first` or `concat`"
+sp_needpos: .string "E517: `%s` takes an I that is not less than 0 as argument %d, and here it gets %lld"
+sp_needcnt: .string "E517: `%s` takes an I from 0 to 2147483647 as argument %d, and here it gets %lld"
+sp_sealed: .string "E517: constitution_set: it is sealed, and nothing more goes in"
 	.balign	8
 sp_g32:	.quad	0x3df0000000000000		/* 2 to the -32 */
-sp_nover: .string "skill_semver_ge: a version is numbers with points: 1.10.0"
+sp_nover: .string "E517: skill_semver_ge: a version is numbers with points: 1.10.0"
 sp_second: .string "E330: a second name in `%s` does not exist yet: it keeps one only (#761)"
-sp_needbool: .string "spine: need Bool"
-sp_nolabel: .string "label_unwrap: `%s` is not what label() marked last"
-sp_nomem: .string "memory: there is nothing with the number %lld: mem_put gives them"
-sp_nochance: .string "sample_bernoulli: how likely is a number from 0 to 1"
-sp_needlist: .string "spine: need List"
-sp_full: .string "spine: mem full"
+sp_nolabel: .string "E517: label_unwrap: `%s` is not what label() marked last"
+sp_nomem: .string "E517: memory: there is nothing with the number %lld: mem_put gives them"
+sp_nochance: .string "E517: sample_bernoulli: how likely is a number from 0 to 1"
+sp_full: .string "E517: there is no room for one more: what the language keeps by itself has a place for a few"
 sp_leak: .string "E560: secret must not flow to public"
 sp_noproof: .string "E561: macro proof required"
-sp_runbad: .string "spine: kit failed"
+sp_runbad: .string "E519: what was started failed"
 sp_r: .string "r"
 sp_empty: .string ""
 sp_pub: .string "public"
@@ -4375,13 +4427,10 @@ sp_intn: .string "internal"
 sp_priv: .string "private"
 sp_owner: .string "owner"
 sp_v1: .string "1.0.0"
-sp_pfmt: .string "Inf|%lld|p=%lld"
 /* strings for new spine-host builtins */
 sp_hash0: .string "0"
 sp_hashfmt: .string "%llu"
-sp_tnfmt: .string "Tn|%lld"
-sp_tnpre: .string "Tn|"
-sp_vg_pre: .string "V|"
+sp_tnfmt: .string "%lld"
 sp_deg_degraded: .string "degraded"
 sp_deg_normal: .string "normal"
 /* ==== Cap-block / sandbox builtins (F-NS-10) ==== */
@@ -4995,104 +5044,6 @@ h_sleep_ms:
 	jmp	sp_int
 
 /* ==== Boundary / foreign builtins (F-HF-25) ==== */
-h_foreign:
-	/* foreign(x) → Str "Tn|<x>" (tainted wrapper) */
-	movl	$1, %edi
-	call	sp_need
-	xorl	%edi, %edi
-	call	sp_argi
-	subq	$64, %rsp
-	movq	%rsp, %rdi
-	movl	$64, %esi
-	leaq	sp_tnfmt(%rip), %rdx
-	movq	%rax, %rcx
-	xorl	%eax, %eax
-	call	al_snprintf
-	movq	%rsp, %rdi
-	call	al_astr
-	addq	$64, %rsp
-	movq	%rax, %rdi
-	jmp	sp_str
-
-h_is_foreign:
-	/* is_foreign(x) → Bool (checks if val is tainted "Tn|" string) */
-	movl	$1, %edi
-	call	sp_need
-	subq	$56, %rsp
-	xorl	%edi, %edi
-	leaq	8(%rsp), %rdx
-	call	sp_eval
-	cmpl	$2, 8(%rsp)
-	jne	.Lif_check_int
-	/* string val: check prefix "Tn|" */
-	movq	24(%rsp), %rdi
-	testq	%rdi, %rdi
-	je	.Lif_no
-	leaq	sp_tnpre(%rip), %rsi
-	movl	$3, %edx
-	call	strncmp@PLT
-	testl	%eax, %eax
-	je	.Lif_yes
-	jmp	.Lif_no
-.Lif_check_int:
-	cmpl	$1, 8(%rsp)
-	jne	.Lif_no
-	/* int val: never foreign */
-	jmp	.Lif_no
-.Lif_yes:
-	addq	$56, %rsp
-	movl	$1, %edi
-	jmp	sp_bool
-.Lif_no:
-	addq	$56, %rsp
-	xorl	%edi, %edi
-	jmp	sp_bool
-
-h_boundary_admit:
-	/* boundary_admit(type_str, val) → Str "Tn|<val>" */
-	movl	$2, %edi
-	call	sp_need
-	movl	$1, %edi
-	call	sp_argi
-	subq	$64, %rsp
-	movq	%rsp, %rdi
-	movl	$64, %esi
-	leaq	sp_tnfmt(%rip), %rdx
-	movq	%rax, %rcx
-	xorl	%eax, %eax
-	call	al_snprintf
-	movq	%rsp, %rdi
-	call	al_astr
-	addq	$64, %rsp
-	movq	%rax, %rdi
-	jmp	sp_str
-
-h_verify_gate:
-	/* verify_gate(x) → "T|..." verified-taint string
-	 * strips "Tn|" prefix, replaces with "T|" */
-	movl	$1, %edi
-	call	sp_need
-	xorl	%edi, %edi
-	call	sp_args
-	movq	%rax, %rbx
-	/* check "Tn|" prefix */
-	leaq	sp_tnpre(%rip), %rsi
-	movq	%rbx, %rdi
-	movl	$3, %edx
-	call	strncmp@PLT
-	testl	%eax, %eax
-	jne	.Lvg_pass
-	/* strip "Tn|", prepend "T|" */
-	leaq	3(%rbx), %rsi		/* points past "Tn|" */
-	leaq	sp_vg_pre(%rip), %rdi	/* "T|" */
-	call	al_acat
-	movq	%rax, %rdi
-	jmp	sp_str
-.Lvg_pass:
-	/* not tainted — return as-is */
-	movq	%rbx, %rdi
-	jmp	sp_str
-
 /* ==== Intent auction builtins (F-PH-06, F-TR-05) ==== */
 	.text
 h_ia_clear:
@@ -5495,9 +5446,8 @@ h_rep_record:
 	je	.Lrr_b2
 	cmpl	$3, 8(%rsp)
 	je	.Lrr_b2
-	leaq	sp_needbool(%rip), %rdi
-	xorl	%eax, %eax
-	call	al_die
+	leaq	w_b(%rip), %rsi
+	jmp	sp_wrong
 .Lrr_b2:
 	addq	$56, %rsp
 	movq	%rcx, 16(%rsp)
@@ -6298,7 +6248,7 @@ h_q_measure_inferred:
 	call	h_q_measure_inferred_body
 	ret
 h_q_measure_inferred_body:
-	/* measure_inferred(q) → Str "V|0" or "V|1" (epistemic) */
+	/* measure_inferred(q) → Int: what a measure gives most likely. Nothing is measured: it is a guess */
 	movl	$1, %edi
 	call	sp_need
 	xorl	%edi, %edi
@@ -6339,18 +6289,8 @@ h_q_measure_inferred_body:
 	jbe	.Lqmi_r
 	movl	$1, %ebx
 .Lqmi_r:
-	subq	$32, %rsp
-	movq	%rsp, %rdi
-	movl	$31, %esi
-	leaq	qs_vfmt(%rip), %rdx
-	movslq	%ebx, %rcx
-	xorl	%eax, %eax
-	call	al_snprintf
-	movq	%rsp, %rdi
-	call	al_astr
-	addq	$32, %rsp
-	movq	%rax, %rdi
-	jmp	sp_str
+	movl	%ebx, %edi
+	jmp	sp_int
 
 h_q_spam:
 	/* quantum_spam(rate) — set SPAM error rate. If >0, measure flips deterministic result */
@@ -6441,7 +6381,7 @@ h_q_qubit:
 /* ==== tainted vendor/kit stubs (Tn|...) ==== */
 /* ==== py_lib TAINTED stubs ==== */
 h_py_json_dumps:
-	/* py_json_dumps_int(n) → "Tn|<n>" */
+	/* py_json_dumps_int(n) → "<n>" */
 	movl	$1, %edi
 	call	sp_need
 	xorl	%edi, %edi
@@ -6460,7 +6400,7 @@ h_py_json_dumps:
 	jmp	sp_str
 
 h_py_isqrt:
-	/* py_math_isqrt(n) → "Tn|floor(sqrt(n))" */
+	/* py_math_isqrt(n) → "floor(sqrt(n))" */
 	movl	$1, %edi
 	call	sp_need
 	xorl	%edi, %edi
@@ -6561,7 +6501,7 @@ sp_tab:
 	.quad	n_get, h_get
 	.quad	n_grad, h_grad
 	.quad	n_jvp, h_jvp
-	.quad	n_ip, h_infer_p
+	.quad	n_ip, h_nomark
 	.quad	n_cd, h_notyet
 	.quad	n_pkg, h_notyet
 	.quad	n_pe, h_notyet
@@ -6592,9 +6532,14 @@ sp_tab:
 	.quad	n_ma2, h_notyet
 	.quad	n_fa, h_fuse_answers
 	.quad	n_fi, h_fuse_intents
-	.quad	n_ver, h_verified
-	.quad	n_inf, h_infer
-	.quad	n_asm, h_assume
+	.quad	n_ver, h_nomark
+	.quad	n_inf, h_same
+	.quad	n_asm, h_same
+	.quad	n_taint, h_same
+	.quad	n_http_get, h_http_get
+	.quad	n_is_taint, h_nomark
+	.quad	n_epi_tag, h_nomark
+	.quad	n_epi_unw, h_nomark
 	.quad	n_ten, h_tensor
 	.quad	n_trk, h_tensor_rank
 	.quad	n_tnn, h_tensor_numel
@@ -6789,10 +6734,10 @@ sp_tab:
 	/* sleep_ms (async) */
 	.quad	n_sleep_ms, h_sleep_ms
 	/* boundary / foreign (F-HF-25) */
-	.quad	n_foreign, h_foreign
-	.quad	n_is_foreign, h_is_foreign
-	.quad	n_boundary_admit, h_boundary_admit
-	.quad	n_verify_gate, h_verify_gate
+	.quad	n_foreign, h_nomark
+	.quad	n_is_foreign, h_nomark
+	.quad	n_boundary_admit, h_nomark
+	.quad	n_verify_gate, h_nomark
 	/* F-AG-08 handshake */
 	.quad	n_hs_hello, h_hs_hello
 	.quad	n_hs_ack, h_hs_ack
@@ -7223,6 +7168,11 @@ n_kh: .string "kg_has"
 n_get: .string "get"
 n_grad: .string "grad"
 n_jvp: .string "jvp"
+n_taint: .string "taint"
+n_http_get: .string "http_get"
+n_is_taint: .string "is_tainted"
+n_epi_tag: .string "epi_tag"
+n_epi_unw: .string "epi_unwrap"
 n_ip: .string "infer_p"
 n_cd: .string "cap_delegate"
 n_pkg: .string "pqc_keygen"
@@ -7266,20 +7216,16 @@ n_trs: .string "tensor_reshape"
 n_tad: .string "tensor_add"
 	.globl	sp_ten
 sp_ten: .string "Ten"
-sp_tenneed: .string "spine: need Ten"
-sp_tenneed2: .string "spine: tensor need List"
-sp_tenidx: .string "spine: tensor index"
-sp_tensz: .string "spine: tensor size"
-sp_tensh: .string "spine: tensor shape"
-sp_tenop: .string "spine: tensor elem"
+sp_tenidx: .string "E515: tensor_get: there is no element %lld, the Ten has %lld"
+sp_tensz: .string "E517: a Ten has as many numbers in the new shape as in the old one, and two that are added have as many"
+sp_tensh: .string "E517: tensor_add: the two have another shape"
+sp_tenop: .string "E517: tensor_add: an I goes with an I, and an F with an F"
 sp_some: .string "Some"
 sp_none2: .string "None"
 sp_pipe: .string "|"
 sp_maj: .string "majority"
 sp_first: .string "first"
 sp_concat: .string "concat"
-sp_vfmt: .string "V|%lld"
-sp_ffmt: .string "Inf|%lld"
 sp_e509: .string "E509: entropy exhausted"
 n_tck: .string "task_contract"
 n_tcko: .string "task_contract_ok"
@@ -7304,9 +7250,9 @@ n_iart: .string "intent_route"
 n_iaol: .string "intent_offer_lat"
 n_iarf: .string "intent_route_fast"
 sp_pct: .string "%lld"
-sp_taskfail: .string "task: fail"
-sp_badtc: .string "task: contract"
-sp_neednum: .string "spine: need Num"
+sp_taskfail: .string "E519: run_task: the function gave no I, or did not end well"
+sp_taskover: .string "E504: the budget of run_task is over: what it runs has more than %lld steps"
+sp_two: .string "%lld %lld"
 sp_gL2: .quad 0x3fe62e42fefa39ef
 sp_g1: .quad 0x3ff0000000000000
 sp_gHalf: .quad 0x3fe0000000000000
@@ -8688,9 +8634,8 @@ h_resonate_couple:
 	jmp	sp_int
 .g2rc_bad:
 	addq	$72, %rsp
-	leaq	sp_needstr(%rip), %rdi
-	xorl	%eax, %eax
-	call	al_die
+	leaq	w_s(%rip), %rsi
+	jmp	sp_wrong
 	.globl	h_interfere_push
 h_interfere_push:
 	movl	$2, %edi
@@ -8870,9 +8815,8 @@ h_attention_fast:
 	cmpl	$3, %eax
 	je	.g2af_i
 	addq	$56, %rsp
-	leaq	sp_needint(%rip), %rdi
-	xorl	%eax, %eax
-	call	al_die
+	leaq	w_i(%rip), %rsi
+	jmp	sp_wrong
 .g2af_i:
 	movl	16(%rsp), %eax
 	movl	%eax, g2_att(%rip)
@@ -9093,9 +9037,8 @@ h_hallucinate_verify:
 	cmpl	$3, %eax
 	je	.g2hv_ok
 	addq	$72, %rsp
-	leaq	sp_needint(%rip), %rdi
-	xorl	%eax, %eax
-	call	al_die
+	leaq	w_i(%rip), %rsi
+	jmp	sp_wrong
 .g2hv_ok:
 	movl	40(%rsp), %eax
 	movl	%eax, 24(%rsp)
@@ -9626,9 +9569,8 @@ h_dream_wall:
 	cmpl	$3, %eax
 	je	.g2dw_ok
 	addq	$72, %rsp
-	leaq	sp_needint(%rip), %rdi
-	xorl	%eax, %eax
-	call	al_die
+	leaq	w_i(%rip), %rsi
+	jmp	sp_wrong
 .g2dw_ok:
 	movl	40(%rsp), %eax
 	movl	%eax, 24(%rsp)

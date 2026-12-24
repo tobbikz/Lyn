@@ -593,9 +593,10 @@ h_hs_ack:
 	popq	%rbx
 	ret
 .Lak_bad:
-	leaq	ag_e_needhs(%rip), %rdi
-	xorl	%eax, %eax
-	call	al_die
+	movl	(%rsp), %eax			/* the first one */
+	call	sp_first1
+	leaq	w_hs(%rip), %rsi
+	jmp	sp_wrong
 	.size	h_hs_ack, .-h_hs_ack
 
 /* handshake_nack(hs, reason) → Handshake{phase:"nack", note:reason} */
@@ -656,9 +657,10 @@ h_hs_nack:
 	popq	%rbx
 	ret
 .Lnk_bad:
-	leaq	ag_e_needhs(%rip), %rdi
-	xorl	%eax, %eax
-	call	al_die
+	movl	(%rsp), %eax			/* the first one */
+	call	sp_first1
+	leaq	w_hs(%rip), %rsi
+	jmp	sp_wrong
 	.size	h_hs_nack, .-h_hs_nack
 
 /* handshake_ok(val) → Bool: is a Handshake record? */
@@ -787,9 +789,8 @@ h_hs_wire:
 	popq	%rbx
 	jmp	sp_str
 .Lwi_bad:
-	leaq	ag_e_needhs(%rip), %rdi
-	xorl	%eax, %eax
-	call	al_die
+	leaq	w_hs(%rip), %rsi
+	jmp	sp_wrong
 	.size	h_hs_wire, .-h_hs_wire
 
 /* handshake_parse(json_str) → Handshake record */
@@ -1117,9 +1118,8 @@ h_pv_hash:
 	jmp	.Lph_tail
 .Lph_bad:
 	addq	$56, %rsp
-	leaq	ag_e_needpv(%rip), %rdi
-	xorl	%eax, %eax
-	call	al_die
+	leaq	w_pv(%rip), %rsi
+	jmp	sp_wrong
 .Lph_tail:
 	call	ag_pv_hash_str
 	movq	%rax, %rdi
@@ -1186,9 +1186,10 @@ h_pv_extend:
 	popq	%rbx
 	ret
 .Lpe_bad:
-	leaq	ag_e_needpv(%rip), %rdi
-	xorl	%eax, %eax
-	call	al_die
+	movl	(%rsp), %eax			/* the first one */
+	call	sp_first1
+	leaq	w_pv(%rip), %rsi
+	jmp	sp_wrong
 	.size	h_pv_extend, .-h_pv_extend
 
 /* provenance_wire(pv) → Str: JSON serialisation */
@@ -1269,9 +1270,8 @@ h_pv_wire:
 	popq	%rbx
 	jmp	sp_str
 .Lpw_bad:
-	leaq	ag_e_needpv(%rip), %rdi
-	xorl	%eax, %eax
-	call	al_die
+	leaq	w_pv(%rip), %rsi
+	jmp	sp_wrong
 	.size	h_pv_wire, .-h_pv_wire
 
 /* provenance_parse(json_str) → Provenance record */
@@ -1352,8 +1352,6 @@ ag_s_some:	.string	"Some"
 ag_s_none:	.string	"None"
 ag_empty:	.string	""
 ag_comma:	.string	","
-ag_e_needhs:	.string	"handshake: need Handshake record"
-ag_e_needpv:	.string	"provenance: need Provenance record"
 ag_hw_fmt:	.string	"{\"lyn_handshake\":1,\"phase\":\"%s\",\"from\":\"%s\",\"to\":\"%s\",\"caps\":\"%s\",\"nonce\":\"%s\",\"note\":\"%s\"}"
 ag_ph_fmt:	.string	"%s|%s|%s|%s|%lld"
 ag_llu_fmt:	.string	"%llu"

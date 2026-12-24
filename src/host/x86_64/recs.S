@@ -213,6 +213,7 @@ rnone:	xorl	%eax, %eax
 	ret
 
 /* a copy of the statements rdi, esi of them, down to its last expression > rax */
+	.globl	rcopys
 rcopys:
 	RIN
 	movq	%rdi, %rbx
@@ -2611,6 +2612,7 @@ recs_fn:
 	movl	dbg_on(%rip), %eax
 	orl	prof_on(%rip), %eax
 	orl	nat_checks(%rip), %eax
+	orl	task_on(%rip), %eax
 	jne	9f
 	cmpb	$0, 72(%rbx)
 	jne	9f
@@ -2630,7 +2632,11 @@ recs_fn:
 	call	rwalk
 	cmpl	$0, r_found(%rip)
 	jne	9f
-	xorl	%r12d, %r12d
+	cmpl	$0, task_used(%rip)
+	je	11f
+	movq	%rbx, %rdi
+	call	task_keep
+11:	xorl	%r12d, %r12d
 1:	cmpl	32(%rbx), %r12d
 	jge	2f
 	movslq	%r12d, %rax

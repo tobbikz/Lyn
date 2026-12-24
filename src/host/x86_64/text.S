@@ -9,7 +9,7 @@
  *   push(xs, v) > L                 xs with v at the end
  *   args() > L[S]                   after `lyn FILE`   exit(code) / io
  *   file_exists(p) > B / fs         list_dir(p) > L[S] / fs, sorted
- *   proc_run(argv, stdin) > S / io  no shell; TAINTED "Tn|CODE|STDOUT"
+ *   proc_run(argv, stdin) > S / io  no shell; "CODE|STDOUT"
  *   sql_ask(question, values) > S / io, pg_ask: in kits.S
  *
  * Handlers follow spine.S: r15 = result Val, r13 = arguments, r12d = how many.
@@ -76,11 +76,11 @@ h_push:
 	addq	$96, %rsp
 	popq	%rbp
 	ret
-9:	leaq	pu_need(%rip), %rdi
-	xorl	%eax, %eax
-	call	al_die
+9:	movl	(%rsp), %eax
+	call	sp_first1
+	leaq	w_l(%rip), %rsi
+	jmp	sp_wrong
 	.section	.rodata
-pu_need: .string "push: the first argument must be a list"
 	.globl	n_push
 n_push:	.string	"push"
 	.text
@@ -300,9 +300,8 @@ tx_strs:
 	jmp	1b
 2:	popq	%rbx
 	ret
-9:	leaq	t_need(%rip), %rdi
-	xorl	%eax, %eax
-	call	al_die
+9:	leaq	w_texts(%rip), %rsi
+	jmp	sp_wrong
 	.size	tx_strs, .-tx_strs
 
 	.globl	h_str_find
@@ -510,8 +509,9 @@ h_list_sort:
 	call	sp_eval
 	cmpl	$4, (%rsp)
 	jne	.Lls_bad
+	leaq	w_i(%rip), %rsi
 	cmpl	$1, 48(%rsp)
-	jne	.Lls_bad
+	jne	sp_wrong
 	movslq	32(%rsp), %rax
 	movq	%rax, 96(%rsp)
 	shlq	$5, %rax
@@ -660,14 +660,14 @@ h_list_sort:
 	movq	104(%rsp), %rdi
 	call	free@PLT
 .Lls_bad:
-	leaq	tx_lsbad(%rip), %rdi
-	xorl	%eax, %eax
-	call	die
+	movl	(%rsp), %eax
+	call	sp_first1
+	leaq	w_texts(%rip), %rsi
+	jmp	sp_wrong
 
 	.section	.rodata
 	.globl	n_list_sort
 n_list_sort: .string "list_sort"
-tx_lsbad: .string "list_sort(xs, how): a list of texts and 0 or 1"
 	.text
 
 	.globl	h_str_split
@@ -1210,10 +1210,21 @@ call_check:
 	leaq	h_notyet(%rip), %rcx
 	cmpq	%rcx, %rdi
 	je	not_yet
+	leaq	h_nomark(%rip), %rcx
+	cmpq	%rcx, %rdi
+	je	no_mark
 	call	cc_takes
 	jmp	.Lcc_count
 .Lcc_core:					/* names that are not in sp_tab: here with how many they take */
-	leaq	cc_tab(%rip), %r14
+	movq	%r13, %rdi
+	call	sp_row
+	testq	%rax, %rax
+	je	1f
+	leaq	h_nomark(%rip), %rcx
+	movq	%r13, %rsi
+	cmpq	%rcx, 8(%rax)
+	je	no_mark
+1:	leaq	cc_tab(%rip), %r14
 4:	movzbl	(%r14), %eax
 	testl	%eax, %eax
 	je	5f
@@ -1245,6 +1256,13 @@ call_check:
 	je	9f
 	call	cc_kept
 	je	not_yet
+	call	nm_way
+	jne	no_mark
+	movq	%r13, %rsi
+	movq	%rsi, %rdi
+	movl	$'.', %esi
+	call	strrchr@PLT
+	movq	%r13, %rsi
 	movb	$0, (%rax)
 	leaq	1(%rax), %rdx
 	leaq	cc_member(%rip), %rdi
@@ -1358,6 +1376,29 @@ cc_takes:
 9:	ret
 	.section	.rodata
 	.globl	n_notyet
+	.globl	nm_no
+nm_no:	.string	"E330: `%s` is not there any more: %s (docs/MARKS.md, #833)"
+nm_asks: .string "the mark is of the type and not of the text, and `lyn --check` says where something that comes from outside gets to"
+nm_goes: .string "write a verifier, that looks at it for one use: f/file_name(s:Tn[S])>V[S,path]"
+nm_from: .string "what comes from outside is marked by itself, and `taint(x)` or, for a guess, `infer(x)` marks anything else"
+nm_prob: .string "`infer(x)` marks a guess, and its chance goes beside it, in a field of a record"
+	.globl	nm_tab
+	.balign	8
+nm_tab:	.quad	nm_n1, nm_asks, nm_n2, nm_asks, nm_n3, nm_asks, nm_n4, nm_goes, nm_n5, nm_goes, nm_n6, nm_goes, nm_n7, nm_goes, nm_n8, nm_from, nm_n9, nm_prob
+	.quad	nm_n10, nm_goes, nm_n11, nm_asks, nm_n12, nm_asks, nm_n13, nm_from, 0
+nm_n1:	.string	"is_tainted"
+nm_n2:	.string	"is_foreign"
+nm_n3:	.string	"epi_tag"
+nm_n4:	.string	"epi_unwrap"
+nm_n5:	.string	"verify_gate"
+nm_n6:	.string	"verified"
+nm_n7:	.string	"boundary_admit"
+nm_n8:	.string	"foreign"
+nm_n9:	.string	"infer_p"
+nm_n10:	.string	"hf.clear"
+nm_n11:	.string	"hf.tag"
+nm_n12:	.string	"ns.verified_tag"
+nm_n13:	.string	"hf.infer"
 n_notyet: .string "E330: `%s` does not exist yet: the name is reserved (#761)"
 cc_later: .string "bio.", "med.", "domains.", "tl.sandbox_ok", "tl.equiv_ok", "tr.sign", "ns.dry_ok", "ns.cap_enter", "hf.dry", "ag.sandbox_note", "ag.check_before_run"
 	.string	"doors.", "quantum.", "speed.", "pl.available", "pl.metrics", "pl.fleet_ok", "pl.prefer_lyn", "pl.planetary", "ml.available", "ml.jvp", "ml.device"
@@ -1375,7 +1416,7 @@ cc_tab:						/* `/` is any number */
 	.irp	n, 1py_call, 1sql_eval, 1sh_eval, 1js_eval, 1c_eval, 1asm_eval, 1pg_eval, 1lua_eval, 1perl_eval, 1deno_eval, 1html_eval, 1css_eval, 2html_write, 2css_write, 1browser_eval, 1assert, 1str_int, 2wrapping_add, 2wrapping_sub, 2wrapping_mul, 1is_foreign
 	.string	"\n"
 	.endr
-	.irp	n, 1len, 3list_set, 1list_pop, 3list_slice, 1str_float, 5intent, 1intent_ok, 1intent_wire, 1intent_parse, 2list_map, 2list_filter, 0map_new, 3map_set, 2map_get, 1json_parse, 1json_stringify, 2str_format, /grad, /jvp, /grad_rev, /vjp, 2get, 2range, 1loan, 1Some, 1Ok, 1Err, /Intent, /Json
+	.irp	n, 1len, 3list_set, 1list_pop, 3list_slice, 1str_float, 5intent, 1intent_ok, 1intent_wire, 1intent_parse, 2list_map, 2list_filter, 0map_new, 3map_set, 2map_get, 1json_parse, 1json_stringify, 2str_format, /grad, /jvp, /grad_rev, /vjp, 2get, 2range, 1loan, 1Some, 1Ok, 1Err
 	.string	"\n"
 	.endr
 	.byte	0
@@ -1570,13 +1611,12 @@ n_sql_ask: .string "sql_ask"
 n_pg_ask: .string "pg_ask"
 t_ws:	.string	" \t\n\r\v\f"
 t_in:	.string	"lyn-stdin"
-t_res:	.string	"Tn|%d|%s"
-t_need:	.string	"need a list of Str"
-t_dir:	.string	"list_dir: cannot open %s"
+t_res:	.string	"%d|%s"
+t_dir:	.string	"E517: list_dir: cannot open %s"
 t_self:	.string	"/proc/self/exe"
 t_null:	.string "/dev/null"
-t_noargv: .string "proc_run: empty argv"
-t_pfail: .string "proc_run: cannot start a process"
+t_noargv: .string "E517: proc_run: there is no program in the list"
+t_pfail: .string "E519: proc_run: cannot start a process"
 t_io:	.string	"io"
 t_fs:	.string	"fs"
 t_eff:	.string	"E311: %s needs / %s"
