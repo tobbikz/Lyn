@@ -1,0 +1,168 @@
+// expect: orders: ok
+// expect: answers: ok
+// expect: walls: ok
+// expect: link: ok
+// expect: pipes: ok
+// #770 and #622: a text for sql_eval gives no orders to sqlite3 (.shell, .read, .output, .import), and neither sql_eval nor pg_eval leave it where others
+// can touch it (a fixed name in /tmp) or see it (the list of processes).
+// Lyn calls sqlite3 and psql and does not bring them. Without sqlite3 a question ends with a message that names it, and that is right too.
+// What each of them gets is seen with two programs of the test that take their names: neither has to be there for that.
+m/sql_eval_safe
+i/proc
+i/sys
+
+/// a program that asks what is in a file: args are the kit and the file
+f/child()>S{^"m/ask\nf/main()>U/io,fs{\n  q:=read_file(get(args(),1))\n  ?get(args(),0)==\"pg\"{print(pg_eval(q))}:{print(sql_eval(q))}\n}\n"}
+
+f/ask(dir:S,kit:S,q:S,env:L[S])>L[S]/io,fs{
+  p:=sys.join(dir,"q")
+  r:=write_file(p,q)
+  ^proc.run([sys.full("/proc/self/exe"),sys.join(dir,"ask.lyn"),kit,p],env,"",9000)
+}
+f/show(what:S,bad:I)>I/io{
+  ?bad==0{print(str_concat(what,": ok"))}
+  ^bad
+}
+f/wrong(q:S,r:L[S])>I/io{
+  print(str_join(["wrong: ",str_slice(q,0,90)," gave ",get(r,0)," ",str_slice(get(r,1),0,300)],""))
+  ^1
+}
+/// refused by Lyn itself, with sqlite3 or without it
+f/orders(dir:S,made:S)>I/io,fs{
+  touch:=str_concat(".shell touch ",made)
+  qs:=[touch,str_concat("select 1;\n",touch),str_join(["select 1;\r\n",touch,"\r\n"],""),str_concat("select 1;\n\n\n",touch),
+    ".read /etc/hostname",str_join([".output ",made,"\nselect 1;"],""),str_join(["select 1;\n.once ",made,"\nselect 1;"],""),
+    "create table t(a);\n.import /etc/hostname t\nselect * from t;",
+    "select 'a\n.b' x"]
+  bad:=0
+  %q~qs{
+    r:=ask(dir,"sql",q,[])
+    ?str_contains(get(r,1),"starts with a dot")==false{bad=bad+wrong(q,r)}
+    ?get(r,0)!="1"{bad=bad+wrong(q,r)}
+    ?str_contains(get(r,1),"touch")==true{bad=bad+wrong(q,r)}
+  }
+  ?sys.there(made)==true{bad=bad+1 print("a program was run, or a file was made")}
+  ^bad
+}
+f/missing(r:L[S])>B{^str_contains(get(r,1),"sqlite3 is not in PATH")}
+f/answers(dir:S)>I/io,fs{
+  i:=0
+  many:="ñ'' \"$x`| .shell\n"
+  @i<16{many=str_concat(many,many) i=i+1}
+  long:=str_join(["select length('",many,"') n"],"")
+  qs:=["select 1 a","select 1 a;\nselect 'ñandú \"q\"' b;","","\n","select 1 +\n .5 x","select 'it''s; $HOME `id`' x","create table t(a);insert into t values(7);select * from t;",
+    "select 'a'||char(10)||'.b' x",long]
+  want:=["[{\"a\":1}]","[{\"a\":1}]\n[{\"b\":\"ñandú \\\"q\\\"\"}]","","","[{\"x\":1.5}]","[{\"x\":\"it's; $HOME `id`\"}]","[{\"a\":7}]",
+    "[{\"x\":\"a\\n.b\"}]",str_join(["[{\"n\":",str_int(txt_len(many)-65536),"}]"],"")]
+  bad:=0
+  i=0
+  @i<len(qs){
+    r:=ask(dir,"sql",get(qs,i),[])
+    ?missing(r)==false{
+      ?str_trim(str_replace(get(r,1),"\r",""))!=str_concat("Tn|",get(want,i)){bad=bad+wrong(get(qs,i),r)}
+    }
+    i=i+1
+  }
+  ^bad
+}
+/// what gets to sqlite3 and its safe mode refuses, and a mistake
+f/walls(dir:S,made:S)>I/io,fs{
+  qs:=[str_concat("select 1;\n .shell touch ",made),str_concat("select 1;\r.shell touch ",made),str_concat("select 1;\n\t.shell touch ",made),
+    str_join(["attach '",made,"' as q; create table q.t(a);"],""),str_join(["vacuum into '",made,"'"],""),
+    str_join(["select writefile('",made,"','x')"],""),"select readfile('/etc/hostname')","select load_extension('/none')","select edit('x','true')",
+    "select no_such","select 1; select no_such; select 2","select 'hush' from hush","select 'hush"]
+  bad:=0
+  %q~qs{
+    r:=ask(dir,"sql",q,[])
+    ?missing(r)==false{?str_contains(get(r,1),"sqlite3 ended with 1")==false{bad=bad+wrong(q,r)}}
+    /// what goes wrong is told without the question
+    ?str_contains(get(r,1),"hush")==true{bad=bad+wrong(q,r)}
+    ?get(r,0)!="1"{bad=bad+wrong(q,r)}
+  }
+  ?sys.there(made)==true{bad=bad+1 print("a file was made")}
+  ^bad
+}
+/// a link that somebody left at the names of before
+f/link(dir:S)>I/io,fs{
+  bad:=0
+  mine:=sys.join(dir,"mine")
+  i:=0
+  @i<2{
+    old:=get(["/tmp/lyn_sql_q.sql","/tmp/lyn_pg_wrap.sql"],i)
+    r:=sys.unlink(old)
+    x:=write_file(mine,"mine")
+    ?ffi_int(ffi_sym(0,"symlink"),[mine,old])==0{
+      a:=ask(dir,get(["sql","pg"],i),"select 1",["LYN_PG_DB=host=/none"])
+      ?read_file(mine)!="mine"{bad=bad+1 print(str_concat("it wrote through a link at ",old))}
+      r=sys.unlink(old)
+    }
+    i=i+1
+  }
+  ^bad
+}
+f/fake(dir:S,name:S)>I/io,fs{
+  p:=sys.join(dir,name)
+  r:=write_file(p,"#!/bin/sh\nPATH=/bin:/usr/bin\necho \"[$*]\"\nsleep 0.2\ncat\necho no >&2\n")
+  ^ffi_int(ffi_sym(0,"chmod"),[p,448])
+}
+f/all(fd:I)>S/io{
+  b:=ffi_mem(4100)
+  out:=""
+  n:=proc.read(fd,b,4096)
+  @n>0{
+    n=ffi_put(b,n,1,0)
+    out=str_concat(out,ffi_str(b))
+    n=proc.read(fd,b,4096)
+  }
+  ^out
+}
+/// what the other program gets: the question by its input, and never in its arguments. Four at the same time: each has its own
+f/pipes(dir:S)>I/io,fs{
+  ?sys.windows()==true{^0}
+  bad:=0
+  empty:=sys.join(dir,"empty")
+  r:=sys.mkdir(empty)
+  a:=ask(dir,"sql","select 1",[str_concat("PATH=",empty)])
+  ?str_contains(get(a,1),"sqlite3 is not in PATH")==false{bad=bad+wrong("no sqlite3",a)}
+  a=ask(dir,"pg","select 1",[str_concat("PATH=",empty)])
+  ?str_contains(get(a,1),"psql is not in PATH")==false{bad=bad+wrong("no psql",a)}
+  bin:=sys.join(dir,"bin")
+  r=sys.mkdir(bin)
+  r=fake(bin,"sqlite3")+fake(bin,"psql")
+  out:=[]
+  i:=0
+  @i<4{
+    q:=sys.join(dir,str_concat("q",str_int(i)))
+    w:=write_file(q,str_concat("select ",str_int(i)))
+    p:=proc.start([sys.full("/proc/self/exe"),sys.join(dir,"ask.lyn"),get(["sql","pg"],i-i/2*2),q],[str_concat("PATH=",bin),"LYN_PG_DB=a b"],1)
+    w=proc.close(get(p,1))
+    out=push(out,get(p,2))
+    i=i+1
+  }
+  i=0
+  @i<4{
+    s:=str_trim(all(get(out,i)))
+    want:=str_concat("Tn|[-safe -batch -json :memory:]\nselect ",str_int(i))
+    ?i-i/2*2==0{?s!=want{bad=bad+1 print(str_concat("another question: ",s))}}:{
+      /// the question for psql goes as hexadecimal digits: tests/dogfood/pg_eval_safe.lyn
+      ok:=str_find(s,"Tn|[-X -q -d a b -t -A -f -]\n")==0
+      ?str_contains(s,str_join(["'73656c656374203",str_int(i),"'"],""))==false{ok=false}
+      ?str_contains(s,"select 1")==true{ok=false}
+      ?ok==false{bad=bad+1 print(str_concat("another question: ",s))}
+    }
+    i=i+1
+  }
+  ^bad
+}
+f/main()>U/io,fs{
+  dir:=sys.join(sys.own_tmp("lyn_test_sql"),str_int(sys.pid()))
+  r:=sys.mkdir(dir)
+  x:=write_file(sys.join(dir,"ask.lyn"),child())
+  made:=sys.join(dir,"made")
+  r=show("orders",orders(dir,made))
+  r=show("answers",answers(dir))
+  r=show("walls",walls(dir,made))
+  r=show("link",link(dir))
+  r=show("pipes",pipes(dir))
+  ok:=sys.remove_tree(dir)
+}
