@@ -1261,8 +1261,32 @@ w_exit:	movzbl	%r12b, %eax
 	cmpl	$0, w_deep(%rip)
 	jne	win_ended
 	subq	$40, %rsp
+	call	win_hangup
 	movzbl	%r12b, %ecx
 	WCALL	exit
+/* Our connections are closed, one by one. When a process ends with them open Windows cuts them, and the other side loses what it had not read yet. Those that
+ * another process has too go on there */
+win_hangup:
+	WIN	32
+	pushq	%rsi
+	pushq	%rdi
+	subq	$32, %rsp
+	cmpl	$0, ws_there(%rip)
+	je	3f
+	leaq	w_fd(%rip), %rsi
+	movl	$WFDS, %edi
+1:	cmpl	$5, 8(%rsi)
+	jne	2f
+	movl	$0, 8(%rsi)
+	movq	(%rsi), %rcx
+	call	*ws_closesocket(%rip)
+2:	addq	$WFD, %rsi
+	decl	%edi
+	jne	1b
+3:	addq	$32, %rsp
+	popq	%rdi
+	popq	%rsi
+	WOUT
 
 w_read:	movl	%r12d, %edi
 	call	win_fd
@@ -5179,6 +5203,7 @@ w_exec:	subq	$264, %rsp			/* 80 STARTUPINFO (104)  192 what comes back (24)  216
 78:
 	/* nobody waits for us but who called us: we are that program until it ends */
 	subq	$40, %rsp
+	call	win_hangup
 	movq	%r14, %rcx
 	movl	$-1, %edx
 	WCALL	wait
