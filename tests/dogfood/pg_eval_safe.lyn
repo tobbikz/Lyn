@@ -1,0 +1,107 @@
+// expect: sent: ok
+// expect: errors: ok
+// expect: server: ok
+// #771: a text for pg_eval gives no orders to psql (\! \o \copy \gexec :name), changes no data, and a mistake is an error with what the server says.
+// A program of the test takes the name of psql, so psql has not to be there: it shows what psql gets, and says what psql says when something goes wrong
+// (not on Windows, that has no sh). With LYN_TEST_PG=1 the same is asked to a real server, the one that PGHOST, PGUSER and LYN_PG_DB say: only one to throw
+// away, as an older Lyn would write in it. Without that variable the last part does nothing.
+m/pg_eval_safe
+i/proc
+i/sys
+
+f/child()>S{^"m/ask\nf/main()>U/io,fs{print(pg_eval(read_file(get(args(),0))))}\n"}
+f/ask(dir:S,q:S,env:L[S])>L[S]/io,fs{
+  p:=sys.join(dir,"q")
+  r:=write_file(p,q)
+  ^proc.run([sys.full("/proc/self/exe"),sys.join(dir,"ask.lyn"),p],env,"",9000)
+}
+f/show(what:S,bad:I)>I/io{
+  ?bad==0{print(str_concat(what,": ok"))}
+  ^bad
+}
+f/wrong(q:S,r:L[S])>I/io{
+  print(str_join(["wrong: ",str_slice(q,0,90)," gave ",get(r,0)," ",str_slice(get(r,1),0,400)],""))
+  ^1
+}
+f/fake(dir:S,body:S)>S/io,fs{
+  p:=sys.join(dir,"psql")
+  r:=write_file(p,str_join(["#!/bin/sh\nPATH=/bin:/usr/bin\n",body,"\n"],""))
+  r2:=ffi_int(ffi_sym(0,"chmod"),[p,448])
+  ^str_concat("PATH=",dir)
+}
+/// nothing of the question is there for psql to read, only its digits, and between two fixed texts
+f/sent(dir:S)>I/io,fs{
+  ?sys.windows()==true{^0}
+  path:=fake(dir,"echo \"$*\"; cat")
+  bad:=0
+  first:=""
+  qs:=["zz","\\! touch zz","select 1 \\g |zz","select :'zz' \\gexec","`zz`","1) t; commit; zz","') loop end loop; end $lyn$; zz","ñ\nzz"]
+  %q~qs{
+    r:=ask(dir,q,[path])
+    k:=str_find(get(r,1),"decode('")
+    ?get(r,0)!="0"{bad=bad+wrong(q,r)}
+    ?str_contains(get(r,1),"zz")==true{bad=bad+wrong(q,r)}
+    ?str_contains(get(r,1),"begin transaction read only")==false{bad=bad+wrong(q,r)}
+    ?str_contains(get(r,1),"7a7a")==false{bad=bad+wrong(q,r)}
+    ?k<0{k=0}
+    rest:=str_slice(get(r,1),k+8,str_len(get(r,1)))
+    e:=str_find(rest,"'")
+    ?e<0{e=0}
+    ?e!=2*str_len(q){bad=bad+wrong(q,r)}
+    fixed:=str_concat(str_slice(get(r,1),0,k),str_slice(rest,e,str_len(rest)))
+    ?first==""{first=fixed}
+    ?fixed!=first{bad=bad+1 print("the question changed what is around it")}
+  }
+  ^bad
+}
+/// what the server says is told; what only psql says is not, as it may have pieces of LYN_PG_DB
+f/errors(dir:S)>I/io,fs{
+  ?sys.windows()==true{^0}
+  say:=["echo 'psql:<stdin>:13: ERROR:  no column' >&2; exit 3","printf 'psql:<stdin>:13: FATAL:  the end\\r\\npsql:<stdin>:13: lost\\n' >&2; exit 2",
+    "echo 'psql: error: connection to server failed: FATAL:  no such database' >&2; exit 2","echo 'psql: error: missing \"=\" after \"hush\"' >&2; exit 2","exit 1"]
+  want:=["kit: pg_eval: ERROR:  no column (in","kit: pg_eval: FATAL:  the end (in","kit: pg_eval: FATAL:  no such database (in","psql ended with 2","psql ended with 1"]
+  bad:=0
+  i:=0
+  @i<len(say){
+    r:=ask(dir,"select 1",[fake(dir,get(say,i))])
+    ?get(r,0)!="1"{bad=bad+wrong(get(say,i),r)}
+    ?str_contains(get(r,1),get(want,i))==false{bad=bad+wrong(get(say,i),r)}
+    ?str_contains(get(r,1),"hush")==true{bad=bad+wrong(get(say,i),r)}
+    i=i+1
+  }
+  ^bad
+}
+f/server(dir:S)>I/io,fs{
+  ?env_get("LYN_TEST_PG")==""{^0}
+  made:=sys.join(dir,"made")
+  qs:=["select 1 a","select 'ñ \"q\"\n.b' x;","select g from generate_series(1,2) g -- all","select 1 where false","select ':USER' x"]
+  want:=["[{\"a\":1}]","[{\"x\":\"ñ \\\"q\\\"\\n.b\"}]","[{\"g\":1}, \n {\"g\":2}]","[]","[{\"x\":\":USER\"}]"]
+  bad:=0
+  i:=0
+  @i<len(qs){
+    r:=ask(dir,get(qs,i),[])
+    ?str_trim(str_replace(get(r,1),"\r",""))!=str_concat("Tn|",get(want,i)){bad=bad+wrong(get(qs,i),r)}
+    i=i+1
+  }
+  no:=[str_concat("select 1 a \\! touch ",made),str_concat("select 1\n\\! touch ",made),str_concat("\\o ",made),str_join(["\\copy (select 1) to '",made,"'"],""),
+    str_concat("select 1 \\g |touch ",made),str_concat("select 1 \\g ",made),str_join(["\\set x `touch ",made,"`"],""),"select 'create table pwn_x10()' \\gexec",
+    "select :'USER'","select 1) t; create table pwn_x10(x int); select * from (select 1","commit; create table pwn_x10(x int)","create table pwn_x10(x int)",
+    "end $lyn$; create table pwn_x10(); do $lyn$ begin","set transaction read write","select set_config('transaction_read_only','off',false)",
+    "select set_config('transaction_read_only','off',true)","select * from pwn_x10","select no_such_col","select 1/0",""]
+  %q~no{
+    r:=ask(dir,q,[])
+    ?get(r,0)!="1"{bad=bad+wrong(q,r)}
+    ?str_contains(get(r,1),"kit: pg_eval: ERROR:")==false{bad=bad+wrong(q,r)}
+  }
+  ?sys.there(made)==true{bad=bad+1 print("psql obeyed")}
+  ^bad
+}
+f/main()>U/io,fs{
+  dir:=sys.join(sys.own_tmp("lyn_test_pg"),str_int(sys.pid()))
+  r:=sys.mkdir(dir)
+  x:=write_file(sys.join(dir,"ask.lyn"),child())
+  r=show("sent",sent(dir))
+  r=show("errors",errors(dir))
+  r=show("server",server(dir))
+  ok:=sys.remove_tree(dir)
+}

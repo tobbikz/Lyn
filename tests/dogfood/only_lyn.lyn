@@ -51,9 +51,10 @@ f/walk(root:S,at:S)>I/io,fs{
   }
   ^bad
 }
-/// programs our own assembly still starts: how many times each is named
+/// programs our own assembly still starts: how many times each is named, first in a line for the shell or alone as the name of what is run.
+/// The debt says exactly how many: with less, this test would not be seeing them any more
 f/called(root:S)>I/io,fs{
-  debt:=["sqlite3 2","psql 1"]
+  debt:=["sqlite3 1","psql 1"]
   all:=str_split(" python3 python node perl ruby lua deno php jq wget sqlite3 psql openssl curl bash cc gcc clang as ld "," ")
   text:=""
   dirs:=["src/host/x86_64","src/host/x86_64/core","src/front/x86_64"]
@@ -68,10 +69,14 @@ f/called(root:S)>I/io,fs{
   bad:=0
   i=1
   @i<len(all)-1{
-    n:=str_count(text,str_concat("\"",str_concat(get(all,i)," ")))+str_count(text,str_join(["&& ",get(all,i)," "],""))
+    n:=str_count(text,str_concat("\"",str_concat(get(all,i)," ")))+str_count(text,str_join(["&& ",get(all,i)," "],""))+str_count(text,str_join(["\"",get(all,i),"\""],""))
     ok:=0
     j=0
     @j<len(debt){?get(str_split(get(debt,j)," "),0)==get(all,i){ok=json_parse(get(str_split(get(debt,j)," "),1))} j=j+1}
+    ?n<ok{
+      print(str_join(["assembly starts",get(all,i),str_int(n),"times, and the debt says",str_int(ok)]," "))
+      bad=bad+1
+    }
     ?n>ok{
       print(str_join(["assembly starts",get(all,i),str_int(n),"times, allowed",str_int(ok)]," "))
       bad=bad+1
