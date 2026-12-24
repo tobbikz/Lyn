@@ -1,0 +1,4 @@
+// expect-err: E308: there is no type `Zapato`: there are I, S, B, F, U, L[..], M[..], Fn, Json, and the records and enums of the program (in fn check_type.g) at check_type.lyn:3
+m/check_type
+f/g(x:Zapato)>I{^1}
+f/main()>U/io{print(g(1)) print(g("a"))}

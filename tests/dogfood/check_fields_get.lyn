@@ -1,0 +1,60 @@
+// expect: ok
+// What the fields of a record get (E309): what is of another type is refused, and what nobody knows is not.
+m/check_fields_get
+i/sys
+i/proc
+
+f/lyn(args:L[S])>S/io{^str_join(proc.run(args,[],"",20000),"|")}
+/// what is in main. The field f is what it says and it gets got; "" when it has to be right
+f/try(me:S,dir:S,body:S,f:S,got:S)>I/io,fs{
+  recs:="m/a\nr/P{i:I f:F s:S b:B}\nr/Q{z:I}\nr/L1{l:L[I]}\nr/L2{l:L[L[S]]}\nr/Lp{l:L[P]}\nr/Ma{m:M[S,I]}\nr/In{p:P}\nr/Co{c:Col}\nr/Any{l:L j:Json g:Fn u:M}\nr/G[T]{v:T w:L[S]}\ne/Col{Red Blue}\n"
+  fns:="f/p()>P{^P{i:1 f:1.5 s:\"a\" b:true}}\nf/n(i:I)>P{^P{i:i f:0.5 s:\"\" b:i>1}}\n"
+  file:=str_concat(dir,"/a.lyn")
+  write_file(file,str_join([recs,fns,"f/main()>U/io{\n",body,"\n}\n"],""))
+  out:=lyn([me,"--check",file])
+  ?got==""{?out=="0|check ok\n"{^0}}:{
+    ?str_find(out,str_join(["1|lyn: E309: the field `",f,", and here it gets ",got," (in fn a.main) at "],""))==0{?lyn([me,file])==out{^0}}
+  }
+  print(str_join(["FAIL",body,"wants",f,got,"and it says",out]," "))
+  ^1
+}
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("check_fields_get")
+  bad:=0
+  i:="i` of the record `P` is I"
+  s:="s` of the record `P` is S"
+  bad=bad+try(me,d,"x:=P{i:\"a\" f:1.5 s:\"\" b:true}",i,"S")
+  bad=bad+try(me,d,"x:=P{i:1.5 f:1.5 s:\"\" b:true}",i,"F")
+  bad=bad+try(me,d,"x:=P{i:1==2 f:1.5 s:\"\" b:true}",i,"B")
+  bad=bad+try(me,d,"x:=P{i:p().s f:1.5 s:\"\" b:true}",i,"S")
+  bad=bad+try(me,d,"x:=P{b:true s:len([]) i:1 f:1.5}",s,"I")
+  bad=bad+try(me,d,"x:=P{i:1 f:1.5 s:p() b:true}",s,"P")
+  bad=bad+try(me,d,"x:=P{i:1 f:1.5 s:[\"a\"] b:true}",s,"L[S]")
+  bad=bad+try(me,d,"x:=P{i:1 f:1.5 s:\"\" b:1}","b` of the record `P` is B","I")
+  bad=bad+try(me,d,"x:=P{i:1 f:\"a\" s:\"\" b:true}","f` of the record `P` is F","S")
+  // lists and maps, by what they have; records and enums, by their name
+  bad=bad+try(me,d,"x:=L1{l:[\"a\"]}","l` of the record `L1` is L[I]","L[S]")
+  bad=bad+try(me,d,"x:=L1{l:[1,\"a\"]}","l` of the record `L1` is L[I]","L[S]")
+  bad=bad+try(me,d,"xs:=[]\n xs=push(xs,\"a\")\n x:=L1{l:xs}","l` of the record `L1` is L[I]","L[S]")
+  bad=bad+try(me,d,"x:=L2{l:[[\"a\"],[1]]}","l` of the record `L2` is L[L[S]]","L[L[I]]")
+  bad=bad+try(me,d,"x:=Lp{l:[p(),Q{z:1}]}","l` of the record `Lp` is L[P]","L[Q]")
+  bad=bad+try(me,d,"m:=map_set(map_new(),\"a\",\"b\")\n x:=Ma{m:m}","m` of the record `Ma` is M[S,I]","M[S,S]")
+  bad=bad+try(me,d,"x:=In{p:Q{z:1}}","p` of the record `In` is P","Q")
+  bad=bad+try(me,d,"x:=Co{c:1}","c` of the record `Co` is Col","I")
+  bad=bad+try(me,d,"x:=G{v:1 w:[1]}","w` of the record `G` is L[S]","L[I]")
+  bad=bad+try(me,d,"g:=|k|P{i:str_int(k) f:1.5 s:\"\" b:true}",i,"S")
+  // the ones that are right. An I where there is an F is the same number
+  bad=bad+try(me,d,"x:=P{i:-1+2*3 f:-1.5*2.0 s:str_int(1) b:true && 1==1}\n y:=P{i:x.i/2 f:x.f+x.f s:x.s b:x.b}","","")
+  bad=bad+try(me,d,"x:=P{i:1 f:1 s:taint(\"a\") b:not true}","","")
+  bad=bad+try(me,d,"x:=L1{l:[]} y:=L1{l:range(0,3)} z:=L2{l:[[],[\"a\"]]} w:=Lp{l:[p(),n(2)]}","","")
+  bad=bad+try(me,d,"x:=Ma{m:map_new()} y:=Ma{m:map_set(map_new(),\"a\",1)} z:=Co{c:Red} w:=In{p:n(1)}","","")
+  bad=bad+try(me,d,"x:=G{v:1 w:[\"a\"]} y:=G{v:\"a\" w:[]}","","")
+  bad=bad+try(me,d,"x:=Any{l:[1,\"a\",p()] j:json_parse(\"1\") g:|a|a u:map_new()}","","")
+  // what nobody can know
+  bad=bad+try(me,d,"j:=json_parse(\"{}\")\n x:=P{i:j f:j s:j b:j} y:=L1{l:j} z:=In{p:j}","","")
+  bad=bad+try(me,d,"k:=1\n ?1==1{k=\"a\"}\n x:=P{i:k f:1.5 s:k b:true}","","")
+  bad=bad+try(me,d,"h:=|k|P{i:k f:k s:k b:k}\n x:=L1{l:list_map([1],|k|k)}","","")
+  ok:=sys.remove_tree(d)
+  ?bad==0{print("ok")}
+}

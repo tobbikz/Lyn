@@ -525,7 +525,7 @@ find_fn:
 1:	movq	%rbx, %rax
 	leaq	(%rax,%r12,2), %rax
 	shrq	$3, %rax
-	andl	$4095, %eax
+	andl	$16383, %eax
 	leaq	(%rax,%rax,4), %rax
 	leaq	ff_seen(%rip), %r15
 	leaq	(%r15,%rax,8), %r15		/* name module nfns copy answer */
@@ -665,7 +665,7 @@ ff_core:
 	.local	ff_seen
 	.pushsection .bss.zz,"aw",@nobits
 	.balign	16
-ff_seen:	.skip	163840	
+ff_seen:	.skip	655360			/* 16384 of 40: the checker asks twice for each name */
 	.popsection
 	.bss
 	.comm	chk_mod,8,8
@@ -4262,6 +4262,10 @@ compile_expr:
 ty_in:	.skip	4				/* what the last type was a list of, 0 it was none */
 	.popsection
 parse_ty:
+	subq	$8, %rsp
+	call	rk_read				/* the type as it is written, for the checker: fe_surface.S */
+	addq	$8, %rsp
+parse_ty0:
 	movl	$0, ty_in(%rip)
 	pushq	%r15
 	pushq	%r14
@@ -4384,7 +4388,7 @@ parse_ty:
 .L1005:
 	addl	$2, %r13d
 	movl	%r13d, tp(%rip)
-	call	parse_ty
+	call	parse_ty0
 	movl	%eax, ty_in(%rip)
 	movslq	tp(%rip), %rdx
 	movq	%rdx, %rax
@@ -6169,6 +6173,7 @@ parse_fn:
 	movq	%rcx, %rdi
 	call	surf_fn_after_name
 	movq	%rax, 72(%rsp)
+	call	rk_head
 	movslq	tp(%rip), %rax
 	salq	$5, %rax
 	leaq	(%r13,%rax), %rsi
@@ -6204,6 +6209,8 @@ parse_fn:
 	movl	%eax, tp(%rip)
 	call	parse_ty
 	movl	%eax, %r15d
+	call	rk_decl
+	movl	%r15d, %eax
 	cmpl	%r14d, %ebp
 	jg	.L1223
 	testl	%ebp, %ebp
@@ -6373,6 +6380,7 @@ parse_fn:
 	movups	%xmm1, (%rdi,%rdx)
 	movups	%xmm0, 48(%rdi,%rdx)
 .L1252_done:
+	call	rk_fn_end
 	movq	168(%rsp), %rax
 	subq	$0, %rax
 	jne	.L1278
@@ -6553,6 +6561,8 @@ parse_fn:
 	call	parse_ty
 	movslq	tp(%rip), %r15
 	movl	%eax, 100(%rsp)
+	movq	rk_ty(%rip), %rax		/* what it gives */
+	movq	%rax, rk_give(%rip)
 	movq	%r15, %r12
 	salq	$5, %r15
 	addq	%r13, %r15
@@ -7046,6 +7056,7 @@ parse_file_buf.isra.0:
 	leal	1(%rax), %r8d
 	movl	%r8d, tp(%rip)
 	call	surf_ty_args
+	call	rk_head
 	movq	8(%rsp), %rcx
 	movq	toks(%rip), %rbx
 	movslq	tp(%rip), %rdx
@@ -7115,6 +7126,7 @@ parse_file_buf.isra.0:
 	movq	8(%rdx), %r14
 	movl	%eax, tp(%rip)
 	call	parse_ty
+	call	rk_decl
 	movl	%eax, %edx
 	cmpl	%r15d, %r13d
 	jg	.L1307
@@ -7168,6 +7180,7 @@ parse_file_buf.isra.0:
 	movq	%r14, -24(%rax,%rbp)
 	movq	%r13, -16(%rax,%rbp)
 	movl	%ebx, -8(%rax,%rbp)
+	call	rk_rec_end
 	jmp	.L1294
 	.p2align 4,,10
 	.p2align 3
@@ -7356,6 +7369,7 @@ parse_file_buf.isra.0:
 	movq	%r13, 8(%rax)
 	movq	%rbx, (%rax)
 	movl	%r12d, 16(%rax)
+	call	rk_enum_end
 	jmp	.L1294
 	.p2align 4,,10
 	.p2align 3
@@ -7514,6 +7528,7 @@ load_pipeline:
 	movl	$0, gc_on(%rip)
 	pushq	%rbx
 	subq	$8, %rsp
+	call	rk_end
 	movq	toks(%rip), %rdi
 	movq	$0, arena(%rip)
 	movq	$0, arena_cap(%rip)
@@ -7560,6 +7575,8 @@ load_pipeline:
 	movq	%r12, %rdi
 	movq	%rax, 0(%r13)
 	call	parse_file_buf.isra.0
+	call	rk_file_end
+	call	rk_all
 	movl	nfns(%rip), %eax
 	testl	%eax, %eax
 	jle	.L1376
@@ -7581,6 +7598,9 @@ load_pipeline:
 	movq	%rdx, chk_fn(%rip)
 	movq	%rdx, %rdi
 	call	ty_bind_fn
+	movq	(%rsp), %rdi
+	movl	%ebp, %esi
+	call	rk_check			/* the fields of its records: fe_surface.S */
 	movq	(%rsp), %rsi
 	movq	48(%rsi), %rdi
 	testq	%rdi, %rdi
@@ -7641,6 +7661,7 @@ load_pipeline:
 	jg	.L1377
 	movq	$0, chk_mod(%rip)
 	movq	$0, chk_fn(%rip)
+	call	rk_end
 	testb	%r13b, %r13b
 	je	.L1376
 	cmpq	$0, img_at(%rip)
@@ -7902,6 +7923,7 @@ import_module:
 	movq	%rcx, (%rsp)
 	movq	%rdx, cur_src_path(%rip)
 	call	parse_file_buf.isra.0
+	call	rk_file_end
 	movq	(%rsp), %rcx
 	movq	%rcx, cur_src_path(%rip)
 	movq	%rbx, %rdi
@@ -7925,6 +7947,8 @@ import_module:
 	movq	%r13, src_n(%rip)
 	movq	1104(%rsp), %r13
 .L1393:
+	leaq	32(%rsp), %rdi
+	call	rk_import
 	movq	1064(%rsp), %rax
 	subq	$0, %rax
 	jne	.L1406
