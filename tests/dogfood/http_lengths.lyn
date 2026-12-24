@@ -1,0 +1,175 @@
+// expect: ok
+// #772: an answer whose length can be read in two ways, or in none, is an error and never a body, a crash or a wait without end (RFC 9112: 2.2, 5.1, 6.1,
+// 6.2, 6.3, 7.1, 8). A good one is as before. The server is of the test, on this computer.
+m/http_lengths
+i/net
+i/http
+i/web
+i/sys
+
+/// what the server says, what it gives with http.ask, and with web.save ("=" the same reason, "-" it is not asked). ~ is an end of line, ^ a zero byte
+f/cases()>L[S]{
+  ok:="HTTP/1.1 200 OK~"
+  ch:=str_concat(ok,"Transfer-Encoding: chunked~~")
+  way:="the answer comes in a way that nobody asked for: "
+  cut:="the file was cut before its end, or there is no room for it"
+  ^[
+    /// good ones
+    str_concat(ok,"Content-Length: 5~~hello"),"200 hello","hello",
+    str_concat(ok,"content-length:\t0000000000000005 \t~~hello"),"200 hello","hello",
+    str_concat(ok,"Content-Length: 5~~hello and more"),"200 hello","hello",
+    str_concat(ok,"Content-Length: 0~~"),"200 ","",
+    str_concat(ok,"~until the end"),"200 until the end","until the end",
+    "HTTP/1.0 200 OK~~old","200 old","old",
+    "HTTP/1.1 200~~short","200 short","short",
+    "HTTP/1.1 200 OK\nContent-Length: 2\n\nhi","200 hi","hi",
+    str_concat(ok,"X-Long: a~  b~\tc~Content-Length: 2~~hi"),"200 hi","hi",
+    str_concat(ok,"X-Empty:~Content-Length: 2~~hi"),"200 hi","hi",
+    "HTTP/1.1 103 Early~Content-Length: 7~Link: x~~HTTP/1.1 200 OK~Content-Length: 2~~hi","200 hi","hi",
+    "HTTP/1.1 204 No~~","204 ","-",
+    str_concat(ch,"5~hello~0~~"),"200 hello","hello",
+    str_concat(ch,"0005 ;a=\"b\"~hello~A~0123456789~000~X: y~~"),"200 hello0123456789","hello0123456789",
+    str_concat(ok,"transfer-encoding: CHUNKED~~2  ~hi~0~~"),"200 hi","hi",
+    /// the size of a piece
+    str_concat(ch,"FFFFFFFFz~hello"),"0 the size of a piece of the answer is not right",cut,
+    str_concat(ch,"5z~hello~0~~"),"0 the size of a piece of the answer is not right",cut,
+    str_concat(ch,"-5~hello~0~~"),"0 the size of a piece of the answer is not right",cut,
+    str_concat(ch,"+5~hello~0~~"),"0 the size of a piece of the answer is not right",cut,
+    str_concat(ch,"0x5~hello~0~~"),"0 the size of a piece of the answer is not right",cut,
+    str_concat(ch," 5~hello~0~~"),"0 the size of a piece of the answer is not right",cut,
+    str_concat(ch,"~hello~0~~"),"0 the size of a piece of the answer is not right",cut,
+    str_concat(ch,"5\r;a~hello~0~~"),"0 the size of a piece of the answer is not right",cut,
+    str_concat(ch,"5^6~hello~0~~"),"0 the size of a piece of the answer is not right",cut,
+    str_concat(ch,"10000000000000005~hello~0~~"),"0 the size of a piece of the answer is not right",cut,
+    str_concat(ch,"FFFFFFFF~hello"),"0 the answer was cut",cut,
+    str_concat(ch,"5~hello"),"0 the answer was cut",cut,
+    str_concat(ch,"5~hello~"),"0 the answer was cut",cut,
+    str_concat(ch,"5~hell"),"0 the answer was cut",cut,
+    str_concat(ch,"5~hello, more~0~~"),"0 a piece of the answer is not as long as it says",cut,
+    str_concat(ch,"5~hellox~0~~"),"0 a piece of the answer is not as long as it says",cut,
+    /// the length
+    str_concat(ok,"Content-Length: -5~~hello"),"0 the length of the answer is not right","=",
+    str_concat(ok,"Content-Length: +5~~hello"),"0 the length of the answer is not right","=",
+    str_concat(ok,"Content-Length: 5 5~~hello"),"0 the length of the answer is not right","=",
+    str_concat(ok,"Content-Length: 5~ 5~~hello"),"0 the length of the answer is not right","=",
+    str_concat(ok,"Content-Length: 5, 5~~hello"),"0 the length of the answer is not right","=",
+    str_concat(ok,"Content-Length: 0x5~~hello"),"0 the length of the answer is not right","=",
+    str_concat(ok,"Content-Length: 5.0~~hello"),"0 the length of the answer is not right","=",
+    str_concat(ok,"Content-Length: \v5~~hello"),"0 the length of the answer is not right","=",
+    str_concat(ok,"Content-Length:~~hello"),"0 the length of the answer is not right","=",
+    str_concat(ok,"Content-Length: 18446744073709551621~~hello"),"0 the length of the answer is not right","=",
+    str_concat(ok,"Content-Length: 12345678901234567890~~hello"),"0 the length of the answer is not right","=",
+    str_concat(ok,"Content-Length: 999999999999~~hello"),"0 the answer was cut",cut,
+    str_concat(ok,"Content-Length: 6~~hello"),"0 the answer was cut",cut,
+    str_concat(ok,"Content-Length: 1~Content-Length: 5~~hello"),"0 the answer has more than one length","=",
+    str_concat(ok,"Content-Length: 5~content-length: 5~~hello"),"0 the answer has more than one length","=",
+    str_concat(ok,"Content-Length: 5~Transfer-Encoding: chunked~~5~hello~0~~"),"0 the answer has a length and comes in pieces","=",
+    str_concat(ok,"Transfer-Encoding: gzip, chunked~~5~hello~0~~"),str_join(["0 ",way,"gzip, chunked"],""),"=",
+    str_concat(ok,"Transfer-Encoding: xchunked~~5~hello~0~~"),str_join(["0 ",way,"xchunked"],""),"=",
+    str_concat(ok,"Transfer-Encoding: chunked~Transfer-Encoding: chunked~~5~hello~0~~"),str_join(["0 ",way,"chunked"],""),"=",
+    "HTTP/1.0 200 OK~Transfer-Encoding: chunked~~5~hello~0~~","0 the answer comes in pieces, and HTTP/1.0 has none","=",
+    /// the headers
+    str_concat(ok,"Content-Length : 5~~hello"),"0 a header of the answer is not right","=",
+    str_concat(ok,"no colon~~hello"),"0 a header of the answer is not right","=",
+    str_concat(ok,": x~~hello"),"0 a header of the answer is not right","=",
+    str_concat(ok," first~~hello"),"0 a header of the answer is not right","=",
+    str_concat(ok,"A: b\rContent-Length: 5~~hello"),"0 a header of the answer is not right","=",
+    str_concat(ok,"Content-Length: 5^6~~hello"),"0 a header of the answer has a zero byte","=",
+    str_concat(ok,"A: b~"),"0 the answer was cut","=",
+    str_concat(ok,"A: b"),"0 the answer was cut","=",
+    str_concat(ok,"A: b~BIG"),"0 the headers of the answer are too long","=",
+    str_concat(ok,"A: b~MANY"),"0 the headers of the answer are too long","=",
+    "MORE","0 the headers of the answer are too long","=",
+    "","0 no answer from the server","=",
+    "HTTP/1.1 2","0 no answer from the server","=",
+    "HTTP/1.1 20x OK~~hello","0 not an HTTP answer: HTTP/1.1 20x OK","=",
+    "HTTP/1.1 2000 OK~~hello","0 not an HTTP answer: HTTP/1.1 2000 OK","=",
+    "HTTP/1.x 200 OK~~hello","0 not an HTTP answer: HTTP/1.x 200 OK","=",
+    "SSH-2.0-x~","0 not an HTTP answer: SSH-2.0-x","=",
+    /// it stays open and says nothing more
+    str_concat(ok,"~helloWAIT"),"0 the answer did not end in time",cut
+  ]
+}
+/// sends it: a zero byte cannot be in a text
+f/tell(fd:I,s0:S)>I/io{
+  s:=str_replace(s0,"~","\r\n")
+  s=str_replace(s,"WAIT","")
+  parts:=str_split(s,"^")
+  big:=str_contains(s,"BIG")
+  zero:=ffi_mem(1)
+  ok:=true
+  i:=0
+  @i<len(parts){
+    ?i>0{ok=net.send(fd,zero,1)}
+    ok=net.say(fd,str_replace(get(parts,i),"MORE",""))
+    i=i+1
+  }
+  /// 3 MB: in one header, in many, in answers that say that another one comes
+  line:=""
+  pad:="0123456789abcdef"
+  @str_len(pad)<1000{pad=str_concat(pad,pad)}
+  ?big==true{line="x: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}
+  ?str_contains(s,"MANY")==true{line=str_join([": ",pad,"\r\nx"],"")}
+  ?str_contains(s,"MORE")==true{line=str_join(["HTTP/1.1 100 ",pad,"\r\n\r\n"],"")}
+  ?line!=""{
+    @str_len(line)<3000000{line=str_concat(line,line)}
+    ok=net.say(fd,line)
+    ok=net.say(fd,"\r\nContent-Length: 2\r\n\r\nhi")
+  }
+  ^0
+}
+f/serve(l:I,xs:L[S])>I/io{
+  fd:=net.accept(l)
+  h:=net.reader(fd,3000)
+  s:=net.line(h)
+  x:=s
+  @x!=""{x=net.line(h)}
+  n:=json_parse(str_slice(get(str_split(s," "),1),1,9))
+  what:=get(xs,n)
+  r:=tell(fd,what)
+  r=net.free(h)
+  ?str_contains(what,"WAIT")==true{^0}
+  ^net.close(fd)
+}
+f/main()>U/io,fs{
+  xs:=cases()
+  l:=net.listen(0)
+  port:=net.port_of(l)
+  me:=ffi_int(ffi_sym(0,"fork"),[])
+  ?me==0{
+    /// it ends when the test ends, also when it crashed
+    r0:=ffi_call(ffi_sym(0,"prctl"),[1,9])
+    @true==true{r:=serve(l,xs)}
+  }
+  r:=ffi_int(ffi_sym(0,"setenv"),["NO_PROXY","127.0.0.1",1])
+  p:=sys.join(sys.own_tmp("lyn_test"),str_concat("lengths",str_int(sys.pid())))
+  bad:=0
+  i:=0
+  @i<len(xs){
+    ms:=3000
+    ?str_contains(get(xs,i),"WAIT")==true{ms=150}
+    fd:=net.dial("127.0.0.1",port,2000)
+    s:=str_join(http.ask(fd,fd,"GET","h",str_concat("/",str_int(i)),[],"",ms)," ")
+    r=net.close(fd)
+    ?s!=get(xs,i+1){
+      bad=bad+1
+      print(str_join([str_slice(get(xs,i),0,90),"gave",str_slice(s,0,90)]," "))
+    }
+    want:=get(xs,i+2)
+    ?want!="-"{
+      good:=str_slice(get(xs,i+1),0,4)=="200 "
+      s=web.save(str_join(["http://127.0.0.1:",str_int(port),"/",str_int(i)],""),p,ms)
+      ?good==true{?s==""{s=read_file(p)}}
+      ?want=="="{want=str_slice(get(xs,i+1),2,str_len(get(xs,i+1)))}
+      ?s!=want{
+        bad=bad+1
+        print(str_join([str_slice(get(xs,i),0,90),"saved",str_slice(s,0,90)]," "))
+      }
+      ?sys.there(str_concat(p,".part"))==true{bad=bad+1 print("a piece of a file was left")}
+      gone:=sys.unlink(p)
+    }
+    i=i+3
+  }
+  r=ffi_int(ffi_sym(0,"kill"),[me,9])
+  ?bad==0{print("ok")}
+}

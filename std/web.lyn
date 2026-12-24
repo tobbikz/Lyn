@@ -131,11 +131,11 @@ f/line_to(a:L[S],ms:I,why:I)>L[I]/io,fs{
     ?auth!=""{q=str_join([q,"Proxy-Authorization: Basic ",hash.text64(auth),"\r\n"],"")}
     ok:=net.say(fd,str_concat(q,"\r\n"))
     h:=net.reader(fd,ms)
-    s:=net.line(h)
-    t:=s
-    @t!=""{t=net.line(h)}
+    t:=http.top(h,"CONNECT","")
     r:=net.free(h)
-    ?str_slice(s,8,12)!=" 200"{
+    ?get(t,1)!="200"{
+      s:=get(t,5)
+      ?get(t,0)!=""{s=get(t,0)}
       r=ffi_put(why,0,8,ffi_call(ffi_sym(0,"strdup"),[str_concat("the proxy says no: ",s)]))
       r=net.close(fd)
       ^[0-1,0]
@@ -148,11 +148,11 @@ f/line_to(a:L[S],ms:I,why:I)>L[I]/io,fs{
   r=ffi_put(why,0,8,ffi_call(ffi_sym(0,"strdup"),[s]))
   ^[0-1,0]
 }
-/// what is waiting goes to the file: n bytes, or all of it when n is below 0
+/// what is waiting goes to the file: n bytes, or all of it until the server closes when n is below 0
 f/pour(h:I,to:I,n0:I)>B/io{
   n:=n0
   @n!=0{
-    ?net.need(h,1)==false{^n<0}
+    ?net.need(h,1)==false{^n<0 and net.gone(h)==1}
     k:=net.have(h)
     ?n>0{?k>n{k=n}}
     at:=0
@@ -185,39 +185,32 @@ f/one_file(url:S,path:S,ms:I)>L[S]/io,fs{
   ^out
 }
 f/body_to(h:I,path:S)>L[S]/io{
-  s:=net.line(h)
-  ?str_find(s,"HTTP/1.")!=0{^["no","no answer from the server"]}
-  status:=str_slice(s,9,12)
-  size:=0-1
-  chunks:=false
-  to:=""
-  s=net.line(h)
-  @s!=""{
-    k:=str_find(s,":")
-    name:=str_lower(str_trim(str_slice(s,0,k)))
-    v:=str_trim(str_slice(s,k+1,str_len(s)))
-    ?name=="content-length"{size=http.count(v)}
-    ?name=="transfer-encoding"{chunks=str_contains(str_lower(v),"chunked")}
-    ?name=="location"{to=v}
-    s=net.line(h)
-  }
+  a:=http.top(h,"GET","location")
+  ?get(a,0)!=""{^["no",get(a,0)]}
+  status:=get(a,1)
+  to:=get(a,4)
   ?str_slice(status,0,1)=="3"{?to!=""{^["go",to]}}
   ?status!="200"{^["no",str_concat("the server answered ",status)]}
   part:=str_concat(path,".part")
   fd:=sys.create(part,0)
   ?fd<0{^["no",sys.why(part)]}
   ok:=true
-  ?chunks==true{
+  ?get(a,2)=="pieces"{
     n:=1
     @n>0{
-      n=http.hex(net.line(h))
+      n=http.next(h)
       ?n<0{ok=false}
       ?n>0{
         ok=pour(h,fd,n)
-        ?ok==false{n=0}:{s=net.line(h)}
+        ?ok==true{ok=http.ended(h)}
+        ?ok==false{n=0}
       }
     }
-  }:{ok=pour(h,fd,size)}
+  }:{
+    size:=0-1
+    ?get(a,2)=="size"{size=json_parse(get(a,3))}
+    ok=pour(h,fd,size)
+  }
   r:=sys.close(fd)
   ?ok==false{
     gone:=sys.unlink(part)
