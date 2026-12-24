@@ -5,8 +5,9 @@ i/sys
 ///   s := pack.open("a.tar.gz","folder",[],0)              "" when it went well, else what is wrong
 ///   s := pack.open("a.tgz","folder",["x/bin"],1)          only x/bin and what is below, without the first part of its name
 ///   m := pack.bytes(kind,at,n)                            [memory, bytes] of something packed in memory; [0,0] when it is damaged
-/// Kinds: 0 as it is  1 gzip  2 bzip2  3 zstd  4 xz  5 deflate. The work is in src/host/x86_64/unpack.S.
-/// No name can leave the folder: not with .., not from the root, not through a link that came before.
+/// Kinds: 0 as it is  1 gzip  2 bzip2  3 zstd  4 xz  5 deflate  6 as it is, with its sum. The work is in src/host/x86_64/unpack.S.
+/// No name can leave the folder: not with .., not from the root, not through a link that came before. A link itself may point anywhere, as in tar.
+/// What is cut or was changed is an error, as far as what is inside says it: a tar alone has a sum of each header and none of the files.
 
 f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
 f/ci(n:S,a:L)>I/io{^ffi_int(ffi_sym(0,n),a)}
@@ -98,6 +99,8 @@ f/cut(name:S,only:L[S],strip:I)>S{
 f/place(h:I,dir:S,name:S)>S/io,fs{
   ?str_slice(name,0,1)=="/"{^str_concat("a name from the root: ",name)}
   ?str_contains(str_join(["/",name,"/"],""),"/../")==true{^str_concat("a name that leaves the folder: ",name)}
+  /// for Windows \ is another /, and a : goes to another disk or to another part of a file
+  ?str_contains(name,"\\")==true or str_contains(name,":")==true{?sys.windows()==true{^str_concat("a name that Windows does not take: ",name)}}
   xs:=str_split(name,"/")
   n:=len(xs)-1
   up:=str_join(list_slice(xs,0,n),"/")
@@ -187,32 +190,47 @@ f/octal(at:I,n:I)>I/io{
   r:=ffi_free(b)
   ^v
 }
-/// the next n bytes as text, for the names that do not fit
+/// the next n bytes as text, for the names that do not fit; "" when they are not there or too many
 f/said(h:I,n:I)>S/io{
-  ?n>262144{^""}
-  ?need(h,n)<n{^""}
+  ?n<1 or n>262144{^""}
+  ?need(h,(n+511)/512*512)<n{^""}
   s:=text(g(h,8)+g(h,16),n)
   r:=skip(h,(n+511)/512*512)
   ^s
 }
-/// "27 path=a/b\n12 size=5\n": one of them
-f/pax(t:S,k:S)>S{
-  s:=t
-  @s!=""{
-    a:=str_find(s," ")
-    ?a<1{^""}
-    n:=0
-    i:=0
-    @i<a{
-      n=n*10+str_code(s,i)/8-48
+/// n bytes with parts as "27 path=a/b\n12 size=5\n", where a value may have any byte: ["" or what is wrong, path, linkpath, size]
+f/pax(b:I,n:I)>L[S]/io{
+  out:=["","","",""]
+  bad:=["what it says about a name is not right"]
+  at:=0
+  @at<n{
+    k:=0
+    i:=at
+    @i<n and i<at+7 and mem_be(b,i,1)!=32{
+      c0:=mem_be(b,i,1)-48
+      ?c0<0 or c0>9{^bad}
+      k=k*10+c0
       i=i+1
     }
-    ?n<a+2{^""}
-    one:=str_slice(s,a+1,n-1)
-    ?str_find(one,str_concat(k,"="))==0{^str_slice(one,str_len(k)+1,str_len(one))}
-    s=str_slice(s,n,str_len(s))
+    ?i>=n or k<i-at+3 or at+k>n{^bad}
+    ?mem_be(b,i,1)!=32 or mem_be(b,at+k-1,1)!=10{^bad}
+    one:=text(b+i+1,at+k-1-i-1)
+    ?str_find(one,"=")<1{^bad}
+    ?str_find(one,"path=")==0{out=list_set(out,1,str_slice(one,5,str_len(one)))}
+    ?str_find(one,"linkpath=")==0{out=list_set(out,2,str_slice(one,9,str_len(one)))}
+    ?str_find(one,"size=")==0{
+      size:=str_slice(one,5,str_len(one))
+      ?size=="" or str_len(size)>18{^bad}
+      j:=0
+      @j<str_len(size){
+        ?str_contains("0123456789",str_slice(size,j,j+1))==false{^bad}
+        j=j+1
+      }
+      out=list_set(out,3,size)
+    }
+    at=at+k
   }
-  ^""
+  ^out
 }
 f/tar(h:I,dir:S,only:L[S],strip:I)>S/io,fs{
   name:=""
@@ -220,12 +238,14 @@ f/tar(h:I,dir:S,only:L[S],strip:I)>S/io,fs{
   size:=0-1
   bad:=""
   @true==true{
-    ?need(h,512)<512{
-      ?g(h,24)==0{^""}
-      ^"it ends too soon"
-    }
+    /// a block of zeros goes after the last one: without it there was more
+    ?need(h,512)<512{^"it ends too soon"}
     at:=g(h,8)+g(h,16)
-    ?mem_be(at,0,1)==0{^""}
+    ?mem_be(at,0,1)==0{
+      /// the end is a block of zeros, whole
+      ?total(at)==256 and g(at,148)==0{^""}
+      ^"a header without a name"
+    }
     n:=octal(at+124,12)
     ?size>=0{n=size}
     k:=mem_be(at,156,1)
@@ -235,26 +255,34 @@ f/tar(h:I,dir:S,only:L[S],strip:I)>S/io,fs{
       ?mem_be(at,257,4)==1970500705{?mem_be(at,345,1)!=0{?mem_be(at,262,1)!=32{name=str_join([text(at+345,155),name],"/")}}}
     }
     ?link==""{link=text(at+157,100)}
-    ?n<0{^"a size that is not right"}
-    ?mem_be(at,257,4)!=1970500705{?octal(at+148,8)!=total(at){^"this is not a tar"}}
+    ?n<0 or n>1152921504606846976{^"a size that is not right"}
+    ?octal(at+148,8)!=total(at){
+      ?mem_be(at,257,4)!=1970500705{^"this is not a tar"}
+      ^"the sum of a header is not right"
+    }
     r:=ffi_put(h,16,8,g(h,16)+512)
     keep:=false
     /// L K: the name or the link of the next one; x: many things about it; g: about all
     ?k==76{
       name=said(h,n)
+      ?name==""{^"a name that is not right"}
       keep=true
     }
     ?k==75{
       link=said(h,n)
+      ?link==""{^"a name that is not right"}
       name=""
       keep=true
     }
     ?k==120{
-      t:=said(h,n)
-      name=pax(t,"path")
-      link=pax(t,"linkpath")
-      s:=pax(t,"size")
-      ?s!=""{size=json_parse(s)}
+      ?n>262144{^"what it says about a name is too long"}
+      ?need(h,(n+511)/512*512)<(n+511)/512*512{^"it ends too soon"}
+      t:=pax(g(h,8)+g(h,16),n)
+      ?get(t,0)!=""{^get(t,0)}
+      ok:=skip(h,(n+511)/512*512)
+      name=get(t,1)
+      link=get(t,2)
+      ?get(t,3)!=""{size=json_parse(get(t,3))}
       keep=true
     }
     ?k==103{
@@ -424,6 +452,9 @@ f/big(e:I,n:I,which:I)>I/io{
     e:=at+from
     ?e+30>at+n{^[]}
     ?four(e)!=67324752{^[]}
+    /// its name is there twice, and it is the same one
+    ?two(e+26)!=two(q+28) or e+30+two(e+26)>at+n{^[]}
+    ?two(e+26)>0{?c("memcmp",[e+30,q+46,two(e+26)])!=0{^[]}}
     e=e+30+two(e+26)+two(e+28)
     ?e+size>at+n{^[]}
     out=push(out,[name,str_int(e),str_int(size),str_int(whole),str_int(two(q+10)),str_int(four(q+16)),str_int(two(q+40))])
@@ -451,11 +482,17 @@ f/zip(at:I,n:I,dir:S,only:L[S],strip:I)>S/io,fs{
       ?str_slice(name,str_len(name)-1,str_len(name))=="/"{?sys.is_dir(p)==false{?sys.mkdir(p)!=0{^sys.why(p)}}}:{
         ?mode==0{mode=420}
         ?mode/4096==10{
-          b:=member(at,m)
-          ?get(b,0)==0{^str_concat("damaged: ",name)}
+          fd:=ci("memfd_create",["pack",0])
+          bad=pull(m,fd)
+          b:=ffi_mem(4100)
+          r=c("lseek",[fd,0,0])
+          k:=c("read",[fd,b,4096])
+          r=sys.close(fd)
+          ?bad!=""{^str_join([bad,name],": ")}
+          ?k<1{^str_concat("a link to nothing: ",name)}
           r=ci("unlink",[p])
-          ?ci("symlink",[text(get(b,0),get(b,1)),p])!=0{^sys.why(p)}
-          r=ffi_free(get(b,0))
+          ?ci("symlink",[text(b,4096),p])!=0{^sys.why(p)}
+          r=ffi_free(b)
         }:{
           fd:=fresh(p,mode)
           ?fd<0{^sys.why(p)}
@@ -474,12 +511,10 @@ f/zip(at:I,n:I,dir:S,only:L[S],strip:I)>S/io,fs{
 /// one of `list`, open, to a file
 f/pull(m:L[S],fd:I)>S/io{
   way:=num(m,4)
-  ?way==0{
-    r:=sys.write(fd,num(m,1),num(m,2))
-    ^""
-  }
-  ?way!=8{^"packed in a way that is not known here"}
-  j:=job(5,num(m,1),num(m,2),fd)
+  ?way!=0 and way!=8{^"packed in a way that is not known here"}
+  kind:=5
+  ?way==0{kind=6}
+  j:=job(kind,num(m,1),num(m,2),fd)
   k:=mem_unpack(j)
   ok:=k==0
   ?g(j,32)!=num(m,3){ok=false}
@@ -487,12 +522,6 @@ f/pull(m:L[S],fd:I)>S/io{
   r:=ffi_free(j)
   ?ok==true{^""}
   ^"damaged"
-}
-f/member(at:I,m:L[S])>L[I]/io{
-  ?num(m,4)==8{^bytes(5,num(m,1),num(m,2))}
-  b:=ffi_mem(num(m,2)+64)
-  r:=c("memcpy",[b,num(m,1),num(m,2)])
-  ^[b,num(m,2)]
 }
 
 /// ---- all of them ----------------------------------------------------------------------------------------------------------

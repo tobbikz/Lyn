@@ -125,7 +125,7 @@ f/try(a:L[I],port:I,ms:I)>I/io{
   ^ok
 }
 
-/// reader: 0 fd  8 memory  16 from  24 to  32 room  40 ms per wait  48 lost
+/// reader: 0 fd  8 memory  16 from  24 to  32 room  40 ms per wait  48 why nothing more comes, see gone
 .f/reader(fd:I,ms:I)>I/io{
   h:=ffi_mem(56)
   r:=mem_ints(h,0,fd,ffi_mem(65537),0,0,65536)
@@ -137,7 +137,9 @@ f/try(a:L[I],port:I,ms:I)>I/io{
   ^ffi_free(h)
 }
 /// the other side is gone or too slow
-.f/lost(h:I)>B/io{^g(h,48)==1}
+.f/lost(h:I)>B/io{^g(h,48)!=0}
+/// why: 0 it is there, 1 it closed, 2 nothing came in time, 3 a line was too long, 4 a zero byte in a line of line_of, 5 there is no memory for so much
+.f/gone(h:I)>I/io{^g(h,48)}
 .f/at(h:I)>I/io{^g(h,8)+g(h,16)}
 .f/have(h:I)>I/io{^g(h,24)-g(h,16)}
 .f/skip(h:I,n:I)>I/io{^p(h,16,g(h,16)+n)}
@@ -156,6 +158,10 @@ f/fill(h:I,want:I)>B/io{
   ?g(h,32)<want{
     room:=want+want/2
     t:=ffi_mem(room+1)
+    ?t==0{
+      r=p(h,48,5)
+      ^false
+    }
     r=c("memcpy",[t,b,n])
     r=ffi_free(b)
     r=p(h,8,t)
@@ -168,17 +174,26 @@ f/fill(h:I,want:I)>B/io{
     ?n==g(h,32){^fill(h,n+65536)}
   }
   k:=0
-  ?ready(g(h,0),1,g(h,40))==true{k=c("read",[g(h,0),b+g(h,24),g(h,32)-g(h,24)])}
+  why:=2
+  ?ready(g(h,0),1,g(h,40))==true{
+    k=c("read",[g(h,0),b+g(h,24),g(h,32)-g(h,24)])
+    why=1
+  }
   ?k<=0{
-    r=p(h,48,1)
+    r=p(h,48,why)
     ^false
   }
   r=p(h,24,g(h,24)+k)
   ^true
 }
-/// are there n bytes at at(h)? waits for them
+/// are there n bytes at at(h)? waits for them. Over 256 MB the memory grows with what comes, not with what the other side says that will come: until somebody
+/// writes in it, memory costs nothing
 .f/need(h:I,n:I)>B/io{
-  @have(h)<n{?fill(h,n)==false{^false}}
+  @have(h)<n{
+    want:=have(h)*2+268435456
+    ?want>n{want=n}
+    ?fill(h,want)==false{^false}
+  }
   ^true
 }
 /// n bytes as text, and past them
@@ -186,6 +201,10 @@ f/fill(h:I,want:I)>B/io{
   ?need(h,n)==false{^""}
   b:=at(h)
   t:=ffi_mem(n+1)
+  ?t==0{
+    r0:=p(h,48,5)
+    ^""
+  }
   r:=c("memcpy",[t,b,n])
   r=ffi_put(t,n,1,0)
   s:=ffi_str(t)
@@ -193,23 +212,34 @@ f/fill(h:I,want:I)>B/io{
   r=skip(h,n)
   ^s
 }
-/// up to the end of line, without it. "" also when the other side is gone: ask lost(h)
-.f/line(h:I)>S/io{
+/// up to the end of line, without it. "" also when the other side is gone: ask lost(h). No line is longer than 16 MB
+.f/line(h:I)>S/io{^one(h,16777216,false)}
+/// the same with a limit of our own, and a zero byte in it is wrong: what comes after it would not be seen. gone(h) says what happened
+.f/line_of(h:I,most:I)>S/io{^one(h,most,true)}
+f/one(h:I,most:I,strict:B)>S/io{
   seen:=0
   go:=true
   @go==true{
     n:=have(h)
     k:=0
     ?n>seen{k=c("memchr",[at(h)+seen,10,n-seen])}
+    size:=n
+    ?k!=0{size=k-at(h)}
+    ?size>most{
+      r:=p(h,48,3)
+      ^""
+    }
     ?k!=0{
-      s:=text(h,k-at(h))
+      ?strict==true{?size>0{?c("memchr",[at(h),0,size])!=0{
+        r:=p(h,48,4)
+        ^""
+      }}}
+      s:=text(h,size)
       r:=skip(h,1)
       ?str_len(s)>0{?str_slice(s,str_len(s)-1,str_len(s))=="\r"{^str_slice(s,0,str_len(s)-1)}}
       ^s
     }
     seen=n
-    /// no line is longer than 16 MB
-    ?n>16777216{r:=p(h,48,1)}
     go=fill(h,n+4096)
   }
   ^""
