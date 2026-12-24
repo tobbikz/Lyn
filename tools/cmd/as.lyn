@@ -18,7 +18,7 @@ f/main()>U/io,fs{
   files:=[]
   %f~sys.names(xs," -o "){
     ?str_slice(f,0,1)=="@"{
-      %w~str_split(str_replace(read_file(str_slice(f,1,str_len(f))),"\n"," ")," "){?str_contains(w,".S"){files=push(files,w)}}
+      %w~str_split(str_replace(read_file(str_slice(f,1,str_len(f))),"\n"," ")," "){?str_contains(w,".S"){files=push(files,listed(w))}}
     }:{files=push(files,f)}
   }
   ?len(files)==0{r=sys.fail("which files?")}
@@ -29,6 +29,11 @@ f/main()>U/io,fs{
     s=x86.build_windows(files,out)
   }:{s=x86.build(files,out)}
   ?s!=""{r=sys.fail(s)}
+}
+/// a file that a list names: who asks for it has written both
+f/listed(w:Tn[S])>V[S,path]{
+  assert(str_contains(w,".S"))
+  ^w
 }
 f/root()>S/io{
   s:=env_get("LYN_ROOT")

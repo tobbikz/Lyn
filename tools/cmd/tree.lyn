@@ -20,7 +20,7 @@ f/draw(dir:S,pre:S,all:B)>I/io,fs{
     bar:="│   "
     ?last==true{arm="└── " bar="    "}
     r:=sys.line(str_join([pre,arm,n],""))
-    ?get(sys.look(sys.join(dir,n),false),0)==2{r:=draw(sys.join(dir,n),str_concat(pre,bar),all)}
+    ?get(sys.look(sys.join(dir,n),false),0)==2{r:=draw(sys.below(dir,n),str_concat(pre,bar),all)}
     i=i+1
   }
   ^0

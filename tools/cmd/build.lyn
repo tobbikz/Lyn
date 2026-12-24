@@ -19,7 +19,7 @@ f/main()>U/io,fs{
   ?len(p)>0{out=get(p,0)}
   r:=sys.mkdirs(sys.folder(out))
   files:=[]
-  %w~str_split(read_file("src/lyn.txt"),"\n"){?str_contains(w,".S"){files=push(files,str_trim(w))}}
+  %w~str_split(read_file("src/lyn.txt"),"\n"){?str_contains(w,".S"){files=push(files,sys.below("",str_trim(w)))}}
   /// to the side and then in its place: it may be the one that is running
   new:=str_concat(out,".new")
   bad:=""

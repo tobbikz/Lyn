@@ -1,0 +1,64 @@
+// expect: the host is there while the first program is there: yes
+// expect: and while the second one is there: yes
+// expect: and when both ended: no
+// expect: one that was started by hand goes on: yes
+// limit: 60
+// The interface host ends when the programs that asked for it ended, also when nobody called gui.stop. One that was started by hand waits for --stop.
+m/alone_test
+i/gui
+i/link
+i/proc
+i/sys
+f/set(k:S,v:S)>I/io,ffi{^ffi_call(ffi_sym(0,"setenv"),[k,v,1])}
+/// does a host answer there? Waits until it is so, at most ms
+f/is(d:S,want:B,ms:I)>B/io{
+  t0:=now_ms()
+  now:=want==false
+  @now!=want{
+    ?now_ms()-t0>ms{^now}
+    fd:=link.dial(d)
+    now=fd>=0
+    ?fd>=0{fd=link.hang_up(fd)}
+    ?now!=want{r:=sys.sleep_ms(20)}
+  }
+  ^now
+}
+f/say(what:S,b:B)>I/io{
+  ?b{print(str_concat(what,": yes"))}:{print(str_concat(what,": no"))}
+  ^0
+}
+f/main()>U/io,fs{
+  d:=sys.own_tmp(str_concat("gui_alone",str_int(sys.pid())))
+  g:=sys.join(d,"g")
+  r:=set("LYN_GUI","dump")
+  r=set("LYN_GUI_DIR",g)
+  me:=sys.full("/proc/self/exe")
+  root:=env_get("LYN_ROOT")
+  ?root==""{root=str_slice(me,0,str_find(me,"/target/"))}
+  r=set("LYN_ROOT",root)
+  prog:=sys.join(d,"one.lyn")
+  write_file(prog,"m/one\ni/gui\ni/sys\nf/main()>U/io{r:=gui.start() print(\"up\") k:=sys.sleep_ms(30000)}\n")
+  one:=proc.start([me,"--eval",prog],[],0)
+  a:=is(g,true,10000)
+  ok:=len(proc.ready([get(one,2)],10000))
+  /// more than the time between two looks
+  k:=sys.sleep_ms(1200)
+  a=a and is(g,true,0)
+  two:=proc.start([me,"--eval",prog],[],0)
+  ok=ok+len(proc.ready([get(two,2)],10000))
+  k=proc.stop(get(one,0))
+  k=sys.sleep_ms(1200)
+  b:=ok==2 and is(g,true,0)
+  k=proc.stop(get(two,0))
+  z:=is(g,false,10000)
+  r=say("the host is there while the first program is there",a)
+  r=say("and while the second one is there",b)
+  r=say("and when both ended",z)
+  ?z{x:=gui.stop()}
+  h:=sys.join(d,"h")
+  out:=proc.run([me,"gui","--daemon",h],[],"",20000)
+  k=sys.sleep_ms(1200)
+  r=say("one that was started by hand goes on",is(h,true,0))
+  out=proc.run([me,"gui","--stop",h],[],"",20000)
+  gone:=sys.remove_tree(d)
+}

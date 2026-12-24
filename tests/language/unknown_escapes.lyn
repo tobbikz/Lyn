@@ -1,0 +1,18 @@
+// expect: \033 \d+ \u0001 \x4 \x00 \' \0 \.
+// expect: 4
+// expect: 1
+// expect: 1
+// expect: 5
+// expect: a\b"c
+// expect: \
+// Only \n \t \r \" \\ and \xHH are one letter: any other \ stays where it is. It was taken away, and "\033" was 033 (#656).
+m/unknown_escapes
+f/main()>U/io{
+  print("\033 \d+ \u0001 \x4 \x00 \' \0 \.")
+  print(str_len("\033"))
+  print(str_len("\x1b"))
+  print(str_code("\x1b",0)/8-26)
+  print(str_len("\n\t\r\"\\"))
+  print("a\\b\"c")
+  print("\\")
+}

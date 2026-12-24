@@ -1,10 +1,6 @@
 m/ns
 
-/// F-NS lite — epistemic + prune + cap block + dry-run alias.
-
-.f/verified_tag() > S {
-  ^ "V"
-}
+/// F-NS lite.
 
 .f/task_ok(budget: I, cost: I) > B {
   ^ (cost < budget)

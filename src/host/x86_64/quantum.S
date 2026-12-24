@@ -49,9 +49,8 @@ q_argf:
 	je	.Lqaf_d
 	cmpl	$1, 8(%rsp)
 	je	.Lqaf_i
-	leaq	q_neednum(%rip), %rdi
-	xorl	%eax, %eax
-	call	al_die
+	leaq	w_n(%rip), %rsi
+	jmp	sp_wrong
 .Lqaf_i:
 	cvtsi2sdq	16(%rsp), %xmm0
 	addq	$56, %rsp
@@ -1067,7 +1066,6 @@ q_e546:	.string	"E546: invalid qubit id"
 q_e546_same: .string "E546: cnot requires distinct control and target qubits"
 q_e505:	.string	"E505: quota exhausted"
 q_e547:	.string	"E547: quantum break_measure active"
-q_neednum: .string "E546: quantum gate requires numeric argument"
 q_cplfmt: .string "%lld-%lld"
 
 /* Name strings for sp_tab */

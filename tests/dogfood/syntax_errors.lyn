@@ -1,0 +1,65 @@
+// expect: ok
+// A text that Lyn cannot read: the line, the column, what is there, what had to be there, and how Lyn writes it (#580). And the words that it keeps (#598): each
+// one of them says so, and they are the ones of docs/QA_DEBUG.md.
+m/syntax_errors
+i/sys
+i/proc
+
+f/try(me:S,file:S,text:S,want:S)>I/io,fs{
+  write_file(file,text)
+  got:=str_join(proc.run([me,"--check",file],[],"",20000),"|")
+  ?got==str_join(["1|lyn: line ",want," in ",file,"\n"],""){^0}
+  print(str_join(["FAIL",text,"want",want,"got",got]," "))
+  ^1
+}
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("syntax_errors")
+  file:=sys.join(d,"a.lyn")
+  bad:=0
+  /// in a function, on line 3
+  in:=[
+    "if:=\"no\"","3, column 3: `if` is a reserved word: it cannot be a name (a condition is ?a==b{..}:{..})",
+    "@x:[1,2]{print(x)}","3, column 5: `{` has to be here, and there is `:` (`@` goes on while something is true, @i<n{..}; over a list or a range it is %x~xs{..})",
+    "print(\"ñandú\") k:=2 ?k>0{print(k)}","3, column 27: a value has to be here, and there is `{` (the `?` before it is taken as part of the value that it follows (x? is of an Option): begin the condition on a line of its own)",
+    "?a=1{print(1)}","3, column 5: `{` has to be here, and there is `=` (`=` gives a value to a name; what compares is `==`)",
+    "print(1","4, column 1: `)` has to be here, for the `(` of line 3, and there is `}`",
+    "print(1 2)","3, column 11: `)` has to be here, for the `(` of line 3, and there is `2` (between two of them goes a `,`)",
+    "?1==1{print(1)","5: `}` has to be here, for the `{` of line 2, and there is the end of the file",
+    "x:=\"a\\\"b\" y:=1.5+","4, column 1: a value has to be here, and there is `}`",
+    "x+=1","3, column 5: a value has to be here, and there is `=` (there is no `+=` nor `++`: it is x=x+1)",
+    "x++","3, column 5: a value has to be here, and there is `+` (there is no `+=` nor `++`: it is x=x+1)",
+    "%x xs{}","3, column 6: `~` has to be here, and there is `xs` (over a list or a range it is %x~xs{..})",
+    "print('a')","3, column 9: `'` is no letter of Lyn (a text goes between two \")",
+    "ñ:=1","3, column 3: `ñ` is no letter of Lyn (names have a-z, A-Z, 0-9 and _; the other letters go in texts and comments)",
+    "print(\"abc)","3, column 9: the text that begins here has no \" at its end",
+    "x.:=2","3, column 5: a name has to be here: a dot goes before a field or a function, and there is `:=`",
+    "!x","3, column 3: `!` alone is no sign of Lyn (it is `not a`, and `a!=b`)",
+    "#x{0 \"a\"}","3, column 8: a `>` has to be here, between what an arm looks for and what it gives, and there is a text",
+    "x:=P{a}","3, column 7: a value has to be here, and there is `{` (P{..} is a record, and each field has its value: P{x:1 y:2})"]
+  %i~range(0,len(in)/2){bad=bad+try(me,file,str_join(["m/a\nf/main()>U/io{\n  ",get(in,i*2),"\n}\n"],""),get(in,i*2+1))}
+  /// outside of one, on line 2
+  out:=[
+    "f main()>U{}","2, column 1: a `/` has to be right after this `f`: f/name(a:I)>S{..}, a function",
+    "f/main()U{}","2, column 9: `{` has to be here, and there is `U` (what a function gives goes after a `>`: f/name(a:I)>S{..})",
+    "r/P{x:}","2, column 7: a type has to be here (I, F, B, S, U, L[..], M[..,..], a record), and there is `}`",
+    "x:=1","2, column 1: there is `x`, and outside of a function a file only has m/name, i/name, r/Name{..}, e/Name{..}, f/name(..) and .f/name(..)",
+    "f/main()>U{}}","2, column 13: there is `}`, and there is no `{` open before it",
+    "f/a()>I{\n  ?1==1{^2\n}\nf/b()>I{^1}","5, column 8: a value has to be here, and there is `{` (this looks like a function: a `}` is missing before it)"]
+  %i~range(0,len(out)/2){bad=bad+try(me,file,str_join(["m/a\n",get(out,i*2),"\n"],""),get(out,i*2+1))}
+  /// the reserved words
+  root:=str_slice(me,0,str_find(me,"/target/"))
+  doc:=read_file(str_concat(root,"/docs/QA_DEBUG.md"))
+  n:=0
+  %l~str_split(read_file(str_concat(root,"/src/front/x86_64/fe.S")),"\n"){?str_find(l,".Lcg_w")==0{?str_contains(l,"\"")==true{
+    w:=get(str_split(l,"\""),1)
+    n=n+1
+    write_file(file,str_join(["m/a\nf/main()>U{\n  ",w,":=1\n}\n"],""))
+    got:=str_join(proc.run([me,"--check",file],[],"",20000),"|")
+    ?str_find(got,str_join(["1|lyn: line 3, column 3: `",w,"` is a reserved word: it cannot be a name ("],""))!=0{print(str_join(["FAIL",w,got]," ")) bad=bad+1}
+    ?str_contains(get(str_split(get(str_split(doc,"Reserved words"),1),"\n\n"),0),str_join(["`",w,"`"],""))==false{print(str_join(["FAIL",w,"is not in the docs"]," ")) bad=bad+1}
+  }}}
+  ?n<18{print("FAIL where are the words?") bad=bad+1}
+  ok:=sys.remove_tree(d)
+  ?bad==0{print("ok")}
+}

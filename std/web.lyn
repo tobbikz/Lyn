@@ -191,7 +191,7 @@ f/body_to(h:I,path:S)>L[S]/io{
   to:=get(a,4)
   ?str_slice(status,0,1)=="3"{?to!=""{^["go",to]}}
   ?status!="200"{^["no",str_concat("the server answered ",status)]}
-  part:=str_concat(path,".part")
+  part:=sys.beside(path,".part")
   fd:=sys.create(part,0)
   ?fd<0{^["no",sys.why(part)]}
   ok:=true

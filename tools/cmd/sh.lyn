@@ -15,6 +15,15 @@ f/ci(n:S,a:L)>I/io,ffi{^ffi_int(ffi_sym(0,n),a)}
 f/g(h:I,o:I)>I/io{^ffi_get(h,o,8)}
 f/p(h:I,o:I,v:I)>I/io{^ffi_put(h,o,8,v)}
 f/at(s:S,i:I)>S{^str_slice(s,i,i+1)}
+/// a word of the text that is run, as a file and as a program: who wrote that text asks for it, and may do what who runs it may do
+f/file_of(w:Tn[S])>V[S,path]{
+  ?w==""{^""}
+  ^w
+}
+f/program_of(w:Tn[S])>V[S,program]{
+  ?w==""{^""}
+  ^w
+}
 /// another process that goes on from here: 0 for it. Where the system has no `fork` it goes first, here (Windows): what it wrote in h is not for us
 f/split(h:I)>I/io{
   k:=ffi_mem(128)
@@ -190,7 +199,7 @@ f/files(q:S)>L[S]/io,fs{
         dir:=d
         ?dir==""{dir="."}
         ?ci("access",[dir,4])==0{
-          ?sys.is_dir(dir)==true{%f~list_dir(dir){
+          ?sys.is_dir(dir)==true{%f~list_dir(file_of(dir)){
             ok:=like(f,0,w,0)
             ?at(f,0)=="."{?at(plain(w),0)!="."{ok=false}}
             ?ok==true{ys=push(ys,str_concat(d,f))}
@@ -693,10 +702,10 @@ f/open_all(xs:L[S],keep:B)>L[I]/io{
       ?o=="&>"{old=push(push(old,2),ci("fcntl",[2,0,20]))}
     }
     fd:=0-1
-    ?o=="<"{fd=ci("open",[w,0])}
-    ?o==">" or o==">|" or o=="&>"{fd=ci("open",[w,577,438])}
-    ?o==">>"{fd=ci("open",[w,1089,438])}
-    ?o=="<>"{fd=ci("open",[w,66,438])}
+    ?o=="<"{fd=ci("open",[file_of(w),0])}
+    ?o==">" or o==">|" or o=="&>"{fd=ci("open",[file_of(w),577,438])}
+    ?o==">>"{fd=ci("open",[file_of(w),1089,438])}
+    ?o=="<>"{fd=ci("open",[file_of(w),66,438])}
     ?o=="<<"{
       fd=ci("memfd_create",["sh",0])
       r=c("write",[fd,w,str_len(w)])
@@ -1030,7 +1039,7 @@ f/own(w:L[S],h:I,a:L[S])>I/io,fs{
     ?x==""{x=env_get("HOME")}
     ?x=="-"{x=env_get("OLDPWD")}
     old:=sys.cwd()
-    ?ci("chdir",[x])!=0{
+    ?ci("chdir",[file_of(x)])!=0{
       r=sys.say(str_concat("sh: cd: ",sys.why(x)))
       ^1
     }
@@ -1076,7 +1085,7 @@ f/own(w:L[S],h:I,a:L[S])>I/io,fs{
   }
   ?n=="." or n=="source"{
     ?sys.there(x)==false{r=sys.say(str_concat("sh: ",sys.why(x))) ^1}
-    r=again(read_file(x),h,a)
+    r=again(read_file(file_of(x)),h,a)
     ^g(h,8)
   }
   ?n=="wait"{
@@ -1144,7 +1153,7 @@ f/become(w:L[S],sets:L[S],h:I)>I/io{
   }
   r=ffi_put(t,n*8,8,0)
   r=c("signal",[13,0])
-  r=ci("execvp",[get(w,0),t])
+  r=ci("execvp",[program_of(get(w,0)),t])
   e:=ffi_get(c("__errno_location",[]),0,4)
   ?e==2{r=wrong(str_concat(get(w,0),": it is not there"),127)}
   ^wrong(sys.why(get(w,0)),126)

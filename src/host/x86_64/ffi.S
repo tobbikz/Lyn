@@ -7,7 +7,7 @@
  *                                      not 4294967295, when it fails
  *   ffi_callf(sym, [args]) > F         the same, for functions that return double
  *   ffi_mem(bytes) > I                 zeroed memory; ffi_free(ptr)
- *   ffi_get(ptr, off, size) > I        size 1 2 4 8, sign-extended
+ *   ffi_get(ptr, off, size) > I        size 1 2 4 8: a byte is 0 to 255, the others may be less than 0
  *   ffi_put(ptr, off, size, v) > I     returns ptr
  *   ffi_getf(ptr, off) > F             ffi_putf(ptr, off, v) > I
  *   ffi_str(ptr) > S                   copy of a C string
@@ -392,7 +392,7 @@ h_ffi_get:
 	je	2f
 	cmpl	$1, %eax
 	jne	.Lff_size
-	movsbq	(%rbx), %rdi
+	movzbl	(%rbx), %edi			/* a byte is 0 to 255 */
 	jmp	9f
 2:	movswq	(%rbx), %rdi
 	jmp	9f
@@ -499,9 +499,9 @@ h_to_int:
 	xorl	%edi, %edi
 	leaq	8(%rsp), %rdx
 	call	sp_eval
-	leaq	f_flt(%rip), %rdi
 	cmpl	$5, 8(%rsp)
-	jne	.Lff_die
+	leaq	w_f(%rip), %rsi
+	jne	sp_wrong
 	cvttsd2siq	16(%rsp), %rdi
 	addq	$56, %rsp
 	jmp	sp_int
@@ -556,11 +556,10 @@ h_str_hex:
 	jmp	sp_int
 
 	.section	.rodata
-f_flt:	.string	"to_int: need a Float"
-f_null:	.string	"ffi: null address (missing library or symbol?)"
+f_null:	.string	"E517: ffi: null address (missing library or symbol?)"
 f_lib:	.string	"E516: %s: Lyn loads no libraries of others; ffi_sym(0, name) has our own functions"
-f_need:	.string	"ffi: arguments are (address, [Int | Str | Float | Bool ...])"
-f_size:	.string	"ffi: size must be 1, 2, 4 or 8"
+f_need:	.string	"E517: ffi: arguments are (address, [Int | Str | Float | Bool ...])"
+f_size:	.string	"E517: ffi: size must be 1, 2, 4 or 8"
 f_empty: .string ""
 	.globl	n_ffi_lib, n_ffi_sym, n_ffi_call, n_ffi_callf, n_ffi_int, n_ffi_mem, n_ffi_free
 	.globl	n_ffi_get, n_ffi_put, n_ffi_getf, n_ffi_putf, n_ffi_str

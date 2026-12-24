@@ -1,0 +1,77 @@
+// expect: ok
+// limit: 60
+// An error of http_get says why, as its tool does, in lyn and with --aot; it said only that it failed. And a page of more than 65,535 bytes comes whole: it was cut
+// there without a word. The server is of the test, on this computer.
+m/http_reasons
+i/net
+i/sys
+i/proc
+i/qamade
+
+/// answers what the path asks for, until somebody ends it
+f/serve(l:I)>U/io,ffi,net{
+  @1==1{
+    fd:=net.accept(l)
+    h:=net.reader(fd,3000)
+    first:=net.line(h)
+    x:=first
+    @x!=""{x=net.line(h)}
+    n:=5
+    ?str_contains(first,"/long ")==true{n=70000}
+    ?str_contains(first,"/big ")==true{n=1048577}
+    top:=str_join(["HTTP/1.1 200 OK\r\nContent-Length: ",str_int(n),"\r\n\r\n"],"")
+    ?str_contains(first,"/none ")==true{top="HTTP/1.1 404 Not Found\r\nContent-Length: 5\r\n\r\n"}
+    ?str_contains(first,"/late ")==true{r:=ffi_call(ffi_sym(0,"sleep"),[7])}
+    ok:=net.say(fd,top)
+    page:="0123456789"
+    @str_len(page)<n{page=str_concat(page,page)}
+    ok=net.say(fd,str_slice(page,0,n))
+    r:=net.close(fd)
+  }
+}
+f/try(me:S,d:S,url:S,built:B,want:S)>I/io,fs{
+  file:=sys.join(d,"a.lyn")
+  write_file(file,str_join(["m/a\nf/main()>U/io,net{print(str_len(http_get(\"",url,"\")))}\n"],""))
+  r:=[""]
+  ?built==true{
+    out:=sys.join(d,"a.exe")
+    why:=qamade.file(file,out,[])
+    ?why!=""{print(why)}
+    r=qamade.run_all([out],[],20000)
+    ?qamade.taken(r)==true{^0}
+  }:{r=proc.run([me,file],[],"",20000)}
+  got:=str_join(r,"|")
+  ?str_find(got,want)==0{^0}
+  print(str_join(["FAIL",url,"want",want,"got",got]," "))
+  ^1
+}
+f/main()>U/io,fs,ffi,net{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("http_reasons")
+  l:=net.listen(0)
+  at:=str_join(["http://127.0.0.1:",str_int(net.port_of(l)),"/"],"")
+  kid:=ffi_int(ffi_sym(0,"fork"),[])
+  ?kid==0{serve(l)}
+  no:="1|lyn: E_NET: http_get: "
+  bad:=0
+  %built~[false,true]{
+    bad=bad+try(me,d,str_concat(at,"page"),built,"0|5\n")
+    bad=bad+try(me,d,str_concat(at,"long"),built,"0|70000\n")
+    bad=bad+try(me,d,str_concat(at,"none"),built,str_concat(no,"the server answered 404 (in fn a.main) at "))
+    bad=bad+try(me,d,str_concat(at,"big"),built,str_concat(no,"it is more than 1 MB (in fn a.main) at "))
+    bad=bad+try(me,d,"http://127.0.0.1:1/",built,str_concat(no,"connection to 127.0.0.1 failed: Connection refused (in fn a.main) at "))
+    bad=bad+try(me,d,"ftp://a/",built,str_concat(no,"not a web address: ftp://a/ (in fn a.main) at "))
+  }
+  /// a name with a part of 70 letters: nobody is asked for it
+  bad=bad+try(me,d,"http://a234567890123456789012345678901234567890123456789012345678901234567890.b/",false,str_concat(no,"connection to a234567890123456789012345678901234567890123456789012345678901234567890.b failed: no address was found for this name"))
+  /// the wait for an answer and the whole time are both 5 seconds: it says the one that comes first
+  write_file(sys.join(d,"b.lyn"),str_join(["m/b\nf/main()>U/io,net{print(http_get(\"",at,"late\"))}\n"],""))
+  got:=str_join(proc.run([me,sys.join(d,"b.lyn")],[],"",20000),"|")
+  ?str_find(got,str_concat(no,"the time is over: it takes 5 seconds at most, with all of the page (in fn b.main)"))!=0 and str_find(got,str_concat(no,"no answer from the server (in fn b.main)"))!=0{
+    print(str_concat("FAIL late got ",got))
+    bad=bad+1
+  }
+  r:=ffi_call(ffi_sym(0,"kill"),[kid,9])
+  ok:=sys.remove_tree(d)
+  ?bad==0{print("ok")}
+}

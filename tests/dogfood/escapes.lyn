@@ -1,5 +1,5 @@
 // expect: 3 3 3 3 3
-// expect: 1 5 3 27
+// expect: 1 5 4 27
 // expect: ok
 m/escapes
 f/n(s:S)>S{^str_int(str_len(s))}

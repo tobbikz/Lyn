@@ -32,8 +32,8 @@ Each line has the test that shows it: `lyn qa -k NAME`.
 
 - **Our TLS and our cryptography have had no outside review**, neither the usual one nor the one for quantum computers (#599, #623). They give the same bytes as
   the published examples. That says nothing of what an attacker can measure or do. Do not trust them with what you cannot lose.
-- **The mark of what comes from outside protects nothing yet.** `taint`, `is_tainted`, `verify_gate`, `V[T]` and `Tn[T]` are letters at the start of a text:
-  any text can have them, joining two texts loses them, and `verify_gate` verifies nothing (#753 to #758).
+- **What comes from outside is not followed yet.** The marks `Tn`, `Inf` and `V` are of the types and not letters in the text (docs/MARKS.md, #833): nobody can
+  write one, and nothing gives `V` but a function that says that it is a verifier. Until `--check` asks for them in the places that hurt, they stop nothing.
 - **Effects are not a wall.** `/io`, `/fs`, `/net` and `/ffi` say what a function does, and nothing stops the program when it runs. Who calls our assembly or the system by address says `/ffi` (#764),
   and who gets a connection says `/net` (#767); after that, nothing looks at what is done there, and `/ffi` stays in the module that has it: who calls that module sees
   what its functions say of themselves.

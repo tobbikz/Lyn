@@ -2488,7 +2488,12 @@ ocall:
 	incl	%r15d
 	cmpl	40(%rbx), %r15d
 	jl	62b
-	movl	8(%rsp), %esi
+	cmpl	$2, %r12d			/* ffi_get of one byte is mem_be of one: 0 to 255 */
+	jne	621f
+	cmpl	$1, %r13d
+	jne	621f
+	movl	$1, %r12d
+621:	movl	8(%rsp), %esi
 	movl	12(%rsp), %edx
 	movl	%r13d, %edi
 	shll	$24, %edi

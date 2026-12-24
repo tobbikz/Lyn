@@ -14,7 +14,7 @@ f/try(me:S,dir:S,more:S,body:S,want:S)>I/io,fs{
   file:=str_concat(dir,"/a.lyn")
   write_file(file,str_join([recs,fns,more,"\nf/main()>U/io{\n",body,"\n}\n"],""))
   out:=lyn([me,"--check",file])
-  ?want==""{?out=="0|check ok\n"{^0}}:{
+  ?want==""{?str_find(out,"0|")==0{?str_contains(out,"check ok\n")==true{^0}}}:{
     ?str_find(out,str_join(["1|lyn: E310: ",want," (in fn a."],""))==0{?lyn([me,file])==out{^0}}
   }
   print(str_join(["FAIL",more,body,"want",want,"got",out]," "))

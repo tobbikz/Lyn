@@ -1,0 +1,56 @@
+// expect: ok
+// limit: 60
+// `lyn find` goes through folders with more levels than files may be open at once (#616): here 400 levels and 200 files. The names after the deep one are
+// there too, with their kinds.
+m/deep
+i/sys
+i/proc
+f/c(n:S,a:L)>I/io,ffi{^ffi_int(ffi_sym(0,n),a)}
+f/main()>U/io,fs,ffi{
+  d:=sys.own_tmp("deep_test")
+  p:=sys.join(d,"t")
+  r:=sys.mkdir(p)
+  /// Windows takes no path of more than 260 letters from us
+  levels:=400
+  ?sys.windows()==true{levels=60}
+  want:=[p]
+  after:=[]
+  at:=p
+  @len(want)<=levels{
+    write_file(sys.join(at,"z"),"")
+    after=push(after,sys.join(at,"z"))
+    /// Windows has no links for everybody
+    ?sys.windows()==true{write_file(sys.join(at,"y"),"")}:{r=c("symlink",["nowhere",sys.join(at,"y")])}
+    after=push(after,sys.join(at,"y"))
+    at=sys.join(at,"d")
+    r=sys.mkdir(at)
+    want=push(want,at)
+  }
+  k:=len(after)
+  @k>0{
+    k=k-2
+    want=push(push(want,get(after,k+1)),get(after,k))
+  }
+  ?sys.windows()==false{
+    lim:=ffi_mem(16)
+    r=c("getrlimit",[7,lim])
+    r=ffi_put(lim,0,8,200)
+    r=c("setrlimit",[7,lim])
+  }
+  got:=proc.run([sys.full("/proc/self/exe"),"find",p],[],"",20000)
+  bad:=0
+  ?get(got,0)!="0" or str_trim(get(got,1))!=str_join(want,"\n"){
+    print(str_join(["FAIL find ended with",get(got,0),"and",str_int(str_count(get(got,1),"\n")),"lines of",str_int(len(want))]," "))
+    bad=1
+  }
+  k=len(want)
+  ok:=true
+  %w~after{ok=sys.unlink(w)}
+  k=levels+1
+  @k>0{
+    k=k-1
+    r=c("rmdir",[get(want,k)])
+  }
+  ok=sys.remove_tree(d)
+  ?bad==0{print("ok")}
+}
