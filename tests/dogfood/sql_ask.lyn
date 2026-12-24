@@ -1,0 +1,132 @@
+// expect: values: ok
+// expect: refused: ok
+// expect: sent: ok
+// expect: server: ok
+// limit: 90
+// #765: sql_ask and pg_ask take the question and its values apart, so what is in a value never is part of the question, nor an order for the shell of sqlite3
+// or for psql. Without sqlite3 the first part only sees that it is named. A program of the test takes the name of psql and shows what it gets (not on Windows,
+// that has no sh). With LYN_TEST_PG=1 a real server is asked: only one to throw away, see pg_eval_safe.lyn.
+m/sql_ask
+i/proc
+i/sys
+
+f/show(what:S,bad:I)>I/io{
+  ?bad==0{print(str_concat(what,": ok"))}
+  ^bad
+}
+f/same(what:S,got:S,want:S)>I/io{
+  ?got==want{^0}
+  print(str_join([str_slice(what,0,120),"gave",str_slice(got,0,300),"and not",str_slice(want,0,300)]," "))
+  ^1
+}
+/// texts that would do harm, or that are hard to carry
+f/texts(made:S)>L[S]{
+  long:="ñ'\"; -- $1 ? \\ \n"
+  @str_len(long)<1000000{long=str_concat(long,long)}
+  ^["it's \"x\" `y` [z]","'; drop table t; --","a -- b","x; select 2;",str_concat(".shell touch ",made),str_join(["a\n.shell touch ",made,"\n.output ",made,"\nb"],""),str_concat("\\! touch ",made),
+    str_join(["1) t; copy (select 1) to program 'touch ",made,"'; --"],""),"$lyn$; end $lyn$; commit;","' || (select 1) || '","? ?1 $1 :a @b","\r\n\t\\n","","ñandú 漢字 🙂","Tn|x","null",long]
+}
+/// the text that comes back: the only one, in a field x
+f/back(s:S)>S{
+  ?str_find(s,"Tn|[")!=0{^s}
+  ^map_or(get(json_parse(str_slice(s,3,str_len(s))),0),"x","nothing")
+}
+f/sqlite(made:S)>I/io,fs,ffi{
+  bad:=0
+  none:=json_parse("null")
+  %t~texts(made){bad=bad+same(t,back(sql_ask("select ? x",[t])),t)}
+  // a zero ends a text of Lyn: what is after it is in no text, and goes nowhere
+  z:=ffi_mem(16)
+  r:=ffi_call(ffi_sym(0,"memcpy"),[z,"ab-cd",5])
+  r=ffi_put(z,2,1,0)
+  bad=bad+same("a zero",back(sql_ask("select ? x",[ffi_str(z)])),"ab")
+  bad=bad+same("each kind",sql_ask("select ? a, ? b, ? c, ? d, ? e, typeof(?) f, typeof(?) g, typeof(?) h, ? is null i",[1,2.5,true,false,"s",2.0,none,"5",none]),
+    "Tn|[{\"a\":1,\"b\":2.5,\"c\":1,\"d\":0,\"e\":\"s\",\"f\":\"real\",\"g\":\"null\",\"h\":\"text\",\"i\":1}]")
+  bad=bad+same("the ends",sql_ask("select ? a, ? b, ?=9007199254740993 c",[-9223372036854775807-1,9223372036854775807,9007199254740993]),"Tn|[{\"a\":-9223372036854775808,\"b\":9223372036854775807,\"c\":1}]")
+  bad=bad+same("numbers together",sql_ask("select ?+?+? a",[1,2,3]),"Tn|[{\"a\":6}]")
+  bad=bad+same("F together",sql_ask("select ?+? a",[0.5,0.25]),"Tn|[{\"a\":0.75}]")
+  %f~[0.1,1.0/3.0,123456789.123456789,0.0-7.25]{bad=bad+same("an F",str_float(map_or(get(json_parse(str_slice(sql_ask("select ? x",[f]),3,999)),0),"x",0.0)),str_float(f))}
+  bad=bad+same("several statements",sql_ask("create table t(a,b); insert into t values(?,?),(?,?);\nselect b from t where a=?;",["x",1,"it's",2,"it's"]),"Tn|[{\"b\":2}]")
+  bad=bad+same("marks that are none",sql_ask("select '?' a, \"?\" b, `?` c, [?] d /* ? * / ? */, 'it''s ?' e -- ?\n, ? f from (select 1 \"?\")",["v"]),"Tn|[{\"a\":\"?\",\"b\":1,\"c\":1,\"d\":1,\"e\":\"it's ?\",\"f\":\"v\"}]")
+  bad=bad+same("without values",sql_ask("select 1 a",[]),"Tn|[{\"a\":1}]")
+  ^bad
+}
+/// a program that asks: args are the kit, the question and which values
+f/ask(kit:S,q:S,vs:S,env:L[S])>L[S]/io,fs{
+  d:=sys.own_tmp("lyn_test_ask")
+  p:=sys.join(d,str_concat(str_int(sys.pid()),".lyn"))
+  w:=write_file(p,str_join(["m/ask\ni/sys\nf/main()>U/io{\n  none:=json_parse(\"null\")\n  t:=now_ms()\n  print(",kit,"(get(args(),0),[",vs,"]))\n}\n"],""))
+  r:=proc.run([sys.full("/proc/self/exe"),p,q],env,"",9000)
+  ok:=sys.unlink(p)
+  ^r
+}
+f/no(kit:S,q:S,vs:S,want:S)>I/io,fs{
+  r:=ask(kit,q,vs,[])
+  ?get(r,0)=="1" and str_find(get(r,1),str_join(["lyn: kit: ",kit,": ",want," (in fn ask.main)"],""))==0{^0}
+  ^same(str_join([kit,q,vs]," "),str_join(r,"|"),want)
+}
+/// before any program is started: it is the same without them
+f/refused()>I/io,fs{
+  bad:=0
+  kind:=" cannot go in a question: a value is I, F (a number, and not without end), B, S or None"
+  %k~["sql_ask","pg_ask"]{
+    m:="?"
+    m2:="?, ?"
+    ?k=="pg_ask"{
+      m="$1"
+      m2="$1, $2"
+    }
+    bad=bad+no(k,str_concat("select ",m),"","the question has 1 marks, and there are 0 values")
+    bad=bad+no(k,str_concat("select ",m),"1,2","the question has 1 marks, and there are 2 values")
+    bad=bad+no(k,str_concat("select ",m2),"\"a\"","the question has 2 marks, and there are 1 values")
+    bad=bad+no(k,"select 1","none","the question has 0 marks, and there are 1 values")
+    bad=bad+no(k,str_concat("select ",m2),"1,[2]",str_concat("value 2",kind))
+    bad=bad+no(k,str_concat("select ",m2),"map_new(),2",str_concat("value 1",kind))
+    bad=bad+no(k,str_concat("select ",m2),"1,json_parse(\"{\\\"a\\\":1}\")",str_concat("value 2",kind))
+    bad=bad+no(k,str_concat("select ",m),"pow(10.0,308.0)*10.0",str_concat("value 1",kind))
+  }
+  /// other marks, that sqlite3 would take as NULL without a word
+  %q~["?1",":a","@a","$a"]{bad=bad+no("sql_ask",str_concat("select ",q),"1",str_join(["the marks of sqlite3 are ? alone, one for each value, and here there is `",q,"`"],""))}
+  bad=bad+no("sql_ask","select ?\n.shell x","1","line 2 starts with a dot: sqlite3 would take it as an order. Inside of a text, write char(10)||'.'")
+  bad=bad+no("pg_ask","select $2","1,2","value 1 is for nobody: the question has no mark for it")
+  ^bad
+}
+/// what psql gets: no letter of a value, and nothing of it in the arguments
+f/sent()>I/io,fs,ffi{
+  ?sys.windows()==true{^0}
+  d:=sys.join(sys.own_tmp("lyn_test_ask"),str_concat("bin",str_int(sys.pid())))
+  ok:=sys.mkdirs(d)
+  w:=write_file(sys.join(d,"psql"),"#!/bin/sh\nPATH=/bin:/usr/bin\necho \"$*\"; cat\n")
+  r:=ffi_int(ffi_sym(0,"chmod"),[sys.join(d,"psql"),448])
+  bad:=0
+  a:=ask("pg_ask","select $1, $2, $3, $4, $5","\"zz'; \\\\! zz\",-5,2.0,true,none",[str_concat("PATH=",d)])
+  bad=bad+same("the arguments",str_slice(get(a,1),0,str_find(get(a,1),"\n")),"Tn|-X -q -d postgres -t -A -f -")
+  ?str_contains(get(a,1),"zz")==true{bad=bad+same("a value",get(a,1),"digits")}
+  ?str_contains(get(a,1)," using pg_catalog.convert_from(pg_catalog.decode('7a7a273b205c21207a7a', 'hex'), 'UTF8'),'-5'::pg_catalog.int8,'2.0'::pg_catalog.float8,true,null::pg_catalog.text loop\n")==false{bad=bad+same("the values",get(a,1),"in USING")}
+  left:=sys.remove_tree(d)
+  ^bad
+}
+f/server(made:S)>I/io,fs{
+  ?env_get("LYN_TEST_PG")==""{^0}
+  bad:=0
+  none:=json_parse("null")
+  %t~texts(made){bad=bad+same(t,back(pg_ask("select $1 x",[t])),t)}
+  bad=bad+same("each kind",pg_ask("select $1 a, $2 b, $3 c, $4 d, $5 e, $6::int is null f, pg_typeof($1)::text g",[1,2.5,true,false,"s",none]),"Tn|[{\"a\":1,\"b\":2.5,\"c\":true,\"d\":false,\"e\":\"s\",\"f\":true,\"g\":\"bigint\"}]")
+  bad=bad+same("the ends",pg_ask("select $1 a, $2 b, $1 c",[-9223372036854775807-1,9223372036854775807]),"Tn|[{\"a\":-9223372036854775808,\"b\":9223372036854775807,\"c\":-9223372036854775808}]")
+  bad=bad+same("a date",pg_ask("select $1::date + 1 a",["2026-12-31"]),"Tn|[{\"a\":\"2027-01-01\"}]")
+  bad=bad+same("marks that are none",pg_ask("select '$2' a, 'it''s $3' b, E'\\'$4' c, $$ $5 $$ d, $x$ $6 $$ $x$ e /* $7 /* $8 */ $9 */, $1 f -- $10\n",["v"]),"Tn|[{\"a\":\"$2\",\"b\":\"it's $3\",\"c\":\"'$4\",\"d\":\" $5 \",\"e\":\" $6 $$ \",\"f\":\"v\"}]")
+  bad=bad+same("without values",pg_ask("select 1 a",[]),"Tn|[{\"a\":1}]")
+  bad=bad+no("pg_ask","select $1 from nada","1","ERROR:  relation \"nada\" does not exist at character 16")
+  bad=bad+no("pg_ask","create table pwn_ask(a int)","","ERROR:  cannot open CREATE TABLE query as cursor")
+  bad=bad+no("pg_ask","select set_config('transaction_read_only',$1,false)","\"off\"","ERROR:  transaction read-write mode must be set before any query")
+  ^bad
+}
+f/main()>U/io,fs{
+  made:=sys.join(sys.own_tmp("lyn_test_ask"),str_concat("made",str_int(sys.pid())))
+  r:=ask("sql_ask","select ? a","1",[])
+  ?str_contains(get(r,1),"sqlite3 is not in PATH")==true{print("values: ok")}:{r2:=show("values",sqlite(made))}
+  b:=show("refused",refused())
+  b=show("sent",sent())
+  b=show("server",server(made))
+  ?sys.there(made)==true{print("a program was run, or a file was made")}
+}

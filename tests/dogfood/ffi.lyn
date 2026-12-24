@@ -8,7 +8,7 @@
 // expect: 59 -1 -1
 // expect: 3 -2
 m/ffitest
-f/main()>U/io{
+f/main()>U/io,ffi{
   c:=0
   print(ffi_call(ffi_sym(c,"strlen"),["hola"]))
   print(ffi_callf(ffi_sym(c,"pow"),[2.0,10.0]))

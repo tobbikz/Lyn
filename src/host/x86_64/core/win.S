@@ -5215,10 +5215,23 @@ w_exec:	subq	$264, %rsp			/* 80 STARTUPINFO (104)  192 what comes back (24)  216
 8:	addq	$264, %rsp
 	movq	$-2, %rax
 	ret
-9:	movl	244(%rsp), %eax
+9:	movl	244(%rsp), %ecx			/* why Windows did not start it */
 	addq	$264, %rsp
+	movq	$-2, %rax
+	cmpl	$2, %ecx			/* it is not there any more */
+	je	91f
+	movq	$-13, %rax
+	cmpl	$5, %ecx			/* denied */
+	je	91f
+	cmpl	$225, %ecx			/* denied, or taken away: Windows says that it has a virus */
+	je	91f
+	cmpl	$226, %ecx
+	je	91f
+	movq	$-26, %rax
+	cmpl	$32, %ecx			/* somebody has it open: we, most times */
+	je	91f
 	movq	$-8, %rax			/* it is no program */
-	ret
+91:	ret
 	.section .rodata
 	.balign	2
 	.section .bss.core,"aw",@nobits

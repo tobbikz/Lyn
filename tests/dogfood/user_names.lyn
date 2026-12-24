@@ -5,6 +5,7 @@
 m/user_names
 i/sys
 i/proc
+i/qamade
 
 /// what the program text says when it runs in some way: "" , "prof" or "--aot"
 f/says(me:S,dir:S,text:S,how:S)>S/io,fs{
@@ -12,15 +13,17 @@ f/says(me:S,dir:S,text:S,how:S)>S/io,fs{
   write_file(file,str_concat("m/a\ni/other\n",text))
   ?how=="prof"{^str_join(proc.run_quiet([me,"prof",file],[],"",20000),"|")}
   ?how=="--aot"{
-    r:=proc.run_quiet([me,"--aot",file,"-o",str_concat(dir,"/a")],[],"",20000)
-    ^str_join(proc.run_quiet([str_concat(dir,"/a")],[],"",20000),"|")
+    why:=qamade.file(file,str_concat(dir,"/a"),[])
+    ?why!=""{^why}
+    ^str_join(qamade.run([str_concat(dir,"/a")],[],20000),"|")
   }
   ^str_join(proc.run([me,file],[],"",20000),"|")
 }
 f/try(me:S,dir:S,text:S,want:S)>I/io,fs{
   %how~["","prof","--aot"]{
     got:=says(me,dir,text,how)
-    ?got!=want{
+    /// taken|: made.run said it, and nothing is known of this one
+    ?got!=want and got!="taken|"{
       print(str_join(["FAIL",how,text,"want",want,"got",got]," "))
       ^1
     }
@@ -58,7 +61,7 @@ f/main()>U/io,fs{
   bad=bad+try(me,d,str_join([decl,"f/main()>U/io{\n",use,"}\n"],""),want)
   // print too, in a loop, in a closure, and as a value that another module calls: there it is still the one of this module
   own:="f/str_len(s:S)>I{^99}\nf/str_concat(a:S,b:S)>S{^str_join([b,a],\"-\")}\nf/abs(n:I)>I{^n*2}\nf/str_upper(s:S)>S{^\"mine\"}\nf/wrapping_add(a:I,b:I)>I{^-1}\n"
-  bad=bad+try(me,d,"f/print(x:S)>U/io{r:=ffi_call(ffi_sym(0,\"write\"),[1,\"mine\\n\",5])}\nf/main()>U/io{print(\"a\") a.print(\"b\")}\n","0|mine\nmine\n")
+  bad=bad+try(me,d,"f/print(x:S)>U/io,ffi{r:=ffi_call(ffi_sym(0,\"write\"),[1,\"mine\\n\",5])}\nf/main()>U/io{print(\"a\") a.print(\"b\")}\n","0|mine\nmine\n")
   bad=bad+try(me,d,str_concat(own,"f/main()>U/io{\n  s:=\"\"\n  %k~range(0,3){s=str_concat(s,\"ab\")}\n  print(s)\n  g:=str_len\n  f:=|z|str_len(z)+abs(3)\n  print([str_len(\"abc\"),a.str_len(\"abc\"),g(\"abc\"),f(\"abc\"),other.with(str_len,\"abc\"),other.with(g,\"abc\")])\n}\n"),"0|ab-ab-ab-\n[99, 99, 99, 105, 99, 99]\n")
   // what the other modules call is what they called before, and theirs is called by its whole name
   bad=bad+try(me,d,str_concat(own,"f/main()>U/io{print([other.str_len(\"a\"),other.size(\"a\"),other.far(1),other.bare(\"abc\"),other.add()]) print(other.up(\"q\"))}\n"),"0|[777, 777, 1001, 3, 3]\nQX\n")
@@ -70,7 +73,7 @@ f/main()>U/io,fs{
   ?str_find(got,"1|lyn: E506: recursion limit")!=0{bad=bad+1 print(got)}
   // the types are those of the one that is called
   got=says(me,d,"f/str_len(s:S)>S{^s}\nf/main()>U/io{print(str_len(\"abc\")+1)}\n","")
-  ?str_find(got,"1|lyn: check: bin Int")!=0{bad=bad+1 print(got)}
+  ?str_find(got,"1|lyn: E320: `+` is for numbers, and here it gets S")!=0{bad=bad+1 print(got)}
   got=says(me,d,"f/str_len(a:I,b:I)>I{^a}\nf/main()>U/io{print(str_len(\"abc\"))}\n","")
   ?str_find(got,"1|lyn: check: type: `str_len` takes 2 argument(s), got 1")!=0{bad=bad+1 print(got)}
   ok:=sys.remove_tree(d)

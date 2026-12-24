@@ -9,7 +9,7 @@ i/hash
 ///   big.rsa_sign(...)  big.ec_sign(...)   with a key of our own
 /// Numbers come as bytes, the highest first, as certificates have them (x25519: the lowest first).
 
-f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
+f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
 f/g(h:I,o:I)>I/io{^ffi_get(h,o,8)}
 /// memory full of zeros
 .f/zero(n:I)>I/io{

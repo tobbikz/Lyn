@@ -1,7 +1,7 @@
 // expect: 111101111011110222222203304444
 // expect: 0
 m/lex
-f/main()>U/io{
+f/main()>U/io,ffi{
   s:="from with user 'it''s' 12 -- x"
   n:=str_len(s)
   a:=ffi_mem(n+1)

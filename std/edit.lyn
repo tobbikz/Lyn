@@ -12,7 +12,7 @@ i/win
 ///   168 column kept by Up and Down (-1)  176 last operation  184 undo  192 how many
 ///   200 redo  208 how many  216 classes for colours  224 classes are current
 
-f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
+f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
 .f/g(e:I,o:I)>I/io{^ffi_get(e,o,8)}
 .f/p(e:I,o:I,v:I)>I/io{^ffi_put(e,o,8,v)}
 

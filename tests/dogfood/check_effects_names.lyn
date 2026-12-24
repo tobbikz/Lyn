@@ -1,0 +1,30 @@
+// expect: ok
+// The effects that a function says are ones that there are (E322).
+m/check_effects_names
+i/sys
+i/proc
+
+/// what is in the file. how: [] runs it, ["--check"] does not. want "" when it has to be right
+f/try(dir:S,how:L[S],text:S,want:S)>I/io,fs{
+  file:=str_concat(dir,"/a.lyn")
+  write_file(file,text)
+  args:=[sys.full("/proc/self/exe")]
+  %h~how{args=push(args,h)}
+  out:=str_join(proc.run(push(args,file),[],"",20000),"|")
+  ?want==""{?str_find(out,"0|")==0{^0}}:{?str_find(out,str_join(["1|lyn: ",want," in "],""))==0{^0}}
+  print(str_join(["FAIL",text,"want",want,"got",out]," "))
+  ^1
+}
+f/main()>U/io,fs{
+  d:=sys.own_tmp("check_effects_names")
+  bad:=0
+  c:=["--check"]
+  bad=bad+try(d,c,"m/a\nf/g()>I/io,zapato{^1}\nf/main()>U/io{print(1)}\n","line 2: E322: there is no effect `zapato`: there are io, fs, net, ffi, xc and tui, and bio, medic, climate, robotics, finance and law")
+  bad=bad+try(d,c,"m/a\nf/g()>I/nte{^1}\nf/main()>U/io{print(1)}\n","line 2: E322: there is no effect `nte`: there are io, fs, net, ffi, xc and tui, and bio, medic, climate, robotics, finance and law")
+  bad=bad+try(d,c,"m/a\nf/g()>I/fz{^1}\nf/main()>U/io{print(1)}\n","line 2: E322: there is no effect `fz`: is it `fs`?")
+  bad=bad+try(d,[],"m/a\nf/g()>I/io,neet{^1}\nf/main()>U/io{print(1)}\n","line 2: E322: there is no effect `neet`: is it `net`?")
+  bad=bad+try(d,[],"m/a\nf/g()>I/io,fs,net,ffi,xc,tui{^1}\nf/main()>U/io{print(1)}\n","")
+  bad=bad+try(d,[],"m/a\nf/g()>I/bio,medic,climate,robotics,finance,law{^1}\nf/main()>U/io{print(1)}\n","")
+  ok:=sys.remove_tree(d)
+  ?bad==0{print("ok")}
+}

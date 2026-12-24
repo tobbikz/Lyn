@@ -1,0 +1,49 @@
+// expect: ok
+// Wrong arguments for functions of the language (E319): when --check knows the type it says so, and when nobody knows it before, the
+// program ends with a normal error. Never with a signal, and never with an answer that is not true.
+m/check_builtins
+i/sys
+i/proc
+
+/// what is in main. how: [] runs it, ["--check"] does not. want "" when it has to be right
+f/try(dir:S,how:L[S],body:S,want:S)>I/io,fs{
+  file:=str_concat(dir,"/a.lyn")
+  write_file(file,str_join(["m/a\nr/P{x:I}\nf/main()>U/io,fs{\n",body,"\n}\n"],""))
+  args:=[sys.full("/proc/self/exe")]
+  %h~how{args=push(args,h)}
+  out:=str_join(proc.run(push(args,file),[],"",20000),"|")
+  ?want==""{?str_find(out,"0|")==0{^0}}:{?str_find(out,str_join(["1|lyn: E319: ",want],""))==0{^0}}
+  print(str_join(["FAIL",body,"want",want,"got",out]," "))
+  ^1
+}
+f/no(f:S,want:S,n:S,got:S)>S{^str_join(["`",f,"` takes ",want," as argument ",n,", and here it gets ",got," (in fn a.main)"],"")}
+f/main()>U/io,fs{
+  d:=sys.own_tmp("check_builtins")
+  bad:=0
+  c:=["--check"]
+  bad=bad+try(d,c,"print(str_len(5))",no("str_len","S","1","I"))
+  bad=bad+try(d,c,"print(str_concat(\"a\",5))",no("str_concat","S","2","I"))
+  bad=bad+try(d,c,"x:=write_file(\"p\",5)",no("write_file","S","2","I"))
+  bad=bad+try(d,c,"print(join3(\"a\",\"b\",2.5))",no("join3","S","3","F"))
+  bad=bad+try(d,c,"print(str_upper([1]))",no("str_upper","S","1","L[I]"))
+  bad=bad+try(d,c,"n:=[1] print(str_len(n))",no("str_len","S","1","L[I]"))
+  bad=bad+try(d,c,"p:=P{x:1} print(str_trim(p))",no("str_trim","S","1","P"))
+  bad=bad+try(d,c,"print(str_len(str_find(\"a\",\"b\")))",no("str_len","S","1","I"))
+  bad=bad+try(d,c,"print(abs(\"a\"))",no("abs","I","1","S"))
+  bad=bad+try(d,c,"print(abs(-2.5))",no("abs","I","1","F"))
+  bad=bad+try(d,c,"print(list_sum(5))",no("list_sum","L","1","I"))
+  bad=bad+try(d,c,"print(keys([1]))",no("keys","M or a record","1","L[I]"))
+  bad=bad+try(d,[],"print(str_len(json_parse(\"5\")))",no("str_len","S","1","I"))
+  bad=bad+try(d,[],"print(str_len(json_parse(\"true\")))",no("str_len","S","1","B"))
+  bad=bad+try(d,[],"print(str_concat(\"a\",json_parse(\"5\")))",no("str_concat","S","2","I"))
+  bad=bad+try(d,[],"print(str_concat(json_parse(\"[1]\"),\"b\"))",no("str_concat","S","1","L"))
+  bad=bad+try(d,[],"x:=write_file(\"p\",json_parse(\"5\"))",no("write_file","S","2","I"))
+  bad=bad+try(d,[],"print(join3(\"a\",\"b\",json_parse(\"2.5\")))",no("join3","S","3","F"))
+  bad=bad+try(d,[],"s:=\"\" %k~range(0,3){s=str_concat(s,json_parse(\"5\"))} print(s)",no("str_concat","S","2","I"))
+  bad=bad+try(d,[],"n:=0 %k~range(0,3){n=n+str_len(get([json_parse(\"5\")],0))} print(n)",no("str_len","S","1","I"))
+  bad=bad+try(d,[],"print(str_len(\"abc\")) print(abs(-2)) print(td_ones(2))","")
+  bad=bad+try(d,[],"s:=\"\" %k~[\"a\",\"b\"]{s=str_concat(s,k)} print(s)","")
+  bad=bad+try(d,[],"j:=json_parse(\"{\\\"k\\\":\\\"v\\\"}\") print(join3(\"a\",j.k,str_concat(j.k,\"c\"))) print(str_len(j.k))","")
+  ok:=sys.remove_tree(d)
+  ?bad==0{print("ok")}
+}

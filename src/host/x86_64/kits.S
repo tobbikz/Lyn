@@ -46,7 +46,11 @@ kit_call:
 	jbe	.Lcs_user
 	cmpl	$4, %eax
 	je	.Lcore_direct
-	jmp	.Lkits
+	cmpl	$6, %eax
+	jne	.Lkits
+	movq	16(%rbx), %rdi
+	call	kg_call
+	jmp	.Lret
 .Lcs_spine:
 	movq	16(%rbx), %rbx
 	pushq	%r15
@@ -89,7 +93,7 @@ kit_call:
 	movq	%r14, %rdi
 	call	cs_core
 	testl	%eax, %eax
-	jne	.Lcore_direct
+	jne	.Lcore_again
 	movl	$2, %edi
 	xorl	%esi, %esi
 	call	cs_note
@@ -263,6 +267,17 @@ kit_call:
 	jne	.Lcore
 	leaq	k_tainted(%rip), %r14
 .Lcore:
+	call	kg_find
+	testq	%rax, %rax
+	je	2f
+	movq	%rax, %rbx
+	movq	%rax, %rsi
+	movl	$6, %edi
+	call	cs_note
+	movq	%rbx, %rdi
+	call	kg_call
+	jmp	.Lret
+2:
 	movq	%r15, %rdi
 	movq	%r14, %rsi
 	movq	%r13, %rdx
@@ -284,6 +299,13 @@ kit_call:
 	movl	%r12d, %ecx
 	call	kit_core
 	jmp	.Lret
+.Lcore_again:					/* another module has a function with that name */
+	call	kg_find
+	testq	%rax, %rax
+	je	.Lcore_direct
+	movq	%rax, %rdi
+	call	kg_call
+	jmp	.Lret
 .Lcore_direct:
 	movq	%r15, %rdi
 	movq	%r14, %rsi
@@ -301,28 +323,12 @@ kit_call:
 .Lsql:
 	call	kit_arg1_str
 	movq	%rax, %rbx
-	movq	%rax, %rdi
+	leaq	k_sql(%rip), %rax
+	movq	%rax, k_who(%rip)
+	movq	%rbx, %rdi
 	call	kit_no_dots
-	subq	$48, %rsp
-	leaq	sql_prog(%rip), %rax
-	movq	%rax, (%rsp)
-	leaq	sql_o1(%rip), %rax
-	movq	%rax, 8(%rsp)
-	leaq	sql_o2(%rip), %rax
-	movq	%rax, 16(%rsp)
-	leaq	sql_o3(%rip), %rax
-	movq	%rax, 24(%rsp)
-	leaq	sql_o4(%rip), %rax
-	movq	%rax, 32(%rsp)
-	movq	$0, 40(%rsp)
-	movq	%rsp, %rdi
-	leaq	k_none(%rip), %rsi
-	movq	%rbx, %rdx
-	leaq	k_none(%rip), %rcx
-	leaq	sql_why(%rip), %r8
-	xorl	%r9d, %r9d
-	call	kit_ask
-	addq	$48, %rsp
+	movq	%rbx, %rdi
+	call	kit_sqlite
 	jmp	.Lsetstr
 
 .Lsh:
@@ -344,63 +350,47 @@ kit_call:
 
 .Lpg:
 	call	kit_arg1_str
-	movq	%rax, %rdi
-	call	kit_hex
 	movq	%rax, %rbx
-	subq	$80, %rsp
-	leaq	pg_env(%rip), %rdi
-	call	getenv@PLT
-	testq	%rax, %rax
-	je	1f
-	cmpb	$0, (%rax)
-	jne	2f
-1:	leaq	pg_db(%rip), %rax
-2:	movq	%rax, 32(%rsp)
-	leaq	pg_prog(%rip), %rax
-	movq	%rax, (%rsp)
-	leaq	pg_o1(%rip), %rax
-	movq	%rax, 8(%rsp)
-	leaq	pg_o2(%rip), %rax
-	movq	%rax, 16(%rsp)
-	leaq	pg_o3(%rip), %rax
-	movq	%rax, 24(%rsp)
-	leaq	pg_o5(%rip), %rax
-	movq	%rax, 40(%rsp)
-	leaq	pg_o6(%rip), %rax
-	movq	%rax, 48(%rsp)
-	leaq	pg_o7(%rip), %rax
-	movq	%rax, 56(%rsp)
-	leaq	pg_o8(%rip), %rax
-	movq	%rax, 64(%rsp)
-	movq	$0, 72(%rsp)
-	movq	%rsp, %rdi
-	leaq	pg_pre(%rip), %rsi
-	movq	%rbx, %rdx
-	leaq	pg_suf(%rip), %rcx
-	leaq	pg_why(%rip), %r8
-	movl	$1, %r9d
-	call	kit_ask
-	addq	$80, %rsp
+	leaq	k_pg(%rip), %rax
+	movq	%rax, k_who(%rip)
+	movq	%rbx, %rdi
+	leaq	pg_whole(%rip), %rsi
+	call	kit_psql
 	jmp	.Lsetstr
 
 .Lhtml:
-	call	kit_arg1_str
-	movq	%rax, %rbx
-	leaq	html_path(%rip), %rdi
-	movq	%rbx, %rsi
-	call	kit_write
-	leaq	html_cmd(%rip), %rdi
-	call	kit_popen_taint
-	jmp	.Lsetstr
-
+	leaq	k_is_html(%rip), %r8
+	jmp	1f
 .Lcss:
+	leaq	k_is_css(%rip), %r8
+1:	pushq	%r8
 	call	kit_arg1_str
+	popq	%r8
 	movq	%rax, %rbx
-	leaq	css_path(%rip), %rdi
-	movq	%rbx, %rsi
-	call	kit_write
-	leaq	css_cmd(%rip), %rdi
-	call	kit_popen_taint
+	subq	$4096+48, %rsp			/* this same Lyn: --eval tools/markup.lyn html */
+	leaq	k_self(%rip), %rax
+	movq	%rax, (%rsp)
+	leaq	k_eval(%rip), %rax
+	movq	%rax, 8(%rsp)
+	leaq	48(%rsp), %rax
+	movq	%rax, 16(%rsp)
+	movq	%r8, 24(%rsp)
+	movq	$0, 32(%rsp)
+	call	lyn_root
+	leaq	48(%rsp), %rdi
+	movl	$4096, %esi
+	leaq	k_markup(%rip), %rdx
+	movq	%rax, %rcx
+	xorl	%eax, %eax
+	call	al_snprintf
+	movq	%rsp, %rdi
+	leaq	k_none(%rip), %rsi
+	movq	%rbx, %rdx
+	leaq	k_none(%rip), %rcx
+	leaq	k_markwhy(%rip), %r8
+	xorl	%r9d, %r9d
+	call	kit_ask
+	addq	$4096+48, %rsp
 	jmp	.Lsetstr
 
 .Lhwrite:
@@ -518,6 +508,207 @@ kit_call:
 	popq	%r12
 	popq	%rbx
 	ret
+
+/* r14 a name > rax what it takes, a letter for each argument, 0 when it is not in kg_tab */
+	.type	kg_find, @function
+kg_find:
+	pushq	%rbx
+	leaq	kg_tab(%rip), %rbx
+1:	cmpb	$0, (%rbx)
+	je	8f
+	movq	%rbx, %rdi
+	movq	%r14, %rsi
+	call	strcmp@PLT
+	movl	%eax, %ecx
+2:	incq	%rbx				/* past the name */
+	cmpb	$0, -1(%rbx)
+	jne	2b
+	movq	%rbx, %rax
+	testl	%ecx, %ecx
+	je	9f
+3:	incq	%rbx				/* and past what it takes */
+	cmpb	$0, -1(%rbx)
+	jne	3b
+	jmp	1b
+8:	xorl	%eax, %eax
+9:	popq	%rbx
+	ret
+	.size	kg_find, .-kg_find
+
+/* a call of the core as kit_call has it (r12d r13 r14 r15), with what it takes at rdi: the core does not look at the kinds of its arguments, so
+ * they are looked at here, each one once, and it gets them as values */
+	.type	kg_call, @function
+kg_call:
+	pushq	%rbp
+	movq	%rsp, %rbp
+	pushq	%rbx
+	pushq	%r13
+	subq	$352, %rsp			/* 0 the arguments, 40 what they are in a call, 128 their values, 328 which */
+	andq	$-16, %rsp
+	movq	%rdi, %rbx
+	call	strlen@PLT
+	cmpl	%r12d, %eax
+	jne	8f
+	movq	$0, 328(%rsp)
+1:	movq	328(%rsp), %rdi
+	cmpl	%r12d, %edi
+	jge	7f
+	leaq	(%rdi,%rdi,4), %rdx
+	leaq	128(%rsp,%rdx,8), %rdx
+	movq	%rdi, %rcx
+	shlq	$4, %rcx
+	leaq	40(%rsp,%rcx), %rcx
+	movq	$16, (%rcx)
+	movq	%rdx, 8(%rcx)
+	movq	%rcx, (%rsp,%rdi,8)
+	call	sp_eval
+	movq	328(%rsp), %rdi
+	leaq	(%rdi,%rdi,4), %rdx
+	leaq	128(%rsp,%rdx,8), %rdx
+	movl	(%rdx), %ecx			/* what it is */
+	movzbl	(%rbx,%rdi), %eax
+	leaq	kg_i(%rip), %rsi
+	cmpl	$'i', %eax
+	jne	2f
+	cmpl	$1, %ecx
+	je	6f
+	jmp	9f
+2:	leaq	kg_s(%rip), %rsi
+	cmpl	$'s', %eax
+	jne	3f
+	cmpl	$2, %ecx
+	je	6f
+	jmp	9f
+3:	leaq	kg_l(%rip), %rsi
+	cmpl	$'l', %eax
+	jne	4f
+	cmpl	$4, %ecx
+	je	6f
+	jmp	9f
+4:	leaq	kg_u(%rip), %rsi
+	cmpl	$'u', %eax
+	jne	5f
+	decl	%ecx
+	cmpl	$1, %ecx
+	jbe	6f
+	incl	%ecx
+	jmp	9f
+5:	cmpl	$'w', %eax
+	jne	6f
+	movq	%rdx, %rdi
+	call	kg_intent
+	testl	%eax, %eax
+	jne	6f
+	movl	128(%rsp), %ecx
+	leaq	kg_w(%rip), %rsi
+	jmp	9f
+6:	incq	328(%rsp)
+	jmp	1b
+7:	movq	%r15, %rdi
+	movq	%r14, %rsi
+	movq	%rsp, %rdx
+	movl	%r12d, %ecx
+	call	surf_host_call
+	testl	%eax, %eax
+	jne	71f
+	movq	%r15, %rdi
+	movq	%r14, %rsi
+	movq	%rsp, %rdx
+	movl	%r12d, %ecx
+	call	kit_core
+71:	leaq	-16(%rbp), %rsp
+	popq	%r13
+	popq	%rbx
+	popq	%rbp
+	ret
+8:	leaq	kg_many(%rip), %rdi
+	movq	%r14, %rsi
+	movl	%eax, %edx
+	movl	%r12d, %ecx
+	xorl	%eax, %eax
+	call	al_die
+9:	movl	328(%rsp), %edi
+	incl	%edi
+/* the argument edi, from 1, of the function r14, that takes rsi, is ecx */
+	.globl	kg_wrong
+kg_wrong:
+	pushq	%rdi
+	movl	%ecx, %edi
+	call	kg_kind
+	popq	%rcx
+	movq	%rax, %r8
+	movq	%rsi, %rdx
+	movq	%r14, %rsi
+	leaq	kg_no(%rip), %rdi
+	xorl	%eax, %eax
+	call	al_die
+	.size	kg_call, .-kg_call
+
+/* is the value rdi what intent() makes, with a text, a number, two texts and an I? > eax 1. Who has one takes its fields by their place */
+	.globl	kg_intent
+	.type	kg_intent, @function
+kg_intent:
+	cmpl	$6, (%rdi)
+	jne	8f
+	cmpl	$5, 32(%rdi)
+	jne	8f
+	pushq	24(%rdi)
+	movq	16(%rdi), %rdi
+	leaq	kg_int(%rip), %rsi
+	call	strcmp@PLT
+	popq	%rdx
+	testl	%eax, %eax
+	jne	8f
+	cmpl	$2, 8(%rdx)
+	jne	8f
+	cmpl	$2, 104(%rdx)
+	jne	8f
+	cmpl	$2, 152(%rdx)
+	jne	8f
+	cmpl	$1, 200(%rdx)
+	jne	8f
+	movl	$1, %eax
+	cmpl	$1, 56(%rdx)
+	je	9f
+	cmpl	$5, 56(%rdx)
+	je	9f
+8:	xorl	%eax, %eax
+9:	ret
+	.size	kg_intent, .-kg_intent
+
+/* edi what a value is > rax how it is said. The others are kept */
+	.globl	kg_kind
+	.type	kg_kind, @function
+kg_kind:
+	leaq	kg_kinds(%rip), %rax
+	cmpl	$12, %edi
+	ja	2f
+1:	decl	%edi
+	js	3f
+11:	incq	%rax
+	cmpb	$0, -1(%rax)
+	jne	11b
+	jmp	1b
+2:	leaq	kg_kinds(%rip), %rax
+3:	ret
+	.size	kg_kind, .-kg_kind
+	.section	.rodata
+kg_kinds: .string "something else", "I", "S", "B", "L", "F", "a record", "a function", "None, or a value of an enum", "a function", "a function", "F", "M"
+kg_i:	.string	"I"
+kg_s:	.string	"S"
+kg_l:	.string	"L"
+kg_u:	.string	"S or I"
+kg_w:	.string	"an intent with a text, a number, two texts and an I"
+kg_int:	.string	"Intent"
+kg_no:	.string	"E319: `%s` takes %s as argument %d, and here it gets %s"
+kg_many: .string "E303: %s takes %d arguments, not %d"
+kg_tab:						/* i I  s S  l L  u S or I  w an Intent  . anything */
+	.string	"abs", "i", "clamp", "iii", "list_sum", "l", "list_rev", "l", "list_pop", "l", "list_set", "li.", "list_slice", "lii"
+	.string	"str_len", "s", "str_concat", "ss", "join3", "sss", "str_slice", "sii", "str_contains", "ss", "taint", "u"
+	.string	"wire_inbox_put", "s", "wire_out", "sussu", "h_offer", "suu", "handshake_offer", "suu", "h_claim", "s", "handshake_claim", "s"
+	.string	"intent_wire", "w"
+	.byte	0
+	.text
 
 /* remember r14 as kind edi, target rsi. Any stack alignment */
 	.type	cs_note, @function
@@ -875,7 +1066,8 @@ kit_write:
 	ret
 	.size	kit_write, .-kit_write
 
-/* What the walls of sql_eval leave open: the safe mode of sqlite3 (3.45) lets a question read files of this user with fsdir(), a table that its program has:
+/* sql_eval is for questions that the program wrote whole: what comes from outside goes as a value of sql_ask, below.
+ * What the walls of both leave open: the safe mode of sqlite3 (3.45) lets a question read files of this user with fsdir(), a table that its program has:
  * select data from fsdir('/etc/hostname'). Files are not written, and no program is run.
  * sqlite3 obeys a line that starts with a dot (.shell, .read, .output) as an order to itself. It only looks at the first byte of a line, and a line ends in \n.
  * Such a line inside of a text of several lines is refused too: to know that it is inside, the SQL would have to be read just as each sqlite3 does. rdi the SQL */
@@ -892,7 +1084,9 @@ kit_no_dots:
 	jne	2b
 	incl	%esi
 	jmp	1b
-3:	leaq	e_dot(%rip), %rdi
+3:	movl	%esi, %edx
+	movq	k_who(%rip), %rsi
+	leaq	e_dot(%rip), %rdi
 	xorl	%eax, %eax
 	call	al_die
 4:	ret
@@ -977,6 +1171,647 @@ kit_pg_said:
 10:	popq	%rbx
 	ret
 	.size	kit_pg_said, .-kit_pg_said
+
+/* what sqlite3 says to the text rdi > rax */
+	.type	kit_sqlite, @function
+kit_sqlite:
+	pushq	%rbx
+	movq	%rdi, %rbx
+	subq	$48, %rsp
+	leaq	sql_prog(%rip), %rax
+	movq	%rax, (%rsp)
+	leaq	sql_o1(%rip), %rax
+	movq	%rax, 8(%rsp)
+	leaq	sql_o2(%rip), %rax
+	movq	%rax, 16(%rsp)
+	leaq	sql_o3(%rip), %rax
+	movq	%rax, 24(%rsp)
+	leaq	sql_o4(%rip), %rax
+	movq	%rax, 32(%rsp)
+	movq	$0, 40(%rsp)
+	movq	%rsp, %rdi
+	leaq	k_none(%rip), %rsi
+	movq	%rbx, %rdx
+	leaq	k_none(%rip), %rcx
+	leaq	sql_why(%rip), %r8
+	xorl	%r9d, %r9d
+	call	kit_ask
+	addq	$48, %rsp
+	popq	%rbx
+	ret
+	.size	kit_sqlite, .-kit_sqlite
+
+/* what PostgreSQL says to the question rdi, with rsi what goes after it in the text of ours > rax */
+	.type	kit_psql, @function
+kit_psql:
+	pushq	%rbx
+	pushq	%r12
+	movq	%rsi, %r12
+	call	kit_hex
+	movq	%rax, %rbx
+	subq	$80, %rsp
+	leaq	pg_env(%rip), %rdi
+	call	getenv@PLT
+	testq	%rax, %rax
+	je	1f
+	cmpb	$0, (%rax)
+	jne	2f
+1:	leaq	pg_db(%rip), %rax
+2:	movq	%rax, 32(%rsp)
+	leaq	pg_prog(%rip), %rax
+	movq	%rax, (%rsp)
+	leaq	pg_o1(%rip), %rax
+	movq	%rax, 8(%rsp)
+	leaq	pg_o2(%rip), %rax
+	movq	%rax, 16(%rsp)
+	leaq	pg_o3(%rip), %rax
+	movq	%rax, 24(%rsp)
+	leaq	pg_o5(%rip), %rax
+	movq	%rax, 40(%rsp)
+	leaq	pg_o6(%rip), %rax
+	movq	%rax, 48(%rsp)
+	leaq	pg_o7(%rip), %rax
+	movq	%rax, 56(%rsp)
+	leaq	pg_o8(%rip), %rax
+	movq	%rax, 64(%rsp)
+	movq	$0, 72(%rsp)
+	movq	%rsp, %rdi
+	leaq	pg_pre(%rip), %rsi
+	movq	%rbx, %rdx
+	movq	%r12, %rcx
+	leaq	pg_why(%rip), %r8
+	movl	$1, %r9d
+	call	kit_ask
+	addq	$80, %rsp
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	kit_psql, .-kit_psql
+
+/* ---- sql_ask(question, values) and pg_ask(question, values): the values go apart ------------------------------------------------------------------
+ * sql_eval and pg_eval are for questions that the program wrote whole. Whatever comes from outside is a value here: ? in the question for sqlite3, $1 $2 for
+ * PostgreSQL. A value never touches the text of the question: a text goes as hexadecimal digits, in a line of ours, to the table where the shell of sqlite3
+ * looks for its parameters, or to the USING of plpgsql; so there is nothing in it for the shell, nor for the SQL. All of it goes by the input, as in *_eval.
+ * A value is I, F, B, S or None (NULL). sqlite3 has no B: it is 1 or 0. PostgreSQL gets int8, float8, bool and text, and does not guess: $1::date.
+ * To count the marks the question is read here: texts, names and comments are skipped as each engine does. A mistake in that would be a wrong count, no more. */
+	.local	kb_at, kb_n, kb_room, kb_used
+	.comm	kb_at, 8, 8
+	.comm	kb_n, 8, 8
+	.comm	kb_room, 8, 8
+	.comm	kb_used, 8192, 16			/* a bit for each $n that is in the question */
+
+/* rsi, rdx bytes: to the end of what is being written. rbx rbp r12-r15 are kept */
+	.type	kb_add, @function
+kb_add:
+	pushq	%rbx
+	pushq	%r12
+	subq	$8, %rsp
+	movq	%rsi, %rbx
+	movq	%rdx, %r12
+	movq	kb_n(%rip), %rax
+	leaq	1(%rax,%rdx), %rax
+	cmpq	kb_room(%rip), %rax
+	jbe	1f
+	leaq	4096(%rax,%rax), %rsi
+	movq	%rsi, kb_room(%rip)
+	movq	kb_at(%rip), %rdi
+	call	realloc@PLT
+	testq	%rax, %rax
+	je	.Lpbad
+	movq	%rax, kb_at(%rip)
+1:	movq	kb_at(%rip), %rdi
+	addq	kb_n(%rip), %rdi
+	movq	%rbx, %rsi
+	movq	%r12, %rdx
+	call	memcpy@PLT
+	addq	%r12, kb_n(%rip)
+	movq	kb_at(%rip), %rax
+	movq	kb_n(%rip), %rcx
+	movb	$0, (%rax,%rcx)
+	addq	$8, %rsp
+	popq	%r12
+	popq	%rbx
+	ret
+kb_text:					/* rsi a text */
+	pushq	%rsi
+	movq	%rsi, %rdi
+	call	strlen@PLT
+	popq	%rsi
+	movq	%rax, %rdx
+	jmp	kb_add
+	.size	kb_add, .-kb_add
+
+/* al a letter > ZF 0 it goes on with a name (letters, digits, _, $ and all above 127) */
+	.type	kb_word, @function
+kb_word:
+	cmpb	$'$', %al
+	je	1f
+kb_word1:					/* the same without $ */
+	cmpb	$'_', %al
+	je	1f
+	testb	%al, %al
+	js	1f
+	leal	-'0'(%rax), %ecx
+	cmpb	$9, %cl
+	jbe	1f
+	movl	%eax, %ecx
+	orl	$32, %ecx
+	subl	$'a', %ecx
+	cmpb	$25, %cl
+	jbe	1f
+	xorl	%ecx, %ecx
+	ret
+1:	movl	$1, %ecx
+	testl	%ecx, %ecx
+	ret
+	.size	kb_word, .-kb_word
+
+/* What both read in the same way. rbx where > rbx after a text, a name between " ", or a comment of one line; CF it was none of them. r8 the end of what
+ * was closed. rax rcx are lost */
+	.type	kb_over, @function
+kb_over:
+	movzbl	(%rbx), %eax
+	cmpb	$39, %al
+	je	1f
+	cmpb	$'"', %al
+	je	1f
+	cmpw	$'-'|'-'<<8, (%rbx)
+	je	3f
+	stc
+	ret
+1:	incq	%rbx				/* two together inside of it are one text after another: the same for who counts */
+2:	movzbl	(%rbx), %ecx
+	testl	%ecx, %ecx
+	je	4f
+	incq	%rbx
+	cmpb	%al, %cl
+	jne	2b
+	clc
+	ret
+3:	movzbl	(%rbx), %ecx
+	testl	%ecx, %ecx
+	je	4f
+	incq	%rbx
+	cmpb	$10, %cl
+	jne	3b
+4:	clc
+	ret
+	.size	kb_over, .-kb_over
+
+/* rdi a question for sqlite3 > eax how many marks. It is written again with their numbers, ?1 ?2: they go on from one statement to the next one */
+	.type	kb_sqlite, @function
+kb_sqlite:
+	pushq	%rbx
+	pushq	%rbp
+	pushq	%r12
+	pushq	%r13
+	subq	$40, %rsp
+	movq	%rdi, %rbx
+	movq	%rdi, %rbp			/* from here on nothing is written yet */
+	xorl	%r12d, %r12d
+1:	movzbl	(%rbx), %eax
+	testl	%eax, %eax
+	je	9f
+	call	kb_over
+	jnc	1b
+	cmpb	$'`', %al
+	je	2f
+	cmpb	$'[', %al
+	je	3f
+	cmpw	$'/'|'*'<<8, (%rbx)
+	je	4f
+	cmpb	$'?', %al
+	je	6f
+	cmpb	$':', %al
+	je	5f
+	cmpb	$'@', %al
+	je	5f
+	cmpb	$'$', %al
+	je	5f
+	call	kb_word
+	je	11f
+10:	incq	%rbx
+	movzbl	(%rbx), %eax
+	call	kb_word
+	jne	10b
+	jmp	1b
+11:	incq	%rbx
+	jmp	1b
+2:	movl	$'`', %ecx
+	jmp	31f
+3:	movl	$']', %ecx
+31:	incq	%rbx
+32:	movzbl	(%rbx), %eax
+	testl	%eax, %eax
+	je	9f
+	incq	%rbx
+	cmpb	%cl, %al
+	jne	32b
+	jmp	1b
+4:	addq	$2, %rbx
+41:	cmpb	$0, (%rbx)
+	je	9f
+	incq	%rbx
+	cmpw	$'*'|'/'<<8, -1(%rbx)
+	jne	41b
+	incq	%rbx
+	jmp	1b
+5:	movzbl	1(%rbx), %eax			/* :name @name $name: sqlite3 would take them as NULL */
+	call	kb_word
+	je	11b
+	jmp	.Lkb_named
+6:	movzbl	1(%rbx), %eax
+	leal	-'0'(%rax), %ecx
+	cmpb	$9, %cl
+	jbe	.Lkb_named
+	movq	%rbp, %rsi
+	movq	%rbx, %rdx
+	subq	%rbp, %rdx
+	call	kb_add
+	incl	%r12d
+	incq	%rbx
+	movq	%rbx, %rbp
+	movq	%rsp, %rdi
+	movl	$32, %esi
+	leaq	ka_mark(%rip), %rdx
+	movl	%r12d, %ecx
+	xorl	%eax, %eax
+	call	al_snprintf
+	movq	%rsp, %rsi
+	call	kb_text
+	jmp	1b
+9:	movq	%rbp, %rsi
+	call	kb_text
+	movl	%r12d, %eax
+	addq	$40, %rsp
+	popq	%r13
+	popq	%r12
+	popq	%rbp
+	popq	%rbx
+	ret
+.Lkb_named:
+	movq	%rbx, %rcx
+	movl	$12, %edx
+	leaq	e_named(%rip), %rdi
+	jmp	.Lka_die
+	.size	kb_sqlite, .-kb_sqlite
+
+/* rdi a question for PostgreSQL > eax the highest $n; kb_used which ones there are */
+	.type	kb_postgres, @function
+kb_postgres:
+	pushq	%rbx
+	pushq	%r12
+	subq	$8, %rsp
+	movq	%rdi, %rbx
+	leaq	kb_used(%rip), %rdi
+	xorl	%esi, %esi
+	movl	$8192, %edx
+	call	memset@PLT
+	xorl	%r12d, %r12d
+1:	movzbl	(%rbx), %eax
+	testl	%eax, %eax
+	je	9f
+	call	kb_over
+	jnc	1b
+	cmpw	$'/'|'*'<<8, (%rbx)
+	je	4f
+	cmpb	$'$', %al
+	je	5f
+	call	kb_word1
+	je	11f
+	movq	%rbx, %r8
+10:	incq	%rbx
+	movzbl	(%rbx), %eax
+	call	kb_word
+	jne	10b
+	cmpb	$39, %al			/* E'...': \' does not end it */
+	jne	1b
+	leaq	1(%r8), %rcx
+	cmpq	%rcx, %rbx
+	jne	1b
+	movzbl	(%r8), %ecx
+	orl	$32, %ecx
+	cmpb	$'e', %cl
+	jne	1b
+2:	incq	%rbx
+	movzbl	(%rbx), %eax
+	testl	%eax, %eax
+	je	9f
+	cmpb	$39, %al
+	je	11f
+	cmpb	$92, %al
+	jne	2b
+	incq	%rbx
+	cmpb	$0, (%rbx)
+	jne	2b
+	jmp	9f
+11:	incq	%rbx
+	jmp	1b
+4:	xorl	%ecx, %ecx			/* they go one inside of another */
+41:	cmpb	$0, (%rbx)
+	je	9f
+	cmpw	$'/'|'*'<<8, (%rbx)
+	je	42f
+	cmpw	$'*'|'/'<<8, (%rbx)
+	je	43f
+	incq	%rbx
+	jmp	41b
+42:	incl	%ecx
+	addq	$2, %rbx
+	jmp	41b
+43:	addq	$2, %rbx
+	decl	%ecx
+	jne	41b
+	jmp	1b
+5:	movzbl	1(%rbx), %eax
+	leal	-'0'(%rax), %ecx
+	cmpb	$9, %cl
+	ja	7f
+	xorl	%edx, %edx
+6:	incq	%rbx
+	movzbl	(%rbx), %eax
+	leal	-'0'(%rax), %ecx
+	cmpb	$9, %cl
+	ja	61f
+	leal	(%rdx,%rdx,4), %edx
+	leal	(%rcx,%rdx,2), %edx
+	andl	$0xff, %ecx
+	cmpl	$65535, %edx
+	jbe	6b
+	movl	$65535, %edx
+	jmp	6b
+61:	cmpl	%r12d, %edx
+	cmoval	%edx, %r12d
+	leaq	kb_used(%rip), %rcx
+	btsl	%edx, (%rcx)
+	jmp	1b
+7:	movq	%rbx, %r8			/* $$ ... $$ or $name$ ... $name$ */
+	incq	%rbx
+71:	movzbl	(%rbx), %eax
+	incq	%rbx
+	cmpb	$'$', %al
+	je	72f
+	call	kb_word1
+	jne	71b
+	leaq	1(%r8), %rbx			/* only a $ */
+	jmp	1b
+72:	movq	%rbx, %r9
+	subq	%r8, %r9			/* how long its mark is */
+73:	cmpb	$0, (%rbx)
+	je	9f
+	xorl	%ecx, %ecx
+74:	movzbl	(%r8,%rcx), %eax
+	cmpb	(%rbx,%rcx), %al
+	jne	75f
+	incq	%rcx
+	cmpq	%r9, %rcx
+	jb	74b
+	addq	%r9, %rbx
+	jmp	1b
+75:	incq	%rbx
+	jmp	73b
+9:	movl	%r12d, %eax
+	addq	$8, %rsp
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	kb_postgres, .-kb_postgres
+
+/* rdi a value (40 bytes), esi which one, rdx how each kind is written: five pairs of texts, for I F B S and None > it is written */
+	.type	kb_value, @function
+kb_value:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	subq	$48, %rsp
+	movq	%rdi, %rbx
+	movl	%esi, %r12d
+	movq	%rdx, %r13
+	movl	(%rbx), %eax
+	cmpl	$1, %eax
+	je	1f
+	cmpl	$5, %eax
+	je	2f
+	cmpl	$3, %eax
+	je	3f
+	cmpl	$2, %eax
+	je	4f
+	cmpl	$8, %eax
+	jne	.Lkb_kind
+	cmpl	$0, 32(%rbx)
+	jne	.Lkb_kind
+	movq	64(%r13), %rsi			/* None */
+	call	kb_text
+	jmp	9f
+1:	movq	%rsp, %rdi
+	movl	$48, %esi
+	leaq	k_ifmt(%rip), %rdx
+	movq	8(%rbx), %rcx
+	xorl	%eax, %eax
+	call	al_snprintf
+	jmp	8f
+2:	movq	8(%rbx), %rax
+	shrq	$52, %rax
+	andl	$0x7ff, %eax
+	cmpl	$0x7ff, %eax			/* no end, or no number */
+	je	.Lkb_kind
+	addq	$16, %r13
+	movq	%rsp, %rdi			/* 17 digits say which one it is */
+	movl	$48, %esi
+	leaq	ka_float(%rip), %rdx
+	movsd	8(%rbx), %xmm0
+	movl	$1, %eax
+	call	al_snprintf
+	movq	%rsp, %rdi
+	leaq	ka_point(%rip), %rsi
+	call	strcspn@PLT
+	cmpb	$0, (%rsp,%rax)
+	jne	8f				/* 2 is 2.0: it goes on being an F */
+	movl	$'.'|'0'<<8, (%rsp,%rax)
+	jmp	8f
+3:	movq	32(%r13), %rsi
+	cmpq	$0, 8(%rbx)
+	jne	31f
+	movq	40(%r13), %rsi
+31:	call	kb_text
+	jmp	9f
+4:	movq	48(%r13), %rsi
+	call	kb_text
+	movq	16(%rbx), %rdi
+	call	kit_hex
+	movq	%rax, %rsi
+	call	kb_text
+	movq	56(%r13), %rsi
+	call	kb_text
+	jmp	9f
+8:	movq	(%r13), %rsi
+	call	kb_text
+	movq	%rsp, %rsi
+	call	kb_text
+	movq	8(%r13), %rsi
+	call	kb_text
+9:	addq	$48, %rsp
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+.Lkb_kind:
+	movl	%r12d, %edx
+	leaq	e_kind(%rip), %rdi
+.Lka_die:
+	movq	k_who(%rip), %rsi
+	xorl	%eax, %eax
+	call	al_die
+	.size	kb_value, .-kb_value
+
+/* the two arguments: rbx the question, r13 the values, r12d how many. Only for the two that follow, that have pushed those registers */
+	.type	ka_given, @function
+ka_given:
+	pushq	%rbp
+	movq	%rsp, %rbp
+	subq	$64, %rsp
+	movq	$0, kb_n(%rip)
+	movq	$0, kb_room(%rip)
+	movq	$0, kb_at(%rip)
+	xorl	%edi, %edi
+	call	sp_args
+	movq	%rax, %rbx
+	movl	$1, %edi
+	leaq	(%rsp), %rdx
+	call	sp_eval
+	leaq	e_list(%rip), %rdi
+	cmpl	$4, (%rsp)
+	jne	.Lka_die
+	movq	24(%rsp), %r13
+	movl	32(%rsp), %r12d
+	leave
+	ret
+	.size	ka_given, .-ka_given
+
+/* eax marks and r12d values are not the same */
+.Lka_count:
+	movl	%eax, %edx
+	movl	%r12d, %ecx
+	leaq	e_count(%rip), %rdi
+	jmp	.Lka_die
+
+	.globl	h_sql_ask
+	.type	h_sql_ask, @function
+h_sql_ask:
+	movl	$2, %edi
+	call	sp_need
+	pushq	%rbp
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	leaq	k_sqlask(%rip), %rax
+	movq	%rax, k_who(%rip)
+	call	ka_given
+	movq	%rbx, %rdi
+	call	kit_no_dots
+	testl	%r12d, %r12d
+	je	3f
+	leaq	ka_init(%rip), %rsi
+	call	kb_text
+	movl	$1, %r14d
+1:	movq	%rsp, %rbp
+	subq	$32, %rsp
+	movq	%rsp, %rdi
+	movl	$32, %esi
+	leaq	ka_row(%rip), %rdx
+	leaq	ka_comma(%rip), %rcx
+	cmpl	$1, %r14d
+	jne	2f
+	leaq	k_none(%rip), %rcx
+2:	movl	%r14d, %r8d
+	xorl	%eax, %eax
+	call	al_snprintf
+	movq	%rsp, %rsi
+	call	kb_text
+	movq	%rbp, %rsp
+	movq	%r13, %rdi
+	movl	%r14d, %esi
+	leaq	ka_lite(%rip), %rdx
+	call	kb_value
+	leaq	ka_close(%rip), %rsi
+	call	kb_text
+	addq	$40, %r13
+	incl	%r14d
+	cmpl	%r12d, %r14d
+	jbe	1b
+	leaq	ka_end(%rip), %rsi
+	call	kb_text
+3:	movq	%rbx, %rdi
+	call	kb_sqlite
+	cmpl	%r12d, %eax
+	jne	.Lka_count
+	movq	kb_at(%rip), %rdi
+	call	kit_sqlite
+	jmp	.Lka_out
+
+	.globl	h_pg_ask
+	.type	h_pg_ask, @function
+h_pg_ask:
+	movl	$2, %edi
+	call	sp_need
+	pushq	%rbp
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	leaq	k_pgask(%rip), %rax
+	movq	%rax, k_who(%rip)
+	call	ka_given
+	leaq	pg_mid(%rip), %rsi
+	call	kb_text
+	movl	$1, %r14d
+1:	cmpl	%r12d, %r14d
+	ja	3f
+	leaq	ka_using(%rip), %rsi
+	cmpl	$1, %r14d
+	je	2f
+	leaq	ka_comma(%rip), %rsi
+2:	call	kb_text
+	movq	%r13, %rdi
+	movl	%r14d, %esi
+	leaq	ka_pg(%rip), %rdx
+	call	kb_value
+	addq	$40, %r13
+	incl	%r14d
+	jmp	1b
+3:	leaq	pg_suf(%rip), %rsi
+	call	kb_text
+	movq	%rbx, %rdi
+	call	kb_postgres
+	cmpl	%r12d, %eax
+	jne	.Lka_count
+	movl	$1, %edx			/* each one is for somebody */
+4:	cmpl	%r12d, %edx
+	ja	5f
+	leaq	kb_used(%rip), %rcx
+	btl	%edx, (%rcx)
+	jnc	.Lka_nobody
+	incl	%edx
+	jmp	4b
+5:	movq	%rbx, %rdi
+	movq	kb_at(%rip), %rsi
+	call	kit_psql
+.Lka_out:
+	movq	%rax, %rbx
+	movq	kb_at(%rip), %rdi
+	call	free@PLT
+	movq	$0, kb_at(%rip)
+	movq	%rbx, %rdi
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	popq	%rbp
+	jmp	sp_str
+.Lka_nobody:
+	leaq	e_nobody(%rip), %rdi
+	jmp	.Lka_die
 
 /* Asks a program that Lyn calls and does not bring. The question goes by its input: no file of it for others to put a link at or to mix with theirs, and not in
  * the arguments, that every user sees in the list of processes. rdi what to run (pointers and a zero), rsi rdx rcx the three parts of the question, r8 what it
@@ -1088,7 +1923,8 @@ kit_ask:
 	call	kit_pg_said
 	testq	%rax, %rax
 	je	8f
-	movq	%rax, %rsi
+	movq	%rax, %rdx
+	movq	k_who(%rip), %rsi
 	leaq	e_server(%rip), %rdi
 	jmp	9f
 8:	movl	28(%rsp), %edx
@@ -1222,7 +2058,42 @@ kit_popen_taint:
 	call	al_die
 	.size	kit_popen_taint, .-kit_popen_taint
 
+	.data
+	.balign	8
+k_who:	.quad	0				/* which one it is, for the errors */
 	.section	.rodata
+k_sqlask: .string "sql_ask"
+k_pgask: .string "pg_ask"
+ka_mark: .string "?%d"
+ka_float: .string "%.17g"
+ka_point: .string ".e"
+ka_init: .string ".parameter init\ninsert into temp.sqlite_parameters values"
+ka_row:	.string	"%s('?%d',"
+ka_close: .string ")"
+ka_end:	.string	";\n"
+ka_comma: .string ","
+ka_using: .string " using "
+ka_1:	.string	"1"
+ka_0:	.string	"0"
+ka_null: .string "null"
+ka_l1:	.string	"cast(x'"
+ka_l2:	.string	"' as text)"
+ka_true: .string "true"
+ka_false: .string "false"
+ka_pnull: .string "null::pg_catalog.text"
+ka_q:	.string	"'"
+ka_pi:	.string	"'::pg_catalog.int8"
+ka_pf:	.string	"'::pg_catalog.float8"
+ka_p1:	.string	"pg_catalog.convert_from(pg_catalog.decode('"
+ka_p2:	.string	"', 'hex'), 'UTF8')"
+	.balign	8
+ka_lite: .quad	k_none, k_none, k_none, k_none, ka_1, ka_0, ka_l1, ka_l2, ka_null
+ka_pg:	.quad	ka_q, ka_pi, ka_q, ka_pf, ka_true, ka_false, ka_p1, ka_p2, ka_pnull
+e_list:	.string	"kit: %s: its values go in a list"
+e_kind:	.string	"kit: %s: value %d cannot go in a question: a value is I, F (a number, and not without end), B, S or None"
+e_count: .string "kit: %s: the question has %d marks, and there are %d values"
+e_nobody: .string "kit: %s: value %d is for nobody: the question has no mark for it"
+e_named: .string "kit: %s: the marks of sqlite3 are ? alone, one for each value, and here there is `%.*s`"
 k_py:	.string	"py_call"
 k_sql:	.string	"sql_eval"
 k_sh:	.string	"sh_eval"
@@ -1271,7 +2142,15 @@ pg_pre:	.ascii	"\\set ON_ERROR_STOP 1\n\\set VERBOSITY terse\n"
 	.ascii	"declare r record; a text[]; o refcursor := 'lyn_answer';\n"
 	.ascii	"begin\n"
 	.string	"for r in execute pg_catalog.convert_from(pg_catalog.decode('"
-pg_suf:	.ascii	"', 'hex'), 'UTF8') loop\n"
+pg_mid:	.string	"', 'hex'), 'UTF8')"
+	/* after it, the USING of pg_ask */
+pg_suf:	.ascii	" loop\n"
+	.ascii	"a := pg_catalog.array_append(a, pg_catalog.row_to_json(r)::text);\n"
+	.ascii	"end loop;\n"
+	.ascii	"open o for select pg_catalog.concat('[', pg_catalog.array_to_string(a, E', \\n '), ']');\n"
+	.ascii	"end $lyn$;\n"
+	.string	"fetch all from lyn_answer;\n"
+pg_whole: .ascii "', 'hex'), 'UTF8') loop\n"
 	.ascii	"a := pg_catalog.array_append(a, pg_catalog.row_to_json(r)::text);\n"
 	.ascii	"end loop;\n"
 	.ascii	"open o for select pg_catalog.concat('[', pg_catalog.array_to_string(a, E', \\n '), ']');\n"
@@ -1293,10 +2172,12 @@ pg_o6:	.string	"-A"
 pg_o7:	.string	"-f"
 pg_o8:	.string	"-"				/* its input */
 pg_why:	.string	"it could not ask the database (LYN_PG_DB, PGHOST, PGUSER...)"
-html_path: .string	"/tmp/lyn_html_kit.html"
-html_cmd:	.string	"\002tools/markup.lyn html"
-css_path: .string	"/tmp/lyn_css_kit.css"
-css_cmd:	.string	"\002tools/markup.lyn css"
+k_is_html: .string "html"
+k_is_css: .string "css"
+k_self:	.string	"/proc/self/exe"
+k_eval:	.string	"--eval"
+k_markup: .string "%s/tools/markup.lyn"
+k_markwhy: .string "tools/markup.lyn has to be beside this Lyn"
 e_arity: .string	"kit: arity"
 e_str:	.string	"kit: need Str args"
 e_int:	.string	"kit: need Int args"
@@ -1306,8 +2187,8 @@ e_run:	.string	"kit: child failed"
 e_start: .string "kit: child failed: cannot start %s"
 e_none:	.string	"kit: child failed: %s is not in PATH. Lyn calls it and does not bring it"
 e_ended: .string "kit: child failed: %s ended with %d: %s"
-e_server: .string "kit: pg_eval: %s"
-e_dot:	.string	"kit: sql_eval: line %d starts with a dot: sqlite3 would take it as an order. Inside of a text, write char(10)||'.'"
+e_server: .string "kit: %s: %s"
+e_dot:	.string	"kit: %s: line %d starts with a dot: sqlite3 would take it as an order. Inside of a text, write char(10)||'.'"
 e_sql:	.string	"kit: sql open"
 e_assert: .string	"assert failed"
 e_kitio: .string	"E311: kit needs / io"

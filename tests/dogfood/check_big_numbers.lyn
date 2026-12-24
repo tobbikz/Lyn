@@ -1,0 +1,35 @@
+// expect: ok
+// A number that is written and does not fit in an I is an error (E323), and not another number. The last one of each side is right.
+m/check_big_numbers
+i/sys
+i/proc
+
+/// what is in the file. how: [] runs it, ["--check"] does not. want "" when it has to be right
+f/try(dir:S,how:L[S],text:S,want:S)>I/io,fs{
+  file:=str_concat(dir,"/a.lyn")
+  write_file(file,text)
+  args:=[sys.full("/proc/self/exe")]
+  %h~how{args=push(args,h)}
+  out:=str_join(proc.run(push(args,file),[],"",20000),"|")
+  ?want==""{?str_find(out,"0|")==0{^0}}:{?str_find(out,str_join(["1|lyn: ",want," in "],""))==0{^0}}
+  print(str_join(["FAIL",text,"want",want,"got",out]," "))
+  ^1
+}
+f/put(dir:S,body:S)>S/io,fs{
+  file:=str_concat(dir,"/b.lyn")
+  write_file(file,str_join(["m/b\nf/main()>U/io{\n",body,"\n}\n"],""))
+  ^file
+}
+f/main()>U/io,fs{
+  d:=sys.own_tmp("check_big_numbers")
+  bad:=0
+  c:=["--check"]
+  bad=bad+try(d,c,"m/a\nf/main()>U/io{\nprint(9223372036854775808)\n}\n","line 3: E323: a number of 19 digits is over 9223372036854775807, the last I")
+  bad=bad+try(d,c,"m/a\nf/main()>U/io{\nprint(0-9223372036854775808)\n}\n","line 3: E323: a number of 19 digits is over 9223372036854775807, the last I")
+  bad=bad+try(d,c,"m/a\nf/main()>U/io{\nx:=5 print(x - 9223372036854775808)\n}\n","line 3: E323: a number of 19 digits is over 9223372036854775807, the last I")
+  bad=bad+try(d,c,"m/a\nf/main()>U/io{\nprint(18446744073709551617)\n}\n","line 3: E323: a number of 20 digits is over 9223372036854775807, the last I")
+  bad=bad+try(d,c,"m/a\nf/main()>U/io{\nprint([1,99999999999999999999999])\n}\n","line 3: E323: a number of 23 digits is over 9223372036854775807, the last I")
+  ?str_join(proc.run([sys.full("/proc/self/exe"),put(d,"print([9223372036854775807,-9223372036854775808, - 9223372036854775807,00000000000000000000000000005]) print(99999999999999999999.5)")],[],"",20000),"|")!="0|[9223372036854775807, -9223372036854775808, -9223372036854775807, 5]\n1e+20\n"{bad=bad+1 print("FAIL the ones that fit")}
+  ok:=sys.remove_tree(d)
+  ?bad==0{print("ok")}
+}

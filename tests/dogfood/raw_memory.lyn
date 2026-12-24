@@ -1,0 +1,39 @@
+// expect: ok
+// limit: 60
+// #766: nobody looks at an address before ffi_get, ffi_put and the like use it (docs/QA_DEBUG.md says what is not protected). A wrong one ends the program,
+// and it says in which function and who called it. The optimizer may put a function inside of who calls it, and then that one is said.
+m/raw_memory
+i/proc
+i/sys
+i/qamade
+f/same(what:S,got:S,want:S)>I/io{
+  ?got==want{^0}
+  print(str_join([what,"gave",got,"and not",want]," "))
+  ^1
+}
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.join(sys.own_tmp("raw_memory"),str_int(sys.pid()))
+  ok:=sys.mkdirs(d)
+  file:=sys.join(d,"a.lyn")
+  bad:=0
+  /// the functions call themselves so that they stay as they are
+  %how~["ffi_get(n,0,8)","ffi_put(n,0,8,1)","mem_be(n,0,8)","str_len(ffi_str(n))","ffi_call(ffi_sym(0,\"memcpy\"),[n,n+64,32])"]{
+    write_file(file,str_join(["m/a\nf/deep(n:I,k:I)>I/io,ffi{\n  ?k>0{^deep(n,k-1)}\n  ^",how,"\n}\nf/main()>U/io{\n  print(\"before\")\n  print(deep(8,2))\n}\n"],""))
+    want:="before\nlyn: internal error: signal 11 (in fn a.deep) at a.lyn:4\n  called from a.deep at a.lyn:3\n  called from a.deep at a.lyn:3\n  called from a.main at a.lyn:8\n"
+    r:=proc.run([me,file],["LYN_OPT=0"],"",20000)
+    bad=bad+same(how,str_join([get(r,0),str_replace(get(r,1),str_concat(d,"/"),"")],"|"),str_concat("139|",want))
+    r=proc.run([me,file],["LYN_OPT=1"],"",20000)
+    s:=str_replace(get(r,1),str_concat(d,"/"),"")
+    ?get(r,0)!="139" or str_find(s,"before\nlyn: internal error: signal 11 (in fn a.")!=0 or str_contains(s,"a.lyn:8\n")==false{bad=bad+same(how,s,"who called it")}
+  }
+  bad=bad+same("--aot",qamade.file(file,sys.join(d,"a"),[]),"")
+  r:=qamade.run_all([sys.join(d,"a")],[],20000)
+  ?qamade.taken(r)==false{bad=bad+same("one file",str_slice(str_replace(get(r,1),str_concat(d,"/"),""),0,61),"before\nlyn: internal error: signal 11 (in fn a.deep) at a.lyn")}
+  /// what is looked at: a size that is none
+  write_file(file,"m/a\nf/main()>U/io{print(ffi_get(ffi_mem(16),0,3))}\n")
+  r=proc.run([me,file],[],"",20000)
+  ?str_find(get(r,1),"lyn: ffi: size must be 1, 2, 4 or 8 (in fn a.main) at ")!=0{bad=bad+same("a size of 3",get(r,1),"an error")}
+  left:=sys.remove_tree(d)
+  ?bad==0{print("ok")}
+}

@@ -17,6 +17,7 @@ surf_jstr:
 	leaq	8(%rsp), %rsi
 	call	open_memstream@PLT
 	movq	%rax, %r12
+	movq	$0, j_deep(%rip)
 	movq	%rbx, %rdi
 	movq	%rax, %rsi
 	call	json_val
@@ -62,9 +63,11 @@ json_val:
 	jne	.Ljv_null
 	cmpl	$0, 32(%rbx)			/* Some(v) → v, None → null */
 	je	.Ljv_null
+	call	.Ljv_in
 	movq	24(%rbx), %rdi
 	movq	%r12, %rsi
 	call	json_val
+	decq	j_deep(%rip)
 	jmp	.Ljv_ret
 .Ljv_int:
 	movq	8(%rbx), %rdx
@@ -119,7 +122,21 @@ json_val:
 	movq	%r12, %rsi
 	call	json_str
 	jmp	.Ljv_ret
+.Ljv_ten:					/* its numbers, in a list */
+	subq	$48, %rsp
+	movq	24(%rbx), %rax
+	movq	(%rax), %rcx
+	movq	%rcx, 24(%rsp)
+	movq	8(%rax), %rcx
+	movl	%ecx, 32(%rsp)
+	movq	$4, (%rsp)
+	movq	%rsp, %rdi
+	movq	%r12, %rsi
+	call	json_val
+	addq	$48, %rsp
+	jmp	.Ljv_ret
 .Ljv_list:
+	call	.Ljv_in
 	movl	$'[', %edi
 	call	.Ljv_ch
 	xorl	%r13d, %r13d
@@ -133,10 +150,15 @@ json_val:
 	call	json_val
 	incl	%r13d
 	jmp	1b
-2:	movl	$']', %edi
+2:	decq	j_deep(%rip)
+	movl	$']', %edi
 	call	.Ljv_ch
 	jmp	.Ljv_ret
 .Ljv_rec:
+	leaq	sp_ten(%rip), %rax
+	cmpq	%rax, 16(%rbx)
+	je	.Ljv_ten
+	call	.Ljv_in
 	movl	$'{', %edi
 	call	.Ljv_ch
 	xorl	%r13d, %r13d
@@ -158,6 +180,7 @@ json_val:
 	incl	%r13d
 	jmp	1b
 .Ljv_map:
+	call	.Ljv_in
 	movl	$'{', %edi
 	call	.Ljv_ch
 	xorl	%r13d, %r13d
@@ -178,6 +201,7 @@ json_val:
 	incl	%r13d
 	jmp	1b
 .Ljv_close:
+	decq	j_deep(%rip)
 	movl	$'}', %edi
 	call	.Ljv_ch
 .Ljv_ret:
@@ -185,6 +209,13 @@ json_val:
 	popq	%r12
 	popq	%rbx
 	ret
+.Ljv_in:						/* one more inside of something else: these functions call themselves, and the stack ends */
+	incq	j_deep(%rip)
+	cmpq	$20000, j_deep(%rip)
+	jg	2f
+	ret
+2:	leaq	n_jstring(%rip), %rsi
+	jmp	json_deep
 .Ljv_sep:
 	testl	%r13d, %r13d
 	jne	3f
@@ -271,6 +302,9 @@ surf_json:
 	call	al_aalloc
 	movq	%rax, %r12
 	movq	%rax, %rdi
+	movq	$0, j_deep(%rip)
+	leaq	n_jparse(%rip), %rax
+	movq	%rax, j_who(%rip)
 	call	jr_val
 	testl	%eax, %eax
 	jne	1f
@@ -418,6 +452,9 @@ jr_val:
 	leaq	jr_rec(%rip), %rax
 	movq	%rax, 16(%r12)
 1:	incq	%rbx
+	incq	j_deep(%rip)
+	cmpq	$20000, j_deep(%rip)
+	jg	.Ljr_deep
 	xorl	%r13d, %r13d			/* count */
 	movl	$8, %r14d			/* room */
 	leaq	(,%rbp,8), %rdi
@@ -480,6 +517,7 @@ jr_val:
 	incq	%rbx
 	movq	%r15, 24(%r12)
 	movl	%r13d, 32(%r12)
+	decq	j_deep(%rip)
 .Ljr_yes:
 	movl	$1, %eax
 	jmp	9f
@@ -491,7 +529,15 @@ jr_val:
 	popq	%r12
 	popq	%rbp
 	ret
+.Ljr_deep:
+	movq	j_who(%rip), %rsi		/* 0: json_ok, that only asks whether it can be read */
+	testq	%rsi, %rsi
+	je	.Ljr_no
+	jmp	json_deep
 	.size	jr_val, .-jr_val
+	.local	j_deep, j_who
+	.comm	j_deep, 8, 8			/* how many lists and objects are open, in reading and in writing */
+	.comm	j_who, 8, 8
 
 /* rsi=word ebp=length: eax 0 when it is here; the cursor moves past it */
 	.type	jr_word, @function
@@ -650,6 +696,18 @@ jr_hex4:
 	ret
 	.size	jr_hex4, .-jr_hex4
 
+/* rsi a name: what it was given has more inside of something else than any of these goes into */
+	.globl	json_deep
+json_deep:
+	leaq	j_toodeep(%rip), %rdi
+	xorl	%eax, %eax
+	call	al_die
+	.section	.rodata
+n_jstring: .string "json_stringify"
+n_jparse: .string "json_parse"
+j_toodeep: .string "E324: %s: there is too much inside of something else: the limit is 20000"
+	.text
+
 /* map_or(m, key, other): the value under key, or other. For maps, records and JSON */
 	.globl	h_map_or
 h_map_or:
@@ -662,10 +720,32 @@ h_map_or:
 	movl	$1, %edi
 	leaq	40(%rsp), %rdx
 	call	sp_eval
-	cmpl	$2, 40(%rsp)
-	jne	.Lmo_other
-	movl	32(%rsp), %ebx
 	movl	(%rsp), %eax
+	cmpl	$12, %eax
+	je	2f
+	cmpl	$6, %eax
+	je	12f
+	testl	%eax, %eax			/* the empty value: a text that was not JSON */
+	je	2f
+	cmpl	$8, %eax			/* None, as null of JSON: it has nothing */
+	jne	1f
+	cmpl	$0, 32(%rsp)
+	je	2f
+	jmp	1f
+12:	leaq	sp_ten(%rip), %rcx		/* a Ten has no names */
+	cmpq	%rcx, 16(%rsp)
+	jne	2f
+1:	movl	$1, %edi
+	leaq	jm_map(%rip), %rsi
+	movl	%eax, %ecx
+	jmp	kg_wrong
+2:	movl	40(%rsp), %ecx
+	cmpl	$2, %ecx
+	je	3f
+	movl	$2, %edi
+	leaq	jm_s(%rip), %rsi
+	jmp	kg_wrong
+3:	movl	32(%rsp), %ebx
 	cmpl	$12, %eax
 	je	.Lmo_map
 	cmpl	$6, %eax
@@ -725,7 +805,21 @@ h_keys:
 	cmpl	$12, %eax
 	je	1f
 	cmpl	$6, %eax
-	jne	2f
+	jne	10f
+	leaq	sp_ten(%rip), %rcx
+	cmpq	%rcx, 16(%rsp)
+	jne	1f
+	jmp	11f
+10:	testl	%eax, %eax			/* and these have no names, as in map_or */
+	je	2f
+	cmpl	$8, %eax
+	jne	11f
+	cmpl	$0, 32(%rsp)
+	je	2f
+11:	movl	$1, %edi
+	leaq	jm_map(%rip), %rsi
+	movl	%eax, %ecx
+	jmp	kg_wrong
 1:	movslq	32(%rsp), %rbx
 2:	leaq	8(,%rbx,8), %rdi
 	leaq	(%rdi,%rdi,4), %rdi
@@ -759,7 +853,7 @@ h_keys:
 5:	addq	$56, %rsp
 	ret
 
-/* json_ok(text): is all of it one JSON value? */
+/* json_ok(text): is all of it one JSON value, that json_parse can read? */
 	.globl	h_json_ok
 h_json_ok:
 	subq	$56, %rsp
@@ -777,6 +871,8 @@ h_json_ok:
 	jne	9f
 	movq	16(%rsp), %rbx
 	movq	%rsp, %rdi
+	movq	$0, j_deep(%rip)
+	movq	$0, j_who(%rip)
 	call	jr_val
 	testl	%eax, %eax
 	je	9f
@@ -790,6 +886,8 @@ h_json_ok:
 	.section	.rodata
 	.globl	n_keys, n_json_ok
 n_keys:	.string	"keys"
+jm_map:	.string	"M or a record"
+jm_s:	.string	"S"
 n_json_ok: .string "json_ok"
 jr_numset: .string "+-0123456789.eE"
 jr_intset: .string "-0123456789"

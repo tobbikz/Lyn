@@ -1,0 +1,42 @@
+// expect: ok
+// limit: 90
+// #769: names that somebody chose so that all of them have one hash do not make a map slow, as the hash goes with numbers of this process that nobody
+// else knows. These ones begin with the 8 bytes that made it 0 when those numbers were always the same: 16,000 took 600 ms. The order stays as they came.
+m/map_names
+f/names(first:I,n:I)>L[S]/io,ffi{
+  out:=[]
+  p:=ffi_mem(32)
+  %i~range(0,n){
+    r:=ffi_put(p,0,8,first)
+    r=ffi_call(ffi_sym(0,"memcpy"),[p+8,str_int(10000000+i*7),8])
+    out=push(out,ffi_str(p))
+  }
+  ^out
+}
+f/time(xs:L[S])>I/io{
+  t:=now_ms()
+  m:=map_new()
+  %x~xs{m=map_set(m,x,str_len(x))}
+  n:=0
+  %x~xs{n=n+map_or(m,x,0)}
+  ?n!=len(xs)*16{print("a name was not found")}
+  k:=keys(m)
+  %i~range(0,len(xs)){?get(k,i)!=get(xs,i){print("another order")}}
+  ^now_ms()-t
+}
+f/main()>U/io{
+  n:=12000
+  ?env_get("LYN_GC_STRESS")!=""{n=200}
+  // the best of three: another program may be at work
+  a:=1000000
+  b:=1000000
+  usual:=names(7089620625083818528,n)
+  chosen:=names(-7046029254386353131,n)
+  %k~[1,2,3]{
+    x:=time(usual)
+    y:=time(chosen)
+    ?x<a{a=x}
+    ?y<b{b=y}
+  }
+  ?b<a*10+40{print("ok")}:{print(str_join(["the chosen ones took",str_int(b),"ms and the others",str_int(a)]," "))}
+}

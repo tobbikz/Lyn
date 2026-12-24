@@ -16,9 +16,9 @@ i/keys
 ///   224 cursor font  232 current cursor  240 root x  248 root y  912 scale in percent
 ///   256.. atoms, 8 bytes each
 
-f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
+f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
 /// for functions that return a C int
-f/ci(n:S,a:L)>I/io{^ffi_int(ffi_sym(0,n),a)}
+f/ci(n:S,a:L)>I/io,ffi{^ffi_int(ffi_sym(0,n),a)}
 f/g(h:I,o:I)>I/io{^ffi_get(h,o,8)}
 f/p(h:I,o:I,v:I)>I/io{^ffi_put(h,o,8,v)}
 f/u1(b:I,o:I)>I/io{^mem_be(b,o,1)}

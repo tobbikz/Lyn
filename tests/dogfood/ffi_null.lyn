@@ -1,6 +1,6 @@
 // expect-err: ffi: null address (missing library or symbol?) (in fn ffinull.main) at ffi_null.lyn:5
 m/ffinull
-f/main()>U/io{
+f/main()>U/io,ffi{
   c:=0
   print(ffi_call(ffi_sym(c,"no_such_fn"),[1]))
 }

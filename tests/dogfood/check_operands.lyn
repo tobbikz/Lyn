@@ -1,0 +1,63 @@
+// expect: ok
+// What + - * / < > == && || ? and @ are for: another type is refused by --check when it knows it (E320, E321), and ends the program with the
+// same error when nobody could know it before (json). What is right goes on, also a number beside a text in ==, that are compared as written.
+m/check_operands
+i/sys
+i/proc
+
+/// what is in main. how: [] runs it, ["--check"] does not. want "" when it has to be right
+f/try(dir:S,how:L[S],body:S,want:S)>I/io,fs{
+  file:=str_concat(dir,"/a.lyn")
+  write_file(file,str_join(["m/a\nr/P{x:I}\nf/yes()>B{^true}\nf/main()>U/io{\n",body,"\n}\n"],""))
+  args:=[sys.full("/proc/self/exe")]
+  %h~how{args=push(args,h)}
+  out:=str_join(proc.run(push(args,file),[],"",20000),"|")
+  ?want==""{?str_find(out,"0|")==0{^0}}:{?str_find(out,str_join(["1|lyn: ",want," (in fn a.main)"],""))==0{^0}}
+  print(str_join(["FAIL",body,"want",want,"got",out]," "))
+  ^1
+}
+f/num(c:S,got:S)>S{^str_join(["E320: `",c,"` is for numbers, and here it gets ",got],"")}
+f/cond(got:S)>S{^str_join(["E321: a condition is a B, and here it is ",got,": say what is asked, as in n!=0"],"")}
+f/order(c:S,a:S,b:S)>S{^str_join(["E321: `",c,"` compares two numbers or two texts, and here it gets ",a," and ",b],"")}
+f/same(c:S,a:S,b:S)>S{^str_join(["E321: `",c,"` compares two values of the same type, and here it gets ",a," and ",b],"")}
+f/main()>U/io,fs{
+  d:=sys.own_tmp("check_operands")
+  bad:=0
+  c:=["--check"]
+  join:=": two texts are joined with str_concat"
+  bad=bad+try(d,c,"print(3>\"a\")",order(">","I","S"))
+  bad=bad+try(d,c,"?5{print(\"five\")}",cond("I"))
+  bad=bad+try(d,c,"?\"a\"{print(1)}",cond("S"))
+  bad=bad+try(d,c,"n:=2 @n{n=n-1}",cond("I"))
+  bad=bad+try(d,c,"xs:=[1]\n ?xs{print(1)}",cond("L[I]"))
+  bad=bad+try(d,c,"print(1 && true)",cond("I"))
+  bad=bad+try(d,c,"print(true || \"a\")",cond("S"))
+  bad=bad+try(d,c,"print(get(\"abc\",1))","E319: `get` takes L as argument 1, and here it gets S")
+  bad=bad+try(d,c,"print(\"a\"+\"b\")",num("+",str_concat("S",join)))
+  bad=bad+try(d,c,"s:=\"a\" print(2*s)",num("*","S"))
+  bad=bad+try(d,c,"print(true-1)",num("-","B"))
+  bad=bad+try(d,c,"print([1]/2)",num("/","L[I]"))
+  bad=bad+try(d,c,"print(-\"a\")",num("-","S"))
+  bad=bad+try(d,c,"print([1]<=[2])",order("<=","L[I]","L[I]"))
+  bad=bad+try(d,c,"print(true>false)",order(">","B","B"))
+  bad=bad+try(d,c,"print([1]==[\"a\"])",same("==","L[I]","L[S]"))
+  bad=bad+try(d,c,"print(P{x:1}!=1)",same("!=","P","I"))
+  bad=bad+try(d,c,"print(\"true\"==true)",same("==","S","B"))
+  bad=bad+try(d,c,"n:=3 print(not n)",same("==","I","B"))
+  t:="j:=json_parse(\"\\\"b\\\"\") "
+  l:="j:=json_parse(\"[1]\") "
+  n:="j:=json_parse(\"null\") "
+  bad=bad+try(d,[],str_concat(t,"print(j+1)"),num("+","S"))
+  bad=bad+try(d,[],str_concat(t,"print(2.5*j)"),num("*","S"))
+  bad=bad+try(d,[],str_concat(t,"print(1<=j)"),order("<=","I","S"))
+  bad=bad+try(d,[],str_concat(l,"print(2-j)"),num("-","L"))
+  bad=bad+try(d,[],str_concat(l,"print(j>0)"),order(">","L","I"))
+  bad=bad+try(d,[],str_concat(n,"print(j<2.5)"),order("<","None, or a value of an enum","F"))
+  bad=bad+try(d,[],"print(1<2) print(1<2.5) print(\"a\"<\"b\") print(1==\"1\") print(true==true) print(yes()==1) print(not yes()) print(1==1 && yes())","")
+  bad=bad+try(d,[],"j:=json_parse(\"5\") print(j+1.5) print(j<6) print(j==5) k:=json_parse(\"true\")\n ?k{print(j/2)}","")
+  // half of what nobody knows is not an I
+  bad=bad+try(d,[],"x:=get(json_parse(\"[2.5]\"),0) print(3.0-x/2) print(2*x+0.5)","")
+  bad=bad+try(d,[],str_concat(t,"print(j<\"c\") print(j==1) print(j==\"b\")"),"")
+  ok:=sys.remove_tree(d)
+  ?bad==0{print("ok")}
+}

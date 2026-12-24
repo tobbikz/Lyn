@@ -1,0 +1,44 @@
+// expect: ok
+// A closure that is called by its name: how many arguments (E303), and what it does with them (E319). A number that is written can be an I or an
+// F; what nobody knows (json, a closure that is a parameter) is not said.
+m/check_closures
+i/sys
+i/proc
+
+/// what is in main. how: [] runs it, ["--check"] does not. want "" when it has to be right
+f/try(dir:S,how:L[S],body:S,want:S)>I/io,fs{
+  file:=str_concat(dir,"/a.lyn")
+  write_file(file,str_join(["m/a\nr/P{x:I}\nr/Q{y:F}\nf/tw(x:F)>F{^x*2.0}\nf/ap(g:Fn,n:I)>I{^g(n)}\nf/main()>U/io{\n",body,"\n}\n"],""))
+  args:=[sys.full("/proc/self/exe")]
+  %h~how{args=push(args,h)}
+  out:=str_join(proc.run(push(args,file),[],"",20000),"|")
+  ?want==""{?str_find(out,"0|")==0{^0}}:{?str_find(out,str_join(["1|lyn: ",want," (in fn a.main)"],""))==0{^0}}
+  print(str_join(["FAIL",body,"want",want,"got",out]," "))
+  ^1
+}
+f/main()>U/io,fs{
+  d:=sys.own_tmp("check_closures")
+  bad:=0
+  c:=["--check"]
+  bad=bad+try(d,c,"h:=|x|x+1 print(h(1,2))","E303: `h` takes 1 argument(s), got 2")
+  bad=bad+try(d,c,"h:=|x|x+1 print(h(\"a\"))","E319: `h` does not work with S as argument 1")
+  bad=bad+try(d,c,"h:=|| 5 print(h(1))","E303: `h` takes 0 argument(s), got 1")
+  bad=bad+try(d,c,"h:=|x|{y:=x+1 ^y} print(h([1]))","E319: `h` does not work with L[I] as argument 1")
+  bad=bad+try(d,c,"h:=|s|str_len(s) print(h(5))","E319: `h` does not work with I as argument 1")
+  bad=bad+try(d,c,"h:=|xs,i|get(xs,i) print(h([1],\"a\"))","E319: `h` does not work with S as argument 2")
+  bad=bad+try(d,c,"h:=|p|p.x print(h(P{x:3})) print(h(Q{y:1.0}))","E319: `h` does not work with Q as argument 1")
+  bad=bad+try(d,c,"n:=3 h:=|x|tw(x) print(h(n))","E319: `h` does not work with I as argument 1: an I is not an F, only a number that is written there is: 1.0, or to_float(n)")
+  bad=bad+try(d,c,"g:=|x|x+1 h:=|x|g(x) print(h(\"a\"))","E319: `h` does not work with S as argument 1")
+  bad=bad+try(d,c,"h:=|x|x+1 print(tw(h(1)))","E310: `tw` takes F as `x`, and here it gets I: an I is not an F, only a number that is written there is: 1.0, or to_float(n)")
+  bad=bad+try(d,c,"h:=|x|x+1 print(str_len(h))","E319: `str_len` takes S as argument 1, and here it gets a function")
+  bad=bad+try(d,[],"h:=|x|x+1 print(h(1)) print(h(1.5)) print(ap(h,2))","")
+  bad=bad+try(d,[],"h:=|x|x*2.5 print(h(2)) print(h(2.0))","")
+  bad=bad+try(d,[],"h:=|x|tw(x) print(h(2)) print(h(2.5))","")
+  bad=bad+try(d,[],"h:=|x|x+1 h=|x,y|x+y print(h(1,2))","")
+  bad=bad+try(d,[],"h:=|a,b,i|a*2.5+get(b,i) print(h(1,[1.0],0))","")
+  bad=bad+try(d,[],"j:=json_parse(\"5\") h:=|x|x+1 print(h(j))","")
+  bad=bad+try(d,[],"h:=|p|p.y*2 print(h(Q{y:1.5}))","")
+  bad=bad+try(d,[],"x:=\"a\" h:=|x|x+1 print(h(1)) print(str_len(x))","")
+  ok:=sys.remove_tree(d)
+  ?bad==0{print("ok")}
+}

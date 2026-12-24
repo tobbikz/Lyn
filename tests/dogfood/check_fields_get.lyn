@@ -53,7 +53,7 @@ f/main()>U/io,fs{
   bad=bad+try(me,d,"x:=Any{l:[1,\"a\",p()] j:json_parse(\"1\") g:|a|a u:map_new()}","","")
   // what nobody can know
   bad=bad+try(me,d,"j:=json_parse(\"{}\")\n x:=P{i:j f:j s:j b:j} y:=L1{l:j} z:=In{p:j}","","")
-  bad=bad+try(me,d,"k:=1\n ?1==1{k=\"a\"}\n x:=P{i:k f:1.5 s:k b:true}","","")
+  bad=bad+try(me,d,"k:=1\n ?1==1{k:=\"a\"}\n x:=P{i:k f:1.5 s:k b:true}","","")
   bad=bad+try(me,d,"h:=|k|P{i:k f:k s:k b:k}\n x:=L1{l:list_map([1],|k|k)}","","")
   ok:=sys.remove_tree(d)
   ?bad==0{print("ok")}

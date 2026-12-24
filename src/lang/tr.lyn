@@ -1,4 +1,5 @@
 m/tr
+i/langslot
 
 /// F-TR — trust spine lite (sign/reputation/constitution/audit/route).
 
@@ -14,8 +15,8 @@ m/tr
   ^ "effects-fuel-epi-e540"
 }
 
-.f/audit(step: S) > S / fs {
-  write_file("/tmp/lyn_audit.log", step)
+.f/audit(step: S) > S / io,fs {
+  write_file(langslot.path("audit", ".log"), step)
   ^ step
 }
 

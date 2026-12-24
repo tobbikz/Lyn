@@ -1,0 +1,52 @@
+// expect: ok
+// limit: 60
+// #961: a file that --aot made and that something from outside took away is told apart by `lyn qa`, only on Windows, and it hides nothing.
+// Who takes it away here is the test, with unlink: nothing is known of an antivirus.
+m/taken
+i/proc
+i/sys
+i/qamade
+f/same(what:S,got:S,want:S)>I/io{
+  ?got==want{^0}
+  print(str_join([what,"gave",got,"and not",want]," "))
+  ^1
+}
+/// a test that makes a program, takes it away when `gone`, and says `end` last
+f/test(gone:B,end:S)>S{
+  k:=""
+  ?gone{k="  ok:=sys.unlink(p)\n"}
+  ^str_join(["// expect: before\n// expect: ok\nm/t\ni/qamade\ni/sys\nf/main()>U/io,fs{\n  d:=sys.cwd()\n  p:=sys.join(d,str_concat(\"p\",str_int(sys.pid())))\n  s:=str_concat(p,\".lyn\")\n  write_file(s,\"m/p\\nf/main()>U/io{print(5)}\\n\")\n  why:=qamade.file(s,p,[])\n  print(str_concat(\"before\",why))\n",k,
+    "  r:=qamade.run([p],[],9000)\n  ok2:=sys.unlink(p)\n  ?qamade.taken(r)==false and get(r,1)!=\"5\\n\"{print(str_concat(\"it ended with \",get(r,0)))}\n  ",end,"\n}\n"],"")
+}
+f/main()>U/io,fs{
+  w:=sys.windows()
+  bad:=0
+  /// which reasons there are: on Linux none, and on Windows neither a file that is no program (8) nor one that we have open (26)
+  bad=bad+same("Linux",str_join([qamade.reason(2,false),qamade.reason(13,false)],"|"),"|")
+  bad=bad+same("Windows",str_join([qamade.reason(2,true),qamade.reason(13,true),qamade.reason(8,true),qamade.reason(26,true),qamade.reason(0,true)],"|"),"it is not there any more|Windows does not let it start|||")
+  me:=sys.full("/proc/self/exe")
+  d:=sys.join(sys.own_tmp("taken_test"),str_int(sys.pid()))
+  %n~["all","good","gone","both","fault"]{ok:=sys.mkdirs(sys.join(d,n))}
+  t:=write_file(sys.join(d,"good/a.lyn"),test(false,"print(\"ok\")"))
+  t=write_file(sys.join(d,"gone/b.lyn"),test(true,"print(\"ok\")"))
+  /// taken away, and another thing is wrong too: with what it says, with how it ends, and one that says of itself that it was taken away and fails
+  t=write_file(sys.join(d,"both/c.lyn"),test(true,"print(\"another thing\")"))
+  t=write_file(sys.join(d,"both/e.lyn"),test(true,"print(\"ok\") exit(4)"))
+  /// it starts and says another thing; --aot fails
+  t=write_file(sys.join(d,"fault/f.lyn"),str_replace(test(false,"print(\"ok\")"),"print(5)","print(6)"))
+  t=write_file(sys.join(d,"fault/g.lyn"),str_replace(test(false,"print(\"ok\")"),"print(5)","print(nobody(5))"))
+  one:="qa: 0 passed, 1 failed (1 runs) in "
+  want:=["0","qa: 1 passed, 0 failed (1 runs) in ","1",one,"1","qa: 0 passed, 2 failed (2 runs) in ","1","qa: 0 passed, 2 failed (2 runs) in "]
+  ?w==true{want=list_set(list_set(want,2,"3"),3,"qa: 0 passed, 0 failed (1 runs) in ")}
+  i:=0
+  %n~["good","gone","both","fault"]{
+    r:=proc.run([me,"qa",sys.join(d,n)],[],"",30000)
+    bad=bad+same(n,get(r,0),get(want,i))
+    ?str_contains(get(r,1),get(want,i+1))==false{bad=bad+same(n,get(r,1),get(want,i+1))}
+    aside:=str_contains(get(r,1),"qa: could not be checked: 1, a file was taken away\n") and str_contains(get(r,1),"/gone/b.lyn: a file was taken away: p")
+    ?aside!=(w and n=="gone"){bad=bad+same(n,get(r,1),"another count")}
+    i=i+2
+  }
+  ok:=sys.remove_tree(d)
+  ?bad==0{print("ok")}
+}

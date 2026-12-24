@@ -7,7 +7,7 @@
 // examples/studio.lyn from start to end without a screen: it clicks, types and saves pictures.
 m/studio_run
 i/sys
-f/set(k:S,v:S)>I/io{^ffi_call(ffi_sym(0,"setenv"),[k,v,1])}
+f/set(k:S,v:S)>I/io,ffi{^ffi_call(ffi_sym(0,"setenv"),[k,v,1])}
 f/main()>U/io,fs{
   d:=str_concat("/tmp/lyn_studio_",str_int(sys.pid()))
   r:=sys.mkdir(d)

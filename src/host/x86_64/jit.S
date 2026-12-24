@@ -877,6 +877,10 @@ jrange:
  * kind PKI or PKF, 24 where they are, 32 how many, 8 for how many there is room. Only a variable ever has that kind, one of those in jpk:
  * who wants it as a value finds a list like any other (junpack), and from then on it is one. */
 	.set	PKI, 44
+	.set	NUMISH, 1<<0|1<<1|1<<3|1<<8	/* what counts as a number where one is wanted: nothing, I, B, and an option */
+	.set	ISF, 1<<5|1<<11|1<<13		/* and what an F is: it, and one with its derivative */
+	.set	INSIDE, 1<<4|1<<6|1<<7|1<<8|1<<9|1<<10|1<<12	/* what has something inside, and functions */
+	.set	NQ_DEEP, 20000
 	.set	PKF, 45
 	.set	PKT, 47				/* a text and a map that only this variable has (words.S) */
 	.set	PKM, 48
@@ -3042,7 +3046,14 @@ jcall:
 	call	je4
 	testq	%r13, %r13
 	jne	3f
-	CALLS	kit_call
+	leaq	jtexts(%rip), %rsi		/* these believe that they get texts */
+	movq	24(%rbx), %rdi
+	call	rk_in
+	testl	%eax, %eax
+	je	21f
+	CALLS	nat_texts
+	jmp	.Ljl_out
+21:	CALLS	kit_call
 	jmp	.Ljl_out
 3:	CALLS	nat_kit
 	jmp	.Ljl_out
@@ -3119,7 +3130,7 @@ jcall:
 	leaq	nat_mapget(%rip), %rdx
 	cmpl	$K_MGET, %eax
 	je	2f
-	leaq	nat_cat(%rip), %rdx
+	leaq	nat_cat1(%rip), %rdx
 	jmp	2f
 1:	decl	%ecx
 2:	cmpl	$2, %ecx
@@ -3322,7 +3333,19 @@ jnodes:
 	movq	16(%r15), %rdi
 	call	jslot
 	testl	%eax, %eax
-	js	3f
+	js	21f
+	jmp	2f
+21:	cmpl	$0, nat_checks(%rip)		/* --check: is it a function or a variant, or nothing? */
+	je	3f
+	subq	$48, %rsp
+	movq	%rsp, %rdi
+	movq	16(%r15), %rsi
+	call	surf_unbound
+	addq	$48, %rsp
+	testl	%eax, %eax
+	jne	3f
+	movq	16(%r15), %rdi
+	call	jnobody
 2:	movq	%r15, %rdi
 	call	jplace
 	movq	%rax, %rsi
@@ -5007,7 +5030,7 @@ jpacks:
 	JM	0x8d, 7, W
 	movq	(%r12), %rsi
 	JM	0x8d, 6, W
-	CALLS	nat_append
+	CALLS	nat_app1
 	addq	$16, %r12
 	cmpq	%rbp, %r12
 	jb	33b
@@ -8265,7 +8288,33 @@ nat_cmp:
 	je	2f
 	movl	8(%rsp), %eax
 	jmp	9f
-2:	xorl	%eax, %eax			/* a text beside something else counts as 0 */
+2:	cmpl	$'=', %r13d
+	je	23f
+	cmpl	$'!', %r13d
+	jne	24f
+23:	movl	$INSIDE, %eax			/* one that has something inside, or a function */
+	movl	(%rbx), %ecx
+	movl	(%r12), %edx
+	btq	%rcx, %rax
+	jc	25f
+	btq	%rdx, %rax
+	jnc	22f
+25:	call	nat_eq
+	cmpl	$2, %eax			/* None beside a number or a B: it counts as 0, #709 */
+	je	22f
+	cmpl	$'=', %r13d
+	je	9f
+	xorl	$1, %eax
+	jmp	9f
+24:
+	movl	$NUMISH, %eax			/* < and > of a text and something else, or of a list and those */
+	movl	(%rbx), %ecx
+	btq	%rcx, %rax
+	jnc	8f
+	movl	(%r12), %ecx
+	btq	%rcx, %rax
+	jnc	8f
+22:	xorl	%eax, %eax			/* a text beside something else counts as 0 */
 	xorl	%ecx, %ecx
 	cmpl	$2, (%rbx)
 	je	21f
@@ -8305,6 +8354,414 @@ nat_cmp:
 	popq	%rbx
 	ret
 
+8:	andq	$-16, %rsp
+	movl	(%rbx), %edi
+	call	n_tagof
+	movq	%rax, %rdx
+	movl	(%r12), %edi
+	call	n_tagof
+	movq	%rax, %rcx
+	movl	%r13d, %eax
+	leaq	n_lt(%rip), %rsi
+	cmpl	$'<', %eax
+	je	1f
+	leaq	n_gt(%rip), %rsi
+	cmpl	$'>', %eax
+	je	1f
+	leaq	n_le(%rip), %rsi
+	cmpl	$'L', %eax
+	je	1f
+	leaq	n_ge(%rip), %rsi
+1:	leaq	n_nocmp(%rip), %rdi
+	xorl	%eax, %eax
+	call	die
+
+/* are the values rbx and r12 equal, when one of them has something inside, or is a function? > eax 1, 0, or 2 when one is None and the other a
+ * number or a B, that is not said here. Lists: what they have, in order. Maps, and records of the same name: each name, in any order. Enums:
+ * the name and what it carries. An I and an F there are compared as numbers, and anything else only with its own kind */
+	.type	nat_eq, @function
+nat_eq:
+	cmpl	$8, (%rbx)			/* None, and not a value of an enum of the program */
+	jne	1f
+	movq	16(%rbx), %rdi
+	movl	(%r12), %ecx
+	jmp	2f
+1:	cmpl	$8, (%r12)
+	jne	3f
+	movq	16(%r12), %rdi
+	movl	(%rbx), %ecx
+2:	movl	$INSIDE, %eax
+	btq	%rcx, %rax
+	jc	3f
+	leaq	nq_none(%rip), %rsi
+	subq	$8, %rsp
+	call	qcmp
+	addq	$8, %rsp
+	testl	%eax, %eax
+	jne	3f
+	cmpl	$2, (%rbx)			/* null=="" is false */
+	je	4f
+	cmpl	$2, (%r12)
+	je	4f
+	movl	$2, %eax
+	ret
+4:	xorl	%eax, %eax
+	ret
+3:	movl	$0, nq_deep(%rip)
+	movq	%rbx, %rdi
+	movq	%r12, %rsi
+
+/* the same, of any rdi and rsi > eax 1 or 0 */
+	.type	nq_one, @function
+nq_one:
+	movl	(%rdi), %eax
+	movl	(%rsi), %edx
+	cmpl	%edx, %eax
+	jne	2f
+	cmpl	$1, %eax
+	jne	1f
+	movq	8(%rdi), %rcx
+	xorl	%eax, %eax
+	cmpq	8(%rsi), %rcx
+	sete	%al
+	ret
+1:	cmpl	$12, %eax
+	ja	8f
+	leaq	nq_kinds(%rip), %rcx
+	movslq	(%rcx,%rax,4), %rax
+	addq	%rcx, %rax
+	jmp	*%rax
+2:	movl	$1<<1|ISF, %ecx			/* an I and an F, or one with its derivative */
+	btl	%eax, %ecx
+	jnc	3f
+	btl	%edx, %ecx
+	jc	nq_num
+3:	leal	(%rax,%rdx), %ecx		/* an object of json is a record that is called Json, and like a map */
+	cmpl	$18, %ecx
+	jne	5f
+	cmpl	$6, %eax
+	je	4f
+	cmpl	$12, %eax
+	jne	9f
+	xchgq	%rdi, %rsi
+4:	movq	16(%rdi), %rax
+	testq	%rax, %rax
+	je	9f
+	cmpl	$'J'|'s'<<8|'o'<<16|'n'<<24, (%rax)
+	jne	9f
+	cmpb	$0, 4(%rax)
+	je	nq_objmap
+5:	cmpl	$10, %ecx			/* push(l,Red) puts its name there, a text: nat_case knows both too */
+	jne	9f
+	cmpl	$8, %eax
+	je	6f
+	cmpl	$2, %eax
+	jne	9f
+	xchgq	%rdi, %rsi
+6:	cmpl	$0, 32(%rdi)
+	jne	9f
+	movq	16(%rdi), %rax
+	cmpl	$'N'|'o'<<8|'n'<<16|'e'<<24, (%rax)
+	jne	nq_text
+	cmpb	$0, 4(%rax)
+	jne	nq_text
+	jmp	9f
+8:	cmpl	$13, %eax
+	je	nq_num
+9:	xorl	%eax, %eax
+	ret
+nq_true:
+	movl	$1, %eax
+	ret
+nq_num:						/* as == does outside of a list */
+	subq	$56, %rsp
+	movq	%rsi, %rdx
+	movq	%rdi, %rsi
+	movq	%rsp, %rdi
+	movl	$'=', %ecx
+	call	surf_cmp
+	movl	8(%rsp), %eax
+	addq	$56, %rsp
+	ret
+nq_text:
+	movq	16(%rdi), %rdi
+	movq	16(%rsi), %rsi
+	cmpq	%rdi, %rsi
+	je	nq_true
+	subq	$8, %rsp
+	call	qcmp
+	addq	$8, %rsp
+	testl	%eax, %eax
+	sete	%al
+	movzbl	%al, %eax
+	ret
+nq_bool:
+	cmpq	$0, 8(%rdi)
+	setne	%al
+	cmpq	$0, 8(%rsi)
+	setne	%cl
+	cmpb	%cl, %al
+	sete	%al
+	movzbl	%al, %eax
+	ret
+nq_fun:
+	andq	$-16, %rsp
+	leaq	nq_afun(%rip), %rdi
+	xorl	%eax, %eax
+	call	die
+nq_far:
+	andq	$-16, %rsp
+	leaq	nq_toofar(%rip), %rdi
+	xorl	%eax, %eax
+	call	die
+nq_enum:					/* its name, and what it carries */
+	pushq	%rdi
+	pushq	%rsi
+	subq	$8, %rsp
+	movq	16(%rdi), %rdi
+	movq	16(%rsi), %rsi
+	call	qcmp
+	addq	$8, %rsp
+	popq	%rsi
+	popq	%rdi
+	testl	%eax, %eax
+	jne	9b
+nq_list:
+	movl	32(%rdi), %edx
+	cmpl	32(%rsi), %edx
+	jne	9b
+	movq	24(%rdi), %rdi
+	movq	24(%rsi), %rsi
+nq_things:					/* edx values at rdi, and at rsi */
+	testl	%edx, %edx
+	jle	nq_true
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	movq	%rdi, %rbx
+	movq	%rsi, %r12
+	movl	%edx, %r13d
+	incl	nq_deep(%rip)
+	cmpl	$NQ_DEEP, nq_deep(%rip)
+	ja	nq_far
+1:	movl	(%rbx), %eax			/* two I: most times */
+	cmpl	(%r12), %eax
+	jne	2f
+	cmpl	$1, %eax
+	jne	2f
+	movq	8(%rbx), %rax
+	cmpq	8(%r12), %rax
+	jne	6f
+	jmp	3f
+2:	movq	%rbx, %rdi
+	movq	%r12, %rsi
+	call	nq_one
+	testl	%eax, %eax
+	je	7f
+3:	addq	$40, %rbx
+	addq	$40, %r12
+	decl	%r13d
+	jne	1b
+	movl	$1, %eax
+	jmp	7f
+6:	xorl	%eax, %eax
+7:	decl	nq_deep(%rip)
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+nq_rec:						/* 48 bytes for each: its name, and the value */
+	movq	16(%rdi), %rax
+	movq	16(%rsi), %rcx
+	cmpq	%rax, %rcx
+	je	2f
+	testq	%rax, %rax
+	je	nq_no
+	testq	%rcx, %rcx
+	je	nq_no
+	pushq	%rdi
+	pushq	%rsi
+	subq	$8, %rsp
+	movq	%rax, %rdi
+	movq	%rcx, %rsi
+	call	qcmp
+	addq	$8, %rsp
+	popq	%rsi
+	popq	%rdi
+	testl	%eax, %eax
+	jne	nq_no
+	movq	16(%rdi), %rax
+2:	leaq	sp_ten(%rip), %rcx		/* a Ten: where its numbers are, and how many. Not a record that is called Ten */
+	cmpq	%rcx, 16(%rsi)
+	je	21f
+	cmpq	%rcx, %rax
+	je	nq_no
+	jmp	3f
+21:	cmpq	%rcx, %rax
+	jne	nq_no
+	movq	24(%rdi), %rdi
+	movq	24(%rsi), %rsi
+	movl	8(%rdi), %edx
+	cmpl	8(%rsi), %edx
+	jne	nq_no
+	movq	(%rdi), %rdi
+	movq	(%rsi), %rsi
+	jmp	nq_things
+3:	movl	32(%rdi), %edx
+	cmpl	32(%rsi), %edx
+	jne	nq_no
+	testl	%edx, %edx
+	jle	nq_true
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	pushq	%r15
+	movq	24(%rdi), %rbx
+	movq	24(%rsi), %r12
+	movl	%edx, %r13d
+	xorl	%r14d, %r14d
+	incl	nq_deep(%rip)
+	cmpl	$NQ_DEEP, nq_deep(%rip)
+	ja	nq_far
+1:	leaq	(%r14,%r14,2), %r15		/* the same place, most times */
+	shlq	$4, %r15
+	movq	(%rbx,%r15), %rdi
+	movq	(%r12,%r15), %rsi
+	leaq	8(%r12,%r15), %r15
+	cmpq	%rdi, %rsi
+	je	5f
+	call	qcmp
+	testl	%eax, %eax
+	je	5f
+	movq	%r12, %r15
+	movl	%r13d, %ecx
+4:	movq	%rcx, %rdx
+	leaq	(%r14,%r14,2), %rdi
+	shlq	$4, %rdi
+	movq	(%rbx,%rdi), %rdi
+	movq	(%r15), %rsi
+	pushq	%rdx
+	pushq	%rdx
+	call	qcmp
+	popq	%rcx
+	popq	%rcx
+	addq	$48, %r15
+	testl	%eax, %eax
+	je	41f
+	decl	%ecx
+	jne	4b
+	xorl	%eax, %eax
+	jmp	7f
+41:	subq	$40, %r15
+5:	leaq	(%r14,%r14,2), %rdi
+	shlq	$4, %rdi
+	leaq	8(%rbx,%rdi), %rdi
+	movq	%r15, %rsi
+	call	nq_one
+	testl	%eax, %eax
+	je	7f
+	incl	%r14d
+	cmpl	%r13d, %r14d
+	jb	1b
+	movl	$1, %eax
+7:	decl	nq_deep(%rip)
+	popq	%r15
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+nq_no:	xorl	%eax, %eax
+	ret
+nq_map:						/* its names are beside */
+	movl	32(%rdi), %edx
+	cmpl	32(%rsi), %edx
+	jne	nq_no
+	testl	%edx, %edx
+	jle	nq_true
+	movl	$8, %eax
+	movq	16(%rdi), %rcx
+	movq	24(%rdi), %r8
+	movl	$40, %r9d
+	jmp	1f
+nq_objmap:					/* rdi of json, rsi a map */
+	movl	32(%rdi), %edx
+	cmpl	32(%rsi), %edx
+	jne	nq_no
+	testl	%edx, %edx
+	jle	nq_true
+	movq	24(%rdi), %rcx
+	leaq	8(%rcx), %r8
+	movl	$48, %eax
+	movl	$48, %r9d
+1:	pushq	%rbx				/* the names of one are from rbx, each eax, its values from rbp, each r9 */
+	pushq	%rbp
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	pushq	%rax
+	pushq	%r9
+	movq	%rcx, %rbx
+	movq	%r8, %rbp
+	movq	%rsi, %r12
+	movl	%edx, %r13d
+	xorl	%r14d, %r14d
+	incl	nq_deep(%rip)
+	cmpl	$NQ_DEEP, nq_deep(%rip)
+	ja	nq_far
+2:	movq	16(%r12), %rax			/* the same place, most times */
+	movq	(%rbx), %rdi
+	movq	(%rax,%r14,8), %rsi
+	movq	%r14, %rcx
+	cmpq	%rdi, %rsi
+	je	3f
+	call	qcmp
+	movq	%r14, %rcx
+	testl	%eax, %eax
+	je	3f
+	movq	16(%r12), %rdi
+	movq	(%rbx), %rsi
+	movl	32(%r12), %edx
+	call	mfind
+	movq	%rax, %rcx
+	testq	%rax, %rax
+	js	6f
+3:	leaq	(%rcx,%rcx,4), %rsi
+	shlq	$3, %rsi
+	addq	24(%r12), %rsi
+	movq	%rbp, %rdi
+	call	nq_one
+	testl	%eax, %eax
+	je	7f
+	addq	8(%rsp), %rbx
+	addq	(%rsp), %rbp
+	incl	%r14d
+	cmpl	%r13d, %r14d
+	jb	2b
+	movl	$1, %eax
+	jmp	7f
+6:	xorl	%eax, %eax
+7:	decl	nq_deep(%rip)
+	addq	$16, %rsp
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbp
+	popq	%rbx
+	ret
+	.section .rodata
+	.balign	4
+nq_kinds:
+	.long	nq_true-nq_kinds, nq_num-nq_kinds, nq_text-nq_kinds, nq_bool-nq_kinds, nq_list-nq_kinds, nq_num-nq_kinds, nq_rec-nq_kinds
+	.long	nq_fun-nq_kinds, nq_enum-nq_kinds, nq_fun-nq_kinds, nq_fun-nq_kinds, nq_num-nq_kinds, nq_map-nq_kinds
+nq_none: .string "None"
+nq_afun: .string "E321: a function is not like another one or not: == and != do not compare them"
+nq_toofar: .string "E324: == of two values with more than 20000 one inside of the other"
+	.text
+	.local	nq_deep
+	.comm	nq_deep, 4, 4
+
 /* rdi where, rsi rdx two values, ecx the sign */
 	.globl	nat_bin, nat_ovf
 	.type	nat_bin, @function
@@ -8316,12 +8773,29 @@ nat_bin:
 	movq	8(%rsi), %r12
 	movq	8(%rdx), %r13
 	pushq	%rcx
-	subq	$8, %rsp
+	movl	(%rdx), %eax
+	shlq	$32, %rax
+	movl	(%rsi), %ecx
+	orq	%rcx, %rax
+	pushq	%rax
+	movl	8(%rsp), %ecx
 	call	surf_bin
+	movl	(%rsp), %ecx			/* what each one is */
+	movl	4(%rsp), %edi
 	addq	$8, %rsp
 	popq	%rdx
 	testl	%eax, %eax
 	jne	9f
+	movl	$ISF, %eax
+	btq	%rcx, %rax			/* beside an F: it is the other one */
+	jc	5f
+	btq	%rdi, %rax
+	jc	nat_nonum
+	movl	$NUMISH, %eax
+	btq	%rcx, %rax
+	jnc	nat_nonum
+	btq	%rdi, %rax
+	jnc	5f
 	movq	%r12, %rax
 	cmpb	$'+', %dl
 	je	1f
@@ -8348,6 +8822,34 @@ nat_bin:
 9:	popq	%r13
 	popq	%r12
 	popq	%rbx
+	ret
+5:	movl	%edi, %ecx
+/* a text, a list, a map, a record or a function (what it is: ecx) in the operation edx */
+nat_nonum:
+	andq	$-16, %rsp
+	movzbl	%dl, %esi
+	movl	%ecx, %edi
+	call	n_tagof
+	movq	%rax, %rdx
+	leaq	n_nonum(%rip), %rdi
+	xorl	%eax, %eax
+	call	die
+/* what the value of the kind edi is, in words > rax. The rest stays */
+	.globl	n_tagof
+n_tagof:
+	pushq	%rcx
+	leaq	n_tags(%rip), %rcx
+	cmpl	$13, %edi
+	jae	1f
+	movslq	(%rcx,%rdi,4), %rax
+	addq	%rcx, %rax
+	popq	%rcx
+	ret
+1:	leaq	n_tagl(%rip), %rax
+	leaq	n_tags_(%rip), %rcx
+	cmpl	$PKT, %edi
+	cmove	%rcx, %rax
+	popq	%rcx
 	ret
 
 /* rcx numbers of 8 bytes from rsi to rdi; rax is lost. A few go one by one: `rep` takes longer to begin than all of them */
@@ -9224,7 +9726,7 @@ nat_strlen:
 	cmpl	$PKT, (%rdi)
 	jne	2f
 	ret
-2:	cmpl	$PKI, (%rdi)
+2:	cmpl	$PKI, (%rdi)			/* a list or a map of only this variable */
 	jb	3f
 	pushq	%rsi
 	pushq	%rdi
@@ -9233,18 +9735,10 @@ nat_strlen:
 	popq	%rdi
 	popq	%rdi
 	popq	%rsi
-3:	subq	$88, %rsp
-	movl	$16, 48(%rsp)
-	movq	%rdi, 56(%rsp)
-	leaq	48(%rsp), %rax
-	movq	%rax, 40(%rsp)
-	movq	%rsp, %rdi
-	leaq	40(%rsp), %rdx
-	movl	$1, %ecx
-	call	kit_call
-	movq	8(%rsp), %rax
-	addq	$88, %rsp
-	ret
+3:	cmpl	$2, (%rdi)
+	je	nat_strlen
+	movl	$1, %edx
+	jmp	nat_notext
 	.section .rodata
 jn_len:	.string	"len"
 jn_slen: .string "str_len"
@@ -9489,6 +9983,9 @@ nat_ctor:
 nat_field:
 	cmpl	$6, (%rsi)
 	jne	surf_method
+	leaq	sp_ten(%rip), %rax		/* a Ten has other things where a record has its fields */
+	cmpq	%rax, 16(%rsi)
+	je	surf_method
 	movq	24(%rsi), %r8
 	movl	32(%rsi), %ecx
 1:	decl	%ecx
@@ -9594,6 +10091,9 @@ nat_match:
 	jne	.Lnm_no
 	movq	16(%rbx), %rdi
 	movq	16(%r12), %rsi
+	leaq	sp_ten(%rip), %rax
+	cmpq	%rax, %rsi
+	je	.Lnm_no
 	testq	%rsi, %rsi
 	je	4f
 	call	qcmp
@@ -9756,6 +10256,70 @@ nat_callc:
 8:	leaq	n_few(%rip), %rdi
 	movl	%eax, %esi
 	movl	%ecx, %edx
+	xorl	%eax, %eax
+	call	die
+
+/* kit_call, for a function that only takes texts: rdi where, rsi its name, rdx its arguments, ecx how many */
+	.type	nat_texts, @function
+nat_texts:
+	xorl	%r8d, %r8d
+1:	cmpl	%ecx, %r8d
+	jge	kit_call
+	movq	(%rdx,%r8,8), %rax
+	incq	%r8
+	cmpl	$16, (%rax)			/* the value is there; what is written in the program was seen by --check */
+	jne	1b
+	movq	8(%rax), %rax
+	cmpl	$2, (%rax)
+	je	1b
+	cmpl	$PKI, (%rax)
+	jae	1b
+	movq	%rax, %rdi
+	movl	%r8d, %edx
+	jmp	nat_notext
+/* s = str_concat(s, x): nat_append (words.S), of two texts */
+nat_app1:
+	cmpl	$2, (%rdi)
+	je	1f
+	cmpl	$PKI, (%rdi)
+	jb	2f
+1:	cmpl	$2, (%rsi)
+	je	nat_append
+	cmpl	$PKI, (%rsi)
+	jae	nat_append
+	movq	%rsi, %rdi
+	movl	$2, %edx
+	jmp	3f
+2:	movl	$1, %edx
+3:	leaq	n_concat(%rip), %rsi
+	jmp	nat_notext
+/* str_concat: nat_cat (words.S), of two texts */
+nat_cat1:
+	movl	(%rsi), %eax
+	cmpl	$2, %eax
+	jne	3f
+1:	movl	(%rdx), %eax
+	cmpl	$2, %eax
+	jne	4f
+2:	jmp	nat_cat
+3:	cmpl	$PKI, %eax
+	jae	1b
+	movq	%rsi, %rdi
+	movl	$1, %edx
+	jmp	5f
+4:	cmpl	$PKI, %eax
+	jae	2b
+	movq	%rdx, %rdi
+	movl	$2, %edx
+5:	leaq	n_concat(%rip), %rsi
+/* the value rdi is the argument edx of the function rsi, that takes a text there */
+	.globl	nat_notext
+nat_notext:
+	andq	$-16, %rsp
+	movl	(%rdi), %edi
+	call	n_tagof
+	movq	%rax, %rcx
+	leaq	n_notext(%rip), %rdi
 	xorl	%eax, %eax
 	call	die
 
@@ -10158,6 +10722,31 @@ nat_put:
 	VCOPY	%rsi, %rcx
 	ret
 	.section .rodata
+n_nonum: .string "E320: `%c` is for numbers, and here it gets %s"
+n_nocmp: .string "E321: `%s` compares two numbers or two texts, and here it gets %s and %s"
+n_lt:	.string	"<"
+n_gt:	.string	">"
+n_le:	.string	"<="
+n_ge:	.string	">="
+n_notext: .string "E319: `%s` takes S as argument %d, and here it gets %s"
+	.balign	4
+n_tags:	.long	n_tag0-n_tags, n_tagi-n_tags, n_tags_-n_tags, n_tagb-n_tags, n_tagl-n_tags, n_tagf-n_tags, n_tagr-n_tags, n_tagc-n_tags
+	.long	n_tago-n_tags, n_tagc-n_tags, n_tagc-n_tags, n_tagf-n_tags, n_tagm-n_tags
+n_tag0:	.string	"something else"
+n_tagi:	.string	"I"
+n_tago:	.string	"None, or a value of an enum"
+n_tags_: .string "S"
+n_tagb:	.string	"B"
+n_tagl:	.string	"L"
+n_tagf:	.string	"F"
+n_tagr:	.string	"a record"
+n_tagc:	.string	"a function"
+n_tagm:	.string	"M"
+jtexts:	.string	"write_file"
+	.string	"join3"
+	.string	"str_concat"
+	.string	"str_len"
+	.byte	0
 n_exact: .string "E317: no F is %lld: they have 53 bits"
 n_unb:	.string	"E311: unbound %s"
 n_notc:	.string	"not callable"

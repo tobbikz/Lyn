@@ -1,4 +1,5 @@
 m/host
+i/sys
 i/win
 i/font
 i/edit
@@ -37,9 +38,9 @@ i/gui
 /// scroll: 0 x 8 y 16 w 24 h 32 offset 40 offset x 48 content 56 content w 64 bar 72 bar hot
 /// register: 0 now F  8 from F  16 to F  24 start  32 ms  40 linear
 
-f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
+f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
 /// for functions that return a C int
-f/ci(n:S,a:L)>I/io{^ffi_int(ffi_sym(0,n),a)}
+f/ci(n:S,a:L)>I/io,ffi{^ffi_int(ffi_sym(0,n),a)}
 f/g(h:I,o:I)>I/io{^ffi_get(h,o,8)}
 f/p(h:I,o:I,v:I)>I/io{^ffi_put(h,o,8,v)}
 f/v(b:I,i:I)>I/io{^ffi_get(b,i*8,8)}
@@ -1835,8 +1836,8 @@ f/file_frame(h:I,title:S,dir:S,names:L[S],sel:I,save:B)>S/io{
 /// choose a file; "" when cancelled
 f/ask_file(h:I,title0:S,save:B)>S/io,fs{
   ?g(h,8)==1{
-    ?save==true{^"/tmp/lyn_gui_dump_save.sql"}
-    ^"/tmp/lyn_gui_dump_open.sql"
+    ?save==true{^sys.join(sys.own_tmp("lyn_gui_dump"),"save.sql")}
+    ^sys.join(sys.own_tmp("lyn_gui_dump"),"open.sql")
   }
   ?g(h,152)==0{^""}
   title:=title0

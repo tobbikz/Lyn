@@ -1,0 +1,34 @@
+m/qamade
+i/proc
+i/sys
+
+/// For tests that make a file of their own with `lyn --aot` and run it. All of them go by here, so that all of them say one thing in the same way:
+///   why := qamade.file(src,out,[])            "" when it was made, else what --aot said: that is a failure of ours
+///   r := qamade.run([out,"x"],[],20000)       [how it ended, what it wrote], as proc.run_quiet; run_all is as proc.run, with its errors
+///   ?qamade.taken(r)==true{...}               nothing can be said of it: go on with the next one
+/// On some Windows something from outside takes away files that were just made, or does not let them start (#961). That is not a fault of the program, and
+/// nothing is known of the program either: `run` writes a line that begins with `qa-taken: `, and `lyn qa` counts that test aside, when all the rest of what
+/// it says is right. Only on Windows, only when it did not start, and only because it is not there or Windows denies it. Nothing is tried again.
+
+.f/file(src:S,out:S,env:L[S])>S/io{
+  r:=proc.run([sys.full("/proc/self/exe"),"--aot",src,"-o",out],env,"",20000)
+  ?get(r,0)=="0"{^""}
+  ^str_join(["--aot ended with ",get(r,0),": ",get(r,1)],"")
+}
+/// why a program that did not start cannot be looked at, "" when it is a fault. no: what the system said (2 it is not there, 13 denied, 0 it did start)
+.f/reason(no:I,windows:B)>S{
+  ?windows==false{^""}
+  ?no==2{^"it is not there any more"}
+  ?no==13{^"Windows does not let it start"}
+  ^""
+}
+.f/run(argv:L[S],env:L[S],ms:I)>L[S]/io{^go(argv,env,ms,false)}
+.f/run_all(argv:L[S],env:L[S],ms:I)>L[S]/io{^go(argv,env,ms,true)}
+f/go(argv:L[S],env:L[S],ms:I,errors:B)>L[S]/io{
+  r:=proc.run_why(argv,env,ms,errors)
+  why:=reason(json_parse(get(r,2)),sys.windows())
+  ?why==""{^[get(r,0),get(r,1)]}
+  k:=sys.line(str_join(["qa-taken: ",sys.base(get(argv,0)),": ",why],""))
+  ^["taken",""]
+}
+.f/taken(r:L[S])>B{^get(r,0)=="taken"}

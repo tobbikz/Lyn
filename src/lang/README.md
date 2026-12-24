@@ -11,6 +11,6 @@ Growth loop: **`grow`** (skill synth + deepen marks). Not an AGI runtime.
 | Core | `math` `str` `list` `rand` |
 | Kits | `sql` `xc` `stats` `ml` `tensor` `hf` |
 | Spine | `mem` `worlds` `state` `prov` `quota` `lod` `scar` `degrade` `resource` `ns` `ph` |
-| Domains | `quantum` `bio` `med` `skill` `clock` `rea` `speed` |
+| Domains | `quantum` `bio` `med` `skill` `clock` `speed` |
 
 UI optional: `../../std/tui.lyn`.

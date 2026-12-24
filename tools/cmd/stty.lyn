@@ -1,7 +1,7 @@
 m/stty
 i/sys
 /// stty size                 how many lines and columns the terminal has
-f/main()>U/io{
+f/main()>U/io,ffi{
   a:=args()
   ?len(a)!=1 or str_join(a,"")!="size"{r:=sys.fail("stty size")}
   b:=ffi_mem(8)

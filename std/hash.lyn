@@ -8,7 +8,7 @@ m/hash
 ///   hash.base64(at,n)   hash.from64(text)>[at,n]   hash.hex(at,n)
 /// sha1 and md5 are broken for signatures: only for old protocols that ask for them.
 
-f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
+f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
 /// bytes of a digest
 .f/size(kind:I)>I{
   ?kind==256{^32}

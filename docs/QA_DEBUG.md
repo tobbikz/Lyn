@@ -39,13 +39,40 @@ record than the one that it takes, although it has the same fields.
 `E313` a function that says that it gives something, and has a way through it that ends without it: what counts is a `^`, or what is last, also in each case of a
 `?` or a `#` that is last. A loop gives nothing, unless it is `@true` without a `break`; a `#` needs a case for everything (`_`, or each one of an enum).
 `E314` a function that is not `.f/`, used from another module · `E315` two functions, types, parameters or fields with the same name.
+`E319` a function of the language that gets something that it does not take: `str_len(5)`, `abs(2.5)`. When it is not known before (json), the program ends with the
+same `E319` where it runs.
+`E320` `+`, `-`, `*` or `/` of what is no number · `E321` a condition (`?`, `@`, `&&`, `||`) that is not a `B`, `<` or `>` of other things than two numbers or two texts,
+and `==` of two types: a list and a map, `L[I]` and `L[S]`, two records with other names, a `B` and a text, or of functions. A number and a text are equal when they are written the same.
+`==` and `!=` look inside: two lists are equal when they have equal things in the same order, two maps when they have the same names with equal values, in any order, two records of one
+type when each field is equal, and two values of an enum when they are the same one and carry equal things. Inside, an `I` and an `F` are compared as numbers, and anything else only
+with its own type: `[1]==["1"]` from json is false. An object of json is as a map. `None`, that is what `null` and a text that is no json
+give, is only equal to `None`: `null==""` is false. Beside an `I`, an `F` or a `B` it still counts as 0, until #709 says what an option is. When a function is found in there, it is `E321`.
+In json, where nobody knows before, `E320` and the `E321` of `<` and `>` end the program where they run.
+A closure has no types that are written: what it does is looked at for each call of its name, so `h:=|x|x+1` takes `h(1)` and `h(1.5)`, and `h("a")` is `E319`; `h(1,2)` is `E303`.
+Only where `--check` sees which one it is, a variable of the same function: of one that is a parameter, or in a field, it says nothing.
+`E322` an effect that there is not: `io`, `fs`, `net`, `ffi`, `xc` and `tui` are asked for by what is called; `bio`, `medic`, `climate`, `robotics`, `finance` and `law` are only said.
+Lyn uses no library of C. `ffi_call` is the door to its own assembly and to the system, with the names that C gives to those functions (`open`, `memcpy`).
+Behind it a program can do anything, so the function that calls them (`ffi_call`, `ffi_callf`, `ffi_int`) says it: `f/pid()>I/io,ffi{..}`. Who calls that one
+does not say `/ffi`: to look for it in a program is to find each place that has to be read. What is in a closure, and a function that is taken as a value (`g:=save`), count
+for the function where they are written.
+What gets a connection says `/net`: `net.dial`, `net.listen`, `net.accept`, `dns.find`, `web.fetch`, `web.save`, `tls.open` and `http_get`, and who calls them. To read and write on one
+that is there already does not. Processes, the clock, random numbers and the environment have no effect of their own: a process is `/io`, as it can write what it wants, and
+`now_ms`, `random_int` and `env_get` ask for nothing.
+`E323` a number that is written and does not fit in an `I`: the last ones are `9223372036854775807` and `-9223372036854775808`.
+`E324` there is too much inside of something else: 20,000 `(` or `[` one inside of the other, or operations in one expression, or some 1,250 `{`; and `==`, `canon_eq`, `json_parse` and `json_stringify` of what goes deeper than 20,000. `json_ok` says `false` of it.
+`E325` a variable that gets another type than the one that it was made with: `x:=1` and then `x="s"`, and `y:=0` and then `y=2.5` (write `y:=0.0`). `x:="s"` makes it again: in a block too
+it is the same variable, and only a closure has its own. A list that is written has things of one type: `x:=[1,"a"]` is `E325` too, `[1,2.5]` is not. One with several types goes to what is
+declared as `L`: a parameter, a field or what a function gives, `f/pair()>L{^[1,"a"]}`, or to a function of the language that takes anything, as `json_stringify`. `[]`, `map_new()`,
+an option and what nobody knows (json) can get what comes. `lyn --safe-check` says the same, and more: there each variable gets its value once in its block (`E570`), whatever its type is, because it follows who has
+each value (`E571`, `E572`).
 A whole number that is written where an `F` is declared is that `F`: `1`, `-3`, `2*3-1`, as an argument, in a field, in a list and as what a function gives, and
 so it is beside an `F` in `+ - * /` and comparisons: `2*x+1`. Anything else of type `I` is refused there (`E309`, `E310`, `E318`; a comparison knows both): `to_float(n)`.
 `1/2*x` is refused too, because `1/2` is 0: `1.0/2`. `E317` is a written number that no `F` is, over 2^53. What nobody knows before it runs is not said:
 an `I` that gets to an `F` then (json, a function in a variable, a list with both) is made that `F` when it gets there.
+Each of these messages has a program that shows it in `tests/dogfood/check_each_rule.lyn`, that fails when one has none.
 It compiles the whole file, also a module without `main`.
 While it runs, `E515` is `get` outside of a list: it does not give 0 any more.
-Where the kind of record is not known before (json, what a closure gets, a list of different things), `E305` ends the run.
+Where the kind of record is not known before (json, what a closure gets, a list of different things), `E305` ends the run, also when it is no record at all.
 
 ## Words
 
@@ -66,6 +93,13 @@ Expectations are `//` comments; each test runs once:
 | `// env: K=V` | environment for the run |
 | `// args: --flag` | run once as `lyn --flag FILE` |
 | `// limit: 90` | it may take so many seconds (the others, 10, or `-t`) |
+
+`lyn qa` ends with 0 when all passed, 1 when some failed, 2 when it could not begin, and 3 when none failed and some could not be checked. That last one is
+only on Windows, where something from outside may take away a file that a test has just made, or not let it start (#961): `COULD NOT BE CHECKED` says which
+one, and the last line how many. They are neither passed nor failed. A test that makes a program uses `std/qamade.lyn`, so that all of them say it in the same way.
+
+A line of a test that begins with `qa-note: ` is not looked at: when the test passes, `lyn qa` says it after its last line. `check_each_rule.lyn` says so how many
+messages the checker has and how many have no program that shows them. That test fails with more than 0, so a new rule comes with its program.
 
 `tests/language` has the language, `tests/dogfood` what programs of ours found, `tests/cmd` the commands. Benchmarks: `lyn bench`.
 
@@ -102,6 +136,10 @@ Programs collect garbage (`src/host/x86_64/gc.S`), after 4 MB of it or as much a
 collects on every allocation and poisons freed cells: run it after touching `jit.S`, `opt.S` or kits. What the collector never has to look at goes in the section `.bss.zz`.
 `LYN_MEMO=0` turns off the memory of answers of the functions that call themselves: to measure without it.
 
+The names of a map are looked for by a hash that goes with two numbers that each process takes from the system when it starts: names that come from outside
+cannot be chosen to make it slow (`tests/dogfood/map_names.lyn`). The order is the one in which they came. What `json_parse` gives has no such index: each look
+goes over its names one by one.
+
 ## Scripts in Lyn, not Python
 
 `src/host/x86_64/text.S` adds what scripts need: `str_find`, `str_count`, `str_replace`,
@@ -119,6 +157,12 @@ objects, arrays, decimals, `true`, `null`. `map_or(m, key, other)` reads a map, 
 object with a default. `keys(m)` gives its names in order. `json_ok(text)` says whether all of a
 text is JSON: `json_parse` of anything else is an empty value. Numbers keep every digit; a whole
 number longer than 64 bits becomes a decimal one.
+
+`sql_ask("select * from t where name = ? and n > ?", [name, 5])` asks sqlite3, and `pg_ask("... name = $1", [name])` PostgreSQL, with the values apart: each one
+goes in the place of its mark, and nothing in it is read as SQL. A value is `I`, `F`, `B`, `S` or `None`, that is NULL (`json_parse("null")` gives it too); anything
+else, and a number of values that is not the one of the marks, is an error. sqlite3 has no `B`: it gets 1 or 0. It may be several statements, and the marks go
+on from one to the next. PostgreSQL gets `int8`, `float8`, `bool` and `text`: write `$1::date` when it has to be another thing. A text with the mark of `taint`
+goes with it. `sql_eval` and `pg_eval` are for a question that the program wrote whole.
 
 `std/proc.lyn` runs other programs without a shell: `proc.run(argv, env, input, ms)` gives how it
 ended and what it wrote, `run_quiet` leaves its errors out, `run_to` writes to a file, `run_here`
@@ -208,9 +252,20 @@ has them when a Lyn started it.
 
 ## Calling the system from Lyn
 
-`src/host/x86_64/ffi.S`: `ffi_call(ffi_sym(0, "getpid"), [])` calls any function of the C
-library with integers, texts and decimals; `ffi_mem`, `ffi_get`, `ffi_put` work on raw memory.
+`src/host/x86_64/ffi.S`: `ffi_call(ffi_sym(0, "getpid"), [])` calls a function of our own
+assembly, or of the system on Windows, with integers, texts and decimals: they have the names and arguments that C uses, and no library of C is loaded; `ffi_mem`, `ffi_get`, `ffi_put` work on raw memory.
 Calls are made from the machine code too, and the place of each function is remembered.
+
+**Nothing protects raw memory.** What `--check` and the errors with a number see is the rest of the language. These take an address, a size or a function as they
+are given, and nobody looks whether they are right:
+
+- `ffi_get`, `ffi_put`, `ffi_str`, `ffi_free`, `ffi_call` and what `ffi_call` calls; `mem_be`, `mem_ints`, `mem_xor` and all the others with `mem_` and an address.
+- `ffi_mem(n)` gives 0 when there is no memory for n bytes, or n is less than 0: look at it. What it gives is not collected: `ffi_free` it, once.
+- A wrong address may end the program, and it may also read or change something else of it, without a word. Only the first one is seen.
+- What is looked at: that a size is 1, 2, 4 or 8, how many arguments there are, and their kinds.
+
+When it ends the program: `lyn: internal error: signal 11 (in fn app.load) at app.lyn:12`, one `called from` line for each active call, and exit 139. The
+optimizer may put a function inside of who calls it, and then the message names that one: `LYN_OPT=0` gives all of them. It never leaves a core file.
 
 `tests/dogfood/only_lyn.lyn` fails when a file in another language appears or grows, shell
 included, or when our assembly starts one more foreign program. Its lists are debt: they only shrink.

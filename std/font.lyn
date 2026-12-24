@@ -12,7 +12,7 @@ m/font
 /// size block (the header px_text leaves free): 0 file  8 pixels  16 ascent  24 line height
 ///   32 screen pixels per 100 units: what it tells and takes is in units
 
-f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
+f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
 f/g(h:I,o:I)>I/io{^ffi_get(h,o,8)}
 f/p(h:I,o:I,v:I)>I/io{^ffi_put(h,o,8,v)}
 f/u2(d:I,o:I)>I/io{^mem_be(d,o,2)}
@@ -57,7 +57,7 @@ f/pick_cmap(f:I,d:I,t:I)>I/io{
   ^best
 }
 
-.f/open(path:S)>I/io,fs{
+.f/open(path:S)>I/io,fs,ffi{
   ?file_exists(path)==false{^0}
   fd:=ffi_int(ffi_sym(0,"open"),[path,0])
   ?fd<0{^0}
@@ -358,7 +358,7 @@ f/outline(f:I,i:I,acc:I,s:F,ox:F,oy:F,deep:I)>I/io{
 .f/line(z:I)>I/io{^g(z,24)}
 
 /// a full cache starts again
-f/add(z:I,cp:I)>I/io{
+f/add(z:I,cp:I)>I/io,ffi{
   ?ffi_get(z,56,4)>=3000{
     i:=0
     r:=0

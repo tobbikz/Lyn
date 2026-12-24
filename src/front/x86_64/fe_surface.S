@@ -191,11 +191,23 @@ surf_primary_extra:
 .Lpx_neg:
 	/* unary minus (#537): `-x` / `-1` parse as `0 - x` */
 	addl	$1, tp(%rip)
+	movslq	tp(%rip), %rbx
+	shlq	$5, %rbx
+	addq	toks(%rip), %rbx
 	call	parse_primary
 	movq	%rax, %r12
-	cmpl	$9, (%r12)			/* -1.5 is a number */
+	cmpl	$2, (%rbx)			/* -9223372036854775808 is one too: that number is only read after a - (surf_whole) */
+	jne	2f
+	cmpl	$0, (%r12)
+	jne	2f
+	movabsq	$-9223372036854775808, %rax
+	cmpq	%rax, 8(%r12)
+	je	.Lpx_ret12
+2:	cmpl	$9, (%r12)			/* -1.5 is a number */
 	jne	1f
 	btcq	$63, 8(%r12)
+.Lpx_ret12:
+	movq	%r12, %rax
 	jmp	.Lpx_ret
 1:	call	surf_zero
 	movq	%rax, %r13
@@ -505,7 +517,9 @@ surf_postfix:
 	cmpl	$5, (%rax)
 	je	.Lpf_cend
 .Lpf_arg:
+	subq	$8, %rsp			/* the stack as they want it, a whole block can be in there: h(1)(|x|{..}) */
 	call	parse_or
+	addq	$8, %rsp
 	movq	%rax, %r8
 	cmpl	%r13d, %r14d
 	jl	.Lpf_put				/* there is room: how many there are is less than how many fit */
@@ -563,7 +577,9 @@ surf_postfix:
 	cmpl	$6, (%rax)
 	jne	.Lpf
 	movq	16(%rbx), %rdi
+	subq	$8, %rsp
 	call	surf_record_lit
+	addq	$8, %rsp
 	testq	%rax, %rax
 	je	.Lpf_bad
 	movq	%rax, %rbx
@@ -734,7 +750,7 @@ surf_variant:
 	xorl	%eax, %eax
 	ret
 .Lsv1:
-	movq	%rsi, %rax
+	movq	(%r10,%rax,8), %rax		/* not rsi: strcmp moves it, when the names are long or cross a line of memory */
 	ret
 	.size	surf_variant, .-surf_variant
 
@@ -1113,7 +1129,10 @@ surf_method:
 	je	0f
 	cmpl	$8, (%rsi)
 	je	0f
-	movq	%rdx, %rsi
+	movl	(%rsi), %edi
+	call	n_tagof
+	movq	%rax, %rsi
+	movq	%r13, %rdx
 	leaq	.Lsurf_field(%rip), %rdi
 	xorl	%eax, %eax
 	call	al_die
@@ -1250,7 +1269,21 @@ surf_out:
 	jmp	.Lpr_text
 4:	testq	%rdi, %rdi			/* what it is */
 	je	5f
+	leaq	sp_ten(%rip), %rcx
+	cmpq	%rcx, %rdi
+	jne	41f
+	cmpl	$6, %eax
+	jne	41f
 	call	surf_puts
+	movl	$'[', %edi			/* a Ten: its numbers are one after another */
+	movl	$'[' | ']'<<8, %r14d
+	movl	$40, %r13d
+	call	al_putchar
+	movq	24(%rbx), %rax
+	movq	(%rax), %r12
+	movl	8(%rax), %ebx
+	jmp	8f
+41:	call	surf_puts
 	cmpl	$8, (%rbx)
 	jne	5f
 	cmpl	$0, 32(%rbx)
@@ -3510,7 +3543,7 @@ surf_rev_accum:
 .Lsurf_post:
 	.string	"line %d: postfix"
 .Lsurf_field:
-	.string	"no field %s"
+	.string	"E305: a value of type %s has no field, nor method, `%s`"
 .LCanon:
 	.string	"?"
 .Lsurf_lld:
@@ -4523,9 +4556,11 @@ surf_fmt_expr:
  *	rk_mods	each file: its path, its module    rk_imps	each i/: the module where it is, the path
  * A type is 0, or 32 bytes: 0 its name, 0 for the T of f/id[T]  8 file and line, and its kind when it was asked  16 the first one inside of its [ ]  24 the one after it
  */
+	.set	DEEP, 20500			/* how much there may be inside of something else (surf_deep): 20000, and what is around it */
 	.set	RKV, 512			/* names in a function; the others are of no kind */
 	.set	RKH, 1024
 	.set	RKK, 256
+	.set	RKS, 1024
 	.pushsection .bss.zz,"aw",@nobits
 	.balign	8
 	.globl	rk_ty, rk_give
@@ -4553,14 +4588,21 @@ rk_gen:	.skip	8				/* the piece of the text after its [T], 0 it has none */
 rk_vn:	.skip	8*RKV				/* names of the function */
 rk_vk:	.skip	4*RKV				/* and their kinds */
 rk_vr:	.skip	RKV				/* 1 somebody asked for it */
+rk_dk:	.skip	4*RKV				/* the kind that it was made with (:=, a parameter, of a loop), */
+rk_dl:	.skip	4*RKV				/* and where */
 rk_vc:	.skip	4
 rk_new:	.skip	4				/* the kind of a name changed after somebody asked for it */
 rk_say:	.skip	4				/* 1 all kinds are known: say what is wrong  0 they may be: only see if something is */
-rk_seen: .skip	4				/* something is wrong, when they were */
+rk_seen: .skip	4				/* 1 something is wrong, when they were  2 a number has to be written as an F */
+rk_in_clos: .skip 4				/* in how many closures this expression is */
+rk_trying: .skip 4				/* 1 the body of a closure is looked at for one of its calls (rk_body) */
+rk_left: .skip	4				/* how many times more the body of a closure is looked at for one call, in this function */
 	.balign	8
 rk_vh:	.skip	2*RKH				/* the names by their hash: their number and one more */
 rk_kh:	.skip	8*RKK				/* rk_known by its hash */
 rk_learnt: .skip	8
+rk_asked: .skip	4				/* how many times rk_sig was called, -1 rk_sh is made */
+rk_sh:	.skip	16*RKS				/* rk_sigs by the hash of the name: name, what it takes */
 rk_fh:	.skip	1024				/* a bit for the hash of the name of each function */
 rk_ch:	.skip	1024				/* and of each name of rk_core */
 rk_deep: .skip	4				/* how many functions rk_never is in */
@@ -5007,6 +5049,7 @@ rk_there:
 	ret
 
 /* is rdi in the list of texts rsi, that an empty one ends? > eax */
+	.globl	rk_in
 	.type	rk_in, @function
 rk_in:
 	pushq	%rbx
@@ -5031,6 +5074,217 @@ rk_in:
 	popq	%r12
 	popq	%rbx
 	ret
+
+/* the number from rdi to rsi, that is written in the text rdx, line ecx, is one of 64 bits, or ends the program (E323). 9223372036854775808 is
+ * only right after the - of -9223372036854775808, that is one */
+	.globl	surf_whole
+	.type	surf_whole, @function
+surf_whole:
+	pushq	%rbx
+	movq	%rdi, %r8
+	movq	%rdx, %r9
+	xorl	%eax, %eax
+	movl	$10, %r10d
+1:	cmpq	%rsi, %r8
+	jae	2f
+	movzbl	(%r8), %r11d
+	subl	$'0', %r11d
+	incq	%r8
+	mulq	%r10
+	jo	8f
+	addq	%r11, %rax
+	jc	8f
+	jmp	1b
+2:	testq	%rax, %rax
+	jns	9f
+	movabsq	$-9223372036854775808, %rdx
+	cmpq	%rdx, %rax
+	jne	8f
+	movq	%rdi, %r8			/* is there a - before it, and nothing that it is taken from? */
+	call	7f
+	cmpl	$'-', %eax
+	jne	8f
+	call	7f
+	leal	-'0'(%rax), %edx
+	cmpl	$9, %edx
+	jbe	8f
+	cmpl	$'_', %eax
+	je	8f
+	cmpl	$')', %eax
+	je	8f
+	cmpl	$']', %eax
+	je	8f
+	cmpl	$'}', %eax
+	je	8f
+	orl	$32, %eax
+	subl	$'a', %eax
+	cmpl	$25, %eax
+	jbe	8f
+9:	popq	%rbx
+	ret
+7:	cmpq	%r9, %r8			/* the letter before r8 that is no space > eax */
+	movl	$0, %eax
+	jbe	71f
+	decq	%r8
+	movzbl	(%r8), %eax
+	cmpl	$' ', %eax
+	je	7b
+71:	ret
+8:	movl	%esi, %edx
+	subl	%edi, %edx
+	movl	%ecx, %esi
+	leaq	rk_toobig(%rip), %rdi
+	xorl	%eax, %eax
+	andq	$-16, %rsp
+	call	die
+
+/* What is inside of something else is read, checked and made code by functions that call themselves, so there is a limit (E324) before the stack
+ * ends: ( and [ count 1, each operation of a chain 1 (a+b+c is two), | 3 and { 15, that needs that much more of it. A new expression begins
+ * where two values are one after the other, and after , : := and = */
+	.globl	surf_deep
+	.type	surf_deep, @function
+surf_deep:
+	pushq	%rbx
+	leaq	sd_kinds(%rip), %r8
+	leaq	sd_open(%rip), %r9		/* how much there was before each one that is open */
+	leaq	sd_begin(%rip), %r10
+	movq	toks(%rip), %rdi
+	movl	tok_n(%rip), %ecx
+	xorl	%eax, %eax			/* how much there is */
+	xorl	%edx, %edx			/* how many are open */
+	xorl	%ebx, %ebx			/* how much there was where this expression began */
+	xorl	%r11d, %r11d			/* 1 the last one was a value, or the end of one */
+1:	decl	%ecx
+	js	9f
+	movl	(%rdi), %esi
+	cmpl	$39, %esi
+	ja	7f
+	movzbl	(%r8,%rsi), %esi
+	testl	%esi, %esi
+	je	7f
+	testl	$64, %esi			/* a value */
+	jne	4f
+	cmpl	$33, %esi			/* it closes */
+	je	5f
+	cmpl	$32, %esi			/* an expression ends */
+	je	3f
+	btl	$7, %esi
+	jc	2f
+	addl	%esi, %eax			/* an operation */
+	jmp	6f
+2:	andl	$127, %esi			/* it opens */
+	movl	%eax, (%r9,%rdx,4)
+	movl	%ebx, (%r10,%rdx,4)
+	incl	%edx
+	addl	%esi, %eax
+	movl	%eax, %ebx
+	jmp	6f
+3:	movl	%ebx, %eax
+	jmp	7f
+4:	testl	%r11d, %r11d
+	cmovne	%ebx, %eax
+	movl	$1, %r11d
+	jmp	8f
+5:	movl	$1, %r11d
+	testl	%edx, %edx
+	je	8f
+	decl	%edx
+	movl	(%r9,%rdx,4), %eax
+	movl	(%r10,%rdx,4), %ebx
+	jmp	8f
+6:	cmpl	$DEEP, %eax
+	ja	10f
+7:	xorl	%r11d, %r11d
+8:	addq	$32, %rdi
+	jmp	1b
+9:	popq	%rbx
+	ret
+10:	movl	24(%rdi), %esi
+	leaq	rk_toodeep(%rip), %rdi
+	xorl	%eax, %eax
+	call	die
+	.section .rodata
+sd_kinds:	/* by the kind of the piece: 0 nothing, 64 a value, 32 , : := =, 33 ) ] }, 128 it opens and how much, or how much an operation is */
+	.byte	0, 64, 64, 64, 128+1, 33, 128+15, 33, 128+1, 33, 32, 32, 32, 1, 0, 0, 0, 64, 1, 0
+	.byte	1, 1, 0, 1, 1, 1, 1, 32, 32, 0, 1, 1, 1, 1, 0, 1, 1, 3, 64, 1
+	.text
+	.local	sd_open, sd_begin
+	.comm	sd_open, 4*DEEP+8, 16
+	.comm	sd_begin, 4*DEEP+8, 16
+
+/* a function says that it has the effect rdi, that is not io, fs, net, xc nor tui, in the line esi: one that is only said, or it ends the
+ * program (E322). > eax 1 it is ffi */
+	.globl	surf_effect
+	.type	surf_effect, @function
+surf_effect:
+	pushq	%rbx
+	pushq	%rbp
+	pushq	%r12
+	pushq	%r13
+	subq	$8, %rsp
+	movq	%rdi, %r12
+	movl	%esi, %ebp
+	leaq	rk_effs(%rip), %rsi
+	call	rk_in
+	testl	%eax, %eax
+	je	5f
+	xorl	%eax, %eax
+	cmpl	$'f'|'f'<<8|'i'<<16, (%r12)
+	sete	%al
+	jmp	9f
+5:	leaq	rk_effs(%rip), %rbx		/* one with one letter that is another one */
+	xorl	%r13d, %r13d
+1:	cmpb	$0, (%rbx)
+	je	2f
+	movq	%r12, %rdi
+	movq	%rbx, %rsi
+	call	rk_far
+	cmpl	$1, %eax
+	cmovle	%rbx, %r13
+	movq	%rbx, %rdi
+	call	strlen@PLT
+	leaq	1(%rbx,%rax), %rbx
+	jmp	1b
+2:	movl	%ebp, %esi
+	movq	%r12, %rdx
+	movq	%r13, %rcx
+	leaq	rk_noeff(%rip), %rdi
+	testq	%r13, %r13
+	jne	3f
+	leaq	rk_noeffs(%rip), %rdi
+3:	xorl	%eax, %eax
+	call	die
+9:	addq	$8, %rsp
+	popq	%r13
+	popq	%r12
+	popq	%rbp
+	popq	%rbx
+	ret
+
+/* The function rsi (0 outside of any) uses the name rdi. With ffi_call and the like it can do anything, so it has to say so: /ffi. Who calls
+ * that function does not: what the functions of C can do is said once, where they are called */
+	.globl	rk_ffi
+	.type	rk_ffi, @function
+rk_ffi:
+	cmpl	$'f'|'f'<<8|'i'<<16|'_'<<24, (%rdi)
+	jne	9f
+	testq	%rsi, %rsi
+	je	9f
+	cmpb	$0, 45(%rsi)
+	jne	9f
+	pushq	%rbx
+	movq	%rdi, %rbx
+	leaq	rk_ffis(%rip), %rsi
+	call	rk_in
+	testl	%eax, %eax
+	movq	%rbx, %rsi
+	popq	%rbx
+	je	9f
+	leaq	rk_noffi(%rip), %rdi
+	xorl	%eax, %eax
+	subq	$8, %rsp
+	call	die
+9:	ret
 
 /* how many letters have to be changed, put or taken away to make rsi of rdi > eax; big and small letters are the same. 99 for long names */
 	.type	rk_far, @function
@@ -6118,6 +6372,202 @@ rk_knows:
 	popq	%rbx
 	ret
 
+/* fills rk_sh */
+	.type	rk_sigs_in, @function
+rk_sigs_in:
+	movl	$-1, rk_asked(%rip)
+	leaq	rk_sigs(%rip), %r10
+41:	cmpb	$0, (%r10)
+	je	45f
+	movq	%r10, %r9
+42:	incq	%r10
+	cmpb	$0, -1(%r10)
+	jne	42b
+43:	cmpb	$0, (%r10)
+	leaq	1(%r10), %r10
+	je	41b
+	leaq	-1(%r10), %rdi
+	call	rk_hash
+	leaq	1(%rcx), %r10
+	leaq	rk_sh(%rip), %rcx
+44:	andl	$RKS-1, %eax
+	movq	%rax, %rdx
+	shlq	$4, %rdx
+	addq	%rcx, %rdx
+	incl	%eax
+	cmpq	$0, (%rdx)
+	jne	44b
+	movq	%rdi, (%rdx)
+	movq	%r9, 8(%rdx)
+	jmp	43b
+45:	ret
+
+/* what the function rdi of the language takes: a letter for each argument (rk_sigs) > rax, 0 nobody wrote it */
+	.globl	rk_sig
+	.type	rk_sig, @function
+rk_sig:
+	pushq	%rbx
+	pushq	%r12
+	subq	$8, %rsp
+	movq	%rdi, %r12
+	cmpl	$0, rk_asked(%rip)		/* the first times all of them are looked at: a small program ends before the table would be made */
+	jl	3f
+	incl	rk_asked(%rip)
+	cmpl	$8, rk_asked(%rip)
+	jbe	4f
+	call	rk_sigs_in
+3:	movq	%r12, %rdi
+	call	rk_hash
+	movl	%eax, %ebx
+1:	andl	$RKS-1, %ebx
+	movq	%rbx, %rax
+	shlq	$4, %rax
+	leaq	rk_sh(%rip), %rcx
+	movq	(%rcx,%rax), %rdi
+	xorl	%eax, %eax
+	testq	%rdi, %rdi
+	je	2f
+	movq	%r12, %rsi
+	call	qcmp
+	incl	%ebx
+	testl	%eax, %eax
+	jne	1b
+	decl	%ebx
+	movq	%rbx, %rax
+	shlq	$4, %rax
+	leaq	rk_sh(%rip), %rcx
+	movq	8(%rcx,%rax), %rax
+2:	addq	$8, %rsp
+	popq	%r12
+	popq	%rbx
+	ret
+4:	leaq	rk_sigs(%rip), %rbx
+	movzbl	(%r12), %r8d
+41:	xorl	%eax, %eax
+	cmpb	$0, (%rbx)
+	je	2b
+	movq	%rbx, %r9			/* what they take, and the names of who takes that */
+42:	incq	%rbx
+	cmpb	$0, -1(%rbx)
+	jne	42b
+43:	movzbl	(%rbx), %eax
+	incq	%rbx
+	testl	%eax, %eax
+	je	41b
+	cmpl	%r8d, %eax
+	jne	42b
+	leaq	-1(%rbx), %rdi
+	movq	%r12, %rsi
+	pushq	%r8
+	pushq	%r9
+	call	qcmp
+	popq	%r9
+	popq	%r8
+	testl	%eax, %eax
+	jne	42b
+	movq	%r9, %rax
+	jmp	2b
+
+/* the call rdi of a function of the language, whose arguments are of the kinds rsi: each one of them can be there (E319). What nobody knows is
+ * looked at when it runs */
+	.type	rk_builtin, @function
+rk_builtin:
+	pushq	%rbx
+	pushq	%rbp
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	movq	%rdi, %rbx
+	movq	%rsi, %r12
+	movq	24(%rbx), %rdi
+	call	rk_sig
+	movq	%rax, %r13
+	testq	%rax, %rax
+	je	9f
+	xorl	%r14d, %r14d
+1:	cmpl	40(%rbx), %r14d
+	jge	9f
+	movzbl	(%r13,%r14), %ebp
+	testl	%ebp, %ebp
+	je	9f
+	movl	(%r12,%r14,4), %edi
+	incq	%r14
+	cmpl	$1, %edi
+	jbe	1b
+	cmpl	$'.', %ebp
+	je	1b
+	cmpl	$5, %edi			/* I S B F are their own letters */
+	ja	3f
+	leaq	rk_lets(%rip), %rsi
+2:	movzbl	(%rsi), %eax			/* the letter, and which kinds it is */
+	testl	%eax, %eax
+	je	7f
+	movzbl	1(%rsi), %ecx
+	addq	$2, %rsi
+	cmpl	%ebp, %eax
+	jne	2b
+	btl	%edi, %ecx
+	jc	1b
+	jmp	6f
+3:	call	rk_at_kind
+	movl	(%rax), %ecx
+	addl	$4, %ecx			/* 6 a list  7 a map  8 a record  9 an enum */
+	leaq	rk_letc(%rip), %rsi
+4:	movzbl	(%rsi), %eax
+	testl	%eax, %eax
+	je	7f
+	movzbl	1(%rsi), %edx
+	addq	$2, %rsi
+	cmpl	%ebp, %eax
+	jne	4b
+	subl	$6, %ecx
+	btl	%ecx, %edx
+	jc	1b
+	jmp	7f
+6:	cmpl	$'f', %ebp			/* a number that is written is an F there too */
+	jne	7f
+	cmpl	$2, %edi
+	jne	7f
+	movq	32(%rbx), %rax
+	movq	-8(%rax,%r14,8), %rdi
+	call	rk_float
+	testl	%eax, %eax
+	jne	1b
+7:	movl	$1, rk_seen(%rip)
+	cmpl	$0, rk_say(%rip)
+	je	9f
+	movl	-4(%r12,%r14,4), %edi
+	leaq	rk_txt(%rip), %rsi
+	call	rk_word
+	movl	%ebp, %edi
+	call	rk_letw
+	movq	%rax, %rdx
+	movq	24(%rbx), %rsi
+	movl	%r14d, %ecx
+	leaq	rk_txt(%rip), %r8
+	leaq	rk_takes_no(%rip), %rdi
+	xorl	%eax, %eax
+	call	al_die
+9:	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbp
+	popq	%rbx
+	ret
+/* the letter edi, in words > rax */
+	.globl	rk_letw
+rk_letw:
+	leaq	rk_letn(%rip), %rax
+1:	cmpb	%dil, (%rax)
+	leaq	1(%rax), %rax
+	je	9f
+2:	incq	%rax
+	cmpb	$0, -1(%rax)
+	jne	2b
+	cmpb	$0, (%rax)
+	jne	1b
+9:	ret
+
 /* rk_known > rk_kh, the first time */
 rk_learn:
 	pushq	%rbx
@@ -6330,7 +6780,7 @@ rk_float:
 	call	rk_const
 	testl	%eax, %eax
 	je	9f
-	movl	$1, rk_seen(%rip)
+	orl	$2, rk_seen(%rip)
 	cmpl	$0, rk_say(%rip)
 	je	9f
 	cvtsi2sdq	%rdx, %xmm0
@@ -6469,7 +6919,7 @@ rk_mix:
 	movq	56(%rbx), %r12
 1:	cmpb	$1, 65(%rbx)			/* -x: the 0 is the one that makes -0.0 of 0.0 */
 	jne	2f
-	movl	$1, rk_seen(%rip)
+	orl	$2, rk_seen(%rip)
 	cmpl	$0, rk_say(%rip)
 	je	9f
 	movl	$9, (%r12)
@@ -6499,6 +6949,226 @@ rk_mix:
 	popq	%r12
 	popq	%rax
 	ret
+
+/* the operation rbx is of the kinds esi and edx: + - * / are for numbers (E320), && and || for B, < and > for two numbers or two texts, and ==
+ * does not look inside of a list, a map or a record (E321). What nobody knows can be there. Keeps eax */
+	.type	rk_ops, @function
+rk_ops:
+	pushq	%rax
+	pushq	%r12
+	pushq	%r13
+	movl	%esi, %r12d
+	movl	%edx, %r13d
+	movl	%r12d, %edi
+	call	rk_class
+	movl	%eax, %r8d
+	movl	%r13d, %edi
+	call	rk_class			/* r8d one, eax the other */
+	movzbl	64(%rbx), %ecx
+	cmpl	$4, (%rbx)
+	je	3f
+	cmpl	$'&', %ecx
+	je	2f
+	cmpl	$'|', %ecx
+	je	2f
+	cmpl	$'=', %ecx
+	je	1f
+	cmpl	$'!', %ecx
+	je	1f
+	cmpl	$3, %eax			/* < > <= >= */
+	jae	7f
+	cmpl	$3, %r8d
+	jae	7f
+	testl	%eax, %eax
+	je	9f
+	testl	%r8d, %r8d
+	je	9f
+	cmpl	%eax, %r8d
+	jne	7f
+	jmp	9f
+1:	cmpl	$4, %r8d			/* lists, maps, records and enums: two of the same type */
+	jne	12f
+	movl	%r12d, %edi
+	call	rk_afun_k
+	je	8f
+12:	movl	%r13d, %edi
+	call	rk_afun_k
+	je	8f
+	movl	%r13d, %edi
+	call	rk_class
+	testl	%eax, %eax
+	je	9f
+	testl	%r8d, %r8d
+	je	9f
+	cmpl	$4, %eax
+	je	13f
+	cmpl	$4, %r8d
+	jne	14f
+13:	movl	%r12d, %edi
+	movl	%r13d, %esi
+	call	rk_alike
+	testl	%eax, %eax
+	je	7f
+	jmp	9f
+14:	cmpl	%eax, %r8d			/* 1=="1" is true: a number and a text are compared as they are written */
+	je	9f
+	leal	(%r8,%rax), %ecx
+	cmpl	$5, %ecx			/* a B and an S */
+	je	7f
+	cmpl	$4, %ecx			/* a B and a number: is(x)==1 is what is(x) says. Not n==true, and not n is that with false */
+	jne	9f
+	movq	48(%rbx), %rcx
+	cmpl	$8, (%rcx)
+	je	7f
+	movq	56(%rbx), %rcx
+	cmpl	$8, (%rcx)
+	je	7f
+	jmp	9f
+2:	testl	%r8d, %r8d
+	je	21f
+	cmpl	$3, %r8d
+	jne	22f
+21:	testl	%eax, %eax
+	je	9f
+	cmpl	$3, %eax
+	je	9f
+	movl	%r13d, %r12d
+22:	movl	%r12d, %edi
+	call	rk_cond
+	jmp	9f
+3:	cmpl	$1, %r8d
+	ja	31f
+	cmpl	$1, %eax
+	jbe	9f
+	movl	%r13d, %r12d
+31:	movl	$1, rk_seen(%rip)
+	cmpl	$0, rk_say(%rip)
+	je	9f
+	movl	%r12d, %edi
+	movl	%r12d, %esi
+	call	rk_words
+	movq	%rax, %rdx
+	movzbl	64(%rbx), %esi
+	leaq	rk_empty(%rip), %rcx
+	leaq	rk_join(%rip), %rax
+	cmpl	$'+', %esi
+	jne	32f
+	cmpl	$3, %r12d
+	cmove	%rax, %rcx
+32:	leaq	rk_nonum(%rip), %rdi
+	xorl	%eax, %eax
+	call	al_die
+7:	movl	$1, rk_seen(%rip)
+	cmpl	$0, rk_say(%rip)
+	je	9f
+	movl	%r12d, %edi
+	movl	%r13d, %esi
+	call	rk_words
+	movq	%rdx, %rcx
+	movq	%rax, %rdx
+	movzbl	64(%rbx), %eax
+	leaq	rk_signs(%rip), %rsi		/* the sign as it is written */
+71:	cmpb	%al, (%rsi)
+	leaq	1(%rsi), %rsi
+	je	72f
+	addq	$3, %rsi
+	jmp	71b
+72:	leaq	rk_nocmp(%rip), %rdi
+	leaq	rk_noeq(%rip), %rax
+	cmpb	$'=', 1(%rsi)			/* == and !=, <= and >= */
+	jne	73f
+	cmpb	$'=', (%rsi)
+	cmove	%rax, %rdi
+	cmpb	$'!', (%rsi)
+	cmove	%rax, %rdi
+73:	xorl	%eax, %eax
+	call	al_die
+8:	movl	$1, rk_seen(%rip)
+	cmpl	$0, rk_say(%rip)
+	je	9f
+	leaq	rk_nofuns(%rip), %rdi
+	xorl	%eax, %eax
+	call	al_die
+9:	popq	%r13
+	popq	%r12
+	popq	%rax
+	ret
+/* is the kind edi a function? > ZF */
+rk_afun_k:
+	call	rk_at_kind
+	cmpl	$6, (%rax)
+	ret
+/* can values of the kinds edi and esi be equal? > eax: what is of the same type, with an I and an F inside too. What nobody knows can be */
+	.type	rk_alike, @function
+rk_alike:
+	movl	$1, %eax
+	cmpl	%edi, %esi
+	je	9f
+	cmpl	$1, %edi
+	jbe	9f
+	cmpl	$1, %esi
+	jbe	9f
+	cmpl	$6, %edi
+	ja	1f
+	cmpl	$6, %esi
+	ja	1f
+	btl	%edi, rk_nums(%rip)
+	jnc	8f
+	btl	%esi, rk_nums(%rip)
+	jnc	8f
+	ret
+1:	call	rk_at_kind
+	movq	%rax, %rcx
+	movl	%esi, %edi
+	call	rk_at_kind
+	movl	(%rcx), %r8d
+	cmpl	(%rax), %r8d
+	jne	8f
+	subl	$2, %r8d
+	cmpl	$1, %r8d
+	ja	8f
+	pushq	8(%rcx)
+	pushq	8(%rax)
+	subq	$8, %rsp
+	movl	4(%rcx), %edi
+	movl	4(%rax), %esi
+	call	rk_alike
+	addq	$8, %rsp
+	popq	%rsi
+	popq	%rdi
+	testl	%eax, %eax
+	je	8f
+	movl	%edi, %edi
+	movl	%esi, %esi
+	jmp	rk_alike
+8:	xorl	%eax, %eax
+9:	ret
+/* the kind edi > eax 0 nobody knows  1 a number  2 S  3 B  4 a list, a map, a record, an enum or a function */
+rk_class:
+	movl	$4, %eax
+	cmpl	$6, %edi
+	ja	1f
+	leaq	rk_classes(%rip), %rax
+	movl	%edi, %edi
+	movzbl	(%rax,%rdi), %eax
+1:	ret
+/* the kind edi is a condition: of a ? or a @, or a side of && or || (E321) */
+rk_cond:
+	cmpl	$1, %edi
+	jbe	9f
+	cmpl	$4, %edi
+	je	9f
+	movl	$1, rk_seen(%rip)
+	cmpl	$0, rk_say(%rip)
+	je	9f
+	subq	$8, %rsp
+	movl	%edi, %esi
+	call	rk_words
+	movq	%rax, %rsi
+	leaq	rk_nocond(%rip), %rdi
+	xorl	%eax, %eax
+	call	al_die
+9:	ret
 
 /* may there be an I in a value of the kind edi, that nobody could see, where the kind esi has an F: in it, or in what its lists have? > eax. As
  * with json, and with a list that got 1 and 2.5 one after another */
@@ -6531,7 +7201,7 @@ rk_doubt:
  * runs (nat_asf, jit.S). 8 in how many lists they are */
 	.type	rk_later_f, @function
 rk_later_f:
-	movl	$1, rk_seen(%rip)
+	orl	$2, rk_seen(%rip)
 	cmpl	$0, rk_say(%rip)
 	je	9f
 	pushq	%rbx
@@ -6655,6 +7325,10 @@ rk_word1:					/* no name starts after rdx */
 	shlq	$4, %r8
 	cmpl	$5, %ecx
 	je	41f
+	leaq	rk_afun(%rip), %rsi
+	cmpl	$6, %ecx
+	movl	$48, %ecx
+	je	6f
 	movq	%rdx, %rax
 	shlq	$5, %rax
 	addq	recs(%rip), %rax
@@ -6750,6 +7424,8 @@ rk_bind:
 	movl	$0, (%rax,%r13,4)
 	leaq	rk_vr(%rip), %rax
 	movb	$0, (%rax,%r13)
+	leaq	rk_dk(%rip), %rax
+	movl	$0, (%rax,%r13,4)
 	movq	%rbx, %rdi			/* one that is called as a function, or a module: who asked before got that one */
 	call	rk_hash
 	andl	$8191, %eax
@@ -6772,6 +7448,85 @@ rk_bind:
 	popq	%r12
 	popq	%rbx
 	ret
+
+/* the variable rdi is made there with the kind esi, or it is a parameter, or of a loop */
+rk_make:
+	cmpl	$0, rk_trying(%rip)
+	jne	rk_bind
+	pushq	%rbx
+	pushq	%r12
+	subq	$8, %rsp
+	movq	%rdi, %rbx
+	movl	%esi, %r12d
+	call	rk_bind
+	testq	%rbx, %rbx
+	je	9f
+	movq	%rbx, %rdi
+	call	rk_var
+	movslq	%eax, %rbx
+	testl	%eax, %eax
+	js	9f
+	leaq	rk_dk(%rip), %rcx
+	movl	(%rcx,%rbx,4), %edi
+	testl	%edi, %edi
+	jne	1f
+	leaq	rk_dl(%rip), %rcx
+	movl	chk_loc(%rip), %eax
+	movl	%eax, (%rcx,%rbx,4)
+1:	movl	%r12d, %esi
+	call	rk_both
+	leaq	rk_dk(%rip), %rcx
+	movl	%eax, (%rcx,%rbx,4)
+9:	addq	$8, %rsp
+	popq	%r12
+	popq	%rbx
+	ret
+
+/* is a value of the kind esi of the type that a variable of the kind edi has? > eax. What nobody knows is */
+rk_same_ty:
+	movl	$1, %eax
+	cmpl	%edi, %esi
+	je	9f
+	cmpl	$1, %edi
+	jbe	9f
+	cmpl	$1, %esi
+	jbe	9f
+	call	rk_at_kind
+	movq	%rax, %rcx
+	movl	%esi, %edi
+	call	rk_at_kind
+	movq	%rax, %rdx
+	xorl	%eax, %eax
+	movl	(%rcx), %r8d
+	cmpl	(%rdx), %r8d
+	jne	9f
+	cmpl	$1, %r8d
+	jne	1f
+	cmpl	$6, %esi			/* I and F: [1,2.5] */
+	je	11f
+	leaq	6*16(,%rax), %rdx
+	addq	rk_kinds(%rip), %rdx
+	cmpq	%rdx, %rcx
+	jne	9f
+11:	incl	%eax
+	ret
+1:	subl	$2, %r8d
+	cmpl	$1, %r8d
+	ja	8f
+	pushq	8(%rcx)
+	pushq	8(%rdx)
+	movl	4(%rcx), %edi
+	movl	4(%rdx), %esi
+	call	rk_same_ty
+	popq	%rsi
+	popq	%rdi
+	testl	%eax, %eax
+	je	9f
+	movl	%edi, %edi
+	jmp	rk_same_ty
+8:	cmpl	$4, %r8d			/* 6-2: two closures */
+	sete	%al
+9:	ret
 
 rk_later:					/* the kinds may change yet: rk_check asks again when they do not */
 	movl	$1, rk_seen(%rip)
@@ -7130,6 +7885,326 @@ rk_ask:
 	popq	%rbx
 	ret
 
+/* the thing number r12 of the list rbx, that is written, is of the kind esi, and the ones before it edi: 84 of the list, 1 when it has several types */
+	.type	rk_types, @function
+rk_types:
+	movq	72(%rbx), %rax
+	movq	(%rax,%r12,8), %rax
+	cmpl	$7, (%rax)
+	jne	1f
+	cmpl	$0, 84(%rax)
+	jne	2f
+1:	pushq	%rdi
+	pushq	%rsi
+	call	rk_alike			/* [1,2.5], and [[1],[2.5]] */
+	popq	%rsi
+	popq	%rdi
+	testl	%eax, %eax
+	jne	3f
+	call	rk_same_ty
+	testl	%eax, %eax
+	jne	3f
+2:	movl	$1, 84(%rbx)
+3:	ret
+
+/* The call rbx is in a closure: check_expr does not look there, as it does not know its parameters. So here it gets that call with arguments
+ * that nobody knows: is there such a function, does it take that many, and does the function where the closure is written say what that one
+ * does (/fs, /net). Everything stays as it was */
+	.type	rk_does, @function
+rk_does:
+	cmpl	$0, rk_in_clos(%rip)
+	je	9f
+	cmpl	$0, rk_trying(%rip)
+	jne	9f
+	cmpq	$0, cmd_path(%rip)
+	jne	9f
+	cmpq	$0, chk_fn(%rip)
+	je	9f
+	cmpl	$0, rk_say(%rip)		/* once more, when all the names are known: h:=|n|h(n-1) */
+	jne	1f
+	orl	$2, rk_seen(%rip)
+9:	ret
+1:	leaq	n_asf(%rip), %rax
+	cmpq	%rax, 24(%rbx)
+	je	9f
+	movslq	40(%rbx), %rcx
+	cmpl	$32, %ecx
+	ja	9f
+	pushq	%rbp
+	movq	%rsp, %rbp
+	subq	$88+256+88, %rsp
+	andq	$-16, %rsp
+	leaq	88+256(%rsp), %rax		/* an argument: a name that there is not */
+	movq	%rax, %rdi
+	movq	%rax, %rdx
+	xorl	%eax, %eax
+	movl	$11, %ecx
+	rep stosq
+	movl	$2, (%rdx)
+	leaq	rk_any(%rip), %rax
+	movq	%rax, 16(%rdx)
+	leaq	88(%rsp), %rdi
+	movq	%rdx, %rax
+	movl	$32, %ecx
+	rep stosq
+	movq	%rbx, %rsi
+	movq	%rsp, %rdi
+	movl	$11, %ecx
+	rep movsq
+	leaq	88(%rsp), %rax
+	movq	%rax, 32(%rsp)
+	movq	%rsp, %rdi
+	movq	chk_fn(%rip), %rsi
+	call	check_expr
+	leave
+	ret
+
+/* The closure of the kind edi (another one: nothing is said), that is called rsi, is called by the expression rdx with arguments of the kinds
+ * rcx > eax the kind of what it gives. It has no types that are written, so what it does with those arguments is looked at: h:=|x|x+1 is wrong
+ * for h("a"), and right for h(1) and h(1.5) */
+	.type	rk_clos, @function
+rk_clos:
+	pushq	%rbx
+	pushq	%rbp
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	pushq	%r15
+	subq	$88, %rsp			/* 0 the kinds that are tried  32 its name  40 the ones there are  48 which arguments are written numbers, 80 how many */
+	movq	%rsi, 32(%rsp)
+	movq	%rcx, 40(%rsp)
+	movq	%rdx, %r13
+	movl	$1, %ebp
+	cmpl	$6, %edi
+	jbe	9f
+	call	rk_at_kind
+	cmpl	$6, (%rax)
+	jne	9f
+	movl	4(%rax), %ebx
+	movl	8(%rax), %ecx
+	shlq	$32, %rcx
+	orq	%rcx, %rbx			/* where it is made */
+	movl	40(%r13), %r12d
+	cmpl	8(%rbx), %r12d
+	jne	7f
+	cmpl	$8, %r12d
+	ja	9f
+	xorl	%r14d, %r14d			/* the numbers that are written there can be I or F */
+	xorl	%r15d, %r15d
+1:	cmpl	%r12d, %r15d
+	jge	2f
+	movq	40(%rsp), %rax
+	cmpl	$2, (%rax,%r15,4)
+	jne	11f
+	movq	32(%r13), %rax
+	movq	(%rax,%r15,8), %rdi
+	call	rk_const
+	testl	%eax, %eax
+	je	11f
+	movl	%r15d, 48(%rsp,%r14,4)
+	incl	%r14d
+11:	incl	%r15d
+	jmp	1b
+2:	movl	%r14d, 80(%rsp)
+	xorl	%r15d, %r15d			/* each way: a bit for each of them */
+3:	call	8f
+	xorl	%ecx, %ecx
+31:	cmpl	80(%rsp), %ecx
+	jge	32f
+	btl	%ecx, %r15d
+	jnc	33f
+	movl	48(%rsp,%rcx,4), %eax
+	movl	$5, (%rsp,%rax,4)
+33:	incl	%ecx
+	jmp	31b
+32:	movq	%rbx, %rdi
+	movq	%rsp, %rsi
+	call	rk_body
+	testl	%edx, %edx
+	je	5f
+	incl	%r15d
+	movl	80(%rsp), %ecx
+	movl	$1, %eax
+	shll	%cl, %eax
+	cmpl	%eax, %r15d
+	jb	3b
+	call	81f				/* does it say the same of anything? Then it is not of this call */
+	movq	%rbx, %rdi
+	movq	%rsp, %rsi
+	call	rk_body
+	testl	%edx, %edx
+	jne	9f
+	movl	$1, rk_seen(%rip)
+	cmpl	$0, rk_say(%rip)
+	je	9f
+	xorl	%r15d, %r15d			/* which one is it? */
+4:	call	81f
+	movq	40(%rsp), %rax
+	movl	(%rax,%r15,4), %eax
+	movl	%eax, (%rsp,%r15,4)
+	movq	%rbx, %rdi
+	movq	%rsp, %rsi
+	call	rk_body
+	testl	%edx, %edx
+	jne	41f
+	incl	%r15d
+	cmpl	%r12d, %r15d
+	jb	4b
+	movq	40(%rsp), %rax			/* only all of them together: the first that is known */
+	movl	$-1, %r15d
+42:	incl	%r15d
+	cmpl	$1, (%rax,%r15,4)
+	jbe	42b
+41:	movl	$0, rk_num(%rip)
+	movq	40(%rsp), %rax
+	cmpl	$2, (%rax,%r15,4)		/* would it be right with an F? */
+	jne	43f
+	call	81f
+	movl	$5, (%rsp,%r15,4)
+	movq	%rbx, %rdi
+	movq	%rsp, %rsi
+	call	rk_body
+	xorl	$1, %edx
+	movl	%edx, rk_num(%rip)
+43:	movq	40(%rsp), %rax
+	movl	(%rax,%r15,4), %edi
+	leaq	rk_txt(%rip), %rsi
+	call	rk_word
+	call	rk_advice
+	movq	%r9, %r8
+	leaq	rk_txt(%rip), %rdx
+	leal	1(%r15), %ecx
+	movq	32(%rsp), %rsi
+	leaq	rk_noclos(%rip), %rdi
+	xorl	%eax, %eax
+	call	al_die
+5:	testl	%r15d, %r15d			/* as an F: but it is an I that gets there */
+	jne	9f
+	movl	%eax, %ebp
+	jmp	9f
+7:	movl	$1, rk_seen(%rip)
+	cmpl	$0, rk_say(%rip)
+	je	9f
+	movq	32(%rsp), %rsi
+	movl	8(%rbx), %edx
+	movl	%r12d, %ecx
+	leaq	rk_count(%rip), %rdi
+	xorl	%eax, %eax
+	call	al_die
+9:	movl	%ebp, %eax
+	addq	$88, %rsp
+	popq	%r15
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbp
+	popq	%rbx
+	ret
+8:	movq	40+8(%rsp), %rsi			/* the kinds that there are */
+	leaq	8(%rsp), %rdi
+	movl	%r12d, %ecx
+	rep movsl
+	ret
+81:	leaq	8(%rsp), %rdi			/* nobody knows any of them */
+	movl	$1, %eax
+	movl	$8, %ecx
+	rep stosl
+	ret
+
+/* what is in the closure rdi when its parameters are of the kinds rsi > eax what it gives, edx 1 something is wrong then. Nothing is said, and
+ * every kind is as it was before */
+	.type	rk_body, @function
+rk_body:
+	pushq	%rbx
+	pushq	%rbp
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	movq	%rsp, %rbp
+	movq	%rdi, %rbx
+	movq	%rsi, %r12
+	movl	$1, %eax
+	xorl	%edx, %edx
+	cmpl	$0, 84(%rbx)			/* it calls itself */
+	jne	9f
+	decl	rk_left(%rip)
+	js	9f
+	movl	$1, 84(%rbx)
+	subq	$32, %rsp
+	movl	rk_seen(%rip), %eax
+	movl	%eax, (%rsp)
+	movl	rk_say(%rip), %eax
+	movl	%eax, 4(%rsp)
+	movl	rk_new(%rip), %eax
+	movl	%eax, 8(%rsp)
+	movl	rk_want(%rip), %eax
+	movl	%eax, 12(%rsp)
+	movl	chk_loc(%rip), %eax
+	movl	%eax, 16(%rsp)
+	movq	%rsp, %r14
+	movslq	rk_vc(%rip), %rcx
+	leaq	15(,%rcx,4), %rax
+	andq	$-16, %rax
+	subq	%rax, %rsp
+	andq	$-16, %rsp
+	leaq	rk_vk(%rip), %rsi
+	movq	%rsp, %rdi
+	rep movsl
+	xorl	%r13d, %r13d
+1:	cmpl	8(%rbx), %r13d
+	jge	2f
+	movq	16(%rbx), %rax
+	movq	(%rax,%r13,8), %rdi
+	call	rk_var
+	testl	%eax, %eax
+	js	11f
+	leaq	rk_vk(%rip), %rcx
+	movl	(%r12,%r13,4), %edx
+	movl	%edx, (%rcx,%rax,4)
+11:	incl	%r13d
+	jmp	1b
+2:	movl	$0, rk_say(%rip)
+	movl	$0, rk_seen(%rip)
+	movl	$1, rk_want(%rip)
+	incl	rk_trying(%rip)
+	movq	48(%rbx), %rdi
+	call	rk_e
+	movl	%eax, %r12d
+	movq	32(%rbx), %rdi
+	movl	40(%rbx), %esi
+	call	rk_s
+	movl	rk_seen(%rip), %edx
+	andl	$1, %edx
+	decl	rk_trying(%rip)
+	leaq	rk_vk(%rip), %rdi
+	movq	%rsp, %rsi
+	movslq	rk_vc(%rip), %rcx
+	movq	%r14, %rax
+	subq	%rsp, %rax
+	shrq	$2, %rax
+	cmpq	%rax, %rcx
+	cmova	%rax, %rcx
+	rep movsl
+	movl	(%r14), %eax
+	movl	%eax, rk_seen(%rip)
+	movl	4(%r14), %eax
+	movl	%eax, rk_say(%rip)
+	movl	8(%r14), %eax
+	movl	%eax, rk_new(%rip)
+	movl	12(%r14), %eax
+	movl	%eax, rk_want(%rip)
+	movl	16(%r14), %eax
+	movl	%eax, chk_loc(%rip)
+	movl	$0, 84(%rbx)
+	movl	%r12d, %eax
+9:	movq	%rbp, %rsp
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbp
+	popq	%rbx
+	ret
+
 /* the expression rdi, and what is in it > eax its kind */
 	.type	rk_e, @function
 rk_e:
@@ -7182,6 +8257,9 @@ rk_e:
 	movl	%eax, %esi
 	movl	%r12d, %edi
 	call	rk_mix
+	movl	%eax, %edx
+	movl	%r12d, %esi
+	call	rk_ops
 	movl	$4, %ebp			/* a==b, a && b */
 	cmpl	$5, (%rbx)
 	je	.Lrk_out
@@ -7219,8 +8297,29 @@ rk_e:
 	movq	%rax, %rdi
 	testq	%rax, %rax
 	je	.Lrk_out
+	movq	%rax, %r12
 	call	rk_open
+	cmpq	$0, cmd_path(%rip)		/* who takes it may call it: g:=w g(1) is what w(1) is */
+	jne	.Lrk_out
+	movq	chk_fn(%rip), %rdx
+	testq	%rdx, %rdx
+	je	.Lrk_out
+	xorl	%ecx, %ecx
+11:	cmpb	$0, 40(%r12,%rcx)
+	je	12f
+	cmpb	$0, 40(%rdx,%rcx)
+	je	13f
+12:	incl	%ecx
+	cmpl	$3, %ecx
+	jb	11b
 	jmp	.Lrk_out
+13:	leaq	rk_effs(%rip), %rdx
+	leaq	(%rdx,%rcx,2), %rax
+	leaq	(%rax,%rcx), %rdx		/* "io", "fs", "net" */
+	movq	16(%rbx), %rsi
+	leaq	rk_noeff1(%rip), %rdi
+	xorl	%eax, %eax
+	call	al_die
 1:
 	cltq
 	leaq	rk_vr(%rip), %rdx
@@ -7236,6 +8335,13 @@ rk_e:
 	movq	72(%rbx), %rax
 	movq	(%rax,%r12,8), %rdi
 	call	rk_e
+	pushq	%rax
+	pushq	%rax
+	movl	%ebp, %edi
+	movl	%eax, %esi
+	call	rk_types
+	popq	%rax
+	popq	%rax
 	movl	%ebp, %edi
 	movl	%eax, %esi
 	leal	-2(%rbp), %ecx			/* an I and an F */
@@ -7330,10 +8436,11 @@ rk_e:
 	call	rk_again
 12:	movq	%r13, %rdi
 	movl	$1, %esi
-	call	rk_bind
+	call	rk_make
 	incq	%r12
 	jmp	1b
-2:	movq	48(%rbx), %rdi
+2:	incl	rk_in_clos(%rip)
+	movq	48(%rbx), %rdi
 	call	rk_e
 	movl	rk_want(%rip), %r12d		/* its ^ is not of the function */
 	movl	$1, rk_want(%rip)
@@ -7341,6 +8448,17 @@ rk_e:
 	movl	40(%rbx), %esi
 	call	rk_s
 	movl	%r12d, rk_want(%rip)
+	decl	rk_in_clos(%rip)
+	movl	80(%rbx), %ebp			/* its kind is itself */
+	testl	%ebp, %ebp
+	jne	.Lrk_out
+	movl	$6, %edi
+	movl	%ebx, %esi
+	movq	%rbx, %rdx
+	shrq	$32, %rdx
+	call	rk_mk
+	movl	%eax, 80(%rbx)
+	movl	%eax, %ebp
 	jmp	.Lrk_out
 .Lrk_apply:					/* e(a), and e.m(a) */
 	call	.Lrk_args
@@ -7349,6 +8467,12 @@ rk_e:
 	cmpl	$11, (%r12)
 	je	1f
 	call	rk_e
+	leaq	rk_itself(%rip), %rsi
+13:	movl	%eax, %edi			/* the closure of the kind edi, that is called rsi there */
+	movq	%rbx, %rdx
+	movq	128(%rsp), %rcx
+	call	rk_clos
+	movl	%eax, %ebp
 	jmp	.Lrk_out
 1:	movq	48(%r12), %rdi
 	call	rk_e
@@ -7385,7 +8509,15 @@ rk_e:
 	movq	24(%rbx), %rdi
 	call	rk_var
 	testl	%eax, %eax			/* a closure */
-	jns	.Lrk_out
+	js	14f
+	cltq
+	leaq	rk_vr(%rip), %rdx
+	movb	$1, (%rdx,%rax)
+	leaq	rk_vk(%rip), %rdx
+	movl	(%rdx,%rax,4), %eax
+	movq	24(%rbx), %rsi
+	jmp	13b
+14:
 	movq	24(%rbx), %rcx			/* its last point */
 	xorl	%r13d, %r13d
 1:	movzbl	(%rcx), %eax
@@ -7421,7 +8553,7 @@ rk_e:
 	call	rk_var
 	movb	$'.', (%r13)
 	testl	%eax, %eax
-	js	3f
+	js	31f
 	testq	%r15, %r15
 	jne	.Lrk_out
 	cltq
@@ -7435,11 +8567,18 @@ rk_e:
 	call	rk_ask
 	movl	%eax, %ebp
 	jmp	.Lrk_out
-2:	movq	24(%rbx), %rdi			/* one of the language? */
+2:	call	rk_does
+	movq	24(%rbx), %rdi			/* one of the language? */
 	call	rk_knows
 	movl	%eax, %r13d
-	testl	%eax, %eax
+	testq	%r15, %r15
+	jne	22f
+	movq	%rbx, %rdi
+	movq	128(%rsp), %rsi
+	call	rk_builtin
+22:	testl	%r13d, %r13d
 	jne	4f
+31:	call	rk_does
 3:	testq	%r15, %r15
 	je	.Lrk_out
 	movq	%r15, %rdi
@@ -7612,7 +8751,7 @@ rk_p:
 	jne	9f
 	movq	16(%rbx), %rdi
 	movl	$1, %esi
-	call	rk_bind
+	call	rk_make
 	jmp	9f
 1:	cmpl	40(%rbx), %r12d			/* Some(v) */
 	jge	9f
@@ -7661,7 +8800,7 @@ rk_p:
 6:	movq	32(%rbx), %rax
 	movq	(%rax,%r12,8), %rdi
 	movl	%r14d, %esi
-	call	rk_bind
+	call	rk_make
 	incq	%r12
 	jmp	4b
 9:	popq	%r14
@@ -7670,6 +8809,110 @@ rk_p:
 	popq	%rbp
 	popq	%rbx
 	ret
+
+/* the statement rbx, x = e, gives it a value of the kind esi: that is the type that x was made with, or E325. A number that is written can be an F,
+ * and what nobody knows can be anything. > eax the kind that x gets */
+	.type	rk_change, @function
+rk_change:
+	movl	%esi, %eax
+	cmpl	$0, rk_trying(%rip)
+	jne	9f
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	movl	%esi, %r12d
+	movq	8(%rbx), %rdi
+	call	rk_var
+	testl	%eax, %eax
+	js	8f
+	movslq	%eax, %r13
+	leaq	rk_dk(%rip), %rcx
+	movl	(%rcx,%r13,4), %r14d
+	movl	%r14d, %edi
+	call	rk_at_kind
+	cmpl	$1, %r14d
+	jbe	8f
+	cmpl	$2, (%rax)
+	jne	1f
+	cmpl	$1, 4(%rax)			/* a list of anything */
+	je	8f
+1:	movq	16(%rbx), %rdi
+	call	rk_several
+	movl	%r14d, %edi
+	movl	%r12d, %esi
+	call	rk_same_ty
+	testl	%eax, %eax
+	jne	8f
+	movl	$0, rk_num(%rip)
+	cmpl	$5, %r14d
+	je	2f
+	movl	%r14d, %edi
+	call	rk_at_kind
+	cmpl	$2, (%rax)
+	jne	3f
+2:	movq	16(%rbx), %rdi
+	movl	%r12d, %esi
+	movl	%r14d, %edx
+	call	rk_bad
+	testl	%eax, %eax
+	jne	3f
+	movl	%r14d, %r12d			/* it is written as an F */
+	jmp	8f
+3:	cmpl	$0, rk_say(%rip)
+	jne	4f
+	call	rk_later
+	jmp	8f
+4:	movl	%r14d, %edi
+	movl	%r12d, %esi
+	call	rk_words
+	movq	%rax, %rdx
+	leaq	rk_txt+256(%rip), %r8
+	leaq	rk_dl(%rip), %rax
+	movl	(%rax,%r13,4), %ecx
+	andl	$0xfffff, %ecx
+	leaq	rk_turned(%rip), %rdi
+	cmpl	rk_pars(%rip), %r13d
+	jb	6f
+	cmpl	$2, %r14d
+	jne	7f
+	cmpl	$5, %r12d
+	jne	5f
+	leaq	rk_turnedf(%rip), %rdi
+	jmp	5f
+7:	cmpl	$5, %r14d
+	jne	5f
+	cmpl	$2, %r12d
+	jne	5f
+	leaq	rk_turnedi(%rip), %rdi
+	jmp	5f
+6:	movq	%r8, %rcx
+	leaq	rk_turnedp(%rip), %rdi
+5:	movq	8(%rbx), %rsi
+	xorl	%eax, %eax
+	call	al_die
+8:	movl	%r12d, %eax
+	popq	%r14
+	popq	%r13
+	popq	%r12
+9:	ret
+
+/* is the expression rdi, that goes to a variable or that a loop goes over, a list that is written with several types? (E325) */
+	.type	rk_several, @function
+rk_several:
+	testq	%rdi, %rdi
+	je	9f
+	cmpl	$7, (%rdi)
+	jne	9f
+	cmpl	$0, 84(%rdi)
+	je	9f
+	cmpl	$0, rk_trying(%rip)
+	jne	9f
+	cmpl	$0, rk_say(%rip)
+	je	rk_later
+	leaq	rk_severals(%rip), %rdi
+	xorl	%eax, %eax
+	call	al_die
+9:	ret
 
 /* the statements rdi, esi of them */
 	.type	rk_s, @function
@@ -7699,18 +8942,38 @@ rk_s:
 11:	decl	%eax				/* 1 := and 2 = */
 	cmpl	$1, %eax
 	ja	2f
+	jb	12f
+	call	rk_change			/* x = e */
+	movl	%eax, %esi
 	movq	8(%rbx), %rdi
 	call	rk_bind
+	jmp	13f
+12:	movq	8(%rbx), %rdi
+	call	rk_make
+	movq	16(%rbx), %rdi
+	call	rk_several
+13:
 2:	movq	24(%rbx), %rdi
 	call	rk_e
 	movl	%eax, %r14d			/* of a #: what its cases look at */
+	movl	(%rbx), %ecx			/* 4 a ?  5 a @ */
+	subl	$4, %ecx
+	cmpl	$1, %ecx
+	ja	21f
+	movl	%eax, %edi
+	call	rk_cond
+21:
 	movq	120(%rbx), %rdi			/* the list of a loop, and its variable */
 	call	rk_e
+	pushq	%rax
+	movq	120(%rbx), %rdi
+	call	rk_several
+	popq	%rax
 	movl	%eax, %edi
 	call	rk_elem
 	movl	%eax, %esi
 	movq	112(%rbx), %rdi
-	call	rk_bind
+	call	rk_make
 	xorl	%r12d, %r12d
 3:	cmpl	104(%rbx), %r12d		/* the cases of a # */
 	jge	4f
@@ -7834,7 +9097,7 @@ rk_check:
 	shlq	$4, %rcx
 	addq	24(%rbx), %rcx
 	movq	(%rcx), %rdi
-	call	rk_bind
+	call	rk_make
 	popq	%rcx
 	popq	%rcx
 	incl	%ecx
@@ -7848,8 +9111,9 @@ rk_check:
 	je	3f
 	leaq	rk_ret(%rip), %rdi
 	movl	%eax, %esi
-	call	rk_bind
-3:	movl	$0, rk_new(%rip)		/* until no kind changes that was asked for: nearly always once. If something is wrong then, once more to say it */
+	call	rk_make
+3:	movl	$4096, rk_left(%rip)
+	movl	$0, rk_new(%rip)		/* until no kind changes that was asked for: nearly always once. If something is wrong then, once more to say it */
 	movl	$0, rk_seen(%rip)
 	movl	$0, chk_loc(%rip)
 	movq	48(%rbx), %rdi
@@ -8357,8 +9621,387 @@ rk_gives_no: .string "E310: `%s` says that it gives %s, and here it gives %s%s"
 n_asf:	.string	"F_of"
 rk_how:	.string	": an I is not an F, only a number that is written there is: 1.0, or to_float(n)"
 	.globl	rk_apart
+rk_takes_no: .string "E319: `%s` takes %s as argument %d, and here it gets %s"
+rk_lets:	.byte	'i', 1<<2, 'j', 1<<2|1<<4, 'n', 1<<2|1<<5, 's', 1<<3, 'f', 1<<5, 'v', 1<<3, 'l', 0, 'm', 0, 'r', 0, 0
+rk_letc:	.byte	'l', 1<<0, 'm', 1<<1|1<<2, 'r', 1<<2, 'v', 1<<0|1<<1, 0	/* a list, a map, a record */
+rk_letn: .string "iI", "jI or B", "nI or F", "sS", "fF", "lL", "mM or a record", "ra record", "vS, L or M"
+	.byte	0
+rk_sigs:					/* what the functions of the language take: i I  j I or B  n I or F  s S  f F  l a list  m a map or a record
+						 * r a record  v S, L or M  . anything; then who takes that. One that is not here takes what its own code says */
+	.string	".i"
+	.irp	n, boundary_admit, prune_put
+	.string	"\n"
+	.endr
+	.byte	0
+	.string	".ii"
+	.irp	n, ns_ok
+	.string	"\n"
+	.endr
+	.byte	0
+	.string	".n"
+	.irp	n, grad
+	.string	"\n"
+	.endr
+	.byte	0
+	.string	".s"
+	.irp	n, fuse_answers, mem_put_acl, prune_proof
+	.string	"\n"
+	.endr
+	.byte	0
+	.string	"f"
+	.irp	n, str_float, to_int
+	.string	"\n"
+	.endr
+	.byte	0
+	.string	"i"
+	.irp	n, abs, assume, big_ninv, checkpoint_has, clock_merge, dedup_get, dedup_has, entropy_set
+	.string	"\n"
+	.endr
+	.irp	n, foreign, fractal_set, gc_sweep, h, idle_dream, infer, lod_set, measure
+	.string	"\n"
+	.endr
+	.irp	n, mem_acl, mem_get, mem_has, mem_hash, mem_match, mem_ref, mem_ring, mem_rows
+	.string	"\n"
+	.endr
+	.irp	n, mem_slh, mem_sponge, mem_unpack, name_of, ol_mask, px_data, px_free, py_json_dumps_int
+	.string	"\n"
+	.endr
+	.irp	n, py_math_isqrt, quantum_bloch, quantum_break_measure, quantum_reset_qubit, qubit, quota_set, random_seed, recursion_limit
+	.string	"\n"
+	.endr
+	.irp	n, rewind, s, silence_arm, stagnation_limit, state_at, state_cap, state_rewind, str_chr
+	.string	"\n"
+	.endr
+	.irp	n, t, td_arange, td_ones, td_zeros, to_float, tool_stream_len, tool_stream_poll, total_set
+	.string	"\n"
+	.endr
+	.irp	n, vclock_now, vclock_tick, verified, x, y, z
+	.string	"\n"
+	.endr
+	.byte	0
+	.string	"i."
+	.irp	n, cz, measure_shots, quantum_noisy, rx, ry, rz, swap, tool_stream_fanout
+	.string	"\n"
+	.endr
+	.byte	0
+	.string	"i.."
+	.irp	n, ccx, toffoli
+	.string	"\n"
+	.endr
+	.byte	0
+	.string	"ii"
+	.irp	n, happens_before, io_copy, io_grep, io_last, io_lines, io_uniq, mem_msgpack, mem_words
+	.string	"\n"
+	.endr
+	.irp	n, ns_and, ol_new, oracle_add, px_copy, px_new, px_scale, px_sync, random_int
+	.string	"\n"
+	.endr
+	.irp	n, range, sample_uniform, td_full, tool_stream_emit, tui_open
+	.string	"\n"
+	.endr
+	.byte	0
+	.string	"iii"
+	.irp	n, big_less, clamp, io_cmp, io_count, io_number, io_sort, mem_be, mem_count
+	.string	"\n"
+	.endr
+	.irp	n, mem_rev, mem_same, mem_unb64, mem_xor, px_at, px_fade
+	.string	"\n"
+	.endr
+	.byte	0
+	.string	"iiii"
+	.irp	n, big_swap, mem_ghash, mem_nth, mem_poly, mem_sha
+	.string	"\n"
+	.endr
+	.byte	0
+	.string	"iiiii"
+	.irp	n, big_add, big_sub, mem_aes, mem_chacha, mem_stretch, px_clip
+	.string	"\n"
+	.endr
+	.byte	0
+	.string	"iiiiii"
+	.irp	n, big_mont, big_prog, px_image
+	.string	"\n"
+	.endr
+	.byte	0
+	.string	"iiiiiiii"
+	.irp	n, px_glyph
+	.string	"\n"
+	.endr
+	.byte	0
+	.string	"iiis"
+	.irp	n, mem_lex
+	.string	"\n"
+	.endr
+	.byte	0
+	.string	"iinnsi"
+	.irp	n, px_text
+	.string	"\n"
+	.endr
+	.byte	0
+	.string	"innnn"
+	.irp	n, ol_line
+	.string	"\n"
+	.endr
+	.byte	0
+	.string	"innnnni"
+	.irp	n, px_box, px_line
+	.string	"\n"
+	.endr
+	.byte	0
+	.string	"innnnnn"
+	.irp	n, ol_quad
+	.string	"\n"
+	.endr
+	.byte	0
+	.string	"innnnnni"
+	.irp	n, px_ring
+	.string	"\n"
+	.endr
+	.byte	0
+	.string	"is"
+	.irp	n, ffi_sym, interrupt_push, io_walk, mem_acl_ok, px_save, tui_list_row
+	.string	"\n"
+	.endr
+	.byte	0
+	.string	"j"
+	.irp	n, attention_fast, str_int
+	.string	"\n"
+	.endr
+	.byte	0
+	.string	"jj"
+	.irp	n, wrapping_add, wrapping_mul, wrapping_sub
+	.string	"\n"
+	.endr
+	.byte	0
+	.string	"l"
+	.irp	n, list_rev, list_sum, tensor
+	.string	"\n"
+	.endr
+	.byte	0
+	.string	"l."
+	.irp	n, list_filter, list_map, push
+	.string	"\n"
+	.endr
+	.byte	0
+	.string	"li"
+	.irp	n, get, list_sort
+	.string	"\n"
+	.endr
+	.byte	0
+	.string	"li."
+	.irp	n, list_set
+	.string	"\n"
+	.endr
+	.byte	0
+	.string	"lii"
+	.irp	n, list_slice
+	.string	"\n"
+	.endr
+	.byte	0
+	.string	"ls"
+	.irp	n, proc_run, str_join
+	.string	"\n"
+	.endr
+	.byte	0
+	.string	"m"
+	.irp	n, keys
+	.string	"\n"
+	.endr
+	.byte	0
+	.string	"m.."
+	.irp	n, map_or
+	.string	"\n"
+	.endr
+	.byte	0
+	.string	"ms"
+	.irp	n, map_get
+	.string	"\n"
+	.endr
+	.byte	0
+	.string	"ms."
+	.irp	n, map_set
+	.string	"\n"
+	.endr
+	.byte	0
+	.string	"n"
+	.irp	n, acos, adrenaline_set, asin, atan, ceil, cos, exp, floor
+	.string	"\n"
+	.endr
+	.irp	n, half_decay, hunt_add, ln, pain_add, sample_bernoulli, sin, sqrt, tan
+	.string	"\n"
+	.endr
+	.irp	n, time_dilation_set
+	.string	"\n"
+	.endr
+	.byte	0
+	.string	"nn"
+	.irp	n, atan2, pow
+	.string	"\n"
+	.endr
+	.byte	0
+	.string	"nnn"
+	.irp	n, fma
+	.string	"\n"
+	.endr
+	.byte	0
+	.string	"r"
+	.irp	n, handshake_wire, provenance_hash, provenance_wire
+	.string	"\n"
+	.endr
+	.byte	0
+	.string	"rs"
+	.irp	n, handshake_ack, handshake_nack
+	.string	"\n"
+	.endr
+	.byte	0
+	.string	"s"
+	.irp	n, calcify_count, calcify_hit, cap_block_enter, cap_delegate, constitution_get, constitution_has, css_eval, degrade_mode
+	.string	"\n"
+	.endr
+	.irp	n, degrade_route, devil_advocate, dict_get, dict_has, dissent_push, dream_ok, env_get, epi_unwrap
+	.string	"\n"
+	.endr
+	.irp	n, ffi_lib, file_exists, forget_has, future_claim, future_has, graft_get, half_get, hallucinate_branch
+	.string	"\n"
+	.endr
+	.irp	n, hallucinate_ok, handshake_parse, html_eval, intent_k, json_ok, json_parse, label_of, label_ok
+	.string	"\n"
+	.endr
+	.irp	n, latent_get, latent_has, lens_push, lineage_has, lineage_parents, list_dir, locality_get, macro_proof
+	.string	"\n"
+	.endr
+	.irp	n, merge_minds_get, merge_minds_has, merge_world, metabolic_set, name_id, paradox_has, pg_eval, proptest_count
+	.string	"\n"
+	.endr
+	.irp	n, provenance_parse, px_load, qpu_submit, quantum_coupling, quantum_qasm_ingest, quantum_tenant_enter, read_file, read_file_soft
+	.string	"\n"
+	.endr
+	.irp	n, reflex_arm, regret_push, rep_calibration, rep_has, rep_score, replay_push, resonate_get, sandbox_grant
+	.string	"\n"
+	.endr
+	.irp	n, sandbox_has, sandbox_revoke, scar_clear, scar_has, scar_why, schema_get, schema_has, sh_eval
+	.string	"\n"
+	.endr
+	.irp	n, shape_of, skill_has, sql_eval, stagnation_observe, str_len, str_lower, str_trim, str_upper
+	.string	"\n"
+	.endr
+	.irp	n, stream_len, stream_take, total_prove, tui_footer, tui_footer_brand, tui_line, tui_masthead, tui_section
+	.string	"\n"
+	.endr
+	.irp	n, tui_status, tui_title, txt_len, txt_list, verify_gate, world_drop_stash, world_has_stash, world_stash
+	.string	"\n"
+	.endr
+	.byte	0
+	.string	"s."
+	.irp	n, dict_set, kg_has, label
+	.string	"\n"
+	.endr
+	.byte	0
+	.string	"s.."
+	.irp	n, intent_offer
+	.string	"\n"
+	.endr
+	.byte	0
+	.string	"s..."
+	.irp	n, intent_offer_lat
+	.string	"\n"
+	.endr
+	.byte	0
+	.string	"s.n"
+	.irp	n, rep_record
+	.string	"\n"
+	.endr
+	.byte	0
+	.string	"si"
+	.irp	n, calcify_ready, forget_after, gc_touch, latent_put, paradox_collapse, proptest_seed, str_code, stream_push
+	.string	"\n"
+	.endr
+	.irp	n, tui_tabs
+	.string	"\n"
+	.endr
+	.byte	0
+	.string	"sii"
+	.irp	n, str_hex, str_slice, txt_slice
+	.string	"\n"
+	.endr
+	.byte	0
+	.string	"sj"
+	.irp	n, dream_wall, hallucinate_verify
+	.string	"\n"
+	.endr
+	.byte	0
+	.string	"sn"
+	.irp	n, interfere_push, parasite_set, parasite_trip, resonate_set
+	.string	"\n"
+	.endr
+	.byte	0
+	.string	"snn"
+	.irp	n, half_set
+	.string	"\n"
+	.endr
+	.byte	0
+	.string	"ss"
+	.irp	n, constitution_ok, constitution_set, css_write, degrade_set, future_promise, graft_set, handshake_hello, html_write
+	.string	"\n"
+	.endr
+	.irp	n, kg_put, label_flows, lineage_link, locality_set, macro_register, merge_mind, scar_record, scar_share
+	.string	"\n"
+	.endr
+	.irp	n, schema_put, shape_cast, sign, sign_key, skill_semver_ge, skill_synth, str_concat, str_contains
+	.string	"\n"
+	.endr
+	.irp	n, str_count, str_find, str_split, write_file
+	.string	"\n"
+	.endr
+	.byte	0
+	.string	"ssi"
+	.irp	n, sign_verify
+	.string	"\n"
+	.endr
+	.byte	0
+	.string	"sss"
+	.irp	n, join3, paradox_set, skill_register, str_replace
+	.string	"\n"
+	.endr
+	.byte	0
+	.string	"ssssi"
+	.irp	n, provenance
+	.string	"\n"
+	.endr
+	.byte	0
+	.string	"v"
+	.irp	n, len
+	.string	"\n"
+	.endr
+	.byte	0
+	.byte	0
 rk_apart: .string "E318: `%c` has an F at one side and an I at the other: only a number that is written there is an F: 1.0, or to_float(n)"
 rk_split: .string "E318: `%c` has an F at one side, and at the other a division of two I, that drops what is after the point: 1/2 is 0. Write 1.0/2"
+rk_turned: .string "E325: `%s` is %s since line %d, and here it gets %s: a variable does not change its type. Give the new one another name"
+rk_turnedf: .string "E325: `%s` is %s since line %d, and here it gets %s: a variable does not change its type. Write that first number as an F: 0.0"
+rk_turnedi: .string "E325: `%s` is %s since line %d, and here it gets %s: an I is not an F, only a number that is written there is: 1.0, or to_float(n)"
+rk_turnedp: .string "E325: `%s` is a parameter, %s, and here it gets %s: a variable does not change its type. Give the new one another name"
+rk_severals: .string "E325: a list has things of one type. One with several is for what is declared as L: a parameter, a field, or what a function gives"
+rk_noclos: .string "E319: `%s` does not work with %s as argument %d%s"
+rk_count: .string "E303: `%s` takes %d argument(s), got %d"
+rk_itself: .string "the function"
+rk_afun: .string "a function"
+rk_toobig: .string "line %d: E323: a number of %d digits is over 9223372036854775807, the last I"
+rk_toodeep: .string "line %d: E324: there is too much inside of something else: the limit is 20000 ( or [, or some 1250 {"
+rk_noeff: .string "line %d: E322: there is no effect `%s`: is it `%s`?"
+rk_noeffs: .string "line %d: E322: there is no effect `%s`: there are io, fs, net, ffi, xc and tui, and bio, medic, climate, robotics, finance and law"
+rk_noeff1: .string "E311: %s needs / %s"
+rk_noffi: .string "E311: %s needs / ffi"
+rk_ffis: .string "ffi_call", "ffi_callf", "ffi_int", ""
+rk_effs: .string "io", "fs", "net", "ffi", "xc", "tui", "bio", "medic", "climate", "robotics", "finance", "law", ""
+rk_nonum: .string "E320: `%c` is for numbers, and here it gets %s%s"
+rk_join: .string ": two texts are joined with str_concat"
+rk_nocond: .string "E321: a condition is a B, and here it is %s: say what is asked, as in n!=0"
+rk_nocmp: .string "E321: `%s` compares two numbers or two texts, and here it gets %s and %s"
+rk_noeq: .string "E321: `%s` compares two values of the same type, and here it gets %s and %s"
+rk_nofuns: .string "E321: a function is not like another one or not: == and != do not compare them"
+rk_signs: .ascii "===\0!!=\0<<\0\0>>\0\0L<=\0G>=\0"
+rk_classes: .byte 0, 0, 1, 2, 3, 1, 1
 rk_exact: .string "E317: no F is %lld: they have 53 bits. Write the F that you want"
 rk_mixed: .string "I and F"
 	.balign	4

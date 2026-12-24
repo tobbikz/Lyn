@@ -1,12 +1,13 @@
 m/scar
+i/langslot
 
 /// F-WD-03 — negative path scars (why a branch failed).
 
-.f/r(id: S, why: S) > S / fs {
-  write_file(str_concat("/tmp/lyn_scar_", id), why)
+.f/r(id: S, why: S) > S / io,fs {
+  write_file(langslot.path("scar_", id), why)
   ^ id
 }
 
-.f/why(id: S) > S / fs {
-  read_file_soft(str_concat("/tmp/lyn_scar_", id))
+.f/why(id: S) > S / io,fs {
+  read_file_soft(langslot.path("scar_", id))
 }

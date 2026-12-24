@@ -2,7 +2,7 @@ m/install
 i/sys
 i/proc
 /// install [PREFIX]          this Lyn for this user: PREFIX/lib/lyn has it whole, PREFIX/bin/lyn is the same file with another name; PREFIX is ~/.local
-f/main()>U/io,fs{
+f/main()>U/io,fs,ffi{
   p:=sys.names(sys.known(args(),"",""),"")
   prefix:=str_concat(env_get("HOME"),"/.local")
   ?len(p)>0{prefix=get(p,0)}

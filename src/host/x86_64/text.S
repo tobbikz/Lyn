@@ -10,6 +10,7 @@
  *   args() > L[S]                   after `lyn FILE`   exit(code) / io
  *   file_exists(p) > B / fs         list_dir(p) > L[S] / fs, sorted
  *   proc_run(argv, stdin) > S / io  no shell; TAINTED "Tn|CODE|STDOUT"
+ *   sql_ask(question, values) > S / io, pg_ask: in kits.S
  *
  * Handlers follow spine.S: r15 = result Val, r13 = arguments, r12d = how many.
  */
@@ -1324,13 +1325,13 @@ cc_member: .string "E300: module `%s` has no member `%s`"
 cc_many: .string "E303: %s takes %d arguments, not %d"
 cc_eff:	.ascii	"io\0\0fs\0\0net\0"
 cc_tab:						/* `/` is any number */
-	.irp	n, 1print, 3str_slice, 2str_contains, 2str_concat, 1str_len, 1abs, 3clamp, 1list_sum, 1list_rev, 1speak_k_sum, 1speak_k_r_sum, /speak_k_ok, /speak_k_ping, /speak_k_pong, /speak_k_goal, /speak_k_step, /speak_r_I, /speak_r_S, /speak_r_U, /speak_b_none, 3join3, 1read_file, 1read_file_soft, 2write_file, 1env_get, 1intent_k, 1taint, 1is_tainted, 1epi_tag, 1epi_unwrap, 1verify_gate, 1http_get, /wire_inbox_put, /wire_inbox_last, /h_offer, /handshake_offer, /h_claim, /handshake_claim, /h_clear, /handshake_clear, /wire_out
+	.irp	n, 1print, 3str_slice, 2str_contains, 2str_concat, 1str_len, 1abs, 3clamp, 1list_sum, 1list_rev, 1speak_k_sum, 1speak_k_r_sum, 0speak_k_ok, 0speak_k_ping, 0speak_k_pong, 0speak_k_goal, 0speak_k_step, 0speak_r_I, 0speak_r_S, 0speak_r_U, 0speak_b_none, 3join3, 1read_file, 1read_file_soft, 2write_file, 1env_get, 1intent_k, 1taint, 1is_tainted, 1epi_tag, 1epi_unwrap, 1verify_gate, 1http_get, 1wire_inbox_put, 0wire_inbox_last, 3h_offer, 3handshake_offer, 1h_claim, 1handshake_claim, 0h_clear, 0handshake_clear, 5wire_out
 	.string	"\n"
 	.endr
 	.irp	n, 1py_call, 1sql_eval, 1sh_eval, 1js_eval, 1c_eval, 1asm_eval, 1pg_eval, 1lua_eval, 1perl_eval, 1deno_eval, 1html_eval, 1css_eval, 2html_write, 2css_write, 1browser_eval, 1assert, 1str_int, 2wrapping_add, 2wrapping_sub, 2wrapping_mul, 1is_foreign
 	.string	"\n"
 	.endr
-	.irp	n, 1len, 3list_set, /list_pop, 3list_slice, 1str_float, /intent, /intent_ok, /intent_wire, /intent_parse, 2list_map, 2list_filter, 0map_new, 3map_set, 2map_get, 1json_parse, 1json_stringify, /str_format, /grad, /jvp, /grad_rev, /vjp, 2get, 2range, 1loan, /Some, /Ok, /Err, /Intent, /Json
+	.irp	n, 1len, 3list_set, 1list_pop, 3list_slice, 1str_float, 5intent, 1intent_ok, 1intent_wire, 1intent_parse, 2list_map, 2list_filter, 0map_new, 3map_set, 2map_get, 1json_parse, 1json_stringify, 2str_format, /grad, /jvp, /grad_rev, /vjp, 2get, 2range, 1loan, 1Some, 1Ok, 1Err, /Intent, /Json
 	.string	"\n"
 	.endr
 	.byte	0
@@ -1399,6 +1400,8 @@ tx_tab:
 	TX	file_exists, 3, 41
 	TX	list_dir, 5, 41
 	TX	proc_run, 2, 40
+	TX	sql_ask, 2, 40
+	TX	pg_ask, 2, 40
 	TX	map_or, 0, 0
 	TX	keys, 5, 0
 	TX	json_ok, 3, 0
@@ -1518,6 +1521,9 @@ n_exit:	.string	"exit"
 n_file_exists: .string "file_exists"
 n_list_dir: .string "list_dir"
 n_proc_run: .string "proc_run"
+	.globl	n_sql_ask, n_pg_ask
+n_sql_ask: .string "sql_ask"
+n_pg_ask: .string "pg_ask"
 t_ws:	.string	" \t\n\r\v\f"
 t_in:	.string	"lyn-stdin"
 t_res:	.string	"Tn|%d|%s"

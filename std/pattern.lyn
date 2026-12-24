@@ -9,7 +9,7 @@ m/pattern
 /// . and [^ ] never take a line end. The first match, and of those the longest. Letters above ASCII are one letter. Groups do not remember what they had.
 /// ways: "i" any case; "w" only where no letter, digit or _ is next to it; "b" as grep writes them: there | ( ) + ? { } are plain letters, and \| \( \) \+ \? \{ \} are not
 
-f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
+f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
 f/g(b:I,o:I)>I/io{^ffi_get(b,o,8)}
 
 /// ---- pieces of program: three numbers for each step, and jumps counted from where they are ------------------------

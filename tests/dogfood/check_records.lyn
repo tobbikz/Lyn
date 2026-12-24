@@ -74,9 +74,9 @@ f/main()>U/io,fs{
   bad=bad+try(me,d,"q:=shapes.pair() print(q.a+q.b+shapes.dot().px) p:=mk(1) print(p.x)","")
   bad=bad+try(me,d,"#shapes.pair(){P{a:v}>{print(v)} _>{print(0)}}","")
   // what nobody can know here: other kinds in the same variable or list, a closure, json, the T of a function
-  bad=bad+try(me,d,"p:=mk(1)\n ?1==1{p=Q{x:1 z:\"a\"}} print(p.z)","")
+  bad=bad+try(me,d,"p:=mk(1)\n ?1==1{p:=Q{x:1 z:\"a\"}} print(p.z)","")
   bad=bad+try(me,d,"%q~mix(){print(q.x)}","")
-  bad=bad+try(me,d,"%q~[mk(1),Q{x:1 z:\"a\"}]{?q.x>5{print(q.z)}}","")
+  bad=bad+try(me,d,"%q~push([mk(1)],Q{x:1 z:\"a\"}){?q.x>5{print(q.z)}}","")
   bad=bad+try(me,d,"f:=|p|p.z print(f(Q{x:1 z:\"a\"}))","")
   bad=bad+try(me,d,"p:=mk(1) p=json_parse(\"{\\\"z\\\":1}\") print(p.z)","")
   bad=bad+try(me,d,"q:=same(Q{x:1 z:\"a\"}) print(q.z)","")

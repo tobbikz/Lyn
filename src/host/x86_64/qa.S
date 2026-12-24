@@ -1,6 +1,8 @@
 /* qa.S — `lyn qa` (parallel test runner) and `lyn grep` (literal search) (#561).
  *
  * lyn qa [-j JOBS] [-t SECONDS] [-k TEXT] [PATH...]      default PATH: $LYN_ROOT/tests
+ *   Ends with 0 all passed, 1 some failed, 2 it could not begin, 3 none failed and some could not be checked (only on Windows: something took away a
+ *   file that the test had made, std/qamade.lyn).
  *   A .lyn file with `// expect...` comments is a test. Other files (helper modules,
  *   benchmarks) are ignored. Every run has a time limit.
  * lyn grep [-i] [-l] [-c] TEXT [PATH...]                 default PATH: .
@@ -345,6 +347,13 @@ lyn_qa_main:
 	movl	$84, %edi			/* _SC_NPROCESSORS_ONLN */
 	call	sysconf@PLT
 	movl	%eax, %r14d			/* jobs */
+	leaq	qa_out(%rip), %rdi
+	call	uname@PLT
+	leaq	qa_out(%rip), %rdi
+	leaq	q_windows(%rip), %rsi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	sete	qa_win(%rip)
 	leaq	qa_add(%rip), %rax
 	movq	%rax, walk_cb(%rip)
 	movl	$2, %ebx
@@ -456,6 +465,7 @@ lyn_qa_main:
 	xorl	%ebx, %ebx
 	xorl	%r13d, %r13d			/* failed */
 	xorl	%r15d, %r15d			/* runs */
+	movl	$0, qa_aside(%rip)
 .Lqm_rep:
 	cmpl	%r12d, %ebx
 	jge	.Lqm_sum
@@ -463,9 +473,19 @@ lyn_qa_main:
 	salq	$10, %rax
 	addq	qa_shm(%rip), %rax
 	addl	4(%rax), %r15d
-	cmpl	$1, (%rax)			/* 1 = passed, 0 = worker died, 2 = failed */
+	cmpl	$1, (%rax)			/* 1 = passed, 0 = worker died, 2 = failed, 3 = it could not be checked */
 	je	6f
-	incl	%r13d
+	cmpl	$3, (%rax)
+	jne	61f
+	incl	qa_aside(%rip)
+	leaq	16(%rax), %rdx
+	movq	qa_list(%rip), %rcx
+	movq	(%rcx,%rbx,8), %rsi
+	leaq	q_notchk(%rip), %rdi
+	xorl	%eax, %eax
+	call	printf@PLT
+	jmp	6f
+61:	incl	%r13d
 	leaq	16(%rax), %rdx
 	movq	qa_list(%rip), %rcx
 	movq	(%rcx,%rbx,8), %rsi
@@ -490,6 +510,7 @@ lyn_qa_main:
 	addq	%rax, %rcx
 	movl	%r12d, %esi
 	subl	%r13d, %esi
+	subl	qa_aside(%rip), %esi
 	movl	%r13d, %edx
 	movq	%rcx, %r8
 	movl	%r15d, %ecx
@@ -497,9 +518,35 @@ lyn_qa_main:
 	leaq	q_sum(%rip), %rdi
 	xorl	%eax, %eax
 	call	printf@PLT
+	movl	qa_aside(%rip), %esi
+	testl	%esi, %esi
+	je	7f
+	leaq	q_aside(%rip), %rdi
 	xorl	%eax, %eax
+	call	printf@PLT
+7:	xorl	%ebx, %ebx			/* and what those that passed want said */
+71:	cmpl	%r12d, %ebx
+	jge	73f
+	leaq	1(%rbx), %rax
+	salq	$10, %rax
+	addq	qa_shm(%rip), %rax
+	cmpl	$1, (%rax)
+	jne	72f
+	cmpb	$0, 16(%rax)
+	je	72f
+	leaq	16(%rax), %rsi
+	leaq	q_says(%rip), %rdi
+	xorl	%eax, %eax
+	call	printf@PLT
+72:	incl	%ebx
+	jmp	71b
+73:	movl	$1, %eax
 	testl	%r13d, %r13d
-	setne	%al
+	jne	.Lqm_ret
+	xorl	%eax, %eax
+	cmpl	$0, qa_aside(%rip)
+	je	.Lqm_ret
+	movl	$3, %eax
 	jmp	.Lqm_ret
 .Lqm_none:
 	leaq	q_none(%rip), %rdi
@@ -739,7 +786,16 @@ qa_one:
 	call	qa_run
 	incl	4(%rbx)
 	movl	%eax, %r13d
-	leaq	qa_out(%rip), %rdi
+	leaq	q_note(%rip), %rdx		/* what it wants said at the end */
+	leaq	qa_said(%rip), %r8
+	call	qa_apart
+	leaq	qa_gone(%rip), %r8
+	movb	$0, (%r8)
+	cmpb	$0, qa_win(%rip)		/* only Windows takes things away */
+	je	1f
+	leaq	q_taken(%rip), %rdx
+	call	qa_apart
+1:	leaq	qa_out(%rip), %rdi
 	call	qa_norm
 	cmpl	$-1, %r13d
 	je	.Lq1_time
@@ -758,7 +814,20 @@ qa_one:
 	jne	.Lqt_bad
 .Lqt_ok:
 	movl	$1, (%rbx)
-	movl	$1, %eax
+	leaq	qa_gone(%rip), %rcx
+	cmpb	$0, (%rcx)			/* all that it says is right, and there is something that it could not look at */
+	je	2f
+	movl	$3, (%rbx)
+	jmp	3f
+2:	leaq	qa_said(%rip), %rcx
+	cmpb	$0, (%rcx)
+	je	1f
+3:	leaq	16(%rbx), %rdi
+	movl	$1000, %esi
+	leaq	q_one(%rip), %rdx		/* rcx is it */
+	xorl	%eax, %eax
+	call	snprintf@PLT
+1:	movl	$1, %eax
 	addq	$8, %rsp
 	ret
 .Lqt_err:
@@ -982,6 +1051,59 @@ qa_run:
 	call	_exit@PLT
 	.size	qa_run, .-qa_run
 
+/* the lines of qa_out that begin with the text rdx go from there to r8, that has 1024, one after another. What stays is looked at as always */
+	.type	qa_apart, @function
+qa_apart:
+	movq	%rdx, %r10
+	movq	%r8, %r11
+	leaq	960(%r8), %r9			/* its end */
+	leaq	qa_out(%rip), %rsi
+	movq	%rsi, %rdi
+1:	cmpb	$0, (%rsi)			/* a line */
+	je	8f
+	movq	%r10, %rdx
+	xorl	%ecx, %ecx
+2:	movzbl	(%rdx,%rcx), %eax
+	testl	%eax, %eax
+	je	5f
+	cmpb	(%rsi,%rcx), %al
+	jne	3f
+	incq	%rcx
+	jmp	2b
+3:	movzbl	(%rsi), %eax			/* one of the others */
+	testl	%eax, %eax
+	je	8f
+	movb	%al, (%rdi)
+	incq	%rsi
+	incq	%rdi
+	cmpl	$10, %eax
+	jne	3b
+	jmp	1b
+5:	addq	%rcx, %rsi
+	cmpq	%r11, %r8
+	je	6f
+	cmpq	%r9, %r8
+	jae	6f
+	movb	$10, (%r8)
+	incq	%r8
+6:	movzbl	(%rsi), %eax
+	testl	%eax, %eax
+	je	8f
+	incq	%rsi
+	cmpl	$10, %eax
+	je	1b
+	cmpl	$13, %eax
+	je	6b
+	cmpq	%r9, %r8
+	jae	6b
+	movb	%al, (%r8)
+	incq	%r8
+	jmp	6b
+8:	movb	$0, (%rdi)
+	movb	$0, (%r8)
+	ret
+	.size	qa_apart, .-qa_apart
+
 /* rdi=text (edited in place): without the ends of line at its end */
 	.type	qa_norm, @function
 qa_norm:
@@ -1020,6 +1142,13 @@ q_tests: .string "%s/tests"
 q_none:	.string	"qa: no tests found"
 q_fail:	.string	"FAIL %s %s\n"
 q_sum:	.string	"qa: %d passed, %d failed (%d runs) in %lld ms, %d jobs\n"
+q_windows: .string "Windows"
+q_taken: .string "qa-taken: "
+q_note:	.string "qa-note: "
+q_says:	.string	"qa: %s\n"
+q_one:	.string	"%s"
+q_notchk: .string "COULD NOT BE CHECKED %s: a file was taken away: %s\n"
+q_aside: .string "qa: could not be checked: %d, a file was taken away\n"
 q_mark:	.string	"// expect"
 q_eol:	.string	"\r\n"
 q_dexp:	.string	"// expect: "
@@ -1063,6 +1192,10 @@ gr_cnt:	.skip	4
 qa_n:	.skip	4
 qa_nenv: .skip	4
 qa_hasexp: .skip 4
+qa_aside: .skip	4
+qa_win:	.skip	4
+qa_gone: .skip	1024
+qa_said: .skip	1024
 	.pushsection .bss.zz,"aw",@nobits
 	.balign	64
 qa_exp:	.skip	8192	

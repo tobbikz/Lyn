@@ -3680,6 +3680,9 @@ nat_recis:
 	cmpl	24(%r12), %r13d
 	jne	8f
 	movq	16(%rbx), %rdi
+	leaq	sp_ten(%rip), %rsi		/* a Ten is not a record that is called Ten */
+	cmpq	%rsi, %rdi
+	je	8f
 	movq	(%r12), %rsi
 	call	rsame
 	jne	8f
@@ -3763,6 +3766,9 @@ nat_col:
 	jge	5f
 	cmpl	$6, (%r12)
 	jne	9f
+	leaq	sp_ten(%rip), %rcx		/* a Ten has no fields */
+	cmpq	%rcx, 16(%r12)
+	je	9f
 	movq	24(%r12), %rdx
 	movslq	32(%r12), %rcx
 	cmpq	%rcx, %r9

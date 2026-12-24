@@ -5,8 +5,8 @@ i/ip
 ///   dns.find("db.local",5000)    a list of addresses as ip.parse gives them, IPv4 first; [] when it has none
 /// Each server is asked for IPv4 and IPv6 at once, by UDP, and by TCP when the answer does not fit.
 
-f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
-f/ci(n:S,a:L)>I/io{^ffi_int(ffi_sym(0,n),a)}
+f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
+f/ci(n:S,a:L)>I/io,ffi{^ffi_int(ffi_sym(0,n),a)}
 f/words(s:S)>L[S]{
   out:=[]
   %w~str_split(str_replace(s,"\t"," ")," "){?w!=""{out=push(out,w)}}
@@ -131,9 +131,10 @@ f/now()>I/io{
   r=ffi_free(t)
   ^v
 }
+f/nothing()>L{^[1,[]]}
 /// the same question by TCP
-f/by_tcp(server:L[I],q:L[I],id:I,kind:I,ms:I)>L/io{
-  no:=[1,[]]
+f/by_tcp(server:L[I],q:L[I],id:I,kind:I,ms:I)>L/io,net{
+  no:=nothing()
   a:=ip.place(server,53)
   fam:=2
   ?len(server)==16{fam=10}
@@ -164,7 +165,7 @@ f/by_tcp(server:L[I],q:L[I],id:I,kind:I,ms:I)>L/io{
   ^out
 }
 /// both questions to one server: [did it answer, addresses]
-f/ask(server:L[I],name:S,ms:I)>L/io{
+f/ask(server:L[I],name:S,ms:I)>L/io,net{
   t:=ffi_mem(8)
   r:=c("getrandom",[t,2,0])
   id:=mem_be(t,0,2)/4*4
@@ -207,7 +208,7 @@ f/ask(server:L[I],name:S,ms:I)>L/io{
   %x~get(got,1){out=push(out,x)}
   ^[get(said,0),out]
 }
-.f/find(host:S,ms:I)>L[L[I]]/io{
+.f/find(host:S,ms:I)>L[L[I]]/io,net{
   a:=ip.parse(host)
   ?len(a)>0{^[a]}
   name:=str_lower(host)
