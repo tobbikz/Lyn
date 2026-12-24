@@ -1,3 +1,3 @@
-// expect-err: line 3: compact item needs /
+// expect-err: line 3, column 1: a `/` has to be right after this
 m/oldsyntax
 f main()>U/io{print(1)}

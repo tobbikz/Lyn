@@ -28,8 +28,8 @@ f/texts(made:S)>L[S]{
 }
 /// the text that comes back: the only one, in a field x
 f/back(s:S)>S{
-  ?str_find(s,"Tn|[")!=0{^s}
-  ^map_or(get(json_parse(str_slice(s,3,str_len(s))),0),"x","nothing")
+  ?str_find(s,"[")!=0{^s}
+  ^map_or(get(json_parse(s),0),"x","nothing")
 }
 f/sqlite(made:S)>I/io,fs,ffi{
   bad:=0
@@ -41,14 +41,14 @@ f/sqlite(made:S)>I/io,fs,ffi{
   r=ffi_put(z,2,1,0)
   bad=bad+same("a zero",back(sql_ask("select ? x",[ffi_str(z)])),"ab")
   bad=bad+same("each kind",sql_ask("select ? a, ? b, ? c, ? d, ? e, typeof(?) f, typeof(?) g, typeof(?) h, ? is null i",[1,2.5,true,false,"s",2.0,none,"5",none]),
-    "Tn|[{\"a\":1,\"b\":2.5,\"c\":1,\"d\":0,\"e\":\"s\",\"f\":\"real\",\"g\":\"null\",\"h\":\"text\",\"i\":1}]")
-  bad=bad+same("the ends",sql_ask("select ? a, ? b, ?=9007199254740993 c",[-9223372036854775807-1,9223372036854775807,9007199254740993]),"Tn|[{\"a\":-9223372036854775808,\"b\":9223372036854775807,\"c\":1}]")
-  bad=bad+same("numbers together",sql_ask("select ?+?+? a",[1,2,3]),"Tn|[{\"a\":6}]")
-  bad=bad+same("F together",sql_ask("select ?+? a",[0.5,0.25]),"Tn|[{\"a\":0.75}]")
-  %f~[0.1,1.0/3.0,123456789.123456789,0.0-7.25]{bad=bad+same("an F",str_float(map_or(get(json_parse(str_slice(sql_ask("select ? x",[f]),3,999)),0),"x",0.0)),str_float(f))}
-  bad=bad+same("several statements",sql_ask("create table t(a,b); insert into t values(?,?),(?,?);\nselect b from t where a=?;",["x",1,"it's",2,"it's"]),"Tn|[{\"b\":2}]")
-  bad=bad+same("marks that are none",sql_ask("select '?' a, \"?\" b, `?` c, [?] d /* ? * / ? */, 'it''s ?' e -- ?\n, ? f from (select 1 \"?\")",["v"]),"Tn|[{\"a\":\"?\",\"b\":1,\"c\":1,\"d\":1,\"e\":\"it's ?\",\"f\":\"v\"}]")
-  bad=bad+same("without values",sql_ask("select 1 a",[]),"Tn|[{\"a\":1}]")
+    "[{\"a\":1,\"b\":2.5,\"c\":1,\"d\":0,\"e\":\"s\",\"f\":\"real\",\"g\":\"null\",\"h\":\"text\",\"i\":1}]")
+  bad=bad+same("the ends",sql_ask("select ? a, ? b, ?=9007199254740993 c",[-9223372036854775807-1,9223372036854775807,9007199254740993]),"[{\"a\":-9223372036854775808,\"b\":9223372036854775807,\"c\":1}]")
+  bad=bad+same("numbers together",sql_ask("select ?+?+? a",[1,2,3]),"[{\"a\":6}]")
+  bad=bad+same("F together",sql_ask("select ?+? a",[0.5,0.25]),"[{\"a\":0.75}]")
+  %f~[0.1,1.0/3.0,123456789.123456789,0.0-7.25]{bad=bad+same("an F",str_float(map_or(get(json_parse(sql_ask("select ? x",[f])),0),"x",0.0)),str_float(f))}
+  bad=bad+same("several statements",sql_ask("create table t(a,b); insert into t values(?,?),(?,?);\nselect b from t where a=?;",["x",1,"it's",2,"it's"]),"[{\"b\":2}]")
+  bad=bad+same("marks that are none",sql_ask("select '?' a, \"?\" b, `?` c, [?] d /* ? * / ? */, 'it''s ?' e -- ?\n, ? f from (select 1 \"?\")",["v"]),"[{\"a\":\"?\",\"b\":1,\"c\":1,\"d\":1,\"e\":\"it's ?\",\"f\":\"v\"}]")
+  bad=bad+same("without values",sql_ask("select 1 a",[]),"[{\"a\":1}]")
   ^bad
 }
 /// a program that asks: args are the kit, the question and which values
@@ -62,7 +62,7 @@ f/ask(kit:S,q:S,vs:S,env:L[S])>L[S]/io,fs{
 }
 f/no(kit:S,q:S,vs:S,want:S)>I/io,fs{
   r:=ask(kit,q,vs,[])
-  ?get(r,0)=="1" and str_find(get(r,1),str_join(["lyn: kit: ",kit,": ",want," (in fn ask.main)"],""))==0{^0}
+  ?get(r,0)=="1" and str_find(get(r,1),str_join(["lyn: E517: kit: ",kit,": ",want," (in fn ask.main)"],""))==0{^0}
   ^same(str_join([kit,q,vs]," "),str_join(r,"|"),want)
 }
 /// before any program is started: it is the same without them
@@ -100,7 +100,7 @@ f/sent()>I/io,fs,ffi{
   r:=ffi_int(ffi_sym(0,"chmod"),[sys.join(d,"psql"),448])
   bad:=0
   a:=ask("pg_ask","select $1, $2, $3, $4, $5","\"zz'; \\\\! zz\",-5,2.0,true,none",[str_concat("PATH=",d)])
-  bad=bad+same("the arguments",str_slice(get(a,1),0,str_find(get(a,1),"\n")),"Tn|-X -q -d postgres -t -A -f -")
+  bad=bad+same("the arguments",str_slice(get(a,1),0,str_find(get(a,1),"\n")),"-X -q -d postgres -t -A -f -")
   ?str_contains(get(a,1),"zz")==true{bad=bad+same("a value",get(a,1),"digits")}
   ?str_contains(get(a,1)," using pg_catalog.convert_from(pg_catalog.decode('7a7a273b205c21207a7a', 'hex'), 'UTF8'),'-5'::pg_catalog.int8,'2.0'::pg_catalog.float8,true,null::pg_catalog.text loop\n")==false{bad=bad+same("the values",get(a,1),"in USING")}
   left:=sys.remove_tree(d)
@@ -111,11 +111,11 @@ f/server(made:S)>I/io,fs{
   bad:=0
   none:=json_parse("null")
   %t~texts(made){bad=bad+same(t,back(pg_ask("select $1 x",[t])),t)}
-  bad=bad+same("each kind",pg_ask("select $1 a, $2 b, $3 c, $4 d, $5 e, $6::int is null f, pg_typeof($1)::text g",[1,2.5,true,false,"s",none]),"Tn|[{\"a\":1,\"b\":2.5,\"c\":true,\"d\":false,\"e\":\"s\",\"f\":true,\"g\":\"bigint\"}]")
-  bad=bad+same("the ends",pg_ask("select $1 a, $2 b, $1 c",[-9223372036854775807-1,9223372036854775807]),"Tn|[{\"a\":-9223372036854775808,\"b\":9223372036854775807,\"c\":-9223372036854775808}]")
-  bad=bad+same("a date",pg_ask("select $1::date + 1 a",["2026-12-31"]),"Tn|[{\"a\":\"2027-01-01\"}]")
-  bad=bad+same("marks that are none",pg_ask("select '$2' a, 'it''s $3' b, E'\\'$4' c, $$ $5 $$ d, $x$ $6 $$ $x$ e /* $7 /* $8 */ $9 */, $1 f -- $10\n",["v"]),"Tn|[{\"a\":\"$2\",\"b\":\"it's $3\",\"c\":\"'$4\",\"d\":\" $5 \",\"e\":\" $6 $$ \",\"f\":\"v\"}]")
-  bad=bad+same("without values",pg_ask("select 1 a",[]),"Tn|[{\"a\":1}]")
+  bad=bad+same("each kind",pg_ask("select $1 a, $2 b, $3 c, $4 d, $5 e, $6::int is null f, pg_typeof($1)::text g",[1,2.5,true,false,"s",none]),"[{\"a\":1,\"b\":2.5,\"c\":true,\"d\":false,\"e\":\"s\",\"f\":true,\"g\":\"bigint\"}]")
+  bad=bad+same("the ends",pg_ask("select $1 a, $2 b, $1 c",[-9223372036854775807-1,9223372036854775807]),"[{\"a\":-9223372036854775808,\"b\":9223372036854775807,\"c\":-9223372036854775808}]")
+  bad=bad+same("a date",pg_ask("select $1::date + 1 a",["2026-12-31"]),"[{\"a\":\"2027-01-01\"}]")
+  bad=bad+same("marks that are none",pg_ask("select '$2' a, 'it''s $3' b, E'\\'$4' c, $$ $5 $$ d, $x$ $6 $$ $x$ e /* $7 /* $8 */ $9 */, $1 f -- $10\n",["v"]),"[{\"a\":\"$2\",\"b\":\"it's $3\",\"c\":\"'$4\",\"d\":\" $5 \",\"e\":\" $6 $$ \",\"f\":\"v\"}]")
+  bad=bad+same("without values",pg_ask("select 1 a",[]),"[{\"a\":1}]")
   bad=bad+no("pg_ask","select $1 from nada","1","ERROR:  relation \"nada\" does not exist at character 16")
   bad=bad+no("pg_ask","create table pwn_ask(a int)","","ERROR:  cannot open CREATE TABLE query as cursor")
   bad=bad+no("pg_ask","select set_config('transaction_read_only',$1,false)","\"off\"","ERROR:  transaction read-write mode must be set before any query")

@@ -17,7 +17,7 @@ f/main()>U/io,fs{
   %d~["std","tools","tools/cmd"]{
     %f~sys.names_in(sys.join(root,d)){
       ?str_contains(f,".lyn"){
-        text:=read_file(str_join([root,d,f],"/"))
+        text:=read_file(sys.below(sys.join(root,d),f))
         marks:=["ffi_sym(0,\""]
         %w~["c","ci","c0"]{
           ?str_contains(text,str_join(["f/",w,"(n:S,a:L"],"")){marks=push(marks,str_join([" ",w,"(\""],"")) marks=push(marks,str_join(["=",w,"(\""],"")) marks=push(marks,str_join(["^",w,"(\""],""))}

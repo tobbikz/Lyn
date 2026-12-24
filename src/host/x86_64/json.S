@@ -290,7 +290,8 @@ j_tab:	.string	"\\t"
 
 /* ---- reading -----------------------------------------------------------------
  * surf_json: rdi=text → rax=Val*. Objects are records named Json (m.field, map_get,
- * map_or), arrays lists, null None. Text that is not JSON gives an empty value. */
+ * map_or), arrays lists, null None. Text that is not JSON, or that has something after it, gives an empty value. It takes some things that JSON does not have
+ * and that can be read in one way only: zeros before a number, 1. and what a text may not have in it (jr_strict: json_ok does not). */
 	.globl	surf_json
 	.type	surf_json, @function
 surf_json:
@@ -307,8 +308,11 @@ surf_json:
 	movq	%rax, j_who(%rip)
 	call	jr_val
 	testl	%eax, %eax
-	jne	1f
-	movl	$0, (%r12)
+	je	2f
+	call	jr_ws
+	testb	%al, %al
+	je	1f
+2:	movl	$0, (%r12)
 	movq	$0, 8(%r12)
 	movq	$0, 16(%r12)
 	movq	$0, 24(%r12)
@@ -370,6 +374,12 @@ jr_val:
 	cmpb	$9, %al
 	ja	.Ljr_no
 .Ljr_num:
+	cmpq	$0, j_who(%rip)
+	jne	1f
+	call	jr_strict
+	testl	%eax, %eax
+	je	.Ljr_no
+1:
 	movq	%rbx, %rdi
 	leaq	jr_numset(%rip), %rsi
 	call	strspn@PLT
@@ -539,6 +549,56 @@ jr_val:
 	.comm	j_deep, 8, 8			/* how many lists and objects are open, in reading and in writing */
 	.comm	j_who, 8, 8
 
+/* the number at rbx, for json_ok > eax 1 when it is as JSON writes them: -? (0 or 1-9 and more) (. and digits)? (e +-? and digits)? What comes after is of
+ * who called */
+	.type	jr_strict, @function
+jr_strict:
+	movq	%rbx, %rdx
+	cmpb	$'-', (%rdx)
+	jne	1f
+	incq	%rdx
+1:	cmpb	$'0', (%rdx)
+	jne	2f
+	incq	%rdx
+	movzbl	(%rdx), %eax			/* no digit after a zero */
+	subl	$'0', %eax
+	cmpl	$9, %eax
+	jbe	8f
+	jmp	3f
+2:	call	7f
+	je	8f
+3:	cmpb	$'.', (%rdx)
+	jne	4f
+	incq	%rdx
+	call	7f
+	je	8f
+4:	movzbl	(%rdx), %eax
+	orl	$0x20, %eax
+	cmpl	$'e', %eax
+	jne	6f
+	incq	%rdx
+	cmpb	$'+', (%rdx)
+	je	5f
+	cmpb	$'-', (%rdx)
+	jne	51f
+5:	incq	%rdx
+51:	call	7f
+	je	8f
+6:	movl	$1, %eax
+	ret
+8:	xorl	%eax, %eax
+	ret
+7:	movq	%rdx, %rcx			/* digits, ZF when there is none */
+71:	movzbl	(%rdx), %eax
+	subl	$'0', %eax
+	cmpl	$9, %eax
+	ja	72f
+	incq	%rdx
+	jmp	71b
+72:	cmpq	%rcx, %rdx
+	ret
+	.size	jr_strict, .-jr_strict
+
 /* rsi=word ebp=length: eax 0 when it is here; the cursor moves past it */
 	.type	jr_word, @function
 jr_word:
@@ -567,9 +627,35 @@ jr_text:
 	cmpb	$'"', %cl
 	je	3f
 	cmpb	$'\\', %cl
-	jne	2f
+	jne	21f
 	incq	%rax
-	cmpb	$0, (%rax)
+	movzbl	(%rax), %ecx
+	testb	%cl, %cl
+	je	.Ljt_no
+	cmpq	$0, j_who(%rip)
+	jne	2f
+	leaq	jr_escs(%rip), %rdx		/* json_ok: only the ones that there are, and \u with its four */
+11:	movzbl	(%rdx), %esi
+	incq	%rdx
+	testl	%esi, %esi
+	je	.Ljt_no
+	cmpl	%esi, %ecx
+	jne	11b
+	cmpl	$'u', %ecx
+	jne	2f
+	pushq	%rbx
+	pushq	%rax
+	leaq	1(%rax), %rbx
+	call	jr_hex4
+	movl	%eax, %ecx
+	popq	%rax
+	popq	%rbx
+	testl	%ecx, %ecx
+	js	.Ljt_no
+	jmp	2f
+21:	cmpb	$32, %cl			/* a tab or an end of line as they are */
+	jae	2f
+	cmpq	$0, j_who(%rip)
 	je	.Ljt_no
 2:	incq	%rax
 	jmp	1b
@@ -890,6 +976,7 @@ jm_map:	.string	"M or a record"
 jm_s:	.string	"S"
 n_json_ok: .string "json_ok"
 jr_numset: .string "+-0123456789.eE"
+jr_escs: .string "\"\\/bfnrtu"
 jr_intset: .string "-0123456789"
 jr_t:	.string	"true"
 jr_f:	.string	"false"

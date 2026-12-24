@@ -99,8 +99,7 @@ f/cut(name:S,only:L[S],strip:I)>S{
 f/place(h:I,dir:S,name:S)>S/io,fs{
   ?str_slice(name,0,1)=="/"{^str_concat("a name from the root: ",name)}
   ?str_contains(str_join(["/",name,"/"],""),"/../")==true{^str_concat("a name that leaves the folder: ",name)}
-  /// for Windows \ is another /, and a : goes to another disk or to another part of a file
-  ?str_contains(name,"\\")==true or str_contains(name,":")==true{?sys.windows()==true{^str_concat("a name that Windows does not take: ",name)}}
+  ?sys.stays(name)==false{^str_concat("a name that Windows does not take: ",name)}
   xs:=str_split(name,"/")
   n:=len(xs)-1
   up:=str_join(list_slice(xs,0,n),"/")
@@ -108,7 +107,7 @@ f/place(h:I,dir:S,name:S)>S/io,fs{
   p:=dir
   i:=0
   @i<n{
-    p=sys.join(p,get(xs,i))
+    p=sys.below(dir,str_join(list_slice(xs,0,i+1),"/"))
     k:=get(sys.look(p,false),0)
     ?k==0{?sys.mkdir(p)!=0{^sys.why(p)}}:{
       /// a link to somewhere inside, as lib to usr/lib, is as good as a folder
@@ -125,6 +124,17 @@ f/inside(dir:S,p:S)>B/io{
   b:=sys.full(p)
   ?sys.is_dir(p)==false{^false}
   ^str_find(str_concat(b,"/"),str_concat(a,"/"))==0
+}
+/// a symbolic link at p. Where Windows does not let this user make one, the file itself gets a second name: who writes there later writes that file, and
+/// nothing in the name says it. So there a file that is out of the folder gets none
+f/link_to(dir:S,p:S,to:S)>S/io{
+  ?ci("symlink",[to,p])!=0{^sys.why(p)}
+  ?sys.windows()==false or get(sys.look(p,false),0)!=1{^""}
+  at:=to
+  ?str_slice(to,0,1)!="/" and str_slice(to,0,1)!="\\" and str_contains(to,":")==false{at=str_join([sys.folder(p),to],"/")}
+  ?str_find(sys.full(at),str_concat(sys.full(dir),"/"))==0{^""}
+  r:=ci("unlink",[p])
+  ^str_join(["a link to a file out of its folder: ",p,", ",to],"")
 }
 /// a new file for this name, in the place of what is there
 f/fresh(p:S,mode:I)>I/io{
@@ -298,9 +308,9 @@ f/tar(h:I,dir:S,only:L[S],strip:I)>S/io,fs{
       ?k==55{file=true}
       done:=false
       ?to!=""{
-        p:=sys.join(dir,to)
         bad=place(h,dir,to)
         ?bad!=""{^bad}
+        p:=sys.below(dir,to)
         ?file==true{
           fd:=fresh(p,mode)
           ?fd<0{^sys.why(p)}
@@ -312,7 +322,8 @@ f/tar(h:I,dir:S,only:L[S],strip:I)>S/io,fs{
         ?k==53{?sys.is_dir(p)==false{?sys.mkdir(p)!=0{^sys.why(p)}}}
         ?k==50{
           r=ci("unlink",[p])
-          ?ci("symlink",[link,p])!=0{^sys.why(p)}
+          bad=link_to(dir,p,link)
+          ?bad!=""{^bad}
         }
         ?k==49{
           from:=wanted(link,[],strip)
@@ -320,7 +331,7 @@ f/tar(h:I,dir:S,only:L[S],strip:I)>S/io,fs{
           bad=place(h,dir,from)
           ?bad!=""{^bad}
           r=ci("unlink",[p])
-          ?ci("link",[sys.join(dir,from),p])!=0{^sys.why(p)}
+          ?ci("link",[sys.below(dir,from),p])!=0{^sys.why(p)}
         }
       }
       ?done==false{?k!=53{?skip(h,(n+511)/512*512)==false{^"it ends too soon"}}}
@@ -477,7 +488,7 @@ f/zip(at:I,n:I,dir:S,only:L[S],strip:I)>S/io,fs{
     ?to!=""{
       bad:=place(h,dir,to)
       ?bad!=""{^bad}
-      p:=sys.join(dir,to)
+      p:=sys.below(dir,to)
       mode:=num(m,6)
       ?str_slice(name,str_len(name)-1,str_len(name))=="/"{?sys.is_dir(p)==false{?sys.mkdir(p)!=0{^sys.why(p)}}}:{
         ?mode==0{mode=420}
@@ -491,7 +502,8 @@ f/zip(at:I,n:I,dir:S,only:L[S],strip:I)>S/io,fs{
           ?bad!=""{^str_join([bad,name],": ")}
           ?k<1{^str_concat("a link to nothing: ",name)}
           r=ci("unlink",[p])
-          ?ci("symlink",[text(b,4096),p])!=0{^sys.why(p)}
+          bad=link_to(dir,p,text(b,4096))
+          ?bad!=""{^bad}
           r=ffi_free(b)
         }:{
           fd:=fresh(p,mode)

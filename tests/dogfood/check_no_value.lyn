@@ -1,0 +1,26 @@
+// expect: ok
+// `lyn --check` says when a name has no value: an error when nothing before gives it one, a warning when only a block does (#655). What runs well is right.
+m/check_no_value
+i/sys
+i/proc
+
+f/try(d:S,body:S,want:S)>I/io,fs{
+  file:=sys.join(d,"a.lyn")
+  write_file(file,str_join(["m/a\nf/ok()>I{^1}\nf/t(n:I)>I/io{\n",body,"\n}\nf/main()>U/io{print(t(1))}\n"],""))
+  got:=str_join(proc.run([sys.full("/proc/self/exe"),"--check",file],[],"",20000),"|")
+  ?want=="0"{?got=="0|check ok\n"{^0}}:{?str_find(got,want)==0{?str_count(got,"warning")<2{^0}}}
+  print(str_join(["FAIL",body,"want",want,"got",got]," "))
+  ^1
+}
+f/main()>U/io,fs{
+  d:=sys.own_tmp("check_no_value")
+  no:="1|lyn: E311: unbound x (in fn a.t) at "
+  may:="0|lyn: warning: `x` may have no value here: only a block before it gives it one (in fn a.t) at "
+  bad:=0
+  %b~["y:=x\n x:=1\n ^y","x:=x\n ^x","?n==1{^x}\n x:=1\n ^x","x=5\n x:=1\n ^x","y:=str_int(x)\n x:=1\n ^x","y:=get([x],0)\n x:=1\n ^x","%k~range(0,n){n=n+k}\n y:=x+n\n x:=2\n ^x"]{bad=bad+try(d,b,no)}
+  bad=bad+try(d,"ok:=ok()\n ^ok","1|lyn: E311: unbound ok (in fn a.t) at ")
+  %b~["?1==0{x:=1}\n ^x","?n==1{x:=1}\n x=2\n ^x+x","@n>0{x:=n n=n-1}\n ^x","%k~range(0,n){x:=k}\n ^x*x+x","@n>0{\n ?n<3{print(x)}\n x:=n\n n=n-1\n }\n ^1","#n{0>{x:=1} _>{n=3}}\n ^x"]{bad=bad+try(d,b,may)}
+  %b~["?n==1{x:=1}:{x:=2}\n ^x","#n{0>{x:=1} _>{x:=2}}\n ^x","x:=1\n ?n==1{x:=2}\n ^x","?n==0{^0}\n x:=n\n @x>0{y:=x x=x-1 n=n+y}\n ^x","f:=|q|{?q<2{^1} ^q*f(q-1)}\n ^f(3)","c:=|q|{^x+q}\n x:=2\n ^c(1)","%x~[1,2]{n=n+x}\n ^n","l:=[1]\n ?len(l)>0{x:=1 n=n+x}\n ^n"]{bad=bad+try(d,b,"0")}
+  ok:=sys.remove_tree(d)
+  ?bad==0{print("ok")}
+}

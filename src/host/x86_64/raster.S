@@ -74,10 +74,11 @@ rs_args:
 	pushq	%rdi
 	subq	$48, %rsp
 	movq	%rdi, %rbx
-	movq	%rsi, %r14
+	movq	%rsi, %r15
 	call	strlen@PLT
 	movl	%eax, %edi
-	call	sp_need
+	call	sp_need				/* while r14 is the name still */
+	movq	%r15, %r14
 	xorl	%r15d, %r15d
 1:	cmpb	$0, (%rbx)
 	je	9f
@@ -115,10 +116,15 @@ rs_args:
 	popq	%rbp
 	ret
 .Lrs_bad:
-	leaq	r_bad(%rip), %rdi
-	leal	1(%r15), %esi
-	xorl	%eax, %eax
-	call	al_die
+	movzbl	(%rbx), %eax
+	leaq	w_i(%rip), %rsi
+	cmpl	$'s', %eax
+	jne	1f
+	leaq	w_s(%rip), %rsi
+1:	cmpl	$'f', %eax
+	jne	1f
+	leaq	w_n(%rip), %rsi
+1:	jmp	sp_wrong
 	.size	rs_args, .-rs_args
 
 	.globl	h_px_new
@@ -883,10 +889,8 @@ h_mem_ints:
 	jne	3f
 	movq	16(%rsp), %rax
 	ret
-3:	leaq	r_bad(%rip), %rdi
-	leal	1(%rbx), %esi
-	xorl	%eax, %eax
-	call	al_die
+3:	leaq	w_i(%rip), %rsi
+	jmp	sp_wrong
 
 /* mem_count(ptr, n, byte) > I       mem_nth(ptr, n, byte, k) > I: offset after the
  * k-th one, 0 for k = 0, -1 when there are fewer */
@@ -2151,8 +2155,7 @@ r_text:	.string	"iiffsi"
 r_glyph: .string "iiiiiiii"
 r_line:	.string	"iffff"
 r_quad:	.string	"iffffff"
-r_bad:	.string	"drawing: argument %d has the wrong type"
-r_size:	.string	"drawing: size out of range"
+r_size:	.string	"E517: drawing: size out of range"
 	.macro	NAMES n:vararg
 	.irp	x, \n
 	.globl	n_\x

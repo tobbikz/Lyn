@@ -6,7 +6,7 @@ i/sys
 
 f/run(a:L[S],input:S)>S/io{
   r:=proc_run(a,input)
-  ^str_slice(r,3,str_len(r))
+  ^r
 }
 f/same(what:S,got:S,want:S)>I/io{
   ?got==want{^0}

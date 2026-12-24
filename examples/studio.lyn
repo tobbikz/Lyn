@@ -246,7 +246,7 @@ f/main()>U/io,fs{
         menu = 0
         dirty = 1
         r = gui.send(gui.file_open(gui.begin(), "Open SQL"))
-        path = gui.cell(0)
+        path = gui.chosen(0)
         ?str_len(path)>0{
           body = read_file_soft(path)
           r = gui.send(gui.edit_set(gui.begin(), "sql", body))
@@ -258,7 +258,7 @@ f/main()>U/io,fs{
         menu = 0
         dirty = 1
         r = gui.send(gui.file_save(gui.begin(), "Save SQL as"))
-        path = gui.cell(0)
+        path = gui.chosen(0)
         ?str_len(path)>0{
           r = gui.send(gui.edit_get(gui.begin(), "sql"))
           body = gui.cell(0)

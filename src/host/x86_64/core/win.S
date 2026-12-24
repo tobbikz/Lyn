@@ -5621,7 +5621,8 @@ w_job:	.skip	8
 w_joblim: .skip	144
 w_procs: .skip	576				/* PROCESSENTRY32W: 8 which one  32 who started it */
 	.set	WTREE, 256
-w_tree:	.skip	16*WTREE			/* 0 which one  8 when it began */
+w_tree:	.skip	32*WTREE			/* 0 which one  8 when it began  16 our handle of it, 0 it is not held */
+w_treefst: .skip 8				/* 1 the first of them was ended by us */
 w_treend: .skip 8				/* when the first of them ended, -1 it goes on */
 	.set	WGONE, 64
 w_gone:	.skip	32*WGONE			/* children that ended and were waited for: 0 which one  8 when it began  16 and ended */
@@ -5752,12 +5753,18 @@ win_endit:
 	WCALL	close
 	movl	48(%rsp), %eax
 9:	WOUT
-/* the process ecx, that began at rdx, does not go on: what waits for another one would see it end, and do the next thing */
+/* the row rcx of w_tree does not go on: what waits for another one would see it end, and do the next thing. While its handle is there nobody
+   else gets its number. Not ourselves: we have to go on until the end of this */
 win_holdit:
 	WIN	64
-	movq	%rdx, 48(%rsp)
-	movl	%ecx, %r8d
-	movl	$0x101800, %ecx
+	movq	%rcx, 48(%rsp)
+	movq	$0, 16(%rcx)
+	WCALL	pid
+	movq	48(%rsp), %rcx
+	movl	(%rcx), %r8d
+	cmpl	%eax, %r8d
+	je	9f
+	movl	$0x101801, %ecx			/* to wait for it, to ask, to hold it and to end it */
 	xorl	%edx, %edx
 	WCALL	oproc
 	testq	%rax, %rax
@@ -5765,8 +5772,11 @@ win_holdit:
 	movq	%rax, 40(%rsp)
 	movq	%rax, %rcx
 	call	win_span
-	cmpq	48(%rsp), %rax
+	movq	48(%rsp), %rcx
+	cmpq	8(%rcx), %rax
 	jne	2f
+	movq	40(%rsp), %rax
+	movq	%rax, 16(%rcx)
 	cmpq	$0, w_holds(%rip)
 	jne	1f
 	leaq	w_ntdll(%rip), %rcx
@@ -5776,9 +5786,10 @@ win_holdit:
 	WCALL	proc
 	movq	%rax, w_holds(%rip)
 	testq	%rax, %rax
-	je	2f
+	je	9f
 1:	movq	40(%rsp), %rcx
 	call	*w_holds(%rip)
+	jmp	9f
 2:	movq	40(%rsp), %rcx
 	WCALL	close
 9:	WOUT
@@ -5789,14 +5800,20 @@ w_holdn: .string	"NtSuspendProcess"
 	.balign	8
 w_holds: .skip	8
 	.text
-/* all that the process edi started, and those that they started, at once: first none goes on, then they end */
+/* the process edi, all that it started and those that they started, at once: first none goes on, then they end > eax 1 edi itself ended here.
+   One look at who is there is not enough: one of them can be starting another one between that look and the moment when it is held, and that one,
+   whose father is gone, would stay for ever. So it looks again until there is nobody new, and once more when they have ended: one that was held
+   in the middle of a start finishes that start first */
 win_endtree:
 	WIN	64
 	pushq	%rbx
 	pushq	%rsi
 	pushq	%rdi
 	pushq	%r12
+	pushq	%r13
+	pushq	%r14
 	subq	$32, %rsp
+	movl	$0, w_treefst(%rip)
 	/* when it was there has to be known: Windows gives the number of who ended to another one, and leaves it written in the children of the first */
 	movl	%edi, w_tree(%rip)
 	movq	$-1, w_treend(%rip)
@@ -5835,11 +5852,13 @@ win_endtree:
 	testq	%rax, %rax
 	je	9f
 	movl	$1, %r12d			/* how many are known */
-	movl	$2, %ecx
+	xorl	%r13d, %r13d			/* how many of them ended */
+	xorl	%r14d, %r14d			/* and how many are held */
+10:	movl	$2, %ecx
 	xorl	%edx, %edx
 	WCALL	snap
 	cmpq	$-1, %rax
-	je	9f
+	je	70f
 	movq	%rax, %rbx
 	/* who starts another one is before it in the list, most of the times: twice is enough */
 	movl	$2, %esi
@@ -5857,7 +5876,7 @@ win_endtree:
 	je	5f				/* it is there */
 	cmpl	(%rdi), %eax
 	je	4f
-	addq	$16, %rdi
+	addq	$32, %rdi
 	decl	%ecx
 	jne	3b
 	jmp	5f
@@ -5876,7 +5895,7 @@ win_endtree:
 	ja	5f
 41:
 	movl	%r12d, %ecx
-	shll	$4, %ecx
+	shll	$5, %ecx
 	leaq	w_tree(%rip), %rdi
 	addq	%rcx, %rdi
 	movq	%rax, 8(%rdi)
@@ -5891,28 +5910,61 @@ win_endtree:
 	jne	1b
 	movq	%rbx, %rcx
 	WCALL	close
-	movl	%r12d, %ebx
-77:	decl	%ebx
-	js	7f
-	movl	%ebx, %ecx
-	shll	$4, %ecx
+70:	cmpl	%r14d, %r12d
+	je	72f
+71:	movl	%r14d, %ecx			/* the new ones */
+	shll	$5, %ecx
 	leaq	w_tree(%rip), %rax
-	movq	8(%rax,%rcx), %rdx
-	movl	(%rax,%rcx), %ecx
-	subq	$32, %rsp
+	addq	%rax, %rcx
 	call	win_holdit
-	addq	$32, %rsp
-	jmp	77b
-7:	decl	%r12d
-	jle	9f
-	movl	%r12d, %ecx
-	shll	$4, %ecx
+	incl	%r14d
+	cmpl	%r12d, %r14d
+	jb	71b
+	jmp	10b
+72:	cmpl	%r13d, %r12d
+	je	8f				/* they ended, and nobody came */
+	movl	%r12d, %ebx
+73:	decl	%ebx				/* the last ones first */
+	movl	%ebx, %esi
+	shll	$5, %esi
 	leaq	w_tree(%rip), %rax
-	movq	8(%rax,%rcx), %rdx
-	movl	(%rax,%rcx), %ecx
-	call	win_endit1
-	jmp	7b
-9:	addq	$32, %rsp
+	addq	%rax, %rsi
+	movq	16(%rsi), %rcx
+	testq	%rcx, %rcx
+	je	74f
+	movl	$0x40000009, %edx
+	WCALL	kill
+	testl	%ebx, %ebx
+	jne	74f
+	movl	%eax, w_treefst(%rip)
+74:	cmpl	%r13d, %ebx
+	ja	73b
+75:	movl	%r13d, %esi			/* and they are gone: until then one can still be starting another one */
+	shll	$5, %esi
+	leaq	w_tree(%rip), %rax
+	movq	16(%rax,%rsi), %rcx
+	testq	%rcx, %rcx
+	je	76f
+	movl	$2000, %edx
+	WCALL	wait
+76:	incl	%r13d
+	cmpl	%r12d, %r13d
+	jb	75b
+	jmp	10b
+8:	decl	%r12d
+	js	9f
+	movl	%r12d, %esi
+	shll	$5, %esi
+	leaq	w_tree(%rip), %rax
+	movq	16(%rax,%rsi), %rcx
+	testq	%rcx, %rcx
+	je	8b
+	WCALL	close
+	jmp	8b
+9:	movl	w_treefst(%rip), %eax
+	addq	$32, %rsp
+	popq	%r14
+	popq	%r13
 	popq	%r12
 	popq	%rdi
 	popq	%rsi
@@ -5936,6 +5988,8 @@ w_killc:					/* r12 which one, less than 0 the group that it leads  r13 with wha
 	subq	$8, %rsp
 	call	win_endtree
 	addq	$8, %rsp
+	testl	%eax, %eax
+	jne	w_zero
 11:
 	movl	%r12d, %eax
 	negl	%eax

@@ -228,7 +228,8 @@ f/main()>U/io,fs{
     p:=sys.join(box,str_int(i))
     r=file(p,get(a,0),get(a,1))
     why:=pack.open(p,str_concat(p,".d"),[],0)
-    ?why!=""{bad=bad+wrong(name(s),why)}
+    /// where Windows makes no links, such a file is refused (names_outside.lyn)
+    ?why!=""{?sys.windows()==false or str_contains(why,"out of its folder")==false{bad=bad+wrong(name(s),why)}}
     ?safe(box)==false{bad=bad+wrong(name(s),"it wrote outside")}
     i=i+1
   }

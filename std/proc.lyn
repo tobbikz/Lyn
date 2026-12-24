@@ -35,6 +35,8 @@ f/become_or(argv:L[S],env:L[S],table:I,note:I)>I/io{
   @i<1024{r=ci("close",[i]) i=i+1}
   /// signals we ignore must reach it
   r=c("signal",[13,0])
+  /// table has only addresses. This never runs: with it --check sees that argv is a command line, and what comes after a sh -c in it a command
+  ?false{never:=proc_run(argv,"")}
   r=ci("execvp",[get(argv,0),table])
   ?note!=0{r=ffi_put(note,0,8,ffi_get(c("__errno_location",[]),0,4))}
   r=c("_exit",[127])

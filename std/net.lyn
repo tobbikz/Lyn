@@ -13,8 +13,12 @@ f/ci(n:S,a:L)>I/io,ffi{^ffi_int(ffi_sym(0,n),a)}
 f/g(h:I,o:I)>I/io{^ffi_get(h,o,8)}
 f/p(h:I,o:I,v:I)>I/io{^ffi_put(h,o,8,v)}
 f/errno()>I/io{^ffi_get(c("__errno_location",[]),0,4)}
-/// the reason the last call failed
-.f/why()>S/io{^ffi_str(c("strerror",[errno()]))}
+/// the reason the last call failed. 10001 is ours: no system has it
+.f/why()>S/io{
+  n:=errno()
+  ?n==10001{^"no address was found for this name"}
+  ^ffi_str(c("strerror",[n]))
+}
 
 /// ready to read (1) or to write (4) within ms
 .f/ready(fd:I,what:I,ms:I)>B/io{
@@ -66,8 +70,7 @@ f/try(a:L[I],port:I,ms:I)>I/io,net{
 .f/dial(host:S,port:I,ms:I)>I/io,net{
   all:=dns.find(host,ms)
   ?len(all)==0{
-    /// 113: no route to that host
-    r:=ffi_put(c("__errno_location",[]),0,4,113)
+    r:=ffi_put(c("__errno_location",[]),0,4,10001)
     ^0-1
   }
   %a~all{

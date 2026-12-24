@@ -70,7 +70,7 @@ f/main()>U/io,fs{
   n:=0
   %w~str_split(str_replace(read_file(str_concat(root,"/src/lyn.txt")),"\n"," ")," "){
     ?str_contains(w,".S"){
-      bad=bad+look(str_join([root,"/",w],""))
+      bad=bad+look(sys.below(root,w))
       n=n+1
     }
   }

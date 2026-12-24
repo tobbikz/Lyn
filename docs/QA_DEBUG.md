@@ -63,6 +63,14 @@ What gets a connection says `/net`: `net.dial`, `net.listen`, `net.accept`, `dns
 that is there already does not. Processes, the clock, random numbers and the environment have no effect of their own: a process is `/io`, as it can write what it wants, and
 `now_ms`, `random_int` and `env_get` ask for nothing.
 `E323` a number that is written and does not fit in an `I`: the last ones are `9223372036854775807` and `-9223372036854775808`.
+A text that Lyn cannot read is `lyn: line 3, column 5: ...`, with what is there, what had to be there and, when it is known, how Lyn writes it. Only the first one is
+said. The column counts letters; it is not said for the end of the file.
+
+Reserved words, that cannot be the name of anything: `fn` `module` `import` `record` `enum` `let` `if` `else` `while` `match` `for` `return` `Unit` `Int` `Str` `Bool`
+`Float` `List`. `and` `or` `not` `break` `continue` mean something only where they stand: anywhere else they are names.
+
+`E311: unbound x` also when nothing before that line gives `x` a value, as in `ok:=ok()`. When only a block before it does (`?a{x:=1} print(x)`) `--check` says a
+warning, and ends well: whether it has one is known when it runs. Not in closures, that may run later.
 `E324` there is too much inside of something else: 20,000 `(` or `[` one inside of the other, or operations in one expression, or some 1,250 `{`; and `==`, `canon_eq`, `json_parse` and `json_stringify` of what goes deeper than 20,000. `json_ok` says `false` of it.
 `E325` a variable that gets another type than the one that it was made with: `x:=1` and then `x="s"`, and `y:=0` and then `y=2.5` (write `y:=0.0`). `x:="s"` makes it again: in a block too
 it is the same variable, and only a closure has its own. A list that is written has things of one type: `x:=[1,"a"]` is `E325` too, `[1,2.5]` is not. One with several types goes to what is
@@ -74,16 +82,24 @@ so it is beside an `F` in `+ - * /` and comparisons: `2*x+1`. Anything else of t
 `1/2*x` is refused too, because `1/2` is 0: `1.0/2`. `E317` is a written number that no `F` is, over 2^53. What nobody knows before it runs is not said:
 an `I` that gets to an `F` then (json, a function in a variable, a list with both) is made that `F` when it gets there.
 `E330` a name that is kept for something that is not made yet: nobody gets an answer from it. [BUILTINS.md](BUILTINS.md) has all of them.
+`E340` a text that comes from outside (a file, the network, another program, a data base, or a guess) gets to the path of a file, a question of SQL, a command (what comes after `sh -c` in a list too), the name of a
+program or HTML: the message says where it came from and by which functions it went. `E341` it was verified, but for something else. `E342` a function says that it verifies, and it looks at
+nothing. `E343` a use that there is not: `path`, `sql`, `shell`, `program` and `html`. Also `lyn FILE` ends with them. [MARKS.md](MARKS.md) has all of it.
 Each of these messages has a program that shows it in `tests/dogfood/check_each_rule.lyn`, that fails when one has none.
-It compiles the whole file, also a module without `main`. `--check` never runs the program, and neither do `--safe-check`, that also follows who has each value in `main`,
+It compiles the whole file, also a module without `main`. `--aot` looks at all of it before it builds: what `--check` refuses is not built. `--check` never runs the program, and neither do `--safe-check`, that also follows who has each value in `main`,
 and `lyn --hot-patch BASE PATCH`, that says if BASE stands with the functions of PATCH in the place of its own, those of the same module and name.
 While it runs, `E515` is `get` outside of a list: it does not give 0 any more. Of what is no list, `null` and a text too, it is `E319`.
+`E319` and `E303` are of what runs too: each function of the language says what it wanted, in which argument, and what it got. `E517` is a value of the right type that
+cannot be: `quota_set(-1)`, a question of `sql_ask` with more marks than values. `E519`, that a program that was started did not start or ended badly.
 Where the kind of record is not known before (json, what a closure gets, a list of different things), `E305` ends the run, also when it is no record at all.
 
 ## Words
 
 `and`, `or` and `not` work on booleans and stop as soon as they know; `break` and `continue` are for the nearest loop; `%x~xs{...}` goes over a list.
 They are words only where they can be one, so a variable named `not` still works.
+
+In a text of a program `\n` `\t` `\r` `\"` and `\\` are one letter, and `\x1b` is the byte with those two digits, in hexadecimal (not 00, a text ends there). There are
+no others: any other `\` stays, so `"\033"` is four letters and `"\d"` two.
 
 `str_len`, `str_slice` and `str_find` count bytes. `txt_len`, `txt_slice` and `txt_list` count letters: `str_len("ñandú")` is 7, `txt_len("ñandú")` is 5.
 
@@ -151,7 +167,7 @@ goes over its names one by one.
 `src/host/x86_64/text.S` adds what scripts need: `str_find`, `str_count`, `str_replace`,
 `str_split`, `str_join`, `str_trim`, `str_lower`, `str_upper`, `args`, `exit`,
 `file_exists`, `list_dir`, and `proc_run(argv, stdin)`, which starts a program without a
-shell and returns the TAINTED text `Tn|CODE|STDOUT`.
+shell and returns the text `CODE|STDOUT`.
 
 ```bash
 lyn script.lyn one two                              # args() is ["one","two"]
@@ -161,14 +177,14 @@ lyn tools/patch.lyn FILE OLD_FILE NEW_FILE [COUNT]  # exact, counted replacement
 `push(list, value)` adds to the end of a list. `json_parse` reads all of JSON: escapes, nested
 objects, arrays, decimals, `true`, `null`. `map_or(m, key, other)` reads a map, record or JSON
 object with a default. `keys(m)` gives its names in order. `json_ok(text)` says whether all of a
-text is JSON: `json_parse` of anything else is an empty value. Numbers keep every digit; a whole
+text is JSON, as RFC 8259 writes it: not `007`, `1.`, `[1,]`, `"\x"` nor a text with an end of line in it. `json_parse` of what is no JSON, or has something after it
+(`12abc`), is an empty value; it goes on taking `007` as 7, `1.` as 1, and any letter after a `\` in a text. Numbers keep every digit; a whole
 number longer than 64 bits becomes a decimal one.
 
 `sql_ask("select * from t where name = ? and n > ?", [name, 5])` asks sqlite3, and `pg_ask("... name = $1", [name])` PostgreSQL, with the values apart: each one
 goes in the place of its mark, and nothing in it is read as SQL. A value is `I`, `F`, `B`, `S` or `None`, that is NULL (`json_parse("null")` gives it too); anything
 else, and a number of values that is not the one of the marks, is an error. sqlite3 has no `B`: it gets 1 or 0. It may be several statements, and the marks go
-on from one to the next. PostgreSQL gets `int8`, `float8`, `bool` and `text`: write `$1::date` when it has to be another thing. A text with the mark of `taint`
-goes with it. `sql_eval` and `pg_eval` are for a question that the program wrote whole.
+on from one to the next. PostgreSQL gets `int8`, `float8`, `bool` and `text`: write `$1::date` when it has to be another thing. `sql_eval` and `pg_eval` are for a question that the program wrote whole.
 
 `std/proc.lyn` runs other programs without a shell: `proc.run(argv, env, input, ms)` gives how it
 ended and what it wrote, `run_quiet` leaves its errors out, `run_to` writes to a file, `run_here`
@@ -204,7 +220,7 @@ is accepted until it expires, as `curl` and `psql` do. Nobody goes to the networ
 wrong. No name can leave the folder. `lyn unpack` does it from a terminal. `mem_unpack` and `mem_msgpack` are the same for memory.
 
 `list_sort(xs, 0)` sorts by bytes and `list_sort(xs, 1)` by number; equal ones keep their order.
-`str_code(s, i)` is the letter at byte `i` times 8, plus how many bytes it takes: divide by 8.
+`str_code(s, i)` is the letter at byte `i` times 8, plus how many bytes it takes: divide by 8, or ask `str.letter(s, i)` of `std/str.lyn`, that is only the letter.
 
 `read_file` reads to the end, also what says no size (`/proc`, pipes). A file that is not there ends the program. `sys.own_tmp("name")` is a folder for temporary files that only this user can open.
 
@@ -267,6 +283,7 @@ are given, and nobody looks whether they are right:
 - `ffi_get`, `ffi_put`, `ffi_str`, `ffi_free`, `ffi_call` and what `ffi_call` calls; `mem_be`, `mem_ints`, `mem_xor` and all the others with `mem_` and an address.
 - `ffi_mem(n)` gives 0 when there is no memory for n bytes, or n is less than 0: look at it. What it gives is not collected: `ffi_free` it, once.
 - A wrong address may end the program, and it may also read or change something else of it, without a word. Only the first one is seen.
+- `ffi_get` of 1 byte is 0 to 255. Of 2 and 4 it may be less than 0, as in C; `mem_be` never is, up to 7 bytes.
 - What is looked at: that a size is 1, 2, 4 or 8, how many arguments there are, and their kinds.
 
 When it ends the program: `lyn: internal error: signal 11 (in fn app.load) at app.lyn:12`, one `called from` line for each active call, and exit 139. The

@@ -1,5 +1,5 @@
-// expect: Tn|{"tags":["html","body","p","b","br","script"],"text":"Hola & ñmundo"}
-// expect: Tn|["body",".a > b","@media print","p"]
+// expect: {"tags":["html","body","p","b","br","script"],"text":"Hola & ñmundo"}
+// expect: ["body",".a > b","@media print","p"]
 m/marks
 f/main()>U/io{
   print(html_eval("<!DOCTYPE html><html><body><!-- <i> --><p class=x>Hola &amp; ñ<b>mundo</b><br/></p><script>a<b</script></body></html>"))
