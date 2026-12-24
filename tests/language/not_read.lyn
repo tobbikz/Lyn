@@ -1,0 +1,55 @@
+/// Values that are worked out and that nobody reads in the end, beside the same ones that somebody does: they do not count, nor take what others need.
+m/not_read
+f/twice(a:I,b:I)>I{
+  c:=0
+  s:=0
+  %z~range(0,60){
+    c=z*2
+    ?c!=b{
+      ?255>=0{c=c+1}
+    }
+  }
+  ^s
+}
+f/part(b:I,e:I)>I{
+  t:=0
+  u:=0
+  ?e<1{^0}
+  ?e>1000{^0}
+  %z~range(0,60){
+    q:=z/e*e
+    u=z-q
+    t=t+q
+  }
+  ^t
+}
+f/asked(b:I,n:I)>I{
+  t:=0
+  u:=0
+  %z~range(0,n){
+    q:=z+3
+    ?q>9{u=z}:{u=b}
+    ?q>20{t=t+z}
+    ?q==2147483655{t=t+b}
+  }
+  ^t
+}
+f/main()>U/io{
+  print(twice(0,10)) print(part(10,7)) print(asked(10,60))
+  n:=1
+  xs:=[]
+  s:=1
+  k:=0
+  %i~range(0,33){
+    %x~xs{
+      s=((n/7)*2)
+      ?0>k{s=s+1}:{s=s-x}
+    }
+    s=0
+  }
+  print(s)
+}
+// expect: 0
+// expect: 1596
+// expect: 1617
+// expect: 0

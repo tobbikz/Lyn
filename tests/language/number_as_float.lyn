@@ -1,0 +1,31 @@
+/// A whole number that goes to a Float in a loop whose rounds are done two at a time, when it is known what it is in the second one.
+m/number_as_float
+r/P{x:I y:F z:I}
+f/go(xs:L[I],b:F)>F{
+  p:=P{x:1 y:0.5 z:0}
+  g:=1.0
+  h:=0.0
+  %z~xs{
+    g=g*to_float(p.x)+1.0
+    p=P{x:3 y:(g/b) z:p.z+1}
+    h=h+p.y
+  }
+  ^h+to_float(p.z)
+}
+f/none(xs:L[I],b:F)>I{
+  p:=P{x:1 y:0.5 z:0}
+  g:=1.0
+  %z~xs{
+    ?3<=7{g=g*to_float(p.x)}
+    p=P{x:0 y:(g/b) z:p.z+1}
+  }
+  ^p.z
+}
+f/main()>U/io{
+  xs:=[]
+  %i~range(0,33){xs=push(xs,0)}
+  print(none(xs,3.0)) print(go([1,2,3,4,5],3.0)) print(go(xs,4.0))
+}
+// expect: 33
+// expect: 105
+// expect: 1737206427048629.5

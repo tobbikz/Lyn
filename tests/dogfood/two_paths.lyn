@@ -1,0 +1,444 @@
+// expect: 157 programs, 150 from seed 1: the same with the optimizer and without it
+// limit: 60
+/// Programs made at random, each one run twice: as always, and with LYN_OPT=0, that has nothing of the optimizer. The output, the errors and how it ends have to
+/// be the same. One that is not is made as short as it can be, and printed. The seed says which program it is, always the same one.
+///
+/// More of them:   LYN_TRY=100000 LYN_SEED=5000 lyn tests/dogfood/two_paths.lyn
+/// Only to see it: LYN_SHOW=1 LYN_SEED=17 lyn tests/dogfood/two_paths.lyn
+m/two_paths
+i/proc
+i/sys
+
+/// ---- by chance: g has the last number at 0, and how many names there are at 8
+
+f/rnd(g:I,n:I)>I/io{
+  x:=ffi_get(g,0,8)*1103515245+12345
+  x=x-x/2147483648*2147483648
+  w:=ffi_put(g,0,8,x)
+  ^(x/64)-(x/64)/n*n
+}
+f/chance(g:I,percent:I)>B/io{^rnd(g,100)<percent}
+f/pick(g:I,xs:L[S])>S/io{^get(xs,rnd(g,len(xs)))}
+f/name(g:I,p:S)>S/io{
+  n:=ffi_get(g,8,8)+1
+  w:=ffi_put(g,8,8,n)
+  ^str_concat(p,str_int(n))
+}
+f/j(xs:L[S])>S{^str_join(xs,"")}
+
+/// ---- what may be read, and what may be written. In a list: whole numbers, Floats, lists of numbers, lists of Floats; and those that may change: whole
+/// ---- numbers, Floats, lists, lists of Floats, records, texts
+
+r/See{i:L[S] f:L[S] xs:L[S] us:L[S] mi:L[S] mf:L[S] ys:L[S] ws:L[S] p:L[S] t:L[S] h:B}
+f/with_i(e:See,v:S)>See{^See{i:push(e.i,v) f:e.f xs:e.xs us:e.us mi:e.mi mf:e.mf ys:e.ys ws:e.ws p:e.p t:e.t h:e.h}}
+f/with_f(e:See,v:S)>See{^See{i:e.i f:push(e.f,v) xs:e.xs us:e.us mi:e.mi mf:e.mf ys:e.ys ws:e.ws p:e.p t:e.t h:e.h}}
+
+f/small(g:I)>S/io{^pick(g,["0","1","2","3","5","7","10","16","33","64","100"])}
+f/float(g:I)>S/io{^pick(g,["0.0","0.1","0.5","1.0","1.25","2.0","3.0","7.5","0.001","100.0","3.9","0.333"])}
+f/whole(g:I,e:See,k:I)>S/io{
+  v:=pick(g,e.i)
+  ?k<=0 or chance(g,30)==true{?chance(g,72)==true{^v} ^small(g)}
+  o:=rnd(g,20)
+  a:=whole(g,e,k-1)
+  ?o<7{^j(["(",a,"+",whole(g,e,k-1),")"])}
+  ?o<10{^j(["(",a,"-",whole(g,e,k-1),")"])}
+  ?o<13{^j(["(",a,"*",pick(g,["2","3","4","5","7","10"]),")"])}
+  ?o<15{^j(["(",a,"/",pick(g,["2","3","4","7","8"]),")"])}
+  ?o<17{
+    c:=pick(g,["2","3","4","7","8","10"])
+    ?chance(g,50)==true{^j(["(",v,"/",c,"*",c,")"])}
+    ^j(["(",v,"-",v,"/",c,"*",c,")"])
+  }
+  ?o==17 and len(e.p)>0{^str_concat(pick(g,e.p),pick(g,[".x",".z"]))}
+  ?o==18 and len(e.t)>0{^j(["str_len(",pick(g,e.t),")"])}
+  ?o==19 and e.h==true{^j(["h(",whole(g,e,0),",",whole(g,e,0),")"])}
+  ^a
+}
+f/real(g:I,e:See,k:I)>S/io{
+  ?k<=0 or chance(g,25)==true{?chance(g,72)==true and len(e.f)>0{^pick(g,e.f)} ^float(g)}
+  o:=rnd(g,20)
+  a:=real(g,e,k-1)
+  ?o<7{^j(["(",a,"+",real(g,e,k-1),")"])}
+  ?o<9{^j(["(",a,"-",real(g,e,k-1),")"])}
+  ?o<13{^j(["(",a,"*",real(g,e,k-1),")"])}
+  ?o<16{^j(["(",a,"/",real(g,e,k-1),")"])}
+  ?(o<17 or o==19) and len(e.p)>0{^j(["to_float(",pick(g,e.p),".x)"])}
+  ?o<18{^j(["to_float(",whole(g,e,1),")"])}
+  ?len(e.p)>0{^str_concat(pick(g,e.p),".y")}
+  ^a
+}
+/// a question, now and then about what the loop goes over (near)
+f/asks(g:I,e:See,near:S)>S/io{
+  ?chance(g,8)==true and len(e.f)>0{^j([real(g,e,1),pick(g,["<",">","<=",">="]),real(g,e,1)])}
+  a:=near
+  ?near=="" or chance(g,40)==true{a=whole(g,e,1)}
+  b:=pick(g,["0","1","2","5","15","16","17","31","33","60","90"])
+  ?chance(g,25)==true{b=pick(g,e.i)}
+  q:=j([a,pick(g,["<",">","<=",">=","==","!="]),b])
+  ?chance(g,12)==true{^j([q,pick(g,[" and "," or "]),whole(g,e,0),pick(g,["<",">","!="]),small(g)])}
+  ^q
+}
+
+/// ---- statements, one in each line
+
+f/tab(d:I)>S{
+  s:=""
+  %i~range(0,d){s=str_concat(s,"  ")}
+  ^s
+}
+f/sets(g:I,e:See)>S/io{
+  o:=rnd(g,100)
+  ?o<22 and len(e.mf)>0{
+    m:=pick(g,e.mf)
+    ?chance(g,25)==true{^j([m,"=",float(g)])}
+    ?chance(g,40)==true{^j([m,"=",m,pick(g,["+","-","*"]),real(g,e,1)])}
+    ^j([m,"=",real(g,e,2)])
+  }
+  ?o<38 and len(e.ys)>0{y:=pick(g,e.ys) ^j([y,"=push(",y,",",whole(g,e,1),")"])}
+  ?o<44 and len(e.ws)>0{y:=pick(g,e.ws) ^j([y,"=push(",y,",",real(g,e,1),")"])}
+  ?o<50 and len(e.p)>0 or (len(e.p)>0 and len(e.mi)==0 and o>75){y:=pick(g,e.p) ^j([y,"=P{x:",whole(g,e,rnd(g,2))," y:",real(g,e,1)," z:",y,".z+1}"])}
+  ?o<54 and len(e.t)>0{y:=pick(g,e.t) ^j([y,"=str_concat(",y,",",pick(g,["\"ab\"","\",\"",j(["str_int(",whole(g,e,0),")"])]),")"])}
+  ?len(e.mi)==0{m:=pick(g,e.mf) ^j([m,"=",real(g,e,2)])}
+  m:=pick(g,e.mi)
+  ?o<64{^j([m,"=",m,"+1"])}
+  ?o<72{v:=pick(g,e.i) ^j(["?",v,pick(g,["<",">"]),m,"{",m,"=",v,"}"])}
+  ?o<84{^j([m,"=",m,pick(g,["+","-"]),whole(g,e,2)])}
+  ^j([m,"=",whole(g,e,2)])
+}
+f/one(g:I,e:See,near:S,d:I)>S/io{
+  s:=sets(g,e)
+  ?chance(g,16)==true{
+    s=j(["?",asks(g,e,near),"{",s,"}"])
+    ?chance(g,40)==true{s=j([s,":{",sets(g,e),"}"])}
+  }
+  ^str_concat(tab(d),s)
+}
+f/all(a:L[S],b:L[S])>L[S]{
+  %x~b{a=push(a,x)}
+  ^a
+}
+/// a loop, with others in it down to three. kind 0 anything  1 Floats, with few rounds in those inside
+f/loop(g:I,e:See,kind:I,deep:I,d:I)>L[S]/io{
+  z:=name(g,"z")
+  out:=[]
+  far:=pick(g,["1","2","3","8","16","17","32","33","48","60","100","300"])
+  ?deep>0{far=pick(g,["1","2","3","4","5","9","33"])}
+  ?kind==1 and deep>0{far=pick(g,["1","2","3","4"])}
+  o:=rnd(g,100)
+  near:=z
+  steps:=false
+  in:=with_i(e,z)
+  ?o<34 and kind!=1{
+    ?chance(g,85)==true or len(e.us)==0{out=push(out,j([tab(d),"%",z,"~",pick(g,e.xs),"{"]))}:{
+      out=push(out,j([tab(d),"%",z,"~",pick(g,e.us),"{"]))
+      in=with_f(e,z)
+      near=""
+    }
+  }:{
+    ?chance(g,16)==true{far=pick(g,["n","len(xs)"])}
+    ?o<82{
+      from:=pick(g,["0","0","0","0","1","2","a"])
+      ?from=="2" and chance(g,60)==true{far="3"}
+      out=push(out,j([tab(d),"%",z,"~range(",from,",",far,"){"]))
+    }:{
+      steps=true
+      out=push(out,j([tab(d),z,":=0"]))
+      out=push(out,j([tab(d),"@",z,"<",far,"{"]))
+    }
+  }
+  n:=1+rnd(g,4)
+  way:=0-1
+  ?chance(g,42)==true and kind!=1{way=rnd(g,n+1)}
+  %i~range(0,n+1){
+    ?i==way{
+      act:="break"
+      ?chance(g,30)==true and steps==false{act="continue"}
+      ?chance(g,12)==true{act="^0"}
+      out=push(out,j([tab(d+1),"?",asks(g,in,near),"{",act,"}"]))
+    }
+    ?i<n{
+      more:=10
+      ?deep==0{more=38}
+      ?deep<2 and chance(g,more)==true{out=all(out,loop(g,in,kind,deep+1,d+1))}:{out=push(out,one(g,in,near,d+1))}
+    }
+  }
+  ?steps==true{out=push(out,j([tab(d+1),z,"=",z,"+1"]))}
+  ^push(out,str_concat(tab(d),"}"))
+}
+/// a function: its variables, one or two loops, and all that they left
+f/makes(g:I,f:S,helped:B)>L[S]/io{
+  kind:=pick(g,["0","0","0","1","2"])
+  e:=See{i:["n","a"] f:["b"] xs:["xs"] us:["us"] mi:[] mf:[] ys:[] ws:[] p:[] t:[] h:helped}
+  out:=[j(["f/",f,"(xs:L[I],us:L[F],n:I,a:I,b:F)>I/io{"])]
+  mi:=[]
+  mf:=[]
+  ys:=[]
+  ws:=[]
+  p:=[]
+  t:=[]
+  ni:=1+rnd(g,3)
+  nf:=rnd(g,2)
+  ?kind=="1"{ni=rnd(g,2) nf=1+rnd(g,3)}
+  ?kind=="2"{ni=3+rnd(g,3)}
+  %k~range(0,ni){
+    v:=name(g,"s")
+    mi=push(mi,v)
+    out=push(out,j(["  ",v,":=",pick(g,["0","0","1","7"])]))
+  }
+  %k~range(0,nf){
+    v:=name(g,"f")
+    mf=push(mf,v)
+    out=push(out,j(["  ",v,":=",float(g)]))
+  }
+  ?kind!="1"{
+    %k~range(0,rnd(g,3)){
+      v:=name(g,"ys")
+      ys=push(ys,v)
+      out=push(out,j(["  ",v,":=[]"]))
+    }
+    ?chance(g,15)==true{v:=name(g,"ws") ws=push(ws,v) out=push(out,j(["  ",v,":=[]"]))}
+    ?chance(g,12)==true{v:=name(g,"t") t=push(t,v) out=push(out,j(["  ",v,":=\"\""]))}
+  }
+  often:=14
+  ?kind=="1"{often=45}
+  ?chance(g,often)==true{v:=name(g,"p") p=push(p,v) out=push(out,j(["  ",v,":=P{x:1 y:0.5 z:0}"]))}
+  /// a field may be read; so may what changes, but not always: what nobody reads is worth looking at too
+  ri:=["n","a"]
+  rf:=["b"]
+  %v~mi{?chance(g,45)==true{ri=push(ri,v)}}
+  %v~mf{?chance(g,75)==true{rf=push(rf,v)}}
+  e=See{i:ri f:rf xs:["xs"] us:["us"] mi:mi mf:mf ys:ys ws:ws p:p t:t h:helped}
+  k:=0
+  ?kind=="1"{k=1}
+  /// without the optimizer a text that grows is copied each time: few rounds
+  deep:=0
+  ?len(t)>0{deep=1}
+  out=all(out,loop(g,e,k,deep,1))
+  ?chance(g,35)==true{out=all(out,loop(g,e,k,deep,1))}
+  %v~mi{?chance(g,75)==true{out=push(out,j(["  print(",v,")"]))}}
+  %v~mf{?chance(g,75)==true{out=push(out,j(["  print(",v,")"]))}}
+  %v~ys{out=push(out,j(["  print(",v,")"]))}
+  %v~ws{out=push(out,j(["  print(",v,")"]))}
+  %v~p{out=push(out,j(["  print(",v,")"]))}
+  %v~t{out=push(out,j(["  print(",v,")"]))}
+  out=push(out,"  ^0")
+  ^push(out,"}")
+}
+f/program(seed:I)>L[S]/io{
+  g:=ffi_mem(16)
+  x:=seed*7919+13
+  w:=ffi_put(g,0,8,x-x/2147483648*2147483648)
+  w=ffi_put(g,8,8,0)
+  w=rnd(g,2)
+  out:=["m/a","r/P{x:I y:F z:I}"]
+  helped:=chance(g,30)
+  ?helped==true{out=push(out,pick(g,["f/h(a:I,n:I)>I{^a*2-n}","f/h(a:I,n:I)>I{?n>3{^a+n} ^n/2}","f/h(a:I,n:I)>I{?n<1 or n>9{^a} ^h(a+1,n-1)+h(a,n-2)}"]))}
+  fs:=[]
+  %i~range(0,1+rnd(g,2)){
+    f:=name(g,"g")
+    fs=push(fs,f)
+    out=all(out,makes(g,f,helped))
+  }
+  out=push(out,"f/main()>U/io{")
+  out=push(out,"  xs:=[]")
+  out=push(out,"  us:=[]")
+  out=push(out,j(["  %i~range(0,",pick(g,["0","1","5","16","31","33","48","64","100"]),"){"]))
+  out=push(out,j(["    xs=push(xs,",pick(g,["i","i*3-50","(i*37+11)-(i*37+11)/101*101","100-i"]),")"]))
+  out=push(out,j(["    us=push(us,to_float(i-20)*",float(g),")"]))
+  out=push(out,"  }")
+  %f~fs{
+    %k~range(0,1+rnd(g,2)){
+      out=push(out,j(["  print(",f,"(xs,us,",small(g),",",pick(g,["0","1","5"]),",",float(g),"))"]))
+    }
+  }
+  w=ffi_free(g)
+  ^push(out,"}")
+}
+
+/// ---- both ways
+
+/// how it ended and what it said, its errors too. More than 20 seconds: 124
+f/ended(p:L[I])>L[S]/io{
+  out:=get(p,2)
+  n:=0
+  k:=1
+  room:=65536
+  m:=ffi_mem(room+1)
+  r:=proc.close(get(p,1))
+  t0:=now_ms()
+  late:=false
+  @k>0{
+    ?len(proc.ready([out],20000-(now_ms()-t0)))==0{
+      late=true
+      r=proc.stop(get(p,0))
+      k=0
+    }:{
+      ?room-n<8192{
+        more:=ffi_mem(room*2+1)
+        r=ffi_call(ffi_sym(0,"memcpy"),[more,m,n])
+        r=ffi_free(m)
+        m=more
+        room=room*2
+      }
+      k=proc.read(out,m+n,room-n)
+      ?k>0{n=n+k}
+    }
+  }
+  r=proc.close(out)
+  r=ffi_put(m,n,1,0)
+  said:=ffi_str(m)
+  r=ffi_free(m)
+  st:=ffi_mem(8)
+  r=ffi_call(ffi_sym(0,"waitpid"),[get(p,0),st,0])
+  v:=ffi_get(st,0,4)
+  r=ffi_free(st)
+  ?late==true{^["124",said]}
+  ?v-v/128*128!=0{^[str_int(128+v-v/128*128),said]}
+  ^[str_int(v/256),said]
+}
+/// the program at p, both ways at the same time: as always, and without the optimizer
+f/both(me:S,p:S)>L[S]/io{
+  a:=proc.start([me,p],[],1)
+  b:=proc.start([me,p],["LYN_OPT=0"],1)
+  x:=ended(a)
+  y:=ended(b)
+  ^[get(x,0),get(x,1),get(y,0),get(y,1)]
+}
+f/tried(me:S,p:S,lines:L[S])>L[S]/io,fs{
+  w:=write_file(p,str_concat(str_join(lines,"\n"),"\n"))
+  ^both(me,p)
+}
+/// one that takes too long without the optimizer, or that the system ended for its memory, says nothing; one that does with it, does
+f/slow(t:L[S])>B{^get(t,2)=="124" or get(t,2)=="137"}
+f/differs(t:L[S])>B{^slow(t)==false and (get(t,0)!=get(t,2) or get(t,1)!=get(t,3))}
+
+/// ---- as short as it can be
+
+f/count(s:S,c:S)>I{^str_count(s,c)}
+/// the line after what line i opens
+f/closes(xs:L[S],i:I)>I{
+  d:=0
+  k:=i
+  @k<len(xs){
+    d=d+count(get(xs,k),"{")-count(get(xs,k),"}")
+    k=k+1
+    ?d<=0{^k}
+  }
+  ^k
+}
+f/without(xs:L[S],a:I,b:I)>L[S]{
+  out:=[]
+  %i~range(0,len(xs)){?i<a or i>=b{out=push(out,get(xs,i))}}
+  ^out
+}
+f/changed(xs:L[S],i:I,s:S)>L[S]{
+  out:=[]
+  %k~range(0,len(xs)){?k==i{out=push(out,s)}:{out=push(out,get(xs,k))}}
+  ^out
+}
+/// of the line s, shorter ones: the inner (..) number k as something else. "" there is none
+f/simpler(s:S,k:I,other:S)>S{
+  i:=0
+  open:=0-1
+  @i<str_len(s){
+    c:=str_slice(s,i,i+1)
+    ?c=="("{open=i}
+    ?c==")" and open>=0{
+      ?k==0{
+        ?other!="" and str_len(other)>=i+1-open{^""}
+        ^j([str_slice(s,0,open),other,str_slice(s,i+1,str_len(s))])
+      }
+      k=k-1
+      open=0-1
+    }
+    i=i+1
+  }
+  ^""
+}
+/// not the same, and it makes sense without the optimizer: one that was cut may not
+f/bad(me:S,p:S,xs:L[S])>B/io,fs{
+  t:=tried(me,p,xs)
+  ^differs(t)==true and get(t,2)=="0"
+}
+f/shorter(me:S,p:S,lines:L[S])>L[S]/io,fs{
+  xs:=lines
+  ?bad(me,p,xs)==false{^xs}
+  again:=true
+  @again==true{
+    again=false
+    i:=1
+    @i<len(xs){
+      e:=closes(xs,i)
+      t:=without(xs,i,e)
+      ok:=bad(me,p,t)
+      ?ok==false and e>i+1{
+        t=without(without(xs,e-1,e),i,i+1)
+        ok=bad(me,p,t)
+      }
+      k:=0
+      @ok==false and k<6{
+        %o~["1","0","a",""]{
+          ?ok==false{
+            s:=simpler(get(xs,i),k,o)
+            ?s!=""{
+              t=changed(xs,i,s)
+              ok=bad(me,p,t)
+            }
+          }
+        }
+        k=k+1
+      }
+      ?ok==true{xs=t again=true}:{i=i+1}
+    }
+  }
+  ^xs
+}
+f/told(name:S,other:I)>I/io{
+  s:=env_get(name)
+  ?s==""{^other}
+  ^sys.number(s)
+}
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  first:=told("LYN_SEED",1)
+  /// those that found each fault that there was, the day that this was made. When what makes programs changes they are others: look for them again
+  before:=[]
+  ?env_get("LYN_TRY")=="" and env_get("LYN_SEED")==""{before=[1676,2332,3339,6895,8840,9236,41]}
+  n:=told("LYN_TRY",150)
+  ?env_get("LYN_SHOW")!=""{
+    print(str_join(program(first),"\n"))
+    exit(0)
+  }
+  d:=sys.join(sys.own_tmp("two_paths"),str_join([str_int(now_ms()),str_int(sys.pid())],"_"))
+  ok:=sys.mkdirs(d)
+  p:=sys.join(d,"a.lyn")
+  wrong:=0
+  late:=0
+  i:=0
+  stop:=false
+  @i<n+len(before) and stop==false{
+    seed:=first+i-len(before)
+    ?i<len(before){seed=get(before,i)}
+    lines:=program(seed)
+    got:=tried(me,p,lines)
+    ?slow(got)==true{late=late+1}
+    ?differs(got)==true{
+      wrong=wrong+1
+      print(j(["seed ",str_int(seed)," is not the same. As short as it can be:"]))
+      xs:=shorter(me,p,lines)
+      print(str_join(xs,"\n"))
+      t:=tried(me,p,xs)
+      print(j(["as always: ",get(t,0)," ",str_slice(get(t,1),0,600)]))
+      print(j(["LYN_OPT=0: ",get(t,2)," ",str_slice(get(t,3),0,600)]))
+      ?wrong==told("LYN_STOP",3){stop=true}
+    }
+    i=i+1
+  }
+  ok=sys.remove_tree(d)
+  ?late>0{print(str_concat(str_int(late)," of them took too long without the optimizer: not compared"))}
+  ?wrong>0{
+    print(j([str_int(wrong)," of the first ",str_int(i)," programs: not the same"]))
+    exit(1)
+  }
+  print(j([str_int(n+len(before))," programs, ",str_int(n)," from seed ",str_int(first),": the same with the optimizer and without it"]))
+}

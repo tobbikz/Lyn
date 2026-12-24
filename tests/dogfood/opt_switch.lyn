@@ -1,0 +1,44 @@
+// expect: by itself: 0 25/328350
+// expect: LYN_OPT=0: 0 25/328350
+// expect: LYN_OPT=1: 0 25/328350
+// expect: its errors: the same
+// expect: other code is made: yes
+// expect: prof: the profile too
+// `LYN_OPT=0` runs a program without the optimizer: the same output, and only that. `lyn prof` goes on giving the profile.
+m/opt_switch
+i/proc
+i/sys
+f/text()>S{^"m/a\nf/g(b:F)>F{\n  s:=0.5\n  %z~range(0,300){\n    s=2.0\n    %j~range(0,3){\n      s=((1.25+b)/0.1)\n      b=1.25\n    }\n  }\n  ^s\n}\nf/main()>U/io{\n  print(g(3.0))\n  t:=0\n  %i~range(0,100){t=t+i*i}\n  print(t)\n}\n"}
+f/bad()>S{^"m/b\nf/main()>U/io{\n  t:=1\n  %i~range(0,100){\n    t=t*3\n    ?i==20{print(t)}\n  }\n  print(t)\n}\n"}
+f/show(what:S,got:L[S])>I/io{
+  print(str_join([what,": ",get(got,0)," ",str_replace(str_trim(get(got,1)),"\n","/")],""))
+  ^0
+}
+f/same(a:L[S],b:L[S])>B{^get(a,0)==get(b,0) and get(a,1)==get(b,1)}
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.join(sys.own_tmp("opt_switch"),str_int(now_ms()))
+  ok:=sys.mkdirs(d)
+  a:=sys.join(d,"a.lyn")
+  b:=sys.join(d,"b.lyn")
+  w:=write_file(a,text())
+  w=write_file(b,bad())
+  r:=show("by itself",proc.run([me,a],[],"",20000))
+  r=show("LYN_OPT=0",proc.run([me,a],["LYN_OPT=0"],"",20000))
+  r=show("LYN_OPT=1",proc.run([me,a],["LYN_OPT=1"],"",20000))
+  x:=proc.run([me,b],[],"",20000)
+  y:=proc.run([me,b],["LYN_OPT=0"],"",20000)
+  ?same(x,y)==true and str_find(get(x,1),"E513")>=0{print("its errors: the same")}:{print(get(x,1)) print(get(y,1))}
+  /// a file has the code that was made for it
+  p:=sys.join(d,"p")
+  q:=sys.join(d,"q")
+  x=proc.run([me,"--aot",a,"-o",p],[],"",20000)
+  x=proc.run([me,"--aot",a,"-o",q],["LYN_OPT=0"],"",20000)
+  one:=proc.run([me,"cmp",p,q],[],"",20000)
+  x=proc.run([p],[],"",20000)
+  y=proc.run([q],[],"",20000)
+  ?get(one,0)=="1" and same(x,y)==true{print("other code is made: yes")}:{print("other code is made: no")}
+  x=proc.run([me,"prof",a],[],"",20000)
+  ?str_find(get(x,1),"25\n328350\n")>=0 and str_find(get(x,1),"cpu in program")>=0{print("prof: the profile too")}:{print(get(x,1))}
+  ok=sys.remove_tree(d)
+}

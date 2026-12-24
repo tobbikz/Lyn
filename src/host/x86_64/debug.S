@@ -293,6 +293,11 @@ dbg_crash:
 	movq	(%rax), %rsi
 	movl	$10, %edi
 	call	fputc@PLT
+	/* No core file, on purpose. The places that we keep for memory are more than 8 GB, nearly all of them empty: where cores go through a pipe, the
+	 * process does not end until somebody has read all of that, and it looks as if it hung. What a core would say, lyn debug says better */
+	movl	$4, %edi			/* PR_SET_DUMPABLE */
+	xorl	%esi, %esi
+	call	prctl@PLT
 	popq	%rbx
 	ret					/* SA_RESETHAND: the fault repeats and kills */
 	.size	dbg_crash, .-dbg_crash
