@@ -5363,6 +5363,10 @@ orems:
 	testl	%ebx, %ebx
 	je	9f
 	movzbl	(%rbp,%rbx), %ecx
+	cmpl	$O_BR, %ecx
+	je	4f
+	testb	$F_LIVE, FL(%rbp,%rbx)		/* one that nobody needs was not counted: it is not who reads something */
+	je	1b
 	cmpl	$O_DIV, %ecx
 	jne	2f
 	movl	A(%rbp,%rbx), %eax
@@ -5378,9 +5382,7 @@ orems:
 	jne	1b
 	movb	$1, CC(%rbp,%rbx)
 	jmp	1b
-2:	cmpl	$O_BR, %ecx
-	je	4f
-	cmpl	$O_SEL, %ecx
+2:	cmpl	$O_SEL, %ecx
 	je	41f
 	cmpl	$O_MORE, %ecx
 	je	41f
@@ -5496,8 +5498,6 @@ orems:
 	jne	1b
 	cmpb	$O_ADD, (%rbp,%r12)		/* x + 1, and 1 more: rounds that were made one (ounroll). Then nobody waits for the first */
 	jne	50f
-	testb	$F_LIVE, FL(%rbp,%rbx)		/* one that nobody reads was not counted */
-	je	1b
 	testb	$F_TRAP, FL(%rbp,%r12)
 	jne	1b
 	cmpb	$0, TY(%rbp,%r12)
@@ -7684,8 +7684,15 @@ ovex3: movq	jp(%rip), %r11
 .Loe_itof:
 	ENC	0x57|OF, %r14d, %r14d
 	movl	A(%rbx), %eax
+	call	oimm				/* a number: when rounds are copied (ocopy) one may come here */
+	jnc	1f
+	xorl	%edi, %edi
+	call	onum
+	xorl	%eax, %eax
+	jmp	2f
+1:	movl	A(%rbx), %eax
 	call	oread
-	ENC	0x2a|OF|W|F2, %r14d, %eax
+2:	ENC	0x2a|OF|W|F2, %r14d, %eax
 	jmp	.Loe_put
 .Loe_elem:
 	movl	A(%rbx), %eax
@@ -13736,9 +13743,11 @@ ovgen:
 	call	ovmem
 	xorl	%r12d, %r12d
 	leaq	ovQ(%rip), %rbx
-83:	movl	12(%rbx), %eax
-	xorl	%edi, %edi
+83:	movl	(%rbx), %eax
+	movl	A(%rbp,%rax), %eax
+	movl	$RCX, %edi
 	call	oload
+	call	ovlong
 	movl	$0x89, %edi
 	leaq	ovL0(%rip), %rcx
 	leaq	(%rcx,%r12,8), %rcx
@@ -14016,7 +14025,15 @@ ovgen:
 	movl	RG(%rbp,%rax), %r15d
 	cmpl	$0, 20(%rbx)
 	jne	82f
-	ENC	0x01|W, $0, %r15d
+	cmpl	$16, %r15d
+	jb	811f
+	movl	(%rbx), %eax
+	movl	A(%rbp,%rax), %eax
+	movl	$RCX, %edi
+	call	oload
+	EM	0x01,0x41,32			/* add [rcx+32],eax */
+	jmp	83f
+811:	ENC	0x01|W, $0, %r15d
 	jmp	83f
 82:	movl	(%rbx), %eax
 	movl	A(%rbp,%rax), %eax
@@ -14026,7 +14043,11 @@ ovgen:
 	movl	16(%rbx), %esi
 	call	omov
 	EM	0x48,0x2b,0x41,24,0x48,0xc1,0xf8,3	/* sub rax,[rcx+24]; sar rax,3 */
-	movl	%r15d, %edi
+	cmpl	$16, %r15d
+	jb	821f
+	EM	0x89,0x41,32			/* mov [rcx+32],eax */
+	jmp	83f
+821:	movl	%r15d, %edi
 	xorl	%esi, %esi
 	call	omov
 83:	addq	$32, %rbx
@@ -14193,9 +14214,7 @@ ovrooms:
 	movl	A(%rbp,%rax), %eax
 	movl	$RCX, %edi
 	call	oload
-	movl	12(%rbx), %eax
-	xorl	%edi, %edi
-	call	oload
+	call	ovlong
 	EM	0x48,0x89,0x41,32,0x48,0x03,0x04,0x25	/* mov [rcx+32],rax; add rax,[ovm] */
 	leaq	ovm(%rip), %rax
 	call	je4
@@ -14220,15 +14239,20 @@ ovrooms:
 	movl	$24, %r8d
 	movl	$0x8b|W, %edi
 	call	omem
-	movl	12(%rbx), %eax
-	xorl	%edi, %edi
-	call	oload
+	call	ovlong
 	EM	0x48,0xc1,0xe0,3
 	ENC	0x03|W, 16(%rbx), $0
 	addq	$32, %rbx
 	incl	%r12d
 	jmp	1b
 9:	OUT	8
+/* how many the list rbx (of ovQ) has, to rax; its variable is at rcx. When no register has it, only the variable knows (O_PUSH) */
+ovlong:	movl	12(%rbx), %eax
+	xorl	%edi, %edi
+	cmpl	$16, RG(%rbp,%rax)
+	jb	oload
+	EM	0x48,0x63,0x41,32		/* movslq rax,[rcx+32] */
+	ret
 	.macro	KEEPALL n=0
 	pushq	%rax
 	pushq	%rcx
@@ -15664,6 +15688,15 @@ okernq:
 	jmp	1b
 2:	cmpl	$O_BR, %ecx
 	je	3f
+	cmpl	$O_JMP, %ecx			/* jumps and labels are not marked as needed, and they are not nothing */
+	jne	20f
+	movl	%ebx, %edi
+	call	oplainj
+	jne	.Lkq_no
+	movl	%eax, %ebx
+	jmp	1b
+20:	cmpl	$O_LABEL, %ecx
+	je	.Lkq_no
 	testb	$F_LIVE, FL(%rbp,%rbx)
 	je	1b
 	cmpl	$O_FADD, %ecx
@@ -15815,6 +15848,18 @@ okernq:
 .Lkq_no:
 	xorl	%eax, %eax
 9:	OUT	8
+/* ZF: does the jump edi only go to what comes next, a label where no loop begins, and take nothing with it? > eax that label */
+oplainj:
+	leaq	oV(%rip), %rcx
+	movl	NX(%rcx,%rdi), %eax
+	cmpl	%eax, IM(%rcx,%rdi)
+	jne	1f
+	cmpl	$0, MV(%rcx,%rdi)
+	jne	1f
+	cmpb	$O_LABEL, (%rcx,%rax)
+	jne	1f
+	cmpb	$0, CC(%rcx,%rax)
+1:	ret
 /* ZF: is the value eax from before the loop? */
 okout:	pushq	%rcx
 	movl	ok_lab(%rip), %ecx
@@ -17184,7 +17229,16 @@ odivs:
 	je	1f
 	cmpl	$O_BR, %ecx
 	je	2f
-	testb	$F_LIVE, FL(%r12,%rbx)
+	cmpl	$O_LABEL, %ecx			/* jumps and labels are not marked as needed: only one that goes to the next step is nothing */
+	je	1f
+	cmpl	$O_JMP, %ecx
+	jne	3f
+	movl	%ebx, %edi
+	call	oplainj
+	jne	1f
+	movl	%eax, %ebx
+	jmp	.Lfi_step1
+3:	testb	$F_LIVE, FL(%r12,%rbx)
 	je	.Lfi_step1
 2:	ret
 1:	movl	$O_END, %ecx
@@ -18909,6 +18963,31 @@ okinds:
 /* the function rdi, that has code by jit.S at rsi: another way in > rax, 0 when it cannot be */
 	.globl	opt_fn
 	.type	opt_fn, @function
+/* LYN_OPT=0: nothing of this, nor who writes loops another way before it (recs.S), nor lists and texts that only one variable has. What is left is the
+ * code of jit.S, as lyn debug has it: to compare with, and to go on when something here is wrong. It is asked once */
+	.globl	opt_ask, opt_off
+	.type	opt_ask, @function
+opt_ask:
+	cmpl	$0, opt_asked(%rip)
+	jne	1f
+	movl	$1, opt_asked(%rip)
+	subq	$8, %rsp
+	leaq	.Loa_env(%rip), %rdi
+	call	getenv@PLT
+	addq	$8, %rsp
+	testq	%rax, %rax
+	je	1f
+	cmpw	$'0', (%rax)			/* 0, and nothing after it */
+	jne	1f
+	movl	$1, opt_off(%rip)
+1:	ret
+	.section .rodata
+.Loa_env: .string "LYN_OPT"
+	.bss
+	.balign	4
+opt_asked: .skip 4
+opt_off: .skip	4				/* 1 the switch */
+	.text
 opt_fn:
 	cmpl	$0, opt_both(%rip)
 	je	ofn1
@@ -22600,6 +22679,10 @@ ojgive:	pushq	%r14
 	pushq	%r15
 	pushq	%rbx
 	movl	%ebx, %r15d
+	movl	%r13d, %eax			/* it is of the loop outside, that was looked at before there was one: who reads it after that loop has two ways to come */
+	shrl	$6, %eax
+	leaq	oIn(%rip), %rcx
+	movb	$1, (%rcx,%rax)
 	movl	ojW(%rip), %r14d
 1:	movzbl	(%rbp,%r14), %ecx
 	subl	$O_BR, %ecx

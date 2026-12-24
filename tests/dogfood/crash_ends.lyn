@@ -1,0 +1,37 @@
+// expect: before
+// expect: internal error: signal 11
+// expect: 139
+// expect: it ended soon
+// expect: core files: 0
+// limit: 30
+// A program that ends by an error of ours (signal 11) says so and ends: it leaves no core file, that would have more than 8 GB.
+m/crash_ends
+i/proc
+i/sys
+f/cores(xs:L[S])>I{
+  n:=0
+  %x~xs{?str_find(x,"core")==0{n=n+1}}
+  ^n
+}
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.join(sys.own_tmp("crash_ends"),str_int(now_ms()))
+  ok:=sys.mkdirs(d)
+  w:=write_file(sys.join(d,"a.lyn"),"m/a\nf/main()>U/io{\n  print(\"before\")\n  print(ffi_get(1,0,8))\n}\n")
+  /// a core as big as they come, when the system lets us
+  lim:=ffi_mem(16)
+  r:=ffi_call(ffi_sym(0,"getrlimit"),[4,lim])
+  r=ffi_put(lim,0,8,ffi_get(lim,8,8))
+  r=ffi_call(ffi_sym(0,"setrlimit"),[4,lim])
+  r=ffi_call(ffi_sym(0,"chdir"),[d])
+  t:=now_ms()
+  got:=proc.run([me,"a.lyn"],[],"",20000)
+  out:=get(got,1)
+  print(str_slice(out,0,str_find(out,"\n")))
+  at:=str_find(out,"internal")
+  ?at<0{print(out)}:{print(str_slice(out,at,at+25))}
+  print(get(got,0))
+  ?now_ms()-t<5000{print("it ended soon")}
+  print(str_concat("core files: ",str_int(cores(sys.names_in(d)))))
+  ok=sys.remove_tree(d)
+}
