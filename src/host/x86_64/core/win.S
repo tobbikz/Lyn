@@ -11,14 +11,15 @@
  *
  * Windows has no fork: here the one that would be the new process goes on in this one, until it becomes another program (exec) or ends; then everything that is
  * of its kind (its stack, its files, its environment, its folder) is put as it was, and the first one goes on (w_fork). So who only prepares another program,
- * or does its work and ends, needs no change. One that has to live beside us does not work: std/tls.lyn asks for that.
+ * or does its work and ends, costs nothing more. When it wants to wait for something (somebody who calls, what comes by a pipe, the time) it is one that has to
+ * live beside us: then another process is made that is a copy of this one, and it goes on there (win_split).
  *
- * Not here yet: other terminals. They say ENOSYS (38).
+ * A terminal of ours (/dev/ptmx) is a pseudo console: it is there from Windows 10 1809 on.
  */
 	.section .note.GNU-stack,"",@progbits
 	.set	IB, 0x400000			/* where the program is: Windows counts from there */
 	.set	WFDS, 256
-	.set	WFD, 1088			/* a file: 0 its handle  8 kind (0 free 1 file 2 folder 3 console 4 pipe 5 socket)  12 flags (1024: at its end)  16 the search of a folder
+	.set	WFD, 1088			/* a file: 0 its handle  8 kind (0 free 1 file 2 folder 3 console 4 pipe 5 socket 6 a terminal of ours 7 its other side 8 the window)  12 flags (1024: at its end)  16 the search of a folder
 						 * 24 its state (0 not begun 1 one waits 2 over)  28 how many went  36 who opened it: how deep in w_fork  64 the path (1024) */
 	.set	WREG, 64			/* places of memory: 0 from  8 to */
 	.macro	WNAME name, text
@@ -104,12 +105,35 @@ wk_first:
 	WNAME	load, LoadLibraryA
 	WNAME	hinfo, SetHandleInformation
 	WNAME	proc, GetProcAddress
+	WNAME	event, CreateEventW
+	WNAME	tell, SetEvent
+	WNAME	peep, ReadProcessMemory
+	WNAME	getenv, GetEnvironmentVariableW
+	WNAME	setenv, SetEnvironmentVariableW
+	WNAME	share, CreateFileMappingW
+	WNAME	map, MapViewOfFileEx
+	WNAME	unmap, UnmapViewOfFile
+	WNAME	symlink, CreateSymbolicLinkW
+	WNAME	control, DeviceIoControl
+	WNAME	full, GetFullPathNameW
+	WNAME	keys, ReadConsoleW
+	WNAME	oproc, OpenProcess
+	WNAME	ptimes, GetProcessTimes
+	WNAME	snap, CreateToolhelp32Snapshot
+	WNAME	pfirst, Process32FirstW
+	WNAME	pnext, Process32NextW
+	WNAME	job, CreateJobObjectW
+	WNAME	jobset, SetInformationJobObject
+	WNAME	jobput, AssignProcessToJobObject
+	WNAME	attrs, InitializeProcThreadAttributeList
+	WNAME	attrput, UpdateProcThreadAttribute
 	.section .data
 	.quad	0
 wa_first:
 	WNAME	rand, SystemFunction036
 	.section .data
 	.quad	0
+wi_end:
 	.section .bss.core,"aw",@nobits
 	.balign	16
 w_fd:	.skip	WFDS*WFD
@@ -126,7 +150,7 @@ w_text:	.skip	8192
 w_find:	.skip	640
 w_utf:	.skip	32768*4
 	.set	WKIDS, 256
-w_kid:	.skip	32*WKIDS			/* 0 its handle  8 its number (0 free)  12 1 it has ended  16 how */
+w_kid:	.skip	32*WKIDS			/* 0 its handle  8 its number (0 free)  12 1 it has ended  16 how  20 whose it is: how deep in w_fork */
 w_fake:	.skip	8
 w_deep:	.skip	8				/* how many of w_fork are inside of each other */
 w_ctx:	.skip	8*16
@@ -137,6 +161,22 @@ w_cmd:	.skip	65536
 w_block: .skip	262144
 w_dirs:	.skip	8192*16
 w_memn:	.skip	8
+	.set	WOWN, 2048
+w_own:	.skip	16*WOWN				/* all the places that we have asked for: from, bytes (0 it is free) */
+w_ownn:	.skip	8
+w_next:	.skip	8				/* where the next one goes */
+	.set	WSHAR, 64
+w_shar:	.skip	24*WSHAR			/* those that are also of the ones that begin as a copy of us: from (0 it is free), bytes, handle */
+w_sp:	.skip	128				/* a process that begins as a copy of this one (win_split) */
+w_args:	.skip	8				/* how many arguments, and each one */
+w_home:	.skip	16				/* where HOME is, that is USERPROFILE; 1 when somebody said another one */
+w_was:	.skip	24				/* the stack of Windows: where it begins, up to where it is, where it could end */
+w_father: .skip 8				/* who made this one, when it is a copy */
+w_wrote: .skip	8				/* how much the one of w_fork wrote to pipes */
+	.set	WSTACK, 0x88000000000		/* our stack: at the same place in all processes */
+	.set	WSTACKN, 16<<20
+	.set	WPLACES, 0x90000000000		/* and the other places, up to where the images go */
+	.set	WPLACEE, 0xf0000000000
 	.text
 
 /* ---- the beginning: what a program of Linux finds in its stack is put there -------------------------------------------------------------------- */
@@ -145,6 +185,7 @@ win_start:
 	subq	$72, %rsp
 	xorl	%ecx, %ecx
 	WCALL	freq_none
+	call	win_born
 win_go:
 	leaq	w_freq(%rip), %rcx
 	WCALL	freq
@@ -162,13 +203,21 @@ win_go:
 	subl	%esi, %eax
 	movl	%eax, %ecx
 	WCALL	std
-	movq	%rax, (%rbx)
+	leaq	1(%rax), %rcx
+	cmpq	$1, %rcx
+	ja	12f
+	call	win_cons			/* nobody gave it one: the console, if there is */
+12:	movq	%rax, (%rbx)
 	leaq	1(%rax), %rcx
 	cmpq	$1, %rcx
 	jbe	2f
 	movq	%rax, %rcx
 	call	win_kind
 	movl	%eax, 8(%rbx)
+	movq	(%rbx), %rcx			/* they go to other programs when we say it, as any other (w_exec) */
+	movl	$1, %edx
+	xorl	%r8d, %r8d
+	WCALL	hinfo
 2:	addq	$WFD, %rbx
 	incl	%esi
 	cmpl	$3, %esi
@@ -249,6 +298,23 @@ win_go:
 	testl	%r13d, %r13d
 	je	91f
 	call	win_whole			/* C:\x is /c/x: whoever asks whether it is whole finds a / */
+	movq	%r14, %rcx			/* .\a\b and a\b.lyn, a program of ours, have / as well: it asks for what is beside it */
+	cmpw	$'.'|'\\'<<8, (%rcx)
+	je	92f
+	cmpw	$'.'|'.'<<8, (%rcx)
+	jne	94f
+	cmpb	$'\\', 2(%rcx)
+	je	92f
+94:	cmpq	$5, %rax
+	jb	91f
+	cmpl	$'.'|'l'<<8|'y'<<16|'n'<<24, -4(%r14,%rax)
+	jne	91f
+92:	cmpb	$'\\', (%rcx)
+	jne	93f
+	movb	$'/', (%rcx)
+93:	incq	%rcx
+	cmpb	$0, (%rcx)
+	jne	92b
 91:	leaq	1(%r14,%rax), %r14
 	incl	%r13d
 	cmpl	$65536, %r13d
@@ -256,6 +322,7 @@ win_go:
 .Lws_env:
 	movq	$0, (%r12,%r13,8)
 	leaq	1(%r13), %r15			/* and after them the environment */
+	call	win_host
 	WCALL	envs
 	movq	%rax, %rbx
 1:	cmpw	$0, (%rbx)
@@ -277,18 +344,48 @@ win_go:
 	jne	12f
 	movl	$'P'|'A'<<8|'T'<<16|'H'<<24, (%r14)	/* C:\a;D:\b is /c/a:/d/b here */
 	leaq	5(%r14), %rdi
+	cmpw	$0, w_host(%rip)
+	je	11f
+	movq	%rsi, %rcx			/* and first /usr/bin: the commands of Lyn (win_tool) */
+	subq	%rdi, %rcx
+	leaq	-1(%rsi), %rsi
+	leaq	9(%rsi), %rdi
+	std
+	rep	movsb
+	cld
+	leaq	5(%r14), %rdi
+	leaq	w_usrbin(%rip), %rsi
+	movl	$8, %ecx
+	rep	movsb
+	movb	$':', (%rdi)
+	incq	%rdi
+	movq	%rdi, %rsi
+	xorl	%eax, %eax
+111:	cmpb	$0, (%rsi)
+	leaq	1(%rsi), %rsi
+	jne	111b
 11:	pushq	%rdi
 	call	win_whole
 	popq	%rdi
-111:	movzbl	(%rdi), %eax
+112:	movzbl	(%rdi), %eax
 	incq	%rdi
 	testl	%eax, %eax
 	je	12f
 	cmpl	$';', %eax
-	jne	111b
+	jne	112b
 	movb	$':', -1(%rdi)
 	jmp	11b
-12:	movabsq	$'L'|'Y'<<8|'N'<<16|'_'<<24|'F'<<32|'D'<<40|'S'<<48|'='<<56, %rax
+12:	cmpl	$'H'|'O'<<8|'M'<<16|'E'<<24, (%r14)
+	jne	125f
+	cmpb	$'=', 4(%r14)
+	jne	125f
+	movl	$1, w_home+8(%rip)		/* it is said: USERPROFILE does not say it */
+125:	movq	%r14, %rdi			/* what a Lyn says to those that it starts is not of the program */
+	call	win_ishost
+	jne	126f
+	decq	%r15
+	jmp	14f
+126:	movabsq	$'L'|'Y'<<8|'N'<<16|'_'<<24|'F'<<32|'D'<<40|'S'<<48|'='<<56, %rax
 	cmpq	%rax, (%r14)
 	jne	122f
 	pushq	%rsi
@@ -322,6 +419,7 @@ win_go:
 	cmpb	$'=', 11(%r14)
 	jne	14f
 	movq	%rsi, (%r12,%r15,8)
+	movq	%r15, w_home(%rip)
 	incq	%r15
 	movl	$'H'|'O'<<8|'M'<<16|'E'<<24, (%rsi)
 	leaq	11(%r14), %rcx
@@ -341,7 +439,15 @@ win_go:
 	leaq	2(%rbx), %rbx
 	jne	2b
 	jmp	1b
-4:	movq	$0, (%r12,%r15,8)
+4:	cmpl	$0, w_home+8(%rip)
+	je	44f
+	movq	w_home(%rip), %rax
+	testq	%rax, %rax
+	je	44f
+	movq	-8(%r12,%r15,8), %rcx		/* the last one goes in its place */
+	movq	%rcx, (%r12,%rax,8)
+	decq	%r15
+44:	movq	$0, (%r12,%r15,8)
 	cmpl	$0, w_needs(%rip)
 	je	41f
 	call	win_net
@@ -362,7 +468,10 @@ win_go:
 	jb	42b
 	movq	w_near(%rip), %rcx
 	WCALL	close
-41:	leaq	16(,%r15,8), %rcx		/* all of it to the stack */
+41:	call	win_stack
+	testq	%rax, %rax
+	cmovneq	%rax, %rsp
+	leaq	16(,%r15,8), %rcx		/* all of it to the stack */
 	addq	$15, %rcx
 	andq	$-16, %rcx
 	subq	%rcx, %rsp
@@ -370,6 +479,7 @@ win_go:
 	leaq	(%rsp,%rcx), %rax
 	movq	%rax, w_top(%rip)
 	movq	%r13, (%rsp)
+	movq	%rsp, w_args(%rip)
 	leaq	8(%rsp), %rdi
 	movq	%r12, %rsi
 	leaq	1(%r15), %rcx
@@ -417,13 +527,124 @@ win_kind:
 	WOUT
 /* edi bytes that are there > rax */
 win_room:
-	WIN	32
-	xorl	%ecx, %ecx
-	movl	%edi, %edx
+	movl	%edi, %edi
+	pushq	%rsi
+	pushq	%rdi
+	pushq	%rcx
+	movq	%rdi, %rsi
+	movl	$0x3000, %r8d
+	movl	$4, %r9d
+	call	win_take
+	popq	%rcx
+	popq	%rdi
+	popq	%rsi
+	ret
+/* rsi bytes in the next place, r8d and r9d as VirtualAlloc wants them > rax, 0 when there is not so much. rsi rdi stay */
+win_take:
+	WIN	48
+	movl	%r8d, 32(%rsp)
+	movl	%r9d, 36(%rsp)
+	pushq	%rbx
+	pushq	%r12
+	subq	$32, %rsp
+	movl	$64, %ebx
+	movabsq	$WPLACES, %rax
+	cmpq	$0, w_next(%rip)
+	jne	1f
+	movq	%rax, w_next(%rip)
+1:	movq	w_next(%rip), %r12
+	leaq	65535(%r12,%rsi), %rax
+	andq	$-65536, %rax
+	movabsq	$WPLACEE, %rcx
+	cmpq	%rcx, %rax
+	jb	2f
+	movabsq	$WPLACES, %r12			/* from the first one again */
+	leaq	65535(%r12,%rsi), %rax
+	andq	$-65536, %rax
+2:	movq	%rax, w_next(%rip)
+	movq	%r12, %rcx
+	movq	%rsi, %rdx
+	movl	80(%rsp), %r8d
+	movl	84(%rsp), %r9d
+	WCALL	alloc
+	testq	%rax, %rax
+	jne	3f
+	decl	%ebx
+	jne	1b
+	xorl	%eax, %eax
+	jmp	4f
+3:	movq	%rax, %rcx
+	movq	%rsi, %rdx
+	call	win_mine
+4:	addq	$32, %rsp
+	popq	%r12
+	popq	%rbx
+	WOUT
+/* the place rcx, of rdx bytes, is ours. Only r8 r9 are lost */
+win_mine:
+	pushq	%rax
+	xorl	%r8d, %r8d
+	leaq	w_own(%rip), %r9
+1:	cmpl	w_ownn(%rip), %r8d
+	jae	2f
+	cmpq	$0, 8(%r9)
+	je	3f
+	addq	$16, %r9
+	incl	%r8d
+	jmp	1b
+2:	incl	w_ownn(%rip)
+	cmpl	$WOWN, %r8d
+	jae	4f
+3:	movq	%rcx, (%r9)
+	movq	%rdx, 8(%r9)
+4:	popq	%rax
+	ret
+/* that place is of nobody now: rcx */
+win_gone:
+	xorl	%r8d, %r8d
+	leaq	w_own(%rip), %r9
+1:	cmpl	w_ownn(%rip), %r8d
+	jae	9f
+	cmpl	$WOWN, %r8d
+	jae	9f
+	cmpq	%rcx, (%r9)
+	jne	2f
+	movq	$0, 8(%r9)
+	movq	$0, (%r9)
+2:	addq	$16, %r9
+	incl	%r8d
+	jmp	1b
+9:	ret
+/* our stack is there after this: its last page of all says that it is over, as Windows does with its own ones > rax where it ends, 0 it could not be */
+win_stack:
+	WIN	64
+	movabsq	$WSTACK, %rcx
+	movl	$WSTACKN, %edx
 	movl	$0x3000, %r8d
 	movl	$4, %r9d
 	WCALL	alloc
-	WOUT
+	testq	%rax, %rax
+	je	9f
+	movq	%rax, %rcx
+	addq	$8*4096, %rcx
+	movl	$4096, %edx
+	movl	$0x104, %r8d
+	leaq	48(%rsp), %r9
+	WCALL	prot
+	movabsq	$WSTACK, %rax
+	call	win_stackis
+9:	WOUT
+/* the stack from rax on is where we are */
+win_stackis:
+	.byte	0x65, 0x48, 0x89, 0x04, 0x25	/* mov gs:[0x1478],rax: where it could end */
+	.long	0x1478
+	leaq	9*4096(%rax), %rcx
+	.byte	0x65, 0x48, 0x89, 0x0c, 0x25	/* gs:[0x10],rcx: up to where it is there */
+	.long	0x10
+	addq	$WSTACKN, %rax
+	.byte	0x65, 0x48, 0x89, 0x04, 0x25	/* gs:[8],rax: where it begins */
+	.long	8
+	ret
 /* the text rcx, of 16 bits, as UTF-8 at rdi, esi bytes at most > rax how many */
 win_utf:
 	WIN	64
@@ -467,6 +688,141 @@ win_whole:
 3:	incq	%rdi
 	jmp	2b
 9:	ret
+/* The programs that any system like Linux has (cat ls sh..): /usr/bin/x or /bin/x, the text rdi, is tools/cmd/x.lyn of this Lyn > rax that path, 0 it is not one
+ * of those. A program made with --aot has them when a Lyn started it, which says where it is (LYN_HOST, its file; LYN_TOOLS, the folder) */
+	.section .bss.core,"aw",@nobits
+w_tool:	.skip	8192
+w_root:	.skip	4096
+w_host:	.skip	8192				/* the file of the Lyn that runs the commands, 16 bits each letter; nothing: there is none */
+	.section .rodata.core,"a",@progbits
+	.balign	2
+w_hostn: .word	'L','Y','N','_','H','O','S','T',0
+w_toolsn: .word	'L','Y','N','_','T','O','O','L','S',0
+	.text
+/* which Lyn is it: this one, or the one that started this program */
+win_host:
+	WIN	32
+	cmpq	$0, self_off(%rip)
+	jne	1f
+	xorl	%ecx, %ecx
+	leaq	w_host(%rip), %rdx
+	movl	$4000, %r8d
+	WCALL	self
+	jmp	9f
+1:	leaq	w_hostn(%rip), %rcx
+	leaq	w_host(%rip), %rdx
+	movl	$4000, %r8d
+	WCALL	getenv
+	testl	%eax, %eax
+	je	9f
+	leaq	w_toolsn(%rip), %rcx
+	leaq	w_path(%rip), %rdx
+	movl	$4000, %r8d
+	WCALL	getenv
+	leaq	w_path(%rip), %rcx
+	pushq	%rdi
+	pushq	%rsi
+	leaq	w_root(%rip), %rdi
+	movl	$4000, %esi
+	call	win_utf
+	popq	%rsi
+	popq	%rdi
+9:	WOUT
+/* is the text rdi LYN_HOST=.. or LYN_TOOLS=..? ZF */
+win_ishost:
+	pushq	%rax
+	movabsq	$'L'|'Y'<<8|'N'<<16|'_'<<24|'H'<<32|'O'<<40|'S'<<48|'T'<<56, %rax
+	cmpq	%rax, (%rdi)
+	jne	1f
+	cmpb	$'=', 8(%rdi)
+	jmp	2f
+1:	movabsq	$'L'|'Y'<<8|'N'<<16|'_'<<24|'T'<<32|'O'<<40|'O'<<48|'L'<<56, %rax
+	cmpq	%rax, (%rdi)
+	jne	2f
+	cmpw	$'S'|'='<<8, 8(%rdi)
+2:	popq	%rax				/* does not touch the flags */
+	ret
+/* the folder of Lyn, at w_root */
+win_root:
+	cmpb	$0, w_root(%rip)
+	jne	5f
+	pushq	%rbx
+	pushq	%r12
+	movl	w_nr(%rip), %ebx
+	movq	%rsp, %r12
+	andq	$-16, %rsp
+	call	lyn_root
+	movq	%r12, %rsp
+	movl	%ebx, w_nr(%rip)
+	popq	%r12
+	popq	%rbx
+	movq	%rax, %rsi
+	leaq	w_root(%rip), %rdi
+	movl	$4000, %ecx
+4:	movb	(%rsi), %al
+	movb	%al, (%rdi)
+	incq	%rsi
+	incq	%rdi
+	testb	%al, %al
+	je	5f
+	decl	%ecx
+	jne	4b
+	movb	$0, (%rdi)
+5:	ret
+win_tool:
+	xorl	%eax, %eax
+	cmpb	$'/', (%rdi)
+	jne	9f
+	cmpw	$0, w_host(%rip)
+	je	9f
+	leaq	w_usrbin(%rip), %rdx
+	movq	%rdi, %rsi
+	call	1f
+	je	2f
+	leaq	w_usrbin+4(%rip), %rdx
+	movq	%rdi, %rsi
+	call	1f
+	je	2f
+	xorl	%eax, %eax
+9:	ret
+1:	movzbl	(%rdx), %ecx			/* does rsi begin with rdx? ZF, and rsi what comes after */
+	testl	%ecx, %ecx
+	je	9b
+	cmpb	(%rsi), %cl
+	jne	9b
+	incq	%rdx
+	incq	%rsi
+	jmp	1b
+2:	movq	%rsi, %rcx			/* a name, and nothing else */
+	xorl	%eax, %eax
+	cmpb	$0, (%rcx)
+	je	9b
+3:	cmpb	$'/', (%rcx)
+	je	9b
+	cmpb	$0, (%rcx)
+	leaq	1(%rcx), %rcx
+	jne	3b
+	pushq	%rsi
+	call	win_root
+	leaq	w_tool(%rip), %rdi
+	leaq	w_root(%rip), %rsi
+	call	6f
+	leaq	w_tooln(%rip), %rsi
+	call	6f
+	movq	(%rsp), %rsi
+	call	6f
+	movl	$'.'|'l'<<8|'y'<<16|'n'<<24, (%rdi)
+	movb	$0, 4(%rdi)
+	popq	%rsi
+	leaq	w_tool(%rip), %rax
+	ret
+6:	movb	(%rsi), %al
+	movb	%al, (%rdi)
+	testb	%al, %al
+	je	9b
+	incq	%rsi
+	incq	%rdi
+	jmp	6b
 /* the path rdi as Windows wants it, at rsi (4096 letters). > rax it */
 win_path:
 	WIN	64
@@ -517,7 +873,11 @@ win_path:
 	jne	5f
 	incq	%rbx
 	jmp	5f
-3:	movq	%r12, %rdi
+3:	movq	%rbx, %rdi
+	call	win_tool
+	testq	%rax, %rax
+	cmovneq	%rax, %rbx
+	movq	%r12, %rdi
 	cmpb	$'/', (%rbx)			/* /c or /c/x */
 	jne	5f
 	movzbl	1(%rbx), %eax
@@ -586,6 +946,8 @@ win_path:
 	jne	1b
 2:	ret
 	.section .rodata
+w_usrbin: .string "/usr/bin/"
+w_tooln: .string "/tools/cmd/"
 w_null:	.string	"/dev/null"
 w_self:	.string	"/proc/self/exe"
 w_fdname: .string "/proc/self/fd/"
@@ -597,6 +959,7 @@ w_roots: .string "/etc/ssl/certs/ca-certificates.crt"
 w_hosts2: .short '\\','d','r','i','v','e','r','s','\\','e','t','c','\\','h','o','s','t','s',0
 w_maps:	.string	"/proc/self/maps"
 w_mapsay: .string " rw-p 00000000 00:00 0                  [heap]\n"
+w_mapsay2: .string " rw-p 00000000 00:00 0                  [stack]\n"
 w_errs:	.short	2,2, 3,2, 5,13, 6,9, 8,12, 14,12, 15,2, 17,18, 18,2, 19,30, 21,5, 32,13, 33,11, 38,0, 39,28, 53,2, 80,17, 87,22, 109,32, 112,28
 	.short	123,2, 126,2, 131,22, 145,39, 161,2, 183,17, 206,36, 267,20, 487,12, 998,14, 1142,31, 1314,1, 1455,12, 0,5
 	.text
@@ -628,6 +991,26 @@ win_fd:
 	ret
 1:	stc
 	ret
+/* the console as the file esi (0 1 2) > rax its handle, -1 there is none */
+win_cons:
+	WIN	64
+	leaq	w_conin(%rip), %rcx
+	leaq	w_conout(%rip), %rax
+	testl	%esi, %esi
+	cmovneq	%rax, %rcx
+	movl	$0xc0000000, %edx
+	movl	$3, %r8d
+	xorl	%r9d, %r9d
+	movl	$3, 32(%rsp)
+	movl	$0, 40(%rsp)
+	movq	$0, 48(%rsp)
+	WCALL	create
+	WOUT
+	.section .rodata
+	.balign	2
+w_conin: .short	'C','O','N','I','N','$',0
+w_conout: .short 'C','O','N','O','U','T','$',0
+	.text
 /* a free row > rax it, edx its number; CF there is none */
 win_newfd:
 	leaq	w_fd(%rip), %rax
@@ -746,6 +1129,9 @@ win_trap:
 	movq	%rdx, (%rcx)
 	movq	%rcx, 152(%r12)
 	movq	%r13, 176(%r12)
+	xorl	%eax, %eax			/* that is another stack, below: for Windows all of it is there (gs:[0x10]) */
+	.byte	0x65, 0x48, 0x89, 0x04, 0x25
+	.long	0x10
 	jmp	8f
 6:	leal	128(%r13), %ecx
 	WCALL	exit
@@ -785,7 +1171,11 @@ win_sys:
 	movq	%r10, %r15
 	subq	$416, %rsp			/* 0 for who is called  64 and more for us */
 	movl	%eax, w_nr(%rip)
-	leaq	w_calls(%rip), %rcx
+	cmpl	$0, w_deep(%rip)		/* the one of w_fork, that is in this process: does it want to live beside us? */
+	je	11f
+	call	win_split
+	movl	w_nr(%rip), %eax
+11:	leaq	w_calls(%rip), %rcx
 1:	movl	(%rcx), %r11d
 	cmpl	%eax, %r11d
 	je	2f
@@ -809,14 +1199,15 @@ win_sys_out:
 	.section .rodata
 	.balign	8
 w_calls:
-	.long	0, w_read, 1, w_write, 2, w_open, 3, w_close, 4, w_stat, 5, w_fstat, 6, w_stat, 8, w_lseek, 9, w_mmap, 10, w_mprotect, 11, w_munmap, 12, w_brkc
+	.long	0, w_read, 1, w_write, 2, w_open, 3, w_close, 4, w_stat, 5, w_fstat, 6, w_lstat, 88, w_symlink, 8, w_lseek, 9, w_mmap, 10, w_mprotect, 11, w_munmap, 12, w_brkc
 	.long	13, w_sigaction, 14, w_zero, 16, w_ioctl, 17, w_pread, 18, w_pwrite, 21, w_access, 26, w_msync, 28, w_zero, 35, w_nanosleep, 39, w_getpid
 	.long	32, w_dup, 33, w_dup2, 72, w_fcntl, 73, w_zero, 74, w_fsync, 75, w_fsync, 76, w_truncate, 77, w_ftruncate, 79, w_getcwd, 80, w_chdir, 82, w_rename, 83, w_mkdir, 84, w_rmdir
 	.long	86, w_linkc, 87, w_unlink, 89, w_readlink, 90, w_zero, 91, w_zero, 92, w_zero, 95, w_umask, 96, w_timeofday, 98, w_rusage, 102, w_uid, 104, w_uid, 107, w_uid, 108, w_uid
-	.long	63, w_uname, 110, w_getppid, 131, w_altstack, 157, w_zero, 186, w_getpid, 201, w_timec, 204, w_cpus, 217, w_dents, 228, w_clock, 231, w_exit, 257, w_openat, 41, w_socket, 42, w_connect, 43, w_accept, 288, w_accept, 44, w_sendto, 45, w_recvfrom, 48, w_shutdown, 49, w_bind, 50, w_listen
+	.long	63, w_uname, 110, w_getppid, 131, w_altstack, 157, w_prctl, 186, w_getpid, 201, w_timec, 204, w_cpus, 217, w_dents, 228, w_clock, 60, w_exit, 231, w_exit, 257, w_openat, 41, w_socket, 42, w_connect, 43, w_accept, 288, w_accept, 44, w_sendto, 45, w_recvfrom, 48, w_shutdown, 49, w_bind, 50, w_listen
 	.long	51, w_getsockname, 52, w_getpeername, 53, w_socketpair, 54, w_setsockopt, 55, w_getsockopt, 262, w_statat, 263, w_unlinkat
 	.long	280, w_utimens, 318, w_random, 332, w_statx, 7, w_poll, 22, w_pipe, 293, w_pipe, 57, w_fork, 58, w_fork, 59, w_exec, 61, w_wait, 62, w_killc
 	.long	109, w_zero, 112, w_getpid, 121, w_getpid, 319, w_memfd, 37, w_zero, 38, w_zero
+	.long	5000, w_ui_call, 5001, w_ui_dll, 5002, w_ui_events, 5003, w_ui_proc, 5004, w_ui_window
 	.long	-1, 0
 	.text
 /* each one: r12 r13 r14 r15 what it was asked with (the fifth and the sixth at -40(%rbp) and -48(%rbp)); > rax. rsp is a multiple of 16 less 8, and from
@@ -860,15 +1251,42 @@ w_uname:					/* six texts of 65 */
 w_getppid:
 	cmpl	$0, w_deep(%rip)
 	jne	w_getpid
-	movl	$1, %eax
-	ret
+	movl	w_father(%rip), %eax
+	testl	%eax, %eax
+	jne	1f
+	incl	%eax
+1:	ret
 w_exit:	movzbl	%r12b, %eax
 	shll	$8, %eax
 	cmpl	$0, w_deep(%rip)
 	jne	win_ended
 	subq	$40, %rsp
+	call	win_hangup
 	movzbl	%r12b, %ecx
 	WCALL	exit
+/* Our connections are closed, one by one. When a process ends with them open Windows cuts them, and the other side loses what it had not read yet. Those that
+ * another process has too go on there */
+win_hangup:
+	WIN	32
+	pushq	%rsi
+	pushq	%rdi
+	subq	$32, %rsp
+	cmpl	$0, ws_there(%rip)
+	je	3f
+	leaq	w_fd(%rip), %rsi
+	movl	$WFDS, %edi
+1:	cmpl	$5, 8(%rsi)
+	jne	2f
+	movl	$0, 8(%rsi)
+	movq	(%rsi), %rcx
+	call	*ws_closesocket(%rip)
+2:	addq	$WFD, %rsi
+	decl	%edi
+	jne	1b
+3:	addq	$32, %rsp
+	popq	%rdi
+	popq	%rsi
+	WOUT
 
 w_read:	movl	%r12d, %edi
 	call	win_fd
@@ -878,7 +1296,39 @@ w_read:	movl	%r12d, %edi
 	xorl	%r15d, %r15d
 	cmpl	$5, 8(%rax)
 	je	w_recvfrom
-	movq	(%rax), %r15
+	cmpl	$7, 8(%rax)
+	je	w_badf
+	cmpl	$3, 8(%rax)
+	je	w_readkeys
+	cmpl	$6, 8(%rax)
+	je	2f
+	cmpl	$4, 8(%rax)
+	jne	11f
+	testl	$2048, 12(%rax)			/* a pipe that does not wait */
+	je	11f
+2:	movq	%rax, %rsi
+21:	movq	%rsi, %rax
+	subq	$8, %rsp
+	call	win_has
+	addq	$8, %rsp
+	movq	%rsi, %rax
+	cmpl	$0, %r15d
+	jg	11f
+	jl	22f
+	testl	$2048, 12(%rsi)
+	movq	$-11, %rax
+	jne	23f
+	subq	$40, %rsp
+	movl	$2, %ecx
+	WCALL	sleep
+	addq	$40, %rsp
+	jmp	21b
+22:	xorl	%eax, %eax			/* it is over; of a terminal, as an error */
+	cmpl	$6, 8(%rsi)
+	jne	23f
+	movq	$-5, %rax
+23:	ret
+11:	movq	(%rax), %r15
 	movq	%r13, %rsi
 	movq	%r14, %rdx
 	call	win_touch
@@ -904,6 +1354,55 @@ w_read:	movl	%r12d, %edi
 	cmpl	$38, %eax
 	je	w_zero
 	jmp	win_err
+/* the console: its letters have 16 bits, and here they are UTF-8. What does not go in now is for the next time */
+	.section .bss.core,"aw",@nobits
+	.balign	8
+w_keysn: .skip	8				/* bytes that are left, and where */
+w_keysat: .skip	8
+w_keysw: .skip	2*1024+16
+w_keysb: .skip	4*1024+16
+	.text
+w_readkeys:
+	movq	(%rax), %r15
+	cmpq	$0, w_keysn(%rip)
+	jne	2f
+	subq	$72, %rsp
+	movq	%r15, %rcx
+	leaq	w_keysw(%rip), %rdx
+	movl	$1024, %r8d
+	leaq	48(%rsp), %r9
+	movl	$0, 48(%rsp)
+	movq	$0, 32(%rsp)
+	WCALL	keys
+	movl	48(%rsp), %edx
+	addq	$72, %rsp
+	testl	%eax, %eax
+	je	win_err
+	testl	%edx, %edx
+	je	w_zero
+	leaq	w_keysw(%rip), %rcx
+	cmpw	$26, (%rcx)			/* Ctrl Z: it is over */
+	je	w_zero
+	movw	$0, (%rcx,%rdx,2)
+	leaq	w_keysb(%rip), %rdi
+	movl	$4096, %esi
+	subq	$8, %rsp
+	call	win_utf
+	addq	$8, %rsp
+	movq	%rax, w_keysn(%rip)
+	leaq	w_keysb(%rip), %rax
+	movq	%rax, w_keysat(%rip)
+2:	movq	w_keysn(%rip), %rcx
+	cmpq	%r14, %rcx
+	cmovaq	%r14, %rcx
+	subq	%rcx, w_keysn(%rip)
+	movq	w_keysat(%rip), %rsi
+	addq	%rcx, w_keysat(%rip)
+	movq	%r13, %rdi
+	movq	%rcx, %rax
+	cld
+	rep	movsb
+	ret
 w_isdir: movq	$-21, %rax
 	ret
 w_write:
@@ -928,6 +1427,25 @@ w_write:
 	movq	%r14, %rax
 	subq	%rdi, %rax
 	movl	$1<<30, %r8d
+	cmpl	$6, 8(%rsi)
+	jne	20f
+	movq	16(%rsi), %rcx			/* what is told to a terminal: the end of a line is the key Enter there */
+	movl	$4096, %r8d
+	cmpq	%r8, %rax
+	cmovaq	%r8, %rax
+	xorl	%r9d, %r9d
+	leaq	w_text(%rip), %r10
+22:	cmpq	%rax, %r9
+	jae	23f
+	movb	(%rdx,%r9), %r11b
+	cmpb	$10, %r11b
+	jne	24f
+	movb	$13, %r11b
+24:	movb	%r11b, (%r10,%r9)
+	incq	%r9
+	jmp	22b
+23:	movq	%r10, %rdx
+20:
 	cmpl	$3, 8(%rsi)
 	jne	21f
 	movl	$16384, %r8d
@@ -1073,6 +1591,33 @@ w_open:	/* r12 the path, r13 how */
 	call	.Lwp_is
 	popq	%rbx
 	je	w_openroots
+	pushq	%rbx
+	movq	%r12, %rbx
+	leaq	w_ptmx(%rip), %rdx
+	call	.Lwp_is
+	popq	%rbx
+	je	w_openterm
+	pushq	%rbx
+	movq	%r12, %rbx
+	leaq	w_cmdline(%rip), %rdx
+	call	.Lwp_is
+	popq	%rbx
+	je	w_opencmdline
+	pushq	%rbx
+	movq	%r12, %rbx
+	leaq	w_version(%rip), %rdx
+	call	.Lwp_is
+	popq	%rbx
+	je	w_openversion
+	leaq	w_pts(%rip), %rdx
+	movq	%r12, %rsi
+13:	movzbl	(%rdx), %eax
+	testl	%eax, %eax
+	je	w_openpts
+	incq	%rdx
+	cmpb	(%rsi), %al
+	leaq	1(%rsi), %rsi
+	je	13b
 	cmpb	$0, (%rdi)
 	je	w_enoent
 	leaq	w_path(%rip), %rsi
@@ -1177,6 +1722,213 @@ w_open:	/* r12 the path, r13 how */
 81:	ret
 w_enoent: movq	$-2, %rax
 	ret
+/* A terminal of ours. 0 what it says  16 what is told to it  24 0 it has no console yet, that is made for its first program, when it is known how big it is  1 it has
+ * 2 it is over  40 the console  48 its first program (before: the other sides of 16 and 0)  56 lines, columns */
+	.section .rodata
+w_cmdline: .string "/proc/self/cmdline"
+w_version: .string "/proc/version"
+w_versay: .string "Windows, with the calls of Linux by Lyn\n"
+w_ptmx:	.string "/dev/ptmx"
+w_pts:	.string "/dev/pts/"
+w_k32:	.string "kernel32.dll"
+w_pc1:	.string "CreatePseudoConsole"
+w_pc2:	.string "ResizePseudoConsole"
+w_pc3:	.string "ClosePseudoConsole"
+	.section .bss.core,"aw",@nobits
+	.balign	8
+w_pcs:	.skip	24				/* those three */
+w_termkid: .skip 8				/* 1 and which file: the program of w_exec is the first one in that terminal */
+	.text
+w_opencmdline:					/* each argument with its zero */
+	subq	$8, %rsp
+	call	w_memfd
+	addq	$8, %rsp
+	testq	%rax, %rax
+	js	9f
+	movl	%eax, %r12d
+	xorl	%r15d, %r15d
+1:	movq	w_args(%rip), %rcx
+	cmpq	(%rcx), %r15
+	jae	3f
+	movq	8(%rcx,%r15,8), %r13
+	xorl	%r14d, %r14d
+2:	incq	%r14
+	cmpb	$0, -1(%r13,%r14)
+	jne	2b
+	pushq	%r15
+	call	w_write
+	popq	%r15
+	incq	%r15
+	jmp	1b
+3:	xorl	%r13d, %r13d
+	xorl	%r14d, %r14d
+	subq	$8, %rsp
+	call	w_lseek
+	addq	$8, %rsp
+	movslq	%r12d, %rax
+9:	ret
+w_openversion:
+	subq	$8, %rsp
+	call	w_memfd
+	addq	$8, %rsp
+	testq	%rax, %rax
+	js	9b
+	movl	%eax, %r12d
+	leaq	w_versay(%rip), %r13
+	movl	$40, %r14d
+	subq	$8, %rsp
+	call	w_write
+	addq	$8, %rsp
+	jmp	3b
+w_openterm:
+	subq	$104, %rsp			/* 48 56 its input: we read, we write  64 72 its output  80 the console */
+	cmpq	$0, w_pcs(%rip)
+	jne	1f
+	leaq	w_k32(%rip), %rcx
+	WCALL	load
+	movq	%rax, %rsi
+	movq	%rax, %rcx
+	leaq	w_pc2(%rip), %rdx
+	WCALL	proc
+	movq	%rax, w_pcs+8(%rip)
+	movq	%rsi, %rcx
+	leaq	w_pc3(%rip), %rdx
+	WCALL	proc
+	movq	%rax, w_pcs+16(%rip)
+	movq	%rsi, %rcx
+	leaq	w_pc1(%rip), %rdx
+	WCALL	proc
+	movq	%rax, w_pcs(%rip)
+	testq	%rax, %rax
+	je	8f
+1:	leaq	48(%rsp), %rcx
+	leaq	56(%rsp), %rdx
+	xorl	%r8d, %r8d
+	xorl	%r9d, %r9d
+	WCALL	pipe
+	testl	%eax, %eax
+	je	8f
+	leaq	64(%rsp), %rcx
+	leaq	72(%rsp), %rdx
+	xorl	%r8d, %r8d
+	movl	$1<<20, %r9d
+	WCALL	pipe
+	testl	%eax, %eax
+	je	8f
+	call	win_newfd
+	jc	8f
+	movq	64(%rsp), %rcx
+	movq	%rcx, (%rax)
+	movq	56(%rsp), %rcx
+	movq	%rcx, 16(%rax)
+	movl	$6, 8(%rax)
+	movl	$2, 12(%rax)
+	movq	48(%rsp), %rcx
+	movq	%rcx, 40(%rax)
+	movq	72(%rsp), %rcx
+	movq	%rcx, 48(%rax)
+	movl	$25|80<<16, 56(%rax)
+	movl	%edx, %eax
+	addq	$104, %rsp
+	ret
+8:	addq	$104, %rsp
+	movq	$-38, %rax
+	ret
+w_openpts:					/* rsi its number: which of our files it is */
+	xorl	%edi, %edi
+1:	movzbl	(%rsi), %eax
+	subl	$'0', %eax
+	js	2f
+	imull	$10, %edi, %edi
+	addl	%eax, %edi
+	incq	%rsi
+	jmp	1b
+2:	movl	%edi, %esi
+	call	win_fd
+	jc	w_enoent
+	cmpl	$6, 8(%rax)
+	jne	w_enoent
+	call	win_newfd
+	jc	w_many
+	movq	$0, (%rax)
+	movl	$7, 8(%rax)
+	movl	$2, 12(%rax)
+	movl	%esi, 56(%rax)
+	movl	%edx, %eax
+	ret
+/* what a pipe or a terminal has, the row rax: r15d how many bytes, or -1 it is over. Of a terminal: when its program has ended it is closed, and what was left
+ * comes */
+win_has:
+	pushq	%rsi
+	movq	%rax, %rsi
+	subq	$64, %rsp
+1:	movq	(%rsi), %rcx
+	xorl	%edx, %edx
+	xorl	%r8d, %r8d
+	xorl	%r9d, %r9d
+	leaq	48(%rsp), %rax
+	movl	$0, 48(%rsp)
+	movq	%rax, 32(%rsp)
+	movq	$0, 40(%rsp)
+	WCALL	peek
+	movl	$-1, %r15d
+	testl	%eax, %eax
+	je	9f
+	movl	48(%rsp), %r15d
+	testl	%r15d, %r15d
+	jne	9f
+	cmpl	$6, 8(%rsi)
+	jne	9f
+	cmpl	$1, 24(%rsi)
+	jne	9f
+	movq	48(%rsi), %rcx
+	xorl	%edx, %edx
+	WCALL	wait
+	testl	%eax, %eax
+	jne	9f
+	call	.Lwt_close
+	jmp	1b
+9:	addq	$64, %rsp
+	popq	%rsi
+	ret
+.Lwt_close:					/* the console of the row rsi */
+	subq	$40, %rsp
+	movq	40(%rsi), %rcx
+	cmpl	$1, 24(%rsi)
+	ja	1f
+	je	2f
+	WCALL	close
+	jmp	1f
+2:	call	*w_pcs+16(%rip)
+1:	movl	$2, 24(%rsi)
+	addq	$40, %rsp
+	ret
+/* the console of the terminal rsi: now it is known how big. > rax it, 0 it cannot be */
+win_console:
+	WIN	64
+	movq	40(%rsi), %rax
+	cmpl	$1, 24(%rsi)
+	je	9f
+	movl	56(%rsi), %ecx
+	roll	$16, %ecx			/* columns first */
+	movq	40(%rsi), %rdx
+	movq	48(%rsi), %r8
+	xorl	%r9d, %r9d
+	leaq	48(%rsp), %rax
+	movq	%rax, 32(%rsp)
+	call	*w_pcs(%rip)
+	testl	%eax, %eax
+	js	8f
+	movq	40(%rsi), %rcx
+	WCALL	close
+	movq	48(%rsi), %rcx
+	WCALL	close
+	movq	48(%rsp), %rax
+	movq	%rax, 40(%rsi)
+	movl	$1, 24(%rsi)
+	jmp	9f
+8:	xorl	%eax, %eax
+9:	WOUT
 /* /proc/self/maps: only the memory that grows is told, that is what we ask for */
 w_openmaps:
 	subq	$8, %rsp
@@ -1196,7 +1948,29 @@ w_openmaps:
 	movl	$47, %ecx
 	cld
 	rep	movsb
-	leaq	w_text(%rip), %r13
+	.byte	0x65, 0x48, 0x8b, 0x34, 0x25	/* our stack: mov rsi,gs:[0x10], up to gs:[8] */
+	.long	0x10
+	movq	%rsi, %r13
+	call	5f
+	movb	$'-', (%rdi)
+	incq	%rdi
+	.byte	0x65, 0x48, 0x8b, 0x34, 0x25
+	.long	8
+	call	5f
+	leaq	w_mapsay2(%rip), %rsi
+	movl	$48, %ecx
+	rep	movsb
+	subq	$88, %rsp			/* can what is in it run? */
+	movq	%rsp, %rcx
+	leaq	32(%rsp), %rdx
+	movl	$48, %r8d
+	WCALL	query
+	movl	32+36(%rsp), %eax
+	addq	$88, %rsp
+	testl	$0xf0, %eax
+	je	4f
+	movb	$'x', -45(%rdi)
+4:	leaq	w_text(%rip), %r13
 	subq	%r13, %rdi
 	movq	%rdi, %r14
 	movl	%r15d, %r12d
@@ -1235,6 +2009,8 @@ w_close:
 	movl	%eax, w_shutkind(%rip)
 	movl	$0, 8(%rsi)
 	subq	$40, %rsp
+	cmpl	$2, w_shutkind(%rip)
+	jne	1f
 	cmpl	$1, 24(%rsi)
 	jne	1f
 	movq	16(%rsi), %rcx
@@ -1243,10 +2019,32 @@ w_close:
 1:	movl	36(%rsi), %ecx			/* one of who we come from: it is only forgotten */
 	cmpl	w_deep(%rip), %ecx
 	jne	2f
-	movq	(%rsi), %rcx
+	cmpl	$7, w_shutkind(%rip)
+	je	2f
+	cmpl	$6, w_shutkind(%rip)
+	jne	3f
+	movq	16(%rsi), %rcx
+	WCALL	close
+	movq	(%rsi), %rcx			/* first who reads: what it has to say yet goes nowhere */
+	WCALL	close
+	call	.Lwt_close0
+	movq	48(%rsi), %rcx
+	WCALL	close
+	jmp	2f
+3:	movq	(%rsi), %rcx
 	call	win_shut
 2:	addq	$40, %rsp
 	xorl	%eax, %eax
+	ret
+.Lwt_close0:
+	subq	$8, %rsp
+	call	.Lwt_close
+	addq	$8, %rsp
+	ret
+win_shut0:					/* the same with rsp as it has to be for Windows */
+	subq	$8, %rsp
+	call	win_shut
+	addq	$8, %rsp
 	ret
 /* rcx the handle of the row rsi: closed. Who calls has room for 32 bytes and keeps rsp a multiple of 16 */
 win_shut:
@@ -1284,11 +2082,22 @@ w_dup2:	movl	%r12d, %edi
 	movl	36(%rdi), %ecx
 	cmpl	w_deep(%rip), %ecx
 	jne	1f
+	movl	8(%rdi), %ecx
+	movl	%ecx, w_shutkind(%rip)
+	cmpl	$6, %ecx
+	jae	1f
 	movq	(%rdi), %rcx
-	WCALL	close
+	call	win_shut0
 1:	movl	w_deep(%rip), %ecx
 	movl	%ecx, 36(%rdi)
-	cmpl	$5, 8(%rsi)
+	cmpl	$7, 8(%rsi)			/* the side of a program of a terminal: nothing is open for it */
+	jne	13f
+	movq	$0, (%rdi)
+	movl	56(%rsi), %ecx
+	movl	%ecx, 56(%rdi)
+	movl	$1, %eax
+	jmp	12f
+13:	cmpl	$5, 8(%rsi)
 	jne	11f
 	WCALL	pid
 	movl	%eax, %edx
@@ -1346,9 +2155,11 @@ w_fcntl:
 	ret
 1:	cmpl	$4, %r13d			/* F_SETFL: does it wait? */
 	jne	w_zero
+	cmpl	$4, 8(%rax)
+	jb	w_zero
+	movl	%r14d, 12(%rax)
 	cmpl	$5, 8(%rax)
 	jne	w_zero
-	movl	%r14d, 12(%rax)
 	movq	(%rax), %rcx
 	movl	%r14d, %edx
 win_waits:					/* rcx a connection, edx its flags: 2048 it does not wait */
@@ -1458,11 +2269,18 @@ win_info:
 	movl	$3, 32(%rsp)
 	movl	$0x02000000, 40(%rsp)
 	movq	$0, 48(%rsp)
-	WCALL	create
+	cmpl	$0, w_itself(%rip)		/* the link itself, and not where it goes */
+	je	11f
+	orl	$0x00200000, 40(%rsp)
+11:	WCALL	create
 	cmpq	$-1, %rax
 	je	8f
 	movq	%rax, %rsi
 	movq	%rax, %rdi
+	cmpl	$0, w_itself(%rip)
+	je	1f
+	call	win_islink
+	movl	%eax, w_itself(%rip)
 1:	pxor	%xmm0, %xmm0
 	leaq	w_find(%rip), %rdx
 	movups	%xmm0, (%rdx)
@@ -1482,7 +2300,7 @@ win_info:
 	movq	%rsi, %rcx
 	leaq	w_find(%rip), %rdx
 	WCALL	info
-	movl	$0x81a4, %ecx			/* -rw-r--r-- */
+	movl	$0x8180, %ecx			/* -rw------- */
 	leaq	w_find(%rip), %rdx
 	testl	$16, (%rdx)
 	je	2f
@@ -1490,7 +2308,7 @@ win_info:
 	jmp	3f
 2:	testl	$1, (%rdx)
 	je	3f
-	movl	$0x8124, %ecx
+	movl	$0x8100, %ecx
 3:	movl	%ecx, 64(%rsp)
 	testq	%rdi, %rdi
 	je	4f
@@ -1509,15 +2327,62 @@ win_info:
 	movabsq	$0x006500780065002e, %rax
 	cmpq	%rax, %rdx
 	jne	4f
-	orl	$0x49, 64(%rsp)
+	orl	$0x40, 64(%rsp)
 4:	movl	64(%rsp), %eax
+	cmpl	$1, w_itself(%rip)
+	jne	9f
+	movl	$0xa1ff, %eax
 	jmp	9f
 8:	call	win_err
-9:	addq	$88, %rsp
+9:	movl	$0, w_itself(%rip)
+	addq	$88, %rsp
 	popq	%rdi
 	popq	%rsi
 	ret
-w_statat:					/* r12 folder r13 path r14 where */
+	.section .bss.core,"aw",@nobits
+	.balign	8
+w_itself: .skip	8				/* 1: win_info looks at a link itself */
+	.text
+/* is what w_path says a link (or a junction, that is one to a folder)? There are other things of that kind that are files as any other > eax. w_find is lost */
+win_islink:
+	pushq	%rsi
+	subq	$32, %rsp
+	leaq	w_path(%rip), %rcx
+	WCALL	attr
+	cmpl	$-1, %eax
+	je	2f
+	testl	$0x400, %eax
+	je	2f
+	leaq	w_path(%rip), %rcx
+	leaq	w_find(%rip), %rdx
+	WCALL	first
+	cmpq	$-1, %rax
+	je	2f
+	movq	%rax, %rcx
+	WCALL	fclose
+	call	win_foundlink
+	jmp	3f
+2:	xorl	%eax, %eax
+3:	addq	$32, %rsp
+	popq	%rsi
+	ret
+win_foundlink:					/* the same, of what w_find has: its kind is at 36 */
+	xorl	%eax, %eax
+	testl	$0x400, w_find(%rip)
+	je	9f
+	cmpl	$0xa000000c, w_find+36(%rip)
+	je	8f
+	cmpl	$0xa0000003, w_find+36(%rip)
+	jne	9f
+8:	incl	%eax
+9:	ret
+w_lstat:
+	movl	$1, w_itself(%rip)
+	jmp	w_stat
+w_statat:					/* r12 folder r13 path r14 where  r15 flags */
+	shrl	$8, %r15d
+	andl	$1, %r15d
+	movl	%r15d, w_itself(%rip)
 	call	win_at
 	movq	%r13, %r12
 	movq	%r14, %r13
@@ -1626,6 +2491,9 @@ w_statx:					/* r12 folder  r13 path  r14 flags  r15 what  then where */
 	call	win_path
 	addq	$8, %rsp
 	xorl	%ecx, %ecx
+	shrl	$8, %r14d
+	andl	$1, %r14d
+	movl	%r14d, w_itself(%rip)
 2:	call	win_info
 	popq	%r13
 	testq	%rax, %rax
@@ -1731,8 +2599,13 @@ w_unlink:
 	cmpl	$-1, %eax
 	je	1f
 	testl	$16, %eax
-	jne	2f
-	testl	$1, %eax			/* one that can only be read: Linux asks the folder, not the file */
+	je	11f
+	call	win_islink			/* a link to a folder goes as a folder does, and the folder stays */
+	testl	%eax, %eax
+	je	2f
+	addq	$40, %rsp
+	jmp	w_rmdir1
+11:	testl	$1, %eax			/* one that can only be read: Linux asks the folder, not the file */
 	je	1f
 	leaq	w_path(%rip), %rcx
 	movl	$128, %edx
@@ -1748,6 +2621,7 @@ w_unlink:
 	jmp	w_isdir
 w_rmdir:
 	WPATH1
+w_rmdir1:
 	subq	$40, %rsp
 	leaq	w_path(%rip), %rcx
 	WCALL	rmdir
@@ -1881,7 +2755,13 @@ w_dents:
 	testl	$16, w_find(%rip)
 	je	2f
 	movb	$4, 18(%rdi)
-2:	addq	%rdx, %r12
+2:	movl	%eax, %r8d
+	call	win_foundlink
+	testl	%eax, %eax
+	movl	%r8d, %eax
+	je	21f
+	movb	$10, 18(%rdi)
+21:	addq	%rdx, %r12
 	leaq	w_utf(%rip), %rsi
 	addq	$19, %rdi
 	leaq	1(%rax), %rcx
@@ -2021,14 +2901,229 @@ w_said:	leaq	w_utf(%rip), %rdi
 	testw	%ax, %ax
 	jne	15b
 16:	jmp	w_said
-19:	subq	$8, %rsp			/* no other is a link */
-	xorl	%r13d, %r13d
-	call	w_access
+19:	WPATH1
+	subq	$72, %rsp
+	leaq	w_path(%rip), %rcx
+	WCALL	attr
+	cmpl	$-1, %eax
+	je	28f
+	subq	$8, %rsp
+	call	win_islink
 	addq	$8, %rsp
-	testq	%rax, %rax
-	js	2f
+	testl	%eax, %eax
+	jne	20f
+	addq	$72, %rsp
 	movq	$-22, %rax
 2:	ret
+20:	leaq	w_path(%rip), %rcx		/* what it says inside */
+	movl	$0x80, %edx
+	movl	$7, %r8d
+	xorl	%r9d, %r9d
+	movl	$3, 32(%rsp)
+	movl	$0x02200000, 40(%rsp)
+	movq	$0, 48(%rsp)
+	WCALL	create
+	cmpq	$-1, %rax
+	je	28f
+	movq	%rax, %r15
+	movq	%rax, %rcx
+	movl	$0x900a8, %edx
+	xorl	%r8d, %r8d
+	xorl	%r9d, %r9d
+	leaq	w_utf(%rip), %rax
+	movq	%rax, 32(%rsp)
+	movl	$16384, 40(%rsp)
+	leaq	64(%rsp), %rax
+	movq	%rax, 48(%rsp)
+	movq	$0, 56(%rsp)
+	WCALL	control
+	movl	%eax, %esi
+	movq	%r15, %rcx
+	WCALL	close
+	testl	%esi, %esi
+	je	28f
+	leaq	w_utf(%rip), %rcx		/* 8 where the name is  10 its bytes  12 14 the one to be read;  a link has 4 bytes more before them */
+	leaq	16(%rcx), %rsi
+	cmpl	$0xa000000c, (%rcx)
+	jne	21f
+	addq	$4, %rsi
+21:	movzwl	14(%rcx), %edx
+	movzwl	12(%rcx), %eax
+	testl	%edx, %edx
+	jne	22f
+	movzwl	10(%rcx), %edx
+	movzwl	8(%rcx), %eax
+22:	addq	%rax, %rsi
+	shrl	$1, %edx
+	cmpl	$4000, %edx
+	movl	$4000, %eax
+	cmoval	%eax, %edx
+	leaq	w_path(%rip), %rdi
+	cmpl	$'\\'|'?'<<16, (%rsi)		/* \??\C:\x */
+	jne	23f
+	cmpl	$4, %edx
+	jb	23f
+	addq	$8, %rsi
+	subl	$4, %edx
+23:	movw	$0, (%rdi,%rdx,2)
+24:	decl	%edx
+	js	26f
+	movzwl	(%rsi,%rdx,2), %eax
+	cmpl	$'\\', %eax
+	jne	25f
+	movl	$'/', %eax
+25:	movw	%ax, (%rdi,%rdx,2)
+	jmp	24b
+26:	addq	$72, %rsp
+	jmp	w_said
+28:	addq	$72, %rsp
+	jmp	win_err
+/* r12 what it says  r13 the link. Windows only lets some make links: for the others, one to a folder is a junction, and one to a file another name of it */
+w_symlink:
+	movq	%r13, %rdi
+	leaq	w_path(%rip), %rsi
+	call	win_path
+	movq	%r12, %rdi
+	leaq	w_path2(%rip), %rsi
+	call	win_path
+	subq	$88, %rsp
+	/* where it goes, from here: w_text. When it is not whole, from the folder of the link */
+	leaq	w_text(%rip), %rdi
+	leaq	w_path2(%rip), %rsi
+	cmpw	$':', 2(%rsi)
+	je	3f
+	cmpw	$'\\', (%rsi)
+	je	3f
+	leaq	w_path(%rip), %rdx
+	movq	%rdi, %rcx
+1:	movw	(%rdx), %ax
+	movw	%ax, (%rdi)
+	addq	$2, %rdx
+	addq	$2, %rdi
+	cmpw	$'\\', %ax
+	cmoveq	%rdi, %rcx
+	testw	%ax, %ax
+	jne	1b
+	movq	%rcx, %rdi
+3:	movw	(%rsi), %ax
+	movw	%ax, (%rdi)
+	addq	$2, %rsi
+	addq	$2, %rdi
+	testw	%ax, %ax
+	jne	3b
+	leaq	w_path(%rip), %rcx
+	WCALL	attr
+	cmpl	$-1, %eax
+	jne	.Lwl_there
+	leaq	w_text(%rip), %rcx
+	WCALL	attr
+	movl	%eax, 80(%rsp)
+	movl	$2, %r8d			/* 2: also who is not the one that rules here, if it is allowed */
+	cmpl	$-1, %eax
+	je	4f
+	testl	$16, %eax
+	je	4f
+	incl	%r8d
+4:	leaq	w_path(%rip), %rcx
+	leaq	w_path2(%rip), %rdx
+	WCALL	symlink
+	testb	%al, %al
+	je	5f
+	leaq	w_path(%rip), %rcx		/* some say yes and do nothing */
+	WCALL	attr
+	cmpl	$-1, %eax
+	jne	.Lwl_ok
+5:	movl	80(%rsp), %eax
+	cmpl	$-1, %eax
+	je	.Lwl_no
+	testl	$16, %eax
+	jne	6f
+	leaq	w_path(%rip), %rcx
+	leaq	w_text(%rip), %rdx
+	xorl	%r8d, %r8d
+	WCALL	link
+	testl	%eax, %eax
+	je	.Lwl_no
+.Lwl_ok:
+	addq	$88, %rsp
+	xorl	%eax, %eax
+	ret
+6:	/* a junction: a folder that says \??\C:\where, and C:\where to be read */
+	leaq	w_text(%rip), %rcx
+	movl	$3000, %edx
+	leaq	w_utf+16+8(%rip), %r8
+	xorl	%r9d, %r9d
+	WCALL	full
+	testl	%eax, %eax
+	je	.Lwl_no
+	cmpl	$3000, %eax
+	jae	.Lwl_no
+	leal	(%rax,%rax), %esi		/* bytes of C:\where */
+	leaq	w_utf(%rip), %rdi
+	movabsq	$'\\'|'?'<<16|'?'<<32|'\\'<<48, %rax
+	movq	%rax, 16(%rdi)
+	movl	$0xa0000003, (%rdi)
+	leal	8(%rsi), %eax
+	movw	$0, 8(%rdi)
+	movw	%ax, 10(%rdi)
+	addl	$2, %eax
+	movw	%ax, 12(%rdi)
+	movw	%si, 14(%rdi)
+	leaq	16(%rdi,%rax), %rdx		/* after it, again */
+	leaq	16+8(%rdi), %rcx
+	movw	$0, (%rcx,%rsi)
+	xorl	%eax, %eax
+7:	movw	(%rcx,%rax), %r8w
+	movw	%r8w, (%rdx,%rax)
+	addl	$2, %eax
+	cmpl	%esi, %eax
+	jbe	7b
+	leal	8+8+2+2(%rsi,%rsi), %eax
+	movw	%ax, 4(%rdi)
+	movw	$0, 6(%rdi)
+	addl	$8, %eax
+	movl	%eax, 84(%rsp)
+	leaq	w_path(%rip), %rcx
+	xorl	%edx, %edx
+	WCALL	mkdir
+	testl	%eax, %eax
+	je	.Lwl_no
+	leaq	w_path(%rip), %rcx
+	movl	$0x40000000, %edx
+	xorl	%r8d, %r8d
+	xorl	%r9d, %r9d
+	movl	$3, 32(%rsp)
+	movl	$0x02200000, 40(%rsp)
+	movq	$0, 48(%rsp)
+	WCALL	create
+	cmpq	$-1, %rax
+	je	8f
+	movq	%rax, %r15
+	movq	%rax, %rcx
+	movl	$0x900a4, %edx
+	leaq	w_utf(%rip), %r8
+	movl	84(%rsp), %r9d
+	movq	$0, 32(%rsp)
+	movl	$0, 40(%rsp)
+	leaq	72(%rsp), %rax
+	movq	%rax, 48(%rsp)
+	movq	$0, 56(%rsp)
+	WCALL	control
+	movl	%eax, %esi
+	movq	%r15, %rcx
+	WCALL	close
+	testl	%esi, %esi
+	jne	.Lwl_ok
+8:	leaq	w_path(%rip), %rcx
+	WCALL	rmdir
+.Lwl_no:
+	addq	$88, %rsp
+	movq	$-1, %rax
+	ret
+.Lwl_there:
+	addq	$88, %rsp
+	movq	$-17, %rax
+	ret
 
 /* ---- time ------------------------------------------------------------------------------------------------------------------------- */
 win_now:					/* > rax seconds, rdx ns */
@@ -2211,7 +3306,44 @@ w_ioctl:					/* is it a terminal, and how big is it */
 	movl	%r12d, %edi
 	call	win_fd
 	jc	w_badf
-	cmpl	$3, 8(%rax)
+	cmpl	$6, 8(%rax)
+	jb	9f
+	movq	%rax, %rsi
+	cmpl	$6, 8(%rax)
+	je	3f
+	movl	56(%rax), %edi			/* of the other side: the terminal itself */
+	call	win_fd
+	jc	w_zero
+	movq	%rax, %rsi
+3:	cmpl	$0x80045430, %r13d		/* its number */
+	jne	4f
+	leaq	w_fd(%rip), %rcx
+	movq	%rsi, %rax
+	subq	%rcx, %rax
+	xorl	%edx, %edx
+	movl	$WFD, %ecx
+	divl	%ecx
+	movl	%eax, (%r14)
+	jmp	w_zero
+4:	cmpl	$0x5413, %r13d			/* how big it is */
+	jne	5f
+	movl	56(%rsi), %eax
+	movl	%eax, (%r14)
+	movl	$0, 4(%r14)
+	jmp	w_zero
+5:	cmpl	$0x5414, %r13d
+	jne	w_zero
+	movl	(%r14), %edx
+	movl	%edx, 56(%rsi)
+	roll	$16, %edx			/* columns first */
+	movq	40(%rsi), %rcx
+	cmpl	$1, 24(%rsi)
+	jne	w_zero
+	subq	$40, %rsp
+	call	*w_pcs+8(%rip)
+	addq	$40, %rsp
+	jmp	w_zero
+9:	cmpl	$3, 8(%rax)
 	jne	8f
 	movq	(%rax), %rcx
 	subq	$88, %rsp
@@ -2223,7 +3355,25 @@ w_ioctl:					/* is it a terminal, and how big is it */
 1:	leaq	40(%rsp), %rdx
 	WCALL	csize
 	testl	%eax, %eax
-	je	2f
+	jne	11f
+	movl	$1, %esi			/* that is known of where it writes, not of the keys */
+	subq	$8, %rsp
+	call	win_cons
+	addq	$8, %rsp
+	cmpq	$-1, %rax
+	je	12f
+	movq	%rax, %rsi
+	movq	%rax, %rcx
+	leaq	40(%rsp), %rdx
+	WCALL	csize
+	movl	%eax, %edi
+	movq	%rsi, %rcx
+	WCALL	close
+	testl	%edi, %edi
+	jne	11f
+12:	xorl	%eax, %eax
+	jmp	2f
+11:
 	movzwl	40+16(%rsp), %ecx		/* the window: left top right bottom at 10 */
 	subw	40+12(%rsp), %cx
 	incl	%ecx
@@ -2233,6 +3383,7 @@ w_ioctl:					/* is it a terminal, and how big is it */
 	incl	%ecx
 	movw	%cx, 2(%r14)
 	movl	$0, 4(%r14)
+	movl	$1, %eax
 2:	addq	$88, %rsp
 	testl	%eax, %eax
 	jne	w_zero
@@ -2250,6 +3401,8 @@ w_mmap:						/* r12 where  r13 how much  r14 what is allowed  r15 flags  then th
 	addq	$4095, %rsi
 	andq	$-4096, %rsi
 	je	8f
+	testl	$1, %r15d
+	jne	w_mapshared
 	leaq	w_prots(%rip), %rax
 	movl	%r14d, %edi
 	andl	$7, %edi
@@ -2267,16 +3420,25 @@ w_mmap:						/* r12 where  r13 how much  r14 what is allowed  r15 flags  then th
 	cmpq	$64<<20, %rsi			/* so much: only the place */
 	jb	2f
 	movl	$0x2000, %r8d
-2:	WCALL	alloc
+2:	testq	%r12, %r12
+	jne	21f
+	movl	%r9d, %r9d
+	call	win_take
 	addq	$40, %rsp
 	testq	%rax, %rax
-	jne	3f
+	je	8f
+	jmp	3f
+21:	WCALL	alloc
+	addq	$40, %rsp
+	testq	%rax, %rax
+	jne	22f
 	testl	$0x100000, %r15d
 	jne	win_err
-	testq	%r12, %r12
-	je	win_err
 	xorl	%r12d, %r12d
 	jmp	1b
+22:	movq	%rax, %rcx
+	movq	%rsi, %rdx
+	call	win_mine
 3:	cmpq	$64<<20, %rsi
 	jb	4f
 	movl	w_regn(%rip), %ecx
@@ -2305,6 +3467,59 @@ w_mmap:						/* r12 where  r13 how much  r14 what is allowed  r15 flags  then th
 	WE
 	ret
 8:	movq	$-12, %rax
+	ret
+/* memory of all: rsi bytes */
+w_mapshared:
+	leaq	w_shar(%rip), %rdi
+	movl	$WSHAR, %ecx
+1:	cmpq	$0, (%rdi)
+	je	2f
+	addq	$24, %rdi
+	decl	%ecx
+	jne	1b
+	jmp	8b
+2:	movl	$0x2000, %r8d			/* a place that nobody has: it is asked for, and left */
+	movl	$1, %r9d
+	call	win_take
+	testq	%rax, %rax
+	je	8b
+	movq	%rax, %r12
+	movq	%rax, %rcx
+	call	win_gone
+	subq	$72, %rsp
+	movq	%r12, %rcx
+	xorl	%edx, %edx
+	movl	$0x8000, %r8d
+	WCALL	free
+	movl	$24, 48(%rsp)			/* its handle goes to others */
+	movq	$0, 56(%rsp)
+	movl	$1, 64(%rsp)
+	movq	$-1, %rcx
+	leaq	48(%rsp), %rdx
+	movl	$4, %r8d
+	movq	%rsi, %r9
+	shrq	$32, %r9
+	movl	%esi, %eax
+	movq	%rax, 32(%rsp)
+	movq	$0, 40(%rsp)
+	WCALL	share
+	testq	%rax, %rax
+	je	3f
+	movq	%rax, 16(%rdi)
+	movq	%rax, %rcx
+	movl	$6, %edx
+	xorl	%r8d, %r8d
+	xorl	%r9d, %r9d
+	movq	%rsi, 32(%rsp)
+	movq	%r12, 40(%rsp)
+	WCALL	map
+	testq	%rax, %rax
+	je	3f
+	movq	%rax, (%rdi)
+	movq	%rsi, 8(%rdi)
+3:	addq	$72, %rsp
+	testq	%rax, %rax
+	WE
 	ret
 /* a file: what it has now is read to memory of ours. One that has to change the file is not here */
 w_mapfile:
@@ -2372,6 +3587,24 @@ w_mprotect:
 	xorl	%eax, %eax
 	ret
 w_munmap:
+	leaq	w_shar(%rip), %rsi
+	movl	$WSHAR, %ecx
+1:	cmpq	%r12, (%rsi)
+	je	2f
+	addq	$24, %rsi
+	decl	%ecx
+	jne	1b
+	jmp	9f
+2:	movq	$0, (%rsi)
+	subq	$40, %rsp
+	movq	%r12, %rcx
+	WCALL	unmap
+	movq	16(%rsi), %rcx
+	WCALL	close
+	addq	$40, %rsp
+	xorl	%eax, %eax
+	ret
+9:
 	leaq	w_reg(%rip), %rsi		/* a whole one of the big ones is given back; of a part, what is in it */
 	movl	w_regn(%rip), %edi
 	leaq	(%r12,%r13), %rdx
@@ -2384,6 +3617,8 @@ w_munmap:
 2:	addq	$16, %rsi
 	jmp	1b
 3:	xorl	%edx, %edx			/* one of the others: all of it */
+	movq	%r12, %rcx
+	call	win_gone
 	movl	$0x8000, %r8d
 	jmp	5f
 4:	movq	8(%rsi), %rcx
@@ -2423,7 +3658,7 @@ w_brkc:	cmpq	$0, w_brk0(%rip)
 	pushq	%r12
 	subq	$8, %rsp
 	subq	$8, %rsp
-	movabsq	$0x10000000000, %r12		/* 16 GB of places, below where the images go, as in Linux; or where there is room */
+	movabsq	$0x80000000000, %r12		/* 16 GB of places, below where the images go, as in Linux; or where there is room */
 	movabsq	$16<<30, %r13
 	movl	$3, %r14d
 	movl	$0x100022, %r15d
@@ -2446,7 +3681,32 @@ w_brkc:	cmpq	$0, w_brk0(%rip)
 	addq	w_brk0(%rip), %rcx
 	cmpq	%rcx, %r12
 	ja	2f
+	movq	w_brk(%rip), %rdx
 	movq	%r12, w_brk(%rip)
+	cmpq	%rdx, %r12			/* less: what is left out has zeros when it is asked for again (malloc counts on it) */
+	jae	2f
+	movq	%r12, %rdi
+	leaq	4095(%r12), %rcx
+	andq	$-4096, %rcx
+	cmpq	%rdx, %rcx
+	jbe	14f
+	movq	%rdx, %rcx
+14:	pushq	%rcx
+	pushq	%rdx
+	subq	%rdi, %rcx
+	xorl	%eax, %eax
+	cld
+	rep	stosb
+	popq	%rdx
+	popq	%rcx
+	addq	$4095, %rdx
+	andq	$-4096, %rdx
+	subq	%rcx, %rdx
+	jbe	2f
+	movl	$0x4000, %r8d
+	subq	$40, %rsp
+	WCALL	free
+	addq	$40, %rsp
 2:	movq	w_brk(%rip), %rax
 	ret
 w_sigaction:					/* 0 who  8 flags  16 how it comes back  24 which wait */
@@ -2532,6 +3792,10 @@ w_poll:	subq	$104, %rsp
 	movl	8(%rax), %ecx
 	cmpl	$4, %ecx
 	je	3f
+	cmpl	$6, %ecx
+	je	39f
+	cmpl	$8, %ecx
+	je	398f
 	cmpl	$5, %ecx
 	jne	33f
 	movq	(%rax), %rax
@@ -2565,6 +3829,26 @@ w_poll:	subq	$104, %rsp
 38:	testl	$2, %ecx
 	je	4f
 	orl	$16, %edx
+	jmp	4f
+398:	subq	$8, %rsp			/* the window */
+	call	win_uihas
+	addq	$8, %rsp
+	xorl	%edx, %edx
+	testl	%eax, %eax
+	setne	%dl
+	jmp	4f
+39:	movl	%edx, 88(%rsp)
+	movl	%r15d, 92(%rsp)
+	call	.Lwo_has
+	movl	88(%rsp), %edx
+	andl	$4, %edx
+	cmpl	$0, %r15d
+	je	391f
+	jl	392f
+	orl	$1, %edx
+	jmp	391f
+392:	orl	$16, %edx
+391:	movl	92(%rsp), %r15d
 	jmp	4f
 33:
 	cmpl	$3, %ecx
@@ -2632,10 +3916,22 @@ w_poll:	subq	$104, %rsp
 	cmpl	$200, %r15d
 	jb	8f
 	movl	$10, %ecx
-8:	WCALL	sleep
+8:	cmpq	$0, w_ui(%rip)			/* with a window: until something comes for it */
+	je	81f
+	movq	w_ui(%rip), %rax
+	movl	%ecx, %r9d
+	xorl	%ecx, %ecx
+	xorl	%edx, %edx
+	xorl	%r8d, %r8d
+	movl	$0x4ff, 32(%rsp)
+	call	*184(%rax)
+	jmp	1b
+81:	WCALL	sleep
 	jmp	1b
 9:	addq	$104, %rsp
 	ret
+.Lwo_has:
+	jmp	win_has
 /* a file that has no name for others: it is gone when it is closed */
 w_memfd:
 	call	win_newfd
@@ -2766,6 +4062,598 @@ w_fork:	movl	w_deep(%rip), %eax
 	incl	w_deep(%rip)
 	xorl	%eax, %eax			/* this is the new one now */
 	ret
+/* The one of w_fork is in this process, and it asks for eax. When that has to wait for somebody it goes on in another process, that is a copy of this one: all of
+ * our places, with the same addresses; its stack, that is always at the same place; the variables of the program; its files. The new one asks us for all of it
+ * (win_born), and comes back from here as if nothing had been. And we are the first one again */
+	.section .rodata
+	.balign	2
+w_born:	.short	'L','Y','N','_','F','O','R','K',0
+	.text
+win_split:
+	cmpl	$288, %eax			/* accept  recvfrom sendto connect  poll  nanosleep  wait4 */
+	je	2f
+	cmpl	$42, %eax
+	jb	1f
+	cmpl	$45, %eax
+	jbe	2f
+1:	cmpl	$35, %eax
+	je	2f
+	cmpl	$7, %eax
+	jne	11f
+	testl	%r14d, %r14d
+	jne	2f
+	ret
+11:	cmpl	$1, %eax			/* read and write, when it is not a file */
+	jbe	14f
+	cmpl	$61, %eax			/* the end of one of its own: what is over at once is not worth it */
+	jne	9f
+	testl	$1, %r14d
+	jne	9f
+	leaq	w_kid(%rip), %rcx
+	movl	$WKIDS, %edi
+12:	movl	20(%rcx), %eax
+	cmpl	w_deep(%rip), %eax
+	jne	13f
+	movl	8(%rcx), %eax
+	testl	%eax, %eax
+	je	13f
+	testl	%r12d, %r12d
+	jle	15f
+	cmpl	%r12d, %eax
+	jne	13f
+15:	cmpl	$1, 12(%rcx)
+	je	9f
+	movq	(%rcx), %rcx
+	movl	$30, %edx
+	subq	$40, %rsp
+	WCALL	wait
+	addq	$40, %rsp
+	cmpl	$258, %eax
+	je	2f
+	ret
+13:	addq	$32, %rcx
+	decl	%edi
+	jne	12b
+	ret
+14:
+	movl	%r12d, %edi
+	call	win_fd
+	jc	9f
+	movl	8(%rax), %ecx
+	cmpl	$3, %ecx
+	jb	9f
+	cmpl	$0, w_nr(%rip)
+	je	2f
+	cmpl	$3, %ecx
+	je	9f
+	addq	%r14, w_wrote(%rip)		/* a pipe takes some without anybody that reads */
+	cmpq	$4096, w_wrote(%rip)
+	ja	2f
+9:	ret
+2:	.byte	0x65, 0x48, 0x8b, 0x04, 0x25	/* gs:[8]: are we in our stack? */
+	.long	8
+	movabsq	$WSTACK+WSTACKN, %rcx
+	cmpq	%rcx, %rax
+	jne	9b
+	cmpl	$WOWN, w_ownn(%rip)
+	jae	9b
+	movq	$0, w_wrote(%rip)
+	leaq	w_sp(%rip), %rcx
+	movq	%rsp, 24(%rcx)
+	movq	%rbp, 32(%rcx)
+	movq	%rbx, 40(%rcx)
+	movq	%r12, 48(%rcx)
+	movq	%r13, 56(%rcx)
+	movq	%r14, 64(%rcx)
+	movq	%r15, 72(%rcx)
+	WIN	336				/* 80 STARTUPINFO  192 what comes back  216 our handle, go, done  240 the text (32 letters)  304 our list */
+	/* what there is: 32 bytes each: 0 where  8 bytes  16 what is allowed  20 0 a place  1 a part of it that is there  2 of the program */
+	xorl	%ecx, %ecx
+	movl	$32*65536+640*WFDS, %edx
+	movl	$0x3000, %r8d
+	movl	$4, %r9d
+	WCALL	alloc
+	testq	%rax, %rax
+	je	.Lwf_no
+	movq	%rax, 304(%rsp)
+	movq	%rax, %rdi
+	leaq	w_own(%rip), %r12
+	movl	w_ownn(%rip), %r13d
+3:	decl	%r13d
+	js	5f
+	movq	8(%r12), %rdx
+	testq	%rdx, %rdx
+	je	4f
+	movq	(%r12), %rsi
+	movq	%rsi, (%rdi)
+	movq	%rdx, 8(%rdi)
+	movq	$0, 16(%rdi)
+	addq	$32, %rdi
+	leaq	(%rsi,%rdx), %r14
+	addq	$4095, %r14
+	andq	$-4096, %r14
+	xorl	%r15d, %r15d
+	call	.Lwf_parts
+4:	addq	$16, %r12
+	jmp	3b
+5:	leaq	w_shar(%rip), %r12		/* 3 of all: its handle at 16 */
+	movl	$WSHAR, %r13d
+51:	movq	(%r12), %rax
+	testq	%rax, %rax
+	je	52f
+	movq	%rax, (%rdi)
+	movq	8(%r12), %rax
+	movq	%rax, 8(%rdi)
+	movl	16(%r12), %eax
+	movl	%eax, 16(%rdi)
+	movl	$3, 20(%rdi)
+	addq	$32, %rdi
+52:	addq	$24, %r12
+	decl	%r13d
+	jne	51b
+	movl	$IB, %esi			/* the variables of the program */
+	leaq	_end(%rip), %r14
+	addq	$4095, %r14
+	andq	$-4096, %r14
+	movl	$1, %r15d
+	call	.Lwf_parts
+	leaq	w_sp(%rip), %rcx
+	movq	304(%rsp), %rax
+	movq	%rax, (%rcx)
+	subq	%rax, %rdi
+	shrq	$5, %rdi
+	movq	%rdi, 8(%rcx)
+	addq	$32*65536, %rax
+	movq	%rax, 16(%rcx)
+	/* our handle, and two events: the new one has them too */
+	movq	$-1, %rcx
+	movq	%rcx, %rdx
+	movq	%rcx, %r8
+	leaq	216(%rsp), %r9
+	movl	$0x410, 32(%rsp)		/* it may look at our memory */
+	movl	$1, 40(%rsp)
+	movl	$0, 48(%rsp)
+	WCALL	dup
+	movl	$24, 80(%rsp)
+	movq	$0, 88(%rsp)
+	movl	$1, 96(%rsp)
+	leaq	80(%rsp), %rcx
+	xorl	%edx, %edx
+	xorl	%r8d, %r8d
+	xorl	%r9d, %r9d
+	WCALL	event
+	movq	%rax, 224(%rsp)
+	leaq	80(%rsp), %rcx
+	xorl	%edx, %edx
+	xorl	%r8d, %r8d
+	xorl	%r9d, %r9d
+	WCALL	event
+	movq	%rax, 232(%rsp)
+	leaq	240(%rsp), %rdi
+	xorl	%esi, %esi
+6:	movl	216(%rsp,%rsi,8), %eax
+	movl	$8, %ecx
+61:	roll	$4, %eax
+	movl	%eax, %edx
+	andl	$15, %edx
+	addl	$'A', %edx
+	movw	%dx, (%rdi)
+	addq	$2, %rdi
+	decl	%ecx
+	jne	61b
+	incl	%esi
+	cmpl	$3, %esi
+	jb	6b
+	movw	$0, (%rdi)
+	WCALL	pid
+	movl	%eax, w_sp+80(%rip)
+	leaq	w_born(%rip), %rcx
+	leaq	240(%rsp), %rdx
+	WCALL	setenv
+	movl	$1, %esi			/* its files go with it: with the same numbers */
+	call	.Lwf_files
+	xorl	%ecx, %ecx
+	leaq	w_path(%rip), %rdx
+	movl	$4000, %r8d
+	WCALL	self
+	WCALL	cmd
+	leaq	w_cmd(%rip), %rdi
+	movl	$32000, %ecx
+62:	movw	(%rax), %dx
+	movw	%dx, (%rdi)
+	addq	$2, %rax
+	addq	$2, %rdi
+	testw	%dx, %dx
+	je	63f
+	decl	%ecx
+	jne	62b
+	movw	$0, -2(%rdi)
+63:	leaq	80(%rsp), %rdi
+	xorl	%eax, %eax
+	movl	$17, %ecx
+	cld
+	rep	stosq
+	movl	$104, 80(%rsp)
+	leaq	w_path(%rip), %rcx
+	leaq	w_cmd(%rip), %rdx
+	xorl	%r8d, %r8d
+	xorl	%r9d, %r9d
+	movl	$1, 32(%rsp)
+	movl	$0, 40(%rsp)
+	movq	$0, 48(%rsp)
+	movq	$0, 56(%rsp)
+	leaq	80(%rsp), %rax
+	movq	%rax, 64(%rsp)
+	leaq	192(%rsp), %rax
+	movq	%rax, 72(%rsp)
+	WCALL	start
+	movl	%eax, %r13d
+	xorl	%esi, %esi
+	call	.Lwf_files
+	leaq	w_born(%rip), %rcx
+	xorl	%edx, %edx
+	WCALL	setenv
+	testl	%r13d, %r13d
+	je	.Lwf_no2
+	/* its connections: what tells of each one is made for that process */
+	leaq	w_fd(%rip), %r12
+	movl	$WFDS, %r13d
+	movq	304(%rsp), %r14
+	addq	$32*65536, %r14
+7:	cmpl	$5, 8(%r12)
+	jne	71f
+	movq	(%r12), %rcx
+	movl	208(%rsp), %edx
+	movq	%r14, %r8
+	call	*ws_WSADuplicateSocketW(%rip)
+	addq	$640, %r14
+71:	addq	$WFD, %r12
+	decl	%r13d
+	jne	7b
+	movq	224(%rsp), %rcx
+	WCALL	tell
+	movq	232(%rsp), %rax			/* until it has all of it, or it is not there */
+	movq	%rax, 80(%rsp)
+	movq	192(%rsp), %rax
+	movq	%rax, 88(%rsp)
+	movl	$2, %ecx
+	leaq	80(%rsp), %rdx
+	xorl	%r8d, %r8d
+	movl	$-1, %r9d
+	WCALL	waits
+	movq	200(%rsp), %rcx
+	WCALL	close
+	call	.Lwf_end
+	movq	192(%rsp), %r14
+	movl	208(%rsp), %r12d
+	jmp	win_back
+.Lwf_no2:
+	call	.Lwf_end
+.Lwf_no:					/* it cannot be: as before */
+	leaq	w_sp(%rip), %rcx
+	movq	48(%rcx), %r12
+	movq	56(%rcx), %r13
+	movq	64(%rcx), %r14
+	movq	72(%rcx), %r15
+	WOUT
+.Lwf_end:
+	WIN	32
+	movq	8+8+216(%rbp), %rcx
+	WCALL	close
+	movq	8+8+224(%rbp), %rcx
+	WCALL	close
+	movq	8+8+232(%rbp), %rcx
+	WCALL	close
+	movq	8+8+304(%rbp), %rcx
+	xorl	%edx, %edx
+	movl	$0x8000, %r8d
+	WCALL	free
+	WOUT
+/* the parts from rsi to r14 that are there go to the list rdi; r15d 1: only what can be written of the program */
+.Lwf_parts:
+	pushq	%rbp
+	movq	%rsp, %rbp
+	subq	$96, %rsp
+	andq	$-16, %rsp
+1:	cmpq	%r14, %rsi
+	jae	9f
+	movq	%rsi, %rcx
+	leaq	40(%rsp), %rdx
+	movl	$48, %r8d
+	WCALL	query
+	testq	%rax, %rax
+	je	9f
+	movq	40+24(%rsp), %rdx		/* from there on, so many are like that */
+	addq	40(%rsp), %rdx
+	cmpq	%r14, %rdx
+	cmovaq	%r14, %rdx
+	subq	%rsi, %rdx
+	cmpl	$0x1000, 40+32(%rsp)
+	jne	3f
+	movl	40+36(%rsp), %eax
+	testl	%r15d, %r15d
+	je	2f
+	cmpl	$4, %eax
+	je	2f
+	cmpl	$8, %eax
+	jne	3f
+2:	movq	%rsi, (%rdi)
+	movq	%rdx, 8(%rdi)
+	movl	%eax, 16(%rdi)
+	leal	1(%r15), %eax
+	movl	%eax, 20(%rdi)
+	addq	$32, %rdi
+3:	addq	%rdx, %rsi
+	jmp	1b
+9:	leave
+	ret
+/* all of our files may go to another process (esi 1), or not */
+.Lwf_files:
+	WIN	32
+	pushq	%r12
+	pushq	%r13
+	subq	$32, %rsp
+	leaq	w_fd(%rip), %r12
+	movl	$WFDS, %r13d
+1:	cmpl	$0, 8(%r12)
+	je	2f
+	cmpl	$5, 8(%r12)
+	je	2f
+	movq	(%r12), %rcx
+	movl	$1, %edx
+	movl	%esi, %r8d
+	WCALL	hinfo
+2:	addq	$WFD, %r12
+	decl	%r13d
+	jne	1b
+	leaq	w_kid(%rip), %r12		/* and what it needs to know how those that it started end */
+	movl	$WKIDS, %r13d
+3:	movq	(%r12), %rcx
+	cmpl	$0, 8(%r12)
+	je	4f
+	testq	%rcx, %rcx
+	je	4f
+	movl	$1, %edx
+	movl	%esi, %r8d
+	WCALL	hinfo
+4:	addq	$32, %r12
+	decl	%r13d
+	jne	3b
+	addq	$32, %rsp
+	popq	%r13
+	popq	%r12
+	WOUT
+
+/* the first thing that a process does: is it a copy of another one? Then it goes on where win_split was called */
+	.set	WIATN, 8*128
+win_born:
+	WIN	0x600				/* 48 the text  112 its handle, go, done  136 how many bytes came  144 w_sp  272 the list  288 what we ask Windows with (wi_) */
+	leaq	w_born(%rip), %rcx
+	leaq	48(%rsp), %rdx
+	movl	$30, %r8d
+	WCALL	getenv
+	cmpl	$24, %eax
+	jne	9f
+	leaq	48(%rsp), %rsi
+	xorl	%edi, %edi
+1:	xorl	%eax, %eax
+	movl	$8, %ecx
+2:	movzwl	(%rsi), %edx
+	addq	$2, %rsi
+	shll	$4, %eax
+	leal	-'A'(%rax,%rdx), %eax
+	decl	%ecx
+	jne	2b
+	movq	%rax, 112(%rsp,%rdi,8)
+	incl	%edi
+	cmpl	$3, %edi
+	jb	1b
+	leaq	w_born(%rip), %rcx
+	xorl	%edx, %edx
+	WCALL	setenv
+	movq	120(%rsp), %rcx
+	movl	$-1, %edx
+	WCALL	wait
+	movl	$1, %ecx
+	leaq	win_trap(%rip), %rdx
+	WCALL	veh
+	/* until it goes on in ours, this one is in the stack that Windows gave it, and Windows has to know: who needs much of it asks where it ends (gs:[0x10]) and
+	 * goes down from there. With what is of ours there, that was over all that there is */
+	.irp	k, 8, 0x10, 0x1478
+	.byte	0x65, 0x48, 0x8b, 0x04, 0x25
+	.long	\k
+	movq	%rax, w_was-8+(\k&0x18)(%rip)
+	.endr
+	call	win_stack
+	testq	%rax, %rax
+	je	8f
+	call	.Lwb_was
+	movq	112(%rsp), %rbx
+	leaq	w_sp(%rip), %rdx
+	leaq	144(%rsp), %rdi
+	movl	$128, %esi
+	call	.Lwb_get
+	movq	144+8(%rsp), %rsi		/* its list */
+	shlq	$5, %rsi
+	xorl	%ecx, %ecx
+	movq	%rsi, %rdx
+	movl	$0x3000, %r8d
+	movl	$4, %r9d
+	WCALL	alloc
+	movq	%rax, 272(%rsp)
+	movq	%rax, %rdi
+	movq	144(%rsp), %rdx
+	call	.Lwb_get
+	movq	144+24(%rsp), %rdi		/* its stack */
+	subq	$4096, %rdi
+	movq	%rdi, %rdx
+	movabsq	$WSTACK+WSTACKN, %rsi
+	subq	%rdi, %rsi
+	call	.Lwb_get
+	movq	272(%rsp), %r12
+	movq	144+8(%rsp), %r13
+3:	decq	%r13
+	js	6f
+	movl	20(%r12), %eax
+	cmpl	$3, %eax
+	jne	31f
+	movl	16(%r12), %ecx
+	movl	$6, %edx
+	xorl	%r8d, %r8d
+	xorl	%r9d, %r9d
+	movq	8(%r12), %rax
+	movq	%rax, 32(%rsp)
+	movq	(%r12), %rax
+	movq	%rax, 40(%rsp)
+	WCALL	map
+	testq	%rax, %rax
+	je	8f
+	jmp	5f
+31:	cmpl	$1, %eax
+	ja	5f
+	movq	(%r12), %rcx
+	movq	8(%r12), %rdx
+	movl	$0x2000, %r8d
+	je	4f
+	movl	$1, %r9d
+	WCALL	alloc
+	testq	%rax, %rax
+	je	8f
+	jmp	5f
+4:	movl	$0x1000, %r8d
+	movl	$4, %r9d
+	WCALL	alloc
+	testq	%rax, %rax
+	je	8f
+	movl	16(%r12), %r8d
+	testl	$0x101, %r8d			/* nobody may look there */
+	jne	41f
+	movq	(%r12), %rdi
+	movq	%rdi, %rdx
+	movq	8(%r12), %rsi
+	call	.Lwb_get
+41:	movl	16(%r12), %r8d
+	cmpl	$4, %r8d
+	je	5f
+	movq	(%r12), %rcx
+	movq	8(%r12), %rdx
+	leaq	136(%rsp), %r9
+	WCALL	prot
+5:	addq	$32, %r12
+	jmp	3b
+6:	/* and the variables. What we ask Windows with is ours, not of the other one */
+	leaq	wk_first(%rip), %rsi
+	leaq	288(%rsp), %rdi
+	leaq	wi_end(%rip), %rcx
+	subq	%rsi, %rcx
+	cld
+	rep	movsb
+	movq	wi_peep(%rip), %r14		/* its addresses are not asked while they are written */
+	movq	272(%rsp), %r12
+	movq	144+8(%rsp), %r13
+7:	decq	%r13
+	js	71f
+	cmpl	$2, 20(%r12)
+	jne	72f
+	movq	(%r12), %rdi
+	movq	%rbx, %rcx
+	movq	%rdi, %rdx
+	movq	%rdi, %r8
+	movq	8(%r12), %r9
+	leaq	136(%rsp), %rax
+	movq	%rax, 32(%rsp)
+	call	*%r14
+72:	addq	$32, %r12
+	jmp	7b
+71:	leaq	wk_first(%rip), %rdi
+	leaq	288(%rsp), %rsi
+	leaq	wi_end(%rip), %rcx
+	subq	%rdi, %rcx
+	cld
+	rep	movsb
+	leaq	w_kid(%rip), %rdi		/* it is nobody's now, and only those that it started are its own */
+	movl	$WKIDS, %ecx
+	movl	w_deep(%rip), %eax
+78:	cmpl	20(%rdi), %eax
+	movl	$0, 20(%rdi)
+	je	79f
+	movl	$0, 8(%rdi)
+79:	addq	$32, %rdi
+	decl	%ecx
+	jne	78b
+	movl	$0, w_deep(%rip)
+	movl	w_sp+80(%rip), %eax
+	movl	%eax, w_father(%rip)
+	cmpl	$0, ws_there(%rip)
+	je	75f
+	movl	$0, ws_there(%rip)
+	call	win_net
+	movq	144+16(%rsp), %r15
+	leaq	w_fd(%rip), %r12
+	movl	$WFDS, %r13d
+73:	cmpl	$5, 8(%r12)
+	jne	74f
+	movq	%r15, %rdx
+	leaq	w_proto(%rip), %rdi
+	movl	$640, %esi
+	call	.Lwb_get
+	call	win_proto
+	movq	%rax, (%r12)
+	addq	$640, %r15
+74:	addq	$WFD, %r12
+	decl	%r13d
+	jne	73b
+75:	leaq	w_fd(%rip), %r12		/* those of them that it opened are its own */
+	movl	$WFDS, %r13d
+76:	movl	$0, 36(%r12)
+	addq	$WFD, %r12
+	decl	%r13d
+	jne	76b
+	movq	272(%rsp), %rcx
+	xorl	%edx, %edx
+	movl	$0x8000, %r8d
+	WCALL	free
+	movq	128(%rsp), %rcx
+	WCALL	tell
+	xorl	%esi, %esi
+77:	movq	112(%rsp,%rsi,8), %rcx
+	WCALL	close
+	incl	%esi
+	cmpl	$3, %esi
+	jb	77b
+	movabsq	$WSTACK, %rax
+	call	win_stackis
+	leaq	w_sp(%rip), %rcx
+	movq	32(%rcx), %rbp
+	movq	40(%rcx), %rbx
+	movq	48(%rcx), %r12
+	movq	56(%rcx), %r13
+	movq	64(%rcx), %r14
+	movq	72(%rcx), %r15
+	movq	24(%rcx), %rsp
+	ret
+8:	movl	$127, %ecx
+	WCALL	exit
+9:	WOUT
+.Lwb_was:
+	.irp	k, 8, 0x10, 0x1478
+	movq	w_was-8+(\k&0x18)(%rip), %rax
+	.byte	0x65, 0x48, 0x89, 0x04, 0x25
+	.long	\k
+	.endr
+	ret
+/* rsi bytes at rdx of the process rbx go to rdi */
+.Lwb_get:
+	WIN	48
+	movq	%rbx, %rcx
+	movq	%rdi, %r8
+	movq	%rsi, %r9
+	leaq	40(%rsp), %rax
+	movq	%rax, 32(%rsp)
+	WCALL	peep
+	testl	%eax, %eax
+	je	8b
+	WOUT
 /* the new one has ended, eax how (as wait says it): the first one goes on */
 win_ended:
 	movl	%eax, %r13d
@@ -2774,7 +4662,29 @@ win_ended:
 	addl	$0x40000000, %r12d		/* a number that nobody has */
 	xorl	%r14d, %r14d
 /* and here it is r12d, with the handle r14 */
+win_backterm:					/* and it is the first one of the terminal w_termkid */
+	movl	$1, w_termkid+4(%rip)
 win_back:
+	movl	$0, w_hashed(%rip)
+	movl	$0, w_dies(%rip)
+	leaq	w_kid(%rip), %rdi		/* those that it started are of nobody here */
+	movl	$WKIDS, %esi
+11:	movl	20(%rdi), %eax
+	cmpl	%eax, w_deep(%rip)
+	jne	12f
+	cmpl	$0, 8(%rdi)
+	je	12f
+	movl	$0, 8(%rdi)
+	movq	(%rdi), %rcx
+	testq	%rcx, %rcx
+	je	12f
+	subq	$40, %rsp
+	andq	$-16, %rsp
+	WCALL	close
+	addq	$40, %rsp
+12:	addq	$32, %rdi
+	decl	%esi
+	jne	11b
 	leaq	w_kid(%rip), %rax
 	movl	$WKIDS, %ecx
 1:	cmpl	$0, 8(%rax)
@@ -2786,6 +4696,9 @@ win_back:
 2:	movq	%r14, (%rax)
 	movl	%r12d, 8(%rax)
 	movl	$0, 12(%rax)
+	movl	w_deep(%rip), %ecx
+	decl	%ecx
+	movl	%ecx, 20(%rax)
 	testq	%r14, %r14
 	jne	3f
 	movl	$1, 12(%rax)
@@ -2838,7 +4751,29 @@ win_back:
 	addq	$WFD-64, %rdi
 	decl	%edx
 	jne	6b
-	/* and the stack: nothing may be in it below where it was */
+	cmpl	$0, w_termkid+4(%rip)
+	je	7f
+	movl	$0, w_termkid+4(%rip)
+	movl	w_termkid(%rip), %edi
+	call	win_fd
+	jc	7f
+	movl	$1, 24(%rax)
+	movq	w_term(%rip), %rcx
+	movq	%rcx, 40(%rax)
+	movl	w_termbig(%rip), %ecx
+	movl	%ecx, 56(%rax)
+	leaq	48(%rax), %r9
+	movq	$-1, %rcx
+	movq	%r14, %rdx
+	movq	%rcx, %r8
+	subq	$72, %rsp
+	andq	$-16, %rsp
+	movl	$0, 32(%rsp)
+	movl	$0, 40(%rsp)
+	movl	$2, 48(%rsp)
+	WCALL	dup
+	addq	$72, %rsp
+7:	/* and the stack: nothing may be in it below where it was */
 	movq	64(%r15), %rdi
 	leaq	-1024(%rdi), %rsp
 	andq	$-16, %rsp
@@ -2880,7 +4815,25 @@ w_exec:	subq	$264, %rsp			/* 80 STARTUPINFO (104)  192 what comes back (24)  216
 	jne	10b
 	movw	$0, -2(%rdi)
 	jmp	6f
-11:	pushq	%rbx
+11:	movq	%r12, %rdi			/* one of the commands of Lyn: this same program, with its name first */
+	call	win_tool
+	testq	%rax, %rax
+	je	12f
+	movq	%rax, %rdi
+	leaq	w_path(%rip), %rsi
+	call	win_path
+	leaq	w_path(%rip), %rcx
+	WCALL	attr
+	cmpl	$-1, %eax
+	je	12f
+	movl	$2, 240(%rsp)
+	leaq	w_host(%rip), %rsi
+	leaq	w_path(%rip), %rdi
+	movl	$1000, %ecx
+	cld
+	rep	movsq
+	jmp	3f
+12:	pushq	%rbx
 	movq	%r12, %rbx
 	leaq	w_shell(%rip), %rdx
 	call	.Lwp_is
@@ -2919,9 +4872,67 @@ w_exec:	subq	$264, %rsp			/* 80 STARTUPINFO (104)  192 what comes back (24)  216
 	je	8f
 	testl	$16, %eax
 	jne	8f
-3:	/* the arguments in one text, so that the other one reads them as they are */
+3:	cmpl	$0, 240(%rsp)			/* #! PROGRAM [ARGUMENT] in its first line: that one runs it */
+	jne	34f
+	cmpl	$0, w_hashed(%rip)
+	jne	34f
+	call	.Lwx_hash
+	testq	%rax, %rax
+	je	34f
+	movl	$1, w_hashed(%rip)
+	movq	%rax, %r13
+	movq	(%rax), %r12
+	addq	$264, %rsp
+	subq	$8, %rsp
+	call	w_exec
+	addq	$8, %rsp
+	movl	$0, w_hashed(%rip)
+	ret
+34:	xorl	%ecx, %ecx			/* is it Lyn too? Others do not know what /tmp is */
+	leaq	w_path2(%rip), %rdx
+	movl	$4000, %r8d
+	WCALL	self
+	leaq	w_path(%rip), %rcx
+	leaq	w_path2(%rip), %rdx
+	movl	$0, w_others(%rip)
+35:	movzwl	(%rcx), %eax
+	movzwl	(%rdx), %edi
+	leal	-'A'(%rax), %esi
+	cmpl	$26, %esi
+	jae	351f
+	orl	$32, %eax
+351:	leal	-'A'(%rdi), %esi
+	cmpl	$26, %esi
+	jae	352f
+	orl	$32, %edi
+352:	cmpl	%edi, %eax
+	jne	36f
+	addq	$2, %rcx
+	addq	$2, %rdx
+	testw	%ax, %ax
+	jne	35b
+	jmp	37f
+36:	movl	$1, w_others(%rip)
+37:	/* the arguments in one text, so that the other one reads them as they are */
 	leaq	w_cmd(%rip), %rdi
-	cmpl	$0, 240(%rsp)
+	cmpl	$2, 240(%rsp)
+	jb	31f
+	movl	$'l'|'y'<<16, (%rdi)		/* lyn NAME, and what comes after its first argument */
+	movl	$'n'|' '<<16, 4(%rdi)
+	addq	$8, %rdi
+	movq	%r12, %rsi
+32:	cmpb	$'/', (%rsi)
+	leaq	1(%rsi), %rsi
+	cmoveq	%rsi, %r12
+	cmpb	$0, -1(%rsi)
+	jne	32b
+	movq	%r12, %rsi
+	call	.Lwx_arg
+	movl	$1, %r15d
+	cmpq	$0, (%r13)
+	jne	5f
+	jmp	59f
+31:	cmpl	$0, 240(%rsp)
 	je	4f
 	leaq	w_cmdargs(%rip), %rsi
 	movl	$26, %ecx
@@ -2953,14 +4964,34 @@ w_exec:	subq	$264, %rsp			/* 80 STARTUPINFO (104)  192 what comes back (24)  216
 	movabsq	$'L'|'Y'<<8|'N'<<16|'_'<<24|'F'<<32|'D'<<40|'S'<<48|'='<<56, %rax
 	cmpq	%rax, (%rsi)
 	je	61b
+	xchgq	%rsi, %rdi
+	call	win_ishost
+	xchgq	%rsi, %rdi
+	je	61b
 	leaq	w_block+262144-70000(%rip), %rax
 	cmpq	%rax, %rdi
 	jae	61b
 	pushq	%rdi
-	pushq	%rdi
+	movabsq	$'P'|'A'<<8|'T'<<16|'H'<<24|'='<<32|'/'<<40|'u'<<48|'s'<<56, %rax
+	cmpq	%rax, (%rsi)			/* without the first one that we have added (/usr/bin:) */
+	jne	62f
+	cmpl	$'r'|'/'<<8|'b'<<16|'i'<<24, 8(%rsi)
+	jne	62f
+	cmpw	$'n'|':'<<8, 12(%rsi)
+	jne	62f
+	pushq	9(%rsi)
+	movl	$'P'|'A'<<8|'T'<<16|'H'<<24, 9(%rsi)
+	movb	$'=', 13(%rsi)
+	pushq	%rsi
+	addq	$9, %rsi
+	call	.Lwx_wide
+	popq	%rsi
+	popq	9(%rsi)
+	jmp	621f
+62:	pushq	%rdi
 	call	.Lwx_wide
 	popq	%rcx
-	popq	%rcx
+621:	popq	%rcx
 	addq	$2, %rdi
 	movabsq	$'P'|'A'<<16|'T'<<32|'H'<<48, %rax
 	cmpq	%rax, (%rcx)
@@ -2970,7 +5001,35 @@ w_exec:	subq	$264, %rsp			/* 80 STARTUPINFO (104)  192 what comes back (24)  216
 	leaq	10(%rcx), %rcx
 	call	.Lwx_paths
 	jmp	61b
-63:	leaq	w_kinds(%rip), %rsi		/* and which of its three files are connections: the other one could not know */
+63:	cmpw	$0, w_host(%rip)			/* and which Lyn it is: a program made with --aot does not know */
+	je	638f
+	leaq	w_hostn(%rip), %rsi
+	call	636f
+	movw	$'=', (%rdi)
+	addq	$2, %rdi
+	leaq	w_host(%rip), %rsi
+	call	636f
+	addq	$2, %rdi
+	leaq	w_toolsn(%rip), %rsi
+	call	636f
+	movw	$'=', (%rdi)
+	addq	$2, %rdi
+	pushq	%rdi
+	call	win_root
+	popq	%rdi
+	leaq	w_root(%rip), %rsi
+	call	.Lwx_wide
+	addq	$2, %rdi
+	jmp	638f
+636:	movw	(%rsi), %ax			/* the text rsi */
+	movw	%ax, (%rdi)
+	testw	%ax, %ax
+	je	637f
+	addq	$2, %rsi
+	addq	$2, %rdi
+	jmp	636b
+637:	ret
+638:	leaq	w_kinds(%rip), %rsi		/* and which of its three files are connections: the other one could not know */
 	movl	$8, %ecx
 	cld
 	rep	movsw
@@ -3031,11 +5090,31 @@ w_exec:	subq	$264, %rsp			/* 80 STARTUPINFO (104)  192 what comes back (24)  216
 	movl	$0x100, 80+60(%rsp)
 	leaq	w_fd(%rip), %rsi
 	xorl	%edi, %edi
+	movq	$0, w_term(%rip)
 7:	movq	$0, 216(%rsp,%rdi,8)
 	cmpl	$0, 8(%rsi)
 	je	71f
 	cmpl	$5, 8(%rsi)
 	je	71f
+	cmpl	$7, 8(%rsi)
+	jne	70f
+	cmpq	$0, w_term(%rip)
+	jne	71f
+	pushq	%rdi
+	pushq	%rsi
+	movl	56(%rsi), %edi
+	movl	%edi, w_termkid(%rip)
+	imull	$WFD, %edi, %esi		/* it may be closed here: what it was is there */
+	leaq	w_fd(%rip), %rax
+	addq	%rax, %rsi
+	call	win_console
+	movq	%rax, w_term(%rip)
+	movl	56(%rsi), %eax
+	movl	%eax, w_termbig(%rip)
+	popq	%rsi
+	popq	%rdi
+	jmp	71f
+70:
 	movq	$-1, %rcx
 	movq	(%rsi), %rdx
 	movq	%rcx, %r8
@@ -3061,6 +5140,10 @@ w_exec:	subq	$264, %rsp			/* 80 STARTUPINFO (104)  192 what comes back (24)  216
 	movq	$0, 56(%rsp)
 	leaq	80(%rsp), %rax
 	movq	%rax, 64(%rsp)
+	cmpq	$0, w_term(%rip)
+	je	7101f
+	call	.Lwx_term
+7101:
 	leaq	192(%rsp), %rax
 	movq	%rax, 72(%rsp)
 	WCALL	start
@@ -3104,13 +5187,23 @@ w_exec:	subq	$264, %rsp			/* 80 STARTUPINFO (104)  192 what comes back (24)  216
 	je	9f
 	movq	200(%rsp), %rcx
 	WCALL	close
-	movq	192(%rsp), %r14
+	cmpl	$0, w_dies(%rip)
+	je	771f
+	movl	$0, w_dies(%rip)
+	movq	192(%rsp), %rcx
+	call	win_tojob
+771:	movq	192(%rsp), %r14
 	movl	208(%rsp), %r12d
 	addq	$264, %rsp
 	cmpl	$0, w_deep(%rip)
-	jne	win_back
+	je	78f
+	cmpq	$0, w_term(%rip)
+	je	win_back
+	jmp	win_backterm
+78:
 	/* nobody waits for us but who called us: we are that program until it ends */
 	subq	$40, %rsp
+	call	win_hangup
 	movq	%r14, %rcx
 	movl	$-1, %edx
 	WCALL	wait
@@ -3128,6 +5221,54 @@ w_exec:	subq	$264, %rsp			/* 80 STARTUPINFO (104)  192 what comes back (24)  216
 	ret
 	.section .rodata
 	.balign	2
+	.section .bss.core,"aw",@nobits
+	.balign	16
+w_termbig: .skip 8
+w_term:	.skip	8				/* the console where the program of w_exec goes, or 0 */
+	.balign	16
+w_termsi: .skip	112+256				/* its STARTUPINFOEX, and what it points to */
+	.text
+/* the terminal, for CreateProcess: at 8(%rsp) what it is called with. Its registers stay */
+.Lwx_term:
+	pushq	%rcx
+	pushq	%rdx
+	subq	$72, %rsp
+	leaq	w_termsi(%rip), %rax
+	movq	$256, 56(%rsp)
+	leaq	112(%rax), %rcx
+	movl	$1, %edx
+	xorl	%r8d, %r8d
+	leaq	56(%rsp), %r9
+	WCALL	attrs
+	leaq	w_termsi+112(%rip), %rcx
+	xorl	%edx, %edx
+	movl	$0x20016, %r8d
+	movq	w_term(%rip), %r9
+	movq	$8, 32(%rsp)
+	movq	$0, 40(%rsp)
+	movq	$0, 48(%rsp)
+	WCALL	attrput
+	leaq	w_termsi(%rip), %rax
+	pxor	%xmm0, %xmm0
+	.irp	o, 0, 16, 32, 48, 64, 80
+	movups	%xmm0, \o(%rax)
+	.endr
+	movl	$112, (%rax)
+	movl	$0x100, 60(%rax)		/* and none of our files */
+	leaq	112(%rax), %rcx
+	movq	%rcx, 104(%rax)
+	movq	$0, 96(%rax)
+	addq	$72, %rsp
+	popq	%rdx
+	popq	%rcx
+	movq	%rax, 8+64(%rsp)
+	movl	$0, 8+32(%rsp)
+	orl	$0x80000, 8+40(%rsp)
+	xorl	%r8d, %r8d
+	xorl	%r9d, %r9d
+	ret
+	.section .rodata
+	.balign	2
 w_cmdexe: .short '\\','c','m','d','.','e','x','e',0
 w_cmdargs: .short 'c','m','d',' ','/','d',' ','/','s',' ','/','c',' '
 	.short	'"'
@@ -3136,6 +5277,96 @@ w_again: .string "/proc/self/again"
 	.balign	2
 w_kinds: .short	'L','Y','N','_','F','D','S','=',0
 	.text
+/* does the file w_path begin with #! ? > rax the arguments for who runs it: PROGRAM, ARGUMENT when there is, the file r12, and those of r13 from 1 on; 0 no */
+	.section .bss.core,"aw",@nobits
+	.balign	8
+w_hashed: .skip	8
+w_others: .skip	8
+w_hashv: .skip	8*1024
+w_hasht: .skip	520
+	.text
+.Lwx_hash:
+	WIN	96
+	pushq	%rbx
+	pushq	%rsi
+	pushq	%rdi
+	subq	$72, %rsp
+	leaq	w_path(%rip), %rcx
+	movl	$0x80000000, %edx
+	movl	$7, %r8d
+	xorl	%r9d, %r9d
+	movl	$3, 32(%rsp)
+	movl	$0x80, 40(%rsp)
+	movq	$0, 48(%rsp)
+	WCALL	create
+	cmpq	$-1, %rax
+	je	8f
+	movq	%rax, %rbx
+	movq	%rax, %rcx
+	leaq	w_hasht(%rip), %rdx
+	movl	$510, %r8d
+	leaq	56(%rsp), %r9
+	movl	$0, 56(%rsp)
+	movq	$0, 32(%rsp)
+	WCALL	read
+	movq	%rbx, %rcx
+	WCALL	close
+	movl	56(%rsp), %ecx
+	leaq	w_hasht(%rip), %rsi
+	movw	$10, (%rsi,%rcx)
+	cmpw	$'#'|'!'<<8, (%rsi)
+	jne	8f
+	addq	$2, %rsi
+	leaq	w_hashv(%rip), %rdi
+	movl	$2, %ecx			/* the program, and all the rest is one argument */
+1:	cmpb	$' ', (%rsi)
+	jne	2f
+	incq	%rsi
+	jmp	1b
+2:	cmpb	$10, (%rsi)
+	je	5f
+	movq	%rsi, (%rdi)
+	addq	$8, %rdi
+3:	movb	(%rsi), %al
+	cmpb	$10, %al
+	je	5f
+	incq	%rsi
+	cmpl	$1, %ecx
+	je	3b
+	cmpb	$' ', %al
+	jne	3b
+	movb	$0, -1(%rsi)
+	decl	%ecx
+	jmp	1b
+5:	movb	$0, (%rsi)
+	cmpb	$13, -1(%rsi)
+	jne	51f
+	movb	$0, -1(%rsi)
+51:	leaq	w_hashv(%rip), %rax
+	cmpq	%rax, %rdi
+	je	8f
+	movq	%r12, (%rdi)
+	addq	$8, %rdi
+	movl	$1, %ecx
+	cmpq	$0, (%r13)
+	je	7f
+6:	movq	(%r13,%rcx,8), %rax
+	movq	%rax, (%rdi)
+	addq	$8, %rdi
+	incl	%ecx
+	testq	%rax, %rax
+	je	71f
+	cmpl	$1000, %ecx
+	jb	6b
+7:	movq	$0, (%rdi)
+71:	leaq	w_hashv(%rip), %rax
+	jmp	9f
+8:	xorl	%eax, %eax
+9:	addq	$72, %rsp
+	popq	%rdi
+	popq	%rsi
+	popq	%rbx
+	WOUT
 /* the text rsi goes to rdi with 16 bits each letter, and a zero; rdi is where the zero is */
 .Lwx_wide:
 	pushq	%rsi
@@ -3171,6 +5402,30 @@ w_kinds: .short	'L','Y','N','_','F','D','S','=',0
 	movq	%r12, %rdi
 	cmpb	$'/', (%rsi)			/* /c/x is C:/x for others */
 	jne	1f
+	cmpl	$0, w_others(%rip)
+	je	12f
+	cmpl	$'/'|'t'<<8|'m'<<16|'p'<<24, (%rsi)
+	jne	12f
+	cmpb	$'/', 4(%rsi)
+	jne	12f
+	pushq	%rsi
+	pushq	%rdi
+	pushq	%rbp
+	movq	%rsp, %rbp
+	andq	$-16, %rsp
+	subq	$32, %rsp
+	movl	$4000, %ecx
+	movq	%rdi, %rdx
+	WCALL	temp				/* it ends with \ */
+	leave
+	popq	%rdi
+	popq	%rsi
+	testl	%eax, %eax
+	je	12f
+	leaq	(%rdi,%rax,2), %rdi
+	addq	$5, %rsi
+	jmp	1f
+12:
 	movzbl	1(%rsi), %eax
 	orl	$32, %eax
 	subl	$'a', %eax
@@ -3271,7 +5526,10 @@ w_wait:	subq	$8*64+56, %rsp
 1:	xorl	%edi, %edi			/* those that still go on */
 	xorl	%ecx, %ecx
 	leaq	w_kid(%rip), %rsi
-2:	movl	8(%rsi), %eax
+2:	movl	20(%rsi), %eax
+	cmpl	%eax, w_deep(%rip)
+	jne	4f
+	movl	8(%rsi), %eax
 	testl	%eax, %eax
 	je	4f
 	testl	%r12d, %r12d
@@ -3330,6 +5588,7 @@ w_wait:	subq	$8*64+56, %rsp
 	movl	$11, %ecx
 65:	movl	%ecx, 16(%rsi)
 	movl	$1, 12(%rsi)
+	call	win_goes
 	movq	%r15, %rcx
 	WCALL	close
 	movq	$0, (%rsi)
@@ -3341,7 +5600,330 @@ w_wait:	subq	$8*64+56, %rsp
 	movl	%ecx, (%r13)
 9:	addq	$8*64+56, %rsp
 	ret
+/* PR_SET_PDEATHSIG: it ends when who starts it does. For the program that this one is going to be (w_exec): it goes to a job of ours, that ends with us */
+	.section .bss.core,"aw",@nobits
+	.balign	16
+w_dies:	.skip	8
+w_job:	.skip	8
+w_joblim: .skip	144
+w_procs: .skip	576				/* PROCESSENTRY32W: 8 which one  32 who started it */
+	.set	WTREE, 256
+w_tree:	.skip	16*WTREE			/* 0 which one  8 when it began */
+w_treend: .skip 8				/* when the first of them ended, -1 it goes on */
+	.set	WGONE, 64
+w_gone:	.skip	32*WGONE			/* children that ended and were waited for: 0 which one  8 when it began  16 and ended */
+w_gonen: .skip	8				/* where the next one goes */
+	.text
+w_prctl:
+	cmpl	$1, %r12d
+	jne	w_zero
+	cmpl	$0, w_deep(%rip)
+	je	w_zero
+	movl	%r13d, w_dies(%rip)
+	jmp	w_zero
+/* the process rcx (its handle) goes to our job */
+win_tojob:
+	WIN	64
+	movq	%rcx, 48(%rsp)
+	movq	w_job(%rip), %rax
+	testq	%rax, %rax
+	jne	1f
+	xorl	%ecx, %ecx
+	xorl	%edx, %edx
+	WCALL	job
+	testq	%rax, %rax
+	je	9f
+	movq	%rax, w_job(%rip)
+	movl	$0x3000, w_joblim+16(%rip)	/* they end when nobody has it, and those that they start do not go in */
+	movq	%rax, %rcx
+	movl	$9, %edx
+	leaq	w_joblim(%rip), %r8
+	movl	$144, %r9d
+	WCALL	jobset
+	movq	w_job(%rip), %rax
+1:	movq	%rax, %rcx
+	movq	48(%rsp), %rdx
+	WCALL	jobput
+9:	WOUT
+/* the process that the handle rcx is of > rax when it began, rdx when it ended (-1 it goes on). 0 nobody knows */
+win_span:
+	WIN	96
+	movq	%rcx, 72(%rsp)
+	movq	$0, 40(%rsp)
+	movq	$0, 48(%rsp)
+	leaq	40(%rsp), %rdx
+	leaq	48(%rsp), %r8
+	leaq	56(%rsp), %r9
+	leaq	64(%rsp), %rax
+	movq	%rax, 32(%rsp)
+	WCALL	ptimes
+	movq	72(%rsp), %rcx
+	xorl	%edx, %edx
+	WCALL	wait
+	movq	48(%rsp), %rdx
+	testl	%eax, %eax
+	je	1f
+	movq	$-1, %rdx
+1:	movq	40(%rsp), %rax
+	WOUT
+/* the child of the row rsi was waited for: who it was, for kill of those that it leaves. Its handle is still there */
+win_goes:
+	WIN	32
+	movq	(%rsi), %rcx
+	call	win_span
+	movl	w_gonen(%rip), %ecx
+	incl	w_gonen(%rip)
+	andl	$WGONE-1, %ecx
+	shll	$5, %ecx
+	leaq	w_gone(%rip), %r8
+	movq	%rax, 8(%r8,%rcx)
+	movq	%rdx, 16(%r8,%rcx)
+	movl	8(%rsi), %eax
+	movl	%eax, (%r8,%rcx)
+	WOUT
+/* when did the process ecx begin? > rax, 0 it is not there (or it has ended) */
+win_when:
+	WIN	96
+	pushq	%rbx
+	subq	$8, %rsp
+	subq	$64, %rsp
+	movl	%ecx, %r8d
+	movl	$0x101000, %ecx			/* to wait for it, and to ask */
+	xorl	%edx, %edx
+	WCALL	oproc
+	testq	%rax, %rax
+	je	9f
+	movq	%rax, %rbx
+	movq	%rax, %rcx
+	xorl	%edx, %edx
+	WCALL	wait
+	movq	$0, 40(%rsp)
+	testl	%eax, %eax
+	je	1f
+	movq	%rbx, %rcx
+	leaq	40(%rsp), %rdx
+	leaq	48(%rsp), %r8
+	leaq	56(%rsp), %r9
+	leaq	48(%rsp), %rax
+	movq	%rax, 32(%rsp)
+	WCALL	ptimes
+1:	movq	%rbx, %rcx
+	WCALL	close
+	movq	40(%rsp), %rax
+9:	addq	$72, %rsp
+	popq	%rbx
+	WOUT
+/* the process ecx ends > eax 0 it could not be. rdx: when it began, so that it is no other with its number; 0 any */
+win_endit:
+	WIN	64
+	movq	%rdx, 56(%rsp)
+	movl	%ecx, %r8d
+	movl	$0x101001, %ecx
+	xorl	%edx, %edx
+	WCALL	oproc
+	testq	%rax, %rax
+	je	9f
+	movq	%rax, 40(%rsp)
+	cmpq	$0, 56(%rsp)
+	je	1f
+	movq	%rax, %rcx
+	call	win_span
+	movl	$0, 48(%rsp)
+	cmpq	56(%rsp), %rax
+	jne	2f
+1:	movq	40(%rsp), %rcx
+	movl	$0x40000009, %edx
+	WCALL	kill
+	movl	%eax, 48(%rsp)
+2:	movq	40(%rsp), %rcx
+	WCALL	close
+	movl	48(%rsp), %eax
+9:	WOUT
+/* the process ecx, that began at rdx, does not go on: what waits for another one would see it end, and do the next thing */
+win_holdit:
+	WIN	64
+	movq	%rdx, 48(%rsp)
+	movl	%ecx, %r8d
+	movl	$0x101800, %ecx
+	xorl	%edx, %edx
+	WCALL	oproc
+	testq	%rax, %rax
+	je	9f
+	movq	%rax, 40(%rsp)
+	movq	%rax, %rcx
+	call	win_span
+	cmpq	48(%rsp), %rax
+	jne	2f
+	cmpq	$0, w_holds(%rip)
+	jne	1f
+	leaq	w_ntdll(%rip), %rcx
+	WCALL	load
+	movq	%rax, %rcx
+	leaq	w_holdn(%rip), %rdx
+	WCALL	proc
+	movq	%rax, w_holds(%rip)
+	testq	%rax, %rax
+	je	2f
+1:	movq	40(%rsp), %rcx
+	call	*w_holds(%rip)
+2:	movq	40(%rsp), %rcx
+	WCALL	close
+9:	WOUT
+	.section .rodata
+w_ntdll: .string	"ntdll.dll"
+w_holdn: .string	"NtSuspendProcess"
+	.section .bss.core,"aw",@nobits
+	.balign	8
+w_holds: .skip	8
+	.text
+/* all that the process edi started, and those that they started, at once: first none goes on, then they end */
+win_endtree:
+	WIN	64
+	pushq	%rbx
+	pushq	%rsi
+	pushq	%rdi
+	pushq	%r12
+	subq	$32, %rsp
+	/* when it was there has to be known: Windows gives the number of who ended to another one, and leaves it written in the children of the first */
+	movl	%edi, w_tree(%rip)
+	movq	$-1, w_treend(%rip)
+	leaq	w_kid(%rip), %rsi
+	movl	$WKIDS, %ecx
+101:	cmpl	%edi, 8(%rsi)
+	je	102f
+	addq	$32, %rsi
+	decl	%ecx
+	jne	101b
+	jmp	103f
+102:	movq	(%rsi), %rcx
+	testq	%rcx, %rcx
+	je	103f
+	call	win_span
+	movq	%rdx, w_treend(%rip)
+	jmp	106f
+103:	leaq	w_gone(%rip), %rsi		/* the last one that had it */
+	movl	w_gonen(%rip), %edx
+	movl	$WGONE, %ecx
+104:	decl	%edx
+	andl	$WGONE-1, %edx
+	movl	%edx, %eax
+	shll	$5, %eax
+	cmpl	%edi, (%rsi,%rax)
+	je	105f
+	decl	%ecx
+	jne	104b
+	movl	%edi, %ecx
+	call	win_when1
+	jmp	106f
+105:	movq	16(%rsi,%rax), %rdx
+	movq	%rdx, w_treend(%rip)
+	movq	8(%rsi,%rax), %rax
+106:	movq	%rax, w_tree+8(%rip)
+	testq	%rax, %rax
+	je	9f
+	movl	$1, %r12d			/* how many are known */
+	movl	$2, %ecx
+	xorl	%edx, %edx
+	WCALL	snap
+	cmpq	$-1, %rax
+	je	9f
+	movq	%rax, %rbx
+	/* who starts another one is before it in the list, most of the times: twice is enough */
+	movl	$2, %esi
+1:	movl	$568, w_procs(%rip)
+	movq	%rbx, %rcx
+	leaq	w_procs(%rip), %rdx
+	WCALL	pfirst
+2:	testl	%eax, %eax
+	je	6f
+	leaq	w_tree(%rip), %rdi
+	movl	%r12d, %ecx
+	movl	w_procs+32(%rip), %eax
+	movl	w_procs+8(%rip), %edx
+3:	cmpl	(%rdi), %edx
+	je	5f				/* it is there */
+	cmpl	(%rdi), %eax
+	je	4f
+	addq	$16, %rdi
+	decl	%ecx
+	jne	3b
+	jmp	5f
+4:	cmpl	$WTREE, %r12d
+	jae	5f
+	movl	%edx, %ecx
+	call	win_when1
+	testq	%rax, %rax
+	je	5f
+	cmpq	8(%rdi), %rax			/* one that was before it is of another one that had that number */
+	jb	5f
+	leaq	w_tree(%rip), %rcx		/* and so is one that came when it was over */
+	cmpq	%rcx, %rdi
+	jne	41f
+	cmpq	w_treend(%rip), %rax
+	ja	5f
+41:
+	movl	%r12d, %ecx
+	shll	$4, %ecx
+	leaq	w_tree(%rip), %rdi
+	addq	%rcx, %rdi
+	movq	%rax, 8(%rdi)
+	movl	w_procs+8(%rip), %eax
+	movl	%eax, (%rdi)
+	incl	%r12d
+5:	movq	%rbx, %rcx
+	leaq	w_procs(%rip), %rdx
+	WCALL	pnext
+	jmp	2b
+6:	decl	%esi
+	jne	1b
+	movq	%rbx, %rcx
+	WCALL	close
+	movl	%r12d, %ebx
+77:	decl	%ebx
+	js	7f
+	movl	%ebx, %ecx
+	shll	$4, %ecx
+	leaq	w_tree(%rip), %rax
+	movq	8(%rax,%rcx), %rdx
+	movl	(%rax,%rcx), %ecx
+	subq	$32, %rsp
+	call	win_holdit
+	addq	$32, %rsp
+	jmp	77b
+7:	decl	%r12d
+	jle	9f
+	movl	%r12d, %ecx
+	shll	$4, %ecx
+	leaq	w_tree(%rip), %rax
+	movq	8(%rax,%rcx), %rdx
+	movl	(%rax,%rcx), %ecx
+	call	win_endit1
+	jmp	7b
+9:	addq	$32, %rsp
+	popq	%r12
+	popq	%rdi
+	popq	%rsi
+	popq	%rbx
+	WOUT
+win_when1: subq	$40, %rsp
+	call	win_when
+	addq	$40, %rsp
+	ret
+win_endit1: subq $40, %rsp
+	call	win_endit
+	addq	$40, %rsp
+	ret
 w_killc:					/* r12 which one, less than 0 the group that it leads  r13 with what */
+	testl	%r12d, %r12d
+	jns	11f
+	testl	%r13d, %r13d
+	je	11f
+	movl	%r12d, %edi
+	negl	%edi
+	subq	$8, %rsp
+	call	win_endtree
+	addq	$8, %rsp
+11:
 	movl	%r12d, %eax
 	negl	%eax
 	cmovsl	%r12d, %eax
@@ -3361,7 +5943,26 @@ w_killc:					/* r12 which one, less than 0 the group that it leads  r13 with wha
 	je	4f
 	leal	128(%r13), %ecx			/* ourselves */
 	WCALL	exit
-3:	addq	$40, %rsp
+3:	testl	%r13d, %r13d			/* one that we did not start */
+	jne	31f
+	movl	%edi, %ecx
+	call	win_when1
+	testq	%rax, %rax
+	jne	4f
+	jmp	32f
+31:	leaq	w_gone(%rip), %rsi		/* one that was ours and was waited for is not there: who has its number now is somebody else */
+	movl	$WGONE, %ecx
+33:	cmpl	%edi, (%rsi)
+	je	32f
+	addq	$32, %rsi
+	decl	%ecx
+	jne	33b
+	movl	%edi, %ecx
+	xorl	%edx, %edx
+	call	win_endit1
+	testl	%eax, %eax
+	jne	4f
+32:	addq	$40, %rsp
 	movq	$-3, %rax
 	ret
 4:	addq	$40, %rsp
@@ -3409,6 +6010,7 @@ wsn_all:
 	.string	"WSAPoll"
 	.string	"WSADuplicateSocketW"
 	.string	"WSASocketW"
+	.string	"WSAIoctl"
 	.byte	0
 w_neterrs: .short 10035,11, 10036,115, 10037,114, 10061,111, 10060,110, 10051,101, 10065,113, 10048,98, 10013,13, 10054,104, 10053,103, 10057,107, 10049,99, 10047,97
 	.short	10022,22, 10038,88, 10040,90, 10043,93, 10055,105, 10056,106, 10058,108, 10004,4, 10009,9, 10014,14, 10024,24, 0,5
@@ -3436,6 +6038,7 @@ ws_closesocket: .skip 8
 ws_WSAPoll: .skip 8
 ws_WSADuplicateSocketW: .skip 8
 ws_WSASocketW: .skip 8
+ws_WSAIoctl: .skip 8
 w_proto: .skip 640
 w_far:	.skip	8				/* the other end of the pipe of w_exec */
 ws_there: .skip 8
@@ -3550,6 +6153,8 @@ w_socket:					/* r12 family  r13 kind and flags  r14 protocol */
 	call	win_net
 	addq	$8, %rsp
 	movl	%r12d, %ecx
+	cmpl	$1, %ecx
+	je	w_socketunix
 	cmpl	$2, %ecx
 	je	1f
 	cmpl	$10, %ecx
@@ -3586,6 +6191,258 @@ win_gotconn:					/* rax a new connection, r13d its flags > its number */
 	jmp	w_many
 8:	movq	$-97, %rax
 	ret
+/* One of this computer only, that has the name of a file. Windows has them from 10 1803 on; before (and where they are not there) it is one of TCP that only this
+ * computer reaches, and the file says at which door and what has to be said first: who cannot read the file does not come in. Its row says at 28: 1 that  2 one of
+ * those that Windows has */
+w_socketunix:
+	movl	%r13d, %edx
+	andl	$15, %edx
+	cmpl	$1, %edx
+	jne	8b
+	xorl	%r8d, %r8d
+	subq	$40, %rsp
+	call	*ws_socket(%rip)
+	addq	$40, %rsp
+	movl	$2, %edi
+	cmpq	$-1, %rax
+	jne	1f
+	movl	$2, %ecx
+	movl	$1, %edx
+	movl	$6, %r8d
+	subq	$40, %rsp
+	call	*ws_socket(%rip)
+	addq	$40, %rsp
+	movl	$1, %edi
+1:	pushq	%rdi
+	call	win_gotconn
+	popq	%rsi
+	testq	%rax, %rax
+	js	2f
+	movl	%eax, %r15d
+	movl	%eax, %edi
+	call	win_fd
+	movl	%esi, 28(%rax)
+	movl	%r15d, %eax
+2:	ret
+/* the row rax and the place r13 (r14 bytes) are of one of those: its path to w_path. CF: it is another thing */
+win_isunix:
+	cmpl	$3, %r14d
+	jb	9f
+	cmpw	$1, (%r13)
+	jne	9f
+	cmpl	$0, 28(%rax)
+	je	9f
+	pushq	%rax
+	leaq	w_text(%rip), %rdi
+	leaq	2(%r13), %rsi
+	leal	-2(%r14), %ecx
+	cmpl	$108, %ecx
+	jbe	1f
+	movl	$108, %ecx
+1:	cld
+	rep	movsb
+	movb	$0, (%rdi)
+	leaq	w_text(%rip), %rdi
+	leaq	w_path(%rip), %rsi
+	call	win_path
+	popq	%rax
+	clc
+	ret
+9:	stc
+	ret
+/* w_path as those of Windows want it: w_place > r8d its bytes */
+win_unixplace:
+	leaq	w_path(%rip), %rcx
+	leaq	w_place+2(%rip), %rdi
+	movl	$108, %esi
+	movw	$1, -2(%rdi)
+	subq	$8, %rsp
+	call	win_utf
+	addq	$8, %rsp
+	movl	$110, %r8d
+	leaq	w_place(%rip), %rdx
+	ret
+	.section .bss.core,"aw",@nobits
+	.balign	16
+w_door:	.skip	32				/* the file of one that is not of Windows: LYNSOCK, 0; its port as it goes in an address; 16 bytes that nobody knows */
+	.text
+/* the file w_path and w_door: edx 1 it is written, 0 it is read > rax 0 */
+win_doorfile:
+	WIN	96
+	pushq	%rbx
+	pushq	%r12
+	subq	$64, %rsp
+	movl	%edx, %r12d
+	leaq	w_path(%rip), %rcx
+	movl	$0x80000000, %edx
+	movl	$7, %r8d
+	xorl	%r9d, %r9d
+	movl	$3, 32(%rsp)
+	testl	%r12d, %r12d
+	je	1f
+	movl	$0x40000000, %edx
+	movl	$1, 32(%rsp)
+1:	movl	$0x80, 40(%rsp)
+	movq	$0, 48(%rsp)
+	WCALL	create
+	cmpq	$-1, %rax
+	je	8f
+	movq	%rax, %rbx
+	movq	%rax, %rcx
+	leaq	w_door(%rip), %rdx
+	movl	$32, %r8d
+	leaq	56(%rsp), %r9
+	movq	$0, 32(%rsp)
+	testl	%r12d, %r12d
+	je	2f
+	WCALL	write
+	jmp	3f
+2:	WCALL	read
+3:	movq	%rbx, %rcx
+	WCALL	close
+	cmpl	$32, 56(%rsp)
+	movq	$-111, %rax
+	jne	9f
+	movabsq	$'L'|'Y'<<8|'N'<<16|'S'<<24|'O'<<32|'C'<<40|'K'<<48, %rcx
+	cmpq	%rcx, w_door(%rip)
+	jne	9f
+	xorl	%eax, %eax
+	jmp	9f
+8:	call	win_err
+9:	addq	$64, %rsp
+	popq	%r12
+	popq	%rbx
+	WOUT
+win_doorplace:					/* its door as an address: w_place, 16 bytes */
+	leaq	w_place(%rip), %rdx
+	movq	$2, (%rdx)
+	movq	$0, 8(%rdx)
+	movl	$0x0100007f, 4(%rdx)
+	movzwl	w_door+8(%rip), %eax
+	movw	%ax, 2(%rdx)
+	movl	$16, %r8d
+	ret
+/* the connection rcx is somebody who came: does it say what it has to? 2 seconds at most > ZF */
+win_doorask:
+	WIN	96
+	pushq	%rbx
+	pushq	%rsi
+	pushq	%rdi
+	subq	$88, %rsp
+	movq	%rcx, %rbx
+	movl	$0, 48(%rsp)			/* it waits, whatever who listens does */
+	movl	$0x8004667e, %edx
+	leaq	48(%rsp), %r8
+	call	*ws_ioctlsocket(%rip)
+	movl	$2000, 48(%rsp)
+	movq	%rbx, %rcx
+	movl	$0xffff, %edx
+	movl	$0x1006, %r8d
+	leaq	48(%rsp), %r9
+	movl	$4, 32(%rsp)
+	call	*ws_setsockopt(%rip)
+	xorl	%esi, %esi
+1:	movq	%rbx, %rcx
+	leaq	64(%rsp,%rsi), %rdx
+	movl	$16, %r8d
+	subl	%esi, %r8d
+	xorl	%r9d, %r9d
+	call	*ws_recv(%rip)
+	testl	%eax, %eax
+	jle	2f
+	addl	%eax, %esi
+	cmpl	$16, %esi
+	jb	1b
+	movl	$0, 48(%rsp)
+	movq	%rbx, %rcx
+	movl	$0xffff, %edx
+	movl	$0x1006, %r8d
+	leaq	48(%rsp), %r9
+	movl	$4, 32(%rsp)
+	call	*ws_setsockopt(%rip)
+	movq	64(%rsp), %rax
+	xorq	w_door+16(%rip), %rax
+	movq	72(%rsp), %rcx
+	xorq	w_door+24(%rip), %rcx
+	orq	%rcx, %rax
+	jmp	3f
+2:	movl	$1, %eax
+3:	addq	$88, %rsp
+	popq	%rdi
+	popq	%rsi
+	popq	%rbx
+	testq	%rax, %rax
+	WOUT
+w_connectunix:
+	cmpl	$2, 28(%rax)
+	je	1f
+	movq	(%rax), %r15
+	xorl	%edx, %edx
+	subq	$8, %rsp
+	call	win_doorfile
+	addq	$8, %rsp
+	testq	%rax, %rax
+	js	9f
+	call	win_doorplace
+	movq	%r15, %rcx
+	subq	$40, %rsp
+	call	*ws_connect(%rip)
+	testl	%eax, %eax
+	jne	win_netret
+	movq	%r15, %rcx
+	leaq	w_door+16(%rip), %rdx
+	movl	$16, %r8d
+	xorl	%r9d, %r9d
+	call	*ws_send(%rip)
+	addq	$40, %rsp
+	xorl	%eax, %eax
+9:	ret
+1:	movq	(%rax), %r15
+	call	win_unixplace
+	movq	%r15, %rcx
+	subq	$40, %rsp
+	call	*ws_connect(%rip)
+	jmp	win_netret
+w_bindunix:
+	movq	%rax, %rsi
+	movq	(%rax), %r15
+	cmpl	$2, 28(%rax)
+	je	1f
+	movq	$0, w_door+8(%rip)
+	call	win_doorplace
+	movq	%r15, %rcx
+	subq	$40, %rsp
+	call	*ws_bind(%rip)
+	testl	%eax, %eax
+	jne	win_netret
+	movl	$16, w_placen(%rip)
+	movq	%r15, %rcx
+	leaq	w_place(%rip), %rdx
+	leaq	w_placen(%rip), %r8
+	call	*ws_getsockname(%rip)
+	movabsq	$'L'|'Y'<<8|'N'<<16|'S'<<24|'O'<<32|'C'<<40|'K'<<48, %rcx
+	movq	%rcx, w_door(%rip)
+	movzwl	w_place+2(%rip), %eax
+	movq	%rax, w_door+8(%rip)
+	leaq	w_door+16(%rip), %rcx
+	movl	$16, %edx
+	WCALL	rand
+	addq	$40, %rsp
+	movups	w_door+16(%rip), %xmm0		/* who listens keeps it */
+	movups	%xmm0, 64(%rsi)
+	movl	$1, %edx
+	subq	$8, %rsp
+	call	win_doorfile
+	addq	$8, %rsp
+	cmpq	$-17, %rax
+	jne	2f
+	movq	$-98, %rax			/* it is somebody's */
+2:	ret
+1:	call	win_unixplace
+	movq	%r15, %rcx
+	subq	$40, %rsp
+	call	*ws_bind(%rip)
+	jmp	win_netret
 /* the connection rax is not for the programs that we start, as all others here: Windows gives it to them. rax stays */
 win_ours:
 	pushq	%rax
@@ -3600,10 +6457,15 @@ win_ours:
 w_connect:					/* r12 it  r13 whom  r14 bytes */
 	call	win_conn
 	jc	w_nosock
+	pushq	%rcx
+	call	win_isunix
+	popq	%rcx
+	jnc	w_connectunix
 	movq	%rcx, %r15
 	movq	%r13, %rdi
 	movl	%r14d, %ecx
 	call	win_place
+	call	win_near
 	movq	%r15, %rcx
 	subq	$40, %rsp
 	call	*ws_connect(%rip)
@@ -3617,8 +6479,46 @@ w_connect:					/* r12 it  r13 whom  r14 bytes */
 	jne	1f
 	movq	$-115, %rax
 1:	ret
+/* the connection r15 goes to w_place (r8d bytes). In this computer? Then who says no is believed at once: Windows asks three times, in two seconds */
+win_near:
+	leaq	w_place(%rip), %rdx
+	cmpw	$2, (%rdx)
+	jne	1f
+	cmpb	$127, 4(%rdx)
+	je	2f
+	ret
+1:	cmpw	$23, (%rdx)			/* ::1 */
+	jne	9f
+	cmpq	$0, 8(%rdx)
+	jne	9f
+	movabsq	$1<<56, %rax
+	cmpq	%rax, 16(%rdx)
+	jne	9f
+2:	pushq	%r8
+	pushq	%rdx
+	subq	$96, %rsp
+	movl	$254|254<<16, 72(%rsp)		/* TCP_INITIAL_RTO_NO_SYN_RETRANSMISSIONS */
+	movq	%r15, %rcx
+	movl	$0x98000011, %edx		/* SIO_TCP_INITIAL_RTO */
+	leaq	72(%rsp), %r8
+	movl	$4, %r9d
+	movq	$0, 32(%rsp)
+	movq	$0, 40(%rsp)
+	leaq	76(%rsp), %rax
+	movq	%rax, 48(%rsp)
+	movq	$0, 56(%rsp)
+	movq	$0, 64(%rsp)
+	call	*ws_WSAIoctl(%rip)
+	addq	$96, %rsp
+	popq	%rdx
+	popq	%r8
+9:	ret
 w_bind:	call	win_conn
 	jc	w_nosock
+	pushq	%rcx
+	call	win_isunix
+	popq	%rcx
+	jnc	w_bindunix
 	movq	%rcx, %r15
 	movq	%r13, %rdi
 	movl	%r14d, %ecx
@@ -3656,7 +6556,23 @@ w_accept:					/* r12 it  r13 where to say who  r14 room  r15 flags of accept4 (r
 	addq	$40, %rsp
 	cmpq	$-1, %rax
 	je	win_neterr
-	pushq	%rax
+	cmpl	$1, 28(%rsi)			/* the file has what who comes has to say */
+	jne	1f
+	movups	64(%rsi), %xmm0
+	movups	%xmm0, w_door+16(%rip)
+	movq	%rax, %rdi
+	movq	%rax, %rcx
+	subq	$8, %rsp
+	call	win_doorask
+	leaq	8(%rsp), %rsp
+	movq	%rdi, %rax
+	je	1f
+	movq	%rdi, %rcx
+	subq	$40, %rsp
+	call	*ws_closesocket(%rip)
+	addq	$40, %rsp
+	jmp	w_accept
+1:	pushq	%rax
 	movq	%r13, %rdi
 	movq	%r14, %rsi
 	call	win_unplace
@@ -4162,3 +7078,255 @@ w_pembegin: .string "-----BEGIN CERTIFICATE-----\n"
 w_pemend: .string "\n-----END CERTIFICATE-----\n"
 w_b64:	.ascii	"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 	.text
+
+/* ---- the DLLs of Windows, for std/w32.lyn: win_call, win_dll.. (sys.S). In Linux all of them give 0 ----------------------------------- */
+	.text
+	.irp	f, call, dll, events, proc, window
+w_ui_\f:
+	movq	%r12, %rdi
+	movq	%r13, %rsi
+	movq	%r14, %rdx
+	jmp	uw_\f
+	.endr
+uw_dll:						/* rdi the name of one > its handle */
+	xorl	%eax, %eax
+	cmpq	$0, w_top(%rip)
+	je	9f
+	WIN	32
+	movq	%rdi, %rcx
+	WCALL	load
+	WOUT
+9:	ret
+uw_proc:					/* rdi its handle, rsi the name of a function > where it is */
+	xorl	%eax, %eax
+	testq	%rdi, %rdi
+	je	9f
+	WIN	32
+	movq	%rdi, %rcx
+	movq	%rsi, %rdx
+	WCALL	proc
+	WOUT
+9:	ret
+uw_call:					/* rdi a function of Windows, rsi its numbers, 8 bytes each, edx how many (up to 16) > what it gives */
+	xorl	%eax, %eax
+	testq	%rdi, %rdi
+	je	9f
+	WIN	160
+	pushq	%rbx
+	pushq	%rsi
+	pushq	%rdi
+	pushq	%r12
+	movq	%rdi, %rbx
+	movq	%rsi, %r12
+	subq	$144, %rsp
+	xorl	%ecx, %ecx
+1:	cmpl	%edx, %ecx
+	jae	2f
+	cmpl	$16, %ecx
+	jae	2f
+	movq	(%r12,%rcx,8), %rax
+	movq	%rax, (%rsp,%rcx,8)
+	incl	%ecx
+	jmp	1b
+2:	movq	(%rsp), %rcx
+	movq	8(%rsp), %rdx
+	movq	16(%rsp), %r8
+	movq	24(%rsp), %r9
+	call	*%rbx
+	addq	$144, %rsp
+	popq	%r12
+	popq	%rdi
+	popq	%rsi
+	popq	%rbx
+	WOUT
+9:	ret
+/* The window. rdi its room, that std/w32.lyn makes: 0 the window  8 how many of what it says were read  16 and written  24 the pointer  32 40 the smallest size
+ * 48 1 it draws its own title  56 the picture that it shows (0 none), 64 72 its size, 80 what it is as Windows wants it  88 how much the edge of a big one takes
+ * 128.. functions of Windows: 128 DefWindowProcW 136 SetCursor 144 BeginPaint 152 EndPaint 160 StretchDIBits 168 IsZoomed 176 GetQueueStatus 184
+ * MsgWaitForMultipleObjects   256.. what it says: 64 of 32 bytes, 0 what  8 16 with what
+ * > who answers for it, for RegisterClassExW */
+	.section .bss.core,"aw",@nobits
+	.balign	8
+w_ui:	.skip	8
+	.text
+uw_window:
+	xorl	%eax, %eax
+	cmpq	$0, w_top(%rip)
+	je	9f
+	movq	%rdi, w_ui(%rip)
+	leaq	win_answers(%rip), %rax
+9:	ret
+uw_events:					/* a file that has something to say when the window has (for poll) > its number, -1 there is none */
+	movl	$-1, %eax
+	cmpq	$0, w_ui(%rip)
+	je	9f
+	call	win_newfd
+	jc	8f
+	movl	$8, 8(%rax)
+	movq	$0, (%rax)
+	movl	%edx, %eax
+9:	ret
+8:	movl	$-1, %eax
+	ret
+/* Windows calls this one: rcx the window, edx what happens, r8 r9 with what */
+win_answers:
+	pushq	%rbx
+	pushq	%rsi
+	pushq	%rdi
+	pushq	%r12
+	subq	$232, %rsp			/* 112 PAINTSTRUCT (72)  192 r8  200 r9  208 rcx  216 edx */
+	movq	w_ui(%rip), %rbx
+	movq	%r8, 192(%rsp)
+	movq	%r9, 200(%rsp)
+	movq	%rcx, 208(%rsp)
+	movl	%edx, 216(%rsp)
+	cmpl	$5, %edx			/* another size */
+	je	.Lwu_size
+	cmpl	$7, %edx			/* the keys are for it, or not */
+	je	.Lwu_say
+	cmpl	$8, %edx
+	je	.Lwu_say
+	cmpl	$0x10, %edx			/* it should close */
+	je	.Lwu_say
+	cmpl	$0x14, %edx			/* clean it: nobody has to */
+	je	.Lwu_one
+	cmpl	$0x0f, %edx
+	je	.Lwu_paint
+	cmpl	$0x20, %edx
+	je	.Lwu_pointer
+	cmpl	$0x24, %edx
+	je	.Lwu_least
+	cmpl	$0x83, %edx
+	jb	.Lwu_usual
+	cmpl	$0x86, %edx
+	jbe	.Lwu_edge
+	cmpl	$0x106, %edx			/* a letter with Alt: without a noise */
+	je	.Lwu_none
+.Lwu_usual:
+	movq	208(%rsp), %rcx
+	movl	216(%rsp), %edx
+	movq	192(%rsp), %r8
+	movq	200(%rsp), %r9
+	call	*128(%rbx)
+	jmp	.Lwu_out
+.Lwu_size:
+	cmpq	$1, %r8				/* it is only small now */
+	je	.Lwu_none
+.Lwu_say:
+	movq	16(%rbx), %rax
+	movq	%rax, %rcx
+	subq	8(%rbx), %rcx
+	cmpq	$64, %rcx
+	jae	.Lwu_none
+	movl	%eax, %ecx
+	andl	$63, %ecx
+	shll	$5, %ecx
+	leaq	256(%rbx,%rcx), %rcx
+	movl	%edx, %edx
+	movq	%rdx, (%rcx)
+	movq	%r8, 8(%rcx)
+	movq	%r9, 16(%rcx)
+	incq	%rax
+	movq	%rax, 16(%rbx)
+	cmpl	$7, %edx			/* the system has to know too */
+	je	.Lwu_usual
+	cmpl	$8, %edx
+	je	.Lwu_usual
+.Lwu_none:
+	xorl	%eax, %eax
+	jmp	.Lwu_out
+.Lwu_one:
+	movl	$1, %eax
+	jmp	.Lwu_out
+.Lwu_paint:
+	leaq	112(%rsp), %rdx
+	call	*144(%rbx)
+	movq	56(%rbx), %rcx			/* the picture, as it was */
+	testq	%rcx, %rcx
+	je	1f
+	movq	%rcx, 72(%rsp)
+	movq	80(%rbx), %rcx
+	movq	%rcx, 80(%rsp)
+	movl	72(%rbx), %ecx
+	negl	%ecx
+	movq	80(%rbx), %rdx
+	movl	%ecx, 8(%rdx)
+	movq	%rax, %rcx
+	xorl	%edx, %edx
+	xorl	%r8d, %r8d
+	movl	64(%rbx), %r9d
+	movl	72(%rbx), %eax
+	movq	%rax, 32(%rsp)
+	movq	$0, 40(%rsp)
+	movq	$0, 48(%rsp)
+	movq	%r9, 56(%rsp)
+	movq	%rax, 64(%rsp)
+	movq	$0, 88(%rsp)
+	movq	$0xcc0020, 96(%rsp)
+	call	*160(%rbx)
+1:	movq	208(%rsp), %rcx
+	leaq	112(%rsp), %rdx
+	call	*152(%rbx)
+	jmp	.Lwu_none
+.Lwu_pointer:
+	cmpw	$1, %r9w
+	jne	.Lwu_usual
+	movq	24(%rbx), %rcx
+	testq	%rcx, %rcx
+	je	.Lwu_usual
+	call	*136(%rbx)
+	jmp	.Lwu_one
+.Lwu_least:
+	movq	32(%rbx), %rax
+	testq	%rax, %rax
+	je	.Lwu_usual
+	movl	%eax, 24(%r9)
+	movq	40(%rbx), %rax
+	movl	%eax, 28(%r9)
+	jmp	.Lwu_none
+.Lwu_edge:					/* 83 how much of it is edge  84 where is the mouse  85 86 draw the edge */
+	cmpl	$1, 48(%rbx)
+	jne	.Lwu_usual
+	cmpl	$0x84, %edx
+	je	.Lwu_one
+	cmpl	$0x85, %edx
+	je	.Lwu_none
+	cmpl	$0x86, %edx
+	je	.Lwu_one
+	testq	%r8, %r8
+	je	.Lwu_none
+	call	*168(%rbx)
+	testl	%eax, %eax
+	je	.Lwu_none
+	movl	88(%rbx), %eax			/* a big one goes beyond the screen by its edge */
+	movq	200(%rsp), %r9
+	addl	%eax, (%r9)
+	addl	%eax, 4(%r9)
+	subl	%eax, 8(%r9)
+	subl	%eax, 12(%r9)
+	jmp	.Lwu_none
+.Lwu_out:
+	addq	$232, %rsp
+	popq	%r12
+	popq	%rdi
+	popq	%rsi
+	popq	%rbx
+	ret
+/* has the window something to say? > eax. As the others: rsp a multiple of 16 less 8 */
+win_uihas:
+	pushq	%rbx
+	subq	$32, %rsp
+	movq	w_ui(%rip), %rbx
+	xorl	%eax, %eax
+	testq	%rbx, %rbx
+	je	1f
+	movq	8(%rbx), %rcx
+	cmpq	16(%rbx), %rcx
+	movl	$1, %eax
+	jne	1f
+	movl	$0x4ff, %ecx
+	call	*176(%rbx)
+	shrl	$16, %eax
+1:	addq	$32, %rsp
+	popq	%rbx
+	ret

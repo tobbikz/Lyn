@@ -2,7 +2,8 @@ m/seed
 i/sys
 i/proc
 i/hash
-/// seed [OUT]                Lyn and its text in one file, for a computer that has none: run there it makes itself again and installs. OUT is target/lyn-linux-x86_64
+/// seed [OUT]                Lyn and its text in one file, for a computer that has none: run there it makes itself again and installs. OUT is target/lyn-linux-x86_64,
+///   or target/lyn-windows-x86_64.exe there
 f/add(to:I,from:S,path:S,name:S)>I/io,fs{
   p:=sys.join(from,path)
   ?sys.is_dir(p){
@@ -27,13 +28,18 @@ f/main()>U/io,fs{
   ?at<0{r=sys.fail("run it with the lyn of a checkout")}
   from:=str_slice(me,0,at)
   out:=sys.join(from,"target/lyn-linux-x86_64")
+  name:="target/release/lyn"
+  ?sys.windows()==true{
+    out=sys.join(from,"target/lyn-windows-x86_64.exe")
+    name="target/release/lyn.exe"
+  }
   ?len(p)>0{out=get(p,0)}
   w:=proc.run([me,"--alone",sys.join(from,"tools/first.lyn"),out],[],"",60000)
   ?get(w,0)!="0"{r=sys.fail(str_concat("it could not be made: ",get(w,1)))}
   start:=get(sys.look(out,true),1)
   to:=c("open",[out,1025,0])
   ?to<0{r=sys.fail(sys.why(out))}
-  n:=add(to,from,str_slice(me,at+1,str_len(me)),"target/release/lyn")
+  n:=add(to,from,str_slice(me,at+1,str_len(me)),name)
   %d~["LICENSE","README.md","src","std","tools"]{n=n+add(to,from,d,d)}
   z:=str_int(start)
   @str_len(z)<16{z=str_concat("0",z)}

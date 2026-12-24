@@ -2,17 +2,37 @@ m/as
 i/x86
 i/sys
 
-/// as [-o OUT] FILE...       files of x86-64 assembly as one program for Linux (a.out), without any other program. @LIST: names from a file
+/// as [-o OUT] FILE...       files of x86-64 assembly as one program (a.out, a.exe), without any other program. It is for the system where it runs:
+///   --linux --windows for the other one. In both `syscall` is what Linux does; for Windows core/win.S goes with it. @LIST: names from a file
 f/main()>U/io,fs{
-  a:=sys.known(args(),""," -o ")
-  out:=sys.value(a,"-o","a.out")
+  a:=sys.known(args(),""," -o --windows --linux ")
+  r:=0
+  win:=sys.windows()
+  xs:=[]
+  %x~a{
+    ?x=="--windows"{win=true}:{?x=="--linux"{win=false}:{xs=push(xs,x)}}
+  }
+  out:="a.out"
+  ?win==true{out="a.exe"}
+  out=sys.value(xs,"-o",out)
   files:=[]
-  %f~sys.names(a," -o "){
+  %f~sys.names(xs," -o "){
     ?str_slice(f,0,1)=="@"{
       %w~str_split(str_replace(read_file(str_slice(f,1,str_len(f))),"\n"," ")," "){?str_contains(w,".S"){files=push(files,w)}}
     }:{files=push(files,f)}
   }
-  ?len(files)==0{r:=sys.fail("which files?")}
-  s:=x86.build(files,out)
-  ?s!=""{r:=sys.fail(s)}
+  ?len(files)==0{r=sys.fail("which files?")}
+  s:=""
+  ?win==true{
+    core:=str_concat(root(),"/src/host/x86_64/core/")
+    files=push(push(files,str_concat(core,"win.S")),str_concat(core,"win_alone.S"))
+    s=x86.build_windows(files,out)
+  }:{s=x86.build(files,out)}
+  ?s!=""{r=sys.fail(s)}
+}
+f/root()>S/io{
+  s:=env_get("LYN_ROOT")
+  ?s!=""{^s}
+  me:=sys.full("/proc/self/exe")
+  ^str_slice(me,0,str_find(me,"/target/"))
 }

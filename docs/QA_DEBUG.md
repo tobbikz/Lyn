@@ -49,6 +49,7 @@ Expectations are `//` comments; each test runs once:
 | `// expect-out: a\|b` | exit is not 0; line N starts with part N |
 | `// env: K=V` | environment for the run |
 | `// args: --flag` | run once as `lyn --flag FILE` |
+| `// limit: 90` | it may take so many seconds (the others, 10, or `-t`) |
 
 `tests/language` has the language, `tests/dogfood` what programs of ours found, `tests/cmd` the commands. Benchmarks: `lyn bench`.
 
@@ -161,7 +162,7 @@ f/main()>U/io{print("hello")}
 ## Commands written in Lyn
 
 `lyn help` lists them: `as build install cat ls cp mv rm mkdir touch head tail wc sort uniq find tree du tee cmp
-pwd which env sleep date echo basename dirname unpack bench`. Each is one file in `tools/cmd`; a new
+pwd which env sleep date echo printf seq basename dirname sh stty tput clear seed gui unpack bench`. Each is one file in `tools/cmd`; a new
 command is a new file, and `lyn NAME` runs it. An option they do not know is an error, never ignored. `std/sys.lyn` is the only one that knows the system.
 
 ```bash
@@ -178,6 +179,10 @@ start decides: `ls`, `sort` and `find` are faster than those of GNU (0.78 to 0.9
 (`src/front/x86_64/prune.S`) and already read: `lyn --images`, that the build calls, leaves one file for each in `target/debug/lyn.images`
 (`src/front/x86_64/image.S`). When the binary, the command or a module of it changed, its text is read as before. `LYN_IMAGES=why` says why
 an image was not used. They start without `--check`: `tests/cmd/bulk.lyn` checks them all. `sort` goes by bytes, as with `LC_ALL=C`.
+
+`lyn sh` is a shell: pipes, `&&`, `for`, `while`, `case`, functions, `<<`, `$((..))`, its files as `#!`. 82 texts give the same as `dash`.
+On Windows it is what `sh` and `/bin/sh` are, for programs of Lyn, and the other commands are `/usr/bin/NAME` there. A program made with `--aot`
+has them when a Lyn started it.
 
 `rm -r` refuses `/`, the current folder and any folder above it, and never follows links.
 

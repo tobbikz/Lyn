@@ -37,7 +37,7 @@ Lyn is not a framework you “pick.” Nobody picks TCP every morning: the world
 
 | Domain | What works today | Still open (optional deepen) |
 |--------|------------------|------------------------------|
-| **Language / systems** | Parse · check · effects · every function as machine code (`jit.S`) · own C library, assembler and linker · `fmt --compact` | Windows and macOS |
+| **Language / systems** | Parse · check · effects · every function as machine code (`jit.S`) · own C library, assembler and linker · `fmt --compact` | macOS |
 | **Agents / AI↔AI wire** | Harness · INTENT · E540 · fleets | More fleet recipes / peer kits |
 | **ML / tensors / AD** | `Ten` · grad/VJP · rewrite twins (`F-ML-03e`) | Auto rewriter **F-ML-04** |
 | **Quantum + PQC (local)** | CPU sim · PQC local (`F-LANG-06c`/`07b`) | QPU HW / HSM → [#459](https://github.com/tobbikz/Lyn/issues/459)/[#460](https://github.com/tobbikz/Lyn/issues/460) |
@@ -95,7 +95,7 @@ timeline
 
 ## Install (easy)
 
-Linux and Windows x86_64 (Windows: the console, see below). Lyn builds itself: its own assembler and linker (`std/x86.lyn`), its own C library. No `cc`, `as`, `ld` or libc.
+Linux and Windows x86_64 (see below). Lyn builds itself: its own assembler and linker (`std/x86.lyn`), its own C library. No `cc`, `as`, `ld` or libc.
 
 On a computer without a Lyn, get `lyn-linux-x86_64` from the [last release](https://github.com/tobbikz/Lyn/releases) and run it. It needs no
 other program, not even a shell:
@@ -121,11 +121,12 @@ target/debug/lyn seed            # target/lyn-linux-x86_64: the file of a releas
 
 `lyn install /opt/lyn` puts it somewhere else. macOS waits for the runtime port: there is nothing to install there yet.
 
-**Windows.** `lyn build --windows` makes `target/lyn.exe`, one file of 460 KB that needs nothing; there `lyn build` makes itself, and the bytes are the same as from Linux. It
-runs programs, `lyn qa`, the commands, `--aot` (a `.exe` of its own), other programs, the network and TLS with the certificates that Windows trusts. What it asks of the
-system is in one file, `src/host/x86_64/core/win.S`. `C:\Users\me` is `/c/Users/me` too. Tried with Wine: 143 of the 160 runs of `lyn qa` pass. Not there yet: windows on
-the screen (`std/gui.lyn`), terminals of its own (`proc.start_terminal`), images of the commands, `lyn seed`, `lyn as` for Windows, the kits that ask `sh`
-(`html_*`, `css_*` and the ones of `pqc`), and programs that `fork` one that has to live beside them.
+**Windows.** `lyn build --windows` makes `target/lyn.exe`, one file of 470 KB that needs nothing; there `lyn build` makes itself, and the bytes are the same as from Linux. It
+runs programs, `lyn qa`, the commands, `--aot` (a `.exe` of its own), other programs, the network and TLS with the certificates that Windows trusts, windows on the screen
+(`std/w32.lyn`), terminals (`proc.start_terminal`), a `fork` that lives beside who made it, `lyn seed`, `lyn install` and `lyn as`. `sh` is `lyn sh`: nothing else has to be
+there. What it asks of the system is in one file, `src/host/x86_64/core/win.S`, by the DLLs that every Windows has. `C:\Users\me` is `/c/Users/me` too.
+Tried with Wine: 163 of the 164 runs of `lyn qa` pass; the other one needs links to folders, that Wine does not make, and passes on Windows. Not there yet: images of the commands (each one
+is read when it starts, some 12 ms), and sessions of TLS that are kept from one process to another.
 
 ---
 
@@ -392,7 +393,7 @@ Same language as humans — one `.lyn` surface. Peers speak **wire**, not chat.
 
 Filed: [#530](https://github.com/tobbikz/Lyn/issues/530). Desktop GUI toolkit (P0): [#531](https://github.com/tobbikz/Lyn/issues/531). Banners in `kits.S`.
 
-**GUI own-UI bar:** products paint every pixel on `gui.canvas` (`std/ui.lyn` kit); the host keeps hover/focus/scroll/edit state. Window, letters and pixels are Lyn too: no GTK, cairo or other library. Linux today; Windows and macOS wait for the runtime port. Runnable example: `lyn examples/studio.lyn`. Bar + toolchain findings: [`docs/GUI_BAR.md`](docs/GUI_BAR.md).
+**GUI own-UI bar:** products paint every pixel on `gui.canvas` (`std/ui.lyn` kit); the host keeps hover/focus/scroll/edit state. Window, letters and pixels are Lyn too: no GTK, cairo or other library. Linux and Windows; macOS waits for the runtime port. Runnable example: `lyn examples/studio.lyn`. Bar + toolchain findings: [`docs/GUI_BAR.md`](docs/GUI_BAR.md).
 
 ---
 
