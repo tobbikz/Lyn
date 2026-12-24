@@ -9660,12 +9660,8 @@ nat_get:
 	movups	%xmm1, 16(%rdi)
 	movq	%rcx, 32(%rdi)
 	ret
-1:	pxor	%xmm0, %xmm0
-	movl	$1, (%rdi)
-	movq	$0, 8(%rdi)
-	movups	%xmm0, 16(%rdi)
-	movl	$0, 32(%rdi)
-	ret
+1:	movl	(%rsi), %edi			/* no list: there is nothing to give, and it is no 0 */
+	call	nat_noget
 2:	movq	%rdx, %rdi
 	movq	%rax, %rsi
 	jmp	get_out
@@ -10323,6 +10319,14 @@ nat_notext:
 	xorl	%eax, %eax
 	call	die
 
+nat_noget:					/* get of a value of the kind edi */
+	andq	$-16, %rsp
+	call	n_tagof
+	movq	%rax, %rsi
+	leaq	n_noget(%rip), %rdi
+	xorl	%eax, %eax
+	call	die
+
 /* the name of the function rdi with its module, m.f > rax */
 	.type	jfull, @function
 jfull:
@@ -10728,6 +10732,7 @@ n_lt:	.string	"<"
 n_gt:	.string	">"
 n_le:	.string	"<="
 n_ge:	.string	">="
+n_noget: .string "E319: `get` takes L as argument 1, and here it gets %s"
 n_notext: .string "E319: `%s` takes S as argument %d, and here it gets %s"
 	.balign	4
 n_tags:	.long	n_tag0-n_tags, n_tagi-n_tags, n_tags_-n_tags, n_tagb-n_tags, n_tagl-n_tags, n_tagf-n_tags, n_tagr-n_tags, n_tagc-n_tags

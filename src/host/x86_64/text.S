@@ -991,6 +991,9 @@ tx_run:
 	call	tx_to
 3:	movq	%r12, %rsi
 	movq	(%rsi), %rdi
+	leaq	t_self(%rip), %rax		/* a name with a byte 1 before is of a tool of ours, that this same program runs (native_try) */
+	cmpb	$1, (%rdi)
+	cmoveq	%rax, %rdi
 	call	execvp@PLT
 	movl	$127, %edi
 	call	_exit@PLT
@@ -1203,6 +1206,10 @@ call_check:
 	testq	%rax, %rax
 	je	.Lcc_core
 	movq	8(%rax), %rdi
+	movq	%r13, %rsi
+	leaq	h_notyet(%rip), %rcx
+	cmpq	%rcx, %rdi
+	je	not_yet
 	call	cc_takes
 	jmp	.Lcc_count
 .Lcc_core:					/* names that are not in sp_tab: here with how many they take */
@@ -1236,6 +1243,8 @@ call_check:
 	leaq	cc_none(%rip), %rdi
 	movq	%r13, %rsi
 	je	9f
+	call	cc_kept
+	je	not_yet
 	movb	$0, (%rax)
 	leaq	1(%rax), %rdx
 	leaq	cc_member(%rip), %rdi
@@ -1266,6 +1275,34 @@ call_check:
 	popq	%rbx
 	ret
 	.size	call_check, .-call_check
+
+/* is rsi, module.name, one that a module of src/lang keeps for what is not made yet? > ZF. rax rsi are kept */
+	.type	cc_kept, @function
+cc_kept:
+	leaq	cc_later(%rip), %rdi
+1:	cmpb	$0, (%rdi)
+	je	8f
+	xorl	%ecx, %ecx
+2:	movzbl	(%rdi,%rcx), %edx
+	cmpb	(%rsi,%rcx), %dl
+	jne	3f
+	incq	%rcx
+	testb	%dl, %dl
+	jne	2b
+	ret
+3:	testb	%dl, %dl			/* one that ends in a point has all of that module */
+	jne	4f
+	cmpb	$'.', -1(%rdi,%rcx)
+	jne	5f
+	ret
+4:	incq	%rcx
+	cmpb	$0, (%rdi,%rcx)
+	jne	4b
+5:	leaq	1(%rdi,%rcx), %rdi
+	jmp	1b
+8:	testq	%rsp, %rsp
+	ret
+	.size	cc_kept, .-cc_kept
 
 /* rdi a handler > eax how many arguments it wants, -1 when it does not say so at once. It is read from its own code: the first call
  * is sp_need with a number in edi, or rs_args with a text that has a letter for each */
@@ -1320,6 +1357,13 @@ cc_takes:
 	addq	$8, %rsp
 9:	ret
 	.section	.rodata
+	.globl	n_notyet
+n_notyet: .string "E330: `%s` does not exist yet: the name is reserved (#761)"
+cc_later: .string "bio.", "med.", "domains.", "tl.sandbox_ok", "tl.equiv_ok", "tr.sign", "ns.dry_ok", "ns.cap_enter", "hf.dry", "ag.sandbox_note", "ag.check_before_run"
+	.string	"doors.", "quantum.", "speed.", "pl.available", "pl.metrics", "pl.fleet_ok", "pl.prefer_lyn", "pl.planetary", "ml.available", "ml.jvp", "ml.device"
+	.string	"ml.stream_poll", "ml.sample_uniform", "ml.py_mean_door", "stats.available", "tensor.available", "sql.available", "sql.dry", "llm_gate.available"
+	.string	"xc.available", "xc.pain", "xc.entropy", "xc.reflex", "ag.dense_ok", "ns.prune", "ns.inspect", "ns.latent_hit", "tr.rep", "hf.seed", "ph.stream_n"
+	.byte	0
 cc_none: .string "E300: there is no function `%s`"
 cc_member: .string "E300: module `%s` has no member `%s`"
 cc_many: .string "E303: %s takes %d arguments, not %d"
@@ -1529,6 +1573,7 @@ t_in:	.string	"lyn-stdin"
 t_res:	.string	"Tn|%d|%s"
 t_need:	.string	"need a list of Str"
 t_dir:	.string	"list_dir: cannot open %s"
+t_self:	.string	"/proc/self/exe"
 t_null:	.string "/dev/null"
 t_noargv: .string "proc_run: empty argv"
 t_pfail: .string "proc_run: cannot start a process"

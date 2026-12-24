@@ -2,10 +2,6 @@ m/tensor
 
 /// F-ML-01/10 deepen — list-backed CPU tensor helpers.
 
-.f/available() > B {
-  true
-}
-
 .f/zeros3() > L {
   ^ [0, 0, 0]
 }

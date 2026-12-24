@@ -31,10 +31,6 @@ m/tl
   ^ "features-audit"
 }
 
-.f/sandbox_ok() > B {
-  true
-}
-
 .f/port_note() > S {
   ^ "port-py-rs-cpp"
 }
@@ -49,8 +45,4 @@ m/tl
 
 .f/trace_note() > S {
   ^ "wall fuel certainty"
-}
-
-.f/equiv_ok() > B {
-  true
 }

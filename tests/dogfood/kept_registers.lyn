@@ -1,0 +1,79 @@
+// expect: ok
+// A function of our assembly that keeps rbx, rbp or r12 to r15 in its frame, for who called it, may not write another one of them in that same place: when it
+// gives them back, who called it gets what it did not have. lex_all did that with rbx and r12 when it read a number with a point.
+m/kept_registers
+i/sys
+
+f/saved()>L[S]{^["rbx","rbp","r12","r13","r14","r15"]}
+/// has line `at` of the function nothing before it, from line `from`, that writes in register r?
+f/first(ls:L[S],from:I,at:I,r:S)>B{
+  @from<at{
+    l:=get(ls,from)
+    ?str_contains(l,str_concat(", %",r)) or str_contains(l,str_concat("popq\t%",r)){^false}
+    from=from+1
+  }
+  ^true
+}
+f/look(file:S)>I/io,fs{
+  ls:=str_split(read_file(file),"\n")
+  bad:=0
+  begin:=0
+  name:=""
+  /// place, register and line of each one that is kept
+  kept:=[]
+  %i~range(0,len(ls)){
+    l:=get(ls,i)
+    c:=str_slice(l,0,1)
+    ?c!="" and c!="\t" and c!="." and c!=" " and c!="/" and str_contains(l,":"){
+      name=str_slice(l,0,str_find(l,":"))
+      ?str_code(name,0)/8>=58{
+        kept=[]
+        begin=i
+      }
+    }
+    ?str_contains(l,"(%rsp)") and str_contains(l,"\tmovq\t%"){
+      l=str_slice(l,str_find(l,"\tmovq\t%")+7,str_len(l))
+      r:=str_slice(l,0,3)
+      p:=str_find(l,"(%rsp)")
+      ?p>4{
+        at:=str_slice(l,5,p)
+        ?str_contains(at,"%")==false and str_slice(l,3,5)==", "{
+          %s~saved(){
+            ?s==r{
+              found:=false
+              %k~range(0,len(kept)/3){
+                ?get(kept,k*3)==at{
+                  found=true
+                  ?get(kept,k*3+1)!=r{
+                    n:=json_parse(get(kept,k*3+2))
+                    ?first(ls,begin,n,get(kept,k*3+1))==true{
+                      print(str_join(["FAIL ",file,":",str_int(i+1),": ",name," writes ",r," over the ",get(kept,k*3+1)," of who called it (line ",str_int(n+1),")"],""))
+                      bad=bad+1
+                    }
+                  }
+                }
+              }
+              ?found==false{kept=push(push(push(kept,at),r),str_int(i))}
+            }
+          }
+        }
+      }
+    }
+  }
+  ^bad
+}
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  root:=env_get("LYN_ROOT")
+  ?root==""{root=str_slice(me,0,str_find(me,"/target/"))}
+  bad:=0
+  n:=0
+  %w~str_split(str_replace(read_file(str_concat(root,"/src/lyn.txt")),"\n"," ")," "){
+    ?str_contains(w,".S"){
+      bad=bad+look(str_join([root,"/",w],""))
+      n=n+1
+    }
+  }
+  ?n<30{print("FAIL where is our assembly?") bad=bad+1}
+  ?bad==0{print("ok")}
+}

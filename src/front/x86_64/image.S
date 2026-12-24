@@ -2,6 +2,9 @@
  *   lyn --images            makes them all; `lyn build` does it
  *   lyn --alone SRC OUT     a program as one file that needs nothing else of ours: this binary with an image behind it. `lyn --aot` does
  *                           it for what its own compiler cannot take yet
+ *                           it for what its own compiler cannot take yet. What the language starts as a program of its own (http_get, html_eval,
+ *                           css_eval), or std/gui.lyn, goes there too, when it is used: an image of tools/fetch.lyn, tools/markup.lyn or tools/cmd/gui.lyn behind that of the program
+ *   lyn --part SRC OUT      the same without those: for making them
  *   image_load(path)        in the place of load_pipeline for a command: from its image, or from its text when there is none or
  *                           when the binary or one of the files that it was made from has changed
  * What the program is lives in two places: the arena, that is at the same address in every process that uses an image, and the
@@ -15,6 +18,9 @@
 	.set	AT, 0x100000000000		/* where the arena goes */
 	.set	SPACE, 8589934592
 	.set	FILES, 16
+	.set	TOOLS, 3			/* how many im_tools there are */
+	.set	TL, 80
+	.set	ROOM, (TL+24*TOOLS+15)/16*16+4096
 	.set	PATCH, 65536			/* most bytes of variables */
 	.set	CODE, 1088			/* its code (jit.S): bytes of the table, of the code, and where they are in the file */
 	.set	HEAD, 1152+FILES*1024
@@ -32,11 +38,14 @@ img_new: .skip	8
 img_exe: .skip	4200
 img_out: .skip	8				/* --alone: what is being made */
 img_name: .skip	4400
+im_part1: .skip	8				/* it is --part */
+im_need: .skip	8				/* one bit for each of im_tools that the program needs */
 img_b:	.skip	HEAD+PATCH
 	.data
 	.balign	8
 	.globl	self_off
 self_off: .quad	0				/* where the image of this program is in its own file: written there by --alone */
+self_tools: .skip 8*TOOLS			/* and those of im_tools, right after it, 0 for one that is not there */
 	.text
 
 /* ---- memory of who reads programs: as in C, but from the arena while an image is made. What came from an arena is never given back */
@@ -497,6 +506,137 @@ img_heap:
 	popq	%rbx
 	ret
 
+/* im_need: which of our tools does the program that was just read need? Its names are in the arena, each one with a zero after it. A comment that ends with one
+ * counts too: that makes a larger file, and never one that lacks something */
+	.type	im_uses, @function
+im_uses:
+	pushq	%rbx
+	cmpq	$0, img_out(%rip)
+	je	9f
+	cmpq	$0, im_part1(%rip)
+	jne	9f
+	leaq	im_names(%rip), %rbx
+1:	movzbl	(%rbx), %ecx
+	testl	%ecx, %ecx
+	je	9f
+	movabsq	$AT, %rdi
+	movq	arena_n(%rip), %rsi
+	movzbl	1(%rbx), %ecx
+	addq	$2, %rbx
+	movq	%rbx, %rdx
+	call	memmem@PLT
+	movzbl	-2(%rbx), %ecx
+	testq	%rax, %rax
+	je	2f
+	orq	%rcx, im_need(%rip)
+2:	movzbl	-1(%rbx), %ecx
+	addq	%rcx, %rbx
+	jmp	1b
+9:	popq	%rbx
+	ret
+
+/* rdi the name of a tool of ours (tools/x.lyn) > rax where its image is in this file, 0 when it is not there */
+	.type	im_tool, @function
+im_tool:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	movq	%rdi, %r12
+	leaq	im_tools(%rip), %rbx
+	leaq	self_tools(%rip), %r13
+1:	xorl	%eax, %eax
+	cmpb	$0, (%rbx)
+	je	9f
+	movq	%rbx, %rdi
+	movq	%r12, %rsi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	movq	(%r13), %rax
+	je	9f
+	movq	%rbx, %rdi
+	call	strlen@PLT
+	leaq	1(%rbx,%rax), %rbx
+	addq	$8, %r13
+	jmp	1b
+9:	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+
+/* the tool rdi is about to be started: a program of --alone that does not bring it ends here, and starts nothing. In Lyn it does nothing */
+	.globl	self_need
+	.type	self_need, @function
+self_need:
+	cmpq	$0, self_off(%rip)
+	jne	1f
+	ret
+1:	pushq	%rdi
+	call	im_tool
+	popq	%rdi
+	testq	%rax, %rax
+	je	2f
+	ret
+2:	subq	$8, %rsp
+	movq	%rdi, %rsi
+	leaq	im_lacks(%rip), %rdi
+	xorl	%eax, %eax
+	call	al_die
+
+/* a program of --alone begins: rdi its argc, rsi its argv. When its name begins with a byte 1 it was started by sh_go or by tx_run, to be the tool that comes
+ * after that byte: from here on it is that one. What it is asked as if it was Lyn (--eval tools/x.lyn) it does not do: it would begin again, and again */
+	.globl	self_begin
+	.type	self_begin, @function
+self_begin:
+	pushq	%rbx
+	pushq	%r12
+	subq	$8, %rsp
+	movq	%rsi, %rbx
+	movl	%edi, %r12d
+	testl	%edi, %edi
+	je	9f
+	movq	(%rbx), %rdi
+	cmpb	$1, (%rdi)
+	jne	2f
+	incq	%rdi
+	movq	%rdi, (%rbx)
+	call	self_need
+	movq	(%rbx), %rdi
+	call	im_tool
+	movq	%rax, self_off(%rip)
+	jmp	9f
+2:	cmpl	$3, %r12d
+	jl	9f
+	movq	8(%rbx), %rdi
+	leaq	im_eval(%rip), %rsi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	jne	9f
+	leaq	im_tools(%rip), %r12
+3:	cmpb	$0, (%r12)
+	je	9f
+	movq	16(%rbx), %rdi
+	movq	%r12, %rsi
+	call	strstr@PLT
+	movq	%rax, %rdi
+	testq	%rax, %rax
+	je	4f
+	movq	%r12, %rsi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	je	5f
+4:	movq	%r12, %rdi
+	call	strlen@PLT
+	leaq	1(%r12,%rax), %r12
+	jmp	3b
+5:	leaq	im_not(%rip), %rdi
+	movq	%r12, %rsi
+	xorl	%eax, %eax
+	call	al_die
+9:	addq	$8, %rsp
+	popq	%r12
+	popq	%rbx
+	ret
+
 /* the image of cmd_path. eax 0, or which step it was. r15 the end of our heap */
 	.globl	image_make
 	.type	image_make, @function
@@ -567,6 +707,7 @@ image_make:
 	movq	$1, img_on(%rip)
 	movq	cmd_path(%rip), %rdi
 	call	load_pipeline
+	call	im_uses
 	movl	$8192, %edi			/* the names of the kits, in order to be found (spine.S) */
 	movl	gc_on(%rip), %r12d
 	movl	$0, gc_on(%rip)			/* in the arena, with the program */
@@ -765,9 +906,13 @@ image_make:
 	cmpq	$pr_ends, %r12
 	jb	5f
 41:
-	movq	%r12, %rbx
+	cmpq	$ucb_bits, %r12			/* one bit for each name of a kit: no places, but on Windows one bit alone may look like the first one of the heap */
+	jb	411f
+	cmpq	$ucb_bits_end, %r12
+	jb	412f
+411:	movq	%r12, %rbx
 	STRAY	.Lim_far
-	leaq	img_b(%rip), %rbx
+412:	leaq	img_b(%rip), %rbx
 	movq	%r12, (%r13)
 	movq	%rax, 8(%r13)
 	addq	$16, %r13
@@ -907,12 +1052,16 @@ image_make:
 	popq	%rbx
 	ret
 
+/* lyn --part SRC OUT */
+	.globl	image_part
+image_part:
+	movq	$1, im_part1(%rip)
 /* lyn --alone SRC OUT: rdi rsi them. Does not come back */
 	.globl	image_alone
 	.type	image_alone, @function
 image_alone:
 	andq	$-16, %rsp
-	subq	$48, %rsp			/* 0 its text  8 its size  16 the image  24 its size  32 turns left */
+	subq	$ROOM, %rsp		/* 0 its text  8 its size  16 the image  24 its size  32 what starts a --part (5)  TL each tool: bytes, size, place  then a name */
 	movq	%rdi, %r12
 	movq	%rsi, %r13
 	movq	%rsi, img_out(%rip)
@@ -944,6 +1093,9 @@ image_alone:
 	leaq	im_self(%rip), %rdi
 	movq	%rdi, %rsi
 	leaq	im_flag(%rip), %rdx
+	leaq	im_flag1(%rip), %rcx
+	cmpq	$0, im_part1(%rip)
+	cmovneq	%rcx, %rdx
 	movq	%r12, %rcx
 	movq	%r13, %r8
 	xorl	%r9d, %r9d
@@ -972,7 +1124,7 @@ image_alone:
 	subq	%rcx, %rax
 	movl	432+20(%rdi), %ecx
 	addq	%rcx, %rax
-	movq	%rsi, (%rdi,%rax)
+	leaq	(%rdi,%rax), %r15
 	jmp	5f
 30:	movq	32(%rdi), %rcx
 	addq	%rdi, %rcx			/* its segments */
@@ -988,11 +1140,13 @@ image_alone:
 	cmpq	32(%rcx), %r8
 	jae	4f
 	addq	8(%rcx), %r8
-	movq	%rsi, (%rdi,%r8)
+	leaq	(%rdi,%r8), %r15
 	jmp	5f
 4:	addq	$56, %rcx
 	jmp	3b
 5:	movq	%rsi, %r14
+	movq	%rsi, (%r15)
+	call	im_with
 	movq	%r13, %rdi
 	call	unlink@PLT			/* it may be running */
 	movq	%r13, %rdi
@@ -1016,18 +1170,125 @@ image_alone:
 	call	im_put
 	cmpq	24(%rsp), %rax
 	jne	8f
+	xorl	%r15d, %r15d
+61:	leaq	(%r15,%r15,2), %rax
+	leaq	TL(%rsp,%rax,8), %rax
+	movq	(%rax), %rsi
+	movq	8(%rax), %rdx
+	movq	16(%rax), %rcx
+	testq	%rsi, %rsi
+	je	62f
+	movl	%ebx, %edi
+	pushq	%rdx
+	pushq	%rdx
+	call	im_put
+	popq	%rdx
+	popq	%rdx
+	cmpq	%rdx, %rax
+	jne	8f
+62:	incl	%r15d
+	cmpl	$TOOLS, %r15d
+	jb	61b
+	cmpq	$0, im_part1(%rip)
+	jne	63f
 	movq	stderr(%rip), %rdi
 	leaq	im_made(%rip), %rsi
 	movq	%r12, %rdx
 	movq	%r13, %rcx
 	xorl	%eax, %eax
 	call	al_fprintf
-	xorl	%edi, %edi
+63:	xorl	%edi, %edi
 	call	exit@PLT
 8:	leaq	im_large(%rip), %rdi
 	movl	$9, %esi
 9:	xorl	%eax, %eax
 	call	al_die
+/* the tools that it needs: each one is made as a file of its own by another process, and what is behind the Lyn in it is its image. It goes behind that of the
+ * program. r14 where that one is, r15 self_off in the text; the frame is that of image_alone */
+	.set	F, 64				/* what lies between its rsp and ours */
+im_with:
+	pushq	%rbx
+	pushq	%rbp
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	subq	$16, %rsp
+	addq	24+F(%rsp), %r14		/* where the next one goes */
+	leaq	im_turn(%rip), %rdi
+	call	unsetenv@PLT
+	leaq	im_tools(%rip), %r12
+	xorl	%ebp, %ebp
+1:	leaq	(%rbp,%rbp,2), %rax
+	leaq	TL+F(%rsp,%rax,8), %rbx
+	movq	$0, (%rbx)
+	movq	im_need(%rip), %rax
+	btq	%rbp, %rax
+	jnc	3f
+	leaq	TL+24*TOOLS+F(%rsp), %rdi
+	movl	$4096, %esi
+	leaq	im_tooln(%rip), %rdx
+	movq	img_out(%rip), %rcx
+	xorl	%eax, %eax
+	call	snprintf@PLT
+	call	lyn_root
+	leaq	cmd_text(%rip), %rdi
+	movl	$1023, %esi
+	leaq	im_in(%rip), %rdx
+	movq	%rax, %rcx
+	movq	%r12, %r8
+	xorl	%eax, %eax
+	call	snprintf@PLT
+	leaq	im_self(%rip), %rax
+	movq	%rax, 32+F(%rsp)
+	leaq	im_flag1(%rip), %rax
+	movq	%rax, 40+F(%rsp)
+	leaq	cmd_text(%rip), %rax
+	movq	%rax, 48+F(%rsp)
+	leaq	TL+24*TOOLS+F(%rsp), %rax
+	movq	%rax, 56+F(%rsp)
+	movq	$0, 64+F(%rsp)
+	call	tx_mem				/* what it reads: nothing */
+	leaq	32+F(%rsp), %rdi
+	movl	%eax, %esi
+	movl	$-1, %edx
+	call	tx_run
+	testq	%rax, %rax
+	movl	$-1, %eax
+	cmoveq	%rax, %rcx
+	testl	%ecx, %ecx
+	leaq	im_notool(%rip), %rdi
+	movq	%r12, %rsi
+	jne	9b
+	leaq	TL+24*TOOLS+F(%rsp), %rdi
+	leaq	8(%rbx), %rsi
+	call	im_read
+	movq	%rax, %r13
+	leaq	TL+24*TOOLS+F(%rsp), %rdi
+	call	unlink@PLT
+	movq	8+F(%rsp), %rax			/* the Lyn in it is as long as this one */
+	addq	$4095, %rax
+	andq	$-4096, %rax
+	addq	%rax, %r13
+	subq	%rax, 8(%rbx)
+	movq	%r13, (%rbx)
+	addq	$4095, %r14
+	andq	$-4096, %r14
+	movq	%r14, 16(%rbx)
+	movq	%r14, 8(%r15,%rbp,8)
+	addq	8(%rbx), %r14
+3:	movq	%r12, %rdi
+	call	strlen@PLT
+	leaq	1(%r12,%rax), %r12
+	incl	%ebp
+	cmpl	$TOOLS, %ebp
+	jb	1b
+	addq	$16, %rsp
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbp
+	popq	%rbx
+	ret
 /* rdi a file, rsi where its size goes > rax its bytes */
 im_read:
 	pushq	%rbx
@@ -1183,6 +1444,26 @@ im_torn: .string	"this program is not whole: its file was cut or changed"
 im_large: .string	"cannot make it as one file (step %d)"
 im_made: .string	"aot %s \342\206\222 %s (one file: its code and our runtime, no cc)\n"
 im_flag: .string	"--alone"
+im_flag1: .string	"--part"
+im_eval: .string	"--eval"
+im_in:	.string	"%s/%s"
+im_tooln: .string	"%s.tool"
+im_notool: .string	"cannot make `%s`, that this program needs inside"
+im_lacks: .string	"E331: this program was made without `%s` inside, and it is not Lyn: it does not look for it elsewhere"
+im_not:	.string	"E331: this program is not Lyn: it does not run `%s`"
+im_tools: .string	"tools/fetch.lyn"		/* what the language starts, in the order of self_tools. The folder of Lyn has to have them when --alone runs */
+	.string	"tools/markup.lyn"
+	.string	"tools/cmd/gui.lyn"
+	.string	""
+im_names: .byte	1, 9				/* who starts them: the bit, how long with its zero, the name */
+	.string	"http_get"
+	.byte	2, 10
+	.string	"html_eval"
+	.byte	2, 9
+	.string	"css_eval"
+	.byte	4, 18
+	.string	"tools/cmd/gui.lyn"		/* a text of std/gui.lyn */
+	.byte	0
 im_mark: .ascii	"lynimg01"
 im_self: .string "/proc/self/exe"
 im_fmt:	.string	"%s.images/%s"

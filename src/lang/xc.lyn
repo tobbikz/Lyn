@@ -2,10 +2,6 @@ m/xc
 
 /// F-XC — cognitive-ops lite (foreign language doors removed; Lyn-jealous).
 
-.f/available() > B {
-  true
-}
-
 .f/arbiter(a: I, b: I) > I {
   ? (a > b) { ^ a } : { ^ b }
 }
@@ -14,24 +10,12 @@ m/xc
   ? (age > belief) { ^ 0 } : { ^ (belief - age) }
 }
 
-.f/pain(lat_ms: I) > I {
-  ^ lat_ms
-}
-
 .f/dilate(step: I, k: I) > I {
   ^ (step * k)
 }
 
 .f/skeptic(conf: I) > B {
   ^ (conf > 8)
-}
-
-.f/entropy(n: I) > I {
-  ^ n
-}
-
-.f/reflex(danger: B) > B {
-  ^ danger
 }
 
 .f/quorum(n: I, alts: I) > B {

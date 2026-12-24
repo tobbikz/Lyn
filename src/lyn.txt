@@ -7,6 +7,7 @@ src/host/x86_64/core/time.S
 src/host/x86_64/core/more.S
 src/front/x86_64/fe.S
 src/front/x86_64/fe_surface.S
+src/front/x86_64/fmt.S
 src/front/x86_64/prune.S
 src/front/x86_64/image.S
 src/front/x86_64/words.S

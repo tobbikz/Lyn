@@ -1,0 +1,45 @@
+// expect: ok
+// --check, --safe-check and --hot-patch only look at a program (#806): it writes nothing, and it says nothing.
+m/checks_look
+i/sys
+i/proc
+
+f/try(d:S,args:L[S],want:S)>I/io{
+  mark:=sys.join(d,"written")
+  a:=[sys.full("/proc/self/exe")]
+  %x~args{a=push(a,x)}
+  out:=str_join(proc.run(a,[],"",20000),"|")
+  bad:=0
+  ?str_find(out,want)!=0{bad=1 print(str_join(["FAIL",str_join(args," "),"want",want,"got",out]," "))}
+  ?sys.there(mark){bad=bad+1 print(str_join(["FAIL",str_join(args," "),"it wrote"]," "))}
+  gone:=sys.unlink(mark)
+  ^bad
+}
+f/patch(d:S,text:S,want:S)>I/io,fs{
+  p:=sys.join(d,"patch.lyn")
+  w:=write_file(p,text)
+  ^try(d,["--hot-patch",sys.join(d,"a.lyn"),p],want)
+}
+f/main()>U/io,fs{
+  d:=sys.own_tmp("checks_look")
+  a:=sys.join(d,"a.lyn")
+  w:=write_file(a,str_replace("m/a\ni/sys\nf/two(n:I)>I{^n*2}\nf/why(s:S)>S{^s}\nf/main()>U/io,fs{\n  w:=write_file(\"MARK\",\"x\")\n  print(two(4))\n  print(why(\"a\"))\n}\n","MARK",sys.join(d,"written")))
+  bad:=try(d,["--check",a],"0|check ok\n")
+  bad=bad+try(d,["--safe-check",a],"0|safe-check ok\n")
+  // one function changes, one is new, and both
+  bad=bad+patch(d,"m/a\nf/two(n:I)>I{^n*3}\n","0|hot-patch ok: 1 functions change, 0 are new\n")
+  bad=bad+patch(d,"m/a\nf/two(k:I)>I{^k*3+more()}\nf/more()>I{^1}\n","0|hot-patch ok: 1 functions change, 1 are new\n")
+  // it has to stand in the program: the new types are for who calls it, and its own lines are of its file
+  bad=bad+patch(d,"m/a\nf/two(n:S)>I{^str_len(n)}\n",str_join(["1|lyn: check: type: expected Str, got Int (in fn a.main) at ",a,":7"],""))
+  bad=bad+patch(d,"m/a\n\nf/two(n:I)>I{^nope(n)}\n",str_join(["1|lyn: E300: there is no function `nope` (in fn a.two) at ",sys.join(d,"patch.lyn"),":3"],""))
+  // the function of that module, and not another one with its name
+  bad=bad+patch(d,"m/sys\n.f/why(s:I)>S{^str_int(s)}\n","1|lyn: ")
+  bad=bad+patch(d,"m/a\nf/why(s:S)>S{^s}\n","0|hot-patch ok: 1 functions change, 0 are new\n")
+  // --safe-check says what --check says, and who has each value
+  w=write_file(a,"m/a\nf/main()>U/io{\n  x:=\"a\"\n  y:=x\n  print(x)\n}\n")
+  bad=bad+try(d,["--safe-check",a],"1|lyn: E571: use-after-move")
+  w=write_file(a,"m/a\nf/main()>U/io{\n  print(nope(1))\n}\n")
+  bad=bad+try(d,["--safe-check",a],"1|lyn: E300: there is no function `nope`")
+  left:=sys.remove_tree(d)
+  ?bad==0{print("ok")}
+}

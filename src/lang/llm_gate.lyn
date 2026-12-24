@@ -2,10 +2,6 @@ m/llm_gate
 
 /// F-PL-13 lite — vendor-neutral wire gate helpers (harness is the runtime check).
 
-.f/available() > B {
-  true
-}
-
 .f/prompt() > S {
   ^ "Outbox must be compact lyn_intent JSON only. Prose and markdown are E540."
 }

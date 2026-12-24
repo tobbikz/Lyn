@@ -1,0 +1,76 @@
+// expect: wrong: 0
+// Each function of the language that keeps or works out something gives the right answer for two different things (#761): that is what tells it from one that
+// answers a text that was written before. Those with tests of their own (str_*, json, tensors, wrong_kinds.lyn) are not here. Some and None are x and null.
+m/real_answers
+
+f/is(name:S,got:Json,want:S)>I/io{
+  t:=json_stringify([got])
+  ?t==want{^0}
+  print(str_join([name,": ",t,", and not ",want],""))
+  ^1
+}
+f/cube(x:F)>F{^x*x*x}
+f/seven()>I{^7}
+f/breaks()>I{^get([1],7)}
+f/main()>U/io,xc,tui{
+  w:=0
+  w=w+is("clock",[clock_tick(),clock_tick(),clock_now(),clock_merge(9),happens_before(1,2),happens_before(2,1)],"[[1,2,2,10,true,false]]")
+  w=w+is("vclock",[vclock_tick(1),vclock_tick(1),vclock_now(1),vclock_now(2)],"[[1,2,2,0]]")
+  w=w+is("mem",[mem_put(5),mem_put("a"),mem_put(5),mem_get(1),mem_get(2),mem_hash(3),mem_ref(2),mem_ref(9),mem_has(3),mem_has(4)],"[[1,2,3,5,\"a\",1,2,0,true,false]]")
+  w=w+is("world",[fork_world(),mem_put(7),mem_has(4),world_depth(),abort_world(),mem_has(4),mem_has(3),world_depth()],"[[1,4,true,1,0,false,true,0]]")
+  w=w+is("tx",[tx_begin(),mem_put(8),tx_depth(),tx_abort(),mem_has(5),tx_begin(),mem_put(9),tx_commit(),mem_has(6),tx_depth()],"[[1,5,1,0,false,1,6,0,true,0]]")
+  w=w+is("stash",[world_stash("a"),world_has_stash("a"),world_has_stash("b"),mem_put(1),merge_world("a"),mem_has(7),world_drop_stash("a"),world_has_stash("a")],"[[0,true,false,7,0,false,0,false]]")
+  w=w+is("checkpoint",[checkpoint(),clock_tick(),checkpoint_has(1),checkpoint_has(2),rewind(1),clock_now()],"[[1,11,true,false,0,10]]")
+  w=w+is("dict",[dict_set("a",1),dict_set("b",[2]),dict_get("a"),dict_get("b"),dict_get("c"),dict_len(),dict_has("a"),dict_has("c")],"[[1,1,1,[2],null,2,true,false]]")
+  w=w+is("dedup",[dedup_put([1]),dedup_put([2]),dedup_put([1]),dedup_len(),dedup_get(2)],"[[1,2,1,2,[2]]]")
+  w=w+is("kg",[kg_put("a","b"),kg_put("c","d"),kg_has("a","b"),kg_has("a","d")],"[[1,1,true,false]]")
+  w=w+is("lineage",[lineage_link("a","b"),lineage_link("a","c"),lineage_parents("a"),lineage_parents("b"),lineage_has("a"),lineage_has("z")],"[[1,1,[\"b\",\"c\"],[],true,false]]")
+  w=w+is("schema",[schema_put("a","x"),schema_put("b","y"),schema_get("a"),schema_get("b"),schema_has("c")],"[[1,1,\"x\",\"y\",false]]")
+  w=w+is("graft",[graft_set("a","x"),graft_set("b","y"),graft_get("a"),graft_get("b"),graft_get("c")],"[[1,1,\"x\",\"y\",null]]")
+  w=w+is("latent",[latent_put("a",3),latent_put("b",4),latent_get("a"),latent_get("b"),latent_has("c")],"[[1,1,3,4,false]]")
+  w=w+is("future",[future_promise("a","x"),future_has("a"),future_claim("a"),future_claim("a"),future_has("b")],"[[1,true,\"x\",null,false]]")
+  w=w+is("stream",[stream_push("a",1),stream_push("a",2),stream_push("b",3),stream_len("a"),stream_take("a"),stream_take("b"),stream_take("a"),stream_take("a")],"[[1,1,1,2,1,3,2,null]]")
+  w=w+is("lens",[lens_push("a"),lens_push("b"),lens_current(),lens_pop(),lens_pop(),lens_pop()],"[[1,1,\"b\",\"b\",\"a\",null]]")
+  w=w+is("replay",[replay_push("a"),replay_push("b"),replay_next(),replay_next(),replay_next(),replay_reset(),replay_next()],"[[1,1,\"a\",\"b\",null,0,\"a\"]]")
+  w=w+is("regret",[regret_push("a"),regret_push("b"),regret_last(),regret_len()],"[[1,1,\"b\",2]]")
+  w=w+is("interrupt",[interrupt_push(1,"a"),interrupt_push(5,"b"),interrupt_len(),interrupt_pop(),interrupt_pop(),interrupt_pop()],"[[1,1,2,\"b\",\"a\",null]]")
+  w=w+is("interfere",[interfere_push("a",1),interfere_push("b",3),interfere_push("c",2),interfere_resolve()],"[[1,1,1,\"b\"]]")
+  w=w+is("scar",[scar_record("a","x"),scar_record("b","y"),scar_why("a"),scar_why("b"),scar_has("c"),scar_len()],"[[1,2,\"x\",\"y\",false,2]]")
+  w=w+is("rep",[rep_record("a",true,1.0),rep_record("a",false,0.5),rep_record("b",true,0.25),rep_score("a"),rep_score("b"),rep_calibration("a"),rep_len()],"[[1,1,1,0.5,1,0.75,2]]")
+  w=w+is("calcify",[calcify_hit("a"),calcify_hit("a"),calcify_hit("b"),calcify_count("a"),calcify_ready("a",2),calcify_ready("b",2)],"[[1,1,1,2,true,false]]")
+  w=w+is("half",[half_set("a",8.0,1.0),half_get("a"),half_decay(1.0),half_get("a"),half_decay(2.0),half_get("a")],"[[1,8,1,4,1,1]]")
+  w=w+is("silence",[silence_arm(2),silence_active(),silence_tick(),silence_tick(),silence_active(),silence_left()],"[[1,true,1,0,false,0]]")
+  w=w+is("dissent",[dissent_push("a"),dissent_quorum(),dissent_push("b"),dissent_quorum(),dissent_len()],"[[1,false,1,true,2]]")
+  w=w+is("stagnation",[stagnation_limit(2),stagnation_observe("a"),stagnation_observe("a"),stagnation_streak(),stagnation_observe("b"),stagnation_streak()],"[[2,true,false,2,true,1]]")
+  w=w+is("degrade",[degrade_set("a","b"),degrade_route("a"),degrade_mode("degraded"),degrade_route("a"),degrade_route("c")],"[[0,\"a\",0,\"b\",\"c\"]]")
+  w=w+is("constitution",[constitution_set("a","1"),constitution_get("a"),constitution_ok("a","1"),constitution_ok("a","2"),constitution_len(),constitution_sealed(),constitution_seal(),constitution_sealed()],"[[0,\"1\",true,false,1,false,0,true]]")
+  a1:=audit_append("a")
+  w=w+is("audit",[audit_root()==a1,audit_append("b")==a1,audit_root()==a1,audit_len()],"[[true,false,false,2]]")
+  w=w+is("quota",[entropy_set(2),random_int(1,1),entropy_left(),entropy_used(),entropy_clear(),recursion_limit(9),recursion_limit_get(),recursion_limit_clear()],"[[2,1,1,1,0,9,9,-1]]")
+  w=w+is("total",[total_set(5),total_tick(),total_left(),total_tick(),total_left()],"[[5,4,4,3,3]]")
+  w=w+is("lod",[lod_set(0),lod_pick("a","b","c"),lod_set(2),lod_pick("a","b","c"),lod_get()],"[[0,\"a\",2,\"c\",2]]")
+  w=w+is("semver",[skill_semver_ge("1.10.0","1.9.0"),skill_semver_ge("1.2","1.10"),skill_semver_ge("2.0","2")],"[[true,false,true]]")
+  w=w+is("skill",[skill_register("a","1.0","fs"),skill_register("a","1.1","io"),skill_version("a"),skill_caps("a"),skill_has("b")],"[[\"1.0\",\"1.1\",\"1.1\",\"io\",false]]")
+  w=w+is("grad",[grad(cube,2.0),grad(cube,3.0),grad_rev(cube,1.0)],"[[12,27,3]]")
+  w=w+is("samples",[sample_bernoulli(0),sample_bernoulli(1),sample_uniform(3,3)],"[[false,true,3]]")
+  n:=0
+  %i~range(0,10000){?sample_bernoulli(0.25)==true{n=n+1}}
+  w=w+is("a chance of 0.25",n>2300 and n<2700,"[true]")
+  w=w+is("intent",[intent_offer("k",0.5,4),intent_offer("k",0.9,9),map_or(json_parse(json_stringify(intent_route(intent("k",1,"r","b",5)))),"fuel",0),intent_offers_len()],"[[0,0,4,2]]")
+  /// quantum: what is certain, and what has a chance
+  w=w+is("quantum",[qalloc(),qalloc(),x(0),measure(0),measure(1),cx(0,1),measure(1),quantum_width(),quantum_reset_qubit(0),measure(0)],"[[0,1,0,1,0,0,1,2,0,0]]")
+  w=w+is("coupling",[quantum_coupling("0-1"),cx(0,1),quantum_coupling_get(),quantum_coupling("")],"[[0,0,\"{\\\"coupling\\\":\\\"0-1\\\"}\",0]]")
+  c:=task_contract("g","m",100,"f")
+  w=w+is("task",[run_task(c,seven),try_task(c,seven),try_task(c,breaks)],"[[7,7,null]]")
+  k:=quantum_reset()
+  k=qalloc()+qalloc()+h(0)
+  half:=list_sum(measure_shots(0,20000))
+  w=w+is("a half",half>9700 and half<10300,"[true]")
+  k=cx(0,1)
+  w=w+is("two that are one",measure(0)==measure(1),"[true]")
+  k=quantum_reset()
+  k=qalloc()+ry(0,1.0471975511965976)
+  quarter:=list_sum(measure_shots(0,20000))
+  w=w+is("a quarter",quarter>4750 and quarter<5250,"[true]")
+  print(str_concat("wrong: ",str_int(w)))
+}

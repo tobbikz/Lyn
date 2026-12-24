@@ -1,4 +1,5 @@
 // expect: ok
+// limit: 20
 // The commands of tools/cmd, run as a person would, in a new folder under /tmp.
 m/basic
 i/sys

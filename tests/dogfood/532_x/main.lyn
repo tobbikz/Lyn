@@ -1,4 +1,4 @@
-// expect-err: ignores ./intent.lyn
+// expect: 7
 m/main
 i/intent
 f/main()>U/io{
