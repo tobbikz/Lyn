@@ -594,6 +594,8 @@ qa_one:
 	movq	$0, qa_pre(%rip)
 	movq	$0, qa_args(%rip)
 	movl	$0, qa_nenv(%rip)
+	movl	qa_limit(%rip), %eax
+	movl	%eax, qa_most(%rip)
 	movl	$0, qa_hasexp(%rip)
 	movb	$0, qa_exp(%rip)
 	leaq	qa_exp(%rip), %r15		/* write position */
@@ -675,9 +677,22 @@ qa_one:
 	movl	$9, %edx
 	call	strncmp@PLT
 	testl	%eax, %eax
-	jne	.Lq1_nextl
+	jne	2f
 	leaq	9(%r13), %rax
 	movq	%rax, qa_args(%rip)
+	jmp	.Lq1_nextl
+2:	movq	%r13, %rdi			/* it takes longer than the others: so many seconds */
+	leaq	q_dlim(%rip), %rsi
+	movl	$10, %edx
+	call	strncmp@PLT
+	testl	%eax, %eax
+	jne	.Lq1_nextl
+	leaq	10(%r13), %rdi
+	call	atoi@PLT
+	imull	$1000, %eax, %eax
+	cmpl	qa_limit(%rip), %eax
+	jle	.Lq1_nextl
+	movl	%eax, qa_most(%rip)
 .Lq1_nextl:
 	movq	%r14, %r13
 	jmp	.Lq1_line
@@ -711,7 +726,7 @@ qa_one:
 	movl	$1000, %esi
 	leaq	q_time(%rip), %rdx
 	movq	%r14, %rcx
-	movl	qa_limit(%rip), %r8d
+	movl	qa_most(%rip), %r8d
 	xorl	%eax, %eax
 	call	snprintf@PLT
 	jmp	.Lq1_out
@@ -836,7 +851,7 @@ qa_run:
 	movl	$1000000, %esi
 	divq	%rsi
 	addq	%rcx, %rax
-	movslq	qa_limit(%rip), %rcx
+	movslq	qa_most(%rip), %rcx
 	addq	%rcx, %rax
 	movq	%rax, 40(%rsp)			/* deadline, ms */
 	xorl	%r15d, %r15d
@@ -938,8 +953,11 @@ qa_run:
 	call	putenv@PLT
 	incl	%ebx
 	jmp	5b
-	/* run beside the test, so imports and messages use short paths */
+	/* run beside the test, so imports and messages use short paths. In a copy of its name: on Windows this memory is still of who called (core/win.S) */
 6:	movq	%r13, %rdi
+	call	strdup@PLT
+	movq	%rax, %r13
+	movq	%r13, %rdi
 	movl	$'/', %esi
 	call	strrchr@PLT
 	testq	%rax, %rax
@@ -1009,6 +1027,7 @@ q_derr:	.string	"// expect-err: "
 q_dout:	.string	"// expect-out: "
 q_denv:	.string	"// env: "
 q_darg:	.string	"// args: "
+q_dlim:	.string	"// limit: "
 q_bad:	.string	"[%s] exit %d, got:\n%.700s"
 q_time:	.string	"[%s] stopped after %d ms"
 q_run:	.string	"run"
@@ -1030,6 +1049,7 @@ gr_hits: .skip	8
 gr_low:	.skip	8
 gr_lcap: .skip	8
 qa_filter: .skip 8
+qa_most: .skip	8				/* ms for this one */
 qa_list: .skip	8
 qa_shm:	.skip	8
 qa_err:	.skip	8

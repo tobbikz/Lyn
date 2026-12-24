@@ -1,0 +1,35 @@
+m/tput
+i/sys
+/// tput cup LINE COLUMN | clear | cols | lines | bold | smul | rev | sgr0 | setaf N | setab N | civis | cnorm   what a terminal is told for it
+f/main()>U/io{
+  a:=args()
+  ?len(a)==0{r:=sys.fail("tput cup LINE COLUMN | clear | cols | lines | bold | smul | rev | sgr0 | setaf N | setab N | civis | cnorm")}
+  w:=get(a,0)
+  n:=0
+  m:=0
+  ?len(a)>1{n=sys.number(get(a,1))}
+  ?len(a)>2{m=sys.number(get(a,2))}
+  ?w=="cols" or w=="lines"{
+    b:=ffi_mem(8)
+    v:=80
+    ?w=="lines"{v=24}
+    %f~[1,2,0]{?ffi_int(ffi_sym(0,"ioctl"),[f,21523,b])==0{
+      ?w=="lines"{v=ffi_get(b,0,2)}:{v=ffi_get(b,2,2)}
+    }}
+    r:=sys.line(str_int(v))
+    exit(0)
+  }
+  names:=["clear","bold","smul","rev","sgr0","civis","cnorm"]
+  says:=["[H\x1b[2J\x1b[3J","[1m","[4m","[7m","[m","[?25l","[?25h"]
+  s:=""
+  i:=0
+  @i<len(names){
+    ?get(names,i)==w{s=get(says,i)}
+    i=i+1
+  }
+  ?w=="cup"{s=str_join(["[",str_int(n+1),";",str_int(m+1),"H"],"")}
+  ?w=="setaf"{s=str_join(["[",str_int(30+n),"m"],"")}
+  ?w=="setab"{s=str_join(["[",str_int(40+n),"m"],"")}
+  ?s==""{r:=sys.fail(str_concat("this is not known: ",w))}
+  r:=sys.put(str_concat("\x1b",s))
+}

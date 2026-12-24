@@ -10020,6 +10020,9 @@ ofold:
 	.set	OVN, 160			/* steps at most, and jumps */
 	.set	OVE, 24
 	.set	OVFM, 1024
+	.set	OVQM, 4096
+	.set	OVAHEAD, 512
+	.set	OVST, 64			/* the longest step */
 						/* steps of its own: each of the four is all ones, or zeros */
 	.set	O_VCMP, 50			/* the comparison CC (4 = 12 < 15 >) */
 	.set	O_VAND, 51			/* both  52 not A, and B  53 one of them */
@@ -10076,6 +10079,7 @@ ovn:	.skip	4
 ovpn:	.skip	4
 ovmain:	.skip	4				/* 64 times which of ovP is the index of the loop */
 ovix:	.skip	4				/* and that of the lists, -1 none */
+ovst:	.skip	4				/* how much more it is in each round */
 ovk:	.skip	4				/* 2^k */
 ovsg:	.skip	4				/* 1 some may be below 0 */
 ovM:	.skip	4				/* rounds in a block */
@@ -10135,12 +10139,14 @@ ovlo:	.skip	4
 	.set	VMSK, 0x50|V66|V0F|VL
 	.set	VPERMD, 0x36|V66|V38|VL
 	.set	VSTU, 0x7f|VF3|V0F|VL
+	.set	VPBLD, 0x02|V66|V3A|VL
 	.set	VMOVQX, 0x6e|V66|V0F|VW
 	.set	VMOVQR, 0x7e|V66|V0F|VW
 	.set	VEXT, 0x39|V66|V3A|VL
 	.set	VUNPH, 0x6d|V66|V0F
 	.set	VPERQ, 0x00|V66|V3A|VW|VL
 	.set	VPER2, 0x46|V66|V3A|VL
+	.set	VFMPD, 0xb8|V66|V38|VW|VL
 	.set	VSDST, 0x11|VF2|V0F
 	.set	VSDLD, 0x10|VF2|V0F
 	.macro	VX op, d, v, m
@@ -10228,7 +10234,11 @@ vxlist:
 	shrl	$3, %eax
 	xorl	$1, %eax
 	shll	$7, %eax
-	orl	$0x41, %eax
+	orl	$0x40, %eax
+	movl	%edi, %ebx
+	shrl	$10, %ebx
+	andl	$3, %ebx
+	orl	%ebx, %eax
 	call	8f
 	xorl	%edx, %edx
 	call	9b
@@ -10249,6 +10259,21 @@ vxlist:
 	orl	$0x20, %eax
 1:	movb	$0xc4, (%r11)
 	movb	%al, 1(%r11)
+	ret
+/* prefetchw of that place */
+vxsoon:
+	movq	jp(%rip), %r11
+	cmpl	$8, %ecx
+	jb	1f
+	movb	$0x41, (%r11)
+	incq	%r11
+1:	movl	$0x8c0d0f, (%r11)
+	andl	$7, %ecx
+	leal	0xd0(%rcx), %eax
+	movb	%al, 3(%r11)
+	movl	%r8d, 4(%r11)
+	addq	$8, %r11
+	movq	%r11, jp(%rip)
 	ret
 /* the same, and the place is ecx + r8d */
 vxbase:
@@ -10948,6 +10973,7 @@ ovline:
 	movl	$0, oven(%rip)
 	movl	$0, ovbad(%rip)
 	movl	$-1, ovix(%rip)
+	movl	$1, ovst(%rip)
 	movl	$-1, ovrn(%rip)
 	movl	$0, 8(%rsp)
 	cmpl	$64*(OMAX-400), on(%rip)
@@ -11025,7 +11051,13 @@ ovline:
 	call	ovadd
 	jmp	2b
 40:	cmpb	$0, CC(%rbp,%rbx)
+	je	401f
+	cmpl	$1, opt_fma(%rip)		/* `fma` of the program: rounded once, here too */
 	jne	.Lov_no
+	movl	%ebx, %eax
+	call	ovadd
+	jmp	2b
+401:
 	movl	$O_FMUL|1<<8, %edi		/* made of two: the product has all its digits, there is only one way to add it (ofuse) */
 	movl	A(%rbp,%rbx), %esi
 	movl	B(%rbp,%rbx), %edx
@@ -11591,8 +11623,10 @@ ovline:
 	call	ovindex
 	testq	%rax, %rax
 	je	.Lov_no
-	cmpq	$1, 24(%rax)
-	jne	.Lov_no
+	movq	24(%rax), %rdi			/* one after another, or each second, third.. */
+	leaq	-1(%rdi), %rcx
+	cmpq	$OVST, %rcx
+	jae	.Lov_no
 	leaq	ovP(%rip), %rcx
 	subq	%rcx, %rax
 	cmpb	$O_ELEM, (%rbp,%rbx)
@@ -11604,6 +11638,7 @@ ovline:
 	cmpl	%eax, ovix(%rip)
 	jne	.Lov_no
 47:	movl	%eax, ovix(%rip)
+	movl	%edi, ovst(%rip)
 	jmp	38b
 50:	leaq	ovP(%rip), %r13			/* something to do besides an index? And nobody else asks for what goes from round to round */
 	movl	ovpn(%rip), %r12d
@@ -11612,7 +11647,11 @@ ovline:
 	je	52f
 	incl	%ebx
 	movl	8(%r13), %ecx
-	cmpl	$7, %ecx
+	cmpl	$6, %ecx
+	jne	510f
+	cmpl	$1, ovst(%rip)			/* what is added is kept by the index of the lists */
+	jne	.Lov_no
+510:	cmpl	$7, %ecx
 	jne	511f
 	movl	$1, ovrn(%rip)
 	jmp	52f
@@ -12137,8 +12176,10 @@ ovfit:
 	movl	$4096, %eax
 	cmpl	$0, ovhas(%rip)
 	cmovnel	%eax, %r12d
-	movl	ovfn(%rip), %eax
-	addl	ovqn(%rip), %eax
+	cmpl	$0, ovqn(%rip)			/* those that push: the list gets room for so many at once */
+	movl	$OVQM, %eax
+	cmovnel	%eax, %r12d
+	cmpl	$0, ovfn(%rip)
 	je	13f
 	movl	$OVFM, %r12d
 13:	leaq	ovP(%rip), %rbx
@@ -12692,7 +12733,35 @@ ovbody:
 	VX	VSUBPD, %r12d, %r12d, 16(%rsp)
 	movl	%r12d, %eax
 	jmp	.Lob_put
-62:	cmpl	$O_VMAX, %ecx
+62:	cmpl	$O_FMA, %ecx			/* d = c; d = a*b + d */
+	jne	621f
+	movl	IM(%rbp,%rbx), %eax
+	call	ovwhere
+	movl	%eax, (%rsp)
+	call	ovget
+	movl	%eax, 16(%rsp)
+	VX	VLDU, 16(%rsp), $0, (%rsp)
+	movl	%r12d, %eax
+	call	ovreg
+	movl	%eax, (%rsp)
+	movl	%edx, 4(%rsp)
+	movl	%r13d, %eax
+	call	ovwhere
+	movl	%eax, 8(%rsp)
+	VX	VFMPD, 16(%rsp), (%rsp), 8(%rsp)
+	movl	%r12d, %eax
+	call	ovdone
+	movl	%r13d, %eax
+	call	ovdone
+	movl	IM(%rbp,%rbx), %eax
+	call	ovdone
+	cmpl	$0, 4(%rsp)
+	je	622f
+	movl	(%rsp), %eax
+	btsl	%eax, ovfree(%rip)
+622:	movl	16(%rsp), %eax
+	jmp	.Lob_put
+621:	cmpl	$O_VMAX, %ecx
 	jb	7f
 	cmpl	$O_VMIN, %ecx
 	ja	7f
@@ -12825,10 +12894,69 @@ ovbody:
 	movl	%eax, (%rsp)
 	movl	%eax, %esi
 	movl	ovu(%rip), %r8d
+	imull	ovst(%rip), %r8d
 	leal	(%r15,%r8,4), %r8d
 	shll	$3, %r8d
+	cmpl	$1, ovst(%rip)
+	jne	93f
 	movl	$VLDU, %edi
 	call	vxlist
+	jmp	99f
+93:	movl	%ecx, 4(%rsp)			/* each second one: 0 _ 2 _ and _ 4 _ 6, that is 0 4 2 6 */
+	movl	%r8d, 8(%rsp)
+	call	ovget
+	movl	%eax, 12(%rsp)
+	cmpl	$3, ovst(%rip)
+	ja	96f
+	movl	$VLDU, %edi
+	call	95f
+	je	94f				/* each third one: 0 _ _ 3, _ _ 6 _ and _ 9 _ _ */
+	movl	$48, %r8d
+	movl	$0x30, %ecx
+	movl	$VBCQ, %edi
+	call	97f
+	movl	$72, %r8d
+	movl	$0x0c, %ecx
+	movl	$VBCQ, %edi
+	call	97f
+	VX	VPERQ, (%rsp), $0, (%rsp)
+	movl	$0x6c, %ecx
+	call	ovb1
+	jmp	98f
+94:	movl	$24, %r8d
+	movl	$0xcc, %ecx
+	movl	$VLDU, %edi
+	call	97f
+	VX	VPERQ, (%rsp), $0, (%rsp)
+	movl	$0xd8, %ecx
+	call	ovb1
+	jmp	98f
+95:	movl	8(%rsp), %esi			/* the first one > ZF: the step is 2 */
+	movl	12(%rsp), %ecx
+	movl	16(%rsp), %r8d
+	call	vxlist
+	cmpl	$2, ovst(%rip)
+	ret
+96:	movl	$VBCQ, %edi			/* further than that: each one by itself, four times, and its place of each */
+	call	95b
+	.irp	k, 1, 2, 3
+	imull	$8*\k, ovst(%rip), %r8d
+	movl	$3<<(2*\k), %ecx
+	movl	$VBCQ, %edi
+	call	97f
+	.endr
+	jmp	98f
+97:	pushq	%rcx				/* the one r8d after the first, by edi, for the places ecx */
+	addl	16+8(%rsp), %r8d
+	movl	16+4(%rsp), %ecx
+	movl	16+12(%rsp), %esi
+	call	vxlist
+	VX	VPBLD, 16(%rsp), 16(%rsp), 16+12(%rsp)
+	popq	%rcx
+	jmp	ovb1
+98:	movl	12(%rsp), %eax
+	btsl	%eax, ovfree(%rip)
+99:
 	movl	(%rsp), %r15d
 	cmpb	$0, TY(%rbp,%rbx)
 	jne	92f
@@ -13022,7 +13150,30 @@ ovputs:
 	movl	ovu(%rip), %r8d
 	shll	$5, %r8d
 	movl	$VSTU, %edi
+	cmpl	$1, ovst(%rip)
+	jne	11f
 	call	vxlist
+	testl	$1, ovu(%rip)			/* each 64 bytes: those that it will write in a while, asked for to be written */
+	jne	3f
+	addl	$OVAHEAD, %r8d
+	call	vxsoon
+	jmp	3f
+11:	call	vxbase
+	testl	$1, ovu(%rip)
+	jne	3f
+	addl	$OVAHEAD, %r8d
+	movq	jp(%rip), %r11			/* prefetchw [ecx + r8d] */
+	cmpl	$8, %ecx
+	jb	12f
+	movb	$0x41, (%r11)
+	incq	%r11
+12:	movw	$0x0d0f, (%r11)
+	andl	$7, %ecx
+	leal	0x88(%rcx), %eax
+	movb	%al, 2(%r11)
+	movl	%r8d, 3(%r11)
+	addq	$7, %r11
+	movq	%r11, jp(%rip)
 	jmp	3f
 2:	movl	8(%r12), %eax			/* only those: they go first, and as many are written over the next time */
 	andl	$-2, %eax
@@ -13399,7 +13550,15 @@ ovgen:
 	je	2f
 	EM	0x48,0x85,0xc0			/* test rax,rax */
 	TOLOOP	8
-	EM	0x31,0xd2,0xb9			/* xor edx,edx; mov ecx,s; div rcx */
+	movq	24(%rbx), %rax
+	leaq	-1(%rax), %rcx
+	testq	%rax, %rcx
+	jne	12f
+	bsfq	%rax, %rcx
+	EM	0x48,0xc1,0xe8			/* shr rax,k */
+	call	ovb1
+	jmp	2f
+12:	EM	0x31,0xd2,0xb9			/* xor edx,edx; mov ecx,s; div rcx */
 	movl	24(%rbx), %eax
 	call	je4
 	EM	0x48,0xf7,0xf1
@@ -13414,7 +13573,23 @@ ovgen:
 	movl	A(%rbp,%r13), %eax
 	call	ovindex
 	movq	%rdx, %r14
-	movl	(%rax), %eax
+	movq	24(%rax), %r15
+	leaq	ovP(%rip), %rcx			/* the same that ends the loop is asked for? */
+	movslq	ovmain(%rip), %rdx
+	addq	%rdx, %rcx
+	cmpq	%rcx, %rax
+	jne	32f
+	movl	ovbr(%rip), %ecx
+	cmpb	$12, CC(%rbp,%rcx)
+	jne	32f
+	movl	B(%rbp,%rcx), %ecx
+	cmpl	%ecx, B(%rbp,%r13)
+	jne	32f
+	testq	%r14, %r14			/* it ends when i + ovcadj gets there, and this one is not after that */
+	js	32f
+	cmpq	%r14, ovcadj(%rip)
+	jge	3b
+32:	movl	(%rax), %eax
 	movl	$RDX, %edi
 	call	oload
 	movl	B(%rbp,%r13), %eax
@@ -13426,7 +13601,17 @@ ovgen:
 	call	oimmop
 	EM	0x48,0x85,0xd2			/* test rdx,rdx: from 0 on */
 	TOLOOP	8
-	EM	0x48,0x29,0xd1,0x48,0x39,0xc1,0x48,0x0f,0x4c,0xc1	/* sub rcx,rdx; cmp rcx,rax; cmovl rax,rcx */
+	EM	0x48,0x29,0xd1			/* sub rcx,rdx */
+	cmpq	$1, %r15
+	je	31f
+	EM	0x48,0x83,0xc1			/* (rcx+s-1)/s: add rcx,s-1; xchg rax,rcx; cqo; idiv s */
+	leal	-1(%r15), %ecx
+	call	ovb1
+	EM	0x48,0x91,0x48,0x99,0x48,0xf7,0x3c,0x25
+	movq	%r15, %rax
+	call	ovkon
+	call	je4
+31:	EM	0x48,0x39,0xc1,0x48,0x0f,0x4c,0xc1	/* cmp rcx,rax; cmovl rax,rcx */
 	jmp	3b
 4:	movl	$7, %edi
 	movl	$32, %ecx
@@ -13718,7 +13903,12 @@ ovgen:
 	EM	0x48,0x8b,0x0c,0x25		/* mov rcx,[ovm]; add rcx,rdx */
 	leaq	ovm(%rip), %rax
 	call	je4
-	EM	0x48,0x01,0xd1,0x48,0x8d,0x04,0xd5,0,0,0,0	/* lea rax,[rdx*8] */
+	cmpl	$1, ovst(%rip)
+	je	53f
+	EM	0x48,0x69,0xc9			/* imul rcx,rcx,s */
+	movl	ovst(%rip), %eax
+	call	je4
+53:	EM	0x48,0x01,0xd1,0x48,0x8d,0x04,0xd5,0,0,0,0	/* lea rax,[rdx*8] */
 	jmp	52f
 51:	EM	0x48,0x8b,0x0c,0x25
 	leaq	ovm(%rip), %rax
@@ -13729,6 +13919,8 @@ ovgen:
 53:	decl	%r13d
 	js	55f
 	cmpl	$0, 20(%rbx)
+	jne	54f
+	cmpl	$1, ovst(%rip)			/* or it goes on by itself */
 	jne	54f
 	ENC	0x2b|W, 16(%rbx), $0
 54:	addq	$32, %rbx
@@ -13772,7 +13964,25 @@ ovgen:
 	cmpl	$4, %r12d
 	jb	7b
 	movl	$0, ovhow(%rip)
-	EM	0x48,0x83,0xc2,0x10,0x48,0x39,0xca,0x0f,0x82	/* add rdx,16; cmp rdx,rcx; jb */
+	cmpl	$1, ovst(%rip)
+	je	73f
+	leaq	ovQ(%rip), %rbx
+	movl	ovqn(%rip), %r13d
+71:	decl	%r13d
+	js	73f
+	cmpl	$0, 20(%rbx)
+	jne	72f
+	xorl	%edi, %edi
+	movl	16(%rbx), %edx
+	movl	$128, %ecx
+	call	oimmop
+72:	addq	$32, %rbx
+	jmp	71b
+73:	EM	0x48,0x81,0xc2			/* add rdx,16 s; cmp rdx,rcx; jb */
+	movl	ovst(%rip), %eax
+	shll	$4, %eax
+	call	je4
+	EM	0x48,0x39,0xca,0x0f,0x82
 	movq	8(%rsp), %rax
 	subq	jp(%rip), %rax
 	subq	$4, %rax
@@ -19200,6 +19410,8 @@ ogiven:						/* rsp is as it was; eax 1: again */
 	movl	8(%rcx), %eax
 	cmpl	$8, %eax
 	jne	530f
+	leaq	ogrow(%rip), %rcx		/* a list that grows is not a number that does: nothing of that is asked of it */
+	movb	$0, (%rcx,%r12)
 	call	oplist
 	jmp	54f
 530:

@@ -22,8 +22,8 @@ minimise, maximise and close. The program owns layout, theme, state and logic.
 
 ## Not there yet
 
-- **Windows and macOS.** Only `std/x11.lyn` knows Linux; each system needs its own file with the
-  same functions. Before that the Lyn runtime itself has to run there: today it is Linux x86-64.
+- **macOS.** `std/x11.lyn` knows Linux and `std/w32.lyn` Windows, with the same functions; macOS needs its own,
+  and the runtime too.
 - Native Wayland (XWayland works), several windows, input methods for Chinese, Japanese or
   Korean, `.otf` fonts, ligatures, colour emoji. Chinese, Japanese and Korean letters need a
   TrueType font (WenQuanYi, Droid Fallback); reading one was only tried with a Latin `.ttc`.

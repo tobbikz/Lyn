@@ -17,6 +17,8 @@ f/pointers(a:L[S])>I/io{
   }
   ^t
 }
+/// the same, for who calls execvp by itself
+.f/table(a:L[S])>I/io{^pointers(a)}
 /// in the new process: never comes back
 f/become(argv:L[S],env:L[S],table:I)>I/io{
   i:=0
@@ -342,4 +344,27 @@ f/finish(p:L[I],ms:I)>L[S]/io{
   }
   ?some==true{out=push(out,w)}
   ^out
+}
+/// what a terminal says without what is only for it: colors, where the cursor goes, its title
+.f/plain(s:S)>S{
+  xs:=str_split(s,"\x1b")
+  out:=[get(xs,0)]
+  i:=1
+  @i<len(xs){
+    x:=get(xs,i)
+    k:=str_slice(x,0,1)
+    j:=1
+    ?k=="["{
+      @j<str_len(x) and str_contains("0123456789;?:<=>! \"$'",str_slice(x,j,j+1))==true{j=j+1}
+      j=j+1
+    }
+    ?k=="]"{
+      j=str_find(x,"\x07")+1
+      ?j==0{j=str_len(x)}
+    }
+    ?k=="(" or k==")"{j=2}
+    out=push(out,str_slice(x,j,str_len(x)))
+    i=i+1
+  }
+  ^str_join(out,"")
 }

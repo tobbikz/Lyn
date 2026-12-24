@@ -1,0 +1,4 @@
+m/clear
+i/sys
+/// clear                     nothing on the terminal
+f/main()>U/io{r:=sys.put("\x1b[H\x1b[2J\x1b[3J")}

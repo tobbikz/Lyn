@@ -37,7 +37,7 @@ Lyn is not a framework you “pick.” Nobody picks TCP every morning: the world
 
 | Domain | What works today | Still open (optional deepen) |
 |--------|------------------|------------------------------|
-| **Language / systems** | Parse · check · effects · every function as machine code (`jit.S`) · own C library, assembler and linker · `fmt --compact` | Windows and macOS |
+| **Language / systems** | Parse · check · effects · every function as machine code (`jit.S`) · own C library, assembler and linker · `fmt --compact` | macOS |
 | **Agents / AI↔AI wire** | Harness · INTENT · E540 · fleets | More fleet recipes / peer kits |
 | **ML / tensors / AD** | `Ten` · grad/VJP · rewrite twins (`F-ML-03e`) | Auto rewriter **F-ML-04** |
 | **Quantum + PQC (local)** | CPU sim · PQC local (`F-LANG-06c`/`07b`) | QPU HW / HSM → [#459](https://github.com/tobbikz/Lyn/issues/459)/[#460](https://github.com/tobbikz/Lyn/issues/460) |
@@ -95,7 +95,7 @@ timeline
 
 ## Install (easy)
 
-Linux x86_64. Lyn builds itself: its own assembler and linker (`std/x86.lyn`), its own C library. No `cc`, `as`, `ld` or libc.
+Linux and Windows x86_64 (see below). Lyn builds itself: its own assembler and linker (`std/x86.lyn`), its own C library. No `cc`, `as`, `ld` or libc.
 
 On a computer without a Lyn, get `lyn-linux-x86_64` from the [last release](https://github.com/tobbikz/Lyn/releases) and run it. It needs no
 other program, not even a shell:
@@ -119,7 +119,14 @@ target/debug/lyn install         # ~/.local/lib/lyn and ~/.local/bin/lyn
 target/debug/lyn seed            # target/lyn-linux-x86_64: the file of a release
 ```
 
-`lyn install /opt/lyn` puts it somewhere else. macOS and Windows wait for the runtime port: there is nothing to install there yet.
+`lyn install /opt/lyn` puts it somewhere else. macOS waits for the runtime port: there is nothing to install there yet.
+
+**Windows.** `lyn build --windows` makes `target/lyn.exe`, one file of 470 KB that needs nothing; there `lyn build` makes itself, and the bytes are the same as from Linux. It
+runs programs, `lyn qa`, the commands, `--aot` (a `.exe` of its own), other programs, the network and TLS with the certificates that Windows trusts, windows on the screen
+(`std/w32.lyn`), terminals (`proc.start_terminal`), a `fork` that lives beside who made it, `lyn seed`, `lyn install` and `lyn as`. `sh` is `lyn sh`: nothing else has to be
+there. What it asks of the system is in one file, `src/host/x86_64/core/win.S`, by the DLLs that every Windows has. `C:\Users\me` is `/c/Users/me` too.
+Tried with Wine: 163 of the 164 runs of `lyn qa` pass; the other one needs links to folders, that Wine does not make, and passes on Windows. Not there yet: images of the commands (each one
+is read when it starts, some 12 ms), and sessions of TLS that are kept from one process to another.
 
 ---
 
@@ -304,6 +311,9 @@ The three last columns are with `LYN_MEMO=0`. Up to 3% of difference is noise. W
   says the digits of the program, takes more than Lyn: 10.1 ms here, and 8.6 against 7.1 on the i7. A program in Lyn that wants that says it, `fma(a, b, c)`, and then it takes less than native C
   and native Rust, with the same digits as they.
 - `x * (1 - x) * 3.9` is a tie with all of them: three steps that wait for one another, in all. The guess was tried here too, and it is wrong once in eight: slower.
+- A function that gets two lists and gives a new one, called 200 times with 20,000 Floats (`tests/bench/mapped.lyn`, not in the table): 19 ms, and C `-O3` 4.2. The loop is
+  as fast as in C; what takes the time is that the answer of a function is a list of values, not of numbers, and it is made again each time. Written in the loop
+  that calls it, it is 2 ms.
 
 What two of the numbers are, so that nobody takes them for what they are not. `x * 0.5 + 1.25` comes to 2.5 after some fifty rounds and stays there: Lyn sees that
 a round left it as it was, to the last bit, and the ones that are left are over. C and Rust do the 100 million. While the number changes, each round takes the same as
@@ -383,7 +393,7 @@ Same language as humans — one `.lyn` surface. Peers speak **wire**, not chat.
 
 Filed: [#530](https://github.com/tobbikz/Lyn/issues/530). Desktop GUI toolkit (P0): [#531](https://github.com/tobbikz/Lyn/issues/531). Banners in `kits.S`.
 
-**GUI own-UI bar:** products paint every pixel on `gui.canvas` (`std/ui.lyn` kit); the host keeps hover/focus/scroll/edit state. Window, letters and pixels are Lyn too: no GTK, cairo or other library. Linux today; Windows and macOS wait for the runtime port. Runnable example: `lyn examples/studio.lyn`. Bar + toolchain findings: [`docs/GUI_BAR.md`](docs/GUI_BAR.md).
+**GUI own-UI bar:** products paint every pixel on `gui.canvas` (`std/ui.lyn` kit); the host keeps hover/focus/scroll/edit state. Window, letters and pixels are Lyn too: no GTK, cairo or other library. Linux and Windows; macOS waits for the runtime port. Runnable example: `lyn examples/studio.lyn`. Bar + toolchain findings: [`docs/GUI_BAR.md`](docs/GUI_BAR.md).
 
 ---
 

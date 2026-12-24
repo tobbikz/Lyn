@@ -14,7 +14,7 @@
  */
 	.set	AT, 0x100000000000		/* where the arena goes */
 	.set	SPACE, 8589934592
-	.set	FILES, 10
+	.set	FILES, 16
 	.set	PATCH, 65536			/* most bytes of variables */
 	.set	CODE, 1088			/* its code (jit.S): bytes of the table, of the code, and where they are in the file */
 	.set	HEAD, 1152+FILES*1024
@@ -963,7 +963,17 @@ image_alone:
 	addq	$4095, %rsi
 	andq	$-4096, %rsi
 	/* where self_off is in the file */
-	movq	32(%rdi), %rcx
+	cmpw	$'M'|'Z'<<8, (%rdi)		/* a program of Windows: its second part, as std/x86.lyn writes it */
+	jne	30f
+	leaq	self_off(%rip), %rax
+	subq	$0x400000, %rax
+	movl	432+12(%rdi), %ecx
+	subq	%rcx, %rax
+	movl	432+20(%rdi), %ecx
+	addq	%rcx, %rax
+	movq	%rsi, (%rdi,%rax)
+	jmp	5f
+30:	movq	32(%rdi), %rcx
 	addq	%rdi, %rcx			/* its segments */
 	movzwl	56(%rdi), %edx
 	leaq	self_off(%rip), %rax
