@@ -22,6 +22,9 @@ It takes half a second and needs a Lyn that runs, of any version since 2026-12-2
 There is no interpreter. What cannot become machine code is an error. `lyn debug` and `lyn prof` run the same machine code; while they do, the
 functions of only numbers use the usual form, so that every value can be seen.
 
+A function of a module goes before one of the language with the same name, any of them, `print` too, but only in that module: the others go on with the one of the language,
+and call it as `module.name`. Inside of `f/str_len`, `str_len` is itself; the one of the language is reached by a function of another module.
+
 A function sees its parameters, its own variables and those of its module, not the ones of who called it: a name that is not there is `E311`.
 
 ## What `lyn --check` finds
@@ -29,10 +32,17 @@ A function sees its parameters, its own variables and those of its module, not t
 `E300` a function that does not exist · `E303` a wrong number of arguments, built-ins too · `E304` `break` or `continue` outside of a loop ·
 `E311` an effect (`/io`, `/fs`, `/net`) that a called function has and this one does not declare, or a name that nothing gives a value to.
 `E305` a field, or a method, that a record does not have · `E306` a record made without one of its fields · `E307` a field given twice ·
-`E308` a type or a record that nobody declares, or of a module that this one does not import ·
+`E308` a type or a record that nobody declares, or of a module that this one does not import. `Option` and `Result` are names of types until #709 and #710 say what they are ·
 `E309` a field that gets a value of another type than the one it declares ·
-`E310` a list or a map whose things are of another type than the function says that it takes, or gives (`L[S]` where there is `L[I]`).
-An `I` can be where there is an `F` in a list or a field. What nobody knows before it runs is not said.
+`E310` a list or a map whose things are of another type than the function says that it takes, or gives (`L[S]` where there is `L[I]`), and another
+record than the one that it takes, although it has the same fields.
+`E313` a function that says that it gives something, and has a way through it that ends without it: what counts is a `^`, or what is last, also in each case of a
+`?` or a `#` that is last. A loop gives nothing, unless it is `@true` without a `break`; a `#` needs a case for everything (`_`, or each one of an enum).
+`E314` a function that is not `.f/`, used from another module · `E315` two functions, types, parameters or fields with the same name.
+A whole number that is written where an `F` is declared is that `F`: `1`, `-3`, `2*3-1`, as an argument, in a field, in a list and as what a function gives, and
+so it is beside an `F` in `+ - * /` and comparisons: `2*x+1`. Anything else of type `I` is refused there (`E309`, `E310`, `E318`; a comparison knows both): `to_float(n)`.
+`1/2*x` is refused too, because `1/2` is 0: `1.0/2`. `E317` is a written number that no `F` is, over 2^53. What nobody knows before it runs is not said:
+an `I` that gets to an `F` then (json, a function in a variable, a list with both) is made that `F` when it gets there.
 It compiles the whole file, also a module without `main`.
 While it runs, `E515` is `get` outside of a list: it does not give 0 any more.
 Where the kind of record is not known before (json, what a closure gets, a list of different things), `E305` ends the run.

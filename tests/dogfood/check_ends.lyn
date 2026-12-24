@@ -1,0 +1,4 @@
+// expect-err: E313: `g` says that it gives S, and it can end without giving anything (in fn check_ends.g) at check_ends.lyn:3
+m/check_ends
+f/g(n:I)>S{?n==1{^"x"}}
+f/main()>U/io{print(g(5))}
