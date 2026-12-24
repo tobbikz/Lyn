@@ -64,6 +64,7 @@ f/main()>U/io,fs{
   dir:=sys.own_tmp("lyn_first")
   n:=unpack(dir)
   bin:=str_concat(dir,"/target/release/lyn")
+  ?sys.windows()==true{bin=str_concat(bin,".exe")}
   r:=c("setenv",["LYN_ROOT",dir,1])
   was:=sys.cwd()
   ?c("chdir",[dir])!=0{r=sys.fail(sys.why(dir))}

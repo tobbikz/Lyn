@@ -204,6 +204,9 @@ f/spread(s:S)>S{
   }
   ?k<0{k=fail(why(path))}
   ?fd>0{k=close(fd)}
+  /// the zero: memory that somebody had before is not clean
+  k=ffi_put(b,n,1,0)
+  k=ffi_put(b,n+1,1,0)
   ^[b,n]
 }
 /// the lines of files or of the standard input
@@ -410,7 +413,10 @@ f/no_slash(p:S)>S{
   ^r==0
 }
 .f/can_run(p:S)>B/io{
-  ?get(look(p,true),0)!=1{^false}
+  ?get(look(p,true),0)!=1{
+    ?windows()==false{^false}
+    ^get(look(str_concat(p,".exe"),true),0)==1
+  }
   ^ci("access",[p,1])==0
 }
 .f/sleep_ms(ms:I)>I/io{^c("usleep",[ms*1000])}
@@ -419,6 +425,14 @@ f/no_slash(p:S)>S{
 .f/hush()>I/io{
   fd:=ci("open",["/dev/null",1])
   ^ci("dup2",[fd,2])
+}
+/// is this Windows? Then programs end with .exe, and links are not for everybody
+.f/windows()>B/io{
+  b:=ffi_mem(400)
+  r:=c("uname",[b])
+  is:=ffi_str(b)=="Windows"
+  r=ffi_free(b)
+  ^is
 }
 .f/pid()>I/io{^c("getpid",[])}
 /// seconds since 1970 as text, by strftime

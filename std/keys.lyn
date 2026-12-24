@@ -1,0 +1,15 @@
+m/keys
+
+/// The names of the keys, the same in all systems (they are those of X11): "a" is a, and what is not a letter has a word.
+
+/// the name of the key that types the letter number k; "" when it has none
+.f/name(k:I)>S{
+  ?k==32{^"space"}
+  names:=["exclam","quotedbl","numbersign","dollar","percent","ampersand","apostrophe","parenleft","parenright","asterisk","plus","comma","minus","period","slash"]
+  ?k>=33{?k<=47{^get(names,k-33)}}
+  ?k>=58{?k<=64{^get(["colon","semicolon","less","equal","greater","question","at"],k-58)}}
+  ?k>=91{?k<=96{^get(["bracketleft","backslash","bracketright","asciicircum","underscore","grave"],k-91)}}
+  ?k>=123{?k<=126{^get(["braceleft","bar","braceright","asciitilde"],k-123)}}
+  ?k<33 or k==127{^""}
+  ^str_chr(k)
+}

@@ -1,0 +1,10 @@
+m/printf
+i/sys
+i/proc
+/// printf SHAPE [WHAT...]    text with %s %d %5d.. in it: the one of `lyn sh`
+f/main()>U/io{
+  ?len(args())==0{r:=sys.fail("printf SHAPE [WHAT...]")}
+  w:=["/proc/self/exe","sh","-c","printf \"$@\"","sh"]
+  %x~args(){w=push(w,x)}
+  exit(proc.run_here(w,[]))
+}

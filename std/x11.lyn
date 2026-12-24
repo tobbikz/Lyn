@@ -1,4 +1,5 @@
 m/x11
+i/keys
 
 /// The Linux screen, spoken to directly: Lyn writes the X11 protocol to the display's socket.
 /// No libX11: from the system we use only socket, read, write and poll.
@@ -415,13 +416,8 @@ f/key_name(k:I)>S{
   ?k>=65360{?k<=65367{^get(["Home","Left","Up","Right","Down","Page_Up","Page_Down","End"],k-65360)}}
   ?k>=65429{?k<=65436{^get(["Home","Left","Up","Right","Down","Page_Up","Page_Down","End"],k-65429)}}
   ?k>=65470{?k<=65481{^str_concat("F",str_int(k-65469))}}
-  names:=["exclam","quotedbl","numbersign","dollar","percent","ampersand","apostrophe","parenleft","parenright","asterisk","plus","comma","minus","period","slash"]
-  ?k>=33{?k<=47{^get(names,k-33)}}
-  ?k>=58{?k<=64{^get(["colon","semicolon","less","equal","greater","question","at"],k-58)}}
-  ?k>=91{?k<=96{^get(["bracketleft","backslash","bracketright","asciicircum","underscore","grave"],k-91)}}
-  ?k>=123{?k<=126{^get(["braceleft","bar","braceright","asciitilde"],k-123)}}
   cp:=code(k)
-  ?cp>32{^str_chr(cp)}
+  ?cp>32{^keys.name(cp)}
   ^""
 }
 /// what a key types, as a codepoint; 0 for keys that do not type
