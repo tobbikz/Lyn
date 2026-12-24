@@ -1,0 +1,168 @@
+/// `break` in loops that are done sixteen rounds at a time: at the beginning, in the middle and at the end of the body, over lists of 0 to 100
+/// numbers and over ranges. Each answer is against one by recursion, that has no loop in it.
+m/break_early
+/// what the first k numbers of the list add
+f/first(k:I)>I{?k<=0{^0} ^first(k-1)+(k-1)*3-20}
+f/least(a:I,b:I)>I{?a<b{^a} ^b}
+f/at_start(xs:L[I],k:I)>I{
+  t:=0
+  c:=0
+  m:=-1000
+  ys:=[]
+  %x~xs{
+    ?x>k{break}
+    t=t+x
+    c=c+1
+    ?x>m{m=x}
+    ys=push(ys,x)
+  }
+  u:=0
+  %y~ys{u=u+y}
+  ?u!=t or len(ys)!=c{^-1}
+  ^t*1000000+c*1000+m
+}
+f/in_middle(xs:L[I],k:I)>I{
+  t:=0
+  c:=0
+  m:=-1000
+  ys:=[]
+  %x~xs{
+    t=t+x
+    c=c+1
+    ?x>k{break}
+    ?x>m{m=x}
+    ys=push(ys,x)
+  }
+  ^t*1000000+c*1000+m+len(ys)*7
+}
+f/at_end(xs:L[I],k:I)>I{
+  t:=0
+  c:=0
+  m:=-1000
+  ys:=[]
+  %x~xs{
+    t=t+x
+    c=c+1
+    ?x>m{m=x}
+    ys=push(ys,x)
+    ?x>k{break}
+  }
+  ?len(ys)!=c{^-1}
+  ^t*1000000+c*1000+m
+}
+f/only_sum(xs:L[I],k:I)>I{
+  t:=0
+  %x~xs{
+    ?x>k{break}
+    t=t+x
+  }
+  ^t
+}
+f/only_sum_end(xs:L[I],k:I)>I{
+  t:=0
+  %x~xs{
+    t=t+x
+    ?x>k{break}
+  }
+  ^t
+}
+f/only_count(xs:L[I],k:I)>I{
+  c:=0
+  %x~xs{
+    ?x>k{break}
+    c=c+1
+  }
+  ^c
+}
+f/only_most(xs:L[I],k:I)>I{
+  m:=-1000
+  %x~xs{
+    ?x>k{break}
+    ?x>m{m=x}
+  }
+  ^m
+}
+f/only_list(xs:L[I],k:I)>I{
+  ys:=[]
+  %x~xs{
+    ?x>k{break}
+    ys=push(ys,x)
+  }
+  ^len(ys)
+}
+f/most(k:I)>I{?k<=0{^-1000} ^(k-1)*3-20}
+/// how many answers are wrong for a list of n numbers when p of them are not above the limit
+f/wrong(xs:L[I],n:I,p:I)>I{
+  k:=(p-1)*3-20
+  a:=least(n,p)
+  b:=least(n,p+1)
+  w:=0
+  ?at_start(xs,k)!=first(a)*1000000+a*1000+most(a){w=w+1}
+  ?in_middle(xs,k)!=first(b)*1000000+b*1000+most(a)+a*7{w=w+1}
+  ?at_end(xs,k)!=first(b)*1000000+b*1000+most(b){w=w+1}
+  ?only_sum(xs,k)!=first(a){w=w+1}
+  ?only_sum_end(xs,k)!=first(b){w=w+1}
+  ?only_count(xs,k)!=a{w=w+1}
+  ?only_most(xs,k)!=most(a){w=w+1}
+  ?only_list(xs,k)!=a{w=w+1}
+  ^w
+}
+f/never_in(a:I)>I{
+  s:=0
+  %z~range(0,300){
+    ?a!=z{break}
+    s=s-1
+  }
+  ^s
+}
+/// what a loop leaves in a variable, when after the `break` it is known that there is no other round
+f/left(a:I)>I{
+  s:=0
+  %z~range(0,300){
+    s=2+z
+    ?z>0{break}
+  }
+  ^s
+}
+f/left_more(a:I)>I{
+  s:=0
+  t:=0
+  %z~range(0,300){
+    s=z+7
+    t=t+a
+    ?z>=1{break}
+  }
+  ^s*100+t
+}
+f/main()>U/io{
+  w:=0
+  %n~range(0,101){
+    xs:=[]
+    %i~range(0,n){xs=push(xs,i*3-20)}
+    %p~[0,1,2,6,15,16,17,31,32,33,47,48,64,99,100,101]{w=w+wrong(xs,n,p)}
+  }
+  print(w)
+  print(never_in(0)) print(never_in(5))
+  print(left(0)) print(left_more(5))
+  xs:=[]
+  %i~range(0,100){xs=push(xs,i)}
+  t:=0
+  %x~xs{
+    ?x>5{break}
+    t=t+x
+  }
+  print(t)
+  t=0
+  %x~xs{
+    t=t+x
+    ?x>5{break}
+  }
+  print(t)
+}
+// expect: 0
+// expect: -1
+// expect: 0
+// expect: 3
+// expect: 810
+// expect: 15
+// expect: 21
