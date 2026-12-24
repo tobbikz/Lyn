@@ -890,10 +890,173 @@ tx_nodots:					/* struct dirent*: keep all but . and .. */
 2:	xorl	%eax, %eax
 	ret
 
+/* What another program gets by its input waits in memory: it has no name in any folder, and writing it cannot block on what that program says.
+ * tx_mem > eax the file, below 0 when there is none.  tx_feed: edi the file, rsi a text, that goes at its end > eax 0 when all of it is there */
+	.globl	tx_mem
+	.type	tx_mem, @function
+tx_mem:
+	leaq	t_in(%rip), %rdi
+	movl	$1, %esi			/* MFD_CLOEXEC */
+	jmp	memfd_create@PLT
+	.size	tx_mem, .-tx_mem
+
+	.globl	tx_feed
+	.type	tx_feed, @function
+tx_feed:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	movl	%edi, %ebx
+	movq	%rsi, %r12
+	movq	%rsi, %rdi
+	call	strlen@PLT
+	movq	%rax, %r13
+1:	testq	%r13, %r13
+	je	2f
+	movl	%ebx, %edi
+	movq	%r12, %rsi
+	movq	%r13, %rdx
+	call	write@PLT
+	testq	%rax, %rax
+	jle	2f
+	addq	%rax, %r12
+	subq	%rax, %r13
+	jmp	1b
+2:	xorl	%eax, %eax
+	testq	%r13, %r13
+	setne	%al
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	tx_feed, .-tx_feed
+
+/* in the new process: the file edi goes to the place esi (0 1 2) and stays open. It may be there already, when this program was started without it */
+	.type	tx_to, @function
+tx_to:
+	cmpl	%edi, %esi
+	jne	dup2@PLT
+	movl	$2, %esi
+	xorl	%edx, %edx
+	jmp	fcntl@PLT
+	.size	tx_to, .-tx_to
+
+/* tx_run: a program without a shell, to its end. rdi what to run and its arguments (pointers and a zero), esi the file of tx_mem, which it closes, edx
+ * where its errors go: a file of tx_mem made after that one, -1 to where ours go, -2 nowhere > rax what it wrote (of malloc, with a zero after it; 0: it could not be started), rdx how much, ecx how it ended: 127 when there is
+ * no such program, 128 and the signal when one ended it */
+	.globl	tx_run
+	.type	tx_run, @function
+tx_run:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	pushq	%rbp
+	subq	$32, %rsp	/* 0 pipe · 8 status · 12 pid · 16 len · 24 cap */
+	movq	%rdi, %r12
+	movl	%esi, %r13d
+	movl	%edx, %r14d
+	movl	%r13d, %edi
+	xorl	%esi, %esi
+	xorl	%edx, %edx
+	call	lseek@PLT
+	xorl	%edi, %edi
+	call	fflush@PLT
+	leaq	(%rsp), %rdi
+	movl	$02000000, %esi
+	call	pipe2@PLT
+	testl	%eax, %eax
+	jne	.Ltr_fail
+	call	fork@PLT
+	testl	%eax, %eax
+	js	.Ltr_fail
+	jne	4f
+	movl	%r13d, %edi
+	xorl	%esi, %esi
+	call	tx_to
+	movl	%r14d, %edi
+	cmpl	$-1, %r14d
+	je	2f
+	jg	1f
+	leaq	t_null(%rip), %rdi
+	movl	$1, %esi
+	xorl	%eax, %eax
+	call	open@PLT
+	movl	%eax, %edi
+1:	movl	$2, %esi
+	call	tx_to
+2:	movl	4(%rsp), %edi			/* the last one: when this program has no output, its place may be of one of the others */
+	movl	$1, %esi
+	call	tx_to
+3:	movq	%r12, %rsi
+	movq	(%rsi), %rdi
+	call	execvp@PLT
+	movl	$127, %edi
+	call	_exit@PLT
+4:	movl	%eax, 12(%rsp)
+	movl	4(%rsp), %edi
+	call	close@PLT
+	movl	%r13d, %edi
+	call	close@PLT
+	movq	$0, 16(%rsp)
+	movq	$65536, 24(%rsp)
+	movl	$65536, %edi
+	call	malloc@PLT
+	movq	%rax, %rbx
+5:	movq	24(%rsp), %rdx
+	subq	16(%rsp), %rdx
+	cmpq	$4096, %rdx
+	jae	6f
+	shlq	$1, 24(%rsp)
+	movq	%rbx, %rdi
+	movq	24(%rsp), %rsi
+	call	realloc@PLT
+	movq	%rax, %rbx
+	jmp	5b
+6:	decq	%rdx
+	movl	(%rsp), %edi
+	movq	16(%rsp), %rsi
+	addq	%rbx, %rsi
+	call	read@PLT
+	testq	%rax, %rax
+	jle	7f
+	addq	%rax, 16(%rsp)
+	jmp	5b
+7:	movq	16(%rsp), %rax
+	movb	$0, (%rbx,%rax)
+	movl	(%rsp), %edi
+	call	close@PLT
+	movl	12(%rsp), %edi
+	leaq	8(%rsp), %rsi
+	xorl	%edx, %edx
+	call	waitpid@PLT
+	movl	8(%rsp), %eax
+	movl	%eax, %ecx
+	andl	$0x7f, %ecx
+	jne	8f
+	movl	%eax, %ecx
+	shrl	$8, %ecx
+	andl	$0xff, %ecx
+	jmp	9f
+8:	addl	$128, %ecx
+9:	movq	%rbx, %rax
+	movq	16(%rsp), %rdx
+	jmp	10f
+.Ltr_fail:
+	xorl	%eax, %eax
+10:	addq	$32, %rsp
+	popq	%rbp
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	tx_run, .-tx_run
+
 	.globl	h_proc_run
 h_proc_run:
 	pushq	%rbp
-	subq	$96, %rsp	/* 0 Val · 40 argv · 48 pipe · 56 stdin fd · 64 pid · 72 status · 80 len · 88 cap */
+	subq	$96, %rsp	/* 0 Val · 40 argv · 56 stdin fd · 80 len */
 	movl	$2, %edi
 	call	sp_need
 	xorl	%edi, %edi
@@ -916,98 +1079,21 @@ h_proc_run:
 	incq	%rcx
 	cmpq	%rbx, %rcx
 	jb	1b
-	/* stdin comes from memory, so writing it cannot block on the child's output */
-	leaq	t_in(%rip), %rdi
-	movl	$1, %esi			/* MFD_CLOEXEC */
-	call	memfd_create@PLT
+	call	tx_mem
 	movl	%eax, 56(%rsp)
-	movq	%r14, %rdi
-	call	strlen@PLT
-	movq	%rax, %rbp
-2:	testq	%rbp, %rbp
-	jle	3f
-	movl	56(%rsp), %edi
+	movl	%eax, %edi
 	movq	%r14, %rsi
-	movq	%rbp, %rdx
-	call	write@PLT
+	call	tx_feed
+	movq	40(%rsp), %rdi
+	movl	56(%rsp), %esi
+	movl	$-1, %edx
+	call	tx_run
 	testq	%rax, %rax
-	jle	3f
-	addq	%rax, %r14
-	subq	%rax, %rbp
-	jmp	2b
-3:	movl	56(%rsp), %edi
-	xorl	%esi, %esi
-	xorl	%edx, %edx
-	call	lseek@PLT
-	xorl	%edi, %edi
-	call	fflush@PLT
-	leaq	48(%rsp), %rdi
-	movl	$02000000, %esi
-	call	pipe2@PLT
-	testl	%eax, %eax
-	jne	.Lpr_fail
-	call	fork@PLT
-	testl	%eax, %eax
-	js	.Lpr_fail
-	jne	4f
-	movl	56(%rsp), %edi
-	xorl	%esi, %esi
-	call	dup2@PLT
-	movl	52(%rsp), %edi
-	movl	$1, %esi
-	call	dup2@PLT
-	movq	40(%rsp), %rsi
-	movq	(%rsi), %rdi
-	call	execvp@PLT
-	movl	$127, %edi
-	call	_exit@PLT
-4:	movl	%eax, 64(%rsp)
-	movl	52(%rsp), %edi
-	call	close@PLT
-	movl	56(%rsp), %edi
-	call	close@PLT
-	movq	$0, 80(%rsp)
-	movq	$65536, 88(%rsp)
-	movl	$65536, %edi
-	call	malloc@PLT
+	je	.Lpr_fail
 	movq	%rax, %rbx
-5:	movq	88(%rsp), %rdx
-	subq	80(%rsp), %rdx
-	cmpq	$4096, %rdx
-	jae	6f
-	shlq	$1, 88(%rsp)
-	movq	%rbx, %rdi
-	movq	88(%rsp), %rsi
-	call	realloc@PLT
-	movq	%rax, %rbx
-	jmp	5b
-6:	decq	%rdx
-	movl	48(%rsp), %edi
-	movq	80(%rsp), %rsi
-	addq	%rbx, %rsi
-	call	read@PLT
-	testq	%rax, %rax
-	jle	7f
-	addq	%rax, 80(%rsp)
-	jmp	5b
-7:	movq	80(%rsp), %rax
-	movb	$0, (%rbx,%rax)
-	movl	48(%rsp), %edi
-	call	close@PLT
-	movl	64(%rsp), %edi
-	leaq	72(%rsp), %rsi
-	xorl	%edx, %edx
-	call	waitpid@PLT
-	movl	72(%rsp), %ecx
+	movq	%rdx, 80(%rsp)
 	movl	%ecx, %ebp
-	andl	$0x7f, %ebp
-	jne	8f
-	movl	%ecx, %ebp
-	shrl	$8, %ebp
-	andl	$0xff, %ebp
-	jmp	9f
-8:	addl	$128, %ebp
-9:	movq	80(%rsp), %rdi
+movq	80(%rsp), %rdi
 	addq	$24, %rdi
 	call	aalloc
 	movq	%rax, %r14
@@ -1437,6 +1523,7 @@ t_in:	.string	"lyn-stdin"
 t_res:	.string	"Tn|%d|%s"
 t_need:	.string	"need a list of Str"
 t_dir:	.string	"list_dir: cannot open %s"
+t_null:	.string "/dev/null"
 t_noargv: .string "proc_run: empty argv"
 t_pfail: .string "proc_run: cannot start a process"
 t_io:	.string	"io"

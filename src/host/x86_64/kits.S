@@ -301,11 +301,28 @@ kit_call:
 .Lsql:
 	call	kit_arg1_str
 	movq	%rax, %rbx
-	leaq	sql_path(%rip), %rdi
-	movq	%rbx, %rsi
-	call	kit_write
-	leaq	sql_cmd(%rip), %rdi
-	call	kit_popen_taint
+	movq	%rax, %rdi
+	call	kit_no_dots
+	subq	$48, %rsp
+	leaq	sql_prog(%rip), %rax
+	movq	%rax, (%rsp)
+	leaq	sql_o1(%rip), %rax
+	movq	%rax, 8(%rsp)
+	leaq	sql_o2(%rip), %rax
+	movq	%rax, 16(%rsp)
+	leaq	sql_o3(%rip), %rax
+	movq	%rax, 24(%rsp)
+	leaq	sql_o4(%rip), %rax
+	movq	%rax, 32(%rsp)
+	movq	$0, 40(%rsp)
+	movq	%rsp, %rdi
+	leaq	k_none(%rip), %rsi
+	movq	%rbx, %rdx
+	leaq	k_none(%rip), %rcx
+	leaq	sql_why(%rip), %r8
+	xorl	%r9d, %r9d
+	call	kit_ask
+	addq	$48, %rsp
 	jmp	.Lsetstr
 
 .Lsh:
@@ -327,15 +344,43 @@ kit_call:
 
 .Lpg:
 	call	kit_arg1_str
+	movq	%rax, %rdi
+	call	kit_hex
 	movq	%rax, %rbx
-	leaq	pg_path(%rip), %rdi
+	subq	$80, %rsp
+	leaq	pg_env(%rip), %rdi
+	call	getenv@PLT
+	testq	%rax, %rax
+	je	1f
+	cmpb	$0, (%rax)
+	jne	2f
+1:	leaq	pg_db(%rip), %rax
+2:	movq	%rax, 32(%rsp)
+	leaq	pg_prog(%rip), %rax
+	movq	%rax, (%rsp)
+	leaq	pg_o1(%rip), %rax
+	movq	%rax, 8(%rsp)
+	leaq	pg_o2(%rip), %rax
+	movq	%rax, 16(%rsp)
+	leaq	pg_o3(%rip), %rax
+	movq	%rax, 24(%rsp)
+	leaq	pg_o5(%rip), %rax
+	movq	%rax, 40(%rsp)
+	leaq	pg_o6(%rip), %rax
+	movq	%rax, 48(%rsp)
+	leaq	pg_o7(%rip), %rax
+	movq	%rax, 56(%rsp)
+	leaq	pg_o8(%rip), %rax
+	movq	%rax, 64(%rsp)
+	movq	$0, 72(%rsp)
+	movq	%rsp, %rdi
 	leaq	pg_pre(%rip), %rsi
 	movq	%rbx, %rdx
 	leaq	pg_suf(%rip), %rcx
-	xorl	%r8d, %r8d
-	call	kit_write_wrap
-	leaq	pg_cmd(%rip), %rdi
-	call	kit_popen_taint
+	leaq	pg_why(%rip), %r8
+	movl	$1, %r9d
+	call	kit_ask
+	addq	$80, %rsp
 	jmp	.Lsetstr
 
 .Lhtml:
@@ -826,57 +871,229 @@ kit_write:
 	ret
 	.size	kit_write, .-kit_write
 
-/* path=rdi pre=rsi body=rdx suf=rcx needle=r8 (0 → always wrap) */
-	.type	kit_write_wrap, @function
-kit_write_wrap:
+/* What the walls of sql_eval leave open: the safe mode of sqlite3 (3.45) lets a question read files of this user with fsdir(), a table that its program has:
+ * select data from fsdir('/etc/hostname'). Files are not written, and no program is run.
+ * sqlite3 obeys a line that starts with a dot (.shell, .read, .output) as an order to itself. It only looks at the first byte of a line, and a line ends in \n.
+ * Such a line inside of a text of several lines is refused too: to know that it is inside, the SQL would have to be read just as each sqlite3 does. rdi the SQL */
+	.type	kit_no_dots, @function
+kit_no_dots:
+	movl	$1, %esi			/* which line */
+1:	cmpb	$'.', (%rdi)
+	je	3f
+2:	movzbl	(%rdi), %eax
+	testl	%eax, %eax
+	je	4f
+	incq	%rdi
+	cmpl	$10, %eax
+	jne	2b
+	incl	%esi
+	jmp	1b
+3:	leaq	e_dot(%rip), %rdi
+	xorl	%eax, %eax
+	call	al_die
+4:	ret
+	.size	kit_no_dots, .-kit_no_dots
+
+/* The text rdi as hexadecimal digits > rax. pg_eval sends the question so: psql has nothing to obey in it (\! \o \copy :name `...`), nor our own SQL to close */
+	.type	kit_hex, @function
+kit_hex:
+	pushq	%rbx
+	movq	%rdi, %rbx
+	call	strlen@PLT
+	leaq	1(%rax,%rax), %rdi
+	call	al_aalloc
+	movq	%rax, %rdx
+1:	movzbl	(%rbx), %ecx
+	testl	%ecx, %ecx
+	je	2f
+	movl	%ecx, %esi
+	shrl	$4, %ecx
+	andl	$15, %esi
+	leaq	hex_16(%rip), %rdi
+	movzbl	(%rdi,%rcx), %ecx
+	movb	%cl, (%rdx)
+	movzbl	(%rdi,%rsi), %ecx
+	movb	%cl, 1(%rdx)
+	addq	$2, %rdx
+	incq	%rbx
+	jmp	1b
+2:	movb	$0, (%rdx)
+	popq	%rbx
+	ret
+	.size	kit_hex, .-kit_hex
+
+/* What psql said that went wrong, rdi > rax: from where the server speaks on. 0 when it is only of psql: it may bring pieces of LYN_PG_DB, with its password */
+	.type	kit_pg_said, @function
+kit_pg_said:
+	pushq	%rbx
+	movq	%rdi, %rbx
+	leaq	pg_line(%rip), %rsi		/* psql:<stdin>:12: ERROR:  ... */
+	call	strstr@PLT
+	testq	%rax, %rax
+	je	3f
+	addq	$13, %rax
+1:	movzbl	(%rax), %ecx			/* the number of a line of ours says nothing to others */
+	subl	$'0', %ecx
+	cmpl	$10, %ecx
+	jae	2f
+	incq	%rax
+	jmp	1b
+2:	cmpw	$':'|' '<<8, (%rax)
+	jne	9f
+	leaq	2(%rax), %rbx
+	leaq	pg_next(%rip), %rsi
+	jmp	4f
+3:	movq	%rbx, %rdi			/* the server did not let it in */
+	leaq	pg_fatal(%rip), %rsi
+	call	strstr@PLT
+	testq	%rax, %rax
+	je	9f
+	movq	%rax, %rbx
+	leaq	pg_nl(%rip), %rsi
+4:	movq	%rbx, %rdi
+	call	strstr@PLT
+	testq	%rax, %rax
+	jne	5f
+	movq	%rbx, %rdi
+	call	strlen@PLT
+	addq	%rbx, %rax
+5:	cmpq	%rbx, %rax			/* without the ends of line at its end */
+	jbe	9f
+	movzbl	-1(%rax), %ecx
+	cmpl	$10, %ecx
+	je	6f
+	cmpl	$13, %ecx
+	jne	7f
+6:	decq	%rax
+	jmp	5b
+7:	movb	$0, (%rax)
+	movq	%rbx, %rax
+	jmp	10f
+9:	xorl	%eax, %eax
+10:	popq	%rbx
+	ret
+	.size	kit_pg_said, .-kit_pg_said
+
+/* Asks a program that Lyn calls and does not bring. The question goes by its input: no file of it for others to put a link at or to mix with theirs, and not in
+ * the arguments, that every user sees in the list of processes. rdi what to run (pointers and a zero), rsi rdx rcx the three parts of the question, r8 what it
+ * may be when it ends badly, r9d 1 when it is psql, and the server says why > "Tn|" and what it wrote, without the ends of line at its end */
+	.type	kit_ask, @function
+kit_ask:
+	pushq	%rbp
+	movq	%rsp, %rbp
 	pushq	%rbx
 	pushq	%r12
 	pushq	%r13
 	pushq	%r14
-	pushq	%r15
-	movq	%rdi, %r15
-	movq	%rsi, %r14
-	movq	%rdx, %rbx
-	movq	%rcx, %r13
-	movq	%r8, %r12
-	testq	%r12, %r12
-	je	.Lwwrap
+	subq	$48, %rsp			/* 0 the three parts  24 where its errors go  28 how it ended  32 what it is */
+	andq	$-16, %rsp
+	movq	%rdi, %rbx
+	movq	%rsi, (%rsp)
+	movq	%rdx, 8(%rsp)
+	movq	%rcx, 16(%rsp)
+	movl	%r9d, 32(%rsp)
+	movq	%r8, %r14
+	call	tx_mem
+	movl	%eax, %r12d
+	testl	%eax, %eax
+	js	.Lka_start
+	xorl	%r13d, %r13d
+1:	movl	%r12d, %edi
+	movq	(%rsp,%r13,8), %rsi
+	call	tx_feed
+	testl	%eax, %eax
+	jne	.Lka_start			/* half of a question is another question */
+	incl	%r13d
+	cmpl	$3, %r13d
+	jb	1b
+	movl	$-2, %eax
+	cmpl	$0, 32(%rsp)
+	je	11f
+	call	tx_mem
+	testl	%eax, %eax
+	js	.Lka_start
+11:	movl	%eax, 24(%rsp)
 	movq	%rbx, %rdi
-	movq	%r12, %rsi
-	call	strstr@PLT
+	movl	%r12d, %esi
+	movl	%eax, %edx
+	call	tx_run
 	testq	%rax, %rax
-	jne	.Lwraw
-.Lwwrap:
-	movq	%r15, %rdi
-	leaq	sql_w(%rip), %rsi
-	call	al_fopen
-	testq	%rax, %rax
-	je	.Lsqlfail
-	movq	%rax, %r15
-	movq	%r14, %rdi
-	movq	%r15, %rsi
-	call	al_fputs
-	movq	%rbx, %rdi
-	movq	%r15, %rsi
-	call	al_fputs
-	movq	%r13, %rdi
-	movq	%r15, %rsi
-	call	al_fputs
-	movq	%r15, %rdi
-	call	al_fclose
-	jmp	.Lwout
-.Lwraw:
-	movq	%r15, %rdi
+	je	.Lka_start
+	movq	(%rbx), %rsi
+	cmpl	$127, %ecx
+	je	.Lka_none
+	testl	%ecx, %ecx
+	jne	.Lka_bad
+	movq	%rax, %rbx
+	movq	%rdx, %r12
+	movl	24(%rsp), %edi
+	testl	%edi, %edi
+	js	12f
+	call	close@PLT
+12:	movq	%r12, %rdx
+2:	testq	%rdx, %rdx
+	je	3f
+	movzbl	-1(%rbx,%rdx), %eax
+	cmpl	$10, %eax
+	je	21f
+	cmpl	$13, %eax
+	jne	3f
+21:	decq	%rdx
+	jmp	2b
+3:	movb	$0, (%rbx,%rdx)
+	leaq	tn(%rip), %rdi
 	movq	%rbx, %rsi
-	call	kit_write
-.Lwout:
-	popq	%r15
+	call	al_acat
+	movq	%rax, %r12
+	movq	%rbx, %rdi
+	call	free@PLT
+	movq	%r12, %rax
+	leaq	-32(%rbp), %rsp
 	popq	%r14
 	popq	%r13
 	popq	%r12
 	popq	%rbx
+	popq	%rbp
 	ret
-	.size	kit_write_wrap, .-kit_write_wrap
+.Lka_start:
+	movq	(%rbx), %rsi
+	leaq	e_start(%rip), %rdi
+	jmp	9f
+.Lka_none:
+	leaq	e_none(%rip), %rdi
+	jmp	9f
+.Lka_bad:
+	movl	%ecx, 28(%rsp)
+	cmpl	$0, 32(%rsp)
+	je	8f
+	movl	24(%rsp), %edi
+	xorl	%esi, %esi
+	xorl	%edx, %edx
+	call	lseek@PLT
+	movl	$8192, %edi
+	call	malloc@PLT
+	movq	%rax, %r12
+	movl	24(%rsp), %edi
+	movq	%rax, %rsi
+	movl	$8191, %edx
+	call	read@PLT
+	testq	%rax, %rax
+	js	8f
+	movb	$0, (%r12,%rax)
+	movq	%r12, %rdi
+	call	kit_pg_said
+	testq	%rax, %rax
+	je	8f
+	movq	%rax, %rsi
+	leaq	e_server(%rip), %rdi
+	jmp	9f
+8:	movl	28(%rsp), %edx
+	movq	(%rbx), %rsi
+	movq	%r14, %rcx
+	leaq	e_ended(%rip), %rdi
+9:	xorl	%eax, %eax
+	call	al_die
+	.size	kit_ask, .-kit_ask
 
 /* reject quotes/shell metas */
 	.type	kit_safe, @function
@@ -1027,14 +1244,51 @@ k_foreign: .string	"is_foreign"
 k_tainted: .string	"is_tainted"
 k_r:	.string	"r"
 tn:	.string	"Tn|"
-sql_path: .string	"/tmp/lyn_sql_q.sql"
 sql_w:	.string	"w"
-sql_cmd: .string	"sqlite3 -batch -json :memory: \".read /tmp/lyn_sql_q.sql\" 2>/dev/null"
+sql_prog: .string	"sqlite3"
+sql_o1:	.string	"-safe"				/* the second wall: no files, no programs, no extensions */
+sql_o2:	.string	"-batch"
+sql_o3:	.string	"-json"
+sql_o4:	.string	":memory:"
+sql_why: .string "a mistake in the SQL, something that its safe mode refuses, or older than 3.37, that has no safe mode"
+k_none:	.string	""
 sh_fmt:	.string	"%s 2>/dev/null"
-pg_path: .string	"/tmp/lyn_pg_wrap.sql"
-pg_pre:	.string	"select coalesce(json_agg(t), '[]'::json) from (\n"
-pg_suf:	.string	"\n) t;\n"
-pg_cmd:	.string	"db=${LYN_PG_DB:-postgres}; psql -X -q -d \"$db\" -t -A -f /tmp/lyn_pg_wrap.sql 2>/dev/null"
+/* The question is data, never part of this text, and the server runs it as one single question that gives rows, in a transaction that only reads: COMMIT, SET and
+ * two questions in one are refused before they run, and set_config() cannot turn it off, as something was asked before. That stops what writes in this
+ * database. It does not stop functions that do something else, for whom may call them. A superuser may read and write files of the server
+ * (pg_read_file, pg_file_write) and set things (pg_reload_conf); dblink writes by another connection; anybody may end sessions of their own user
+ * (pg_terminate_backend). pg_eval is not a wall for who connects as superuser: connect as somebody who may only read.
+ * `\;` sends all of it at once. With a password in LYN_PG_DB others see it in the list of processes: PGPASSWORD or ~/.pgpass are for that */
+pg_pre:	.ascii	"\\set ON_ERROR_STOP 1\n\\set VERBOSITY terse\n"
+	.ascii	"begin transaction read only\\;\n"
+	.ascii	"set local client_encoding to 'UTF8'\\;\n"
+	.ascii	"set local client_min_messages to error\\;\n"
+	.ascii	"do $lyn$\n"
+	.ascii	"declare r record; a text[]; o refcursor := 'lyn_answer';\n"
+	.ascii	"begin\n"
+	.string	"for r in execute pg_catalog.convert_from(pg_catalog.decode('"
+pg_suf:	.ascii	"', 'hex'), 'UTF8') loop\n"
+	.ascii	"a := pg_catalog.array_append(a, pg_catalog.row_to_json(r)::text);\n"
+	.ascii	"end loop;\n"
+	.ascii	"open o for select pg_catalog.concat('[', pg_catalog.array_to_string(a, E', \\n '), ']');\n"
+	.ascii	"end $lyn$;\n"
+	.string	"fetch all from lyn_answer;\n"
+pg_line: .string "psql:<stdin>:"
+pg_next: .string "\npsql:"
+pg_nl:	.string	"\n"
+pg_fatal: .string "FATAL:"
+hex_16:	.string	"0123456789abcdef"
+pg_env:	.string	"LYN_PG_DB"
+pg_db:	.string	"postgres"
+pg_prog: .string	"psql"
+pg_o1:	.string	"-X"
+pg_o2:	.string	"-q"
+pg_o3:	.string	"-d"
+pg_o5:	.string	"-t"
+pg_o6:	.string	"-A"
+pg_o7:	.string	"-f"
+pg_o8:	.string	"-"				/* its input */
+pg_why:	.string	"it could not ask the database (LYN_PG_DB, PGHOST, PGUSER...)"
 html_path: .string	"/tmp/lyn_html_kit.html"
 html_cmd:	.string	"\002tools/markup.lyn html"
 css_path: .string	"/tmp/lyn_css_kit.css"
@@ -1045,6 +1299,11 @@ e_int:	.string	"kit: need Int args"
 e_bad:	.string	"kit: bad char 0x%02x at offset %ld (shell metacharacters ' \" ; | & ` $ and newline are rejected)"
 e_poly:	.string	"E541: removed: no other languages or browsers inside Lyn — author in Lyn (sql/net/pg hosts remain)"
 e_run:	.string	"kit: child failed"
+e_start: .string "kit: child failed: cannot start %s"
+e_none:	.string	"kit: child failed: %s is not in PATH. Lyn calls it and does not bring it"
+e_ended: .string "kit: child failed: %s ended with %d: %s"
+e_server: .string "kit: pg_eval: %s"
+e_dot:	.string	"kit: sql_eval: line %d starts with a dot: sqlite3 would take it as an order. Inside of a text, write char(10)||'.'"
 e_sql:	.string	"kit: sql open"
 e_assert: .string	"assert failed"
 e_kitio: .string	"E311: kit needs / io"
