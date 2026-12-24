@@ -125,7 +125,7 @@ target/debug/lyn seed            # target/lyn-linux-x86_64: the file of a releas
 runs programs, `lyn qa`, the commands, `--aot` (a `.exe` of its own), other programs, the network and TLS with the certificates that Windows trusts, windows on the screen
 (`std/w32.lyn`), terminals (`proc.start_terminal`), a `fork` that lives beside who made it, `lyn seed`, `lyn install` and `lyn as`. `sh` is `lyn sh`: nothing else has to be
 there. What it asks of the system is in one file, `src/host/x86_64/core/win.S`, by the DLLs that every Windows has. `C:\Users\me` is `/c/Users/me` too.
-Tried with Wine: 163 of the 164 runs of `lyn qa` pass; the other one needs links to folders, that Wine does not make, and passes on Windows. Not there yet: images of the commands (each one
+Tried with Wine on 2026-12-23: 163 of the 164 runs that `lyn qa` had then pass; the other one needs links to folders, that Wine does not make, and passes on Windows. Not there yet: images of the commands (each one
 is read when it starts, some 12 ms), and sessions of TLS that are kept from one process to another.
 
 ---
@@ -259,7 +259,8 @@ place is not there; those of C and Rust as measured here do not say the first on
 `rustc -C opt-level=3` 1.97, the same algorithm by hand (the map: open addressing and FNV in C, `HashMap` in Rust).
 
 A function of up to three whole numbers that only computes and calls itself from two places remembers its last answers. `LYN_MEMO=0` turns that off: the
-second column says it, so nothing wins against C there by asking less:
+second column says it. Five programs do less than what is written also without that memory, because the answer is seen before: the first one, `fib(38)`, the
+pairs `i < j`, `ack` and the sum of the numbers. Those rows do not say how fast a loop goes:
 
 | Program | Lyn | Lyn, `LYN_MEMO=0` | C `-O3` | Rust | C, native | Rust, native | Lyn / C | Lyn / Rust | Lyn / the best native |
 |---|---|---|---|---|---|---|---|---|---|
@@ -311,9 +312,9 @@ The three last columns are with `LYN_MEMO=0`. Up to 3% of difference is noise. W
   says the digits of the program, takes more than Lyn: 10.1 ms here, and 8.6 against 7.1 on the i7. A program in Lyn that wants that says it, `fma(a, b, c)`, and then it takes less than native C
   and native Rust, with the same digits as they.
 - `x * (1 - x) * 3.9` is a tie with all of them: three steps that wait for one another, in all. The guess was tried here too, and it is wrong once in eight: slower.
-- A function that gets two lists and gives a new one, called 200 times with 20,000 Floats (`tests/bench/mapped.lyn`, not in the table): 19 ms, and C `-O3` 4.2. The loop is
-  as fast as in C; what takes the time is that the answer of a function is a list of values, not of numbers, and it is made again each time. Written in the loop
-  that calls it, it is 2 ms.
+- Measured again the same day with C written anew for the same algorithms, each answer compared with that of Lyn, and `LYN_MEMO=0`: of 37 programs, those of the table
+  among them, Lyn is slower than C `-O3` in one (letters of a text) and the same in two (the record, and `x * (1 - x) * 3.9`). Against native C it is slower in three (go over a
+  list of 1 million, the record, and the list of records) and the same in one. How the C is written changes that: #735 has the numbers.
 
 What two of the numbers are, so that nobody takes them for what they are not. `x * 0.5 + 1.25` comes to 2.5 after some fifty rounds and stays there: Lyn sees that
 a round left it as it was, to the last bit, and the ones that are left are over. C and Rust do the 100 million. While the number changes, each round takes the same as

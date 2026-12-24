@@ -1,0 +1,26 @@
+/// Floats that each round makes from those of the round before, with another loop in it that is of one round, or of none.
+m/doubled_floats
+f/twice(a:I)>F{
+  g:=3.9
+  i:=a
+  @i<48{
+    %j~range(2,3){g=g+g}
+    i=i+1
+  }
+  ^g
+}
+f/slower(a:I,b:F)>F{
+  g:=1.0
+  i:=a
+  @i<100{
+    %j~range(0,1){g=g*0.5+b}
+    i=i+1
+  }
+  ^g
+}
+f/main()>U/io{print(twice(0)) print(twice(40)) print(twice(48)) print(slower(0,3.0)) print(slower(97,3.0))}
+// expect: 1097752409171558.4
+// expect: 998.4
+// expect: 3.9
+// expect: 6
+// expect: 5.375
