@@ -1,0 +1,248 @@
+// expect: good: ok
+// expect: outside: ok
+// expect: damaged: ok
+// expect: by chance: ok
+// expect: certificates: ok
+// #768: what others send can be cut, changed, or made to do harm. It is an error with its reason, never a crash, a wait without end, something written
+// outside of the folder, nor less than there was as if it were all. By chance: always the same changes, as the numbers start from the same one.
+// The archives are packed with deflate and base64, only to be short here; they were made and looked at with Python, GNU tar and zstandard
+// limit: 90
+m/hostile
+i/hash
+i/pack
+i/sys
+i/x509
+
+f/c(n:S,a:L)>I/io{^ffi_call(ffi_sym(0,n),a)}
+f/good()>L[S]{^[
+  "gz|AecAGP8fiwgAAAAAAAL/7ZhLDoIwFEU7dhVvBbSlH6YugE1A8BeRJlgH7t7qwEHFOCCtJNwzOGV+uX3p6zhLjghUxrzOQHxOfFupBCPDMnC7+mYkYiul402W/K3W3/K31ug4fyUsI4H8k7NvRkcQBEEQBEEQBEHQopTi/efdIvc/WkpGZYf3f2q84+2f9z9CyI/9j7bY/2ShvZM/7qg/DecNA6uj4AXf1m441OEPSNj/id6/Oy+rMup/9RwXVKP/yRlmwC8zQPVWk//P+S+i+a+ULBXmfw76cPWjBQAAAAAA6+EBo6M5tQAoAAA=",
+  "gz two|k+/mYAABpv9vbxjyNSjwtD6UW2rOsOTK5wkC4UJHfnvLdPYJCN23r0l9HzJp4cOb1+QOGUf/ralc/XmaxYWWdZuPHfKx151pkfpf69PW+qsKf//tDU3q/sv/vkPVmAECGpZKFP6/uufJ/34L9z2qd/4v3s1osO9pG4MIA4M8wvKrhnyHFESOfTSv7ipv+qQhEsZ/QDUn6UpE5iKLimpPdt+OTmdn8X33mRJb7fXPZi05pVJ8TS87bJ3Srbrvp3duPifInfvgp0e7tbFpVk2hlXzlriOv+xZYzn11xe7MR5FP3Ctu/O9/Z382+77432p7niOMf8PFwwO2i06IM/7+v/yft+H/3ot7D/65f2jK/roQkIMu9JnrT3ygBnIjNgAA",
+  "bz2|AfMADP9CWmg5MUFZJlNZ4ut+0QADmt/A35BIAf/AQARIB/fvniAEACQIMADNQJKKG1MRoGhjUDTTNQAAwADRpoAyaA0GQGgIqIJhTJoyYTBpMmhp6maj9U/RwrrydrM+thskJBMfoaBdMkAPKqZJXzsGjQVE0IbIRGhK0Agg+nnlG8aBmUVE6YX/2rVcMdQSqeYQkXXcYEMwknORTqvVWWWxTPbE6ONbcFsSVTsa2GIPBhGrfXTSU6+xrtu+MQM+A3gqiRlm6x7WKKiRtKvrCYooyDYTlxgRCVNnyCqJCy38EAUkMhyftcklLSCf4u5IpwoSHF1v2iA=",
+  "xz|ARwB4/79N3pYWgAABObWtEYCACEBFgAAAHQv5aPgJ/8A2V0AMgu8G6eMNEThwgd16PzjwJJlL7cmZ3Zlvi1Epok5Hpa1qtDXhLsiRv8q2Jm0R4vDvItwUBTSMOWZnc9Ne5Gvm7znPtIzHivpd4WdMIXGLORcSHyoe8w+h+OCl7eDBxMxaRgpT3BGA2qQRP9Zlm++YQNWiPS5en34/G4EDgT5oWd5kGOUZl7iDJlLQ5925QKabA+Tfl7WgDlI6wkC1vJu/jQtLvpr47UIKLlN4bjUauPb04IM4uzVxGPieocXKM+DFob96XTwgJ8di4eh62Kg9EgSYmmECRbkAAAAAACjKo2uzpTG+wAB9QGAUAAATO2POrHEZ/sCAAAAAARZWg==",
+  "xz two|+2teFRHFwMDy7NoWNyYGRUYxBgaGEv2nix8I/2coiGUw4t4jvbzHxOXhIfbSF38eH5iUqr9dLb0sdZ+uy7JOS7lpW1dduN6yW8ntv9aNmVvcuw/v6S4IELlk8HTm3PO+1RPXz97z3O6SsZz2y/LWuQatx3SexHjUrKg+Y9f+uGn69mZ2YcNMCU3/AjfmrAkuf081BJszMEyJlf025d/PkwyMPYwNGgwMazscfDYeSf/NBHQXA0tkFAMU/IW4m+vhb56F6O6eGMtgJX3wybL62ImmIQ4aYiKPJ5h137x59JdRlO+h0vtVPMufLk7it13+7ve+7D0N/hcZ+znmyYq4H7RbZdKi/T3p4pkAw40S365Ma6x7qLvjbMs3FdMTX5m3ZRowv7+1WO8H96SMjOdSB3ccnHoi8/Fq3yUK1/gm5FTlGbmduPeJ9/HOUyubTFNV091unX7ZKc0rf+R6hP755rt/QG6emNPWNtmwwcrc8/2UL5LNJgsE3HtWPLzidVn/Qsm+O2IXGRiPgv3MeVk8ZdvL+zJgP3NFRgEA",
+  "zst|AcgAN/8otS/9ZAAn1QUAUocXF4CrAyB21qXn2LCEWjnHlOySxFYHnVpkxoNKQp0SL/uYpvtaaDVzJg9hxoNM2GCDBJKHKEocUZ/hVTMPC6NDmt0KxlTItII1n5Pyf6W+rUtVpsXGSdfk1M/pvjjXBSEgIC1QRpsDBbB/H8TvXyVjVZ0dD0BGCwOkQVgFuIRYYmCg7gHY0QKAXbNJgVf9ZCo2Dy4lX1Q1kgEJhXATIy36D4wKI9nAIQZMB10UB5fyo4QHGBRgPnE3WBha1A==",
+  "zst two|AQoB9f4otS/9ZAAT5QIAgoMLEMC3AbQwlVdxWmS7hVVXMCkbbrMryC9GSd1Z4jDzLhWsf6PoJONdwrKMOMpgAw8gEDFYtxpfoBrJgEQhxMRIi/4Dq0JIVnCIAdJBl+LgKf9KeMBBAcwn4AY1LGWtUypNGAQAAABza2lwKLUv/WQAEzUEACJFERGQfYwmaVP+PEqb7hAYqqRoCvHiekw5h9hxW/iU1jKrEPL0zhYvbmyIIR7QO2uAcof+PoTstuZPwiv15FEhj5Ai/wbeARggUC0qSR4FsDcfxO+vkrGquo4HkEYLA6ZBqAJcQiQxMKh7AHUEAOwakwJP/fQoDsSseN0wDQAdHBRgPPE3dvSD8g==",
+  "zip|C/BmZhFhYGDgAGLFGCDBwMQAASA6RZ+ZIQBFhdDnNE95IGsNLwMDM1hF4tsjioJAaZYNWiGH9zzt+9ck1eGrszd4oornJJXaV2j6z3jdnQHSxwi1oSTfmxFNSUL3FGs+IIsHiFnASvSTvFeFaJz0CD1x8szpZ0xo6jNWTrdmg6qtBOI8CoB+LgXg9Mnz3uxAxzEyiTDjDlMYeOvIAA4/dPXoIQwDSxqVIOGNrgE9SGHg/8IkcOihq0cPX4QFrdDQRteBHsIIHVsHMrwDvFlBrmJgBcIsoO+DQCHAAAA=",
+  "deb|U7RJLErOsONKSU3KTMzTTcrMSyyqVFBQMFBAAAMk0tDAwMzEREHBBC6bwGWkZ8CVkliSqFeSWKRXUYWkGrd+IwsTuP6/5lURUQwMLM+ubXFjYlBkFGNgYCjRf7r4gfp/hpuxDEbce6SX95i4PDzEXvriz+MDk1L1t6ull6Xu03VZ1mkpN23rqgvXW3Yruf3XujFzi3v34T3dBQEilwyezpx73rd64vrZe57bXTKW035Z3jrXoPWYzpMYj5oV1Wfs2h83Td/ezC5smCmh6V/gxpw1weV/5LT8fYnMYR1fdlbV/viTx8LH8nNheuWE5ClpcY94Zno7zy97yjQrh39yXdy1BkuP15xM1z7l/TPR1fuV/Xgrh8ZO34c7rmQ9vn25iefRm6tHkh9VtYtrnG8Wa/v7suRDw3zZ7vaFr5MWfPEQSsps4RR7wgACi7V6152bcuw3A+NXxoYABgaft/1WG4+k/2YCSbJERgEA",
+  "pax|k+/mYAABpv9vb/j7NTuIHP8YWd1l6Zje9vPwqReXUtcb8Gb0ikodWWI7Lf1DkpCvzxJTvQK2SXX2KvY3NlZU2jwL9VJZzr70+/zvB3/UPbOcEcT90pVtvX7tm7bwrtMhK2cs/Xdw5/1X8k3lj39Fi7dcuWK/8/eNrZMUOJogKCJkicX/r2+Vvtufk1bs7vpcn1W72sz4ff0WM/Xf8vEb/p9MKp7yd9u03cefvfR68GjNFa+76x4/XNcXenfp6//Gtf/vfm7dZv/7/otDPL//M/+dP2ej27vk/Xvz1ALOC3+4OTO4b9N/y/9fM/5FZzel/nu+IXs2+66Gn/av/8jXffN/tj/9X/rM/3H1Z/9/3/405o9QSvFnfbV5/4+fV9uxKOUfMwMqSJb/+KjoHkMAAwMA"
+]}
+/// they want to write in ../canary, where a file `victim` is
+f/outside()>L[S]{^[
+  "from the root|7chBCoJQGIXRfylvB/pI3I40EBqUir5Ad9+jUTSOIDpn8l1uU25Lcz2mYZrLcBnXMT6vrfque7Z6b5Vfdv1zzv0pUhtfcN/KeU0p/tQeAAAAAAAAAAAA/KIH",
+  "..|7chLCoNAEATQPsqcQEeQ3GcI2brwQ/T2aVxJ9gmEvFeLKqrr+nub2nz00+MZn1HTbRzPTu+dhsvOf8jUKDW+YFvWNpcSf2oPAAAAAAAAAAAAftEL",
+  ".. inside|7chLCsJAFATAd5Q5QTIhn/sM6jaLmBC9vaMrcS1CsIqGbvrcNs0zpzKX5d7Olz2+LlfTMLy6+uyqe9v17/LYT5Fy/MB2XcuSUvypWwAAAAAAAAAAAHBEDw==",
+  "a link|7dE9CoAwDEDhHKUn0Cr9OU8R1w6tot7e4ijiZkH6viUZQ16W7+nCW3vN4j4fdm+8EzV2XT+FGNLx4XFrXkJSShqV+zhvFfo7Y176D7f+ztlRlK7xgMb77wIAAAAAAAAAAAAAAADgr04=",
+  "a link in the place of a good one|7dRLCsMgFEbhuxRXEN+6Hmk6DTQP2u6+0mEohQwMQs430fnh/qOW5kyVY/y+1f798U/WG1FRTrAta5mVkotapMv+zltRbqR/8/76cUr/FMKf/nbf37va33D/zb0EV9bn/ueQU93/YdC3MpX5zf232//p/uxv/1N07D/7DwAAAAAAAAAAAOCIDw==",
+  "a link by a link|7dRNDsIgEEDhOQonKAw/5TxEum2atka9vcRlY9xhanxfSGb2D6hWunNNTuk1m+N8s48anJgkX3Dd9rIaI39q0VP2Dy6L8ZX+/fvbxZ+tv7qg7f37YbDtXMpc1gf9u6gtv52nW+/+Y4wf+uvhLmRNUYzj/+/uLgAAAAAAAAAAAAAA4Nc9AQ==",
+  "a folder over a link|7dE9CoAwDEDhHCUn0Cr9OU8RVwerqLdXHEXcWhTftyRjyEuSnzkE5855uM6bPdjgRduqqrs4xHHLeNycpjiqyk+l+o39fWODqCvxgN/3H/qlQH9v7UP/5trfu1bU0D+7VQAAAAAAAAAAAAAAAPBlOw==",
+  "a new folder by a link|7dFBCoMwFATQHCUnMFKMOU8o3bowLaW3V1yWbi2K723mL4c/LeyvX5Wct1x954+7DGUM8dZ16V6nOn92LPdqzzrHGC6qpenxTkfbfyxDH2L+xwMuvj8AAAAAAAAAAHBeCw==",
+  "another name of ..|7c6rDYAwAARQRukEfARhngYDAgQUEranqQSNIHnP3IkTN1Xfa7Oh70tmz3z3rsxDV9fNGNe4Xc05j2levjh37CluIVQAAAAAAAAAAADwIzc=",
+  "another name by a link|7dExCsJAFATQf5Q9QaLBdc+zpDFFLLJR8PYGy2AbEHyvmSkHpsXxTpuS8yc3+/zSy6VcIw1d14/1XpfXgeMeba1LSvGnbr/5fx5KpHPrn9O4TnP4HwAAAAAAAAAAYO8N",
+  "a link in a zip|C/BmZhFhYGDgAGLFGJ8ltl+5gSxOIGYE4uLLly/7+53x1lnFwhCAorJZ7E4PM1QVK0ilfl5q+WoGoCpGJhFm3CbCwP+FILIYXTm6sTCwpFELZkmANysbSIgJCJOAdABYAQA=",
+  ".. in a zip|C/BmZhFhYGDgAGLFmGaxOz3MQBYjEPMCsZ6efnJiXmJRpX5eavlqBoYAb0YmEWbc6mFgSSMDuu4Ab1Y2BrBSRgZrkCRYIQA="
+]}
+/// these are right, but the link that was there goes away, and nothing is written through it
+f/over()>L[S]{^[
+  "a file over a link|7dJBCoMwEIXhOUpOoKMk5jwhCLrQQpoGenvFpYXuIoj/t3mzHOZNkfp05507cnfO37lT762YvmnaGNaQvm2ZY56XGst93jkkY+ShykX9D9b+6d+dfmFQr2L0igM8vP9XnsYkAAAAAAAAAAAAAAAAAO5oAw==",
+  "a file over another name of a link|7dFBCsIwEEbhOcqcoJ3GpDlPKEK7UCHGgLe3uKzQXYri+zYzyx9elfZsFUN439X2fv6DxehFXdf1U7qm/OzrMpXl0mLc415SVpU/NX9jfxvdKYoO9YBx9D+k/+j9Tv+w7W/BiZrQv7Vbmc9ZAAAAAAAAAAAAAAAA8Kte"
+]}
+f/damaged()>L[S]{^[
+  "gzip: more fields than there are|AecAGP8fiwgEAAAAAAL///9LDoIwFEU7dhVvBbSlH6YugE1A8BeRJlgH7t7qwEHFOCCtJNwzOGV+uX3p6zhLjghUxrzOQHxOfFupBCPDMnC7+mYkYiul402W/K3W3/K31ug4fyUsI4H8k7NvRkcQBEEQBEEQBEHQopTi/efdIvc/WkpGZYf3f2q84+2f9z9CyI/9j7bY/2ShvZM/7qg/DecNA6uj4AXf1m441OEPSNj/id6/Oy+rMup/9RwXVKP/yRlmwC8zQPVWk//P+S+i+a+ULBXmfw76cPWjBQAAAAAA6+EBo6M5tQAoAAA=",
+  "gzip: a half after the first|k+/mYAABpv9vbxjyNSjwtD6UW2rOsOTK5wkC4UJHfnvLdPYJCN23r0l9HzJp4cOb1+QOGUf/ralc/XmaxYWWdZuPHfKx151pkfpf69PW+qsKf//tDU3q/sv/vkPVmAECGpZKFP6/uufJ/34L9z2qd/4v3s1osO9pG4MIA4M8wvIZAA==",
+  "gzip: something else after it|AesAFP8fiwgAAAAAAAL/7ZhLDoIwFEU7dhVvBbSlH6YugE1A8BeRJlgH7t7qwEHFOCCtJNwzOGV+uX3p6zhLjghUxrzOQHxOfFupBCPDMnC7+mYkYiul402W/K3W3/K31ug4fyUsI4H8k7NvRkcQBEEQBEEQBEHQopTi/efdIvc/WkpGZYf3f2q84+2f9z9CyI/9j7bY/2ShvZM/7qg/DecNA6uj4AXf1m441OEPSNj/id6/Oy+rMup/9RwXVKP/yRlmwC8zQPVWk//P+S+i+a+ULBXmfw76cPWjBQAAAAAA6+EBo6M5tQAoAABtb3Jl",
+  "bzip2: a half after the first|AfcACP9CWmg5MUFZJlNZ4ut+0QADmt/A35BIAf/AQARIB/fvniAEACQIMADNQJKKG1MRoGhjUDTTNQAAwADRpoAyaA0GQGgIqIJhTJoyYTBpMmhp6maj9U/RwrrydrM+thskJBMfoaBdMkAPKqZJXzsGjQVE0IbIRGhK0Agg+nnlG8aBmUVE6YX/2rVcMdQSqeYQkXXcYEMwknORTqvVWWWxTPbE6ONbcFsSVTsa2GIPBhGrfXTSU6+xrtu+MQM+A3gqiRlm6x7WKKiRtKvrCYooyDYTlxgRCVNnyCqJCy38EAUkMhyftcklLSCf4u5IpwoSHF1v2iBCWmg5",
+  "xz: without its index|AQQB+/79N3pYWgAABObWtEYCACEBFgAAAHQv5aPgJ/8A2V0AMgu8G6eMNEThwgd16PzjwJJlL7cmZ3Zlvi1Epok5Hpa1qtDXhLsiRv8q2Jm0R4vDvItwUBTSMOWZnc9Ne5Gvm7znPtIzHivpd4WdMIXGLORcSHyoe8w+h+OCl7eDBxMxaRgpT3BGA2qQRP9Zlm++YQNWiPS5en34/G4EDgT5oWd5kGOUZl7iDJlLQ5925QKabA+Tfl7WgDlI6wkC1vJu/jQtLvpr47UIKLlN4bjUauPb04IM4uzVxGPieocXKM+DFob96XTwgJ8di4eh62Kg9EgSYmmECRbkAAAAAACjKo2uzpTG+w==",
+  "xz: another index|ARwB4/79N3pYWgAABObWtEYCACEBFgAAAHQv5aPgJ/8A2V0AMgu8G6eMNEThwgd16PzjwJJlL7cmZ3Zlvi1Epok5Hpa1qtDXhLsiRv8q2Jm0R4vDvItwUBTSMOWZnc9Ne5Gvm7znPtIzHivpd4WdMIXGLORcSHyoe8w+h+OCl7eDBxMxaRgpT3BGA2qQRP9Zlm++YQNWiPS5en34/G4EDgT5oWd5kGOUZl7iDJlLQ5925QKabA+Tfl7WgDlI6wkC1vJu/jQtLvpr47UIKLlN4bjUauPb04IM4uzVxGPieocXKM+DFob96XTwgJ8di4eh62Kg9EgSYmmECRbkAAAAAACjKo2uzpTG+wAB9AGAUAAATO2POrHEZ/sCAAAAAARZWg==",
+  "xz: another end|ARwB4/79N3pYWgAABObWtEYCACEBFgAAAHQv5aPgJ/8A2V0AMgu8G6eMNEThwgd16PzjwJJlL7cmZ3Zlvi1Epok5Hpa1qtDXhLsiRv8q2Jm0R4vDvItwUBTSMOWZnc9Ne5Gvm7znPtIzHivpd4WdMIXGLORcSHyoe8w+h+OCl7eDBxMxaRgpT3BGA2qQRP9Zlm++YQNWiPS5en34/G4EDgT5oWd5kGOUZl7iDJlLQ5925QKabA+Tfl7WgDlI6wkC1vJu/jQtLvpr47UIKLlN4bjUauPb04IM4uzVxGPieocXKM+DFob96XTwgJ8di4eh62Kg9EgSYmmECRbkAAAAAACjKo2uzpTG+wAB9QGAUAAATO2POrHEZ/sCAAABAARZWg==",
+  "xz: a zero where a block starts|ARwB4/79N3pYWgAABObWtEYAACEBFgAAAHQv5aPgJ/8A2V0AMgu8G6eMNEThwgd16PzjwJJlL7cmZ3Zlvi1Epok5Hpa1qtDXhLsiRv8q2Jm0R4vDvItwUBTSMOWZnc9Ne5Gvm7znPtIzHivpd4WdMIXGLORcSHyoe8w+h+OCl7eDBxMxaRgpT3BGA2qQRP9Zlm++YQNWiPS5en34/G4EDgT5oWd5kGOUZl7iDJlLQ5925QKabA+Tfl7WgDlI6wkC1vJu/jQtLvpr47UIKLlN4bjUauPb04IM4uzVxGPieocXKM+DFob96XTwgJ8di4eh62Kg9EgSYmmECRbkAAAAAACjKo2uzpTG+wAB9QGAUAAATO2POrHEZ/sCAAAAAARZWg==",
+  "zstd: another size|AekAFv8otS/9YAEn/QYAkkcYGnA3buAwxSb6+eMVyarfcQfc0trm4fg/K54MRzvlmD3nfyNBe6VCo/ZJI+totwBaaEEkjSgZGLw8GIz2N9S9ZhJ3kXvpFiZ4Iv8kZoQYmTbMXNgrGDAl/iz/+D8l9f+oLS4g8AKhSTIVdHRIPhBkTCVjVM1uBlQNHKAEJN1glaFIDUgS/gCiQHVAIhyUwbS817LVncR7EDBf2QE0OqaXTGpgBaZERsXmwUnJV1TDgDhBTOAdGBHvFEiLfA0GVQPwgS9tdgicDw32ALSJ0FMcTKcV78MVFMdcxqc7BA==",
+  "tar: cut where a file starts|S9FnoDkwAAJzU1MwDQToNBa2maGxAYOCKQMdQGlxSWKRggLDCAUp+ol0iX8zExNc8W9mZmqCHv/GBmYMCgaj8U9zAAA=",
+  "tar: cut in a file|S2SgPTAAAjMTEzANBOg0EBgjsUHiZgYmhgwKBnRwG0NpcUlikYICwwgF+XmpNDEXAA==",
+  "tar: a header with another name|7dMxDoJAEAXQOcoeYZEN9wFjC4liuD6LlbGHYHiv+ZNfTfPvsb9cdaV8svrNqv26t77LpYmUD/gt3q+5f6YUFzWNj+C6hrPu/2b/R5iXyQgAAAAAAAAAAP7YCg==",
+  "tar: a header that starts with zero|7dMxDoMwDAVQHyVHSCHKfRi6ggRUvX7TThU7CMR7y7c8efAfYn+5qaX8stlm0//N333N5REpH3BbvJZ1mFOKm5rGZ8Dp+t/p/xHW9+RBAQAAAAAAAAAu7AM=",
+  "tar: a size over everything|7dNBCsJADEDRHGWOkOrQ+1Rwa0ErLvXmOihYPIAV6XubLEIgmz/E92XT1/qczXve2u56f8lZZNe1gyi5wG9xPk3DsZRYqfGwD9Zr98P+5+S38dF/9lk3+l/CdBlFAAAAAAAAAADwxx4=",
+  "tar: a size below zero|7dMxDoJQFETRt5S/hKf8sB9MbCERjMtXYiG4ADGEc5ppp7ld/F7O2lrfO/vscyUXkacm8xwlN/gW93HqbqXEQQ39NTiuyx/7X5Jv4qv/bLPqfxPTYxABAAAAAAAAAMCOvQA=",
+  "pax: a size that is not a number|7dMxDoJAEEbhqT3FngD+AcTKaEnpFTZxC1vQZOOtPIMXU2JhLCghMbyvmck0U72iLMrjKeYuxXPqbRb6mJqS1999vLsq7SxkW8BtuMb+/d7WyT0Ml3vaPx8bw/ocFvgxRt02zXT/8t/+1areWhD9zy6TAAAAAAAAAAAAAAAAwF97AQ==",
+  "pax: a length that is not right|7dMxDoJAEEbhqT3FngD+FcRYGCkpvcImkFAaxGSv5Rm8GBIKQ0EJieF9zUymmeolaZKW9xCrJtRNZ6vQZGlKPvvt493rqLO5aBt4PfvQfd/bPl28e4S+vX7eB8P+3Db4MUZd5Ply//Lz/lUoO5kT/a8ukgAAAAAAAAAAAAAAAMBfGwA=",
+  "zip: other bytes, as they are|C/BmZhFhgADFGAYkwATEKfoBKPJXjepepIDEgZgZLJ+YlliUrwAiFOEsqhMB3oxMIsy4nQkDbx0ZoI5GVY/ubBhY0qgA8USANysbxDAmhkQgvRQsDQA=",
+  "zip: another name in its list|C/BmZhFhgADFGAYkwATEKfoBKPJXjepepIDEgZgZLJ+YlliUr0BjIsCbkUmEGbczYeCtIwPU0ajq0Z0NA0saFYBkqn5igDcrG8QwJoZEIL0ULA0A",
+  "zip: cut|C/BmZhFhYGDgAGLFGCDBwMQAASA6RZ+ZIQBFhdDnNE95IGsNLwMDM1hF4tsjioJAaZYNWiGH9zzt+9ck1eGrszd4oornJJXaV2j6z3jdnQHSxwi1oSTfmxFNSUL3FGs+IIsHiFnASvSTvFeFaJz0CD1x8szpZ0xo6jNWTrdmg6qtBOI8CoB+LgXg9Mnz3uxAxzEyiTDjDlMYeOvIAA4/dPXoIQwDSxqVIOGNrgE9SGHg/8IkcOihq0cPX4QFrdDQRteBHsIIHVsHMrwDvFlBrmJgBcIsoO+DQCEAAA=="
+]}
+/// [memory, bytes] of one of those, with the memory of pack.bytes: 64 more after it
+f/open(s:S)>L[I]/io{
+  b:=hash.from64(str_slice(s,str_find(s,"|")+1,str_len(s)))
+  a:=ffi_mem(get(b,1)+64)
+  r:=c("memcpy",[a,get(b,0),get(b,1)])
+  ^pack.bytes(5,a,get(b,1))
+}
+f/file(p:S,at:I,n:I)>I/io{
+  fd:=sys.create(p,0)
+  r:=sys.write(fd,at,n)
+  ^sys.close(fd)
+}
+f/name(s:S)>S{^str_slice(s,0,str_find(s,"|"))}
+f/show(what:S,bad:I)>I/io{
+  ?bad==0{print(str_concat(what,": ok"))}
+  ^bad
+}
+/// what the good ones have inside
+f/whole(d:S)>B/io,fs{
+  a:=sys.join(d,"d/a")
+  ?get(sys.look(a,false),1)!=3500{^false}
+  ?str_count(read_file(a),"faro ")!=700{^false}
+  ?sys.there(sys.join(d,"to/b"))==false{^false}
+  ?read_file(sys.join(d,"to/b"))!="by the link\n"{^false}
+  long:=list_dir(d)
+  ^len(long)>=3
+}
+f/safe(box:S)>B/io,fs{
+  ?json_stringify(list_dir(sys.join(box,"canary")))!="[\"victim\"]"{^false}
+  ?sys.there("/tmp/lyn_not_here")==true{^false}
+  ^read_file(sys.join(box,"canary/victim"))=="mine"
+}
+f/wrong(what:S,s:S)>I/io{
+  print(str_join([what,s],": "))
+  ^1
+}
+/// the next number of a row that is always the same, below n
+f/next(seed:I,n:I)>I/io{
+  v:=ffi_get(seed,0,8)*1103515245+12345
+  v=v-v/2147483648*2147483648
+  r:=ffi_put(seed,0,8,v)
+  ^v/65536-v/65536/n*n
+}
+/// n bytes at b with some change: > how many there are now
+f/change(seed:I,b:I,n:I)>I/io{
+  way:=next(seed,5)
+  at:=next(seed,n)
+  /// the heads are where it hurts the most
+  ?next(seed,3)==0{
+    at=next(seed,64)
+    ?at>=n{at=n-1}
+  }
+  r:=0
+  ?way==0{^at}
+  ?way==1{r=ffi_put(b,at,1,next(seed,256))}
+  ?way==2{r=ffi_put(b,at,1,255)}
+  ?way==3{
+    r=c("memmove",[b+at,b+at+1,n-at-1])
+    ^n-1
+  }
+  ?way==4{
+    i:=0
+    @i<4{?at+i<n{r=ffi_put(b,at+i,1,next(seed,256))} i=i+1}
+  }
+  ^n
+}
+f/chance(box:S)>I/io,fs{
+  seed:=ffi_mem(8)
+  r:=ffi_put(seed,0,8,768)
+  bad:=0
+  p:=sys.join(box,"chance")
+  out:=sys.join(box,"chance.d")
+  opened:=0
+  %s~good(){
+    a:=open(s)
+    n:=get(a,1)
+    b:=ffi_mem(n+64)
+    i:=0
+    @i<40{
+      r=c("memcpy",[b,get(a,0),n])
+      k:=change(seed,b,n)
+      ?k>0{
+        r=file(p,b,k)
+        ?pack.open(p,out,[],0)==""{
+          opened=opened+1
+          /// a change where nothing depends on it: then all is there
+          ?whole(out)==false{bad=bad+wrong(name(s),str_concat("opened, and not whole: change ",str_int(i)))}
+        }
+        ok:=sys.remove_tree(out)
+      }
+      i=i+1
+    }
+  }
+  ?safe(box)==false{bad=bad+wrong("by chance","it wrote outside")}
+  /// most of them have to be noticed
+  ?opened>80{bad=bad+wrong("opened",str_int(opened))}
+  ^bad
+}
+/// a certificate and the first record of a server at the end of a page: one byte more is a crash
+f/certificates()>I/io,fs{
+  seed:=ffi_mem(8)
+  r:=ffi_put(seed,0,8,509)
+  a:=hash.from64("MIIBajCB8KADAgECAgEHMAoGCCqGSM49BAMDMBIxEDAOBgNVBAMMB3Rlc3QgY2EwHhcNMjQwMTAxMDAwMDAwWhcNMzQwMTAxMDAwMDAwWjASMRAwDgYDVQQDDAdkYi50ZXN0MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE6JdyDok6vEjrpTacjGJb16sT4oeSwJTtcIyO/53hCOoscZeamedLM5S2BAdeM+pb0zPLmXTGQOPGQ9ZwA6R3PKM3MDUwDAYDVR0TAQH/BAIwADAlBgNVHREEHjAcggdkYi50ZXN0ggsqLndpbGQudGVzdIcECgAABzAKBggqhkjOPQQDAwNpADBmAjEAnsuV0zim0xrS3qKTSQ77qLBJTDbKMofMXG/04cme9qUNocyditC19yWOnhj/aUWIAjEAiACp0MIcUXaRblAaRq4DKL9XDuGMJ6/QEhzulBLeUiUWibjykRlHlAQH6WCcK/EK")
+  n:=get(a,1)
+  m:=c("mmap",[0,8192,3,34,0-1,0])
+  r=c("mprotect",[m+4096,4096,0])
+  b:=ffi_mem(n+64)
+  bad:=0
+  read:=0
+  i:=0
+  @i<n+1500{
+    k:=n
+    r=c("memcpy",[b,get(a,0),n])
+    /// first cut at each byte, then changed
+    ?i<n{k=i}:{k=change(seed,b,n)}
+    at:=m+4096-k
+    ?k>0{r=c("memcpy",[at,b,k])}
+    x:=x509.read(at,k)
+    ?len(x)>0{
+      read=read+1
+      ?i<n{bad=bad+wrong("a certificate","cut, and read")}
+      /// what it says of itself has to be inside of it
+      %w~[2,4,6,11,14,16,22,26,30]{
+        ?get(x,w+1)>0{?get(x,w)<at or get(x,w)+get(x,w+1)>at+k{bad=bad+wrong("a certificate","it speaks of what is outside of it")}}
+      }
+    }
+    i=i+1
+  }
+  ?read==0{bad=bad+wrong("certificates","none was read")}
+  ^bad
+}
+f/main()>U/io,fs{
+  box:=sys.join(sys.own_tmp("lyn_test_hostile"),str_int(sys.pid()))
+  r:=sys.mkdirs(sys.join(box,"canary"))
+  x:=write_file(sys.join(box,"canary/victim"),"mine")
+  bad:=0
+  i:=0
+  %s~good(){
+    a:=open(s)
+    p:=sys.join(box,str_int(i))
+    r=file(p,get(a,0),get(a,1))
+    why:=pack.open(p,str_concat(p,".d"),[],0)
+    ?why!=""{bad=bad+wrong(name(s),why)}:{?whole(str_concat(p,".d"))==false{bad=bad+wrong(name(s),"not whole")}}
+    i=i+1
+  }
+  r=show("good",bad)
+  bad=0
+  %s~outside(){
+    a:=open(s)
+    p:=sys.join(box,str_int(i))
+    r=file(p,get(a,0),get(a,1))
+    ?pack.open(p,str_concat(p,".d"),[],0)==""{bad=bad+wrong(name(s),"opened")}
+    ?safe(box)==false{bad=bad+wrong(name(s),"it wrote outside")}
+    i=i+1
+  }
+  %s~over(){
+    a:=open(s)
+    p:=sys.join(box,str_int(i))
+    r=file(p,get(a,0),get(a,1))
+    why:=pack.open(p,str_concat(p,".d"),[],0)
+    ?why!=""{bad=bad+wrong(name(s),why)}
+    ?safe(box)==false{bad=bad+wrong(name(s),"it wrote outside")}
+    i=i+1
+  }
+  r=show("outside",bad)
+  bad=0
+  %s~damaged(){
+    a:=open(s)
+    p:=sys.join(box,str_int(i))
+    r=file(p,get(a,0),get(a,1))
+    ?pack.open(p,str_concat(p,".d"),[],0)==""{bad=bad+wrong(name(s),"opened")}
+    i=i+1
+  }
+  r=show("damaged",bad)
+  r=show("by chance",chance(box))
+  r=show("certificates",certificates())
+  ok:=sys.remove_tree(box)
+}

@@ -1,10 +1,10 @@
 /* What is packed, as it was: gzip, bzip2, zstd, xz and the deflate of zip.
  *   mem_unpack(job) > I     0 done, 1 it is not right or not whole, 2 it uses something that is not known here, 3 nobody takes it
- * job (64 bytes; 64 bytes after what is packed must be there too, whatever they hold): 0 kind: 1 gzip  2 bzip2  3 zstd  4 xz  5 deflate alone   8 the bytes  16 how many  24 file for what comes out
- *                 32 gives how many came out  40 their CRC-32 (kinds 1 and 5)
+ * job (64 bytes; 64 bytes after what is packed must be there too, whatever they hold): 0 kind: 1 gzip  2 bzip2  3 zstd  4 xz  5 deflate alone  6 as it is   8 the bytes  16 how many  24 file for what comes out
+ *                 32 gives how many came out  40 their CRC-32 (kinds 1, 5 and 6)
  * What comes out goes through one buffer of the size that the format may look back at, so that files of any size can be opened.
- * What comes out is compared with the sum that is inside: CRC-32 (gzip, bzip2, xz), CRC-64 or SHA-256 (xz), XXH64 (zstd). Not
- * done: the index at the end of xz.
+ * What comes out is compared with the sum that is inside: CRC-32 (gzip, bzip2, xz), CRC-64 or SHA-256 (xz), XXH64 (zstd), and so are
+ * the sums of the headers and the index at the end of xz. After the last one nothing may come but zeros (gzip, bzip2, xz).
  *
  * In all of this file: r12 what comes in  r13 its end  r14 where the next byte goes  r15 from there on the buffer has to be emptied
  * rbx bits that were read  ebp how many. An error goes straight out, from wherever it is.
@@ -615,7 +615,11 @@ u_codes:
 	incl	%ecx
 	cmpl	$16, %ecx
 	jb	3b
-	testl	%r9d, %r9d
+	cmpl	$32768, %eax			/* fewer codes than there have to be: only when there is one, or none */
+	je	32f
+	cmpl	$1, %r9d
+	ja	u_bad
+32:	testl	%r9d, %r9d
 	jne	4f
 	movl	$1, %r9d
 4:	movl	%r9d, %ecx
@@ -911,11 +915,16 @@ u_gzip:
 	jne	u_new
 	movzbl	3(%r12), %edx
 	movl	%edx, 8(%rsp)
+	testb	$0xe0, %dl
+	jne	u_new
+	movq	%r12, 16(%rsp)
 	addq	$10, %r12
 	testb	$4, %dl
 	je	2f
 	movzwl	(%r12), %eax
 	leaq	2(%r12,%rax), %r12
+	cmpq	%r13, %r12
+	ja	u_bad
 2:	movl	$2, %ecx			/* the name and a comment, each to its zero */
 3:	testb	$8, %dl
 	je	5f
@@ -929,7 +938,17 @@ u_gzip:
 	jne	3b
 	testb	$2, 8(%rsp)			/* the header may have a sum of its own */
 	je	7f
+	movq	16(%rsp), %rdi
+	movq	%r12, %rsi
+	subq	%rdi, %rsi
+	movl	$-1, %eax
+	call	u_sum
+	notl	%eax
+	cmpw	(%r12), %ax
+	jne	u_bad
 	addq	$2, %r12
+	cmpq	%r13, %r12
+	ja	u_bad
 7:
 	movl	$0xffffffff, u_crc(%rip)
 	movq	u_all(%rip), %rax
@@ -948,12 +967,17 @@ u_gzip:
 	cmpl	4(%r12), %eax
 	jne	u_bad
 	addq	$8, %r12
-	leaq	18(%r12), %rax
-	cmpq	%r13, %rax
-	ja	6f
-	cmpw	$0x8b1f, (%r12)			/* another one after it */
-	je	1b
-6:	addq	$24, %rsp
+6:	cmpq	%r13, %r12
+	jae	8f
+	cmpb	$0, (%r12)			/* another one after it, or zeros up to the end */
+	jne	1b
+61:	incq	%r12
+	cmpq	%r13, %r12
+	jae	8f
+	cmpb	$0, (%r12)
+	je	61b
+	jmp	u_bad
+8:	addq	$24, %rsp
 	ret
 
 /* ---- bits from the highest: bzip2 --------------------------------------------------------------------------- */
@@ -1421,11 +1445,16 @@ u_bzip2:
 	cmpq	%r13, %r12
 	ja	u_bad
 	call	u_flush
-	leaq	14(%r12), %rax
-	cmpq	%r13, %rax
-	ja	9f
-	cmpw	$0x5a42, (%r12)			/* another one after it */
-	je	.Lbz_file
+	cmpq	%r13, %r12
+	jae	9f
+	cmpb	$0, (%r12)			/* another one after it, or zeros up to the end */
+	jne	.Lbz_file
+82:	incq	%r12
+	cmpq	%r13, %r12
+	jae	9f
+	cmpb	$0, (%r12)
+	je	82b
+	jmp	u_bad
 9:	addq	$72, %rsp
 	ret
 
@@ -2312,13 +2341,15 @@ z_block:
 /* 0 flags  8 this block */
 	.type	u_zstd, @function
 u_zstd:
-	subq	$24, %rsp
+	subq	$40, %rsp			/* 0 what its head says  8 the head of a block  16 how big it says it is, -1 it does not  24 what came out before */
 	cmpq	$0, z_lit(%rip)
 	jne	1f
 	movl	$131072+256, %edi
 	call	malloc@PLT
 	movq	%rax, z_lit(%rip)
-1:	leaq	8(%r12), %rax
+1:
+.Lzs_file:
+	leaq	8(%r12), %rax
 	cmpq	%r13, %rax
 	ja	u_bad
 	movl	(%r12), %eax
@@ -2372,17 +2403,22 @@ u_zstd:
 	testb	$0x20, %al
 	jne	51f
 	xorl	%edx, %edx
-51:	testb	$0x20, %al
+51:	movq	$-1, 16(%rsp)
+	testl	%edx, %edx
 	je	52f
-	movq	(%r12), %rdi			/* and that is how far back it looks */
+	movq	(%r12), %r8
 	leal	(,%rdx,8), %ecx
 	cmpl	$64, %ecx
-	je	52f
+	je	511f
 	leaq	u_mask(%rip), %rsi
-	andq	(%rsi,%rcx,8), %rdi
+	andq	(%rsi,%rcx,8), %r8
 	cmpl	$2, %edx
-	jne	52f
-	addq	$256, %rdi
+	jne	511f
+	addq	$256, %r8
+511:	movq	%r8, 16(%rsp)
+	testb	$0x20, %al
+	je	52f
+	movq	%r8, %rdi			/* and that is how far back it looks */
 52:	addq	%rdx, %r12
 	cmpq	$0x8000000, %rdi		/* more than 128 MB */
 	ja	u_new
@@ -2390,6 +2426,8 @@ u_zstd:
 	jae	53f
 	movl	$1024, %edi
 53:	call	u_buffer
+	movq	u_all(%rip), %rax
+	movq	%rax, 24(%rsp)
 	movq	$0, u_how(%rip)
 	testb	$4, (%rsp)
 	je	54f
@@ -2451,7 +2489,13 @@ u_zstd:
 4:	testb	$1, 8(%rsp)
 	je	.Lzs_block
 	call	u_flush
-	testb	$4, (%rsp)
+	movq	16(%rsp), %rax
+	cmpq	$-1, %rax
+	je	5f
+	addq	24(%rsp), %rax
+	cmpq	u_all(%rip), %rax
+	jne	u_bad
+5:	testb	$4, (%rsp)
 	je	.Lzs_more
 	addq	$4, %r12			/* the low half of its sum */
 	cmpq	%r13, %r12
@@ -2462,8 +2506,8 @@ u_zstd:
 .Lzs_more:
 	cmpq	%r13, %r12
 	ja	u_bad
-	jb	1b
-	addq	$24, %rsp
+	jb	.Lzs_file			/* another one after it */
+	addq	$40, %rsp
 	ret
 
 	.section .rodata
@@ -2861,10 +2905,34 @@ x_reverse:
 	popq	%r13
 	ret
 
-/* 0 start of the block  8 control  16 end of this piece in what comes in  24 bytes of the sum of a block  */
+/* 0 start of the block  8 control  16 end of this piece in what comes in  24 bytes of the sum of a block
+ * 40 how many blocks  48 how long they are  56 how much came out of them  64 what had come out before this one  72 where the index starts
+ * 80 the two bytes that say the sum */
+	.type	x_number, @function
+x_number:					/* a number of 7 bits in each byte, the lowest first > rax. rcx rdx are lost */
+	xorl	%eax, %eax
+	xorl	%ecx, %ecx
+1:	cmpq	%r13, %r12
+	jae	u_bad
+	movzbl	(%r12), %edx
+	incq	%r12
+	pushq	%rdx
+	andl	$0x7f, %edx
+	shlq	%cl, %rdx
+	orq	%rdx, %rax
+	popq	%rdx
+	testb	$0x80, %dl
+	je	2f
+	addl	$7, %ecx
+	cmpl	$63, %ecx
+	jb	1b
+	jmp	u_bad
+2:	ret
+	.size	x_number, .-x_number
+
 	.type	u_xz, @function
 u_xz:
-	subq	$40, %rsp
+	subq	$88, %rsp
 .Lxz_file:
 	leaq	32(%r12), %rax
 	cmpq	%r13, %rax
@@ -2875,8 +2943,21 @@ u_xz:
 	movabsq	$0x005a587a37fd, %rax
 	cmpq	%rax, %rdx
 	jne	u_bad
-	movzbl	7(%r12), %eax
-	andl	$15, %eax
+	leaq	6(%r12), %rdi
+	movl	$2, %esi
+	movl	$-1, %eax
+	call	u_sum
+	notl	%eax
+	cmpl	8(%r12), %eax
+	jne	u_bad
+	movzwl	6(%r12), %eax
+	movq	%rax, 80(%rsp)
+	testl	$0xf0ff, %eax
+	jne	u_new
+	movq	$0, 40(%rsp)
+	movq	$0, 48(%rsp)
+	movq	$0, 56(%rsp)
+	shrl	$8, %eax
 	movl	%eax, x_kind(%rip)
 	leaq	x_sums(%rip), %rcx
 	movzbl	(%rcx,%rax), %eax
@@ -2887,12 +2968,23 @@ u_xz:
 	cmpq	%r13, %rax
 	ja	u_bad
 	movq	%r12, (%rsp)
+	movq	u_all(%rip), %rax
+	movq	%rax, 64(%rsp)
 	movzbl	(%r12), %eax
 	testl	%eax, %eax
 	je	.Lxz_index
 	leaq	4(%r12,%rax,4), %r8		/* after the header */
 	cmpq	%r13, %r8
 	ja	u_bad
+	movq	%r12, %rdi
+	leaq	(,%rax,4), %rsi
+	movl	$-1, %eax
+	pushq	%r8
+	call	u_sum
+	popq	%r8
+	notl	%eax
+	cmpl	-4(%r8), %eax
+	jne	u_bad
 	movzbl	1(%r12), %eax
 	addq	$2, %r12
 	testb	$0x3f, %al			/* more than one filter, or what nobody uses */
@@ -3071,12 +3163,23 @@ u_xz:
 .Lxz_end:
 	incq	%r12
 	call	u_flush
-	movq	%r12, %rax			/* zeros up to a multiple of 4, then the sum */
+	movq	%r12, %rax
 	subq	(%rsp), %rax
-	negl	%eax
-	andl	$3, %eax
-	addq	%rax, %r12
-	addq	24(%rsp), %r12
+	movq	%rax, %rcx
+	addq	24(%rsp), %rcx
+	addq	%rcx, 48(%rsp)
+	movq	u_all(%rip), %rcx
+	subq	64(%rsp), %rcx
+	addq	%rcx, 56(%rsp)
+	incq	40(%rsp)
+7:	testb	$3, %al				/* zeros up to a multiple of 4, then the sum */
+	je	8f
+	cmpb	$0, (%r12)
+	jne	u_bad
+	incq	%r12
+	incl	%eax
+	jmp	7b
+8:	addq	24(%rsp), %r12
 	cmpq	%r13, %r12
 	ja	u_bad
 	movq	u_crc(%rip), %rax
@@ -3126,8 +3229,74 @@ u_xz:
 	jb	6b
 	jmp	.Lxz_block
 .Lxz_index:
-	/* it says again how big all was. Is there another file after it? */
-	addq	$40, %rsp
+	/* it says again how many blocks there were and how big, and it has a sum; then what goes last, that has another */
+	movq	%r12, 72(%rsp)
+	incq	%r12
+	call	x_number
+	cmpq	40(%rsp), %rax
+	jne	u_bad
+	movq	%rax, %rbx
+1:	testq	%rbx, %rbx
+	je	2f
+	call	x_number
+	subq	%rax, 48(%rsp)
+	call	x_number
+	subq	%rax, 56(%rsp)
+	decq	%rbx
+	jmp	1b
+2:	cmpq	$0, 48(%rsp)
+	jne	u_bad
+	cmpq	$0, 56(%rsp)
+	jne	u_bad
+	movq	%r12, %rax
+	subq	72(%rsp), %rax
+3:	testb	$3, %al
+	je	4f
+	cmpb	$0, (%r12)
+	jne	u_bad
+	incq	%r12
+	incl	%eax
+	jmp	3b
+4:	leaq	16(%r12), %rax
+	cmpq	%r13, %rax
+	ja	u_bad
+	movq	72(%rsp), %rdi
+	movq	%r12, %rsi
+	subq	%rdi, %rsi
+	movl	%esi, %ebx
+	movl	$-1, %eax
+	call	u_sum
+	notl	%eax
+	cmpl	(%r12), %eax
+	jne	u_bad
+	leaq	8(%r12), %rdi
+	movl	$6, %esi
+	movl	$-1, %eax
+	call	u_sum
+	notl	%eax
+	cmpl	4(%r12), %eax
+	jne	u_bad
+	shrl	$2, %ebx			/* the index is so long: 4 more, and one less is written */
+	cmpl	8(%r12), %ebx
+	jne	u_bad
+	movzwl	12(%r12), %eax
+	cmpl	80(%rsp), %eax
+	jne	u_bad
+	cmpw	$0x5a59, 14(%r12)		/* YZ */
+	jne	u_bad
+	addq	$16, %r12
+	/* another one after it, or zeros, four at a time */
+5:	cmpq	%r13, %r12
+	jae	6f
+	cmpl	$0, (%r12)
+	jne	.Lxz_file
+	addq	$4, %r12
+	cmpq	%r13, %r12
+	ja	u_bad
+	jmp	5b
+6:	xorl	%ebx, %ebx
+	xorl	%ebp, %ebp
+	addq	$88, %rsp
 	ret
 	.section .rodata
 x_after: .byte	0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 4, 5
@@ -3161,7 +3330,7 @@ h_mem_unpack:
 	movq	16(%rbx), %r13
 	addq	%r12, %r13
 	movq	(%rbx), %rax
-	cmpq	$5, %rax
+	cmpq	$6, %rax
 	ja	u_new
 	leaq	9f(%rip), %rdx
 	movslq	(%rdx,%rax,4), %rax
@@ -3169,7 +3338,7 @@ h_mem_unpack:
 	jmp	*%rax
 	.section .rodata
 	.balign	4
-9:	.long	u_new-9b, 1f-9b, 2f-9b, 3f-9b, 4f-9b, 5f-9b
+9:	.long	u_new-9b, 1f-9b, 2f-9b, 3f-9b, 4f-9b, 5f-9b, 6f-9b
 	.text
 1:	call	u_gzip
 	jmp	8f
@@ -3179,6 +3348,24 @@ h_mem_unpack:
 	jmp	8f
 4:	call	u_xz
 	jmp	8f
+6:	movq	%r12, %rdi			/* only its sum, and to the file */
+	movq	16(%rbx), %rsi
+	movq	%rsi, u_all(%rip)
+	movl	$-1, %eax
+	call	u_sum
+	movl	%eax, u_crc(%rip)
+61:	movq	%r13, %rdx
+	subq	%r12, %rdx
+	je	8f
+	movl	24(%rbx), %edi
+	movq	%r12, %rsi
+	call	write@PLT
+	testq	%rax, %rax
+	jle	62f
+	addq	%rax, %r12
+	jmp	61b
+62:	movl	$3, %eax
+	jmp	u_out
 5:	movq	$1, u_how(%rip)
 	movl	$32768, %edi
 	call	u_buffer

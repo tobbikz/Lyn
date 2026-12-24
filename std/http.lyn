@@ -45,16 +45,42 @@ i/net
   ?n>8{^0-1}
   ^str_hex(t,0,n)
 }
-/// a number written with digits, -1 when it is something else
+/// without the blanks and tabs around, that are the only ones that do not count (RFC 9110, 5.6.3)
+f/bare(s:S)>S{
+  a:=0
+  b:=str_len(s)
+  @a<b and str_contains(" \t",str_slice(s,a,a+1)){a=a+1}
+  @b>a and str_contains(" \t",str_slice(s,b-1,b)){b=b-1}
+  ^str_slice(s,a,b)
+}
+/// a number written with digits and nothing else, -1 when it is something else or too big
 .f/count(s:S)>I{
   n:=0
+  t:=s
   ?s==""{^0-1}
-  ?str_len(s)>12{^0-1}
-  @n<str_len(s){
-    ?str_contains("0123456789",str_slice(s,n,n+1))==false{^0-1}
+  @str_len(t)>1 and str_slice(t,0,1)=="0"{t=str_slice(t,1,str_len(t))}
+  ?str_len(t)>12{^0-1}
+  @n<str_len(t){
+    ?str_contains("0123456789",str_slice(t,n,n+1))==false{^0-1}
     n=n+1
   }
-  ^json_parse(s)
+  ^json_parse(t)
+}
+/// the size of a piece (RFC 9112, 7.1): hexadecimal digits, and then nothing or what comes after a `;`. -1 when it is something else or over 4 GB.
+/// Blanks after the digits may be there: old servers fill up with them
+.f/piece(s:S)>I{
+  t:=s
+  k:=str_find(t,";")
+  ?k>=0{t=str_slice(t,0,k)}
+  @str_len(t)>0 and str_contains(" \t",str_slice(t,str_len(t)-1,str_len(t))){t=str_slice(t,0,str_len(t)-1)}
+  @str_len(t)>1 and str_slice(t,0,1)=="0"{t=str_slice(t,1,str_len(t))}
+  ?str_len(t)>8{^0-1}
+  i:=0
+  @i<str_len(t){
+    ?str_contains("0123456789abcdefABCDEF",str_slice(t,i,i+1))==false{^0-1}
+    i=i+1
+  }
+  ^hex(t)
 }
 f/no(s:S)>L[S]{^["0",s]}
 
@@ -80,51 +106,143 @@ f/no(s:S)>L[S]{^["0",s]}
   r:=net.free(h)
   ^a
 }
-f/answer(h:I,method:S)>L[S]/io{
+/// why a line did not come
+f/broken(h:I)>S/io{
+  ?net.gone(h)==3{^"the headers of the answer are too long"}
+  ?net.gone(h)==4{^"a header of the answer has a zero byte"}
+  ^"the answer was cut"
+}
+f/bad(s:S)>L[S]{^[s,"0","","0","",""]}
+/// What comes before the body: ["" or what is wrong, status, how the body ends, its size, the header `name`, the first line].
+/// How: "none" there is no body, "size" by its size, "pieces" chunked, "close" when the server closes.
+/// It is refused when the length can be read in two ways or in none (RFC 9112): a Content-Length that is not only digits, or too big, or twice (6.2, 6.3:
+/// two that are the same may be taken or refused, and here they are refused); with Transfer-Encoding (6.1, 6.3); any other coding than chunked once (6.1,
+/// 7), or in HTTP/1.0 (6.1); a header without a name or with a blank in it (5.1); a CR alone (2.2). All the lines together have 256 KB: there is no
+/// limit in the RFC, and one is needed (RFC 9110, 5.4)
+.f/top(h:I,method:S,name:S)>L[S]/io{
+  left:=262144
   status:="1"
+  first:=""
+  value:=""
   size:=0-1
-  chunks:=false
+  lengths:=0
+  codings:=0
+  coding:=""
   /// 100 Continue comes before the real one
   @str_slice(status,0,1)=="1"{
-    s:=net.line(h)
-    ?str_find(s,"HTTP/1.")!=0{
-      ?net.lost(h)==true{^no("no answer from the server")}
-      ^no(str_concat("not an HTTP answer: ",str_slice(s,0,80)))
-    }
+    s:=net.line_of(h,left)
+    left=left-str_len(s)-2
+    ?s==""{?net.lost(h)==true{
+      ?net.gone(h)<3{^bad("no answer from the server")}
+      ^bad(broken(h))
+    }}
+    first=s
     status=str_slice(s,9,12)
+    fine:=str_find(s,"HTTP/1.")==0
+    ?str_contains("0123456789",str_slice(s,7,8))==false or str_slice(s,8,9)!=" "{fine=false}
+    ?str_len(status)!=3 or count(status)<0{fine=false}
+    ?str_len(s)>12{?str_slice(s,12,13)!=" "{fine=false}}
+    ?str_contains(s,"\r")==true{fine=false}
+    ?fine==false{^bad(str_concat("not an HTTP answer: ",str_slice(s,0,80)))}
+    size=0-1
+    lengths=0
+    codings=0
+    value=""
+    key:=""
+    v:=""
     more:=true
     @more==true{
-      s=net.line(h)
-      ?s==""{more=false}:{
-        k:=str_find(s,":")
-        name:=str_lower(str_trim(str_slice(s,0,k)))
-        v:=str_trim(str_slice(s,k+1,str_len(s)))
-        ?name=="content-length"{size=count(v)}
-        ?name=="transfer-encoding"{chunks=str_contains(str_lower(v),"chunked")}
+      s=net.line_of(h,left)
+      ?net.lost(h)==true{^bad(broken(h))}
+      left=left-str_len(s)-2
+      ?left<0{^bad("the headers of the answer are too long")}
+      ?str_contains(s,"\r")==true{^bad("a header of the answer is not right")}
+      ?s!="" and str_contains(" \t",str_slice(s,0,1)){
+        /// the line before goes on (5.2)
+        ?key==""{^bad("a header of the answer is not right")}
+        v=bare(str_join([v,bare(s)]," "))
+      }:{
+        /// the one before is whole
+        ?key=="content-length"{
+          lengths=lengths+1
+          size=count(v)
+        }
+        ?key=="transfer-encoding"{
+          codings=codings+1
+          coding=str_lower(v)
+        }
+        ?key==name{?name!=""{value=v}}
+        ?s==""{more=false}:{
+          k:=str_find(s,":")
+          ?k<1{^bad("a header of the answer is not right")}
+          key=str_lower(str_slice(s,0,k))
+          ?str_contains(key," ")==true or str_contains(key,"\t")==true{^bad("a header of the answer is not right")}
+          v=bare(str_slice(s,k+1,str_len(s)))
+        }
       }
     }
-    ?net.lost(h)==true{^no("the answer was cut")}
+    /// after a yes to CONNECT there is no body, whatever they say (6.3)
+    ?method!="CONNECT" or str_slice(status,0,1)!="2"{
+      ?lengths>1{^bad("the answer has more than one length")}
+      ?lengths==1{?size<0{^bad("the length of the answer is not right")}}
+      ?codings>0{
+        ?lengths>0{^bad("the answer has a length and comes in pieces")}
+        ?codings>1 or coding!="chunked"{^bad(str_concat("the answer comes in a way that nobody asked for: ",str_slice(coding,0,80)))}
+        ?str_slice(first,0,8)=="HTTP/1.0"{^bad("the answer comes in pieces, and HTTP/1.0 has none")}
+      }
+    }
   }
-  ?method=="HEAD"{^[status,""]}
-  ?status=="204"{^[status,""]}
-  ?status=="304"{^[status,""]}
-  ?chunks==true{
+  how:="close"
+  ?lengths==1{how="size"}
+  ?codings==1{how="pieces"}
+  ?method=="HEAD" or status=="204" or status=="304"{how="none"}
+  ?method=="CONNECT"{?str_slice(status,0,1)=="2"{how="none"}}
+  ^["",status,how,str_int(size),value,first]
+}
+/// how many bytes the next piece has: 0 it was the last one, -1 it is wrong, -2 it did not come
+.f/next(h:I)>I/io{
+  s:=net.line_of(h,16384)
+  ?net.gone(h)>2{^0-1}
+  ?net.lost(h)==true{^0-2}
+  ^piece(s)
+}
+/// the end of line that goes after a piece, and nothing else
+.f/ended(h:I)>B/io{
+  ?net.need(h,1)==false{^false}
+  ?net.line_of(h,1)!=""{^false}
+  ^net.lost(h)==false
+}
+f/answer(h:I,method:S)>L[S]/io{
+  a:=top(h,method,"")
+  ?get(a,0)!=""{^no(get(a,0))}
+  status:=get(a,1)
+  how:=get(a,2)
+  ?how=="none"{^[status,""]}
+  ?how=="pieces"{
     out:=[]
     n:=1
     @n>0{
-      n=hex(net.line(h))
-      ?n<0{^no("the answer was cut")}
+      n=next(h)
+      ?n==0-2{^no("the answer was cut")}
+      ?n<0{^no("the size of a piece of the answer is not right")}
       ?n>0{
         ?net.need(h,n)==false{^no("the answer was cut")}
         out=push(out,net.text(h,n))
-        s:=net.line(h)
+        ?ended(h)==false{
+          ?net.lost(h)==true{?net.gone(h)<3{^no("the answer was cut")}}
+          ^no("a piece of the answer is not as long as it says")
+        }
       }
     }
     ^[status,str_join(out,"")]
   }
-  ?size>=0{
+  ?how=="size"{
+    size:=json_parse(get(a,3))
     ?net.need(h,size)==false{^no("the answer was cut")}
     ^[status,net.text(h,size)]
   }
-  ^[status,net.rest(h)]
+  s:=net.rest(h)
+  /// it is whole when the server closes, and not when it says nothing more (6.3, 8)
+  ?net.gone(h)!=1{^no("the answer did not end in time")}
+  ^[status,s]
 }
