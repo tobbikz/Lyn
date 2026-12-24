@@ -138,11 +138,11 @@ There is one way to run: each function becomes machine code at its first call. T
 |------|---------|-------|------|
 | **run** | `lyn file.lyn [ARG...]` | Just run | Machine code made in the process (`jit.S`), no file on disk |
 | **check** | `lyn --check file.lyn` | “Does this type-check?” — no run | Type / effect check only |
-| **fmt** | `lyn --fmt file.lyn` | Pretty-print from what Lyn understood | AST reprint |
-| **AOT** | `lyn --aot in.lyn -o bin` | Build a real binary ahead of time | This binary and the program, already machine code, in one file of about 340 KB that needs nothing |
+| **fmt** | `lyn --fmt file.lyn` | Put the spaces in order | Only spaces change; comments stay; Lyn reads the result again before it prints it |
+| **AOT** | `lyn --aot in.lyn -o bin` | Build a real binary ahead of time | This binary and the program, already machine code, in one file of about 530 KB that needs nothing |
 | **as** | `lyn as -o out a.S b.S` | Assemble and link | x86-64, AT&T syntax, static Linux program |
 | **harness** | `lyn harness …` | Talk to peers / agents on the wire | INTENT / `lyn_ir` — not prose |
-| **hot-patch** | `lyn --hot-patch base patch` | Patch a live program under the rules | Hot edit + re-check under law |
+| **hot-patch** | `lyn --hot-patch base patch` | “What would this patch change?” — no run | Checks the patch and counts the functions that change |
 
 ```bash
 lyn "$LYN_VAULT/corpus/hello.lyn"

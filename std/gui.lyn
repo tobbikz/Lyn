@@ -20,13 +20,12 @@ i/link
   ^d
 }
 
-/// the host program: LYN_GUI_CLI, or `lyn gui` of the Lyn that runs this
+/// the host program: LYN_GUI_CLI, or `lyn gui` of the Lyn that runs this. A name with a byte 1 before is of a tool of ours, that this same program runs: one made with
+/// --aot has it inside
 f/host(what: S) > S / io,ffi {
   c := env_get("LYN_GUI_CLI")
   ?str_len(c)>0{ ^proc_run([c, what, dir()], "") }
-  b := ffi_mem(4100)
-  r := ffi_call(ffi_sym(0, "realpath"), ["/proc/self/exe", b])
-  ^proc_run([ffi_str(b), "gui", what, dir()], "")
+  ^proc_run([str_concat(str_chr(1), "tools/cmd/gui.lyn"), what, dir()], "")
 }
 
 /// Start the host (idempotent: reuses a live one). Returns what it said.

@@ -3,6 +3,7 @@
 // expect: walls: ok
 // expect: link: ok
 // expect: pipes: ok
+// limit: 30
 // #770 and #622: a text for sql_eval gives no orders to sqlite3 (.shell, .read, .output, .import), and neither sql_eval nor pg_eval leave it where others
 // can touch it (a fixed name in /tmp) or see it (the list of processes).
 // Lyn calls sqlite3 and psql and does not bring them. Without sqlite3 a question ends with a message that names it, and that is right too.

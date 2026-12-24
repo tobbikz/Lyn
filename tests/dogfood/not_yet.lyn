@@ -1,0 +1,73 @@
+// expect: bad: 0
+// limit: 120
+// A name that is kept for something that is not made yet ends the program with an error that says so, at --check, and never gives an answer that
+// looks real (#760, #761). The names are read from the source, so that a new one is looked at too.
+m/not_yet
+i/sys
+i/proc
+
+f/says(me:S,dir:S,mods:S,what:S,how:L[S])>S/io,fs{
+  file:=str_concat(dir,"/a.lyn")
+  write_file(file,str_join(["m/a\n",mods,"f/main()>U/io,fs,net,ffi,xc{\n  a:=",what,"\n  print([\"=\",a])\n}\n"],""))
+  l:=[me]
+  %h~how{l=push(l,h)}
+  ^get(proc.run(push(l,file),[],"",20000),1)
+}
+/// what is between " in the line that begins with that
+f/between(lines:L[S],start:S)>L[S]{
+  out:=[]
+  %l~lines{
+    ?str_find(l,start)==0{
+      in:=false
+      %p~str_split(l,"\""){
+        ?in==true{out=push(out,p)}
+        in=not in
+      }
+    }
+  }
+  ^out
+}
+/// the built-ins whose code is h_notyet
+f/kept()>L[S]/io,fs{
+  lines:=[]
+  %f~["spine.S","agent.S","quantum.S","tui.S"]{
+    %l~str_split(read_file(str_concat("../../src/host/x86_64/",f)),"\n"){?str_find(l,"n_")>=0{lines=push(lines,l)}}
+  }
+  out:=[]
+  %l~lines{
+    ?str_find(l,"\t.quad\tn_")==0 and str_find(l,", h_notyet")>0{
+      n:=str_slice(l,7,str_find(l,","))
+      out=push(out,get(between(lines,str_concat(n,":")),0))
+    }
+  }
+  ^out
+}
+/// does it say that `name` does not exist yet?
+f/no(t:S,name:S)>I/io{
+  ?str_find(t,str_join(["E330: `",name,"` does not exist yet: the name is reserved"],""))>=0 and str_find(t,"=")<0{^0}
+  print(str_join([name,": ",t],""))
+  ^1
+}
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("not_yet")
+  names:=kept()
+  bad:=0
+  %n~["estop_interrupt","finance_kill_switch","refuse_autonomous_treat","sandbox_enter","sign_verify","audit_verify"]{
+    here:=false
+    %x~names{?x==n{here=true}}
+    ?here==false{bad=bad+1 print(str_concat("it is not kept: ",n))}
+  }
+  %n~names{bad=bad+no(says(me,d,"",str_concat(n,"()"),["--check"]),n)}
+  /// and when it is only known as the program runs
+  bad=bad+no(says(me,d,"f/named(s:S)>S{^s}\n","grad(named(\"estop_interrupt\"),1)",[]),"estop_interrupt")
+  /// those of the modules of src/lang: "bio." is all of that module
+  %n~between(str_split(read_file("../../src/host/x86_64/text.S"),"\n"),"cc_later:"){
+    m:=get(str_split(n,"."),0)
+    whole:=n
+    ?str_slice(n,str_len(n)-1,str_len(n))=="."{whole=str_concat(n,"anything")}
+    bad=bad+no(says(me,d,str_join(["i/",m,"\n"],""),str_concat(whole,"(1)"),["--check"]),whole)
+  }
+  k:=sys.remove_tree(d)
+  print(str_concat("bad: ",str_int(bad)))
+}

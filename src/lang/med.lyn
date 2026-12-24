@@ -1,19 +1,2 @@
 m/med
-
-/// MED domain door — stubs only; no clinical validity claim.
-
-.f/available() > B {
-  true
-}
-
-.f/refuse_clinical(prompt: S) > S {
-  ? (prompt == "diagnose patient") {
-    ^ "E_MED:refuse"
-  } : {
-    ? (prompt == "prescribe drug") {
-      ^ "E_MED:refuse"
-    } : {
-      ^ taint(str_concat("med:stub:", prompt))
-    }
-  }
-}
+/// Nothing of medicine is here yet: what there was answered a fixed text, and refused two prompts letter by letter. Its names are reserved: who calls one of them gets E330, and never an answer.

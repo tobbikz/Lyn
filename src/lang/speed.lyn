@@ -1,23 +1,2 @@
 m/speed
-
-/// F-SPEED — bank doors (measured in vault pack/bench).
-
-.f/available() > B {
-  true
-}
-
-.f/bank_note() > S {
-  ^ "Lyn-vault/pack/bench/ops_x86_64.S"
-}
-
-.f/bank2() > S {
-  ^ "hash copy select"
-}
-
-.f/bank3() > S {
-  ^ "scan popcnt cmp"
-}
-
-.f/ilp_note() > S {
-  ^ "F-SPEED-02"
-}
+/// There were names of files of a vault here. Its names are reserved: who calls one of them gets E330, and never an answer.

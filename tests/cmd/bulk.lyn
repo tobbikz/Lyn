@@ -1,4 +1,5 @@
 // expect: ok
+// limit: 30
 // The commands on files bigger than the pieces they are read in (256 KB), and whether each one is right by itself:
 // `lyn cat` starts without looking at its types, so this test does.
 m/bulk

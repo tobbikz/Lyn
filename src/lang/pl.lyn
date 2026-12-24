@@ -2,10 +2,6 @@ m/pl
 
 /// F-PL — planetary/wire (Zap remains ~/Projects/zap). Polyglot language doors removed.
 
-.f/available() > B {
-  true
-}
-
 .f/ping() > S / io {
   wire_out("chat.ping", "1", "I", "{}", "8")
 }
@@ -46,10 +42,6 @@ m/pl
   ^ "sql sh pg html"
 }
 
-.f/fleet_ok() > B {
-  true
-}
-
 .f/peer_reject(kind: S) > S {
   ? (str_len(kind) == 0) { ^ "E540" } : { ^ "ok" }
 }
@@ -58,22 +50,10 @@ m/pl
   ^ "chat.ping chat.pong w.ping zap.status zap.sql zap.bind"
 }
 
-.f/metrics(ok: I, bad: I) > S {
-  str_concat("ok=", str_concat("1", ""))
-}
-
 .f/http_wire(body: S) > S {
   taint(body)
 }
 
 .f/openai_shape(raw: S) > S {
   intent_k(raw)
-}
-
-.f/prefer_lyn() > B {
-  true
-}
-
-.f/planetary() > B {
-  true
 }

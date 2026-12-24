@@ -17,13 +17,17 @@ It takes half a second and needs a Lyn that runs, of any version since 2026-12-2
 | Command | What happens |
 |---|---|
 | `lyn FILE [ARG...]`, `lyn --eval FILE` | each function becomes x86-64 machine code inside the process at its first call (`src/host/x86_64/jit.S`). No file on disk |
-| `lyn --aot FILE -o OUT`, `lyn --alone FILE OUT` | one file with this binary and the program, its machine code included. It takes its own arguments and does not need `lyn` |
+| `lyn --aot FILE -o OUT`, `lyn --alone FILE OUT` | one file with this binary and the program, its machine code included. It takes its own arguments and does not need `lyn`: what `http_get`, `html_eval`, `css_eval` and `std/gui.lyn` start is inside too, when it is used (`html_eval` 0.2 MB, `http_get` 10). `E331` is a program that was asked to be Lyn, and is not |
 
 There is no interpreter. What cannot become machine code is an error. `lyn debug` and `lyn prof` run the same machine code; while they do, the
 functions of only numbers use the usual form, so that every value can be seen.
 
 A function of a module goes before one of the language with the same name, any of them, `print` too, but only in that module: the others go on with the one of the language,
 and call it as `module.name`. Inside of `f/str_len`, `str_len` is itself; the one of the language is reached by a function of another module.
+
+A module is its file. `i/sys` in a file of the program is the `sys.lyn` beside it; when there is none, the one of `std`, and then the one of `src/lang`. A module of ours always gets
+ours, also when the program has one with the same name: then its functions are `std/sys.why` in messages and in `prof`, and `sys.why` is the one of the program. Two modules of
+the program with one name, `app/a.lyn` and `./a.lyn`, are `E326`.
 
 A function sees its parameters, its own variables and those of its module, not the ones of who called it: a name that is not there is `E311`.
 
@@ -69,9 +73,11 @@ A whole number that is written where an `F` is declared is that `F`: `1`, `-3`, 
 so it is beside an `F` in `+ - * /` and comparisons: `2*x+1`. Anything else of type `I` is refused there (`E309`, `E310`, `E318`; a comparison knows both): `to_float(n)`.
 `1/2*x` is refused too, because `1/2` is 0: `1.0/2`. `E317` is a written number that no `F` is, over 2^53. What nobody knows before it runs is not said:
 an `I` that gets to an `F` then (json, a function in a variable, a list with both) is made that `F` when it gets there.
+`E330` a name that is kept for something that is not made yet: nobody gets an answer from it. [BUILTINS.md](BUILTINS.md) has all of them.
 Each of these messages has a program that shows it in `tests/dogfood/check_each_rule.lyn`, that fails when one has none.
-It compiles the whole file, also a module without `main`.
-While it runs, `E515` is `get` outside of a list: it does not give 0 any more.
+It compiles the whole file, also a module without `main`. `--check` never runs the program, and neither do `--safe-check`, that also follows who has each value in `main`,
+and `lyn --hot-patch BASE PATCH`, that says if BASE stands with the functions of PATCH in the place of its own, those of the same module and name.
+While it runs, `E515` is `get` outside of a list: it does not give 0 any more. Of what is no list, `null` and a text too, it is `E319`.
 Where the kind of record is not known before (json, what a closure gets, a list of different things), `E305` ends the run, also when it is no record at all.
 
 ## Words
@@ -92,7 +98,7 @@ Expectations are `//` comments; each test runs once:
 | `// expect-out: a\|b` | exit is not 0; line N starts with part N |
 | `// env: K=V` | environment for the run |
 | `// args: --flag` | run once as `lyn --flag FILE` |
-| `// limit: 90` | it may take so many seconds (the others, 10, or `-t`) |
+| `// limit: 90` | it may take so many seconds (the others, 10, or `-t`). On a loaded Windows a start of a program takes some 200 ms: a test that starts more than 30 needs it |
 
 `lyn qa` ends with 0 when all passed, 1 when some failed, 2 when it could not begin, and 3 when none failed and some could not be checked. That last one is
 only on Windows, where something from outside may take away a file that a test has just made, or not let it start (#961): `COULD NOT BE CHECKED` says which
@@ -189,8 +195,7 @@ is accepted until it expires, as `curl` and `psql` do. Nobody goes to the networ
 
 `std/pqc.lyn` has the ciphers that a quantum computer would not break: ML-KEM-1024 (`kem_keys`, `kem_lock`, `kem_open`), ML-DSA-87
 (`dsa_keys`, `dsa_sign`, `dsa_ok`) and SLH-DSA-SHA2-128s (`slh_keys`, `slh_sign`, `slh_ok`), and SHA-3. It gives the same bytes as OpenSSL
-3.6.5; it has had no outside review either. The `pqc_` functions use it by `tools/pqc_tool.lyn`, with the keys in `/tmp/lyn_pqc_<user>`, that only this
-user can open. `http_get` uses `tools/fetch.lyn`. Neither `openssl` nor `curl` is started any more.
+3.6.5; it has had no outside review either. `http_get` uses `tools/fetch.lyn`. Neither `openssl` nor `curl` is started any more.
 
 `std/pattern.lyn` looks for patterns: `p := pattern.make("er+or|fail(ed)?", "")`, `pattern.find(p, s, 0)` gives where,
 `pattern.has(p, s)`, `pattern.swap(p, s, "new")`. No pattern can make it wait for ever.
