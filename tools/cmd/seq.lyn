@@ -1,6 +1,8 @@
 m/seq
 i/sys
 /// seq [FROM [STEP]] TO      whole numbers, a line each
+///
+/// A number is what it has before its last three digits, that is the same for many, and those three with the end of the line: four letters that are ready.
 f/main()>U/io{
   a:=args()
   n:=len(a)
@@ -11,15 +13,48 @@ f/main()>U/io{
   ?n>1{from=sys.number(get(a,0))}
   ?n>2{step=sys.number(get(a,1))}
   ?step==0{r:=sys.fail("the step is 0")}
-  out:=[]
-  r:=0
-  @(step>0 and from<=to) or (step<0 and from>=to){
-    out=push(out,str_int(from))
-    from=from+step
-    ?len(out)>9999{
-      r=sys.line(str_join(out,"\n"))
-      out=[]
+  /// upwards: how many there are
+  left:=0
+  ?step>0 and from<=to{left=(to-from)/step+1}
+  ?step<0 and from>=to{left=(from-to)/(0-step)+1}
+  last:=[]
+  ?left>200{%i~range(0,1000){last=push(last,48+i/100+(48+i/10-i/100*10)*256+(48+i-i/10*10)*65536+10*16777216)}}
+  b:=ffi_mem(66000)
+  p:=0
+  @left>0{
+    ?p>60000{p=flush(b,p)}
+    ?from<1000 or len(last)==0{p=one(b,p,from) from=from+step left=left-1}:{
+      h:=str_int(from/1000)
+      hl:=str_len(h)
+      r:=ffi_call(ffi_sym(0,"memcpy"),[b+65900,h,hl])
+      x:=ffi_get(b,65900,8)
+      y:=ffi_get(b,65908,8)
+      z:=ffi_get(b,65916,8)
+      k:=from-from/1000*1000
+      m:=0
+      @k>=0 and k<1000 and m<left and p<=65000{
+        r=ffi_put(b,p,8,x)
+        ?hl>8{
+          r=ffi_put(b,p+8,8,y)
+          r=ffi_put(b,p+16,8,z)
+        }
+        r=ffi_put(b,p+hl,4,get(last,k))
+        p=p+hl+4
+        k=k+step
+        m=m+1
+      }
+      left=left-m
+      from=from+m*step
     }
   }
-  ?len(out)>0{r=sys.line(str_join(out,"\n"))}
+  p=flush(b,p)
+}
+f/one(b:I,p:I,v:I)>I/io{
+  s:=str_concat(str_int(v),"\n")
+  r:=ffi_call(ffi_sym(0,"memcpy"),[b+p,s,str_len(s)])
+  ^p+str_len(s)
+}
+f/flush(b:I,p:I)>I/io{
+  ?p>0{?sys.write(1,b,p)!=p{exit(1)}}
+  ^0
 }

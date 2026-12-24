@@ -1088,6 +1088,16 @@ jwalk:
 	jne	11f
 	movq	16(%rbx), %rdi
 	call	jasks
+	testl	%eax, %eax
+	jne	11f
+	movq	16(%rbx), %rdi			/* another variable that may: both have the same numbers (nat_share) */
+	call	jpkname
+	js	1f
+	movl	$1, %eax
+	leaq	jpk(%rip), %rcx
+	cmpb	$0, (%rcx,%r13)
+	jne	1f
+	incl	jchg(%rip)
 11:	leaq	jpk(%rip), %rcx
 	orb	%al, (%rcx,%r13)
 1:
@@ -3914,6 +3924,37 @@ jstmts:
 	SLOT
 	movl	8(%r11), %eax
 92:
+	cmpl	$6, %eax			/* b = a, and both may have their numbers together */
+	jne	94f
+	pushq	%rax
+	pushq	%r11
+	movq	16(%rbx), %rdi
+	call	jpkvar
+	movl	%eax, %edx
+	popq	%r11
+	popq	%rax
+	testl	%edx, %edx
+	js	94f
+	cmpl	%r13d, %edx
+	je	94f
+	leaq	jpk(%rip), %rcx
+	cmpb	$0, (%rcx,%r13)
+	je	94f
+	pushq	%rdx
+	pushq	%rdx
+	movq	%r14, %rsi
+	JM	0x8d, 7, W
+	PTR	8(%rbx), 0xbe
+	CALLS	nat_drop
+	movq	%r14, %rsi
+	JM	0x8d, 7, W
+	popq	%rax
+	popq	%rdx
+	SLOT
+	JM	0x8d, 6, W
+	CALLS	nat_share
+	jmp	5f
+94:
 	cmpl	$1, %eax
 	je	1f
 	cmpl	$3, %eax
@@ -4287,6 +4328,25 @@ jasks:
 	jmp	jgives
 9:	ret
 
+/* rdi an expression > eax the variable that it is, when it may have its numbers together; or -1. SF as that */
+jpkname:
+	cmpl	$0, dbg_on(%rip)
+	jne	8f
+	cmpl	$2, (%rdi)
+	jne	8f
+	movq	16(%rdi), %rdi
+	call	jslot
+	testl	%eax, %eax
+	js	9f
+	leaq	jpk(%rip), %rcx
+	movslq	%eax, %rdx
+	cmpb	$0, (%rcx,%rdx)
+	je	8f
+	testl	%eax, %eax
+9:	ret
+8:	movl	$-1, %eax
+	testl	%eax, %eax
+	ret
 /* rdi an expression > eax the variable that it is, when it may have its numbers together and is bound for sure; or -1 */
 jpkvar:
 	movl	$-1, %eax
@@ -8812,7 +8872,7 @@ nat_push:
 	call	gc_grow
 	jmp	32f
 31:	movq	%rdx, %rdi
-	call	gc_raw
+	call	gc_rawn
 	movq	24(%rbx), %rsi
 	movq	%rax, %rdi
 	movq	%r13, %rcx
@@ -8873,6 +8933,38 @@ nat_push:
 	.section .rodata
 jn_push: .string "push: the first argument must be a list"
 	.text
+
+/* the value of the variable at rsi goes to the variable at rdi too. Numbers together stay so: they are of both, so of none (16 is 0). Who wants to write there
+ * makes some of its own, as with those that nat_grows finds; the collector takes them when nobody has them */
+	.type	nat_share, @function
+nat_share:
+	cmpl	$PKI, (%rsi)
+	jb	1f
+	xchgq	%rdi, %rsi
+	call	nat_wide
+	cmpl	$PKF, (%rdi)
+	ja	3f
+	cmpq	$1, 16(%rdi)
+	ja	3f				/* a column, or lent */
+	movslq	32(%rdi), %rax
+	movq	%rax, 8(%rdi)
+	movq	$0, 16(%rdi)
+2:	xchgq	%rdi, %rsi
+1:	movups	(%rsi), %xmm0
+	movups	16(%rsi), %xmm1
+	movq	32(%rsi), %rax
+	movups	%xmm0, (%rdi)
+	movups	%xmm1, 16(%rdi)
+	movq	%rax, 32(%rdi)
+	ret
+3:	pushq	%rdi
+	pushq	%rsi
+	subq	$8, %rsp
+	call	nat_unpack
+	addq	$8, %rsp
+	popq	%rsi
+	popq	%rdi
+	jmp	2b
 
 /* the value of the variable at rsi goes to rdi, to who only reads it: a list of numbers as it is (its place 16 is then jlent) */
 	.type	nat_lend, @function
