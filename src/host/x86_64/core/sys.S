@@ -637,54 +637,8 @@ sh_path: .string "/bin/sh"
 sh_name: .string "sh"
 sh_c:	.string	"-c"
 	.text
-/* the shell with the text rdi, in the place of this process. A text that begins with a byte 1 or 2 (it does not say what goes wrong) is of a program of ours,
- * `tools/x.lyn and what it gets`: this same program runs it, started by that name with a byte 1 before (native_try), and nobody else is asked */
-sh_go:	cmpb	$2, (%rdi)
-	ja	sh_true
-	pushq	%rbp
-	movq	%rsp, %rbp
-	pushq	%rbx
-	pushq	%r12
-	subq	$4096+64, %rsp
-	leaq	1(%rdi), %rbx
-	cmpb	$2, (%rdi)
-	jne	1f
-	leaq	sh_null(%rip), %rdi
-	movl	$1, %esi
-	call	open
-	movl	%eax, %edi
-	movl	$2, %esi
-	call	dup2
-1:	movq	%rbx, %rdi
-	movl	$' ', %esi
-	call	strchrnul
-	movq	%rax, %r12
-	leaq	64(%rsp), %rdi
-	movl	$4096, %esi
-	leaq	sh_tool(%rip), %rdx
-	movl	%r12d, %ecx
-	subl	%ebx, %ecx
-	movq	%rbx, %r8
-	xorl	%eax, %eax
-	call	snprintf
-	cmpb	$0, (%r12)
-	je	2f
-	incq	%r12
-2:	leaq	64(%rsp), %rax
-	movq	%rax, (%rsp)
-	movq	%r12, 8(%rsp)
-	movq	$0, 16(%rsp)
-	leaq	sh_self(%rip), %rdi
-	movq	%rsp, %rsi
-	call	execv
-	movl	$127, %edi
-	jmp	_exit
-	.section .rodata
-sh_null: .string "/dev/null"
-sh_self: .string "/proc/self/exe"
-sh_tool: .string "\001%.*s"
-	.text
-sh_true: subq	$8, %rsp
+/* the shell with the text rdi, in the place of this process */
+sh_go:	subq	$8, %rsp
 	movq	%rdi, %rcx
 	leaq	sh_path(%rip), %rdi
 	leaq	sh_name(%rip), %rsi

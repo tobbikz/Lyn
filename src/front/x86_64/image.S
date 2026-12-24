@@ -582,7 +582,7 @@ self_need:
 	xorl	%eax, %eax
 	call	al_die
 
-/* a program of --alone begins: rdi its argc, rsi its argv. When its name begins with a byte 1 it was started by sh_go or by tx_run, to be the tool that comes
+/* a program of --alone begins: rdi its argc, rsi its argv. When its name begins with a byte 1 it was started by tx_run, to be the tool that comes
  * after that byte: from here on it is that one. What it is asked as if it was Lyn (--eval tools/x.lyn) it does not do: it would begin again, and again */
 	.globl	self_begin
 	.type	self_begin, @function
@@ -962,7 +962,16 @@ image_make:
 	addq	$16, %rcx
 	incq	%rdx
 	jmp	3b
-4:	movq	%rdx, 24(%rbx)
+4:	leaq	task_kept(%rip), %rsi		/* and what a task needs (nat_task), that is made with the code */
+	movq	(%rsi), %rax
+	movq	%rsi, (%rcx)
+	movq	%rax, 8(%rcx)
+	leaq	jclosures(%rip), %rsi
+	movq	(%rsi), %rax
+	movq	%rsi, 16(%rcx)
+	movq	%rax, 24(%rcx)
+	addq	$2, %rdx
+	movq	%rdx, 24(%rbx)
 	shlq	$4, %rdx
 	movl	$4, %ebp
 	cmpq	$PATCH, %rdx
@@ -1061,6 +1070,37 @@ image_part:
 	.type	image_alone, @function
 image_alone:
 	andq	$-16, %rsp
+	cmpq	$0, im_part1(%rip)		/* one of our own tools: the tests looked at it */
+	jne	1f
+	subq	$160, %rsp
+	movq	%rdi, (%rsp)
+	movq	%rsi, 8(%rsp)
+	leaq	im_turn(%rip), %rdi
+	call	getenv@PLT
+	testq	%rax, %rax
+	jne	2f
+	movq	(%rsp), %rdi			/* first all that --check looks at, and what is wrong ends here. Then once more from the beginning, in a process that has nothing of it */
+	movl	$1, nat_checks(%rip)
+	call	load_pipeline
+	leaq	32(%rsp), %rdi
+	call	nat_all
+	movl	$'9', 16(%rsp)
+	leaq	im_turn(%rip), %rdi
+	leaq	16(%rsp), %rsi
+	movl	$1, %edx
+	call	setenv@PLT
+	leaq	im_self(%rip), %rdi
+	movq	%rdi, %rsi
+	leaq	im_flag(%rip), %rdx
+	movq	(%rsp), %rcx
+	movq	8(%rsp), %r8
+	xorl	%r9d, %r9d
+	xorl	%eax, %eax
+	call	execl@PLT
+2:	movq	(%rsp), %rdi
+	movq	8(%rsp), %rsi
+	addq	$160, %rsp
+1:
 	subq	$ROOM, %rsp		/* 0 its text  8 its size  16 the image  24 its size  32 what starts a --part (5)  TL each tool: bytes, size, place  then a name */
 	movq	%rdi, %r12
 	movq	%rsi, %r13

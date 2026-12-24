@@ -1,0 +1,89 @@
+// expect: names: ok
+// expect: ways: ok
+// expect: packed: ok
+// expect: a link: ok
+// Names that come from outside, on both systems: a \ or a : is a letter as any other in Linux, and in Windows a way out of the folder. The same with a
+// point or a space at the end, that Windows takes away, and with NUL and its like, that are no files
+m/names_outside
+i/pack
+i/sys
+
+f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
+f/octal(n0:I)>S{
+  n:=n0
+  s:=""
+  @str_len(s)<6{
+    s=str_concat(str_int(n-n/8*8),s)
+    n=n/8
+  }
+  ^s
+}
+/// a tar with a file, or with a link to `to`, that has this name
+f/tar(path:S,name:S,to:S)>I/io{
+  b:=c("calloc",[1,2048])
+  r:=c("memcpy",[b,name,c("strlen",[name])])
+  r=c("memcpy",[b+100,"0000644",7])
+  r=c("memcpy",[b+124,"00000000001",11])
+  r=c("memcpy",[b+257,"ustar",5])
+  r=ffi_put(b,156,1,48)
+  r=ffi_put(b,512,1,120)
+  ?to!=""{
+    r=ffi_put(b,156,1,50)
+    r=c("memcpy",[b+157,to,str_len(to)])
+    r=c("memcpy",[b+124,"00000000000",11])
+    r=ffi_put(b,512,1,0)
+  }
+  /// its sum counts eight spaces where the sum goes
+  sum:=256
+  %i~range(0,512){sum=sum+mem_be(b,i,1)}
+  r=c("memcpy",[b+148,octal(sum),6])
+  r=ffi_put(b,155,1,32)
+  fd:=sys.create(path,0)
+  r=sys.write(fd,b,2048)
+  ^sys.close(fd)
+}
+f/said(what:S,bad:L[S])>U/io{?len(bad)==0{print(str_concat(what,": ok"))}:{print(str_join([what,json_stringify(bad)],": "))}}
+f/no()>L[S]{^["..\\out","sub\\..\\..\\out","c:out","c:\\out","\\out","a:b","a::$DATA",".. /out","... /out","a/.. /out","a.","a ","a./b","NUL","nul.txt","a/con","Aux.c","com1","lpt9.txt","COM².x","conin$","prn .txt"]}
+f/main()>U/io,fs{
+  bad:=[]
+  win:=sys.windows()
+  %n~no(){
+    ?sys.in_windows(n){bad=push(bad,n)}
+    ?sys.stays(n)==win{bad=push(bad,str_concat("stays ",n))}
+  }
+  %n~["a","a/b",".x","./a","a/./b","a//b","a b","ñ","console","com","com10","coma.txt","null","a.con","lpt","x..y"]{?sys.in_windows(n)==false or sys.stays(n)==false{bad=push(bad,n)}}
+  said("names",bad)
+  bad=[]
+  %n~["","/","/etc/x","..","../x","a/..","a/../../x"]{?sys.stays(n){bad=push(bad,n)}}
+  said("ways",bad)
+  bad=[]
+  box:=sys.join(sys.own_tmp("lyn_test_names"),str_int(sys.pid()))
+  up:=sys.join(box,"up")
+  r:=sys.mkdirs(up)
+  file:=sys.join(box,"x.tar")
+  i:=0
+  %n~no(){
+    r=tar(file,n,"")
+    d:=sys.join(up,str_int(i))
+    why:=pack.open(file,d,[],0)
+    ?(why=="")==win{bad=push(bad,str_join([n,why],": "))}
+    ?win==false{?read_file(sys.join(d,n))!="x"{bad=push(bad,str_join([n,"it is not in its folder"],": "))}}
+    i=i+1
+  }
+  /// what is in up are the folders of these, and nothing else
+  %n~list_dir(up){?str_contains("0123456789",str_slice(n,0,1))==false{bad=push(bad,str_concat("outside: ",n))}}
+  said("packed",bad)
+  /// Windows may make of a link a second name of the same file: then who writes there would write outside
+  bad=[]
+  w:=write_file(sys.join(up,"victim"),"mine")
+  r=tar(file,"l","../victim")
+  why:=pack.open(file,sys.join(up,"links"),[],0)
+  /// where the system lets this user make a link it is one, as in Linux
+  k:=get(sys.look(sys.join(up,"links/l"),false),0)
+  ?why==""{?k!=3{bad=push(bad,"it is not a link")}}:{?win==false or k!=0{bad=push(bad,why)}}
+  r=tar(file,"m","n")
+  why=pack.open(file,sys.join(up,"links"),[],0)
+  ?win==false{?why!=""{bad=push(bad,why)}}
+  said("a link",bad)
+  gone:=sys.remove_tree(box)
+}

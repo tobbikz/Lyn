@@ -73,7 +73,7 @@ f/main()>U/io,fs,ffi{
       }
     }
     ok2=sys.unlink(mine)
-    bad=bad+same("html",html_eval("<p>a&amp;b</p>"),"Tn|{\"tags\":[\"p\"],\"text\":\"a&b\"}")
+    bad=bad+same("html",html_eval("<p>a&amp;b</p>"),"{\"tags\":[\"p\"],\"text\":\"a&b\"}")
     /// more than what is read at once
     long:="<b>"
     @str_len(long)<200000{long=str_concat(long,"word ")}

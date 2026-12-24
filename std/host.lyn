@@ -24,6 +24,7 @@ i/gui
 ///   168 repaint  176 answers written  184 window open  192 click time  200 click x
 ///   208 click y  216 clicks  224 waking names  232 how many  240 last snapshot size
 ///   248 focused window  256 the program waits: until when, 0 no  264 the mouse moved with a button down  272 since when it waits
+///   280 how many programs it is for, -1 it does not end by itself  288 their processes, 27 at most
 /// name record, 72 bytes each: 0 scroll  8 edit  16 register  24 colour + 1  32 hover F
 ///   40 press F  48 focus F  56 awake  64 picture + 1
 /// canvas block: 0 commands  8 how many  16 room  24 regions  32 how many  40 room
@@ -864,7 +865,7 @@ f/bars(sf:I,s:I,t:I,n:I,dx:I,dy:I)>I/io{
 f/picture(h:I,n:I)>I/io,fs{
   k:=name_get(h,n,64)
   ?k!=0{^k-1}
-  t:=px_load(name_of(n))
+  t:=px_load(chosen(name_of(n)))
   r:=p(rec(h,n),64,t+1)
   ^t
 }
@@ -1387,7 +1388,7 @@ f/exec(h:I,line:S,raw:S,has_raw:B)>S/io,fs{
   ?op=="snapshot"{
     ?g(h,152)==0{^"xno canvas"}
     r=paint(h)
-    ?win.snapshot(g(h,0),map_or(j,"path",""))!=0{^"xsnapshot failed"}
+    ?win.snapshot(g(h,0),chosen(map_or(j,"path","")))!=0{^"xsnapshot failed"}
     r=dirty(h)
     ^"qok"
   }
@@ -1401,6 +1402,7 @@ f/exec(h:I,line:S,raw:S,has_raw:B)>S/io,fs{
   ?op=="version"{^"qgui-6.0.0-lyn"}
   ?op=="ping"{^"qpong"}
   ?op=="shutdown"{r=p(h,16,1) ^""}
+  ?op=="owner"{r=owner(h,map_or(j,"pid",0)) ^""}
   ?op=="theme"{r=dirty(h) ^""}
   ?op=="window_open"{^open(h,j)}
   ?op=="canvas"{
@@ -1578,6 +1580,38 @@ f/window_event(h:I,s:I,e:S)>I/io{
   }
   ?k=="close"{r=tell(h,"quit")}
   ^dirty(h)
+}
+/// is that process there?
+f/there(pid:I)>B/io{^ci("kill",[pid,0])==0}
+/// this host is for the process `pid` too: it goes on while one of them is there. 0: somebody started it by hand, and ends it with --stop
+.f/owner(h:I,pid:I)>I/io{
+  n:=g(h,280)
+  ?n<0{^0}
+  ?pid<=0{^p(h,280,0-1)}
+  /// those that ended leave their place
+  k:=0
+  i:=0
+  who:=0
+  r:=0
+  @i<n{
+    who=g(h,288+i*8)
+    ?who!=pid{?there(who){r=p(h,288+k*8,who) k=k+1}}
+    i=i+1
+  }
+  ?k>=27{^p(h,280,0-1)}
+  r=p(h,288+k*8,pid)
+  ^p(h,280,k+1)
+}
+/// true when all the programs that it was for ended
+.f/alone(h:I)>B/io{
+  n:=g(h,280)
+  ?n<=0{^false}
+  i:=0
+  @i<n{
+    ?there(g(h,288+i*8)){^false}
+    i=i+1
+  }
+  ^true
 }
 /// for the one that serves: how many ms a program that said "wait" goes on waiting. 0 when it did not, or when there is
 /// something to tell it, something that moves, or the time is over
@@ -1833,6 +1867,11 @@ f/file_frame(h:I,title:S,dir:S,names:L[S],sel:I,save:B)>S/io{
   ?save==true{f=button(f,"yes",x+w-114,y+z-48,94,"Save",true)}:{f=button(f,"yes",x+w-114,y+z-48,94,"Open",true)}
   ^gui.present(f,3)
 }
+/// what the person at the window has written or chosen there, and the program whose window it is, as a path: they have the permissions of who started it
+f/chosen(p:Tn[S])>V[S,path]{
+  ?p==""{^"."}
+  ^p
+}
 /// choose a file; "" when cancelled
 f/ask_file(h:I,title0:S,save:B)>S/io,fs{
   ?g(h,8)==1{
@@ -1890,7 +1929,7 @@ f/ask_file(h:I,title0:S,save:B)>S/io,fs{
       ?str_len(t)>1{?str_slice(t,str_len(t)-1,str_len(t))=="/"{t=str_slice(t,0,str_len(t)-1)}}
       ?t!=""{
         ?is_dir(t)==true{
-          dir=t
+          dir=chosen(t)
           names=entries(dir)
           sel=0-1
           r=edit.set(box,"")

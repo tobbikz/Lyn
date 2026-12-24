@@ -267,6 +267,38 @@ f/spread(s:S)>S{
   ?str_slice(a,str_len(a)-1,str_len(a))=="/"{^str_concat(a,b)}
   ^str_join([a,b],"/")
 }
+/// V[S,path] says for what it was verified. A Lyn from before that takes `path` for a type, and it has to be able to make this one (lyn build)
+e/path{for_path}
+/// does a way of names, a/b, stay in the folder where it begins? Not one from the root, and not with a .. in it
+.f/stays(way:S)>B/io{
+  ?way=="" or str_slice(way,0,1)=="/" or str_contains(str_join(["/",way,"/"],""),"/../"){^false}
+  ^windows()==false or in_windows(way)
+}
+/// the same where the system is Windows. There \ is another /; a : goes to another disk, or to another part of a file; a name loses the spaces and points at its end,
+/// so that ".. " is the folder above; and NUL, CON or aux.txt are no files of any folder: the program would talk to a device
+.f/in_windows(way:S)>B{
+  ?str_contains(way,"\\") or str_contains(way,":"){^false}
+  %n~str_split(way,"/"){
+    end:=str_slice(n,str_len(n)-1,str_len(n))
+    ?n!="."{?end=="." or end==" "{^false}}
+    first:=str_lower(str_trim(get(str_split(n,"."),0)))
+    ?str_contains(" con prn aux nul conin$ conout$ ",str_join([" ",first," "],"")){^false}
+    ?str_find(first,"com")==0 or str_find(first,"lpt")==0{?str_contains(" 0 1 2 3 4 5 6 7 8 9 ¹ ² ³ ",str_join([" ",str_slice(first,3,str_len(first))," "],"")){^false}}
+  }
+  ^true
+}
+/// the path of way, that came from outside (of a folder, a file, the network), in the folder dir: below(dir,"a/b") is dir/a/b. When it does not stay
+/// there, by a .. or for what Windows does with it, the program ends. It does not look at links: who writes where somebody else makes links has to (docs/MARKS.md)
+.f/below(dir:V[S,path],way:Tn[S])>V[S,path]/io{
+  assert(stays(way))
+  ^join(dir,way)
+}
+/// the file beside p whose name is that of p and more: beside("/a/b",".part"), for what is written first and then goes to its place. more has no /, and no
+/// \ or : where the system is Windows
+.f/beside(p:V[S,path],more:S)>V[S,path]/io{
+  assert(p!="" and str_contains(more,"/")==false and stays(str_concat("x",more)))
+  ^str_concat(p,more)
+}
 f/no_slash(p:S)>S{
   s:=p
   @str_len(s)>1{
@@ -311,9 +343,11 @@ f/no_slash(p:S)>S{
 }
 .f/mkdir(path:S)>I/io{^ci("mkdir",[path,511])}
 /// with every missing folder above it
+/// the folder of a path that is good is good too
+f/above(p:V[S,path])>V[S,path]{^folder(p)}
 .f/mkdirs(path:S)>I/io{
   ?is_dir(path)==true{^0}
-  up:=folder(path)
+  up:=above(path)
   r:=0
   ?up!=path{?is_dir(up)==false{r=mkdirs(up)}}
   ?r!=0{^r}
@@ -350,7 +384,7 @@ f/no_slash(p:S)>S{
   ok:=true
   i:=0
   @i<len(names){
-    ?copy_tree(join(a,get(names,i)),join(b,get(names,i)))==false{ok=false}
+    ?copy_tree(below(a,get(names,i)),below(b,get(names,i)))==false{ok=false}
     i=i+1
   }
   ^ok
@@ -370,7 +404,7 @@ f/no_slash(p:S)>S{
   ok:=true
   i:=0
   @i<len(names){
-    ?remove_tree(join(p,get(names,i)))==false{ok=false}
+    ?remove_tree(below(p,get(names,i)))==false{ok=false}
     i=i+1
   }
   ?ci("rmdir",[p])!=0{^false}
@@ -401,7 +435,7 @@ f/no_slash(p:S)>S{
   b:=ffi_mem(4100)
   k:=c("realpath",[p,b])
   ?k==0{^p}
-  s:=ffi_str(b)
+  s:=ffi_str(k)
   k=ffi_free(b)
   ^s
 }

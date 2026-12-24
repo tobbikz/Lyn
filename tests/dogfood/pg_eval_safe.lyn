@@ -10,7 +10,7 @@ m/pg_eval_safe
 i/proc
 i/sys
 
-f/child()>S{^"m/ask\nf/main()>U/io,fs{print(pg_eval(read_file(get(args(),0))))}\n"}
+f/child()>S{^"m/ask\nf/given(q:Tn[S])>V[S,sql]{\n  ?q==\"\"{^\"\"}\n  ^q\n}\nf/main()>U/io,fs{print(pg_eval(given(read_file(get(args(),0)))))}\n"}
 f/ask(dir:S,q:S,env:L[S])>L[S]/io,fs{
   p:=sys.join(dir,"q")
   r:=write_file(p,q)
@@ -81,7 +81,7 @@ f/server(dir:S)>I/io,fs{
   i:=0
   @i<len(qs){
     r:=ask(dir,get(qs,i),[])
-    ?str_trim(str_replace(get(r,1),"\r",""))!=str_concat("Tn|",get(want,i)){bad=bad+wrong(get(qs,i),r)}
+    ?str_trim(str_replace(get(r,1),"\r",""))!=get(want,i){bad=bad+wrong(get(qs,i),r)}
     i=i+1
   }
   no:=[str_concat("select 1 a \\! touch ",made),str_concat("select 1\n\\! touch ",made),str_concat("\\o ",made),str_join(["\\copy (select 1) to '",made,"'"],""),

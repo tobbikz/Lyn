@@ -1,0 +1,50 @@
+// expect: ok
+// ffi_get of one byte is 0 to 255 in every way to run it: 200 was -56 (#657). Of 2 and 4 bytes it goes on having a sign.
+m/bytes_get
+i/sys
+i/proc
+i/qamade
+
+f/text()>S{^"m/a
+f/all(b:I)>I/io{
+  t:=0
+  %i~range(0,256){?ffi_get(b,i,1)==i{t=t+1}}
+  ^t
+}
+f/sum(b:I)>I/io{
+  t:=0
+  i:=0
+  @i<256{t=t+ffi_get(b,i,1) i=i+1}
+  ^t
+}
+f/size()>I{^len([1])}
+f/main()>U/io{
+  b:=ffi_mem(300)
+  r:=0
+  %i~range(0,256){r=ffi_put(b,i,1,i)}
+  one:=size()
+  x:=ffi_get(b,200,1)
+  print([all(b),sum(b),x,ffi_get(b,255,one),ffi_get(b,127,1),ffi_get(b,128,1)])
+  r=ffi_put(b,0,1,0-56)
+  print([ffi_get(b,0,1),ffi_get(b,254,2),ffi_get(b,252,4),ffi_get(b,248,8),mem_be(b,200,1)])
+  print(list_map([0,130,255],|k|{^ffi_get(b,k,1)}))
+  r=ffi_free(b)
+}
+"}
+f/main()>U/io,fs{
+  d:=sys.own_tmp("bytes_get")
+  file:=sys.join(d,"a.lyn")
+  out:=sys.join(d,"a.exe")
+  write_file(file,text())
+  want:="0|[256, 32640, 200, 255, 127, 128]\n[200, -2, -66052, -283686952306184, 200]\n[200, 130, 255]\n"
+  why:=qamade.file(file,out,[])
+  ?why!=""{print(why)}
+  me:=sys.full("/proc/self/exe")
+  bad:=0
+  r:=[proc.run([me,file],[],"",20000),proc.run([me,file],["LYN_OPT=0"],"",20000),proc.run_quiet([me,"prof",file],[],"",20000)]
+  a:=qamade.run([out],[],20000)
+  ?qamade.taken(a)==false{r=push(r,a)}
+  %x~r{?str_join(x,"|")!=want{print(str_concat("FAIL ",str_join(x,"|"))) bad=1}}
+  ok:=sys.remove_tree(d)
+  ?bad==0{print("ok")}
+}

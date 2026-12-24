@@ -35,7 +35,13 @@ words_all:
 	jle	9f
 	cmpl	$1, (%rbx)
 	jne	8f
-	testq	%r13, %r13
+	movq	8(%rbx), %rax
+	movl	(%rax), %eax
+	cmpl	$'r'|'u'<<8|'n'<<16|'_'<<24, %eax
+	je	5f
+	cmpl	$'t'|'r'<<8|'y'<<16|'_'<<24, %eax
+	je	5f
+51:	testq	%r13, %r13
 	je	8f
 	movl	24(%rbx), %eax			/* what follows is on this line */
 	cmpl	%eax, 32+24(%rbx)
@@ -72,6 +78,14 @@ words_all:
 	testl	%eax, %eax
 	je	8f
 	movl	%esi, (%rbx)
+	jmp	8f
+5:	movq	8(%rbx), %rax			/* run_task, try_task: there is somebody with a budget (nat_task) */
+	cmpl	$'t'|'a'<<8|'s'<<16|'k'<<24, 4(%rax)
+	jne	51b
+	cmpb	$0, 8(%rax)
+	jne	51b
+	movl	$1, task_used(%rip)
+	jmp	51b
 8:	movq	%rbx, %r13
 	addq	$32, %rbx
 	decq	%r12

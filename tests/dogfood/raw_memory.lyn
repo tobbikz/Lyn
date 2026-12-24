@@ -33,7 +33,7 @@ f/main()>U/io,fs{
   /// what is looked at: a size that is none
   write_file(file,"m/a\nf/main()>U/io{print(ffi_get(ffi_mem(16),0,3))}\n")
   r=proc.run([me,file],[],"",20000)
-  ?str_find(get(r,1),"lyn: ffi: size must be 1, 2, 4 or 8 (in fn a.main) at ")!=0{bad=bad+same("a size of 3",get(r,1),"an error")}
+  ?str_find(get(r,1),"lyn: E517: ffi: size must be 1, 2, 4 or 8 (in fn a.main) at ")!=0{bad=bad+same("a size of 3",get(r,1),"an error")}
   left:=sys.remove_tree(d)
   ?bad==0{print("ok")}
 }

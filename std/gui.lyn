@@ -24,11 +24,13 @@ i/link
 /// --aot has it inside
 f/host(what: S) > S / io,ffi {
   c := env_get("LYN_GUI_CLI")
-  ?str_len(c)>0{ ^proc_run([c, what, dir()], "") }
-  ^proc_run([str_concat(str_chr(1), "tools/cmd/gui.lyn"), what, dir()], "")
+  ?str_len(c)==0{ c = str_concat(str_chr(1), "tools/cmd/gui.lyn") }
+  argv := [c, what, dir()]
+  ?what=="--daemon"{ argv = push(argv, str_int(ffi_int(ffi_sym(0, "getpid"), []))) }
+  ^proc_run(argv, "")
 }
 
-/// Start the host (idempotent: reuses a live one). Returns what it said.
+/// Start the host (idempotent: reuses a live one). Returns what it said. It ends when this program ends, if nobody else has it.
 .f/start() > S / io { ^host("--daemon") }
 .f/stop() > S / io { ^host("--stop") }
 
@@ -41,6 +43,14 @@ f/host(what: S) > S / io,ffi {
 .f/cell(i: I) > S / io,fs {
   d := dir()
   ^read_file_soft(str_concat(d, str_concat("/res.", str_int(i))))
+}
+
+/// the same, when it is the path that the person has chosen in a window of file_open or file_save: "" when none. Who is at the window of a program has
+/// the permissions of who started it, so it is good as a path, wherever it is (docs/MARKS.md)
+.f/chosen(i: I) > V[S,path] / io,fs {
+  p := cell(i)
+  ?p==""{ ^"" }
+  ^p
 }
 
 .f/cell_i(i: I) > I / io,fs {

@@ -1,8 +1,10 @@
-// expect: not as the list says: 0
-// What the functions of the marks (V, Inf, Tn), the labels and the provenance do today, one program for each row of docs/BUILTINS.md (#833). It is not what they
-// should do: it is where that design begins. When one of them changes, its row changes too.
+// expect: not as docs/MARKS.md says: 0
+// limit: 30
+// The marks when the program runs (#833): what comes from outside comes as it is, without `Tn|` before; taint, infer and assume give back the value that they
+// get, of any kind; and the names that looked at letters, or wrote them, say what there is in their place, at --check. What the marks do is of --check.
 m/marks_today
 i/sys
+i/proc
 
 f/is(name:S,got:Json,want:S)>I/io{
   t:=json_stringify([got])
@@ -10,44 +12,41 @@ f/is(name:S,got:Json,want:S)>I/io{
   print(str_join([name,": ",t,", and not ",want],""))
   ^1
 }
-/// the types do not ask for a mark, and do not give one
-f/wants_v(s:V[S])>S{^s}
-f/gives_tn()>Tn[S]{^"a"}
-f/wants_inf(n:Inf[I])>V[I]{^n}
+/// what --check says of a program that prints that
+f/says(me:S,dir:S,mods:S,what:S)>S/io,fs{
+  file:=str_concat(dir,"/a.lyn")
+  write_file(file,str_join(["m/a\n",mods,"f/main()>U/io{\n  a:=",what,"\n  print(a)\n}\n"],""))
+  ^get(proc.run([me,"--check",file],[],"",20000),1)
+}
 f/main()>U/io,fs{
   w:=0
   d:=sys.own_tmp("marks_today")
-  w=w+is("taint",[taint("a"),taint(5),taint("Tn|a"),taint("V|a"),taint("Inf|a")],"[[\"Tn|a\",\"Tn|5\",\"Tn|a\",\"V|a\",\"Inf|a\"]]")
-  w=w+is("is_tainted",[is_tainted("Tn|a"),is_tainted("a"),is_tainted("V|a"),is_tainted(5)],"[[true,false,false,false]]")
-  w=w+is("is_tainted, joined",[is_tainted(str_concat("x",taint("a"))),is_tainted(str_concat(taint("a"),"x")),is_tainted(str_slice(taint("a"),3,4))],"[[false,true,false]]")
-  w=w+is("is_foreign",[is_foreign("Tn|a"),is_foreign("a")],"[[true,false]]")
-  w=w+is("foreign",[foreign(5)],"[[\"Tn|5\"]]")
-  w=w+is("boundary_admit",[boundary_admit("I",5),boundary_admit("nothing",5)],"[[\"Tn|5\",\"Tn|5\"]]")
-  w=w+is("epi_tag",[epi_tag("Tn|a"),epi_tag("V|a"),epi_tag("Inf|a"),epi_tag("a"),epi_tag(5)],"[[\"Tn\",\"V\",\"Inf\",\"-\",\"-\"]]")
-  w=w+is("epi_unwrap",[epi_unwrap("Tn|a"),epi_unwrap("V|a"),epi_unwrap("Inf|a"),epi_unwrap("a")],"[[\"a\",\"a\",\"a\",\"a\"]]")
-  w=w+is("verify_gate",[verify_gate("Tn|' or 1=1"),verify_gate("a"),verify_gate("Inf|a"),verify_gate("V|a")],"[[\"V|' or 1=1\",\"a\",\"Inf|a\",\"V|a\"]]")
-  w=w+is("verified",[verified(5)],"[[\"V|5\"]]")
-  w=w+is("assume, infer, infer_p",[assume(5),infer(5),infer_p(5,1)],"[[\"Inf|5\",\"Inf|5\",\"Inf|5|p=1\"]]")
-  w=w+is("the types",[wants_v("a"),wants_v(taint("a")),gives_tn(),wants_inf(5)],"[[\"a\",\"Tn|a\",\"a\",5]]")
-  w=w+is("a place that hurts",[write_file(sys.join(d,"a"),taint("a")),get(json_parse(epi_unwrap(json_stringify([taint("a")]))),0)],"[[\"\",\"Tn|a\"]]")
-  w=w+is("what comes from outside",[proc_run(["echo","a"],""),epi_tag(sh_eval("echo a")),html_eval("<b>"),css_eval("b{}")],"[[\"Tn|0|a\\n\",\"Tn\",\"Tn|{\\\"tags\\\":[\\\"b\\\"],\\\"text\\\":\\\"\\\"}\",\"Tn|[\\\"b\\\"]\"]]")
-  w=w+is("and what comes without a mark",[epi_tag(read_file("marks_today.lyn")),epi_tag(env_get("PATH")),epi_tag(json_parse("\"a\""))],"[[\"-\",\"-\",\"-\"]]")
-  w=w+is("sums of ours with a mark",[oracle_add(2,3),py_math_isqrt(17),py_json_dumps_int(5)],"[[\"Tn|5\",\"Tn|4\",\"Tn|5\"]]")
-  w=w+is("scar_share",[scar_share("a","b"),scar_share("Tn|a","b")],"[[\"a\",\"Tn|a\"]]")
-  w=w+is("label",[label("secret","a"),label_unwrap("secret"),label_ok("secret"),label_ok("public")],"[[\"secret\",\"a\",true,false]]")
-  w=w+is("label_of",[label_of("secret"),label_of("anything")],"[[\"secret\",\"anything\"]]")
-  w=w+is("label_flows",[label_flows("public","secret"),label_flows("secret","public"),label_flows("internal","secret"),label_flows("x","y")],"[[true,false,true,true]]")
-  w=w+is("label_ban",[label_ban("public","secret")],"[[true]]")
-  p:=provenance("web","me","read","",0)
-  w=w+is("provenance",[p.source,p.step,provenance_ok(p),provenance_ok(provenance("","me","read","",0)),provenance_ok("a")],"[[\"web\",0,true,false,false]]")
-  q:=provenance_extend(p,"file","you","copy")
-  w=w+is("provenance_extend",[q.source,q.step,q.parent==provenance_hash(p),provenance_hash(p)==provenance_hash(q)],"[[\"file\",1,true,false]]")
-  w=w+is("provenance_wire",[provenance_wire(p)],"[[\"{\\\"lyn_provenance\\\":1,\\\"source\\\":\\\"web\\\",\\\"agent\\\":\\\"me\\\",\\\"reason\\\":\\\"read\\\",\\\"parent\\\":\\\"\\\",\\\"step\\\":0}\"]]")
-  w=w+is("provenance_wire, of a text with \"",[json_ok(provenance_wire(provenance("a\"b","me","read","",0)))],"[[false]]")
-  r:=provenance_parse("{\"source\":\"anybody\",\"step\":7}")
-  w=w+is("provenance_parse",[r.source,r.step,provenance_ok(r)],"[[\"anybody\",7,true]]")
+  w=w+is("proc_run",[proc_run(["echo","a"],""),proc_run(["sh","-c","exit 3"],"")],"[[\"0|a\\n\",\"3|\"]]")
+  w=w+is("sh_eval",[sh_eval("echo a"),str_len(sh_eval("echo a"))],"[[\"a\",1]]")
+  w=w+is("html_eval and css_eval",[html_eval("<b>"),css_eval("b{}")],"[[\"{\\\"tags\\\":[\\\"b\\\"],\\\"text\\\":\\\"\\\"}\",\"[\\\"b\\\"]\"]]")
+  p:=sys.join(d,"p")
+  w=w+is("html_write and css_write",[html_write(p,"<b>")==p,css_write(p,"b{}")==p,read_file(p)],"[[true,true,\"b{}\"]]")
+  w=w+is("sums of ours",[oracle_add(2,3),py_math_isqrt(17),py_json_dumps_int(5)],"[[\"5\",\"4\",\"5\"]]")
   k:=qalloc()
-  w=w+is("measure_inferred",[measure_inferred(0),x(0),measure_inferred(0)],"[[\"V|0\",0,\"V|1\"]]")
+  w=w+is("measure_inferred",[measure_inferred(0),x(0),measure_inferred(0)+1],"[[0,0,2]]")
+  /// nobody can write the mark: these letters are letters
+  w=w+is("numbers",[taint(5)+1,assume(2)+1,str_len(infer("abc")),assume(2.5)+1.0],"[[6,3,3,3.5]]")
+  w=w+is("the letters",[taint("Tn|a"),taint("V|a"),taint("a")=="a"],"[[\"Tn|a\",\"V|a\",true]]")
+  l:=json_parse("[5,2.5,\"a\",[1],{\"b\":true},null]")
+  %v~l{
+    w=w+is("taint",taint(v),json_stringify([v]))+is("infer",infer(v),json_stringify([v]))+is("assume",assume(v),json_stringify([v]))
+  }
+  write_file(p,taint("a"))
+  w=w+is("in a file",read_file(p),"[\"a\"]")
+  me:=sys.full("/proc/self/exe")
+  asks:="lyn --check` says where"
+  goes:="f/file_name(s:Tn[S])>V[S,path]"
+  %r~[["","is_tainted(\"a\")",asks],["","is_foreign(\"a\")",asks],["","epi_tag(\"a\")",asks],["","epi_unwrap(\"a\")",goes],["","verify_gate(\"a\")",goes],["","verified(5)",goes],
+      ["","boundary_admit(\"I\",5)",goes],["","foreign(5)","`taint(x)`"],["","infer_p(5,1)","`infer(x)`"],["i/hf\n","hf.clear(\"a\")",goes],["i/hf\n","hf.tag(\"a\")",asks],
+      ["i/hf\n","hf.infer(\"a\")","`infer(x)`"],["i/ns\n","ns.verified_tag()",asks]]{
+    t:=says(me,d,get(r,0),get(r,1))
+    ?str_find(t,"E330: `")<0 or str_find(t,get(r,2))<0 or str_find(t,"is not there any more")<0{w=w+1 print(str_join([get(r,1),": ",t],""))}
+  }
   gone:=sys.remove_tree(d)
-  print(str_concat("not as the list says: ",str_int(w)))
+  print(str_concat("not as docs/MARKS.md says: ",str_int(w)))
 }

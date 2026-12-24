@@ -1228,7 +1228,10 @@ jbound:
 	movl	$-1, %eax
 	testl	$1, 12(%r11)
 	jne	9f
-	movq	%rdi, %rbx
+	cmpl	$0, nat_checks(%rip)
+	je	1f
+	call	jperhaps
+1:	movq	%rdi, %rbx
 	movq	%rdx, %r12
 	subq	$8, %rsi			/* its name */
 	JM	0x81, 7, W
@@ -1252,6 +1255,123 @@ jbound:
 	popq	%r12
 	popq	%rbx
 	ret
+
+/* `lyn --check`: the expression rdi asks for a variable that is not bound here for sure. When nothing before it binds it, that is what the program would
+ * say when it got there (E311). When something does, in a block that may not be gone into, it may be right, and it is a warning. Nothing is lost */
+	.type	jperhaps, @function
+jperhaps:
+	cmpl	$1, jplain(%rip)		/* a closure is run later than where it is written */
+	jne	9f
+	cmpl	$0, jpure(%rip)
+	jne	9f
+	pushq	%rax
+	pushq	%rcx
+	pushq	%rdx
+	pushq	%rsi
+	pushq	%rdi
+	pushq	%r11
+	pushq	%rbp
+	movq	%rsp, %rbp
+	andq	$-16, %rsp
+	movq	16(%rdi), %rdi
+	pushq	%rdi
+	pushq	%rdi
+	call	jslot
+	popq	%rdi
+	popq	%rdi
+	leaq	jmade(%rip), %rcx
+	cltq
+	cmpb	$0, (%rcx,%rax)
+	je	jnobody				/* it does not come back */
+	testb	$2, (%rcx,%rax)			/* once for each variable of a function */
+	jne	8f
+	orb	$2, (%rcx,%rax)
+	movl	jline(%rip), %eax
+	movl	%eax, chk_loc(%rip)
+	movq	jfn(%rip), %rax
+	movq	%rax, chk_fn(%rip)
+	movq	(%rax), %rcx
+	movq	8(%rax), %r8
+	movq	%rdi, %rdx
+	movq	stderr(%rip), %rdi
+	leaq	n_perhaps(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	call	dbg_die_ctx
+	movl	$10, %edi
+	movq	stderr(%rip), %rsi
+	call	fputc@PLT
+	movq	$0, chk_fn(%rip)
+8:	movq	%rbp, %rsp
+	popq	%rbp
+	popq	%r11
+	popq	%rdi
+	popq	%rsi
+	popq	%rdx
+	popq	%rcx
+	popq	%rax
+9:	ret
+/* the variables that the statements rdi, esi of them, bind: something before what comes next binds them */
+jmarks:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	movq	%rdi, %rbx
+	movl	%esi, %r12d
+1:	decl	%r12d
+	js	9f
+	movl	(%rbx), %eax
+	cmpl	$1, %eax
+	je	2f
+	cmpl	$4, %eax
+	je	4f
+	cmpl	$5, %eax
+	je	5f
+	cmpl	$7, %eax
+	je	5f
+	cmpl	$6, %eax
+	je	6f
+8:	subq	$-128, %rbx
+	jmp	1b
+2:	movq	8(%rbx), %rdi
+	call	jslot
+	testl	%eax, %eax
+	js	8b
+	leaq	jmade(%rip), %rcx
+	cltq
+	orb	$1, (%rcx,%rax)
+	jmp	8b
+4:	movq	32(%rbx), %rdi
+	movl	40(%rbx), %esi
+	call	jmarks
+	movq	48(%rbx), %rdi
+	movl	56(%rbx), %esi
+	testq	%rdi, %rdi
+	je	8b
+	call	jmarks
+	jmp	8b
+5:	movq	64(%rbx), %rdi
+	movl	72(%rbx), %esi
+	call	jmarks
+	jmp	8b
+6:	movslq	104(%rbx), %r13
+61:	decq	%r13
+	js	8b
+	movq	88(%rbx), %rax
+	movq	96(%rbx), %rcx
+	movq	(%rax,%r13,8), %rdi
+	movl	(%rcx,%r13,4), %esi
+	call	jmarks
+	jmp	61b
+9:	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+	.section .rodata
+n_perhaps: .string "lyn: warning: `%s` may have no value here: only a block before it gives it one (in fn %s.%s)"
+	.text
+	.local	jmade
+	.comm	jmade, SLOTS, 16		/* for each variable: 1 something before binds it  2 it was said (only --check asks) */
 
 /* a value of the kind edi (tag) and with rax of what is made, at the place rsi */
 	.type	jstore, @function
@@ -3521,7 +3641,7 @@ jinl:
 	call	.Ljk_at
 	cmpl	$1, %r13d
 	jne	1f
-	EM	0x48,0x0f,0xbe,0x00
+	EM	0x0f,0xb6,0x00
 1:	cmpl	$2, %r13d
 	jne	2f
 	EM	0x48,0x0f,0xbf,0x00
@@ -3798,11 +3918,7 @@ jstmts:
 	je	1f
 	PTR	%rbx, 0xbf			/* lyn debug may stop here */
 	CALLS	dbg_stmt
-1:	movq	jfn(%rip), %rax
-	cmpb	$0, 72(%rax)
-	je	1f
-	CALLS	nat_fuel
-1:
+1:	call	jstep
 	movl	(%rbx), %eax
 	leaq	.Ljs_t(%rip), %rdx
 	movslq	(%rdx,%rax,4), %rax
@@ -3814,6 +3930,12 @@ jstmts:
 	.long	.Ljs_for-.Ljs_t, .Ljs_brk-.Ljs_t, .Ljs_con-.Ljs_t
 	.text
 .Ljs_done:
+	cmpl	$0, nat_checks(%rip)
+	je	1f
+	movq	%rbx, %rdi
+	movl	$1, %esi
+	call	jmarks
+1:
 	movl	%r15d, jtmp(%rip)
 	subq	$-128, %rbx
 	jmp	.Ljs_next
@@ -5154,7 +5276,12 @@ jends:	testl	%esi, %esi
 2:	movl	$1, %eax
 	ret
 .Ljs_wh:
-	movl	$0, JF-16(%rsp)
+	cmpl	$0, nat_checks(%rip)
+	je	1f
+	movq	64(%rbx), %rdi			/* a turn comes after another one */
+	movl	72(%rbx), %esi
+	call	jmarks
+1:	movl	$0, JF-16(%rsp)
 	call	jfastloop
 	cmpl	$1, %eax
 	je	.Ljs_done
@@ -5177,7 +5304,10 @@ jends:	testl	%esi, %esi
 	movl	%r14d, %edi
 	call	jhere
 	call	jzero
-	movq	64(%rbx), %rdi
+	cmpl	$0, 72(%rbx)
+	jne	1f
+	call	jstep
+1:	movq	64(%rbx), %rdi
 	movl	72(%rbx), %esi
 	call	jstmts
 	BACK	24
@@ -5198,7 +5328,12 @@ jends:	testl	%esi, %esi
 	call	jhere
 	jmp	.Ljs_done
 .Ljs_for:
-	movl	$0, JF-16(%rsp)
+	cmpl	$0, nat_checks(%rip)
+	je	1f
+	movq	64(%rbx), %rdi
+	movl	72(%rbx), %esi
+	call	jmarks
+1:	movl	$0, JF-16(%rsp)
 	call	jfastloop
 	cmpl	$1, %eax
 	je	.Ljs_done
@@ -5260,8 +5395,8 @@ jends:	testl	%esi, %esi
 	movq	%r14, %rsi
 	call	jval
 	movq	%r14, %rsi
-	JM	0x83, 7
-	EM	4
+	JM	0x8b, 0				/* what it is stays in eax for nat_nolist */
+	EM	0x83,0xf8,4
 	EM	0x0f,0x85
 	leaq	nat_nolist(%rip), %rdi
 	call	jrel
@@ -5424,7 +5559,10 @@ jends:	testl	%esi, %esi
 22:	movl	$0, 8(%rsp)
 2:
 	call	jzero
-	movq	64(%rbx), %rdi
+	cmpl	$0, 72(%rbx)
+	jne	1f
+	call	jstep
+1:	movq	64(%rbx), %rdi
 	movl	72(%rbx), %esi
 	call	jstmts
 	movl	jcon(%rip), %edi
@@ -5658,7 +5796,11 @@ jends:	testl	%esi, %esi
 .Ljs_other:
 	cmpl	$0, jpure(%rip)
 	jne	jno
-	movl	%eax, %r13d
+	cmpl	$0, nat_checks(%rip)
+	je	1f
+	leaq	-8(%rbx), %rdi			/* its name is where that of an expression would be */
+	call	jperhaps
+1:	movl	%eax, %r13d
 	movq	16(%rbx), %rdi
 	call	jplace
 	movq	%rax, %r14
@@ -5722,6 +5864,18 @@ jnobody:
 	ret
 	.globl	nat_checks
 	.comm	nat_checks, 4, 4
+
+/* one step more: a statement, or a turn of a loop that has none. Only in a function with @fuel, and in all of them for who has a budget (nat_task) */
+jstep:	subq	$8, %rsp
+	movq	jfn(%rip), %rax
+	cmpb	$0, 72(%rax)
+	je	1f
+	CALLS	nat_fuel
+1:	cmpl	$0, task_on(%rip)
+	je	2f
+	CALLS	nat_step
+2:	addq	$8, %rsp
+	ret
 
 /* does the loop rbx write its own variable? rdi it > eax */
 	.type	jwrites, @function
@@ -5821,7 +5975,8 @@ jfastloop:
 	jne	1f
 	cmpl	$0, jlast(%rip)
 	jne	1f
-	cmpl	$0, dbg_on(%rip)
+	movl	dbg_on(%rip), %ecx
+	orl	task_on(%rip), %ecx
 	jne	1f
 	movq	jfn(%rip), %rcx
 	cmpb	$0, 72(%rcx)
@@ -6569,9 +6724,12 @@ jclos:
 	movq	%rdi, %rbx
 	movl	$0, jncap(%rip)
 	call	jfree
-	movl	$128, %edi
+	movl	$144, %edi
 	call	jalloc
 	movq	%rax, %r12
+	movq	jclosures(%rip), %rcx		/* 120 the one before it, 128 its code while there is a budget (nat_task) */
+	movq	%rcx, 120(%rax)
+	movq	%rax, jclosures(%rip)
 	movq	jfn(%rip), %rcx
 	movq	(%rcx), %rax
 	movq	%rax, (%r12)
@@ -6858,6 +7016,13 @@ jcompile1:
 	call	jrel
 	jmp	9f
 .Ljc_usual:
+	cmpl	$0, nat_checks(%rip)
+	je	1f
+	leaq	jmade(%rip), %rdi
+	movl	$SLOTS/8, %ecx
+	xorl	%eax, %eax
+	rep stosq
+1:
 	/* in */
 	EM	0x55,0x48,0x89,0xe5,0x41,0x54,0x41,0x55,0x53,0x52,0x48,0x81,0xec
 	movq	jp(%rip), %r14
@@ -8063,6 +8228,180 @@ nat_again:
 1:	addq	$8, %rsp
 	ret
 
+/* ---- a budget (run_task, try_task) ----------------------------------------------------------------------------------------------------
+ *
+ * Who has none pays nothing: its code does not count. A task runs in a process of its own, and there the code of every function is made again, when it is
+ * called, by jit.S alone and with a nat_step at each statement. It is made from the statements as they were written: recs.S writes them another way, so when
+ * the program has a task it leaves a copy here before (task_kept). On Windows that process is this same one until the task ends (w_fork): nat_untask puts
+ * all of it back. */
+	.globl	nat_task, nat_untask, task_kept, jclosures, task_on, task_used, task_keep, task_left, task_fd
+	.type	nat_task, @function
+nat_task:
+	pushq	%rbx
+	pushq	%r12
+	subq	$8, %rsp
+	cmpq	$0, jb(%rip)
+	jne	1f
+	call	nat_boot
+1:	call	opt_ask
+	movl	opt_off(%rip), %eax
+	movl	%eax, task_off(%rip)
+	movl	$1, opt_off(%rip)
+	movl	$1, task_on(%rip)
+	movq	jloose(%rip), %rax
+	movq	%rax, task_loose(%rip)
+	movq	$0, jloose(%rip)
+	movslq	nfns(%rip), %rbx		/* both tables */
+	movq	%rbx, %rdi
+	shlq	$4, %rdi
+	addq	$8, %rdi
+	call	malloc@PLT
+	movq	%rax, task_tab(%rip)
+	movq	%rax, %rdi
+	movq	jtab(%rip), %rsi
+	leaq	(%rbx,%rbx), %rcx
+	rep movsq
+	movq	jtab(%rip), %rax
+	movq	jfast(%rip), %rdx
+	leaq	nat_first(%rip), %rcx
+	leaq	nat_fast1(%rip), %rsi
+2:	decq	%rbx
+	js	3f
+	movq	%rcx, (%rax,%rbx,8)
+	movq	%rsi, (%rdx,%rbx,8)
+	jmp	2b
+3:	leaq	nat_clos1(%rip), %rcx
+	movq	jclosures(%rip), %rax
+4:	testq	%rax, %rax
+	je	5f
+	movq	112(%rax), %rdx
+	movq	%rdx, 128(%rax)
+	movq	%rcx, 112(%rax)
+	movq	120(%rax), %rax
+	jmp	4b
+5:	call	task_turn
+	addq	$8, %rsp
+	popq	%r12
+	popq	%rbx
+	ret
+	.type	nat_untask, @function
+nat_untask:
+	pushq	%rbx
+	movl	$0, task_on(%rip)
+	movl	task_off(%rip), %eax
+	movl	%eax, opt_off(%rip)
+	movq	task_loose(%rip), %rax
+	movq	%rax, jloose(%rip)
+	movslq	nfns(%rip), %rcx
+	addq	%rcx, %rcx
+	movq	task_tab(%rip), %rsi
+	movq	jtab(%rip), %rdi
+	rep movsq
+	movq	task_tab(%rip), %rdi
+	call	free@PLT
+	movq	jclosures(%rip), %rax
+1:	testq	%rax, %rax
+	je	2f
+	movq	128(%rax), %rdx
+	testq	%rdx, %rdx			/* 0: made in the task, nobody has it */
+	je	11f
+	movq	%rdx, 112(%rax)
+11:	movq	120(%rax), %rax
+	jmp	1b
+2:	call	task_turn
+	popq	%rbx
+	ret
+/* the statements of each function and those that were kept change places */
+task_turn:
+	movq	task_kept(%rip), %rsi
+	testq	%rsi, %rsi
+	je	9f
+	movslq	nfns(%rip), %rcx
+	movq	fns(%rip), %rdi
+1:	decq	%rcx
+	js	9f
+	movq	(%rsi,%rcx,8), %rax
+	testq	%rax, %rax
+	je	1b
+	imulq	$96, %rcx, %rdx
+	xchgq	80(%rdi,%rdx), %rax
+	movq	%rax, (%rsi,%rcx,8)
+	jmp	1b
+9:	ret
+/* recs.S is about to change the function rdi */
+task_keep:
+	pushq	%rbx
+	pushq	%r12
+	subq	$8, %rsp
+	movq	%rdi, %rbx
+	cmpq	$0, task_kept(%rip)
+	jne	1f
+	movslq	nfns(%rip), %rdi
+	leaq	8(,%rdi,8), %rdi
+	call	jalloc
+	movq	%rax, task_kept(%rip)
+1:	movq	%rbx, %rax
+	call	jindex
+	movl	%eax, %r12d
+	movq	80(%rbx), %rdi
+	movl	88(%rbx), %esi
+	call	rcopys
+	movq	task_kept(%rip), %rcx
+	movq	%rax, (%rcx,%r12,8)
+	addq	$8, %rsp
+	popq	%r12
+	popq	%rbx
+	ret
+/* the first call of a closure in a task: rsi it, and the rest as for fn_call */
+	.type	nat_clos1, @function
+nat_clos1:
+	pushq	%rdi
+	pushq	%rsi
+	pushq	%rdx
+	pushq	%rcx
+	subq	$8, %rsp
+	movl	$3, %esi
+	call	nat_pages
+	movl	$-1, jplain(%rip)
+	movq	24(%rsp), %rdi
+	call	jcompile
+	movq	24(%rsp), %rdi
+	movq	%rax, 112(%rdi)
+	movl	$5, %esi
+	call	nat_pages
+	addq	$8, %rsp
+	popq	%rcx
+	popq	%rdx
+	popq	%rsi
+	popq	%rdi
+	jmp	*112(%rsi)
+/* one step of who has a budget. When there are no more, who waits for it is told (sp_task), and this process ends */
+nat_step:
+	decq	task_left(%rip)
+	js	1f
+	ret
+1:	andq	$-16, %rsp
+	movl	task_fd(%rip), %edi
+	leaq	n_over(%rip), %rsi
+	movl	$1, %edx
+	call	write@PLT
+	movl	$1, %edi
+	call	_exit@PLT
+	.section .rodata
+n_over:	.string	"!"
+	.bss
+	.balign	8
+jclosures: .skip 8				/* the last closure that was made */
+task_kept: .skip 8				/* for each function, its statements as they were, 0 when nobody changed them */
+task_left: .skip 8				/* steps */
+task_tab: .skip	8
+task_loose: .skip 8
+task_fd: .skip	4
+task_off: .skip	4
+task_on: .skip	4				/* 1 in the process of a task */
+task_used: .skip 4				/* 1 the program has run_task or try_task in it */
+	.text
+
 /* ---- what the code calls --------------------------------------------------------------------------------------------------------------- */
 
 /* a call begins: rsi the function, rdx its arguments, eax variables > r12 r13, ecx env_n as it was; eax 1 when an argument is not
@@ -8199,7 +8538,17 @@ nat_env:					/* the env stack is made by the first that pushes */
 	DIE	nat_ovf, "E513: integer overflow"
 	DIE	nat_null, "ffi: null pointer"
 	DIE	nat_noaddr, "ffi: null address (missing library or symbol?)"
-	DIE	nat_nolist, "for needs list"
+nat_nolist:					/* eax what it is */
+	andq	$-16, %rsp
+	movl	%eax, %edi
+	call	kg_kind
+	movq	%rax, %rsi
+	leaq	n_overl(%rip), %rdi
+	xorl	%eax, %eax
+	call	die
+	.section .rodata
+n_overl: .string "E319: a loop goes over an L, and here it gets %s"
+	.text
 nat_deep: andq	$-16, %rsp
 	jmp	nat_e506
 nat_quota: andq	$-16, %rsp
@@ -9472,11 +9821,14 @@ nat_push:
 	popq	%rbx
 	ret
 9:	andq	$-16, %rsp
+	movl	(%rbx), %edi
+	call	kg_kind
+	movq	%rax, %rsi
 	leaq	jn_push(%rip), %rdi
 	xorl	%eax, %eax
 	call	die
 	.section .rodata
-jn_push: .string "push: the first argument must be a list"
+jn_push: .string "E319: `push` takes L as argument 1, and here it gets %s"
 	.text
 
 /* the value of the variable at rsi goes to the variable at rdi too. Numbers together stay so: they are of both, so of none (16 is 0). Who wants to write there
@@ -10207,6 +10559,9 @@ nat_callv:
 	cmpl	$9, %eax
 	je	2f
 	FRAME	0
+	movl	%eax, %edi
+	call	kg_kind
+	movq	%rax, %rsi
 	leaq	n_notc(%rip), %rdi
 	xorl	%eax, %eax
 	call	die
@@ -10622,15 +10977,19 @@ nat_fuelset:
 	ja	2f
 	leaq	sp_fuelarr(%rip), %rcx
 	movq	%rdi, -8(%rcx,%rax,8)
-2:	ret
-/* one statement */
+	ret
+2:	leaq	n_fueldeep(%rip), %rdi		/* there is no place to count it: better no answer than one without a limit */
+	andq	$-16, %rsp
+	xorl	%eax, %eax
+	call	die
+/* one step (jstep) */
 nat_fuel:
 	movslq	call_depth(%rip), %rax
 	cmpq	$4095, %rax
 	ja	1f
 	leaq	sp_fuelarr(%rip), %rcx
 	decq	-8(%rcx,%rax,8)
-	jle	2f
+	js	2f
 1:	ret
 2:	leaq	n_fuel0(%rip), %rdi
 	andq	$-16, %rsp
@@ -10754,13 +11113,14 @@ jtexts:	.string	"write_file"
 	.byte	0
 n_exact: .string "E317: no F is %lld: they have 53 bits"
 n_unb:	.string	"E311: unbound %s"
-n_notc:	.string	"not callable"
+n_notc:	.string	"E319: only a function can be called, and here it is %s"
 n_few:	.string	"E303: a closure takes %d argument(s), it got %d"
 n_arity: .string "E303: %s takes %d argument(s), it got %d"
 n_pre:	.string	"E503: precondition failed in %s"
 n_post:	.string	"E503: postcondition failed in %s"
 n_fuel:	.string	"E504: fuel exhausted in %s"
 n_fuel0: .string "E504: fuel exhausted"
+n_fueldeep: .string "E504: @fuel cannot be counted more than 4095 calls deep"
 n_big:	.string	"E518: %s.%s is too big: more than 2000 variables, or no room for its code"
 n_noroom: .string "no room for machine code"
 n_ret:	.string	"ret"

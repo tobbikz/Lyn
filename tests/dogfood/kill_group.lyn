@@ -32,7 +32,7 @@ f/ended(pid:I)>B/io{
 }
 f/words(b:B,x:S,y:S)>S{?b==true{^x} ^y}
 f/main()>U/io,fs{
-  d:=sys.own_tmp("kill_group")
+  d:=sys.own_tmp(str_concat("kill_group",str_int(sys.pid())))
   me:=sys.full("/proc/self/exe")
   write_file(sys.join(d,"waits.lyn"),"m/waits\ni/sys\nf/main()>U/io,fs{\n  a:=args()\n  p:=get(a,0)\n  write_file(str_concat(p,\".new\"),str_int(sys.pid()))\n  ok:=sys.rename(str_concat(p,\".new\"),str_concat(p,\".up\"))\n  n:=0\n  @file_exists(get(a,1))==false and n<3000{r:=sys.sleep_ms(10) n=n+1}\n  ?n<3000{write_file(p,\"late\")}\n}\n")
   one:=leaves(me,d,"a")

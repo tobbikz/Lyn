@@ -1615,11 +1615,9 @@ ma_arg:						/* edi which > xmm0, an Int too */
 	cvtsi2sdq 16(%rsp), %xmm0
 1:	addq	$56, %rsp
 	ret
-2:	leaq	ma_need(%rip), %rdi
-	xorl	%eax, %eax
-	call	al_die
+2:	leaq	w_n(%rip), %rsi
+	jmp	sp_wrong
 	.section .rodata
-ma_need: .string "a number is needed (Int or Float)"
 	.text
 	.text
 /* rdi the name of a function of mathematics > rax its row in ma_tab, 0 when it is none */

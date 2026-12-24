@@ -1,4 +1,4 @@
-// expect: Tn|hi
+// expect: hi
 // #544: user call nested in sh_eval(str_concat(..)) segfaulted (eval_expr entered misaligned)
 m/repro
 f/pfx()>S/io{ ^"echo " }

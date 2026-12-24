@@ -11,6 +11,8 @@ f/same(what:S,got:S,want:S)>I/io{
   print(str_join(["FAIL",what,str_int(str_len(got)),"bytes of",str_int(str_len(want)),str_slice(got,0,40)]," "))
   ^1
 }
+/// a number has only digits: it is that file, and no other
+f/fd(n:I)>V[S,path]{^str_concat("/proc/self/fd/",str_int(n))}
 /// text by a pipe, that another process writes
 f/piped(text:S)>I/io,fs,ffi{
   t:=ffi_mem(8)
@@ -19,11 +21,11 @@ f/piped(text:S)>I/io,fs,ffi{
   to:=ffi_get(t,4,4)
   me:=c("fork",[])
   ?me==0{
-    write_file(str_concat("/proc/self/fd/",str_int(to)),text)
+    write_file(fd(to),text)
     r=c("_exit",[0])
   }
   r=c("close",[to])
-  bad:=same("a pipe",read_file(str_concat("/proc/self/fd/",str_int(from))),text)
+  bad:=same("a pipe",read_file(fd(from)),text)
   r=c("close",[from])
   r=c("waitpid",[me,0,0])
   ^bad

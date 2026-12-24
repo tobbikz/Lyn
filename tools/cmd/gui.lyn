@@ -6,7 +6,8 @@ i/win
 /// gui --daemon|--serve|--call|--stop DIR   the interface host, for programs (docs/GUI_BAR.md)
 ///
 /// std/host.lyn does the work.
-///   --daemon DIR   start one in the background, return when it is ready
+///   --daemon DIR [PID]   start one in the background, return when it is ready. With the process of a program it ends
+///                  when that program ends, or the last of those that asked for it; without one it goes on until --stop
 ///   --serve DIR    the same, here
 ///   --call DIR     run the operations in DIR/req; answers in DIR/res.N
 ///   --stop DIR     end it
@@ -18,13 +19,15 @@ f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
 f/ci(n:S,a:L)>I/io,ffi{^ffi_int(ffi_sym(0,n),a)}
 f/dump()>B/io{^env_get("LYN_GUI")=="dump"}
 
-f/serve(dir:S)>I/io,fs{
+f/serve(dir:S,pid:I)>I/io,fs{
   fd:=link.listen(dir)
   ?fd<0{
     print(str_concat("lyn gui: cannot listen in ",dir))
     ^1
   }
   h:=host.make(dump())
+  own:=host.owner(h,pid)
+  seen:=now_ms()
   ok:=write_file(str_concat(dir,"/pid"),str_int(c("getpid",[])))
   ok=write_file(str_concat(dir,"/ready"),"1")
   run:=true
@@ -59,16 +62,19 @@ f/serve(dir:S)>I/io,fs{
         }:{r=link.hang_up(peer)}
       }
     }
+    /// nobody is there to stop it when the program ended in another way than it wanted
+    ?now_ms()-seen>=500{
+      seen=now_ms()
+      ?host.alone(h){run=false}
+    }
   }
   ?held>=0{r=link.hang_up(held)}
   r=ci("unlink",[str_concat(dir,"/sock")])
   r=ci("unlink",[str_concat(dir,"/ready")])
   ^0
 }
-f/daemon(dir:S)>I/io,fs{
-  fd:=link.dial(dir)
-  ?fd>=0{
-    fd=link.hang_up(fd)
+f/daemon(dir:S,pid:I)>I/io,fs{
+  ?link.call(dir,str_join(["{\"op\":\"owner\",\"pid\":",str_int(pid),"}\n"],""))==true{
     print("running")
     ^0
   }
@@ -82,7 +88,7 @@ f/daemon(dir:S)>I/io,fs{
     r=ci("dup2",[nul,0])
     r=ci("dup2",[log,1])
     r=ci("dup2",[log,2])
-    r=c("_exit",[serve(dir)])
+    r=c("_exit",[serve(dir,pid)])
   }
   i:=0
   @i<300{
@@ -107,8 +113,12 @@ f/main()>U/io,fs{
   dir:=""
   ?len(a)>0{what=get(a,0)}
   ?len(a)>1{dir=get(a,1)}
-  ?what=="--daemon"{exit(daemon(dir))}
-  ?what=="--serve"{exit(serve(dir))}
+  ?what=="--daemon"{
+    who:=0
+    ?len(a)>2{who=ci("atoi",[get(a,2)])}
+    exit(daemon(dir,who))
+  }
+  ?what=="--serve"{exit(serve(dir,0))}
   ?what=="--stop"{
     r:=link.call(dir,"{\"op\":\"shutdown\"}\n")
     exit(0)

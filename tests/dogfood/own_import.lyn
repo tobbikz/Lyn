@@ -1,0 +1,39 @@
+// expect: ok
+// A file with the name of a module that it imports gets that module and not itself (#613), with any way to say where the file is.
+m/own_import
+i/sys
+i/proc
+
+f/try(argv:L[S],want:S)>I/io{
+  got:=str_join(proc.run(argv,[],"",20000),"|")
+  ?str_find(got,want)==0{^0}
+  print(str_join(["FAIL",str_join(argv," "),"want",want,"got",got]," "))
+  ^1
+}
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("own_import")
+  bad:=0
+  file:=sys.join(d,"hash.lyn")
+  /// with a name of its own, and with that of the module
+  %m~["hash_test","hash"]{
+    write_file(file,str_join(["m/",m,"\ni/hash\nf/main()>U/io{print(str_slice(hash.text(256,\"hello\"),0,16))}\n"],""))
+    bad=bad+try([me,file],"0|2cf24dba5fb0a30e\n")
+    bad=bad+try([me,"--check",file],"0|check ok\n")
+    ?sys.windows()==false{
+      bad=bad+try(["/usr/bin/env","-C",d,me,"hash.lyn"],"0|2cf24dba5fb0a30e\n")
+      bad=bad+try(["/usr/bin/env","-C",d,me,"./hash.lyn"],"0|2cf24dba5fb0a30e\n")
+    }
+  }
+  /// there is no other one
+  file=sys.join(d,"alone_here.lyn")
+  write_file(file,"m/a\ni/alone_here\nf/main()>U/io{print(1)}\n")
+  bad=bad+try([me,file],"1|lyn: import: cannot open alone_here: there is only this same file with that name")
+  /// two that import each other go on as they were
+  write_file(sys.join(d,"b.lyn"),"m/b\ni/a\n.f/g()>I{^a.h()+1}\n")
+  file=sys.join(d,"a.lyn")
+  write_file(file,"m/a\ni/b\nf/main()>U/io{print(b.g())}\n.f/h()>I{^7}\n")
+  bad=bad+try([me,file],"0|8\n")
+  ok:=sys.remove_tree(d)
+  ?bad==0{print("ok")}
+}

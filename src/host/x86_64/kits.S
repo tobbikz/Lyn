@@ -1,4 +1,4 @@
-/* Real host kits for Lyn FE. Results are TAINTED ("Tn|…") until verify_gate.
+/* Real host kits for Lyn FE. What they give comes from outside: --check follows that (docs/MARKS.md), the text has no letters of it.
  * kit_call trampoline: host kits + assert → core FE.
  * SysV: rdi=Val* out, rsi=callee, rdx=Expr**, ecx=nargs
  *
@@ -100,7 +100,14 @@ kit_call:
 	jmp	.Lcore_direct
 .Lucb_no:
 
-	movq	%r15, %rdi
+	leaq	kg_ad(%rip), %rax		/* what works out derivatives has more than one owner: its arguments are looked at before */
+	call	kg_in
+	testq	%rax, %rax
+	je	1f
+	movq	%rax, %rdi
+	orl	$1, kg_only(%rip)
+	call	kg_call
+1:	movq	%r15, %rdi
 	movq	%r14, %rsi
 	movq	%r13, %rdx
 	movl	%r12d, %ecx
@@ -260,12 +267,6 @@ kit_call:
 	testl	%eax, %eax
 	je	.Lwm
 
-	leaq	k_foreign(%rip), %rsi
-	movq	%r14, %rdi
-	call	strcmp@PLT
-	testl	%eax, %eax
-	jne	.Lcore
-	leaq	k_tainted(%rip), %r14
 .Lcore:
 	call	kg_find
 	testq	%rax, %rax
@@ -300,6 +301,17 @@ kit_call:
 	call	kit_core
 	jmp	.Lret
 .Lcore_again:					/* another module has a function with that name */
+	movq	%r14, %rdi			/* those that are made here, and not in the core */
+	call	sp_row
+	testq	%rax, %rax
+	je	1f
+	pushq	%r15
+	subq	$8, %rsp
+	call	*8(%rax)
+	addq	$8, %rsp
+	popq	%r15
+	jmp	.Lret
+1:
 	call	kg_find
 	testq	%rax, %rax
 	je	.Lcore_direct
@@ -344,7 +356,7 @@ kit_call:
 	xorl	%eax, %eax
 	call	al_snprintf
 	movq	%rsp, %rdi
-	call	kit_popen_taint
+	call	kit_popen_text
 	addq	$2048, %rsp
 	jmp	.Lsetstr
 
@@ -358,6 +370,26 @@ kit_call:
 	call	kit_psql
 	jmp	.Lsetstr
 
+/* http_get(url): tools/fetch.lyn asks for it, and has the limits. The address is an argument of a program that starts without a shell */
+	.globl	h_http_get
+h_http_get:
+	pushq	%rbx
+	movl	$1, %edi
+	call	sp_need
+	xorl	%edi, %edi
+	call	sp_args
+	movq	%rax, %rbx
+	leaq	1+k_fetch(%rip), %rdi
+	call	self_need
+	movq	%rbx, %rdi
+	call	kit_fetch
+	movl	$2, (%r15)
+	movq	$0, 8(%r15)
+	movq	%rax, 16(%r15)
+	movq	$0, 24(%r15)
+	movl	$0, 32(%r15)
+	popq	%rbx
+	ret
 .Lhtml:
 	leaq	k_is_html(%rip), %r8
 	jmp	1f
@@ -393,9 +425,8 @@ kit_call:
 	movq	%rbx, %rdi
 	movq	%r12, %rsi
 	call	kit_write
-	leaq	tn(%rip), %rdi
-	movq	%rbx, %rsi
-	call	al_acat
+	movq	%rbx, %rdi
+	call	al_astr
 	jmp	.Lsetstr
 
 .Lcwrite:
@@ -403,9 +434,8 @@ kit_call:
 	movq	%rbx, %rdi
 	movq	%r12, %rsi
 	call	kit_write
-	leaq	tn(%rip), %rdi
-	movq	%rbx, %rsi
-	call	al_acat
+	movq	%rbx, %rdi
+	call	al_astr
 	jmp	.Lsetstr
 
 .Lsi:
@@ -452,8 +482,8 @@ kit_call:
 	jmp	.Lret
 
 .Lassert:
-	cmpl	$1, %r12d
-	jne	.Larity
+	movl	$1, %edi
+	call	sp_need
 	movq	(%r13), %rsi
 	subq	$48, %rsp
 	leaq	(%rsp), %rdi
@@ -507,8 +537,10 @@ kit_call:
 /* r14 a name > rax what it takes, a letter for each argument, 0 when it is not in kg_tab */
 	.type	kg_find, @function
 kg_find:
+	leaq	kg_tab(%rip), %rax
+kg_in:						/* the same in the table rax */
 	pushq	%rbx
-	leaq	kg_tab(%rip), %rbx
+	movq	%rax, %rbx
 1:	cmpb	$0, (%rbx)
 	je	8f
 	movq	%rbx, %rdi
@@ -569,9 +601,11 @@ kg_call:
 	je	6f
 	jmp	9f
 2:	leaq	kg_s(%rip), %rsi
+	cmpl	$'S', %eax
+	je	21f
 	cmpl	$'s', %eax
 	jne	3f
-	cmpl	$2, %ecx
+21:	cmpl	$2, %ecx
 	je	6f
 	jmp	9f
 3:	leaq	kg_l(%rip), %rsi
@@ -588,7 +622,63 @@ kg_call:
 	jbe	6f
 	incl	%ecx
 	jmp	9f
-5:	cmpl	$'w', %eax
+5:	leaq	kg_m(%rip), %rsi
+	cmpl	$'m', %eax
+	jne	51f
+	cmpl	$12, %ecx
+	je	6f
+	jmp	9f
+51:	leaq	kg_f(%rip), %rsi
+	cmpl	$'f', %eax
+	jne	52f
+	cmpl	$5, %ecx
+	je	6f
+	jmp	9f
+52:	leaq	w_n(%rip), %rsi
+	cmpl	$'n', %eax
+	jne	53f
+	cmpl	$1, %ecx			/* and those that carry a derivative */
+	je	6f
+	cmpl	$5, %ecx
+	je	6f
+	cmpl	$11, %ecx
+	je	6f
+	cmpl	$13, %ecx
+	je	6f
+	jmp	9f
+53:	cmpl	$'g', %eax
+	jne	55f
+	leaq	kg_fn(%rip), %rsi
+	cmpl	$7, %ecx
+	je	6f
+	cmpl	$9, %ecx
+	je	6f
+	cmpl	$10, %ecx
+	je	6f
+	cmpl	$2, %ecx			/* its name */
+	jne	9f
+	movq	16(%rdx), %rdi
+	movq	%rdi, 336(%rsp)
+	call	find_fn
+	testq	%rax, %rax
+	jne	6f
+	movq	336(%rsp), %rdi
+	call	sp_row
+	testq	%rax, %rax
+	jne	6f
+	movq	336(%rsp), %rdi
+	call	cs_core
+	testl	%eax, %eax
+	jne	6f
+	movq	336(%rsp), %rdi
+	call	ma_find
+	testq	%rax, %rax
+	jne	6f
+	leaq	kg_nofn(%rip), %rdi
+	movq	336(%rsp), %rsi
+	xorl	%eax, %eax
+	call	al_die
+55:	cmpl	$'w', %eax
 	jne	6f
 	movq	%rdx, %rdi
 	call	kg_intent
@@ -599,18 +689,27 @@ kg_call:
 	jmp	9f
 6:	incq	328(%rsp)
 	jmp	1b
-7:	movq	%r15, %rdi
+7:	btrl	$0, kg_only(%rip)		/* only to look */
+	jc	71f
+	movq	%r15, %rdi
 	movq	%r14, %rsi
 	movq	%rsp, %rdx
 	movl	%r12d, %ecx
 	call	surf_host_call
 	testl	%eax, %eax
 	jne	71f
+	cmpb	$'S', (%rbx)
+	je	72f
 	movq	%r15, %rdi
 	movq	%r14, %rsi
 	movq	%rsp, %rdx
 	movl	%r12d, %ecx
 	call	kit_core
+	jmp	71f
+72:	leaq	kg_none(%rip), %rdi
+	movq	%r14, %rsi
+	xorl	%eax, %eax
+	call	al_die
 71:	leaq	-16(%rbp), %rsp
 	popq	%r13
 	popq	%rbx
@@ -671,6 +770,8 @@ kg_intent:
 9:	ret
 	.size	kg_intent, .-kg_intent
 
+	.local	kg_only
+	.comm	kg_only, 4, 4
 /* edi what a value is > rax how it is said. The others are kept */
 	.globl	kg_kind
 	.type	kg_kind, @function
@@ -696,10 +797,20 @@ kg_u:	.string	"S or I"
 kg_w:	.string	"an intent with a text, a number, two texts and an I"
 kg_int:	.string	"Intent"
 kg_no:	.string	"E319: `%s` takes %s as argument %d, and here it gets %s"
+	.globl	kg_many
 kg_many: .string "E303: %s takes %d arguments, not %d"
-kg_tab:						/* i I  s S  l L  u S or I  w an Intent  . anything */
+kg_m:	.string	"M"
+kg_f:	.string	"F"
+kg_fn:	.string	"a function"
+kg_none: .string "E517: `%s` cannot make anything of what it gets"
+kg_nofn: .string "E300: there is no function `%s`"
+kg_ad:	.string	"grad", "gn", "grad_rev", "gn", "jvp", "gnn", "vjp", "gnn"
+	.byte	0
+kg_tab:						/* i I  s S  l L  m M  f F  g a function, or its name  n I or F  S as s, and nobody else knows what to do with a bad one  u S or I  w an Intent  . anything */
+	.string	"range", "ii", "str_format", "su", "map_get", "ms", "map_set", "ms.", "list_map", "lg", "list_filter", "lg", "json_parse", "s", "intent_parse", "S", "str_float", "f"
+	.string	"env_get", "s", "intent_k", "s", "read_file", "s", "read_file_soft", "s", "write_file", "ss"
 	.string	"abs", "i", "clamp", "iii", "list_sum", "l", "list_rev", "l", "list_pop", "l", "list_set", "li.", "list_slice", "lii"
-	.string	"str_len", "s", "str_concat", "ss", "join3", "sss", "str_slice", "sii", "str_contains", "ss", "taint", "u"
+	.string	"str_len", "s", "str_concat", "ss", "join3", "sss", "str_slice", "sii", "str_contains", "ss"
 	.string	"wire_inbox_put", "s", "wire_out", "sussu", "h_offer", "suu", "handshake_offer", "suu", "h_claim", "s", "handshake_claim", "s"
 	.string	"intent_wire", "w"
 	.byte	0
@@ -789,18 +900,6 @@ cs_seen:	.skip	131072
 	.comm	ec_user, 4, 4
 
 
-.Larity:
-	leaq	e_arity(%rip), %rdi
-	xorl	%eax, %eax
-	call	al_die
-.Lneedstr:
-	leaq	e_str(%rip), %rdi
-	xorl	%eax, %eax
-	call	al_die
-.Lneedint:
-	leaq	e_int(%rip), %rdi
-	xorl	%eax, %eax
-	call	al_die
 .Lsqlfail:
 	leaq	e_sql(%rip), %rdi
 	xorl	%eax, %eax
@@ -957,86 +1056,71 @@ kit_is:
 /* first arg → Str in rax */
 	.type	kit_arg1_str, @function
 kit_arg1_str:
-	cmpl	$1, %r12d
-	jne	.Larity
-	movq	(%r13), %rsi
-	subq	$48, %rsp
-	leaq	(%rsp), %rdi
-	call	val_of_al
-	cmpl	$2, (%rsp)
-	jne	.Lneedstr
-	movq	16(%rsp), %rax
-	addq	$48, %rsp
+	subq	$8, %rsp
+	movl	$1, %edi
+	call	sp_need
+	xorl	%edi, %edi
+	call	sp_args
+	addq	$8, %rsp
 	ret
 	.size	kit_arg1_str, .-kit_arg1_str
 
 /* html_write/css_write: path in rbx, body in r12 */
 	.type	kit_arg2_str, @function
 kit_arg2_str:
-	cmpl	$2, %r12d
-	jne	.Larity
-	movq	(%r13), %rsi
-	subq	$48, %rsp
-	leaq	(%rsp), %rdi
-	call	val_of_al
-	cmpl	$2, (%rsp)
-	jne	.Lneedstr
-	movq	16(%rsp), %rbx
-	addq	$48, %rsp
-	movq	8(%r13), %rsi
-	subq	$48, %rsp
-	leaq	(%rsp), %rdi
-	call	val_of_al
-	cmpl	$2, (%rsp)
-	jne	.Lneedstr
-	movq	16(%rsp), %r12
-	addq	$48, %rsp
+	subq	$8, %rsp
+	movl	$2, %edi
+	call	sp_need
+	xorl	%edi, %edi
+	call	sp_args
+	movq	%rax, %rbx
+	movl	$1, %edi
+	call	sp_args
+	movq	%rax, %r12
+	addq	$8, %rsp
 	ret
 	.size	kit_arg2_str, .-kit_arg2_str
 
-	.type	kit_arg1_int, @function
-kit_arg1_int:
-	cmpl	$1, %r12d
-	jne	.Larity
-	subq	$8, %rsp			/* 16-byte align for nested fn_call movaps */
-	movq	(%r13), %rsi
-	subq	$48, %rsp
-	leaq	(%rsp), %rdi
-	call	val_of_al
+/* an I, or a B as one (#540) */
+	.type	kit_arg_num, @function
+kit_arg_num:
+	subq	$56, %rsp
+	movq	%rsp, %rdx
+	call	sp_eval
 	movl	(%rsp), %eax
-	andl	$-3, %eax		/* Int or Bool (#540) */
+	andl	$-3, %eax
 	cmpl	$1, %eax
-	jne	.Lneedint
+	jne	1f
 	movq	8(%rsp), %rax
 	addq	$56, %rsp
+	ret
+1:	leaq	w_ib(%rip), %rsi
+	jmp	sp_wrong
+	.size	kit_arg_num, .-kit_arg_num
+
+	.type	kit_arg1_int, @function
+kit_arg1_int:
+	subq	$8, %rsp
+	movl	$1, %edi
+	call	sp_need
+	xorl	%edi, %edi
+	call	kit_arg_num
+	addq	$8, %rsp
 	ret
 	.size	kit_arg1_int, .-kit_arg1_int
 
 	.type	kit_arg2_int, @function
 kit_arg2_int:
-	cmpl	$2, %r12d
-	jne	.Larity
 	subq	$8, %rsp
-	movq	(%r13), %rsi
-	subq	$48, %rsp
-	leaq	(%rsp), %rdi
-	call	val_of_al
-	movl	(%rsp), %eax
-	andl	$-3, %eax		/* Int or Bool (#540) */
-	cmpl	$1, %eax
-	jne	.Lneedint
-	movq	8(%rsp), %rbx
-	addq	$48, %rsp
-	movq	8(%r13), %rsi
-	subq	$48, %rsp
-	leaq	(%rsp), %rdi
-	call	val_of_al
-	movl	(%rsp), %eax
-	andl	$-3, %eax		/* Int or Bool (#540) */
-	cmpl	$1, %eax
-	jne	.Lneedint
-	movq	8(%rsp), %r12
-	addq	$56, %rsp
+	movl	$2, %edi
+	call	sp_need
+	xorl	%edi, %edi
+	call	kit_arg_num
+	movq	%rax, %rbx
+	movl	$1, %edi
+	call	kit_arg_num
+	movq	%rax, %r12
+	addq	$8, %rsp
 	ret
 	.size	kit_arg2_int, .-kit_arg2_int
 
@@ -1810,7 +1894,7 @@ h_pg_ask:
 
 /* Asks a program that Lyn calls and does not bring. The question goes by its input: no file of it for others to put a link at or to mix with theirs, and not in
  * the arguments, that every user sees in the list of processes. rdi what to run (pointers and a zero), rsi rdx rcx the three parts of the question, r8 what it
- * may be when it ends badly, r9d 1 when it is psql, and the server says why > "Tn|" and what it wrote, without the ends of line at its end */
+ * may be when it ends badly, r9d 1 when it is psql, and the server says why, 2 when what it says is given as it came > what it wrote, without the ends of line at its end */
 	.type	kit_ask, @function
 kit_ask:
 	pushq	%rbp
@@ -1841,8 +1925,8 @@ kit_ask:
 	cmpl	$3, %r13d
 	jb	1b
 	movl	$-2, %eax
-	cmpl	$0, 32(%rsp)
-	je	11f
+	cmpl	$1, 32(%rsp)
+	jne	11f
 	call	tx_mem
 	testl	%eax, %eax
 	js	.Lka_start
@@ -1867,6 +1951,8 @@ kit_ask:
 	js	12f
 	call	close@PLT
 12:	movq	%r12, %rdx
+	cmpl	$2, 32(%rsp)			/* as it came */
+	je	3f
 2:	testq	%rdx, %rdx
 	je	3f
 	movzbl	-1(%rbx,%rdx), %eax
@@ -1877,9 +1963,8 @@ kit_ask:
 21:	decq	%rdx
 	jmp	2b
 3:	movb	$0, (%rbx,%rdx)
-	leaq	tn(%rip), %rdi
-	movq	%rbx, %rsi
-	call	al_acat
+	movq	%rbx, %rdi
+	call	al_astr
 	movq	%rax, %r12
 	movq	%rbx, %rdi
 	call	free@PLT
@@ -1902,8 +1987,8 @@ kit_ask:
 	jmp	9f
 .Lka_bad:
 	movl	%ecx, 28(%rsp)
-	cmpl	$0, 32(%rsp)
-	je	8f
+	cmpl	$1, 32(%rsp)
+	jne	8f
 	movl	24(%rsp), %edi
 	xorl	%esi, %esi
 	xorl	%edx, %edx
@@ -1935,6 +2020,89 @@ kit_ask:
 9:	xorl	%eax, %eax
 	call	al_die
 	.size	kit_ask, .-kit_ask
+
+/* http_get: rdi an address > rax the page. tools/fetch.lyn brings it, and what that says when it cannot goes in the error */
+	.globl	kit_fetch
+	.type	kit_fetch, @function
+kit_fetch:
+	pushq	%rbx
+	pushq	%r12
+	subq	$8232, %rsp			/* 0 what to run (3)  24 its errors  32 what they say */
+	leaq	k_fetch(%rip), %rax
+	movq	%rax, (%rsp)
+	movq	%rdi, 8(%rsp)
+	movq	$0, 16(%rsp)
+	call	tx_mem
+	movl	%eax, %ebx
+	testl	%eax, %eax
+	js	.Lkf_start
+	call	tx_mem
+	movl	%eax, %r12d
+	testl	%eax, %eax
+	js	.Lkf_start
+	movq	%rsp, %rdi
+	movl	%ebx, %esi
+	movl	%r12d, %edx
+	call	tx_run
+	testq	%rax, %rax
+	je	.Lkf_start
+	testl	%ecx, %ecx
+	jne	1f
+	movq	%rax, %rbx
+	movl	%r12d, %edi
+	call	close@PLT
+	leaq	k_none(%rip), %rdi
+	movq	%rbx, %rsi
+	call	al_acat
+	movq	%rax, %r12
+	movq	%rbx, %rdi
+	call	free@PLT
+	movq	%r12, %rax
+	addq	$8232, %rsp
+	popq	%r12
+	popq	%rbx
+	ret
+1:	cmpl	$128+14, %ecx			/* its alarm: it had no time to say it */
+	leaq	e_late(%rip), %rdi
+	je	9f
+	movl	%ecx, %ebx
+	movl	%r12d, %edi
+	xorl	%esi, %esi
+	xorl	%edx, %edx
+	call	lseek@PLT
+	movl	%r12d, %edi
+	leaq	32(%rsp), %rsi
+	movl	$8191, %edx
+	call	read@PLT
+	testq	%rax, %rax
+	jle	3f
+	movb	$0, 32(%rsp,%rax)
+	leaq	32(%rsp), %rsi
+	cmpl	$'l'|'y'<<8|'n'<<16|':'<<24, (%rsi)
+	jne	2f
+	addq	$5, %rsi
+2:	movq	%rsi, %rcx			/* its first line */
+21:	movzbl	(%rcx), %eax
+	incq	%rcx
+	testl	%eax, %eax
+	je	22f
+	cmpl	$10, %eax
+	jne	21b
+	movb	$0, -1(%rcx)
+22:	leaq	e_fetch(%rip), %rdi
+	jmp	9f
+3:	leaq	e_mute(%rip), %rdi
+	movl	%ebx, %esi
+	jmp	9f
+.Lkf_start:
+	call	__errno_location@PLT
+	movl	(%rax), %edi
+	call	strerror@PLT
+	movq	%rax, %rsi
+	leaq	e_nofetch(%rip), %rdi
+9:	xorl	%eax, %eax
+	call	al_die
+	.size	kit_fetch, .-kit_fetch
 
 /* reject quotes/shell metas */
 	.type	kit_safe, @function
@@ -2012,9 +2180,9 @@ kit_safe_json:
 	call	al_die
 	.size	kit_safe_json, .-kit_safe_json
 
-/* popen cmd → "Tn|"+stdout (trim trailing CR/LF) */
-	.type	kit_popen_taint, @function
-kit_popen_taint:
+/* popen cmd → stdout (trim trailing CR/LF) */
+	.type	kit_popen_text, @function
+kit_popen_text:
 	pushq	%rbx
 	pushq	%r12
 	subq	$65560, %rsp			/* keep SysV 16-byte align for popen */
@@ -2046,9 +2214,8 @@ kit_popen_taint:
 	call	al_pclose
 	testl	%eax, %eax
 	jne	.Lpbad
-	leaq	tn(%rip), %rdi
-	movq	%rsp, %rsi
-	call	al_acat
+	movq	%rsp, %rdi
+	call	al_astr
 	addq	$65560, %rsp
 	popq	%r12
 	popq	%rbx
@@ -2057,7 +2224,7 @@ kit_popen_taint:
 	leaq	e_run(%rip), %rdi
 	xorl	%eax, %eax
 	call	al_die
-	.size	kit_popen_taint, .-kit_popen_taint
+	.size	kit_popen_text, .-kit_popen_text
 
 	.data
 	.balign	8
@@ -2090,11 +2257,11 @@ ka_p2:	.string	"', 'hex'), 'UTF8')"
 	.balign	8
 ka_lite: .quad	k_none, k_none, k_none, k_none, ka_1, ka_0, ka_l1, ka_l2, ka_null
 ka_pg:	.quad	ka_q, ka_pi, ka_q, ka_pf, ka_true, ka_false, ka_p1, ka_p2, ka_pnull
-e_list:	.string	"kit: %s: its values go in a list"
-e_kind:	.string	"kit: %s: value %d cannot go in a question: a value is I, F (a number, and not without end), B, S or None"
-e_count: .string "kit: %s: the question has %d marks, and there are %d values"
-e_nobody: .string "kit: %s: value %d is for nobody: the question has no mark for it"
-e_named: .string "kit: %s: the marks of sqlite3 are ? alone, one for each value, and here there is `%.*s`"
+e_list:	.string	"E517: kit: %s: its values go in a list"
+e_kind:	.string	"E517: kit: %s: value %d cannot go in a question: a value is I, F (a number, and not without end), B, S or None"
+e_count: .string "E517: kit: %s: the question has %d marks, and there are %d values"
+e_nobody: .string "E517: kit: %s: value %d is for nobody: the question has no mark for it"
+e_named: .string "E517: kit: %s: the marks of sqlite3 are ? alone, one for each value, and here there is `%.*s`"
 k_py:	.string	"py_call"
 k_sql:	.string	"sql_eval"
 k_sh:	.string	"sh_eval"
@@ -2119,7 +2286,6 @@ k_ifmt:	.string	"%lld"
 k_foreign: .string	"is_foreign"
 k_tainted: .string	"is_tainted"
 k_r:	.string	"r"
-tn:	.string	"Tn|"
 sql_w:	.string	"w"
 sql_prog: .string	"sqlite3"
 sql_o1:	.string	"-safe"				/* the second wall: no files, no programs, no extensions */
@@ -2175,20 +2341,22 @@ pg_o8:	.string	"-"				/* its input */
 pg_why:	.string	"it could not ask the database (LYN_PG_DB, PGHOST, PGUSER...)"
 k_is_html: .string "html"
 k_is_css: .string "css"
+k_fetch: .string "\001tools/fetch.lyn"
+e_fetch: .string "E_NET: http_get: %s"
+e_late:	.string "E_NET: http_get: the time is over: it takes 5 seconds at most, with all of the page"
+e_mute:	.string "E_NET: http_get: its tool ended with %d and said nothing (128 and more: a signal)"
+e_nofetch: .string "E_NET: http_get: its tool cannot be started: %s"
 k_markup: .string "\001tools/markup.lyn"
 k_markwhy: .string "tools/markup.lyn has to be beside this Lyn"
-e_arity: .string	"kit: arity"
-e_str:	.string	"kit: need Str args"
-e_int:	.string	"kit: need Int args"
-e_bad:	.string	"kit: bad char 0x%02x at offset %ld (shell metacharacters ' \" ; | & ` $ and newline are rejected)"
+e_bad:	.string	"E517: kit: bad char 0x%02x at offset %ld (shell metacharacters ' \" ; | & ` $ and newline are rejected)"
 e_poly:	.string	"E541: removed: no other languages or browsers inside Lyn — author in Lyn (sql/net/pg hosts remain)"
-e_run:	.string	"kit: child failed"
-e_start: .string "kit: child failed: cannot start %s"
-e_none:	.string	"kit: child failed: %s is not in PATH. Lyn calls it and does not bring it"
-e_ended: .string "kit: child failed: %s ended with %d: %s"
-e_server: .string "kit: %s: %s"
-e_dot:	.string	"kit: %s: line %d starts with a dot: sqlite3 would take it as an order. Inside of a text, write char(10)||'.'"
-e_sql:	.string	"kit: sql open"
+e_run:	.string	"E519: kit: child failed"
+e_start: .string "E519: kit: child failed: cannot start %s"
+e_none:	.string	"E519: kit: child failed: %s is not in PATH. Lyn calls it and does not bring it"
+e_ended: .string "E519: kit: child failed: %s ended with %d: %s"
+e_server: .string "E519: kit: %s: %s"
+e_dot:	.string	"E517: kit: %s: line %d starts with a dot: sqlite3 would take it as an order. Inside of a text, write char(10)||'.'"
+e_sql:	.string	"E517: kit: sql open"
 e_assert: .string	"assert failed"
 e_kitio: .string	"E311: kit needs / io"
 e_kitfs: .string	"E311: html_write/css_write needs / fs"

@@ -1,22 +1,10 @@
 m/hf
 i/langslot
 
-/// F-HF — epistemic + budget/label/replay/flow lite.
+/// F-HF — budget/label/replay/flow lite. The marks are of the types: docs/MARKS.md.
 
 .f/admit(x: S) > S {
   taint(x)
-}
-
-.f/infer(x: S) > S {
-  str_concat("Inf|", x)
-}
-
-.f/clear(x: S) > S {
-  verify_gate(x)
-}
-
-.f/tag(x: S) > S {
-  epi_tag(x)
 }
 
 .f/clock_tick(t: I) > I {

@@ -5,6 +5,7 @@
 // The C library and the C compiler are gone too: `lyn build` assembles and links by itself. Called and not ours: sqlite3 for sql_eval,
 // psql for pg_eval.
 m/only_lyn
+i/sys
 
 f/left()>L{^[]}
 
@@ -26,7 +27,8 @@ f/allowed(p:S)>I{
   ^0
 }
 f/walk(root:S,at:S)>I/io,fs{
-  names:=list_dir(str_concat(root,at))
+  names:=list_dir(root)
+  ?at!=""{names=list_dir(sys.below(root,at))}
   bad:=0
   i:=0
   n:=""
@@ -39,7 +41,7 @@ f/walk(root:S,at:S)>I/io,fs{
     ?str_slice(n,0,1)!="."{?p!="target"{
       ?is_dir(str_concat(root,p))==true{bad=bad+walk(root,p)}:{
         ?foreign(n)==true{
-          k=str_count(read_file(str_concat(root,p)),"\n")
+          k=str_count(read_file(sys.below(root,p)),"\n")
           ?k>allowed(p){
             print(str_join([p,"has",str_int(k),"lines that are not Lyn, allowed",str_int(allowed(p))]," "))
             bad=bad+1
@@ -63,7 +65,7 @@ f/called(root:S)>I/io,fs{
   @i<len(dirs){
     xs:=list_dir(str_concat(root,get(dirs,i)))
     j=0
-    %x~xs{?str_contains(x,".S")==true{text=str_concat(text,read_file(str_join([root,get(dirs,i),"/",x],"")))}}
+    %x~xs{?str_contains(x,".S")==true{text=str_concat(text,read_file(sys.below(str_concat(root,get(dirs,i)),x)))}}
     i=i+1
   }
   bad:=0

@@ -32,8 +32,8 @@ f/serve(l:I)>U/io,ffi,net{
 }
 f/main()>U/io,fs,ffi,net{
   d:=sys.own_tmp("one_file_tools")
-  bad:=try(d,"","print(html_eval(\"<p>a&amp;b</p>\"))",[],"0|Tn|{\"tags\":[\"p\"],\"text\":\"a&b\"}\n")
-  bad=bad+try(d,"","print(css_eval(\"p{a:b}\"))",[],"0|Tn|[\"p\"]\n")
+  bad:=try(d,"","print(html_eval(\"<p>a&amp;b</p>\"))",[],"0|{\"tags\":[\"p\"],\"text\":\"a&b\"}\n")
+  bad=bad+try(d,"","print(css_eval(\"p{a:b}\"))",[],"0|[\"p\"]\n")
   /// what is asked of Lyn, it does not do
   bad=bad+try(d,"","print(1)",["--eval","/x/tools/markup.lyn","html"],"1|lyn: E331: this program is not Lyn: it does not run `tools/markup.lyn`")
   l:=net.listen(0)
@@ -42,11 +42,11 @@ f/main()>U/io,fs,ffi,net{
     serve(l)
     r:=ffi_call(ffi_sym(0,"_exit"),[0])
   }
-  bad=bad+try(d,"",str_join(["print(http_get(\"http://127.0.0.1:",str_int(net.port_of(l)),"/a\"))"],""),[],"0|Tn|holas\n")
+  bad=bad+try(d,"",str_join(["print(http_get(\"http://127.0.0.1:",str_int(net.port_of(l)),"/a\"))"],""),[],"0|holas\n")
   r:=ffi_call(ffi_sym(0,"kill"),[me,9])
   /// the host of the windows, without a screen
   g:=str_join(["r:=ffi_call(ffi_sym(0,\"setenv\"),[\"LYN_GUI_DIR\",\"",str_replace(sys.join(d,"g"),"\\","/"),"\",1])\n  r=ffi_call(ffi_sym(0,\"setenv\"),[\"LYN_GUI\",\"dump\",1])\n  print(gui.start())\n  s:=gui.stop()"],"")
-  bad=bad+try(d,"i/gui\n",g,[],"0|Tn|0|ok\n")
+  bad=bad+try(d,"i/gui\n",g,[],"0|0|ok\n")
   ok:=sys.remove_tree(d)
   ?bad==0{print("ok")}
 }

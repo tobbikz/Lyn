@@ -785,6 +785,8 @@ find_method:
 	.text
 	.type	die, @function
 die:
+	cmpb	$1, (%rdi)			/* of the text of a program: syntax.S says it */
+	je	syn_die
 	pushq	%rbx
 	leaq	16(%rsp), %r10			/* arguments on the stack */
 	movq	%rdi, %rbx
@@ -1733,7 +1735,7 @@ check_expr:
 	movq	%r14, %rdi
 	call	qcmp
 	testl	%eax, %eax
-	je	.L244
+	je	.L249u
 	leaq	.LC32(%rip), %rsi
 	movq	%r14, %rdi
 	call	qcmp
@@ -2348,9 +2350,9 @@ lyn_root_buf:	.skip	4096
 	.popsection
 	.section	.rodata.str1.1
 .LC99:
-	.string	"line %d: unterminated string"
+	.string	"\001u"
 .LC100:
-	.string	"line %d: bad char '%c'"
+	.string	"\001b"
 	.text
 	.p2align 4
 	.globl	lex_all, src, src_i, src_n, tok_cap, read_file	/* fmt.S */
@@ -2740,6 +2742,7 @@ lex_all:
 .L628:
 	movq	%rbx, src_i(%rip)
 .L618:
+	leaq	-1(%r15,%r13), %rdx		/* where it begins */
 	movl	12(%rsp), %esi
 	leaq	.LC99(%rip), %rdi
 	xorl	%eax, %eax
@@ -2836,9 +2839,16 @@ lex_all:
 	testl	%eax, %eax
 	ret
 .Lhex_no:
+	movl	%r11d, %eax
 	cmpb	$116, %r10b
+	je	.L633
 	movl	%r10d, %eax
-	cmove	%r11d, %eax
+	cmpb	$34, %r10b
+	je	.L633
+	cmpb	$92, %r10b
+	je	.L633
+	movb	$92, -1(%r9,%rdx)		/* it is none of ours: both letters stay, "\033" and "\d" are what they say */
+	incq	%rdx
 .L633:
 	addq	$2, %rdi
 	movb	%al, -1(%r9,%rdx)
@@ -4324,7 +4334,7 @@ compile_expr:
 	# compile all fns → LYNBC002 file. rdi=out path
 	.section	.rodata.str1.1
 .LC105:
-	.string	"line %d: ident"
+	.string	"\001n"
 .LC106:
 	.string	"Unit"
 .LC107:
@@ -4338,7 +4348,7 @@ compile_expr:
 .LC111:
 	.string	"List"
 .LC112:
-	.string	"line %d: expected %d got %d"
+	.string	"\001k"
 	.text
 	.p2align 4
 	.type	parse_ty, @function
@@ -4504,7 +4514,7 @@ parse_ty0:
 .LC117:
 	.string	"false"
 .LC119:
-	.string	"line %d: expr"
+	.string	"\001v"
 	.text
 	.p2align 4
 	.globl	parse_primary
@@ -5265,11 +5275,11 @@ parse_or:
 .LC125:
 	.string	"match"
 .LC126:
-	.string	"line %d: match pat"
+	.string	"\001p"
 .LC127:
 	.string	"=>"
 .LC128:
-	.string	"line %d: match arm >"
+	.string	"\001a"
 .LC129:
 	.string	"for"
 .LC130:
@@ -6066,8 +6076,10 @@ parse_one_stmt:
 	movq	%r15, 416(%rsp)
 	call	die
 .L1189:
-	addl	$1, %eax
 	movl	24(%rdx), %esi
+	movq	%rdx, %rax			/* which one it is */
+	subq	toks(%rip), %rax
+	shrq	$5, %rax
 	leaq	.LC112(%rip), %rdi
 	movl	$19, %edx
 	movl	%eax, tp(%rip)
@@ -6753,16 +6765,16 @@ parse_fn:
 .LC149:
 	.string	"pub"
 .LC150:
-	.string	"line %d: expected .f"
+	.string	"\001f"
 .LC151:
 	.string	"fn"
 	.section	.rodata.str1.8
 	.align 8
 .LC152:
-	.string	"line %d: unexpected top-level '%s' tok=%d (items start with m/ i/ r/ e/ f/ or .f/)"
+	.string	"\001t"
 	.section	.rodata
-.Lcg_drop:	.string	"line %d: dropped spelling"
-.Lcg_slash:	.string	"line %d: compact item needs /"
+.Lcg_drop:	.string	"\001d"
+.Lcg_slash:	.string	"\001s"
 .Lcg_w0:	.string	"module"
 .Lcg_w1:	.string	"fn"
 .Lcg_w2:	.string	"import"
@@ -6913,11 +6925,13 @@ compact_only_gate:
 	salq	$5, %rcx
 	cmpl	$1, (%r12,%rcx)
 	jne	.Lcg_next
+	movl	%ebx, tp(%rip)
 	movl	24(%r14), %esi
 	leaq	.Lcg_slash(%rip), %rdi
 	xorl	%eax, %eax
 	call	die
 .Lcg_bad:
+	movl	%ebx, tp(%rip)
 	movl	24(%r14), %esi
 	leaq	.Lcg_drop(%rip), %rdi
 	xorl	%eax, %eax
@@ -6961,6 +6975,7 @@ parse_file_buf.isra.0:
 	movl	$0, tok_n(%rip)
 	movl	$0, tp(%rip)
 	call	lex_all
+	call	syn_text
 	call	words_all
 	call	compact_only_gate
 	call	surf_deep
@@ -7745,6 +7760,7 @@ load_pipeline:
 	orl	%eax, %r13d
 	cmpl	%ebp, nfns(%rip)
 	jg	.L1377
+	call	mk_run				/* what comes from outside, and where it gets to: marks.S */
 	movq	$0, chk_mod(%rip)
 	movq	$0, chk_fn(%rip)
 	call	rk_end
@@ -7822,6 +7838,10 @@ merge_patch_pipeline:
 	.text
 	.p2align 4
 	.type	import_module, @function
+	.section .rodata
+.Limp_alone: .string "\001/."			/* a file that is in no folder */
+.Limp_only: .string "import: cannot open %s: there is only this same file with that name"
+	.text
 import_module:
 	subq	$1128, %rsp
 	movq	%rbx, 1080(%rsp)
@@ -7836,6 +7856,30 @@ import_module:
 	movq	%rax, %r12
 	testq	%rax, %rax
 	je	.Limp_die
+	movq	cur_src_path(%rip), %rdi	/* pack.lyn with i/pack: a file does not import itself. It looks as somebody who has nothing beside */
+	testq	%rdi, %rdi
+	je	.L1394
+	leaq	32(%rsp), %rsi
+	call	mod_path
+	testl	%eax, %eax
+	jne	.L1394
+	movq	%r12, %rdi
+	call	fclose@PLT
+	movq	cur_src_path(%rip), %r12
+	leaq	.Limp_alone(%rip), %rax
+	movq	%rax, cur_src_path(%rip)
+	movq	%rbx, %rdi
+	leaq	32(%rsp), %rsi
+	call	mod_find
+	movq	%r12, cur_src_path(%rip)
+	movq	%rax, %r12
+	testq	%rax, %rax
+	je	.Limp_self
+	movq	cur_src_path(%rip), %rdi
+	leaq	32(%rsp), %rsi
+	call	mod_path
+	testl	%eax, %eax
+	je	.Limp_self
 .L1394:
 	movl	nloaded(%rip), %eax
 	testl	%eax, %eax
@@ -7955,6 +7999,11 @@ import_module:
 	movq	1096(%rsp), %r12
 	addq	$1128, %rsp
 	ret
+.Limp_self:
+	movq	%rbx, %rsi
+	leaq	.Limp_only(%rip), %rdi
+	xorl	%eax, %eax
+	call	die
 .Limp_die:
 	movq	%rbx, %rsi
 	leaq	.LC162(%rip), %rdi
@@ -8038,14 +8087,8 @@ import_module:
 	.string	"E_NET: bad url"
 	.section	.rodata.str1.8
 	.align 8
-.LC197:
-	.string	"\002tools/fetch.lyn %s"
 	.section	.rodata.str1.1
 http_tool: .string	"tools/fetch.lyn"
-.LC198:
-	.string	"E_NET: tools/fetch.lyn"
-.LC199:
-	.string	"E_NET: http_get failed"
 .LC200:
 	.string	"LYN_WIRE_INBOX"
 .LC201:
@@ -9206,31 +9249,8 @@ ta_parse_int:
 	call	self_need
 	popq	%rcx
 	popq	%rcx
-	leaq	.LC197(%rip), %rdx
-	movl	$1536, %esi
-	leaq	320(%rsp), %rdi
-	xorl	%eax, %eax
-	call	snprintf@PLT
-	leaq	.LC144(%rip), %rsi
-	leaq	320(%rsp), %rdi
-	call	popen@PLT
-	movq	%rax, %rbp
-	testq	%rax, %rax
-	je	.L1664
-	leaq	http_buf(%rip), %rdi
-	movq	%rax, %rcx
-	movl	$65535, %edx
-	movl	$1, %esi
-	call	fread@PLT
-	movq	%rbp, %rdi
-	leaq	http_buf(%rip), %rdx
-	movb	$0, (%rdx,%rax)
-	call	pclose@PLT
-	testl	%eax, %eax
-	jne	.L1665
-	leaq	http_buf(%rip), %rsi
-	leaq	.LC188(%rip), %rdi
-	call	acat
+	movq	%rcx, %rdi
+	call	kit_fetch
 	jmp	.L1529
 .L1488:
 	leaq	.LC195(%rip), %rdi
@@ -9241,14 +9261,6 @@ ta_parse_int:
 	btq	%rax, %rsi
 	jnc	.L1492
 	jmp	.L1493
-.L1665:
-	leaq	.LC199(%rip), %rdi
-	xorl	%eax, %eax
-	call	die
-.L1664:
-	leaq	.LC198(%rip), %rdi
-	xorl	%eax, %eax
-	call	die
 .L1661:
 	movq	%r14, %rsi
 	leaq	.LC203(%rip), %rdi
@@ -10743,9 +10755,7 @@ CSWTCH.368:
 	.local	chk_ty
 	.comm	chk_ty,512,4
 	.pushsection .bss.zz,"aw",@nobits
-	.globl	http_buf
 	.balign	32
-http_buf:	.skip	65536	
 	.popsection
 	.globl	env
 	.comm	env,8,8

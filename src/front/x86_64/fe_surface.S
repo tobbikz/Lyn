@@ -3537,11 +3537,11 @@ surf_rev_accum:
 
 	.section	.rodata
 .Lsurf_clos:
-	.string	"line %d: closure param"
+	.string	"\001c"
 .Lsurf_rec:
-	.string	"line %d: record field"
+	.string	"\001r"
 .Lsurf_post:
-	.string	"line %d: postfix"
+	.string	"\001x"
 .Lsurf_field:
 	.string	"E305: a value of type %s has no field, nor method, `%s`"
 .LCanon:
@@ -3550,11 +3550,11 @@ surf_rev_accum:
 	.string	"%lld"
 	.align 8
 .Lsurf_pat:
-	.string	"line %d: record pattern"
+	.string	"\001R"
 .Lsurf_plit:
 	.string	"#%lld"
 .Lsurf_ctor:
-	.string	"line %d: constructor pattern"
+	.string	"\001C"
 .Lsurf_try:
 	.string	"eval: try"
 .Lsurf_some:
@@ -3659,7 +3659,7 @@ rev_tape_n:
 	.set	RKS, 1024
 	.pushsection .bss.zz,"aw",@nobits
 	.balign	8
-	.globl	rk_ty, rk_give
+	.globl	rk_ty, rk_give, rk_fh, rk_ch, rk_fn, rk_d, rk_fnl, rk_hash, rk_in, rk_of, rk_isrec, mod_ours
 rk_from:
 rk_d:	.skip	24				/* 0 where  8 bytes used  16 bytes there are */
 rk_fn:	.skip	24
@@ -5195,11 +5195,44 @@ rk_names:
 	movl	$1, %esi
 	movq	%r12, %rdx
 	call	rk_nobody
-2:	movq	16(%rbx), %rdi
+2:	movq	(%rbx), %rdi			/* V[S,path]: for what somebody looked at it, that is no type (marks.S) */
+	testq	%rdi, %rdi
+	je	3f
+	cmpw	$'V', (%rdi)
+	jne	3f
+	movq	16(%rbx), %rdi
+	testq	%rdi, %rdi
+	je	3f
+	movq	24(%rdi), %rax
+	testq	%rax, %rax
+	je	3f
+	movq	%rax, (%rsp)
+	movq	%rbx, %rdi
+	call	mk_use
+	movq	(%rsp), %rcx
+	testl	%eax, %eax
+	je	4f
+	cmpq	$0, 24(%rcx)
+	jne	4f
+	movq	16(%rbx), %rdi
+	movq	$0, 24(%rdi)
 	movq	%r12, %rsi
 	call	rk_names
-	movq	24(%rbx), %rbx
+	movq	16(%rbx), %rdi
+	movq	(%rsp), %rax
+	movq	%rax, 24(%rdi)
+	jmp	31f
+3:	movq	16(%rbx), %rdi
+	movq	%r12, %rsi
+	call	rk_names
+31:	movq	24(%rbx), %rbx
 	jmp	1b
+4:	movl	8(%rbx), %eax
+	movl	%eax, chk_loc(%rip)
+	movq	(%rcx), %rsi
+	leaq	mk_nouse(%rip), %rdi
+	xorl	%eax, %eax
+	call	al_die
 9:	addq	$8, %rsp
 	popq	%r12
 	popq	%rbx
@@ -9340,10 +9373,10 @@ rk_sigs:					/* what the functions of the language take: i I  j I or B  n I or F
 	.endr
 	.byte	0
 	.string	"i"
-	.irp	n, abs, assume, big_ninv, checkpoint_has, clock_merge, dedup_get, dedup_has, entropy_set
+	.irp	n, abs, big_ninv, checkpoint_has, clock_merge, dedup_get, dedup_has, entropy_set
 	.string	"\n"
 	.endr
-	.irp	n, foreign, fractal_set, gc_sweep, h, idle_dream, infer, lod_set, measure
+	.irp	n, foreign, fractal_set, gc_sweep, h, idle_dream, lod_set, measure
 	.string	"\n"
 	.endr
 	.irp	n, mem_acl, mem_get, mem_has, mem_hash, mem_match, mem_ref, mem_ring, mem_rows

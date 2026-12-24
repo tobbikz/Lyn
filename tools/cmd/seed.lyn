@@ -5,10 +5,10 @@ i/hash
 /// seed [OUT]                Lyn and its text in one file, for a computer that has none: run there it makes itself again and installs. OUT is target/lyn-linux-x86_64,
 ///   or target/lyn-windows-x86_64.exe there
 f/add(to:I,from:S,path:S,name:S)>I/io,fs{
-  p:=sys.join(from,path)
+  p:=sys.below(from,path)
   ?sys.is_dir(p){
     n:=0
-    %x~sys.sort(sys.names_in(p),false){n=n+add(to,from,sys.join(path,x),sys.join(name,x))}
+    %x~sys.sort(sys.names_in(p),false){n=n+add(to,from,sys.below(path,x),sys.join(name,x))}
     ^n
   }
   k:=sys.look(p,true)

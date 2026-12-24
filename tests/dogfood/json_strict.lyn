@@ -1,0 +1,18 @@
+// expect: ok
+// json_ok says yes only to what RFC 8259 has, and json_parse does not give the beginning of what is something else (#592).
+m/json_strict
+f/say(what:S,t:S,got:S,want:S)>I/io{
+  ?got==want{^0}
+  print(str_join(["FAIL",what,t,"want",want,"got",got]," "))
+  ^1
+}
+f/main()>U/io{
+  bad:=0
+  %t~["0","-0","7","-12","100","0.5","-0.50","1e5","1E+5","1.25e-3","0e0","12345678901234567890"," 1\n","[0,-1,1.5]","{\"a\":0}","\"\"","\"\\\"\\\\\\/\\b\\f\\n\\r\\t\\u00f1\"","\"ñ\"","null","true","[]","{}"]{bad=bad+say("json_ok",t,json_stringify(json_ok(t)),"true")}
+  %t~["","007","00","-01","1.","-","-.5",".5","+1","1.e5","1e","1e+","1.5.2","0x10","1-2","--1","12abc","1 2","[007]","[1,]","[1 2]","{\"a\":1.}","{\"a\":1,}","{a:1}","\"\\x\"","\"\\u12\"","\"\\u12g4\"","\"a\nb\"","\"a\tb\"","nulls","truefalse","[]]","{}x","inf","NaN"]{bad=bad+say("json_ok",t,json_stringify(json_ok(t)),"false")}
+  /// nothing of them
+  %t~["12abc","1 2","1.5x","1-2","[1]]","{}x","truefalse","\"a\"b","0x10"]{bad=bad+say("json_parse",t,json_stringify([json_parse(t)]),json_stringify([json_parse("")]))}
+  /// what it goes on taking
+  bad=bad+say("json_parse","more",json_stringify([json_parse("007"),json_parse("-01"),json_parse("1."),json_parse(" 12 \n"),json_parse("\"a\nb\""),json_parse("\"\\x\"")]),"[7,-1,1,12,\"a\\nb\",\"x\"]")
+  ?bad==0{print("ok")}
+}
