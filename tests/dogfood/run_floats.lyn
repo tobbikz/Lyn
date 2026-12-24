@@ -1,0 +1,66 @@
+// expect: ok
+// limit: 30
+// An I that --check cannot see and that gets where an F is declared is made that F when it gets there: by a function kept in a variable, with
+// json, in a list that got numbers of both kinds. The same with the usual code (prof) and in one file.
+m/run_floats
+i/sys
+i/proc
+r/P{x:F l:L[F]}
+f/q(x:F,y:F)>F{^x/y}
+f/ap(g:Fn)>F{^g(1,2)}
+f/first(xs:L[F])>F{^get(xs,0)/get(xs,1)}
+f/sum(xs:L[F])>F{t:=0.0 %x~xs{t=t+x/2.0} ^t}
+f/half(xs:L[F])>L[F]{ys:=[] %x~xs{ys=push(ys,x/get(xs,1))} ^ys}
+f/deep(xs:L[L[F]])>F{^get(get(xs,1),0)/get(get(xs,1),1)}
+f/ret(j:Json)>F{^j}
+f/rets(j:Json)>L[F]{^j}
+f/V.m(self:P,k:F)>F{^k/2.0}
+f/P.d(self:P,a:F,b:F)>F{^a/b}
+f/any(xs:L)>F{^first(xs)}
+f/all()>S{
+  j:=json_parse("{\"a\":1,\"b\":[1,2,2.5],\"c\":[[1],[3,4]]}")
+  one:=json_parse("1")
+  two:=json_parse("2")
+  out:=[q(one,two)]
+  g:=q
+  out=push(out,g(1,2))
+  out=push(out,ap(q))
+  xs:=[1.5]
+  xs=list_slice(xs,0,0)
+  %n~[1,2,2.5]{xs=push(xs,n)}
+  h:=first
+  out=push(push(push(out,first(xs)),h(xs)),h([1,2]))
+  out=push(push(push(out,sum(xs)),half(xs)),first(j.b))
+  out=push(push(push(out,sum(j.b)),half(j.b)),deep(j.c))
+  out=push(push(push(out,any([3,4])),ret(one)/ret(two)),first(rets(j.b)))
+  p:=P{x:one l:j.b}
+  out=push(push(push(out,p.x/two),first(p.l)),p.d(one,two))
+  out=push(push(out,list_map([1,2],|k|q(k,4))),get(xs,0)/get(xs,1))
+  s:=0.0
+  i:=0
+  @i<1000{
+    s=s+first(xs)+q(one,two)
+    i=i+1
+  }
+  ^json_stringify(push(out,s))
+}
+f/main()>U/io,fs{
+  a:=args()
+  ?len(a)==1{print(all())}:{
+    /// xs itself is as it was: 1/2 is 0 there
+    want:="[0.5,0.5,0.5,0.5,0.5,0.5,2.75,[0.5,1,1.25],0.5,2.75,[0.5,1,1.25],0.75,0.75,0.5,0.5,0.5,0.5,0.5,[0.25,0.5],0,1000]"
+    me:=sys.full("/proc/self/exe")
+    file:=str_concat(str_slice(me,0,str_find(me,"/target/")),"/tests/dogfood/run_floats.lyn")
+    d:=sys.own_tmp("run_floats")
+    bad:=0
+    ?all()!=want{bad=1 print(all())}
+    ?str_join(proc.run_quiet([me,"prof",file,"x"],[],"",20000),"|")!=str_join(["0|",want,"\n"],""){bad=1 print("prof")}
+    r:=proc.run_quiet([me,"--aot",file,"-o",str_concat(d,"/a")],[],"",20000)
+    ?str_join(proc.run_quiet([str_concat(d,"/a"),"x"],[],"",20000),"|")!=str_join(["0|",want,"\n"],""){bad=1 print("--aot")}
+    write_file(str_concat(d,"/a.lyn"),"m/a\nf/q(x:F)>F{^x}\nf/main()>U/io{print(q(json_parse(\"9007199254740993\")))}\n")
+    r=proc.run([me,str_concat(d,"/a.lyn")],[],"",20000)
+    ?str_find(get(r,1),"lyn: E317: no F is 9007199254740993: they have 53 bits (in fn a.main) at ")!=0{bad=1 print(r)}
+    ok:=sys.remove_tree(d)
+    ?bad==0{print("ok")}
+  }
+}

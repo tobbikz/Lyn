@@ -1,0 +1,37 @@
+// expect: ok
+// A function that takes a record takes that one, and not another one with the same fields (E310). So it is with what a function gives.
+m/check_other_record
+i/sys
+i/proc
+
+f/try(me:S,dir:S,body:S,want:S)>I/io,fs{
+  file:=str_concat(dir,"/a.lyn")
+  before:="m/a\ni/other\nr/P{x:I}\nr/Q{x:I}\ne/Col{Red Blue}\nf/get_x(p:P)>I{^p.x}\nf/P.plus(self:P,p:P)>I{^self.x+p.x}\nf/any(v:Json)>I{^1}\nf/m(m:M[S,I])>I{^map_or(m,\"x\",0)}\nf/id[T](v:T)>T{^v}\n"
+  write_file(file,str_join([before,body,"\n"],""))
+  out:=str_join(proc.run([me,"--check",file],[],"",20000),"|")
+  ?want==""{?out=="0|check ok\n"{^0}}:{?str_find(out,str_join(["1|lyn: E310: ",want," (in fn a."],""))==0{?str_join(proc.run([me,file],[],"",20000),"|")==out{^0}}}
+  print(str_join(["FAIL",body,"want",want,"got",out]," "))
+  ^1
+}
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("check_other_record")
+  write_file(str_concat(d,"/other.lyn"),"m/other\nr/P{x:I}\n.f/mk()>P{^P{x:3}}\n.f/of(p:P)>I{^p.x}\n")
+  no:="`get_x` takes P as `p`, and here it gets "
+  bad:=0
+  bad=bad+try(me,d,"f/main()>U/io{print(get_x(Q{x:1}))}",str_concat(no,"Q"))
+  bad=bad+try(me,d,"f/main()>U/io{q:=Q{x:1} f:=|k|get_x(q)+k print(f(1))}",str_concat(no,"Q"))
+  bad=bad+try(me,d,"f/main()>U/io{%q~[Q{x:1}]{print(get_x(q))}}",str_concat(no,"Q"))
+  bad=bad+try(me,d,"f/main()>U/io{print(get_x(5))}",str_concat(no,"I"))
+  bad=bad+try(me,d,"f/main()>U/io{print(get_x([P{x:1}]))}",str_concat(no,"L[P]"))
+  bad=bad+try(me,d,"f/main()>U/io{p:=P{x:1} print(p.plus(Q{x:1}))}","`P.plus` takes P as `p`, and here it gets Q")
+  bad=bad+try(me,d,"f/g()>P{^Q{x:1}}\nf/main()>U/io{print(1)}","`g` says that it gives P, and here it gives Q")
+  // one with the same name, of another module, is another one
+  bad=bad+try(me,d,"f/main()>U/io{print(get_x(other.mk()))}","`get_x` takes a.P as `p`, and here it gets other.P")
+  bad=bad+try(me,d,"f/main()>U/io{print(other.of(P{x:1}))}","`of` takes other.P as `p`, and here it gets a.P")
+  bad=bad+try(me,d,"f/g()>P{^P{x:1}}\nf/main()>U/io{p:=P{x:1} print(get_x(p)+p.plus(g())) print(other.of(other.mk()))}","")
+  bad=bad+try(me,d,"f/main()>U/io{q:=Q{x:1} print(any(q)+m(q)) print(id(q).x) print(get_x(json_parse(\"{}\")))}","")
+  bad=bad+try(me,d,"f/main()>U/io{p:=P{x:1}\n ?1==2{p=Q{x:1}}\n print(get_x(p))}","")
+  ok:=sys.remove_tree(d)
+  ?bad==0{print("ok")}
+}

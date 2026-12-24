@@ -1,0 +1,71 @@
+// expect: ok
+// limit: 60
+// A function that says that it gives something, gives it on every way through it (E313).
+m/check_ways
+i/sys
+i/proc
+
+f/lyn(args:L[S])>S/io{^str_join(proc.run(args,[],"",20000),"|")}
+/// the function g gives `gives`, and body is what it does. bad: it has to be refused
+f/try(me:S,dir:S,gives:S,body:S,bad:B)>I/io,fs{
+  file:=str_concat(dir,"/a.lyn")
+  more:="m/a\nr/P{x:I}\ne/Col{Red Blue}\nf/end(n:I)>U/io{print(n) exit(n)}\nf/ends(n:I)>U/io{?n==1{end(1)}:{exit(2)}}\nf/may(n:I)>U/io{?n==1{^print(n)} exit(2)}\nf/some(n:I)>U/io{?n==1{exit(2)}}\n"
+  write_file(file,str_join([more,"f/g(n:I,o:Option,c:Col,p:P)>",gives,"/io{\n",body,"\n}\nf/main()>U/io{print(1)}\n"],""))
+  out:=lyn([me,"--check",file])
+  ?bad{?str_find(out,str_join(["1|lyn: E313: `g` says that it gives ",gives,", and it can end without giving anything (in fn a.g) at "],""))==0{?lyn([me,file])==out{^0}}}:{
+    ?out=="0|check ok\n"{^0}
+  }
+  print(str_join(["FAIL",gives,body,"got",out]," "))
+  ^1
+}
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("check_ways")
+  bad:=0
+  // each type, and a function that does nothing
+  %t~["I","S","B","F","L[I]","M[S,I]","P","Json","Fn","Col"]{
+    bad=bad+try(me,d,t,"?n==1{exit(1)}",true)
+    bad=bad+try(me,d,t,"",true)
+    bad=bad+try(me,d,t,"x:=n",true)
+  }
+  bad=bad+try(me,d,"I","?n==1{^2}",true)
+  bad=bad+try(me,d,"I","?n==1{^2}:{print(n)}",true)
+  bad=bad+try(me,d,"I","?n==1{print(n)}:{^2}",true)
+  bad=bad+try(me,d,"I","?n==1{?n==2{^1}}:{^2}",true)
+  bad=bad+try(me,d,"Json","print(n)",true)
+  bad=bad+try(me,d,"I","?n==1{some(n)}:{^1}",true)
+  bad=bad+try(me,d,"I","?n==1{may(n)}:{^1}",true)
+  // a loop may not have a round, and one that has a break ends
+  bad=bad+try(me,d,"I","%k~range(0,n){^k}",true)
+  bad=bad+try(me,d,"I","@n<9{n=n+1\n ?n==7{^n}}",true)
+  bad=bad+try(me,d,"I","@1==1{n=n+1\n ?n==7{break}}",true)
+  bad=bad+try(me,d,"I","@1==1{n=n+1\n #n{7>{break} _>{^3}}}",true)
+  // a # that does not have a case for everything
+  bad=bad+try(me,d,"I","#n{1>{^1} 2>{^2}}",true)
+  bad=bad+try(me,d,"I","#n{1>{^1} _>{print(n)}}",true)
+  bad=bad+try(me,d,"I","#c{Red>{^1}}",true)
+  bad=bad+try(me,d,"I","#o{Some(1)>{^1} None>{^2}}",true)
+  bad=bad+try(me,d,"I","#p{P{x:1}>{^1}}",true)
+  // the ones that are right
+  bad=bad+try(me,d,"I","?n==1{^2} ^3",false)
+  bad=bad+try(me,d,"I","?n==1{^2}:{^3}",false)
+  bad=bad+try(me,d,"I","?n==1{2}:{3}",false)
+  bad=bad+try(me,d,"I","n+1",false)
+  bad=bad+try(me,d,"I","?n==1{^1}:{?n==2{^2}:{^3}}",false)
+  bad=bad+try(me,d,"I","?n==1{^1}:{exit(3)}",false)
+  bad=bad+try(me,d,"I","?n==1{^1}:{end(3)}",false)
+  bad=bad+try(me,d,"I","?n==1{^1}:{ends(3)}",false)
+  bad=bad+try(me,d,"I","?n==1{^1}\n assert(n==3)",false)
+  bad=bad+try(me,d,"I","@1==1{n=n+1\n ?n>9{^n}}",false)
+  bad=bad+try(me,d,"I","@true {n=n+1 %k~range(0,9){?k==n{break}} ?n>9{^n}}",false)
+  bad=bad+try(me,d,"I","#n{1>{^1} _>{^2}}",false)
+  bad=bad+try(me,d,"I","#n{1>{5} _>6}",false)
+  bad=bad+try(me,d,"I","#c{Red>{^1} Blue>{^2}}",false)
+  bad=bad+try(me,d,"I","#o{Some(1)>{^1} Some(v)>{^v} None>{^2}}",false)
+  bad=bad+try(me,d,"I","#o{Ok(v)>{^v} Err(e)>{^2}}",false)
+  bad=bad+try(me,d,"I","#p{P{x:1}>{^1} P{x:a}>{^a}}",false)
+  bad=bad+try(me,d,"U","?n==1{^print(n)}",false)
+  bad=bad+try(me,d,"U","x:=|a|{?a==1{^2}}",false)
+  ok:=sys.remove_tree(d)
+  ?bad==0{print("ok")}
+}

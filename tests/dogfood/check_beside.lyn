@@ -1,0 +1,50 @@
+// expect: ok
+// A whole number that is written beside an F is that F, in + - * / and in comparisons (2*x+1). Any other I there is refused (E318), and so is
+// 1/2*x: 1/2 is 0.
+m/check_beside
+i/sys
+i/proc
+
+r/P{f:F}
+f/twice(x:F)>F{^x*2}
+f/line(x:F)>F{^2*x+1}
+f/neg(x:F)>F{^-x}
+f/try(me:S,dir:S,e:S,want:S)>I/io,fs{
+  file:=str_concat(dir,"/a.lyn")
+  write_file(file,str_join(["m/a\nf/g(x:F,n:I,j:Json,xs:L[F])>U/io{\n",e,"\n}\nf/main()>U/io{g(1.5,3,json_parse(\"2.5\"),[0.5,1.5])}\n"],""))
+  out:=str_join(proc.run([me,"--check",file],[],"",20000),"|")
+  ?str_slice(out,0,str_len(want))==want{?want=="0|"{^0} ?str_join(proc.run([me,file],[],"",20000),"|")==out{^0}}
+  print(str_join(["FAIL",e,"want",want,"got",out]," "))
+  ^1
+}
+f/main()>U/io,fs{
+  x:=1.5
+  j:=json_parse("2.5")
+  a:=[x*2,2*x,2*x+1,1+2*x,x/2,3/x,x-1,1-x,x*1/2,x+(1+2),x*(2*3-1),-1*x,x*-2,-x*2,x*x*2,(x+1)*2,sqrt(4)*2,to_float(3)*2,1.5*2]
+  got:=json_stringify(a)
+  bad:=0
+  ?got!="[3,3,4,4,0.75,2,0.5,-0.5,0.75,4.5,7.5,-1.5,-3,-3,4.5,5,4,6,3]"{bad=1 print(got)}
+  p:=P{f:1}
+  f:=|k|k*2+x*2
+  got=json_stringify([p.f*3/2,twice(1),line(1)/2,f(1),j*2,j/2,1.0/neg(0) < 0])
+  ?got!="[1.5,2,1.5,5,5,1.25,true]"{bad=1 print(got)}
+  got=json_stringify([x==1,1<x,x>1,x<=2,x!=1,2>=x,twice(1)==2])
+  ?got!="[false,true,true,true,true,true,true]"{bad=1 print(got)}
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("check_beside")
+  no:="` has an F at one side and an I at the other: only a number that is written there is an F: 1.0, or to_float(n) (in fn a.g) at "
+  %e~["x*n","n*x","x*2*n","n*2*x","x/len(xs)","1.5*n"]{
+    op:="*"
+    ?str_contains(e,"/"){op="/"}
+    bad=bad+try(me,d,str_join(["print(",e,")"],""),str_join(["1|lyn: E318: `",op,no],""))
+  }
+  bad=bad+try(me,d,"f:=|k|x+n print(f(1))",str_join(["1|lyn: E318: `+",no],""))
+  half:="` has an F at one side, and at the other a division of two I, that drops what is after the point: 1/2 is 0. Write 1.0/2 (in fn a.g) at "
+  bad=bad+try(me,d,"print(1/2*x)",str_join(["1|lyn: E318: `*",half],""))
+  bad=bad+try(me,d,"print(x+7/2)",str_join(["1|lyn: E318: `+",half],""))
+  bad=bad+try(me,d,"print(x+9007199254740993)","1|lyn: E317: no F is 9007199254740993: ")
+  bad=bad+try(me,d,"print(x<9007199254740993)","1|lyn: E317: no F is 9007199254740993: ")
+  bad=bad+try(me,d,"print(x==n) print(n<x) print(n/2) print(n*2+1) print(get(xs,0)*2)","0|")
+  ok:=sys.remove_tree(d)
+  ?bad==0{print("ok")}
+}

@@ -1,2 +1,2 @@
 m/dep554
-f/two(x:I)>I{^x+1}
+.f/two(x:I)>I{^x+1}

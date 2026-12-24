@@ -1,0 +1,40 @@
+// expect: ok
+// A name that is there twice is refused, and both lines are said (E315).
+m/check_twice
+i/sys
+i/proc
+
+/// text is in the lines 2 and those after it. want is what is said, with FILE where the name of the file goes; "" when it has to be right
+f/try(me:S,dir:S,text:S,want:S)>I/io,fs{
+  file:=str_concat(dir,"/a.lyn")
+  write_file(file,str_join(["m/a\n",text,"\n"],""))
+  out:=str_join(proc.run([me,"--check",file],[],"",20000),"|")
+  ?want==""{?out=="0|check ok\n"{^0}}:{
+    ?out==str_join(["1|lyn: E315: the ",str_replace(want,"FILE",file),"\n"],""){
+      ?str_join(proc.run([me,file],[],"",20000),"|")==out{^0}
+    }
+  }
+  print(str_join(["FAIL",text,"want",want,"got",out]," "))
+  ^1
+}
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("check_twice")
+  main:="\nf/main()>U/io{print(1)}"
+  bad:=0
+  bad=bad+try(me,d,str_concat("f/g()>I{^1}\n\nf/g()>I{^2}",main),"function `g` is already at FILE:2 (in fn a.g) at FILE:4")
+  bad=bad+try(me,d,str_concat("f/g()>I{^1}\n.f/g(x:S)>S{^x}",main),"function `g` is already at FILE:2 (in fn a.g) at FILE:3")
+  bad=bad+try(me,d,str_concat("r/P{x:I}\nf/P.t(p:P)>I{^1}\nf/P.t(p:P)>I{^2}",main),"function `P.t` is already at FILE:3 (in fn a.P.t) at FILE:4")
+  bad=bad+try(me,d,str_concat("f/g(x:I,x:I)>I{^x}",main),"parameter `x` is already at FILE:2 (in fn a.g) at FILE:2")
+  bad=bad+try(me,d,str_concat("f/g(x:I,\n  y:I,\n  x:S)>I{^y}",main),"parameter `x` is already at FILE:2 (in fn a.g) at FILE:4")
+  bad=bad+try(me,d,str_concat("r/P{x:I x:S}",main),"field `x` is already at FILE:2 (in fn a.P) at FILE:2")
+  bad=bad+try(me,d,str_concat("r/P{\n  x:I\n  y:I\n  x:S\n}",main),"field `x` is already at FILE:3 (in fn a.P) at FILE:5")
+  bad=bad+try(me,d,str_concat("r/P{x:I}\nr/P{y:I}",main),"type `P` is already at FILE:2 (in fn a.P) at FILE:3")
+  bad=bad+try(me,d,str_concat("e/P{Red}\ne/Q{Blue}\ne/P{Green}",main),"type `P` is already at FILE:2 (in fn a.P) at FILE:4")
+  bad=bad+try(me,d,"f/main()>U/io{\n  f:=|a,a|a+1\n  print(f(1,2))\n}","parameter `a` is already at FILE:3 (in fn a.main) at FILE:3")
+  // the same name in another module, in another function or record, and one that is nobody's
+  write_file(str_concat(d,"/b.lyn"),"m/b\ni/a\nr/P{y:I}\n.f/g()>I{^2}\n.f/back()>I{^a.g()}\n")
+  bad=bad+try(me,d,"i/b\nr/P{x:I}\nr/Q{x:I}\n.f/g()>I{^1}\nf/h(x:I)>I{x:=x+1 ^x}\nf/k(_:I,_:S,x:I)>I{^x}\nf/main()>U/io{print(b.g()+g()+b.back()) p:=P{x:1} print(p.x)}","")
+  ok:=sys.remove_tree(d)
+  ?bad==0{print("ok")}
+}

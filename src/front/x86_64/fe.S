@@ -564,6 +564,37 @@ find_fn:
 	ret
 	.size	find_fn, .-find_fn
 
+/* own_fn(name), without a point: the function with that name of the module that asks, 0 it has none */
+	.globl	own_fn
+	.type	own_fn, @function
+own_fn:
+	pushq	%rbx
+	call	find_fn
+	movq	%rax, %rbx
+	testq	%rax, %rax
+	je	9f
+	movq	(%rax), %rdi
+	movq	chk_mod(%rip), %rsi		/* as find_fn */
+	testq	%rsi, %rsi
+	jne	1f
+	movslq	call_depth(%rip), %rax
+	cmpq	$4095, %rax
+	ja	8f
+	leaq	run_mod_arr(%rip), %rcx
+	movq	(%rcx,%rax,8), %rsi
+	testq	%rsi, %rsi
+	je	8f
+1:	cmpq	%rsi, %rdi
+	je	9f
+	call	qcmp
+	testl	%eax, %eax
+	je	9f
+8:	xorl	%ebx, %ebx
+9:	movq	%rbx, %rax
+	popq	%rbx
+	ret
+	.size	own_fn, .-own_fn
+
 /* rbx=name r12=module or 0 → rax. Keeps rbx r12 r15 */
 	.type	find_fn_slow, @function
 find_fn_slow:
@@ -575,6 +606,10 @@ find_fn_slow:
 	call	strchr@PLT
 	testq	%rax, %rax
 	jne	.Lff_orig
+	movq	%rbx, %rdi			/* nearly all the names that come here are of the language: nobody has them */
+	call	ucb_may
+	testl	%eax, %eax
+	je	.Lff_ret
 	testq	%r12, %r12
 	je	.Lff_orig
 	xorl	%r13d, %r13d
@@ -660,12 +695,16 @@ ff_core:
 	.string	"read_file_soft"
 	.string	"write_file"
 	.string	"http_get"
+	.irp	n, assert, loan, sql_eval, pg_eval, sh_eval, py_call, js_eval, c_eval, asm_eval, lua_eval, perl_eval, deno_eval, html_eval, css_eval, html_write, css_write, browser_eval, wrapping_add, wrapping_sub, wrapping_mul, grad_rev, vjp, intent, intent_ok, intent_wire, intent_parse
+	.string	"\n"
+	.endr
 	.byte	0
 	.text
-	.local	ff_seen
+	.globl	ff_seen, ff_seen_end
 	.pushsection .bss.zz,"aw",@nobits
 	.balign	16
 ff_seen:	.skip	655360			/* 16384 of 40: the checker asks twice for each name */
+ff_seen_end:
 	.popsection
 	.bss
 	.comm	chk_mod,8,8
@@ -1330,6 +1369,19 @@ rec_field_ty:					/* rdi=field name → eax type, 6 = unknown */
 	.type	check_expr, @function
 check_expr:
 	movl	(%rdi), %ecx
+	cmpl	$3, %ecx
+	jne	1f
+	leaq	n_asf(%rip), %rax		/* the checker put it itself: rk_later_f */
+	cmpq	%rax, 24(%rdi)
+	jne	1f
+	pushq	%rdi
+	movq	32(%rdi), %rax
+	movq	(%rax), %rdi
+	call	check_expr
+	popq	%rdi
+	movl	4(%rdi), %eax
+	ret
+1:
 	cmpl	$8, %ecx
 	ja	.L336
 	leaq	.L214(%rip), %rdx
@@ -1425,6 +1477,10 @@ check_expr:
 	movq	%rbx, %rdi
 	movq	%rbp, %rsi
 	call	call_check			/* text.S: is there such a function, with so many arguments, and may we call it */
+	movq	24(%rbx), %rdi			/* one of this module goes before the ones of the language */
+	call	own_fn
+	testq	%rax, %rax
+	jne	.Lchk_own
 	movl	12(%rsp), %ecx
 	movq	24(%rbx), %rax
 	leaq	.LC17(%rip), %rsi
@@ -1487,7 +1543,18 @@ check_expr:
 	je	.L231
 	jmp	.L233
 .L231:
-	leaq	.LC16(%rip), %rdi
+	leal	(%r14,%rax), %ecx		/* an I (1) and an F (4): as rk_mix of fe_surface.S says it */
+	cmpl	$5, %ecx
+	jne	1f
+	cmpl	$1, %eax
+	je	2f
+	cmpl	$4, %eax
+	jne	1f
+2:	movzbl	64(%rbx), %esi
+	leaq	rk_apart(%rip), %rdi
+	xorl	%eax, %eax
+	call	die
+1:	leaq	.LC16(%rip), %rdi
 	xorl	%eax, %eax
 	call	die
 	.p2align 4,,10
@@ -1728,6 +1795,7 @@ check_expr:
 	je	.L249
 	movq	24(%rbx), %rdi
 	call	find_fn
+.Lchk_own:
 	movq	%rax, (%rsp)
 	movq	%rbx, %rdi
 	movq	%rax, %rsi
@@ -7194,6 +7262,7 @@ parse_file_buf.isra.0:
 	je	.L1368
 .L1313:
 	call	surf_ty_args
+	call	rk_enum_head
 	movslq	tp(%rip), %rcx
 	movq	%rcx, %rax
 	salq	$5, %rax
@@ -7542,6 +7611,7 @@ load_pipeline:
 	movq	$0, fns(%rip)
 	movl	$0, fn_cap(%rip)
 	movl	$0, nfns(%rip)
+	movl	$0, ucb_n(%rip)
 	movl	$0, env_n(%rip)
 	movq	$0, loaded(%rip)
 	movl	$0, nloaded(%rip)
@@ -7590,17 +7660,18 @@ load_pipeline:
 	salq	$5, %r12
 	leaq	(%rbx,%r12), %rdx
 	movq	%rdx, (%rsp)
-	cmpq	$0, cmd_path(%rip)		/* our own commands were checked by the tests: `lyn --check tools/cmd/...` */
-	jne	.Ltyfn
 	movl	$0, chk_n(%rip)
 	movq	0(%rdx), %rax
 	movq	%rax, chk_mod(%rip)
 	movq	%rdx, chk_fn(%rip)
 	movq	%rdx, %rdi
-	call	ty_bind_fn
-	movq	(%rsp), %rdi
 	movl	%ebp, %esi
-	call	rk_check			/* the fields of its records: fe_surface.S */
+	call	rk_check			/* its records and lists, and the 1 that is an F: fe_surface.S */
+	cmpq	$0, cmd_path(%rip)		/* the rest of our own commands was checked by the tests: `lyn --check tools/cmd/...` */
+	jne	.Ltyfn
+	movq	(%rsp), %rdx
+	movq	%rdx, %rdi
+	call	ty_bind_fn
 	movq	(%rsp), %rsi
 	movq	48(%rsi), %rdi
 	testq	%rdi, %rdi
@@ -7648,7 +7719,12 @@ load_pipeline:
 	jne	.Ltyfn
 	call	ty_die
 .Ltyfn:
-	movl	$0, chk_n(%rip)
+	cmpq	$0, cmd_path(%rip)
+	jne	1f
+	movq	(%rsp), %rdi
+	movl	%ebp, %esi
+	call	rk_result			/* does it always give what it says? */
+1:	movl	$0, chk_n(%rip)
 	movq	fns(%rip), %rbx
 	leaq	.LC85(%rip), %rsi
 	movq	8(%rbx,%r12), %rdi

@@ -23,6 +23,7 @@
 	.balign	64
 	.globl	img_at
 img_at:	.skip	8				/* AT when the arena is there, or has to go there */
+	.globl	img_on
 img_on:	.skip	8				/* one is being made: all memory comes from the arena */
 img_brk: .skip	8
 img_old: .skip	8
