@@ -1,0 +1,7 @@
+// expect-err: E305: record `P` has no field `z` (in fn check_field.main) at check_field.lyn:6
+m/check_field
+r/P{x:I y:I}
+f/main()>U/io{
+  p:=P{x:1 y:2}
+  ?1==2{print(p.z)}
+}
