@@ -2,9 +2,9 @@ m/tui_vs
 i/tui
 i/sys
 
-/// Same screen as bench/ratatui, plus a redraw timing.
-///   LYN_ROOT=/datos/Proyectos/lyn lyn examples/tui_vs.lyn
-///   LYN_ROOT=/datos/Proyectos/lyn lyn examples/tui_vs.lyn bench
+/// One 40x8 screen, plus a redraw timing.
+///   LYN_ROOT=$PWD lyn examples/tui_vs.lyn
+///   LYN_ROOT=$PWD lyn examples/tui_vs.lyn bench
 
 f/now_ns()>I/io,ffi{
   ts:=ffi_mem(16)

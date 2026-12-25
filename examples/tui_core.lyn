@@ -2,7 +2,7 @@ m/tui_core
 i/tui
 
 /// Draw one frame into a buffer and print the test backend.
-///   LYN_ROOT=/datos/Proyectos/lyn lyn examples/tui_core.lyn
+///   LYN_ROOT=$PWD lyn examples/tui_core.lyn
 
 f/main()>U/io,ffi{
   area:=tui.rect(0,0,40,8)
