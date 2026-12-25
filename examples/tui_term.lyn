@@ -2,7 +2,7 @@ m/tui_term
 i/tui
 
 /// Terminal size, raw/restore, and poll delivery on a pty.
-///   python3 bench/term_run.py lyn
+///   LYN_ROOT=$PWD lyn examples/tui_qa.lyn
 
 f/echo_on()>I/io,ffi{
   saved:=ffi_mem(60)

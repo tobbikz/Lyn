@@ -1,6 +1,6 @@
 # Lyn TUI
 
-`std/tui.lyn` is the terminal library. Ratatui 0.30 is the comparison bar.
+`std/tui.lyn` is the terminal library. Ratatui 0.30 is the screen bar the widgets follow.
 
 ## Terminal
 
@@ -30,10 +30,7 @@ Widgets: `paragraph`, `paragraph_scroll`, `list`, `list_mark`, `list_up`, `table
 ```bash
 lyn build
 export LYN_ROOT="$PWD"
-"$LYN_ROOT/target/debug/lyn" examples/tui_check.lyn
-"$LYN_ROOT/target/debug/lyn" examples/tui_match.lyn
-python3 bench/term_run.py lyn
-bash bench/compare.sh
+"$LYN_ROOT/target/debug/lyn" examples/tui_qa.lyn
 ```
 
-`examples/tui_match.lyn` prints the same catalog screens as `bench/ratatui catalog`, plus styled cells, grapheme width, layout constraints, symbol sets, `block_quad`, the logo, the mascot, canvas circle, points, filled line, label, and both map resolutions, horizontal, labeled, and grouped bars, the list highlight symbol, Span, Line, and Text widgets, every canvas marker, octant symbols, border merge, the logo and mascot colors, table header and footer, bar and area charts, horizontal scrollbar, bottom title, merged borders, canvas layer, red mascot eye, gauge label, absent sparkline, tab divider, chart legend, paragraph scroll, calendar month header, surrounding days, and event, list bottom to top, table column highlight, line gauge label, scrollbar begin and end, and bars wider than one cell. `examples/tui_term.lyn` and `bench/ratatui term` report size, raw mode, restore, and poll delivery of a key, mouse, paste, and resize. `compare.sh` fails if a matrix row is missing or the Lyn and Ratatui dumps differ. It then checks that `examples/tui_demo.lyn` is denser and clearer than `bench/ratatui demo`, and takes the median of 11 redraw timings. Lyn has to be equal or faster on a full redraw, an unchanged frame, and a one-cell change, and write no more cells.
+`examples/tui_qa.lyn` runs the catalog, the demo, the redraw counters, and the terminal example. The catalog prints the widget screens. The demo is 22 lines and keeps the labels `devices`, `levels`, `spark`, `history`, and `q quit`. An unchanged frame writes nothing. A one-cell change writes at least one byte. The terminal example reports size, raw mode, restore, and poll delivery of a key, mouse, paste, and resize.

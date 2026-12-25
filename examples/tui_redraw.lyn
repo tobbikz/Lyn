@@ -1,8 +1,8 @@
 m/tui_redraw
 i/tui
 
-/// Redraw timing for the same 40x8 screen as bench/ratatui drawbench.
-///   LYN_ROOT=/datos/Proyectos/lyn lyn examples/tui_redraw.lyn
+/// Redraw timing for a 40x8 screen.
+///   LYN_ROOT=$PWD lyn examples/tui_redraw.lyn
 
 f/now_ns()>I/io,ffi{
   ts:=ffi_mem(16)

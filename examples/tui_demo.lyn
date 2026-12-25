@@ -1,8 +1,8 @@
 m/tui_demo
 i/tui
 
-/// Denser and clearer mixer screen than bench/ratatui demo.
-///   LYN_ROOT=/datos/Proyectos/lyn lyn examples/tui_demo.lyn
+/// Mixer screen used by the TUI check.
+///   LYN_ROOT=$PWD lyn examples/tui_demo.lyn
 
 f/main()>U/io,ffi{
   area:=tui.rect(0,0,72,22)

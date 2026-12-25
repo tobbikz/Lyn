@@ -1,5 +1,4 @@
 /target
-bench/ratatui/target/
 .lyn/
 .lyn-vendor/
 .cursor/
