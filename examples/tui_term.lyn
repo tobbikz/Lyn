@@ -1,0 +1,47 @@
+m/tui_term
+i/tui
+
+/// Terminal size, raw/restore, and poll delivery on a pty.
+///   python3 bench/term_run.py lyn
+
+f/echo_on()>I/io,ffi{
+  saved:=ffi_mem(60)
+  r:=ffi_int(ffi_sym(0,"ioctl"),[0,21505,saved])
+  fl:=ffi_get(saved,12,4)
+  on:=0
+  ?((fl/8)-(fl/8/2)*2)==1{on=1}
+  freed:=ffi_free(saved)
+  ?r<0{^0}
+  ^on
+}
+
+f/wait(cols_was:I,rows_was:I)>Event/io,ffi{
+  got:=tui.none()
+  @got.kind==0{
+    got=tui.poll_watch(200,cols_was,rows_was)
+  }
+  ^got
+}
+
+f/main()>U/io,ffi{
+  cols0:=tui.cols()
+  rows0:=tui.rows()
+  print(str_join(["size ",str_int(cols0)," ",str_int(rows0)],""))
+  saved:=ffi_mem(60)
+  raw_ok:=tui.raw(saved)
+  print(str_join(["raw ",str_int(echo_on())],""))
+  rest_ok:=tui.restore(saved)
+  print(str_join(["restore ",str_int(echo_on())],""))
+  raw_ok=tui.raw(saved)
+  print("ready")
+  key:=wait(0,0)
+  print(str_join(["key ",str_int(key.key)],""))
+  mouse:=wait(0,0)
+  print(str_join(["mouse ",str_int(mouse.x)," ",str_int(mouse.y)," ",str_int(mouse.btn)],""))
+  paste:=wait(0,0)
+  print(str_join(["paste ",paste.ch],""))
+  sized:=wait(cols0,rows0)
+  print(str_join(["resize ",str_int(sized.x)," ",str_int(sized.y)],""))
+  rest_ok=tui.restore(saved)
+  freed:=ffi_free(saved)
+}
