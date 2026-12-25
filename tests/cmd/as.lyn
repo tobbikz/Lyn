@@ -1,4 +1,5 @@
 // A program in assembly, made and run without any other program; and what a mistake looks like.
+// limit: 60
 m/as_test
 i/proc
 i/sys
@@ -18,7 +19,7 @@ f/main()>U/io,fs{
   ok=write_file(b,"\t.text\n\tcall\tnobody_here\n")
   r=proc.run([lyn,"as","-o",out,a,b],[],"",9000)
   print(str_trim(get(r,1)))
-  ok=sys.remove_tree(d)
+  gone:=sys.remove_tree(d)
 }
 // expect: [0, ]
 // expect: [7, made by lyn

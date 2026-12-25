@@ -877,7 +877,8 @@ jrange:
  * kind PKI or PKF, 24 where they are, 32 how many, 8 for how many there is room. Only a variable ever has that kind, one of those in jpk:
  * who wants it as a value finds a list like any other (junpack), and from then on it is one. */
 	.set	PKI, 44
-	.set	NUMISH, 1<<0|1<<1|1<<3|1<<8	/* what counts as a number where one is wanted: nothing, I, B, and an option */
+	.set	NUMISH, 1<<1|1<<3		/* what counts as a number where one is wanted: I and B. Not None, that is null, nor another option */
+	.set	NOTHING, 1<<0|1<<8		/* what is nothing, or an option */
 	.set	ISF, 1<<5|1<<11|1<<13		/* and what an F is: it, and one with its derivative */
 	.set	INSIDE, 1<<4|1<<6|1<<7|1<<8|1<<9|1<<10|1<<12	/* what has something inside, and functions */
 	.set	NQ_DEEP, 20000
@@ -885,6 +886,9 @@ jrange:
 	.set	PKT, 47				/* a text and a map that only this variable has (words.S) */
 	.set	PKM, 48
 	.set	PKR, 49				/* and a list of records (recs.S) */
+	.set	PKV, 50				/* and a list of anything, that list_set changes where it is: 24 the values, 32 how many, 8 for how many there is room, 16 1. Its
+						 * values are never those of a list that somebody else had: they are copied when it becomes this, and when it is a list like
+						 * any other again (nat_unpack) nobody writes there any more. With jlent in 16 it is of who calls */
 	.set	PKS, 46				/* whole numbers of 4 bytes: what a long range gives. Who wants 8 asks nat_wide */
 /* rdi an expression, esi the variable that gets it > eax 1 range(a,b)  2 push(itself,x)  3 str_concat(itself,x), or
  * with another one in the place of itself  4 map_set(itself,k,v)  7 list_set(itself,i,v)  0 another thing */
@@ -2230,9 +2234,25 @@ jcond:
 	jmp	9f
 8:	cmpl	$3, %eax
 	je	.Ljn_any
-9:	call	jftwo
-	EM	0x66,0x0f,0x2e,0xc1
-	leaq	jc_flo(%rip), %rsi
+9:	call	jftwo				/* in xmm0 and xmm1. With what is no number (NaN) every one is false but != : a < b is asked as b > a, */
+	movzbl	64(%rbx), %eax			/* whose flags say no then, and also when it is turned round */
+	movl	$7, %ecx
+	cmpl	$'<', %eax
+	je	91f
+	movl	$3, %ecx
+	cmpl	$'L', %eax
+	jne	92f
+91:	pushq	%rcx
+	EM	0x66,0x0f,0x2e,0xc8		/* ucomisd xmm1,xmm0 */
+	popq	%rax
+	jmp	.Ljn_go
+92:	EM	0x66,0x0f,0x2e,0xc1
+	cmpl	$'=', %eax
+	je	93f
+	cmpl	$'!', %eax
+	jne	94f
+93:	EM	0x0f,0x95,0xc0,0x0f,0x9a,0xc4,0x08,0xe0	/* setne al; setp ah; or al,ah: 0 is only the same number */
+94:	leaq	jc_flo(%rip), %rsi
 .Ljn_cc:
 	movzbl	64(%rbx), %eax
 1:	movzbl	(%rsi), %ecx
@@ -2287,6 +2307,9 @@ jcond:
 	JM	0x8d, 6, W
 	EM	0xba
 	movzbl	64(%rbx), %eax
+	movl	$'N', %ecx			/* `not` */
+	cmpb	$0, 65(%rbx)
+	cmovnel	%ecx, %eax
 	call	je4
 	CALLS	nat_cmp
 	popq	%rdi
@@ -2296,7 +2319,7 @@ jcond:
 	jmp	.Ljn_go
 	.section .rodata
 jc_int:	.byte	'=',4,'!',5,'<',12,'>',15,'L',14,'G',13,0
-jc_flo:	.byte	'=',4,'!',5,'<',2,'>',7,'L',6,'G',3,0
+jc_flo:	.byte	'=',4,'!',5,'<',2,'>',7,'L',6,'G',3,0	/* opt.S turns 2 and 6 round (ocond) */
 jdead:	.string	""
 jk_range: .string "range"
 	.text
@@ -2518,6 +2541,8 @@ jfields:
 	JM	0x8d, 6, W
 	movq	%r12, %rsi
 	JM	0x8d, 7, W
+	cmpq	$0, 56(%rbx)
+	jne	1f
 	CALLS	surf_try
 	EM	0x85,0xc0
 	call	jnewl
@@ -2531,6 +2556,19 @@ jfields:
 	xorl	%esi, %esi
 	movl	$-1, %eax
 	call	jjump
+	movl	%r13d, %edi
+	call	jhere
+	jmp	.Ljv_out
+1:	CALLS	surf_or				/* or_else(x,other): other is only worked out when there is nothing in x */
+	EM	0x85,0xc0
+	call	jnewl
+	movl	%eax, %r13d
+	movl	%eax, %esi
+	movl	$4, %eax
+	call	jjump
+	movq	56(%rbx), %rdi
+	movq	%r12, %rsi
+	call	jval
 	movl	%r13d, %edi
 	call	jhere
 .Ljv_out:
@@ -3744,7 +3782,7 @@ jinl:
 	jmp	.Ljk_yes
 1:	JM	0x8b, 1				/* its tag: a list of any kind? */
 	EM	0x48,0xb8
-	movabsq	$1<<4|7<<44|1<<PKR, %rax	/* PKI PKF PKS */
+	movabsq	$1<<4|7<<44|1<<PKR|1<<PKV, %rax	/* PKI PKF PKS */
 	call	je8
 	EM	0x48,0x0f,0xa3,0xc8,0x0f,0x92,0xc0,0x0f,0xb6,0xc0
 	jmp	.Ljk_yes
@@ -4698,7 +4736,7 @@ jrdx:
 	cmpl	$11, %eax
 	je	6f
 	cmpl	$15, %eax
-	je	6f
+	je	61f
 	cmpl	$7, %eax
 	je	4f
 	cmpl	$12, %eax
@@ -4717,6 +4755,9 @@ jrdx:
 6:	movq	48(%rbx), %rdi
 	call	jrdx
 	jmp	9f
+61:	cmpq	$0, 56(%rbx)			/* or_else(x,other), and x? has no other */
+	jne	3b
+	jmp	6b
 4:	movslq	80(%rbx), %r12
 	movq	72(%rbx), %r13
 	jmp	51f
@@ -6637,7 +6678,7 @@ jfree:
 	cmpl	$11, %eax
 	je	6f
 	cmpl	$15, %eax
-	je	6f
+	je	3b
 	cmpl	$7, %eax
 	je	7f
 	cmpl	$12, %eax
@@ -8628,16 +8669,108 @@ nat_truth:
 	cmpl	$3, %ecx
 	je	1f
 	xorl	%eax, %eax
+	testl	$~8, %ecx
+	je	nat_nocond
 	cmpl	$2, %ecx
-	jne	1f
+	jne	2f
 	movq	16(%rdi), %rcx
 	testq	%rcx, %rcx
 	je	1f
 	movzbl	(%rcx), %eax
 1:	ret
+2:	cmpl	$5, %ecx			/* an F, that nobody knew before: is it not 0? */
+	jne	1b
+	pxor	%xmm0, %xmm0
+	ucomisd	8(%rdi), %xmm0
+	setne	%al
+	setp	%cl
+	orb	%cl, %al
+	movzbl	%al, %eax
+	ret
 
-/* rdi rsi two values, edx the sign > eax 1 or 0 */
+/* what the value rdi is, in words that a person knows > rax; rdx and the rest stay */
+nat_what:
+	leaq	n_nothing(%rip), %rax
+	cmpl	$0, (%rdi)
+	je	1f
+	movq	16(%rdi), %rax			/* None, Some, or a value of an enum of the program: its name */
+	cmpl	$8, (%rdi)
+	je	1f
+	movl	(%rdi), %edi
+	jmp	n_tagof
+1:	ret
+nat_nocond:
+	andq	$-16, %rsp
+	call	nat_what
+	movq	%rax, %rsi
+	leaq	n_cond(%rip), %rdi
+	xorl	%eax, %eax
+	call	die
+	.section .rodata
+n_nothing: .string "nothing"
+n_cond:	.string	"E321: a condition is a B, and here it is %s: say what is asked, as in x!=None"
+	.text
+
+/* rdi rsi two values, edx the sign, or N: `not` of the first one, and the other is false > eax 1 or 0 */
 	.type	nat_cmp, @function
+/* surf_cmp, that knows that a NaN is like nothing: rdi where, rsi rdx two values, ecx the sign > eax 1 and the answer at 8(rdi), or 0 */
+nat_scmp:
+	movl	$ISF, %eax
+	movl	(%rsi), %r8d
+	movl	(%rdx), %r9d
+	btq	%r8, %rax
+	jc	1f
+	btq	%r9, %rax
+	jnc	surf_cmp
+	cmpl	$1, %r8d			/* an I beside an F */
+	jne	surf_cmp
+	cvtsi2sdq 8(%rsi), %xmm0
+	movsd	8(%rdx), %xmm1
+	jmp	3f
+1:	movsd	8(%rsi), %xmm0
+	btq	%r9, %rax
+	jc	2f
+	cmpl	$1, %r9d
+	jne	surf_cmp
+	cvtsi2sdq 8(%rdx), %xmm1
+	jmp	3f
+2:	movsd	8(%rdx), %xmm1
+3:	xorl	%eax, %eax
+	xorl	%edx, %edx
+	cmpl	$'=', %ecx
+	je	4f
+	cmpl	$'!', %ecx
+	je	5f
+	cmpl	$'<', %ecx
+	je	6f
+	cmpl	$'>', %ecx
+	je	7f
+	cmpl	$'L', %ecx
+	je	8f
+	ucomisd	%xmm1, %xmm0
+	setae	%al
+	jmp	9f
+4:	ucomisd	%xmm1, %xmm0
+	sete	%al
+	setnp	%dl
+	andl	%edx, %eax
+	jmp	9f
+5:	ucomisd	%xmm1, %xmm0
+	setne	%al
+	setp	%dl
+	orl	%edx, %eax
+	jmp	9f
+6:	ucomisd	%xmm0, %xmm1
+	seta	%al
+	jmp	9f
+7:	ucomisd	%xmm1, %xmm0
+	seta	%al
+	jmp	9f
+8:	ucomisd	%xmm0, %xmm1
+	setae	%al
+9:	movq	%rax, 8(%rdi)
+	movl	$1, %eax
+	ret
 nat_cmp:
 	pushq	%rbx
 	pushq	%r12
@@ -8646,7 +8779,12 @@ nat_cmp:
 	movq	%rdi, %rbx
 	movq	%rsi, %r12
 	movl	%edx, %r13d
-	cmpl	$2, (%rbx)
+	cmpl	$'N', %edx
+	jne	11f
+	testl	$~8, (%rbx)
+	je	nat_nocond
+	movl	$'=', %r13d
+11:	cmpl	$2, (%rbx)
 	jne	1f
 	cmpl	$2, (%r12)
 	jne	1f
@@ -8660,7 +8798,7 @@ nat_cmp:
 	movq	%rbx, %rsi
 	movq	%r12, %rdx
 	movl	%r13d, %ecx
-	call	surf_cmp
+	call	nat_scmp
 	testl	%eax, %eax
 	je	2f
 	movl	8(%rsp), %eax
@@ -8669,7 +8807,7 @@ nat_cmp:
 	je	23f
 	cmpl	$'!', %r13d
 	jne	24f
-23:	movl	$INSIDE, %eax			/* one that has something inside, or a function */
+23:	movl	$INSIDE|NOTHING, %eax		/* one that has something inside, or a function, or is nothing */
 	movl	(%rbx), %ecx
 	movl	(%r12), %edx
 	btq	%rcx, %rax
@@ -8677,8 +8815,6 @@ nat_cmp:
 	btq	%rdx, %rax
 	jnc	22f
 25:	call	nat_eq
-	cmpl	$2, %eax			/* None beside a number or a B: it counts as 0, #709 */
-	je	22f
 	cmpl	$'=', %r13d
 	je	9f
 	xorl	$1, %eax
@@ -8732,11 +8868,11 @@ nat_cmp:
 	ret
 
 8:	andq	$-16, %rsp
-	movl	(%rbx), %edi
-	call	n_tagof
+	movq	%rbx, %rdi
+	call	nat_what
 	movq	%rax, %rdx
-	movl	(%r12), %edi
-	call	n_tagof
+	movq	%r12, %rdi
+	call	nat_what
 	movq	%rax, %rcx
 	movl	%r13d, %eax
 	leaq	n_lt(%rip), %rsi
@@ -8753,8 +8889,7 @@ nat_cmp:
 	xorl	%eax, %eax
 	call	die
 
-/* are the values rbx and r12 equal, when one of them has something inside, or is a function? > eax 1, 0, or 2 when one is None and the other a
- * number or a B, that is not said here. Lists: what they have, in order. Maps, and records of the same name: each name, in any order. Enums:
+/* are the values rbx and r12 equal, when one of them has something inside, or is a function? > eax 1, 0. Lists: what they have, in order. Maps, and records of the same name: each name, in any order. Enums:
  * the name and what it carries. An I and an F there are compared as numbers, and anything else only with its own kind */
 	.type	nat_eq, @function
 nat_eq:
@@ -8776,13 +8911,7 @@ nat_eq:
 	addq	$8, %rsp
 	testl	%eax, %eax
 	jne	3f
-	cmpl	$2, (%rbx)			/* null=="" is false */
-	je	4f
-	cmpl	$2, (%r12)
-	je	4f
-	movl	$2, %eax
-	ret
-4:	xorl	%eax, %eax
+	xorl	%eax, %eax			/* null=="" and null==0 are false */
 	ret
 3:	movl	$0, nq_deep(%rip)
 	movq	%rbx, %rdi
@@ -8856,7 +8985,7 @@ nq_num:						/* as == does outside of a list */
 	movq	%rdi, %rsi
 	movq	%rsp, %rdi
 	movl	$'=', %ecx
-	call	surf_cmp
+	call	nat_scmp
 	movl	8(%rsp), %eax
 	addq	$56, %rsp
 	ret
@@ -9149,6 +9278,8 @@ nat_bin:
 	movq	%rdi, %rbx
 	movq	8(%rsi), %r12
 	movq	8(%rdx), %r13
+	pushq	16(%rdx)			/* the name of an option, for who is told of it */
+	pushq	16(%rsi)
 	pushq	%rcx
 	movl	(%rdx), %eax
 	shlq	$32, %rax
@@ -9161,6 +9292,8 @@ nat_bin:
 	movl	4(%rsp), %edi
 	addq	$8, %rsp
 	popq	%rdx
+	popq	%r8
+	popq	%r9
 	testl	%eax, %eax
 	jne	9f
 	movl	$ISF, %eax
@@ -9201,12 +9334,16 @@ nat_bin:
 	popq	%rbx
 	ret
 5:	movl	%edi, %ecx
-/* a text, a list, a map, a record or a function (what it is: ecx) in the operation edx */
+	movq	%r9, %r8
+/* a text, a list, a map, a record, a function or None (what it is: ecx, r8 the name of an option) in the operation edx */
 nat_nonum:
 	andq	$-16, %rsp
 	movzbl	%dl, %esi
-	movl	%ecx, %edi
-	call	n_tagof
+	subq	$48, %rsp
+	movl	%ecx, (%rsp)
+	movq	%r8, 16(%rsp)
+	movq	%rsp, %rdi
+	call	nat_what
 	movq	%rax, %rdx
 	leaq	n_nonum(%rip), %rdi
 	xorl	%eax, %eax
@@ -9320,17 +9457,17 @@ nat_guard:
 	andq	$-16, %rsp
 	movl	(%rdi), %eax
 	leaq	ng_names(%rip), %rcx
-	movl	$12, %edx
-	cmpl	%edx, %eax
-	cmova	%edx, %eax
 	leaq	(%rcx,%rax,8), %rdx
-	leaq	ng_text(%rip), %rdi
+	cmpl	$6, %eax
+	jbe	1f
+	call	nat_what
+	movq	%rax, %rdx
+1:	leaq	ng_text(%rip), %rdi
 	xorl	%eax, %eax
 	call	die
 	.section .rodata
 ng_text: .string "E312: %s gave %s, and that is not what it says it gives"
 ng_names: .ascii "nothing\0Int\0\0\0\0\0Str\0\0\0\0\0Bool\0\0\0\0List\0\0\0\0Float\0\0\0a record\0"
-	.skip	64
 	.text
 
 /* a kit: rdi where, rsi its row, rdx expressions, ecx how many */
@@ -9743,7 +9880,32 @@ nat_wants:					/* the variable at rdi, a list of numbers that grows, will have r
 	movl	$1, %r12d
 	jmp	33f
 nat_push:
-	call	nat_wide
+	cmpl	$PKV, (%rdi)
+	jne	11f
+	cmpq	$1, 16(%rdi)
+	jne	11f
+	movslq	32(%rdi), %rax
+	cmpq	8(%rdi), %rax
+	jge	12f
+10:	leaq	(%rax,%rax,4), %rcx
+	movq	24(%rdi), %rdx
+	leaq	(%rdx,%rcx,8), %rcx
+	incq	%rax
+	movq	%rax, 32(%rdi)
+	movups	(%rsi), %xmm0
+	movups	16(%rsi), %xmm1
+	movq	32(%rsi), %rax
+	movups	%xmm0, (%rcx)
+	movups	%xmm1, 16(%rcx)
+	movq	%rax, 32(%rcx)
+	ret
+12:	pushq	%rsi
+	leaq	8(%rax,%rax), %rsi
+	call	nat_vcopy
+	popq	%rsi
+	movslq	32(%rdi), %rax
+	jmp	10b
+11:	call	nat_wide
 	pushq	%rbx
 	pushq	%r12
 	pushq	%r13
@@ -9859,8 +10021,8 @@ nat_push:
 jn_push: .string "E319: `push` takes L as argument 1, and here it gets %s"
 	.text
 
-/* l = list_set(l, i, v): rdi the variable, rsi rdx values that are not it. A list of numbers that only this variable has gets it where it is; one that others have
- * is copied the first time, as numbers together. The rest, and what is wrong, is as list_set says it */
+/* l = list_set(l, i, v): rdi the variable, rsi rdx values that are not it. A list that only this variable has gets it where it is; one that others have
+ * is copied the first time, numbers of one kind as numbers together, anything else as a PKV. What is wrong is as list_set says it */
 	.type	nat_listput, @function
 nat_listput:
 	cmpl	$1, (%rsi)
@@ -9871,6 +10033,8 @@ nat_listput:
 	jae	9f
 	call	nat_wide
 	movl	(%rdi), %eax
+	cmpl	$PKV, %eax
+	je	11f
 	subl	$PKI, %eax
 	jb	4f
 	cmpl	$PKF-PKI, %eax
@@ -9899,11 +10063,11 @@ nat_listput:
 	cmpl	$1, %eax
 	je	5f
 	cmpl	$5, %eax
-	jne	9f
+	jne	12f
 5:	movq	24(%rdi), %r9
 	movq	%r8, %r10
 6:	cmpl	%eax, (%r9)
-	jne	9f
+	jne	12f
 	addq	$40, %r9
 	decq	%r10
 	jne	6b
@@ -9936,6 +10100,26 @@ nat_listput:
 	popq	%rdx
 	popq	%rdi
 	jmp	2b
+11:	cmpq	$1, 16(%rdi)			/* a list of anything */
+	je	13f
+12:	pushq	%rdx
+	pushq	%rcx
+	subq	$8, %rsp
+	movq	%r8, %rsi
+	call	nat_vcopy
+	addq	$8, %rsp
+	popq	%rcx
+	popq	%rdx
+13:	leaq	(%rcx,%rcx,4), %rcx
+	movq	24(%rdi), %rax
+	leaq	(%rax,%rcx,8), %rcx
+	movups	(%rdx), %xmm0
+	movups	16(%rdx), %xmm1
+	movq	32(%rdx), %rax
+	movups	%xmm0, (%rcx)
+	movups	%xmm1, 16(%rcx)
+	movq	%rax, 32(%rcx)
+	ret
 9:	pushq	%rbx
 	pushq	%r12
 	pushq	%r13
@@ -10008,7 +10192,9 @@ nat_lend:
 	movups	%xmm1, 16(%rdi)
 	movq	%rax, 32(%rdi)
 	ret
-2:	cmpl	$PKS, (%rsi)
+2:	cmpl	$PKV, (%rsi)
+	je	3f
+	cmpl	$PKS, (%rsi)
 	ja	4f
 	jb	3f
 	xchgq	%rdi, %rsi
@@ -10037,7 +10223,12 @@ nat_lendl:					/* to `for`: it has to be a list */
 	pushq	%rdi
 	call	nat_lend
 	popq	%rdi
-	movl	(%rdi), %eax
+	cmpl	$PKV, (%rdi)			/* nobody writes there while it goes on, and it gives each one away as a copy */
+	jne	2f
+	movq	$4, (%rdi)
+	movq	$0, 8(%rdi)
+	movq	$0, 16(%rdi)
+2:	movl	(%rdi), %eax
 	cmpl	$4, %eax
 	je	1f
 	cmpl	$PKI, %eax
@@ -10125,14 +10316,52 @@ nat_unpack:
 	ret
 9:	cmpl	$PKR, (%rdi)
 	je	nat_unrows
+	cmpl	$PKV, (%rdi)
+	je	10f
 	movq	$12, (%rdi)
+	ret
+10:	cmpq	$1, 16(%rdi)
+	je	11f
+	movslq	32(%rdi), %rsi			/* lent: the other one goes on writing there */
+	call	nat_vcopy
+11:	movq	$4, (%rdi)
+	movq	$0, 8(%rdi)
+	movq	$0, 16(%rdi)
+	ret
+/* the variable at rdi, a list of values: they go to a place of its own with room for rsi, and it is a PKV. rdi and what is not lost in a call stay */
+nat_vcopy:
+	pushq	%rbx
+	pushq	%r12
+	subq	$8, %rsp
+	movq	%rdi, %rbx
+	movq	%rsi, %r12
+	leaq	(%rsi,%rsi,4), %rdi
+	shlq	$3, %rdi
+	call	aalloc
+	movslq	32(%rbx), %rcx
+	movq	24(%rbx), %rsi
+	movq	%rax, %rdi
+	leaq	(%rcx,%rcx,4), %rcx
+	QCOPY
+	movslq	32(%rbx), %rcx
+	leaq	(%rcx,%rcx,4), %rcx
+	shlq	$3, %rcx
+	subq	%rcx, %rdi
+	movq	%rdi, 24(%rbx)
+	movq	%r12, 8(%rbx)
+	movq	$1, 16(%rbx)
+	movq	$PKV, (%rbx)
+	movq	%rbx, %rdi
+	addq	$8, %rsp
+	popq	%r12
+	popq	%rbx
 	ret
 
 /* get: rdi where, rsi a list, rdx which */
 nat_get:
 	cmpl	$4, (%rsi)
 	jne	3f
-	movslq	32(%rsi), %rax
+4:	movslq	32(%rsi), %rax
 	cmpq	%rax, %rdx
 	jae	2f
 	leaq	(%rdx,%rdx,4), %rax
@@ -10150,7 +10379,9 @@ nat_get:
 2:	movq	%rdx, %rdi
 	movq	%rax, %rsi
 	jmp	get_out
-3:	xchgq	%rdi, %rsi
+3:	cmpl	$PKV, (%rsi)
+	je	4b
+	xchgq	%rdi, %rsi
 	cmpl	$PKR, (%rdi)
 	je	31f
 	call	nat_wide
@@ -11038,6 +11269,24 @@ nat_meth:
 	UNFRAME
 	ret
 
+/* the function rsi takes r9 as argument ecx+1, and gets the value rdi */
+nat_noarg:
+	andq	$-16, %rsp
+	call	nat_what
+	movq	%rax, %r8
+	leal	1(%rcx), %ecx
+	movq	%r9, %rdx
+	movq	8(%rsi), %rsi
+	leaq	nl_arg(%rip), %rdi
+	xorl	%eax, %eax
+	call	die
+	.section .rodata
+nl_arg:	.string	"E319: `%s` takes %s as argument %d, and here it gets %s"
+nl_i:	.string	"I"
+nl_b:	.string	"B"
+nl_f:	.string	"F"
+	.text
+
 /* a call whose arguments are not of the kinds that the function says, as those that come from json: the same function, made so that it
  * takes anything. rdi rsi rdx ecx as for fn_call */
 	.type	nat_loose, @function
@@ -11047,7 +11296,28 @@ nat_loose:
 	movq	%rsi, %r12
 	movq	%rdx, %r13
 	movl	%ecx, %r14d
-	movq	24(%rsi), %rax			/* an I where it takes an F: with that F it is a call like any other */
+	movq	24(%rsi), %rax			/* None is no number and no B: it ends here, and not where the function works with it */
+	xorl	%ecx, %ecx
+	movq	%rdx, %rdi
+1:	cmpl	32(%rsi), %ecx
+	jge	3f
+	testl	$~8, (%rdi)
+	jne	2f
+	movl	8(%rax), %r8d
+	leaq	nl_i(%rip), %r9
+	cmpl	$1, %r8d
+	je	nat_noarg
+	leaq	nl_b(%rip), %r9
+	cmpl	$3, %r8d
+	je	nat_noarg
+	leaq	nl_f(%rip), %r9
+	cmpl	$4, %r8d
+	je	nat_noarg
+2:	addq	$16, %rax
+	addq	$40, %rdi
+	incl	%ecx
+	jmp	1b
+3:	movq	24(%rsi), %rax			/* an I where it takes an F: with that F it is a call like any other */
 	movl	32(%rsi), %ecx
 4:	decl	%ecx
 	js	9f

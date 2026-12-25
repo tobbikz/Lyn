@@ -40,8 +40,8 @@ Lyn does not have, or a text that is not closed, nothing more of that file is re
 
 `E300` a function that does not exist · `E303` a wrong number of arguments, built-ins too · `E304` `break` or `continue` outside of a loop ·
 `E311` an effect (`/io`, `/fs`, `/net`) that a called function has and this one does not declare, or a name that nothing gives a value to.
-`E305` a field, or a method, that a record does not have · `E306` a record made without one of its fields · `E307` a field given twice ·
-`E308` a type or a record that nobody declares, or of a module that this one does not import. `Option` and `Result` are names of types until #709 and #710 say what they are ·
+`E305` a field, or a method, that a record does not have, or of what is no record (a number, a list, a `Result` that nobody opened) · `E306` a record made without one of its fields · `E307` a field given twice ·
+`E308` a type or a record that nobody declares, or of a module that this one does not import. `Option` has one type, `Option[I]`, and `Result` two, `Result[I,S]`: what `Ok` carries and what `Err` does ·
 `E309` a field that gets a value of another type than the one it declares ·
 `E310` a list or a map whose things are of another type than the function says that it takes, or gives (`L[S]` where there is `L[I]`), and another
 record than the one that it takes, although it has the same fields.
@@ -49,13 +49,14 @@ record than the one that it takes, although it has the same fields.
 `?` or a `#` that is last. A loop gives nothing, unless it is `@true` without a `break`; a `#` needs a case for everything (`_`, or each one of an enum).
 `E314` a function that is not `.f/`, used from another module · `E315` two functions, types, parameters or fields with the same name.
 `E319` a function of the language that gets something that it does not take: `str_len(5)`, `abs(2.5)`. When it is not known before (json), the program ends with the
-same `E319` where it runs.
+same `E319` where it runs. A loop over what is no list, and a call of what is no function, are `E319` too.
 `E320` `+`, `-`, `*` or `/` of what is no number · `E321` a condition (`?`, `@`, `&&`, `||`) that is not a `B`, `<` or `>` of other things than two numbers or two texts,
 and `==` of two types: a list and a map, `L[I]` and `L[S]`, two records with other names, a `B` and a text, or of functions. A number and a text are equal when they are written the same.
 `==` and `!=` look inside: two lists are equal when they have equal things in the same order, two maps when they have the same names with equal values, in any order, two records of one
 type when each field is equal, and two values of an enum when they are the same one and carry equal things. Inside, an `I` and an `F` are compared as numbers, and anything else only
 with its own type: `[1]==["1"]` from json is false. An object of json is as a map. `None`, that is what `null` and a text that is no json
-give, is only equal to `None`: `null==""` is false. Beside an `I`, an `F` or a `B` it still counts as 0, until #709 says what an option is. When a function is found in there, it is `E321`.
+give, is only equal to `None`: `null==""` and `null==0` are false. It is no number and no B: in a sum (`E320`), an order or a condition (`E321`), as an argument (`E319`), or given by a function that says a number (`E312`) it ends the program there. When a function is found in there, it is `E321`.
+What is no number (`inf-inf`, `0.0/0.0`) is as IEEE 754 says: `==` `<` `<=` `>` `>=` with it are false, also with itself and inside of a list, and `!=` is true: `x!=x` asks for it. `str_float` says `nan`, `inf` and `-inf`; json has none of them, and `json_stringify` gives `null`.
 In json, where nobody knows before, `E320` and the `E321` of `<` and `>` end the program where they run.
 A closure has no types that are written: what it does is looked at for each call of its name, so `h:=|x|x+1` takes `h(1)` and `h(1.5)`, and `h("a")` is `E319`; `h(1,2)` is `E303`.
 Only where `--check` sees which one it is, a variable of the same function: of one that is a parameter, or in a field, it says nothing.
@@ -87,10 +88,17 @@ A whole number that is written where an `F` is declared is that `F`: `1`, `-3`, 
 so it is beside an `F` in `+ - * /` and comparisons: `2*x+1`. Anything else of type `I` is refused there (`E309`, `E310`, `E318`; a comparison knows both): `to_float(n)`.
 `1/2*x` is refused too, because `1/2` is 0: `1.0/2`. `E317` is a written number that no `F` is, over 2^53. What nobody knows before it runs is not said:
 an `I` that gets to an `F` then (json, a function in a variable, a list with both) is made that `F` when it gets there.
+`E327` a match that has no case for something that can come: `Err`, `None`, one of the enum, or one inside of another as in `Some(Err(e))`. `_>{}` is for all that is left ·
+`E328` a case that the type does not have: `Dot` in a match of a `P`, `Some` in one of a `Result`, or a name in lower case alone, that takes nothing ·
+`E329` `?` and `or_else` open an `Option` or a `Result` and nothing else; and `?` hands up what is wrong, so the function where it is, or the closure, has to say in its head an
+`Option`, or a `Result` with the same type of `Err`. In `main` nobody is there to get it: a match says what to do. When nobody knows before it runs, the program ends with the same `E329` ·
+`E332` a `Result` that a line gives and nobody looks at. A `Result` or an `Option` does not count, does not compare with what it carries and is no condition: `E320` and `E321` say to open it first ·
+`E333` `json_stringify` of a `Result`: who reads it could not tell an `Ok` from an `Err`. An `Option` goes as what it has, or `null` ·
+`E334` `or_else(x,other)` gives what `x` carries, or `other`, and both are of one type. `other` is only worked out when there is nothing in `x`; a value that is none of the two (json) is given as it is, and `null` gives `other`. [MATCH.md](MATCH.md) shows all of it.
 `E330` a name that is kept for something that is not made yet: nobody gets an answer from it. [BUILTINS.md](BUILTINS.md) has all of them.
 `E340` a text that comes from outside (a file, the network, another program, a data base, or a guess) gets to the path of a file, a question of SQL, a command (what comes after `sh -c` in a list too), the name of a
 program or HTML: the message says where it came from and by which functions it went. `E341` it was verified, but for something else. `E342` a function says that it verifies, and it looks at
-nothing. `E343` a use that there is not: `path`, `sql`, `shell`, `program`, `html` and `url`. Also `lyn FILE` ends with them. [MARKS.md](MARKS.md) has all of it.
+nothing. `E343` a use that there is not, or a `V` that says none (`V[S]`): `path`, `sql`, `shell`, `program`, `html` and `url`. Also `lyn FILE` ends with them. [MARKS.md](MARKS.md) has all of it.
 Each of these messages has a program that shows it in `tests/dogfood/check_each_rule.lyn`, that fails when one has none.
 It compiles the whole file, also a module without `main`. `--aot` looks at all of it before it builds: what `--check` refuses is not built. `--check` never runs the program, and neither do `--safe-check`, that also follows who has each value in `main`,
 and `lyn --hot-patch BASE PATCH`, that says if BASE stands with the functions of PATCH in the place of its own, those of the same module and name.
@@ -180,7 +188,7 @@ lyn script.lyn one two                              # args() is ["one","two"]
 lyn tools/patch.lyn FILE OLD_FILE NEW_FILE [COUNT]  # exact, counted replacement
 ```
 
-`push(list, value)` adds to the end of a list. `l = list_set(l, i, v)` writes in its place when `l` has numbers of one kind; of other things it copies the list. `json_parse` reads all of JSON: escapes, nested
+`push(list, value)` adds to the end of a list. `l = list_set(l, i, v)` writes in its place, when nobody else has that list; if not it copies it once. `json_parse` reads all of JSON: escapes, nested
 objects, arrays, decimals, `true`, `null`. `map_or(m, key, other)` reads a map, record or JSON
 object with a default. `keys(m)` gives its names in order. `json_ok(text)` says whether all of a
 text is JSON, as RFC 8259 writes it: not `007`, `1.`, `[1,]`, `"\x"` nor a text with an end of line in it. `json_parse` of what is no JSON, or has something after it
@@ -199,7 +207,8 @@ shares this terminal, `start` keeps pipes open and `leave` lets it go on alone.
 `std/net.lyn` opens TCP connections with a time limit and reads lines or exact pieces from them;
 `std/http.lyn` asks one HTTP question on such a connection. `std/web.lyn` does both for an
 address, `https://` too: `web.fetch("GET", url, [], "", 20000)` gives the status and the body.
-`web.save(url, path, 60000)` brings a file: it follows redirections and uses the proxy of the system.
+`web.save(url, path, 60000)` brings a file: it follows redirections and uses the proxy of the system. All of them give a `Result`: `Ok` with it, or `Err` with the
+reason ([which](../std/README.md)).
 
 `std/hash.lyn` has SHA-256, 384 and 512, SHA-1, MD5, HMAC, PBKDF2 and base64; `std/scram.lyn` signs in
 with SCRAM. `std/tls.lyn` is a TLS client, 1.3 and 1.2 (ChaCha20-Poly1305 or

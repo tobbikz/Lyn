@@ -1,0 +1,70 @@
+// expect: ok
+// limit: 60
+/// #753, docs/RESULTS.md 13: a head that says >Option[V[S,path]] or >Result[V[S,path],S] makes a verifier, what its Err has is looked at apart, and a V without a use is E343.
+/// The last ones are of mk_calm (marks.S), that sees in a small program that nothing can be marked: before() has marks, so they go without it.
+m/marks_results
+i/proc
+i/sys
+
+f/before()>S{
+  ^"m/a\nf/ok(s:Tn[S])>Option[V[S,path]]{\n ?str_contains(s,\"/\"){^None}\n ^Some(s)\n}\nf/re(s:Tn[S])>Result[V[S,path],S]{\n ?str_contains(s,\"/\"){^Err(s)}\n ^Ok(s)\n}\nf/both(s:Tn[S])>Result[V[S,path],V[S,html]]{\n ?str_contains(s,\"/\"){^Err(s)}\n ^Ok(s)\n}\nf/given()>Option[Tn[S]]{^Some(\"a\")}\nf/save(p:Option[V[S,path]])>U/io,fs{#p{Some(x)>{write_file(x,\"\")} None>{}}}\nf/up(s:Tn[S])>Result[V[S,path],S]{\n x:=re(s)?\n ^Ok(x)\n}\nf/deep(s:Tn[S])>Option[Result[V[S,path],S]]{\n ?s==\"\"{^None}\n ^Some(re(s))\n}\n"
+}
+/// a program, and what is said of it
+f/rows()>L[L[S]]{
+  ^[
+    ["f/main()>U/io,fs{\n t:=read_file(\"a\")\n #ok(t){Some(p)>{write_file(p,t)} None>{}}\n}\n","check ok"],
+    ["f/main()>U/io,fs{\n t:=read_file(\"a\")\n write_file(or_else(ok(t),\"x\"),t)\n}\n","check ok"],
+    ["f/main()>U/io,fs{\n t:=read_file(\"a\")\n write_file(or_else(ok(t),t),t)\n}\n","E340"],
+    ["f/main()>U/io,fs{\n t:=read_file(\"a\")\n z:=sh_eval(or_else(ok(t),\"ls\"))\n}\n","E341"],
+    ["f/main()>U/io,fs{\n t:=read_file(\"a\")\n #re(t){Ok(p)>{write_file(p,t)} Err(e)>{print(e)}}\n}\n","check ok"],
+    ["f/main()>U/io,fs{\n t:=read_file(\"a\")\n #re(t){Ok(p)>{} Err(e)>{write_file(e,\"\")}}\n}\n","E340"],
+    ["f/main()>U/io,fs{\n t:=read_file(\"a\")\n #re(t){Ok(p)>{z:=sql_eval(p)} Err(e)>{}}\n}\n","E341"],
+    ["f/main()>U/io,fs{\n t:=read_file(\"a\")\n #both(t){Ok(p)>{write_file(p,\"\")} Err(e)>{z:=html_write(\"a\",e)}}\n}\n","check ok"],
+    ["f/main()>U/io,fs{\n t:=read_file(\"a\")\n #both(t){Ok(p)>{z:=html_write(\"a\",p)} Err(e)>{}}\n}\n","E341"],
+    ["f/main()>U/io,fs{\n t:=read_file(\"a\")\n #both(t){Ok(p)>{} Err(e)>{write_file(e,\"\")}}\n}\n","E341"],
+    ["f/main()>U/io,fs{\n t:=read_file(\"a\")\n write_file(or_else(given(),\"b\"),\"\")\n}\n","E340"],
+    ["f/main()>U/io,fs{\n t:=read_file(\"a\")\n save(ok(t))\n}\n","check ok"],
+    ["f/main()>U/io,fs{\n t:=read_file(\"a\")\n save(Some(t))\n}\n","E340: `save` takes a path"],
+    ["f/main()>U/io,fs{\n t:=read_file(\"a\")\n save(Some(\"b\"))\n}\n","check ok"],
+    ["f/main()>U/io,fs{\n t:=read_file(\"a\")\n save(None)\n}\n","check ok"],
+    ["f/main()>U/io,fs{\n t:=read_file(\"a\")\n #up(t){Ok(p)>{write_file(p,t)} Err(e)>{print(e)}}\n}\n","check ok"],
+    ["f/main()>U/io,fs{\n t:=read_file(\"a\")\n #up(t){Err(e)>{write_file(e,\"\")} _>{}}\n}\n","E340"],
+    ["f/main()>U/io,fs{\n t:=read_file(\"a\")\n #deep(t){Some(Ok(p))>{write_file(p,t)} _>{}}\n}\n","check ok"],
+    ["f/main()>U/io,fs{\n t:=read_file(\"a\")\n #deep(t){Some(Err(p))>{write_file(p,t)} _>{}}\n}\n","E340"],
+    ["f/b(s:S)>Option[V[S,path]]{^Some(s)}\nf/main()>U{}\n","E342: `b`"],
+    ["f/b(s:S)>Result[V[S,path],S]{^Ok(s)}\nf/main()>U{}\n","E342: `b`"],
+    ["f/danger(c:V[S])>U/io{print(c)}\nf/main()>U/io{danger(taint(\"rm\"))}\n","E343: `V` in a type"],
+    ["f/d(c:V)>U/io{print(c)}\nf/main()>U{}\n","E343"],
+    ["f/d(c:S)>V[S]{^c}\nf/main()>U{}\n","E343"],
+    ["r/Q{c:L[V[S]]}\nf/main()>U{}\n","E343"],
+    ["f/d(c:S)>Option[V[S]]{^Some(c)}\nf/main()>U{}\n","E343"],
+    ["f/d(c:V[S,zork])>U{}\nf/main()>U{}\n","E343: V[T,zork]"],
+    ["f/d(c:S)>I{x:=(c:V[S]) ^1}\nf/main()>U{}\n","E343"],
+    ["f/s2(p:Option[V[S,path]])>U/io{#p{Some(x)>{z:=sh_eval(x)} _>{}}}\nf/main()>U{}\n","E341"],
+    ["f/s2(p:Result[V[S,path],Tn[S]])>U/io,fs{#p{Err(x)>{write_file(x,\"\")} _>{}}}\nf/main()>U{}\n","E340"],
+    ["f/s2(p:Result[V[S,path],Tn[S]])>U/io,fs{#p{Ok(x)>{write_file(x,\"\")} _>{}}}\nf/main()>U{}\n","check ok"],
+    ["f/j(s:S)>Option[V[S,path]]{\n ?s==\"\"{^None}\n ^json_parse(s)\n}\nf/main()>U/io,fs{#j(read_file(\"a\")){Some(x)>{write_file(x,\"\")} _>{}}}\n","check ok"],
+    ["f/main()>U/io,fs{\n g:=get([|v|write_file(v,\"\")],0)\n g(taint(\"b\"))\n}\n","E340"],
+    ["f/d(print:Fn)>U/io,fs{write_file(print(\"a\"),\"\")}\nf/main()>U{}\n","E340"],
+    ["f/d(print:Fn)>U/io,fs{write_file(print(\"a\"),\"\")}\nf/main()>U/io,fs{d(|x|taint(x))}\n","E340"],
+    ["f/main()>U/io,fs{write_file(\"a\",str_concat(\"b\",str_int(3)))}\n","check ok"]
+  ]
+}
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("marks_results")
+  file:=sys.join(d,"a.lyn")
+  bad:=0
+  k:=0
+  %w~rows(){
+    k=k+1
+    ?k>len(rows())-4{write_file(file,str_concat("m/a\n",get(w,0)))}:{write_file(file,str_concat(before(),get(w,0)))}
+    said:=str_join(proc.run([me,"--check",file],[],"",20000),"|")
+    ?str_contains(said,get(w,1))==false{
+      bad=bad+1
+      print(str_join([get(w,0),"wanted ",get(w,1),"\ngot ",said],""))
+    }
+  }
+  gone:=sys.remove_tree(d)
+  ?bad==0{print("ok")}
+}

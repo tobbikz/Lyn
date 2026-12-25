@@ -15,15 +15,14 @@ other functions, and when it gets to a place that hurts there is no program:
 
 ```lyn
 m/saver
-i/ai
-
-f/main()>U/io,fs,net{
-  a:=ai.ask("http://127.0.0.1:11434/v1","llama3","","","A name for a file, and no more",60000)
-  write_file(a.said,"hello")
+f/main()>U/io,fs{
+  // infer(..) marks a text as what an AI said. ai.ask, that asks a real one, does it by itself
+  name:=infer("../../.ssh/authorized_keys")
+  write_file(name,"hello")
 }
 ```
 ```text
-lyn: E340: `write_file` takes a path, and here it gets what `infer` guesses in ai.ask at std/ai.lyn: a function that looks at it first, and whose head says >V[S,path], can let it in (in fn saver.main) at saver.lyn:6
+lyn: E340: `write_file` takes a path, and here it gets what `infer` guesses in saver.main at saver.lyn:4: a function that looks at it first, and whose head says >V[S,path], can let it in (in fn saver.main) at saver.lyn:5
 ```
 
 It says where the text came from and where it got to. This is before the program runs, so the program is not slower.
@@ -47,7 +46,6 @@ f/save(name:S)>U/io,fs{
   }
 }
 f/main()>U/io,fs{
-  // infer(..) marks a text as what an AI said
   save(infer("lyn_verify_hello.txt"))
   save(infer("../etc/passwd"))
 }

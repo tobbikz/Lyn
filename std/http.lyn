@@ -2,8 +2,8 @@ m/http
 i/net
 
 /// One HTTP request on a connection that is already open (net.dial, or any pair of streams).
-///   a := http.ask(in,out,"GET","example.org","/x",["Accept: text/plain"],"",20000)
-///   get(a,0) is the status ("0": no answer), get(a,1) the body or the reason
+///   #http.ask(in,out,"GET","example.org","/x",["Accept: text/plain"],"",20000){Ok(p)>{print(p.status) print(p.body)} Err(e)>{print(e)}}
+/// Err is why there is no answer. One that says 404 is an answer: Ok, with its status
 ///   http.address("http://host:80/base")  >  [scheme, host, port, path]
 
 .f/address(url:S)>L[S]{
@@ -82,7 +82,11 @@ f/bare(s:S)>S{
   }
   ^hex(t)
 }
-f/no(s:S)>L[S]{^["0",s]}
+/// what a server answers
+r/Page{status:I body:S}
+/// what comes before the body. how: "none" there is no body, "size" by its size, "pieces" chunked, "close" when the server closes; size -1 when it is not said;
+/// value: of the header that was asked for; first: the first line
+r/Head{status:I how:S size:I value:S first:S}
 
 /// can it be in the first line of a question, or in its Host? An end of line in it would be another header, or another question (request splitting)
 .f/one_line(s:S)>B{
@@ -94,24 +98,24 @@ f/no(s:S)>L[S]{^["0",s]}
   }
   ^true
 }
-.f/ask(in:I,out:I,method:S,host:S,path:S,heads:L[S],body:S,ms:I)>L[S]/io{
+.f/ask(in:I,out:I,method:S,host:S,path:S,heads:L[S],body:S,ms:I)>Result[Page,S]/io{
   q:=[str_join([method," ",path," HTTP/1.1"],""),str_concat("Host: ",host),"Connection: close"]
   i:=0
   @i<len(heads){
     /// a line end inside would be another header
-    ?str_contains(get(heads,i),"\n")==true{^no("a header has a line end in it")}
-    ?str_contains(get(heads,i),"\r")==true{^no("a header has a line end in it")}
+    ?str_contains(get(heads,i),"\n")==true{^Err("a header has a line end in it")}
+    ?str_contains(get(heads,i),"\r")==true{^Err("a header has a line end in it")}
     q=push(q,get(heads,i))
     i=i+1
   }
-  ?str_contains(path," ")==true{^no("the address has a blank in it")}
-  ?one_line(path)==false or one_line(host)==false{^no("the address has a line end in it")}
-  ?one_line(method)==false or str_contains(method," ")==true{^no("the method has a blank or a line end in it")}
+  ?str_contains(path," ")==true{^Err("the address has a blank in it")}
+  ?one_line(path)==false or one_line(host)==false{^Err("the address has a line end in it")}
+  ?one_line(method)==false or str_contains(method," ")==true{^Err("the method has a blank or a line end in it")}
   ?body!=""{q=push(q,str_concat("Content-Length: ",str_int(str_len(body))))}:{
     ?method=="POST"{q=push(q,"Content-Length: 0")}
     ?method=="PUT"{q=push(q,"Content-Length: 0")}
   }
-  ?net.say(out,str_join([str_join(q,"\r\n"),"\r\n\r\n",body],""))==false{^no("the connection closed before the question left")}
+  ?net.say(out,str_join([str_join(q,"\r\n"),"\r\n\r\n",body],""))==false{^Err("the connection closed before the question left")}
   h:=net.reader(in,ms)
   a:=answer(h,method)
   r:=net.free(h)
@@ -123,14 +127,12 @@ f/broken(h:I)>S/io{
   ?net.gone(h)==4{^"a header of the answer has a zero byte"}
   ^"the answer was cut"
 }
-f/bad(s:S)>L[S]{^[s,"0","","0","",""]}
-/// What comes before the body: ["" or what is wrong, status, how the body ends, its size, the header `name`, the first line].
-/// How: "none" there is no body, "size" by its size, "pieces" chunked, "close" when the server closes.
+/// What comes before the body, with the value of the header `name`.
 /// It is refused when the length can be read in two ways or in none (RFC 9112): a Content-Length that is not only digits, or too big, or twice (6.2, 6.3:
 /// two that are the same may be taken or refused, and here they are refused); with Transfer-Encoding (6.1, 6.3); any other coding than chunked once (6.1,
 /// 7), or in HTTP/1.0 (6.1); a header without a name or with a blank in it (5.1); a CR alone (2.2). All the lines together have 256 KB: there is no
 /// limit in the RFC, and one is needed (RFC 9110, 5.4)
-.f/top(h:I,method:S,name:S)>L[S]/io{
+.f/top(h:I,method:S,name:S)>Result[Head,S]/io{
   left:=262144
   status:="1"
   first:=""
@@ -144,8 +146,8 @@ f/bad(s:S)>L[S]{^[s,"0","","0","",""]}
     s:=net.line_of(h,left)
     left=left-str_len(s)-2
     ?s==""{?net.lost(h)==true{
-      ?net.gone(h)<3{^bad("no answer from the server")}
-      ^bad(broken(h))
+      ?net.gone(h)<3{^Err("no answer from the server")}
+      ^Err(broken(h))
     }}
     first=s
     status=str_slice(s,9,12)
@@ -154,7 +156,7 @@ f/bad(s:S)>L[S]{^[s,"0","","0","",""]}
     ?str_len(status)!=3 or count(status)<0{fine=false}
     ?str_len(s)>12{?str_slice(s,12,13)!=" "{fine=false}}
     ?str_contains(s,"\r")==true{fine=false}
-    ?fine==false{^bad(str_concat("not an HTTP answer: ",str_slice(s,0,80)))}
+    ?fine==false{^Err(str_concat("not an HTTP answer: ",str_slice(s,0,80)))}
     size=0-1
     lengths=0
     codings=0
@@ -164,13 +166,13 @@ f/bad(s:S)>L[S]{^[s,"0","","0","",""]}
     more:=true
     @more==true{
       s=net.line_of(h,left)
-      ?net.lost(h)==true{^bad(broken(h))}
+      ?net.lost(h)==true{^Err(broken(h))}
       left=left-str_len(s)-2
-      ?left<0{^bad("the headers of the answer are too long")}
-      ?str_contains(s,"\r")==true{^bad("a header of the answer is not right")}
+      ?left<0{^Err("the headers of the answer are too long")}
+      ?str_contains(s,"\r")==true{^Err("a header of the answer is not right")}
       ?s!="" and str_contains(" \t",str_slice(s,0,1)){
         /// the line before goes on (5.2)
-        ?key==""{^bad("a header of the answer is not right")}
+        ?key==""{^Err("a header of the answer is not right")}
         v=bare(str_join([v,bare(s)]," "))
       }:{
         /// the one before is whole
@@ -185,21 +187,21 @@ f/bad(s:S)>L[S]{^[s,"0","","0","",""]}
         ?key==name{?name!=""{value=v}}
         ?s==""{more=false}:{
           k:=str_find(s,":")
-          ?k<1{^bad("a header of the answer is not right")}
+          ?k<1{^Err("a header of the answer is not right")}
           key=str_lower(str_slice(s,0,k))
-          ?str_contains(key," ")==true or str_contains(key,"\t")==true{^bad("a header of the answer is not right")}
+          ?str_contains(key," ")==true or str_contains(key,"\t")==true{^Err("a header of the answer is not right")}
           v=bare(str_slice(s,k+1,str_len(s)))
         }
       }
     }
     /// after a yes to CONNECT there is no body, whatever they say (6.3)
     ?method!="CONNECT" or str_slice(status,0,1)!="2"{
-      ?lengths>1{^bad("the answer has more than one length")}
-      ?lengths==1{?size<0{^bad("the length of the answer is not right")}}
+      ?lengths>1{^Err("the answer has more than one length")}
+      ?lengths==1{?size<0{^Err("the length of the answer is not right")}}
       ?codings>0{
-        ?lengths>0{^bad("the answer has a length and comes in pieces")}
-        ?codings>1 or coding!="chunked"{^bad(str_concat("the answer comes in a way that nobody asked for: ",str_slice(coding,0,80)))}
-        ?str_slice(first,0,8)=="HTTP/1.0"{^bad("the answer comes in pieces, and HTTP/1.0 has none")}
+        ?lengths>0{^Err("the answer has a length and comes in pieces")}
+        ?codings>1 or coding!="chunked"{^Err(str_concat("the answer comes in a way that nobody asked for: ",str_slice(coding,0,80)))}
+        ?str_slice(first,0,8)=="HTTP/1.0"{^Err("the answer comes in pieces, and HTTP/1.0 has none")}
       }
     }
   }
@@ -208,7 +210,7 @@ f/bad(s:S)>L[S]{^[s,"0","","0","",""]}
   ?codings==1{how="pieces"}
   ?method=="HEAD" or status=="204" or status=="304"{how="none"}
   ?method=="CONNECT"{?str_slice(status,0,1)=="2"{how="none"}}
-  ^["",status,how,str_int(size),value,first]
+  ^Ok(Head{status:count(status) how:how size:size value:value first:first})
 }
 /// how many bytes the next piece has: 0 it was the last one, -1 it is wrong, -2 it did not come
 .f/next(h:I)>I/io{
@@ -223,37 +225,33 @@ f/bad(s:S)>L[S]{^[s,"0","","0","",""]}
   ?net.line_of(h,1)!=""{^false}
   ^net.lost(h)==false
 }
-f/answer(h:I,method:S)>L[S]/io{
-  a:=top(h,method,"")
-  ?get(a,0)!=""{^no(get(a,0))}
-  status:=get(a,1)
-  how:=get(a,2)
-  ?how=="none"{^[status,""]}
-  ?how=="pieces"{
+f/answer(h:I,method:S)>Result[Page,S]/io{
+  a:=top(h,method,"")?
+  ?a.how=="none"{^Ok(Page{status:a.status body:""})}
+  ?a.how=="pieces"{
     out:=[]
     n:=1
     @n>0{
       n=next(h)
-      ?n==0-2{^no("the answer was cut")}
-      ?n<0{^no("the size of a piece of the answer is not right")}
+      ?n==0-2{^Err("the answer was cut")}
+      ?n<0{^Err("the size of a piece of the answer is not right")}
       ?n>0{
-        ?net.need(h,n)==false{^no("the answer was cut")}
+        ?net.need(h,n)==false{^Err("the answer was cut")}
         out=push(out,net.text(h,n))
         ?ended(h)==false{
-          ?net.lost(h)==true{?net.gone(h)<3{^no("the answer was cut")}}
-          ^no("a piece of the answer is not as long as it says")
+          ?net.lost(h)==true{?net.gone(h)<3{^Err("the answer was cut")}}
+          ^Err("a piece of the answer is not as long as it says")
         }
       }
     }
-    ^[status,str_join(out,"")]
+    ^Ok(Page{status:a.status body:str_join(out,"")})
   }
-  ?how=="size"{
-    size:=json_parse(get(a,3))
-    ?net.need(h,size)==false{^no("the answer was cut")}
-    ^[status,net.text(h,size)]
+  ?a.how=="size"{
+    ?net.need(h,a.size)==false{^Err("the answer was cut")}
+    ^Ok(Page{status:a.status body:net.text(h,a.size)})
   }
   s:=net.rest(h)
   /// it is whole when the server closes, and not when it says nothing more (6.3, 8)
-  ?net.gone(h)!=1{^no("the answer did not end in time")}
-  ^[status,s]
+  ?net.gone(h)!=1{^Err("the answer did not end in time")}
+  ^Ok(Page{status:a.status body:s})
 }

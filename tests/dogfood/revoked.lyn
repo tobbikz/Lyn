@@ -15,12 +15,12 @@ f/bad()>S{^"-----BEGIN CERTIFICATE-----\nMIIBOTCB36ADAgECAgQBI0VnMAoGCCqGSM49BAM
 f/ask(who:S,ca:S,now:I)>U/io,fs,ffi{
   a:=str_concat("/tmp/lyn_test_crl_",str_int(ffi_call(ffi_sym(0,"getpid"),[])))
   b:=str_concat(a,"_leaf")
-  r:=write_file(a,ca)
-  r=write_file(b,who)
+  done:=write_file(a,ca)
+  done=write_file(b,who)
   p:=x509.pem(b)
   s:=x509.trust([x509.read(get(p,0),get(p,1))],"a.test",a,now)
   ?s==""{print("ok")}:{print(s)}
-  r=ffi_call(ffi_sym(0,"unlink"),[a])
+  r:=ffi_call(ffi_sym(0,"unlink"),[a])
   r=ffi_call(ffi_sym(0,"unlink"),[b])
 }
 f/main()>U/io,fs{

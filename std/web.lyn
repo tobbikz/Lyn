@@ -10,30 +10,19 @@ i/hash
 e/url{for_url}
 
 /// One request to an address, with the certificate checked when it is https:
-///   a := web.fetch("GET","https://example.org/x",["Accept: text/plain"],"",20000)
-/// get(a,0) is the status, "0" without an answer; get(a,1) the body or the reason. Redirections are not followed.
+///   #web.fetch("GET","https://example.org/x",["Accept: text/plain"],"",20000){Ok(p)>{print(p.status) print(p.body)} Err(e)>{print(e)}}
+/// Err is why there is no answer. A page that answers 404 is an answer: Ok, with its status. Redirections are not followed.
 
-.f/fetch(method:S,url:V[S,url],heads:L[S],body:S,ms:I)>L[S]/io,fs,net{
+.f/fetch(method:S,url:V[S,url],heads:L[S],body:S,ms:I)>Result[Page,S]/io,fs,net{
   a:=http.address(url)
   how:=get(a,0)
-  ?how!="http"{?how!="https"{^["0",str_concat("not a web address: ",url)]}}
-  i:=0
-  @i<str_len(get(a,2)){
-    ?str_contains("0123456789",str_slice(get(a,2),i,i+1))==false{^["0",str_concat("not a port: ",get(a,2))]}
-    i=i+1
-  }
-  ?get(a,2)==""{^["0","the address has no port after :"]}
-  fd:=net.dial(get(a,1),json_parse(get(a,2)),ms)
-  ?fd<0{^["0",str_concat("connection failed: ",net.why())]}
-  o:=[fd,0]
-  ?how=="https"{
-    o=tls.open(fd,get(a,1),"verify","","","")
-    s:=tls.greeting(get(o,0))
-    ?s!="ok"{
-      r:=done(o)
-      ^["0",str_concat("connection failed: ",s)]
-    }
-  }
+  ?how!="http" and how!="https"{^Err(str_concat("not a web address: ",url))}
+  ?get(a,2)==""{^Err("the address has no port after :")}
+  port:=http.count(get(a,2))
+  ?port<1 or port>65535{^Err(str_concat("not a port: ",get(a,2)))}
+  o:=[]
+  #net.dial(get(a,1),port,ms){Ok(fd)>{o=[fd,0]} Err(e)>{^Err(str_concat("connection failed: ",e))}}
+  ?how=="https"{o=in_tls(get(o,0),get(a,1),"connection failed: ")?}
   host:=get(a,1)
   usual:="80"
   ?how=="https"{usual="443"}
@@ -45,6 +34,14 @@ e/url{for_url}
   r:=done(o)
   ^out
 }
+/// the connection fd with TLS around it, and the process that does it; before goes in front of the reason
+f/in_tls(fd:I,host:S,before:S)>Result[L[I],S]/io,fs,net{
+  o:=tls.open(fd,host,"verify","","","")
+  s:=tls.greeting(get(o,0))
+  ?s=="ok"{^Ok(o)}
+  r:=done(o)
+  ^Err(str_concat(before,s))
+}
 f/done(o:L[I])>I/io{
   r:=net.close(get(o,0))
   ?get(o,1)>0{r=proc.stop(get(o,1))}
@@ -54,25 +51,23 @@ f/done(o:L[I])>I/io{
 /// ---- files --------------------------------------------------------------------------------------------
 
 /// Brings a file, following redirections (never from https to http) and through the proxy of the system
-/// (HTTPS_PROXY, HTTP_PROXY, NO_PROXY). "" when it is there whole, else why not.
-///   why := web.save("https://example.org/a.tgz","/tmp/a.tgz",60000)     the time is for each wait
-.f/save(url0:V[S,url],path:S,ms:I)>S/io,fs,net{
+/// (HTTPS_PROXY, HTTP_PROXY, NO_PROXY). Ok says how many bytes it has, and it is there whole; Err why it is not. Here a 404 is an Err: there is no file.
+///   #web.save("https://example.org/a.tgz","/tmp/a.tgz",60000){Ok(n)>{..} Err(e)>{print(e)}}      the time is for each wait
+.f/save(url0:V[S,url],path:S,ms:I)>Result[I,S]/io,fs,net{
   url:=url0
   turn:=0
   @turn<10{
     turn=turn+1
-    a:=one_file(url,path,ms)
-    ?get(a,0)=="file"{^""}
-    ?get(a,0)!="go"{^get(a,1)}
-    to:=get(a,1)
+    to:=one_file(url,path,ms)?
+    ?to==""{^Ok(get(sys.look(path,true),1))}
     was:=http.address(url)
     ?str_slice(to,0,1)=="/"{
       ?str_slice(to,0,2)=="//"{to=str_join([get(was,0),":",to],"")}:{to=str_concat(str_slice(url,0,str_find(url,"://")+3+slash(url)),to)}
     }
-    ?get(was,0)=="https"{?get(http.address(to),0)!="https"{^str_concat("sent to an address without encryption: ",to)}}
+    ?get(was,0)=="https"{?get(http.address(to),0)!="https"{^Err(str_concat("sent to an address without encryption: ",to))}}
     url=to
   }
-  ^"too many redirections"
+  ^Err("too many redirections")
 }
 /// where the path starts, counted after ://
 f/slash(url:S)>I{
@@ -103,8 +98,8 @@ f/direct(host:S)>B/io{
   }
   ^false
 }
-/// [fd, process of the TLS] and the reason in the second list
-f/line_to(a:L[S],ms:I,why:I)>L[I]/io,fs,ffi,net{
+/// [fd, process of the TLS]
+f/line_to(a:L[S],ms:I)>Result[L[I],S]/io,fs,net{
   name:="HTTP_PROXY"
   ?get(a,0)=="https"{name="HTTPS_PROXY"}
   px:=setting(name)
@@ -123,12 +118,12 @@ f/line_to(a:L[S],ms:I,why:I)>L[I]/io,fs,ffi,net{
     host=get(p,1)
     port=get(p,2)
   }
-  fd:=net.dial(host,json_parse(port),ms)
-  ?fd<0{
-    r:=ffi_put(why,0,8,ffi_call(ffi_sym(0,"strdup"),[str_join(["connection to ",host," failed: ",net.why()],"")]))
-    ^[0-1,0]
-  }
-  ?get(a,0)!="https"{^[fd,0]}
+  // of the proxy too, whose address is a setting
+  k:=http.count(port)
+  ?k<1 or k>65535{^Err(str_join(["not a port: ",port," (",host,")"],""))}
+  fd:=0
+  #net.dial(host,k,ms){Ok(n)>{fd=n} Err(e)>{^Err(str_join(["connection to ",host," failed: ",e],""))}}
+  ?get(a,0)!="https"{^Ok([fd,0])}
   ?px!=""{
     q:=str_join(["CONNECT ",get(a,1),":",get(a,2)," HTTP/1.1\r\nHost: ",get(a,1),":",get(a,2),"\r\n"],"")
     ?auth!=""{q=str_join([q,"Proxy-Authorization: Basic ",hash.text64(auth),"\r\n"],"")}
@@ -136,20 +131,14 @@ f/line_to(a:L[S],ms:I,why:I)>L[I]/io,fs,ffi,net{
     h:=net.reader(fd,ms)
     t:=http.top(h,"CONNECT","")
     r:=net.free(h)
-    ?get(t,1)!="200"{
-      s:=get(t,5)
-      ?get(t,0)!=""{s=get(t,0)}
-      r=ffi_put(why,0,8,ffi_call(ffi_sym(0,"strdup"),[str_concat("the proxy says no: ",s)]))
+    no:=""
+    #t{Ok(x)>{?x.status!=200{no=x.first}} Err(e)>{no=e}}
+    ?no!=""{
       r=net.close(fd)
-      ^[0-1,0]
+      ^Err(str_concat("the proxy says no: ",no))
     }
   }
-  o:=tls.open(fd,get(a,1),"verify","","","")
-  s:=tls.greeting(get(o,0))
-  ?s=="ok"{^o}
-  r:=done(o)
-  r=ffi_put(why,0,8,ffi_call(ffi_sym(0,"strdup"),[s]))
-  ^[0-1,0]
+  ^in_tls(fd,get(a,1),"")
 }
 /// what is waiting goes to the file: n bytes, or all of it until the server closes when n is below 0
 f/pour(h:I,to:I,n0:I)>B/io,ffi{
@@ -169,37 +158,32 @@ f/pour(h:I,to:I,n0:I)>B/io,ffi{
   }
   ^true
 }
-f/one_file(url:S,path:S,ms:I)>L[S]/io,fs,net{
+/// Ok: "" it is there, or the address where the server sends to
+f/one_file(url:S,path:S,ms:I)>Result[S,S]/io,fs,net{
   a:=http.address(url)
-  ?get(a,0)!="http"{?get(a,0)!="https"{^["no",str_concat("not a web address: ",url)]}}
-  ?http.count(get(a,2))<1{^["no",str_concat("not a port: ",get(a,2))]}
-  ?http.one_line(url)==false or str_contains(get(a,1)," ")==true{^["no","the address has a line end in it, or a blank in the name of the server"]}
-  why:=ffi_mem(8)
-  r:=ffi_put(why,0,8,0)
-  o:=line_to(a,ms,why)
-  ?get(o,0)<0{^["no",ffi_str(ffi_get(why,0,8))]}
+  ?get(a,0)!="http"{?get(a,0)!="https"{^Err(str_concat("not a web address: ",url))}}
+  ?http.count(get(a,2))<1 or http.count(get(a,2))>65535{^Err(str_concat("not a port: ",get(a,2)))}
+  ?http.one_line(url)==false or str_contains(get(a,1)," ")==true{^Err("the address has a line end in it, or a blank in the name of the server")}
+  o:=line_to(a,ms)?
   p:=get(a,3)
   ?p==""{p="/"}
   ?get(a,0)=="http"{?setting("HTTP_PROXY")!=""{?direct(get(a,1))==false{p=url}}}
   ok:=net.say(get(o,0),str_join(["GET ",str_replace(p," ","%20")," HTTP/1.1\r\nHost: ",get(a,1),"\r\nUser-Agent: lyn\r\nAccept: */*\r\nConnection: close\r\n\r\n"],""))
   h:=net.reader(get(o,0),ms)
   out:=body_to(h,path)
-  r=net.free(h)
+  r:=net.free(h)
   r=done(o)
   ^out
 }
-f/body_to(h:I,path:S)>L[S]/io{
-  a:=http.top(h,"GET","location")
-  ?get(a,0)!=""{^["no",get(a,0)]}
-  status:=get(a,1)
-  to:=get(a,4)
-  ?str_slice(status,0,1)=="3"{?to!=""{^["go",to]}}
-  ?status!="200"{^["no",str_concat("the server answered ",status)]}
+f/body_to(h:I,path:S)>Result[S,S]/io{
+  a:=http.top(h,"GET","location")?
+  ?a.status>=300 and a.status<400 and a.value!=""{^Ok(a.value)}
+  ?a.status!=200{^Err(str_concat("the server answered ",str_int(a.status)))}
   part:=sys.beside(path,".part")
   fd:=sys.create(part,0)
-  ?fd<0{^["no",sys.why(part)]}
+  ?fd<0{^Err(sys.why(part))}
   ok:=true
-  ?get(a,2)=="pieces"{
+  ?a.how=="pieces"{
     n:=1
     @n>0{
       n=http.next(h)
@@ -211,15 +195,13 @@ f/body_to(h:I,path:S)>L[S]/io{
       }
     }
   }:{
-    size:=0-1
-    ?get(a,2)=="size"{size=json_parse(get(a,3))}
-    ok=pour(h,fd,size)
+    ok=pour(h,fd,a.size)
   }
   r:=sys.close(fd)
   ?ok==false{
     gone:=sys.unlink(part)
-    ^["no","the file was cut before its end, or there is no room for it"]
+    ^Err("the file was cut before its end, or there is no room for it")
   }
-  ?sys.rename(part,path)==false{^["no",sys.why(path)]}
-  ^["file",""]
+  ?sys.rename(part,path)==false{^Err(sys.why(path))}
+  ^Ok("")
 }

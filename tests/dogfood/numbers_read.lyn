@@ -1,0 +1,53 @@
+// expect: bad: 0
+// sys.int and sys.float: which texts are a number, whole, and which ones are None. sys.number says its error, and the settings that are no number count as
+// if they were not there.
+m/numbers_read
+i/http
+i/proc
+i/sys
+i/web
+f/int(s:S)>S/io{
+  #sys.int(s){Some(n)>{^str_int(n)} None>{^"-"}}
+}
+f/float(s:S)>S/io{
+  #sys.float(s){Some(x)>{^str_float(x)} None>{^"-"}}
+}
+f/same(what:S,got:S,want:S)>I/io{
+  ?got==want{^0}
+  print(str_join(["FAIL ",what,": got <",got,"> want <",want,">"],""))
+  ^1
+}
+f/page(r:Result[Page,S])>S{
+  #r{Ok(p)>{^p.body} Err(e)>{^e}}
+}
+f/file(r:Result[I,S])>S{
+  #r{Ok(n)>{^str_int(n)} Err(e)>{^e}}
+}
+f/main()>U/io,fs,ffi,net{
+  bad:=0
+  %p~[["5","5"],["+5","5"],["-5","-5"],["007","7"],["-0","0"],["0","0"],["9223372036854775807","9223372036854775807"],["-9223372036854775808","-9223372036854775808"],["00000000000000000000000000009","9"]]{bad=bad+same(get(p,0),int(get(p,0)),get(p,1))}
+  %s~["","-","+","abc","12abc"," 5","5 ","5\n","--5","+-5","-+5","9223372036854775808","-9223372036854775809","18446744073709551616","18446744073709551621","99999999999999999999999","1e3","5.0","5.",".5","٣","５","0x10","1_000","1,000","0-1","null","true"]{bad=bad+same(s,int(s),"-")}
+  %p~[["5","5"],["-5","-5"],["+5","5"],["5.","5"],[".5","0.5"],["-.5","-0.5"],["007.5","7.5"],["1e3","1000"],["1E+3","1000"],["1e-3","0.001"],["0.1","0.1"],["1e-999","0"],["1e0000000000000000005","100000"]]{bad=bad+same(get(p,0),float(get(p,0)),get(p,1))}
+  %s~["","-","+",".","-.","1e","1e+","e5","1.5.2","1 "," 1","nan","inf","-inf","1e999","-1e999","1e3.5","1,5","٣.٣","0x1p3"]{bad=bad+same(s,float(s),"-")}
+  // the last bit
+  %s~["1.7976931348623157e308","0.30000000000000004","123456789012345678901234567890"]{
+    #sys.float(s){Some(x)>{?x!=exact(s){bad=bad+same(s,str_float(x),"the same")}} None>{bad=bad+same(s,"-","a number")}}
+  }
+  // what a command says
+  me:=sys.full("/proc/self/exe")
+  %s~["1-2","abc","9223372036854775808"]{
+    r:=proc.run([me,"seq",s],[],"",20000)
+    bad=bad+same("seq",str_trim(get(r,1)),str_concat("lyn: not a number: ",s))
+    ?get(r,0)=="0"{bad=bad+same("seq","0","an error")}
+  }
+  // a port is one from 0 to 65535, also the one of a proxy
+  %x~["abc","70000","99999999999999999999","-1","+80"]{
+    bad=bad+same("port",page(web.fetch("GET",str_join(["http://127.0.0.1:",x,"/"],""),[],"",500)),str_concat("not a port: ",x))
+    bad=bad+same("port",file(web.save(str_join(["http://127.0.0.1:",x,"/"],""),"none",500)),str_concat("not a port: ",x))
+  }
+  r0:=ffi_int(ffi_sym(0,"setenv"),["HTTP_PROXY","http://127.0.0.1:abc",1])
+  r0=ffi_int(ffi_sym(0,"setenv"),["NO_PROXY","",1])
+  bad=bad+same("proxy",file(web.save("http://example.org/","none",500)),"not a port: abc (127.0.0.1)")
+  print(str_concat("bad: ",str_int(bad)))
+}
+f/exact(s:S)>F{^json_parse(s)}

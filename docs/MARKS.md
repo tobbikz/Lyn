@@ -31,10 +31,14 @@ f/file_name(s:Tn[S])>V[S,path]{
   ^str_concat("/srv/files/",s)
 }
 f/main()>U/io,fs,net{
-  name:=get(web.fetch("GET","http://a/name",[],"",5000),1)
-  write_file(name,"x")              // E340: a path, and it comes from `ffi_str` in net.text
-  write_file(file_name(name),"x")   // good
-  r:=sh_eval(file_name(name))       // E341: it was verified as V[S,path]
+  #web.fetch("GET","http://a/name",[],"",5000){
+    Ok(p)>{
+      write_file(p.body,"x")              // E340: a path, and it comes from outside
+      write_file(file_name(p.body),"x")   // good
+      r:=sh_eval(file_name(p.body))       // E341: it was verified as V[S,path]
+    }
+    Err(e)>{print(e)}                     // the reason has the marks too
+  }
 }
 ```
 
@@ -63,6 +67,10 @@ f/main()>U/io,fs,net{
 - **An address**: `http_get`, `web.fetch` and `web.save` (and all that calls them, as `ai.ask`) take `V[S,url]`. What is sent, and its heads, do not. The addresses that `web.save` is sent to are its own business: never from https to
   http. A verifier says which hosts: `f/there(s:Tn[S])>V[S,url]{ ?str_find(s,"https://example.org/")!=0{^"https://example.org/"} ^s }`.
 - **The mark goes** with what a value is made of, a number too. It does not go with what chose it: a condition, a position, a length. `?s=="a"{x="b"}` gives `"b"`, that the program wrote.
+- **`Option[V[S,path]]` and `Result[V[S,path],S]`** in a head make a verifier too: what `Some` or `Ok` has is good for that use, and what `Err` has is looked at apart (`S`: it brings its marks). `None`
+  says no without a text that has to be asked for. As a parameter they ask for the same. `V[S]` without a use is `E343`: it promised nothing (#753).
+- **A `Result`** has the marks of what its `Ok` has and of what its `Err` has apart: what a match takes out of one says nothing of the other. `x?` gives the ones of the `Err` to who called, and
+  `or_else(x,other)` has those of the `Ok` and those of `other`.
 - **The digits of a number** (`str_int`, `str_float`) cannot be a path, a command, HTML or a host with a name, so no place refuses them: `str_join(["http://127.0.0.1:",str_int(port)],"")` needs no verifier. They have a mark of
   their own, that is seen in two cases:
   - who reads them back (`json_parse`, `str_code`, `str_hex`) gets what who wrote them wants, and has all the marks again;

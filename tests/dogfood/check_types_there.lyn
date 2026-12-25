@@ -45,7 +45,7 @@ f/main()>U/io,fs{
   // the ones that are right: what comes from there does not have to be named
   bad=bad+try(me,d,"i/mid\nf/g(h:Hue,m:Mid)>I{^m.x.d}\nf/main()>U/io{print(g(Lite,mid.mm())) print(mid.dp().d)}\n","")
   bad=bad+try(me,d,"i/mid\ni/deep\nf/g(d:Deep)>I{^d.d}\nf/main()>U/io{print(g(mid.dp())) p:=Deep{d:2} print(p.d)}\n","")
-  bad=bad+try(me,d,str_concat("f/id[T,W](x:T,ys:L[W])>T{^(x:T)}\nr/B[K]{v:K w:M[S,K]}\nf/g(b:B[I],t:Ten[F],q:Q,v:V[I],w:Inf[S],z:Tn[S])>Result{^Ok(1)}",main),"")
+  bad=bad+try(me,d,str_concat("f/id[T,W](x:T,ys:L[W])>T{^(x:T)}\nr/B[K]{v:K w:M[S,K]}\nf/g(b:B[I],t:Ten[F],q:Q,v:V[I,sql],w:Inf[S],z:Tn[S])>Result{^Ok(1)}",main),"")
   bad=bad+try(me,d,str_concat("f/g(a:I,b:S,c:B,d:F,e:L,h:M,i:Fn,j:Json,k:L[L[I]],l:M[S,L[F]])>U{x:=a}",main),"")
   bad=bad+try(me,d,str_concat("f/g(p:Late)>Late{^p}\nr/Late{x:I next:L[Late]}",main),"")
   // until #709 and #710 say what they are, Option and Result are two names, and nothing is said of what is in them

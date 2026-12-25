@@ -1,5 +1,6 @@
 m/w32
 i/keys
+i/num
 
 /// The windows of Windows, for std/win.lyn: what std/x11.lyn is for Linux, with the same functions. What Windows calls by itself (who answers for the window) is
 /// in core/win.S; all the rest is asked here, by the name that each thing has in user32.dll and gdi32.dll.
@@ -116,7 +117,9 @@ f/from_wide(h:I,b:I,n:I)>S/io{
   r=do(h,"SetProcessDPIAware",[])
   k:=100
   t:=env_get("LYN_SCALE")
-  ?t!=""{k=json_parse(t)}:{
+  // one that is no number is as none
+  #num.int(t){Some(n)>{k=n} None>{t=""}}
+  ?t==""{
     dpi:=c("win_proc",[u,"GetDpiForSystem"])
     ?dpi!=0{k=c("win_call",[dpi,m(h,24),0])*100/96}
   }

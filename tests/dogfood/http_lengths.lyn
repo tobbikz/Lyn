@@ -6,6 +6,11 @@ i/net
 i/http
 i/web
 i/sys
+/// what is in an Ok; an Err ends the test
+f/sure[T](r:Result[T,S])>T/io{
+  #r{Ok(v)>{^v} Err(e)>{print(e)}}
+  exit(1)
+}
 
 /// what the server says, what it gives with http.ask, and with web.save ("=" the same reason, "-" it is not asked). ~ is an end of line, ^ a zero byte
 f/cases()>L[S]{
@@ -119,7 +124,7 @@ f/tell(fd:I,s0:S)>I/io{
   ^0
 }
 f/serve(l:I,xs:L[S])>I/io,net{
-  fd:=net.accept(l)
+  fd:=sure(net.accept(l))
   h:=net.reader(fd,3000)
   s:=net.line(h)
   x:=s
@@ -138,7 +143,7 @@ f/here(port:I,i:I)>V[S,url]{
 }
 f/main()>U/io,fs,ffi,net{
   xs:=cases()
-  l:=net.listen(0)
+  l:=sure(net.listen(0))
   port:=net.port_of(l)
   me:=ffi_int(ffi_sym(0,"fork"),[])
   ?me==0{
@@ -153,8 +158,9 @@ f/main()>U/io,fs,ffi,net{
   @i<len(xs){
     ms:=3000
     ?str_contains(get(xs,i),"WAIT")==true{ms=150}
-    fd:=net.dial("127.0.0.1",port,2000)
-    s:=str_join(http.ask(fd,fd,"GET","h",str_concat("/",str_int(i)),[],"",ms)," ")
+    fd:=sure(net.dial("127.0.0.1",port,2000))
+    s:=""
+    #http.ask(fd,fd,"GET","h",str_concat("/",str_int(i)),[],"",ms){Ok(a)>{s=str_join([str_int(a.status),a.body]," ")} Err(e)>{s=str_concat("0 ",e)}}
     r=net.close(fd)
     ?s!=get(xs,i+1){
       bad=bad+1
@@ -163,8 +169,7 @@ f/main()>U/io,fs,ffi,net{
     want:=get(xs,i+2)
     ?want!="-"{
       good:=str_slice(get(xs,i+1),0,4)=="200 "
-      s=web.save(here(port,i),p,ms)
-      ?good==true{?s==""{s=read_file(p)}}
+      #web.save(here(port,i),p,ms){Ok(n)>{?good==true{s=read_file(p)}:{s=""}} Err(e)>{s=e}}
       ?want=="="{want=str_slice(get(xs,i+1),2,str_len(get(xs,i+1)))}
       ?s!=want{
         bad=bad+1

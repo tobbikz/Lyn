@@ -34,7 +34,7 @@ f/with_i(e:See,v:S)>See{^See{i:push(e.i,v) f:e.f xs:e.xs us:e.us mi:e.mi mf:e.mf
 f/with_f(e:See,v:S)>See{^See{i:e.i f:push(e.f,v) xs:e.xs us:e.us mi:e.mi mf:e.mf ys:e.ys ws:e.ws p:e.p t:e.t h:e.h}}
 
 f/small(g:I)>S/io{^pick(g,["0","1","2","3","5","7","10","16","33","64","100"])}
-f/float(g:I)>S/io{^pick(g,["0.0","0.1","0.5","1.0","1.25","2.0","3.0","7.5","0.001","100.0","3.9","0.333"])}
+f/float(g:I)>S/io{^pick(g,["0.0","0.1","0.5","1.0","1.25","2.0","3.0","7.5","0.001","100.0","3.9","0.333","(1.0/0.0)","(0.0-1.0/0.0)","(0.0/0.0)"])}
 f/whole(g:I,e:See,k:I)>S/io{
   v:=pick(g,e.i)
   ?k<=0 or chance(g,30)==true{?chance(g,72)==true{^v} ^small(g)}
