@@ -1,4 +1,5 @@
 // expect: ok
+// limit: 40
 // What run_task and try_task run ends when it did as many steps as its budget says, and @fuel{N} is N steps of each call of its function. A step is a statement
 // that runs, or a turn of a loop that has none. It is the same number in every way to run a program. The loops that would never end are not here as such, but
 // long: with a Lyn that does not count, this test fails and ends.

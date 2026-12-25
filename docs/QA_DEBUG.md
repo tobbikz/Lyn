@@ -33,6 +33,11 @@ A function sees its parameters, its own variables and those of its module, not t
 
 ## What `lyn --check` finds
 
+It says all the mistakes in one run, up to 20, each one once, and ends with 1; the last line is how many when there are several. The first one is what `lyn FILE` ends with. After a
+mistake what that statement gives is of nobody knows what type, so nothing is said that only comes from it. A function, a type or a variable that nobody has is said once in each function that uses it, at
+the first place. When something cannot be read (`line 7, column 3: ..`) it goes on at the next line that begins with `f/`, `.f/`, `r/`, `e/` or `i/`, and types are not looked at; after a letter that
+Lyn does not have, or a text that is not closed, nothing more of that file is read. Where a text from outside gets to (`E340`) is looked at when there is no other mistake.
+
 `E300` a function that does not exist · `E303` a wrong number of arguments, built-ins too · `E304` `break` or `continue` outside of a loop ·
 `E311` an effect (`/io`, `/fs`, `/net`) that a called function has and this one does not declare, or a name that nothing gives a value to.
 `E305` a field, or a method, that a record does not have · `E306` a record made without one of its fields · `E307` a field given twice ·
@@ -68,6 +73,7 @@ said. The column counts letters; it is not said for the end of the file.
 
 Reserved words, that cannot be the name of anything: `fn` `module` `import` `record` `enum` `let` `if` `else` `while` `match` `for` `return` `Unit` `Int` `Str` `Bool`
 `Float` `List`. `and` `or` `not` `break` `continue` mean something only where they stand: anywhere else they are names.
+`next` is no word of Lyn: it is a name, as any other. The next round of a loop is `continue`, and `next` that nobody gave a value to says so.
 
 `E311: unbound x` also when nothing before that line gives `x` a value, as in `ok:=ok()`. When only a block before it does (`?a{x:=1} print(x)`) `--check` says a
 warning, and ends well: whether it has one is known when it runs. Not in closures, that may run later.
@@ -84,7 +90,7 @@ an `I` that gets to an `F` then (json, a function in a variable, a list with bot
 `E330` a name that is kept for something that is not made yet: nobody gets an answer from it. [BUILTINS.md](BUILTINS.md) has all of them.
 `E340` a text that comes from outside (a file, the network, another program, a data base, or a guess) gets to the path of a file, a question of SQL, a command (what comes after `sh -c` in a list too), the name of a
 program or HTML: the message says where it came from and by which functions it went. `E341` it was verified, but for something else. `E342` a function says that it verifies, and it looks at
-nothing. `E343` a use that there is not: `path`, `sql`, `shell`, `program` and `html`. Also `lyn FILE` ends with them. [MARKS.md](MARKS.md) has all of it.
+nothing. `E343` a use that there is not: `path`, `sql`, `shell`, `program`, `html` and `url`. Also `lyn FILE` ends with them. [MARKS.md](MARKS.md) has all of it.
 Each of these messages has a program that shows it in `tests/dogfood/check_each_rule.lyn`, that fails when one has none.
 It compiles the whole file, also a module without `main`. `--aot` looks at all of it before it builds: what `--check` refuses is not built. `--check` never runs the program, and neither do `--safe-check`, that also follows who has each value in `main`,
 and `lyn --hot-patch BASE PATCH`, that says if BASE stands with the functions of PATCH in the place of its own, those of the same module and name.
@@ -159,8 +165,8 @@ collects on every allocation and poisons freed cells: run it after touching `jit
 `LYN_MEMO=0` turns off the memory of answers of the functions that call themselves: to measure without it.
 
 The names of a map are looked for by a hash that goes with two numbers that each process takes from the system when it starts: names that come from outside
-cannot be chosen to make it slow (`tests/dogfood/map_names.lyn`). The order is the one in which they came. What `json_parse` gives has no such index: each look
-goes over its names one by one.
+cannot be chosen to make it slow (`tests/dogfood/map_names.lyn`). The order is the one in which they came. A big object of `json_parse` has the same index,
+that is made when somebody asks for its names a few times. Of two with the same name the last one counts, for `map_or` and for `j.name`.
 
 ## Scripts in Lyn, not Python
 
@@ -174,7 +180,7 @@ lyn script.lyn one two                              # args() is ["one","two"]
 lyn tools/patch.lyn FILE OLD_FILE NEW_FILE [COUNT]  # exact, counted replacement
 ```
 
-`push(list, value)` adds to the end of a list. `json_parse` reads all of JSON: escapes, nested
+`push(list, value)` adds to the end of a list. `l = list_set(l, i, v)` writes in its place when `l` has numbers of one kind; of other things it copies the list. `json_parse` reads all of JSON: escapes, nested
 objects, arrays, decimals, `true`, `null`. `map_or(m, key, other)` reads a map, record or JSON
 object with a default. `keys(m)` gives its names in order. `json_ok(text)` says whether all of a
 text is JSON, as RFC 8259 writes it: not `007`, `1.`, `[1,]`, `"\x"` nor a text with an end of line in it. `json_parse` of what is no JSON, or has something after it

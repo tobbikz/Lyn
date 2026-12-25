@@ -7,7 +7,7 @@ What the owner approved on 2026-12-24. This is the design; `docs/BUILTINS.md` sa
 2. **The mark follows the value by itself**: through joins, cuts, lists, maps, records, closures and calls of functions that say `S` and not `Tn[S]`.
    What is made of a `Tn` and something else is `Tn`. When `--check` cannot know, the value counts as marked: it never says that something is good
    without knowing it. A program that sends nothing of outside to a place that hurts does not change.
-3. **Only the places that hurt ask**: the path of a file, SQL, a command or the name of a program, HTML. The error says what was wanted, where the value
+3. **Only the places that hurt ask**: the path of a file, SQL, a command or the name of a program, HTML, an address. The error says what was wanted, where the value
    came from (function and line) and where it got to.
 4. **A function is a verifier when its head says so**: `f/file_name(s:Tn[S])>V[S,path]`. Nothing else gives `V`: `verify_gate`, `verified` and
    `epi_unwrap` do not.
@@ -48,13 +48,40 @@ f/main()>U/io,fs,net{
   What comes after its `-c`, `-lc`.. is a command, and takes `V[S,shell]`. What comes after that is `$0`, `$1`.., arguments, and may be from outside. For `cmd`, `powershell` and `pwsh` all
   that comes after them is a command, but after `-File`. So a text from outside goes beside the command: `["sh","-c","grep -- \"$1\" log","sh",name]`.
 - **No function that puts quotes makes a V**: what it gives is right as a word by itself, and no more. Between quotes that are open already, `"\""+q(x)+"\""`, a `$(..)` in it runs.
-- **The mark goes** with what a value is made of, a number too (`str_int`). It does not go with what chose it: a condition, a position, a length. `?s=="a"{x="b"}` gives `"b"`, that
-  the program wrote.
+- **Another program that takes a program** is the same thing, with a table in marks.S and no code for each one: the `-c` or `-e` of `python3`, `perl`, `node`, `ruby`, `lua`, `php`.., `fish`, `csh`, `tcsh`, and
+  `lyn --eval`; the first text of `awk` and `sed`; what `env`, `xargs`, `nohup`, `sudo`, `timeout`, `nice`.. and `find -exec` start; `su -c`, `script -c`, `flock .. -c`; all that comes after `watch` and `parallel`, and after the host of `ssh`. For `sqlite3`, `duckdb`, `psql`, `mysql`, `mariadb` and
+  `sqlcmd` the text that they run is SQL, and takes `V[S,sql]`.
+- **The standard input** of a shell, of an interpreter without a file or of one of those databases is a command or SQL too: `proc_run(["sh"],t)`, `proc.run(["psql"],[],t,ms)`. Not when it does not read them there:
+  `sh -c`, `python3 FILE`, `psql -c`, `sqlite3 FILE "select 1"`, `cmd /c`, `ssh HOST COMMAND`, `ssh -N`, `-n` or `-f`. When it is not known, it is.
+- **A name that is not written** (`str_concat("/bin/","sh")`, `env_get("SHELL")`, a thing of `args()`) may be a shell: what comes after a written `-c`, `-lc`, `-e`, `/c`, `--command`.. of it takes `V[S,shell]`.
+- **An option written another way** is that option: `str_concat("-","c")`, `-uc`, `-ne`, and with what goes after it, `str_concat("-e",t)`, `str_concat("--eval=",t)`, `-oProxyCommand=`. The host of `ssh` takes `V[S,shell]`, as one from outside
+  may begin with `-`. A program that `proc.start` starts to read its commands is refused, as nobody knows here what is written to it later; not with a mode 2 or 3 that is written, that
+  connect no input.
+- **Memory of C**: `memcpy`, `memmove`, `strcpy`, `snprintf`, `read`.. and `ffi_put` mark the variable that they write to, and an address (`strdup`, `ffi_mem`) at a place of C counts as what it may point to.
+  `ffi_sym(0,name)` takes a program, as does the second argument of `posix_spawn`.
+- **The environment**: a written `PATH=`, `LD_PRELOAD=`, `PYTHONPATH=`, `BASH_ENV=`.. that something is joined to, and `setenv` of one of them, take a program.
+- **An address**: `http_get`, `web.fetch` and `web.save` (and all that calls them, as `ai.ask`) take `V[S,url]`. What is sent, and its heads, do not. The addresses that `web.save` is sent to are its own business: never from https to
+  http. A verifier says which hosts: `f/there(s:Tn[S])>V[S,url]{ ?str_find(s,"https://example.org/")!=0{^"https://example.org/"} ^s }`.
+- **The mark goes** with what a value is made of, a number too. It does not go with what chose it: a condition, a position, a length. `?s=="a"{x="b"}` gives `"b"`, that the program wrote.
+- **The digits of a number** (`str_int`, `str_float`) cannot be a path, a command, HTML or a host with a name, so no place refuses them: `str_join(["http://127.0.0.1:",str_int(port)],"")` needs no verifier. They have a mark of
+  their own, that is seen in two cases:
+  - who reads them back (`json_parse`, `str_code`, `str_hex`) gets what who wrote them wants, and has all the marks again;
+  - in SQL right after a `-`, or after what may end in one: `"a-"` and `-1` are `a--1`, and `--` begins a comment. `"a - "`, `"a="`, parentheses or `sql_ask` are good. `str_replace` does not say after what it puts them.
+  The number itself keeps its marks: what `str_chr` makes of it, and memory where `ffi_put` writes it, are marked, and `json_stringify(n)` too, as `n:I` in a head is no proof that a text of a json did not get there. No other
+  function takes a number for a text. In a command line that text may be an option, `-5`, or the time of `timeout`: what comes after it is looked at for both. What digits can still do: after `http://` a number alone is a host
+  (`2130706433` is this machine), and it says which one: a process to end, a row, a port.
 - **A verifier** says no with `assert(..)` or `@pre{..}`, that end the program, or gives something else that is good. It may give its own argument: what it gives is good for that use, whatever it is
   made of. With `x:V[S,path]` a function asks for one; what the program wrote is good for it too. One that has no condition and works nothing out is `E342`.
 - **`sys.below(dir,way)`** is the one for names of files: nothing out of `dir`. In Windows that is more: no `\`, no `:`, no name that ends in a
   point or a space, no `NUL` or `con.txt`. `sys.stays(way)` says it without ending the program. It does not look at links. `sys.beside(path,".part")` is the one for what is written first beside a path that is good.
 
-What goes around it, and is not seen: a shell whose name, or whose `-c`, is not written in the program (`env_get("SHELL")`), or that came out of a list that was copied thing by thing;
-a shell that the program starts by itself (`ssh host COMMAND`, `find -exec`), and a file that is written and then given to `sh`; `setenv` and then `env_get`; a program that sends SQL or HTML by a connection of its own, as there is no function of the language there to ask (a
-function of that program with `q:V[S,sql]` in its head does); and `ffi_call` of an address that was read from memory.
+What goes around it, and is not seen:
+
+- An option that is not known before something from outside, for a program whose name is not written (`[env_get("SHELL"),opt,t]`), and `--eval` of such a program: each place of ours that does it is right (`[lyn,file,arg]`).
+- `setenv` and then `env_get`: what the program puts there of its own is nearly always a path of its own; to refuse it gave more than 60 places in one program (Zap), and none was a fault.
+- A file that is written and then given to `sh`: to see it, `--check` would have to know that two paths are the same one. Only sometimes can it.
+- SQL or HTML by a connection of the program: there is no function of the language there to ask. A function of that program with `q:V[S,sql]` in its head does.
+- A file from outside that a program runs: `sh FILE`, `python3 FILE`, `awk -f FILE`, `flock FILE PROGRAM`, `docker run IMAGE PROGRAM`.
+- A program that takes a command by a way that the table does not have (`git -c`, `tar --to-command`, `vim -c`, `make`..), and `ffi_call` of an address that was read from memory.
+- A shell in a list that was copied thing by thing is seen as one of any order: that may refuse too much, and not too little.
+- A text made again letter by letter from a table of the program (`str_slice(abc,k,k+1)`): the mark does not go with a position.

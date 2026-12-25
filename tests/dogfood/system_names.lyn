@@ -10,6 +10,11 @@ f/names(text:S,mark:S)>L[S]{
   }
   ^out
 }
+/// the name of a function of C, letters and numbers, as they come from a text
+f/known(s:S)>V[S,program]{
+  %i~range(0,str_len(s)){?str_contains("_abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789",str_slice(s,i,i+1))==false{^"getpid"}}
+  ^s
+}
 f/main()>U/io,fs{
   root:="."
   %k~range(0,6){?sys.there(str_concat(root,"/lyn.toml"))==false{root=str_concat(root,"/..")}}
@@ -25,7 +30,7 @@ f/main()>U/io,fs{
         %m~marks{
           %x~names(text,m){
             n=n+1
-            ?ffi_sym(0,x)==0{print(str_join([d,f,"asks for",x]," "))}
+            ?ffi_sym(0,known(x))==0{print(str_join([d,f,"asks for",x]," "))}
           }
         }
       }

@@ -6,20 +6,23 @@
  * was already asked for it is looked at once more, until nothing does: a function that calls itself, or others that call it, by itself; for a variable of a closure, all.
  * Values only get more marks, so it ends.
  *
- * A value has 32 bits. 0: none was seen yet. With bit 31: one thing, whose marks are in bits 0 to 12, and in 13 to 30 where the first one came from (a row of
+ * A value has 32 bits. 0: none was seen yet. With bit 31: one thing, whose marks are in bits 0 to 13, and in 14 to 30 where the first one came from (a row of
  * mk_og, only when there is something to say). Any other is a row of mk_v, 16 bytes, and equal ones are the same row:
  *	1 a list: the first thing, all the others	2 a map, Some(x)..: all that it has	3 a record: its number in recs, its fields (4)
  *	4 one of those fields, the next ones		5 a function: which one (6), and more that it may be (5)
  *	6 it: a closure (mk_cl) and the row of mk_c of who made it, or FNV and a function of the program
- *	32 and more: a text that is written and says something in a list that starts a program, clean: L_	64 and more: the others of a list (4), of which one is the
- *	command of a shell (8), and what is known of what comes next: P_
+ *	32 a text that is written there and says something: L_, what a C function, a program or an option with that name does; its marks (8), 0 none: it is clean. Digits, and
+ *	   what begins with an option that is written, are one too, with marks
+ *	33 the others of a list, and what is known of what comes next in it (34): P_, and what starts of it (35): the commands of a shell, and (36) programs and SQL
  * What has more than 4 of those one inside of the other is one thing with all the marks.
  *
- * Marks: a bit for each place that hurts. All five is Tn or Inf; when some are missing somebody looked at it for those, V[S,path]. Joining and cutting give the five
- * again. The bits after them are of what goes to ffi: M_ADR nobody knows whose text is at that address; for the name of a C function M_OUT what it gives may be from
- * outside, M_UNK nobody knows what it does, M_FP M_FPB M_FPA its first argument, the second one, or any, is a path, M_FG a program, M_FX a command.
+ * Marks: a bit for each use. All six is Tn or Inf; when some are missing somebody looked at it for those, V[S,path]. Joining and cutting give the six
+ * again. The bits after them: M_ADR nobody knows whose text is at that address; M_PTR it is an address, or it is made of one: what is there may be from outside;
+ * M_MADE it was not written like that in the program; and of the others of a list M_LAST its last thing may be a -c, M_AFTER
+ * something from outside came just after such a one. M_DIG digits of a number from outside are in it, M_NEG after a -, M_SAFE it does not end in -.
  *
- * A mark goes with what a text, a number or a list is made of. Not with what chose it: a condition, a position, a length, the name in a map.
+ * A mark goes with what a text, a number or a list is made of; the digits of a number (str_int, str_float) have none, as nothing can be written with them, and the
+ * number keeps its own, for str_chr and ffi_put. Not with what chose it: a condition, a position, a length, the name in a map.
  */
 	.section .note.GNU-stack,"",@progbits
 	.set	M_PATH, 1
@@ -27,30 +30,83 @@
 	.set	M_SH, 4
 	.set	M_PROG, 8
 	.set	M_HTML, 16
-	.set	M_ALL, 31
-	.set	M_ADR, 32
-	.set	M_OUT, 64
-	.set	M_UNK, 128
-	.set	M_FP, 256
-	.set	M_FPA, 512
-	.set	M_FG, 1024
-	.set	M_FX, 2048
-	.set	M_FPB, 4096
-	.set	CLEAN, 0x80001FE0
+	.set	M_URL, 32
+	.set	M_ALL, 63
+	.set	M_ADR, 64
+	.set	M_PTR, 128
+	.set	M_MADE, 256
+	.set	M_LAST, 512
+	.set	M_AFTER, 1024
+	.set	WRITTEN, 0x80000000|M_ADR
+	.set	CLEAN, WRITTEN|M_MADE
+	.set	M_DIG, 2048				/* the digits of a number from outside are in it */
+	.set	M_NEG, 4096				/* and they come right after a -, or nobody knows after what: with a number below 0 that is --, a comment of SQL */
+	.set	M_SAFE, 8192				/* a text that does not end in - */
+	.set	ORGS, 14
+	.set	ORG, 0x7FFFC000
+	.set	EMPTY, WRITTEN|M_SAFE			/* 8 of the row of "", and what WRITTEN alone and 0 there are too */
 	.set	LIT, 32
-	.set	L_SH, 1					/* sh, /bin/bash.. */
-	.set	L_WIN, 2				/* cmd, powershell.. : all that comes after it is a command */
-	.set	L_DASH, 4				/* -x, +x */
-	.set	L_OPT, 8				/* -c, -lc: a command comes after it */
-	.set	L_FILE, 16				/* by itself -File: no command comes. With L_DASH -o, that has a name after it */
-	.set	REST, 64
+	.set	REST, 33
+	.set	NEXT, 34
+	.set	USES, 35
+	.set	USES2, 36
+	/* a C function */
+	.set	L_OURS, 1				/* it gives an address with a text of ours */
+	.set	L_OUT, 2				/* what it gives may be from outside */
+	.set	L_UNK, 4				/* there is none that is known */
+	.set	L_P1, 8					/* its first argument is a path, any, the second one */
+	.set	L_PALL, 16
+	.set	L_P2, 32
+	.set	L_G1, 64				/* a program */
+	.set	L_G2, 128
+	.set	L_X, 256				/* a command */
+	.set	L_W, 512				/* it writes the others where the first one says */
+	.set	L_RD, 1024				/* and what comes from outside where the second one says */
+	.set	L_ENV, 2048				/* setenv */
+	/* a program, in a list that starts one (mk_progs) */
+	.set	L_SH, 1<<12				/* sh, /bin/bash.. */
+	.set	L_WIN, 1<<13				/* cmd, powershell.. : all that comes after it is a command */
+	.set	L_IN, 1<<14				/* python3.. : -c, -e */
+	.set	L_AWK, 1<<15				/* the first thing that is no option is a program of its own */
+	.set	L_WRAP, 1<<16				/* env, sudo.. : it starts another one */
+	.set	L_SSH, 1<<17				/* after the first thing that is no option all is a command */
+	.set	L_LITE, 1<<18				/* sqlite3: a file, and then SQL */
+	.set	L_SQL, 1<<19				/* psql, mysql: -c, -e */
+	/* an option */
+	.set	L_DASH, 1<<20				/* -x, +x */
+	.set	L_C, 1<<21				/* -c, -lc: a shell takes a command after it */
+	.set	L_E, 1<<22				/* -c, -e, --command..: the others too */
+	.set	L_E2, 1<<23				/* -p, --eval..: only of a program that is known: lyn --eval takes a file */
+	.set	L_F, 1<<24				/* -f, -File: a file with it */
+	.set	L_O, 1<<25				/* -o: a name after it, for a shell, */
+	.set	L_OS, 1<<26				/* for ssh, */
+	.set	L_OW, 1<<27				/* for those of L_WRAP */
+	.set	L_EXEC, 1<<28				/* find -exec */
+	.set	L_VAL, 1<<29				/* A=b, 5 */
+	.set	L_KEY, 1<<30				/* PATH=, LD_PRELOAD: what a program that starts looks at */
+	.set	L_MADE, 1<<31				/* or it is another one, that is not written */
+	.set	L_LETE, L_P1				/* of one with L_DASH: an e among its letters, perl -ne */
+	.set	L_BARE, L_P2				/* it is - or -- */
+	.set	L_OA, L_PALL				/* for awk: a name after it */
+	.set	L_NOIN, L_G1				/* for ssh, -N -n -f: it does not read its input */
+	/* what is known of what comes next in a list */
 	.set	P_SH, 1					/* a shell was there, and only options after it */
 	.set	P_CMD, 2				/* its -c too */
 	.set	P_WIN, 4
 	.set	P_NONE, 8				/* the list may be empty: what comes next may be its first thing */
 	.set	P_DONE, 16				/* the command was there, or a file: what comes next are its arguments. The only one that has to be sure */
 	.set	P_NAME, 32				/* what comes next belongs to an option */
-	.set	ORG, 0x7FFFE000
+	.set	P_IN, 64
+	.set	P_AWK, 128
+	.set	P_WRAP, 256
+	.set	P_SSH, 512
+	.set	P_LITE, 1024
+	.set	P_LITE2, 2048
+	.set	P_SQL, 4096
+	.set	P_SQLA, 8192				/* a question */
+	.set	P_ANY, 16384				/* a program that is not known */
+	.set	P_READ, 32768				/* one of those that is known reads its input: cmd, ssh h, psql without a -c */
+	.set	P_HOST, 65536				/* ssh h: all that comes is a command, but options before it */
 	.set	FNV, 0x40000000
 	.set	VH, 4096
 	.set	NH, 1024
@@ -88,7 +144,8 @@
 	.set	F_ROOT, 60				/* it is looked at by itself */
 	.set	F_POST, 64
 	.set	F_RET, 72				/* the variable `ret` of it */
-	.set	F_SIZE, 80
+	.set	F_LESS, 80				/* a condition p<N on one of its parameters, N from 0 to 9: 1 + which one, and N at 84. Who calls it with a number that is written says if it is so */
+	.set	F_SIZE, 88
 
 	/* a closure: 0 expression 8 block 16 parameters 20 its function 24 rows of mk_c 28 the row of all 32 its variables */
 	/* a row of mk_c, 32 bytes: 0 function, or FNV and closure  4 its arguments  8 of whom  12 what it gives  16 when: mk_when, DONE it
@@ -114,6 +171,7 @@ mk_vh:	.skip	4*VH
 mk_ch:	.skip	4*VH
 mk_nh:	.skip	8*NH				/* the names of the language, and those of C */
 mk_learnt: .skip 8
+mk_reads: .skip 8				/* the function that is read: F_ */
 	.popsection
 	.bss
 	.balign	8
@@ -145,6 +203,7 @@ mk_low:	.skip	4				/* the least deep one of those that somebody asked for from h
 mk_chg:	.skip	4				/* one of them changed after that */
 mk_nv:	.skip	4				/* of the function that is read */
 mk_deep: .skip	4
+mk_madeof: .skip 4				/* the marks that mk_made looked at */
 mk_looks: .skip	4				/* it looks at something, or works it out */
 mk_file: .skip	4				/* the last file that mk_own asked for, and its answer */
 mk_fown: .skip	4
@@ -327,7 +386,7 @@ mk_mk:
 	leal	1(%rax), %ebp
 	jmp	5f
 4:	cmpl	$REST, %ebx			/* as high as what is in it */
-	jb	5f
+	jne	5f
 	movl	%r12d, %edi
 	call	mk_in
 	movl	%eax, %ebp
@@ -386,15 +445,64 @@ mk_or:	movl	%edi, %ecx
 	andl	$ORG, %edx
 	movl	%edi, %eax
 	orl	%esi, %eax
-	andl	$0x80001FFF, %eax
-	testl	%ecx, %ecx
+	andl	$~ORG, %eax
+	testl	$M_SAFE, %eax			/* both have to be */
+	jne	4f
+3:	testl	%ecx, %ecx
 	je	1f
 	testl	%edx, %edx
+	je	2f
+	testl	$M_ALL, %edi			/* the one with marks says where it is from, and not the digits */
+	je	5f
+	testl	$M_ALL, %esi
 	je	2f
 	cmpl	%ecx, %edx
 	jae	2f
 1:	movl	%edx, %ecx
 2:	orl	%ecx, %eax
+	ret
+4:	testl	$M_SAFE, %edi
+	je	41f
+	testl	$M_SAFE, %esi
+	jne	3b
+41:	andl	$~M_SAFE, %eax
+	jmp	3b
+5:	testl	$M_ALL, %esi
+	jne	1b
+	jmp	2b
+
+/* mk_tail, of one that may be another one too: "" and "b" at the end of something say nothing of how it ends */
+mk_tailj:
+	call	mk_tail
+	testl	%edi, %edi
+	jle	1f
+	cmpl	$EMPTY, %eax
+	jne	1f
+	ROW	%edi
+	cmpl	$EMPTY, 8(%rax)
+	movl	$EMPTY, %eax
+	jne	1f
+	movl	$CLEAN, %eax
+1:	ret
+
+/* the text edi, one thing or the row of one that is written, as one thing that has M_SAFE when it does not end in - > eax. rcx is lost */
+mk_tail:
+	movl	%edi, %eax
+	testl	%edi, %edi
+	js	1f
+	je	2f
+	ROW	%edi
+	cmpb	$LIT, (%rax)
+	movl	8(%rax), %eax
+	jne	3f
+	testl	%eax, %eax
+	je	2f
+	ret
+1:	cmpl	$WRITTEN, %eax
+	jne	4f
+2:	movl	$EMPTY, %eax
+4:	ret
+3:	movl	$CLEAN, %eax
 	ret
 
 /* all that is in the value edi, as one thing > eax. Keeps edi. A function that is there may be called by anybody, with anything */
@@ -409,12 +517,14 @@ mk_flat:
 	pushq	%rbx
 	pushq	%r12
 	movl	%edi, %ebx
-	movl	$CLEAN, %r12d
+	movl	$WRITTEN, %r12d
 1:	testl	%ebx, %ebx
 	je	8f
 	js	7f
 	ROW	%ebx
 	movzbl	(%rax), %ecx
+	cmpl	$LIT, %ecx
+	jae	6f
 	cmpl	$3, %ecx
 	je	3f
 	cmpl	$5, %ecx
@@ -443,6 +553,24 @@ mk_flat:
 	popq	%rdx
 	movl	%edx, (%rax)
 	jmp	1b
+6:	jne	62f				/* a text that is written */
+	movl	8(%rax), %edi
+	testl	%edi, %edi
+	jne	61f
+	movl	4(%rax), %ebx
+	movl	$WRITTEN, %edi
+	testl	%ebx, %ebx
+	jns	61f
+	orl	$M_MADE, %edi
+61:	cmpl	$WRITTEN, %edi			/* it ends in - */
+	jne	63f
+	movl	$CLEAN, %edi
+63:	movl	%r12d, %esi
+	call	mk_or
+	movl	%eax, %r12d
+	jmp	8f
+62:	movl	4(%rax), %ebx			/* the others of a list: what is known of them is there too */
+	jmp	1b
 7:	movl	%ebx, %edi
 	movl	%r12d, %esi
 	call	mk_or
@@ -451,6 +579,70 @@ mk_flat:
 	popq	%r12
 	popq	%rbx
 	popq	%rdi
+9:	ret
+
+/* what is known of two lists, NEXT: P_ of both, but P_DONE has to be in each one. esi may be 0: nothing is known of that one > eax */
+	.type	mk_jn, @function
+mk_jn:
+	pushq	%rbx
+	ROW	%edi
+	movl	4(%rax), %ebx
+	movl	8(%rax), %edi
+	xorl	%edx, %edx
+	xorl	%ecx, %ecx
+	testl	%esi, %esi
+	je	1f
+	ROW	%esi
+	movl	4(%rax), %edx
+	movl	8(%rax), %ecx
+1:	movl	%ebx, %eax
+	xorl	%edx, %eax
+	andl	$P_DONE, %eax
+	orl	%edx, %ebx
+	xorl	%eax, %ebx
+	movl	%ecx, %esi
+	call	mk_ju
+	movl	%eax, %edx
+	movl	%ebx, %esi
+	movl	$NEXT, %edi
+	popq	%rbx
+	jmp	mk_mk
+/* what starts of two lists, USES > eax */
+	.type	mk_ju, @function
+mk_ju:
+	movl	%edi, %eax
+	testl	%esi, %esi
+	je	9f
+	movl	%esi, %eax
+	testl	%edi, %edi
+	je	9f
+	cmpl	%esi, %edi
+	je	9f
+	ROW	%edi
+	movq	%rax, %rcx
+	ROW	%esi
+	pushq	%rbx
+	movzbl	(%rax), %ebx
+	pushq	4(%rcx)
+	pushq	4(%rax)
+	movl	8(%rcx), %edi
+	movl	8(%rax), %esi
+	cmpl	$USES2, %ebx
+	je	1f
+	call	mk_ju
+	jmp	2f
+1:	call	mk_j
+2:	popq	%rsi
+	popq	%rdi
+	pushq	%rax
+	pushq	%rax
+	call	mk_j
+	popq	%rdx
+	popq	%rdx
+	movl	%eax, %esi
+	movl	%ebx, %edi
+	popq	%rbx
+	jmp	mk_mk
 9:	ret
 
 /* what may be edi or esi > eax */
@@ -532,52 +724,64 @@ mk_j:
 	cmpl	$LIT, %r13d
 	jb	2f
 	cmpl	$REST, %r13d
-	jae	63f
-	testl	$M_ALL, %r12d			/* a text that is written, or another clean one: it may still be the first */
-	movl	%ebx, %eax
-	je	8f
-	jmp	3f
-6:	cmpl	$REST, %r13d
-	jae	61f
-	cmpl	$REST, %edx
-	jae	62f
-	cmpl	$LIT, %r13d
-	jb	3f
-	cmpl	$LIT, %edx
-	jb	3f
-	orl	%r13d, %edx
-	movl	%edx, %edi
-	xorl	%esi, %esi
-	xorl	%edx, %edx
+	je	63f
+	testl	$M_ALL|M_PTR, %r12d		/* a text that is written, or another clean one: it may still be the first */
+	jne	3f
+	movl	4(%rax), %esi
+	orl	$L_UNK, %esi
+	testl	$M_MADE, %r12d
+	je	72f
+	orl	$L_MADE, %esi
+72:	pushq	%rsi
+	movl	%ebx, %edi
+	call	mk_tailj
+	pushq	%rax
+	movl	%r12d, %edi
+	call	mk_tailj
+	movl	%eax, %edi
+	popq	%rsi
+	call	mk_or
+	movl	%eax, %edx
+	andl	$~M_MADE, %eax
+	cmpl	$EMPTY, %eax
+	movl	$0, %eax
+	cmove	%eax, %edx
+	popq	%rsi
+	movl	$LIT, %edi
 	call	mk_mk
 	jmp	8f
+6:	cmpl	$REST, %r13d
+	je	61f
+	cmpl	$REST, %edx
+	je	62f
+	cmpl	%r13d, %edx
+	jne	3f
+	movl	4(%rcx), %esi			/* two texts */
+	orl	4(%rax), %esi
+	jmp	72b
 61:	cmpl	$REST, %edx
-	jb	63f
-	movl	%r13d, %edi			/* of both, but P_DONE has to be in each one */
-	xorl	%edx, %edi
-	andl	$P_DONE, %edi
-	orl	%edx, %r13d
-	xorl	%edi, %r13d
+	jne	63f
 	movl	8(%rcx), %edi
 	movl	8(%rax), %esi
 	pushq	4(%rcx)
 	pushq	4(%rax)
-	call	mk_j
+	call	mk_jn
 	popq	%rsi
 	popq	%rdi
 	jmp	64f
 62:	xchgl	%ebx, %r12d			/* ebx has the row of the others of a list, r12 is more of them */
-	movl	%edx, %r13d
-63:	andl	$~P_DONE, %r13d
-	ROW	%ebx
-	movl	4(%rax), %edi
-	movl	8(%rax), %eax
+63:	ROW	%ebx
+	pushq	4(%rax)
+	movl	8(%rax), %edi
+	xorl	%esi, %esi
+	call	mk_jn
+	popq	%rdi
 	movl	%r12d, %esi
 64:	pushq	%rax
 	call	mk_j
 	movl	%eax, %esi
 	popq	%rdx
-	movl	%r13d, %edi
+	movl	$REST, %edi
 	call	mk_mk
 	jmp	8f
 2:	movl	%ebx, %edi			/* [] and something is that something */
@@ -641,14 +845,20 @@ mk_next:
 	jle	1f
 	ROW	%edi
 	cmpb	$REST, (%rax)
-	jb	1f
-	movzbl	(%rax), %ecx
-	andl	$~P_DONE, %ecx
-	orl	%ecx, %esi
+	jne	1f
 	movl	8(%rax), %edx
 	movl	4(%rax), %edi
-1:	orl	$REST, %esi
-	xchgl	%edi, %esi
+	ROW	%edx
+	movl	4(%rax), %ecx
+	movl	8(%rax), %edx
+	andl	$~P_DONE, %ecx
+	orl	%ecx, %esi
+1:	pushq	%rdi
+	movl	$NEXT, %edi
+	call	mk_mk
+	movl	%eax, %edx
+	popq	%rsi
+	movl	$REST, %edi
 	jmp	mk_mk
 /* the others of a list, edi, as they are > eax. Only rax is lost */
 mk_others:
@@ -658,26 +868,135 @@ mk_others:
 	ROW	%edi
 	cmpb	$REST, (%rax)
 	movl	4(%rax), %eax
-	cmovb	%edi, %eax
+	cmovne	%edi, %eax
+	testl	%eax, %eax
+	jns	1f
+	andl	$~(M_LAST|M_AFTER), %eax
 1:	ret
-/* the command of a shell in the list edi, 0 there is none that is known > eax */
-mk_cmd:
+/* what is known of the list edi > eax P_, ecx its row USES, edx its others as one thing. 0 nothing */
+mk_known:
+	xorl	%ecx, %ecx
+	xorl	%edx, %edx
 	xorl	%eax, %eax
 	testl	%edi, %edi
-	jle	1f
+	jle	9f
 	ROW	%edi
 	cmpb	$1, (%rax)
-	movl	8(%rax), %ecx
+	movl	8(%rax), %edx
 	movl	$0, %eax
-	jne	1f
-	testl	%ecx, %ecx
-	jle	1f
-	ROW	%ecx
+	jne	9f
+	testl	%edx, %edx
+	jle	9f
+	ROW	%edx
 	cmpb	$REST, (%rax)
-	movl	8(%rax), %eax
 	movl	$0, %ecx
-	cmovb	%ecx, %eax
-1:	ret
+	jne	8f
+	movl	4(%rax), %edx
+	movl	8(%rax), %ecx
+	ROW	%ecx
+	movl	8(%rax), %ecx
+	movl	4(%rax), %eax
+	jmp	9f
+8:	xorl	%eax, %eax
+9:	ret
+
+/* what does the thing esi say in a list? > ecx L_, edx its marks. rsi rdi are kept */
+mk_says:
+	xorl	%ecx, %ecx
+	movl	$CLEAN, %edx
+	testl	%esi, %esi
+	je	9f
+	js	1f
+	ROW	%esi
+	cmpb	$LIT, (%rax)
+	jne	2f
+	movl	4(%rax), %ecx
+	movl	8(%rax), %edx
+	testl	%edx, %edx
+	jne	3f
+	movl	$WRITTEN, %edx
+3:	testl	%ecx, %ecx
+	jns	9f
+	orl	$M_MADE, %edx
+9:	ret
+1:	movl	%esi, %edx
+	ret
+2:	pushq	%rdi
+	movl	%esi, %edi
+	call	mk_flat
+	movl	%eax, %edx
+	xorl	%ecx, %ecx
+	popq	%rdi
+	ret
+
+/* the others of a list eax, and esi comes after them: M_LAST and M_AFTER of them > eax. What a program that is not known takes for a command is known by them */
+mk_after:
+	testl	%eax, %eax
+	je	9f
+	js	3f
+	movl	%eax, %edi			/* only texts that are written, until now */
+	ROW	%edi
+	cmpb	$LIT, (%rax)
+	movl	4(%rax), %ecx
+	movl	%edi, %eax
+	jne	9f
+	testl	$L_C|L_E, %ecx
+	je	9f
+	call	mk_says
+	movl	%edi, %eax
+	testl	$M_SH, %edx
+	je	9f
+	call	mk_flat
+	orl	$M_AFTER, %eax
+	ret
+3:	movl	%eax, %edi
+	call	mk_says
+	movl	%edi, %eax
+	testl	$M_LAST, %eax
+	je	1f
+	testl	$M_SH, %edx
+	je	1f
+	orl	$M_AFTER, %eax
+1:	andl	$~M_LAST, %eax
+	testl	$L_C|L_E, %ecx
+	je	9f
+	orl	$M_LAST, %eax
+9:	ret
+
+/* esi starts in some way, or a part of it, with the use r8d (M_SH, M_PROG, M_SQL): to the row USES edi > eax */
+	.type	mk_use1, @function
+mk_use1:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	movl	%edi, %ebx
+	movl	%r8d, %r12d
+	movl	%esi, %edi
+	call	mk_flat
+	andl	$~(M_LAST|M_AFTER), %eax
+	movl	%eax, %r13d
+	cmpl	$M_SH, %r12d
+	jne	1f
+	movl	%eax, %esi
+	xorl	%edx, %edx
+	jmp	3f
+1:	movl	$USES2, %edi
+	xorl	%esi, %esi
+	xorl	%edx, %edx
+	cmpl	$M_PROG, %r12d
+	cmove	%r13d, %esi
+	cmovne	%r13d, %edx
+	call	mk_mk
+	movl	%eax, %edx
+	xorl	%esi, %esi
+3:	movl	$USES, %edi
+	call	mk_mk
+	movl	%eax, %edi
+	movl	%ebx, %esi
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	jmp	mk_ju
 
 /* the list edi (1) and esi after it > eax */
 	.type	mk_push, @function
@@ -687,113 +1006,421 @@ mk_push:
 	pushq	%r12
 	pushq	%r13
 	pushq	%r14
+	pushq	%r15
+	subq	$24, %rsp			/* 0 P_ after it  4 L_  8 its marks  12 1 it is the first one */
 	movl	%esi, %r12d
 	ROW	%edi
 	movl	4(%rax), %ebx			/* the first one */
 	movl	8(%rax), %edi
 	xorl	%r13d, %r13d			/* P_ */
-	xorl	%r14d, %r14d			/* the command */
+	xorl	%r14d, %r14d			/* USES */
 	testl	%edi, %edi
 	jle	1f
 	ROW	%edi
-	movzbl	(%rax), %ecx
-	cmpl	$REST, %ecx
-	jb	1f
-	leal	-REST(%rcx), %r13d
-	movl	8(%rax), %r14d
+	cmpb	$REST, (%rax)
+	jne	1f
 	movl	4(%rax), %edi
-1:	testl	%ebx, %ebx
+	movl	8(%rax), %ecx
+	ROW	%ecx
+	movl	4(%rax), %r13d
+	movl	8(%rax), %r14d
+1:	movl	%edi, %ebp			/* the others */
+	movl	%r12d, %esi
+	call	mk_says
+	movl	%ecx, 4(%rsp)
+	movl	%edx, 8(%rsp)
+	xorl	%eax, %eax
+	testl	%ebx, %ebx
+	sete	%al
+	movl	%eax, 12(%rsp)
 	jne	2f
 	movl	%r12d, %ebx
-	movl	%r12d, %eax
+	movl	%r12d, %ebp
 	jmp	3f
-2:	movl	%r12d, %esi
+2:	movl	%ebp, %eax
+	movl	%r12d, %esi
+	call	mk_after
+	movl	%eax, %edi
+	movl	%r12d, %esi
 	call	mk_j
+	movl	%eax, %ebp
 	testl	$P_NONE, %r13d
 	je	3f
-	movl	%eax, %ebp
+	movl	$1, 12(%rsp)
 	movl	%ebx, %edi
 	movl	%r12d, %esi
 	call	mk_j
 	movl	%eax, %ebx
-	movl	%ebp, %eax
-3:	movl	%eax, %ebp			/* the others */
-	xorl	%ecx, %ecx			/* L_ */
-	testl	%r12d, %r12d
-	jle	4f
-	ROW	%r12d
-	movzbl	(%rax), %eax
-	leal	-LIT(%rax), %edx
-	cmpl	$REST-LIT, %edx
-	cmovb	%edx, %ecx
-4:	andl	$~P_NONE, %r13d
-	movl	%r13d, %edx			/* what is known after it: edx */
+3:	andl	$~P_NONE, %r13d
+	movl	%r13d, (%rsp)
+	movl	4(%rsp), %r15d
+	testl	%r13d, %r13d
+	je	.Lmp_head
+	/* what each thing that is known makes of it: r13 as it was, (rsp) as it is after it */
 	testl	$P_WIN, %r13d
-	je	41f
-	movl	%ecx, %eax
-	andl	$L_FILE|L_DASH, %eax
-	cmpl	$L_FILE, %eax
-	jne	6f
-	andl	$~P_WIN, %edx
-	orl	$P_DONE, %edx
-41:	testl	$P_CMD, %r13d
-	je	42f
-	testl	$L_DASH, %ecx
-	jne	42f
-	andl	$~P_CMD, %edx
-	orl	$P_DONE, %edx
-	jmp	6f
-42:	testl	$P_SH, %r13d
-	je	44f
-	testl	$L_DASH, %ecx
-	je	43f
-	testl	$L_FILE, %ecx
-	je	421f
-	orl	$P_NAME, %edx
-421:	testl	$L_OPT, %ecx
-	je	44f
-	andl	$~(P_SH|P_NAME), %edx
-	orl	$P_CMD, %edx
-	jmp	7f
-43:	testl	$L_SH, %ecx			/* execl("/bin/sh","sh",..), busybox sh */
-	jne	44f
-	btrl	$5, %edx			/* P_NAME */
-	jc	44f
-	andl	$~P_SH, %edx
-	orl	$P_DONE, %edx
-44:	testl	$P_DONE, %r13d
-	jne	7f
-	testl	$L_SH, %ecx
-	je	45f
-	orl	$P_SH, %edx
-45:	testl	$L_WIN, %ecx
-	je	7f
-	orl	$P_WIN, %edx
-	jmp	7f
-6:	movl	%edx, %r13d			/* r12 is a command, or a part of it */
-	movl	%r12d, %edi
-	call	mk_flat
-	movl	%eax, %edi
-	movl	%r14d, %esi
-	call	mk_j
-	movl	%eax, %r14d
-	movl	%r13d, %edx
-7:	movl	%edx, %eax
-	orl	%r14d, %eax
+	je	1f
+	testl	$L_F, %r15d
+	je	11f
+	andl	$~(P_WIN|P_READ), (%rsp)
+	orl	$P_DONE, (%rsp)
+	jmp	1f
+11:	testl	$L_C, %r15d			/* cmd /c dir, but powershell -Command - */
+	je	12f
+	andl	$~P_READ, (%rsp)
+12:	testl	$L_BARE, %r15d
+	je	13f
+	testl	$L_DASH, %r15d
+	je	13f
+	orl	$P_READ, (%rsp)
+13:	movl	$M_SH, %r8d
+	call	.Lmp_use
+1:	testl	$P_HOST, %r13d
+	je	1f
+	testl	$P_READ, %r13d
+	je	13f
+	testl	$P_NAME, %r13d
+	je	11f
+	andl	$~P_NAME, (%rsp)
+	jmp	1f
+11:	testl	$L_DASH, %r15d
+	je	12f
+	testl	$L_NOIN, %r15d
+	je	14f
+	andl	$~P_READ, (%rsp)
+14:	testl	$L_OS, %r15d
+	je	15f
+	orl	$P_NAME, (%rsp)
+15:	testl	$L_MADE, %r15d
+	jns	1f
+	jmp	13f
+12:	andl	$~P_READ, (%rsp)
+13:	movl	$M_SH, %r8d
+	call	.Lmp_use
+1:	testl	$P_CMD, %r13d
+	je	1f
+	testl	$L_DASH, %r15d
+	jne	1f
+	andl	$~P_CMD, (%rsp)
+	testl	$P_ANY, %r13d
+	jne	11f
+	orl	$P_DONE, (%rsp)
+11:	movl	$M_SH, %r8d
+	call	.Lmp_use
+1:	testl	$P_SQLA, %r13d
+	je	1f
+	andl	$~P_SQLA, (%rsp)
+	orl	$P_DONE, (%rsp)
+	testl	$P_LITE|P_LITE2, %r13d		/* sqlite3 -cmd reads what comes after it */
+	jne	11f
+	andl	$~P_READ, (%rsp)
+11:
+	movl	$M_SQL, %r8d
+	call	.Lmp_use
+1:	testl	$P_ANY, %r13d
+	je	1f
+	testl	$L_C|L_E, %r15d
+	je	1f
+	orl	$P_CMD, (%rsp)
+1:	testl	$P_SH|P_IN|P_AWK|P_SSH|P_LITE|P_LITE2|P_SQL|P_WRAP, %r13d
+	je	.Lmp_head
+	testl	$L_DASH, %r15d
+	jne	.Lmp_option
+	testl	$P_NAME, %r13d			/* it belongs to the option before it. sudo -n is not nice -n */
+	je	1f
+	andl	$~P_NAME, (%rsp)
+	testl	$P_WRAP, %r13d
+	je	.Lmp_head
+	testl	$M_PROG, 8(%rsp)
+	je	.Lmp_first
+	movl	$M_PROG, %r8d
+	call	.Lmp_use
+	jmp	.Lmp_head
+1:	movl	%r15d, %eax			/* a number that is worked out: when it is less than 0 the options go on */
+	andl	$L_VAL|L_MADE, %eax
+	cmpl	$L_VAL|L_MADE, %eax
+	je	15f
+	testl	$P_SH, %r13d
+	je	1f
+	testl	$L_SH, %r15d			/* execl("/bin/sh","sh",..), busybox sh */
+	jne	1f
+	andl	$~P_SH, (%rsp)
+	testl	$M_SH, 8(%rsp)			/* what comes from outside may be a -c */
+	jne	11f
+	orl	$P_DONE, (%rsp)
+	jmp	1f
+11:	orl	$P_CMD, (%rsp)
+1:	testl	$P_IN|P_SQL, %r13d
+	je	1f
+	testl	$P_IN, %r13d
+	je	12f
+	andl	$~P_IN, (%rsp)
+	testl	$M_SH, 8(%rsp)
+	jne	11f
+	orl	$P_DONE, (%rsp)
+	jmp	1f
+11:	orl	$P_CMD, (%rsp)
+	jmp	1f
+12:	testl	$M_SQL, 8(%rsp)
+	je	1f
+	orl	$P_SQLA, (%rsp)
+1:
+15:	testl	$P_AWK, %r13d
+	je	1f
+	andl	$~P_AWK, (%rsp)
+	orl	$P_DONE, (%rsp)
+	movl	$M_SH, %r8d
+	call	.Lmp_use
+1:	testl	$P_SSH, %r13d
+	je	1f
+	movl	$M_SH, %r8d			/* the host: from outside it may be -oProxyCommand=.. */
+	call	.Lmp_use
+	andl	$~P_SSH, (%rsp)
+	orl	$P_HOST, (%rsp)
+1:	testl	$P_LITE2, %r13d
+	je	1f
+	testl	$P_SQLA, %r13d
+	jne	11f
+	andl	$~P_READ, (%rsp)
+11:
+	movl	$M_SQL, %r8d
+	call	.Lmp_use
+1:	testl	$P_LITE, %r13d
+	je	1f
+	andl	$~P_LITE, (%rsp)
+	orl	$P_LITE2, (%rsp)
+1:	testl	$P_WRAP, %r13d
+	je	.Lmp_head
+	testl	$L_VAL, %r15d			/* A=b, 5 */
+	jne	.Lmp_head
+	andl	$~P_WRAP, (%rsp)
+	movl	$M_PROG, %r8d
+	call	.Lmp_use
+	jmp	.Lmp_first
+.Lmp_option:
+	testl	$L_MADE, %r15d			/* str_concat("-c",x): with what goes after its letter, or another option, nobody knows which */
+	jns	1f
+	testl	$P_SH|P_IN, %r13d
+	je	11f
+	movl	$M_SH, %r8d
+	call	.Lmp_use
+	orl	$P_CMD, (%rsp)
+11:	testl	$P_SQL|P_LITE|P_LITE2, %r13d
+	je	1f
+	testl	$L_E|L_E2, %r15d
+	je	1f
+	movl	$M_SQL, %r8d
+	call	.Lmp_use
+1:	testl	$P_SH, %r13d
+	je	1f
+	testl	$L_O, %r15d
+	je	11f
+	orl	$P_NAME, (%rsp)
+11:	testl	$L_C, %r15d
+	je	1f
+	andl	$~(P_SH|P_NAME), (%rsp)
+	orl	$P_CMD, (%rsp)
+1:	testl	$P_IN, %r13d
+	je	1f
+	testl	$L_E|L_E2|L_C|L_LETE, %r15d
+	je	1f
+	andl	$~P_IN, (%rsp)
+	orl	$P_CMD, (%rsp)
+1:	testl	$P_AWK, %r13d
+	je	1f
+	testl	$L_F, %r15d
+	je	11f
+	andl	$~P_AWK, (%rsp)
+	orl	$P_DONE, (%rsp)
+11:	testl	$L_OA, %r15d
+	je	1f
+	orl	$P_NAME, (%rsp)
+1:	testl	$P_SQL, %r13d
+	je	1f
+	testl	$L_F, %r15d
+	je	11f
+	andl	$~(P_SQL|P_READ), (%rsp)
+	orl	$P_DONE, (%rsp)
+11:	testl	$L_E|L_E2, %r15d
+	je	1f
+	orl	$P_SQLA, (%rsp)
+1:	testl	$P_LITE|P_LITE2, %r13d
+	je	1f
+	testl	$L_E|L_E2, %r15d
+	je	1f
+	orl	$P_SQLA, (%rsp)
+1:	testl	$P_SSH, %r13d
+	je	1f
+	testl	$L_NOIN, %r15d
+	je	11f
+	andl	$~P_READ, (%rsp)
+11:	testl	$L_OS, %r15d
+	je	1f
+	orl	$P_NAME, (%rsp)
+1:	testl	$P_WRAP, %r13d
+	je	.Lmp_head
+	testl	$L_OW, %r15d
+	je	.Lmp_head
+	orl	$P_NAME, (%rsp)
+.Lmp_head:					/* is it a program? A shell is one in any place of the list */
+	testl	$P_DONE, %r13d
+	jne	.Lmp_end
+	testl	$L_SH, %r15d
+	je	1f
+	orl	$P_SH, (%rsp)
+1:	testl	$L_WIN, %r15d
+	je	1f
+	orl	$P_WIN|P_READ, (%rsp)
+1:	testl	$L_EXEC, %r15d
+	je	1f
+	orl	$P_WRAP, (%rsp)
+1:	cmpl	$0, 12(%rsp)			/* the others at its beginning */
+	je	.Lmp_end
+.Lmp_first:
+	.irp	x, SH, WIN, IN, AWK, WRAP, SSH, LITE, SQL
+	testl	$L_\x, %r15d
+	je	1f
+	orl	$P_\x, (%rsp)
+1:
+	.endr
+	testl	$L_SSH|L_WIN|L_LITE|L_SQL, %r15d
+	je	1f
+	orl	$P_READ, (%rsp)
+1:	testl	$L_IN|L_AWK|L_WRAP|L_SSH|L_LITE|L_SQL|L_SH|L_WIN, %r15d
+	jne	.Lmp_end
+	cmpl	$0, 12(%rsp)			/* of a list whose program is not known only M_AFTER is kept */
+	jne	.Lmp_end
+	testl	$M_ALL|M_MADE, 8(%rsp)
+	je	.Lmp_end
+	orl	$P_ANY, (%rsp)
+.Lmp_end:
+	movl	(%rsp), %esi
 	movl	%ebp, %eax
-	je	8f
-	leal	REST(%rdx), %edi
-	movl	%ebp, %esi
+	movl	%esi, %ecx
+	orl	%r14d, %ecx
+	je	1f
+	movl	$NEXT, %edi
 	movl	%r14d, %edx
 	call	mk_mk
-8:	movl	%eax, %edx
+	movl	%eax, %edx
+	movl	%ebp, %esi
+	movl	$REST, %edi
+	call	mk_mk
+1:	movl	%eax, %edx
 	movl	%ebx, %esi
 	movl	$1, %edi
 	call	mk_mk
+	addq	$24, %rsp
+	popq	%r15
 	popq	%r14
 	popq	%r13
 	popq	%r12
 	popq	%rbp
+	popq	%rbx
+	ret
+.Lmp_use:					/* r12 starts as r8 says */
+	subq	$8, %rsp
+	movl	%r14d, %edi
+	movl	%r12d, %esi
+	call	mk_use1
+	movl	%eax, %r14d
+	addq	$8, %rsp
+	ret
+
+/* the list edi starts a program, and its input is esi (0 nobody says it): rdx the name of who does it. Keeps nothing */
+	.type	mk_starts, @function
+mk_starts:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	pushq	%r15
+	movl	%edi, %ebx
+	movl	%esi, %r12d
+	movq	%rdx, %r13
+	call	mk_known
+	movl	%eax, %r14d
+	movl	%edx, %r15d
+	testl	%ebx, %ebx
+	jle	11f
+	ROW	%ebx
+	cmpb	$1, (%rax)
+	je	12f
+11:	movl	$1, %r15d			/* no list that is known: not one with one thing */
+12:	testl	%ecx, %ecx
+	je	1f
+	ROW	%ecx
+	pushq	8(%rax)
+	pushq	8(%rax)
+	movl	4(%rax), %edi
+	movl	$M_SH, %esi
+	movq	%r13, %rdx
+	call	mk_hurt
+	popq	%rcx
+	popq	%rcx
+	testl	%ecx, %ecx
+	je	1f
+	ROW	%ecx
+	pushq	8(%rax)
+	pushq	8(%rax)
+	movl	4(%rax), %edi
+	movl	$M_PROG, %esi
+	movq	%r13, %rdx
+	call	mk_hurt
+	popq	%rdi
+	popq	%rdi
+	movl	$M_SQL, %esi
+	movq	%r13, %rdx
+	call	mk_hurt
+1:	movl	%ebx, %edi
+	call	mk_first
+	movl	%eax, %ebx
+	movl	%eax, %edi
+	movl	$M_PROG, %esi
+	movq	%r13, %rdx
+	call	mk_hurt
+	movl	%ebx, %esi			/* a program that is not known, and something from outside after its -c */
+	call	mk_says
+	testl	$M_ALL|M_MADE, %edx
+	je	2f
+	testl	%r15d, %r15d
+	jns	2f
+	testl	$M_AFTER, %r15d
+	je	2f
+	movl	%r15d, %edi
+	movl	$M_SH, %esi
+	movq	%r13, %rdx
+	call	mk_hurt
+2:	testl	$M_ALL|M_MADE, %edx		/* nobody knows which program, alone: $SHELL reads it */
+	je	22f
+	testl	%r15d, %r15d
+	jne	22f
+	movl	%r12d, %edi
+	movl	$M_SH, %esi
+	movq	%r13, %rdx
+	call	mk_hurt
+22:	movl	%r12d, %edi			/* what reads its input as a program */
+	movl	$M_SH, %esi
+	testl	$P_SH|P_IN, %r14d
+	jne	23f
+	testl	$P_READ, %r14d
+	je	4f
+	testl	$P_WIN|P_SSH|P_HOST, %r14d
+	je	3f
+23:
+	movq	%r13, %rdx
+	call	mk_hurt
+3:	testl	$P_READ, %r14d
+	je	4f
+	movl	%r12d, %edi
+	movl	$M_SQL, %esi
+	testl	$P_LITE|P_LITE2|P_SQL, %r14d
+	je	4f
+	movq	%r13, %rdx
+	call	mk_hurt
+4:	popq	%r15
+	popq	%r14
+	popq	%r13
+	popq	%r12
 	popq	%rbx
 	ret
 
@@ -885,7 +1512,7 @@ mk_from:
 8:	xorl	%edx, %edx
 	movl	$24, %ecx
 	divq	%rcx
-	shll	$13, %eax
+	shll	$ORGS, %eax
 	andl	$ORG, %eax
 	orl	$CLEAN|M_ALL, %eax
 	popq	%r13
@@ -982,131 +1609,270 @@ mk_name:
 	jmp	6b
 8:	ret
 
-/* the text rdi, that is written, in a list that starts a program > eax L_, 0 nothing. Keeps rdi */
+/* the text rdi, that is written > eax L_: what a C function, a program, an option of that name does. L_UNK it says nothing. Keeps rdi */
 	.type	mk_lit, @function
 mk_lit:
+	pushq	%rbx
+	pushq	%r12
+	movq	%rdi, %r12
+	movl	$L_UNK, %ebx
 	movzbl	(%rdi), %eax
 	cmpl	$'-', %eax
-	je	5f
+	je	.Lmi_option
 	cmpl	$'+', %eax
-	je	5f
-	xorl	%eax, %eax
-	movq	%rdi, %rsi			/* after the last / or \ */
-	movq	%rdi, %rdx
-1:	movzbl	(%rdx), %ecx
-	incq	%rdx
-	cmpl	$'/', %ecx
-	je	11f
-	cmpl	$'\\', %ecx
-	jne	12f
-11:	movq	%rdx, %rsi
-12:	testl	%ecx, %ecx
-	jne	1b
-	leaq	mk_shells(%rip), %r8
-2:	cmpb	$0, (%r8)			/* one of them, or with .exe, in small letters or in big ones */
-	je	9f
-	xorl	%ecx, %ecx
-3:	movzbl	(%rsi,%rcx), %edx
-	leal	-'A'(%rdx), %r9d
-	cmpl	$25, %r9d
-	ja	31f
-	orl	$32, %edx
-31:	movzbl	1(%r8,%rcx), %r9d
-	incq	%rcx
-	testl	%r9d, %r9d
-	je	4f
-	cmpl	%r9d, %edx
-	je	3b
-32:	cmpb	$0, (%r8,%rcx)			/* the next one: rcx may be at any letter of it */
-	leaq	1(%rcx), %rcx
-	jne	32b
-	addq	%rcx, %r8
-	jmp	2b
-4:	testl	%edx, %edx
-	je	41f
-	movq	%rcx, %r9
-	.irp	x, 46, 101, 120, 101		/* .exe */
-	cmpl	$\x, %edx
-	jne	32b
-	movzbl	(%rsi,%r9), %edx
-	incq	%r9
-	orl	$32, %edx
-	.endr
-	cmpl	$32, %edx
-	jne	32b
-41:	movzbl	(%r8), %eax
-	ret
-5:	movl	$L_DASH, %eax			/* one dash and up to eight letters, with a c among them: sh takes them one by one */
-	movl	$1, %ecx
-6:	movzbl	(%rdi,%rcx), %edx
-	testl	%edx, %edx
-	je	7f
-	cmpl	$'c', %edx
-	jne	61f
-	orl	$L_OPT, %eax
-61:	orl	$32, %edx
-	subl	$'a', %edx
-	cmpl	$25, %edx
-	ja	8f
-	incl	%ecx
-	cmpl	$9, %ecx
-	jbe	6b
-8:	movl	$L_DASH, %eax
-9:	ret
-7:	movzbl	-1(%rdi,%rcx), %edx
-	orl	$32, %edx
-	cmpl	$'o', %edx			/* -o pipefail */
-	jne	71f
-	orl	$L_FILE, %eax
-	ret
-71:	cmpl	$5, %ecx
-	jne	9b
-	movl	1(%rdi), %edx
-	orl	$0x20202020, %edx
-	cmpl	$'f'|'i'<<8|'l'<<16|'e'<<24, %edx
-	jne	9b
-	movl	$L_FILE, %eax
-	ret
-
-/* the text rdi, that is written > eax its value: what a C function with that name does */
-	.type	mk_text, @function
-mk_text:
-	movzbl	(%rdi), %eax
+	je	.Lmi_option
 	leal	-'a'(%rax), %ecx
 	cmpl	$25, %ecx
 	jbe	1f
 	cmpl	$'_', %eax
-	jne	8f
+	jne	2f
 1:	movl	$1, %esi
 	call	mk_name
 	testq	%rax, %rax
-	je	8f
+	je	2f
 	movzbl	-2(%rax), %ecx
-	movl	$0x80000000|M_ADR, %eax
-	cmpl	$'A', %ecx
-	je	9f
-	movl	$0x80000000, %eax		/* B what it gives has a text of ours */
-	cmpl	$'B', %ecx
-	je	9f
-	movl	$0x80000000|M_ADR|M_OUT, %eax	/* C it reads it from memory */
-	cmpl	$'C', %ecx
-	je	9f
-	movl	$0x80000000|M_ADR|M_FP, %eax
-	cmpl	$'P', %ecx
-	je	9f
-	movl	$0x80000000|M_ADR|M_FPA, %eax
-	cmpl	$'Q', %ecx
-	je	9f
-	movl	$0x80000000|M_ADR|M_FPB, %eax
-	cmpl	$'R', %ecx
-	je	9f
-	movl	$0x80000000|M_ADR|M_FG, %eax
-	cmpl	$'G', %ecx
-	je	9f
-	movl	$0x80000000|M_ADR|M_FX, %eax
+	xorl	%ebx, %ebx
+	leaq	mk_cway(%rip), %rax
+	movl	-4*'A'(%rax,%rcx,4), %ebx
+2:	movzwl	(%r12), %eax			/* /c, /k: cmd by a name that is not known */
+	orl	$0x2000, %eax
+	cmpl	$'/'|'c'<<8, %eax
+	je	21f
+	cmpl	$'/'|'k'<<8, %eax
+	jne	22f
+21:	cmpb	$0, 2(%r12)
+	jne	22f
+	orl	$L_E, %ebx
+	cmpl	$'/'|'k'<<8, %eax		/* it reads its input after that */
+	je	22f
+	orl	$L_C, %ebx
+22:	movq	%r12, %rsi			/* after the last / or \\ */
+	movq	%r12, %rdx
+	xorl	%r8d, %r8d
+3:	movzbl	(%rdx), %ecx
+	incq	%rdx
+	cmpl	$'/', %ecx
+	je	31f
+	cmpl	$'\\', %ecx
+	jne	32f
+31:	movq	%rdx, %rsi
+32:	cmpl	$'=', %ecx
+	jne	33f
+	orl	$L_VAL, %ebx
+33:	testl	%ecx, %ecx
+	jne	3b
+	movzbl	(%r12), %eax
+	subl	$'0', %eax
+	cmpl	$9, %eax
+	ja	4f
+	orl	$L_VAL, %ebx
+4:	movzbl	(%rsi), %ecx
+	orl	$32, %ecx
+	leaq	mk_progs(%rip), %r8
+	jmp	5f
+41:	cmpb	%cl, 4(%r8)			/* nearly always the first letter tells */
+	je	6f
+42:	addq	$16, %r8
+5:	cmpl	$0, (%r8)
+	jne	41b
+	/* PATH, PATH=.., LD_PRELOAD */
+	movzbl	(%r12), %ecx
+	subl	$'A', %ecx
+	cmpl	$25, %ecx
+	ja	.Lmi_out
+.Lmi_keys:
+	leaq	mk_keys(%rip), %r8
+51:	cmpb	$0, (%r8)
+	je	.Lmi_out
+	xorl	%ecx, %ecx
+52:	movzbl	(%r8,%rcx), %eax
+	movzbl	(%r12,%rcx), %edx
+	testl	%eax, %eax
+	je	54f
+	incq	%rcx
+	cmpl	%eax, %edx
+	je	52b
+53:	incq	%r8
+	cmpb	$0, -1(%r8)
+	jne	53b
+	jmp	51b
+54:	testl	%edx, %edx
+	je	55f
+	cmpl	$'=', %edx
+	jne	53b
+55:	orl	$L_KEY, %ebx
+.Lmi_out:
+	movl	%ebx, %eax
+	movq	%r12, %rdi
+	popq	%r12
+	popq	%rbx
 	ret
-8:	movl	$CLEAN, %eax
-9:	ret
+6:	movl	$1, %eax			/* it, in small letters or in big ones, or with .exe or with a number: python3.12 */
+61:	movzbl	(%rsi,%rax), %edx
+	movzbl	4(%r8,%rax), %r9d
+	testl	%r9d, %r9d
+	je	62f
+	cmpl	$11, %eax
+	ja	62f
+	orl	$32, %edx
+	cmpl	%r9d, %edx
+	jne	42b
+	incl	%eax
+	jmp	61b
+62:	leal	-'0'(%rdx), %r9d
+	cmpl	$9, %r9d
+	jbe	63f
+	cmpl	$'.', %edx
+	jne	65f
+	movl	1(%rsi,%rax), %r9d
+	testb	%r9b, %r9b
+	je	42b
+	movzbl	%r9b, %r10d
+	subl	$'0', %r10d
+	cmpl	$9, %r10d
+	jbe	63f
+	movzbl	%r9b, %r9d			/* .exe */
+	orl	$32, %r9d
+	cmpl	$'e', %r9d
+	jne	42b
+	movzbl	2(%rsi,%rax), %r9d
+	orl	$32, %r9d
+	cmpl	$'x', %r9d
+	jne	42b
+	movzbl	3(%rsi,%rax), %r9d
+	orl	$32, %r9d
+	cmpl	$'e', %r9d
+	jne	42b
+	movzbl	4(%rsi,%rax), %edx
+	jmp	65f
+63:	incl	%eax
+	movzbl	(%rsi,%rax), %edx
+	jmp	62b
+65:	testl	%edx, %edx
+	jne	42b
+	orl	(%r8), %ebx
+	jmp	.Lmi_out
+.Lmi_option:					/* one dash and up to eight letters, with a c among them: a shell takes them one by one */
+	orl	$L_DASH, %ebx
+	movl	$1, %ecx
+	cmpw	$'-', (%rdi)
+	je	11f
+	cmpw	$'-', 1(%rdi)
+	jne	1f
+11:	orl	$L_BARE, %ebx
+1:	movzbl	(%rdi,%rcx), %edx
+	testl	%edx, %edx
+	je	3f
+	cmpl	$'e', %edx
+	jne	12f
+	orl	$L_LETE, %ebx
+12:	cmpl	$'c', %edx
+	jne	2f
+	orl	$L_C, %ebx
+2:	orl	$32, %edx
+	subl	$'a', %edx
+	cmpl	$25, %edx
+	ja	21f
+	incl	%ecx
+	cmpl	$9, %ecx
+	jbe	1b
+21:	andl	$~(L_C|L_LETE), %ebx
+	jmp	5f
+3:	pushq	%rcx				/* -fN; not -in, where n is the name of a file */
+	movl	$1, %ecx
+34:	movzbl	(%rdi,%rcx), %edx
+	testl	%edx, %edx
+	je	35f
+	leaq	mk_ossh(%rip), %rax
+	call	4f
+	je	35f
+	incl	%ecx
+	cmpl	$'N', %edx
+	je	36f
+	cmpl	$'n', %edx
+	je	36f
+	cmpl	$'f', %edx
+	jne	34b
+36:	orl	$L_NOIN, %ebx
+35:	popq	%rcx
+	movzbl	-1(%rdi,%rcx), %edx
+	orl	$32, %edx
+	cmpl	$'o', %edx			/* -o pipefail */
+	jne	31f
+	orl	$L_O, %ebx
+31:	cmpl	$2, %ecx			/* -p 22 */
+	jne	5f
+	movzbl	1(%rdi), %edx
+	leaq	mk_ossh(%rip), %rax
+	call	4f
+	jne	32f
+	orl	$L_OS, %ebx
+32:	leaq	mk_oawk(%rip), %rax
+	call	4f
+	jne	33f
+	orl	$L_OA, %ebx
+33:	leaq	mk_owrap(%rip), %rax
+	call	4f
+	jne	5f
+	orl	$L_OW, %ebx
+	jmp	5f
+4:	cmpb	$0, (%rax)			/* is the letter dl one of those at rax? > ZF */
+	je	41f
+	cmpb	%dl, (%rax)
+	je	42f
+	incq	%rax
+	jmp	4b
+41:	incq	%rax
+	testq	%rax, %rax
+42:	ret
+5:	leaq	mk_opts(%rip), %r8		/* whole ones */
+6:	cmpl	$0, (%r8)
+	je	.Lmi_keys
+	xorl	%ecx, %ecx
+62:	movzbl	4(%r8,%rcx), %eax
+	movzbl	(%r12,%rcx), %edx
+	incl	%ecx
+	testl	%eax, %eax
+	je	63f
+	cmpl	%eax, %edx
+	je	62b
+61:	addq	$16, %r8
+	jmp	6b
+63:	testl	%edx, %edx
+	je	64f
+	cmpl	$'=', %edx			/* --eval=, and more comes */
+	jne	61b
+	cmpb	$0, (%r12,%rcx)
+	jne	61b
+64:	orl	(%r8), %ebx
+	jmp	61b
+
+/* its value > eax */
+	.type	mk_text, @function
+mk_text:
+	subq	$8, %rsp
+	call	mk_lit
+	addq	$8, %rsp
+	movl	%eax, %esi
+	xorl	%edx, %edx
+	movl	$EMPTY, %eax
+	cmpb	$0, (%rdi)
+	cmove	%eax, %edx
+	je	3f
+	movq	%rdi, %rcx			/* how does it end? */
+2:	incq	%rcx
+	cmpb	$0, (%rcx)
+	jne	2b
+	movl	$WRITTEN, %eax
+	cmpb	$'-', -1(%rcx)
+	cmove	%eax, %edx
+3:	testl	%edx, %edx
+	jne	4f
+	cmpl	$L_UNK, %esi
+	je	1f
+4:	movl	$LIT, %edi
+	jmp	mk_mk
+1:	ret
 
 /* the function that is called rdi there > eax its number, -1 none: one of the language, or nothing */
 	.type	mk_who, @function
@@ -1506,18 +2272,8 @@ mk_read:
 	jmp	.Lmr_out
 .Lmr_text:
 	movq	16(%rbx), %rdi
-	call	mk_lit
-	testl	%eax, %eax
-	je	11f
-	leal	LIT(%rax), %edi
-	xorl	%esi, %esi
-	xorl	%edx, %edx
-	call	mk_mk
-	jmp	12f
-11:	call	mk_text
-	cmpl	$CLEAN, %eax
-	je	.Lmr_out
-12:	movl	%eax, %esi
+	call	mk_text
+	movl	%eax, %esi
 	movl	$O_ONE, %edi
 1:	xorl	%edx, %edx
 	call	mk_node
@@ -1544,13 +2300,45 @@ mk_read:
 	movl	$O_CMP, %edi
 	movl	$1, mk_looks(%rip)
 2:	movl	$2, %esi
-	movl	$16, %edx
+	movl	$24, %edx
 	call	mk_node
 	movq	%rax, %r12
 	leaq	48(%rbx), %rsi
 	movl	$2, %edx
 	leaq	8(%r12), %rdi
 	call	mk_these
+	movl	$0, 24(%r12)
+	cmpl	$O_CMP, (%r12)			/* p<2 */
+	jne	.Lmr_out
+	cmpb	$'<', 64(%rbx)
+	jne	.Lmr_out
+	movq	56(%rbx), %rax
+	cmpl	$0, (%rax)
+	jne	.Lmr_out
+	movq	8(%rax), %rcx
+	cmpq	$9, %rcx
+	ja	.Lmr_out
+	movq	8(%r12), %rax
+	testq	%rax, %rax
+	je	.Lmr_out
+	cmpl	$O_VAR, (%rax)
+	jne	.Lmr_out
+	movl	4(%rax), %eax
+	movq	mk_reads(%rip), %rdx
+	testq	%rdx, %rdx
+	je	.Lmr_out
+	cmpl	F_NP(%rdx), %eax
+	jge	.Lmr_out
+	incl	%eax
+	cmpl	$0, F_LESS(%rdx)
+	jne	21f
+	movl	%eax, F_LESS(%rdx)
+	movl	%ecx, F_LESS+4(%rdx)
+21:	cmpl	F_LESS(%rdx), %eax
+	jne	.Lmr_out
+	cmpl	F_LESS+4(%rdx), %ecx
+	jne	.Lmr_out
+	movl	%eax, 24(%r12)
 	jmp	.Lmr_out
 .Lmr_list:
 	movl	80(%rbx), %esi
@@ -1720,7 +2508,25 @@ mk_read:
 	movq	32(%rbx), %rsi
 	movl	40(%rbx), %edx
 	call	mk_these
-	jmp	.Lmr_out
+	cmpl	$O_CALL, (%r12)			/* which numbers are written there: F_LESS */
+	jne	.Lmr_out
+	movq	32(%rbx), %rsi
+	movslq	40(%rbx), %rcx
+1:	decq	%rcx
+	js	.Lmr_out
+	movq	(%rsi,%rcx,8), %rax
+	testq	%rax, %rax
+	je	1b
+	cmpl	$0, (%rax)
+	jne	1b
+	movq	8(%rax), %rax
+	cmpq	$9, %rax
+	ja	1b
+	shlq	$4, %rax
+	leaq	mk_nums(%rip), %rdx
+	addq	%rdx, %rax
+	movq	%rax, 24(%r12,%rcx,8)
+	jmp	1b
 .Lmr_call:					/* f(a), and v.m(a) */
 	movq	24(%rbx), %r13
 	movl	$O_LANG, %edi
@@ -1784,9 +2590,7 @@ mk_read:
 	movl	%ecx, 12(%r12)
 	movl	$O_LANG, (%r12)
 	cmpl	$'j', 8(%r12)			/* joining, and saying, is not looking: E342 */
-	jne	6f
-	movl	$'u', 8(%r12)
-	jmp	.Lmr_args
+	je	.Lmr_args
 6:	movl	$1, mk_looks(%rip)
 	cmpl	$'g', 8(%r12)			/* get(xs,0): which one it is, is kept */
 	jne	.Lmr_args
@@ -1801,7 +2605,7 @@ mk_read:
 	cmpl	$0, (%r13)
 	jne	.Lmr_out
 	movl	$O_ONE, %edi
-	movl	$CLEAN, %esi
+	movl	$WRITTEN, %esi
 	movl	$8, %edx
 	call	mk_node
 	movq	8(%r13), %rcx
@@ -1827,7 +2631,12 @@ mk_read:
 9:	ret
 	.section .rodata
 	.balign	8
-mk_plain: .long	O_ONE, CLEAN			/* 1, true */
+mk_plain: .long	O_ONE, WRITTEN			/* 1, true */
+	.balign	16
+mk_nums:					/* 0 to 9 as arguments */
+	.irp	n, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9
+	.long	O_ONE, WRITTEN, \n, 0
+	.endr
 	.text
 
 /* the pattern rdi > rax: 0 of what kind it is (2 a name  14 a record  15 a variant)  4 how many, or the variable, -1 none  8.. */
@@ -2031,7 +2840,7 @@ mk_use:
 	movl	%ebx, %eax
 	je	9f
 	addl	%ebx, %ebx
-	cmpl	$M_HTML, %ebx
+	cmpl	$M_URL, %ebx
 	jbe	1b
 	xorl	%eax, %eax
 9:	popq	%r12
@@ -2183,6 +2992,9 @@ mk_fn:
 	movq	80(%rbx), %rdi
 	movl	88(%rbx), %esi
 	call	mk_ps
+	pushq	mk_reads(%rip)
+	pushq	mk_reads(%rip)
+	movq	%r12, mk_reads(%rip)
 	movq	48(%rbx), %rdi
 	call	mk_read
 	movq	%rax, F_PRE(%r12)
@@ -2201,6 +3013,8 @@ mk_fn:
 	movl	88(%rbx), %esi
 	call	mk_block
 	movq	%rax, F_BLOCK(%r12)
+	popq	mk_reads(%rip)
+	popq	mk_reads(%rip)
 	movl	mk_nv(%rip), %eax
 	movl	%eax, F_NV(%r12)
 	leaq	1(%rax), %rdi
@@ -2226,8 +3040,11 @@ mk_fn:
 	call	mk_word
 	movq	%rax, %rdx
 	leaq	mk_blind(%rip), %rdi
-	xorl	%eax, %eax
-	call	al_die
+	movq	%rdx, %rcx
+	movq	%rsi, %rdx
+	movq	%rdi, %rsi
+	leaq	mk_blind1(%rip), %rdi
+	call	mk_blind1t
 9:	movq	%r12, %rax
 	addq	$8, %rsp
 	popq	chk_fn(%rip)
@@ -2238,6 +3055,16 @@ mk_fn:
 	popq	%rbp
 	popq	%rbx
 	ret
+
+mk_blind1t:
+	cmpl	$0, mist_on(%rip)
+	jne	mist_try
+	movq	%rsi, %rdi
+	movq	%rdx, %rsi
+	movq	%rcx, %rdx
+mk_blind1:
+	xorl	%eax, %eax
+	call	al_die
 
 /* is the function number edi of std or of src/lang, and not of the file that is looked at? > eax */
 	.type	mk_own, @function
@@ -2664,9 +3491,12 @@ mk_call:
 	cmpl	$3, F_RT(%r13)
 	jne	8f
 	movl	F_RU(%r13), %ecx
-	notl	%ecx
+	testl	$M_SQL, %ecx
+	je	53f
+	andl	$~M_NEG, %eax
+53:	notl	%ecx
 	andl	%ecx, %eax
-	testl	$M_ALL, %eax
+	testl	$M_ALL|M_DIG, %eax
 	jne	8f
 	andl	$~ORG, %eax
 8:	call	mk_stop
@@ -3230,6 +4060,23 @@ mk_b:
 .Lmb_if:
 	movq	24(%rbx), %rdi
 	call	mk_e
+	movq	24(%rbx), %rdi
+	testq	%rdi, %rdi
+	je	1f
+	cmpl	$O_CMP, (%rdi)
+	jne	1f
+	movslq	24(%rdi), %rcx
+	decq	%rcx
+	js	1f
+	cmpl	$EMPTY, (%r15,%rcx,4)
+	jne	1f
+	movq	mk_me(%rip), %rdx
+	movq	A_CAP(%rdx), %rax
+	cmpb	$0, (%rax,%rcx)
+	jne	1f
+	cmpq	$0, 48(%rbx)
+	je	.Lmb_next			/* it is not less: nothing of it runs */
+1:
 	call	.Lmb_room
 	movq	%rax, %r13			/* as they were */
 	movq	%rax, %rdi
@@ -3424,7 +4271,7 @@ mk_made:
 	pushq	%r13
 	movq	%rdi, %rbx
 	movslq	%esi, %r12
-	movl	$CLEAN, %r13d
+	movl	$WRITTEN, %r13d
 1:	decq	%r12
 	js	2f
 	movl	(%rbx,%r12,4), %edi
@@ -3435,6 +4282,8 @@ mk_made:
 	movl	%eax, %r13d
 	jmp	1b
 2:	movl	%r13d, %eax
+	movl	%eax, mk_madeof(%rip)
+	andl	$~(M_PTR|M_LAST|M_AFTER), %eax
 	orl	$CLEAN, %eax
 	movl	%eax, %ecx
 	orl	$M_ALL, %ecx
@@ -3444,6 +4293,41 @@ mk_made:
 	popq	%r12
 	popq	%rbx
 	ret
+
+/* the text edi comes after one that ends as eax says, and r14 is all of them: M_NEG > r14, and eax how it ends */
+mk_minusd:
+	pushq	%rax
+	pushq	%rdi
+	call	mk_flat
+	testl	$M_DIG, %eax
+	popq	%rdi
+	popq	%rax
+	je	1f
+	testl	$M_SAFE, %eax
+	jne	1f
+	orl	$M_NEG, %r14d
+1:	testl	%edi, %edi			/* after "" it ends as it did */
+	jle	2f
+	movslq	%edi, %rcx
+	shlq	$4, %rcx
+	addq	mk_v(%rip), %rcx
+	cmpb	$LIT, (%rcx)
+	jne	2f
+	cmpl	$EMPTY, 8(%rcx)
+	je	3f
+2:	call	mk_tail
+3:	ret
+
+/* those r12 values at r13, made of all of them: M_DIG is all the marks > eax */
+mk_back:
+	movq	%r13, %rdi
+	movl	%r12d, %esi
+	call	mk_made
+	testl	$M_DIG, %eax
+	je	1f
+	andl	$~(M_DIG|M_NEG), %eax
+	orl	$M_ALL, %eax
+1:	ret
 
 /* a list with edi in it > eax */
 mk_all:	movl	%edi, %esi
@@ -3558,6 +4442,9 @@ mk_e:
 	movq	%r13, %rdi
 	movl	%r12d, %esi
 	call	mk_made
+	movl	mk_madeof(%rip), %ecx		/* an address and a number is an address */
+	andl	$M_PTR, %ecx
+	orl	%ecx, %eax
 	jmp	.Lme_out
 .Lme_cmp:
 	leaq	8(%rbx), %rdi
@@ -3567,18 +4454,16 @@ mk_e:
 .Lme_list:
 	leaq	8(%rbx), %rdi
 	call	.Lme_these
-	movq	%r12, %rcx			/* one with a shell in it: thing by thing */
+	movq	%r12, %rcx			/* one with a program in it that is known: thing by thing */
 0:	decq	%rcx
 	js	4f
 	movl	(%r13,%rcx,4), %edx
 	testl	%edx, %edx
 	jle	0b
 	ROW	%edx
-	movzbl	(%rax), %eax
-	leal	-LIT(%rax), %edx
-	cmpl	$REST-LIT, %edx
-	jae	0b
-	testl	$L_SH|L_WIN, %edx
+	cmpb	$LIT, (%rax)
+	jne	0b
+	testl	$L_SH|L_WIN|L_IN|L_AWK|L_WRAP|L_SSH|L_LITE|L_SQL|L_EXEC, 4(%rax)
 	je	0b
 	xorl	%esi, %esi
 	xorl	%edx, %edx
@@ -3593,16 +4478,26 @@ mk_e:
 	jl	5b
 	jmp	.Lme_out
 4:	xorl	%eax, %eax
-1:	decq	%r12
-	jle	2f
-	movl	(%r13,%r12,4), %edi
-	movl	%eax, %esi
+	movl	$1, %ebx
+1:	cmpq	%r12, %rbx
+	jge	2f
+	movl	(%r13,%rbx,4), %esi
+	cmpq	$1, %rbx			/* as the one before it, that says nothing */
+	je	11f
+	cmpl	-4(%r13,%rbx,4), %esi
+	jne	11f
+	cmpl	$WRITTEN, %esi
+	je	12f
+11:	call	mk_after
+	movl	%eax, %edi
+	movl	(%r13,%rbx,4), %esi
 	call	mk_j
+12:	incq	%rbx
 	jmp	1b
 2:	movl	%eax, %edx
 	xorl	%esi, %esi
 	testq	%r12, %r12
-	js	3f
+	je	3f
 	movl	(%r13), %esi
 3:	movl	$1, %edi
 	call	mk_mk
@@ -3689,7 +4584,25 @@ mk_e:
 .Lme_call:
 	leaq	24(%rbx), %rdi
 	call	.Lme_these
-	call	.Lme_as
+	call	.Lme_writes
+	movl	8(%rbx), %edi
+	call	mk_fn
+	movslq	F_LESS(%rax), %rcx		/* it asks if one of them is less than a number: when that is written and it is not, the value is EMPTY, that no other one is */
+	decq	%rcx
+	js	1f
+	cmpl	%r12d, %ecx
+	jge	1f
+	movq	24(%rbx,%rcx,8), %rdx
+	leaq	mk_nums(%rip), %rsi
+	subq	%rdx, %rsi
+	negq	%rsi
+	cmpq	$160, %rsi
+	jae	1f
+	movl	8(%rdx), %edx
+	cmpl	F_LESS+4(%rax), %edx
+	jl	1f
+	movl	$EMPTY, (%r13,%rcx,4)
+1:	call	.Lme_as
 	movl	%eax, %esi
 	movl	8(%rbx), %edi
 	call	mk_call
@@ -3714,6 +4627,9 @@ mk_e:
 	movl	$M_PROG, %esi
 	cmpl	$'g', %eax
 	je	2f
+	movl	$M_URL, %esi
+	cmpl	$'u', %eax
+	je	2f
 	cmpl	$'G', %eax			/* the first thing of a list */
 	je	3f
 	cmpl	$'h', %eax			/* html_write(path, html) */
@@ -3726,17 +4642,12 @@ mk_e:
 2:	movq	16(%rbx), %rdx
 	call	mk_hurt
 	jmp	4f
-3:	call	mk_cmd				/* and what comes after sh -c a command */
-	movl	(%r13), %edi
-	xchgl	%eax, %edi
-	movl	$M_SH, %esi
-	movq	16(%rbx), %rdx
-	call	mk_hurt
-	movl	(%r13), %edi
-	call	mk_first
-	movl	%eax, %edi
-	movl	$M_PROG, %esi
-	jmp	2b
+3:	xorl	%esi, %esi			/* and what it gets: proc_run(list, input) */
+	cmpl	$2, %r12d
+	jl	31f
+	movl	4(%r13), %esi
+31:	movq	16(%rbx), %rdx
+	call	mk_starts
 4:	movzbl	8(%rbx), %eax
 	subl	$'a', %eax
 	leaq	.Lml_t(%rip), %rcx
@@ -3746,8 +4657,8 @@ mk_e:
 	.section .rodata
 	.balign	4
 .Lml_t:	.long	.Lml_a-.Lml_t, .Lml_b-.Lml_t, .Lml_c-.Lml_t, .Lml_d-.Lml_t, .Lml_e-.Lml_t, .Lml_f-.Lml_t, .Lml_g-.Lml_t, .Lml_h-.Lml_t, .Lml_i-.Lml_t
-	.long	.Lml_s-.Lml_t, .Lml_k-.Lml_t, .Lml_l-.Lml_t, .Lml_m-.Lml_t, .Lml_n-.Lml_t, .Lml_o-.Lml_t, .Lml_p-.Lml_t, .Lml_q-.Lml_t, .Lml_r-.Lml_t
-	.long	.Lml_s-.Lml_t, .Lml_t0-.Lml_t, .Lml_u-.Lml_t, .Lml_v-.Lml_t, .Lml_s-.Lml_t, .Lml_s-.Lml_t, .Lml_s-.Lml_t, .Lml_s-.Lml_t
+	.long	.Lml_j-.Lml_t, .Lml_k-.Lml_t, .Lml_l-.Lml_t, .Lml_m-.Lml_t, .Lml_n-.Lml_t, .Lml_o-.Lml_t, .Lml_p-.Lml_t, .Lml_q-.Lml_t, .Lml_r-.Lml_t
+	.long	.Lml_s-.Lml_t, .Lml_t0-.Lml_t, .Lml_u-.Lml_t, .Lml_v-.Lml_t, .Lml_w-.Lml_t, .Lml_x-.Lml_t, .Lml_y-.Lml_t, .Lml_z-.Lml_t
 	.text
 .Lml_b:	movl	$1, %esi			/* it may be called by the language */
 	jmp	.Lml_s1
@@ -3768,15 +4679,171 @@ mk_e:
 	call	mk_made
 	movl	$CLEAN, %eax
 	jmp	.Lme_out
+.Lml_y:	call	mk_back				/* it reads a text, or gives a number for one of its letters: digits from outside are what who wrote them wants */
+	jmp	.Lme_out
+.Lml_z:	movq	%r13, %rdi			/* digits: 5, and -5 is like an option */
+	movl	%r12d, %esi
+	call	mk_made
+	movl	$CLEAN|M_SAFE, %edx
+	testl	$M_ALL|M_DIG, %eax
+	je	1f
+	andl	$ORG, %eax
+	orl	$M_DIG, %eax
+	orl	%eax, %edx
+1:	movl	$LIT, %edi
+	movl	$L_UNK|L_VAL|L_MADE, %esi
+	call	mk_mk
+	jmp	.Lme_out
+.Lml_w:	movl	$CLEAN|M_PTR, %eax		/* w an address */
+	jmp	.Lme_out
+.Lml_x:	leaq	24(%rbx), %rdi			/* x ffi_put(p,at,size,x): what is at p is that too */
+	movl	12(%r13), %esi
+	call	mk_written
+	jmp	.Lml_c
 .Lml_v:	movl	$1, %esi			/* v made of its first one */
 	jmp	1f
-.Lml_u:	movl	%r12d, %esi			/* u made of all of them */
+.Lml_u:	call	.Lme_key			/* u made of all of them */
+	movl	%r12d, %esi
 1:	movq	%r13, %rdi
 	call	mk_made
 	jmp	.Lme_out
+.Lml_j:	call	.Lme_key			/* j texts one after another */
+	movl	%r12d, %esi
+	movq	%r13, %rdi
+	call	mk_made
+	movl	%eax, %r14d
+	testl	%r12d, %r12d
+	je	.Lme_out
+	movl	(%r13), %edi			/* str_join: of a list that is written there each thing is looked at */
+	testl	%edi, %edi
+	jle	1f
+	ROW	%edi
+	cmpb	$1, (%rax)
+	je	.Lmj_list
+1:	testl	$M_DIG, %r14d
+	je	3f
+	movl	(%r13), %edi
+	call	mk_tail
+	movl	$1, %ebx
+2:	cmpl	%r12d, %ebx
+	jge	3f
+	movl	(%r13,%rbx,4), %edi
+	call	mk_minusd
+	incl	%ebx
+	jmp	2b
+3:	movl	-4(%r13,%r12,4), %edi		/* does it end in -? */
+	movl	(%r13), %esi
+	jmp	.Lmj_end
+.Lmj_list:
+	movq	24(%rbx), %rbx
+	movl	4(%r13), %r13d			/* what goes between them */
+	cmpl	$2, %r12d
+	je	1f
+	movl	$WRITTEN, %r13d
+1:	cmpl	$O_LIST, (%rbx)
+	jne	5f
+	cmpl	$0, 4(%rbx)
+	je	5f
+	testl	$M_DIG, %r14d
+	je	4f
+	movl	%r13d, %edi
+	call	mk_tail
+	pushq	%rax
+	movq	8(%rbx), %rdi
+	call	mk_e
+	movl	%eax, %edi
+	call	mk_tail
+	movl	$1, %r12d
+2:	cmpl	4(%rbx), %r12d
+	jge	3f
+	movl	(%rsp), %ecx			/* "" between them: it is the one before; and "" is EMPTY, as what ends well */
+	pushq	%rax
+	testl	%r13d, %r13d
+	js	21f
+	ROW	%r13d
+	cmpl	$EMPTY, 8(%rax)
+	je	22f
+21:	movl	%ecx, (%rsp)
+22:	movslq	%r12d, %rcx
+	movq	8(%rbx,%rcx,8), %rdi
+	call	mk_e
+	movl	%eax, %edi
+	popq	%rax
+	call	mk_minusd
+	incl	%r12d
+	jmp	2b
+3:	popq	%rcx
+4:	movslq	4(%rbx), %rcx			/* its first and its last thing, when they are written there: nothing is looked at twice */
+	xorl	%esi, %esi
+	movl	$CLEAN, %edi
+	movq	(%rbx,%rcx,8), %rax
+	cmpl	$O_ONE, (%rax)
+	jne	41f
+	movl	4(%rax), %edi
+41:	movq	8(%rbx), %rax
+	cmpl	$O_ONE, (%rax)
+	jne	.Lmj_end
+	movl	4(%rax), %esi
+	jmp	.Lmj_end
+5:	testl	$M_DIG, %r14d			/* nobody knows which goes after which: only what goes between them says */
+	je	6f
+	movl	%r13d, %edi
+	call	mk_tail
+	cmpl	$EMPTY, %eax
+	jne	51f
+	testl	%r13d, %r13d
+	js	6f
+	ROW	%r13d
+	cmpl	$EMPTY, 8(%rax)
+	jne	6f
+51:	orl	$M_NEG, %r14d
+6:	xorl	%esi, %esi
+	movl	$CLEAN, %edi
+.Lmj_end:					/* edi its last piece, esi the first one, r14 its marks */
+	pushq	%rsi
+	pushq	%rsi
+	call	mk_tail
+	cmpl	$EMPTY, %eax
+	jne	1f
+	testl	%edi, %edi			/* "" says nothing of how it ends */
+	js	11f
+	je	2f
+	ROW	%edi
+	cmpl	$EMPTY, 8(%rax)
+	je	2f
+11:	movl	$EMPTY, %eax
+1:	andl	$M_SAFE, %eax
+	orl	%eax, %r14d
+2:	popq	%rsi
+	popq	%rsi
+	movl	%r14d, %eax
+	testl	%esi, %esi			/* str_concat("-",x), str_concat("--eval=",x): an option */
+	jle	.Lme_out
+	ROW	%esi
+	cmpb	$LIT, (%rax)
+	movl	4(%rax), %ecx
+	movl	%r14d, %eax
+	jne	.Lme_out
+	testl	$L_DASH, %ecx
+	je	.Lme_out
+	movl	$L_UNK|L_DASH|L_C|L_E|L_E2|L_LETE|L_MADE, %esi
+	testl	$L_BARE, %ecx
+	jne	3f
+	movl	%ecx, %esi
+	andl	$~(L_O|L_OS|L_OW), %esi
+	orl	$L_MADE, %esi
+3:	movl	$LIT, %edi
+	movl	%r14d, %edx
+	call	mk_mk
+	jmp	.Lme_out
 .Lml_r:	movl	$0, 4(%r13)			/* str_replace(s,old,new) */
 	movl	$3, %esi
-	jmp	1b
+	movq	%r13, %rdi
+	call	mk_made
+	testl	$M_DIG, %eax			/* nobody knows after what it goes */
+	je	.Lme_out
+	orl	$M_NEG, %eax
+	jmp	.Lme_out
 .Lml_a:	movl	$1, %esi			/* a list of parts of its first one */
 	movq	%r13, %rdi
 	call	mk_made
@@ -3789,6 +4856,151 @@ mk_e:
 	movl	%eax, %edi
 	call	mk_all
 	jmp	.Lme_out
+/* str_concat("LD_PRELOAD=",x), str_join(["PATH=",x],""): what a program that starts takes from there is a program too */
+.Lme_key:
+	movl	(%r13), %edi
+	testl	%edi, %edi
+	jle	9f
+	ROW	%edi
+	cmpb	$1, (%rax)
+	jne	1f
+	movl	8(%rax), %esi
+	movl	4(%rax), %edi
+	testl	%edi, %edi
+	jle	9f
+	ROW	%edi
+	jmp	2f
+1:	cmpl	$2, %r12d
+	jl	9f
+	movl	4(%r13), %esi
+2:	cmpb	$LIT, (%rax)
+	jne	9f
+	testl	$L_KEY, 4(%rax)
+	je	9f
+	movl	%esi, %edi
+	movl	$M_PROG, %esi
+	movq	16(%rbx), %rdx
+	jmp	mk_hurt
+9:	ret
+/* the memory that the expression rdi says, a variable or one and a number, has also what is in esi, when that has marks */
+	.type	mk_written, @function
+mk_written:
+	pushq	%rbx
+	pushq	%r12
+	subq	$8, %rsp
+	movq	(%rdi), %rbx
+	movl	%esi, %edi
+	call	mk_flat
+	testl	$M_ALL, %eax
+	je	9f
+	andl	$~(M_LAST|M_AFTER), %eax
+	movl	%eax, %r12d
+	testq	%rbx, %rbx
+	je	9f
+	cmpl	$O_ADD, (%rbx)
+	jne	1f
+	movq	8(%rbx), %rbx
+	testq	%rbx, %rbx
+	je	9f
+1:	cmpl	$O_VAR, (%rbx)
+	jne	9f
+	movq	%rbx, %rdi
+	call	mk_e
+	movl	%eax, %edi
+	call	mk_flat
+	movl	%eax, %edi
+	movl	%r12d, %esi
+	call	mk_or
+	movl	%eax, %esi
+	movl	4(%rbx), %edi
+	call	mk_set
+9:	addq	$8, %rsp
+	popq	%r12
+	popq	%rbx
+	ret
+/* a call, rbx, of a function of C by its name, or of one of the program that gets that name and the list of what goes to it: when it writes in memory,
+ * who said where has that too. r13 r12 its arguments */
+.Lme_writes:
+	pushq	%r14
+	pushq	%rbp
+	subq	$8, %rsp
+	xorl	%r14d, %r14d			/* which name is it? */
+1:	cmpl	%r12d, %r14d
+	jge	9f
+	movl	(%r13,%r14,4), %edi
+	incq	%r14
+	testl	%edi, %edi
+	jle	1b
+	ROW	%edi
+	cmpb	$LIT, (%rax)
+	jne	1b
+	testl	$L_UNK, 4(%rax)
+	jne	1b
+	testl	$L_W|L_RD|L_ENV, 4(%rax)
+	je	1b
+	movl	4(%rax), %ebp
+	xorl	%r14d, %r14d			/* and the list */
+2:	cmpl	%r12d, %r14d
+	jge	9f
+	movq	24(%rbx,%r14,8), %rcx
+	movl	(%r13,%r14,4), %edi
+	incq	%r14
+	testq	%rcx, %rcx
+	je	2b
+	cmpl	$O_LIST, (%rcx)
+	jne	2b
+	cmpl	$2, 4(%rcx)
+	jl	2b
+	testl	%edi, %edi
+	jle	2b
+	ROW	%edi
+	cmpb	$1, (%rax)
+	jne	2b
+	testl	$L_ENV, %ebp
+	jne	4f
+	testl	$L_RD, %ebp
+	jne	3f
+	movl	8(%rax), %esi
+	leaq	8(%rcx), %rdi
+	call	mk_written
+	jmp	9f
+3:	leaq	mk_mem(%rip), %rdi		/* read(file, where, n) */
+	pushq	%rcx
+	pushq	%rcx
+	xorl	%esi, %esi
+	call	mk_from
+	popq	%rcx
+	popq	%rcx
+	movl	%eax, %esi
+	leaq	16(%rcx), %rdi
+	call	mk_written
+	jmp	9f
+4:	movl	4(%rax), %edx			/* setenv(name, x): LD_PRELOAD is a program */
+	movl	8(%rax), %edi
+	pushq	%rdx
+	pushq	%rdx
+	call	mk_flat
+	popq	%rdx
+	popq	%rdx
+	testl	$M_ALL, %eax
+	je	9f
+	andl	$~(M_LAST|M_AFTER), %eax
+	movl	%eax, %ebp
+	testl	%edx, %edx
+	jle	9f
+	ROW	%edx
+	cmpb	$LIT, (%rax)
+	jne	9f
+	testl	$L_KEY, 4(%rax)
+	je	9f
+	movl	%ebp, %edi
+	movl	$M_PROG, %esi
+	leaq	mk_setenv(%rip), %rdx
+	call	mk_hurt
+9:	addq	$8, %rsp
+	popq	%rbp
+	popq	%r14
+	ret
 .Lml_g:	movl	(%r13), %edi			/* get(xs,i) */
 	testl	%edi, %edi
 	jle	2f
@@ -3803,7 +5015,7 @@ mk_e:
 	leaq	mk_plain(%rip), %rdx		/* is it a number that is written there? mk_read says which one */
 	cmpl	$O_ONE, (%rcx)
 	jne	2f
-	cmpl	$0x80001FE0, 4(%rcx)
+	cmpl	$WRITTEN, 4(%rcx)
 	jne	2f
 	cmpq	%rdx, %rcx
 	je	2f
@@ -3863,18 +5075,18 @@ mk_e:
 	movl	8(%r13), %esi
 	call	mk_j
 	movl	%eax, %r14d
-	movl	8(%r13), %edi			/* a shell, or its -c, in the place of something: all the others may be its command */
-	testl	%edi, %edi
-	jle	71f
-	ROW	%edi
-	movzbl	(%rax), %ecx
-	subl	$LIT, %ecx
-	cmpl	$REST-LIT, %ecx
-	jae	71f
-	testl	$L_SH|L_WIN|L_OPT, %ecx
+	movl	8(%r13), %esi			/* a program, or its -c, in the place of something: all the others may be its command */
+	call	mk_says
+	testl	$L_SH|L_WIN|L_IN|L_AWK|L_WRAP|L_SSH|L_LITE|L_SQL|L_C|L_E, %ecx
 	je	71f
-	movl	%r14d, %edi
-	call	mk_flat
+	xorl	%edi, %edi
+	movl	%r14d, %esi
+	movl	$M_SH, %r8d
+	call	mk_use1
+	movl	%eax, %edx
+	movl	$P_SH|P_CMD|P_WIN|P_READ, %esi
+	movl	$NEXT, %edi
+	call	mk_mk
 	pushq	%rax
 	pushq	%rax
 	movl	%r14d, %edi
@@ -3882,31 +5094,59 @@ mk_e:
 	movl	%eax, %esi
 	popq	%rdx
 	popq	%rdx
-	movl	$REST|P_SH|P_CMD|P_WIN, %edi
+	movl	$REST, %edi
 	call	mk_mk
 	movl	%eax, %r14d
 	jmp	7f
-71:	testl	%r14d, %r14d			/* the command of a shell too */
-	jle	7f
-	ROW	%r14d
-	movzbl	(%rax), %r12d
-	cmpl	$REST, %r12d
-	jb	7f
-	movl	8(%rax), %edx
-	testl	%edx, %edx
+71:	testl	$M_ALL, %edx			/* it may be in the place of a command */
 	je	7f
-	pushq	4(%rax)
-	pushq	%rdx
-	movl	8(%r13), %edi
-	call	mk_flat
+	testl	%r14d, %r14d
+	js	73f
+	jz	7f
+	ROW	%r14d
+	cmpb	$REST, (%rax)
+	jne	7f
+	movl	8(%rax), %r12d
+	ROW	%r12d
+	movl	8(%rax), %edi
+	testl	%edi, %edi
+	je	7f
+	movl	8(%r13), %esi
+	ROW	%edi
+	pushq	8(%rax)
+	pushq	8(%rax)
+	cmpl	$0, 4(%rax)
+	je	72f
+	movl	$M_SH, %r8d
+	call	mk_use1
 	movl	%eax, %edi
-	popq	%rsi
-	call	mk_j
+72:	popq	%rcx
+	popq	%rcx
+	testl	%ecx, %ecx
+	je	74f
+	movl	8(%r13), %esi
+	movl	$M_PROG, %r8d
+	call	mk_use1
+	movl	%eax, %edi
+	movl	8(%r13), %esi
+	movl	$M_SQL, %r8d
+	call	mk_use1
+	movl	%eax, %edi
+74:	movl	%edi, %edx
+	ROW	%r12d
+	movl	4(%rax), %esi
+	movl	$NEXT, %edi
+	call	mk_mk
 	movl	%eax, %edx
-	popq	%rsi
-	movl	%r12d, %edi
+	ROW	%r14d
+	movl	4(%rax), %esi
+	movl	$REST, %edi
 	call	mk_mk
 	movl	%eax, %r14d
+	jmp	7f
+73:	testl	$M_SH, %edx
+	je	7f
+	orl	$M_AFTER, %r14d
 7:	movl	%r14d, %edx
 	movl	%ebx, %esi
 	movl	$1, %edi
@@ -3993,65 +5233,79 @@ mk_e:
 	call	mk_flat
 	jmp	1b
 .Lml_h:	movl	4(%r13), %edi			/* ffi_sym(lib,name) */
-	call	mk_flat
+	movl	$M_PROG, %esi			/* whose name it is, the program says */
+	leaq	mk_symn(%rip), %rdx
+	call	mk_hurt
+	movl	%edi, %eax
 	jmp	.Lme_out
 .Lml_t0: movl	(%r13), %edi			/* ffi_str(p) */
 	call	mk_flat
 	testl	$M_ADR, %eax
 	jne	.Lml_s
+	andl	$~M_PTR, %eax
 	orl	$CLEAN, %eax
 	jmp	.Lme_out
-.Lml_i:	movl	(%r13), %edi			/* ffi_call(f,args), ffi_int */
-	call	mk_flat
-	movl	%eax, %r14d
-	leaq	mk_cfn(%rip), %rdx
-	testl	$M_UNK, %eax
+.Lml_i:	call	.Lme_writes			/* ffi_call(f,args), ffi_int */
+	movl	(%r13), %edi
+	movl	$L_UNK, %r14d
+	testl	%edi, %edi
+	jle	0f
+	ROW	%edi
+	cmpb	$LIT, (%rax)
+	jne	0f
+	movl	4(%rax), %r14d
+0:	leaq	mk_cfn(%rip), %rdx
+	testl	$L_UNK, %r14d
 	je	1f
 	movl	4(%r13), %edi
 	movl	$M_ALL, %esi
 	call	mk_hurt
 	jmp	.Lml_s
-1:	movl	$M_PATH, %esi
-	testl	$M_FPA, %r14d
-	je	2f
-	movl	4(%r13), %edi
-	call	mk_hurt
-2:	movl	4(%r13), %edi			/* symlink(what it says, path): what it says is as what is written in a file */
+1:	testl	$L_P1|L_PALL|L_P2|L_G1|L_G2|L_X, %r14d
+	je	5f
+	movl	4(%r13), %edi			/* the second one, or all but the first: symlink(what it says, path): what it says is as what is written in a file */
 	testl	%edi, %edi
-	jle	21f
+	jle	2f
 	ROW	%edi
 	cmpb	$1, (%rax)
-	jne	21f
+	jne	2f
 	movl	8(%rax), %edi
-21:	testl	$M_FPB, %r14d
+	call	mk_others
+	movl	%eax, %edi
+2:	movl	$M_PATH, %esi
+	testl	$L_PALL|L_P2, %r14d
+	call	3f
+	movl	$M_PROG, %esi
+	testl	$L_G2, %r14d
 	call	3f
 	movl	4(%r13), %edi
 	call	mk_first
 	movl	%eax, %edi
 	movl	$M_PATH, %esi
-	testl	$M_FP, %r14d
+	testl	$L_P1|L_PALL, %r14d
 	call	3f
 	movl	$M_PROG, %esi
-	testl	$M_FG, %r14d
+	testl	$L_G1, %r14d
 	call	3f
-	pushq	%rdi				/* execl("/bin/sh","sh","-c",..) */
-	pushq	%rdi
+	movl	$M_SH, %esi
+	testl	$L_X, %r14d
+	call	3f
+	testl	$L_G1, %r14d			/* execl("/bin/sh","sh","-c",..) */
+	je	5f
 	movl	4(%r13), %edi
-	call	mk_cmd
-	movl	%eax, %edi
-	movl	$M_SH, %esi
-	testl	$M_FG, %r14d
-	call	3f
-	popq	%rdi
-	popq	%rdi
-	movl	$M_SH, %esi
-	testl	$M_FX, %r14d
-	call	3f
-	testl	$M_OUT, %r14d
+	testl	%edi, %edi
+	jle	5f
+	ROW	%edi
+	cmpb	$1, (%rax)
+	jne	5f
+	xorl	%esi, %esi
+	leaq	mk_cfn(%rip), %rdx
+	call	mk_starts
+5:	testl	$L_OUT, %r14d
 	jne	.Lml_s
-	movl	$CLEAN, %eax
-	testl	$M_ADR, %r14d
-	jne	.Lme_out
+	movl	$CLEAN|M_PTR, %eax
+	testl	$L_OURS, %r14d
+	je	.Lme_out
 	leaq	4(%r13), %rdi			/* the text that it gives may have what it got */
 	leal	-1(%r12), %esi
 	call	mk_made
@@ -4059,6 +5313,18 @@ mk_e:
 	jmp	.Lme_out
 3:	je	4f
 	pushq	%rdi
+	pushq	%rsi
+	call	mk_flat
+	testl	$M_PTR, %eax			/* an address: nobody knows what is there */
+	je	31f
+	movl	(%rsp), %esi
+	testl	%esi, %eax
+	jne	31f
+	leaq	mk_mem(%rip), %rdi
+	xorl	%esi, %esi
+	call	mk_from
+	movl	%eax, %edi
+31:	popq	%rsi
 	leaq	mk_cfn(%rip), %rdx
 	call	mk_hurt
 	popq	%rdi
@@ -4097,13 +5363,29 @@ mk_hurt:
 	popq	%rdi
 	testl	%esi, %eax
 	jne	1f
-	ret
+	cmpl	$M_SQL, %esi
+	jne	11f
+	testl	$M_NEG, %eax
+	jne	1f
+11:	ret
 1:	cmpl	$0, mk_say(%rip)
 	jne	2f
 	movl	$1, mk_say(%rip)
 	movq	mk_sp(%rip), %rsp
 	jmp	.Lmk_again
-2:	andq	$-16, %rsp
+2:	cmpl	$0, mist_on(%rip)
+	je	20f
+	pushq	%rdi				/* --check says all the places: on with it */
+	movq	%rdx, %rcx
+	movl	%esi, %edx
+	movl	%eax, %esi
+	leaq	mk_hurt1(%rip), %rdi
+	call	mist_try
+	popq	%rdi
+	ret
+mk_hurt1:					/* the marks edi get to the use esi, rdx its name */
+	movl	%edi, %eax
+20:	andq	$-16, %rsp
 	movl	%eax, %ebx
 	movl	%esi, %r12d
 	movq	%rdx, %r13
@@ -4156,7 +5438,7 @@ mk_hurt:
 	leaq	mk_way(%rip), %r13
 43:	movl	%ebx, %eax
 	andl	$ORG, %eax
-	shrl	$13, %eax
+	shrl	$ORGS, %eax
 	imulq	$24, %rax, %rbp
 	leaq	mk_said(%rip), %r15		/* where it comes from, in words */
 	testl	%ebp, %ebp
@@ -4197,7 +5479,14 @@ mk_hurt:
 	cmpb	$0, -1(%r14)
 	jne	52b
 	jmp	53b
-6:	movl	%ebx, %ecx
+6:	testl	%r12d, %ebx
+	jne	61f
+	movq	%r13, %rsi
+	movq	%r15, %rdx
+	leaq	mk_minus(%rip), %rdi
+	xorl	%eax, %eax
+	call	al_die
+61:	movl	%ebx, %ecx
 	andl	$M_ALL, %ecx
 	cmpl	$M_ALL, %ecx
 	je	7f
@@ -4350,8 +5639,10 @@ mk_run:
 	cmpl	$0, mk_dirty(%rip)
 	jne	1b
 	cmpl	$0, mk_say(%rip)
-	jne	8f
-	call	mk_reset
+	je	71f
+	cmpl	$0, mist_n(%rip)
+	je	8f
+71:	call	mk_reset
 	popq	chk_loc(%rip)
 	popq	chk_fn(%rip)
 	popq	chk_mod(%rip)
@@ -4376,18 +5667,42 @@ mk_ret:	.string	"ret"
 mk_pn:	.string	"Some", "Ok", "Err", ""
 mk_nobody: .string "a function that nobody knows"
 mk_cfn:	.string	"ffi_call"
-mk_shells:					/* L_ and the name */
-	.irp	x, sh, bash, dash, zsh, ksh, ash, mksh
-	.byte	L_SH
-	.string	"\x"
+mk_symn: .string "ffi_sym"
+mk_setenv: .string "setenv"
+mk_mem:	.string	"memory"
+	.balign	4
+mk_cway:					/* L_ of each letter of mk_namec */
+	.long	0, L_OURS, L_OUT, 0, L_ENV, 0, L_G1, 0, 0, 0, 0, 0, 0, 0, 0, L_P1, L_PALL, L_P2, L_G2, 0, 0, 0, L_W, L_X, L_RD, 0
+	.macro	WHAT	l, n:vararg		/* 16 bytes: L_ and a name of up to 11 letters */
+	.irp	x, \n
+8:	.long	\l
+	.ascii	"\x"
+	.skip	16-(.-8b), 0
 	.endr
-	.irp	x, cmd, powershell, pwsh
-	.byte	L_WIN
-	.string	"\x"
-	.endr
-	.byte	0
-mk_uses: .string "path", "sql", "shell", "program", "html", ""
-mk_wants: .string "a path", "a question of SQL", "a command", "the name of a program", "HTML"
+	.endm
+mk_progs:
+	WHAT	L_SH, sh, bash, dash, zsh, ksh, ash, mksh, fish, csh, tcsh, rbash
+	WHAT	L_WIN, cmd, powershell, pwsh, watch, parallel
+	WHAT	L_IN, python, pypy, perl, ruby, node, nodejs, lua, luajit, php, deno, bun, osascript, tclsh, su, runuser, script, flock
+	WHAT	L_AWK, awk, gawk, mawk, nawk, sed, gsed
+	WHAT	L_WRAP, env, nohup, sudo, doas, timeout, nice, ionice, setsid, stdbuf, xargs, time, strace, chroot, unshare, busybox
+	WHAT	L_SSH, ssh
+	WHAT	L_LITE, sqlite, duckdb
+	WHAT	L_SQL, psql, mysql, mariadb, sqlcmd
+	.long	0
+mk_opts:
+	WHAT	L_E, -c, -e, --command, --execute
+	WHAT	L_E2, --eval, -E, -p, -r, -q, -Q, --print, -cmd
+	WHAT	L_C, --command, -Command, -command
+	WHAT	L_F, -f, --file, -File, -file
+	WHAT	L_EXEC, -exec, -execdir, -ok, -okdir
+	.long	0
+mk_ossh: .string "piolFJLRDbcEmSweIBWOQ"
+mk_oawk: .string "Fv"
+mk_owrap: .string "ugnIPsSkLdahCUrtpvFE"
+mk_keys: .string "PATH", "LD_PRELOAD", "LD_LIBRARY_PATH", "LD_AUDIT", "PYTHONPATH", "PYTHONSTARTUP", "PERL5LIB", "PERL5OPT", "RUBYLIB", "RUBYOPT", "NODE_OPTIONS", "NODE_PATH", "BASH_ENV", "ENV", "IFS", "SHELL", "EDITOR", "PAGER", "GIT_SSH", "GIT_SSH_COMMAND", "GIT_EXTERNAL_DIFF", "PROMPT_COMMAND", "ProxyCommand", "-oProxyCommand", "LocalCommand", "-oLocalCommand", "KnownHostsCommand", "-oKnownHostsCommand", ""
+mk_uses: .string "path", "sql", "shell", "program", "html", "url", ""
+mk_wants: .string "a path", "a question of SQL", "a command", "the name of a program", "HTML", "an address"
 mk_wants_c: .string "a text, for a C function that Lyn does not know,"
 	.balign	4
 mk_hows: .long	mk_how0-mk_hows, mk_how1-mk_hows, mk_how2-mk_hows
@@ -4398,25 +5713,31 @@ mk_said: .string "the head of the function says so"
 mk_bad:	.string	"E340: `%s` takes %s, and here it gets %s: a function that looks at it first, and whose head says >V[S,%s], can let it in"
 mk_badc: .string "E340: `%s` takes %s and here it gets %s"
 mk_other: .string "E341: `%s` takes %s, and what it gets here was only verified as V[S,%s]: %s"
+mk_minus: .string "E340: `%s` takes a question of SQL, and here a number of %s comes right after a -, or it may be so: below 0 it makes a --, and that is a comment. Put it in ( ), or give it to sql_ask"
 mk_lost: .string "what comes from outside gets to a place that hurts, and nobody knows from where"
-mk_nouse: .string "E343: V[T,%s] says no use: there are V[T,path], V[T,sql], V[T,shell], V[T,program] and V[T,html]"
+mk_nouse: .string "E343: V[T,%s] says no use: there are V[T,path], V[T,sql], V[T,shell], V[T,program], V[T,html] and V[T,url]"
 mk_blind: .string "E342: `%s` says >V[S,%s], and it looks at nothing: it has no condition, and works nothing out"
 /* What the functions of the language do with marks: a letter, where it hurts, and the name.
  *	c nothing of its arguments is in what it gives	u it is made of all of them	v of the first one	j as u, and that is no way to look at it
  *	s it comes from outside		b a guess	a a list of parts of the first one	d a list from outside
+ *	z the digits of a number	y what a text says, as another value
  *	the others are one or two functions each: see .Lml_
- *	p q x g the first argument is a path, SQL, a command, a program  P the second one is a path  G the first thing of a list is a program  h a path and HTML
+ *	p q x g u the first argument is a path, SQL, a command, a program, an address  P the second one is a path  G the first thing of a list is a program  h a path and HTML
  * One that is not here gives what comes from outside. And C functions, in capital letters:
  *	A it gives a number, or an address	B an address with a text of ours	C a number that it reads in memory	P its first argument is a path
- *	Q all of them are	R the second one is	G it is a program	X a command */
+ *	Q all of them are	R the second one is	G it is a program	S the second one is	X a command
+ *	W it writes the others where the first one says	Y it writes what is from outside where the second one says	E setenv */
 mk_names:
 	.macro	MK	c, n:vararg
 	.irp	x, \n
 	.string	"\c\x"
 	.endr
 	.endm
+	MK	z-, str_int, str_float				/* a text of digits, or the program ends: only a number gets there, whatever its head says */
 	MK	c-, len, str_len, str_find, str_count, str_contains, json_ok, file_exists, is_tainted, is_foreign, exit, now_ms, assert, range, args, env_get, random_int, random_seed
-	MK	c-, ffi_free, ffi_mem, ffi_put, ffi_putf, mem_same, mem_rev, mem_xor, mem_aes, mem_sha, mem_chacha, mem_stretch, mem_unb64, mem_poly, mem_ghash, mem_slh, mem_sponge
+	MK	w-, ffi_mem
+	MK	x-, ffi_put, ffi_putf
+	MK	c-, ffi_free, mem_same, mem_rev, mem_xor, mem_aes, mem_sha, mem_chacha, mem_stretch, mem_unb64, mem_poly, mem_ghash, mem_slh, mem_sponge
 	MK	c-, mem_unpack, mem_count, mem_put, mem_lex, mem_has, mem_match, mem_ring, mem_msgpack, big_less, big_swap, big_add, big_sub, big_mont, big_ninv, big_prog
 	MK	c-, px_box, px_glyph, px_text, px_free, px_clip, px_ring, px_new, px_data, px_sync, px_scale, px_image, px_line, px_copy, px_fade, ol_line, ol_quad, ol_new, ol_mask
 	MK	u-, name_id, name_of
@@ -4428,10 +5749,11 @@ mk_names:
 	MK	ch, html_write, css_write
 	MK	cg, ffi_lib
 	MK	j-, str_concat, str_join, print, join3
-	MK	u-, str_trim, str_upper, str_lower, json_stringify, json_parse, to_float, to_int, str_int, str_float, str_chr, F_of, str_format, abs, clamp, fma, pow, sqrt
+	MK	u-, str_trim, str_upper, str_lower, json_stringify, to_float, to_int, str_chr, F_of, str_format, abs, clamp, fma, pow, sqrt
 	MK	u-, sin, cos, tan, asin, acos, atan, atan2, exp, ln, floor, ceil, epi_unwrap, epi_tag, verify_gate, verified, list_sum, provenance, label, label_unwrap, label_of
 	MK	u-, provenance_wire, provenance_hash, provenance_extend, provenance_parse, intent_k, scar_share, wrapping_add, wrapping_sub, wrapping_mul, canon_eq, wire_out
-	MK	v-, str_slice, txt_slice, str_code, str_hex
+	MK	v-, str_slice, txt_slice
+	MK	y-, json_parse, str_code, str_hex
 	MK	a-, str_split, txt_list
 	MK	r-, str_replace
 	MK	g-, get
@@ -4450,16 +5772,21 @@ mk_names:
 	MK	dp, list_dir
 	MK	sp, read_file, read_file_soft
 	MK	sx, sh_eval, js_eval, py_call, c_eval, asm_eval, lua_eval, perl_eval, deno_eval, browser_eval
+	MK	su, http_get
 	MK	sq, sql_eval, pg_eval, sql_ask, pg_ask
 	MK	sG, proc_run
 	MK	s-, taint, foreign, boundary_admit
 	MK	b-, assume, infer, infer_p, measure_inferred
 	.byte	0
 mk_namec:
-	MK	A-, memcpy, strdup, close, dup2, read, memset, setenv, _exit, fork, kill, memmove, write, getpid, waitpid, access, socket, prctl, poll, mmap, memmem, signal, munmap
+	MK	W-, memcpy, memmove, snprintf, strcpy, strcat, strncpy
+	MK	Y-, read, recv, pread
+	MK	E-, setenv
+	MK	S-, posix_spawn, posix_spawnp
+	MK	A-, strdup, close, dup2, memset, _exit, fork, kill, write, getpid, waitpid, access, socket, prctl, poll, mmap, memmem, signal, munmap
 	MK	A-, getrandom, connect, calloc, malloc, realloc, usleep, nanosleep, unsetenv, lseek, explicit_bzero, __errno_location, setsid, pipe, getppid, fcntl, time, memfd_create
-	MK	A-, memchr, ioctl, htonl, strndup, snprintf, send, isatty, uname, umask, strlen, shutdown, setsockopt, memcmp, listen, getuid, getgid, clock_gettime, bind, accept
-	MK	A-, wait, unshare, unlockpt, strncmp, strncasecmp, strcspn, strstr, strchrnul, strftime, statx, stat, socketpair, setrlimit, getrlimit, recv, pow, posix_openpt
+	MK	A-, memchr, ioctl, htonl, strndup, send, isatty, uname, umask, strlen, shutdown, setsockopt, memcmp, listen, getuid, getgid, clock_gettime, bind, accept
+	MK	A-, wait, unshare, unlockpt, strncmp, strncasecmp, strcspn, strstr, strchrnul, strftime, statx, stat, socketpair, setrlimit, getrlimit, pow, posix_openpt
 	MK	A-, pipe2, mprotect, madvise, localtime_r, grantpt, getsockopt, getsockname, getpeername, getentropy, futimens, free, fchmod, environ, cos, alarm, readlink
 	MK	A-, win_proc, win_dll, win_call, win_window, win_events
 	MK	B-, strerror, getenv, ptsname, realpath
@@ -4467,7 +5794,7 @@ mk_namec:
 	MK	P-, open, fopen, unlink, rmdir, mkdir, chdir, chmod, chown, opendir, truncate, creat, remove, mkfifo, mount, umount
 	MK	Q-, rename, link
 	MK	R-, symlink
-	MK	G-, execv, execvp, execve, execl, posix_spawn, posix_spawnp, dlopen
+	MK	G-, execv, execvp, execve, execl, dlopen
 	MK	X-, system, popen
 	.byte	0
 	.section	.note.GNU-stack,"",@progbits

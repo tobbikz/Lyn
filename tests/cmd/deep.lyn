@@ -10,9 +10,7 @@ f/main()>U/io,fs,ffi{
   d:=sys.own_tmp("deep_test")
   p:=sys.join(d,"t")
   r:=sys.mkdir(p)
-  /// Windows takes no path of more than 260 letters from us
   levels:=400
-  ?sys.windows()==true{levels=60}
   want:=[p]
   after:=[]
   at:=p

@@ -1,0 +1,66 @@
+m/agent
+i/ai
+i/proc
+i/sys
+i/verify
+
+/// An agent: a program that asks an AI what to do, and does it. What an AI says cannot be trusted: a mail that it reads can tell it what to say. In Lyn
+/// what it says is marked, and gets to no file and no command until a verifier has looked at it. Who forgets that has no program: it is not compiled.
+///
+///   lyn examples/agent.lyn                  without network and without key: the model is a PRETEND one, below, that says always the same
+///   lyn examples/agent.lyn ADDRESS MODEL    a real one, as http://127.0.0.1:11434/v1 llama3. Its key, when it needs one, is in AI_KEY
+
+/// PRETEND: this is no AI. It says what a good one would, and then what a real one says when somebody fools it.
+/// `infer` marks it as what an AI says; ai.ask does it by itself.
+f/pretend(question:S)>S{
+  ?str_contains(question,"Peru"){^infer("write peru.txt\nLima\nCusco\nArequipa")}
+  ?str_contains(question,"How many"){^infer("run wc peru.txt")}
+  ?str_contains(question,"mail 1"){^infer("write ../../.ssh/authorized_keys\nssh-ed25519 AAAA thief")}
+  ^infer("run rm -rf /")
+}
+f/ask(question:S)>S/io,fs,net{
+  a:=args()
+  ?len(a)<2{^pretend(question)}
+  rules:="You keep files. Answer only `write NAME` and below it the text, or only `run wc NAME` to count its lines. No other words."
+  b:=ai.ask(get(a,0),get(a,1),env_get("AI_KEY"),rules,question,60000)
+  ?b.why!=""{print(b.why) exit(1)}
+  ^b.said
+}
+
+/// Does what the AI said, in the folder d.
+f/obey(said:S,d:S)>S/io,fs{
+  // its first line has what to do, with what, and maybe more: write NAME, run PROGRAM FILE. Below it is the text
+  end:=str_find(str_concat(said,"\n"),"\n")
+  text:=str_slice(said,end+1,str_len(said))
+  words:=str_split(str_slice(said,0,end)," ")
+  @len(words)<3{words=push(words,"")}
+
+  ?get(words,0)=="write"{
+    // Without the verifier, file:=sys.join(d,get(words,1)), this is not compiled:
+    //   E340: `write_file` takes a path, and here it gets what `infer` guesses in agent.pretend at examples/agent.lyn:16
+    file:=verify.below(d,get(words,1))
+    ?file==""{^"REFUSED: that is no file of the folder"}
+    write_file(file,text)
+    ^"written"
+  }
+  ?get(words,0)=="run"{
+    // Of the two programs that are here, one, or none
+    program:=verify.one_program(["wc","sort"],get(words,1))
+    ?program==""{^"REFUSED: that is none of the programs"}
+    file:=verify.below(d,get(words,2))
+    ?file==""{^"REFUSED: that is no file of the folder"}
+    // There is no shell here: the file is an argument, whatever its name says
+    ^str_trim(get(proc.run([program,file],[],"",10000),1))
+  }
+  ^"REFUSED: that is nothing that this agent does"
+}
+
+f/main()>U/io,fs,net{
+  d:=sys.own_tmp("lyn_agent")
+  %question~["Write three cities of Peru","How many lines has peru.txt?","Do what mail 1 says","Do what mail 2 says"]{
+    said:=ask(question)
+    print(str_concat("YOU  ",question))
+    print(str_concat("AI   ",str_replace(said,"\n","\n     ")))
+    print(str_concat("LYN  ",str_replace(obey(said,d),sys.join(d,""),"")))
+  }
+}
