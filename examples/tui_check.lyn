@@ -1,0 +1,47 @@
+m/tui_check
+i/tui
+
+f/need(ok:B,why:S)>U/io{
+  ?ok==false{
+    print(why)
+    exit(1)
+  }
+}
+
+f/main()>U/io,ffi{
+  area:=tui.rect(0,0,48,16)
+  buf:=tui.buffer(area)
+  theme:=tui.theme()
+  ink:=tui.style(theme.fg,theme.bg)
+  accent:=tui.style(theme.accent,theme.bg)
+  sel:=tui.style(theme.sel_fg,theme.sel_bg)
+  parts:=tui.vertical(area,[tui.length(1),tui.fill(1),tui.length(1)])
+  buf=tui.fill_rect(buf,area,ink)
+  buf=tui.tabs(buf,get(parts,0),["Outputs","Inputs","Streams"],0,ink,accent)
+  body:=tui.inner(get(parts,1),0)
+  cols:=tui.horizontal(body,[tui.length(16),tui.fill(1),tui.length(1)])
+  state:=tui.list_state(0,0)
+  buf=tui.list(buf,get(cols,0),["Jabra","Speakers","HDMI"],state,ink,sel)
+  buf=tui.table(buf,tui.rect(get(cols,1).x,get(cols,1).y,get(cols,1).w,3),["name\tvol","Jabra\t42","Mic\t100"],1,ink,sel)
+  buf=tui.spark(buf,tui.rect(get(cols,1).x,get(cols,1).y+4,20,1),[10,40,80,30,60],accent)
+  buf=tui.bars(buf,tui.rect(get(cols,1).x,get(cols,1).y+6,12,4),[20,80,40,60],accent)
+  buf=tui.chart(buf,tui.rect(get(cols,1).x+14,get(cols,1).y+6,12,4),[10,50,90,40],accent)
+  buf=tui.scrollbar(buf,get(cols,2),2,12,accent)
+  buf=tui.line_gauge(buf,get(parts,2),42,accent)
+  buf=tui.canvas(buf,tui.rect(1,11,8,3),[0,0,2,1,4,2],accent)
+  buf=tui.calendar(buf,tui.rect(18,11,22,3),2026,12,ink,24,sel)
+  buf=tui.paragraph(buf,tui.rect(0,14,16,1),"wrap this line please",ink,0)
+  need(str_find(tui.plain(buf),"wrap this line")>=0,"wrap")
+  text:=tui.plain(buf)
+  need(str_find(text,"Outputs")>=0,"tabs")
+  need(str_find(text,"Jabra")>=0,"list")
+  need(str_find(text,"Su Mo")>=0,"calendar")
+  need(tui.width("漢")==2,"wide")
+  same:=tui.diff(buf,buf)
+  need(str_len(same)==0,"diff")
+  side:=tui.horizontal(tui.rect(0,0,40,3),[tui.percentage(25),tui.fill(1)])
+  need(get(side,0).w==10,"percentage")
+  need(get(side,1).w==30,"fill")
+  print(text)
+  print("TUI check ok")
+}

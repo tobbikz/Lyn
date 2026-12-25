@@ -1,13 +1,4280 @@
 m/tui
+i/proc
+i/sys
+i/tui_world
+i/tui_merge
+i/tui_pixel
 
-/// Optional TUI kit (! tui) — not language core.
+/// Lyn TUI. Cell buffer, styled text, constraint layout, and a diff redraw.
+/// Ratatui 0.30 is the comparison bar.
 
-.f/open_default() > U / tui {
-  tui_open(80, 24)
+r/Rect{x:I y:I w:I h:I}
+r/Style{fg:I bg:I mod:I}
+r/Cell{ch:S fg:I bg:I mod:I skip:I}
+r/Buf{area:Rect cells:L[Cell] id:L[I] fg:L[I] bg:L[I] md:L[I] sk:L[I] wide:L[S] mem:I}
+r/Con{kind:I a:I b:I}
+r/Event{kind:I key:I ch:S x:I y:I btn:I}
+r/Theme{fg:I bg:I accent:I dim:I sel_fg:I sel_bg:I}
+r/ListState{sel:I off:I}
+r/TableState{sel:I off:I}
+r/ScrollState{pos:I total:I view:I}
+r/Span{text:S ink:Style}
+r/Line{spans:L[Span] align:I}
+r/Pad{left:I right:I top:I bottom:I}
+
+/// Constraint kinds, same names as Ratatui.
+.f/min(n:I)>Con{^Con{kind:0 a:n b:0}}
+.f/max(n:I)>Con{^Con{kind:1 a:n b:0}}
+.f/length(n:I)>Con{^Con{kind:2 a:n b:0}}
+.f/percentage(n:I)>Con{^Con{kind:3 a:n b:0}}
+.f/ratio(a:I,b:I)>Con{^Con{kind:4 a:a b:b}}
+.f/fill(n:I)>Con{^Con{kind:5 a:n b:0}}
+
+.f/rect(x:I,y:I,w:I,h:I)>Rect{^Rect{x:x y:y w:w h:h}}
+
+.f/style(fg:I,bg:I)>Style{^Style{fg:fg bg:bg mod:0}}
+
+.f/rgb(r:I,g:I,b:I)>I{^r*1000000+g*1000+b}
+
+/// Named ANSI colors, stored above the truecolor range.
+.f/ansi(n:I)>I{^2000000000+n}
+.f/black()>I{^ansi(0)}
+.f/red()>I{^ansi(1)}
+.f/green()>I{^ansi(2)}
+.f/yellow()>I{^ansi(3)}
+.f/blue()>I{^ansi(4)}
+.f/magenta()>I{^ansi(5)}
+.f/cyan()>I{^ansi(6)}
+.f/gray()>I{^ansi(7)}
+.f/darkgray()>I{^ansi(8)}
+.f/lightred()>I{^ansi(9)}
+.f/lightgreen()>I{^ansi(10)}
+.f/lightyellow()>I{^ansi(11)}
+.f/lightblue()>I{^ansi(12)}
+.f/lightmagenta()>I{^ansi(13)}
+.f/lightcyan()>I{^ansi(14)}
+.f/white()>I{^ansi(15)}
+
+f/with_bit(mod:I,bit:I)>I{
+  ?mod_on(mod,bit)==true{^mod}
+  ^mod+bit
 }
 
-.f/banner(msg: S) > U / tui {
-  tui_clear()
-  tui_put(0, 0, msg)
-  tui_present()
+.f/bold(ink:Style)>Style{^Style{fg:ink.fg bg:ink.bg mod:with_bit(ink.mod,1)}}
+.f/dimmed(ink:Style)>Style{^Style{fg:ink.fg bg:ink.bg mod:with_bit(ink.mod,2)}}
+.f/italic(ink:Style)>Style{^Style{fg:ink.fg bg:ink.bg mod:with_bit(ink.mod,4)}}
+.f/under(ink:Style)>Style{^Style{fg:ink.fg bg:ink.bg mod:with_bit(ink.mod,8)}}
+.f/reverse(ink:Style)>Style{^Style{fg:ink.fg bg:ink.bg mod:with_bit(ink.mod,16)}}
+
+.f/span(text:S,ink:Style)>Span{^Span{text:text ink:ink}}
+.f/line(spans:L[Span])>Line{^Line{spans:spans align:0}}
+.f/pad(left:I,right:I,top:I,bottom:I)>Pad{^Pad{left:left right:right top:top bottom:bottom}}
+.f/table_state(sel:I,off:I)>TableState{^TableState{sel:sel off:off}}
+.f/scroll_state(pos:I,total:I,view:I)>ScrollState{^ScrollState{pos:pos total:total view:view}}
+
+f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
+
+f/mem_copy(dst:I,src:I,n:I)>I/io,ffi{^ffi_call(ffi_sym(0,"memcpy"),[dst,src,n])}
+
+f/mem_cmp(a:I,b:I,n:I)>I/io,ffi{^ffi_call(ffi_sym(0,"memcmp"),[a,b,n])}
+
+f/cmp_with(sym:I,a:I,b:I,n:I)>I/io,ffi{^ffi_call(sym,[a,b,n])}
+
+f/byte(v:I)>I{
+  ?v<0{^v+256}
+  ^v
 }
+
+.f/esc()>S{^""}
+
+.f/cols()>I/io,ffi{
+  ws:=ffi_mem(8)
+  r:=ffi_int(ffi_sym(0,"ioctl"),[1,21523,ws])
+  cols:=ffi_get(ws,2,2)
+  r=ffi_free(ws)
+  ?cols<20{^80}
+  ^cols
+}
+
+.f/rows()>I/io,ffi{
+  ws:=ffi_mem(8)
+  r:=ffi_int(ffi_sym(0,"ioctl"),[1,21523,ws])
+  rows:=ffi_get(ws,0,2)
+  r=ffi_free(ws)
+  ?rows<8{^24}
+  ^rows
+}
+
+.f/enter()>S/io{
+  ^str_join([esc(),"[?1049h",esc(),"[?25l",esc(),"[?1000h",esc(),"[?1002h",esc(),"[?1006h",esc(),"[?2004h"],"")
+}
+
+.f/leave()>S/io{
+  ^str_join([esc(),"[?2004l",esc(),"[?1006l",esc(),"[?1002l",esc(),"[?1000l",esc(),"[?25h",esc(),"[?1049l"],"")
+}
+
+.f/hide_cursor()>S/io{^str_join([esc(),"[?25l"],"")}
+.f/show_cursor()>S/io{^str_join([esc(),"[?25h"],"")}
+.f/goto(x:I,y:I)>S/io{^str_join([esc(),"[",str_int(y+1),";",str_int(x+1),"H"],"")}
+
+/// Fullscreen uses the alternate screen. Inline keeps the current screen and reserves rows.
+.f/viewport_full()>S/io{^enter()}
+.f/viewport_inline(rows:I)>S/io{
+  out:=""
+  i:=0
+  @i<rows{
+    out=str_concat(out,"\n")
+    i=i+1
+  }
+  ^str_concat(out,str_join([esc(),"[",str_int(rows),"A",esc(),"[?25l"],""))
+}
+
+f/blank()>Cell{^Cell{ch:" " fg:226224214 bg:141620 mod:0 skip:0}}
+
+f/glyph_id(ch:S)>I/io{
+  ?str_len(ch)==0{^0}
+  ?ch==" "{^32}
+  ?ch=="┌"{^9484}
+  ?ch=="┐"{^9488}
+  ?ch=="└"{^9492}
+  ?ch=="┘"{^9496}
+  ?ch=="─"{^9472}
+  ?ch=="│"{^9474}
+  ?ch=="╭"{^9581}
+  ?ch=="╮"{^9582}
+  ?ch=="╯"{^9583}
+  ?ch=="╰"{^9584}
+  ?ch=="█"{^9608}
+  ?ch=="•"{^8226}
+  ?ch=="▏"{^9615}
+  ?ch=="▎"{^9614}
+  ?ch=="▍"{^9613}
+  ?ch=="▌"{^9612}
+  ?ch=="▋"{^9611}
+  ?ch=="▊"{^9610}
+  ?ch=="▉"{^9609}
+  got:=decode(ch,0)
+  ?get(got,1)==str_len(ch){^get(got,0)}
+  h:=5381
+  i:=0
+  @i<str_len(ch){
+    got=decode(ch,i)
+    h=h*33+get(got,0)
+    ?h>1000000000{h=h-1000000000*(h/1000000000)}
+    i=i+get(got,1)
+    ?get(got,1)<1{i=i+1}
+  }
+  ^0-h-1
+}
+
+f/paint_run(mem:I,n:I)>I/io,ffi{
+  ?n<1{^0}
+  copied:=1
+  take:=0
+  sym:=ffi_sym(0,"memcpy")
+  @copied<n{
+    take=copied
+    ?copied+take>n{take=n-copied}
+    r:=ffi_call(sym,[mem+copied*20,mem,take*20])
+    copied=copied+take
+  }
+  ^n
+}
+
+f/paint_run_at(mem:I,start:I,n:I)>I/io,ffi{
+  ?n<2{^n}
+  copied:=1
+  take:=0
+  sym:=ffi_sym(0,"memcpy")
+  @copied<n{
+    take=copied
+    ?copied+take>n{take=n-copied}
+    r:=ffi_call(sym,[mem+(start+copied)*20,mem+start*20,take*20])
+    copied=copied+take
+  }
+  ^n
+}
+
+f/scratch_len()>I{^20+512+512*20}
+
+f/blank_buf(area:Rect)>Buf/io,ffi{
+  n:=area.w*area.h
+  ?n<0{n=0}
+  mem:=ffi_mem(n*20+scratch_len())
+  ?n>0{
+    stamp_mem(mem,0,32,226224214,141620,0,0)
+    paint_run(mem,n)
+  }
+  ^Buf{area:area cells:[] id:[] fg:[] bg:[] md:[] sk:[] wide:[] mem:mem}
+}
+
+f/slot(buf:Buf,i:I,field:I)>I/io,ffi{
+  ^ffi_get(buf.mem,i*20+field*4,4)
+}
+
+f/stamp_mem(mem:I,i:I,gid:I,fg:I,bg:I,md:I,sk:I)>U/io,ffi{
+  packed:=0
+  ?fg>=0{
+    ?fg<2000000000{
+      ?bg>=0{
+        ?bg<2000000000{
+          ?md>=0{
+            ?md<2000000000{packed=1}
+          }
+        }
+      }
+    }
+  }
+  ?packed==1{
+    r:=ffi_put(mem,i*20,8,gid+fg*4294967296)
+    r=ffi_put(mem,i*20+8,8,bg+md*4294967296)
+    r=ffi_put(mem,i*20+16,4,sk)
+  }
+  ?packed==0{
+    r:=ffi_put(mem,i*20,4,gid)
+    r=ffi_put(mem,i*20+4,4,fg)
+    r=ffi_put(mem,i*20+8,4,bg)
+    r=ffi_put(mem,i*20+12,4,md)
+    r=ffi_put(mem,i*20+16,4,sk)
+  }
+}
+
+f/clone_mem(buf:Buf)>I/io,ffi{
+  ^buf.mem
+}
+
+/// Copy a buffer so a later put does not change the saved frame.
+.f/copy(buf:Buf)>Buf/io,ffi{
+  n:=buf.area.w*buf.area.h*20
+  mem:=ffi_mem(n+scratch_len())
+  ?n>0{
+    r:=mem_copy(mem,buf.mem,n)
+  }
+  ^Buf{area:buf.area cells:[] id:[] fg:[] bg:[] md:[] sk:[] wide:buf.wide mem:mem}
+}
+
+/// Release a buffer the caller no longer diffs against.
+.f/drop(buf:Buf)>U/io,ffi{
+  ?buf.mem!=0{
+    r:=ffi_free(buf.mem)
+  }
+}
+
+f/glyph_text(buf:Buf,i:I)>S/io,ffi{
+  id:=slot(buf,i,0)
+  ?id<0{
+    ?i<len(buf.wide){^get(buf.wide,i)}
+    ^"?"
+  }
+  ?id==0{^""}
+  ^str_chr(id)
+}
+
+.f/buffer(area:Rect)>Buf/io,ffi{
+  ^blank_buf(area)
+}
+
+f/at(buf:Buf,x:I,y:I)>I{
+  ^y*buf.area.w+x
+}
+
+.f/cell(buf:Buf,x:I,y:I)>Cell/io,ffi{
+  ?x<0{^blank()}
+  ?y<0{^blank()}
+  ?x>=buf.area.w{^blank()}
+  ?y>=buf.area.h{^blank()}
+  i:=at(buf,x,y)
+  ^Cell{ch:glyph_text(buf,i) fg:slot(buf,i,1) bg:slot(buf,i,2) mod:slot(buf,i,3) skip:slot(buf,i,4)}
+}
+
+.f/put_cell(buf:Buf,x:I,y:I,cell:Cell)>Buf/io,ffi{
+  ?x<0{^buf}
+  ?y<0{^buf}
+  ?x>=buf.area.w{^buf}
+  ?y>=buf.area.h{^buf}
+  at_i:=at(buf,x,y)
+  mem:=clone_mem(buf)
+  gid:=glyph_id(cell.ch)
+  stamp_mem(mem,at_i,gid,cell.fg,cell.bg,cell.mod,cell.skip)
+  wide:=buf.wide
+  ?gid<0{
+    ?len(wide)==0{
+      z:=0
+      @z<buf.area.w*buf.area.h{
+        wide=push(wide,"")
+        z=z+1
+      }
+    }
+    wide=list_set(wide,at_i,cell.ch)
+  }
+  ^Buf{area:buf.area cells:[] id:[] fg:[] bg:[] md:[] sk:[] wide:wide mem:mem}
+}
+
+f/mark(cp:I)>B{
+  ?cp<32{^true}
+  ?cp==127{^true}
+  ?cp>=768{
+    ?cp<=879{^true}
+  }
+  ?cp>=6832{
+    ?cp<=6911{^true}
+  }
+  ?cp>=7616{
+    ?cp<=7679{^true}
+  }
+  ?cp>=8400{
+    ?cp<=8447{^true}
+  }
+  ?cp>=65024{
+    ?cp<=65039{^true}
+  }
+  ?cp>=917760{
+    ?cp<=917999{^true}
+  }
+  ?cp==8205{^true}
+  ?cp>=127995{
+    ?cp<=127999{^true}
+  }
+  ^false
+}
+
+/// Terminal columns of one code point. Combining marks are 0. Wide letters are 2.
+.f/cp_width(cp:I)>I{
+  ?mark(cp)==true{^0}
+  ?wide(cp)==true{^2}
+  ?cp>=127462{
+    ?cp<=127487{^2}
+  }
+  ^1
+}
+
+/// One grapheme cluster: leading code point plus marks, joiners, and emoji modifiers.
+f/cluster(s:S,i:I)>L[I]/io{
+  got:=decode(s,i)
+  cp:=get(got,0)
+  n:=get(got,1)
+  w:=cp_width(cp)
+  ?cp>=127462{
+    ?cp<=127487{w=2}
+  }
+  next:=[0,0]
+  @i+n<str_len(s){
+    next=decode(s,i+n)
+    ?get(next,0)==8205{
+      n=n+get(next,1)
+      ?i+n<str_len(s){
+        next=decode(s,i+n)
+        n=n+get(next,1)
+        ?cp_width(get(next,0))>w{w=cp_width(get(next,0))}
+      }
+    }:{
+      ?mark(get(next,0))==true{
+        n=n+get(next,1)
+      }:{
+        ?cp>=127462{
+          ?cp<=127487{
+            ?get(next,0)>=127462{
+              ?get(next,0)<=127487{
+                n=n+get(next,1)
+                w=2
+              }
+            }
+          }
+        }
+        ^[w,n]
+      }
+    }
+  }
+  ^[w,n]
+}
+
+f/wide(cp:I)>B{
+  ?cp>=4352{
+    ?cp<=4447{^true}
+  }
+  ?cp>=9001{
+    ?cp<=9002{^true}
+  }
+  ?cp>=11904{
+    ?cp<=42191{^true}
+  }
+  ?cp>=44032{
+    ?cp<=55203{^true}
+  }
+  ?cp>=63744{
+    ?cp<=64255{^true}
+  }
+  ?cp>=65040{
+    ?cp<=65049{^true}
+  }
+  ?cp>=65072{
+    ?cp<=65135{^true}
+  }
+  ?cp>=65280{
+    ?cp<=65376{^true}
+  }
+  ?cp>=65504{
+    ?cp<=65510{^true}
+  }
+  ?cp>=127744{
+    ?cp<=129535{^true}
+  }
+  ?cp>=131072{
+    ?cp<=196605{^true}
+  }
+  ?cp>=196608{
+    ?cp<=262141{^true}
+  }
+  ^false
+}
+
+f/lead_len(v:I)>I{
+  ?v<128{^1}
+  ?v<224{^2}
+  ?v<240{^3}
+  ^4
+}
+
+f/decode(s:S,i:I)>L[I]/io{
+  n:=str_len(s)
+  ?i>=n{^[0,0]}
+  one:=str_slice(s,i,i+1)
+  ?one==" "{^[32,1]}
+  b:=ffi_mem(8)
+  take:=n-i
+  ?take>4{take=4}
+  r:=c("memcpy",[b,str_slice(s,i,i+take),take])
+  v:=byte(ffi_get(b,0,1))
+  len:=lead_len(v)
+  ?i+len>n{len=1}
+  cp:=v
+  ?len==2{cp=(v-192)*64+byte(ffi_get(b,1,1))-128}
+  ?len==3{cp=(v-224)*4096+(byte(ffi_get(b,1,1))-128)*64+byte(ffi_get(b,2,1))-128}
+  ?len==4{cp=(v-240)*262144+(byte(ffi_get(b,1,1))-128)*4096+(byte(ffi_get(b,2,1))-128)*64+byte(ffi_get(b,3,1))-128}
+  f:=ffi_free(b)
+  ^[cp,len]
+}
+
+f/ascii_text(s:S)>B/io,ffi{
+  n:=str_len(s)
+  ?n<1{^true}
+  b:=ffi_mem(n)
+  r:=c("memcpy",[b,s,n])
+  i:=0
+  ok:=1
+  @i<n{
+    v:=byte(ffi_get(b,i,1))
+    ?v<32{ok=0}
+    ?v>=127{ok=0}
+    i=i+1
+  }
+  r=ffi_free(b)
+  ^ok==1
+}
+
+.f/width(s:S)>I/io{
+  ?ascii_text(s)==true{^str_len(s)}
+  i:=0
+  w:=0
+  got:=[0,0]
+  @i<str_len(s){
+    got=cluster(s,i)
+    w=w+get(got,0)
+    i=i+get(got,1)
+  }
+  ^w
+}
+
+.f/put(buf:Buf,x:I,y:I,text:S,style:Style)>Buf/io,ffi{
+  mem:=clone_mem(buf)
+  wide:=buf.wide
+  n:=str_len(text)
+  ascii:=1
+  bytes:=0
+  scratch:=buf.mem+buf.area.w*buf.area.h*20
+  held:=0
+  ?n>0{
+    ?n<=512{
+      bytes=scratch+20
+    }
+    ?n>512{
+      bytes=ffi_mem(n)
+      held=1
+    }
+    copied:=ffi_call(ffi_sym(0,"memcpy"),[bytes,text,n])
+    k:=0
+    @k<n{
+      v:=ffi_get(bytes,k,1)
+      ?v<0{v=v+256}
+      ?v<32{ascii=0}
+      ?v>=127{ascii=0}
+      k=k+1
+    }
+  }
+  ?ascii==1{
+    ?y>=0{
+      ?y<buf.area.h{
+        ?x>=0{
+          ?x+n<=buf.area.w{
+            ?n>0{
+              start:=y*buf.area.w+x
+              v:=ffi_get(bytes,0,1)
+              ?v<0{v=v+256}
+              stamp_mem(mem,start,v,style.fg,style.bg,style.mod,0)
+              paint_run_at(mem,start,n)
+              k:=1
+              @k<n{
+                v=ffi_get(bytes,k,1)
+                ?v<0{v=v+256}
+                r:=ffi_put(mem,(start+k)*20,4,v)
+                k=k+1
+              }
+            }
+            ?held==1{freed:=ffi_free(bytes)}
+            ^Buf{area:buf.area cells:[] id:[] fg:[] bg:[] md:[] sk:[] wide:wide mem:mem}
+          }
+        }
+      }
+    }
+    pack:=scratch
+    r:=ffi_put(pack,4,4,style.fg)
+    r=ffi_put(pack,8,4,style.bg)
+    r=ffi_put(pack,12,4,style.mod)
+    r=ffi_put(pack,16,4,0)
+    col:=x
+    k:=0
+    row:=scratch+20+512
+    ?n>512{row=ffi_mem(n*20)}
+    @k<n{
+      v:=ffi_get(bytes,k,1)
+      ?v<0{v=v+256}
+      r=ffi_put(pack,0,4,v)
+      r=mem_copy(row+k*20,pack,20)
+      k=k+1
+    }
+    ?y>=0{
+      ?y<buf.area.h{
+        ?x>=0{
+          ?x+n<=buf.area.w{
+            r=mem_copy(mem+(y*buf.area.w+x)*20,row,n*20)
+          }
+        }
+        ?x<0{
+          k=0
+          @k<n{
+            col=x+k
+            ?col>=0{
+              ?col<buf.area.w{r=mem_copy(mem+(y*buf.area.w+col)*20,row+k*20,20)}
+            }
+            k=k+1
+          }
+        }
+        ?x>=0{
+          ?x+n>buf.area.w{
+            k=0
+            @k<n{
+              col=x+k
+              ?col<buf.area.w{r=mem_copy(mem+(y*buf.area.w+col)*20,row+k*20,20)}
+              k=k+1
+            }
+          }
+        }
+      }
+    }
+    ?held==1{r=ffi_free(bytes)}
+    ?n>512{r=ffi_free(row)}
+    ^Buf{area:buf.area cells:[] id:[] fg:[] bg:[] md:[] sk:[] wide:wide mem:mem}
+  }
+  ?held==1{dropb:=ffi_free(bytes)}
+  col:=x
+  i:=0
+  got:=[0,0]
+  w:=0
+  ch:=""
+  gid:=0
+  at_i:=0
+  @i<str_len(text){
+    got=cluster(text,i)
+    w=get(got,0)
+    ch=str_slice(text,i,i+get(got,1))
+    ?w>0{
+      ?col>=0{
+        ?col<buf.area.w{
+          ?y>=0{
+            ?y<buf.area.h{
+              at_i=y*buf.area.w+col
+              gid=glyph_id(ch)
+              stamp_mem(mem,at_i,gid,style.fg,style.bg,style.mod,0)
+              ?gid<0{
+                ?len(wide)==0{
+                  z:=0
+                  @z<buf.area.w*buf.area.h{
+                    wide=push(wide,"")
+                    z=z+1
+                  }
+                }
+                wide=list_set(wide,at_i,ch)
+              }
+              ?w==2{
+                ?col+1<buf.area.w{
+                  at_i=y*buf.area.w+col+1
+                  stamp_mem(mem,at_i,0,style.fg,style.bg,style.mod,1)
+                }
+              }
+            }
+          }
+        }
+      }
+      col=col+w
+    }
+    i=i+get(got,1)
+  }
+  ^Buf{area:buf.area cells:[] id:[] fg:[] bg:[] md:[] sk:[] wide:wide mem:mem}
+}
+
+.f/line_align(spans:L[Span],align:I)>Line{^Line{spans:spans align:align}}
+
+f/line_width(row:Line)>I/io{
+  i:=0
+  w:=0
+  @i<len(row.spans){
+    w=w+width(get(row.spans,i).text)
+    i=i+1
+  }
+  ^w
+}
+
+.f/put_line(buf:Buf,x:I,y:I,row:Line)>Buf/io,ffi{
+  i:=0
+  col:=x
+  room:=buf.area.w-x
+  w:=line_width(row)
+  ?row.align==1{
+    ?w<room{col=x+(room-w)/2}
+  }
+  ?row.align==2{
+    ?w<room{col=x+room-w}
+  }
+  piece:=Span{text:"" ink:style(0,0)}
+  @i<len(row.spans){
+    piece=get(row.spans,i)
+    buf=put(buf,col,y,piece.text,piece.ink)
+    col=col+width(piece.text)
+    i=i+1
+  }
+  ^buf
+}
+
+.f/fill_rect(buf:Buf,area:Rect,style:Style)>Buf/io,ffi{
+  mem:=clone_mem(buf)
+  ?area.x==0{
+    ?area.y==0{
+      ?area.w==buf.area.w{
+        ?area.h==buf.area.h{
+          n:=area.w*area.h
+          ?n>0{
+            stamp_mem(mem,0,32,style.fg,style.bg,style.mod,0)
+            paint_run(mem,n)
+          }
+          ^Buf{area:buf.area cells:[] id:[] fg:[] bg:[] md:[] sk:[] wide:buf.wide mem:mem}
+        }
+      }
+    }
+  }
+  y:=area.y
+  x:=0
+  at_i:=0
+  @y<area.y+area.h{
+    x=area.x
+    @x<area.x+area.w{
+      ?x>=0{
+        ?y>=0{
+          ?x<buf.area.w{
+            ?y<buf.area.h{
+              at_i=y*buf.area.w+x
+              stamp_mem(mem,at_i,32,style.fg,style.bg,style.mod,0)
+            }
+          }
+        }
+      }
+      x=x+1
+    }
+    y=y+1
+  }
+  ^Buf{area:buf.area cells:[] id:[] fg:[] bg:[] md:[] sk:[] wide:buf.wide mem:mem}
+}
+
+f/want(con:Con,total:I)>I{
+  ?con.kind==0{^con.a}
+  ?con.kind==1{^0}
+  ?con.kind==2{^con.a}
+  ?con.kind==3{^total*con.a/100}
+  ?con.kind==4{
+    ?con.b==0{^0}
+    ^total*con.a/con.b
+  }
+  ^0
+}
+
+f/floor0(n:I)>I{
+  ?n<0{^0}
+  ^n
+}
+
+f/grow_min(cons:L[Con],sizes:L[I],left:I)>L[I]{
+  i:=0
+  mins:=0
+  @i<len(cons){
+    ?get(cons,i).kind==0{mins=mins+1}
+    i=i+1
+  }
+  ?mins<1{^sizes}
+  ?left<1{^sizes}
+  each:=left/mins
+  extra:=left-each*mins
+  i=0
+  @i<len(cons){
+    ?get(cons,i).kind==0{
+      add:=each
+      ?extra>0{
+        add=add+1
+        extra=extra-1
+      }
+      sizes=list_set(sizes,i,get(sizes,i)+add)
+    }
+    i=i+1
+  }
+  ^sizes
+}
+
+/// Split one area. Direction 0 is vertical, 1 is horizontal. Spacing is cells between parts.
+/// Flex follows Ratatui: 0 legacy, 1 start, 2 end, 3 center, 4 space between, 5 space around.
+.f/split_flex(area:Rect,dir:I,cons:L[Con],spacing:I,flex:I)>L[Rect]/io{
+  parts:=split_legacy(area,dir,cons,spacing,0)
+  ?flex==0{^split_legacy(area,dir,cons,spacing,1)}
+  n:=len(parts)
+  ?n<1{^parts}
+  total:=area.h
+  ?dir==1{total=area.w}
+  used:=spacing*(n-1)
+  i:=0
+  @i<n{
+    ?dir==0{used=used+get(parts,i).h}
+    ?dir==1{used=used+get(parts,i).w}
+    i=i+1
+  }
+  extra:=total-used
+  ?extra<1{^parts}
+  shift:=0
+  gap:=spacing
+  ?flex==2{shift=extra}
+  ?flex==3{shift=(extra+1)/2}
+  ?flex==4{
+    ?n>1{gap=spacing+extra/(n-1)}
+  }
+  ?flex==5{
+    gap=spacing+extra/(n+1)
+    shift=extra/(n+1)
+  }
+  out:=[]
+  pos:=shift
+  ?dir==0{pos=area.y+shift}
+  ?dir==1{pos=area.x+shift}
+  i=0
+  @i<n{
+    r:=get(parts,i)
+    ?dir==0{out=push(out,Rect{x:r.x y:pos w:r.w h:r.h})}
+    ?dir==1{out=push(out,Rect{x:pos y:r.y w:r.w h:r.h})}
+    ?dir==0{pos=pos+r.h+gap}
+    ?dir==1{pos=pos+r.w+gap}
+    i=i+1
+  }
+  ^out
+}
+
+f/near(total:I,j:I,k:I)>I{
+  ?k<1{^0}
+  ^(total*j+k/2)/k
+}
+
+/// Ratatui 0.30 default flex is Start: Min and Fill share leftover, Max stays at its cap.
+f/split_start(area:Rect,dir:I,cons:L[Con],spacing:I)>L[Rect]/io{
+  n:=len(cons)
+  out:=[]
+  ?n<1{^out}
+  total:=area.h
+  ?dir==1{total=area.w}
+  gap:=spacing*(n-1)
+  ?gap<0{gap=0}
+  room:=total-gap
+  ?room<0{room=0}
+  sizes:=[]
+  pinned:=[]
+  i:=0
+  @i<n{
+    con:=get(cons,i)
+    size:=0
+    pin:=1
+    ?con.kind==0{
+      size=con.a
+      pin=0
+    }
+    ?con.kind==1{size=con.a}
+    ?con.kind==2{size=con.a}
+    ?con.kind==3{size=room*con.a/100}
+    ?con.kind==4{
+      ?con.b!=0{size=room*con.a/con.b}
+    }
+    ?con.kind==5{
+      size=0
+      pin=0
+    }
+    sizes=push(sizes,size)
+    pinned=push(pinned,pin)
+    i=i+1
+  }
+  changed:=1
+  @changed==1{
+    changed=0
+    fixed:=0
+    grow:=0
+    i=0
+    @i<n{
+      ?get(pinned,i)==1{fixed=fixed+get(sizes,i)}
+      ?get(pinned,i)==0{grow=grow+1}
+      i=i+1
+    }
+    share:=room-fixed
+    ?share<0{share=0}
+    seen:=0
+    i=0
+    @i<n{
+      ?get(pinned,i)==0{
+        got:=near(share,seen+1,grow)-near(share,seen,grow)
+        ?get(cons,i).kind==0{
+          ?got<get(cons,i).a{
+            sizes=list_set(sizes,i,get(cons,i).a)
+            pinned=list_set(pinned,i,1)
+            changed=1
+          }
+        }
+        ?changed==0{sizes=list_set(sizes,i,got)}
+        seen=seen+1
+      }
+      i=i+1
+    }
+  }
+  used:=0
+  i=0
+  @i<n{
+    used=used+get(sizes,i)
+    i=i+1
+  }
+  ?used>room{
+    over:=used-room
+    i=n-1
+    @i>=0{
+      ?over>0{
+        cut:=get(sizes,i)
+        ?cut>over{cut=over}
+        sizes=list_set(sizes,i,get(sizes,i)-cut)
+        over=over-cut
+      }
+      i=i-1
+    }
+  }
+  pos:=0
+  ?dir==0{pos=area.y}
+  ?dir==1{pos=area.x}
+  i=0
+  @i<n{
+    sz:=floor0(get(sizes,i))
+    ?dir==0{out=push(out,Rect{x:area.x y:pos w:area.w h:sz})}
+    ?dir==1{out=push(out,Rect{x:pos y:area.y w:sz h:area.h})}
+    pos=pos+sz+spacing
+    i=i+1
+  }
+  ^out
+}
+
+f/needs_start(cons:L[Con])>B{
+  i:=0
+  @i<len(cons){
+    ?get(cons,i).kind==0{^true}
+    ?get(cons,i).kind==1{^true}
+    i=i+1
+  }
+  ^false
+}
+
+/// Split one area. Direction 0 is vertical, 1 is horizontal. Spacing is cells between parts.
+/// Default flex matches Ratatui 0.30: Start.
+.f/split(area:Rect,dir:I,cons:L[Con],spacing:I)>L[Rect]/io{
+  ?spacing==0{
+    ?len(cons)==3{
+      ?needs_start(cons)==false{^split_three(area,dir,cons,1)}
+    }
+  }
+  ^split_start(area,dir,cons,spacing)
+}
+
+f/split_three(area:Rect,dir:I,cons:L[Con],legacy:I)>L[Rect]/io{
+  c0:=get(cons,0)
+  c1:=get(cons,1)
+  c2:=get(cons,2)
+  total:=area.h
+  ?dir==1{total=area.w}
+  room:=total
+  ?room<0{room=0}
+  ?c0.kind==2{
+    ?c1.kind==5{
+      ?c2.kind==2{
+        s0:=c0.a
+        s2:=c2.a
+        ?s0>room{s0=room}
+        ?s0+s2>room{s2=room-s0}
+        s1:=room-s0-s2
+        ?s1<0{s1=0}
+        ?dir==0{^[Rect{x:area.x y:area.y w:area.w h:s0},Rect{x:area.x y:area.y+s0 w:area.w h:s1},Rect{x:area.x y:area.y+s0+s1 w:area.w h:s2}]}
+        ^[Rect{x:area.x y:area.y w:s0 h:area.h},Rect{x:area.x+s0 y:area.y w:s1 h:area.h},Rect{x:area.x+s0+s1 y:area.y w:s2 h:area.h}]
+      }
+    }
+  }
+  s0:=want(c0,room)
+  s1:=want(c1,room)
+  s2:=want(c2,room)
+  fills:=0
+  used:=0
+  ?c0.kind==5{fills=fills+c0.a}
+  ?c0.kind!=5{used=used+s0}
+  ?c1.kind==5{fills=fills+c1.a}
+  ?c1.kind!=5{used=used+s1}
+  ?c2.kind==5{fills=fills+c2.a}
+  ?c2.kind!=5{used=used+s2}
+  left:=room-used
+  ?left<0{left=0}
+  take:=0
+  ?c0.kind==1{
+    ?left>0{
+      take=c0.a
+      ?take>left{take=left}
+      s0=take
+      left=left-take
+    }
+  }
+  ?c1.kind==1{
+    ?left>0{
+      take=c1.a
+      ?take>left{take=left}
+      s1=take
+      left=left-take
+    }
+  }
+  ?c2.kind==1{
+    ?left>0{
+      take=c2.a
+      ?take>left{take=left}
+      s2=take
+      left=left-take
+    }
+  }
+  ?fills==0{
+    mins:=0
+    ?c0.kind==0{mins=mins+1}
+    ?c1.kind==0{mins=mins+1}
+    ?c2.kind==0{mins=mins+1}
+    ?mins>0{
+      ?left>0{
+        each:=left/mins
+        extra:=left-each*mins
+        add:=0
+        ?c0.kind==0{
+          add=each
+          ?extra>0{
+            add=add+1
+            extra=extra-1
+          }
+          s0=s0+add
+        }
+        ?c1.kind==0{
+          add=each
+          ?extra>0{
+            add=add+1
+            extra=extra-1
+          }
+          s1=s1+add
+        }
+        ?c2.kind==0{
+          add=each
+          ?extra>0{
+            add=add+1
+            extra=extra-1
+          }
+          s2=s2+add
+        }
+      }
+    }
+    left=room-s0-s1-s2
+    ?left<0{left=0}
+    ?legacy==1{
+      ?left>0{s2=s2+left}
+    }
+    left=0
+  }
+  ?fills<1{fills=1}
+  given:=0
+  ?c0.kind==5{
+    s0=left*c0.a/fills
+    given=s0
+  }
+  ?c1.kind==5{
+    s1=left*c1.a/fills
+    given=given+s1
+  }
+  ?c2.kind==5{
+    s2=left-given
+  }
+  used=s0+s1+s2
+  ?used>room{
+    over:=used-room
+    cut:=0
+    ?over>0{
+      cut=s2
+      ?cut>over{cut=over}
+      s2=s2-cut
+      over=over-cut
+    }
+    ?over>0{
+      cut=s1
+      ?cut>over{cut=over}
+      s1=s1-cut
+      over=over-cut
+    }
+    ?over>0{
+      cut=s0
+      ?cut>over{cut=over}
+      s0=s0-cut
+    }
+  }
+  s0=floor0(s0)
+  s1=floor0(s1)
+  s2=floor0(s2)
+  ?dir==0{^[Rect{x:area.x y:area.y w:area.w h:s0},Rect{x:area.x y:area.y+s0 w:area.w h:s1},Rect{x:area.x y:area.y+s0+s1 w:area.w h:s2}]}
+  ^[Rect{x:area.x y:area.y w:s0 h:area.h},Rect{x:area.x+s0 y:area.y w:s1 h:area.h},Rect{x:area.x+s0+s1 y:area.y w:s2 h:area.h}]
+}
+
+f/split_legacy(area:Rect,dir:I,cons:L[Con],spacing:I,legacy:I)>L[Rect]/io{
+  n:=len(cons)
+  out:=[]
+  ?n<1{^out}
+  ?spacing==0{
+    ?n==3{^split_three(area,dir,cons,legacy)}
+  }
+  total:=area.h
+  ?dir==1{total=area.w}
+  gap:=spacing*(n-1)
+  ?gap<0{gap=0}
+  room:=total-gap
+  ?room<0{room=0}
+  sizes:=[]
+  i:=0
+  used:=0
+  fills:=0
+  @i<n{
+    sizes=push(sizes,want(get(cons,i),room))
+    ?get(cons,i).kind==5{fills=fills+get(cons,i).a}
+    ?get(cons,i).kind!=5{used=used+get(sizes,i)}
+    i=i+1
+  }
+  left:=room-used
+  ?left<0{left=0}
+  i=0
+  @i<n{
+    ?get(cons,i).kind==1{
+      ?left>0{
+        take:=get(cons,i).a
+        ?take>left{take=left}
+        sizes=list_set(sizes,i,take)
+        left=left-take
+      }
+    }
+    i=i+1
+  }
+  ?fills==0{
+    sizes=grow_min(cons,sizes,left)
+    left=room
+    i=0
+    @i<n{
+      left=left-get(sizes,i)
+      i=i+1
+    }
+    ?left<0{left=0}
+    ?legacy==1{
+      ?left>0{
+        ?n>0{sizes=list_set(sizes,n-1,get(sizes,n-1)+left)}
+      }
+    }
+    left=0
+  }
+  ?fills<1{fills=1}
+  i=0
+  given:=0
+  @i<n{
+    ?get(cons,i).kind==5{
+      part:=left*get(cons,i).a/fills
+      ?i==n-1{part=left-given}
+      sizes=list_set(sizes,i,part)
+      given=given+part
+    }
+    i=i+1
+  }
+  used=0
+  i=0
+  @i<n{
+    used=used+get(sizes,i)
+    i=i+1
+  }
+  ?used>room{
+    over:=used-room
+    i=n-1
+    @i>=0{
+      ?over>0{
+        cut:=get(sizes,i)
+        ?cut>over{cut=over}
+        sizes=list_set(sizes,i,get(sizes,i)-cut)
+        over=over-cut
+      }
+      i=i-1
+    }
+  }
+  pos:=0
+  ?dir==0{pos=area.y}
+  ?dir==1{pos=area.x}
+  i=0
+  @i<n{
+    sz:=floor0(get(sizes,i))
+    ?dir==0{out=push(out,Rect{x:area.x y:pos w:area.w h:sz})}
+    ?dir==1{out=push(out,Rect{x:pos y:area.y w:sz h:area.h})}
+    pos=pos+sz+spacing
+    i=i+1
+  }
+  ^out
+}
+
+.f/vertical(area:Rect,cons:L[Con])>L[Rect]/io{^split(area,0,cons,0)}
+.f/horizontal(area:Rect,cons:L[Con])>L[Rect]/io{^split(area,1,cons,0)}
+.f/vertical_gap(area:Rect,cons:L[Con],spacing:I)>L[Rect]/io{^split(area,0,cons,spacing)}
+.f/horizontal_gap(area:Rect,cons:L[Con],spacing:I)>L[Rect]/io{^split(area,1,cons,spacing)}
+.f/flex(area:Rect,dir:I,cons:L[Con],spacing:I,mode:I)>L[Rect]/io{^split_flex(area,dir,cons,spacing,mode)}
+
+f/mod_on(mod:I,bit:I)>B{
+  v:=mod/bit
+  ^v-(v/2)*2==1
+}
+
+f/paint_color(code:I,front:I)>S/io{
+  ?code>=2000000000{
+    n:=code-2000000000
+    ?n<8{
+      ?front==1{^str_join([esc(),"[",str_int(30+n),"m"],"")}
+      ^str_join([esc(),"[",str_int(40+n),"m"],"")
+    }
+    ?front==1{^str_join([esc(),"[",str_int(90+n-8),"m"],"")}
+    ^str_join([esc(),"[",str_int(100+n-8),"m"],"")
+  }
+  r:=code/1000000
+  g1:=code-r*1000000
+  g:=g1/1000
+  b:=g1-g*1000
+  ?front==1{^str_concat(esc(),str_concat("[38;2;",str_concat(str_int(r),str_concat(";",str_concat(str_int(g),str_concat(";",str_concat(str_int(b),"m")))))))}
+  ^str_concat(esc(),str_concat("[48;2;",str_concat(str_int(r),str_concat(";",str_concat(str_int(g),str_concat(";",str_concat(str_int(b),"m")))))))
+}
+
+f/paint_rgb(style:Style)>S/io{
+  ?style.mod!=0{^paint_style(style)}
+  ^str_concat(esc(),str_concat("[0m",str_concat(paint_color(style.fg,1),paint_color(style.bg,0))))
+}
+
+f/paint_style(style:Style)>S/io{
+  e:=esc()
+  parts:=[e,"[0m"]
+  ?mod_on(style.mod,1)==true{parts=push(parts,e) parts=push(parts,"[1m")}
+  ?mod_on(style.mod,2)==true{parts=push(parts,e) parts=push(parts,"[2m")}
+  ?mod_on(style.mod,4)==true{parts=push(parts,e) parts=push(parts,"[3m")}
+  ?mod_on(style.mod,8)==true{parts=push(parts,e) parts=push(parts,"[4m")}
+  ?mod_on(style.mod,16)==true{parts=push(parts,e) parts=push(parts,"[7m")}
+  parts=push(parts,paint_color(style.fg,1))
+  parts=push(parts,paint_color(style.bg,0))
+  ^str_join(parts,"")
+}
+
+f/same(a:Cell,b:Cell)>B{
+  ?a.ch!=b.ch{^false}
+  ?a.fg!=b.fg{^false}
+  ?a.bg!=b.bg{^false}
+  ?a.mod!=b.mod{^false}
+  ?a.skip!=b.skip{^false}
+  ^true
+}
+
+/// Plain rows, one line per terminal row. Wide tails stay empty. Used by the test backend.
+.f/plain(buf:Buf)>S/io,ffi{
+  out:=""
+  y:=0
+  x:=0
+  got:=blank()
+  @y<buf.area.h{
+    x=0
+    @x<buf.area.w{
+      got=cell(buf,x,y)
+      ?got.skip==0{out=str_concat(out,got.ch)}
+      x=x+1
+    }
+    ?y+1<buf.area.h{out=str_concat(out,"\n")}
+    y=y+1
+  }
+  ^out
+}
+
+f/frame_miss(prev:Buf,next:Buf)>I/io,ffi{
+  ^frame_miss_with(ffi_sym(0,"memcmp"),prev,next)
+}
+
+f/frame_miss_with(sym:I,prev:Buf,next:Buf)>I/io,ffi{
+  ?prev.area.w!=next.area.w{^1}
+  ?prev.area.h!=next.area.h{^1}
+  ?prev.mem==0{^1}
+  ?next.mem==0{^1}
+  n:=next.area.w*next.area.h*20
+  ?n<1{^0}
+  ?ffi_call(sym,[prev.mem,next.mem,n])!=0{^1}
+  ?len(prev.wide)!=len(next.wide){^1}
+  ^0
+}
+
+/// ANSI for the cells that changed. An empty previous buffer paints the whole frame.
+.f/diff(prev:Buf,next:Buf)>S/io,ffi{
+  sym:=ffi_sym(0,"memcmp")
+  ?frame_miss_with(sym,prev,next)==0{^""}
+  n:=next.area.w*next.area.h
+  ?prev.mem!=0{
+    ?prev.area.w==next.area.w{
+      ?prev.area.h==next.area.h{
+        i:=first_diff_with(sym,prev,next,0,n)
+        ?i<n{
+          tail:=0
+          ?i+1<n{tail=ffi_call(sym,[prev.mem+(i+1)*20,next.mem+(i+1)*20,(n-i-1)*20])}
+          ?tail==0{^paint_one(next,i)}
+        }
+      }
+    }
+  }
+  ^paint_cells(prev,next)
+}
+
+f/paint_one(next:Buf,i:I)>S/io,ffi{
+  ?ffi_get(next.mem,i*20+16,4)!=0{^""}
+  y:=i/next.area.w
+  x:=i-y*next.area.w
+  fg:=ffi_get(next.mem,i*20+4,4)
+  bg:=ffi_get(next.mem,i*20+8,4)
+  mod:=ffi_get(next.mem,i*20+12,4)
+  ?mod==0{
+    ?fg<2000000000{
+      ?bg<2000000000{
+        fr:=fg/1000000
+        fg1:=fg-fr*1000000
+        fgg:=fg1/1000
+        fb:=fg1-fgg*1000
+        br:=bg/1000000
+        bg1:=bg-br*1000000
+        bgg:=bg1/1000
+        bb:=bg1-bgg*1000
+        e:=esc()
+        out:=str_concat(e,"[")
+        out=str_concat(out,str_int(next.area.y+y+1))
+        out=str_concat(out,";")
+        out=str_concat(out,str_int(next.area.x+x+1))
+        out=str_concat(out,"H")
+        out=str_concat(out,e)
+        out=str_concat(out,"[0m")
+        out=str_concat(out,e)
+        out=str_concat(out,"[38;2;")
+        out=str_concat(out,str_int(fr))
+        out=str_concat(out,";")
+        out=str_concat(out,str_int(fgg))
+        out=str_concat(out,";")
+        out=str_concat(out,str_int(fb))
+        out=str_concat(out,"m")
+        out=str_concat(out,e)
+        out=str_concat(out,"[48;2;")
+        out=str_concat(out,str_int(br))
+        out=str_concat(out,";")
+        out=str_concat(out,str_int(bgg))
+        out=str_concat(out,";")
+        out=str_concat(out,str_int(bb))
+        out=str_concat(out,"m")
+        out=str_concat(out,glyph_text(next,i))
+        out=str_concat(out,e)
+        ^str_concat(out,"[0m")
+      }
+    }
+  }
+  ^str_concat(str_concat(esc(),str_concat("[",str_concat(str_int(next.area.y+y+1),str_concat(";",str_concat(str_int(next.area.x+x+1),"H"))))),str_concat(paint_rgb(Style{fg:fg bg:bg mod:mod}),str_concat(glyph_text(next,i),str_concat(esc(),"[0m"))))
+}
+
+f/cell_miss(prev:Buf,next:Buf)>I{
+  ?len(prev.id)!=len(next.id){^len(next.id)}
+  ?prev.area.w!=next.area.w{^len(next.id)}
+  ?prev.area.h!=next.area.h{^len(next.id)}
+  ids:=next.id
+  pids:=prev.id
+  fg:=next.fg
+  pfg:=prev.fg
+  bg:=next.bg
+  pbg:=prev.bg
+  md:=next.md
+  pmd:=prev.md
+  sk:=next.sk
+  i:=0
+  n:=0
+  miss:=0
+  @i<len(ids){
+    miss=0
+    ?get(pids,i)!=get(ids,i){miss=1}
+    ?get(pfg,i)!=get(fg,i){miss=1}
+    ?get(pbg,i)!=get(bg,i){miss=1}
+    ?get(pmd,i)!=get(md,i){miss=1}
+    ?get(sk,i)!=0{miss=0}
+    ?miss==1{n=n+1}
+    i=i+1
+  }
+  ^n
+}
+
+f/only_miss(prev:Buf,next:Buf)>I{
+  ids:=next.id
+  pids:=prev.id
+  fg:=next.fg
+  pfg:=prev.fg
+  bg:=next.bg
+  pbg:=prev.bg
+  md:=next.md
+  pmd:=prev.md
+  sk:=next.sk
+  i:=0
+  found:=0
+  miss:=0
+  @i<len(ids){
+    miss=0
+    ?get(pids,i)!=get(ids,i){miss=1}
+    ?get(pfg,i)!=get(fg,i){miss=1}
+    ?get(pbg,i)!=get(bg,i){miss=1}
+    ?get(pmd,i)!=get(md,i){miss=1}
+    ?get(sk,i)!=0{miss=0}
+    ?miss==1{found=i}
+    i=i+1
+  }
+  ^found
+}
+
+f/cell_differs_with(sym:I,prev:Buf,next:Buf,i:I)>B/io,ffi{
+  ?cmp_with(sym,prev.mem+i*20,next.mem+i*20,20)!=0{^true}
+  ^false
+}
+
+f/first_diff(prev:Buf,next:Buf,start:I,n:I)>I/io,ffi{
+  ^first_diff_with(ffi_sym(0,"memcmp"),prev,next,start,n)
+}
+
+f/first_diff_with(sym:I,prev:Buf,next:Buf,start:I,n:I)>I/io,ffi{
+  ?start>=n{^n}
+  ?ffi_call(sym,[prev.mem+start*20,next.mem+start*20,20])!=0{^start}
+  lo:=start
+  hi:=n
+  mid:=0
+  same:=0
+  @lo+1<hi{
+    mid=(lo+hi)/2
+    same=ffi_call(sym,[prev.mem+lo*20,next.mem+lo*20,(mid-lo)*20])
+    ?same==0{lo=mid}
+    ?same!=0{hi=mid}
+  }
+  ?ffi_call(sym,[prev.mem+lo*20,next.mem+lo*20,20])==0{
+    ?hi>=n{^n}
+    ^hi
+  }
+  ^lo
+}
+
+f/paint_cells(prev:Buf,next:Buf)>S/io,ffi{
+  out:=""
+  fresh:=0
+  ?prev.mem==0{fresh=1}
+  ?prev.area.w!=next.area.w{fresh=1}
+  ?prev.area.h!=next.area.h{fresh=1}
+  n:=next.area.w*next.area.h
+  i:=0
+  ?fresh==1{
+    @i<n{
+      ?ffi_get(next.mem,i*20+16,4)==0{
+        y:=i/next.area.w
+        x:=i-y*next.area.w
+        out=str_concat(out,str_join([esc(),"[",str_int(next.area.y+y+1),";",str_int(next.area.x+x+1),"H"],""))
+        out=str_concat(out,paint_style(Style{fg:ffi_get(next.mem,i*20+4,4) bg:ffi_get(next.mem,i*20+8,4) mod:ffi_get(next.mem,i*20+12,4)}))
+        out=str_concat(out,glyph_text(next,i))
+      }
+      i=i+1
+    }
+    ?str_len(out)>0{out=str_concat(out,str_join([esc(),"[0m"],""))}
+    ^out
+  }
+  i=first_diff(prev,next,0,n)
+  @i<n{
+    ?ffi_get(next.mem,i*20+16,4)==0{
+      y:=i/next.area.w
+      x:=i-y*next.area.w
+      out=str_join([out,esc(),"[",str_int(next.area.y+y+1),";",str_int(next.area.x+x+1),"H",paint_rgb(Style{fg:ffi_get(next.mem,i*20+4,4) bg:ffi_get(next.mem,i*20+8,4) mod:ffi_get(next.mem,i*20+12,4)}),glyph_text(next,i)],"")
+    }
+    ?i+1>=n{i=n}
+    ?i+1<n{
+      ?cmp_with(ffi_sym(0,"memcmp"),prev.mem+(i+1)*20,next.mem+(i+1)*20,(n-i-1)*20)==0{i=n}
+      ?i<n{i=first_diff(prev,next,i+1,n)}
+    }
+  }
+  ?str_len(out)>0{out=str_concat(out,str_join([esc(),"[0m"],""))}
+  ^out
+}
+
+f/changed_cells(prev:Buf,next:Buf)>L[I]{
+  ids:=next.id
+  fg:=next.fg
+  bg:=next.bg
+  md:=next.md
+  sk:=next.sk
+  hit:=[]
+  fresh:=0
+  ?len(prev.id)!=len(next.id){fresh=1}
+  ?prev.area.w!=next.area.w{fresh=1}
+  ?prev.area.h!=next.area.h{fresh=1}
+  i:=0
+  miss:=0
+  @i<len(ids){
+    miss=fresh
+    ?fresh==0{
+      miss=0
+      ?get(prev.id,i)!=get(ids,i){miss=1}
+      ?get(prev.fg,i)!=get(fg,i){miss=1}
+      ?get(prev.bg,i)!=get(bg,i){miss=1}
+      ?get(prev.md,i)!=get(md,i){miss=1}
+    }
+    ?get(sk,i)!=0{miss=0}
+    ?miss==1{hit=push(hit,i)}
+    i=i+1
+  }
+  ^hit
+}
+
+f/block_with(buf:Buf,area:Rect,title:S,style:Style,tl:S,tr:S,bl:S,br:S,hz:S,vt:S)>Buf/io,ffi{
+  ^block_sides(buf,area,title,style,tl,tr,bl,br,hz,hz,vt,vt)
+}
+
+f/block_sides(buf:Buf,area:Rect,title:S,style:Style,tl:S,tr:S,bl:S,br:S,ht:S,hb:S,vl:S,vr:S)>Buf/io,ffi{
+  ^block_sides_ids(buf,area,title,style,glyph_id(tl),glyph_id(tr),glyph_id(bl),glyph_id(br),glyph_id(ht),glyph_id(hb),glyph_id(vl),glyph_id(vr))
+}
+
+f/block_sides_ids(buf:Buf,area:Rect,title:S,style:Style,id_tl:I,id_tr:I,id_bl:I,id_br:I,id_ht:I,id_hb:I,id_vl:I,id_vr:I)>Buf/io,ffi{
+  ?area.w<2{^buf}
+  ?area.h<2{^buf}
+  mem:=clone_mem(buf)
+  top:=area.y*buf.area.w+area.x
+  bot:=(area.y+area.h-1)*buf.area.w+area.x
+  stamp_mem(mem,top,id_ht,style.fg,style.bg,style.mod,0)
+  wrote:=paint_run_at(mem,top,area.w)
+  stamp_mem(mem,bot,id_hb,style.fg,style.bg,style.mod,0)
+  wrote=paint_run_at(mem,bot,area.w)
+  r:=ffi_put(mem,top*20,4,id_tl)
+  r=ffi_put(mem,(top+area.w-1)*20,4,id_tr)
+  r=ffi_put(mem,bot*20,4,id_bl)
+  r=ffi_put(mem,(bot+area.w-1)*20,4,id_br)
+  y:=area.y+1
+  @y<area.y+area.h-1{
+    stamp_mem(mem,y*buf.area.w+area.x,id_vl,style.fg,style.bg,style.mod,0)
+    stamp_mem(mem,y*buf.area.w+area.x+area.w-1,id_vr,style.fg,style.bg,style.mod,0)
+    y=y+1
+  }
+  drawn:=Buf{area:buf.area cells:[] id:[] fg:[] bg:[] md:[] sk:[] wide:buf.wide mem:mem}
+  ?str_len(title)>0{
+    ?str_len(title)+1<area.w{
+      wrote:=stamp_ascii(mem,buf.area.w,area.x+1,area.y,title,style,buf.mem+buf.area.w*buf.area.h*20)
+      ?wrote==false{drawn=put(drawn,area.x+1,area.y,title,style)}
+    }
+  }
+  ^drawn
+}
+
+f/stamp_ascii(mem:I,cols:I,x:I,y:I,text:S,style:Style,scratch:I)>B/io,ffi{
+  n:=str_len(text)
+  ?n<1{^true}
+  bytes:=scratch+20
+  held:=0
+  ?n>512{
+    bytes=ffi_mem(n)
+    held=1
+  }
+  copied:=ffi_call(ffi_sym(0,"memcpy"),[bytes,text,n])
+  k:=0
+  v:=0
+  ok:=1
+  @k<n{
+    v=ffi_get(bytes,k,1)
+    ?v<0{v=v+256}
+    ?v<32{ok=0}
+    ?v>=127{ok=0}
+    k=k+1
+  }
+  ?ok==1{
+    ?x>=0{
+      ?x+n<=cols{
+        start:=y*cols+x
+        v=ffi_get(bytes,0,1)
+        ?v<0{v=v+256}
+        stamp_mem(mem,start,v,style.fg,style.bg,style.mod,0)
+        wrote:=paint_run_at(mem,start,n)
+        k=1
+        @k<n{
+          v=ffi_get(bytes,k,1)
+          ?v<0{v=v+256}
+          r:=ffi_put(mem,(start+k)*20,4,v)
+          k=k+1
+        }
+      }
+    }
+    ?x<0{
+      k=0
+      @k<n{
+        v=ffi_get(bytes,k,1)
+        ?v<0{v=v+256}
+        ?x+k>=0{
+          ?x+k<cols{stamp_mem(mem,y*cols+x+k,v,style.fg,style.bg,style.mod,0)}
+        }
+        k=k+1
+      }
+    }
+    ?x+n>cols{
+      ?x>=0{
+        k=0
+        @k<n{
+          v=ffi_get(bytes,k,1)
+          ?v<0{v=v+256}
+          ?x+k<cols{stamp_mem(mem,y*cols+x+k,v,style.fg,style.bg,style.mod,0)}
+          k=k+1
+        }
+      }
+    }
+  }
+  ?held==1{freed:=ffi_free(bytes)}
+  ^ok==1
+}
+
+/// Ratatui plain borders. Title sits on the top edge.
+.f/block(buf:Buf,area:Rect,title:S,style:Style)>Buf/io,ffi{
+  ^block_sides_ids(buf,area,title,style,9484,9488,9492,9496,9472,9472,9474,9474)
+}
+
+.f/block_round(buf:Buf,area:Rect,title:S,style:Style)>Buf/io,ffi{
+  ^block_with(buf,area,title,style,"╭","╮","╰","╯","─","│")
+}
+
+.f/block_double(buf:Buf,area:Rect,title:S,style:Style)>Buf/io,ffi{
+  ^block_with(buf,area,title,style,"╔","╗","╚","╝","═","║")
+}
+
+.f/block_thick(buf:Buf,area:Rect,title:S,style:Style)>Buf/io,ffi{
+  ^block_with(buf,area,title,style,"┏","┓","┗","┛","━","┃")
+}
+
+.f/block_quad(buf:Buf,area:Rect,title:S,style:Style)>Buf/io,ffi{
+  ^block_sides(buf,area,title,style,"▛","▜","▙","▟","▀","▄","▌","▐")
+}
+
+.f/block_quad_in(buf:Buf,area:Rect,title:S,style:Style)>Buf/io,ffi{
+  ^block_sides(buf,area,title,style,"▗","▖","▝","▘","▄","▀","▐","▌")
+}
+
+.f/block_quad_out(buf:Buf,area:Rect,title:S,style:Style)>Buf/io,ffi{
+  ^block_sides(buf,area,title,style,"▛","▜","▙","▟","▀","▄","▌","▐")
+}
+
+.f/block_eighth_wide(buf:Buf,area:Rect,title:S,style:Style)>Buf/io,ffi{
+  ^block_sides(buf,area,title,style,"▁","▁","▔","▔","▁","▔","▏","▕")
+}
+
+.f/block_eighth_tall(buf:Buf,area:Rect,title:S,style:Style)>Buf/io,ffi{
+  ^block_sides(buf,area,title,style,"▕","▏","▕","▏","▔","▁","▕","▏")
+}
+
+.f/block_dash(buf:Buf,area:Rect,title:S,style:Style)>Buf/io,ffi{
+  ^block_with(buf,area,title,style,"┌","┐","└","┘","╌","╎")
+}
+
+.f/block_dash_heavy(buf:Buf,area:Rect,title:S,style:Style)>Buf/io,ffi{
+  ^block_with(buf,area,title,style,"┏","┓","┗","┛","╍","╏")
+}
+
+.f/block_dash_triple(buf:Buf,area:Rect,title:S,style:Style)>Buf/io,ffi{
+  ^block_with(buf,area,title,style,"┌","┐","└","┘","┄","┆")
+}
+
+.f/block_dash_triple_heavy(buf:Buf,area:Rect,title:S,style:Style)>Buf/io,ffi{
+  ^block_with(buf,area,title,style,"┏","┓","┗","┛","┅","┇")
+}
+
+.f/block_dash_quad(buf:Buf,area:Rect,title:S,style:Style)>Buf/io,ffi{
+  ^block_with(buf,area,title,style,"┌","┐","└","┘","┈","┊")
+}
+
+.f/block_dash_quad_heavy(buf:Buf,area:Rect,title:S,style:Style)>Buf/io,ffi{
+  ^block_with(buf,area,title,style,"┏","┓","┗","┛","┉","┋")
+}
+
+.f/block_prop_wide(buf:Buf,area:Rect,title:S,style:Style)>Buf/io,ffi{
+  ^block_sides(buf,area,title,style,"▄","▄","▀","▀","▄","▀","█","█")
+}
+
+.f/block_prop_tall(buf:Buf,area:Rect,title:S,style:Style)>Buf/io,ffi{
+  ^block_sides(buf,area,title,style,"█","█","█","█","▀","▄","█","█")
+}
+
+.f/block_full(buf:Buf,area:Rect,title:S,style:Style)>Buf/io,ffi{
+  ^block_with(buf,area,title,style,"█","█","█","█","█","█")
+}
+
+.f/block_empty(buf:Buf,area:Rect,title:S,style:Style)>Buf/io,ffi{
+  ^block_with(buf,area,title,style," "," "," "," "," "," ")
+}
+
+.f/inner_pad(area:Rect,space:Pad)>Rect{
+  w:=area.w-space.left-space.right
+  h:=area.h-space.top-space.bottom
+  ?w<0{w=0}
+  ?h<0{h=0}
+  ^Rect{x:area.x+space.left y:area.y+space.top w:w h:h}
+}
+
+.f/block_pad(buf:Buf,area:Rect,title:S,style:Style,space:Pad)>Buf/io,ffi{
+  buf=block(buf,area,title,style)
+  ^buf
+}
+
+.f/inner(area:Rect,margin:I)>Rect{
+  ?margin<0{margin=0}
+  w:=area.w-margin*2
+  h:=area.h-margin*2
+  ?w<0{w=0}
+  ?h<0{h=0}
+  ^Rect{x:area.x+margin y:area.y+margin w:w h:h}
+}
+
+/// Inner rect after a Ratatui margin: horizontal on left and right, vertical on top and bottom.
+.f/margin(area:Rect,horizontal:I,vertical:I)>Rect{
+  ?horizontal<0{horizontal=0}
+  ?vertical<0{vertical=0}
+  ?area.w<horizontal*2{^Rect{x:0 y:0 w:0 h:0}}
+  ?area.h<vertical*2{^Rect{x:0 y:0 w:0 h:0}}
+  ^Rect{x:area.x+horizontal y:area.y+vertical w:area.w-horizontal*2 h:area.h-vertical*2}
+}
+
+.f/list_state(sel:I,off:I)>ListState{^ListState{sel:sel off:off}}
+
+.f/theme()>Theme{
+  ^Theme{fg:226224214 bg:141620 accent:232168074 dim:180186194 sel_fg:141620 sel_bg:232168074}
+}
+
+.f/clear(buf:Buf,area:Rect)>Buf/io,ffi{
+  ^fill_rect(buf,area,style(226224214,141620))
+}
+
+.f/fill_sym(buf:Buf,area:Rect,sym:S,ink:Style)>Buf/io,ffi{
+  y:=area.y
+  x:=0
+  @y<area.y+area.h{
+    x=area.x
+    @x<area.x+area.w{
+      buf=put(buf,x,y,sym,ink)
+      x=x+1
+    }
+    y=y+1
+  }
+  ^buf
+}
+
+f/take_width(s:S,cols:I)>S/io{
+  ?cols<1{^""}
+  ?width(s)<=cols{^s}
+  i:=0
+  last:=0
+  got:=[0,0]
+  w:=0
+  @i<str_len(s){
+    got=cluster(s,i)
+    ?w+get(got,0)>cols{^str_slice(s,0,last)}
+    w=w+get(got,0)
+    i=i+get(got,1)
+    last=i
+  }
+  ^s
+}
+
+/// Word wrap. A word longer than the line is cut by grapheme width.
+.f/wrap_words(s:S,cols:I)>L[S]/io{
+  out:=[]
+  ?cols<1{^out}
+  words:=str_split(s," ")
+  line:=""
+  i:=0
+  word:=""
+  fit:=0
+  @i<len(words){
+    word=get(words,i)
+    ?width(word)>cols{
+      ?str_len(line)>0{
+        out=push(out,line)
+        line=""
+      }
+      @width(word)>cols{
+        piece:=take_width(word,cols)
+        ?str_len(piece)==0{piece=str_slice(word,0,1)}
+        out=push(out,piece)
+        word=str_slice(word,str_len(piece),str_len(word))
+      }
+      line=word
+    }
+    ?width(word)<=cols{
+      ?str_len(line)==0{line=word}
+      ?str_len(line)>0{
+        fit=0
+        ?line!=word{
+          ?width(line)+1+width(word)<=cols{fit=1}
+        }
+        ?fit==1{line=str_concat(line,str_concat(" ",word))}
+        ?line!=word{
+          ?fit==0{
+            out=push(out,line)
+            line=word
+          }
+        }
+      }
+    }
+    i=i+1
+  }
+  ?str_len(line)>0{out=push(out,line)}
+  ?len(out)==0{out=push(out,"")}
+  ^out
+}
+
+.f/paragraph(buf:Buf,area:Rect,text:S,ink:Style,align:I)>Buf/io,ffi{
+  lines:=str_split(text,"\n")
+  y:=area.y
+  i:=0
+  wrapped:=[]
+  j:=0
+  piece:=""
+  w:=0
+  x:=area.x
+  @i<len(lines){
+    wrapped=wrap_words(get(lines,i),area.w)
+    j=0
+    @j<len(wrapped){
+      ?y<area.y+area.h{
+        piece=get(wrapped,j)
+        w=width(piece)
+        x=area.x
+        ?align==1{
+          ?w<area.w{x=area.x+(area.w-w)/2}
+        }
+        ?align==2{
+          ?w<area.w{x=area.x+area.w-w}
+        }
+        buf=put(buf,x,y,piece,ink)
+        y=y+1
+      }
+      j=j+1
+    }
+    i=i+1
+  }
+  ^buf
+}
+
+f/fit_cols(s:S,cols:I)>S/io{
+  cut:=take_width(s,cols)
+  w:=width(cut)
+  @w<cols{
+    cut=str_concat(cut," ")
+    w=w+1
+  }
+  ^cut
+}
+
+.f/list(buf:Buf,area:Rect,items:L[S],state:ListState,ink:Style,sel:Style)>Buf/io,ffi{
+  i:=state.off
+  ?state.sel<state.off{i=state.sel}
+  ?state.sel>=state.off+area.h{i=state.sel-area.h+1}
+  ?i<0{i=0}
+  y:=area.y
+  row:=""
+  @y<area.y+area.h{
+    ?i<len(items){
+      row=fit_cols(get(items,i),area.w)
+      ?i==state.sel{buf=put(buf,area.x,y,row,sel)}
+      ?i!=state.sel{buf=put(buf,area.x,y,row,ink)}
+    }
+    i=i+1
+    y=y+1
+  }
+  ^buf
+}
+
+.f/list_scroll(state:ListState,area:Rect)>ListState{
+  off:=state.off
+  ?state.sel<off{off=state.sel}
+  ?state.sel>=off+area.h{off=state.sel-area.h+1}
+  ?off<0{off=0}
+  ^ListState{sel:state.sel off:off}
+}
+
+.f/tabs(buf:Buf,area:Rect,titles:L[S],sel:I,ink:Style,on:Style)>Buf/io,ffi{
+  x:=area.x
+  i:=0
+  title:=""
+  @i<len(titles){
+    ?i>0{
+      buf=put(buf,x,area.y,"│",ink)
+      x=x+1
+    }
+    title=str_concat(" ",str_concat(get(titles,i)," "))
+    ?i==sel{buf=put(buf,x,area.y,title,on)}
+    ?i!=sel{buf=put(buf,x,area.y,title,ink)}
+    x=x+width(title)
+    i=i+1
+  }
+  ^buf
+}
+
+.f/table(buf:Buf,area:Rect,rows:L[S],sel:I,ink:Style,on:Style)>Buf/io,ffi{
+  ^table_stateful(buf,area,rows,[],table_state(sel,0),ink,on)
+}
+
+.f/table_stateful(buf:Buf,area:Rect,rows:L[S],widths:L[Con],state:TableState,ink:Style,on:Style)>Buf/io,ffi{
+  cols:=[]
+  ?len(widths)>0{
+    cols=split(area,1,widths,1)
+  }
+  ?len(widths)==0{
+    n:=1
+    ri:=0
+    @ri<len(rows){
+      ?len(str_split(get(rows,ri),"\t"))>n{n=len(str_split(get(rows,ri),"\t"))}
+      ri=ri+1
+    }
+    ?n<1{n=1}
+    even:=area.w/n
+    cols=[]
+    c:=0
+    @c<n{
+      cols=push(cols,Rect{x:area.x+c*even y:area.y w:even h:area.h})
+      c=c+1
+    }
+  }
+  i:=state.off
+  ?state.sel<state.off{i=state.sel}
+  ?state.sel>=state.off+area.h{i=state.sel-area.h+1}
+  ?i<0{i=0}
+  y:=area.y
+  cells:=[]
+  c:=0
+  use:=ink
+  @y<area.y+area.h{
+    ?i<len(rows){
+      use=ink
+      ?i==state.sel{
+        use=on
+        buf=fill_rect(buf,Rect{x:area.x y:y w:area.w h:1},on)
+      }
+      cells=str_split(get(rows,i),"\t")
+      c=0
+      @c<len(cells){
+        ?c<len(cols){buf=put(buf,get(cols,c).x,y,take_width(get(cells,c),get(cols,c).w),use)}
+        c=c+1
+      }
+    }
+    i=i+1
+    y=y+1
+  }
+  ^buf
+}
+
+.f/line_gauge(buf:Buf,area:Rect,pct:I,ink:Style)>Buf/io,ffi{
+  ?pct<0{pct=0}
+  ?pct>100{pct=100}
+  label:=str_concat(str_int(pct),"%")
+  ?pct<10{label=str_concat("  ",label)}
+  ?pct>=10{
+    ?pct<100{label=str_concat(" ",label)}
+  }
+  buf=put(buf,area.x,area.y,label,ink)
+  start:=width(label)+1
+  room:=area.w-start
+  ?room<1{^buf}
+  fill:=pct*room/100
+  x:=0
+  @x<room{
+    buf=put(buf,area.x+start+x,area.y,"─",ink)
+    x=x+1
+  }
+  ^buf
+}
+
+.f/spark_ch(at:I)>S{
+  ?at<=0{^"▁"}
+  ?at==1{^"▂"}
+  ?at==2{^"▃"}
+  ?at==3{^"▄"}
+  ?at==4{^"▅"}
+  ?at==5{^"▆"}
+  ?at==6{^"▇"}
+  ^"█"
+}
+
+/// Bar nine-level set, empty through full. Same glyphs Ratatui draws.
+.f/sym_bar()>S/io{
+  out:=" "
+  n:=1
+  @n<9{
+    out=str_concat(out,bar_glyph(n))
+    n=n+1
+  }
+  ^out
+}
+
+/// Block nine-level set, empty through full. Same glyphs the gauge uses.
+.f/sym_block()>S/io{
+  out:=" "
+  n:=1
+  @n<9{
+    out=str_concat(out,gauge_part(n))
+    n=n+1
+  }
+  ^out
+}
+
+/// Line set glyphs in Ratatui order: vertical, horizontal, corners, tees, cross.
+.f/sym_line(name:S)>S{
+  ?name=="rounded"{^"│─╭╮╰╯├┤┬┴┼"}
+  ?name=="double"{^"║═╔╗╚╝╠╣╦╩╬"}
+  ?name=="thick"{^"┃━┏┓┗┛┣┫┳┻╋"}
+  ^"│─┌┐└┘├┤┬┴┼"
+}
+
+.f/spark(buf:Buf,area:Rect,vals:L[I],ink:Style)>Buf/io,ffi{
+  i:=0
+  v:=0
+  at:=0
+  top:=1
+  @i<len(vals){
+    ?get(vals,i)>top{top=get(vals,i)}
+    i=i+1
+  }
+  i=0
+  @i<len(vals){
+    ?i<area.w{
+      v=get(vals,i)
+      ?v<0{v=0}
+      ?v==0{buf=put(buf,area.x+i,area.y+area.h-1," ",ink)}
+      ?v>0{
+        at=v*8/top
+        ?at>8{at=8}
+        ?at<1{buf=put(buf,area.x+i,area.y+area.h-1," ",ink)}
+        ?at>=1{buf=put(buf,area.x+i,area.y+area.h-1,spark_ch(at-1),ink)}
+      }
+    }
+    i=i+1
+  }
+  ^buf
+}
+
+f/bar_glyph(ticks:I)>S{
+  ?ticks<=0{^" "}
+  ?ticks==1{^"▁"}
+  ?ticks==2{^"▂"}
+  ?ticks==3{^"▃"}
+  ?ticks==4{^"▄"}
+  ?ticks==5{^"▅"}
+  ?ticks==6{^"▆"}
+  ?ticks==7{^"▇"}
+  ^"█"
+}
+
+.f/bars(buf:Buf,area:Rect,vals:L[I],ink:Style)>Buf/io,ffi{
+  i:=0
+  v:=0
+  top:=1
+  @i<len(vals){
+    ?get(vals,i)>top{top=get(vals,i)}
+    i=i+1
+  }
+  plot:=area.h
+  ?area.h>1{plot=area.h-1}
+  i=0
+  ticks:=0
+  y:=0
+  @i<len(vals){
+    ?i<area.w{
+      v=get(vals,i)
+      ?v<0{v=0}
+      ticks=v*plot*8/top
+      y=plot-1
+      left:=ticks
+      @y>=0{
+        buf=put(buf,area.x+i,area.y+y,bar_glyph(left),ink)
+        left=left-8
+        y=y-1
+      }
+      label:=str_int(v)
+      ?v>0{
+        ?str_len(label)<=1{
+          ?ticks>=8{buf=put(buf,area.x+i,area.y+plot-1,label,ink)}
+        }
+      }
+    }
+    i=i+1
+  }
+  ^buf
+}
+
+/// Scatter chart with axis labels, same layout as Ratatui Chart with a hidden legend.
+.f/chart_xy(buf:Buf,area:Rect,xs:L[F],ys:L[F],x0:F,x1:F,y0:F,y1:F,xlabels:L[S],ylabels:L[S],ink:Style)>Buf/io,ffi{
+  ?area.w<2{^buf}
+  ?area.h<2{^buf}
+  ylabels_w:=0
+  i:=0
+  @i<len(ylabels){
+    ?width(get(ylabels,i))>ylabels_w{ylabels_w=width(get(ylabels,i))}
+    i=i+1
+  }
+  left:=ylabels_w
+  ?left>area.w/3{left=area.w/3}
+  graph_x:=area.x+left
+  ?len(ylabels)>1{graph_x=area.x+left+1}
+  graph_w:=area.x+area.w-graph_x
+  label_y:=0
+  axis_y:=0
+  graph_h:=area.h
+  ?len(xlabels)>1{
+    label_y=area.y+area.h-1
+    axis_y=area.y+area.h-2
+    graph_h=area.h-2
+  }
+  ?graph_h<1{^buf}
+  ?graph_w<1{^buf}
+  ?len(ylabels)>1{
+    i=0
+    @i<len(ylabels){
+      dy:=i*(graph_h-1)/(len(ylabels)-1)
+      ly:=area.y+graph_h-1-dy
+      lab:=get(ylabels,i)
+      buf=put(buf,area.x,ly,lab,ink)
+      i=i+1
+    }
+    y:=area.y
+    @y<area.y+graph_h{
+      buf=put(buf,graph_x-1,y,"│",ink)
+      y=y+1
+    }
+  }
+  ?len(xlabels)>1{
+    x:=graph_x
+    @x<graph_x+graph_w{
+      buf=put(buf,x,axis_y,"─",ink)
+      x=x+1
+    }
+    ?len(ylabels)>1{buf=put(buf,graph_x-1,axis_y,"└",ink)}
+    first:=get(xlabels,0)
+    buf=put(buf,graph_x-width(first),label_y,first,ink)
+    last:=get(xlabels,len(xlabels)-1)
+    buf=put(buf,graph_x+graph_w-width(last),label_y,last,ink)
+  }
+  i=0
+  @i<len(xs){
+    ?i<len(ys){
+      px:=grid_point(get(xs,i),x0,x1,to_float(graph_w))
+      py:=grid_point(get(ys,i),y0,y1,to_float(graph_h))
+      buf=put(buf,graph_x+px,area.y+graph_h-1-py,"•",ink)
+    }
+    i=i+1
+  }
+  ^buf
+}
+
+/// Line chart with axis labels. Marker is the Ratatui dot, and segments join the points.
+.f/chart_line(buf:Buf,area:Rect,xs:L[F],ys:L[F],x0:F,x1:F,y0:F,y1:F,xlabels:L[S],ylabels:L[S],ink:Style)>Buf/io,ffi{
+  buf=chart_xy(buf,area,xs,ys,x0,x1,y0,y1,xlabels,ylabels,ink)
+  ?area.w<2{^buf}
+  ?area.h<2{^buf}
+  ylabels_w:=0
+  i:=0
+  @i<len(ylabels){
+    ?width(get(ylabels,i))>ylabels_w{ylabels_w=width(get(ylabels,i))}
+    i=i+1
+  }
+  left:=ylabels_w
+  ?left>area.w/3{left=area.w/3}
+  graph_x:=area.x+left
+  ?len(ylabels)>1{graph_x=area.x+left+1}
+  graph_w:=area.x+area.w-graph_x
+  graph_h:=area.h
+  ?len(xlabels)>1{graph_h=area.h-2}
+  ?graph_h<1{^buf}
+  ?graph_w<1{^buf}
+  i=0
+  @i+1<len(xs){
+    ?i+1<len(ys){
+      x_a:=graph_x+grid_point(get(xs,i),x0,x1,to_float(graph_w))
+      y_a:=area.y+graph_h-1-grid_point(get(ys,i),y0,y1,to_float(graph_h))
+      x_b:=graph_x+grid_point(get(xs,i+1),x0,x1,to_float(graph_w))
+      y_b:=area.y+graph_h-1-grid_point(get(ys,i+1),y0,y1,to_float(graph_h))
+      buf=dot_line(buf,x_a,y_a,x_b,y_b,ink)
+    }
+    i=i+1
+  }
+  ^buf
+}
+
+f/dot_line(buf:Buf,x0:I,y0:I,x1:I,y1:I,ink:Style)>Buf/io,ffi{
+  dx:=x1-x0
+  ?dx<0{dx=0-dx}
+  dy:=y1-y0
+  ?dy<0{dy=0-dy}
+  sx:=1
+  ?x0>x1{sx=0-1}
+  sy:=1
+  ?y0>y1{sy=0-1}
+  err:=dx-dy
+  x:=x0
+  y:=y0
+  going:=1
+  @going==1{
+    buf=put(buf,x,y,"•",ink)
+    ?x==x1{
+      ?y==y1{going=0}
+    }
+    ?going==1{
+      e2:=err*2
+      ?e2>0-dy{
+        err=err-dy
+        x=x+sx
+      }
+      ?e2<dx{
+        err=err+dx
+        y=y+sy
+      }
+    }
+  }
+  ^buf
+}
+
+f/spectrum_glyph(part:I)>S{
+  ?part<=0{^" "}
+  ?part==1{^"▁"}
+  ?part==2{^"▂"}
+  ?part==3{^"▃"}
+  ?part==4{^"▄"}
+  ?part==5{^"▅"}
+  ?part==6{^"▆"}
+  ?part==7{^"▇"}
+  ^"█"
+}
+
+/// Spectrum bars. Each band is 0 to 100. Row 0 is the top of the area.
+.f/spectrum(buf:Buf,area:Rect,bands:L[I],ink:Style)>Buf/io,ffi{
+  wide:=2
+  ?len(bands)*3-1>area.w{wide=1}
+  row:=0
+  @row<area.h{
+    x:=area.x
+    bi:=0
+    @bi<len(bands){
+      level:=get(bands,bi)
+      ?level<0{level=0}
+      ?level>100{level=100}
+      eighths:=area.h*8
+      filled:=level*eighths/100
+      base:=(area.h-1-row)*8
+      glyph:=" "
+      ?filled>=base+8{glyph="█"}
+      ?filled>base{
+        ?filled<base+8{glyph=spectrum_glyph(filled-base)}
+      }
+      shade:=28+((row*90)/area.h)
+      ?shade>120{shade=120}
+      row_ink:=style(rgb(shade,shade,shade),ink.bg)
+      buf=put(buf,x,area.y+row,glyph,row_ink)
+      ?wide==2{buf=put(buf,x+1,area.y+row,glyph,row_ink)}
+      x=x+wide
+      ?bi+1<len(bands){x=x+1}
+      bi=bi+1
+    }
+    row=row+1
+  }
+  ^buf
+}
+
+.f/chart(buf:Buf,area:Rect,vals:L[I],ink:Style)>Buf/io,ffi{
+  ?area.h<2{^buf}
+  ?area.w<2{^buf}
+  y:=area.y
+  @y<area.y+area.h-1{
+    buf=put(buf,area.x,y,"│",ink)
+    y=y+1
+  }
+  x:=area.x+1
+  @x<area.x+area.w{
+    buf=put(buf,x,area.y+area.h-1,"─",ink)
+    x=x+1
+  }
+  buf=put(buf,area.x,area.y+area.h-1,"└",ink)
+  i:=0
+  v:=0
+  plot_w:=area.w-1
+  plot_h:=area.h-1
+  @i<len(vals){
+    ?i<plot_w{
+      v=get(vals,i)
+      ?v<0{v=0}
+      ?v>100{v=100}
+      y=area.y+plot_h-1-(v*(plot_h-1)/100)
+      buf=put(buf,area.x+1+i,y,"•",ink)
+    }
+    i=i+1
+  }
+  ^buf
+}
+
+.f/scrollbar_state(buf:Buf,area:Rect,state:ScrollState,ink:Style)>Buf/io,ffi{
+  pos:=state.pos
+  total:=state.total
+  ^scrollbar(buf,area,pos,total,ink)
+}
+
+f/round_div(n:I,d:I)>I{
+  ?d<1{^0}
+  ^(n+d/2)/d
+}
+
+.f/scrollbar(buf:Buf,area:Rect,pos:I,total:I,ink:Style)>Buf/io,ffi{
+  ?area.h<1{^buf}
+  ?total<1{total=1}
+  view:=area.h
+  max_pos:=total-1
+  ?pos>max_pos{pos=max_pos}
+  ?pos<0{pos=0}
+  span:=max_pos+view
+  thumb:=round_div(view*area.h,span)
+  ?thumb<1{thumb=1}
+  ?thumb>area.h{thumb=area.h}
+  top:=round_div(pos*area.h,span)
+  ?top>area.h-thumb{top=area.h-thumb}
+  ?top<0{top=0}
+  y:=0
+  @y<area.h{
+    ?y>=top{
+      ?y<top+thumb{buf=put(buf,area.x,area.y+y,"█",ink)}
+    }
+    ?y<top{buf=put(buf,area.x,area.y+y,"║",ink)}
+    ?y>=top+thumb{buf=put(buf,area.x,area.y+y,"║",ink)}
+    y=y+1
+  }
+  ^buf
+}
+
+/// Shade shadow offset by one cell, same cells Ratatui Shadow::light_shade paints.
+.f/shadow_sym(buf:Buf,area:Rect,sym:S,ink:Style)>Buf/io,ffi{
+  y:=area.y+1
+  x:=0
+  @y<area.y+area.h+1{
+    x=area.x+1
+    @x<area.x+area.w+1{
+      inside:=0
+      ?x>=area.x{
+        ?x<area.x+area.w{
+          ?y>=area.y{
+            ?y<area.y+area.h{inside=1}
+          }
+        }
+      }
+      ?inside==0{buf=put(buf,x,y,sym,ink)}
+      x=x+1
+    }
+    y=y+1
+  }
+  ^buf
+}
+
+.f/shadow(buf:Buf,area:Rect)>Buf/io,ffi{
+  y:=area.y+1
+  x:=0
+  cell:=blank()
+  @y<area.y+area.h+1{
+    x=area.x+1
+    @x<area.x+area.w+1{
+      cell=cell_at(buf,x,y)
+      buf=put_cell(buf,x,y,Cell{ch:cell.ch fg:cell.fg bg:cell.bg mod:cell.mod+2 skip:cell.skip})
+      x=x+1
+    }
+    y=y+1
+  }
+  ^buf
+}
+
+f/cell_at(buf:Buf,x:I,y:I)>Cell/io,ffi{^cell(buf,x,y)}
+
+f/plot(buf:Buf,area:Rect,x:I,y:I,ink:Style)>Buf/io,ffi{
+  ?x<0{^buf}
+  ?y<0{^buf}
+  ?x>=area.w{^buf}
+  ?y>=area.h{^buf}
+  ^put(buf,area.x+x,area.y+y,"•",ink)
+}
+
+.f/canvas_line(buf:Buf,area:Rect,x0:I,y0:I,x1:I,y1:I,ink:Style)>Buf/io,ffi{
+  dx:=x1-x0
+  dy:=y1-y0
+  ?dx<0{dx=0-dx}
+  ?dy<0{dy=0-dy}
+  steps:=dx
+  ?dy>steps{steps=dy}
+  ?steps<1{
+    ^plot(buf,area,x0,y0,ink)
+  }
+  i:=0
+  x:=0
+  y:=0
+  @i<=steps{
+    x=x0+(x1-x0)*i/steps
+    y=y0+(y1-y0)*i/steps
+    buf=plot(buf,area,x,y,ink)
+    i=i+1
+  }
+  ^buf
+}
+
+.f/canvas(buf:Buf,area:Rect,pts:L[I],ink:Style)>Buf/io,ffi{
+  i:=0
+  @i+3<len(pts){
+    buf=canvas_line(buf,area,get(pts,i),get(pts,i+1),get(pts,i+2),get(pts,i+3),ink)
+    i=i+4
+  }
+  ?i+1<len(pts){buf=plot(buf,area,get(pts,i),get(pts,i+1),ink)}
+  ^buf
+}
+
+.f/calendar(buf:Buf,area:Rect,year:I,month:I,ink:Style,today:I,on:Style)>Buf/io,ffi{
+  names:=" Su Mo Tu We Th Fr Sa"
+  buf=put(buf,area.x,area.y,names,ink)
+  start:=weekday(year,month)+1
+  ?start==7{start=0}
+  dim:=month_days(year,month)
+  day:=1
+  i:=start
+  x:=0
+  y:=1
+  label:=""
+  @day<=dim{
+    x=area.x+1+(i-i/7*7)*3
+    y=area.y+1+i/7
+    label=str_int(day)
+    ?day<10{label=str_concat(" ",label)}
+    ?day==today{buf=put(buf,x,y,label,on)}
+    ?day!=today{buf=put(buf,x,y,label,ink)}
+    day=day+1
+    i=i+1
+  }
+  ^buf
+}
+
+f/leap(year:I)>B{
+  ?year-year/400*400==0{^true}
+  ?year-year/100*100==0{^false}
+  ?year-year/4*4==0{^true}
+  ^false
+}
+
+f/month_days(year:I,month:I)>I{
+  ?month==2{
+    ?leap(year)==true{^29}
+    ^28
+  }
+  ?month==4{^30}
+  ?month==6{^30}
+  ?month==9{^30}
+  ?month==11{^30}
+  ^31
+}
+
+/// Monday is 0. Sakamoto, shifted so Monday starts the week.
+f/weekday(year:I,month:I)>I{
+  t:=[0,3,2,5,0,3,5,1,4,6,2,4]
+  y:=year
+  ?month<3{y=y-1}
+  sun:=y+y/4-y/100+y/400+get(t,month-1)+1
+  sun=sun-sun/7*7
+  ?sun==0{^6}
+  ^sun-1
+}
+
+f/bit_off(v:I,bit:I)>I{
+  ?((v/bit)-(v/bit/2)*2)==1{^v-bit}
+  ^v
+}
+
+.f/raw(saved:I)>I/io,ffi{
+  r:=ffi_int(ffi_sym(0,"ioctl"),[0,21505,saved])
+  raw:=ffi_mem(60)
+  r=c("memcpy",[raw,saved,60])
+  fl:=ffi_get(raw,12,4)
+  fl=bit_off(fl,32768)
+  fl=bit_off(fl,8)
+  fl=bit_off(fl,2)
+  fl=bit_off(fl,1)
+  r=ffi_put(raw,12,4,fl)
+  inf:=ffi_get(raw,0,4)
+  inf=bit_off(inf,1024)
+  inf=bit_off(inf,256)
+  r=ffi_put(raw,0,4,inf)
+  r=ffi_put(raw,22,1,0)
+  r=ffi_put(raw,23,1,0)
+  r=ffi_int(ffi_sym(0,"ioctl"),[0,21506,raw])
+  ^ffi_free(raw)
+}
+
+.f/restore(saved:I)>I/io,ffi{
+  ^ffi_int(ffi_sym(0,"ioctl"),[0,21506,saved])
+}
+
+.f/none()>Event{^Event{kind:0 key:0 ch:"" x:0 y:0 btn:0}}
+
+/// Resize event. Terminal size changes are not a byte sequence.
+.f/resize(cols_now:I,rows_now:I)>Event{
+  ^Event{kind:3 key:0 ch:"" x:cols_now y:rows_now btn:0}
+}
+
+f/mouse_num(s:S,which:I)>I/io{
+  body:=s
+  cut:=str_find(body,"<")
+  ?cut>=0{body=str_slice(body,cut+1,str_len(body))}
+  parts:=str_split(body,";")
+  ?which>=len(parts){^0}
+  piece:=get(parts,which)
+  ?which==2{
+    n:=str_len(piece)
+    ?n>0{piece=str_slice(piece,0,n-1)}
+  }
+  ^sys.number(piece)
+}
+
+f/mouse_of(s:S)>Event/io{
+  ^Event{kind:2 key:0 ch:"" x:mouse_num(s,1) y:mouse_num(s,2) btn:mouse_num(s,0)}
+}
+
+f/csi_key(raw:S)>I{
+  ?str_find(raw,"[A")>=0{^1001}
+  ?str_find(raw,"[B")>=0{^1002}
+  ?str_find(raw,"[C")>=0{^1003}
+  ?str_find(raw,"[D")>=0{^1004}
+  ?str_find(raw,"[H")>=0{^1005}
+  ?str_find(raw,"[F")>=0{^1006}
+  ?str_find(raw,"[5~")>=0{^1007}
+  ?str_find(raw,"[6~")>=0{^1008}
+  ?str_find(raw,"[3~")>=0{^1009}
+  ?str_find(raw,"[2~")>=0{^1010}
+  ?str_find(raw,"OP")>=0{^1011}
+  ?str_find(raw,"OQ")>=0{^1012}
+  ?str_find(raw,"OR")>=0{^1013}
+  ?str_find(raw,"OS")>=0{^1014}
+  ?str_find(raw,"[15~")>=0{^1015}
+  ?str_find(raw,"[17~")>=0{^1016}
+  ?str_find(raw,"[18~")>=0{^1017}
+  ?str_find(raw,"[19~")>=0{^1018}
+  ?str_find(raw,"[20~")>=0{^1019}
+  ?str_find(raw,"[21~")>=0{^1020}
+  ?str_find(raw,"[23~")>=0{^1021}
+  ?str_find(raw,"[24~")>=0{^1022}
+  ?str_find(raw,"[Z")>=0{^1023}
+  ?str_find(raw,"[1;5A")>=0{^1024}
+  ?str_find(raw,"[1;5B")>=0{^1025}
+  ?str_find(raw,"[1;5C")>=0{^1026}
+  ?str_find(raw,"[1;5D")>=0{^1027}
+  ?str_find(raw,"[1;2A")>=0{^1028}
+  ?str_find(raw,"[1;2B")>=0{^1029}
+  ?str_find(raw,"[1;2C")>=0{^1030}
+  ?str_find(raw,"[1;2D")>=0{^1031}
+  ^27
+}
+
+/// Parse one input sequence. The catalog and the apps use the same parser.
+.f/parse(raw:S)>Event/io,ffi{
+  ?str_len(raw)<1{^none()}
+  b0:=0
+  bytes:=text_bytes(raw)
+  ?len(bytes)>0{b0=get(bytes,0)}
+  paste_at:=str_find(raw,"[200~")
+  ?paste_at>=0{
+    body:=str_slice(raw,paste_at+5,str_len(raw))
+    cut:=str_find(body,"[201~")
+    ?cut>=0{
+      body=str_slice(body,0,cut)
+      ?str_len(body)>0{
+        ?str_find(body,esc())==str_len(body)-1{body=str_slice(body,0,str_len(body)-1)}
+      }
+    }
+    ^Event{kind:4 key:0 ch:body x:0 y:0 btn:0}
+  }
+  ?b0!=27{
+    ch:=raw
+    ?b0<128{
+      ?str_len(ch)>1{ch=str_slice(ch,0,1)}
+    }
+    ^Event{kind:1 key:b0 ch:ch x:0 y:0 btn:0}
+  }
+  ?str_len(raw)<3{^Event{kind:1 key:27 ch:raw x:0 y:0 btn:0}}
+  ?str_find(raw,"[<")>=0{
+    mouse:=mouse_of(raw)
+    ?str_find(raw,"m")>=0{mouse=Event{kind:2 key:1 ch:"" x:mouse.x y:mouse.y btn:mouse.btn}}
+    ^mouse
+  }
+  ^Event{kind:1 key:csi_key(raw) ch:raw x:0 y:0 btn:0}
+}
+
+.f/poll(ms:I)>Event/io,ffi{
+  ^poll_watch(ms,0,0)
+}
+
+.f/poll_watch(ms:I,cols_was:I,rows_was:I)>Event/io,ffi{
+  now_c:=cols()
+  now_r:=rows()
+  ?cols_was>0{
+    ?now_c!=cols_was{^Event{kind:3 key:0 ch:"" x:now_c y:now_r btn:0}}
+  }
+  ?rows_was>0{
+    ?now_r!=rows_was{^Event{kind:3 key:0 ch:"" x:now_c y:now_r btn:0}}
+  }
+  ?len(proc.ready([0],ms))==0{^none()}
+  b:=ffi_mem(512)
+  n:=ffi_int(ffi_sym(0,"read"),[0,b,500])
+  ?n<=0{
+    f:=ffi_free(b)
+    ^none()
+  }
+  raw:=ffi_str(b)
+  ?n<str_len(raw){raw=str_slice(raw,0,n)}
+  f2:=ffi_free(b)
+  ^parse(raw)
+}
+
+/// Read one event that is already waiting. Empty when stdin has nothing.
+.f/take()>Event/io,ffi{
+  ^poll_watch(0,0,0)
+}
+
+f/text_bytes(s:S)>L[I]/io,ffi{
+  out:=[]
+  n:=str_len(s)
+  ?n<1{^out}
+  b:=ffi_mem(n)
+  r:=c("memcpy",[b,s,n])
+  i:=0
+  @i<n{
+    out=push(out,byte(ffi_get(b,i,1)))
+    i=i+1
+  }
+  r=ffi_free(b)
+  ^out
+}
+
+/// Bytes the older key loops already understand. Paste stays on the event.
+.f/key_bytes(ev:Event)>L[I]/io,ffi{
+  ?ev.kind!=1{^[]}
+  ?str_len(ev.ch)>0{^text_bytes(ev.ch)}
+  ?ev.key<256{^[ev.key]}
+  ^[]
+}
+
+f/gauge_part(frac:I)>S{
+  ?frac<=0{^" "}
+  ?frac==1{^"▏"}
+  ?frac==2{^"▎"}
+  ?frac==3{^"▍"}
+  ?frac==4{^"▌"}
+  ?frac==5{^"▋"}
+  ?frac==6{^"▊"}
+  ?frac==7{^"▉"}
+  ^"█"
+}
+
+/// Ratatui gauge: unicode blocks, empty cells stay blank, percent label centered.
+.f/gauge(buf:Buf,area:Rect,pct:I,style:Style)>Buf/io,ffi{
+  ^gauge_fast(buf,area,pct,style)
+  ?pct<0{pct=0}
+  ?pct>100{pct=100}
+  ?area.w<1{^buf}
+  ?area.h<1{^buf}
+  label:=str_concat(str_int(pct),"%")
+  lw:=width(label)
+  ?lw>area.w{lw=area.w}
+  label_col:=(area.w-lw)/2
+  label_row:=area.h/2
+  filled:=area.w*pct
+  end:=filled/100
+  frac:=(filled-end*100)*8
+  part:=(frac+50)/100
+  ?part>8{part=8}
+  y:=0
+  x:=0
+  inv:=Style{fg:style.bg bg:style.fg mod:style.mod}
+  @y<area.h{
+    x=0
+    @x<area.w{
+      sym:=" "
+      use:=style
+      ?x<end{sym="█"}
+      ?pct<100{
+        ?x==end{sym=gauge_part(part)}
+      }
+      ?y==label_row{
+        ?x>=label_col{
+          ?x<label_col+lw{
+            ?x<end{
+              sym=" "
+              use=inv
+            }
+          }
+        }
+      }
+      buf=put(buf,area.x+x,area.y+y,sym,use)
+      x=x+1
+    }
+    y=y+1
+  }
+  buf=put(buf,area.x+label_col,area.y+label_row,label,style)
+  ^buf
+}
+
+f/gauge_fast(buf:Buf,area:Rect,pct:I,style:Style)>Buf/io,ffi{
+  ?pct<0{pct=0}
+  ?pct>100{pct=100}
+  ?area.w<1{^buf}
+  ?area.h<1{^buf}
+  mem:=clone_mem(buf)
+  filled:=area.w*pct
+  end:=filled/100
+  frac:=(filled-end*100)*8
+  part:=(frac+50)/100
+  ?part>8{part=8}
+  full:=9608
+  piece:=32
+  ?part==1{piece=9615}
+  ?part==2{piece=9614}
+  ?part==3{piece=9613}
+  ?part==4{piece=9612}
+  ?part==5{piece=9611}
+  ?part==6{piece=9610}
+  ?part==7{piece=9609}
+  ?part>=8{piece=9608}
+  y:=0
+  x:=0
+  at_i:=0
+  gid:=32
+  row:=0
+  copied:=0
+  take:=0
+  base:=area.y*buf.area.w+area.x
+  filled_n:=end
+  ?filled_n>area.w{filled_n=area.w}
+  ?filled_n>0{
+    stamp_mem(mem,base,full,style.fg,style.bg,style.mod,0)
+    copied=paint_run_at(mem,base,filled_n)
+  }
+  x=filled_n
+  ?pct<100{
+    ?x<area.w{
+      ?x==end{stamp_mem(mem,base+x,piece,style.fg,style.bg,style.mod,0)}
+      ?x==end{x=x+1}
+    }
+  }
+  ?x<area.w{
+    stamp_mem(mem,base+x,32,style.fg,style.bg,style.mod,0)
+    paint_run_at(mem,base+x,area.w-x)
+  }
+  ?area.h>1{
+    row=(area.y*buf.area.w+area.x)*20
+    copied=1
+    @copied<area.h{
+      take=copied
+      ?copied+take>area.h{take=area.h-copied}
+      r:=mem_copy(mem+row+copied*buf.area.w*20,mem+row,take*area.w*20)
+      copied=copied+take
+    }
+  }
+  drawn:=Buf{area:buf.area cells:[] id:[] fg:[] bg:[] md:[] sk:[] wide:buf.wide mem:mem}
+  lw:=2
+  ?pct>=10{lw=3}
+  ?pct>=100{lw=4}
+  ?lw>area.w{lw=area.w}
+  col:=area.x+(area.w-lw)/2
+  rowy:=area.y+area.h/2
+  ?pct>=100{
+    r:=ffi_put(mem,(rowy*buf.area.w+col)*20,4,49)
+    r=ffi_put(mem,(rowy*buf.area.w+col+1)*20,4,48)
+    r=ffi_put(mem,(rowy*buf.area.w+col+2)*20,4,48)
+    ?lw>=4{r=ffi_put(mem,(rowy*buf.area.w+col+3)*20,4,37)}
+  }
+  ?pct<100{
+    ?pct>=10{
+      r:=ffi_put(mem,(rowy*buf.area.w+col)*20,4,48+pct/10)
+      ?lw>=2{r=ffi_put(mem,(rowy*buf.area.w+col+1)*20,4,48+pct-pct/10*10)}
+      ?lw>=3{r=ffi_put(mem,(rowy*buf.area.w+col+2)*20,4,37)}
+    }
+    ?pct<10{
+      r:=ffi_put(mem,(rowy*buf.area.w+col)*20,4,48+pct)
+      ?lw>=2{r=ffi_put(mem,(rowy*buf.area.w+col+1)*20,4,37)}
+    }
+  }
+  ^drawn
+}
+
+
+f/braille_at(bits:I)>S{
+  table:=["⠀","⠁","⠈","⠉","⠂","⠃","⠊","⠋","⠐","⠑","⠘","⠙","⠒","⠓","⠚","⠛","⠄","⠅","⠌","⠍","⠆","⠇","⠎","⠏","⠔","⠕","⠜","⠝","⠖","⠗","⠞","⠟","⠠","⠡","⠨","⠩","⠢","⠣","⠪","⠫","⠰","⠱","⠸","⠹","⠲","⠳","⠺","⠻","⠤","⠥","⠬","⠭","⠦","⠧","⠮","⠯","⠴","⠵","⠼","⠽","⠶","⠷","⠾","⠿","⡀","⡁","⡈","⡉","⡂","⡃","⡊","⡋","⡐","⡑","⡘","⡙","⡒","⡓","⡚","⡛","⡄","⡅","⡌","⡍","⡆","⡇","⡎","⡏","⡔","⡕","⡜","⡝","⡖","⡗","⡞","⡟","⡠","⡡","⡨","⡩","⡢","⡣","⡪","⡫","⡰","⡱","⡸","⡹","⡲","⡳","⡺","⡻","⡤","⡥","⡬","⡭","⡦","⡧","⡮","⡯","⡴","⡵","⡼","⡽","⡶","⡷","⡾","⡿","⢀","⢁","⢈","⢉","⢂","⢃","⢊","⢋","⢐","⢑","⢘","⢙","⢒","⢓","⢚","⢛","⢄","⢅","⢌","⢍","⢆","⢇","⢎","⢏","⢔","⢕","⢜","⢝","⢖","⢗","⢞","⢟","⢠","⢡","⢨","⢩","⢢","⢣","⢪","⢫","⢰","⢱","⢸","⢹","⢲","⢳","⢺","⢻","⢤","⢥","⢬","⢭","⢦","⢧","⢮","⢯","⢴","⢵","⢼","⢽","⢶","⢷","⢾","⢿","⣀","⣁","⣈","⣉","⣂","⣃","⣊","⣋","⣐","⣑","⣘","⣙","⣒","⣓","⣚","⣛","⣄","⣅","⣌","⣍","⣆","⣇","⣎","⣏","⣔","⣕","⣜","⣝","⣖","⣗","⣞","⣟","⣠","⣡","⣨","⣩","⣢","⣣","⣪","⣫","⣰","⣱","⣸","⣹","⣲","⣳","⣺","⣻","⣤","⣥","⣬","⣭","⣦","⣧","⣮","⣯","⣴","⣵","⣼","⣽","⣶","⣷","⣾","⣿"]
+  ?bits<0{^" "}
+  ?bits>255{^" "}
+  ^get(table,bits)
+}
+
+f/grid_point(v:F,lo:F,hi:F,res:F)>I{
+  ?hi<=lo{^0}
+  ^to_int(((v-lo)*(res-1.0)/(hi-lo))+0.5)
+}
+
+f/braille_paint(bits:L[I],area:Rect,x:I,y:I)>L[I]{
+  ?x<0{^bits}
+  ?y<0{^bits}
+  ?x>=area.w*2{^bits}
+  ?y>=area.h*4{^bits}
+  cell:=(y/4)*area.w+(x/2)
+  bit:=1
+  shift:=(x-x/2*2)+2*(y-y/4*4)
+  i:=0
+  @i<shift{
+    bit=bit*2
+    i=i+1
+  }
+  cur:=get(bits,cell)
+  ?cur/bit-(cur/bit/2)*2==0{bits=list_set(bits,cell,cur+bit)}
+  ^bits
+}
+
+f/braille_line(bits:L[I],area:Rect,x0:I,y0:I,x1:I,y1:I)>L[I]{
+  dx:=x1-x0
+  dy:=y1-y0
+  ?dx<0{dx=0-dx}
+  ?dy<0{dy=0-dy}
+  ?dx==0{
+    y:=y0
+    step:=1
+    ?y1<y0{step=0-1}
+    @y!=y1{
+      bits=braille_paint(bits,area,x0,y)
+      y=y+step
+    }
+    ^braille_paint(bits,area,x0,y1)
+  }
+  ?dy==0{
+    x:=x0
+    step:=1
+    ?x1<x0{step=0-1}
+    @x!=x1{
+      bits=braille_paint(bits,area,x,y0)
+      x=x+step
+    }
+    ^braille_paint(bits,area,x1,y0)
+  }
+  ?dy<dx{
+    ?x0>x1{^braille_line(bits,area,x1,y1,x0,y0)}
+    d:=2*dy-dx
+    y:=y0
+    x:=x0
+    sy:=1
+    ?y0>y1{sy=0-1}
+    @x<=x1{
+      bits=braille_paint(bits,area,x,y)
+      ?d>0{
+        y=y+sy
+        d=d-2*dx
+      }
+      d=d+2*dy
+      x=x+1
+    }
+    ^bits
+  }
+  ?y0>y1{^braille_line(bits,area,x1,y1,x0,y0)}
+  d:=2*dx-dy
+  x:=x0
+  y:=y0
+  sx:=1
+  ?x0>x1{sx=0-1}
+  @y<=y1{
+    bits=braille_paint(bits,area,x,y)
+    ?d>0{
+      x=x+sx
+      d=d-2*dy
+    }
+    d=d+2*dx
+    y=y+1
+  }
+  ^bits
+}
+
+/// Braille rectangle, four lines, same shape as Ratatui Canvas Rectangle.
+.f/canvas_rect(buf:Buf,area:Rect,x:F,y:F,w:F,h:F,left:F,right:F,bottom:F,top:F,ink:Style)>Buf/io,ffi{
+  bits:=[]
+  i:=0
+  @i<area.w*area.h{
+    bits=push(bits,0)
+    i=i+1
+  }
+  rx:=to_float(area.w*2)
+  ry:=to_float(area.h*4)
+  bits=braille_line(bits,area,grid_point(x,left,right,rx),grid_point(top-y,0.0,top-bottom,ry),grid_point(x,left,right,rx),grid_point(top-(y+h),0.0,top-bottom,ry))
+  bits=braille_line(bits,area,grid_point(x,left,right,rx),grid_point(top-(y+h),0.0,top-bottom,ry),grid_point(x+w,left,right,rx),grid_point(top-(y+h),0.0,top-bottom,ry))
+  bits=braille_line(bits,area,grid_point(x+w,left,right,rx),grid_point(top-y,0.0,top-bottom,ry),grid_point(x+w,left,right,rx),grid_point(top-(y+h),0.0,top-bottom,ry))
+  bits=braille_line(bits,area,grid_point(x,left,right,rx),grid_point(top-y,0.0,top-bottom,ry),grid_point(x+w,left,right,rx),grid_point(top-y,0.0,top-bottom,ry))
+  yrow:=0
+  xcol:=0
+  @yrow<area.h{
+    xcol=0
+    @xcol<area.w{
+      bits_at:=get(bits,yrow*area.w+xcol)
+      ?bits_at>0{buf=put(buf,area.x+xcol,area.y+yrow,braille_at(bits_at),ink)}
+      xcol=xcol+1
+    }
+    yrow=yrow+1
+  }
+  ^buf
+}
+
+/// Braille canvas line in world bounds, same mapping as Ratatui Canvas.
+.f/canvas_world(buf:Buf,area:Rect,x0:F,y0:F,x1:F,y1:F,left:F,right:F,bottom:F,top:F,ink:Style)>Buf/io,ffi{
+  bits:=[]
+  i:=0
+  @i<area.w*area.h{
+    bits=push(bits,0)
+    i=i+1
+  }
+  rx:=to_float(area.w*2)
+  ry:=to_float(area.h*4)
+  bits=braille_line(bits,area,grid_point(x0,left,right,rx),grid_point(top-y0,0.0,top-bottom,ry),grid_point(x1,left,right,rx),grid_point(top-y1,0.0,top-bottom,ry))
+  y:=0
+  x:=0
+  @y<area.h{
+    x=0
+    @x<area.w{
+      bits_at:=get(bits,y*area.w+x)
+      ?bits_at>0{buf=put(buf,area.x+x,area.y+y,braille_at(bits_at),ink)}
+      x=x+1
+    }
+    y=y+1
+  }
+  ^buf
+}
+
+f/logo_tiny()>L[S]{
+  ^["▛▚▗▀▖▜▘▞▚▝▛▐ ▌▌","▛▚▐▀▌▐ ▛▜ ▌▝▄▘▌"]
+}
+
+f/logo_small()>L[S]{
+  ^["█▀▀▄ ▄▀▀▄▝▜▛▘▄▀▀▄▝▜▛▘█  █ █","█▀▀▄ █▀▀█ ▐▌ █▀▀█ ▐▌ ▀▄▄▀ █"]
+}
+
+/// Ratatui logo. Size 0 is tiny, 1 is small.
+.f/logo(buf:Buf,area:Rect,size:I,ink:Style)>Buf/io,ffi{
+  rows:=logo_tiny()
+  ?size==1{rows=logo_small()}
+  i:=0
+  @i<len(rows){
+    ?i<area.h{buf=put(buf,area.x,area.y+i,get(rows,i),ink)}
+    i=i+1
+  }
+  ^buf
+}
+
+f/mascot_lines()>L[S]{
+  ^["               hhh","             hhhhhh","            hhhhhhh","           hhhhhhhh","          hhhhhhhhh","         hhhhhhhhhh","        hhhhhhhhhhhh","        hhhhhhhhhhhhh","        hhhhhhhhhhhhh     ██████","         hhhhhhhhhhh    ████████","              hhhhh ███████████","               hhh ██ee████████","                h █████████████","            ████ █████████████","           █████████████████","           ████████████████","           ████████████████","            ███ ██████████","          ▒▒    █████████","         ▒░░▒   █████████","        ▒░░░░▒ ██████████","       ▒░░▓░░░▒ █████████","      ▒░░▓▓░░░░▒ ████████","     ▒░░░░░░░░░░▒ ██████████","    ▒░░░░░░░░░░░░▒ ██████████","   ▒░░░░░░░▓▓░░░░░▒ █████████","  ▒░░░░░░░░░▓▓░░░░░▒ ████  ███"," ▒░░░░░░░░░░░░░░░░░░▒ ██   ███","▒░░░░░░░░░░░░░░░░░░░░▒ █   ███","▒░░░░░░░░░░░░░░░░░░░░░▒   ███"," ▒░░░░░░░░░░░░░░░░░░░░░▒ ███","  ▒░░░░░░░░░░░░░░░░░░░░░▒ █"]
+}
+
+f/mascot_cols(line:S)>I/io,ffi{
+  i:=0
+  n:=0
+  @i<str_len(line){
+    got:=decode(line,i)
+    step:=get(got,1)
+    ?step<1{step=1}
+    i=i+step
+    n=n+1
+  }
+  ^n
+}
+
+f/mascot_at(line:S,x:I)>S/io,ffi{
+  ?x<0{^" "}
+  i:=0
+  n:=0
+  @i<str_len(line){
+    got:=decode(line,i)
+    step:=get(got,1)
+    ?step<1{step=1}
+    ?n==x{^str_slice(line,i,i+step)}
+    i=i+step
+    n=n+1
+  }
+  ^" "
+}
+
+f/mascot_blank(ch:S)>B{
+  ?ch==" "{^true}
+  ^false
+}
+
+f/mascot_term(ch:S)>B{
+  ?ch=="░"{^true}
+  ^false
+}
+
+f/mascot_color(ch:S,eye:I)>I{
+  ?ch=="█"{^ansi(252)}
+  ?ch=="h"{^ansi(231)}
+  ?ch=="e"{
+    ?eye==1{^ansi(196)}
+    ^ansi(236)
+  }
+  ?ch=="░"{^ansi(232)}
+  ?ch=="▒"{^ansi(237)}
+  ?ch=="▓"{^ansi(248)}
+  ^0
+}
+
+/// Ratatui mascot, half blocks, 32 by 16. Eye 1 is the red blink.
+.f/mascot(buf:Buf,area:Rect,ink:Style)>Buf/io,ffi{
+  ^mascot_eye(buf,area,0,ink)
+}
+
+.f/mascot_red(buf:Buf,area:Rect,ink:Style)>Buf/io,ffi{
+  ^mascot_eye(buf,area,1,ink)
+}
+
+f/mascot_eye(buf:Buf,area:Rect,eye:I,ink:Style)>Buf/io,ffi{
+  lines:=mascot_lines()
+  y:=0
+  @y+1<len(lines){
+    top:=get(lines,y)
+    bot:=get(lines,y+1)
+    x:=0
+    wide:=mascot_cols(top)
+    ?mascot_cols(bot)<wide{wide=mascot_cols(bot)}
+    @x<wide{
+      ?x<area.w{
+        ?y/2<area.h{
+          a:=mascot_at(top,x)
+          b:=mascot_at(bot,x)
+          sym:=""
+          done:=0
+          ?mascot_blank(a)==true{
+            ?mascot_blank(b)==true{done=1}
+          }
+          ?done==0{
+            ?mascot_term(a)==true{
+              ?mascot_term(b)==true{
+                buf=put(buf,area.x+x,area.y+y/2," ",Style{fg:mascot_color(a,eye) bg:mascot_color(b,eye) mod:0})
+                done=1
+              }
+            }
+          }
+          ?done==0{
+          ?str_len(sym)<1{
+            ?mascot_blank(b)==true{sym="▀"}
+            ?mascot_term(b)==true{sym="▀"}
+          }
+          ?str_len(sym)<1{
+            ?mascot_blank(a)==true{sym="▄"}
+            ?mascot_term(a)==true{sym="▄"}
+          }
+          ?str_len(sym)<1{
+            ?a==b{sym="█"}
+          }
+          ?str_len(sym)<1{sym="▀"}
+          ?str_len(sym)>0{
+            fg:=0
+            bg:=0
+            ?mascot_blank(a)==true{fg=mascot_color(b,eye)}
+            ?mascot_blank(b)==true{fg=mascot_color(a,eye)}
+            ?mascot_blank(a)==false{
+              ?mascot_blank(b)==false{
+                ?a=="░"{
+                  ?b=="▒"{
+                    fg=mascot_color(b,eye)
+                    bg=mascot_color(a,eye)
+                  }
+                }
+                ?fg==0{
+                  ?a=="░"{
+                    fg=mascot_color(b,eye)
+                    bg=mascot_color(a,eye)
+                  }
+                }
+                ?fg==0{
+                  ?b=="░"{
+                    fg=mascot_color(a,eye)
+                    bg=mascot_color(b,eye)
+                  }
+                }
+                ?fg==0{
+                  fg=mascot_color(a,eye)
+                  bg=mascot_color(b,eye)
+                }
+              }
+            }
+            buf=put(buf,area.x+x,area.y+y/2,sym,Style{fg:fg bg:bg mod:0})
+          }
+          }
+        }
+      }
+      x=x+1
+    }
+    y=y+2
+  }
+  ^buf
+}
+
+/// List with a Ratatui highlight symbol on the selected row.
+.f/list_mark(buf:Buf,area:Rect,items:L[S],state:ListState,ink:Style,sel:Style,mark:S)>Buf/io,ffi{
+  i:=state.off
+  ?state.sel<state.off{i=state.sel}
+  ?state.sel>=state.off+area.h{i=state.sel-area.h+1}
+  ?i<0{i=0}
+  y:=area.y
+  mw:=width(mark)
+  row:=""
+  @y<area.y+area.h{
+    ?i<len(items){
+      ?i==state.sel{
+        buf=put(buf,area.x,y,mark,sel)
+        row=fit_cols(get(items,i),area.w-mw)
+        buf=put(buf,area.x+mw,y,row,sel)
+      }
+      ?i!=state.sel{
+        buf=put(buf,area.x,y,fit_cols("",mw),ink)
+        row=fit_cols(get(items,i),area.w-mw)
+        buf=put(buf,area.x+mw,y,row,ink)
+      }
+    }
+    i=i+1
+    y=y+1
+  }
+  ^buf
+}
+
+f/bar_ticks(value:I,vmax:I,len:I)>I{
+  ?vmax<1{vmax=1}
+  ticks:=value*len*8/vmax
+  ?ticks>len*8{ticks=len*8}
+  ^ticks
+}
+
+/// Horizontal Ratatui bar chart. Labels sit on the left.
+.f/bars_across(buf:Buf,area:Rect,labels:L[S],vals:L[I],vmax:I,ink:Style)>Buf/io,ffi{
+  label_w:=0
+  i:=0
+  @i<len(labels){
+    ?width(get(labels,i))>label_w{label_w=width(get(labels,i))}
+    i=i+1
+  }
+  margin:=0
+  ?label_w>0{margin=1}
+  bars_x:=area.x+label_w+margin
+  bars_w:=area.w-label_w-margin
+  ?bars_w<1{^buf}
+  y:=area.y
+  i=0
+  @i<len(vals){
+    ?y<area.y+area.h{
+      ?i<len(labels){buf=put(buf,area.x,y,get(labels,i),ink)}
+      ticks:=bar_ticks(get(vals,i),vmax,bars_w)
+      full:=ticks/8
+      x:=0
+      @x<bars_w{
+        sym:=" "
+        ?x<full{sym="█"}
+        buf=put(buf,bars_x+x,y,sym,ink)
+        x=x+1
+      }
+      text:=str_int(get(vals,i))
+      buf=put(buf,bars_x,y,text,ink)
+    }
+    y=y+1
+    i=i+1
+  }
+  ^buf
+}
+
+/// Vertical bars with a label under each bar.
+.f/bars_label(buf:Buf,area:Rect,labels:L[S],vals:L[I],vmax:I,ink:Style)>Buf/io,ffi{
+  plot:=area.h
+  ?area.h>1{plot=area.h-1}
+  i:=0
+  @i<len(vals){
+    ?i<area.w{
+      ticks:=bar_ticks(get(vals,i),vmax,plot)
+      y:=plot-1
+      left:=ticks
+      @y>=0{
+        buf=put(buf,area.x+i,area.y+y,bar_glyph(left),ink)
+        left=left-8
+        y=y-1
+      }
+      ?i<len(labels){buf=put(buf,area.x+i,area.y+plot,get(labels,i),ink)}
+      text:=str_int(get(vals,i))
+      ?get(vals,i)!=0{
+        ?width(text)<1{
+          buf=put(buf,area.x+i,area.y+plot-1,text,ink)
+        }
+        ?width(text)==1{
+          ?ticks>=8{buf=put(buf,area.x+i,area.y+plot-1,text,ink)}
+        }
+      }
+    }
+    i=i+1
+  }
+  ^buf
+}
+
+/// Two vertical bar groups separated by group_gap.
+.f/bars_group(buf:Buf,area:Rect,vals:L[I],split:I,gap:I,vmax:I,ink:Style)>Buf/io,ffi{
+  plot:=area.h
+  i:=0
+  x:=area.x
+  @i<len(vals){
+    ?i==split{x=x+gap}
+    ?x<area.x+area.w{
+      ticks:=bar_ticks(get(vals,i),vmax,plot)
+      y:=plot-1
+      left:=ticks
+      @y>=0{
+        buf=put(buf,x,area.y+y,bar_glyph(left),ink)
+        left=left-8
+        y=y-1
+      }
+      text:=str_int(get(vals,i))
+      ?get(vals,i)!=0{
+        ?width(text)<1{buf=put(buf,x,area.y+plot-1,text,ink)}
+        ?width(text)==1{
+          ?ticks>=8{buf=put(buf,x,area.y+plot-1,text,ink)}
+        }
+      }
+    }
+    x=x+1
+    i=i+1
+  }
+  ^buf
+}
+
+f/canvas_point(bits:L[I],area:Rect,x:F,y:F,left:F,right:F,bottom:F,top:F,rx:F,ry:F)>L[I]{
+  ?x<left{^bits}
+  ?x>right{^bits}
+  ?y<bottom{^bits}
+  ?y>top{^bits}
+  gx:=grid_point(x,left,right,rx)
+  gy:=grid_point(top-y,0.0,top-bottom,ry)
+  ^braille_paint(bits,area,gx,gy)
+}
+
+f/braille_flush(buf:Buf,area:Rect,bits:L[I],ink:Style)>Buf/io,ffi{
+  y:=0
+  x:=0
+  @y<area.h{
+    x=0
+    @x<area.w{
+      at:=get(bits,y*area.w+x)
+      ?at>0{buf=put(buf,area.x+x,area.y+y,braille_at(at),ink)}
+      x=x+1
+    }
+    y=y+1
+  }
+  ^buf
+}
+
+f/blank_bits(area:Rect)>L[I]{
+  bits:=[]
+  i:=0
+  @i<area.w*area.h{
+    bits=push(bits,0)
+    i=i+1
+  }
+  ^bits
+}
+
+/// Braille canvas circle, same 360 samples as Ratatui.
+.f/canvas_circle(buf:Buf,area:Rect,cx:F,cy:F,radius:F,left:F,right:F,bottom:F,top:F,ink:Style)>Buf/io,ffi{
+  bits:=blank_bits(area)
+  rx:=to_float(area.w*2)
+  ry:=to_float(area.h*4)
+  angle:=0
+  @angle<360{
+    rad:=to_float(angle)*3.141592653589793/180.0
+    px:=radius*cos(rad)+cx
+    py:=radius*sin(rad)+cy
+    bits=canvas_point(bits,area,px,py,left,right,bottom,top,rx,ry)
+    angle=angle+1
+  }
+  ^braille_flush(buf,area,bits,ink)
+}
+
+/// Braille canvas points. Coords are x,y pairs.
+.f/canvas_points(buf:Buf,area:Rect,coords:L[F],left:F,right:F,bottom:F,top:F,ink:Style)>Buf/io,ffi{
+  bits:=blank_bits(area)
+  rx:=to_float(area.w*2)
+  ry:=to_float(area.h*4)
+  i:=0
+  @i+1<len(coords){
+    bits=canvas_point(bits,area,get(coords,i),get(coords,i+1),left,right,bottom,top,rx,ry)
+    i=i+2
+  }
+  ^braille_flush(buf,area,bits,ink)
+}
+
+/// Ratatui low-resolution world map on a Braille canvas.
+.f/canvas_map(buf:Buf,area:Rect,ink:Style)>Buf/io,ffi{
+  ^canvas_points(buf,area,tui_world.low(),0.0-180.0,180.0,0.0-90.0,90.0,ink)
+}
+
+/// Ratatui high-resolution world map on a Braille canvas.
+.f/canvas_map_high(buf:Buf,area:Rect,ink:Style)>Buf/io,ffi{
+  ^canvas_points(buf,area,tui_world.high(),0.0-180.0,180.0,0.0-90.0,90.0,ink)
+}
+
+f/char_flush(buf:Buf,area:Rect,cells:L[I],sym:S,ink:Style)>Buf/io,ffi{
+  y:=0
+  x:=0
+  @y<area.h{
+    x=0
+    @x<area.w{
+      ?get(cells,y*area.w+x)>0{buf=put(buf,area.x+x,area.y+y,sym,ink)}
+      x=x+1
+    }
+    y=y+1
+  }
+  ^buf
+}
+
+f/char_paint(cells:L[I],area:Rect,x:I,y:I)>L[I]{
+  ?x<0{^cells}
+  ?y<0{^cells}
+  ?x>=area.w{^cells}
+  ?y>=area.h{^cells}
+  ^list_set(cells,y*area.w+x,1)
+}
+
+f/char_line(cells:L[I],area:Rect,x0:I,y0:I,x1:I,y1:I)>L[I]{
+  dx:=x1-x0
+  dy:=y1-y0
+  ?dx<0{dx=0-dx}
+  ?dy<0{dy=0-dy}
+  ?dx==0{
+    y:=y0
+    step:=1
+    ?y1<y0{step=0-1}
+    @y!=y1{
+      cells=char_paint(cells,area,x0,y)
+      y=y+step
+    }
+    ^char_paint(cells,area,x0,y1)
+  }
+  ?dy==0{
+    x:=x0
+    step:=1
+    ?x1<x0{step=0-1}
+    @x!=x1{
+      cells=char_paint(cells,area,x,y0)
+      x=x+step
+    }
+    ^char_paint(cells,area,x1,y0)
+  }
+  ?dy<dx{
+    ?x0>x1{^char_line(cells,area,x1,y1,x0,y0)}
+    d:=2*dy-dx
+    y:=y0
+    x:=x0
+    sy:=1
+    ?y0>y1{sy=0-1}
+    @x<=x1{
+      cells=char_paint(cells,area,x,y)
+      ?d>0{
+        y=y+sy
+        d=d-2*dx
+      }
+      d=d+2*dy
+      x=x+1
+    }
+    ^cells
+  }
+  ?y0>y1{^char_line(cells,area,x1,y1,x0,y0)}
+  d:=2*dx-dy
+  x:=x0
+  y:=y0
+  sx:=1
+  ?x0>x1{sx=0-1}
+  @y<=y1{
+    cells=char_paint(cells,area,x,y)
+    ?d>0{
+      x=x+sx
+      d=d-2*dy
+    }
+    d=d+2*dx
+    y=y+1
+  }
+  ^cells
+}
+
+/// Canvas line with marker block, bar, or half block.
+.f/canvas_mark(buf:Buf,area:Rect,x0:F,y0:F,x1:F,y1:F,left:F,right:F,bottom:F,top:F,marker:S,ink:Style)>Buf/io,ffi{
+  ?marker=="braille"{^canvas_world(buf,area,x0,y0,x1,y1,left,right,bottom,top,ink)}
+  ?marker=="quadrant"{^pattern_line(buf,area,x0,y0,x1,y1,left,right,bottom,top,2,2,ink)}
+  ?marker=="sextant"{^pattern_line(buf,area,x0,y0,x1,y1,left,right,bottom,top,2,3,ink)}
+  ?marker=="octant"{^pattern_line(buf,area,x0,y0,x1,y1,left,right,bottom,top,2,4,ink)}
+  ?marker=="half"{
+    cells:=[]
+    n:=0
+    @n<area.w*area.h*2{
+      cells=push(cells,0)
+      n=n+1
+    }
+    rx:=to_float(area.w)
+    ry:=to_float(area.h*2)
+    cells=char_line(cells,Rect{x:0 y:0 w:area.w h:area.h*2},grid_point(x0,left,right,rx),grid_point(top-y0,0.0,top-bottom,ry),grid_point(x1,left,right,rx),grid_point(top-y1,0.0,top-bottom,ry))
+    y:=0
+    x:=0
+    @y<area.h{
+      x=0
+      @x<area.w{
+        up:=get(cells,(y*2)*area.w+x)
+        lo:=get(cells,(y*2+1)*area.w+x)
+        sym:=""
+        ?up==0{
+          ?lo>0{sym="▄"}
+        }
+        ?up>0{
+          ?lo==0{sym="▀"}
+          ?lo>0{sym="█"}
+        }
+        ?str_len(sym)>0{buf=put(buf,area.x+x,area.y+y,sym,ink)}
+        x=x+1
+      }
+      y=y+1
+    }
+    ^buf
+  }
+  cells:=blank_bits(area)
+  rx:=to_float(area.w)
+  ry:=to_float(area.h)
+  cells=char_line(cells,area,grid_point(x0,left,right,rx),grid_point(top-y0,0.0,top-bottom,ry),grid_point(x1,left,right,rx),grid_point(top-y1,0.0,top-bottom,ry))
+  sym:="█"
+  ?marker=="bar"{sym="▄"}
+  ?marker=="dot"{sym="•"}
+  ?marker!="block"{
+    ?marker!="bar"{
+      ?marker!="dot"{sym=marker}
+    }
+  }
+  ^char_flush(buf,area,cells,sym,ink)
+}
+
+/// Text widget: one or more lines.
+.f/text(buf:Buf,area:Rect,body:S,ink:Style)>Buf/io,ffi{
+  rows:=str_split(body,"\n")
+  i:=0
+  @i<len(rows){
+    ?i<area.h{buf=put(buf,area.x,area.y+i,get(rows,i),ink)}
+    i=i+1
+  }
+  ^buf
+}
+
+.f/sym_braille()>S{
+  out:=""
+  i:=0
+  @i<256{
+    out=str_concat(out,braille_at(i))
+    i=i+1
+  }
+  ^out
+}
+
+.f/sym_half()>S{^"▀▄█"}
+
+.f/sym_shade()>S{^" ░▒▓█"}
+
+.f/sym_scroll()>S{^"│█↑↓═█◄►─█←→"}
+
+.f/sym_pixel()>S{
+  ^" ▘▝▀▖▌▞▛▗▚▐▜▄▙▟█🬀🬁🬂🬃🬄🬅🬆🬇🬈🬉🬊🬋🬌🬍🬎🬏🬐🬑🬒🬓🬔🬕🬖🬗🬘🬙🬚🬛🬜🬝🬞🬟🬠🬡🬢🬣🬤🬥🬦🬧🬨🬩🬪🬫🬬🬭🬮🬯🬰🬱🬲🬳🬴🬵🬶🬷🬸🬹🬺🬻█"
+}
+
+f/join_syms(table:L[S])>S{
+  out:=""
+  i:=0
+  @i<len(table){
+    out=str_concat(out,get(table,i))
+    i=i+1
+  }
+  ^out
+}
+
+.f/sym_octant()>S{
+  ^join_syms(tui_pixel.octants())
+}
+
+.f/sym_quadrant()>S{
+  ^join_syms(tui_pixel.quadrants())
+}
+
+.f/sym_sextant()>S{
+  ^join_syms(tui_pixel.sextants())
+}
+
+f/glyph_index(table:L[S],sym:S)>I{
+  i:=0
+  @i<len(table){
+    ?get(table,i)==sym{^i}
+    i=i+1
+  }
+  ^0-1
+}
+
+.f/merge_glyphs()>L[S]{
+  ^tui_merge.glyphs()
+}
+
+/// Ratatui border merge. Strategy 0 replace, 1 exact, 2 fuzzy.
+.f/merge(strategy:I,prev:S,next:S)>S{
+  ?strategy==0{^next}
+  glyphs:=tui_merge.glyphs()
+  pi:=glyph_index(glyphs,prev)
+  ni:=glyph_index(glyphs,next)
+  ?pi<0{
+    ?ni>=0{^prev}
+  }
+  ?ni<0{^next}
+  table:=tui_merge.exact()
+  ?strategy==2{table=tui_merge.fuzzy()}
+  ^get(table,pi*len(glyphs)+ni)
+}
+
+f/pattern_glyph(bits:I,pw:I,ph:I)>S{
+  ?pw==2{
+    ?ph==2{^get(tui_pixel.quadrants(),bits)}
+    ?ph==3{^get(tui_pixel.sextants(),bits)}
+  }
+  ^get(tui_pixel.octants(),bits)
+}
+
+f/pattern_paint(bits:L[I],area:Rect,x:I,y:I,pw:I,ph:I)>L[I]{
+  ?x<0{^bits}
+  ?y<0{^bits}
+  ?x>=area.w*pw{^bits}
+  ?y>=area.h*ph{^bits}
+  cell:=(y/ph)*area.w+(x/pw)
+  bit:=1
+  shift:=(x-x/pw*pw)+pw*(y-y/ph*ph)
+  i:=0
+  @i<shift{
+    bit=bit*2
+    i=i+1
+  }
+  cur:=get(bits,cell)
+  ?cur/bit-(cur/bit/2)*2==0{bits=list_set(bits,cell,cur+bit)}
+  ^bits
+}
+
+f/pattern_stroke(bits:L[I],area:Rect,x0:I,y0:I,x1:I,y1:I,pw:I,ph:I)>L[I]{
+  grid:=Rect{x:0 y:0 w:area.w*pw h:area.h*ph}
+  mark:=[]
+  n:=0
+  @n<grid.w*grid.h{
+    mark=push(mark,0)
+    n=n+1
+  }
+  mark=char_line(mark,grid,x0,y0,x1,y1)
+  y:=0
+  x:=0
+  @y<grid.h{
+    x=0
+    @x<grid.w{
+      ?get(mark,y*grid.w+x)>0{bits=pattern_paint(bits,area,x,y,pw,ph)}
+      x=x+1
+    }
+    y=y+1
+  }
+  ^bits
+}
+
+f/pattern_line(buf:Buf,area:Rect,x0:F,y0:F,x1:F,y1:F,left:F,right:F,bottom:F,top:F,pw:I,ph:I,ink:Style)>Buf/io,ffi{
+  bits:=blank_bits(area)
+  rx:=to_float(area.w*pw)
+  ry:=to_float(area.h*ph)
+  bits=pattern_stroke(bits,area,grid_point(x0,left,right,rx),grid_point(top-y0,0.0,top-bottom,ry),grid_point(x1,left,right,rx),grid_point(top-y1,0.0,top-bottom,ry),pw,ph)
+  y:=0
+  x:=0
+  @y<area.h{
+    x=0
+    @x<area.w{
+      at:=get(bits,y*area.w+x)
+      ?at>0{buf=put(buf,area.x+x,area.y+y,pattern_glyph(at,pw,ph),ink)}
+      x=x+1
+    }
+    y=y+1
+  }
+  ^buf
+}
+
+f/braille_fill(bits:L[I],area:Rect,x0:I,y0:I,x1:I,y1:I,yfill:I)>L[I]{
+  grid:=Rect{x:0 y:0 w:area.w*2 h:area.h*4}
+  mark:=[]
+  n:=0
+  @n<grid.w*grid.h{
+    mark=push(mark,0)
+    n=n+1
+  }
+  mark=char_line(mark,grid,x0,y0,x1,y1)
+  y:=0
+  x:=0
+  @y<grid.h{
+    x=0
+    @x<grid.w{
+      ?get(mark,y*grid.w+x)>0{
+        a:=y
+        b:=yfill
+        ?b<a{
+          a=yfill
+          b=y
+        }
+        yy:=a
+        @yy<=b{
+          bits=braille_paint(bits,area,x,yy)
+          yy=yy+1
+        }
+      }
+      x=x+1
+    }
+    y=y+1
+  }
+  ^bits
+}
+
+/// Braille filled line, same fill rule as Ratatui FilledLine.
+.f/canvas_filled(buf:Buf,area:Rect,x0:F,y0:F,x1:F,y1:F,fill:F,left:F,right:F,bottom:F,top:F,ink:Style)>Buf/io,ffi{
+  bits:=blank_bits(area)
+  rx:=to_float(area.w*2)
+  ry:=to_float(area.h*4)
+  fy:=fill
+  ?fy<bottom{fy=bottom}
+  ?fy>top{fy=top}
+  bits=braille_fill(bits,area,grid_point(x0,left,right,rx),grid_point(top-y0,0.0,top-bottom,ry),grid_point(x1,left,right,rx),grid_point(top-y1,0.0,top-bottom,ry),grid_point(top-fy,0.0,top-bottom,ry))
+  ^braille_flush(buf,area,bits,ink)
+}
+
+/// Canvas label. Ratatui print uses the cell grid, not the marker resolution.
+.f/canvas_print(buf:Buf,area:Rect,x:F,y:F,text:S,left:F,right:F,bottom:F,top:F,ink:Style)>Buf/io,ffi{
+  ?x<left{^buf}
+  ?x>right{^buf}
+  ?y<bottom{^buf}
+  ?y>top{^buf}
+  ?right<=left{^buf}
+  ?top<=bottom{^buf}
+  px:=to_int((x-left)*to_float(area.w-1)/(right-left))
+  py:=to_int((top-y)*to_float(area.h-1)/(top-bottom))
+  ^put(buf,area.x+px,area.y+py,text,ink)
+}
+
+/// Table with header, footer, and a highlight symbol on the selected row.
+.f/table_mark(buf:Buf,area:Rect,rows:L[S],widths:L[Con],state:TableState,header:S,footer:S,mark:S,ink:Style,on:Style)>Buf/io,ffi{
+  mw:=0
+  ?state.sel>=0{mw=width(mark)}
+  body:=Rect{x:area.x+mw y:area.y w:area.w-mw h:area.h}
+  ?body.w<1{^buf}
+  cols:=split(body,1,widths,1)
+  top:=area.y
+  ?str_len(header)>0{
+    buf=table_row(buf,cols,top,header,ink)
+    top=top+1
+  }
+  bot:=area.y+area.h
+  ?str_len(footer)>0{bot=bot-1}
+  i:=state.off
+  ?state.sel<state.off{i=state.sel}
+  y:=top
+  @y<bot{
+    ?i<len(rows){
+      ?i==state.sel{
+        buf=fill_rect(buf,Rect{x:area.x y:y w:area.w h:1},on)
+        buf=put(buf,area.x,y,mark,on)
+        buf=table_row(buf,cols,y,get(rows,i),on)
+      }
+      ?i!=state.sel{buf=table_row(buf,cols,y,get(rows,i),ink)}
+    }
+    i=i+1
+    y=y+1
+  }
+  ?str_len(footer)>0{buf=table_row(buf,cols,area.y+area.h-1,footer,ink)}
+  ^buf
+}
+
+f/table_row(buf:Buf,cols:L[Rect],y:I,row:S,ink:Style)>Buf/io,ffi{
+  cells:=str_split(row,"\t")
+  c:=0
+  @c<len(cells){
+    ?c<len(cols){buf=put(buf,get(cols,c).x,y,take_width(get(cells,c),get(cols,c).w),ink)}
+    c=c+1
+  }
+  ^buf
+}
+
+f/chart_graph(area:Rect,xlabels:L[S],ylabels:L[S])>Rect/io{
+  ylabels_w:=0
+  i:=0
+  @i<len(ylabels){
+    ?width(get(ylabels,i))>ylabels_w{ylabels_w=width(get(ylabels,i))}
+    i=i+1
+  }
+  left:=ylabels_w
+  ?left>area.w/3{left=area.w/3}
+  graph_x:=area.x+left
+  ?len(ylabels)>1{graph_x=area.x+left+1}
+  graph_w:=area.x+area.w-graph_x
+  graph_h:=area.h
+  ?len(xlabels)>1{graph_h=area.h-2}
+  ^Rect{x:graph_x y:area.y w:graph_w h:graph_h}
+}
+
+/// Bar chart: each point drops a dot line to the baseline.
+.f/chart_bar(buf:Buf,area:Rect,xs:L[F],ys:L[F],x0:F,x1:F,y0:F,y1:F,xlabels:L[S],ylabels:L[S],ink:Style)>Buf/io,ffi{
+  buf=chart_xy(buf,area,xs,ys,x0,x1,y0,y1,xlabels,ylabels,ink)
+  graph:=chart_graph(area,xlabels,ylabels)
+  ?graph.w<1{^buf}
+  ?graph.h<1{^buf}
+  i:=0
+  @i<len(xs){
+    ?i<len(ys){
+      buf=canvas_mark(buf,graph,get(xs,i),y0,get(xs,i),get(ys,i),x0,x1,y0,y1,"dot",ink)
+    }
+    i=i+1
+  }
+  ^buf
+}
+
+/// Area chart: filled dot lines between points, down to the baseline.
+.f/chart_area(buf:Buf,area:Rect,xs:L[F],ys:L[F],x0:F,x1:F,y0:F,y1:F,xlabels:L[S],ylabels:L[S],ink:Style)>Buf/io,ffi{
+  buf=chart_xy(buf,area,xs,ys,x0,x1,y0,y1,xlabels,ylabels,ink)
+  graph:=chart_graph(area,xlabels,ylabels)
+  ?graph.w<1{^buf}
+  ?graph.h<1{^buf}
+  i:=0
+  @i+1<len(xs){
+    ?i+1<len(ys){
+      buf=canvas_fill_dot(buf,graph,get(xs,i),get(ys,i),get(xs,i+1),get(ys,i+1),y0,x0,x1,y0,y1,ink)
+    }
+    i=i+1
+  }
+  ^buf
+}
+
+f/canvas_fill_dot(buf:Buf,area:Rect,x0:F,y0:F,x1:F,y1:F,fill:F,left:F,right:F,bottom:F,top:F,ink:Style)>Buf/io,ffi{
+  cells:=blank_bits(area)
+  rx:=to_float(area.w)
+  ry:=to_float(area.h)
+  gx0:=grid_point(x0,left,right,rx)
+  gy0:=grid_point(top-y0,0.0,top-bottom,ry)
+  gx1:=grid_point(x1,left,right,rx)
+  gy1:=grid_point(top-y1,0.0,top-bottom,ry)
+  fy:=fill
+  ?fy<bottom{fy=bottom}
+  ?fy>top{fy=top}
+  gfill:=grid_point(top-fy,0.0,top-bottom,ry)
+  mark:=[]
+  n:=0
+  @n<area.w*area.h{
+    mark=push(mark,0)
+    n=n+1
+  }
+  mark=char_line(mark,area,gx0,gy0,gx1,gy1)
+  y:=0
+  x:=0
+  @y<area.h{
+    x=0
+    @x<area.w{
+      ?get(mark,y*area.w+x)>0{
+        a:=y
+        b:=gfill
+        ?b<a{
+          a=gfill
+          b=y
+        }
+        yy:=a
+        @yy<=b{
+          cells=char_paint(cells,area,x,yy)
+          yy=yy+1
+        }
+      }
+      x=x+1
+    }
+    y=y+1
+  }
+  ^char_flush(buf,area,cells, "•", ink)
+}
+
+/// Horizontal scrollbar on the bottom row. Track and thumb match Ratatui double horizontal.
+.f/scrollbar_across(buf:Buf,area:Rect,pos:I,total:I,ink:Style)>Buf/io,ffi{
+  ?area.w<1{^buf}
+  ?total<1{total=1}
+  view:=area.w
+  max_pos:=total-1
+  ?pos>max_pos{pos=max_pos}
+  ?pos<0{pos=0}
+  span:=max_pos+view
+  thumb:=round_div(view*area.w,span)
+  ?thumb<1{thumb=1}
+  ?thumb>area.w{thumb=area.w}
+  left:=round_div(pos*area.w,span)
+  ?left>area.w-thumb{left=area.w-thumb}
+  ?left<0{left=0}
+  x:=0
+  y:=area.y+area.h-1
+  @x<area.w{
+    sym:="═"
+    ?x>=left{
+      ?x<left+thumb{sym="█"}
+    }
+    buf=put(buf,area.x+x,y,sym,ink)
+    x=x+1
+  }
+  ^buf
+}
+
+/// Plain block with selected sides and a title. Sides: left 1, right 2, top 4, bottom 8. Place 1 puts the title on the bottom.
+.f/block_sideset(buf:Buf,area:Rect,title:S,place:I,sides:I,style:Style)>Buf/io,ffi{
+  ?area.w<1{^buf}
+  ?area.h<1{^buf}
+  left:=sides/2-(sides/2/2)*2
+  ?sides-(sides/2)*2==1{left=1}
+  right:=0
+  ?sides/2-(sides/4)*2==1{right=1}
+  top:=0
+  ?sides/4-(sides/8)*2==1{top=1}
+  bot:=0
+  ?sides/8-(sides/16)*2==1{bot=1}
+  x:=0
+  y:=0
+  ?top==1{
+    x=area.x
+    ?left==1{x=x+1}
+    stop:=area.x+area.w
+    ?right==1{stop=stop-1}
+    @x<stop{
+      buf=put(buf,x,area.y,"─",style)
+      x=x+1
+    }
+  }
+  ?bot==1{
+    x=area.x
+    ?left==1{x=x+1}
+    stop:=area.x+area.w
+    ?right==1{stop=stop-1}
+    @x<stop{
+      buf=put(buf,x,area.y+area.h-1,"─",style)
+      x=x+1
+    }
+  }
+  ?left==1{
+    y=area.y
+    ?top==1{y=y+1}
+    stop:=area.y+area.h
+    ?bot==1{stop=stop-1}
+    @y<stop{
+      buf=put(buf,area.x,y,"│",style)
+      y=y+1
+    }
+  }
+  ?right==1{
+    y=area.y
+    ?top==1{y=y+1}
+    stop:=area.y+area.h
+    ?bot==1{stop=stop-1}
+    @y<stop{
+      buf=put(buf,area.x+area.w-1,y,"│",style)
+      y=y+1
+    }
+  }
+  ?left==1{
+    ?top==1{buf=put(buf,area.x,area.y,"┌",style)}
+    ?bot==1{buf=put(buf,area.x,area.y+area.h-1,"└",style)}
+  }
+  ?right==1{
+    ?top==1{buf=put(buf,area.x+area.w-1,area.y,"┐",style)}
+    ?bot==1{buf=put(buf,area.x+area.w-1,area.y+area.h-1,"┘",style)}
+  }
+  ?str_len(title)>0{
+    tx:=area.x
+    ?left==1{tx=tx+1}
+    ty:=area.y
+    ?place==1{ty=area.y+area.h-1}
+    buf=put(buf,tx,ty,title,style)
+  }
+  ^buf
+}
+
+f/merge_put(buf:Buf,x:I,y:I,sym:S,strategy:I,style:Style)>Buf/io,ffi{
+  prev:=cell(buf,x,y).ch
+  ?prev==" "{^put(buf,x,y,sym,style)}
+  ?str_len(prev)==0{^put(buf,x,y,sym,style)}
+  ^put(buf,x,y,merge(strategy,prev,sym),style)
+}
+
+/// Thick block whose borders merge with what is already on the buffer.
+.f/block_merge(buf:Buf,area:Rect,title:S,strategy:I,style:Style)>Buf/io,ffi{
+  ?area.w<2{^buf}
+  ?area.h<2{^buf}
+  inset:=0
+  ?strategy!=0{inset=1}
+  x:=area.x+inset
+  @x<area.x+area.w-inset{
+    buf=merge_put(buf,x,area.y,"━",strategy,style)
+    buf=merge_put(buf,x,area.y+area.h-1,"━",strategy,style)
+    x=x+1
+  }
+  y:=area.y+inset
+  @y<area.y+area.h-inset{
+    buf=merge_put(buf,area.x,y,"┃",strategy,style)
+    buf=merge_put(buf,area.x+area.w-1,y,"┃",strategy,style)
+    y=y+1
+  }
+  buf=merge_put(buf,area.x,area.y,"┏",strategy,style)
+  buf=merge_put(buf,area.x+area.w-1,area.y,"┓",strategy,style)
+  buf=merge_put(buf,area.x,area.y+area.h-1,"┗",strategy,style)
+  buf=merge_put(buf,area.x+area.w-1,area.y+area.h-1,"┛",strategy,style)
+  ?str_len(title)>0{buf=put(buf,area.x+1,area.y,title,style)}
+  ^buf
+}
+
+/// Gauge with a centered label instead of the percentage.
+.f/gauge_label(buf:Buf,area:Rect,pct:I,label:S,style:Style)>Buf/io,ffi{
+  buf=gauge(buf,area,pct,style)
+  lw:=width(label)
+  ?lw>area.w{lw=area.w}
+  col:=area.x+(area.w-lw)/2
+  row:=area.y+area.h/2
+  filled:=area.w*pct/100
+  i:=0
+  @i<lw{
+    use:=style
+    ?col+i<area.x+filled{
+      use=Style{fg:style.bg bg:style.fg mod:style.mod}
+    }
+    buf=put(buf,col+i,row,str_slice(label,i,i+1),use)
+    i=i+1
+  }
+  ^buf
+}
+
+/// Sparkline. A negative value is absent and paints the absent symbol across the column.
+.f/spark_absent(buf:Buf,area:Rect,vals:L[I],absent:S,ink:Style)>Buf/io,ffi{
+  i:=0
+  @i<len(vals){
+    ?i<area.w{
+      ?get(vals,i)<0{
+        y:=area.y
+        @y<area.y+area.h{
+          buf=put(buf,area.x+i,y,absent,ink)
+          y=y+1
+        }
+      }
+    }
+    i=i+1
+  }
+  kept:=[]
+  i=0
+  @i<len(vals){
+    v:=get(vals,i)
+    ?v<0{v=0}
+    kept=push(kept,v)
+    i=i+1
+  }
+  buf=spark(buf,area,kept,ink)
+  i=0
+  @i<len(vals){
+    ?i<area.w{
+      ?get(vals,i)<0{
+        y:=area.y
+        @y<area.y+area.h{
+          buf=put(buf,area.x+i,y,absent,ink)
+          y=y+1
+        }
+      }
+    }
+    i=i+1
+  }
+  ^buf
+}
+
+/// Paragraph scrolled by wrapped lines. Ratatui wrap ignores the horizontal offset.
+.f/paragraph_scroll(buf:Buf,area:Rect,text:S,ink:Style,align:I,sy:I,sx:I)>Buf/io,ffi{
+  lines:=str_split(text,"\n")
+  wrapped:=[]
+  i:=0
+  j:=0
+  @i<len(lines){
+    piece:=wrap_words(get(lines,i),area.w)
+    j=0
+    @j<len(piece){
+      wrapped=push(wrapped,get(piece,j))
+      j=j+1
+    }
+    i=i+1
+  }
+  ?sy<0{sy=0}
+  y:=area.y
+  i=sy
+  w:=0
+  x:=area.x
+  row:=""
+  @i<len(wrapped){
+    ?y<area.y+area.h{
+      row=get(wrapped,i)
+      w=width(row)
+      x=area.x
+      ?align==1{
+        ?w<area.w{x=area.x+(area.w-w)/2}
+      }
+      ?align==2{
+        ?w<area.w{x=area.x+area.w-w}
+      }
+      buf=put(buf,x,y,row,ink)
+      y=y+1
+    }
+    i=i+1
+  }
+  ^buf
+}
+
+/// List drawn from the bottom. The first item sits on the last row.
+.f/list_up(buf:Buf,area:Rect,items:L[S],state:ListState,ink:Style,sel:Style)>Buf/io,ffi{
+  i:=state.off
+  ?state.sel<state.off{i=state.sel}
+  ?state.sel>=state.off+area.h{i=state.sel-area.h+1}
+  ?i<0{i=0}
+  y:=area.y+area.h-1
+  row:=""
+  shown:=0
+  @shown<area.h{
+    ?i<len(items){
+      row=fit_cols(get(items,i),area.w)
+      ?i==state.sel{buf=put(buf,area.x,y,row,sel)}
+      ?i!=state.sel{buf=put(buf,area.x,y,row,ink)}
+    }
+    i=i+1
+    y=y-1
+    shown=shown+1
+  }
+  ^buf
+}
+
+f/restyle(buf:Buf,x:I,y:I,ink:Style)>Buf/io,ffi{
+  got:=cell(buf,x,y)
+  ?got.skip==1{^buf}
+  ^put(buf,x,y,got.ch,ink)
+}
+
+/// Table with a highlighted column. Column index is the Ratatui selected column.
+.f/table_col(buf:Buf,area:Rect,rows:L[S],widths:L[Con],state:TableState,col:I,ink:Style,on:Style,col_on:Style)>Buf/io,ffi{
+  buf=table_stateful(buf,area,rows,widths,state,ink,on)
+  cols:=[]
+  ?len(widths)>0{cols=split(area,1,widths,1)}
+  ?len(widths)==0{^buf}
+  ?col<0{^buf}
+  ?col>=len(cols){^buf}
+  box:=get(cols,col)
+  y:=area.y
+  x:=0
+  @y<area.y+area.h{
+    x=box.x
+    @x<box.x+box.w{
+      buf=restyle(buf,x,y,col_on)
+      x=x+1
+    }
+    y=y+1
+  }
+  ^buf
+}
+
+/// Line gauge with a left label instead of the percentage.
+.f/line_gauge_label(buf:Buf,area:Rect,pct:I,label:S,ink:Style)>Buf/io,ffi{
+  ?pct<0{pct=0}
+  ?pct>100{pct=100}
+  buf=put(buf,area.x,area.y,label,ink)
+  start:=width(label)+1
+  room:=area.w-start
+  ?room<1{^buf}
+  fill:=pct*room/100
+  x:=0
+  @x<room{
+    buf=put(buf,area.x+start+x,area.y,"─",ink)
+    x=x+1
+  }
+  ^buf
+}
+
+/// Vertical scrollbar with the Ratatui double begin and end symbols.
+.f/scrollbar_ends(buf:Buf,area:Rect,pos:I,total:I,ink:Style)>Buf/io,ffi{
+  ?area.h<3{^buf}
+  ?total<1{total=1}
+  view:=area.h
+  max_pos:=total-1
+  ?pos>max_pos{pos=max_pos}
+  ?pos<0{pos=0}
+  span:=max_pos+view
+  track:=area.h-2
+  thumb:=round_div(view*track,span)
+  ?thumb<1{thumb=1}
+  ?thumb>track{thumb=track}
+  top:=round_div(pos*track,span)
+  ?top>track-thumb{top=track-thumb}
+  ?top<0{top=0}
+  buf=put(buf,area.x,area.y,"▲",ink)
+  buf=put(buf,area.x,area.y+area.h-1,"▼",ink)
+  y:=0
+  @y<track{
+    sym:="║"
+    ?y>=top{
+      ?y<top+thumb{sym="█"}
+    }
+    buf=put(buf,area.x,area.y+1+y,sym,ink)
+    y=y+1
+  }
+  ^buf
+}
+
+/// Vertical bars wider than one cell. Gap is the space between bars.
+.f/bars_wide(buf:Buf,area:Rect,vals:L[I],vmax:I,span:I,gap:I,ink:Style)>Buf/io,ffi{
+  ?span<1{^buf}
+  ?vmax<1{vmax=1}
+  plot:=area.h
+  ?area.h>1{plot=area.h-1}
+  i:=0
+  x:=area.x
+  @i<len(vals){
+    ?x+span<=area.x+area.w{
+      ticks:=bar_ticks(get(vals,i),vmax,plot)
+      y:=plot-1
+      left:=ticks
+      @y>=0{
+        col:=0
+        @col<span{
+          buf=put(buf,x+col,area.y+y,bar_glyph(left),ink)
+          col=col+1
+        }
+        left=left-8
+        y=y-1
+      }
+      text:=str_int(get(vals,i))
+      ?get(vals,i)!=0{
+        vw:=width(text)
+        ?vw<span{
+          buf=put(buf,x+(span-vw)/2,area.y+plot-1,text,ink)
+        }
+        ?vw==span{
+          ?ticks>=8{buf=put(buf,x,area.y+plot-1,text,ink)}
+        }
+      }
+    }
+    x=x+span+gap
+    i=i+1
+  }
+  ^buf
+}
+
+f/month_name(month:I)>S{
+  ?month==1{^"January"}
+  ?month==2{^"February"}
+  ?month==3{^"March"}
+  ?month==4{^"April"}
+  ?month==5{^"May"}
+  ?month==6{^"June"}
+  ?month==7{^"July"}
+  ?month==8{^"August"}
+  ?month==9{^"September"}
+  ?month==10{^"October"}
+  ?month==11{^"November"}
+  ^"December"
+}
+
+f/has_day(days:L[I],day:I)>I{
+  i:=0
+  @i<len(days){
+    ?get(days,i)==day{^1}
+    i=i+1
+  }
+  ^0
+}
+
+/// Calendar with an optional month header, surrounding days, and event days.
+.f/calendar_full(buf:Buf,area:Rect,year:I,month:I,ink:Style,today:I,on:Style,head:I,around:I,around_ink:Style,events:L[I],event_ink:Style)>Buf/io,ffi{
+  row:=0
+  ?head==1{
+    title:=str_concat(month_name(month),str_concat(" ",str_int(year)))
+    tx:=area.x+(area.w-width(title))/2
+    ?tx<area.x{tx=area.x}
+    buf=put(buf,tx,area.y,title,ink)
+    row=1
+  }
+  names:=" Su Mo Tu We Th Fr Sa"
+  buf=put(buf,area.x,area.y+row,names,ink)
+  start:=weekday(year,month)+1
+  ?start==7{start=0}
+  dim:=month_days(year,month)
+  py:=year
+  pm:=month-1
+  ?month==1{
+    py=year-1
+    pm=12
+  }
+  prev:=month_days(py,pm)
+  lead:=start
+  weeks:=(lead+dim+6)/7
+  i:=0
+  cell_day:=0
+  x:=0
+  y:=0
+  label:=""
+  use:=ink
+  shown:=0
+  @i<weeks*7{
+    cell_day=1-lead+i
+    x=area.x+1+(i-i/7*7)*3
+    y=area.y+row+1+i/7
+    shown=cell_day
+    use=ink
+    keep:=1
+    ?cell_day<1{
+      shown=prev+cell_day
+      ?around==0{keep=0}
+      use=around_ink
+    }
+    ?cell_day>dim{
+      shown=cell_day-dim
+      ?around==0{keep=0}
+      use=around_ink
+    }
+    ?keep==1{
+      ?cell_day>=1{
+        ?cell_day<=dim{
+          ?cell_day==today{use=on}
+          ?has_day(events,cell_day)==1{use=event_ink}
+        }
+      }
+      label=str_int(shown)
+      ?shown<10{label=str_concat(" ",label)}
+      buf=put(buf,x,y,label,use)
+    }
+    i=i+1
+  }
+  ^buf
+}
+
+f/legend_box(graph:Rect,name:S,pos:I)>Rect/io{
+  inner:=width(name)
+  ?inner<1{^Rect{x:0 y:0 w:0 h:0}}
+  lw:=inner+2
+  lh:=3
+  max_w:=graph.w/4
+  max_h:=graph.h/4
+  ?lw>max_w{^Rect{x:0 y:0 w:0 h:0}}
+  ?lh>max_h{^Rect{x:0 y:0 w:0 h:0}}
+  x:=graph.x+graph.w-lw
+  y:=graph.y
+  ?pos==1{
+    x=graph.x
+    y=graph.y
+  }
+  ?pos==2{
+    x=graph.x+(graph.w-lw)/2
+    y=graph.y
+  }
+  ?pos==3{
+    x=graph.x
+    y=graph.y+(graph.h-lh)/2
+  }
+  ?pos==4{
+    x=graph.x+graph.w-lw
+    y=graph.y+(graph.h-lh)/2
+  }
+  ?pos==5{
+    x=graph.x+(graph.w-lw)/2
+    y=graph.y+graph.h-lh
+  }
+  ?pos==6{
+    x=graph.x+graph.w-lw
+    y=graph.y+graph.h-lh
+  }
+  ?pos==7{
+    x=graph.x
+    y=graph.y+graph.h-lh
+  }
+  ^Rect{x:x y:y w:lw h:lh}
+}
+
+/// Scatter chart with the dataset name in a bordered legend. Position 0 is top right.
+.f/chart_legend(buf:Buf,area:Rect,xs:L[F],ys:L[F],x0:F,x1:F,y0:F,y1:F,xlabels:L[S],ylabels:L[S],name:S,pos:I,ink:Style)>Buf/io,ffi{
+  buf=chart_xy(buf,area,xs,ys,x0,x1,y0,y1,xlabels,ylabels,ink)
+  graph:=chart_graph(area,xlabels,ylabels)
+  box:=legend_box(graph,name,pos)
+  ?box.w<1{^buf}
+  buf=block(buf,box,"",ink)
+  buf=put(buf,box.x+1,box.y+1,name,ink)
+  ^buf
+}
+
+/// Tabs with a divider and padding on each side of a title.
+.f/tabs_div(buf:Buf,area:Rect,titles:L[S],sel:I,divider:S,pad:S,ink:Style,on:Style)>Buf/io,ffi{
+  x:=area.x
+  i:=0
+  title:=""
+  @i<len(titles){
+    ?i>0{
+      buf=put(buf,x,area.y,divider,ink)
+      x=x+width(divider)
+    }
+    title=str_concat(pad,str_concat(get(titles,i),pad))
+    ?i==sel{buf=put(buf,x,area.y,title,on)}
+    ?i!=sel{buf=put(buf,x,area.y,title,ink)}
+    x=x+width(title)
+    i=i+1
+  }
+  ^buf
+}
+
