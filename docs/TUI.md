@@ -31,6 +31,10 @@ Widgets: `paragraph`, `paragraph_scroll`, `list`, `list_mark`, `list_up`, `table
 lyn build
 export LYN_ROOT="$PWD"
 "$LYN_ROOT/target/debug/lyn" examples/tui_qa.lyn
+"$LYN_ROOT/target/debug/lyn" examples/tui_cmp.lyn
+RATATUI_BENCH=/path/to/ratatui_bench "$LYN_ROOT/target/debug/lyn" examples/tui_cmp.lyn
 ```
 
 `examples/tui_qa.lyn` runs the catalog, the demo, the redraw counters, and the terminal example. The catalog prints the widget screens. The demo is 22 lines and keeps the labels `devices`, `levels`, `spark`, `history`, and `q quit`. An unchanged frame writes nothing. A one-cell change writes at least one byte. The terminal example reports size, raw mode, restore, and poll delivery of a key, mouse, paste, and resize.
+
+`examples/tui_cmp.lyn` compares that catalog, the 40x8 screen, and the terminal report with the Ratatui 0.30 dumps in `tests/tui/`. The demo has to stay denser and clearer than `tests/tui/ratatui_demo.txt`. The Ratatui bench binary stays outside this repo. `RATATUI_BENCH` names that binary; then the same screens are compared live, and the median of 11 redraws has to be faster than Ratatui on the 200-frame paint, the unchanged frame, and the one-cell change.

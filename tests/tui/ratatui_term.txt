@@ -1,0 +1,7 @@
+size 40 12
+raw 0
+restore 1
+key 1001
+mouse 3 2 0
+paste abcd
+resize 50 14

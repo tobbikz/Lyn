@@ -171,10 +171,11 @@ f/paint_run(mem:I,n:I)>I/io,ffi{
   ?n<1{^0}
   copied:=1
   take:=0
+  sym:=ffi_sym(0,"memcpy")
   @copied<n{
     take=copied
     ?copied+take>n{take=n-copied}
-    r:=mem_copy(mem+copied*20,mem,take*20)
+    r:=ffi_call(sym,[mem+copied*20,mem,take*20])
     copied=copied+take
   }
   ^n
@@ -184,10 +185,11 @@ f/paint_run_at(mem:I,start:I,n:I)>I/io,ffi{
   ?n<2{^n}
   copied:=1
   take:=0
+  sym:=ffi_sym(0,"memcpy")
   @copied<n{
     take=copied
     ?copied+take>n{take=n-copied}
-    r:=mem_copy(mem+(start+copied)*20,mem+start*20,take*20)
+    r:=ffi_call(sym,[mem+(start+copied)*20,mem+start*20,take*20])
     copied=copied+take
   }
   ^n
@@ -211,11 +213,30 @@ f/slot(buf:Buf,i:I,field:I)>I/io,ffi{
 }
 
 f/stamp_mem(mem:I,i:I,gid:I,fg:I,bg:I,md:I,sk:I)>U/io,ffi{
-  r:=ffi_put(mem,i*20,4,gid)
-  r=ffi_put(mem,i*20+4,4,fg)
-  r=ffi_put(mem,i*20+8,4,bg)
-  r=ffi_put(mem,i*20+12,4,md)
-  r=ffi_put(mem,i*20+16,4,sk)
+  packed:=0
+  ?fg>=0{
+    ?fg<2000000000{
+      ?bg>=0{
+        ?bg<2000000000{
+          ?md>=0{
+            ?md<2000000000{packed=1}
+          }
+        }
+      }
+    }
+  }
+  ?packed==1{
+    r:=ffi_put(mem,i*20,8,gid+fg*4294967296)
+    r=ffi_put(mem,i*20+8,8,bg+md*4294967296)
+    r=ffi_put(mem,i*20+16,4,sk)
+  }
+  ?packed==0{
+    r:=ffi_put(mem,i*20,4,gid)
+    r=ffi_put(mem,i*20+4,4,fg)
+    r=ffi_put(mem,i*20+8,4,bg)
+    r=ffi_put(mem,i*20+12,4,md)
+    r=ffi_put(mem,i*20+16,4,sk)
+  }
 }
 
 f/clone_mem(buf:Buf)>I/io,ffi{
@@ -480,7 +501,7 @@ f/ascii_text(s:S)>B/io,ffi{
       bytes=ffi_mem(n)
       held=1
     }
-    copied:=c("memcpy",[bytes,text,n])
+    copied:=ffi_call(ffi_sym(0,"memcpy"),[bytes,text,n])
     k:=0
     @k<n{
       v:=ffi_get(bytes,k,1)
@@ -497,11 +518,13 @@ f/ascii_text(s:S)>B/io,ffi{
           ?x+n<=buf.area.w{
             ?n>0{
               start:=y*buf.area.w+x
-              stamp_mem(mem,start,32,style.fg,style.bg,style.mod,0)
+              v:=ffi_get(bytes,0,1)
+              ?v<0{v=v+256}
+              stamp_mem(mem,start,v,style.fg,style.bg,style.mod,0)
               paint_run_at(mem,start,n)
-              k:=0
+              k:=1
               @k<n{
-                v:=ffi_get(bytes,k,1)
+                v=ffi_get(bytes,k,1)
                 ?v<0{v=v+256}
                 r:=ffi_put(mem,(start+k)*20,4,v)
                 k=k+1
@@ -1464,31 +1487,16 @@ f/block_sides_ids(buf:Buf,area:Rect,title:S,style:Style,id_tl:I,id_tr:I,id_bl:I,
   ?area.w<2{^buf}
   ?area.h<2{^buf}
   mem:=clone_mem(buf)
-  cpy:=ffi_sym(0,"memcpy")
-  at_i:=area.y*buf.area.w+area.x
-  stamp_mem(mem,at_i,id_tl,style.fg,style.bg,style.mod,0)
-  at_i=area.y*buf.area.w+area.x+area.w-1
-  stamp_mem(mem,at_i,id_tr,style.fg,style.bg,style.mod,0)
-  at_i=(area.y+area.h-1)*buf.area.w+area.x
-  stamp_mem(mem,at_i,id_bl,style.fg,style.bg,style.mod,0)
-  at_i=(area.y+area.h-1)*buf.area.w+area.x+area.w-1
-  stamp_mem(mem,at_i,id_br,style.fg,style.bg,style.mod,0)
-  run:=area.w-2
-  ?run>0{
-    top:=(area.y*buf.area.w+area.x+1)*20
-    bot:=((area.y+area.h-1)*buf.area.w+area.x+1)*20
-    stamp_mem(mem,area.y*buf.area.w+area.x+1,id_ht,style.fg,style.bg,style.mod,0)
-    stamp_mem(mem,(area.y+area.h-1)*buf.area.w+area.x+1,id_hb,style.fg,style.bg,style.mod,0)
-    copied:=1
-    take:=0
-    @copied<run{
-      take=copied
-      ?copied+take>run{take=run-copied}
-      r:=ffi_call(cpy,[mem+top+copied*20,mem+top,take*20])
-      r=ffi_call(cpy,[mem+bot+copied*20,mem+bot,take*20])
-      copied=copied+take
-    }
-  }
+  top:=area.y*buf.area.w+area.x
+  bot:=(area.y+area.h-1)*buf.area.w+area.x
+  stamp_mem(mem,top,id_ht,style.fg,style.bg,style.mod,0)
+  wrote:=paint_run_at(mem,top,area.w)
+  stamp_mem(mem,bot,id_hb,style.fg,style.bg,style.mod,0)
+  wrote=paint_run_at(mem,bot,area.w)
+  r:=ffi_put(mem,top*20,4,id_tl)
+  r=ffi_put(mem,(top+area.w-1)*20,4,id_tr)
+  r=ffi_put(mem,bot*20,4,id_bl)
+  r=ffi_put(mem,(bot+area.w-1)*20,4,id_br)
   y:=area.y+1
   @y<area.y+area.h-1{
     stamp_mem(mem,y*buf.area.w+area.x,id_vl,style.fg,style.bg,style.mod,0)
@@ -1514,7 +1522,7 @@ f/stamp_ascii(mem:I,cols:I,x:I,y:I,text:S,style:Style,scratch:I)>B/io,ffi{
     bytes=ffi_mem(n)
     held=1
   }
-  copied:=c("memcpy",[bytes,text,n])
+  copied:=ffi_call(ffi_sym(0,"memcpy"),[bytes,text,n])
   k:=0
   v:=0
   ok:=1
@@ -1526,14 +1534,43 @@ f/stamp_ascii(mem:I,cols:I,x:I,y:I,text:S,style:Style,scratch:I)>B/io,ffi{
     k=k+1
   }
   ?ok==1{
-    k=0
-    @k<n{
-      v=ffi_get(bytes,k,1)
-      ?v<0{v=v+256}
-      ?x+k>=0{
-        ?x+k<cols{stamp_mem(mem,y*cols+x+k,v,style.fg,style.bg,style.mod,0)}
+    ?x>=0{
+      ?x+n<=cols{
+        start:=y*cols+x
+        v=ffi_get(bytes,0,1)
+        ?v<0{v=v+256}
+        stamp_mem(mem,start,v,style.fg,style.bg,style.mod,0)
+        wrote:=paint_run_at(mem,start,n)
+        k=1
+        @k<n{
+          v=ffi_get(bytes,k,1)
+          ?v<0{v=v+256}
+          r:=ffi_put(mem,(start+k)*20,4,v)
+          k=k+1
+        }
       }
-      k=k+1
+    }
+    ?x<0{
+      k=0
+      @k<n{
+        v=ffi_get(bytes,k,1)
+        ?v<0{v=v+256}
+        ?x+k>=0{
+          ?x+k<cols{stamp_mem(mem,y*cols+x+k,v,style.fg,style.bg,style.mod,0)}
+        }
+        k=k+1
+      }
+    }
+    ?x+n>cols{
+      ?x>=0{
+        k=0
+        @k<n{
+          v=ffi_get(bytes,k,1)
+          ?v<0{v=v+256}
+          ?x+k<cols{stamp_mem(mem,y*cols+x+k,v,style.fg,style.bg,style.mod,0)}
+          k=k+1
+        }
+      }
     }
   }
   ?held==1{freed:=ffi_free(bytes)}
@@ -2665,13 +2702,7 @@ f/gauge_fast(buf:Buf,area:Rect,pct:I,style:Style)>Buf/io,ffi{
   ?filled_n>area.w{filled_n=area.w}
   ?filled_n>0{
     stamp_mem(mem,base,full,style.fg,style.bg,style.mod,0)
-    copied=1
-    @copied<filled_n{
-      take=copied
-      ?copied+take>filled_n{take=filled_n-copied}
-      r:=mem_copy(mem+(base+copied)*20,mem+base*20,take*20)
-      copied=copied+take
-    }
+    copied=paint_run_at(mem,base,filled_n)
   }
   x=filled_n
   ?pct<100{
@@ -2702,20 +2733,20 @@ f/gauge_fast(buf:Buf,area:Rect,pct:I,style:Style)>Buf/io,ffi{
   col:=area.x+(area.w-lw)/2
   rowy:=area.y+area.h/2
   ?pct>=100{
-    stamp_mem(mem,rowy*buf.area.w+col,49,style.fg,style.bg,style.mod,0)
-    stamp_mem(mem,rowy*buf.area.w+col+1,48,style.fg,style.bg,style.mod,0)
-    stamp_mem(mem,rowy*buf.area.w+col+2,48,style.fg,style.bg,style.mod,0)
-    ?lw>=4{stamp_mem(mem,rowy*buf.area.w+col+3,37,style.fg,style.bg,style.mod,0)}
+    r:=ffi_put(mem,(rowy*buf.area.w+col)*20,4,49)
+    r=ffi_put(mem,(rowy*buf.area.w+col+1)*20,4,48)
+    r=ffi_put(mem,(rowy*buf.area.w+col+2)*20,4,48)
+    ?lw>=4{r=ffi_put(mem,(rowy*buf.area.w+col+3)*20,4,37)}
   }
   ?pct<100{
     ?pct>=10{
-      stamp_mem(mem,rowy*buf.area.w+col,48+pct/10,style.fg,style.bg,style.mod,0)
-      ?lw>=2{stamp_mem(mem,rowy*buf.area.w+col+1,48+pct-pct/10*10,style.fg,style.bg,style.mod,0)}
-      ?lw>=3{stamp_mem(mem,rowy*buf.area.w+col+2,37,style.fg,style.bg,style.mod,0)}
+      r:=ffi_put(mem,(rowy*buf.area.w+col)*20,4,48+pct/10)
+      ?lw>=2{r=ffi_put(mem,(rowy*buf.area.w+col+1)*20,4,48+pct-pct/10*10)}
+      ?lw>=3{r=ffi_put(mem,(rowy*buf.area.w+col+2)*20,4,37)}
     }
     ?pct<10{
-      stamp_mem(mem,rowy*buf.area.w+col,48+pct,style.fg,style.bg,style.mod,0)
-      ?lw>=2{stamp_mem(mem,rowy*buf.area.w+col+1,37,style.fg,style.bg,style.mod,0)}
+      r:=ffi_put(mem,(rowy*buf.area.w+col)*20,4,48+pct)
+      ?lw>=2{r=ffi_put(mem,(rowy*buf.area.w+col+1)*20,4,37)}
     }
   }
   ^drawn
