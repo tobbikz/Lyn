@@ -1,0 +1,43 @@
+// expect: once
+// expect: 7
+// expect: in a function
+// expect: 0
+// expect: 5
+// Loops in functions that have no variable at all, also those that have no end: the compiler counted the variables down from 0, and ended with signal 11
+// (`lyn x.lyn | head -1` shows it with a program that prints for ever: tests/dogfood/closed_pipe.lyn).
+m/loop_without_names
+f/seven()>I/io{
+  @true{
+    ^7
+  }
+}
+f/say()>U/io{
+  @1==1{
+    print("in a function")
+    break
+  }
+}
+f/never()>I{
+  @1==2{
+    ^1
+  }
+  ^0
+}
+f/inner()>I{
+  @true{
+    @true{
+      break
+    }
+    ^5
+  }
+}
+f/main()>U/io{
+  @true{
+    print("once")
+    break
+  }
+  print(seven())
+  say()
+  print(never())
+  print(inner())
+}

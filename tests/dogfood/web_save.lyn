@@ -35,6 +35,11 @@ f/serve(fd:I)>I/io,ffi{
   }
   ^net.close(fd)
 }
+/// an address of this machine
+f/here(port:I,at:S)>V[S,url]{
+  assert(port>0 and port<65536)
+  ^str_join(["http://127.0.0.1:",str_int(port),at],"")
+}
 f/main()>U/io,fs,ffi,net{
   l:=net.listen(0)
   me:=ffi_int(ffi_sym(0,"fork"),[])
@@ -42,13 +47,13 @@ f/main()>U/io,fs,ffi,net{
     @true==true{r:=serve(net.accept(l))}
   }
   r:=ffi_int(ffi_sym(0,"setenv"),["NO_PROXY","127.0.0.1",1])
-  u:=str_join(["http://127.0.0.1:",str_int(net.port_of(l))],"")
+  u:=net.port_of(l)
   p:=sys.join(sys.own_tmp("lyn_test"),"web")
-  print(str_join(["[",web.save(str_concat(u,"/a"),p,3000),"]"],""))
+  print(str_join(["[",web.save(here(u,"/a"),p,3000),"]"],""))
   print(str_join([str_int(get(sys.look(p,true),1)),json_stringify(get(sys.look(sys.dir(p),true),3)==448)]," "))
-  print(str_join(["[",web.save(str_concat(u,"/no"),p,3000),"]"],""))
-  print(str_join(["[",web.save(str_concat(u,"/cut"),str_concat(p,"2"),3000),"]"],""))
-  print(str_join(["[",web.save(str_concat(u,"/loop"),p,3000),"]"],""))
+  print(str_join(["[",web.save(here(u,"/no"),p,3000),"]"],""))
+  print(str_join(["[",web.save(here(u,"/cut"),str_concat(p,"2"),3000),"]"],""))
+  print(str_join(["[",web.save(here(u,"/loop"),p,3000),"]"],""))
   print(sys.there(str_concat(p,"2"))==false)
   r=ffi_int(ffi_sym(0,"kill"),[me,9])
 }

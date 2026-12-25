@@ -84,6 +84,16 @@ f/bare(s:S)>S{
 }
 f/no(s:S)>L[S]{^["0",s]}
 
+/// can it be in the first line of a question, or in its Host? An end of line in it would be another header, or another question (request splitting)
+.f/one_line(s:S)>B{
+  i:=0
+  @i<str_len(s){
+    c:=str_code(s,i)/8
+    ?c<32 or c==127{^false}
+    i=i+1
+  }
+  ^true
+}
 .f/ask(in:I,out:I,method:S,host:S,path:S,heads:L[S],body:S,ms:I)>L[S]/io{
   q:=[str_join([method," ",path," HTTP/1.1"],""),str_concat("Host: ",host),"Connection: close"]
   i:=0
@@ -95,7 +105,8 @@ f/no(s:S)>L[S]{^["0",s]}
     i=i+1
   }
   ?str_contains(path," ")==true{^no("the address has a blank in it")}
-  ?str_contains(path,"\n")==true{^no("the address has a line end in it")}
+  ?one_line(path)==false or one_line(host)==false{^no("the address has a line end in it")}
+  ?one_line(method)==false or str_contains(method," ")==true{^no("the method has a blank or a line end in it")}
   ?body!=""{q=push(q,str_concat("Content-Length: ",str_int(str_len(body))))}:{
     ?method=="POST"{q=push(q,"Content-Length: 0")}
     ?method=="PUT"{q=push(q,"Content-Length: 0")}

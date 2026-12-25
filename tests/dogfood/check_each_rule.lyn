@@ -18,7 +18,7 @@ f/rows()>L[L[S]]{
     ["c","p:=P{}"],["c","p:=P{x:1 x:2}"],["c","p:=P{x:\"a\"}"],
     ["t","f/g(x:Zapato)>I{^1}"],["t","f/g(x:Poinr)>I{^1}"],["t","f/g(x:Hid)>I{^1}"],
     ["c","print(twice([\"a\"]))"],["c","print(len(ls([1])))"],["t","f/g()>L[I]{^[\"a\"]}"],
-    ["c","print(q)"],["t","f/g()>I{print(1) ^1}"],["t","f/g()>S{^sh_eval(\"a\")}"],["c","x:=http_get(\"a\")"],["c","x:=html_write(\"a\",\"b\")"],
+    ["c","print(q)"],["c","next"],["t","f/g()>I{print(1) ^1}"],["t","f/g()>S{^sh_eval(\"a\")}"],["c","x:=http_get(\"a\")"],["c","x:=html_write(\"a\",\"b\")"],
     ["c","print(read_file(\"a\"))"],["c","r:=reads()"],["c","x:=ffi_call(1,[])"],
     ["r","print(says(1))"],
     ["t","f/g(n:I)>I{?n>1{^1}}"],["c","x:=other.hidden()"],["t","f/ls(n:I)>I{^1}"],
@@ -32,6 +32,7 @@ f/rows()>L[L[S]]{
     ["c","print(9223372036854775808)"],
     ["c",many("(",40000)],
     ["m","m/a\nf/main()>U/io,fs{x:=read_file(read_file(\"a\"))}\n"],["m","m/a\nf/main()>U/io,fs,ffi{x:=ffi_call(ffi_sym(0,\"nobody_knows\"),[read_file(\"a\")])}\n"],
+    ["m","m/a\nf/main()>U/io,fs{x:=sql_eval(str_concat(\"select 1-\",str_int(str_code(read_file(\"a\"),0))))}\n"],
     ["m","m/a\nf/ok(s:S)>V[S,path]{\n ?s==\"\"{^\"a\"}\n ^s\n}\nf/main()>U/io,fs{x:=sh_eval(ok(read_file(\"a\")))}\n"],
     ["m","m/a\nf/ok(s:S)>V[S,path]{^s}\nf/main()>U/io{print(\"a\")}\n"],["m","m/a\nf/ok(s:S)>V[S,zapato]{^s}\nf/main()>U/io{print(\"a\")}\n"]
   ]

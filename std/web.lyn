@@ -6,11 +6,14 @@ i/proc
 i/sys
 i/hash
 
+/// V[S,url] says for what: a Lyn from before that takes `url` for a type
+e/url{for_url}
+
 /// One request to an address, with the certificate checked when it is https:
 ///   a := web.fetch("GET","https://example.org/x",["Accept: text/plain"],"",20000)
 /// get(a,0) is the status, "0" without an answer; get(a,1) the body or the reason. Redirections are not followed.
 
-.f/fetch(method:S,url:S,heads:L[S],body:S,ms:I)>L[S]/io,fs,net{
+.f/fetch(method:S,url:V[S,url],heads:L[S],body:S,ms:I)>L[S]/io,fs,net{
   a:=http.address(url)
   how:=get(a,0)
   ?how!="http"{?how!="https"{^["0",str_concat("not a web address: ",url)]}}
@@ -53,7 +56,7 @@ f/done(o:L[I])>I/io{
 /// Brings a file, following redirections (never from https to http) and through the proxy of the system
 /// (HTTPS_PROXY, HTTP_PROXY, NO_PROXY). "" when it is there whole, else why not.
 ///   why := web.save("https://example.org/a.tgz","/tmp/a.tgz",60000)     the time is for each wait
-.f/save(url0:S,path:S,ms:I)>S/io,fs,net{
+.f/save(url0:V[S,url],path:S,ms:I)>S/io,fs,net{
   url:=url0
   turn:=0
   @turn<10{
@@ -170,6 +173,7 @@ f/one_file(url:S,path:S,ms:I)>L[S]/io,fs,net{
   a:=http.address(url)
   ?get(a,0)!="http"{?get(a,0)!="https"{^["no",str_concat("not a web address: ",url)]}}
   ?http.count(get(a,2))<1{^["no",str_concat("not a port: ",get(a,2))]}
+  ?http.one_line(url)==false or str_contains(get(a,1)," ")==true{^["no","the address has a line end in it, or a blank in the name of the server"]}
   why:=ffi_mem(8)
   r:=ffi_put(why,0,8,0)
   o:=line_to(a,ms,why)

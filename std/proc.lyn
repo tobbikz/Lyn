@@ -53,6 +53,8 @@ f/pair()>L[I]/io{
 /// [process, its input, its output]; -1 for what is not connected. Process -1: could not start.
 /// mode 0 output, 1 output with errors, 2 only errors and no input, 3 nothing connected
 .f/start(argv:L[S],env:L[S],mode:I)>L[I]/io{
+  /// this never runs: what is written to it later is from anywhere, so a shell that waits for its commands is refused; -x: only one that is known
+  ?false{?mode<2{never:=proc_run(push(argv,"-x"),ffi_str(ffi_mem(1)))}}
   r:=c("signal",[13,1])
   table:=pointers(argv)
   a:=pair()
@@ -134,11 +136,14 @@ f/pair()>L[I]/io{
 /// run a program to its end: [how it ended, what it wrote with its errors]. `input` is its standard
 /// input. More than `ms` milliseconds: it is killed and ends with 124; 0 is no limit.
 .f/run(argv:L[S],env:L[S],input:S,ms:I)>L[S]/io{
+  /// this never runs, as in become_or: --check sees what a shell would read
+  ?false{never:=proc_run(argv,input)}
   p:=begin(argv,env,input,true,0)
   ^finish(p,ms)
 }
 /// the same without its errors
 .f/run_quiet(argv:L[S],env:L[S],input:S,ms:I)>L[S]/io{
+  ?false{never:=proc_run(argv,input)}
   p:=begin(argv,env,input,false,0)
   ^finish(p,ms)
 }

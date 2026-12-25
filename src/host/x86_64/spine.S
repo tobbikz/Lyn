@@ -70,8 +70,21 @@ sp_row:
 	movq	sp_ix(%rip), %r11
 	testq	%r11, %r11
 	je	5f
-1:
-	call	8f
+1:	subq	$16, %rsp			/* the name in a place of 16 bytes: what is after it may not be there */
+	movups	sp_zeros(%rip), %xmm0
+	movups	%xmm0, (%rsp)
+	xorl	%ecx, %ecx
+11:	movzbl	(%rdi,%rcx), %eax
+	testl	%eax, %eax
+	je	12f
+	movb	%al, (%rsp,%rcx)
+	incl	%ecx
+	cmpl	$16, %ecx
+	jb	11b
+12:	movq	(%rsp), %rsi
+	movq	8(%rsp), %rcx
+	addq	$16, %rsp
+	call	10f
 2:	andl	$2047, %eax
 	movl	(%r11,%rax,4), %ebx
 	testl	%ebx, %ebx
@@ -90,7 +103,28 @@ sp_row:
 4:	movl	%ebx, %eax
 	popq	%rbx
 	ret
-5:	leaq	sp_ixb(%rip), %r11
+5:	cmpl	$4, sp_asked(%rip)		/* the first ones are looked for one after another: a small program asks for four, and to put all of the */
+	jae	54f				/* names in their places takes longer than to look for so few */
+	incl	sp_asked(%rip)
+	movzbl	(%rdi), %edx
+	leaq	sp_tab-16(%rip), %rbx
+51:	addq	$16, %rbx
+	movq	(%rbx), %rsi
+	testq	%rsi, %rsi
+	je	53f
+	cmpb	%dl, (%rsi)
+	jne	51b
+	xorl	%ecx, %ecx
+52:	movb	(%rdi,%rcx), %al
+	cmpb	(%rsi,%rcx), %al
+	jne	51b
+	incq	%rcx
+	testb	%al, %al
+	jne	52b
+	jmp	4b
+53:	xorl	%ebx, %ebx
+	jmp	4b
+54:	leaq	sp_ixb(%rip), %r11
 	call	sp_fill
 	jmp	1b
 	/* the names in 8 KB of zeros at r11. An image of a command brings it made: src/front/x86_64/image.S */
@@ -115,19 +149,49 @@ sp_fill:
 7:	popq	%rdi
 	popq	%rbx
 	ret
-8:	xorl	%eax, %eax			/* rdi a name > eax its number; rsi rcx are lost */
-	movq	%rdi, %rsi
-9:	movzbl	(%rsi), %ecx
-	testl	%ecx, %ecx
+/* the name rdi of ours > eax its number, of its first 16 letters; rsi rcx rdx are lost. rsi, rcx: those letters */
+8:	movq	(%rdi), %rsi
+	movabsq	$0x0101010101010101, %rcx
+	movq	%rsi, %rax
+	subq	%rcx, %rax			/* the byte that is 0 gets its high bit, and what is from it on goes */
+	movq	%rsi, %rdx
+	notq	%rdx
+	andq	%rdx, %rax
+	shlq	$7, %rcx
+	andq	%rcx, %rax
+	je	9f
+	leaq	-1(%rax), %rdx
+	xorq	%rdx, %rax
+	shrq	$8, %rax
+	andq	%rax, %rsi
+	xorl	%ecx, %ecx
+	jmp	10f
+9:	movq	8(%rdi), %rdx
+	movabsq	$0x0101010101010101, %rcx
+	movq	%rdx, %rax
+	subq	%rcx, %rax
+	shlq	$7, %rcx
+	andq	%rcx, %rax
+	movq	%rdx, %rcx
+	notq	%rcx
+	andq	%rcx, %rax
+	movq	%rdx, %rcx
 	je	10f
-	imull	$33, %eax
-	addl	%ecx, %eax
-	incq	%rsi
-	jmp	9b
-10:	movl	%eax, %ecx
-	shrl	$11, %ecx
-	xorl	%ecx, %eax
+	leaq	-1(%rax), %rdx
+	xorq	%rdx, %rax
+	shrq	$8, %rax
+	andq	%rax, %rcx
+10:	movabsq	$0x9E3779B97F4A7C15, %rax
+	imulq	%rax, %rcx
+	rorq	$29, %rcx
+	addq	%rcx, %rsi
+	imulq	%rsi, %rax
+	shrq	$53, %rax
 	ret
+	.section .rodata
+	.balign	16
+sp_zeros: .quad	0, 0
+	.text
 	.size	sp_row, .-sp_row
 	.local	sp_ixb
 	.pushsection .bss.zz,"aw",@nobits
@@ -135,6 +199,8 @@ sp_fill:
 sp_ixb:	.skip	8192	
 	.popsection
 	.comm	sp_ix, 8, 8
+	.local	sp_asked
+	.comm	sp_asked, 4, 4
 	.local	sp_seen
 	.pushsection .bss.zz,"aw",@nobits
 	.balign	8

@@ -39,6 +39,7 @@ There is a **%** only where it can be counted. A domain that has only reserved n
 |--------|------------------|------------------------------|
 | **Language / systems** | Parse · check · effects · every function as machine code (`jit.S`) · own C library, assembler and linker · `fmt --compact` | macOS |
 | **Agents / AI↔AI wire** | Harness · INTENT · E540 · fleets | More fleet recipes / peer kits |
+| **What comes from outside** | It is marked by itself, an answer of an AI too, and gets to no path, SQL, command, page or address without a verifier · [ready ones](docs/VERIFY.md) in `std/verify.lyn` · [an agent](examples/agent.lyn) | What is sent to the network |
 | **ML / tensors / AD** | `Ten` · grad/VJP · rewrite twins (`F-ML-03e`) | Auto rewriter **F-ML-04** |
 | **Quantum + PQC (local)** | CPU simulator of up to 3 qubits · ciphers in `std/pqc.lyn`, without outside review | QPU HW / HSM → [#459](https://github.com/tobbikz/Lyn/issues/459)/[#460](https://github.com/tobbikz/Lyn/issues/460) |
 

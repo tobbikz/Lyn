@@ -34,7 +34,7 @@ f/any(g:I,w:W)>S/io{
   ?rnd(g,2)==0{^w.last}
   ^pick(g,["t0","t1","t2","t3","a","b"])
 }
-f/outside(g:I)>S/io{^pick(g,["read_file(\"/etc/hostname\")","sh_eval(\"echo a\")","get(str_split(read_file(\"/etc/hostname\"),\"-\"),0)","map_or(json_parse(read_file(\"/etc/hostname\")),\"a\",\"\")","taint(\"a\")","proc_run([\"date\"],\"\")","get(net_like(),1)","str_int(infer(4))"])}
+f/outside(g:I)>S/io{^pick(g,["read_file(\"/etc/hostname\")","sh_eval(\"echo a\")","get(str_split(read_file(\"/etc/hostname\"),\"-\"),0)","map_or(json_parse(read_file(\"/etc/hostname\")),\"a\",\"\")","taint(\"a\")","proc_run([\"date\"],\"\")","get(net_like(),1)","str_chr(infer(74))"])}
 /// one statement; deep: how many blocks may be in it
 f/one(g:I,w0:W,f:S,deep:I)>W/io{
   w:=w0
@@ -43,6 +43,8 @@ f/one(g:I,w0:W,f:S,deep:I)>W/io{
   y:=any(g,w)
   q:=str_concat(f,".")
   o:=rnd(g,42)
+  /// a letter goes by its number; the digits of a number bring nothing
+  ?o==41{^add(w,j([" ",t,"=str_chr(str_code(str_concat(",x,",\"a\"),0))"]),str_concat(q,t),[str_concat(q,x)])}
   ?o==0 or o>38{^add(w,j([" ",t,"=OUT(",outside(g),")"]),str_concat(q,t),["OUT"])}
   ?o==1{^add(w,j([" ",t,"=\"lit\""]),"-",[])}
   ?o<5{^add(w,j([" ",t,"=str_concat(",x,",",y,")"]),str_concat(q,t),[str_concat(q,x),str_concat(q,y)])}
@@ -65,7 +67,7 @@ f/one(g:I,w0:W,f:S,deep:I)>W/io{
   ?o==21{^add(w,j([" ",t,"=map_or(m,\"",pick(g,["a","b"]),"\",\"no\")"]),str_concat(q,t),[str_concat(q,"m")])}
   ?o==22{^add(add(w,j([" ",t,"=h(",x,")"]),str_concat(q,"hv"),[str_concat(q,x)]),"",str_concat(q,t),[str_concat(q,"hv"),str_concat(q,"t0")])}
   ?o==23{^add(add(w,j([" ",t,"=give(h,",x,")"]),str_concat(q,"hv"),[str_concat(q,x)]),"",str_concat(q,t),[str_concat(q,"hv"),str_concat(q,"t0")])}
-  ?o==24{^add(w,j([" ",t,"=str_int(str_len(",x,"))"]),"-",[])}
+  ?o==24{^add(w,j([" ",t,"=str_int(",pick(g,["str_len(str_concat(","2*first(str_concat("]),x,",\"a\")",pick(g,[")",")+1"]),")"]),"-",[])}
   /// a verifier is asked where it is used: what it gives is good there
   ?o==25{^add(w,j([" GOOD(good(",x,"))"]),"-",[])}
   ?o<29 and w.calls>0{
@@ -133,7 +135,7 @@ f/may(gives:L[S])>B{
   }
   ^map_or(hot,"PLACE",false)==true
 }
-f/head(good:S)>S{^j(["m/a\nr/P{x:S y:S}\nf/P.both(self:P)>S{^str_concat(self.x,self.y)}\nf/give(h:Fn,x:S)>S{^h(x)}\nf/net_like()>L[S]/io,fs{^[\"1\",read_file(\"/etc/hostname\")]}\n",good])}
+f/head(good:S)>S{^j(["m/a\nr/P{x:S y:S}\nf/P.both(self:P)>S{^str_concat(self.x,self.y)}\nf/give(h:Fn,x:S)>S{^h(x)}\nf/first(s:S)>I{^str_code(s,0)}\nf/net_like()>L[S]/io,fs{^[\"1\",read_file(\"/etc/hostname\")]}\n",good])}
 f/real(text:S)>S{
   s:=str_replace(str_replace(str_replace(text,"OUT(","same("),"GOOD(","read_file("),"PLACE6(","write_file(")
   s=str_replace(str_replace(s,"PLACE7(","sql_eval("),"PLACE8(","sh_eval(")

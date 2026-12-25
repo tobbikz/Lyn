@@ -1,0 +1,36 @@
+// expect: [true, true, true, true, true]
+// expect: [3, 3, 9]
+// expect: [299, 299, -1]
+// expect: true
+// expect: ok
+// limit: 20
+// The names of a big object of json are looked for by a hash, as those of a map (#1068): 20,000 names of which each one is asked for, in the time in which one
+// went over 60 million of them before. Of two with the same name the last one counts, for `j.name` too, with few names and with many.
+m/json_names
+f/obj(n:I,more:S)>S{
+  l:=[]
+  %i~range(0,n){l=push(l,str_join(["\"key",str_int(i),"\":",str_int(i*3)],""))}
+  ^str_join(["{",str_join(l,","),more,"}"],"")
+}
+/// each name gives its number, and what is not there the other one
+f/right(n:I)>B{
+  j:=json_parse(obj(n,""))
+  ok:=len(keys(j))==n
+  %r~range(0,3){
+    %i~range(0,n){?map_or(j,str_concat("key",str_int(i)),0-1)!=i*3{ok=false}}
+    ?map_or(j,"key",0-1)!=0-1 or map_or(j,str_concat("key",str_int(n)),0-1)!=0-1 or map_or(j,"",0-1)!=0-1{ok=false}
+  }
+  ^ok
+}
+f/main()>U/io{
+  print([right(1),right(8),right(9),right(16),right(17)])
+  few:=json_parse("{\"a\":1,\"b\":2,\"a\":3}")
+  print([few.a,map_or(few,"a",0),map_or(few,"c",9)])
+  many:=json_parse(obj(100,",\"key7\":299"))
+  %i~range(0,10){r:=map_or(many,"key8",0)}
+  print([many.key7,map_or(many,"key7",0),map_or(many,"key100",0-1)])
+  /// what holds one keeps it as it was
+  l:=[json_parse(obj(30,"")),json_parse(obj(30,""))]
+  print(get(l,0)==get(l,1))
+  ?right(20000){print("ok")}
+}

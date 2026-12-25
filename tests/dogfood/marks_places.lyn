@@ -10,14 +10,14 @@ f/sources()>L[L[S]]{
   ^[["read_file","read_file(\"a\")"],["read_file_soft","read_file_soft(\"a\")"],["list_dir","get(list_dir(\"/\"),0)"],["http_get","http_get(\"http://a/\")"],["sh_eval","sh_eval(\"date\")"],
     ["proc_run","proc_run([\"date\"],\"\")"],["sql_eval","sql_eval(\"select 1\")"],["pg_eval","pg_eval(\"select 1\")"],["sql_ask","sql_ask(\"select ?\",[1])"],["pg_ask","pg_ask(\"select $1\",[1])"],
     ["json","map_or(json_parse(read_file(\"a\")),\"k\",\"\")"],["memory","ffi_str(ffi_mem(8))"],["stdin","ffi_str(get(sys.all(\"-\"),0))"],["proc.run","get(proc.run([\"date\"],[],\"\",9),1)"],
-    ["net","net.line(net.reader(net.dial(\"a\",1,9),9))"],["web","get(web.fetch(\"GET\",\"http://a/\",[],\"\",9),1)"],["infer","str_int(infer(5))"],["taint","taint(\"a\")"],
-    ["a head","given()"],["a number","str_int(ffi_get(ffi_mem(8),0,8))"],["dns","str_int(get(get(dns.find(\"a\",9),0),0))"],["a store","dict_get(\"a\")"]]
+    ["net","net.line(net.reader(net.dial(\"a\",1,9),9))"],["web","get(web.fetch(\"GET\",\"http://a/\",[],\"\",9),1)"],["infer","str_chr(infer(5))"],["taint","taint(\"a\")"],
+    ["a head","given()"],["a number","str_chr(ffi_get(ffi_mem(8),0,8))"],["dns","str_chr(get(get(dns.find(\"a\",9),0),0))"],["a store","dict_get(\"a\")"]]
 }
 /// what it is, what goes before main, what goes in it, and the text that gets there. SRC is the source, LIT one of the program
 f/ways()>L[L[S]]{
   ^[["itself","","","SRC"],["a variable","","x:=SRC","x"],["changed later","","x:=LIT\n x=SRC","x"],["in one case","","x:=LIT\n ?k==1{x=SRC}","x"],["in the other case","","x:=LIT\n ?k==1{x=LIT}:{x=SRC}","x"],
     ["joined","","","str_concat(LIT,SRC)"],["joined before","","","str_join([SRC,LIT],\"/\")"],["cut","","","str_slice(SRC,0,2)"],["trimmed","","","str_trim(SRC)"],["another case","","","str_upper(SRC)"],["replaced","","","str_replace(LIT,\"a\",SRC)"],
-    ["split","","","get(str_split(SRC,\",\"),1)"],["a letter","","","str_chr(str_code(SRC,0))"],["a number","","","str_int(json_parse(SRC))"],
+    ["split","","","get(str_split(SRC,\",\"),1)"],["a letter","","","str_chr(str_code(SRC,0))"],["a number","","n:=0\n n=str_code(SRC,0)*2+1","str_chr(n)"],["json of a number","","","json_stringify(str_code(SRC,0))"],
     ["a list","","xs:=[LIT,SRC]","get(xs,1)"],["pushed","","xs:=push([LIT],SRC)","get(xs,len(xs)-1)"],["put in a list","","xs:=list_set([LIT,LIT],1,SRC)","get(xs,1)"],["a loop","","x:=LIT\n %y~[LIT,SRC]{x=y}","x"],["the next round","","x:=LIT\n y:=LIT\n %i~range(0,3){x=y y=SRC}","x"],
     ["a break","","x:=LIT\n %i~range(0,3){?i==1{x=SRC break}}","x"],["a while","","x:=LIT\n i:=0\n @i<3{x=str_concat(x,SRC) i=i+1}","x"],["a part of a list","","xs:=list_slice([LIT,SRC],1,2)","get(xs,0)"],["the other way round","","","get(list_rev([LIT,SRC]),0)"],
     ["a map","","m:=map_set(map_new(),\"a\",SRC)","map_or(m,\"a\",LIT)"],["the names of a map","","m:=map_set(map_new(),SRC,1)","get(keys(m),0)"],["a record","r/P{a:S b:S}\n","p:=P{a:LIT b:SRC}","p.b"],["a method","r/P{a:S b:S}\nf/P.m(self:P)>S{^self.b}\n","p:=P{a:LIT b:SRC}","p.m()"],
@@ -59,7 +59,7 @@ f/wrong()>L[L[S]]{
     ["f/main()>U/io,fs{\n xs:=[\"a\",\"b\"]\n xs=list_set(xs,0,read_file(\"a\"))\n write_file(get(xs,0),\"\")\n}\n","E340"],
     ["f/use(l:L,i:I,x:S)>U/io,fs{\n g:=get(l,i)\n z:=g(x)\n}\nf/main()>U/io,fs{use([\"a\",|v|write_file(v,\"\")],len(args())+1,read_file(\"a\"))}\n","E340"],
     ["f/ok(s:Tn[S])>V[S,path]{^s}\nf/main()>U/io{print(\"a\")}\n","E342"],["f/ok(s:Tn[S])>V[S,path]{^str_concat(\"b/\",s)}\nf/main()>U/io{print(\"a\")}\n","E342"],["f/ok(s:Tn[S])>V[S,paht]{^s}\nf/main()>U/io{print(\"a\")}\n","E343: V[T,paht]"],
-    ["f/main()>U/io,fs{write_file(read_file(\"a\"),\"\")}\n","what `read_file` brings from outside in a.main at"],["f/main()>U/io{z:=sh_eval(str_int(infer(5)))}\n","what `infer` guesses in a.main at"]]
+    ["f/main()>U/io,fs{write_file(read_file(\"a\"),\"\")}\n","what `read_file` brings from outside in a.main at"],["f/main()>U/io{z:=sh_eval(str_chr(infer(5)))}\n","what `infer` guesses in a.main at"]]
 }
 /// command lines, xs: t, from outside, is the command of a shell in these
 f/commands()>L[S]{
@@ -148,12 +148,15 @@ f/main()>U/io,fs{
     ?str_contains(said,"E340: ")==false{?bad<5{print(str_join(["not refused: ",get(s,0)," / ",get(w,0)," / ",get(p,0)," : ",said,t],""))} bad=bad+1}
   }
   /// the same without anything from outside
-  own:=["\"c\"","get(args(),0)","env_get(\"HOME\")","str_int(len(args()))"]
+  /// the digits of a number are the last ones
+  own:=["\"c\"","get(args(),0)","env_get(\"HOME\")","str_int(len(args()))","str_int(ffi_get(ffi_mem(8),0,8))","str_int(str_code(read_file(\"a\"),0))","str_float(to_float(json_parse(read_file(\"a\"))))"]
   %i~range(0,len(ws)){%k~range(0,len(ps)){
     k0=k0+1
-    ?get(get(ps,k),0)!="a function of C that nobody knows" and k0-k0/every*every==0{
-      w:=get(ws,i)
-      t:=text(get(own,(i+k)-(i+k)/4*4),w,get(get(ps,k),1))
+    w:=get(ws,i)
+    /// digits that are read back are what somebody wants; and str_replace may put them after a -
+    back:=(i+k)-(i+k)/len(own)*len(own)>3 and (get(w,0)=="a letter" or get(w,0)=="a number" or get(w,0)=="json of a number" or get(w,0)=="replaced")
+    ?get(get(ps,k),0)!="a function of C that nobody knows" and back==false and k0-k0/every*every==0{
+      t:=text(get(own,(i+k)-(i+k)/len(own)*len(own)),w,get(get(ps,k),1))
       said:=check(me,file,t)
       n=n+1
       ?str_find(said,"0|check ok")!=0{?bad<5{print(str_join(["refused: ",get(w,0)," / ",get(get(ps,k),0)," : ",said,t],""))} bad=bad+1}

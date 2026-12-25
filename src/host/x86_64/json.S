@@ -482,8 +482,18 @@ jr_val:
 	addq	%r14, %r14
 	imulq	%rbp, %rdi
 	addq	%rdi, %rdi
+	cmpl	$48, %ebp
+	jne	11f
+	addq	$16, %rdi			/* an object of more than 8: with a place for its names before it (jfind) */
 	call	al_aalloc
-	movq	%rax, %rdi
+	movq	$0, (%rax)
+	movq	$0, 8(%rax)
+	addq	$16, %rax
+	leaq	jr_recx(%rip), %rcx
+	movq	%rcx, 16(%r12)
+	jmp	12f
+11:	call	al_aalloc
+12:	movq	%rax, %rdi
 	movq	%r15, %rsi
 	movq	%rax, %r15
 	movq	%r13, %rdx
@@ -837,6 +847,20 @@ h_map_or:
 	cmpl	$6, %eax
 	jne	.Lmo_other
 	movq	24(%rsp), %r14
+	leaq	jr_recx(%rip), %rax
+	cmpq	%rax, 16(%rsp)
+	jne	1f
+	movq	%r14, %rdi
+	movq	56(%rsp), %rsi
+	movl	%ebx, %edx
+	call	jfind
+	testq	%rax, %rax
+	js	.Lmo_other
+	leaq	(%rax,%rax,2), %rax
+	shlq	$4, %rax
+	leaq	8(%r14,%rax), %rax
+	movq	%rax, 80(%rsp)
+	jmp	.Lmo_hit
 1:	decl	%ebx
 	js	.Lmo_other
 	movslq	%ebx, %rax
@@ -846,6 +870,9 @@ h_map_or:
 	leaq	8(%rsi), %rax
 	movq	%rax, 80(%rsp)
 	movq	56(%rsp), %rsi
+	movzbl	(%rsi), %eax			/* most names begin with something else */
+	cmpb	(%rdi), %al
+	jne	1b
 	call	strcmp@PLT
 	testl	%eax, %eax
 	jne	1b
@@ -983,6 +1010,8 @@ jr_f:	.string	"false"
 jr_n:	.string	"null"
 jr_none: .string "None"
 jr_rec:	.string	"Json"
+	.globl	jr_recx
+jr_recx: .string "Json"				/* the same, for those that have a place before their rows */
 	.globl	n_map_or
 n_map_or: .string "map_or"
 

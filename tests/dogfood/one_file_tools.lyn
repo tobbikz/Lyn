@@ -1,4 +1,5 @@
 // expect: ok
+// limit: 40
 // A program made with --aot has inside what the language starts for it (http_get, html_eval, css_eval, the window host of std/gui.lyn). It started itself in the
 // place of Lyn, and that one again, without end. Here each program looks first at what it was started with, and says `again` and ends: it cannot go on, whatever
 // Lyn made it.

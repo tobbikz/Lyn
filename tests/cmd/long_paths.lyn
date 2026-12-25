@@ -1,0 +1,70 @@
+// expect: levels: true
+// expect: written and read: true true
+// expect: listed: b.txt d
+// expect: with . and ..: true true
+// expect: another name: true false true
+// expect: a program there: true
+// expect: long names: true true
+// expect: found: true true
+// expect: gone: true
+// limit: 60
+// Everything one does with a file, with a path of 400 folders, and with one of 1900 letters. Windows takes such paths only when they are said in another way
+// (\\?\C:\x: whole, with no . or .. in it).
+m/long
+i/sys
+i/proc
+f/c(n:S,a:L)>I/io,ffi{^ffi_int(ffi_sym(0,n),a)}
+f/say(a:S,l:L[B])>I/io{
+  s:=a
+  %x~l{?x==true{s=str_concat(s," true")}:{s=str_concat(s," false")}}
+  print(s)
+  ^0
+}
+f/main()>U/io,fs,ffi{
+  d:=sys.own_tmp("long_paths")
+  at:=d
+  ok:=true
+  r:=0
+  %i~range(0,400){
+    at=sys.join(at,"d")
+    ?sys.mkdir(at)!=0{ok=false}
+  }
+  r=say("levels:",[ok and sys.is_dir(at)])
+  file:=sys.join(at,"a.txt")
+  r=write_file(file,"one two")
+  ok=sys.touch(file)
+  r=say("written and read:",[read_file(file)=="one two",get(sys.look(file,true),1)==7])
+  r=sys.mkdir(sys.join(at,"d"))
+  r=write_file(sys.join(at,"b.txt"),"two")
+  ok=sys.unlink(file)
+  print(str_concat("listed: ",str_join(list_sort(sys.names_in(at),0)," ")))
+  /// the same file by another way, and what is not there
+  r=say("with . and ..:",[read_file(str_concat(at,"/d/.././b.txt"))=="two",sys.there(str_concat(at,"/d/../c.txt"))==false])
+  other:=sys.join(sys.join(at,"d"),"c.txt")
+  ok=sys.rename(sys.join(at,"b.txt"),other)
+  r=say("another name:",[sys.there(other),sys.there(sys.join(at,"b.txt")),read_file(other)=="two"])
+  /// this same program, from there
+  me:=sys.join(at,"lyn.exe")
+  ok=sys.copy_file(sys.full("/proc/self/exe"),me)
+  r=c("chmod",[me,493])
+  got:=proc.run([me,"--version"],[],"",20000)
+  ?get(str_split(get(got,1)," "),0)!="lyn"{print(got)}
+  r=say("a program there:",[get(str_split(get(got,1)," "),0)=="lyn"])
+  /// long names: a folder is opened that has more than 1000 letters before it
+  part:="nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn"
+  top:=sys.join(d,"names")
+  r=sys.mkdir(top)
+  at=top
+  ok=true
+  %i~range(0,30){
+    at=sys.join(at,part)
+    ?sys.mkdir(at)!=0{ok=false}
+  }
+  r=write_file(sys.join(at,"last"),"x")
+  r=say("long names:",[ok,sys.names_in(at)==["last"]])
+  got=proc.run([sys.full("/proc/self/exe"),"find",top],[],"",20000)
+  all:=str_split(str_trim(get(got,1)),"\n")
+  r=say("found:",[len(all)==32,get(all,len(all)-1)==sys.join(at,"last")])
+  ok=sys.remove_tree(d)
+  r=say("gone:",[sys.there(d)==false])
+}

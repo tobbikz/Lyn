@@ -1,0 +1,291 @@
+m/verify
+i/sys
+i/http
+
+/// Verifiers that are ready: what came from outside (Tn), or from an AI (Inf), goes in, and what comes out is good for one use, V[S,use]
+/// (docs/VERIFY.md). There are few, and each one says what it does not look at.
+///   p:=verify.below("/srv/files",name)
+///   ?p==""{^answer(400,"that is no name of a file")}
+///   write_file(p,text)
+///
+/// All of them say no in the same way: they give "". They do not end the program, as a server must not end because somebody sent a bad name. And who
+/// forgets to look at it is not worse off: "" is no file, no program, no SQL and no command, and a V with more beside it is no V any more.
+/// A list of what may be, and all that is not the text from outside, has to be of the program: that is what L[V[..]] in a head asks for.
+
+// V[S,path] says for what: a Lyn from before that takes `path` for a type
+e/uses{for_use}
+
+/// ---- text ----------------------------------------------------------------------------------------------------------------------------------
+
+/// is it a text that everybody reads in the same way? Right UTF-8 (each letter in its only form: "/" is not hidden in two bytes), and no control
+/// characters. shown: nor one that is not seen, or that turns the order around (a name with U+202E looks like another one)
+f/plain(s:S,shown:B)>B{
+  i:=0
+  n:=str_len(s)
+  @i<n{
+    k:=str_code(s,i)
+    c:=k/8
+    k=k-c*8
+    ?k<1 or c<32{^false}
+    // "/" is one byte, and not also the two C0 AF
+    ?c<128 and k>1 or c==127{^false}
+    ?c>127{
+      ?c<160 or c>=55296 and c<57344 or c>1114111{^false}
+      ?str_chr(c)!=str_slice(s,i,i+k){^false}
+      ?shown{?c==173 or c==1564 or c>=8203 and c<=8207 or c>=8232 and c<=8238 or c>=8288 and c<=8303 or c==65279 or c>=65529 and c<=65535 or c>=917504 and c<921600{^false}}
+    }
+    i=i+k
+  }
+  ^true
+}
+f/digits(s:S)>B{
+  i:=0
+  @i<str_len(s){
+    ?str_contains("0123456789",str_slice(s,i,i+1))==false{^false}
+    i=i+1
+  }
+  ^s!=""
+}
+
+/// ---- one of a list -------------------------------------------------------------------------------------------------------------------------
+
+/// The strongest ones: what comes out is what the program wrote, and not what came in. For a command of a shell it is the only one: no function that
+/// puts quotes is good in every place of a command (docs/MARKS.md). What comes from outside goes beside it, as $1:
+///   proc_run(["sh","-c",verify.one_shell(["wc -l -- \"$1\"","file -- \"$1\""],what),"sh",name],"")
+.f/one_path(these:L[V[S,path]],s:Tn[S])>V[S,path]{
+  %x~these{?x==s{^x}}
+  ^""
+}
+.f/one_program(these:L[V[S,program]],s:Tn[S])>V[S,program]{
+  %x~these{?x==s{^x}}
+  ^""
+}
+.f/one_shell(these:L[V[S,shell]],s:Tn[S])>V[S,shell]{
+  %x~these{?x==s{^x}}
+  ^""
+}
+.f/one_sql(these:L[V[S,sql]],s:Tn[S])>V[S,sql]{
+  %x~these{?x==s{^x}}
+  ^""
+}
+
+/// ---- files ---------------------------------------------------------------------------------------------------------------------------------
+
+/// can it be the name of a file, in every system? Not one that Windows takes for something else
+f/names(way:S)>B{
+  ?plain(way,true)==false or sys.in_windows(way)==false{^false}
+  %c~["<",">","\"","|","?","*"]{?str_contains(way,c){^false}}
+  %n~str_split(way,"/"){?str_len(n)>255{^false}}
+  ^str_len(way)<4000
+}
+/// the name of a file, and nothing of a folder, as somebody gives it to a document: "report 2.pdf". The same in every system. Not one that begins with
+/// a point (.htaccess, .bashrc) or with - (rm would take it for an option). It is in the folder where the program is: with another one use below
+.f/file_name(name:Tn[S])>V[S,path]{
+  ?name=="" or str_contains(name,"/") or names(name)==false{^""}
+  ?str_contains(".-~",str_slice(name,0,1)) or str_slice(name,0,1)==" "{^""}
+  ^name
+}
+/// the path of way, a/b.txt, in the folder dir, and never out of it: sys.below that gives "" and does not end the program, and takes the same names in
+/// every system. A link in that folder can go out of it: see below_links
+.f/below(dir:V[S,path],way:Tn[S])>V[S,path]/io{
+  ?dir=="" or sys.stays(way)==false or names(way)==false{^""}
+  ^sys.join(dir,way)
+}
+/// the same where somebody else can have made links in dir: it follows each one, and says no when it goes out. What it gives is the path without links.
+/// dir has to be there. Two things that it cannot see: a link that is made after it looked, and a second name (a hard link) of a file that is out
+.f/below_links(dir:V[S,path],way:Tn[S])>V[S,path]/io{
+  ?below(dir,way)=="" or sys.is_dir(dir)==false{^""}
+  top:=sys.full(dir)
+  p:=top
+  %n~str_split(way,"/"){
+    ?n!="" and n!="."{
+      p=sys.join(p,n)
+      // a link to what is not there would make it there
+      ?sys.there(p){
+        ?get(sys.look(p,true),0)==0{^""}
+        p=sys.full(p)
+        ?p!=top and str_find(p,sys.join(top,""))!=0{^""}
+      }
+    }
+  }
+  ^p
+}
+
+/// ---- SQL -----------------------------------------------------------------------------------------------------------------------------------
+
+/// Values do not need this: they go apart, in sql_ask and pg_ask. This is for what cannot go apart, as the name of a column:
+///   q:=verify.sql("select {} from songs order by {} limit {}",[verify.sql_name("sqlite",c),verify.sql_name("sqlite",o),verify.sql_int(n,1,100)])
+
+/// q with each {} changed for one of parts. In q a {} goes without quotes around it: the parts bring theirs. "" when one of them is "" or there are more or less than {}
+.f/sql(q:V[S,sql],parts:L[V[S,sql]])>V[S,sql]{^filled(q,parts)}
+f/filled(q:S,parts:L[S])>S{
+  xs:=str_split(q,"{}")
+  ?q=="" or len(xs)!=len(parts)+1{^""}
+  out:=[get(xs,0)]
+  i:=0
+  @i<len(parts){
+    ?get(parts,i)==""{^""}
+    out=push(push(out,get(parts,i)),get(xs,i+1))
+    i=i+1
+  }
+  ^str_join(out,"")
+}
+/// the name of a table or a column, with its quotes: "a""b" for postgres, `a``b` for mysql and sqlite (that takes "a" for a text when there is no such
+/// column). Any name: it does not say that who asks may see that column. When they are known, one_sql is better
+.f/sql_name(which:S,name:Tn[S])>V[S,sql]{
+  assert(which=="postgres" or which=="mysql" or which=="sqlite")
+  // PostgreSQL cuts a longer one, and it would be another name
+  ?name=="" or str_len(name)>63 or plain(name,true)==false{^""}
+  ?which=="postgres"{^str_join(["\"",str_replace(name,"\"","\"\""),"\""],"")}
+  // in a connection of MySQL that is GBK, Big5 or SJIS the byte of a ` can be the second half of a letter, and the first ` of the two would be gone
+  ?str_contains(name,"`"){?ascii(name)==false{^""}}
+  ^str_join(["`",str_replace(name,"`","``"),"`"],"")
+}
+f/ascii(s:S)>B{
+  i:=0
+  @i<str_len(s){
+    k:=str_code(s,i)
+    ?k/8>126{^false}
+    i=i+1
+  }
+  ^true
+}
+/// a whole number from least to most, written as the program writes it: "007" gives 7. One below 0 is (-7), so that 5-{} does not begin a comment
+.f/sql_int(s:Tn[S],least:I,most:I)>V[S,sql]{
+  t:=s
+  less:=str_slice(s,0,1)=="-"
+  ?less{t=str_slice(s,1,str_len(s))}
+  ?digits(t)==false or str_len(t)>18{^""}
+  n:=0
+  i:=0
+  @i<str_len(t){
+    n=n*10+str_code(t,i)/8-48
+    i=i+1
+  }
+  ?less{n=0-n}
+  ?n<least or n>most{^""}
+  ?n<0{^str_join(["(",str_int(n),")"],"")}
+  ^str_int(n)
+}
+
+/// ---- HTML ---------------------------------------------------------------------------------------------------------------------------------
+
+/// page with each {} changed for one of parts, as verify.sql does. A part may be "": there it is a text without letters
+///   verify.html("<a href=\"{}\" title=\"{}\">{}</a>",[verify.address(["https://example.org"],u),verify.html_attr(t),verify.html_text(t)])
+.f/html(page:V[S,html],parts:L[V[S,html]])>V[S,html]{
+  xs:=str_split(page,"{}")
+  ?len(xs)!=len(parts)+1{^""}
+  out:=[get(xs,0)]
+  i:=0
+  @i<len(parts){
+    out=push(push(out,get(parts,i)),get(xs,i+1))
+    i=i+1
+  }
+  ^str_join(out,"")
+}
+/// many pieces one after another: the rows of a table
+.f/html_all(parts:L[V[S,html]])>V[S,html]{
+  out:=[]
+  %p~parts{out=push(out,p)}
+  ^str_join(out,"")
+}
+/// a text between tags, <p>{}</p>, or in an attribute with its quotes. Not in <script> or <style>, nor in on..=, style=, href= or src=: there the letters
+/// of a program are not < or ". The page has to say that it is utf-8
+.f/html_text(s:Tn[S])>V[S,html]{
+  out:=[]
+  i:=0
+  n:=str_len(s)
+  @i<n{
+    k:=str_code(s,i)
+    c:=k/8
+    k=k-c*8
+    ?k<1{k=1}
+    x:=str_slice(s,i,i+k)
+    ?plain(x,false)==false and x!="\n" and x!="\t"{x=str_chr(65533)}
+    ?x=="&"{x="&amp;"}
+    ?x=="<"{x="&lt;"}
+    ?x==">"{x="&gt;"}
+    ?x=="\""{x="&quot;"}
+    ?x=="'"{x="&#39;"}
+    out=push(out,x)
+    i=i+k
+  }
+  ^str_join(out,"")
+}
+/// a text in an attribute, also when somebody forgot its quotes: all that is not a letter or a number goes by its number. Not in on..=, style=, href=
+/// or src=
+.f/html_attr(s:Tn[S])>V[S,html]{
+  out:=[]
+  i:=0
+  n:=str_len(s)
+  @i<n{
+    k:=str_code(s,i)
+    c:=k/8
+    k=k-c*8
+    ?k<1{k=1}
+    x:=str_slice(s,i,i+k)
+    ?c>=48 and c<=57 or c>=65 and c<=90 or c>=97 and c<=122{}:{
+      ?plain(x,false)==false and x!="\n" and x!="\t"{c=65533}
+      x=str_join(["&#",str_int(c),";"],"")
+    }
+    out=push(out,x)
+    i=i+k
+  }
+  ^str_join(out,"")
+}
+
+/// ---- the web ------------------------------------------------------------------------------------------------------------------------------
+
+/// an address of one of the places that the program says, each one with its scheme, its host, and its port when it is not the usual one:
+///   verify.web_address(["https://example.org","https://api.example.org:8443"],url)
+/// It is for web.fetch, web.save, http_get and ai.ask. What the host is, a name server says: it can be a machine of the network at home. And a server can
+/// send to another place: web.fetch does not go there, web.save does
+.f/web_address(places:L[V[S,url]],url:Tn[S])>V[S,url]{^allowed(places,url)}
+/// the same for a page: href= and src=
+.f/address(places:L[V[S,html]],url:Tn[S])>V[S,html]{^allowed(places,url)}
+f/allowed(places:L[S],url:S)>S{
+  ?url=="" or str_len(url)>8000 or ascii(url)==false or plain(url,true)==false{^""}
+  // what each program that reads addresses takes in its own way: \ is / for a browser, and before a @ goes a name that looks like a host
+  %c~[" ","\"","'","<",">","\\","^","`","{","|","}"]{?str_contains(url,c){^""}}
+  k:=str_find(url,"://")
+  ?k<=0{^""}
+  end:=k+3
+  @end<str_len(url) and str_contains("/?#",str_slice(url,end,end+1))==false{end=end+1}
+  who:=origin(str_slice(url,0,end))
+  way:=str_slice(url,end,str_len(url))
+  // the rest begins with /, so that what reads it cannot take ?.. for more of the host
+  ?way!=""{?str_slice(way,0,1)!="/"{way=str_concat("/",way)}}
+  %p~places{
+    // a / at the end of a place says nothing more
+    ?str_len(p)>0 and str_slice(p,str_len(p)-1,str_len(p))=="/"{p=str_slice(p,0,str_len(p)-1)}
+    ?who!="" and origin(p)==who{^str_concat(who,way)}
+  }
+  ^""
+}
+/// https://host or https://host:port, in small letters and without the usual port. "" when it is something else
+f/origin(s:S)>S{
+  k:=str_find(s,"://")
+  ?k<=0{^""}
+  how:=str_lower(str_slice(s,0,k))
+  host:=str_lower(str_slice(s,k+3,str_len(s)))
+  ?how!="http" and how!="https"{^""}
+  port:=""
+  ?str_slice(host,0,1)=="["{
+    e:=str_find(host,"]")
+    ?e<0{^""}
+    port=str_slice(host,e+1,str_len(host))
+    host=str_slice(host,0,e+1)
+  }:{
+    k=str_find(host,":")
+    ?k>=0{
+      port=str_slice(host,k,str_len(host))
+      host=str_slice(host,0,k)
+    }
+  }
+  ?host=="" or str_contains(host,"@") or str_contains(host,"%") or str_contains(host,"/"){^""}
+  ?port!=""{
+    ?str_slice(port,0,1)!=":" or digits(str_slice(port,1,str_len(port)))==false or str_len(port)>6{^""}
+    ?how=="http" and port==":80" or how=="https" and port==":443"{port=""}
+  }
+  ^str_join([how,"://",host,port],"")
+}

@@ -109,6 +109,7 @@ wtext:
 
 /* a kit as anybody calls it: rdi where, rsi its name, and values: rdx rcx r8 (0 none). It says what is wrong */
 	.type	wkit, @function
+	.globl	wkit
 wkit:
 	pushq	%rbp
 	movq	%rsp, %rbp
@@ -905,6 +906,101 @@ mfind:
 	popq	%r12
 	popq	%rbx
 	ret
+/* The object of json_parse with the rows rdi, edx of them, and the name rsi > rax which row, or -1. Of two with one name it is the last. Each row is 48 bytes, its
+ * name first; before them, what jr_val leaves there: -8 the names as those of a map have them, with their index, -16 how many times it was asked
+ * for something. The names are made the sixth time: to look a few times is less work */
+	.globl	jfind
+	.type	jfind, @function
+jfind:
+	movq	-8(%rdi), %rax
+	testq	%rax, %rax
+	jne	3f
+	cmpq	$5, -16(%rdi)
+	jae	2f
+	incq	-16(%rdi)
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	movslq	%edx, %rbx
+	movq	%rsi, %r13
+	leaq	(%rbx,%rbx,2), %r12
+	shlq	$4, %r12
+	addq	%rdi, %r12
+1:	subq	$48, %r12
+	decq	%rbx
+	js	11f
+	movq	(%r12), %rdi
+	movq	%r13, %rsi
+	call	qcmp
+	testl	%eax, %eax
+	jne	1b
+11:	movq	%rbx, %rax			/* -1: no one */
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+2:	pushq	%rdx
+	pushq	%rsi
+	pushq	%rdi
+	call	jnames
+	popq	%rdi
+	popq	%rsi
+	popq	%rdx
+	movq	%rax, -8(%rdi)
+3:	movq	%rax, %rdi
+	jmp	mfind
+/* the names of the rows rdi, edx of them, with their index > rax. The last one goes first into it: that is the one that is found */
+	.type	jnames, @function
+jnames:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	pushq	%r15
+	movq	%rdi, %rbx
+	movslq	%edx, %r13
+	movl	$8, %r14d
+1:	cmpq	%r13, %r14
+	jae	2f
+	addq	%r14, %r14
+	jmp	1b
+2:	call	mnew
+	leaq	(%r13,%r13,2), %rax
+	shlq	$4, %rax
+	addq	%rax, %rbx
+3:	decq	%r13
+	js	4f
+	subq	$48, %rbx
+	movq	(%rbx), %rsi
+	movq	%rsi, (%r15,%r13,8)
+	call	mhash
+	movq	%r15, %rdi
+	movq	%r13, %rax
+	call	minsert
+	jmp	3b
+4:	movq	%r15, %rax
+	popq	%r15
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+/* a place for r14 names (8, 16, 32 ..) of which r13 are there, with an empty index > r15 */
+mnew:	leaq	(%r14,%r14,2), %rdi		/* names, and twice as many places in the index */
+	leaq	WH+16(,%rdi,8), %rdi
+	call	aalloc
+	leaq	WH(%rax), %r15
+	testl	$4095, %r15d
+	jne	3f
+	addq	$16, %r15
+3:	movq	%r14, -32(%r15)
+	movq	%r13, -24(%r15)
+	leaq	-1(%r14,%r14), %rax
+	movq	%rax, -16(%r15)
+	movabsq	$0x6D61705F6C796E21, %rax
+	xorq	%r15, %rax
+	movq	%rax, -8(%r15)
+	ret
 /* names at rdi > ZF: they have an index */
 mhead:
 	testl	$4095, %edi
@@ -951,20 +1047,7 @@ mcopy:
 	jae	2f
 	addq	%r14, %r14
 	jmp	1b
-2:	leaq	(%r14,%r14,2), %rdi		/* names, and twice as many places in the index */
-	leaq	WH+16(,%rdi,8), %rdi
-	call	aalloc
-	leaq	WH(%rax), %r15
-	testl	$4095, %r15d
-	jne	3f
-	addq	$16, %r15
-3:	movq	%r14, -32(%r15)
-	movq	%r13, -24(%r15)
-	leaq	-1(%r14,%r14), %rax
-	movq	%rax, -16(%r15)
-	movabsq	$0x6D61705F6C796E21, %rax
-	xorq	%r15, %rax
-	movq	%rax, -8(%r15)
+2:	call	mnew
 	leaq	(%r14,%r14,4), %rdi
 	shlq	$3, %rdi
 	call	aalloc
