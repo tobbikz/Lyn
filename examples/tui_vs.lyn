@@ -1,0 +1,64 @@
+m/tui_vs
+i/tui
+i/sys
+
+/// Same screen as bench/ratatui, plus a redraw timing.
+///   LYN_ROOT=/datos/Proyectos/lyn lyn examples/tui_vs.lyn
+///   LYN_ROOT=/datos/Proyectos/lyn lyn examples/tui_vs.lyn bench
+
+f/now_ns()>I/io,ffi{
+  ts:=ffi_mem(16)
+  r:=ffi_int(ffi_sym(0,"clock_gettime"),[1,ts])
+  sec:=ffi_get(ts,0,8)
+  ns:=ffi_get(ts,8,8)
+  f:=ffi_free(ts)
+  ?r<0{^0}
+  ^sec*1000000000+ns
+}
+
+f/screen()>Buf/io,ffi{
+  area:=tui.rect(0,0,40,8)
+  buf:=tui.buffer(area)
+  ink:=tui.style(tui.rgb(226,224,214),tui.rgb(14,16,20))
+  rows:=tui.vertical(area,[tui.length(3),tui.fill(1),tui.length(1)])
+  buf=tui.block(buf,get(rows,0),"pulso",ink)
+  inner:=tui.inner(get(rows,0),1)
+  buf=tui.put(buf,inner.x,inner.y,"Outputs   Inputs   Streams",ink)
+  buf=tui.block(buf,get(rows,1),"spectrum",ink)
+  body:=tui.inner(get(rows,1),1)
+  buf=tui.gauge(buf,tui.rect(body.x,body.y,body.w,1),42,ink)
+  buf=tui.put(buf,body.x,body.y+1,"Jabra",ink)
+  buf=tui.put(buf,get(rows,2).x,get(rows,2).y,"q quit",ink)
+  ^buf
+}
+
+f/main()>U/io,ffi{
+  drawn:=screen()
+  text:=tui.plain(drawn)
+  ?str_find(text,"42%")<0{
+    print("gauge label missing")
+    exit(1)
+  }
+  bench:=0
+  ?str_len(env_get("LYN_TUI_BENCH"))>0{bench=1}
+  ?bench==0{
+    print(text)
+    exit(0)
+  }
+  start:=now_ns()
+  i:=0
+  last:=drawn
+  @i<200{
+    last=screen()
+    i=i+1
+  }
+  elapsed:=now_ns()-start
+  print(str_concat("lyn_ms ",str_int(elapsed/1000000)))
+  print(str_concat("lyn_chars ",str_int(str_len(tui.plain(last)))))
+  same:=tui.diff(last,last)
+  print(str_concat("lyn_unchanged_bytes ",str_int(str_len(same))))
+  changed:=screen()
+  changed=tui.put(changed,0,7,"Q",tui.style(tui.rgb(226,224,214),tui.rgb(14,16,20)))
+  one:=tui.diff(last,changed)
+  print(str_concat("lyn_one_cell_bytes ",str_int(str_len(one))))
+}

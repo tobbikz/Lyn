@@ -1,0 +1,62 @@
+m/tui_core
+i/tui
+
+/// Draw one frame into a buffer and print the test backend.
+///   LYN_ROOT=/datos/Proyectos/lyn lyn examples/tui_core.lyn
+
+f/main()>U/io,ffi{
+  area:=tui.rect(0,0,40,8)
+  buf:=tui.buffer(area)
+  parts:=tui.vertical(area,[tui.length(3),tui.fill(1),tui.length(1)])
+  head:=get(parts,0)
+  body:=get(parts,1)
+  foot:=get(parts,2)
+  ink:=tui.style(tui.rgb(232,168,74),tui.rgb(14,16,20))
+  dim:=tui.style(tui.rgb(180,186,194),tui.rgb(14,16,20))
+  buf=tui.fill_rect(buf,area,dim)
+  buf=tui.block(buf,head,"pulso",ink)
+  buf=tui.put(buf,head.x+2,head.y+1,"Outputs   Inputs   Streams",dim)
+  buf=tui.block(buf,body,"spectrum",ink)
+  buf=tui.gauge(buf,tui.rect(body.x+2,body.y+1,body.w-4,1),42,ink)
+  buf=tui.put(buf,foot.x,foot.y,"q quit",dim)
+  print(tui.plain(buf))
+  ?head.h!=3{
+    print("header height")
+    exit(1)
+  }
+  ?foot.h!=1{
+    print("footer height")
+    exit(1)
+  }
+  ?body.h!=4{
+    print("body height")
+    exit(1)
+  }
+  ?tui.width("ñ")==1{
+    print("width ok")
+  }
+  ?tui.width("漢")!=2{
+    print("wide width")
+    exit(1)
+  }
+  wide:=tui.buffer(tui.rect(0,0,4,1))
+  wide=tui.put(wide,0,0,"漢",dim)
+  ?tui.plain(wide)!="漢  "{
+    print("wide cell")
+    exit(1)
+  }
+  side:=tui.horizontal(tui.rect(0,0,40,4),[tui.length(10),tui.fill(1)])
+  ?get(side,0).w!=10{
+    print("sidebar width")
+    exit(1)
+  }
+  ?get(side,1).w!=30{
+    print("main width")
+    exit(1)
+  }
+  again:=tui.diff(buf,buf)
+  ?str_len(again)!=0{
+    print("unchanged frame wrote cells")
+    exit(1)
+  }
+}
