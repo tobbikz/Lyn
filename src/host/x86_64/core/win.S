@@ -20,7 +20,8 @@
 	.set	IB, 0x400000			/* where the program is: Windows counts from there */
 	.set	WFDS, 256
 	.set	WFD, 1088			/* a file: 0 its handle  8 kind (0 free 1 file 2 folder 3 console 4 pipe 5 socket 6 a terminal of ours 7 its other side 8 the window)  12 flags (1024: at its end)  16 the search of a folder
-						 * 24 its state (0 not begun 1 one waits 2 over)  28 how many went  36 who opened it: how deep in w_fork  64 the path (1024) */
+						 * 24 its state (0 not begun 1 one waits 2 over)  28 how many went  36 who opened it: how deep in w_fork  64 the path (1000; nothing
+						 * when it is longer: it is in w_longs) */
 	.set	WREG, 64			/* places of memory: 0 from  8 to */
 	.macro	WNAME name, text
 	.section .rodata
@@ -147,6 +148,9 @@ w_freq:	.skip	8
 w_path:	.skip	8192				/* a path as Windows wants it, and another one */
 w_path2: .skip	8192
 w_text:	.skip	8192
+w_atpath: .skip	16384			/* the path of a folder that is open, and a name in it */
+w_longs: .skip	8				/* where the paths of folders are that have no room in w_fd: 4096 for each file; 0 until there is one */
+w_whole: .skip	8192				/* a path with all its folders, of 16 bits each letter */
 w_find:	.skip	640
 w_utf:	.skip	32768*4
 	.set	WKIDS, 256
@@ -160,6 +164,7 @@ w_envk:	.skip	8
 w_cmd:	.skip	65536
 w_block: .skip	262144
 w_dirs:	.skip	8192*16
+w_sigs:	.skip	8*32*16				/* and w_sig of each: what the new one says of signals is not for the first one */
 w_memn:	.skip	8
 	.set	WOWN, 2048
 w_own:	.skip	16*WOWN				/* all the places that we have asked for: from, bytes (0 it is free) */
@@ -823,8 +828,107 @@ win_tool:
 	incq	%rsi
 	incq	%rdi
 	jmp	6b
-/* the path rdi as Windows wants it, at rsi (4096 letters). > rax it */
+/* The path rdi as Windows wants it, at rsi (4096 letters) > rax it. Most calls of Windows take 260 letters, those that make a folder 248 (12 less, for a name in
+ * it), and what is after \\?\ is taken as it is, with no limit: such a path has all its folders, only \, and no . or .. in it. It is said in that way only when
+ * the whole path has WLONG letters or more (one may put \* or .exe after it) */
+	.set	WLONG, 240
 win_path:
+	call	win_short
+	movq	%rdi, %rcx
+	subq	%rax, %rcx
+	je	9f				/* a device */
+	shrq	$1, %rcx
+	cmpl	$WLONG, %ecx
+	jae	win_long1
+	cmpl	$':'|'\\'<<16, 2(%rax)		/* C:\x, or \\who\x: that is all of it */
+	je	9f
+	cmpl	$'\\'|'\\'<<16, (%rax)
+	je	9f
+	WIN	48				/* from the folder where we are: how many letters has that one? */
+	movq	%rax, 32(%rsp)
+	movl	%ecx, 40(%rsp)
+	xorl	%ecx, %ecx
+	xorl	%edx, %edx
+	WCALL	cwd
+	addl	40(%rsp), %eax
+	cmpl	$WLONG, %eax
+	movq	32(%rsp), %rax
+	leave
+	jae	win_long1
+9:	ret
+/* the path rax, 4096 letters of room, that is already as Windows wants it: with \\?\ when it is long. Keeps rax */
+win_long:
+	xorl	%ecx, %ecx
+1:	cmpw	$0, (%rax,%rcx,2)
+	leal	1(%rcx), %ecx
+	jne	1b
+	cmpl	$WLONG, %ecx
+	ja	win_long1
+	ret
+win_long1:
+	WIN	48
+	pushq	%rsi
+	pushq	%rdi
+	subq	$48, %rsp
+	movq	%rax, 40(%rsp)
+	movq	%rax, %rcx
+	movl	$4080, %edx
+	leaq	w_whole(%rip), %r8
+	xorl	%r9d, %r9d
+	WCALL	full
+	movq	40(%rsp), %rdi
+	leal	-1(%rax), %ecx
+	cmpl	$4080-1, %ecx
+	jae	9f				/* 0 it cannot be, or more letters than we have room for: Windows says no to it as it is */
+	leaq	w_whole(%rip), %rsi
+	leal	1(%rax), %ecx			/* with its 0 */
+	movabsq	$'\\'|'\\'<<16|'?'<<32|'\\'<<48, %rdx
+	cmpl	$'\\'|'\\'<<16, (%rsi)
+	jne	2f
+	cmpw	$'\\', 6(%rsi)
+	jne	1f
+	cmpw	$'?', 4(%rsi)
+	je	9f				/* it has it */
+	cmpw	$'.', 4(%rsi)
+	je	9f				/* a device: \\.\NUL */
+1:	movq	%rdx, (%rdi)			/* \\who\x is \\?\UNC\who\x */
+	movl	$'U'|'N'<<16, 8(%rdi)
+	movw	$'C', 12(%rdi)
+	addq	$14, %rdi
+	addq	$2, %rsi
+	jmp	3f
+2:	movq	%rdx, (%rdi)
+	addq	$8, %rdi
+3:	cld
+	rep	movsw
+9:	movq	40(%rsp), %rax
+	addq	$48, %rsp
+	popq	%rdi
+	popq	%rsi
+	WOUT
+/* the path w_path with no \\?\ */
+win_bare:
+	leaq	w_path(%rip), %rsi		/* \\?\C:\x, and \\?\UNC\who\x is \\who\x */
+	movq	%rsi, %rdi
+	cmpl	$'\\'|'\\'<<16, (%rsi)
+	jne	2f
+	cmpl	$'?'|'\\'<<16, 4(%rsi)
+	jne	2f
+	addq	$8, %rsi
+	cmpl	$'U'|'N'<<16, (%rsi)
+	jne	1f
+	addq	$6, %rsi
+	movw	$'\\', (%rdi)
+	addq	$2, %rdi
+1:	movw	(%rsi), %ax
+	addq	$2, %rsi
+	movw	%ax, (%rdi)
+	addq	$2, %rdi
+	testw	%ax, %ax
+	jne	1b
+2:	ret
+/* the path rdi as Windows wants it, as short or as long as it is, at rsi > rax it, rdi its end (its beginning: it is a device) */
+win_short:
 	WIN	64
 	pushq	%rbx
 	pushq	%r12
@@ -836,6 +940,7 @@ win_path:
 	jne	1f
 	movl	$'N'|'U'<<16, (%r12)
 	movl	$'L', 4(%r12)
+	movq	%r12, %rdi
 	jmp	8f
 1:	leaq	w_self(%rip), %rdx
 	call	.Lwp_is
@@ -844,6 +949,7 @@ win_path:
 	movq	%r12, %rdx
 	movl	$4000, %r8d
 	WCALL	self
+	leaq	(%r12,%rax,2), %rdi
 	jmp	8f
 1:	leaq	w_hosts(%rip), %rdx
 	call	.Lwp_is
@@ -856,6 +962,7 @@ win_path:
 	movl	$38, %ecx
 	cld
 	rep	movsb
+	movq	%r12, %rdi			/* it is short */
 	jmp	8f
 1:	cmpl	$'/'|'t'<<8|'m'<<16|'p'<<24, (%rbx)
 	jne	3f
@@ -1470,8 +1577,13 @@ w_write:
 	addq	$72, %rsp
 	cmpl	$232, %eax			/* who read it is not there */
 	je	5f
-	jmp	win_err
-5:	movq	$-32, %rax
+	cmpl	$109, %eax
+	jne	win_err
+5:	cmpq	$0, w_sig+8*13(%rip)		/* nobody said what to do then: it is the end, as in Linux. A program that writes for ever would never know */
+	jne	6f
+	movl	$128+13, %r12d
+	jmp	w_exit
+6:	movq	$-32, %rax
 	ret
 /* at a place, and where the file is stays */
 w_pread:
@@ -1535,29 +1647,99 @@ win_at:	cmpl	$-100, %r12d
 	movl	%r12d, %edi
 	call	win_fd
 	jc	9f
-	leaq	64(%rax), %rsi
-	leaq	w_text(%rip), %rdi
-	movq	%rdi, %rcx
-1:	movb	(%rsi), %al
-	incq	%rsi
-	movb	%al, (%rdi)
+	leaq	w_atpath(%rip), %rdi
+	call	win_dirpath
+	movb	$'/', (%rdi)
 	incq	%rdi
-	testb	%al, %al
-	jne	1b
-	movb	$'/', -1(%rdi)
-	movl	$6000, %edx
+	leaq	w_atpath(%rip), %rcx
 	movq	%r13, %rsi
+	movq	%rcx, %r13
 2:	movb	(%rsi), %al
 	incq	%rsi
 	movb	%al, (%rdi)
 	incq	%rdi
 	testb	%al, %al
-	je	3f
-	decl	%edx
-	jne	2b
-	movb	$0, (%rdi)
-3:	movq	%rcx, %r13
+	je	9f
+	leaq	-16383(%rdi), %rdx
+	cmpq	%rcx, %rdx
+	jb	2b
+	movb	$0, (%rcx)			/* no path is that long, and a part of it is the path of another thing: there is none */
 9:	ret
+/* the path of the folder that is the row rax, at rdi > rdi its end, where its 0 is */
+win_dirpath:
+	call	win_dirof
+1:	movb	(%rsi), %al
+	movb	%al, (%rdi)
+	testb	%al, %al
+	je	2f
+	incq	%rsi
+	incq	%rdi
+	jmp	1b
+2:	ret
+win_dirof:					/* where the path of the row rax is > rsi */
+	leaq	64(%rax), %rsi
+	cmpb	$0, (%rsi)
+	jne	2b
+	cmpq	$0, w_longs(%rip)
+	je	2b
+win_longof:					/* its place in w_longs > rsi. Loses rax rcx rdx */
+	leaq	w_fd(%rip), %rcx
+	subq	%rcx, %rax
+	xorl	%edx, %edx
+	movl	$WFD, %ecx
+	divl	%ecx
+	shlq	$12, %rax
+	movq	w_longs(%rip), %rsi
+	addq	%rax, %rsi
+	ret
+/* rsi is the path of the folder that is the row rax: it is kept > rax 0, or less than 0: a part of it would be the path of another folder */
+win_keepdir:
+	leaq	64(%rax), %rdi
+	movl	$1000, %ecx
+1:	movb	(%rsi), %dl
+	incq	%rsi
+	movb	%dl, (%rdi)
+	incq	%rdi
+	testb	%dl, %dl
+	je	8f
+	decl	%ecx
+	jne	1b
+	subq	$1000, %rsi
+	movb	$0, 64(%rax)
+	WIN	48
+	movq	%rax, 32(%rsp)
+	movq	%rsi, 40(%rsp)
+	cmpq	$0, w_longs(%rip)
+	jne	2f
+	xorl	%ecx, %ecx
+	movl	$WFDS*4096, %esi
+	movl	$0x3000, %r8d
+	movl	$4, %r9d
+	call	win_take
+	movq	%rax, w_longs(%rip)
+	testq	%rax, %rax
+	je	9f
+2:	movq	32(%rsp), %rax
+	call	win_longof
+	movq	%rsi, %rdi
+	movq	40(%rsp), %rsi
+	leave
+	movl	$4096, %ecx
+3:	movb	(%rsi), %dl
+	incq	%rsi
+	movb	%dl, (%rdi)
+	incq	%rdi
+	testb	%dl, %dl
+	je	8f
+	decl	%ecx
+	jne	3b
+	movq	$-36, %rax
+	ret
+8:	xorl	%eax, %eax
+	ret
+9:	leave
+	movq	$-12, %rax
+	ret
 w_openat:
 	call	win_at
 	movq	%r13, %r12
@@ -1688,17 +1870,11 @@ w_open:	/* r12 the path, r13 how */
 	movq	56(%rsp), %rax
 	addq	$136, %rsp
 	ret
-5:	leaq	64(%r14), %rdi			/* its path stays, for openat and getdents */
-	movl	$1000, %ecx
-51:	movb	(%r12), %al
-	incq	%r12
-	movb	%al, (%rdi)
-	incq	%rdi
-	testb	%al, %al
-	je	7f
-	decl	%ecx
-	jne	51b
-	movb	$0, (%rdi)
+5:	movq	%r12, %rsi			/* its path stays, for openat and getdents */
+	movq	%r14, %rax
+	call	win_keepdir
+	testq	%rax, %rax
+	js	6b
 7:	movl	%r15d, %eax
 	addq	$136, %rsp
 	ret
@@ -2127,6 +2303,13 @@ w_dup2:	movl	%r12d, %edi
 	addq	$72, %rsp
 	testl	%eax, %eax
 	WE
+	cmpl	$2, 8(%rdi)			/* a folder: openat asks where it is */
+	jne	2f
+	movq	%rdi, %r14
+	movq	%rsi, %rax
+	call	win_dirof
+	movq	%r14, %rax
+	call	win_keepdir
 2:	movl	%r13d, %eax
 	ret
 /* the connection that w_proto tells of, for this process > rax */
@@ -2637,8 +2820,10 @@ w_mkdir:
 	WE
 	xorl	%eax, %eax
 	ret
-w_chdir:
-	WPATH1
+w_chdir:					/* this one takes no \\?\ and no more than 260 letters */
+	movq	%r12, %rdi
+	leaq	w_path(%rip), %rsi
+	call	win_short
 	subq	$40, %rsp
 	leaq	w_path(%rip), %rcx
 	WCALL	chdir
@@ -2719,7 +2904,10 @@ w_dents:
 	je	.Lwd_end
 	cmpl	$1, 24(%r15)
 	je	.Lwd_next			/* the last one had no room: it is in w_find of then, that others use: it is asked for again (28) */
-	leaq	64(%r15), %rdi
+	movq	%r15, %rax
+	leaq	w_atpath(%rip), %rdi
+	call	win_dirpath
+	leaq	w_atpath(%rip), %rdi
 	leaq	w_path(%rip), %rsi
 	call	win_path
 	movq	%rax, %rdi
@@ -2783,7 +2971,10 @@ w_dents:
 .Lwd_full:					/* it is found again: from the first one on, 28 of them have gone */
 	movq	16(%r15), %rcx
 	WCALL	fclose
-	leaq	64(%r15), %rdi
+	movq	%r15, %rax
+	leaq	w_atpath(%rip), %rdi
+	call	win_dirpath
+	leaq	w_atpath(%rip), %rdi
 	leaq	w_path(%rip), %rsi
 	call	win_path
 	movq	%rax, %rdi
@@ -2815,6 +3006,10 @@ w_getcwd:					/* > how many bytes, with the 0 */
 	movq	%r13, %rsi
 win_say:					/* the path w_path to rdi, rsi bytes of room > rax with its 0 */
 	pushq	%rdi
+	pushq	%rsi
+	call	win_bare
+	popq	%rsi
+	movq	(%rsp), %rdi
 	leaq	w_path(%rip), %rcx
 	call	win_utf
 	popq	%rdi
@@ -2882,25 +3077,7 @@ w_said:	leaq	w_utf(%rip), %rdi
 	addq	$40, %rsp
 	testl	%eax, %eax
 	WE
-	leaq	w_path(%rip), %rsi		/* \\?\C:\x, and \\?\UNC\who\x is \\who\x */
-	movq	%rsi, %rdi
-	cmpl	$'\\'|'\\'<<16, (%rsi)
-	jne	16f
-	cmpl	$'?'|'\\'<<16, 4(%rsi)
-	jne	16f
-	addq	$8, %rsi
-	cmpl	$'U'|'N'<<16, (%rsi)
-	jne	15f
-	addq	$6, %rsi
-	movw	$'\\', (%rdi)
-	addq	$2, %rdi
-15:	movw	(%rsi), %ax
-	addq	$2, %rsi
-	movw	%ax, (%rdi)
-	addq	$2, %rdi
-	testw	%ax, %ax
-	jne	15b
-16:	jmp	w_said
+	jmp	w_said
 19:	WPATH1
 	subq	$72, %rsp
 	leaq	w_path(%rip), %rcx
@@ -2982,10 +3159,10 @@ w_said:	leaq	w_utf(%rip), %rdi
 w_symlink:
 	movq	%r13, %rdi
 	leaq	w_path(%rip), %rsi
-	call	win_path
+	call	win_short
 	movq	%r12, %rdi
 	leaq	w_path2(%rip), %rsi
-	call	win_path
+	call	win_short
 	subq	$88, %rsp
 	/* where it goes, from here: w_text. When it is not whole, from the folder of the link */
 	leaq	w_text(%rip), %rdi
@@ -3011,6 +3188,10 @@ w_symlink:
 	addq	$2, %rdi
 	testw	%ax, %ax
 	jne	3b
+	leaq	w_text(%rip), %rax
+	call	win_long
+	leaq	w_path(%rip), %rax
+	call	win_long
 	leaq	w_path(%rip), %rcx
 	WCALL	attr
 	cmpl	$-1, %eax
@@ -3050,6 +3231,9 @@ w_symlink:
 	ret
 6:	/* a junction: a folder that says \??\C:\where, and C:\where to be read */
 	leaq	w_text(%rip), %rcx
+	leaq	8(%rcx), %rax
+	cmpl	$'?'|'\\'<<16, 4(%rcx)		/* \??\ is for \\?\ */
+	cmoveq	%rax, %rcx
 	movl	$3000, %edx
 	leaq	w_utf+16+8(%rip), %r8
 	xorl	%r9d, %r9d
@@ -4052,6 +4236,14 @@ w_fork:	movl	w_deep(%rip), %eax
 4:	movl	w_deep(%rip), %ecx
 	leaq	w_ctx(%rip), %rax
 	movq	%r15, (%rax,%rcx,8)
+	movl	%ecx, %edx			/* what it does with signals */
+	shll	$8, %edx
+	leaq	w_sigs(%rip), %rdi
+	addq	%rdx, %rdi
+	leaq	w_sig(%rip), %rsi
+	movl	$32, %ecx
+	rep	movsq
+	movl	w_deep(%rip), %ecx
 	shlq	$13, %rcx			/* and its folder */
 	leaq	w_dirs(%rip), %rdx
 	addq	%rcx, %rdx
@@ -4256,6 +4448,8 @@ win_split:
 	leaq	w_path(%rip), %rdx
 	movl	$4000, %r8d
 	WCALL	self
+	leaq	w_path(%rip), %rax
+	call	win_long
 	WCALL	cmd
 	leaq	w_cmd(%rip), %rdi
 	movl	$32000, %ecx
@@ -4725,6 +4919,15 @@ win_back:
 	movl	w_deep(%rip), %ecx
 	leaq	w_ctx(%rip), %rax
 	movq	(%rax,%rcx,8), %r15
+	movl	%ecx, %edx
+	shll	$8, %edx
+	leaq	w_sigs(%rip), %rsi
+	addq	%rdx, %rsi
+	leaq	w_sig(%rip), %rdi
+	movl	$32, %ecx
+	cld
+	rep	movsq
+	movl	w_deep(%rip), %ecx
 	shlq	$13, %rcx
 	leaq	w_dirs(%rip), %rax
 	addq	%rax, %rcx
@@ -4802,6 +5005,8 @@ w_exec:	subq	$264, %rsp			/* 80 STARTUPINFO (104)  192 what comes back (24)  216
 	leaq	w_path(%rip), %rdx
 	movl	$4000, %r8d
 	WCALL	self
+	leaq	w_path(%rip), %rax
+	call	win_long
 	WCALL	cmd
 	leaq	w_cmd(%rip), %rdi
 	movl	$32000, %ecx
@@ -4892,6 +5097,8 @@ w_exec:	subq	$264, %rsp			/* 80 STARTUPINFO (104)  192 what comes back (24)  216
 	leaq	w_path2(%rip), %rdx
 	movl	$4000, %r8d
 	WCALL	self
+	leaq	w_path2(%rip), %rax
+	call	win_long
 	leaq	w_path(%rip), %rcx
 	leaq	w_path2(%rip), %rdx
 	movl	$0, w_others(%rip)
@@ -6311,7 +6518,7 @@ win_isunix:
 	movb	$0, (%rdi)
 	leaq	w_text(%rip), %rdi
 	leaq	w_path(%rip), %rsi
-	call	win_path
+	call	win_short
 	popq	%rax
 	clc
 	ret

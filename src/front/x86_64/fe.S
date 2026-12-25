@@ -180,6 +180,8 @@ tok_push:
 	movq	%rax, toks(%rip)
 	movq	%rax, %rdi
 .L87:
+	movl	$0, 36(%rsp)			/* its two halves that nobody writes: what was in the stack beside a line may look like an address of our heap, and then */
+	movl	$0, 60(%rsp)			/* image.S makes no file of the program. In Windows, where the heap has always one place, never */
 	movdqu	32(%rsp), %xmm0
 	leal	1(%rdx), %eax
 	salq	$5, %rdx
@@ -450,51 +452,179 @@ acat:
 	.size	acat, .-acat
 	.text
 	.p2align 4
-	.type	find_fn0, @function
-/* rdi a name, or module.name > rax the first function that is called so, 0 none */
-find_fn0:
-	movslq	nfns(%rip), %rcx
-	movq	fns(%rip), %rax
-	leaq	(%rcx,%rcx,2), %rcx
+	.set	FIH, 4096
+	.local	fi_n, fi_room, fi_next
+	.comm	fi_n, 4, 4			/* how many functions are in these lists */
+	.comm	fi_room, 4, 4
+	.comm	fi_next, 8, 8			/* of each function: the next one whose name alone has that hash, and one more */
+	.pushsection .bss.zz,"aw",@nobits
+	.balign	8
+fi_head: .skip	4*FIH				/* the first one, and one more */
+fi_last: .skip	4*FIH
+	.popsection
+/* the lists have all functions that there are now. All registers but rax are kept */
+	.type	fi_sync, @function
+fi_sync:
+	movl	nfns(%rip), %eax
+	cmpl	fi_n(%rip), %eax
+	jne	1f
+	ret
+1:	pushq	%rbx
+	pushq	%rbp
+	pushq	%rdi
+	pushq	%rsi
+	pushq	%rcx
+	pushq	%rdx
+	pushq	%r12
+	movslq	fi_n(%rip), %rbx
+	movl	%eax, %ebp
+	testl	%ebx, %ebx
+	je	2f
+	cmpl	%ebx, %ebp
+	jg	3f
+2:	xorl	%ebx, %ebx			/* others: from the first one */
+	leaq	fi_head(%rip), %rdi
+	xorl	%eax, %eax
+	movl	$FIH, %ecx
+	rep stosq
+3:	cmpl	fi_room(%rip), %ebp
+	jle	4f
+	leal	256(%rbp,%rbp), %esi
+	movl	%esi, fi_room(%rip)
+	movslq	%esi, %rsi
+	shlq	$2, %rsi
+	movq	fi_next(%rip), %rdi
+	call	fe_realloc
+	movq	%rax, fi_next(%rip)
+4:	cmpl	%ebp, %ebx
+	jge	9f
+	leaq	(%rbx,%rbx,2), %rax
+	shlq	$5, %rax
+	addq	fns(%rip), %rax
+	movq	8(%rax), %rdi
+	movq	fi_next(%rip), %r12
+	movl	$0, (%r12,%rbx,4)
+	incq	%rbx
+	testq	%rdi, %rdi
+	je	4b
+	call	rk_hash
+	andl	$FIH-1, %eax
+	leaq	fi_last(%rip), %rcx
+	movslq	(%rcx,%rax,4), %rdx
+	movl	%ebx, (%rcx,%rax,4)
+	testl	%edx, %edx
+	je	5f
+	movl	%ebx, -4(%r12,%rdx,4)
+	jmp	4b
+5:	leaq	fi_head(%rip), %rcx
+	movl	%ebx, (%rcx,%rax,4)
+	jmp	4b
+9:	movl	%ebp, fi_n(%rip)
+	popq	%r12
+	popq	%rdx
+	popq	%rcx
+	popq	%rsi
+	popq	%rdi
+	popq	%rbp
+	popq	%rbx
+	ret
+
+/* the name rdi, alone: rsi 0, or the text where its module is, up to the point that is just before rdi; edx where to go on, 0 the first > rax the function that has
+ * it, 0 none, and then edx where to go on for one more */
+	.type	fi_look, @function
+fi_look:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	movq	%rdi, %r12
+	movq	%rsi, %r13
+	movl	%edx, %ebx
+	testl	%ebx, %ebx
+	jne	1f
+	call	fi_sync
+	call	rk_hash
+	andl	$FIH-1, %eax
+	leaq	fi_head(%rip), %rcx
+	movl	(%rcx,%rax,4), %ebx
+	testl	%ebx, %ebx
+	jne	1f
+7:	xorl	%eax, %eax
+	jmp	9f
+1:	leal	-1(%rbx), %eax
+	leaq	(%rax,%rax,2), %rcx
 	shlq	$5, %rcx
-	addq	%rax, %rcx			/* where they end */
-1:	cmpq	%rcx, %rax
-	jae	9f
-	movq	8(%rax), %r8			/* its name alone */
+	addq	fns(%rip), %rcx
+	movq	fi_next(%rip), %rdx
+	movl	(%rdx,%rax,4), %ebx
+	movq	8(%rcx), %r8
 	xorl	%edx, %edx
-2:	movzbl	(%rdi,%rdx), %esi
+2:	movzbl	(%r12,%rdx), %esi
 	cmpb	(%r8,%rdx), %sil
-	jne	3f
+	jne	5f
 	incq	%rdx
 	testl	%esi, %esi
 	jne	2b
-	ret
-3:	movq	(%rax), %r8			/* its module, a point and its name */
-	testq	%r8, %r8
+	testq	%r13, %r13
 	je	8f
-	xorl	%edx, %edx
-4:	movzbl	(%r8,%rdx), %esi
-	testl	%esi, %esi
+	movq	(%rcx), %r8			/* and its module */
+	testq	%r8, %r8
 	je	5f
-	cmpb	(%rdi,%rdx), %sil
-	jne	8f
-	incq	%rdx
-	jmp	4b
-5:	cmpb	$46, (%rdi,%rdx)
-	jne	8f
-	leaq	1(%rdi,%rdx), %r9
-	movq	8(%rax), %r8
-	xorl	%edx, %edx
-6:	movzbl	(%r9,%rdx), %esi
-	cmpb	(%r8,%rdx), %sil
-	jne	8f
-	incq	%rdx
+	movq	%r13, %rdi
+3:	movzbl	(%r8), %esi
 	testl	%esi, %esi
-	jne	6b
+	je	4f
+	cmpb	(%rdi), %sil
+	jne	5f
+	incq	%r8
+	incq	%rdi
+	jmp	3b
+4:	incq	%rdi				/* and then the point */
+	cmpq	%r12, %rdi
+	je	8f
+5:	testl	%ebx, %ebx
+	jne	1b
+	jmp	7b
+8:	movq	%rcx, %rax
+	movl	%ebx, %edx
+9:	popq	%r13
+	popq	%r12
+	popq	%rbx
 	ret
-8:	addq	$96, %rax
+
+	.type	find_fn0, @function
+/* rdi a name, or module.name > rax the first function that is called so, 0 none */
+find_fn0:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	movq	%rdi, %rbx
+	movq	%rdi, %r13
+	xorl	%esi, %esi
+	xorl	%edx, %edx
+	call	fi_look
+	movq	%rax, %r12
+1:	movzbl	(%r13), %eax			/* a.b: b of a. P.m of a is a.P.m */
+	incq	%r13
+	testl	%eax, %eax
+	je	9f
+	cmpl	$'.', %eax
+	jne	1b
+	movq	%r13, %rdi
+	movq	%rbx, %rsi
+	xorl	%edx, %edx
+	call	fi_look
+	testq	%rax, %rax
+	je	1b
+	testq	%r12, %r12
+	je	2f
+	cmpq	%r12, %rax
+	cmova	%r12, %rax
+2:	movq	%rax, %r12
 	jmp	1b
-9:	xorl	%eax, %eax
+9:	movq	%r12, %rax
+	popq	%r13
+	popq	%r12
+	popq	%rbx
 	ret
 	.size	find_fn0, .-find_fn0
 
@@ -612,28 +742,24 @@ find_fn_slow:
 	je	.Lff_ret
 	testq	%r12, %r12
 	je	.Lff_orig
-	xorl	%r13d, %r13d
+	xorl	%edx, %edx
 .Lff_l:
-	cmpl	nfns(%rip), %r13d
-	jge	.Lff_core
-	leaq	(%r13,%r13,2), %r14
-	salq	$5, %r14
-	addq	fns(%rip), %r14
-	movq	8(%r14), %rdi
-	movq	%rbx, %rsi
-	call	qcmp
-	testl	%eax, %eax
-	jne	.Lff_n
+	movq	%rbx, %rdi
+	xorl	%esi, %esi
+	call	fi_look
+	testq	%rax, %rax
+	je	.Lff_core
+	movq	%rax, %r14
+	movl	%edx, %r13d
 	movq	0(%r14), %rdi
 	movq	%r12, %rsi
 	call	qcmp
 	testl	%eax, %eax
-	jne	.Lff_n
+	movl	%r13d, %edx
 	movq	%r14, %rax
-	jmp	.Lff_ret
-.Lff_n:
-	addl	$1, %r13d
-	jmp	.Lff_l
+	je	.Lff_ret
+	testl	%edx, %edx
+	jne	.Lff_l
 .Lff_core:
 	leaq	ff_core(%rip), %r14
 3:	cmpb	$0, (%r14)
@@ -821,11 +947,14 @@ die:
 	leaq	32(%rsp), %rax
 	movl	$48, 4(%rsp)
 	movq	%rax, 16(%rsp)
+	cmpl	$0, mist_on(%rip)		/* --check says all of them, each one once: mistakes.S */
+	jne	.Ldie_many
 	call	fwrite@PLT
 	movq	stderr(%rip), %rdi
 	movq	%rsp, %rdx
 	movq	%rbx, %rsi
 	call	vfprintf@PLT
+.Ldie_where:
 	/* #536: name the function being checked / evaluated */
 	movq	chk_fn(%rip), %rax
 	testq	%rax, %rax
@@ -853,8 +982,26 @@ die:
 	movl	$10, %edi
 	call	fputc@PLT
 .Ldie_exit:
+	cmpl	$0, mist_on(%rip)
+	jne	mist_back
 	movl	$1, %edi
 	call	exit@PLT
+.Ldie_many:
+	leaq	mist_buf(%rip), %rdi
+	movl	$16384, %esi
+	movq	%rbx, %rdx
+	movq	%rsp, %rcx
+	call	vsnprintf@PLT
+	call	mist_new
+	testl	%eax, %eax
+	je	mist_back
+	movq	stderr(%rip), %rsi
+	leaq	.LC9(%rip), %rdi
+	call	fputs@PLT
+	movq	stderr(%rip), %rsi
+	leaq	mist_buf(%rip), %rdi
+	call	fputs@PLT
+	jmp	.Ldie_where
 	.size	die, .-die
 	.section	.rodata.str1.1
 .LC10:
@@ -1137,37 +1284,42 @@ read_stdin_body:
 	.text
 	.p2align 4
 	.type	ty_find, @function
+	.pushsection .bss.zz,"aw",@nobits
+	.balign	4
+chk_hs:	.skip	4*128				/* the hash of each name of chk_nm */
+	.popsection
 ty_find:
-	subq	$8, %rsp
-	movl	chk_n(%rip), %ecx
-	testl	%ecx, %ecx
-	jle	.Ltynone
-	subl	$1, %ecx
-.Ltylp:
-	movslq	%ecx, %rax
-	leaq	chk_nm(%rip), %rdx
-	movq	(%rdx,%rax,8), %rsi
-	testq	%rsi, %rsi
-	je	.Ltynx
-	pushq	%rdi
-	pushq	%rcx
-	call	qcmp
-	popq	%rcx
-	popq	%rdi
-	testl	%eax, %eax
-	je	.Ltyhit
-.Ltynx:
-	subl	$1, %ecx
-	jns	.Ltylp
-.Ltynone:
-	addq	$8, %rsp
-	movl	$-1, %eax
-	ret
-.Ltyhit:
-	movslq	%ecx, %rax
+	call	ty_at
+	js	9f
 	leaq	chk_ty(%rip), %rdx
 	movl	(%rdx,%rax,4), %eax
-	addq	$8, %rsp
+9:	ret
+/* the last variable that is called rdi > eax its number, -1 (and SF) there is none. Keeps rdi */
+ty_at:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%rdi
+	call	rk_hash
+	movl	%eax, %r12d
+	movslq	chk_n(%rip), %rbx
+1:	leaq	chk_hs(%rip), %rcx
+2:	decq	%rbx
+	js	8f
+	cmpl	%r12d, (%rcx,%rbx,4)
+	jne	2b
+	leaq	chk_nm(%rip), %rdx
+	movq	(%rdx,%rbx,8), %rsi
+	testq	%rsi, %rsi
+	je	1b
+	movq	(%rsp), %rdi
+	call	qcmp
+	testl	%eax, %eax
+	jne	1b
+8:	popq	%rdi
+	movl	%ebx, %eax
+	popq	%r12
+	popq	%rbx
+	testl	%eax, %eax
 	ret
 	.size	ty_find, .-ty_find
 
@@ -1176,60 +1328,31 @@ ty_push:
 	movl	chk_n(%rip), %eax
 	cmpl	$127, %eax
 	jg	.Ltyfull
+	testq	%rdi, %rdi
+	je	.Ltyfull
 	movslq	%eax, %rdx
 	leaq	chk_nm(%rip), %rcx
 	movq	%rdi, (%rcx,%rdx,8)
 	leaq	chk_ty(%rip), %rcx
 	movl	%esi, (%rcx,%rdx,4)
-	addl	$1, %eax
-	movl	%eax, chk_n(%rip)
+	incl	chk_n(%rip)
+	pushq	%rdx
+	call	rk_hash
+	popq	%rdx
+	leaq	chk_hs(%rip), %rcx
+	movl	%eax, (%rcx,%rdx,4)
 .Ltyfull:
 	ret
 	.size	ty_push, .-ty_push
 
 	.type	ty_set, @function
 ty_set:
-	/* parity wrapper: body does an even number of 8-byte pushes/subs, so SysV alignment only holds if it is entered with %rsp 16-aligned */
-	call	ty_set_body
-	ret
-ty_set_body:
-	pushq	%rbx
-	pushq	%rbp
-	movq	%rdi, %rbx
-	movl	%esi, %ebp
-	call	ty_find
-	cmpl	$-1, %eax
-	je	.Ltynew
-	movl	chk_n(%rip), %ecx
-	subl	$1, %ecx
-.Ltys:
-	movslq	%ecx, %rax
-	leaq	chk_nm(%rip), %rdx
-	movq	(%rdx,%rax,8), %rsi
-	testq	%rsi, %rsi
-	je	.Ltysn
-	movq	%rbx, %rdi
-	pushq	%rcx
-	call	qcmp
-	popq	%rcx
-	testl	%eax, %eax
-	je	.Ltysw
-.Ltysn:
-	subl	$1, %ecx
-	jns	.Ltys
-.Ltynew:
-	movq	%rbx, %rdi
-	movl	%ebp, %esi
-	call	ty_push
-	popq	%rbp
-	popq	%rbx
-	ret
-.Ltysw:
-	movslq	%ecx, %rax
+	pushq	%rsi
+	call	ty_at
+	popq	%rsi
+	js	ty_push
 	leaq	chk_ty(%rip), %rdx
-	movl	%ebp, (%rdx,%rax,4)
-	popq	%rbp
-	popq	%rbx
+	movl	%esi, (%rdx,%rax,4)
 	ret
 	.size	ty_set, .-ty_set
 
@@ -1373,6 +1496,43 @@ rec_field_ty:					/* rdi=field name → eax type, 6 = unknown */
 	ret
 	.size	rec_field_ty, .-rec_field_ty
 
+/* may the name rdi be one of those that check_expr knows? > CF. Keeps rdi */
+	.type	ck_named, @function
+ck_named:
+	cmpl	$0, ck_bits_on(%rip)
+	je	2f
+1:	call	rk_hash
+	andl	$2047, %eax
+	leaq	ck_bits(%rip), %rcx
+	btl	%eax, (%rcx)
+	ret
+2:	movl	$1, ck_bits_on(%rip)
+	pushq	%rdi
+	pushq	%rbx
+	leaq	ck_names(%rip), %rbx
+3:	movslq	(%rbx), %rdi
+	testq	%rdi, %rdi
+	je	4f
+	leaq	ck_names(%rip), %rax
+	addq	%rax, %rdi
+	addq	$4, %rbx
+	call	rk_hash
+	andl	$2047, %eax
+	leaq	ck_bits(%rip), %rcx
+	btsl	%eax, (%rcx)
+	jmp	3b
+4:	popq	%rbx
+	popq	%rdi
+	jmp	1b
+	.section .rodata
+	.balign	4
+ck_names:
+	.long	.LC17-ck_names, .LC18-ck_names, .LC19-ck_names, .LC21-ck_names, .LC22-ck_names, .LC23-ck_names, .LC25-ck_names, .LCxc_gs-ck_names, .LCxc_as-ck_names, .LCxc_fa-ck_names, .LC27-ck_names, .LC28-ck_names, .LC29-ck_names, .LC30-ck_names, .LC31-ck_names, .LC32-ck_names, .LC33-ck_names, .LC34-ck_names, .LC35-ck_names, .LC36-ck_names, .LC37-ck_names, .LC38-ck_names, .LC39-ck_names, .LC40-ck_names, .LC41-ck_names, .LC42-ck_names, .LC43-ck_names, .LC44-ck_names, .LC45-ck_names, 0
+	.text
+	.local	ck_bits, ck_bits_on
+	.comm	ck_bits, 256, 8
+	.comm	ck_bits_on, 4, 4
+
 	.type	check_expr, @function
 	.globl	check_expr
 check_expr:
@@ -1502,6 +1662,10 @@ check_expr:
 	movl	%ecx, (%rsp)
 	movq	%rax, %rdi
 	movq	%rax, %r14
+	call	ck_named			/* nearly always it is none of these */
+	jnc	.Lchk_other
+	leaq	.LC17(%rip), %rsi
+	movq	%r14, %rdi
 	call	qcmp
 	testl	%eax, %eax
 	jne	.L234
@@ -1807,6 +1971,7 @@ check_expr:
 	movl	(%rsp), %ecx
 	testl	%eax, %eax
 	je	.L345
+.Lchk_other:
 	movq	%r14, %rdi
 	call	find_fn
 	testq	%rax, %rax
@@ -1883,23 +2048,12 @@ check_expr:
 	ret
 	.size	check_expr, .-check_expr
 	.p2align 4
-	.type	check_stmts, @function
-check_stmts:
-	testl	%esi, %esi
-	jle	.L378
-	pushq	%r13
-	movl	%esi, %esi
-	pushq	%r12
-	salq	$7, %rsi
-	movq	%rdx, %r12
-	pushq	%rbp
-	leaq	(%rdi,%rsi), %r13
-	pushq	%rbx
-	movq	%rdi, %rbx
-	subq	$24, %rsp
-	movl	chk_n(%rip), %eax
-	movl	%eax, 8(%rsp)
-.L356:
+/* the statement rbx of the function r12, without the blocks in it. ck_was: how many variables there were before that of its loop */
+	.local	ck_was
+	.comm	ck_was, 4, 4
+	.type	ck_head, @function
+ck_head:
+	subq	$8, %rsp
 	movl	4(%rbx), %eax
 	movl	%eax, chk_loc(%rip)
 	cmpl	$8, (%rbx)
@@ -1949,16 +2103,16 @@ check_stmts:
 	call	check_expr
 .L349:
 	movl	chk_n(%rip), %eax
-	movl	%eax, 12(%rsp)
+	movl	%eax, ck_was(%rip)
 	movq	120(%rbx), %rdi
 	testq	%rdi, %rdi
-	je	.L350
+	je	.Lckh_9
 	movq	%r12, %rsi
 	call	check_expr
 	/* loop variable: Int over range(), element type over a list literal */
 	movq	112(%rbx), %rax
 	testq	%rax, %rax
-	je	.L350
+	je	.Lckh_9
 	movq	120(%rbx), %rax
 	movl	$6, %esi
 	cmpl	$7, (%rax)
@@ -1991,7 +2145,63 @@ check_stmts:
 .Lforty_go:
 	movq	112(%rbx), %rdi
 	call	ty_push
+.Lckh_9:
+	addq	$8, %rsp
+	ret
+/* it has a mistake: nobody knows what its variables have */
+ck_unknown:
+	subq	$8, %rsp
+	movl	(%rbx), %eax
+	decl	%eax
+	cmpl	$1, %eax
+	ja	1f
+	movq	8(%rbx), %rdi
+	testq	%rdi, %rdi
+	je	1f
+	movl	$6, %esi
+	call	ty_set
+1:	movl	chk_n(%rip), %eax
+	movl	%eax, ck_was(%rip)
+	movq	112(%rbx), %rdi
+	movl	$6, %esi
+	call	ty_push
+	addq	$8, %rsp
+	ret
+	.type	check_stmts, @function
+check_stmts:
+	testl	%esi, %esi
+	jle	.L378
+	pushq	%r13
+	movl	%esi, %esi
+	pushq	%r12
+	salq	$7, %rsi
+	movq	%rdx, %r12
+	pushq	%rbp
+	leaq	(%rdi,%rsi), %r13
+	pushq	%rbx
+	movq	%rdi, %rbx
+	subq	$24, %rsp
+	movl	chk_n(%rip), %eax
+	movl	%eax, 8(%rsp)
+.L356:
+	cmpl	$0, mist_on(%rip)
+	jne	1f
+	call	ck_head
+	jmp	.L350
+1:	movq	%rbx, %rdi
+	call	mist_is
+	testl	%eax, %eax
+	jne	2f
+	leaq	ck_head(%rip), %rdi
+	call	mist_try
+	testl	%eax, %eax
+	je	.L350
+	movq	%rbx, %rdi
+	call	mist_bad
+2:	call	ck_unknown
 .L350:
+	movl	ck_was(%rip), %eax
+	movl	%eax, 12(%rsp)
 	movq	32(%rbx), %rdi
 	testq	%rdi, %rdi
 	je	.L351
@@ -6805,6 +7015,21 @@ parse_fn:
 	.quad	.Lcg_w12, .Lcg_w13, .Lcg_w14, .Lcg_w15, .Lcg_w16, .Lcg_w17
 	.quad	.Lcg_w18, 0
 	.text
+/* the letters that begin those words > cg_bits */
+	.local	cg_bits
+	.comm	cg_bits, 4, 4
+.Lcg_first:
+	leaq	.Lcg_words(%rip), %r8
+	xorl	%r10d, %r10d
+1:	movq	(%r8), %rsi
+	addq	$8, %r8
+	testq	%rsi, %rsi
+	je	2f
+	movzbl	(%rsi), %eax
+	btsl	%eax, %r10d
+	jmp	1b
+2:	movl	%r10d, cg_bits(%rip)
+	ret
 	.type	compact_only_gate, @function
 compact_only_gate:
 	pushq	%rbx
@@ -6813,6 +7038,7 @@ compact_only_gate:
 	pushq	%r14
 	movq	toks(%rip), %r12
 	movl	tok_n(%rip), %r13d
+	call	.Lcg_first
 	xorl	%ebx, %ebx
 .Lcg:
 	cmpl	%r13d, %ebx
@@ -6841,8 +7067,11 @@ compact_only_gate:
 	movq	8(%r14), %rdi
 	testq	%rdi, %rdi
 	je	.Lcg_next
-	leaq	.Lcg_words(%rip), %r8
 	movzbl	(%rdi), %eax
+	movl	cg_bits(%rip), %ecx
+	btl	%eax, %ecx			/* a letter that begins none of them: nearly always (the low five bits of it) */
+	jnc	.Lcg_item
+	leaq	.Lcg_words(%rip), %r8
 .Lcg_w:
 	movq	(%r8), %rsi
 	testq	%rsi, %rsi
@@ -6928,14 +7157,13 @@ compact_only_gate:
 	movl	%ebx, tp(%rip)
 	movl	24(%r14), %esi
 	leaq	.Lcg_slash(%rip), %rdi
-	xorl	%eax, %eax
-	call	die
+	call	mist_word
+	jmp	.Lcg_next
 .Lcg_bad:
 	movl	%ebx, tp(%rip)
 	movl	24(%r14), %esi
 	leaq	.Lcg_drop(%rip), %rdi
-	xorl	%eax, %eax
-	call	die
+	call	mist_word
 .Lcg_next:
 	addl	$1, %ebx
 	jmp	.Lcg
@@ -6967,6 +7195,16 @@ parse_file_buf.isra.0:
 	movw	$0x2f2f, (%rdi)			/* is a comment for us */
 .Lno_hashbang:
 	movq	%rbx, 40(%rsp)
+	movq	%rbp, 48(%rsp)
+	movq	%r12, 56(%rsp)
+	movq	%r13, 64(%rsp)
+	movq	%r14, 72(%rsp)
+	movq	%r15, 80(%rsp)
+	leaq	.L1360(%rip), %rax		/* its pieces are not known: nothing more of this file */
+	movq	%rax, mist_go(%rip)
+	movq	%rsp, mist_syn(%rip)
+	movq	$0, mist_words(%rip)
+	movl	$-1, mist_item(%rip)
 	call	strlen@PLT
 	movq	$0, src_i(%rip)
 	movq	%rax, src_n(%rip)
@@ -6979,6 +7217,7 @@ parse_file_buf.isra.0:
 	call	words_all
 	call	compact_only_gate
 	call	surf_deep
+	movl	$0, tp(%rip)
 	leaq	.LC139(%rip), %rax
 	leaq	.LC140(%rip), %rdi
 	movq	%rax, cur_mod(%rip)
@@ -7012,12 +7251,7 @@ parse_file_buf.isra.0:
 	salq	$5, %rax
 	movl	(%rbx,%rax), %edx
 	testl	%edx, %edx
-	je	.L1283
-	movq	%rbp, 48(%rsp)
-	movq	%r12, 56(%rsp)
-	movq	%r13, 64(%rsp)
-	movq	%r14, 72(%rsp)
-	movq	%r15, 80(%rsp)
+	je	.L1360
 	jmp	.L1335
 	.p2align 4,,10
 	.p2align 3
@@ -7075,6 +7309,12 @@ parse_file_buf.isra.0:
 	testl	%eax, %eax
 	je	.L1360
 .L1335:
+	leaq	.Lsyn_go(%rip), %rax
+	movq	%rax, mist_go(%rip)
+	movq	%rsp, mist_syn(%rip)
+	movl	tp(%rip), %eax
+	movl	%eax, 32(%rsp)
+	movl	%eax, mist_item(%rip)
 	leaq	.LC142(%rip), %rdi
 	call	match_id
 	testb	%al, %al
@@ -7466,6 +7706,12 @@ parse_file_buf.isra.0:
 	jmp	.L1300
 	.p2align 4,,10
 	.p2align 3
+.Lsyn_go:					/* there was a mistake in this one */
+	movl	32(%rsp), %edi
+	call	mist_line
+	movl	%eax, tp(%rip)
+	movl	%eax, %r15d
+	jmp	.L1294
 .L1360:
 	movq	48(%rsp), %rbp
 	movq	56(%rsp), %r12
@@ -7604,6 +7850,86 @@ parse_file_buf.isra.0:
 	.p2align 4
 	.globl	load_pipeline
 	.type	load_pipeline, @function
+/* rdi(rsi, rdx, rcx), by itself when --check says all that is wrong > eax 1 something was */
+ck_try:
+	cmpl	$0, mist_on(%rip)
+	jne	mist_try
+	movq	%rdi, %rax
+	movq	%rsi, %rdi
+	movq	%rdx, %rsi
+	movq	%rcx, %rdx
+	subq	$8, %rsp
+	call	*%rax
+	addq	$8, %rsp
+	xorl	%eax, %eax
+	ret
+/* the function rdi, that is the number esi */
+ck_types:
+	movl	%esi, %edx
+	movq	%rdi, %rsi
+	leaq	rk_check(%rip), %rdi
+	jmp	ck_try
+/* the expression rdi, of the function rsi, when it had no mistake before */
+ck_one:	testq	%rdi, %rdi
+	je	9f
+	call	mist_is
+	testl	%eax, %eax
+	jne	9f
+	pushq	%rdi
+	movq	%rsi, %rdx
+	movq	%rdi, %rsi
+	leaq	check_expr(%rip), %rdi
+	call	ck_try
+	popq	%rdi
+	testl	%eax, %eax
+	jne	mist_bad
+9:	ret
+/* the types of the function rdi */
+ck_fn:	pushq	%rbx
+	movq	%rdi, %rbx
+	call	ty_bind_fn
+	movq	48(%rbx), %rdi
+	movq	%rbx, %rsi
+	call	ck_one
+	cmpq	$0, 56(%rbx)
+	je	1f
+	leaq	.LCret(%rip), %rdi
+	movl	36(%rbx), %esi
+	call	ty_push
+	movq	56(%rbx), %rdi
+	movq	%rbx, %rsi
+	call	ck_one
+	subl	$1, chk_n(%rip)
+1:	movl	88(%rbx), %esi
+	movq	80(%rbx), %rdi
+	movq	%rbx, %rdx
+	call	check_stmts
+	movslq	88(%rbx), %rdi
+	decq	%rdi
+	js	9f
+	salq	$7, %rdi
+	addq	80(%rbx), %rdi
+	cmpl	$0, (%rdi)
+	jne	9f
+	call	mist_is
+	testl	%eax, %eax
+	jne	9f
+	movq	16(%rdi), %rax
+	testq	%rax, %rax
+	je	9f
+	movl	4(%rax), %edi
+	movl	36(%rbx), %esi
+	testl	%esi, %esi			/* U: a final call is a statement, its value is dropped */
+	jne	2f
+	cmpl	$3, (%rax)
+	je	9f
+2:	call	ty_ok
+	testl	%eax, %eax
+	jne	9f
+	leaq	ty_die(%rip), %rdi
+	call	ck_try
+9:	popq	%rbx
+	ret
 load_pipeline:
 	pushq	%r13
 	pushq	%r12
@@ -7630,6 +7956,7 @@ load_pipeline:
 	movq	$0, fns(%rip)
 	movl	$0, fn_cap(%rip)
 	movl	$0, nfns(%rip)
+	movl	$0, fi_n(%rip)
 	movl	$0, ucb_n(%rip)
 	movl	$0, env_n(%rip)
 	movq	$0, loaded(%rip)
@@ -7664,7 +7991,9 @@ load_pipeline:
 	movq	%r12, %rdi
 	movq	%rax, 0(%r13)
 	call	parse_file_buf.isra.0
+	movq	$0, mist_syn(%rip)
 	call	rk_file_end
+	call	mist_end			/* what cannot be read has no types */
 	cmpl	$0, fm_only(%rip)		/* --fmt only wants to know that it can be read (fmt.S) */
 	jne	.Lcheck_nomain
 	movq	mod_hot(%rip), %rdi		/* --hot-patch: and what changes in it */
@@ -7672,6 +8001,8 @@ load_pipeline:
 	je	1f
 	call	merge_patch_pipeline
 1:	call	rk_all
+	cmpl	$0, mist_stop(%rip)
+	jne	mist_end
 	movl	nfns(%rip), %eax
 	testl	%eax, %eax
 	jle	.L1376
@@ -7691,64 +8022,18 @@ load_pipeline:
 	movq	%rdx, chk_fn(%rip)
 	movq	%rdx, %rdi
 	movl	%ebp, %esi
-	call	rk_check			/* its records and lists, and the 1 that is an F: fe_surface.S */
+	call	ck_types			/* its records and lists, and the 1 that is an F: fe_surface.S */
 	cmpq	$0, cmd_path(%rip)		/* the rest of our own commands was checked by the tests: `lyn --check tools/cmd/...` */
 	jne	.Ltyfn
-	movq	(%rsp), %rdx
-	movq	%rdx, %rdi
-	call	ty_bind_fn
-	movq	(%rsp), %rsi
-	movq	48(%rsi), %rdi
-	testq	%rdi, %rdi
-	je	.Lck_nopre
-	call	check_expr
-.Lck_nopre:
-	movq	(%rsp), %rdx
-	cmpq	$0, 56(%rdx)
-	je	.Lck_nopost
-	leaq	.LCret(%rip), %rdi
-	movl	36(%rdx), %esi
-	call	ty_push
-	movq	(%rsp), %rsi
-	movq	56(%rsi), %rdi
-	call	check_expr
-	subl	$1, chk_n(%rip)
-.Lck_nopost:
-	movq	(%rsp), %rdx
-	movl	88(%rdx), %esi
-	movq	80(%rdx), %rdi
-	call	check_stmts
-	movq	(%rsp), %rdx
-	movl	88(%rdx), %eax
-	testl	%eax, %eax
-	jle	.Ltyfn
-	subl	$1, %eax
-	cltq
-	salq	$7, %rax
-	addq	80(%rdx), %rax
-	cmpl	$0, (%rax)
-	jne	.Ltyfn
-	movq	16(%rax), %rax
-	testq	%rax, %rax
-	je	.Ltyfn
-	movl	4(%rax), %edi
-	movq	(%rsp), %rdx
-	movl	36(%rdx), %esi
-	testl	%esi, %esi			/* U: a final call is a statement, its value is dropped */
-	jne	.Ltyfn_c
-	cmpl	$3, (%rax)
-	je	.Ltyfn
-.Ltyfn_c:
-	call	ty_ok
-	testl	%eax, %eax
-	jne	.Ltyfn
-	call	ty_die
+	movq	(%rsp), %rdi
+	call	ck_fn
 .Ltyfn:
 	cmpq	$0, cmd_path(%rip)
 	jne	1f
-	movq	(%rsp), %rdi
-	movl	%ebp, %esi
-	call	rk_result			/* does it always give what it says? */
+	movq	(%rsp), %rsi
+	movl	%ebp, %edx
+	leaq	rk_result(%rip), %rdi		/* does it always give what it says? */
+	call	ck_try
 1:	movl	$0, chk_n(%rip)
 	movq	fns(%rip), %rbx
 	leaq	.LC85(%rip), %rsi
@@ -7760,10 +8045,16 @@ load_pipeline:
 	orl	%eax, %r13d
 	cmpl	%ebp, nfns(%rip)
 	jg	.L1377
+	cmpl	$0, mist_n(%rip)		/* what is wrong is not run without its values. Its names are looked at, and that is all */
+	jne	.Lck_many
 	call	mk_run				/* what comes from outside, and where it gets to: marks.S */
 	movq	$0, chk_mod(%rip)
 	movq	$0, chk_fn(%rip)
-	call	rk_end
+	cmpl	$0, mist_n(%rip)
+	je	1f
+.Lck_many:
+	call	vn_run				/* it does not come back */
+1:	call	rk_end
 	testb	%r13b, %r13b
 	je	.L1376
 	cmpq	$0, img_at(%rip)
@@ -7962,7 +8253,15 @@ import_module:
 	movq	cur_src_path(%rip), %rcx
 	movq	%rcx, (%rsp)
 	movq	%rdx, cur_src_path(%rip)
+	pushq	mist_syn(%rip)
+	pushq	mist_go(%rip)
+	pushq	mist_words(%rip)
+	pushq	mist_words(%rip)
 	call	parse_file_buf.isra.0
+	popq	mist_words(%rip)
+	popq	mist_words(%rip)
+	popq	mist_go(%rip)
+	popq	mist_syn(%rip)
 	call	rk_file_end
 	movq	(%rsp), %rcx
 	movq	%rcx, cur_src_path(%rip)
@@ -10525,7 +10824,7 @@ main:
 	movl	$1, nat_checks(%rip)
 	call	load_pipeline
 	leaq	32(%rsp), %rdi
-	call	nat_all
+	call	vn_run
 	leaq	.LChp_ok(%rip), %rdi
 	movl	mod_hots(%rip), %esi
 	movl	mod_hots+4(%rip), %edx
@@ -10621,9 +10920,10 @@ main:
 	je	.L2064
 	movq	16(%r12), %rdi
 	movl	$1, nat_checks(%rip)
+	movl	$1, mist_on(%rip)
 	call	load_pipeline
 	leaq	32(%rsp), %rdi
-	call	nat_all
+	call	vn_run
 	movl	nfns(%rip), %r13d
 	movq	fns(%rip), %rbp
 	xorl	%r12d, %r12d
@@ -10654,10 +10954,11 @@ main:
 	je	.L2064
 	movq	16(%r12), %rdi
 	movl	$1, nat_checks(%rip)
+	movl	$1, mist_on(%rip)
 	call	load_pipeline
 	/* all of its functions are made: names that are nobody's are seen there */
 	leaq	32(%rsp), %rdi
-	call	nat_all
+	call	vn_run
 	leaq	.LC257(%rip), %rdi
 	call	puts@PLT
 	movq	176(%rsp), %rbp
@@ -10748,7 +11049,6 @@ CSWTCH.368:
 	.globl	env_n
 	.comm	env_n,4,4
 	.comm	call_depth,4,4
-	.local	chk_n
 	.comm	chk_n,4,4
 	.local	chk_nm
 	.comm	chk_nm,1024,8
@@ -10837,7 +11137,6 @@ line_no:
 	.globl	run_mod_arr, run_fn_arr, run_loc_arr, run_env_arr, aalloc
 	.globl	ty_find
 	.globl	toks, tok_n, tp, parse_cmp0
-	.local	chk_loops
 	.comm	chk_loops, 4, 4
 	.text
 .Lck_noloop:

@@ -1,0 +1,55 @@
+// expect: programs of docs/VERIFY.md: 6
+// expect: bad: 0
+// limit: 60
+// Each ```lyn of docs/VERIFY.md is a program, and the ```text after it what it says, or the error that it has. All that the table names is there.
+m/verify_page
+i/proc
+i/sys
+i/verify
+f/block(s:S,kind:S)>L[S]{
+  k:=str_find(s,kind)
+  ?k<0{^["",""]}
+  t:=str_slice(s,k+str_len(kind),str_len(s))
+  e:=str_find(t,"\n```\n")
+  ^[str_slice(t,0,e+1),str_slice(t,e+5,str_len(t))]
+}
+f/main()>U/io,fs,ffi{
+  me:=sys.full("/proc/self/exe")
+  root:=env_get("LYN_ROOT")
+  ?root==""{root=str_slice(me,0,str_find(me,"/target/"))}
+  d:=sys.own_tmp(str_concat("lyn_page",str_int(sys.pid())))
+  page:=read_file(sys.join(root,"docs/VERIFY.md"))
+  rest:=page
+  n:=0
+  bad:=0
+  @str_contains(rest,"\n```lyn\n"){
+    a:=block(rest,"\n```lyn\n")
+    b:=block(str_concat("\n",get(a,1)),"\n```text\n")
+    ?str_find(get(a,1),"```text\n")!=0{bad=bad+1 print("FAIL a program without what it says")}
+    name:=str_slice(get(a,0),2,str_find(get(a,0),"\n"))
+    at:=verify.below(d,str_concat(name,".lyn"))
+    write_file(at,get(a,0))
+    p:=proc.run([me,at],[],"",20000)
+    // the page has no folders, and no line of std, that goes up and down
+    got:=str_replace(str_replace(get(p,1),str_concat(d,"/"),""),str_concat(root,"/"),"")
+    k:=str_find(got,"at std/ai.lyn:")
+    ?k>0{
+      t:=str_slice(got,k+14,str_len(got))
+      got=str_concat(str_slice(got,0,k+13),str_slice(t,str_find(t,":"),str_len(t)))
+    }
+    ?str_trim(got)!=str_trim(get(b,0)){bad=bad+1 print(str_join(["FAIL ",name,": it says <",got,"> and the page <",get(b,0),">"],""))}
+    rest=get(b,1)
+    n=n+1
+  }
+  // the names of the table, and those of std/verify.lyn that are for others: the same ones
+  v:=read_file(sys.join(root,"std/verify.lyn"))
+  t:=str_slice(page,str_find(page,"## The ready ones"),str_find(page,"A name of a column"))
+  %l~str_split(v,"\n"){?str_find(l,".f/")==0{
+    f:=str_slice(l,3,str_find(l,"("))
+    ?str_contains(t,str_concat("`",str_concat(f,"(")))==false and str_contains(t,str_join(["`",f,"`"],""))==false{bad=bad+1 print(str_concat("FAIL the table does not have ",f))}
+  }}
+  gone:=sys.unlink("/tmp/lyn_verify_hello.txt")
+  ok:=sys.remove_tree(d)
+  print(str_concat("programs of docs/VERIFY.md: ",str_int(n)))
+  print(str_concat("bad: ",str_int(bad)))
+}

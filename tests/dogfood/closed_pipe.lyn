@@ -1,0 +1,59 @@
+// expect: ok
+// limit: 60
+// Programs and commands that write to who no longer reads: they end as soon as they know, and never with an error of ours (139, "internal error").
+m/closed_pipe
+i/sys
+i/proc
+f/c(n:S,a:L)>I/io,ffi{^ffi_int(ffi_sym(0,n),a)}
+/// how it ended after `n` bytes of it were read and its output was closed: the signal, or 256 and more its number; -1 it goes on
+f/ended(argv:L[S],n:I)>I/io,ffi{
+  p:=proc.start(argv,sys.environment(),0)
+  t:=ffi_mem(n+8)
+  r:=0
+  ?n>0{r=proc.read(get(p,2),t,n)}
+  r=proc.close(get(p,2))
+  r=proc.close(get(p,1))
+  st:=ffi_mem(8)
+  %i~range(0,1000){
+    r=ffi_put(st,0,8,0)
+    ?c("waitpid",[get(p,0),st,1])==get(p,0){^ffi_get(st,0,4)}
+    r=sys.sleep_ms(10)
+  }
+  r=proc.stop(get(p,0))
+  ^0-1
+}
+/// it goes on, a signal that is not 13 (nobody reads), or 128 and more, that is how Lyn ends after a signal. In Windows 13 is said in that way
+f/wrong(e:I)>B{^e<0 or e-e/128*128!=0 and e!=13 or e>=128*256 and e!=141*256}
+f/main()>U/io,fs,ffi{
+  lyn:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("closed_pipe")
+  bad:=0
+  k:=0
+  %body~[
+    "@true{print(\"line\")}",
+    "@1==1{print([1,2.5,\"x\"])}",
+    "i:=0 @true{print(i) i=i+1}",
+    "s:=\"0123456789\" @str_len(s)<300000{s=str_concat(s,s)} @true{print(s)}",
+    "l:=[] %i~range(0,20000){l=push(l,i)} @true{print(l)}"
+  ]{
+    k=k+1
+    file:=sys.join(d,str_join(["p",str_int(k),".lyn"],""))
+    write_file(file,str_join(["m/p\nf/main()>U/io{",body,"}\n"],""))
+    %n~[0,1,5000]{
+      e:=ended([lyn,file],n)
+      ?wrong(e){
+        print(["FAIL",body,n,e])
+        bad=bad+1
+      }
+    }
+  }
+  %n~[0,1,5000]{
+    e:=ended([lyn,"seq","1","1000000000"],n)
+    ?wrong(e){
+      print(["FAIL seq",n,e])
+      bad=bad+1
+    }
+  }
+  ok:=sys.remove_tree(d)
+  ?bad==0{print("ok")}
+}

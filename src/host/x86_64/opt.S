@@ -8821,10 +8821,16 @@ avx2:	.skip	4
 	call	okern
 	xorl	%edi, %edi
 	call	oskip
+1:	pushq	%rsi
+	call	onop32
+	popq	%rsi
+	jmp	2f
+/* what is made next begins at a multiple of 32: a loop is read faster there */
+onop32:
 1:	movq	jp(%rip), %rcx
 	negl	%ecx
 	andl	$31, %ecx
-	je	2f
+	je	12f
 	cmpl	$8, %ecx
 	jbe	11f
 	movl	$8, %ecx
@@ -8836,6 +8842,7 @@ avx2:	.skip	4
 	movq	%rax, (%r11)
 	addq	%rcx, jp(%rip)
 	jmp	1b
+12:	ret
 	.section .rodata
 	.balign	8
 onops:	.byte	0,0,0,0,0,0,0,0
@@ -14970,6 +14977,8 @@ osk_mask:
 	jb	1b
 	cmpb	$O_CODE, (%rbp,%r14)
 	je	7f
+	cmpl	$0, osk_keep(%rip)		/* whoever wants to keep ymm1 says it when it is over */
+	jne	7f
 	EM	0xc5,0xf8,0x77
 7:	OUT	24
 8:	pushq	%rdi				/* the next four to ymm0: by its register, or rcx */
@@ -15010,6 +15019,7 @@ osk_memx:
 	jmp	omem
 	.bss
 osk_rax: .skip	4
+osk_keep: .skip	4				/* 1: what is looked for is in ymm1, and it stays there */
 	.text
 /* cmp rax, the value ecx */
 osk_cmpa:
@@ -15123,6 +15133,7 @@ oskip:
 33:	movl	(%rsp), %edi
 	movl	$4, %esi
 	movl	%r14d, %ecx
+	movl	$0, osk_keep(%rip)
 	call	osk_mask
 	EM	0x48,0x85,0xc0
 	movl	24(%rsp), %esi
@@ -15399,7 +15410,8 @@ osk_ins: pushq	%rdx
 
 /* before the loop of the label rbx: when it only looks for where to end, up to near there */
 osearch:
-	IN	72				/* 0 the constants  16.. places  32 the register of the index  36 what goes on after it */
+	IN	72				/* 0 the constants  16.. places  32 the register of the index  36 what goes on after it  48 the way out of the many  52 that of the few */
+	movl	$0, osk_keep(%rip)
 	leaq	oV(%rip), %rbp
 	movq	%rbx, %rdi
 	subq	%rbp, %rdi
@@ -15514,7 +15526,21 @@ osearch:
 	xorl	%edx, %edx
 	movl	$1, %esi
 	call	vx
-55:	movl	24(%rsp), %edi
+55:	cmpb	$O_ELEM, (%rbp,%r14)		/* one question of numbers: what is looked for stays in ymm1 all the time */
+	jne	552f
+	cmpl	$1, sk_cn(%rip)
+	jne	552f
+	movl	$1, osk_keep(%rip)
+	testl	%r15d, %r15d
+	jne	551f
+	movl	(%rsp), %ecx
+	VX	(0x6f|V66|V0F|VL), $1, $0, %ecx
+551:	movl	16(%rsp), %eax
+	movl	%eax, 52(%rsp)
+	call	jnewl
+	movl	%eax, 16(%rsp)
+	call	onop32
+552:	movl	24(%rsp), %edi
 	call	jhere
 	movl	$64, %r8d
 	cmpb	$O_CODE, (%rbp,%r14)
@@ -15534,7 +15560,10 @@ osearch:
 	cmpl	$13, %eax
 	jbe	58f
 	movl	$15, %esi
-58:	movl	(%rsp,%r12,4), %edi
+58:	xorl	%edi, %edi
+	cmpl	$0, osk_keep(%rip)
+	jne	59f
+	movl	(%rsp,%r12,4), %edi
 	testl	%edi, %edi
 	jne	59f
 	leaq	sk_y(%rip), %rdi
@@ -15566,9 +15595,22 @@ osearch:
 	movl	24(%rsp), %esi
 	movl	$-1, %eax
 	call	jjump
-	movl	28(%rsp), %edi			/* here, with some of them: the loop does the last rounds. With more than one question another may end it before */
+	cmpl	$0, osk_keep(%rip)
+	je	611f
+	movl	16(%rsp), %edi
 	call	jhere
-	cmpl	$1, sk_cn(%rip)
+	EM	0xc5,0xf8,0x77			/* vzeroupper */
+	movl	52(%rsp), %esi
+	movl	%esi, 16(%rsp)
+	movl	$-1, %eax
+	call	jjump
+611:	movl	28(%rsp), %edi			/* here, with some of them: the loop does the last rounds. With more than one question another may end it before */
+	call	jhere
+	cmpl	$0, osk_keep(%rip)
+	je	612f
+	EM	0xc5,0xf8,0x77
+	movl	$0, osk_keep(%rip)
+612:	cmpl	$1, sk_cn(%rip)
 	jne	62f
 	EM	0x48,0x0f,0xbc,0xc0,0x48,0x01,0xc2	/* bsf rax,rax; add rdx,rax */
 62:	movl	16(%rsp), %edi
