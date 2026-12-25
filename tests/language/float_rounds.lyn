@@ -104,8 +104,8 @@ f/main()>U/io{
 // expect: 0
 // expect: 30
 // expect: 90
-// expect: -nan
-// expect: -nan
+// expect: nan
+// expect: nan
 // expect: 50000
 // expect: 150000
 // expect: -5517.7179124690765

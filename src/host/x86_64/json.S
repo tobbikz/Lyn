@@ -290,7 +290,7 @@ j_tab:	.string	"\\t"
 
 /* ---- reading -----------------------------------------------------------------
  * surf_json: rdi=text → rax=Val*. Objects are records named Json (m.field, map_get,
- * map_or), arrays lists, null None. Text that is not JSON, or that has something after it, gives an empty value. It takes some things that JSON does not have
+ * map_or), arrays lists, null None. Text that is not JSON, or that has something after it, gives None too. It takes some things that JSON does not have
  * and that can be read in one way only: zeros before a number, 1. and what a text may not have in it (jr_strict: json_ok does not). */
 	.globl	surf_json
 	.type	surf_json, @function
@@ -312,9 +312,10 @@ surf_json:
 	call	jr_ws
 	testb	%al, %al
 	je	1f
-2:	movl	$0, (%r12)
+2:	movl	$8, (%r12)			/* None, as of null: json_ok says which one it was */
 	movq	$0, 8(%r12)
-	movq	$0, 16(%r12)
+	leaq	jr_none(%rip), %rax
+	movq	%rax, 16(%r12)
 	movq	$0, 24(%r12)
 	movl	$0, 32(%r12)
 1:	movq	%r12, %rax

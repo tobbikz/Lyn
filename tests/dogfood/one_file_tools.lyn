@@ -7,6 +7,11 @@ m/one_file_tools
 i/net
 i/sys
 i/qamade
+/// what is in an Ok; an Err ends the test
+f/sure[T](r:Result[T,S])>T/io{
+  #r{Ok(v)>{^v} Err(e)>{print(e)}}
+  exit(1)
+}
 
 /// the program with body in its main, made in d and run with more, says want
 f/try(d:S,top:S,body:S,more:L[S],want:S)>I/io,fs{
@@ -24,7 +29,7 @@ f/try(d:S,top:S,body:S,more:L[S],want:S)>I/io,fs{
 f/push_all(a:L[S],b:L[S])>L[S]{%x~b{a=push(a,x)} ^a}
 /// answers once, for http_get
 f/serve(l:I)>U/io,ffi,net{
-  fd:=net.accept(l)
+  fd:=sure(net.accept(l))
   h:=net.reader(fd,3000)
   x:=net.line(h)
   @x!=""{x=net.line(h)}
@@ -37,7 +42,7 @@ f/main()>U/io,fs,ffi,net{
   bad=bad+try(d,"","print(css_eval(\"p{a:b}\"))",[],"0|[\"p\"]\n")
   /// what is asked of Lyn, it does not do
   bad=bad+try(d,"","print(1)",["--eval","/x/tools/markup.lyn","html"],"1|lyn: E331: this program is not Lyn: it does not run `tools/markup.lyn`")
-  l:=net.listen(0)
+  l:=sure(net.listen(0))
   me:=ffi_int(ffi_sym(0,"fork"),[])
   ?me==0{
     serve(l)

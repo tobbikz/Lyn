@@ -31,11 +31,11 @@ f/main()>U/io,fs,ffi{
   }
   r=say("levels:",[ok and sys.is_dir(at)])
   file:=sys.join(at,"a.txt")
-  r=write_file(file,"one two")
+  done:=write_file(file,"one two")
   ok=sys.touch(file)
   r=say("written and read:",[read_file(file)=="one two",get(sys.look(file,true),1)==7])
   r=sys.mkdir(sys.join(at,"d"))
-  r=write_file(sys.join(at,"b.txt"),"two")
+  done=write_file(sys.join(at,"b.txt"),"two")
   ok=sys.unlink(file)
   print(str_concat("listed: ",str_join(list_sort(sys.names_in(at),0)," ")))
   /// the same file by another way, and what is not there
@@ -60,7 +60,7 @@ f/main()>U/io,fs,ffi{
     at=sys.join(at,part)
     ?sys.mkdir(at)!=0{ok=false}
   }
-  r=write_file(sys.join(at,"last"),"x")
+  done=write_file(sys.join(at,"last"),"x")
   r=say("long names:",[ok,sys.names_in(at)==["last"]])
   got=proc.run([sys.full("/proc/self/exe"),"find",top],[],"",20000)
   all:=str_split(str_trim(get(got,1)),"\n")

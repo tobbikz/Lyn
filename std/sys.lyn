@@ -1,4 +1,5 @@
 m/sys
+i/num
 
 /// Files, folders and streams for commands (tools/cmd). Bytes are never changed on the way.
 /// This is the one file that knows the system: Linux now, one more per system later.
@@ -112,15 +113,16 @@ f/spread(s:S)>S{
   }
   ^other
 }
+/// for the arguments of a command: "" is 0, and what is no whole number ends the program and says so
 .f/number(s:S)>I/io{
-  i:=0
-  @i<str_len(s){
-    ?str_contains("-0123456789",str_slice(s,i,i+1))==false{r:=fail(str_concat("not a number: ",s))}
-    i=i+1
-  }
-  ?s==""{^0}
-  ^json_parse(s)
+  n:=0
+  ?s!=""{#int(s){Some(v)>{n=v} None>{r:=fail(str_concat("not a number: ",s))}}}
+  ^n
 }
+
+/// a text that is a number, whole, or None: std/num.lyn says which ones
+.f/int(s:S)>Option[I]{^num.int(s)}
+.f/float(s:S)>Option[F]{^num.float(s)}
 
 /// ---- errors --------------------------------------------------------------------
 
@@ -544,9 +546,12 @@ f/above(p:V[S,path])>V[S,path]{^folder(p)}
 /// the number a line starts with, 0 without one
 .f/lead(s:S)>F{
   t:=str_trim(s)
+  dot:=false
   i:=0
   @i<str_len(t){
-    ?str_contains("-0123456789.",str_slice(t,i,i+1))==false{t=str_slice(t,0,i)}
+    d:=str_slice(t,i,i+1)
+    ?str_contains("0123456789",d)==false and (d!="-" or i>0) and (d!="." or dot){t=str_slice(t,0,i)}
+    ?d=="."{dot=true}
     i=i+1
   }
   ?t==""{^0.0}

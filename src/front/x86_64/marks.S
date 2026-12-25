@@ -8,7 +8,7 @@
  *
  * A value has 32 bits. 0: none was seen yet. With bit 31: one thing, whose marks are in bits 0 to 13, and in 14 to 30 where the first one came from (a row of
  * mk_og, only when there is something to say). Any other is a row of mk_v, 16 bytes, and equal ones are the same row:
- *	1 a list: the first thing, all the others	2 a map, Some(x)..: all that it has	3 a record: its number in recs, its fields (4)
+ *	1 a list: the first thing, all the others	2 a map, Some(x), Ok(x), one of an enum: all that it has, what Err has	3 a record: its number in recs, its fields (4)
  *	4 one of those fields, the next ones		5 a function: which one (6), and more that it may be (5)
  *	6 it: a closure (mk_cl) and the row of mk_c of who made it, or FNV and a function of the program
  *	32 a text that is written there and says something: L_, what a C function, a program or an option with that name does; its marks (8), 0 none: it is clean. Digits, and
@@ -122,11 +122,11 @@
 	.set	O_REC, 7				/* 8 its number, -1 nobody knows  16.. in the order of its fields */
 	.set	O_FLD, 8				/* 8 of what  16 the name */
 	.set	O_CLO, 9				/* 4 which one */
-	.set	O_TRY, 10				/* 8 */
+	.set	O_TRY, 10				/* 8  16 or_else: what it is when there is nothing in it */
 	.set	O_APP, 11				/* 8 the function  24.. */
 	.set	O_MET, 12				/* 8 of what  16 the name  24.. */
 	.set	O_CALL, 13				/* 8 the function  24.. */
-	.set	O_VARI, 14				/* 8.. */
+	.set	O_VARI, 14				/* 8 1 it is Err  24.. */
 	.set	O_LANG, 15				/* 8 its letter  12 where it hurts  16 its name  24.. */
 
 	/* a function: */
@@ -135,7 +135,7 @@
 	.set	F_CAP, 16				/* a byte for each variable: a closure uses it */
 	.set	F_NV, 24				/* how many */
 	.set	F_NP, 28
-	.set	F_RT, 32				/* what its head says that it gives: 0 nothing to do  1 no text  2 Tn, Inf  3 V, for F_RU  4 a number */
+	.set	F_RT, 32				/* what its head says that it gives: 0 nothing to do  1 no text  2 Tn, Inf  3 V, for F_RU  4 a number  5 an Option or a Result with one of those in it */
 	.set	F_RU, 36
 	.set	F_PT, 40				/* the same of each parameter, 8 bytes: 2 Tn, Inf  3 V, for.. */
 	.set	F_N, 48					/* how many rows of mk_c */
@@ -536,8 +536,6 @@ mk_flat:
 	call	mk_or
 	movl	%eax, %r12d
 	ROW	%ebx
-	cmpb	$2, (%rax)
-	je	8f
 3:	movl	8(%rax), %ebx
 	jmp	1b
 5:	movl	4(%rax), %edx			/* it goes to mk_es, once */
@@ -1428,14 +1426,16 @@ mk_starts:
 	.type	mk_elem, @function
 mk_elem:
 	movl	%edi, %eax
+	movl	%edi, %edx
 	testl	%edi, %edi
 	jle	9f
 	ROW	%edi
 	movzbl	(%rax), %ecx
 	movl	8(%rax), %esi
 	movl	4(%rax), %eax
+	movl	%eax, %edi
 	cmpl	$2, %ecx
-	je	9f
+	je	mk_j
 	cmpl	$1, %ecx
 	jne	1f
 	movl	%eax, %ecx
@@ -1445,8 +1445,10 @@ mk_elem:
 	movl	%ecx, %edi
 	jmp	mk_j
 1:	cmpl	$3, %ecx
-	jne	mk_flat
-	pushq	%rbx
+	je	4f
+	movl	%edx, %edi
+	jmp	mk_flat
+4:	pushq	%rbx
 	pushq	%r12
 	pushq	%r12
 	movl	%esi, %ebx
@@ -1465,6 +1467,18 @@ mk_elem:
 	popq	%r12
 	popq	%rbx
 9:	ret
+
+/* what Ok, Some or one of an enum has, of the value edi > eax. mk_err: what its Err has */
+mk_ok:	movl	$4, %ecx
+	jmp	1f
+mk_err:	movl	$8, %ecx
+1:	testl	%edi, %edi
+	jle	mk_elem
+	ROW	%edi
+	cmpb	$2, (%rax)
+	jne	mk_elem
+	movl	(%rax,%rcx), %eax
+	ret
 
 /* what rdi (a name) gives, that comes from outside, esi 0; 1 a guess; 2 its head says so > eax */
 	.type	mk_from, @function
@@ -2084,7 +2098,7 @@ mk_pe:
 	cmpl	$11, %eax
 	je	5f
 	cmpl	$15, %eax
-	je	5f
+	je	2f
 	cmpl	$12, %eax
 	jne	8f
 	movq	%r12, %rdi			/* a closure */
@@ -2354,12 +2368,15 @@ mk_read:
 .Lmr_try:
 	movl	$O_TRY, %edi
 	movl	$1, %esi
-	movl	$8, %edx
+	movl	$16, %edx
 	call	mk_node
 	movq	%rax, %r12
 	movq	48(%rbx), %rdi
 	call	mk_read
 	movq	%rax, 8(%r12)
+	movq	56(%rbx), %rdi			/* or_else(x,other), 0 of x? */
+	call	mk_read
+	movq	%rax, 16(%r12)
 	jmp	.Lmr_out
 .Lmr_fld:
 	movl	$O_FLD, %edi
@@ -2613,13 +2630,18 @@ mk_read:
 	movq	%rax, 32(%r12)
 	jmp	.Lmr_out
 5:	movl	$'s', 8(%r12)			/* one of the language that is not here: what it gives is from anywhere */
-	movl	$1, mk_looks(%rip)
 	movq	%r13, %rdi
 	call	mk_vari
+	testl	%eax, %eax
+	jne	41f
+	movl	$1, mk_looks(%rip)
 41:	movl	$O_LANG, (%r12)
 	testl	%eax, %eax
 	je	.Lmr_args
 	movl	$O_VARI, (%r12)
+	movq	%r13, %rdi
+	call	mk_iserr
+	movl	%eax, 8(%r12)
 	jmp	.Lmr_args
 .Lmr_out:
 	movq	%r12, %rax
@@ -2639,7 +2661,14 @@ mk_nums:					/* 0 to 9 as arguments */
 	.endr
 	.text
 
-/* the pattern rdi > rax: 0 of what kind it is (2 a name  14 a record  15 a variant)  4 how many, or the variable, -1 none  8.. */
+/* is the name rdi Err? > eax */
+mk_iserr:
+	xorl	%eax, %eax
+	cmpl	$'E'|'r'<<8|'r'<<16, (%rdi)
+	sete	%al
+	ret
+
+/* the pattern rdi > rax: 0 of what kind it is (2 a name  14 a record  15 a variant  16 Err)  4 how many, or the variable, -1 none  8.. */
 	.type	mk_patt, @function
 mk_patt:
 	pushq	%rbx
@@ -2667,14 +2696,17 @@ mk_patt:
 	call	mk_slot
 	movl	%eax, 4(%r12)
 	jmp	9f
-2:	cmpl	40(%rbx), %r13d
+2:	movq	16(%rbx), %rdi
+	call	mk_iserr
+	addl	%eax, (%r12)
+21:	cmpl	40(%rbx), %r13d
 	jge	9f
 	movq	24(%rbx), %rax
 	movq	(%rax,%r13,8), %rdi
 	call	mk_patt
 	movq	%rax, 8(%r12,%r13,8)
 	incq	%r13
-	jmp	2b
+	jmp	21b
 3:	cmpl	40(%rbx), %r13d
 	jge	9f
 	movq	32(%rbx), %rax
@@ -2814,7 +2846,7 @@ mk_block:
 	ret
 
 /* the use that the type rdi says in its second part, V[S,path] > eax its bit, 0 it says none */
-	.globl	mk_use, mk_nouse
+	.globl	mk_use, mk_nouse, mk_nofor
 	.type	mk_use, @function
 mk_use:
 	pushq	%rbx
@@ -2859,7 +2891,8 @@ mk_word:
 	jne	1b
 9:	ret
 
-/* what is to be done with a value whose type is rdi > eax: 0 nothing  1 it has no text  2 it is Tn or Inf  3 a V, for edx  4 it is one thing */
+/* what is to be done with a value whose type is rdi > eax: 0 nothing  1 it has no text  2 it is Tn or Inf  3 a V, for edx  4 it is one thing
+ * 5 an Option or a Result that has Tn, Inf, V or no text in it; edx the use of a V in it, 0 none */
 	.type	mk_type, @function
 mk_type:
 	xorl	%eax, %eax
@@ -2901,7 +2934,8 @@ mk_type:
 	je	9f
 4:	xorl	%eax, %eax
 	cmpl	$'L', %esi			/* L[V[S,path]], L[Tn[S]] */
-	jne	9f
+	jne	mk_types
+	xorl	%edx, %edx
 	movq	16(%rdi), %rdi
 	call	mk_type
 	cmpl	$1, %eax
@@ -2910,6 +2944,256 @@ mk_type:
 	jne	9f
 5:	xorl	%eax, %eax
 9:	ret
+/* the same of a type rdi with others in it: Option[V[S,path]], Result[V[S,path],Tn[S]] */
+mk_types:
+	xorl	%edx, %edx
+	cmpl	$'O'|'p'<<8, %esi
+	je	1f
+	cmpl	$'R'|'e'<<8, %esi
+	jne	9f
+1:	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	movq	%rdi, %rbx
+	call	mk_opens
+	movl	$0, %eax
+	jne	8f
+	movq	16(%rbx), %rbx
+	xorl	%r12d, %r12d
+	xorl	%r13d, %r13d
+2:	testq	%rbx, %rbx
+	je	3f
+	movq	%rbx, %rdi
+	call	mk_type
+	testl	%r13d, %r13d
+	cmove	%edx, %r13d
+	leal	-1(%rax), %ecx			/* 1, 2, 3 or 5 */
+	cmpl	$4, %ecx
+	ja	21f
+	cmpl	$4, %eax
+	je	21f
+	movl	$5, %r12d
+21:	movq	24(%rbx), %rbx
+	jmp	2b
+3:	movl	%r12d, %eax
+	movl	%r13d, %edx
+8:	popq	%r13
+	popq	%r12
+	popq	%rbx
+9:	ret
+/* is the type rdi an Option or a Result? > ZF */
+mk_opens:
+	pushq	%rdi
+	movq	(%rdi), %rdi
+	leaq	mk_optn(%rip), %rsi
+	call	qcmp
+	testl	%eax, %eax
+	je	1f
+	movq	(%rsp), %rdi
+	movq	(%rdi), %rdi
+	leaq	mk_resn(%rip), %rsi
+	call	qcmp
+	testl	%eax, %eax
+1:	popq	%rdi
+	ret
+
+/* the two parts of the value edi, of an Option or a Result whose type is rsi > eax what is in it, edx what its Err has; rdi rsi the types of both, 0 none. What nobody
+ * knows may be any of them */
+mk_parts:
+	movl	%edi, %eax
+	movl	%edi, %edx
+	testl	%edi, %edi
+	jle	1f
+	ROW	%edi
+	cmpb	$2, (%rax)
+	movl	8(%rax), %edx
+	movl	4(%rax), %eax
+	je	1f
+	pushq	%rsi
+	call	mk_flat
+	movl	%eax, %edx
+	popq	%rsi
+1:	movq	16(%rsi), %rdi
+	xorl	%esi, %esi
+	testq	%rdi, %rdi
+	je	2f
+	movq	24(%rdi), %rsi
+2:	ret
+
+/* the value edi has the type rsi that a head says, of who is called rdx: V is good for its use, Tn and Inf come from outside > eax */
+	.type	mk_head, @function
+mk_head:
+	movl	%edi, %eax
+	testl	%edi, %edi
+	je	9f
+	testq	%rsi, %rsi
+	je	9f
+	pushq	%rbx
+	pushq	%rbp
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	movl	%edi, %ebx
+	movq	%rsi, %r12
+	movq	%rdx, %rbp
+	movq	%rsi, %rdi
+	call	mk_type
+	cmpl	$1, %eax
+	jb	7f
+	je	1f
+	cmpl	$3, %eax
+	jb	2f
+	je	3f
+	cmpl	$5, %eax
+	je	5f
+	movl	%ebx, %edi
+	call	mk_flat
+	jmp	8f
+7:	movl	%ebx, %eax
+	jmp	8f
+1:	movl	$CLEAN, %eax
+	jmp	8f
+2:	movq	%rbp, %rdi
+	movl	%ebx, %esi
+	call	mk_tn
+	jmp	8f
+3:	movq	(%r12), %rax			/* a list of V: each one has its own marks */
+	cmpb	$'L', (%rax)
+	je	7b
+	movl	%edx, %r13d
+	movl	%ebx, %edi
+	call	mk_flat
+	movl	%r13d, %ecx
+	call	mk_good
+	jmp	8f
+5:	movl	%ebx, %edi
+	movq	%r12, %rsi
+	call	mk_parts
+	movl	%edx, %r13d
+	movq	%rsi, %r14
+	movl	%eax, %ecx
+	movq	%rdi, %rsi
+	movl	%ecx, %edi
+	movq	%rbp, %rdx
+	call	mk_head
+	movl	%eax, %ebx
+	movl	%r13d, %edi
+	movq	%r14, %rsi
+	movq	%rbp, %rdx
+	call	mk_head
+	movl	%eax, %edx
+	movl	%ebx, %esi
+	movl	$2, %edi
+	call	mk_mk
+8:	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbp
+	popq	%rbx
+9:	ret
+/* the marks eax without those of the use ecx > eax */
+mk_good:
+	testl	$M_SQL, %ecx
+	je	1f
+	andl	$~M_NEG, %eax
+1:	notl	%ecx
+	andl	%ecx, %eax
+	testl	$M_ALL|M_DIG, %eax
+	jne	2f
+	andl	$~ORG, %eax
+2:	ret
+
+/* the value edi goes to who asks for the type rsi, of the function called rdx: each V in it was looked at (E340, E341) */
+	.type	mk_demand, @function
+mk_demand:
+	testq	%rsi, %rsi
+	je	9f
+	pushq	%rbx
+	pushq	%rbp
+	pushq	%r12
+	movl	%edi, %ebx
+	movq	%rsi, %r12
+	movq	%rdx, %rbp
+	movq	%rsi, %rdi
+	call	mk_type
+	movl	%ebx, %edi
+	cmpl	$5, %eax
+	je	5f
+	cmpl	$3, %eax
+	jne	8f
+	movl	%edx, %esi
+	movq	%rbp, %rdx
+	call	mk_hurt
+	jmp	8f
+5:	movq	%r12, %rsi
+	call	mk_parts
+	movl	%edx, %ebx
+	movq	%rsi, %r12
+	movq	%rdi, %rsi
+	movl	%eax, %edi
+	movq	%rbp, %rdx
+	call	mk_demand
+	movl	%ebx, %edi
+	movq	%r12, %rsi
+	movq	%rbp, %rdx
+	call	mk_demand
+8:	popq	%r12
+	popq	%rbp
+	popq	%rbx
+9:	ret
+
+/* what a value of the type rdi has when nobody says who gives it: a V[S,path] is good for that and for nothing else > eax */
+	.type	mk_any, @function
+mk_any:
+	movl	$CLEAN, %eax
+	testq	%rdi, %rdi
+	je	9f
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r12
+	movq	%rdi, %r12
+	call	mk_type
+	movl	%eax, %ecx
+	movl	$CLEAN, %eax
+	cmpl	$5, %ecx
+	je	5f
+	cmpl	$3, %ecx
+	jne	8f
+	orl	$M_ALL, %eax
+	xorl	%edx, %eax
+	jmp	8f
+5:	movq	16(%r12), %r12
+	movq	%r12, %rdi
+	call	mk_any
+	movl	%eax, %ebx
+	movq	24(%r12), %rdi
+	call	mk_any
+	movl	%eax, %edx
+	movl	%ebx, %esi
+	movl	$2, %edi
+	call	mk_mk
+8:	popq	%r12
+	popq	%r12
+	popq	%rbx
+9:	ret
+
+/* the type of the parameter esi of the function number edi > rax. mk_gtype: of what it gives */
+mk_ptype:
+	movslq	%edi, %rdi
+	movslq	%esi, %rsi
+	shlq	$4, %rdi
+	addq	rk_fn(%rip), %rdi
+	shlq	$4, %rsi
+	addq	(%rdi), %rsi
+	addq	rk_d(%rip), %rsi
+	movq	(%rsi), %rax
+	ret
+mk_gtype:
+	movslq	%edi, %rdi
+	shlq	$4, %rdi
+	addq	rk_fn(%rip), %rdi
+	movq	8(%rdi), %rax
+	ret
 
 /* the function number edi is read, the first time > rax its F_ */
 	.type	mk_fn, @function
@@ -3024,9 +3308,13 @@ mk_fn:
 	movq	mk_cb(%rip), %rsi
 	movl	F_NV(%r12), %ecx
 	rep movsb
+	cmpl	$0, F_RU(%r12)
+	je	9f
 	cmpl	$3, F_RT(%r12)
+	je	23f
+	cmpl	$5, F_RT(%r12)
 	jne	9f
-	movl	mk_looks(%rip), %eax
+23:	movl	mk_looks(%rip), %eax
 	cmpq	$0, 48(%rbx)
 	jne	9f
 	testl	%eax, %eax
@@ -3372,6 +3660,8 @@ mk_call:
 	ROW	%r14d
 	movl	4(%rax), %edi
 	movl	8(%rax), %r14d
+	cmpl	$5, F_SIZE(%r13,%r15,8)
+	je	12f
 	cmpl	$3, F_SIZE(%r13,%r15,8)
 	jne	11f
 	cmpq	$0, mk_me(%rip)
@@ -3385,6 +3675,23 @@ mk_call:
 	call	mk_hurt
 11:	incq	%r15
 	jmp	1b
+12:	cmpq	$0, mk_me(%rip)
+	je	11b
+	pushq	%rdi
+	pushq	%rdi
+	movl	%ebx, %edi
+	movl	%r15d, %esi
+	call	mk_ptype
+	popq	%rdi
+	popq	%rdi
+	movq	%rax, %rsi
+	movslq	%ebx, %rdx
+	leaq	(%rdx,%rdx,2), %rdx
+	shlq	$5, %rdx
+	addq	fns(%rip), %rdx
+	movq	8(%rdx), %rdx
+	call	mk_demand
+	jmp	11b
 2:	movl	%ebx, %edi
 	movl	%r12d, %esi
 	xorl	%edx, %edx
@@ -3427,8 +3734,13 @@ mk_call:
 	ROW	%r12d
 	movl	4(%rax), %ebx
 	movl	8(%rax), %r12d
-	cmpl	$2, F_SIZE(%r13,%r14,8)
+	movl	F_SIZE(%r13,%r14,8), %ecx
+	cmpl	$5, %ecx
+	je	42f
+	cmpl	$2, %ecx
 	jne	41f
+42:	pushq	%rcx
+	pushq	%rcx
 	movslq	-A_SIZE-16+A_F(%rbp), %rax
 	leaq	(%rax,%rax,2), %rax
 	shlq	$5, %rax
@@ -3437,8 +3749,24 @@ mk_call:
 	movq	%r14, %rax
 	shlq	$4, %rax
 	movq	(%rdi,%rax), %rdi
+	popq	%rcx
+	popq	%rcx
+	cmpl	$5, %ecx
+	je	43f
 	movl	%ebx, %esi
 	call	mk_tn
+	movl	%eax, %ebx
+	jmp	41f
+43:	pushq	%rdi
+	pushq	%rdi
+	movl	-A_SIZE-16+A_F(%rbp), %edi
+	movl	%r14d, %esi
+	call	mk_ptype
+	popq	%rdx
+	popq	%rdx
+	movq	%rax, %rsi
+	movl	%ebx, %edi
+	call	mk_head
 	movl	%eax, %ebx
 41:	movl	%r14d, %edi
 	movl	%ebx, %esi
@@ -3476,29 +3804,17 @@ mk_call:
 	je	8f
 	testl	%ecx, %ecx
 	je	8f
-	movl	%eax, %edi
-	cmpl	$2, %ecx
-	jne	52f
-	movl	%eax, %esi
+	movl	%eax, %ebx
+	movl	-A_SIZE-16+A_F(%rbp), %edi
+	call	mk_gtype
+	movq	%rax, %rsi
 	movslq	-A_SIZE-16+A_F(%rbp), %rax
 	leaq	(%rax,%rax,2), %rax
 	shlq	$5, %rax
 	addq	fns(%rip), %rax
-	movq	8(%rax), %rdi
-	call	mk_tn
-	jmp	8f
-52:	call	mk_flat
-	cmpl	$3, F_RT(%r13)
-	jne	8f
-	movl	F_RU(%r13), %ecx
-	testl	$M_SQL, %ecx
-	je	53f
-	andl	$~M_NEG, %eax
-53:	notl	%ecx
-	andl	%ecx, %eax
-	testl	$M_ALL|M_DIG, %eax
-	jne	8f
-	andl	$~ORG, %eax
+	movq	8(%rax), %rdx
+	movl	%ebx, %edi
+	call	mk_head
 8:	call	mk_stop
 	jc	31b
 9:	movq	%rbp, %rsp
@@ -3918,12 +4234,16 @@ mk_pat:
 	je	2f
 	cmpl	$15, %eax
 	je	1f
+	ja	12f
 	movl	%r13d, %edi
 	call	mk_set
 	jmp	9f
+12:	movl	%r12d, %edi
+	call	mk_err
+	jmp	13f
 1:	movl	%r12d, %edi
-	call	mk_elem
-	movl	%eax, %r12d
+	call	mk_ok
+13:	movl	%eax, %r12d
 11:	decq	%r13
 	js	9f
 	movq	8(%rbx,%r13,8), %rdi
@@ -4514,7 +4834,10 @@ mk_e:
 	jmp	1b
 2:	movl	%eax, %esi
 	xorl	%edx, %edx
-	movl	$2, %edi
+	cmpl	$0, 8(%rbx)
+	je	21f
+	xchgl	%edx, %esi
+21:	movl	$2, %edi
 	call	mk_mk
 	jmp	.Lme_out
 .Lme_rec:
@@ -4541,8 +4864,36 @@ mk_e:
 .Lme_try:
 	movq	8(%rbx), %rdi
 	call	mk_e
+	movl	%eax, %r12d
 	movl	%eax, %edi
-	call	mk_elem
+	call	mk_ok
+	cmpq	$0, 16(%rbx)
+	jne	2f
+	pushq	%rax				/* x? gives the Err of x to who called */
+	pushq	%rax
+	movl	%r12d, %edi
+	call	mk_err
+	testl	%eax, %eax
+	je	1f
+	movl	%eax, %edx
+	xorl	%esi, %esi
+	movl	$2, %edi
+	call	mk_mk
+	movq	mk_me(%rip), %rcx
+	movl	A_GIVE(%rcx), %edi
+	movl	%eax, %esi
+	call	mk_j
+	movq	mk_me(%rip), %rcx
+	movl	%eax, A_GIVE(%rcx)
+1:	popq	%rax
+	popq	%rax
+	jmp	.Lme_out
+2:	movl	%eax, %r12d
+	movq	16(%rbx), %rdi
+	call	mk_e
+	movl	%eax, %esi
+	movl	%r12d, %edi
+	call	mk_j
 	jmp	.Lme_out
 .Lme_app:
 	leaq	24(%rbx), %rdi
@@ -4658,7 +5009,7 @@ mk_e:
 	.balign	4
 .Lml_t:	.long	.Lml_a-.Lml_t, .Lml_b-.Lml_t, .Lml_c-.Lml_t, .Lml_d-.Lml_t, .Lml_e-.Lml_t, .Lml_f-.Lml_t, .Lml_g-.Lml_t, .Lml_h-.Lml_t, .Lml_i-.Lml_t
 	.long	.Lml_j-.Lml_t, .Lml_k-.Lml_t, .Lml_l-.Lml_t, .Lml_m-.Lml_t, .Lml_n-.Lml_t, .Lml_o-.Lml_t, .Lml_p-.Lml_t, .Lml_q-.Lml_t, .Lml_r-.Lml_t
-	.long	.Lml_s-.Lml_t, .Lml_t0-.Lml_t, .Lml_u-.Lml_t, .Lml_v-.Lml_t, .Lml_w-.Lml_t, .Lml_x-.Lml_t, .Lml_y-.Lml_t, .Lml_z-.Lml_t
+	.long	.Lml_s-.Lml_t, .Lml_t0-.Lml_t, .Lml_u-.Lml_t, .Lml_v-.Lml_t, .Lml_w-.Lml_t, .Lml_x-.Lml_t, .Lml_y-.Lml_t, .Lml_z-.Lml_t, .Lml_g1-.Lml_t
 	.text
 .Lml_b:	movl	$1, %esi			/* it may be called by the language */
 	jmp	.Lml_s1
@@ -5223,11 +5574,18 @@ mk_written:
 	jmp	.Lme_out
 8:	movl	%ebx, %edi
 	jmp	5b
-.Lml_o:	movl	(%r13), %edi			/* map_get(m,k), map_or(m,k,x) */
+.Lml_o:	movl	(%r13), %edi			/* map_or(m,k,x) */
 	call	mk_elem
 	movl	%eax, %edi
 	movl	8(%r13), %esi
 	call	mk_j
+	jmp	.Lme_out
+.Lml_g1: movl	(%r13), %edi			/* map_get(m,k): Some of it, or None */
+	call	mk_elem
+	movl	%eax, %esi
+	xorl	%edx, %edx
+	movl	$2, %edi
+	call	mk_mk
 	jmp	.Lme_out
 .Lml_k:	movl	(%r13), %edi			/* keys(m) */
 	call	mk_flat
@@ -5527,13 +5885,17 @@ mk_alone:
 	movslq	F_NP(%r12), %r13
 1:	decq	%r13
 	js	2f
-	movl	$CLEAN, %esi
-	cmpl	$3, F_SIZE(%r12,%r13,8)
-	jne	11f
-	movl	F_SIZE+4(%r12,%r13,8), %ecx	/* x:V[S,path] is good for that and for nothing else */
-	orl	$M_ALL, %esi
-	xorl	%ecx, %esi
-11:	movl	$4, %edi
+	pushq	%rdx
+	pushq	%rdx
+	movl	%ebx, %edi
+	movl	%r13d, %esi
+	call	mk_ptype
+	movq	%rax, %rdi
+	call	mk_any
+	movl	%eax, %esi
+	popq	%rdx
+	popq	%rdx
+	movl	$4, %edi
 	call	mk_mk
 	movl	%eax, %edx
 	jmp	1b
@@ -5545,11 +5907,306 @@ mk_alone:
 	popq	%rbx
 	ret
 
+/* ---- a program where nothing can be marked ----------------------------------------------------------------------------------------------------
+ * Most small programs bring nothing from outside, and then nothing is to be looked at: that is seen here without looking at what gets where. Only what is
+ * known to be so is: each call is of a function of the program or of one in mk_plains, there is no function as a value, no closure, no @post, no name with a
+ * point, no head with Tn, Inf or V, and no variable has the name of a function. Anything else: mk_run does all of it */
+	/* > eax 1 there is nothing to look for, 0 nobody knows */
+	.type	mk_calm, @function
+mk_calm:
+	pushq	%rbx
+	pushq	%rbp
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	pushq	%r15
+	pushq	chk_mod(%rip)
+	movq	%rsp, %rbp
+	xorl	%r15d, %r15d			/* how deep */
+	xorl	%ebx, %ebx
+1:	cmpl	nfns(%rip), %ebx
+	jge	8f
+	movslq	%ebx, %rax
+	leaq	(%rax,%rax,2), %r12
+	shlq	$5, %r12
+	addq	fns(%rip), %r12
+	movq	(%r12), %rax
+	movq	%rax, chk_mod(%rip)
+	cmpq	$0, 56(%r12)
+	jne	.Lcm_no
+	movl	%ebx, %edi
+	call	mk_gtype
+	movq	%rax, %rdi
+	call	.Lcm_type
+	xorl	%r13d, %r13d
+2:	cmpl	32(%r12), %r13d
+	jge	3f
+	movl	%ebx, %edi
+	movl	%r13d, %esi
+	call	mk_ptype
+	movq	%rax, %rdi
+	call	.Lcm_type
+	movq	%r13, %rax
+	shlq	$4, %rax
+	addq	24(%r12), %rax
+	movq	(%rax), %rdi
+	call	.Lcm_var
+	incl	%r13d
+	jmp	2b
+3:	movq	48(%r12), %rdi
+	call	.Lcm_e
+	movq	80(%r12), %rdi
+	movl	88(%r12), %esi
+	call	.Lcm_ps
+	incl	%ebx
+	jmp	1b
+.Lcm_no:					/* from any depth */
+	movq	%rbp, %rsp
+	xorl	%eax, %eax
+	jmp	9f
+8:	movl	$1, %eax
+9:	popq	chk_mod(%rip)
+	popq	%r15
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbp
+	popq	%rbx
+	ret
+/* the type rdi has nothing of the marks in it */
+.Lcm_type:
+	subq	$8, %rsp
+	call	mk_type
+	addq	$8, %rsp
+	cmpl	$1, %eax
+	jbe	1f
+	cmpl	$4, %eax
+	jne	.Lcm_no
+1:	ret
+/* the variable rdi, 0 none, does not have the name of a function */
+.Lcm_var:
+	testq	%rdi, %rdi
+	je	9f
+	pushq	%rdi
+	call	.Lcm_plain
+	popq	%rdi
+	jne	.Lcm_name
+	jmp	.Lcm_no
+/* nor is the name rdi one */
+.Lcm_name:
+	call	rk_hash
+	andl	$8191, %eax
+	leaq	rk_fh(%rip), %rcx
+	btl	%eax, (%rcx)
+	jc	.Lcm_no
+9:	ret
+/* the name rdi is in mk_plains > ZF. Keeps rdi. A point in it, or more than 15 letters: it is not */
+.Lcm_plain:
+	pushq	$0
+	pushq	$0
+	xorl	%ecx, %ecx
+1:	movzbl	(%rdi,%rcx), %eax
+	testl	%eax, %eax
+	je	2f
+	movb	%al, (%rsp,%rcx)
+	incl	%ecx
+	cmpl	$'.', %eax
+	je	.Lcm_no
+	cmpl	$16, %ecx
+	jb	1b
+	popq	%rax
+	popq	%rdx
+	testq	%rdi, %rdi
+	ret
+2:	popq	%rax
+	popq	%rdx
+	leaq	mk_plains(%rip), %rcx
+3:	cmpq	%rax, (%rcx)
+	je	5f
+4:	addq	$16, %rcx
+	cmpq	$0, (%rcx)
+	jne	3b
+	testq	%rdi, %rdi			/* it is not 0 */
+	ret
+5:	cmpq	%rdx, 8(%rcx)
+	jne	4b
+	ret
+/* the expression rdi */
+.Lcm_e:	testq	%rdi, %rdi
+	je	9b
+	movl	(%rdi), %eax
+	cmpl	$1, %eax
+	jbe	9b
+	cmpl	$8, %eax
+	je	9b
+	cmpl	$9, %eax
+	je	9b
+	cmpl	$2, %eax
+	jne	1f
+	movq	16(%rdi), %rdi
+	call	.Lcm_plain			/* only for the point in it */
+	jmp	.Lcm_name
+1:	incl	%r15d
+	cmpl	$200, %r15d
+	ja	.Lcm_no
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	movq	%rdi, %r12
+	cmpl	$4, %eax
+	je	2f
+	cmpl	$5, %eax
+	je	2f
+	cmpl	$15, %eax
+	je	2f
+	cmpl	$11, %eax
+	je	3f
+	movq	72(%r12), %r13
+	movl	80(%r12), %r14d
+	cmpl	$7, %eax
+	je	4f
+	movq	32(%r12), %r13
+	movl	40(%r12), %r14d
+	cmpl	$10, %eax
+	je	4f
+	cmpl	$3, %eax
+	jne	.Lcm_no
+	movq	24(%r12), %rdi			/* f(a) */
+	call	.Lcm_plain
+	je	4f
+	call	mk_who
+	testl	%eax, %eax
+	js	.Lcm_no
+4:	decl	%r14d
+	js	5f
+	movq	(%r13), %rdi
+	addq	$8, %r13
+	call	.Lcm_e
+	jmp	4b
+2:	movq	56(%r12), %rdi
+	call	.Lcm_e
+3:	movq	48(%r12), %rdi
+	call	.Lcm_e
+5:	decl	%r15d
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	ret
+/* the pattern rdi */
+.Lcm_pp:
+	pushq	%r12
+	pushq	%r13
+	movq	%rdi, %r12
+	movslq	40(%r12), %r13
+	movl	(%r12), %eax
+	cmpl	$14, %eax
+	je	2f
+	cmpl	$15, %eax
+	je	1f
+	cmpl	$2, %eax
+	jne	9f
+	movq	16(%r12), %rdi
+	call	.Lcm_var
+	jmp	9f
+1:	decq	%r13
+	js	9f
+	movq	24(%r12), %rax
+	movq	(%rax,%r13,8), %rdi
+	call	.Lcm_pp
+	jmp	1b
+2:	decq	%r13
+	js	9f
+	movq	32(%r12), %rax
+	movq	(%rax,%r13,8), %rdi
+	cmpb	$'#', (%rdi)
+	je	2b
+	call	.Lcm_var
+	jmp	2b
+9:	popq	%r13
+	popq	%r12
+	ret
+/* the esi statements rdi */
+.Lcm_ps:
+	testq	%rdi, %rdi
+	je	99f
+	incl	%r15d
+	cmpl	$200, %r15d
+	ja	.Lcm_no
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	movq	%rdi, %r12
+	movl	%esi, %r13d
+1:	decl	%r13d
+	js	9f
+	movl	(%r12), %eax
+	decl	%eax
+	cmpl	$1, %eax
+	ja	2f
+	movq	8(%r12), %rdi
+	call	.Lcm_var
+2:	movq	112(%r12), %rdi
+	call	.Lcm_var
+	movq	16(%r12), %rdi
+	call	.Lcm_e
+	movq	24(%r12), %rdi
+	call	.Lcm_e
+	movq	120(%r12), %rdi
+	call	.Lcm_e
+	movl	104(%r12), %r14d
+3:	decl	%r14d
+	js	4f
+	movq	80(%r12), %rax
+	movq	(%rax,%r14,8), %rdi
+	call	.Lcm_pp
+	movq	88(%r12), %rax
+	movq	(%rax,%r14,8), %rdi
+	movq	96(%r12), %rax
+	movl	(%rax,%r14,4), %esi
+	call	.Lcm_ps
+	jmp	3b
+4:	movq	32(%r12), %rdi
+	movl	40(%r12), %esi
+	call	.Lcm_ps
+	movq	48(%r12), %rdi
+	movl	56(%r12), %esi
+	call	.Lcm_ps
+	movq	64(%r12), %rdi
+	movl	72(%r12), %esi
+	call	.Lcm_ps
+	subq	$-128, %r12
+	jmp	1b
+9:	decl	%r15d
+	popq	%r14
+	popq	%r13
+	popq	%r12
+99:	ret
+	.section .rodata
+	.balign	8
+mk_plains:					/* what they give has only the marks of what they get, and nothing hurts there without a mark: those that are used most, first */
+	.irp	n, print, str_concat, str_int, str_len, len, get, push, range, str_join, str_slice, str_contains, str_find, str_count, str_split, str_replace, str_trim, str_upper, str_lower
+8:	.ascii	"\n"
+	.skip	16-(.-8b), 0
+	.endr
+	.irp	n, str_chr, str_float, str_format, join3, list_set, list_slice, list_rev, list_sort, list_sum, map_new, map_set, map_get, map_or, keys, json_stringify, assert, args, abs, clamp
+8:	.ascii	"\n"
+	.skip	16-(.-8b), 0
+	.endr
+	.irp	n, pow, sqrt, sin, cos, floor, ceil, to_float, to_int, F_of, now_ms, exit, random_int, random_seed, write_file, Some, Ok, Err
+8:	.ascii	"\n"
+	.skip	16-(.-8b), 0
+	.endr
+	.quad	0
+	.text
+
 /* all of the program that is loaded, once its types are right (load_pipeline) */
 	.globl	mk_run
 	.type	mk_run, @function
 mk_run:
 	cmpq	$0, cmd_path(%rip)		/* our own commands were looked at by the tests, and what --aot builds just before */
+	jne	99f
+	call	mk_calm
+	testl	%eax, %eax
 	jne	99f
 	pushq	%rbx
 	pushq	%rbp
@@ -5664,6 +6321,9 @@ mk_way:	.skip	400
 	.section .rodata
 mk_main: .string "main"
 mk_ret:	.string	"ret"
+mk_optn: .string "Option"
+mk_resn: .string "Result"
+mk_nofor: .string "E343: `V` in a type does not say for what somebody looked at it, and it promises nothing: write V[S,path], V[S,sql], V[S,shell], V[S,program], V[S,html] or V[S,url]"
 mk_pn:	.string	"Some", "Ok", "Err", ""
 mk_nobody: .string "a function that nobody knows"
 mk_cfn:	.string	"ffi_call"
@@ -5764,7 +6424,8 @@ mk_names:
 	MK	m-, list_map
 	MK	n-, map_new
 	MK	q-, map_set
-	MK	o-, map_get, map_or
+	MK	o-, map_or
+	MK	{-, map_get
 	MK	k-, keys
 	MK	h-, ffi_sym
 	MK	i-, ffi_call, ffi_int, ffi_callf

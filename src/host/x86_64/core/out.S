@@ -1107,6 +1107,7 @@ pf_cut:					/* rax as wide as it was said */
 	leaq	pf_inf(%rip), %rdx
 	je	51f
 	leaq	pf_nan(%rip), %rdx
+	movl	$0, 24(%rsp)			/* what is no number has no sign that says anything */
 51:	testl	$32, %ebp
 	je	52f
 	addq	$4, %rdx

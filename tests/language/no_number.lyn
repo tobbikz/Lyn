@@ -1,0 +1,223 @@
+// expect: bad: 0 of 2880
+// expect: [nan,inf,-inf] [null,null,null]
+// What is no number (NaN) is not equal to anything, nor to itself, and it is not less nor more: == < <= > >= are false with it and != is true, as IEEE 754
+// says. By each way in which the compiler makes a comparison: a value, a condition, the other way round, with `and` and `or`, in loops, over a list, what a
+// loop chooses, and where nobody knows the type before. With the infinities, both zeros and a number beside it.
+m/no_number
+f/v0(a:F,b:F)>B{^a==b}
+f/c0(a:F,b:F)>B{?a==b{^true} ^false}
+f/n0(a:F,b:F)>B{?not (a==b){^false} ^true}
+f/t0(a:F,b:F)>B{x:=0
+  ?a==b{x=1}:{^false}
+  ^x==1}
+f/e0(a:F,b:F)>B{x:=0
+  ?a==b and x==0{x=1}
+  ^x==1}
+f/o0(a:F,b:F)>B{x:=0
+  ?x==5 or a==b{x=1}
+  ^x==1}
+f/l0(a:F,b:F)>B{t:=0 i:=0
+  @i<40{?a==b{t=t+1} i=i+1}
+  ^t==40}
+f/w0(a:F,b:F)>B{i:=0
+  @a==b and i<40{i=i+1}
+  ^i==40}
+f/x0(a:F,b:F)>B{l:=[] %i~range(0,40){l=push(l,a)} t:=0
+  %x~l{?x==b{t=t+1}}
+  ^t==40}
+f/y0(a:F,b:F)>B{l:=[] %i~range(0,40){l=push(l,a)} t:=0.0
+  %x~l{?x==b{t=t+1.0}}
+  ^t==40.0}
+f/u0(l:L)>B{^get(l,0)==get(l,1)}
+f/z0(a:F,b:F)>B{m:=2.0
+  ?a==b{m=3.0}
+  ^m==3.0}
+f/v1(a:F,b:F)>B{^a!=b}
+f/c1(a:F,b:F)>B{?a!=b{^true} ^false}
+f/n1(a:F,b:F)>B{?not (a!=b){^false} ^true}
+f/t1(a:F,b:F)>B{x:=0
+  ?a!=b{x=1}:{^false}
+  ^x==1}
+f/e1(a:F,b:F)>B{x:=0
+  ?a!=b and x==0{x=1}
+  ^x==1}
+f/o1(a:F,b:F)>B{x:=0
+  ?x==5 or a!=b{x=1}
+  ^x==1}
+f/l1(a:F,b:F)>B{t:=0 i:=0
+  @i<40{?a!=b{t=t+1} i=i+1}
+  ^t==40}
+f/w1(a:F,b:F)>B{i:=0
+  @a!=b and i<40{i=i+1}
+  ^i==40}
+f/x1(a:F,b:F)>B{l:=[] %i~range(0,40){l=push(l,a)} t:=0
+  %x~l{?x!=b{t=t+1}}
+  ^t==40}
+f/y1(a:F,b:F)>B{l:=[] %i~range(0,40){l=push(l,a)} t:=0.0
+  %x~l{?x!=b{t=t+1.0}}
+  ^t==40.0}
+f/u1(l:L)>B{^get(l,0)!=get(l,1)}
+f/z1(a:F,b:F)>B{m:=2.0
+  ?a!=b{m=3.0}
+  ^m==3.0}
+f/v2(a:F,b:F)>B{^a<b}
+f/c2(a:F,b:F)>B{?a<b{^true} ^false}
+f/n2(a:F,b:F)>B{?not (a<b){^false} ^true}
+f/t2(a:F,b:F)>B{x:=0
+  ?a<b{x=1}:{^false}
+  ^x==1}
+f/e2(a:F,b:F)>B{x:=0
+  ?a<b and x==0{x=1}
+  ^x==1}
+f/o2(a:F,b:F)>B{x:=0
+  ?x==5 or a<b{x=1}
+  ^x==1}
+f/l2(a:F,b:F)>B{t:=0 i:=0
+  @i<40{?a<b{t=t+1} i=i+1}
+  ^t==40}
+f/w2(a:F,b:F)>B{i:=0
+  @a<b and i<40{i=i+1}
+  ^i==40}
+f/x2(a:F,b:F)>B{l:=[] %i~range(0,40){l=push(l,a)} t:=0
+  %x~l{?x<b{t=t+1}}
+  ^t==40}
+f/y2(a:F,b:F)>B{l:=[] %i~range(0,40){l=push(l,a)} t:=0.0
+  %x~l{?x<b{t=t+1.0}}
+  ^t==40.0}
+f/u2(l:L)>B{^get(l,0)<get(l,1)}
+f/z2(a:F,b:F)>B{m:=2.0
+  ?a<b{m=3.0}
+  ^m==3.0}
+f/v3(a:F,b:F)>B{^a<=b}
+f/c3(a:F,b:F)>B{?a<=b{^true} ^false}
+f/n3(a:F,b:F)>B{?not (a<=b){^false} ^true}
+f/t3(a:F,b:F)>B{x:=0
+  ?a<=b{x=1}:{^false}
+  ^x==1}
+f/e3(a:F,b:F)>B{x:=0
+  ?a<=b and x==0{x=1}
+  ^x==1}
+f/o3(a:F,b:F)>B{x:=0
+  ?x==5 or a<=b{x=1}
+  ^x==1}
+f/l3(a:F,b:F)>B{t:=0 i:=0
+  @i<40{?a<=b{t=t+1} i=i+1}
+  ^t==40}
+f/w3(a:F,b:F)>B{i:=0
+  @a<=b and i<40{i=i+1}
+  ^i==40}
+f/x3(a:F,b:F)>B{l:=[] %i~range(0,40){l=push(l,a)} t:=0
+  %x~l{?x<=b{t=t+1}}
+  ^t==40}
+f/y3(a:F,b:F)>B{l:=[] %i~range(0,40){l=push(l,a)} t:=0.0
+  %x~l{?x<=b{t=t+1.0}}
+  ^t==40.0}
+f/u3(l:L)>B{^get(l,0)<=get(l,1)}
+f/z3(a:F,b:F)>B{m:=2.0
+  ?a<=b{m=3.0}
+  ^m==3.0}
+f/v4(a:F,b:F)>B{^a>b}
+f/c4(a:F,b:F)>B{?a>b{^true} ^false}
+f/n4(a:F,b:F)>B{?not (a>b){^false} ^true}
+f/t4(a:F,b:F)>B{x:=0
+  ?a>b{x=1}:{^false}
+  ^x==1}
+f/e4(a:F,b:F)>B{x:=0
+  ?a>b and x==0{x=1}
+  ^x==1}
+f/o4(a:F,b:F)>B{x:=0
+  ?x==5 or a>b{x=1}
+  ^x==1}
+f/l4(a:F,b:F)>B{t:=0 i:=0
+  @i<40{?a>b{t=t+1} i=i+1}
+  ^t==40}
+f/w4(a:F,b:F)>B{i:=0
+  @a>b and i<40{i=i+1}
+  ^i==40}
+f/x4(a:F,b:F)>B{l:=[] %i~range(0,40){l=push(l,a)} t:=0
+  %x~l{?x>b{t=t+1}}
+  ^t==40}
+f/y4(a:F,b:F)>B{l:=[] %i~range(0,40){l=push(l,a)} t:=0.0
+  %x~l{?x>b{t=t+1.0}}
+  ^t==40.0}
+f/u4(l:L)>B{^get(l,0)>get(l,1)}
+f/z4(a:F,b:F)>B{m:=2.0
+  ?a>b{m=3.0}
+  ^m==3.0}
+f/v5(a:F,b:F)>B{^a>=b}
+f/c5(a:F,b:F)>B{?a>=b{^true} ^false}
+f/n5(a:F,b:F)>B{?not (a>=b){^false} ^true}
+f/t5(a:F,b:F)>B{x:=0
+  ?a>=b{x=1}:{^false}
+  ^x==1}
+f/e5(a:F,b:F)>B{x:=0
+  ?a>=b and x==0{x=1}
+  ^x==1}
+f/o5(a:F,b:F)>B{x:=0
+  ?x==5 or a>=b{x=1}
+  ^x==1}
+f/l5(a:F,b:F)>B{t:=0 i:=0
+  @i<40{?a>=b{t=t+1} i=i+1}
+  ^t==40}
+f/w5(a:F,b:F)>B{i:=0
+  @a>=b and i<40{i=i+1}
+  ^i==40}
+f/x5(a:F,b:F)>B{l:=[] %i~range(0,40){l=push(l,a)} t:=0
+  %x~l{?x>=b{t=t+1}}
+  ^t==40}
+f/y5(a:F,b:F)>B{l:=[] %i~range(0,40){l=push(l,a)} t:=0.0
+  %x~l{?x>=b{t=t+1.0}}
+  ^t==40.0}
+f/u5(l:L)>B{^get(l,0)>=get(l,1)}
+f/z5(a:F,b:F)>B{m:=2.0
+  ?a>=b{m=3.0}
+  ^m==3.0}
+/// what has to come out: r and s say where each one is in order, -1 it is no number
+f/want(k:I,r:I,s:I)>B{
+  ?k==0{^r==s and r>=0}
+  ?k==1{^r!=s or r<0}
+  ?k==2{^r<s and r>=0}
+  ?k==3{^r<=s and r>=0}
+  ?k==4{^r>s and s>=0}
+  ?k==5{^r>=s and s>=0}
+  ^false
+}
+f/all(k:I,a:F,b:F)>L[B]{
+  ?k==0{^[v0(a,b),c0(a,b),n0(a,b),t0(a,b),e0(a,b),o0(a,b),l0(a,b),w0(a,b),x0(a,b),y0(a,b),z0(a,b),u0([a,b])]}
+  ?k==1{^[v1(a,b),c1(a,b),n1(a,b),t1(a,b),e1(a,b),o1(a,b),l1(a,b),w1(a,b),x1(a,b),y1(a,b),z1(a,b),u1([a,b])]}
+  ?k==2{^[v2(a,b),c2(a,b),n2(a,b),t2(a,b),e2(a,b),o2(a,b),l2(a,b),w2(a,b),x2(a,b),y2(a,b),z2(a,b),u2([a,b])]}
+  ?k==3{^[v3(a,b),c3(a,b),n3(a,b),t3(a,b),e3(a,b),o3(a,b),l3(a,b),w3(a,b),x3(a,b),y3(a,b),z3(a,b),u3([a,b])]}
+  ?k==4{^[v4(a,b),c4(a,b),n4(a,b),t4(a,b),e4(a,b),o4(a,b),l4(a,b),w4(a,b),x4(a,b),y4(a,b),z4(a,b),u4([a,b])]}
+  ?k==5{^[v5(a,b),c5(a,b),n5(a,b),t5(a,b),e5(a,b),o5(a,b),l5(a,b),w5(a,b),x5(a,b),y5(a,b),z5(a,b),u5([a,b])]}
+  ^[]
+}
+f/main()>U/io{
+  big:=1.0
+  %i~range(0,40){big=big*1000000000.0}
+  no:=big-big
+  xs:=[no,0.0-big,0.0,0.0*(0.0-1.0),1.5,big]
+  at:=[0-1,0,1,1,2,3]
+  bad:=0
+  n:=0
+  %k~range(0,6){
+    %i~range(0,6){
+      %j~range(0,6){
+        way:=0
+        %x~all(k,get(xs,i),get(xs,j)){
+          n=n+1
+          ?x!=want(k,get(at,i),get(at,j)){bad=bad+1 print([k,i,j,way])}
+          way=way+1
+        }
+        ?k==0{
+          n=n+8
+          e:=want(0,get(at,i),get(at,j))
+          a:=get(xs,i)
+          b:=get(xs,j)
+          %x~[[a]==[b],[1.0,a]==[1.0,b],[[a]]==[[b]],Some(a)==Some(b),map_set(map_new(),"a",a)==map_set(map_new(),"a",b),([a]!=[b])==false,([[a],[b]]==[[b],[a]]),[a,b]==[b,a]]{?x!=e{bad=bad+1 print(["inside",i,j])}}
+        }
+      }
+    }
+  }
+  print(str_join(["bad: ",str_int(bad)," of ",str_int(n)],""))
+  print(str_join([str_replace(str_join([json_stringify([str_float(no),str_float(big),str_float(0.0-big)])],""),"\"",""),json_stringify([no,big,0.0-big])]," "))
+}

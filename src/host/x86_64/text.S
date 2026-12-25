@@ -1416,7 +1416,7 @@ cc_tab:						/* `/` is any number */
 	.irp	n, 1py_call, 1sql_eval, 1sh_eval, 1js_eval, 1c_eval, 1asm_eval, 1pg_eval, 1lua_eval, 1perl_eval, 1deno_eval, 1html_eval, 1css_eval, 2html_write, 2css_write, 1browser_eval, 1assert, 1str_int, 2wrapping_add, 2wrapping_sub, 2wrapping_mul, 1is_foreign
 	.string	"\n"
 	.endr
-	.irp	n, 1len, 3list_set, 1list_pop, 3list_slice, 1str_float, 5intent, 1intent_ok, 1intent_wire, 1intent_parse, 2list_map, 2list_filter, 0map_new, 3map_set, 2map_get, 1json_parse, 1json_stringify, 2str_format, /grad, /jvp, /grad_rev, /vjp, 2get, 2range, 1loan, 1Some, 1Ok, 1Err
+	.irp	n, 1len, 3list_set, 1list_pop, 3list_slice, 1str_float, 5intent, 1intent_ok, 1intent_wire, 1intent_parse, 2list_map, 2list_filter, 0map_new, 3map_set, 2map_get, 1json_parse, 1json_stringify, 2str_format, /grad, /jvp, /grad_rev, /vjp, 2get, 2range, 1loan, 2or_else, 1Some, 1Ok, 1Err
 	.string	"\n"
 	.endr
 	.byte	0
