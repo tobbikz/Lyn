@@ -1,0 +1,36 @@
+// expect: ok
+// limit: 30
+// E311 of a variable: --check knows where nothing gives it a value, and where only a block that may not be gone into does (a warning), by each way that a value
+// can come. What it says is what the program says when it gets there; None is a value in any place.
+m/unbound_ways
+i/proc
+i/sys
+
+/// statements, and what is said of them: "ok" when they are right
+f/rows()>L[L[S]]{
+  ^[["print(a)","E311: unbound a"],["%i~range(0,k){?i==1{next} print(i)}","E311: unbound next (it is a name as any other: the next round of a loop is `continue`)"],["next=1","`continue`)"],["next:=1\nprint(next)","ok"],["print(nexts)","E311: unbound nexts (in"],["a=1","E311: unbound a"],["print(a)\na:=1","E311: unbound a"],["?k==1{a:=1}\nprint(a)","warning: `a`"],["?k==1{a:=1}:{a:=2}\nprint(a)","ok"],["?k==1{a:=1}:{exit(0)}\nprint(a)","warning: `a`"],
+    ["?k==1{a:=1}:{^0}\nprint(a)","ok"],["?k==1{^0}:{a:=1}\nprint(a)","ok"],["%i~range(0,k){a:=1}\nprint(a)","warning: `a`"],["%i~range(0,k){print(i)}\nprint(i)","E311: unbound i"],["%i~range(0,3){?i==1{print(a)}\na:=i}","warning: `a`"],
+    ["@k<0{a:=1}\nprint(a)","warning: `a`"],["@k<0{print(a)}","E311: unbound a"],["#k{1>{a:=1} _>{a:=2}}\nprint(a)","ok"],["#k{1>{a:=1} 2>{a:=2}}\nprint(a)","warning: `a`"],["#k{1>{a:=1} _>{print(k)}}\nprint(a)","warning: `a`"],
+    ["#o{Some(v)>{print(v)} _>{print(k)}}","ok"],["#o{Some(v)>{print(v)} _>{print(v)}}","E311: unbound v"],["#o{Some(v)>{print(v)} _>{print(k)}}\nprint(v)","E311: unbound v"],
+    ["h:=|x|x+a\nprint(h(1))","E311: unbound a"],["h:=|x|x+a\na:=1\nprint(k)","ok"],["h:=|x|{y:=x ^y}\nprint(h(1))","ok"],["h:=|x|{?x==1{y:=x}\n^x}\nprint(h(1))\nprint(y)","E311: unbound y"],["h:=|x|{g:=|z|z+x+w ^g(1)}\nprint(h(1))","E311: unbound w"],
+    ["print(None)","ok"],["print(ways)","E311: unbound ways"],["print(k.m())","ok"],["a:=a","E311: unbound a"],["%a~range(0,2){print(a)}\n%a~range(0,2){print(a)}","ok"],["%k~range(0,2){print(k)}\nprint(k)","ok"]]
+}
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  file:=sys.join(sys.own_tmp("lyn_unbound_ways"),str_concat(str_int(sys.pid()),".lyn"))
+  bad:=0
+  %w~rows(){
+    write_file(file,str_join(["m/a\nf/I.m(self:I)>I{^self}\nf/g(k:I,o:Json)>I/io{\n",get(w,0),"\n^1\n}\nf/main()>U/io{\n}\n"],""))
+    r:=proc.run([me,"--check",file],[],"",20000)
+    said:=get(r,1)
+    good:=str_contains(said,get(w,1))
+    ?get(w,1)=="ok"{good=said=="check ok\n"}
+    wrong:=str_slice(get(w,1),0,4)=="E311" or get(w,1)=="`continue`)"
+    ?good==false or (get(r,0)=="0")==wrong{
+      bad=bad+1
+      print(str_join([get(w,0),get(r,0),said]," | "))
+    }
+  }
+  gone:=sys.unlink(file)
+  ?bad==0{print("ok")}
+}

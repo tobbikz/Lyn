@@ -1,0 +1,172 @@
+// expect: bad: 0
+// limit: 60
+// The verifiers of std/verify.lyn, against somebody who wants to go around them: what each one gives for good things, that it gives "" for the bad ones,
+// and what really happens with a file, a link, sqlite3 and an address.
+m/verify_ready
+i/verify
+i/sys
+i/proc
+i/http
+f/bytes(xs:L[I])>S/io{
+  b:=ffi_mem(len(xs)+1)
+  i:=0
+  r:=0
+  @i<len(xs){r=ffi_put(b,i,1,get(xs,i)) i=i+1}
+  s:=ffi_str(b)
+  r=ffi_free(b)
+  ^s
+}
+f/same(what:S,got:S,want:S)>I/io{
+  ?got==want{^0}
+  print(str_join(["FAIL ",what,": got <",got,"> want <",want,">"],""))
+  ^1
+}
+f/long(c:S,n:I)>S{
+  xs:=[]
+  @len(xs)<n{xs=push(xs,c)}
+  ^str_join(xs,"")
+}
+/// no name of these is good, in any system, for file_name nor for below
+f/never()>L[S]/io{
+  out:=["","..","../a","a/../../b","/etc/passwd","a/..","..\\a","a\\b","C:\\a","C:a","c:/a","a:b","a.txt::$DATA","con","CON","con.txt","NUL","nul.tar.gz","aux ","a/NUL","COM1","com¹.txt","LPT9","CONIN$","a. ","a.","a ",
+    ".. ","... ","../","a\nb","a\tb","a\rb","a\"b","a<b","a>b","a|b","a?b","a*b","//server/share","\\\\server\\share","\\\\?\\C:\\a","a/../b"]
+  out=push(push(out,long("a",256)),long("ab/",1400))
+  // two bytes that some read as / or .  half a letter  a byte by itself  half of a pair of UTF-16  too big
+  %b~[[192,175],[193,156],[192,174,192,174,47,97],[224,128,175],[195],[97,226,128],[128],[255],[237,160,128],[244,144,128,128],[127],[27,91,50,74],[194,133]]{out=push(out,str_concat("a",bytes(b)))}
+  // turns the order around, not seen, a mark at the beginning
+  %c~[8238,8203,8206,8294,65279,173,917569]{out=push(out,str_join(["a",str_chr(c),"b"],""))}
+  ^out
+}
+f/names(d:S)>I/io,fs{
+  bad:=0
+  %n~never(){
+    bad=bad+same(str_concat("file_name ",n),verify.file_name(n),"")
+    bad=bad+same(str_concat("below ",n),verify.below("/d",n),"")
+    bad=bad+same(str_concat("below_links ",n),verify.below_links("/tmp",n),"")
+  }
+  %n~["/a","a/b","-rf",".htaccess",".","./a"," a","~a"]{bad=bad+same(str_concat("file_name ",n),verify.file_name(n),"")}
+  %n~["a","report 2.pdf","año.txt","日本.txt","a..b","a-b","common","com10","nulo","console.log","%2e%2e","．．","a'b","a;b","$(b)","a&b",long("a",255)]{
+    bad=bad+same("file_name",verify.file_name(n),n)
+    bad=bad+same("below",verify.below("/d",n),str_concat("/d/",n))
+  }
+  bad=bad+same("below a/b",verify.below("/d","a/b"),"/d/a/b")+same("below in no folder",verify.below("","a"),"")
+  // what is good is really there, and nowhere else
+  %n~["a","año.txt","日本.txt","a..b","%2e%2e","．．","a'b","$(b)"]{
+    write_file(verify.below(d,n),"x")
+    bad=bad+same(str_concat("is there ",n),str_int(len(list_dir(d))),"1")
+    ?sys.unlink(verify.below(d,n))==false{bad=bad+same("unlink",n,"")}
+  }
+  ^bad
+}
+f/link(to:S,at:S)>B/io,ffi{^ffi_int(ffi_sym(0,"symlink"),[to,at])==0}
+f/links(d:S)>I/io,fs{
+  in:=sys.join(d,"in")
+  r:=sys.mkdir(in)
+  r=sys.mkdir(sys.join(d,"in2"))
+  r=sys.mkdir(sys.join(in,"sub"))
+  write_file(sys.join(d,"out.txt"),"secret")
+  write_file(sys.join(in,"good.txt"),"good")
+  bad:=same("a good one",read_file(verify.below_links(in,"good.txt")),"good")
+  bad=bad+same("a new one",verify.below_links(in,"sub/new.txt"),str_concat(sys.full(str_concat(in,"/sub")),"/new.txt"))
+  bad=bad+same("no folder",verify.below_links(sys.join(d,"none"),"a"),"")
+  ok:=link("../out.txt",sys.join(in,"l1"))
+  // Windows makes them only for who may, and Wine says that it did
+  ?ok==false or get(sys.look(sys.join(in,"l1"),false),0)!=3{^bad}
+  ok=link(d,sys.join(in,"l2")) and link("../none",sys.join(in,"l3")) and link("../in2",sys.join(in,"l4")) and link("good.txt",sys.join(in,"l5")) and link("l1",sys.join(in,"l6")) and link("l7",sys.join(in,"l7"))
+  %n~["l1","l2/out.txt","l2/in/good.txt","l3","l4","l4/x","l6","l7","l2","sub/../l1"]{bad=bad+same(str_concat("link ",n),verify.below_links(in,n),"")}
+  bad=bad+same("a link that stays",read_file(verify.below_links(in,"l5")),"good")
+  // and below does not look, as it says
+  ^bad+same("below",read_file(verify.below(in,"l1")),"secret")
+}
+f/lists()>I/io{
+  ls:=["ls","wc -l"]
+  bad:=same("path",verify.one_path(["a","b"],"b"),"b")+same("program",verify.one_program(["ls"],"ls "),"")+same("shell",verify.one_shell(ls,"wc -l"),"wc -l")+same("sql",verify.one_sql(["asc","desc"],"desc; drop table a"),"")
+  %x~["","LS","ls\n","ls;id","/bin/ls","../ls","l"]{bad=bad+same(str_concat("shell ",x),verify.one_shell(ls,x),"")}
+  ^bad+same("an empty list",verify.one_shell([],"ls"),"")
+}
+/// the name of a column goes through sqlite and comes back as it was
+f/back(n:S)>S/io{
+  q:=verify.sql_name("sqlite",n)
+  s:=sql_ask(verify.sql("select {} from (select 5 as {}) where {}={}",[q,q,q,verify.sql_int("005",0,9)]),[])
+  ?str_find(s,"[")!=0{^s}
+  ?map_or(get(json_parse(s),0),n,0)==5{^n}
+  ^s
+}
+/// is sqlite3 there?
+f/has()>B/io{^get(proc.run(["sqlite3","--version"],[],"",20000),0)=="0"}
+f/questions()>I/io{
+  bad:=0
+  // half a letter, control, one that turns the order around, longer than PostgreSQL takes
+  %n~["",str_concat("a",bytes([192])),"a\nb",long("a",64),str_concat("a",str_chr(8238))]{%w~["postgres","mysql","sqlite"]{bad=bad+same("sql_name",verify.sql_name(w,n),"")}}
+  bad=bad+same("mysql, two encodings",verify.sql_name("mysql","中`; drop table a"),"")+same("mysql",verify.sql_name("mysql","a`; b"),"`a``; b`")
+  bad=bad+same("postgres",verify.sql_name("postgres","a\"; drop table b; --"),"\"a\"\"; drop table b; --\"")
+  %x~["","-","+1"," 1","1 ","1;","0x10","1e3","1.0","--1","１","11","-1","99999999999999999999999999","1 or 1=1"]{bad=bad+same(str_concat("sql_int ",x),verify.sql_int(x,0,10),"")}
+  bad=bad+same("sql_int",str_join([verify.sql_int("007",0,10),verify.sql_int("-7",0-10,10),verify.sql_int("-0",0,10),verify.sql_int("999999999999999999",0,9223372036854775807)]," "),"7 (-7) 0 999999999999999999")
+  // one that says no makes the whole question "", and so do too many and too few
+  bad=bad+same("sql",verify.sql("a {} b {}",["x",""]),"")+same("sql",verify.sql("a {}",["x","y"]),"")+same("sql",verify.sql("a {} {}",["x"]),"")+same("sql",verify.sql("",[]),"")
+  // - beside -1 would be --1, a comment that takes the rest of the question with it
+  bad=bad+same("sql",verify.sql("select 1 where 5-{}=6",[verify.sql_int("-1",0-9,9)]),"select 1 where 5-(-1)=6")
+  // what comes in a part is not looked at again
+  bad=bad+same("sql",verify.sql("{} {}",[verify.sql_name("postgres","{}"),"y"]),"\"{}\" y")
+  ?has()==false{^bad}
+  bad=bad+same("a number below 0",sql_ask(verify.sql("select count(*) n from (select 1) where 5-{}=0",[verify.sql_int("-1",0-9,9)]),[]),sql_ask("select 0 n",[]))
+  %n~["a","a b","a\"b","a`b","``","a'b","a]b","select","a;drop table t;--","a\\","ñ","1","a.b","/*","?","?1",":a","$x","{}",".shell ls"]{bad=bad+same("sqlite",back(n),n)}
+  ^bad
+}
+f/pages()>I/io{
+  t:="<script>alert('1')</script> & \"x\" ñ\n"
+  bad:=same("text",verify.html_text(t),"&lt;script&gt;alert(&#39;1&#39;)&lt;/script&gt; &amp; &quot;x&quot; ñ\n")
+  bad=bad+same("attr",verify.html_attr("a onx=1 ñ`>"),"a&#32;onx&#61;1&#32;&#241;&#96;&#62;")+same("nothing",verify.html_text(""),"")
+  // half a letter would take the " or the < after it with it
+  %b~[[195],[226,128],[240,159],[192,188],[1],[127],[255]]{bad=bad+same("half",str_int(str_find(verify.html("{}\"",[verify.html_text(bytes(b))]),str_chr(65533))),"0")+same("half attr",str_int(str_find(verify.html_attr(bytes(b)),"&#65533;")),"0")}
+  ^bad+same("html",verify.html_all([verify.html("<p title={}>{}</p>",[verify.html_attr("{}"),verify.html_text("")]),"<br>"]),"<p title=&#123;&#125;></p><br>")+same("html",verify.html("{}",[]),"")
+}
+f/addresses()>I/io{
+  ps:=["https://example.org","https://api.example.org:8443","http://[::1]:80"]
+  bad:=0
+  %u~["","example.org","//example.org/","http://example.org/","https://example.org.evil.org/","https://evil.org/https://example.org","https://example.org@evil.org/","https://evil.org#@example.org/","https://evil.org\\@example.org/",
+    "https://example.org:8443/","https://example.org:/","https://example.org:443@evil.org/","https://example.org:0443/","https://user:pw@example.org/","https://example.org%2eevil.org/","https://example.org%00.evil.org/","https://example.org./","https://api.example.org/",
+    "https://ｅxample.org/","https://exаmple.org/","javascript:alert(1)","JaVaScRiPt://example.org/%0aalert(1)","data:text/html,x"," https://example.org/","https://example.org/ x","https://example.org/\"onx=1","https://example.org/a\nHost: b","https://example.org\t/",
+    "https:///example.org/","https:/example.org/","https:\\\\example.org/","file:///etc/passwd","https://example.org/'","https://exam\nple.org/","ftp://example.org/","https://127.0.0.1/","https://[::1]/","https://2130706433/",long("https://example.org/",500)]{
+    bad=bad+same(str_concat("address ",u),verify.address(ps,u),"")+same(str_concat("web_address ",u),verify.web_address(ps,u),"")
+  }
+  %p~[["https://example.org","https://example.org"],["HTTPS://EXAMPLE.org:443/A?b=c&d=%20#e","https://example.org/A?b=c&d=%20#e"],["https://example.org?@evil.org/","https://example.org/?@evil.org/"],["https://example.org#@evil.org","https://example.org/#@evil.org"],
+    ["https://api.example.org:8443/x","https://api.example.org:8443/x"],["http://[::1]/a@b","http://[::1]/a@b"]]{bad=bad+same("address",verify.address(ps,get(p,0)),get(p,1))+same("web_address",verify.web_address(ps,get(p,0)),get(p,1))}
+  // what web.fetch would ask is the host that was looked at
+  a:=http.address(verify.address(ps,"https://example.org?@evil.org/"))
+  ?verify.address(["https://example.org/"],"https://example.org/a")!="https://example.org/a"{print("a place with / at its end") bad=bad+1}
+  ^bad+same("asked",get(a,1),"example.org")+same("no places",verify.address([],"https://example.org/"),"")
+}
+/// the marks: each one is good for its use and for no other, and its list has to be of the program
+f/marks(d:S,me:S)>I/io,fs{
+  bad:=0
+  at:=sys.join(d,"a.lyn")
+  %c~[["write_file(verify.below(\"/d\",t),t)",""],["write_file(verify.one_path([\"a\"],t),t)",""],["z:=sh_eval(verify.one_shell([\"ls\"],t))",""],["z:=proc_run([verify.one_program([\"ls\"],t),t],\"\")",""],
+    ["z:=sql_eval(verify.sql(\"select {}\",[verify.sql_name(\"sqlite\",t),verify.sql_int(t,1,2),verify.one_sql([\"asc\"],t)]))",""],["z:=html_write(\"a\",verify.html_all([verify.html_text(t),\"<br>\",verify.address([\"https://a\"],t),verify.html(\"{}\",[verify.html_attr(t)])]))",""],
+    ["z:=web.fetch(\"GET\",verify.web_address([\"https://a\"],t),[],\"\",9)",""],["z:=http_get(verify.web_address([\"https://a\"],t))",""],
+    ["z:=http_get(verify.address([\"https://a\"],t))","E341"],["z:=http_get(verify.web_address([t],t))","E340"],["z:=html_write(\"a\",verify.web_address([\"https://a\"],t))","E341"],["z:=http_get(str_concat(\"https://a/\",t))","E340"],
+    ["z:=sh_eval(verify.file_name(t))","E341"],["write_file(verify.html_text(t),t)","E341"],["write_file(verify.one_path([t],t),t)","E340"],["z:=sh_eval(verify.one_shell([t],\"a\"))","E340"],["write_file(verify.below(t,\"a\"),t)","E340"],
+    ["z:=sql_eval(verify.sql(t,[]))","E340"],["z:=sql_eval(verify.sql(\"{}\",[t]))","E340"],["z:=html_write(\"a\",verify.html(\"{}\",[t]))","E340"],["z:=html_write(\"a\",verify.html_all([verify.sql_name(\"mysql\",t)]))","E341"],["z:=html_write(\"a\",verify.address([t],t))","E340"],
+    ["z:=sql_eval(str_concat(\"select \",verify.sql_name(\"mysql\",t)))","E340"],["write_file(sys.join(\"d\",verify.file_name(t)),t)","E340"]]{
+    write_file(at,str_join(["m/a\ni/verify\ni/sys\ni/web\nf/main()>U/io,fs,net{\n  t:=read_file(\"b\")\n  ",get(c,0),"\n}\n"],""))
+    s:=get(proc.run([me,"--check",at],[],"",20000),1)
+    want:="check ok"
+    ?get(c,1)!=""{want=str_concat("lyn: ",get(c,1))}
+    ?str_find(s,want)!=0{bad=bad+same(get(c,0),s,want)}
+  }
+  // a column that is not there is an error: with " sqlite would take its name for a text
+  ?has(){
+    write_file(at,"m/a\ni/verify\nf/main()>U/io{print(sql_ask(verify.sql(\"select {}\",[verify.sql_name(\"sqlite\",\"none\")]),[]))}\n")
+    bad=bad+same("no such column",str_int(str_find(get(proc.run([me,at],[],"",20000),1),"lyn: E519")),"0")
+  }
+  ^bad
+}
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp(str_concat("lyn_verify",str_int(sys.pid())))
+  one:=sys.join(d,"n")
+  r:=sys.mkdir(one)
+  bad:=names(one)+links(d)+lists()+questions()+pages()+addresses()+marks(d,me)
+  ok:=sys.remove_tree(d)
+  print(str_concat("bad: ",str_int(bad)))
+}

@@ -642,24 +642,77 @@ mm_go:					/* r11 is the answer */
 	popq	%rsi
 	popq	%rdi
 	jmp	memrchr
+/* Where the text rsi is in rdi. Its first two bytes are looked for one after the other, 16 at once, and the end of rdi with them: who takes a long text apart asks
+ * again for each piece, and to go to the end each time would be the square of it */
 	FN	strstr
-	pushq	%rbx
-	pushq	%r12
-	pushq	%r13
-	movq	%rdi, %rbx
-	movq	%rsi, %r12
-	call	strlen
-	movq	%rax, %r13
-	movq	%r12, %rdi
-	call	strlen
-	movq	%rbx, %rdi
-	movq	%r13, %rsi
-	movq	%r12, %rdx
-	movq	%rax, %rcx
-	popq	%r13
-	popq	%r12
-	popq	%rbx
-	jmp	memmem
+	movzbl	(%rsi), %eax
+	testl	%eax, %eax
+	je	9f
+	movzbl	1(%rsi), %edx
+	testl	%edx, %edx
+	jne	1f
+	movl	%eax, %esi
+	jmp	strchr
+1:	movd	%eax, %xmm4
+	punpcklbw %xmm4, %xmm4
+	punpcklwd %xmm4, %xmm4
+	pshufd	$0, %xmm4, %xmm4
+	movd	%edx, %xmm5
+	punpcklbw %xmm5, %xmm5
+	punpcklwd %xmm5, %xmm5
+	pshufd	$0, %xmm5, %xmm5
+	pxor	%xmm3, %xmm3
+	movl	%edi, %ecx
+	andl	$15, %ecx
+	andq	$-16, %rdi
+	movl	$-1, %r11d			/* what is before the text does not count */
+	shll	%cl, %r11d
+	xorl	%r10d, %r10d			/* 1: the 16 before end in the first one */
+2:	movdqa	(%rdi), %xmm0
+	movdqa	%xmm0, %xmm1
+	movdqa	%xmm0, %xmm2
+	pcmpeqb	%xmm4, %xmm0
+	pcmpeqb	%xmm5, %xmm1
+	pcmpeqb	%xmm3, %xmm2
+	pmovmskb %xmm0, %eax
+	pmovmskb %xmm1, %edx
+	pmovmskb %xmm2, %r9d
+	andl	%r11d, %eax
+	andl	%r11d, %r9d
+	leal	(%r10,%rax,2), %r8d		/* the second one here, with the first one before it */
+	shrl	$15, %eax
+	movl	%eax, %r10d
+	andl	%edx, %r8d
+	jne	4f
+3:	movl	$-1, %r11d
+	addq	$16, %rdi
+	testl	%r9d, %r9d
+	je	2b
+	xorl	%eax, %eax
+	ret
+4:	testl	%r9d, %r9d			/* only those before its end */
+	je	5f
+	leal	-1(%r9), %edx
+	xorl	%r9d, %edx
+	andl	%edx, %r8d
+	je	3b
+5:	bsfl	%r8d, %ecx
+	leaq	-1(%rdi,%rcx), %rax
+	movl	$2, %ecx
+6:	movzbl	(%rsi,%rcx), %edx
+	testl	%edx, %edx
+	je	8f
+	cmpb	(%rax,%rcx), %dl
+	jne	7f
+	incq	%rcx
+	jmp	6b
+7:	leal	-1(%r8), %edx
+	andl	%edx, %r8d
+	jne	5b
+	jmp	3b
+8:	ret
+9:	movq	%rdi, %rax
+	ret
 
 /* how many bytes at the start of rdi are in the text rsi, or are not */
 	FN	strspn

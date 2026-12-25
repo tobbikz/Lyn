@@ -887,7 +887,7 @@ jrange:
 	.set	PKR, 49				/* and a list of records (recs.S) */
 	.set	PKS, 46				/* whole numbers of 4 bytes: what a long range gives. Who wants 8 asks nat_wide */
 /* rdi an expression, esi the variable that gets it > eax 1 range(a,b)  2 push(itself,x)  3 str_concat(itself,x), or
- * with another one in the place of itself  4 map_set(itself,k,v)  0 another thing */
+ * with another one in the place of itself  4 map_set(itself,k,v)  7 list_set(itself,i,v)  0 another thing */
 jpackable:
 	pushq	%rbx
 	pushq	%r12
@@ -909,6 +909,13 @@ jpackable:
 	movl	$5, %eax
 	testl	%edx, %edx
 	je	9f
+	movq	24(%rbx), %rdi
+	leaq	n_listset(%rip), %rsi
+	call	qcmp
+	movl	$7, %edx
+	testl	%eax, %eax
+	leaq	n_listset(%rip), %rsi
+	je	12f
 	leaq	n_mapset(%rip), %rsi
 	movl	$4, %edx
 	jmp	12f
@@ -5130,7 +5137,7 @@ jpacks:
 	testl	$1, 12(%r11)
 	je	8b
 	cmpl	$4, %edx
-	je	4f
+	jae	4f
 	pushq	%rbp				/* what goes after it: all of it is worked out before */
 	movq	%rsp, %rbp
 	movq	%rbx, %r12
@@ -5159,7 +5166,13 @@ jpacks:
 	movq	%rbp, %rsp
 	popq	%rbp
 	jmp	7b
-4:	movq	32(%rbx), %rax
+4:	leaq	nat_mapput(%rip), %rcx
+	leaq	nat_listput(%rip), %rax
+	cmpl	$7, %edx
+	cmove	%rax, %rcx
+	pushq	%rcx
+	pushq	%rcx
+	movq	32(%rbx), %rax
 	movq	8(%rax), %rdi
 	call	jother
 	movq	%rax, %r12
@@ -5172,7 +5185,9 @@ jpacks:
 	JM	0x8d, 6, W
 	movq	%r14, %rsi
 	JM	0x8d, 7, W
-	CALLS	nat_mapput
+	popq	%rdi
+	popq	%rdi
+	call	jcallq
 	jmp	7b
 /* the value of rdi, somewhere that is not the variable r13d > rax */
 jother:	cmpl	$2, (%rdi)
@@ -6030,18 +6045,20 @@ jfastloop:
 	movl	$1, jregion(%rip)
 	movl	$0, jrets(%rip)
 	leaq	jv(%rip), %r11
-	movl	jn(%rip), %ecx
+	movl	jn(%rip), %ecx			/* 0: a loop that has no end, in a function with no variables */
+	jmp	11f
 1:	movl	$0, 24(%r11)
 	movl	$-1, 28(%r11)
 	addq	$32, %r11
-	decl	%ecx
-	jne	1b
+11:	decl	%ecx
+	jns	1b
 	movl	$1, jmul(%rip)
 	movq	%rbx, %rdi
 	movl	$1, %esi
 	call	juses
 	leaq	jv(%rip), %r11			/* all that it uses are numbers */
 	movl	jn(%rip), %ecx
+	jmp	4f
 2:	cmpl	$0, 24(%r11)
 	je	3f
 	movl	8(%r11), %eax
@@ -6052,8 +6069,8 @@ jfastloop:
 	cmpl	$4, %eax
 	jne	jno
 3:	addq	$32, %r11
-	decl	%ecx
-	jne	2b
+4:	decl	%ecx
+	jns	2b
 	call	jregions			/* the four that it uses most */
 	movl	jregs(%rip), %ebp
 	xorl	%r14d, %r14d			/* what was in those registers, and in r12 always */
@@ -8065,6 +8082,17 @@ nat_room:
 	addq	$8, %rsp
 	ret
 
+/* the code of the function rdi, for who only asks if it can be made (names.S) */
+	.globl	nat_one
+nat_one:
+	pushq	%rdi
+	call	nat_boot
+	movl	$3, %esi
+	call	nat_pages
+	movl	$1, jplain(%rip)
+	popq	%rdi
+	jmp	jcompile
+
 /* the code of every function, for an image: rdi where it says how much: 0 bytes of the table  8 of the code (0 none) */
 	.globl	nat_all
 	.type	nat_all, @function
@@ -9831,6 +9859,111 @@ nat_push:
 jn_push: .string "E319: `push` takes L as argument 1, and here it gets %s"
 	.text
 
+/* l = list_set(l, i, v): rdi the variable, rsi rdx values that are not it. A list of numbers that only this variable has gets it where it is; one that others have
+ * is copied the first time, as numbers together. The rest, and what is wrong, is as list_set says it */
+	.type	nat_listput, @function
+nat_listput:
+	cmpl	$1, (%rsi)
+	jne	9f
+	movslq	32(%rdi), %r8
+	movq	8(%rsi), %rcx
+	cmpq	%r8, %rcx
+	jae	9f
+	call	nat_wide
+	movl	(%rdi), %eax
+	subl	$PKI, %eax
+	jb	4f
+	cmpl	$PKF-PKI, %eax
+	ja	9f
+	leal	1(,%rax,4), %eax		/* 1 I, 5 F */
+	cmpl	(%rdx), %eax
+	jne	9f
+	cmpq	$1, 16(%rdi)
+	jne	3f
+2:	movq	24(%rdi), %rax
+	movq	8(%rdx), %r8
+	movq	%r8, (%rax,%rcx,8)
+	ret
+3:	pushq	%rdi				/* others have them too */
+	pushq	%rdx
+	pushq	%rcx
+	movq	%r8, %rsi
+	call	nat_wants
+	popq	%rcx
+	popq	%rdx
+	popq	%rdi
+	jmp	2b
+4:	cmpl	$4, (%rdi)			/* a list like any other: are all of them numbers of this kind? */
+	jne	9f
+	movl	(%rdx), %eax
+	cmpl	$1, %eax
+	je	5f
+	cmpl	$5, %eax
+	jne	9f
+5:	movq	24(%rdi), %r9
+	movq	%r8, %r10
+6:	cmpl	%eax, (%r9)
+	jne	9f
+	addq	$40, %r9
+	decq	%r10
+	jne	6b
+	pushq	%rdi
+	pushq	%rdx
+	pushq	%rcx
+	pushq	%rax
+	pushq	%r8
+	leaq	(,%r8,8), %rdi
+	call	gc_rawn
+	popq	%r8
+	popq	%rcx
+	movq	16(%rsp), %rdi
+	movq	24(%rdi), %rsi
+	xorl	%edx, %edx
+7:	movq	8(%rsi), %r9
+	movq	%r9, (%rax,%rdx,8)
+	addq	$40, %rsi
+	incq	%rdx
+	cmpq	%r8, %rdx
+	jb	7b
+	shrl	$2, %ecx
+	addl	$PKI, %ecx
+	movq	%rcx, (%rdi)
+	movq	%r8, 8(%rdi)
+	movq	$1, 16(%rdi)
+	movq	%rax, 24(%rdi)
+	movq	%r8, 32(%rdi)
+	popq	%rcx
+	popq	%rdx
+	popq	%rdi
+	jmp	2b
+9:	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	subq	$48, %rsp
+	movq	%rdi, %rbx
+	movq	%rsi, %r12
+	movq	%rdx, %r13
+	cmpl	$PKI, (%rbx)
+	jb	91f
+	call	nat_unpack
+91:	movq	%rsp, %rdi
+	leaq	n_listset(%rip), %rsi
+	movq	%rbx, %rdx
+	movq	%r12, %rcx
+	movq	%r13, %r8
+	call	wkit
+	movups	(%rsp), %xmm0
+	movups	16(%rsp), %xmm1
+	movq	32(%rsp), %rax
+	movups	%xmm0, (%rbx)
+	movups	%xmm1, 16(%rbx)
+	movq	%rax, 32(%rbx)
+	addq	$48, %rsp
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+
 /* the value of the variable at rsi goes to the variable at rdi too. Numbers together stay so: they are of both, so of none (16 is 0). Who wants to write there
  * makes some of its own, as with those that nat_grows finds; the collector takes them when nobody has them */
 	.type	nat_share, @function
@@ -10092,6 +10225,7 @@ jn_len:	.string	"len"
 jn_slen: .string "str_len"
 n_concat: .string "str_concat"
 n_mapset: .string "map_set"
+n_listset: .string "list_set"
 	.text
 
 /* rcx bytes at rax, the first the highest > rax */
@@ -10238,9 +10372,8 @@ nat_name:
 	call	surf_unbound
 	testl	%eax, %eax
 	jne	9f
-	leaq	n_unb(%rip), %rdi
 	movq	%r12, %rsi
-	xorl	%eax, %eax
+	call	unb_text
 	call	die
 9:	movq	%rbx, %rax
 	UNFRAME
@@ -10249,9 +10382,26 @@ nat_unbound1:
 	movq	%rdi, %rsi
 nat_unbound:					/* rsi a name */
 	andq	$-16, %rsp
+	call	unb_text
+	call	die
+/* nobody gave a value to the name rsi: what die says of it > rdi. Keeps rsi */
+	.globl	unb_text
+	.type	unb_text, @function
+unb_text:
 	leaq	n_unb(%rip), %rdi
 	xorl	%eax, %eax
-	call	die
+	cmpb	$'n', 0(%rsi)
+	jne	1f
+	cmpb	$'e', 1(%rsi)
+	jne	1f
+	cmpb	$'x', 2(%rsi)
+	jne	1f
+	cmpb	$'t', 3(%rsi)
+	jne	1f
+	cmpb	$0, 4(%rsi)
+	jne	1f
+	leaq	n_unbn(%rip), %rdi
+1:	ret
 /* name rdi = the value rsi, of who called us */
 	.type	nat_setname, @function
 nat_setname:
@@ -10261,9 +10411,8 @@ nat_setname:
 	call	surf_env_find
 	testq	%rax, %rax
 	jne	1f
-	leaq	n_unb(%rip), %rdi
 	movq	%r12, %rsi
-	xorl	%eax, %eax
+	call	unb_text
 	call	die
 1:	leaq	8(%rax), %rcx
 	VCOPY	%rbx, %rcx
@@ -10336,6 +10485,9 @@ nat_field:
 	je	surf_method
 	movq	24(%rsi), %r8
 	movl	32(%rsi), %ecx
+	leaq	jr_recx(%rip), %rax		/* the names of json are never those of the program itself */
+	cmpq	%rax, 16(%rsi)
+	je	2f
 1:	decl	%ecx
 	js	2f
 	cmpq	(%r8), %rdx
@@ -10351,15 +10503,34 @@ nat_field:
 	movq	%rsi, %r12
 	movq	%rdx, %r13
 	movq	24(%rsi), %r14
-	movl	32(%rsi), %r15d
+	movslq	32(%rsi), %r15
+	leaq	jr_recx(%rip), %rax
+	cmpq	%rax, 16(%rsi)
+	jne	31f
+	movq	%r14, %rdi			/* json with many */
+	movq	%rdx, %rsi
+	movl	%r15d, %edx
+	call	jfind
+	testq	%rax, %rax
+	js	4f
+	leaq	(%rax,%rax,2), %rax
+	shlq	$4, %rax
+	addq	%rax, %r14
+	jmp	5f
+31:	leaq	(%r15,%r15,2), %rax		/* the last one with that name, as map_or: json can have two */
+	shlq	$4, %rax
+	addq	%rax, %r14
 3:	decl	%r15d
 	js	4f
+	subq	$48, %r14
 	movq	(%r14), %rdi
+	movzbl	(%r13), %eax			/* most names begin with something else */
+	cmpb	(%rdi), %al
+	jne	3b
 	movq	%r13, %rsi
 	call	qcmp
 	testl	%eax, %eax
 	je	5f
-	addq	$48, %r14
 	jmp	3b
 4:	xorl	%r14d, %r14d
 5:	movq	%rbx, %rdi
@@ -11113,6 +11284,7 @@ jtexts:	.string	"write_file"
 	.byte	0
 n_exact: .string "E317: no F is %lld: they have 53 bits"
 n_unb:	.string	"E311: unbound %s"
+n_unbn:	.string	"E311: unbound %s (it is a name as any other: the next round of a loop is `continue`)"
 n_notc:	.string	"E319: only a function can be called, and here it is %s"
 n_few:	.string	"E303: a closure takes %d argument(s), it got %d"
 n_arity: .string "E303: %s takes %d argument(s), it got %d"

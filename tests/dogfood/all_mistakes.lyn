@@ -1,0 +1,97 @@
+// expect: types: ok
+// expect: text: ok
+// expect: places: ok
+// expect: how many: ok
+// limit: 60
+// #578: --check says all the mistakes of a program in one run, each one once, and nothing that only comes from another one. Programs with one mistake are
+// joined, seven by seven, and what is said has to be what each one says by itself. After each of them its variable is used in a way that would be wrong too.
+m/all_mistakes
+i/proc
+i/sys
+
+/// N is a number of its own. The second one uses what the first one gave
+f/types()>L[L[S]]{
+  ^[["vN:=str_len(5)","print(str_concat(vN,\"a\"))"],["vN:=P{x:1}","print(vN.zz)"],["vN:=1+\"a\"","vN=[1]"],["vN:=p.zz","print(str_upper(vN))"],["vN:=1 vN=\"s\"","print(str_upper(vN))"],["vN:=[1,\"a\"]","?vN{print(1)}"],
+    ["vN:=nopeN(1)","print(vN(1))"],["print(goneN)","print(goneN)"],["vN:=1<\"a\"","print(vN+1)"],["vN:=2*1.5+n*1.5","print(str_upper(vN))"],["h:=|a|a+1 vN:=h(\"s\")","print(vN.x)"],["#n{1>{vN:=1+\"b\"} _>{print(n)}}","print(n)"],
+    ["%iN~range(0,2){vN:=str_len(iN)}","print(n)"],["vN:=sys.nopeN()","print(vN.a.b)"],["vN:=|a|{b:=a c:=str_upper(1) ^b}","print(vN)"],["%iN~str_len(1){print(iN.x)}","print(n)"],["?p.x{vN:=2}","print(n)"],["vN:=Q{p:1}","print(vN.p.zz)"]]
+}
+/// each one is a thing of the file
+f/text()>L[S]{
+  ^["f/aN(x I)>I{^1}","f/aN(x:I>I{^1}","f/aN(x:I)I{^1}","r/AN{x I}","f/aN()>I{\nx:=(1+2\n^x\n}","f/aN()>I{\nx:=1+*2\n^x\n}","f/aN()>I{\n?x==1 print(1)\n^1\n}","i/nothereN","f/aN()>I{\nif x==1 {\ny:=1\n}\n^1\n}","f/aN()>I{\nx:=99999999999999999999\n^x\n}","f/aN()>I/zz{^1}","f/aN()>I{\n^1\n}\n}"]
+}
+/// what --check says of it, without where: a thing in each line
+f/said(me:S,file:S,t:S)>L[S]/io,fs{
+  write_file(file,t)
+  out:=[]
+  %l~str_split(get(proc.run([me,"--check",file],[],"",20000),1),"\n"){
+    x:=l
+    ?str_find(x," at ")>0{x=str_slice(x,0,str_find(x," at "))}
+    /// "line 7, column 3:"
+    ?str_slice(x,0,9)=="lyn: line"{x=str_slice(x,str_find(x,": ")+2,str_len(x)) x=str_slice(x,str_find(x,": ")+2,str_len(x))}
+    /// "since line 6", "of line 2"
+    ps:=str_split(x,"line ")
+    x=get(ps,0)
+    %p~list_slice(ps,1,len(ps)){
+      q:=p
+      @q!="" and str_contains("0123456789",str_slice(q,0,1)){q=str_slice(q,1,str_len(q))}
+      x=str_join([x,q],"line ")
+    }
+    ?x!="" and str_contains(x," mistakes")==false{out=push(out,x)}
+  }
+  ^out
+}
+f/number(s:S,i:I)>S{^str_replace(s,"N",str_int(i))}
+f/body(what:S)>S{^str_join(["m/a\ni/sys\nr/P{x:I y:S}\nr/Q{p:P}\nf/g(n:I,p:P)>I/io{\n",what,"^1\n}\nf/main()>U/io{\n}\n"],"")}
+f/end(what:S,bad:I)>U/io{?bad==0{print(str_concat(what,": ok"))}}
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  file:=sys.join(sys.own_tmp("lyn_all_mistakes"),str_concat(str_int(sys.pid()),".lyn"))
+  bad:=0
+  rows:=types()
+  alone:=[]
+  %i~range(0,len(rows)){
+    one:=said(me,file,body(str_concat(number(get(get(rows,i),0),i),"\n")))
+    ?len(one)!=1{bad=bad+1 print(one)}
+    alone=push(alone,one)
+  }
+  %from~range(0,len(rows)-6){
+    t:=""
+    want:=[]
+    %i~range(from,from+7){
+      t=str_join([t,number(get(get(rows,i),0),i),"\n",number(get(get(rows,i),1),i),"\n"],"")
+      want=push(want,get(get(alone,i),0))
+    }
+    got:=said(me,file,body(t))
+    ?sys.sort(got,false)!=sys.sort(want,false){bad=bad+1 print(str_join(["wanted",str_join(want,"\n  "),"and got",str_join(got,"\n  ")],"\n  "))}
+  }
+  end("types",bad)
+  bad=0
+  texts:=text()
+  whole:=[]
+  %i~range(0,len(texts)){
+    one:=said(me,file,str_join(["m/a\n",number(get(texts,i),i),"\nf/main()>U/io{\n}\n"],""))
+    ?len(one)!=1{bad=bad+1 print(one)}
+    whole=push(whole,get(one,0))
+  }
+  %from~range(0,len(texts)-6){
+    t:="m/a\n"
+    %i~range(from,from+7){t=str_join([t,number(get(texts,i),i),"\nf/k",str_int(i),"()>I{\n  ^\"no types\"\n}\n"],"")}
+    got:=said(me,file,str_concat(t,"f/main()>U/io{\n}\n"))
+    ?sys.sort(got,false)!=sys.sort(list_slice(whole,from,from+7),false){bad=bad+1 print(str_join(["wanted",str_join(list_slice(whole,from,from+7),"\n  "),"and got",str_join(got,"\n  ")],"\n  "))}
+  }
+  end("text",bad)
+  bad=0
+  got:=said(me,file,"m/a\nf/k(p:S)>U/io,fs{\nwrite_file(p,\"\")\n}\nf/main()>U/io,fs{\nt:=read_file(\"a\")\nwrite_file(t,\"\")\nk(t)\nk(str_concat(t,\"a\"))\nz:=sh_eval(t)\n}\n")
+  ?len(got)!=3{bad=1 print(got)}
+  /// a name that nobody has: once in each function
+  got=said(me,file,"m/a\nf/k(n:I)>I{\n^gone(n)+gone(1)\n}\nf/l(p:Gone)>I{\n^gone(1)+lost\n}\nf/o(p:Gone)>I{\n^lost\n}\nf/main()>U/io{\n}\n")
+  ?len(got)!=6{bad=1 print(got)}
+  end("places",bad)
+  /// no more than 20 are said, and that there are more. The end is that of a mistake, as always
+  t:=""
+  %i~range(0,30){t=str_join([t,"x",str_int(i),":=str_len(5)\n"],"")}
+  write_file(file,body(t))
+  r:=proc.run([me,"--check",file],[],"",20000)
+  ?get(r,0)=="1" and str_contains(get(r,1),"lyn: 20 mistakes, and there are more\n") and str_count(get(r,1),"E319")==20{print("how many: ok")}:{print(get(r,1))}
+  gone:=sys.unlink(file)
+}

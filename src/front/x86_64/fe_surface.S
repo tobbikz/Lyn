@@ -794,8 +794,20 @@ surf_unbound_body:
 	popq	%rbx
 	ret
 .Lub0:
-	xorl	%eax, %eax
-	popq	%rbx
+	movq	%rsi, %rdi			/* None: print(None) is as x:=None print(x) */
+	pushq	%rsi
+	call	surf_is_ctor
+	popq	%rsi
+	testl	%eax, %eax
+	je	.Lub1
+	xorl	%ecx, %ecx
+	movl	$8, (%rbx)
+	movq	%rcx, 8(%rbx)
+	movq	%rsi, 16(%rbx)
+	movq	%rcx, 24(%rbx)
+	movl	%ecx, 32(%rbx)
+	movl	$1, %eax
+.Lub1:	popq	%rbx
 	ret
 	.size	surf_unbound, .-surf_unbound
 
@@ -3690,7 +3702,9 @@ rk_vc:	.skip	4
 rk_new:	.skip	4				/* the kind of a name changed after somebody asked for it */
 rk_say:	.skip	4				/* 1 all kinds are known: say what is wrong  0 they may be: only see if something is */
 rk_seen: .skip	4				/* 1 something is wrong, when they were  2 a number has to be written as an F */
+	.globl	rk_in_clos
 rk_in_clos: .skip 4				/* in how many closures this expression is */
+	.globl	rk_trying
 rk_trying: .skip 4				/* 1 the body of a closure is looked at for one of its calls (rk_body) */
 rk_left: .skip	4				/* how many times more the body of a closure is looked at for one call, in this function */
 	.balign	8
@@ -3702,6 +3716,7 @@ rk_sh:	.skip	16*RKS				/* rk_sigs by the hash of the name: name, what it takes *
 rk_fh:	.skip	1024				/* a bit for the hash of the name of each function */
 rk_ch:	.skip	1024				/* and of each name of rk_core */
 rk_deep: .skip	4				/* how many functions rk_never is in */
+	.globl	rk_want
 rk_want: .skip	4				/* the kind that this function says that it gives, 1 inside of a closure */
 rk_txt:	.skip	512				/* two kinds, as they are said */
 rk_num:	.skip	4				/* it was refused because an I is not an F */
@@ -4820,9 +4835,8 @@ surf_whole:
 	subl	%edi, %edx
 	movl	%ecx, %esi
 	leaq	rk_toobig(%rip), %rdi
-	xorl	%eax, %eax
-	andq	$-16, %rsp
-	call	die
+	call	mist_die
+	jmp	9b
 
 /* What is inside of something else is read, checked and made code by functions that call themselves, so there is a limit (E324) before the stack
  * ends: ( and [ count 1, each operation of a chain 1 (a+b+c is two), | 3 and { 15, that needs that much more of it. A new expression begins
@@ -5314,6 +5328,18 @@ rk_base:					/* the name of the file of the line edi, without its folders > rax 
 	jne	1b
 	ret
 
+/* rk_again, and when --check says all of them it comes back: what comes after that is of who has two of them, so it is not looked at */
+rk_twice1:
+	cmpl	$0, mist_on(%rip)
+	je	rk_again
+	movl	$1, mist_stop(%rip)
+	movl	%ecx, %r8d
+	movl	%edx, %ecx
+	movq	%rsi, %rdx
+	movq	%rdi, %rsi
+	leaq	rk_again(%rip), %rdi
+	jmp	mist_try
+
 /* two functions, two parameters, two fields, two records or enums */
 	.type	rk_twins, @function
 rk_twins:
@@ -5373,7 +5399,8 @@ rk_twins:
 	movq	8(%r12), %rsi
 	movl	8(%rsp), %edx
 	movl	12(%rsp), %ecx
-	call	rk_again
+	call	rk_twice1
+	jmp	45f
 4:	leal	1(%rbx), %ecx
 	movl	%ecx, (%rax,%r13,4)
 	/* its parameters; `_` is nobody */
@@ -5415,6 +5442,7 @@ rk_twins:
 	shlq	$4, %rax
 	movq	(%rcx,%rax), %rsi
 	call	8f
+	jmp	44b
 5:	movq	(%rsp), %rdi
 	call	fe_free
 	leaq	rk_as(%rip), %rax
@@ -5453,7 +5481,7 @@ rk_twins:
 	movq	%r13, %rsi
 	movl	12(%rsp), %edx
 	movl	8(%rsp), %ecx
-	call	rk_again
+	call	rk_twice1
 63:	cmpq	%r12, %rbx
 	jge	68f
 	movq	%rbx, %rbp			/* the fields of a record */
@@ -5501,7 +5529,7 @@ rk_twins:
 	shlq	$4, %r14
 	movq	(%r13,%r14), %rax
 	movl	8(%rax), %ecx
-	call	rk_again
+	jmp	rk_twice1
 9:	cmpq	%r12, %rdi			/* the record or enum rdi > rax its name, rdx its module, ecx its line */
 	jge	91f
 	movq	%rdi, %rax
@@ -5603,7 +5631,7 @@ rk_all:
 	addq	rk_d(%rip), %rax
 	movq	(%rax), %rdi
 	movq	8(%rbx), %rsi
-	call	rk_names
+	call	rk_names1
 	incq	%r13
 	jmp	2b
 21:	incq	%rbp
@@ -5627,13 +5655,13 @@ rk_all:
 	addq	rk_d(%rip), %rax
 	movq	(%rax), %rdi
 	movq	(%r12), %rsi
-	call	rk_names
+	call	rk_names1
 	incq	%r13
 	jmp	5b
 51:	movq	rk_fn(%rip), %rcx
 	movq	8(%rcx,%rbx), %rdi
 	movq	(%r12), %rsi
-	call	rk_names
+	call	rk_names1
 	incq	%rbp
 	jmp	4b
 6:	xorl	%ebx, %ebx			/* the ones that are written after a value */
@@ -5647,7 +5675,7 @@ rk_all:
 	movq	(%rax,%rbx), %rdi
 	movq	8(%rax,%rbx), %rsi
 	movq	%rsi, rk_as(%rip)
-	call	rk_names
+	call	rk_names1
 	addq	$16, %rbx
 	jmp	7b
 8:	movq	$0, chk_fn(%rip)
@@ -5658,6 +5686,15 @@ rk_all:
 	popq	%rbp
 	popq	%rbx
 	ret
+
+/* rk_names, of one type: the others are looked at too */
+rk_names1:
+	cmpl	$0, mist_on(%rip)
+	je	rk_names
+	movq	%rsi, %rdx
+	movq	%rdi, %rsi
+	leaq	rk_names(%rip), %rdi
+	jmp	mist_try
 
 /* ---- the records of each expression ---------------------------------------------------------------------------------------------------- */
 
@@ -6017,6 +6054,7 @@ rk_gives:
 	jmp	rk_kind
 
 /* the name rdi > eax its hash. Only rax rcx rdx are lost */
+	.globl	rk_hash
 rk_hash:
 	movl	$5381, %eax
 	movq	%rdi, %rcx
@@ -8633,20 +8671,12 @@ rk_several:
 	call	al_die
 9:	ret
 
-/* the statements rdi, esi of them */
-	.type	rk_s, @function
-rk_s:
-	pushq	%rbx
-	pushq	%rbp
-	pushq	%r12
-	pushq	%r13
-	pushq	%r14
-	movq	%rdi, %rbx
-	movslq	%esi, %rbp
-	testq	%rdi, %rdi
-	je	9f
-1:	decq	%rbp
-	js	9f
+/* the statement rbx, without the blocks in it: what its cases look at, of a #, goes to rk_hd */
+	.local	rk_hd
+	.comm	rk_hd, 4, 4
+	.type	rk_head1, @function
+rk_head1:
+	pushq	$0
 	movl	4(%rbx), %eax
 	movl	%eax, chk_loc(%rip)
 	movq	16(%rbx), %rdi
@@ -8674,7 +8704,7 @@ rk_s:
 13:
 2:	movq	24(%rbx), %rdi
 	call	rk_e
-	movl	%eax, %r14d			/* of a #: what its cases look at */
+	movl	%eax, rk_hd(%rip)		/* of a #: what its cases look at */
 	movl	(%rbx), %ecx			/* 4 a ?  5 a @ */
 	subl	$4, %ecx
 	cmpl	$1, %ecx
@@ -8693,6 +8723,95 @@ rk_s:
 	movl	%eax, %esi
 	movq	112(%rbx), %rdi
 	call	rk_make
+	popq	%rax
+	ret
+
+/* it has a mistake: nobody knows what its variables have, from here on */
+rk_unknown:
+	subq	$8, %rsp
+	movl	$1, rk_hd(%rip)
+	movl	(%rbx), %eax
+	decl	%eax				/* 1 := and 2 = */
+	cmpl	$1, %eax
+	ja	1f
+	movq	8(%rbx), %rdi
+	call	2f
+1:	movq	112(%rbx), %rdi
+	addq	$8, %rsp
+2:	testq	%rdi, %rdi
+	je	3f
+	pushq	%rdi
+	movl	$1, %esi
+	call	rk_make
+	popq	%rdi
+	subq	$8, %rsp
+	call	rk_var
+	addq	$8, %rsp
+	testl	%eax, %eax
+	js	3f
+	leaq	rk_vk(%rip), %rcx
+	movl	$1, (%rcx,%rax,4)
+	leaq	rk_dk(%rip), %rcx
+	movl	$1, (%rcx,%rax,4)
+3:	ret
+/* rdi(rsi, rdx), of the statement or expression r8, that is not looked at when it had a mistake > eax 1 it has one. Only when all are said */
+rk_guard:
+	pushq	%r8
+	pushq	%rdi
+	subq	$8, %rsp
+	movq	%r8, %rdi
+	call	mist_is
+	testl	%eax, %eax
+	jne	1f
+	movq	8(%rsp), %rdi
+	call	mist_try
+	testl	%eax, %eax
+	je	1f
+	movq	16(%rsp), %rdi
+	call	mist_bad
+	movl	$1, %eax
+1:	addq	$24, %rsp
+	ret
+/* is it time to say what is wrong, all of it? > ZF no */
+rk_every1:
+	movl	mist_on(%rip), %eax
+	andl	rk_say(%rip), %eax
+	ret
+/* the expression rdi, of a contract */
+rk_e1:	call	rk_every1
+	je	rk_e
+	testq	%rdi, %rdi
+	je	rk_e
+	movq	%rdi, %r8
+	movq	%rdi, %rsi
+	leaq	rk_e(%rip), %rdi
+	jmp	rk_guard
+
+/* the statements rdi, esi of them */
+	.type	rk_s, @function
+rk_s:
+	pushq	%rbx
+	pushq	%rbp
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	movq	%rdi, %rbx
+	movslq	%esi, %rbp
+	testq	%rdi, %rdi
+	je	9f
+1:	decq	%rbp
+	js	9f
+	call	rk_every1
+	jne	2f
+	call	rk_head1
+	jmp	21f
+2:	movq	%rbx, %r8
+	leaq	rk_head1(%rip), %rdi
+	call	rk_guard
+	testl	%eax, %eax
+	je	21f
+	call	rk_unknown
+21:	movl	rk_hd(%rip), %r14d
 	xorl	%r12d, %r12d
 3:	cmpl	104(%rbx), %r12d		/* the cases of a # */
 	jge	4f
@@ -8701,7 +8820,7 @@ rk_s:
 	movq	80(%rbx), %rax
 	movq	(%rax,%r12,8), %rdi
 	movl	%r14d, %esi
-	call	rk_p
+	call	rk_p1
 	movq	88(%rbx), %rax
 	movq	(%rax,%r12,8), %rdi
 	movq	96(%rbx), %rax
@@ -8726,6 +8845,24 @@ rk_s:
 	popq	%rbp
 	popq	%rbx
 	ret
+
+/* the pattern rdi of what is of the kind esi */
+rk_p1:	call	rk_every1
+	je	rk_p
+	movq	%rdi, %r8
+	movl	%esi, %edx
+	movq	%rdi, %rsi
+	leaq	rk_p(%rip), %rdi
+	jmp	rk_guard
+
+rk_last1:					/* the last statement, rbx, is an expression: what the function gives */
+	subq	$8, %rsp
+	movq	16(%rbx), %rdi
+	call	rk_e
+	movl	%eax, %esi
+	movq	16(%rbx), %rdi
+	addq	$8, %rsp
+	jmp	rk_gave
 
 /* f/a()>L[I]{[1]}: what is last in the rsi statements rdi is what the function gives, also in each case of a ? or a # */
 	.type	rk_last, @function
@@ -8768,10 +8905,13 @@ rk_last:
 	movq	16(%rbx), %rdi
 	testq	%rdi, %rdi
 	je	8f
-	call	rk_e
-	movl	%eax, %esi
-	movq	16(%rbx), %rdi
-	call	rk_gave
+	call	rk_every1
+	jne	4f
+	call	rk_last1
+	jmp	8f
+4:	movq	%rbx, %r8
+	leaq	rk_last1(%rip), %rdi
+	call	rk_guard
 8:	addq	$8, %rsp
 	popq	%r12
 	popq	%rbx
@@ -8836,9 +8976,9 @@ rk_check:
 	movl	$0, rk_seen(%rip)
 	movl	$0, chk_loc(%rip)
 	movq	48(%rbx), %rdi
-	call	rk_e
+	call	rk_e1
 	movq	56(%rbx), %rdi
-	call	rk_e
+	call	rk_e1
 	movq	80(%rbx), %rdi
 	movl	88(%rbx), %esi
 	call	rk_s
@@ -8847,7 +8987,9 @@ rk_check:
 	movq	80(%rbx), %rdi
 	movl	88(%rbx), %esi
 	call	rk_last
-4:	cmpl	$0, rk_new(%rip)
+4:	call	rk_every1			/* all of it was said */
+	jne	5f
+	cmpl	$0, rk_new(%rip)
 	jne	3b
 	cmpl	$0, rk_seen(%rip)
 	je	5f

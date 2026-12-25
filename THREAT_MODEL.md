@@ -44,7 +44,8 @@ On Linux x86-64, with the optimizer and without it. Windows runs the same code, 
 
 - That a program of somebody else does no harm. Effects (`/io`, `/fs`, `/net`, `/ffi`) are what a function says of itself, looked at before it runs, and who has `/ffi`
   can do anything (#764).
-- That a text marked as tainted cannot get to a dangerous place (#691, #753 to #758).
+- That a text from outside does no harm. It cannot get to a path, SQL, a command, a program or a page without a verifier (#833, docs/VERIFY.md); that the verifier is right,
+  and what is done in other places, as the network, is of the program.
 - That raw memory is used well (`docs/QA_DEBUG.md`), or that functions of C are called with what they want.
 - That secrets leave no trace. The keys of TLS are in a process of their own, that wipes most of them after use; a password in a text of your program is not.
 - That nothing can be learned from how long our cryptography takes. The steps with a secret were written to take always the same, and nobody has measured it.
@@ -57,11 +58,10 @@ On Linux x86-64, with the optimizer and without it. Windows runs the same code, 
 
 | Hole | Where to look |
 |---|---|
-| The marks of outside text do nothing | #753, #754, #755, #756, #757, #758 |
+| Ways around the marks that are known | `docs/MARKS.md`, at its end |
 | There is no sandbox, no emergency stop, no signature nor audit that proves anything: those names end the program with E330 | `docs/BUILTINS.md`, #760 |
 | Effects can be gone around by who says `/ffi` | #764 |
 | `--safe-check` and `--hot-patch` run the program | #806 |
-| Nothing stops a text from outside inside of a query of `sql_eval` or `pg_eval` | #691 |
 | `fsdir` reads files in `sql_eval`; a superuser in `pg_eval` | the comments in `src/host/x86_64/kits.S` |
 | JSON with too much inside ends the program in `json_parse`, with an error; `json_ok` tells before | `src/host/x86_64/json.S`, `json_deep` |
 | Raw memory | `docs/QA_DEBUG.md`, "Nothing protects raw memory" |

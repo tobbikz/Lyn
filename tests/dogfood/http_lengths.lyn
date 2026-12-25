@@ -131,6 +131,11 @@ f/serve(l:I,xs:L[S])>I/io,net{
   ?str_contains(what,"WAIT")==true{^0}
   ^net.close(fd)
 }
+/// an address of this machine
+f/here(port:I,i:I)>V[S,url]{
+  assert(port>0 and port<65536)
+  ^str_join(["http://127.0.0.1:",str_int(port),"/",str_int(i)],"")
+}
 f/main()>U/io,fs,ffi,net{
   xs:=cases()
   l:=net.listen(0)
@@ -158,7 +163,7 @@ f/main()>U/io,fs,ffi,net{
     want:=get(xs,i+2)
     ?want!="-"{
       good:=str_slice(get(xs,i+1),0,4)=="200 "
-      s=web.save(str_join(["http://127.0.0.1:",str_int(port),"/",str_int(i)],""),p,ms)
+      s=web.save(here(port,i),p,ms)
       ?good==true{?s==""{s=read_file(p)}}
       ?want=="="{want=str_slice(get(xs,i+1),2,str_len(get(xs,i+1)))}
       ?s!=want{

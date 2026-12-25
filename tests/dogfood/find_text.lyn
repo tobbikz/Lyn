@@ -1,0 +1,55 @@
+// expect: [0, 1, -1, -1, 0, 3]
+// expect: 0
+// expect: 40000
+// limit: 20
+// str_find, str_count, str_split and str_replace against the same said one letter at a time: texts of two and three letters, of any length, begun at any place.
+// And a text of 40,000 lines is taken apart in a moment: each piece went to the end of the text before, 2.6 seconds.
+m/find_text
+f/here(s:S,i:I,w:S)>B{^str_slice(s,i,i+str_len(w))==w}
+f/slow(s:S,w:S,from:I)>I{
+  i:=from
+  @i+str_len(w)<=str_len(s){
+    ?here(s,i,w){^i}
+    i=i+1
+  }
+  ^0-1
+}
+f/made(n:I,x:I,k:I)>S{
+  l:=[]
+  v:=x
+  %i~range(0,n){
+    v=v*48271-v*48271/2147483647*2147483647
+    l=push(l,str_slice("abc",v/7-v/7/k*k,v/7-v/7/k*k+1))
+  }
+  ^str_join(l,"")
+}
+f/main()>U/io{
+  print([str_find("abc",""),str_find("abc","b"),str_find("abc","abcd"),str_find("","a"),str_find("abc","abc"),str_find("aaaab","ab")])
+  bad:=0
+  x:=77
+  %n~range(0,75){
+    %m~range(1,6){
+      %k~[2,3]{
+        x=x+1
+        s:=made(n,x*991,k)
+        w:=made(m,x*313,k)
+        ?str_find(s,w)!=slow(s,w,0){bad=bad+1}
+        parts:=[]
+        from:=0
+        at:=slow(s,w,0)
+        @at>=0{
+          parts=push(parts,str_slice(s,from,at))
+          from=at+str_len(w)
+          at=slow(s,w,from)
+        }
+        parts=push(parts,str_slice(s,from,str_len(s)))
+        ?str_split(s,w)!=parts or str_count(s,w)!=len(parts)-1{bad=bad+1}
+        ?str_replace(s,w,"<>")!=str_join(parts,"<>"){bad=bad+1}
+      }
+    }
+  }
+  print(bad)
+  l:=[]
+  %i~range(0,40000){l=push(l,"a line with some words, and with a comma")}
+  print(len(str_split(str_join(l,"\n"),"\n")))
+}
