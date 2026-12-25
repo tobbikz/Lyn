@@ -1750,6 +1750,16 @@ ocond:
 	movl	%eax, %r15d
 	leaq	jc_flo(%rip), %rsi
 	movl	$F_FLO<<16, %edi
+	movzbl	64(%rbx), %eax			/* a < b is asked as b > a: what is no number (NaN) is not so then, and also when it is turned round */
+	cmpb	$'<', %al
+	je	41f
+	cmpb	$'L', %al
+	jne	4f
+	movl	$'G', %eax
+	jmp	42f
+41:	movl	$'>', %eax
+42:	xchgl	%r14d, %r15d
+	jmp	5f
 4:	movzbl	64(%rbx), %eax
 5:	movzbl	(%rsi), %ecx
 	testl	%ecx, %ecx
@@ -6824,6 +6834,11 @@ ocmp:
 6:	movl	B(%rbx), %eax
 	call	oread
 	ENC	0x2e|OF|P66, %r12d, %eax
+	movzbl	CC(%rbx), %eax			/* the same number? With a NaN: no */
+	shrl	$1, %eax
+	cmpl	$2, %eax
+	jne	9f
+	EM	0x0f,0x95,0xc0,0x0f,0x9a,0xc4,0x08,0xe0	/* setne al; setp ah; or al,ah */
 9:	addq	$8, %rsp
 	ret
 

@@ -43,8 +43,10 @@ f/main()>U/io,fs{
   // a # that does not have a case for everything
   bad=bad+try(me,d,"I","#n{1>{^1} 2>{^2}}",true)
   bad=bad+try(me,d,"I","#n{1>{^1} _>{print(n)}}",true)
-  bad=bad+try(me,d,"I","#c{Red>{^1}}",true)
-  bad=bad+try(me,d,"I","#o{Some(1)>{^1} None>{^2}}",true)
+  // one of an enum or of an Option that lacks a case is E327 before (results.lyn); of what nobody knows it is this
+  bad=bad+try(me,d,"I","#json_parse(\"1\"){Some(1)>{^1} None>{^2}}",true)
+  bad=bad+try(me,d,"I","#json_parse(\"1\"){Some(Ok(v))>{^1} None>{^2}}",true)
+  bad=bad+try(me,d,"I","#json_parse(\"1\"){Some(Ok(v))>{^1} Some(Err(e))>{^3} None>{^2}}",false)
   bad=bad+try(me,d,"I","#p{P{x:1}>{^1}}",true)
   // the ones that are right
   bad=bad+try(me,d,"I","?n==1{^2} ^3",false)
@@ -62,7 +64,7 @@ f/main()>U/io,fs{
   bad=bad+try(me,d,"I","#n{1>{5} _>6}",false)
   bad=bad+try(me,d,"I","#c{Red>{^1} Blue>{^2}}",false)
   bad=bad+try(me,d,"I","#o{Some(1)>{^1} Some(v)>{^v} None>{^2}}",false)
-  bad=bad+try(me,d,"I","#o{Ok(v)>{^v} Err(e)>{^2}}",false)
+  bad=bad+try(me,d,"I","#json_parse(\"1\"){Ok(v)>{^v} Err(e)>{^2}}",false)
   bad=bad+try(me,d,"I","#p{P{x:1}>{^1} P{x:a}>{^a}}",false)
   bad=bad+try(me,d,"U","?n==1{^print(n)}",false)
   bad=bad+try(me,d,"U","x:=|a|{?a==1{^2}}",false)

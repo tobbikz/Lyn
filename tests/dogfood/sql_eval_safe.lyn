@@ -136,7 +136,7 @@ f/pipes(dir:S)>I/io,fs{
     q:=sys.join(dir,str_concat("q",str_int(i)))
     w:=write_file(q,str_concat("select ",str_int(i)))
     p:=proc.start([sys.full("/proc/self/exe"),sys.join(dir,"ask.lyn"),get(["sql","pg"],i-i/2*2),q],[str_concat("PATH=",bin),"LYN_PG_DB=a b"],1)
-    w=proc.close(get(p,1))
+    r:=proc.close(get(p,1))
     out=push(out,get(p,2))
     i=i+1
   }

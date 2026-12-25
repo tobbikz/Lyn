@@ -494,7 +494,7 @@ vn_e:
 	.section .rodata
 	.balign	4
 .Lvn_t:	.long	9f-.Lvn_t, 9f-.Lvn_t, .Lvn_name-.Lvn_t, .Lvn_call-.Lvn_t, .Lvn_two-.Lvn_t, .Lvn_two-.Lvn_t, 9f-.Lvn_t, .Lvn_list-.Lvn_t
-	.long	9f-.Lvn_t, 9f-.Lvn_t, .Lvn_args-.Lvn_t, .Lvn_one-.Lvn_t, vn_clos-.Lvn_t, .Lvn_apply-.Lvn_t, 9f-.Lvn_t, .Lvn_one-.Lvn_t
+	.long	9f-.Lvn_t, 9f-.Lvn_t, .Lvn_args-.Lvn_t, .Lvn_one-.Lvn_t, vn_clos-.Lvn_t, .Lvn_apply-.Lvn_t, 9f-.Lvn_t, .Lvn_two-.Lvn_t
 	.text
 9:	ret
 .Lvn_name:

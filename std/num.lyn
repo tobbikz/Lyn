@@ -1,0 +1,66 @@
+m/num
+
+/// A text that is a number. Programs say sys.int and sys.float; this is apart so that who needs only this does not read all of std/sys.lyn.
+
+/// The whole text is one, or None: who reads it says what to do then. A sign, + too, and digits from 0 to 9: "007" is 7. Not "", nor with blanks around (str_trim
+/// takes them off, and "5\n" of a file is not "5"), nor "12abc", "1e3", "5.0", "0x10", "1_000", the digits of other writings, or one that does not fit in an I:
+/// from -9223372036854775808 to 9223372036854775807
+.f/int(s:S)>Option[I]{
+  n:=str_len(s)
+  i:=0
+  less:=str_slice(s,0,1)=="-"
+  ?less or str_slice(s,0,1)=="+"{i=1}
+  ?i>=n{^None}
+  // below 0 there is room for one more
+  v:=0
+  @i<n{
+    d:=str_code(s,i)/8-48
+    ?d<0 or d>9{^None}
+    ?v<0-922337203685477580 or v==0-922337203685477580 and d>8{^None}
+    v=v*10-d
+    i=i+1
+  }
+  ?less{^Some(v)}
+  ?v<0-9223372036854775807{^None}
+  ^Some(0-v)
+}
+/// A number with or without a point, and with an exponent: "5", "-1.5", ".5", "5.", "1e-3". The rest as int. None too for one that is too big, as "1e999"; one that is
+/// too small is 0.0. "nan" and "inf" are no numbers
+.f/float(s:S)>Option[F]{
+  n:=str_len(s)
+  i:=0
+  sign:=""
+  ?str_slice(s,0,1)=="-"{sign="-" i=1}
+  ?str_slice(s,0,1)=="+"{i=1}
+  a:=digits(s,i)
+  b:=a
+  frac:="0"
+  ?str_slice(s,a,a+1)=="."{
+    b=digits(s,a+1)
+    ?b>a+1{frac=str_slice(s,a+1,b)}
+    ?b==a+1 and a==i{^None}
+  }
+  ?b==i{^None}
+  whole:=str_slice(s,i,a)
+  @str_len(whole)>1 and str_slice(whole,0,1)=="0"{whole=str_slice(whole,1,str_len(whole))}
+  ?whole==""{whole="0"}
+  up:="0"
+  ?b<n{
+    ?str_contains("eE",str_slice(s,b,b+1))==false{^None}
+    j:=b+1
+    ?str_contains("+-",str_slice(s,j,j+1)) and j<n{j=j+1}
+    ?j>=n or digits(s,j)<n{^None}
+    up=str_slice(s,b+1,n)
+  }
+  // as JSON writes it: it is read right to the last bit there
+  v:=of_json(str_join([sign,whole,".",frac,"e",up],""))
+  // half of it is not itself but for 0 and for one that is over all
+  ?v!=0.0 and v/2.0==v{^None}
+  ^Some(v)
+}
+f/of_json(s:S)>F{^json_parse(s)}
+/// where the digits that begin at i end
+f/digits(s:S,i:I)>I{
+  @i<str_len(s) and str_contains("0123456789",str_slice(s,i,i+1)){i=i+1}
+  ^i
+}

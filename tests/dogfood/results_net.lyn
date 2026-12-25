@@ -1,0 +1,79 @@
+// expect: bad: 0
+// limit: 60
+// #710: net, web, http and ai give a Result. One that goes well, one that does not, a reason that is handed up by `?`, and a status that is no 200. The server is of the
+// test, on this computer.
+m/results_net
+i/ai
+i/http
+i/net
+i/sys
+i/web
+f/same(what:S,got:S,want:S)>I/io{
+  ?got==want{^0}
+  print(str_join(["FAIL ",what,": got <",got,"> want <",want,">"],""))
+  ^1
+}
+f/serve(l:I)>I/io,net{
+  @true==true{
+    #net.accept(l){
+      Ok(fd)>{
+        h:=net.reader(fd,3000)
+        first:=net.line(h)
+        x:=first
+        @x!=""{x=net.line(h)}
+        s:="HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello"
+        ?str_contains(first,"/no "){s="HTTP/1.1 404 Not Found\r\nContent-Length: 4\r\n\r\ngone"}
+        ?str_contains(first,"/bad "){s="HTTP/1.1 200 OK\r\nContent-Length: 50\r\n\r\ncut"}
+        ?str_contains(first,"/v1/"){s="HTTP/1.1 401 No\r\nContent-Length: 6\r\n\r\nno key"}
+        ok:=net.say(fd,s)
+        r:=net.close(fd)
+      }
+      Err(e)>{print(e) exit(1)}
+    }
+  }
+  ^0
+}
+/// how long a page is; a reason goes up, and nobody writes it
+f/size(url:V[S,url])>Result[I,S]/io,fs,net{
+  p:=web.fetch("GET",url,[],"",2000)?
+  ?p.status!=200{^Err(str_concat("status ",str_int(p.status)))}
+  ^Ok(str_len(p.body))
+}
+f/both(a:V[S,url],b:V[S,url])>Result[I,S]/io,fs,net{^Ok(size(a)?+size(b)?)}
+f/by_hand(port:I)>Result[S,S]/io,net{
+  fd:=net.dial("127.0.0.1",port,2000)?
+  a:=http.ask(fd,fd,"GET","h","/no",[],"",2000)
+  r:=net.close(fd)
+  p:=a?
+  ^Ok(str_join([str_int(p.status),p.body]," "))
+}
+f/said(r:Result[I,S])>S{#r{Ok(n)>{^str_concat("ok ",str_int(n))} Err(e)>{^e}}}
+f/text(r:Result[S,S])>S{#r{Ok(s)>{^str_concat("ok ",s)} Err(e)>{^e}}}
+f/page(r:Result[Page,S])>S{#r{Ok(p)>{^str_join(["ok",str_int(p.status),p.body]," ")} Err(e)>{^e}}}
+f/run(l:I)>I/io,fs,net{
+  port:=net.port_of(l)
+  u:=str_concat("http://127.0.0.1:",str_int(port))
+  lost:="http://127.0.0.1:1/"
+  f:=sys.join(sys.own_tmp("results_net"),str_int(sys.pid()))
+  bad:=same("fetch",page(web.fetch("GET",str_concat(u,"/"),[],"",2000)),"ok 200 hello")+same("a 404 is an answer",page(web.fetch("GET",str_concat(u,"/no"),[],"",2000)),"ok 404 gone")
+  bad=bad+same("cut",page(web.fetch("GET",str_concat(u,"/bad"),[],"",2000)),"the answer was cut")+same("nobody",page(web.fetch("GET",lost,[],"",2000)),"connection failed: Connection refused")
+  bad=bad+same("no address",page(web.fetch("GET","ftp://a/",[],"",2000)),"not a web address: ftp://a/")
+  bad=bad+same("handed up",said(both(str_concat(u,"/"),str_concat(u,"/"))),"ok 10")+same("handed up",said(both(str_concat(u,"/"),str_concat(u,"/no"))),"status 404")+same("handed up",said(both(lost,str_concat(u,"/"))),"connection failed: Connection refused")
+  bad=bad+same("by hand",text(by_hand(port)),"ok 404 gone")+same("by hand",text(by_hand(1)),"Connection refused")
+  bad=bad+same("save",said(web.save(str_concat(u,"/"),f,2000)),"ok 5")+same("saved",read_file(f),"hello")+same("save 404",said(web.save(str_concat(u,"/no"),f,2000)),"the server answered 404")+same("the old one stays",read_file(f),"hello")
+  bad=bad+same("ai",text(ai.ask(str_concat(u,"/v1"),"m","","","q",2000)),"the server answered 401 no key")
+  gone:=sys.unlink(f)
+  ^bad
+}
+f/main()>U/io,fs,ffi,net{
+  r:=ffi_int(ffi_sym(0,"setenv"),["NO_PROXY","127.0.0.1",1])
+  #net.listen(0){
+    Ok(l)>{
+      me:=ffi_int(ffi_sym(0,"fork"),[])
+      ?me==0{r=serve(l)}
+      print(str_concat("bad: ",str_int(run(l))))
+      r=ffi_int(ffi_sym(0,"kill"),[me,9])
+    }
+    Err(e)>{print(e)}
+  }
+}

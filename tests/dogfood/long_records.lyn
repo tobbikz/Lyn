@@ -14,6 +14,12 @@ f/each(n:I,a:S,b:S,c:S,twice:B)>S{
   }
   ^str_join(xs,c)
 }
+/// n types I, with commas
+f/ints(n:I)>S{
+  xs:=[]
+  %k~range(0,n){xs=push(xs,"I")}
+  ^str_join(xs,",")
+}
 f/try(me:S,dir:S,text:S,want:S)>I/io,fs{
   file:=str_concat(dir,"/a.lyn")
   write_file(file,str_concat("m/a\n",text))
@@ -36,7 +42,7 @@ f/main()>U/io,fs{
     want:=str_join(["0|",last,"\n"],"")
     bad=bad+try(me,d,str_join(["f/main()>U/io{g:=|",each(n,"a","",",",false),"|a",last," print(g(",each(n,"","",",",false),"))}\n"],""),want)
     bad=bad+try(me,d,str_join(["f/g()>Fn{^|",each(n,"a","",",",false),"|a",last,"}\nf/main()>U/io{print(g()(",each(n,"","",",",false),"))}\n"],""),want)
-    bad=bad+try(me,d,str_join(["e/E{Big(I)}\nf/main()>U/io{#Big(",each(n,"","",",",false),"){Big(",each(n,"a","",",",false),")>{print(a",last,")} _>{print(0)}}}\n"],""),want)
+    bad=bad+try(me,d,str_join(["e/E{Big(",ints(n),")}\nf/main()>U/io{#Big(",each(n,"","",",",false),"){Big(",each(n,"a","",",",false),")>{print(a",last,")} _>{print(0)}}}\n"],""),want)
   }
   ok:=sys.remove_tree(d)
   ?bad==0{print("ok")}

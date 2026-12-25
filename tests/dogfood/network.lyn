@@ -3,19 +3,30 @@
 // expect: ["0","the answer was cut"]
 // expect: -1
 // expect: Connection refused
+// expect: not a port: 0
+// expect: not a port: 70000
+// expect: not a port: -1
+// expect: no address was found for this name
+// expect: not a port: 70000
+// expect: true
 // expect: ["https","a.b","443","/c/d"]
 // expect: ["http","::1","90",""]
 m/network
 i/net
 i/http
+/// what is in an Ok; an Err ends the test
+f/sure[T](r:Result[T,S])>T/io{
+  #r{Ok(v)>{^v} Err(e)>{print(e)}}
+  exit(1)
+}
 f/main()>U/io,ffi,net{
-  l:=net.listen(0)
+  l:=sure(net.listen(0))
   port:=net.port_of(l)
   me:=ffi_int(ffi_sym(0,"fork"),[])
   ?me==0{
     n:=0
     @n<3{
-      fd:=net.accept(l)
+      fd:=sure(net.accept(l))
       h:=net.reader(fd,3000)
       s:=net.line(h)
       x:=s
@@ -31,11 +42,15 @@ f/main()>U/io,ffi,net{
   }
   i:=0
   @i<3{
-    fd:=net.dial("localhost",port,2000)
-    print(json_stringify(http.ask(fd,fd,"GET","h","/a",[],"",2000)))
+    fd:=sure(net.dial("localhost",port,2000))
+    #http.ask(fd,fd,"GET","h","/a",[],"",2000){Ok(p)>{print(json_stringify([str_int(p.status),p.body]))} Err(e)>{print(json_stringify(["0",e]))}}
     r:=net.close(fd)
     i=i+1
   }
-  print(net.dial("127.0.0.1",1,500)) print(net.why())
+  #net.dial("127.0.0.1",1,500){Ok(fd)>{print(fd)} Err(e)>{print(-1) print(e)}}
+  %p~[0,70000,-1]{#net.dial("127.0.0.1",p,500){Ok(fd)>{print(fd)} Err(e)>{print(e)}}}
+  #net.dial("no.such.name.invalid",80,2000){Ok(fd)>{print(fd)} Err(e)>{print(e)}}
+  #net.listen(70000){Ok(fd)>{print(fd)} Err(e)>{print(e)}}
+  #net.accept(-1){Ok(fd)>{print(fd)} Err(e)>{print(e!="")}}
   print(json_stringify(http.address("https://a.b/c/d"))) print(json_stringify(http.address("[::1]:90")))
 }

@@ -42,9 +42,22 @@ f/one(g:I,w0:W,f:S,deep:I)>W/io{
   x:=any(g,w)
   y:=any(g,w)
   q:=str_concat(f,".")
-  o:=rnd(g,42)
+  o:=rnd(g,48)
   /// a letter goes by its number; the digits of a number bring nothing
   ?o==41{^add(w,j([" ",t,"=str_chr(str_code(str_concat(",x,",\"a\"),0))"]),str_concat(q,t),[str_concat(q,x)])}
+  /// a Result: what its Ok has and what its Err has are two things, also after `?`, that is in up and in more
+  ?o==42{^add(w,j([" r=Ok(",x,")"]),str_concat(q,"rk"),[str_concat(q,x)])}
+  ?o==43{^add(w,j([" r=Err(",x,")"]),str_concat(q,"re"),[str_concat(q,x)])}
+  ?o==44{
+    ?rnd(g,2)==0{^add(w,j([" #r{Ok(v)>{",t,"=str_concat(v,\"\")} Err(v)>{}}"]),str_concat(q,t),[str_concat(q,"rk")])}
+    ^add(w,j([" #r{Err(v)>{",t,"=str_concat(v,\"\")} _>{}}"]),str_concat(q,t),[str_concat(q,"re")])
+  }
+  ?o==45{^add(w,j([" ",t,"=or_else(r,",y,")"]),str_concat(q,t),[str_concat(q,"rk"),str_concat(q,y)])}
+  ?o==46{
+    ?rnd(g,2)==0{^add(w," r=up(r)","-",[])}
+    ^add(w,j([" r=more(r,",x,")"]),str_concat(q,"rk"),[str_concat(q,x)])
+  }
+  ?o==47{^add(w,j([" #map_get(m,\"a\"){Some(v)>{",t,"=str_concat(v,\"\")} None>{}}"]),str_concat(q,t),[str_concat(q,"m")])}
   ?o==0 or o>38{^add(w,j([" ",t,"=OUT(",outside(g),")"]),str_concat(q,t),["OUT"])}
   ?o==1{^add(w,j([" ",t,"=\"lit\""]),"-",[])}
   ?o<5{^add(w,j([" ",t,"=str_concat(",x,",",y,")"]),str_concat(q,t),[str_concat(q,x),str_concat(q,y)])}
@@ -69,7 +82,10 @@ f/one(g:I,w0:W,f:S,deep:I)>W/io{
   ?o==23{^add(add(w,j([" ",t,"=give(h,",x,")"]),str_concat(q,"hv"),[str_concat(q,x)]),"",str_concat(q,t),[str_concat(q,"hv"),str_concat(q,"t0")])}
   ?o==24{^add(w,j([" ",t,"=str_int(",pick(g,["str_len(str_concat(","2*first(str_concat("]),x,",\"a\")",pick(g,[")",")+1"]),")"]),"-",[])}
   /// a verifier is asked where it is used: what it gives is good there
-  ?o==25{^add(w,j([" GOOD(good(",x,"))"]),"-",[])}
+  ?o==25{
+    ?rnd(g,2)==0{^add(w,j([" #may(",x,"){Some(v)>{GOOD(v)} None>{}}"]),"-",[])}
+    ^add(w,j([" GOOD(good(",x,"))"]),"-",[])
+  }
   ?o<29 and w.calls>0{
     c:=str_int(rnd(g,w.calls))
     k:=j(["f",c,"."])
@@ -106,7 +122,7 @@ f/made(g:I)>W/io{
     f:=str_concat("f",str_int(k))
     q:=str_concat(f,".")
     /// t0 is what its closure has: only what it is when it is made, but the simple answer does not know that
-    w=add(w,j(["f/",f,"(a:S,b:S,n:I)>S/io,fs,ffi{\n t0:=",pick(g,["\"x\"","a","b"])," t1:=\"y\" t2:=",pick(g,["b","\"z\""])," t3:=\"w\" l:=[\"l\"] p:=P{x:\"1\" y:\"2\"} m:=map_new() h:=|v|str_concat(v,t0)\n"]),str_concat(q,"t0"),[str_concat(q,"a"),str_concat(q,"b")])
+    w=add(w,j(["f/",f,"(a:S,b:S,n:I)>S/io,fs,ffi{\n t0:=",pick(g,["\"x\"","a","b"])," t1:=\"y\" t2:=",pick(g,["b","\"z\""])," t3:=\"w\" l:=[\"l\"] p:=P{x:\"1\" y:\"2\"} m:=map_new() r:=Ok(\"u\") h:=|v|str_concat(v,t0)\n"]),str_concat(q,"t0"),[str_concat(q,"a"),str_concat(q,"b")])
     w=add(w,"",str_concat(q,"t2"),[str_concat(q,"b")])
     ?rnd(g,3)==0{
       /// it calls itself, with its arguments the other way round
@@ -135,11 +151,11 @@ f/may(gives:L[S])>B{
   }
   ^map_or(hot,"PLACE",false)==true
 }
-f/head(good:S)>S{^j(["m/a\nr/P{x:S y:S}\nf/P.both(self:P)>S{^str_concat(self.x,self.y)}\nf/give(h:Fn,x:S)>S{^h(x)}\nf/first(s:S)>I{^str_code(s,0)}\nf/net_like()>L[S]/io,fs{^[\"1\",read_file(\"/etc/hostname\")]}\n",good])}
+f/head(good:S)>S{^j(["m/a\nr/P{x:S y:S}\nf/P.both(self:P)>S{^str_concat(self.x,self.y)}\nf/give(h:Fn,x:S)>S{^h(x)}\nf/first(s:S)>I{^str_code(s,0)}\nf/net_like()>L[S]/io,fs{^[\"1\",read_file(\"/etc/hostname\")]}\nf/up(r:Result[S,S])>Result[S,S]{\n v:=r?\n ^Ok(v)\n}\nf/more(r:Result[S,S],s:S)>Result[S,S]{^Ok(str_concat(r?,s))}\n",good])}
 f/real(text:S)>S{
   s:=str_replace(str_replace(str_replace(text,"OUT(","same("),"GOOD(","read_file("),"PLACE6(","write_file(")
   s=str_replace(str_replace(s,"PLACE7(","sql_eval("),"PLACE8(","sh_eval(")
-  ^j([head("f/same(s:S)>S{^s}\nf/PLACE0(s:S)>U/io,fs{write_file(s,\"\")}\nf/PLACE1(s:S)>U/io{x:=sql_eval(s)}\nf/PLACE2(s:S)>U/io{x:=sh_eval(s)}\nf/PLACE3(s:S)>U/io{x:=proc_run([s,\"a\"],\"\")}\nf/PLACE4(s:S)>U/io,ffi{x:=ffi_int(ffi_sym(0,\"unlink\"),[s])}\nf/PLACE5(s:S)>U/io,fs{x:=list_dir(s)}\nf/good(s:Tn[S])>V[S,path]{\n ?str_contains(s,\"/\"){^\"\"}\n ^s\n}\n"),s])
+  ^j([head("f/same(s:S)>S{^s}\nf/PLACE0(s:S)>U/io,fs{write_file(s,\"\")}\nf/PLACE1(s:S)>U/io{x:=sql_eval(s)}\nf/PLACE2(s:S)>U/io{x:=sh_eval(s)}\nf/PLACE3(s:S)>U/io{x:=proc_run([s,\"a\"],\"\")}\nf/PLACE4(s:S)>U/io,ffi{x:=ffi_int(ffi_sym(0,\"unlink\"),[s])}\nf/PLACE5(s:S)>U/io,fs{x:=list_dir(s)}\nf/good(s:Tn[S])>V[S,path]{\n ?str_contains(s,\"/\"){^\"\"}\n ^s\n}\nf/may(s:Tn[S])>Option[V[S,path]]{\n ?str_contains(s,\"/\"){^None}\n ^Some(s)\n}\n"),s])
 }
 /// the same with a Q in the place of what comes from outside, and it shows what gets to each place
 f/twin(text:S)>S{
@@ -162,7 +178,7 @@ f/twin(text:S)>S{
   s=str_join(out,"")
   %p~["0(","1(","2(","3(","4(","5(","7(","8("]{s=str_replace(s,str_concat("PLACE",p),"print(")}
   s=str_replace(s,"PLACE6(","shown(")
-  ^j([head("f/good(s:S)>S{^s}\nf/shown(a:S,b:S)>U/io{print(a)}\n"),str_replace(s,"GOOD(","str_len(")])
+  ^j([head("f/good(s:S)>S{^s}\nf/may(s:S)>Option[S]{^Some(s)}\nf/shown(a:S,b:S)>U/io{print(a)}\n"),str_replace(s,"GOOD(","str_len(")])
 }
 f/main()>U/io,fs{
   me:=sys.full("/proc/self/exe")

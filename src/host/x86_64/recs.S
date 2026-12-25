@@ -190,7 +190,7 @@ rwalke:
 	cmpl	$11, %eax
 	je	4f
 	cmpl	$15, %eax
-	je	4f
+	je	5f
 	movl	$1, r_bad(%rip)			/* a closure takes what it wants */
 9:	ROUT
 5:	leaq	56(%rbx), %rdi
@@ -3731,7 +3731,14 @@ nat_col:
 	movq	$0, 32(%rbx)
 	cmpl	$PKR, (%rsi)
 	je	rows_col
-	cmpl	$4, (%rsi)
+	cmpl	$50, (%rsi)			/* PKV, that list_set writes in: from now on it is a list like any other, as its column is kept */
+	jne	11f
+	cmpq	$1, 16(%rsi)
+	jne	9f
+	movq	$4, (%rsi)
+	movq	$0, 8(%rsi)
+	movq	$0, 16(%rsi)
+11:	cmpl	$4, (%rsi)
 	jne	9f
 	movq	24(%rsi), %r12
 	movslq	32(%rsi), %r13
@@ -4133,7 +4140,10 @@ rows_drop:
 	.type	nat_listrow, @function
 nat_listrow:
 	cmpl	$4, (%rsi)
+	je	2f
+	cmpl	$50, (%rsi)			/* PKV */
 	jne	1f
+2:
 	movslq	32(%rsi), %rax
 	cmpq	%rax, %rdx
 	jae	1f

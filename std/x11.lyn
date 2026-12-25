@@ -1,5 +1,6 @@
 m/x11
 i/keys
+i/num
 
 /// The Linux screen, spoken to directly: Lyn writes the X11 protocol to the display's socket.
 /// No libX11: from the system we use only socket, read, write and poll.
@@ -354,7 +355,9 @@ f/load_keys(h:I)>I/io{
 f/find_scale(h:I)>I/io{
   s:=env("LYN_SCALE")
   k:=0
-  ?s!=""{k=json_parse(s)}:{
+  // one that is no number is as none
+  #num.int(s){Some(n)>{k=n} None>{s=""}}
+  ?s==""{
     r:=req(h,[1,20,1,0,2,6,4,g(h,24),4,23,4,31,4,0,4,65536])
     a:=reply(h)
     ?a!=0{
@@ -364,7 +367,7 @@ f/find_scale(h:I)>I/io{
         i:=str_find(t,"Xft.dpi:")
         ?i>=0{
           t=str_trim(get(str_split(str_slice(t,i+8,str_len(t)),"\n"),0))
-          k=json_parse(get(str_split(t,"."),0))*100/96
+          #num.int(get(str_split(t,"."),0)){Some(n)>{k=n*100/96} None>{k=0}}
         }
       }
       r=ffi_free(a)

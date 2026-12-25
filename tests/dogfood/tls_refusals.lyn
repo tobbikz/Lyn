@@ -7,16 +7,21 @@ m/tls_refusals
 i/net
 i/tls
 i/proc
+/// what is in an Ok; an Err ends the test
+f/sure[T](r:Result[T,S])>T/io{
+  #r{Ok(v)>{^v} Err(e)>{print(e)}}
+  exit(1)
+}
 /// servers that are not what they should be: a reason each time, and never a connection
 f/main()>U/io,fs,ffi,net{
   /// silence, plain text, an alert 70, a hello too short, a message of 16 MB
   xs:=["","485454502f312e3120343030","15030300020246","160303000802000004030300ff","160303000802ffffff00000000"]
-  l:=net.listen(0)
+  l:=sure(net.listen(0))
   me:=ffi_int(ffi_sym(0,"fork"),[])
   i:=0
   ?me==0{
     @i<len(xs){
-      fd:=net.accept(l)
+      fd:=sure(net.accept(l))
       h:=net.reader(fd,3000)
       ok:=net.need(h,200)
       s:=get(xs,i)
@@ -34,7 +39,7 @@ f/main()>U/io,fs,ffi,net{
     r:=ffi_call(ffi_sym(0,"_exit"),[0])
   }
   @i<len(xs){
-    o:=tls.open(net.dial("127.0.0.1",net.port_of(l),2000),"localhost","verify","","","")
+    o:=tls.open(sure(net.dial("127.0.0.1",net.port_of(l),2000)),"localhost","verify","","","")
     print(tls.greeting(get(o,0)))
     r:=net.close(get(o,0))
     r=proc.stop(get(o,1))

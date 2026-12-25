@@ -121,6 +121,7 @@ parse_cmp:
 	movl	$5, (%rax)
 	movl	$3, 4(%rax)
 	movb	$'=', 64(%rax)
+	movb	$1, 65(%rax)			/* and not x==false: of None that one is false, and this one an error */
 	movq	%rbx, 48(%rax)
 	movq	%rcx, 56(%rax)
 	popq	%rbx

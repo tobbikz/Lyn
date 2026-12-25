@@ -7,11 +7,16 @@ i/net
 i/sys
 i/proc
 i/qamade
+/// what is in an Ok; an Err ends the test
+f/sure[T](r:Result[T,S])>T/io{
+  #r{Ok(v)>{^v} Err(e)>{print(e)}}
+  exit(1)
+}
 
 /// answers what the path asks for, until somebody ends it
 f/serve(l:I)>U/io,ffi,net{
   @1==1{
-    fd:=net.accept(l)
+    fd:=sure(net.accept(l))
     h:=net.reader(fd,3000)
     first:=net.line(h)
     x:=first
@@ -48,7 +53,7 @@ f/try(me:S,d:S,url:S,built:B,want:S)>I/io,fs{
 f/main()>U/io,fs,ffi,net{
   me:=sys.full("/proc/self/exe")
   d:=sys.own_tmp("http_reasons")
-  l:=net.listen(0)
+  l:=sure(net.listen(0))
   at:=str_join(["http://127.0.0.1:",str_int(net.port_of(l)),"/"],"")
   kid:=ffi_int(ffi_sym(0,"fork"),[])
   ?kid==0{serve(l)}

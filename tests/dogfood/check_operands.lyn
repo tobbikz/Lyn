@@ -52,7 +52,7 @@ f/main()>U/io,fs{
   bad=bad+try(d,[],str_concat(t,"print(1<=j)"),order("<=","I","S"))
   bad=bad+try(d,[],str_concat(l,"print(2-j)"),num("-","L"))
   bad=bad+try(d,[],str_concat(l,"print(j>0)"),order(">","L","I"))
-  bad=bad+try(d,[],str_concat(n,"print(j<2.5)"),order("<","None, or a value of an enum","F"))
+  bad=bad+try(d,[],str_concat(n,"print(j<2.5)"),order("<","None","F"))
   bad=bad+try(d,[],"print(1<2) print(1<2.5) print(\"a\"<\"b\") print(1==\"1\") print(true==true) print(yes()==1) print(not yes()) print(1==1 && yes())","")
   bad=bad+try(d,[],"j:=json_parse(\"5\") print(j+1.5) print(j<6) print(j==5) k:=json_parse(\"true\")\n ?k{print(j/2)}","")
   // half of what nobody knows is not an I
