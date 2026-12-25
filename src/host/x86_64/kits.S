@@ -1280,6 +1280,35 @@ kit_sqlite:
 	ret
 	.size	kit_sqlite, .-kit_sqlite
 
+/* sql_ask: sqlite3 3.55 ends .parameter with 1 and says nothing. A real mistake still writes on stderr. */
+	.type	kit_sqlite_ask, @function
+kit_sqlite_ask:
+	pushq	%rbx
+	movq	%rdi, %rbx
+	subq	$48, %rsp
+	leaq	sql_prog(%rip), %rax
+	movq	%rax, (%rsp)
+	leaq	sql_o1(%rip), %rax
+	movq	%rax, 8(%rsp)
+	leaq	sql_o2(%rip), %rax
+	movq	%rax, 16(%rsp)
+	leaq	sql_o3(%rip), %rax
+	movq	%rax, 24(%rsp)
+	leaq	sql_o4(%rip), %rax
+	movq	%rax, 32(%rsp)
+	movq	$0, 40(%rsp)
+	movq	%rsp, %rdi
+	leaq	k_none(%rip), %rsi
+	movq	%rbx, %rdx
+	leaq	k_none(%rip), %rcx
+	leaq	sql_why(%rip), %r8
+	movl	$3, %r9d
+	call	kit_ask
+	addq	$48, %rsp
+	popq	%rbx
+	ret
+	.size	kit_sqlite_ask, .-kit_sqlite_ask
+
 /* what PostgreSQL says to the question rdi, with rsi what goes after it in the text of ours > rax */
 	.type	kit_psql, @function
 kit_psql:
@@ -1826,7 +1855,7 @@ h_sql_ask:
 	cmpl	%r12d, %eax
 	jne	.Lka_count
 	movq	kb_at(%rip), %rdi
-	call	kit_sqlite
+	call	kit_sqlite_ask
 	jmp	.Lka_out
 
 	.globl	h_pg_ask
@@ -1894,7 +1923,7 @@ h_pg_ask:
 
 /* Asks a program that Lyn calls and does not bring. The question goes by its input: no file of it for others to put a link at or to mix with theirs, and not in
  * the arguments, that every user sees in the list of processes. rdi what to run (pointers and a zero), rsi rdx rcx the three parts of the question, r8 what it
- * may be when it ends badly, r9d 1 when it is psql, and the server says why, 2 when what it says is given as it came > what it wrote, without the ends of line at its end */
+ * may be when it ends badly, r9d 1 when it is psql, and the server says why, 2 when what it says is given as it came, 3 when sqlite3 ends with 1 and says nothing on stderr > what it wrote, without the ends of line at its end */
 	.type	kit_ask, @function
 kit_ask:
 	pushq	%rbp
@@ -1903,6 +1932,7 @@ kit_ask:
 	pushq	%r12
 	pushq	%r13
 	pushq	%r14
+	pushq	%r15
 	subq	$48, %rsp			/* 0 the three parts  24 where its errors go  28 how it ended  32 what it is */
 	andq	$-16, %rsp
 	movq	%rdi, %rbx
@@ -1925,8 +1955,8 @@ kit_ask:
 	cmpl	$3, %r13d
 	jb	1b
 	movl	$-2, %eax
-	cmpl	$1, 32(%rsp)
-	jne	11f
+	cmpl	$0, 32(%rsp)
+	je	11f
 	call	tx_mem
 	testl	%eax, %eax
 	js	.Lka_start
@@ -1969,7 +1999,8 @@ kit_ask:
 	movq	%rbx, %rdi
 	call	free@PLT
 	movq	%r12, %rax
-	leaq	-32(%rbp), %rsp
+	leaq	-40(%rbp), %rsp
+	popq	%r15
 	popq	%r14
 	popq	%r13
 	popq	%r12
@@ -1987,8 +2018,42 @@ kit_ask:
 	jmp	9f
 .Lka_bad:
 	movl	%ecx, 28(%rsp)
+	movq	%rax, %r15
+	movq	%rdx, %r13
 	cmpl	$1, 32(%rsp)
+	je	.Lka_pg
+	cmpl	$3, 32(%rsp)
 	jne	8f
+	movl	24(%rsp), %edi
+	xorl	%esi, %esi
+	xorl	%edx, %edx
+	call	lseek@PLT
+	movl	$8192, %edi
+	call	malloc@PLT
+	movq	%rax, %r12
+	movl	24(%rsp), %edi
+	movq	%rax, %rsi
+	movl	$8191, %edx
+	call	read@PLT
+	testq	%rax, %rax
+	js	.Lka_said
+	cmpq	$0, %rax
+	jne	.Lka_said
+	movq	%r12, %rdi
+	call	free@PLT
+	movl	24(%rsp), %edi
+	testl	%edi, %edi
+	js	.Lka_keep
+	call	close@PLT
+.Lka_keep:
+	movq	%r15, %rbx
+	movq	%r13, %r12
+	jmp	12b
+.Lka_said:
+	movq	%r12, %rdi
+	call	free@PLT
+	jmp	8f
+.Lka_pg:
 	movl	24(%rsp), %edi
 	xorl	%esi, %esi
 	xorl	%edx, %edx
