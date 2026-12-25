@@ -1,0 +1,32 @@
+m/tui_demo
+i/tui
+
+/// Mixer screen used by the TUI check.
+///   LYN_ROOT=$PWD lyn examples/tui_demo.lyn
+
+f/main()>U/io,ffi{
+  area:=tui.rect(0,0,72,22)
+  buf:=tui.buffer(area)
+  ink:=tui.style(tui.rgb(226,224,214),tui.rgb(14,16,20))
+  accent:=tui.style(tui.rgb(232,168,74),tui.rgb(14,16,20))
+  dim:=tui.style(tui.rgb(180,186,194),tui.rgb(14,16,20))
+  sel:=tui.style(tui.rgb(14,16,20),tui.rgb(232,168,74))
+  buf=tui.fill_rect(buf,area,ink)
+  buf=tui.block_round(buf,area,"pulso",accent)
+  buf=tui.tabs(buf,tui.rect(2,1,40,1),["Outputs","Inputs","Streams"],0,ink,accent)
+  buf=tui.paragraph(buf,tui.rect(2,2,18,1),"devices",dim,0)
+  buf=tui.paragraph(buf,tui.rect(22,2,28,1),"levels",dim,0)
+  buf=tui.list(buf,tui.rect(2,3,18,6),["Jabra","Speakers","HDMI"],tui.list_state(0,0),ink,sel)
+  buf=tui.table_stateful(buf,tui.rect(22,3,30,4),["Jabra\t42%\ton","Mic\t10%\tmute","HDMI\t0%\ton"],[tui.length(12),tui.length(6),tui.fill(1)],tui.table_state(0,0),ink,sel)
+  buf=tui.scrollbar_state(buf,tui.rect(69,3,1,6),tui.scroll_state(0,3,6),accent)
+  buf=tui.gauge(buf,tui.rect(22,8,28,1),42,accent)
+  buf=tui.paragraph(buf,tui.rect(22,9,10,1),"spark",dim,0)
+  buf=tui.paragraph(buf,tui.rect(42,9,12,1),"history",dim,0)
+  buf=tui.spark(buf,tui.rect(22,10,20,1),[10,40,80,30,90,20],accent)
+  buf=tui.bars(buf,tui.rect(22,12,16,4),[1,2,4,3],accent)
+  buf=tui.chart_xy(buf,tui.rect(42,10,26,6),[0.0,1.0,2.0,3.0,4.0,5.0],[10.0,30.0,80.0,40.0,60.0,20.0],0.0,5.0,0.0,100.0,["0","5"],["0","100"],accent)
+  buf=tui.calendar(buf,tui.rect(2,11,21,8),2026,12,ink,24,sel)
+  buf=tui.paragraph(buf,tui.rect(42,17,26,2),"word wrap keeps the mixer readable",ink,0)
+  buf=tui.paragraph(buf,tui.rect(2,20,66,1),"q quit   m mute   tab views",dim,0)
+  print(tui.plain(buf))
+}

@@ -1,0 +1,73 @@
+m/tui_redraw
+i/tui
+
+/// Redraw timing for a 40x8 screen.
+///   LYN_ROOT=$PWD lyn examples/tui_redraw.lyn
+
+f/now_ns()>I/io,ffi{
+  ts:=ffi_mem(16)
+  r:=ffi_int(ffi_sym(0,"clock_gettime"),[1,ts])
+  sec:=ffi_get(ts,0,8)
+  ns:=ffi_get(ts,8,8)
+  f:=ffi_free(ts)
+  ?r<0{^0}
+  ^sec*1000000000+ns
+}
+
+f/paint(buf:Buf)>Buf/io,ffi{
+  area:=buf.area
+  ink:=tui.style(tui.rgb(226,224,214),tui.rgb(14,16,20))
+  rows:=tui.vertical(area,[tui.length(3),tui.fill(1),tui.length(1)])
+  buf=tui.block(buf,get(rows,0),"pulso",ink)
+  inner:=tui.inner(get(rows,0),1)
+  buf=tui.put(buf,inner.x,inner.y,"Outputs   Inputs   Streams",ink)
+  buf=tui.block(buf,get(rows,1),"spectrum",ink)
+  body:=tui.inner(get(rows,1),1)
+  buf=tui.gauge(buf,tui.rect(body.x,body.y,body.w,1),42,ink)
+  buf=tui.put(buf,body.x,body.y+1,"Jabra",ink)
+  buf=tui.put(buf,get(rows,2).x,get(rows,2).y,"q quit",ink)
+  ^buf
+}
+
+f/main()>U/io,ffi{
+  area:=tui.rect(0,0,40,8)
+  prev:=paint(tui.buffer(area))
+  next:=tui.buffer(area)
+  start:=now_ns()
+  i:=0
+  swap:=prev
+  @i<200{
+    next=paint(next)
+    drop:=tui.diff(prev,next)
+    swap=prev
+    prev=next
+    next=swap
+    i=i+1
+  }
+  print(str_concat("lyn_redraw_200_ns ",str_int(now_ns()-start)))
+  a:=tui.copy(prev)
+  b:=tui.copy(prev)
+  b=tui.put(b,0,7,"Q",tui.style(tui.rgb(226,224,214),tui.rgb(14,16,20)))
+  start=now_ns()
+  i=0
+  same:=""
+  @i<2000{
+    same=tui.diff(prev,a)
+    i=i+1
+  }
+  print(str_concat("lyn_unchanged_ns ",str_int(now_ns()-start)))
+  print(str_concat("lyn_unchanged_bytes ",str_int(str_len(same))))
+  start=now_ns()
+  i=0
+  one:=""
+  @i<2000{
+    one=tui.diff(a,b)
+    i=i+1
+  }
+  print(str_concat("lyn_one_cell_ns ",str_int(now_ns()-start)))
+  print(str_concat("lyn_one_cell_bytes ",str_int(str_len(one))))
+  tui.drop(prev)
+  tui.drop(next)
+  tui.drop(a)
+  tui.drop(b)
+}

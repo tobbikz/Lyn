@@ -395,6 +395,8 @@ Same language as humans — one `.lyn` surface. Peers speak **wire**, not chat.
 
 Filed: [#530](https://github.com/tobbikz/Lyn/issues/530). Desktop GUI toolkit (P0): [#531](https://github.com/tobbikz/Lyn/issues/531). Banners in `kits.S`.
 
+**TUI bar:** `std/tui.lyn` is the terminal library. The Lyn check and the Ratatui 0.30 screen comparison are in [`docs/TUI.md`](docs/TUI.md).
+
 **GUI own-UI bar:** products paint every pixel on `gui.canvas` (`std/ui.lyn` kit); the host keeps hover/focus/scroll/edit state. Window, letters and pixels are Lyn too: no GTK, cairo or other library. Linux and Windows; macOS waits for the runtime port. Runnable example: `lyn examples/studio.lyn`. Bar + toolchain findings: [`docs/GUI_BAR.md`](docs/GUI_BAR.md).
 
 ---

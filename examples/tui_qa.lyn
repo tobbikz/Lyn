@@ -1,0 +1,153 @@
+m/tui_qa
+i/tui
+i/proc
+i/sys
+
+/// Lyn-only check of the TUI library.
+///   LYN_ROOT=$PWD lyn examples/tui_qa.lyn
+
+f/need(ok:B,why:S)>U/io{
+  ?ok==false{
+    print(why)
+    exit(1)
+  }
+}
+
+f/root()>S/io{
+  here:=env_get("LYN_ROOT")
+  ?str_len(here)>0{^here}
+  ^"."
+}
+
+f/me()>S/io{
+  ^sys.full("/proc/self/exe")
+}
+
+f/run(file:S)>S/io{
+  got:=proc.run([me(),str_join([root(),"/",file],"")],[str_concat("LYN_ROOT=",root())],"",20000)
+  need(get(got,0)=="0",str_concat(file," failed"))
+  ^get(got,1)
+}
+
+f/has_row(text:S,name:S)>B{
+  ^str_find(text,str_concat("== ",name))>=0
+}
+
+f/glyphs(text:S)>I{
+  n:=0
+  i:=0
+  ch:=""
+  @i<str_len(text){
+    ch=str_slice(text,i,i+1)
+    ?ch!=" "{
+      ?ch!="\n"{n=n+1}
+    }
+    i=i+1
+  }
+  ^n
+}
+
+f/lines(text:S)>I{
+  ?str_len(text)==0{^0}
+  n:=1
+  i:=0
+  @i<str_len(text){
+    ?str_slice(text,i,i+1)=="\n"{n=n+1}
+    i=i+1
+  }
+  ?str_slice(text,str_len(text)-1,str_len(text))=="\n"{n=n-1}
+  ^n
+}
+
+f/field(text:S,key:S)>S{
+  rows:=str_split(text,"\n")
+  i:=0
+  @i<len(rows){
+    parts:=str_split(get(rows,i)," ")
+    ?len(parts)>1{
+      ?get(parts,0)==key{^get(parts,1)}
+    }
+    i=i+1
+  }
+  ^""
+}
+
+f/take(fd:I,want:S)>S/io,ffi{
+  b:=ffi_mem(4100)
+  out:=""
+  n:=0
+  t:=now_ms()
+  @now_ms()-t<4000{
+    ?len(proc.ready([fd],50))>0{
+      n=proc.read(fd,b,4096)
+      ?n<=0{^out}
+      n=ffi_put(b,n,1,0)
+      out=str_concat(out,ffi_str(b))
+      ?str_contains(proc.plain(out),want)==true{^out}
+    }
+  }
+  ^out
+}
+
+f/resize(fd:I,rows:I,cols:I)>I/io,ffi{
+  size:=ffi_mem(8)
+  r:=ffi_put(size,0,2,rows)
+  r=ffi_put(size,2,2,cols)
+  r=ffi_int(ffi_sym(0,"ioctl"),[fd,21524,size])
+  r=ffi_free(size)
+  ^r
+}
+
+f/term()>S/io,ffi{
+  t:=proc.start_terminal([me(),str_join([root(),"/examples/tui_term.lyn"],"")],[str_concat("LYN_ROOT=",root()),"TERM=xterm"],12,40)
+  need(get(t,0)>0,"terminal start")
+  fd:=get(t,1)
+  got:=take(fd,"ready")
+  need(str_contains(proc.plain(got),"ready")==true,"terminal ready")
+  ok:=proc.write(fd,str_concat(tui.esc(),"[A"))
+  got=str_concat(got,take(fd,"key "))
+  ok=proc.write(fd,str_concat(tui.esc(),"[<0;3;2M"))
+  got=str_concat(got,take(fd,"mouse "))
+  ok=proc.write(fd,str_concat(tui.esc(),str_concat("[200~abcd",str_concat(tui.esc(),"[201~"))))
+  got=str_concat(got,take(fd,"paste "))
+  r:=resize(fd,14,50)
+  got=str_concat(got,take(fd,"resize "))
+  text:=proc.plain(got)
+  stop:=proc.stop(get(t,0))
+  ^text
+}
+
+f/main()>U/io,ffi{
+  rows:=["block","block_round","block_double","block_thick","block_pad","paragraph","spans","list","table","tabs","gauge","line_gauge","spark","bars","scrollbar","calendar","layout","chart","chart_line","canvas","canvas_rect","shadow","shadow_shade","clear","fill","cursor","viewport_full","viewport_inline","input","mouse","margin","layout_nested","align","theme","border_quad_in","border_quad_out","border_eighth_wide","border_eighth_tall","border_dash","border_dash_heavy","border_dash_triple","border_dash_triple_heavy","border_dash_quad","border_dash_quad_heavy","border_prop_wide","border_prop_tall","border_full","border_empty","block_quad","style","grapheme","grapheme_cells","layout_min","layout_max","layout_percentage","layout_ratio","layout_spacing","symbols_bar","symbols_block","symbols_line","logo_tiny","logo_small","mascot","canvas_circle","canvas_points","canvas_map","bars_horizontal","bars_label","bars_group","list_mark","widget_span","widget_line","widget_text","marker_block","marker_bar","marker_half","symbols_braille","symbols_half","symbols_shade","symbols_scroll","symbols_pixel","canvas_filled","canvas_print","canvas_map_high","marker_dot","marker_quadrant","marker_sextant","marker_octant","marker_custom","symbols_octant","symbols_merge","logo_color","mascot_color","table_mark","chart_bar","chart_area","scrollbar_across","block_title_bottom","block_merge","canvas_layer","mascot_red","gauge_label","spark_absent","tabs_div","chart_legend","paragraph_scroll","calendar_month","calendar_around","calendar_event","list_up","table_col","line_gauge_label","scrollbar_ends","bars_wide"]
+  catalog:=run("examples/tui_match.lyn")
+  i:=0
+  @i<len(rows){
+    need(has_row(catalog,get(rows,i))==true,str_concat("catalog ",get(rows,i)))
+    i=i+1
+  }
+  demo:=run("examples/tui_demo.lyn")
+  need(lines(demo)==22,"demo size")
+  need(str_find(demo,"devices")>=0,"demo devices")
+  need(str_find(demo,"levels")>=0,"demo levels")
+  need(str_find(demo,"spark")>=0,"demo spark")
+  need(str_find(demo,"history")>=0,"demo history")
+  need(str_find(demo,"q quit")>=0,"demo quit")
+  need(glyphs(demo)>400,"demo glyphs")
+  redraw:=run("examples/tui_redraw.lyn")
+  need(field(redraw,"lyn_unchanged_bytes")=="0","unchanged bytes")
+  need(field(redraw,"lyn_one_cell_bytes")!="","one cell bytes")
+  need(field(redraw,"lyn_one_cell_bytes")!="0","one cell bytes")
+  need(field(redraw,"lyn_redraw_200_ns")!="","redraw time")
+  need(field(redraw,"lyn_redraw_200_ns")!="0","redraw time")
+  check:=run("examples/tui_check.lyn")
+  need(str_find(check,"TUI check ok")>=0,"check")
+  term_text:=term()
+  need(str_find(term_text,"size ")>=0,"term size")
+  need(str_find(term_text,"raw ")>=0,"term raw")
+  need(str_find(term_text,"restore ")>=0,"term restore")
+  need(str_find(term_text,"key ")>=0,"term key")
+  need(str_find(term_text,"mouse ")>=0,"term mouse")
+  need(str_find(term_text,"paste ")>=0,"term paste")
+  need(str_find(term_text,"resize ")>=0,"term resize")
+  print("TUI qa ok")
+}
