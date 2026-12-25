@@ -1,7 +1,7 @@
-// expect: programs of docs/VERIFY.md: 6
+// expect: programs of docs/VERIFY.md, docs/MATCH.md and std/README.md: 13
 // expect: bad: 0
 // limit: 60
-// Each ```lyn of docs/VERIFY.md is a program, and the ```text after it what it says, or the error that it has. All that the table names is there.
+// Each ```lyn of docs/VERIFY.md, of docs/MATCH.md and of std/README.md is a program, and the ```text after it what it says, or the error that it has. All that the table names is there.
 m/verify_page
 i/proc
 i/sys
@@ -19,7 +19,7 @@ f/main()>U/io,fs,ffi{
   ?root==""{root=str_slice(me,0,str_find(me,"/target/"))}
   d:=sys.own_tmp(str_concat("lyn_page",str_int(sys.pid())))
   page:=read_file(sys.join(root,"docs/VERIFY.md"))
-  rest:=page
+  rest:=str_join([page,read_file(sys.join(root,"docs/MATCH.md")),read_file(sys.join(root,"std/README.md"))],"\n")
   n:=0
   bad:=0
   @str_contains(rest,"\n```lyn\n"){
@@ -50,6 +50,6 @@ f/main()>U/io,fs,ffi{
   }}
   gone:=sys.unlink("/tmp/lyn_verify_hello.txt")
   ok:=sys.remove_tree(d)
-  print(str_concat("programs of docs/VERIFY.md: ",str_int(n)))
+  print(str_concat("programs of docs/VERIFY.md, docs/MATCH.md and std/README.md: ",str_int(n)))
   print(str_concat("bad: ",str_int(bad)))
 }

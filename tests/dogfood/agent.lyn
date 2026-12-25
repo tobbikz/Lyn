@@ -9,6 +9,11 @@ i/ai
 i/net
 i/proc
 i/sys
+/// what is in an Ok; an Err ends the test
+f/sure[T](r:Result[T,S])>T/io{
+  #r{Ok(v)>{^v} Err(e)>{print(e)}}
+  exit(1)
+}
 f/same(what:S,got:S,want:S)>I/io{
   ?got==want{^0}
   print(str_join(["FAIL ",what,": got <",got,"> want <",want,">"],""))
@@ -28,7 +33,7 @@ f/child(l:I,answers:L[S],to:S)>I/io,fs,ffi,net{
   me:=ffi_int(ffi_sym(0,"fork"),[])
   ?me!=0{^me}
   %b~answers{
-    fd:=net.accept(l)
+    fd:=sure(net.accept(l))
     h:=net.reader(fd,5000)
     x:=net.line(h)
     n:=0
@@ -50,31 +55,27 @@ f/child(l:I,answers:L[S],to:S)>I/io,fs,ffi,net{
 /// what a model says, as it comes
 f/says(t:S)>S{^str_join(["{\"id\":\"1\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":",json_stringify(t),"}}]}"],"")}
 f/network(me:S,at:S,d:S)>I/io,fs,ffi,net{
-  l:=net.listen(0)
+  l:=sure(net.listen(0))
   to:=str_join(["http://127.0.0.1:",str_int(net.port_of(l)),"/v1"],"")
   asked:=sys.join(d,"asked")
   out:=["{}","[]","3","x","{\"choices\":3}","{\"choices\":[]}","{\"choices\":[3]}","{\"choices\":{\"message\":1}}","{\"choices\":[{\"message\":null}]}","{\"choices\":[{\"message\":{\"content\":null}}]}","{\"choices\":[{\"message\":{\"content\":[\"a\"]}}]}"]
   who:=child(l,push_all(out,push([says("write ../../.ssh/authorized_keys\nx"),says("run rm -rf /"),says("write ok.txt\n\"a\"\\ ñ"),says("run sort ok.txt")],says("a \"b\""))),asked)
   bad:=0
   %x~out{
-    a:=ai.ask(to,"m","","","q",5000)
-    ?a.said!="" or a.why==""{bad=bad+same(x,a.said,"")}
+    #ai.ask(to,"m","","","q",5000){Ok(t)>{bad=bad+same(x,t,"no answer")} Err(e)>{?e==""{bad=bad+same(x,e,"a reason")}}}
   }
   r:=ffi_call(ffi_sym(0,"setenv"),["AI_KEY","secret",1])
   s:=get(proc.run([me,at,to,"some-model"],[],"",30000),1)
   %w~["LYN  REFUSED: that is no file of the folder","LYN  REFUSED: that is none of the programs","LYN  written","LYN  \"a\"\\ ñ"]{?str_contains(s,w)==false{bad=bad+same("the agent",s,w)}}
-  a:=ai.ask(to,"m\"","secret","r","a \"q\"\n",5000)
-  bad=bad+same("said",a.said,"a \"b\"")
+  #ai.ask(to,"m\"","secret","r","a \"q\"\n",5000){Ok(t)>{bad=bad+same("said",t,"a \"b\"")} Err(e)>{bad=bad+same("said",e,"a \"b\"")}}
   t:=read_file(asked)
   %w~["POST /v1/chat/completions HTTP/1.1","Authorization: Bearer secret","{\"model\":\"m\\\"\",\"messages\":[{\"role\":\"system\",\"content\":\"r\"},{\"role\":\"user\",\"content\":\"a \\\"q\\\"\\n\"}]}"]{?str_contains(t,w)==false{bad=bad+same("asked",t,w)}}
   r=proc.stop(who)
   r=net.close(l)
-  a=ai.ask(to,"m","","","q",2000)
-  ?a.why==""{bad=bad+same("nobody there",a.why,"a reason")}
+  #ai.ask(to,"m","","","q",2000){Ok(t)>{bad=bad+same("nobody there",t,"a reason")} Err(e)>{bad=bad+same("nobody there",e,"connection failed: Connection refused")}}
   // a key does not go open to another computer
   %u~["http://example.org/v1","http://127.0.0.1.evil.org/v1","http://127.0.0.1@evil.org/v1","http://localhost:1@evil.org","ftp://a"]{
-    a=ai.ask(u,"m","k","","q",10)
-    bad=bad+same(u,a.why,"a key goes only by https")
+    #ai.ask(u,"m","k","","q",10){Ok(t)>{bad=bad+same(u,t,"")} Err(e)>{bad=bad+same(u,e,"a key goes only by https")}}
   }
   ^bad
 }

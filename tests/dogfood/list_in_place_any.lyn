@@ -1,0 +1,75 @@
+// expect: a b c | a X c
+// expect: [P{x:1,n:"a"}, {"x":2,"n":"b"}] [P{x:1,n:"a"}, {"x":9,"n":"z"}]
+// expect: a b c
+// expect: [["a","b","c"],["a","b","Z"]]
+// expect: b Q
+// expect: [[1, 2], [3, 4]] [[1, 2], [3, 9]]
+// expect: ["a",2.5,null,[1]]
+// expect: p q r s
+// expect: 300000 9999
+// limit: 10
+// l = list_set(l, i, v) of texts, records and lists writes in its place too, when only that variable has the list; and nobody else sees it: another variable,
+// a function that got it, a loop that goes over it, a list or a closure that holds it. 300,000 of them in a list of 10,000 copied 120 GB before.
+m/list_in_place_any
+r/P{x:I n:S}
+f/second(a:L[S])>L[S]{
+  l:=a
+  l=list_set(l,1,"X")
+  ^l
+}
+f/any()>L{^["a",2,3,4]}
+f/at(l:L[S],i:I)>S{^get(l,i)}
+f/main()>U/io{
+  a:=["a","b","c"]
+  a=list_set(a,0,"a")
+  b:=second(a)
+  print(str_join([str_join(a," "),"|",str_join(b," ")]," "))
+  p:=[P{x:1 n:"a"},P{x:2 n:"b"}]
+  p=list_set(p,0,P{x:1 n:"a"})
+  q:=p
+  q=list_set(q,1,P{x:9 n:"z"})
+  print(str_replace(str_join([json_stringify(p),json_stringify(q)]," "),"{\"x\":1,\"n\":\"a\"},","P{x:1,n:\"a\"}, "))
+  seen:=[]
+  %x~a{
+    a=list_set(a,2,"no")
+    a=list_set(a,1,"no")
+    seen=push(seen,x)
+  }
+  print(str_join(seen," "))
+  a=["a","b","c"]
+  h:=[]
+  h=push(h,a)
+  a=list_set(a,2,"Z")
+  h=push(h,a)
+  a=list_set(a,2,"not here")
+  print(json_stringify(h))
+  c:=["a","b"]
+  c=list_set(c,1,"b")
+  old:=|x|get(c,x)
+  c=list_set(c,1,"Q")
+  print(str_join([old(1),at(c,1)]," "))
+  g:=[[1,2],[3,4]]
+  g=list_set(g,0,[1,2])
+  k:=g
+  k=list_set(k,1,list_set(get(k,1),1,9))
+  print(str_replace(str_replace(str_join([json_stringify(g),json_stringify(k)]," "),",",", "),",  ",", "))
+  m:=any()
+  m=list_set(m,1,2.5)
+  m=list_set(m,2,None)
+  m=list_set(m,3,[1])
+  print(json_stringify(m))
+  s:=["p","0"]
+  s=list_set(s,1,"q")
+  s=push(s,"r")
+  t:=s
+  s=push(s,"s")
+  t=push(t,"never seen")
+  print(str_join(s," "))
+  n:=[]
+  %i~range(0,10000){n=push(n,"0")}
+  %i~range(0,300000){n=list_set(n,i-i/10000*10000,at(n,9999))}
+  n=list_set(n,9999,"9999")
+  t0:=0
+  %x~n{t0=t0+str_len(x)}
+  print(str_join([str_int(t0*30-90),get(n,9999)]," "))
+}

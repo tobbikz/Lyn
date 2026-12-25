@@ -4,11 +4,20 @@
 // An address, a method or a header with an end of line in it is no question: it would be two (request splitting). The server of the test counts what gets
 // to it, and nothing does.
 m/web_splitting
+i/http
 i/net
 i/sys
 i/web
+/// what is in an Ok; an Err ends the test
+f/sure[T](r:Result[T,S])>T/io{
+  #r{Ok(v)>{^v} Err(e)>{print(e)}}
+  exit(1)
+}
+f/why(r:Result[Page,S])>S{
+  #r{Ok(p)>{^p.body} Err(e)>{^e}}
+}
 f/main()>U/io,fs,ffi,net{
-  l:=net.listen(0)
+  l:=sure(net.listen(0))
   a:=str_concat("http://127.0.0.1:",str_int(net.port_of(l)))
   d:=sys.own_tmp(str_concat("web_splitting",str_int(sys.pid())))
   seen:=sys.join(d,"seen")
@@ -16,7 +25,7 @@ f/main()>U/io,fs,ffi,net{
   ?me==0{
     n:=0
     @true==true{
-      fd:=net.accept(l)
+      fd:=sure(net.accept(l))
       h:=net.reader(fd,3000)
       ?net.line(h)!=""{n=n+1 write_file(seen,str_int(n))}
       r:=net.say(fd,"HTTP/1.1 200 OK\r\nContent-Length: 1\r\n\r\nx")
@@ -26,12 +35,12 @@ f/main()>U/io,fs,ffi,net{
   r:=ffi_int(ffi_sym(0,"setenv"),["NO_PROXY","127.0.0.1",1])
   said:=[]
   %p~["/a HTTP/1.1\r\nX: y\r\n\r\nGET /b","/a\rX: y","/a\nX: y"]{
-    said=push(said,web.save(str_concat(a,p),sys.join(d,"out"),2000))
-    said=push(said,get(web.fetch("GET",str_concat(a,p),[],"",2000),1))
+    #web.save(str_concat(a,p),sys.join(d,"out"),2000){Ok(k)>{said=push(said,"it went")} Err(e)>{said=push(said,e)}}
+    said=push(said,why(web.fetch("GET",str_concat(a,p),[],"",2000)))
   }
-  said=push(said,get(web.fetch("GET /b HTTP/1.1\r\nX: y\r\n\r\nGET",str_concat(a,"/a"),[],"",2000),1))
-  said=push(said,get(web.fetch("GET\rX",str_concat(a,"/a"),[],"",2000),1))
-  said=push(said,get(web.fetch("GET",str_concat(a,"/a"),["X: a\r\nY: b"],"",2000),1))
+  said=push(said,why(web.fetch("GET /b HTTP/1.1\r\nX: y\r\n\r\nGET",str_concat(a,"/a"),[],"",2000)))
+  said=push(said,why(web.fetch("GET\rX",str_concat(a,"/a"),[],"",2000)))
+  said=push(said,why(web.fetch("GET",str_concat(a,"/a"),["X: a\r\nY: b"],"",2000)))
   n:=0
   %s~said{?str_contains(s,"line end") or str_contains(s,"a blank in it"){n=n+1}:{print(s)}}
   print(str_concat("refused: ",str_int(n)))

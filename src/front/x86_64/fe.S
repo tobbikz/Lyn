@@ -2043,7 +2043,23 @@ check_expr:
 	movl	%eax, 4(%rdi)
 	ret
 .L336x:
-	movl	$6, 4(%rdi)
+	cmpl	$15, %ecx			/* f()?  or_else(f(),g()) */
+	jne	1f
+	pushq	%rdi
+	pushq	%rsi
+	pushq	56(%rdi)
+	movq	48(%rdi), %rdi
+	call	check_expr
+	popq	%rdi
+	movq	(%rsp), %rsi
+	testq	%rdi, %rdi
+	je	2f
+	pushq	%rdi
+	call	check_expr
+	popq	%rdi
+2:	popq	%rsi
+	popq	%rdi
+1:	movl	$6, 4(%rdi)
 	movl	$6, %eax
 	ret
 	.size	check_expr, .-check_expr

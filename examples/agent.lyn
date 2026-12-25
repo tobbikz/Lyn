@@ -22,9 +22,10 @@ f/ask(question:S)>S/io,fs,net{
   a:=args()
   ?len(a)<2{^pretend(question)}
   rules:="You keep files. Answer only `write NAME` and below it the text, or only `run wc NAME` to count its lines. No other words."
-  b:=ai.ask(get(a,0),get(a,1),env_get("AI_KEY"),rules,question,60000)
-  ?b.why!=""{print(b.why) exit(1)}
-  ^b.said
+  #ai.ask(get(a,0),get(a,1),env_get("AI_KEY"),rules,question,60000){
+    Ok(said)>{^said}
+    Err(e)>{print(e) exit(1)}
+  }
 }
 
 /// Does what the AI said, in the folder d.

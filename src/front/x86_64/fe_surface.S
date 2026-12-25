@@ -1632,6 +1632,9 @@ surf_skip_payload:
 	ret
 surf_skip_payload_body:
 	call	surf_tok
+	pushq	%rax
+	call	rk_case_end
+	popq	%rax
 	cmpl	$4, (%rax)
 	jne	.Lsp0
 	movl	$1, %ecx
@@ -1835,7 +1838,10 @@ surf_try:
 	xorl	%eax, %eax
 	jmp	.Ltr_ret
 .Ltr_bad:
-	leaq	.Lsurf_try(%rip), %rdi
+	movl	(%rsp), %edi
+	call	n_tagof
+	movq	%rax, %rsi
+	leaq	rk_notry(%rip), %rdi
 	xorl	%eax, %eax
 	call	al_die
 .Ltr_ret:
@@ -1843,6 +1849,59 @@ surf_try:
 	popq	%rbx
 	ret
 	.size	surf_try, .-surf_try
+
+/* or_else(x,..)  rdi where what is in x goes, rsi x > eax 1 when there is nothing: None, an Err, a null of json. What is none of those is itself */
+	.globl	surf_or
+	.type	surf_or, @function
+surf_or:
+	pushq	%rbx
+	pushq	%r12
+	subq	$8, %rsp
+	movq	%rdi, %rbx
+	movq	%rsi, %r12
+	movl	(%r12), %eax
+	testl	%eax, %eax
+	je	.Lor_no
+	cmpl	$8, %eax
+	jne	.Lor_it
+	movq	16(%r12), %rdi
+	leaq	.Lsurf_none(%rip), %rsi
+	call	qcmp
+	testl	%eax, %eax
+	je	.Lor_no
+	movq	16(%r12), %rdi
+	leaq	.Lsurf_err(%rip), %rsi
+	call	qcmp
+	testl	%eax, %eax
+	je	.Lor_no
+	movq	16(%r12), %rdi
+	leaq	.Lsurf_ok(%rip), %rsi
+	call	qcmp
+	testl	%eax, %eax
+	je	.Lor_in
+	movq	16(%r12), %rdi
+	leaq	.Lsurf_some(%rip), %rsi
+	call	qcmp
+	testl	%eax, %eax
+	jne	.Lor_it
+.Lor_in:
+	cmpl	$0, 32(%r12)
+	jle	.Lor_no
+	movq	24(%r12), %r12
+.Lor_it:
+	movq	%rbx, %rdi
+	movq	%r12, %rsi
+	call	surf_vcopy
+	xorl	%eax, %eax
+	jmp	.Lor_out
+.Lor_no:
+	movl	$1, %eax
+.Lor_out:
+	addq	$8, %rsp
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	surf_or, .-surf_or
 
 	.globl	surf_is_ctor
 	.type	surf_is_ctor, @function
@@ -3567,8 +3626,6 @@ surf_rev_accum:
 	.string	"#%lld"
 .Lsurf_ctor:
 	.string	"\001C"
-.Lsurf_try:
-	.string	"eval: try"
 .Lsurf_some:
 	.string	"Some"
 .Lsurf_ok:
@@ -3652,13 +3709,14 @@ rev_tape_n:
  * know at this time (json, a closure, a list of different things) is of no kind, and nothing is said of it: surf_method says it at run time.
  *
  * A kind: 0 no value seen yet   1 nobody knows   2 I  3 S  4 B  5 F  6 I and F, only for what is in a list like [1,x]   the others are places of rk_kinds, 16 bytes each, and equal ones are
- * the same place: what it is (1 one of those, 2 list, 3 map, 4 record, 5 enum), of what (the kind of what it has, or its number), the
- * same for the values of a map, and how deep it is
+ * the same place: what it is (1 one of those, 2 list, 3 map, 4 record, 5 enum, 6 a function, 7 Option, 8 Result), of what (the kind of what it has, or its number), the
+ * same for the values of a map and for the Err of a Result, and how deep it is
  * What the program declares is kept while it is read, beside recs and fns, that others know by their size:
  *	rk_d	each parameter of a function and each field of a record: its type
  *	rk_fn	each function: where its parameters start in rk_d; the type of what it gives
  *	rk_rec	each record: where its fields start in rk_d, its module
  *	rk_enum	each enum: its module, file and line
+ *	rk_pay	each case of each enum, one after another: the type of the first thing that it carries, how many
  *	rk_fnl	each function: file and line   rk_recl	each record: file and line
  *	rk_asc	each type that is written after a value, (e:T): the type, its module
  *	rk_mods	each file: its path, its module    rk_imps	each i/: the module where it is, the path
@@ -3667,8 +3725,10 @@ rev_tape_n:
 	.set	DEEP, 20500			/* how much there may be inside of something else (surf_deep): 20000, and what is around it */
 	.set	RKV, 512			/* names in a function; the others are of no kind */
 	.set	RKH, 1024
-	.set	RKK, 256
+	.set	RKK, 1024
 	.set	RKS, 1024
+	.set	NESTED, 1<<2|1<<3|1<<7|1<<8	/* the kinds that say of what they are */
+	.set	OPENED, 1<<5|1<<7|1<<8		/* and those that a match opens */
 	.pushsection .bss.zz,"aw",@nobits
 	.balign	8
 	.globl	rk_ty, rk_give, rk_fh, rk_ch, rk_fn, rk_d, rk_fnl, rk_hash, rk_in, rk_of, rk_isrec, mod_ours
@@ -3683,6 +3743,7 @@ rk_asc:	.skip	24
 rk_mods: .skip	24
 rk_imps: .skip	24
 rk_kinds: .skip	24
+rk_pay:	.skip	24
 rk_vecs_end:
 rk_ty:	.skip	8				/* the last type that parse_ty read */
 rk_give: .skip	8				/* what this function gives */
@@ -3715,6 +3776,9 @@ rk_asked: .skip	4				/* how many times rk_sig was called, -1 rk_sh is made */
 rk_sh:	.skip	16*RKS				/* rk_sigs by the hash of the name: name, what it takes */
 rk_fh:	.skip	1024				/* a bit for the hash of the name of each function */
 rk_ch:	.skip	1024				/* and of each name of rk_core */
+rk_lost: .skip	4				/* some statement gives a Result */
+rk_arms: .skip	4
+rk_work: .skip	4				/* how many tables of patterns may be looked at yet */
 rk_deep: .skip	4				/* how many functions rk_never is in */
 	.globl	rk_want
 rk_want: .skip	4				/* the kind that this function says that it gives, 1 inside of a closure */
@@ -3968,6 +4032,60 @@ rk_enum_end:
 	movq	cur_mod(%rip), %rsi
 	movq	rk_ln(%rip), %rdx
 	jmp	rk_put
+
+/* a case of an enum is read: rax the piece after its name, that may be a ( with the types of what it carries */
+rk_case_end:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	xorl	%r12d, %r12d			/* the first type, and how many */
+	xorl	%r13d, %r13d
+	movq	%rax, %rbx
+	cmpl	$4, (%rbx)
+	jne	9f
+	pushq	%rbx
+	call	rk_which
+	popq	%rbx
+	subq	toks(%rip), %rbx
+	shrq	$5, %rbx
+	incl	%ebx
+	pushq	$0				/* where the next one goes */
+	movq	%rsp, %r12
+1:	movl	%ebx, %eax
+	shlq	$5, %rax
+	addq	toks(%rip), %rax
+	cmpl	$1, (%rax)
+	jne	8f
+	cmpl	$11, 32(%rax)			/* a:I */
+	jne	2f
+	addl	$2, %ebx
+2:	movl	%ebx, rk_tp(%rip)
+	movl	$0, rk_tp+4(%rip)
+	call	rk_tree
+	testq	%rax, %rax
+	je	8f
+	movq	%rax, (%r12)
+	leaq	24(%rax), %r12
+	incl	%r13d
+	movl	rk_tp(%rip), %ebx
+	movl	%ebx, %eax
+	shlq	$5, %rax
+	addq	toks(%rip), %rax
+	incl	%ebx
+	cmpl	$10, (%rax)
+	je	1b
+	cmpl	$5, (%rax)
+	je	81f
+8:	movl	$-1, %r13d			/* nobody knows */
+81:	popq	%r12
+9:	leaq	rk_pay(%rip), %rdi
+	movq	%r12, %rsi
+	movq	%r13, %rdx
+	call	rk_put
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
 
 /* a value was read with its type after it. Keeps rax */
 	.globl	rk_after
@@ -5180,6 +5298,45 @@ rk_nobody:
 	xorl	%eax, %eax
 	call	al_die
 
+/* the type rbx has others inside: when it is Option or Result it has one, or two */
+rk_kind_two:
+	movq	(%rbx), %rdi
+	testq	%rdi, %rdi
+	je	9f
+	leaq	rk_nopt(%rip), %rsi
+	call	qcmp
+	leaq	rk_one(%rip), %rcx
+	movq	16(%rbx), %rdx
+	movq	24(%rdx), %rdx
+	testl	%eax, %eax
+	je	1f
+	movq	(%rbx), %rdi
+	leaq	rk_nres(%rip), %rsi
+	call	qcmp
+	testl	%eax, %eax
+	jne	9f
+	leaq	rk_two(%rip), %rcx
+	movq	16(%rbx), %rdx
+	movq	24(%rdx), %rdx
+	testq	%rdx, %rdx
+	je	2f
+	movq	24(%rdx), %rdx
+1:	testq	%rdx, %rdx
+	je	9f
+2:	pushq	%rcx
+	movq	(%rbx), %rdi			/* one of the program with that name has what it says */
+	movl	$1, %esi
+	movq	%r12, %rdx
+	call	rk_there
+	popq	%rdi
+	testl	%eax, %eax
+	jne	9f
+	movl	8(%rbx), %eax
+	movl	%eax, chk_loc(%rip)
+	xorl	%eax, %eax
+	call	al_die
+9:	ret
+
 /* each name of the type rdi, that is written in the module rsi, is of something */
 	.type	rk_names, @function
 rk_names:
@@ -5216,10 +5373,10 @@ rk_names:
 	jne	3f
 	movq	16(%rbx), %rdi
 	testq	%rdi, %rdi
-	je	3f
+	je	32f
 	movq	24(%rdi), %rax
 	testq	%rax, %rax
-	je	3f
+	je	32f
 	movq	%rax, (%rsp)
 	movq	%rbx, %rdi
 	call	mk_use
@@ -5237,10 +5394,24 @@ rk_names:
 	movq	%rax, 24(%rdi)
 	jmp	31f
 3:	movq	16(%rbx), %rdi
+	testq	%rdi, %rdi
+	je	31f
 	movq	%r12, %rsi
 	call	rk_names
+	call	rk_kind_two
 31:	movq	24(%rbx), %rbx
 	jmp	1b
+32:	movq	(%rbx), %rdi			/* V, V[S]: one of the program, or nobody knows for what (E343) */
+	movl	$1, %esi
+	movq	%r12, %rdx
+	call	rk_there
+	testl	%eax, %eax
+	jne	3b
+	movl	8(%rbx), %eax
+	movl	%eax, chk_loc(%rip)
+	leaq	mk_nofor(%rip), %rdi
+	xorl	%eax, %eax
+	call	al_die
 4:	movl	8(%rbx), %eax
 	movl	%eax, chk_loc(%rip)
 	movq	(%rcx), %rsi
@@ -5678,7 +5849,37 @@ rk_all:
 	call	rk_names1
 	addq	$16, %rbx
 	jmp	7b
-8:	movq	$0, chk_fn(%rip)
+8:	xorl	%ebx, %ebx			/* and what the enums carry: rbx which one, r12 its cases, from r13 on in rk_pay */
+	xorl	%r13d, %r13d
+81:	cmpl	nenums(%rip), %ebx
+	jge	89f
+	leaq	(%rbx,%rbx,2), %rax
+	shlq	$3, %rax
+	addq	enums(%rip), %rax
+	movq	(%rax), %rcx
+	movq	%rcx, rk_as+8(%rip)
+	movslq	16(%rax), %r12
+	movq	%rbx, %rax
+	shlq	$4, %rax
+	addq	rk_enum(%rip), %rax
+	movq	(%rax), %rax
+	movq	%rax, rk_as(%rip)
+	incq	%rbx
+	testq	%r12, %r12
+	je	81b
+82:	incq	%r13				/* the first one is of no case */
+	decq	%r12
+	js	81b
+	movq	%r13, %rax
+	shlq	$4, %rax
+	addq	rk_pay(%rip), %rax
+	movq	(%rax), %rdi
+	testq	%rdi, %rdi
+	je	82b
+	movq	rk_as(%rip), %rsi
+	call	rk_names1
+	jmp	82b
+89:	movq	$0, chk_fn(%rip)
 	movl	%r14d, chk_loc(%rip)
 9:	popq	%r14
 	popq	%r13
@@ -5702,8 +5903,9 @@ rk_names1:
 	.type	rk_mk, @function
 rk_mk:
 	xorl	%r8d, %r8d
-	cmpl	$3, %edi
-	ja	1f
+	movl	$NESTED, %eax
+	btl	%edi, %eax
+	jnc	1f
 	movq	rk_kinds(%rip), %rcx
 	movslq	%esi, %rax
 	shlq	$4, %rax
@@ -5829,10 +6031,56 @@ rk_kind:
 	movq	(%rbx), %rdi
 	movq	%r12, %rsi
 	call	rk_enum_of
+	cmpl	$1, %eax
+	jne	8f
+	call	rk_kind_or
 8:	movl	%eax, 12(%rbx)
 	popq	%r13
 	popq	%r12
 	popq	%rbx
+9:	ret
+
+/* the type rbx, that is written in the module r12: is it Option or Result, that no type of the program is called? > eax its kind, 1 it is not */
+rk_kind_or:
+	movl	$1, %eax
+	movq	(%rbx), %rcx
+	cmpl	$'O'|'p'<<8|'t'<<16|'i'<<24, (%rcx)
+	je	1f
+	cmpl	$'R'|'e'<<8|'s'<<16|'u'<<24, (%rcx)
+	jne	9f
+	cmpw	$'l'|'t'<<8, 4(%rcx)
+	jne	9f
+	cmpb	$0, 6(%rcx)
+	jne	9f
+	pushq	$8
+	jmp	2f
+1:	cmpw	$'o'|'n'<<8, 4(%rcx)
+	jne	9f
+	cmpb	$0, 6(%rcx)
+	jne	9f
+	pushq	$7
+2:	pushq	$1				/* its two types, that may not be written */
+	pushq	$1
+	movq	16(%rbx), %rdi
+	testq	%rdi, %rdi
+	je	3f
+	movq	%r12, %rsi
+	call	rk_kind
+	movq	%rax, 8(%rsp)
+	movq	16(%rbx), %rdi
+	movq	24(%rdi), %rdi
+	testq	%rdi, %rdi
+	je	3f
+	movq	%r12, %rsi
+	call	rk_kind
+	movq	%rax, (%rsp)
+3:	popq	%rdx
+	popq	%rsi
+	popq	%rdi
+	cmpl	$7, %edi
+	jne	rk_mk
+	xorl	%edx, %edx
+	jmp	rk_mk
 9:	ret
 
 /* the enum called rdi, that is written in the module rsi > eax its kind, when there is only one */
@@ -6378,10 +6626,8 @@ rk_both:
 	cmpl	(%rax), %edx
 	movl	$1, %r8d
 	jne	8f
-	leal	-2(%rdx), %r8d
-	cmpl	$1, %r8d
-	movl	$1, %r8d
-	ja	8f
+	btl	%edx, rk_nested(%rip)
+	jnc	8f
 	pushq	%rbx
 	pushq	%r12
 	pushq	%r13
@@ -6456,9 +6702,8 @@ rk_fits:
 	je	8f
 2:	cmpl	%edx, %r8d
 	jne	7f
-	subl	$2, %edx
-	cmpl	$1, %edx
-	ja	7f
+	btl	%edx, rk_nested(%rip)
+	jnc	7f
 	pushq	8(%rcx)
 	pushq	8(%rax)
 	subq	$8, %rsp
@@ -6585,7 +6830,40 @@ rk_bad:
 	testl	%eax, %eax
 	je	3f
 	jmp	8f
-1:	cmpl	$7, (%rbx)
+1:	cmpl	$3, (%rbx)			/* Some(1), Ok([1,2]): what is inside */
+	jne	11f
+	cmpl	$1, 40(%rbx)
+	jne	3f
+	movl	%r13d, %edi
+	call	rk_at_kind
+	movl	(%rax), %ecx
+	cmpl	$7, %ecx
+	jb	3f
+	movl	4(%rax), %r14d
+	movl	8(%rax), %ebp
+	movl	%r12d, %edi
+	call	rk_at_kind
+	cmpl	(%rax), %ecx
+	jne	3f
+	movq	24(%rbx), %rdi
+	call	rk_core2
+	testl	%eax, %eax
+	je	3f
+	movq	24(%rbx), %rcx
+	cmpb	$'E', (%rcx)
+	cmove	%ebp, %r14d
+	movq	32(%rbx), %rax
+	movq	(%rax), %rdi
+	call	rk_e
+	movl	%eax, %esi
+	movq	32(%rbx), %rax
+	movq	(%rax), %rdi
+	movl	%r14d, %edx
+	call	rk_bad
+	testl	%eax, %eax
+	cmovne	%r12d, %eax
+	jmp	9f
+11:	cmpl	$7, (%rbx)
 	jne	3f
 	movl	%r13d, %edi
 	call	rk_at_kind
@@ -6630,6 +6908,35 @@ rk_bad:
 	popq	%r13
 	popq	%r12
 	popq	%rbp
+	popq	%rbx
+	ret
+
+/* is rdi Some, Ok or Err, and no function of the program? > eax */
+rk_core2:
+	pushq	%rbx
+	movq	%rdi, %rbx
+	leaq	rk_pn0(%rip), %rsi
+	call	qcmp
+	testl	%eax, %eax
+	je	1f
+	movq	%rbx, %rdi
+	leaq	rk_pn2(%rip), %rsi
+	call	qcmp
+	testl	%eax, %eax
+	je	1f
+	movq	%rbx, %rdi
+	leaq	rk_pn3(%rip), %rsi
+	call	qcmp
+	testl	%eax, %eax
+	je	1f
+	xorl	%eax, %eax
+	popq	%rbx
+	ret
+1:	movq	%rbx, %rdi
+	call	find_fn
+	testq	%rax, %rax
+	sete	%al
+	movzbl	%al, %eax
 	popq	%rbx
 	ret
 
@@ -6812,7 +7119,12 @@ rk_ops:
 	jne	32f
 	cmpl	$3, %r12d
 	cmove	%rax, %rcx
-32:	leaq	rk_nonum(%rip), %rdi
+32:	movl	%r12d, %edi
+	call	rk_at_kind
+	cmpl	$7, (%rax)
+	leaq	rk_openit(%rip), %rax
+	cmovae	%rax, %rcx
+	leaq	rk_nonum(%rip), %rdi
 	xorl	%eax, %eax
 	call	al_die
 7:	movl	$1, rk_seen(%rip)
@@ -6881,9 +7193,8 @@ rk_alike:
 	movl	(%rcx), %r8d
 	cmpl	(%rax), %r8d
 	jne	8f
-	subl	$2, %r8d
-	cmpl	$1, %r8d
-	ja	8f
+	btl	%r8d, rk_nested(%rip)
+	jnc	8f
 	pushq	8(%rcx)
 	pushq	8(%rax)
 	subq	$8, %rsp
@@ -6920,9 +7231,17 @@ rk_cond:
 	je	9f
 	subq	$8, %rsp
 	movl	%edi, %esi
+	pushq	%rdi
+	pushq	%rdi
 	call	rk_words
+	popq	%rdi
+	popq	%rdi
 	movq	%rax, %rsi
+	call	rk_at_kind
+	cmpl	$7, (%rax)
 	leaq	rk_nocond(%rip), %rdi
+	leaq	rk_nocond2(%rip), %rax
+	cmovae	%rax, %rdi
 	xorl	%eax, %eax
 	call	al_die
 9:	ret
@@ -7074,7 +7393,43 @@ rk_word1:					/* no name starts after rdx */
 	movq	%rax, %r12
 	movl	$']', %eax
 	jmp	11b
-4:	movslq	%edx, %rdx
+4:	cmpl	$7, %ecx
+	jb	46f
+	leaq	rk_nopt(%rip), %rsi
+	je	45f
+	leaq	rk_nres(%rip), %rsi
+45:	lodsb
+	movb	%al, (%r12)
+	incq	%r12
+	testb	%al, %al
+	jne	45b
+	decq	%r12
+	movl	%ebx, %edi
+	call	rk_at_kind
+	movl	8(%rax), %ecx
+	orl	%edx, %ecx
+	cmpl	$1, %ecx			/* of who knows what */
+	jbe	9f
+	movb	$'[', (%r12)
+	leaq	1(%r12), %rsi
+	movl	%edx, %edi
+	movq	%r13, %rdx
+	call	rk_word1
+	movq	%rax, %r12
+	movl	%ebx, %edi
+	call	rk_at_kind
+	movl	8(%rax), %edi
+	cmpl	$8, (%rax)
+	movl	$']', %eax
+	jne	11b
+	movb	$',', (%r12)
+	leaq	1(%r12), %rsi
+	movq	%r13, %rdx
+	call	rk_word1
+	movq	%rax, %r12
+	movl	$']', %eax
+	jmp	11b
+46:	movslq	%edx, %rdx
 	leaq	(%rdx,%rdx,2), %rax
 	shlq	$3, %rax
 	addq	enums(%rip), %rax
@@ -7267,9 +7622,8 @@ rk_same_ty:
 	jne	9f
 11:	incl	%eax
 	ret
-1:	subl	$2, %r8d
-	cmpl	$1, %r8d
-	ja	8f
+1:	btl	%r8d, rk_nested(%rip)
+	jnc	8f
 	pushq	8(%rcx)
 	pushq	8(%rdx)
 	movl	4(%rcx), %edi
@@ -7281,7 +7635,7 @@ rk_same_ty:
 	je	9f
 	movl	%edi, %edi
 	jmp	rk_same_ty
-8:	cmpl	$4, %r8d			/* 6-2: two closures */
+8:	cmpl	$6, %r8d			/* two closures */
 	sete	%al
 9:	ret
 
@@ -7301,6 +7655,153 @@ rk_wrong:
 	popq	%rdi
 	xorl	%eax, %eax
 	call	al_die
+
+/* e? of the kind edi > eax the kind of what is inside. Who has it hands None or the Err up: its head has to say so, and with that type (E329) */
+	.type	rk_try, @function
+rk_try:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	movl	%edi, %ebx
+	movl	$1, %r13d
+	call	rk_at_kind
+	movl	(%rax), %r12d			/* what it is: 7 Option  8 Result  1 nobody knows */
+	cmpl	$7, %r12d
+	jb	1f
+	movl	4(%rax), %r13d
+	jmp	2f
+1:	cmpl	$1, %ebx
+	ja	7f
+	movl	$1, %r12d
+2:	cmpl	$0, rk_in_clos(%rip)		/* what a closure gives nobody writes */
+	jne	9f
+	movq	chk_fn(%rip), %rax
+	testq	%rax, %rax
+	je	9f
+	movl	rk_want(%rip), %edi
+	call	rk_at_kind
+	movl	(%rax), %ecx
+	cmpl	$7, %ecx
+	jb	6f
+	cmpl	$1, %r12d
+	je	9f
+	cmpl	%ecx, %r12d
+	jne	6f
+	cmpl	$8, %ecx
+	jne	9f
+	movl	8(%rax), %esi			/* the two types of Err */
+	movl	%ebx, %edi
+	call	rk_at_kind
+	movl	8(%rax), %edi
+	call	rk_fits
+	testl	%eax, %eax
+	jne	9f
+6:	movl	$1, rk_seen(%rip)
+	cmpl	$0, rk_say(%rip)
+	je	9f
+	movl	rk_want(%rip), %edi
+	leaq	rk_txt+256(%rip), %rsi
+	call	rk_word
+	leaq	rk_nothing1(%rip), %r8		/* what its head says: nothing, or a type that is no kind of ours */
+	movq	chk_fn(%rip), %rcx
+	cmpl	$0, 36(%rcx)
+	je	62f
+	leaq	rk_txt+256(%rip), %r8
+	cmpl	$1, rk_want(%rip)
+	jne	62f
+	movq	%rcx, %rax
+	subq	fns(%rip), %rax
+	xorl	%edx, %edx
+	movl	$96, %r9d
+	divq	%r9
+	shlq	$4, %rax
+	addq	rk_fn(%rip), %rax
+	movq	8(%rax), %rax
+	movq	(%rax), %rax
+	testq	%rax, %rax
+	cmovne	%rax, %r8
+62:	pushq	%r8
+	pushq	8(%rcx)
+	movl	%ebx, %edi
+	call	rk_said
+	leaq	rk_some2(%rip), %rcx
+	cmpl	$1, %ebx
+	cmovbe	%rcx, %rax
+	movq	%rax, %rsi
+	popq	%rdx
+	popq	%rcx
+	leaq	rk_up(%rip), %rdi
+	xorl	%eax, %eax
+	call	al_die
+7:	movl	$1, rk_seen(%rip)
+	cmpl	$0, rk_say(%rip)
+	je	9f
+	movl	%ebx, %edi
+	call	rk_said
+	movq	%rax, %rsi
+	leaq	rk_notry(%rip), %rdi
+	xorl	%eax, %eax
+	call	al_die
+9:	movl	%r13d, %eax
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+
+/* or_else, the expression rbx: x is of the kind edi, other esi > eax the kind of what it gives. Both have one type (E329, E334) */
+	.type	rk_orelse, @function
+rk_orelse:
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	movl	%edi, %r12d
+	movl	%esi, %r13d
+	movl	$1, %r14d
+	cmpl	$1, %edi
+	jbe	8f
+	call	rk_at_kind
+	cmpl	$7, (%rax)
+	jb	7f
+	movl	4(%rax), %r14d
+	movl	$0, rk_num(%rip)
+	movq	56(%rbx), %rdi
+	movl	%r13d, %esi
+	movl	%r14d, %edx
+	call	rk_bad
+	testl	%eax, %eax
+	jne	5f
+	cmpl	$1, %r14d			/* what x has says it, or other does when nobody knows */
+	ja	9f
+	testl	%r14d, %r14d
+	cmove	%r13d, %r14d
+	jmp	9f
+5:	movl	$1, rk_seen(%rip)
+	cmpl	$0, rk_say(%rip)
+	je	9f
+	movl	%r14d, %edi
+	movl	%eax, %esi
+	call	rk_words
+	movq	%rax, %rsi
+	call	rk_advice9
+	movq	%r9, %rcx
+	leaq	rk_orno(%rip), %rdi
+	xorl	%eax, %eax
+	call	al_die
+7:	movl	$1, rk_seen(%rip)
+	cmpl	$0, rk_say(%rip)
+	je	9f
+	movl	%r12d, %edi
+	call	rk_said
+	movq	%rax, %rsi
+	leaq	rk_noor(%rip), %rdi
+	xorl	%eax, %eax
+	call	al_die
+8:	movl	$1, %r14d
+9:	movl	%r14d, %eax
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	ret
 
 /* the record rdi, as it is written, is of the kind esi, and its values of the kinds rdx: each field once, of its type, and all of them */
 	.type	rk_whole, @function
@@ -7561,12 +8062,16 @@ rk_inner:
 	jne	3f
 	cmpl	$1, %esi
 	ja	rk_bad
-3:	cmpl	(%rax), %ecx
-	movl	$0, %eax
+3:	movl	(%rax), %r8d			/* an enum, an Option, a Result: nothing else is one, and it is nothing else */
+	btl	%ecx, rk_opened(%rip)
+	jc	rk_bad
+	btl	%r8d, rk_opened(%rip)
+	jc	rk_bad
+	xorl	%eax, %eax
+	cmpl	%r8d, %ecx
 	jne	1f
-	subl	$2, %ecx
-	cmpl	$1, %ecx
-	jbe	rk_bad
+	btl	%ecx, rk_nested(%rip)
+	jc	rk_bad
 1:	ret
 
 /* the function gives the expression rdi, of the kind esi */
@@ -7610,8 +8115,13 @@ rk_ask:
 	movl	%edi, %ebx
 	movq	%rsi, %r12
 	call	rk_isrec
+	je	2f
+	movl	%ebx, %edi
+	movq	%r12, %rsi
+	call	rk_nofield
 	movl	$1, %eax
-	jne	9f
+	jmp	9f
+2:	movl	%ebx, %edi
 	call	rk_row
 	movq	(%rax), %rdi
 	movq	%r12, %rsi
@@ -7731,12 +8241,17 @@ rk_clos:
 	movq	%rsi, 32(%rsp)
 	movq	%rcx, 40(%rsp)
 	movq	%rdx, %r13
+	movl	%edi, %ebx
 	movl	$1, %ebp
-	cmpl	$6, %edi
-	jbe	9f
 	call	rk_at_kind
 	cmpl	$6, (%rax)
-	jne	9f
+	je	0f
+	movl	%ebx, %edi
+	xorl	%esi, %esi
+	leaq	rk_nocall(%rip), %rdx
+	call	rk_nothere
+	jmp	9f
+0:
 	movl	4(%rax), %ebx
 	movl	8(%rax), %ecx
 	shlq	$32, %rcx
@@ -7964,6 +8479,49 @@ rk_body:
 
 /* the expression rdi, and what is in it > eax its kind */
 	.type	rk_e, @function
+/* the thing of the kind edi has no field, no method, no round or is not called: rdx says it, and rsi is the name, 0 none (E305, E319). What to do is
+ * told of an Option and a Result */
+rk_nothere:
+	cmpl	$1, %edi
+	jbe	9f
+	movl	$1, rk_seen(%rip)
+	cmpl	$0, rk_say(%rip)
+	je	9f
+	pushq	%rbx
+	pushq	%rsi
+	pushq	%rdx
+	movl	%edi, %ebx
+	call	rk_said
+	movq	%rax, %rsi
+	movl	%ebx, %edi
+	call	rk_at_kind
+	cmpl	$7, (%rax)
+	leaq	rk_empty(%rip), %rcx
+	leaq	rk_openit(%rip), %rax
+	cmovae	%rax, %rcx
+	popq	%rdi
+	popq	%rdx
+	testq	%rdx, %rdx
+	cmove	%rcx, %rdx
+	leaq	rk_txt(%rip), %rsi
+	popq	%rbx
+	xorl	%eax, %eax
+	jmp	al_die
+/* the same of a field or a method, when it is no record nor an enum */
+rk_nofield:
+	cmpl	$1, %edi
+	jbe	9f
+	pushq	%rdi
+	call	rk_at_kind
+	popq	%rdi
+	movl	(%rax), %eax
+	cmpl	$4, %eax
+	je	9f
+	cmpl	$5, %eax
+	je	9f
+	leaq	rk_nofld(%rip), %rdx
+	jmp	rk_nothere
+9:	ret
 rk_e:
 	pushq	%rbx
 	pushq	%rbp
@@ -8004,6 +8562,20 @@ rk_e:
 	jmp	.Lrk_out
 1:	movq	48(%rbx), %rdi			/* e? */
 	call	rk_e
+	movl	%eax, %edi
+	movq	56(%rbx), %rcx
+	testq	%rcx, %rcx
+	jne	2f
+	call	rk_try
+	movl	%eax, %ebp
+	jmp	.Lrk_out
+2:	movl	%eax, %r12d			/* or_else(x,other) */
+	movq	%rcx, %rdi
+	call	rk_e
+	movl	%r12d, %edi
+	movl	%eax, %esi
+	call	rk_orelse
+	movl	%eax, %ebp
 	jmp	.Lrk_out
 .Lrk_two:
 	movq	48(%rbx), %rdi
@@ -8048,12 +8620,12 @@ rk_e:
 	andl	$8191, %eax
 	leaq	rk_fh(%rip), %rcx
 	btl	%eax, (%rcx)
-	jnc	.Lrk_out
+	jnc	.Lrk_none
 	movq	16(%rbx), %rdi
 	call	find_fn
 	movq	%rax, %rdi
 	testq	%rax, %rax
-	je	.Lrk_out
+	je	.Lrk_none
 	movq	%rax, %r12
 	call	rk_open
 	cmpq	$0, cmd_path(%rip)		/* who takes it may call it: g:=w g(1) is what w(1) is */
@@ -8083,6 +8655,13 @@ rk_e:
 	movb	$1, (%rdx,%rax)
 	leaq	rk_vk(%rip), %rdx
 	movl	(%rdx,%rax,4), %ebp
+	jmp	.Lrk_out
+.Lrk_none:					/* None, or a case that carries nothing */
+	movq	16(%rbx), %rdi
+	xorl	%esi, %esi
+	movq	%rsp, %rdx
+	call	rk_makes
+	movl	%eax, %ebp
 	jmp	.Lrk_out
 .Lrk_list:					/* [a, b] */
 	xorl	%ebp, %ebp
@@ -8143,8 +8722,12 @@ rk_e:
 	movl	%eax, %r12d
 	movl	%eax, %edi
 	call	rk_isrec
-	jne	.Lrk_out
+	je	3f
 	movl	%r12d, %edi
+	movq	16(%rbx), %rsi
+	call	rk_nofield
+	jmp	.Lrk_out
+3:	movl	%r12d, %edi
 	movq	16(%rbx), %rsi
 	call	rk_field
 	testl	%eax, %eax
@@ -8204,7 +8787,13 @@ rk_e:
 	movq	32(%rbx), %rdi
 	movl	40(%rbx), %esi
 	call	rk_s
-	movl	%r12d, rk_want(%rip)
+	cmpl	$0, rk_lost(%rip)		/* what is last in it is what it gives */
+	je	21f
+	movq	32(%rbx), %rdi
+	movl	40(%rbx), %esi
+	movl	$1, %edx
+	call	rk_alone
+21:	movl	%r12d, rk_want(%rip)
 	decl	rk_in_clos(%rip)
 	movl	80(%rbx), %ebp			/* its kind is itself */
 	testl	%ebp, %ebp
@@ -8236,8 +8825,12 @@ rk_e:
 	movl	%eax, %r13d
 	movl	%eax, %edi
 	call	rk_isrec
-	jne	.Lrk_out
-	movl	%r13d, %edi			/* a closure that is in a field */
+	je	2f
+	movl	%r13d, %edi
+	movq	16(%r12), %rsi
+	call	rk_nofield
+	jmp	.Lrk_out
+2:	movl	%r13d, %edi			/* a closure that is in a field */
 	movq	16(%r12), %rsi
 	call	rk_field
 	testl	%eax, %eax
@@ -8337,8 +8930,16 @@ rk_e:
 	jne	4f
 31:	call	rk_does
 3:	testq	%r15, %r15
-	je	.Lrk_out
-	movq	%r15, %rdi
+	jne	32f
+	testq	%r13, %r13
+	jne	.Lrk_out
+	movq	24(%rbx), %rdi			/* Some(x), Pt(3) */
+	movl	40(%rbx), %esi
+	movq	128(%rsp), %rdx
+	call	rk_makes
+	movl	%eax, %ebp
+	jmp	.Lrk_out
+32:	movq	%r15, %rdi
 	call	rk_open
 	movq	%r15, %rdi
 	movq	32(%rbx), %rsi
@@ -8358,6 +8959,14 @@ rk_e:
 	cmpl	$5, %ebp
 	jbe	.Lrk_out
 	movl	(%rsp), %ebp
+	cmpl	$'j', %r13d
+	je	44f
+	cmpl	$'O', %r13d
+	je	451f
+	cmpl	$'q', %r13d
+	je	46f
+	cmpl	$'o', %r13d
+	je	45f
 	cmpl	$'n', %r13d
 	je	6f
 	cmpl	$'p', %r13d
@@ -8370,6 +8979,47 @@ rk_e:
 	movl	$2, %edi
 42:	call	rk_list
 	movl	%eax, %ebp
+	jmp	.Lrk_out
+44:	movl	%ebp, %edi			/* json_stringify(x) */
+	movl	$8, %esi
+	call	rk_holds
+	testl	%eax, %eax
+	je	441f
+	movl	%ebp, %edi
+	call	rk_tellnot
+441:	movl	$3, %ebp
+	jmp	.Lrk_out
+45:	movl	%ebp, %edi			/* map_get(m,k): Some of what the map has */
+	call	rk_at_kind
+	movl	$1, %esi
+	cmpl	$3, (%rax)
+	jne	451f
+	movl	8(%rax), %esi
+	jmp	452f
+451:	movl	$1, %esi
+452:	xorl	%edx, %edx
+	movl	$7, %edi
+	call	rk_mk
+	movl	%eax, %ebp
+	jmp	.Lrk_out
+46:	cmpl	$2, 40(%rbx)			/* or_else(x,other): from here on it is another thing, that works other out only when it has to */
+	jne	461f
+	movq	32(%rbx), %rax
+	movq	(%rax), %rcx
+	movq	8(%rax), %rdx
+	movl	$15, (%rbx)
+	movq	%rcx, 48(%rbx)
+	movq	%rdx, 56(%rbx)
+	movq	$0, 24(%rbx)
+	movq	$0, 32(%rbx)
+	movl	$0, 40(%rbx)
+	movq	128(%rsp), %rax
+	movl	(%rax), %edi
+	movl	4(%rax), %esi
+	call	rk_orelse
+	movl	%eax, %ebp
+	jmp	.Lrk_out
+461:	movl	$1, %ebp			/* text.S says how many it takes */
 	jmp	.Lrk_out
 51:	cmpl	$'l', %r13d			/* the same list, or a part of it */
 	je	7f
@@ -8409,7 +9059,13 @@ rk_e:
 	call	rk_at_kind
 	cmpl	$2, (%rax)
 	je	.Lrk_out
+	movl	%ebp, %edi			/* it is no list, and that is said: what it gives is one */
 	movl	$1, %ebp
+	cmpl	%ebp, %edi
+	je	.Lrk_out
+	movl	%ebp, %edi
+	call	rk_list
+	movl	%eax, %ebp
 .Lrk_out:
 	movl	%ebp, %eax
 	addq	$152, %rsp
@@ -8506,18 +9162,39 @@ rk_p:
 	je	1f
 	cmpl	$2, %eax
 	jne	9f
+	movq	%rbx, %rdi
+	call	rk_cell
+	testl	%eax, %eax
+	jne	9f
 	movq	16(%rbx), %rdi
-	movl	$1, %esi
+	movl	%ebp, %esi
 	call	rk_make
 	jmp	9f
-1:	cmpl	40(%rbx), %r12d			/* Some(v) */
+1:	movl	$-1, %r14d			/* Some(v): which case of the kind it is */
+	movl	%ebp, %edi
+	call	rk_at_kind
+	movl	(%rax), %eax
+	btl	%eax, rk_opened(%rip)
+	jnc	11f
+	movl	%ebp, %edi
+	movq	16(%rbx), %rsi
+	call	rk_case_no
+	movl	%eax, %r14d
+11:	cmpl	40(%rbx), %r12d
 	jge	9f
-	movq	24(%rbx), %rax
-	movq	(%rax,%r12,8), %rdi
 	movl	$1, %esi
+	testl	%r14d, %r14d
+	js	12f
+	movl	%ebp, %edi
+	movl	%r14d, %esi
+	movl	%r12d, %edx
+	call	rk_case_has
+	movl	%eax, %esi
+12:	movq	24(%rbx), %rax
+	movq	(%rax,%r12,8), %rdi
 	call	rk_p
 	incq	%r12
-	jmp	1b
+	jmp	11b
 2:	movl	%ebp, %edi			/* P{a:b}: the name is all that is looked at, so the kind of the value goes first */
 	call	rk_isrec
 	jne	3f
@@ -8683,7 +9360,9 @@ rk_head1:
 	call	rk_e
 	movl	%eax, %esi
 	movl	(%rbx), %eax
-	cmpl	$3, %eax
+	testl	%eax, %eax
+	je	5f
+51:	cmpl	$3, %eax
 	jne	11f
 	movq	16(%rbx), %rdi
 	call	rk_gave
@@ -8719,12 +9398,36 @@ rk_head1:
 	call	rk_several
 	popq	%rax
 	movl	%eax, %edi
-	call	rk_elem
+	call	rk_round
 	movl	%eax, %esi
 	movq	112(%rbx), %rdi
 	call	rk_make
 	popq	%rax
 	ret
+5:	movl	$0, 108(%rbx)			/* a Result that nobody takes: rk_alone says it, when it is not what the function gives */
+	cmpl	$1, %esi
+	jbe	51b
+	movl	%esi, %edi
+	call	rk_at_kind
+	cmpl	$8, (%rax)
+	movl	$0, %eax
+	jne	51b
+	movl	%esi, 108(%rbx)
+	movl	$1, rk_lost(%rip)
+	jmp	51b
+
+/* a loop goes over what is of the kind edi: a list (E319) > eax the kind of each round */
+rk_round:
+	pushq	%rdi
+	call	rk_at_kind
+	movq	(%rsp), %rdi
+	cmpl	$2, (%rax)
+	je	1f
+	xorl	%esi, %esi
+	leaq	rk_noround(%rip), %rdx
+	call	rk_nothere
+1:	popq	%rdi
+	jmp	rk_elem
 
 /* it has a mistake: nobody knows what its variables have, from here on */
 rk_unknown:
@@ -8813,6 +9516,21 @@ rk_s:
 	call	rk_unknown
 21:	movl	rk_hd(%rip), %r14d
 	xorl	%r12d, %r12d
+	cmpl	%r12d, 104(%rbx)
+	jle	3f
+	cmpl	$1, %r14d
+	jbe	3f
+	movq	%rbx, %rdi			/* are they the ones that it has, and all of them? */
+	movl	%r14d, %esi
+	call	rk_every1
+	jne	22f
+	call	rk_cases
+	jmp	3f
+22:	movq	80(%rbx), %r8
+	movl	%esi, %edx
+	movq	%rdi, %rsi
+	leaq	rk_cases(%rip), %rdi
+	call	rk_guard
 3:	cmpl	104(%rbx), %r12d		/* the cases of a # */
 	jge	4f
 	movl	4(%rbx), %eax
@@ -8987,7 +9705,16 @@ rk_check:
 	movq	80(%rbx), %rdi
 	movl	88(%rbx), %esi
 	call	rk_last
-4:	call	rk_every1			/* all of it was said */
+4:	cmpl	$0, rk_lost(%rip)
+	je	41f
+	movl	$0, rk_lost(%rip)
+	movq	80(%rbx), %rdi
+	movl	88(%rbx), %esi
+	xorl	%edx, %edx
+	cmpl	$0, 36(%rbx)
+	setne	%dl
+	call	rk_alone
+41:	call	rk_every1			/* all of it was said */
 	jne	5f
 	cmpl	$0, rk_new(%rip)
 	jne	3b
@@ -9176,99 +9903,956 @@ rk_total:
 8:	movl	$1, %eax
 9:	ret
 
-/* has the # rdi a case that takes all that is called rsi? > eax */
-	.type	rk_case, @function
-rk_case:
+
+/* ---- Option, Result and the enums of the program: what they are made with, and what a match says of them ---------------------------------------- */
+
+/* the case number esi of the kind edi, that is one of those > rax its name, 0 there are no more. edx how many things it carries, -1 nobody knows */
+	.type	rk_case_at, @function
+rk_case_at:
+	call	rk_at_kind
+	movl	(%rax), %ecx
+	movl	4(%rax), %eax
+	cmpl	$5, %ecx
+	je	2f
+	leaq	rk_pairs(%rip), %rdx		/* Some None Ok Err */
+	cmpl	$8, %ecx
+	jne	1f
+	addq	$16, %rdx
+1:	xorl	%eax, %eax
+	cmpl	$2, %esi
+	jae	9f
+	movslq	%esi, %rcx
+	movq	(%rdx,%rcx,8), %rax
+	xorl	%edx, %edx
+	cmpb	$'N', (%rax)
+	setne	%dl
+9:	ret
+2:	movslq	%eax, %rcx
+	leaq	(%rcx,%rcx,2), %rcx
+	shlq	$3, %rcx
+	movq	enums(%rip), %r8
+	addq	%r8, %rcx
+	xorl	%eax, %eax
+	cmpl	16(%rcx), %esi
+	jge	9b
+	movq	8(%rcx), %rax
+	movslq	%esi, %rdx
+	movq	(%rax,%rdx,8), %rax
+3:	cmpq	%rcx, %r8			/* those of the enums before it: one more for each, that surf_skip_payload was asked for before the first name */
+	jae	4f
+	movslq	16(%r8), %r9
+	addq	$24, %r8
+	testq	%r9, %r9
+	je	3b
+	leaq	1(%rdx,%r9), %rdx
+	jmp	3b
+4:	incq	%rdx
+	shlq	$4, %rdx
+	addq	rk_pay(%rip), %rdx
+	movq	(%rdx), %rcx			/* rcx the type of the first one */
+	movl	8(%rdx), %edx
+	ret
+
+/* the kind of the thing number edx that the case number esi of the kind edi carries > eax */
+	.type	rk_case_has, @function
+rk_case_has:
+	pushq	%rbx
+	pushq	%rdx
+	movl	%edi, %ebx
+	call	rk_at_kind
+	movl	(%rax), %ecx
+	cmpl	$5, %ecx
+	je	1f
+	movl	4(%rax), %ecx
+	movl	8(%rax), %eax
+	testl	%esi, %esi
+	cmove	%ecx, %eax
+	jmp	9f
+1:	call	rk_case_at
+	movq	(%rsp), %rax
+2:	testq	%rcx, %rcx
+	je	8f
+	decl	%eax
+	js	3f
+	movq	24(%rcx), %rcx
+	jmp	2b
+3:	movl	%ebx, %edi
+	call	rk_at_kind
+	movslq	4(%rax), %rax
+	shlq	$4, %rax
+	addq	rk_enum(%rip), %rax
+	movq	(%rax), %rsi
+	movq	%rcx, %rdi
+	call	rk_kind
+	jmp	9f
+8:	movl	$1, %eax
+9:	popq	%rdx
+	popq	%rbx
+	ret
+
+/* which case of the kind edi is called rsi > eax its number, -1 none */
+	.type	rk_case_no, @function
+rk_case_no:
 	pushq	%rbx
 	pushq	%r12
 	pushq	%r13
-	movq	%rdi, %rbx
+	movl	%edi, %ebx
 	movq	%rsi, %r12
-	movslq	104(%rbx), %r13
-1:	decq	%r13
-	js	8f
-	movq	80(%rbx), %rax
-	movq	(%rax,%r13,8), %rdi
-	call	rk_total
-	testl	%eax, %eax
-	je	1b
-	movq	80(%rbx), %rax
-	movq	(%rax,%r13,8), %rax
-	movq	16(%rax), %rdi
+	xorl	%r13d, %r13d
+1:	movl	%ebx, %edi
+	movl	%r13d, %esi
+	call	rk_case_at
+	testq	%rax, %rax
+	je	8f
+	movq	%rax, %rdi
 	movq	%r12, %rsi
 	call	qcmp
 	testl	%eax, %eax
-	jne	1b
-	movl	$1, %eax
-	jmp	9f
-8:	xorl	%eax, %eax
-9:	popq	%r13
+	je	9f
+	incl	%r13d
+	jmp	1b
+8:	movl	$-1, %r13d
+9:	movl	%r13d, %eax
+	popq	%r13
 	popq	%r12
 	popq	%rbx
 	ret
 
-/* does some case of the # rdi always take the value? `_`, a record with only names, or each one of an enum, of Some and None, of Ok and Err > eax */
-	.type	rk_every, @function
-rk_every:
+/* the enum that has a case called rdi, seen from this module > eax its kind, 1 there is none, or more than one. edx which case */
+	.type	rk_case_of, @function
+rk_case_of:
 	pushq	%rbx
 	pushq	%r12
 	pushq	%r13
 	pushq	%r14
 	pushq	%r15
-	movq	%rdi, %rbx
-	leaq	rk_any(%rip), %rsi
-	call	rk_case
+	movq	%rdi, %r12
+	movl	$1, %r13d
+	xorl	%ebx, %ebx
+1:	cmpl	nenums(%rip), %ebx
+	jge	9f
+	movl	$5, %edi
+	movl	%ebx, %esi
+	xorl	%edx, %edx
+	call	rk_mk
+	movl	%eax, %r15d
+	movl	%eax, %edi
+	movq	%r12, %rsi
+	call	rk_case_no
+	testl	%eax, %eax
+	js	2f
+	movl	%eax, %r14d
+	movq	%rbx, %rax
+	shlq	$4, %rax
+	addq	rk_enum(%rip), %rax
+	movq	(%rax), %rsi
+	movq	chk_mod(%rip), %rdi
+	call	rk_sees
+	testl	%eax, %eax
+	je	2f
+	cmpl	$1, %r13d
+	movl	$1, %r13d
+	jne	9f
+	movl	%r15d, %r13d
+2:	incl	%ebx
+	jmp	1b
+9:	movl	%r13d, %eax
+	movl	%r14d, %edx
+	popq	%r15
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+
+/* rdi, that is no function and no variable, makes a value of esi things: the expression rbx, their kinds are at rdx > eax the kind of that, 1 nobody knows */
+	.type	rk_makes, @function
+rk_makes:
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	pushq	%r15
+	pushq	%rbp
+	movq	%rdi, %r12
+	movl	%esi, %r13d
+	movq	%rdx, %r14
+	movzbl	(%rdi), %eax
+	subl	$'A', %eax
+	cmpl	$25, %eax
+	ja	3f
+	leaq	rk_pairs(%rip), %rbp
+	xorl	%r15d, %r15d
+1:	movq	(%rbp,%r15,8), %rsi
+	movq	%r12, %rdi
+	call	qcmp
+	testl	%eax, %eax
+	je	2f
+	incl	%r15d
+	cmpl	$4, %r15d
+	jb	1b
+3:	movl	$1, %eax
+	cmpl	$0, nenums(%rip)
+	je	9f
+	movq	%r12, %rdi
+	call	rk_case_of
+	cmpl	$1, %eax
+	je	9f
+	movl	%eax, %ebp
+	movl	%edx, %r15d
+	movl	%eax, %edi
+	movl	%edx, %esi
+	call	rk_case_at
+	testl	%edx, %edx
+	js	8f
+	cmpl	%edx, %r13d
+	jne	7f
+	pushq	$0
+4:	movq	(%rsp), %rdx			/* each one is of the type that the enum says */
+	cmpl	%r13d, %edx
+	jge	6f
+	movl	%ebp, %edi
+	movl	%r15d, %esi
+	call	rk_case_has
+	movq	(%rsp), %rcx
+	movl	%eax, 4(%rsp)
+	movl	%eax, %edx
+	movl	$0, rk_num(%rip)
+	movq	32(%rbx), %rax
+	movslq	%ecx, %rcx
+	movq	(%rax,%rcx,8), %rdi
+	movl	(%r14,%rcx,4), %esi
+	call	rk_bad
+	testl	%eax, %eax
+	jne	5f
+	movl	$0, 4(%rsp)
+	incl	(%rsp)
+	jmp	4b
+5:	movl	$1, rk_seen(%rip)
+	cmpl	$0, rk_say(%rip)
+	je	6f
+	movl	4(%rsp), %edi
+	movl	%eax, %esi
+	call	rk_words
+	movq	%rdx, %rcx
+	movq	%rax, %rdx
+	movq	%r12, %rsi
+	call	rk_advice9
+	movq	%r9, %r8
+	leaq	rk_carry(%rip), %rdi
+	xorl	%eax, %eax
+	call	al_die
+6:	popq	%rax
+8:	movl	%ebp, %eax
+9:	popq	%rbp
+	popq	%r15
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	ret
+2:	xorl	%eax, %eax			/* Some(x) is of the kind of x; None of any */
+	testl	%r13d, %r13d
+	je	21f
+	movl	(%r14), %eax
+21:	movl	%eax, %esi
+	xorl	%edx, %edx
+	cmpl	$3, %r15d
+	jne	23f
+	xchgl	%esi, %edx
+23:	movl	$7, %edi
+	cmpl	$2, %r15d
+	jb	24f
+	incl	%edi
+24:	call	rk_mk
+	jmp	9b
+7:	movl	$1, rk_seen(%rip)
+	cmpl	$0, rk_say(%rip)
+	je	8b
+	movq	%r12, %rsi
+	movl	%r13d, %ecx
+	leaq	rk_carries(%rip), %rdi
+	xorl	%eax, %eax
+	call	al_die
+
+/* the pattern rdi, 0 is `_` > eax 0 it takes everything  1 a case, called rdx, with r8d patterns at rcx  2 a number, a text, a record with one of those inside.
+ * A name that begins with a capital letter is a case, also when there is none: it takes nothing */
+	.type	rk_cell, @function
+rk_cell:
+	xorl	%eax, %eax
+	testq	%rdi, %rdi
+	je	9f
+	movl	(%rdi), %ecx
+	cmpl	$2, %ecx
+	je	2f
+	cmpl	$15, %ecx
+	je	1f
+	movl	$2, %eax
+	cmpl	$14, %ecx
+	jne	9f
+	call	rk_total
+	xorl	$1, %eax
+	addl	%eax, %eax
+9:	ret
+1:	movq	16(%rdi), %rdx
+	movq	24(%rdi), %rcx
+	movl	40(%rdi), %r8d
+	movl	$1, %eax
+	ret
+2:	movq	16(%rdi), %rdx
+	xorl	%ecx, %ecx
+	xorl	%r8d, %r8d
+	movzbl	(%rdx), %eax
+	subl	$'A', %eax
+	cmpl	$25, %eax
+	movl	$1, %eax
+	jbe	9b
+	xorl	%eax, %eax
+	cmpl	$0, nenums(%rip)
+	je	9b
+	pushq	%rdx
+	movq	%rdx, %rdi
+	call	surf_variant
+	popq	%rdx
+	xorl	%ecx, %ecx
+	xorl	%r8d, %r8d
+	testq	%rax, %rax
+	setne	%al
+	movzbl	%al, %eax
+	ret
+
+/* the first thing of the r12 rows of r13 patterns at rbx: which kind has all the cases that are there? > eax, 1 none */
+	.type	rk_infer, @function
+rk_infer:
+	pushq	%rbp
+	pushq	%r14
+	pushq	%r15
+	movl	$1, %esi			/* Option, Result, and each enum */
+	xorl	%edx, %edx
+	movl	$7, %edi
+	call	rk_mk
+	movl	%eax, %ebp
+	xorl	%r15d, %r15d
+1:	xorl	%r14d, %r14d
+	pushq	$0				/* how many cases there are */
+2:	cmpq	%r12, %r14
+	jge	4f
+	movq	%r14, %rax
+	imulq	%r13, %rax
+	movq	(%rbx,%rax,8), %rdi
+	incq	%r14
+	call	rk_cell
+	cmpl	$1, %eax
+	jne	2b
+	incl	(%rsp)
+	movl	%ebp, %edi
+	movq	%rdx, %rsi
+	call	rk_case_no
+	testl	%eax, %eax
+	jns	2b
+	popq	%rax
+3:	movl	$8, %edi
+	movl	$1, %esi
+	movl	$1, %edx
+	testl	%r15d, %r15d
+	je	31f
+	leal	-1(%r15), %esi
+	cmpl	nenums(%rip), %esi
+	jge	8f
+	movl	$5, %edi
+	xorl	%edx, %edx
+31:	call	rk_mk
+	movl	%eax, %ebp
+	incl	%r15d
+	jmp	1b
+4:	popq	%rax
 	testl	%eax, %eax
 	jne	9f
-	movslq	104(%rbx), %r12
+8:	movl	$1, %ebp
+9:	movl	%ebp, %eax
+	popq	%r15
+	popq	%r14
+	popq	%rbp
+	ret
+
+/* rows of patterns, esi of them at rdi, each one of edx, for values of the kinds at rcx: is there a value that none of them takes? > eax. edx which case of the
+ * first kind it is, -1 of no case. It is the way of a table: for each case the rows that take it, with what it carries in its place */
+	.type	rk_miss, @function
+rk_miss:
+	pushq	%rbp
+	movq	%rsp, %rbp
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	pushq	%r15
+	subq	$56, %rsp			/* -48 the kinds  -56 the first one  -64 which case  -72 how many it carries  -80 rows of it  -88 rsp */
+	movq	%rdi, %rbx
+	movslq	%esi, %r12
+	movslq	%edx, %r13
+	movq	%rcx, -48(%rbp)
+	movq	%rsp, -88(%rbp)
+	xorl	%eax, %eax
+	movl	$-1, %edx
+	decl	rk_work(%rip)			/* too many of them: nothing is said */
+	js	.Lms_out
+	testq	%r12, %r12
+	sete	%al
+	je	.Lms_out
+	testq	%r13, %r13
+	je	.Lms_out
+	movl	(%rcx), %edi
+	movl	%edi, -56(%rbp)
+	call	rk_at_kind
+	movl	(%rax), %eax
+	btl	%eax, rk_opened(%rip)
+	jc	1f
+	call	rk_infer
+	movl	%eax, -56(%rbp)
+	cmpl	$1, %eax
+	je	.Lms_rest
+1:	movl	$0, -64(%rbp)
+.Lms_case:
+	movq	-88(%rbp), %rsp
+	movl	-56(%rbp), %edi
+	movl	-64(%rbp), %esi
+	call	rk_case_at
+	testq	%rax, %rax
+	je	.Lms_no
+	movq	%rax, %r14
+	xorl	%r15d, %r15d			/* the first row with that case says how many it carries */
+	movl	$0, -72(%rbp)
+2:	cmpq	%r12, %r15
+	jge	3f
+	movq	%r15, %rax
+	imulq	%r13, %rax
+	movq	(%rbx,%rax,8), %rdi
+	incq	%r15
+	call	rk_cell
+	cmpl	$1, %eax
+	jne	2b
+	movl	%r8d, -72(%rbp)
+	movq	%rdx, %rdi
+	movq	%r14, %rsi
+	call	qcmp
+	testl	%eax, %eax
+	je	3f
+	movl	$0, -72(%rbp)
+	jmp	2b
+3:	movslq	-72(%rbp), %rax			/* the rows of it: with room for all */
+	leaq	-1(%rax,%r13), %rax
+	leaq	1(,%rax,4), %rcx
+	imulq	%r12, %rax
+	leaq	32(%rcx,%rax,8), %rax
+	andq	$-16, %rax
+	movq	%rax, %rcx			/* the stack has 8 MB: with 5 of them for this nothing is said */
+	shrq	$8, %rcx
+	cmpq	$20000, %rcx
+	ja	.Lms_no
+	subl	%ecx, rk_work(%rip)
+	js	.Lms_no
+	subq	%rax, %rsp
+	movl	$0, -80(%rbp)
+	movq	%rsp, %r8
+	xorl	%r15d, %r15d
+4:	cmpq	%r12, %r15
+	jge	7f
+	movq	%r15, %rax
+	imulq	%r13, %rax
+	leaq	(%rbx,%rax,8), %r9
+	incq	%r15
+	pushq	%r8
+	pushq	%r9
+	movq	(%r9), %rdi
+	call	rk_cell
+	movl	%r8d, %r10d
+	popq	%r9
+	popq	%r8
+	testl	%eax, %eax
+	je	5f
+	cmpl	$1, %eax
+	jne	4b
+	cmpl	-72(%rbp), %r10d
+	jne	4b
+	pushq	%rcx
+	pushq	%r8
+	pushq	%r9
+	movq	%rdx, %rdi
+	movq	%r14, %rsi
+	call	qcmp
+	popq	%r9
+	popq	%r8
+	popq	%rcx
+	testl	%eax, %eax
+	jne	4b
+5:	movl	-72(%rbp), %edx			/* what it carries, or `_` for each one, and the rest of the row */
+51:	decl	%edx
+	js	6f
+	movq	%rcx, %r10
+	testl	%eax, %eax			/* 0 here: rcx is what the pattern said, 0 of one that takes everything */
+	testq	%rcx, %rcx
+	je	52f
+	movq	(%rcx), %r10
+	addq	$8, %rcx
+52:	movq	%r10, (%r8)
+	addq	$8, %r8
+	jmp	51b
+6:	movq	%r13, %rcx
+	decq	%rcx
+	leaq	8(%r9), %rsi
+	movq	%r8, %rdi
+	rep movsq
+	movq	%rdi, %r8
+	incl	-80(%rbp)
+	jmp	4b
+7:	movq	%r8, %r15			/* and their kinds */
+	xorl	%r14d, %r14d
+71:	cmpl	-72(%rbp), %r14d
+	jge	72f
+	movl	-56(%rbp), %edi
+	movl	-64(%rbp), %esi
+	movl	%r14d, %edx
+	call	rk_case_has
+	movl	%eax, (%r15,%r14,4)
+	incl	%r14d
+	jmp	71b
+72:	leaq	(%r15,%r14,4), %rdi
+	movq	-48(%rbp), %rsi
+	addq	$4, %rsi
+	movq	%r13, %rcx
+	decq	%rcx
+	rep movsl
+	movq	%rsp, %rdi
+	movl	-80(%rbp), %esi
+	leal	-1(%r14,%r13), %edx
+	movq	%r15, %rcx
+	call	rk_miss
+	testl	%eax, %eax
+	jne	.Lms_yes
+	incl	-64(%rbp)
+	jmp	.Lms_case
+.Lms_rest:					/* of a kind that has no cases: the rows that take everything */
+	movq	%r13, %rax
+	imulq	%r12, %rax
+	leaq	16(,%rax,8), %rax
+	andq	$-16, %rax
+	movq	%rax, %rcx			/* the stack has 8 MB: with 5 of them for this nothing is said */
+	shrq	$8, %rcx
+	cmpq	$20000, %rcx
+	ja	.Lms_no
+	subl	%ecx, rk_work(%rip)
+	js	.Lms_no
+	subq	%rax, %rsp
+	movq	%rsp, %r14
+	xorl	%r15d, %r15d
+	movl	$0, -80(%rbp)
+1:	cmpq	%r12, %r15
+	jge	2f
+	movq	%r15, %rax
+	imulq	%r13, %rax
+	leaq	(%rbx,%rax,8), %r9
+	incq	%r15
+	pushq	%r9
+	pushq	%r9
+	movq	(%r9), %rdi
+	call	rk_cell
+	popq	%r9
+	popq	%r9
+	testl	%eax, %eax
+	jne	1b
+	leaq	8(%r9), %rsi
+	movq	%r14, %rdi
+	leaq	-1(%r13), %rcx
+	rep movsq
+	movq	%rdi, %r14
+	incl	-80(%rbp)
+	jmp	1b
+2:	movq	%rsp, %rdi
+	movl	-80(%rbp), %esi
+	leal	-1(%r13), %edx
+	movq	-48(%rbp), %rcx
+	addq	$4, %rcx
+	call	rk_miss
+	movl	$-1, %edx
+	jmp	.Lms_out
+.Lms_yes:
+	movl	$1, %eax
+	movl	-64(%rbp), %edx
+	jmp	.Lms_out
+.Lms_no:
+	xorl	%eax, %eax
+	movl	$-1, %edx
+.Lms_out:
+	leaq	-40(%rbp), %rsp
+	popq	%r15
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	popq	%rbp
+	ret
+
+/* does some case of the # rdi always take the value? `_`, a record with only names, or all that an enum, an Option or a Result may be > eax */
+	.type	rk_every, @function
+rk_every:
+	movl	$1, %esi
+	call	rk_missed
+	xorl	$1, %eax
+	ret
+/* the # rdi, of a value of the kind esi: is there one that no case takes? > eax, edx as rk_miss. Of the names alone only `_` takes everything here: the
+ * others are cases, and x is none */
+rk_missed:
+	pushq	%rbx
+	pushq	%rbp
+	movq	%rsp, %rbp
+	pushq	%rsi
+	pushq	%r12
+	movslq	104(%rdi), %r12
+	movq	80(%rdi), %rbx
+	leaq	15(,%r12,8), %rax
+	andq	$-16, %rax
+	subq	%rax, %rsp
+	movl	$20000, rk_work(%rip)
+	movl	%r12d, rk_arms(%rip)
 1:	decq	%r12
 	js	2f
-	movq	80(%rbx), %rax
-	movq	(%rax,%r12,8), %rdi
-	cmpl	$14, (%rdi)
-	jne	1b
-	call	rk_total
+	movq	(%rbx,%r12,8), %rdi
+	call	rk_top
+	movq	%rax, (%rsp,%r12,8)
+	jmp	1b
+2:	movq	%rsp, %rdi
+	movq	-16(%rbp), %r12
+	leaq	-8(%rbp), %rcx
+	xorl	%esi, %esi
+	movslq	rk_arms(%rip), %rsi
+	movl	$1, %edx
+	call	rk_miss
+	leaq	-16(%rbp), %rsp
+	popq	%r12
+	popq	%rsi
+	popq	%rbp
+	popq	%rbx
+	ret
+/* the pattern rdi of a case > rax the same, 0 of `_`, and of another name that is no case one that takes nothing */
+rk_top:
+	movq	%rdi, %rax
+	cmpl	$2, (%rdi)
+	jne	9f
+	movq	16(%rdi), %rcx
+	cmpw	$'_', (%rcx)
+	movl	$0, %eax
+	je	9f
+	pushq	%rdi
+	call	rk_cell
+	popq	%rdi
 	testl	%eax, %eax
-	je	1b
+	movq	%rdi, %rax
+	jne	9f
+	leaq	rk_never1(%rip), %rax
+9:	ret
+
+/* the pattern rdi is for a value of the kind esi: is it a case that this one has? (E328) */
+	.type	rk_arm, @function
+rk_arm:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	pushq	%r15
+	movl	%esi, %ebx
+	cmpl	$1, %esi
+	jbe	9f
+	call	rk_cell
+	testl	%eax, %eax
+	je	9f
+	movl	%eax, %r12d
+	movq	%rdx, %r13
+	movq	%rcx, %r14
+	movl	%r8d, %r15d
+	movl	%ebx, %edi
+	call	rk_at_kind
+	movl	(%rax), %eax
+	btl	%eax, rk_opened(%rip)
+	jc	1f
+	cmpl	$1, %r12d			/* Some(v) for an I */
+	je	7f
 	jmp	9f
-2:	leaq	rk_pairs(%rip), %r12
-3:	movq	(%r12), %rsi
-	testq	%rsi, %rsi
-	je	4f
-	movq	%rbx, %rdi
-	call	rk_case
-	movl	%eax, %r13d
-	movq	8(%r12), %rsi
-	movq	%rbx, %rdi
-	call	rk_case
-	addq	$16, %r12
-	andl	%r13d, %eax
-	je	3b
-	jmp	9f
-4:	xorl	%r12d, %r12d
-5:	xorl	%eax, %eax
-	cmpl	nenums(%rip), %r12d
-	jge	9f
-	leaq	(%r12,%r12,2), %r13
-	shlq	$3, %r13
-	addq	enums(%rip), %r13
-	incq	%r12
-	movslq	16(%r13), %r14
-	testl	%r14d, %r14d
-	jle	5b
-6:	decq	%r14
+1:	cmpl	$1, %r12d
+	jne	6f				/* 5 for an Option */
+	movl	%ebx, %edi
+	movq	%r13, %rsi
+	call	rk_case_no
+	testl	%eax, %eax
 	js	7f
-	movq	8(%r13), %rax
-	movq	(%rax,%r14,8), %rsi
-	movq	%rbx, %rdi
-	call	rk_case
-	testl	%eax, %eax
-	jne	6b
-	jmp	5b
-7:	movl	$1, %eax
+	movl	%eax, %r12d
+	movl	%ebx, %edi
+	movl	%eax, %esi
+	call	rk_case_at
+	testl	%edx, %edx
+	js	2f
+	cmpl	%edx, %r15d
+	jne	5f
+2:	decl	%r15d				/* and what is inside */
+	js	9f
+	movl	%ebx, %edi
+	movl	%r12d, %esi
+	movl	%r15d, %edx
+	call	rk_case_has
+	movl	%eax, %esi
+	movslq	%r15d, %rax
+	movq	(%r14,%rax,8), %rdi
+	call	rk_arm
+	jmp	2b
+5:	movl	$1, rk_seen(%rip)		/* Some, Two(a) of two things */
+	cmpl	$0, rk_say(%rip)
+	je	9f
+	movq	%r13, %rsi
+	movl	%r15d, %ecx
+	leaq	rk_carries(%rip), %rdi
+	xorl	%eax, %eax
+	call	al_die
+6:	leaq	rk_lit(%rip), %r13
+7:	movq	%r13, %rdi
+	movl	%ebx, %esi
+	call	rk_nocase1
 9:	popq	%r15
 	popq	%r14
 	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+
+/* rdi is no case of the kind esi (E328) */
+rk_nocase1:
+	movl	$1, rk_seen(%rip)
+	cmpl	$0, rk_say(%rip)
+	je	9f
+	pushq	%rdi
+	movl	%esi, %edi
+	call	rk_said
+	popq	%rsi
+	movq	%rax, %rdx
+	leaq	rk_nocase(%rip), %rdi
+	xorl	%eax, %eax
+	call	al_die
+9:	ret
+/* is there a Result in what is of the kind edi: in a list, a map, an Option, a field? > eax */
+	.type	rk_holds, @function
+rk_holds:
+	movl	$5, %esi			/* a record may have itself inside */
+1:	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	movl	%edi, %ebx
+	movl	%esi, %r12d
+	xorl	%r13d, %r13d
+	call	rk_at_kind
+	movl	(%rax), %ecx
+	cmpl	$8, %ecx
+	je	8f
+	decl	%r12d
+	js	7f
+	cmpl	$4, %ecx
+	je	3f
+	btl	%ecx, rk_nested(%rip)
+	jnc	7f
+	pushq	%rax
+	movl	4(%rax), %edi
+	movl	%r12d, %esi
+	call	1b
+	popq	%rcx
+	testl	%eax, %eax
+	jne	8f
+	movl	8(%rcx), %edi
+	movl	%r12d, %esi
+	call	1b
+	jmp	9f
+3:	movl	%ebx, %edi
+	call	rk_row
+	cmpl	24(%rax), %r13d
+	jge	7f
+	movl	%ebx, %edi
+	movl	%r13d, %esi
+	call	rk_inside
+	movl	%eax, %edi
+	movl	%r12d, %esi
+	call	1b
+	incl	%r13d
+	testl	%eax, %eax
+	je	3b
+8:	movl	$1, %eax
+	jmp	9f
+7:	xorl	%eax, %eax
+9:	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+rk_tellnot:
+	leaq	rk_nojson(%rip), %rsi
+	jmp	1f
+rk_alone1:					/* the kind edi, that nobody opens: the message rsi */
+	leaq	rk_aresult(%rip), %rsi
+1:	movl	$1, rk_seen(%rip)
+	cmpl	$0, rk_say(%rip)
+	je	9f
+	pushq	%rsi
+	call	rk_said
+	popq	%rdi
+	movq	%rax, %rsi
+	xorl	%eax, %eax
+	call	al_die
+9:	ret
+
+/* a Result is what a statement gives, and it is not the last one of who gives something: rk_s wrote its kind in 108 of the statement. The rsi ones rdi;
+ * edx 1 what is last is what the function gives (E332) */
+	.type	rk_alone, @function
+rk_alone:
+	pushq	%rbx
+	pushq	%rbp
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	movq	%rdi, %rbx
+	movslq	%esi, %rbp
+	movl	%edx, %r12d
+	testq	%rdi, %rdi
+	je	9f
+1:	decq	%rbp
+	js	9f
+	xorl	%r13d, %r13d			/* is it the last one? */
+	testq	%rbp, %rbp
+	cmove	%r12d, %r13d
+	cmpl	$0, 108(%rbx)
+	je	2f
+	testl	%r13d, %r13d
+	jne	2f
+	movl	4(%rbx), %eax
+	movl	%eax, chk_loc(%rip)
+	movl	108(%rbx), %edi
+	call	rk_every1
+	jne	11f
+	call	rk_alone1
+	jmp	2f
+11:	movl	%edi, %esi
+	leaq	108(%rbx), %r8
+	leaq	rk_alone1(%rip), %rdi
+	call	rk_guard
+2:	cmpl	$5, (%rbx)			/* a loop gives nothing */
+	movl	$0, %eax
+	cmove	%eax, %r13d
+	xorl	%r14d, %r14d
+3:	cmpl	104(%rbx), %r14d
+	jge	4f
+	movq	88(%rbx), %rax
+	movq	(%rax,%r14,8), %rdi
+	movq	96(%rbx), %rax
+	movl	(%rax,%r14,4), %esi
+	movl	%r13d, %edx
+	call	rk_alone
+	incq	%r14
+	jmp	3b
+4:	movq	32(%rbx), %rdi
+	movl	40(%rbx), %esi
+	movl	%r13d, %edx
+	call	rk_alone
+	movq	48(%rbx), %rdi
+	movl	56(%rbx), %esi
+	movl	%r13d, %edx
+	call	rk_alone
+	movq	64(%rbx), %rdi
+	movl	72(%rbx), %esi
+	xorl	%edx, %edx
+	call	rk_alone
+	subq	$-128, %rbx
+	jmp	1b
+9:	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbp
+	popq	%rbx
+	ret
+/* the kind edi as it is written > rax */
+rk_said:
+	leaq	rk_txt(%rip), %rsi
+	call	rk_word
+	leaq	rk_txt(%rip), %rax
+	ret
+
+/* the # rdi is of a value of the kind esi: its cases are those of that kind, and all of them are there (E327, E328) */
+	.type	rk_cases, @function
+rk_cases:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	movq	%rdi, %rbx
+	movl	%esi, %r12d
+	xorl	%r13d, %r13d
+1:	cmpl	104(%rbx), %r13d
+	jge	2f
+	movq	80(%rbx), %rax
+	movq	(%rax,%r13,8), %rdi
+	call	rk_top
+	movq	80(%rbx), %rcx
+	movq	(%rcx,%r13,8), %rdi
+	leaq	rk_never1(%rip), %rcx
+	movl	%r12d, %esi
+	cmpq	%rcx, %rax
+	jne	11f
+	movq	16(%rdi), %rdi			/* x> takes nothing: a name alone is a case */
+	call	rk_nocase1
+	jmp	12f
+11:	call	rk_arm
+12:
+	incq	%r13
+	jmp	1b
+2:	movl	%r12d, %edi
+	call	rk_at_kind
+	movl	(%rax), %eax
+	btl	%eax, rk_opened(%rip)
+	jnc	9f
+	movq	%rbx, %rdi
+	movl	%r12d, %esi
+	call	rk_missed
+	testl	%eax, %eax
+	je	9f
+	movl	$1, rk_seen(%rip)
+	cmpl	$0, rk_say(%rip)
+	je	9f
+	movl	%r12d, %edi
+	movl	%edx, %esi
+	call	rk_case_at
+	movq	%rax, %r13
+	testq	%rax, %rax
+	je	9f
+	xorl	%r8d, %r8d			/* is there one with that name? then it does not take all of them */
+	movslq	104(%rbx), %rcx
+3:	decq	%rcx
+	js	4f
+	movq	80(%rbx), %rax
+	movq	(%rax,%rcx,8), %rdi
+	pushq	%rcx
+	call	rk_cell
+	popq	%rcx
+	cmpl	$1, %eax
+	jne	3b
+	pushq	%rcx
+	movq	%rdx, %rdi
+	movq	%r13, %rsi
+	call	qcmp
+	popq	%rcx
+	testl	%eax, %eax
+	jne	3b
+	leaq	rk_part(%rip), %rcx
+	jmp	5f
+4:	leaq	rk_empty(%rip), %rcx
+5:	pushq	%rcx
+	movl	%r12d, %edi
+	call	rk_said
+	movq	%rax, %rsi
+	movq	%r13, %rdx
+	popq	%rcx
+	leaq	rk_lacks(%rip), %rdi
+	xorl	%eax, %eax
+	call	al_die
+9:	popq	%r13
 	popq	%r12
 	popq	%rbx
 	ret
@@ -9329,7 +10913,13 @@ rk_ends:
 	movq	%rbx, %rdi			/* # */
 	call	rk_every
 	testl	%eax, %eax
+	jne	21f
+	movq	80(%rbx), %rdi			/* that it lacks a case was said */
+	call	mist_is
+	testl	%eax, %eax
 	je	.Lre_go
+	jmp	.Lre_yes
+21:
 	xorl	%r15d, %r15d
 3:	cmpl	104(%rbx), %r15d
 	jge	.Lre_yes
@@ -9465,6 +11055,25 @@ rk_tpar: .string "parameter"
 rk_tfield: .string "field"
 rk_ttype: .string "type"
 rk_shut: .string "E314: `%s` is private of the module `%s`: only its `.f/` functions can be used from `%s`"
+rk_up:	.string	"E329: `?` hands up what is wrong in %s, and `%s` gives %s: its head has to say that type, or a match says here what to do"
+rk_nothing1: .string "nothing"
+rk_some2: .string "a Result or an Option"
+rk_nofld: .string "E305: a value of type %s has no field, nor method, `%s`%s"
+rk_noround: .string "E319: a loop goes over an L, and here it gets %s%s"
+rk_nocall: .string "E319: only a function can be called, and here it is %s%s"
+rk_notry: .string "E329: `?` opens a Result or an Option, and here it is %s"
+rk_noor: .string "E329: or_else opens a Result or an Option, and here it is %s"
+rk_orno: .string "E334: or_else gives what is inside, %s, and in its place %s%s: both have one type"
+rk_aresult: .string "E332: nobody looks at what this gives, %s: a match, `?` or or_else opens it"
+rk_nojson: .string "E333: json_stringify of %s: who reads it cannot tell an Ok from an Err. Open it first"
+rk_two:	.string	"E308: `Result` has two types, the one of Ok and the one of Err: Result[I,S]"
+rk_one:	.string	"E308: `Option` has one type: Option[I]"
+rk_carries: .string "E303: `%s` carries %d value(s), and here it has %d"
+rk_carry: .string "E310: `%s` carries %s, and here it gets %s%s"
+rk_nocase: .string "E328: `%s` is no case of %s"
+rk_lacks: .string "E327: this match of %s has no case for `%s%s`: say it, or `_` for all that is left"
+rk_part: .string "(..)"
+rk_lit:	.string	"P{..}, 5 or \"a\""
 rk_nothing_to: .string "E313: `%s` says that it gives %s, and it can end without giving anything"
 rk_some: .string "a value"
 rk_exit: .string "exit"
@@ -9847,6 +11456,8 @@ rk_noclos: .string "E319: `%s` does not work with %s as argument %d%s"
 rk_count: .string "E303: `%s` takes %d argument(s), got %d"
 rk_itself: .string "the function"
 rk_afun: .string "a function"
+rk_nopt: .string "Option"
+rk_nres: .string "Result"
 rk_toobig: .string "line %d: E323: a number of %d digits is over 9223372036854775807, the last I"
 rk_toodeep: .string "line %d: E324: there is too much inside of something else: the limit is 20000 ( or [, or some 1250 {"
 rk_noeff: .string "line %d: E322: there is no effect `%s`: is it `%s`?"
@@ -9858,6 +11469,8 @@ rk_effs: .string "io", "fs", "net", "ffi", "xc", "tui", "bio", "medic", "climate
 rk_nonum: .string "E320: `%c` is for numbers, and here it gets %s%s"
 rk_join: .string ": two texts are joined with str_concat"
 rk_nocond: .string "E321: a condition is a B, and here it is %s: say what is asked, as in n!=0"
+rk_nocond2: .string "E321: a condition is a B, and here it is %s: open it first, with a match, `?` or or_else"
+rk_openit: .string ": open it first, with a match, `?` or or_else"
 rk_nocmp: .string "E321: `%s` compares two numbers or two texts, and here it gets %s and %s"
 rk_noeq: .string "E321: `%s` compares two values of the same type, and here it gets %s and %s"
 rk_nofuns: .string "E321: a function is not like another one or not: == and != do not compare them"
@@ -9867,6 +11480,9 @@ rk_exact: .string "E317: no F is %lld: they have 53 bits. Write the F that you w
 rk_mixed: .string "I and F"
 	.balign	4
 rk_nums: .long	1<<2|1<<5|1<<6
+rk_nested: .long NESTED
+rk_never1: .long 1
+rk_opened: .long OPENED
 rk_letter: .ascii	"??ISBF"
 rk_plain: .byte	2, 3, 1, 1, 1, 1, 1, 1, 4, 5
 rk_near: .string "E308: there is no %s `%s`: is it `%s`?"
@@ -9877,8 +11493,7 @@ rk_kindt: .string "type"
 rk_all_ty: .string ": there are I, S, B, F, U, L[..], M[..], Fn, Json, and the records and enums of the program"
 rk_empty: .byte	0
 rk_value: .string "(e:T)"
-rk_lang:					/* the types of the language: first the ones that are said when another one is like them. Result and
-						 * Option are only names, until #709 and #710 decide what they are */
+rk_lang:					/* the types of the language: first the ones that are said when another one is like them. */
 	.irp	n, I, S, B, F, U, L, M, Fn, Json, Q, V, Inf, Tn, Ten, Result, Option
 	.string	"\n"
 	.endr
@@ -9901,7 +11516,64 @@ rk_known:					/* 2 to 5 its kind, S and I a list of them, l the same list, c and
 	.irp	n, 5to_float, 5sin, 5cos, 5tan, 5asin, 5acos, 5atan, 5atan2, 5exp, 5ln, 5pow, 5sqrt, 5floor, 5ceil, 5fma, 5ffi_getf, 5ffi_callf
 	.string	"\n"
 	.endr
-	.irp	n, Sstr_split, Sargs, Slist_dir, Skeys, Stxt_list, Irange, eget, cpush, dlist_set, llist_rev, llist_slice, llist_sort, llist_filter, nmap_new, pmap_set
+	.irp	n, Odict_get, Ograft_get, Oschema_get, Olatent_get, Ostream_take, Oshape_of, Olocality_get, Oscar_why, Ofuture_claim, Otool_stream_poll, Odedup_get, Omerge_minds_get, Oparadox_collapse
+	.string	"\n"
+	.endr
+	.irp	n, omap_get, qor_else, Sstr_split, Sargs, Slist_dir, Skeys, Stxt_list, Irange, eget, cpush, dlist_set, llist_rev, llist_slice, llist_sort, llist_filter, nmap_new, pmap_set
+	.string	"\n"
+	.endr
+	.irp	n, 2abs, 2adrenaline_set, 2attention_fast, 2big_add, 2big_less, 2big_mont, 2big_ninv, 2big_prog, 2big_sub, 2big_swap, 2calcify_count, 2calcify_hit, 2clamp, 2clock_merge
+	.string	"\n"
+	.endr
+	.irp	n, 2clock_now, 2clock_tick, 2constitution_set, 2degrade_mode, 2degrade_set, 2devil_advocate, 2dissent_push, 2entropy_set, 2ffi_call, 2ffi_free, 2ffi_get, 2ffi_int, 2ffi_mem, 2ffi_put
+	.string	"\n"
+	.endr
+	.irp	n, 2ffi_putf, 2ffi_sym, 2forget_after, 2fractal_set, 2future_promise, 2gc_sweep, 2gc_touch, 2graft_set, 2half_decay, 2half_set, 2hallucinate_branch, 2hallucinate_verify, 2idle_dream, 2interfere_push
+	.string	"\n"
+	.endr
+	.irp	n, 2interrupt_push, 2io_cmp, 2io_copy, 2io_count, 2io_grep, 2io_last, 2io_lines, 2io_number, 2io_sort, 2io_uniq, 2io_walk, 2kg_put, 2latent_put, 2lens_push
+	.string	"\n"
+	.endr
+	.irp	n, 2lineage_link, 2locality_set, 2lod_set, 2mem_aes, 2mem_be, 2mem_chacha, 2mem_count, 2mem_ghash, 2mem_hash, 2mem_ints, 2mem_lex, 2mem_match, 2mem_nth, 2mem_poly
+	.string	"\n"
+	.endr
+	.irp	n, 2mem_put, 2mem_rev, 2mem_ring, 2mem_rows, 2mem_same, 2mem_sha, 2mem_slh, 2mem_sponge, 2mem_stretch, 2mem_unb64, 2mem_unpack, 2mem_words, 2mem_xor, 2merge_mind
+	.string	"\n"
+	.endr
+	.irp	n, 2merge_world, 2metabolic_set, 2name_id, 2now_ms, 2ol_line, 2ol_mask, 2ol_new, 2ol_quad, 2paradox_set, 2parasite_set, 2proptest_count, 2proptest_seed, 2px_at, 2px_box
+	.string	"\n"
+	.endr
+	.irp	n, 2px_data, 2px_line, 2px_load, 2px_new, 2px_ring, 2px_save, 2px_sync, 2px_text, 2quantum_break_measure, 2quantum_coupling, 2qubit, 2quota_set, 2random_int, 2random_seed
+	.string	"\n"
+	.endr
+	.irp	n, 2reflex_arm, 2regret_push, 2replay_push, 2resonate_set, 2rewind, 2sample_uniform, 2scar_clear, 2scar_record, 2schema_put, 2shape_cast, 2silence_arm, 2sleep_ms, 2stagnation_limit, 2str_hex
+	.string	"\n"
+	.endr
+	.irp	n, 2stream_len, 2stream_push, 2time_dilation_set, 2tool_stream_emit, 2tool_stream_len, 2total_set, 2vclock_now, 2vclock_tick, 2world_drop_stash, 2world_stash, 2wrapping_add, 2wrapping_mul, 2wrapping_sub
+	.string	"\n"
+	.endr
+	.irp	n, 3css_write, 3env_get, 3ffi_str, 3h_claim, 3h_offer, 3handshake_claim, 3handshake_offer, 3html_write, 3http_get, 3intent_k, 3intent_wire, 3join3, jjson_stringify, 3macro_register
+	.string	"\n"
+	.endr
+	.irp	n, 3mem_msgpack, 3name_of, 3pg_ask, 3pg_eval, 3proc_run, 3py_json_dumps_int, 3py_math_isqrt, 3read_file_soft, 3scar_share, 3sh_eval, 3skill_register, 3skill_synth, 3speak_b_none, 3speak_k_goal
+	.string	"\n"
+	.endr
+	.irp	n, 3speak_k_ok, 3speak_k_ping, 3speak_k_pong, 3speak_k_r_sum, 3speak_k_step, 3speak_k_sum, 3speak_r_I, 3speak_r_S, 3speak_r_U, 3sql_ask, 3sql_eval, 3str_float, 3str_format, 3wire_inbox_last
+	.string	"\n"
+	.endr
+	.irp	n, 3wire_inbox_put, 3wire_out, 3write_file
+	.string	"\n"
+	.endr
+	.irp	n, 4assert, 4calcify_ready, 4canon_eq, 4checkpoint_has, 4constitution_has, 4constitution_ok, 4dedup_has, 4dict_has, 4dream_ok, 4forget_has, 4future_has, 4hallucinate_ok, 4happens_before, 4intent_ok
+	.string	"\n"
+	.endr
+	.irp	n, 4label_flows, 4label_ok, 4latent_has, 4lineage_has, 4mem_has, 4merge_minds_has, 4ns_and, 4paradox_has, 4parasite_trip, 4rep_has, 4scar_has, 4schema_has, 4skill_has, 4stagnation_observe
+	.string	"\n"
+	.endr
+	.irp	n, 4world_has_stash
+	.string	"\n"
+	.endr
+	.irp	n, 5hunt_add, 5pain_add, 5rep_calibration, 5rep_score
 	.string	"\n"
 	.endr
 	.byte	0

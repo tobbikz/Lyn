@@ -1,5 +1,6 @@
 m/dns
 i/ip
+i/num
 
 /// The addresses of a name, as the system is told to find them: /etc/hosts, and then the servers of /etc/resolv.conf.
 ///   dns.find("db.local",5000)    a list of addresses as ip.parse gives them, IPv4 first; [] when it has none
@@ -233,9 +234,9 @@ f/ask(server:L[I],name:S,ms:I)>L/io,net{
       }
       ?get(w,0)=="search" or get(w,0)=="domain"{ends=list_slice(w,1,len(w))}
       ?get(w,0)=="options"{%o~w{
-        ?str_find(o,"timeout:")==0{wait=json_parse(str_slice(o,8,str_len(o)))*1000}
-        ?str_find(o,"attempts:")==0{times=json_parse(str_slice(o,9,str_len(o)))}
-        ?str_find(o,"ndots:")==0{dots=json_parse(str_slice(o,6,str_len(o)))}
+        ?str_find(o,"timeout:")==0{wait=setting(str_slice(o,8,str_len(o)),1,wait/1000)*1000}
+        ?str_find(o,"attempts:")==0{times=setting(str_slice(o,9,str_len(o)),1,times)}
+        ?str_find(o,"ndots:")==0{dots=setting(str_slice(o,6,str_len(o)),0,dots)}
       }}
     }
   }
@@ -264,4 +265,10 @@ f/ask(server:L[I],name:S,ms:I)>L/io,net{
     }
   }
   ^[]
+}
+/// a number of /etc/resolv.conf, least or more: what is none is as if it were not there
+f/setting(s:S,least:I,other:I)>I/io{
+  n:=other
+  #num.int(s){Some(v)>{?v>=least{n=v}} None>{n=other}}
+  ^n
 }

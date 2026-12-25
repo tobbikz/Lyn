@@ -1,5 +1,6 @@
 m/tls
 i/net
+i/num
 i/hash
 i/big
 i/x509
@@ -254,7 +255,7 @@ f/room()>I/io{
   /// where it is, and of which process: one that comes from us has its own
   me:=str_concat(str_int(ci("getpid",[])),":")
   was:=env_get("LYN_TLS_ROOM")
-  ?str_slice(was,0,str_len(me))==me{^json_parse(str_slice(was,str_len(me),str_len(was)))}
+  ?str_slice(was,0,str_len(me))==me{#num.int(str_slice(was,str_len(me),str_len(was))){Some(n)>{^n} None>{was=""}}}
   at:=c("mmap",[0,262144,3,33,0-1,0])
   ?at<4096{^0}
   r:=c("madvise",[at,262144,16])

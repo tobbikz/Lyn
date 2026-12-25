@@ -27,10 +27,10 @@ f/main()>U/io,fs{
   bad=bad+try(d,c,"m/a\ni/net\ni/web\ni/dns\ni/tls\nf/main()>U/io,fs{\n  x:=net.listen(0)\n}\n","E311: net.listen needs / net (in fn a.main) at")
   bad=bad+try(d,c,"m/a\ni/net\ni/web\ni/dns\ni/tls\nf/main()>U/io,fs{\n  x:=net.accept(5)\n}\n","E311: net.accept needs / net (in fn a.main) at")
   bad=bad+try(d,c,"m/a\ni/net\ni/web\ni/dns\ni/tls\nf/main()>U/io,fs{\n  x:=tls.open(5,\"a\",\"\",\"\",\"\",\"\")\n}\n","E311: tls.open needs / net (in fn a.main) at")
-  bad=bad+try(d,c,"m/a\ni/net\ni/web\ni/dns\ni/tls\nf/get_it()>L[S]/io,fs,net{^web.fetch(\"GET\",\"http://a/\",[],\"\",9)}\nf/main()>U/io,fs{\n  x:=get_it()\n}\n","E311: get_it needs / net (in fn a.main) at")
+  bad=bad+try(d,c,"m/a\ni/net\ni/web\ni/dns\ni/tls\ni/http\nf/get_it()>Result[Page,S]/io,fs,net{^web.fetch(\"GET\",\"http://a/\",[],\"\",9)}\nf/main()>U/io,fs{\n  x:=get_it()\n}\n","E311: get_it needs / net (in fn a.main) at")
   bad=bad+try(d,c,"m/a\ni/net\ni/web\ni/dns\ni/tls\nf/main()>U/io,fs{\n  h:=|u|web.fetch(\"GET\",u,[],\"\",9) x:=h(\"http://a/\")\n}\n","E311: web.fetch needs / net (in fn a.main) at")
   bad=bad+try(d,c,"m/a\ni/net\ni/web\ni/dns\ni/tls\nf/main()>U/io,fs,net{\n  x0:=web.fetch(\"GET\",\"http://a/\",[],\"\",9) x1:=web.save(\"http://a/\",\"p\",9) x2:=dns.find(\"a\",9) x3:=net.dial(\"a\",1,9) x4:=net.listen(0) x5:=net.accept(5) x6:=tls.open(5,\"a\",\"\",\"\",\"\",\"\")\n}\n","")
-  bad=bad+try(d,[],"m/a\ni/net\ni/web\ni/dns\ni/tls\nf/main()>U/io,net{\n  l:=net.listen(0) print(net.port_of(l)>0) r:=net.close(l)\n}\n","")
+  bad=bad+try(d,[],"m/a\ni/net\ni/web\ni/dns\ni/tls\nf/main()>U/io,net{\n  #net.listen(0){Ok(l)>{print(net.port_of(l)>0) r:=net.close(l)} Err(e)>{print(e)}}\n}\n","")
   bad=bad+try(d,c,"m/a\ni/net\ni/web\ni/dns\ni/tls\nf/say(fd:I)>S/io{ok:=net.say(fd,\"a\") ^net.line(net.reader(fd,9))}\nf/main()>U/io{\n  print(say(5))\n}\n","")
   ok:=sys.remove_tree(d)
   ?bad==0{print("ok")}

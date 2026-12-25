@@ -1,0 +1,85 @@
+// expect: ok
+// limit: 60
+// Option, Result and the enums of the program (docs/RESULTS.md): what is made, what a match says of it, what `?` hands up, or_else, and what nobody opens.
+// Each program with what --check says of it, or with what it writes, that is the same with LYN_OPT=0, with --aot and with prof.
+m/results
+i/sys
+i/proc
+i/qamade
+/// what goes before main in each one
+f/head()>S{
+  ^"m/a\nr/P{x:I}\nr/H{r:Result[I,S] o:Option[I]}\ne/Shape{Dot Pt(I) Li(I,S)}\nf/price(s:S)>Result[I,S]{\n  ?s==\"pen\"{^Ok(3)}\n  ^Err(\"no price\")\n}\nf/op(n:I)>Option[I]{\n  ?n==1{^Some(5)}\n  ^None\n}\nf/both(n:I)>Option[Result[I,S]]{\n  ?n==1{^Some(Ok(1))}\n  ?n==2{^Some(Err(\"e\"))}\n  ^None\n}\nf/shape(n:I)>Shape{\n  ?n==1{^Dot}\n  ?n==2{^Pt(7)}\n  ^Li(1,\"li\")\n}\nf/json(s:S)>Json{^json_parse(s)}\nf/one(x:I)>I{^x}\n"
+}
+/// what is refused: what it says, what goes before main, and what goes in it
+f/wrong()>L[L[S]]{
+  ^[["E320: `+` is for numbers, and here it gets Result[I,S]: open it first","","print(price(\"pen\")+price(\"car\"))"],["E320: `*` is for numbers, and here it gets Option[I]","","print(2*op(1))"],["E321: `>` compares","","print(price(\"pen\")>1)"],
+    ["E321: `==` compares two values of the same type, and here it gets Result[I,S] and I","","print(price(\"pen\")==3)"],["E321: a condition is a B, and here it is Option[I]: open it first","","?op(1){print(1)}"],["E310: `one` takes I as `x`, and here it gets Result[I,S]","","print(one(price(\"pen\")))"],
+    ["E319: `str_len` takes S as argument 1, and here it gets Result[I,S]","","print(str_len(price(\"pen\")))"],["E309: the field `x` of the record `P` is I, and here it gets Option[I]","","p:=P{x:op(1)}"],["E325: `x` is I since line","","x:=1\n x=op(1)"],["E320: `+`","","m:=map_set(map_new(),\"a\",1)\n print(map_get(m,\"a\")+1)"],
+    ["E310: `g` says that it gives Result[I,S], and here it gives Result[S,?]","f/g()>Result[I,S]{^Ok(\"three\")}\n","print(1)"],["E310: `g` says that it gives Result[I,S], and here it gives Result[?,I]","f/g()>Result[I,S]{^Err(5)}\n","print(1)"],["E310: `g` says that it gives Result[I,S], and here it gives I","f/g()>Result[I,S]{^5}\n","print(1)"],
+    ["E310: `g` says that it gives Result[I,S], and here it gives Option","f/g()>Result[I,S]{^None}\n","print(1)"],["E310: `g` says that it gives Option[I], and here it gives Option[S]","f/g()>Option[I]{^Some(\"a\")}\n","print(1)"],["E310: `g` says that it gives L[Option[I]]","f/g()>L[Option[I]]{^[Some(1),Some(\"a\")]}\n","print(1)"],
+    ["E309: the field `r` of the record `H`","","h:=H{r:Ok(\"a\") o:None}"],["E309: the field `o` of the record `H`","","h:=H{r:Ok(1) o:5}"],["E310: `g` takes Shape as `s`, and here it gets I","f/g(s:Shape)>I{^1}\n","print(g(3))"],
+    ["E308: `Result` has two types","f/g()>Result[I]{^Ok(1)}\n","print(1)"],["E308: `Option` has one type","f/g(x:Option[I,S])>I{^1}\n","print(1)"],["E308: there is no type `Zork`","e/A{B(I,L[Zork])}\n","print(1)"],
+    ["E303: `Pt` carries 1 value(s), and here it has 2","","x:=Pt(1,2)"],["E303: `Li` carries 2 value(s), and here it has 0","","x:=Li"],["E310: `Li` carries S, and here it gets I","","x:=Li(1,2)"],
+    ["E327: this match of Result[I,S] has no case for `Err`","","#price(\"pen\"){Ok(v)>{print(v)}}"],["E327: this match of Option[I] has no case for `None`","","#op(1){Some(v)>{print(v)}}"],["E327: this match of Shape has no case for `Pt`","","#Pt(3){Dot>{print(0)} Li(a,b)>{}}"],
+    ["E327: this match of Shape has no case for `Li`","f/g(s:Shape)>I{\n #s{Dot>{^0} Pt(n)>{^n}}\n ^1\n}\n","print(1)"],["E327: this match of Shape has no case for `Dot`","r/Q{s:Shape}\n","q:=Q{s:Dot}\n #q.s{Pt(a)>{} Li(a,b)>{}}"],["E327: this match of Shape has no case for `Dot`","","x:=Pt(3)\n #x{Pt(a)>{} Li(a,b)>{}}"],
+    ["E327: this match of Shape has no case for `Pt(..)`","","#shape(1){Dot>{} Pt(3)>{} Li(a,b)>{}}"],["E327: this match of Option[Result[I,S]] has no case for `Some(..)`","","#both(1){Some(Ok(v))>{print(v)} None>{}}"],["E327: this match of Option[I] has no case for `Some(..)`","","#op(1){Some(1)>{print(1)} None>{}}"],
+    ["E327: this match of Shape has no case for `Li(..)`","","#shape(1){Dot>{} Pt(a)>{} Li(1,b)>{} Li(2,b)>{}}"],["E327: this match of Option","","#dict_get(\"a\"){Some(v)>{print(v)}}"],
+    ["E328: `Some` is no case of Result[I,S]","","#price(\"pen\"){Some(v)>{print(v)} _>{}}"],["E328: `Ok` is no case of Option[I]","","#op(1){Ok(v)>{print(v)} _>{}}"],["E328: `Some` is no case of I","","#5{Some(v)>{print(v)} _>{}}"],["E328: `Pnt` is no case of Shape","","#shape(1){Pnt(a)>{} _>{}}"],
+    ["E328: `x` is no case of Option[I]","","#op(1){x>{} _>{}}"],["E328: `Dto` is no case of Shape","","#shape(1){Dto>{} _>{}}"],["E328: `P{..}, 5 or \"a\"` is no case of Option[I]","","#op(1){5>{} _>{}}"],["E328: `Some` is no case of Result[I,S]","","#both(1){Some(Some(v))>{} _>{}}"],
+    ["E303: `Some` carries 1 value(s), and here it has 0","","#op(1){Some>{} _>{}}"],["E303: `Li` carries 2 value(s), and here it has 1","","#shape(1){Li(a)>{} _>{}}"],["E319: `str_len` takes S","","#op(1){Some(v)>{print(str_len(v))} None>{}}"],["E319: `str_len` takes S","","#shape(1){Li(a,b)>{print(str_len(a))} _>{}}"],
+    ["E329: `?` hands up what is wrong in Result[I,S], and `main` gives nothing","","x:=price(\"pen\")?"],["E329: `?` hands up what is wrong in Result[I,S], and `g` gives S","f/g()>S{\n x:=price(\"pen\")?\n ^\"a\"\n}\n","print(1)"],["E329: `?` hands up what is wrong in Result[I,S], and `g` gives Json","f/g()>Json{\n x:=price(\"pen\")?\n ^1\n}\n","print(1)"],
+    ["E329: `?` hands up what is wrong in Result[I,S], and `g` gives Option[I]","f/g()>Option[I]{\n x:=price(\"pen\")?\n ^Some(x)\n}\n","print(1)"],["E329: `?` hands up what is wrong in Option[I], and `g` gives Result[I,S]","f/g()>Result[I,S]{\n x:=op(1)?\n ^Ok(x)\n}\n","print(1)"],
+    ["E329: `?` hands up what is wrong in Result[I,S], and `g` gives Result[I,I]","f/g()>Result[I,I]{\n x:=price(\"pen\")?\n ^Ok(x)\n}\n","print(1)"],["E329: `?` opens a Result or an Option, and here it is I","f/g()>Result[I,S]{\n x:=5?\n ^Ok(x)\n}\n","print(1)"],["E329: `?` hands up what is wrong in a Result or an Option, and `main` gives nothing","","x:=json(\"1\")?"],
+    ["E310: `g` says that it gives Result[S,S], and here it gives Result[I,?]","f/g()>Result[S,S]{\n x:=price(\"pen\")?\n ^Ok(x)\n}\n","print(1)"],["E300: there is no function `nope`","f/g()>Result[I,S]{\n x:=nope()?\n ^Ok(x)\n}\n","print(1)"],
+    ["E332: nobody looks at what this gives, Result[I,S]","","price(\"car\")"],["E332","","?1==1{price(\"car\")}"],["E332","","%i~range(0,2){price(\"car\")}"],["E332","","h:=|a|{price(a) ^1}"],["E332","f/g()>I{\n price(\"car\")\n ^1\n}\n","print(1)"],
+    ["E333: json_stringify of Result[I,S]","","print(json_stringify(price(\"pen\")))"],["E333: json_stringify of L[Result[I,S]]","","print(json_stringify([price(\"pen\")]))"],["E333: json_stringify of H","","print(json_stringify(H{r:Ok(1) o:None}))"],
+    ["E334: or_else gives what is inside, I, and in its place S","","print(or_else(price(\"pen\"),\"a\"))"],["E305: a value of type Result[P,S] has no field, nor method, `x`: open it first, with a match, `?` or or_else","f/pr(s:S)>Result[P,S]{^Ok(P{x:1})}\n","print(pr(\"a\").x)"],["E305: a value of type Result[P,S] has no field, nor method, `m`: open it first","f/P.m(self:P)>I{^1}\nf/pr(s:S)>Result[P,S]{^Ok(P{x:1})}\n","p:=pr(\"a\") print(p.m())"],["E319: a loop goes over an L, and here it gets Option[L[I]]: open it first","f/ol()>Option[L[I]]{^Some([1])}\n","%x~ol(){print(x)}"],["E319: only a function can be called, and here it is Option[I]: open it first","","x:=op(1) print(x(1))"],["E305: a value of type I has no field, nor method, `x`","","n:=5 print(n.x)"],["E332: nobody looks at what this gives, Result[I,S]","i/web\nf/net()>U/io,fs,net{\n web.save(\"http://127.0.0.1:1/\",\"/tmp/x\",100)\n}\n",""],["E305: a value of type Result[Page,S] has no field, nor method, `body`: open it first","i/web\nf/net()>U/io,fs,net{\n p:=web.fetch(\"GET\",\"http://127.0.0.1:1/\",[],\"\",100)\n print(p.body)\n}\n",""],
+    ["E329: or_else opens a Result or an Option, and here it is I","","print(or_else(5,0))"],["E303: or_else takes 2 arguments, not 1","","print(or_else(op(1)))"],["E300: there is no function `nope`","","print(or_else(op(1),nope()))"],["E311: unbound zork","","print(or_else(op(2),zork))"]]
+}
+/// what is right, and what it writes
+f/right()>L[L[S]]{
+  ^[["3|no price","","%x~[price(\"pen\"),price(\"car\")]{#x{Ok(v)>{print(v)} Err(e)>{print(e)}}}"],["5|n","","%i~range(1,3){#op(i){Some(v)>{print(v)} None>{print(\"n\")}}}"],["dot|7|li","","%i~range(1,4){#shape(i){Dot>{print(\"dot\")} Pt(a)>{print(a)} Li(a,b)>{print(b)}}}"],
+    ["other","","#price(\"pen\"){Err(e)>{print(e)} _>{print(\"other\")}}"],["1|e|n","","%i~range(1,4){#both(i){Some(Ok(v))>{print(v)} Some(Err(e))>{print(e)} None>{print(\"n\")}}}"],["1|Err(e)|n","","%i~range(1,4){#both(i){Some(Ok(v))>{print(v)} Some(x)>{print(x)} None>{print(\"n\")}}}"],
+    ["five|6","","%i~[Some(5),Some(6)]{#i{Some(5)>{print(\"five\")} Some(v)>{print(v)} None>{}}}"],["first","","#op(1){Some(v)>{print(\"first\")} Some(v)>{print(\"second\")} None>{}}"],["Ok(3)|Some(5)|true|false","","print(price(\"pen\")) print(op(1)) print(price(\"pen\")==Ok(3)) print(op(2)==op(1))"],
+    ["4|Err(no price)","f/g(s:S)>Result[I,S]{\n x:=price(s)?\n ^Ok(x+1)\n}\n","#g(\"pen\"){Ok(v)>{print(v)} Err(e)>{}} print(g(\"car\"))"],["Some(6)|None","f/g(n:I)>Option[I]{\n x:=op(n)?\n ^Some(x+1)\n}\n","print(g(1)) print(g(2))"],["Err(no price)|on","","h:=|a|{b:=price(a)? ^Ok(b+1)} print(h(\"car\")) print(\"on\")"],
+    ["4|8","","print(or_else(price(\"pen\"),7)+1) print(or_else(price(\"car\"),7)+1)"],["5|0","","print(or_else(op(1),0)) print(or_else(op(2),0))"],["3|no!|1","f/no(x:I)>I/io{\n print(\"no!\")\n ^x\n}\n","print(or_else(price(\"pen\"),no(1))) print(or_else(price(\"car\"),no(1)))"],
+    ["Ok(4)|Err(no price)","f/g(s:S)>Result[I,S]{\n x:=or_else(price(s),price(\"x\")?)\n ^Ok(x+1)\n}\n","print(g(\"pen\")) print(g(\"car\"))"],["0|2.5","f/g(x:Option[F])>F{^or_else(x,0)}\n","print(g(None)) print(g(Some(2.5)))"],["2003","","s:=0 %i~range(0,1000){s=s+or_else(op(i),2)} print(s)"],
+    ["5|1","","a:=5 h:=|x|or_else(x,a) print(h(None)) print(h(Some(1)))"],["4","","print(or_else(or_else(Some(None),Some(3)),4))"],["41","","m:=map_set(map_new(),\"a\",1) print(or_else(map_get(m,\"a\"),0)+or_else(map_get(m,\"b\"),40))"],["3|2|7","","j:=json(\"{\\\"a\\\":null,\\\"b\\\":2}\") print(or_else(map_or(j,\"a\",1),3)) print(or_else(map_or(j,\"b\",1),3)) print(or_else(map_or(j,\"c\",7),3))"],
+    ["3","f/or_else(a:I,b:I)>I{^a+b}\n","print(or_else(1,2))"],["1.5","f/g()>Option[F]{^Some(3)}\n","#g(){Some(x)>{print(x/2.0)} None>{}}"],["Ok([1, 2])","f/g()>Result[L[F],S]{^Ok([1,2])}\n","print(g())"],["6","","h:=H{r:Ok(1) o:op(1)} #h.r{Ok(a)>{#h.o{Some(b)>{print(a+b)} None>{}}} Err(e)>{}}"],
+    ["1","","x:=op(2) x=Some(1) #x{Some(v)>{print(v)} None>{}}"],["[Some(1), None]","","print([Some(1),None])"],["{\"a\":3}|null","","m:=map_set(map_new(),\"a\",op(1)) print(\"{\\\"a\\\":3}\") print(json_stringify(op(2)))"],["1","","#Pt(1){Pt(a)>{print(a)} _>{}}"],["Ok(3)","f/g()>Result[I,S]{\n price(\"pen\")\n}\n","print(g())"],
+    ["2","","#json(\"5\"){Some(v)>{print(1)} _>{print(2)}}"]]
+}
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("results")
+  file:=sys.join(d,"a.lyn")
+  bad:=0
+  %w~wrong(){
+    write_file(file,str_join([head(),get(w,1),"f/main()>U/io{\n ",get(w,2),"\n}\n"],""))
+    %how~[["--check",file],[file]]{
+      said:=str_join(proc.run(push([me],get(how,0)),[],"",20000),"|")
+      ?get(how,0)=="--check"{said=str_join(proc.run([me,"--check",file],[],"",20000),"|")}
+      ?str_find(said,str_concat("1|lyn: ",get(w,0)))!=0 or str_contains(said," mistakes"){bad=bad+1 print(str_join(["not as it should be: ",get(w,1),get(w,2),"\n wanted ",get(w,0),"\n got ",said],""))}
+    }
+  }
+  %w~right(){
+    write_file(file,str_join([head(),get(w,1),"f/main()>U/io{\n ",get(w,2),"\n}\n"],""))
+    want:=str_concat(str_replace(get(w,0),"|","\n"),"\n")
+    %how~["--check","","LYN_OPT=0","prof","--aot"]{
+      said:=ran(me,file,d,how)
+      ?said!="" and said!=want and (how!="--check" or said!="check ok\n"){bad=bad+1 print(str_join(["not as it should be, ",how,": ",get(w,1),get(w,2),"\n wanted ",want," got ",said],""))}
+    }
+  }
+  ?bad==0{print("ok")}:{print(str_concat(str_int(bad)," are not as they should be"))}
+}
+f/ran(me:S,file:S,d:S,how:S)>S/io,fs{
+  ?how=="--check"{^get(proc.run([me,how,file],[],"",20000),1)}
+  ?how==""{^get(proc.run([me,file],[],"",20000),1)}
+  ?how=="LYN_OPT=0"{^get(proc.run([me,file],[how],"",20000),1)}
+  ?how=="prof"{^str_concat(get(str_split(get(proc.run([me,how,file],[],"",20000),1),"\n  time"),0),"\n")}
+  why:=qamade.file(file,sys.join(d,"a.x"),[])
+  ?why!=""{^why}
+  r:=qamade.run_all([sys.join(d,"a.x")],[],20000)
+  ?qamade.taken(r)==true{^""}
+  ^get(r,1)
+}

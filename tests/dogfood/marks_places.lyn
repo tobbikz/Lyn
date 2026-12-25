@@ -10,8 +10,8 @@ f/sources()>L[L[S]]{
   ^[["read_file","read_file(\"a\")"],["read_file_soft","read_file_soft(\"a\")"],["list_dir","get(list_dir(\"/\"),0)"],["http_get","http_get(\"http://a/\")"],["sh_eval","sh_eval(\"date\")"],
     ["proc_run","proc_run([\"date\"],\"\")"],["sql_eval","sql_eval(\"select 1\")"],["pg_eval","pg_eval(\"select 1\")"],["sql_ask","sql_ask(\"select ?\",[1])"],["pg_ask","pg_ask(\"select $1\",[1])"],
     ["json","map_or(json_parse(read_file(\"a\")),\"k\",\"\")"],["memory","ffi_str(ffi_mem(8))"],["stdin","ffi_str(get(sys.all(\"-\"),0))"],["proc.run","get(proc.run([\"date\"],[],\"\",9),1)"],
-    ["net","net.line(net.reader(net.dial(\"a\",1,9),9))"],["web","get(web.fetch(\"GET\",\"http://a/\",[],\"\",9),1)"],["infer","str_chr(infer(5))"],["taint","taint(\"a\")"],
-    ["a head","given()"],["a number","str_chr(ffi_get(ffi_mem(8),0,8))"],["dns","str_chr(get(get(dns.find(\"a\",9),0),0))"],["a store","dict_get(\"a\")"]]
+    ["net","net.line(net.reader(or_else(net.dial(\"a\",1,9),0),9))"],["web","web_body(web.fetch(\"GET\",\"http://a/\",[],\"\",9))"],["a failure of web","web_why(web.save(\"http://a/\",\"a\",9))"],["infer","str_chr(infer(5))"],["taint","taint(\"a\")"],
+    ["a head","given()"],["a number","str_chr(ffi_get(ffi_mem(8),0,8))"],["dns","str_chr(get(get(dns.find(\"a\",9),0),0))"],["a store","or_else(dict_get(\"a\"),\"\")"]]
 }
 /// what it is, what goes before main, what goes in it, and the text that gets there. SRC is the source, LIT one of the program
 f/ways()>L[L[S]]{
@@ -27,7 +27,7 @@ f/ways()>L[L[S]]{
     ["a function as a value","f/id(x:S)>S{^x}\n","h:=id","h(SRC)"],
     ["a function","f/id(x:S)>S{^x}\n","","id(SRC)"],["two functions","f/id(x:S)>S{^x}\nf/two(x:S,y:S)>S{^id(str_concat(y,x))}\n","","two(SRC,LIT)"],["a function that calls itself","f/id(x:S,n:I)>S{\n ?n==0{^x}\n ^id(str_concat(x,\"a\"),n-1)\n}\n","","id(SRC,3)"],
     ["two that call each other","f/id(x:S,y:S,n:I)>S{\n ?n==0{^x}\n ^other(y,x,n-1)\n}\nf/other(x:S,y:S,n:I)>S{\n ?n==0{^\"a\"}\n ^id(x,y,n-1)\n}\n","","id(LIT,SRC,4)"],["a list that a function gives","f/all(x:S)>L[S]{^[\"a\",x]}\n","","get(all(SRC),1)"],
-    ["another module","","","sys.join(LIT,SRC)"],["the last thing of a function","f/id(x:S)>S{\n ?x==\"\"{\"a\"}:{x}\n}\n","","id(SRC)"],["V of nobody","f/id(x:V[S])>V[S]{^x}\n","","id(SRC)"]]
+    ["another module","","","sys.join(LIT,SRC)"],["the last thing of a function","f/id(x:S)>S{\n ?x==\"\"{\"a\"}:{x}\n}\n","","id(SRC)"],["what Ok has","f/ok(x:S)>Result[S,S]{\n ?x==\"zz\"{^Err(\"a\")}\n ^Ok(x)\n}\n","x:=LIT\n #ok(SRC){Ok(v)>{x=v} Err(e)>{}}","x"],["what Err has","f/no(x:S)>Result[S,S]{\n ?x==\"zz\"{^Ok(\"a\")}\n ^Err(x)\n}\n","x:=LIT\n #no(SRC){Err(e)>{x=e} _>{}}","x"],["what Some has","f/op(x:S)>Option[S]{\n ?x==\"zz\"{^None}\n ^Some(x)\n}\n","x:=LIT\n #op(SRC){Some(v)>{x=v} None>{}}","x"],["or_else","f/ok(x:S)>Result[S,S]{\n ?x==\"zz\"{^Err(\"a\")}\n ^Ok(x)\n}\n","","or_else(ok(SRC),LIT)"],["the other of or_else","f/ok(x:S)>Result[S,S]{\n ?x==\"zz\"{^Err(\"a\")}\n ^Ok(x)\n}\n","","or_else(ok(LIT),SRC)"],["Ok by ?","f/ok(x:S)>Result[S,S]{\n ?x==\"zz\"{^Err(\"a\")}\n ^Ok(x)\n}\nf/up(r:Result[S,S])>Result[S,S]{\n v:=r?\n ^Ok(str_concat(v,\"a\"))\n}\n","","or_else(up(ok(SRC)),LIT)"],["Err by ?","f/no(x:S)>Result[S,S]{\n ?x==\"zz\"{^Ok(\"a\")}\n ^Err(x)\n}\nf/up(r:Result[S,S])>Result[S,S]{\n v:=r?\n ^Ok(str_concat(v,\"a\"))\n}\n","x:=LIT\n #up(no(SRC)){Err(e)>{x=e} Ok(v)>{}}","x"],["? of a closure","f/no(x:S)>Result[S,S]{\n ?x==\"zz\"{^Ok(\"a\")}\n ^Err(x)\n}\n","h:=|r|{v:=r? ^Ok(str_concat(v,LIT))}\n x:=LIT\n #h(no(SRC)){Err(e)>{x=e} Ok(v)>{}}","x"],["one in another","f/no(x:S)>Result[S,S]{\n ?x==\"zz\"{^Ok(\"a\")}\n ^Err(x)\n}\n","x:=LIT\n #Some(no(SRC)){Some(Err(e))>{x=e} _>{}}","x"],["map_get","","m:=map_set(map_new(),\"a\",SRC)\n x:=LIT\n #map_get(m,\"a\"){Some(v)>{x=v} None>{}}","x"]]
 }
 /// the place, and how it is written with X
 f/places()>L[L[S]]{
@@ -39,7 +39,11 @@ f/places()>L[L[S]]{
 /// what is right, whole programs
 f/good()>L[S]{
   h:="f/main()>U/io,fs,net,ffi{\n t:=read_file(\"a\")\n "
-  ^[str_concat(h,"z:=sql_ask(\"select ?\",[t])\n}\n"),str_concat(h,"z:=pg_ask(\"select $1\",[t])\n}\n"),str_concat(h,"z:=proc_run([\"echo\",t],t)\n}\n"),str_concat(h,"z:=proc.run([\"echo\",t],[t],t,9)\n}\n"),
+  ^[str_concat("f/no(x:S)>Result[S,S]{\n ?x==\"zz\"{^Ok(\"a\")}\n ^Err(x)\n}\n",str_concat(h,"#no(t){Ok(v)>{write_file(v,t)} Err(e)>{print(e)}}\n}\n")),
+    str_concat("f/ok(x:S)>Result[S,S]{\n ?x==\"zz\"{^Err(\"a\")}\n ^Ok(x)\n}\n",str_concat(h,"#ok(t){Err(v)>{write_file(v,t)} Ok(e)>{print(e)}}\n}\n")),
+    str_concat("f/no(x:S)>Result[S,S]{\n ?x==\"zz\"{^Ok(\"a\")}\n ^Err(x)\n}\nf/up(r:Result[S,S])>Result[S,S]{\n v:=r?\n ^Ok(str_concat(v,\"a\"))\n}\n",str_concat(h,"write_file(or_else(up(no(t)),\"b\"),t)\n}\n")),
+    str_concat("f/ok(x:S)>Result[S,S]{\n ?x==\"zz\"{^Err(\"a\")}\n ^Ok(x)\n}\nf/up(r:Result[S,S])>Result[S,S]{\n v:=r?\n ^Ok(str_concat(v,\"a\"))\n}\n",str_concat(h,"#up(ok(t)){Err(v)>{write_file(v,t)} Ok(e)>{print(e)}}\n}\n")),
+    str_concat(h,"z:=sql_ask(\"select ?\",[t])\n}\n"),str_concat(h,"z:=pg_ask(\"select $1\",[t])\n}\n"),str_concat(h,"z:=proc_run([\"echo\",t],t)\n}\n"),str_concat(h,"z:=proc.run([\"echo\",t],[t],t,9)\n}\n"),
     str_concat(h,"write_file(\"b\",t)\n}\n"),str_concat(h,"write_file(\"b\",str_concat(\"c\",t))\n print(t)\n}\n"),str_concat(h,"z:=sys.look(t,true)\n k:=file_exists(t)\n}\n"),str_concat(h,"write_file(str_concat(\"b\",str_int(len(str_split(t,\",\")))),\"\")\n}\n"),
     str_concat(h,"x:=\"b\"\n ?str_contains(t,\"a\"){x=\"c\"}\n write_file(x,t)\n}\n"),str_concat(h,"xs:=[\"b\",t]\n write_file(get(xs,0),get(xs,1))\n}\n"),str_concat(h,"x:=t\n x=\"b\"\n write_file(x,t)\n}\n"),
     str_concat("r/P{a:S b:S}\n",str_concat(h,"p:=P{a:\"b\" b:t}\n write_file(p.a,p.b)\n}\n")),str_concat("f/id(x:S)>S{^x}\n",str_concat(h,"write_file(id(\"b\"),id(t))\n}\n")),
@@ -109,12 +113,12 @@ f/line(s:S,how:S)>S{
 }
 f/check(me:S,file:S,text:S)>S/io,fs{
   mods:="m/a\n"
-  %m~["sys","proc","net","web","dns"]{?str_contains(text,str_concat(m,".")){mods=str_join([mods,"i/",m,"\n"],"")}}
+  %m~["sys","proc","net","web","dns","http"]{?str_contains(text,str_concat(m,".")) or m=="http"{mods=str_join([mods,"i/",m,"\n"],"")}}
   write_file(file,str_concat(mods,text))
   ^str_join(proc.run([me,"--check",file],[],"",20000),"|")
 }
 f/text(s:S,w:L[S],p:S)>S{
-  t:=str_join([get(w,1),"f/given()>Tn[S]{^\"a\"}\nf/main()>U/io,fs,net,ffi{\n k:=len(args())\n ",get(w,2),"\n ",str_replace(p,"X",get(w,3)),"\n}\n"],"")
+  t:=str_join([get(w,1),"f/given()>Tn[S]{^\"a\"}\nf/web_body(r:Result[Page,S])>S{\n #r{Ok(p)>{^p.body} _>{^\"b\"}}\n}\nf/web_why(r:Result[I,S])>S{\n #r{Err(e)>{^e} _>{^\"b\"}}\n}\nf/main()>U/io,fs,net,ffi{\n k:=len(args())\n ",get(w,2),"\n ",str_replace(p,"X",get(w,3)),"\n}\n"],"")
   ^str_replace(str_replace(t,"LIT","\"b\""),"SRC",s)
 }
 f/main()>U/io,fs{

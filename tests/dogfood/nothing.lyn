@@ -1,0 +1,67 @@
+// expect: ok
+// limit: 60
+// None is no number and no B: what `null` of a json gives, a text that is no json, and what a map does not have. A sum, an order, a condition, an argument that
+// is a number, what a function gives: each one ends with an error that says it and its line. It counted as 0. The same with the optimizer, without it and
+// with --aot; at once, and in a loop, where the numbers are in registers. And null==0 is false; `None==0`, that is written, is E321 before it runs.
+m/nothing
+i/sys
+i/proc
+f/head()>S{^"m/a\nr/P{v:I}\nf/i(a:I)>I{^a}\nf/f(a:F)>F{^a}\nf/b(a:B)>B{^a}\nf/gi(l:L)>I{^get(l,0)}\nf/sum(l:L,n:I)>I{t:=0 i:=0 @i<n{t=t+get(l,i-i/len(l)*len(l)) i=i+1} ^t}\nf/low(l:L,n:I)>I{x:=get(l,0) t:=0 i:=0 @i<n{?x<i{t=t+1} i=i+1} ^t}\nf/yes(l:L)>I{t:=0 %x~l{?x{t=t+1}} ^t}\nf/all(l:L[I])>I{t:=0 %x~l{t=t+x} ^t}\nf/main()>U/io{\n"}
+f/out(dir:S,me:S,how:S,body:S)>S/io,fs{
+  file:=str_concat(dir,"/a.lyn")
+  write_file(file,str_join([head(),body,"\n}\n"],""))
+  ?how=="--aot"{
+    x:=str_concat(dir,"/a.exe")
+    made:=proc.run([me,"--aot",file,"-o",x],[],"",20000)
+    ?get(made,0)!="0"{^str_join(made,"|")}
+    ^str_join(proc.run([x],[],"",20000),"|")
+  }
+  ?how=="LYN_OPT=0"{^str_join(proc.run([me,file],[how],"",20000),"|")}
+  ^str_join(proc.run([me,file],[],"",20000),"|")
+}
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("nothing")
+  bad:=0
+  /// each one: what is done with x, and what is said
+  no:=[
+    ["print(x+1)","E320: `+` is for numbers, and here it gets None"],
+    ["print(2.5*x)","E320: `*` is for numbers, and here it gets None"],
+    ["print(0-x)","E320: `-` is for numbers, and here it gets None"],
+    ["print(x<1)","E321: `<` compares two numbers or two texts, and here it gets None and I"],
+    ["print(1>=x)","E321: `>=` compares two numbers or two texts, and here it gets I and None"],
+    ["?x{print(1)}","E321: a condition is a B, and here it is None"],
+    ["print(not x)","E321: a condition is a B, and here it is None"],
+    ["print(true and x)","E321: a condition is a B, and here it is None"],
+    ["@x{break}","E321: a condition is a B, and here it is None"],
+    ["print(i(x))","E319: `i` takes I as argument 1, and here it gets None"],
+    ["print(f(x))","E319: `f` takes F as argument 1, and here it gets None"],
+    ["print(b(x))","E319: `b` takes B as argument 1, and here it gets None"],
+    ["print(gi([x]))","E312: gi gave None, and that is not what it says it gives"],
+    ["print(P{v:x}.v+1)","E320: `+` is for numbers, and here it gets None"],
+    ["print(list_sum([1,x]))","E320: `+` is for numbers, and here it gets None"],
+    ["print(sum([1,x],500))","E320: `+` is for numbers, and here it gets None"],
+    ["print(low([x],500))","E321: `<` compares two numbers or two texts, and here it gets None and I"],
+    ["print(yes([1,x]))","E321: a condition is a B, and here it is None"],
+    ["print(all([1,x]))","E320: `+` is for numbers, and here it gets None"],
+    ["print(list_map([1,x],|q|q*2))","E320: `*` is for numbers, and here it gets None"],
+    ["print(str_int(x))","E319: `str_int` takes I or B as argument 1"],
+    ["print(get([5,6],x))","E319: `get` takes I as argument 2"]
+  ]
+  ways:=["","LYN_OPT=0","--aot"]
+  from:=["json_parse(\"null\")","json_parse(\"\")","get(json_parse(\"[1,null]\"),1)"]
+  %how~ways{
+    %x~from{
+      %p~no{
+        got:=out(d,me,how,str_join(["x:=",x,"\n",get(p,0)],""))
+        ?str_find(got,str_concat("1|lyn: ",get(p,1)))!=0 or str_contains(got,"a.lyn:13")==false{bad=bad+1 print(str_join(["FAIL",how,x,get(p,0),"got",got]," "))}
+      }
+    }
+    %x~["json_parse(\"null\")","json_parse(\"\")","json_parse(\"abc\")","json_parse(\"1 2\")","map_or(json_parse(\"{\\\"a\\\":null}\"),\"a\",7)","get(json_parse(\"[null]\"),0)"]{
+      got:=out(d,me,how,str_join(["x:=",x,"\nprint([x==0,0==x,x!=0,x==false,x==0.0,x==\"\",x==[]])\nprint([x==None,x==x,[x]==[0],[x]==[None]])\n#x{None>{print(\"none\")} _>{print(\"other\")}}\nprint(json_stringify(x))"],""))
+      ?got!="0|[false, false, true, false, false, false, false]\n[true, true, false, true]\nnone\nnull\n"{bad=bad+1 print(str_join(["FAIL",how,x,"got",got]," "))}
+    }
+  }
+  r:=sys.remove_tree(d)
+  ?bad==0{print("ok")}
+}

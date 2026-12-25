@@ -3,22 +3,21 @@ i/ip
 i/dns
 
 /// TCP connections with a time limit, and a reader that hands out lines and exact pieces.
-///   fd := net.dial("db.local",6379,5000)      -1 when it cannot; net.why() says the reason
+/// What gives a connection gives a Result: Ok(fd), or Err(the reason).
+///   #net.dial("db.local",6379,5000){Ok(fd)>{..} Err(e)>{print(e)}}      net.listen(port), net.accept(fd) the same
+///   fd := net.dial("db.local",6379,5000)?     in a function >Result[..,S]: the reason goes up
+/// On one that is there, a B says whether it went, as after a false there is nothing more to do with it than to close it:
 ///   h := net.reader(fd,20000)                 each wait at most 20 s
 ///   s := net.line(h)   ok := net.need(h,n)   p := net.at(h)   r := net.skip(h,n)   net.lost(h)
-///   net.send(fd,ptr,n)   net.say(fd,"text")   net.listen(port)   net.accept(fd)   net.close(fd)
+///   net.send(fd,ptr,n)   net.say(fd,"text")   net.close(fd)
 
 f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
 f/ci(n:S,a:L)>I/io,ffi{^ffi_int(ffi_sym(0,n),a)}
 f/g(h:I,o:I)>I/io{^ffi_get(h,o,8)}
 f/p(h:I,o:I,v:I)>I/io{^ffi_put(h,o,8,v)}
 f/errno()>I/io{^ffi_get(c("__errno_location",[]),0,4)}
-/// the reason the last call failed. 10001 is ours: no system has it
-.f/why()>S/io{
-  n:=errno()
-  ?n==10001{^"no address was found for this name"}
-  ^ffi_str(c("strerror",[n]))
-}
+/// the reason the last call failed
+f/why()>S/io{^ffi_str(c("strerror",[errno()]))}
 
 /// ready to read (1) or to write (4) within ms
 .f/ready(fd:I,what:I,ms:I)>B/io{
@@ -67,20 +66,19 @@ f/try(a:L[I],port:I,ms:I)>I/io,net{
   ^fd
 }
 /// every address the name has, one after another
-.f/dial(host:S,port:I,ms:I)>I/io,net{
+.f/dial(host:S,port:I,ms:I)>Result[I,S]/io,net{
+  ?port<1 or port>65535{^Err(str_concat("not a port: ",str_int(port)))}
   all:=dns.find(host,ms)
-  ?len(all)==0{
-    r:=ffi_put(c("__errno_location",[]),0,4,10001)
-    ^0-1
-  }
+  ?len(all)==0{^Err("no address was found for this name")}
   %a~all{
     fd:=try(a,port,ms)
-    ?fd>=0{^fd}
+    ?fd>=0{^Ok(fd)}
   }
-  ^0-1
+  ^Err(why())
 }
 /// a server for this computer only. port 0: any free one, see port_of
-.f/listen(port:I)>I/io,net{
+.f/listen(port:I)>Result[I,S]/io,net{
+  ?port<0 or port>65535{^Err(str_concat("not a port: ",str_int(port)))}
   fd:=ci("socket",[2,524289,0])
   t:=ffi_mem(16)
   r:=c("memset",[t,0,16])
@@ -95,9 +93,10 @@ f/try(a:L[I],port:I,ms:I)>I/io,net{
   k:=ci("bind",[fd,t,16])
   ?k==0{k=ci("listen",[fd,16])}
   r=ffi_free(t)
-  ?k==0{^fd}
+  ?k==0{^Ok(fd)}
+  e:=why()
   r=ci("close",[fd])
-  ^0-1
+  ^Err(e)
 }
 .f/port_of(fd:I)>I/io{
   t:=ffi_mem(24)
@@ -107,7 +106,12 @@ f/try(a:L[I],port:I,ms:I)>I/io,net{
   r=ffi_free(t)
   ^v
 }
-.f/accept(fd:I)>I/io,net{^ci("accept",[fd,0,0])}
+/// waits for somebody
+.f/accept(fd:I)>Result[I,S]/io,net{
+  k:=ci("accept",[fd,0,0])
+  ?k<0{^Err(why())}
+  ^Ok(k)
+}
 .f/close(fd:I)>I/io{^ci("close",[fd])}
 /// all of it, or false. A pipe works too
 .f/send(fd:I,b:I,n:I)>B/io{

@@ -3,27 +3,33 @@ i/web
 
 /// A question to a model of language, by the way of asking that many share (POST ../chat/completions with JSON): the big services, and the programs that
 /// run a model at home.
-///   a:=ai.ask("http://127.0.0.1:11434/v1","llama3",env_get("AI_KEY"),"You answer with one word.","What is the capital of Peru?",60000)
-///   ?a.why==""{..a.said..}
-/// said is the answer, and why the reason when there is none.
+///   #ai.ask("http://127.0.0.1:11434/v1","llama3",env_get("AI_KEY"),"You answer with one word.","What is the capital of Peru?",60000){
+///     Ok(said)>{print(said)}
+///     Err(e)>{print(e)}
+///   }
+/// Err is why there is no answer: also a status that is not 200, as then nobody said anything.
 /// What a model says is a guess, Inf, and it says so by itself: it does not get to a path, SQL, a command or a page without a verifier (docs/VERIFY.md).
-r/Answer{said:S why:S}
-.f/ask(at:S,model:S,key:S,rules:S,question:S,ms:I)>Answer/io,fs,net{
+.f/ask(at:S,model:S,key:S,rules:S,question:S,ms:I)>Result[S,S]/io,fs,net{
   heads:=["Content-Type: application/json"]
   ?key!=""{
     // the key does not go where everybody can read it, but to this same computer
-    ?str_find(at,"https://")!=0 and here(at)==false{^Answer{said:"" why:"a key goes only by https"}}
+    ?str_find(at,"https://")!=0 and here(at)==false{^Err("a key goes only by https")}
     heads=push(heads,str_concat("Authorization: Bearer ",key))
   }
   said:=[]
   ?rules!=""{said=[one("system",rules)]}
   body:=map_set(map_set(map_new(),"model",model),"messages",push(said,one("user",question)))
-  a:=web.fetch("POST",str_concat(at,"/chat/completions"),heads,json_stringify(body),ms)
-  ?get(a,0)=="0"{^Answer{said:"" why:get(a,1)}}
-  ?get(a,0)!="200"{^Answer{said:"" why:str_join(["the server answered",get(a,0),get(a,1)]," ")}}
-  t:=words(get(a,1))
-  ?t==""{^Answer{said:"" why:"the answer has no words, or is not as those of /chat/completions"}}
-  ^Answer{said:infer(t) why:""}
+  #web.fetch("POST",str_concat(at,"/chat/completions"),heads,json_stringify(body),ms){
+    Ok(p)>{
+      ?p.status==200{
+        t:=words(p.body)
+        ?t!=""{^Ok(infer(t))}
+        ^Err("the answer has no words, or is not as those of /chat/completions")
+      }
+      ^Err(str_join(["the server answered",str_int(p.status),p.body]," "))
+    }
+    Err(e)>{^Err(e)}
+  }
 }
 f/one(who:S,text:S)>M[S,S]{^map_set(map_set(map_new(),"role",who),"content",text)}
 f/here(at:S)>B{
