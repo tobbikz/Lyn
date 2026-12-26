@@ -42,6 +42,7 @@ vn_n:	.skip	4				/* how many variables there are */
 vn_fn:	.skip	4				/* those of the function */
 vn_line: .skip	4
 vn_in:	.skip	4				/* in how many closures */
+vn_dead: .skip	4				/* in a block whose condition is written and never true */
 vn_many: .skip	4				/* expressions and statements of this function, */
 vn_all_n: .skip	4				/* and of all */
 	.text
@@ -331,6 +332,7 @@ vn_marks:
 	pushq	%rbx
 	pushq	%r12
 	pushq	%r13
+	pushq	%r14
 	movq	%rdi, %rbx
 	movl	%esi, %r12d
 1:	decl	%r12d
@@ -356,10 +358,23 @@ vn_marks:
 	leaq	vn_v(%rip), %rcx
 	orb	$1, V_MADE(%rcx,%rax)
 	jmp	8b
-4:	movq	32(%rbx), %rdi
+4:	movq	24(%rbx), %rdi			/* a condition that is written: the block that cannot run gives no value (#655) */
+	call	rk_sureif
+	movl	%eax, %r14d
+	cmpl	$0, %r14d
+	je	42f
+	movq	32(%rbx), %rdi
 	movl	40(%rbx), %esi
 	call	vn_marks
+	cmpl	$1, %r14d
+	je	8b
 	movq	48(%rbx), %rdi
+	movl	56(%rbx), %esi
+	testq	%rdi, %rdi
+	je	8b
+	call	vn_marks
+	jmp	8b
+42:	movq	48(%rbx), %rdi
 	movl	56(%rbx), %esi
 	testq	%rdi, %rdi
 	je	8b
@@ -378,7 +393,8 @@ vn_marks:
 	movl	(%rax,%r13,4), %esi
 	call	vn_marks
 	jmp	61b
-9:	popq	%r13
+9:	popq	%r14
+	popq	%r13
 	popq	%r12
 	popq	%rbx
 	ret
@@ -759,6 +775,8 @@ vn_s:
 	movq	-64(%rbp), %rsp
 	cmpl	$0, vn_in(%rip)
 	jne	1f
+	cmpl	$0, vn_dead(%rip)
+	jne	1f
 	movq	%rbx, %rdi
 	movl	$1, %esi
 	call	vn_marks
@@ -806,12 +824,19 @@ vn_s:
 .Lvs_if:
 	movq	24(%rbx), %rdi
 	call	vn_e
+	movq	24(%rbx), %rdi
+	call	rk_sureif
+	movl	%eax, %r15d			/* 1 always, 0 never, -1 not known */
 	ROOM
 	movq	%rsp, %r13			/* before it */
 	KEEP	%r13
+	cmpl	$0, %r15d
+	je	.Lvs_never
 	movq	32(%rbx), %rdi
 	movl	40(%rbx), %esi
 	call	vn_s
+	cmpl	$1, %r15d			/* the block always runs: what it gives stays */
+	je	.Lvs_done
 	cmpq	$0, 48(%rbx)
 	jne	1f
 	BACK	%r13
@@ -837,6 +862,19 @@ vn_s:
 	jne	.Lvs_done
 	movq	%r14, %rsi
 	call	vn_both
+	jmp	.Lvs_done
+.Lvs_never:					/* the block cannot run: a read in it is still seen, and it gives no value after */
+	incl	vn_dead(%rip)
+	movq	32(%rbx), %rdi
+	movl	40(%rbx), %esi
+	call	vn_s
+	decl	vn_dead(%rip)
+	BACK	%r13
+	cmpq	$0, 48(%rbx)
+	je	.Lvs_done
+	movq	48(%rbx), %rdi
+	movl	56(%rbx), %esi
+	call	vn_s
 	jmp	.Lvs_done
 /* sure is only what is sure in the row rsi too */
 vn_both:
