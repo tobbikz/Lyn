@@ -1,0 +1,15 @@
+// expect: Lu Ll Nd
+// expect: SS ss
+// expect: Ñ ñ
+// expect: Mn
+// #821: category, case, and normalization
+m/unicode_test
+i/unicode
+f/main()>U/io{
+  print(str_join([unicode.category("Aa",0),unicode.category("Aa",1),unicode.category("9",0)]," "))
+  print(str_join([unicode.upper("ß"),unicode.lower("SS")]," "))
+  composed:=unicode.nfc(str_concat("N",str_chr(771)))
+  small:=unicode.nfc(str_concat("n",str_chr(771)))
+  print(str_join([composed,small]," "))
+  print(unicode.category(str_concat("e",str_chr(769)),1))
+}

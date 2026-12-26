@@ -139,7 +139,7 @@ is_prose_line:
 	.section	.rodata.str1.8
 	.align 8
 .LC6:
-	.string	"lyn 1.10.0-wave5-kits\n  lyn FILE [ARG...] | --check FILE | --fmt FILE | --aot FILE -o OUT | debug FILE | prof FILE | qa | --safe-check FILE | --safe-own FILE | --hot-patch BASE PATCH | harness FILE | --version\n  lyn help  (commands: cat ls cp find ...)\n  LYN_OPT=0 lyn FILE  (without the optimizer)\n"
+	.string	"lyn 1.10.0-wave5-kits\n  lyn FILE [ARG...] | --check FILE | --fmt FILE | --aot FILE -o OUT | debug FILE | prof FILE | code FILE FN | qa | --safe-check FILE | --safe-own FILE | --hot-patch BASE PATCH | harness FILE | --version\n  lyn help  (commands: cat ls cp find ...)\n  LYN_OPT=0 lyn FILE  (without the optimizer)\n"
 .LChot_patch:
 	.string	"--hot-patch"
 	.text
@@ -1206,6 +1206,8 @@ read_stdin_body:
 	.string	"len"
 .LCprof:
 	.string	"prof"
+.LCcode:
+	.string	"code"
 .LCdebug:
 	.string	"debug"
 .LCsafe_own:
@@ -10814,6 +10816,11 @@ main:
 	call	qcmp
 	testl	%eax, %eax
 	je	.Lprof
+	leaq	.LCcode(%rip), %rsi
+	movq	%rbx, %rdi
+	call	qcmp
+	testl	%eax, %eax
+	je	.Lcode
 	leaq	.LCdebug(%rip), %rsi
 	movq	%rbx, %rdi
 	call	qcmp
@@ -10847,6 +10854,14 @@ main:
 	xorl	%eax, %eax
 	call	printf@PLT
 	movq	176(%rsp), %rbp
+	jmp	.L1902
+.Lcode:
+	cmpl	$3, %r13d
+	jle	.L2064
+	movq	16(%r12), %rdi
+	call	load_pipeline
+	movq	24(%r12), %rdi
+	call	code_show
 	jmp	.L1902
 .Lprof:
 	cmpl	$2, %r13d

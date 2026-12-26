@@ -1,0 +1,7 @@
+m/omap
+
+/// #814: an ordered map is the map of the language. keys gives the names in the order they came.
+.f/new()>M{^map_new()}
+.f/put(m:M,name:S,v:I)>M{^map_set(m,name,v)}
+.f/get(m:M,name:S,other:I)>I{^map_or(m,name,other)}
+.f/names(m:M)>L[S]{^keys(m)}

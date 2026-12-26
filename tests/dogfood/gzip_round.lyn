@@ -1,0 +1,21 @@
+// expect: same: true
+// expect: damaged: true
+// #816: gzip of a text comes back as the same bytes
+m/gzip_round
+i/pack
+f/yes(b:B)>S{?b{^"true"} ^"false"}
+f/same(a:L[I],b:L[I])>B{
+  ?len(a)!=len(b){^false}
+  i:=0
+  @i<len(a){
+    ?get(a,i)!=get(b,i){^false}
+    i=i+1
+  }
+  ^true
+}
+f/main()>U/io{
+  raw:=[104,105]
+  back:=pack.ungzip(pack.gzip("hi"))
+  print(str_concat("same: ",yes(same(back,raw))))
+  print(str_concat("damaged: ",yes(len(pack.ungzip([1,2,3]))==0)))
+}

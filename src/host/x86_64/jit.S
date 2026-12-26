@@ -6876,6 +6876,7 @@ jclos:
 	.local	jncap, jnpend, jgeneric, jret
 	.comm	jncap, 4, 4
 	.comm	jnpend, 4, 4				/* closures whose code is not made yet */
+	.comm	code_upto, 8, 8
 	.comm	jline, 4, 4
 	.local	jregion, jrets, jself
 	.comm	jlined, 4, 4
@@ -6902,6 +6903,8 @@ jcompile:
 	movl	jplain(%rip), %r12d
 	call	jcompile1
 	movq	%rax, %rbx
+	movq	jp(%rip), %rax
+	movq	%rax, code_upto(%rip)		/* #1010: where this function ends, before its closures */
 	movl	$-1, jplain(%rip)
 1:	movl	jnpend(%rip), %eax
 	decl	%eax
@@ -11569,4 +11572,133 @@ n_ret:	.string	"ret"
 n_grad:	.string	"grad"
 n_resource: .string "resource_compute"
 n_jvp:	.string	"jvp"
+	.text
+
+/* #1010: lyn code FILE FN prints the machine code of one function, and each block names its Lyn line */
+	.globl	code_show
+	.type	code_show, @function
+code_show:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	pushq	%r15
+	movq	%rdi, %r15
+	xorl	%ebx, %ebx
+1:	cmpl	nfns(%rip), %ebx
+	jge	8f
+	movslq	%ebx, %rax
+	leaq	(%rax,%rax,2), %rax
+	salq	$5, %rax
+	addq	fns(%rip), %rax
+	movq	%rax, %r12
+	movq	8(%rax), %rdi
+	testq	%rdi, %rdi
+	je	7f
+	movq	%r15, %rsi
+	call	qcmp
+	testl	%eax, %eax
+	je	2f
+	movq	8(%r12), %rdi
+	movl	$46, %esi
+	call	strrchr@PLT
+	testq	%rax, %rax
+	je	7f
+	leaq	1(%rax), %rdi
+	movq	%r15, %rsi
+	call	qcmp
+	testl	%eax, %eax
+	je	2f
+7:	incl	%ebx
+	jmp	1b
+8:	movq	stderr(%rip), %rdi
+	leaq	c_miss(%rip), %rsi
+	movq	%r15, %rdx
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	movl	$1, %edi
+	call	exit@PLT
+2:	call	nat_boot
+	movl	$3, %esi
+	call	nat_pages
+	movq	%r12, %rdi
+	call	jcompile
+	movq	%rax, %r13
+	movq	code_upto(%rip), %r14
+	cmpq	%r13, %r14
+	ja	21f
+	movq	jp(%rip), %r14
+21:
+	movq	stdout(%rip), %rdi
+	leaq	c_fn(%rip), %rsi
+	movq	8(%r12), %rdx
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	xorl	%ebx, %ebx
+3:	cmpq	%r14, %r13
+	jae	9f
+	movq	%r14, %rax
+	subq	%r13, %rax
+	cmpq	$8, %rax
+	jb	4f
+	cmpb	$0x41, (%r13)
+	jne	4f
+	cmpb	$0xc7, 1(%r13)
+	jne	4f
+	cmpb	$0x45, 2(%r13)
+	jne	4f
+	cmpb	$0x00, 3(%r13)
+	jne	4f
+	testl	%ebx, %ebx
+	je	41f
+	movq	stdout(%rip), %rdi
+	leaq	c_nl(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	xorl	%ebx, %ebx
+41:	movl	4(%r13), %edi
+	andl	$0x7fffffff, %edi
+	call	dbg_unpack
+	movq	stdout(%rip), %rdi
+	leaq	c_at(%rip), %rsi
+	movq	%rax, %rcx
+	movl	%edx, %r8d
+	movq	%rcx, %rdx
+	movl	%r8d, %ecx
+	xorl	%eax, %eax
+	call	fprintf@PLT
+4:	movzbl	(%r13), %edx
+	movq	stdout(%rip), %rdi
+	leaq	c_hex(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	incq	%r13
+	incl	%ebx
+	cmpl	$16, %ebx
+	jl	3b
+	movq	stdout(%rip), %rdi
+	leaq	c_nl(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	xorl	%ebx, %ebx
+	jmp	3b
+9:	testl	%ebx, %ebx
+	je	91f
+	movq	stdout(%rip), %rdi
+	leaq	c_nl(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+91:	popq	%r15
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	code_show, .-code_show
+	.section .rodata
+c_miss:	.string	"lyn code: there is no function `%s`\n"
+c_fn:	.string	"%s\n"
+c_at:	.string	"%s:%d\n"
+c_hex:	.string	" %02x"
+c_nl:	.string	"\n"
 	.text

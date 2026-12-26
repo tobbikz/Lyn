@@ -1,0 +1,7 @@
+m/set
+
+/// #814: a set of texts, on a map. The names stay in the order they came.
+.f/new()>M{^map_new()}
+.f/add(s:M,name:S)>M{^map_set(s,name,1)}
+.f/has(s:M,name:S)>B{^map_or(s,name,0)==1}
+.f/names(s:M)>L[S]{^keys(s)}
