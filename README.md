@@ -139,7 +139,7 @@ There is one way to run: each function becomes machine code at its first call. T
 |------|---------|-------|------|
 | **run** | `lyn file.lyn [ARG...]` | Just run | Machine code made in the process (`jit.S`), no file on disk |
 | **check** | `lyn --check file.lyn` | “Does this type-check?” — no run | Type / effect check only |
-| **fmt** | `lyn --fmt file.lyn` | Put the spaces in order | Only spaces change; comments stay; Lyn reads the result again before it prints it |
+| **fmt** | `lyn --fmt file.lyn` | Put the spaces in order | Only spaces change; comments stay; Lyn reads the result again before it prints it. `--fmt --check` says if the file would change, and writes nothing |
 | **AOT** | `lyn --aot in.lyn -o bin` | Build a real binary ahead of time | This binary and the program, already machine code, in one file of about 530 KB that needs nothing |
 | **as** | `lyn as -o out a.S b.S` | Assemble and link | x86-64, AT&T syntax, static Linux program |
 | **harness** | `lyn harness …` | Talk to peers / agents on the wire | INTENT / `lyn_ir` — not prose |
@@ -335,8 +335,7 @@ that grows is written at its end, and a map has an index. A loop of Floats whose
 for one another is done eight rounds in a row, with no copy that is not needed. What a loop supposes is asked before it, and the usual code is there when it is not so. A file made with
 `--aot`, and the image of a command, have both: with FMA and without it; the processor where it runs says which.
 
-`lyn build`, that makes Lyn with Lyn: 150 ms, and 905 before. The commands (`lyn cat`, `lyn grep`, `lyn wc`...) with a small file: half of the time of those
-of GNU.
+`lyn build`, that makes Lyn with Lyn: 150 ms, and 905 before. The commands `echo`, `cat`, `wc`, `ls`, `grep` and `head`, with a file of 1520 bytes and 20 lines, on an AMD Ryzen 9 7900X3D (Linux 6.18.68): 80 runs, median, process start included. In two runs Lyn took 0.91 to 1.81 of the time of GNU. It was not half the time.
 
 ### Hot-path Top-10 (pack asm · fair three-way)
 

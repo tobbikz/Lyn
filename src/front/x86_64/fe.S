@@ -139,7 +139,7 @@ is_prose_line:
 	.section	.rodata.str1.8
 	.align 8
 .LC6:
-	.string	"lyn 1.10.0-wave5-kits\n  lyn FILE [ARG...] | --check FILE | --fmt FILE | --aot FILE -o OUT | debug FILE | prof FILE | qa | --safe-check FILE | --safe-own FILE | --hot-patch BASE PATCH | harness FILE | --version\n  lyn help  (commands: cat ls cp find ...)\n  LYN_OPT=0 lyn FILE  (without the optimizer)\n"
+	.string	"lyn 1.10.0-wave5-kits\n  lyn FILE [ARG...] | --check FILE | --fmt [--compact] [--check] FILE | --aot FILE -o OUT | debug FILE | prof FILE | qa | --safe-check FILE | --safe-own FILE | --hot-patch BASE PATCH | harness FILE | --version\n  lyn help  (commands: cat ls cp find ...)\n  LYN_OPT=0 lyn FILE  (without the optimizer)\n"
 .LChot_patch:
 	.string	"--hot-patch"
 	.text
@@ -10119,6 +10119,8 @@ nat_e507: leaq	.Lenv_ovf(%rip), %rdi
 	.string	"--fmt"
 .Lfmt_compact:
 	.string	"--compact"
+.Lfmt_check:
+	.string	"--check"
 .LC218:
 	.string	"m %s\n\n"
 .LC219:
@@ -10247,17 +10249,40 @@ main:
 	cmpl	$2, %r13d
 	je	.L2064
 	movq	%r14, 200(%rsp)			/* fmt.S */
-	movq	16(%r12), %rdi
-	xorl	%r14d, %r14d
+	movq	%r15, 208(%rsp)
+	xorl	%r14d, %r14d			/* compact */
+	xorl	%r15d, %r15d			/* --check */
+	movl	$2, %ebp
+2:	cmpl	%r13d, %ebp
+	jge	.L2064
+	movslq	%ebp, %rax
+	movq	(%r12,%rax,8), %rdi
 	leaq	.Lfmt_compact(%rip), %rsi
 	call	qcmp
 	testl	%eax, %eax
-	jne	1f
-	cmpl	$4, %r13d
-	jl	.L2064
-	incl	%r14d
-1:	movslq	%r14d, %rax
-	movq	16(%r12,%rax,8), %rdi
+	jne	3f
+	testl	%r14d, %r14d
+	jne	.L2064
+	movl	$1, %r14d
+	incl	%ebp
+	jmp	2b
+3:	movslq	%ebp, %rax
+	movq	(%r12,%rax,8), %rdi
+	leaq	.Lfmt_check(%rip), %rsi
+	call	qcmp
+	testl	%eax, %eax
+	jne	4f
+	testl	%r15d, %r15d
+	jne	.L2064
+	movl	$1, %r15d
+	incl	%ebp
+	jmp	2b
+4:	leal	1(%ebp), %eax
+	cmpl	%r13d, %eax
+	jne	.L2064
+	movl	%r15d, fm_check(%rip)
+	movslq	%ebp, %rax
+	movq	(%r12,%rax,8), %rdi
 	movl	%r14d, %esi
 	call	fmt_file
 	jmp	.L1905fmt
@@ -10557,6 +10582,7 @@ main:
 .L1905fmt:
 	movq	176(%rsp), %rbp
 	movq	200(%rsp), %r14
+	movq	208(%rsp), %r15
 .L1902:
 	movq	152(%rsp), %rax
 	subq	$0, %rax

@@ -1,0 +1,36 @@
+// expect: ok
+// A constant index outside a list that is written, and a divisor that is written and is 0, are --check errors. What is not known before the run still stops when it runs (#1036 #1046).
+m/check_seen
+i/sys
+i/proc
+
+f/try(d:S,body:S,want:S)>I/io,fs{
+  file:=sys.join(d,"a.lyn")
+  write_file(file,str_join(["m/a\nf/main()>U/io{\n",body,"\n}\n"],""))
+  got:=str_join(proc.run([sys.full("/proc/self/exe"),"--check",file],[],"",20000),"|")
+  ?str_find(got,want)==0{^0}
+  print(str_join(["FAIL check",body,"want",want,"got",got]," "))
+  ^1
+}
+f/run(d:S,body:S,want:S)>I/io,fs{
+  file:=sys.join(d,"a.lyn")
+  write_file(file,str_join(["m/a\nf/main()>U/io{\n",body,"\n}\n"],""))
+  got:=str_join(proc.run([sys.full("/proc/self/exe"),file],[],"",20000),"|")
+  ?str_find(got,want)==0{^0}
+  print(str_join(["FAIL run",body,"want",want,"got",got]," "))
+  ^1
+}
+f/main()>U/io,fs{
+  d:=sys.own_tmp("check_seen")
+  bad:=0
+  bad=bad+try(d,"print(get([1,2,3],9))","1|lyn: E515: get: there is no element 9, the list has 3")
+  bad=bad+try(d,"print(get([1,2,3],1))","0|check ok\n")
+  bad=bad+try(d,"print(get([1,2,3],-1))","1|lyn: E515: get: there is no element -1, the list has 3")
+  bad=bad+try(d,"i:=9\nprint(get([1,2,3],i))","0|check ok\n")
+  bad=bad+try(d,"print(1/0)","1|lyn: E514: division by zero")
+  bad=bad+try(d,"print(8/2)","0|check ok\n")
+  bad=bad+try(d,"n:=0\nprint(8/n)","0|check ok\n")
+  bad=bad+run(d,"n:=0\nprint(8/n)","1|lyn: E514: division by zero")
+  ok:=sys.remove_tree(d)
+  ?bad==0{print("ok")}
+}

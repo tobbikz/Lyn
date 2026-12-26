@@ -77,7 +77,7 @@ Reserved words, that cannot be the name of anything: `fn` `module` `import` `rec
 `next` is no word of Lyn: it is a name, as any other. The next round of a loop is `continue`, and `next` that nobody gave a value to says so.
 
 `E311: unbound x` also when nothing before that line gives `x` a value, as in `ok:=ok()`. When only a block before it does (`?a{x:=1} print(x)`) `--check` says a
-warning, and ends well: whether it has one is known when it runs. Not in closures, that may run later.
+warning, and ends well: whether it has one is known when it runs. When that block is a condition that is written and never true (`?1==0{x:=1} print(x)`), it is `E311`. Not in closures, that may run later.
 `E324` there is too much inside of something else: 20,000 `(` or `[` one inside of the other, or operations in one expression, or some 1,250 `{`; and `==`, `canon_eq`, `json_parse` and `json_stringify` of what goes deeper than 20,000. `json_ok` says `false` of it.
 `E325` a variable that gets another type than the one that it was made with: `x:=1` and then `x="s"`, and `y:=0` and then `y=2.5` (write `y:=0.0`). `x:="s"` makes it again: in a block too
 it is the same variable, and only a closure has its own. A list that is written has things of one type: `x:=[1,"a"]` is `E325` too, `[1,2.5]` is not. One with several types goes to what is
@@ -103,6 +103,9 @@ Each of these messages has a program that shows it in `tests/dogfood/check_each_
 It compiles the whole file, also a module without `main`. `--aot` looks at all of it before it builds: what `--check` refuses is not built. `--check` never runs the program, and neither do `--safe-check`, that also follows who has each value in `main`,
 and `lyn --hot-patch BASE PATCH`, that says if BASE stands with the functions of PATCH in the place of its own, those of the same module and name.
 While it runs, `E515` is `get` outside of a list: it does not give 0 any more. Of what is no list, `null` and a text too, it is `E319`.
+When the list and the index are both written, `--check` says `E515` too, and names the index and the length. An index that can be inside still passes.
+When the divisor is written and is 0, `--check` says `E514: division by zero`. A divisor that is not known before the run still stops with `E514` when it is zero.
+`lyn --fmt --check FILE` says whether `--fmt` would change the file, and writes nothing. A file that is already formatted ends with 0. A file that would change ends with 1 and names the file.
 `E319` and `E303` are of what runs too: each function of the language says what it wanted, in which argument, and what it got. `E517` is a value of the right type that
 cannot be: `quota_set(-1)`, a question of `sql_ask` with more marks than values. `E519`, that a program that was started did not start or ended badly.
 Where the kind of record is not known before (json, what a closure gets, a list of different things), `E305` ends the run, also when it is no record at all.
@@ -275,7 +278,7 @@ lyn find src -name '*.lyn' | lyn wc -l
 They go through big files in assembly (`src/host/x86_64/scan.S`, `grep.S`, `sort.S`), 256 KB at a time: `io_count`, `io_lines`,
 `io_last`, `io_number`, `io_uniq`, `io_cmp`, `io_grep`, `io_sort` and `io_walk` are for any program. With 40 MB they are faster than
 those of GNU (`wc` 14 times, `sort` 3.7, `grep` 2 to 7); `wc -l`, `du`, `cat` and `grep -r` are about equal. With small files the
-start decides: `ls`, `sort` and `find` are faster than those of GNU (0.78 to 0.96 of their time); `echo`, `cat`, `grep`, `wc` and `head` are slower (1.04 to 1.10). A command is started with only what it uses of its modules
+start decides. The commands `echo`, `cat`, `wc`, `ls`, `grep` and `head`, with a file of 1520 bytes and 20 lines, on an AMD Ryzen 9 7900X3D (Linux 6.18.68): 80 runs, median, process start included. In two runs Lyn took 0.91 to 1.81 of the time of GNU. It was not half the time. A command is started with only what it uses of its modules
 (`src/front/x86_64/prune.S`) and already read: `lyn --images`, that the build calls, leaves one file for each in `target/debug/lyn.images`
 (`src/front/x86_64/image.S`). When the binary, the command or a module of it changed, its text is read as before. `LYN_IMAGES=why` says why
 an image was not used. They start without `--check`: `tests/cmd/bulk.lyn` checks them all. `sort` goes by bytes, as with `LC_ALL=C`.

@@ -1,0 +1,25 @@
+// expect: ok
+// `lyn --fmt --check` says if the file would change, and writes nothing (#1029).
+m/fmt_check
+i/sys
+i/proc
+
+f/main()>U/io,fs{
+  d:=sys.own_tmp("fmt_check")
+  me:=sys.full("/proc/self/exe")
+  bad:=0
+  same:=sys.join(d,"same.lyn")
+  text:="m/a\nf/main()>U/io{print(1)}\n"
+  write_file(same,text)
+  got:=str_join(proc.run([me,"--fmt","--check",same],[],"",20000),"|")
+  ?got!="0|"{print(str_concat("FAIL a formatted file: ",got)) bad=bad+1}
+  ?read_file(same)!=text{print("FAIL a formatted file changed") bad=bad+1}
+  rough:=sys.join(d,"rough.lyn")
+  raw:="m/a\nf/main( )>U/io{ print(1) }\n"
+  write_file(rough,raw)
+  got=str_join(proc.run([me,"--fmt","--check",rough],[],"",20000),"|")
+  ?str_find(got,"1|")!=0 or str_find(got,rough)<0{print(str_concat("FAIL a file that would change: ",got)) bad=bad+1}
+  ?read_file(rough)!=raw{print("FAIL --check wrote the file") bad=bad+1}
+  ok:=sys.remove_tree(d)
+  ?bad==0{print("ok")}
+}

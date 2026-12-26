@@ -11,7 +11,7 @@ f/is(name:S,got:Json,want:S)>I/io{
 }
 f/cube(x:F)>F{^x*x*x}
 f/seven()>I{^7}
-f/breaks()>I{^get([1],7)}
+f/breaks()>I{i:=7 ^get([1],i)}
 f/main()>U/io,xc,tui{
   w:=0
   w=w+is("clock",[clock_tick(),clock_tick(),clock_now(),clock_merge(9),happens_before(1,2),happens_before(2,1)],"[[1,2,2,10,true,false]]")

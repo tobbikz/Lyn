@@ -34,7 +34,7 @@ f/inner()>I{
   c:=task_contract(\"g\",\"m\",50,\"f\")
   ^run_task(c,five)+run_task(c,five)
 }
-f/fails()>I{^1/0}
+f/fails()>I{n:=0 ^1/n}
 f/t(n:I,g:Fn)>S{^json_stringify(try_task(task_contract(\"g\",\"m\",n,\"f\"),g))}
 f/least(g:Fn)>I{
   lo:=0
