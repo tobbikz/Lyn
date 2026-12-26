@@ -1,0 +1,17 @@
+m/rate
+
+/// #819: a rate limit. At most `max` calls inside `window` milliseconds.
+r/Limit{max:I window:I hits:L[I]}
+.f/new(max:I,window:I)>Limit{^Limit{max:max window:window hits:[]}}
+.f/allow(lim:Limit)>L{
+  now:=now_ms()
+  kept:=[]
+  i:=0
+  @i<len(lim.hits){
+    ?now-get(lim.hits,i)<lim.window{kept=push(kept,get(lim.hits,i))}
+    i=i+1
+  }
+  ?len(kept)>=lim.max{^[Limit{max:lim.max window:lim.window hits:kept},false]}
+  kept=push(kept,now)
+  ^[Limit{max:lim.max window:lim.window hits:kept},true]
+}

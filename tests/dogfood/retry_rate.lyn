@@ -1,0 +1,42 @@
+// expect: retry: true
+// expect: rate: true false
+// expect: cache: 1 gone
+// #819: retry, rate limit, and cache expiry
+m/retry_rate
+i/retry
+i/rate
+i/cache
+i/sys
+f/yes(b:B)>S{?b{^"true"} ^"false"}
+f/step()>B/io,fs{
+  p:=sys.join(sys.own_tmp("retry_rate"),"n")
+  n:=0
+  ?file_exists(p){n=str_len(read_file(p))}
+  n=n+1
+  w:=write_file(p,str_join(range_text(n),""))
+  ^n>=2
+}
+f/range_text(n:I)>L[S]{
+  xs:=[]
+  i:=0
+  @i<n{
+    xs=push(xs,"x")
+    i=i+1
+  }
+  ^xs
+}
+f/main()>U/io,fs{
+  p:=sys.join(sys.own_tmp("retry_rate"),"n")
+  ?file_exists(p){w:=write_file(p,"")}
+  ok:=retry.go(3,1,step)
+  n:=str_len(read_file(p))
+  print(str_concat("retry: ",yes(ok and n==2)))
+  lim:=rate.new(1,60000)
+  a:=rate.allow(lim)
+  b:=rate.allow(get(a,0))
+  print(str_join(["rate:",yes(get(a,1)),yes(get(b,1))]," "))
+  c:=cache.put(cache.new(),"k","1",30)
+  first:=cache.get(c,"k","gone")
+  r:=sleep_ms(40)
+  print(str_join(["cache:",first,cache.get(c,"k","gone")]," "))
+}

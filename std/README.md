@@ -11,6 +11,12 @@
 | `verify` | Verifiers that are ready, for what comes from outside — [VERIFY.md](../docs/VERIFY.md) |
 | `ai` | A question to a model of language; its answer is `Inf` |
 | `cli` | Typed `print_result` JSONL (#529) |
+| `yaml` | A small YAML document: maps, lists, texts, whole numbers (#818) |
+| `xml` | A small XML document: elements, text, attributes (#818) |
+| `retry` | Try again, with a wait that doubles (#819) |
+| `rate` | At most so many calls inside a window of milliseconds (#819) |
+| `cache` | Values that end after a time (#819) |
+| `jwt` | JWT HS256 and random tokens. Own cryptography, no outside review (#820) |
 
 Language core → [`../src/lang/`](../src/lang/).  
 Product law: [#530](https://github.com/tobbikz/Lyn/issues/530) — no Python/Rust product SSOT.

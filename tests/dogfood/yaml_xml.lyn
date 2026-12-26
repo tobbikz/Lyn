@@ -1,0 +1,14 @@
+// expect: lyn 2
+// expect: lyn
+// expect: note
+// #818: a small YAML document and a small XML document
+m/yaml_xml
+i/yaml
+i/xml
+f/main()>U/io{
+  y:=yaml.read("name: lyn\ncount: 2\n")
+  print(str_join([map_or(y,"name",""),map_or(y,"count","")]," "))
+  x:=xml.read("<note><to>lyn</to></note>")
+  print(get(xml.child(x,"to"),1))
+  print(get(x,0))
+}
