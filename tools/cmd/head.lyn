@@ -7,11 +7,27 @@ f/main()>U/io,ffi{
   p:=sys.names(a," -n -c ")
   ?len(p)==0{p=["-"]}
   i:=0
+  r:=0
   @i<len(p){
-    ?len(p)>1{r:=sys.line(str_join(["==>",get(p,i),"<=="]," "))}
-    fd:=sys.want(get(p,i))
+    ?i>0{r=sys.line("")}
+    ?len(p)>1{r=sys.line(str_join(["==>",get(p,i),"<=="]," "))}
+    fd:=sys.open(get(p,i))
+    ?fd<0{
+      r=sys.say(str_concat("lyn: ",sys.why(get(p,i))))
+      exit(2)
+    }
     b:=sys.number(sys.value(a,"-c","-1"))
-    ?b<0{?io_lines(fd,n)<0{r:=sys.fail(sys.why(get(p,i)))}}:{
+    ?b<0 and n<0{
+      t:=sys.all(get(p,i))
+      lines:=str_split(ffi_str(get(t,0)),"\n")
+      keep:=len(lines)+n
+      ?get(lines,len(lines)-1)==""{keep=keep-1}
+      j:=0
+      @j<keep and j<len(lines){
+        r=sys.line(get(lines,j))
+        j=j+1
+      }
+    }:{?b<0{?io_lines(fd,n)<0{r:=sys.fail(sys.why(get(p,i)))}}:{
       m:=ffi_mem(65536)
       @b>0{
         k:=65536
@@ -23,7 +39,7 @@ f/main()>U/io,ffi{
         }
       }
       k:=ffi_free(m)
-    }
+    }}
     ?fd>0{k:=sys.close(fd)}
     i=i+1
   }

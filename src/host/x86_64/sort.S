@@ -251,7 +251,7 @@ num_key:
 	addq	$8, %rsp
 	ret
 
-/* two pairs by the numbers of their lines, however long; the same: by place */
+/* two pairs by the numbers of their lines, however long; the same number: the line itself, as GNU sort -n */
 	.type	num_cmp, @function
 num_cmp:
 	pushq	%rbx
@@ -310,9 +310,10 @@ num_cmp:
 	js	8f
 7:	movl	$-1, %eax
 	jmp	9f
-6:	movq	8(%rsp), %rax
-	cmpq	%rax, (%rsp)
-	jb	7b
+6:	movq	(%rsp), %rdi
+	movq	8(%rsp), %rsi
+	call	ln_cmp
+	jmp	9f
 8:	movl	$1, %eax
 9:	addq	$24, %rsp
 	popq	%r15
@@ -412,6 +413,51 @@ by_key:
 	popq	%rbp
 	popq	%rbx
 	ret
+
+/* pairs already in order by their number: those with the same number, by the line. rdi pairs, rsi how many */
+	.type	by_same, @function
+by_same:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	movq	%rdi, %rbx
+	movq	%rsi, %r14
+	shlq	$4, %r14
+	addq	%rbx, %r14
+1:	cmpq	%r14, %rbx
+	jae	9f
+	movq	(%rbx), %rax
+	leaq	16(%rbx), %r13
+2:	cmpq	%r14, %r13
+	jae	3f
+	cmpq	%rax, (%r13)
+	jne	3f
+	addq	$16, %r13
+	jmp	2b
+3:	movq	%r13, %rsi
+	subq	%rbx, %rsi
+	shrq	$4, %rsi
+	movq	%rbx, %rdi
+	movq	%r13, %rbx
+	cmpq	$1, %rsi
+	je	1b
+	movl	$16, %edx
+	leaq	ln_pair_cmp(%rip), %rcx
+	call	qsort@PLT
+	jmp	1b
+9:	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+
+/* qsort of pairs: the lines, which are the second of each pair */
+	.type	ln_pair_cmp, @function
+ln_pair_cmp:
+	movq	8(%rdi), %rdi
+	movq	8(%rsi), %rsi
+	jmp	ln_cmp
 
 /* a few of them, each to its place: by number, and when ecx is not 0 by the lines after that. rdi pairs, rsi how many */
 	.type	by_place, @function
@@ -738,9 +784,12 @@ h_io_sort:
 	movq	56(%rsp), %rsi
 	movq	%r12, %rdx
 	call	by_key
+	movq	48(%rsp), %rdi
+	movq	%r12, %rsi
+	call	by_same			/* #811: the same number, then the line itself */
 	jmp	8f
 72:	movq	%r12, %rsi
-	xorl	%ecx, %ecx
+	movl	$1, %ecx			/* #811: the same number, then the line itself, as GNU sort -n */
 	call	by_place
 8:	/* out, from the first or from the last */
 	movq	48(%rsp), %rbx
