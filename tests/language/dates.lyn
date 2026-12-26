@@ -1,0 +1,11 @@
+// expect: 2026-12-26 09:00:00
+// expect: 2026-12-26 15:00:00
+// A date converts across a time zone (#812).
+m/dates
+i/date
+
+f/main()>U/io{
+  t:=date.at(2026,12,26,15,0,0,"UTC")
+  print(date.across(t,"UTC-6"))
+  print(date.show(t,"UTC"))
+}

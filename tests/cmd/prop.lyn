@@ -1,0 +1,29 @@
+// expect: property passed
+// expect: shrink
+// expect: replay
+// expect: replayed the same failure
+// A property runs from a named seed. A failure shrinks, and the printed command repeats it (#700).
+m/prop_test
+i/sys
+i/proc
+
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp(str_concat("prop_test",str_int(sys.pid())))
+  gone:=sys.remove_tree(d)
+  made:=sys.mkdir(d)
+  good:=sys.join(d,"good.lyn")
+  bad:=sys.join(d,"bad.lyn")
+  w:=write_file(good,"m/good\ni/prop\nf/main()>U/io{\n  ok:=prop.holds(1,8,|n|n+0==n)\n  ?ok{print(\"property passed\")}\n}\n")
+  w=write_file(bad,"m/bad\ni/prop\nf/main()>U/io{\n  ok:=prop.holds(1,12,|n|n<3)\n  ?ok==false{print(\"held\")}\n}\n")
+  a:=proc.run([me,"prop","--seed","1",good],[],"",20000)
+  b:=proc.run([me,"prop","--seed","1",bad],[],"",20000)
+  c:=proc.run([me,"prop","--seed","1",bad],[],"",20000)
+  gone=sys.remove_tree(d)
+  ?str_contains(get(a,1),"property passed"){print("property passed")}:{print(get(a,1))}
+  ?str_contains(get(b,1),"shrink"){print("shrink")}:{print(get(b,1))}
+  ?str_contains(get(b,1),"replay"){print("replay")}:{print(get(b,1))}
+  ?get(b,1)==get(c,1) and str_contains(get(c,1),"shrink"){
+    print("replayed the same failure")
+  }:{print(get(c,1))}
+}

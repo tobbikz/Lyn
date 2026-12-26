@@ -11,6 +11,9 @@
 | `verify` | Verifiers that are ready, for what comes from outside — [VERIFY.md](../docs/VERIFY.md) |
 | `ai` | A question to a model of language; its answer is `Inf` |
 | `cli` | Typed `print_result` JSONL (#529) |
+| `date` | `date.at` and `date.across`: a date across a zone `UTC`, `UTC+H` or `UTC-H:MM` |
+| `dec` | `dec.add`: exact decimals for money, without Float |
+| `prop` | `prop.holds`: a property from a seed; a failure shrinks and prints the replay command |
 
 Language core → [`../src/lang/`](../src/lang/).  
 Product law: [#530](https://github.com/tobbikz/Lyn/issues/530) — no Python/Rust product SSOT.

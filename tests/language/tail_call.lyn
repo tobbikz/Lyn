@@ -1,0 +1,21 @@
+// expect: 20
+// expect: 200000
+// expect: 15
+// A last call to itself becomes a loop. A call that is not the last step still works (#1015).
+m/tail_call
+
+f/down(n:I,acc:I)>I{
+  ?n==0{^acc}
+  ^down(n-1,acc+1)
+}
+
+f/up(n:I)>I{
+  ?n==0{^0}
+  ^up(n-1)+1
+}
+
+f/main()>U/io{
+  print(down(20,0))
+  print(down(200000,0))
+  print(up(15))
+}

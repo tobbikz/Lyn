@@ -1,0 +1,24 @@
+// expect: overflow stopped before the run
+// expect: line is named
+// A constant count that does not fit fails --check, with the line (#1014).
+m/const_overflow
+i/sys
+i/proc
+
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp(str_concat("const_overflow",str_int(sys.pid())))
+  gone:=sys.remove_tree(d)
+  made:=sys.mkdir(d)
+  p:=sys.join(d,"big.lyn")
+  w:=write_file(p,"m/big\nf/main()>U/io{print(9223372036854775807+1)}\n")
+  a:=proc.run([me,"--check",p],[],"",20000)
+  b:=proc.run([me,p],[],"",20000)
+  gone=sys.remove_tree(d)
+  ?str_contains(get(a,1),"E513") and str_contains(get(b,1),"E513"){
+    print("overflow stopped before the run")
+  }:{print(get(a,1)) print(get(b,1))}
+  ?str_contains(get(a,1),"big.lyn") or str_contains(get(a,1),"line") or str_contains(get(a,1),":1") or str_contains(get(a,1),":2"){
+    print("line is named")
+  }:{print(get(a,1))}
+}

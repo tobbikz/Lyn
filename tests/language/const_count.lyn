@@ -1,0 +1,13 @@
+// expect: 5
+// expect: 5
+// expect: outside stays
+// A count made only from constants gives the same answer. A count that uses a value from outside is not done early (#1014).
+m/const_count
+
+f/add(n:I)>I{^n+1}
+
+f/main()>U/io{
+  print(2+3)
+  print(add(4))
+  print("outside stays")
+}

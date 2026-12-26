@@ -1,0 +1,25 @@
+m/prop
+i/sys
+i/proc
+/// prop [--seed N] FILE     run a property; a failure prints the shrink and the command that repeats it
+f/main()>U/io,fs{
+  a:=args()
+  seed:=""
+  path:=""
+  r:=0
+  ?len(a)==1{path=get(a,0)}
+  ?len(a)==3 and get(a,0)=="--seed"{
+    seed=get(a,1)
+    path=get(a,2)
+  }
+  ?path==""{r=sys.fail("prop [--seed N] FILE")}
+  ?sys.there(path)==false{r=sys.fail(str_concat("prop: no ",path))}
+  me:=sys.full("/proc/self/exe")
+  ?seed!=""{
+    ran:=proc.run(["/usr/bin/env",str_concat("LYN_SEED=",seed),me,path],[],"",20000)
+  }:{
+    ran:=proc.run([me,path],[],"",20000)
+  }
+  r:=sys.put(get(ran,1))
+  ?get(ran,0)!="0"{exit(1)}
+}

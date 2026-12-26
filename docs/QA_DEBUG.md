@@ -5,6 +5,7 @@ lyn build                        # for this system, by itself (--windows, --linu
 lyn install                      # to ~/.local, whole: lib/lyn and bin/lyn. Another place: lyn install /opt/lyn
 lyn qa                           # every test under $LYN_ROOT/tests, in parallel
 lyn qa -k 553 -t 5 -j 2 tests    # filter by path text, seconds per run, jobs
+lyn prop [--seed N] FILE         # a property from that seed; a failure shrinks and prints the command that repeats it
 lyn grep [-ivwnclqhrEFo] PATTERN [PATH...]  
 lyn debug app.lyn                # stop at the first statement
 lyn debug app.lyn 42 util_fn     # stop at line 42 and on entry to util_fn; after -- the arguments of the program
@@ -110,6 +111,9 @@ Where the kind of record is not known before (json, what a closure gets, a list 
 ## Words
 
 `and`, `or` and `not` work on booleans and stop as soon as they know; `break` and `continue` are for the nearest loop; `%x~xs{...}` goes over a list.
+A last call to itself becomes a loop, so a deep case ends with the answer. A call that is not the last step stays a call.
+A count made only from constants is done before the run. One that does not fit fails `--check` with `E513` and the line. A count that uses a value from outside stays until the run.
+`date.at` and `date.across` convert a date across a zone written `UTC`, `UTC+H` or `UTC-H:MM`. `dec.add` adds two decimal texts and does not use Float.
 They are words only where they can be one, so a variable named `not` still works.
 
 In a text of a program `\n` `\t` `\r` `\"` and `\\` are one letter, and `\x1b` is the byte with those two digits, in hexadecimal (not 00, a text ends there). There are
@@ -262,7 +266,7 @@ f/main()>U/io{print("hello")}
 ## Commands written in Lyn
 
 `lyn help` lists them: `as build install cat ls cp mv rm mkdir touch head tail wc sort uniq find tree du tee cmp
-pwd which env sleep date echo printf seq basename dirname sh stty tput clear seed gui unpack bench`. Each is one file in `tools/cmd`; a new
+pwd which env sleep date echo printf seq basename dirname sh stty tput clear seed gui unpack bench prop`. Each is one file in `tools/cmd`; a new
 command is a new file, and `lyn NAME` runs it. An option they do not know is an error, never ignored. `std/sys.lyn` is the only one that knows the system.
 
 ```bash

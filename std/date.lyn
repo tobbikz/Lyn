@@ -1,0 +1,153 @@
+m/date
+
+/// Dates and a time zone written as UTC, UTC+H, UTC-H, UTC+H:MM or UTC-H:MM.
+/// Seconds are counted from 1970-01-01 00:00:00 UTC. A zone is minutes east of UTC.
+
+f/leap(y:I)>B{
+  ?y-y/4*4!=0{^false}
+  ?y-y/100*100!=0{^true}
+  ^y-y/400*400==0
+}
+
+f/mdays(y:I,m:I)>I{
+  ?m==2{
+    ?leap(y){^29}
+    ^28
+  }
+  ?m==4 or m==6 or m==9 or m==11{^30}
+  ^31
+}
+
+/// days from 1970-01-01 to that day
+f/days(y:I,m:I,d:I)>I{
+  n:=0
+  yy:=1970
+  ?y>=1970{
+    @yy<y{
+      n=n+365
+      ?leap(yy){n=n+1}
+      yy=yy+1
+    }
+  }:{
+    @yy>y{
+      yy=yy-1
+      n=n-365
+      ?leap(yy){n=n-1}
+    }
+  }
+  mm:=1
+  @mm<m{
+    n=n+mdays(y,mm)
+    mm=mm+1
+  }
+  ^n+d-1
+}
+
+/// minutes east of UTC. UTC is 0. A zone this does not read gives 0-100000
+.f/zone(z:S)>I{
+  ?z=="UTC" or z=="Z"{^0}
+  ?str_len(z)<5{^0-100000}
+  ?str_slice(z,0,3)!="UTC"{^0-100000}
+  sign:=1
+  s:=str_slice(z,3,4)
+  ?s=="-"{sign=0-1}
+  ?s!="+" and s!="-"{^0-100000}
+  rest:=str_slice(z,4,str_len(z))
+  h:=0
+  mi:=0
+  colon:=str_find(rest,":")
+  ?colon<0{
+    i:=0
+    ?str_len(rest)==0{^0-100000}
+    @i<str_len(rest){
+      c:=str_code(rest,i)/8-48
+      ?c<0 or c>9{^0-100000}
+      h=h*10+c
+      i=i+1
+    }
+  }:{
+    a:=str_slice(rest,0,colon)
+    b:=str_slice(rest,colon+1,str_len(rest))
+    ?str_len(a)==0 or str_len(b)==0{^0-100000}
+    i:=0
+    @i<str_len(a){
+      c:=str_code(a,i)/8-48
+      ?c<0 or c>9{^0-100000}
+      h=h*10+c
+      i=i+1
+    }
+    i=0
+    @i<str_len(b){
+      c:=str_code(b,i)/8-48
+      ?c<0 or c>9{^0-100000}
+      mi=mi*10+c
+      i=i+1
+    }
+  }
+  ?h>14 or mi>59{^0-100000}
+  ^sign*(h*60+mi)
+}
+
+/// that clock time in that zone, as seconds since 1970 UTC. A zone that is not read gives 0-1
+.f/at(y:I,mo:I,d:I,h:I,mi:I,s:I,z:S)>I{
+  off:=zone(z)
+  ?off==0-100000{^0-1}
+  ?mo<1 or mo>12 or d<1 or d>mdays(y,mo){^0-1}
+  ?h<0 or h>23 or mi<0 or mi>59 or s<0 or s>59{^0-1}
+  utc:=days(y,mo,d)*86400+h*3600+mi*60+s
+  ^utc-off*60
+}
+
+f/two(n:I)>S{
+  ?n<10{^str_concat("0",str_int(n))}
+  ^str_int(n)
+}
+
+/// the clock of that zone, as YYYY-MM-DD HH:MM:SS
+.f/show(t:I,z:S)>S{
+  off:=zone(z)
+  ?off==0-100000{^""}
+  local:=t+off*60
+  daysn:=local/86400
+  rem:=local-daysn*86400
+  ?rem<0{
+    rem=rem+86400
+    daysn=daysn-1
+  }
+  y:=1970
+  left:=daysn
+  ?left>=0{
+    @true{
+      span:=365
+      ?leap(y){span=366}
+      ?left<span{break}
+      left=left-span
+      y=y+1
+    }
+  }:{
+    @left<0{
+      y=y-1
+      span:=365
+      ?leap(y){span=366}
+      left=left+span
+    }
+  }
+  mo:=1
+  @true{
+    span:=mdays(y,mo)
+    ?left<span{break}
+    left=left-span
+    mo=mo+1
+  }
+  d:=left+1
+  hh:=rem/3600
+  rem=rem-hh*3600
+  mm:=rem/60
+  ss:=rem-mm*60
+  ^str_join([str_int(y),"-",two(mo),"-",two(d)," ",two(hh),":",two(mm),":",two(ss)],"")
+}
+
+/// the same instant, written in another zone
+.f/across(t:I,z:S)>S{
+  ^show(t,z)
+}

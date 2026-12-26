@@ -1,0 +1,56 @@
+m/prop
+
+/// A property of one whole number: generated from a seed, and a failure shrinks toward 0.
+
+f/next(x:I)>I{
+  ?x<0{x=0-x}
+  x=x-x/2147483647*2147483647
+  x=x*48271
+  ^x-x/2147483647*2147483647
+}
+
+/// the seed of this run: LYN_SEED when it is a number, else 1
+.f/seed()>I{
+  s:=env_get("LYN_SEED")
+  ?s==""{^1}
+  v:=0
+  i:=0
+  ?str_slice(s,0,1)=="-"{^1}
+  @i<str_len(s){
+    d:=str_code(s,i)/8-48
+    ?d<0 or d>9{^1}
+    v=v*10+d
+    i=i+1
+  }
+  ^v
+}
+
+f/small(n:I)>I{
+  ?n>0{^n-1}
+  ?n<0{^n+1}
+  ^0
+}
+
+/// tries values from seed. pred gives true when the value is right.
+/// On a failure, prints the smaller value and the command that repeats it, and gives false.
+.f/holds(seed:I,tries:I,pred:Fn)>B/io{
+  x:=seed
+  i:=0
+  @i<tries{
+    x=next(x)
+    n:=x
+    ?n<0{n=0-n}
+    n=n-n/200*200
+    ?n>100{n=n-200}
+    ?pred(n)==false{
+      @n!=0 and pred(small(n))==false{
+        n=small(n)
+      }
+      print(str_join(["shrink",str_int(n)]," "))
+      print(str_join(["replay LYN_SEED=",str_int(seed)," lyn prop"],""))
+      ^false
+    }
+    i=i+1
+  }
+  ^true
+}
