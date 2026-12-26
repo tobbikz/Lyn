@@ -1,0 +1,26 @@
+// expect: ok
+// #1052: lyn --fmt of a folder formats each .lyn file in it. A file that is already formatted keeps its bytes. A file that cannot be formatted ends with an error that names it.
+m/fmt_folder
+i/sys
+i/proc
+
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("fmt_folder")
+  a:=sys.join(d,"a.lyn")
+  b:=sys.join(d,"b.lyn")
+  write_file(a,"m/a\nf/main()>U/io{\nprint(1)\n}\n")
+  write_file(b,"m/b\nf/main()>U/io{\n  print(2)\n}\n")
+  got:=str_join(proc.run([me,"--fmt",d],[],"",20000),"|")
+  bad:=0
+  ?got!="0|"{print(str_concat("folder: ",got)) bad=1}
+  ?read_file(a)!="m/a\nf/main()>U/io{\n  print(1)\n}\n"{print(str_concat("a: ",read_file(a))) bad=1}
+  kept:=read_file(b)
+  again:=str_join(proc.run([me,"--fmt",d],[],"",20000),"|")
+  ?again!="0|" or read_file(b)!=kept{print("a formatted file changed") bad=1}
+  write_file(a,"m/a\nf/main()>U/io{\n  print(1\n}\n")
+  badrun:=str_join(proc.run([me,"--fmt",d],[],"",20000),"|")
+  ?str_find(badrun,"1|")==0 and str_contains(badrun,a){bad=bad}:{print(str_concat("bad file: ",badrun)) bad=1}
+  ok:=sys.remove_tree(d)
+  ?bad==0{print("ok")}
+}

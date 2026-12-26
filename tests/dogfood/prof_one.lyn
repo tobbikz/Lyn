@@ -1,0 +1,21 @@
+// expect: ok
+// #1039: lyn prof --only NAME prints that function and not the others. No name still prints the run. A name that is not there ends with an error that names it.
+m/prof_one
+i/sys
+i/proc
+
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("prof_one")
+  file:=sys.join(d,"p.lyn")
+  write_file(file,"m/p\nf/a()>I{^1}\nf/b()>I{^2}\nf/main()>U/io{print(a()+b())}\n")
+  all:=get(proc.run([me,"prof",file],[],"",20000),1)
+  one:=get(proc.run([me,"prof","--only","a",file],[],"",20000),1)
+  miss:=proc.run([me,"prof","--only","nope",file],[],"",20000)
+  bad:=0
+  ?str_contains(all,"p.a") and str_contains(all,"p.b"){bad=0}:{print(all) bad=1}
+  ?str_contains(one,"p.a") and str_contains(one,"p.b")==false{bad=bad}:{print(one) bad=1}
+  ?get(miss,0)!="0" and str_contains(get(miss,1),"nope"){bad=bad}:{print(get(miss,1)) bad=1}
+  ok:=sys.remove_tree(d)
+  ?bad==0{print("ok")}
+}

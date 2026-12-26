@@ -130,6 +130,8 @@ Expectations are `//` comments; each test runs once:
 | `// args: --flag` | run once as `lyn --flag FILE` |
 | `// limit: 90` | it may take so many seconds (the others, 10, or `-t`). On a loaded Windows a start of a program takes some 200 ms: a test that starts more than 30 needs it |
 
+A failed test prints `lyn qa` of that file, so that one test can be run again. A test with a line `// seed: N` prints `LYN_SEED=N` in that command.
+
 `lyn qa` ends with 0 when all passed, 1 when some failed, 2 when it could not begin, and 3 when none failed and some could not be checked. That last one is
 only on Windows, where something from outside may take away a file that a test has just made, or not let it start (#961): `COULD NOT BE CHECKED` says which
 one, and the last line how many. They are neither passed nor failed. A test that makes a program uses `std/qamade.lyn`, so that all of them say it in the same way.
@@ -137,7 +139,9 @@ one, and the last line how many. They are neither passed nor failed. A test that
 A line of a test that begins with `qa-note: ` is not looked at: when the test passes, `lyn qa` says it after its last line. `check_each_rule.lyn` says so how many
 messages the checker has and how many have no program that shows them. That test fails with more than 0, so a new rule comes with its program.
 
-`tests/language` has the language, `tests/dogfood` what programs of ours found, `tests/cmd` the commands. Benchmarks: `lyn bench`.
+`tests/language` has the language, `tests/dogfood` what programs of ours found, `tests/cmd` the commands. Benchmarks: `lyn bench`. Each row is the usual time and the time with `LYN_MEMO=0`.
+
+`lyn --fmt` of a file prints the formatted text. `lyn --fmt` of a folder writes each `.lyn` file in that folder. A file that is already formatted keeps its bytes. A file that cannot be formatted ends with an error that names it.
 
 ## Errors
 
@@ -145,7 +149,7 @@ messages the checker has and how many have no program that shows them. That test
 line per active call.
 
 Debugger commands: `s` step, `n` next, `c` continue, `b LINE|FN`, `l` locals,
-`p NAME`, `t` calls, `q` quit. An empty line repeats the last one.
+`p NAME`, `p NAME KEY` for one key of a map, `t` calls, `q` quit. An empty line repeats the last one. A key that is not in the map says so and names the key.
 
 In the debugger `m` prints time, memory, disk and collector totals, and `w` prints what
 each step cost. They include the network: bytes in and out and connections, also those of the process that does TLS.
@@ -154,6 +158,7 @@ each step cost. They include the network: bytes in and out and connections, also
 
 ```bash
 lyn prof app.lyn [ARGS]   # totals, then functions and lines by CPU time
+lyn prof --only NAME app.lyn   # that function, and not the others. A name that is not in the run ends with an error that names it
 lyn stat [-n 5] app.lyn   # in the process, build, and the built file: wall, cpu, peak memory, disk, faults
 ```
 

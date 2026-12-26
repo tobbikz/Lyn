@@ -1,0 +1,19 @@
+// expect: ok
+// #1049: lyn debug prints one key of a map. A key that is not there says so and names the key. p of the map still prints the whole map.
+m/debug_map
+i/sys
+i/proc
+
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("debug_map")
+  file:=sys.join(d,"d.lyn")
+  write_file(file,"m/d\nf/main()>U/io{\n  m:=map_set(map_new(),\"k\",7)\n  print(map_or(m,\"k\",0))\n}\n")
+  got:=get(proc.run([me,"debug",file],[],"n\np m\np m k\np m z\nc\n",20000),1)
+  bad:=0
+  ?str_contains(got,"m = {\"k\":7}"){bad=0}:{print(got) bad=1}
+  ?str_contains(got,"\n7\n") or str_contains(got,"7\n"){bad=bad}:{print(got) bad=1}
+  ?str_contains(got,"no key `z` in `m`"){bad=bad}:{print(got) bad=1}
+  ok:=sys.remove_tree(d)
+  ?bad==0{print("ok")}
+}

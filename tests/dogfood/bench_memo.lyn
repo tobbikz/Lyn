@@ -1,0 +1,16 @@
+// expect: ok
+// limit: 120
+// #1047: lyn bench prints the usual time and the time with LYN_MEMO=0.
+m/bench_memo
+i/sys
+i/proc
+
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  got:=str_join(proc.run([me,"bench","1"],[],"",120000),"|")
+  line:=""
+  %l~str_split(get(str_split(got,"|"),1),"\n"){
+    ?str_find(l,"fib")>=0{line=l}
+  }
+  ?str_find(got,"0|")==0 and str_count(line," ms")==2{print("ok")}:{print(str_concat(got,line))}
+}
