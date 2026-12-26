@@ -1,0 +1,23 @@
+// expect: ok
+// #1022: a failed test prints the command that runs only that file. A test with a seed names the seed. The printed command runs that test and no other.
+m/qa_again
+i/sys
+i/proc
+
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("qa_again")
+  plain:=sys.join(d,"plain.lyn")
+  seeded:=sys.join(d,"seeded.lyn")
+  write_file(plain,"// expect: nope\nm/plain\nf/main()>U/io{print(1)}\n")
+  write_file(seeded,"// seed: 7\n// expect: nope\nm/seeded\nf/main()>U/io{print(1)}\n")
+  one:=get(proc.run([me,"qa",plain],[],"",20000),1)
+  two:=get(proc.run([me,"qa",seeded],[],"",20000),1)
+  bad:=0
+  ?str_contains(one,str_concat("lyn qa ",plain)){bad=0}:{print(one) bad=1}
+  ?str_contains(two,"LYN_SEED=7") and str_contains(two,str_concat("lyn qa ",seeded)){bad=bad}:{print(two) bad=1}
+  ran:=proc.run([me,"qa",plain],[],"",20000)
+  ?get(ran,0)=="1" and str_contains(get(ran,1),"plain.lyn") and str_contains(get(ran,1),"seeded.lyn")==false{bad=bad}:{print(get(ran,1)) bad=1}
+  ok:=sys.remove_tree(d)
+  ?bad==0{print("ok")}
+}
