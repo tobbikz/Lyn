@@ -23,7 +23,7 @@ f/plain(s:S,shown:B)>B{
   i:=0
   n:=str_len(s)
   @i<n{
-    k:=str_code(s,i)
+    k:=str_packed(s,i)
     c:=k/8
     k=k-c*8
     ?k<1 or c<32{^false}
@@ -144,7 +144,7 @@ f/filled(q:S,parts:L[S])>S{
 f/ascii(s:S)>B{
   i:=0
   @i<str_len(s){
-    k:=str_code(s,i)
+    k:=str_packed(s,i)
     ?k/8>126{^false}
     i=i+1
   }
@@ -159,7 +159,7 @@ f/ascii(s:S)>B{
   n:=0
   i:=0
   @i<str_len(t){
-    n=n*10+str_code(t,i)/8-48
+    n=n*10+str_packed(t,i)/8-48
     i=i+1
   }
   ?less{n=0-n}
@@ -196,7 +196,7 @@ f/ascii(s:S)>B{
   i:=0
   n:=str_len(s)
   @i<n{
-    k:=str_code(s,i)
+    k:=str_packed(s,i)
     c:=k/8
     k=k-c*8
     ?k<1{k=1}
@@ -219,7 +219,7 @@ f/ascii(s:S)>B{
   i:=0
   n:=str_len(s)
   @i<n{
-    k:=str_code(s,i)
+    k:=str_packed(s,i)
     c:=k/8
     k=k-c*8
     ?k<1{k=1}

@@ -1,0 +1,32 @@
+// expect: ok
+// A file that is not there ends read_file, compiled and with --aot the same way. read_file_soft gives "" for that file, and file_exists tells it from an empty one (#589).
+m/missing_file
+i/sys
+i/proc
+f/out(dir:S,me:S,how:S,body:S)>S/io,fs{
+  file:=str_concat(dir,"/a.lyn")
+  write_file(file,str_join(["m/a\nf/main()>U/io,fs{\n",body,"\n}\n"],""))
+  ?how=="--aot"{
+    x:=str_concat(dir,"/a.exe")
+    made:=proc.run([me,"--aot",file,"-o",x],[],"",20000)
+    ?get(made,0)!="0"{^str_join(made,"|")}
+    ^str_join(proc.run([x],[],"",20000),"|")
+  }
+  ^str_join(proc.run([me,file],[],"",20000),"|")
+}
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("missing_file")
+  bad:=0
+  empty:=str_concat(d,"/empty")
+  write_file(empty,"")
+  gone:=str_concat(d,"/gone")
+  %how~["","--aot"]{
+    miss:=out(d,me,how,str_join(["print(str_len(read_file(\"",gone,"\")))"],""))
+    ?str_find(miss,"E_FS: open ")<0 or str_contains(miss,gone)==false{bad=bad+1 print(str_join(["FAIL miss",how,miss]," "))}
+    soft:=out(d,me,how,str_join(["print([str_len(read_file_soft(\"",gone,"\")),file_exists(\"",gone,"\"),str_len(read_file_soft(\"",empty,"\")),file_exists(\"",empty,"\")])"],""))
+    ?soft!="0|[0, false, 0, true]\n"{bad=bad+1 print(str_join(["FAIL soft",how,soft]," "))}
+  }
+  r:=sys.remove_tree(d)
+  ?bad==0{print("ok")}
+}

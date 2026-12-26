@@ -234,14 +234,15 @@ is accepted until it expires, as `curl` and `psql` do. Nobody goes to the networ
 `std/pack.lyn` opens tar (also gzip, bzip2, zstd and xz), zip and `.deb`: `pack.open("a.tgz", "folder", [], 0)` gives `""` or what is
 wrong. No name can leave the folder. `lyn unpack` does it from a terminal. `mem_unpack` and `mem_msgpack` are the same for memory.
 
+`get(xs, i)` stops when `i` is not in the list. `get_or(xs, i, other)` gives `other` then.
 `list_sort(xs, 0)` sorts by bytes and `list_sort(xs, 1)` by number; equal ones keep their order.
-`str_code(s, i)` is the letter at byte `i` times 8, plus how many bytes it takes: divide by 8, or ask `str.letter(s, i)` of `std/str.lyn`, that is only the letter.
+`str_packed(s, i)` is the letter at byte `i` times 8, plus how many bytes it takes: divide by 8, or ask `str.letter(s, i)` of `std/str.lyn`, that is only the letter.
 
-`read_file` reads to the end, also what says no size (`/proc`, pipes). A file that is not there ends the program. `sys.own_tmp("name")` is a folder for temporary files that only this user can open.
+`read_file` reads to the end, also what says no size (`/proc`, pipes). A file that is not there ends the program, compiled and with `--aot` the same way. `read_file_soft` is the same read when the file may be missing: it gives `""`, and so does a file that is there and empty. `file_exists` says which of the two it is. `sys.own_tmp("name")` is a folder for temporary files that only this user can open.
 
 `mem_rows(job)` turns the rows of a database that are in memory into JSON in one step: see `src/host/x86_64/crypt.S`.
 
-`sin cos tan asin acos atan atan2 exp ln pow sqrt floor ceil` are ours (`src/host/x86_64/mathf.S`); no libm. Against the exact value, 20,000 of each:
+`sin cos tan asin acos atan atan2 exp ln pow sqrt floor ceil` are ours (`src/host/x86_64/mathf.S`); no libm. `ln` is the natural logarithm. There is no `log` and no `log10`: the logarithm in base 10 is `ln(x)/ln(10)`. Against the exact value, 20,000 of each:
 within 0.75 units of the last place, and 0.89 for `atan`, 0.96 for `atan2` and 1.73 for `tan`. Without FMA they use the x87 unit, slower.
 
 `fma(a, b, c)` is `a*b + c` rounded once, and `a*b + c` is still rounded twice: a program that wants the first one says so. The digits are the same in any

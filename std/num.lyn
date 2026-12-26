@@ -14,7 +14,7 @@ m/num
   // below 0 there is room for one more
   v:=0
   @i<n{
-    d:=str_code(s,i)/8-48
+    d:=str_packed(s,i)/8-48
     ?d<0 or d>9{^None}
     ?v<0-922337203685477580 or v==0-922337203685477580 and d>8{^None}
     v=v*10-d

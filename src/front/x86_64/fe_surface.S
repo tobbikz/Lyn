@@ -11259,7 +11259,7 @@ rk_sigs:					/* what the functions of the language take: i I  j I or B  n I or F
 	.endr
 	.byte	0
 	.string	"li."
-	.irp	n, list_set
+	.irp	n, list_set, get_or
 	.string	"\n"
 	.endr
 	.byte	0
@@ -11383,7 +11383,7 @@ rk_sigs:					/* what the functions of the language take: i I  j I or B  n I or F
 	.endr
 	.byte	0
 	.string	"si"
-	.irp	n, calcify_ready, forget_after, gc_touch, latent_put, paradox_collapse, proptest_seed, str_code, stream_push
+	.irp	n, calcify_ready, forget_after, gc_touch, latent_put, paradox_collapse, proptest_seed, str_packed, stream_push
 	.string	"\n"
 	.endr
 	.irp	n, tui_tabs
@@ -11507,7 +11507,7 @@ rk_ours:					/* what the language itself makes with a name */
 rk_ret:	.string	"ret"
 rk_known:					/* 2 to 5 its kind, S and I a list of them, l the same list, c and d that list with the second or the third
 						 * argument in it, e one of what the list has, n and p a map: new, and with the third argument in it */
-	.irp	n, 2len, 2str_len, 2str_find, 2str_count, 2str_code, 2txt_len, 2to_int, 4str_contains, 4json_ok, 4file_exists, 4is_tainted
+	.irp	n, 2len, 2str_len, 2str_find, 2str_count, 2str_packed, 2txt_len, 2to_int, 4str_contains, 4json_ok, 4file_exists, 4is_tainted
 	.string	"\n"
 	.endr
 	.irp	n, 3str_concat, 3str_slice, 3str_replace, 3str_trim, 3str_join, 3str_lower, 3str_upper, 3str_int, 3str_chr,  3txt_slice, 3read_file
@@ -11519,7 +11519,7 @@ rk_known:					/* 2 to 5 its kind, S and I a list of them, l the same list, c and
 	.irp	n, Odict_get, Ograft_get, Oschema_get, Olatent_get, Ostream_take, Oshape_of, Olocality_get, Oscar_why, Ofuture_claim, Otool_stream_poll, Odedup_get, Omerge_minds_get, Oparadox_collapse
 	.string	"\n"
 	.endr
-	.irp	n, omap_get, qor_else, Sstr_split, Sargs, Slist_dir, Skeys, Stxt_list, Irange, eget, cpush, dlist_set, llist_rev, llist_slice, llist_sort, llist_filter, nmap_new, pmap_set
+	.irp	n, omap_get, qor_else, Sstr_split, Sargs, Slist_dir, Skeys, Stxt_list, Irange, eget, eget_or, cpush, dlist_set, llist_rev, llist_slice, llist_sort, llist_filter, nmap_new, pmap_set
 	.string	"\n"
 	.endr
 	.irp	n, 2abs, 2adrenaline_set, 2attention_fast, 2big_add, 2big_less, 2big_mont, 2big_ninv, 2big_prog, 2big_sub, 2big_swap, 2calcify_count, 2calcify_hit, 2clamp, 2clock_merge

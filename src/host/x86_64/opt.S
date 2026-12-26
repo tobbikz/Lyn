@@ -757,7 +757,7 @@ oidiv:
 	ISC	%r12
 	jne	5f
 	movq	IM(%r9,%r12), %r13
-	cmpb	$O_CODE, (%r9,%rbx)		/* str_code(s, i)/8 */
+	cmpb	$O_CODE, (%r9,%rbx)		/* str_packed(s, i)/8 */
 	jne	1f
 	cmpq	$8, %r13
 	jne	1f
@@ -2430,7 +2430,7 @@ ocall:
 	movl	%r15d, %edx
 	call	oelem
 	jmp	9f
-.Loq_text:					/* str_len str_code, of a text */
+.Loq_text:					/* str_len str_packed, of a text */
 	movq	(%r14), %rdi
 	call	otvar
 	cmpl	$K_CODE, %r12d
