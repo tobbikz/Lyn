@@ -212,7 +212,7 @@ f/main()>U/io,fs{
   }
   %x~right(){
     said:=check(me,file,x)
-    ?str_find(said,"0|check ok")!=0{bad=bad+1 print(str_join(["refused: ",x,"\n ",said],""))}
+    ?str_find(said,"0|")!=0 or str_contains(said,"check ok")==false{bad=bad+1 print(str_join(["refused: ",x,"\n ",said],""))}
   }
   left:=sys.remove_tree(dir)
   ?bad==0{print("ok")}:{print(str_concat(str_int(bad)," are not as they should be"))}

@@ -1,6 +1,5 @@
 m/verify
 i/sys
-i/http
 
 /// Verifiers that are ready: what came from outside (Tn), or from an AI (Inf), goes in, and what comes out is good for one use, V[S,use]
 /// (docs/VERIFY.md). There are few, and each one says what it does not look at.

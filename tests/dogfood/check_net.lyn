@@ -8,7 +8,13 @@ i/proc
 /// what is in the file. how: [] runs it, ["--check"] does not. want "" when it has to be right
 f/try(dir:S,how:L[S],text:S,want:S)>I/io,fs{
   file:=str_concat(dir,"/a.lyn")
-  write_file(file,text)
+  held:=""
+  ?str_contains(text,"i/net\n"){held=str_concat(held,"f/hold_net()>U/io,net{?false{#net.listen(0){Ok(l)>{} Err(e)>{}}}}\n")}
+  ?str_contains(text,"i/dns\n"){held=str_concat(held,"f/hold_dns()>L[L[I]]/io,net{^dns.find(\"a\",1)}\n")}
+  ?str_contains(text,"i/tls\n"){held=str_concat(held,"f/hold_tls()>L[I]/io,fs,net{^tls.open(0,\"a\",\"\",\"\",\"\",\"\")}\n")}
+  ?str_contains(text,"i/web\n"){held=str_concat(held,"f/hold_web()>U/io,fs,net{?false{#web.fetch(\"GET\",\"http://a/\",[],\"\",1){Ok(p)>{} Err(e)>{}}}}\n")}
+  ?str_contains(text,"i/http\n"){held=str_concat(held,"f/hold_http()>L[S]{^http.address(\"http://a/\")}\n")}
+  write_file(file,str_concat(text,held))
   args:=[sys.full("/proc/self/exe")]
   %h~how{args=push(args,h)}
   out:=str_join(proc.run(push(args,file),[],"",20000),"|")

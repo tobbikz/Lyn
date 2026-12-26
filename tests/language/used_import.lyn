@@ -1,0 +1,7 @@
+// #1037: an import that the file uses still passes.
+// expect: [["a","b"]]
+m/used_import
+i/csv
+f/main()>U/io{
+  print(json_stringify(csv.read("a,b")))
+}

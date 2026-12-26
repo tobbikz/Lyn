@@ -1,0 +1,24 @@
+// expect: ok
+// #773: --check warns when a line gives a value and nobody looks at it. A used result does not warn.
+m/unused_result
+i/sys
+i/proc
+
+f/said(file:S)>S/io,fs{
+  ^str_join(proc.run([sys.full("/proc/self/exe"),"--check",file],[],"",20000),"|")
+}
+f/main()>U/io,fs{
+  d:=sys.own_tmp("unused_result")
+  bad:=sys.join(d,"bad.lyn")
+  good:=sys.join(d,"good.lyn")
+  write_file(bad,"m/a\nf/g()>S{^\"kept\"}\nf/main()>U/io{g() print(\"after\")}\n")
+  write_file(good,"m/a\nf/g()>S{^\"kept\"}\nf/main()>U/io{print(g())}\n")
+  w:=said(bad)
+  u:=said(good)
+  n:=0
+  ?str_find(w,"warning: nobody looks at what this gives")<0{print(str_concat("no warning: ",w)) n=n+1}
+  ?str_find(w,"0|")!=0{print(str_concat("check did not end well: ",w)) n=n+1}
+  ?u!="0|check ok\n"{print(str_concat("a used result warned: ",u)) n=n+1}
+  ok:=sys.remove_tree(d)
+  ?n==0{print("ok")}
+}

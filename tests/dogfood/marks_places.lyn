@@ -114,7 +114,9 @@ f/line(s:S,how:S)>S{
 f/check(me:S,file:S,text:S)>S/io,fs{
   mods:="m/a\n"
   %m~["sys","proc","net","web","dns","http"]{?str_contains(text,str_concat(m,".")) or m=="http"{mods=str_join([mods,"i/",m,"\n"],"")}}
-  write_file(file,str_concat(mods,text))
+  held:=""
+  ?str_contains(mods,"i/http\n"){held="f/hold_http()>L[S]{^http.address(\"http://a/\")}\n"}
+  write_file(file,str_join([mods,held,text],""))
   ^str_join(proc.run([me,"--check",file],[],"",20000),"|")
 }
 f/text(s:S,w:L[S],p:S)>S{
@@ -163,13 +165,13 @@ f/main()>U/io,fs{
       t:=text(get(own,(i+k)-(i+k)/len(own)*len(own)),w,get(get(ps,k),1))
       said:=check(me,file,t)
       n=n+1
-      ?str_find(said,"0|check ok")!=0{?bad<5{print(str_join(["refused: ",get(w,0)," / ",get(get(ps,k),0)," : ",said,t],""))} bad=bad+1}
+      ?str_find(said,"0|")!=0 or str_contains(said,"check ok")==false{?bad<5{print(str_join(["refused: ",get(w,0)," / ",get(get(ps,k),0)," : ",said,t],""))} bad=bad+1}
     }
   }}
   %t~good(){
     said:=check(me,file,t)
     n=n+1
-    ?str_find(said,"0|check ok")!=0{bad=bad+1 print(str_concat(said,t))}
+    ?str_find(said,"0|")!=0 or str_contains(said,"check ok")==false{bad=bad+1 print(str_concat(said,t))}
   }
   %x~wrong(){
     said:=check(me,file,get(x,0))
@@ -190,7 +192,7 @@ f/main()>U/io,fs{
     %x~arguments(){
       said:=check(me,file,line(x,h))
       n=n+1
-      ?str_find(said,"0|check ok")!=0{bad=bad+1 print(str_concat(said,x))}
+      ?str_find(said,"0|")!=0 or str_contains(said,"check ok")==false{bad=bad+1 print(str_concat(said,x))}
     }
   }
   /// a program that is only run, and one without the optimizer, are refused too, and nothing of them runs

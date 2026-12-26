@@ -1,0 +1,7 @@
+// #822: csv.read of a text whose quote is not closed is an error.
+// expect-err: lyn: the quote is not closed
+m/err_csv_quote
+i/csv
+f/main()>U/io{
+  print(csv.read("\"sin cerrar"))
+}

@@ -3190,6 +3190,34 @@ jcall:
 	CALLS	nat_ctor
 	jmp	.Ljl_out
 .Ljl_strict:					/* its arguments as expressions of kind 16: a value that is there already */
+	movq	24(%rbx), %rdi
+	leaq	ja_name(%rip), %rsi
+	call	qcmp
+	testl	%eax, %eax
+	jne	.Ljl_strict0
+	cmpl	$1, 40(%rbx)
+	jne	.Ljl_strict0
+	movq	32(%rbx), %rax
+	movq	(%rax), %rdi
+	cmpl	$5, (%rdi)
+	jne	.Ljl_strict0
+	movzbl	64(%rdi), %eax
+	cmpl	$'=', %eax
+	je	.Ljl_assert_cmp
+	cmpl	$'!', %eax
+	je	.Ljl_assert_cmp
+	cmpl	$'<', %eax
+	je	.Ljl_assert_cmp
+	cmpl	$'>', %eax
+	je	.Ljl_assert_cmp
+	cmpl	$'L', %eax
+	je	.Ljl_assert_cmp
+	cmpl	$'G', %eax
+	jne	.Ljl_strict0
+.Ljl_assert_cmp:
+	call	ja_cmp
+	jmp	.Ljl_out
+.Ljl_strict0:
 	movl	40(%rbx), %esi
 	movq	32(%rbx), %rdi
 	call	jnodes
@@ -8867,6 +8895,127 @@ nat_cmp:
 	popq	%rbx
 	ret
 
+/* assert of a comparison: rdi left, rsi right, edx the operator. It says both values when it fails (#852) */
+	.globl	nat_assert_cmp
+	.type	nat_assert_cmp, @function
+nat_assert_cmp:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	movq	%rdi, %rbx
+	movq	%rsi, %r12
+	movl	%edx, %r13d
+	call	nat_cmp
+	testl	%eax, %eax
+	jne	9f
+	movq	%rbx, %rdi
+	call	ja_text
+	pushq	%rax
+	movq	%r12, %rdi
+	call	ja_text
+	movq	%rax, %r12
+	popq	%rbx
+	leaq	ja_eq(%rip), %r8
+	cmpl	$'=', %r13d
+	je	1f
+	leaq	ja_ne(%rip), %r8
+	cmpl	$'!', %r13d
+	je	1f
+	leaq	ja_lt(%rip), %r8
+	cmpl	$'<', %r13d
+	je	1f
+	leaq	ja_gt(%rip), %r8
+	cmpl	$'>', %r13d
+	je	1f
+	leaq	ja_le(%rip), %r8
+	cmpl	$'L', %r13d
+	je	1f
+	leaq	ja_ge(%rip), %r8
+1:	subq	$160, %rsp
+	movq	%rsp, %rdi
+	movl	$160, %esi
+	leaq	ja_join(%rip), %rdx
+	movq	%rbx, %rcx
+	movq	%r12, %r9
+	xorl	%eax, %eax
+	call	snprintf@PLT
+	leaq	ja_msg(%rip), %rdi
+	movq	%rsp, %rsi
+	movq	%rbx, %rdx
+	movq	%r12, %rcx
+	xorl	%eax, %eax
+	call	die
+	addq	$160, %rsp
+9:	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+
+/* rdi a Val > rax its text */
+	.globl	ja_text
+	.type	ja_text, @function
+ja_text:
+	pushq	%rbx
+	movq	%rdi, %rbx
+	movl	(%rbx), %eax
+	cmpl	$1, %eax
+	jne	1f
+	subq	$32, %rsp
+	movq	%rsp, %rdi
+	movl	$32, %esi
+	leaq	ja_num(%rip), %rdx
+	movq	8(%rbx), %rcx
+	xorl	%eax, %eax
+	call	snprintf@PLT
+	movq	%rsp, %rdi
+	call	astr
+	addq	$32, %rsp
+	jmp	9f
+1:	cmpl	$3, %eax
+	jne	2f
+	leaq	ja_false(%rip), %rax
+	cmpq	$0, 8(%rbx)
+	je	9f
+	leaq	ja_true(%rip), %rax
+	jmp	9f
+2:	cmpl	$2, %eax
+	jne	3f
+	movq	16(%rbx), %rax
+	jmp	9f
+3:	movq	%rbx, %rdi
+	call	surf_jstr
+9:	popq	%rbx
+	ret
+
+/* the comparison rdi of an assert: both sides, then nat_assert_cmp */
+	.type	ja_cmp, @function
+ja_cmp:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	movq	%rdi, %rbx
+	movl	$80, %edi
+	call	jnew
+	movq	%rax, %r12
+	movq	48(%rbx), %rdi
+	movq	%r12, %rsi
+	call	jval
+	leaq	40(%r12), %rsi
+	movq	56(%rbx), %rdi
+	call	jval
+	movq	%r12, %rsi
+	JM	0x8d, 7, W
+	leaq	40(%r12), %rsi
+	JM	0x8d, 6, W
+	EM	0xba
+	movzbl	64(%rbx), %eax
+	call	je4
+	CALLS	nat_assert_cmp
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+
 8:	andq	$-16, %rsp
 	movq	%rbx, %rdi
 	call	nat_what
@@ -11528,6 +11677,18 @@ nat_put:
 	.section .rodata
 n_nonum: .string "E320: `%c` is for numbers, and here it gets %s"
 n_nocmp: .string "E321: `%s` compares two numbers or two texts, and here it gets %s and %s"
+ja_name: .string "assert"
+ja_eq: .string "=="
+ja_ne: .string "!="
+ja_lt: .string "<"
+ja_gt: .string ">"
+ja_le: .string "<="
+ja_ge: .string ">="
+ja_num: .string "%lld"
+ja_true: .string "true"
+ja_false: .string "false"
+ja_join: .string "%s%s%s"
+ja_msg: .string "assert failed: %s: %s and %s"
 n_lt:	.string	"<"
 n_gt:	.string	">"
 n_le:	.string	"<="

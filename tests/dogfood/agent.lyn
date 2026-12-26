@@ -105,8 +105,10 @@ f/main()>U/io,fs,ffi,net{
     ?str_contains(said,get(c,2))==false or get(p,0)=="0"{bad=bad+same("without a verifier",said,get(c,2))}
     // the comment of the example has what Lyn says, whole
     ?str_find(get(c,2),"E340")==0{
-      k:=str_find(said,": a function that")
-      ?str_contains(text,str_concat("//   ",str_slice(said,5,k)))==false{bad=bad+same("the comment",said,"it is in the example")}
+      where:=str_find(said,"lyn: E340:")
+      line:=str_slice(said,where,str_len(said))
+      k:=str_find(line,": a function that")
+      ?where<0 or str_contains(text,str_concat("//   ",str_slice(line,5,k)))==false{bad=bad+same("the comment",said,"it is in the example")}
     }
     // and it does not run either
     ?get(proc.run([me,one],[],"",30000),0)=="0"{bad=bad+same("without a verifier","it runs","")}

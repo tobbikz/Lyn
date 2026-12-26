@@ -36,12 +36,12 @@ f/said(me:S,file:S,t:S)>L[S]/io,fs{
       @q!="" and str_contains("0123456789",str_slice(q,0,1)){q=str_slice(q,1,str_len(q))}
       x=str_join([x,q],"line ")
     }
-    ?x!="" and str_contains(x," mistakes")==false{out=push(out,x)}
+    ?x!="" and str_contains(x," mistakes")==false and str_contains(x,"warning:")==false{out=push(out,x)}
   }
   ^out
 }
 f/number(s:S,i:I)>S{^str_replace(s,"N",str_int(i))}
-f/body(what:S)>S{^str_join(["m/a\ni/sys\nr/P{x:I y:S}\nr/Q{p:P}\nf/g(n:I,p:P)>I/io{\n",what,"^1\n}\nf/main()>U/io{\n}\n"],"")}
+f/body(what:S)>S{^str_join(["m/a\ni/sys\nr/P{x:I y:S}\nr/Q{p:P}\nf/use_sys()>I/io{^sys.pid()}\nf/g(n:I,p:P)>I/io{\n",what,"^1\n}\nf/main()>U/io{\n}\n"],"")}
 f/end(what:S,bad:I)>U/io{?bad==0{print(str_concat(what,": ok"))}}
 f/main()>U/io,fs{
   me:=sys.full("/proc/self/exe")

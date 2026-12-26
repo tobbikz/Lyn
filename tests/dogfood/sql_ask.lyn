@@ -55,7 +55,7 @@ f/sqlite(made:S)>I/io,fs,ffi{
 f/ask(kit:S,q:S,vs:S,env:L[S])>L[S]/io,fs{
   d:=sys.own_tmp("lyn_test_ask")
   p:=sys.join(d,str_concat(str_int(sys.pid()),".lyn"))
-  w:=write_file(p,str_join(["m/ask\ni/sys\nf/main()>U/io{\n  none:=json_parse(\"null\")\n  t:=now_ms()\n  print(",kit,"(get(args(),0),[",vs,"]))\n}\n"],""))
+  w:=write_file(p,str_join(["m/ask\nf/main()>U/io{\n  none:=json_parse(\"null\")\n  t:=now_ms()\n  print(",kit,"(get(args(),0),[",vs,"]))\n}\n"],""))
   r:=proc.run([sys.full("/proc/self/exe"),p,q],env,"",9000)
   ok:=sys.unlink(p)
   ^r

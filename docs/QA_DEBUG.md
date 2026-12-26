@@ -95,6 +95,11 @@ an `I` that gets to an `F` then (json, a function in a variable, a list with bot
 `E332` a `Result` that a line gives and nobody looks at. A `Result` or an `Option` does not count, does not compare with what it carries and is no condition: `E320` and `E321` say to open it first ·
 `E333` `json_stringify` of a `Result`: who reads it could not tell an `Ok` from an `Err`. An `Option` goes as what it has, or `null` ·
 `E334` `or_else(x,other)` gives what `x` carries, or `other`, and both are of one type. `other` is only worked out when there is nothing in `x`; a value that is none of the two (json) is given as it is, and `null` gives `other`. [MATCH.md](MATCH.md) shows all of it.
+`E335` a file imports a module and uses no name from it: the message names the import. `csv.read` uses `csv` ·
+`E336` a loop whose body can never run: `@false`, `@1==2`, and a loop over a list that is written and empty. The message names the loop.
+`--check` warns when a line gives a value and nobody looks at it, and still ends well. A `Result` or an `Option` stays `E332`. A run does not say that warning, so what a program writes stays as it was.
+`csv.read` of a text whose quote is not closed ends with `lyn: the quote is not closed`. A closed quote still reads.
+A failing `assert` says the expression and both values: `assert failed: 1==2: 1 and 2`. A passing `assert` says nothing.
 `E330` a name that is kept for something that is not made yet: nobody gets an answer from it. [BUILTINS.md](BUILTINS.md) has all of them.
 `E340` a text that comes from outside (a file, the network, another program, a data base, or a guess) gets to the path of a file, a question of SQL, a command (what comes after `sh -c` in a list too), the name of a
 program or HTML: the message says where it came from and by which functions it went. `E341` it was verified, but for something else. `E342` a function says that it verifies, and it looks at
