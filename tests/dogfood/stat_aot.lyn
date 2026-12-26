@@ -1,0 +1,22 @@
+// expect: ok
+// #1054: lyn stat of a program made with --aot prints wall, cpu, peak memory, disk and faults, and the program prints what the source prints.
+m/stat_aot
+i/sys
+i/proc
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("stat_aot")
+  src:=sys.join(d,"a.lyn")
+  bin:=sys.join(d,"a")
+  t:=write_file(src,"m/a\nf/main()>U/io{print(7)}\n")
+  made:=proc.run([me,"--aot",src,"-o",bin],[],"",20000)
+  said:=get(proc.run([me,"stat","-n","1",bin],[],"",20000),1)
+  out:=get(proc.run([bin],[],"",20000),1)
+  srcout:=get(proc.run([me,src],[],"",20000),1)
+  good:=get(made,0)=="0" and out=="7\n" and srcout==out and str_contains(said,"does not compile")==false
+  %w~["wall","cpu","peak","read","faults"]{
+    ?str_contains(said,w)==false{good=false}
+  }
+  k:=sys.remove_tree(d)
+  ?good{print("ok")}:{print(said)}
+}
