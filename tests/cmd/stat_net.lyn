@@ -1,0 +1,31 @@
+// expect: ok
+// limit: 60
+// #633: lyn stat prints the network of the run, and a connection is counted.
+m/stat_net
+i/sys
+i/proc
+i/net
+f/same(what:S,got:S,want:S)>I/io{
+  ?got==want{^0}
+  print(str_join([what,"gave",got,"and not",want]," "))
+  ^1
+}
+f/main()>U/io,fs,net{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.join(sys.own_tmp("stat_net"),str_int(sys.pid()))
+  ok:=sys.mkdirs(d)
+  quiet:=sys.join(d,"quiet.lyn")
+  talk:=sys.join(d,"talk.lyn")
+  w:=write_file(quiet,"m/quiet\nf/main()>U/io{print(1)}\n")
+  w=write_file(talk,str_join(["m/talk","i/net","f/main()>U/io,net{","  l:=net.listen(0)","  #l{Ok(fd)>{","    p:=net.port_of(fd)","    d:=net.dial(\"127.0.0.1\",p,2000)","    #d{Ok(c)>{","      s:=\"\"","      i:=0","      @i<200{s=str_concat(s,\"0123456789\") i=i+1}","      ok:=net.say(c,str_concat(s,\"\\n\"))","      a:=net.accept(fd)","      #a{Ok(got)>{h:=net.reader(got,2000) t:=net.line(h) r:=net.free(h) r=net.close(got)} Err(e)>{print(e)}}","      r=net.close(c)","    } Err(e)>{print(e)}}","    r=net.close(fd)","  } Err(e)>{print(e)}}","}",""],"\n"))
+  bad:=0
+  q:=proc.run([me,"stat","-n","1",quiet],[],"",40000)
+  ?str_contains(get(q,1),"run     network")==false{bad=bad+same("quiet row",get(q,1),"run network")}
+  t:=proc.run([me,"stat","-n","1",talk],[],"",40000)
+  ?str_contains(get(t,1),"connections")==false{bad=bad+same("talk row",get(t,1),"connections")}
+  line:=""
+  %row~str_split(get(t,1),"\n"){?str_contains(row,"run     network")==true{line=row}}
+  ?line=="" or (str_contains(line,"0.0 KB in")==true and str_contains(line,"0.0 KB out")==true){bad=bad+same("counted",line,"bytes on the network")}
+  gone:=sys.remove_tree(d)
+  ?bad==0{print("ok")}
+}

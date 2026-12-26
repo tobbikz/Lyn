@@ -1,0 +1,39 @@
+// expect: ok
+// limit: 40
+// #794: lyn qa --json prints one object, --repeat runs again, --slowest names the time, --failed runs the saved failures.
+m/qa_json
+i/sys
+i/proc
+f/same(what:S,got:S,want:S)>I/io{
+  ?got==want{^0}
+  print(str_join([what,"gave",got,"and not",want]," "))
+  ^1
+}
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.join(sys.own_tmp("qa_json"),str_int(sys.pid()))
+  ok:=sys.mkdirs(d)
+  good:=sys.join(d,"good.lyn")
+  badf:=sys.join(d,"bad.lyn")
+  state:=sys.join(d,"failed")
+  w:=write_file(good,"// expect: ok\nm/good\nf/main()>U/io{print(\"ok\")}\n")
+  w=write_file(badf,"// expect: ok\nm/bad\nf/main()>U/io{print(\"no\")}\n")
+  env:=[str_concat("LYN_QA_STATE=",state)]
+  bad:=0
+  js:=proc.run([me,"qa","--json",good],env,"",30000)
+  bad=bad+same("json exit",get(js,0),"0")
+  ?str_contains(get(js,1),"{\"passed\":1,\"failed\":0")==false{bad=bad+same("json",get(js,1),"{\"passed\":1")}
+  ?str_contains(get(js,1),"\"failures\":[]}")==false{bad=bad+same("json end",get(js,1),"failures")}
+  rep:=proc.run([me,"qa","--repeat","2",good],env,"",30000)
+  ?str_contains(get(rep,1),"(2 runs)")==false{bad=bad+same("repeat",get(rep,1),"(2 runs)")}
+  slow:=proc.run([me,"qa","--slowest",good],env,"",30000)
+  ?str_contains(get(slow,1),"qa: slowest")==false{bad=bad+same("slowest",get(slow,1),"qa: slowest")}
+  fail:=proc.run([me,"qa",badf],env,"",30000)
+  bad=bad+same("fail exit",get(fail,0),"1")
+  only:=proc.run([me,"qa","--failed",d],env,"",30000)
+  bad=bad+same("failed exit",get(only,0),"1")
+  ?str_contains(get(only,1),"bad.lyn")==false{bad=bad+same("failed name",get(only,1),"bad.lyn")}
+  ?str_contains(get(only,1),"good.lyn:")==true{bad=bad+same("failed skipped good",get(only,1),"only the failure")}
+  gone:=sys.remove_tree(d)
+  ?bad==0{print("ok")}
+}
