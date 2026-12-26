@@ -1,0 +1,23 @@
+// expect: ok
+// `lyn help` of one command shows only that command, and `lyn which` of a Lyn command says the Lyn command (#1038 #1057).
+m/help_which
+i/sys
+i/proc
+
+f/main()>U/io{
+  me:=sys.full("/proc/self/exe")
+  bad:=0
+  one:=str_join(proc.run([me,"help","cat"],[],"",20000),"|")
+  ?str_find(one,"0|")!=0 or str_find(one,"cat")<0 or str_find(one,"basename")>=0{print(str_concat("FAIL help cat: ",one)) bad=bad+1}
+  all:=str_join(proc.run([me,"help"],[],"",20000),"|")
+  ?str_find(all,"0|")!=0 or str_find(all,"basename")<0 or str_find(all,"cat")<0{print(str_concat("FAIL help: ",all)) bad=bad+1}
+  none:=str_join(proc.run([me,"help","nosuch_cmd"],[],"",20000),"|")
+  ?str_find(none,"1|")!=0 or str_find(none,"nosuch_cmd")<0{print(str_concat("FAIL help of a name that is not a command: ",none)) bad=bad+1}
+  cat:=str_join(proc.run([me,"which","cat"],[],"",20000),"|")
+  ?cat!="0|lyn cat\n"{print(str_concat("FAIL which cat: ",cat)) bad=bad+1}
+  other:=str_join(proc.run([me,"which","uname"],[],"",20000),"|")
+  ?str_find(other,"0|")!=0 or str_find(other,"uname")<0 or str_find(other,"lyn uname")>=0{print(str_concat("FAIL which uname: ",other)) bad=bad+1}
+  miss:=str_join(proc.run([me,"which","nosuch_cmd_xyz"],[],"",20000),"|")
+  ?str_find(miss,"1|")!=0 or str_find(miss,"nosuch_cmd_xyz")<0{print(str_concat("FAIL which of a name that is neither: ",miss)) bad=bad+1}
+  ?bad==0{print("ok")}
+}

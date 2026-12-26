@@ -154,7 +154,7 @@ each step cost. They include the network: bytes in and out and connections, also
 
 ```bash
 lyn prof app.lyn [ARGS]   # totals, then functions and lines by CPU time
-lyn stat [-n 5] app.lyn   # in the process, build, and the built file: wall, cpu, peak memory, disk, faults
+lyn stat [-n 5] app.lyn   # in the process, build, and the built file: wall, cpu, peak memory, disk, faults, and the size of that built file in bytes
 ```
 
 `LYN_OPT=0 lyn FILE` runs a program without the optimizer (`opt.S`, `recs.S`, and lists and texts that only one variable has): the code of `jit.S` as

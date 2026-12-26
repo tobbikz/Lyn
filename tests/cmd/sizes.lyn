@@ -1,0 +1,29 @@
+// expect: ok
+// `lyn stat` and `lyn build` print the size of the binary, in bytes (#1031 #1056).
+m/sizes
+i/sys
+i/proc
+
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  root:=env_get("LYN_ROOT")
+  d:=sys.own_tmp("sizes")
+  file:=sys.join(d,"a.lyn")
+  write_file(file,"m/a\nf/main()>U/io{print(1)}\n")
+  bad:=0
+  got:=str_join(proc.run([me,"stat","-n","1",file],[],"",60000),"|")
+  ?str_find(got,"0|")!=0 or str_find(got,"wall ms")<0 or str_find(got,"size")<0 or str_find(got,"bytes")<0{print(str_concat("FAIL stat: ",got)) bad=bad+1}
+  bin:=sys.join(d,"a.bin")
+  made:=str_join(proc.run([me,"--aot",file,"-o",bin],[],"",60000),"|")
+  want_stat:=str_concat(str_int(get(sys.look(bin,true),1))," bytes")
+  ?str_find(got,want_stat)<0{print(str_join(["FAIL stat size",want_stat,got,made]," ")) bad=bad+1}
+  out:=sys.join(d,"lyn-built")
+  built:=str_join(proc.run([sys.full("/proc/self/exe"),"env","-C",root,me,"build",out],[],"",120000),"|")
+  ?str_find(built,"0|")!=0 or str_find(built,"built ")<0 or str_find(built,"bytes")<0{print(str_concat("FAIL build: ",built)) bad=bad+1}
+  look:=sys.look(out,true)
+  want:=str_concat(str_int(get(look,1))," bytes")
+  ?str_find(built,want)<0{print(str_join(["FAIL build size",want,built]," ")) bad=bad+1}
+  gone:=sys.unlink(out)
+  ok:=sys.remove_tree(d)
+  ?bad==0{print("ok")}
+}

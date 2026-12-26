@@ -1,7 +1,15 @@
 m/help
 i/sys
 /// help                      this list
+/// help COMMAND              only that command
 f/main()>U/io,fs{
+  p:=args()
+  ?len(p)>0{
+    line:=help_line(get(p,0))
+    ?line==""{r:=sys.fail(str_concat("there is no command ",get(p,0)))}
+    r:=sys.line(line)
+    exit(0)
+  }
   r:=sys.line("lyn COMMAND ...   (tools/cmd, written in Lyn)")
   root:=lyn_root()
   xs:=sys.names_in(str_concat(root,"/tools/cmd"))
@@ -21,6 +29,21 @@ f/main()>U/io,fs{
   }
   r=sys.line("  grep [-i] [-l] [-c] TEXT [PATH...]   lines that contain a text")
   r=sys.line("  qa, debug, prof, stat     tests, debugger, profiler, measurements: docs/QA_DEBUG.md")
+}
+f/help_line(name:S)>S/io,fs{
+  ?name=="qa"{^"qa, debug, prof, stat     tests, debugger, profiler, measurements: docs/QA_DEBUG.md"}
+  ?name=="debug"{^"qa, debug, prof, stat     tests, debugger, profiler, measurements: docs/QA_DEBUG.md"}
+  ?name=="prof"{^"qa, debug, prof, stat     tests, debugger, profiler, measurements: docs/QA_DEBUG.md"}
+  ?name=="stat"{^"qa, debug, prof, stat     tests, debugger, profiler, measurements: docs/QA_DEBUG.md"}
+  file:=sys.join(str_concat(lyn_root(),"/tools/cmd"),str_concat(name,".lyn"))
+  ?file_exists(file)==false{^""}
+  part:=str_split(read_file(file),"\n")
+  j:=0
+  @j<len(part){
+    ?str_find(get(part,j),"/// ")==0{^str_slice(get(part,j),4,str_len(get(part,j)))}
+    j=j+1
+  }
+  ^""
 }
 f/lyn_root()>S/io{
   r:=env_get("LYN_ROOT")

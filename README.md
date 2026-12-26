@@ -115,7 +115,7 @@ To work on Lyn, with a Lyn installed:
 
 ```bash
 git clone https://github.com/tobbikz/Lyn.git && cd Lyn
-lyn build                        # target/debug/lyn, in half a second
+lyn build                        # target/debug/lyn, in half a second; it prints the size of the binary it wrote
 target/debug/lyn install         # ~/.local/lib/lyn and ~/.local/bin/lyn
 target/debug/lyn seed            # target/lyn-linux-x86_64: the file of a release
 ```
