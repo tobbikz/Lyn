@@ -1,4 +1,5 @@
-/* fmt.S — `lyn --fmt [--compact] FILE`: the same program, written one way (#804 #805).
+/* fmt.S — `lyn --fmt [--compact] [--check] FILE`: the same program, written one way (#804 #805).
+ * --check says whether the file would change, and writes nothing (#1029).
  *
  * It works on the text and not on the tree: the tree has no comments, no imports, no types as they were written, no parentheses. Only what is between
  * the pieces of the text changes, and that is nothing for who reads it (lex_all): comments and texts go as they are, byte by byte, and lines end where they
@@ -28,6 +29,11 @@ fm_so:	.skip	4				/* the same of the last one that is no comment, also of lines 
 fm_cr:	.skip	4				/* the last line ended in \r\n */
 	.globl	fm_only
 fm_only: .skip	4				/* for load_pipeline: read, and no more */
+	.globl	fm_check
+fm_check: .skip	4				/* --fmt --check: say if it would change, and write nothing */
+fm_path: .skip	8
+fm_src:	.skip	8
+fm_n0:	.skip	8
 	.text
 
 /* the byte al goes to what is written. Only rax rcx are lost */
@@ -597,11 +603,14 @@ fmt_file:
 	subq	$8, %rsp
 	movl	%esi, fm_compact(%rip)
 	movq	%rdi, %rbx
+	movq	%rdi, fm_path(%rip)
 	call	read_file
 	movq	%rax, %r12
 	movq	%rax, %rdi
 	call	strlen@PLT
 	movq	%rax, %r13
+	movq	%r12, fm_src(%rip)
+	movq	%r13, fm_n0(%rip)
 	movq	%rbx, %rdi			/* who cannot be read says so here, and nothing was written */
 	movl	$1, fm_only(%rip)
 	call	load_pipeline
@@ -662,13 +671,29 @@ fmt_file:
 	jne	.Lfm_not
 4:	addq	$32, %r15
 	jmp	1b
-5:	movq	fm_out(%rip), %rdi
+5:	cmpl	$0, fm_check(%rip)
+	je	6f
+	movq	fm_n(%rip), %rax
+	cmpq	fm_n0(%rip), %rax
+	jne	7f
+	movq	fm_src(%rip), %rdi
+	movq	fm_out(%rip), %rsi
+	movq	fm_n(%rip), %rdx
+	call	memcmp
+	testl	%eax, %eax
+	je	8f
+7:	movq	fm_path(%rip), %rdi
+	call	puts@PLT
+	movl	$1, %edi
+	call	exit@PLT
+6:	movq	fm_out(%rip), %rdi
 	movl	$1, %esi
 	movq	fm_n(%rip), %rdx
 	movq	stdout(%rip), %rcx
 	call	fwrite@PLT
 	movq	stdout(%rip), %rdi
 	call	fflush@PLT
+8:
 	addq	$8, %rsp
 	popq	%r15
 	popq	%r14

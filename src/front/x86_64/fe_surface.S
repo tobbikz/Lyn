@@ -8589,6 +8589,25 @@ rk_e:
 	movl	%eax, %edx
 	movl	%r12d, %esi
 	call	rk_ops
+	pushq	%rax				/* rk_const gives eax again: the kind of the operation stays */
+	cmpl	$4, (%rbx)			/* a divisor that is written and is 0 (#1046) */
+	jne	.Lrk_div
+	cmpb	$'/', 64(%rbx)
+	jne	.Lrk_div
+	movq	56(%rbx), %rdi
+	call	rk_const
+	testl	%eax, %eax
+	je	.Lrk_div
+	testq	%rdx, %rdx
+	jne	.Lrk_div
+	movl	$1, rk_seen(%rip)
+	cmpl	$0, rk_say(%rip)
+	je	.Lrk_div
+	leaq	rk_div0(%rip), %rdi
+	xorl	%eax, %eax
+	call	al_die
+.Lrk_div:
+	popq	%rax
 	movl	$4, %ebp			/* a==b, a && b */
 	cmpl	$5, (%rbx)
 	je	.Lrk_out
@@ -9067,6 +9086,44 @@ rk_e:
 	call	rk_list
 	movl	%eax, %ebp
 .Lrk_out:
+	testq	%rbx, %rbx
+	je	.Lrk_got
+	cmpl	$3, (%rbx)			/* get of a list that is written, at an index that is written (#1036) */
+	jne	.Lrk_got
+	testq	%r15, %r15
+	jne	.Lrk_got
+	cmpl	$2, 40(%rbx)
+	jne	.Lrk_got
+	movq	24(%rbx), %rdi
+	leaq	rk_getn(%rip), %rsi
+	call	qcmp
+	testl	%eax, %eax
+	jne	.Lrk_got
+	movq	32(%rbx), %rax
+	movq	(%rax), %rdi
+	cmpl	$7, (%rdi)
+	jne	.Lrk_got
+	movl	80(%rdi), %r12d
+	movq	32(%rbx), %rax
+	movq	8(%rax), %rdi
+	call	rk_const
+	testl	%eax, %eax
+	je	.Lrk_got
+	testq	%rdx, %rdx
+	js	.Lrk_far
+	movslq	%r12d, %rax
+	cmpq	%rax, %rdx
+	jl	.Lrk_got
+.Lrk_far:
+	movl	$1, rk_seen(%rip)
+	cmpl	$0, rk_say(%rip)
+	je	.Lrk_got
+	leaq	rk_getfar(%rip), %rdi
+	movq	%rdx, %rsi
+	movl	%r12d, %edx
+	xorl	%eax, %eax
+	call	al_die
+.Lrk_got:
 	movl	%ebp, %eax
 	addq	$152, %rsp
 	popq	%r15
@@ -9733,6 +9790,47 @@ rk_check:
  * What a function gives is what a `^` says, or its last statement, when it is an expression. A `?` and a `#` that are last give what is last
  * in each case. A loop gives nothing: it may not have a round.
  */
+
+/* is the condition rdi always true, always false, or not known? > eax 1, 0, or -1.
+ * true, false, a written number, and == or != of two written numbers or of true and false. */
+	.globl	rk_sureif
+	.type	rk_sureif, @function
+rk_sureif:
+	testq	%rdi, %rdi
+	je	8f
+	movl	(%rdi), %ecx
+	cmpl	$8, %ecx
+	je	1f
+	testl	%ecx, %ecx
+	je	1f
+	cmpl	$5, %ecx
+	jne	8f
+	movzbl	64(%rdi), %r8d
+	cmpl	$'=', %r8d
+	je	2f
+	cmpl	$'!', %r8d
+	jne	8f
+2:	movq	48(%rdi), %rcx
+	movq	56(%rdi), %rdx
+	movl	(%rcx), %r9d
+	cmpl	(%rdx), %r9d
+	jne	8f
+	testl	$~8, %r9d			/* two numbers, or two of true and false */
+	jne	8f
+	movq	8(%rcx), %rcx
+	cmpq	8(%rdx), %rcx
+	sete	%al
+	movzbl	%al, %eax
+	cmpl	$'!', %r8d
+	jne	9f
+	xorl	$1, %eax
+	ret
+1:	xorl	%eax, %eax
+	cmpq	$0, 8(%rdi)
+	setne	%al
+	ret
+8:	movl	$-1, %eax
+9:	ret
 
 /* is the condition rdi always true: true, 1, 1==1, not false? > eax */
 	.type	rk_always, @function
@@ -11445,6 +11543,9 @@ rk_sigs:					/* what the functions of the language take: i I  j I or B  n I or F
 	.endr
 	.byte	0
 	.byte	0
+rk_getn: .string "get"
+rk_getfar: .string "E515: get: there is no element %ld, the list has %d"
+rk_div0: .string "E514: division by zero"
 rk_apart: .string "E318: `%c` has an F at one side and an I at the other: only a number that is written there is an F: 1.0, or to_float(n)"
 rk_split: .string "E318: `%c` has an F at one side, and at the other a division of two I, that drops what is after the point: 1/2 is 0. Write 1.0/2"
 rk_turned: .string "E325: `%s` is %s since line %d, and here it gets %s: a variable does not change its type. Give the new one another name"
