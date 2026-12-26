@@ -6,6 +6,7 @@ lyn install                      # to ~/.local, whole: lib/lyn and bin/lyn. Anot
 lyn qa                           # every test under $LYN_ROOT/tests, in parallel
 lyn qa -k 553 -t 5 -j 2 tests    # filter by path text, seconds per run, jobs
 lyn grep [-ivwnclqhrEFo] PATTERN [PATH...]  
+lyn doc str                      # docs from /// of a module; lyn doc --find TEXT searches a signature
 lyn debug app.lyn                # stop at the first statement
 lyn debug app.lyn 42 util_fn     # stop at line 42 and on entry to util_fn; after -- the arguments of the program
 ```
@@ -209,6 +210,11 @@ shares this terminal, `start` keeps pipes open and `leave` lets it go on alone.
 address, `https://` too: `web.fetch("GET", url, [], "", 20000)` gives the status and the body.
 `web.save(url, path, 60000)` brings a file: it follows redirections and uses the proxy of the system. All of them give a `Result`: `Ok` with it, or `Err` with the
 reason ([which](../std/README.md)).
+
+`wrapping_add`, `wrapping_sub` and `wrapping_mul` wrap at 64 bits. A normal `+`, `-` or `*` of the same values stops with `E513`.
+
+`std/yaml.lyn` and `std/xml.lyn` read a small document. `std/retry.lyn`, `std/rate.lyn` and `std/cache.lyn` try again, limit a rate, and keep a value until it ends.
+`std/jwt.lyn` makes and checks an HS256 token, and `jwt.token` reads random bytes. That cryptography has had no outside review.
 
 `std/hash.lyn` has SHA-256, 384 and 512, SHA-1, MD5, HMAC, PBKDF2 and base64; `std/scram.lyn` signs in
 with SCRAM. `std/tls.lyn` is a TLS client, 1.3 and 1.2 (ChaCha20-Poly1305 or

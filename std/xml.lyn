@@ -1,0 +1,92 @@
+m/xml
+
+/// #818: a small XML document. Elements, text, and attributes in double quotes. No namespaces declared apart, no DTD.
+///   n := xml.read(text)     [name, text, children, attributes] or [] when it is not this XML
+///   children are nodes of the same shape. attributes is a map.
+
+f/skip(s:S,i:I)>I{
+  @i<str_len(s){
+    c:=str_slice(s,i,i+1)
+    ?c!=" " and c!="\n" and c!="\t" and c!="\r"{^i}
+    i=i+1
+  }
+  ^i
+}
+f/name_at(s:S,i:I)>S{
+  a:=i
+  @i<str_len(s){
+    c:=str_slice(s,i,i+1)
+    ?str_find("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-",c)<0{^str_slice(s,a,i)}
+    i=i+1
+  }
+  ^str_slice(s,a,i)
+}
+/// [node, next] or [[], i] when broken
+f/node(s:S,i:I)>L{
+  i=skip(s,i)
+  ?i>=str_len(s) or str_slice(s,i,i+1)!="<" {^[ [],i]}
+  i=i+1
+  name:=name_at(s,i)
+  ?name==""{^[ [],i]}
+  i=i+str_len(name)
+  attrs:=map_new()
+  @true{
+    i=skip(s,i)
+    ?i>=str_len(s){^[ [],i]}
+    c:=str_slice(s,i,i+1)
+    ?c=="/"{
+      ?i+1<str_len(s) and str_slice(s,i+1,i+2)==">"{^[ [name,"",[],attrs], i+2]}
+      ^[ [],i]
+    }
+    ?c==">"{
+      i=i+1
+      break
+    }
+    an:=name_at(s,i)
+    ?an==""{^[ [],i]}
+    i=skip(s,i+str_len(an))
+    ?i>=str_len(s) or str_slice(s,i,i+1)!="="{^[ [],i]}
+    i=skip(s,i+1)
+    ?i>=str_len(s) or str_slice(s,i,i+1)!="\""{^[ [],i]}
+    i=i+1
+    e:=str_find(str_slice(s,i,str_len(s)),"\"")
+    ?e<0{^[ [],i]}
+    attrs=map_set(attrs,an,str_slice(s,i,i+e))
+    i=i+e+1
+  }
+  text:=""
+  kids:=[]
+  @i<str_len(s){
+    ?str_slice(s,i,i+1)=="<"{
+      ?i+1<str_len(s) and str_slice(s,i+1,i+2)=="/"{
+        end:=name_at(s,i+2)
+        ?end!=name{^[ [],i]}
+        i=i+2+str_len(end)
+        i=skip(s,i)
+        ?i>=str_len(s) or str_slice(s,i,i+1)!=">"{^[ [],i]}
+        ^[ [name,str_trim(text),kids,attrs], i+1]
+      }
+      inner:=node(s,i)
+      ?len(get(inner,0))==0{^inner}
+      kids=push(kids,get(inner,0))
+      i=get(inner,1)
+    }:{
+      text=str_concat(text,str_slice(s,i,i+1))
+      i=i+1
+    }
+  }
+  ^[ [],i]
+}
+.f/read(text:S)>L{
+  got:=node(text,0)
+  ^get(got,0)
+}
+.f/child(n:L,name:S)>L{
+  kids:=get(n,2)
+  i:=0
+  @i<len(kids){
+    ?get(get(kids,i),0)==name{^get(kids,i)}
+    i=i+1
+  }
+  ^[]
+}

@@ -1,0 +1,18 @@
+m/retry
+
+/// #819: try again, with a wait that doubles. The function gives true when it is done.
+///   retry.go(4, 10, step)     up to 4 tries, 10 ms before the second, then 20, then 40
+
+.f/go(n:I,wait:I,step:Fn)>B/io{
+  i:=0
+  w:=wait
+  @i<n{
+    ?step()==true{^true}
+    i=i+1
+    ?i<n{
+      r:=sleep_ms(w)
+      w=w*2
+    }
+  }
+  ^false
+}

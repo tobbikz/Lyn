@@ -1,0 +1,17 @@
+// expect: letter: true
+// expect: comment: true
+// expect: find: true
+// #800: lyn doc prints /// of a module, and --find searches a signature
+m/doc_test
+i/sys
+i/proc
+f/yes(b:B)>S{?b{^"true"} ^"false"}
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  a:=proc.run([me,"doc","str"],[],"",20000)
+  out:=get(a,1)
+  print(str_concat("letter: ",yes(get(a,0)=="0" and str_contains(out,"letter"))))
+  print(str_concat("comment: ",yes(str_contains(out,"The letter at byte"))))
+  b:=proc.run([me,"doc","--find","letter"],[],"",20000)
+  print(str_concat("find: ",yes(get(b,0)=="0" and str_contains(get(b,1),"letter"))))
+}

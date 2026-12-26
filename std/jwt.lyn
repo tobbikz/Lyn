@@ -1,0 +1,69 @@
+m/jwt
+i/hash
+i/sys
+
+/// #820: JWT with HS256, and tokens from the system random bytes.
+/// Own cryptography: it has had no outside review.
+///   t := jwt.sign(payload, key)     payload is a JSON object as text
+///   jwt.check(t, key)               true when the signature is the one of that key
+///   jwt.token(16)                   16 random bytes, as hex
+
+f/b64url(s:S)>S{
+  t:=str_replace(str_replace(s,"+","-"),"/","_")
+  @str_len(t)>0 and str_slice(t,str_len(t)-1,str_len(t))=="="{t=str_slice(t,0,str_len(t)-1)}
+  ^t
+}
+f/bytes(s:S)>I/io,ffi{
+  b:=ffi_call(ffi_sym(0,"strdup"),[s])
+  ^b
+}
+.f/sign(payload:S,key:S)>S/io,ffi{
+  ?json_ok(payload)==false{^""}
+  head:=b64url(hash.text64("{\"alg\":\"HS256\",\"typ\":\"JWT\"}"))
+  body:=b64url(hash.text64(payload))
+  msg:=str_join([head,body],".")
+  kb:=bytes(key)
+  mb:=bytes(msg)
+  mac:=hash.mac(256,kb,str_len(key),mb,str_len(msg))
+  sig:=b64url(hash.base64(mac,32))
+  r:=ffi_free(mac)
+  r=ffi_free(kb)
+  r=ffi_free(mb)
+  ^str_join([msg,sig],".")
+}
+.f/check(token:S,key:S)>B/io,ffi{
+  parts:=str_split(token,".")
+  ?len(parts)!=3{^false}
+  want:=sign(payload_of(get(parts,1)),key)
+  ?want==""{^false}
+  ^want==token
+}
+f/payload_of(body:S)>S/io,ffi{
+  pad:=body
+  @str_len(pad)-str_len(pad)/4*4!=0{pad=str_concat(pad,"=")}
+  raw:=str_replace(str_replace(pad,"-","+"),"_","/")
+  got:=hash.from64(raw)
+  s:=""
+  i:=0
+  @i<get(got,1){
+    s=str_concat(s,str_chr(ffi_get(get(got,0),i,1)))
+    i=i+1
+  }
+  r:=ffi_free(get(got,0))
+  ^s
+}
+.f/token(n:I)>S/io,ffi{
+  ?n<1{^""}
+  fd:=sys.open("/dev/urandom")
+  ?fd<0{^""}
+  b:=ffi_mem(n+1)
+  got:=0
+  @got<n{
+    k:=ffi_call(ffi_sym(0,"read"),[fd,b+got,n-got])
+    ?k<=0{got=n k=0}:{got=got+k}
+  }
+  r:=sys.close(fd)
+  s:=hash.hex(b,n)
+  r=ffi_free(b)
+  ^s
+}

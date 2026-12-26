@@ -1,0 +1,15 @@
+// expect: check: true
+// expect: other key: false
+// expect: token: true
+// #820: a token is made and checked. Own cryptography, no outside review.
+m/jwt_test
+i/jwt
+f/yes(b:B)>S{?b{^"true"} ^"false"}
+f/main()>U/io{
+  t:=jwt.sign("{\"sub\":\"lyn\"}","secret")
+  print(str_concat("check: ",yes(jwt.check(t,"secret"))))
+  print(str_concat("other key: ",yes(jwt.check(t,"other"))))
+  a:=jwt.token(8)
+  b:=jwt.token(8)
+  print(str_concat("token: ",yes(str_len(a)==16 and a!=b)))
+}

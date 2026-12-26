@@ -1,0 +1,81 @@
+m/doc
+i/sys
+/// doc MODULE | doc --find TEXT   docs from /// of a module, or signatures that contain TEXT
+f/root()>S/io{
+  r:=env_get("LYN_ROOT")
+  ?r!=""{^r}
+  me:=sys.full("/proc/self/exe")
+  ^str_slice(me,0,str_find(me,"/target/"))
+}
+f/file_of(name:S)>S/io,fs{
+  ?file_exists(name){^name}
+  ?str_find(name,".lyn")<0{
+    a:=str_concat(name,".lyn")
+    ?file_exists(a){^a}
+    b:=sys.join(sys.join(root(),"std"),a)
+    ?file_exists(b){^b}
+    c:=sys.join(sys.join(root(),"src/lang"),a)
+    ?file_exists(c){^c}
+  }
+  ^""
+}
+f/show(path:S)>I/io,fs{
+  lines:=str_split(read_file(path),"\n")
+  docs:=[]
+  i:=0
+  n:=0
+  @i<len(lines){
+    s:=get(lines,i)
+    ?str_find(s,"///")==0{docs=push(docs,str_trim(str_slice(s,3,str_len(s))))}
+    ?str_find(s,".f/")==0 or str_find(s,"f/")==0{
+      r:=sys.line(s)
+      j:=0
+      @j<len(docs){
+        r=sys.line(str_concat("  ",get(docs,j)))
+        j=j+1
+      }
+      n=n+1
+      docs=[]
+    }
+    ?str_find(s,".f/")!=0 and str_find(s,"f/")!=0 and str_find(s,"///")!=0{docs=[]}
+    i=i+1
+  }
+  ^n
+}
+f/walk(dir:S,text:S)>I/io,fs{
+  xs:=sys.names_in(dir)
+  i:=0
+  hits:=0
+  @i<len(xs){
+    name:=get(xs,i)
+    ?str_find(name,".lyn")==str_len(name)-4{
+      path:=sys.below(dir,name)
+      lines:=str_split(read_file(path),"\n")
+      j:=0
+      @j<len(lines){
+        s:=get(lines,j)
+        ?str_find(s,text)>=0 and (str_find(s,".f/")==0 or str_find(s,"f/")==0){
+          r:=sys.line(str_join([path,s],": "))
+          hits=hits+1
+        }
+        j=j+1
+      }
+    }
+    i=i+1
+  }
+  ^hits
+}
+f/main()>U/io,fs{
+  a:=args()
+  ?len(a)==0{r:=sys.fail("doc MODULE | doc --find TEXT")}
+  ?get(a,0)=="--find"{
+    ?len(a)!=2{r:=sys.fail("doc --find TEXT")}
+    n:=walk(sys.join(root(),"std"),get(a,1))+walk(sys.join(root(),"src/lang"),get(a,1))
+    ?n==0{r:=sys.fail(str_concat("no signature has ",get(a,1)))}
+    exit(0)
+  }
+  path:=file_of(get(a,0))
+  ?path==""{r:=sys.fail(str_concat("no module ",get(a,0)))}
+  n:=show(path)
+  ?n==0{r:=sys.fail(str_concat(path," has no function"))}
+}

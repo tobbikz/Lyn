@@ -1,0 +1,20 @@
+// expect: -9223372036854775808
+// expect: 9223372036854775807
+// expect: -2
+// expect: E513
+// #856: wrapping stays by name, and a normal sum still overflows
+m/wrapping
+i/proc
+i/sys
+f/main()>U/io,fs{
+  print(wrapping_add(9223372036854775807,1))
+  print(wrapping_sub(0-9223372036854775807-1,1))
+  print(wrapping_mul(9223372036854775807,2))
+  d:=sys.own_tmp("wrapping")
+  file:=sys.join(d,"over.lyn")
+  w:=write_file(file,"m/over\nf/main()>U/io{print(1+9223372036854775807)}\n")
+  r:=proc.run([sys.full("/proc/self/exe"),file],[],"",20000)
+  s:=get(r,1)
+  ?str_contains(s,"E513"){print("E513")}:{print(s)}
+  gone:=sys.remove_tree(d)
+}

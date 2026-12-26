@@ -1,0 +1,81 @@
+m/yaml
+
+/// #818: a small YAML document. Maps, lists, texts, whole numbers, true and false.
+/// Indent is two spaces. A line `#` is a comment. Not anchors, not several documents.
+///   m := yaml.read(text)     a map, or [] when the text is not this YAML
+
+f/num(s:S)>B{
+  ?s==""{^false}
+  i:=0
+  ?str_slice(s,0,1)=="-"{i=1}
+  ?i>=str_len(s){^false}
+  @i<str_len(s){
+    c:=str_slice(s,i,i+1)
+    ?str_find("0123456789",c)<0{^false}
+    i=i+1
+  }
+  ^true
+}
+f/val(s:S)>S{
+  t:=str_trim(s)
+  ?str_len(t)>=2 and str_slice(t,0,1)=="\"" and str_slice(t,str_len(t)-1,str_len(t))=="\""{^str_slice(t,1,str_len(t)-1)}
+  ^t
+}
+f/indent(s:S)>I{
+  i:=0
+  @i<str_len(s) and str_slice(s,i,i+1)==" "{i=i+1}
+  ^i
+}
+/// read lines from i at this indent; returns [value, next line]
+f/block(lines:L[S],i:I,ind:I)>L{
+  ?i>=len(lines){^[map_new(),i]}
+  s:=get(lines,i)
+  ?str_find(str_trim(s),"- ")==0 or str_trim(s)=="-"{
+    xs:=[]
+    @i<len(lines){
+      s=get(lines,i)
+      ?str_trim(s)=="" or str_find(str_trim(s),"#")==0{i=i+1}
+      :{
+        ?indent(s)!=ind or str_find(str_trim(s),"-")!=0{^ [xs,i]}
+        rest:=str_trim(str_slice(str_trim(s),1,str_len(str_trim(s))))
+        ?rest==""{
+          inner:=block(lines,i+1,ind+2)
+          xs=push(xs,get(inner,0))
+          i=get(inner,1)
+        }:{
+          xs=push(xs,val(rest))
+          i=i+1
+        }
+      }
+    }
+    ^[xs,i]
+  }
+  m:=map_new()
+  @i<len(lines){
+    s=get(lines,i)
+    t:=str_trim(s)
+    ?t=="" or str_find(t,"#")==0{i=i+1}
+    :{
+      ?indent(s)!=ind{^[m,i]}
+      c:=str_find(t,":")
+      ?c<0{^[ [],i]}
+      key:=str_trim(str_slice(t,0,c))
+      rest:=str_trim(str_slice(t,c+1,str_len(t)))
+      ?rest==""{
+        inner:=block(lines,i+1,ind+2)
+        m=map_set(m,key,get(inner,0))
+        i=get(inner,1)
+      }:{
+        m=map_set(m,key,val(rest))
+        i=i+1
+      }
+    }
+  }
+  ^[m,i]
+}
+.f/read(text:S)>M{
+  got:=block(str_split(text,"\n"),0,0)
+  v:=get(got,0)
+  ?str_find(json_stringify(v),"{")!=0{^map_new()}
+  ^v
+}
