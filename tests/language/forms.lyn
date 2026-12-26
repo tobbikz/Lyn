@@ -1,0 +1,32 @@
+// expect: 7
+// expect: 2
+// expect: 3
+// expect: 4
+// expect: 2
+// expect: 5
+// expect: 3
+// #808: r/, e/, Some, None, Ok, Err, |x|, i/ and ret, each in a program that runs.
+m/forms
+i/forms_mod
+r/P{x:I}
+e/K{A B(I)}
+f/cap(n:I)>I@post{ret<=10}{
+  ?n>10{^10}
+  ^n
+}
+f/main()>U/io{
+  p:=P{x:forms_mod.n()}
+  k:=B(2)
+  o:=Some(3)
+  z:=None
+  r:=Ok(4)
+  e:=Err("no")
+  h:=|x|x+4
+  print(p.x)
+  #k{B(v)>{print(v)} A>{print(0)}}
+  #o{Some(v)>{print(v)} None>{print(0)}}
+  #r{Ok(v)>{print(v)} Err(t)>{print(0)}}
+  #e{Err(t)>{print(2)} Ok(v)>{print(0)}}
+  ?z==None{print(h(1))}
+  print(cap(3))
+}

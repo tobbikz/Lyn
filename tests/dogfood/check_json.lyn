@@ -1,0 +1,19 @@
+// expect: ok
+// #798: lyn --check --json FILE prints JSON and does not open a file named --json. The mistake has code, file, line, column and message.
+m/check_json
+i/sys
+i/proc
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("check_json")
+  file:=sys.join(d,"a.lyn")
+  t:=write_file(file,"m/a\nf/main()>U/io{\n  print(y)\n}\n")
+  r:=proc.run([me,"--check","--json",file],[],"",20000)
+  said:=get(r,1)
+  good:=get(r,0)=="1" and str_contains(said,"open --json")==false
+  %k~["\"code\"","\"file\"","\"line\"","\"column\"","\"message\"","\"fix\"","E311"]{
+    ?str_contains(said,k)==false{good=false}
+  }
+  k2:=sys.remove_tree(d)
+  ?good{print("ok")}:{print(said)}
+}

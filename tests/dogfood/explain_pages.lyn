@@ -1,0 +1,75 @@
+// expect: ok
+// limit: 120
+// #799: lyn explain CODE prints the cause and both examples, and each example is run.
+m/explain_pages
+i/sys
+i/proc
+f/ok(s:S)>V[S,path]{
+  ?s==""{^"a"}
+  ^s
+}
+f/run(me:S,how:S,file:S)>L[S]/io{
+  ?how=="c"{^proc.run([me,"--check",file],[],"",20000)}
+  ?how=="s"{^proc.run([me,"--safe-check",file],[],"",20000)}
+  ?how=="harness"{^proc.run([me,"harness",file],[],"",20000)}
+  ^proc.run([me,file],[],"",20000)
+}
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("explain_pages")
+  bad:=0
+  codes:=["E300"]
+  ?len(codes)==1{codes=[]}
+  r:=proc.run([me,"explain","E311"],[],"",20000)
+  ?str_contains(get(r,1),"cause:")==false or str_contains(get(r,1),"bad:")==false or str_contains(get(r,1),"good:")==false{
+    bad=bad+1
+    print(get(r,1))
+  }
+  %code~["E300","E301","E303","E304","E305","E306","E307","E308","E309","E310","E311","E312","E313","E314","E315","E317","E318","E319","E320","E321","E322","E323","E324","E325","E326","E327","E328","E329","E330","E331","E332","E333","E334","E340","E341","E342","E343","E503","E504","E505","E506","E507","E508","E509","E513","E514","E515","E516","E517","E518","E519","E540","E541","E542","E545","E546","E547","E560","E561","E570","E571","E572"]{
+    said:=get(proc.run([me,"explain",code],[],"",20000),1)
+    ?str_find(said,"cause: ")<0 or str_find(said,"\nbad:\n")<0 or str_find(said,"\ngood:\n")<0{
+      bad=bad+1
+      print(str_concat("no page ",code))
+    }
+    ?code=="E314"{t:=write_file(sys.join(d,"other.lyn"),"m/other\nf/hidden()>I{^1}\n.f/shown()>I{^2}\n")}
+    ?code!="E314" and code!="E326"{t:=write_file(sys.join(d,"other.lyn"),"m/other\n.f/hidden()>I{^1}\n.f/shown()>I{^2}\n")}
+    ?code=="E326"{
+      t:=write_file(sys.join(d,"other.lyn"),"m/other\n.f/shown()>I{^2}\n")
+      t=write_file(sys.join(d,"two.lyn"),"m/other\n.f/x()>I{^1}\n")
+    }
+    badpart:=str_slice(said,str_find(said,"\nbad:\n")+6,str_find(said,"\ngood:\n"))
+    goodpart:=str_slice(said,str_find(said,"\ngood:\n")+7,str_len(said))
+    how:="c"
+    ?str_contains(" E312 E324 E503 E504 E505 E506 E507 E508 E509 E513 E514 E515 E516 E517 E519 E541 E545 E546 E547 E560 E561 ",str_concat(str_concat(" ",code)," ")){how="r"}
+    ?str_contains(" E570 E571 E572 ",str_concat(str_concat(" ",code)," ")){how="s"}
+    ?code=="E540" or code=="E542"{how="harness"}
+    ?code=="E331"{how="alone"}
+    file:=sys.join(d,"a.lyn")
+    ?code=="E331"{
+      t=write_file(file,goodpart)
+      exe:=sys.join(d,"a.exe")
+      made:=proc.run([me,"--alone",file,exe],[],"",20000)
+      got:=proc.run([exe,"--eval","/x/tools/markup.lyn","html"],[],"",20000)
+      ?get(made,0)!="0" or str_contains(get(got,1),code)==false{
+        bad=bad+1
+        print(str_join(["bad",code,get(made,1),get(got,1)]," "))
+      }
+    }
+    ?code!="E331"{
+      t=write_file(file,badpart)
+      got:=run(me,how,file)
+      ?str_contains(get(got,1),code)==false{
+        bad=bad+1
+        print(str_join(["bad",code,get(got,0),get(got,1)]," "))
+      }
+    }
+    t=write_file(file,goodpart)
+    got=run(me,how,file)
+    ?get(got,0)!="0"{
+      bad=bad+1
+      print(str_join(["good",code,get(got,0),get(got,1)]," "))
+    }
+  }
+  k:=sys.remove_tree(d)
+  ?bad==0{print("ok")}
+}

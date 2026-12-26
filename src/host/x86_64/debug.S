@@ -778,10 +778,145 @@ dbg_src_to:
 	ret
 	.size	dbg_src_to, .-dbg_src_to
 
+/* dbg(x): file, line, expression and value on stderr, and x again (#853) */
+	.globl	h_dbg
+	.type	h_dbg, @function
+h_dbg:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	subq	$600, %rsp
+	movl	$1, %edi
+	call	sp_need
+	xorl	%edi, %edi
+	movq	%rsp, %rdx
+	call	sp_eval
+	call	run_marks
+	movslq	call_depth(%rip), %rax
+	leaq	run_loc_arr(%rip), %rcx
+	movl	(%rcx,%rax,4), %edi
+	andl	$0x7fffffff, %edi
+	leaq	d_q(%rip), %r12
+	xorl	%r13d, %r13d
+	testl	%edi, %edi
+	je	1f
+	call	dbg_unpack
+	movq	%rax, %r12
+	movl	%edx, %r13d
+1:	leaq	d_q(%rip), %r14
+	movq	%r12, %rdi
+	movl	%r13d, %esi
+	leaq	48(%rsp), %rdx
+	call	dbg_expr
+	testq	%rax, %rax
+	je	2f
+	movq	%rax, %r14
+2:	movq	%rsp, %rdi
+	call	dbg_show
+	movq	%rax, %rbx
+	movq	stderr(%rip), %rdi
+	leaq	d_dbg(%rip), %rsi
+	movq	%r12, %rdx
+	movl	%r13d, %ecx
+	movq	%r14, %r8
+	movq	%rbx, %r9
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	/* give the value back */
+	movq	%r15, %rdi
+	movq	%rsp, %rsi
+	movl	$5, %ecx
+	rep movsq
+	addq	$600, %rsp
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	h_dbg, .-h_dbg
+
+/* rdi file, esi line, rdx buffer of 512 > rax expression, or 0 */
+dbg_expr:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	movq	%rdx, %r13
+	movb	$0, (%r13)
+	testl	%esi, %esi
+	jle	9f
+	movl	%esi, %r12d
+	leaq	d_r(%rip), %rsi
+	call	fopen@PLT
+	testq	%rax, %rax
+	je	9f
+	movq	%rax, %rbx
+	movl	$1, 504(%r13)
+1:	movq	%r13, %rdi
+	movl	$500, %esi
+	movq	%rbx, %rdx
+	call	fgets@PLT
+	testq	%rax, %rax
+	je	2f
+	cmpl	%r12d, 504(%r13)
+	je	3f
+	incl	504(%r13)
+	jmp	1b
+2:	movq	%rbx, %rdi
+	call	fclose@PLT
+	xorl	%eax, %eax
+	jmp	9f
+3:	movq	%rbx, %rdi
+	call	fclose@PLT
+	movq	%r13, %rdi
+	leaq	d_dbgat(%rip), %rsi
+	call	strstr@PLT
+	testq	%rax, %rax
+	je	9f
+	leaq	4(%rax), %r12
+	xorl	%ebx, %ebx
+	movq	%r12, %rdi
+4:	movzbl	(%rdi), %eax
+	testl	%eax, %eax
+	je	5f
+	cmpl	$'(', %eax
+	jne	6f
+	incl	%ebx
+6:	cmpl	$')', %eax
+	jne	7f
+	decl	%ebx
+	js	5f
+7:	incq	%rdi
+	jmp	4b
+5:	movb	$0, (%rdi)
+	movq	%r12, %rax
+	jmp	8f
+9:	xorl	%eax, %eax
+8:	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+
+/* rdi Val > rax text */
+dbg_show:
+	pushq	%rbx
+	movq	%rdi, %rbx
+	cmpl	$2, (%rbx)
+	jne	1f
+	movq	16(%rbx), %rax
+	popq	%rbx
+	ret
+1:	movq	%rbx, %rdi
+	call	surf_jstr
+	popq	%rbx
+	ret
+
 	.bss
 d_mark:	.skip	4
 	.section	.rodata
 d_q:	.string	"?"
+d_dbg:	.string	"%s:%d: %s = %s\n"
+d_dbgat: .string "dbg("
 d_sigs:	.byte	11, 7, 8, 4, 6, 0		/* SEGV BUS FPE ILL ABRT */
 d_in:	.string " (in fn %s.%s)"
 d_crash: .string "lyn: internal error: signal %d"
