@@ -34,9 +34,11 @@ f/main()>U/io,fs{
   /// images are only for Linux, and made there
   ?win==true or here==true{
     r=sys.line(str_concat("built ",out))
+    r=sys.line(str_concat(str_int(get(sys.look(out,true),1))," bytes"))
     exit(0)
   }
   ok:=sys.remove_tree(str_concat(out,".images"))
   ?proc.run_here([sys.full(out),"--images"],[])!=0{r=sys.fail("its images could not be made")}
   r=sys.line(str_concat("built ",out))
+  r=sys.line(str_concat(str_int(get(sys.look(out,true),1))," bytes"))
 }

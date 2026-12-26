@@ -1,23 +1,40 @@
 m/which
 i/sys
 /// which NAME...             where a program is
-f/main()>U/io{
+f/main()>U/io,fs{
   p:=args()
   dirs:=str_split(env_get("PATH"),":")
   bad:=0
   i:=0
   @i<len(p){
-    found:=false
-    j:=0
-    @j<len(dirs){
-      ?found==false{?sys.can_run(sys.join(get(dirs,j),get(p,i)))==true{
-        r:=sys.line(sys.join(get(dirs,j),get(p,i)))
-        found=true
-      }}
-      j=j+1
+    name:=get(p,i)
+    ?lyn_cmd(name){
+      r:=sys.line(str_concat("lyn ",name))
+    }:{
+      found:=false
+      j:=0
+      @j<len(dirs){
+        ?found==false{?sys.can_run(sys.join(get(dirs,j),name))==true{
+          r:=sys.line(sys.join(get(dirs,j),name))
+          found=true
+        }}
+        j=j+1
+      }
+      ?found==false{
+        r:=say(str_concat("lyn: there is no ",name))
+        bad=1
+      }
     }
-    ?found==false{bad=1}
     i=i+1
   }
   exit(bad)
+}
+f/lyn_cmd(name:S)>B/io,fs{
+  ?name=="qa" or name=="debug" or name=="prof" or name=="stat"{^true}
+  ^file_exists(sys.join(str_concat(lyn_root(),"/tools/cmd"),str_concat(name,".lyn")))
+}
+f/lyn_root()>S/io{
+  r:=env_get("LYN_ROOT")
+  ?r!=""{^r}
+  ^str_slice(sys.full("/proc/self/exe"),0,str_find(sys.full("/proc/self/exe"),"/target/"))
 }
