@@ -59,6 +59,19 @@ m/num
   ^Some(v)
 }
 f/of_json(s:S)>F{^json_parse(s)}
+/// #583: the number in the text, or the one given when the text is not a number
+.f/int_or(s:S,otherwise:I)>I{
+  #int(s){
+    Some(v)>{^v}
+    _>{^otherwise}
+  }
+}
+.f/float_or(s:S,otherwise:F)>F{
+  #float(s){
+    Some(v)>{^v}
+    _>{^otherwise}
+  }
+}
 /// where the digits that begin at i end
 f/digits(s:S,i:I)>I{
   @i<str_len(s) and str_contains("0123456789",str_slice(s,i,i+1)){i=i+1}
