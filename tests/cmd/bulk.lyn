@@ -44,7 +44,8 @@ f/main()>U/io,fs{
   xs:=sys.names_in(cmds)
   i:=0
   @i<len(xs){
-    bad=bad+same(get(xs,i),run([l,"--check",sys.join(cmds,get(xs,i))],""),"0|check ok\n")
+    got:=run([l,"--check",sys.join(cmds,get(xs,i))],"")
+    ?str_find(got,"0|")==0 and str_contains(got,"check ok") and str_contains(got,"failed")==false{bad=bad+0}:{bad=bad+same(get(xs,i),got,"0|check ok\n")}
     i=i+1
   }
   d:=str_concat("/tmp/lyn_bulk_test_",str_int(sys.pid()))

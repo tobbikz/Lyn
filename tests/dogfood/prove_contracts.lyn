@@ -1,0 +1,42 @@
+// expect: proved
+// expect: checked at run time
+// expect: failed
+// expect: index proved
+// expect: index checked at run time
+// expect: index failed
+// A constant call can prove or fail a range or an index before the run. A value from outside stays until the run (#697).
+m/prove_contracts
+i/sys
+i/proc
+
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp(str_concat("prove",str_int(sys.pid())))
+  gone:=sys.remove_tree(d)
+  made:=sys.mkdir(d)
+  good:=sys.join(d,"good.lyn")
+  bad:=sys.join(d,"bad.lyn")
+  run:=sys.join(d,"run.lyn")
+  iget:=sys.join(d,"iget.lyn")
+  ibad:=sys.join(d,"ibad.lyn")
+  irun:=sys.join(d,"irun.lyn")
+  w:=write_file(good,"m/good\nf/small(n:I)>I @pre{n<3}{^n}\nf/main()>U/io{print(small(1))}\n")
+  w=write_file(bad,"m/bad\nf/small(n:I)>I @pre{n<3}{^n}\nf/main()>U/io{print(small(9))}\n")
+  w=write_file(run,"m/run\nf/small(n:I)>I @pre{n<3}{^n}\nf/main()>U/io{n:=1\nprint(small(n))}\n")
+  w=write_file(iget,"m/iget\nf/main()>U/io{print(get([4,5],1))}\n")
+  w=write_file(ibad,"m/ibad\nf/main()>U/io{print(get([4,5],3))}\n")
+  w=write_file(irun,"m/irun\nf/main()>U/io{xs:=[4,5]\nprint(get(xs,1))}\n")
+  a:=proc.run([me,"--check",good],[],"",20000)
+  b:=proc.run([me,"--check",bad],[],"",20000)
+  c:=proc.run([me,"--check",run],[],"",20000)
+  ia:=proc.run([me,"--check",iget],[],"",20000)
+  ib:=proc.run([me,"--check",ibad],[],"",20000)
+  ic:=proc.run([me,"--check",irun],[],"",20000)
+  gone=sys.remove_tree(d)
+  ?str_contains(get(a,1),"proved"){print("proved")}:{print(get(a,1))}
+  ?str_contains(get(c,1),"checked at run time"){print("checked at run time")}:{print(get(c,1))}
+  ?str_contains(get(b,1),"failed") and get(b,0)!="0"{print("failed")}:{print(get(b,1))}
+  ?str_contains(get(ia,1),"proved"){print("index proved")}:{print(get(ia,1))}
+  ?str_contains(get(ic,1),"checked at run time"){print("index checked at run time")}:{print(get(ic,1))}
+  ?str_contains(get(ib,1),"failed") and get(ib,0)!="0"{print("index failed")}:{print(get(ib,1))}
+}

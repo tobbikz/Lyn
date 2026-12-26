@@ -146,9 +146,9 @@ There is one way to run: each function becomes machine code at its first call. T
 | **hot-patch** | `lyn --hot-patch base patch` | “What would this patch change?” — no run | Checks the patch and counts the functions that change |
 
 ```bash
-lyn "$LYN_VAULT/corpus/hello.lyn"
-lyn --check "$LYN_VAULT/corpus/hello.lyn"
-lyn --aot "$LYN_VAULT/corpus/hello.lyn" -o /tmp/hi && /tmp/hi
+lyn corpus/hello.lyn
+lyn --check corpus/hello.lyn
+lyn --aot corpus/hello.lyn -o /tmp/hi && /tmp/hi
 ```
 
 ```mermaid
@@ -232,17 +232,22 @@ flowchart TB
 
 ## Prove it (measured)
 
+These commands run from a clone of this repo:
+
 ```bash
-"$LYN_VAULT/scripts/show_30s.sh"
-"$LYN_VAULT/scripts/f_lang_10_compile_lean.sh"
-"$LYN_VAULT/scripts/f_lang_10b_compile_lean.sh"
-"$LYN_VAULT/scripts/f_asm_99_smoke.sh"
-"$LYN" "$LYN_VAULT/corpus/autodiff_ten.lyn"          # → 2
-"$LYN_VAULT/scripts/f_ml_03e_smoke.sh"
-"$LYN_VAULT/scripts/f_tl_01_fmt_smoke.sh"
-"$LYN_VAULT/scripts/f_lang_local_closed.sh"         # PQC+QPU local; HW/HSM → #459/#460
-"$LYN_VAULT/scripts/f_lang_11_aot_assert_smoke.sh"
+lyn corpus/hello.lyn
+lyn --check corpus/hello.lyn
+lyn qa
 ```
+
+Every older `$LYN_VAULT` use is listed here, and none of them is a proof a reader can run from git:
+- the Prove it commands that called `$LYN_VAULT` scripts
+- the pack-kernel line that said the kernels were outside this repo
+- the Top-10 pack-asm table and the vault commands under it
+- `src/front/README.md`, which named `$LYN_VAULT/scripts/build_lyn_fs.sh`
+
+Those claims are gone. The commands above run from a clone.
+
 
 ---
 
@@ -253,7 +258,7 @@ Two things — do not mix the claims:
 | Path | What it is | vs C |
 |------|------------|------|
 | **`.lyn`** | `lyn file.lyn` or `lyn --aot`: the same machine code | Faster than C `-O3` in 33 of the 35 programs of the table below and the same in the two last ones, and faster than Rust `opt-level=3` in 34; the other ones are said there. Also against C and Rust made for the processor of the test, in 33 of the 35 |
-| **Pack kernels** | Hand-written asm, outside of this repo (`$LYN_VAULT`) · #508 | Beats C++ and Rust on Top-10 (table of 2026-12-17). It says nothing about programs in Lyn |
+| **Pack kernels** | Were outside this repo. The Top-10 table is gone: its sources are not published here |
 
 Measured 2026-12-23, the best of 11 runs of each, 2 cores, start of the program included. Whole numbers of Lyn say when they do not fit and lists when a
 place is not there; those of C and Rust as measured here do not say the first one. The programs are in `tests/bench`. The C is `gcc -O3` 13 and the Rust
@@ -338,37 +343,8 @@ for one another is done eight rounds in a row, with no copy that is not needed. 
 `lyn build`, that makes Lyn with Lyn: 150 ms, and 905 before. The commands (`lyn cat`, `lyn grep`, `lyn wc`...) with a small file: half of the time of those
 of GNU.
 
-### Hot-path Top-10 (pack asm · fair three-way)
+The Top-10 pack-asm table is not here. Its scripts were outside this repo, so a clone could not repeat those numbers.
 
-Same algorithms in **Lyn pack asm · C++ (`-O3`) · Rust (`opt-level=3`)** — wall (median of 7, `taskset -c 0`). Suite: [#508](https://github.com/tobbikz/Lyn/issues/508) · `f_speed_algo10_bench.sh`. Same N/algos. No C stand-in. Sieve = 5× reps.
-
-**Δ%** = `(1 − lyn/other) × 100`. Positive = Lyn faster.
-
-| KPI | Lyn | C++ | Rust | vs C++ | vs Rust | Verdict |
-|-----|-----|-----|------|--------|---------|---------|
-| **Compile loop** wall | ~21 ms | ~28 ms *(gcc)* | ~48 ms | **+25%** | **+56%** | win |
-| **Compile loop** RSS | ~22 MB | ~38 MB | ~183 MB | **+42%** | **+88%** | win |
-| **Ops binary size** | ~13 KB | ~27 KB | ~479 KB | **+52%** | **+97%** | win |
-| **Hot kernels** | ratio &lt; 1.0 | baseline | baseline | **win** | **win** | win |
-| **1 · Sort** | ~0.30 ms | ~1.76 ms | ~0.65 ms | **+83%** | **+53%** | win |
-| **2 · Binary search** | ~3.85 ms | ~15.7 ms | ~5.11 ms | **+76%** | **+25%** | win |
-| **3 · Hash map** | ~0.36 ms | ~2.65 ms | ~2.20 ms | **+87%** | **+84%** | win |
-| **4 · BFS** | ~0.024 ms | ~0.033 ms | ~0.049 ms | **+28%** | **+51%** | win |
-| **5 · DFS** | ~0.008 ms | ~0.047 ms | ~0.130 ms | **+83%** | **+94%** | win |
-| **6 · Matmul** | ~0.21 ms | ~0.42 ms | ~0.42 ms | **+50%** | **+50%** | win |
-| **7 · Sieve** ×5 | ~0.22 ms | ~0.63 ms | ~1.38 ms | **+65%** | **+84%** | win |
-| **8 · String search** | ~2.13 ms | ~41.4 ms | ~4.68 ms | **+95%** | **+54%** | win |
-| **9 · CRC32** | ~0.086 ms | ~7.73 ms | ~4.10 ms | **+99%** | **+98%** | win |
-| **10 · SAXPY** | ~0.040 ms | ~0.062 ms | ~0.062 ms | **+36%** | **+36%** | win |
-
-**All Top-10 win** vs C++ and Rust (strict `lyn < other`, median-of-7; 16/16 gate loops). This table is **pack asm**, not programs in Lyn.
-
-```bash
-"$LYN_VAULT/scripts/f_speed_algo10_bench.sh"
-"$LYN_VAULT/scripts/f_lang_10_compile_lean.sh"
-"$LYN_VAULT/scripts/f_speed_product_bench.sh"
-"$LYN_VAULT/scripts/f_super_mem_bench.sh"
-```
 
 ---
 

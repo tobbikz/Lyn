@@ -1,0 +1,54 @@
+// expect: fuzz ok
+// Damaged programs end with an error. They do not signal 11 and they do not hang (#793).
+m/fuzz_check
+i/sys
+i/proc
+
+f/bad(r:L)>B{
+  ?get(r,0)=="139" or str_contains(get(r,1),"signal 11"){^true}
+  ?get(r,0)==""{^true}
+  ^false
+}
+f/one(me:S,path:S)>I/io,fs{
+  r:=proc.run([me,"--check",path],[],"",8000)
+  ?bad(r){^1}
+  r=proc.run([me,path],[],"",8000)
+  ?bad(r){^1}
+  ^0
+}
+f/text(me:S,dir:S,name:S,body:S)>I/io,fs{
+  p:=sys.join(dir,name)
+  w:=write_file(p,body)
+  ^one(me,p)
+}
+f/many(ch:S,n:I)>S{
+  s:=ch
+  @str_len(s)<n{s=str_concat(s,s)}
+  ^str_slice(s,0,n)
+}
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  root:=env_get("LYN_ROOT")
+  d:=sys.own_tmp(str_concat("fuzz",str_int(sys.pid())))
+  gone:=sys.remove_tree(d)
+  made:=sys.mkdir(d)
+  badn:=0
+  corpus:=sys.join(root,"corpus/fuzz")
+  names:=list_dir(corpus)
+  i:=0
+  @i<len(names){
+    badn=badn+one(me,sys.join(corpus,get(names,i)))
+    i=i+1
+  }
+  badn=badn+text(me,d,"empty.lyn","m/a\n")
+  badn=badn+text(me,d,"paren.lyn","m/a\nf/main(\n")
+  badn=badn+text(me,d,"nop.lyn","print(1)\n")
+  badn=badn+text(me,d,"get.lyn","m/a\nf/main()>U/io{print(get(1,2))}\n")
+  badn=badn+text(me,d,"at.lyn","m/a\nf/main()>U/io{@@@}\n")
+  deep:=str_concat(str_concat("m/p\nf/main()>U/io{print(",many("(",200000)),str_concat(many(")",200000),")}\n"))
+  badn=badn+text(me,d,"parens.lyn",deep)
+  js:=str_concat("m/j\nf/main()>U/io{print(json_ok(\"",str_concat(many("[",200000),"\"))}\n"))
+  badn=badn+text(me,d,"json.lyn",js)
+  gone=sys.remove_tree(d)
+  ?badn==0{print("fuzz ok")}:{print("fuzz failed")}
+}

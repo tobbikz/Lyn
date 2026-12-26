@@ -1,0 +1,30 @@
+// expect: LF kept
+// expect: CRLF kept
+// A file keeps the line ends it was written with. A mismatch names the file (#1041).
+m/line_ends
+i/sys
+i/proc
+
+f/same(path:S,want:S)>B/io,fs{
+  got:=read_file(path)
+  ^got==want
+}
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp(str_concat("line_ends",str_int(sys.pid())))
+  gone:=sys.remove_tree(d)
+  made:=sys.mkdir(d)
+  lf:=sys.join(d,"lf.txt")
+  cr:=sys.join(d,"crlf.txt")
+  lf2:=sys.join(d,"lf2.txt")
+  cr2:=sys.join(d,"crlf2.txt")
+  w:=write_file(lf,"a\nb\n")
+  w=write_file(cr,"a\r\nb\r\n")
+  a:=proc.run([me,"cat",lf],[],"",20000)
+  b:=proc.run([me,"cat",cr],[],"",20000)
+  w=write_file(lf2,get(a,1))
+  w=write_file(cr2,get(b,1))
+  ?same(lf,"a\nb\n") and same(lf2,"a\nb\n"){print("LF kept")}:{print(str_concat("line ends changed: ",lf))}
+  ?same(cr,"a\r\nb\r\n") and same(cr2,"a\r\nb\r\n"){print("CRLF kept")}:{print(str_concat("line ends changed: ",cr))}
+  gone=sys.remove_tree(d)
+}

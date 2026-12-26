@@ -5,7 +5,7 @@
 No C authoring. Do **not** revive `Lyn-vault/bootstrap/lyn.c`.
 
 ```bash
-"$LYN_VAULT/scripts/build_lyn_fs.sh"
+lyn build
 ```
 
 Further FE work: patch `fe.S` directly, or self-host in `.lyn` — never a new `.c` frontend.

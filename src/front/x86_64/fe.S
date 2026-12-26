@@ -10194,6 +10194,386 @@ nat_e507: leaq	.Lenv_ovf(%rip), %rdi
 	.string	"hot-patch ok: %d functions change, %d are new\n"
 .LCsc_ok:
 	.string	"safe-check ok"
+/* --check: a range or an index that a constant call decides is said now (#697) */
+	.section	.rodata
+pv_proved:	.string	"proved"
+pv_failed:	.string	"failed: %s"
+pv_runtime:	.string	"checked at run time"
+pv_get:		.string	"get"
+	.text
+	.type	pv_int, @function
+pv_int:
+	testq	%rdi, %rdi
+	je	2f
+	cmpl	$0, (%rdi)
+	jne	2f
+	movq	8(%rdi), %rax
+	clc
+	ret
+2:	stc
+	ret
+
+/* rdi a comparison, rsi the callee, rdx the argument list, ecx how many > eax 1 true, 0 false, -1 not decided */
+	.type	pv_cmp, @function
+pv_cmp:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	pushq	%r15
+	movq	%rdi, %rbx
+	movq	%rsi, %r12
+	movq	%rdx, %r13
+	movl	%ecx, %r14d
+	cmpl	$5, (%rbx)
+	jne	8f
+	movq	48(%rbx), %rdi
+	movq	56(%rbx), %r15
+	cmpl	$2, (%rdi)
+	jne	1f
+	movq	%r15, %rdi
+	call	pv_int
+	jc	8f
+	movq	%rax, %r15
+	movq	48(%rbx), %rdi
+	jmp	2f
+1:	call	pv_int
+	jc	8f
+	movq	%rax, %r9
+	cmpl	$2, (%r15)
+	jne	8f
+	movq	%r15, %rdi
+	movq	%r9, %r15
+	/* the name is on the right: swap the sense later */
+	movb	$1, %r8b
+	jmp	3f
+2:	xorb	%r8b, %r8b
+3:	movq	16(%rdi), %r10
+	xorl	%r11d, %r11d
+4:	cmpl	32(%r12), %r11d
+	jge	8f
+	movslq	%r11d, %rax
+	shlq	$4, %rax
+	addq	24(%r12), %rax
+	movq	(%rax), %rdi
+	movq	%r10, %rsi
+	pushq	%r8
+	pushq	%r9
+	pushq	%r10
+	pushq	%r11
+	call	qcmp
+	popq	%r11
+	popq	%r10
+	popq	%r9
+	popq	%r8
+	testl	%eax, %eax
+	je	5f
+	incl	%r11d
+	jmp	4b
+5:	cmpl	%r14d, %r11d
+	jge	8f
+	movslq	%r11d, %rax
+	movq	(%r13,%rax,8), %rdi
+	call	pv_int
+	jc	8f
+	movq	%rax, %rcx
+	movzbl	64(%rbx), %eax
+	testb	%r8b, %r8b
+	je	6f
+	cmpb	$60, %al
+	jne	66f
+	movb	$62, %al
+	jmp	6f
+66:	cmpb	$62, %al
+	jne	67f
+	movb	$60, %al
+	jmp	6f
+67:	cmpb	$76, %al
+	jne	68f
+	movb	$71, %al
+	jmp	6f
+68:	cmpb	$71, %al
+	jne	6f
+	movb	$76, %al
+6:
+	cmpb	$60, %al
+	jne	61f
+	cmpq	%r15, %rcx
+	setl	%al
+	jmp	7f
+61:	cmpb	$62, %al
+	jne	62f
+	cmpq	%r15, %rcx
+	setg	%al
+	jmp	7f
+62:	cmpb	$76, %al
+	jne	63f
+	cmpq	%r15, %rcx
+	setle	%al
+	jmp	7f
+63:	cmpb	$71, %al
+	jne	64f
+	cmpq	%r15, %rcx
+	setge	%al
+	jmp	7f
+64:	cmpb	$61, %al
+	jne	65f
+	cmpq	%r15, %rcx
+	sete	%al
+	jmp	7f
+65:	cmpb	$33, %al
+	jne	8f
+	cmpq	%r15, %rcx
+	setne	%al
+7:	movzbl	%al, %eax
+	jmp	9f
+8:	movl	$-1, %eax
+9:	popq	%r15
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+
+	.type	pv_say, @function
+pv_say:
+	pushq	%rbp
+	movq	%rsp, %rbp
+	andq	$-16, %rsp
+	movq	%rsi, %rdx
+	movq	%rdi, %rsi
+	leaq	pv_fmt(%rip), %rdi
+	xorl	%eax, %eax
+	call	printf@PLT
+	movq	%rbp, %rsp
+	popq	%rbp
+	ret
+
+/* rdi a call */
+	.type	pv_call, @function
+pv_call:
+	pushq	%rbx
+	pushq	%r12
+	movq	%rdi, %rbx
+	movq	24(%rbx), %rdi
+	leaq	pv_get(%rip), %rsi
+	call	qcmp
+	testl	%eax, %eax
+	jne	1f
+	cmpl	$2, 40(%rbx)
+	jne	9f
+	movq	32(%rbx), %rax
+	movq	8(%rax), %rdi
+	call	pv_int
+	jc	2f
+	movq	%rax, %rcx
+	movq	32(%rbx), %rax
+	movq	(%rax), %rdi
+	cmpl	$7, (%rdi)
+	jne	2f
+	movl	80(%rdi), %edx
+	cmpq	%rdx, %rcx
+	jae	3f
+	testq	%rcx, %rcx
+	js	3f
+	leaq	pv_proved(%rip), %rdi
+	leaq	pv_get(%rip), %rsi
+	call	pv_say
+	jmp	9f
+3:	leaq	pv_failed(%rip), %rdi
+	xorl	%eax, %eax
+	leaq	pv_get(%rip), %rsi
+	call	die
+2:	leaq	pv_runtime(%rip), %rdi
+	leaq	pv_get(%rip), %rsi
+	call	pv_say
+	jmp	9f
+1:	movq	24(%rbx), %rdi
+	call	find_fn
+	testq	%rax, %rax
+	je	9f
+	movq	%rax, %r12
+	cmpq	$0, 48(%rax)
+	je	4f
+	movq	48(%rax), %rdi
+	movq	%r12, %rsi
+	movq	32(%rbx), %rdx
+	movl	40(%rbx), %ecx
+	pushq	%r12
+	call	pv_cmp
+	popq	%r12
+	cmpl	$0, %eax
+	jl	5f
+	jg	6f
+	leaq	pv_failed(%rip), %rdi
+	movq	8(%r12), %rsi
+	xorl	%eax, %eax
+	call	die
+6:	leaq	pv_proved(%rip), %rdi
+	movq	8(%r12), %rsi
+	call	pv_say
+	jmp	4f
+5:	leaq	pv_runtime(%rip), %rdi
+	movq	8(%r12), %rsi
+	call	pv_say
+4:	cmpq	$0, 56(%r12)
+	je	9f
+	leaq	pv_runtime(%rip), %rdi
+	movq	8(%r12), %rsi
+	call	pv_say
+9:	popq	%r12
+	popq	%rbx
+	ret
+
+	.type	pv_expr, @function
+pv_expr:
+	testq	%rdi, %rdi
+	je	9f
+	pushq	%rbx
+	pushq	%r12
+	movq	%rdi, %rbx
+	movl	(%rbx), %eax
+	cmpl	$3, %eax
+	jne	1f
+	movq	%rbx, %rdi
+	call	pv_call
+	xorl	%r12d, %r12d
+2:	cmpl	40(%rbx), %r12d
+	jge	8f
+	movq	32(%rbx), %rax
+	testq	%rax, %rax
+	je	8f
+	movq	(%rax,%r12,8), %rdi
+	call	pv_expr
+	incl	%r12d
+	jmp	2b
+1:	cmpl	$7, %eax
+	jne	4f
+	xorl	%r12d, %r12d
+5:	cmpl	80(%rbx), %r12d
+	jge	8f
+	movq	72(%rbx), %rax
+	testq	%rax, %rax
+	je	8f
+	movq	(%rax,%r12,8), %rdi
+	call	pv_expr
+	incl	%r12d
+	jmp	5b
+4:	cmpl	$4, %eax
+	je	3f
+	cmpl	$5, %eax
+	jne	8f
+3:	movq	48(%rbx), %rdi
+	call	pv_expr
+	movq	56(%rbx), %rdi
+	call	pv_expr
+8:	popq	%r12
+	popq	%rbx
+9:	ret
+
+	.type	pv_stmts, @function
+pv_stmts:
+	testl	%esi, %esi
+	jle	9f
+	testq	%rdi, %rdi
+	je	9f
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	movq	%rdi, %rbx
+	movl	%esi, %r12d
+1:	decl	%r12d
+	js	8f
+	movq	16(%rbx), %rdi
+	call	pv_expr
+	movq	24(%rbx), %rdi
+	call	pv_expr
+	movq	120(%rbx), %rdi
+	call	pv_expr
+	movq	32(%rbx), %rdi
+	movl	40(%rbx), %esi
+	call	pv_stmts
+	movq	48(%rbx), %rdi
+	movl	56(%rbx), %esi
+	call	pv_stmts
+	movq	64(%rbx), %rdi
+	movl	72(%rbx), %esi
+	call	pv_stmts
+	xorl	%r13d, %r13d
+2:	cmpl	104(%rbx), %r13d
+	jge	7f
+	movq	88(%rbx), %rax
+	testq	%rax, %rax
+	je	7f
+	movq	96(%rbx), %rdx
+	testq	%rdx, %rdx
+	je	7f
+	movq	(%rax,%r13,8), %rdi
+	movl	(%rdx,%r13,4), %esi
+	call	pv_stmts
+	incl	%r13d
+	jmp	2b
+7:	subq	$-128, %rbx
+	jmp	1b
+8:	popq	%r13
+	popq	%r12
+	popq	%rbx
+9:	ret
+
+	.type	prove_contracts, @function
+prove_contracts:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	movq	$0, %r13
+	xorl	%r12d, %r12d
+0:	cmpl	nfns(%rip), %r12d
+	jge	3f
+	movslq	%r12d, %rax
+	imulq	$96, %rax, %rax
+	addq	fns(%rip), %rax
+	movq	8(%rax), %rdi
+	leaq	.LC85(%rip), %rsi
+	pushq	%rax
+	call	qcmp
+	popq	%rdx
+	testl	%eax, %eax
+	jne	4f
+	movq	(%rdx), %r13
+	jmp	3f
+4:	incl	%r12d
+	jmp	0b
+3:	testq	%r13, %r13
+	je	9f
+	xorl	%r12d, %r12d
+1:	cmpl	nfns(%rip), %r12d
+	jge	9f
+	movslq	%r12d, %rax
+	imulq	$96, %rax, %rax
+	addq	fns(%rip), %rax
+	movq	%rax, %rbx
+	movq	(%rbx), %rax
+	movq	%rax, chk_mod(%rip)
+	testq	%rax, %rax
+	je	2f
+	movq	%rax, %rdi
+	movq	%r13, %rsi
+	call	qcmp
+	testl	%eax, %eax
+	jne	2f
+	movq	80(%rbx), %rdi
+	movl	88(%rbx), %esi
+	call	pv_stmts
+2:	incl	%r12d
+	jmp	1b
+9:	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+	.section	.rodata
+pv_fmt:	.string	"%s %s\n"
+pv_lang:	.string	"src/lang"
+pv_std:	.string	"/std/"
 	.section	.text.startup,"ax",@progbits
 	.p2align 4
 	.globl	main
@@ -10975,6 +11355,7 @@ main:
 	/* all of its functions are made: names that are nobody's are seen there */
 	leaq	32(%rsp), %rdi
 	call	vn_run
+	call	prove_contracts
 	leaq	.LC257(%rip), %rdi
 	call	puts@PLT
 	movq	176(%rsp), %rbp

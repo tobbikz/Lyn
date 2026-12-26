@@ -37,6 +37,7 @@ It says all the mistakes in one run, up to 20, each one once, and ends with 1; t
 mistake what that statement gives is of nobody knows what type, so nothing is said that only comes from it. A function, a type or a variable that nobody has is said once in each function that uses it, at
 the first place. When something cannot be read (`line 7, column 3: ..`) it goes on at the next line that begins with `f/`, `.f/`, `r/`, `e/` or `i/`, and types are not looked at; after a letter that
 Lyn does not have, or a text that is not closed, nothing more of that file is read. Where a text from outside gets to (`E340`) is looked at when there is no other mistake.
+`lyn --check` says `proved`, `failed`, or `checked at run time` for a range or an index it can see. A failed constant range stops the check.
 
 `E300` a function that does not exist · `E303` a wrong number of arguments, built-ins too · `E304` `break` or `continue` outside of a loop ·
 `E311` an effect (`/io`, `/fs`, `/net`) that a called function has and this one does not declare, or a name that nothing gives a value to.
@@ -138,6 +139,8 @@ A line of a test that begins with `qa-note: ` is not looked at: when the test pa
 messages the checker has and how many have no program that shows them. That test fails with more than 0, so a new rule comes with its program.
 
 `tests/language` has the language, `tests/dogfood` what programs of ours found, `tests/cmd` the commands. Benchmarks: `lyn bench`.
+A test of `rand.seed` runs twice. A mismatch names the seed. `lyn cat` keeps LF and CRLF, and a mismatch names the file.
+`tests/dogfood/fuzz_check.lyn` checks damaged programs: an error is fine, signal 11 and a hang are not. The known cases are in `corpus/fuzz`.
 
 ## Errors
 
