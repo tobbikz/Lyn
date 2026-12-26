@@ -7,7 +7,7 @@ f/root()>S/io{
   me:=sys.full("/proc/self/exe")
   ^str_slice(me,0,str_find(me,"/target/"))
 }
-f/main()>U/io,fs{
+f/main()>U/io,fs,ffi{
   a:=args()
   q:=sys.hush()
   n:=5
@@ -32,7 +32,19 @@ f/main()>U/io,fs{
       j=j+1
     }
     times=sys.sort(times,true)
-    k:=sys.line(str_join([sys.right(str_replace(get(xs,i),".lyn",""),10),sys.left(get(times,n/2),6)," ms"],""))
+    usual:=get(times,n/2)
+    memo:=[]
+    put:=ffi_int(ffi_sym(0,"setenv"),["LYN_MEMO","0",1])
+    j=0
+    @j<n{
+      t:=now_ms()
+      r=proc_run([bin],"")
+      memo=push(memo,str_int(now_ms()-t))
+      j=j+1
+    }
+    put=ffi_int(ffi_sym(0,"unsetenv"),["LYN_MEMO"])
+    memo=sys.sort(memo,true)
+    k:=sys.line(str_join([sys.right(str_replace(get(xs,i),".lyn",""),10),sys.left(usual,6)," ms",sys.left(get(memo,n/2),6)," ms"],""))
     ok:=sys.unlink(bin)
     ok=sys.unlink(str_concat(bin,".aot.S"))
     i=i+1

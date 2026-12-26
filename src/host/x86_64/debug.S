@@ -599,8 +599,20 @@ dbg_stmt:
 5:	incl	%r14d
 	jmp	4b
 .Lds_p:
-	/* innermost binding of the name in this call */
-	movl	env_n(%rip), %ebx
+	/* innermost binding of the name in this call. `p NAME KEY` prints one key of a map */
+	movq	%r14, %rdi
+	leaq	d_sp(%rip), %rsi
+	call	strcspn@PLT
+	leaq	(%r14,%rax), %r13
+	cmpb	$0, (%r13)
+	je	7f
+	movb	$0, (%r13)
+	incq	%r13
+	movq	%r13, %rdi
+	leaq	d_sp(%rip), %rsi
+	call	strspn@PLT
+	addq	%rax, %r13
+7:	movl	env_n(%rip), %ebx
 5:	decl	%ebx
 	leaq	run_env_arr(%rip), %rax
 	cmpl	(%rax,%r12,4), %ebx
@@ -614,8 +626,14 @@ dbg_stmt:
 	call	strcmp@PLT
 	testl	%eax, %eax
 	jne	5b
+	cmpb	$0, (%r13)
+	jne	8f
 	movl	%ebx, %edi
 	call	dbg_var
+	jmp	.Lds_prompt
+8:	movl	%ebx, %edi
+	movq	%r13, %rsi
+	call	dbg_key
 	jmp	.Lds_prompt
 6:	leaq	d_unb(%rip), %rdi
 	movq	%r14, %rsi
@@ -666,6 +684,68 @@ dbg_add_bp:
 9:	popq	%rbx
 	ret
 	.size	dbg_add_bp, .-dbg_add_bp
+
+/* edi = env index, rsi = key: one value of a map, or that the key is not there */
+	.type	dbg_key, @function
+dbg_key:
+	pushq	%rbp
+	movq	%rsp, %rbp
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	andq	$-16, %rsp
+	movq	%rsi, %r13
+	movslq	%edi, %rdi
+	leaq	(%rdi,%rdi,2), %rbx
+	salq	$4, %rbx
+	addq	env(%rip), %rbx
+	movq	(%rbx), %r12
+	addq	$8, %rbx
+	movl	(%rbx), %eax
+	cmpl	$48, %eax
+	je	1f
+	cmpl	$12, %eax
+	je	1f
+	leaq	d_nomap(%rip), %rdi
+	movq	%r12, %rsi
+	xorl	%eax, %eax
+	call	printf@PLT
+	jmp	9f
+1:	xorl	%r14d, %r14d
+3:	cmpl	32(%rbx), %r14d
+	jge	2f
+	movq	16(%rbx), %rax
+	movslq	%r14d, %rcx
+	movq	(%rax,%rcx,8), %rdi
+	movq	%r13, %rsi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	je	4f
+	incl	%r14d
+	jmp	3b
+4:	movslq	%r14d, %rax
+	leaq	(%rax,%rax,4), %rsi
+	shlq	$3, %rsi
+	addq	24(%rbx), %rsi
+	movq	%rsi, %rdi
+	call	surf_jstr
+	movq	%rax, %rdi
+	call	puts@PLT
+	jmp	9f
+2:	leaq	d_nokey(%rip), %rdi
+	movq	%r13, %rsi
+	movq	%r12, %rdx
+	xorl	%eax, %eax
+	call	printf@PLT
+9:	leaq	-32(%rbp), %rsp
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	popq	%rbp
+	ret
+	.size	dbg_key, .-dbg_key
 
 /* edi = env index: "name = value" */
 	.type	dbg_var, @function
@@ -809,10 +889,12 @@ d_true:	.string	"true\n"
 d_false: .string	"false\n"
 d_tag:	.string	"<value, tag %d>\n"
 d_unb:	.string	"  no variable `%s` here\n"
+d_nokey: .string "  no key `%s` in `%s`\n"
+d_nomap: .string "  `%s` is no map\n"
 d_won:	.string	"  showing the cost of each step"
 d_woff:	.string	"  step cost off"
 d_bpset: .string	"  breakpoint at %s\n"
-d_help:	.string	"  s step   n next (over calls)   c continue   b LINE|FN breakpoint\n  l locals   p NAME print   t trace of calls\n  m measure: time, memory, disk, network   w cost of each step on/off   q quit   (empty line repeats)"
+d_help:	.string	"  s step   n next (over calls)   c continue   b LINE|FN breakpoint\n  l locals   p NAME print   p NAME KEY one key of a map   t trace of calls\n  m measure: time, memory, disk, network   w cost of each step on/off   q quit   (empty line repeats)"
 
 	.bss
 	.align	8

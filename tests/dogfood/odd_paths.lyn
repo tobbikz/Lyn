@@ -14,8 +14,9 @@ f/main()>U/io,fs{
   me:=sys.full("/proc/self/exe")
   d:=sys.own_tmp("odd_paths")
   bad:=0
-  %how~["--check","--fmt","--safe-check","prof","debug"]{bad=bad+try([me,how,d],"",str_concat("1|lyn: open ",d))}
-  bad=bad+try([me,"--fmt","--compact",d],"",str_concat("1|lyn: open ",d))
+  %how~["--check","--safe-check","prof","debug"]{bad=bad+try([me,how,d],"",str_concat("1|lyn: open ",d))}
+  bad=bad+try([me,"--fmt",d],"","0|")
+  bad=bad+try([me,"--fmt","--compact",d],"","0|")
   bad=bad+try([me,d],"",str_concat("1|lyn: open ",d))
   ok:=sys.mkdir(sys.join(d,"inner.lyn"))
   file:=sys.join(d,"a.lyn")

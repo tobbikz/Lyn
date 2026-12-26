@@ -28,6 +28,8 @@ fm_so:	.skip	4				/* the same of the last one that is no comment, also of lines 
 fm_cr:	.skip	4				/* the last line ended in \r\n */
 	.globl	fm_only
 fm_only: .skip	4				/* for load_pipeline: read, and no more */
+fm_disk: .skip	4				/* a folder writes each file, and does not print it */
+fm_path: .skip	8
 	.text
 
 /* the byte al goes to what is written. Only rax rcx are lost */
@@ -597,6 +599,7 @@ fmt_file:
 	subq	$8, %rsp
 	movl	%esi, fm_compact(%rip)
 	movq	%rdi, %rbx
+	movq	%rdi, fm_path(%rip)
 	call	read_file
 	movq	%rax, %r12
 	movq	%rax, %rdi
@@ -662,13 +665,30 @@ fmt_file:
 	jne	.Lfm_not
 4:	addq	$32, %r15
 	jmp	1b
-5:	movq	fm_out(%rip), %rdi
+5:	cmpl	$0, fm_disk(%rip)
+	jne	6f
+	movq	fm_out(%rip), %rdi
 	movl	$1, %esi
 	movq	fm_n(%rip), %rdx
 	movq	stdout(%rip), %rcx
 	call	fwrite@PLT
 	movq	stdout(%rip), %rdi
 	call	fflush@PLT
+	jmp	7f
+6:	movq	fm_path(%rip), %rdi
+	leaq	.Lfm_w(%rip), %rsi
+	call	fopen@PLT
+	testq	%rax, %rax
+	je	8f
+	movq	%rax, %rbx
+	movq	fm_out(%rip), %rdi
+	movl	$1, %esi
+	movq	fm_n(%rip), %rdx
+	movq	%rbx, %rcx
+	call	fwrite@PLT
+	movq	%rbx, %rdi
+	call	fclose@PLT
+7:
 	addq	$8, %rsp
 	popq	%r15
 	popq	%r14
@@ -678,10 +698,112 @@ fmt_file:
 	popq	%rbx
 	ret
 .Lfm_not:
+	cmpl	$0, fm_disk(%rip)
+	jne	9f
 	leaq	.Lfm_bad(%rip), %rdi
 	movl	%r12d, %esi
 	xorl	%eax, %eax
 	call	die
+9:	leaq	.Lfm_badf(%rip), %rdi
+	movq	fm_path(%rip), %rsi
+	movl	%r12d, %edx
+	xorl	%eax, %eax
+	call	die
+8:	leaq	.Lfm_nowrite(%rip), %rdi
+	movq	fm_path(%rip), %rsi
+	xorl	%eax, %eax
+	call	die
 	.size	fmt_file, .-fmt_file
+
+/* rdi the path, esi 1 --compact. A file prints. A folder writes each .lyn in it (#1052). */
+	.globl	fmt_path
+	.type	fmt_path, @function
+fmt_path:
+	pushq	%rbx
+	pushq	%rbp
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	subq	$160, %rsp
+	movq	%rdi, %rbx
+	movl	%esi, %ebp
+	movl	$0, fm_disk(%rip)
+	movq	%rbx, %rdi
+	movq	%rsp, %rsi
+	call	stat@PLT
+	testl	%eax, %eax
+	jne	1f
+	movl	24(%rsp), %eax
+	andl	$0170000, %eax
+	cmpl	$0040000, %eax
+	jne	1f
+	movl	$1, fm_disk(%rip)
+	movq	%rbx, %rdi
+	call	opendir@PLT
+	testq	%rax, %rax
+	je	1f
+	movq	%rax, %r12
+2:	movq	%r12, %rdi
+	call	readdir@PLT
+	testq	%rax, %rax
+	je	3f
+	leaq	19(%rax), %r13
+	cmpb	$'.', (%r13)
+	je	2b
+	movq	%r13, %rdi
+	call	strlen@PLT
+	cmpq	$4, %rax
+	jbe	2b
+	leaq	(%r13,%rax), %r14
+	cmpb	$'.', -4(%r14)
+	jne	2b
+	cmpb	$'l', -3(%r14)
+	jne	2b
+	cmpb	$'y', -2(%r14)
+	jne	2b
+	cmpb	$'n', -1(%r14)
+	jne	2b
+	/* folder/name */
+	movq	%rbx, %rdi
+	call	strlen@PLT
+	movq	%rax, %r14
+	movq	%r13, %rdi
+	call	strlen@PLT
+	leaq	2(%r14,%rax), %rdi
+	call	malloc@PLT
+	movq	%rax, 144(%rsp)
+	movq	%rax, %rdi
+	movq	%rbx, %rsi
+	call	strcpy@PLT
+	movq	144(%rsp), %rdi
+	addq	%r14, %rdi
+	movb	$'/', (%rdi)
+	incq	%rdi
+	movq	%r13, %rsi
+	call	strcpy@PLT
+	movq	144(%rsp), %rdi
+	movl	%ebp, %esi
+	call	fmt_file
+	movq	144(%rsp), %rdi
+	call	free@PLT
+	jmp	2b
+3:	movq	%r12, %rdi
+	call	closedir@PLT
+	movl	$0, fm_disk(%rip)
+	jmp	4f
+1:	movq	%rbx, %rdi
+	movl	%ebp, %esi
+	call	fmt_file
+4:	addq	$160, %rsp
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbp
+	popq	%rbx
+	ret
+	.size	fmt_path, .-fmt_path
 	.section .rodata
 .Lfm_bad: .string "--fmt: near line %d the program would not be the same: nothing was written. It is a fault of ours"
+.Lfm_badf: .string "--fmt: %s near line %d the program would not be the same: nothing was written"
+.Lfm_nowrite: .string "--fmt: cannot write %s"
+.Lfm_w: .string "w"

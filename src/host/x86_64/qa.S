@@ -166,6 +166,53 @@ slurp:
 	ret
 	.size	slurp, .-slurp
 
+/* rdi = path of a failed test: the command that runs only that file (#1022) */
+	.type	qa_again, @function
+qa_again:
+	pushq	%rbx
+	pushq	%r12
+	movq	%rdi, %r12
+	call	slurp
+	testq	%rax, %rax
+	je	1f
+	movq	%rax, %rbx
+	movq	%rbx, %rdi
+	leaq	q_seed(%rip), %rsi
+	call	strstr@PLT
+	testq	%rax, %rax
+	je	1f
+	leaq	8(%rax), %rdi
+2:	cmpb	$' ', (%rdi)
+	jne	3f
+	incq	%rdi
+	jmp	2b
+3:	cmpb	$'0', (%rdi)
+	jb	1f
+	cmpb	$'9', (%rdi)
+	ja	1f
+	leaq	q_again_seed(%rip), %rsi
+	movq	%rdi, %rdx
+4:	incq	%rdi
+	cmpb	$'0', (%rdi)
+	jb	5f
+	cmpb	$'9', (%rdi)
+	jbe	4b
+5:	movb	$0, (%rdi)
+	leaq	q_again_seed(%rip), %rdi
+	movq	%rdx, %rsi
+	movq	%r12, %rdx
+	xorl	%eax, %eax
+	call	printf@PLT
+	jmp	9f
+1:	leaq	q_again(%rip), %rdi
+	movq	%r12, %rsi
+	xorl	%eax, %eax
+	call	printf@PLT
+9:	popq	%r12
+	popq	%rbx
+	ret
+	.size	qa_again, .-qa_again
+
 /* rdi=dst rsi=src rdx=len: ASCII lower case, 16 bytes at a time */
 	.type	lower, @function
 lower:
@@ -492,6 +539,9 @@ lyn_qa_main:
 	leaq	q_fail(%rip), %rdi
 	xorl	%eax, %eax
 	call	printf@PLT
+	movq	qa_list(%rip), %rcx
+	movq	(%rcx,%rbx,8), %rdi
+	call	qa_again
 6:	incl	%ebx
 	jmp	.Lqm_rep
 .Lqm_sum:
@@ -1141,6 +1191,9 @@ q_quse:	.string	"usage: lyn qa [-j JOBS] [-t SECONDS] [-k TEXT] [PATH...]\n"
 q_tests: .string "%s/tests"
 q_none:	.string	"qa: no tests found"
 q_fail:	.string	"FAIL %s %s\n"
+q_again: .string "  lyn qa %s\n"
+q_again_seed: .string "  LYN_SEED=%s lyn qa %s\n"
+q_seed:	.string	"// seed: "
 q_sum:	.string	"qa: %d passed, %d failed (%d runs) in %lld ms, %d jobs\n"
 q_windows: .string "Windows"
 q_taken: .string "qa-taken: "

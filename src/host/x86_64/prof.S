@@ -516,7 +516,58 @@ prof_report:
 	leaq	(%r8,%rax,8), %rax
 	cmpq	$0, (%rax)			/* never called or already printed */
 	jle	3f
-	testl	%r13d, %r13d
+	cmpq	$0, prof_only(%rip)
+	je	21f
+	cmpl	nfns(%rip), %r12d
+	je	3f
+	pushq	%rax
+	pushq	%r8
+	movslq	%r12d, %rax
+	leaq	(%rax,%rax,2), %rax
+	shlq	$5, %rax
+	addq	fns(%rip), %rax
+	movq	8(%rax), %rdi
+	movq	prof_only(%rip), %rsi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	je	22f
+	movslq	%r12d, %rax
+	leaq	(%rax,%rax,2), %rax
+	shlq	$5, %rax
+	addq	fns(%rip), %rax
+	/* module.name */
+	movq	(%rax), %rdi
+	call	strlen@PLT
+	movq	%rax, %rcx
+	movq	prof_only(%rip), %rdi
+	movslq	%r12d, %rax
+	leaq	(%rax,%rax,2), %rax
+	shlq	$5, %rax
+	addq	fns(%rip), %rax
+	movq	(%rax), %rsi
+	movq	%rcx, %rdx
+	pushq	%rcx
+	pushq	%rax
+	call	strncmp@PLT
+	popq	%rdx
+	popq	%rcx
+	testl	%eax, %eax
+	jne	23f
+	movq	prof_only(%rip), %rax
+	cmpb	$'.', (%rax,%rcx)
+	jne	23f
+	leaq	1(%rax,%rcx), %rsi
+	movq	8(%rdx), %rdi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	jne	23f
+22:	popq	%r8
+	popq	%rax
+	jmp	21f
+23:	popq	%r8
+	popq	%rax
+	jmp	3f
+21:	testl	%r13d, %r13d
 	js	2f
 	movq	16(%rax), %rcx
 	cmpq	16(%r14), %rcx
@@ -564,6 +615,16 @@ prof_report:
 	decl	%r15d
 	jne	.Lpp_f
 .Lpp_l:
+	cmpq	$0, prof_only(%rip)
+	je	51f
+	cmpl	$15, %r15d
+	jne	51f
+	leaq	p_nofn(%rip), %rdi
+	movq	prof_only(%rip), %rsi
+	xorl	%eax, %eax
+	call	die
+51:	cmpq	$0, prof_only(%rip)
+	jne	.Lpp_out
 	cmpq	$0, p_ticks(%rip)
 	je	.Lpp_out
 	movq	%rbx, %rsi
@@ -880,6 +941,7 @@ p_fhead: .string "\n    self   total      calls   allocated  function\n"
 p_clos:	.string	"closures"
 p_closa: .string "all"
 p_frow:	.string	"  %5.1f%%  %5.1f%% %10lld %8.1f KB  %s.%s\n"
+p_nofn:	.string	"prof: no function `%s` in this run"
 p_lhead: .string "\n    self  line\n"
 p_lrow:	.string	"  %5.1f%%  %s:%d"
 p_shead: .string "            wall ms   best ms    cpu ms   peak MB   read KB  write KB   faults  switches   (median of %d)\n"
@@ -911,6 +973,8 @@ p_a0:	.skip	8
 p_s0:	.skip	R_SIZE
 p_s1:	.skip	R_SIZE
 prof_on: .skip	4
+	.globl	prof_only
+prof_only: .skip	8
 st_runs: .skip	4
 st_bin:	.skip	64
 st_asm:	.skip	80
