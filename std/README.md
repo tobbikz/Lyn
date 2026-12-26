@@ -11,6 +11,11 @@
 | `verify` | Verifiers that are ready, for what comes from outside — [VERIFY.md](../docs/VERIFY.md) |
 | `ai` | A question to a model of language; its answer is `Inf` |
 | `cli` | Typed `print_result` JSONL (#529) |
+| `pack` | Opens tar, gzip, zip. `pack.gzip` writes gzip; `pack.ungzip` gives the bytes again (#816) |
+| `unicode` | Category, case and NFC for ASCII, Latin-1, `ß`, and one combining mark on a e i o u n c y (#821). Not the whole of Unicode |
+| `set` | A set of texts on a map (#814) |
+| `omap` | An ordered map: the map of the language. `keys` gives the names in the order they came (#814) |
+| `queue` | A queue of texts: `put`, `front`, `pop` (#814) |
 
 Language core → [`../src/lang/`](../src/lang/).  
 Product law: [#530](https://github.com/tobbikz/Lyn/issues/530) — no Python/Rust product SSOT.

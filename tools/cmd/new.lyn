@@ -1,0 +1,19 @@
+m/new
+i/sys
+/// new NAME                  a project: README, main.lyn, src, tests, tools. Nothing is written if NAME is there
+f/main()>U/io,fs{
+  p:=args()
+  ?len(p)!=1{r:=sys.fail("new NAME")}
+  name:=get(p,0)
+  ?get(sys.look(name,true),0)!=0{r:=sys.fail(str_concat(name," is already there"))}
+  r:=sys.mkdirs(name)
+  r=sys.mkdirs(sys.join(name,"src"))
+  r=sys.mkdirs(sys.join(name,"tests"))
+  r=sys.mkdirs(sys.join(name,"tools"))
+  w:=write_file(sys.join(name,"README.md"),str_join(["# ",name,"\n\n`lyn main.lyn` runs it. `main` only starts and calls. The first concern is `greet.lyn`, beside `main`. The next concerns go in `src/`, one module each. A module imports only what it uses. Tests go in `tests/`. Commands go in `tools/`. `std/` is only for kits of this project. A file that grows past one concern is split.\n"],""))
+  w=write_file(sys.join(name,"main.lyn"),"m/main\ni/greet\nf/main()>U/io{\n  print(greet.hello())\n}\n")
+  w=write_file(sys.join(name,"greet.lyn"),"m/greet\n.f/hello()>S{^\"hello\"}\n")
+  w=write_file(sys.join(name,"src/more.lyn"),"m/more\n/// Another concern. main imports a module by the file beside it.\n.f/ready()>B{^true}\n")
+  w=write_file(sys.join(name,"tests/hello.lyn"),"// expect: hello\nm/hello\nf/main()>U/io{\n  print(\"hello\")\n}\n")
+  r=sys.line(name)
+}

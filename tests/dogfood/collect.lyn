@@ -1,0 +1,26 @@
+// expect: true true false
+// expect: a b
+// expect: 2 1
+// expect: b a
+// expect: one two 0
+// #814: a set, an ordered map, and a queue
+m/collect
+i/set
+i/omap
+i/queue
+f/yes(b:B)>S{?b{^"true"} ^"false"}
+f/main()>U/io{
+  s:=set.add(set.add(set.new(),"a"),"b")
+  s=set.add(s,"a")
+  print(str_join([yes(set.has(s,"a")),yes(set.has(s,"b")),yes(set.has(s,"c"))]," "))
+  print(str_join(set.names(s)," "))
+  m:=omap.put(omap.put(omap.new(),"b",2),"a",1)
+  print(str_join([str_int(omap.get(m,"b",0)),str_int(omap.get(m,"a",0))]," "))
+  print(str_join(omap.names(m)," "))
+  q:=queue.put(queue.put(queue.new(),"one"),"two")
+  a:=queue.front(q)
+  q=queue.pop(q)
+  b:=queue.front(q)
+  q=queue.pop(q)
+  print(str_join([a,b,str_int(queue.size(q))]," "))
+}

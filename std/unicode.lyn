@@ -1,0 +1,121 @@
+m/unicode
+
+/// #821: category, case and NFC for the letters this file names. It is not the whole of Unicode.
+/// ASCII, Latin-1 letters, ß and ẞ, and a letter with one combining mark on a e i o u n c y.
+///   unicode.category(s,i)   Lu Ll Nd Zs Po or Cn, of the letter at byte i
+///   unicode.upper(s)        capitals, and ß becomes SS
+///   unicode.lower(s)
+///   unicode.nfc(s)          a letter and its combining mark become one letter, for those marks
+
+f/cp(s:S,i:I)>I{^str_code(s,i)/8}
+f/wide(s:S,i:I)>I{
+  w:=str_code(s,i)-str_code(s,i)/8*8
+  ?w<1{^1}
+  ^w
+}
+f/letter(n:I)>S{^str_chr(n)}
+.f/category(s:S,i:I)>S{
+  ?i<0{^"Cn"}
+  ?i>=str_len(s){^"Cn"}
+  n:=cp(s,i)
+  ?n>=65 and n<=90{^"Lu"}
+  ?n>=97 and n<=122{^"Ll"}
+  ?n>=48 and n<=57{^"Nd"}
+  ?n==32{^"Zs"}
+  ?n>=192 and n<=214{^"Lu"}
+  ?n>=216 and n<=222{^"Lu"}
+  ?n>=224 and n<=246{^"Ll"}
+  ?n>=248 and n<=255{^"Ll"}
+  ?n==223{^"Ll"}
+  ?n==7838{^"Lu"}
+  ?n>=768 and n<=879{^"Mn"}
+  ^"Po"
+}
+f/up1(n:I)>S{
+  ?n==223{^"SS"}
+  ?n>=97 and n<=122{^str_chr(n-32)}
+  ?n>=224 and n<=246{^letter(n-32)}
+  ?n>=248 and n<=254{^letter(n-32)}
+  ?n==255{^letter(376)}
+  ^str_chr(n)
+}
+f/low1(n:I)>S{
+  ?n==7838{^"ß"}
+  ?n>=65 and n<=90{^str_chr(n+32)}
+  ?n>=192 and n<=214{^letter(n+32)}
+  ?n>=216 and n<=222{^letter(n+32)}
+  ?n==376{^letter(255)}
+  ^str_chr(n)
+}
+.f/upper(s:S)>S{
+  out:=""
+  i:=0
+  @i<str_len(s){
+    n:=cp(s,i)
+    ?n<128 and n!=223{out=str_concat(out,up1(n))}:{
+      ?n==223 or n==7838 or (n>=128 and n<256) or n==376{out=str_concat(out,up1(n))}:{out=str_concat(out,str_slice(s,i,i+wide(s,i)))}
+    }
+    i=i+wide(s,i)
+  }
+  ^out
+}
+.f/lower(s:S)>S{
+  out:=""
+  i:=0
+  @i<str_len(s){
+    n:=cp(s,i)
+    ?n<128{out=str_concat(out,low1(n))}:{
+      ?n==7838 or (n>=128 and n<256) or n==376{out=str_concat(out,low1(n))}:{out=str_concat(out,str_slice(s,i,i+wide(s,i)))}
+    }
+    i=i+wide(s,i)
+  }
+  ^out
+}
+/// the precomposed letter of base and mark, or 0
+f/joined(base:I,mark:I)>I{
+  ?mark==768{
+    ?base==65{^192} ?base==69{^200} ?base==73{^204} ?base==79{^210} ?base==85{^217}
+    ?base==97{^224} ?base==101{^232} ?base==105{^236} ?base==111{^242} ?base==117{^249}
+  }
+  ?mark==769{
+    ?base==65{^193} ?base==69{^201} ?base==73{^205} ?base==79{^211} ?base==85{^218} ?base==89{^221}
+    ?base==97{^225} ?base==101{^233} ?base==105{^237} ?base==111{^243} ?base==117{^250} ?base==121{^253}
+  }
+  ?mark==770{
+    ?base==65{^194} ?base==69{^202} ?base==73{^206} ?base==79{^212} ?base==85{^219}
+    ?base==97{^226} ?base==101{^234} ?base==105{^238} ?base==111{^244} ?base==117{^251}
+  }
+  ?mark==771{
+    ?base==65{^195} ?base==78{^209} ?base==79{^213}
+    ?base==97{^227} ?base==110{^241} ?base==111{^245}
+  }
+  ?mark==776{
+    ?base==65{^196} ?base==69{^203} ?base==73{^207} ?base==79{^214} ?base==85{^220}
+    ?base==97{^228} ?base==101{^235} ?base==105{^239} ?base==111{^246} ?base==117{^252} ?base==121{^255}
+  }
+  ?mark==807{
+    ?base==67{^199} ?base==99{^231}
+  }
+  ^0
+}
+.f/nfc(s:S)>S{
+  out:=""
+  i:=0
+  n:=str_len(s)
+  @i<n{
+    base:=cp(s,i)
+    w:=wide(s,i)
+    ?i+w<n{
+      mark:=cp(s,i+w)
+      one:=joined(base,mark)
+      ?one!=0{
+        out=str_concat(out,letter(one))
+        i=i+w+wide(s,i+w)
+        continue
+      }
+    }
+    out=str_concat(out,str_slice(s,i,i+w))
+    i=i+w
+  }
+  ^out
+}

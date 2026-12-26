@@ -1,0 +1,15 @@
+m/queue
+
+/// #814: a queue of texts. put adds at the end, front is the first that is still there, pop leaves it.
+r/Queue{xs:L[S] at:I}
+.f/new()>Queue{^Queue{xs:[] at:0}}
+.f/put(q:Queue,s:S)>Queue{^Queue{xs:push(q.xs,s) at:q.at}}
+.f/size(q:Queue)>I{^len(q.xs)-q.at}
+.f/front(q:Queue)>S{
+  ?size(q)==0{^""}
+  ^get(q.xs,q.at)
+}
+.f/pop(q:Queue)>Queue{
+  ?size(q)==0{^q}
+  ^Queue{xs:q.xs at:q.at+1}
+}

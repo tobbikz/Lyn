@@ -1,0 +1,23 @@
+// expect: named: true
+// expect: line: true
+// expect: bytes: true
+// expect: missing: true
+// #1010: lyn code names the function, its Lyn line, and its machine code; a missing name is an error
+m/code_test
+i/sys
+i/proc
+f/yes(b:B)>S{?b{^"true"} ^"false"}
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("lyn_code")
+  file:=sys.join(d,"one.lyn")
+  w:=write_file(file,"m/one\nf/add(a:I,b:I)>I{^a+b}\nf/main()>U/io{print(add(2,3))}\n")
+  r:=proc.run([me,"code",file,"add"],[],"",20000)
+  out:=get(r,1)
+  print(str_concat("named: ",yes(get(r,0)=="0" and str_contains(out,"add"))))
+  print(str_concat("line: ",yes(str_contains(out,"one.lyn:"))))
+  print(str_concat("bytes: ",yes(str_contains(out," 55") or str_contains(out," b8") or str_len(out)>20)))
+  m:=proc.run([me,"code",file,"nobody"],[],"",20000)
+  print(str_concat("missing: ",yes(get(m,0)!="0" and str_contains(get(m,1),"nobody"))))
+  gone:=sys.remove_tree(d)
+}

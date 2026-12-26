@@ -1,0 +1,27 @@
+// expect: made: true
+// expect: check: true
+// expect: ran: hello
+// expect: again refused: true
+// expect: still hello: true
+// #667: lyn new makes a project, and a second call writes nothing
+m/new_test
+i/sys
+i/proc
+f/yes(b:B)>S{?b{^"true"} ^"false"}
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("lyn_new")
+  root:=sys.join(d,"hello")
+  gone:=sys.remove_tree(root)
+  a:=proc.run([me,"new",root],[],"",20000)
+  print(str_concat("made: ",yes(get(a,0)=="0" and sys.is_dir(sys.join(root,"src")) and sys.is_dir(sys.join(root,"tests")) and sys.is_dir(sys.join(root,"tools")) and file_exists(sys.join(root,"main.lyn")) and file_exists(sys.join(root,"README.md")))))
+  c:=proc.run([me,"--check",sys.join(root,"main.lyn")],[],"",20000)
+  print(str_concat("check: ",yes(get(c,0)=="0")))
+  r:=proc.run([me,sys.join(root,"main.lyn")],[],"",20000)
+  print(str_concat("ran: ",str_trim(get(r,1))))
+  before:=read_file(sys.join(root,"main.lyn"))
+  b:=proc.run([me,"new",root],[],"",20000)
+  print(str_concat("again refused: ",yes(get(b,0)!="0")))
+  print(str_concat("still hello: ",yes(read_file(sys.join(root,"main.lyn"))==before)))
+  gone=sys.remove_tree(root)
+}

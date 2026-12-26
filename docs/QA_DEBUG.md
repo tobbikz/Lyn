@@ -6,6 +6,7 @@ lyn install                      # to ~/.local, whole: lib/lyn and bin/lyn. Anot
 lyn qa                           # every test under $LYN_ROOT/tests, in parallel
 lyn qa -k 553 -t 5 -j 2 tests    # filter by path text, seconds per run, jobs
 lyn grep [-ivwnclqhrEFo] PATTERN [PATH...]  
+lyn code app.lyn FN              # the machine code of one function, with its Lyn lines
 lyn debug app.lyn                # stop at the first statement
 lyn debug app.lyn 42 util_fn     # stop at line 42 and on entry to util_fn; after -- the arguments of the program
 ```
@@ -233,6 +234,11 @@ is accepted until it expires, as `curl` and `psql` do. Nobody goes to the networ
 
 `std/pack.lyn` opens tar (also gzip, bzip2, zstd and xz), zip and `.deb`: `pack.open("a.tgz", "folder", [], 0)` gives `""` or what is
 wrong. No name can leave the folder. `lyn unpack` does it from a terminal. `mem_unpack` and `mem_msgpack` are the same for memory.
+`pack.gzip(s)` is that text as gzip, a list of bytes, as gzip has a 0. `pack.ungzip` gives the bytes again. The blocks are stored, not shrunk.
+
+`std/unicode.lyn` gives `category`, `upper`, `lower` and `nfc` for ASCII, Latin-1 letters, `ß` (`upper` is `SS`) and one combining mark on a e i o u n c y. It is not the whole of Unicode. `str_upper` stays ASCII and accented Latin.
+
+Maps of the language are ordered: `keys(m)` gives the names in the order they came. `std/set.lyn`, `std/omap.lyn` and `std/queue.lyn` are a set, that map, and a queue of texts (`put`, `front`, `pop`).
 
 `list_sort(xs, 0)` sorts by bytes and `list_sort(xs, 1)` by number; equal ones keep their order.
 `str_code(s, i)` is the letter at byte `i` times 8, plus how many bytes it takes: divide by 8, or ask `str.letter(s, i)` of `std/str.lyn`, that is only the letter.
