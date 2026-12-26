@@ -46,7 +46,7 @@ f/rows()>L[L[S]]{
     ["c","print(9223372036854775808)"],
     ["c",many("(",40000)],
     ["m","m/a\nf/main()>U/io,fs{x:=read_file(read_file(\"a\"))}\n"],["m","m/a\nf/main()>U/io,fs,ffi{x:=ffi_call(ffi_sym(0,\"nobody_knows\"),[read_file(\"a\")])}\n"],
-    ["m","m/a\nf/main()>U/io,fs{x:=sql_eval(str_concat(\"select 1-\",str_int(str_code(read_file(\"a\"),0))))}\n"],
+    ["m","m/a\nf/main()>U/io,fs{x:=sql_eval(str_concat(\"select 1-\",str_int(str_packed(read_file(\"a\"),0))))}\n"],
     ["m","m/a\nf/ok(s:S)>V[S,path]{\n ?s==\"\"{^\"a\"}\n ^s\n}\nf/main()>U/io,fs{x:=sh_eval(ok(read_file(\"a\")))}\n"],
     ["m","m/a\nf/ok(s:S)>V[S,path]{^s}\nf/main()>U/io{print(\"a\")}\n"],["m","m/a\nf/ok(s:V[S])>U/io{print(s)}\nf/main()>U/io{ok(taint(\"rm\"))}\n"],["m","m/a\nf/ok(s:S)>V[S,zapato]{^s}\nf/main()>U/io{print(\"a\")}\n"]
   ]

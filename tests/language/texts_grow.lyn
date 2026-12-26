@@ -11,7 +11,7 @@ f/count(s:S,c:I)>I{
   n:=0
   i:=0
   @i<str_len(s){
-    ?str_code(s,i)/8==c{n=n+1}
+    ?str_packed(s,i)/8==c{n=n+1}
     i=i+1
   }
   ^n
@@ -39,7 +39,7 @@ f/main()>U/io{
   u:=""
   i=0
   @i<str_len(t){
-    c:=str_code(t,i)
+    c:=str_packed(t,i)
     ?str_slice(t,i,i+1)==","{u=str_concat(u,";")}:{u=str_concat(u,str_chr(c/8))}
     i=i+c-c/8*8
   }
@@ -54,7 +54,7 @@ f/main()>U/io{
   i=0-3
   @i<40{
     ?str_slice(t,2,4)==str_slice(t,2,4)&&str_slice("abc",i,i+1)!="b"{n=n+1}
-    n=n+str_code(t,i)
+    n=n+str_packed(t,i)
     i=i+1
   }
   print(n)

@@ -792,6 +792,7 @@ find_fn_slow:
 	.section	.rodata
 ff_core:
 	.string	"get"
+	.string	"get_or"
 	.string	"len"
 	.string	"print"
 	.string	"range"

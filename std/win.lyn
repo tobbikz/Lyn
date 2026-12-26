@@ -328,7 +328,7 @@ f/fonts(h:I)>I/io,fs{
   v:=0
   @k<5{
     ?k<=n{
-      v=str_code(s,n-k)
+      v=str_packed(s,n-k)
       ?v-(v/8)*8==k{?v/8!=65533{^str_slice(s,0,n-k)}}
     }
     k=k+1

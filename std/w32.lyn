@@ -319,7 +319,7 @@ f/key_name(h:I,k:I,t:S,mod:I)>S/io{
   ?k==32{^"space"}
   ?k>=33 and k<=40{^get(["Page_Up","Page_Down","End","Home","Left","Up","Right","Down"],k-33)}
   ?k>=112 and k<=123{^str_concat("F",str_int(k-111))}
-  ?t!=""{?str_len(t)==1{^keys.name(str_code(t,0)/8)} ^t}
+  ?t!=""{?str_len(t)==1{^keys.name(str_packed(t,0)/8)} ^t}
   ?k>=65 and k<=90{
     ?mod-mod/2*2==1{^str_chr(k)}
     ^str_chr(k+32)

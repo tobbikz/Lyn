@@ -34,15 +34,15 @@ f/main()>U/io{
   k:=0
   z:=str_len(text)
   @k<z+3{
-    ?str_code(text,k)/8==97{n=n+1}
-    ?str_code(text,k)/8<98{n=n+100}
-    ?str_code(text,k)/8>97{n=n+10000}
+    ?str_packed(text,k)/8==97{n=n+1}
+    ?str_packed(text,k)/8<98{n=n+100}
+    ?str_packed(text,k)/8>97{n=n+10000}
     k=k+1
   }
   print(n)
   n=0
   k=0
-  @k<z{?str_code(text,k)/8!=97{n=n+1} k=k+1}
+  @k<z{?str_packed(text,k)/8!=97{n=n+1} k=k+1}
   print(n)
 }
 // expect: 8575

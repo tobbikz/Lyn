@@ -1,6 +1,6 @@
 // expect: [112, 241, 8364, 128512, 0, 0]
 // expect: 700
-// str.letter is the number of a letter alone; str_code has how many bytes it takes in it too (#597).
+// str.letter is the number of a letter alone; str_packed has how many bytes it takes in it too (#597).
 m/letter_of
 i/str
 f/main()>U/io{
