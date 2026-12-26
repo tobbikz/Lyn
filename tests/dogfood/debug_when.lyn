@@ -1,0 +1,18 @@
+// expect: ok
+// #1024: a breakpoint with a false condition does not stop, a true one stops and shows the line, and a condition that is not yes or no is refused.
+m/debug_when
+i/sys
+i/proc
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("debug_when")
+  file:=sys.join(d,"a.lyn")
+  t:=write_file(file,"m/a\nf/main()>U/io{\n  n:=0\n  print(n)\n}\n")
+  no:=get(proc.run([me,"debug",file],[],"b 4 n==2\nc\n",20000),1)
+  t=write_file(file,"m/a\nf/main()>U/io{\n  n:=2\n  print(n)\n}\n")
+  yes:=get(proc.run([me,"debug",file],[],"b 4 n==2\nc\np n\nq\n",20000),1)
+  bad:=get(proc.run([me,"debug",file],[],"b 4 n\nc\nq\n",20000),1)
+  good:=str_contains(no,"a.lyn:4")==false and str_contains(no,"0\n") and str_contains(yes,"a.lyn:4") and str_contains(yes,"n = 2") and str_contains(bad,"not yes or no")
+  k:=sys.remove_tree(d)
+  ?good{print("ok")}:{print(str_join([no,yes,bad],"\n"))}
+}

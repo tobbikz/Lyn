@@ -1,0 +1,15 @@
+// expect: ok
+// #1016: lyn debug can set a local of the same type and continue with the new value. A value of another type is refused and the old value stays.
+m/debug_set
+i/sys
+i/proc
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("debug_set")
+  file:=sys.join(d,"a.lyn")
+  t:=write_file(file,"m/a\nf/main()>U/io{\n  n:=0\n  n=n+1\n  print(n)\n}\n")
+  said:=get(proc.run([me,"debug",file],[],"n\nn\nset n 4\np n\nset n \"x\"\np n\nc\n",20000),1)
+  good:=str_contains(said,"n = 4") and str_contains(said,"stays") and str_contains(said,"5\n")
+  k:=sys.remove_tree(d)
+  ?good{print("ok")}:{print(said)}
+}

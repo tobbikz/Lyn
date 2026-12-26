@@ -3,7 +3,7 @@
 ```bash
 lyn build                        # for this system, by itself (--windows, --linux: for the other one): std/x86.lyn assembles and links; src/lyn.txt says what goes in
 lyn install                      # to ~/.local, whole: lib/lyn and bin/lyn. Another place: lyn install /opt/lyn
-lyn qa                           # every test under $LYN_ROOT/tests, in parallel
+lyn qa                           # every test under $LYN_ROOT/tests, in parallel. Then it prints the peak memory of the suite. A failed test also prints its own peak
 lyn qa -k 553 -t 5 -j 2 tests    # filter by path text, seconds per run, jobs
 lyn grep [-ivwnclqhrEFo] PATTERN [PATH...]  
 lyn debug app.lyn                # stop at the first statement
@@ -146,6 +146,8 @@ line per active call.
 
 Debugger commands: `s` step, `n` next, `c` continue, `b LINE|FN`, `l` locals,
 `p NAME`, `t` calls, `q` quit. An empty line repeats the last one.
+`b LINE COND` stops on that line only when `COND` is true. `COND` uses the locals of that stop, and a condition that is not yes or no is refused.
+`set NAME VALUE` changes a local of the same type. A value of another type is refused, and the old value stays.
 
 In the debugger `m` prints time, memory, disk and collector totals, and `w` prints what
 each step cost. They include the network: bytes in and out and connections, also those of the process that does TLS.
@@ -155,6 +157,7 @@ each step cost. They include the network: bytes in and out and connections, also
 ```bash
 lyn prof app.lyn [ARGS]   # totals, then functions and lines by CPU time
 lyn stat [-n 5] app.lyn   # in the process, build, and the built file: wall, cpu, peak memory, disk, faults
+lyn stat app             # a program already made with --aot: the same columns
 ```
 
 `LYN_OPT=0 lyn FILE` runs a program without the optimizer (`opt.S`, `recs.S`, and lists and texts that only one variable has): the code of `jit.S` as

@@ -1,0 +1,18 @@
+// expect: ok
+// #1042: lyn qa prints the peak memory of the suite, and the pass count stays.
+// #1055: a failed test prints its peak memory and its name. A passed test does not print that row.
+m/qa_peak
+i/sys
+i/proc
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("qa_peak")
+  t:=write_file(sys.join(d,"ok.lyn"),"// expect: 1\nm/ok\nf/main()>U/io{print(1)}\n")
+  pass:=get(proc.run([me,"qa",d],[],"",20000),1)
+  t=write_file(sys.join(d,"bad.lyn"),"// expect: nope\nm/bad\nf/main()>U/io{print(1)}\n")
+  fail:=get(proc.run([me,"qa",d],[],"",20000),1)
+  good:=str_contains(pass,"qa: 1 passed, 0 failed") and str_contains(pass,"qa: peak ") and str_contains(pass,"  peak ")==false
+  good=good and str_contains(fail,"bad.lyn") and str_contains(fail,"  peak ") and str_contains(fail,"qa: peak ")
+  k:=sys.remove_tree(d)
+  ?good{print("ok")}:{print(str_join([pass,fail],"\n"))}
+}
