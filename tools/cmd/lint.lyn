@@ -1,0 +1,56 @@
+m/lint
+i/sys
+/// lint FILE...              unused names, lines that never run, and a result that nobody uses
+f/word(s:S,name:S)>B{
+  i:=0
+  n:=str_len(s)
+  m:=str_len(name)
+  @i+m<=n{
+    ?str_slice(s,i,i+m)==name{
+      left:=i==0 or str_contains(" \t(,+-*/=<>!&|{",str_slice(s,i-1,i))
+      right:=i+m==n or str_contains(" \t),+-*/=<>!&|}",str_slice(s,i+m,i+m+1))
+      ?left==true and right==true{^true}
+    }
+    i=i+1
+  }
+  ^false
+}
+f/main()>U/io,fs{
+  xs:=args()
+  ?len(xs)==0{r:=sys.fail("lint FILE...")}
+  bad:=0
+  %file~xs{
+    lines:=str_split(read_file(file),"\n")
+    i:=0
+    ended:=false
+    @i<len(lines){
+      line:=str_trim(get(lines,i))
+      ?str_find(line,"f/")==0{ended=false}
+      ?ended==true and line!="" and str_find(line,"//")!=0 and line!="}"{
+        r:=sys.line(str_join([file,str_int(i+1),"never runs",line]," "))
+        bad=bad+1
+      }
+      ?str_find(line,"^")==0 or str_find(line,"exit(")==0{ended=true}
+      k:=str_find(line,":=")
+      ?k>0{
+        name:=str_trim(str_slice(line,0,k))
+        used:=word(str_slice(line,k+2,str_len(line)),name)
+        j:=i+1
+        @j<len(lines){
+          ?word(get(lines,j),name)==true{used=true}
+          j=j+1
+        }
+        ?used==false and name!="_" and str_contains(name," ")==false{
+          r:=sys.line(str_join([file,str_int(i+1),"unused",name]," "))
+          bad=bad+1
+        }
+      }
+      ?str_contains(line,"(")==true and str_contains(line,":=")==false and str_find(line,"?")!=0 and str_find(line,"@")!=0 and str_find(line,"^")!=0 and str_find(line,"f/")!=0 and str_find(line,"print")!=0 and str_find(line,"//")!=0 and line!="" and line!="}" and str_contains(line,"=")==false{
+        r:=sys.line(str_join([file,str_int(i+1),"ignored",line]," "))
+        bad=bad+1
+      }
+      i=i+1
+    }
+  }
+  ?bad>0{exit(1)}
+}

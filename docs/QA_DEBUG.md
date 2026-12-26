@@ -138,6 +138,8 @@ A line of a test that begins with `qa-note: ` is not looked at: when the test pa
 messages the checker has and how many have no program that shows them. That test fails with more than 0, so a new rule comes with its program.
 
 `tests/language` has the language, `tests/dogfood` what programs of ours found, `tests/cmd` the commands. Benchmarks: `lyn bench`.
+`lyn bench --save` keeps those times in `target/bench-base.txt`. `lyn bench --compare` says `noise` or `change` for each program. A difference of at most 2 ms, or of at most 10 of each 100 of the saved time, is noise. More than that is a change.
+`lyn lint FILE` names an unused variable, a line that never runs, and a result that nobody uses. `lyn guide` and `lyn guide TOPIC` print one card from the program itself.
 
 ## Errors
 
@@ -262,7 +264,7 @@ f/main()>U/io{print("hello")}
 ## Commands written in Lyn
 
 `lyn help` lists them: `as build install cat ls cp mv rm mkdir touch head tail wc sort uniq find tree du tee cmp
-pwd which env sleep date echo printf seq basename dirname sh stty tput clear seed gui unpack bench`. Each is one file in `tools/cmd`; a new
+pwd which env sleep date echo printf seq basename dirname sh stty tput clear seed gui unpack bench lint guide`. Each is one file in `tools/cmd`; a new
 command is a new file, and `lyn NAME` runs it. An option they do not know is an error, never ignored. `std/sys.lyn` is the only one that knows the system.
 
 ```bash

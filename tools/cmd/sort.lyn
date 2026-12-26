@@ -12,8 +12,14 @@ f/main()>U/io{
   ?len(p)==0{p=["-"]}
   b:=ffi_mem(len(p)*8)
   i:=0
+  r:=0
   @i<len(p){
-    r:=ffi_put(b,i*8,8,sys.want(get(p,i)))
+    fd:=sys.open(get(p,i))
+    ?fd<0{
+      r=sys.say(str_concat("lyn: ",sys.why(get(p,i))))
+      exit(2)
+    }
+    r=ffi_put(b,i*8,8,fd)
     i=i+1
   }
   ?io_sort(b,len(p),how)<0{r:=sys.fail(sys.why(get(p,0)))}

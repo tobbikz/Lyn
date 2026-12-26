@@ -1,0 +1,16 @@
+// expect: ok
+// limit: 90
+// #795: bench --save keeps a baseline, and bench --compare says noise or change.
+m/bench_base
+i/sys
+i/proc
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  save:=proc.run([me,"bench","--save"],[],"",80000)
+  bad:=0
+  ?get(save,0)!="0"{bad=1 print(get(save,1))}
+  cmp:=proc.run([me,"bench","--compare"],[],"",80000)
+  ?get(cmp,0)!="0"{bad=1 print(get(cmp,1))}
+  ?str_contains(get(cmp,1),"noise")==false and str_contains(get(cmp,1),"change")==false{bad=1 print(get(cmp,1))}
+  ?bad==0{print("ok")}
+}
