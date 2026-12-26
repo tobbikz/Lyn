@@ -1,6 +1,9 @@
 /* qa.S — `lyn qa` (parallel test runner) and `lyn grep` (literal search) (#561).
  *
- * lyn qa [-j JOBS] [-t SECONDS] [-k TEXT] [PATH...]      default PATH: $LYN_ROOT/tests
+ * lyn qa [-j JOBS] [-t SECONDS] [-k TEXT] [--changed FILE] [--mostly N/M] [PATH...]
+ *   default PATH: $LYN_ROOT/tests
+ *   --changed FILE keeps tests that import that module, and the file itself (#854)
+ *   --mostly N/M runs each chosen test N times and says how many were right; at least M must be. N is at most 20, and N times the tests at most 100. Those runs are not a normal pass (#1062)
  *   Ends with 0 all passed, 1 some failed, 2 it could not begin, 3 none failed and some could not be checked (only on Windows: something took away a
  *   file that the test had made, std/qamade.lyn).
  *   A .lyn file with `// expect...` comments is a test. Other files (helper modules,
@@ -363,6 +366,8 @@ lyn_qa_main:
 	movq	(%r13,%rbx,8), %rax
 	cmpb	$'-', (%rax)
 	jne	.Lqm_paths
+	cmpb	$'-', 1(%rax)
+	je	.Lqm_long
 	movzbl	1(%rax), %r15d
 	incl	%ebx
 	cmpl	%r12d, %ebx
@@ -384,6 +389,32 @@ lyn_qa_main:
 	jne	.Lqm_use
 	imull	$1000, %eax, %eax
 	movl	%eax, qa_limit(%rip)
+	jmp	.Lqm_o
+.Lqm_long:
+	movq	%rax, %rdi
+	incl	%ebx
+	leaq	q_changed(%rip), %rsi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	jne	1f
+	cmpl	%r12d, %ebx
+	jge	.Lqm_use
+	movq	(%r13,%rbx,8), %rax
+	movq	%rax, qa_changed(%rip)
+	incl	%ebx
+	jmp	.Lqm_o
+1:	movq	-8(%r13,%rbx,8), %rdi
+	leaq	q_mostly(%rip), %rsi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	jne	.Lqm_use
+	cmpl	%r12d, %ebx
+	jge	.Lqm_use
+	movq	(%r13,%rbx,8), %rdi
+	incl	%ebx
+	call	qa_nm
+	testl	%eax, %eax
+	je	.Lqm_use
 	jmp	.Lqm_o
 .Lqm_paths:
 	leaq	1024(%rsp), %rsi
@@ -419,7 +450,19 @@ lyn_qa_main:
 	movl	$8, %edx
 	leaq	qa_cmp(%rip), %rcx
 	call	qsort@PLT
-	/* one 1 KiB result per test, shared with the workers; slot 0 = next index */
+	cmpq	$0, qa_changed(%rip)
+	je	31f
+	call	qa_select
+	movslq	qa_n(%rip), %r12
+	testq	%r12, %r12
+	je	.Lqm_none
+31:	movl	qa_mn(%rip), %eax
+	testl	%eax, %eax
+	je	32f
+	imull	%r12d, %eax
+	cmpl	$100, %eax
+	jg	.Lqm_use
+32:	/* one 1 KiB result per test, shared with the workers; slot 0 = next index */
 	leaq	1(%r12), %rsi
 	salq	$10, %rsi
 	xorl	%edi, %edi
@@ -473,7 +516,22 @@ lyn_qa_main:
 	salq	$10, %rax
 	addq	qa_shm(%rip), %rax
 	addl	4(%rax), %r15d
-	cmpl	$1, (%rax)			/* 1 = passed, 0 = worker died, 2 = failed, 3 = it could not be checked */
+	cmpl	$0, qa_mn(%rip)
+	je	60f
+	pushq	%rax
+	movl	8(%rax), %edx
+	movl	qa_mn(%rip), %ecx
+	movq	qa_list(%rip), %rsi
+	movq	(%rsi,%rbx,8), %rsi
+	leaq	q_mostl(%rip), %rdi
+	xorl	%eax, %eax
+	call	printf@PLT
+	popq	%rax
+60:	cmpl	$4, (%rax)			/* 4 = mostly, and not a normal pass */
+	jne	62f
+	incl	qa_mok(%rip)
+	jmp	6f
+62:	cmpl	$1, (%rax)			/* 1 = passed, 0 = worker died, 2 = failed, 3 = it could not be checked */
 	je	6f
 	cmpl	$3, (%rax)
 	jne	61f
@@ -511,6 +569,7 @@ lyn_qa_main:
 	movl	%r12d, %esi
 	subl	%r13d, %esi
 	subl	qa_aside(%rip), %esi
+	subl	qa_mok(%rip), %esi
 	movl	%r13d, %edx
 	movq	%rcx, %r8
 	movl	%r15d, %ecx
@@ -744,6 +803,8 @@ qa_one:
 	movq	%r14, %r13
 	jmp	.Lq1_line
 .Lq1_parsed:
+	cmpl	$0, qa_mn(%rip)
+	jne	.Lq1_mostly
 	movq	qa_args(%rip), %rdi
 	testq	%rdi, %rdi
 	jne	.Lq1_last
@@ -754,6 +815,39 @@ qa_one:
 .Lq1_last:
 	movq	%rdi, %r14
 	call	.Lq1_tier
+	jmp	.Lq1_out
+.Lq1_mostly:
+	movl	$0, 8(%rbx)
+	movl	qa_mn(%rip), %eax
+	movl	%eax, qa_mleft(%rip)
+.Lq1_magain:
+	movq	qa_args(%rip), %rdi
+	testq	%rdi, %rdi
+	jne	1f
+	xorl	%edi, %edi
+	leaq	q_run(%rip), %r14
+	call	.Lq1_tier
+	jmp	2f
+1:	movq	%rdi, %r14
+	call	.Lq1_tier
+2:	cmpl	$1, (%rbx)
+	jne	3f
+	incl	8(%rbx)
+3:	decl	qa_mleft(%rip)
+	jne	.Lq1_magain
+	movl	8(%rbx), %eax
+	cmpl	qa_mm(%rip), %eax
+	jl	4f
+	movl	$4, (%rbx)
+	jmp	.Lq1_out
+4:	movl	$2, (%rbx)
+	leaq	16(%rbx), %rdi
+	movl	$1000, %esi
+	leaq	q_mostf(%rip), %rdx
+	movl	8(%rbx), %ecx
+	movl	qa_mn(%rip), %r8d
+	xorl	%eax, %eax
+	call	snprintf@PLT
 	jmp	.Lq1_out
 .Lq1_out:
 	leaq	-40(%rbp), %rsp
@@ -1104,6 +1198,211 @@ qa_apart:
 	ret
 	.size	qa_apart, .-qa_apart
 
+/* rdi = "N/M" → eax 1 when 1<=M<=N<=20 */
+	.type	qa_nm, @function
+qa_nm:
+	pushq	%rbx
+	movq	%rdi, %rbx
+	call	atoi@PLT
+	movl	%eax, qa_mn(%rip)
+	movq	%rbx, %rdi
+1:	movb	(%rdi), %al
+	testb	%al, %al
+	je	2f
+	cmpb	$'/', %al
+	je	3f
+	incq	%rdi
+	jmp	1b
+2:	xorl	%eax, %eax
+	popq	%rbx
+	ret
+3:	incq	%rdi
+	call	atoi@PLT
+	movl	%eax, qa_mm(%rip)
+	movl	qa_mn(%rip), %eax
+	cmpl	$1, %eax
+	jl	2b
+	cmpl	$20, %eax
+	jg	2b
+	movl	qa_mm(%rip), %ecx
+	cmpl	$1, %ecx
+	jl	2b
+	cmpl	%eax, %ecx
+	jg	2b
+	movl	$1, %eax
+	popq	%rbx
+	ret
+	.size	qa_nm, .-qa_nm
+
+/* rdi=list path rsi=the path that was typed → eax 1 when they name the same file.
+ * The walk keeps $LYN_ROOT/tests/..., so a relative name still matches its end. */
+	.type	qa_same, @function
+qa_same:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	movq	%rdi, %r12
+	movq	%rsi, %r13
+	call	strcmp@PLT
+	testl	%eax, %eax
+	je	1f
+	movq	%r12, %rdi
+	call	strlen@PLT
+	movq	%rax, %rbx
+	movq	%r13, %rdi
+	call	strlen@PLT
+	cmpq	%rax, %rbx
+	jbe	2f
+	movq	%rbx, %rcx
+	subq	%rax, %rcx
+	cmpb	$'/', -1(%r12,%rcx)
+	jne	2f
+	leaq	(%r12,%rcx), %rdi
+	movq	%r13, %rsi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	jne	2f
+1:	movl	$1, %eax
+	jmp	3f
+2:	xorl	%eax, %eax
+3:	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	qa_same, .-qa_same
+
+/* keep tests that import the changed module, or that are that file */
+	.type	qa_select, @function
+qa_select:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	movq	qa_changed(%rip), %rdi
+	call	qa_mod
+	xorl	%ebx, %ebx
+	xorl	%r12d, %r12d
+1:	cmpl	qa_n(%rip), %ebx
+	jge	4f
+	movq	qa_list(%rip), %rax
+	movq	(%rax,%rbx,8), %r13
+	movq	%r13, %rdi
+	movq	qa_changed(%rip), %rsi
+	call	qa_same
+	testl	%eax, %eax
+	jne	2f
+	movq	%r13, %rdi
+	call	qa_imports
+	testl	%eax, %eax
+	je	3f
+2:	movq	qa_list(%rip), %rax
+	movq	%r13, (%rax,%r12,8)
+	incl	%r12d
+	incl	%ebx
+	jmp	1b
+3:	movq	%r13, %rdi
+	call	free@PLT
+	incl	%ebx
+	jmp	1b
+4:	movl	%r12d, qa_n(%rip)
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	qa_select, .-qa_select
+
+/* rdi = path: module name into qa_mod, without folders and without .lyn */
+	.type	qa_mod, @function
+qa_mod:
+	pushq	%rbx
+	movq	%rdi, %rbx
+	call	strlen@PLT
+	addq	%rbx, %rax
+	movq	%rax, %rcx
+1:	cmpq	%rbx, %rax
+	jbe	2f
+	cmpb	$'/', -1(%rax)
+	je	2f
+	decq	%rax
+	jmp	1b
+2:	movq	%rax, %rsi
+	leaq	qa_modn(%rip), %rdi
+	movq	%rcx, %rdx
+	subq	%rsi, %rdx
+	cmpq	$4, %rdx
+	jbe	3f
+	cmpl	$0x6e796c2e, -4(%rcx)
+	jne	3f
+	subq	$4, %rdx
+3:	cmpq	$120, %rdx
+	jbe	4f
+	movl	$120, %edx
+4:	movq	%rdx, %rcx
+	rep movsb
+	movb	$0, (%rdi)
+	popq	%rbx
+	ret
+	.size	qa_mod, .-qa_mod
+
+/* rdi = test path → eax 1 when its text imports qa_modn */
+	.type	qa_imports, @function
+qa_imports:
+	pushq	%rbx
+	pushq	%r12
+	call	slurp
+	testq	%rax, %rax
+	je	8f
+	movq	%rax, %rbx
+	leaq	qa_need(%rip), %rdi
+	movb	$'i', (%rdi)
+	movb	$'/', 1(%rdi)
+	leaq	qa_modn(%rip), %rsi
+	addq	$2, %rdi
+	call	strcpy@PLT
+1:	movq	%rbx, %rdi
+	leaq	qa_need(%rip), %rsi
+	call	strstr@PLT
+	testq	%rax, %rax
+	je	8f
+	movq	%rax, %r12
+	cmpq	%rbx, %r12
+	je	2f
+	movzbl	-1(%r12), %eax
+	cmpb	$10, %al
+	je	2f
+	cmpb	$32, %al
+	je	2f
+	cmpb	$9, %al
+	je	2f
+	jmp	7f
+2:	leaq	qa_need(%rip), %rdi
+	call	strlen@PLT
+	movzbl	(%r12,%rax), %eax
+	cmpb	$97, %al
+	jb	3f
+	cmpb	$122, %al
+	jbe	7f
+3:	cmpb	$65, %al
+	jb	4f
+	cmpb	$90, %al
+	jbe	7f
+4:	cmpb	$48, %al
+	jb	5f
+	cmpb	$57, %al
+	jbe	7f
+5:	cmpb	$95, %al
+	je	7f
+	movl	$1, %eax
+	popq	%r12
+	popq	%rbx
+	ret
+7:	leaq	1(%r12), %rbx
+	jmp	1b
+8:	xorl	%eax, %eax
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	qa_imports, .-qa_imports
+
 /* rdi=text (edited in place): without the ends of line at its end */
 	.type	qa_norm, @function
 qa_norm:
@@ -1137,7 +1436,11 @@ q_join:	.string	"%s/%s"
 q_miss:	.string	"lyn: cannot open %s\n"
 q_hit:	.string	"%s:%d:%.*s\n"
 q_cnt:	.string	"%s:%lld\n"
-q_quse:	.string	"usage: lyn qa [-j JOBS] [-t SECONDS] [-k TEXT] [PATH...]\n"
+q_quse:	.string	"usage: lyn qa [-j JOBS] [-t SECONDS] [-k TEXT] [--changed FILE] [--mostly N/M] [PATH...]\n"
+q_changed: .string "--changed"
+q_mostly: .string "--mostly"
+q_mostl: .string "mostly %s: %d of %d\n"
+q_mostf: .string "mostly: %d of %d right"
 q_tests: .string "%s/tests"
 q_none:	.string	"qa: no tests found"
 q_fail:	.string	"FAIL %s %s\n"
@@ -1194,6 +1497,13 @@ qa_nenv: .skip	4
 qa_hasexp: .skip 4
 qa_aside: .skip	4
 qa_win:	.skip	4
+qa_mn:	.skip	4
+qa_mm:	.skip	4
+qa_mok:	.skip	4
+qa_mleft: .skip	4
+qa_changed: .skip 8
+qa_modn: .skip 128
+qa_need: .skip 136
 qa_gone: .skip	1024
 qa_said: .skip	1024
 	.pushsection .bss.zz,"aw",@nobits

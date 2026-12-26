@@ -425,6 +425,8 @@ h_http_get:
 	movq	%rbx, %rdi
 	movq	%r12, %rsi
 	call	kit_write
+	testl	%eax, %eax
+	js	.Lsqlfail
 	movq	%rbx, %rdi
 	call	al_astr
 	jmp	.Lsetstr
@@ -434,6 +436,8 @@ h_http_get:
 	movq	%rbx, %rdi
 	movq	%r12, %rsi
 	call	kit_write
+	testl	%eax, %eax
+	js	.Lsqlfail
 	movq	%rbx, %rdi
 	call	al_astr
 	jmp	.Lsetstr
@@ -1124,24 +1128,164 @@ kit_arg2_int:
 	ret
 	.size	kit_arg2_int, .-kit_arg2_int
 
-/* write path=rdi, body=rsi */
+/* write path=rdi, body=rsi. The new bytes go beside the file, then the name is replaced,
+ * so a stop in the middle leaves the old file or the new one complete (#991). */
+	.globl	kit_write
 	.type	kit_write, @function
 kit_write:
+	pushq	%rbp
+	movq	%rsp, %rbp
 	pushq	%rbx
 	pushq	%r12
-	movq	%rsi, %rbx
+	pushq	%r13
+	pushq	%r14
+	movq	%rdi, %r13			/* path */
+	movq	%rsi, %rbx			/* body */
+	/* a pipe or a device is written where it is: a new name cannot replace it */
+	subq	$144, %rsp
+	movq	%r13, %rdi
+	movq	%rsp, %rsi
+	call	al_stat
+	movl	%eax, %ecx
+	movl	24(%rsp), %edx
+	addq	$144, %rsp
+	testl	%ecx, %ecx
+	jne	.Lkw_tmp
+	andl	$61440, %edx			/* S_IFMT */
+	cmpl	$32768, %edx			/* S_IFREG */
+	jne	.Lkw_direct
+.Lkw_tmp:
+	movq	%r13, %rdi
+	call	al_strlen
+	movq	%rax, %r12
+	leaq	32(%r12), %rdi
+	call	al_malloc
+	testq	%rax, %rax
+	je	.Lkw_fail
+	movq	%rax, %r14
+	movq	%r14, %rdi
+	movq	%r13, %rsi
+	call	al_strcpy
+	call	al_getpid
+	movl	%eax, %ecx
+	leaq	(%r14,%r12), %rdi
+	movl	$32, %esi
+	leaq	sql_tmp(%rip), %rdx
+	movl	%ecx, %r8d
+	movl	%r8d, %ecx
+	xorl	%eax, %eax
+	call	al_snprintf
+	movq	%r14, %rdi
 	leaq	sql_w(%rip), %rsi
 	call	al_fopen
 	testq	%rax, %rax
-	je	.Lsqlfail
+	je	.Lkw_drop
+	movq	%rax, %r12
+	movq	%rbx, %rdi
+	movq	%r12, %rsi
+	call	al_fputs
+	cmpl	$0, %eax
+	js	.Lkw_bad
+	movq	%r12, %rdi
+	call	al_fflush
+	testl	%eax, %eax
+	jne	.Lkw_bad
+	movq	%r12, %rdi
+	call	al_fileno
+	movl	%eax, %edi
+	call	al_fsync
+	testl	%eax, %eax
+	jne	.Lkw_bad
+	movq	%r12, %rdi
+	call	al_fclose
+	movq	%r14, %rdi
+	movq	%r13, %rsi
+	call	al_rename
+	testl	%eax, %eax
+	jne	.Lkw_drop
+	/* the folder, so the new name stays */
+	movq	%r13, %rdi
+	call	al_strlen
+	movq	%rax, %r12
+	xorl	%ebx, %ebx
+1:	testq	%r12, %r12
+	je	2f
+	decq	%r12
+	cmpb	$'/', (%r13,%r12)
+	jne	1b
+	movb	$0, (%r13,%r12)
+	movl	$1, %ebx
+	movq	%r13, %rdi
+	testq	%r12, %r12
+	jne	3f
+	leaq	sql_root(%rip), %rdi
+	jmp	3f
+2:	leaq	sql_dot(%rip), %rdi
+3:	movl	$65536, %esi			/* O_RDONLY|O_DIRECTORY */
+	xorl	%eax, %eax
+	call	al_open
+	testl	%ebx, %ebx
+	je	5f
+	movb	$'/', (%r13,%r12)
+5:	cmpl	$0, %eax
+	js	4f
+	movl	%eax, %ebx
+	movl	%ebx, %edi
+	call	al_fsync
+	movl	%ebx, %edi
+	call	al_close
+4:	movq	%r14, %rdi
+	call	al_free
+	xorl	%eax, %eax
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	popq	%rbp
+	ret
+.Lkw_bad:
+	movq	%r12, %rdi
+	call	al_fclose
+.Lkw_drop:
+	movq	%r14, %rdi
+	call	al_unlink
+	movq	%r14, %rdi
+	call	al_free
+	jmp	.Lkw_fail
+.Lkw_direct:
+	movq	%r13, %rdi
+	leaq	sql_w(%rip), %rsi
+	call	al_fopen
+	testq	%rax, %rax
+	je	.Lkw_fail0
 	movq	%rax, %r12
 	movq	%rbx, %rdi
 	movq	%r12, %rsi
 	call	al_fputs
 	movq	%r12, %rdi
 	call	al_fclose
+	xorl	%eax, %eax
+	popq	%r14
+	popq	%r13
 	popq	%r12
 	popq	%rbx
+	popq	%rbp
+	ret
+.Lkw_fail0:
+	movl	$-1, %eax
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	popq	%rbp
+	ret
+.Lkw_fail:
+	movl	$-1, %eax
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	popq	%rbp
 	ret
 	.size	kit_write, .-kit_write
 
@@ -2352,6 +2496,9 @@ k_foreign: .string	"is_foreign"
 k_tainted: .string	"is_tainted"
 k_r:	.string	"r"
 sql_w:	.string	"w"
+sql_tmp:	.string	".lyn-w.%d"
+sql_root:	.string	"/"
+sql_dot:	.string	"."
 sql_prog: .string	"sqlite3"
 sql_o1:	.string	"-safe"				/* the second wall: no files, no programs, no extensions */
 sql_o2:	.string	"-batch"
@@ -2471,6 +2618,19 @@ al_\name:
 	ALW	fopen, fopen@PLT
 	ALW	fclose, fclose@PLT
 	ALW	fread, fread@PLT
+	ALW	fflush, fflush@PLT
+	ALW	fileno, fileno@PLT
+	ALW	fsync, fsync@PLT
+	ALW	rename, rename@PLT
+	ALW	unlink, unlink@PLT
+	ALW	strlen, strlen@PLT
+	ALW	strcpy, strcpy@PLT
+	ALW	malloc, malloc@PLT
+	ALW	free, free@PLT
+	ALW	getpid, getpid@PLT
+	ALW	open, open@PLT
+	ALW	close, close@PLT
+	ALW	stat, stat@PLT
 /* rdi a name of C's mathematics > rax our function for it (mathf.S), 0 when we have none. For ffi_sym(0,"sin"): no library is opened */
 	.text
 	.globl	math_sym

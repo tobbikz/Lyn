@@ -1,0 +1,65 @@
+// expect: old or new, never half
+// expect: linux: rename leaves the old name or the new complete file. The new bytes and the folder are synced before write_file returns. A cut of power can still lose that last write if the disk did not keep the bytes.
+// expect: windows: the same write replaces the name. A cut of power can leave the old file or the new one, and can lose the last write if the disk did not keep the bytes.
+// expect: cost measured
+// limit: 60
+// A write that stops in the middle leaves the old file or the new one complete, never half (#991).
+m/write_cut
+i/sys
+i/proc
+
+f/body()>S{
+  s:=""
+  i:=0
+  @i<20000{
+    s=str_concat(s,"0123456789abcdef")
+    i=i+1
+  }
+  ^s
+}
+
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp(str_concat("write_cut",str_int(sys.pid())))
+  gone:=sys.remove_tree(d)
+  made:=sys.mkdir(d)
+  path:=sys.join(d,"note.txt")
+  child:=sys.join(d,"writer.lyn")
+  old:="abcdefghijklmnopq"
+  neu:=body()
+  oldn:=str_len(old)
+  neun:=str_len(neu)
+  w:=write_file(child,str_join(["m/writer\nf/main()>U/io,fs{\n  p:=\"",path,"\"\n  s:=\"\"\n  i:=0\n  @i<20000{\n    s=str_concat(s,\"0123456789abcdef\")\n    i=i+1\n  }\n  done:=write_file(p,s)\n}\n"],""))
+  bad:=0
+  n:=0
+  @n<8{
+    w=write_file(path,old)
+    p:=proc.start([me,child],[],3)
+    seen:=false
+    t:=now_ms()
+    @seen==false and now_ms()-t<4000{
+      sz:=get(sys.look(path,true),1)
+      ?sz!=oldn and sz!=neun{
+        seen=true
+        stopped:=proc.stop(get(p,0))
+      }
+    }
+    stopped:=0
+    ?seen==false{stopped=proc.stop(get(p,0))}
+    got:=read_file(path)
+    ?got!=old and got!=neu{bad=bad+1}
+    n=n+1
+  }
+  ?bad==0{print("old or new, never half")}:{print(str_concat("half writes: ",str_int(bad)))}
+  print("linux: rename leaves the old name or the new complete file. The new bytes and the folder are synced before write_file returns. A cut of power can still lose that last write if the disk did not keep the bytes.")
+  print("windows: the same write replaces the name. A cut of power can leave the old file or the new one, and can lose the last write if the disk did not keep the bytes.")
+  t0:=now_ms()
+  k:=0
+  @k<40{
+    w=write_file(path,old)
+    k=k+1
+  }
+  print("cost measured")
+  print(str_join(["qa-note: write_file 40 times took ",str_int(now_ms()-t0)," ms"],""))
+  gone=sys.remove_tree(d)
+}

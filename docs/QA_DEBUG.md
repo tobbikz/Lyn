@@ -5,6 +5,9 @@ lyn build                        # for this system, by itself (--windows, --linu
 lyn install                      # to ~/.local, whole: lib/lyn and bin/lyn. Another place: lyn install /opt/lyn
 lyn qa                           # every test under $LYN_ROOT/tests, in parallel
 lyn qa -k 553 -t 5 -j 2 tests    # filter by path text, seconds per run, jobs
+lyn qa --changed std/font.lyn    # tests that import that module, and that file
+lyn qa --mostly 5/4 PATH         # each test 5 times; say how many were right; at least 4
+lyn mutate tests/language/twos.lyn   # change one operator; say which changes no test caught
 lyn grep [-ivwnclqhrEFo] PATTERN [PATH...]  
 lyn debug app.lyn                # stop at the first statement
 lyn debug app.lyn 42 util_fn     # stop at line 42 and on entry to util_fn; after -- the arguments of the program
@@ -256,6 +259,8 @@ A first line that starts with `#!` is ignored, so a `.lyn` file can be run by it
 m/hello
 f/main()>U/io{print("hello")}
 ```
+
+`write_file` writes the new bytes beside the file and then replaces the name. A stop in the middle leaves the old file or the new complete file. On Linux the folder is synced after the replace. A cut of power can still lose the last write if the disk did not keep those bytes.
 
 `chmod +x hello.lyn`, then `./hello.lyn`.
 

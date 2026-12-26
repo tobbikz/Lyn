@@ -8,7 +8,7 @@ or any other library. From the system we take a surface for the pixels, keys and
 | Layer | File | What it does |
 |---|---|---|
 | Pixels | `src/host/x86_64/raster.S`, `png.S` | boxes, outlines, lines, glyph masks, fades, pictures |
-| Letters | `std/font.lyn` | reads TrueType files, draws and caches glyphs |
+| Letters | `std/font.lyn` | reads TrueType and CFF outlines, draws and caches glyphs |
 | Linux | `std/x11.lyn` | speaks the display protocol over its socket: window, keys, clipboard |
 | Window | `std/win.lyn` | one API for programs that draw themselves (`examples/window.lyn`) |
 | Editor | `std/edit.lyn` | caret, selection, undo, words, code colours, line numbers |
@@ -29,8 +29,8 @@ process, goes on until `--stop`.
 - **macOS.** `std/x11.lyn` knows Linux and `std/w32.lyn` Windows, with the same functions; macOS needs its own,
   and the runtime too.
 - Native Wayland (XWayland works), several windows, input methods for Chinese, Japanese or
-  Korean, `.otf` fonts, ligatures, colour emoji. Chinese, Japanese and Korean letters need a
-  TrueType font (WenQuanYi, Droid Fallback); reading one was only tried with a Latin `.ttc`.
+  Korean, ligatures, colour emoji. Chinese, Japanese and Korean letters need a font the system has;
+  reading a collection was only tried with a Latin `.ttc`.
 - Fonts: DejaVu, Noto or Liberation from the system. The `theme` operation is accepted but does
   not change the family.
 
@@ -66,4 +66,4 @@ screen. `LYN_GUI_CLI` names another host.
 
 Chinese, Japanese and Korean come from every font of a list in `std/win.lyn` that the system has, one
 after another. Checked with Microsoft YaHei, MS Gothic, Yu Gothic, Malgun Gothic and SimSun. Fonts with
-PostScript outlines (`.otf`, most Noto CJK packages) are not read yet.
+PostScript outlines (`.otf`, CFF and the default instance of CFF2) are read by `std/font.lyn`.

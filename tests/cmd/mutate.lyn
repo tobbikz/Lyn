@@ -1,0 +1,27 @@
+// expect: caught a changed result
+// expect: named a mutation no test caught
+// limit: 60
+// lyn mutate changes an operator and sees whether a test fails. The report names mutations that no test caught (#855).
+m/mutate_test
+i/sys
+i/proc
+
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp(str_concat("lyn_mutate",str_int(sys.pid())))
+  gone:=sys.remove_tree(d)
+  made:=sys.mkdir(d)
+  seen:=sys.join(d,"seen.lyn")
+  blind:=sys.join(d,"blind.lyn")
+  w:=write_file(seen,"// expect: 3\nm/seen\nf/main()>U/io{print(1+2)}\n")
+  w=write_file(blind,"// expect: 1\nm/blind\nf/main()>U/io{\n  unused:=1+2\n  print(1)\n}\n")
+  a:=proc.run([me,"mutate",seen],[],"",30000)
+  b:=proc.run([me,"mutate",blind],[],"",30000)
+  gone=sys.remove_tree(d)
+  ?str_contains(get(a,1),"caught:") and str_contains(get(a,1),"survived: 0"){
+    print("caught a changed result")
+  }:{print(get(a,1))}
+  ?str_contains(get(b,1),"survived") and str_contains(get(b,1),"+"){
+    print("named a mutation no test caught")
+  }:{print(get(b,1))}
+}
