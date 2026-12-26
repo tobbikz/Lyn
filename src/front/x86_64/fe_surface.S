@@ -11119,7 +11119,7 @@ rk_sigs:					/* what the functions of the language take: i I  j I or B  n I or F
 	.endr
 	.byte	0
 	.string	"f"
-	.irp	n, str_float, to_int
+	.irp	n, str_float
 	.string	"\n"
 	.endr
 	.byte	0
@@ -11142,7 +11142,7 @@ rk_sigs:					/* what the functions of the language take: i I  j I or B  n I or F
 	.irp	n, rewind, s, silence_arm, stagnation_limit, state_at, state_cap, state_rewind, str_chr
 	.string	"\n"
 	.endr
-	.irp	n, t, td_arange, td_ones, td_zeros, to_float, tool_stream_len, tool_stream_poll, total_set
+	.irp	n, t, td_arange, td_ones, td_zeros, tool_stream_len, tool_stream_poll, total_set
 	.string	"\n"
 	.endr
 	.irp	n, vclock_now, vclock_tick, verified, x, y, z
@@ -11171,7 +11171,7 @@ rk_sigs:					/* what the functions of the language take: i I  j I or B  n I or F
 	.endr
 	.byte	0
 	.string	"iii"
-	.irp	n, big_less, clamp, io_cmp, io_count, io_number, io_sort, mem_be, mem_count
+	.irp	n, big_less, clamp, io_cmp, io_count, io_number, io_sort, mem_be, mem_le, mem_count
 	.string	"\n"
 	.endr
 	.irp	n, mem_rev, mem_same, mem_unb64, mem_xor, px_at, px_fade
@@ -11179,7 +11179,7 @@ rk_sigs:					/* what the functions of the language take: i I  j I or B  n I or F
 	.endr
 	.byte	0
 	.string	"iiii"
-	.irp	n, big_swap, mem_ghash, mem_nth, mem_poly, mem_sha
+	.irp	n, big_swap, mem_ghash, mem_nth, mem_poly, mem_put_be, mem_put_le, mem_sha
 	.string	"\n"
 	.endr
 	.byte	0
@@ -11294,7 +11294,7 @@ rk_sigs:					/* what the functions of the language take: i I  j I or B  n I or F
 	.endr
 	.byte	0
 	.string	"n"
-	.irp	n, acos, adrenaline_set, asin, atan, ceil, cos, exp, floor
+	.irp	n, acos, adrenaline_set, asin, atan, ceil, cos, exp, floor, to_float, to_int
 	.string	"\n"
 	.endr
 	.irp	n, half_decay, hunt_add, ln, pain_add, sample_bernoulli, sin, sqrt, tan
@@ -11534,7 +11534,7 @@ rk_known:					/* 2 to 5 its kind, S and I a list of them, l the same list, c and
 	.irp	n, 2interrupt_push, 2io_cmp, 2io_copy, 2io_count, 2io_grep, 2io_last, 2io_lines, 2io_number, 2io_sort, 2io_uniq, 2io_walk, 2kg_put, 2latent_put, 2lens_push
 	.string	"\n"
 	.endr
-	.irp	n, 2lineage_link, 2locality_set, 2lod_set, 2mem_aes, 2mem_be, 2mem_chacha, 2mem_count, 2mem_ghash, 2mem_hash, 2mem_ints, 2mem_lex, 2mem_match, 2mem_nth, 2mem_poly
+	.irp	n, 2lineage_link, 2locality_set, 2lod_set, 2mem_aes, 2mem_be, 2mem_le, 2mem_put_be, 2mem_put_le, 2mem_chacha, 2mem_count, 2mem_ghash, 2mem_hash, 2mem_ints, 2mem_lex, 2mem_match, 2mem_nth, 2mem_poly
 	.string	"\n"
 	.endr
 	.irp	n, 2mem_put, 2mem_rev, 2mem_ring, 2mem_rows, 2mem_same, 2mem_sha, 2mem_slh, 2mem_sponge, 2mem_stretch, 2mem_unb64, 2mem_unpack, 2mem_words, 2mem_xor, 2merge_mind
@@ -11577,4 +11577,382 @@ rk_known:					/* 2 to 5 its kind, S and I a list of them, l the same list, c and
 	.string	"\n"
 	.endr
 	.byte	0
+
+/* #579: after an effect mistake, the functions that call this one, up to main */
+	.text
+	.globl	rk_calls_show
+	.type	rk_calls_show, @function
+rk_calls_show:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	pushq	%r15
+	subq	$16, %rsp
+	movq	chk_fn(%rip), %r12
+	xorl	%r13d, %r13d
+1:	cmpl	$8, %r13d
+	jge	9f
+	movq	%r12, %rdi
+	call	rk_caller
+	testq	%rax, %rax
+	je	9f
+	movq	%rax, %r12
+	movq	stderr(%rip), %rdi
+	leaq	rk_called(%rip), %rsi
+	movq	(%r12), %rdx
+	movq	8(%r12), %rcx
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	movq	8(%r12), %rdi
+	leaq	.LCrk_main(%rip), %rsi
+	call	qcmp
+	testl	%eax, %eax
+	je	9f
+	incl	%r13d
+	jmp	1b
+9:	addq	$16, %rsp
+	popq	%r15
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	rk_calls_show, .-rk_calls_show
+
+/* rdi = function. rax = the first other function whose lines call it, or 0 */
+	.type	rk_caller, @function
+rk_caller:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	movq	%rdi, %r12
+	xorl	%ebx, %ebx
+1:	cmpl	nfns(%rip), %ebx
+	jge	8f
+	movslq	%ebx, %rax
+	leaq	(%rax,%rax,2), %rax
+	salq	$5, %rax
+	addq	fns(%rip), %rax
+	cmpq	%r12, %rax
+	je	2f
+	cmpq	$0, 8(%rax)
+	je	2f
+	movq	80(%rax), %rdi
+	testq	%rdi, %rdi
+	je	2f
+	movl	88(%rax), %esi
+	cmpl	$0, %esi
+	jle	2f
+	cmpl	$100000, %esi
+	jg	2f
+	movq	%rax, %r13
+	movq	%rax, %rdi
+	movq	8(%r12), %rsi
+	call	rk_fn_calls
+	testl	%eax, %eax
+	jne	7f
+2:	incl	%ebx
+	jmp	1b
+7:	movq	%r13, %rax
+	jmp	9f
+8:	xorl	%eax, %eax
+9:	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	rk_caller, .-rk_caller
+
+/* rdi function, rsi name. eax 1 when a line of the function calls that name */
+	.type	rk_fn_calls, @function
+rk_fn_calls:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	pushq	%r15
+	subq	$8, %rsp
+	movq	%rsi, %r13
+	movq	80(%rdi), %rbx
+	movl	88(%rdi), %r12d
+	xorl	%r14d, %r14d			/* first line */
+	xorl	%r15d, %r15d			/* last line */
+	xorl	%ecx, %ecx
+1:	cmpl	%r12d, %ecx
+	jge	2f
+	movslq	%ecx, %rax
+	salq	$7, %rax
+	movl	4(%rbx,%rax), %edi
+	andl	$0xfffff, %edi
+	je	3f
+	testl	%r14d, %r14d
+	jne	4f
+	movl	%edi, %r14d
+4:	cmpl	%r15d, %edi
+	jle	3f
+	movl	%edi, %r15d
+3:	incl	%ecx
+	jmp	1b
+2:	testl	%r14d, %r14d
+	je	8f
+	movl	4(%rbx), %edi
+	testl	%edi, %edi
+	jne	5f
+	movl	%r12d, %ecx
+	movq	%rbx, %rax
+6:	decl	%ecx
+	js	8f
+	movl	4(%rax), %edi
+	addq	$128, %rax
+	testl	%edi, %edi
+	je	6b
+5:	call	dbg_unpack
+	testq	%rax, %rax
+	je	8f
+	movq	%rax, %rbx			/* path; lines r14..r15 */
+7:	cmpl	%r15d, %r14d
+	jg	8f
+	movl	%r14d, %edi
+	movq	%rbx, %rsi
+	call	rk_file_line
+	testl	%eax, %eax
+	jne	9f
+	incl	%r14d
+	jmp	7b
+8:	xorl	%eax, %eax
+9:	addq	$8, %rsp
+	popq	%r15
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	rk_fn_calls, .-rk_fn_calls
+
+/* edi line, rsi path. eax 1 when that line calls the name in r13 */
+	.type	rk_file_line, @function
+rk_file_line:
+	pushq	%rbx
+	pushq	%r12
+	subq	$520, %rsp
+	movl	%edi, %r12d
+	movq	%rsi, %rdi
+	leaq	rk_rd(%rip), %rsi
+	call	fopen@PLT
+	testq	%rax, %rax
+	je	8f
+	movq	%rax, %rbx
+1:	movq	%rsp, %rdi
+	movl	$500, %esi
+	movq	%rbx, %rdx
+	call	fgets@PLT
+	testq	%rax, %rax
+	je	6f
+	decl	%r12d
+	jne	1b
+	movq	%rbx, %rdi
+	call	fclose@PLT
+	movq	%rsp, %rdi
+	movq	%r13, %rsi
+	call	rk_has_call
+	jmp	9f
+6:	movq	%rbx, %rdi
+	call	fclose@PLT
+8:	xorl	%eax, %eax
+9:	addq	$520, %rsp
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	rk_file_line, .-rk_file_line
+
+/* rdi statements, esi count, rdx name. eax 1 when a line of them calls that name */
+	.type	rk_stmts_call, @function
+rk_stmts_call:
+	testq	%rdi, %rdi
+	je	8f
+	testl	%esi, %esi
+	jle	8f
+	cmpl	$100000, %esi
+	jg	8f
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	movq	%rdi, %rbx
+	movl	%esi, %r12d
+	movq	%rdx, %r13
+1:	movl	4(%rbx), %edi
+	call	rk_line_calls
+	testl	%eax, %eax
+	jne	7f
+	movq	32(%rbx), %rdi
+	testq	%rdi, %rdi
+	je	4f
+	movl	40(%rbx), %esi
+	movq	%r13, %rdx
+	call	rk_stmts_call
+	testl	%eax, %eax
+	jne	7f
+4:	movq	48(%rbx), %rdi
+	testq	%rdi, %rdi
+	je	5f
+	movl	56(%rbx), %esi
+	movq	%r13, %rdx
+	call	rk_stmts_call
+	testl	%eax, %eax
+	jne	7f
+5:	movq	64(%rbx), %rdi
+	testq	%rdi, %rdi
+	je	6f
+	movl	72(%rbx), %esi
+	movq	%r13, %rdx
+	call	rk_stmts_call
+	testl	%eax, %eax
+	jne	7f
+6:	movl	104(%rbx), %r14d
+	testl	%r14d, %r14d
+	jle	2f
+	cmpq	$0, 96(%rbx)
+	je	2f
+	xorl	%eax, %eax
+	movl	%eax, %r14d
+	movq	96(%rbx), %rax
+3:	cmpl	104(%rbx), %r14d
+	jge	2f
+	movq	(%rax,%r14,8), %rdi
+	movl	$1, %esi
+	movq	%r13, %rdx
+	pushq	%rax
+	call	rk_stmts_call
+	popq	%rcx
+	testl	%eax, %eax
+	jne	7f
+	movq	96(%rbx), %rax
+	incl	%r14d
+	jmp	3b
+2:	subq	$-128, %rbx
+	decl	%r12d
+	jne	1b
+	xorl	%eax, %eax
+	jmp	9f
+7:	movl	$1, %eax
+9:	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+8:	xorl	%eax, %eax
+	ret
+	.size	rk_stmts_call, .-rk_stmts_call
+
+/* edi packed position. eax 1 when that source line calls the name in r13 */
+	.type	rk_line_calls, @function
+rk_line_calls:
+	testl	%edi, %edi
+	je	8f
+	pushq	%rbx
+	pushq	%r12
+	subq	$520, %rsp
+	call	dbg_unpack
+	testq	%rax, %rax
+	je	7f
+	movl	%edx, %r12d
+	movq	%rax, %rdi
+	leaq	rk_rd(%rip), %rsi
+	call	fopen@PLT
+	testq	%rax, %rax
+	je	7f
+	movq	%rax, %rbx
+1:	movq	%rsp, %rdi
+	movl	$500, %esi
+	movq	%rbx, %rdx
+	call	fgets@PLT
+	testq	%rax, %rax
+	je	6f
+	decl	%r12d
+	jne	1b
+	movq	%rbx, %rdi
+	call	fclose@PLT
+	movq	%rsp, %rdi
+	movq	%r13, %rsi
+	call	rk_has_call
+	jmp	9f
+6:	movq	%rbx, %rdi
+	call	fclose@PLT
+7:	xorl	%eax, %eax
+9:	addq	$520, %rsp
+	popq	%r12
+	popq	%rbx
+	ret
+8:	xorl	%eax, %eax
+	ret
+	.size	rk_line_calls, .-rk_line_calls
+
+/* rdi line, rsi name. eax 1 when the line has the name and then ( */
+	.type	rk_has_call, @function
+rk_has_call:
+	pushq	%rbx
+	pushq	%r12
+	subq	$8, %rsp
+	movq	%rdi, %rbx
+	movq	%rsi, %r12
+1:	cmpb	$0, (%rbx)
+	je	8f
+	movq	%rbx, %rdi
+	movq	%r12, %rsi
+	call	strstr@PLT
+	testq	%rax, %rax
+	je	8f
+	movq	%rax, %rdi
+	/* before the name: start, or not a letter of a name */
+	cmpq	%rbx, %rdi
+	je	2f
+	movzbl	-1(%rdi), %eax
+	pushq	%rdi
+	call	rk_ident
+	popq	%rdi
+	testl	%eax, %eax
+	jne	3f
+2:	pushq	%rdi
+	movq	%r12, %rdi
+	call	strlen@PLT
+	popq	%rdi
+	movzbl	(%rdi,%rax), %eax
+	cmpl	$40, %eax
+	je	7f
+3:	leaq	1(%rdi), %rbx
+	jmp	1b
+7:	movl	$1, %eax
+	jmp	9f
+8:	xorl	%eax, %eax
+9:	addq	$8, %rsp
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	rk_has_call, .-rk_has_call
+
+/* al a byte. eax 1 when it can be in a name */
+	.type	rk_ident, @function
+rk_ident:
+	cmpl	$95, %eax
+	je	1f
+	cmpl	$48, %eax
+	jb	2f
+	cmpl	$57, %eax
+	jbe	1f
+	orl	$32, %eax
+	cmpl	$97, %eax
+	jb	2f
+	cmpl	$122, %eax
+	ja	2f
+1:	movl	$1, %eax
+	ret
+2:	xorl	%eax, %eax
+	ret
+	.size	rk_ident, .-rk_ident
+
+	.section .rodata
+rk_rd:	.string	"r"
+rk_called: .string " called from %s.%s"
+.LCrk_main: .string "main"
 	.section	.note.GNU-stack,"",@progbits

@@ -1,0 +1,32 @@
+m/profcmp
+i/sys
+i/proc
+/// profcmp FILE              allocations by function of two lyn prof runs, and if they agree
+f/kb(s:S)>S{
+  xs:=str_split(s,"\n")
+  out:=""
+  %ln~xs{
+    k:=str_find(ln," KB  ")
+    ?k>=0{
+      head:=str_trim(str_slice(ln,0,k))
+      bits:=str_split(head," ")
+      n:=len(bits)-1
+      @n>0 and get(bits,n)==""{n=n-1}
+      out=str_concat(out,str_join([get(bits,n),"KB",str_trim(str_slice(ln,k+5,str_len(ln)))]," "))
+      out=str_concat(out,"\n")
+    }
+  }
+  ^out
+}
+f/main()>U/io,fs{
+  p:=sys.names(sys.known(args(),"",""),"")
+  ?len(p)!=1{r:=sys.fail("profcmp FILE")}
+  me:=sys.full("/proc/self/exe")
+  a:=proc.run([me,"prof",get(p,0)],[],"",60000)
+  b:=proc.run([me,"prof",get(p,0)],[],"",60000)
+  aa:=kb(get(a,1))
+  bb:=kb(get(b,1))
+  ?aa==""{r:=sys.fail("profcmp: no allocations by function")}
+  r:=sys.line(str_trim(aa))
+  ?aa==bb{r=sys.line("same")}:{r=sys.line("differ")}
+}

@@ -1,0 +1,18 @@
+// expect: ok
+// #796: lyn cover says how many lines and branches ran
+m/cover_lines
+i/proc
+i/sys
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.join(sys.own_tmp("cover_lines"),str_int(sys.pid()))
+  ok:=sys.mkdirs(d)
+  file:=sys.join(d,"a.lyn")
+  w:=write_file(file,"m/a\nf/no()>I{\n  ?1==1{^1}\n  ^0\n}\nf/main()>U/io{\n  x:=1\n  ?x==1{print(1)}\n  ?x==2{print(2)}\n  print(3)\n}\n")
+  r:=proc.run([me,"cover",file],[],"",20000)
+  s:=get(r,1)
+  bad:=0
+  ?str_contains(s,"lines ")==false or str_contains(s,"branches 2 of 3")==false{print(s) bad=1}
+  left:=sys.remove_tree(d)
+  ?bad==0{print("ok")}
+}

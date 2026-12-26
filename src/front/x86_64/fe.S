@@ -139,7 +139,7 @@ is_prose_line:
 	.section	.rodata.str1.8
 	.align 8
 .LC6:
-	.string	"lyn 1.10.0-wave5-kits\n  lyn FILE [ARG...] | --check FILE | --fmt FILE | --aot FILE -o OUT | debug FILE | prof FILE | qa | --safe-check FILE | --safe-own FILE | --hot-patch BASE PATCH | harness FILE | --version\n  lyn help  (commands: cat ls cp find ...)\n  LYN_OPT=0 lyn FILE  (without the optimizer)\n"
+	.string	"lyn 1.10.0-wave5-kits\n  lyn FILE [ARG...] | --check FILE | --fmt FILE | --aot FILE -o OUT | debug FILE | prof FILE | cover FILE | qa | --safe-check FILE | --safe-own FILE | --hot-patch BASE PATCH | harness FILE | --version\n  lyn help  (commands: cat ls cp find ...)\n  LYN_OPT=0 lyn FILE  (without the optimizer)\n"
 .LChot_patch:
 	.string	"--hot-patch"
 	.text
@@ -978,7 +978,15 @@ die:
 	call	fprintf@PLT
 .Ldie_nl:
 	call	dbg_die_ctx
-	movq	stderr(%rip), %rsi
+	cmpq	$0, chk_fn(%rip)		/* #579: who has to declare the effect, up to main */
+	je	1f
+	movq	%rbx, %rdi
+	leaq	.LCdie_need(%rip), %rsi
+	call	strstr@PLT
+	testq	%rax, %rax
+	je	1f
+	call	rk_calls_show
+1:	movq	stderr(%rip), %rsi
 	movl	$10, %edi
 	call	fputc@PLT
 .Ldie_exit:
@@ -1008,6 +1016,8 @@ die:
 	.string	"rb"
 .LCdie_in:
 	.string	" (in fn %s.%s)"
+.LCdie_need:
+	.string	" needs / "
 .LC11:
 	.string	"open %s"
 	.text
@@ -1206,6 +1216,8 @@ read_stdin_body:
 	.string	"len"
 .LCprof:
 	.string	"prof"
+.LCcover:
+	.string	"cover"
 .LCdebug:
 	.string	"debug"
 .LCsafe_own:
@@ -10814,6 +10826,11 @@ main:
 	call	qcmp
 	testl	%eax, %eax
 	je	.Lprof
+	leaq	.LCcover(%rip), %rsi
+	movq	%rbx, %rdi
+	call	qcmp
+	testl	%eax, %eax
+	je	.Lcover
 	leaq	.LCdebug(%rip), %rsi
 	movq	%rbx, %rdi
 	call	qcmp
@@ -10848,6 +10865,14 @@ main:
 	call	printf@PLT
 	movq	176(%rsp), %rbp
 	jmp	.L1902
+.Lcover:
+	cmpl	$2, %r13d
+	je	.L2064
+	movq	16(%r12), %rdi
+	call	cover_start
+	movl	$3, %ebp
+	call	own_args
+	jmp	.Lsafe_own
 .Lprof:
 	cmpl	$2, %r13d
 	je	.L2064
@@ -10909,6 +10934,7 @@ main:
 	cmove	%r12, %rbx
 	movl	dbg_on(%rip), %eax
 	orl	prof_on(%rip), %eax
+	orl	cover_on(%rip), %eax
 	jne	.Lsow_n
 	movq	%r12, %rdi
 	call	safe_own_scan

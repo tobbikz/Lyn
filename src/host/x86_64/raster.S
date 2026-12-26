@@ -23,6 +23,9 @@
  *   ol_new(w, h) > I        ol_line(o, x0, y0, x1, y1)     glyph outline accumulator
  *   ol_quad(o, x0, y0, cx, cy, x1, y1)       ol_mask(o) > I  coverage; frees o
  *   mem_be(ptr, off, size) > I               unsigned big-endian (font files)
+ *   mem_le(ptr, off, size) > I               unsigned little-endian
+ *   mem_put_be(ptr, off, size, v) > I        writes v, highest byte first; gives ptr
+ *   mem_put_le(ptr, off, size, v) > I        writes v, lowest byte first; gives ptr
  *   name_id(s) > I   name_of(id) > S         the same small number for the same text
  *   mem_ints(ptr, off, a, b...)               mem_count(ptr, n, byte) > I
  *   mem_nth(ptr, n, byte, k) > I             offset after the k-th one
@@ -2116,6 +2119,72 @@ h_mem_be:
 2:	addq	$24, %rsp
 	jmp	sp_int
 
+/* #609: the lowest byte first, any width mem_be already reads */
+	.globl	h_mem_le
+h_mem_le:
+	subq	$24, %rsp
+	leaq	r_iii(%rip), %rdi
+	movq	%rsp, %rsi
+	call	rs_args
+	movq	(%rsp), %rsi
+	addq	8(%rsp), %rsi
+	movq	16(%rsp), %rcx
+	xorl	%edi, %edi
+	xorl	%edx, %edx
+1:	cmpq	%rcx, %rdx
+	jae	2f
+	movzbl	(%rsi,%rdx), %eax
+	movq	%rdx, %rcx
+	shlq	$3, %rcx
+	shlq	%cl, %rax
+	orq	%rax, %rdi
+	movq	16(%rsp), %rcx
+	incq	%rdx
+	jmp	1b
+2:	addq	$24, %rsp
+	jmp	sp_int
+
+	.globl	h_mem_put_be
+h_mem_put_be:
+	subq	$32, %rsp
+	leaq	r_iiii(%rip), %rdi
+	movq	%rsp, %rsi
+	call	rs_args
+	movq	(%rsp), %rsi
+	addq	8(%rsp), %rsi
+	movq	16(%rsp), %rcx
+	movq	24(%rsp), %rdi
+	leaq	-1(%rsi,%rcx), %rsi
+1:	decq	%rcx
+	js	2f
+	movb	%dil, (%rsi)
+	shrq	$8, %rdi
+	decq	%rsi
+	jmp	1b
+2:	movq	(%rsp), %rdi
+	addq	$32, %rsp
+	jmp	sp_int
+
+	.globl	h_mem_put_le
+h_mem_put_le:
+	subq	$32, %rsp
+	leaq	r_iiii(%rip), %rdi
+	movq	%rsp, %rsi
+	call	rs_args
+	movq	(%rsp), %rsi
+	addq	8(%rsp), %rsi
+	movq	16(%rsp), %rcx
+	movq	24(%rsp), %rdi
+1:	decq	%rcx
+	js	2f
+	movb	%dil, (%rsi)
+	shrq	$8, %rdi
+	incq	%rsi
+	jmp	1b
+2:	movq	(%rsp), %rdi
+	addq	$32, %rsp
+	jmp	sp_int
+
 	.section	.rodata
 	.align	16
 r_abs:	.quad	0x7fffffffffffffff, 0x7fffffffffffffff
@@ -2162,4 +2231,4 @@ r_size:	.string	"E517: drawing: size out of range"
 n_\x:	.string	"\x"
 	.endr
 	.endm
-	NAMES	px_scale, px_new, px_free, px_sync, px_save, px_copy, px_fade, px_line, px_at, name_id, name_of, mem_ints, mem_count, mem_nth, mem_words, mem_lex, px_data, px_clip, px_box, px_ring, px_text, px_glyph, ol_new, ol_line, ol_quad, ol_mask, mem_be, str_code, str_chr
+	NAMES	px_scale, px_new, px_free, px_sync, px_save, px_copy, px_fade, px_line, px_at, name_id, name_of, mem_ints, mem_count, mem_nth, mem_words, mem_lex, px_data, px_clip, px_box, px_ring, px_text, px_glyph, ol_new, ol_line, ol_quad, ol_mask, mem_be, mem_le, mem_put_be, mem_put_le, str_code, str_chr

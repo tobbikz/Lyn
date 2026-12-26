@@ -1,0 +1,21 @@
+/// #583: to_int and to_float take any number, and a text that is not one gives the default
+m/any_number
+i/sys
+f/main()>U/io{
+  print(to_int(7))
+  print(to_int(7.9))
+  print(to_float(2))
+  print(to_float(2.5))
+  print(sys.int_or("no",4))
+  print(sys.int_or("7",0))
+  print(sys.float_or("x",1.5))
+  print(sys.float_or("2.5",0.0))
+}
+// expect: 7
+// expect: 7
+// expect: 2
+// expect: 2.5
+// expect: 4
+// expect: 7
+// expect: 1.5
+// expect: 2.5

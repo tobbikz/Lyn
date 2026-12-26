@@ -19,7 +19,7 @@ It takes half a second and needs a Lyn that runs, of any version since 2026-12-2
 | `lyn FILE [ARG...]`, `lyn --eval FILE` | each function becomes x86-64 machine code inside the process at its first call (`src/host/x86_64/jit.S`). No file on disk |
 | `lyn --aot FILE -o OUT`, `lyn --alone FILE OUT` | one file with this binary and the program, its machine code included. It takes its own arguments and does not need `lyn`: what `http_get`, `html_eval`, `css_eval` and `std/gui.lyn` start is inside too, when it is used (`html_eval` 0.2 MB, `http_get` 10). `E331` is a program that was asked to be Lyn, and is not |
 
-There is no interpreter. What cannot become machine code is an error. `lyn debug` and `lyn prof` run the same machine code; while they do, the
+There is no interpreter. What cannot become machine code is an error. `lyn debug`, `lyn prof` and `lyn cover` run the same machine code; while they do, the
 functions of only numbers use the usual form, so that every value can be seen.
 
 A function of a module goes before one of the language with the same name, any of them, `print` too, but only in that module: the others go on with the one of the language,
@@ -40,6 +40,7 @@ Lyn does not have, or a text that is not closed, nothing more of that file is re
 
 `E300` a function that does not exist · `E303` a wrong number of arguments, built-ins too · `E304` `break` or `continue` outside of a loop ·
 `E311` an effect (`/io`, `/fs`, `/net`) that a called function has and this one does not declare, or a name that nothing gives a value to.
+When it is an effect, the same line then says `called from` and the function that called this one, and so on up to `main`.
 `E305` a field, or a method, that a record does not have, or of what is no record (a number, a list, a `Result` that nobody opened) · `E306` a record made without one of its fields · `E307` a field given twice ·
 `E308` a type or a record that nobody declares, or of a module that this one does not import. `Option` has one type, `Option[I]`, and `Result` two, `Result[I,S]`: what `Ok` carries and what `Err` does ·
 `E309` a field that gets a value of another type than the one it declares ·
@@ -86,6 +87,7 @@ an option and what nobody knows (json) can get what comes. `lyn --safe-check` sa
 each value (`E571`, `E572`).
 A whole number that is written where an `F` is declared is that `F`: `1`, `-3`, `2*3-1`, as an argument, in a field, in a list and as what a function gives, and
 so it is beside an `F` in `+ - * /` and comparisons: `2*x+1`. Anything else of type `I` is refused there (`E309`, `E310`, `E318`; a comparison knows both): `to_float(n)`.
+`to_int` and `to_float` take an `I` or an `F`. `to_int` of an `F` goes toward zero. A text is not a number for them: `sys.int_or(s, otherwise)` and `sys.float_or(s, otherwise)` give the number in the text, or the one given when the text is not one.
 `1/2*x` is refused too, because `1/2` is 0: `1.0/2`. `E317` is a written number that no `F` is, over 2^53. What nobody knows before it runs is not said:
 an `I` that gets to an `F` then (json, a function in a variable, a list with both) is made that `F` when it gets there.
 `E327` a match that has no case for something that can come: `Err`, `None`, one of the enum, or one inside of another as in `Some(Err(e))`. `_>{}` is for all that is left ·
@@ -154,6 +156,8 @@ each step cost. They include the network: bytes in and out and connections, also
 
 ```bash
 lyn prof app.lyn [ARGS]   # totals, then functions and lines by CPU time
+lyn profcmp app.lyn       # allocations by function, of two runs of lyn prof, and if they agree
+lyn cover app.lyn         # lines of code that ran, and branches (? @ #) whose line ran
 lyn stat [-n 5] app.lyn   # in the process, build, and the built file: wall, cpu, peak memory, disk, faults
 ```
 
@@ -163,7 +167,10 @@ how code is made: a file of `--aot` and the image of a command have theirs alrea
 
 `lyn debug` and `lyn prof` use the code of `jit.S`, a line at a time, not that of the optimizer (`opt.S`): `lyn stat` measures what really runs.
 
-`lyn prof` samples CPU time about every millisecond; calls and allocated bytes are exact.
+`lyn prof` samples CPU time about every millisecond; calls and allocated bytes are exact. The column `allocated` is the bytes of each function.
+`lyn profcmp` runs `lyn prof` twice and says `same` when those columns agree.
+`lyn cover` runs the program and then, on stderr, `lines A of B` and `branches C of D`. A line of code is one that is not empty and not `//`.
+A branch is a line that begins with `?`, `@` or `#`. It counts as run when a statement of that line ran. Both sides of a `?` are not counted apart.
 `disk` is what reached the device; `files` also counts cached reads, pipes and the terminal.
 
 ## Memory
@@ -298,7 +305,8 @@ are given, and nobody looks whether they are right:
 - `ffi_get`, `ffi_put`, `ffi_str`, `ffi_free`, `ffi_call` and what `ffi_call` calls; `mem_be`, `mem_ints`, `mem_xor` and all the others with `mem_` and an address.
 - `ffi_mem(n)` gives 0 when there is no memory for n bytes, or n is less than 0: look at it. What it gives is not collected: `ffi_free` it, once.
 - A wrong address may end the program, and it may also read or change something else of it, without a word. Only the first one is seen.
-- `ffi_get` of 1 byte is 0 to 255. Of 2 and 4 it may be less than 0, as in C; `mem_be` never is, up to 7 bytes.
+- `ffi_get` of 1 byte is 0 to 255. Of 2 and 4 it may be less than 0, as in C; `mem_be` and `mem_le` never are, up to 7 bytes.
+- `mem_be(ptr, off, size)` reads with the highest byte first, `mem_le` with the lowest. `mem_put_be` and `mem_put_le` write the same way and give the pointer. The size is any width, 3 and 6 too.
 - What is looked at: that a size is 1, 2, 4 or 8, how many arguments there are, and their kinds.
 
 When it ends the program: `lyn: internal error: signal 11 (in fn app.load) at app.lyn:12`, one `called from` line for each active call, and exit 139. The

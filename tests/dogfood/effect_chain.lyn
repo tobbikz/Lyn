@@ -1,0 +1,19 @@
+// expect: ok
+// #579: --check names the function that needs the effect and who called it, up the chain
+m/effect_chain
+i/proc
+i/sys
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.join(sys.own_tmp("effect_chain"),str_int(sys.pid()))
+  ok:=sys.mkdirs(d)
+  file:=sys.join(d,"a.lyn")
+  w:=write_file(file,"m/a\nf/read(p:S)>S/io,fs{^read_file(p)}\nf/mid()>S/io{^read(\"x\")}\nf/main()>U/io{print(mid())}\n")
+  r:=proc.run([me,"--check",file],[],"",20000)
+  s:=get(r,1)
+  bad:=0
+  ?str_find(s,"E311: read needs / fs (in fn a.mid)")<0{print(s) bad=1}
+  ?str_contains(s,"called from a.main")==false{print(s) bad=1}
+  left:=sys.remove_tree(d)
+  ?bad==0{print("ok")}
+}

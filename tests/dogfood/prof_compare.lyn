@@ -1,0 +1,19 @@
+// expect: ok
+// #802: lyn prof names allocations by function, and lyn profcmp compares two runs
+m/prof_compare
+i/proc
+i/sys
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.join(sys.own_tmp("prof_compare"),str_int(sys.pid()))
+  ok:=sys.mkdirs(d)
+  file:=sys.join(d,"a.lyn")
+  w:=write_file(file,"m/a\nf/main()>U/io{\n  xs:=[1,2,3]\n  print(len(xs))\n}\n")
+  r:=proc.run([me,"prof",file],[],"",20000)
+  c:=proc.run([me,"profcmp",file],[],"",60000)
+  bad:=0
+  ?str_contains(get(r,1),"allocated")==false or str_contains(get(r,1),"a.main")==false{print(get(r,1)) bad=1}
+  ?str_contains(get(c,1),"same")==false{print(get(c,1)) bad=1}
+  left:=sys.remove_tree(d)
+  ?bad==0{print("ok")}
+}

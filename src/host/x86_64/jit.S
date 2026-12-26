@@ -3963,6 +3963,10 @@ jstmts:
 	je	1f
 	PTR	%rbx, 0xbf			/* lyn debug may stop here */
 	CALLS	dbg_stmt
+1:	cmpl	$0, cover_on(%rip)
+	je	1f
+	PTR	%rbx, 0xbf			/* #796: this statement ran */
+	CALLS	cover_stmt
 1:	call	jstep
 	movl	(%rbx), %eax
 	leaq	.Ljs_t(%rip), %rdx
@@ -6045,6 +6049,8 @@ jfastloop:
 	movl	%eax, jbefore+8(%rip)
 	cmpl	$0, prof_on(%rip)
 	jne	3f
+	cmpl	$0, cover_on(%rip)
+	jne	3f
 	cmpl	$0, opt_off(%rip)
 	jne	3f
 	movq	%rbx, %rdi
@@ -7045,6 +7051,7 @@ jcompile1:
 	jne	.Ljc_usual
 	movl	dbg_on(%rip), %eax
 	orl	prof_on(%rip), %eax
+	orl	cover_on(%rip), %eax
 	orl	opt_off(%rip), %eax
 	orb	72(%rbx), %al
 	jne	.Ljc_usual

@@ -13,7 +13,7 @@
  *   ffi_str(ptr) > S                   copy of a C string
  *
  *   str_hex(s, from, len) > I  hex digits, -1 when one is not
- *   to_float(I) > F    to_int(F) > I  toward zero
+ *   to_float(I or F) > F    to_int(I or F) > I  toward zero
  *
  * The ffi_* functions need / io: a wrong address can crash the process. SysV AMD64 calls, any number of
  * arguments, variadic functions included (al = number of doubles).
@@ -482,13 +482,21 @@ h_ffi_str:
 
 	.globl	h_to_float
 h_to_float:
-	subq	$8, %rsp
+	subq	$56, %rsp
 	movl	$1, %edi
 	call	sp_need
 	xorl	%edi, %edi
-	call	sp_argi
-	cvtsi2sdq	%rax, %xmm0
-	addq	$8, %rsp
+	leaq	8(%rsp), %rdx
+	call	sp_eval
+	cmpl	$5, 8(%rsp)
+	je	1f
+	cmpl	$1, 8(%rsp)
+	leaq	w_n(%rip), %rsi
+	jne	sp_wrong
+	cvtsi2sdq	16(%rsp), %xmm0
+	jmp	2f
+1:	movsd	16(%rsp), %xmm0
+2:	addq	$56, %rsp
 	jmp	ffi_float
 
 	.globl	h_to_int
@@ -499,11 +507,15 @@ h_to_int:
 	xorl	%edi, %edi
 	leaq	8(%rsp), %rdx
 	call	sp_eval
+	cmpl	$1, 8(%rsp)
+	je	1f
 	cmpl	$5, 8(%rsp)
-	leaq	w_f(%rip), %rsi
+	leaq	w_n(%rip), %rsi
 	jne	sp_wrong
 	cvttsd2siq	16(%rsp), %rdi
-	addq	$56, %rsp
+	jmp	2f
+1:	movq	16(%rsp), %rdi
+2:	addq	$56, %rsp
 	jmp	sp_int
 
 /* str_hex(s, from, len) > I: hex digits, -1 when one is not */

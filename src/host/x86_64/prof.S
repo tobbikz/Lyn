@@ -2,6 +2,7 @@
  *
  * lyn prof FILE           run in the evaluator; report on stderr: time, memory, disk,
  *                         collector, then functions and source lines by CPU time
+ * lyn cover FILE          run the same way; then lines and branches that ran, on stderr
  * lyn stat [-n RUNS] FILE cost of eval, of building, and of the native binary
  *
  * CPU time is sampled (SIGPROF, about 1 ms); calls and bytes allocated are exact.
@@ -903,6 +904,7 @@ st_dir:	.string	"/tmp/lyn-XXXXXX"
 	.bss
 	.align	8
 	.globl	prof_on
+	.globl	cover_on
 p_fn:	.skip	8
 p_ticks: .skip	8
 p_gcticks: .skip 8
@@ -911,6 +913,10 @@ p_a0:	.skip	8
 p_s0:	.skip	R_SIZE
 p_s1:	.skip	R_SIZE
 prof_on: .skip	4
+cover_on: .skip	4
+cover_file: .skip	8
+cover_hit: .skip	4096
+cover_br: .skip	4096
 st_runs: .skip	4
 st_bin:	.skip	64
 st_asm:	.skip	80
@@ -922,3 +928,120 @@ p_lines:	.skip	HASHN*8
 	.balign	64
 st_res:	.skip	R_SIZE*100	
 	.popsection
+
+/* #796: lyn cover FILE records each statement that runs, then prints line and branch coverage */
+	.text
+	.globl	cover_start
+	.type	cover_start, @function
+cover_start:
+	movq	%rdi, cover_file(%rip)
+	movl	$1, cover_on(%rip)
+	leaq	cover_report(%rip), %rdi
+	jmp	atexit@PLT
+	.size	cover_start, .-cover_start
+
+/* rdi = statement about to run */
+	.globl	cover_stmt
+	.type	cover_stmt, @function
+cover_stmt:
+	cmpl	$0, cover_on(%rip)
+	je	9f
+	movl	4(%rdi), %eax
+	andl	$0xfffff, %eax
+	cmpl	$4096, %eax
+	jae	9f
+	leaq	cover_hit(%rip), %rdx
+	movb	$1, (%rdx,%rax)
+	movl	(%rdi), %ecx
+	cmpl	$4, %ecx
+	je	1f
+	cmpl	$5, %ecx
+	jne	9f
+1:	leaq	cover_br(%rip), %rdx
+	movb	$1, (%rdx,%rax)
+9:	ret
+	.size	cover_stmt, .-cover_stmt
+
+	.type	cover_report, @function
+cover_report:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	subq	$520, %rsp
+	movl	$0, cover_on(%rip)
+	movq	cover_file(%rip), %rdi
+	leaq	c_read(%rip), %rsi
+	call	fopen@PLT
+	testq	%rax, %rax
+	je	8f
+	movq	%rax, %rbx
+	xorl	%r12d, %r12d			/* lines of code */
+	xorl	%r13d, %r13d			/* of them, run */
+	xorl	%r14d, %r14d			/* branches */
+	movl	$0, 512(%rsp)
+	movl	$0, 516(%rsp)
+1:	movq	%rsp, %rdi
+	movl	$500, %esi
+	movq	%rbx, %rdx
+	call	fgets@PLT
+	testq	%rax, %rax
+	je	6f
+	incl	512(%rsp)
+	movq	%rsp, %rdi
+2:	movzbl	(%rdi), %eax
+	cmpl	$32, %eax
+	je	3f
+	cmpl	$9, %eax
+	jne	4f
+3:	incq	%rdi
+	jmp	2b
+4:	testl	%eax, %eax
+	je	1b
+	cmpl	$10, %eax
+	je	1b
+	cmpl	$47, %eax
+	jne	5f
+	cmpb	$47, 1(%rdi)
+	je	1b
+5:	incl	%r12d
+	movl	512(%rsp), %eax
+	leaq	cover_hit(%rip), %rdx
+	cmpb	$0, (%rdx,%rax)
+	je	51f
+	incl	%r13d
+51:	movzbl	(%rdi), %eax
+	cmpl	$63, %eax			/* ? */
+	je	52f
+	cmpl	$64, %eax			/* @ */
+	je	52f
+	cmpl	$35, %eax			/* # */
+	jne	1b
+52:	incl	%r14d
+	movl	512(%rsp), %eax
+	leaq	cover_hit(%rip), %rdx
+	cmpb	$0, (%rdx,%rax)
+	je	1b
+	incl	516(%rsp)
+	jmp	1b
+6:	movq	%rbx, %rdi
+	call	fclose@PLT
+	movq	stderr(%rip), %rdi
+	leaq	c_fmt(%rip), %rsi
+	movl	%r13d, %edx
+	movl	%r12d, %ecx
+	movl	516(%rsp), %r8d
+	movl	%r14d, %r9d
+	xorl	%eax, %eax
+	call	fprintf@PLT
+8:	addq	$520, %rsp
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	cover_report, .-cover_report
+
+	.section .rodata
+c_read:	.string	"r"
+c_fmt:	.string	"lines %d of %d\nbranches %d of %d\n"
