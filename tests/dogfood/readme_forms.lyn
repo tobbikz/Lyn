@@ -1,0 +1,13 @@
+// expect: ok
+// #808: the README names each form that the syntax table did not, and tests/language/forms.lyn runs them.
+m/readme_forms
+i/sys
+f/main()>U/io,fs{
+  t:=read_file("../../README.md")
+  bad:=0
+  %w~["r/P{x:I}","e/K{A B(I)}","Some(x)","None","Ok(x)","Err(e)","|x|x+1","i/forms_mod","`ret`"]{
+    ?str_contains(t,w)==false{bad=bad+1 print(str_concat("README has no ",w))}
+  }
+  ?file_exists("../language/forms.lyn")==false{bad=bad+1 print("forms.lyn is not there")}
+  ?bad==0{print("ok")}
+}

@@ -180,10 +180,37 @@ flowchart TB
 | return | `^expr` | |
 | List / Map / Tensor | `L[I]` · `M[S,I]` · `Ten[F]` | |
 | Epistemic | `V[T]` · `Inf[T]` · `Tn[T]` | Verified / Inferred / Tainted. `V[S,path]` is verified for one use |
+| record | `r/P{x:I}` | `tests/language/forms.lyn` |
+| variants | `e/K{A B(I)}` | `tests/language/forms.lyn` |
+| option | `Some(x)` · `None` | `tests/language/forms.lyn` |
+| result | `Ok(x)` · `Err(e)` | `tests/language/forms.lyn` |
+| closure | `\|x\|x+1` | `tests/language/forms.lyn` |
+| import | `i/forms_mod` | `tests/language/forms.lyn` |
+| post value | `ret` | in `@post`, the value the function gives. `tests/language/forms.lyn` |
 
 ```lyn
 m/hello
 f/main()>U/io{print("hello from lyn")}
+```
+
+```lyn
+m/forms
+i/forms_mod
+r/P{x:I}
+e/K{A B(I)}
+f/cap(n:I)>I@post{ret<=10}{^n}
+f/main()>U/io{
+  p:=P{x:forms_mod.n()}
+  k:=B(2)
+  o:=Some(3)
+  z:=None
+  r:=Ok(4)
+  e:=Err("no")
+  h:=|x|x+1
+  print(p.x)
+  print(h(1))
+  print(cap(3))
+}
 ```
 
 ```lyn
