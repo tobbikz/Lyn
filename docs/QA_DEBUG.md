@@ -3,7 +3,9 @@
 ```bash
 lyn build                        # for this system, by itself (--windows, --linux: for the other one): std/x86.lyn assembles and links; src/lyn.txt says what goes in
 lyn install                      # to ~/.local, whole: lib/lyn and bin/lyn. Another place: lyn install /opt/lyn
-lyn qa                           # every test under $LYN_ROOT/tests, in parallel
+lyn qa                           # every test under $LYN_ROOT/tests, in parallel. Then it names each public function that no test calls
+lyn explain E311                 # cause, a bad example and a good one, of that code
+lyn --check --json FILE          # the mistakes of --check, as JSON
 lyn qa -k 553 -t 5 -j 2 tests    # filter by path text, seconds per run, jobs
 lyn grep [-ivwnclqhrEFo] PATTERN [PATH...]  
 lyn debug app.lyn                # stop at the first statement
@@ -134,7 +136,8 @@ Expectations are `//` comments; each test runs once:
 only on Windows, where something from outside may take away a file that a test has just made, or not let it start (#961): `COULD NOT BE CHECKED` says which
 one, and the last line how many. They are neither passed nor failed. A test that makes a program uses `std/qamade.lyn`, so that all of them say it in the same way.
 
-A line of a test that begins with `qa-note: ` is not looked at: when the test passes, `lyn qa` says it after its last line. `check_each_rule.lyn` says so how many
+A line of a test that begins with `qa-note: ` is not looked at: when the test passes, `lyn qa` says it after its last line.
+After that, `lyn qa` writes `qa: no test calls NAME` for each `.f/` function of the paths it ran that no test of those paths calls. The suite still passes, and the function stays. `check_each_rule.lyn` says so how many
 messages the checker has and how many have no program that shows them. That test fails with more than 0, so a new rule comes with its program.
 
 `tests/language` has the language, `tests/dogfood` what programs of ours found, `tests/cmd` the commands. Benchmarks: `lyn bench`.
@@ -143,6 +146,11 @@ messages the checker has and how many have no program that shows them. That test
 
 `lyn: E514: division by zero (in fn util.half) at util.lyn:3`, then one `called from`
 line per active call.
+
+`lyn explain CODE` prints the cause of that code, a bad example and a good one. `tests/dogfood/explain_pages.lyn` runs each example.
+`lyn --check --json FILE` prints a JSON list. Each mistake has `code`, `file`, `line`, `column`, `message` and `fix`. It does not open a file named `--json`.
+
+`dbg(x)` writes the file, the line, the expression and the value to the error output, and gives `x` back.
 
 Debugger commands: `s` step, `n` next, `c` continue, `b LINE|FN`, `l` locals,
 `p NAME`, `t` calls, `q` quit. An empty line repeats the last one.

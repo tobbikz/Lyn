@@ -11,7 +11,7 @@
 	.set	MOST_SAID, 20
 	.set	MB, 16384
 	.bss
-	.globl	mist_on, mist_n, mist_syn, mist_go, mist_stop, mist_buf, mist_words, mist_item
+	.globl	mist_on, mist_n, mist_syn, mist_go, mist_stop, mist_buf, mist_words, mist_item, json_on
 	.balign	8
 mist_to: .skip	8				/* the last mist_try that is going on */
 mist_syn: .skip	8				/* the file that is read: its stack, and where it goes on */
@@ -24,6 +24,12 @@ mist_n:	.skip	4				/* how many were said */
 mist_bn: .skip	4
 mist_item: .skip 4				/* the piece where what is read begins, -1 none is */
 mist_stop: .skip 4				/* 1 a mistake that makes others: two functions with one name */
+	.globl	json_on
+json_on: .skip	4				/* --check --json: the mistakes go as JSON (#798) */
+json_n:	.skip	4
+	.balign	8
+json_buf: .skip	8
+json_cap: .skip	8
 	.pushsection .bss.zz,"aw",@nobits
 mist_buf: .skip	MB
 	.popsection
@@ -295,6 +301,8 @@ mist_end:
 	jne	mist_end1
 	ret
 mist_end1:
+	cmpl	$0, json_on(%rip)
+	jne	json_done
 	cmpl	$1, mist_n(%rip)
 	jle	1f
 	leaq	mist_all(%rip), %rsi
@@ -307,6 +315,307 @@ mist_last:
 1:	andq	$-16, %rsp
 	movl	$1, %edi
 	call	exit@PLT
+
+/* one mistake of mist_buf, as JSON (#798) */
+	.globl	json_add
+	.type	json_add, @function
+json_add:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	pushq	%r15
+	subq	$4096, %rsp			/* 0 escaped message · 2048 escaped file · 3072 code */
+	leaq	mist_buf(%rip), %rbx
+	movq	cur_src_path(%rip), %r12
+	testq	%r12, %r12
+	jne	1f
+	leaq	d_q(%rip), %r12
+1:	xorl	%r13d, %r13d
+	movl	chk_loc(%rip), %edi
+	testl	%edi, %edi
+	je	2f
+	call	dbg_unpack
+	movq	%rax, %r12
+	movl	%edx, %r13d
+2:	movq	%r12, %rdi
+	movl	%r13d, %esi
+	movq	%rbx, %rdx
+	leaq	3072(%rsp), %rcx
+	call	json_where			/* eax column; line may change for a syntax message */
+	movl	%eax, %r14d
+	movl	%edx, %r13d
+	leaq	js_syn(%rip), %rax
+	movq	%rax, 3080(%rsp)
+	cmpb	$'E', (%rbx)
+	jne	3f
+	movzbl	1(%rbx), %eax
+	subl	$'0', %eax
+	cmpl	$9, %eax
+	ja	3f
+	leaq	3072(%rsp), %rax
+	movb	(%rbx), %cl
+	movb	%cl, (%rax)
+	movb	1(%rbx), %cl
+	movb	%cl, 1(%rax)
+	movb	2(%rbx), %cl
+	movb	%cl, 2(%rax)
+	movb	3(%rbx), %cl
+	movb	%cl, 3(%rax)
+	movb	$0, 4(%rax)
+	movq	%rax, 3080(%rsp)
+3:	movq	%rsp, %rdi
+	movq	%rbx, %rsi
+	call	json_esc
+	leaq	2048(%rsp), %rdi
+	movq	%r12, %rsi
+	call	json_esc
+	movq	%rsp, %rdi
+	call	strlen@PLT
+	leaq	2048(%rsp), %rdi
+	movq	%rax, %rbx
+	call	strlen@PLT
+	leaq	512(%rbx,%rax), %rbx		/* room for the object */
+	movq	json_buf(%rip), %rdi
+	testq	%rdi, %rdi
+	jne	4f
+	movb	$0, json_zero(%rip)
+4:	movq	json_buf(%rip), %rdi
+	call	json_len
+	movq	%rax, %r15			/* used */
+	leaq	(%r15,%rbx), %rsi
+	movq	json_buf(%rip), %rdi
+	call	realloc@PLT
+	movq	%rax, json_buf(%rip)
+	leaq	(%rax,%r15), %rdi
+	cmpq	$0, %r15
+	je	5f
+	movb	$',', (%rdi)
+	incq	%rdi
+5:	subq	$16, %rsp
+	movl	%r14d, (%rsp)
+	leaq	16(%rsp), %rax
+	movq	%rax, 8(%rsp)
+	leaq	js_fmt(%rip), %rsi
+	movq	3080+16(%rsp), %rdx
+	leaq	2048+16(%rsp), %rcx
+	movl	%r13d, %r8d
+	movl	$800, %r9d			/* overwritten: size goes in rsi */
+	movq	%rdi, %r15
+	movq	%r15, %rdi
+	movq	%rbx, %rsi
+	leaq	js_fmt(%rip), %rdx
+	movq	3080+16(%rsp), %rcx
+	leaq	2048+16(%rsp), %r8
+	movl	%r13d, %r9d
+	xorl	%eax, %eax
+	call	snprintf@PLT
+	addq	$16, %rsp
+	incl	json_n(%rip)
+	addq	$4096, %rsp
+	popq	%r15
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+
+json_len:
+	xorl	%eax, %eax
+	testq	%rdi, %rdi
+	je	1f
+	jmp	strlen@PLT
+1:	ret
+
+json_done:
+	movq	stdout(%rip), %rsi
+	leaq	js_lb(%rip), %rdi
+	call	fputs@PLT
+	movq	json_buf(%rip), %rdi
+	testq	%rdi, %rdi
+	je	1f
+	movq	stdout(%rip), %rsi
+	call	fputs@PLT
+1:	movq	stdout(%rip), %rsi
+	leaq	js_rb(%rip), %rdi
+	call	fputs@PLT
+	movl	$1, %edi
+	call	exit@PLT
+
+	.globl	json_ok
+	.type	json_ok, @function
+json_ok:
+	leaq	js_empty(%rip), %rdi
+	call	puts@PLT
+	ret
+
+/* rdi dest, rsi text: JSON string body */
+json_esc:
+	movzbl	(%rsi), %eax
+	testl	%eax, %eax
+	je	9f
+	incq	%rsi
+	cmpl	$'\\', %eax
+	je	2f
+	cmpl	$'"', %eax
+	je	2f
+	cmpl	$10, %eax
+	je	3f
+	cmpl	$32, %eax
+	jb	1b
+	movb	%al, (%rdi)
+	incq	%rdi
+	jmp	json_esc
+2:	movb	$'\\', (%rdi)
+	movb	%al, 1(%rdi)
+	addq	$2, %rdi
+	jmp	json_esc
+3:	movb	$'\\', (%rdi)
+	movb	$'n', 1(%rdi)
+	addq	$2, %rdi
+	jmp	json_esc
+1:	jmp	json_esc
+9:	movb	$0, (%rdi)
+	ret
+
+/* rdi file, esi line, rdx message, rcx line scratch > eax column, edx line */
+json_where:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	pushq	%r15
+	subq	$520, %rsp
+	movq	%rdi, %r12
+	movl	%esi, %r13d
+	movq	%rdx, %r14
+	movq	%rdx, 508(%rsp)
+	movl	$1, %r15d
+	cmpb	$'l', (%r14)			/* line N, column M: */
+	jne	1f
+	cmpb	$'i', 1(%r14)
+	jne	1f
+	leaq	2(%r14), %rdi
+	/* parse after "ne " */
+	movq	%r14, %rdi
+	addq	$5, %rdi
+	call	atoi@PLT
+	testl	%eax, %eax
+	jle	1f
+	movl	%eax, %r13d
+	movq	%r14, %rdi
+	leaq	js_colw(%rip), %rsi
+	call	strstr@PLT
+	testq	%rax, %rax
+	je	1f
+	leaq	8(%rax), %rdi
+	call	atoi@PLT
+	testl	%eax, %eax
+	jle	1f
+	movl	%eax, %r15d
+	jmp	8f
+1:	testl	%r13d, %r13d
+	jle	8f
+	movq	%r12, %rdi
+	leaq	d_r(%rip), %rsi
+	call	fopen@PLT
+	testq	%rax, %rax
+	je	8f
+	movq	%rax, %rbx
+	movl	$1, 504(%rsp)
+2:	movl	504(%rsp), %eax
+	cmpl	%r13d, %eax
+	jg	3f
+	movq	%rsp, %rdi
+	movl	$500, %esi
+	movq	%rbx, %rdx
+	call	fgets@PLT
+	testq	%rax, %rax
+	je	3f
+	movl	504(%rsp), %eax
+	cmpl	%r13d, %eax
+	je	4f
+	incl	504(%rsp)
+	jmp	2b
+	/* the line is in the buffer when r8d is the line */
+3:	movq	%rbx, %rdi
+	call	fclose@PLT
+	jmp	8f
+4:	movq	%rbx, %rdi
+	call	fclose@PLT
+	/* name between the first pair of ` */
+	movq	%r14, %rdi
+	movl	$'`', %esi
+	call	strchr@PLT
+	testq	%rax, %rax
+	je	5f
+	leaq	1(%rax), %r12
+	movq	%r12, %rdi
+	movl	$'`', %esi
+	call	strchr@PLT
+	testq	%rax, %rax
+	je	8f
+	movq	%rax, %r14
+	movzbl	(%r14), %ecx
+	movb	%cl, 500(%rsp)
+	movb	$0, (%r14)
+	movq	%rsp, %rdi
+	movq	%r12, %rsi
+	call	strstr@PLT
+	movzbl	500(%rsp), %ecx
+	movb	%cl, (%r14)
+	testq	%rax, %rax
+	je	5f
+	subq	%rsp, %rax
+	leal	1(%eax), %r15d
+	jmp	8f
+5:	/* no `name`: the last word of the message, if the line has it */
+	movq	508(%rsp), %r14
+	movq	%r14, %rdi
+	call	strlen@PLT
+	testq	%rax, %rax
+	je	8f
+	leaq	-1(%r14,%rax), %rdi
+6:	cmpq	%r14, %rdi
+	jbe	7f
+	movzbl	(%rdi), %eax
+	cmpl	$' ', %eax
+	je	71f
+	decq	%rdi
+	jmp	6b
+71:	incq	%rdi
+	jmp	72f
+7:	movq	%r14, %rdi
+72:	movq	%rdi, %rsi
+	movq	%rsp, %rdi
+	call	strstr@PLT
+	testq	%rax, %rax
+	je	8f
+	subq	%rsp, %rax
+	leal	1(%eax), %r15d
+8:	movl	%r15d, %eax
+	movl	%r13d, %edx
+	addq	$520, %rsp
+	popq	%r15
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+
+	.section	.rodata
+d_q:	.string	"?"
+d_r:	.string	"r"
+js_syn:	.string	"syntax"
+js_colw: .string "column "
+js_fmt:	.string	"{\"code\":\"%s\",\"file\":\"%s\",\"line\":%d,\"column\":%d,\"message\":\"%s\",\"fix\":\"see lyn explain\"}"
+js_lb:	.string	"["
+js_rb:	.string	"]\n"
+js_empty: .string "[]\n"
+	.bss
+json_zero: .skip 1
+	.text
+
 
 /* a mistake in what begins at the piece of the text edi: where does the next thing begin? > eax. Not before what was read of it */
 	.globl	mist_line

@@ -1,0 +1,18 @@
+// expect: ok
+// #1051: lyn qa names a public function that no test calls, and does not name one that a test calls. It does not erase either.
+m/qa_uncalled
+i/sys
+i/proc
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("qa_uncalled")
+  ok:=sys.mkdirs(d)
+  t:=write_file(sys.join(d,"lib.lyn"),"m/lib\n.f/used()>I{^1}\n.f/alone()>I{^2}\n")
+  t=write_file(sys.join(d,"t.lyn"),"// expect: 1\nm/t\ni/lib\nf/main()>U/io{print(lib.used())}\n")
+  r:=proc.run([me,"qa",d],[],"",30000)
+  said:=get(r,1)
+  good:=get(r,0)=="0" and str_contains(said,"qa: no test calls lib.alone") and str_contains(said,"lib.used")==false
+  kept:=str_contains(read_file(sys.join(d,"lib.lyn")),".f/alone()")
+  k:=sys.remove_tree(d)
+  ?good and kept{print("ok")}:{print(said)}
+}

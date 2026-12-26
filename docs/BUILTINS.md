@@ -1,5 +1,7 @@
 # What the built-in functions really do
 
+`dbg(x)` writes the file, the line, the expression and the value to the error output, and gives `x` back (`tests/dogfood/dbg_prints.lyn`).
+
 Lyn had names that answered a fixed text whatever they got: `estop_interrupt()` gave a JSON that said `stub`, `quantum_job_status("x")` said
 `completed`. The owner decided (#760, #761) that none of them gives an answer: `lyn --check` ends with `E330: ... does not exist yet: the name is
 reserved`, and so does the program if it gets there. The names stay kept for the day when they are made.

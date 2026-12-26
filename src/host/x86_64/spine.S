@@ -7166,6 +7166,7 @@ sp_tab:
 	.quad	n_to_float, h_to_float
 	.quad	n_to_int, h_to_int
 	.quad	n_str_hex, h_str_hex
+	.quad	n_dbg, h_dbg
 	.quad	0, 0
 
 n_clock_now: .string "clock_now"
@@ -10244,6 +10245,7 @@ h_latent_get:
 g2_empty: .string ""
 /* name strings for sp_tab (referenced from spine.S) */
 	.globl	n_graft_set
+n_dbg: .string "dbg"
 n_graft_set: .string "graft_set"
 	.globl	n_graft_get
 n_graft_get: .string "graft_get"

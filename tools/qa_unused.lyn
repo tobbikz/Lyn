@@ -1,0 +1,58 @@
+m/qa_unused
+i/sys
+/// lyn qa runs this after the tests: each .f/ of those paths that no test there calls
+f/ok(s:S)>V[S,path]{
+  ?s==""{^"a"}
+  ^s
+}
+f/walk(p:V[S,path])>L[S]/io,fs{
+  out:=[]
+  ?sys.is_dir(p){
+    %n~sys.names_in(p){
+      ?n!="." and n!=".." and n!=".git" and n!="target"{out=str_concat_list(out,walk(sys.below(p,n)))}
+    }
+    ^out
+  }
+  ?str_len(p)>4 and str_slice(p,str_len(p)-4,str_len(p))==".lyn"{^ [p]}
+  ^out
+}
+f/str_concat_list(a:L[S],b:L[S])>L[S]{
+  out:=a
+  %x~b{out=push(out,x)}
+  ^out
+}
+f/modname(text:S,path:S)>S{
+  %line~str_split(text,"\n"){
+    ?str_find(line,"m/")==0{^str_slice(line,2,str_len(line))}
+  }
+  ^path
+}
+f/called(tests:S,name:S)>B{
+  ^str_contains(tests,str_concat(name,"("))
+}
+f/main()>U/io,fs{
+  paths:=args()
+  files:=[]
+  %p~paths{files=str_concat_list(files,walk(ok(p)))}
+  tests:=""
+  %f~files{
+    text:=read_file(ok(f))
+    ?str_contains(text,"// expect"){tests=str_concat(tests,text)}
+  }
+  %f~files{
+    text:=read_file(ok(f))
+    who:=modname(text,f)
+    %line~str_split(text,"\n"){
+      ?str_find(line,".f/")==0{
+        rest:=str_slice(line,3,str_len(line))
+        at:=str_find(rest,"(")
+        ?at>0{
+          name:=str_slice(rest,0,at)
+          dot:=str_find(name,".")
+          ?dot>=0{name=str_slice(name,dot+1,str_len(name))}
+          ?called(tests,name)==false{print(str_join(["qa: no test calls ",who,".",name],""))}
+        }
+      }
+    }
+  }
+}

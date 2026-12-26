@@ -995,6 +995,11 @@ die:
 	call	mist_new
 	testl	%eax, %eax
 	je	mist_back
+	cmpl	$0, json_on(%rip)
+	je	.Ldie_text
+	call	json_add
+	jmp	mist_back
+.Ldie_text:
 	movq	stderr(%rip), %rsi
 	leaq	.LC9(%rip), %rdi
 	call	fputs@PLT
@@ -10186,6 +10191,8 @@ nat_e507: leaq	.Lenv_ovf(%rip), %rdi
 	.string	"write"
 .LC255:
 	.string	"--check"
+.LCjson:
+	.string	"--json"
 .LC256:
 	.string	"--safe-check"
 .LC257:
@@ -10968,16 +10975,41 @@ main:
 .L1968:
 	cmpl	$2, %r13d
 	je	.L2064
-	movq	16(%r12), %rdi
+	movl	$0, json_on(%rip)
+	xorl	%ebx, %ebx
+	movl	$2, %ebp
+.Lck_arg:
+	cmpl	%r13d, %ebp
+	jge	.Lck_go
+	movq	(%r12,%rbp,8), %rdi
+	leaq	.LCjson(%rip), %rsi
+	call	qcmp
+	testl	%eax, %eax
+	jne	1f
+	movl	$1, json_on(%rip)
+	jmp	2f
+1:	testq	%rbx, %rbx
+	jne	2f
+	movq	%rdi, %rbx
+2:	incl	%ebp
+	jmp	.Lck_arg
+.Lck_go:
+	testq	%rbx, %rbx
+	je	.L2064
+	movq	%rbx, %rdi
 	movl	$1, nat_checks(%rip)
 	movl	$1, mist_on(%rip)
 	call	load_pipeline
 	/* all of its functions are made: names that are nobody's are seen there */
 	leaq	32(%rsp), %rdi
 	call	vn_run
-	leaq	.LC257(%rip), %rdi
+	cmpl	$0, json_on(%rip)
+	je	1f
+	call	json_ok
+	jmp	2f
+1:	leaq	.LC257(%rip), %rdi
 	call	puts@PLT
-	movq	176(%rsp), %rbp
+2:	movq	176(%rsp), %rbp
 	jmp	.L1902
 .L2069:
 	cmpb	$123, 0(%rbp)

@@ -344,6 +344,8 @@ lyn_qa_main:
 	subq	$1096, %rsp			/* 0..1023 path · 1024 timespec */
 	movl	%edi, %r12d
 	movq	%rsi, %r13
+	movl	%edi, qa_ac(%rip)
+	movq	%rsi, qa_av(%rip)
 	movl	$84, %edi			/* _SC_NPROCESSORS_ONLN */
 	call	sysconf@PLT
 	movl	%eax, %r14d			/* jobs */
@@ -398,11 +400,16 @@ lyn_qa_main:
 	movq	%rax, %rcx
 	xorl	%eax, %eax
 	call	snprintf@PLT
+	leaq	qa_def(%rip), %rdi
+	movq	%rsp, %rsi
+	call	strcpy@PLT
+	movl	$-1, qa_p0(%rip)
 	movq	%rsp, %rdi
 	movl	$-1, %esi
 	call	walk
 	jmp	3f
-2:	movq	(%r13,%rbx,8), %rdi
+2:	movl	%ebx, qa_p0(%rip)
+	movq	(%r13,%rbx,8), %rdi
 	movl	$-1, %esi
 	call	walk
 	incl	%ebx
@@ -540,7 +547,8 @@ lyn_qa_main:
 	call	printf@PLT
 72:	incl	%ebx
 	jmp	71b
-73:	movl	$1, %eax
+73:	call	qa_uncalled
+	movl	$1, %eax
 	testl	%r13d, %r13d
 	jne	.Lqm_ret
 	xorl	%eax, %eax
@@ -1121,6 +1129,71 @@ qa_norm:
 	ret
 	.size	qa_norm, .-qa_norm
 
+	.text
+/* after the tests: public functions that no test of these paths calls (#1051) */
+	.type	qa_uncalled, @function
+qa_uncalled:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	subq	$4608, %rsp			/* 0 exe · 4096 helper · 4400 argv */
+	leaq	q_exe(%rip), %rdi
+	leaq	(%rsp), %rsi
+	movl	$4095, %edx
+	call	readlink@PLT
+	testq	%rax, %rax
+	js	9f
+	movb	$0, (%rsp,%rax)
+	call	lyn_root
+	leaq	4096(%rsp), %rdi
+	movl	$256, %esi
+	leaq	q_unused(%rip), %rdx
+	movq	%rax, %rcx
+	xorl	%eax, %eax
+	call	snprintf@PLT
+	leaq	4400(%rsp), %r12
+	movq	%rsp, (%r12)
+	leaq	4096(%rsp), %rax
+	movq	%rax, 8(%r12)
+	xorl	%ebx, %ebx
+	movl	qa_p0(%rip), %r13d
+	cmpl	$0, %r13d
+	jge	1f
+	leaq	qa_def(%rip), %rax
+	movq	%rax, 16(%r12)
+	movl	$2, %ebx
+	jmp	3f
+1:	cmpl	qa_ac(%rip), %r13d
+	jge	3f
+	movq	qa_av(%rip), %rax
+	movq	(%rax,%r13,8), %rax
+	leaq	2(%rbx), %rcx
+	movq	%rax, (%r12,%rcx,8)
+	incl	%ebx
+	incl	%r13d
+	cmpl	$8, %ebx
+	jl	1b
+3:	leaq	2(%rbx), %rcx
+	movq	$0, (%r12,%rcx,8)
+	call	fork@PLT
+	testl	%eax, %eax
+	jne	2f
+	movq	%rsp, %rdi
+	movq	%r12, %rsi
+	call	execv@PLT
+	movl	$127, %edi
+	call	_exit@PLT
+2:	movl	%eax, %edi
+	xorl	%esi, %esi
+	xorl	%edx, %edx
+	call	waitpid@PLT
+9:	addq	$4608, %rsp
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	qa_uncalled, .-qa_uncalled
+
 	.section	.rodata
 	.align	16
 q_A1:	.fill	16,1,64
@@ -1139,6 +1212,8 @@ q_hit:	.string	"%s:%d:%.*s\n"
 q_cnt:	.string	"%s:%lld\n"
 q_quse:	.string	"usage: lyn qa [-j JOBS] [-t SECONDS] [-k TEXT] [PATH...]\n"
 q_tests: .string "%s/tests"
+q_exe:	.string	"/proc/self/exe"
+q_unused: .string "%s/tools/qa_unused.lyn"
 q_none:	.string	"qa: no tests found"
 q_fail:	.string	"FAIL %s %s\n"
 q_sum:	.string	"qa: %d passed, %d failed (%d runs) in %lld ms, %d jobs\n"
@@ -1194,6 +1269,11 @@ qa_nenv: .skip	4
 qa_hasexp: .skip 4
 qa_aside: .skip	4
 qa_win:	.skip	4
+qa_ac:	.skip	4
+qa_p0:	.skip	4
+	.align	8
+qa_av:	.skip	8
+qa_def:	.skip	1024
 qa_gone: .skip	1024
 qa_said: .skip	1024
 	.pushsection .bss.zz,"aw",@nobits

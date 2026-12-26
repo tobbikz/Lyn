@@ -1,0 +1,16 @@
+// expect: ok
+// #853: dbg writes the file, the line, the expression and the value, and gives the value back.
+m/dbg_prints
+i/sys
+i/proc
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("dbg_prints")
+  file:=sys.join(d,"a.lyn")
+  t:=write_file(file,"m/a\nf/main()>U/io{\n  print(dbg(1+2))\n}\n")
+  r:=proc.run([me,file],[],"",20000)
+  said:=get(r,1)
+  good:=get(r,0)=="0" and str_contains(said,"1+2") and str_contains(said,"3") and str_contains(said,"a.lyn") and str_contains(said,":3")
+  k:=sys.remove_tree(d)
+  ?good{print("ok")}:{print(said)}
+}
