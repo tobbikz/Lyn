@@ -1,0 +1,7 @@
+// #1037: an import that the file does not use is a --check error, and the message names it.
+// expect-err: E335: this file imports `csv` and uses no name from it
+m/err_unused_import
+i/csv
+f/main()>U/io{
+  print(1)
+}

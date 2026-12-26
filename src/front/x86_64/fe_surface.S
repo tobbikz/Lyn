@@ -3745,6 +3745,7 @@ rk_imps: .skip	24
 rk_kinds: .skip	24
 rk_pay:	.skip	24
 rk_vecs_end:
+rk_nbuf: .skip	128			/* not a vector: rk_end walks 24 bytes at a time up to rk_vecs_end */
 rk_ty:	.skip	8				/* the last type that parse_ty read */
 rk_give: .skip	8				/* what this function gives */
 rk_tp:	.skip	8				/* the piece of the text that rk_tree looks at */
@@ -5738,7 +5739,7 @@ rk_all:
 	movslq	nfns(%rip), %rax		/* a command says nothing of its types */
 	shlq	$4, %rax
 	cmpq	rk_fn+8(%rip), %rax
-	jne	9f
+	jne	89f
 	call	rk_learn
 	leaq	rk_fh(%rip), %rdi
 	movl	$128, %ecx
@@ -5881,6 +5882,7 @@ rk_all:
 	jmp	82b
 89:	movq	$0, chk_fn(%rip)
 	movl	%r14d, chk_loc(%rip)
+	call	rk_noimp
 9:	popq	%r14
 	popq	%r13
 	popq	%r12
@@ -9391,7 +9393,34 @@ rk_head1:
 	movl	%eax, %edi
 	call	rk_cond
 21:
-	movq	120(%rbx), %rdi			/* the list of a loop, and its variable */
+	cmpl	$5, (%rbx)			/* a @ whose body can never run (#1035) */
+	jne	22f
+	movq	24(%rbx), %rdi
+	call	rk_nofalse
+	testl	%eax, %eax
+	je	22f
+	cmpl	$0, rk_say(%rip)
+	jne	211f
+	movl	$1, rk_seen(%rip)
+	jmp	22f
+211:	leaq	rk_noloop(%rip), %rdi
+	xorl	%eax, %eax
+	call	al_die
+22:	movq	120(%rbx), %rdi			/* the list of a loop, and its variable */
+	testq	%rdi, %rdi
+	je	23f
+	cmpl	$7, (%rdi)
+	jne	23f
+	cmpl	$0, 80(%rdi)
+	jne	23f
+	cmpl	$0, rk_say(%rip)
+	jne	221f
+	movl	$1, rk_seen(%rip)
+	jmp	23f
+221:	leaq	rk_noloop(%rip), %rdi
+	xorl	%eax, %eax
+	call	al_die
+23:	movq	120(%rbx), %rdi
 	call	rk_e
 	pushq	%rax
 	movq	120(%rbx), %rdi
@@ -9404,14 +9433,9 @@ rk_head1:
 	call	rk_make
 	popq	%rax
 	ret
-5:	movl	$0, 108(%rbx)			/* a Result that nobody takes: rk_alone says it, when it is not what the function gives */
+5:	movl	$0, 108(%rbx)			/* what the statement gives: a Result nobody takes, or another value (#773) */
 	cmpl	$1, %esi
 	jbe	51b
-	movl	%esi, %edi
-	call	rk_at_kind
-	cmpl	$8, (%rax)
-	movl	$0, %eax
-	jne	51b
 	movl	%esi, 108(%rbx)
 	movl	$1, rk_lost(%rip)
 	jmp	51b
@@ -10701,6 +10725,402 @@ rk_alone1:					/* the kind edi, that nobody opens: the message rsi */
 	call	al_die
 9:	ret
 
+/* rdi a condition > eax 1 when it is written and never true: false, or == and != of two whole numbers or two B */
+	.type	rk_nofalse, @function
+rk_nofalse:
+	xorl	%eax, %eax
+	testq	%rdi, %rdi
+	je	9f
+	cmpl	$8, (%rdi)
+	jne	1f
+	cmpq	$0, 8(%rdi)
+	sete	%al
+	movzbl	%al, %eax
+	ret
+1:	cmpl	$5, (%rdi)
+	jne	9f
+	pushq	%rbx
+	pushq	%r12
+	movq	%rdi, %rbx
+	movq	48(%rbx), %rdi
+	call	rk_writtenlit
+	testl	%eax, %eax
+	je	8f
+	movq	%rdx, %r12
+	movl	(%rdi), %ecx			/* rk_writtenlit leaves the node in rdi */
+	pushq	%rcx
+	movq	56(%rbx), %rdi
+	call	rk_writtenlit
+	testl	%eax, %eax
+	je	81f
+	popq	%rcx
+	cmpl	(%rdi), %ecx
+	jne	8f
+	movzbl	64(%rbx), %eax
+	cmpl	$'=', %eax
+	je	2f
+	cmpl	$'!', %eax
+	je	3f
+	testl	%ecx, %ecx			/* < > <= >= are of two whole numbers */
+	jne	8f
+	cmpl	$'<', %eax
+	je	4f
+	cmpl	$'>', %eax
+	je	5f
+	cmpl	$'L', %eax
+	je	6f
+	cmpl	$'G', %eax
+	jne	8f
+	cmpq	%rdx, %r12
+	setge	%al
+	jmp	7f
+2:	cmpq	%rdx, %r12
+	sete	%al
+	jmp	7f
+3:	cmpq	%rdx, %r12
+	setne	%al
+	jmp	7f
+4:	cmpq	%rdx, %r12
+	setl	%al
+	jmp	7f
+5:	cmpq	%rdx, %r12
+	setg	%al
+	jmp	7f
+6:	cmpq	%rdx, %r12
+	setle	%al
+	jmp	7f
+81:	addq	$8, %rsp
+8:	xorl	%eax, %eax
+	jmp	71f
+7:	movzbl	%al, %eax
+	xorl	$1, %eax			/* 1 when the comparison is never true */
+71:	popq	%r12
+	popq	%rbx
+9:	ret
+
+/* rdi a whole number or a B that is written > eax 1, rdx the value, rdi the node */
+	.type	rk_writtenlit, @function
+rk_writtenlit:
+	xorl	%eax, %eax
+	testq	%rdi, %rdi
+	je	9f
+	movl	(%rdi), %ecx
+	testl	%ecx, %ecx
+	je	1f
+	cmpl	$8, %ecx
+	jne	9f
+1:	movq	8(%rdi), %rdx
+	movl	$1, %eax
+9:	ret
+
+/* a statement gives a value and nobody takes it (#773). --check says so and goes on */
+	.type	rk_thrown, @function
+rk_thrown:
+	pushq	%rbx
+	movq	chk_fn(%rip), %rax
+	testq	%rax, %rax
+	je	9f
+	movq	stderr(%rip), %rdi
+	leaq	rk_waste(%rip), %rsi
+	movq	(%rax), %rdx
+	movq	8(%rax), %rcx
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	call	dbg_die_ctx
+	movl	$10, %edi
+	movq	stderr(%rip), %rsi
+	call	fputc@PLT
+9:	popq	%rbx
+	ret
+
+/* each i/ whose module is not named in its file (#1037) */
+	.type	rk_noimp, @function
+rk_noimp:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	pushq	%r15
+	xorl	%ebx, %ebx
+1:	cmpq	rk_imps+8(%rip), %rbx
+	jae	9f
+	movq	rk_imps(%rip), %r12
+	movq	(%r12,%rbx), %r13		/* the module that imports */
+	movq	8(%r12,%rbx), %r14		/* the file it imports */
+	addq	$16, %rbx
+	movq	%r14, %rdi
+	call	rk_modbase
+	movq	%rax, %r15
+	xorl	%r12d, %r12d
+2:	cmpq	rk_mods+8(%rip), %r12
+	jae	1b
+	movq	rk_mods(%rip), %rax
+	movq	8(%rax,%r12), %rdi
+	movq	%r13, %rsi
+	addq	$16, %r12
+	call	qcmp
+	testl	%eax, %eax
+	jne	2b
+	movq	rk_mods(%rip), %rax
+	movq	-16(%rax,%r12), %rdi
+	call	rk_uses
+	testl	%eax, %eax
+	jne	1b
+	leaq	rk_nouse(%rip), %rdi
+	movq	%r15, %rsi
+	xorl	%eax, %eax
+	call	al_die
+	jmp	1b
+9:	popq	%r15
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+
+/* rdi a path > rax its last part, without .lyn, in rk_nbuf */
+	.type	rk_modbase, @function
+rk_modbase:
+	movq	%rdi, %rax
+	movq	%rdi, %rsi
+1:	movzbl	(%rsi), %ecx
+	testl	%ecx, %ecx
+	je	2f
+	incq	%rsi
+	cmpl	$'/', %ecx
+	jne	1b
+	movq	%rsi, %rax
+	jmp	1b
+2:	leaq	rk_nbuf(%rip), %rdi
+	xorl	%ecx, %ecx
+3:	movzbl	(%rax,%rcx), %edx
+	testl	%edx, %edx
+	je	4f
+	cmpl	$'.', %edx
+	je	4f
+	movb	%dl, (%rdi,%rcx)
+	incq	%rcx
+	cmpq	$120, %rcx
+	jb	3b
+4:	movb	$0, (%rdi,%rcx)
+	movq	%rdi, %rax
+	ret
+
+/* rdi a file > rax its text, 0 it could not be read */
+	.type	rk_slurp, @function
+rk_slurp:
+	pushq	%rbx
+	leaq	mo_r(%rip), %rsi
+	call	fopen_text
+	testq	%rax, %rax
+	je	1f
+	movq	%rax, %rbx
+	movq	%rbx, %rdi
+	call	fread_raw
+	pushq	%rax
+	movq	%rbx, %rdi
+	call	fclose@PLT
+	popq	%rax
+	popq	%rbx
+	ret
+1:	xorl	%eax, %eax
+	popq	%rbx
+	ret
+
+/* rdi text, rsi name, rdx its length > eax 1 when the text says the name, outside of comments and texts */
+	.type	rk_importword, @function
+rk_importword:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	movq	%rdi, %rbx
+	movq	%rdi, %r12
+	movq	%rsi, %r13
+	pushq	%rdx
+3:	movzbl	(%rbx), %ecx
+	testl	%ecx, %ecx
+	je	8f
+	cmpl	$'/', %ecx
+	jne	31f
+	cmpb	$'/', 1(%rbx)
+	jne	31f
+30:	incq	%rbx
+	cmpb	$0, (%rbx)
+	je	8f
+	cmpb	$10, (%rbx)
+	jne	30b
+	jmp	3b
+31:	cmpl	$'"', %ecx
+	jne	32f
+	incq	%rbx
+33:	movzbl	(%rbx), %ecx
+	testl	%ecx, %ecx
+	je	8f
+	incq	%rbx
+	cmpl	$'\\', %ecx
+	jne	34f
+	cmpb	$0, (%rbx)
+	je	8f
+	incq	%rbx
+	jmp	33b
+34:	cmpl	$'"', %ecx
+	jne	33b
+	jmp	3b
+32:	movq	%rbx, %rdi
+	movq	%r13, %rsi
+	movq	(%rsp), %rdx
+	call	strncmp@PLT
+	testl	%eax, %eax
+	jne	4f
+	movq	(%rsp), %rdx
+	movzbl	(%rbx,%rdx), %ecx
+	movl	%ecx, %eax
+	call	rk_id
+	testl	%eax, %eax
+	jne	4f
+	cmpq	%r12, %rbx
+	je	6f
+	movzbl	-1(%rbx), %eax
+	call	rk_id
+	testl	%eax, %eax
+	jne	4f
+6:	movl	$1, %eax
+	jmp	9f
+4:	incq	%rbx
+	jmp	3b
+8:	xorl	%eax, %eax
+9:	addq	$8, %rsp
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+
+/* rdi a file, r15 the module name, r14 the file of that module > eax 1 when the file uses the module or one of its public names */
+	.type	rk_uses, @function
+rk_uses:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	call	rk_slurp
+	testq	%rax, %rax
+	je	8f
+	movq	%rax, %r12
+	movq	%r15, %rdi
+	call	strlen@PLT
+	movq	%r12, %rdi
+	movq	%r15, %rsi
+	movq	%rax, %rdx
+	call	rk_importword
+	testl	%eax, %eax
+	je	1f
+	/* name. is the use: rk_importword found the name, and the letter after it has to be a dot */
+	movq	%r12, %rbx
+	movq	%r15, %rdi
+	call	strlen@PLT
+	movq	%rax, %r13
+2:	movzbl	(%rbx), %ecx
+	testl	%ecx, %ecx
+	je	1f
+	movq	%rbx, %rdi
+	movq	%r15, %rsi
+	movq	%r13, %rdx
+	call	strncmp@PLT
+	testl	%eax, %eax
+	jne	21f
+	cmpb	$'.', (%rbx,%r13)
+	jne	21f
+	cmpq	%r12, %rbx
+	je	6f
+	movzbl	-1(%rbx), %eax
+	call	rk_id
+	testl	%eax, %eax
+	je	6f
+21:	incq	%rbx
+	jmp	2b
+1:	movq	(%rsp), %rdi			/* r14, the file of the module */
+	call	rk_slurp
+	testq	%rax, %rax
+	je	7f
+	movq	%rax, %r13
+	movq	%r13, %rbx
+4:	movzbl	(%rbx), %ecx
+	testl	%ecx, %ecx
+	je	5f
+	cmpq	%r13, %rbx
+	je	41f
+	cmpb	$10, -1(%rbx)
+	jne	42f
+41:	cmpb	$'.', (%rbx)
+	jne	43f
+	incq	%rbx
+43:	cmpw	$0x2f66, (%rbx)			/* f/ .f/ r/ e/: a name the file can write */
+	je	45f
+	cmpw	$0x2f72, (%rbx)
+	je	45f
+	cmpw	$0x2f65, (%rbx)
+	jne	42f
+45:	addq	$2, %rbx
+46:	movq	%rbx, %rdi
+	xorl	%edx, %edx
+47:	movzbl	(%rbx,%rdx), %eax
+	pushq	%rdx
+	call	rk_id
+	popq	%rdx
+	testl	%eax, %eax
+	je	48f
+	incq	%rdx
+	jmp	47b
+48:	testq	%rdx, %rdx
+	je	42f
+	movq	%r12, %rdi
+	movq	%rbx, %rsi
+	call	rk_importword
+	testl	%eax, %eax
+	jne	49f
+	addq	%rdx, %rbx
+	jmp	4b
+49:	movq	%r13, %rdi
+	call	fe_free
+6:	movq	%r12, %rdi
+	call	fe_free
+	movl	$1, %eax
+	jmp	9f
+42:	incq	%rbx
+	jmp	4b
+5:	movq	%r13, %rdi
+	call	fe_free
+7:	movq	%r12, %rdi
+	call	fe_free
+8:	xorl	%eax, %eax
+9:	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+
+/* eax a letter > eax 1 when it can be in a name */
+	.type	rk_id, @function
+rk_id:
+	cmpl	$'_', %eax
+	je	1f
+	cmpl	$'0', %eax
+	jb	2f
+	cmpl	$'9', %eax
+	jbe	1f
+	cmpl	$'A', %eax
+	jb	2f
+	cmpl	$'Z', %eax
+	jbe	1f
+	cmpl	$'a', %eax
+	jb	2f
+	cmpl	$'z', %eax
+	ja	2f
+1:	movl	$1, %eax
+	ret
+2:	xorl	%eax, %eax
+	ret
+
 /* a Result is what a statement gives, and it is not the last one of who gives something: rk_s wrote its kind in 108 of the statement. The rsi ones rdi;
  * edx 1 what is last is what the function gives (E332) */
 	.type	rk_alone, @function
@@ -10720,13 +11140,19 @@ rk_alone:
 	xorl	%r13d, %r13d			/* is it the last one? */
 	testq	%rbp, %rbp
 	cmove	%r12d, %r13d
-	cmpl	$0, 108(%rbx)
-	je	2f
+	cmpl	$1, 108(%rbx)
+	jbe	2f
 	testl	%r13d, %r13d
 	jne	2f
 	movl	4(%rbx), %eax
 	movl	%eax, chk_loc(%rip)
 	movl	108(%rbx), %edi
+	call	rk_at_kind
+	cmpl	$7, (%rax)
+	je	12f
+	cmpl	$8, (%rax)
+	jne	13f
+12:	movl	108(%rbx), %edi
 	call	rk_every1
 	jne	11f
 	call	rk_alone1
@@ -10735,6 +11161,41 @@ rk_alone:
 	leaq	108(%rbx), %r8
 	leaq	rk_alone1(%rip), %rdi
 	call	rk_guard
+	jmp	2f
+13:	cmpl	$0, mist_on(%rip)		/* a run keeps its output: --check says the warning (#773) */
+	je	2f
+	movl	4(%rbx), %eax			/* only the file that is checked, not a module it imports */
+	shrl	$20, %eax
+	movq	loaded(%rip), %rcx
+	movq	mod_prog(%rip), %rdx
+	testq	%rcx, %rcx
+	je	2f
+	testq	%rdx, %rdx
+	je	2f
+	cmpl	nloaded(%rip), %eax
+	jae	2f
+	movq	(%rcx,%rax,8), %rdi
+	movq	%rdx, %rsi
+	call	qcmp
+	testl	%eax, %eax
+	jne	2f
+	movq	16(%rbx), %rdi			/* assert is a statement, and its B is not a value somebody forgot */
+	testq	%rdi, %rdi
+	je	15f
+	cmpl	$3, (%rdi)
+	jne	15f
+	movq	24(%rdi), %rdi
+	testq	%rdi, %rdi
+	je	15f
+	leaq	rk_assert(%rip), %rsi
+	call	qcmp
+	testl	%eax, %eax
+	je	2f
+15:	cmpl	$0, rk_say(%rip)
+	jne	14f
+	movl	$1, rk_seen(%rip)
+	jmp	2f
+14:	call	rk_thrown
 2:	cmpl	$5, (%rbx)			/* a loop gives nothing */
 	movl	$0, %eax
 	cmove	%eax, %r13d
@@ -11065,6 +11526,10 @@ rk_notry: .string "E329: `?` opens a Result or an Option, and here it is %s"
 rk_noor: .string "E329: or_else opens a Result or an Option, and here it is %s"
 rk_orno: .string "E334: or_else gives what is inside, %s, and in its place %s%s: both have one type"
 rk_aresult: .string "E332: nobody looks at what this gives, %s: a match, `?` or or_else opens it"
+rk_waste: .string "lyn: warning: nobody looks at what this gives (in fn %s.%s)"
+rk_nouse: .string "E335: this file imports `%s` and uses no name from it"
+rk_noloop: .string "E336: this loop never runs"
+rk_assert: .string "assert"
 rk_nojson: .string "E333: json_stringify of %s: who reads it cannot tell an Ok from an Err. Open it first"
 rk_two:	.string	"E308: `Result` has two types, the one of Ok and the one of Err: Result[I,S]"
 rk_one:	.string	"E308: `Option` has one type: Option[I]"

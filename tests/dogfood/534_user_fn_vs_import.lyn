@@ -4,4 +4,5 @@ i/ui
 .f/panel() > S { ^"c" }
 f/main()>U/io{
   print(panel())
+  ?false{print(ui.c_panel())}
 }

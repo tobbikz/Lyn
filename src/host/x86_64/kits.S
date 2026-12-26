@@ -905,9 +905,17 @@ cs_seen:	.skip	131072
 	xorl	%eax, %eax
 	call	al_die
 .Lafail:
-	leaq	e_assert(%rip), %rdi
+	movq	(%r13), %rsi
+	subq	$48, %rsp
+	leaq	(%rsp), %rdi
+	call	val_of_al
+	leaq	(%rsp), %rdi
+	call	ja_text
+	movq	%rax, %rsi
+	leaq	e_assert1(%rip), %rdi
 	xorl	%eax, %eax
-	call	al_die
+	call	die
+	addq	$48, %rsp
 	.size	kit_call, .-kit_call
 
 /* check_expr helper: rdi=callee, rsi=fn effects (40=io 41=fs).
@@ -2423,6 +2431,7 @@ e_server: .string "E519: kit: %s: %s"
 e_dot:	.string	"E517: kit: %s: line %d starts with a dot: sqlite3 would take it as an order. Inside of a text, write char(10)||'.'"
 e_sql:	.string	"E517: kit: sql open"
 e_assert: .string	"assert failed"
+e_assert1: .string	"assert failed: %s"
 e_kitio: .string	"E311: kit needs / io"
 e_kitfs: .string	"E311: html_write/css_write needs / fs"
 	.section	.note.GNU-stack,"",@progbits

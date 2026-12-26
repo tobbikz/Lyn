@@ -17,7 +17,8 @@ f/same(what:S,got:S,want:S)>I/io{
   print(str_join(["FAIL ",what,": got <",got,"> want <",want,">"],""))
   ^1
 }
-f/page(r:Result[Page,S])>S{
+f/page(r:Result[Page,S])>S/io{
+  ?false{print(http.address("http://a/"))}
   #r{Ok(p)>{^p.body} Err(e)>{^e}}
 }
 f/file(r:Result[I,S])>S{
