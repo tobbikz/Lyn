@@ -1,0 +1,23 @@
+// expect: ok
+// limit: 20
+// #807: a hot patch whose function gives another type is refused before the call.
+m/hot_give
+i/sys
+i/proc
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("hot_give")
+  base:=sys.join(d,"base.lyn")
+  patch:=sys.join(d,"patch.lyn")
+  w:=write_file(base,"m/a\nf/g()>I{^1}\nf/main()>U/io{print(g())}\n")
+  w=write_file(patch,"m/a\nf/g()>S{^\"x\"}\n")
+  r:=proc.run([me,"--hot-patch",base,patch],[],"",10000)
+  bad:=0
+  ?get(r,0)=="0"{bad=1 print(str_concat("it accepted ",get(r,1)))}
+  ?str_contains(get(r,1),"gives another type")==false{bad=1 print(str_concat("it said ",get(r,1)))}
+  w=write_file(patch,"m/a\nf/g()>I{^2}\n")
+  ok:=proc.run([me,"--hot-patch",base,patch],[],"",10000)
+  ?get(ok,0)!="0"{bad=1 print(str_concat("same type ",get(ok,1)))}
+  gone:=sys.remove_tree(d)
+  ?bad==0{print("ok")}
+}

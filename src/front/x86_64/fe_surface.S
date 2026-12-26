@@ -4001,7 +4001,24 @@ rk_fn_end:
 	movq	rk_fn(%rip), %rcx
 	movq	rk_at(%rip), %rdx
 	movq	%rdx, (%rcx,%rax)
-	movq	rk_give(%rip), %rdx
+	movq	8(%rcx,%rax), %rdi		/* #807: the patch may not change what it gives */
+	movq	cur_mod(%rip), %rsi
+	pushq	%rbx
+	pushq	%rax
+	pushq	%rcx
+	call	rk_kind
+	movl	%eax, %ebx
+	movq	rk_give(%rip), %rdi
+	movq	cur_mod(%rip), %rsi
+	call	rk_kind
+	cmpl	%ebx, %eax
+	popq	%rcx
+	popq	%rax
+	popq	%rbx
+	je	1f
+	leaq	hp_give(%rip), %rdi
+	call	die
+1:	movq	rk_give(%rip), %rdx
 	movq	%rdx, 8(%rcx,%rax)
 	ret
 2:	leaq	rk_fnl(%rip), %rdi
@@ -11087,6 +11104,7 @@ rk_pairs: .quad	rk_pn0, rk_pn1, rk_pn2, rk_pn3, 0
 rk_other: .string "E309: the field `%s` of the record `%s` is %s, and here it gets %s%s"
 rk_args_no: .string "E310: `%s` takes %s as `%s`, and here it gets %s%s"
 rk_gives_no: .string "E310: `%s` says that it gives %s, and here it gives %s%s"
+hp_give: .string "lyn: --hot-patch: the function gives another type"
 	.globl	n_asf
 n_asf:	.string	"F_of"
 rk_how:	.string	": an I is not an F, only a number that is written there is: 1.0, or to_float(n)"

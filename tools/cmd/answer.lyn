@@ -1,0 +1,34 @@
+m/answer
+i/proc
+i/sys
+/// answer A B [ARG...]       runs both with the same inputs and says the first different answer
+f/first(a:S,b:S)>S{
+  n:=str_len(a)
+  ?str_len(b)<n{n=str_len(b)}
+  i:=0
+  @i<n and str_slice(a,i,i+1)==str_slice(b,i,i+1){i=i+1}
+  ^str_join(["byte ",str_int(i)," ",str_slice(a,i,i+20)," | ",str_slice(b,i,i+20)],"")
+}
+f/main()>U/io,fs{
+  xs:=args()
+  ?len(xs)<2{r:=sys.fail("answer A B [ARG...]")}
+  me:=sys.full("/proc/self/exe")
+  ins:=list_slice(xs,2,len(xs))
+  r:=sys.line(str_join(["inputs",str_join(ins," ")]," "))
+  one:=[me,get(xs,0)]
+  two:=[me,get(xs,1)]
+  %x~ins{one=push(one,x) two=push(two,x)}
+  ra:=proc.run(one,[],"",30000)
+  rb:=proc.run(two,[],"",30000)
+  ?get(ra,0)==get(rb,0) and get(ra,1)==get(rb,1){
+    r=sys.line("no difference")
+    exit(0)
+  }
+  ?get(ra,1)!=get(rb,1){
+    r=sys.line(str_concat("output differs at ",first(get(ra,1),get(rb,1))))
+  }
+  ?get(ra,0)!=get(rb,0){
+    r=sys.line(str_join(["exit differs",get(ra,0),get(rb,0)]," "))
+  }
+  exit(1)
+}

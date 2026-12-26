@@ -1,0 +1,33 @@
+// expect: ok
+// limit: 30
+// #1017: two versions run with the same inputs, and the first different answer is named.
+m/answer
+i/sys
+i/proc
+f/same(what:S,got:S,want:S)>I/io{
+  ?got==want{^0}
+  print(str_join([what,"gave",got,"and not",want]," "))
+  ^1
+}
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.join(sys.own_tmp("answer_test"),str_int(sys.pid()))
+  ok:=sys.mkdirs(d)
+  a:=sys.join(d,"a.lyn")
+  b:=sys.join(d,"b.lyn")
+  c:=sys.join(d,"c.lyn")
+  w:=write_file(a,"m/a\nf/main()>U/io{\n  print(str_join(args(),\",\"))\n}\n")
+  w=write_file(b,"m/b\nf/main()>U/io{\n  print(str_join(args(),\",\"))\n}\n")
+  w=write_file(c,"m/c\nf/main()>U/io{\n  print(\"other\")\n}\n")
+  bad:=0
+  sameans:=proc.run([me,"answer",a,b,"one","two"],[],"",20000)
+  bad=bad+same("same exit",get(sameans,0),"0")
+  ?str_contains(get(sameans,1),"inputs one two")==false{bad=bad+same("inputs",get(sameans,1),"inputs one two")}
+  ?str_contains(get(sameans,1),"no difference")==false{bad=bad+same("same",get(sameans,1),"no difference")}
+  diff:=proc.run([me,"answer",a,c,"one"],[],"",20000)
+  bad=bad+same("diff exit",get(diff,0),"1")
+  ?str_contains(get(diff,1),"inputs one")==false{bad=bad+same("diff inputs",get(diff,1),"inputs one")}
+  ?str_contains(get(diff,1),"output differs")==false{bad=bad+same("diff",get(diff,1),"output differs")}
+  gone:=sys.remove_tree(d)
+  ?bad==0{print("ok")}
+}

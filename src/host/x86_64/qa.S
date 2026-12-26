@@ -357,12 +357,56 @@ lyn_qa_main:
 	leaq	qa_add(%rip), %rax
 	movq	%rax, walk_cb(%rip)
 	movl	$2, %ebx
+	movl	$1, qa_repeat(%rip)
 .Lqm_o:
 	cmpl	%r12d, %ebx
 	jge	.Lqm_paths
 	movq	(%r13,%rbx,8), %rax
 	cmpb	$'-', (%rax)
 	jne	.Lqm_paths
+	cmpb	$'-', 1(%rax)
+	jne	.Lqm_short
+	leaq	q_ofail(%rip), %rsi
+	movq	%rax, %rdi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	jne	1f
+	movl	$1, qa_failed(%rip)
+	incl	%ebx
+	jmp	.Lqm_o
+1:	movq	(%r13,%rbx,8), %rdi
+	leaq	q_oslow(%rip), %rsi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	jne	1f
+	movl	$1, qa_slow(%rip)
+	incl	%ebx
+	jmp	.Lqm_o
+1:	movq	(%r13,%rbx,8), %rdi
+	leaq	q_ojson(%rip), %rsi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	jne	1f
+	movl	$1, qa_json(%rip)
+	incl	%ebx
+	jmp	.Lqm_o
+1:	movq	(%r13,%rbx,8), %rdi
+	leaq	q_orep(%rip), %rsi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	jne	.Lqm_use
+	incl	%ebx
+	cmpl	%r12d, %ebx
+	jge	.Lqm_use
+	movq	(%r13,%rbx,8), %rdi
+	call	atoi@PLT
+	testl	%eax, %eax
+	jle	.Lqm_use
+	movl	%eax, qa_repeat(%rip)
+	incl	%ebx
+	jmp	.Lqm_o
+.Lqm_short:
+	movq	(%r13,%rbx,8), %rax
 	movzbl	1(%rax), %r15d
 	incl	%ebx
 	cmpl	%r12d, %ebx
@@ -419,7 +463,13 @@ lyn_qa_main:
 	movl	$8, %edx
 	leaq	qa_cmp(%rip), %rcx
 	call	qsort@PLT
-	/* one 1 KiB result per test, shared with the workers; slot 0 = next index */
+	cmpl	$0, qa_failed(%rip)
+	je	4f
+	call	qa_keep
+	movslq	qa_n(%rip), %r12
+	testq	%r12, %r12
+	je	.Lqm_none
+4:	/* one 1 KiB result per test, shared with the workers; slot 0 = next index */
 	leaq	1(%r12), %rsi
 	salq	$10, %rsi
 	xorl	%edi, %edi
@@ -478,6 +528,8 @@ lyn_qa_main:
 	cmpl	$3, (%rax)
 	jne	61f
 	incl	qa_aside(%rip)
+	cmpl	$0, qa_json(%rip)
+	jne	6f
 	leaq	16(%rax), %rdx
 	movq	qa_list(%rip), %rcx
 	movq	(%rcx,%rbx,8), %rsi
@@ -486,6 +538,8 @@ lyn_qa_main:
 	call	printf@PLT
 	jmp	6f
 61:	incl	%r13d
+	cmpl	$0, qa_json(%rip)
+	jne	6f
 	leaq	16(%rax), %rdx
 	movq	qa_list(%rip), %rcx
 	movq	(%rcx,%rbx,8), %rsi
@@ -515,6 +569,8 @@ lyn_qa_main:
 	movq	%rcx, %r8
 	movl	%r15d, %ecx
 	movl	%r14d, %r9d
+	cmpl	$0, qa_json(%rip)
+	jne	.Lqm_json
 	leaq	q_sum(%rip), %rdi
 	xorl	%eax, %eax
 	call	printf@PLT
@@ -540,7 +596,25 @@ lyn_qa_main:
 	call	printf@PLT
 72:	incl	%ebx
 	jmp	71b
-73:	movl	$1, %eax
+73:	cmpl	$0, qa_slow(%rip)
+	je	74f
+	call	qa_slowest
+74:	call	qa_save
+	movl	$1, %eax
+	testl	%r13d, %r13d
+	jne	.Lqm_ret
+	xorl	%eax, %eax
+	cmpl	$0, qa_aside(%rip)
+	je	.Lqm_ret
+	movl	$3, %eax
+	jmp	.Lqm_ret
+.Lqm_json:
+	leaq	q_jhead(%rip), %rdi
+	xorl	%eax, %eax
+	call	printf@PLT
+	call	qa_json_out
+	call	qa_save
+	movl	$1, %eax
 	testl	%r13d, %r13d
 	jne	.Lqm_ret
 	xorl	%eax, %eax
@@ -569,6 +643,235 @@ lyn_qa_main:
 	popq	%rbp
 	ret
 	.size	lyn_qa_main, .-lyn_qa_main
+
+/* path of the saved failures */
+	.type	qa_where, @function
+qa_where:
+	pushq	%rbx
+	subq	$8, %rsp
+	leaq	q_stenv(%rip), %rdi
+	call	getenv@PLT
+	testq	%rax, %rax
+	jne	1f
+	call	lyn_root
+	movq	%rax, %rcx
+	leaq	qa_stbuf(%rip), %rdi
+	movl	$1024, %esi
+	leaq	q_state(%rip), %rdx
+	xorl	%eax, %eax
+	call	snprintf@PLT
+	leaq	qa_stbuf(%rip), %rax
+1:	movq	%rax, qa_state(%rip)
+	addq	$8, %rsp
+	popq	%rbx
+	ret
+	.size	qa_where, .-qa_where
+
+/* keep only the tests named in the saved failure list */
+	.type	qa_keep, @function
+qa_keep:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	call	qa_where
+	movq	qa_state(%rip), %rdi
+	call	slurp
+	testq	%rax, %rax
+	jne	1f
+	movl	$0, qa_n(%rip)
+	jmp	9f
+1:	movq	%rax, %r14
+	xorl	%ebx, %ebx
+	xorl	%r12d, %r12d
+2:	cmpl	qa_n(%rip), %ebx
+	jge	8f
+	movq	qa_list(%rip), %rcx
+	movq	(%rcx,%rbx,8), %r13
+	movq	%r14, %rdi
+3:	cmpb	$0, (%rdi)
+	je	4f
+	movq	%r13, %rsi
+	pushq	%rdi
+	call	qa_line
+	popq	%rdi
+	testl	%eax, %eax
+	jne	5f
+	movq	%rdi, %rsi
+	call	qa_next
+	movq	%rax, %rdi
+	jmp	3b
+4:	incl	%ebx
+	jmp	2b
+5:	movq	qa_list(%rip), %rcx
+	movq	%r13, (%rcx,%r12,8)
+	incl	%r12d
+	incl	%ebx
+	jmp	2b
+8:	movl	%r12d, qa_n(%rip)
+9:	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	qa_keep, .-qa_keep
+
+/* rdi=list text rsi=path. eax=1 when a line is that path */
+	.type	qa_line, @function
+qa_line:
+	pushq	%rbx
+	movq	%rdi, %rbx
+1:	movzbl	(%rbx), %eax
+	movzbl	(%rsi), %ecx
+	cmpl	%ecx, %eax
+	jne	2f
+	testl	%eax, %eax
+	je	3f
+	cmpl	$10, %eax
+	je	3f
+	incq	%rbx
+	incq	%rsi
+	jmp	1b
+2:	xorl	%eax, %eax
+	jmp	4f
+3:	cmpb	$0, (%rsi)
+	jne	2b
+	movl	$1, %eax
+4:	popq	%rbx
+	ret
+	.size	qa_line, .-qa_line
+
+/* rdi=line > rax next line */
+	.type	qa_next, @function
+qa_next:
+1:	cmpb	$0, (%rdi)
+	je	2f
+	cmpb	$10, (%rdi)
+	je	3f
+	incq	%rdi
+	jmp	1b
+3:	incq	%rdi
+2:	movq	%rdi, %rax
+	ret
+	.size	qa_next, .-qa_next
+
+	.type	qa_save, @function
+qa_save:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	call	qa_where
+	movq	qa_state(%rip), %rdi
+	leaq	q_w(%rip), %rsi
+	call	fopen@PLT
+	testq	%rax, %rax
+	je	9f
+	movq	%rax, %r13
+	xorl	%ebx, %ebx
+1:	cmpl	qa_n(%rip), %ebx
+	jge	8f
+	leaq	1(%rbx), %rax
+	salq	$10, %rax
+	addq	qa_shm(%rip), %rax
+	cmpl	$1, (%rax)
+	je	2f
+	movq	qa_list(%rip), %rcx
+	movq	(%rcx,%rbx,8), %rsi
+	movq	%r13, %rdi
+	leaq	q_spath(%rip), %rdx
+	xorl	%eax, %eax
+	call	fprintf@PLT
+2:	incl	%ebx
+	jmp	1b
+8:	movq	%r13, %rdi
+	call	fclose@PLT
+9:	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	qa_save, .-qa_save
+
+	.type	qa_slowest, @function
+qa_slowest:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	leaq	q_slowh(%rip), %rdi
+	xorl	%eax, %eax
+	call	printf@PLT
+	xorl	%r12d, %r12d
+1:	cmpl	qa_n(%rip), %r12d
+	jge	9f
+	movq	$-1, %r13
+	movl	$-1, %ebx
+	xorl	%ecx, %ecx
+2:	cmpl	qa_n(%rip), %ecx
+	jge	3f
+	leaq	1(%rcx), %rax
+	salq	$10, %rax
+	addq	qa_shm(%rip), %rax
+	cmpq	$0, 8(%rax)
+	jl	4f
+	cmpq	%r13, 8(%rax)
+	jle	4f
+	movq	8(%rax), %r13
+	movl	%ecx, %ebx
+4:	incl	%ecx
+	jmp	2b
+3:	cmpl	$0, %ebx
+	jl	9f
+	leaq	1(%rbx), %rax
+	salq	$10, %rax
+	addq	qa_shm(%rip), %rax
+	movq	8(%rax), %rsi
+	movq	$0x8000000000000000, %rdx
+	movq	%rdx, 8(%rax)
+	movq	qa_list(%rip), %rcx
+	movslq	%ebx, %rbx
+	movq	(%rcx,%rbx,8), %rdx
+	leaq	q_slowl(%rip), %rdi
+	xorl	%eax, %eax
+	call	printf@PLT
+	incl	%r12d
+	jmp	1b
+9:	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	qa_slowest, .-qa_slowest
+
+	.type	qa_json_out, @function
+qa_json_out:
+	pushq	%rbx
+	pushq	%r12
+	xorl	%ebx, %ebx
+	xorl	%r12d, %r12d
+1:	cmpl	qa_n(%rip), %ebx
+	jge	8f
+	leaq	1(%rbx), %rax
+	salq	$10, %rax
+	addq	qa_shm(%rip), %rax
+	cmpl	$1, (%rax)
+	je	2f
+	movq	qa_list(%rip), %rcx
+	movq	(%rcx,%rbx,8), %rdx
+	leaq	q_jcomma(%rip), %rsi
+	testl	%r12d, %r12d
+	jne	3f
+	leaq	q_jempty(%rip), %rsi
+3:	leaq	q_jone(%rip), %rdi
+	xorl	%eax, %eax
+	call	printf@PLT
+	incl	%r12d
+2:	incl	%ebx
+	jmp	1b
+8:	leaq	q_jend(%rip), %rdi
+	xorl	%eax, %eax
+	call	printf@PLT
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	qa_json_out, .-qa_json_out
 
 	.type	qa_cmp, @function
 qa_cmp:
@@ -744,16 +1047,30 @@ qa_one:
 	movq	%r14, %r13
 	jmp	.Lq1_line
 .Lq1_parsed:
+	movl	qa_repeat(%rip), %eax
+	testl	%eax, %eax
+	jg	8f
+	movl	$1, %eax
+8:	movl	%eax, qa_left(%rip)
+.Lq1_again:
 	movq	qa_args(%rip), %rdi
 	testq	%rdi, %rdi
 	jne	.Lq1_last
 	xorl	%edi, %edi
 	leaq	q_run(%rip), %r14
 	call	.Lq1_tier
+	cmpl	$1, (%rbx)
+	jne	.Lq1_out
+	decl	qa_left(%rip)
+	jnz	.Lq1_again
 	jmp	.Lq1_out
 .Lq1_last:
 	movq	%rdi, %r14
 	call	.Lq1_tier
+	cmpl	$1, (%rbx)
+	jne	.Lq1_out
+	decl	qa_left(%rip)
+	jnz	.Lq1_again
 	jmp	.Lq1_out
 .Lq1_out:
 	leaq	-40(%rbp), %rsp
@@ -780,10 +1097,33 @@ qa_one:
 
 /* local: rdi=flag or 0, r14=how it is called. eax=1 passed (slot updated) */
 .Lq1_tier:
-	subq	$8, %rsp
+	subq	$40, %rsp
+	movq	%rdi, 32(%rsp)			/* qa_run wants the flag that the clocks would overwrite */
+	leaq	(%rsp), %rsi
+	movl	$1, %edi
+	call	clock_gettime@PLT
+	movq	32(%rsp), %rdi
 	movq	%r12, %rsi
 	leaq	qa_out(%rip), %rdx
 	call	qa_run
+	movl	%eax, 32(%rsp)
+	leaq	16(%rsp), %rsi
+	movl	$1, %edi
+	call	clock_gettime@PLT
+	movq	16(%rsp), %rax
+	subq	(%rsp), %rax
+	imulq	$1000, %rax, %rax
+	movq	24(%rsp), %rcx
+	subq	8(%rsp), %rcx
+	pushq	%rax
+	movq	%rcx, %rax
+	cqto
+	movl	$1000000, %esi
+	idivq	%rsi
+	popq	%rcx
+	addq	%rcx, %rax
+	addq	%rax, 8(%rbx)
+	movl	32(%rsp), %eax
 	incl	4(%rbx)
 	movl	%eax, %r13d
 	leaq	q_note(%rip), %rdx		/* what it wants said at the end */
@@ -828,7 +1168,7 @@ qa_one:
 	xorl	%eax, %eax
 	call	snprintf@PLT
 1:	movl	$1, %eax
-	addq	$8, %rsp
+	addq	$40, %rsp
 	ret
 .Lqt_err:
 	testl	%r13d, %r13d
@@ -849,7 +1189,7 @@ qa_one:
 	xorl	%eax, %eax
 	call	snprintf@PLT
 	xorl	%eax, %eax
-	addq	$8, %rsp
+	addq	$40, %rsp
 	ret
 .Lqt_pre:
 	/* a|b|c: same number of lines, each starting with its part */
@@ -1137,7 +1477,22 @@ q_join:	.string	"%s/%s"
 q_miss:	.string	"lyn: cannot open %s\n"
 q_hit:	.string	"%s:%d:%.*s\n"
 q_cnt:	.string	"%s:%lld\n"
-q_quse:	.string	"usage: lyn qa [-j JOBS] [-t SECONDS] [-k TEXT] [PATH...]\n"
+q_quse:	.string	"usage: lyn qa [-j JOBS] [-t SECONDS] [-k TEXT] [--failed] [--slowest] [--repeat N] [--json] [PATH...]\n"
+q_ofail: .string "--failed"
+q_oslow: .string "--slowest"
+q_ojson: .string "--json"
+q_orep:	.string	"--repeat"
+q_jhead: .string "{\"passed\":%d,\"failed\":%d,\"runs\":%d,\"ms\":%lld,\"jobs\":%d,\"failures\":["
+q_jone:	.string	"%s\"%s\""
+q_jend:	.string	"]}\n"
+q_slowh: .string "qa: slowest\n"
+q_slowl: .string "  %lld ms %s\n"
+q_state: .string "%s/target/qa-failed"
+q_stenv: .string "LYN_QA_STATE"
+q_w:	.string	"w"
+q_spath: .string "%s\n"
+q_jcomma: .string ","
+q_jempty: .string ""
 q_tests: .string "%s/tests"
 q_none:	.string	"qa: no tests found"
 q_fail:	.string	"FAIL %s %s\n"
@@ -1194,6 +1549,13 @@ qa_nenv: .skip	4
 qa_hasexp: .skip 4
 qa_aside: .skip	4
 qa_win:	.skip	4
+qa_failed: .skip 4
+qa_slow: .skip 4
+qa_json: .skip 4
+qa_repeat: .skip 4
+qa_left: .skip 4
+qa_state: .skip 8
+qa_stbuf: .skip 1024
 qa_gone: .skip	1024
 qa_said: .skip	1024
 	.pushsection .bss.zz,"aw",@nobits

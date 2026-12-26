@@ -1051,7 +1051,16 @@ f/own(w:L[S],h:I,a:L[S])>I/io,fs{
   ?n=="exit"{
     v:=g(h,8)
     ?x!=""{v=number(x)}
-    exit(v-v/256*256)
+    leave(h,a,v-v/256*256)
+  }
+  ?n=="trap"{
+    ?len(w)<3{^0}
+    sig:=get(w,len(w)-1)
+    ?sig=="EXIT" or sig=="0"{
+      cmd:=str_join(list_slice(w,1,len(w)-1)," ")
+      ?cmd=="-" or cmd==""{r=c("unsetenv",["LYN_SH_EXIT"])}:{r=c("setenv",["LYN_SH_EXIT",cmd,1])}
+    }
+    ^0
   }
   ?n=="return"{
     r=p(h,24,3)
@@ -1586,7 +1595,7 @@ f/chain(s:S,h:I,a:L[S])>I/io,fs{
       ?g(h,24)!=0{todo=false}
     }:{go=false}
   }
-  ?quiet==false{?todo==true and g(h,64)==1 and g(h,72)==0 and g(h,8)!=0 and g(h,24)==0{exit(g(h,8))}}
+  ?quiet==false{?todo==true and g(h,64)==1 and g(h,72)==0 and g(h,8)!=0 and g(h,24)==0{leave(h,a,g(h,8))}}
   ^0
 }
 /// what goes one after another, up to a word that ends it: ) } then do fi.. or the end of the text
@@ -1717,10 +1726,19 @@ f/main()>U/io,fs{
     r=sys.close(fd)
     t=read_file(get(xs,i))
     a=list_slice(xs,i,len(xs))
-  }:{?ci("isatty",[0])==1{exit(talk(h,a))}:{
+  }:{?ci("isatty",[0])==1{leave(h,a,talk(h,a))}:{
     m:=sys.all("-")
     t=ffi_str(get(m,0))
   }}}
   r=all(t,h,a)
-  exit(g(h,8))
+  leave(h,a,g(h,8))
+}
+/// EXIT trap, then the shell ends. The trap is cleared first so that it runs once
+f/leave(h:I,a:L[S],v:I)>U/io,fs{
+  t:=env_get("LYN_SH_EXIT")
+  ?t!=""{
+    r:=c("unsetenv",["LYN_SH_EXIT"])
+    r=all(t,h,a)
+  }
+  exit(v)
 }
