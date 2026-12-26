@@ -697,6 +697,15 @@ lyn_stat_main:
 	leaq	p_nnat(%rip), %rdi
 	movq	%rsp, %rsi
 	call	st_measure
+	leaq	st_bin(%rip), %rdi
+	leaq	st_info(%rip), %rsi
+	call	stat@PLT
+	testl	%eax, %eax
+	jne	.Lst_clean
+	leaq	p_ssize(%rip), %rdi
+	movq	st_info+48(%rip), %rsi
+	xorl	%eax, %eax
+	call	printf@PLT
 	jmp	.Lst_clean
 .Lst_gap:
 	leaq	p_gap(%rip), %rdi
@@ -889,6 +898,7 @@ p_neval: .string "run"
 p_nbuild: .string "build"
 p_nnat:	.string	"file"
 p_gap:	.string	"  file    not available: it does not compile"
+p_ssize: .string "  size    %lld bytes\n"
 p_self:	.string	"/proc/self/exe"
 p_eval:	.string	"--eval"
 p_aot:	.string	"--aot"
@@ -901,6 +911,8 @@ p_suse:	.string	"usage: lyn stat [-n RUNS] FILE\n"
 	.data
 st_dir:	.string	"/tmp/lyn-XXXXXX"
 	.bss
+	.align	8
+st_info: .skip	144
 	.align	8
 	.globl	prof_on
 p_fn:	.skip	8
