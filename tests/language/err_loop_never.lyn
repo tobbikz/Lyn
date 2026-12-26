@@ -1,0 +1,10 @@
+// #1035: a loop whose body can never run is a --check error, and the message names the loop.
+// expect-err: E336: this loop never runs
+m/err_loop_never
+f/main()>U/io{
+  n:=0
+  @1==2{
+    n=n+1
+  }
+  print(n)
+}

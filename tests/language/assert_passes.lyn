@@ -1,0 +1,7 @@
+// #852: a passing assert stays silent.
+// expect: pass
+m/assert_passes
+f/main()>U/io{
+  assert(1==1)
+  print("pass")
+}

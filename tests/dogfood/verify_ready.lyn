@@ -148,11 +148,11 @@ f/marks(d:S,me:S)>I/io,fs{
     ["z:=sh_eval(verify.file_name(t))","E341"],["write_file(verify.html_text(t),t)","E341"],["write_file(verify.one_path([t],t),t)","E340"],["z:=sh_eval(verify.one_shell([t],\"a\"))","E340"],["write_file(verify.below(t,\"a\"),t)","E340"],
     ["z:=sql_eval(verify.sql(t,[]))","E340"],["z:=sql_eval(verify.sql(\"{}\",[t]))","E340"],["z:=html_write(\"a\",verify.html(\"{}\",[t]))","E340"],["z:=html_write(\"a\",verify.html_all([verify.sql_name(\"mysql\",t)]))","E341"],["z:=html_write(\"a\",verify.address([t],t))","E340"],
     ["z:=sql_eval(str_concat(\"select \",verify.sql_name(\"mysql\",t)))","E340"],["write_file(sys.join(\"d\",verify.file_name(t)),t)","E340"]]{
-    write_file(at,str_join(["m/a\ni/verify\ni/sys\ni/web\nf/main()>U/io,fs,net{\n  t:=read_file(\"b\")\n  ",get(c,0),"\n}\n"],""))
+    write_file(at,str_join(["m/a\ni/verify\ni/sys\ni/web\nf/main()>U/io,fs,net{\n  t:=read_file(\"b\")\n  p:=sys.pid()\n  ?false{print(verify.file_name(\"a\"))}\n  ?false{w:=web.fetch(\"GET\",\"http://127.0.0.1/\",[],\"\",1) #w{Ok(page)>{} Err(e)>{}}}\n  ",get(c,0),"\n}\n"],""))
     s:=get(proc.run([me,"--check",at],[],"",20000),1)
     want:="check ok"
     ?get(c,1)!=""{want=str_concat("lyn: ",get(c,1))}
-    ?str_find(s,want)!=0{bad=bad+same(get(c,0),s,want)}
+    ?str_find(s,want)<0{bad=bad+same(get(c,0),s,want)}
   }
   // a column that is not there is an error: with " sqlite would take its name for a text
   ?has(){

@@ -1,0 +1,7 @@
+// #822: a closed quote still reads.
+// expect: [["ok"]]
+m/csv_quote
+i/csv
+f/main()>U/io{
+  print(json_stringify(csv.read("\"ok\"")))
+}

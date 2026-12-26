@@ -74,7 +74,7 @@ f/main()>U/io,fs{
   both:=sys.join(d,"both")
   r:=sys.mkdirs(sys.join(both,"app"))
   w=write_file(sys.join(both,"app/a.lyn"),"m/a\n.f/x()>I{^1}\n")
-  w=write_file(sys.join(both,"app/main.lyn"),"m/main\ni/a\ni/b\nf/main()>U/io{print([a.x(),b.y()])}\n")
+  w=write_file(sys.join(both,"app/main.lyn"),"m/main\ni/a\ni/b\n.f/held()>I{^0}\nf/main()>U/io{print([a.x(),b.y()])}\n")
   w=write_file(sys.join(both,"a.lyn"),"m/a\n.f/x()>I{^2}\n")
   w=write_file(sys.join(both,"b.lyn"),"m/b\ni/a\n.f/y()>I{^a.x()*10}\n")
   ?sys.windows()==false{
@@ -82,8 +82,8 @@ f/main()>U/io,fs{
     ?str_find(got,"1|lyn: E326: two modules of the program are called `a`: app/a.lyn and ./a.lyn")!=0{bad=bad+1 print(got)}
   }
   // one module that two import, and one that imports who imports it, are only one
-  w=write_file(sys.join(both,"app/b.lyn"),"m/b\ni/a\ni/c\n.f/y()>I{^a.x()*10}\n")
-  w=write_file(sys.join(both,"app/c.lyn"),"m/c\ni/b\ni/main\n.f/z()>I{^b.y()}\n")
+  w=write_file(sys.join(both,"app/b.lyn"),"m/b\ni/a\ni/c\n.f/y()>I{\n n:=0\n ?false{n=c.z()}\n ^a.x()*10\n}\n")
+  w=write_file(sys.join(both,"app/c.lyn"),"m/c\ni/b\ni/main\n.f/z()>I{\n n:=0\n ?false{n=main.held()}\n ^b.y()\n}\n")
   got=str_join(proc.run([me,sys.join(both,"app/main.lyn")],[],"",20000),"|")
   ?got!="0|[1, 10]\n"{bad=bad+1 print(got)}
   // a closure of the program that is called like a private function of somebody else

@@ -1040,6 +1040,7 @@ fopen_text:				/* fopen, but a folder is a miss: its size is not one */
 	ret
 	.size	fopen_text, .-fopen_text
 
+	.globl	fread_raw
 	.type	fread_raw, @function
 fread_raw:				/* FILE* > rax its text, of fe_malloc, with a zero after it, rdx how long: to the end, for /proc and pipes say no size */
 	pushq	%rbx

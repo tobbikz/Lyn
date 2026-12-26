@@ -1,6 +1,5 @@
 m/sh
 i/sys
-i/proc
 
 /// sh -c TEXT [NAME ARG...]   the shell, for what is written for one: | && || ; & ! ( ) { } if while until for case, functions, < > >> 2>&1 <<,
 /// $x ${x:-y} ${x%y} $(..) $((..)) "" '' * ? [a-z], and cd test printf read export and the others that have to be of it

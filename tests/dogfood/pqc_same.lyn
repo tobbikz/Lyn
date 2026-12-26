@@ -3,7 +3,6 @@
 m/pqc_same
 i/pqc
 i/hash
-i/sys
 
 f/seed(first:I,n:I)>I/io{
   p:=ffi_mem(n+8)

@@ -1,0 +1,10 @@
+// #1035: a loop whose body can run still passes.
+// expect: 1
+m/loop_can_run
+f/main()>U/io{
+  n:=0
+  @n<1{
+    n=n+1
+  }
+  print(n)
+}

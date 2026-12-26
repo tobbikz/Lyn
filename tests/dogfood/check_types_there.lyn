@@ -40,8 +40,8 @@ f/main()>U/io,fs{
   bad=bad+try(me,d,"f/main()>U/io{p:=Point{x:1} print(p.x)}\n","there is no record `Point`")
   bad=bad+try(me,d,"r/Point{x:I}\nf/main()>U/io{#Point{x:1}{Pont{x:v}>{print(v)} _>{print(0)}}}\n","there is no record `Pont`: is it `Point`?")
   // one of a module that this one does not import
-  bad=bad+try(me,d,"i/mid\nf/main()>U/io{p:=Deep{d:1} print(p.d)}\n","`Deep` is of the module `deep`, and `a` does not import it")
-  bad=bad+try(me,d,str_concat("i/mid\nf/g(d:Deep)>I{^d.d}",main),"`Deep` is of the module `deep`, and `a` does not import it")
+  bad=bad+try(me,d,"i/mid\nf/main()>U/io{print(mid.dp().d) p:=Deep{d:1} print(p.d)}\n","`Deep` is of the module `deep`, and `a` does not import it")
+  bad=bad+try(me,d,str_concat("i/mid\nf/g(d:Deep)>I{^d.d+mid.dp().d}",main),"`Deep` is of the module `deep`, and `a` does not import it")
   // the ones that are right: what comes from there does not have to be named
   bad=bad+try(me,d,"i/mid\nf/g(h:Hue,m:Mid)>I{^m.x.d}\nf/main()>U/io{print(g(Lite,mid.mm())) print(mid.dp().d)}\n","")
   bad=bad+try(me,d,"i/mid\ni/deep\nf/g(d:Deep)>I{^d.d}\nf/main()>U/io{print(g(mid.dp())) p:=Deep{d:2} print(p.d)}\n","")

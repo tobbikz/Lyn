@@ -10,7 +10,7 @@ i/qamade
 /// what the program text says when it runs in some way: "" , "prof" or "--aot"
 f/says(me:S,dir:S,text:S,how:S)>S/io,fs{
   file:=str_concat(dir,"/a.lyn")
-  write_file(file,str_concat("m/a\ni/other\n",text))
+  write_file(file,str_concat("m/a\ni/other\nf/hold_other()>I{^other.size(\"a\")}\n",text))
   ?how=="prof"{^str_join(proc.run_quiet([me,"prof",file],[],"",20000),"|")}
   ?how=="--aot"{
     why:=qamade.file(file,str_concat(dir,"/a"),[])

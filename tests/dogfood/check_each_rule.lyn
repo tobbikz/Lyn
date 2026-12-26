@@ -48,7 +48,8 @@ f/rows()>L[L[S]]{
     ["m","m/a\nf/main()>U/io,fs{x:=read_file(read_file(\"a\"))}\n"],["m","m/a\nf/main()>U/io,fs,ffi{x:=ffi_call(ffi_sym(0,\"nobody_knows\"),[read_file(\"a\")])}\n"],
     ["m","m/a\nf/main()>U/io,fs{x:=sql_eval(str_concat(\"select 1-\",str_int(str_code(read_file(\"a\"),0))))}\n"],
     ["m","m/a\nf/ok(s:S)>V[S,path]{\n ?s==\"\"{^\"a\"}\n ^s\n}\nf/main()>U/io,fs{x:=sh_eval(ok(read_file(\"a\")))}\n"],
-    ["m","m/a\nf/ok(s:S)>V[S,path]{^s}\nf/main()>U/io{print(\"a\")}\n"],["m","m/a\nf/ok(s:V[S])>U/io{print(s)}\nf/main()>U/io{ok(taint(\"rm\"))}\n"],["m","m/a\nf/ok(s:S)>V[S,zapato]{^s}\nf/main()>U/io{print(\"a\")}\n"]
+    ["m","m/a\nf/ok(s:S)>V[S,path]{^s}\nf/main()>U/io{print(\"a\")}\n"],    ["m","m/a\nf/ok(s:V[S])>U/io{print(s)}\nf/main()>U/io{ok(taint(\"rm\"))}\n"],["m","m/a\nf/ok(s:S)>V[S,zapato]{^s}\nf/main()>U/io{print(\"a\")}\n"],
+    ["m","m/a\ni/csv\nf/main()>U/io{\n  print(1)\n}\n"],["c","@1==2{print(1)}"]
   ]
 }
 /// a program with functions that give an Option and a Result, what is written before main, and what is in it
@@ -61,7 +62,7 @@ f/many(s:S,n:I)>S{
 }
 f/says(me:S,dir:S,row:L[S])>S/io,fs{
   file:=str_concat(dir,"/a.lyn")
-  t:="m/a\ni/sys\ni/other\nr/P{x:I}\nr/Point{x:I}\nf/js(l:L)>Json{^l}\nf/first(l:L)>Json{^get(l,0)}\nf/two(a:I,b:I)>I{^a+b}\nf/ap0(h1:Fn)>I{^h1()}\nf/twice(x:L[I])>I{^2}\nf/ls(x:L[S])>L[S]{^x}\nf/half(x:F)>F{^x*0.5}\nf/reads()>S/io,fs{^read_file(\"a\")}\nf/says(n:I)>I{^json_parse(\"\\\"a\\\"\")}\n"
+  t:="m/a\ni/sys\ni/other\nr/P{x:I}\nr/Point{x:I}\nf/js(l:L)>Json{^l}\nf/first(l:L)>Json{^get(l,0)}\nf/two(a:I,b:I)>I{^a+b}\nf/ap0(h1:Fn)>I{^h1()}\nf/twice(x:L[I])>I{^2}\nf/ls(x:L[S])>L[S]{^x}\nf/half(x:F)>F{^x*0.5}\nf/reads()>S/io,fs{^read_file(\"a\")}\nf/says(n:I)>I{^json_parse(\"\\\"a\\\"\")}\nf/from_sys()>S/io{^sys.why(\"a\")}\nf/from_other()>I{^other.shown()}\n"
   how:=get(row,0)
   ?how=="t"{t=str_join([t,get(row,1),"\nf/main()>U/io{\n}\n"],"")}:{t=str_join([t,"f/main()>U/io{\n",get(row,1),"\n}\n"],"")}
   ?how=="m"{t=get(row,1)}
@@ -115,16 +116,24 @@ f/others(me:S,dir:S,said:S)>I/io,fs{
 f/main()>U/io,fs{
   me:=sys.full("/proc/self/exe")
   d:=sys.own_tmp("check_each_rule")
-  write_file(str_concat(d,"/other.lyn"),"m/other\ni/third\nf/hidden()>I{^1}\n")
+  write_file(str_concat(d,"/other.lyn"),"m/other\ni/third\nf/hidden()>I{^third.n()}\n.f/shown()>I{^1}\n")
   write_file(str_concat(d,"/two.lyn"),"m/other\n.f/x()>I{^1}\n")
   write_file(str_concat(d,"/mine.lyn"),"m/sys\n.f/x()>I{^1}\n")
-  write_file(str_concat(d,"/third.lyn"),"m/third\nr/Hid{x:I}\n")
+  write_file(str_concat(d,"/third.lyn"),"m/third\nr/Hid{x:I}\n.f/n()>I{^1}\n")
   got:=[]
   %r~rows(){
     t:=says(me,d,r)
     ?str_find(t,"E3")<0{print(str_join(["no error of --check in ",str_slice(get(r,1),0,60)," : ",t],""))}
     got=push(got,t)
-    ?get(r,0)!="r"{x:=others(me,d,t)}
+    kept:=""
+    sep:=""
+    %line~str_split(t,"\n"){
+      ?str_find(line,"warning: nobody looks")<0{
+        kept=str_concat(kept,str_concat(sep,line))
+        sep="\n"
+      }
+    }
+    ?get(r,0)!="r"{x:=others(me,d,kept)}
   }
   n:=0
   all:=0

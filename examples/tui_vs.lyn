@@ -1,6 +1,5 @@
 m/tui_vs
 i/tui
-i/sys
 
 /// One 40x8 screen, plus a redraw timing.
 ///   LYN_ROOT=$PWD lyn examples/tui_vs.lyn

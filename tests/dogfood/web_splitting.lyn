@@ -13,7 +13,8 @@ f/sure[T](r:Result[T,S])>T/io{
   #r{Ok(v)>{^v} Err(e)>{print(e)}}
   exit(1)
 }
-f/why(r:Result[Page,S])>S{
+f/why(r:Result[Page,S])>S/io{
+  ?false{print(http.address("http://a/"))}
   #r{Ok(p)>{^p.body} Err(e)>{^e}}
 }
 f/main()>U/io,fs,ffi,net{
