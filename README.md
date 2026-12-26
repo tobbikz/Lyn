@@ -261,15 +261,17 @@ place is not there; those of C and Rust as measured here do not say the first on
 
 A function of up to three whole numbers that only computes and calls itself from two places remembers its last answers. `LYN_MEMO=0` turns that off: the
 second column says it. Five programs do less than what is written also without that memory, because the answer is seen before: the first one, `fib(38)`, the
-pairs `i < j`, `ack` and the sum of the numbers. Those rows do not say how fast a loop goes:
+pairs `i < j`, `ack` and the sum of the numbers. Those rows do not say how fast a loop goes. Each Lyn / C below 0.10 is work avoided, marked on the row.
+
+`fib(38)` with `LYN_MEMO=0` stays near 1 ms because `src/host/x86_64/opt.S` writes a function that calls itself into itself, up to 4 times (`odeep` at line 19105, `oinl` at line 3164), and a call whose arguments were already asked is not made again (line 2241). `LYN_OPT=0` leaves that out: the same `tests/bench/fib.lyn` then takes about 2.4 s and prints the same `39088169`. The 38 is not folded away: `fib` of a number read while the program runs is also about 1 ms with `LYN_MEMO=0`.
 
 | Program | Lyn | Lyn, `LYN_MEMO=0` | C `-O3` | Rust | C, native | Rust, native | Lyn / C | Lyn / Rust | Lyn / the best native |
 |---|---|---|---|---|---|---|---|---|---|
-| 100 million `x * 0.5 + 1.25` | 0.8 ms | same | 183.8 ms | 177.9 ms | 125.5 ms | 178.2 ms | 0.00 | 0.00 | 0.01 |
-| `fib(38)`: recursion | 0.9 ms | 1.0 ms | 64.8 ms | 119.5 ms | 62.4 ms | 119.3 ms | 0.02 | 0.01 | 0.02 |
-| count pairs `i < j`, 20,000 x 10,000 | 1.1 ms | same | 68.0 ms | 43.6 ms | 25.6 ms | 23.4 ms | 0.02 | 0.03 | 0.05 |
-| `ack(2, 300)`, 400 times: recursion | 1.4 ms | 1.3 ms | 30.3 ms | 1.5 ms | 30.3 ms | 1.4 ms | 0.04 | 0.87 | 0.93 |
-| random numbers (multiply, add, 31 bits) | 9.5 ms | same | 129.2 ms | 64.1 ms | 129.3 ms | 27.9 ms | 0.07 | 0.15 | 0.34 |
+| 100 million `x * 0.5 + 1.25` (work avoided) | 0.8 ms | same | 183.8 ms | 177.9 ms | 125.5 ms | 178.2 ms | 0.00 | 0.00 | 0.01 |
+| `fib(38)`: recursion (work avoided) | 0.9 ms | 1.0 ms | 64.8 ms | 119.5 ms | 62.4 ms | 119.3 ms | 0.02 | 0.01 | 0.02 |
+| count pairs `i < j`, 20,000 x 10,000 (work avoided) | 1.1 ms | same | 68.0 ms | 43.6 ms | 25.6 ms | 23.4 ms | 0.02 | 0.03 | 0.05 |
+| `ack(2, 300)`, 400 times: recursion (work avoided) | 1.4 ms | 1.3 ms | 30.3 ms | 1.5 ms | 30.3 ms | 1.4 ms | 0.04 | 0.87 | 0.93 |
+| random numbers (multiply, add, 31 bits) (work avoided) | 9.5 ms | same | 129.2 ms | 64.1 ms | 129.3 ms | 27.9 ms | 0.07 | 0.15 | 0.34 |
 | build a text of 400,000 letters, two at a time, 20 times | 1.1 ms | same | 10.1 ms | 3.8 ms | 9.6 ms | 3.9 ms | 0.11 | 0.29 | 0.28 |
 | go over a list of 100,000 records, 300 times | 9.0 ms | same | 49.6 ms | 41.5 ms | 48.0 ms | 37.7 ms | 0.18 | 0.22 | 0.24 |
 | primes by division | 28.5 ms | same | 97.1 ms | 63.7 ms | 98.4 ms | 65.1 ms | 0.29 | 0.45 | 0.44 |

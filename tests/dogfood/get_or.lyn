@@ -1,0 +1,31 @@
+// expect: ok
+// get outside a list stops with the index and the length. get_or(xs, i, other) gives other when i is not there.
+// The same with the optimizer, without it, and with --aot (#576).
+m/get_or
+i/sys
+i/proc
+f/out(dir:S,me:S,how:S,body:S)>S/io,fs{
+  file:=str_concat(dir,"/a.lyn")
+  write_file(file,str_join(["m/a\nf/main()>U/io{\n",body,"\n}\n"],""))
+  ?how=="--aot"{
+    x:=str_concat(dir,"/a.exe")
+    made:=proc.run([me,"--aot",file,"-o",x],[],"",20000)
+    ?get(made,0)!="0"{^str_join(made,"|")}
+    ^str_join(proc.run([x],[],"",20000),"|")
+  }
+  ?how=="LYN_OPT=0"{^str_join(proc.run([me,file],[how],"",20000),"|")}
+  ^str_join(proc.run([me,file],[],"",20000),"|")
+}
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("get_or")
+  bad:=0
+  %how~["","LYN_OPT=0","--aot"]{
+    got:=out(d,me,how,"print(get_or([1,2,3],1,0))\nprint(get_or([1,2,3],99,8))\nprint(get_or([\"a\",\"b\"],9,\"z\"))\nprint(get_or([],0,4))")
+    ?got!="0|2\n8\nz\n4\n"{bad=bad+1 print(str_join(["FAIL",how,"got",got]," "))}
+    miss:=out(d,me,how,"print(get([1,2,3],99)+1)")
+    ?str_find(miss,"E515: get: there is no element 99, the list has 3")<0 or str_contains(miss,"a.lyn:3")==false{bad=bad+1 print(str_join(["FAIL miss",how,miss]," "))}
+  }
+  r:=sys.remove_tree(d)
+  ?bad==0{print("ok")}
+}

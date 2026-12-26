@@ -658,7 +658,7 @@ jk_names:
 	JK	K_STRLEN, str_len
 	JK	K_SLICE, str_slice
 	JK	K_CAT, str_concat
-	JK	K_CODE, str_code
+	JK	K_CODE, str_packed
 	JK	K_MSET, map_set
 	JK	K_MOR, map_or
 	JK	K_MGET, map_get
@@ -3796,7 +3796,7 @@ jinl:
 	addl	$16, %eax
 	call	je4
 	jmp	.Ljk_yes
-.Ljk_code:					/* str_code(s, i) */
+.Ljk_code:					/* str_packed(s, i) */
 	cmpl	$0, jpure(%rip)
 	jne	jno
 	cmpl	$2, 40(%rbx)

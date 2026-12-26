@@ -73,7 +73,7 @@ f/main()>U/io,fs,net{
   `or_else(x,other)` has those of the `Ok` and those of `other`.
 - **The digits of a number** (`str_int`, `str_float`) cannot be a path, a command, HTML or a host with a name, so no place refuses them: `str_join(["http://127.0.0.1:",str_int(port)],"")` needs no verifier. They have a mark of
   their own, that is seen in two cases:
-  - who reads them back (`json_parse`, `str_code`, `str_hex`) gets what who wrote them wants, and has all the marks again;
+  - who reads them back (`json_parse`, `str_packed`, `str_hex`) gets what who wrote them wants, and has all the marks again;
   - in SQL right after a `-`, or after what may end in one: `"a-"` and `-1` are `a--1`, and `--` begins a comment. `"a - "`, `"a="`, parentheses or `sql_ask` are good. `str_replace` does not say after what it puts them.
   The number itself keeps its marks: what `str_chr` makes of it, and memory where `ffi_put` writes it, are marked, and `json_stringify(n)` too, as `n:I` in a head is no proof that a text of a json did not get there. No other
   function takes a number for a text. In a command line that text may be an option, `-5`, or the time of `timeout`: what comes after it is looked at for both. What digits can still do: after `http://` a number alone is a host

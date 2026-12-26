@@ -127,7 +127,7 @@ f/number(s:S)>I{
   i:=0
   ?less==true or at(t,0)=="+"{i=1}
   v:=0
-  @digit(at(t,i))==true{v=v*10+str_code(t,i)/8-48 i=i+1}
+  @digit(at(t,i))==true{v=v*10+str_packed(t,i)/8-48 i=i+1}
   ?less==true{^0-v}
   ^v
 }
@@ -159,10 +159,10 @@ f/like(s:S,i:I,q:S,j:I)>B{
     ?at(q,e)=="!" or at(q,e)=="^"{no=true e=e+1}
     b:=e
     hit:=false
-    v:=str_code(s,i)
+    v:=str_packed(s,i)
     @e<str_len(q) and (at(q,e)!="]" or e==b){
       ?at(q,e+1)=="-" and at(q,e+2)!="]"{
-        ?v>=str_code(q,e){?v<=str_code(q,e+2){hit=true}}
+        ?v>=str_packed(q,e){?v<=str_packed(q,e+2){hit=true}}
         e=e+3
       }:{
         ?at(q,e)==at(s,i){hit=true}
@@ -260,7 +260,7 @@ f/one(s:S,k:I)>I/io{
     }
     ?t=="0"{
       v:=0
-      @digit(at(s,j))==true{v=v*8+str_code(s,j)/8-48 j=j+1}
+      @digit(at(s,j))==true{v=v*8+str_packed(s,j)/8-48 j=j+1}
       r=p(k,0,j)
       ^v
     }
@@ -868,7 +868,7 @@ f/escapes(s:S)>S/io{
           i=i-1
           ?x=="0"{i=i+1}
           @n<3 and at(s,i)!="" and str_contains("01234567",at(s,i))==true{
-            v=v*8+str_code(s,i)/8-48
+            v=v*8+str_packed(s,i)/8-48
             i=i+1
             n=n+1
           }
@@ -929,7 +929,7 @@ f/shaped(a:L[S])>S/io{
         ?k!="" and str_contains("diouxX",k)==true{
           n:=number(v)
           ?str_slice(v,0,2)=="0x"{n=str_hex(v,2,str_len(v)-2)}
-          ?at(v,0)=="'" or at(v,0)=="\""{n=str_code(v,1)/8}
+          ?at(v,0)=="'" or at(v,0)=="\""{n=str_packed(v,1)/8}
           r:=c("snprintf",[b,4096,str_join([way,"l",k],""),n])
           out=push(out,ffi_str(b))
         }

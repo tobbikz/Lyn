@@ -1555,7 +1555,7 @@ tx_tab:
 	TX	ol_quad, 1, 40
 	TX	ol_mask, 1, 40
 	TX	mem_be, 1, 40
-	TX	str_code, 1, 0
+	TX	str_packed, 1, 0
 	TX	str_chr, 2, 0
 	TX	ffi_lib, 1, 40
 	TX	ffi_sym, 1, 40

@@ -92,7 +92,7 @@ r/Head{status:I how:S size:I value:S first:S}
 .f/one_line(s:S)>B{
   i:=0
   @i<str_len(s){
-    c:=str_code(s,i)/8
+    c:=str_packed(s,i)/8
     ?c<32 or c==127{^false}
     i=i+1
   }

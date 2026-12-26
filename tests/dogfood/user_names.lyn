@@ -41,7 +41,7 @@ f/main()>U/io,fs{
   me:=sys.full("/proc/self/exe")
   d:=sys.own_tmp("user_names")
   root:=str_slice(me,0,str_find(me,"/target/"))
-  write_file(str_concat(d,"/other.lyn"),"m/other\nf/abs(n:I)>I{^n+1000}\n.f/size(s:S)>I{^str_len(s)}\n.f/str_len(s:S)>I{^str_code(s,0)}\n.f/up(s:S)>S{^str_upper(str_concat(s,\"x\"))}\n.f/with(g:Fn,v:S)>I{^g(v)}\n.f/far(n:I)>I{^abs(n)}\n.f/bare(s:S)>I{^txt_len(s)}\n.f/add()>I{^wrapping_add(1,2)}\n")
+  write_file(str_concat(d,"/other.lyn"),"m/other\nf/abs(n:I)>I{^n+1000}\n.f/size(s:S)>I{^str_len(s)}\n.f/str_len(s:S)>I{^str_packed(s,0)}\n.f/up(s:S)>S{^str_upper(str_concat(s,\"x\"))}\n.f/with(g:Fn,v:S)>I{^g(v)}\n.f/far(n:I)>I{^abs(n)}\n.f/bare(s:S)>I{^txt_len(s)}\n.f/add()>I{^wrapping_add(1,2)}\n")
   bad:=0
   // each one of the names that nobody could have, and the ones that another module took away from this one
   all:=names(root,"/src/host/x86_64/kits.S","cs_names:","n, ","\n")

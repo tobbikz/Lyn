@@ -1701,6 +1701,70 @@ get_out:					/* rdi an index that is not in a list of rsi */
 get_far_t: .string "E515: get: there is no element %ld, the list has %ld"
 	.text
 
+/* get_or(xs, i, other): the element, or other when i is not in the list */
+	.globl	h_get_or
+h_get_or:
+	movl	$3, %edi
+	call	sp_need
+	subq	$104, %rsp
+	xorl	%edi, %edi
+	leaq	8(%rsp), %rdx
+	call	sp_eval
+	movl	$1, %edi
+	call	sp_argi
+	movq	%rax, 96(%rsp)
+	movl	$2, %edi
+	leaq	48(%rsp), %rdx
+	call	sp_eval
+	cmpl	$4, 8(%rsp)
+	jne	.Lgor0
+	movslq	40(%rsp), %rsi
+	movq	96(%rsp), %rax
+	cmpq	%rsi, %rax
+	jae	.Lgor_other
+	movq	32(%rsp), %rsi
+	movslq	%eax, %rax
+	imulq	$40, %rax, %rax
+	movl	(%rsi,%rax), %ecx
+	movq	8(%rsi,%rax), %rdi
+	cmpl	$1, %ecx
+	je	.Lgori
+	cmpl	$2, %ecx
+	je	.Lgors
+	leaq	(%rsi,%rax), %rsi
+	movq	%r15, %rdi
+	movdqu	(%rsi), %xmm0
+	movups	%xmm0, (%rdi)
+	movdqu	16(%rsi), %xmm0
+	movups	%xmm0, 16(%rdi)
+	movq	32(%rsi), %rcx
+	movq	%rcx, 32(%rdi)
+	addq	$104, %rsp
+	ret
+.Lgori:
+	addq	$104, %rsp
+	jmp	sp_int
+.Lgors:
+	movq	16(%rsi,%rax), %rdi
+	addq	$104, %rsp
+	jmp	sp_str
+.Lgor0:
+	movl	8(%rsp), %eax
+	call	sp_first1
+	leaq	w_l(%rip), %rsi
+	jmp	sp_wrong
+.Lgor_other:
+	leaq	48(%rsp), %rsi
+	movq	%r15, %rdi
+	movdqu	(%rsi), %xmm0
+	movups	%xmm0, (%rdi)
+	movdqu	16(%rsi), %xmm0
+	movups	%xmm0, 16(%rdi)
+	movq	32(%rsi), %rcx
+	movq	%rcx, 32(%rdi)
+	addq	$104, %rsp
+	ret
+
 /* autodiff integer finite diff on unary user fn name */
 h_grad:
 	movl	$2, %edi
@@ -6565,6 +6629,7 @@ sp_tab:
 	.quad	n_kg, h_kg_put
 	.quad	n_kh, h_kg_has
 	.quad	n_get, h_get
+	.quad	n_get_or, h_get_or
 	.quad	n_grad, h_grad
 	.quad	n_jvp, h_jvp
 	.quad	n_ip, h_nomark
@@ -7132,7 +7197,7 @@ sp_tab:
 	.quad	n_ol_quad, h_ol_quad
 	.quad	n_ol_mask, h_ol_mask
 	.quad	n_mem_be, h_mem_be
-	.quad	n_str_code, h_str_code
+	.quad	n_str_packed, h_str_packed
 	.quad	n_str_chr, h_str_chr
 	.quad	n_txt_len, h_txt_len
 	.quad	n_sin, h_sin
@@ -7232,6 +7297,7 @@ n_na: .string "ns_and"
 n_kg: .string "kg_put"
 n_kh: .string "kg_has"
 n_get: .string "get"
+n_get_or: .string "get_or"
 n_grad: .string "grad"
 n_jvp: .string "jvp"
 n_taint: .string "taint"

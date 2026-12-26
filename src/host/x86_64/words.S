@@ -153,7 +153,7 @@ wput:
 	movups	%xmm0, 24(%rdi)
 	ret
 
-/* str_code(s, i): rdi a value, rsi which byte > rax */
+/* str_packed(s, i): rdi a value, rsi which byte > rax */
 	.globl	nat_code
 	.type	nat_code, @function
 nat_code:
@@ -187,7 +187,7 @@ nat_code:
 	movq	%rsp, %rcx
 	xorl	%r8d, %r8d
 	leaq	40(%rsp), %rdi
-	leaq	n_str_code(%rip), %rsi
+	leaq	n_str_packed(%rip), %rsi
 	call	wkit
 	movq	48(%rsp), %rax
 	addq	$88, %rsp
@@ -472,7 +472,7 @@ nat_textgrow:
 1:	ret
 2:	xorl	%eax, %eax
 	ret
-/* the letter at rcx, that takes more than one byte > rax as str_code says it. Nothing else changes */
+/* the letter at rcx, that takes more than one byte > rax as str_packed says it. Nothing else changes */
 	.globl	nat_utf
 nat_utf:
 	pushq	%rcx

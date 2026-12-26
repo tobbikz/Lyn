@@ -3,13 +3,28 @@
 // expect: this file is not whole: download it again
 // expect: it could not make itself
 // limit: 90
-// `lyn seed`: one file that makes Lyn from its text, looks, and installs it without any other program.
+// `lyn seed`: one file that makes Lyn from its text, looks, and installs it without any other program. Other bytes in `h_get` make that build fail, even when a comment moves.
 m/seed_test
 i/sys
 i/proc
 f/yes(b:B)>S{
   ?b{^"true"}
   ^"false"
+}
+f/findb(b:I,n:I,s:S)>I/io{
+  m:=str_len(s)
+  i:=0
+  @i<n-m{
+    ok:=true
+    j:=0
+    @j<m{
+      ?ffi_get(b,i+j,1)!=str_packed(s,j)/8{ok=false}
+      j=j+1
+    }
+    ?ok{^i}
+    i=i+1
+  }
+  ^-1
 }
 f/says(r:L)>S{
   x:=str_trim(get(r,1))
@@ -38,8 +53,9 @@ f/main()>U/io,fs,ffi{
   r=sys.close(fd)
   r=ffi_call(ffi_sym(0,"chmod"),[half,493])
   print(says(proc.run([half,"--check"],bare,"",60000)))
-  p:=get(w,1)-1500000
-  %k~range(0,4000){r=ffi_put(get(w,0),p+k,1,33)}
+  /// a fixed distance from the end can land in a comment, and then the build still goes on
+  p:=findb(get(w,0),get(w,1),"h_get:")
+  %k~range(0,64){r=ffi_put(get(w,0),p+k,1,33)}
   bad:=sys.join(d,"bad")
   fd=sys.create(bad,0)
   r=sys.write(fd,get(w,0),get(w,1))
