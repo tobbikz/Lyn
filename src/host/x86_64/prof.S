@@ -659,7 +659,23 @@ lyn_stat_main:
 	movl	%r14d, %esi
 	xorl	%eax, %eax
 	call	printf@PLT
-	leaq	p_self(%rip), %rbx
+	movq	%r13, %rdi
+	call	strlen@PLT
+	cmpq	$4, %rax
+	jbe	.Lst_made
+	leaq	-4(%r13,%rax), %rdi
+	leaq	p_lyn(%rip), %rsi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	je	1f
+.Lst_made:					/* already a program (#1054) */
+	movq	%r13, (%rsp)
+	movq	$0, 8(%rsp)
+	leaq	p_nnat(%rip), %rdi
+	movq	%rsp, %rsi
+	call	st_measure
+	jmp	.Lst_out
+1:	leaq	p_self(%rip), %rbx
 	movq	%rbx, (%rsp)
 	leaq	p_eval(%rip), %rax
 	movq	%rax, 8(%rsp)
@@ -897,6 +913,7 @@ p_binf:	.string	"%s/run"
 p_asmf:	.string	"%s.aot.S"
 p_null:	.string	"/dev/null"
 p_suse:	.string	"usage: lyn stat [-n RUNS] FILE\n"
+p_lyn:	.string	".lyn"
 
 	.data
 st_dir:	.string	"/tmp/lyn-XXXXXX"
