@@ -379,7 +379,7 @@ f/ending(lines:L[S],i:I)>I{
         ?i==fn_first(fe)-1{cl=after_head(cl)}
         ?uses(cl,x){
           where:=str_int(i+1)
-          %a~assigned(cl){
+          %a~concat_lists(assigned(cl),bound(cl)){
             to:=get(str_split(a,"\t"),0)
             ?uses(get(str_split(a,"\t"),1),x) and has(marked,str_join([f,to],"."))==false{
               marked=push(marked,str_join([f,to],"."))
@@ -450,6 +450,56 @@ f/ending(lines:L[S],i:I)>I{
       }
     }
   }
+  ^out
+}
+/// the names that a line binds from a value: "name\tvalue" for each %name~value{ and for each Some(name)>, Ok(name)> or Err(name)> of a
+/// #value{ match
+.f/bound(code:S)>L[S]{
+  out:=[]
+  n:=str_len(code)
+  i:=0
+  @i<n{
+    ch:=str_slice(code,i,i+1)
+    ?ch=="%" or ch=="#"{
+      j:=i+1
+      name:=""
+      ?ch=="%"{
+        @j<n and letter(str_slice(code,j,j+1)){j=j+1}
+        name=str_slice(code,i+1,j)
+        ?str_slice(code,j,j+1)!="~" or name==""{j=-1}:{j=j+1}
+      }
+      ?j>0{
+        depth:=0
+        e:=j
+        @e<n and (str_slice(code,e,e+1)!="{" or depth>0){
+          c:=str_slice(code,e,e+1)
+          ?c=="(" or c=="["{depth=depth+1}
+          ?c==")" or c=="]"{depth=depth-1}
+          e=e+1
+        }
+        value:=str_trim(str_slice(code,j,e))
+        ?ch=="%" and value!=""{out=push(out,str_join([name,value],"\t"))}
+        ?ch=="#" and value!=""{
+          %w~["Some(","Ok(","Err("]{
+            k:=str_find(str_slice(code,e,n),w)
+            ?k>=0{
+              a:=e+k+str_len(w)
+              b:=a
+              @b<n and letter(str_slice(code,b,b+1)){b=b+1}
+              ?b>a and str_slice(code,b,b+2)==")>"{out=push(out,str_join([str_slice(code,a,b),value],"\t"))}
+            }
+          }
+        }
+        i=e
+      }
+    }
+    i=i+1
+  }
+  ^out
+}
+f/concat_lists(a:L[S],b:L[S])>L[S]{
+  out:=a
+  %x~b{out=push(out,x)}
   ^out
 }
 /// the verifier that a part is a call of, or ""
@@ -555,7 +605,7 @@ f/drop_first(xs:L[S])>L[S]{
       b:=str_find(str_slice(cl,c2,str_len(cl)),"{")
       ?b>=0{
         k:=c2+b+1
-        raw=str_join([str_slice(raw,0,k),kit,".enter(\"",name,"\") ",str_slice(raw,k,str_len(raw))],"")
+        raw=str_join([str_slice(raw,0,k),kit,".enter(\"",name,"\"); ",str_slice(raw,k,str_len(raw))],"")
       }
     }
     out=push(out,raw)

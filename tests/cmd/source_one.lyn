@@ -26,6 +26,13 @@ f/main()>U/io,fs{
     ?str_contains(flow,want)==false{bad=say(str_concat("follow ",want),flow)}
   }
   ?str_contains(flow,"tidy.n"){bad=say("follow went where name does not go",flow)}
+  // through a loop and a match
+  loop:="m/l\ni/sys\nf/main()>U/io,fs{\n  rows:=str_split(read_file(\"x\"),\"\\n\")\n  big:=[]\n  %r~rows{?str_contains(r,\"1\"){big=push(big,r)}}\n  #sys.int(get(big,0)){Some(v)>{print(str_int(v))} None>{print(\"no\")}}\n  w:=write_file(\"y\",str_join(big,\",\"))\n}\n"
+  lf:=str_join(source.follow(loop,"main","rows"),"|")
+  %want~["value\t6\tmain.r","value\t6\tmain.big","value\t7\tmain.v","place\t7\tprint","place\t8\twrite_file"]{
+    ?str_contains(lf,want)==false{bad=say(str_concat("follow through a loop ",want),lf)}
+  }
+  ?str_join(source.bound(source.code("  %r~rows{#f(x){Ok(v)>{y}}}")),"|")!="r\trows|v\tf(x)"{bad=say("bound",str_join(source.bound(source.code("  %r~rows{#f(x){Ok(v)>{y}}}")),"|"))}
   // the copies: a note and a text are not touched, and the line numbers stay
   sw:=source.swap(text,["print"],"other.",true)
   ?str_contains(sw,"other.print(\"main:12\",clean)")==false or str_contains(sw,"// a note: print(t)")==false or str_contains(sw,"other.print(\"main:13\",\"tidy(name) in a text\")")==false{bad=say("swap",sw)}
