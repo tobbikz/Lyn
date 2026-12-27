@@ -1,0 +1,19 @@
+// expect: ok
+// limit: 20
+// #974: lyn pocket measures the file and says later, because no device was tried.
+m/pocket_one
+i/proc
+i/sys
+f/main()>U/io,fs{
+  lyn:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("lyn_pocket")
+  src:=sys.join(d,"h.lyn")
+  w:=write_file(src,"m/h\nf/main()>U/io{print(1)}\n")
+  got:=get(proc.run([lyn,"pocket",src],[],"",15000),1)
+  ?str_contains(got,"file ")==false{print(str_concat("FAIL file ",got))}
+  ?str_contains(got,"later")==false{print(str_concat("FAIL later ",got))}
+  ?str_contains(got,"not measured")==false{print(str_concat("FAIL device ",got))}
+  ?str_contains(got,"file ")==true{
+    ?str_contains(got,"later")==true{print("ok")}
+  }
+}

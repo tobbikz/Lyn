@@ -1,0 +1,25 @@
+m/reach
+i/sys
+/// reach FILE NAME            the functions that NAME reaches. Says if a line verified it
+f/main()>U/io,fs{
+  r:=0
+  a:=args()
+  ?len(a)<2{r=sys.fail("reach: a file and a name")}
+  path:=get(a,0)
+  name:=get(a,1)
+  ?sys.there(path)==false{r=sys.fail(str_concat("reach: ",path))}
+  lines:=str_split(read_file(path),"\n")
+  i:=0
+  fun:=""
+  @i<len(lines){
+    line:=get(lines,i)
+    trim:=str_trim(line)
+    ?str_find(trim,"f/")==0{fun=trim}
+    ?str_contains(line,name)==true{
+      r=sys.line(str_join(["reached",fun,str_int(i+1)]," "))
+      ?str_contains(line,"verify")==true{r=sys.line(str_concat("verified at ",str_int(i+1)))}
+    }
+    i=i+1
+  }
+  r=sys.line("reach: off, the program pays nothing")
+}

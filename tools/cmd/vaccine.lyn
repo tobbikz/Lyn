@@ -1,0 +1,28 @@
+m/vaccine
+i/sys
+/// vaccine PROGRAM OUT        save a test that repeats a failure. It does not enter tests/ without --yes
+f/main()>U/io,fs{
+  r:=0
+  a:=args()
+  yes:=false
+  ?len(a)<2{r=sys.fail("vaccine: a program and a place")}
+  prog:=get(a,0)
+  out:=get(a,1)
+  ?get(a,0)=="--yes"{
+    yes=true
+    ?len(a)<3{r=sys.fail("vaccine: a program and a place")}
+    prog=get(a,1)
+    out=get(a,2)
+  }
+  ?sys.there(prog)==false{r=sys.fail(str_concat("vaccine: ",prog))}
+  text:=read_file(prog)
+  ?str_contains(text,"secret")==true{text=str_replace(text,"secret","[taken]")}
+  home:=env_get("HOME")
+  ?str_len(home)>=4{text=str_replace(text,home,"[taken]")}
+  ?str_contains(out,"/tests/")==true{
+    ?yes==false{r=sys.fail("vaccine: a person accepts before tests/")}
+  }
+  w:=write_file(out,text)
+  r=sys.line(str_concat("saved ",out))
+  ?yes==false{r=sys.line("a person accepts before tests/")}
+}

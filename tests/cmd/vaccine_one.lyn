@@ -1,0 +1,25 @@
+// expect: ok
+// limit: 10
+// #939: lyn vaccine saves a test, hides a secret, and refuses tests/ until a person says yes.
+m/vaccine_one
+i/proc
+i/sys
+f/main()>U/io,fs{
+  lyn:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("lyn_vaccine")
+  src:=sys.join(d,"bad.lyn")
+  out:=sys.join(d,"saved.lyn")
+  w:=write_file(src,"m/bad\nf/main()>U/io{print(\"secret-939\")}\n")
+  got:=get(proc.run([lyn,"vaccine",src,out],[],"",5000),1)
+  ?sys.there(out)==false{print(str_concat("FAIL saved ",got))}
+  ?str_contains(read_file(out),"secret-939")==true{print("FAIL secret")}
+  into:=sys.join(env_get("LYN_ROOT"),"tests/vaccine_no.lyn")
+  refused:=get(proc.run([lyn,"vaccine",src,into],[],"",5000),1)
+  ?sys.there(into)==true{print("FAIL tests")}
+  ?str_contains(refused,"accepts")==false{print(str_concat("FAIL yes ",refused))}
+  ?sys.there(out)==true{
+    ?str_contains(read_file(out),"secret-939")==false{
+      ?sys.there(into)==false{print("ok")}
+    }
+  }
+}

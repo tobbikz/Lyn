@@ -1,0 +1,17 @@
+m/debate
+i/sys
+/// debate A B MARGIN          two answers. They agree inside MARGIN, or both are shown
+f/main()>U/io{
+  r:=0
+  a:=args()
+  ?len(a)<3{r=sys.fail("debate: two answers and a margin")}
+  x:=sys.number(get(a,0))
+  y:=sys.number(get(a,1))
+  m:=sys.number(get(a,2))
+  d:=x-y
+  ?d<0{d=0-d}
+  r=sys.line(str_concat("margin ",get(a,2)))
+  ?d<=m{r=sys.line("agree")}
+  ?d>m{r=sys.line(str_join(["differ",get(a,0),get(a,1)]," "))}
+  r=sys.line("both can be wrong in the same way")
+}
