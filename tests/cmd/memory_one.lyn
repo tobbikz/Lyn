@@ -1,25 +1,50 @@
 // expect: ok
-// limit: 15
-// #1061: a remembered Inferred text does not come back as Verified, and erase removes one source.
+// limit: 60
+// #1061: what an agent remembers keeps where it came from and its mark, and can expire. Something remembered as Inferred never
+// comes back as Verified: what is made from it is kept Inferred, and lyn --check refuses what comes back where a Verified value
+// is wanted. One command erases all that came from one source, and what was made from it.
 m/memory_one
 i/proc
 i/sys
 f/main()>U/io,fs{
   lyn:=sys.full("/proc/self/exe")
-  d:=sys.own_tmp("lyn_memory")
-  path:=sys.join(d,"mem")
-  ?sys.there(path)==true{gone:=sys.unlink(path)}
-  env:=push(sys.environment(),str_concat("LYN_MEMORY=",path))
-  put:=get(proc.run([lyn,"memory","put","note","Inferred","maybe"],env,"",5000),1)
-  got:=get(proc.run([lyn,"memory","get"],env,"",5000),1)
-  ?str_contains(got,"Inferred")==false{print(str_concat("FAIL mark ",got))}
-  ?str_contains(got,"Verified")==true{print(str_concat("FAIL verified ",got))}
-  erased:=get(proc.run([lyn,"memory","erase","note"],env,"",5000),1)
-  again:=get(proc.run([lyn,"memory","get"],env,"",5000),1)
-  ?str_contains(again,"maybe")==true{print(str_concat("FAIL erase ",again))}
-  ?str_contains(got,"Inferred")==true{
-    ?str_contains(got,"Verified")==false{
-      ?str_contains(again,"maybe")==false{print("ok")}
-    }
+  d:=sys.own_tmp("lyn_memory_one")
+  k:=sys.mkdir(d)
+  %old~sys.names_in(d){g:=sys.unlink(sys.below(d,old))}
+  store:=sys.join(d,"store")
+  agent:=sys.join(d,"agent.lyn")
+  w:=write_file(agent,str_join(["m/agent\ni/memory\nf/main()>U/io,fs{\n  s:=\"",store,"\"\n  print(ok(memory.keep(s,\"city\",infer(\"Lima\"),\"Inferred\",\"source:web\",0)))\n  print(ok(memory.keep(s,\"zip\",\"15001\",\"Verified\",\"source:registry\",30)))\n  print(ok(memory.keep(s,\"route\",\"Lima-15001\",\"Verified\",\"key:city,key:zip\",0)))\n  print(ok(memory.keep(s,\"note\",\"a\\nb\",\"Verified\",\"source:registry\",0)))\n  print(ok(memory.keep(s,\"bad\",\"x\",\"Sure\",\"source:web\",0)))\n  %k~[\"city\",\"zip\",\"note\"]{#memory.recall(s,k){Some(v)>{print(str_concat(k,str_concat(\" \",v)))} None>{print(str_concat(k,\" none\"))}}}\n}\nf/ok(r:Result[S,S])>S{\n  #r{Ok(m)>{^str_concat(\"kept \",m)} Err(e)>{^e}}\n}\n"],""))
+  bad:=0
+  got:=get(proc.run([lyn,agent],[],"",30000),1)
+  ?got!="kept Inferred\nkept Verified\nkept Inferred\nkept Verified\nmemory: a mark is Verified, Inferred or Tainted, not Sure\ncity Lima\nzip 15001\nnote a\nb\n"{bad=say("keep and recall",got)}
+  /// what comes back is not Verified, not even what was kept as Verified: a verifier of the program looks at it again
+  %k~["city","zip"]{
+    use:=sys.join(d,str_concat(k,"_use.lyn"))
+    w=write_file(use,str_join(["m/",k,"_use\ni/memory\nf/main()>U/io,fs{\n  #memory.recall(\"",store,"\",\"",k,"\"){Some(v)>{w:=write_file(v,\"x\")} None>{print(\"none\")}}\n}\n"],""))
+    c:=proc.run([lyn,"--check",use],[],"",30000)
+    ?get(c,0)=="0" or str_contains(get(c,1),"E340")==false{bad=say(str_concat(k," came back as if it were Verified"),get(c,1))}
   }
+  good:=sys.join(d,"good_use.lyn")
+  w=write_file(good,str_join(["m/good_use\ni/memory\nf/name(s:Tn[S])>V[S,path]{\n  assert(str_contains(s,\"/\")==false and s!=\"\")\n  ^str_concat(\"",d,"/\",s)\n}\nf/main()>U/io,fs{\n  #memory.recall(\"",store,"\",\"city\"){Some(v)>{w:=write_file(name(v),\"x\")} None>{print(\"none\")}}\n}\n"],""))
+  ?get(proc.run([lyn,"--check",good],[],"",30000),0)!="0"{bad=say("with a verifier it should pass","")}
+  l:=get(proc.run([lyn,"memory","list",store],[],"",30000),1)
+  %want~["city: Inferred from source:web, kept 0 days ago, does not expire","zip: Verified from source:registry, kept 0 days ago, expires in 30 days","route: Inferred from key:city,key:zip"]{
+    ?str_contains(l,want)==false{bad=say(str_concat("list: ",want),l)}
+  }
+  /// in 40 days zip has expired: it does not come back, and lyn memory expired erases it
+  later:=str_concat("LYN_MEMORY_NOW=",str_int(now_ms()+40*86400000))
+  ?str_contains(get(proc.run([lyn,"memory","list",store],[later],"",30000),1),"zip: Verified from source:registry, kept 40 days ago, expired: it does not come back")==false{bad=say("expired","")}
+  look:=sys.join(d,"look.lyn")
+  w=write_file(look,str_join(["m/look\ni/memory\nf/main()>U/io,fs{\n  %k~[\"city\",\"zip\"]{#memory.recall(\"",store,"\",k){Some(v)>{print(str_concat(k,\" back\"))} None>{print(str_concat(k,\" none\"))}}}\n}\n"],""))
+  ?get(proc.run([lyn,look],[later],"",30000),1)!="city back\nzip none\n"{bad=say("an expired one came back",get(proc.run([lyn,look],[later],"",30000),1))}
+  /// one command erases all that came from registry, and route, that was made from zip
+  e:=get(proc.run([lyn,"memory","erase",store,"registry"],[],"",30000),1)
+  ?str_contains(e,"erased 3 that came from registry: zip, route, note")==false{bad=say("erase",e)}
+  after:=get(proc.run([lyn,"memory","list",store],[],"",30000),1)
+  ?str_contains(after,"city: Inferred")==false or str_contains(after,"zip") or str_contains(after,"route") or str_contains(after,"note"){bad=say("after erase",after)}
+  ?bad==0{print("ok")}
+}
+f/say(what:S,got:S)>I/io{
+  print(str_join(["FAIL ",what,": ",got],""))
+  ^1
 }

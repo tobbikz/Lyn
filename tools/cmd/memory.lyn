@@ -1,61 +1,36 @@
-m/memory
+m/memory_cmd
 i/sys
-/// memory put SOURCE MARK TEXT | get | erase SOURCE
-/// a remembered text keeps its source and its mark. Inferred does not come back as Verified
-f/place()>S/io{
-  p:=env_get("LYN_MEMORY")
-  ?p!=""{^p}
-  ^sys.join(env_get("HOME"),".local/share/lyn/memory")
-}
+i/memory
+/// memory list STORE                  each thing that is remembered: its mark, where it came from, when it expires
+/// memory erase STORE SOURCE          erases all that came from source:SOURCE, and what was made from it
+/// memory expired STORE               erases what expired
+/// The store and its rules are std/memory.lyn. docs/MEMORY.md
 f/main()>U/io,fs{
   r:=0
   a:=args()
-  ?len(a)<1{r=sys.fail("memory: put, get or erase")}
-  path:=place()
+  ?len(a)<2{r=sys.fail("memory: list STORE | erase STORE SOURCE | expired STORE")}
   op:=get(a,0)
-  ?op=="put"{
-    ?len(a)<4{r=sys.fail("memory: put SOURCE MARK TEXT")}
-    mark:=get(a,2)
-    old:=""
-    ?sys.there(path)==true{old=read_file(path)}
-    line:=str_join([get(a,1),mark,get(a,3)],"\t")
-    w:=write_file(path,str_concat(old,str_concat(line,"\n")))
-    r=sys.line(str_join(["kept",mark]," "))
-    exit(0)
-  }
-  ?op=="get"{
-    ?sys.there(path)==false{r=sys.line("memory: empty") exit(0)}
-    lines:=str_split(read_file(path),"\n")
-    i:=0
-    @i<len(lines){
-      line:=get(lines,i)
-      ?line!=""{
-        parts:=str_split(line,"\t")
-        mark:=get(parts,1)
-        ?mark=="Inferred"{r=sys.line(str_join(["Inferred",get(parts,2)]," "))}
-        ?mark!="Inferred"{r=sys.line(str_join([mark,get(parts,2)]," "))}
-      }
-      i=i+1
-    }
+  store:=get(a,1)
+  ?op=="list"{
+    xs:=memory.list(store)
+    ?len(xs)==0{r=sys.line(str_concat("nothing is remembered in ",store))}
+    %x~xs{r=sys.line(x)}
     exit(0)
   }
   ?op=="erase"{
-    ?len(a)<2{r=sys.fail("memory: erase SOURCE")}
-    ?sys.there(path)==false{r=sys.line("memory: empty") exit(0)}
-    lines:=str_split(read_file(path),"\n")
-    keep:=""
-    i:=0
-    @i<len(lines){
-      line:=get(lines,i)
-      ?line!=""{
-        parts:=str_split(line,"\t")
-        ?get(parts,0)!=get(a,1){keep=str_concat(keep,str_concat(line,"\n"))}
-      }
-      i=i+1
-    }
-    w:=write_file(path,keep)
-    r=sys.line(str_concat("erased ",get(a,1)))
+    ?len(a)<3{r=sys.fail("memory: erase STORE SOURCE")}
+    gone:=memory.erase_source(store,get(a,2))
+    ?len(gone)==0{r=sys.line(str_join(["nothing came from ",get(a,2)," in ",store],""))}:{r=sys.line(str_join(["erased ",str_int(len(gone))," that came from ",get(a,2),": ",str_join(gone,", ")],""))}
     exit(0)
   }
-  r=sys.fail("memory: put, get or erase")
+  ?op=="expired"{
+    gone:=memory.erase_expired(store)
+    r=sys.line(str_join(["erased ",str_int(len(gone))," that expired",show(gone)],""))
+    exit(0)
+  }
+  r=sys.fail(str_concat("memory: what is ",op))
+}
+f/show(xs:L[S])>S{
+  ?len(xs)==0{^""}
+  ^str_concat(": ",str_join(xs,", "))
 }

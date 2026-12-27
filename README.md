@@ -109,7 +109,8 @@ lyn --version
 ```
 
 That one file is a program in Lyn with Lyn and its text inside (`tools/first.lyn`). `--check` only makes it and looks; a PREFIX installs it
-somewhere else. When what the text makes is not what the file brings, it says so and installs nothing.
+somewhere else. When what the text makes is not what the file brings, it says so and installs nothing. When the file was cut or
+its list of files changed, it says `this file is not whole: download it again`, and makes nothing.
 
 To work on Lyn, with a Lyn installed:
 

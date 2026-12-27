@@ -1,27 +1,85 @@
-m/undo
+m/undo_cmd
 i/sys
-/// undo FILE                 write FILE, fail half way, and undo what was written
-/// undo --ask ACTION         an action with no undo is marked before it is approved
+i/source
+i/undo
+/// undo plan FILE                     each step of FILE that acts: can it be undone, and how; the ones that cannot ask for a person
+/// undo approve JOURNAL WHAT --by NAME  a person approves a step without undo; the approval says that it has none
+/// undo show JOURNAL                  the steps of an action that did not end
+/// undo back JOURNAL                  puts back what that action did, the last first, and says what stayed
+/// The steps are std/undo.lyn. docs/UNDO.md
 f/main()>U/io,fs{
   r:=0
   a:=args()
-  ?len(a)<1{r=sys.fail("undo: a file")}
-  ?get(a,0)=="--ask"{
-    ?len(a)<2{r=sys.fail("undo: an action")}
-    r=sys.line(str_concat("no undo: ",get(a,1)))
-    r=sys.line("a person approves before it runs")
+  ?len(a)<2{r=sys.fail("undo: plan FILE | approve JOURNAL WHAT --by NAME | show JOURNAL | back JOURNAL")}
+  op:=get(a,0)
+  ?op=="plan"{
+    plan(get(a,1))
     exit(0)
   }
-  path:=get(a,0)
-  had:=sys.there(path)
-  old:=""
-  ?had==true{old=read_file(path)}
-  w:=write_file(path,"half")
-  ?sys.there("/no/such/undo-half")==false{
-    ?had==true{w=write_file(path,old)}
-    ?had==false{gone:=sys.unlink(path)}
-    r=sys.line("undone: the first write")
+  j:=get(a,1)
+  ?op=="approve"{
+    ?len(a)<5 or get(a,3)!="--by"{r=sys.fail("undo: approve JOURNAL WHAT --by NAME")}
+    k:=undo.approve(j,get(a,2),get(a,4))
+    r=sys.line(str_join(["approved \"",get(a,2),"\" by ",get(a,4),": it has no undo, and the approval says so"],""))
     exit(0)
   }
-  r=sys.line("stayed: the first write")
+  ?op=="show"{
+    ss:=undo.steps(j)
+    ?len(ss)==0{r=sys.line(str_concat("no action that did not end in ",j))}
+    %s~ss{
+      p:=str_split(s,"\t")
+      ?get(p,1)=="none"{r=sys.line(str_join([get(p,0),": ",get(p,2)," (no undo; approved by ",get(p,3),")"],""))}:{r=sys.line(str_join([get(p,0),": ",get(p,1)," ",get(p,2)],""))}
+    }
+    exit(0)
+  }
+  ?op=="back"{
+    out:=undo.back(j)
+    ?len(out)==0{r=sys.line(str_concat("nothing to undo in ",j))}
+    %x~out{r=sys.line(x)}
+    exit(0)
+  }
+  r=sys.fail(str_concat("undo: what is ",op))
+}
+/// what each call that acts does to an undo
+f/plan(file:S)>U/io,fs{
+  r:=0
+  ?sys.there(file)==false{r=sys.fail(str_concat("undo: there is no ",file))}
+  text:=read_file(file)
+  fns:=source.functions(text)
+  kept:=["undo.write","undo.erase"]
+  no_keep:=["write_file","sys.unlink","sys.rename","sys.create","sys.mkdir","fs.write","fs.remove"]
+  away:=["http_get","web.fetch","web.save","net.send","net.say","net.dial","proc.run","proc.run_quiet","proc.run_here","sh_eval","sql_eval","pg_eval","ai.ask"]
+  n:=0
+  without:=0
+  ln:=0
+  %raw~str_split(text,"\n"){
+    ln=ln+1
+    at:=str_join([source.owner(fns,ln),":",str_int(ln)],"")
+    %c~source.calls(source.code(raw)){
+      name:=source.call_name(c)
+      ?source.has(kept,name){
+        r=sys.line(str_join(["can be undone: ",name," at ",at,": the journal keeps what was there"],""))
+        n=n+1
+      }
+      ?source.has(no_keep,name){
+        r=sys.line(str_join(["no undo: ",name," at ",at,": it does not keep what was there; undo.write or undo.erase do"],""))
+        n=n+1
+        without=without+1
+      }
+      ?source.has(away,name){
+        r=sys.line(str_join(["no undo: ",name," at ",at,": what goes out cannot be called back; put it in undo.none, so that a person approves it before"],""))
+        n=n+1
+        without=without+1
+      }
+      ?name=="undo.none"{
+        k:=str_find(raw,"undo.none(")
+        parts:=source.parts(raw,k+9)
+        what:="?"
+        ?len(parts)>=2{what=get(parts,1)}
+        r=sys.line(str_join(["marked without undo: ",what," at ",at,": it only runs when a person approved it, and the approval says that it has no undo"],""))
+        n=n+1
+      }
+    }
+  }
+  ?n==0{r=sys.line(str_concat("nothing in it acts: ",file))}:{r=sys.line(str_join([str_int(n)," steps that act; ",str_int(without)," of them without undo and not marked"],""))}
 }

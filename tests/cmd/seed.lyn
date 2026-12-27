@@ -1,6 +1,7 @@
 // expect: made from its text, the same bytes: true
 // expect: lyn 1.: true
 // expect: this file is not whole: download it again
+// expect: this file is not whole: download it again
 // expect: it could not make itself
 // limit: 90
 // `lyn seed`: one file that makes Lyn from its text, looks, and installs it without any other program.
@@ -18,6 +19,33 @@ f/says(r:L)>S{
   p:=str_find(s,": ")
   ?p<0{^s}
   ^str_slice(s,p+2,str_len(s))
+}
+/// the text from P to the end of its line, in the file of `lyn seed` that is at B
+f/line_of(b:I,p:I)>S/io{
+  k:=p
+  @ffi_get(b+k,0,1)!=10{k=k+1}
+  r:=ffi_put(b+k,0,1,0)
+  s:=ffi_str(b+p)
+  r=ffi_put(b+k,0,1,10)
+  ^s
+}
+/// where the bytes of NAME begin in the file of `lyn seed`, and where its line of length begins: its list says it
+f/place_of(w:L,name:S)>L/io{
+  b:=get(w,0)
+  end:=get(w,1)-16
+  from:=0
+  %k~range(0,16){from=from*10+ffi_get(b+end,k,1)-48}
+  p:=from
+  @p<end{
+    h:=p
+    size:=sys.number(line_of(b,p))
+    p=p+str_len(line_of(b,p))+1
+    there:=line_of(b,p)
+    p=p+str_len(there)+1
+    ?there==name{^[p,h]}
+    p=p+size
+  }
+  ^[-1,-1]
 }
 f/main()>U/io,fs,ffi{
   d:=sys.own_tmp("seed_test")
@@ -38,8 +66,19 @@ f/main()>U/io,fs,ffi{
   r=sys.close(fd)
   r=ffi_call(ffi_sym(0,"chmod"),[half,493])
   print(says(proc.run([half,"--check"],bare,"",60000)))
-  p:=get(w,1)-1500000
-  %k~range(0,4000){r=ffi_put(get(w,0),p+k,1,33)}
+  /// its list damaged where it says how long a file is
+  at:=place_of(w,"src/host/x86_64/gc.S")
+  ?get(at,0)<0{print("gc.S is not in its list")}
+  torn:=sys.join(d,"torn")
+  r=ffi_put(get(w,0),get(at,1),1,33)
+  fd=sys.create(torn,0)
+  r=sys.write(fd,get(w,0),get(w,1))
+  r=sys.close(fd)
+  r=ffi_call(ffi_sym(0,"chmod"),[torn,493])
+  print(says(proc.run([torn,"--check"],bare,"",60000)))
+  /// its list whole, and the text of gc.S damaged from its first byte
+  w=sys.all(one)
+  %k~range(0,4000){r=ffi_put(get(w,0),get(at,0)+k,1,33)}
   bad:=sys.join(d,"bad")
   fd=sys.create(bad,0)
   r=sys.write(fd,get(w,0),get(w,1))

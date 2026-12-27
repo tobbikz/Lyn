@@ -4,10 +4,10 @@
 lyn build                        # for this system, by itself (--windows, --linux: for the other one): std/x86.lyn assembles and links; src/lyn.txt says what goes in
 lyn install                      # to ~/.local, whole: lib/lyn and bin/lyn. Another place: lyn install /opt/lyn
 lyn qa                           # every test under $LYN_ROOT/tests, in parallel
-lyn memory put SOURCE MARK TEXT  # keep a remembered text with its mark. erase SOURCE removes it
-lyn undo FILE                    # a write that fails half way is undone. --ask marks an action with no undo
-lyn whatif FILE OLD NEW          # one text changed. A write, the network or a process is blocked
-lyn assume FILE                  # /// assume lines, with the place and the reason. Not Verified
+lyn memory list|erase|expired STORE [SOURCE]  # what an agent remembers (std/memory.lyn): mark, source, expiry; erase takes all that came from SOURCE (docs/MEMORY.md)
+lyn undo plan|approve|show|back ...  # steps that can be undone (std/undo.lyn) and those that need a person first; back after a failure (docs/UNDO.md)
+lyn whatif FILE NAME=VALUE [ARG..]   # before and after for each result that moved; both runs with LYN_SHADOW=1 (docs/WHATIF.md)
+lyn assume PATH.. | --run FILE   # each assume(..): its reason, place and where it goes; --run with their checks (docs/ASSUME.md)
 lyn replica save PROGRAM OUT [DATA...]  # program, modules, data, version, result in one file; check runs it again (docs/REPLICA.md)
 lyn qa -k 553 -t 5 -j 2 tests    # filter by path text, seconds per run, jobs
 lyn grep [-ivwnclqhrEFo] PATTERN [PATH...]  
@@ -176,6 +176,7 @@ how code is made: a file of `--aot` and the image of a command have theirs alrea
 Programs collect garbage (`src/host/x86_64/gc.S`), after 4 MB of it or as much as what lives. `LYN_GC_STRESS=1 lyn qa`
 collects on every allocation and poisons freed cells: run it after touching `jit.S`, `opt.S` or kits. What the collector never has to look at goes in the section `.bss.zz`.
 `LYN_MEMO=0` turns off the memory of answers of the functions that call themselves: to measure without it.
+`LYN_SHADOW=1`: when the program has been checked and is about to run, the kernel says no to each system call that acts on the world (a file opened to write, created, erased or renamed, a new process, a socket, a signal to another process): `lyn whatif` runs both versions so, and docs/WHATIF.md has the list.
 
 The names of a map are looked for by a hash that goes with two numbers that each process takes from the system when it starts: names that come from outside
 cannot be chosen to make it slow (`tests/dogfood/map_names.lyn`). The order is the one in which they came. A big object of `json_parse` has the same index,

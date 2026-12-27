@@ -1,0 +1,20 @@
+m/whatif
+i/sys
+/// What a program calls in a run of lyn whatif (docs/WHATIF.md) instead of write_file and http_get: it does not write nor send,
+/// and says in one line of the output what would have been written, all of it, so that the two runs can be compared. The
+/// rest that acts is refused by the kernel (LYN_SHADOW in gc.S).
+
+.f/mark()>S{^"\x1elyn-whatif\t"}
+f/said(kind:S,at:S,what:S,text:S)>I/io{
+  t:=str_replace(str_replace(str_replace(text,"\\","\\\\"),"\n","\\n"),"\t","\\t")
+  r:=sys.put(str_join(["\n",mark(),kind,"\t",at,"\t",what,"\t",t,"\n"],""))
+  ^0
+}
+.f/s_write_file(at:S,p:S,s:S)>S/io,fs{
+  r:=said("write",at,p,s)
+  ^""
+}
+.f/s_http_get(at:S,url:S)>S/io,net{
+  r:=said("network",at,url,"")
+  ^""
+}

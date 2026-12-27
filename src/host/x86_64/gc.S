@@ -44,6 +44,383 @@ gc_boot:					/* before main: (argc, argv, envp) */
 	.quad	gc_boot
 	.text
 
+/* LYN_SHADOW=1 (#998): when the program is loaded and checked and is about to run, the kernel takes a filter that
+ * says no to each system call that acts on the world: open for writing, create, erase, rename, a new process, a
+ * socket, a signal to another process, and the rest of sh_filter. Reading and printing stay. A filter cannot be
+ * taken back, and the processes it would make cannot be made. When the kernel does not take it, nothing runs */
+	.globl	gc_shadow
+	.type	gc_shadow, @function
+gc_shadow:
+	subq	$8, %rsp
+	leaq	c_shadow(%rip), %rdi
+	call	getenv@PLT
+	testq	%rax, %rax
+	je	1f
+	cmpb	$0, (%rax)
+	je	1f
+	movl	$38, %edi			/* PR_SET_NO_NEW_PRIVS */
+	movl	$1, %esi
+	xorl	%edx, %edx
+	xorl	%ecx, %ecx
+	xorl	%r8d, %r8d
+	call	prctl@PLT
+	testl	%eax, %eax
+	jne	2f
+	movl	$22, %edi			/* PR_SET_SECCOMP, SECCOMP_MODE_FILTER */
+	movl	$2, %esi
+	leaq	sh_prog(%rip), %rdx
+	xorl	%ecx, %ecx
+	xorl	%r8d, %r8d
+	call	prctl@PLT
+	testl	%eax, %eax
+	jne	2f
+1:	addq	$8, %rsp
+	ret
+2:	movq	stderr(%rip), %rcx
+	movl	$c_shadow_no_len, %edx
+	movl	$1, %esi
+	leaq	c_shadow_no(%rip), %rdi
+	call	fwrite@PLT
+	movl	$125, %edi
+	call	_exit@PLT
+	.size	gc_shadow, .-gc_shadow
+
+	.section	.rodata
+	.align	8
+sh_prog:
+	.short	104
+	.skip	6
+	.quad	sh_filter
+sh_filter:
+	/* seccomp_data.arch: only x86-64 calls; int 0x80 and x32 say no */
+	.short	0x20
+	.byte	0, 0
+	.long	0x4
+	.short	0x15
+	.byte	0, 100
+	.long	0xc000003e
+	/* seccomp_data.nr */
+	.short	0x20
+	.byte	0, 0
+	.long	0x0
+	.short	0x35
+	.byte	98, 0
+	.long	0x40000000
+	/* open, openat: only to read */
+	.short	0x15
+	.byte	84, 0
+	.long	0x2
+	.short	0x15
+	.byte	86, 0
+	.long	0x101
+	/* clone: only a thread of this process */
+	.short	0x15
+	.byte	88, 0
+	.long	0x38
+	/* ioctl: not TIOCSTI */
+	.short	0x15
+	.byte	91, 0
+	.long	0x10
+	/* clone3, openat2: glibc goes back to clone and openat, which are looked at */
+	.short	0x15
+	.byte	94, 0
+	.long	0x1b3
+	.short	0x15
+	.byte	93, 0
+	.long	0x1b5
+	/* new processes, sockets, signals to others, ptrace, and what writes, erases, renames or changes files */
+	.short	0x15
+	.byte	91, 0
+	.long	0x39
+	.short	0x15
+	.byte	90, 0
+	.long	0x3a
+	.short	0x15
+	.byte	89, 0
+	.long	0x3b
+	.short	0x15
+	.byte	88, 0
+	.long	0x142
+	.short	0x15
+	.byte	87, 0
+	.long	0x29
+	.short	0x15
+	.byte	86, 0
+	.long	0x35
+	.short	0x15
+	.byte	85, 0
+	.long	0x3e
+	.short	0x15
+	.byte	84, 0
+	.long	0xc8
+	.short	0x15
+	.byte	83, 0
+	.long	0x1a8
+	.short	0x15
+	.byte	82, 0
+	.long	0x65
+	.short	0x15
+	.byte	81, 0
+	.long	0x136
+	.short	0x15
+	.byte	80, 0
+	.long	0x137
+	.short	0x15
+	.byte	79, 0
+	.long	0x55
+	.short	0x15
+	.byte	78, 0
+	.long	0x57
+	.short	0x15
+	.byte	77, 0
+	.long	0x107
+	.short	0x15
+	.byte	76, 0
+	.long	0x52
+	.short	0x15
+	.byte	75, 0
+	.long	0x108
+	.short	0x15
+	.byte	74, 0
+	.long	0x13c
+	.short	0x15
+	.byte	73, 0
+	.long	0x53
+	.short	0x15
+	.byte	72, 0
+	.long	0x102
+	.short	0x15
+	.byte	71, 0
+	.long	0x54
+	.short	0x15
+	.byte	70, 0
+	.long	0x4c
+	.short	0x15
+	.byte	69, 0
+	.long	0x4d
+	.short	0x15
+	.byte	68, 0
+	.long	0x56
+	.short	0x15
+	.byte	67, 0
+	.long	0x109
+	.short	0x15
+	.byte	66, 0
+	.long	0x58
+	.short	0x15
+	.byte	65, 0
+	.long	0x10a
+	.short	0x15
+	.byte	64, 0
+	.long	0x5a
+	.short	0x15
+	.byte	63, 0
+	.long	0x5b
+	.short	0x15
+	.byte	62, 0
+	.long	0x10c
+	.short	0x15
+	.byte	61, 0
+	.long	0x1c4
+	.short	0x15
+	.byte	60, 0
+	.long	0x5c
+	.short	0x15
+	.byte	59, 0
+	.long	0x5d
+	.short	0x15
+	.byte	58, 0
+	.long	0x5e
+	.short	0x15
+	.byte	57, 0
+	.long	0x104
+	.short	0x15
+	.byte	56, 0
+	.long	0x84
+	.short	0x15
+	.byte	55, 0
+	.long	0xeb
+	.short	0x15
+	.byte	54, 0
+	.long	0x118
+	.short	0x15
+	.byte	53, 0
+	.long	0x105
+	.short	0x15
+	.byte	52, 0
+	.long	0x85
+	.short	0x15
+	.byte	51, 0
+	.long	0x103
+	.short	0x15
+	.byte	50, 0
+	.long	0xbc
+	.short	0x15
+	.byte	49, 0
+	.long	0xbd
+	.short	0x15
+	.byte	48, 0
+	.long	0xbe
+	.short	0x15
+	.byte	47, 0
+	.long	0xc5
+	.short	0x15
+	.byte	46, 0
+	.long	0xc6
+	.short	0x15
+	.byte	45, 0
+	.long	0xc7
+	.short	0x15
+	.byte	44, 0
+	.long	0x11d
+	.short	0x15
+	.byte	43, 0
+	.long	0x146
+	.short	0x15
+	.byte	42, 0
+	.long	0x1a9
+	.short	0x15
+	.byte	41, 0
+	.long	0x1aa
+	.short	0x15
+	.byte	40, 0
+	.long	0x1ab
+	.short	0x15
+	.byte	39, 0
+	.long	0x141
+	.short	0x15
+	.byte	38, 0
+	.long	0xa5
+	.short	0x15
+	.byte	37, 0
+	.long	0xa6
+	.short	0x15
+	.byte	36, 0
+	.long	0x9b
+	.short	0x15
+	.byte	35, 0
+	.long	0xa1
+	.short	0x15
+	.byte	34, 0
+	.long	0xa9
+	.short	0x15
+	.byte	33, 0
+	.long	0xa7
+	.short	0x15
+	.byte	32, 0
+	.long	0xa8
+	.short	0x15
+	.byte	31, 0
+	.long	0xaa
+	.short	0x15
+	.byte	30, 0
+	.long	0xab
+	.short	0x15
+	.byte	29, 0
+	.long	0xaf
+	.short	0x15
+	.byte	28, 0
+	.long	0x139
+	.short	0x15
+	.byte	27, 0
+	.long	0xb0
+	.short	0x15
+	.byte	26, 0
+	.long	0xf6
+	.short	0x15
+	.byte	25, 0
+	.long	0x140
+	.short	0x15
+	.byte	24, 0
+	.long	0xa3
+	.short	0x15
+	.byte	23, 0
+	.long	0xb3
+	.short	0x15
+	.byte	22, 0
+	.long	0x12f
+	.short	0x15
+	.byte	21, 0
+	.long	0x130
+	.short	0x15
+	.byte	20, 0
+	.long	0xf0
+	.short	0x15
+	.byte	19, 0
+	.long	0x1d
+	.short	0x15
+	.byte	18, 0
+	.long	0x1e
+	.short	0x15
+	.byte	17, 0
+	.long	0x1f
+	.short	0x15
+	.byte	16, 0
+	.long	0x40
+	.short	0x15
+	.byte	15, 0
+	.long	0x44
+	.short	0x15
+	.byte	14, 0
+	.long	0x45
+	/* SECCOMP_RET_ALLOW */
+	.short	0x6
+	.byte	0, 0
+	.long	0x7fff0000
+	/* args[1] & (O_WRONLY|O_RDWR|O_CREAT|O_TRUNC|O_APPEND) */
+	.short	0x20
+	.byte	0, 0
+	.long	0x18
+	.short	0x45
+	.byte	11, 0
+	.long	0x643
+	.short	0x6
+	.byte	0, 0
+	.long	0x7fff0000
+	/* args[2] */
+	.short	0x20
+	.byte	0, 0
+	.long	0x20
+	.short	0x45
+	.byte	8, 0
+	.long	0x643
+	.short	0x6
+	.byte	0, 0
+	.long	0x7fff0000
+	/* args[0] & CLONE_THREAD */
+	.short	0x20
+	.byte	0, 0
+	.long	0x10
+	.short	0x45
+	.byte	1, 0
+	.long	0x10000
+	.short	0x6
+	.byte	0, 0
+	.long	0x50001
+	.short	0x6
+	.byte	0, 0
+	.long	0x7fff0000
+	/* args[1] == TIOCSTI */
+	.short	0x20
+	.byte	0, 0
+	.long	0x18
+	.short	0x15
+	.byte	1, 0
+	.long	0x5412
+	.short	0x6
+	.byte	0, 0
+	.long	0x7fff0000
+	/* SECCOMP_RET_ERRNO | EPERM */
+	.short	0x6
+	.byte	0, 0
+	.long	0x50001
+	/* ENOSYS */
+	.short	0x6
+	.byte	0, 0
+	.long	0x50026
+	.text
+
+
 /* reserve the heap and its tables, once */
 	.type	gc_init, @function
 gc_init:
@@ -868,6 +1245,9 @@ gc_map16:
 	.fill	512, 1, 19
 	.fill	512, 1, 20
 c_stress: .string "LYN_GC_STRESS"
+c_shadow: .string "LYN_SHADOW"
+c_shadow_no: .string "lyn: LYN_SHADOW: the kernel did not take the filter, so nothing runs\n"
+	.set	c_shadow_no_len, .-c_shadow_no-1
 c_oom:	.string	"E508: out of memory"
 	.bss
 	.align	8

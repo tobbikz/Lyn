@@ -31,7 +31,8 @@ f/unpack(dir:S)>I/io,fs{
   @p<end{
     h:=line_at(p)
     w=line_at(get(h,1))
-    size:=sys.number(get(h,0))
+    size:=-1
+    #sys.int(get(h,0)){Some(v)>{size=v} None>{size=-1}}
     name:=get(w,0)
     path:=sys.below(dir,name)
     p=get(w,1)

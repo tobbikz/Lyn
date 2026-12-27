@@ -1,33 +1,210 @@
-m/assume
+m/assume_cmd
 i/sys
-/// assume FILE               assumptions written as /// assume, with the place and the reason
-/// assume --check FILE       the same list, and a check that only reads them
+i/proc
+i/source
+/// assume PATH..               each assume(..) of these files: its place, its reason, its check, and where its value goes.
+///                             It ends with 1 when one has no reason.
+/// assume --run FILE [ARG..]   runs FILE with the check of each assumption that has one, after it; a broken one stops it
+/// An assumption is written: x:=assume(21)   // assume: the tax office says 21 this year | check: x<=100
+/// assume(x) gives x as Inf, a guess (docs/MARKS.md): what is made of it is not Verified until a verifier says so. docs/ASSUME.md
 f/main()>U/io,fs{
   r:=0
   a:=args()
-  check:=false
-  path:=""
-  ?len(a)<1{r=sys.fail("assume: a file")}
-  ?get(a,0)=="--check"{
-    check=true
-    ?len(a)<2{r=sys.fail("assume: a file")}
-    path=get(a,1)
+  ?len(a)<1{r=sys.fail("assume: PATH..  or  assume --run FILE [ARG..]")}
+  ?get(a,0)=="--run"{
+    ?len(a)<2{r=sys.fail("assume: --run FILE [ARG..]")}
+    run(get(a,1),drop(a,2))
   }
-  ?get(a,0)!="--check"{path=get(a,0)}
-  ?sys.there(path)==false{r=sys.fail(str_concat("assume: ",path))}
-  lines:=str_split(read_file(path),"\n")
-  i:=0
+  files:=[]
+  %p~a{
+    ?sys.there(p)==false{r=sys.fail(str_concat("assume: there is no ",p))}
+    files=gather(p,files)
+  }
   n:=0
-  @i<len(lines){
-    line:=str_trim(get(lines,i))
-    ?str_find(line,"/// assume ")==0{
-      n=n+1
-      reason:=str_slice(line,11,str_len(line))
-      r=sys.line(str_join([path,str_int(i+1),reason]," "))
-      r=sys.line("not Verified: this result depends on an assumption")
+  bare:=0
+  checks:=0
+  %f~files{
+    text:=read_file(f)
+    fns:=source.functions(text)
+    lines:=str_split(text,"\n")
+    i:=0
+    %raw~lines{
+      cl:=source.code(raw)
+      k:=str_find(cl,"assume(")
+      ?k>=0 and (k==0 or source.letter(str_slice(cl,k-1,k))==false){
+        n=n+1
+        owner:=source.owner(fns,i+1)
+        inside:=get(source.parts(raw,k+6),0)
+        r=sys.line(str_join([f,":",str_int(i+1)," in ",owner,": assume(",inside,")"],""))
+        note:=reason_of(lines,i)
+        why:=note
+        test:=""
+        bar:=str_find(note," | check: ")
+        ?bar>=0{
+          why=str_slice(note,0,bar)
+          test=str_slice(note,bar+10,str_len(note))
+        }
+        ?why==""{
+          r=sys.line("  reason: none written: say it in a note, // assume: REASON")
+          bare=bare+1
+        }:{r=sys.line(str_concat("  reason: ",why))}
+        ?test==""{r=sys.line("  check at run time: none written (| check: EXPR, when it can be tested)")}:{
+          r=sys.line(str_join(["  check at run time: ",test," (lyn assume --run ",f,")"],""))
+          checks=checks+1
+        }
+        name:=assigned_here(cl,k)
+        ?name==""{r=sys.line("  its value goes straight into the expression of this line: it is Inf there")}:{
+          %x~reached(text,owner,name){r=sys.line(str_concat("  ",x))}
+        }
+      }
+      i=i+1
     }
+  }
+  ?n==0{
+    r=sys.line("no assumptions: nothing calls assume(..)")
+    exit(0)
+  }
+  r=sys.line(str_join([str_int(n)," assumptions, ",str_int(checks)," with a check, ",str_int(bare)," without a reason"],""))
+  ?bare>0{exit(1)}
+}
+/// the note of the line, or of the line above it: what comes after "// assume:"
+f/reason_of(lines:L[S],i:I)>S{
+  %t~[get(lines,i),above(lines,i)]{
+    k:=str_find(t,"// assume:")
+    ?k>=0{^str_trim(str_slice(t,k+10,str_len(t)))}
+  }
+  ^""
+}
+f/above(lines:L[S],i:I)>S{
+  ?i==0{^""}
+  t:=str_trim(get(lines,i-1))
+  ?str_find(t,"//")==0{^t}
+  ^""
+}
+/// the name that NAME:=assume(..) or NAME=assume(..) gives the value to, or ""
+f/assigned_here(cl:S,k:I)>S{
+  %x~source.assigned(cl){
+    p:=str_split(x,"\t")
+    ?str_find(get(p,1),"assume(")==0{^get(p,0)}
+  }
+  ^""
+}
+/// where the value of name goes, said for a person: each result that it reaches is Inf, until a verifier says otherwise
+f/reached(text:S,owner:S,name:S)>L[S]{
+  out:=[]
+  seen:=[]
+  %e~source.follow(text,owner,name){
+    p:=str_split(e,"\t")
+    kind:=get(p,0)
+    line:=get(p,1)
+    what:=get(p,2)
+    s:=""
+    ?kind=="place"{
+      v:=str_find(what,", verified by ")
+      ?v>=0{s=str_join(["it reaches ",str_slice(what,0,v)," at line ",line," through the verifier ",str_slice(what,v+14,str_len(what)),": Verified there for that use, because the program says so"],"")}:{s=str_join(["it reaches ",what," at line ",line,": what gets there is Inf, a guess"],"")}
+    }
+    ?kind=="returns"{s=str_join([what," gives it back at line ",line,": who calls it gets an Inf"],"")}
+    ?kind=="verified"{s=str_join(["the verifier ",what," makes it Verified at line ",line,": the program says so there"],"")}
+    ?kind=="call"{s=str_join(["it goes into ",what," at line ",line],"")}
+    ?s!="" and source.has(seen,s)==false{
+      seen=push(seen,s)
+      out=push(out,s)
+    }
+  }
+  ?len(out)==0{out=push(out,str_concat(name," is not used after it"))}
+  ^out
+}
+/// the program with assert(CHECK) after each assumption that has a check, in the same line; a broken one says its reason
+f/run(file:S,more:L[S])>U/io,fs{
+  r:=0
+  ?sys.there(file)==false{r=sys.fail(str_concat("assume: there is no ",file))}
+  text:=read_file(file)
+  lines:=str_split(text,"\n")
+  out:=[]
+  why:=[]
+  i:=0
+  %raw~lines{
+    cl:=source.code(raw)
+    k:=str_find(cl,"assume(")
+    note:=reason_of(lines,i)
+    bar:=str_find(note," | check: ")
+    ?k>=0 and bar>=0{
+      test:=str_slice(note,bar+10,str_len(note))
+      c:=str_find(raw,"// assume:")
+      ?c<0{c=str_len(raw)}
+      out=push(out,str_join([str_slice(raw,0,c),"; assert(",test,")",str_slice(raw,c,str_len(raw))],""))
+      why=push(why,str_join([str_int(i+1),str_slice(note,0,bar),test],"\t"))
+    }:{out=push(out,raw)}
     i=i+1
   }
-  ?n==0{r=sys.line("assume: none")}
-  ?check==true{r=sys.line(str_concat("check: ",str_int(n)))}
+  box:=sys.own_tmp("lyn_assume")
+  k:=sys.mkdir(box)
+  %x~sys.names_in(box){?str_contains(x,".lyn"){g:=sys.unlink(sys.below(box,x))}}
+  copy:=sys.below(box,sys.base(file))
+  w:=write_file(copy,str_join(out,"\n"))
+  mods:=beside(folder_of(file),text,box,[])
+  lyn:=sys.full("/proc/self/exe")
+  check:=proc.run([lyn,"--check",copy],[],"",60000)
+  ?get(check,0)!="0"{r=sys.fail(str_concat("assume: a check does not fit where it is: ",str_replace(get(check,1),copy,file)))}
+  got:=proc.run(join([lyn,copy],more),[],"",0)
+  said:=str_replace(get(got,1),copy,file)
+  %wy~why{
+    p:=str_split(wy,"\t")
+    ?str_contains(said,str_join(["assert failed (in fn ",""],"")) and str_contains(said,str_join([file,":",get(p,0)],"")){
+      said=str_join([said,"lyn assume: the assumption of ",file,":",get(p,0)," is broken: ",get(p,1)," (check: ",get(p,2),")\n"],"")
+    }
+  }
+  r=sys.put(said)
+  exit(whole(get(got,0)))
+}
+f/join(a:L[S],b:L[S])>L[S]{
+  out:=a
+  %x~b{out=push(out,x)}
+  ^out
+}
+f/beside(dir:V[S,path],text:S,box:S,done:L[S])>L[S]/io,fs{
+  out:=done
+  %line~str_split(text,"\n"){
+    t:=str_trim(line)
+    ?str_find(t,"i/")==0{
+      name:=str_concat(str_slice(t,2,str_len(t)),".lyn")
+      m:=sys.below(dir,name)
+      seen:=false
+      %x~out{?x==name{seen=true}}
+      ?seen==false and sys.there(m){
+        out=push(out,name)
+        mt:=read_file(m)
+        w:=write_file(sys.below(box,name),mt)
+        out=beside(dir,mt,box,out)
+      }
+    }
+  }
+  ^out
+}
+f/folder_of(file:Tn[S])>V[S,path]{
+  assert(str_contains(str_concat("/",file),"/../")==false and str_contains(file,"\n")==false)
+  ^sys.folder(file)
+}
+f/gather(p:S,acc:L[S])>L[S]/io,fs{
+  out:=acc
+  ?sys.is_dir(p)==false{
+    ?str_slice(p,str_len(p)-4,str_len(p))==".lyn"{out=push(out,p)}
+    ^out
+  }
+  %name~sys.names_in(p){out=gather(sys.below(p,name),out)}
+  ^out
+}
+f/drop(xs:L[S],n:I)>L[S]{
+  out:=[]
+  i:=n
+  @i<len(xs){
+    out=push(out,get(xs,i))
+    i=i+1
+  }
+  ^out
+}
+f/whole(s:S)>I{
+  n:=0
+  #sys.int(s){Some(v)>{n=v} None>{n=0}}
+  ^n
 }

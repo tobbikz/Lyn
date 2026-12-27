@@ -8085,6 +8085,7 @@ load_pipeline:
 	xorl	%edi, %edi
 	call	malloc_trim@PLT
 1:	movl	$1, gc_on(%rip)
+	call	gc_shadow			/* LYN_SHADOW: from here on it cannot act on the world: gc.S */
 .Lcheck_nomain:
 	addq	$8, %rsp
 	popq	%rbx

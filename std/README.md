@@ -2,6 +2,10 @@
 
 | Module | Role |
 |--------|------|
+| `memory` | What an agent remembers, with its source and its mark, that can expire; what comes back is never Verified — [MEMORY.md](../docs/MEMORY.md) |
+| `undo` | Steps that keep what was there, so that a failure half way is put back; a step without undo waits for a person — [UNDO.md](../docs/UNDO.md) |
+| `whatif` | What a program calls in a run of `lyn whatif` instead of `write_file` and `http_get` — [WHATIF.md](../docs/WHATIF.md) |
+| `source` | A program read from its text: functions, calls, where a value goes, and copies that are watched — [SOURCE.md](../docs/SOURCE.md) |
 | `tui` | Terminal UI (`! tui`) |
 | `str` | `letter(s,i)` — the number of the letter at byte i; `i_str` / `print_i` — safe int printing (#524) |
 | `fs` | `ensure_dir` and path helpers (#526) |
