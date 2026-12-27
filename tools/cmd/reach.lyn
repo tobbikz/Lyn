@@ -1,25 +1,91 @@
 m/reach
 i/sys
-/// reach FILE NAME            the functions that NAME reaches. Says if a line verified it
+i/source
+/// reach FILE [FUNCTION.NAME | LINE]   where a value from outside or a guess goes: each value, call and place that it reaches, and where it was verified. It reads the text and runs nothing
 f/main()>U/io,fs{
   r:=0
   a:=args()
-  ?len(a)<2{r=sys.fail("reach: a file and a name")}
+  ?len(a)<1{r=sys.fail("reach: FILE [FUNCTION.NAME | LINE]")}
   path:=get(a,0)
-  name:=get(a,1)
   ?sys.there(path)==false{r=sys.fail(str_concat("reach: ",path))}
-  lines:=str_split(read_file(path),"\n")
-  i:=0
-  fun:=""
-  @i<len(lines){
-    line:=get(lines,i)
-    trim:=str_trim(line)
-    ?str_find(trim,"f/")==0{fun=trim}
-    ?str_contains(line,name)==true{
-      r=sys.line(str_join(["reached",fun,str_int(i+1)]," "))
-      ?str_contains(line,"verify")==true{r=sys.line(str_concat("verified at ",str_int(i+1)))}
+  text:=read_file(path)
+  fns:=source.functions(text)
+  lines:=str_split(text,"\n")
+  starts:=[]
+  ?len(a)>1{
+    w:=get(a,1)
+    dot:=str_find(w,".")
+    ?dot>0{
+      ?source.find(fns,str_slice(w,0,dot))==""{r=sys.fail(str_concat("reach: no function ",str_slice(w,0,dot)))}
+      starts=push(starts,str_join([str_slice(w,0,dot),str_slice(w,dot+1,str_len(w)),"0","named"],"\t"))
+    }:{
+      n:=sys.number(w)
+      ?n<1 or n>len(lines){r=sys.fail(str_concat("reach: no line ",w))}
+      f:=source.owner(fns,n)
+      %x~source.assigned(source.code(get(lines,n-1))){starts=push(starts,str_join([f,get(str_split(x,"\t"),0),str_int(n),"that line"],"\t"))}
+      ?len(starts)==0{r=sys.fail(str_concat("reach: line ",str_concat(w," gives a value to no name")))}
     }
-    i=i+1
+  }:{starts=born(text,fns,lines)}
+  ?len(starts)==0{r=sys.line("reach: no value from outside or guess in this file")}
+  %s~starts{
+    p:=str_split(s,"\t")
+    f:=get(p,0)
+    v:=get(p,1)
+    at:=""
+    ?get(p,2)!="0"{at=str_join([" at ",path,":",get(p,2)],"")}
+    r=sys.line(str_join(["from ",f,".",v,at," (",get(p,3),")"],""))
+    found:=source.follow(text,f,v)
+    values:=0
+    calls:=0
+    places:=0
+    verified:=[]
+    %x~found{
+      q:=str_split(x,"\t")
+      kind:=get(q,0)
+      where:=str_join([path,":",get(q,1)],"")
+      ?kind=="value" or kind=="back"{values=values+1}
+      ?kind=="call"{calls=calls+1}
+      ?kind=="place"{places=places+1}
+      ?kind=="verified"{verified=push(verified,where)}
+      word:=kind
+      ?kind=="call"{word="call of"}
+      ?kind=="back"{word="value, given back"}
+      ?kind=="verified"{word="verified by"}
+      ?kind=="returns"{word="returned by"}
+      r=sys.line(str_join(["  ",where,": ",word," ",get(q,2)],""))
+    }
+    v_at:="not verified"
+    ?len(verified)>0{v_at=str_concat("verified at ",str_join(verified,", "))}
+    r=sys.line(str_join(["  reached: ",str_int(values)," values, ",str_int(calls)," calls, ",str_int(places)," places; ",v_at],""))
   }
-  r=sys.line("reach: off, the program pays nothing")
+  r=sys.line("off: reach reads the text and runs nothing, and the program is not changed: it costs nothing at run time")
+  r=sys.line("not seen: values kept in a file and read again, other files and modules, functions given as values")
+}
+/// the values that are born from outside or as a guess: a name given by one of those calls, and a parameter whose type says Tn or Inf
+f/born(text:S,fns:L[S],lines:L[S])>L[S]{
+  out:=[]
+  from:=["infer","assume","infer_p","read_file","list_dir","http_get","sh_eval","proc_run","sql_eval","sql_ask","pg_eval","pg_ask","html_eval","proc.run","web.fetch","csv.read","ai.ask","net.line","net.text"]
+  %f~fns{
+    ps:=source.fn_params(f)
+    ts:=source.fn_types(f)
+    k:=0
+    @k<len(ps) and k<len(ts){
+      ?(str_find(get(ts,k),"Tn[")==0 or str_find(get(ts,k),"Inf[")==0) and source.fn_verifier(f)==false{out=push(out,str_join([source.fn_name(f),get(ps,k),str_int(source.fn_first(f)),get(ts,k)],"\t"))}
+      k=k+1
+    }
+    i:=source.fn_first(f)-1
+    @i<source.fn_last(f){
+      cl:=source.code(get(lines,i))
+      ?i==source.fn_first(f)-1{cl=source.after_head(cl)}
+      %x~source.assigned(cl){
+        rhs:=get(str_split(x,"\t"),1)
+        %cc~source.calls(rhs){
+          n:=source.call_name(cc)
+          ?source.has(from,n){out=push(out,str_join([source.fn_name(f),get(str_split(x,"\t"),0),str_int(i+1),n],"\t"))}
+        }
+      }
+      i=i+1
+    }
+  }
+  ^out
 }

@@ -1,0 +1,592 @@
+m/source
+i/sys
+/// Lyn code read as Lyn code, for the commands that look at a program (docs/SOURCE.md): the functions and their heads, the calls and the
+/// values of a line, where a value goes from function to function, and a copy of a program whose calls are swapped or noted when they run.
+/// It reads lines and words, not types: what it says of a program is what its text shows.
+
+f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
+f/spaces(n:I)>S{
+  out:=[]
+  i:=0
+  @i<n{
+    out=push(out," ")
+    i=i+1
+  }
+  ^str_join(out,"")
+}
+
+/// ---- one line -------------------------------------------------------------------
+
+/// the line with the letters of its texts and of its note made spaces: the same length, so that a place in one is the place in the other
+.f/code(line:S)>S{
+  out:=[]
+  inside:=false
+  i:=0
+  n:=str_len(line)
+  @i<n{
+    ch:=str_slice(line,i,i+1)
+    ?inside{
+      ?ch=="\\"{
+        out=push(out,"  ")
+        i=i+1
+      }:{
+        ?ch=="\""{
+          inside=false
+          out=push(out,ch)
+        }:{out=push(out," ")}
+      }
+    }:{
+      ?ch=="\""{
+        inside=true
+        out=push(out,ch)
+      }:{
+        ?ch=="/" and str_slice(line,i+1,i+2)=="/"{
+          out=push(out,spaces(n-i))
+          i=n
+        }:{out=push(out,ch)}
+      }
+    }
+    i=i+1
+  }
+  ^str_slice(str_join(out,""),0,n)
+}
+.f/letter(ch:S)>B{
+  ?ch==""{^false}
+  ^str_contains("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_",ch)
+}
+/// the names of a line of code, a.b as one
+.f/names(code:S)>L[S]{
+  out:=[]
+  i:=0
+  n:=str_len(code)
+  @i<n{
+    ch:=str_slice(code,i,i+1)
+    ?letter(ch) and (i==0 or (letter(str_slice(code,i-1,i))==false and str_slice(code,i-1,i)!=".")){
+      j:=i
+      @j<n and (letter(str_slice(code,j,j+1)) or (str_slice(code,j,j+1)=="." and letter(str_slice(code,j+1,j+2)))){j=j+1}
+      w:=str_slice(code,i,j)
+      ?str_contains("0123456789",str_slice(w,0,1))==false{out=push(out,w)}
+      i=j
+    }:{i=i+1}
+  }
+  ^out
+}
+/// does the code use the name v: v itself, or v.field
+.f/uses(code:S,v:S)>B{
+  %w~names(code){
+    ?w==v or str_find(w,str_concat(v,"."))==0{^true}
+  }
+  ^false
+}
+/// the parts between the ( at k and its ), at its depth
+.f/parts(code:S,k:I)>L[S]{
+  out:=[]
+  depth:=0
+  from:=k+1
+  i:=k+1
+  n:=str_len(code)
+  @i<n{
+    ch:=str_slice(code,i,i+1)
+    ?ch=="(" or ch=="[" or ch=="{"{depth=depth+1}
+    ?ch==")" or ch=="]" or ch=="}"{
+      ?depth==0{
+        last:=str_trim(str_slice(code,from,i))
+        ?last!="" or len(out)>0{out=push(out,last)}
+        ^out
+      }
+      depth=depth-1
+    }
+    ?ch=="," and depth==0{
+      out=push(out,str_trim(str_slice(code,from,i)))
+      from=i+1
+    }
+    i=i+1
+  }
+  ^out
+}
+/// each call of the line: "name\tpart\x1fpart..", a.b(..) as a.b
+.f/calls(code:S)>L[S]{
+  out:=[]
+  i:=0
+  n:=str_len(code)
+  @i<n{
+    ch:=str_slice(code,i,i+1)
+    ?letter(ch) and (i==0 or (letter(str_slice(code,i-1,i))==false and str_slice(code,i-1,i)!=".")){
+      j:=i
+      @j<n and (letter(str_slice(code,j,j+1)) or (str_slice(code,j,j+1)=="." and letter(str_slice(code,j+1,j+2)))){j=j+1}
+      ?str_slice(code,j,j+1)=="("{out=push(out,str_join([str_slice(code,i,j),str_join(parts(code,j),"\x1f")],"\t"))}
+      i=j
+    }:{i=i+1}
+  }
+  ^out
+}
+.f/call_name(call:S)>S{^get(str_split(call,"\t"),0)}
+.f/call_parts(call:S)>L[S]{
+  k:=str_find(call,"\t")
+  rest:=str_slice(call,k+1,str_len(call))
+  ?rest==""{^[]}
+  ^str_split(rest,"\x1f")
+}
+/// each value that the line gives to a name: "name\twhat", for name:=what and name=what
+.f/assigned(code:S)>L[S]{
+  out:=[]
+  n:=str_len(code)
+  i:=1
+  @i<n{
+    ?str_slice(code,i,i+1)=="=" and str_slice(code,i+1,i+2)!="="{
+      before:=str_slice(code,i-1,i)
+      e:=i
+      ok:=str_contains("=!<>",before)==false
+      ?before==":"{e=i-1}
+      ?ok{
+        j:=e
+        @j>0 and str_slice(code,j-1,j)==" "{j=j-1}
+        s:=j
+        @s>0 and letter(str_slice(code,s-1,s)){s=s-1}
+        ?s>0 and str_slice(code,s-1,s)=="."{s=j}
+        ?s<j{out=push(out,str_join([str_slice(code,s,j),rhs(code,i+1)],"\t"))}
+      }
+    }
+    i=i+1
+  }
+  ^out
+}
+/// what comes after an = up to the end of its statement
+f/rhs(code:S,k:I)>S{
+  depth:=0
+  i:=k
+  n:=str_len(code)
+  @i<n{
+    ch:=str_slice(code,i,i+1)
+    ?ch=="(" or ch=="[" or ch=="{"{depth=depth+1}
+    ?ch==")" or ch=="]" or ch=="}"{
+      ?depth==0{^str_trim(str_slice(code,k,i))}
+      depth=depth-1
+    }
+    ?ch==" " and depth==0 and next_statement(code,i){^str_trim(str_slice(code,k,i))}
+    i=i+1
+  }
+  ^str_trim(str_slice(code,k,n))
+}
+/// true when after the spaces at i another statement of the same line begins: name:=, name=, ?, @, % or ^
+f/next_statement(code:S,i:I)>B{
+  n:=str_len(code)
+  j:=i
+  @j<n and str_slice(code,j,j+1)==" "{j=j+1}
+  ?j>=n{^false}
+  ch:=str_slice(code,j,j+1)
+  ?ch=="?" or ch=="@" or ch=="%" or ch=="^"{^true}
+  e:=j
+  @e<n and (letter(str_slice(code,e,e+1)) or str_slice(code,e,e+1)=="."){e=e+1}
+  ?e==j{^false}
+  ?str_slice(code,e,e+2)==":="{^true}
+  ^str_slice(code,e,e+1)=="=" and str_slice(code,e+1,e+2)!="="
+}
+
+/// ---- functions ------------------------------------------------------------------
+
+/// the functions of a text: "name\tpublic\tparams\ttypes\treturns\teffects\tfirst\tlast", the lines from 1; params with "," and types with ";"
+.f/functions(text:S)>L[S]{
+  lines:=str_split(text,"\n")
+  out:=[]
+  i:=0
+  @i<len(lines){
+    raw:=get(lines,i)
+    t:=str_trim(raw)
+    k:=0
+    ?str_find(t,".f/")==0{k=3}
+    ?str_find(t,"f/")==0{k=2}
+    p:=str_find(t,"(")
+    ?k>0 and p>k{
+      cl:=code(raw)
+      at:=str_find(cl,"(")
+      ps:=parts(cl,at)
+      names:=[]
+      types:=[]
+      %x~ps{
+        q:=str_find(x,":")
+        ?q>0{
+          names=push(names,str_trim(str_slice(x,0,q)))
+          types=push(types,str_trim(str_slice(x,q+1,str_len(x))))
+        }
+      }
+      close:=closing(cl,at)
+      tail:=str_slice(cl,close+1,str_len(cl))
+      ret:=""
+      eff:=""
+      b:=str_find(tail,"{")
+      head:=tail
+      ?b>=0{head=str_slice(tail,0,b)}
+      ?str_find(head,">")==0{
+        head=str_slice(head,1,str_len(head))
+        s:=str_find(head,"/")
+        ?s>=0{
+          ret=str_trim(str_slice(head,0,s))
+          eff=str_trim(str_slice(head,s+1,str_len(head)))
+        }:{ret=str_trim(head)}
+      }
+      last:=ending(lines,i)
+      pub:="0"
+      ?k==3{pub="1"}
+      out=push(out,str_join([str_slice(t,k,p),pub,str_join(names,","),str_join(types,";"),ret,eff,str_int(i+1),str_int(last+1)],"\t"))
+      i=last
+    }
+    i=i+1
+  }
+  ^out
+}
+/// the place of the ) of the ( at k
+f/closing(code:S,k:I)>I{
+  depth:=0
+  i:=k
+  @i<str_len(code){
+    ch:=str_slice(code,i,i+1)
+    ?ch=="("{depth=depth+1}
+    ?ch==")"{
+      depth=depth-1
+      ?depth==0{^i}
+    }
+    i=i+1
+  }
+  ^str_len(code)
+}
+/// the line where the { of the head at i closes
+f/ending(lines:L[S],i:I)>I{
+  depth:=0
+  began:=false
+  j:=i
+  @j<len(lines){
+    cl:=code(get(lines,j))
+    k:=0
+    @k<str_len(cl){
+      ch:=str_slice(cl,k,k+1)
+      ?ch=="{"{
+        depth=depth+1
+        began=true
+      }
+      ?ch=="}"{
+        depth=depth-1
+        ?began and depth==0{^j}
+      }
+      k=k+1
+    }
+    j=j+1
+  }
+  ^len(lines)-1
+}
+.f/field(f:S,i:I)>S{^get(str_split(f,"\t"),i)}
+.f/fn_name(f:S)>S{^field(f,0)}
+.f/fn_public(f:S)>B{^field(f,1)=="1"}
+.f/fn_params(f:S)>L[S]{
+  s:=field(f,2)
+  ?s==""{^[]}
+  ^str_split(s,",")
+}
+.f/fn_types(f:S)>L[S]{
+  s:=field(f,3)
+  ?s==""{^[]}
+  ^str_split(s,";")
+}
+.f/fn_returns(f:S)>S{^field(f,4)}
+.f/fn_effects(f:S)>L[S]{
+  s:=field(f,5)
+  ?s==""{^[]}
+  ^str_split(s,",")
+}
+.f/fn_first(f:S)>I{^whole(field(f,6))}
+.f/fn_last(f:S)>I{^whole(field(f,7))}
+/// a verifier: its head gives a V (docs/MARKS.md)
+.f/fn_verifier(f:S)>B{^str_contains(fn_returns(f),"V[")}
+/// the function with that name, or ""
+.f/find(fns:L[S],name:S)>S{
+  %f~fns{?fn_name(f)==name{^f}}
+  ^""
+}
+/// the name of the function that holds the line n (from 1), or ""
+.f/owner(fns:L[S],n:I)>S{
+  %f~fns{?fn_first(f)<=n and n<=fn_last(f){^fn_name(f)}}
+  ^""
+}
+/// the text of a function, its head and its body
+.f/text_of(text:S,f:S)>S{
+  lines:=str_split(text,"\n")
+  out:=[]
+  i:=fn_first(f)-1
+  @i<fn_last(f) and i<len(lines){
+    out=push(out,get(lines,i))
+    i=i+1
+  }
+  ^str_join(out,"\n")
+}
+/// each function and the names it calls of the same text: "name\tcallee,callee"
+.f/graph(text:S)>L[S]{
+  fns:=functions(text)
+  lines:=str_split(text,"\n")
+  out:=[]
+  %f~fns{
+    seen:=[]
+    i:=fn_first(f)-1
+    @i<fn_last(f){
+      cl:=code(get(lines,i))
+      ?i==fn_first(f)-1{cl=after_head(cl)}
+      %cc~calls(cl){
+        n:=call_name(cc)
+        ?find(fns,n)!="" and has(seen,n)==false{seen=push(seen,n)}
+      }
+      i=i+1
+    }
+    out=push(out,str_join([fn_name(f),str_join(seen,",")],"\t"))
+  }
+  ^out
+}
+/// a head line without the head: what comes after its first {
+.f/after_head(cl:S)>S{
+  at:=str_find(cl,"(")
+  ?at<0{^cl}
+  b:=str_find(str_slice(cl,closing(cl,at),str_len(cl)),"{")
+  ?b<0{^""}
+  k:=closing(cl,at)+b+1
+  ^str_concat(spaces(k),str_slice(cl,k,str_len(cl)))
+}
+.f/has(xs:L[S],x:S)>B{
+  %y~xs{?y==x{^true}}
+  ^false
+}
+
+/// ---- where a value goes ---------------------------------------------------------
+
+/// the places that take what comes to them: a file, the screen, the network, a program, SQL
+.f/place(name:S)>B{^has(["print","write_file","read_file","list_dir","http_get","sh_eval","proc_run","sql_eval","sql_ask","pg_eval","pg_ask","html_write","css_write","sys.line","sys.put","sys.say","sys.fail","proc.run","proc.start","proc.leave","web.fetch","web.save","net.say","net.send","ai.ask"],name)}
+/// from the name v of the function start, all that it reaches in the text, in the order found: "kind\tline\twhat". kind is value, call, back,
+/// verified or place. It follows names, not memory: a value in a list or record goes with the list; one kept and read again by a file is lost
+.f/follow(text:S,start:S,v:S)>L[S]{
+  fns:=functions(text)
+  lines:=str_split(text,"\n")
+  marked:=[str_join([start,v],".")]
+  work:=[str_join([start,v],"\t")]
+  done_back:=[]
+  out:=[]
+  @len(work)>0{
+    item:=get(work,0)
+    work=drop_first(work)
+    f:=get(str_split(item,"\t"),0)
+    x:=get(str_split(item,"\t"),1)
+    fe:=find(fns,f)
+    ?fe!=""{
+      i:=fn_first(fe)-1
+      @i<fn_last(fe){
+        cl:=code(get(lines,i))
+        ?i==fn_first(fe)-1{cl=after_head(cl)}
+        ?uses(cl,x){
+          where:=str_int(i+1)
+          %a~assigned(cl){
+            to:=get(str_split(a,"\t"),0)
+            ?uses(get(str_split(a,"\t"),1),x) and has(marked,str_join([f,to],"."))==false{
+              marked=push(marked,str_join([f,to],"."))
+              work=push(work,str_join([f,to],"\t"))
+              out=push(out,str_join(["value",where,str_join([f,to],".")],"\t"))
+            }
+          }
+          %cc~calls(cl){
+            n:=call_name(cc)
+            ps:=call_parts(cc)
+            k:=0
+            @k<len(ps){
+              ?uses(get(ps,k),x){
+                g:=find(fns,n)
+                ?g!=""{
+                  ?fn_verifier(g){out=push(out,str_join(["verified",where,str_join([n," as ",fn_returns(g)],"")],"\t"))}:{
+                    pn:=fn_params(g)
+                    ?k<len(pn){
+                      key:=str_join([n,get(pn,k)],".")
+                      ?has(marked,key)==false{
+                        marked=push(marked,key)
+                        work=push(work,str_join([n,get(pn,k)],"\t"))
+                        out=push(out,str_join(["call",where,key],"\t"))
+                      }
+                    }
+                  }
+                }:{
+                  ?place(n){
+                    by:=verified_by(fns,get(ps,k))
+                    ?by!=""{out=push(out,str_join(["place",where,str_join([n,", verified by ",by],"")],"\t"))}:{out=push(out,str_join(["place",where,n],"\t"))}
+                  }
+                }
+              }
+              k=k+1
+            }
+          }
+          r:=str_find(cl,"^")
+          ?r>=0 and uses(str_slice(cl,r,str_len(cl)),x) and has(done_back,f)==false{
+            done_back=push(done_back,f)
+            out=push(out,str_join(["returns",where,f],"\t"))
+            %g~fns{
+              j:=fn_first(g)-1
+              @j<fn_last(g){
+                gl:=code(get(lines,j))
+                ?j==fn_first(g)-1{gl=after_head(gl)}
+                ?str_contains(gl,str_concat(f,"(")) and str_contains(gl,str_join([".",f,"("],""))==false{
+                  %a~assigned(gl){
+                    to:=get(str_split(a,"\t"),0)
+                    key:=str_join([fn_name(g),to],".")
+                    ?str_contains(get(str_split(a,"\t"),1),str_concat(f,"(")) and has(marked,key)==false{
+                      marked=push(marked,key)
+                      work=push(work,str_join([fn_name(g),to],"\t"))
+                      out=push(out,str_join(["back",str_int(j+1),key],"\t"))
+                    }
+                  }
+                  %cc~calls(gl){
+                    ?place(call_name(cc)){
+                      %pp~call_parts(cc){?str_contains(pp,str_concat(f,"(")){out=push(out,str_join(["place",str_int(j+1),call_name(cc)],"\t"))}}
+                    }
+                  }
+                }
+                j=j+1
+              }
+            }
+          }
+        }
+        i=i+1
+      }
+    }
+  }
+  ^out
+}
+/// the verifier that a part is a call of, or ""
+f/verified_by(fns:L[S],part:S)>S{
+  p:=str_find(part,"(")
+  ?p<=0{^""}
+  g:=find(fns,str_slice(part,0,p))
+  ?g!="" and fn_verifier(g){^fn_name(g)}
+  ^""
+}
+f/drop_first(xs:L[S])>L[S]{
+  out:=[]
+  i:=1
+  @i<len(xs){
+    out=push(out,get(xs,i))
+    i=i+1
+  }
+  ^out
+}
+
+/// ---- a copy that is watched -----------------------------------------------------
+
+/// the text where each call of one of names that is not of a module, name(..), is before then name(..): with before
+/// "sabotage.s_", read_file(p) is sabotage.s_read_file(p). With tag, where it is goes first:
+/// sabotage.s_read_file("main:14",p). Texts and notes are not touched
+.f/swap(text:S,names:L[S],before:S,tag:B)>S{
+  fns:=functions(text)
+  lines:=str_split(text,"\n")
+  out:=[]
+  ln:=0
+  %raw~lines{
+    ln=ln+1
+    cl:=code(raw)
+    fname:=owner(fns,ln)
+    pieces:=[]
+    from:=0
+    i:=0
+    n:=str_len(cl)
+    @i<n{
+      ch:=str_slice(cl,i,i+1)
+      ?letter(ch) and (i==0 or (letter(str_slice(cl,i-1,i))==false and str_slice(cl,i-1,i)!=".")){
+        j:=i
+        @j<n and letter(str_slice(cl,j,j+1)){j=j+1}
+        w:=str_slice(cl,i,j)
+        ?str_slice(cl,j,j+1)=="(" and has(names,w){
+          pieces=push(pieces,str_slice(raw,from,i))
+          pieces=push(pieces,str_join([before,w,"("],""))
+          ?tag{
+            pieces=push(pieces,str_join(["\"",fname,":",str_int(ln),"\""],""))
+            ?str_slice(cl,j+1,j+2)!=")"{pieces=push(pieces,",")}
+          }
+          from=j+1
+        }
+        i=j
+      }:{i=i+1}
+    }
+    pieces=push(pieces,str_slice(raw,from,str_len(raw)))
+    out=push(out,str_join(pieces,""))
+  }
+  ^str_join(out,"\n")
+}
+/// the text where each head says the effects more too, after its own
+.f/with_effects(text:S,more:L[S])>S{
+  out:=[]
+  %raw~str_split(text,"\n"){
+    t:=str_trim(raw)
+    cl:=code(raw)
+    at:=str_find(cl,"(")
+    ?(str_find(t,"f/")==0 or str_find(t,".f/")==0) and at>0{
+      c2:=closing(cl,at)
+      b:=str_find(str_slice(cl,c2,str_len(cl)),"{")
+      ?b>=0 and str_slice(cl,c2+1,c2+2)==">"{
+        k:=c2+b
+        head:=str_slice(raw,c2+2,k)
+        s:=str_find(head,"/")
+        have:=[]
+        ?s>=0{have=str_split(str_slice(head,s+1,str_len(head)),",")}
+        add:=[]
+        %m~more{?has(have,m)==false{add=push(add,m)}}
+        ?len(add)>0{
+          sep:="/"
+          ?s>=0{sep=","}
+          raw=str_join([str_slice(raw,0,k),sep,str_join(add,","),str_slice(raw,k,str_len(raw))],"")
+        }
+      }
+    }
+    out=push(out,raw)
+  }
+  ^str_join(out,"\n")
+}
+/// the text where each function, when it begins, calls kit.enter("name") first, and that takes i/kit at its end
+.f/noted(text:S,kit:S)>S{
+  out:=[]
+  %raw~str_split(text,"\n"){
+    t:=str_trim(raw)
+    cl:=code(raw)
+    at:=str_find(cl,"(")
+    ?(str_find(t,"f/")==0 or str_find(t,".f/")==0) and at>0{
+      k0:=0
+      ?str_find(t,".f/")==0{k0=3}:{k0=2}
+      name:=str_slice(t,k0,str_find(t,"("))
+      c2:=closing(cl,at)
+      b:=str_find(str_slice(cl,c2,str_len(cl)),"{")
+      ?b>=0{
+        k:=c2+b+1
+        raw=str_join([str_slice(raw,0,k),kit,".enter(\"",name,"\") ",str_slice(raw,k,str_len(raw))],"")
+      }
+    }
+    out=push(out,raw)
+  }
+  ^str_join(out,"\n")
+}
+/// a text that takes i/kit too: one line more at its end, so that the lines keep their numbers
+.f/taking(text:S,kit:S)>S{
+  ?str_contains(str_concat("\n",text),str_join(["\ni/",kit,"\n"],"")){^text}
+  t:=text
+  ?str_slice(t,str_len(t)-1,str_len(t))!="\n"{t=str_concat(t,"\n")}
+  ^str_join([t,"i/",kit,"\n"],"")
+}
+
+/// ---- what a watched copy writes when it runs ------------------------------------
+
+/// one line at the end of the file that $LYN_TRACE names; nothing without it
+.f/note(s:S)>I/io{
+  path:=env_get("LYN_TRACE")
+  ?path==""{^0}
+  fd:=sys.create(path,1)
+  ?fd<0{^0}
+  t:=str_concat(s,"\n")
+  k:=c("write",[fd,t,str_len(t)])
+  k=sys.close(fd)
+  ^0
+}
+.f/enter(name:S)>I/io{^note(str_concat("enter\t",name))}
+
+f/whole(s:S)>I{
+  n:=0
+  #sys.int(s){Some(v)>{n=v} None>{n=0}}
+  ^n
+}

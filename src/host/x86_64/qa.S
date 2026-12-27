@@ -363,6 +363,12 @@ lyn_qa_main:
 	movq	(%r13,%rbx,8), %rax
 	cmpb	$'-', (%rax)
 	jne	.Lqm_paths
+	movq	%rax, %rdi
+	leaq	q_sab(%rip), %rsi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	je	.Lqm_sab
+	movq	(%r13,%rbx,8), %rax
 	movzbl	1(%rax), %r15d
 	incl	%ebx
 	cmpl	%r12d, %ebx
@@ -553,6 +559,15 @@ lyn_qa_main:
 	call	puts@PLT
 	movl	$2, %eax
 	jmp	.Lqm_ret
+/* --sabotage SEED [PATH...]: the same tests with failures that are simulated, in tools/cmd/sabotage.lyn */
+.Lqm_sab:
+	leaq	q_sabcmd(%rip), %rax
+	movq	%rax, (%r13,%rbx,8)
+	movq	(%r13), %rax
+	movq	%rax, -8(%r13,%rbx,8)
+	leaq	q_self(%rip), %rdi
+	leaq	-8(%r13,%rbx,8), %rsi
+	call	execv@PLT
 .Lqm_use:
 	leaq	stderr(%rip), %rax
 	movq	(%rax), %rsi
@@ -1137,7 +1152,9 @@ q_join:	.string	"%s/%s"
 q_miss:	.string	"lyn: cannot open %s\n"
 q_hit:	.string	"%s:%d:%.*s\n"
 q_cnt:	.string	"%s:%lld\n"
-q_quse:	.string	"usage: lyn qa [-j JOBS] [-t SECONDS] [-k TEXT] [PATH...]\n"
+q_quse:	.string	"usage: lyn qa [-j JOBS] [-t SECONDS] [-k TEXT] [PATH...] | --sabotage SEED [PATH...]\n"
+q_sab:	.string	"--sabotage"
+q_sabcmd: .string "sabotage"
 q_tests: .string "%s/tests"
 q_none:	.string	"qa: no tests found"
 q_fail:	.string	"FAIL %s %s\n"
