@@ -4,11 +4,11 @@
 lyn build                        # for this system, by itself (--windows, --linux: for the other one): std/x86.lyn assembles and links; src/lyn.txt says what goes in
 lyn install                      # to ~/.local, whole: lib/lyn and bin/lyn. Another place: lyn install /opt/lyn
 lyn qa                           # every test under $LYN_ROOT/tests, in parallel
-lyn retire FILE                  # functions nothing calls, and not seen in LYN_DAYS. Never erases
-lyn names FILE                   # repeated lines and the lines a function would save. Changes nothing
-lyn witness FILE NAME            # author, hash and approval. docs/WITNESS.md says the author is declared
+lyn retire [--days N] [--runs DIR] PATH..  # nothing calls it / not seen in N days, uncertain when public or named in a text; --record DIR PROGRAM keeps a run. Never erases (docs/RETIRE.md)
+lyn names [--yes] FILE [TEST..]  # each place of a repeated piece, the lines one function saves, the function; --yes only when the tests give the same (docs/NAMES.md)
+lyn witness FILE [FN]            # declared author, hash and the tests that passed and ran it; --approve FILE FN --author NAME TEST.. (docs/WITNESS.md)
 lyn keys approve|check|show ...   # two keys: for one operation and its data, they expire, one is a person (docs/TWO_KEYS.md)
-lyn shadow OLD NEW               # the old program acts. The new one has no write, network or process
+lyn shadow OLD NEW [ARG..]       # only the old one acts; the new one runs with LYN_SHADOW=1, and the differences are kept with personal data hidden (docs/SHADOW.md)
 lyn qa -k 553 -t 5 -j 2 tests    # filter by path text, seconds per run, jobs
 lyn grep [-ivwnclqhrEFo] PATTERN [PATH...]  
 lyn debug app.lyn                # stop at the first statement
@@ -158,7 +158,7 @@ each step cost. They include the network: bytes in and out and connections, also
 ## Measure
 
 ```bash
-lyn prof app.lyn [ARGS]   # totals, then functions and lines by CPU time
+lyn prof app.lyn [ARGS]   # totals, then functions and lines by CPU time; LYN_PROF_ALL=1: each function that ran, not only the first 15
 lyn stat [-n 5] app.lyn   # in the process, build, and the built file: wall, cpu, peak memory, disk, faults
 ```
 
@@ -176,6 +176,7 @@ how code is made: a file of `--aot` and the image of a command have theirs alrea
 Programs collect garbage (`src/host/x86_64/gc.S`), after 4 MB of it or as much as what lives. `LYN_GC_STRESS=1 lyn qa`
 collects on every allocation and poisons freed cells: run it after touching `jit.S`, `opt.S` or kits. What the collector never has to look at goes in the section `.bss.zz`.
 `LYN_MEMO=0` turns off the memory of answers of the functions that call themselves: to measure without it.
+`LYN_SHADOW=1`: when the program has been checked and is about to run, the kernel says no to each system call that acts on the world (a file opened to write, created, erased or renamed, a new process, a socket, a signal to another process): `lyn shadow` runs the new version so, and docs/SHADOW.md has the list.
 
 The names of a map are looked for by a hash that goes with two numbers that each process takes from the system when it starts: names that come from outside
 cannot be chosen to make it slow (`tests/dogfood/map_names.lyn`). The order is the one in which they came. A big object of `json_parse` has the same index,

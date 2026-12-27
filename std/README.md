@@ -11,6 +11,8 @@
 | `verify` | Verifiers that are ready, for what comes from outside — [VERIFY.md](../docs/VERIFY.md) |
 | `ai` | A question to a model of language; its answer is `Inf` |
 | `cli` | Typed `print_result` JSONL (#529) |
+| `shadow` | What a new version calls in a shadow run instead of `write_file` and `http_get`: it says what was asked, and does not act — [SHADOW.md](../docs/SHADOW.md) |
+| `source` | A program read from its text: functions, calls, where a value goes, and copies that are watched — [SOURCE.md](../docs/SOURCE.md) |
 | `approve` | Two keys for a dangerous operation: for that operation and data, they expire, one is a person — [TWO_KEYS.md](../docs/TWO_KEYS.md) |
 
 Language core → [`../src/lang/`](../src/lang/).  

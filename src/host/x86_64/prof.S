@@ -505,7 +505,13 @@ prof_report:
 	movq	%rbx, %rsi
 	leaq	p_fhead(%rip), %rdi
 	call	fputs@PLT
+	leaq	p_all(%rip), %rdi		/* LYN_PROF_ALL: each function that ran, not only the first 15 (lyn retire --record) */
+	call	getenv@PLT
 	movl	$15, %r15d
+	testq	%rax, %rax
+	je	1f
+	movl	$0x7fffffff, %r15d
+1:
 .Lpp_f:
 	xorl	%r12d, %r12d
 	movl	$-1, %r13d
@@ -876,6 +882,7 @@ p_disk:	.string	"  disk    %.1f KB read   %.1f KB written\n"
 p_files: .string "  files   %.1f KB read in %lld calls   %.1f KB written in %lld calls   (pipes and terminal included)\n"
 p_sys:	.string	"  system  %lld page faults (%lld from disk)   %lld waits   %lld preemptions\n"
 p_step:	.string	"  cost of the step: %.1f us cpu, %lld bytes allocated\n"
+p_all:	.string	"LYN_PROF_ALL"
 p_fhead: .string "\n    self   total      calls   allocated  function\n"
 p_clos:	.string	"closures"
 p_closa: .string "all"

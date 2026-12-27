@@ -1,28 +1,215 @@
 m/witness
 i/sys
+i/proc
 i/hash
-/// witness FILE NAME          author, hash and tests of one function. A change drops the approval
+i/source
+/// witness FILE [FN]                                         the witnesses of a function (of each one, without FN): who wrote it, as
+///                                                           declared, its hash, and the tests that passed and ran it with that hash
+/// witness --approve FILE FN --author NAME [--agent] TEST..  runs each test with a watched copy of FILE, and keeps as witnesses those
+///                                                           that pass and run FN. A change of FN, or of a test, takes its approval away
+/// The book is FILE.witness. docs/WITNESS.md
 f/main()>U/io,fs{
   r:=0
   a:=args()
-  ?len(a)<2{r=sys.fail("witness: a file and a function")}
-  path:=get(a,0)
-  name:=get(a,1)
-  ?sys.there(path)==false{r=sys.fail(str_concat("witness: ",path))}
-  text:=read_file(path)
-  ?str_contains(text,str_concat("f/",name))==false{
-    ?str_contains(text,str_concat(".f/",name))==false{r=sys.fail(str_concat("witness: ",name))}
-  }
-  sum:=hash.text(256,text)
-  book:=str_concat(path,".witness")
-  r=sys.line(str_concat("author declared ",env_get("LYN_AUTHOR")))
-  r=sys.line(str_concat("hash ",sum))
-  ?sys.there(book)==false{
-    w:=write_file(book,sum)
-    r=sys.line("approved")
+  ?len(a)>=1 and get(a,0)=="--approve"{
+    approve(drop(a,1))
     exit(0)
   }
-  ?read_file(book)==sum{r=sys.line("approved")}
-  ?read_file(book)!=sum{r=sys.line("approval removed")}
-  r=sys.line("the author is declared, not proved")
+  ?len(a)<1{r=sys.fail("witness: FILE [FN]  or  witness --approve FILE FN --author NAME [--agent] TEST..")}
+  file:=get(a,0)
+  ?sys.there(file)==false{r=sys.fail(str_concat("witness: there is no ",file))}
+  text:=read_file(file)
+  fns:=source.functions(text)
+  book:=book_of(file)
+  ?len(a)>=2{
+    f:=source.find(fns,get(a,1))
+    ?f==""{r=sys.fail(str_join(["witness: there is no function ",get(a,1)," in ",file],""))}
+    ok:=show(file,text,f,book)
+    ?ok==false{exit(1)}
+    exit(0)
+  }
+  valid:=0
+  %f~fns{
+    ok:=show(file,text,f,book)
+    ?ok{valid=valid+1}
+  }
+  r=sys.line(str_join([str_int(valid)," of ",str_int(len(fns))," functions have a valid approval"],""))
+}
+.f/book_of(file:S)>S{^str_concat(file,".witness")}
+/// the hash of the text of the function, its head and body, as they are
+.f/hash_of(text:S,f:S)>S/io{^hash.text(256,source.text_of(text,f))}
+f/short(h:S)>S{^str_slice(h,0,12)}
+/// the lines of the book for name: "name\thash\tauthor\tkind\ttest\ttest hash\tms"
+f/entries(book:S,name:S)>L[S]/io,fs{
+  out:=[]
+  ?sys.there(book)==false{^out}
+  %l~str_split(read_file(book),"\n"){?str_find(l,str_concat(name,"\t"))==0{out=push(out,l)}}
+  ^out
+}
+/// says the witnesses of f; true when its approval is valid
+f/show(file:S,text:S,f:S,book:S)>B/io,fs{
+  r:=0
+  name:=source.fn_name(f)
+  now:=hash_of(text,f)
+  r=sys.line(str_join([name," (",file,":",str_int(source.fn_first(f)),"), hash ",short(now)],""))
+  es:=entries(book,name)
+  ?len(es)==0{
+    r=sys.line(str_join(["  no witnesses: lyn witness --approve ",file," ",name," --author NAME TEST.."],""))
+    ^false
+  }
+  p0:=str_split(get(es,0),"\t")
+  kind:="a person"
+  ?get(p0,3)=="agent"{kind="an agent"}
+  r=sys.line(str_join(["  author: ",get(p0,2),", ",kind," (declared, not proved: there is no signature)"],""))
+  ?get(p0,1)!=now{
+    r=sys.line(str_join(["  approval removed: ",name," changed after it was approved (hash ",short(get(p0,1))," then, ",short(now)," now): approve it again"],""))
+    ^false
+  }
+  good:=0
+  %e~es{
+    p:=str_split(e,"\t")
+    t:=test_path(get(p,4))
+    ago:=(now_ms()-whole(get(p,6)))/86400000
+    ?sys.there(t)==false{r=sys.line(str_join(["  ",t," is not there any more: it is not a witness now"],""))}:{
+      ?hash.text(256,read_file(t))!=get(p,5){r=sys.line(str_join(["  ",t," changed after it approved: it is not a witness now"],""))}:{
+        r=sys.line(str_join(["  approved: ",t," passed and ran it, ",str_int(ago)," days ago, with this hash"],""))
+        good=good+1
+      }
+    }
+  }
+  ?good==0{
+    r=sys.line("  approval removed: no test that approved it is as it was")
+    ^false
+  }
+  r=sys.line("  approval: valid")
+  ^true
+}
+f/approve(a:L[S])>U/io,fs{
+  r:=0
+  ?len(a)<2{r=sys.fail("witness: --approve FILE FN --author NAME [--agent] TEST..")}
+  file:=get(a,0)
+  name:=get(a,1)
+  author:=""
+  kind:="person"
+  tests:=[]
+  i:=2
+  @i<len(a){
+    o:=get(a,i)
+    ?o=="--author" and i+1<len(a){
+      author=get(a,i+1)
+      i=i+1
+    }:{?o=="--agent"{kind="agent"}:{tests=push(tests,o)}}
+    i=i+1
+  }
+  ?author==""{r=sys.fail("witness: who wrote it? --author NAME (it is declared, not proved)")}
+  ?len(tests)==0{r=sys.fail("witness: which tests approve it? Give one or more")}
+  ?sys.there(file)==false{r=sys.fail(str_concat("witness: there is no ",file))}
+  text:=read_file(file)
+  f:=source.find(source.functions(text),name)
+  ?f==""{r=sys.fail(str_join(["witness: there is no function ",name," in ",file],""))}
+  now:=hash_of(text,f)
+  lyn:=sys.full("/proc/self/exe")
+  box:=sys.own_tmp("lyn_witness")
+  k:=sys.mkdir(box)
+  mod:=module_of(text)
+  kept:=[]
+  %t~tests{
+    ?sys.there(t)==false{r=sys.fail(str_concat("witness: there is no ",t))}
+    %old~sys.names_in(box){g:=sys.unlink(sys.below(box,old))}
+    tt:=read_file(t)
+    w:=write_file(sys.below(box,sys.base(file)),str_replace(source.taking(source.with_effects(source.noted(text,"source"),["io"]),"source"),"source.enter(\"",str_join(["source.enter(\"",mod,"."],"")))
+    copy:=sys.below(box,sys.base(t))
+    w=write_file(copy,tt)
+    mods:=beside(folder_of(t),tt,box,[sys.base(file)])
+    mods=beside(folder_of(file),text,box,mods)
+    trace:=sys.join(box,"trace")
+    got:=proc.run([lyn,copy],[str_concat("LYN_TRACE=",trace)],"",60000)
+    ran:=false
+    ?sys.there(trace){ran=str_contains(str_concat("\n",read_file(trace)),str_join(["\nenter\t",mod,".",name,"\n"],""))}
+    ?passed(tt,got)==false{r=sys.line(str_join([t,": it did not pass (",why_line(get(got,1)),"): it is not a witness"],""))}:{
+      ?ran==false{r=sys.line(str_join([t,": it passed, and did not run ",name,": it is not a witness"],""))}:{
+        r=sys.line(str_join([t,": it passed, and ran ",name],""))
+        kept=push(kept,str_join([name,now,author,kind,t,hash.text(256,tt),str_int(now_ms())],"\t"))
+      }
+    }
+  }
+  ?len(kept)==0{
+    r=sys.line(str_join(["nothing was kept: no test passed and ran ",name],""))
+    exit(1)
+  }
+  book:=book_of(file)
+  rest:=[]
+  ?sys.there(book){%l~str_split(read_file(book),"\n"){?l!="" and str_find(l,str_concat(name,"\t"))!=0{rest=push(rest,l)}}}
+  %x~kept{rest=push(rest,x)}
+  w:=write_file(book,str_concat(str_join(rest,"\n"),"\n"))
+  r=sys.line(str_join(["kept in ",book,": ",name," with hash ",short(now),", by ",author," (",kind,", declared), ",str_int(len(kept))," witnesses"],""))
+}
+/// a test passes when it ends with 0 and gives what its "// expect:" says, or, without it, says no FAIL
+f/passed(tt:S,got:L[S])>B{
+  ?get(got,0)!="0"{^false}
+  out:=str_trim(get(got,1))
+  %l~str_split(tt,"\n"){
+    t:=str_trim(l)
+    ?str_find(t,"// expect:")==0{^out==str_trim(str_slice(t,10,str_len(t)))}
+  }
+  ^str_contains(out,"FAIL")==false
+}
+/// the modules beside a program that it takes with i/, copied into box as they are
+f/beside(dir:V[S,path],text:S,box:S,done:L[S])>L[S]/io,fs{
+  out:=done
+  %line~str_split(text,"\n"){
+    t:=str_trim(line)
+    ?str_find(t,"i/")==0{
+      name:=str_concat(str_slice(t,2,str_len(t)),".lyn")
+      m:=sys.below(dir,name)
+      seen:=false
+      %x~out{?x==name{seen=true}}
+      ?seen==false and sys.there(m){
+        out=push(out,name)
+        mt:=read_file(m)
+        w:=write_file(sys.below(box,name),mt)
+        out=beside(dir,mt,box,out)
+      }
+    }
+  }
+  ^out
+}
+/// a test named in the book: the book is a file that anyone can change, so the name is looked at before it is opened
+f/test_path(p:Tn[S])>V[S,path]{
+  assert(p!="" and str_contains(p,"\n")==false and str_contains(p,"\x00")==false and str_slice(p,str_len(p)-4,str_len(p))==".lyn")
+  ^p
+}
+f/folder_of(file:Tn[S])>V[S,path]{
+  assert(str_contains(str_concat("/",file),"/../")==false and str_contains(file,"\n")==false)
+  ^sys.folder(file)
+}
+f/module_of(text:S)>S{
+  %l~str_split(text,"\n"){
+    t:=str_trim(l)
+    ?str_find(t,"m/")==0{^str_slice(t,2,str_len(t))}
+  }
+  ^"main"
+}
+f/why_line(s:S)>S{
+  out:=""
+  %l~str_split(s,"\n"){
+    t:=str_trim(l)
+    ?t!=""{out=t}
+  }
+  ?str_len(out)>100{^str_concat(str_slice(out,0,100),"..")}
+  ^out
+}
+f/drop(xs:L[S],n:I)>L[S]{
+  out:=[]
+  i:=n
+  @i<len(xs){
+    out=push(out,get(xs,i))
+    i=i+1
+  }
+  ^out
+}
+f/whole(s:S)>I{
+  n:=0
+  #sys.int(s){Some(v)>{n=v} None>{n=0}}
+  ^n
 }

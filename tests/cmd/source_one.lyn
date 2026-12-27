@@ -1,0 +1,62 @@
+// expect: ok
+// limit: 60
+// std/source.lyn: the functions, calls, names and flow of a program read from its text, and the copies that are watched: they pass the
+// check, give the same output, keep the line numbers, and say each function that ran.
+m/source_one
+i/proc
+i/sys
+i/source
+f/main()>U/io,fs{
+  bad:=0
+  text:="m/app\nf/shout(u:S)>S{\n  ^str_upper(u)\n}\n.f/tidy(s:S,n:I)>S/io{\n  t:=str_trim(s) // a note: print(t)\n  ^shout(t)\n}\nf/main()>U/io{\n  name:=infer(\" ana \")\n  clean:=tidy(name,1)\n  print(clean)\n  print(\"tidy(name) in a text\")\n}\n"
+  fns:=source.functions(text)
+  ?len(fns)!=3{bad=say("three functions",str_int(len(fns)))}
+  t:=source.find(fns,"tidy")
+  ?source.fn_public(t)==false or str_join(source.fn_params(t),",")!="s,n" or str_join(source.fn_types(t),";")!="S;I" or source.fn_returns(t)!="S" or str_join(source.fn_effects(t),",")!="io" or source.fn_first(t)!=5 or source.fn_last(t)!=8{bad=say("the head of tidy",t)}
+  ?source.owner(fns,7)!="tidy" or source.owner(fns,1)!=""{bad=say("owner","")}
+  ?source.code("  s:=\"a // b\" // c")!="  s:=\"      \"     "{bad=say("code",source.code("  s:=\"a // b\" // c"))}
+  cs:=source.calls(source.code("  w:=write_file(path_of(x),\"y\")"))
+  ?len(cs)<1 or source.call_name(get(cs,0))!="write_file" or get(source.call_parts(get(cs,0)),0)!="path_of(x)"{bad=say("calls",str_join(cs,"|"))}
+  as:=source.assigned(source.code("  z:=f(a,b) y=2"))
+  ?len(as)!=2 or get(as,0)!="z\tf(a,b)"{bad=say("assigned",str_join(as,"|"))}
+  g:=source.graph(text)
+  ?source.has(g,"main\ttidy")==false or source.has(g,"tidy\tshout")==false{bad=say("graph",str_join(g,"|"))}
+  flow:=str_join(source.follow(text,"main","name"),"|")
+  %want~["value\t11\tmain.clean","call\t11\ttidy.s","value\t6\ttidy.t","call\t7\tshout.u","returns\t3\tshout","place\t12\tprint"]{
+    ?str_contains(flow,want)==false{bad=say(str_concat("follow ",want),flow)}
+  }
+  ?str_contains(flow,"tidy.n"){bad=say("follow went where name does not go",flow)}
+  // through a loop and a match
+  loop:="m/l\ni/sys\nf/main()>U/io,fs{\n  rows:=str_split(read_file(\"x\"),\"\\n\")\n  big:=[]\n  %r~rows{?str_contains(r,\"1\"){big=push(big,r)}}\n  #sys.int(get(big,0)){Some(v)>{print(str_int(v))} None>{print(\"no\")}}\n  w:=write_file(\"y\",str_join(big,\",\"))\n}\n"
+  lf:=str_join(source.follow(loop,"main","rows"),"|")
+  %want~["value\t6\tmain.r","value\t6\tmain.big","value\t7\tmain.v","place\t7\tprint","place\t8\twrite_file"]{
+    ?str_contains(lf,want)==false{bad=say(str_concat("follow through a loop ",want),lf)}
+  }
+  ?str_join(source.bound(source.code("  %r~rows{#f(x){Ok(v)>{y}}}")),"|")!="r\trows|v\tf(x)"{bad=say("bound",str_join(source.bound(source.code("  %r~rows{#f(x){Ok(v)>{y}}}")),"|"))}
+  // the copies: a note and a text are not touched, and the line numbers stay
+  sw:=source.swap(text,["print"],"other.",true)
+  ?str_contains(sw,"other.print(\"main:12\",clean)")==false or str_contains(sw,"// a note: print(t)")==false or str_contains(sw,"other.print(\"main:13\",\"tidy(name) in a text\")")==false{bad=say("swap",sw)}
+  watched:=source.taking(source.noted(source.with_effects(text,["io","fs"]),"source"),"source")
+  ?len(str_split(watched,"\n"))!=len(str_split(text,"\n"))+1{bad=say("the lines moved","")}
+  lyn:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("lyn_source_one")
+  a:=sys.join(d,"app.lyn")
+  b:=sys.join(d,"watched")
+  k:=sys.mkdir(b)
+  wb:=sys.join(b,"app.lyn")
+  w:=write_file(a,text)
+  w=write_file(wb,watched)
+  log:=sys.join(d,"trace.txt")
+  g2:=sys.unlink(log)
+  plain:=proc.run([lyn,a],[],"",20000)
+  seen:=proc.run([lyn,wb],[str_concat("LYN_TRACE=",log)],"",20000)
+  check:=proc.run([lyn,"--check",wb],[],"",20000)
+  ?get(check,0)!="0"{bad=say("the watched copy does not check",get(check,1))}
+  ?get(plain,1)!=get(seen,1) or get(plain,0)!=get(seen,0){bad=say("the watched copy gives something else",get(seen,1))}
+  ?sys.there(log)==false or read_file(log)!="enter\tmain\nenter\ttidy\nenter\tshout\n"{bad=say("the trace","")}
+  ?bad==0{print("ok")}
+}
+f/say(what:S,got:S)>I/io{
+  print(str_join(["FAIL ",what,": ",got],""))
+  ^1
+}

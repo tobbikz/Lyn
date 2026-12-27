@@ -1,23 +1,48 @@
 // expect: ok
-// limit: 10
-// #985: lyn names shows each repeated place and the lines saved, and changes nothing.
+// limit: 60
+// #985: lyn names shows each place of a repeated piece of code and how many lines one function saves, and proposes the
+// function when it can write it. Without --yes nothing changes. With --yes the proposal stays only when lyn --check passes and
+// the tests give the same after it; otherwise the file is put back as it was.
 m/names_one
 i/proc
 i/sys
 f/main()>U/io,fs{
   lyn:=sys.full("/proc/self/exe")
-  d:=sys.own_tmp("lyn_names")
-  src:=sys.join(d,"n.lyn")
-  text:="m/n\nf/main()>U/io{\n  print(\"same-line\")\n  print(\"same-line\")\n}\n"
-  w:=write_file(src,text)
-  got:=get(proc.run([lyn,"names",src],[],"",5000),1)
-  ?str_contains(got,"repeat 2")==false{print(str_concat("FAIL repeat ",got))}
-  ?str_contains(got,"saved 1")==false{print(str_concat("FAIL saved ",got))}
-  ?str_contains(got,"nothing was changed")==false{print(str_concat("FAIL change ",got))}
-  ?read_file(src)!=text{print("FAIL wrote")}
-  ?str_contains(got,"repeat 2")==true{
-    ?str_contains(got,"saved 1")==true{
-      ?read_file(src)==text{print("ok")}
-    }
+  d:=sys.own_tmp("lyn_names_one")
+  k:=sys.mkdir(d)
+  %old~sys.names_in(d){g:=sys.unlink(sys.below(d,old))}
+  shop:="m/shop\nf/report(name:S,total:I)>U/io{\n  print(str_concat(\"client \",name))\n  print(str_concat(\"total \",str_int(total)))\n  print(\"----\")\n}\nf/main()>U/io{\n  name:=\"ana\"\n  total:=10\n  print(\"start\")\n  print(str_concat(\"client \",name))\n  print(str_concat(\"total \",str_int(total)))\n  print(\"----\")\n  name=\"luis\"\n  total=20\n  print(str_concat(\"client \",name))\n  print(str_concat(\"total \",str_int(total)))\n  print(\"----\")\n  n:=0\n  n=n+1\n  n=n*2\n  n=n-3\n  print(str_int(n))\n  n=n+1\n  n=n*2\n  n=n-3\n  print(str_int(n))\n  n=n+1\n  n=n*2\n  n=n-3\n  print(str_int(n))\n  report(\"eva\",30)\n}\n"
+  file:=sys.join(d,"shop.lyn")
+  w:=write_file(file,shop)
+  bad:=0
+  first:=proc.run([lyn,file],[],"",30000)
+  s:=get(proc.run([lyn,"names",file],[],"",30000),1)
+  %want~[str_join(["repeated 3 times, 3 lines each: ",file,":3-5, ",file,":11-13, ",file,":16-18; one function saves 1 lines"],""),"  proposal: f/name_total(name:S,total:I)>U/io  called as name_total(name,total)","no proposal: it changes n, which its function has","nothing was changed"]{
+    ?str_contains(s,want)==false{bad=say(str_concat("missing ",want),s)}
   }
+  ?read_file(file)!=shop{bad=say("it changed without --yes","")}
+  /// a test that reads the text gives something else after it: put back
+  peek:=sys.join(d,"peek_test.lyn")
+  w=write_file(peek,str_join(["m/peek_test\nf/main()>U/io,fs{\n  print(str_int(len(str_split(read_file(\"",file,"\"),\"\\n\"))))\n}\n"],""))
+  back:=proc.run([lyn,"names","--yes",file,peek],[],"",60000)
+  ?get(back,0)!="1" or str_contains(get(back,1),str_join(["put back as it was: ",peek," gives something else with it"],""))==false{bad=say("put back",get(back,1))}
+  ?read_file(file)!=shop{bad=say("it was not put back","")}
+  /// with --yes and programs that give the same: written
+  yes:=proc.run([lyn,"names","--yes",file],[],"",60000)
+  ?get(yes,0)!="0" or str_contains(get(yes,1),"written: 1 functions; lyn --check passes, and 1 programs give the same as before")==false{bad=say("--yes",get(yes,1))}
+  t:=read_file(file)
+  ?str_contains(t,"f/name_total(name:S,total:I)>U/io{")==false or str_contains(t,"  name_total(name,total)")==false{bad=say("the text after --yes",t)}
+  again:=proc.run([lyn,file],[],"",30000)
+  ?get(again,1)!=get(first,1) or get(again,0)!=get(first,0){bad=say("it gives something else",get(again,1))}
+  /// a module without main and without tests: --yes does not write
+  lib:=sys.join(d,"lib.lyn")
+  lt:="m/lib\n.f/a(x:I)>U/io{\n  print(str_int(x))\n  print(str_int(x+1))\n  print(str_int(x+2))\n}\n.f/b(x:I)>U/io{\n  print(str_int(x))\n  print(str_int(x+1))\n  print(str_int(x+2))\n}\n.f/c(x:I)>U/io{\n  print(str_int(x))\n  print(str_int(x+1))\n  print(str_int(x+2))\n}\n"
+  w=write_file(lib,lt)
+  nt:=proc.run([lyn,"names","--yes",lib],[],"",30000)
+  ?get(nt,0)!="1" or str_contains(get(nt,1),"give a test")==false or read_file(lib)!=lt{bad=say("without a test",get(nt,1))}
+  ?bad==0{print("ok")}
+}
+f/say(what:S,got:S)>I/io{
+  print(str_join(["FAIL ",what,": ",got],""))
+  ^1
 }

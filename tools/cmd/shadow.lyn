@@ -1,30 +1,233 @@
-m/shadow
+m/shadow_cmd
 i/sys
 i/proc
-/// shadow OLD NEW             the old program acts. The new one runs only if it has no write, network or process
-f/hide(text:S)>S/io{
-  home:=env_get("HOME")
-  ?str_len(home)>=4{text=str_replace(text,home,"[taken]")}
-  ^text
-}
+i/source
+i/shadow
+/// shadow [-t MS] [-i INPUT] [-o DIFFS] [-k WORD].. OLD NEW [ARG..]   the new version runs next to the old one with the same
+/// arguments and input. Only the old one acts: its output and its exit are this command's own. The new one runs after it, with
+/// LYN_SHADOW=1 (the kernel says no to what would act) and a time limit, and what differs is kept in DIFFS, with personal data
+/// hidden. docs/SHADOW.md
 f/main()>U/io,fs{
   r:=0
   a:=args()
-  ?len(a)<2{r=sys.fail("shadow: two programs")}
-  oldp:=get(a,0)
-  newp:=get(a,1)
-  ?sys.there(oldp)==false{r=sys.fail(str_concat("shadow: ",oldp))}
-  ?sys.there(newp)==false{r=sys.fail(str_concat("shadow: ",newp))}
-  newer:=read_file(newp)
-  ?str_contains(newer,"write_file")==true{r=sys.fail("shadow: the new program has a write")}
-  ?str_contains(newer,"http_")==true{r=sys.fail("shadow: the new program has the network")}
-  ?str_contains(newer,"proc.")==true{r=sys.fail("shadow: the new program has a process")}
+  limit:=0-1
+  input:=""
+  diffs:=""
+  words:=[]
+  i:=0
+  @i<len(a) and str_find(get(a,i),"-")==0{
+    o:=get(a,i)
+    ?i+1>=len(a){r=sys.fail(str_concat("shadow: ",str_concat(o," needs a value")))}
+    v:=get(a,i+1)
+    ?o=="-t"{limit=whole(v)}:{?o=="-i"{input=read_file(v)}:{?o=="-o"{diffs=v}:{?o=="-k"{words=push(words,v)}:{r=sys.fail(str_concat("shadow: what is ",o))}}}}
+    i=i+2
+  }
+  ?len(a)-i<2{r=sys.fail("shadow: [-t MS] [-i INPUT] [-o DIFFS] [-k WORD].. OLD NEW [ARG..]")}
+  oldp:=get(a,i)
+  newp:=get(a,i+1)
+  more:=[]
+  j:=i+2
+  @j<len(a){
+    more=push(more,get(a,j))
+    j=j+1
+  }
+  %p~[oldp,newp]{?sys.there(p)==false{r=sys.fail(str_concat("shadow: there is no ",p))}}
+  ?diffs==""{diffs=str_concat(str_slice(newp,0,str_len(newp)-4),".shadow")}
   lyn:=sys.full("/proc/self/exe")
-  old:=proc.run([lyn,oldp],[],"",5000)
-  neu:=proc.run([lyn,newp],[],"",5000)
-  ?get(old,0)!="0"{r=sys.line("the old program failed")}
-  r=sys.line(str_concat("old ",hide(str_trim(get(old,1)))))
-  r=sys.line(str_concat("new ",hide(str_trim(get(neu,1)))))
-  ?get(old,1)!=get(neu,1){r=sys.line("different")}
-  ?get(old,1)==get(neu,1){r=sys.line("same")}
+  t0:=now_ms()
+  old:=proc.run(join([lyn,oldp],more),[],input,0)
+  took:=now_ms()-t0
+  /// the old one is shown first, as it is: what it says and how it ends do not wait for the new one
+  r=sys.put(get(old,1))
+  ?limit<0{limit=2*took+1000}
+  box:=sys.own_tmp("lyn_shadow")
+  k:=sys.mkdir(box)
+  %x~sys.names_in(box){?str_contains(x,".lyn"){g:=sys.unlink(sys.below(box,x))}}
+  copy:=sys.below(box,sys.base(newp))
+  newer:=read_file(newp)
+  w:=write_file(copy,watched(newer))
+  mods:=beside(folder_of(newp),newer,box,[])
+  t1:=now_ms()
+  neu:=proc.run(join([lyn,copy],more),["LYN_SHADOW=1"],input,limit)
+  took2:=now_ms()-t1
+  out:=apart(str_replace(get(neu,1),copy,newp))
+  said:=get(out,0)
+  report:=[str_join(["run at ",str_int(t0)," ms: ",oldp," acted (",str_int(took)," ms); ",newp," in the shadow (",str_int(took2)," ms)"],"")]
+  stopped:=get(neu,0)=="124"
+  failed:=stopped==false and str_find(why_line(said),"lyn: ")==0 and get(neu,0)!=get(old,0)
+  ?stopped{report=push(report,str_join(["  the new one was stopped after ",str_int(limit)," ms: the old one had ended, and did not wait for it"],""))}
+  ?failed{report=push(report,str_concat("  the new one failed: ",hide(why_line(said),words)))}
+  ?stopped==false and get(neu,0)!=get(old,0){report=push(report,str_join(["  exit: old ",get(old,0),", new ",get(neu,0)],""))}
+  ?stopped==false and failed==false{%d~lines_apart(get(old,1),said,words){report=push(report,d)}}
+  %x~drop_first(out){report=push(report,str_concat("  the new one wanted, and did not: ",hide(x,words)))}
+  ?len(report)==1{report=push(report,"  the same output and exit")}
+  before:=""
+  ?sys.there(diffs){before=read_file(diffs)}
+  w=write_file(diffs,str_join([before,str_join(report,"\n"),"\n"],""))
+  r=sys.say(str_join(["lyn shadow: ",str_int(len(report)-1)," lines kept in ",diffs],""))
+  exit(whole(get(old,0)))
+}
+f/join(a:L[S],b:L[S])>L[S]{
+  out:=a
+  %x~b{out=push(out,x)}
+  ^out
+}
+/// the copy of the new one: write_file and http_get go to std/shadow.lyn, and the lines keep their numbers
+f/watched(text:S)>S{^source.taking(source.swap(text,["write_file","http_get"],"shadow.s_",true),"shadow")}
+/// the modules beside a program that it takes with i/, as watched copies in box
+f/beside(dir:V[S,path],text:S,box:S,done:L[S])>L[S]/io,fs{
+  out:=done
+  %line~str_split(text,"\n"){
+    t:=str_trim(line)
+    ?str_find(t,"i/")==0{
+      name:=str_concat(str_slice(t,2,str_len(t)),".lyn")
+      m:=sys.below(dir,name)
+      seen:=false
+      %x~out{?x==name{seen=true}}
+      ?seen==false and sys.there(m){
+        out=push(out,name)
+        mt:=read_file(m)
+        w:=write_file(sys.below(box,name),watched(mt))
+        out=beside(dir,mt,box,out)
+      }
+    }
+  }
+  ^out
+}
+f/folder_of(file:Tn[S])>V[S,path]{
+  assert(str_contains(str_concat("/",file),"/../")==false and str_contains(file,"\n")==false)
+  ^sys.folder(file)
+}
+/// [what the program said, then each thing it wanted, "fn:line\twhat"], with the lines of std/shadow.lyn taken out
+f/apart(s:S)>L[S]{
+  m:=str_concat("\n",shadow.mark())
+  said:=[]
+  wanted:=[]
+  t:=s
+  k:=str_find(t,m)
+  @k>=0{
+    said=push(said,str_slice(t,0,k))
+    rest:=str_slice(t,k+str_len(m),str_len(t))
+    e:=str_find(rest,"\n")
+    ?e<0{e=str_len(rest)}
+    one:=str_slice(rest,0,e)
+    tab:=str_find(one,"\t")
+    wanted=push(wanted,str_join([str_slice(one,tab+1,str_len(one))," (",str_slice(one,0,tab),")"],""))
+    t=str_slice(rest,e+1,str_len(rest))
+    k=str_find(t,m)
+  }
+  said=push(said,t)
+  out:=[str_join(said,"")]
+  %x~wanted{out=push(out,x)}
+  ^out
+}
+/// each line that is not the same: "  line N: old ... / new ...", at most 20
+f/lines_apart(a:S,b:S,words:L[S])>L[S]{
+  x:=str_split(a,"\n")
+  y:=str_split(b,"\n")
+  out:=[]
+  n:=len(x)
+  ?len(y)>n{n=len(y)}
+  i:=0
+  @i<n{
+    p:="(nothing)"
+    q:="(nothing)"
+    ?i<len(x){p=get(x,i)}
+    ?i<len(y){q=get(y,i)}
+    ?p!=q{
+      ?len(out)<20{out=push(out,str_join(["  line ",str_int(i+1),": old ",hide(p,words)," / new ",hide(q,words)],""))}
+      ?len(out)==20{out=push(out,"  and more lines that differ")}
+    }
+    i=i+1
+  }
+  ^out
+}
+/// personal data out: e-mail addresses, numbers of 8 digits or more (with spaces or - between them: phones, cards,
+/// accounts, documents), the home and the name of the user, and each word given with -k
+.f/hide(s:S,words:L[S])>S{
+  t:=s
+  home:=env_get("HOME")
+  ?str_len(home)>1{t=str_replace(t,home,"[home]")}
+  user:=env_get("USER")
+  ?str_len(user)>2{t=str_replace(t,user,"[user]")}
+  %w~words{?w!=""{t=str_replace(t,w,"[hidden]")}}
+  ^digits(mails(t))
+}
+f/mailish(ch:S)>B{^source.letter(ch) or str_contains(".-+%",ch)}
+f/mails(s:S)>S{
+  out:=[]
+  from:=0
+  k:=str_find(s,"@")
+  base:=0
+  @k>=0{
+    at:=base+k
+    b:=at
+    @b>from and mailish(str_slice(s,b-1,b)){b=b-1}
+    e:=at+1
+    @e<str_len(s) and mailish(str_slice(s,e,e+1)){e=e+1}
+    ?b<at and e>at+1 and str_contains(str_slice(s,at+1,e),"."){
+      out=push(out,str_slice(s,from,b))
+      out=push(out,"[e-mail]")
+      from=e
+    }
+    base=at+1
+    k=str_find(str_slice(s,base,str_len(s)),"@")
+  }
+  out=push(out,str_slice(s,from,str_len(s)))
+  ^str_join(out,"")
+}
+f/digit(ch:S)>B{^str_len(ch)==1 and str_contains("0123456789",ch)}
+f/digits(s:S)>S{
+  out:=[]
+  from:=0
+  i:=0
+  n:=str_len(s)
+  @i<n{
+    ?digit(str_slice(s,i,i+1)){
+      j:=i
+      count:=0
+      last:=i
+      @j<n and (digit(str_slice(s,j,j+1)) or ((str_slice(s,j,j+1)==" " or str_slice(s,j,j+1)=="-") and j+1<n and digit(str_slice(s,j+1,j+2)))){
+        ?digit(str_slice(s,j,j+1)){
+          count=count+1
+          last=j
+        }
+        j=j+1
+      }
+      ?count>=8{
+        out=push(out,str_slice(s,from,i))
+        out=push(out,"[number]")
+        from=last+1
+      }
+      i=last+1
+    }:{i=i+1}
+  }
+  out=push(out,str_slice(s,from,n))
+  ^str_join(out,"")
+}
+/// the line that says what went wrong: the first error of Lyn, or else the last line
+f/why_line(s:S)>S{
+  out:=""
+  err:=""
+  %l~str_split(s,"\n"){
+    t:=str_trim(l)
+    ?t!=""{out=t}
+    ?err=="" and str_find(t,"lyn: ")==0{err=t}
+  }
+  ?err!=""{^err}
+  ^out
+}
+f/drop_first(xs:L[S])>L[S]{
+  out:=[]
+  i:=1
+  @i<len(xs){
+    out=push(out,get(xs,i))
+    i=i+1
+  }
+  ^out
+}
+f/whole(s:S)>I{
+  n:=0
+  #sys.int(s){Some(v)>{n=v} None>{n=0}}
+  ^n
 }

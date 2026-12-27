@@ -1,36 +1,273 @@
 m/retire
 i/sys
-/// retire FILE                functions nothing calls, and functions not seen in N days. Never erases
+i/proc
+i/source
+/// retire [--days N] [--runs DIR] PATH..      the functions of these files that nothing calls, those that only such functions
+///                                           call, and those that did not run in the runs recorded in the last N days (30)
+/// retire --record DIR PROGRAM [ARG..]        runs PROGRAM with lyn prof and keeps in DIR which functions ran
+/// It never erases: it lists, with the reason, and says which are uncertain. docs/RETIRE.md
 f/main()>U/io,fs{
   r:=0
   a:=args()
-  ?len(a)<1{r=sys.fail("retire: a file")}
-  path:=get(a,0)
-  ?sys.there(path)==false{r=sys.fail(str_concat("retire: ",path))}
-  text:=read_file(path)
-  lines:=str_split(text,"\n")
+  ?len(a)>=3 and get(a,0)=="--record"{
+    keep_run(get(a,1),get(a,2),drop(a,3))
+    exit(0)
+  }
+  days:=30
+  runs:=""
+  paths:=[]
   i:=0
-  @i<len(lines){
-    line:=str_trim(get(lines,i))
-    name:=""
-    ?str_find(line,"f/")==0{name=str_slice(line,2,str_len(line))}
-    ?str_find(line,".f/")==0{name=str_slice(line,3,str_len(line))}
-    ?name!=""{
-      p:=str_find(name,"(")
-      ?p>0{name=str_slice(name,0,p)}
-      ?name!="main"{
-        calls:=str_count(text,str_concat(name,"("))
-        ?calls<=1{r=sys.line(str_join(["nothing calls",name]," "))}
-        ?str_contains(text,str_concat("\"",str_concat(name,"\"")))==true{r=sys.line(str_join(["uncertain",name]," "))}
-        r=sys.line(str_join(["not seen in",env_or(),"days",name]," "))
-      }
-    }
+  @i<len(a){
+    o:=get(a,i)
+    ?o=="--days" and i+1<len(a){
+      days=whole(get(a,i+1))
+      i=i+1
+    }:{?o=="--runs" and i+1<len(a){
+      runs=get(a,i+1)
+      i=i+1
+    }:{paths=push(paths,o)}}
     i=i+1
   }
-  r=sys.line("retire: nothing was erased")
+  ?len(paths)==0{r=sys.fail("retire: [--days N] [--runs DIR] PATH..  or  retire --record DIR PROGRAM [ARG..]")}
+  files:=[]
+  %p~paths{
+    ?sys.there(p)==false{r=sys.fail(str_concat("retire: there is no ",p))}
+    files=gather(p,files)
+  }
+  before:=[]
+  %f~files{before=push(before,read_file(f))}
+  /// each function: "mod.name\tfile\tline\tpublic\tmain of a program"
+  all:=[]
+  /// each call between two of them: "from\tto\tfile:line"
+  edges:=[]
+  /// each name written as a text: "name\tfile:line"
+  texts:=[]
+  k:=0
+  %f~files{
+    text:=get(before,k)
+    k=k+1
+    mod:=module_of(text)
+    fns:=source.functions(text)
+    program:=source.find(fns,"main")!=""
+    %g~fns{all=push(all,str_join([str_join([mod,source.fn_name(g)],"."),f,str_int(source.fn_first(g)),yes(source.fn_public(g)),yes(program)],"\t"))}
+    ln:=0
+    %raw~str_split(text,"\n"){
+      ln=ln+1
+      cl:=source.code(raw)
+      who:=source.owner(fns,ln)
+      ?who!=""{
+        from:=str_join([mod,who],".")
+        %c~source.calls(cl){
+          n:=source.call_name(c)
+          to:=n
+          ?str_contains(n,".")==false{to=str_join([mod,n],".")}
+          ?to!=from{edges=push(edges,str_join([from,to,str_join([f,str_int(ln)],":")],"\t"))}
+        }
+      }
+      %w~quoted(raw){texts=push(texts,str_join([w,str_join([f,str_int(ln)],":")],"\t"))}
+    }
+  }
+  names:=[]
+  %e~all{names=push(names,get(str_split(e,"\t"),0))}
+  /// what may run without a call that Lyn sees: main, public functions of modules, and names written as texts
+  roots:=[]
+  why:=[]
+  %e~all{
+    p:=str_split(e,"\t")
+    full:=get(p,0)
+    short:=last_part(full)
+    reason:=""
+    ?short=="main"{reason="main"}
+    ?reason=="" and get(p,3)=="1" and get(p,4)=="0"{reason="it is public, so a program outside these files may call it"}
+    ?reason==""{
+      %t~texts{?reason=="" and get(str_split(t,"\t"),0)==short{reason=str_join(["its name is written as a text at ",get(str_split(t,"\t"),1),", so it may be called by name"],"")}}
+    }
+    ?reason!=""{roots=push(roots,full)}
+    why=push(why,reason)
+  }
+  live:=reach(roots,edges)
+  /// the runs
+  recent:=[]
+  older:=[]
+  runs_seen:=0
+  ?runs!="" and sys.there(runs){
+    now:=now_ms()
+    %name~sys.names_in(runs){
+      ?str_find(name,"run-")==0 and str_contains(name,".trace"){
+        at:=whole(str_slice(name,4,str_find(name,".trace")))
+        ran:=ran_in(read_file(sys.below(runs,name)))
+        runs_seen=runs_seen+1
+        ?now-at<=days*86400000{recent=push(recent,str_join(ran,","))}:{older=push(older,str_join([str_int((now-at)/86400000),str_join(ran,",")],"\t"))}
+      }
+    }
+  }
+  head:=str_join(["files: ",str_int(len(files)),", functions: ",str_int(len(all))],"")
+  ?runs_seen==0{
+    ?runs==""{r=sys.line(str_concat(head,"; runs: none given (--runs DIR, and lyn retire --record DIR PROGRAM records one): nothing is said of runs"))}:{r=sys.line(str_join([head,"; runs: none recorded in ",runs,": nothing is said of runs"],""))}
+  }:{r=sys.line(str_join([head,"; runs: ",str_int(runs_seen)," recorded in ",runs,", ",str_int(len(recent))," in the last ",str_int(days)," days"],""))}
+  i=0
+  %e~all{
+    p:=str_split(e,"\t")
+    full:=get(p,0)
+    place:=str_join([full," (",get(p,1),":",get(p,2),")"],"")
+    reason:=get(why,i)
+    i=i+1
+    callers:=callers_of(full,edges)
+    ?last_part(full)!="main"{
+      ?len(callers)==0{
+        ?reason==""{r=sys.line(str_concat("nothing calls it: ",place))}:{r=sys.line(str_join(["nothing calls it here, uncertain: ",place,": ",reason],""))}
+      }:{
+        ?source.has(live,full)==false{r=sys.line(str_join(["only functions that nothing calls call it: ",place,": called from ",str_join(callers,", ")],""))}:{
+          ?len(recent)>0 and ran_any(recent,full)==false{
+            ago:=last_ran(older,full)
+            tail:="it never ran in a recorded run"
+            ?ago>=0{tail=str_join(["it ran ",str_int(ago)," days ago"],"")}
+            line:=str_join(["not seen in ",str_int(days)," days: ",place,": called from ",str_join(callers,", "),"; it did not run in the ",str_int(len(recent))," recorded runs of the last ",str_int(days)," days (",tail,")"],"")
+            ?reason!=""{line=str_join([line,"; uncertain: ",reason],"")}
+            r=sys.line(line)
+          }
+        }
+      }
+    }
+  }
+  k=0
+  %f~files{
+    ?read_file(f)!=get(before,k){r=sys.fail(str_concat("retire: a file changed while it looked: ",f))}
+    k=k+1
+  }
+  r=sys.line("nothing was erased: lyn retire only lists; erasing a function is for a person")
 }
-f/env_or()>S/io{
-  d:=env_get("LYN_DAYS")
-  ?d!=""{^d}
+/// lyn prof runs the program; the table at its end says each function that ran, and how many times
+f/keep_run(dir:S,program:S,more:L[S])>U/io,fs{
+  r:=0
+  ?sys.there(program)==false{r=sys.fail(str_concat("retire: there is no ",program))}
+  k:=sys.mkdir(dir)
+  lyn:=sys.full("/proc/self/exe")
+  argv:=[lyn,"prof",program]
+  %m~more{argv=push(argv,m)}
+  got:=proc.run(argv,["LYN_PROF_ALL=1"],"",0)
+  out:=get(got,1)
+  t:=str_find(out,"\n  time ")
+  said:=out
+  ?t>=0{said=str_slice(out,0,t+1)}
+  r=sys.put(said)
+  ran:=[]
+  table:=false
+  %l~str_split(out,"\n"){
+    p:=words(l)
+    ?table and len(p)==0{table=false}
+    ?table and len(p)==6{ran=push(ran,str_join(["ran",get(p,5),get(p,2)],"\t"))}
+    ?len(p)==5 and get(p,0)=="self" and get(p,4)=="function"{table=true}
+  }
+  at:=now_ms()
+  path:=sys.join(dir,str_join(["run-",str_int(at),".trace"],""))
+  w:=write_file(path,str_join([str_join(["program",program],"\t"),str_join(["exit",get(got,0)],"\t"),str_join(ran,"\n"),""],"\n"))
+  r=sys.say(str_join(["lyn retire: recorded ",path,": ",str_int(len(ran))," functions ran"],""))
+}
+f/words(l:S)>L[S]{
+  out:=[]
+  %x~str_split(l," "){?x!=""{out=push(out,x)}}
+  ^out
+}
+f/ran_in(t:S)>L[S]{
+  out:=[]
+  %l~str_split(t,"\n"){?str_find(l,"ran\t")==0{out=push(out,get(str_split(l,"\t"),1))}}
+  ^out
+}
+f/ran_any(runs:L[S],full:S)>B{
+  %x~runs{?source.has(str_split(x,","),full){^true}}
+  ^false
+}
+/// the fewest days ago that it ran in an older run, or -1
+f/last_ran(older:L[S],full:S)>I{
+  best:=0-1
+  %x~older{
+    p:=str_split(x,"\t")
+    d:=whole(get(p,0))
+    ?source.has(str_split(get(p,1),","),full) and (best<0 or d<best){best=d}
+  }
+  ^best
+}
+f/callers_of(full:S,edges:L[S])>L[S]{
+  out:=[]
+  %e~edges{
+    p:=str_split(e,"\t")
+    ?get(p,1)==full and source.has(out,get(p,0))==false{out=push(out,get(p,0))}
+  }
+  ^out
+}
+/// what the roots call, and what that calls..
+f/reach(roots:L[S],edges:L[S])>L[S]{
+  seen:=roots
+  todo:=roots
+  @len(todo)>0{
+    next:=[]
+    %x~todo{
+      %e~edges{
+        p:=str_split(e,"\t")
+        ?get(p,0)==x and source.has(seen,get(p,1))==false{
+          seen=push(seen,get(p,1))
+          next=push(next,get(p,1))
+        }
+      }
+    }
+    todo=next
+  }
+  ^seen
+}
+/// each "word" of the line that is a name, inside a text
+f/quoted(raw:S)>L[S]{
+  out:=[]
+  p:=str_split(raw,"\"")
+  i:=1
+  @i<len(p){
+    w:=get(p,i)
+    ok:=w!=""
+    j:=0
+    @j<str_len(w){
+      ?source.letter(str_slice(w,j,j+1))==false{ok=false}
+      j=j+1
+    }
+    ?ok{out=push(out,w)}
+    i=i+2
+  }
+  ^out
+}
+f/module_of(text:S)>S{
+  %l~str_split(text,"\n"){
+    t:=str_trim(l)
+    ?str_find(t,"m/")==0{^str_slice(t,2,str_len(t))}
+  }
+  ^"main"
+}
+f/last_part(full:S)>S{
+  p:=str_split(full,".")
+  ^get(p,len(p)-1)
+}
+f/yes(b:B)>S{
+  ?b{^"1"}
   ^"0"
+}
+f/gather(p:S,acc:L[S])>L[S]/io,fs{
+  out:=acc
+  ?sys.is_dir(p)==false{
+    ?str_slice(p,str_len(p)-4,str_len(p))==".lyn"{out=push(out,p)}
+    ^out
+  }
+  %name~sys.names_in(p){out=gather(sys.below(p,name),out)}
+  ^out
+}
+f/drop(xs:L[S],n:I)>L[S]{
+  out:=[]
+  i:=n
+  @i<len(xs){
+    out=push(out,get(xs,i))
+    i=i+1
+  }
+  ^out
+}
+f/whole(s:S)>I{
+  n:=0
+  #sys.int(s){Some(v)>{n=v} None>{n=0}}
+  ^n
 }
