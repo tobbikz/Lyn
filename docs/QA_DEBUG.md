@@ -6,8 +6,8 @@ lyn install                      # to ~/.local, whole: lib/lyn and bin/lyn. Anot
 lyn qa                           # every test under $LYN_ROOT/tests, in parallel
 lyn debate FILE...               # each debate.decimal and its margin written in the code (std/debate.lyn, docs/DEBATE.md)
 lyn vaccine PROGRAM OUT [ARG...] # a failure becomes a test that passes once it is fixed. tests/ only with --yes
-lyn sabotage SEED PROGRAM        # a simulated failure. The same seed repeats it
-lyn reach FILE NAME              # functions that NAME reaches
+lyn qa --sabotage SEED [PATH...] # the same tests with one failure each: file, disk, network, clock, memory. The same seed repeats them (docs/SABOTAGE.md)
+lyn reach FILE [FN.NAME|LINE]    # each value, call and place that a value from outside reaches, and where it was verified (docs/REACH.md)
 lyn pocket [FILE]                # file and peak memory, two devices, later or no (docs/POCKET.md)
 lyn qa -k 553 -t 5 -j 2 tests    # filter by path text, seconds per run, jobs
 lyn grep [-ivwnclqhrEFo] PATTERN [PATH...]  
@@ -175,6 +175,7 @@ how code is made: a file of `--aot` and the image of a command have theirs alrea
 
 Programs collect garbage (`src/host/x86_64/gc.S`), after 4 MB of it or as much as what lives. `LYN_GC_STRESS=1 lyn qa`
 collects on every allocation and poisons freed cells: run it after touching `jit.S`, `opt.S` or kits. What the collector never has to look at goes in the section `.bss.zz`.
+`LYN_MEM_LIMIT=BYTES` ends with `E508: out of memory` when the heap would grow past them: a computer with less memory, for `lyn sabotage`.
 `LYN_MEMO=0` turns off the memory of answers of the functions that call themselves: to measure without it.
 
 The names of a map are looked for by a hash that goes with two numbers that each process takes from the system when it starts: names that come from outside
