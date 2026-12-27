@@ -1,0 +1,123 @@
+m/vote
+/// Verified by vote (#964, docs/VOTE.md). A value is taken when need sources, each with its own name, agree; for decimals, within the
+/// margin. need and the margin are written in the code: lyn vote FILE says where they are not. When they do not agree, Err says what each
+/// source said. The value keeps its marks: what came Inf is Inf after the vote. To use it for one thing, a verifier of the program asks for
+/// the vote: f/mirror(names:L[S],xs:L[Inf[S]])>Result[V[S,url],S]{^vote.text("mirror",3,names,xs)}. Sources that agree can all be wrong.
+
+/// the same, as a text: "why" when it cannot be counted; "" when it can
+f/refused(need:I,names:L[S],n:I)>S{
+  ?need<2{^str_join(["a vote needs 2 sources or more, and here it asks for ",str_int(need)],"")}
+  ?len(names)!=n{^str_join([str_int(len(names))," names for ",str_int(n)," values"],"")}
+  i:=0
+  @i<len(names){
+    j:=i+1
+    @j<len(names){
+      ?get(names,i)==get(names,j){^str_concat("the same source twice: ",get(names,i))}
+      j=j+1
+    }
+    i=i+1
+  }
+  ^""
+}
+f/said(names:L[S],shown:L[S])>S{
+  out:=[]
+  i:=0
+  @i<len(names){
+    out=push(out,str_join([get(names,i),"=",get(shown,i)],""))
+    i=i+1
+  }
+  ^str_join(out,", ")
+}
+/// the first value that need of them agree with, as an index; -1 when none
+f/most(n:I,need:I,same:L[B])>I{
+  i:=0
+  @i<n{
+    k:=0
+    j:=0
+    @j<n{
+      ?get(same,i*n+j){k=k+1}
+      j=j+1
+    }
+    ?k>=need{^i}
+    i=i+1
+  }
+  ^-1
+}
+f/best(n:I,same:L[B])>I{
+  top:=0
+  i:=0
+  @i<n{
+    k:=0
+    j:=0
+    @j<n{
+      ?get(same,i*n+j){k=k+1}
+      j=j+1
+    }
+    ?k>top{top=k}
+    i=i+1
+  }
+  ^top
+}
+.f/whole(what:S,need:I,names:L[S],values:L[I])>Result[I,S]{
+  no:=refused(need,names,len(values))
+  ?no!=""{^Err(str_join([what,": ",no],""))}
+  n:=len(values)
+  same:=[]
+  shown:=[]
+  i:=0
+  @i<n{
+    shown=push(shown,str_int(get(values,i)))
+    j:=0
+    @j<n{
+      same=push(same,get(values,i)==get(values,j))
+      j=j+1
+    }
+    i=i+1
+  }
+  at:=most(n,need,same)
+  ?at<0{^Err(str_join([what,": ",str_int(best(n,same))," of ",str_int(n)," agree, and it needs ",str_int(need),": ",said(names,shown)],""))}
+  ^Ok(get(values,at))
+}
+.f/decimal(what:S,need:I,margin:F,names:L[S],values:L[F])>Result[F,S]{
+  ?margin<0.0 or margin!=margin{^Err(str_join([what,": the margin is ",str_float(margin)],""))}
+  no:=refused(need,names,len(values))
+  ?no!=""{^Err(str_join([what,": ",no],""))}
+  n:=len(values)
+  same:=[]
+  shown:=[]
+  i:=0
+  @i<n{
+    a:=get(values,i)
+    shown=push(shown,str_float(a))
+    j:=0
+    @j<n{
+      b:=get(values,j)
+      d:=a-b
+      ?d<0.0{d=0.0-d}
+      same=push(same,a==a and b==b and d<=margin)
+      j=j+1
+    }
+    i=i+1
+  }
+  at:=most(n,need,same)
+  ?at<0{^Err(str_join([what,": ",str_int(best(n,same))," of ",str_int(n)," agree within ",str_float(margin),", and it needs ",str_int(need),": ",said(names,shown)],""))}
+  ^Ok(get(values,at))
+}
+.f/text(what:S,need:I,names:L[S],values:L[S])>Result[S,S]{
+  no:=refused(need,names,len(values))
+  ?no!=""{^Err(str_join([what,": ",no],""))}
+  n:=len(values)
+  same:=[]
+  i:=0
+  @i<n{
+    j:=0
+    @j<n{
+      same=push(same,get(values,i)==get(values,j))
+      j=j+1
+    }
+    i=i+1
+  }
+  at:=most(n,need,same)
+  ?at<0{^Err(str_join([what,": ",str_int(best(n,same))," of ",str_int(n)," agree, and it needs ",str_int(need),": ",said(names,values)],""))}
+  ^Ok(get(values,at))
+}

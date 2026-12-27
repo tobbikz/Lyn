@@ -1,17 +1,409 @@
 m/words
 i/sys
-/// words SENTENCE             propose a test from a plain sentence. An unclear sentence gets a question
-f/main()>U/io{
+i/proc
+i/source
+/// words [--yes] FILE FUNCTION "SENTENCE" [OUT]   a test in Lyn from a rule said in words, as "a client without deposits cannot be VIP". It
+/// shows the test, and runs it twice: with FUNCTION as it is (the case that passes) and with one that breaks the rule (the case that fails).
+/// A sentence that it does not understand gets a question back. --yes writes the test to OUT (beside FILE when there is none), with the
+/// sentence at its top. words --list PATH... shows each sentence with its test
+f/main()>U/io,fs{
   r:=0
   a:=args()
-  ?len(a)<1{r=sys.fail("words: a sentence")}
-  s:=str_join(a," ")
-  ?str_contains(s,"cannot")==false{
-    r=sys.line("question: what must not happen?")
+  ?len(a)>0 and get(a,0)=="--list"{
+    i:=1
+    @i<len(a){
+      r=list(get(a,i))
+      i=i+1
+    }
     exit(0)
   }
-  r=sys.line(str_concat("sentence: ",s))
-  r=sys.line("passes: the rule holds")
-  r=sys.line("fails: the rule is broken")
-  r=sys.line("not accepted: nothing was written")
+  yes:=false
+  rest:=[]
+  %w~a{?w=="--yes"{yes=true}:{rest=push(rest,w)}}
+  ?len(rest)<3 or len(rest)>4{r=sys.fail("words: [--yes] FILE FUNCTION \"SENTENCE\" [OUT] | --list PATH...")}
+  file:=get(rest,0)
+  fname:=get(rest,1)
+  said:=str_trim(get(rest,2))
+  ?sys.there(file)==false{r=sys.fail(str_concat("words: ",file))}
+  text:=read_file(file)
+  fns:=source.functions(text)
+  f:=source.find(fns,fname)
+  ?f==""{
+    all:=[]
+    %g~fns{all=push(all,source.fn_name(g))}
+    ask(str_join(["there is no function ",fname," in ",file,": which one is it? It has ",str_join(all,", ")],""))
+  }
+  rule:=parse(said)
+  ?get(rule,0)==""{ask(str_join(["what has to be, and when? I do not understand \"",said,"\". Say it as \"a client without deposits cannot be VIP\", \"an order with a discount must be approved\" or \"a client with age below 18 cannot be VIP\""],""))}
+  how:=get(rule,0)
+  part:=get(rule,1)
+  number:=get(rule,2)
+  must:=get(rule,3)=="must"
+  result:=get(rule,4)
+  ps:=source.fn_params(f)
+  ts:=source.fn_types(f)
+  // which parameter the words say
+  hits:=[]
+  k:=0
+  @k<len(ps){
+    ?alike(get(ps,k),part){hits=push(hits,k)}
+    k=k+1
+  }
+  shown:=[]
+  k=0
+  @k<len(ps){
+    shown=push(shown,str_join([get(ps,k)," (",get(ts,k),")"],""))
+    k=k+1
+  }
+  ?len(hits)!=1{ask(str_join(["which parameter of ",fname," is \"",part,"\"? It has ",str_join(shown,", ")],""))}
+  at:=get(hits,0)
+  pt:=get(ts,at)
+  ?(how=="below" or how=="above") and pt!="I" and pt!="F"{ask(str_join(["\"",part," ",how," ",number,"\": ",get(ps,at)," is ",pt,". Is it how many there are, what they add up to, or each one?"],""))}
+  ?source.fn_public(f)==false{ask(str_join([fname," is not public: a test in another file cannot call it. May it be .f/",fname,"?"],""))}
+  back:=source.fn_returns(f)
+  bad_value:=""
+  check:=""
+  ?back=="B"{
+    ?alike(fname,result)==false{ask(str_join(["does true from ",fname," mean \"",result,"\"? Its name does not say it: say the function that tells whether it is ",result],""))}
+    ?must{
+      check="==false"
+      bad_value="false"
+    }:{
+      check="==true"
+      bad_value="true"
+    }
+  }:{
+    ?back=="S"{
+      lit:=text_in(source.text_of(text,f),result)
+      ?lit==""{
+        all:=texts_in(source.text_of(text,f))
+        ask(str_join(["which text of ",fname," is \"",result,"\"? It gives ",str_join(all,", ")],""))
+      }
+      ?must{
+        check=str_join(["!=\"",lit,"\""],"")
+        bad_value="\"\""
+      }:{
+        check=str_join(["==\"",lit,"\""],"")
+        bad_value=str_join(["\"",lit,"\""],"")
+      }
+    }:{
+      ask(str_join([fname," gives ",back,": what is \"",result,"\" in it?"],""))
+    }
+  }
+  // the examples: the parameter of the words as the sentence says, the others with several values each
+  pv:=part_values(how,pt,number)
+  ?len(pv)==0{ask(str_join([get(ps,at)," is ",pt,": what is a ",part," without it, and one with it?"],""))}
+  cases:=[]
+  turn:=0
+  @turn<3{
+    %v~pv{
+      call:=[]
+      j:=0
+      @j<len(ps){
+        ?j==at{call=push(call,v)}:{
+          others:=examples(get(ts,j))
+          ?len(others)==0{ask(str_join([get(ps,j)," is ",get(ts,j),": what is an example of it?"],""))}
+          call=push(call,get(others,turn-turn/len(others)*len(others)))
+        }
+        j=j+1
+      }
+      c:=str_join(call,",")
+      ?source.has(cases,c)==false{cases=push(cases,c)}
+    }
+    turn=turn+1
+  }
+  kit:=module_name(text)
+  test:=make_test(kit,fname,said,cases,check)
+  lyn:=sys.full("/proc/self/exe")
+  work:=sys.own_tmp("lyn_words")
+  as_is:=try(lyn,work,"as_is",file,text,test)
+  broken:=try(lyn,work,"broken",file,broke(text,f,bad_value),test)
+  r=sys.line(str_join(["the rule: ",said],""))
+  r=sys.line(str_join(["  ",get(ps,at)," of ",fname," is \"",part,"\"; ",fname,check," is what it may not give"],""))
+  r=sys.line("the test:")
+  %l~str_split(test,"\n"){?l!=""{r=sys.line(str_concat("  | ",l))}}
+  r=sys.line(str_join(["the case that passes, with ",fname," as it is: ",first_line(as_is)],""))
+  r=sys.line(str_join(["the case that fails, with a ",fname," that breaks the rule (it gives ",bad_value,"): ",first_line(broken)],""))
+  ?first_line(broken)=="ok"{
+    r=sys.line("this test does not see a function that breaks the rule: it is not proposed")
+    exit(1)
+  }
+  ?first_line(as_is)!="ok"{r=sys.line(str_join([fname," as it is does not follow the sentence: the test fails now. The function or the sentence is wrong"],""))}
+  ?yes==false{
+    r=sys.line("nothing was written: --yes writes this test, with the sentence at its top")
+    ?first_line(as_is)!="ok"{exit(1)}
+    exit(0)
+  }
+  out:=sys.join(sys.folder(file),str_concat(fname,"_words.lyn"))
+  ?len(rest)==4{out=get(rest,3)}
+  ?sys.there(out){r=sys.fail(str_join(["words: ",out," is there already: say another OUT"],""))}
+  w:=write_file(out,test)
+  r=sys.line(str_concat("written: ",out))
+  ?first_line(as_is)!="ok"{exit(1)}
+}
+/// a question to the person, and the program ends with 2: it does not guess
+f/ask(q:S)>U/io{
+  r:=sys.line(str_concat("question: ",q))
+  exit(2)
+}
+/// [how, part, number, must|cannot, result]: how is without, with, below or above; [""] when it is not one of those forms
+f/parse(said:S)>L[S]{
+  s:=str_lower(str_trim(said))
+  ?str_slice(s,str_len(s)-1,str_len(s))=="."{s=str_slice(s,0,str_len(s)-1)}
+  ws:=[]
+  %w~str_split(s," "){?w!=""{ws=push(ws,w)}}
+  // the verb and what comes after it
+  v:=-1
+  must:=""
+  skip:=0
+  i:=0
+  @i<len(ws) and v<0{
+    w:=get(ws,i)
+    nx:=""
+    ?i+1<len(ws){nx=get(ws,i+1)}
+    ?w=="cannot" and nx=="be"{
+      v=i
+      must="cannot"
+      skip=2
+    }
+    ?w=="must" and nx=="not" and i+2<len(ws) and get(ws,i+2)=="be"{
+      v=i
+      must="cannot"
+      skip=3
+    }
+    ?w=="must" and nx=="be" and v<0{
+      v=i
+      must="must"
+      skip=2
+    }
+    ?w=="is" and nx=="never" and i+2<len(ws) and get(ws,i+2)=="be"{
+      v=i
+      must="cannot"
+      skip=3
+    }
+    i=i+1
+  }
+  ?v<1 or v+skip>=len(ws){^[""]}
+  result:=str_join(slice(ws,v+skip,len(ws))," ")
+  // a result in words of the person keeps their case
+  orig:=[]
+  %w~str_split(str_trim(said)," "){?w!=""{orig=push(orig,w)}}
+  ?len(orig)==len(ws){
+    result=str_join(slice(orig,v+skip,len(orig))," ")
+    ?str_slice(result,str_len(result)-1,str_len(result))=="."{result=str_slice(result,0,str_len(result)-1)}
+  }
+  head:=slice(ws,0,v)
+  // without / with no / with PART [below|above N]
+  j:=0
+  @j<len(head){
+    w:=get(head,j)
+    ?w=="without" or w=="with" or w=="whose"{
+      how:="with"
+      from:=j+1
+      ?w=="without"{how="without"}
+      ?w=="with" and from<len(head) and get(head,from)=="no"{
+        how="without"
+        from=from+1
+      }
+      ?from<len(head) and (get(head,from)=="a" or get(head,from)=="an"){from=from+1}
+      rest:=slice(head,from,len(head))
+      b:=0
+      @b<len(rest){
+        x:=get(rest,b)
+        ?(x=="below" or x=="under" or x=="above" or x=="over") and b+1<len(rest) and b>0{
+          n:=get(rest,b+1)
+          ?number_written(n)==false{^[""]}
+          dir:="below"
+          ?x=="above" or x=="over"{dir="above"}
+          ^[dir,str_join(slice(rest,0,b)," "),n,must,result]
+        }
+        b=b+1
+      }
+      ?len(rest)==0{^[""]}
+      ^[how,str_join(rest," "),"",must,result]
+    }
+    j=j+1
+  }
+  ^[""]
+}
+f/slice(xs:L[S],a:I,b:I)>L[S]{
+  out:=[]
+  i:=a
+  @i<b and i<len(xs){
+    out=push(out,get(xs,i))
+    i=i+1
+  }
+  ^out
+}
+f/number_written(s:S)>B{
+  ?s==""{^false}
+  i:=0
+  dot:=0
+  @i<str_len(s){
+    c:=str_slice(s,i,i+1)
+    ?c=="."{dot=dot+1}:{?str_contains("0123456789",c)==false{^false}}
+    i=i+1
+  }
+  ^dot<=1
+}
+/// the same word for a person and for a name: without case, _, - or spaces, and one s at the end
+f/plain(s:S)>S{
+  t:=str_replace(str_replace(str_replace(str_lower(s),"_",""),"-","")," ","")
+  ?str_len(t)>3 and str_slice(t,str_len(t)-1,str_len(t))=="s"{t=str_slice(t,0,str_len(t)-1)}
+  ^t
+}
+/// true when the name of a parameter or function says the words
+f/alike(name:S,words:S)>B{
+  n:=plain(name)
+  w:=plain(words)
+  ?w==""{^false}
+  ?n==w{^true}
+  // is_vip and vip, deposit_list and deposits
+  ^str_contains(n,w) and str_len(w)>=3
+}
+/// the text written in the function that is the words, without case; ""
+f/text_in(body:S,words:S)>S{
+  %t~texts_in(body){
+    inner:=str_slice(t,1,str_len(t)-1)
+    ?str_lower(inner)==str_lower(words){^inner}
+  }
+  ^""
+}
+/// the texts written in a function, with their quotes
+f/texts_in(body:S)>L[S]{
+  out:=[]
+  i:=0
+  n:=str_len(body)
+  @i<n{
+    ?str_slice(body,i,i+1)=="\""{
+      j:=i+1
+      @j<n and str_slice(body,j,j+1)!="\""{
+        ?str_slice(body,j,j+1)=="\\"{j=j+1}
+        j=j+1
+      }
+      t:=str_slice(body,i,j+1)
+      ?source.has(out,t)==false{out=push(out,t)}
+      i=j+1
+    }:{i=i+1}
+  }
+  ^out
+}
+/// the values of the parameter of the words: without it, with it, or below or above the number
+f/part_values(how:S,t:S,n:S)>L[S]{
+  ?how=="without"{
+    ?t=="I"{^["0"]}
+    ?t=="F"{^["0.0"]}
+    ?t=="S"{^["\"\""]}
+    ?t=="B"{^["false"]}
+    ?str_find(t,"L[")==0{^["[]"]}
+    ^[]
+  }
+  ?how=="with"{
+    ?t=="I"{^["5","1000"]}
+    ?t=="F"{^["5.5","1000.0"]}
+    ?t=="S"{^["\"x\"","\"a longer text\""]}
+    ?t=="B"{^["true"]}
+    ?t=="L[I]"{^["[5]","[1000,2000]"]}
+    ?t=="L[F]"{^["[5.5]","[1000.0,2000.0]"]}
+    ?t=="L[S]"{^["[\"x\"]","[\"a\",\"b\"]"]}
+    ^[]
+  }
+  dec:=str_contains(n,".")
+  ?t=="F" and dec==false{n=str_concat(n,".0")}
+  ?t=="I" and dec{^[]}
+  ?how=="below"{
+    ?t=="I"{^[str_int(whole(n)-1),"0"]}
+    ^[str_join([n,"-0.5"],""),"0.0"]
+  }
+  ?t=="I"{^[str_int(whole(n)+1),str_int(whole(n)*10+1)]}
+  ^[str_join([n,"+0.5"],""),str_join([n,"*10.0"],"")]
+}
+f/whole(s:S)>I{
+  n:=0
+  #sys.int(s){Some(v)>{n=v} None>{n=0}}
+  ^n
+}
+/// a few values of a type, for the parameters that the sentence does not speak of
+f/examples(t:S)>L[S]{
+  ?t=="I"{^["0","1","1000"]}
+  ?t=="F"{^["0.0","1.5","1000.0"]}
+  ?t=="S"{^["\"\"","\"a\"","\"Ana Ruiz\""]}
+  ?t=="B"{^["true","false"]}
+  ?t=="L[I]"{^["[]","[5]","[1000,2000]"]}
+  ?t=="L[F]"{^["[]","[5.5]","[1000.0,2000.0]"]}
+  ?t=="L[S]"{^["[]","[\"a\"]","[\"a\",\"b\"]"]}
+  ^[]
+}
+f/module_name(text:S)>S{
+  %l~str_split(text,"\n"){
+    t:=str_trim(l)
+    ?str_find(t,"m/")==0{^str_slice(t,2,str_len(t))}
+  }
+  ^""
+}
+f/make_test(kit:S,fname:S,said:S,cases:L[S],check:S)>S{
+  out:=[str_concat("// words: ",said),"// expect: ok","// limit: 20",str_join(["// This test is the sentence above, for ",kit,".",fname,": lyn words wrote it, and a person accepted it. Keep them together."],""),str_join(["m/",fname,"_words"],""),str_concat("i/",kit),"f/main()>U/io{","  bad:=0"]
+  %c~cases{
+    call:=str_join([kit,".",fname,"(",c,")"],"")
+    out=push(out,str_join(["  ?",call,check,"{"],""))
+    out=push(out,str_join(["    print(\"FAIL ",escape(call)," breaks: ",escape(said),"\")"],""))
+    out=push(out,"    bad=1")
+    out=push(out,"  }")
+  }
+  out=push(out,"  ?bad==0{print(\"ok\")}")
+  out=push(out,"}")
+  ^str_concat(str_join(out,"\n"),"\n")
+}
+f/escape(s:S)>S{^str_replace(str_replace(s,"\\","\\\\"),"\"","\\\"")}
+/// the program with the function giving bad, and its lines where they were
+f/broke(text:S,f:S,bad:S)>S{
+  lines:=str_split(text,"\n")
+  first:=source.fn_first(f)-1
+  last:=source.fn_last(f)-1
+  raw:=get(lines,first)
+  cl:=source.code(raw)
+  q:=str_find(cl,")>")
+  b:=q+str_find(str_slice(cl,q,str_len(cl)),"{")
+  out:=[]
+  i:=0
+  @i<len(lines){
+    ?i==first{out=push(out,str_join([str_slice(raw,0,b),"{^",bad,"}"],""))}:{
+      ?i>first and i<=last{out=push(out,"")}:{out=push(out,get(lines,i))}
+    }
+    i=i+1
+  }
+  ^str_join(out,"\n")
+}
+/// runs the test beside a copy of the program, and the modules beside it
+f/try(lyn:S,work:S,name:S,file:S,program:S,test:S)>S/io,fs{
+  d:=sys.join(work,name)
+  k:=sys.mkdir(d)
+  %old~sys.names_in(d){g:=sys.unlink(sys.below(d,old))}
+  dir:=sys.folder(file)
+  %m~sys.names_in(dir){
+    ?str_slice(m,str_len(m)-4,str_len(m))==".lyn"{w:=write_file(sys.below(d,m),read_file(sys.below(dir,m)))}
+  }
+  w:=write_file(sys.below(d,sys.base(file)),program)
+  t:=sys.join(d,"words_test_now.lyn")
+  w=write_file(t,test)
+  got:=proc.run([lyn,t],[],"",30000)
+  ^get(got,1)
+}
+f/first_line(s:S)>S{
+  %l~str_split(s,"\n"){?str_trim(l)!=""{^str_trim(l)}}
+  ^""
+}
+/// each test with a sentence, under a path
+f/list(p:S)>I/io,fs{
+  ?sys.is_dir(p){
+    %n~sys.names_in(p){r:=list(sys.below(p,n))}
+    ^0
+  }
+  ?str_slice(p,str_len(p)-4,str_len(p))!=".lyn"{^0}
+  t:=read_file(p)
+  ?str_find(t,"// words: ")==0{
+    l:=get(str_split(t,"\n"),0)
+    r:=sys.line(str_join([p,": ",str_slice(l,10,str_len(l))],""))
+  }
+  ^0
 }
