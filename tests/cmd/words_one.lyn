@@ -1,20 +1,51 @@
 // expect: ok
-// limit: 10
-// #973: a clear sentence shows a case that passes and one that fails, and an unclear sentence gets a question.
+// limit: 60
+// #973: lyn words turns a sentence of a person into a Lyn test: before anything is written the person sees one case that passes (the
+// function as it is) and one that fails (a function that breaks the rule); an unclear sentence gets a question, not a guess; and the test
+// that --yes writes has the sentence at its top, where lyn words --list finds it.
 m/words_one
 i/proc
 i/sys
-f/main()>U/io{
+f/main()>U/io,fs{
   lyn:=sys.full("/proc/self/exe")
-  got:=get(proc.run([lyn,"words","a","client","without","deposits","cannot","be","VIP"],[],"",5000),1)
-  ?str_contains(got,"passes:")==false{print(str_concat("FAIL pass ",got))}
-  ?str_contains(got,"fails:")==false{print(str_concat("FAIL fail ",got))}
-  ?str_contains(got,"sentence:")==false{print(str_concat("FAIL sentence ",got))}
-  ask:=get(proc.run([lyn,"words","hello"],[],"",5000),1)
-  ?str_contains(ask,"question:")==false{print(str_concat("FAIL question ",ask))}
-  ?str_contains(got,"passes:")==true{
-    ?str_contains(got,"fails:")==true{
-      ?str_contains(ask,"question:")==true{print("ok")}
-    }
+  d:=sys.own_tmp("lyn_words_one")
+  k:=sys.mkdir(d)
+  %old~sys.names_in(d){g:=sys.unlink(sys.below(d,old))}
+  prog:=sys.join(d,"clients.lyn")
+  w:=write_file(prog,"m/clients\n.f/tier(name:S,deposits:L[I],age:I)>S{\n  total:=0\n  %d~deposits{total=total+d}\n  ?total>=1000 and age>=18{^\"VIP\"}\n  ?total>0{^\"basic\"}\n  ^\"new\"\n}\n.f/is_vip(deposits:L[I],age:I)>B{\n  ^tier(\"\",deposits,age)==\"VIP\"\n}\nf/hidden(deposits:L[I])>B{^false}\n")
+  bad:=0
+  rule:="a client without deposits cannot be VIP"
+  got:=proc.run([lyn,"words",prog,"tier",rule],[],"",30000)
+  s:=get(got,1)
+  %t~["the case that passes, with tier as it is: ok","the case that fails, with a tier that breaks the rule (it gives \"VIP\"): FAIL clients.tier(","?clients.tier(\"\",[],0)==\"VIP\"{","nothing was written"]{
+    ?str_contains(s,t)==false{bad=say(str_concat("missing ",t),s)}
   }
+  out:=sys.join(d,"tier_words.lyn")
+  ?get(got,0)!="0" or sys.there(out){bad=say("it wrote without --yes",s)}
+  below:=get(proc.run([lyn,"words",prog,"is_vip","A client with age below 18 cannot be VIP."],[],"",30000),1)
+  ?str_contains(below,"the case that passes, with is_vip as it is: ok")==false or str_contains(below,"FAIL clients.is_vip([],17)")==false{bad=say("below",below)}
+  // questions, not guesses
+  %q~[["VIPs are rich","question: what has to be, and when? I do not understand \"VIPs are rich\""],["a client without money cannot be VIP","question: which parameter of tier is \"money\"? It has name (S), deposits (L[I]), age (I)"],["a client with deposits below 3 cannot be VIP","question: \"deposits below 3\": deposits is L[I]. Is it how many there are, what they add up to, or each one?"],["a client without deposits cannot be gold","question: which text of tier is \"gold\"? It gives \"VIP\", \"basic\", \"new\""]]{
+    a:=proc.run([lyn,"words",prog,"tier",get(q,0)],[],"",30000)
+    ?get(a,0)!="2" or str_contains(get(a,1),get(q,1))==false or str_contains(get(a,1),"the test:"){bad=say(get(q,0),get(a,1))}
+  }
+  hid:=proc.run([lyn,"words",prog,"hidden","a client without deposits cannot be hidden"],[],"",30000)
+  ?get(hid,0)!="2" or str_contains(get(hid,1),"question: hidden is not public: a test in another file cannot call it. May it be .f/hidden?")==false{bad=say("not public",get(hid,1))}
+  // a sentence that the function does not follow: the test fails now, and it says so
+  no:=proc.run([lyn,"words",prog,"tier","a client with deposits must be VIP"],[],"",30000)
+  ?get(no,0)!="1" or str_contains(get(no,1),"tier as it is does not follow the sentence")==false{bad=say("not followed",get(no,1))}
+  yes:=proc.run([lyn,"words","--yes",prog,"tier",rule],[],"",30000)
+  ?get(yes,0)!="0" or sys.there(out)==false{bad=say("--yes",get(yes,1))}:{
+    t:=read_file(out)
+    ?str_find(t,str_concat("// words: ",rule))!=0{bad=say("the sentence is not at the top",t)}
+    run:=proc.run([lyn,out],[],"",30000)
+    ?str_trim(get(run,1))!="ok"{bad=say("the written test",get(run,1))}
+    l:=get(proc.run([lyn,"words","--list",d],[],"",30000),1)
+    ?str_contains(l,str_join([out,": ",rule],""))==false{bad=say("--list",l)}
+  }
+  ?bad==0{print("ok")}
+}
+f/say(what:S,got:S)>I/io{
+  print(str_join(["FAIL ",what,": ",got],""))
+  ^1
 }
