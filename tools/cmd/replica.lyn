@@ -2,61 +2,210 @@ m/replica
 i/sys
 i/proc
 i/hash
-/// replica save PROGRAM OUT  the program, the version of Lyn and the result, in one file
-/// replica check OUT         run again and compare. A changed program is noticed
-f/warn(text:S)>B/io{
-  ?str_contains(text,"secret")==true{^true}
-  ?str_contains(text,env_get("HOME"))==true{^true}
-  ^false
-}
+/// replica save PROGRAM OUT [DATA...] | replica check OUT   one file with the program, its modules, its data, the version of Lyn and the result; check runs it again and compares. Time and network are forbidden, chance only with a seed
 f/main()>U/io,fs{
   r:=0
   a:=args()
-  ?len(a)<2{r=sys.fail("replica: save or check")}
-  lyn:=sys.full("/proc/self/exe")
+  ?len(a)<2{r=sys.fail("replica: save PROGRAM OUT [DATA...], or check OUT")}
   ?get(a,0)=="save"{
-    ?len(a)<3{r=sys.fail("replica: save PROGRAM OUT")}
-    path:=get(a,1)
-    ?sys.there(path)==false{r=sys.fail(str_concat("replica: ",path))}
-    text:=read_file(path)
-    ?str_contains(text,"http_")==true{r=sys.fail("replica: the network is forbidden")}
-    ver:=proc.run([lyn,"--version"],[],"",3000)
-    ran:=proc.run([lyn,path],[],"",5000)
-    sum:=hash.text(256,text)
-    body:=str_join(["replica",str_trim(get(ver,1)),sum,str_trim(get(ran,1)),text],"\n")
-    w:=write_file(get(a,2),body)
-    ?warn(text)==true{r=sys.line("replica: personal data or a secret may be inside")}
-    r=sys.line("replica: saved")
-    r=sys.line("time and chance: not recorded")
-    exit(0)
+    ?len(a)<3{r=sys.fail("replica: save PROGRAM OUT [DATA...]")}
+    r=save(get(a,1),get(a,2),rest(a,3))
+  }:{
+    ?get(a,0)=="check"{r=check(get(a,1))}:{r=sys.fail("replica: save or check")}
   }
-  ?get(a,0)=="check"{
-    out:=get(a,1)
-    ?sys.there(out)==false{r=sys.fail(str_concat("replica: ",out))}
-    lines:=str_split(read_file(out),"\n")
-    ?len(lines)<5{r=sys.fail("replica: the file is short")}
-    saved:=get(lines,2)
-    want:=get(lines,3)
-    prog:=str_join(str_split(read_file(out),"\n"),"\n")
-    /// the program starts after the fourth line
-    i:=4
-    text:=""
-    @i<len(lines){
-      ?text!=""{text=str_concat(text,"\n")}
-      text=str_concat(text,get(lines,i))
-      i=i+1
+}
+f/rest(a:L[S],n:I)>L[S]{
+  out:=[]
+  i:=n
+  @i<len(a){
+    out=push(out,get(a,i))
+    i=i+1
+  }
+  ^out
+}
+/// the modules beside the program that it takes with i/, and theirs
+f/modules(dir:S,path:S,acc:L[S])>L[S]/io,fs{
+  out:=acc
+  %line~str_split(read_file(path),"\n"){
+    t:=str_trim(line)
+    ?str_find(t,"i/")==0{
+      m:=sys.below(dir,str_concat(str_slice(t,2,str_len(t)),".lyn"))
+      seen:=false
+      %x~out{?x==m{seen=true}}
+      ?seen==false and sys.there(m){
+        out=push(out,m)
+        out=modules(dir,m,out)
+      }
     }
-    sum:=hash.text(256,text)
-    ?sum!=saved{r=sys.fail("replica: the program changed")}
-    tmp:=str_concat(out,".lyn")
-    w:=write_file(tmp,text)
-    ran:=proc.run([lyn,tmp],[],"",5000)
-    gone:=sys.unlink(tmp)
-    ?str_trim(get(ran,1))!=want{r=sys.fail("replica: the result changed")}
-    ?warn(text)==true{r=sys.line("replica: personal data or a secret may be inside")}
-    r=sys.line("replica: same bytes")
-    r=sys.line("a second computer was not tried")
-    exit(0)
   }
-  r=sys.fail("replica: save or check")
+  ^out
+}
+/// "" or what makes the result another one on another day or computer: a call of time or of the network, or chance without a seed
+f/forbidden(name:S,text:S)>S{
+  n:=0
+  seed:=str_contains(text,"random_seed(")
+  %line~str_split(text,"\n"){
+    n=n+1
+    code:=line
+    k:=str_find(code,"///")
+    ?k>=0{code=str_slice(code,0,k)}
+    where:=str_join([name,":",str_int(n),": "],"")
+    %w~["now_ms(","sys.now(","sleep_ms("]{?str_contains(code,w){^str_join([where,"time is forbidden: ",w],"")}}
+    %w~["http_get(","http.","web.","net.","dns.","tls.","ai.ask(","pg_eval(","pg_ask(","sql_ask("]{?str_contains(code,w){^str_join([where,"the network is forbidden: ",w],"")}}
+    %w~["proc.","sh_eval("]{?str_contains(code,w){^str_join([where,"another program is forbidden, its answer is not in the replica: ",w],"")}}
+    ?seed==false{%w~["random_int(","sample_","measure(","measure_shots(","pqc.random("]{?str_contains(code,w){^str_join([where,"chance without random_seed is forbidden: ",w],"")}}}
+  }
+  ^""
+}
+/// the seed that the program writes, or none
+f/chance(texts:L[S])>S{
+  %t~texts{
+    k:=str_find(t,"random_seed(")
+    ?k>=0{
+      rest_of:=str_slice(t,k+12,str_len(t))
+      e:=str_find(rest_of,")")
+      ?e>0{^str_concat("seed ",str_slice(rest_of,0,e))}
+    }
+  }
+  ^"none"
+}
+/// where personal data or a secret may be: file and line, never the value
+f/warnings(name:S,text:S)>L[S]/io{
+  out:=[]
+  env:=sys.environment()
+  n:=0
+  %line~str_split(text,"\n"){
+    n=n+1
+    where:=str_join(["warn ",name,":",str_int(n),": "],"")
+    low:=str_lower(line)
+    %w~["secret","password","passwd","token","api_key","apikey","private key"]{?str_contains(low,w){out=push(out,str_join([where,"a word of secrets (",w,")"],""))}}
+    home:=env_get("HOME")
+    ?str_len(home)>1 and str_contains(line,home){out=push(out,str_concat(where,"the home folder of the person"))}
+    at:=str_find(line,"@")
+    ?at>0{?str_contains(str_slice(line,at,str_len(line)),"."){out=push(out,str_concat(where,"what looks like an e-mail"))}}
+    %e~env{
+      k:=str_find(e,"=")
+      ?k>0{
+        key:=str_slice(e,0,k)
+        v:=str_slice(e,k+1,str_len(e))
+        ?str_contains(" PATH PWD OLDPWD SHELL TERM LANG HOME SHLVL LYN_ROOT _ ",str_join([" ",key," "],""))==false and str_find(key,"LC_")!=0{
+          ?(str_len(v)>=8 or (key=="USER" and str_len(v)>=3)) and str_contains(v,"/")==false and str_contains(line,v){out=push(out,str_join([where,"the value of ",key],""))}
+        }
+      }
+    }
+  }
+  ^out
+}
+/// the program and its files in a folder of their own, run there: [exit, what it wrote]
+f/run(names:L[S],texts:L[S])>L[S]/io,fs{
+  d:=sys.own_tmp("lyn_replica_run")
+  i:=0
+  @i<len(names){
+    p:=sys.below(d,get(names,i))
+    gone:=sys.unlink(p)
+    w:=write_file(p,get(texts,i))
+    i=i+1
+  }
+  lyn:=sys.full("/proc/self/exe")
+  got:=proc.run([lyn,"env","-C",d,lyn,get(names,0)],[],"",60000)
+  i=0
+  @i<len(names){
+    gone:=sys.unlink(sys.below(d,get(names,i)))
+    i=i+1
+  }
+  ^got
+}
+f/version()>S/io{
+  lyn:=sys.full("/proc/self/exe")
+  ^str_trim(get(proc.run([lyn,"--version"],[],"",5000),1))
+}
+f/save(prog:S,out:S,data:L[S])>I/io,fs{
+  r:=0
+  ?sys.there(prog)==false{r=sys.fail(str_concat("replica: ",prog))}
+  paths:=modules(sys.folder(prog),prog,[prog])
+  %p~data{
+    ?sys.there(p)==false or sys.is_dir(p){r=sys.fail(str_concat("replica: no file ",p))}
+    paths=push(paths,p)
+  }
+  names:=[]
+  texts:=[]
+  %p~paths{
+    base:=sys.base(p)
+    %x~names{?x==base{r=sys.fail(str_concat("replica: two files with the name ",base))}}
+    names=push(names,base)
+    texts=push(texts,read_file(p))
+  }
+  i:=0
+  @i<len(names){
+    ?str_slice(get(names,i),str_len(get(names,i))-4,str_len(get(names,i)))==".lyn"{
+      why:=forbidden(get(names,i),get(texts,i))
+      ?why!=""{r=sys.fail(str_concat("replica: ",why))}
+    }
+    i=i+1
+  }
+  one:=run(names,texts)
+  two:=run(names,texts)
+  ?get(one,0)!=get(two,0) or get(one,1)!=get(two,1){r=sys.fail("replica: two runs gave two results: something of time or chance that is not recorded")}
+  head:=["lyn replica 1",str_concat("version ",version()),str_concat("chance ",chance(texts)),str_concat("exit ",get(one,0))]
+  i=0
+  @i<len(names){
+    head=push(head,str_join(["file",get(names,i),hash.text(256,get(texts,i)),str_int(str_len(get(texts,i)))]," "))
+    i=i+1
+  }
+  head=push(head,str_join(["result",hash.text(256,get(one,1)),str_int(str_len(get(one,1)))]," "))
+  body:=str_join(texts,"")
+  w:=write_file(out,str_join([str_join(head,"\n"),"\n\n",body,get(one,1)],""))
+  r=sys.line(str_join(["replica: saved ",out,": ",str_int(len(names))," files, exit ",get(one,0),", chance: ",chance(texts)],""))
+  i=0
+  @i<len(names){
+    %x~warnings(get(names,i),get(texts,i)){r=sys.line(x)}
+    i=i+1
+  }
+  ^0
+}
+f/check(out:S)>I/io,fs{
+  r:=0
+  ?sys.there(out)==false{r=sys.fail(str_concat("replica: ",out))}
+  all:=read_file(out)
+  k:=str_find(all,"\n\n")
+  ?k<0 or str_find(all,"lyn replica 1\n")!=0{r=sys.fail("replica: this is no replica")}
+  head:=str_split(str_slice(all,0,k),"\n")
+  at:=k+2
+  names:=[]
+  texts:=[]
+  want:=""
+  exit_was:=""
+  saved_with:=""
+  %line~head{
+    f:=str_split(line," ")
+    ?get(f,0)=="exit"{exit_was=get(f,1)}
+    ?get(f,0)=="version"{saved_with=str_slice(line,8,str_len(line))}
+    ?get(f,0)=="file" and len(f)==4{
+      n:=sys.number(get(f,3))
+      t:=str_slice(all,at,at+n)
+      at=at+n
+      ?hash.text(256,t)!=get(f,2){r=sys.fail(str_concat("replica: changed: ",get(f,1)))}
+      names=push(names,get(f,1))
+      texts=push(texts,t)
+    }
+    ?get(f,0)=="result" and len(f)==3{
+      n:=sys.number(get(f,2))
+      want=str_slice(all,at,at+n)
+      at=at+n
+      ?hash.text(256,want)!=get(f,1){r=sys.fail("replica: changed: the result")}
+    }
+  }
+  ?at!=str_len(all){r=sys.fail("replica: changed: there is more or less than the files it names")}
+  ?len(names)==0{r=sys.fail("replica: no program")}
+  now:=version()
+  ?now!=saved_with{r=sys.line(str_join(["replica: saved with ",saved_with,", run with ",now],""))}
+  got:=run(names,texts)
+  ?get(got,0)!=exit_was or get(got,1)!=want{
+    r=sys.line(str_concat("replica: the result changed. Saved:\n",want))
+    r=sys.line(str_concat("Now:\n",get(got,1)))
+    exit(1)
+  }
+  r=sys.line(str_join(["replica: same bytes: ",str_int(len(names))," files and the result (",str_int(str_len(want))," bytes, exit ",exit_was,")"],""))
+  r=sys.line("not tried here: another computer")
+  ^0
 }

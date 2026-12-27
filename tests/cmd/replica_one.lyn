@@ -1,25 +1,94 @@
 // expect: ok
-// limit: 15
-// #975: a replica runs again with the same result, a changed program is noticed, and a secret is warned.
+// limit: 120
+// #975: a replica keeps the program, its module, its data, the version and the result. Saved from two folders with another HOME, TZ and LANG it has the same bytes; check runs it again; a changed file is noticed and named; time and the network are forbidden, chance only with a seed; a secret is warned without its value.
 m/replica_one
 i/proc
 i/sys
 f/main()>U/io,fs{
   lyn:=sys.full("/proc/self/exe")
   d:=sys.own_tmp("lyn_replica")
-  src:=sys.join(d,"h.lyn")
-  out:=sys.join(d,"h.rep")
-  w:=write_file(src,"m/h\nf/main()>U/io{print(\"secret-975\")}\n")
-  saved:=get(proc.run([lyn,"replica","save",src,out],[],"",8000),1)
-  ?str_contains(saved,"secret")==false{print(str_concat("FAIL warn ",saved))}
-  same:=get(proc.run([lyn,"replica","check",out],[],"",8000),1)
-  ?str_contains(same,"same bytes")==false{print(str_concat("FAIL same ",same))}
-  w=write_file(out,str_concat(read_file(out),"changed\n"))
-  bad:=get(proc.run([lyn,"replica","check",out],[],"",8000),1)
-  ?str_contains(bad,"changed")==false{print(str_concat("FAIL change ",bad))}
-  ?str_contains(saved,"secret")==true{
-    ?str_contains(same,"same bytes")==true{
-      ?str_contains(bad,"changed")==true{print("ok")}
+  one:=sys.join(d,"one")
+  two:=sys.join(d,"two")
+  m:=sys.mkdirs(one)
+  m=sys.mkdirs(two)
+  prog:="m/sum\ni/helper\nf/main()>U/io,fs{\n  t:=0\n  %l~str_split(read_file(\"data.csv\"),\"\\n\"){t=t+helper.n(l)}\n  print(t)\n}\n"
+  help:="m/helper\ni/sys\n.f/n(s:S)>I/io{^sys.number(s)}\n"
+  data:="5\n7\n30\n"
+  %dir~[one,two]{
+    w:=write_file(sys.join(dir,"sum.lyn"),prog)
+    w=write_file(sys.join(dir,"helper.lyn"),help)
+    w=write_file(sys.join(dir,"data.csv"),data)
+  }
+  ra:=sys.join(d,"a.rep")
+  rb:=sys.join(d,"b.rep")
+  bad:=0
+  s1:=proc.run([lyn,"env","-C",one,lyn,"replica","save","sum.lyn",ra,"data.csv"],[str_concat("HOME=",one),"TZ=UTC","LANG=C"],"",60000)
+  s2:=proc.run([lyn,"env","-C",d,lyn,"replica","save",sys.join(two,"sum.lyn"),rb,sys.join(two,"data.csv")],[str_concat("HOME=",two),"TZ=Asia/Tokyo","LANG=es_ES.UTF-8"],"",60000)
+  ?get(s1,0)!="0" or get(s2,0)!="0" or str_contains(get(s1,1),"3 files")==false{
+    print(str_join(["FAIL save ",get(s1,1)," ",get(s2,1)],""))
+    bad=1
+  }
+  ?sys.there(ra) and sys.there(rb){
+    ?read_file(ra)!=read_file(rb){
+      print("FAIL the two replicas differ")
+      bad=1
+    }
+    ?str_contains(read_file(ra),"\nexit 0\n")==false or str_contains(read_file(ra),"\n42\n")==false{
+      print(str_concat("FAIL result ",read_file(ra)))
+      bad=1
+    }
+    ?str_contains(read_file(ra),one) or str_contains(read_file(ra),two){
+      print("FAIL a folder is inside")
+      bad=1
     }
   }
+  c1:=proc.run([lyn,"replica","check",ra],[],"",60000)
+  ?get(c1,0)!="0" or str_contains(get(c1,1),"same bytes: 3 files and the result")==false{
+    print(str_concat("FAIL check ",get(c1,1)))
+    bad=1
+  }
+  w:=write_file(rb,str_replace(read_file(rb),"5\n7\n30\n","5\n7\n31\n"))
+  c2:=proc.run([lyn,"replica","check",rb],[],"",60000)
+  ?get(c2,0)=="0" or str_contains(get(c2,1),"changed: data.csv")==false{
+    print(str_concat("FAIL changed ",get(c2,1)))
+    bad=1
+  }
+  t:=sys.join(d,"time.lyn")
+  w=write_file(t,"m/time\nf/main()>U/io{print(now_ms())}\n")
+  c3:=proc.run([lyn,"replica","save",t,sys.join(d,"t.rep")],[],"",60000)
+  ?get(c3,0)=="0" or str_contains(get(c3,1),"time.lyn:2: time is forbidden")==false{
+    print(str_concat("FAIL time ",get(c3,1)))
+    bad=1
+  }
+  n:=sys.join(d,"net.lyn")
+  w=write_file(n,"m/net\nf/main()>U/io,net{print(http_get(\"http://example.org\"))}\n")
+  c4:=proc.run([lyn,"replica","save",n,sys.join(d,"n.rep")],[],"",60000)
+  ?get(c4,0)=="0" or str_contains(get(c4,1),"the network is forbidden")==false{
+    print(str_concat("FAIL network ",get(c4,1)))
+    bad=1
+  }
+  luck:=sys.join(d,"luck.lyn")
+  w=write_file(luck,"m/luck\nf/main()>U/io{print(random_int(1,100))}\n")
+  c5:=proc.run([lyn,"replica","save",luck,sys.join(d,"l.rep")],[],"",60000)
+  ?get(c5,0)=="0" or str_contains(get(c5,1),"chance without random_seed is forbidden")==false{
+    print(str_concat("FAIL chance ",get(c5,1)))
+    bad=1
+  }
+  w=write_file(luck,"m/luck\nf/main()>U/io{\n  random_seed(7)\n  print(random_int(1,100))\n}\n")
+  lr:=sys.join(d,"l.rep")
+  c6:=proc.run([lyn,"replica","save",luck,lr],[],"",60000)
+  c7:=proc.run([lyn,"replica","check",lr],[],"",60000)
+  ?get(c6,0)!="0" or str_contains(get(c6,1),"chance: seed 7")==false or get(c7,0)!="0"{
+    print(str_join(["FAIL seed ",get(c6,1)," ",get(c7,1)],""))
+    bad=1
+  }
+  sec:=sys.join(d,"sec.lyn")
+  w=write_file(sec,"m/sec\nf/main()>U/io{\n  print(\"tk-975-very-private\")\n  print(\"password=hunter2\")\n}\n")
+  c8:=proc.run([lyn,"replica","save",sec,sys.join(d,"s.rep")],["REPLICA_TOKEN=tk-975-very-private"],"",60000)
+  s8:=get(c8,1)
+  ?str_contains(s8,"warn sec.lyn:3: the value of REPLICA_TOKEN")==false or str_contains(s8,"warn sec.lyn:4: a word of secrets (password)")==false or str_contains(s8,"hunter2") or str_contains(s8,"tk-975"){
+    print(str_concat("FAIL secret ",s8))
+    bad=1
+  }
+  ?bad==0{print("ok")}
 }

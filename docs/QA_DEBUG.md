@@ -8,7 +8,7 @@ lyn memory put SOURCE MARK TEXT  # keep a remembered text with its mark. erase S
 lyn undo FILE                    # a write that fails half way is undone. --ask marks an action with no undo
 lyn whatif FILE OLD NEW          # one text changed. A write, the network or a process is blocked
 lyn assume FILE                  # /// assume lines, with the place and the reason. Not Verified
-lyn replica save PROGRAM OUT     # the program, the version and the result. check runs it again
+lyn replica save PROGRAM OUT [DATA...]  # program, modules, data, version, result in one file; check runs it again (docs/REPLICA.md)
 lyn qa -k 553 -t 5 -j 2 tests    # filter by path text, seconds per run, jobs
 lyn grep [-ivwnclqhrEFo] PATTERN [PATH...]  
 lyn debug app.lyn                # stop at the first statement
