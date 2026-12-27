@@ -1,28 +1,95 @@
 m/contract
 i/sys
-/// contract OLD NEW USE       a removed used column fails and names the user. A new column does not
-f/main()>U/io,fs{
+i/contract
+/// contract OLD NEW PROGRAM...   a column removed or changed in NEW fails, with the programs that use it; a new one breaks nobody. contract --data CONTRACT DATA...: the rows that break it
+f/main()>U/io,fs,ffi{
   r:=0
   a:=args()
-  ?len(a)<3{r=sys.fail("contract: old, new and use")}
-  old:=read_file(get(a,0))
-  neu:=read_file(get(a,1))
-  use:=read_file(get(a,2))
-  cols:=str_split(str_trim(use),"\n")
-  i:=0
-  bad:=false
-  @i<len(cols){
-    col:=str_trim(get(cols,i))
-    ?col!=""{
-      ?str_contains(old,col)==true{
-        ?str_contains(neu,col)==false{
-          bad=true
-          r=sys.line(str_join(["removed",col,"used by",get(a,2)]," "))
-        }
+  ?len(a)<2{r=sys.fail("contract: OLD NEW PROGRAM..., or --data CONTRACT DATA...")}
+  ?get(a,0)=="--data"{
+    ?len(a)<3{r=sys.fail("contract: --data CONTRACT DATA...")}
+    c:=read_text(get(a,1))
+    bad:=0
+    i:=2
+    @i<len(a){
+      %p~contract.problems(c,read_text(get(a,i)),get(a,i)){
+        r=sys.line(p)
+        bad=bad+1
       }
+      i=i+1
     }
+    ?bad>0{
+      r=sys.line(str_join(["contract: ",str_int(bad)," of the data break it"],""))
+      exit(1)
+    }
+    r=sys.line("contract: the data follow it")
+  }:{
+    ?len(a)<3{r=sys.fail("contract: OLD NEW PROGRAM...")}
+    old:=contract.columns(read_text(get(a,0)),get(a,0))
+    neu:=contract.columns(read_text(get(a,1)),get(a,1))
+    files:=[]
+    i:=2
+    @i<len(a){
+      files=programs(get(a,i),files)
+      i=i+1
+    }
+    on:=contract.texts(get(old,0))
+    nn:=contract.texts(get(neu,0))
+    broken:=0
+    j:=0
+    @j<len(on){
+      name:=get(on,j)
+      k:=place(nn,name)
+      was:=contract.rule(old,j)
+      what:=""
+      ?k<0{what=str_join(["removed ",name," (",was,")"],"")}:{
+        now:=contract.rule(neu,k)
+        ?now!=was{what=str_join(["changed ",name," from ",was," to ",now],"")}
+      }
+      ?what!=""{
+        users:=using(files,name)
+        ?len(users)>0{
+          r=sys.line(str_join([what,": used by ",str_join(users,", ")],""))
+          broken=broken+1
+        }:{r=sys.line(str_concat(what,": nobody uses it"))}
+      }
+      j=j+1
+    }
+    %name~nn{?place(on,name)<0{r=sys.line(str_join(["added ",name,": nobody breaks"],""))}}
+    ?broken>0{
+      r=sys.line(str_join(["contract: ",str_int(broken)," columns that are used were removed or changed"],""))
+      exit(1)
+    }
+    r=sys.line(str_join(["contract: ok for ",str_int(len(files))," programs"],""))
+  }
+}
+f/read_text(p:S)>S/io,fs{
+  r:=0
+  ?sys.there(p)==false{r=sys.fail(str_concat("contract: ",p))}
+  ^read_file(p)
+}
+f/place(xs:L[S],x:S)>I{
+  i:=0
+  @i<len(xs){
+    ?get(xs,i)==x{^i}
     i=i+1
   }
-  ?bad==true{exit(1)}
-  r=sys.line("contract: ok")
+  ^0-1
+}
+/// the .lyn files of a path: itself, or all those below a folder
+f/programs(p:S,acc:L[S])>L[S]/io,fs{
+  out:=acc
+  r:=0
+  ?sys.there(p)==false{r=sys.fail(str_concat("contract: ",p))}
+  ?sys.is_dir(p){
+    %n~sys.names_in(p){out=programs(sys.below(p,n),out)}
+  }:{?str_slice(p,str_len(p)-4,str_len(p))==".lyn"{out=push(out,p)}}
+  ^out
+}
+/// the programs that write the name of the column as a text: "name"
+f/using(files:L[S],name:S)>L[S]/io,fs{
+  out:=[]
+  q:=str_join(["\"",name,"\""],"")
+  %f~files{?str_contains(read_file(f),q){out=push(out,f)}}
+  ^out
 }

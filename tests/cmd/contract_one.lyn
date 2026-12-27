@@ -1,26 +1,79 @@
 // expect: ok
-// limit: 10
-// #969: removing a used column fails and names the user. Adding a column does not.
+// limit: 60
+// #969: removing a used column or changing its type fails and names the programs that use it; a new column breaks nobody; data that break the contract are rejected by lyn contract --data and when the program reads them (std/contract.lyn).
 m/contract_one
 i/proc
 i/sys
 f/main()>U/io,fs{
   lyn:=sys.full("/proc/self/exe")
   d:=sys.own_tmp("lyn_contract")
-  old:=sys.join(d,"old")
-  neu:=sys.join(d,"new")
-  add:=sys.join(d,"add")
-  use:=sys.join(d,"use")
-  w:=write_file(old,"id\nname\n")
-  w=write_file(neu,"id\n")
-  w=write_file(add,"id\nname\nage\n")
-  w=write_file(use,"name\n")
-  bad:=get(proc.run([lyn,"contract",old,neu,use],[],"",5000),1)
-  ?str_contains(bad,"name")==false{print(str_concat("FAIL removed ",bad))}
-  ?str_contains(bad,use)==false{print(str_concat("FAIL user ",bad))}
-  good:=get(proc.run([lyn,"contract",old,add,use],[],"",5000),1)
-  ?str_contains(good,"contract: ok")==false{print(str_concat("FAIL add ",good))}
-  ?str_contains(bad,"name")==true{
-    ?str_contains(good,"contract: ok")==true{print("ok")}
+  apps:=sys.join(d,"apps")
+  m:=sys.mkdirs(apps)
+  old:=sys.join(d,"old.contract")
+  gone:=sys.join(d,"gone.contract")
+  typed:=sys.join(d,"typed.contract")
+  add:=sys.join(d,"add.contract")
+  w:=write_file(old,"# people, from team A\nid I required\nname S required\nage I 0..150\nnote S\n")
+  w=write_file(gone,"id I required\nage I 0..150\nnote S\n")
+  w=write_file(typed,"id I required\nname S required\nage S\n")
+  w=write_file(add,"id I required\nname S required\nage I 0..150\nnote S\nemail S\n")
+  pay:=sys.join(apps,"pay.lyn")
+  mail:=sys.join(apps,"mail.lyn")
+  w=write_file(pay,"m/pay\ni/contract\nf/main()>U/io,fs,ffi{\n  rows:=contract.rows(get(args(),0),get(args(),1))\n  print(contract.cell(get(rows,0),get(rows,1),\"name\"))\n  print(contract.cell(get(rows,0),get(rows,1),\"age\"))\n}\n")
+  w=write_file(mail,"m/mail\nf/main()>U/io{print(\"name\")}\n")
+  bad:=0
+  r1:=proc.run([lyn,"contract",old,gone,apps],[],"",20000)
+  s1:=get(r1,1)
+  ?get(r1,0)=="0" or str_contains(s1,"removed name (S required): used by ")==false or str_contains(s1,"pay.lyn")==false or str_contains(s1,"mail.lyn")==false{
+    print(str_concat("FAIL removed ",s1))
+    bad=1
   }
+  r2:=proc.run([lyn,"contract",old,typed,apps],[],"",20000)
+  s2:=get(r2,1)
+  ?get(r2,0)=="0" or str_contains(s2,"changed age from I 0..150 to S: used by ")==false or str_contains(s2,"removed note (S): nobody uses it")==false{
+    print(str_concat("FAIL changed ",s2))
+    bad=1
+  }
+  r3:=proc.run([lyn,"contract",old,add,apps],[],"",20000)
+  s3:=get(r3,1)
+  ?get(r3,0)!="0" or str_contains(s3,"added email: nobody breaks")==false or str_contains(s3,"contract: ok for 2 programs")==false{
+    print(str_concat("FAIL added ",s3))
+    bad=1
+  }
+  good:=sys.join(d,"good.csv")
+  broke:=sys.join(d,"broke.csv")
+  w=write_file(good,"id,name,age,note,extra\n1,Ana,34,\"two\nlines\",x\n2,Bo,7,,y\n")
+  w=write_file(broke,"id,name,age,note\n1,Ana,34,ok\n2,,abc,ok\n3,Cy,200,ok\n")
+  r4:=proc.run([lyn,"contract","--data",old,good],[],"",20000)
+  ?get(r4,0)!="0"{
+    print(str_concat("FAIL good data ",get(r4,1)))
+    bad=1
+  }
+  r5:=proc.run([lyn,"contract","--data",old,broke],[],"",20000)
+  s5:=get(r5,1)
+  %t~["broke.csv:3: name is \"\": it is required","broke.csv:3: age is \"abc\": not I","broke.csv:4: age is \"200\": above 150","3 of the data break it"]{
+    ?get(r5,0)=="0" or str_contains(s5,t)==false{
+      print(str_join(["FAIL data ",t," ",s5],""))
+      bad=1
+    }
+  }
+  ml:=sys.join(d,"ml.csv")
+  w=write_file(ml,"id,name,age,note\n1,Ana,34,\"a\nb\nc\"\n2,Bo,x,ok\n")
+  r8:=get(proc.run([lyn,"contract","--data",old,ml],[],"",20000),1)
+  ?str_contains(r8,"ml.csv:5: age is \"x\": not I")==false{
+    print(str_concat("FAIL line ",r8))
+    bad=1
+  }
+  r6:=proc.run([lyn,pay,old,good],[],"",20000)
+  ?get(r6,0)!="0" or str_contains(get(r6,1),"Ana")==false{
+    print(str_concat("FAIL run good ",get(r6,1)))
+    bad=1
+  }
+  r7:=proc.run([lyn,pay,old,broke],[],"",20000)
+  s7:=get(r7,1)
+  ?get(r7,0)=="0" or str_contains(s7,"broke.csv:3: age is \"abc\": not I")==false or str_contains(s7,"Ana"){
+    print(str_concat("FAIL run time ",s7))
+    bad=1
+  }
+  ?bad==0{print("ok")}
 }
