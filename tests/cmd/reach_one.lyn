@@ -1,0 +1,21 @@
+// expect: ok
+// limit: 10
+// #934: lyn reach shows three functions on the path and says where the value was verified.
+m/reach_one
+i/proc
+i/sys
+f/main()>U/io,fs{
+  lyn:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("lyn_reach")
+  src:=sys.join(d,"r.lyn")
+  w:=write_file(src,"m/r\nf/one(x:S)>S{^x}\nf/two(x:S)>S{^one(x)}\nf/three(x:S)>S{verify:=x ^two(x)}\nf/main()>U/io{print(three(\"v\"))}\n")
+  got:=get(proc.run([lyn,"reach",src,"x"],[],"",5000),1)
+  ?str_contains(got,"one")==false{print(str_concat("FAIL one ",got))}
+  ?str_contains(got,"two")==false{print(str_concat("FAIL two ",got))}
+  ?str_contains(got,"three")==false{print(str_concat("FAIL three ",got))}
+  ?str_contains(got,"verified at")==false{print(str_concat("FAIL verified ",got))}
+  ?str_contains(got,"pays nothing")==false{print(str_concat("FAIL off ",got))}
+  ?str_contains(got,"three")==true{
+    ?str_contains(got,"verified at")==true{print("ok")}
+  }
+}

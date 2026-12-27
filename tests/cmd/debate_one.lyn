@@ -1,0 +1,22 @@
+// expect: ok
+// limit: 10
+// #983: lyn debate writes the margin, shows both answers when they differ, and the document says both can be wrong.
+m/debate_one
+i/proc
+i/sys
+f/main()>U/io,fs{
+  lyn:=sys.full("/proc/self/exe")
+  same:=get(proc.run([lyn,"debate","10","11","1"],[],"",5000),1)
+  ?str_contains(same,"margin 1")==false{print(str_concat("FAIL margin ",same))}
+  ?str_contains(same,"agree")==false{print(str_concat("FAIL agree ",same))}
+  diff:=get(proc.run([lyn,"debate","10","14","1"],[],"",5000),1)
+  ?str_contains(diff,"10")==false{print(str_concat("FAIL a ",diff))}
+  ?str_contains(diff,"14")==false{print(str_concat("FAIL b ",diff))}
+  doc:=read_file(sys.join(env_get("LYN_ROOT"),"docs/DEBATE.md"))
+  ?str_contains(doc,"wrong in the same way")==false{print("FAIL doc")}
+  ?str_contains(same,"agree")==true{
+    ?str_contains(diff,"14")==true{
+      ?str_contains(doc,"wrong in the same way")==true{print("ok")}
+    }
+  }
+}

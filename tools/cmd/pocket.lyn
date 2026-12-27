@@ -1,0 +1,22 @@
+m/pocket
+i/sys
+i/proc
+/// pocket FILE                size and peak memory of one program. No device was measured
+f/main()>U/io,fs{
+  r:=0
+  a:=args()
+  ?len(a)<1{r=sys.fail("pocket: a program")}
+  path:=get(a,0)
+  ?sys.there(path)==false{r=sys.fail(str_concat("pocket: ",path))}
+  lyn:=sys.full("/proc/self/exe")
+  out:=str_concat(path,".aot")
+  built:=proc.run([lyn,"--aot",path,"-o",out],[],"",15000)
+  ?sys.there(out)==false{r=sys.fail(str_concat("pocket: ",get(built,1)))}
+  size:=proc.run(["wc","-c",out],[],"",3000)
+  ran:=proc.run([lyn,"stat",out],[],"",8000)
+  r=sys.line(str_concat("file ",str_trim(get(size,1))))
+  r=sys.line(str_trim(get(ran,1)))
+  r=sys.line("devices: not measured")
+  r=sys.line("later: no device was tried")
+  gone:=sys.unlink(out)
+}

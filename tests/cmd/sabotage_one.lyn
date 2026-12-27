@@ -1,0 +1,22 @@
+// expect: ok
+// limit: 10
+// #941: the same seed gives the same failure, the failure is simulated, and the report names what broke.
+m/sabotage_one
+i/proc
+i/sys
+f/main()>U/io,fs{
+  lyn:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("lyn_sabotage")
+  src:=sys.join(d,"s.lyn")
+  w:=write_file(src,"m/s\nf/main()>U/io,fs{print(read_file(\"x\"))}\n")
+  one:=get(proc.run([lyn,"sabotage","2",src],[],"",5000),1)
+  two:=get(proc.run([lyn,"sabotage","2",src],[],"",5000),1)
+  ?one!=two{print("FAIL seed")}
+  ?str_contains(one,"simulated")==false{print(str_concat("FAIL sim ",one))}
+  ?str_contains(one,"broke: read_file")==false{print(str_concat("FAIL broke ",one))}
+  ?one==two{
+    ?str_contains(one,"simulated")==true{
+      ?str_contains(one,"broke: read_file")==true{print("ok")}
+    }
+  }
+}

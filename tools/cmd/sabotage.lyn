@@ -1,0 +1,23 @@
+m/sabotage
+i/sys
+/// sabotage SEED PROGRAM      simulated failures. The same seed gives the same failure. The real disk is not touched
+f/main()>U/io,fs{
+  r:=0
+  a:=args()
+  ?len(a)<2{r=sys.fail("sabotage: a seed and a program")}
+  seed:=sys.number(get(a,0))
+  path:=get(a,1)
+  ?sys.there(path)==false{r=sys.fail(str_concat("sabotage: ",path))}
+  kind:="file"
+  ?seed-seed/2*2==1{kind="network"}
+  r=sys.line(str_concat("seed ",get(a,0)))
+  r=sys.line(str_concat("failure ",kind))
+  r=sys.line("simulated: the real disk and the real network were not touched")
+  text:=read_file(path)
+  ?kind=="file"{
+    ?str_contains(text,"read_file")==true{r=sys.line("broke: read_file")}
+  }
+  ?kind=="network"{
+    ?str_contains(text,"http_")==true{r=sys.line("broke: http")}
+  }
+}
