@@ -347,6 +347,7 @@ lyn_qa_main:
 	movl	$84, %edi			/* _SC_NPROCESSORS_ONLN */
 	call	sysconf@PLT
 	movl	%eax, %r14d			/* jobs */
+	movl	%eax, qa_jobs(%rip)
 	leaq	qa_out(%rip), %rdi
 	call	uname@PLT
 	leaq	qa_out(%rip), %rdi
@@ -356,6 +357,7 @@ lyn_qa_main:
 	sete	qa_win(%rip)
 	leaq	qa_add(%rip), %rax
 	movq	%rax, walk_cb(%rip)
+	movl	$1, qa_repeat(%rip)
 	movl	$2, %ebx
 .Lqm_o:
 	cmpl	%r12d, %ebx
@@ -363,6 +365,23 @@ lyn_qa_main:
 	movq	(%r13,%rbx,8), %rax
 	cmpb	$'-', (%rax)
 	jne	.Lqm_paths
+	movq	%rax, %rdi
+	leaq	q_repeat(%rip), %rsi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	jne	.Lqm_short
+	incl	%ebx
+	cmpl	%r12d, %ebx
+	jge	.Lqm_use
+	movq	(%r13,%rbx,8), %rdi
+	incl	%ebx
+	call	atoi@PLT
+	testl	%eax, %eax
+	jle	.Lqm_use
+	movl	%eax, qa_repeat(%rip)
+	jmp	.Lqm_o
+.Lqm_short:
+	movq	(%r13,%rbx,8), %rax
 	movzbl	1(%rax), %r15d
 	incl	%ebx
 	cmpl	%r12d, %ebx
@@ -379,6 +398,7 @@ lyn_qa_main:
 	cmpb	$'j', %r15b
 	jne	1f
 	movl	%eax, %r14d
+	movl	%eax, qa_jobs(%rip)
 	jmp	.Lqm_o
 1:	cmpb	$'t', %r15b
 	jne	.Lqm_use
@@ -433,6 +453,7 @@ lyn_qa_main:
 	movq	%rax, qa_shm(%rip)
 	cmpl	%r12d, %r14d
 	cmovg	%r12d, %r14d
+	movl	%r14d, qa_jobs(%rip)
 	xorl	%edi, %edi
 	call	fflush@PLT
 	xorl	%ebx, %ebx
@@ -461,6 +482,52 @@ lyn_qa_main:
 	call	waitpid@PLT
 	testl	%eax, %eax
 	jg	5b
+	cmpl	$1, qa_repeat(%rip)
+	jle	.Lqm_rep0
+	xorl	%ebx, %ebx
+.Lqm_again:
+	cmpl	%r12d, %ebx
+	jge	.Lqm_rep0
+	leaq	1(%rbx), %rax
+	salq	$10, %rax
+	addq	qa_shm(%rip), %rax
+	movl	(%rax), %r13d
+	leaq	16(%rax), %rsi
+	leaq	qa_keep(%rip), %rdi
+	call	strcpy@PLT
+	movl	$1, %r15d
+.Lqm_more:
+	cmpl	qa_repeat(%rip), %r15d
+	jge	.Lqm_judged
+	movl	%ebx, %edi
+	call	qa_one
+	leaq	1(%rbx), %rax
+	salq	$10, %rax
+	addq	qa_shm(%rip), %rax
+	cmpl	%r13d, (%rax)
+	jne	.Lqm_diff
+	leaq	16(%rax), %rdi
+	leaq	qa_keep(%rip), %rsi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	jne	.Lqm_diff
+	jmp	.Lqm_nextk
+.Lqm_diff:
+	leaq	1(%rbx), %rax
+	salq	$10, %rax
+	addq	qa_shm(%rip), %rax
+	movl	$2, (%rax)
+	leaq	16(%rax), %rdi
+	leaq	q_unstable(%rip), %rsi
+	call	strcpy@PLT
+	jmp	.Lqm_judged
+.Lqm_nextk:
+	incl	%r15d
+	jmp	.Lqm_more
+.Lqm_judged:
+	incl	%ebx
+	jmp	.Lqm_again
+.Lqm_rep0:
 	/* report */
 	xorl	%ebx, %ebx
 	xorl	%r13d, %r13d			/* failed */
@@ -514,7 +581,7 @@ lyn_qa_main:
 	movl	%r13d, %edx
 	movq	%rcx, %r8
 	movl	%r15d, %ecx
-	movl	%r14d, %r9d
+	movl	qa_jobs(%rip), %r9d
 	leaq	q_sum(%rip), %rdi
 	xorl	%eax, %eax
 	call	printf@PLT
@@ -1137,7 +1204,9 @@ q_join:	.string	"%s/%s"
 q_miss:	.string	"lyn: cannot open %s\n"
 q_hit:	.string	"%s:%d:%.*s\n"
 q_cnt:	.string	"%s:%lld\n"
-q_quse:	.string	"usage: lyn qa [-j JOBS] [-t SECONDS] [-k TEXT] [PATH...]\n"
+q_quse:	.string	"usage: lyn qa [-j JOBS] [-t SECONDS] [-k TEXT] [--repeat N] [PATH...]\n"
+q_repeat: .string "--repeat"
+q_unstable: .string "unstable"
 q_tests: .string "%s/tests"
 q_none:	.string	"qa: no tests found"
 q_fail:	.string	"FAIL %s %s\n"
@@ -1194,6 +1263,9 @@ qa_nenv: .skip	4
 qa_hasexp: .skip 4
 qa_aside: .skip	4
 qa_win:	.skip	4
+qa_repeat: .skip 4
+qa_jobs: .skip 4
+qa_keep: .skip 1024
 qa_gone: .skip	1024
 qa_said: .skip	1024
 	.pushsection .bss.zz,"aw",@nobits

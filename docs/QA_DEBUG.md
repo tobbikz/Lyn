@@ -4,7 +4,9 @@
 lyn build                        # for this system, by itself (--windows, --linux: for the other one): std/x86.lyn assembles and links; src/lyn.txt says what goes in
 lyn install                      # to ~/.local, whole: lib/lyn and bin/lyn. Another place: lyn install /opt/lyn
 lyn qa                           # every test under $LYN_ROOT/tests, in parallel
+lyn qa --repeat 2 tests          # a test that changes its result is unstable, never passed. A failure is not tried again until it passes
 lyn qa -k 553 -t 5 -j 2 tests    # filter by path text, seconds per run, jobs
+lyn report [--save FILE] PROGRAM # version, system, error and the program. Paths, names and the environment are taken out. Nothing is sent
 lyn grep [-ivwnclqhrEFo] PATTERN [PATH...]  
 lyn debug app.lyn                # stop at the first statement
 lyn debug app.lyn 42 util_fn     # stop at line 42 and on entry to util_fn; after -- the arguments of the program
@@ -137,7 +139,7 @@ one, and the last line how many. They are neither passed nor failed. A test that
 A line of a test that begins with `qa-note: ` is not looked at: when the test passes, `lyn qa` says it after its last line. `check_each_rule.lyn` says so how many
 messages the checker has and how many have no program that shows them. That test fails with more than 0, so a new rule comes with its program.
 
-`tests/language` has the language, `tests/dogfood` what programs of ours found, `tests/cmd` the commands. Benchmarks: `lyn bench`.
+`tests/language` has the language, `tests/dogfood` what programs of ours found, `tests/cmd` the commands. Benchmarks: `lyn bench`. In `@post` the result is `ret` (`tests/language/ret_name.lyn`). `--check` of a file that has a saved `FILE.api` fails when a public function takes more than that saved line, unless the source says `accepts less` and the name (`tests/language/accept_less.lyn`). The naming rule is `docs/NAMES.md`. `docs/OLD.md` is a design for the value before the call; the owner has not approved it.
 
 ## Errors
 

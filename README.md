@@ -171,7 +171,7 @@ flowchart TB
 | fn / pub fn | `f/main()` · `.f/pane(…)` | |
 | return type | `>S` / `>U` | types: `U I S F B Q` |
 | effects | `/io` · `/io,fs` | |
-| contracts | `@pre{e}@post{e}@fuel{N}` | |
+| contracts | `@pre{e}@post{e}@fuel{N}` | In `@post`, the result is `ret`: `@post{ret<=100}` |
 | bind / assign | `n:=0` · `n=1` | |
 | if / else | `?cond{t}:{f}` | |
 | while | `@cond{…}` | |

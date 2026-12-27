@@ -1,0 +1,19 @@
+// expect: ok
+// limit: 10
+// #810: the library naming rule is written, and it says a rename waits for the owner.
+m/names_rule
+i/sys
+f/main()>U/io,fs{
+  root:=env_get("LYN_ROOT")
+  path:=sys.join(root,"docs/NAMES.md")
+  ?sys.there(path)==false{print("FAIL no rule")}
+  page:=read_file(path)
+  ?str_contains(page,"one verb")==false{print("FAIL verb")}
+  ?str_contains(page,"owner")==false{print("FAIL owner")}
+  ?str_contains(page,"rename")==false{print("FAIL rename")}
+  ?sys.there(path)==true{
+    ?str_contains(page,"one verb")==true{
+      ?str_contains(page,"rename")==true{print("ok")}
+    }
+  }
+}

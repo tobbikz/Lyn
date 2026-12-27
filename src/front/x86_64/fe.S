@@ -10969,12 +10969,20 @@ main:
 	cmpl	$2, %r13d
 	je	.L2064
 	movq	16(%r12), %rdi
+	movq	%rdi, less_path(%rip)
 	movl	$1, nat_checks(%rip)
 	movl	$1, mist_on(%rip)
 	call	load_pipeline
 	/* all of its functions are made: names that are nobody's are seen there */
 	leaq	32(%rsp), %rdi
 	call	vn_run
+	movq	less_path(%rip), %rdi
+	call	less_check
+	testl	%eax, %eax
+	je	.Lchk_ok
+	movl	$1, %edi
+	call	exit@PLT
+.Lchk_ok:
 	leaq	.LC257(%rip), %rdi
 	call	puts@PLT
 	movq	176(%rsp), %rbp

@@ -12,6 +12,7 @@ src/front/x86_64/names.S
 src/front/x86_64/mistakes.S
 src/front/x86_64/fmt.S
 src/front/x86_64/prune.S
+src/front/x86_64/less.S
 src/front/x86_64/image.S
 src/front/x86_64/words.S
 src/front/x86_64/syntax.S
