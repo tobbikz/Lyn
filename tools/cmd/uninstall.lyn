@@ -1,0 +1,16 @@
+m/uninstall
+i/sys
+/// uninstall PREFIX           remove PREFIX/lib/lyn and PREFIX/bin/lyn when that folder is a Lyn
+f/main()>U/io,fs{
+  r:=0
+  a:=args()
+  ?len(a)<1{r=sys.fail("uninstall: a prefix")}
+  prefix:=get(a,0)
+  home:=sys.join(prefix,"lib/lyn")
+  ?sys.there(home)==false{r=sys.fail(str_concat("uninstall: ",home))}
+  ?sys.there(sys.join(home,"src/lyn.txt"))==false{r=sys.fail(str_concat(home," is not a Lyn"))}
+  gone:=sys.remove_tree(home)
+  link:=sys.join(prefix,"bin/lyn")
+  ?sys.there(link)==true{ok:=sys.unlink(link)}
+  r=sys.line(str_concat("uninstalled ",prefix))
+}

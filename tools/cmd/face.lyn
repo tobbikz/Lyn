@@ -1,0 +1,22 @@
+m/face
+i/sys
+/// face CODE                  the text for who uses the program, and the text for who repairs it
+f/main()>U/io{
+  r:=0
+  a:=args()
+  ?len(a)<1{r=sys.fail("face: a code")}
+  code:=get(a,0)
+  user:=""
+  repair:=""
+  ?code=="missing"{
+    user="The file is not there. Check the name."
+    repair="missing: the read found no file"
+  }
+  ?code=="bad"{
+    user="The answer cannot be used. Try again."
+    repair="bad: the value did not match"
+  }
+  ?user==""{r=sys.fail(str_concat("face: ",code))}
+  r=sys.line(str_join(["user",code,user]," "))
+  r=sys.line(str_join(["repair",code,repair]," "))
+}

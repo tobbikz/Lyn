@@ -1,0 +1,32 @@
+// expect: ok
+// limit: 15
+// #809: lyn update refuses bytes that do not match, and lyn uninstall removes a Lyn prefix.
+m/update_one
+i/proc
+i/sys
+i/hash
+f/main()>U/io,fs{
+  lyn:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("lyn_update")
+  file:=sys.join(d,"new")
+  body:="lyn-update-809"
+  w:=write_file(file,body)
+  bad:=get(proc.run([lyn,"update",file,"00"],[],"",5000),1)
+  ?str_contains(bad,"do not match")==false{print(str_concat("FAIL refuse ",bad))}
+  sum:=hash.text(256,body)
+  good:=get(proc.run([lyn,"update",file,sum],[],"",5000),1)
+  ?str_contains(good,"bytes match")==false{print(str_concat("FAIL match ",good))}
+  prefix:=sys.join(d,"pre")
+  home:=sys.join(prefix,"lib/lyn")
+  made:=sys.mkdirs(sys.join(home,"src"))
+  made=sys.mkdirs(sys.join(prefix,"bin"))
+  w=write_file(sys.join(home,"src/lyn.txt"),"lyn\n")
+  w=write_file(sys.join(prefix,"bin/lyn"),"x")
+  gone:=get(proc.run([lyn,"uninstall",prefix],[],"",5000),1)
+  ?sys.there(home)==true{print(str_concat("FAIL uninstall ",gone))}
+  ?str_contains(bad,"do not match")==true{
+    ?str_contains(good,"bytes match")==true{
+      ?sys.there(home)==false{print("ok")}
+    }
+  }
+}

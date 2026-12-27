@@ -1,0 +1,22 @@
+// expect: ok
+// limit: 20
+// #982: lyn map draws from a real lyn prof run, and the same data is readable as text, not only as color.
+m/map_one
+i/proc
+i/sys
+f/main()>U/io,fs{
+  lyn:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("lyn_map")
+  src:=sys.join(d,"h.lyn")
+  w:=write_file(src,"m/h\nf/main()>U/io{print(\"hello\")}\n")
+  got:=get(proc.run([lyn,"map",src],[],"",15000),1)
+  ?str_contains(got,"lyn prof")==false{print(str_concat("FAIL prof ",got))}
+  ?str_contains(got,"main")==false{print(str_concat("FAIL text ",got))}
+  ?str_contains(got,"picture")==false{print(str_concat("FAIL picture ",got))}
+  ?str_contains(got,"#")==false{print(str_concat("FAIL letters ",got))}
+  ?str_contains(got,"lyn prof")==true{
+    ?str_contains(got,"picture")==true{
+      ?str_contains(got,"#")==true{print("ok")}
+    }
+  }
+}

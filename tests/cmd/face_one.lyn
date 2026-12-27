@@ -1,0 +1,18 @@
+// expect: ok
+// limit: 10
+// #993: the user text has no path, and the repair text is found with the same code.
+m/face_one
+i/proc
+i/sys
+f/main()>U/io{
+  lyn:=sys.full("/proc/self/exe")
+  got:=get(proc.run([lyn,"face","missing"],[],"",5000),1)
+  ?str_contains(got,"user missing")==false{print(str_concat("FAIL user ",got))}
+  ?str_contains(got,"repair missing")==false{print(str_concat("FAIL repair ",got))}
+  ?str_contains(got,"/")==true{print(str_concat("FAIL path ",got))}
+  ?str_contains(got,"user missing")==true{
+    ?str_contains(got,"repair missing")==true{
+      ?str_contains(got,"/")==false{print("ok")}
+    }
+  }
+}
