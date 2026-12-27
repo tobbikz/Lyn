@@ -1,22 +1,51 @@
 // expect: ok
-// limit: 10
-// #983: lyn debate writes the margin, shows both answers when they differ, and the document says both can be wrong.
+// limit: 60
+// #983: two functions of a program debate with std/debate.lyn. When they agree the program goes on; when they do not, it stops and shows both. lyn debate says each margin written in the code, and fails where the margin is not written; docs/DEBATE.md says both can be wrong in the same way.
 m/debate_one
 i/proc
 i/sys
 f/main()>U/io,fs{
   lyn:=sys.full("/proc/self/exe")
-  same:=get(proc.run([lyn,"debate","10","11","1"],[],"",5000),1)
-  ?str_contains(same,"margin 1")==false{print(str_concat("FAIL margin ",same))}
-  ?str_contains(same,"agree")==false{print(str_concat("FAIL agree ",same))}
-  diff:=get(proc.run([lyn,"debate","10","14","1"],[],"",5000),1)
-  ?str_contains(diff,"10")==false{print(str_concat("FAIL a ",diff))}
-  ?str_contains(diff,"14")==false{print(str_concat("FAIL b ",diff))}
-  doc:=read_file(sys.join(env_get("LYN_ROOT"),"docs/DEBATE.md"))
-  ?str_contains(doc,"wrong in the same way")==false{print("FAIL doc")}
-  ?str_contains(same,"agree")==true{
-    ?str_contains(diff,"14")==true{
-      ?str_contains(doc,"wrong in the same way")==true{print("ok")}
+  d:=sys.own_tmp("lyn_debate")
+  good:=sys.join(d,"good.lyn")
+  wrong:=sys.join(d,"wrong.lyn")
+  loose:=sys.join(d,"loose.lyn")
+  sum:="f/up(n:I)>F{\n  s:=0.0\n  i:=1\n  @i<=n{\n    s=s+1.0/to_float(i*(i+1))\n    i=i+1\n  }\n  ^s\n}\n"
+  w:=write_file(good,str_concat("m/good\ni/debate\n",str_concat(sum,"f/main()>U/io{\n  n:=1000\n  x:=debate.decimal(\"telescope\",up(n),1.0-1.0/to_float(n+1),0.000000001)\n  print(str_float(x))\n  print(debate.whole(\"gauss\",n*(n+1)/2,500500))\n}\n")))
+  w=write_file(wrong,str_concat("m/wrong\ni/debate\n",str_concat(sum,"f/main()>U/io{\n  n:=1000\n  x:=debate.decimal(\"telescope\",up(n),1.0-1.0/to_float(n),0.000000001)\n  print(\"not here\")\n}\n")))
+  w=write_file(loose,"m/loose\ni/debate\nf/main()>U/io{\n  m:=0.5\n  x:=debate.decimal(\"half\",1.0,1.2,m)\n}\n")
+  bad:=0
+  g:=proc.run([lyn,good],[],"",20000)
+  ?get(g,0)!="0" or str_contains(get(g,1),"500500")==false{
+    print(str_concat("FAIL agree ",get(g,1)))
+    bad=1
+  }
+  x:=proc.run([lyn,wrong],[],"",20000)
+  xs:=get(x,1)
+  ?get(x,0)=="0" or str_contains(xs,"not here"){
+    print(str_concat("FAIL it did not stop ",xs))
+    bad=1
+  }
+  %t~["debate telescope: they do not agree","first  0.999000999000","second 0.999","margin 1e-09"]{
+    ?str_contains(xs,t)==false{
+      print(str_join(["FAIL shows ",t," ",xs],""))
+      bad=1
     }
   }
+  listed:=proc.run([lyn,"debate",good],[],"",20000)
+  ?get(listed,0)!="0" or str_contains(get(listed,1),"good.lyn:14 margin 0.000000001 \"telescope\"")==false{
+    print(str_concat("FAIL listed ",get(listed,1)))
+    bad=1
+  }
+  l:=proc.run([lyn,"debate",loose],[],"",20000)
+  ?get(l,0)=="0" or str_contains(get(l,1),"loose.lyn:5 the margin is not written in the code: m")==false{
+    print(str_concat("FAIL loose ",get(l,1)))
+    bad=1
+  }
+  doc:=read_file(sys.join(env_get("LYN_ROOT"),"docs/DEBATE.md"))
+  ?str_contains(doc,"wrong in the same way")==false or str_contains(doc,"debate.decimal")==false{
+    print("FAIL doc")
+    bad=1
+  }
+  ?bad==0{print("ok")}
 }

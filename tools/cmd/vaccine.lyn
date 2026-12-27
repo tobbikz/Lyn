@@ -1,28 +1,110 @@
 m/vaccine
 i/sys
-/// vaccine PROGRAM OUT        save a test that repeats a failure. It does not enter tests/ without --yes
+i/proc
+/// vaccine [--yes] PROGRAM OUT [ARG...]   run PROGRAM; when it fails, OUT is a test of lyn qa that runs it again with the same input: it fails until it is fixed. Secrets stay out; tests/ only with --yes
 f/main()>U/io,fs{
   r:=0
   a:=args()
   yes:=false
-  ?len(a)<2{r=sys.fail("vaccine: a program and a place")}
-  prog:=get(a,0)
-  out:=get(a,1)
-  ?get(a,0)=="--yes"{
+  ?len(a)>0{?get(a,0)=="--yes"{
     yes=true
-    ?len(a)<3{r=sys.fail("vaccine: a program and a place")}
-    prog=get(a,1)
-    out=get(a,2)
+    a=rest(a,1)
+  }}
+  ?len(a)<2{r=sys.fail("vaccine: a program and a place")}
+  prog:=sys.full(get(a,0))
+  out:=get(a,1)
+  given:=rest(a,2)
+  ?sys.there(prog)==false{r=sys.fail(str_concat("vaccine: ",get(a,0)))}
+  root:=env_get("LYN_ROOT")
+  ?str_len(root)>1{?str_find(sys.full(out),str_concat(sys.join(root,"tests"),"/"))==0{
+    ?yes==false{r=sys.fail("vaccine: a person accepts before tests/: say --yes")}
+  }}
+  lyn:=sys.full("/proc/self/exe")
+  ran:=proc.run(join_lists([lyn,prog],given),[],"",20000)
+  ?get(ran,0)=="0"{r=sys.fail("vaccine: the program did not fail: there is nothing to repeat")}
+  env:=sys.environment()
+  argv:=["lyn",place(prog,env)]
+  hidden:=0
+  %g~given{
+    e:=hide(g,env)
+    ?e!=q(g){hidden=hidden+1}
+    argv=push(argv,e)
   }
-  ?sys.there(prog)==false{r=sys.fail(str_concat("vaccine: ",prog))}
-  text:=read_file(prog)
-  ?str_contains(text,"secret")==true{text=str_replace(text,"secret","[taken]")}
-  home:=env_get("HOME")
-  ?str_len(home)>=4{text=str_replace(text,home,"[taken]")}
-  ?str_contains(out,"/tests/")==true{
-    ?yes==false{r=sys.fail("vaccine: a person accepts before tests/")}
-  }
-  w:=write_file(out,text)
+  why:=first_line(get(ran,1))
+  why=clean(why,env)
+  t:=["// expect: ok","// limit: 30",str_concat("// vaccine: it failed with ",why),"// it passes when the program no longer fails with this input","m/vaccine_test","i/proc","i/sys","f/main()>U/io,fs{","  lyn:=sys.full(\"/proc/self/exe\")",str_join(["  got:=proc.run([",str_join(argv,","),"],[],\"\",20000)"],""),"  ?get(got,0)==\"0\"{print(\"ok\")}:{print(str_concat(\"FAIL \",get(got,1)))}","}",""]
+  w:=write_file(out,str_join(t,"\n"))
   r=sys.line(str_concat("saved ",out))
-  ?yes==false{r=sys.line("a person accepts before tests/")}
+  r=sys.line(str_concat("failure: ",why))
+  ?hidden>0{r=sys.line(str_join([str_int(hidden)," of the input kept out: read from the environment, or [taken]"],""))}
+  ?yes==false{r=sys.line("a person reads it and accepts it before it goes to tests/")}
+}
+f/rest(a:L[S],n:I)>L[S]{
+  out:=[]
+  i:=n
+  @i<len(a){
+    out=push(out,get(a,i))
+    i=i+1
+  }
+  ^out
+}
+f/join_lists(a:L[S],b:L[S])>L[S]{
+  out:=a
+  %x~b{out=push(out,x)}
+  ^out
+}
+/// a text of Lyn that is s
+f/q(s:S)>S{
+  t:=str_replace(s,"\\","\\\\")
+  t=str_replace(t,"\"","\\\"")
+  t=str_replace(t,"\n","\\n")
+  ^str_join(["\"",t,"\""],"")
+}
+/// NAME of the variable whose value is v, or ""
+f/named(v:S,env:L[S])>S{
+  ?str_len(v)<4{^""}
+  %e~env{
+    k:=str_find(e,"=")
+    ?k>0{?str_slice(e,k+1,str_len(e))==v{^str_slice(e,0,k)}}
+  }
+  ^""
+}
+/// where the program is, without the folder of the person
+f/place(p:S,env:L[S])>S{
+  %v~["LYN_ROOT","HOME"]{
+    d:=env_get(v)
+    ?str_len(d)>1{?str_find(p,str_concat(d,"/"))==0{
+      ^str_join(["sys.join(env_get(",q(v),"),",q(str_slice(p,str_len(d)+1,str_len(p))),")"],"")
+    }}
+  }
+  ^q(p)
+}
+/// one argument as Lyn: a secret is read from its variable when the test runs, a personal one is [taken]
+f/hide(g:S,env:L[S])>S{
+  n:=named(g,env)
+  ?n!=""{^str_join(["env_get(",q(n),")"],"")}
+  home:=env_get("HOME")
+  ?str_len(home)>1{?str_find(g,str_concat(home,"/"))==0{^place(g,env)}}
+  low:=str_lower(g)
+  %w~["secret","token","password","passwd","apikey","api_key","private"]{?str_contains(low,w){^q("[taken]")}}
+  ?str_contains(g,"@"){?str_contains(g,"."){^q("[taken]")}}
+  ^q(g)
+}
+f/first_line(s:S)>S{
+  %l~str_split(s,"\n"){?str_trim(l)!=""{^str_trim(l)}}
+  ^"it ended with an error"
+}
+/// the failure, without the values of the environment and the folder of the person
+f/clean(s:S,env:L[S])>S{
+  t:=s
+  %e~env{
+    k:=str_find(e,"=")
+    ?k>0{
+      v:=str_slice(e,k+1,str_len(e))
+      ?str_len(v)>=6{?str_contains(v,"/")==false{t=str_replace(t,v,str_join(["[",str_slice(e,0,k),"]"],""))}}
+    }
+  }
+  home:=env_get("HOME")
+  ?str_len(home)>1{t=str_replace(t,home,"~")}
+  ^t
 }

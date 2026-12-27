@@ -1,22 +1,61 @@
 m/pocket
 i/sys
 i/proc
-/// pocket FILE                size and peak memory of one program. No device was measured
+/// pocket [FILE]              how small a program is (file and peak memory, measured) and two devices: what Lyn needs on each, yes, no or later
 f/main()>U/io,fs{
   r:=0
   a:=args()
-  ?len(a)<1{r=sys.fail("pocket: a program")}
-  path:=get(a,0)
-  ?sys.there(path)==false{r=sys.fail(str_concat("pocket: ",path))}
   lyn:=sys.full("/proc/self/exe")
-  out:=str_concat(path,".aot")
-  built:=proc.run([lyn,"--aot",path,"-o",out],[],"",15000)
-  ?sys.there(out)==false{r=sys.fail(str_concat("pocket: ",get(built,1)))}
-  size:=proc.run(["wc","-c",out],[],"",3000)
-  ran:=proc.run([lyn,"stat",out],[],"",8000)
-  r=sys.line(str_concat("file ",str_trim(get(size,1))))
-  r=sys.line(str_trim(get(ran,1)))
-  r=sys.line("devices: not measured")
-  r=sys.line("later: no device was tried")
+  d:=sys.own_tmp("lyn_pocket_build")
+  path:=sys.join(d,"smallest.lyn")
+  w:=write_file(path,"m/smallest\nf/main()>U/io{print(1)}\n")
+  ?len(a)>0{path=get(a,0)}
+  ?sys.there(path)==false{r=sys.fail(str_concat("pocket: ",path))}
+  out:=sys.join(d,"p.aot")
   gone:=sys.unlink(out)
+  built:=proc.run([lyn,"--aot",path,"-o",out],[],"",30000)
+  ?sys.there(out)==false{r=sys.fail(str_concat("pocket: it does not build: ",get(built,1)))}
+  bytes:=get(sys.look(out,true),1)
+  gone=sys.unlink(out)
+  st:=get(proc.run([lyn,"stat",path],[],"",60000),1)
+  peak:=peak_kb(st)
+  ?peak<=0{r=sys.fail(str_concat("pocket: lyn stat did not measure it: ",st))}
+  r=sys.line(str_concat("program ",path))
+  r=sys.line(str_join(["file ",str_int(bytes)," bytes, one static x86-64 Linux binary"],""))
+  r=sys.line(str_join(["memory ",str_int(peak)," KB at its peak (lyn stat, the file row, median of 5)"],""))
+  r=device("Raspberry Pi Zero 2 W","Broadcom RP3A0: 4 Arm Cortex-A53, 64-bit Armv8-A, 1 GHz",524288,0,"Linux arm64","an arm64 code generator for the JIT and --aot, the Linux arm64 system calls in std/sys.lyn and the runtime of src/host (today only x86_64): #728",bytes,peak,"later","the program fits; the processor is the one missing, and #728 plans that port")
+  r=device("Raspberry Pi Pico","RP2040: 2 Arm Cortex-M0+, 32-bit Armv6-M (Thumb only), 133 MHz",264,2048,"none: no Linux, no memory unit","a Thumb code generator, a runtime with no system (no mmap, fork, files or JIT memory) and a peak far below 264 KB",bytes,peak,"no","the peak alone is many times its memory, and every piece of the runtime expects Linux")
+  r=sys.line("measured: this computer only. No device was run: the numbers of the devices are those of their makers")
+}
+/// peak MB of the file row of lyn stat, in KB
+f/peak_kb(st:S)>I/io{
+  %line~str_split(st,"\n"){
+    w:=proc.words(line)
+    ?len(w)>4{
+      ?get(w,0)=="file"{
+        p:=str_split(get(w,4),".")
+        whole:=sys.number(get(p,0))
+        tenth:=0
+        ?len(p)>1{tenth=sys.number(str_slice(get(p,1),0,1))}
+        ^(whole*10+tenth)*1024/10
+      }
+    }
+  }
+  ^0
+}
+f/device(name:S,cpu:S,ram:I,flash:I,os:S,needs:S,bytes:I,peak:I,say:S,why:S)>I/io{
+  r:=sys.line("")
+  r=sys.line(str_concat("device ",name))
+  r=sys.line(str_concat("  processor ",cpu))
+  r=sys.line(str_concat("  system ",os))
+  fits:="yes"
+  ?peak>ram{fits="no"}
+  r=sys.line(str_join(["  memory ",str_int(ram)," KB: the peak fits: ",fits],""))
+  ?flash>0{
+    room:="yes"
+    ?bytes/1024>flash{room="no"}
+    r=sys.line(str_join(["  storage ",str_int(flash)," KB: the file fits: ",room],""))
+  }
+  r=sys.line(str_concat("  Lyn needs ",needs))
+  ^sys.line(str_join(["  ",say,": ",why],""))
 }

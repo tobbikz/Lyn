@@ -1,6 +1,6 @@
 // expect: ok
-// limit: 20
-// #974: lyn pocket measures the file and says later, because no device was tried.
+// limit: 60
+// #974: lyn pocket measures the file and the peak of the smallest program (the same bytes that --aot writes), names two devices with their processor and what Lyn needs, and ends with later and no; docs/POCKET.md says the same.
 m/pocket_one
 i/proc
 i/sys
@@ -8,12 +8,41 @@ f/main()>U/io,fs{
   lyn:=sys.full("/proc/self/exe")
   d:=sys.own_tmp("lyn_pocket")
   src:=sys.join(d,"h.lyn")
+  bin:=sys.join(d,"h.aot")
+  gone:=sys.unlink(bin)
   w:=write_file(src,"m/h\nf/main()>U/io{print(1)}\n")
-  got:=get(proc.run([lyn,"pocket",src],[],"",15000),1)
-  ?str_contains(got,"file ")==false{print(str_concat("FAIL file ",got))}
-  ?str_contains(got,"later")==false{print(str_concat("FAIL later ",got))}
-  ?str_contains(got,"not measured")==false{print(str_concat("FAIL device ",got))}
-  ?str_contains(got,"file ")==true{
-    ?str_contains(got,"later")==true{print("ok")}
+  b:=proc.run([lyn,"--aot",src,"-o",bin],[],"",30000)
+  bytes:=get(sys.look(bin,true),1)
+  got:=get(proc.run([lyn,"pocket",src],[],"",60000),1)
+  bad:=0
+  ?bytes<1000{
+    print(str_concat("FAIL build ",get(b,1)))
+    bad=1
   }
+  ?str_contains(got,str_join(["file ",str_int(bytes)," bytes"],""))==false{
+    print(str_join(["FAIL file ",str_int(bytes)," ",got],""))
+    bad=1
+  }
+  ?str_contains(got," KB at its peak")==false or str_contains(got,"memory 0 KB")==true{
+    print(str_concat("FAIL memory ",got))
+    bad=1
+  }
+  %x~["device Raspberry Pi Zero 2 W","Cortex-A53","device Raspberry Pi Pico","Cortex-M0+","Lyn needs an arm64","Lyn needs a Thumb","later: ","no: ","No device was run"]{
+    ?str_contains(got,x)==false{
+      print(str_join(["FAIL ",x," ",got],""))
+      bad=1
+    }
+  }
+  ?str_contains(got,"memory 264 KB: the peak fits: no")==false{
+    print(str_concat("FAIL fit ",got))
+    bad=1
+  }
+  doc:=read_file(sys.join(env_get("LYN_ROOT"),"docs/POCKET.md"))
+  %x~["Raspberry Pi Zero 2 W: later","Raspberry Pi Pico: no","RP2040","RP3A0","| file |","| memory |"]{
+    ?str_contains(doc,x)==false{
+      print(str_concat("FAIL doc ",x))
+      bad=1
+    }
+  }
+  ?bad==0{print("ok")}
 }
