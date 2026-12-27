@@ -1,0 +1,33 @@
+m/assume
+i/sys
+/// assume FILE               assumptions written as /// assume, with the place and the reason
+/// assume --check FILE       the same list, and a check that only reads them
+f/main()>U/io,fs{
+  r:=0
+  a:=args()
+  check:=false
+  path:=""
+  ?len(a)<1{r=sys.fail("assume: a file")}
+  ?get(a,0)=="--check"{
+    check=true
+    ?len(a)<2{r=sys.fail("assume: a file")}
+    path=get(a,1)
+  }
+  ?get(a,0)!="--check"{path=get(a,0)}
+  ?sys.there(path)==false{r=sys.fail(str_concat("assume: ",path))}
+  lines:=str_split(read_file(path),"\n")
+  i:=0
+  n:=0
+  @i<len(lines){
+    line:=str_trim(get(lines,i))
+    ?str_find(line,"/// assume ")==0{
+      n=n+1
+      reason:=str_slice(line,11,str_len(line))
+      r=sys.line(str_join([path,str_int(i+1),reason]," "))
+      r=sys.line("not Verified: this result depends on an assumption")
+    }
+    i=i+1
+  }
+  ?n==0{r=sys.line("assume: none")}
+  ?check==true{r=sys.line(str_concat("check: ",str_int(n)))}
+}

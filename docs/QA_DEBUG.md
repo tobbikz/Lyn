@@ -4,6 +4,11 @@
 lyn build                        # for this system, by itself (--windows, --linux: for the other one): std/x86.lyn assembles and links; src/lyn.txt says what goes in
 lyn install                      # to ~/.local, whole: lib/lyn and bin/lyn. Another place: lyn install /opt/lyn
 lyn qa                           # every test under $LYN_ROOT/tests, in parallel
+lyn memory put SOURCE MARK TEXT  # keep a remembered text with its mark. erase SOURCE removes it
+lyn undo FILE                    # a write that fails half way is undone. --ask marks an action with no undo
+lyn whatif FILE OLD NEW          # one text changed. A write, the network or a process is blocked
+lyn assume FILE                  # /// assume lines, with the place and the reason. Not Verified
+lyn replica save PROGRAM OUT     # the program, the version and the result. check runs it again
 lyn qa -k 553 -t 5 -j 2 tests    # filter by path text, seconds per run, jobs
 lyn grep [-ivwnclqhrEFo] PATTERN [PATH...]  
 lyn debug app.lyn                # stop at the first statement
@@ -262,7 +267,7 @@ f/main()>U/io{print("hello")}
 ## Commands written in Lyn
 
 `lyn help` lists them: `as build install cat ls cp mv rm mkdir touch head tail wc sort uniq find tree du tee cmp
-pwd which env sleep date echo printf seq basename dirname sh stty tput clear seed gui unpack bench`. Each is one file in `tools/cmd`; a new
+pwd which env sleep date echo printf seq basename dirname sh stty tput clear seed gui unpack bench memory undo whatif assume replica`. Each is one file in `tools/cmd`; a new
 command is a new file, and `lyn NAME` runs it. An option they do not know is an error, never ignored. `std/sys.lyn` is the only one that knows the system.
 
 ```bash

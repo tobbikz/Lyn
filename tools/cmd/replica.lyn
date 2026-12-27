@@ -1,0 +1,62 @@
+m/replica
+i/sys
+i/proc
+i/hash
+/// replica save PROGRAM OUT  the program, the version of Lyn and the result, in one file
+/// replica check OUT         run again and compare. A changed program is noticed
+f/warn(text:S)>B/io{
+  ?str_contains(text,"secret")==true{^true}
+  ?str_contains(text,env_get("HOME"))==true{^true}
+  ^false
+}
+f/main()>U/io,fs{
+  r:=0
+  a:=args()
+  ?len(a)<2{r=sys.fail("replica: save or check")}
+  lyn:=sys.full("/proc/self/exe")
+  ?get(a,0)=="save"{
+    ?len(a)<3{r=sys.fail("replica: save PROGRAM OUT")}
+    path:=get(a,1)
+    ?sys.there(path)==false{r=sys.fail(str_concat("replica: ",path))}
+    text:=read_file(path)
+    ?str_contains(text,"http_")==true{r=sys.fail("replica: the network is forbidden")}
+    ver:=proc.run([lyn,"--version"],[],"",3000)
+    ran:=proc.run([lyn,path],[],"",5000)
+    sum:=hash.text(256,text)
+    body:=str_join(["replica",str_trim(get(ver,1)),sum,str_trim(get(ran,1)),text],"\n")
+    w:=write_file(get(a,2),body)
+    ?warn(text)==true{r=sys.line("replica: personal data or a secret may be inside")}
+    r=sys.line("replica: saved")
+    r=sys.line("time and chance: not recorded")
+    exit(0)
+  }
+  ?get(a,0)=="check"{
+    out:=get(a,1)
+    ?sys.there(out)==false{r=sys.fail(str_concat("replica: ",out))}
+    lines:=str_split(read_file(out),"\n")
+    ?len(lines)<5{r=sys.fail("replica: the file is short")}
+    saved:=get(lines,2)
+    want:=get(lines,3)
+    prog:=str_join(str_split(read_file(out),"\n"),"\n")
+    /// the program starts after the fourth line
+    i:=4
+    text:=""
+    @i<len(lines){
+      ?text!=""{text=str_concat(text,"\n")}
+      text=str_concat(text,get(lines,i))
+      i=i+1
+    }
+    sum:=hash.text(256,text)
+    ?sum!=saved{r=sys.fail("replica: the program changed")}
+    tmp:=str_concat(out,".lyn")
+    w:=write_file(tmp,text)
+    ran:=proc.run([lyn,tmp],[],"",5000)
+    gone:=sys.unlink(tmp)
+    ?str_trim(get(ran,1))!=want{r=sys.fail("replica: the result changed")}
+    ?warn(text)==true{r=sys.line("replica: personal data or a secret may be inside")}
+    r=sys.line("replica: same bytes")
+    r=sys.line("a second computer was not tried")
+    exit(0)
+  }
+  r=sys.fail("replica: save or check")
+}

@@ -1,0 +1,28 @@
+m/whatif
+i/sys
+i/proc
+/// whatif FILE OLD NEW       run with one text changed and show the result that moved
+/// a write, the network or a process is refused. The original file stays
+f/main()>U/io,fs{
+  r:=0
+  a:=args()
+  ?len(a)<3{r=sys.fail("whatif: a program, the old text and the new text")}
+  path:=get(a,0)
+  ?sys.there(path)==false{r=sys.fail(str_concat("whatif: ",path))}
+  text:=read_file(path)
+  ?str_contains(text,"write_file")==true{r=sys.fail("whatif: a write is blocked")}
+  ?str_contains(text,"unlink")==true{r=sys.fail("whatif: a write is blocked")}
+  ?str_contains(text,"http_")==true{r=sys.fail("whatif: the network is blocked")}
+  ?str_contains(text,"proc.")==true{r=sys.fail("whatif: a process is blocked")}
+  lyn:=sys.full("/proc/self/exe")
+  before:=proc.run([lyn,path],[],"",5000)
+  copy:=str_concat(path,".whatif")
+  w:=write_file(copy,str_replace(text,get(a,1),get(a,2)))
+  after:=proc.run([lyn,copy],[],"",5000)
+  gone:=sys.unlink(copy)
+  ?read_file(path)!=text{r=sys.fail("whatif: the original changed")}
+  r=sys.line(str_concat("before ",str_trim(get(before,1))))
+  r=sys.line(str_concat("after ",str_trim(get(after,1))))
+  ?get(before,1)!=get(after,1){r=sys.line("moved")}
+  ?get(before,1)==get(after,1){r=sys.line("same")}
+}

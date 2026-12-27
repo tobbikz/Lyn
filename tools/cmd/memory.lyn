@@ -1,0 +1,61 @@
+m/memory
+i/sys
+/// memory put SOURCE MARK TEXT | get | erase SOURCE
+/// a remembered text keeps its source and its mark. Inferred does not come back as Verified
+f/place()>S/io{
+  p:=env_get("LYN_MEMORY")
+  ?p!=""{^p}
+  ^sys.join(env_get("HOME"),".local/share/lyn/memory")
+}
+f/main()>U/io,fs{
+  r:=0
+  a:=args()
+  ?len(a)<1{r=sys.fail("memory: put, get or erase")}
+  path:=place()
+  op:=get(a,0)
+  ?op=="put"{
+    ?len(a)<4{r=sys.fail("memory: put SOURCE MARK TEXT")}
+    mark:=get(a,2)
+    old:=""
+    ?sys.there(path)==true{old=read_file(path)}
+    line:=str_join([get(a,1),mark,get(a,3)],"\t")
+    w:=write_file(path,str_concat(old,str_concat(line,"\n")))
+    r=sys.line(str_join(["kept",mark]," "))
+    exit(0)
+  }
+  ?op=="get"{
+    ?sys.there(path)==false{r=sys.line("memory: empty") exit(0)}
+    lines:=str_split(read_file(path),"\n")
+    i:=0
+    @i<len(lines){
+      line:=get(lines,i)
+      ?line!=""{
+        parts:=str_split(line,"\t")
+        mark:=get(parts,1)
+        ?mark=="Inferred"{r=sys.line(str_join(["Inferred",get(parts,2)]," "))}
+        ?mark!="Inferred"{r=sys.line(str_join([mark,get(parts,2)]," "))}
+      }
+      i=i+1
+    }
+    exit(0)
+  }
+  ?op=="erase"{
+    ?len(a)<2{r=sys.fail("memory: erase SOURCE")}
+    ?sys.there(path)==false{r=sys.line("memory: empty") exit(0)}
+    lines:=str_split(read_file(path),"\n")
+    keep:=""
+    i:=0
+    @i<len(lines){
+      line:=get(lines,i)
+      ?line!=""{
+        parts:=str_split(line,"\t")
+        ?get(parts,0)!=get(a,1){keep=str_concat(keep,str_concat(line,"\n"))}
+      }
+      i=i+1
+    }
+    w:=write_file(path,keep)
+    r=sys.line(str_concat("erased ",get(a,1)))
+    exit(0)
+  }
+  r=sys.fail("memory: put, get or erase")
+}

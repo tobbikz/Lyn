@@ -1,0 +1,28 @@
+// expect: ok
+// limit: 15
+// #948: lyn whatif shows the result before and after one change, blocks a write, and leaves the program as it was.
+m/whatif_one
+i/proc
+i/sys
+f/main()>U/io,fs{
+  lyn:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("lyn_whatif")
+  src:=sys.join(d,"w.lyn")
+  bad:=sys.join(d,"b.lyn")
+  out:=sys.join(d,"out.txt")
+  text:="m/w\nf/main()>U/io{print(1)}\n"
+  w:=write_file(src,text)
+  w=write_file(bad,str_join(["m/b","f/main()>U/io,fs{",str_concat("  r:=write_file(\"",str_concat(out,"\",\"x\")")),"}",""],"\n"))
+  got:=get(proc.run([lyn,"whatif",src,"1","2"],[],"",8000),1)
+  ?str_contains(got,"before 1")==false{print(str_concat("FAIL before ",got))}
+  ?str_contains(got,"after 2")==false{print(str_concat("FAIL after ",got))}
+  ?read_file(src)!=text{print("FAIL original")}
+  blocked:=get(proc.run([lyn,"whatif",bad,"x","y"],[],"",5000),1)
+  ?str_contains(blocked,"blocked")==false{print(str_concat("FAIL block ",blocked))}
+  ?sys.there(out)==true{print("FAIL wrote")}
+  ?str_contains(got,"before 1")==true{
+    ?str_contains(got,"after 2")==true{
+      ?sys.there(out)==false{print("ok")}
+    }
+  }
+}

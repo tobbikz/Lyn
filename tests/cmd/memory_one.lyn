@@ -1,0 +1,25 @@
+// expect: ok
+// limit: 15
+// #1061: a remembered Inferred text does not come back as Verified, and erase removes one source.
+m/memory_one
+i/proc
+i/sys
+f/main()>U/io,fs{
+  lyn:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("lyn_memory")
+  path:=sys.join(d,"mem")
+  ?sys.there(path)==true{gone:=sys.unlink(path)}
+  env:=push(sys.environment(),str_concat("LYN_MEMORY=",path))
+  put:=get(proc.run([lyn,"memory","put","note","Inferred","maybe"],env,"",5000),1)
+  got:=get(proc.run([lyn,"memory","get"],env,"",5000),1)
+  ?str_contains(got,"Inferred")==false{print(str_concat("FAIL mark ",got))}
+  ?str_contains(got,"Verified")==true{print(str_concat("FAIL verified ",got))}
+  erased:=get(proc.run([lyn,"memory","erase","note"],env,"",5000),1)
+  again:=get(proc.run([lyn,"memory","get"],env,"",5000),1)
+  ?str_contains(again,"maybe")==true{print(str_concat("FAIL erase ",again))}
+  ?str_contains(got,"Inferred")==true{
+    ?str_contains(got,"Verified")==false{
+      ?str_contains(again,"maybe")==false{print("ok")}
+    }
+  }
+}

@@ -1,0 +1,25 @@
+// expect: ok
+// limit: 15
+// #975: a replica runs again with the same result, a changed program is noticed, and a secret is warned.
+m/replica_one
+i/proc
+i/sys
+f/main()>U/io,fs{
+  lyn:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("lyn_replica")
+  src:=sys.join(d,"h.lyn")
+  out:=sys.join(d,"h.rep")
+  w:=write_file(src,"m/h\nf/main()>U/io{print(\"secret-975\")}\n")
+  saved:=get(proc.run([lyn,"replica","save",src,out],[],"",8000),1)
+  ?str_contains(saved,"secret")==false{print(str_concat("FAIL warn ",saved))}
+  same:=get(proc.run([lyn,"replica","check",out],[],"",8000),1)
+  ?str_contains(same,"same bytes")==false{print(str_concat("FAIL same ",same))}
+  w=write_file(out,str_concat(read_file(out),"changed\n"))
+  bad:=get(proc.run([lyn,"replica","check",out],[],"",8000),1)
+  ?str_contains(bad,"changed")==false{print(str_concat("FAIL change ",bad))}
+  ?str_contains(saved,"secret")==true{
+    ?str_contains(same,"same bytes")==true{
+      ?str_contains(bad,"changed")==true{print("ok")}
+    }
+  }
+}

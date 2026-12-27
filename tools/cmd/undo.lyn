@@ -1,0 +1,27 @@
+m/undo
+i/sys
+/// undo FILE                 write FILE, fail half way, and undo what was written
+/// undo --ask ACTION         an action with no undo is marked before it is approved
+f/main()>U/io,fs{
+  r:=0
+  a:=args()
+  ?len(a)<1{r=sys.fail("undo: a file")}
+  ?get(a,0)=="--ask"{
+    ?len(a)<2{r=sys.fail("undo: an action")}
+    r=sys.line(str_concat("no undo: ",get(a,1)))
+    r=sys.line("a person approves before it runs")
+    exit(0)
+  }
+  path:=get(a,0)
+  had:=sys.there(path)
+  old:=""
+  ?had==true{old=read_file(path)}
+  w:=write_file(path,"half")
+  ?sys.there("/no/such/undo-half")==false{
+    ?had==true{w=write_file(path,old)}
+    ?had==false{gone:=sys.unlink(path)}
+    r=sys.line("undone: the first write")
+    exit(0)
+  }
+  r=sys.line("stayed: the first write")
+}

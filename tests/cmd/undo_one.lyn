@@ -1,0 +1,22 @@
+// expect: ok
+// limit: 10
+// #1063: a write that fails half way is undone, and an action with no undo is marked.
+m/undo_one
+i/proc
+i/sys
+f/main()>U/io,fs{
+  lyn:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("lyn_undo")
+  path:=sys.join(d,"half")
+  ?sys.there(path)==true{gone:=sys.unlink(path)}
+  got:=get(proc.run([lyn,"undo",path],[],"",5000),1)
+  ?str_contains(got,"undone")==false{print(str_concat("FAIL undone ",got))}
+  ?sys.there(path)==true{print("FAIL stayed")}
+  ask:=get(proc.run([lyn,"undo","--ask","erase"],[],"",5000),1)
+  ?str_contains(ask,"no undo")==false{print(str_concat("FAIL ask ",ask))}
+  ?str_contains(got,"undone")==true{
+    ?sys.there(path)==false{
+      ?str_contains(ask,"no undo")==true{print("ok")}
+    }
+  }
+}

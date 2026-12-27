@@ -1,0 +1,23 @@
+// expect: ok
+// limit: 10
+// #992: lyn assume names the place and the reason, and says the result is not Verified.
+m/assume_one
+i/proc
+i/sys
+f/main()>U/io,fs{
+  lyn:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("lyn_assume")
+  src:=sys.join(d,"a.lyn")
+  w:=write_file(src,"m/a\n/// assume the name is utf8\nf/main()>U/io{print(1)}\n")
+  got:=get(proc.run([lyn,"assume",src],[],"",5000),1)
+  ?str_contains(got,"utf8")==false{print(str_concat("FAIL reason ",got))}
+  ?str_contains(got,"2")==false{print(str_concat("FAIL place ",got))}
+  ?str_contains(got,"not Verified")==false{print(str_concat("FAIL mark ",got))}
+  chk:=get(proc.run([lyn,"assume","--check",src],[],"",5000),1)
+  ?str_contains(chk,"check: 1")==false{print(str_concat("FAIL check ",chk))}
+  ?str_contains(got,"utf8")==true{
+    ?str_contains(got,"not Verified")==true{
+      ?str_contains(chk,"check: 1")==true{print("ok")}
+    }
+  }
+}
