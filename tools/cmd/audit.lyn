@@ -1,0 +1,49 @@
+m/audit
+i/sys
+/// audit [--json] FILE       FFI, verification, contracts that run, effects of main, and what each import may do
+f/has_word(line:S,word:S)>B{^str_contains(line,word)}
+f/main()>U/io,fs{
+  r:=0
+  p:=args()
+  json:=false
+  ?len(p)>0{?get(p,0)=="--json"{json=true p=list_slice(p,1,len(p))}}
+  ?len(p)!=1{r:=sys.fail("audit [--json] FILE")}
+  path:=get(p,0)
+  ?sys.there(path)==false{r=sys.fail(str_concat("audit: ",path))}
+  src:=read_file(path)
+  ffi:=[]
+  ver:=[]
+  con:=[]
+  dep:=[]
+  eff:=""
+  %line~str_split(src,"\n"){
+    ?str_contains(line,"ffi_")==true{ffi=push(ffi,str_trim(line))}
+    ?str_contains(line,"verify_gate")==true or str_contains(line,"verified(")==true{ver=push(ver,str_trim(line))}
+    ?str_contains(line,"@pre")==true or str_contains(line,"@post")==true{con=push(con,str_trim(line))}
+    ?str_find(line,"i/")==0{dep=push(dep,str_slice(line,2,str_len(line)))}
+    ?str_find(line,"f/main")==0{
+      k:=str_find(line,">U/")
+      ?k>=0{eff=str_slice(line,k+3,str_len(line))}
+      ?str_contains(eff,"{")==true{eff=str_slice(eff,0,str_find(eff,"{"))}
+    }
+  }
+  ?json==true{
+    r=sys.line(str_join(["{\"ffi\":",quote(ffi),",\"verify\":",quote(ver),",\"contracts\":",quote(con),",\"effects\":\"",eff,"\",\"permissions\":",quote(dep),"}"],""))
+  }:{
+    r=sys.line(str_concat("ffi: ",str_join(ffi," | ")))
+    r=sys.line(str_concat("verify: ",str_join(ver," | ")))
+    r=sys.line(str_concat("contracts: ",str_join(con," | ")))
+    r=sys.line(str_concat("effects: ",eff))
+    r=sys.line(str_concat("permissions: ",str_join(dep,", ")))
+  }
+}
+f/quote(xs:L[S])>S{
+  out:="["
+  i:=0
+  @i<len(xs){
+    ?i>0{out=str_concat(out,",")}
+    out=str_join([out,"\"",str_replace(get(xs,i),"\"","'"),"\""],"")
+    i=i+1
+  }
+  ^str_concat(out,"]")
+}

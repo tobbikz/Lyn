@@ -1,0 +1,41 @@
+// expect: ok
+// limit: 90
+// #946: lyn diff shows the smallest input with another result, tells a result from an error, an effect and time, and says no difference in N inputs.
+m/diff_answer
+i/proc
+i/sys
+f/has(got:S,want:S)>I/io{
+  ?str_contains(got,want)==true{^0}
+  print(str_join(["FAIL",want,"in",got]," "))
+  ^1
+}
+f/main()>U/io,fs{
+  lyn:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("lyn_diff_answer")
+  old:=sys.join(d,"old.lyn")
+  new:=sys.join(d,"new.lyn")
+  same:=sys.join(d,"same.lyn")
+  bad:=sys.join(d,"bad.lyn")
+  slow:=sys.join(d,"slow.lyn")
+  fx:=sys.join(d,"fx.lyn")
+  touch:=sys.join(d,"touched")
+  w:=write_file(old,"m/old\nf/answer(n:I)>I{^n*2}\n")
+  w=write_file(new,"m/new\nf/answer(n:I)>I{^n*3}\n")
+  w=write_file(same,"m/same\nf/answer(n:I)>I{^n*2}\n")
+  w=write_file(bad,"m/bad\nf/answer(n:I)>I{^(n/n)}\n")
+  w=write_file(slow,"m/slow\nf/answer(n:I)>I{i:=0 @i<80000000{i=i+1} ^n*2}\n")
+  w=write_file(fx,str_join(["m/fx\nf/answer(n:I)>I/fs{write_file(\"",touch,"\",\"x\") ^n}\n"],""))
+  r:=proc.run([lyn,"diff",old,new,"8"],[],"",20000)
+  miss:=has(get(r,1),"result 1 2 and 3")
+  r=proc.run([lyn,"diff",old,same,"8"],[],"",20000)
+  miss=miss+has(get(r,1),"no difference in 8 inputs")
+  ?str_contains(get(r,1),"equal")==true{miss=miss+1 print("FAIL said equal")}
+  r=proc.run([lyn,"diff",old,bad,"4"],[],"",20000)
+  miss=miss+has(get(r,1),"error")
+  r=proc.run([lyn,"diff",old,slow,"2"],[],"",60000)
+  miss=miss+has(get(r,1),"time")
+  r=proc.run([lyn,"diff",old,fx,"2"],[],"",20000)
+  miss=miss+has(get(r,1),"effect")
+  ?sys.there(touch)==true{miss=miss+1 print("FAIL effect touched the disk")}
+  ?miss==0{print("ok")}:{print(str_concat("bad ",str_int(miss)))}
+}

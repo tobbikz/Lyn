@@ -1,0 +1,87 @@
+// expect: examples: 3
+// expect: bad: 0
+// expect: bare: 0
+// limit: 40
+// #950: lyn qa runs the ```lyn programs of the README. One that does not work names its file and line. A speed number without its command is listed. The times themselves are checked only when LYN_DOC_SPEED is set.
+m/docs_examples
+i/proc
+i/sys
+i/verify
+f/block(s:S,kind:S)>L[S]{
+  k:=str_find(s,kind)
+  ?k<0{^["",""]}
+  t:=str_slice(s,k+str_len(kind),str_len(s))
+  e:=str_find(t,"\n```\n")
+  ?e<0{e=str_find(t,"\n```")}
+  ^[str_slice(t,0,e+1),str_slice(t,e+5,str_len(t))]
+}
+f/line_of(s:S,at:I)>I{
+  n:=1
+  i:=0
+  @i<at{
+    ?str_slice(s,i,i+1)=="\n"{n=n+1}
+    i=i+1
+  }
+  ^n
+}
+f/main()>U/io,fs,ffi{
+  me:=sys.full("/proc/self/exe")
+  root:=env_get("LYN_ROOT")
+  ?root==""{root=str_slice(me,0,str_find(me,"/target/"))}
+  path:=sys.join(root,"README.md")
+  page:=read_file(path)
+  d:=sys.own_tmp("lyn_docs_examples")
+  rest:=page
+  seen:=0
+  n:=0
+  bad:=0
+  @str_contains(rest,"\n```lyn\n"){
+    at:=str_find(page,rest)
+    ?at<0{at=0}
+    a:=block(rest,"\n```lyn\n")
+    prog:=get(a,0)
+    ?str_contains(prog,"f/main")==true{
+      b:=block(str_concat("\n",get(a,1)),"\n```text\n")
+      line:=line_of(page,str_find(page,prog))
+      ?str_find(str_trim(get(a,1)),"```text\n")!=0{
+        bad=bad+1
+        print(str_join(["FAIL",path,str_int(line),"no text"]," "))
+      }:{
+        name:=str_slice(prog,2,str_find(prog,"\n"))
+        file:=verify.below(d,str_concat(name,".lyn"))
+        w:=write_file(file,prog)
+        p:=proc.run([me,file],[],"",15000)
+        got:=str_trim(get(p,1))
+        want:=str_trim(get(b,0))
+        ?got!=want{
+          bad=bad+1
+          print(str_join(["FAIL",path,str_int(line),got,want]," "))
+        }
+        n=n+1
+      }
+    }
+    rest=get(a,1)
+    seen=seen+1
+    ?seen>40{rest=""}
+  }
+  bare:=0
+  lines:=str_split(page,"\n")
+  i:=0
+  named:=false
+  @i<len(lines){
+    line:=get(lines,i)
+    ?str_contains(line,"lyn bench")==true{named=true}
+    ?str_contains(line," ms")==true{
+      ?named==false{bare=bare+1 print(str_join(["bare",str_int(i+1),line]," "))}
+    }
+    i=i+1
+  }
+  ?env_get("LYN_DOC_SPEED")!=""{
+    b:=proc.run([me,"bench","1"],[],"",120000)
+    ?get(b,0)!="0"{bad=bad+1 print("FAIL lyn bench")}
+  }
+  gone:=sys.remove_tree(d)
+  print(str_concat("examples: ",str_int(n)))
+  print(str_concat("bad: ",str_int(bad)))
+  print(str_concat("bare: ",str_int(bare)))
+}

@@ -1,0 +1,45 @@
+// expect: ok
+// limit: 30
+// #1019: two equal text literals are one copy, and a text built later with the same letters stays its own.
+m/same_literal
+i/proc
+i/sys
+f/count(b:I,n:I,mark:S)>I/io,ffi{
+  c:=0
+  i:=0
+  m:=str_len(mark)
+  @i+m<=n{
+    same:=true
+    j:=0
+    @j<m{
+      ?ffi_get(b,i+j,1)!=str_code(mark,j)/8{same=false}
+      j=j+1
+    }
+    ?same==true{c=c+1 i=i+m}:{i=i+1}
+  }
+  ^c
+}
+f/main()>U/io,fs,ffi{
+  ?("same-lit-1019"=="same-lit-1019")==false{print("FAIL literals differ")}
+  built:=str_concat("same-lit-","1019")
+  same:=built=="same-lit-1019"
+  ?same==false{print("FAIL built text differs")}
+  built=str_concat(built,"!")
+  same=built=="same-lit-1019!"
+  ?same==false{print("FAIL built text did not change")}
+  same="same-lit-1019"=="same-lit-1019!"
+  ?same==true{print("FAIL literal changed")}
+  lyn:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("lyn_same_literal")
+  src:=sys.join(d,"lit.lyn")
+  out:=sys.join(d,"lit")
+  w:=write_file(src,"m/lit\nf/main()>U/io{\n  print(\"same-lit-1019\")\n  print(\"same-lit-1019\")\n}\n")
+  r:=proc.run_quiet([lyn,"--aot",src,"-o",out],[],"",20000)
+  all:=sys.all(out)
+  n:=count(get(all,0),get(all,1),"same-lit-1019")
+  ?n>=6{print(str_concat("FAIL copies ",str_int(n)))}
+  ?n<6{
+    same="same-lit-1019"==built
+    ?same==false{print("ok")}:{print("FAIL literal followed the built text")}
+  }
+}

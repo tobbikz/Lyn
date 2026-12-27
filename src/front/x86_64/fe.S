@@ -835,6 +835,13 @@ ff_seen_end:
 	.bss
 	.comm	chk_mod,8,8
 	.comm	chk_fn,8,8
+	.balign	8
+fe_in_tab:	.skip	8
+fe_in_n:	.skip	4
+fe_in_cap:	.skip	4
+	.balign	8
+fe_in_newp:	.skip	8
+fe_in_raw:	.skip	8
 	.pushsection .bss.zz,"aw",@nobits
 	.globl	run_fn_arr
 	.balign	8
@@ -2581,10 +2588,112 @@ lyn_root_buf:	.skip	4096
 	.string	"\001b"
 	.text
 	.p2align 4
+/* #1019: rdi is a finished text literal. rax is the one copy of those letters. */
+	.type	fe_intern, @function
+fe_intern:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	movq	%rdi, %r12
+	xorl	%ebx, %ebx
+.Lfi_scan:
+	cmpl	fe_in_n(%rip), %ebx
+	jge	.Lfi_new
+	movq	fe_in_tab(%rip), %rax
+	movq	(%rax,%rbx,8), %r13
+	movq	%r12, %rdi
+	movq	%r13, %rsi
+	call	fe_same
+	testl	%eax, %eax
+	jne	.Lfi_hit
+	incl	%ebx
+	jmp	.Lfi_scan
+.Lfi_hit:
+	movq	%r13, %rax
+	jmp	.Lfi_out
+.Lfi_new:
+	movl	fe_in_n(%rip), %eax
+	cmpl	fe_in_cap(%rip), %eax
+	jl	.Lfi_put
+	movl	fe_in_cap(%rip), %edi
+	testl	%edi, %edi
+	jne	.Lfi_grow
+	movl	$32, %edi
+	jmp	.Lfi_alloc
+.Lfi_grow:
+	addl	%edi, %edi
+.Lfi_alloc:
+	movl	%edi, fe_in_cap(%rip)
+	movslq	%edi, %rdi
+	salq	$3, %rdi
+	call	aalloc
+	movq	%rax, %r13
+	movq	fe_in_tab(%rip), %rsi
+	testq	%rsi, %rsi
+	je	.Lfi_set
+	movl	fe_in_n(%rip), %edx
+	salq	$3, %rdx
+	movq	%r13, %rdi
+	call	memcpy@PLT
+.Lfi_set:
+	movq	%r13, fe_in_tab(%rip)
+.Lfi_put:
+	movl	fe_in_n(%rip), %eax
+	movq	fe_in_tab(%rip), %rcx
+	movq	%r12, (%rcx,%rax,8)
+	incl	%eax
+	movl	%eax, fe_in_n(%rip)
+	movq	%r12, %rax
+.Lfi_out:
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	fe_intern, .-fe_intern
+
+/* rdi and rsi: the same letters, with no byte 0 before the end. eax 1 or 0. */
+	.type	fe_same, @function
+fe_same:
+.Lfs_go:
+	movzbl	(%rdi), %eax
+	movzbl	(%rsi), %ecx
+	cmpl	%ecx, %eax
+	jne	.Lfs_no
+	testl	%eax, %eax
+	je	.Lfs_yes
+	incq	%rdi
+	incq	%rsi
+	jmp	.Lfs_go
+.Lfs_yes:
+	movl	$1, %eax
+	ret
+.Lfs_no:
+	xorl	%eax, %eax
+	ret
+	.size	fe_same, .-fe_same
+
+/* rdi: a copy that no token keeps. Its letters go, so the image does not keep them twice. */
+	.type	fe_wipe, @function
+fe_wipe:
+	pushq	%rdi
+	call	strlen@PLT
+	popq	%rdi
+	xorl	%ecx, %ecx
+.Lfw:
+	cmpq	%rax, %rcx
+	jae	.Lfw_done
+	movb	$0, (%rdi,%rcx)
+	incq	%rcx
+	jmp	.Lfw
+.Lfw_done:
+	ret
+	.size	fe_wipe, .-fe_wipe
+
 	.globl	lex_all, src, src_i, src_n, tok_cap, read_file	/* fmt.S */
 	.type	lex_all, @function
 lex_all:
 	subq	$120, %rsp
+	movl	$0, fe_in_n(%rip)
 	movl	$1, line_no(%rip)
 	movq	%rbp, 80(%rsp)
 	movq	src_i(%rip), %rbp
@@ -3088,6 +3197,29 @@ lex_all:
 	addq	%r9, %rdx
 .L629:
 	movb	$0, (%rdx)
+	movq	%r9, fe_in_newp(%rip)
+	movq	%r13, fe_in_raw(%rip)
+	movq	%r9, %rdi
+	call	fe_intern
+	cmpq	fe_in_newp(%rip), %rax
+	je	.Lfi_kept
+	movq	%rax, %r9
+	movq	fe_in_newp(%rip), %rdi
+	call	fe_wipe
+	movq	fe_in_raw(%rip), %rdi
+	cmpq	%r9, %rdi
+	je	.Lfi_kept
+	movq	%r9, %rsi
+	call	fe_same
+	testl	%eax, %eax
+	je	.Lfi_kept
+	movq	fe_in_raw(%rip), %rdi
+	call	fe_wipe
+.Lfi_kept:
+	cmpq	fe_in_newp(%rip), %r9
+	jne	.Lfi_setr
+	movq	fe_in_newp(%rip), %r9
+.Lfi_setr:
 	movl	$3, 32(%rsp)
 	movq	%r9, 40(%rsp)
 	movq	$0, 48(%rsp)

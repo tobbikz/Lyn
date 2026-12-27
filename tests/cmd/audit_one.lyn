@@ -1,0 +1,32 @@
+// expect: ok
+// limit: 20
+// #848: lyn audit lists FFI, verification, a run-time contract, the effects of main, and what a dependency may do, and the same as JSON.
+m/audit_one
+i/proc
+i/sys
+f/has(got:S,want:S)>I/io{
+  ?str_contains(got,want)==true{^0}
+  print(str_join(["FAIL",want,"in",got]," "))
+  ^1
+}
+f/main()>U/io,fs{
+  lyn:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("lyn_audit_one")
+  src:=sys.join(d,"one.lyn")
+  w:=write_file(src,"m/one\ni/sys\nf/main()>U/io,ffi{\n  @pre{1==1}\n  p:=ffi_mem(8)\n  print(verify_gate)\n}\n")
+  r:=proc.run([lyn,"audit",src],[],"",15000)
+  miss:=has(get(r,1),"ffi_mem")
+  miss=miss+has(get(r,1),"verify_gate")
+  miss=miss+has(get(r,1),"@pre")
+  miss=miss+has(get(r,1),"io,ffi")
+  miss=miss+has(get(r,1),"sys")
+  j:=proc.run([lyn,"audit","--json",src],[],"",15000)
+  miss=miss+has(get(j,1),"\"ffi\"")
+  miss=miss+has(get(j,1),"\"verify\"")
+  miss=miss+has(get(j,1),"\"contracts\"")
+  miss=miss+has(get(j,1),"\"effects\"")
+  miss=miss+has(get(j,1),"\"permissions\"")
+  gone:=proc.run([lyn,"audit",sys.join(d,"missing.lyn")],[],"",15000)
+  miss=miss+has(get(gone,1),"missing.lyn")
+  ?miss==0{print("ok")}:{print(str_concat("bad ",str_int(miss)))}
+}

@@ -1,0 +1,23 @@
+// expect: ok
+// limit: 20
+// #694: the README opens with what works, the limits, and how to try a file that is in this repo.
+m/readme_open
+i/sys
+f/main()>U/io,fs{
+  root:=env_get("LYN_ROOT")
+  ?root==""{me:=sys.full("/proc/self/exe") root=str_slice(me,0,str_find(me,"/target/"))}
+  text:=read_file(sys.join(root,"README.md"))
+  head:=str_slice(text,0,900)
+  bad:=0
+  ?str_contains(text,"cognitive OS")==true{bad=bad+1 print("FAIL cognitive OS")}
+  ?str_contains(text,"Certainty economy")==true{?str_contains(text,"100%")==true{bad=bad+1 print("FAIL Certainty economy 100%")}}
+  ?str_contains(head,"Linux x86_64")==false{bad=bad+1 print("FAIL limits")}
+  ?str_contains(head,"not for production")==false{bad=bad+1 print("FAIL production")}
+  ?str_contains(head,"corpus/hello.lyn")==false{bad=bad+1 print("FAIL hello command")}
+  ?str_contains(text,"Names that are reserved")==true{bad=bad+1 print("FAIL domain table on the opening")}
+  road:=read_file(sys.join(root,"docs/ROADMAP.md"))
+  ?str_contains(road,"Names that are reserved")==false{bad=bad+1 print("FAIL roadmap")}
+  hello:=read_file(sys.join(root,"corpus/hello.lyn"))
+  ?str_contains(hello,"hello from lyn")==false{bad=bad+1 print("FAIL corpus/hello.lyn")}
+  ?bad==0{print("ok")}:{print(str_concat("bad ",str_int(bad)))}
+}

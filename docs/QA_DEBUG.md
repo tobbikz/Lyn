@@ -3,7 +3,9 @@
 ```bash
 lyn build                        # for this system, by itself (--windows, --linux: for the other one): std/x86.lyn assembles and links; src/lyn.txt says what goes in
 lyn install                      # to ~/.local, whole: lib/lyn and bin/lyn. Another place: lyn install /opt/lyn
-lyn qa                           # every test under $LYN_ROOT/tests, in parallel
+lyn qa                           # every test under $LYN_ROOT/tests, in parallel. It also runs the ```lyn programs of the README (`tests/dogfood/docs_examples.lyn`)
+lyn diff OLD NEW [N]             # the smallest input where answer() of two files differs: result, error, effect or time
+lyn audit [--json] FILE          # FFI, verification, contracts that run, effects of main, and each import
 lyn qa -k 553 -t 5 -j 2 tests    # filter by path text, seconds per run, jobs
 lyn grep [-ivwnclqhrEFo] PATTERN [PATH...]  
 lyn debug app.lyn                # stop at the first statement
@@ -137,7 +139,7 @@ one, and the last line how many. They are neither passed nor failed. A test that
 A line of a test that begins with `qa-note: ` is not looked at: when the test passes, `lyn qa` says it after its last line. `check_each_rule.lyn` says so how many
 messages the checker has and how many have no program that shows them. That test fails with more than 0, so a new rule comes with its program.
 
-`tests/language` has the language, `tests/dogfood` what programs of ours found, `tests/cmd` the commands. Benchmarks: `lyn bench`.
+`tests/language` has the language, `tests/dogfood` what programs of ours found, `tests/cmd` the commands. Benchmarks: `lyn bench`. Two equal text literals share one copy (`tests/language/same_literal.lyn`). A speed number in the README names its command; the times themselves are checked only when `LYN_DOC_SPEED` is set, not in each `lyn qa`.
 
 ## Errors
 

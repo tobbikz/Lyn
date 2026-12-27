@@ -1,8 +1,22 @@
 # Lyn
 
-**The cognitive OS of the digital world** — one shared physics for programs, peers, fleets, and hosts.
+Lyn checks a program, then runs it as machine code. What comes from outside is Tainted until a function looks at it. A value that passed that look is Verified. What was only guessed stays Inferred.
 
-Humans and agents author the same `.lyn`. Effects, contracts, and INTENT are native. What comes from outside is marked by itself, and `--check` does not let it get to a path, SQL, a command or a page until a function that looks at it says so ([how, and what it does not see](docs/MARKS.md)). Peer wire is `lyn_ir` / INTENT — **not Markdown** (prose → **E540**).
+What works today: parse, `--check`, effects, machine code for each function, and the commands of `lyn help`.
+
+Limits: early, Linux x86_64 only, not for production.
+
+How to try it, with a file that is in this repo:
+
+```bash
+lyn corpus/hello.lyn
+```
+
+```text
+hello from lyn
+```
+
+Humans and agents write the same `.lyn`. Effects and contracts are checked. What comes from outside does not get to a path, SQL, a command or a page until a function that looks at it says so ([how, and what it does not see](docs/MARKS.md)). Peer wire is `lyn_ir` / INTENT, not prose (**E540**).
 
 ```lyn
 m/hello
@@ -10,8 +24,8 @@ f/greet(n:S)>S{^str_concat("hi ",n)}
 f/main()>U/io{print(greet("lyn"))}
 ```
 
-```bash
-lyn corpus/hello.lyn    # → hello from lyn
+```text
+hi lyn
 ```
 
 ---
@@ -20,79 +34,14 @@ lyn corpus/hello.lyn    # → hello from lyn
 
 Lyn is not a framework you “pick.” Nobody picks TCP every morning: the world runs *on* it. Same bar here — leave optionality until serious software is written and operated **on** Lyn.
 
-There is a **%** only where it can be counted. A domain that has only reserved names is **0%** ([which ones](docs/BUILTINS.md)).
+A domain that has only reserved names is listed on the [roadmap](docs/ROADMAP.md).
 
 | Layer | Means | Today |
 |-------|--------|---|
 | **Universal default** | Models, IDEs, robots, clouds, orgs speak Lyn first; bridges fade — Lyn replaces dual stacks | Lyn and [Zap](https://github.com/tobbikz/Zap) are written in it; nobody else that we know of |
-| **Certainty economy** | Skills, contracts, reputation trade in Lyn manifests | **0%**: one skill, no signature |
+| **Certainty economy** | Skills, contracts, reputation trade in Lyn manifests | one skill, no signature |
 | **One shared physics** | Same effects / `@fuel` / epistemic law — script → fleets → worlds | Effects are checked. What comes from outside cannot get to a path, SQL or a command without a verifier |
 | **Indistinguishable authors** | Human, agent, AGI sign the same object (`lyn_ir` + INTENT) | The same object, yes. There is no signature |
-
-### Domains — pick up work here
-
-**%** = depth toward a usable vertical (not “language core done”). A name that is reserved and gives an error is not depth. Anyone (or you) can own a row.
-
-#### Supported (core closed — ship / dogfood)
-
-| Domain | What works today | Still open (optional deepen) |
-|--------|------------------|------------------------------|
-| **Language / systems** | Parse · check · effects · every function as machine code (`jit.S`) · own C library, assembler and linker · `fmt --compact` | macOS |
-| **Agents / AI↔AI wire** | Harness · INTENT · E540 · fleets | More fleet recipes / peer kits |
-| **What comes from outside** | It is marked by itself, an answer of an AI too, and gets to no path, SQL, command, page or address without a verifier · [ready ones](docs/VERIFY.md) in `std/verify.lyn` · [an agent](examples/agent.lyn) | What is sent to the network |
-| **ML / tensors / AD** | `Ten` · grad/VJP · rewrite twins (`F-ML-03e`) | Auto rewriter **F-ML-04** |
-| **Quantum + PQC (local)** | CPU simulator of up to 3 qubits · ciphers in `std/pqc.lyn`, without outside review | QPU HW / HSM → [#459](https://github.com/tobbikz/Lyn/issues/459)/[#460](https://github.com/tobbikz/Lyn/issues/460) |
-
-#### Names that are reserved (0% each — need domain owners)
-
-| Domain | An effect that is only said; no function yet | What's left to develop |
-|--------|----------------|------------------------|
-| **Biotech** | effect `bio` | Real pipelines |
-| **Medicine / clinical** | effect `medic` | Clinical workflows · **not** a medical device |
-| **Climate / energy** | effect `climate` | Weather/carbon models · data kits |
-| **Robotics / control** | effect `robotics` | ROS2/sim/e-stop · control loops |
-| **Finance** | effect `finance` | Paper-first ledgers · market adapters |
-| **Law / regtech** | effect `law` | Filing/check helpers · **not** legal advice |
-
-#### Planned (not started — issues ready)
-
-| Domain | Status | Track |
-|--------|--------|-------|
-| **Crypto / smart contracts / chain** | **0%** | [#499](https://github.com/tobbikz/Lyn/issues/499) |
-| **JEPA / world-models** | **0%** | [#505](https://github.com/tobbikz/Lyn/issues/505) |
-| **Future stubs** (15) | **0%** | space · edu · manuf · logistics · materials · ag · mobility · semi · cyber-def · identity · ocean · sim · media · a11y · science-ops |
-
-```mermaid
-flowchart LR
-  Intent[INTENT / human / agent] --> Src[".lyn + lyn_ir"]
-  Src --> Check[check · effects · E###]
-  Check --> Run{lower}
-  Run --> AutoAOT["lyn FILE · machine code in the process"]
-  Run --> AOT["--aot · one file"]
-  Run --> Hosts[web · tui · kits]
-  Check -.-> Diagnose[diagnose · hot-patch]
-  Diagnose -.-> Src
-```
-
-```mermaid
-timeline
-  title Domains — supported → reserved → planned
-  section Supported
-    Language core : live
-    Agents wire : live
-    ML AD : F-ML-03e live
-    Quantum PQC local : 06c+07b live
-  section Reserved — need owners
-    Biotech Medicine Climate : 0% each
-    Robotics Finance Law : 0% each
-  section Planned
-    Crypto chain : 0% #499
-    JEPA : 0% #505
-    F-ML-04 · QPU HW/HSM : open
-    Future 15 : 0%
-```
-
----
 
 ## Install (easy)
 
@@ -127,7 +76,7 @@ runs programs, `lyn qa`, the commands, `--aot` (a `.exe` of its own), other prog
 (`std/w32.lyn`), terminals (`proc.start_terminal`), a `fork` that lives beside who made it, `lyn seed`, `lyn install` and `lyn as`. `sh` is `lyn sh`: nothing else has to be
 there. What it asks of the system is in one file, `src/host/x86_64/core/win.S`, by the DLLs that every Windows has. `C:\Users\me` is `/c/Users/me` too.
 Tried with Wine on 2026-12-23: 163 of the 164 runs that `lyn qa` had then pass; the other one needs links to folders, that Wine does not make, and passes on Windows. Not there yet: images of the commands (each one
-is read when it starts, some 12 ms), and sessions of TLS that are kept from one process to another.
+is read when it starts, some 12 ms by `lyn bench`), and sessions of TLS that are kept from one process to another.
 
 ---
 
@@ -146,9 +95,9 @@ There is one way to run: each function becomes machine code at its first call. T
 | **hot-patch** | `lyn --hot-patch base patch` | “What would this patch change?” — no run | Checks the patch and counts the functions that change |
 
 ```bash
-lyn "$LYN_VAULT/corpus/hello.lyn"
-lyn --check "$LYN_VAULT/corpus/hello.lyn"
-lyn --aot "$LYN_VAULT/corpus/hello.lyn" -o /tmp/hi && /tmp/hi
+lyn corpus/hello.lyn
+lyn --check corpus/hello.lyn
+lyn --aot corpus/hello.lyn -o /tmp/hi && /tmp/hi
 ```
 
 ```mermaid
@@ -186,9 +135,17 @@ m/hello
 f/main()>U/io{print("hello from lyn")}
 ```
 
+```text
+hello from lyn
+```
+
 ```lyn
 m/control
 f/main()>U/io{n:=0@n<3{n=(n+1)}?n==3{print("looped")}:{print("fail")}}
+```
+
+```text
+looped
 ```
 
 ```lyn
@@ -247,6 +204,8 @@ flowchart TB
 ---
 
 ## Performance
+
+The command for these times is `lyn bench`. The C times are `gcc -O3`. The Rust times are `rustc -C opt-level=3`.
 
 Two things — do not mix the claims:
 
