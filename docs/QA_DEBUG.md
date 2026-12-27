@@ -7,8 +7,8 @@ lyn qa                           # every test under $LYN_ROOT/tests, in parallel
 lyn capsule PATH                 # /// capsule DATE REASON. LYN_DATE is the fixed date of a test
 lyn save FILE VERSION TEXT       # refuse a save over a newer file and show both values
 lyn bait FILE VALUE              # name the function where a bait leaves. Only programs in Lyn
-lyn review OLD NEW               # an erased test or a removed check first. Never says safe
-lyn conf FILE                    # check name, port and secret. A bad file keeps the last good one
+lyn review OLD NEW               # files or folders: removed checks and erased tests first, each with file:line; never says safe (docs/REVIEW.md)
+lyn conf SCHEMA FILE...          # a configuration against its schema: file and line, closest name, secrets hidden (docs/CONF.md)
 lyn qa -k 553 -t 5 -j 2 tests    # filter by path text, seconds per run, jobs
 lyn grep [-ivwnclqhrEFo] PATTERN [PATH...]  
 lyn debug app.lyn                # stop at the first statement

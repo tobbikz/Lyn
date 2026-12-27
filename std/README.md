@@ -11,6 +11,7 @@
 | `verify` | Verifiers that are ready, for what comes from outside — [VERIFY.md](../docs/VERIFY.md) |
 | `ai` | A question to a model of language; its answer is `Inf` |
 | `cli` | Typed `print_result` JSONL (#529) |
+| `conf` | A configuration checked against its schema each time it is read; a wrong one keeps the last good one — [CONF.md](../docs/CONF.md) |
 
 Language core → [`../src/lang/`](../src/lang/).  
 Product law: [#530](https://github.com/tobbikz/Lyn/issues/530) — no Python/Rust product SSOT.

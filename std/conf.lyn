@@ -1,0 +1,252 @@
+m/conf
+i/sys
+/// A configuration is checked like code (docs/CONF.md). Its form is a schema, one field on each line:
+///   NAME TYPE [LOW..HIGH] [A|B|C] [required] [secret]      TYPE is I, F, S or B; # begins a note
+/// and the file has NAME = VALUE lines. lyn conf SCHEMA FILE checks it before it goes out; the program checks it again when it reads it:
+///   c := conf.load("app.schema","app.conf")     conf.value(c,"port")
+/// A file that is wrong does not stop the program when there is a last good one: it keeps that one and says so.
+
+/// [names, types, lows, highs, choices, required, secret, line in the schema]
+.f/schema(text:S,where:S)>L[L]/io{
+  names:=[]
+  types:=[]
+  lows:=[]
+  highs:=[]
+  choices:=[]
+  need:=[]
+  hidden:=[]
+  at:=[]
+  n:=0
+  %raw~str_split(text,"\n"){
+    n=n+1
+    line:=raw
+    k:=str_find(line,"#")
+    ?k>=0{line=str_slice(line,0,k)}
+    w:=words(line)
+    ?len(w)>0{
+      here:=str_join([where,":",str_int(n),": "],"")
+      ?len(w)<2{r:=sys.fail(str_concat(here,"a field needs a name and a type"))}
+      t:=get(w,1)
+      ?str_contains(" I F S B ",str_join([" ",t," "],""))==false{r:=sys.fail(str_join([here,t," is no type: I, F, S or B"],""))}
+      lo:=""
+      hi:=""
+      ch:=""
+      req:="no"
+      sec:="no"
+      i:=2
+      @i<len(w){
+        x:=get(w,i)
+        dd:=str_find(x,"..")
+        ?x=="required"{req="yes"}:{
+          ?x=="secret"{sec="yes"}:{
+            ?dd>=0{
+              lo=str_slice(x,0,dd)
+              hi=str_slice(x,dd+2,str_len(x))
+            }:{
+              ?str_contains(x,"|"){ch=x}:{r:=sys.fail(str_join([here,x," is no rule: LOW..HIGH, A|B, required or secret"],""))}
+            }
+          }
+        }
+        i=i+1
+      }
+      names=push(names,get(w,0))
+      types=push(types,t)
+      lows=push(lows,lo)
+      highs=push(highs,hi)
+      choices=push(choices,ch)
+      need=push(need,req)
+      hidden=push(hidden,sec)
+      at=push(at,str_int(n))
+    }
+  }
+  ^[names,types,lows,highs,choices,need,hidden,at]
+}
+.f/texts(xs:L)>L[S]{
+  out:=[]
+  %x~xs{out=push(out,x)}
+  ^out
+}
+/// every mistake of the file against the schema, each with its file and line. A secret value is never in them
+.f/check(schema_text:S,schema_name:S,text:S,name:S)>L[S]/io{
+  s:=schema(schema_text,schema_name)
+  names:=texts(get(s,0))
+  types:=texts(get(s,1))
+  lows:=texts(get(s,2))
+  highs:=texts(get(s,3))
+  choices:=texts(get(s,4))
+  need:=texts(get(s,5))
+  hidden:=texts(get(s,6))
+  at:=texts(get(s,7))
+  out:=[]
+  seen:=[]
+  seen_at:=[]
+  n:=0
+  %raw~str_split(text,"\n"){
+    n=n+1
+    line:=str_trim(raw)
+    ?line!="" and str_find(line,"#")!=0{
+      here:=str_join([name,":",str_int(n),": "],"")
+      eq:=str_find(line,"=")
+      ?eq<1{out=push(out,str_concat(here,"no =: NAME = VALUE"))}:{
+        key:=str_trim(str_slice(line,0,eq))
+        v:=str_trim(str_slice(line,eq+1,str_len(line)))
+        j:=index(names,key)
+        ?j<0{out=push(out,str_join([here,key," is not known; the closest is ",closest(key,names)],""))}:{
+          was:=index(seen,key)
+          ?was>=0{out=push(out,str_join([here,key," again; the first is on line ",get(seen_at,was)],""))}
+          seen=push(seen,key)
+          seen_at=push(seen_at,str_int(n))
+          bad:=wrong(v,get(types,j),get(lows,j),get(highs,j),get(choices,j),get(need,j))
+          ?bad!=""{
+            shown:=str_join(["\"",v,"\""],"")
+            ?get(hidden,j)=="yes"{shown="[secret]"}
+            out=push(out,str_join([here,key," is ",shown,": ",bad],""))
+          }
+        }
+      }
+    }
+  }
+  j:=0
+  @j<len(names){
+    ?get(need,j)=="yes" and index(seen,get(names,j))<0{out=push(out,str_join([schema_name,":",get(at,j),": ",get(names,j)," is required and ",name," does not have it"],""))}
+    j=j+1
+  }
+  ^out
+}
+/// "name\tvalue" for each line of the file
+.f/values(text:S)>L[S]{
+  out:=[]
+  %raw~str_split(text,"\n"){
+    line:=str_trim(raw)
+    eq:=str_find(line,"=")
+    ?eq>0 and str_find(line,"#")!=0{out=push(out,str_join([str_trim(str_slice(line,0,eq)),str_trim(str_slice(line,eq+1,str_len(line)))],"\t"))}
+  }
+  ^out
+}
+/// the value of name, or ""
+.f/value(c:L[S],name:S)>S{
+  %x~c{
+    k:=str_find(x,"\t")
+    ?str_slice(x,0,k)==name{^str_slice(x,k+1,str_len(x))}
+  }
+  ^""
+}
+/// where the last good file is kept: beside it, with .good
+.f/good_of(path:S)>S{^str_concat(path,".good")}
+/// the values of the file when it follows the schema; it is kept as the last good one. When it does not, the mistakes go to the errors and the
+/// program goes on with the last good one, and says so; without a good one, it stops
+.f/load(schema_path:S,path:S)>L[S]/io,fs{
+  r:=0
+  ?sys.there(schema_path)==false{r=sys.fail(str_concat("conf: no schema ",schema_path))}
+  st:=read_file(schema_path)
+  text:=""
+  bad:=[]
+  ?sys.there(path){
+    text=read_file(path)
+    bad=check(st,schema_path,text,path)
+  }:{bad=[str_concat(path,": it is not there")]}
+  good:=good_of(path)
+  ?len(bad)==0{
+    ?sys.there(good)==false or read_file(good)!=text{w:=write_file(good,text)}
+    ^values(text)
+  }
+  %b~bad{r=sys.say(str_concat("lyn: conf: ",b))}
+  ?sys.there(good)==false{r=sys.fail(str_join(["conf: ",path," is wrong and there is no last good one"],""))}
+  r=sys.say(str_join(["lyn: conf: kept the last good one, ",good],""))
+  ^values(read_file(good))
+}
+f/index(xs:L[S],x:S)>I{
+  i:=0
+  @i<len(xs){
+    ?get(xs,i)==x{^i}
+    i=i+1
+  }
+  ^0-1
+}
+f/words(s:S)>L[S]{
+  out:=[]
+  %w~str_split(str_replace(s,"\t"," ")," "){?w!=""{out=push(out,w)}}
+  ^out
+}
+/// the name of the schema that is fewest letters away from key
+f/closest(key:S,names:L[S])>S{
+  best:=""
+  far:=0
+  %n~names{
+    d:=distance(key,n)
+    ?best=="" or d<far{
+      best=n
+      far=d
+    }
+  }
+  ^best
+}
+/// letters to change, put or take to go from a to b
+f/distance(a:S,b:S)>I{
+  row:=[]
+  j:=0
+  @j<=str_len(b){
+    row=push(row,j)
+    j=j+1
+  }
+  i:=1
+  @i<=str_len(a){
+    next:=[i]
+    j=1
+    @j<=str_len(b){
+      cost:=1
+      ?str_slice(a,i-1,i)==str_slice(b,j-1,j){cost=0}
+      x:=get(row,j)+1
+      y:=get(next,j-1)+1
+      z:=get(row,j-1)+cost
+      ?y<x{x=y}
+      ?z<x{x=z}
+      next=push(next,x)
+      j=j+1
+    }
+    row=next
+    i=i+1
+  }
+  ^get(row,str_len(b))
+}
+f/wrong(v:S,t:S,lo:S,hi:S,ch:S,req:S)>S{
+  ?v==""{
+    ?req=="yes"{^"it is required"}
+    ^""
+  }
+  ?t=="I" and whole(v)==false{^"not I"}
+  ?t=="F" and decimal(v)==false{^"not F"}
+  ?t=="B" and v!="true" and v!="false"{^"not B: true or false"}
+  ?ch!=""{?str_contains(str_join(["|",ch,"|"],""),str_join(["|",v,"|"],""))==false{^str_concat("not one of ",ch)}}
+  ?t=="I"{
+    ?lo!=""{?num(v)<num(lo){^str_concat("below ",lo)}}
+    ?hi!=""{?num(v)>num(hi){^str_concat("above ",hi)}}
+  }
+  ?t=="S"{
+    ?lo!=""{?str_len(v)<num(lo){^str_join(["shorter than ",lo," letters"],"")}}
+    ?hi!=""{?str_len(v)>num(hi){^str_join(["longer than ",hi," letters"],"")}}
+  }
+  ^""
+}
+f/whole(v:S)>B{
+  t:=v
+  ?str_slice(t,0,1)=="-"{t=str_slice(t,1,str_len(t))}
+  ?t=="" or str_len(t)>18{^false}
+  i:=0
+  @i<str_len(t){
+    ?str_contains("0123456789",str_slice(t,i,i+1))==false{^false}
+    i=i+1
+  }
+  ^true
+}
+f/decimal(v:S)>B{
+  p:=str_split(v,".")
+  ?len(p)>2 or whole(get(p,0))==false{^false}
+  ?len(p)==2{?whole(get(p,1))==false or str_slice(get(p,1),0,1)=="-"{^false}}
+  ^true
+}
+f/num(s:S)>I{
+  n:=0
+  #sys.int(s){Some(v)>{n=v} None>{n=0}}
+  ^n
+}
