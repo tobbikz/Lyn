@@ -7,7 +7,7 @@ lyn qa                           # every test under $LYN_ROOT/tests, in parallel
 lyn retire FILE                  # functions nothing calls, and not seen in LYN_DAYS. Never erases
 lyn names FILE                   # repeated lines and the lines a function would save. Changes nothing
 lyn witness FILE NAME            # author, hash and approval. docs/WITNESS.md says the author is declared
-lyn keys approve WHO OP DATA     # two approvals. The same identity cannot approve twice
+lyn keys approve|check|show ...   # two keys: for one operation and its data, they expire, one is a person (docs/TWO_KEYS.md)
 lyn shadow OLD NEW               # the old program acts. The new one has no write, network or process
 lyn qa -k 553 -t 5 -j 2 tests    # filter by path text, seconds per run, jobs
 lyn grep [-ivwnclqhrEFo] PATTERN [PATH...]  

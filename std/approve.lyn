@@ -1,0 +1,138 @@
+m/approve
+i/sys
+i/hash
+/// Two keys for a dangerous operation (docs/TWO_KEYS.md). An approval is for one operation and the sha256 of its data, and it ends on a day.
+/// It takes two identities, at least one a person; the same identity cannot approve twice; both go to the record, and an operation that is done
+/// uses them up. The record is $LYN_KEYS, or lyn-keys; the day of today is $LYN_DATE (2026-12-27), or that of the clock.
+///   approve.ask("erase","rows.csv")    the program goes on only with two keys, and says which
+
+.f/book()>S/io{
+  p:=env_get("LYN_KEYS")
+  ?p!=""{^p}
+  ^"lyn-keys"
+}
+/// days since 1970-01-01 of 2026-12-27; -1 when it is no day
+.f/day(s:S)>I{
+  p:=str_split(s,"-")
+  ?str_len(s)!=10 or len(p)!=3{^0-1}
+  y:=whole(get(p,0))
+  m:=whole(get(p,1))
+  d:=whole(get(p,2))
+  ?y<1970 or m<1 or m>12 or d<1 or d>31{^0-1}
+  ?m<=2{y=y-1}
+  era:=y/400
+  yoe:=y-era*400
+  mm:=m-3
+  ?m<=2{mm=m+9}
+  doy:=(153*mm+2)/5+d-1
+  doe:=yoe*365+yoe/4-yoe/100+doy
+  n:=era*146097+doe-719468
+  ?date(n)!=s{^0-1}
+  ^n
+}
+/// 2026-12-27 of days since 1970-01-01
+.f/date(n:I)>S{
+  z:=n+719468
+  era:=z/146097
+  doe:=z-era*146097
+  yoe:=(doe-doe/1460+doe/36524-doe/146096)/365
+  y:=yoe+era*400
+  doy:=doe-(365*yoe+yoe/4-yoe/100)
+  mp:=(5*doy+2)/153
+  d:=doy-(153*mp+2)/5+1
+  m:=mp+3
+  ?mp>=10{m=mp-9}
+  ?m<=2{y=y+1}
+  ^str_join([str_int(y),two(m),two(d)],"-")
+}
+.f/today()>I/io{
+  s:=env_get("LYN_DATE")
+  ?s!=""{
+    n:=day(s)
+    ?n<0{r:=sys.fail(str_concat("approve: LYN_DATE is no day: ",s))}
+    ^n
+  }
+  ^sys.now()/86400
+}
+/// the sha256 of the data: of the file when DATA is one, else of the text
+.f/print_of(data:S)>S/io,fs{
+  ?sys.there(data) and sys.is_dir(data)==false{^hash.text(256,read_file(data))}
+  ^hash.text(256,data)
+}
+/// person or agent, from person:ana; "" when it says neither
+.f/kind(who:S)>S{
+  ?str_find(who,"person:")==0 and str_len(who)>7{^"person"}
+  ?str_find(who,"agent:")==0 and str_len(who)>6{^"agent"}
+  ^""
+}
+/// the approvals that count now for op and those data: each one is a line of the record. Those of a done operation are used up
+.f/standing(op:S,sha:S)>L[S]/io,fs{
+  out:=[]
+  ?sys.there(book())==false{^out}
+  now:=today()
+  %line~str_split(read_file(book()),"\n"){
+    f:=str_split(line,"\t")
+    ?len(f)>=6{
+      ?get(f,2)==op and get(f,3)==sha{
+        ?get(f,0)=="used"{out=[]}
+        ?get(f,0)=="approval" and day(get(f,5))>=now{out=push(out,line)}
+      }
+    }
+  }
+  ^out
+}
+/// "" and written to the record, or why not
+.f/give(who:S,op:S,data:S,days:I)>S/io,fs{
+  ?kind(who)==""{^"who approves says person:NAME or agent:NAME"}
+  ?days<1{^"an approval lasts at least 1 day"}
+  ?op=="" or str_contains(op,"\t") or str_contains(who,"\t"){^"an operation and an identity without tabs"}
+  sha:=print_of(data)
+  %line~standing(op,sha){?get(str_split(line,"\t"),1)==who{^str_join([who," already approved ",op," of these data: the same identity cannot approve twice"],"")}}
+  now:=today()
+  line:=str_join(["approval",who,op,sha,date(now),date(now+days)],"\t")
+  r:=add(line)
+  ^""
+}
+/// two identities, one a person, that approved op and these data and did not expire: they are written to the record as used, and the answer is "".
+/// Else why not, and nothing is used
+.f/take(op:S,data:S)>S/io,fs{
+  sha:=print_of(data)
+  have:=standing(op,sha)
+  people:=0
+  whos:=[]
+  %line~have{
+    who:=get(str_split(line,"\t"),1)
+    whos=push(whos,who)
+    ?kind(who)=="person"{people=people+1}
+  }
+  ?len(whos)<2{^str_join([str_int(len(whos))," approval of ",op," for these data that did not expire: it takes two"],"")}
+  ?people<1{^"two agents approved: it takes at least one person"}
+  r:=add(str_join(["used",str_join(whos,","),op,sha,date(today()),date(today())],"\t"))
+  ^""
+}
+/// the program goes on only when op of data has its two keys; it says which, or why it stops
+.f/ask(op:S,data:S)>U/io,fs{
+  sha:=print_of(data)
+  have:=standing(op,sha)
+  why:=take(op,data)
+  ?why!=""{r:=sys.fail(str_join(["approve: ",op,": ",why],""))}
+  %line~have{
+    f:=str_split(line,"\t")
+    r:=sys.say(str_join(["approved by ",get(f,1)," on ",get(f,4),", until ",get(f,5)],""))
+  }
+}
+f/add(line:S)>I/io,fs{
+  old:=""
+  ?sys.there(book()){old=read_file(book())}
+  w:=write_file(book(),str_join([old,line,"\n"],""))
+  ^0
+}
+f/two(n:I)>S{
+  ?n<10{^str_concat("0",str_int(n))}
+  ^str_int(n)
+}
+f/whole(s:S)>I{
+  n:=0
+  #int(s){Some(v)>{n=v} None>{n=0-1}}
+  ^n
+}

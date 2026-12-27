@@ -1,27 +1,97 @@
 // expect: ok
-// limit: 10
-// #971: the same identity cannot approve twice, and both approvals are in the record.
+// limit: 60
+// #971: the same identity cannot approve twice; an approval counts only for that operation and those data (their sha256), and it expires on its day (LYN_DATE is the clock); two keys need one person; both are written in the record and used up. std/approve.lyn stops a program without them.
 m/keys_one
 i/proc
 i/sys
+f/run(lyn:S,env:L[S],a:L[S])>L[S]/io{
+  argv:=[lyn,"keys"]
+  %x~a{argv=push(argv,x)}
+  ^proc.run(argv,env,"",20000)
+}
 f/main()>U/io,fs{
   lyn:=sys.full("/proc/self/exe")
   d:=sys.own_tmp("lyn_keys")
-  path:=sys.join(d,"book")
-  ?sys.there(path)==true{gone:=sys.unlink(path)}
-  env:=push(sys.environment(),str_concat("LYN_KEYS=",path))
-  env=push(env,"LYN_DATE=2026-12-26")
-  one:=get(proc.run([lyn,"keys","approve","ana","erase","row"],env,"",5000),1)
-  two:=get(proc.run([lyn,"keys","approve","ana","erase","row"],env,"",5000),1)
-  ?str_contains(two,"cannot approve twice")==false{print(str_concat("FAIL twice ",two))}
-  three:=get(proc.run([lyn,"keys","approve","luis","erase","row"],env,"",5000),1)
-  ?str_contains(three,"both approvals")==false{print(str_concat("FAIL both ",three))}
-  book:=read_file(path)
-  ?str_contains(book,"ana")==false{print("FAIL ana")}
-  ?str_contains(book,"luis")==false{print("FAIL luis")}
-  ?str_contains(two,"cannot approve twice")==true{
-    ?str_contains(three,"both approvals")==true{
-      ?str_contains(book,"luis")==true{print("ok")}
-    }
+  book:=sys.join(d,"book")
+  rows:=sys.join(d,"rows.csv")
+  gone:=sys.unlink(book)
+  w:=write_file(rows,"id\n1\n2\n")
+  day:=["LYN_KEYS=",book]
+  env:=[str_join(day,""),"LYN_DATE=2026-12-26"]
+  late:=[str_join(day,""),"LYN_DATE=2026-12-29"]
+  bad:=0
+  a1:=run(lyn,env,["approve","person:ana","erase",rows,"--days","2"])
+  ?get(a1,0)!="0" or str_contains(get(a1,1),"until 2026-12-28")==false{
+    print(str_concat("FAIL approve ",get(a1,1)))
+    bad=1
   }
+  a2:=run(lyn,env,["approve","person:ana","erase",rows])
+  ?get(a2,0)=="0" or str_contains(get(a2,1),"cannot approve twice")==false{
+    print(str_concat("FAIL twice ",get(a2,1)))
+    bad=1
+  }
+  a3:=run(lyn,env,["approve","ana","erase",rows])
+  ?get(a3,0)=="0"{
+    print(str_concat("FAIL no kind ",get(a3,1)))
+    bad=1
+  }
+  a4:=run(lyn,env,["approve","agent:bot","drop",rows])
+  a5:=run(lyn,env,["approve","agent:bot","erase","other data"])
+  c1:=run(lyn,env,["check","erase",rows])
+  ?get(c1,0)=="0" or str_contains(get(c1,1),"1 approval of erase")==false{
+    print(str_concat("FAIL another op or data counted ",get(c1,1)))
+    bad=1
+  }
+  a6:=run(lyn,env,["approve","agent:bot","erase",rows])
+  c2:=run(lyn,env,["check","erase",rows])
+  s2:=get(c2,1)
+  ?get(c2,0)!="0" or str_contains(s2,"approval of person:ana on 2026-12-26, until 2026-12-28")==false or str_contains(s2,"approval of agent:bot")==false{
+    print(str_concat("FAIL two keys ",s2))
+    bad=1
+  }
+  rec:=read_file(book)
+  ?str_contains(rec,"used\tperson:ana,agent:bot\terase\t")==false{
+    print(str_concat("FAIL record ",rec))
+    bad=1
+  }
+  c3:=run(lyn,env,["check","erase",rows])
+  ?get(c3,0)=="0"{
+    print("FAIL used twice")
+    bad=1
+  }
+  b1:=run(lyn,env,["approve","person:luis","erase",rows])
+  b2:=run(lyn,env,["approve","person:eva","erase",rows])
+  c4:=run(lyn,late,["check","erase",rows])
+  ?get(c4,0)=="0" or str_contains(get(c4,1),"0 approval")==false{
+    print(str_concat("FAIL expiry ",get(c4,1)))
+    bad=1
+  }
+  w=write_file(rows,"id\n1\n2\n3\n")
+  c5:=run(lyn,env,["check","erase",rows])
+  ?get(c5,0)=="0"{
+    print(str_concat("FAIL changed data ",get(c5,1)))
+    bad=1
+  }
+  g1:=run(lyn,env,["approve","agent:a","erase",rows])
+  g2:=run(lyn,env,["approve","agent:b","erase",rows])
+  c6:=run(lyn,env,["check","erase",rows])
+  ?get(c6,0)=="0" or str_contains(get(c6,1),"at least one person")==false{
+    print(str_concat("FAIL person ",get(c6,1)))
+    bad=1
+  }
+  prog:=sys.join(d,"wipe.lyn")
+  w=write_file(prog,"m/wipe\ni/approve\nf/main()>U/io,fs{\n  approve.ask(\"wipe\",\"all\")\n  print(\"wiped\")\n}\n")
+  p1:=proc.run([lyn,prog],env,"",20000)
+  ?get(p1,0)=="0" or str_contains(get(p1,1),"wiped"){
+    print(str_concat("FAIL program without keys ",get(p1,1)))
+    bad=1
+  }
+  h1:=run(lyn,env,["approve","person:ana","wipe","all"])
+  h2:=run(lyn,env,["approve","agent:bot","wipe","all"])
+  p2:=proc.run([lyn,prog],env,"",20000)
+  ?get(p2,0)!="0" or str_contains(get(p2,1),"wiped")==false or str_contains(get(p2,1),"approved by person:ana")==false{
+    print(str_concat("FAIL program with keys ",get(p2,1)))
+    bad=1
+  }
+  ?bad==0{print("ok")}
 }
