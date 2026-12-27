@@ -1,6 +1,7 @@
 m/cat
 i/sys
 /// cat [-n] [FILE...]        files one after another; the standard input without FILE or with -
+/// example: lyn cat /tmp/lyn-help/a.txt
 f/numbered(paths:L[S])>I/io{
   n:=0
   i:=0

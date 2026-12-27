@@ -1,0 +1,86 @@
+// expect: ok
+// limit: 90
+// #1033: lyn help COMMAND shows that command and one example, and each example runs.
+m/help_example
+i/sys
+
+f/main()>U/io,fs,ffi{
+  l:=sys.full("/proc/self/exe")
+  d:="/tmp/lyn-help"
+  r:=sys.mkdir(d)
+  w:=write_file(sys.join(d,"a.txt"),"hi\n")
+  w=write_file(sys.join(d,"b.txt"),"hi\n")
+  w=write_file("/tmp/lyn-help.s",".text\n.globl _start\n_start:\n  mov $60, %rax\n  xor %rdi, %rdi\n  syscall\n")
+  tw:=write_tar("/tmp/lyn-help.tar")
+  shown:=proc_run([l,"help","cat"],"")
+  bad:=0
+  ?str_find(shown,"example:")<0 or str_find(shown,"cat")<0{bad=1 print(shown)}
+  root:=env_get("LYN_ROOT")
+  ?root==""{root=str_slice(l,0,str_find(l,"/target/"))}
+  went:=ffi_int(ffi_sym(0,"chdir"),[root])
+  %name~sys.names_in(sys.join(root,"tools/cmd")){
+    text:=read_file(sys.below(sys.join(root,"tools/cmd"),name))
+    ex:=""
+    %line~str_split(text,"\n"){
+      ?str_find(line,"/// example: ")==0{ex=str_slice(line,13,str_len(line))}
+    }
+    cmd:=str_slice(name,0,str_len(name)-4)
+    ?ex==""{bad=bad+1 print(str_concat(cmd," has no example"))}:{
+      parts:=str_split(ex," ")
+      args:=[l]
+      i:=1
+      @i<len(parts){args=push(args,get(parts,i)) i=i+1}
+      input:=""
+      ?cmd=="tee"{input="hi\n"}
+      got:=proc_run(args,input)
+      ?str_find(got,"0|")!=0{bad=bad+1 print(str_join([cmd,got]," "))}
+    }
+  }
+  ?bad==0{print("ok")}
+}
+f/write_tar(path:S)>I/io,fs,ffi{
+  m:=ffi_mem(1536)
+  z:=ffi_call(ffi_sym(0,"memset"),[m,0,1536])
+  name:="a.txt"
+  i:=0
+  @i<str_len(name){z=ffi_put(m,i,1,str_code(name,i)/8) i=i+1}
+  z=put_text(m,100,"0000644")
+  z=put_text(m,108,"0000000")
+  z=put_text(m,116,"0000000")
+  z=put_text(m,124,"00000000003")
+  z=put_text(m,136,"00000000000")
+  i=148
+  @i<156{z=ffi_put(m,i,1,32) i=i+1}
+  z=ffi_put(m,156,1,48)
+  z=put_text(m,257,"ustar")
+  z=ffi_put(m,263,1,0)
+  z=put_text(m,264,"00")
+  n:=0
+  i=0
+  @i<512{n=n+ffi_get(m,i,1) i=i+1}
+  oct:=octal(n)
+  @str_len(oct)<6{oct=str_concat("0",oct)}
+  z=put_text(m,148,oct)
+  z=ffi_put(m,154,1,0)
+  z=ffi_put(m,155,1,32)
+  z=put_text(m,512,"hi\n")
+  fd:=sys.create(path,420)
+  ?fd<0{^1}
+  w:=sys.write(fd,m,1536)
+  c:=sys.close(fd)
+  ^ffi_free(m)
+}
+f/put_text(m:I,at:I,s:S)>I/io,ffi{
+  i:=0
+  @i<str_len(s){r:=ffi_put(m,at+i,1,str_code(s,i)/8) i=i+1}
+  ^0
+}
+f/octal(n:I)>S{
+  ?n==0{^"0"}
+  s:=""
+  @n>0{
+    s=str_concat(str_chr(48+n-n/8*8),s)
+    n=n/8
+  }
+  ^s
+}

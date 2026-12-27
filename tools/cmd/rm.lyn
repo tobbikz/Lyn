@@ -1,6 +1,7 @@
 m/rm
 i/sys
 /// rm [-r] [-f] PATH...      delete files, for good; -r folders with all they hold, -f missing is fine
+/// example: lyn rm -f /tmp/lyn-help/c.txt
 f/main()>U/io,fs{
   a:=sys.known(args(),"rf","")
   f:=str_lower(sys.flags(a))

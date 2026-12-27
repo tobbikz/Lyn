@@ -3,6 +3,7 @@ i/sys
 i/proc
 i/x86
 /// build [--windows | --linux] [OUT]   this checkout of Lyn, by itself and with nothing else, for the system where it runs or for the
+/// example: lyn build /tmp/lyn-help-lyn
 /// other one: the bytes are the same. OUT is target/debug/lyn, or target/lyn.exe for Windows
 /// It needs a Lyn that runs: the one that is there, or any other (lyn build in this folder).
 f/main()>U/io,fs{

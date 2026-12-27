@@ -1,6 +1,7 @@
 m/ls
 i/sys
 /// ls [-lahrtdR] [PATH...]   what a folder holds: -l size, date and permissions, -a hidden too, -h short sizes, -t by date, -r backwards, -d the folder itself, -R below too
+/// example: lyn ls /tmp/lyn-help
 f/rights(m:I)>S{
   out:=""
   bits:="rwxrwxrwx"

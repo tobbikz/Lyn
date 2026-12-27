@@ -1,6 +1,7 @@
 m/sort
 i/sys
 /// sort [-r] [-n] [-u] [FILE...]  lines in order; -r backwards, -n by number, -u once each
+/// example: lyn sort /tmp/lyn-help/a.txt
 f/main()>U/io{
   a:=sys.known(args(),"rnu","")
   f:=sys.flags(a)

@@ -1,6 +1,7 @@
 m/dirname
 i/sys
 /// dirname PATH              the folder part of a path
+/// example: lyn dirname /tmp/lyn-help/a.txt
 f/main()>U/io{
   a:=args()
   ?len(a)<1{r:=sys.fail("dirname PATH")}

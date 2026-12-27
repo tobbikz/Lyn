@@ -1,9 +1,29 @@
 m/help
 i/sys
 /// help                      this list
+/// example: lyn help cat
 f/main()>U/io,fs{
-  r:=sys.line("lyn COMMAND ...   (tools/cmd, written in Lyn)")
+  a:=args()
   root:=lyn_root()
+  ?len(a)>0{
+    r:=0
+    p:=sys.below(str_concat(root,"/tools/cmd"),str_concat(get(a,0),".lyn"))
+    ?sys.there(p)==false{r:=sys.fail(str_concat("there is no command ",get(a,0)))}
+    part:=str_split(read_file(p),"\n")
+    j:=0
+    shown:=0
+    @j<len(part){
+      ?str_find(get(part,j),"/// ")==0{
+        r:=sys.line(str_slice(get(part,j),4,str_len(get(part,j))))
+        shown=shown+1
+      }
+      ?shown>=2{j=len(part)}
+      j=j+1
+    }
+    ?shown<2{r=sys.fail(str_concat(get(a,0)," has no example"))}
+    exit(0)
+  }
+  r:=sys.line("lyn COMMAND ...   (tools/cmd, written in Lyn)")
   xs:=sys.names_in(str_concat(root,"/tools/cmd"))
   i:=0
   j:=0

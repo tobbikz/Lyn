@@ -4,6 +4,7 @@ i/link
 i/win
 
 /// gui --daemon|--serve|--call|--stop DIR   the interface host, for programs (docs/GUI_BAR.md)
+/// example: lyn gui --stop /tmp/lyn-help-gui
 ///
 /// std/host.lyn does the work.
 ///   --daemon DIR [PID]   start one in the background, return when it is ready. With the process of a program it ends

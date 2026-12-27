@@ -1,6 +1,7 @@
 m/date
 i/sys
 /// date [+SHAPE]             now; SHAPE like '+%Y-%m-%d %H:%M:%S'
+/// example: lyn date +%Y
 f/main()>U/io{
   a:=args()
   shape:="%Y-%m-%d %H:%M:%S %z"

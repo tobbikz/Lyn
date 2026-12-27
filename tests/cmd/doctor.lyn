@@ -1,0 +1,25 @@
+// expect: ok
+// #989: lyn doctor compares two reports, and a variable is said to differ without its value.
+m/doctor
+i/sys
+
+f/main()>U/io,fs{
+  l:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("doctor")
+  p:=sys.join(d,"was")
+  now:=proc_run([l,"doctor"],"")
+  body:=str_slice(now,2,str_len(now))
+  w:=write_file(p,body)
+  same:=proc_run([l,"doctor",p],"")
+  changed_body:=body
+  %row~str_split(body,"\n"){
+    ?str_find(row,"var HOME ")==0{changed_body=str_replace(changed_body,row,"var HOME not-the-value")}
+  }
+  w=write_file(p,changed_body)
+  changed:=proc_run([l,"doctor",p],"")
+  k:=sys.remove_tree(d)
+  ok:=str_find(now,"0|version ")==0 and str_find(now,"var ")>=0 and str_find(now,"not-the-value")<0
+  ok=ok and str_find(same,"0|")==0 and str_find(same,"different")<0
+  ok=ok and str_find(changed,"var HOME different")>=0 and str_find(changed,"not-the-value")<0
+  ?ok{print("ok")}:{print(str_join([now,same,changed],"\n"))}
+}

@@ -1,6 +1,7 @@
 m/tee
 i/sys
 /// tee [-a] FILE...          the standard input to the screen and to files, as it comes; -a at their end
+/// example: lyn tee /tmp/lyn-help/t.txt
 f/main()>U/io,ffi{
   a:=sys.known(args(),"a","")
   p:=sys.names(a,"")

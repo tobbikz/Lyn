@@ -1,6 +1,7 @@
 m/wc
 i/sys
 /// wc [-l] [-w] [-c] [FILE...]   lines, words and bytes, or only the ones asked for
+/// example: lyn wc -l /tmp/lyn-help/a.txt
 f/row(f:S,b:I,name:S)>I/io{
   out:=[]
   ?str_contains(f,"l")==true{out=push(out,sys.left(str_int(ffi_get(b,0,8)),8))}

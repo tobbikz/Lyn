@@ -1,6 +1,7 @@
 m/touch
 i/sys
 /// touch FILE...             make empty files, or set their date to now
+/// example: lyn touch /tmp/lyn-help/touch.txt
 f/main()>U/io{
   p:=sys.names(sys.known(args(),"",""),"")
   bad:=0

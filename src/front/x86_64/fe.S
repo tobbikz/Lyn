@@ -10119,6 +10119,8 @@ nat_e507: leaq	.Lenv_ovf(%rip), %rdi
 	.string	"--fmt"
 .Lfmt_compact:
 	.string	"--compact"
+.Lfmt_check:
+	.string	"--check"
 .LC218:
 	.string	"m %s\n\n"
 .LC219:
@@ -10249,6 +10251,22 @@ main:
 	movq	%r14, 200(%rsp)			/* fmt.S */
 	movq	16(%r12), %rdi
 	xorl	%r14d, %r14d
+	movl	$0, fm_check(%rip)
+	movl	$0, fm_bad(%rip)
+	leaq	.Lfmt_check(%rip), %rsi
+	call	qcmp
+	testl	%eax, %eax
+	jne	2f
+	cmpl	$4, %r13d
+	jl	.L2064
+	movl	$1, fm_check(%rip)
+	movq	24(%r12), %rdi
+	call	fmt_check
+	movl	%eax, %edi
+	testl	%edi, %edi
+	je	.L1905fmt
+	call	exit@PLT
+2:	movq	16(%r12), %rdi
 	leaq	.Lfmt_compact(%rip), %rsi
 	call	qcmp
 	testl	%eax, %eax

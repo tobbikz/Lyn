@@ -1,6 +1,7 @@
 m/cp
 i/sys
 /// cp [-r] FROM... TO        copy files; -r folders with all they hold
+/// example: lyn cp /tmp/lyn-help/a.txt /tmp/lyn-help/b.txt
 f/main()>U/io,fs{
   a:=sys.known(args(),"r","")
   p:=sys.names(a,"")

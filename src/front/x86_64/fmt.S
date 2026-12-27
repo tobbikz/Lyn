@@ -28,6 +28,13 @@ fm_so:	.skip	4				/* the same of the last one that is no comment, also of lines 
 fm_cr:	.skip	4				/* the last line ended in \r\n */
 	.globl	fm_only
 fm_only: .skip	4				/* for load_pipeline: read, and no more */
+	.globl	fm_check
+fm_check: .skip	4				/* --fmt --check: say what would change, and write nothing */
+	.globl	fm_bad
+fm_bad:	.skip	4
+fm_src:	.skip	8
+fm_srcn: .skip	8
+fm_path: .skip	8
 	.text
 
 /* the byte al goes to what is written. Only rax rcx are lost */
@@ -597,11 +604,14 @@ fmt_file:
 	subq	$8, %rsp
 	movl	%esi, fm_compact(%rip)
 	movq	%rdi, %rbx
+	movq	%rdi, fm_path(%rip)
 	call	read_file
 	movq	%rax, %r12
+	movq	%rax, fm_src(%rip)
 	movq	%rax, %rdi
 	call	strlen@PLT
 	movq	%rax, %r13
+	movq	%rax, fm_srcn(%rip)
 	movq	%rbx, %rdi			/* who cannot be read says so here, and nothing was written */
 	movl	$1, fm_only(%rip)
 	call	load_pipeline
@@ -662,14 +672,31 @@ fmt_file:
 	jne	.Lfm_not
 4:	addq	$32, %r15
 	jmp	1b
-5:	movq	fm_out(%rip), %rdi
+5:	cmpl	$0, fm_check(%rip)
+	je	6f
+	movq	fm_n(%rip), %rax
+	cmpq	fm_srcn(%rip), %rax
+	jne	7f
+	movq	fm_out(%rip), %rdi
+	movq	fm_src(%rip), %rsi
+	movq	%rax, %rdx
+	call	memcmp@PLT
+	testl	%eax, %eax
+	je	8f
+7:	movl	$1, fm_bad(%rip)
+	movq	fm_path(%rip), %rsi
+	leaq	.Lfm_would(%rip), %rdi
+	xorl	%eax, %eax
+	call	printf@PLT
+	jmp	8f
+6:	movq	fm_out(%rip), %rdi
 	movl	$1, %esi
 	movq	fm_n(%rip), %rdx
 	movq	stdout(%rip), %rcx
 	call	fwrite@PLT
 	movq	stdout(%rip), %rdi
 	call	fflush@PLT
-	addq	$8, %rsp
+8:	addq	$8, %rsp
 	popq	%r15
 	popq	%r14
 	popq	%r13
@@ -685,3 +712,78 @@ fmt_file:
 	.size	fmt_file, .-fmt_file
 	.section .rodata
 .Lfm_bad: .string "--fmt: near line %d the program would not be the same: nothing was written. It is a fault of ours"
+.Lfm_would: .string "%s\n"
+.Lfm_lyn: .string ".lyn"
+
+/* rdi folder: each .lyn below it. eax 1 when one would change */
+	.globl	fmt_check
+	.type	fmt_check, @function
+fmt_check:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	movq	%rdi, %rbx
+	movq	%rbx, %rdi
+	call	opendir@PLT
+	testq	%rax, %rax
+	je	1f
+	movq	%rax, %r12
+2:	movq	%r12, %rdi
+	call	readdir@PLT
+	testq	%rax, %rax
+	je	3f
+	leaq	19(%rax), %r13
+	cmpb	$'.', (%r13)
+	je	2b
+	subq	$4096, %rsp
+	movq	%rsp, %rdi
+	movl	$4096, %esi
+	leaq	.Lfm_join(%rip), %rdx
+	movq	%rbx, %rcx
+	movq	%r13, %r8
+	xorl	%eax, %eax
+	call	snprintf@PLT
+	movq	%rsp, %rdi
+	call	opendir@PLT
+	testq	%rax, %rax
+	je	4f
+	movq	%rax, %rdi
+	call	closedir@PLT
+	movq	%rsp, %rdi
+	call	fmt_check
+	addq	$4096, %rsp
+	jmp	2b
+4:	movq	%rsp, %rdi
+	call	strlen@PLT
+	cmpq	$4, %rax
+	jb	5f
+	movq	%rsp, %rdi
+	addq	%rax, %rdi
+	subq	$4, %rdi
+	leaq	.Lfm_lyn(%rip), %rsi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	jne	5f
+	movl	$1, fm_check(%rip)
+	movq	%rsp, %rdi
+	xorl	%esi, %esi
+	call	fmt_file
+	movl	$0, fm_check(%rip)
+5:	addq	$4096, %rsp
+	jmp	2b
+3:	movq	%r12, %rdi
+	call	closedir@PLT
+	movl	fm_bad(%rip), %eax
+	jmp	6f
+1:	movl	$1, fm_check(%rip)
+	movq	%rbx, %rdi
+	xorl	%esi, %esi
+	call	fmt_file
+	movl	$0, fm_check(%rip)
+	movl	fm_bad(%rip), %eax
+6:	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	fmt_check, .-fmt_check
+.Lfm_join: .string "%s/%s"

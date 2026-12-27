@@ -1,6 +1,7 @@
 m/tail
 i/sys
 /// tail [-n N] [-c N] [FILE...]   the last lines, 10 unless N; -n +N from line N on; -c bytes
+/// example: lyn tail -n 1 /tmp/lyn-help/a.txt
 f/main()>U/io,ffi{
   a:=sys.known(args(),""," -n -c ")
   v:=sys.value(a,"-n","10")

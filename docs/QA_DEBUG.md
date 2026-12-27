@@ -262,8 +262,11 @@ f/main()>U/io{print("hello")}
 ## Commands written in Lyn
 
 `lyn help` lists them: `as build install cat ls cp mv rm mkdir touch head tail wc sort uniq find tree du tee cmp
-pwd which env sleep date echo printf seq basename dirname sh stty tput clear seed gui unpack bench`. Each is one file in `tools/cmd`; a new
-command is a new file, and `lyn NAME` runs it. An option they do not know is an error, never ignored. `std/sys.lyn` is the only one that knows the system.
+pwd which env sleep date echo printf seq basename dirname sh stty tput clear seed gui unpack bench doctor`. Each is one file in `tools/cmd`; a new
+command is a new file, and `lyn NAME` runs it. `lyn help COMMAND` prints that command and one example. `lyn qa` runs each example, in `tests/cmd/help_example.lyn`, and fails when one does not.
+`lyn --fmt --check FOLDER` names each `.lyn` file below it that would change, writes nothing, and ends with 1 when there is one.
+`lyn doctor` writes the version, the system, the processor, each variable as a hash, and whether gcc, git and rustc run. `lyn doctor FILE` compares that with a saved report and does not print a variable's value.
+`lyn --alone` and `lyn --aot` keep a source name from `tools/`, `std/` or `src/`, or else the last part of the path. Two folders then give the same file: `lyn seed` in two copies of the checkout wrote the same sha256. An option they do not know is an error, never ignored. `std/sys.lyn` is the only one that knows the system.
 
 ```bash
 lyn cat > notes.txt <<'EOF'

@@ -1,6 +1,7 @@
 m/seq
 i/sys
 /// seq [FROM [STEP]] TO      whole numbers, a line each
+/// example: lyn seq 2
 ///
 /// A number is what it has before its last three digits, that is the same for many, and those three with the end of the line: four letters that are ready.
 f/main()>U/io,ffi{

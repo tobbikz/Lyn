@@ -1,6 +1,7 @@
 m/tree
 i/sys
 /// tree [-a] [DIR]           folders and files as a drawing; -a hidden too
+/// example: lyn tree /tmp/lyn-help
 f/draw(dir:S,pre:S,all:B)>I/io,fs{
   xs:=sys.names_in(dir)
   keep:=[]

@@ -1,6 +1,7 @@
 m/mkdir
 i/sys
 /// mkdir [-p] PATH...        new folders; -p with the missing ones above, existing is fine
+/// example: lyn mkdir -p /tmp/lyn-help/sub
 f/main()>U/io{
   a:=sys.known(args(),"p","")
   p:=sys.names(a,"")

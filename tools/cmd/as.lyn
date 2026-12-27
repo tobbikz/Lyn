@@ -3,6 +3,7 @@ i/x86
 i/sys
 
 /// as [-o OUT] FILE...       files of x86-64 assembly as one program (a.out, a.exe), without any other program. It is for the system where it runs:
+/// example: lyn as -o /tmp/lyn-help-as /tmp/lyn-help.s
 ///   --linux --windows for the other one. In both `syscall` is what Linux does; for Windows core/win.S goes with it. @LIST: names from a file
 f/main()>U/io,fs{
   a:=sys.known(args(),""," -o --windows --linux ")

@@ -1,6 +1,7 @@
 m/bench
 i/sys
 /// bench [RUNS]              tests/bench compiled with --aot: median milliseconds of each
+/// example: lyn bench 1
 f/root()>S/io{
   r:=env_get("LYN_ROOT")
   ?r!=""{^r}

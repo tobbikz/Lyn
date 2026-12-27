@@ -2,6 +2,7 @@ m/grep
 i/sys
 i/pattern
 /// grep [-ivwnclqhHrEFo] [-m N] [-A N] PATTERN [PATH...]   lines like a pattern: -i any case, -v the others, -w whole word, -c how many, -l only names, -q silent, -o only what matched
+/// example: lyn grep hi /tmp/lyn-help/a.txt
 /// Patterns as grep has them: . [] * ^ $ and \| \( \) \+ \? \{ \}; with -E: | ( ) + ? { }; with -F the text as it is. Also \d \w \s \b. See std/pattern.lyn
 /// Folders are walked, without hidden ones. With no PATH: the standard input when something is sent to it, else this folder. 1 when nothing is found, 2 when a file cannot be read or the pattern is wrong.
 /// A name comes before each line when there may be several files.
