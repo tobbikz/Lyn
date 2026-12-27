@@ -12,10 +12,11 @@
 | `functions(text)` | `name\tpublic\tparams\ttypes\treturns\teffects\tfirst\tlast`; `fn_name`, `fn_params`, `fn_types`, `fn_returns`, `fn_effects`, `fn_first`, `fn_last`, `fn_verifier` |
 | `find(fns,name)`, `owner(fns,line)`, `text_of(text,f)` | a function by its name; the one that has a line; its lines |
 | `graph(text)` | `name\tcallee,callee` for each function |
-| `follow(text,fn,v)` | where the name v of fn goes: `value`, `call`, `returns`, `back`, `verified`, `place`, each with its line |
+| `bound(code)` | `name\tvalue` for each `%name~value{` and each `Some(name)>`, `Ok(name)>`, `Err(name)>` of a `#value{` |
+| `follow(text,fn,v)` | where the name v of fn goes, through assignments, loops, matches, calls and returns: `value`, `call`, `returns`, `back`, `verified`, `place`, each with its line |
 | `swap(text,names,before,tag)` | each call `name(..)` of names is `before`+`name(..)`; with tag, `"fn:line"` goes first |
 | `with_effects(text,more)` | each head says the effects more too |
-| `noted(text,kit)`, `taking(text,kit)` | each function calls `kit.enter("name")` first; the text takes `i/kit` in a line at its end |
+| `noted(text,kit)`, `taking(text,kit)` | each function calls `kit.enter("name"); ` first; the text takes `i/kit` in a line at its end |
 | `note(s)`, `enter(name)` | a line at the end of `$LYN_TRACE`; nothing without it |
 
 A watched copy keeps the line numbers of the program: `taking` adds its line at the end, and nothing else adds lines. It passes `--check` and gives
