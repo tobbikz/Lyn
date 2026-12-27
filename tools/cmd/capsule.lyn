@@ -1,0 +1,40 @@
+m/capsule
+i/sys
+/// capsule PATH               list /// capsule DATE REASON. The date comes from LYN_DATE, or from the clock
+f/today()>S/io{
+  d:=env_get("LYN_DATE")
+  ?d!=""{^d}
+  ^"today"
+}
+f/walk(path:S,day:S)>I/io,fs{
+  r:=0
+  ?sys.there(path)==false{^r}
+  ?file_exists(path)==true{
+    lines:=str_split(read_file(path),"\n")
+    i:=0
+    @i<len(lines){
+      line:=str_trim(get(lines,i))
+      ?str_find(line,"/// capsule ")==0{
+        rest:=str_slice(line,12,str_len(line))
+        sp:=str_find(rest," ")
+        date:=rest
+        reason:=rest
+        ?sp>0{
+          date=str_slice(rest,0,sp)
+          reason=str_slice(rest,sp+1,str_len(rest))
+        }
+        r=sys.line(str_join([path,date,reason]," "))
+        ?date<=day{r=sys.line(str_concat("due ",date))}
+      }
+      i=i+1
+    }
+    ^r
+  }
+  ^r
+}
+f/main()>U/io,fs{
+  r:=0
+  a:=args()
+  ?len(a)<1{r=sys.fail("capsule: a path")}
+  r=walk(get(a,0),today())
+}

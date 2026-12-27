@@ -1,0 +1,25 @@
+// expect: ok
+// limit: 10
+// #976: a bad config names the file and the line, suggests the closest name, keeps the last good file, and hides a secret.
+m/conf_one
+i/proc
+i/sys
+f/main()>U/io,fs{
+  lyn:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("lyn_conf")
+  path:=sys.join(d,"app.conf")
+  w:=write_file(path,"name=ok\nport=9\nsecret=hidden-976\n")
+  good:=get(proc.run([lyn,"conf",path],[],"",5000),1)
+  ?str_contains(good,"conf: ok")==false{print(str_concat("FAIL good ",good))}
+  w=write_file(path,"nmae=ok\nport=9\nsecret=hidden-976\n")
+  bad:=get(proc.run([lyn,"conf",path],[],"",5000),1)
+  ?str_contains(bad,"closest name")==false{print(str_concat("FAIL close ",bad))}
+  ?str_contains(bad,"hidden-976")==true{print("FAIL secret")}
+  ?str_contains(bad,"kept the last good")==false{print(str_concat("FAIL kept ",bad))}
+  ?str_contains(bad,path)==false{print(str_concat("FAIL file ",bad))}
+  ?str_contains(bad,"closest name")==true{
+    ?str_contains(bad,"hidden-976")==false{
+      ?str_contains(bad,"kept the last good")==true{print("ok")}
+    }
+  }
+}

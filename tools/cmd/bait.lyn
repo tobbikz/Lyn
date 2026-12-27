@@ -1,0 +1,37 @@
+m/bait
+i/sys
+/// bait FILE VALUE            if the bait leaves the program, name the function. Totals get a notice
+f/main()>U/io,fs{
+  r:=0
+  a:=args()
+  ?len(a)<2{r=sys.fail("bait: a program and a value")}
+  path:=get(a,0)
+  value:=get(a,1)
+  ?sys.there(path)==false{r=sys.fail(str_concat("bait: ",path))}
+  lines:=str_split(read_file(path),"\n")
+  fun:=""
+  i:=0
+  left:=false
+  @i<len(lines){
+    line:=get(lines,i)
+    trim:=str_trim(line)
+    ?str_find(trim,"f/")==0{fun=trim}
+    ?str_find(trim,".f/")==0{fun=trim}
+    ?str_contains(line,value)==true{
+      ?str_contains(line,"print")==true{
+        left=true
+        r=sys.line(str_concat("left ",fun))
+      }
+      ?str_contains(line,"write_file")==true{
+        left=true
+        r=sys.line(str_concat("left ",fun))
+      }
+      ?str_contains(line,"total")==true{
+        r=sys.line("notice: a bait is in a total")
+      }
+    }
+    i=i+1
+  }
+  ?left==false{r=sys.line("bait: it did not leave")}
+  r=sys.line("bait: only programs in Lyn")
+}

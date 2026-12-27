@@ -1,0 +1,24 @@
+m/review
+i/sys
+/// review OLD NEW             what changed between two files. A removed test or check comes first. Never says safe
+f/main()>U/io,fs{
+  r:=0
+  a:=args()
+  ?len(a)<2{r=sys.fail("review: two files")}
+  oldp:=get(a,0)
+  newp:=get(a,1)
+  ?sys.there(oldp)==false{r=sys.fail(str_concat("review: ",oldp))}
+  old:=read_file(oldp)
+  new:=""
+  ?sys.there(newp)==true{new=read_file(newp)}
+  ?str_contains(old,"// expect:")==true{
+    ?str_contains(new,"// expect:")==false{r=sys.line(str_concat("erased test ",oldp))}
+  }
+  ?str_contains(old,"assert")==true{
+    ?str_contains(new,"assert")==false{r=sys.line(str_concat("removed check ",oldp))}
+  }
+  ?old!=new{r=sys.line(str_concat("changed ",newp))}
+  ?str_contains(new,"write_file")==true{?str_contains(old,"write_file")==false{r=sys.line(str_concat("new write ",newp))}}
+  r=sys.line("could not analyze: the run of the program")
+  r=sys.line("a person approves")
+}

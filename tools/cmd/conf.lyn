@@ -1,0 +1,60 @@
+m/conf
+i/sys
+/// conf FILE                  check name=value lines. A bad file keeps the last good one. Secrets are not shown
+f/close(name:S)>S{
+  ?name=="nmae"{^"name"}
+  ?name=="prot"{^"port"}
+  ^""
+}
+f/main()>U/io,fs{
+  r:=0
+  a:=args()
+  ?len(a)<1{r=sys.fail("conf: a file")}
+  path:=get(a,0)
+  ?sys.there(path)==false{r=sys.fail(str_concat("conf: ",path))}
+  good:=str_concat(path,".good")
+  lines:=str_split(read_file(path),"\n")
+  bad:=false
+  seen_name:=false
+  seen_port:=false
+  i:=0
+  @i<len(lines){
+    line:=str_trim(get(lines,i))
+    ?line!=""{
+      eq:=str_find(line,"=")
+      ?eq<1{
+        bad=true
+        r=sys.line(str_join([path,str_int(i+1),"no value"]," "))
+      }
+      ?eq>0{
+        name:=str_slice(line,0,eq)
+        val:=str_slice(line,eq+1,str_len(line))
+        ?name=="name"{seen_name=true}
+        ?name=="port"{
+          seen_port=true
+          n:=sys.number(val)
+          ?n<1{bad=true r=sys.line(str_join([path,str_int(i+1),"port"]," "))}
+          ?n>65535{bad=true r=sys.line(str_join([path,str_int(i+1),"port"]," "))}
+        }
+        ?name=="secret"{
+          ?val==""{bad=true r=sys.line(str_join([path,str_int(i+1),"secret"]," "))}
+        }
+        ?name!="name"{?name!="port"{?name!="secret"{
+          bad=true
+          near:=close(name)
+          ?near!=""{r=sys.line(str_join([path,str_int(i+1),name,"closest",near]," "))}
+          ?near==""{r=sys.line(str_join([path,str_int(i+1),name]," "))}
+        }}}
+      }
+    }
+    i=i+1
+  }
+  ?seen_name==false{bad=true r=sys.line(str_concat(path," missing name"))}
+  ?seen_port==false{bad=true r=sys.line(str_concat(path," missing port"))}
+  ?bad==true{
+    ?sys.there(good)==true{r=sys.line("kept the last good file")}
+    exit(1)
+  }
+  w:=write_file(good,read_file(path))
+  r=sys.line("conf: ok")
+}

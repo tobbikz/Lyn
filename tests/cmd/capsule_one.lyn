@@ -1,0 +1,22 @@
+// expect: ok
+// limit: 10
+// #984: lyn capsule lists the date and the reason, and a fixed date says when one is due.
+m/capsule_one
+i/proc
+i/sys
+f/main()>U/io,fs{
+  lyn:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("lyn_capsule")
+  src:=sys.join(d,"c.lyn")
+  w:=write_file(src,"m/c\n/// capsule 2020-01-01 look again\nf/main()>U/io{print(1)}\n")
+  env:=push(sys.environment(),"LYN_DATE=2026-12-26")
+  got:=get(proc.run([lyn,"capsule",src],env,"",5000),1)
+  ?str_contains(got,"2020-01-01")==false{print(str_concat("FAIL date ",got))}
+  ?str_contains(got,"look again")==false{print(str_concat("FAIL reason ",got))}
+  ?str_contains(got,"due")==false{print(str_concat("FAIL due ",got))}
+  ?str_contains(got,"2020-01-01")==true{
+    ?str_contains(got,"look again")==true{
+      ?str_contains(got,"due")==true{print("ok")}
+    }
+  }
+}

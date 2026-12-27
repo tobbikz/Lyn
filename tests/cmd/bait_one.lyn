@@ -1,0 +1,21 @@
+// expect: ok
+// limit: 10
+// #966: a leak of the bait names the function, a total gets a notice, and the command says it only sees Lyn.
+m/bait_one
+i/proc
+i/sys
+f/main()>U/io,fs{
+  lyn:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("lyn_bait")
+  src:=sys.join(d,"b.lyn")
+  w:=write_file(src,"m/b\nf/leak()>U/io{print(\"bait-966\")}\nf/main()>U/io{\n  total:=\"bait-966\"\n  leak()\n}\n")
+  got:=get(proc.run([lyn,"bait",src,"bait-966"],[],"",5000),1)
+  ?str_contains(got,"leak")==false{print(str_concat("FAIL function ",got))}
+  ?str_contains(got,"notice")==false{print(str_concat("FAIL notice ",got))}
+  ?str_contains(got,"only programs in Lyn")==false{print(str_concat("FAIL only ",got))}
+  ?str_contains(got,"leak")==true{
+    ?str_contains(got,"notice")==true{
+      ?str_contains(got,"only programs in Lyn")==true{print("ok")}
+    }
+  }
+}
