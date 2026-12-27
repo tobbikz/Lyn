@@ -4,11 +4,11 @@
 lyn build                        # for this system, by itself (--windows, --linux: for the other one): std/x86.lyn assembles and links; src/lyn.txt says what goes in
 lyn install                      # to ~/.local, whole: lib/lyn and bin/lyn. Another place: lyn install /opt/lyn
 lyn qa                           # every test under $LYN_ROOT/tests, in parallel
-lyn debate A B MARGIN            # two answers. docs/DEBATE.md says both can be wrong
-lyn vaccine PROGRAM OUT          # save a test. tests/ only with --yes
+lyn debate FILE...               # each debate.decimal and its margin written in the code (std/debate.lyn, docs/DEBATE.md)
+lyn vaccine PROGRAM OUT [ARG...] # a failure becomes a test that passes once it is fixed. tests/ only with --yes
 lyn sabotage SEED PROGRAM        # a simulated failure. The same seed repeats it
 lyn reach FILE NAME              # functions that NAME reaches
-lyn pocket FILE                  # file size of one program. No device was measured
+lyn pocket [FILE]                # file and peak memory, two devices, later or no (docs/POCKET.md)
 lyn qa -k 553 -t 5 -j 2 tests    # filter by path text, seconds per run, jobs
 lyn grep [-ivwnclqhrEFo] PATTERN [PATH...]  
 lyn debug app.lyn                # stop at the first statement
