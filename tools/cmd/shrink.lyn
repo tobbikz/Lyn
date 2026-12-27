@@ -1,0 +1,22 @@
+m/shrink
+i/sys
+/// shrink FILE                effects declared and not used in this text. Changes nothing
+f/main()>U/io,fs{
+  r:=0
+  a:=args()
+  ?len(a)<1{r=sys.fail("shrink: a file")}
+  path:=get(a,0)
+  ?sys.there(path)==false{r=sys.fail(str_concat("shrink: ",path))}
+  text:=read_file(path)
+  ?str_contains(text,",fs")==true{
+    ?str_contains(text,"write_file")==false{
+      ?str_contains(text,"read_file")==false{
+        r=sys.line("main fs not used in these tests")
+      }
+    }
+  }
+  ?str_contains(text,",net")==true{
+    ?str_contains(text,"http_")==false{r=sys.line("main net not used in these tests")}
+  }
+  r=sys.line("shrink: nothing was changed")
+}

@@ -1,0 +1,36 @@
+m/forget
+i/sys
+/// forget SOURCE FILE         list copies and totals that contain SOURCE. Erase only with --yes
+f/main()>U/io,fs{
+  r:=0
+  a:=args()
+  yes:=false
+  ?len(a)<2{r=sys.fail("forget: a source and a file")}
+  ?get(a,0)=="--yes"{
+    yes=true
+    ?len(a)<3{r=sys.fail("forget: a source and a file")}
+  }
+  source:=get(a,0)
+  path:=get(a,1)
+  ?yes==true{
+    source=get(a,1)
+    path=get(a,2)
+  }
+  ?sys.there(path)==false{r=sys.fail(str_concat("forget: ",path))}
+  text:=read_file(path)
+  lines:=str_split(text,"\n")
+  i:=0
+  @i<len(lines){
+    line:=get(lines,i)
+    ?str_contains(line,source)==true{
+      r=sys.line(str_join(["copy",str_int(i+1),line]," "))
+      ?str_contains(line,"total")==true{r=sys.line(str_join(["total",str_int(i+1)]," "))}
+    }
+    i=i+1
+  }
+  r=sys.line("cannot see: backups, other programs, what was already sent")
+  r=sys.line("this is not enough for any law")
+  ?yes==false{r=sys.line("a person accepts before it erases") exit(0)}
+  w:=write_file(path,str_replace(text,source,""))
+  r=sys.line("erased")
+}

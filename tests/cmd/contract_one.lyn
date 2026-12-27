@@ -1,0 +1,26 @@
+// expect: ok
+// limit: 10
+// #969: removing a used column fails and names the user. Adding a column does not.
+m/contract_one
+i/proc
+i/sys
+f/main()>U/io,fs{
+  lyn:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("lyn_contract")
+  old:=sys.join(d,"old")
+  neu:=sys.join(d,"new")
+  add:=sys.join(d,"add")
+  use:=sys.join(d,"use")
+  w:=write_file(old,"id\nname\n")
+  w=write_file(neu,"id\n")
+  w=write_file(add,"id\nname\nage\n")
+  w=write_file(use,"name\n")
+  bad:=get(proc.run([lyn,"contract",old,neu,use],[],"",5000),1)
+  ?str_contains(bad,"name")==false{print(str_concat("FAIL removed ",bad))}
+  ?str_contains(bad,use)==false{print(str_concat("FAIL user ",bad))}
+  good:=get(proc.run([lyn,"contract",old,add,use],[],"",5000),1)
+  ?str_contains(good,"contract: ok")==false{print(str_concat("FAIL add ",good))}
+  ?str_contains(bad,"name")==true{
+    ?str_contains(good,"contract: ok")==true{print("ok")}
+  }
+}

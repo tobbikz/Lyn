@@ -1,0 +1,21 @@
+// expect: ok
+// limit: 10
+// #963: lyn shrink names the effect that is left over, says not used in these tests, and changes nothing.
+m/shrink_one
+i/proc
+i/sys
+f/main()>U/io,fs{
+  lyn:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("lyn_shrink")
+  src:=sys.join(d,"s.lyn")
+  text:="m/s\nf/main()>U/io,fs{print(1)}\n"
+  w:=write_file(src,text)
+  got:=get(proc.run([lyn,"shrink",src],[],"",5000),1)
+  ?str_contains(got,"fs")==false{print(str_concat("FAIL effect ",got))}
+  ?str_contains(got,"not used in these tests")==false{print(str_concat("FAIL words ",got))}
+  ?str_contains(got,"not needed")==true{print("FAIL needed")}
+  ?read_file(src)!=text{print("FAIL changed")}
+  ?str_contains(got,"not used in these tests")==true{
+    ?read_file(src)==text{print("ok")}
+  }
+}

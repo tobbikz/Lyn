@@ -1,0 +1,21 @@
+// expect: ok
+// limit: 10
+// #964: two sources that agree are Verified, the same source twice is rejected, and the document says agreement can be wrong.
+m/vote_one
+i/proc
+i/sys
+f/main()>U/io,fs{
+  lyn:=sys.full("/proc/self/exe")
+  got:=get(proc.run([lyn,"vote","2","a","7","b","7"],[],"",5000),1)
+  ?str_contains(got,"Verified")==false{print(str_concat("FAIL vote ",got))}
+  ?str_contains(got,"sources 2")==false{print(str_concat("FAIL n ",got))}
+  twice:=get(proc.run([lyn,"vote","2","a","7","a","7"],[],"",5000),1)
+  ?str_contains(twice,"same source")==false{print(str_concat("FAIL twice ",twice))}
+  doc:=read_file(sys.join(env_get("LYN_ROOT"),"docs/VOTE.md"))
+  ?str_contains(doc,"all be wrong")==false{print("FAIL doc")}
+  ?str_contains(got,"Verified")==true{
+    ?str_contains(twice,"same source")==true{
+      ?str_contains(doc,"all be wrong")==true{print("ok")}
+    }
+  }
+}
