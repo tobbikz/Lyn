@@ -1,0 +1,7 @@
+// expect: check
+// limit: 5
+// #958: the solution of lesson 5 is a program that --check accepts.
+m/learn_5
+f/main()>U/io{
+  print("check")
+}

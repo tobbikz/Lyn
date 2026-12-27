@@ -1,0 +1,56 @@
+m/learn
+i/sys
+/// learn [N] [--es] [--erase]  short lessons; --erase forgets the progress. Not tried with three people yet.
+f/place()>S/io{
+  p:=env_get("LYN_LEARN")
+  ?p!=""{^p}
+  ^sys.join(env_get("HOME"),".local/share/lyn/learn")
+}
+f/lesson(n:I,es:B)>S{
+  ?es==true{
+    ?n==1{^"Leccion 1: print imprime. El programa roto es print(1. Pista: falta )."}
+    ?n==2{^"Leccion 2: un texto va entre comillas. Pista: \"hola\"."}
+    ?n==3{^"Leccion 3: main es la funcion que corre. Pista: f/main."}
+    ?n==4{^"Leccion 4: un modulo empieza con m/. Pista: m/hola."}
+    ^"Leccion 5: --check mira sin correr. Pista: lyn --check."
+  }
+  ?n==1{^"Lesson 1: print prints. The broken program is print(1. Hint: the ) is missing."}
+  ?n==2{^"Lesson 2: a text is in quotes. Hint: \"hello\"."}
+  ?n==3{^"Lesson 3: main is the function that runs. Hint: f/main."}
+  ?n==4{^"Lesson 4: a module starts with m/. Hint: m/hello."}
+  ^"Lesson 5: --check looks without running. Hint: lyn --check."
+}
+f/main()>U/io,fs{
+  r:=0
+  a:=args()
+  es:=false
+  erase:=false
+  n:=0
+  %one~a{
+    ?one=="--es"{es=true}
+    ?one=="--erase"{erase=true}
+    ?one!="--es"{?one!="--erase"{?str_len(one)>0{n=sys.number(one)}}}
+  }
+  path:=place()
+  ?erase==true{
+    ?sys.there(path)==true{gone:=sys.unlink(path)}
+    r=sys.line("progress erased")
+    exit(0)
+  }
+  ?n==0{
+    r=sys.line(lesson(1,es))
+    r=sys.line("not tried with three people yet")
+    exit(0)
+  }
+  r=sys.line(lesson(n,es))
+  ?str_find(path,"/")>0{made:=sys.mkdirs(str_slice(path,0,last_slash(path)))}
+  w:=write_file(path,str_int(n))
+}
+f/last_slash(path:S)>I{
+  i:=str_len(path)-1
+  @i>0{
+    ?str_slice(path,i,i+1)=="/"{^i}
+    i=i-1
+  }
+  ^0
+}

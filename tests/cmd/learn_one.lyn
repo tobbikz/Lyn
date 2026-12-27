@@ -1,0 +1,24 @@
+// expect: ok
+// limit: 15
+// #958: lyn learn gives a lesson and a hint, keeps progress, erases it, and has Spanish. Three people were not tried.
+m/learn_one
+i/proc
+i/sys
+f/main()>U/io,fs{
+  lyn:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("lyn_learn")
+  path:=sys.join(d,"progress")
+  env:=push(sys.environment(),str_concat("LYN_LEARN=",path))
+  one:=get(proc.run([lyn,"learn","1"],env,"",5000),1)
+  ?str_contains(one,"Hint")==false{print(str_concat("FAIL hint ",one))}
+  ?sys.there(path)==false{print("FAIL progress")}
+  es:=get(proc.run([lyn,"learn","1","--es"],env,"",5000),1)
+  ?str_contains(es,"Pista")==false{print(str_concat("FAIL spanish ",es))}
+  gone:=get(proc.run([lyn,"learn","--erase"],env,"",5000),1)
+  ?sys.there(path)==true{print("FAIL erase")}
+  ?str_contains(one,"Hint")==true{
+    ?str_contains(es,"Pista")==true{
+      ?sys.there(path)==false{print("ok")}
+    }
+  }
+}

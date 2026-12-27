@@ -1,0 +1,27 @@
+m/doc
+i/sys
+/// doc MODULE                 public functions of a module that have no /// line
+f/name(line:S)>S{
+  rest:=str_slice(line,3,str_len(line))
+  p:=str_find(rest,"(")
+  ?p<0{^rest}
+  ^str_slice(rest,0,p)
+}
+f/main()>U/io,fs{
+  r:=0
+  a:=args()
+  ?len(a)<1{r=sys.fail("doc: a module")}
+  path:=get(a,0)
+  ?sys.there(path)==false{r=sys.fail(str_concat("doc: ",path))}
+  lines:=str_split(read_file(path),"\n")
+  i:=0
+  prev:=""
+  @i<len(lines){
+    line:=str_trim(get(lines,i))
+    ?str_find(line,".f/")==0{
+      ?str_find(prev,"///")!=0{r=sys.line(name(line))}
+    }
+    ?line!=""{prev=line}
+    i=i+1
+  }
+}

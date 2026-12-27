@@ -1,0 +1,7 @@
+// expect: main
+// limit: 5
+// #958: the solution of lesson 3 is a main that runs.
+m/learn_3
+f/main()>U/io{
+  print("main")
+}

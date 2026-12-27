@@ -1,0 +1,19 @@
+// expect: ok
+// limit: 15
+// #1058: lyn doc names a public function with no /// line, and leaves out a commented public function and a private one.
+m/doc_missing
+i/proc
+i/sys
+f/main()>U/io,fs{
+  lyn:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("lyn_doc_missing")
+  src:=sys.join(d,"m.lyn")
+  w:=write_file(src,"m/m\n/// says hi\n.f/hi()>S{^\"hi\"}\n.f/bare()>S{^\"bare\"}\nf/secret()>S{^\"no\"}\n")
+  got:=get(proc.run([lyn,"doc",src],[],"",5000),1)
+  ?str_contains(got,"bare")==false{print(str_concat("FAIL bare ",got))}
+  ?str_contains(got,"hi")==true{print(str_concat("FAIL hi ",got))}
+  ?str_contains(got,"secret")==true{print(str_concat("FAIL secret ",got))}
+  ?str_contains(got,"bare")==true{
+    ?str_contains(got,"secret")==false{print("ok")}
+  }
+}

@@ -1,0 +1,7 @@
+// expect: module
+// limit: 5
+// #958: the solution of lesson 4 starts with m/.
+m/learn_4
+f/main()>U/io{
+  print("module")
+}

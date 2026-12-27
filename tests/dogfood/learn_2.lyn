@@ -1,0 +1,7 @@
+// expect: hello
+// limit: 5
+// #958: the solution of lesson 2 prints a text in quotes.
+m/learn_2
+f/main()>U/io{
+  print("hello")
+}
