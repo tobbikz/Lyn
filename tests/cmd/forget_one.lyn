@@ -1,0 +1,25 @@
+// expect: ok
+// limit: 10
+// #947: lyn forget finds a copy and a total, waits for a yes, and says what it cannot see.
+m/forget_one
+i/proc
+i/sys
+f/main()>U/io,fs{
+  lyn:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("lyn_forget")
+  path:=sys.join(d,"data")
+  w:=write_file(path,"ana\ntotal ana 3\n")
+  got:=get(proc.run([lyn,"forget","ana",path],[],"",5000),1)
+  ?str_contains(got,"copy")==false{print(str_concat("FAIL copy ",got))}
+  ?str_contains(got,"total")==false{print(str_concat("FAIL total ",got))}
+  ?str_contains(got,"cannot see")==false{print(str_concat("FAIL see ",got))}
+  ?str_contains(got,"any law")==false{print(str_concat("FAIL law ",got))}
+  ?str_contains(read_file(path),"ana")==false{print("FAIL erased early")}
+  gone:=get(proc.run([lyn,"forget","--yes","ana",path],[],"",5000),1)
+  ?str_contains(read_file(path),"ana")==true{print(str_concat("FAIL stayed ",gone))}
+  ?str_contains(got,"copy")==true{
+    ?str_contains(got,"total")==true{
+      ?str_contains(read_file(path),"ana")==false{print("ok")}
+    }
+  }
+}

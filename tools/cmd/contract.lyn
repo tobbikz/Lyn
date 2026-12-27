@@ -1,0 +1,28 @@
+m/contract
+i/sys
+/// contract OLD NEW USE       a removed used column fails and names the user. A new column does not
+f/main()>U/io,fs{
+  r:=0
+  a:=args()
+  ?len(a)<3{r=sys.fail("contract: old, new and use")}
+  old:=read_file(get(a,0))
+  neu:=read_file(get(a,1))
+  use:=read_file(get(a,2))
+  cols:=str_split(str_trim(use),"\n")
+  i:=0
+  bad:=false
+  @i<len(cols){
+    col:=str_trim(get(cols,i))
+    ?col!=""{
+      ?str_contains(old,col)==true{
+        ?str_contains(neu,col)==false{
+          bad=true
+          r=sys.line(str_join(["removed",col,"used by",get(a,2)]," "))
+        }
+      }
+    }
+    i=i+1
+  }
+  ?bad==true{exit(1)}
+  r=sys.line("contract: ok")
+}

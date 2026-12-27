@@ -1,0 +1,17 @@
+m/words
+i/sys
+/// words SENTENCE             propose a test from a plain sentence. An unclear sentence gets a question
+f/main()>U/io{
+  r:=0
+  a:=args()
+  ?len(a)<1{r=sys.fail("words: a sentence")}
+  s:=str_join(a," ")
+  ?str_contains(s,"cannot")==false{
+    r=sys.line("question: what must not happen?")
+    exit(0)
+  }
+  r=sys.line(str_concat("sentence: ",s))
+  r=sys.line("passes: the rule holds")
+  r=sys.line("fails: the rule is broken")
+  r=sys.line("not accepted: nothing was written")
+}

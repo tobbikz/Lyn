@@ -10,6 +10,11 @@ lyn vaccine PROGRAM OUT [ARG...] # a failure becomes a test that passes once it 
 lyn qa --sabotage SEED [PATH...] # the same tests with one failure each: file, disk, network, clock, memory. The same seed repeats them (docs/SABOTAGE.md)
 lyn reach FILE [FN.NAME|LINE]    # each value, call and place that a value from outside reaches, and where it was verified (docs/REACH.md)
 lyn pocket [FILE]                # file and peak memory, two devices, later or no (docs/POCKET.md)
+lyn words SENTENCE               # a plain sentence. An unclear one gets a question
+lyn contract OLD NEW USE         # a removed used column fails. A new column does not
+lyn shrink FILE                  # an effect not used in these tests. Changes nothing
+lyn forget SOURCE FILE           # copies and totals. Erases only with --yes
+lyn vote N SOURCE VALUE ...      # N sources that agree. docs/VOTE.md
 lyn qa -k 553 -t 5 -j 2 tests    # filter by path text, seconds per run, jobs
 lyn qa --changed std/font.lyn    # tests a change of that file can break: lyn affected, then those tests
 lyn qa --mostly 5/4 PATH         # each test 5 times; say how many were right; at least 4
@@ -402,7 +407,7 @@ f/main()>U/io{print("hello")}
 ## Commands written in Lyn
 
 `lyn help` lists them: `as build install cat ls cp mv rm mkdir touch head tail wc sort uniq find tree du tee cmp
-pwd which env sleep date echo printf seq basename dirname sh stty tput clear seed gui unpack bench lint rigor affected mutate debate vaccine sabotage reach pocket`. Each is one file in `tools/cmd`; a new
+pwd which env sleep date echo printf seq basename dirname sh stty tput clear seed gui unpack bench lint rigor affected mutate debate vaccine sabotage reach pocket words contract shrink forget vote`. Each is one file in `tools/cmd`; a new
 command is a new file, and `lyn NAME` runs it. `lyn help NAME` prints the first `///` lines of that file: its options, and where it is not as GNU
 (`grep -r` does not go into hidden folders). An option they do not know is an error, never ignored. `std/sys.lyn` is the only one that knows the system.
 

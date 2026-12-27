@@ -1,0 +1,28 @@
+m/vote
+i/sys
+/// vote N SOURCE VALUE...     N sources that agree. The same source twice is rejected
+f/main()>U/io{
+  r:=0
+  a:=args()
+  ?len(a)<4{r=sys.fail("vote: N and at least two sources")}
+  need:=sys.number(get(a,0))
+  seen:=""
+  first:=""
+  agree:=0
+  i:=1
+  @i<len(a){
+    src:=get(a,i)
+    ?i+1>=len(a){r=sys.fail("vote: a value")}
+    val:=get(a,i+1)
+    ?str_contains(seen,str_concat("|",str_concat(src,"|")))==true{r=sys.fail("vote: the same source twice")}
+    seen=str_concat(seen,str_concat("|",str_concat(src,"|")))
+    ?first==""{first=val}
+    ?val==first{agree=agree+1}
+    ?val!=first{r=sys.line(str_join(["Inferred",first,val]," "))}
+    i=i+2
+  }
+  r=sys.line(str_join(["sources",str_int(need),"margin","0"]," "))
+  ?agree>=need{r=sys.line("Verified")}
+  ?agree<need{r=sys.line("Inferred")}
+  r=sys.line("sources that agree can all be wrong")
+}

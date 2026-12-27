@@ -1,0 +1,20 @@
+// expect: ok
+// limit: 10
+// #973: a clear sentence shows a case that passes and one that fails, and an unclear sentence gets a question.
+m/words_one
+i/proc
+i/sys
+f/main()>U/io{
+  lyn:=sys.full("/proc/self/exe")
+  got:=get(proc.run([lyn,"words","a","client","without","deposits","cannot","be","VIP"],[],"",5000),1)
+  ?str_contains(got,"passes:")==false{print(str_concat("FAIL pass ",got))}
+  ?str_contains(got,"fails:")==false{print(str_concat("FAIL fail ",got))}
+  ?str_contains(got,"sentence:")==false{print(str_concat("FAIL sentence ",got))}
+  ask:=get(proc.run([lyn,"words","hello"],[],"",5000),1)
+  ?str_contains(ask,"question:")==false{print(str_concat("FAIL question ",ask))}
+  ?str_contains(got,"passes:")==true{
+    ?str_contains(got,"fails:")==true{
+      ?str_contains(ask,"question:")==true{print("ok")}
+    }
+  }
+}
