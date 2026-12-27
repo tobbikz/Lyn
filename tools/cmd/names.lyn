@@ -1,0 +1,35 @@
+m/names
+i/sys
+/// names FILE                 repeated lines, each place, and how many lines a function would save. Changes nothing
+f/main()>U/io,fs{
+  r:=0
+  a:=args()
+  ?len(a)<1{r=sys.fail("names: a file")}
+  path:=get(a,0)
+  ?sys.there(path)==false{r=sys.fail(str_concat("names: ",path))}
+  before:=read_file(path)
+  lines:=str_split(before,"\n")
+  i:=0
+  @i<len(lines){
+    line:=str_trim(get(lines,i))
+    ?str_len(line)>8{
+      n:=0
+      j:=0
+      places:=""
+      @j<len(lines){
+        ?str_trim(get(lines,j))==line{
+          n=n+1
+          places=str_concat(places,str_concat(str_int(j+1)," "))
+        }
+        j=j+1
+      }
+      ?n>1{
+        ?i==0{r=sys.line(str_join(["repeat",str_int(n),places,"saved",str_int(n-1)]," "))}
+        ?i>0{?str_trim(get(lines,i-1))!=line{r=sys.line(str_join(["repeat",str_int(n),places,"saved",str_int(n-1)]," "))}}
+      }
+    }
+    i=i+1
+  }
+  ?read_file(path)!=before{r=sys.fail("names: the file changed")}
+  r=sys.line("names: nothing was changed")
+}

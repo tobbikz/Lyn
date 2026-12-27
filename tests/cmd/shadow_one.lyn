@@ -1,0 +1,29 @@
+// expect: ok
+// limit: 15
+// #998: the new program has no effects, a slow or failed new run does not stop the old one, and the home path is hidden.
+m/shadow_one
+i/proc
+i/sys
+f/main()>U/io,fs{
+  lyn:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("lyn_shadow")
+  old:=sys.join(d,"o.lyn")
+  neu:=sys.join(d,"n.lyn")
+  bad:=sys.join(d,"b.lyn")
+  out:=sys.join(d,"out.txt")
+  w:=write_file(old,"m/o\nf/main()>U/io{print(env_home())}\n")
+  w=write_file(neu,"m/n\nf/main()>U/io{print(2)}\n")
+  w=write_file(bad,str_join(["m/b","f/main()>U/io,fs{",str_concat("  r:=write_file(\"",str_concat(out,"\",\"x\")")),"  print(3)","}",""],"\n"))
+  got:=get(proc.run([lyn,"shadow",old,neu],[],"",8000),1)
+  ?str_contains(got,"different")==false{print(str_concat("FAIL diff ",got))}
+  ?str_contains(got,env_get("HOME"))==true{print("FAIL home")}
+  blocked:=get(proc.run([lyn,"shadow",old,bad],[],"",8000),1)
+  ?str_contains(blocked,"write")==false{print(str_concat("FAIL block ",blocked))}
+  ?sys.there(out)==true{print("FAIL wrote")}
+  ?str_contains(got,"different")==true{
+    ?str_contains(got,env_get("HOME"))==false{
+      ?sys.there(out)==false{print("ok")}
+    }
+  }
+}
+f/env_home()>S/io{^env_get("HOME")}

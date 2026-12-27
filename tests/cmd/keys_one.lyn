@@ -1,0 +1,27 @@
+// expect: ok
+// limit: 10
+// #971: the same identity cannot approve twice, and both approvals are in the record.
+m/keys_one
+i/proc
+i/sys
+f/main()>U/io,fs{
+  lyn:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("lyn_keys")
+  path:=sys.join(d,"book")
+  ?sys.there(path)==true{gone:=sys.unlink(path)}
+  env:=push(sys.environment(),str_concat("LYN_KEYS=",path))
+  env=push(env,"LYN_DATE=2026-12-26")
+  one:=get(proc.run([lyn,"keys","approve","ana","erase","row"],env,"",5000),1)
+  two:=get(proc.run([lyn,"keys","approve","ana","erase","row"],env,"",5000),1)
+  ?str_contains(two,"cannot approve twice")==false{print(str_concat("FAIL twice ",two))}
+  three:=get(proc.run([lyn,"keys","approve","luis","erase","row"],env,"",5000),1)
+  ?str_contains(three,"both approvals")==false{print(str_concat("FAIL both ",three))}
+  book:=read_file(path)
+  ?str_contains(book,"ana")==false{print("FAIL ana")}
+  ?str_contains(book,"luis")==false{print("FAIL luis")}
+  ?str_contains(two,"cannot approve twice")==true{
+    ?str_contains(three,"both approvals")==true{
+      ?str_contains(book,"luis")==true{print("ok")}
+    }
+  }
+}

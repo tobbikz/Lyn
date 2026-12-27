@@ -1,0 +1,23 @@
+// expect: ok
+// limit: 10
+// #985: lyn names shows each repeated place and the lines saved, and changes nothing.
+m/names_one
+i/proc
+i/sys
+f/main()>U/io,fs{
+  lyn:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("lyn_names")
+  src:=sys.join(d,"n.lyn")
+  text:="m/n\nf/main()>U/io{\n  print(\"same-line\")\n  print(\"same-line\")\n}\n"
+  w:=write_file(src,text)
+  got:=get(proc.run([lyn,"names",src],[],"",5000),1)
+  ?str_contains(got,"repeat 2")==false{print(str_concat("FAIL repeat ",got))}
+  ?str_contains(got,"saved 1")==false{print(str_concat("FAIL saved ",got))}
+  ?str_contains(got,"nothing was changed")==false{print(str_concat("FAIL change ",got))}
+  ?read_file(src)!=text{print("FAIL wrote")}
+  ?str_contains(got,"repeat 2")==true{
+    ?str_contains(got,"saved 1")==true{
+      ?read_file(src)==text{print("ok")}
+    }
+  }
+}

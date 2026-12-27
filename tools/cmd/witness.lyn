@@ -1,0 +1,28 @@
+m/witness
+i/sys
+i/hash
+/// witness FILE NAME          author, hash and tests of one function. A change drops the approval
+f/main()>U/io,fs{
+  r:=0
+  a:=args()
+  ?len(a)<2{r=sys.fail("witness: a file and a function")}
+  path:=get(a,0)
+  name:=get(a,1)
+  ?sys.there(path)==false{r=sys.fail(str_concat("witness: ",path))}
+  text:=read_file(path)
+  ?str_contains(text,str_concat("f/",name))==false{
+    ?str_contains(text,str_concat(".f/",name))==false{r=sys.fail(str_concat("witness: ",name))}
+  }
+  sum:=hash.text(256,text)
+  book:=str_concat(path,".witness")
+  r=sys.line(str_concat("author declared ",env_get("LYN_AUTHOR")))
+  r=sys.line(str_concat("hash ",sum))
+  ?sys.there(book)==false{
+    w:=write_file(book,sum)
+    r=sys.line("approved")
+    exit(0)
+  }
+  ?read_file(book)==sum{r=sys.line("approved")}
+  ?read_file(book)!=sum{r=sys.line("approval removed")}
+  r=sys.line("the author is declared, not proved")
+}

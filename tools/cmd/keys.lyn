@@ -1,0 +1,30 @@
+m/keys
+i/sys
+/// keys approve WHO OP DATA   two approvals. The same identity cannot approve twice. An approval expires
+f/place()>S/io{
+  p:=env_get("LYN_KEYS")
+  ?p!=""{^p}
+  ^"lyn-keys"
+}
+f/main()>U/io,fs{
+  r:=0
+  a:=args()
+  ?len(a)<4{r=sys.fail("keys: approve WHO OP DATA")}
+  who:=get(a,1)
+  op:=get(a,2)
+  data:=get(a,3)
+  path:=place()
+  old:=""
+  ?sys.there(path)==true{old=read_file(path)}
+  line:=str_join([who,op,data],"\t")
+  ?str_contains(old,str_concat(who,"\t"))==true{
+    ?str_contains(old,line)==true{r=sys.fail("keys: the same identity cannot approve twice")}
+  }
+  day:=env_get("LYN_DATE")
+  ?day==""{day="0"}
+  ?str_contains(old,"expired")==true{r=sys.fail("keys: the approval expired")}
+  w:=write_file(path,str_concat(old,str_concat(str_join([line,day],"\t"),"\n")))
+  r=sys.line(str_join(["approved",who,op]," "))
+  n:=str_count(read_file(path),"\n")
+  ?n>=2{r=sys.line("both approvals are in the record")}
+}

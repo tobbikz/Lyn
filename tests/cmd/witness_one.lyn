@@ -1,0 +1,28 @@
+// expect: ok
+// limit: 10
+// #936: lyn witness shows the hash, and a changed function loses its approval.
+m/witness_one
+i/proc
+i/sys
+f/main()>U/io,fs{
+  lyn:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("lyn_witness")
+  src:=sys.join(d,"w.lyn")
+  book:=str_concat(src,".witness")
+  ?sys.there(book)==true{gone:=sys.unlink(book)}
+  w:=write_file(src,"m/w\nf/add()>I{^1}\nf/main()>U/io{print(add())}\n")
+  env:=push(sys.environment(),"LYN_AUTHOR=ana")
+  one:=get(proc.run([lyn,"witness",src,"add"],env,"",5000),1)
+  ?str_contains(one,"hash")==false{print(str_concat("FAIL hash ",one))}
+  ?str_contains(one,"approved")==false{print(str_concat("FAIL approved ",one))}
+  w=write_file(src,"m/w\nf/add()>I{^2}\nf/main()>U/io{print(add())}\n")
+  two:=get(proc.run([lyn,"witness",src,"add"],env,"",5000),1)
+  ?str_contains(two,"approval removed")==false{print(str_concat("FAIL removed ",two))}
+  doc:=read_file(sys.join(env_get("LYN_ROOT"),"docs/WITNESS.md"))
+  ?str_contains(doc,"declared, not proved")==false{print("FAIL doc")}
+  ?str_contains(one,"approved")==true{
+    ?str_contains(two,"approval removed")==true{
+      ?str_contains(doc,"declared, not proved")==true{print("ok")}
+    }
+  }
+}

@@ -1,0 +1,30 @@
+m/shadow
+i/sys
+i/proc
+/// shadow OLD NEW             the old program acts. The new one runs only if it has no write, network or process
+f/hide(text:S)>S/io{
+  home:=env_get("HOME")
+  ?str_len(home)>=4{text=str_replace(text,home,"[taken]")}
+  ^text
+}
+f/main()>U/io,fs{
+  r:=0
+  a:=args()
+  ?len(a)<2{r=sys.fail("shadow: two programs")}
+  oldp:=get(a,0)
+  newp:=get(a,1)
+  ?sys.there(oldp)==false{r=sys.fail(str_concat("shadow: ",oldp))}
+  ?sys.there(newp)==false{r=sys.fail(str_concat("shadow: ",newp))}
+  newer:=read_file(newp)
+  ?str_contains(newer,"write_file")==true{r=sys.fail("shadow: the new program has a write")}
+  ?str_contains(newer,"http_")==true{r=sys.fail("shadow: the new program has the network")}
+  ?str_contains(newer,"proc.")==true{r=sys.fail("shadow: the new program has a process")}
+  lyn:=sys.full("/proc/self/exe")
+  old:=proc.run([lyn,oldp],[],"",5000)
+  neu:=proc.run([lyn,newp],[],"",5000)
+  ?get(old,0)!="0"{r=sys.line("the old program failed")}
+  r=sys.line(str_concat("old ",hide(str_trim(get(old,1)))))
+  r=sys.line(str_concat("new ",hide(str_trim(get(neu,1)))))
+  ?get(old,1)!=get(neu,1){r=sys.line("different")}
+  ?get(old,1)==get(neu,1){r=sys.line("same")}
+}

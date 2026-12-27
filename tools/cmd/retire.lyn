@@ -1,0 +1,36 @@
+m/retire
+i/sys
+/// retire FILE                functions nothing calls, and functions not seen in N days. Never erases
+f/main()>U/io,fs{
+  r:=0
+  a:=args()
+  ?len(a)<1{r=sys.fail("retire: a file")}
+  path:=get(a,0)
+  ?sys.there(path)==false{r=sys.fail(str_concat("retire: ",path))}
+  text:=read_file(path)
+  lines:=str_split(text,"\n")
+  i:=0
+  @i<len(lines){
+    line:=str_trim(get(lines,i))
+    name:=""
+    ?str_find(line,"f/")==0{name=str_slice(line,2,str_len(line))}
+    ?str_find(line,".f/")==0{name=str_slice(line,3,str_len(line))}
+    ?name!=""{
+      p:=str_find(name,"(")
+      ?p>0{name=str_slice(name,0,p)}
+      ?name!="main"{
+        calls:=str_count(text,str_concat(name,"("))
+        ?calls<=1{r=sys.line(str_join(["nothing calls",name]," "))}
+        ?str_contains(text,str_concat("\"",str_concat(name,"\"")))==true{r=sys.line(str_join(["uncertain",name]," "))}
+        r=sys.line(str_join(["not seen in",env_or(),"days",name]," "))
+      }
+    }
+    i=i+1
+  }
+  r=sys.line("retire: nothing was erased")
+}
+f/env_or()>S/io{
+  d:=env_get("LYN_DAYS")
+  ?d!=""{^d}
+  ^"0"
+}

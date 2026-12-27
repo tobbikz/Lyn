@@ -1,0 +1,25 @@
+// expect: ok
+// limit: 10
+// #972: lyn retire tells a function nothing calls from one not seen in N days, marks a call by name as uncertain, and erases nothing.
+m/retire_one
+i/proc
+i/sys
+f/main()>U/io,fs{
+  lyn:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("lyn_retire")
+  src:=sys.join(d,"r.lyn")
+  text:="m/r\nf/idle()>I{^1}\nf/named()>I{^2}\nf/main()>U/io{print(\"named\")}\n"
+  w:=write_file(src,text)
+  env:=push(sys.environment(),"LYN_DAYS=9")
+  got:=get(proc.run([lyn,"retire",src],env,"",5000),1)
+  ?str_contains(got,"nothing calls idle")==false{print(str_concat("FAIL idle ",got))}
+  ?str_contains(got,"not seen in 9 days")==false{print(str_concat("FAIL days ",got))}
+  ?str_contains(got,"uncertain named")==false{print(str_concat("FAIL uncertain ",got))}
+  ?str_contains(got,"nothing was erased")==false{print(str_concat("FAIL erase ",got))}
+  ?read_file(src)!=text{print("FAIL changed")}
+  ?str_contains(got,"nothing calls idle")==true{
+    ?str_contains(got,"uncertain named")==true{
+      ?read_file(src)==text{print("ok")}
+    }
+  }
+}
