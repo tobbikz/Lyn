@@ -257,7 +257,7 @@ Two things — do not mix the claims:
 
 Measured 2026-12-23, the best of 11 runs of each, 2 cores, start of the program included. Whole numbers of Lyn say when they do not fit and lists when a
 place is not there; those of C and Rust as measured here do not say the first one. The programs are in `tests/bench`. The C is `gcc -O3` 13 and the Rust
-`rustc -C opt-level=3` 1.97, the same algorithm by hand (the map: open addressing and FNV in C, `HashMap` in Rust).
+`rustc -C opt-level=3` 1.97, the same algorithm by hand (the map: open addressing and FNV in C, `HashMap` in Rust). The C and the Rust of each row are in [lyn-bench](https://github.com/tobbikz/lyn-bench), with the flags, the versions, the processor, the run count, the command to repeat them, and the raw times of one full run. A grammar for editors is in [lyn-grammar](https://github.com/tobbikz/lyn-grammar).
 
 A function of up to three whole numbers that only computes and calls itself from two places remembers its last answers. `LYN_MEMO=0` turns that off: the
 second column says it. Five programs do less than what is written also without that memory, because the answer is seen before: the first one, `fib(38)`, the

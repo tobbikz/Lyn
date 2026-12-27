@@ -420,6 +420,7 @@ lyn_qa_main:
 	leaq	qa_cmp(%rip), %rcx
 	call	qsort@PLT
 	/* one 1 KiB result per test, shared with the workers; slot 0 = next index */
+	call	qa_stamp
 	leaq	1(%r12), %rsi
 	salq	$10, %rsi
 	xorl	%edi, %edi
@@ -466,6 +467,7 @@ lyn_qa_main:
 	xorl	%r13d, %r13d			/* failed */
 	xorl	%r15d, %r15d			/* runs */
 	movl	$0, qa_aside(%rip)
+	movl	$0, qa_reused(%rip)
 .Lqm_rep:
 	cmpl	%r12d, %ebx
 	jge	.Lqm_sum
@@ -473,7 +475,10 @@ lyn_qa_main:
 	salq	$10, %rax
 	addq	qa_shm(%rip), %rax
 	addl	4(%rax), %r15d
-	cmpl	$1, (%rax)			/* 1 = passed, 0 = worker died, 2 = failed, 3 = it could not be checked */
+	cmpb	$0, 8(%rax)
+	je	62f
+	incl	qa_reused(%rip)
+62:	cmpl	$1, (%rax)			/* 1 = passed, 0 = worker died, 2 = failed, 3 = it could not be checked */
 	je	6f
 	cmpl	$3, (%rax)
 	jne	61f
@@ -518,7 +523,13 @@ lyn_qa_main:
 	leaq	q_sum(%rip), %rdi
 	xorl	%eax, %eax
 	call	printf@PLT
-	movl	qa_aside(%rip), %esi
+	movl	qa_reused(%rip), %esi
+	testl	%esi, %esi
+	je	70f
+	leaq	q_reused(%rip), %rdi
+	xorl	%eax, %eax
+	call	printf@PLT
+70:	movl	qa_aside(%rip), %esi
 	testl	%esi, %esi
 	je	7f
 	leaq	q_aside(%rip), %rdi
@@ -651,6 +662,24 @@ qa_one:
 	testq	%rax, %rax
 	je	.Lq1_nofile
 	movq	%rax, %r13
+	movq	%r12, %rdi
+	movq	%r13, %rsi
+	movq	%rbx, %rdx
+	call	qa_seen
+	testl	%eax, %eax
+	je	.Lq1_line
+	movl	$1, (%rbx)
+	movl	$1, 4(%rbx)
+	movb	$1, 8(%rbx)
+	xorl	%eax, %eax
+	addq	$24, %rsp
+	popq	%r15
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	popq	%rbp
+	ret
 .Lq1_line:
 	cmpb	$0, (%r13)
 	je	.Lq1_parsed
@@ -813,6 +842,8 @@ qa_one:
 	testl	%eax, %eax
 	jne	.Lqt_bad
 .Lqt_ok:
+	movq	%r12, %rdi
+	call	qa_keep
 	movl	$1, (%rbx)
 	leaq	qa_gone(%rip), %rcx
 	cmpb	$0, (%rcx)			/* all that it says is right, and there is something that it could not look at */
@@ -881,6 +912,270 @@ qa_one:
 	je	.Lqt_ok
 	jmp	.Lqt_bad
 	.size	qa_one, .-qa_one
+
+/* FNV-1a of rsi bytes at rdi, continued in qa_hash */
+	.type	qa_mix, @function
+qa_mix:
+	movabsq	$1099511628211, %rcx
+1:	testq	%rsi, %rsi
+	je	2f
+	movzbq	(%rdi), %rax
+	xorq	%rax, qa_hash(%rip)
+	movq	qa_hash(%rip), %rax
+	imulq	%rcx, %rax
+	movq	%rax, qa_hash(%rip)
+	incq	%rdi
+	decq	%rsi
+	jmp	1b
+2:	ret
+
+	.type	qa_hash_file, @function
+qa_hash_file:
+	pushq	%rbx
+	movq	%rdi, %rbx
+	call	slurp
+	testq	%rax, %rax
+	je	1f
+	movq	%rax, %rdi
+	movq	%rdx, %rsi
+	call	qa_mix
+1:	popq	%rbx
+	ret
+
+/* rdi path: hash a .lyn file into the stamp */
+	.type	qa_stamp_one, @function
+qa_stamp_one:
+	pushq	%rdi
+	call	strlen@PLT
+	popq	%rdi
+	cmpq	$4, %rax
+	jb	1f
+	leaq	-4(%rdi,%rax), %rsi
+	cmpb	$'.', (%rsi)
+	jne	1f
+	cmpb	$'l', 1(%rsi)
+	jne	1f
+	cmpb	$'y', 2(%rsi)
+	jne	1f
+	cmpb	$'n', 3(%rsi)
+	jne	1f
+	pushq	%rdi
+	movq	%rdi, %rsi
+	movq	%rax, %rdx
+	/* hash the path, then the bytes */
+	pushq	%rax
+	call	qa_mix_path
+	popq	%rax
+	popq	%rdi
+	jmp	qa_hash_file
+1:	ret
+
+	.type	qa_mix_path, @function
+qa_mix_path:
+	/* rdi path */
+	pushq	%rdi
+	call	strlen@PLT
+	popq	%rdi
+	movq	%rax, %rsi
+	jmp	qa_mix
+
+	.type	qa_stamp, @function
+qa_stamp:
+	pushq	%rbx
+	movabsq	$14695981039346656037, %rax
+	movq	%rax, qa_hash(%rip)
+	leaq	q_exe(%rip), %rdi
+	call	qa_hash_file
+	leaq	q_root(%rip), %rdi
+	call	getenv@PLT
+	testq	%rax, %rax
+	je	9f
+	movq	%rax, %rbx
+	subq	$8192, %rsp
+	movq	%rsp, %rdi
+	movl	$4096, %esi
+	leaq	q_std(%rip), %rdx
+	movq	%rbx, %rcx
+	xorl	%eax, %eax
+	call	snprintf@PLT
+	leaq	qa_stamp_one(%rip), %rax
+	movq	%rax, walk_cb(%rip)
+	movq	%rsp, %rdi
+	movl	$-1, %esi
+	call	walk
+	leaq	4096(%rsp), %rdi
+	movl	$4096, %esi
+	leaq	q_lang(%rip), %rdx
+	movq	%rbx, %rcx
+	xorl	%eax, %eax
+	call	snprintf@PLT
+	leaq	4096(%rsp), %rdi
+	movl	$-1, %esi
+	call	walk
+	movq	%rsp, %rdi
+	movl	$4096, %esi
+	leaq	q_seen(%rip), %rdx
+	movq	%rbx, %rcx
+	xorl	%eax, %eax
+	call	snprintf@PLT
+	movq	%rsp, %rdi
+	movl	$0755, %esi
+	call	mkdir@PLT
+	movq	qa_hash(%rip), %rax
+	movq	%rax, qa_stampv(%rip)
+	addq	$8192, %rsp
+9:	popq	%rbx
+	ret
+
+/* rdi path, rsi bytes. eax 1 when this pass was kept */
+	.type	qa_seen, @function
+qa_seen:
+	cmpq	$0, qa_stampv(%rip)
+	je	8f
+	pushq	%rbx
+	pushq	%r12
+	movq	%rdi, %rbx
+	movq	%rsi, %r12
+	movq	%rdx, qa_slot(%rip)
+	movabsq	$14695981039346656037, %rax
+	movq	%rax, qa_hash(%rip)
+	movq	qa_stampv(%rip), %rax
+	movq	%rax, qa_hash(%rip)
+	movq	%rbx, %rdi
+	call	strlen@PLT
+	movq	%rbx, %rdi
+	movq	%rax, %rsi
+	call	qa_mix
+	movq	%r12, %rdi
+	call	strlen@PLT
+	movq	%r12, %rdi
+	movq	%rax, %rsi
+	call	qa_mix
+	subq	$4096, %rsp
+	leaq	q_root(%rip), %rdi
+	call	getenv@PLT
+	movq	%rsp, %rdi
+	movl	$4096, %esi
+	leaq	q_seenf(%rip), %rdx
+	movq	%rax, %rcx
+	movq	qa_hash(%rip), %r8
+	xorl	%eax, %eax
+	call	snprintf@PLT
+	movq	%rsp, %rdi
+	leaq	q_pass(%rip), %rsi
+	/* fopen read */
+	leaq	q_r(%rip), %rsi
+	call	fopen@PLT
+	testq	%rax, %rax
+	je	7f
+	movq	%rax, %rbx
+	leaq	4080(%rsp), %rdi
+	movl	$6, %esi
+	movq	%rbx, %rdx
+	call	fgets@PLT
+	movq	%rax, %r12
+	movq	%rbx, %rdi
+	call	fclose@PLT
+	testq	%r12, %r12
+	je	7f
+	cmpb	$'p', 4080(%rsp)
+	jne	7f
+	cmpb	$'a', 4081(%rsp)
+	jne	7f
+	cmpb	$'s', 4082(%rsp)
+	jne	7f
+	cmpb	$'s', 4083(%rsp)
+	jne	7f
+	cmpb	$10, 4084(%rsp)
+	jne	7f
+	/* the note of that pass, if it had one */
+	cmpq	$0, qa_slot(%rip)
+	je	5f
+	movq	%rsp, %rdi
+	leaq	q_r(%rip), %rsi
+	call	fopen@PLT
+	testq	%rax, %rax
+	je	5f
+	movq	%rax, %rbx
+	leaq	4080(%rsp), %rdi
+	movl	$6, %esi
+	movq	%rbx, %rdx
+	call	fgets@PLT
+	movq	qa_slot(%rip), %rdi
+	addq	$16, %rdi
+	movl	$999, %esi
+	movq	%rbx, %rdx
+	call	fgets@PLT
+	movq	%rbx, %rdi
+	call	fclose@PLT
+5:	movl	$1, %eax
+	jmp	6f
+7:	xorl	%eax, %eax
+6:	addq	$4096, %rsp
+	popq	%r12
+	popq	%rbx
+	ret
+8:	xorl	%eax, %eax
+	ret
+
+/* rdi path of a test that passed: keep it */
+	.type	qa_keep, @function
+qa_keep:
+	cmpq	$0, qa_stampv(%rip)
+	je	9f
+	pushq	%rbx
+	subq	$4104, %rsp
+	leaq	q_root(%rip), %rdi
+	call	getenv@PLT
+	movq	%rsp, %rdi
+	movl	$4096, %esi
+	leaq	q_seenf(%rip), %rdx
+	movq	%rax, %rcx
+	movq	qa_hash(%rip), %r8
+	xorl	%eax, %eax
+	call	snprintf@PLT
+	movq	%rsp, %rdi
+	leaq	q_w(%rip), %rsi
+	call	fopen@PLT
+	testq	%rax, %rax
+	je	7f
+	movq	%rax, %rbx
+	leaq	q_pass(%rip), %rdi
+	movq	%rbx, %rsi
+	call	fputs@PLT
+	leaq	qa_said(%rip), %rdi
+	cmpb	$0, (%rdi)
+	je	4f
+	movq	%rbx, %rsi
+	call	fputs@PLT
+4:	movq	%rbx, %rdi
+	call	fclose@PLT
+7:	addq	$4104, %rsp
+	popq	%rbx
+9:	ret
+
+/* same hash as qa_seen, left in qa_hash */
+	.type	qa_seen_hash, @function
+qa_seen_hash:
+	pushq	%rbx
+	pushq	%r12
+	movq	%rdi, %rbx
+	movq	%rsi, %r12
+	movq	qa_stampv(%rip), %rax
+	movq	%rax, qa_hash(%rip)
+	movq	%rbx, %rdi
+	call	strlen@PLT
+	movq	%rbx, %rdi
+	movq	%rax, %rsi
+	call	qa_mix
+	movq	%r12, %rdi
+	call	strlen@PLT
+	movq	%r12, %rdi
+	movq	%rax, %rsi
+	call	qa_mix
+	popq	%r12
+	popq	%rbx
+	ret
 
 /* rdi=flag or 0, rsi=test path, rdx=64 KiB buffer
  * → eax = exit code, 128+signal, or -1 when the time limit was hit */
@@ -1142,6 +1437,16 @@ q_tests: .string "%s/tests"
 q_none:	.string	"qa: no tests found"
 q_fail:	.string	"FAIL %s %s\n"
 q_sum:	.string	"qa: %d passed, %d failed (%d runs) in %lld ms, %d jobs\n"
+q_reused: .string	"qa: reused %d\n"
+q_seen:	.string	"%s/target/qa-seen"
+q_seenf: .string	"%s/target/qa-seen/%016llx"
+q_pass:	.string	"pass\n"
+q_std:	.string	"%s/std"
+q_lang:	.string	"%s/src/lang"
+q_exe:	.string	"/proc/self/exe"
+q_root:	.string	"LYN_ROOT"
+q_r:	.string	"r"
+q_w:	.string	"w"
 q_windows: .string "Windows"
 q_taken: .string "qa-taken: "
 q_note:	.string "qa-note: "
@@ -1194,6 +1499,11 @@ qa_nenv: .skip	4
 qa_hasexp: .skip 4
 qa_aside: .skip	4
 qa_win:	.skip	4
+qa_reused: .skip	4
+	.align	8
+qa_hash: .skip	8
+qa_stampv: .skip	8
+qa_slot: .skip	8
 qa_gone: .skip	1024
 qa_said: .skip	1024
 	.pushsection .bss.zz,"aw",@nobits

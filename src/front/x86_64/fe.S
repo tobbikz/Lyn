@@ -10190,6 +10190,174 @@ nat_e507: leaq	.Lenv_ovf(%rip), %rdi
 	.string	"--safe-check"
 .LC257:
 	.string	"check ok"
+	.section	.rodata
+key_sk:	.string	"sk-"
+key_akia: .string	"AKIA"
+key_pw:	.string	"password"
+key_ok:	.string	"// key-ok:"
+key_fmt: .string	"lyn: notice: a text looks like a key at %s:%d\n"
+	.comm	key_path,8,8
+	.text
+/* rdi text, rsi length > eax 1 when it looks like a key. The text itself is not printed. */
+	.type	key_looks, @function
+key_looks:
+	cmpq	$23, %rsi
+	jb	1f
+	cmpb	$'s', (%rdi)
+	jne	1f
+	cmpb	$'k', 1(%rdi)
+	jne	1f
+	cmpb	$'-', 2(%rdi)
+	jne	1f
+	movl	$1, %eax
+	ret
+1:	cmpq	$20, %rsi
+	jb	2f
+	cmpb	$'A', (%rdi)
+	jne	2f
+	cmpb	$'K', 1(%rdi)
+	jne	2f
+	cmpb	$'I', 2(%rdi)
+	jne	2f
+	cmpb	$'A', 3(%rdi)
+	jne	2f
+	movl	$1, %eax
+	ret
+2:	xorl	%eax, %eax
+	ret
+
+/* the checked file: a text that looks like a key is said, and the key is not */
+	.type	key_notice, @function
+key_notice:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	pushq	%r15
+	movq	key_path(%rip), %rdi
+	testq	%rdi, %rdi
+	je	9f
+	call	read_file
+	movq	%rax, %rbx
+	movl	$1, %r12d			/* line */
+	movq	%rbx, %r13			/* line start */
+1:	cmpb	$0, (%rbx)
+	je	9f
+	cmpb	$10, (%rbx)
+	jne	2f
+	incq	%rbx
+	movq	%rbx, %r13
+	incl	%r12d
+	jmp	1b
+2:	cmpb	$'"', (%rbx)
+	je	3f
+	incq	%rbx
+	jmp	1b
+3:	/* a line that says // key-ok: and a reason is left alone */
+	movq	%r13, %r14
+4:	cmpb	$0, (%r14)
+	je	5f
+	cmpb	$10, (%r14)
+	je	5f
+	cmpb	$'/', (%r14)
+	jne	6f
+	cmpb	$'/', 1(%r14)
+	jne	6f
+	cmpb	$' ', 2(%r14)
+	jne	6f
+	cmpb	$'k', 3(%r14)
+	jne	6f
+	cmpb	$'e', 4(%r14)
+	jne	6f
+	cmpb	$'y', 5(%r14)
+	jne	6f
+	cmpb	$'-', 6(%r14)
+	jne	6f
+	cmpb	$'o', 7(%r14)
+	jne	6f
+	cmpb	$'k', 8(%r14)
+	jne	6f
+	cmpb	$':', 9(%r14)
+	jne	6f
+	xorl	%eax, %eax
+	movzbl	10(%r14), %eax
+	cmpb	$0, %al
+	je	5f
+	cmpb	$10, %al
+	je	5f
+	cmpb	$32, %al
+	je	7f
+	jmp	8f				/* a reason is there: skip this line */
+7:	incq	%r14
+	cmpb	$32, (%r14)
+	je	7b
+	cmpb	$0, (%r14)
+	je	5f
+	cmpb	$10, (%r14)
+	je	5f
+	jmp	8f
+6:	incq	%r14
+	jmp	4b
+8:	/* skip to the end of the line */
+	cmpb	$0, (%rbx)
+	je	9f
+	cmpb	$10, (%rbx)
+	je	1b
+	incq	%rbx
+	jmp	8b
+5:	incq	%rbx				/* first letter of the text */
+	movq	%rbx, %r15
+	xorl	%r14d, %r14d
+10:	cmpb	$0, (%rbx)
+	je	9f
+	cmpb	$10, (%rbx)
+	je	1b
+	cmpb	$'\\', (%rbx)
+	jne	11f
+	addq	$2, %rbx
+	addq	$2, %r14
+	jmp	10b
+11:	cmpb	$'"', (%rbx)
+	je	12f
+	incq	%rbx
+	incq	%r14
+	jmp	10b
+12:	movq	%r15, %rdi
+	movq	%r14, %rsi
+	call	key_looks
+	testl	%eax, %eax
+	jne	13f
+	/* a line with the word password and a text of 12 or more */
+	cmpq	$12, %r14
+	jb	14f
+	movq	%r13, %rdi
+	leaq	key_pw(%rip), %rsi
+	call	strstr@PLT
+	testq	%rax, %rax
+	je	14f
+	/* the word is on this line, not on a later one */
+	movq	%r13, %r15
+15:	cmpb	$0, (%r15)
+	je	14f
+	cmpb	$10, (%r15)
+	je	14f
+	cmpq	%rax, %r15
+	je	13f
+	incq	%r15
+	jmp	15b
+13:	leaq	key_fmt(%rip), %rdi
+	movq	key_path(%rip), %rsi
+	movl	%r12d, %edx
+	xorl	%eax, %eax
+	call	printf@PLT
+14:	incq	%rbx
+	jmp	1b
+9:	popq	%r15
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
 .LChp_ok:
 	.string	"hot-patch ok: %d functions change, %d are new\n"
 .LCsc_ok:
@@ -10969,12 +11137,14 @@ main:
 	cmpl	$2, %r13d
 	je	.L2064
 	movq	16(%r12), %rdi
+	movq	%rdi, key_path(%rip)
 	movl	$1, nat_checks(%rip)
 	movl	$1, mist_on(%rip)
 	call	load_pipeline
 	/* all of its functions are made: names that are nobody's are seen there */
 	leaq	32(%rsp), %rdi
 	call	vn_run
+	call	key_notice
 	leaq	.LC257(%rip), %rdi
 	call	puts@PLT
 	movq	176(%rsp), %rbp

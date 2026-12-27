@@ -1,0 +1,21 @@
+// expect: ok
+// #701: lyn qa keeps a pass, and the next run of the same test, binary and modules reuses it. A changed test runs again.
+m/qa_reuse
+i/sys
+i/proc
+
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("qa_reuse")
+  p:=sys.join(d,"t.lyn")
+  w:=write_file(p,"// expect: 1\nm/t\nf/main()>U/io{print(1)}\n")
+  r1:=proc.run([me,"qa","-j","1",d],[],"",20000)
+  r2:=proc.run([me,"qa","-j","1",d],[],"",20000)
+  w=write_file(p,"// expect: 2\nm/t\nf/main()>U/io{print(2)}\n")
+  r3:=proc.run([me,"qa","-j","1",d],[],"",20000)
+  ok:=get(r1,0)=="0" and str_find(get(r1,1),"qa: 1 passed, 0 failed")>=0 and str_find(get(r1,1),"qa: reused")<0
+  ok=ok and get(r2,0)=="0" and str_find(get(r2,1),"qa: reused 1")>=0
+  ok=ok and get(r3,0)=="0" and str_find(get(r3,1),"qa: reused")<0
+  k:=sys.remove_tree(d)
+  ?ok{print("ok")}:{print(str_join([get(r1,1),get(r2,1),get(r3,1)],"\n"))}
+}

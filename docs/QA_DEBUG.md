@@ -38,6 +38,8 @@ mistake what that statement gives is of nobody knows what type, so nothing is sa
 the first place. When something cannot be read (`line 7, column 3: ..`) it goes on at the next line that begins with `f/`, `.f/`, `r/`, `e/` or `i/`, and types are not looked at; after a letter that
 Lyn does not have, or a text that is not closed, nothing more of that file is read. Where a text from outside gets to (`E340`) is looked at when there is no other mistake.
 
+A text in the file that looks like a key is said, and `--check` still ends with `check ok`. The notice gives the file and the line, and never the text. A text of 23 letters or more that begins with `sk-`, or of 20 or more that begins with `AKIA`, looks like a key. A line with the word `password` and a text of 12 letters or more does too. A false alarm is left alone when that line also has `// key-ok:` and a reason. On this tree, `--check` of the `.lyn` files said two lines of `std/tls.lyn`, both the sentence that a key has no password. Those lines say `// key-ok:` and the reason. After that, `--check` of the 450 `.lyn` files said none.
+
 `E300` a function that does not exist · `E303` a wrong number of arguments, built-ins too · `E304` `break` or `continue` outside of a loop ·
 `E311` an effect (`/io`, `/fs`, `/net`) that a called function has and this one does not declare, or a name that nothing gives a value to.
 `E305` a field, or a method, that a record does not have, or of what is no record (a number, a list, a `Result` that nobody opened) · `E306` a record made without one of its fields · `E307` a field given twice ·
@@ -129,6 +131,12 @@ Expectations are `//` comments; each test runs once:
 | `// env: K=V` | environment for the run |
 | `// args: --flag` | run once as `lyn --flag FILE` |
 | `// limit: 90` | it may take so many seconds (the others, 10, or `-t`). On a loaded Windows a start of a program takes some 200 ms: a test that starts more than 30 needs it |
+
+`lyn qa` keeps a pass under `target/qa-seen`. The next run reuses it when the test, the binary, and the `.lyn` files of `std` and `src/lang` are the same, and says `qa: reused` with how many. A changed test runs again. `--check` of one file compiles that file again: a file can import another, so that answer is not kept on disk.
+
+On `main` at `4b5ce13`, before this change, measured here: `lyn --check` of the 307 `.lyn` files under `tests/` took 554 ms, and 611 ms after one empty line was added to `tests/language/twos.lyn` and taken away. `lyn --check tests/language/twos.lyn` took about 0.61 ms, before and after that line. `lyn qa` took 26.44 s and 26.12 s, 265 passed; after the one line, 27.21 s, still 265 passed.
+
+After this change, on this branch: `lyn --check` of the 311 `.lyn` files under `tests/` took 597 ms, and 511 ms after that same empty line. `lyn --check tests/language/twos.lyn` took 0.545 ms, and 0.555 ms after the line. `lyn qa` took 21673 ms, 269 passed. The next `lyn qa` took 4 ms and reused 269. After the one line, `lyn qa` took 5 ms and reused 268.
 
 `lyn qa` ends with 0 when all passed, 1 when some failed, 2 when it could not begin, and 3 when none failed and some could not be checked. That last one is
 only on Windows, where something from outside may take away a file that a test has just made, or not let it start (#961): `COULD NOT BE CHECKED` says which
@@ -278,7 +286,7 @@ those of GNU (`wc` 14 times, `sort` 3.7, `grep` 2 to 7); `wc -l`, `du`, `cat` an
 start decides: `ls`, `sort` and `find` are faster than those of GNU (0.78 to 0.96 of their time); `echo`, `cat`, `grep`, `wc` and `head` are slower (1.04 to 1.10). A command is started with only what it uses of its modules
 (`src/front/x86_64/prune.S`) and already read: `lyn --images`, that the build calls, leaves one file for each in `target/debug/lyn.images`
 (`src/front/x86_64/image.S`). When the binary, the command or a module of it changed, its text is read as before. `LYN_IMAGES=why` says why
-an image was not used. They start without `--check`: `tests/cmd/bulk.lyn` checks them all. `sort` goes by bytes, as with `LC_ALL=C`.
+an image was not used. They start without `--check`: `tests/cmd/bulk.lyn` checks them all. `sort` goes by bytes, as with `LC_ALL=C`. `sort -r` puts equal lines in the reverse of the order they came, as GNU `sort -r` does. `2 b`, `1 a`, `1 c`, `3 d` with `sort -n -r` gives `3 d`, `2 b`, `1 c`, `1 a`.
 
 `lyn sh` is a shell: pipes, `&&`, `for`, `while`, `case`, functions, `<<`, `$((..))`, its files as `#!`. 82 texts give the same as `dash`.
 On Windows it is what `sh` and `/bin/sh` are, for programs of Lyn, and the other commands are `/usr/bin/NAME` there. A program made with `--aot`
