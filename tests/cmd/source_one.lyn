@@ -21,15 +21,15 @@ f/main()>U/io,fs{
   ?len(as)!=2 or get(as,0)!="z\tf(a,b)"{bad=say("assigned",str_join(as,"|"))}
   g:=source.graph(text)
   ?source.has(g,"main\ttidy")==false or source.has(g,"tidy\tshout")==false{bad=say("graph",str_join(g,"|"))}
-  flow:=str_join(source.follow(text,"main","name"),"|")
-  %want~["value\t11\tmain.clean","call\t11\ttidy.s","value\t6\ttidy.t","call\t7\tshout.u","returns\t3\tshout","place\t12\tprint"]{
+  flow:=str_join(source.follow("",text,"main","name",[],[]),"|")
+  %want~["value\t\t11\tmain.clean","call\t\t11\ttidy.s","value\t\t6\ttidy.t","call\t\t7\tshout.u","returns\t\t3\tshout","place\t\t12\tprint"]{
     ?str_contains(flow,want)==false{bad=say(str_concat("follow ",want),flow)}
   }
   ?str_contains(flow,"tidy.n"){bad=say("follow went where name does not go",flow)}
   // through a loop and a match
   loop:="m/l\ni/sys\nf/main()>U/io,fs{\n  rows:=str_split(read_file(\"x\"),\"\\n\")\n  big:=[]\n  %r~rows{?str_contains(r,\"1\"){big=push(big,r)}}\n  #sys.int(get(big,0)){Some(v)>{print(str_int(v))} None>{print(\"no\")}}\n  w:=write_file(\"y\",str_join(big,\",\"))\n}\n"
-  lf:=str_join(source.follow(loop,"main","rows"),"|")
-  %want~["value\t6\tmain.r","value\t6\tmain.big","value\t7\tmain.v","place\t7\tprint","place\t8\twrite_file"]{
+  lf:=str_join(source.follow("",loop,"main","rows",[],[]),"|")
+  %want~["value\t\t6\tmain.r","value\t\t6\tmain.big","value\t\t7\tmain.v","place\t\t7\tprint","place\t\t8\twrite_file"]{
     ?str_contains(lf,want)==false{bad=say(str_concat("follow through a loop ",want),lf)}
   }
   ?str_join(source.bound(source.code("  %r~rows{#f(x){Ok(v)>{y}}}")),"|")!="r\trows|v\tf(x)"{bad=say("bound",str_join(source.bound(source.code("  %r~rows{#f(x){Ok(v)>{y}}}")),"|"))}

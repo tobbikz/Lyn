@@ -5,12 +5,12 @@ How small a Lyn program is today, and what is missing for a small device. No por
 
 ## The smallest program today
 
-Measured on 2026-12-27, Linux x86-64, `lyn 1.10.0-wave5-kits`:
+Measured on 2026-12-28, Linux x86-64, `lyn 1.10.0-wave5-kits`:
 
 | What | Value | How |
 |---|---|---|
-| file | 590048 bytes | `lyn --aot`, then the size of the file: one static binary, no libc, no other file |
-| memory | 4.5 MB at its peak (4608 KB) | `lyn stat`, the `file` row: the binary itself, median of 5 |
+| file | 610528 bytes | `lyn --aot`, then the size of the file: one static binary, no libc, no other file |
+| memory | 6.5 MB at its peak (6656 KB) | `lyn stat`, the `file` row: the binary itself, median of 5 |
 
 Nearly all of the file is the runtime, which goes whole into every program (#639). The peak is the runtime that starts, not the program (#635).
 
@@ -22,8 +22,8 @@ Nearly all of the file is the runtime, which goes whole into every program (#639
 | memory | 512 MB | 264 KB |
 | storage | SD card | 2 MB flash |
 | system | Linux arm64 | none: no Linux, no memory unit |
-| does today's program fit | yes: 4.5 MB of 512 MB | no: 4.5 MB is about 17 times 264 KB; the file (576 KB) fits in the flash |
-| what Lyn needs | an arm64 code generator for the JIT and `--aot`; the Linux arm64 system calls in `std/sys.lyn`; the runtime of `src/host`, that today is only `x86_64` (about 82 000 lines). #728 is that plan | a Thumb code generator; a runtime with no system: no `mmap`, `fork`, files, or memory that becomes code (the JIT); and a peak far below 264 KB, which means a different, much smaller runtime |
+| does today's program fit | yes: 6.5 MB of 512 MB | no: 6.5 MB is about 25 times 264 KB; the file (596 KB) fits in the flash |
+| what Lyn needs | an arm64 code generator for the JIT and `--aot`; the Linux arm64 system calls in `std/sys.lyn`; the runtime of `src/host`, that today is only `x86_64` (85615 lines on 2026-12-28). #728 is that plan | a Thumb code generator; a runtime with no system: no `mmap`, `fork`, files, or memory that becomes code (the JIT); and a peak far below 264 KB, which means a different, much smaller runtime |
 
 The numbers of the devices are those of their makers. No device was run: there is none here, and Lyn does not make arm code yet.
 

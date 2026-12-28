@@ -1,5 +1,6 @@
 m/sabotage
 i/sys
+i/net
 /// the failures that lyn sabotage simulates in a copy of a program (docs/SABOTAGE.md). In the copy, read_file(p) is
 /// sabotage.s_read_file("fn:line",p), and so on. $LYN_SABOTAGE says which call fails: "write 2" is the second write_file.
 /// $LYN_SABOTAGE_DIR counts the calls of each kind and keeps the one that failed. Without them, each one is the real call.
@@ -58,6 +59,11 @@ f/whole(s:S)>I{
 .f/s_http_get(at:S,url:S)>S/io,net{
   ?turn("network",at,url){r:=sys.fail(str_join(["E_NET: http_get: ",url," (sabotage: the network is cut)"],""))}
   ^http_get(url)
+}
+/// the network is cut: nothing is dialled
+.f/s_dial(at:S,host:S,port:I,ms:I)>Result[I,S]/io,net{
+  ?turn("network",at,host){^Err("sabotage: the network is cut")}
+  ^net.dial(host,port,ms)
 }
 /// the clock jumps one hour, forward or back, from that call on
 .f/s_now_ms(at:S)>I/io{

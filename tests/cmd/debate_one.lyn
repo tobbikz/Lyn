@@ -42,6 +42,20 @@ f/main()>U/io,fs{
     print(str_concat("FAIL loose ",get(l,1)))
     bad=1
   }
+  zero:=sys.join(d,"zero.lyn")
+  split:=sys.join(d,"split.lyn")
+  w=write_file(zero,"m/zero\ni/debate\nf/main()>U/io{\n  x:=debate.decimal(\"z\",1.0,1.0,0)\n}\n")
+  w=write_file(split,"m/split\ni/debate\nf/main()>U/io{\n  x:=debate.decimal(\"z\",1.0,1.0,\n    0.001)\n}\n")
+  z:=proc.run([lyn,"debate",zero],[],"",20000)
+  ?get(z,0)!="0" or str_contains(get(z,1),"zero.lyn:4 margin 0 \"z\"")==false{
+    print(str_concat("FAIL zero ",get(z,1)))
+    bad=1
+  }
+  sp:=proc.run([lyn,"debate",split],[],"",20000)
+  ?get(sp,0)!="0" or str_contains(get(sp,1),"split.lyn:4 margin 0.001 \"z\"")==false{
+    print(str_concat("FAIL split ",get(sp,1)))
+    bad=1
+  }
   doc:=read_file(sys.join(env_get("LYN_ROOT"),"docs/DEBATE.md"))
   ?str_contains(doc,"wrong in the same way")==false or str_contains(doc,"debate.decimal")==false{
     print("FAIL doc")

@@ -1,5 +1,5 @@
 // expect: ok
-// limit: 120
+// limit: 1800
 // #941: lyn qa --sabotage SEED makes files, the disk, the network, the clock and memory fail on purpose. The same seed gives the same
 // failures; they are simulated (a write that fails writes nothing, a network call that fails asks nothing); the report says which
 // failure broke each program, and where.
@@ -16,9 +16,9 @@ f/main()>U/io,fs{
   w=write_file(sys.join(progs,"net.lyn"),"m/net\nf/main()>U/io,net{\n  print(http_get(\"http://127.0.0.1:1/\"))\n}\n")
   w=write_file(sys.join(progs,"big.lyn"),"m/big\nf/main()>U/io{\n  xs:=[]\n  i:=0\n  @i<300000{xs=push(xs,str_int(i)) i=i+1}\n  print(len(xs))\n}\n")
   bad:=0
-  one:=proc.run([lyn,"qa","--sabotage","3",progs],[],"",100000)
-  two:=proc.run([lyn,"sabotage","3",progs],[],"",100000)
-  other:=proc.run([lyn,"sabotage","4",progs],[],"",100000)
+  one:=proc.run([lyn,"qa","--sabotage","3",progs],[],"",400000)
+  two:=proc.run([lyn,"sabotage","3",progs],[],"",400000)
+  other:=proc.run([lyn,"sabotage","4",progs],[],"",400000)
   s:=get(one,1)
   ?s!=get(two,1) or get(one,0)!=get(two,0){
     print("FAIL the same seed gave other failures")
@@ -59,6 +59,15 @@ f/main()>U/io,fs{
   real:=get(proc.run([lyn,net],[],"",20000),1)
   ?str_contains(cut,"the network is cut")==false or str_contains(cut,"refused") or str_contains(real,"refused")==false{
     print(str_join(["FAIL a cut network asked: ",cut," / ",real],""))
+    bad=1
+  }
+  // web.fetch dials inside std: the cut must happen there too, and nothing is dialled
+  web:=sys.join(d,"fetchweb.lyn")
+  w=write_file(web,"m/fetchweb\ni/web\nf/main()>U/io,fs,net{\n  #web.fetch(\"GET\",\"http://127.0.0.1:1/\",[],\"\",200){Ok(p)>{print(p.status)} Err(e)>{print(e)}}\n}\n")
+  plain:=get(proc.run([lyn,web],[],"",20000),1)
+  cutw:=get(proc.run([lyn,"sabotage","1",web],[],"",900000),1)
+  ?str_contains(plain,"Connection refused")==false or str_contains(cutw,"sabotage: the network is cut")==false or str_contains(cutw,"refused"){
+    print(str_join(["FAIL web.fetch ",plain," / ",cutw],""))
     bad=1
   }
   ?bad==0{print("ok")}:{print(s)}

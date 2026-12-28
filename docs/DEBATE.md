@@ -39,7 +39,7 @@ good.lyn:14 margin 0.000000001 "telescope"
 loose.lyn:5 the margin is not written in the code: m
 ```
 
-It looks at the text of one line: a call that is cut over several lines is an error too.
+It reads the call even when it is cut over several lines. A margin that is a name, `m`, is not written in the code. A margin that is the number `0` is.
 
 ## Agreement is not proof
 

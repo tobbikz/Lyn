@@ -9,19 +9,18 @@ f/main()>U/io,fs{
   seen:=0
   %path~a{
     ?sys.there(path)==false{r=sys.fail(str_concat("debate: ",path))}
-    lines:=str_split(read_file(path),"\n")
-    n:=0
-    %line~lines{
-      n=n+1
-      t:=line
-      k:=str_find(t,"debate.decimal(")
-      @k>=0{
-        t=str_slice(t,k+15,str_len(t))
-        args_of:=call_args(t)
+    text:=read_file(path)
+    from:=0
+    @from<str_len(text){
+      k:=str_find(str_slice(text,from,str_len(text)),"debate.decimal(")
+      ?k<0{from=str_len(text)}:{
+        k=from+k
+        n:=line_of(text,k)
+        args_of:=call_args(str_slice(text,k+15,str_len(text)))
         seen=seen+1
         where:=str_join([path,":",str_int(n)],"")
         ?len(args_of)!=4{
-          r=sys.line(str_concat(where," debate.decimal without its four parts on this line"))
+          r=sys.line(str_concat(where," debate.decimal without its four parts"))
           bad=bad+1
         }:{
           m:=str_trim(get(args_of,3))
@@ -32,7 +31,7 @@ f/main()>U/io,fs{
             bad=bad+1
           }
         }
-        k=str_find(t,"debate.decimal(")
+        from=k+15
       }
     }
   }
@@ -80,17 +79,28 @@ f/call_args(t:S)>L[S]{
   }
   ^[]
 }
-/// a decimal number written as it is: 0.001, 0.5
+/// the line, from 1, where the letter at k is
+f/line_of(text:S,k:I)>I{
+  n:=1
+  i:=0
+  @i<k and i<str_len(text){
+    ?str_slice(text,i,i+1)=="\n"{n=n+1}
+    i=i+1
+  }
+  ^n
+}
+/// a number written as it is: 0, 1, 0.001, 0.5. A name or a sum is not written here
 f/written(m:S)>B{
   ?m==""{^false}
   i:=0
   dot:=false
+  digits:=0
   @i<str_len(m){
     ch:=str_slice(m,i,i+1)
-    ?str_contains("0123456789",ch)==false{
+    ?str_contains("0123456789",ch){digits=digits+1}:{
       ?ch=="." and dot==false{dot=true}:{^false}
     }
     i=i+1
   }
-  ^dot
+  ^digits>0
 }
