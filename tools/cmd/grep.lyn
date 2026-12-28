@@ -4,7 +4,9 @@ i/pattern
 /// grep [-ivwnclqhHrEFo] [-m N] [-A N] [-B N] [-C N] PATTERN [PATH...]   lines like a pattern: -i any case, -v the others, -w whole word, -c how many, -l only names, -q silent, -o only what matched
 /// Patterns as grep has them: . [] * ^ $ and \| \( \) \+ \? \{ \}; with -E: | ( ) + ? { }; with -F the text as it is. Also \d \w \s \b. See std/pattern.lyn
 /// Folders are walked, without hidden ones. With no PATH: the standard input when something is sent to it, else this folder. 1 when nothing is found, 2 when a file cannot be read or the pattern is wrong.
-/// A name comes before each line when there may be several files.
+/// A name comes before each line when there may be several files. A file with a 0 byte prints "binary file NAME has it" for its lines (GNU says it
+/// in its words). Unlike GNU, -r does not go into hidden folders.
+
 /// has it anything that is more than itself?
 f/signs(t:S,f:S)>B{
   all:="\\.[*^$"
