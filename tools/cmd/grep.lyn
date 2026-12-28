@@ -148,6 +148,8 @@ f/around(path:S,name:S,x:I,f:S,c:I)>I/io,ffi{
   nums:=[]
   texts:=[]
   r:=0
+  /// what is printed waits for the end of a piece: one write, not one for each line
+  buf:=[]
   @ended==false{
     k:=chunk(fd,b)
     lines:=[]
@@ -171,15 +173,15 @@ f/around(path:S,name:S,x:I,f:S,c:I)>I/io,ffi{
             ?only==false{
               i:=0
               @i<len(nums){
-                r=show(name,get(nums,i),get(texts,i),"-",num,last,c)
+                buf=push(buf,show(name,get(nums,i),get(texts,i),"-",num,last,c))
                 last=get(nums,i)
                 i=i+1
               }
-              r=show(name,ln,line,":",num,last,c)
+              buf=push(buf,show(name,ln,line,":",num,last,c))
             }:{
               start:=ln
               ?len(nums)>0{start=get(nums,0)}
-              r=parts(name,ln,start,line,x,num,last,c)
+              buf=push(buf,parts(name,ln,start,line,x,num,last,c))
             }
             last=ln
           }
@@ -190,7 +192,7 @@ f/around(path:S,name:S,x:I,f:S,c:I)>I/io,ffi{
         }:{
           ?left>0{
             ?binary==false{
-              ?only==false{r=show(name,ln,line,"-",num,last,c)}
+              ?only==false{buf=push(buf,show(name,ln,line,"-",num,last,c))}
               last=ln
             }
             left=left-1
@@ -209,6 +211,10 @@ f/around(path:S,name:S,x:I,f:S,c:I)>I/io,ffi{
         }
       }
     }
+    ?len(buf)>0{
+      r=sys.put(str_join(buf,""))
+      buf=[]
+    }
     ?done==true and left==0{ended=true}
   }
   r=ffi_free(b)
@@ -218,9 +224,10 @@ f/around(path:S,name:S,x:I,f:S,c:I)>I/io,ffi{
   ^hits
 }
 /// -o with lines around: only what matched, each on its line; the lines around are not printed, but -- still is where they would not touch
-f/parts(name:S,n:I,start:I,line:S,x:I,num:B,last:I,c:I)>I/io{
+f/parts(name:S,n:I,start:I,line:S,x:I,num:B,last:I,c:I)>S/io{
   r:=0
-  ?ffi_get(c,24,8)==1 and (last<0 or start>last+1){r=sys.line("--")}
+  out:=[]
+  ?ffi_get(c,24,8)==1 and (last<0 or start>last+1){out=["--\n"]}
   r=ffi_put(c,24,8,1)
   pre:=""
   ?name!=""{pre=str_concat(name,":")}
@@ -228,23 +235,24 @@ f/parts(name:S,n:I,start:I,line:S,x:I,num:B,last:I,c:I)>I/io{
   from:=0
   @from<=str_len(line){
     m:=pattern.find(x,line,from)
-    ?get(m,0)<0{^0}
+    ?get(m,0)<0{^str_join(out,"")}
     ?get(m,1)>get(m,0){
-      r=sys.line(str_concat(pre,str_slice(line,get(m,0),get(m,1))))
+      out=push(out,str_join([pre,str_slice(line,get(m,0),get(m,1)),"\n"],""))
       from=get(m,1)
     }:{from=get(m,0)+1}
   }
-  ^0
+  ^str_join(out,"")
 }
-/// one line of -B -C: -- first when it does not touch the last one printed (also of another file)
-f/show(name:S,n:I,line:S,sep:S,num:B,last:I,c:I)>I/io{
+/// one line of -B -C, to print: -- first when it does not touch the last one printed (also of another file)
+f/show(name:S,n:I,line:S,sep:S,num:B,last:I,c:I)>S/io{
   r:=0
-  ?ffi_get(c,24,8)==1 and (last<0 or n>last+1){r=sys.line("--")}
+  out:=""
+  ?ffi_get(c,24,8)==1 and (last<0 or n>last+1){out="--\n"}
   r=ffi_put(c,24,8,1)
   pre:=""
   ?name!=""{pre=str_concat(name,sep)}
   ?num==true{pre=str_join([pre,str_int(n),sep],"")}
-  ^sys.line(str_concat(pre,line))
+  ^str_join([out,pre,line,"\n"],"")
 }
 /// a folder for -B -C: each file below it, without what starts with a dot
 f/around_below(dir:S,x:I,f:S,c:I)>I/io,fs,ffi{
