@@ -6,12 +6,20 @@ i/hash
 ///   ./lyn-linux-x86_64 [PREFIX]    makes Lyn from its text, looks that it is the same, byte by byte, and installs it (PREFIX is ~/.local)
 ///   ./lyn-linux-x86_64 --check     only makes it and looks
 /// It needs no other program. After it: for each file its length, its name and its bytes; at the end where that begins, in 16 digits.
+/// A file that is cut, or whose index is damaged, says "this file is not whole: download it again" and leaves nothing of it behind;
+/// other bytes in a text say "it could not make itself".
 
 f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
-/// from here to the end of the line: the text, and what comes after
-f/line_at(p:I)>L/io{
+/// what was taken out goes, and it says the file is damaged
+f/broken(dir:S)>I/io,fs{
+  left:=sys.remove_tree(dir)
+  ^sys.fail("this file is not whole: download it again")
+}
+/// from here to the end of the line, not past end: the text, and what comes after
+f/line_at(p:I,end:I,dir:S)>L/io,fs{
   k:=p
-  @ffi_get(k,0,1)!=10{k=k+1}
+  @k<end and ffi_get(k,0,1)!=10{k=k+1}
+  ?k>=end{r:=broken(dir)}
   r:=ffi_put(k,0,1,0)
   ^[ffi_str(p),k+1]
 }
@@ -22,20 +30,20 @@ f/unpack(dir:S)>I/io,fs{
   from:=0
   %k~range(0,16){
     x:=ffi_get(end,k,1)-48
-    ?x<0 or x>9{r:=sys.fail("this file is not whole: download it again")}
+    ?x<0 or x>9{r:=broken(dir)}
     from=from*10+x
   }
-  ?from<=0 or from>=end-b{r:=sys.fail("this file is not whole: download it again")}
+  ?from<=0 or from>=end-b{r:=broken(dir)}
   p:=b+from
   n:=0
   @p<end{
-    h:=line_at(p)
-    w=line_at(get(h,1))
-    size:=sys.number(get(h,0))
+    h:=line_at(p,end,dir)
+    w=line_at(get(h,1),end,dir)
+    size:=sys.int_or(get(h,0),0-1)
     name:=get(w,0)
-    path:=sys.below(dir,name)
     p=get(w,1)
-    ?size<0 or p+size>end{r:=sys.fail("this file is not whole: download it again")}
+    ?size<0 or p+size>end or name==""{r:=broken(dir)}
+    path:=sys.below(dir,name)
     r:=sys.mkdirs(sys.below(dir,sys.folder(name)))
     fd:=sys.create(path,0)
     ?fd<0{r=sys.fail(sys.why(path))}

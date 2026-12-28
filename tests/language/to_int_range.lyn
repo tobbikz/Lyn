@@ -1,0 +1,21 @@
+/// #583: to_int of an F beyond the I range stops in compiled code too: hot runs 100000 times first
+m/to_int_range
+f/hot(x:F)>I{^to_int(x)}
+f/main()>U/io{
+  s:=0
+  i:=0
+  @i<100000{
+    s=s+hot(to_float(i))
+    i=i+1
+  }
+  print(s)
+  x:=1.0
+  i=0
+  @i<63{
+    x=x*2.0
+    i=i+1
+  }
+  print(hot(x))
+}
+// expect: 4999950000
+// expect-err: E513: integer overflow: to_int of an F that is NaN or out of the I range (in fn to_int_range.hot) at to_int_range.lyn:3

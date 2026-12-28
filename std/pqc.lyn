@@ -206,7 +206,7 @@ f/kem_pairs(z:I)>I/io{
   g:=ffi_mem(512)
   i:=0
   @i<128{
-    v:=mem_le(z+i*4)
+    v:=mem_le(z,i*4,4)
     v=v*v-v*v/3329*3329
     v=v*17
     r:=ffi_put(g,i*4,4,v-v/3329*3329)
@@ -214,7 +214,6 @@ f/kem_pairs(z:I)>I/io{
   }
   ^g
 }
-f/mem_le(p:I)>I/io{^ffi_get(p,0,4)}
 .f/kem_keys(seed:I)>L[I]/io{
   four:=tail(4,0)
   g:=sha3_512([seed,32,four,1])
@@ -682,17 +681,7 @@ f/slh_job(pkseed:I,skseed:I)>I/io{
   r=ffi_put(j,48,8,skseed)
   ^j
 }
-f/be(p:I,v0:I,k:I)>I/io{
-  v:=v0
-  i:=k-1
-  r:=0
-  @i>=0{
-    r=ffi_put(p,i,1,v-v/256*256)
-    v=v/256
-    i=i-1
-  }
-  ^r
-}
+f/be(p:I,v0:I,k:I)>I/io{^mem_put_be(p,0,k,v0)}
 f/slh_where(j:I,layer:I,tree:I,kind:I,pair:I)>I/io{
   a:=j+128
   r:=be(a,layer,1)
