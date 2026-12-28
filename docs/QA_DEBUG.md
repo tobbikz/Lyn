@@ -305,11 +305,12 @@ an image was not used. They start without `--check`: `tests/cmd/bulk.lyn` checks
 
 `lyn sh` is a shell: pipes, `&&`, `for`, `while`, `case`, functions, `<<`, `$((..))`, its files as `#!`. 82 texts give the same as `dash`.
 `trap ACTION EXIT` (or `0`) runs ACTION once when the shell ends, also by `exit` or `set -e`. A second one takes the place of the first, `trap - EXIT`
-takes it away, and `trap` alone prints them all as `trap -- 'ACTION' NAME`. `trap ACTION HUP INT QUIT ABRT USR1 USR2 PIPE ALRM TERM` (or their numbers)
-runs ACTION when the signal comes, after the command that runs then, and goes on; `trap '' TERM` lets it go by, `trap - TERM` and `trap 15` take it back.
+takes it away, and `trap` alone prints them all as `trap -- 'ACTION' NAME`. `trap ACTION TERM WINCH 28` (signals 1 to 31, by name, with `SIG` or not,
+or number) runs ACTION when the signal comes, after the command that runs then, and goes on; `trap '' TERM` lets it go by, `trap - TERM` and `trap 15` take it back.
 A program that the shell starts has them as they were, not the actions. A subshell prints those of its shell, runs only its own, and its own EXIT when it ends;
-`$$` in it is that of the shell. `KILL` and `STOP` cannot be held: `sh: trap: KILL is no signal that a trap can hold: HUP INT ...`, and 1.
-On Windows only EXIT: Windows has no signals.
+`$$` in it is that of the shell. `KILL` and `STOP` no process can hold, and those of a fault (ILL TRAP BUS FPE SEGV SYS) are not held, because Linux ends a
+process at once when a held one comes from a real fault: `sh: trap: SEGV is no signal that a trap can hold: ...`, and 1. On Windows only EXIT: Windows has no signals.
+`kill` takes `-NAME`, `-SIGNAME`, `-N` and `-s NAME` for each of the 31; one that it does not know is `sh: kill: X is no signal: ...` and 1, and nothing is sent.
 On Windows it is what `sh` and `/bin/sh` are, for programs of Lyn, and the other commands are `/usr/bin/NAME` there. A program made with `--aot`
 has them when a Lyn started it.
 
