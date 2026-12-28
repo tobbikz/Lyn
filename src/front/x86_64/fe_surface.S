@@ -4354,6 +4354,8 @@ mod_root: .skip	8				/* where ours are */
 mod_n:	.skip	8
 mod_tab: .skip	24*MODS				/* file, the name that it says, the one that it has */
 mod_buf: .skip	1040
+mp_dir:	.skip	4096				/* mod_proj and mod_path: a folder, and a way made whole */
+mp_up:	.skip	4096
 	.text
 
 /* the file that is in the way rdi, is it of ours, in std or in src/lang? > eax 0 no  1 std  2 src/lang. Loses rcx rdx r8 r9 */
@@ -4449,6 +4451,9 @@ mod_find:
 	call	mod_open
 	testq	%rax, %rax
 	jne	9f
+	call	mod_proj			/* the src/ of its project */
+	testq	%rax, %rax
+	jne	9f
 	movl	$1, %r13d
 	call	5f				/* std, src/lang */
 	jne	9f
@@ -4486,7 +4491,106 @@ mod_find:
 	testq	%rax, %rax
 	ret
 
-/* are the ways rdi and rsi the same one, but for a ./ before? > eax 0 yes */
+/* rbx the name, r12 the 1024 bytes of its way, for who is in cur_src_path: its project is the nearest folder up from it that has a
+ * main.lyn, and the module is looked for in the src/ of it (lyn new makes that) > rax it open, 0 there is none. Keeps rbx r12 r13 */
+	.globl	mod_proj
+	.type	mod_proj, @function
+mod_proj:
+	pushq	%r14
+	pushq	%r15
+	subq	$8, %rsp
+	movq	cur_src_path(%rip), %rsi
+	testq	%rsi, %rsi
+	je	8f
+	leaq	mp_dir(%rip), %rdi
+	movl	$4095, %edx
+	call	strncpy@PLT
+	movb	$0, mp_dir+4095(%rip)
+	leaq	mp_dir(%rip), %rdi		/* its folder: up to the last /, or . */
+	movl	$'/', %esi
+	call	strrchr@PLT
+	testq	%rax, %rax
+	jne	1f
+	movw	$'.', mp_dir(%rip)
+	jmp	2f
+1:	leaq	mp_dir(%rip), %rcx
+	cmpq	%rcx, %rax
+	jne	11f
+	incq	%rax				/* in / itself */
+11:	movb	$0, (%rax)
+2:	leaq	mp_dir(%rip), %rdi
+	leaq	mp_up(%rip), %rsi
+	call	realpath@PLT
+	testq	%rax, %rax
+	je	8f
+	movl	$128, %r15d
+3:	leaq	mod_buf(%rip), %rdi
+	movl	$1040, %esi
+	leaq	mp_main(%rip), %rdx
+	leaq	mp_up(%rip), %rcx
+	xorl	%eax, %eax
+	call	al_snprintf
+	leaq	mod_buf(%rip), %rdi
+	xorl	%esi, %esi			/* F_OK */
+	call	access@PLT
+	testl	%eax, %eax
+	je	4f
+	cmpw	$'/', mp_up(%rip)		/* the root, and no main.lyn on the way */
+	je	8f
+	decl	%r15d
+	je	8f
+	leaq	mp_up(%rip), %rdi
+	movl	$'/', %esi
+	call	strrchr@PLT
+	leaq	mp_up(%rip), %rcx
+	cmpq	%rcx, %rax
+	jne	31f
+	incq	%rax
+31:	movb	$0, (%rax)
+	jmp	3b
+4:	leaq	mp_up(%rip), %r14		/* the way from here when it is below here, as the others are written */
+	leaq	mp_dir(%rip), %rdi
+	movl	$4096, %esi
+	call	getcwd@PLT
+	testq	%rax, %rax
+	je	6f
+	leaq	mp_dir(%rip), %rdi
+	call	strlen@PLT
+	movq	%rax, %r15
+	leaq	mp_dir(%rip), %rdi
+	leaq	mp_up(%rip), %rsi
+	movq	%r15, %rdx
+	call	strncmp@PLT
+	testl	%eax, %eax
+	jne	6f
+	movzbl	mp_up(%r15), %eax
+	testl	%eax, %eax
+	jne	5f
+	leaq	mo_here(%rip), %r14
+	jmp	6f
+5:	cmpl	$'/', %eax
+	jne	6f
+	leaq	mp_up+1(%r15), %r14
+6:	leaq	mod_buf(%rip), %rdi
+	movl	$1040, %esi
+	leaq	mp_src(%rip), %rdx
+	movq	%r14, %rcx
+	xorl	%eax, %eax
+	call	al_snprintf
+	leaq	mod_buf(%rip), %rdi
+	movl	$1023, %edx
+	movq	%rbx, %rsi
+	movq	%r12, %r8
+	call	mod_open
+	jmp	9f
+8:	xorl	%eax, %eax
+9:	addq	$8, %rsp
+	popq	%r15
+	popq	%r14
+	ret
+
+/* are the ways rdi and rsi the same one, but for a ./ before? > eax 0 yes. Two ways to one file are one too (src/a.lyn of its project,
+ * and the same beside a module of src/) */
 	.globl	mod_path
 	.type	mod_path, @function
 mod_path:
@@ -4498,7 +4602,33 @@ mod_path:
 	jne	2f
 	addq	$2, %rsi
 	jmp	1b
-2:	jmp	qcmp
+2:	pushq	%rbx
+	pushq	%r12
+	subq	$8, %rsp
+	movq	%rdi, %rbx
+	movq	%rsi, %r12
+	call	qcmp
+	testl	%eax, %eax
+	je	9f
+	movq	%rbx, %rdi
+	leaq	mp_dir(%rip), %rsi
+	call	realpath@PLT
+	testq	%rax, %rax
+	je	8f
+	movq	%r12, %rdi
+	leaq	mp_up(%rip), %rsi
+	call	realpath@PLT
+	testq	%rax, %rax
+	je	8f
+	leaq	mp_dir(%rip), %rdi
+	leaq	mp_up(%rip), %rsi
+	call	strcmp@PLT
+	jmp	9f
+8:	movl	$1, %eax
+9:	addq	$8, %rsp
+	popq	%r12
+	popq	%rbx
+	ret
 
 /* the name that the file rdi has when somebody else has its own: std/sys, src/lang/str, or its way for one of the program > rax. A point is
  * between a module and its function, so there is none in it */
@@ -4907,6 +5037,8 @@ mod_item:
 mo_r:	.string	"r"
 mo_here: .string "."
 mo_way:	.string	"%.*s/%s.lyn"
+mp_main: .string "%s/main.lyn"
+mp_src:	.string	"%s/src"
 mo_beside: .string "%.*s/%s"
 mo_std:	.string	"%s/std"
 mo_lang: .string "%s/src/lang"

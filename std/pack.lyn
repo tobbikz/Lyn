@@ -1,11 +1,11 @@
 m/pack
 i/sys
 
-/// Opens what others packed: tar (as it is, or in gzip, bzip2, zstd, xz), zip, and the .deb of Debian. Nothing is run for it. pack.gzip writes gzip.
+/// Opens what others packed: tar (as it is, or in gzip, bzip2, zstd, xz), zip, and the .deb of Debian. Nothing is run for it.
+/// To make gzip or DEFLATE: std/deflate (deflate.gzip), which this opens again with kinds 1 and 5.
 ///   s := pack.open("a.tar.gz","folder",[],0)              "" when it went well, else what is wrong
 ///   s := pack.open("a.tgz","folder",["x/bin"],1)          only x/bin and what is below, without the first part of its name
 ///   m := pack.bytes(kind,at,n)                            [memory, bytes] of something packed in memory; [0,0] when it is damaged
-///   b := pack.gzip(s)                                     the text as gzip, stored blocks; pack.gunzip gives the text again
 /// Kinds: 0 as it is  1 gzip  2 bzip2  3 zstd  4 xz  5 deflate  6 as it is, with its sum. The work is in src/host/x86_64/unpack.S.
 /// No name can leave the folder: not with .., not from the root, not through a link that came before. A link itself may point anywhere, as in tar.
 /// What is cut or was changed is an error, as far as what is inside says it: a tar alone has a sum of each header and none of the files.
@@ -45,124 +45,6 @@ f/job(kind:I,at:I,n:I,fd:I)>I/io{
   j:=ffi_mem(64)
   r:=mem_ints(j,0,kind,at,n,fd)
   ^j
-}
-f/bxor(a:I,b:I)>I{
-  r:=0
-  bit:=1
-  k:=0
-  @k<32{
-    ?a-a/2*2!=b-b/2*2{r=r+bit}
-    a=a/2
-    b=b/2
-    bit=bit*2
-    k=k+1
-  }
-  ^r
-}
-f/crc_byte(c:I,b:I)>I{
-  c=bxor(c,b)
-  i:=0
-  @i<8{
-    ?c-c/2*2==1{c=bxor(c/2,3988292384)}:{c=c/2}
-    i=i+1
-  }
-  ^c
-}
-f/bytes_of(s:S)>L[I]{
-  out:=[]
-  i:=0
-  n:=str_len(s)
-  @i<n{
-    c:=str_code(s,i)
-    w:=c-c/8*8
-    cp:=c/8
-    ?w<=1{
-      out=push(out,cp)
-      ?w<1{i=i+1}:{i=i+1}
-    }
-    ?w==2{
-      out=push(out,192+cp/64)
-      out=push(out,128+cp-cp/64*64)
-      i=i+2
-    }
-    ?w==3{
-      out=push(out,224+cp/4096)
-      out=push(out,128+(cp/64)- (cp/4096)*64)
-      out=push(out,128+cp-cp/64*64)
-      i=i+3
-    }
-    ?w>=4{
-      out=push(out,240+cp/262144)
-      out=push(out,128+(cp/4096)-(cp/262144)*64)
-      out=push(out,128+(cp/64)-(cp/4096)*64)
-      out=push(out,128+cp-cp/64*64)
-      i=i+4
-    }
-  }
-  ^out
-}
-f/put_le(out:L[I],v:I,n:I)>L[I]{
-  i:=0
-  @i<n{
-    out=push(out,v-v/256*256)
-    v=v/256
-    i=i+1
-  }
-  ^out
-}
-/// #816: gzip of a text, in stored blocks that pack.bytes opens again. The answer is bytes, as gzip has a 0.
-.f/gzip(s:S)>L[I]{
-  raw:=bytes_of(s)
-  out:=[31,139,8,0,0,0,0,0,0,255]
-  n:=len(raw)
-  at:=0
-  crc:=4294967295
-  @at<n or n==0{
-    take:=n-at
-    ?take>65535{take=65535}
-    last:=0
-    ?at+take>=n{last=1}
-    out=push(out,last)
-    out=put_le(out,take,2)
-    out=put_le(out,65535-take,2)
-    i:=0
-    @i<take{
-      byte:=get(raw,at+i)
-      out=push(out,byte)
-      crc=crc_byte(crc,byte)
-      i=i+1
-    }
-    at=at+take
-    ?n==0{at=1}
-  }
-  crc=bxor(crc,4294967295)
-  out=put_le(out,crc,4)
-  out=put_le(out,n,4)
-  ^out
-}
-/// the bytes that a gzip holds; [] when it is damaged
-.f/ungzip(b:L[I])>L[I]/io,ffi{
-  n:=len(b)
-  ?n==0{^[]}
-  at:=ffi_mem(n+64)
-  i:=0
-  @i<n{
-    r:=ffi_put(at,i,1,get(b,i))
-    i=i+1
-  }
-  got:=bytes(1,at,n)
-  out:=[]
-  r:=0
-  ?get(got,0)!=0{
-    k:=0
-    @k<get(got,1){
-      out=push(out,ffi_get(get(got,0),k,1))
-      k=k+1
-    }
-    r:=ffi_free(get(got,0))
-  }
-  r=ffi_free(at)
-  ^out
 }
 .f/bytes(kind:I,at:I,n:I)>L[I]/io{
   fd:=ci("memfd_create",["pack",0])

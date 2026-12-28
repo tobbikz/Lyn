@@ -1,7 +1,215 @@
 m/omap
 
-/// #814: an ordered map is the map of the language. keys gives the names in the order they came.
-.f/new()>M{^map_new()}
-.f/put(m:M,name:S,v:I)>M{^map_set(m,name,v)}
-.f/get(m:M,name:S,other:I)>I{^map_or(m,name,other)}
-.f/names(m:M)>L[S]{^keys(m)}
+/// #814: a map ordered by its names, as std::map, TreeMap or BTreeMap: names come back sorted, and the first, the last, the one after or
+/// before a name and the ones between two are found in O(log n). The map of the language (map_new) keeps the order in which names came;
+/// this one keeps the order of the names (bytes, as `<` on texts).
+/// A value goes in and comes out in a list of one, so values may be numbers, texts or records, and a name that is not there gives [].
+///   o:=omap.new()  o=omap.put(o,"b",[2])  omap.value(o,"b") [2]  omap.has(o,"b")  o=omap.remove(o,"b")  omap.size(o)
+///   omap.names(o)  omap.first(o) [] or [name]  omap.last(o)  omap.after(o,k)  omap.before(o,k)  omap.between(o,lo,hi) the names lo <= name < hi
+///   omap.free(o) gives back its memory
+/// put, remove, value and has are O(log n) or better, also when an older omap is still kept somewhere: a map of the language copies itself
+/// when a name it has gets another value, so here names and values are only added, and what changes is in memory of its own. That memory
+/// is changed in place: keep the omap that put and remove give back, and not an older one. What was removed or put again is kept until
+/// it is more than what is there; then all is made again, so memory follows the size.
+r/Omap{m:M ks:L[S] vs:L t:I}
+
+/// t: 0 root, 8 how many, 16 slots used, 24 room for slots, 32 old (removed names and values put again), 40 seed, 48 left of a split,
+/// 56 right of it, 64 slots. Slot i (from 1) is the name ks[i-1], 32 bytes: left, right, priority, its value in vs + 1 (0: not there).
+f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
+f/at(t:I,i:I,f:I)>I/io{^ffi_get(ffi_get(t,64,8),i*32-32+f*8,8)}
+f/set_at(t:I,i:I,f:I,v:I)>I/io{^ffi_put(ffi_get(t,64,8),i*32-32+f*8,8,v)}
+f/lt(t:I,i:I)>I/io{^at(t,i,0)}
+f/rt(t:I,i:I)>I/io{^at(t,i,1)}
+f/key(ks:L[S],i:I)>S{^get(ks,i-1)}
+
+f/tree()>I/io,ffi{
+  t:=ffi_mem(72)
+  %i~range(0,9){r:=ffi_put(t,i*8,8,0)}
+  r:=ffi_put(t,24,8,64)
+  r=ffi_put(t,40,8,12345)
+  r=ffi_put(t,64,8,ffi_mem(64*32))
+  ^t
+}
+.f/new()>Omap/io,ffi{^Omap{m:map_new() ks:[] vs:[] t:tree()}}
+.f/free(o:Omap)>I/io,ffi{
+  r:=ffi_free(ffi_get(o.t,64,8))
+  ^ffi_free(o.t)
+}
+.f/size(o:Omap)>I/io{^ffi_get(o.t,8,8)}
+f/found(o:Omap,name:S)>I/io{
+  i:=map_or(o.m,name,0)
+  ?i==0{^0}
+  ^at(o.t,i,3)
+}
+.f/value(o:Omap,name:S)>L/io{
+  v:=found(o,name)
+  ?v==0{^[]}
+  ^[get(o.vs,v-1)]
+}
+.f/has(o:Omap,name:S)>B/io{^found(o,name)>0}
+
+/// the slots of n with names < k to 48, the others to 56
+f/split(t:I,ks:L[S],n:I,k:S)>I/io{
+  ?n==0{
+    r:=ffi_put(t,48,8,0)
+    ^ffi_put(t,56,8,0)
+  }
+  ?key(ks,n)<k{
+    r:=split(t,ks,rt(t,n),k)
+    r=set_at(t,n,1,ffi_get(t,48,8))
+    ^ffi_put(t,48,8,n)
+  }
+  r:=split(t,ks,lt(t,n),k)
+  r=set_at(t,n,0,ffi_get(t,56,8))
+  ^ffi_put(t,56,8,n)
+}
+/// slot n (not in the tree) into the tree at root > the new root
+f/insert(t:I,ks:L[S],root:I,n:I)>I/io{
+  ?root==0{^n}
+  ?at(t,n,2)>at(t,root,2){
+    r:=split(t,ks,root,key(ks,n))
+    r=set_at(t,n,0,ffi_get(t,48,8))
+    r=set_at(t,n,1,ffi_get(t,56,8))
+    ^n
+  }
+  ?key(ks,n)<key(ks,root){
+    r:=set_at(t,root,0,insert(t,ks,lt(t,root),n))
+    ^root
+  }
+  r:=set_at(t,root,1,insert(t,ks,rt(t,root),n))
+  ^root
+}
+/// a and b, every name of a < every name of b, as one tree
+f/merge(t:I,a:I,b:I)>I/io{
+  ?a==0{^b}
+  ?b==0{^a}
+  ?at(t,a,2)>at(t,b,2){
+    r:=set_at(t,a,1,merge(t,rt(t,a),b))
+    ^a
+  }
+  r:=set_at(t,b,0,merge(t,a,lt(t,b)))
+  ^b
+}
+f/cut(t:I,ks:L[S],root:I,k:S)>I/io{
+  ?root==0{^0}
+  x:=key(ks,root)
+  ?x==k{^merge(t,lt(t,root),rt(t,root))}
+  ?k<x{
+    r:=set_at(t,root,0,cut(t,ks,lt(t,root),k))
+    ^root
+  }
+  r:=set_at(t,root,1,cut(t,ks,rt(t,root),k))
+  ^root
+}
+/// slot n into the tree, with the value v (its place in vs + 1)
+f/plant(t:I,ks:L[S],n:I,v:I)>I/io,ffi{
+  s:=ffi_get(t,40,8)*1103515245+12345
+  s=s-s/2147483648*2147483648
+  r:=ffi_put(t,40,8,s)
+  r=set_at(t,n,0,0)
+  r=set_at(t,n,1,0)
+  r=set_at(t,n,2,s)
+  r=set_at(t,n,3,v)
+  r=ffi_put(t,0,8,insert(t,ks,ffi_get(t,0,8),n))
+  ^ffi_put(t,8,8,ffi_get(t,8,8)+1)
+}
+.f/put(o:Omap,name:S,v:L)>Omap/io,ffi{
+  t:=o.t
+  i:=map_or(o.m,name,0)
+  o=Omap{m:o.m ks:o.ks vs:push(o.vs,get(v,0)) t:t}
+  ?i>0{
+    ?at(t,i,3)>0{
+      r:=set_at(t,i,3,len(o.vs))
+      r=ffi_put(t,32,8,ffi_get(t,32,8)+1)
+      ^tidy(o)
+    }
+    r:=plant(t,o.ks,i,len(o.vs))
+    ^o
+  }
+  n:=ffi_get(t,16,8)+1
+  ?n>ffi_get(t,24,8){
+    room:=ffi_get(t,24,8)*2
+    r:=ffi_put(t,64,8,c("realloc",[ffi_get(t,64,8),room*32]))
+    r=ffi_put(t,24,8,room)
+  }
+  r:=ffi_put(t,16,8,n)
+  o=Omap{m:map_set(o.m,name,n) ks:push(o.ks,name) vs:o.vs t:t}
+  r=plant(t,o.ks,n,len(o.vs))
+  ^o
+}
+.f/remove(o:Omap,name:S)>Omap/io,ffi{
+  t:=o.t
+  i:=map_or(o.m,name,0)
+  ?i==0{^o}
+  ?at(t,i,3)==0{^o}
+  r:=ffi_put(t,0,8,cut(t,o.ks,ffi_get(t,0,8),name))
+  r=set_at(t,i,3,0)
+  r=ffi_put(t,8,8,ffi_get(t,8,8)-1)
+  r=ffi_put(t,32,8,ffi_get(t,32,8)+1)
+  ^tidy(o)
+}
+/// when more is old than there is: all again, with only what is there
+f/tidy(o:Omap)>Omap/io,ffi{
+  t:=o.t
+  ?ffi_get(t,32,8)<64 or ffi_get(t,32,8)<=ffi_get(t,8,8){^o}
+  out:=new()
+  %k~names(o){out=put(out,k,value(o,k))}
+  r:=free(o)
+  ^out
+}
+
+f/walk(t:I,ks:L[S],n:I,out:L[S])>L[S]/io{
+  ?n==0{^out}
+  out=walk(t,ks,lt(t,n),out)
+  out=push(out,key(ks,n))
+  ^walk(t,ks,rt(t,n),out)
+}
+.f/names(o:Omap)>L[S]/io{^walk(o.t,o.ks,ffi_get(o.t,0,8),[])}
+/// the names lo <= name < hi of n, in order
+f/span(t:I,ks:L[S],n:I,lo:S,hi:S,out:L[S])>L[S]/io{
+  ?n==0{^out}
+  x:=key(ks,n)
+  ?lo<x{out=span(t,ks,lt(t,n),lo,hi,out)}
+  ?lo<=x and x<hi{out=push(out,x)}
+  ?x<hi{out=span(t,ks,rt(t,n),lo,hi,out)}
+  ^out
+}
+.f/between(o:Omap,lo:S,hi:S)>L[S]/io{^span(o.t,o.ks,ffi_get(o.t,0,8),lo,hi,[])}
+.f/first(o:Omap)>L[S]/io{
+  n:=ffi_get(o.t,0,8)
+  ?n==0{^[]}
+  @lt(o.t,n)!=0{n=lt(o.t,n)}
+  ^[key(o.ks,n)]
+}
+.f/last(o:Omap)>L[S]/io{
+  n:=ffi_get(o.t,0,8)
+  ?n==0{^[]}
+  @rt(o.t,n)!=0{n=rt(o.t,n)}
+  ^[key(o.ks,n)]
+}
+/// the first name > k, [] when there is none
+.f/after(o:Omap,k:S)>L[S]/io{
+  n:=ffi_get(o.t,0,8)
+  best:=0
+  @n!=0{
+    ?k<key(o.ks,n){
+      best=n
+      n=lt(o.t,n)
+    }:{n=rt(o.t,n)}
+  }
+  ?best==0{^[]}
+  ^[key(o.ks,best)]
+}
+/// the last name < k, [] when there is none
+.f/before(o:Omap,k:S)>L[S]/io{
+  n:=ffi_get(o.t,0,8)
+  best:=0
+  @n!=0{
+    ?key(o.ks,n)<k{
+      best=n
+      n=rt(o.t,n)
+    }:{n=lt(o.t,n)}
+  }
+  ?best==0{^[]}
+  ^[key(o.ks,best)]
+}

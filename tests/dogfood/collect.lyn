@@ -1,26 +1,147 @@
-// expect: true true false
-// expect: a b
-// expect: 2 1
-// expect: b a
-// expect: one two 0
-// #814: a set, an ordered map, and a queue
+// expect: set: c a d, 3; has a true, b false
+// expect: union: c a d x b; intersection: a d; difference: c; subset true false; same true
+// expect: omap: apple kiwi pear zebra, 4; kiwi [7]; fig []
+// expect: first apple, last zebra, after kiwi: pear, before kiwi: apple, after zebra: none, before apple: none
+// expect: between b and q: kiwi pear
+// expect: values of any kind: 3 three 2
+// expect: queue: 1 two 3 left, front [1]; then two; empty [] 0
+// expect: queue: after 100001 put and pop it keeps 1 place, after 100000 put then 99990 pop 10 left, in twice that and 32 places at most: true
+// expect: 20000 steps against a plain map and list: 0 wrong
+// #814: a set (add, remove, has, union, intersection, difference, subset), a map ordered by its names (first, last, after, before,
+// between), and a queue of anything that gives memory back. The plain map of the language keeps the order in which names came.
 m/collect
 i/set
 i/omap
 i/queue
-f/yes(b:B)>S{?b{^"true"} ^"false"}
-f/main()>U/io{
-  s:=set.add(set.add(set.new(),"a"),"b")
+f/yes(b:B)>S{
+  ?b{^"true"}
+  ^"false"
+}
+f/one(xs:L[S])>S{
+  ?len(xs)==0{^"none"}
+  ^get(xs,0)
+}
+f/rnd(s:I)>I{
+  x:=s*1103515245+12345
+  ^x-x/2147483648*2147483648
+}
+f/inl(xs:L[S],k:S)>B{
+  %x~xs{?x==k{^true}}
+  ^false
+}
+f/live(m:M)>L[S]{
+  out:=[]
+  %k~keys(m){?len(map_or(m,k,[]))>0{out=push(out,k)}}
+  ^list_sort(out,0)
+}
+/// random steps on all three, each against what a plain map or list says
+f/against()>I/io,ffi{
+  seed:=7
+  bad:=0
+  o:=omap.new()
+  ref:=map_new()
+  s:=set.new()
+  sref:=[]
+  q:=queue.new()
+  qref:=[]
+  qat:=0
+  %step~range(0,20000){
+    seed=rnd(seed)
+    op:=seed/1024-seed/8192*8
+    seed=rnd(seed)
+    k:=str_int(seed/65536-seed/19660800*300)
+    ?op<3{
+      o=omap.put(o,k,[step])
+      ref=map_set(ref,k,[step])
+      s=set.add(s,k)
+      ?not inl(sref,k){sref=push(sref,k)}
+      q=queue.put(q,[step])
+      qref=push(qref,step)
+    }
+    ?op>=3 and op<5{
+      o=omap.remove(o,k)
+      ref=map_set(ref,k,[])
+      s=set.remove(s,k)
+      ns:=[]
+      %x~sref{?x!=k{ns=push(ns,x)}}
+      sref=ns
+      q=queue.pop(q)
+      ?qat<len(qref){qat=qat+1}
+    }
+    ?op==5{
+      a:=omap.value(o,k)
+      b:=map_or(ref,k,[])
+      ?len(a)!=len(b){bad=bad+1}:{?len(a)>0 and get(a,0)!=get(b,0){bad=bad+1}}
+      ?omap.has(o,k)!=(len(b)>0) or set.has(s,k)!=inl(sref,k){bad=bad+1}
+    }
+    ?op==6{
+      l:=live(ref)
+      wa:=[]
+      wb:=[]
+      %x~l{
+        ?x>k and len(wa)==0{wa=[x]}
+        ?x<k{wb=[x]}
+      }
+      ?str_join(omap.after(o,k),",")!=str_join(wa,",") or str_join(omap.before(o,k),",")!=str_join(wb,","){bad=bad+1}
+      hi:=str_concat(k,"5")
+      wr:=[]
+      %x~l{?x>=k and x<hi{wr=push(wr,x)}}
+      ?str_join(omap.between(o,k,hi),",")!=str_join(wr,","){bad=bad+1}
+    }
+    ?op==7{
+      ?str_join(omap.names(o),",")!=str_join(live(ref),",") or omap.size(o)!=len(live(ref)){bad=bad+1}
+      ?str_join(set.names(s),",")!=str_join(sref,",") or set.size(s)!=len(sref){bad=bad+1}
+      f:=queue.front(q)
+      ?qat<len(qref){?len(f)!=1 or get(f,0)!=get(qref,qat){bad=bad+1}}:{?len(f)!=0{bad=bad+1}}
+      ?queue.size(q)!=len(qref)-qat{bad=bad+1}
+    }
+  }
+  r:=omap.free(o)
+  r=set.free(s)
+  ^bad
+}
+f/main()>U/io,ffi{
+  s:=set.from(["c","a","b"])
   s=set.add(s,"a")
-  print(str_join([yes(set.has(s,"a")),yes(set.has(s,"b")),yes(set.has(s,"c"))]," "))
-  print(str_join(set.names(s)," "))
-  m:=omap.put(omap.put(omap.new(),"b",2),"a",1)
-  print(str_join([str_int(omap.get(m,"b",0)),str_int(omap.get(m,"a",0))]," "))
-  print(str_join(omap.names(m)," "))
-  q:=queue.put(queue.put(queue.new(),"one"),"two")
-  a:=queue.front(q)
+  s=set.remove(s,"b")
+  s=set.add(s,"d")
+  print(str_join(["set: ",str_join(set.names(s)," "),", ",str_int(set.size(s)),"; has a ",yes(set.has(s,"a")),", b ",yes(set.has(s,"b"))],""))
+  t:=set.from(["x","a","d","b"])
+  u:=set.union(s,t)
+  i:=set.intersection(s,t)
+  d:=set.difference(s,t)
+  ad:=set.from(["d","a"])
+  print(str_join(["union: ",str_join(set.names(u)," "),"; intersection: ",str_join(set.names(i)," "),"; difference: ",str_join(set.names(d)," "),"; subset ",yes(set.subset(i,t))," ",yes(set.subset(s,t)),"; same ",yes(set.same(i,ad))],""))
+  r:=set.free(s)
+  %x~[t,u,i,d,ad]{r=set.free(x)}
+  o:=omap.new()
+  %k~["pear","apple","zebra","kiwi"]{o=omap.put(o,k,[str_len(k)])}
+  o=omap.put(o,"kiwi",[7])
+  print(str_join(["omap: ",str_join(omap.names(o)," "),", ",str_int(omap.size(o)),"; kiwi [",str_int(get(omap.value(o,"kiwi"),0)),"]; fig [",str_join(omap.value(o,"fig"),""),"]"],""))
+  print(str_join(["first ",one(omap.first(o)),", last ",one(omap.last(o)),", after kiwi: ",one(omap.after(o,"kiwi")),", before kiwi: ",one(omap.before(o,"kiwi")),", after zebra: ",one(omap.after(o,"zebra")),", before apple: ",one(omap.before(o,"apple"))],""))
+  print(str_concat("between b and q: ",str_join(omap.between(o,"b","q")," ")))
+  r=omap.free(o)
+  w:=omap.new()
+  w=omap.put(w,"n",[3])
+  w=omap.put(w,"s",["three"])
+  w=omap.put(w,"l",[[1,2]])
+  print(str_join(["values of any kind: ",str_int(get(omap.value(w,"n"),0))," ",get(omap.value(w,"s"),0)," ",str_int(len(get(omap.value(w,"l"),0)))],""))
+  r=omap.free(w)
+  q:=queue.put(queue.new(),[1,"two",3])
+  head:=str_join(["queue: ",str_int(get(queue.take(q,1),0))," ",get(queue.take(q,2),1)," ",str_int(queue.size(q))," left, front [",str_int(get(queue.front(q),0)),"]"],"")
   q=queue.pop(q)
-  b:=queue.front(q)
+  a:=get(queue.front(q),0)
+  q=queue.pop(queue.pop(q))
   q=queue.pop(q)
-  print(str_join([a,b,str_int(queue.size(q))]," "))
+  print(str_join([head,"; then ",a,"; empty [",str_join(queue.front(q),""),"] ",str_int(queue.size(q))],""))
+  /// what pop gives back: never more than twice what is there, and 32
+  q=queue.new()
+  %n~range(0,100001){q=queue.pop(queue.put(q,[n]))}
+  h1:=queue.held(q)
+  q=queue.new()
+  %n~range(0,100000){q=queue.put(q,[n])}
+  %n~range(0,99990){q=queue.pop(q)}
+  ok:=queue.size(q)==10 and queue.held(q)<=20+32 and get(queue.front(q),0)==99990
+  print(str_join(["queue: after 100001 put and pop it keeps ",str_int(h1)," place, after 100000 put then 99990 pop ",str_int(queue.size(q))," left, in twice that and 32 places at most: ",yes(ok)],""))
+  print(str_join(["20000 steps against a plain map and list: ",str_int(against())," wrong"],""))
 }

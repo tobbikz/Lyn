@@ -11,11 +11,12 @@
 | `verify` | Verifiers that are ready, for what comes from outside — [VERIFY.md](../docs/VERIFY.md) |
 | `ai` | A question to a model of language; its answer is `Inf` |
 | `cli` | Typed `print_result` JSONL (#529) |
-| `pack` | Opens tar, gzip, zip. `pack.gzip` writes gzip; `pack.ungzip` gives the bytes again (#816) |
-| `unicode` | Category, case and NFC for ASCII, Latin-1, `ß`, and one combining mark on a e i o u n c y (#821). Not the whole of Unicode |
-| `set` | A set of texts on a map (#814) |
-| `omap` | An ordered map: the map of the language. `keys` gives the names in the order they came (#814) |
-| `queue` | A queue of texts: `put`, `front`, `pop` (#814) |
+| `pack` | Opens tar (with gzip, bzip2, zstd, xz), zip and `.deb`; `pack.bytes(kind,at,n)` opens gzip or DEFLATE in memory |
+| `deflate` | Makes gzip and DEFLATE: `deflate.gzip(at,n)`, `deflate.raw`, `deflate.gzip_text(s)`; `deflate.state()` to reuse one (#816) |
+| `unicode` | Unicode 16.0: `category`, `ccc`, `upper` `lower` `title` `fold` (full, with `ß` and final `Σ`), `nfc` `nfd` `nfkc` `nfkd` (#821) |
+| `set` | A set of texts: `add` `remove` `has` `size` `names`, `union` `intersection` `difference` `subset` `same` (#814) |
+| `omap` | A map ordered by its names: `put` `value` `remove`, `names` sorted, `first` `last` `after` `before` `between` in O(log n) (#814) |
+| `queue` | A queue of anything, first in first out: `put(q,[x])` `front` `pop` `take` `size`; it gives memory back (#814) |
 
 Language core → [`../src/lang/`](../src/lang/).  
 Product law: [#530](https://github.com/tobbikz/Lyn/issues/530) — no Python/Rust product SSOT.

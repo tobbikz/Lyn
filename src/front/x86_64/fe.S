@@ -8186,6 +8186,19 @@ import_module:
 	jne	.L1394
 	movq	%r12, %rdi
 	call	fclose@PLT
+	leaq	32(%rsp), %r12			/* tests/greet.lyn with i/greet: the src/greet.lyn of its project, when it is another file */
+	call	mod_proj
+	testq	%rax, %rax
+	je	.Limp_noproj
+	movq	%rax, %r12
+	movq	cur_src_path(%rip), %rdi
+	leaq	32(%rsp), %rsi
+	call	mod_path
+	testl	%eax, %eax
+	jne	.L1394
+	movq	%r12, %rdi
+	call	fclose@PLT
+.Limp_noproj:
 	movq	cur_src_path(%rip), %r12
 	leaq	.Limp_alone(%rip), %rax
 	movq	%rax, cur_src_path(%rip)
