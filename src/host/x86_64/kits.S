@@ -425,6 +425,8 @@ h_http_get:
 	movq	%rbx, %rdi
 	movq	%r12, %rsi
 	call	kit_write
+	testl	%eax, %eax
+	js	.Lsqlfail
 	movq	%rbx, %rdi
 	call	al_astr
 	jmp	.Lsetstr
@@ -434,6 +436,8 @@ h_http_get:
 	movq	%rbx, %rdi
 	movq	%r12, %rsi
 	call	kit_write
+	testl	%eax, %eax
+	js	.Lsqlfail
 	movq	%rbx, %rdi
 	call	al_astr
 	jmp	.Lsetstr
@@ -1124,24 +1128,257 @@ kit_arg2_int:
 	ret
 	.size	kit_arg2_int, .-kit_arg2_int
 
-/* write path=rdi, body=rsi */
+/* write path=rdi, body=rsi. The new bytes go beside the file, then the name is replaced,
+ * so a stop in the middle leaves the old file or the new one complete (#991).
+ * A link is followed, and the file it names is the one replaced, as fopen does; the mode of the file that was there is kept.
+ * The path is copied first: its folder is cut from the copy to sync it, never from the string of the program. */
+	.globl	kit_write
 	.type	kit_write, @function
 kit_write:
+	pushq	%rbp
+	movq	%rsp, %rbp
 	pushq	%rbx
 	pushq	%r12
-	movq	%rsi, %rbx
+	pushq	%r13
+	pushq	%r14
+	pushq	%r15
+	movq	%rdi, %r15			/* the path as given */
+	movq	%rsi, %rbx			/* body */
+	xorl	%r13d, %r13d			/* the path that is written: a copy, or what a link leads to */
+	xorl	%r14d, %r14d			/* the name beside it */
+	movl	$-1, %r12d			/* the mode to keep, -1 a new file */
+	subq	$160, %rsp			/* 0 stat, 144 the path that is written */
+	movq	%r15, %rdi
+	movq	%rsp, %rsi
+	call	al_lstat
+	testl	%eax, %eax
+	jne	1f
+	movl	24(%rsp), %edx
+	andl	$61440, %edx
+	cmpl	$40960, %edx			/* S_IFLNK */
+	jne	1f
+	movq	%r15, %rdi
+	xorl	%esi, %esi
+	call	al_realpath
+	testq	%rax, %rax
+	jne	9f
+	/* a link to nothing: the file it names is made, as fopen does */
+	movq	%r15, %rdi
+	movq	%rsp, %rsi
+	movl	$144, %edx
+	call	al_readlink
+	testq	%rax, %rax
+	jle	.Lkw_fail
+	cmpq	$144, %rax
+	jge	.Lkw_fail
+	movb	$0, (%rsp,%rax)
+	cmpb	$'/', (%rsp)
+	je	10f
+	movq	%r15, %rdi
+	call	al_strlen
+	leaq	146(%rax), %rdi
+	call	al_malloc
+	testq	%rax, %rax
+	je	.Lkw_fail
+	movq	%rax, %r13
+	movq	%r13, %rdi
+	movq	%r15, %rsi
+	call	al_strcpy
+	movq	%r13, %rdi
+	call	al_strlen
+	movq	%rax, %rcx
+11:	testq	%rcx, %rcx
+	je	12f
+	decq	%rcx
+	cmpb	$'/', (%r13,%rcx)
+	jne	11b
+	movb	$0, (%r13,%rcx)
+	jmp	13f
+12:	leaq	sql_dot(%rip), %rsi
+	movq	%r13, %rdi
+	call	al_strcpy
+13:	movq	%r13, %rdi
+	leaq	sql_slash(%rip), %rsi
+	call	al_strcat
+	movq	%r13, %rdi
+	movq	%rsp, %rsi
+	call	al_strcat
+	jmp	1f
+10:	leaq	1(%rax), %rdi
+	call	al_malloc
+	testq	%rax, %rax
+	je	.Lkw_fail
+	movq	%rax, %r13
+	movq	%r13, %rdi
+	movq	%rsp, %rsi
+	call	al_strcpy
+	jmp	1f
+9:	movq	%rax, %r13
+1:	testq	%r13, %r13
+	jne	2f
+	movq	%r15, %rdi
+	call	al_strlen
+	leaq	1(%rax), %rdi
+	call	al_malloc
+	testq	%rax, %rax
+	je	.Lkw_fail
+	movq	%rax, %r13
+	movq	%r13, %rdi
+	movq	%r15, %rsi
+	call	al_strcpy
+2:	movq	%r13, 144(%rsp)
+	movq	%r15, 152(%rsp)			/* the path as given, kept: r15 is used below */
+	/* a pipe or a device is written where it is: a new name cannot replace it */
+	movq	%r13, %rdi
+	movq	%rsp, %rsi
+	call	al_stat
+	movl	%eax, %ecx
+	movl	24(%rsp), %edx
+	testl	%ecx, %ecx
+	jne	3f
+	movl	%edx, %r12d
+	andl	$4095, %r12d
+	andl	$61440, %edx			/* S_IFMT */
+	cmpl	$32768, %edx			/* S_IFREG */
+	jne	.Lkw_direct
+	jmp	.Lkw_tmp
+3:	/* the resolved path is not there. A link whose target cannot be opened as a file (a pipe by /proc/self/fd) is written where it is */
+	movq	152(%rsp), %rdi
+	movq	%rsp, %rsi
+	call	al_lstat
+	testl	%eax, %eax
+	jne	.Lkw_tmp
+	movl	24(%rsp), %edx
+	andl	$61440, %edx
+	cmpl	$40960, %edx
+	je	.Lkw_direct
+.Lkw_tmp:
+	movq	%r13, %rdi
+	call	al_strlen
+	movq	%rax, %r15
+	leaq	32(%rax), %rdi
+	call	al_malloc
+	testq	%rax, %rax
+	je	.Lkw_fail
+	movq	%rax, %r14
+	movq	%r14, %rdi
+	movq	%r13, %rsi
+	call	al_strcpy
+	call	al_getpid
+	movl	%eax, %ecx
+	leaq	(%r14,%r15), %rdi
+	movl	$32, %esi
+	leaq	sql_tmp(%rip), %rdx
+	xorl	%eax, %eax
+	call	al_snprintf
+	movq	%r14, %rdi
 	leaq	sql_w(%rip), %rsi
 	call	al_fopen
 	testq	%rax, %rax
-	je	.Lsqlfail
-	movq	%rax, %r12
+	je	.Lkw_drop
+	movq	%rax, %r15
 	movq	%rbx, %rdi
-	movq	%r12, %rsi
+	movq	%r15, %rsi
 	call	al_fputs
-	movq	%r12, %rdi
+	cmpl	$0, %eax
+	js	.Lkw_bad
+	movq	%r15, %rdi
+	call	al_fflush
+	testl	%eax, %eax
+	jne	.Lkw_bad
+	cmpl	$0, %r12d
+	js	3f
+	movq	%r15, %rdi
+	call	al_fileno
+	movl	%eax, %edi
+	movl	%r12d, %esi
+	call	al_fchmod
+	testl	%eax, %eax
+	jne	.Lkw_bad
+3:	movq	%r15, %rdi
+	call	al_fileno
+	movl	%eax, %edi
+	call	al_fsync
+	testl	%eax, %eax
+	jne	.Lkw_bad
+	movq	%r15, %rdi
 	call	al_fclose
+	movq	%r14, %rdi
+	movq	%r13, %rsi
+	call	al_rename
+	testl	%eax, %eax
+	jne	.Lkw_drop
+	/* the folder, so the new name stays */
+	movq	%r13, %rdi
+	call	al_strlen
+	movq	%rax, %r12
+4:	testq	%r12, %r12
+	je	6f
+	decq	%r12
+	cmpb	$'/', (%r13,%r12)
+	jne	4b
+	movb	$0, (%r13,%r12)
+	movq	%r13, %rdi
+	testq	%r12, %r12
+	jne	7f
+	leaq	sql_root(%rip), %rdi
+	jmp	7f
+6:	leaq	sql_dot(%rip), %rdi
+7:	movl	$65536, %esi			/* O_RDONLY|O_DIRECTORY */
+	xorl	%eax, %eax
+	call	al_open
+	cmpl	$0, %eax
+	js	8f
+	movl	%eax, %r12d
+	movl	%r12d, %edi
+	call	al_fsync
+	movl	%r12d, %edi
+	call	al_close
+8:	xorl	%eax, %eax
+	jmp	.Lkw_out
+.Lkw_bad:
+	movq	%r15, %rdi
+	call	al_fclose
+.Lkw_drop:
+	testq	%r14, %r14
+	je	.Lkw_fail
+	movq	%r14, %rdi
+	call	al_unlink
+.Lkw_fail:
+	movl	$-1, %eax
+	jmp	.Lkw_out
+.Lkw_direct:
+	/* the path as given: a pipe or a device, also by /proc/self/fd, is written where it is */
+	movq	152(%rsp), %rdi
+	leaq	sql_w(%rip), %rsi
+	call	al_fopen
+	testq	%rax, %rax
+	je	.Lkw_fail
+	movq	%rax, %r15
+	movq	%rbx, %rdi
+	movq	%r15, %rsi
+	call	al_fputs
+	movl	%eax, %r12d
+	movq	%r15, %rdi
+	call	al_fclose
+	xorl	%eax, %eax
+	cmpl	$0, %r12d
+	jns	.Lkw_out
+	movl	$-1, %eax
+.Lkw_out:
+	movl	%eax, 152(%rsp)
+	movq	%r14, %rdi
+	call	al_free
+	movq	%r13, %rdi
+	call	al_free
+	movl	152(%rsp), %eax
+	addq	$160, %rsp
+	popq	%r15
+	popq	%r14
+	popq	%r13
 	popq	%r12
 	popq	%rbx
+	popq	%rbp
 	ret
 	.size	kit_write, .-kit_write
 
@@ -2352,6 +2589,10 @@ k_foreign: .string	"is_foreign"
 k_tainted: .string	"is_tainted"
 k_r:	.string	"r"
 sql_w:	.string	"w"
+sql_tmp:	.string	".lyn-w.%d"
+sql_root:	.string	"/"
+sql_dot:	.string	"."
+sql_slash:	.string	"/"
 sql_prog: .string	"sqlite3"
 sql_o1:	.string	"-safe"				/* the second wall: no files, no programs, no extensions */
 sql_o2:	.string	"-batch"
@@ -2471,6 +2712,24 @@ al_\name:
 	ALW	fopen, fopen@PLT
 	ALW	fclose, fclose@PLT
 	ALW	fread, fread@PLT
+	ALW	fflush, fflush@PLT
+	ALW	fileno, fileno@PLT
+	ALW	fsync, fsync@PLT
+	ALW	rename, rename@PLT
+	ALW	unlink, unlink@PLT
+	ALW	strlen, strlen@PLT
+	ALW	strcpy, strcpy@PLT
+	ALW	malloc, malloc@PLT
+	ALW	free, free@PLT
+	ALW	getpid, getpid@PLT
+	ALW	open, open@PLT
+	ALW	close, close@PLT
+	ALW	stat, stat@PLT
+	ALW	lstat, lstat@PLT
+	ALW	realpath, realpath@PLT
+	ALW	readlink, readlink@PLT
+	ALW	strcat, strcat@PLT
+	ALW	fchmod, fchmod@PLT
 /* rdi a name of C's mathematics > rax our function for it (mathf.S), 0 when we have none. For ffi_sym(0,"sin"): no library is opened */
 	.text
 	.globl	math_sym

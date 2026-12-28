@@ -1,0 +1,65 @@
+// expect: beside: mid.lyn mod.lyn top.lyn
+// expect: project: t.lyn
+// expect: gone: uses_gone.lyn
+// expect: not a module: 4 tests | every test can break
+// expect: runs it: gnu_context.lyn is there
+// expect: through a command: pattern reaches rigor.lyn
+// expect: deep: ease.lyn is there
+// expect: usage: 2
+// lyn affected FILE gives the tests that a change of FILE can break: those that use it, or use what uses it, by import or as a command,
+// found beside, in the project, or in std (#854). The command cut lyn qa --changed std/font.lyn to 1 test, of the 8 that use it.
+m/affected_test
+i/sys
+i/proc
+
+/// the names of the files it gave, in one line; and what it said on stderr after a |
+f/run(args:L[S],places:S)>S/io,fs{
+  me:=sys.full("/proc/self/exe")
+  o:=sys.join(sys.own_tmp("affected_test"),"out")
+  r:=proc.run_to(push([me,"affected"],get(args,0)),[str_concat("LYN_QA_IN=",places)],o)
+  names:=[]
+  %l~str_split(read_file(o),"\n"){?l!=""{names=push(names,sys.base(l))}}
+  s:=str_join(names," ")
+  ?str_contains(get(r,1),"every test can break"){s=str_join([str_int(len(names))," tests | every test can break"],"")}
+  ?get(r,0)!="0"{s=str_join([s," (ended with ",get(r,0),")"],"")}
+  ^s
+}
+f/main()>U/io,fs{
+  t:=sys.own_tmp("affected_test")
+  d:=sys.join(t,"beside")
+  p:=sys.join(t,"proj")
+  g:=sys.join(t,"gone")
+  r:=sys.remove_tree(d)
+  r=sys.remove_tree(p)
+  r=sys.remove_tree(g)
+  k:=sys.mkdirs(d)
+  k=sys.mkdirs(sys.join(p,"src"))
+  k=sys.mkdirs(sys.join(p,"tests"))
+  k=sys.mkdirs(g)
+  w:=write_file(sys.join(d,"mod.lyn"),"m/mod\n.f/n()>I{^7}\n")
+  w=write_file(sys.join(d,"mid.lyn"),"m/mid\ni/mod\n.f/n()>I{^mod.n()}\n")
+  w=write_file(sys.join(d,"top.lyn"),"m/top\ni/mid\nf/main()>U/io{print(mid.n())}\n")
+  w=write_file(sys.join(d,"other.lyn"),"m/other\n// i/mod is only said here\nf/main()>U/io{print(\"mod\")}\n")
+  print(str_concat("beside: ",run([sys.join(d,"mod.lyn")],d)))
+  w=write_file(sys.join(p,"main.lyn"),"m/main\nf/main()>U/io{print(1)}\n")
+  w=write_file(sys.join(p,"src/lib.lyn"),"m/lib\n.f/n()>I{^1}\n")
+  w=write_file(sys.join(p,"tests/t.lyn"),"m/t\ni/lib\nf/main()>U/io{print(lib.n())}\n")
+  w=write_file(sys.join(p,"tests/u.lyn"),"m/u\nf/main()>U/io{print(2)}\n")
+  print(str_concat("project: ",run([sys.join(p,"src/lib.lyn")],sys.join(p,"tests"))))
+  w=write_file(sys.join(g,"uses_gone.lyn"),"m/uses_gone\ni/gone\nf/main()>U/io{print(gone.n())}\n")
+  w=write_file(sys.join(g,"no.lyn"),"m/no\nf/main()>U/io{print(3)}\n")
+  print(str_concat("gone: ",run([sys.join(g,"gone.lyn")],g)))
+  print(str_concat("not a module: ",run([sys.join(d,"x.S")],d)))
+  root:=sys.folder(sys.folder(sys.folder(sys.full("/proc/self/exe"))))
+  tests:=sys.join(root,"tests")
+  s:=run([sys.join(root,"tools/cmd/grep.lyn")],tests)
+  ?str_contains(str_concat(" ",str_concat(s," "))," gnu_context.lyn "){print("runs it: gnu_context.lyn is there")}:{print(str_concat("runs it: ",s))}
+  s=run([sys.join(root,"std/pattern.lyn")],tests)
+  ?str_contains(str_concat(" ",str_concat(s," "))," rigor.lyn "){print("through a command: pattern reaches rigor.lyn")}:{print(str_concat("through a command: ",s))}
+  s=run([sys.join(root,"std/font.lyn")],tests)
+  ?str_contains(str_concat(" ",str_concat(s," "))," ease.lyn "){print("deep: ease.lyn is there")}:{print(str_concat("deep: ",s))}
+  me:=sys.full("/proc/self/exe")
+  u:=proc.run([me,"affected"],[],"",20000)
+  print(str_concat("usage: ",get(u,0)))
+  r=sys.remove_tree(t)
+}
