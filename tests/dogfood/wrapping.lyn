@@ -1,20 +1,66 @@
-// expect: -9223372036854775808
-// expect: 9223372036854775807
-// expect: -2
-// expect: E513
-// #856: wrapping stays by name, and a normal sum still overflows
+// expect: add: -9223372036854775808
+// expect: sub: 9223372036854775807
+// expect: mul: -2 9223372036854775807
+// expect: a million steps of a PCG multiplier in a hot loop: -3562646468565939135
+// expect: djb2 of the quick brown fox: 1653687373046440190
+// expect: + - * of the same: E513 at over.lyn:2, E513 at over.lyn:2, E513 at over.lyn:2
+// expect: in a hot loop: E513 at hot.lyn:6
+// expect: a text: E319: `wrapping_add` takes I or B as argument 1, and here it gets S
+// expect: README.md names wrapping_add wrapping_sub wrapping_mul: true
+// #856: wrapping_add, wrapping_sub and wrapping_mul wrap at 64 bits, in the evaluator, the JIT and the optimizer (the hot loops); a normal
+// + - * of the same values still stops with E513. The numbers are those of Python, mod 2^64.
 m/wrapping
 i/proc
 i/sys
-f/main()>U/io,fs{
-  print(wrapping_add(9223372036854775807,1))
-  print(wrapping_sub(0-9223372036854775807-1,1))
-  print(wrapping_mul(9223372036854775807,2))
-  d:=sys.own_tmp("wrapping")
-  file:=sys.join(d,"over.lyn")
-  w:=write_file(file,"m/over\nf/main()>U/io{print(1+9223372036854775807)}\n")
+f/lcg(n:I)>I{
+  x:=1
+  i:=0
+  @i<n{
+    x=wrapping_add(wrapping_mul(x,6364136223846793005),1442695040888963407)
+    i=i+1
+  }
+  ^x
+}
+/// djb2 on 64 bits, what a hash needs and the reason these exist: at the 11th letter it would stop with E513 without them
+f/djb2(s:S)>I{
+  h:=5381
+  i:=0
+  @i<str_len(s){
+    h=wrapping_add(wrapping_mul(h,33),str_code(s,i)/8)
+    i=i+1
+  }
+  ^h
+}
+f/run(d:S,name:S,src:S)>S/io,fs{
+  file:=sys.join(d,name)
+  w:=write_file(file,src)
   r:=proc.run([sys.full("/proc/self/exe"),file],[],"",20000)
-  s:=get(r,1)
-  ?str_contains(s,"E513"){print("E513")}:{print(s)}
+  t:=str_split(str_trim(get(r,1)),"\n")
+  s:=get(t,0)
+  ?str_find(s,"lyn: ")==0{s=str_slice(s,5,str_len(s))}
+  ?str_find(s," (in fn")>0{s=str_slice(s,0,str_find(s," (in fn"))}
+  a:=str_find(get(t,0)," at ")
+  ?str_find(s,"E513")==0{^str_concat("E513 at ",sys.base(str_slice(get(t,0),a+4,str_len(get(t,0)))))}
+  ^s
+}
+f/main()>U/io,fs{
+  print(str_concat("add: ",str_int(wrapping_add(9223372036854775807,1))))
+  print(str_concat("sub: ",str_int(wrapping_sub(0-9223372036854775807-1,1))))
+  print(str_join(["mul: ",str_int(wrapping_mul(9223372036854775807,2))," ",str_int(wrapping_mul(0-3,3074457345618258603))],""))
+  print(str_concat("a million steps of a PCG multiplier in a hot loop: ",str_int(lcg(1000000))))
+  print(str_concat("djb2 of the quick brown fox: ",str_int(djb2("the quick brown fox jumps over the lazy dog"))))
+  d:=sys.own_tmp("wrapping")
+  a:=run(d,"over.lyn","m/over\nf/main()>U/io{print(1+9223372036854775807)}\n")
+  b:=run(d,"over.lyn","m/over\nf/main()>U/io{print(0-9223372036854775807-2)}\n")
+  c:=run(d,"over.lyn","m/over\nf/main()>U/io{print(9223372036854775807*2)}\n")
+  print(str_join(["+ - * of the same: ",a,", ",b,", ",c],""))
+  print(str_concat("in a hot loop: ",run(d,"hot.lyn","m/hot\nf/s(n:I)>I{\n  x:=9223372036854775000\n  i:=0\n  @i<n{\n    x=x+1\n    i=i+1\n  }\n  ^x\n}\nf/main()>U/io{print(s(100000))}\n")))
+  print(str_concat("a text: ",run(d,"text.lyn","m/text\nf/main()>U/io{print(wrapping_add(\"a\",1))}\n")))
   gone:=sys.remove_tree(d)
+  doc:=read_file(sys.join(env_get("LYN_ROOT"),"README.md"))
+  ok:=true
+  %n~["wrapping_add","wrapping_sub","wrapping_mul"]{?str_find(doc,n)<0{ok=false}}
+  said:="false"
+  ?ok{said="true"}
+  print(str_concat("README.md names wrapping_add wrapping_sub wrapping_mul: ",said))
 }
