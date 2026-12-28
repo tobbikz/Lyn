@@ -7706,7 +7706,38 @@ ovex3: movq	jp(%rip), %r11
 .Loe_ftoi:
 	movl	A(%rbx), %eax
 	call	oread
-	ENC	0x2c|OF|W|F2, %r14d, %eax
+	movl	%eax, %r12d
+	ENC	0x2c|OF|W|F2, %r14d, %r12d
+	/* NaN and what is out of the I range come back as -2^63, as -2^63 itself does: then the bits tell them apart. The
+	 * register already has -2^63 in it, so it may hold them, and gets it back */
+	ENC	0x83|W, $7, %r14d		/* cmp r,1: it overflows only for -2^63 */
+	EM	1
+	call	jnewl
+	movl	%eax, %r13d
+	movl	%eax, %esi
+	movl	$1, %eax			/* jno */
+	call	jjump
+	movl	%r12d, %eax
+	subl	$16, %eax
+	cmpl	$16, %eax
+	jb	1f
+	movl	%r14d, %edi
+	movl	%r12d, %esi
+	call	omov
+	jmp	2f
+1:	ENC	0x7e|OF|W|P66, %r12d, %r14d	/* movq r,xmm */
+2:	ENC	0xc1|W, $0, %r14d		/* rol r,12: -2^63 as an F is c3e and nothing more */
+	EM	12
+	ENC	0x81|W, $7, %r14d
+	EM	0x3e,0x0c,0,0
+	movl	$5, %edi			/* jne: E513 */
+	movl	$9, %esi
+	call	otrap
+	ENC	0x31|W, %r14d, %r14d		/* xor r,r; bts r,63 */
+	ENC	0xba|OF|W, $5, %r14d
+	EM	63
+	movl	%r13d, %edi
+	call	jhere
 	jmp	.Loe_put
 .Loe_itof:
 	ENC	0x57|OF, %r14d, %r14d
@@ -17996,6 +18027,9 @@ oends:
 	je	2f
 	leaq	nat_div0_c(%rip), %rdi
 	cmpl	$1, %eax
+	je	2f
+	leaq	nat_toint_c(%rip), %rdi
+	cmpl	$9, %eax
 	je	2f
 	leaq	nat_null_c(%rip), %rdi
 	cmpb	$4, %al

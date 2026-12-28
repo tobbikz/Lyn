@@ -1,19 +1,59 @@
 // expect: ok
-// #579: --check names the function that needs the effect and who called it, up the chain
+// #579: lyn fix writes the effect that --check asks for in every function that needs it, up to main: both callers of a, the module beside the file,
+// and not the function that only says a() in a text. -n and a mistake of another kind write nothing
 m/effect_chain
 i/proc
 i/sys
+f/same(what:S,got:S,want:S)>I/io{
+  ?got==want{^0}
+  print(str_join([what,"got:",got,"want:",want],"\n"))
+  ^1
+}
+f/has(what:S,s:S,part:S)>I/io{
+  ?str_contains(s,part){^0}
+  print(str_join([what,"in:",s,"no:",part],"\n"))
+  ^1
+}
 f/main()>U/io,fs{
   me:=sys.full("/proc/self/exe")
   d:=sys.join(sys.own_tmp("effect_chain"),str_int(sys.pid()))
-  ok:=sys.mkdirs(d)
+  ok:=sys.remove_tree(d)
+  r:=sys.mkdirs(d)
   file:=sys.join(d,"a.lyn")
-  w:=write_file(file,"m/a\nf/read(p:S)>S/io,fs{^read_file(p)}\nf/mid()>S/io{^read(\"x\")}\nf/main()>U/io{print(mid())}\n")
-  r:=proc.run([me,"--check",file],[],"",20000)
-  s:=get(r,1)
+  helper:=sys.join(d,"helper.lyn")
   bad:=0
-  ?str_find(s,"E311: read needs / fs (in fn a.mid)")<0{print(s) bad=1}
-  ?str_contains(s,"called from a.main")==false{print(s) bad=1}
+  w:=write_file(helper,"m/helper\n.f/rd(p:S)>S{^read_file(p)}\n")
+  src:="m/a\ni/helper\nf/mid()>S/io{^helper.rd(\"x\")}\nf/b()>S/io{^mid()}\nf/c()>S/io{^mid()}\nf/note()>S/io{\n  x:=\"mid() is only a text\"\n  ^x\n}\nf/main()>U/io{\n  print(b())\n  print(c())\n  print(note())\n}\n"
+  w=write_file(file,src)
+  s:=get(proc.run([me,"--check",file],[],"",20000),1)
+  bad=bad+has("check",s,"E311: fs op needs / fs (in fn helper.rd)")
+  bad=bad+has("check",s,"lyn fix FILE writes it in every function that needs it, up to main")
+  ?str_contains(s,"called from") or str_contains(s,"note"){
+    print(str_concat("a caller was guessed: ",s))
+    bad=bad+1
+  }
+  t:=proc.run([me,"fix","-n",file],[],"",60000)
+  bad=bad+same("-n exit",get(t,0),"0")
+  bad=bad+same("-n wrote nothing",read_file(file),src)
+  list:=str_join([sys.join(d,"helper.lyn:2  helper.rd  / fs"),sys.join(d,"a.lyn:3  a.mid  / fs"),sys.join(d,"a.lyn:4  a.b  / fs"),sys.join(d,"a.lyn:5  a.c  / fs"),sys.join(d,"a.lyn:10  a.main  / fs"),"5 effects; -n: nothing was written",""],"\n")
+  bad=bad+same("-n list",get(t,1),list)
+  t=proc.run([me,"fix",file],[],"",60000)
+  bad=bad+same("fix exit",get(t,0),"0")
+  bad=bad+has("fix",get(t,1),"5 effects written in 2 files")
+  bad=bad+same("helper",read_file(helper),"m/helper\n.f/rd(p:S)>S/fs{^read_file(p)}\n")
+  want:="m/a\ni/helper\nf/mid()>S/io,fs{^helper.rd(\"x\")}\nf/b()>S/io,fs{^mid()}\nf/c()>S/io,fs{^mid()}\nf/note()>S/io{\n  x:=\"mid() is only a text\"\n  ^x\n}\nf/main()>U/io,fs{\n  print(b())\n  print(c())\n  print(note())\n}\n"
+  bad=bad+same("a",read_file(file),want)
+  t=proc.run([me,"--check",file],[],"",20000)
+  bad=bad+same("check after",str_trim(get(t,1)),"check ok")
+  t=proc.run([me,"fix",file],[],"",60000)
+  bad=bad+same("second time",get(t,1),"nothing to write: --check passes\n")
+  // another mistake: nothing is written, and it says which, with the path of the file and not of the copy
+  other:="m/a\nf/rd()>S{^read_file(\"x\")}\nf/main()>U/io{\n  x:I=\"s\"\n  print(rd())\n}\n"
+  w=write_file(file,other)
+  t=proc.run([me,"fix",file],[],"",60000)
+  bad=bad+same("other exit",get(t,0),"1")
+  bad=bad+has("other",get(t,1),str_concat("a value has to be here, and there is `=` in ",file))
+  bad=bad+same("other wrote nothing",read_file(file),other)
   left:=sys.remove_tree(d)
   ?bad==0{print("ok")}
 }

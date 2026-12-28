@@ -1,18 +1,96 @@
 // expect: ok
-// #796: lyn cover says how many lines and branches ran
+// #796: lyn cover says the lines that ran and each way of each branch: ? true and false apart on one line, @ true and false, % body and
+// end (a break is not the end), # each arm; the module beside the file, the arguments of the program, and what it prints first
 m/cover_lines
 i/proc
 i/sys
+f/same(what:S,got:S,want:S)>I/io{
+  ?got==want{^0}
+  print(str_join([what,"got:",got,"want:",want],"\n"))
+  ^1
+}
 f/main()>U/io,fs{
   me:=sys.full("/proc/self/exe")
   d:=sys.join(sys.own_tmp("cover_lines"),str_int(sys.pid()))
-  ok:=sys.mkdirs(d)
-  file:=sys.join(d,"a.lyn")
-  w:=write_file(file,"m/a\nf/no()>I{\n  ?1==1{^1}\n  ^0\n}\nf/main()>U/io{\n  x:=1\n  ?x==1{print(1)}\n  ?x==2{print(2)}\n  print(3)\n}\n")
-  r:=proc.run([me,"cover",file],[],"",20000)
-  s:=get(r,1)
+  ok:=sys.remove_tree(d)
+  r:=sys.mkdirs(d)
   bad:=0
-  ?str_contains(s,"lines ")==false or str_contains(s,"branches 2 of 3")==false{print(s) bad=1}
+  w:=write_file(sys.join(d,"util.lyn"),"m/util\n.f/half(n:I)>I{\n  ?n<0{^0}\n  ^n/2\n}\n")
+  src:=str_join([
+    "m/t",
+    "i/util",
+    "f/sign(x:I)>I{",
+    "  ?x<0{^0-1}:{?x==0{^0}:{^1}}",
+    "}",
+    "f/never()>I{",
+    "  ^7",
+    "}",
+    "f/brk(xs:L[I])>I{",
+    "  n:=0",
+    "  %x~xs{",
+    "    ?x>1{break}",
+    "    n=n+1",
+    "  }",
+    "  ^n",
+    "}",
+    "f/main()>U/io{",
+    "  print(sign(5))",
+    "  i:=0",
+    "  @i<3{",
+    "    i=i+1",
+    "  }",
+    "  print(brk([1,5]))",
+    "  t:=0",
+    "  %k~range(0,0){t=t+k}",
+    "  #Some(3){",
+    "    Some(v)>{print(v)}",
+    "    _>{print(0)}",
+    "  }",
+    "  print(util.half(9))",
+    "  print(len(args()))",
+    "}",
+    ""],"\n")
+  file:=sys.join(d,"t.lyn")
+  w=write_file(file,src)
+  res:=proc.run([me,"cover",file,"x","y"],[],"",60000)
+  bad=bad+same("exit",get(res,0),"0")
+  want:=str_join([
+    "1",
+    "1",
+    "3",
+    "4",
+    "2",
+    str_concat(file,"  lines 17 of 19 (89%)  branches 9 of 14 (64%)"),
+    "  lines not run: 7 28",
+    "  ways not taken: 4(1) true, 4(2) true, 11 end, 25 body, 26 arm 2",
+    str_concat(sys.join(d,"util.lyn"),"  lines 2 of 2 (100%)  branches 1 of 2 (50%)"),
+    "  ways not taken: 3 true",
+    "all  lines 19 of 21 (90%)  branches 10 of 16 (62%)",
+    ""],"\n")
+  bad=bad+same("report",get(res,1),want)
+  // -a: std too; a program that fails: its coverage, and exit 1; no file: exit 2
+  w=write_file(file,"m/t\ni/sys\nf/main()>U/io{\n  print(sys.base(\"a/b\"))\n}\n")
+  res=proc.run([me,"cover",file],[],"",60000)
+  ?str_contains(get(res,1),"/std/sys.lyn"){
+    print(str_concat("std without -a: ",get(res,1)))
+    bad=bad+1
+  }
+  res=proc.run([me,"cover","-a",file],[],"",60000)
+  ?str_contains(get(res,1),"/std/sys.lyn  lines ")==false{
+    print(str_concat("-a has no std: ",get(res,1)))
+    bad=bad+1
+  }
+  w=write_file(file,"m/t\nf/main()>U/io{\n  x:=0\n  print(1/x)\n}\n")
+  res=proc.run([me,"cover",file],[],"",60000)
+  bad=bad+same("failed exit",get(res,0),"1")
+  ?str_contains(get(res,1),str_concat(file,"  lines 2 of 2 (100%)  branches 0 of 0 (-)"))==false{
+    print(str_concat("no coverage of a run that failed: ",get(res,1)))
+    bad=bad+1
+  }
+  res=proc.run([me,"cover",sys.join(d,"none.lyn")],[],"",60000)
+  bad=bad+same("no file exit",get(res,0),"1")
+  res=proc.run([me,"cover"],[],"",60000)
+  bad=bad+same("no args exit",get(res,0),"2")
   left:=sys.remove_tree(d)
   ?bad==0{print("ok")}
 }

@@ -1,21 +1,58 @@
 /// #583: to_int and to_float take any number, and a text that is not one gives the default
 m/any_number
 i/sys
+f/hot(x:F)>I{^to_int(x)}
 f/main()>U/io{
   print(to_int(7))
   print(to_int(7.9))
+  print(to_int(0.0-7.9))
+  print(to_int(0.0-9223372036854775808.0))
   print(to_float(2))
   print(to_float(2.5))
+  print(to_float(0-3))
+  s:=0
+  i:=0
+  @i<100000{
+    s=s+hot(to_float(i)+0.5)
+    i=i+1
+  }
+  print(s)
   print(sys.int_or("no",4))
   print(sys.int_or("7",0))
+  print(sys.int_or("-7",0))
+  print(sys.int_or("+7",0))
+  print(sys.int_or("007",0))
+  print(sys.int_or(" 7",0))
+  print(sys.int_or("7.5",0))
+  print(sys.int_or("",0))
+  print(sys.int_or("99999999999999999999",0))
+  print(sys.int_or("-9223372036854775808",0))
   print(sys.float_or("x",1.5))
   print(sys.float_or("2.5",0.0))
+  print(sys.float_or("1e3",0.0))
+  print(sys.float_or("nan",1.5))
+  print(sys.float_or("1e400",1.5))
 }
 // expect: 7
 // expect: 7
+// expect: -7
+// expect: -9223372036854775808
 // expect: 2
 // expect: 2.5
+// expect: -3
+// expect: 4999950000
 // expect: 4
 // expect: 7
+// expect: -7
+// expect: 7
+// expect: 7
+// expect: 0
+// expect: 0
+// expect: 0
+// expect: 0
+// expect: -9223372036854775808
 // expect: 1.5
 // expect: 2.5
+// expect: 1000
+// expect: 1.5
+// expect: 1.5
