@@ -1,6 +1,6 @@
 m/sort
 i/sys
-/// sort [-r] [-n] [-u] [FILE...]  lines in order; -r backwards, -n by number, -u once each
+/// sort [-r] [-n] [-u] [FILE...]  lines in order; -r backwards, -n by number, -u once each; with -n once for each number: the line that came first, as GNU
 f/main()>U/io{
   a:=sys.known(args(),"rnu","")
   f:=sys.flags(a)

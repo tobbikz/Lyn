@@ -2343,8 +2343,11 @@ f/put_names(a:I,b:I,total:I,base:I,text_end:I,off:I,data:I,data_end:I,at:I)>L[I]
   strs:=room(1+g(a,3)*64)
   x:=ffi_put(strs,0,1,0)
   slen:=1
+  /// ELF wants every local one before the others, and the first of those in sh_info
   syms:=room(24*(g(a,3)+1))
+  outs:=room(24*(g(a,3)+1))
   nsym:=1
+  nout:=0
   i:=0
   @i<g(a,3){
     r:=g(a,2)+i*64
@@ -2365,14 +2368,18 @@ f/put_names(a:I,b:I,total:I,base:I,text_end:I,off:I,data:I,data_end:I,at:I)>L[I]
           cpy=cpy+1
         }
         x=ffi_put(strs,slen+n,1,0)
+        e:=syms+nsym*24
         bind:=0
-        ?ffi_get(r,40,8)==1 or ffi_get(r,40,8)==3 or ffi_get(r,40,8)==5{bind=1}
-        x=ffi_put(syms,nsym*24,4,slen)
-        x=ffi_put(syms,nsym*24+4,1,bind*16+2)
-        x=ffi_put(syms,nsym*24+6,2,sh)
-        x=ffi_put(syms,nsym*24+8,8,g(k,5)+ffi_get(r,24,8))
+        ?ffi_get(r,40,8)==1 or ffi_get(r,40,8)==3 or ffi_get(r,40,8)==5{
+          bind=1
+          e=outs+nout*24
+          nout=nout+1
+        }:{nsym=nsym+1}
+        x=ffi_put(e,0,4,slen)
+        x=ffi_put(e,4,1,bind*16+2)
+        x=ffi_put(e,6,2,sh)
+        x=ffi_put(e,8,8,g(k,5)+ffi_get(r,24,8))
         slen=slen+n+1
-        nsym=nsym+1
       }
     }
     i=i+1
@@ -2391,34 +2398,21 @@ f/put_names(a:I,b:I,total:I,base:I,text_end:I,off:I,data:I,data_end:I,at:I)>L[I]
     x=ffi_put(shstr,shlen,1,0)
     shlen=shlen+1
   }
+  locals:=nsym
+  x=c("memcpy",[syms+nsym*24,outs,nout*24])
+  nsym=nsym+nout
   need:=total+8+slen+nsym*24+shlen+8*64+64
   nb:=room(need)
-  i=0
-  @i<total{
-    x=ffi_put(nb,i,1,mem_be(b+i,0,1))
-    i=i+1
-  }
+  x=c("memcpy",[nb,b,total])
   pos:=(total+7)/8*8
   str_at:=pos
-  i=0
-  @i<slen{
-    x=ffi_put(nb,pos+i,1,mem_be(strs+i,0,1))
-    i=i+1
-  }
+  x=c("memcpy",[nb+pos,strs,slen])
   pos=pos+slen
   sym_at:=pos
-  i=0
-  @i<nsym*24{
-    x=ffi_put(nb,pos+i,1,mem_be(syms+i,0,1))
-    i=i+1
-  }
+  x=c("memcpy",[nb+pos,syms,nsym*24])
   pos=pos+nsym*24
   shs_at:=pos
-  i=0
-  @i<shlen{
-    x=ffi_put(nb,pos+i,1,mem_be(shstr+i,0,1))
-    i=i+1
-  }
+  x=c("memcpy",[nb+pos,shstr,shlen])
   pos=(pos+shlen+7)/8*8
   sh_at:=pos
   shdr(nb+sh_at,0,0,0,0,0,0,0,0,0,0)
@@ -2427,7 +2421,7 @@ f/put_names(a:I,b:I,total:I,base:I,text_end:I,off:I,data:I,data_end:I,at:I)>L[I]
   shdr(nb+sh_at+128,7,1,2,g(part(a,2),5),g(part(a,2),5)-base,g(part(a,2),6),0,0,16,0)
   shdr(nb+sh_at+192,15,1,3,data,off,data_end-data,0,0,16,0)
   shdr(nb+sh_at+256,21,8,3,at,0,0,0,0,16,0)
-  shdr(nb+sh_at+320,26,2,0,0,sym_at,nsym*24,6,1,8,24)
+  shdr(nb+sh_at+320,26,2,0,0,sym_at,nsym*24,6,locals,8,24)
   shdr(nb+sh_at+384,34,3,0,0,str_at,slen,0,0,1,0)
   shdr(nb+sh_at+448,42,3,0,0,shs_at,shlen,0,0,1,0)
   x=ffi_put(nb,40,8,sh_at)

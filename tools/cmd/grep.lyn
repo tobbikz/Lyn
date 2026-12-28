@@ -1,7 +1,7 @@
 m/grep
 i/sys
 i/pattern
-/// grep [-ivwnclqhHrEFo] [-m N] [-A N] PATTERN [PATH...]   lines like a pattern: -i any case, -v the others, -w whole word, -c how many, -l only names, -q silent, -o only what matched
+/// grep [-ivwnclqhHrEFo] [-m N] [-A N] [-B N] [-C N] PATTERN [PATH...]   lines like a pattern: -i any case, -v the others, -w whole word, -c how many, -l only names, -q silent, -o only what matched
 /// Patterns as grep has them: . [] * ^ $ and \| \( \) \+ \? \{ \}; with -E: | ( ) + ? { }; with -F the text as it is. Also \d \w \s \b. See std/pattern.lyn
 /// Folders are walked, without hidden ones. With no PATH: the standard input when something is sent to it, else this folder. 1 when nothing is found, 2 when a file cannot be read or the pattern is wrong.
 /// A name comes before each line when there may be several files.
@@ -103,10 +103,177 @@ f/ascii(t:S)>I{
   }
   ^n
 }
+/// the next bytes of fd, read into b (65 537), as text; "" at the end. [the text, "0" when it has a 0 byte]
+f/chunk(fd:I,b:I)>L[S]/io,ffi{
+  n:=ffi_int(ffi_sym(0,"read"),[fd,b,65536])
+  ?n<=0{^["",""]}
+  r:=ffi_put(b,n,1,0)
+  s:=""
+  zero:=""
+  i:=0
+  @i<n{
+    z:=ffi_int(ffi_sym(0,"memchr"),[b+i,0,n-i])
+    ?z==0{^[str_concat(s,ffi_str(b+i)),zero]}
+    s=str_concat(s,ffi_str(b+i))
+    zero="0"
+    i=z-b+1
+  }
+  ^[s,zero]
+}
+/// -B and -C, as GNU prints them: a chosen line with :, those around it with -, and -- between groups that do not touch. Only the last B lines are
+/// kept. c: 0 B  8 A  16 -m (0 all)  24 1 something was printed  32 how many were chosen in all. > how many lines of this file were chosen, -1 when it cannot be read
+f/around(path:S,name:S,x:I,f:S,c:I)>I/io,ffi{
+  fd:=sys.open(path)
+  ?fd<0{
+    r:=sys.say(str_concat("lyn grep: ",sys.why(path)))
+    ^0-1
+  }
+  b:=ffi_mem(65537)
+  before:=ffi_get(c,0,8)
+  after:=ffi_get(c,8,8)
+  most:=ffi_get(c,16,8)
+  inv:=str_contains(f,"v")
+  num:=str_contains(f,"n")
+  only:=str_contains(f,"o")
+  carry:=""
+  ended:=false
+  done:=false
+  binary:=false
+  ln:=0
+  last:=0-1
+  left:=0
+  hits:=0
+  nums:=[]
+  texts:=[]
+  r:=0
+  @ended==false{
+    k:=chunk(fd,b)
+    lines:=[]
+    ?get(k,0)==""{
+      ended=true
+      ?carry!=""{lines=[carry]}
+    }:{
+      ?get(k,1)=="0"{binary=true}
+      lines=str_split(str_concat(carry,get(k,0)),"\n")
+      carry=get(lines,len(lines)-1)
+      lines=list_slice(lines,0,len(lines)-1)
+    }
+    %line~lines{
+      ?ended==false or done==false or left>0{
+        ln=ln+1
+        chosen:=false
+        ?done==false{chosen=pattern.has(x,line)!=inv}
+        ?chosen==true{
+          hits=hits+1
+          ?binary==false{
+            ?only==false{
+              i:=0
+              @i<len(nums){
+                r=show(name,get(nums,i),get(texts,i),"-",num,last,c)
+                last=get(nums,i)
+                i=i+1
+              }
+              r=show(name,ln,line,":",num,last,c)
+            }:{
+              start:=ln
+              ?len(nums)>0{start=get(nums,0)}
+              r=parts(name,ln,start,line,x,num,last,c)
+            }
+            last=ln
+          }
+          nums=[]
+          texts=[]
+          left=after
+          ?most>0 and hits>=most{done=true}
+        }:{
+          ?left>0{
+            ?binary==false{
+              ?only==false{r=show(name,ln,line,"-",num,last,c)}
+              last=ln
+            }
+            left=left-1
+          }:{
+            ?done==true{ended=true}:{
+              ?before>0{
+                nums=push(nums,ln)
+                texts=push(texts,line)
+                ?len(nums)>before{
+                  nums=list_slice(nums,1,len(nums))
+                  texts=list_slice(texts,1,len(texts))
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    ?done==true and left==0{ended=true}
+  }
+  r=ffi_free(b)
+  ?fd>0{r=sys.close(fd)}
+  ?binary==true and hits>0{r=sys.line(str_join(["binary file ",path," has it"],""))}
+  r=ffi_put(c,32,8,ffi_get(c,32,8)+hits)
+  ^hits
+}
+/// -o with lines around: only what matched, each on its line; the lines around are not printed, but -- still is where they would not touch
+f/parts(name:S,n:I,start:I,line:S,x:I,num:B,last:I,c:I)>I/io{
+  r:=0
+  ?ffi_get(c,24,8)==1 and (last<0 or start>last+1){r=sys.line("--")}
+  r=ffi_put(c,24,8,1)
+  pre:=""
+  ?name!=""{pre=str_concat(name,":")}
+  ?num==true{pre=str_join([pre,str_int(n),":"],"")}
+  from:=0
+  @from<=str_len(line){
+    m:=pattern.find(x,line,from)
+    ?get(m,0)<0{^0}
+    ?get(m,1)>get(m,0){
+      r=sys.line(str_concat(pre,str_slice(line,get(m,0),get(m,1))))
+      from=get(m,1)
+    }:{from=get(m,0)+1}
+  }
+  ^0
+}
+/// one line of -B -C: -- first when it does not touch the last one printed (also of another file)
+f/show(name:S,n:I,line:S,sep:S,num:B,last:I,c:I)>I/io{
+  r:=0
+  ?ffi_get(c,24,8)==1 and (last<0 or n>last+1){r=sys.line("--")}
+  r=ffi_put(c,24,8,1)
+  pre:=""
+  ?name!=""{pre=str_concat(name,sep)}
+  ?num==true{pre=str_join([pre,str_int(n),sep],"")}
+  ^sys.line(str_concat(pre,line))
+}
+/// a folder for -B -C: each file below it, without what starts with a dot
+f/around_below(dir:S,x:I,f:S,c:I)>I/io,fs,ffi{
+  n:=0
+  bad:=false
+  %e~list_dir(dir){
+    ?str_slice(e,0,1)!="."{
+      full:=sys.below(dir,e)
+      k:=get(sys.look(full,true),0)
+      ?k==2{
+        m:=around_below(full,x,f,c)
+        ?m<0{
+          bad=true
+          m=0-m-1
+        }
+        n=n+m
+      }:{?k>0{
+        name:=full
+        ?str_contains(f,"h")==true{name=""}
+        m:=around(full,name,x,f,c)
+        ?m<0{bad=true}:{n=n+m}
+      }}
+    }
+  }
+  ?bad==true{^0-n-1}
+  ^n
+}
 f/main()>U/io,fs,ffi{
-  a:=sys.known(args(),"ivwnclqhHrFEos"," -m -A -e ")
-  f:=sys.flags_of(a," -m -A -e ")
-  p:=sys.names(a," -m -A -e ")
+  a:=sys.known(args(),"ivwnclqhHrFEos"," -m -A -B -C -e ")
+  f:=sys.flags_of(a," -m -A -B -C -e ")
+  p:=sys.names(a," -m -A -B -C -e ")
   t:=sys.value(a,"-e","")
   ?t!=""{
     /// what follows -e is a text, also when it looks like an option
@@ -122,19 +289,31 @@ f/main()>U/io,fs,ffi{
   }
   ?t==""{
     ?len(p)==0{
-      r:=sys.say("lyn grep: which text?  lyn grep [-ivwnclqh] [-m N] [-A N] TEXT [PATH...]")
+      r:=sys.say("lyn grep: which text?  lyn grep [-ivwnclqh] [-m N] [-A N] [-B N] [-C N] TEXT [PATH...]")
       exit(2)
     }
     t=get(p,0)
     p=list_slice(p,1,len(p))
   }
   x:=0
+  /// -C N is -A N and -B N; one that is given also wins over it
+  ctx:=sys.number(sys.value(a,"-C","0"))
+  before:=sys.number(sys.value(a,"-B",str_int(ctx)))
+  after:=sys.number(sys.value(a,"-A",str_int(ctx)))
+  /// lines around, also 0 of them: -- between groups that do not touch. -c -l -q print no lines, so there they are nothing (GNU).
+  /// -A N alone stays in grep.S, that is faster; -A 0 there would print no --
+  around_:=before>0 or sys.value(a,"-B","")!="" or sys.value(a,"-C","")!="" or sys.value(a,"-A","")=="0"
+  ?str_contains(f,"c")==true or str_contains(f,"l")==true or str_contains(f,"q")==true{
+    around_=false
+    after=0
+  }
   like:=signs(t,f)
   ?str_contains(f,"F")==true{like=false}
   ?t==""{like=true}
   /// a letter above ASCII has two cases of other bytes
   ?str_contains(f,"i")==true{?str_len(str_lower(t))!=str_len(str_upper(t)){like=true}}
   ?str_contains(f,"i")==true{?str_len(t)!=ascii(t){like=true}}
+  ?around_==true{like=true}
   ?like==true{
     q:=t
     ways:="b"
@@ -160,7 +339,10 @@ f/main()>U/io,fs,ffi{
       exit(2)
     }
   }
-  j0:=job(t,x,f,sys.number(sys.value(a,"-m","0")),sys.number(sys.value(a,"-A","0")))
+  j0:=job(t,x,f,sys.number(sys.value(a,"-m","0")),after)
+  ctx_:=ffi_mem(40)
+  r0:=mem_ints(ctx_,0,before,after,sys.number(sys.value(a,"-m","0")),0)
+  r0=ffi_put(ctx_,32,8,0)
   many:=len(p)>1
   ?len(p)==0{
     /// a pipe or a file on the standard input is what to read; a terminal is not
@@ -182,7 +364,14 @@ f/main()>U/io,fs,ffi{
       r:=sys.say(str_concat("lyn grep: ",sys.why(one)))
       bad=1
     }
-    ?k==2{
+    ?k==2 and around_==true{
+      n=around_below(one,x,f,ctx_)
+      many=true
+      ?n<0{
+        bad=1
+        n=0-n-1
+      }
+    }:{?k==2{
       n=below(one,str_contains(f,"h")==false,j0,f)
       many=true
       ?n<0{
@@ -194,7 +383,7 @@ f/main()>U/io,fs,ffi{
       ?many==true{pre=one}
       ?str_contains(f,"H")==true{pre=one}
       ?str_contains(f,"h")==true{pre=""}
-      n=search(one,pre,j0)
+      ?around_==true{n=around(one,pre,x,f,ctx_)}:{n=search(one,pre,j0)}
       ?n<0{
         bad=1
         n=0
@@ -208,7 +397,7 @@ f/main()>U/io,fs,ffi{
           }
         }
       }
-    }}
+    }}}
     hits=hits+n
     ?hits>0{?str_contains(f,"q")==true{exit(0)}}
     i=i+1

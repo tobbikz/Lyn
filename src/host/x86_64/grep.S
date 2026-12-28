@@ -697,8 +697,7 @@ gr_run:					/* rdi job, esi fd > rax */
 	movl	%esi, %r12d
 	xorl	%r14d, %r14d
 	xorl	%r15d, %r15d
-	movq	$0, gr_seen(%rip)
-	movq	$0, gr_end(%rip)
+	movq	$0, gr_end(%rip)		/* gr_seen stays: -- also comes between files */
 	movq	104(%rbx), %rbp
 	testq	%rbp, %rbp
 	jne	1f
@@ -769,7 +768,13 @@ gr_run:					/* rdi job, esi fd > rax */
 	testq	%rax, %rax
 	jl	.Lgr_bad
 	je	.Lgr_done
-	movq	%rax, %r12
+	/* gr_end was in the piece before: it touches this one only when it was its end */
+	cmpq	%r13, gr_end(%rip)
+	jne	1f
+	movq	%rax, gr_end(%rip)
+	jmp	2f
+1:	movq	$0, gr_end(%rip)
+2:	movq	%rax, %r12
 	movq	%rax, 104(%rbp)
 	movq	%rdx, %r13
 	cmpq	$0, 112(%rbx)

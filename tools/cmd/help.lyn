@@ -19,7 +19,7 @@ f/main()>U/io,fs{
     }
     i=i+1
   }
-  r=sys.line("  grep [-i] [-l] [-c] TEXT [PATH...]   lines that contain a text")
+  r=sys.line("  guide [TOPIC]             one card of Lyn, from inside this binary: no network, no checkout")
   r=sys.line("  qa, debug, prof, stat     tests, debugger, profiler, measurements: docs/QA_DEBUG.md")
 }
 f/lyn_root()>S/io{
