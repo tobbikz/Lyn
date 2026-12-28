@@ -1,14 +1,16 @@
 m/font
+i/cff
 
-/// TrueType files read by Lyn: outlines to antialiased glyphs, cached for px_text.
-///   f := font.open("/path/font.ttf")        0 when it is not a usable TrueType file
+/// TrueType and PostScript outlines read by Lyn: glyphs for px_text.
+///   f := font.open("/path/font.ttf")        0 when it is not a usable font
 ///   k := font.fallback(f, other)            characters missing in f come from other
 ///   z := font.size(f, 14)                   a cache for one pixel size
 ///   w := font.draw(surface, z, x, base, "text", 4294967295)      returns the width in px
-/// Not read yet: PostScript outlines (.otf), hinting, ligatures, emoji colours.
+/// .otf with CFF or CFF2 outlines is read, at the default instance. Not read yet: hinting, ligatures, emoji colours.
 
-/// file block: 0 data  8 units per em  16 long loca  24 loca  32 glyf  40 hmtx  48 metrics
+/// file block: 0 data  8 units per em  16 long loca, or 2 CFF 3 CFF2  24 loca  32 glyf  40 hmtx  48 metrics
 ///   56 cmap  64 cmap format  72 ascent  80 descent  88 glyph count  96 fallback  104 points
+///   CFF also uses 112 gsubr  120 local subr  128 vstore  136 regions  184 fdarray  192 fdselect
 /// size block (the header px_text leaves free): 0 file  8 pixels  16 ascent  24 line height
 ///   32 screen pixels per 100 units: what it tells and takes is in units
 
@@ -74,8 +76,11 @@ f/pick_cmap(f:I,d:I,t:I)>I/io{
     base=u4(d,12)
     v=u4(d,base)
   }
-  /// 0x00010000 or "true"
-  ?v!=65536{?v!=1953658213{r=c("munmap",[d,n]) ^0}}
+  /// 0x00010000, "true", or "OTTO"
+  otto:=v==1330926671
+  ?otto==false{
+    ?v!=65536{?v!=1953658213{r=c("munmap",[d,n]) ^0}}
+  }
   head:=table(d,base,1751474532)
   loca:=table(d,base,1819239265)
   glyf:=table(d,base,1735162214)
@@ -83,14 +88,28 @@ f/pick_cmap(f:I,d:I,t:I)>I/io{
   hhea:=table(d,base,1751672161)
   hmtx:=table(d,base,1752003704)
   maxp:=table(d,base,1835104368)
-  ?head*loca/1000==0{r=c("munmap",[d,n]) ^0}
-  ?glyf==0{r=c("munmap",[d,n]) ^0}
-  f:=ffi_mem(128)
+  ?head==0{r=c("munmap",[d,n]) ^0}
+  ?otto==false{
+    ?loca==0{r=c("munmap",[d,n]) ^0}
+    ?glyf==0{r=c("munmap",[d,n]) ^0}
+  }
+  ?hhea==0{r=c("munmap",[d,n]) ^0}
+  ?hmtx==0{r=c("munmap",[d,n]) ^0}
+  ?maxp==0{r=c("munmap",[d,n]) ^0}
+  ?cm==0{r=c("munmap",[d,n]) ^0}
+  f:=ffi_mem(256)
   r=p(f,0,d)
   r=p(f,8,u2(d,head+18))
-  r=p(f,16,u2(d,head+50))
-  r=p(f,24,loca)
-  r=p(f,32,glyf)
+  ?otto{
+    ?cff.prepare(f,d,base)==0{
+      r=c("munmap",[d,n])
+      ^0
+    }
+  }:{
+    r=p(f,16,u2(d,head+50))
+    r=p(f,24,loca)
+    r=p(f,32,glyf)
+  }
   r=p(f,40,hmtx)
   r=p(f,48,u2(d,hhea+34))
   r=p(f,72,s2(d,hhea+4))
@@ -146,6 +165,7 @@ f/glyph_of(f:I,cp:I)>I/io{
 }
 
 f/glyph_at(f:I,i:I)>I/io{
+  ?g(f,16)>=2{^cff.glyph(f,i)}
   d:=g(f,0)
   l:=g(f,24)
   a:=0
@@ -393,6 +413,18 @@ f/add1(z:I,cp:I)>I/io{
   m:=i
   ?m>=g(f,48){m=g(f,48)-1}
   adv:=to_int(to_float(u2(d,g(f,40)+m*4))*s*64.0+0.5)
+  ?g(f,16)>=2{
+    bb:=cff.box(f,i)
+    ?bb==0{^px_glyph(z,cp,0,0,0,0,0,adv)}
+    x0:=floor(ffi_getf(bb,0)*s)-1
+    y0:=floor(0.0-ffi_getf(bb,24)*s)-1
+    w:=floor(ffi_getf(bb,16)*s)+3-x0
+    h:=floor(0.0-ffi_getf(bb,8)*s)+3-y0
+    acc:=ol_new(w,h)
+    painted:=cff.paint(f,i,acc,s,to_float(0-x0),to_float(0-y0))
+    painted=ffi_free(bb)
+    ^px_glyph(z,cp,ol_mask(acc),w,h,x0,y0,adv)
+  }
   gl:=glyph_at(f,i)
   ?gl==0{^px_glyph(z,cp,0,0,0,0,0,adv)}
   x0:=floor(to_float(s2(d,gl+2))*s)-1

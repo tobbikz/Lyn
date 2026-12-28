@@ -9203,19 +9203,10 @@ kit_core:
 	movq	8(%r12), %rsi
 	leaq	272(%rsp), %rdi
 	call	val_of
-	leaq	.LC184(%rip), %rsi
 	movq	%r14, %rdi
-	call	fopen@PLT
-	movq	%rax, %rbp
-	testq	%rax, %rax
-	je	.L1646
-	movq	288(%rsp), %rdi
-	movq	%rax, %rsi
-	call	fputs@PLT
-	movl	%eax, %r12d
-	movq	%rbp, %rdi			/* a full disk may show only when it closes */
-	call	fclose@PLT
-	orl	%r12d, %eax
+	movq	288(%rsp), %rsi
+	call	kit_write
+	testl	%eax, %eax
 	js	.L1646
 	leaq	.LC138(%rip), %rbp		/* --check says that it gives a text: an empty one */
 	jmp	.L1466
