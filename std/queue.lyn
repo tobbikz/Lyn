@@ -1,0 +1,32 @@
+m/queue
+
+/// #814: a queue, first in, first out, of anything. A value goes in and comes out in a list of one, so a queue may have numbers, texts or
+/// records, and an empty queue says [] and not a value that could be a real one.
+///   q:=queue.new()  q=queue.put(q,[x])  q=queue.put(q,[a,b])  queue.front(q) [] or [x]  q=queue.pop(q)  queue.take(q,n) the first n
+///   queue.size(q)  queue.held(q) the places it keeps in memory
+/// put and pop are O(1) amortized. pop gives memory back: when more than half of what is kept was popped, only the rest is kept.
+r/Queue{xs:L at:I}
+
+.f/new()>Queue{^Queue{xs:[] at:0}}
+.f/put(q:Queue,x:L)>Queue{
+  %v~x{q=Queue{xs:push(q.xs,v) at:q.at}}
+  ^q
+}
+.f/size(q:Queue)>I{^len(q.xs)-q.at}
+.f/held(q:Queue)>I{^len(q.xs)}
+.f/front(q:Queue)>L{
+  ?q.at>=len(q.xs){^[]}
+  ^[get(q.xs,q.at)]
+}
+.f/pop(q:Queue)>Queue{
+  ?q.at>=len(q.xs){^q}
+  at:=q.at+1
+  ?at<32 or at*2<=len(q.xs){^Queue{xs:q.xs at:at}}
+  ^Queue{xs:list_slice(q.xs,at,len(q.xs)) at:0}
+}
+/// the first n, in order (fewer when there are fewer); the queue stays as it is
+.f/take(q:Queue,n:I)>L{
+  ?n>size(q){n=size(q)}
+  ?n<=0{^[]}
+  ^list_slice(q.xs,q.at,q.at+n)
+}

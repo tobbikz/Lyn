@@ -2,6 +2,7 @@ m/pack
 i/sys
 
 /// Opens what others packed: tar (as it is, or in gzip, bzip2, zstd, xz), zip, and the .deb of Debian. Nothing is run for it.
+/// To make gzip or DEFLATE: std/deflate (deflate.gzip), which this opens again with kinds 1 and 5.
 ///   s := pack.open("a.tar.gz","folder",[],0)              "" when it went well, else what is wrong
 ///   s := pack.open("a.tgz","folder",["x/bin"],1)          only x/bin and what is below, without the first part of its name
 ///   m := pack.bytes(kind,at,n)                            [memory, bytes] of something packed in memory; [0,0] when it is damaged
