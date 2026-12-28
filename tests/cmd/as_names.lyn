@@ -69,6 +69,8 @@ f/main()>U/io,fs,ffi{
       ?get(v,0)!="0"{bad=1 print("lyn built with -g does not run")}
     }
   }
+  win:=proc.run([me,"as","-g","--windows","-o",sys.join(d,"w.exe"),src],[],"",10000)
+  ?get(win,0)=="0" or str_contains(get(win,1),"only for Linux")==false{bad=1 print(str_concat("as -g --windows: ",get(win,1)))}
   ran:=proc.run([out],[],"",5000)
   ?get(ran,0)!="0"{bad=1 print("the program with names did not run")}
   gone:=sys.remove_tree(d)
