@@ -682,7 +682,7 @@ qa_keep:
 	pushq	%r12
 	pushq	%r13
 	pushq	%r14
-	subq	$8, %rsp
+	pushq	%r15
 	call	qa_where
 	movq	qa_state(%rip), %rdi
 	call	slurp
@@ -697,28 +697,36 @@ qa_keep:
 	jge	8f
 	movq	qa_list(%rip), %rcx
 	movq	(%rcx,%rbx,8), %r13
-	movq	%r14, %rdi
+	movq	%r13, %rdi			/* the list has real paths: tests/a.lyn, ./tests/a.lyn and /abs/tests/a.lyn are one */
+	xorl	%esi, %esi
+	call	realpath@PLT
+	movq	%rax, %r15
+	testq	%rax, %rax
+	jne	21f
+	movq	%r13, %r15
+21:	movq	%r14, %rdi
 3:	cmpb	$0, (%rdi)
 	je	4f
-	movq	%r13, %rsi
+	movq	%r15, %rsi
 	pushq	%rdi
 	call	qa_line
 	popq	%rdi
 	testl	%eax, %eax
 	jne	5f
-	movq	%rdi, %rsi
 	call	qa_next
 	movq	%rax, %rdi
 	jmp	3b
-4:	incl	%ebx
+4:	call	qa_unreal
+	incl	%ebx
 	jmp	2b
-5:	movq	qa_list(%rip), %rcx
+5:	call	qa_unreal
+	movq	qa_list(%rip), %rcx
 	movq	%r13, (%rcx,%r12,8)
 	incl	%r12d
 	incl	%ebx
 	jmp	2b
 8:	movl	%r12d, qa_n(%rip)
-9:	addq	$8, %rsp
+9:	popq	%r15
 	popq	%r14
 	popq	%r13
 	popq	%r12
@@ -726,14 +734,33 @@ qa_keep:
 	ret
 	.size	qa_keep, .-qa_keep
 
-/* rdi=list text rsi=path. eax=1 when a line is that path */
+/* free the real path r15 of qa_keep, when it is not the path r13 itself */
+	.type	qa_unreal, @function
+qa_unreal:
+	cmpq	%r13, %r15
+	je	1f
+	subq	$8, %rsp
+	movq	%r15, %rdi
+	call	free@PLT
+	addq	$8, %rsp
+1:	ret
+	.size	qa_unreal, .-qa_unreal
+
+/* rdi=list text rsi=path. eax=1 when a line is that path. In a line \\ is \ and \n is a new line (qa_put) */
 	.type	qa_line, @function
 qa_line:
 1:	movzbl	(%rdi), %eax
 	movzbl	(%rsi), %ecx
 	testl	%ecx, %ecx
 	je	3f
-	cmpl	%ecx, %eax
+	cmpl	$92, %eax
+	jne	11f
+	movzbl	1(%rdi), %eax
+	incq	%rdi
+	cmpl	$110, %eax
+	jne	11f
+	movl	$10, %eax
+11:	cmpl	%ecx, %eax
 	jne	2f
 	incq	%rdi
 	incq	%rsi
@@ -755,7 +782,12 @@ qa_next:
 	je	2f
 	cmpb	$10, (%rdi)
 	je	3f
+	cmpb	$92, (%rdi)
+	jne	4f
+	cmpb	$0, 1(%rdi)
+	je	4f
 	incq	%rdi
+4:	incq	%rdi
 	jmp	1b
 3:	incq	%rdi
 2:	movq	%rdi, %rax
@@ -783,11 +815,20 @@ qa_save:
 	cmpl	$1, (%rax)
 	je	2f
 	movq	qa_list(%rip), %rcx
-	movq	(%rcx,%rbx,8), %rdx
-	movq	%r13, %rdi
-	leaq	q_spath(%rip), %rsi
-	xorl	%eax, %eax
-	call	fprintf@PLT
+	movq	(%rcx,%rbx,8), %r12
+	movq	%r12, %rdi
+	xorl	%esi, %esi
+	call	realpath@PLT
+	testq	%rax, %rax
+	je	3f
+	movq	%rax, %r12
+3:	movq	%r12, %rdi
+	call	qa_put
+	movq	qa_list(%rip), %rcx
+	cmpq	(%rcx,%rbx,8), %r12
+	je	2f
+	movq	%r12, %rdi
+	call	free@PLT
 2:	incl	%ebx
 	jmp	1b
 8:	movq	%r13, %rdi
@@ -797,6 +838,37 @@ qa_save:
 	popq	%rbx
 	ret
 	.size	qa_save, .-qa_save
+
+/* rdi=path, a line of the file r13 of qa_save: \ is written \\, and a new line \n, so that any path is one line */
+	.type	qa_put, @function
+qa_put:
+	pushq	%rbx
+	movq	%rdi, %rbx
+1:	movzbl	(%rbx), %edi
+	testl	%edi, %edi
+	je	3f
+	cmpl	$92, %edi
+	je	2f
+	cmpl	$10, %edi
+	jne	4f
+	movl	$92, %edi
+	movq	%r13, %rsi
+	call	fputc@PLT
+	movl	$110, %edi
+	jmp	4f
+2:	movq	%r13, %rsi
+	call	fputc@PLT
+	movl	$92, %edi
+4:	movq	%r13, %rsi
+	call	fputc@PLT
+	incq	%rbx
+	jmp	1b
+3:	movl	$10, %edi
+	movq	%r13, %rsi
+	call	fputc@PLT
+	popq	%rbx
+	ret
+	.size	qa_put, .-qa_put
 
 	.type	qa_slowest, @function
 qa_slowest:
@@ -869,6 +941,30 @@ qa_json_out:
 	call	qa_putc
 3:	movq	qa_list(%rip), %rcx
 	movq	(%rcx,%rbx,8), %rdi
+	call	qa_jstr
+	incl	%r12d
+2:	incl	%ebx
+	jmp	1b
+8:	leaq	q_jwhy(%rip), %rdi		/* what each said, in the same order */
+	xorl	%eax, %eax
+	call	printf@PLT
+	xorl	%ebx, %ebx
+	xorl	%r12d, %r12d
+1:	cmpl	qa_n(%rip), %ebx
+	jge	8f
+	leaq	1(%rbx), %rax
+	salq	$10, %rax
+	addq	qa_shm(%rip), %rax
+	cmpl	$1, (%rax)
+	je	2f
+	testl	%r12d, %r12d
+	je	3f
+	movl	$44, %edi
+	call	qa_putc
+3:	leaq	1(%rbx), %rax
+	salq	$10, %rax
+	addq	qa_shm(%rip), %rax
+	leaq	16(%rax), %rdi
 	call	qa_jstr
 	incl	%r12d
 2:	incl	%ebx
@@ -1541,15 +1637,15 @@ q_ojson: .string "--json"
 q_orep:	.string	"--repeat"
 q_jhead: .string "{\"passed\":%d,\"failed\":%d,\"runs\":%d,\"ms\":%lld,\"jobs\":%d,\"failures\":["
 q_ju:	.string	"\\u%04x"
+q_jwhy:	.string	"],\"why\":["
 q_jend:	.string	"]}\n"
-q_jzero: .string "{\"passed\":0,\"failed\":0,\"runs\":0,\"ms\":0,\"jobs\":0,\"failures\":[]}"
+q_jzero: .string "{\"passed\":0,\"failed\":0,\"runs\":0,\"ms\":0,\"jobs\":0,\"failures\":[],\"why\":[]}"
 q_nofail: .string "qa: no failures were kept from the last run"
 q_slowh: .string "qa: the ten slowest\n"
 q_slowl: .string "  %lld ms %s\n"
 q_state: .string "%s/target/qa-failed"
 q_stenv: .string "LYN_QA_STATE"
 q_w:	.string	"w"
-q_spath: .string "%s\n"
 q_tests: .string "%s/tests"
 q_none:	.string	"qa: no tests found"
 q_fail:	.string	"FAIL %s %s\n"
