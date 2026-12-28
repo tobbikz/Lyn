@@ -1,9 +1,34 @@
 m/help
 i/sys
-/// help                      this list
+/// help [NAME...]            this list; with NAME all that the command says of itself: its options, and where it is not as GNU
 f/main()>U/io,fs{
-  r:=sys.line("lyn COMMAND ...   (tools/cmd, written in Lyn)")
   root:=lyn_root()
+  r:=0
+  ?len(args())>0{
+    bad:=false
+    %name~args(){
+      /// a name of a command is one word: no / and no dot in front
+      word:=name!="" and str_contains(name,"/")==false and str_contains(name,"\\")==false and str_slice(name,0,1)!="."
+      p:=""
+      ?word==true{p=sys.below(str_concat(root,"/tools/cmd"),str_concat(name,".lyn"))}
+      ?word==false or file_exists(p)==false{
+        r=sys.say(str_join(["lyn help: there is no command",name]," "))
+        bad=true
+      }:{
+        /// the first lines of /// of the file, one after another: 0 before them, 1 in them, 2 after
+        at:=0
+        %l~str_split(read_file(p),"\n"){
+          ?str_find(l,"///")==0 and at<2{
+            at=1
+            r=sys.line(str_trim(str_slice(l,3,str_len(l))))
+          }:{?at==1{at=2}}
+        }
+      }
+    }
+    ?bad==true{exit(1)}
+    exit(0)
+  }
+  r=sys.line("lyn COMMAND ...   (tools/cmd, written in Lyn; lyn help NAME says more of one)")
   xs:=sys.names_in(str_concat(root,"/tools/cmd"))
   i:=0
   j:=0
@@ -19,7 +44,7 @@ f/main()>U/io,fs{
     }
     i=i+1
   }
-  r=sys.line("  grep [-i] [-l] [-c] TEXT [PATH...]   lines that contain a text")
+  r=sys.line("  guide [TOPIC]             one card of Lyn, from inside this binary: no network, no checkout")
   r=sys.line("  qa, debug, prof, profcmp, cover, fix, stat   tests, debugger, profiler, coverage, effects, measurements: docs/QA_DEBUG.md")
 }
 f/lyn_root()>S/io{

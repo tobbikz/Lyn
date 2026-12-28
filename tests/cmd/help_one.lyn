@@ -1,0 +1,35 @@
+// expect: ok
+// limit: 20
+// #811: lyn help NAME prints all that a command says of itself, also where it is not as GNU; a name that is no command ends with 1.
+m/help_one
+i/sys
+i/proc
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  bad:=0
+  g:=proc.run([me,"help","grep"],[],"",5000)
+  ?get(g,0)!="0" or str_contains(get(g,1),"-r does not go into hidden folders")==false or str_contains(get(g,1),"binary file NAME has it")==false{
+    bad=1
+    print(str_concat("grep: ",get(g,1)))
+  }
+  ?str_contains(get(g,1),"has it anything")==true{
+    bad=1
+    print("the help of grep has what a function of it says")
+  }
+  h:=proc.run([me,"help","head","sort"],[],"",5000)
+  ?str_contains(get(h,1),"-c -N: all but the last N, also -0")==false or str_contains(get(h,1),"the line that came first, as GNU")==false{
+    bad=1
+    print(str_concat("head sort: ",get(h,1)))
+  }
+  none:=proc.run([me,"help","no-such","../help"],[],"",5000)
+  ?get(none,0)!="1" or str_contains(get(none,1),"there is no command ../help")==false{
+    bad=1
+    print(str_concat("none: ",get(none,1)))
+  }
+  all:=proc.run([me,"help"],[],"",5000)
+  ?str_contains(get(all,1),"lyn help NAME says more of one")==false{
+    bad=1
+    print(str_concat("all: ",get(all,1)))
+  }
+  ?bad==0{print("ok")}
+}
