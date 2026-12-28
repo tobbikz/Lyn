@@ -1,0 +1,57 @@
+// expect: from main: true true
+// expect: from a test: true
+// expect: from elsewhere: true true
+// expect: no main.lyn up, no src: 1 import: cannot open more in app.lyn
+// expect: itself in src: 1 import: cannot open more: there is only this same file with that name in src/more.lyn
+// expect: a mistake says its file: 1 check: type: expected Int, got Str (in fn bad.x) at ./src/bad.lyn:2
+// expect: beside comes before src: beside
+// limit: 60
+// #667: i/NAME finds NAME.lyn beside the file, then in the src/ of its project, the nearest folder up that has a main.lyn.
+// A module reached both ways is one module.
+m/project_import
+i/sys
+i/proc
+f/inside(d:S,argv:L[S])>L[S]/io,ffi{
+  was:=sys.cwd()
+  r:=ffi_call(ffi_sym(0,"chdir"),[d])
+  out:=proc.run(argv,[],"",40000)
+  r=ffi_call(ffi_sym(0,"chdir"),[was])
+  ^out
+}
+f/said(r:L[S])>S{
+  t:=str_split(str_trim(get(r,1)),"\n")
+  s:=get(t,len(t)-1)
+  ?str_find(s,"lyn: ")==0{s=str_slice(s,5,str_len(s))}
+  ^str_join([get(r,0),s]," ")
+}
+f/main()>U/io,fs,ffi{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.join(sys.own_tmp("project_import"),str_int(sys.pid()))
+  p:=sys.join(d,"p")
+  ok:=sys.mkdirs(sys.join(p,"src"))
+  ok=sys.mkdirs(sys.join(p,"tests/deep"))
+  w:=write_file(sys.join(p,"src/more.lyn"),"m/more\n.f/ready()>B{^true}\n")
+  w=write_file(sys.join(p,"src/a.lyn"),"m/a\ni/more\n.f/two()>B{^more.ready()}\n")
+  w=write_file(sys.join(p,"main.lyn"),"m/main\ni/a\ni/more\nf/main()>U/io{\n  x:=\"false\"\n  ?a.two(){x=\"true\"}\n  y:=\"false\"\n  ?more.ready(){y=\"true\"}\n  print(str_join([x,y],\" \"))\n}\n")
+  w=write_file(sys.join(p,"tests/deep/t.lyn"),"m/t\ni/more\nf/main()>U/io{\n  ?more.ready(){print(\"true\")}\n}\n")
+  print(str_concat("from main: ",str_trim(get(inside(p,[me,"main.lyn"]),1))))
+  print(str_concat("from a test: ",str_trim(get(inside(sys.join(p,"tests/deep"),[me,"t.lyn"]),1))))
+  print(str_concat("from elsewhere: ",str_trim(get(inside(d,[me,sys.join(p,"main.lyn")]),1))))
+  /// a src/ in a folder with no main.lyn up from the file is not a project
+  q:=sys.join(d,"q")
+  ok=sys.mkdirs(sys.join(q,"src"))
+  w=write_file(sys.join(q,"src/more.lyn"),"m/more\n.f/ready()>B{^true}\n")
+  w=write_file(sys.join(q,"app.lyn"),"m/app\ni/more\nf/main()>U/io{\n  ?more.ready(){print(\"true\")}\n}\n")
+  print(str_concat("no main.lyn up, no src: ",said(inside(q,[me,"app.lyn"]))))
+  w=write_file(sys.join(p,"src/more.lyn"),"m/more\ni/more\n.f/ready()>B{^true}\n")
+  print(str_concat("itself in src: ",said(inside(p,[me,"src/more.lyn"]))))
+  w=write_file(sys.join(p,"src/more.lyn"),"m/more\n.f/ready()>B{^true}\n")
+  w=write_file(sys.join(p,"src/bad.lyn"),"m/bad\n.f/x()>I{^\"no\"}\n")
+  w=write_file(sys.join(p,"main.lyn"),"m/main\ni/bad\nf/main()>U/io{\n  print(bad.x())\n}\n")
+  print(str_concat("a mistake says its file: ",said(inside(p,[me,"main.lyn"]))))
+  w=write_file(sys.join(p,"src/side.lyn"),"m/side\n.f/w()>S{^\"src\"}\n")
+  w=write_file(sys.join(p,"side.lyn"),"m/side\n.f/w()>S{^\"beside\"}\n")
+  w=write_file(sys.join(p,"main.lyn"),"m/main\ni/side\nf/main()>U/io{\n  print(side.w())\n}\n")
+  print(str_concat("beside comes before src: ",str_trim(get(inside(p,[me,"main.lyn"]),1))))
+  gone:=sys.remove_tree(d)
+}

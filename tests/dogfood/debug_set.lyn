@@ -1,0 +1,32 @@
+// expect: ok
+// #1016: lyn debug can set a local of the same type and continue with the new value. A value of another type is refused and the old value stays.
+// Any local of the call, not only the last one made (dbg_find). A list, a Float, a record, Some or None, a map and a Ten take the JSON
+// that p prints, checked against the old value; an empty list says it cannot tell the type; set n 2.5 is not 2.
+m/debug_set
+i/sys
+i/proc
+f/count(s:S,w:S)>I{^len(str_split(s,w))-1}
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("debug_set")
+  file:=sys.join(d,"a.lyn")
+  t:=write_file(file,"m/a\nf/main()>U/io{\n  n:=0\n  n=n+1\n  print(n)\n}\n")
+  /// stopped before n=n+1: set n 4, and the program prints 5
+  said:=get(proc.run([me,"debug",file],[],"n\nset n 4\np n\nset n \"x\"\np n\nc\n",20000),1)
+  good:=count(said,"n = 4")==2 and str_contains(said,"n stays: the value is of another type") and str_contains(said,"\n(lyn) 5\n")
+  /// n is not the last name made: m comes after it
+  two:=sys.join(d,"two.lyn")
+  t=write_file(two,"m/two\nf/main()>U/io{\n  n:=1\n  m:=10\n  print(n+m)\n}\n")
+  s2:=get(proc.run([me,"debug",two],[],"b 5\nc\nset n 7\np n\nc\n",20000),1)
+  good=good and str_contains(s2,"n = 7") and str_contains(s2,"17\n") and str_contains(s2,"no variable")==false
+  /// a list, a Float, a record, an option, a map and a Ten: the JSON that p prints, of the same type
+  kinds:=sys.join(d,"kinds.lyn")
+  t=write_file(kinds,"m/l\nr/P{x:I y:S}\nf/main()>U/io{\n  xs:=[1,2,3]\n  f:=1.5\n  p:=P{x:1 y:\"a\"}\n  o:=Some(3)\n  m:=map_set(map_new(),\"a\",1)\n  e:=list_slice([1],0,0)\n  t:=tensor([1.0,2.0,3.0,4.0])\n  n:=3\n  print(list_sum(xs))\n  print(f*2.0)\n  print(p.x+10)\n  print(p.y)\n  #o{Some(v)>{print(v)} None>{print(\"none\")}}\n  print(map_or(m,\"b\",0))\n  print(len(e))\n  print(tensor_get(t,3))\n  print(n)\n}\n")
+  s3:=get(proc.run([me,"debug",kinds],[],"b 12\nc\nset xs [4,5]\nset xs [\"a\"]\nset f 3\nset f \"x\"\nset p {\"y\":\"b\",\"x\":7}\nset p {\"x\":1}\nset o null\nset m {\"b\":9,\"c\":2}\nset m {\"b\":\"s\"}\nset e [1]\nset t [5,6,7,8.5]\nset t [1,2]\nset n 2.5\nset xs [1,\nc\n",20000),1)
+  good=good and str_contains(s3,"9\n6\n17\nb\nnone\n9\n0\n8.5\n3\n")
+  good=good and count(s3,"stays: the value is of another type")==6
+  good=good and str_contains(s3,"e stays: it is empty or None here, and does not say the type of what it holds")
+  good=good and str_contains(s3,"xs stays: `[1,` is no value")
+  k:=sys.remove_tree(d)
+  ?good{print("ok")}:{print(str_join([said,s2,s3],"\n---\n"))}
+}
