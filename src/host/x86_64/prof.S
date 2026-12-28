@@ -677,7 +677,23 @@ lyn_stat_main:
 	call	snprintf@PLT
 	leaq	st_env(%rip), %rdi
 	call	putenv@PLT
-	leaq	p_self(%rip), %rbx
+	movq	%r13, %rdi
+	call	strlen@PLT
+	cmpq	$4, %rax
+	jbe	.Lst_made
+	leaq	-4(%r13,%rax), %rdi
+	leaq	p_lyn(%rip), %rsi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	je	1f
+.Lst_made:					/* already a program (#1054) */
+	movq	%r13, (%rsp)
+	movq	$0, 8(%rsp)
+	leaq	p_nnat(%rip), %rdi
+	movq	%rsp, %rsi
+	call	st_measure
+	jmp	.Lst_cnet
+1:	leaq	p_self(%rip), %rbx
 	movq	%rbx, (%rsp)
 	leaq	p_eval(%rip), %rax
 	movq	%rax, 8(%rsp)
@@ -726,6 +742,7 @@ lyn_stat_main:
 	call	snprintf@PLT
 	leaq	st_asm(%rip), %rdi
 	call	unlink@PLT
+.Lst_cnet:					/* the network counts and their folder, made for both ways */
 	leaq	st_net(%rip), %rdi
 	call	unlink@PLT
 	leaq	st_dir(%rip), %rdi
@@ -991,6 +1008,7 @@ p_snet:	.string	"  %-7s network %.3f KB in   %.3f KB out   %lld connections\n"
 p_netf:	.string	"%s/net"
 p_nete:	.string	"LYN_STAT_NET=%s"
 p_nete0: .string	"LYN_STAT_NET"
+p_lyn:	.string	".lyn"
 
 	.data
 st_dir:	.string	"/tmp/lyn-XXXXXX"
