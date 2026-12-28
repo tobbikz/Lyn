@@ -1,0 +1,14 @@
+// expect: std/yaml.lyn: 0 []
+// expect: std/xml.lyn: 0 []
+// limit: 20
+// #1135: lint says nothing of the YAML and XML readers: block_text of std/yaml.lyn set `broke` and never read it.
+m/lint_readers
+i/sys
+i/proc
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  %f~["std/yaml.lyn","std/xml.lyn"]{
+    r:=proc.run([me,"lint",sys.join(env_get("LYN_ROOT"),f)],[],"",20000)
+    print(str_join([f,": ",get(r,0)," [",str_replace(get(r,1),str_concat(env_get("LYN_ROOT"),"/"),""),"]"],""))
+  }
+}

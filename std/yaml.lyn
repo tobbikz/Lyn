@@ -491,7 +491,6 @@ f/block_text(s:S,i:I,pind:I,p:P)>P{
   ls:=[]
   empty:=[]
   j:=start
-  broke:=true
   last:=k
   @j<str_len(s){
     t:=j
@@ -511,7 +510,6 @@ f/block_text(s:S,i:I,pind:I,p:P)>P{
       empty=push(empty,true)
     }
     last=e
-    broke=e<str_len(s)
     j=e+1
   }
   /// the empty lines at the end are for chomping, and stop being part of the text
