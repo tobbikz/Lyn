@@ -468,7 +468,7 @@ lyn_qa_main:
 	call	qa_keep
 	movslq	qa_n(%rip), %r12
 	testq	%r12, %r12
-	je	.Lqm_none
+	je	.Lqm_nofail
 4:	/* one 1 KiB result per test, shared with the workers; slot 0 = next index */
 	leaq	1(%r12), %rsi
 	salq	$10, %rsi
@@ -622,6 +622,14 @@ lyn_qa_main:
 	je	.Lqm_ret
 	movl	$3, %eax
 	jmp	.Lqm_ret
+.Lqm_nofail:
+	leaq	q_nofail(%rip), %rdi
+	cmpl	$0, qa_json(%rip)
+	je	1f
+	leaq	q_jzero(%rip), %rdi
+1:	call	puts@PLT
+	xorl	%eax, %eax
+	jmp	.Lqm_ret
 .Lqm_none:
 	leaq	q_none(%rip), %rdi
 	call	puts@PLT
@@ -674,6 +682,7 @@ qa_keep:
 	pushq	%r12
 	pushq	%r13
 	pushq	%r14
+	subq	$8, %rsp
 	call	qa_where
 	movq	qa_state(%rip), %rdi
 	call	slurp
@@ -709,7 +718,8 @@ qa_keep:
 	incl	%ebx
 	jmp	2b
 8:	movl	%r12d, qa_n(%rip)
-9:	popq	%r14
+9:	addq	$8, %rsp
+	popq	%r14
 	popq	%r13
 	popq	%r12
 	popq	%rbx
@@ -719,25 +729,22 @@ qa_keep:
 /* rdi=list text rsi=path. eax=1 when a line is that path */
 	.type	qa_line, @function
 qa_line:
-	pushq	%rbx
-	movq	%rdi, %rbx
-1:	movzbl	(%rbx), %eax
+1:	movzbl	(%rdi), %eax
 	movzbl	(%rsi), %ecx
+	testl	%ecx, %ecx
+	je	3f
 	cmpl	%ecx, %eax
 	jne	2f
-	testl	%eax, %eax
-	je	3f
-	cmpl	$10, %eax
-	je	3f
-	incq	%rbx
+	incq	%rdi
 	incq	%rsi
 	jmp	1b
+3:	testl	%eax, %eax
+	je	4f
+	cmpl	$10, %eax
+	je	4f
 2:	xorl	%eax, %eax
-	jmp	4f
-3:	cmpb	$0, (%rsi)
-	jne	2b
-	movl	$1, %eax
-4:	popq	%rbx
+	ret
+4:	movl	$1, %eax
 	ret
 	.size	qa_line, .-qa_line
 
@@ -776,9 +783,9 @@ qa_save:
 	cmpl	$1, (%rax)
 	je	2f
 	movq	qa_list(%rip), %rcx
-	movq	(%rcx,%rbx,8), %rsi
+	movq	(%rcx,%rbx,8), %rdx
 	movq	%r13, %rdi
-	leaq	q_spath(%rip), %rdx
+	leaq	q_spath(%rip), %rsi
 	xorl	%eax, %eax
 	call	fprintf@PLT
 2:	incl	%ebx
@@ -801,6 +808,8 @@ qa_slowest:
 	call	printf@PLT
 	xorl	%r12d, %r12d
 1:	cmpl	qa_n(%rip), %r12d
+	jge	9f
+	cmpl	$10, %r12d
 	jge	9f
 	movq	$-1, %r13
 	movl	$-1, %ebx
@@ -844,6 +853,7 @@ qa_slowest:
 qa_json_out:
 	pushq	%rbx
 	pushq	%r12
+	subq	$8, %rsp
 	xorl	%ebx, %ebx
 	xorl	%r12d, %r12d
 1:	cmpl	qa_n(%rip), %ebx
@@ -853,25 +863,72 @@ qa_json_out:
 	addq	qa_shm(%rip), %rax
 	cmpl	$1, (%rax)
 	je	2f
-	movq	qa_list(%rip), %rcx
-	movq	(%rcx,%rbx,8), %rdx
-	leaq	q_jcomma(%rip), %rsi
 	testl	%r12d, %r12d
-	jne	3f
-	leaq	q_jempty(%rip), %rsi
-3:	leaq	q_jone(%rip), %rdi
-	xorl	%eax, %eax
-	call	printf@PLT
+	je	3f
+	movl	$44, %edi
+	call	qa_putc
+3:	movq	qa_list(%rip), %rcx
+	movq	(%rcx,%rbx,8), %rdi
+	call	qa_jstr
 	incl	%r12d
 2:	incl	%ebx
 	jmp	1b
 8:	leaq	q_jend(%rip), %rdi
 	xorl	%eax, %eax
 	call	printf@PLT
+	addq	$8, %rsp
 	popq	%r12
 	popq	%rbx
 	ret
 	.size	qa_json_out, .-qa_json_out
+
+/* edi=byte to stdout */
+	.type	qa_putc, @function
+qa_putc:
+	subq	$8, %rsp
+	leaq	stdout(%rip), %rax
+	movq	(%rax), %rsi
+	call	fputc@PLT
+	addq	$8, %rsp
+	ret
+	.size	qa_putc, .-qa_putc
+
+/* rdi=text. Prints it as a JSON string: " and \ get a \ before them, a byte below 32 is \u00XX */
+	.type	qa_jstr, @function
+qa_jstr:
+	pushq	%rbx
+	movq	%rdi, %rbx
+	movl	$34, %edi
+	call	qa_putc
+1:	movzbl	(%rbx), %edi
+	testl	%edi, %edi
+	je	3f
+	cmpl	$34, %edi
+	je	2f
+	cmpl	$92, %edi
+	je	2f
+	cmpl	$32, %edi
+	jl	4f
+	call	qa_putc
+	incq	%rbx
+	jmp	1b
+2:	movl	$92, %edi
+	call	qa_putc
+	movzbl	(%rbx), %edi
+	call	qa_putc
+	incq	%rbx
+	jmp	1b
+4:	movl	%edi, %esi
+	leaq	q_ju(%rip), %rdi
+	xorl	%eax, %eax
+	call	printf@PLT
+	incq	%rbx
+	jmp	1b
+3:	movl	$34, %edi
+	call	qa_putc
+	popq	%rbx
+	ret
+	.size	qa_jstr, .-qa_jstr
 
 	.type	qa_cmp, @function
 qa_cmp:
@@ -1483,16 +1540,16 @@ q_oslow: .string "--slowest"
 q_ojson: .string "--json"
 q_orep:	.string	"--repeat"
 q_jhead: .string "{\"passed\":%d,\"failed\":%d,\"runs\":%d,\"ms\":%lld,\"jobs\":%d,\"failures\":["
-q_jone:	.string	"%s\"%s\""
+q_ju:	.string	"\\u%04x"
 q_jend:	.string	"]}\n"
-q_slowh: .string "qa: slowest\n"
+q_jzero: .string "{\"passed\":0,\"failed\":0,\"runs\":0,\"ms\":0,\"jobs\":0,\"failures\":[]}"
+q_nofail: .string "qa: no failures were kept from the last run"
+q_slowh: .string "qa: the ten slowest\n"
 q_slowl: .string "  %lld ms %s\n"
 q_state: .string "%s/target/qa-failed"
 q_stenv: .string "LYN_QA_STATE"
 q_w:	.string	"w"
 q_spath: .string "%s\n"
-q_jcomma: .string ","
-q_jempty: .string ""
 q_tests: .string "%s/tests"
 q_none:	.string	"qa: no tests found"
 q_fail:	.string	"FAIL %s %s\n"

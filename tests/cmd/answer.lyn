@@ -1,6 +1,7 @@
 // expect: ok
 // limit: 30
-// #1017: two versions run with the same inputs, and the first different answer is named.
+// #1017: two versions run with the same inputs, which are printed, and the first different answer is named: the line of the output,
+// the line of the errors, or how it ended. The same answers say there is no difference, also when the errors name each file.
 m/answer
 i/sys
 i/proc
@@ -16,18 +17,30 @@ f/main()>U/io,fs{
   a:=sys.join(d,"a.lyn")
   b:=sys.join(d,"b.lyn")
   c:=sys.join(d,"c.lyn")
-  w:=write_file(a,"m/a\nf/main()>U/io{\n  print(str_join(args(),\",\"))\n}\n")
-  w=write_file(b,"m/b\nf/main()>U/io{\n  print(str_join(args(),\",\"))\n}\n")
-  w=write_file(c,"m/c\nf/main()>U/io{\n  print(\"other\")\n}\n")
+  w:=write_file(a,"m/a\nf/main()>U/io{\n  print(\"first\")\n  print(str_join(args(),\",\"))\n}\n")
+  w=write_file(b,"m/a\nf/main()>U/io{\n  print(\"first\")\n  print(str_join(args(),\",\"))\n}\n")
+  w=write_file(c,"m/a\nf/main()>U/io{\n  print(\"first\")\n  print(\"other\")\n}\n")
   bad:=0
   sameans:=proc.run([me,"answer",a,b,"one","two"],[],"",20000)
+  bad=bad+same("same",get(sameans,1),"inputs: one two, and the same empty standard input for both\nno difference\n")
   bad=bad+same("same exit",get(sameans,0),"0")
-  ?str_contains(get(sameans,1),"inputs one two")==false{bad=bad+same("inputs",get(sameans,1),"inputs one two")}
-  ?str_contains(get(sameans,1),"no difference")==false{bad=bad+same("same",get(sameans,1),"no difference")}
   diff:=proc.run([me,"answer",a,c,"one"],[],"",20000)
-  bad=bad+same("diff exit",get(diff,0),"1")
-  ?str_contains(get(diff,1),"inputs one")==false{bad=bad+same("diff inputs",get(diff,1),"inputs one")}
-  ?str_contains(get(diff,1),"output differs")==false{bad=bad+same("diff",get(diff,1),"output differs")}
-  gone:=sys.remove_tree(d)
+  bad=bad+same("output",get(diff,1),"inputs: one, and the same empty standard input for both\noutput differs at line 2: one | other\n")
+  bad=bad+same("output exit",get(diff,0),"1")
+  e1:=sys.join(d,"e1.lyn")
+  e2:=sys.join(d,"e2.lyn")
+  w=write_file(e1,"m/e\ni/sys\nf/main()>U/io{\n  r:=sys.say(\"warn one\")\n  exit(3)\n}\n")
+  w=write_file(e2,"m/e\ni/sys\nf/main()>U/io{\n  r:=sys.say(\"warn two\")\n  exit(4)\n}\n")
+  ends:=proc.run([me,"answer",e1,e2],[],"",20000)
+  bad=bad+same("errors and exit",get(ends,1),"inputs: none, and the same empty standard input for both\nerrors differs at line 1: warn one | warn two\nexit differs: 3 | 4\n")
+  /// both stop on the same error, which names each file: the same answer
+  w=write_file(e1,"m/e\nf/main()>U/io{\n  print(get([1],5))\n}\n")
+  w=write_file(e2,"m/e\nf/main()>U/io{\n  print(get([1],5))\n}\n")
+  named:=proc.run([me,"answer",e1,e2],[],"",20000)
+  ?str_contains(get(named,1),"no difference")==false{bad=bad+same("named errors",get(named,1),"no difference")}
+  gone:=proc.run([me,"answer",a,sys.join(d,"none.lyn")],[],"",20000)
+  bad=bad+same("not there exit",get(gone,0),"2")
+  ?str_contains(get(gone,1),"is not there")==false{bad=bad+same("not there",get(gone,1),"is not there")}
+  k:=sys.remove_tree(d)
   ?bad==0{print("ok")}
 }

@@ -1,34 +1,77 @@
 m/answer
 i/proc
 i/sys
-/// answer A B [ARG...]       runs both with the same inputs and says the first different answer
-f/first(a:S,b:S)>S{
-  n:=str_len(a)
-  ?str_len(b)<n{n=str_len(b)}
+/// answer A B [ARG...]       runs both with the same inputs and says the first different answer: output, errors, how it ended
+/// the first line that is not the same in a and b, or "" when every line is the same
+f/first(what:S,a:S,b:S)>S{
+  xa:=str_split(a,"\n")
+  xb:=str_split(b,"\n")
+  n:=len(xa)
+  ?len(xb)>n{n=len(xb)}
   i:=0
-  @i<n and str_slice(a,i,i+1)==str_slice(b,i,i+1){i=i+1}
-  ^str_join(["byte ",str_int(i)," ",str_slice(a,i,i+20)," | ",str_slice(b,i,i+20)],"")
+  @i<n{
+    la:="(no line)"
+    lb:="(no line)"
+    ?i<len(xa){la=get(xa,i)}
+    ?i<len(xb){lb=get(xb,i)}
+    ?la==""{la="(empty line)"}
+    ?lb==""{lb="(empty line)"}
+    ?la!=lb{^str_join([what," differs at line ",str_int(i+1),": ",la," | ",lb],"")}
+    i=i+1
+  }
+  ^""
+}
+/// the errors of a program say its own path: that is not a different answer
+f/plain(s:S,given:S,full:S)>S{
+  t:=s
+  ?full!=""{t=str_replace(t,full,"PROGRAM")}
+  ?given!=""{t=str_replace(t,given,"PROGRAM")}
+  ^t
 }
 f/main()>U/io,fs{
   xs:=args()
-  ?len(xs)<2{r:=sys.fail("answer A B [ARG...]")}
+  r:=0
+  ?len(xs)<2{
+    r=sys.say("lyn: answer A B [ARG...]")
+    exit(2)
+  }
+  a:=get(xs,0)
+  b:=get(xs,1)
+  %p~[a,b]{
+    ?sys.there(p)==false{
+      r=sys.say(str_join(["lyn: answer: ",p," is not there"],""))
+      exit(2)
+    }
+  }
   me:=sys.full("/proc/self/exe")
   ins:=list_slice(xs,2,len(xs))
-  r:=sys.line(str_join(["inputs",str_join(ins," ")]," "))
-  one:=[me,get(xs,0)]
-  two:=[me,get(xs,1)]
+  shown:="none"
+  ?len(ins)>0{shown=str_join(ins," ")}
+  r=sys.line(str_join(["inputs: ",shown,", and the same empty standard input for both"],""))
+  one:=[me,a]
+  two:=[me,b]
   %x~ins{one=push(one,x) two=push(two,x)}
-  ra:=proc.run(one,[],"",30000)
-  rb:=proc.run(two,[],"",30000)
-  ?get(ra,0)==get(rb,0) and get(ra,1)==get(rb,1){
+  d:=sys.own_tmp("answer")
+  oa:=sys.join(d,str_concat(str_int(sys.pid()),".a"))
+  ob:=sys.join(d,str_concat(str_int(sys.pid()),".b"))
+  ra:=proc.run_to(one,[],oa)
+  rb:=proc.run_to(two,[],ob)
+  outa:=read_file(oa)
+  outb:=read_file(ob)
+  k:=sys.unlink(oa)
+  k=sys.unlink(ob)
+  said:=[first("output",outa,outb),first("errors",plain(get(ra,1),a,sys.full(a)),plain(get(rb,1),b,sys.full(b)))]
+  ?get(ra,0)!=get(rb,0){said=push(said,str_join(["exit differs: ",get(ra,0)," | ",get(rb,0)],""))}
+  n:=0
+  %s~said{
+    ?s!=""{
+      r=sys.line(s)
+      n=n+1
+    }
+  }
+  ?n==0{
     r=sys.line("no difference")
     exit(0)
-  }
-  ?get(ra,1)!=get(rb,1){
-    r=sys.line(str_concat("output differs at ",first(get(ra,1),get(rb,1))))
-  }
-  ?get(ra,0)!=get(rb,0){
-    r=sys.line(str_join(["exit differs",get(ra,0),get(rb,0)]," "))
   }
   exit(1)
 }

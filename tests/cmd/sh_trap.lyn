@@ -1,6 +1,8 @@
 // expect: ok
-// limit: 20
-// #914: trap CMD EXIT runs when lyn sh ends, and when the exit builtin ends it.
+// limit: 30
+// #914: trap ACTION EXIT runs when lyn sh ends, and when exit ends it, also from a function. A second trap takes the place of the first,
+// trap - EXIT takes it away, and trap alone shows it. trap ACTION EXIT INT TERM keeps EXIT and says that the signals are not kept.
+// A subshell and a program that the shell starts do not run it: it is not in the environment.
 m/sh_trap
 i/sys
 i/proc
@@ -9,12 +11,22 @@ f/same(what:S,got:S,want:S)>I/io{
   print(str_join([what,"gave",got,"and not",want]," "))
   ^1
 }
+f/sh(me:S,s:S)>S/io{
+  r:=proc.run([me,"sh","-c",s],[],"",10000)
+  ^str_join([get(r,0),get(r,1)],"|")
+}
 f/main()>U/io{
   me:=sys.full("/proc/self/exe")
   bad:=0
-  end:=proc.run([me,"sh","-c","trap \"echo trapped\" EXIT; echo hi"],[],"",10000)
-  bad=bad+same("end",get(end,1),"hi\ntrapped\n")
-  bye:=proc.run([me,"sh","-c","trap \"echo trapped\" EXIT; echo hi; exit 3"],[],"",10000)
-  bad=bad+same("exit",str_join([get(bye,0),get(bye,1)],"|"),"3|hi\ntrapped\n")
+  bad=bad+same("end",sh(me,"trap \"echo trapped\" EXIT; echo hi"),"0|hi\ntrapped\n")
+  bad=bad+same("exit",sh(me,"trap \"echo trapped\" EXIT; echo hi; exit 3"),"3|hi\ntrapped\n")
+  bad=bad+same("function",sh(me,"f() { exit 5; }; trap \"echo out\" EXIT; f"),"5|out\n")
+  bad=bad+same("second",sh(me,"trap \"echo a\" EXIT; trap \"echo b\" EXIT; echo hi"),"0|hi\nb\n")
+  bad=bad+same("taken away",sh(me,"trap \"echo a\" EXIT; trap - EXIT; echo hi"),"0|hi\n")
+  bad=bad+same("shown",sh(me,"trap \"echo a\" EXIT; trap; trap - EXIT"),"0|trap -- 'echo a' EXIT\n")
+  bad=bad+same("signals",sh(me,"trap \"echo bye\" EXIT INT TERM; echo $?"),"0|sh: trap: only EXIT (0) is kept, not INT TERM\n1\nbye\n")
+  bad=bad+same("subshell",sh(me,"trap \"echo T\" EXIT; (echo sub; exit 2); echo after $?"),"0|sub\nafter 2\nT\n")
+  bad=bad+same("environment",sh(me,"trap \"echo T\" EXIT; env | grep -c LYN_SH_EXIT; echo after"),"0|0\nafter\nT\n")
+  bad=bad+same("child",sh(me,str_join(["trap \"echo T\" EXIT; ",me," sh -c \"echo child\"; echo after"],"")),"0|child\nafter\nT\n")
   ?bad==0{print("ok")}
 }
