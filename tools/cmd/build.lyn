@@ -2,8 +2,8 @@ m/build
 i/sys
 i/proc
 i/x86
-/// build [--windows | --linux] [OUT]   this checkout of Lyn, by itself and with nothing else, for the system where it runs or for the
-/// other one: the bytes are the same. OUT is target/debug/lyn, or target/lyn.exe for Windows
+/// build [-g] [--windows | --linux] [OUT]   this checkout of Lyn, by itself and with nothing else, for the system where it runs or for the
+/// other one: the bytes are the same. OUT is target/debug/lyn, or target/lyn.exe for Windows. -g: with the names of its functions, for gdb and perf (Linux)
 /// It needs a Lyn that runs: the one that is there, or any other (lyn build in this folder).
 f/main()>U/io,fs{
   here:=str_contains(sys.full("/proc/self/exe"),".exe")
@@ -12,7 +12,9 @@ f/main()>U/io,fs{
   %s~args(){
     ?s=="--windows"{win=true}:{?s=="--linux"{win=false}:{given=push(given,s)}}
   }
-  p:=sys.names(sys.known(given,"",""),"")
+  known:=sys.known(given,"g","")
+  ?str_contains(sys.flags(known),"g")==true{x86.ask_names()}
+  p:=sys.names(known,"")
   ?file_exists("src/lyn.txt")==false{r:=sys.fail("run it in the folder of Lyn, where src/lyn.txt is")}
   out:="target/debug/lyn"
   ?win==true{out="target/lyn.exe"}

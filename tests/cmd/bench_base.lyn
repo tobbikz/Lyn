@@ -1,16 +1,34 @@
 // expect: ok
-// limit: 90
-// #795: bench --save keeps a baseline, and bench --compare says noise or change.
+// limit: 60
+// #795: bench --save keeps the runs of each program, and bench --compare says change (slower, faster) or noise by the rule of tools/cmd/bench.lyn.
+// It works in a folder of its own and never on target/bench-base.txt of the checkout.
 m/bench_base
 i/sys
 i/proc
 f/main()>U/io,fs{
   me:=sys.full("/proc/self/exe")
-  save:=proc.run([me,"bench","--save"],[],"",80000)
+  d:=sys.own_tmp("bench_base")
+  dir:=sys.join(d,"programs")
+  ok:=sys.mkdirs(dir)
+  w:=write_file(sys.join(dir,"nap.lyn"),"m/nap\ni/sys\nf/main()>U/io{\n  r:=sys.sleep_ms(30)\n}\n")
+  base:=sys.join(d,"base")
   bad:=0
-  ?get(save,0)!="0"{bad=1 print(get(save,1))}
-  cmp:=proc.run([me,"bench","--compare"],[],"",80000)
-  ?get(cmp,0)!="0"{bad=1 print(get(cmp,1))}
-  ?str_contains(get(cmp,1),"noise")==false and str_contains(get(cmp,1),"change")==false{bad=1 print(get(cmp,1))}
+  save:=proc.run([me,"bench","3","--save","--base",base,"--dir",dir],[],"",30000)
+  ?get(save,0)!="0"{bad=1 print(str_concat("save: ",get(save,1)))}
+  rows:=str_split(read_file(base),"\n")
+  ?len(str_split(get(rows,0)," "))!=4 or str_find(get(rows,0),"nap ")!=0{bad=1 print(str_concat("saved: ",get(rows,0)))}
+  /// what no run of now can be beside: far below, far above, and all around
+  w=write_file(base,"nap 1 1 1\n")
+  slow:=proc.run([me,"bench","3","--compare","--base",base,"--dir",dir],[],"",30000)
+  ?get(slow,0)!="1" or str_contains(get(slow,1),"slower")==false{bad=1 print(str_concat("slower: ",get(slow,1)))}
+  w=write_file(base,"nap 5000 5000 5000\n")
+  fast:=proc.run([me,"bench","3","--compare","--base",base,"--dir",dir],[],"",30000)
+  ?get(fast,0)!="0" or str_contains(get(fast,1),"faster")==false{bad=1 print(str_concat("faster: ",get(fast,1)))}
+  w=write_file(base,"nap 1 30 5000\n")
+  wide:=proc.run([me,"bench","3","--compare","--base",base,"--dir",dir],[],"",30000)
+  ?get(wide,0)!="0" or str_contains(get(wide,1),"noise")==false{bad=1 print(str_concat("noise: ",get(wide,1)))}
+  none:=proc.run([me,"bench","--compare","--base",sys.join(d,"no-such"),"--dir",dir],[],"",30000)
+  ?get(none,0)!="2"{bad=1 print(str_concat("no base: ",get(none,1)))}
+  gone:=sys.remove_tree(d)
   ?bad==0{print("ok")}
 }
