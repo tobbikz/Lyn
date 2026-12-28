@@ -697,6 +697,7 @@ gr_run:					/* rdi job, esi fd > rax */
 	movl	%esi, %r12d
 	xorl	%r14d, %r14d
 	xorl	%r15d, %r15d
+	movq	$0, gr_end(%rip)		/* gr_seen stays: -- also comes between files */
 	movq	104(%rbx), %rbp
 	testq	%rbp, %rbp
 	jne	1f
@@ -767,7 +768,13 @@ gr_run:					/* rdi job, esi fd > rax */
 	testq	%rax, %rax
 	jl	.Lgr_bad
 	je	.Lgr_done
-	movq	%rax, %r12
+	/* gr_end was in the piece before: it touches this one only when it was its end */
+	cmpq	%r13, gr_end(%rip)
+	jne	1f
+	movq	%rax, gr_end(%rip)
+	jmp	2f
+1:	movq	$0, gr_end(%rip)
+2:	movq	%rax, %r12
 	movq	%rax, 104(%rbp)
 	movq	%rdx, %r13
 	cmpq	$0, 112(%rbx)
@@ -845,6 +852,7 @@ gr_run:					/* rdi job, esi fd > rax */
 	pushq	%r13
 	subq	$8, %rsp
 	movq	%rsi, %r13
+	call	gr_sep				/* #811: -- between groups that -A does not join */
 	cmpq	$0, 112(%rbx)
 	je	1f
 	testb	$2, (%rbx)
@@ -930,6 +938,7 @@ gr_run:					/* rdi job, esi fd > rax */
 	cmpq	%r13, %rdi
 	jb	2b
 3:	movq	%rdi, %r13
+	movq	%r13, gr_end(%rip)
 	movb	$'-', 112(%rbp)
 	cmpq	$0, 64(%rbp)
 	jne	4f
@@ -1120,7 +1129,32 @@ h_io_grep:
 	addq	$24, %rsp
 	jmp	sp_int
 
+/* #811: a group that -A does not join the one before it starts with -- */
+	.type	gr_sep, @function
+gr_sep:
+	cmpq	$0, 72(%rbx)
+	je	9f
+	cmpq	$0, gr_seen(%rip)
+	je	8f
+	cmpq	gr_end(%rip), %r12
+	jbe	8f
+	pushq	%rdi
+	pushq	%rsi
+	leaq	g_sep(%rip), %rdi
+	movl	$3, %esi
+	call	ob_put
+	popq	%rsi
+	popq	%rdi
+8:	movq	$1, gr_seen(%rip)
+	movq	%r13, gr_end(%rip)
+9:	ret
+	.size	gr_sep, .-gr_sep
+
 	.section .rodata
 	.globl	n_io_grep
 n_io_grep: .string "io_grep"
 g_room:	.string	"lyn: no memory is left\n"
+g_sep:	.string	"--\n"
+	.bss
+gr_seen: .skip 8
+gr_end:	.skip 8
