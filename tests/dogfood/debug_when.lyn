@@ -14,7 +14,7 @@ f/main()>U/io,fs{
   t=write_file(file,"m/a\nf/main()>U/io{\n  n:=2\n  print(n)\n}\n")
   yes:=get(proc.run([me,"debug",file],[],"b 4 n==2\nc\np n\nq\n",20000),1)
   bad:=get(proc.run([me,"debug",file],[],"b 4 n\nc\nq\n",20000),1)
-  good:=str_contains(no,"a.lyn:4")==false and str_contains(no,"0\n") and str_contains(yes,"a.lyn:4") and str_contains(yes,"n = 2") and str_contains(bad,"not yes or no")
+  good:=str_contains(no,"a.lyn:4")==false and str_contains(no,"\n(lyn) 0\n") and str_contains(yes,"a.lyn:4") and str_contains(yes,"n = 2") and str_contains(bad,"not yes or no")
   /// the line of a long loop: n is made before the loop, i after it
   loop:=sys.join(d,"loop.lyn")
   t=write_file(loop,"m/loop\nf/main()>U/io{\n  n:=0\n  %i~range(0,5){\n    n=i\n    print(n)\n  }\n}\n")
