@@ -1,0 +1,177 @@
+m/doc
+i/sys
+/// doc NAME [-a] | doc NAME.FUNCTION | doc --find TEXT   the /// of a module: what it is, then each public function and type with its own
+///   NAME is found as i/NAME finds it: a file, NAME.lyn here, in src/ of the project (the nearest folder up with a main.lyn), in std/, in src/lang/.
+///   -a shows the private functions (f/) too. --find prints every public signature (.f/) with TEXT in it, of std/, src/lang/ and the project, with its file and
+///   line. A module that is not there, a function that is not in it, or nothing found: a word on stderr and exit 1.
+f/root()>S/io{
+  r:=env_get("LYN_ROOT")
+  ?r!=""{^r}
+  me:=sys.full("/proc/self/exe")
+  ^str_slice(me,0,str_find(me,"/target/"))
+}
+/// the folder of the project of the folder d: the nearest one up with a main.lyn, "" when there is none
+f/project(d:S)>S/io,fs{
+  @d!="" and d!="/"{
+    ?file_exists(sys.join(d,"main.lyn")){^d}
+    up:=sys.folder(d)
+    ?up==d{^""}
+    d=up
+  }
+  ^""
+}
+/// the folders a module is looked for in, in order
+f/places()>L[S]/io,fs{
+  here:=sys.cwd()
+  out:=[here]
+  p:=project(here)
+  ?p!=""{out=push(out,sys.join(p,"src"))}
+  out=push(out,sys.join(root(),"std"))
+  ^push(out,sys.join(root(),"src/lang"))
+}
+/// a name that ends in .lyn: str_find gives -1 for one that has no .lyn, which is str_len-4 of a name of 3 letters
+f/is_lyn(s:S)>B{^str_len(s)>4 and str_find(s,".lyn")==str_len(s)-4}
+f/file_of(name:S)>S/io,fs{
+  ?str_contains(name,"/") or is_lyn(name){
+    ?file_exists(name){^name}
+    ^""
+  }
+  %d~places(){
+    p:=sys.join(d,str_concat(name,".lyn"))
+    ?file_exists(p){^p}
+  }
+  ^""
+}
+f/decl(s:S)>B{^str_find(s,".f/")==0 or str_find(s,"f/")==0 or str_find(s,"r/")==0 or str_find(s,"e/")==0}
+/// what is written up to the body: the signature of a function, the whole line of a type
+f/head(s:S)>S{
+  ?str_find(s,"r/")==0 or str_find(s,"e/")==0{^str_trim(s)}
+  b:=str_find(s,"{")
+  ?b<0{^str_trim(s)}
+  ^str_trim(str_slice(s,0,b))
+}
+/// the name of a declaration: after the / and up to ( or {
+f/name_of(s:S)>S{
+  a:=str_find(s,"/")+1
+  i:=a
+  @i<str_len(s){
+    c:=str_slice(s,i,i+1)
+    ?c=="(" or c=="{" or c==" "{^str_slice(s,a,i)}
+    i=i+1
+  }
+  ^str_slice(s,a,i)
+}
+/// the docs of a file: [module doc, then for each declaration: its head, its docs joined by \n, its line, its name, public or not]
+f/parse(path:S)>L/io,fs{
+  lines:=str_split(read_file(path),"\n")
+  top:=[]
+  items:=[]
+  docs:=[]
+  seen:=false
+  i:=0
+  %s~lines{
+    i=i+1
+    ?str_find(s,"///")==0{
+      docs=push(docs,str_trim(str_slice(s,3,str_len(s))))
+    }:{
+      ?decl(s){
+        ?seen==false and len(top)==0 and len(docs)>0{
+          /// the first block before the first declaration is of the module
+          top=docs
+          docs=[]
+        }
+        seen=true
+        items=push(items,[head(s),str_join(docs,"\n"),str_int(i),name_of(s),str_find(s,"f/")!=0])
+        docs=[]
+      }:{
+        ?seen==false and len(top)==0 and len(docs)>0 and str_trim(s)==""{
+          top=docs
+          docs=[]
+        }
+        ?str_trim(s)!="" or seen{docs=[]}
+      }
+    }
+  }
+  ^[str_join(top,"\n"),items]
+}
+f/say(xs:S,pad:S)>I/io{
+  r:=0
+  ?xs==""{^r}
+  %l~str_split(xs,"\n"){r=sys.line(str_concat(pad,l))}
+  ^r
+}
+f/module_of(path:S)>S/io,fs{
+  %l~str_split(read_file(path),"\n"){?str_find(l,"m/")==0{^str_trim(str_slice(l,2,str_len(l)))}}
+  ^sys.base(path)
+}
+f/show(path:S,all:B,only:S)>I/io,fs{
+  got:=parse(path)
+  n:=0
+  r:=0
+  ?only==""{
+    r=sys.line(str_join(["module ",module_of(path),"  (",path,")"],""))
+    r=say(get(got,0),"  ")
+  }
+  %it~get(got,1){
+    public:=get(it,4)
+    ?(only=="" and (public or all)) or (only!="" and get(it,3)==only){
+      ?only==""{r=sys.line("")}
+      r=sys.line(get(it,0))
+      r=say(get(it,1),"  ")
+      n=n+1
+    }
+  }
+  ^n
+}
+/// every .lyn of a folder, not below it
+f/lyns(d:S)>L[S]/io,fs{
+  out:=[]
+  ?sys.is_dir(d)==false{^out}
+  %x~sys.sort(sys.names_in(d),false){?is_lyn(x){out=push(out,sys.below(d,x))}}
+  ^out
+}
+f/find(text:S)>I/io,fs{
+  n:=0
+  r:=0
+  done:=map_new()
+  %d~places(){
+    %p~lyns(d){
+      ?map_or(done,p,0)==0{
+        done=map_set(done,p,1)
+        m:=module_of(p)
+        %it~get(parse(p),1){
+          h:=get(it,0)
+          ?str_contains(h,text) and str_find(h,".f/")==0{
+            r=sys.line(str_join([m,".",get(it,3),"  ",h,"  ",p,":",get(it,2)],""))
+            n=n+1
+          }
+        }
+      }
+    }
+  }
+  ^n
+}
+f/main()>U/io,fs{
+  a:=args()
+  use:="usage: lyn doc NAME [-a] | lyn doc NAME.FUNCTION | lyn doc --find TEXT"
+  ?len(a)==0{r:=sys.fail(use)}
+  ?get(a,0)=="--find"{
+    ?len(a)!=2 or get(a,1)==""{r:=sys.fail(use)}
+    ?find(get(a,1))==0{r:=sys.fail(str_join(["lyn doc: no signature has `",get(a,1),"`"],""))}
+    exit(0)
+  }
+  all:=false
+  ?len(a)==2 and get(a,1)=="-a"{all=true}:{?len(a)!=1{r:=sys.fail(use)}}
+  name:=get(a,0)
+  only:=""
+  /// NAME.FUNCTION, when NAME is not a file
+  dot:=str_find(name,".")
+  ?dot>0 and str_contains(name,"/")==false and is_lyn(name)==false{
+    only=str_slice(name,dot+1,str_len(name))
+    name=str_slice(name,0,dot)
+  }
+  path:=file_of(name)
+  ?path==""{r:=sys.fail(str_join(["lyn doc: there is no module `",name,"` here, in src/ of the project, in std/ or in src/lang/"],""))}
+  n:=show(path,all,only)
+  ?only!="" and n==0{r:=sys.fail(str_join(["lyn doc: ",module_of(path)," has no function or type `",only,"`"],""))}
+}
