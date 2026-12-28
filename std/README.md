@@ -11,6 +11,18 @@
 | `verify` | Verifiers that are ready, for what comes from outside — [VERIFY.md](../docs/VERIFY.md) |
 | `ai` | A question to a model of language; its answer is `Inf` |
 | `cli` | Typed `print_result` JSONL (#529) |
+| `pack` | Opens tar (with gzip, bzip2, zstd, xz), zip and `.deb`; `pack.bytes(kind,at,n)` opens gzip or DEFLATE in memory |
+| `deflate` | Makes gzip and DEFLATE: `deflate.gzip(at,n)`, `deflate.raw`, `deflate.gzip_text(s)`; `deflate.state()` to reuse one (#816) |
+| `unicode` | Unicode 16.0: `category`, `ccc`, `upper` `lower` `title` `fold` (full, with `ß` and final `Σ`), `nfc` `nfd` `nfkc` `nfkd` (#821) |
+| `set` | A set of texts: `add` `remove` `has` `size` `names`, `union` `intersection` `difference` `subset` `same` (#814) |
+| `omap` | A map ordered by its names: `put` `value` `remove`, `names` sorted, `first` `last` `after` `before` `between` in O(log n) (#814) |
+| `queue` | A queue of anything, first in first out: `put(q,[x])` `front` `pop` `take` `size`; it gives memory back (#814) |
+| `yaml` | YAML 1.2 to JSON text: `json(text)` one document, `docs(text)` all of them; `Err` with line and column, never a wrong value (#818) |
+| `xml` | XML 1.0 that checks it is well formed, with the DTD inside: `read` gives a `Node`, `attr` `child` `children`; UTF-8 only, no other files, no namespaces (#818) |
+| `retry` | Try again, with a wait that doubles (#819) |
+| `rate` | At most so many calls inside a window of milliseconds (#819) |
+| `cache` | Values that end after a time (#819) |
+| `jwt` | JWT HS256 and random tokens. Own cryptography, no outside review (#820) |
 
 Language core → [`../src/lang/`](../src/lang/).  
 Product law: [#530](https://github.com/tobbikz/Lyn/issues/530) — no Python/Rust product SSOT.

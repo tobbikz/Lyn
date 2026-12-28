@@ -1,0 +1,7 @@
+/// #583: to_int of an F that is not a number stops, as an I that overflows does, instead of giving -9223372036854775808
+m/to_int_nan
+f/main()>U/io{
+  z:=0.0
+  print(to_int(z/z))
+}
+// expect-err: E513: integer overflow: to_int of an F that is NaN or out of the I range (in fn to_int_nan.main) at to_int_nan.lyn:5

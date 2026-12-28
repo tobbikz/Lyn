@@ -29,8 +29,7 @@ process, goes on until `--stop`.
 - **macOS.** `std/x11.lyn` knows Linux and `std/w32.lyn` Windows, with the same functions; macOS needs its own,
   and the runtime too.
 - Native Wayland (XWayland works), several windows, input methods for Chinese, Japanese or
-  Korean, ligatures, colour emoji. Chinese, Japanese and Korean letters need a font the system has;
-  reading a collection was only tried with a Latin `.ttc`.
+  Korean, ligatures, colour emoji. Chinese, Japanese and Korean letters need a font the system has. Noto Sans CJK, a `.ttc` of CFF outlines, draws them.
 - Fonts: DejaVu, Noto or Liberation from the system. The `theme` operation is accepted but does
   not change the family.
 

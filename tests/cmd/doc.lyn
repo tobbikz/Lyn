@@ -1,0 +1,66 @@
+// expect: doc: 0 module shape  (P/p/src/shape.lyn)|  Shapes and their areas.|  Only squares for now.||r/Sq{s:I}|  A square of side s.||.f/area(q:Sq)>I|  The area of q.|  Of a whole square.||.f/name() > S
+// expect: -a: 0 ...|.f/area(q:Sq)>I|  The area of q.|  Of a whole square.||f/helper()>I||.f/name() > S
+// expect: one: 0 .f/area(q:Sq)>I|  The area of q.|  Of a whole square.
+// expect: from a test: 0 module shape  (P/p/src/shape.lyn)
+// expect: beside comes first: 0 module shape  (P/p/tests/shape.lyn)
+// expect: find: 0 shape.area  .f/area(q:Sq)>I  P/p/src/shape.lyn:11
+// expect: find private: 1 lyn doc: no signature has `helper`
+// expect: std: 0 module str  (R/std/str.lyn)
+// expect: std find: 0 str.letter  .f/letter(s:S,i:I)>I  R/std/str.lyn
+// expect: no module: 1 lyn doc: there is no module `nope` here, in src/ of the project, in std/ or in src/lang/
+// expect: no function: 1 lyn doc: shape has no function or type `nope`
+// expect: nothing: 1 usage: lyn doc NAME [-a] | lyn doc NAME.FUNCTION | lyn doc --find TEXT
+// limit: 60
+// #800: lyn doc prints the /// of a module (its own, then each public function and type), finds the module as i/ does, and --find searches the
+// public signatures.
+m/doc_test
+i/sys
+i/proc
+f/inside(d:S,argv:L[S])>L[S]/io,ffi{
+  was:=sys.cwd()
+  r:=ffi_call(ffi_sym(0,"chdir"),[d])
+  out:=proc.run(argv,[],"",40000)
+  r=ffi_call(ffi_sym(0,"chdir"),[was])
+  ^out
+}
+/// the code and what it said, on one line, with the folders as P and R
+f/said(r:L[S],d:S,root:S)>S{
+  s:=str_trim(get(r,1))
+  s=str_replace(s,d,"P")
+  s=str_replace(s,root,"R")
+  ls:=[]
+  %l~str_split(s,"\n"){
+    ?str_find(l,"lyn: ")==0{l=str_slice(l,5,str_len(l))}
+    ls=push(ls,l)
+  }
+  ^str_join([get(r,0),str_join(ls,"|")]," ")
+}
+f/main()>U/io,fs,ffi{
+  me:=sys.full("/proc/self/exe")
+  root:=env_get("LYN_ROOT")
+  d:=sys.join(sys.own_tmp("doc"),str_int(sys.pid()))
+  p:=sys.join(d,"p")
+  ok:=sys.mkdirs(sys.join(p,"src"))
+  ok=sys.mkdirs(sys.join(p,"tests"))
+  w:=write_file(sys.join(p,"main.lyn"),"m/main\ni/shape\nf/main()>U/io{print(shape.name())}\n")
+  w=write_file(sys.join(p,"src/shape.lyn"),str_join(["m/shape","i/sys","","/// Shapes and their areas.","/// Only squares for now.","","/// A square of side s.","r/Sq{s:I}","/// The area of q.","/// Of a whole square.",".f/area(q:Sq)>I{^q.s*q.s}","f/helper()>I{^1}","/// A word that is of nothing, as a line comes after it.","",".f/name() > S {","  ^\"shape\"","}",""],"\n"))
+  print(str_concat("doc: ",said(inside(p,[me,"doc","shape"]),d,root)))
+  a:=said(inside(p,[me,"doc","shape","-a"]),d,root)
+  print(str_concat("-a: 0 ...|",str_slice(a,str_find(a,".f/area"),str_len(a))))
+  print(str_concat("one: ",said(inside(p,[me,"doc","shape.area"]),d,root)))
+  t:=said(inside(sys.join(p,"tests"),[me,"doc","shape"]),d,root)
+  print(str_concat("from a test: ",str_slice(t,0,str_find(t,"|"))))
+  w=write_file(sys.join(p,"tests/shape.lyn"),"m/shape\n.f/x()>I{^1}\n")
+  t=said(inside(sys.join(p,"tests"),[me,"doc","shape"]),d,root)
+  print(str_concat("beside comes first: ",str_slice(t,0,str_find(t,"|"))))
+  print(str_concat("find: ",said(inside(p,[me,"doc","--find","(q:Sq)"]),d,root)))
+  print(str_concat("find private: ",said(inside(p,[me,"doc","--find","helper"]),d,root)))
+  s:=said(inside(p,[me,"doc","str"]),d,root)
+  print(str_concat("std: ",str_slice(s,0,str_find(s,"|"))))
+  f:=said(inside(p,[me,"doc","--find","letter(s:S,i:I)"]),d,root)
+  print(str_concat("std find: ",str_slice(f,0,str_find(f,".lyn:")+4)))
+  print(str_concat("no module: ",said(inside(p,[me,"doc","nope"]),d,root)))
+  print(str_concat("no function: ",said(inside(p,[me,"doc","shape.nope"]),d,root)))
+  print(str_concat("nothing: ",said(inside(p,[me,"doc"]),d,root)))
+  gone:=sys.remove_tree(d)
+}

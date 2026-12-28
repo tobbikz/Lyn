@@ -141,9 +141,9 @@ There is one way to run: each function becomes machine code at its first call. T
 | **check** | `lyn --check file.lyn` | “Does this type-check?” — no run | Type / effect check only |
 | **fmt** | `lyn --fmt file.lyn` | Put the spaces in order | Only spaces change; comments stay; Lyn reads the result again before it prints it |
 | **AOT** | `lyn --aot in.lyn -o bin` | Build a real binary ahead of time | This binary and the program, already machine code, in one file of about 530 KB that needs nothing |
-| **as** | `lyn as -o out a.S b.S` | Assemble and link | x86-64, AT&T syntax, static Linux program |
+| **as** | `lyn as -o out a.S b.S` | Assemble and link | x86-64, AT&T syntax, static Linux program. `-g` writes the names of the functions (`.symtab`, locals first); `lyn build -g` makes Lyn itself so, for gdb and perf. Only for Linux: with `--windows` it is an error |
 | **harness** | `lyn harness …` | Talk to peers / agents on the wire | INTENT / `lyn_ir` — not prose |
-| **hot-patch** | `lyn --hot-patch base patch` | “What would this patch change?” — no run | Checks the patch and counts the functions that change |
+| **hot-patch** | `lyn --hot-patch base patch` | “What would this patch change?” — no run | Checks the patch, including that each function keeps the type it gives (`L[I]` stays `L[I]`), and counts the functions that change |
 
 ```bash
 lyn "$LYN_VAULT/corpus/hello.lyn"
@@ -209,6 +209,13 @@ f/main()>U/io{n:=0@n<3{n=(n+1)}?n==3{print("looped")}:{print("fail")}}
 | `std/` | Library in Lyn: TLS, network, archives, the assembler (`x86.lyn`), … |
 | `tools/cmd/` | One file for each `lyn NAME` |
 
+`lyn new NAME` makes a project, whole or not at all, and writes nothing if `NAME` is already there: `README.md`, `main.lyn` (it only starts and calls `greet.hello`),
+`src/greet.lyn` (one module for each concern), `tests/greet.lyn` (one `.lyn` for each test, `lyn qa tests` runs them) and `tools/hello.lyn` (one file for each
+command). `i/greet` finds `src/greet.lyn` from any file of the project: the project is the nearest folder up with a `main.lyn`. `lyn guide projects` says why.
+
+`lyn code FILE NAME` prints the machine code of one function, 16 bytes a row, and the Lyn file and line where the code of each line begins; `NAME` may be
+`module.name` when more modules have it. It prints bytes, not the names of the instructions.
+
 ```mermaid
 flowchart TB
   FE[src/front] --> Host[src/host]
@@ -222,7 +229,7 @@ flowchart TB
 
 | Pillar | Reality |
 |--------|---------|
-| **Language** | `.lyn` → parse → check → machine code |
+| **Language** | `.lyn` → parse → check → machine code. `wrapping_add`, `wrapping_sub` and `wrapping_mul` wrap; `+` still gives `E513` |
 | **Law** | Effects · `@pre/@post/@fuel` · E### · epistemic lattice |
 | **Wire** | `lyn harness` INTENT · prose → **E540** · fleets |
 | **Runtime** | Asm FE (`src/front` · `src/host`) — **no** Rust under `crates/` (**F-ASM-99**) |
