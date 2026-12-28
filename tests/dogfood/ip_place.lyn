@@ -1,0 +1,33 @@
+/// ip.place writes the port with its highest byte first, as connect wants, for v4 and v6
+m/ip_place
+i/ip
+f/show(s:S,port:I)>U/io{
+  p:=ip.place(ip.parse(s),port)
+  b:=get(p,0)
+  n:=get(p,1)
+  at:=4
+  last:=7
+  ?n==28{
+    at=8
+    last=23
+  }
+  w:=[str_int(n),str_int(ffi_get(b,0,2)),str_int(mem_be(b,2,2)),str_int(mem_be(b,2,1)),str_int(mem_be(b,3,1))]
+  w=push(w,str_int(mem_be(b,at,1)))
+  w=push(w,str_int(mem_be(b,last,1)))
+  print(str_join(w," "))
+  ffi_free(b)
+}
+f/main()>U/io{
+  show("10.0.0.7",4660)
+  show("127.0.0.1",53)
+  show("1.2.3.4",65535)
+  show("1.2.3.4",0)
+  show("fe80::1",4660)
+  show("fe80::1",443)
+}
+// expect: 16 2 4660 18 52 10 7
+// expect: 16 2 53 0 53 127 1
+// expect: 16 2 65535 255 255 1 4
+// expect: 16 2 0 0 0 1 4
+// expect: 28 10 4660 18 52 254 1
+// expect: 28 10 443 1 187 254 1

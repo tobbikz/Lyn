@@ -1,0 +1,191 @@
+m/rigor
+i/sys
+i/pattern
+/// rigor PR.md [ISSUE.md...]    the gate of AGENTS.md for the body of a pull request: 0 when it passes, 1 when not, 2 when it cannot read
+/// It fails unless the body has: the six sections of .github/pull_request_template.md (Summary, Measured, Merge with main, Limits,
+/// Issues, Test plan); a checklist, one line per criterion (- [x] met, - [ ] not met), and in it each criterion of each ISSUE.md word for
+/// word (small or capital letters, * _ ` and the point at the end do not count), with its evidence after it, and an ISSUE.md without
+/// criteria fails too: they are written in the issue first; a #number under Issues;
+/// that the new test fails before and passes after; the gates that ran (qa, bench, lint); each point under Limits broken, or saying Blocked: and why it cannot be now;
+/// and no bare 100 %, 1:1, clone, "it is safe" or "all done", unless a line of the body begins with Bar: or that line says not.
+///   gh issue view 818 --repo tobbikz/Lyn --json body -q .body > 818.md && lyn rigor pr.md 818.md
+
+f/ch(s:S,i:I)>I{
+  ?i<0 or i>=str_len(s){^0}
+  ^str_code(s,i)/8
+}
+f/lead(s:S)>I{
+  k:=0
+  @ch(s,k)==32 or ch(s,k)==9{k=k+1}
+  ^k
+}
+/// a line of a checklist: [" " or "x", its text], or [] when it is not one
+f/item(l:S)>L[S]{
+  k:=lead(l)
+  c:=ch(l,k)
+  ?c!=45 and c!=42{^[]}
+  k=k+1
+  @ch(l,k)==32 or ch(l,k)==9{k=k+1}
+  ?ch(l,k)!=91 or ch(l,k+2)!=93{^[]}
+  m:=ch(l,k+1)
+  ?m!=32 and m!=120 and m!=88{^[]}
+  k=k+3
+  @ch(l,k)==32 or ch(l,k)==9{k=k+1}
+  ?k>=str_len(l){^[]}
+  ?m==32{^[" ",str_slice(l,k,str_len(l))]}
+  ^["x",str_slice(l,k,str_len(l))]
+}
+/// # to ###### and then a space, as Markdown has it (#12 at the start of a line is not one)
+f/heading(l:S)>B{
+  k:=lead(l)
+  n:=0
+  @ch(l,k)==35{
+    k=k+1
+    n=n+1
+  }
+  ^n>=1 and n<=6 and (ch(l,k)==32 or ch(l,k)==9 or k>=str_len(l))
+}
+/// no * _ `, one space between words, small letters, no point at the end
+f/norm(s:S)>S{
+  s=str_replace(str_replace(str_replace(str_replace(s,"*",""),"_",""),"`",""),"\t"," ")
+  ws:=[]
+  %w~str_split(s," "){?w!=""{ws=push(ws,w)}}
+  s=str_lower(str_join(ws," "))
+  @str_len(s)>0 and ch(s,str_len(s)-1)==46{s=str_slice(s,0,str_len(s)-1)}
+  ^s
+}
+/// a line goes with the item above it when it is not empty, not an item, not a heading, and further in
+f/more(l:S,ind:I)>B{
+  ?str_trim(l)==""{^false}
+  ?len(item(l))>0 or heading(l){^false}
+  ^lead(l)>ind
+}
+/// each item with the lines under it: its mark (" " or "x") and then its text, as norm makes it
+f/items(lines:L[S])>L[S]{
+  out:=[]
+  i:=0
+  @i<len(lines){
+    it:=item(get(lines,i))
+    ?len(it)==0{i=i+1}:{
+      ind:=lead(get(lines,i))
+      body:=[get(it,1)]
+      j:=i+1
+      @j<len(lines) and more(get(lines,j),ind){
+        body=push(body,get(lines,j))
+        j=j+1
+      }
+      out=push(out,str_concat(get(it,0),norm(str_join(body," "))))
+      i=j
+    }
+  }
+  ^out
+}
+/// the item has the criterion word for word (as norm makes both): copy the line of the issue, then put the evidence after it
+f/covers(crit:S,it:S)>B{^str_find(it,crit)>=0}
+f/has(re:S,s:S)>B/io{
+  p:=pattern.make(re,"i")
+  r:=pattern.has(p,s)
+  f:=pattern.free(p)
+  ^r
+}
+/// the lines under the first heading that re matches, up to the next heading; [] without that heading
+f/section(lines:L[S],re:S)>L[S]/io{
+  out:=[]
+  inside:=false
+  found:=false
+  %l~lines{
+    ?heading(l){
+      inside=(found==false) and has(re,str_trim(l))
+      ?inside{found=true}
+    }:{?inside{out=push(out,l)}}
+  }
+  ^out
+}
+/// the criteria of an issue: the checklist under "Acceptance criteria", or of all of it when it has no such heading
+f/criteria(text:S)>L[S]/io{
+  lines:=str_split(text,"\n")
+  sec:=section(lines,"^#+\\s*acceptance criteria")
+  ?len(sec)==0{sec=lines}
+  out:=[]
+  %l~sec{
+    it:=item(l)
+    ?len(it)>0{out=push(out,norm(get(it,1)))}
+  }
+  ^out
+}
+f/check(text:S,issues:L[S],names:L[S])>L[S]/io{
+  errs:=[]
+  lines:=str_split(text,"\n")
+  %h~["Summary","Measured","Merge with main","Limits","Issues","Test plan"]{
+    re:=str_concat("^#+\\s*",str_lower(h))
+    ?h=="Limits"{re="^#+\\s*(limits?|l[ií]mites?)\\b"}
+    found:=false
+    %l~lines{?heading(l) and has(re,str_trim(l)){found=true}}
+    ?found==false{errs=push(errs,str_join(["no section ## ",h," (see .github/pull_request_template.md)"],""))}
+  }
+  marked:=items(lines)
+  ?len(marked)==0{errs=push(errs,"no checklist: one line per criterion, - [x] met or - [ ] not met, with its evidence")}
+  i:=0
+  @i<len(issues){
+    cs:=criteria(get(issues,i))
+    ?len(cs)==0{errs=push(errs,str_concat(get(names,i),": no acceptance criteria: write them in the issue first (.github/ISSUE_TEMPLATE/issue.md)"))}
+    %c~cs{
+      ok:=false
+      %m~marked{?covers(c,str_slice(m,1,str_len(m))){ok=true}}
+      ?ok==false{errs=push(errs,str_join([get(names,i),": criterion not in the checklist: ",c],""))}
+    }
+    i=i+1
+  }
+  refs:=false
+  %l~section(lines,"^#+\\s*issues\\b"){?has("#[0-9]+",l){refs=true}}
+  ?refs==false{errs=push(errs,"no #number under ## Issues: which issues this closes")}
+  ?has("fail(s|ed)?\\s+(on|before|against)|fail[- ]before|fallan?\\s+(en|antes|contra)|falla\\s+antes",text)==false{errs=push(errs,"no evidence that the new test fails before the change (on main, or the commit before)")}
+  ?has("pass(es|ed)?\\s+(here|after|on|now)|pass[- ]after|prints?\\s+`?ok|pasan?\\s+(ahora|aqu[ií]|despu[eé]s)",text)==false{errs=push(errs,"no evidence that the test passes after the change")}
+  ?has("\\b(qa|test suite|lint|bench|benchmark)\\b",text)==false{errs=push(errs,"no gates named (qa / bench / lint)")}
+  ?has("\\b(limits?|l[ií]mites?|not proved|sin probar|no probado|not done|not met|no cumple)\\b",text)==false{errs=push(errs,"no limits: say what it does not do and what was not proved")}
+  %l~section(lines,"^#+\\s*(limits?|l[ií]mites?)\\b"){
+    ?has("^\\s*[-*]\\s+",l) and has("\\b(blocked|bloqueado)\\s*:",l)==false{errs=push(errs,str_concat("limit left open: break it, or say Blocked: and why it cannot be now: ",str_slice(str_trim(l),0,100)))}
+  }
+  bar:=false
+  %l~lines{?str_slice(str_trim(l),0,4)=="Bar:"{bar=true}}
+  n:=0
+  %l~lines{
+    n=n+1
+    ?bar==false and has("(\\b100\\s*%|\\bterminad[oa]\\b|\\b1:1\\b|\\bclone?\\b|\\bit is safe\\b|\\bes seguro\\b|\\ball done\\b)",l) and has("\\b(not|never|no|nunca|sin|ni)\\b",l)==false{
+      errs=push(errs,str_join(["line ",str_int(n),": bare claim without a named bar: ",str_slice(str_trim(l),0,100)],""))
+    }
+  }
+  ^errs
+}
+f/main()>U/io,fs{
+  a:=args()
+  ?len(a)<1 or get(a,0)=="-h" or get(a,0)=="--help"{
+    r:=sys.say("rigor PR.md [ISSUE.md...]")
+    exit(2)
+  }
+  %p~a{
+    ?file_exists(p)==false{
+      r:=sys.say(str_concat("rigor: cannot read ",p))
+      exit(2)
+    }
+  }
+  issues:=[]
+  names:=[]
+  i:=1
+  @i<len(a){
+    issues=push(issues,read_file(get(a,i)))
+    names=push(names,get(a,i))
+    i=i+1
+  }
+  text:=read_file(get(a,0))
+  errs:=check(text,issues,names)
+  %e~errs{r:=sys.line(str_concat("FAIL ",e))}
+  ?len(errs)>0{
+    r:=sys.line(str_join(["rigor: FAIL (",str_int(len(errs)),") ",get(a,0)],""))
+    exit(1)
+  }
+  all:=items(str_split(text,"\n"))
+  open:=0
+  %m~all{?str_slice(m,0,1)==" "{open=open+1}}
+  r:=sys.line(str_join(["rigor: PASS ",get(a,0)," (criteria lines: ",str_int(len(all)),", not met stated: ",str_int(open),")"],""))
+}

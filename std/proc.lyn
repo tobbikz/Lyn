@@ -248,6 +248,51 @@ f/finish(p:L[I],ms:I)>L[S]/io{
   r=ci("close",[get(b,1)])
   ^finish([pid,get(b,0)],0)
 }
+/// run a program to its end: `input` is its standard input, its output goes to the file `out` and its errors to the file `err`, any size.
+/// How it ended; more than `ms` milliseconds: it is killed and ends with 124; 0 is no limit
+.f/run_files(argv:L[S],env:L[S],input:S,out:S,err:S,ms:I)>I/io{
+  table:=pointers(argv)
+  in:=ci("memfd_create",["in",0])
+  r:=0
+  t:=input
+  k:=1
+  @str_len(t)>0{
+    k=c("write",[in,t,str_len(t)])
+    ?k<=0{t=""}:{t=str_slice(t,k,str_len(t))}
+  }
+  r=c("lseek",[in,0,0])
+  pid:=ci("fork",[])
+  ?pid==0{
+    r=c("prctl",[1,9])
+    o:=ci("open",[out,577,384])
+    e:=ci("open",[err,577,384])
+    ?o<0 or e<0{r=c("_exit",[126])}
+    r=ci("dup2",[in,0])
+    r=ci("dup2",[o,1])
+    r=ci("dup2",[e,2])
+    r=become(argv,env,table)
+  }
+  r=ci("close",[in])
+  st:=ffi_mem(8)
+  t0:=now_ms()
+  late:=false
+  w:=ci("waitpid",[pid,st,1])
+  @w==0{
+    ?ms>0 and now_ms()-t0>ms{
+      late=true
+      r=ci("kill",[pid,9])
+      w=ci("waitpid",[pid,st,0])
+    }:{
+      r=c("usleep",[2000])
+      w=ci("waitpid",[pid,st,1])
+    }
+  }
+  v:=ffi_get(st,0,4)
+  r=ffi_free(st)
+  ?late==true{^124}
+  ?v-v/128*128!=0{^128+v-v/128*128}
+  ^v/256-v/65536*256
+}
 /// a program that goes on without us, in a group of its own; output and errors go to `path`: its process
 .f/leave(argv:L[S],env:L[S],path:S)>I/io{
   table:=pointers(argv)

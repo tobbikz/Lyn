@@ -424,7 +424,13 @@ gc_grow:
 	subq	%r14, %rax
 	shlq	$BLK, %rax
 	addq	%rax, gc_used(%rip)
-	leaq	(%rdx,%r15,4), %rdx
+	cmpl	$0, prof_on(%rip)		/* #802: what grows where it is is allocated too */
+	je	32f
+	pushq	%rbx
+	movq	%rax, %rbx
+	call	prof_alloc
+	popq	%rbx
+32:	leaq	(%rdx,%r15,4), %rdx
 	addq	%r15, %rcx
 4:	cmpq	%rsi, %r14
 	jae	41f
