@@ -34,6 +34,12 @@ f/main()>U/io,fs,net{
   w=write_file(few,str_join(["m/few","i/net","f/main()>U/io,net{","  l:=net.listen(0)","  #l{Ok(fd)>{","    p:=net.port_of(fd)","    %i~range(0,3){","      d:=net.dial(\"127.0.0.1\",p,2000)","      #d{Ok(c)>{","        ?i==0{ok:=net.say(c,\"hello there\\n\") a:=net.accept(fd) #a{Ok(g)>{h:=net.reader(g,2000) t:=net.line(h) r:=net.free(h) r=net.close(g)} Err(e)>{print(e)}}}","        r:=net.close(c)","      } Err(e)>{print(e)}}","    }","    k:=net.dial(\"127.0.0.1\",1,500)","    #k{Ok(c)>{print(\"open\")} Err(e)>{print(e)}}","  } Err(e)>{print(e)}}","}",""],"\n"))
   fw:=proc.run([me,"stat","-n","1",few],[],"",40000)
   ?str_contains(get(fw,1),"run     network 0.012 KB in   0.012 KB out   3 connections")==false{bad=bad+same("few",get(fw,1),"0.012 KB in   0.012 KB out   3 connections")}
+  /// a program already made with --aot (#1054) is measured with the same network row
+  made:=sys.join(d,"talk_bin")
+  mk:=proc.run([me,"--aot",talk,"-o",made],[],"",40000)
+  ?get(mk,0)!="0"{bad=bad+same("aot",get(mk,1),"built")}
+  mt:=proc.run([me,"stat","-n","1",made],[],"",40000)
+  ?str_contains(get(mt,1),"file    network 1.954 KB in   1.954 KB out   1 connections")==false{bad=bad+same("made",get(mt,1),"file    network 1.954 KB in   1.954 KB out   1 connections")}
   gone:=sys.remove_tree(d)
   ?bad==0{print("ok")}
 }

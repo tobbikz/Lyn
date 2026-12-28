@@ -546,6 +546,17 @@ lyn_qa_main:
 	leaq	q_fail(%rip), %rdi
 	xorl	%eax, %eax
 	call	printf@PLT
+	leaq	1(%rbx), %rax
+	salq	$10, %rax
+	addq	qa_shm(%rip), %rax
+	movq	8(%rax), %rax
+	testq	%rax, %rax
+	je	6f
+	cvtsi2sdq	%rax, %xmm0
+	divsd	q_1024(%rip), %xmm0
+	leaq	q_peak1(%rip), %rdi
+	movb	$1, %al
+	call	printf@PLT
 6:	incl	%ebx
 	jmp	.Lqm_rep
 .Lqm_sum:
@@ -573,6 +584,23 @@ lyn_qa_main:
 	jne	.Lqm_json
 	leaq	q_sum(%rip), %rdi
 	xorl	%eax, %eax
+	call	printf@PLT
+	xorl	%ebx, %ebx
+	xorl	%eax, %eax
+8:	cmpl	%r12d, %ebx
+	jge	9f
+	leaq	1(%rbx), %rdx
+	salq	$10, %rdx
+	addq	qa_shm(%rip), %rdx
+	cmpq	8(%rdx), %rax
+	jae	81f
+	movq	8(%rdx), %rax
+81:	incl	%ebx
+	jmp	8b
+9:	cvtsi2sdq	%rax, %xmm0
+	divsd	q_1024(%rip), %xmm0
+	leaq	q_peaks(%rip), %rdi
+	movb	$1, %al
 	call	printf@PLT
 	movl	qa_aside(%rip), %esi
 	testl	%esi, %esi
@@ -1093,6 +1121,7 @@ qa_one:
 	addq	qa_shm(%rip), %rbx		/* slot */
 	movq	qa_list(%rip), %rcx
 	movq	(%rcx,%rax,8), %r12		/* path */
+	movq	$0, 8(%rbx)			/* peak KiB of this test */
 	movq	$0, qa_err(%rip)
 	movq	$0, qa_pre(%rip)
 	movq	$0, qa_args(%rip)
@@ -1275,8 +1304,15 @@ qa_one:
 	idivq	%rsi
 	popq	%rcx
 	addq	%rcx, %rax
-	addq	%rax, 8(%rbx)
+	addq	%rax, 1016(%rbx)		/* ms of this test: after the 1000 bytes of the message */
 	movl	32(%rsp), %eax
+	movl	%eax, %r13d
+	movq	qa_last_peak(%rip), %rax
+	cmpq	8(%rbx), %rax
+	jle	.Lq1_peak
+	movq	%rax, 8(%rbx)
+.Lq1_peak:
+	movl	%r13d, %eax
 	incl	4(%rbx)
 	movl	%eax, %r13d
 	leaq	q_note(%rip), %rdx		/* what it wants said at the end */
@@ -1386,7 +1422,7 @@ qa_run:
 	pushq	%r13
 	pushq	%r14
 	pushq	%r15
-	subq	$88, %rsp			/* 0 pipe · 8 pollfd · 16 status · 24 ts · 40 argv[4] */
+	subq	$232, %rsp			/* 0 pipe · 8 pollfd · 16 status · 24 ts · 40 argv[4] · 88 rusage */
 	movq	%rdi, %r12
 	movq	%rsi, %r13
 	movq	%rdx, %r14
@@ -1469,7 +1505,10 @@ qa_run:
 	movl	%ebx, %edi
 	leaq	16(%rsp), %rsi
 	xorl	%edx, %edx
-	call	waitpid@PLT
+	leaq	88(%rsp), %rcx
+	call	wait4@PLT
+	movq	88+32(%rsp), %rax
+	movq	%rax, qa_last_peak(%rip)
 	movl	%r12d, %eax
 	testl	%eax, %eax
 	jne	3f
@@ -1650,6 +1689,8 @@ q_tests: .string "%s/tests"
 q_none:	.string	"qa: no tests found"
 q_fail:	.string	"FAIL %s %s\n"
 q_sum:	.string	"qa: %d passed, %d failed (%d runs) in %lld ms, %d jobs\n"
+q_peaks: .string	"qa: peak %.1f MB\n"
+q_peak1: .string	"  peak %.1f MB\n"
 q_windows: .string "Windows"
 q_taken: .string "qa-taken: "
 q_note:	.string "qa-note: "
@@ -1689,6 +1730,11 @@ qa_filter: .skip 8
 qa_most: .skip	8				/* ms for this one */
 qa_list: .skip	8
 qa_shm:	.skip	8
+qa_last_peak: .skip 8
+	.section	.rodata
+	.align	8
+q_1024:	.double	1024.0
+	.bss
 qa_err:	.skip	8
 qa_pre:	.skip	8
 qa_args: .skip	8
