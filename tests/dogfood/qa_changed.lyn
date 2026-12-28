@@ -1,6 +1,9 @@
-// expect: changed kept the importer
-// expect: full still runs both
-// A change in one module runs the tests that import it. Full lyn qa stays (#854).
+// expect: changed kept the importers
+// expect: by name kept the test
+// expect: not a module ran all
+// expect: full still runs all
+// A change in one module runs the tests that import it, also through another module; a file that is not a module runs all. Full lyn
+// qa stays (#854). The selection is lyn affected: tests/cmd/affected.lyn.
 m/qa_changed
 i/sys
 i/proc
@@ -11,19 +14,23 @@ f/main()>U/io,fs{
   gone:=sys.remove_tree(d)
   made:=sys.mkdir(d)
   w:=write_file(sys.join(d,"mod.lyn"),"m/mod\n.f/n()>I{^7}\n")
+  w=write_file(sys.join(d,"mid.lyn"),"m/mid\ni/mod\n.f/n()>I{^mod.n()}\n")
   w=write_file(sys.join(d,"uses.lyn"),"// expect: 7\nm/uses\ni/mod\nf/main()>U/io{print(mod.n())}\n")
+  w=write_file(sys.join(d,"far.lyn"),"// expect: 7\nm/far\ni/mid\nf/main()>U/io{print(mid.n())}\n")
   w=write_file(sys.join(d,"other.lyn"),"// expect: 1\nm/other\nf/main()>U/io{print(1)}\n")
   a:=proc.run([me,"qa","--changed",sys.join(d,"mod.lyn"),d],[],"",20000)
   c:=proc.run([me,"qa","--changed","uses.lyn",d],[],"",20000)
+  s:=proc.run([me,"qa","--changed",sys.join(d,"x.S"),d],[],"",20000)
   b:=proc.run([me,"qa",d],[],"",20000)
   gone=sys.remove_tree(d)
-  ?get(a,0)=="0" and str_contains(get(a,1),"qa: 1 passed") and str_contains(get(a,1),"other.lyn")==false and get(c,0)=="0" and str_contains(get(c,1),"qa: 1 passed"){
-    print("changed kept the importer")
-  }:{
-    print(get(a,1))
-    print(get(c,1))
-  }
-  ?get(b,0)=="0" and str_contains(get(b,1),"qa: 2 passed"){
-    print("full still runs both")
+  ?get(a,0)=="0" and str_contains(get(a,1),"qa: 2 passed") and str_contains(get(a,1),"other.lyn")==false{
+    print("changed kept the importers")
+  }:{print(get(a,1))}
+  ?get(c,0)=="0" and str_contains(get(c,1),"qa: 1 passed"){print("by name kept the test")}:{print(get(c,1))}
+  ?get(s,0)=="0" and str_contains(get(s,1),"every test can break") and str_contains(get(s,1),"qa: 3 passed"){
+    print("not a module ran all")
+  }:{print(get(s,1))}
+  ?get(b,0)=="0" and str_contains(get(b,1),"qa: 3 passed"){
+    print("full still runs all")
   }:{print(get(b,1))}
 }

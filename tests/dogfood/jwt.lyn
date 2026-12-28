@@ -1,0 +1,99 @@
+// expect: RFC 7515 A.1, now 1300819379: Ok {"iss":"joe",| "exp":1300819380,| "http://example.com/is_root":true}
+// expect: RFC 7515 A.1, now 1300819380: Err it ended at 1300819380
+// expect: sign is what Python's hmac makes: true
+// expect: back: Ok {"sub":"ñandú ☃","exp":2000000000}
+// expect: a second before exp: Ok, at exp: Err it ended at 2000000000, at exp with 1 of slack: Ok
+// expect: made by Python, another order and kid: Ok {"sub":"\u00f1and\u00fa 😀","n":[1,{"exp":"x"}],"exp":1700000000.5,"nbf":1600000000}
+// expect: exp 1700000000.5 at 1700000000: Ok, at 1700000001: Err it ended at 1700000000.5
+// expect: nbf 1600000000 at 1599999999: Err it is good from 1600000000, with 1 of slack: Ok
+// expect: exp 1.7e9 at 1699999999: Ok, at 1700000000: Err it ended at 1.7e9
+// expect: alg none: Err the header says alg "none", and only "HS256" is taken
+// expect: alg HS512: Err the header says alg "HS512", and only "HS256" is taken
+// expect: alg HS256 with escapes: Ok
+// expect: alg twice: Err the header has `alg` twice
+// expect: crit: Err the header has crit, and none of what it names is known here (RFC 7515 4.1.11)
+// expect: exp as a text: Err exp is not a number
+// expect: claims a list: Err the claims are not a JSON object
+// expect: a claim twice, once with an escape: Err the claims have `a` twice
+// expect: another key: Err the signature is not the one of this key
+// expect: four parts: Err a token has three parts, with a dot between them
+// expect: padding: Err the signature is not 32 bytes of base64url
+// expect: + for -: Err the signature is not 32 bytes of base64url
+// expect: tokens with one letter changed: 132 of 132 Err
+// expect: a short key: Err a key of HS256 has 32 bytes or more (RFC 7518 3.2) / Err a key of HS256 has 32 bytes or more (RFC 7518 3.2)
+// expect: claims that are not JSON: Err the claims are not a JSON object
+// expect: token 32: 43 letters of base64url, two are not the same: true
+// expect: token 0: Err a token has 1 to 65536 bytes
+// #820: HS256 as RFC 7515/7518 say, checked with RFC 7515 A.1 and with tokens made by Python's hmac; who checks says the algorithm, a token
+// that is changed in any letter is refused, and every bad token is an Err with why, never a crash.
+m/jwt_test
+i/jwt
+i/hash
+f/yes(b:B)>S{
+  ?b{^"true"}
+  ^"false"
+}
+f/say(r:Result[S,S])>S{
+  #r{Ok(c)>{^str_replace(str_replace(str_concat("Ok ",c),"\r\n","|"),"\n","|")} Err(e)>{^str_concat("Err ",e)}}
+}
+f/short(r:Result[S,S])>S{
+  #r{Ok(c)>{^"Ok"} Err(e)>{^str_concat("Err ",e)}}
+}
+f/main()>U/io,ffi{
+  k:="0123456789abcdef0123456789abcdef!"
+  a1:="eyJ0eXAiOiJKV1QiLA0KICJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJqb2UiLA0KICJleHAiOjEzMDA4MTkzODAsDQogImh0dHA6Ly9leGFtcGxlLmNvbS9pc19yb290Ijp0cnVlfQ.dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
+  rk:=hash.from_hex("0323354b2b0fa5bc837e0665777ba68f5ab328e6f054c928a90f84b2d2502ebfd3fb5a92d20647ef968ab4c377623d223d2e2172052e4f08c0cd9af567d080a3")
+  print(str_concat("RFC 7515 A.1, now 1300819379: ",say(jwt.check_with(a1,rk,64,1300819379,0))))
+  print(str_concat("RFC 7515 A.1, now 1300819380: ",say(jwt.check_with(a1,rk,64,1300819380,0))))
+  ours:="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiLDsWFuZMO6IOKYgyIsImV4cCI6MjAwMDAwMDAwMH0.7nmh5P1fWAB7dCVMEoD6IE1Ovl9uGCiQGoEYL0u5UJo"
+  t:=""
+  #jwt.sign("{\"sub\":\"ñandú ☃\",\"exp\":2000000000}",k){Ok(x)>{t=x} Err(e)>{t=e}}
+  print(str_concat("sign is what Python's hmac makes: ",yes(t==ours)))
+  print(str_concat("back: ",say(jwt.check(t,k,1999999999,0))))
+  print(str_join(["a second before exp: ",short(jwt.check(t,k,1999999999,0)),", at exp: ",short(jwt.check(t,k,2000000000,0)),", at exp with 1 of slack: ",short(jwt.check(t,k,2000000000,1))],""))
+  py:="eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiIsImtpZCI6ImsxIn0.eyJzdWIiOiJcdTAwZjFhbmRcdTAwZmEg8J-YgCIsIm4iOlsxLHsiZXhwIjoieCJ9XSwiZXhwIjoxNzAwMDAwMDAwLjUsIm5iZiI6MTYwMDAwMDAwMH0.HfjzcermSbavwcdWXlYynNzwAuR_DJL3hsf7TlSKS14"
+  print(str_concat("made by Python, another order and kid: ",say(jwt.check(py,k,1700000000,0))))
+  print(str_join(["exp 1700000000.5 at 1700000000: ",short(jwt.check(py,k,1700000000,0)),", at 1700000001: ",short(jwt.check(py,k,1700000001,0))],""))
+  print(str_join(["nbf 1600000000 at 1599999999: ",short(jwt.check(py,k,1599999999,0)),", with 1 of slack: ",short(jwt.check(py,k,1599999999,1))],""))
+  e:="eyJhbGciOiJIUzI1NiJ9.eyJleHAiOjEuN2U5LCJuYmYiOi01fQ.IyRkJC-2ofSEhEIh8KZ_2qNXNpxCzpLjAtdmTXxxCDE"
+  print(str_join(["exp 1.7e9 at 1699999999: ",short(jwt.check(e,k,1699999999,0)),", at 1700000000: ",short(jwt.check(e,k,1700000000,0))],""))
+  print(str_concat("alg none: ",short(jwt.check("eyJhbGciOiJub25lIn0.eyJzdWIiOiJhIn0.",k,0,0))))
+  print(str_concat("alg HS512: ",short(jwt.check("eyJhbGciOiJIUzUxMiJ9.eyJzdWIiOiJhIn0.U5di9symmNXYrBShyqHEug8Jgal8r9o-RgnAxnlSoW4",k,0,0))))
+  print(str_concat("alg HS256 with escapes: ",short(jwt.check("eyJhbGciOiJIU1x1MDAzMlx1MDAzNTYifQ.eyJzdWIiOiJhIn0.smQm2vJHOmr7YEcHdTUiHse-gQ4-OpeXALliyPMkGdE",k,0,0))))
+  print(str_concat("alg twice: ",short(jwt.check("eyJhbGciOiJIUzI1NiIsImFsZyI6Im5vbmUifQ.eyJzdWIiOiJhIn0._65jjPOSb6XIOirygFVk-5E-pmgv2rV83c7d65o0s7s",k,0,0))))
+  print(str_concat("crit: ",short(jwt.check("eyJhbGciOiJIUzI1NiIsImNyaXQiOlsieCJdLCJ4IjoxfQ.eyJzdWIiOiJhIn0.6kMnVFG-Pw0_ofIe9J8xP6AH1lTzXvRNKYSX3XikAIQ",k,0,0))))
+  print(str_concat("exp as a text: ",short(jwt.check("eyJhbGciOiJIUzI1NiJ9.eyJleHAiOiIyMDAwMDAwMDAwIn0.hE1dNUli-brC0L7e8-dANg2KWTLn7ua8V7WL0m-kZ_I",k,0,0))))
+  print(str_concat("claims a list: ",short(jwt.check("eyJhbGciOiJIUzI1NiJ9.WzFd.lFH0GKoUdSt7toOO3Rv_GDISYQuB3qHv93GmmLqqVnE",k,0,0))))
+  print(str_concat("a claim twice, once with an escape: ",short(jwt.check("eyJhbGciOiJIUzI1NiJ9.eyJhIjoxLCJcdTAwNjEiOjJ9.pHntg1YmAfs_FLCBA0GnN8SvzltueDK2V35iXMGm7e4",k,0,0))))
+  print(str_concat("another key: ",short(jwt.check(ours,"0123456789abcdef0123456789abcdef?",0,0))))
+  print(str_concat("four parts: ",short(jwt.check(str_concat(ours,".x"),k,0,0))))
+  print(str_concat("padding: ",short(jwt.check(str_concat(ours,"="),k,0,0))))
+  print(str_concat("+ for -: ",short(jwt.check_with(str_replace(a1,"-","+"),rk,64,0,0))))
+  bad:=0
+  i:=0
+  al:="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_."
+  @i<str_len(ours){
+    x:=str_slice(ours,i,i+1)
+    j:=str_find(al,x)
+    y:=str_slice(al,j+1,j+2)
+    ?y==""{y="A"}
+    m:=str_join([str_slice(ours,0,i),y,str_slice(ours,i+1,str_len(ours))],"")
+    #jwt.check(m,k,0,0){Ok(c)>{} Err(w)>{bad=bad+1}}
+    i=i+1
+  }
+  print(str_join(["tokens with one letter changed: ",str_int(bad)," of ",str_int(str_len(ours))," Err"],""))
+  print(str_concat("a short key: ",str_join([short(jwt.sign("{}","0123456789abcdef0123456789abcde")),short(jwt.check(ours,"0123456789",0,0))]," / ")))
+  print(str_concat("claims that are not JSON: ",short(jwt.sign("{\"a\":",k))))
+  t1:=""
+  t2:=""
+  #jwt.token(32){Ok(x)>{t1=x} Err(w)>{t1=w}}
+  #jwt.token(32){Ok(x)>{t2=x} Err(w)>{t2=w}}
+  good:=str_len(t1)==43 and t1!=t2
+  i=0
+  @i<str_len(t1){
+    ?str_find(str_slice(al,0,64),str_slice(t1,i,i+1))<0{good=false}
+    i=i+1
+  }
+  print(str_concat("token 32: 43 letters of base64url, two are not the same: ",yes(good)))
+  print(str_concat("token 0: ",short(jwt.token(0))))
+}

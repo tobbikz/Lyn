@@ -2,7 +2,9 @@
 // expect: otf drew
 // expect: cff opened
 // expect: cff drew
-// std/font.lyn draws CFF outlines, also the CFF2 default instance of an .otf (#594).
+// expect: cjk drew
+// std/font.lyn draws CFF outlines, also the CFF2 default instance of an .otf, and a CJK letter of Noto CJK (#594).
+// The ink count compares with the colour px_box leaves (16777215), not with the colour it was given.
 m/font_otf
 i/font
 i/sys
@@ -14,7 +16,7 @@ f/ink(sf:I,w:I,h:I)>I/io{
   @y<h{
     x=0
     @x<w{
-      ?px_at(sf,x,y)!=4294967295{n=n+1}
+      ?px_at(sf,x,y)!=16777215{n=n+1}
       x=x+1
     }
     y=y+1
@@ -44,4 +46,28 @@ f/main()>U/io,fs{
   ?drawn(a)==1{print("otf drew")}:{print("otf blank")}
   ?font.open(b)!=0{print("cff opened")}:{print("cff closed")}
   ?drawn(b)==1{print("cff drew")}:{print("cff blank")}
+  c:="/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc"
+  ?drawn_cjk(c)==1{print("cjk drew")}:{print("cjk blank")}
+}
+f/drawn_cjk(path:S)>I/io,fs{
+  ?file_exists(path)==false{^0}
+  f:=font.open(path)
+  ?f==0{^0}
+  z:=font.size(f,32)
+  sf:=px_new(64,64)
+  r:=px_box(sf,0,0,64,64,0,4294967295)
+  w:=font.draw(sf,z,4.0,48.0,"中",4278190080)
+  ?w<=0{^0}
+  n:=0
+  y:=0
+  @y<64{
+    x:=0
+    @x<64{
+      ?px_at(sf,x,y)!=16777215{n=n+1}
+      x=x+1
+    }
+    y=y+1
+  }
+  ?n<=0{^0}
+  ^1
 }

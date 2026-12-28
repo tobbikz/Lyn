@@ -1,0 +1,78 @@
+// expect: ok
+// limit: 30
+// #640: lyn as -g writes .symtab, and the name of the start is there. ELF wants the local names first, and sh_info the first of the others:
+// gdb and readelf read it so.
+m/as_names
+i/sys
+i/proc
+f/has(b:I,z:I,s:S)>B/io,ffi{
+  n:=str_len(s)
+  i:=0
+  @i+n<=z{
+    ok:=true
+    j:=0
+    @j<n{
+      ?ffi_get(b,i+j,1)!=str_code(s,j)/8{ok=false}
+      j=j+1
+    }
+    ?ok==true{^true}
+    i=i+1
+  }
+  ^false
+}
+f/main()>U/io,fs,ffi{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("as_names")
+  src:=sys.join(d,"t.S")
+  out:=sys.join(d,"t")
+  w:=write_file(src,"\t.text\n\t.globl _start\n_start:\n\tcall helper\n\tmov $60, %rax\n\txor %rdi, %rdi\n\tsyscall\nhelper:\n\tret\n")
+  r:=proc.run([me,"as","-g","-o",out,src],[],"",10000)
+  bad:=0
+  ?get(r,0)!="0"{bad=1 print(get(r,1))}
+  plain:=sys.join(d,"plain")
+  r=proc.run([me,"as","-o",plain,src],[],"",10000)
+  ?get(sys.look(out,true),1)<=get(sys.look(plain,true),1){bad=1 print("the file with -g is not larger")}
+  raw:=sys.all(out)
+  ?has(get(raw,0),get(raw,1),".symtab")==false{bad=1 print("no .symtab")}
+  ?has(get(raw,0),get(raw,1),"_start")==false{bad=1 print("no _start")}
+  /// the section headers: the one of kind 2 is .symtab
+  m:=get(raw,0)
+  at:=ffi_get(m,40,8)
+  k:=0
+  info:=0-1
+  syms:=0
+  many:=0
+  @k<ffi_get(m,60,2){
+    h:=m+at+k*64
+    ?ffi_get(h,4,4)==2{
+      info=ffi_get(h,44,4)
+      syms=ffi_get(h,24,8)
+      many=ffi_get(h,32,8)/24
+    }
+    k=k+1
+  }
+  ?many<3{bad=1 print(str_concat("names: ",str_int(many)))}
+  k=1
+  @k<many{
+    global:=ffi_get(m,syms+k*24+4,1)/16==1
+    ?global==(k<info){bad=1 print(str_join(["name",str_int(k),"global",str_concat("",str_int(ffi_get(m,syms+k*24+4,1))),"sh_info",str_int(info)]," "))}
+    k=k+1
+  }
+  /// lyn build -g: Lyn itself with its names, where this test is in a checkout
+  ?file_exists("../../src/lyn.txt")==true{
+    big:=sys.join(d,"lyn-g")
+    b:=proc.run(["sh","-c",str_join(["cd ../.. && \"",me,"\" build -g \"",big,"\""],"")],[],"",60000)
+    ?get(b,0)!="0"{bad=1 print(get(b,1))}:{
+      raw2:=sys.all(big)
+      ?has(get(raw2,0),get(raw2,1),"lyn_guide_main")==false{bad=1 print("lyn build -g has no lyn_guide_main")}
+      v:=proc.run([big,"--version"],[],"",5000)
+      ?get(v,0)!="0"{bad=1 print("lyn built with -g does not run")}
+    }
+  }
+  win:=proc.run([me,"as","-g","--windows","-o",sys.join(d,"w.exe"),src],[],"",10000)
+  ?get(win,0)=="0" or str_contains(get(win,1),"only for Linux")==false{bad=1 print(str_concat("as -g --windows: ",get(win,1)))}
+  ran:=proc.run([out],[],"",5000)
+  ?get(ran,0)!="0"{bad=1 print("the program with names did not run")}
+  gone:=sys.remove_tree(d)
+  ?bad==0{print("ok")}
+}

@@ -1,0 +1,91 @@
+// expect: made: hello
+// expect: files: README.md main.lyn src src/greet.lyn tests tests/greet.lyn tools tools/hello.lyn
+// expect: readme names the layout: true
+// expect: check: check ok
+// expect: ran: hello, world
+// expect: tool: hello, Ana
+// expect: its tests: qa: 1 passed, 0 failed
+// expect: again: 1 hello is already there: nothing was written
+// expect: still the same main: true
+// expect: empty folder: 1 empty is already there: nothing was written
+// expect: empty still empty: true
+// expect: a file: 1 afile is already there: nothing was written
+// expect: no folder: 1 there is no folder no/where: nothing was written
+// expect: no name: 1 usage: lyn new NAME
+// expect: in a folder: made: sub/two
+// expect: nothing left beside: true
+// limit: 60
+// #667: lyn new NAME makes a project that runs, whose tests pass, and whose main, tests and tools import from src/.
+m/new_test
+i/sys
+i/proc
+f/yes(b:B)>S{
+  ?b{^"true"}
+  ^"false"
+}
+/// argv run in the folder d
+f/inside(d:S,argv:L[S])>L[S]/io,ffi{
+  was:=sys.cwd()
+  r:=ffi_call(ffi_sym(0,"chdir"),[d])
+  out:=proc.run(argv,[],"",40000)
+  r=ffi_call(ffi_sym(0,"chdir"),[was])
+  ^out
+}
+/// the code and the last line it said
+f/said(r:L[S])>S{
+  t:=str_split(str_trim(get(r,1)),"\n")
+  s:=get(t,len(t)-1)
+  ?str_find(s,"lyn: ")==0{s=str_slice(s,5,str_len(s))}
+  ^str_join([get(r,0),s]," ")
+}
+/// every way below d, sorted, without d
+f/tree(d:S,at:S)>L[S]/io,fs{
+  here:=d
+  ?at!=""{here=sys.below(d,at)}
+  out:=[]
+  %n~sys.sort(sys.names_in(here),false){
+    w:=n
+    ?at!=""{w=sys.join(at,n)}
+    out=push(out,w)
+    ?sys.is_dir(sys.below(d,w)){%x~tree(d,w){out=push(out,x)}}
+  }
+  ^out
+}
+f/main()>U/io,fs,ffi{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.join(sys.own_tmp("new_test"),str_int(sys.pid()))
+  ok:=sys.mkdirs(d)
+  r:=inside(d,[me,"new","hello"])
+  print(str_concat("made: ",str_trim(get(r,1))))
+  print(str_concat("files: ",str_join(tree(sys.join(d,"hello"),"")," ")))
+  readme:=read_file(sys.join(d,"hello/README.md"))
+  print(str_concat("readme names the layout: ",yes(str_contains(readme,"src/ ") and str_contains(readme,"tests/ ") and str_contains(readme,"tools/ ") and str_contains(readme,"main.lyn "))))
+  h:=sys.join(d,"hello")
+  c:=inside(h,[me,"--check","main.lyn"])
+  print(str_concat("check: ",str_trim(get(c,1))))
+  m:=inside(h,[me,"main.lyn"])
+  print(str_concat("ran: ",str_trim(get(m,1))))
+  t:=inside(h,[me,"tools/hello.lyn","Ana"])
+  print(str_concat("tool: ",str_trim(get(t,1))))
+  q:=inside(h,[me,"qa","tests"])
+  line:=""
+  %x~str_split(get(q,1),"\n"){?str_find(x,"qa: ")==0 and line==""{line=x}}
+  print(str_concat("its tests: ",str_slice(line,0,str_find(line," ("))))
+  before:=read_file(sys.join(h,"main.lyn"))
+  print(str_concat("again: ",said(inside(d,[me,"new","hello"]))))
+  print(str_concat("still the same main: ",yes(read_file(sys.join(h,"main.lyn"))==before)))
+  ok=sys.mkdirs(sys.join(d,"empty"))
+  print(str_concat("empty folder: ",said(inside(d,[me,"new","empty"]))))
+  print(str_concat("empty still empty: ",yes(len(sys.names_in(sys.join(d,"empty")))==0)))
+  w:=write_file(sys.join(d,"afile"),"x")
+  print(str_concat("a file: ",said(inside(d,[me,"new","afile"]))))
+  print(str_concat("no folder: ",said(inside(d,[me,"new","no/where/x"]))))
+  print(str_concat("no name: ",said(inside(d,[me,"new"]))))
+  ok=sys.mkdirs(sys.join(d,"sub"))
+  print(str_concat("in a folder: made: ",str_trim(get(inside(d,[me,"new","sub/two"]),1))))
+  left:=0
+  %n~sys.names_in(d){?str_contains(n,".new-"){left=left+1}}
+  %n~sys.names_in(sys.join(d,"sub")){?str_contains(n,".new-"){left=left+1}}
+  print(str_concat("nothing left beside: ",yes(left==0)))
+  gone:=sys.remove_tree(d)
+}

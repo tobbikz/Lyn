@@ -1,36 +1,107 @@
+/// mutate FILE [TEST...]    change one operator or condition of FILE at a time, run the tests, and name each change that no test caught
+/// The tests: those given, or those of lyn affected FILE, or FILE itself when it has a main and nothing else uses it. Each change turns
+/// one of + - * / % < <= > >= == != and or true false into another (+ and -, * and /, % into *, < and >=, > and <=, == and !=, and and
+/// or, true and false), outside strings and comments. A change that lyn --check does not take is not counted: it is "not a program",
+/// never caught. FILE is changed where it is, so that its tests import it as always; the original is kept in FILE.mutating until the
+/// end, and while that file is there mutate does not start (put it back with mv). One run of the tests for each change.
+/// survived: FILE:LINE A -> B for each change that no test caught, then caught: C survived: S not a program: N.
+/// 0 when every change was caught, 1 when one survived, 2 for a wrong use, a test that fails before any change, or no test
 m/mutate
 i/sys
 i/proc
-/// mutate FILE               change one operator at a time and say which tests still pass
-
-f/letter(c:S)>B{
-  ^str_contains("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_",c)
+f/word(c:S)>B{^str_contains("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_",c)}
+/// the word that starts at i, when it is a whole word
+f/whole(src:S,i:I,w:S)>B{
+  n:=str_len(w)
+  ?str_slice(src,i,i+n)!=w{^false}
+  ?i>0{?word(str_slice(src,i-1,i)){^false}}
+  ^word(str_slice(src,i+n,i+n+1))==false
 }
-
+/// the change at i: [what is there, what it becomes], or ["",""]
+f/change(src:S,i:I)>L[S]{
+  two:=str_slice(src,i,i+2)
+  ?two=="=="{^["==","!="]}
+  ?two=="!="{^["!=","=="]}
+  ?two=="<="{^["<=",">"]}
+  ?two==">="{^[">=","<"]}
+  ?two==":="{^[":=",""]}
+  c:=str_slice(src,i,i+1)
+  ?c=="+"{^["+","-"]}
+  ?c=="-"{^["-","+"]}
+  ?c=="*"{^["*","/"]}
+  ?c=="/"{^["/","*"]}
+  ?c=="%"{^["%","*"]}
+  ?c=="<"{^["<",">="]}
+  ?c==">"{^[">","<="]}
+  ?whole(src,i,"and"){^["and","or"]}
+  ?whole(src,i,"or"){^["or","and"]}
+  ?whole(src,i,"true"){^["true","false"]}
+  ?whole(src,i,"false"){^["false","true"]}
+  ^["",""]
+}
+/// lyn qa and the tests
+f/qa(me:S,tests:L[S])>L[S]{
+  out:=[me,"qa"]
+  %t~tests{out=push(out,t)}
+  ^out
+}
+f/tests_of(me:S,path:S,given:L[S])>L[S]/io,fs{
+  ?len(given)>0{^given}
+  o:=sys.join(sys.own_tmp("lyn_mutate"),"affected")
+  r:=proc.run_to([me,"affected",path],[],o)
+  out:=[]
+  %l~str_split(read_file(o),"\n"){?l!="" and l!=path{out=push(out,l)}}
+  ?len(out)==0 and str_contains(read_file(path),"f/main("){out=[path]}
+  ^out
+}
 f/main()>U/io,fs{
-  r:=0
   a:=args()
-  ?len(a)!=1{r:=sys.fail("mutate FILE")}
-  path:=get(a,0)
-  ?sys.there(path)==false{r=sys.fail(str_concat("mutate: no ",path))}
-  src:=read_file(path)
-  me:=sys.full("/proc/self/exe")
-  first:=proc.run([me,"qa",path],[],"",20000)
-  ?get(first,0)!="0"{
-    r=sys.line("mutate: the test does not pass before any change")
-    exit(1)
+  ?len(a)<1 or get(a,0)=="-h" or get(a,0)=="--help"{
+    r:=sys.say("mutate FILE [TEST...]")
+    exit(2)
   }
-  d:=sys.own_tmp(str_concat("lyn_mutate",str_int(sys.pid())))
-  gone:=sys.remove_tree(d)
-  made:=sys.mkdir(d)
-  copy:=sys.join(d,"case.lyn")
+  path:=sys.full(get(a,0))
+  ?file_exists(path)==false{
+    r:=sys.say(str_concat("mutate: no ",get(a,0)))
+    exit(2)
+  }
+  keep:=str_concat(path,".mutating")
+  ?file_exists(keep){
+    r:=sys.say(str_join(["mutate: ",keep," is there: a run was stopped. Put it back first: mv ",keep," ",path],""))
+    exit(2)
+  }
+  me:=sys.full("/proc/self/exe")
+  given:=[]
+  i:=1
+  @i<len(a){
+    given=push(given,sys.full(get(a,i)))
+    i=i+1
+  }
+  tests:=tests_of(me,path,given)
+  ?len(tests)==0{
+    r:=sys.say(str_join(["mutate: no test uses ",path,": name them after it"],""))
+    exit(2)
+  }
+  first:=proc.run(qa(me,tests),[],"",0)
+  ?get(first,0)!="0"{
+    r:=sys.say("mutate: the tests do not pass before any change")
+    r=sys.say(get(first,1))
+    exit(2)
+  }
+  src:=read_file(path)
+  w:=write_file(keep,src)
+  ?read_file(keep)!=src{
+    r:=sys.say(str_concat("mutate: cannot keep the original in ",keep))
+    exit(2)
+  }
   caught:=0
   survived:=0
-  i:=0
+  bad:=0
   n:=str_len(src)
   line:=1
   quote:=false
   comment:=false
+  i=0
   @i<n{
     c:=str_slice(src,i,i+1)
     ?c=="\n"{
@@ -39,46 +110,59 @@ f/main()>U/io,fs{
       i=i+1
       continue
     }
-    ?comment{i=i+1 continue}
+    ?comment{
+      i=i+1
+      continue
+    }
     ?quote{
-      ?c=="\\"{i=i+2 continue}
+      ?c=="\\"{
+        i=i+2
+        continue
+      }
       ?c=="\""{quote=false}
       i=i+1
       continue
     }
-    ?c=="\""{quote=true i=i+1 continue}
-    ?c=="/" and i+1<n and str_slice(src,i+1,i+2)=="/"{comment=true i=i+2 continue}
-    op:=""
-    to:=""
-    two:=""
-    ?i+1<n{two=str_slice(src,i,i+2)}
-    ?two=="=="{op="==" to="!="}
-    ?two=="!="{op="!=" to="=="}
-    ?two=="<="{op="<=" to=">="}
-    ?two==">="{op=">=" to="<="}
-    ?two=="&&"{op="&&" to="||"}
-    ?two=="||"{op="||" to="&&"}
-    ?two==":="{i=i+2 continue}
-    ?op==""{
-      ?c=="+"{op="+" to="-"}
-      ?c=="-"{op="-" to="+"}
-      ?c=="*"{op="*" to="/"}
-      ?c=="/"{op="/" to="*"}
-      ?c=="<"{op="<" to=">"}
-      ?c==">"{op=">" to="<"}
+    ?c=="\""{
+      quote=true
+      i=i+1
+      continue
     }
-    ?op==""{i=i+1 continue}
-    mut:=str_concat(str_slice(src,0,i),str_concat(to,str_slice(src,i+str_len(op),n)))
-    w:=write_file(copy,mut)
-    ran:=proc.run([me,"qa",copy],[],"",20000)
-    ?get(ran,0)=="0"{
-      survived=survived+1
-      r=sys.line(str_join(["survived: ",path,":",str_int(line)," ",op," -> ",to]," "))
-    }:{caught=caught+1}
+    ?str_slice(src,i,i+2)=="//"{
+      comment=true
+      i=i+2
+      continue
+    }
+    ch:=change(src,i)
+    op:=get(ch,0)
+    to:=get(ch,1)
+    ?op==""{
+      i=i+1
+      continue
+    }
+    ?to==""{
+      i=i+str_len(op)
+      continue
+    }
+    w=write_file(path,str_join([str_slice(src,0,i),to,str_slice(src,i+str_len(op),n)],""))
+    ok:=proc.run([me,"--check",path],[],"",0)
+    ?get(ok,0)!="0"{bad=bad+1}:{
+      ran:=proc.run(qa(me,tests),[],"",0)
+      ?get(ran,0)=="0"{
+        survived=survived+1
+        r:=sys.line(str_join(["survived: ",path,":",str_int(line)," ",op," -> ",to],""))
+      }:{caught=caught+1}
+    }
     i=i+str_len(op)
   }
-  gone=sys.remove_tree(d)
-  r=sys.line(str_join(["caught:",str_int(caught),"survived:",str_int(survived)]," "))
+  w=write_file(path,src)
+  ?read_file(path)==src{
+    gone:=sys.unlink(keep)
+  }:{
+    r:=sys.say(str_join(["mutate: ",path," could not be put back: the original is in ",keep],""))
+    exit(2)
+  }
+  r:=sys.line(str_join(["caught: ",str_int(caught)," survived: ",str_int(survived)," not a program: ",str_int(bad)],""))
   ?survived>0{exit(1)}
   exit(0)
 }

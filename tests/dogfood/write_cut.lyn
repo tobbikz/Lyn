@@ -1,12 +1,16 @@
 // expect: old or new, never half
-// expect: linux: rename leaves the old name or the new complete file. The new bytes and the folder are synced before write_file returns. A cut of power can still lose that last write if the disk did not keep the bytes.
-// expect: windows: the same write replaces the name. A cut of power can leave the old file or the new one, and can lose the last write if the disk did not keep the bytes.
-// expect: cost measured
+// expect: stopped while the new file was being written: 8 of 8
+// expect: the mode stays: 600
+// expect: a link is followed, and stays a link
+// expect: a link to nothing makes the file it names
 // limit: 60
-// A write that stops in the middle leaves the old file or the new one complete, never half (#991).
+// A write that stops in the middle leaves the old file or the new one complete, never half (#991). On main the program was stopped
+// while it wrote, and the file was left with a part of the new text, 8 times of 8. The write also made a file of mode 600 be 644,
+// and put a new file in the place of a link.
 m/write_cut
 i/sys
 i/proc
+i/ffi
 
 f/body()>S{
   s:=""
@@ -17,8 +21,9 @@ f/body()>S{
   }
   ^s
 }
-
-f/main()>U/io,fs{
+f/mode(p:S)>I/io{^get(sys.look(p,true),3)}
+f/mk(to:S,at:S)>B/io,ffi{^ffi_int(ffi_sym(0,"symlink"),[to,at])==0}
+f/main()>U/io,fs,ffi{
   me:=sys.full("/proc/self/exe")
   d:=sys.own_tmp(str_concat("write_cut",str_int(sys.pid())))
   gone:=sys.remove_tree(d)
@@ -29,37 +34,51 @@ f/main()>U/io,fs{
   neu:=body()
   oldn:=str_len(old)
   neun:=str_len(neu)
-  w:=write_file(child,str_join(["m/writer\nf/main()>U/io,fs{\n  p:=\"",path,"\"\n  s:=\"\"\n  i:=0\n  @i<20000{\n    s=str_concat(s,\"0123456789abcdef\")\n    i=i+1\n  }\n  done:=write_file(p,s)\n}\n"],""))
+  w:=write_file(child,str_join(["m/writer\nf/main()>U/io,fs,ffi{\n  p:=\"",path,"\"\n  s:=\"\"\n  i:=0\n  @i<20000{\n    s=str_concat(s,\"0123456789abcdef\")\n    i=i+1\n  }\n  done:=write_file(p,s)\n}\n"],""))
   bad:=0
+  cut:=0
   n:=0
-  @n<8{
+  tries:=0
+  @cut<8 and tries<40{
+    tries=tries+1
     w=write_file(path,old)
     p:=proc.start([me,child],[],3)
+    side:=str_join([path,".lyn-w.",str_int(get(p,0))],"")
     seen:=false
     t:=now_ms()
     @seen==false and now_ms()-t<4000{
       sz:=get(sys.look(path,true),1)
-      ?sz!=oldn and sz!=neun{
+      ?file_exists(side) or (sz!=oldn and sz!=neun){
         seen=true
         stopped:=proc.stop(get(p,0))
       }
     }
-    stopped:=0
-    ?seen==false{stopped=proc.stop(get(p,0))}
+    ?seen{cut=cut+1}:{stopped:=proc.stop(get(p,0))}
     got:=read_file(path)
     ?got!=old and got!=neu{bad=bad+1}
-    n=n+1
   }
   ?bad==0{print("old or new, never half")}:{print(str_concat("half writes: ",str_int(bad)))}
-  print("linux: rename leaves the old name or the new complete file. The new bytes and the folder are synced before write_file returns. A cut of power can still lose that last write if the disk did not keep the bytes.")
-  print("windows: the same write replaces the name. A cut of power can leave the old file or the new one, and can lose the last write if the disk did not keep the bytes.")
+  print(str_join(["stopped while the new file was being written: ",str_int(cut)," of 8"],""))
+  w=write_file(path,old)
+  c:=ffi_int(ffi_sym(0,"chmod"),[path,384])
+  w=write_file(path,"again")
+  ?mode(path)==384{print("the mode stays: 600")}:{print(str_concat("mode now: ",str_int(mode(path))))}
+  real:=sys.join(d,"real.txt")
+  link:=sys.join(d,"link.txt")
+  w=write_file(real,"keep")
+  made:=mk("real.txt",link)
+  w=write_file(link,"via")
+  ?read_file(real)=="via" and get(sys.look(link,false),0)==3{print("a link is followed, and stays a link")}:{print(str_join(["link: real is ",read_file(real),", link ",str_int(get(sys.look(link,false),0))],""))}
+  dang:=sys.join(d,"dang.txt")
+  made=mk("made.txt",dang)
+  w=write_file(dang,"made")
+  ?read_file(sys.join(d,"made.txt"))=="made" and get(sys.look(dang,false),0)==3{print("a link to nothing makes the file it names")}:{print("dangling link lost")}
   t0:=now_ms()
   k:=0
   @k<40{
     w=write_file(path,old)
     k=k+1
   }
-  print("cost measured")
   print(str_join(["qa-note: write_file 40 times took ",str_int(now_ms()-t0)," ms"],""))
   gone=sys.remove_tree(d)
 }

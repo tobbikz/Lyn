@@ -1,0 +1,100 @@
+m/profcmp
+i/sys
+i/proc
+/// profcmp FIRST [SECOND]    bytes allocated by each function in two runs, and where they differ
+///
+/// FIRST and SECOND are programs (.lyn), run under lyn prof, or reports saved before with LYN_PROF_ALLOC=1 lyn prof app.lyn > before.txt 2>&1.
+/// With only FIRST, the program runs twice: the same bytes both times say the count does not depend on the run.
+/// Every function that ran is compared, with its exact bytes, not only the 15 that lyn prof shows. CPU time is sampled, so it is not
+/// compared. It prints one line per function: the bytes of the first run, of the second, the difference and the name; then "same", or
+/// "differ in N of M functions". Exit 0 when they are the same, 1 when they differ, 2 when a run fails or a report has no counts.
+
+/// the counts of a report: names and bytes, in the order lyn prof writes them
+f/counts(s:S)>L[L[S]]{
+  names:=[]
+  bytes:=[]
+  %ln~str_split(s,"\n"){
+    ?str_slice(ln,0,15)=="lyn-prof-alloc\t"{
+      bits:=str_split(ln,"\t")
+      ?len(bits)==3{
+        names=push(names,get(bits,2))
+        bytes=push(bytes,get(bits,1))
+      }
+    }
+  }
+  ^[names,bytes]
+}
+/// the report of a program, or of a file saved before
+f/report(me:S,p:S)>S/io,fs{
+  n:=str_len(p)
+  ?n>4 and str_slice(p,n-4,n)==".lyn"{
+    r:=proc.run([me,"prof",p],["LYN_PROF_ALLOC=1"],"",600000)
+    ?get(r,0)!="0"{
+      out:=get(r,1)
+      k:=str_find(out,"\n  time ")
+      ?k>=0{out=str_slice(out,0,k)}
+      w:=sys.say(str_join(["lyn profcmp: ",p," ended with ",get(r,0),":\n",str_trim(out)],""))
+      exit(2)
+    }
+    ^get(r,1)
+  }
+  ?sys.there(p)==false{
+    w:=sys.say(str_concat(str_concat("lyn profcmp: there is no ",p),": give a program (.lyn) or a report saved with LYN_PROF_ALLOC=1 lyn prof"))
+    exit(2)
+  }
+  ^read_file(p)
+}
+f/at(xs:L[S],s:S)>I{
+  i:=0
+  @i<len(xs){
+    ?get(xs,i)==s{^i}
+    i=i+1
+  }
+  ^0-1
+}
+f/main()>U/io,fs{
+  p:=sys.names(sys.known(args(),"",""),"")
+  ?len(p)<1 or len(p)>2{
+    w:=sys.say("lyn profcmp FIRST [SECOND]   (lyn help profcmp)")
+    exit(2)
+  }
+  me:=sys.full("/proc/self/exe")
+  first:=get(p,0)
+  second:=first
+  ?len(p)==2{second=get(p,1)}
+  a:=counts(report(me,first))
+  b:=counts(report(me,second))
+  ?len(get(a,0))==0 or len(get(b,0))==0{
+    w:=sys.say("lyn profcmp: a report has no counts: save it with LYN_PROF_ALLOC=1 lyn prof app.lyn > before.txt 2>&1")
+    exit(2)
+  }
+  names:=get(a,0)
+  %n~get(b,0){
+    ?at(names,n)<0{names=push(names,n)}
+  }
+  w:=sys.line(str_join([sys.left("first",14),sys.left("second",14),sys.left("difference",14),"  function"],""))
+  differ:=0
+  %n~names{
+    i:=at(get(a,0),n)
+    j:=at(get(b,0),n)
+    x:=0
+    y:=0
+    ?i>=0{x=sys.int_or(get(get(a,1),i),0)}
+    ?j>=0{y=sys.int_or(get(get(b,1),j),0)}
+    sx:=str_int(x)
+    sy:=str_int(y)
+    ?i<0{sx="-"}
+    ?j<0{sy="-"}
+    d:=y-x
+    sd:=str_int(d)
+    ?d>0{sd=str_concat("+",sd)}
+    ?i<0 or j<0 or d!=0{differ=differ+1}
+    w=sys.line(str_join([sys.left(sx,14),sys.left(sy,14),sys.left(sd,14),"  ",n],""))
+  }
+  ?differ==0{
+    w=sys.line("same")
+    exit(0)
+  }
+  w=sys.line(str_join(["differ in ",str_int(differ)," of ",str_int(len(names))," functions"],""))
+  exit(1)
+}
