@@ -1,7 +1,8 @@
 // expect: ok
-// limit: 30
+// limit: 60
 // #1017: two versions run with the same inputs, which are printed, and the first different answer is named: the line of the output,
 // the line of the errors, or how it ended. The same answers say there is no difference, also when the errors name each file.
+// -i gives both the same standard input (a file, or - for ours), -t stops a program that does not end, and names it.
 m/answer
 i/sys
 i/proc
@@ -38,6 +39,25 @@ f/main()>U/io,fs{
   w=write_file(e2,"m/e\nf/main()>U/io{\n  print(get([1],5))\n}\n")
   named:=proc.run([me,"answer",e1,e2],[],"",20000)
   ?str_contains(get(named,1),"no difference")==false{bad=bad+same("named errors",get(named,1),"no difference")}
+  /// -i: the same standard input for both
+  up:=sys.join(d,"up.lyn")
+  same_:=sys.join(d,"same.lyn")
+  feed:=sys.join(d,"feed.txt")
+  w=write_file(up,"m/u\ni/sys\nf/main()>U/io{\n  %l~sys.lines([\"-\"]){print(str_upper(l))}\n}\n")
+  w=write_file(same_,"m/u\ni/sys\nf/main()>U/io{\n  %l~sys.lines([\"-\"]){print(l)}\n}\n")
+  w=write_file(feed,"hello\nworld\n")
+  fed:=proc.run([me,"answer","-i",feed,up,same_],[],"",20000)
+  bad=bad+same("input",get(fed,1),"inputs: none, and the same standard input (12 bytes) for both\noutput differs at line 1: HELLO | hello\n")
+  piped:=proc.run([me,"answer","-i","-",same_,same_],[],"same\n",20000)
+  bad=bad+same("our input",get(piped,1),"inputs: none, and the same standard input (5 bytes) for both\nno difference\n")
+  /// -t: a program that does not end is stopped and named
+  hang:=sys.join(d,"hang.lyn")
+  w=write_file(hang,"m/h\nf/main()>U/io{\n  @true{x:=1}\n}\n")
+  late:=proc.run([me,"answer","-t","1",a,hang],[],"",20000)
+  ?str_contains(get(late,1),str_concat(str_concat("exit differs: 0 | ",hang)," did not end in 1 s"))==false{bad=bad+same("late",get(late,1),"did not end in 1 s")}
+  both:=proc.run([me,"answer","-t","1",hang,hang],[],"",20000)
+  bad=bad+same("both late exit",get(both,0),"2")
+  ?str_contains(get(both,1),"neither ended in 1 s")==false{bad=bad+same("both late",get(both,1),"neither ended in 1 s")}
   gone:=proc.run([me,"answer",a,sys.join(d,"none.lyn")],[],"",20000)
   bad=bad+same("not there exit",get(gone,0),"2")
   ?str_contains(get(gone,1),"is not there")==false{bad=bad+same("not there",get(gone,1),"is not there")}

@@ -157,16 +157,19 @@ each step cost. They include the network: bytes in and out and connections, also
 ```bash
 lyn prof app.lyn [ARGS]   # totals, then functions and lines by CPU time
 lyn stat [-n 5] app.lyn   # in the process, build, and the built file: wall, cpu, peak memory, disk, faults, network
-lyn answer A B [ARG...]   # runs both with the same arguments and says the first different answer
+lyn answer [-t S] [-i FILE|-] A B [ARG...]   # runs both with the same arguments and input, and says the first different answer
 ```
 
-Each row of `lyn stat` has a `network` row under it: KB in, KB out and connections. A connection counts when it starts, also one that
-`net.dial` starts without waiting, and one that is then refused. `lyn prof` and the debugger count the same way.
+Each row of `lyn stat` has a `network` row under it: KB in, KB out (three decimals: 12 bytes are `0.012 KB`) and connections. A connection counts
+when it came: `connect` gives 0, or one that `net.dial` starts without waiting is then `0` in `getsockopt(SO_ERROR)`. One that is refused does not count.
+`lyn prof` and the debugger count the same way.
 
 `lyn answer A B one two` prints `inputs: one two, and the same empty standard input for both`, runs `lyn A one two` and `lyn B one two`,
 and then `no difference` (exit 0), or each answer that is not the same (exit 1): `output differs at line 2: two | TWO`, `errors differs at line 1: ...`,
 `exit differs: 3 | 4`. In the errors, the path of each program is `PROGRAM`, so that the same error in two files is the same answer.
-A file that is not there is exit 2. Both run with no time limit.
+A file that is not there is exit 2. `-i FILE` gives both the same standard input (`-i -` that of `lyn answer`): `inputs: one, and the same standard input
+(6 bytes) for both`. Each has 30 s (`-t S`, `-t 0` no limit); one that does not end is stopped, and that is its answer: `B.lyn did not end in 1 s`.
+When neither ends: `neither ended in 1 s: there is no answer to compare`, exit 2.
 
 `lyn qa` keeps the failures of each run in `$LYN_ROOT/target/qa-failed`, one path a line (`LYN_QA_STATE=FILE` for another file), and `--failed`
 runs only those, under the same paths as that run. When none were kept it says `qa: no failures were kept from the last run` and passes.
@@ -298,8 +301,11 @@ an image was not used. They start without `--check`: `tests/cmd/bulk.lyn` checks
 
 `lyn sh` is a shell: pipes, `&&`, `for`, `while`, `case`, functions, `<<`, `$((..))`, its files as `#!`. 82 texts give the same as `dash`.
 `trap ACTION EXIT` (or `0`) runs ACTION once when the shell ends, also by `exit` or `set -e`. A second one takes the place of the first, `trap - EXIT`
-takes it away, and `trap` alone prints it. A subshell and the programs that the shell starts do not run it. Signals are not kept:
-`trap ACTION EXIT INT TERM` keeps EXIT, says `sh: trap: only EXIT (0) is kept, not INT TERM`, and gives 1.
+takes it away, and `trap` alone prints them all as `trap -- 'ACTION' NAME`. `trap ACTION HUP INT QUIT ABRT USR1 USR2 PIPE ALRM TERM` (or their numbers)
+runs ACTION when the signal comes, after the command that runs then, and goes on; `trap '' TERM` lets it go by, `trap - TERM` and `trap 15` take it back.
+A program that the shell starts has them as they were, not the actions. A subshell prints those of its shell, runs only its own, and its own EXIT when it ends;
+`$$` in it is that of the shell. `KILL` and `STOP` cannot be held: `sh: trap: KILL is no signal that a trap can hold: HUP INT ...`, and 1.
+On Windows only EXIT: Windows has no signals.
 On Windows it is what `sh` and `/bin/sh` are, for programs of Lyn, and the other commands are `/usr/bin/NAME` there. A program made with `--aot`
 has them when a Lyn started it.
 
