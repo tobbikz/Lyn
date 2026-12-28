@@ -1,7 +1,8 @@
 // expect: ok
-// limit: 30
+// limit: 60
 // #914: trap ACTION EXIT runs when lyn sh ends, and when exit ends it, also from a function. A second trap takes the place of the first,
-// trap - EXIT takes it away, and trap alone shows it. trap ACTION EXIT INT TERM keeps EXIT and says that the signals are not kept.
+// trap - EXIT takes it away, and trap alone shows it. Signals (HUP INT QUIT ABRT USR1 USR2 PIPE ALRM TERM) run their trap after the command
+// that runs when they come; '' lets one go by, - takes it back, a number first resets them all, KILL is refused. $$ is the shell, also in a subshell.
 // A subshell and a program that the shell starts do not run it: it is not in the environment.
 m/sh_trap
 i/sys
@@ -24,7 +25,19 @@ f/main()>U/io{
   bad=bad+same("second",sh(me,"trap \"echo a\" EXIT; trap \"echo b\" EXIT; echo hi"),"0|hi\nb\n")
   bad=bad+same("taken away",sh(me,"trap \"echo a\" EXIT; trap - EXIT; echo hi"),"0|hi\n")
   bad=bad+same("shown",sh(me,"trap \"echo a\" EXIT; trap; trap - EXIT"),"0|trap -- 'echo a' EXIT\n")
-  bad=bad+same("signals",sh(me,"trap \"echo bye\" EXIT INT TERM; echo $?"),"0|sh: trap: only EXIT (0) is kept, not INT TERM\n1\nbye\n")
+  bad=bad+same("signals and EXIT",sh(me,"trap \"echo bye\" EXIT INT TERM; echo hi"),"0|hi\nbye\n")
+  bad=bad+same("TERM",sh(me,"trap \"echo got TERM\" TERM; kill -TERM $$; echo after"),"0|got TERM\nafter\n")
+  bad=bad+same("USR1 and 12",sh(me,"trap \"echo one\" USR1; trap \"echo two\" SIGUSR2; kill -USR1 $$; kill -12 $$; echo end"),"0|one\ntwo\nend\n")
+  bad=bad+same("let go by",sh(me,"trap '' INT; kill -INT $$; echo survived; trap"),"0|survived\ntrap -- '' INT\n")
+  bad=bad+same("taken back",sh(me,"trap \"echo x\" INT; trap - INT; kill -INT $$; echo no"),"130|")
+  bad=bad+same("after the command",sh(me,"trap \"echo late\" TERM; (kill -TERM $$; sleep 0.2; echo sub-done); echo next"),"0|sub-done\nlate\nnext\n")
+  bad=bad+same("exit in it",sh(me,"trap \"echo T; exit 7\" TERM; kill -TERM $$; echo not-here"),"7|T\n")
+  bad=bad+same("numbers",sh(me,"trap \"echo x\" INT TERM; trap 2 15; trap; echo done"),"0|done\n")
+  bad=bad+same("KILL",sh(me,"trap \"echo t\" KILL; echo $?"),"0|sh: trap: KILL is no signal that a trap can hold: HUP INT QUIT ABRT USR1 USR2 PIPE ALRM TERM, or their numbers\n1\n")
+  bad=bad+same("program",sh(me,str_join(["trap \"echo in-parent\" TERM; ",me," sh -c \"kill -TERM \\$\\$; echo not-here\"; echo parent $?"],"")),"0|parent 143\n")
+  bad=bad+same("own pid",sh(me,"a=$$; (test $$ = $a && echo same)"),"0|same\n")
+  bad=bad+same("subshell shows",sh(me,"trap \"echo e\" EXIT; (trap; echo s); echo p"),"0|trap -- 'echo e' EXIT\ns\np\ne\n")
+  bad=bad+same("subshell own",sh(me,"trap \"echo e\" EXIT; (trap \"echo sub-exit\" EXIT; echo s); echo p"),"0|s\nsub-exit\np\ne\n")
   bad=bad+same("subshell",sh(me,"trap \"echo T\" EXIT; (echo sub; exit 2); echo after $?"),"0|sub\nafter 2\nT\n")
   bad=bad+same("environment",sh(me,"trap \"echo T\" EXIT; env | grep -c LYN_SH_EXIT; echo after"),"0|0\nafter\nT\n")
   bad=bad+same("child",sh(me,str_join(["trap \"echo T\" EXIT; ",me," sh -c \"echo child\"; echo after"],"")),"0|child\nafter\nT\n")

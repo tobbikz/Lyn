@@ -26,15 +26,15 @@ f/program_of(w:Tn[S])>V[S,program]{
 }
 /// another process that goes on from here: 0 for it. Where the system has no `fork` it goes first, here (Windows): what it wrote in h is not for us
 f/split(h:I)>I/io{
-  k:=ffi_mem(128)
-  r:=c("memcpy",[k,h,128])
+  k:=ffi_mem(256)
+  r:=c("memcpy",[k,h,256])
   pid:=ci("fork",[])
   ?pid==0{
-    /// a subshell does not run the EXIT trap of its parent
-    r=p(h,80,0)
+    /// a subshell does not run the traps of its parent: EXIT, and the signals go back to what they do by themselves
+    r=untrap(h)
     ^0
   }
-  r=c("memcpy",[h,k,128])
+  r=c("memcpy",[h,k,256])
   r=ffi_free(k)
   ^pid
 }
@@ -347,7 +347,7 @@ f/output(t:S,h:I,a:L[S])>S/io,fs{
     ?ffi_get(pair,4,4)!=1{r=ci("close",[ffi_get(pair,4,4)])}
     r=p(h,48,0)
     r=all(t,h,a)
-    r=c("_exit",[g(h,8)])
+    r=quit(h,a,g(h,8))
   }
   r=ci("close",[ffi_get(pair,4,4)])
   fd:=ffi_get(pair,0,4)
@@ -379,7 +379,8 @@ f/ended(pid:I)>I/io{
 /// the value of $name
 f/value(n:S,h:I,a:L[S])>S/io{
   ?n=="?"{^str_int(g(h,8))}
-  ?n=="$"{^str_int(c("getpid",[]))}
+  /// the shell that was started, also in a subshell (h+104)
+  ?n=="$"{^str_int(g(h,104))}
   ?n=="!"{^str_int(g(h,56))}
   ?n=="#"{^str_int(len(a)-1)}
   ?n=="-"{^""}
@@ -540,8 +541,8 @@ f/older(s:S,h:I,a:L[S],inside:I)>S/io,fs{
 }
 /// what is between " ", and what is under <<: only $ ` and some \ are more than letters
 f/inner(t:S,h:I,a:L[S])>S/io,fs{
-  k:=ffi_mem(128)
-  r:=c("memcpy",[k,h,128])
+  k:=ffi_mem(256)
+  r:=c("memcpy",[k,h,256])
   r=p(k,0,0)
   out:=[]
   @g(k,0)<str_len(t){
@@ -1058,17 +1059,20 @@ f/own(w:L[S],h:I,a:L[S])>I/io,fs{
     leave(h,a,v-v/256*256)
   }
   ?n=="trap"{
-    ?len(w)==1{
-      ?g(h,80)!=0{r=sys.line(str_join(["trap -- '",ffi_str(g(h,80)),"' EXIT"],""))}
-      ^0
+    ?len(w)==1{^shown(h)}
+    ?g(h,112)==1{r=forget(h)}
+    act:=get(w,1)
+    j:=2
+    /// trap 2 15: a number first, and all of them go back to what they do by themselves
+    ?digits(act)==true{
+      act="-"
+      j=1
     }
-    ?len(w)==2{
-      r=sys.say("sh: trap ACTION EXIT")
+    ?len(w)==2 and j==2{
+      r=sys.say("sh: trap ACTION CONDITION...")
       ^2
     }
-    act:=get(w,1)
     not:=[]
-    j:=2
     @j<len(w){
       s:=get(w,j)
       ?s=="EXIT" or s=="0"{
@@ -1077,11 +1081,16 @@ f/own(w:L[S],h:I,a:L[S])>I/io,fs{
           r=p(h,80,0)
         }
         ?act!="-" and act!=""{r=p(h,80,c("strdup",[act]))}
-      }:{not=push(not,s)}
+      }:{
+        sig:=signo(s)
+        ?sig==0 or sys.windows()==true{not=push(not,s)}:{r=trap_sig(h,sig,act)}
+      }
       j=j+1
     }
     ?len(not)>0{
-      r=sys.say(str_concat("sh: trap: only EXIT (0) is kept, not ",str_join(not," ")))
+      why:="is no signal that a trap can hold: HUP INT QUIT ABRT USR1 USR2 PIPE ALRM TERM, or their numbers"
+      ?sys.windows()==true{why="has no trap here: Windows has no signals"}
+      r=sys.say(str_join(["sh: trap: ",str_join(not," ")," ",why],""))
       ^1
     }
     ^0
@@ -1186,6 +1195,12 @@ f/become(w:L[S],sets:L[S],h:I)>I/io{
   }
   r=ffi_put(t,n*8,8,0)
   r=c("signal",[13,0])
+  /// a program gets the signals that a trap holds back, as they are by themselves
+  ?g(h,88)!=0{
+    m:=held()
+    r=ci("sigprocmask",[1,m,0])
+    r=ffi_free(m)
+  }
   r=ci("execvp",[program_of(get(w,0)),t])
   e:=ffi_get(c("__errno_location",[]),0,4)
   ?e==2{r=wrong(str_concat(get(w,0),": it is not there"),127)}
@@ -1306,7 +1321,7 @@ f/compound(s:S,h:I,a:L[S],k:S)>I/io,fs{
         old:=open_all(fs,false)
         ?len(old)==1{r=c("_exit",[1])}
         r=body_of(s,h,a,k)
-        r=c("_exit",[g(h,8)])
+        r=quit(h,a,g(h,8))
       }
       r=p(h,8,ended(pid))
     }:{
@@ -1559,7 +1574,7 @@ f/pipes(s:S,h:I,a:L[S])>I/io,fs{
         r=p(h,48,1)
         r=command(s,h,a)
       }:{r=all(t,h,a)}
-      r=c("_exit",[g(h,8)])
+      r=quit(h,a,g(h,8))
     }
     pids=push(pids,pid)
     ?from>=0{r=ci("close",[from])}
@@ -1610,6 +1625,7 @@ f/chain(s:S,h:I,a:L[S])>I/io,fs{
         ?asked==true{r=p(h,48,g(h,48)-1)}
       }
     }:{r=pipes(s,h,a)}
+    r=traps(h,a)
     r=blanks(s,h)
     o:=str_slice(s,g(h,0),g(h,0)+2)
     ?o=="&&" or o=="||"{
@@ -1657,7 +1673,7 @@ f/row(s:S,h:I,a:L[S])>I/io,fs{
             r=p(h,40,under_)
             r=p(h,48,1)
             r=chain(s,h,a)
-            r=c("_exit",[g(h,8)])
+            r=quit(h,a,g(h,8))
           }
           r=p(h,56,pid)
           r=p(h,8,0)
@@ -1731,8 +1747,9 @@ f/talk(h:I,a:L[S])>I/io,fs{
 }
 f/main()>U/io,fs{
   xs:=args()
-  h:=ffi_mem(128)
-  r:=c("memset",[h,0,128])
+  h:=ffi_mem(256)
+  r:=c("memset",[h,0,256])
+  r=p(h,104,ci("getpid",[]))
   t:=""
   a:=["sh"]
   i:=0
@@ -1760,7 +1777,9 @@ f/main()>U/io,fs{
 /// EXIT trap, then the shell ends. The trap is cleared first so that it runs once. It is kept at h+80, not in the
 /// environment: a program that this shell starts does not get it
 f/leave(h:I,a:L[S],v:I)>U/io,fs{
+  r0:=traps(h,a)
   t:=g(h,80)
+  ?g(h,112)==1{t=0}
   ?t!=0{
     s:=ffi_str(t)
     r:=p(h,80,0)
@@ -1768,4 +1787,154 @@ f/leave(h:I,a:L[S],v:I)>U/io,fs{
     r=all(s,h,a)
   }
   exit(v)
+}
+/// a subshell ends: its own EXIT trap (not one that it only shows of its parent), then out without the buffers of the parent
+f/quit(h:I,a:L[S],v:I)>I/io,fs{
+  r:=traps(h,a)
+  t:=g(h,80)
+  ?g(h,112)==0 and t!=0{
+    r=p(h,80,0)
+    r=all(ffi_str(t),h,a)
+  }
+  ^c("_exit",[v])
+}
+/// the names of the signals that a trap can hold, at their number less one. Not those that a fault of the program sends (ILL, BUS, FPE, SEGV,
+/// TRAP): held back, a real fault would end the shell another way
+f/signames()>L[S]{^["HUP","INT","QUIT","","","ABRT","","","","USR1","","USR2","PIPE","ALRM","TERM"]}
+f/digits(s:S)>B{
+  ?s==""{^false}
+  i:=0
+  @i<str_len(s){
+    ?str_contains("0123456789",at(s,i))==false{^false}
+    i=i+1
+  }
+  ^true
+}
+/// the number of a signal: its name, with SIG before it or not, or its number. 0: none that a trap can hold (KILL and STOP never can)
+f/signo(s:S)>I{
+  t:=s
+  ?str_len(t)>3 and str_slice(t,0,3)=="SIG"{t=str_slice(t,3,str_len(t))}
+  ?digits(t)==true{
+    n:=number(t)
+    ?n>=1 and n<=15{?get(signames(),n-1)!=""{^n}}
+    ^0
+  }
+  ns:=signames()
+  i:=0
+  @i<len(ns){
+    ?get(ns,i)!="" and get(ns,i)==t{^i+1}
+    i=i+1
+  }
+  ^0
+}
+/// the trap of the signal sig. The shell holds it back and reads it from a signalfd at h+88 (its fd and 1) after each command, so that
+/// it comes after the command that runs now, as POSIX says. Its action is at h+128+8*sig, -1 when it is let go by ('')
+f/trap_sig(h:I,sig:I,act:S)>I/io{
+  at_:=128+8*sig
+  old:=g(h,at_)
+  r:=0
+  ?old>0{r=c("free",[old])}
+  r=p(h,at_,0)
+  one:=ffi_mem(128)
+  r=c("memset",[one,0,128])
+  r=ffi_put(one,0,8,bit(sig))
+  ?act=="-" or act==""{
+    r=ci("sigprocmask",[1,one,0])
+    ?act=="-"{r=c("signal",[sig,0])}:{
+      r=c("signal",[sig,1])
+      r=p(h,at_,0-1)
+    }
+  }:{
+    r=c("signal",[sig,0])
+    r=ci("sigprocmask",[0,one,0])
+    r=p(h,at_,c("strdup",[act]))
+  }
+  r=ffi_free(one)
+  /// signalfd4: the libc of Lyn has no signalfd. 2048 does not wait, 524288 a program that starts does not get it. Once, for all that a
+  /// trap can hold: it only gets those that are held back, and a signal without a trap is not held back
+  ?g(h,88)==0{
+    m:=held()
+    nf:=ci("syscall",[289,0-1,m,8,526336])
+    r=ffi_free(m)
+    ?nf>=0{r=p(h,88,nf+1)}
+  }
+  ^0
+}
+/// a set of all the signals that a trap can hold (HUP INT QUIT ABRT USR1 USR2 PIPE ALRM TERM), to free
+f/held()>I/io{
+  m:=ffi_mem(128)
+  r:=c("memset",[m,0,128])
+  r=ffi_put(m,0,8,1+2+4+32+512+2048+4096+8192+16384)
+  ^m
+}
+/// the bit of the signal sig in a set of signals
+f/bit(sig:I)>I{
+  v:=1
+  i:=1
+  @i<sig{
+    v=v*2
+    i=i+1
+  }
+  ^v
+}
+/// the actions of the signals that came, each once. $? stays what it was
+f/traps(h:I,a:L[S])>I/io,fs{
+  fd:=g(h,88)-1
+  ?fd<0{^0}
+  b:=ffi_mem(128)
+  k:=ci("read",[fd,b,128])
+  @k==128{
+    sig:=ffi_get(b,0,4)
+    t:=0
+    ?sig>=1 and sig<=15{t=g(h,128+8*sig)}
+    ?t>0{
+      /// the action reads its own text: where this text was read, and $?, come back after it
+      k:=ffi_mem(80)
+      r:=c("memcpy",[k,h,80])
+      r=all(ffi_str(t),h,a)
+      r=c("memcpy",[h,k,80])
+      r=ffi_free(k)
+    }
+    k=ci("read",[fd,b,128])
+  }
+  r:=ffi_free(b)
+  ^0
+}
+/// in a subshell: the signals that were held go back to what they do by themselves; those let go by ('') stay so. The traps of the
+/// parent stay to be shown by trap, not run (h+112), until the subshell sets one of its own
+f/untrap(h:I)>I/io{
+  r:=0
+  fd:=g(h,88)-1
+  ?fd>=0{
+    m:=held()
+    r=ci("sigprocmask",[1,m,0])
+    r=ffi_free(m)
+    r=ci("close",[fd])
+  }
+  r=p(h,88,0)
+  ^p(h,112,1)
+}
+/// the traps of the parent, that a subshell only showed
+f/forget(h:I)>I/io{
+  r:=p(h,80,0)
+  sig:=1
+  @sig<=15{
+    ?g(h,128+8*sig)>0{r=p(h,128+8*sig,0)}
+    sig=sig+1
+  }
+  ^p(h,112,0)
+}
+/// trap alone: each trap, as a shell reads it again
+f/shown(h:I)>I/io{
+  r:=0
+  ?g(h,80)!=0{r=sys.line(str_join(["trap -- '",ffi_str(g(h,80)),"' EXIT"],""))}
+  ns:=signames()
+  sig:=1
+  @sig<=15{
+    t:=g(h,128+8*sig)
+    ?t>0{r=sys.line(str_join(["trap -- '",ffi_str(t),"' ",get(ns,sig-1)],""))}
+    ?t<0{r=sys.line(str_concat("trap -- '' ",get(ns,sig-1)))}
+    sig=sig+1
+  }
+  ^0
 }
