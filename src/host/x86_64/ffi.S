@@ -229,9 +229,14 @@ net_count:
 	pushq	%rax
 	subq	$40, %rsp
 	movsd	%xmm0, (%rsp)
+	movl	$0, 36(%rsp)			/* 1: it failed, and 32(%rsp) is its errno, that the program reads after it */
 	testq	%rax, %rax
-	js	9f
-	leaq	net_sym(%rip), %r12
+	jns	0f
+	call	__errno_location@PLT
+	movl	(%rax), %eax
+	movl	%eax, 32(%rsp)
+	movl	$1, 36(%rsp)
+0:	leaq	net_sym(%rip), %r12
 	cmpq	$0, (%r12)
 	jne	2f
 	leaq	net_names(%rip), %r15
@@ -247,7 +252,7 @@ net_count:
 3:	cmpq	%r14, (%r12,%r15,8)
 	je	4f
 	incl	%r15d
-	cmpl	$7, %r15d
+	cmpl	$8, %r15d
 	jb	3b
 	jmp	9f
 4:	movl	%ebx, %edi			/* is it a socket of IPv4 or IPv6? */
@@ -266,19 +271,58 @@ net_count:
 	jne	9f
 5:	movq	net_c(%rip), %rcx
 	movq	40(%rsp), %rax
-	cmpl	$6, %r15d			/* connect */
-	jne	6f
-	lock incq 16(%rcx)
+	cmpl	$6, %r15d			/* connect: 0 is a connection. A socket that does not wait is on its way (EINPROGRESS): */
+	jne	7f				/* its byte at 64+fd, until getsockopt says that it came */
+	cmpl	$4032, %ebx
+	jae	52f
+	movslq	%ebx, %rdx
+	movb	$0, 64(%rcx,%rdx)
+	testq	%rax, %rax
+	je	51f
+	cmpl	$115, 32(%rsp)
+	jne	9f
+	movb	$1, 64(%rcx,%rdx)
 	jmp	9f
-6:	andl	$1, %r15d			/* 0 comes in, 1 goes out */
+52:	testq	%rax, %rax
+	jne	9f
+51:	lock incq 16(%rcx)
+	jmp	9f
+7:	cmpl	$7, %r15d			/* getsockopt(fd, SOL_SOCKET, SO_ERROR) of one on its way: 0 there, it came */
+	jne	6f
+	testq	%rax, %rax
+	jne	9f
+	leaq	ffi_ints(%rip), %rdx
+	cmpq	$1, 8(%rdx)
+	jne	9f
+	cmpq	$4, 16(%rdx)
+	jne	9f
+	cmpl	$4032, %ebx
+	jae	9f
+	movslq	%ebx, %r8
+	cmpb	$0, 64(%rcx,%r8)
+	je	9f
+	movb	$0, 64(%rcx,%r8)
+	movq	24(%rdx), %rdx
+	cmpl	$0, (%rdx)
+	jne	9f
+	jmp	51b
+6:	testq	%rax, %rax
+	js	9f
+	andl	$1, %r15d			/* 0 comes in, 1 goes out */
 	lock addq %rax, (%rcx,%r15,8)
-9:	movsd	(%rsp), %xmm0
+9:	cmpl	$0, 36(%rsp)
+	je	10f
+	call	__errno_location@PLT
+	movl	32(%rsp), %ecx
+	movl	%ecx, (%rax)
+10:	movsd	(%rsp), %xmm0
 	addq	$40, %rsp
 	popq	%rax
 	jmp	ffi_out
 	.section .rodata
 net_names: .ascii "read\0\0\0\0\0\0\0\0\0\0\0\0write\0\0\0\0\0\0\0\0\0\0\0recv\0\0\0\0\0\0\0\0\0\0\0\0send\0\0\0\0\0\0\0\0\0\0\0\0"
 	.ascii	"recvfrom\0\0\0\0\0\0\0\0sendto\0\0\0\0\0\0\0\0\0\0connect\0\0\0\0\0\0\0\0\0"
+	.ascii	"getsockopt\0\0\0\0\0\0"
 	.byte	0
 	.text
 	.globl	net_begin
@@ -301,7 +345,7 @@ net_begin:
 	.globl	net_c
 	.comm	net_c, 8, 8
 	.local	net_sym
-	.comm	net_sym, 56, 8
+	.comm	net_sym, 64, 8
 
 	.globl	h_ffi_call
 h_ffi_call:
