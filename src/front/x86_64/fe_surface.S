@@ -11306,7 +11306,7 @@ rk_sigs:					/* what the functions of the language take: i I  j I or B  n I or F
 	.endr
 	.byte	0
 	.string	"f"
-	.irp	n, str_float, to_int
+	.irp	n, str_float
 	.string	"\n"
 	.endr
 	.byte	0
@@ -11329,7 +11329,7 @@ rk_sigs:					/* what the functions of the language take: i I  j I or B  n I or F
 	.irp	n, rewind, s, silence_arm, stagnation_limit, state_at, state_cap, state_rewind, str_chr
 	.string	"\n"
 	.endr
-	.irp	n, t, td_arange, td_ones, td_zeros, to_float, tool_stream_len, tool_stream_poll, total_set
+	.irp	n, t, td_arange, td_ones, td_zeros, tool_stream_len, tool_stream_poll, total_set
 	.string	"\n"
 	.endr
 	.irp	n, vclock_now, vclock_tick, verified, x, y, z
@@ -11358,7 +11358,7 @@ rk_sigs:					/* what the functions of the language take: i I  j I or B  n I or F
 	.endr
 	.byte	0
 	.string	"iii"
-	.irp	n, big_less, clamp, io_cmp, io_count, io_number, io_sort, mem_be, mem_count
+	.irp	n, big_less, clamp, io_cmp, io_count, io_number, io_sort, mem_be, mem_le, mem_count
 	.string	"\n"
 	.endr
 	.irp	n, mem_rev, mem_same, mem_unb64, mem_xor, px_at, px_fade
@@ -11366,7 +11366,7 @@ rk_sigs:					/* what the functions of the language take: i I  j I or B  n I or F
 	.endr
 	.byte	0
 	.string	"iiii"
-	.irp	n, big_swap, mem_ghash, mem_nth, mem_poly, mem_sha
+	.irp	n, big_swap, mem_ghash, mem_nth, mem_poly, mem_put_be, mem_put_le, mem_sha
 	.string	"\n"
 	.endr
 	.byte	0
@@ -11481,7 +11481,7 @@ rk_sigs:					/* what the functions of the language take: i I  j I or B  n I or F
 	.endr
 	.byte	0
 	.string	"n"
-	.irp	n, acos, adrenaline_set, asin, atan, ceil, cos, exp, floor
+	.irp	n, acos, adrenaline_set, asin, atan, ceil, cos, exp, floor, to_float, to_int
 	.string	"\n"
 	.endr
 	.irp	n, half_decay, hunt_add, ln, pain_add, sample_bernoulli, sin, sqrt, tan
@@ -11721,7 +11721,7 @@ rk_known:					/* 2 to 5 its kind, S and I a list of them, l the same list, c and
 	.irp	n, 2interrupt_push, 2io_cmp, 2io_copy, 2io_count, 2io_grep, 2io_last, 2io_lines, 2io_number, 2io_sort, 2io_uniq, 2io_walk, 2kg_put, 2latent_put, 2lens_push
 	.string	"\n"
 	.endr
-	.irp	n, 2lineage_link, 2locality_set, 2lod_set, 2mem_aes, 2mem_be, 2mem_chacha, 2mem_count, 2mem_ghash, 2mem_hash, 2mem_ints, 2mem_lex, 2mem_match, 2mem_nth, 2mem_poly
+	.irp	n, 2lineage_link, 2locality_set, 2lod_set, 2mem_aes, 2mem_be, 2mem_le, 2mem_put_be, 2mem_put_le, 2mem_chacha, 2mem_count, 2mem_ghash, 2mem_hash, 2mem_ints, 2mem_lex, 2mem_match, 2mem_nth, 2mem_poly
 	.string	"\n"
 	.endr
 	.irp	n, 2mem_put, 2mem_rev, 2mem_ring, 2mem_rows, 2mem_same, 2mem_sha, 2mem_slh, 2mem_sponge, 2mem_stretch, 2mem_unb64, 2mem_unpack, 2mem_words, 2mem_xor, 2merge_mind
@@ -11764,4 +11764,20 @@ rk_known:					/* 2 to 5 its kind, S and I a list of them, l the same list, c and
 	.string	"\n"
 	.endr
 	.byte	0
+
+/* #579: after an effect mistake, how to write it everywhere at once. Which functions call this one is what lyn fix asks --check, again and again:
+ * a guess here from the text could name a caller that only says the name in a comment or a text */
+	.text
+	.globl	rk_calls_show
+	.type	rk_calls_show, @function
+rk_calls_show:
+	subq	$8, %rsp
+	movq	stderr(%rip), %rsi
+	leaq	rk_fix_hint(%rip), %rdi
+	call	fputs@PLT
+	addq	$8, %rsp
+	ret
+	.size	rk_calls_show, .-rk_calls_show
+	.section	.rodata
+rk_fix_hint: .string "\n  lyn fix FILE writes it in every function that needs it, up to main (lyn fix -n FILE: only says which)"
 	.section	.note.GNU-stack,"",@progbits

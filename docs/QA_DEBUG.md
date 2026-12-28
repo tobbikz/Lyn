@@ -21,7 +21,7 @@ It takes half a second and needs a Lyn that runs, of any version since 2026-12-2
 | `lyn FILE [ARG...]`, `lyn --eval FILE` | each function becomes x86-64 machine code inside the process at its first call (`src/host/x86_64/jit.S`). No file on disk |
 | `lyn --aot FILE -o OUT`, `lyn --alone FILE OUT` | one file with this binary and the program, its machine code included. It takes its own arguments and does not need `lyn`: what `http_get`, `html_eval`, `css_eval` and `std/gui.lyn` start is inside too, when it is used (`html_eval` 0.2 MB, `http_get` 10). `E331` is a program that was asked to be Lyn, and is not |
 
-There is no interpreter. What cannot become machine code is an error. `lyn debug` and `lyn prof` run the same machine code; while they do, the
+There is no interpreter. What cannot become machine code is an error. `lyn debug`, `lyn prof` and `lyn cover` run the same machine code; while they do, the
 functions of only numbers use the usual form, so that every value can be seen.
 
 A function of a module goes before one of the language with the same name, any of them, `print` too, but only in that module: the others go on with the one of the language,
@@ -42,6 +42,26 @@ Lyn does not have, or a text that is not closed, nothing more of that file is re
 
 `E300` a function that does not exist · `E303` a wrong number of arguments, built-ins too · `E304` `break` or `continue` outside of a loop ·
 `E311` an effect (`/io`, `/fs`, `/net`) that a called function has and this one does not declare, or a name that nothing gives a value to.
+When it is an effect, the next line says how to write it everywhere at once. `lyn fix FILE` asks `--check` again and again, and each time writes the
+effect it asks for in the head of that function, until `--check` passes: so every caller that needs it gets it, up to `main`, and only those (a call
+that is only written in a comment or a text is none). `-n` says what it would write and writes nothing:
+
+```text
+$ lyn --check app.lyn
+lyn: E311: load needs / fs (in fn app.conf) at app.lyn:3
+  lyn fix FILE writes it in every function that needs it, up to main (lyn fix -n FILE: only says which)
+$ lyn fix -n app.lyn
+app.lyn:3  app.conf  / fs
+app.lyn:4  app.main  / fs
+2 effects; -n: nothing was written
+$ lyn fix app.lyn
+app.lyn:3  app.conf  / fs
+app.lyn:4  app.main  / fs
+2 effects written in 1 file
+```
+
+It works on a copy of FILE and the `.lyn` files beside it, and writes back only when `--check` passes at the end. When `--check` stops at a mistake
+that is not an effect, or the function is not in FILE nor beside it (std), nothing is written, it says why, and it exits 1.
 `E305` a field, or a method, that a record does not have, or of what is no record (a number, a list, a `Result` that nobody opened) · `E306` a record made without one of its fields · `E307` a field given twice ·
 `E308` a type or a record that nobody declares, or of a module that this one does not import. `Option` has one type, `Option[I]`, and `Result` two, `Result[I,S]`: what `Ok` carries and what `Err` does ·
 `E309` a field that gets a value of another type than the one it declares ·
@@ -88,6 +108,7 @@ an option and what nobody knows (json) can get what comes. `lyn --safe-check` sa
 each value (`E571`, `E572`).
 A whole number that is written where an `F` is declared is that `F`: `1`, `-3`, `2*3-1`, as an argument, in a field, in a list and as what a function gives, and
 so it is beside an `F` in `+ - * /` and comparisons: `2*x+1`. Anything else of type `I` is refused there (`E309`, `E310`, `E318`; a comparison knows both): `to_float(n)`.
+`to_int` and `to_float` take an `I` or an `F`. `to_int` of an `F` goes toward zero; of NaN, or of one beyond the `I` range (as `1.0/0.0` or `2^63`), it stops with `E513: integer overflow: to_int of an F that is NaN or out of the I range`, as `+` does when it overflows: `-2^63` itself is an `I`. A text is not a number for them: `sys.int_or(s, otherwise)` and `sys.float_or(s, otherwise)` give the number in the text, or the one given when the text is not one. They read it as `sys.int` and `sys.float` do: `int_or(" 7", 0)` is 0, and so is one that does not fit in an `I`.
 `1/2*x` is refused too, because `1/2` is 0: `1.0/2`. `E317` is a written number that no `F` is, over 2^53. What nobody knows before it runs is not said:
 an `I` that gets to an `F` then (json, a function in a variable, a list with both) is made that `F` when it gets there.
 `E327` a match that has no case for something that can come: `Err`, `None`, one of the enum, or one inside of another as in `Some(Err(e))`. `_>{}` is for all that is left ·
@@ -175,6 +196,8 @@ each step cost. They include the network: bytes in and out and connections, also
 
 ```bash
 lyn prof app.lyn [ARGS]   # totals, then functions and lines by CPU time
+lyn profcmp a.lyn [b.lyn] # bytes allocated by each function in two runs, and where they differ
+lyn cover [-a] app.lyn    # the lines that ran, and the ways of each branch that were taken
 lyn stat [-n 5] app.lyn   # in the process, build, and the built file: wall, cpu, peak memory, disk, faults, network
 lyn stat app             # a program already made with --aot: the same columns
 lyn answer [-t S] [-i FILE|-] A B [ARG...]   # runs both with the same arguments and input, and says the first different answer
@@ -206,7 +229,34 @@ how code is made: a file of `--aot` and the image of a command have theirs alrea
 
 `lyn debug` and `lyn prof` use the code of `jit.S`, a line at a time, not that of the optimizer (`opt.S`): `lyn stat` measures what really runs.
 
-`lyn prof` samples CPU time about every millisecond; calls and allocated bytes are exact.
+`lyn prof` samples CPU time about every millisecond; calls and allocated bytes are exact. The column `allocated` is the bytes each function
+allocated: values, texts, what grows where it is, and `ffi_mem`. The table shows 15 functions; `LYN_PROF_ALLOC=1 lyn prof app.lyn` also writes a line
+`lyn-prof-alloc<TAB>BYTES<TAB>module.function` for each function that ran, always in the same order.
+
+`lyn profcmp` compares those lines of two runs: two programs, two reports saved with `LYN_PROF_ALLOC=1 lyn prof app.lyn > before.txt 2>&1`, or one of each.
+With one program it runs it twice. CPU time is sampled, so it is not compared. Exit 0 when they are the same, 1 when they differ, 2 when a run fails:
+
+```text
+$ lyn profcmp a1.lyn a2.lyn
+         first        second    difference  function
+         59840        121792        +61952  app.rows
+             0             0             0  app.main
+differ in 1 of 2 functions
+```
+
+`lyn cover FILE [ARGS]` runs the program (what it prints comes first), then says for FILE and the `.lyn` files beside it (`-a`: every file, std too)
+the lines that ran and the ways of each branch that were taken. A line counts when a statement begins on it (`}` and the head of a function do not).
+The ways: `?` and `@` true and false, `%` its body and its end (the things ran out: a `break` is not that end), `#` each arm. They are marked where the
+program goes, so the two ways of `?x<0{^0-1}:{^1}` on one line are apart; two branches on one line are `3(1)` and `3(2)`. Exit 1 when the program did
+not end well (the coverage is said all the same):
+
+```text
+$ lyn cover cov.lyn
+1
+1
+cov.lyn  lines 2 of 2 (100%)  branches 3 of 4 (75%)
+  ways not taken: 3 true
+```
 `disk` is what reached the device; `files` also counts cached reads, pipes and the terminal.
 
 ## Memory
@@ -350,7 +400,11 @@ are given, and nobody looks whether they are right:
 - `ffi_get`, `ffi_put`, `ffi_str`, `ffi_free`, `ffi_call` and what `ffi_call` calls; `mem_be`, `mem_ints`, `mem_xor` and all the others with `mem_` and an address.
 - `ffi_mem(n)` gives 0 when there is no memory for n bytes, or n is less than 0: look at it. What it gives is not collected: `ffi_free` it, once.
 - A wrong address may end the program, and it may also read or change something else of it, without a word. Only the first one is seen.
-- `ffi_get` of 1 byte is 0 to 255. Of 2 and 4 it may be less than 0, as in C; `mem_be` never is, up to 7 bytes.
+- `ffi_get` of 1 byte is 0 to 255. Of 2 and 4 it may be less than 0, as in C; `mem_be` and `mem_le` never are, up to 7 bytes.
+- `mem_be(ptr, off, size)` reads with the highest byte first, `mem_le` with the lowest. `mem_put_be` and `mem_put_le` write the same way and give the pointer.
+  The size is any width from 1 to 8, 3 and 6 too; another one, or address 0, ends the program with `E517: mem: the size must be 1 to 8` or `E517: mem: null address`.
+  A number below 0 is written as C writes it, and one that does not fit loses its highest bytes. `tls`, `pqc`, `net`, `ip` and `x11` use them, not loops of their own.
+  Like `ffi_get` and `ffi_put`, they do not know how big the memory is: `off + size` past the end of an `ffi_mem` is not caught.
 - What is looked at: that a size is 1, 2, 4 or 8, how many arguments there are, and their kinds.
 
 When it ends the program: `lyn: internal error: signal 11 (in fn app.load) at app.lyn:12`, one `called from` line for each active call, and exit 139. The

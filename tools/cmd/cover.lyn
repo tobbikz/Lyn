@@ -1,0 +1,185 @@
+m/cover
+i/sys
+i/proc
+/// cover [-a] FILE [ARG...]   runs FILE, then says which lines ran and which ways of each branch were taken
+///
+/// A line counts when a statement begins on it: } and the head of a function do not. It ran when one of its statements ran. A branch has
+/// its ways: ? and @ true and false, % its body and its end (the things ran out; a break is not that end), # each arm. The ways are marked
+/// where the program goes, so ?x{a}:{b} on one line has its two ways apart. It says it for FILE and the .lyn files beside it; -a for every
+/// file the program has, std too:
+///   a.lyn  lines 9 of 11 (81%)  branches 5 of 8 (62%)
+///     lines not run: 7 12-13
+///     ways not taken: 3 true, 9 false, 14 arm 2
+/// What FILE prints comes first. Exit 0 when FILE ended well, 1 when it did not (the coverage is said all the same), 2 when there are no
+/// marks to say.
+
+/// "3 7 8 9 12" as "3 7-9 12"
+f/spans(xs:L[S])>S{
+  out:=[]
+  i:=0
+  @i<len(xs){
+    a:=sys.int_or(get(xs,i),0)
+    j:=i
+    @j+1<len(xs) and sys.int_or(get(xs,j+1),0)==sys.int_or(get(xs,j),0)+1{j=j+1}
+    ?j>i{out=push(out,str_join([str_int(a),"-",get(xs,j)],""))}:{out=push(out,str_int(a))}
+    i=j+1
+  }
+  ^str_join(out," ")
+}
+f/pct(a:I,b:I)>S{
+  ?b==0{^"-"}
+  ^str_concat(str_int(a*100/b),"%")
+}
+f/main()>U/io,fs{
+  all:=false
+  xs:=args()
+  k:=0
+  @k<len(xs) and str_slice(get(xs,k),0,1)=="-" and str_len(get(xs,k))>1{
+    ?get(xs,k)=="-a"{all=true}:{
+      w:=sys.say(str_concat(str_concat("lyn: unknown option ",get(xs,k)),". Options: -a   (lyn help cover)"))
+      exit(2)
+    }
+    k=k+1
+  }
+  ?k>=len(xs){
+    w:=sys.say("lyn cover [-a] FILE [ARG...]   (lyn help cover)")
+    exit(2)
+  }
+  file:=get(xs,k)
+  ?sys.there(file)==false{r:=sys.fail(str_concat(file,": there is no such file"))}
+  me:=sys.full("/proc/self/exe")
+  tmp:=sys.join(sys.own_tmp("lyn_cover"),str_int(sys.pid()))
+  ok:=sys.remove_tree(tmp)
+  r:=sys.mkdirs(tmp)
+  marks:=sys.below(tmp,"marks")
+  run:=[me,"--cover-run",file]
+  k=k+1
+  @k<len(xs){
+    run=push(run,get(xs,k))
+    k=k+1
+  }
+  res:=proc.run(run,[str_concat("LYN_COVER_OUT=",marks)],"",86400000)
+  w:=sys.put(get(res,1))
+  ?sys.there(marks)==false{
+    ok=sys.remove_tree(tmp)
+    w=sys.say(str_concat(file," ended before its marks were written: there is nothing to say"))
+    exit(2)
+  }
+  text:=read_file(marks)
+  ok=sys.remove_tree(tmp)
+  // a statement once, even when two functions share it
+  seen:=map_new()
+  paths:=[]
+  lines:=map_new()
+  keys:=[]
+  ways:=[]
+  full:=false
+  %ln~str_split(text,"\n"){
+    f:=str_split(ln,"\t")
+    ?get(f,0)=="full"{full=true}
+    ?len(f)==5 and get(f,0)=="s"{
+      ?map_or(seen,str_concat("s",get(f,1)),0)==0{
+        seen=map_set(seen,str_concat("s",get(f,1)),1)
+        p:=get(f,4)
+        ?str_slice(p,0,2)=="./"{p=str_slice(p,2,str_len(p))}
+        key:=str_join([p,get(f,2)],"\t")
+        ?map_or(lines,key,0-1)<0{
+          keys=push(keys,key)
+          lines=map_set(lines,key,0)
+          ?map_or(seen,str_concat("p",p),0)==0{
+            seen=map_set(seen,str_concat("p",p),1)
+            paths=push(paths,p)
+          }
+        }
+        ?get(f,3)=="1"{lines=map_set(lines,key,1)}
+      }
+    }
+    ?len(f)==7 and get(f,0)=="b"{
+      ?map_or(seen,str_concat("b",get(f,1)),0)==0{
+        seen=map_set(seen,str_concat("b",get(f,1)),1)
+        yes:="true"
+        no:="false"
+        ?get(f,3)=="7"{
+          yes="body"
+          no="end"
+        }
+        p:=get(f,6)
+        ?str_slice(p,0,2)=="./"{p=str_slice(p,2,str_len(p))}
+        ways=push(ways,[p,get(f,2),get(f,1),yes,get(f,4)])
+        ways=push(ways,[p,get(f,2),get(f,1),no,get(f,5)])
+      }
+    }
+    ?len(f)==6 and get(f,0)=="a"{
+      ?map_or(seen,str_join(["a",get(f,1),get(f,3)],"\t"),0)==0{
+        seen=map_set(seen,str_join(["a",get(f,1),get(f,3)],"\t"),1)
+        p:=get(f,5)
+        ?str_slice(p,0,2)=="./"{p=str_slice(p,2,str_len(p))}
+        ways=push(ways,[p,get(f,2),get(f,1),str_concat("arm ",str_int(sys.int_or(get(f,3),0)+1)),get(f,4)])
+      }
+    }
+  }
+  // FILE first, then the others by name
+  here:=sys.folder(file)
+  order:=[]
+  ?map_or(seen,str_concat("p",file),0)==1{order=push(order,file)}
+  %p~sys.sort(paths,false){
+    ?p!=file{
+      ?all or sys.folder(p)==here{order=push(order,p)}
+    }
+  }
+  tl:=0
+  tr:=0
+  tw:=0
+  tt:=0
+  %p~order{
+    code:=0
+    ran:=0
+    missed:=[]
+    %key~keys{
+      bits:=str_split(key,"\t")
+      ?get(bits,0)==p{
+        code=code+1
+        ?map_or(lines,key,0)==1{ran=ran+1}:{missed=push(missed,get(bits,1))}
+      }
+    }
+    // two branches on one line are told apart by which comes first
+    nth:=map_new()
+    many:=map_new()
+    %x~ways{
+      ?get(x,0)==p{
+        line:=get(x,1)
+        ?map_or(nth,str_concat("s",get(x,2)),0)==0{
+          c:=map_or(many,line,0)+1
+          many=map_set(many,line,c)
+          nth=map_set(nth,str_concat("s",get(x,2)),c)
+        }
+      }
+    }
+    nw:=0
+    taken:=0
+    left:=[]
+    %x~ways{
+      ?get(x,0)==p{
+        nw=nw+1
+        ?get(x,4)=="1"{taken=taken+1}:{
+          where:=get(x,1)
+          ?map_or(many,where,0)>1{where=str_join([where,"(",str_int(map_or(nth,str_concat("s",get(x,2)),0)),")"],"")}
+          left=push(left,str_join([where,get(x,3)]," "))
+        }
+      }
+    }
+    w=sys.line(str_join([p,"  lines ",str_int(ran)," of ",str_int(code)," (",pct(ran,code),")  branches ",str_int(taken)," of ",str_int(nw)," (",pct(taken,nw),")"],""))
+    ?len(missed)>0{w=sys.line(str_concat("  lines not run: ",spans(sys.sort(missed,true))))}
+    ?len(left)>0{w=sys.line(str_concat("  ways not taken: ",str_join(left,", ")))}
+    tl=tl+code
+    tr=tr+ran
+    tw=tw+nw
+    tt=tt+taken
+  }
+  ?len(order)>1{w=sys.line(str_join(["all  lines ",str_int(tr)," of ",str_int(tl)," (",pct(tr,tl),")  branches ",str_int(tt)," of ",str_int(tw)," (",pct(tt,tw),")"],""))}
+  ?full{
+    w=sys.say("lyn cover: the table of marks was full: what ran after that was not marked")
+    exit(2)
+  }
+  ?get(res,0)!="0"{exit(1)}
+}
