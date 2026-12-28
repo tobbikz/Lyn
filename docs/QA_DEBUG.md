@@ -2,11 +2,12 @@
 
 ```bash
 lyn build                        # for this system, by itself (--windows, --linux: for the other one): std/x86.lyn assembles and links; src/lyn.txt says what goes in
+lyn build -g                     # the same with the names of its functions (.symtab), so gdb and perf see them; some 50 of each 100 larger
 lyn install                      # to ~/.local, whole: lib/lyn and bin/lyn. Another place: lyn install /opt/lyn
 lyn qa                           # every test under $LYN_ROOT/tests, in parallel. Then it prints the peak memory of the suite. A failed test also prints its own peak
 lyn qa -k 553 -t 5 -j 2 tests    # filter by path text, seconds per run, jobs
 lyn qa --failed --slowest --repeat 2 --json   # last failures, the ten slowest, each test N times, JSON
-lyn grep [-ivwnclqhrEFo] PATTERN [PATH...]  
+lyn grep [-ivwnclqhrEFo] [-m N] [-A N] [-B N] [-C N] PATTERN [PATH...]   # -A -B -C and -- between groups as GNU grep
 lyn debug app.lyn                # stop at the first statement
 lyn debug app.lyn 42 util_fn     # stop at line 42 and on entry to util_fn; after -- the arguments of the program
 ```
@@ -140,6 +141,15 @@ A line of a test that begins with `qa-note: ` is not looked at: when the test pa
 messages the checker has and how many have no program that shows them. That test fails with more than 0, so a new rule comes with its program.
 
 `tests/language` has the language, `tests/dogfood` what programs of ours found, `tests/cmd` the commands. Benchmarks: `lyn bench`.
+`lyn bench --save` keeps every run of each program in `target/bench-base.txt` (`--base FILE` another one, `--dir DIR` other programs). `lyn bench --compare`
+says for each one `slower`, `faster` or `noise`, and ends with 1 when one is slower. A change is when all the runs of now are on one side of all the
+saved ones and the medians differ by more than 5 of each 100: with 5 and 5 runs that happens by chance 2 times in 252, less than 1 in 100 (the last case
+of Mann-Whitney). Anything else is noise, so one slow run of a busy machine is not a change.
+`lyn lint FILE` reads words, not lines, one function at a time: a name made with `:=` that nothing reads (`x=1` gives, `p.x` is another x; a name that
+begins with `_` is never said), what comes after `^` or `exit(` before the `}` of its block, and a call alone in its line whose result is known and is not
+`U` (a function of the file, of a module of `i/`, or `str_len`, `push` and the others that only give). Where it does not know, it says nothing.
+`lyn guide` and `lyn guide TOPIC` print one card that is inside the binary (`src/host/x86_64/guide.S`): no network, no checkout, no file is read. Each
+`Example:` of a card runs in `tests/cmd/guide.lyn` and has to print its `Prints:`.
 
 ## Errors
 
@@ -295,8 +305,9 @@ f/main()>U/io{print("hello")}
 ## Commands written in Lyn
 
 `lyn help` lists them: `as build install cat ls cp mv rm mkdir touch head tail wc sort uniq find tree du tee cmp
-pwd which env sleep date echo printf seq basename dirname sh stty tput clear seed gui unpack bench`. Each is one file in `tools/cmd`; a new
-command is a new file, and `lyn NAME` runs it. An option they do not know is an error, never ignored. `std/sys.lyn` is the only one that knows the system.
+pwd which env sleep date echo printf seq basename dirname sh stty tput clear seed gui unpack bench lint`. Each is one file in `tools/cmd`; a new
+command is a new file, and `lyn NAME` runs it. `lyn help NAME` prints the first `///` lines of that file: its options, and where it is not as GNU
+(`grep -r` does not go into hidden folders). An option they do not know is an error, never ignored. `std/sys.lyn` is the only one that knows the system.
 
 ```bash
 lyn cat > notes.txt <<'EOF'

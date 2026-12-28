@@ -1,30 +1,66 @@
 m/head
 i/sys
-/// head [-n N] [-c N] [FILE...]   the first lines, 10 unless N; -c bytes
+/// head [-n N] [-c N] [FILE...]   the first lines, 10 unless N; -c bytes. -n -N and -c -N: all but the last N, also -0 (all)
+/// A file that cannot be read is said and the others follow; then it ends with 1, as GNU head
 f/main()>U/io,ffi{
   a:=sys.known(args(),""," -n -c ")
-  n:=sys.number(sys.value(a,"-n","10"))
+  t:=sys.value(a,"-n","10")
+  bytes:=sys.value(a,"-c","")!=""
+  ?bytes==true{t=sys.value(a,"-c","")}
+  n:=sys.number(t)
+  less:=str_slice(t,0,1)=="-"
+  ?less==true{n=0-n}
   p:=sys.names(a," -n -c ")
   ?len(p)==0{p=["-"]}
   i:=0
+  r:=0
+  bad:=false
+  shown:=0
   @i<len(p){
-    ?len(p)>1{r:=sys.line(str_join(["==>",get(p,i),"<=="]," "))}
-    fd:=sys.want(get(p,i))
-    b:=sys.number(sys.value(a,"-c","-1"))
-    ?b<0{?io_lines(fd,n)<0{r:=sys.fail(sys.why(get(p,i)))}}:{
-      m:=ffi_mem(65536)
-      @b>0{
-        k:=65536
-        ?b<k{k=b}
-        k=ffi_call(ffi_sym(0,"read"),[fd,m,k])
-        ?k<=0{b=0}:{
-          r:=sys.write(1,m,k)
-          b=b-k
+    fd:=sys.open(get(p,i))
+    ?fd<0{
+      r=sys.say(str_concat("lyn head: ",sys.why(get(p,i))))
+      bad=true
+    }:{
+      ?shown>0{r=sys.line("")}
+      ?len(p)>1{r=sys.line(str_join(["==>",get(p,i),"<=="]," "))}
+      shown=shown+1
+      ?less==true{
+        all:=sys.all(get(p,i))
+        m:=get(all,0)
+        e:=get(all,1)
+        ?bytes==true{
+          e=e-n
+          ?e<0{e=0}
+        }:{
+          /// a line ends at its line end or at the end of the file
+          k:=0
+          @k<n and e>0{
+            q:=e-2
+            @q>=0 and ffi_get(m,q,1)!=10{q=q-1}
+            e=q+1
+            k=k+1
+          }
         }
-      }
-      k:=ffi_free(m)
+        ?e>0{r=sys.write(1,m,e)}
+        r=ffi_free(m)
+      }:{?bytes==false{?io_lines(fd,n)<0{r:=sys.fail(sys.why(get(p,i)))}}:{
+        b:=n
+        w:=ffi_mem(65536)
+        @b>0{
+          k:=65536
+          ?b<k{k=b}
+          k=ffi_call(ffi_sym(0,"read"),[fd,w,k])
+          ?k<=0{b=0}:{
+            r=sys.write(1,w,k)
+            b=b-k
+          }
+        }
+        r=ffi_free(w)
+      }}
+      ?fd>0{r=sys.close(fd)}
     }
-    ?fd>0{k:=sys.close(fd)}
     i=i+1
   }
+  ?bad==true{exit(1)}
 }
