@@ -6,7 +6,11 @@ lyn build -g                     # the same with the names of its functions (.sy
 lyn install                      # to ~/.local, whole: lib/lyn and bin/lyn. Another place: lyn install /opt/lyn
 lyn qa                           # every test under $LYN_ROOT/tests, in parallel. Then it prints the peak memory of the suite. A failed test also prints its own peak
 lyn qa -k 553 -t 5 -j 2 tests    # filter by path text, seconds per run, jobs
+lyn qa --changed std/font.lyn    # tests a change of that file can break: lyn affected, then those tests
+lyn qa --mostly 5/4 PATH         # each test 5 times; say how many were right; at least 4
 lyn qa --failed --slowest --repeat 2 --json   # last failures, the ten slowest, each test N times, JSON
+lyn mutate std/font.lyn          # change one operator or condition; name each change no test caught
+lyn affected std/font.lyn        # the tests a change of that file can break
 lyn grep [-ivwnclqhrEFo] [-m N] [-A N] [-B N] [-C N] PATTERN [PATH...]   # -A -B -C and -- between groups as GNU grep
 lyn code app.lyn NAME            # the bytes of the machine code of one function, with its Lyn lines; NAME or module.name
 lyn doc str                      # docs from /// of a module; lyn doc --find TEXT searches a signature
@@ -380,12 +384,17 @@ m/hello
 f/main()>U/io{print("hello")}
 ```
 
+`write_file` writes the new bytes beside the file and then replaces the name. A stop in the middle leaves the old file or the new complete file. On Linux the folder is synced after the replace. A cut of power can still lose the last write if the disk did not keep those bytes. A link is followed, and the file it names is the one replaced; the mode of the file that was there is kept. A pipe or a device is written where it is.
+
+`lyn affected FILE` prints the tests under `$LYN_ROOT/tests` that a change of FILE can break: a test that imports it, or imports something that imports it, or runs it as a command. A file that is not a module gives every test. `lyn qa --changed FILE` runs those tests. `lyn mutate FILE` changes one operator or condition of FILE at a time and names each change that the tests did not catch. A change that is not a program is counted apart, not as caught.
+
+
 `chmod +x hello.lyn`, then `./hello.lyn`.
 
 ## Commands written in Lyn
 
 `lyn help` lists them: `as build install cat ls cp mv rm mkdir touch head tail wc sort uniq find tree du tee cmp
-pwd which env sleep date echo printf seq basename dirname sh stty tput clear seed gui unpack bench lint rigor`. Each is one file in `tools/cmd`; a new
+pwd which env sleep date echo printf seq basename dirname sh stty tput clear seed gui unpack bench lint rigor affected mutate`. Each is one file in `tools/cmd`; a new
 command is a new file, and `lyn NAME` runs it. `lyn help NAME` prints the first `///` lines of that file: its options, and where it is not as GNU
 (`grep -r` does not go into hidden folders). An option they do not know is an error, never ignored. `std/sys.lyn` is the only one that knows the system.
 
