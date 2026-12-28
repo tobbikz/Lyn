@@ -1,6 +1,6 @@
 // expect: ok
 // limit: 60
-// #633: lyn stat prints the network of the run, and a connection is counted.
+// #633: lyn stat prints the network of the run: bytes in and out, and the connections, also one that net.dial starts without waiting.
 m/stat_net
 i/sys
 i/proc
@@ -26,6 +26,9 @@ f/main()>U/io,fs,net{
   line:=""
   %row~str_split(get(t,1),"\n"){?str_contains(row,"run     network")==true{line=row}}
   ?line=="" or (str_contains(line,"0.0 KB in")==true and str_contains(line,"0.0 KB out")==true){bad=bad+same("counted",line,"bytes on the network")}
+  /// net.dial does not wait: connect says EINPROGRESS, and the connection counts all the same
+  ?str_contains(line,"2.0 KB in   2.0 KB out   1 connections")==false{bad=bad+same("talk",line,"2.0 KB in   2.0 KB out   1 connections")}
+  ?str_contains(get(q,1),"run     network 0.0 KB in   0.0 KB out   0 connections")==false{bad=bad+same("quiet",get(q,1),"0 connections")}
   gone:=sys.remove_tree(d)
   ?bad==0{print("ok")}
 }

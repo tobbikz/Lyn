@@ -229,9 +229,14 @@ net_count:
 	pushq	%rax
 	subq	$40, %rsp
 	movsd	%xmm0, (%rsp)
+	movl	$0, 36(%rsp)			/* 1: it failed, and 32(%rsp) is its errno, that the program reads after it */
 	testq	%rax, %rax
-	js	9f
-	leaq	net_sym(%rip), %r12
+	jns	0f
+	call	__errno_location@PLT
+	movl	(%rax), %eax
+	movl	%eax, 32(%rsp)
+	movl	$1, 36(%rsp)
+0:	leaq	net_sym(%rip), %r12
 	cmpq	$0, (%r12)
 	jne	2f
 	leaq	net_names(%rip), %r15
@@ -266,13 +271,24 @@ net_count:
 	jne	9f
 5:	movq	net_c(%rip), %rcx
 	movq	40(%rsp), %rax
-	cmpl	$6, %r15d			/* connect */
+	cmpl	$6, %r15d			/* connect: 0, or a socket that does not wait and is on its way (EINPROGRESS) */
 	jne	6f
-	lock incq 16(%rcx)
+	testq	%rax, %rax
+	je	51f
+	cmpl	$115, 32(%rsp)
+	jne	9f
+51:	lock incq 16(%rcx)
 	jmp	9f
-6:	andl	$1, %r15d			/* 0 comes in, 1 goes out */
+6:	testq	%rax, %rax
+	js	9f
+	andl	$1, %r15d			/* 0 comes in, 1 goes out */
 	lock addq %rax, (%rcx,%r15,8)
-9:	movsd	(%rsp), %xmm0
+9:	cmpl	$0, 36(%rsp)
+	je	10f
+	call	__errno_location@PLT
+	movl	32(%rsp), %ecx
+	movl	%ecx, (%rax)
+10:	movsd	(%rsp), %xmm0
 	addq	$40, %rsp
 	popq	%rax
 	jmp	ffi_out

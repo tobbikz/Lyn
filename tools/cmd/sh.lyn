@@ -29,7 +29,11 @@ f/split(h:I)>I/io{
   k:=ffi_mem(128)
   r:=c("memcpy",[k,h,128])
   pid:=ci("fork",[])
-  ?pid==0{^0}
+  ?pid==0{
+    /// a subshell does not run the EXIT trap of its parent
+    r=p(h,80,0)
+    ^0
+  }
   r=c("memcpy",[h,k,128])
   r=ffi_free(k)
   ^pid
@@ -1054,11 +1058,31 @@ f/own(w:L[S],h:I,a:L[S])>I/io,fs{
     leave(h,a,v-v/256*256)
   }
   ?n=="trap"{
-    ?len(w)<3{^0}
-    sig:=get(w,len(w)-1)
-    ?sig=="EXIT" or sig=="0"{
-      cmd:=str_join(list_slice(w,1,len(w)-1)," ")
-      ?cmd=="-" or cmd==""{r=c("unsetenv",["LYN_SH_EXIT"])}:{r=c("setenv",["LYN_SH_EXIT",cmd,1])}
+    ?len(w)==1{
+      ?g(h,80)!=0{r=sys.line(str_join(["trap -- '",ffi_str(g(h,80)),"' EXIT"],""))}
+      ^0
+    }
+    ?len(w)==2{
+      r=sys.say("sh: trap ACTION EXIT")
+      ^2
+    }
+    act:=get(w,1)
+    not:=[]
+    j:=2
+    @j<len(w){
+      s:=get(w,j)
+      ?s=="EXIT" or s=="0"{
+        ?g(h,80)!=0{
+          r=c("free",[g(h,80)])
+          r=p(h,80,0)
+        }
+        ?act!="-" and act!=""{r=p(h,80,c("strdup",[act]))}
+      }:{not=push(not,s)}
+      j=j+1
+    }
+    ?len(not)>0{
+      r=sys.say(str_concat("sh: trap: only EXIT (0) is kept, not ",str_join(not," ")))
+      ^1
     }
     ^0
   }
@@ -1733,12 +1757,15 @@ f/main()>U/io,fs{
   r=all(t,h,a)
   leave(h,a,g(h,8))
 }
-/// EXIT trap, then the shell ends. The trap is cleared first so that it runs once
+/// EXIT trap, then the shell ends. The trap is cleared first so that it runs once. It is kept at h+80, not in the
+/// environment: a program that this shell starts does not get it
 f/leave(h:I,a:L[S],v:I)>U/io,fs{
-  t:=env_get("LYN_SH_EXIT")
-  ?t!=""{
-    r:=c("unsetenv",["LYN_SH_EXIT"])
-    r=all(t,h,a)
+  t:=g(h,80)
+  ?t!=0{
+    s:=ffi_str(t)
+    r:=p(h,80,0)
+    r=c("free",[t])
+    r=all(s,h,a)
   }
   exit(v)
 }

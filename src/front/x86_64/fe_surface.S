@@ -4002,22 +4002,17 @@ rk_fn_end:
 	movq	rk_at(%rip), %rdx
 	movq	%rdx, (%rcx,%rax)
 	movq	8(%rcx,%rax), %rdi		/* #807: the patch may not change what it gives */
-	movq	cur_mod(%rip), %rsi
-	pushq	%rbx
+	movq	rk_give(%rip), %rsi
 	pushq	%rax
 	pushq	%rcx
-	call	rk_kind
-	movl	%eax, %ebx
-	movq	rk_give(%rip), %rdi
-	movq	cur_mod(%rip), %rsi
-	call	rk_kind
-	cmpl	%ebx, %eax
+	subq	$8, %rsp
+	call	rk_ty_eq
+	movl	%eax, %edx
+	addq	$8, %rsp
 	popq	%rcx
 	popq	%rax
-	popq	%rbx
-	je	1f
-	leaq	hp_give(%rip), %rdi
-	call	die
+	testl	%edx, %edx
+	je	rk_hp_give
 1:	movq	rk_give(%rip), %rdx
 	movq	%rdx, 8(%rcx,%rax)
 	ret
@@ -4028,6 +4023,163 @@ rk_fn_end:
 	movq	rk_at(%rip), %rsi
 	movq	rk_give(%rip), %rdx
 	jmp	rk_put
+
+/* #807: the function mod_ix of the patch gives another type than in the base, 8(%rcx,%rax). It says both, and the program ends.
+ * Only the types as they are written: the kinds are not made yet while the patch is read */
+rk_hp_give:
+	pushq	%rbx
+	movq	8(%rcx,%rax), %rdi
+	movl	$0, rk_tyn(%rip)
+	call	rk_tyout
+	call	rk_tyend
+	movslq	rk_tyn(%rip), %rbx
+	movq	rk_give(%rip), %rdi
+	call	rk_tyout
+	call	rk_tyend
+	movslq	mod_ix(%rip), %rax
+	leaq	(%rax,%rax,2), %rax
+	salq	$5, %rax
+	addq	fns(%rip), %rax
+	movq	8(%rax), %rsi
+	leaq	rk_tybuf(%rip), %rdx
+	leaq	rk_tybuf(%rip), %rcx
+	addq	%rbx, %rcx
+	leaq	hp_give(%rip), %rdi
+	xorl	%eax, %eax
+	call	die
+
+/* are the types rdi and rsi, as they are written, the same? Int is I, Str is S, and so on > eax 1 they are */
+	.type	rk_ty_eq, @function
+rk_ty_eq:
+	pushq	%rbx
+	pushq	%r12
+	subq	$8, %rsp
+1:	cmpq	%rdi, %rsi
+	je	7f
+	testq	%rdi, %rdi
+	je	8f
+	testq	%rsi, %rsi
+	je	8f
+	movq	%rdi, %rbx
+	movq	%rsi, %r12
+	movq	(%rbx), %rdi
+	call	rk_short
+	movq	%rax, (%rsp)
+	movq	(%r12), %rdi
+	call	rk_short
+	movq	(%rsp), %rdi
+	cmpq	%rdi, %rax
+	je	2f
+	testq	%rdi, %rdi
+	je	8f
+	testq	%rax, %rax
+	je	8f
+	movq	%rax, %rsi
+	call	qcmp
+	testl	%eax, %eax
+	jne	8f
+2:	movq	16(%rbx), %rdi
+	movq	16(%r12), %rsi
+	call	rk_ty_eq
+	testl	%eax, %eax
+	je	8f
+	movq	24(%rbx), %rdi
+	movq	24(%r12), %rsi
+	jmp	1b
+7:	movl	$1, %eax
+	jmp	9f
+8:	xorl	%eax, %eax
+9:	addq	$8, %rsp
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	rk_ty_eq, .-rk_ty_eq
+
+/* the name of a type rdi > rax: I for Int, S for Str, B for Bool, F for Float, U for Unit, L for List; else the same */
+rk_short:
+	testq	%rdi, %rdi
+	je	9f
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	movq	%rdi, %rbx
+	leaq	rk_longs(%rip), %r12
+1:	movq	(%r12), %rsi
+	testq	%rsi, %rsi
+	je	7f
+	movq	%rbx, %rdi
+	call	qcmp
+	testl	%eax, %eax
+	je	8f
+	addq	$16, %r12
+	jmp	1b
+7:	movq	%rbx, %rax
+	jmp	6f
+8:	movq	8(%r12), %rax
+6:	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+9:	xorl	%eax, %eax
+	ret
+
+/* writes the type rdi at rk_tybuf+rk_tyn as it is written: L[S], M[S,I]; T for a type that is given */
+rk_tyout:
+	pushq	%rbx
+	movq	%rdi, %rbx
+	testq	%rbx, %rbx
+	je	9f
+	movq	(%rbx), %rdi
+	testq	%rdi, %rdi
+	jne	1f
+	leaq	rk_tyT(%rip), %rdi
+1:	call	rk_typut
+	movq	16(%rbx), %rbx
+	testq	%rbx, %rbx
+	je	9f
+	leaq	rk_tyl(%rip), %rdi
+	call	rk_typut
+2:	movq	%rbx, %rdi
+	call	rk_tyout
+	movq	24(%rbx), %rbx
+	testq	%rbx, %rbx
+	je	3f
+	leaq	rk_tyc(%rip), %rdi
+	call	rk_typut
+	jmp	2b
+3:	leaq	rk_tyr(%rip), %rdi
+	call	rk_typut
+9:	popq	%rbx
+	ret
+
+/* the text rdi at rk_tybuf+rk_tyn, as much as there is room for */
+rk_typut:
+	movslq	rk_tyn(%rip), %rax
+	leaq	rk_tybuf(%rip), %rcx
+1:	movzbl	(%rdi), %edx
+	testl	%edx, %edx
+	je	2f
+	cmpq	$250, %rax
+	jge	2f
+	movb	%dl, (%rcx,%rax)
+	incq	%rax
+	incq	%rdi
+	jmp	1b
+2:	movl	%eax, rk_tyn(%rip)
+	ret
+
+/* ends the text at rk_tybuf+rk_tyn */
+rk_tyend:
+	movslq	rk_tyn(%rip), %rax
+	leaq	rk_tybuf(%rip), %rcx
+	movb	$0, (%rcx,%rax)
+	incl	rk_tyn(%rip)
+	ret
+	.pushsection .bss
+	.balign	4
+rk_tyn:	.skip	4
+rk_tybuf: .skip	256
+	.popsection
 
 /* the record was read */
 	.globl	rk_rec_end
@@ -11104,7 +11256,24 @@ rk_pairs: .quad	rk_pn0, rk_pn1, rk_pn2, rk_pn3, 0
 rk_other: .string "E309: the field `%s` of the record `%s` is %s, and here it gets %s%s"
 rk_args_no: .string "E310: `%s` takes %s as `%s`, and here it gets %s%s"
 rk_gives_no: .string "E310: `%s` says that it gives %s, and here it gives %s%s"
-hp_give: .string "lyn: --hot-patch: the function gives another type"
+hp_give: .string "--hot-patch: `%s` gives %s in the base, and %s in the patch: a call would get another type"
+rk_longs: .quad	rk_lu, rk_su, rk_li, rk_si, rk_ls, rk_ss, rk_lb, rk_sb, rk_lf, rk_sf, rk_ll, rk_sl, 0, 0
+rk_lu:	.string	"Unit"
+rk_su:	.string	"U"
+rk_li:	.string	"Int"
+rk_si:	.string	"I"
+rk_ls:	.string	"Str"
+rk_ss:	.string	"S"
+rk_lb:	.string	"Bool"
+rk_sb:	.string	"B"
+rk_lf:	.string	"Float"
+rk_sf:	.string	"F"
+rk_ll:	.string	"List"
+rk_sl:	.string	"L"
+rk_tyT:	.string	"T"
+rk_tyl:	.string	"["
+rk_tyc:	.string	","
+rk_tyr:	.string	"]"
 	.globl	n_asf
 n_asf:	.string	"F_of"
 rk_how:	.string	": an I is not an F, only a number that is written there is: 1.0, or to_float(n)"
