@@ -351,7 +351,8 @@ are given, and nobody looks whether they are right:
 - `ffi_get` of 1 byte is 0 to 255. Of 2 and 4 it may be less than 0, as in C; `mem_be` and `mem_le` never are, up to 7 bytes.
 - `mem_be(ptr, off, size)` reads with the highest byte first, `mem_le` with the lowest. `mem_put_be` and `mem_put_le` write the same way and give the pointer.
   The size is any width from 1 to 8, 3 and 6 too; another one, or address 0, ends the program with `E517: mem: the size must be 1 to 8` or `E517: mem: null address`.
-  A number below 0 is written as C writes it, and one that does not fit loses its highest bytes. `tls`, `pqc` and `net` use them, not loops of their own.
+  A number below 0 is written as C writes it, and one that does not fit loses its highest bytes. `tls`, `pqc`, `net`, `ip` and `x11` use them, not loops of their own.
+  Like `ffi_get` and `ffi_put`, they do not know how big the memory is: `off + size` past the end of an `ffi_mem` is not caught.
 - What is looked at: that a size is 1, 2, 4 or 8, how many arguments there are, and their kinds.
 
 When it ends the program: `lyn: internal error: signal 11 (in fn app.load) at app.lyn:12`, one `called from` line for each active call, and exit 139. The
