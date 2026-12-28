@@ -374,6 +374,7 @@ lyn_qa_main:
 	call	strcmp@PLT
 	testl	%eax, %eax
 	je	.Lqm_sab
+	movq	(%r13,%rbx,8), %rax
 	leaq	q_ofail(%rip), %rsi
 	movq	%rax, %rdi
 	call	strcmp@PLT

@@ -6,7 +6,7 @@ Programs are tested when everything works. `lyn qa --sabotage SEED` runs them ag
 |---|---|---|
 | read | the Kth `read_file` or `list_dir` | `lyn: E_FS: open PATH (sabotage: the file cannot be read)`, exit 1 |
 | write | the Kth `write_file` | `lyn: E_FS: write PATH (sabotage: no room left on the disk)`, exit 1; nothing is written |
-| network | the Kth `http_get` | `lyn: E_NET: http_get: URL (sabotage: the network is cut)`, exit 1; nothing is asked |
+| network | the Kth `http_get` or `net.dial` | `http_get` ends with `sabotage: the network is cut`; `net.dial` gives `Err` with that text; nothing is asked and nothing is dialled |
 | time | `now_ms` from the Kth call on | the clock one hour later, or one hour before |
 | memory | the heap | `lyn: E508: out of memory` when it would grow past 1, 2, 4 or 8 MiB (`LYN_MEM_LIMIT`) |
 
@@ -33,8 +33,8 @@ what the program said.
 For each program:
 
 1. It runs as it is.
-2. A copy runs, where each `read_file(..)`, `list_dir(..)`, `write_file(..)`, `http_get(..)` and `now_ms()` of the program and of the modules
-   beside it is `sabotage.s_read_file("main:14",..)` and so on (`std/sabotage.lyn`, made by `source.swap`, `docs/SOURCE.md`). Without a plan
+2. A copy runs, where each `read_file(..)`, `list_dir(..)`, `write_file(..)`, `http_get(..)`, `now_ms()` and `net.dial(..)` of the program, of the modules
+   beside it, and of the std modules it takes, is `sabotage.s_read_file("main:14",..)` and so on (`std/sabotage.lyn`, made by `source.swap`, `docs/SOURCE.md`). The rewritten std modules sit beside the copy, and `i/` finds them before `std/`. Without a plan
    each one is the real call; it only counts them. When the copy does not give what the program gives, the line says so: "could not be watched".
 3. The seed and the name of the file choose the failure, among the kinds that the copy did use, and which call: the same seed gives the
    same failures. Memory can always be chosen.
@@ -48,8 +48,7 @@ filled, no network is cut, the clock of the computer is not changed, and the mem
 
 ## What it does not see
 
-- Calls inside std modules (`sys.lyn`, `proc.lyn`..): only those of the program and of the modules beside it are made to fail.
-- Other programs that it starts: they get `LYN_MEM_LIMIT`, and no other failure.
+- A call that the program makes from a text, `proc.run`, is another process: it gets `LYN_MEM_LIMIT`, and no other failure.
 - A program whose output changes from run to run cannot be judged: "could not be watched".
 - One failure per program and seed. Another seed gives other failures.
 

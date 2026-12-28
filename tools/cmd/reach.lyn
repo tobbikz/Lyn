@@ -34,7 +34,7 @@ f/main()>U/io,fs{
     at:=""
     ?get(p,2)!="0"{at=str_join([" at ",path,":",get(p,2)],"")}
     r=sys.line(str_join(["from ",f,".",v,at," (",get(p,3),")"],""))
-    found:=source.follow(text,f,v)
+    found:=source.follow(sys.full(path),text,f,v,[],[])
     values:=0
     calls:=0
     places:=0
@@ -42,7 +42,7 @@ f/main()>U/io,fs{
     %x~found{
       q:=str_split(x,"\t")
       kind:=get(q,0)
-      where:=str_join([path,":",get(q,1)],"")
+      where:=str_join([get(q,1),":",get(q,2)],"")
       ?kind=="value" or kind=="back"{values=values+1}
       ?kind=="call"{calls=calls+1}
       ?kind=="place"{places=places+1}
@@ -52,14 +52,14 @@ f/main()>U/io,fs{
       ?kind=="back"{word="value, given back"}
       ?kind=="verified"{word="verified by"}
       ?kind=="returns"{word="returned by"}
-      r=sys.line(str_join(["  ",where,": ",word," ",get(q,2)],""))
+      r=sys.line(str_join(["  ",where,": ",word," ",get(q,3)],""))
     }
     v_at:="not verified"
     ?len(verified)>0{v_at=str_concat("verified at ",str_join(verified,", "))}
     r=sys.line(str_join(["  reached: ",str_int(values)," values, ",str_int(calls)," calls, ",str_int(places)," places; ",v_at],""))
   }
   r=sys.line("off: reach reads the text and runs nothing, and the program is not changed: it costs nothing at run time")
-  r=sys.line("not seen: values kept in a file and read again, other files and modules, functions given as values")
+  r=sys.line("not seen: a path that is not the same text at the write and at the read, and a function that is not a name of this file or of a module")
 }
 /// the values that are born from outside or as a guess: a name given by one of those calls, and a parameter whose type says Tn or Inf
 f/born(text:S,fns:L[S],lines:L[S])>L[S]{

@@ -69,10 +69,37 @@ f/gather(p:S,acc:L[S])>L[S]/io,fs{
 /// the copy that is watched: each call that can fail goes through std/sabotage.lyn, and the lines keep their numbers
 f/watched(text:S)>S{
   calls:=["read_file","list_dir","write_file","http_get","now_ms"]
-  ^source.taking(source.with_effects(source.swap(text,calls,"sabotage.s_",true),["io","fs"]),"sabotage")
+  mods:=["net.dial"]
+  t:=source.swap_mod(source.swap(text,calls,"sabotage.s_",true),mods,"sabotage.s_",true)
+  ^source.taking(source.with_effects(t,["io","fs","net"]),"sabotage")
+}
+/// the std modules that text takes, rewritten the same way, beside the copy: i/ finds them before std, so a call inside std fails too
+f/std_watch(text:S,box:S,done:L[S])>L[S]/io,fs{
+  out:=done
+  root:=lyn_root()
+  %line~str_split(text,"\n"){
+    t:=str_trim(line)
+    ?str_find(t,"i/")==0{
+      name:=str_slice(t,2,str_len(t))
+      ?name!="sabotage" and name!="source"{
+        seen:=false
+        %x~out{?x==name{seen=true}}
+        file:=sys.join(sys.join(root,"std"),str_concat(name,".lyn"))
+        ?sys.there(file)==false{file=sys.join(sys.join(sys.join(root,"src"),"lang"),str_concat(name,".lyn"))}
+        there:=sys.below(box,str_concat(name,".lyn"))
+        ?seen==false and sys.there(file) and sys.there(there)==false{
+          out=push(out,name)
+          mt:=read_file(as_mod(file))
+          w:=write_file(there,watched(mt))
+          out=std_watch(mt,box,out)
+        }
+      }
+    }
+  }
+  ^out
 }
 /// the modules beside a program that it takes with i/, as watched copies in box
-f/beside(dir:V[S,path],text:S,box:S,done:L[S])>L[S]/io,fs{
+f/beside(dir:V[S,path],text:S,box:S,done:L[S],skip:S)>L[S]/io,fs{
   out:=done
   %line~str_split(text,"\n"){
     t:=str_trim(line)
@@ -81,11 +108,11 @@ f/beside(dir:V[S,path],text:S,box:S,done:L[S])>L[S]/io,fs{
       m:=sys.below(dir,name)
       seen:=false
       %x~out{?x==name{seen=true}}
-      ?seen==false and sys.there(m){
+      ?seen==false and sys.there(m) and sys.full(m)!=skip{
         out=push(out,name)
-        mt:=read_file(m)
+        mt:=read_file(as_mod(m))
         w:=write_file(sys.below(box,name),watched(mt))
-        out=beside(dir,mt,box,out)
+        out=beside(dir,mt,box,out,skip)
       }
     }
   }
@@ -164,9 +191,15 @@ f/one(lyn:S,file:S,seed:I,limit:I,work:S,n:I)>L[S]/io,fs{
     k=sys.mkdir(d)
     %old~sys.names_in(d){g:=sys.unlink(sys.below(d,old))}
   }
-  copy:=sys.below(box,sys.base(file))
+  // not the name of the program: a program called web.lyn would hide the rewritten std/web.lyn
+  copy:=sys.below(box,"watched.lyn")
   w:=write_file(copy,watched(text))
-  mods:=beside(folder_of(file),text,box,[])
+  mods:=beside(folder_of(file),text,box,[],sys.full(file))
+  mods=std_watch(text,box,mods)
+  %m~mods{
+    mp:=sys.below(box,m)
+    ?sys.there(mp){mods=std_watch(read_file(as_mod(mp)),box,mods)}
+  }
   first:=proc.run([lyn,file],[],"",limit)
   calm:=proc.run([lyn,copy],[str_concat("LYN_SABOTAGE_DIR=",base),"LYN_SABOTAGE=none"],"",limit)
   ?plain(first,file,file)!=plain(calm,copy,file){^["skip",str_join([file,": could not be watched: the copy gives another output than the program (",differ(plain(first,file,file),plain(calm,copy,file)),"): it gives something else each time, or an earlier run left something behind"],"")]}
@@ -217,6 +250,10 @@ f/source_index(kind:S)>I{
   ?kind=="write"{^1}
   ?kind=="network"{^2}
   ^3
+}
+f/as_mod(p:Tn[S])>V[S,path]{
+  assert(str_contains(str_concat("/",p),"/../")==false and str_contains(p,"\n")==false)
+  ^p
 }
 f/lyn_root()>S/io{
   r:=env_get("LYN_ROOT")

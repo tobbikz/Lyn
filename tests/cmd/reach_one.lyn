@@ -29,6 +29,30 @@ f/main()>U/io,fs{
     print("FAIL it reached a value it does not reach")
     bad=1
   }
+  kept:=sys.join(d,"kept.lyn")
+  w=write_file(kept,"m/kept\nf/main()>U/io,fs{\n  name:=infer(\"ana\")\n  w:=write_file(\"/tmp/lyn_reach_kept\",name)\n  back:=read_file(\"/tmp/lyn_reach_kept\")\n  print(back)\n}\n")
+  ks:=get(proc.run([lyn,"reach",kept],[],"",20000),1)
+  from_name:=str_slice(ks,0,str_find(ks,"from main.back"))
+  ?str_contains(from_name,"main.back")==false or str_contains(from_name,"place print")==false{
+    print(str_concat("FAIL file ",ks))
+    bad=1
+  }
+  side:=sys.join(d,"side.lyn")
+  app2:=sys.join(d,"app2.lyn")
+  w=write_file(side,"m/side\n.f/go(s:S)>S/io{\n  print(s)\n  ^s\n}\n")
+  w=write_file(app2,"m/app2\ni/side\nf/main()>U/io{\n  name:=infer(\"ana\")\n  print(side.go(name))\n}\n")
+  ms:=get(proc.run([lyn,"reach",app2],[],"",20000),1)
+  ?str_contains(ms,"side.lyn:")==false or str_contains(ms,"place print")==false{
+    print(str_concat("FAIL module ",ms))
+    bad=1
+  }
+  via:=sys.join(d,"via.lyn")
+  w=write_file(via,"m/via\nf/shout(u:S)>S{\n  ^str_upper(u)\n}\nf/main()>U/io{\n  name:=infer(\"ana\")\n  go:=shout\n  print(go(name))\n}\n")
+  vs:=get(proc.run([lyn,"reach",via],[],"",20000),1)
+  ?str_contains(vs,"call of shout.u")==false{
+    print(str_concat("FAIL value ",vs))
+    bad=1
+  }
   one:=get(proc.run([lyn,"reach",src,"tidy.t"],[],"",20000),1)
   ?str_contains(one,"call of shout.u")==false or str_contains(one,"main.name"){
     print(str_concat("FAIL from a name ",one))

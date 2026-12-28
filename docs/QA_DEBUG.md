@@ -6,7 +6,7 @@ lyn build -g                     # the same with the names of its functions (.sy
 lyn install                      # to ~/.local, whole: lib/lyn and bin/lyn. Another place: lyn install /opt/lyn
 lyn qa                           # every test under $LYN_ROOT/tests, in parallel. Then it prints the peak memory of the suite. A failed test also prints its own peak
 lyn debate FILE...               # each debate.decimal and its margin written in the code (std/debate.lyn, docs/DEBATE.md)
-lyn vaccine PROGRAM OUT [ARG...] # a failure becomes a test that passes once it is fixed. tests/ only with --yes
+lyn vaccine PROGRAM OUT [ARG...] # a failure becomes a test that passes once it is fixed. tests/ only with --yes (docs/VACCINE.md)
 lyn qa --sabotage SEED [PATH...] # the same tests with one failure each: file, disk, network, clock, memory. The same seed repeats them (docs/SABOTAGE.md)
 lyn reach FILE [FN.NAME|LINE]    # each value, call and place that a value from outside reaches, and where it was verified (docs/REACH.md)
 lyn pocket [FILE]                # file and peak memory, two devices, later or no (docs/POCKET.md)
