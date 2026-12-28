@@ -659,7 +659,41 @@ lyn_stat_main:
 	movl	%r14d, %esi
 	xorl	%eax, %eax
 	call	printf@PLT
-	leaq	p_self(%rip), %rbx
+	leaq	st_dir(%rip), %rdi
+	call	mkdtemp@PLT
+	testq	%rax, %rax
+	je	.Lst_out
+	leaq	st_net(%rip), %rdi
+	movl	$96, %esi
+	leaq	p_netf(%rip), %rdx
+	leaq	st_dir(%rip), %rcx
+	xorl	%eax, %eax
+	call	snprintf@PLT
+	leaq	st_env(%rip), %rdi
+	movl	$128, %esi
+	leaq	p_nete(%rip), %rdx
+	leaq	st_net(%rip), %rcx
+	xorl	%eax, %eax
+	call	snprintf@PLT
+	leaq	st_env(%rip), %rdi
+	call	putenv@PLT
+	movq	%r13, %rdi
+	call	strlen@PLT
+	cmpq	$4, %rax
+	jbe	.Lst_made
+	leaq	-4(%r13,%rax), %rdi
+	leaq	p_lyn(%rip), %rsi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	je	1f
+.Lst_made:					/* already a program (#1054) */
+	movq	%r13, (%rsp)
+	movq	$0, 8(%rsp)
+	leaq	p_nnat(%rip), %rdi
+	movq	%rsp, %rsi
+	call	st_measure
+	jmp	.Lst_cnet
+1:	leaq	p_self(%rip), %rbx
 	movq	%rbx, (%rsp)
 	leaq	p_eval(%rip), %rax
 	movq	%rax, 8(%rsp)
@@ -668,10 +702,6 @@ lyn_stat_main:
 	leaq	p_neval(%rip), %rdi
 	movq	%rsp, %rsi
 	call	st_measure
-	leaq	st_dir(%rip), %rdi
-	call	mkdtemp@PLT
-	testq	%rax, %rax
-	je	.Lst_out
 	leaq	st_bin(%rip), %rdi
 	movl	$64, %esi
 	leaq	p_binf(%rip), %rdx
@@ -712,6 +742,9 @@ lyn_stat_main:
 	call	snprintf@PLT
 	leaq	st_asm(%rip), %rdi
 	call	unlink@PLT
+.Lst_cnet:					/* the network counts and their folder, made for both ways */
+	leaq	st_net(%rip), %rdi
+	call	unlink@PLT
 	leaq	st_dir(%rip), %rdi
 	call	rmdir@PLT
 .Lst_out:
@@ -747,7 +780,8 @@ st_measure:
 	xorl	%edi, %edi
 	call	fflush@PLT
 	xorl	%ebx, %ebx
-1:	imulq	$R_SIZE, %rbx, %r14
+1:	movl	%ebx, 168(%rsp)
+	imulq	$R_SIZE, %rbx, %r14
 	leaq	st_res(%rip), %rax
 	addq	%rax, %r14
 	leaq	152(%rsp), %rsi
@@ -755,6 +789,8 @@ st_measure:
 	call	clock_gettime@PLT
 	imulq	$1000000000, 152(%rsp), %rbp
 	addq	160(%rsp), %rbp
+	leaq	st_net(%rip), %rdi
+	call	unlink@PLT
 	call	vfork@PLT
 	testl	%eax, %eax
 	jne	3f
@@ -788,6 +824,23 @@ st_measure:
 	movq	%rsp, %rdi
 	movq	%r14, %rsi
 	call	res_from_ru
+	movq	$0, R_NET(%r14)
+	movq	$0, R_NET+8(%r14)
+	movq	$0, R_NET+16(%r14)
+	leaq	st_net(%rip), %rdi
+	xorl	%esi, %esi
+	xorl	%eax, %eax
+	call	open@PLT
+	testl	%eax, %eax
+	js	2f
+	movl	%eax, %ebx
+	movl	%ebx, %edi
+	leaq	R_NET(%r14), %rsi
+	movl	$24, %edx
+	call	read@PLT
+	movl	%ebx, %edi
+	call	close@PLT
+2:	movl	168(%rsp), %ebx
 	incl	%ebx
 	cmpl	st_runs(%rip), %ebx
 	jl	1b
@@ -839,6 +892,17 @@ st_measure:
 	call	printf@PLT
 6:	movl	$10, %edi
 	call	putchar@PLT
+	movq	R_NET(%r14), %rax
+	cvtsi2sdq	%rax, %xmm0
+	divsd	p_1024(%rip), %xmm0
+	movq	R_NET+8(%r14), %rax
+	cvtsi2sdq	%rax, %xmm1
+	divsd	p_1024(%rip), %xmm1
+	movq	R_NET+16(%r14), %rdx
+	leaq	p_snet(%rip), %rdi
+	movq	%r12, %rsi
+	movl	$2, %eax
+	call	printf@PLT
 	movl	%ebx, %eax
 	addq	$176, %rsp
 	popq	%r14
@@ -859,6 +923,49 @@ st_cmp:
 	ret
 	.size	st_measure, .-st_measure
 
+/* #633: if lyn stat asked, count the network of this run and leave the three numbers */
+	.globl	net_stat_arm
+	.type	net_stat_arm, @function
+net_stat_arm:
+	subq	$8, %rsp
+	leaq	p_nete0(%rip), %rdi
+	call	getenv@PLT
+	testq	%rax, %rax
+	je	9f
+	movq	%rax, st_netp(%rip)
+	call	net_begin
+	leaq	net_stat_write(%rip), %rdi
+	call	atexit@PLT
+9:	addq	$8, %rsp
+	ret
+	.size	net_stat_arm, .-net_stat_arm
+
+	.type	net_stat_write, @function
+net_stat_write:
+	pushq	%rbx
+	movq	st_netp(%rip), %rdi
+	testq	%rdi, %rdi
+	je	9f
+	movl	$577, %esi			/* O_WRONLY|O_CREAT|O_TRUNC */
+	movl	$384, %edx
+	xorl	%eax, %eax
+	call	open@PLT
+	testl	%eax, %eax
+	js	9f
+	movl	%eax, %ebx
+	movq	net_c(%rip), %rsi
+	testq	%rsi, %rsi
+	jne	1f
+	leaq	st_zero(%rip), %rsi
+1:	movl	%ebx, %edi
+	movl	$24, %edx
+	call	write@PLT
+	movl	%ebx, %edi
+	call	close@PLT
+9:	popq	%rbx
+	ret
+	.size	net_stat_write, .-net_stat_write
+
 	.section	.rodata
 	.align	8
 p_1e6:	.double	1000000.0
@@ -871,7 +978,7 @@ p_io:	.string	"/proc/self/io"
 p_time:	.string	"  time    %.2f ms wall   %.2f ms cpu in program   %.2f ms cpu in system   (%.0f%% cpu)\n"
 p_mem:	.string	"  memory  %.1f MB now   %.1f MB peak\n"
 p_gc:	.string	"  values  %.2f MB allocated   %.2f MB live at last collection   %lld collections, %.2f ms\n"
-p_net:	.string	"  network %.1f KB in   %.1f KB out   %lld connections\n"
+p_net:	.string	"  network %.3f KB in   %.3f KB out   %lld connections\n"
 p_disk:	.string	"  disk    %.1f KB read   %.1f KB written\n"
 p_files: .string "  files   %.1f KB read in %lld calls   %.1f KB written in %lld calls   (pipes and terminal included)\n"
 p_sys:	.string	"  system  %lld page faults (%lld from disk)   %lld waits   %lld preemptions\n"
@@ -897,6 +1004,11 @@ p_binf:	.string	"%s/run"
 p_asmf:	.string	"%s.aot.S"
 p_null:	.string	"/dev/null"
 p_suse:	.string	"usage: lyn stat [-n RUNS] FILE\n"
+p_snet:	.string	"  %-7s network %.3f KB in   %.3f KB out   %lld connections\n"
+p_netf:	.string	"%s/net"
+p_nete:	.string	"LYN_STAT_NET=%s"
+p_nete0: .string	"LYN_STAT_NET"
+p_lyn:	.string	".lyn"
 
 	.data
 st_dir:	.string	"/tmp/lyn-XXXXXX"
@@ -914,6 +1026,10 @@ prof_on: .skip	4
 st_runs: .skip	4
 st_bin:	.skip	64
 st_asm:	.skip	80
+st_net:	.skip	96
+st_env:	.skip	128
+st_netp: .skip	8
+st_zero: .skip	24
 	.pushsection .bss.zz,"aw",@nobits
 	.balign	64
 p_lines:	.skip	HASHN*8	

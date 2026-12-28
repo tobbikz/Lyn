@@ -1,0 +1,56 @@
+// expect: ok
+// limit: 60
+// #914: trap ACTION EXIT runs when lyn sh ends, and when exit ends it, also from a function. A second trap takes the place of the first,
+// trap - EXIT takes it away, and trap alone shows it. Signals (1 to 64, not KILL STOP, those of a fault, 32 33) run their trap after the command
+// that runs when they come; '' lets one go by, - takes it back, a number first resets them all, KILL is refused. kill knows
+// each name, with -s too, and refuses one that it does not know. $$ is the shell, also in a subshell.
+// A subshell and a program that the shell starts do not run it: it is not in the environment.
+m/sh_trap
+i/sys
+i/proc
+f/same(what:S,got:S,want:S)>I/io{
+  ?got==want{^0}
+  print(str_join([what,"gave",got,"and not",want]," "))
+  ^1
+}
+f/sh(me:S,s:S)>S/io{
+  r:=proc.run([me,"sh","-c",s],[],"",10000)
+  ^str_join([get(r,0),get(r,1)],"|")
+}
+f/main()>U/io{
+  me:=sys.full("/proc/self/exe")
+  bad:=0
+  bad=bad+same("end",sh(me,"trap \"echo trapped\" EXIT; echo hi"),"0|hi\ntrapped\n")
+  bad=bad+same("exit",sh(me,"trap \"echo trapped\" EXIT; echo hi; exit 3"),"3|hi\ntrapped\n")
+  bad=bad+same("function",sh(me,"f() { exit 5; }; trap \"echo out\" EXIT; f"),"5|out\n")
+  bad=bad+same("second",sh(me,"trap \"echo a\" EXIT; trap \"echo b\" EXIT; echo hi"),"0|hi\nb\n")
+  bad=bad+same("taken away",sh(me,"trap \"echo a\" EXIT; trap - EXIT; echo hi"),"0|hi\n")
+  bad=bad+same("shown",sh(me,"trap \"echo a\" EXIT; trap; trap - EXIT"),"0|trap -- 'echo a' EXIT\n")
+  bad=bad+same("signals and EXIT",sh(me,"trap \"echo bye\" EXIT INT TERM; echo hi"),"0|hi\nbye\n")
+  bad=bad+same("TERM",sh(me,"trap \"echo got TERM\" TERM; kill -TERM $$; echo after"),"0|got TERM\nafter\n")
+  bad=bad+same("USR1 and 12",sh(me,"trap \"echo one\" USR1; trap \"echo two\" SIGUSR2; kill -USR1 $$; kill -12 $$; echo end"),"0|one\ntwo\nend\n")
+  bad=bad+same("let go by",sh(me,"trap '' INT; kill -INT $$; echo survived; trap"),"0|survived\ntrap -- '' INT\n")
+  bad=bad+same("taken back",sh(me,"trap \"echo x\" INT; trap - INT; kill -INT $$; echo no"),"130|")
+  bad=bad+same("after the command",sh(me,"trap \"echo late\" TERM; (kill -TERM $$; sleep 0.2; echo sub-done); echo next"),"0|sub-done\nlate\nnext\n")
+  bad=bad+same("exit in it",sh(me,"trap \"echo T; exit 7\" TERM; kill -TERM $$; echo not-here"),"7|T\n")
+  bad=bad+same("numbers",sh(me,"trap \"echo x\" INT TERM; trap 2 15; trap; echo done"),"0|done\n")
+  bad=bad+same("KILL",sh(me,"trap \"echo t\" KILL; echo $?"),"0|sh: trap: KILL is no signal that a trap can hold: not KILL and STOP, not those of a fault (ILL TRAP BUS FPE SEGV SYS), and not 32 and 33 of the C library\n1\n")
+  /// 16 to 31: names and numbers, and kill knows them all (before, a name that it did not know sent HUP)
+  bad=bad+same("WINCH",sh(me,"trap \"echo w\" WINCH; kill -WINCH $$; echo after"),"0|w\nafter\n")
+  bad=bad+same("CONT",sh(me,"trap \"echo c\" CONT; kill -s CONT $$; echo after"),"0|c\nafter\n")
+  bad=bad+same("28",sh(me,"trap \"echo n\" 28; kill -28 $$; echo after"),"0|n\nafter\n")
+  bad=bad+same("SEGV",sh(me,"trap \"echo s\" SEGV; echo $?"),"0|sh: trap: SEGV is no signal that a trap can hold: not KILL and STOP, not those of a fault (ILL TRAP BUS FPE SEGV SYS), and not 32 and 33 of the C library\n1\n")
+  bad=bad+same("kill name",sh(me,"kill -WINCHX $$; echo $?"),"0|sh: kill: WINCHX is no signal: a number from 0 to 64, or HUP INT QUIT ILL TRAP ABRT BUS FPE KILL USR1 SEGV USR2 PIPE ALRM TERM STKFLT CHLD CONT STOP TSTP TTIN TTOU URG XCPU XFSZ VTALRM PROF WINCH IO PWR SYS\n1\n")
+  /// 34 to 64, named as bash names them
+  bad=bad+same("RT",sh(me,"trap \"echo r\" 34 40 64; trap; kill -40 $$; kill -s RTMAX $$; echo after"),"0|trap -- 'echo r' RTMIN\ntrap -- 'echo r' RTMIN+6\ntrap -- 'echo r' RTMAX\nr\nr\nafter\n")
+  bad=bad+same("RTMAX-2",sh(me,"trap \"echo m\" RTMAX-2; kill -62 $$; echo after"),"0|m\nafter\n")
+  bad=bad+same("32",sh(me,"trap \"echo x\" 32; echo $?"),"0|sh: trap: 32 is no signal that a trap can hold: not KILL and STOP, not those of a fault (ILL TRAP BUS FPE SEGV SYS), and not 32 and 33 of the C library\n1\n")
+  bad=bad+same("program",sh(me,str_join(["trap \"echo in-parent\" TERM; ",me," sh -c \"kill -TERM \\$\\$; echo not-here\"; echo parent $?"],"")),"0|parent 143\n")
+  bad=bad+same("own pid",sh(me,"a=$$; (test $$ = $a && echo same)"),"0|same\n")
+  bad=bad+same("subshell shows",sh(me,"trap \"echo e\" EXIT; (trap; echo s); echo p"),"0|trap -- 'echo e' EXIT\ns\np\ne\n")
+  bad=bad+same("subshell own",sh(me,"trap \"echo e\" EXIT; (trap \"echo sub-exit\" EXIT; echo s); echo p"),"0|s\nsub-exit\np\ne\n")
+  bad=bad+same("subshell",sh(me,"trap \"echo T\" EXIT; (echo sub; exit 2); echo after $?"),"0|sub\nafter 2\nT\n")
+  bad=bad+same("environment",sh(me,"trap \"echo T\" EXIT; env | grep -c LYN_SH_EXIT; echo after"),"0|0\nafter\nT\n")
+  bad=bad+same("child",sh(me,str_join(["trap \"echo T\" EXIT; ",me," sh -c \"echo child\"; echo after"],"")),"0|child\nafter\nT\n")
+  ?bad==0{print("ok")}
+}

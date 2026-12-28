@@ -470,7 +470,7 @@ dbg_stmt:
 	movl	4(%rbx), %eax
 	andl	$0xfffff, %eax
 	cmpl	%esi, %eax
-	je	.Lds_stop
+	je	.Lds_bhit
 	jmp	.Lds_bpn
 .Lds_bpf:
 	cmpq	80(%r13), %rbx			/* fn name: only its first statement */
@@ -478,7 +478,20 @@ dbg_stmt:
 	movq	8(%r13), %rdi
 	call	strcmp@PLT
 	testl	%eax, %eax
+	jne	.Lds_bpn
+.Lds_bhit:
+	leaq	dbg_bpc(%rip), %rax
+	movq	(%rax,%r14,8), %rdi
+	testq	%rdi, %rdi
 	je	.Lds_stop
+	call	dbg_cond			/* 0 false, 1 true, 2 not yes or no (#1024) */
+	testl	%eax, %eax
+	je	.Lds_bpn
+	cmpl	$1, %eax
+	je	.Lds_stop
+	leaq	d_bpref(%rip), %rdi
+	call	puts@PLT
+	jmp	.Lds_stop
 .Lds_bpn:
 	incl	%r14d
 	jmp	.Lds_bpl
@@ -532,6 +545,17 @@ dbg_stmt:
 	movzbl	dbg_last(%rip), %eax		/* empty line repeats */
 2:	movb	%al, dbg_last(%rip)
 	cmpb	$'s', %al
+	jne	21f
+	cmpb	$'e', 1(%rsp)
+	jne	.Lds_s
+	cmpb	$'t', 2(%rsp)
+	jne	.Lds_s
+	cmpb	$' ', 3(%rsp)
+	jne	.Lds_s
+	movq	%r14, %rdi
+	call	dbg_set				/* set NAME VALUE (#1016) */
+	jmp	.Lds_prompt
+21:	cmpb	$'s', %al
 	je	.Lds_s
 	cmpb	$'n', %al
 	je	.Lds_n
@@ -645,11 +669,36 @@ dbg_stmt:
 	.type	dbg_add_bp, @function
 dbg_add_bp:
 	pushq	%rbx
+	pushq	%r12
 	movq	%rdi, %rbx
 	cmpb	$0, (%rbx)
 	je	9f
 	cmpl	$32, dbg_nbp(%rip)
 	jge	9f
+	movq	%rbx, %rdi
+	call	strdup@PLT
+	movq	%rax, %rbx
+	movq	%rbx, %rdi
+	leaq	d_sp(%rip), %rsi
+	call	strcspn@PLT
+	xorl	%r12d, %r12d
+	cmpb	$0, (%rbx,%rax)
+	je	2f
+	movq	%rax, %r12
+	movb	$0, (%rbx,%r12)			/* the place, then the condition */
+	leaq	1(%rbx,%r12), %rdi
+	leaq	d_sp(%rip), %rsi
+	call	strspn@PLT
+	leaq	1(%rbx,%r12), %r12
+	addq	%rax, %r12
+	cmpb	$0, (%r12)
+	jne	3f
+	xorl	%r12d, %r12d
+	jmp	2f
+3:	movq	%r12, %rdi
+	call	strdup@PLT
+	movq	%rax, %r12
+2:	movq	%rbx, %rdi
 	call	atoi@PLT
 	testl	%eax, %eax
 	jg	1f
@@ -658,14 +707,719 @@ dbg_add_bp:
 1:	movslq	dbg_nbp(%rip), %rcx
 	leaq	dbg_bp(%rip), %rdx
 	movq	%rax, (%rdx,%rcx,8)
+	leaq	dbg_bpc(%rip), %rdx
+	movq	%r12, (%rdx,%rcx,8)
 	incl	dbg_nbp(%rip)
 	leaq	d_bpset(%rip), %rdi
 	movq	%rbx, %rsi
 	xorl	%eax, %eax
 	call	printf@PLT
-9:	popq	%rbx
+9:	popq	%r12
+	popq	%rbx
 	ret
 	.size	dbg_add_bp, .-dbg_add_bp
+
+/* rdi = name > rax = env slot, or 0 */
+	.type	dbg_find, @function
+dbg_find:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	movq	%rdi, %r12
+	movslq	call_depth(%rip), %rax
+	leaq	run_env_arr(%rip), %rcx
+	movl	(%rcx,%rax,4), %ebx
+	movl	env_n(%rip), %r13d
+1:	decl	%r13d				/* innermost first; the place survives strcmp */
+	cmpl	%ebx, %r13d
+	jl	2f
+	movslq	%r13d, %rcx
+	leaq	(%rcx,%rcx,2), %rcx
+	salq	$4, %rcx
+	addq	env(%rip), %rcx
+	movq	(%rcx), %rdi
+	cmpb	$0, (%rdi)
+	je	1b
+	movq	%r12, %rsi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	jne	1b
+	movslq	%r13d, %rax
+	leaq	(%rax,%rax,2), %rax
+	salq	$4, %rax
+	addq	env(%rip), %rax
+	jmp	3f
+2:	xorl	%eax, %eax
+3:	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	dbg_find, .-dbg_find
+
+/* rdi = text, rsi = end pointer out. eax tag, rdx payload. 0 bad */
+	.type	dbg_atom, @function
+dbg_atom:
+	pushq	%rbx
+	pushq	%r12
+	movq	%rdi, %rbx
+	movq	%rsi, %r12
+1:	movzbl	(%rbx), %eax
+	cmpl	$' ', %eax
+	je	2f
+	cmpl	$'\t', %eax
+	jne	3f
+2:	incq	%rbx
+	jmp	1b
+3:	cmpb	$'"', (%rbx)
+	jne	4f
+	incq	%rbx
+	movq	%rbx, %rdx
+5:	cmpb	$0, (%rbx)
+	je	9f
+	cmpb	$'"', (%rbx)
+	je	6f
+	incq	%rbx
+	jmp	5b
+6:	movb	$0, (%rbx)
+	incq	%rbx
+	movq	%rbx, (%r12)
+	movl	$2, %eax
+	jmp	8f
+4:	cmpl	$0, d_truew(%rip)
+	movq	%rbx, %rdi
+	leaq	d_truew(%rip), %rsi
+	movl	$4, %edx
+	call	strncmp@PLT
+	testl	%eax, %eax
+	jne	7f
+	movzbl	4(%rbx), %eax
+	call	dbg_endc
+	testl	%eax, %eax
+	je	7f
+	addq	$4, %rbx
+	movq	%rbx, (%r12)
+	movl	$3, %eax
+	movl	$1, %edx
+	jmp	8f
+7:	movq	%rbx, %rdi
+	leaq	d_falsew(%rip), %rsi
+	movl	$5, %edx
+	call	strncmp@PLT
+	testl	%eax, %eax
+	jne	71f
+	movzbl	5(%rbx), %eax
+	call	dbg_endc
+	testl	%eax, %eax
+	je	71f
+	addq	$5, %rbx
+	movq	%rbx, (%r12)
+	movl	$3, %eax
+	xorl	%edx, %edx
+	jmp	8f
+71:	movzbl	(%rbx), %eax
+	cmpl	$'-', %eax
+	je	72f
+	cmpl	$'0', %eax
+	jb	73f
+	cmpl	$'9', %eax
+	ja	73f
+72:	movq	%rbx, %rdi
+	call	atoll@PLT
+	movq	%rax, %rdx
+	movq	%rbx, %rdi
+	cmpb	$'-', (%rdi)
+	jne	74f
+	incq	%rdi
+74:	movzbl	(%rdi), %eax
+	cmpl	$'0', %eax
+	jb	76f
+	cmpl	$'9', %eax
+	ja	76f
+	incq	%rdi
+	jmp	74b
+76:	movq	%rdi, (%r12)
+	movl	$1, %eax
+	jmp	8f
+73:	movq	%rbx, %rdi
+78:	movzbl	(%rdi), %eax
+	pushq	%rdi
+	call	dbg_endc
+	popq	%rdi
+	testl	%eax, %eax
+	jne	79f
+	incq	%rdi
+	jmp	78b
+79:	movzbl	(%rdi), %eax
+	pushq	%rax
+	pushq	%rdi
+	movb	$0, (%rdi)
+	movq	%rbx, %rdi
+	call	dbg_find
+	popq	%rdi
+	popq	%rcx
+	movb	%cl, (%rdi)
+	testq	%rax, %rax
+	je	9f
+	movl	8(%rax), %ecx
+	movq	16(%rax), %rdx
+	cmpl	$2, %ecx
+	jne	77f
+	movq	24(%rax), %rdx
+77:	movq	%rdi, (%r12)
+	movl	%ecx, %eax
+	jmp	8f
+9:	xorl	%eax, %eax
+8:	popq	%r12
+	popq	%rbx
+	ret
+	.size	dbg_atom, .-dbg_atom
+
+/* al = next byte. eax 1 when the atom ends there */
+	.type	dbg_endc, @function
+dbg_endc:
+	movzbl	%al, %eax
+	testl	%eax, %eax
+	je	1f
+	cmpl	$' ', %eax
+	je	1f
+	cmpl	$'\t', %eax
+	je	1f
+	cmpl	$'=', %eax
+	je	1f
+	cmpl	$'!', %eax
+	je	1f
+	cmpl	$'<', %eax
+	je	1f
+	cmpl	$'>', %eax
+	je	1f
+	xorl	%eax, %eax
+	ret
+1:	movl	$1, %eax
+	ret
+	.size	dbg_endc, .-dbg_endc
+
+/* rdi = condition. eax 0 false, 1 true, 2 refused */
+	.type	dbg_cond, @function
+dbg_cond:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	subq	$40, %rsp
+	movq	%rdi, %rbx
+	movq	%rbx, %rdi
+	call	strdup@PLT
+	movq	%rax, %rbx
+	movq	%rbx, %rdi
+	leaq	(%rsp), %rsi
+	call	dbg_atom
+	testl	%eax, %eax
+	je	9f
+	movl	%eax, %r12d
+	movq	%rdx, %r13
+	movq	(%rsp), %rdi
+1:	movzbl	(%rdi), %eax
+	cmpl	$' ', %eax
+	je	2f
+	cmpl	$'\t', %eax
+	jne	3f
+2:	incq	%rdi
+	jmp	1b
+3:	xorl	%r14d, %r14d
+	cmpb	$'=', (%rdi)
+	jne	4f
+	cmpb	$'=', 1(%rdi)
+	jne	9f
+	movl	$1, %r14d
+	addq	$2, %rdi
+	jmp	6f
+4:	cmpb	$'!', (%rdi)
+	jne	5f
+	cmpb	$'=', 1(%rdi)
+	jne	9f
+	movl	$2, %r14d
+	addq	$2, %rdi
+	jmp	6f
+5:	cmpb	$'<', (%rdi)
+	jne	51f
+	movl	$3, %r14d
+	cmpb	$'=', 1(%rdi)
+	jne	52f
+	movl	$4, %r14d
+	incq	%rdi
+52:	incq	%rdi
+	jmp	6f
+51:	cmpb	$'>', (%rdi)
+	jne	9f
+	movl	$5, %r14d
+	cmpb	$'=', 1(%rdi)
+	jne	53f
+	movl	$6, %r14d
+	incq	%rdi
+53:	incq	%rdi
+6:	leaq	8(%rsp), %rsi
+	call	dbg_atom
+	testl	%eax, %eax
+	je	9f
+	cmpl	%r12d, %eax
+	jne	9f
+	cmpl	$2, %eax
+	jne	7f
+	movq	%r13, %rdi
+	movq	%rdx, %rsi
+	call	strcmp@PLT
+	movl	%eax, %ecx
+	xorl	%eax, %eax
+	cmpl	$1, %r14d
+	jne	71f
+	testl	%ecx, %ecx
+	sete	%al
+	jmp	8f
+71:	cmpl	$2, %r14d
+	jne	9f
+	testl	%ecx, %ecx
+	setne	%al
+	jmp	8f
+7:	cmpl	$1, %eax
+	je	72f
+	cmpl	$3, %eax
+	jne	9f
+72:	xorl	%eax, %eax
+	cmpl	$1, %r14d
+	jne	73f
+	cmpq	%rdx, %r13
+	sete	%al
+	jmp	8f
+73:	cmpl	$2, %r14d
+	jne	74f
+	cmpq	%rdx, %r13
+	setne	%al
+	jmp	8f
+74:	cmpl	$3, %r12d
+	je	9f
+	cmpl	$3, %r14d
+	jne	75f
+	cmpq	%rdx, %r13
+	setl	%al
+	jmp	8f
+75:	cmpl	$4, %r14d
+	jne	76f
+	cmpq	%rdx, %r13
+	setle	%al
+	jmp	8f
+76:	cmpl	$5, %r14d
+	jne	77f
+	cmpq	%rdx, %r13
+	setg	%al
+	jmp	8f
+77:	cmpq	%rdx, %r13
+	setge	%al
+	jmp	8f
+9:	movl	$2, %eax
+8:	movq	%rbx, %rdi
+	pushq	%rax
+	call	free@PLT
+	popq	%rax
+	addq	$40, %rsp
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	dbg_cond, .-dbg_cond
+
+/* rdi = "NAME VALUE" */
+	.type	dbg_set, @function
+dbg_set:
+	pushq	%rbx
+	pushq	%r12
+	subq	$24, %rsp
+	movq	%rdi, %rbx
+	movq	%rbx, %rdi
+	leaq	d_sp(%rip), %rsi
+	call	strcspn@PLT
+	cmpb	$0, (%rbx,%rax)
+	je	9f
+	movb	$0, (%rbx,%rax)
+	leaq	1(%rbx,%rax), %r12
+	movq	%r12, %rdi
+	leaq	d_sp(%rip), %rsi
+	call	strspn@PLT
+	addq	%rax, %r12
+	movq	%rbx, %rdi
+	call	dbg_find
+	testq	%rax, %rax
+	jne	1f
+	leaq	d_unb(%rip), %rdi
+	movq	%rbx, %rsi
+	xorl	%eax, %eax
+	call	printf@PLT
+	jmp	8f
+1:	movq	%rax, %rbx
+	movl	8(%rbx), %eax			/* a list, Float, record, option or map: the JSON that p prints */
+	cmpl	$1, %eax
+	jb	4f
+	cmpl	$3, %eax
+	ja	4f
+	movq	%r12, %rdi
+	leaq	(%rsp), %rsi
+	call	dbg_atom
+	testl	%eax, %eax
+	je	2f
+	cmpl	8(%rbx), %eax
+	jne	2f
+	movl	%eax, 8(%rsp)
+	movq	%rdx, 16(%rsp)
+	movq	(%rsp), %rdi			/* nothing after it: set n 2.5 is not 2 */
+	leaq	d_sp(%rip), %rsi
+	call	strspn@PLT
+	addq	(%rsp), %rax
+	cmpb	$0, (%rax)
+	jne	2f
+	movq	16(%rsp), %rdx
+	cmpl	$2, 8(%rsp)
+	jne	3f
+	movq	%rdx, %rdi
+	call	strdup@PLT
+	movq	%rax, 24(%rbx)
+	jmp	8f
+3:	movq	%rdx, 16(%rbx)
+	jmp	8f
+4:	movq	%r12, %rdi
+	call	dbg_json
+	testq	%rax, %rax
+	je	5f
+	movq	%rax, %rdi
+	leaq	8(%rbx), %rsi
+	leaq	8(%rbx), %rdx
+	call	dbg_fit
+	cmpl	$1, %eax
+	je	8f
+	cmpl	$2, %eax
+	jne	2f
+	leaq	d_setunk(%rip), %rdi
+	movq	(%rbx), %rsi
+	xorl	%eax, %eax
+	call	printf@PLT
+	jmp	8f
+5:	leaq	d_setnot(%rip), %rdi
+	movq	(%rbx), %rsi
+	movq	%r12, %rdx
+	xorl	%eax, %eax
+	call	printf@PLT
+	jmp	8f
+2:	leaq	d_setbad(%rip), %rdi
+	movq	(%rbx), %rsi
+	xorl	%eax, %eax
+	call	printf@PLT
+	jmp	8f
+9:	leaq	d_help(%rip), %rdi
+	call	puts@PLT
+8:	addq	$24, %rsp
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	dbg_set, .-dbg_set
+
+/* rdi = text > rax = the value of its JSON, or 0 when it is not JSON. null is None */
+	.type	dbg_json, @function
+dbg_json:
+	pushq	%rbx
+	movq	%rdi, %rbx
+	call	surf_json
+	cmpl	$8, (%rax)
+	jne	9f
+	cmpl	$0, 32(%rax)
+	jne	9f
+	pushq	%rax				/* None: null, or not JSON */
+	subq	$8, %rsp
+	movq	%rbx, %rdi
+	leaq	d_sp(%rip), %rsi
+	call	strspn@PLT
+	leaq	(%rbx,%rax), %rbx
+	movq	%rbx, %rdi
+	leaq	d_null(%rip), %rsi
+	movl	$4, %edx
+	call	strncmp@PLT
+	movl	%eax, %ecx
+	addq	$8, %rsp
+	popq	%rax
+	testl	%ecx, %ecx
+	je	9f
+	xorl	%eax, %eax
+9:	popq	%rbx
+	ret
+	.size	dbg_json, .-dbg_json
+
+/* rdi = a value that surf_json made (changed in place), rsi = the old value, rdx = where the new one goes (it may be rdi or rsi).
+ * eax 1 when it has the type of the old one, and is at rdx in the form of the old one; 0 another type; 2 the old one does not say the type:
+ * an empty list or map, or None. A number goes to a Float as 2.0. A record gets the names of the old one, in its order, and its type */
+	.type	dbg_fit, @function
+dbg_fit:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	pushq	%r15
+	subq	$176, %rsp			/* 0 j  4 k  8 map A  48 map B  88 a name  128 a value */
+	movq	%rdi, %rbx
+	movq	%rsi, %r12
+	movq	%rdx, %r13
+	movl	(%r12), %eax
+	cmpl	$5, %eax
+	jne	1f
+	cmpl	$1, (%rbx)
+	jne	11f
+	cvtsi2sdq 8(%rbx), %xmm0
+	movl	$5, (%rbx)
+	movsd	%xmm0, 8(%rbx)
+11:	cmpl	$5, (%rbx)
+	jne	.Lfit_no
+	jmp	.Lfit_copy
+1:	cmpl	$4, %eax
+	je	.Lfit_list
+	cmpl	$6, %eax
+	je	.Lfit_rec
+	cmpl	$8, %eax
+	je	.Lfit_opt
+	cmpl	$12, %eax
+	je	.Lfit_map
+	cmpl	$1, %eax
+	jb	.Lfit_no
+	cmpl	$3, %eax
+	ja	.Lfit_no
+	cmpl	(%rbx), %eax
+	jne	.Lfit_no
+.Lfit_copy:
+	movups	(%rbx), %xmm0
+	movups	16(%rbx), %xmm1
+	movq	32(%rbx), %rax
+	movups	%xmm0, (%r13)
+	movups	%xmm1, 16(%r13)
+	movq	%rax, 32(%r13)
+	movl	$1, %eax
+	jmp	.Lfit_ret
+.Lfit_list:					/* each thing as the first of the old one */
+	cmpl	$4, (%rbx)
+	jne	.Lfit_no
+	cmpl	$0, 32(%rbx)
+	je	.Lfit_copy
+	cmpl	$0, 32(%r12)
+	je	.Lfit_unk
+	movl	$0, (%rsp)
+2:	movl	(%rsp), %ecx
+	cmpl	32(%rbx), %ecx
+	jge	.Lfit_copy
+	movslq	%ecx, %rdi
+	imulq	$40, %rdi, %rdi
+	addq	24(%rbx), %rdi
+	movq	24(%r12), %rsi
+	movq	%rdi, %rdx
+	call	dbg_fit
+	cmpl	$1, %eax
+	jne	.Lfit_ret
+	incl	(%rsp)
+	jmp	2b
+.Lfit_rec:
+	leaq	sp_ten(%rip), %rax
+	cmpq	%rax, 16(%r12)
+	je	.Lfit_ten
+	cmpl	$6, (%rbx)
+	jne	.Lfit_no
+	movl	32(%r12), %eax
+	cmpl	32(%rbx), %eax
+	jne	.Lfit_no
+	movslq	%eax, %rdi
+	imulq	$48, %rdi, %rdi
+	addq	$16, %rdi			/* a place before the rows, for those of jr_recx */
+	call	al_aalloc
+	movq	$0, (%rax)
+	movq	$0, 8(%rax)
+	leaq	16(%rax), %r15
+	movl	$0, (%rsp)
+3:	movl	(%rsp), %ecx			/* the row j of the old one */
+	cmpl	32(%r12), %ecx
+	jge	34f
+	movl	$0, 4(%rsp)
+31:	movl	4(%rsp), %edx			/* the row k of the new one with its name */
+	cmpl	32(%rbx), %edx
+	jge	.Lfit_no
+	movslq	(%rsp), %rax
+	imulq	$48, %rax, %rax
+	addq	24(%r12), %rax
+	movq	(%rax), %rdi
+	movslq	4(%rsp), %rax
+	imulq	$48, %rax, %rax
+	addq	24(%rbx), %rax
+	movq	(%rax), %rsi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	je	32f
+	incl	4(%rsp)
+	jmp	31b
+32:	movslq	(%rsp), %rax
+	imulq	$48, %rax, %rax
+	movq	24(%r12), %rsi
+	movq	(%rsi,%rax), %rcx
+	movq	%rcx, (%r15,%rax)
+	leaq	8(%rsi,%rax), %rsi
+	leaq	8(%r15,%rax), %rdx
+	movslq	4(%rsp), %rdi
+	imulq	$48, %rdi, %rdi
+	addq	24(%rbx), %rdi
+	addq	$8, %rdi
+	call	dbg_fit
+	cmpl	$1, %eax
+	jne	.Lfit_ret
+	incl	(%rsp)
+	jmp	3b
+34:	movq	%r15, 88(%rsp)
+	movq	%r12, %rbx			/* the old one, with these rows */
+	call	.Lfit_copy_in
+	movq	88(%rsp), %rax
+	movq	%rax, 24(%r13)
+	movl	$1, %eax
+	jmp	.Lfit_ret
+.Lfit_ten:					/* a Ten: as many numbers as the old one, which keeps its shape (24: data, count, shape, how many) */
+	cmpl	$4, (%rbx)
+	jne	.Lfit_no
+	movq	24(%r12), %rax
+	movslq	32(%rbx), %rcx
+	cmpq	8(%rax), %rcx
+	jne	.Lfit_no
+	xorl	%ecx, %ecx
+4:	cmpl	32(%rbx), %ecx
+	jge	41f
+	movslq	%ecx, %rdx
+	imulq	$40, %rdx, %rdx
+	addq	24(%rbx), %rdx
+	cmpl	$1, (%rdx)
+	je	42f
+	cmpl	$5, (%rdx)
+	jne	.Lfit_no
+42:	incl	%ecx
+	jmp	4b
+41:	movl	$32, %edi
+	call	al_aalloc
+	movq	24(%rbx), %rcx
+	movq	%rcx, (%rax)
+	movslq	32(%rbx), %rcx
+	movq	%rcx, 8(%rax)
+	movq	24(%r12), %rcx
+	movq	16(%rcx), %rdx
+	movq	%rdx, 16(%rax)
+	movq	24(%rcx), %rdx
+	movq	%rdx, 24(%rax)
+	movq	%rax, 88(%rsp)
+	movq	%r12, %rbx
+	call	.Lfit_copy_in
+	movq	88(%rsp), %rax
+	movq	%rax, 24(%r13)
+	movl	$1, %eax
+	jmp	.Lfit_ret
+.Lfit_opt:					/* Some and None only: a variant of another enum has no JSON */
+	movq	16(%r12), %rdi
+	testq	%rdi, %rdi
+	je	.Lfit_no
+	leaq	d_some(%rip), %rsi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	je	5f
+	movq	16(%r12), %rdi
+	leaq	d_none(%rip), %rsi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	jne	.Lfit_no
+5:	cmpl	$8, (%rbx)			/* null */
+	jne	51f
+	cmpl	$0, 32(%rbx)
+	je	.Lfit_copy
+51:	cmpl	$0, 32(%r12)
+	je	.Lfit_unk
+	movl	$40, %edi
+	call	al_aalloc
+	movq	%rax, 88(%rsp)
+	movq	%rbx, %rdi
+	movq	24(%r12), %rsi
+	movq	%rax, %rdx
+	call	dbg_fit
+	cmpl	$1, %eax
+	jne	.Lfit_ret
+	movq	%r12, %rbx
+	call	.Lfit_copy_in
+	movq	88(%rsp), %rax
+	movq	%rax, 24(%r13)
+	movl	$1, %eax
+	jmp	.Lfit_ret
+.Lfit_map:					/* a JSON object: each value as the first of the old map, put with map_set */
+	cmpl	$6, (%rbx)
+	jne	.Lfit_no
+	leaq	8(%rsp), %rdi
+	xorl	%esi, %esi
+	movl	$40, %edx
+	call	memset@PLT
+	movl	$12, 8(%rsp)
+	cmpl	$0, 32(%rbx)
+	je	62f
+	cmpl	$0, 32(%r12)
+	je	.Lfit_unk
+	movl	$0, 4(%rsp)
+6:	movl	4(%rsp), %ecx
+	cmpl	32(%rbx), %ecx
+	jge	62f
+	leaq	88(%rsp), %rdi
+	xorl	%esi, %esi
+	movl	$40, %edx
+	call	memset@PLT
+	movl	$2, 88(%rsp)
+	movslq	4(%rsp), %rdi
+	imulq	$48, %rdi, %rdi
+	addq	24(%rbx), %rdi
+	movq	(%rdi), %rax
+	movq	%rax, 104(%rsp)
+	addq	$8, %rdi
+	movq	24(%r12), %rsi
+	leaq	128(%rsp), %rdx
+	call	dbg_fit
+	cmpl	$1, %eax
+	jne	.Lfit_ret
+	leaq	48(%rsp), %rdi
+	leaq	8(%rsp), %rsi
+	leaq	88(%rsp), %rdx
+	leaq	128(%rsp), %rcx
+	call	nat_mapset
+	movups	48(%rsp), %xmm0
+	movups	64(%rsp), %xmm1
+	movq	80(%rsp), %rax
+	movups	%xmm0, 8(%rsp)
+	movups	%xmm1, 24(%rsp)
+	movq	%rax, 40(%rsp)
+	incl	4(%rsp)
+	jmp	6b
+62:	leaq	8(%rsp), %rbx
+	jmp	.Lfit_copy
+.Lfit_unk:
+	movl	$2, %eax
+	jmp	.Lfit_ret
+.Lfit_no:
+	xorl	%eax, %eax
+.Lfit_ret:
+	addq	$176, %rsp
+	popq	%r15
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+.Lfit_copy_in:					/* rbx to r13, 40 bytes */
+	movups	(%rbx), %xmm0
+	movups	16(%rbx), %xmm1
+	movq	32(%rbx), %rax
+	movups	%xmm0, (%r13)
+	movups	%xmm1, 16(%r13)
+	movq	%rax, 32(%r13)
+	ret
+	.size	dbg_fit, .-dbg_fit
 
 /* edi = env index: "name = value" */
 	.type	dbg_var, @function
@@ -812,12 +1566,22 @@ d_unb:	.string	"  no variable `%s` here\n"
 d_won:	.string	"  showing the cost of each step"
 d_woff:	.string	"  step cost off"
 d_bpset: .string	"  breakpoint at %s\n"
-d_help:	.string	"  s step   n next (over calls)   c continue   b LINE|FN breakpoint\n  l locals   p NAME print   t trace of calls\n  m measure: time, memory, disk, network   w cost of each step on/off   q quit   (empty line repeats)"
+d_bpref: .string	"  the condition is not yes or no"
+d_setbad: .string	"  %s stays: the value is of another type\n"
+d_setunk: .string	"  %s stays: it is empty or None here, and does not say the type of what it holds\n"
+d_setnot: .string	"  %s stays: `%s` is no value: a number, a text in \"\", true, false, or the JSON that p prints\n"
+d_null:	.string	"null"
+d_some:	.string	"Some"
+d_none:	.string	"None"
+d_truew: .string	"true"
+d_falsew: .string	"false"
+d_help:	.string	"  s step   n next (over calls)   c continue   b LINE|FN [COND] breakpoint\n  l locals   p NAME print   set NAME VALUE   t trace of calls\n  m measure: time, memory, disk, network   w cost of each step on/off   q quit   (empty line repeats)"
 
 	.bss
 	.align	8
 dbg_ix_path: .skip 8
 dbg_bp:	.skip	256
+dbg_bpc: .skip	256
 	.globl	chk_loc, dbg_on, dbg_mode, ty_got, ty_want
 dbg_ix:	.skip	4
 chk_loc: .skip	4

@@ -1,0 +1,45 @@
+// expect: ok
+// limit: 60
+// #633: lyn stat prints the network of the run: KB in and out to the byte, and the connections that came: also those that net.dial starts
+// without waiting, and not one that is refused.
+m/stat_net
+i/sys
+i/proc
+i/net
+f/same(what:S,got:S,want:S)>I/io{
+  ?got==want{^0}
+  print(str_join([what,"gave",got,"and not",want]," "))
+  ^1
+}
+f/main()>U/io,fs,net{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.join(sys.own_tmp("stat_net"),str_int(sys.pid()))
+  ok:=sys.mkdirs(d)
+  quiet:=sys.join(d,"quiet.lyn")
+  talk:=sys.join(d,"talk.lyn")
+  w:=write_file(quiet,"m/quiet\nf/main()>U/io{print(1)}\n")
+  w=write_file(talk,str_join(["m/talk","i/net","f/main()>U/io,net{","  l:=net.listen(0)","  #l{Ok(fd)>{","    p:=net.port_of(fd)","    d:=net.dial(\"127.0.0.1\",p,2000)","    #d{Ok(c)>{","      s:=\"\"","      i:=0","      @i<200{s=str_concat(s,\"0123456789\") i=i+1}","      ok:=net.say(c,str_concat(s,\"\\n\"))","      a:=net.accept(fd)","      #a{Ok(got)>{h:=net.reader(got,2000) t:=net.line(h) r:=net.free(h) r=net.close(got)} Err(e)>{print(e)}}","      r=net.close(c)","    } Err(e)>{print(e)}}","    r=net.close(fd)","  } Err(e)>{print(e)}}","}",""],"\n"))
+  bad:=0
+  q:=proc.run([me,"stat","-n","1",quiet],[],"",40000)
+  ?str_contains(get(q,1),"run     network")==false{bad=bad+same("quiet row",get(q,1),"run network")}
+  t:=proc.run([me,"stat","-n","1",talk],[],"",40000)
+  ?str_contains(get(t,1),"connections")==false{bad=bad+same("talk row",get(t,1),"connections")}
+  line:=""
+  %row~str_split(get(t,1),"\n"){?str_contains(row,"run     network")==true{line=row}}
+  /// 2 001 bytes each way. net.dial does not wait: connect says EINPROGRESS, and the connection counts when getsockopt says it came
+  ?str_contains(line,"1.954 KB in   1.954 KB out   1 connections")==false{bad=bad+same("talk",line,"1.954 KB in   1.954 KB out   1 connections")}
+  ?str_contains(get(q,1),"run     network 0.000 KB in   0.000 KB out   0 connections")==false{bad=bad+same("quiet",get(q,1),"0 connections")}
+  /// three that come, one that is refused (port 1), and 12 bytes that are not 0
+  few:=sys.join(d,"few.lyn")
+  w=write_file(few,str_join(["m/few","i/net","f/main()>U/io,net{","  l:=net.listen(0)","  #l{Ok(fd)>{","    p:=net.port_of(fd)","    %i~range(0,3){","      d:=net.dial(\"127.0.0.1\",p,2000)","      #d{Ok(c)>{","        ?i==0{ok:=net.say(c,\"hello there\\n\") a:=net.accept(fd) #a{Ok(g)>{h:=net.reader(g,2000) t:=net.line(h) r:=net.free(h) r=net.close(g)} Err(e)>{print(e)}}}","        r:=net.close(c)","      } Err(e)>{print(e)}}","    }","    k:=net.dial(\"127.0.0.1\",1,500)","    #k{Ok(c)>{print(\"open\")} Err(e)>{print(e)}}","  } Err(e)>{print(e)}}","}",""],"\n"))
+  fw:=proc.run([me,"stat","-n","1",few],[],"",40000)
+  ?str_contains(get(fw,1),"run     network 0.012 KB in   0.012 KB out   3 connections")==false{bad=bad+same("few",get(fw,1),"0.012 KB in   0.012 KB out   3 connections")}
+  /// a program already made with --aot (#1054) is measured with the same network row
+  made:=sys.join(d,"talk_bin")
+  mk:=proc.run([me,"--aot",talk,"-o",made],[],"",40000)
+  ?get(mk,0)!="0"{bad=bad+same("aot",get(mk,1),"built")}
+  mt:=proc.run([me,"stat","-n","1",made],[],"",40000)
+  ?str_contains(get(mt,1),"file    network 1.954 KB in   1.954 KB out   1 connections")==false{bad=bad+same("made",get(mt,1),"file    network 1.954 KB in   1.954 KB out   1 connections")}
+  gone:=sys.remove_tree(d)
+  ?bad==0{print("ok")}
+}

@@ -1,0 +1,85 @@
+// expect: ok
+// limit: 60
+// #1017: two versions run with the same inputs, which are printed, and the first different answer is named: the line of the output,
+// the line of the errors, or how it ended. The same answers say there is no difference, also when the errors name each file.
+// -i gives both the same standard input (a file, or - for ours), -t stops a program that does not end, and names it. Outputs are read
+// a line at a time, and a 0 byte in them is shown \0.
+m/answer
+i/sys
+i/proc
+f/same(what:S,got:S,want:S)>I/io{
+  ?got==want{^0}
+  print(str_join([what,"gave",got,"and not",want]," "))
+  ^1
+}
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.join(sys.own_tmp("answer_test"),str_int(sys.pid()))
+  ok:=sys.mkdirs(d)
+  a:=sys.join(d,"a.lyn")
+  b:=sys.join(d,"b.lyn")
+  c:=sys.join(d,"c.lyn")
+  w:=write_file(a,"m/a\nf/main()>U/io{\n  print(\"first\")\n  print(str_join(args(),\",\"))\n}\n")
+  w=write_file(b,"m/a\nf/main()>U/io{\n  print(\"first\")\n  print(str_join(args(),\",\"))\n}\n")
+  w=write_file(c,"m/a\nf/main()>U/io{\n  print(\"first\")\n  print(\"other\")\n}\n")
+  bad:=0
+  sameans:=proc.run([me,"answer",a,b,"one","two"],[],"",20000)
+  bad=bad+same("same",get(sameans,1),"inputs: one two, and the same empty standard input for both\nno difference\n")
+  bad=bad+same("same exit",get(sameans,0),"0")
+  diff:=proc.run([me,"answer",a,c,"one"],[],"",20000)
+  bad=bad+same("output",get(diff,1),"inputs: one, and the same empty standard input for both\noutput differs at line 2: one | other\n")
+  bad=bad+same("output exit",get(diff,0),"1")
+  e1:=sys.join(d,"e1.lyn")
+  e2:=sys.join(d,"e2.lyn")
+  w=write_file(e1,"m/e\ni/sys\nf/main()>U/io{\n  r:=sys.say(\"warn one\")\n  exit(3)\n}\n")
+  w=write_file(e2,"m/e\ni/sys\nf/main()>U/io{\n  r:=sys.say(\"warn two\")\n  exit(4)\n}\n")
+  ends:=proc.run([me,"answer",e1,e2],[],"",20000)
+  bad=bad+same("errors and exit",get(ends,1),"inputs: none, and the same empty standard input for both\nerrors differs at line 1: warn one | warn two\nexit differs: 3 | 4\n")
+  /// both stop on the same error, which names each file: the same answer
+  w=write_file(e1,"m/e\nf/main()>U/io{\n  print(get([1],5))\n}\n")
+  w=write_file(e2,"m/e\nf/main()>U/io{\n  print(get([1],5))\n}\n")
+  named:=proc.run([me,"answer",e1,e2],[],"",20000)
+  ?str_contains(get(named,1),"no difference")==false{bad=bad+same("named errors",get(named,1),"no difference")}
+  /// -i: the same standard input for both
+  up:=sys.join(d,"up.lyn")
+  same_:=sys.join(d,"same.lyn")
+  feed:=sys.join(d,"feed.txt")
+  w=write_file(up,"m/u\ni/sys\nf/main()>U/io{\n  %l~sys.lines([\"-\"]){print(str_upper(l))}\n}\n")
+  w=write_file(same_,"m/u\ni/sys\nf/main()>U/io{\n  %l~sys.lines([\"-\"]){print(l)}\n}\n")
+  w=write_file(feed,"hello\nworld\n")
+  fed:=proc.run([me,"answer","-i",feed,up,same_],[],"",20000)
+  bad=bad+same("input",get(fed,1),"inputs: none, and the same standard input (12 bytes) for both\noutput differs at line 1: HELLO | hello\n")
+  piped:=proc.run([me,"answer","-i","-",same_,same_],[],"same\n",20000)
+  bad=bad+same("our input",get(piped,1),"inputs: none, and the same standard input (5 bytes) for both\nno difference\n")
+  /// -t: a program that does not end is stopped and named
+  hang:=sys.join(d,"hang.lyn")
+  w=write_file(hang,"m/h\nf/main()>U/io{\n  @true{x:=1}\n}\n")
+  late:=proc.run([me,"answer","-t","1",a,hang],[],"",20000)
+  ?str_contains(get(late,1),str_concat(str_concat("exit differs: 0 | ",hang)," did not end in 1 s"))==false{bad=bad+same("late",get(late,1),"did not end in 1 s")}
+  both:=proc.run([me,"answer","-t","1",hang,hang],[],"",20000)
+  bad=bad+same("both late exit",get(both,0),"2")
+  ?str_contains(get(both,1),"neither ended in 1 s")==false{bad=bad+same("both late",get(both,1),"neither ended in 1 s")}
+  gone:=proc.run([me,"answer",a,sys.join(d,"none.lyn")],[],"",20000)
+  bad=bad+same("not there exit",get(gone,0),"2")
+  ?str_contains(get(gone,1),"is not there")==false{bad=bad+same("not there",get(gone,1),"is not there")}
+  /// a line far in a long output: each is read a line at a time, not whole (5 MB here)
+  la:=sys.join(d,"long_a.lyn")
+  lb:=sys.join(d,"long_b.lyn")
+  w=write_file(la,"m/l\nf/main()>U/io{\n  i:=0\n  @i<100000{print(\"line of the answer number 0123456789 0123456789\") i=i+1}\n}\n")
+  w=write_file(lb,"m/l\nf/main()>U/io{\n  i:=0\n  @i<100000{\n    ?i==90000{print(\"other\")}:{print(\"line of the answer number 0123456789 0123456789\")}\n    i=i+1\n  }\n}\n")
+  lg:=proc.run([me,"answer",la,lb],[],"",40000)
+  bad=bad+same("long",get(lg,1),"inputs: none, and the same empty standard input for both\noutput differs at line 90001: line of the answer number 0123456789 0123456789 | other\n")
+  /// a 0 byte is shown \0; only a 0 against the text \0 is named by its byte
+  z1:=sys.join(d,"z1.lyn")
+  z2:=sys.join(d,"z2.lyn")
+  zt:=sys.join(d,"zt.lyn")
+  w=write_file(z1,"m/z\nf/main()>U/io,ffi{\n  b:=ffi_mem(4)\n  r:=ffi_put(b,0,1,120)\n  r=ffi_put(b,1,1,0)\n  r=ffi_put(b,2,1,121)\n  r=ffi_put(b,3,1,10)\n  r=ffi_int(ffi_sym(0,\"write\"),[1,b,4])\n}\n")
+  w=write_file(z2,"m/z\nf/main()>U/io,ffi{\n  b:=ffi_mem(4)\n  r:=ffi_put(b,0,1,120)\n  r=ffi_put(b,1,1,0)\n  r=ffi_put(b,2,1,122)\n  r=ffi_put(b,3,1,10)\n  r=ffi_int(ffi_sym(0,\"write\"),[1,b,4])\n}\n")
+  w=write_file(zt,"m/t\nf/main()>U/io{print(\"x\\\\0y\")}\n")
+  zz:=proc.run([me,"answer",z1,z2],[],"",20000)
+  ?str_contains(get(zz,1),"output differs at line 1: x\\0y | x\\0z\n")==false{bad=bad+same("zero",get(zz,1),"output differs at line 1: x\\0y | x\\0z")}
+  zb:=proc.run([me,"answer",z1,zt],[],"",20000)
+  ?str_contains(get(zb,1),"output differs at byte 2\n")==false{bad=bad+same("zero byte",get(zb,1),"output differs at byte 2")}
+  k:=sys.remove_tree(d)
+  ?bad==0{print("ok")}
+}
