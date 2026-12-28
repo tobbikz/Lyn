@@ -1,18 +1,53 @@
 m/retry
 
-/// #819: try again, with a wait that doubles. The function gives true when it is done.
-///   retry.go(4, 10, step)     up to 4 tries, 10 ms before the second, then 20, then 40
+/// #819: try again after a wait that doubles up to a top (exponential backoff), with or without a random part (jitter), so that many who
+/// failed together do not come back together.
+///   retry.go(4, 10, 1000, step)    up to 4 tries of step (a function that gives true when it is done): 10 ms before the second, then 20, 40
+///   retry.waits(n, first, most)    the waits that go sleeps: n-1 of them, first, then twice the one before, never more than most (and never
+///                                  past what I holds), 0 when first is 0 or less
+///   retry.spread(waits)            each wait w becomes a random one between w/2 and w (an "equal jitter")
+///   retry.with(waits, step)        step, and after each failed try one of the waits, until step gives true or the waits are done
+/// go is with(waits(n, first, most), step); for jitter, with(spread(waits(n, first, most)), step).
 
-.f/go(n:I,wait:I,step:Fn)>B/io{
-  i:=0
-  w:=wait
+f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
+.f/waits(n:I,first:I,most:I)>L[I]{
+  out:=[]
+  w:=first
+  ?w<0{w=0}
+  ?most<0{most=0}
+  ?w>most{w=most}
+  i:=1
   @i<n{
-    ?step()==true{^true}
+    out=push(out,w)
+    ?w>most/2{w=most}:{w=w*2}
     i=i+1
-    ?i<n{
-      r:=sleep_ms(w)
-      w=w*2
+  }
+  ^out
+}
+.f/spread(ws:L[I])>L[I]/io,ffi{
+  out:=[]
+  b:=ffi_mem(8)
+  %w~ws{
+    ?w<2{out=push(out,w)}:{
+      r:=c("getrandom",[b,8,0])
+      x:=ffi_get(b,0,8)
+      ?x<0{x=0-(x+1)}
+      h:=w-w/2
+      out=push(out,w/2+x-x/(h+1)*(h+1))
     }
   }
+  r:=ffi_free(b)
+  ^out
+}
+.f/with(ws:L[I],step:Fn)>B/io{
+  ?step()==true{^true}
+  %w~ws{
+    r:=sleep_ms(w)
+    ?step()==true{^true}
+  }
   ^false
+}
+.f/go(n:I,first:I,most:I,step:Fn)>B/io{
+  ?n<1{^false}
+  ^with(waits(n,first,most),step)
 }

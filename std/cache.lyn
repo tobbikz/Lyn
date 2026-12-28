@@ -1,27 +1,199 @@
 m/cache
-i/sys
 
-/// #819: a cache whose values end. Times are milliseconds from `now_ms`.
-///   c := cache.put(cache.new(), "a", "1", 1000)
-///   cache.get(c, "a", "")     the value, or the other text when it is gone or ended
+/// #819: a cache whose values end. A value goes in and comes out in a list of one, so values may be numbers, texts or records; a name
+/// that is not there, or whose time has ended, gives []. Times are milliseconds of a clock the caller gives (now_ms() for most), so that
+/// what ends is known and tests need no sleep.
+///   c:=cache.new(1000)                 at most 1000 values (0: no top); when it is full, a new name pushes out the one that ends first
+///   c=cache.put(c,"a",[v],5000,now)   a lives until now+5000 (a life of 0 or less takes a out)
+///   cache.value(c,"a",now)            [v] while now is before its end, else []
+///   c=cache.remove(c,"a")  c=cache.purge(c,now) takes out all that ended  cache.size(c) how many are in (ended or not, until purge)
+///   cache.free(c) gives back its memory
+/// put purges what has ended, so memory follows what lives and not what was ever put. put, value and remove are O(log n) or better, also
+/// when a name gets a value again: a map of the language copies itself when a name it has gets another value, so here names and values
+/// are only added, and what changes is in memory of its own (as std/omap.lyn). That memory is changed in place: keep the cache that put,
+/// remove and purge give back, and not an older one.
+r/Cache{m:M ks:L[S] vs:L t:I}
 
-.f/new()>M{^map_new()}
-.f/put(c:M,key:S,val:S,life:I)>M{
-  c=map_set(c,str_concat("v:",key),val)
-  ^map_set(c,str_concat("t:",key),str_int(now_ms()+life))
+/// t: 0 how many live, 8 slots used, 16 room for slots, 24 old (values and names no longer live), 32 the top (0: none), 40 slots,
+/// 48 heap length, 56 heap room, 64 heap. Slot i (from 1) is the name ks[i-1], 16 bytes: its value in vs + 1 (0: not in), its end.
+/// The heap holds [end, slot] pairs, the least end first; a pair whose slot is out or has another end is old and is passed over.
+f/cc(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
+f/sv(t:I,i:I)>I/io{^ffi_get(ffi_get(t,40,8),i*16-16,8)}
+f/se(t:I,i:I)>I/io{^ffi_get(ffi_get(t,40,8),i*16-8,8)}
+f/set_slot(t:I,i:I,v:I,e:I)>I/io{
+  r:=ffi_put(ffi_get(t,40,8),i*16-16,8,v)
+  ^ffi_put(ffi_get(t,40,8),i*16-8,8,e)
 }
-f/number(s:S)>I{
-  n:=0
+f/he(t:I,i:I)>I/io{^ffi_get(ffi_get(t,64,8),i*16,8)}
+f/hs(t:I,i:I)>I/io{^ffi_get(ffi_get(t,64,8),i*16+8,8)}
+f/hset(t:I,i:I,e:I,s:I)>I/io{
+  r:=ffi_put(ffi_get(t,64,8),i*16,8,e)
+  ^ffi_put(ffi_get(t,64,8),i*16+8,8,s)
+}
+f/table(top:I)>I/io,ffi{
+  t:=ffi_mem(72)
+  %i~range(0,9){r:=ffi_put(t,i*8,8,0)}
+  r:=ffi_put(t,16,8,64)
+  r=ffi_put(t,32,8,top)
+  r=ffi_put(t,40,8,ffi_mem(64*16))
+  r=ffi_put(t,56,8,64)
+  r=ffi_put(t,64,8,ffi_mem(64*16))
+  ^t
+}
+.f/new(top:I)>Cache/io,ffi{
+  ?top<0{top=0}
+  ^Cache{m:map_new() ks:[] vs:[] t:table(top)}
+}
+.f/free(c:Cache)>I/io,ffi{
+  r:=ffi_free(ffi_get(c.t,40,8))
+  r=ffi_free(ffi_get(c.t,64,8))
+  ^ffi_free(c.t)
+}
+.f/size(c:Cache)>I/io{^ffi_get(c.t,0,8)}
+
+f/push_heap(t:I,e:I,s:I)>I/io,ffi{
+  n:=ffi_get(t,48,8)
+  ?n==ffi_get(t,56,8){
+    b:=ffi_mem(n*32)
+    r:=cc("memcpy",[b,ffi_get(t,64,8),n*16])
+    r=ffi_free(ffi_get(t,64,8))
+    r=ffi_put(t,64,8,b)
+    r=ffi_put(t,56,8,n*2)
+  }
+  i:=n
+  @i>0 and he(t,(i-1)/2)>e{
+    p:=(i-1)/2
+    r:=hset(t,i,he(t,p),hs(t,p))
+    i=p
+  }
+  r:=hset(t,i,e,s)
+  ^ffi_put(t,48,8,n+1)
+}
+f/pop_heap(t:I)>I/io{
+  n:=ffi_get(t,48,8)-1
+  r:=ffi_put(t,48,8,n)
+  ?n==0{^0}
+  e:=he(t,n)
+  s:=hs(t,n)
   i:=0
-  @i<str_len(s){
-    n=n*10+str_find("0123456789",str_slice(s,i,i+1))
+  more:=true
+  @more{
+    k:=i*2+1
+    ?k>=n{more=false}:{
+      ?k+1<n and he(t,k+1)<he(t,k){k=k+1}
+      ?he(t,k)<e{
+        r=hset(t,i,he(t,k),hs(t,k))
+        i=k
+      }:{more=false}
+    }
+  }
+  ^hset(t,i,e,s)
+}
+/// takes out slot s (its value becomes old)
+f/drop(t:I,s:I)>I/io{
+  r:=set_slot(t,s,0,0)
+  r=ffi_put(t,0,8,ffi_get(t,0,8)-1)
+  ^ffi_put(t,24,8,ffi_get(t,24,8)+1)
+}
+/// pairs at the top of the heap that are old go; then, while the least end is at or before now, that slot goes
+f/clean(t:I,now:I,one:B)>I/io{
+  more:=true
+  @more and ffi_get(t,48,8)>0{
+    e:=he(t,0)
+    s:=hs(t,0)
+    ?sv(t,s)==0 or se(t,s)!=e{r:=pop_heap(t)}:{
+      ?e<=now or one{
+        r:=pop_heap(t)
+        r=drop(t,s)
+        one=false
+      }:{more=false}
+    }
+  }
+  ^0
+}
+f/found(c:Cache,name:S)>I{^map_or(c.m,name,0)}
+.f/value(c:Cache,name:S,now:I)>L/io{
+  s:=found(c,name)
+  ?s==0{^[]}
+  v:=sv(c.t,s)
+  ?v==0 or se(c.t,s)<=now{^[]}
+  ^get(c.vs,v-1)
+}
+f/slot(c:Cache,name:S)>Cache/io,ffi{
+  t:=c.t
+  n:=ffi_get(t,8,8)
+  ?n==ffi_get(t,16,8){
+    b:=ffi_mem(n*32)
+    r:=cc("memcpy",[b,ffi_get(t,40,8),n*16])
+    r=ffi_free(ffi_get(t,40,8))
+    r=ffi_put(t,40,8,b)
+    r=ffi_put(t,16,8,n*2)
+  }
+  r:=set_slot(t,n+1,0,0)
+  r=ffi_put(t,8,8,n+1)
+  ^Cache{m:map_set(c.m,name,n+1) ks:push(c.ks,name) vs:c.vs t:t}
+}
+/// all again, with only what lives, when what is old is more than what lives
+f/tidy(c:Cache)>Cache/io,ffi{
+  t:=c.t
+  ?ffi_get(t,24,8)<=ffi_get(t,0,8)+64{^c}
+  m:=map_new()
+  ks:=[]
+  vs:=[]
+  slots:=ffi_mem(ffi_get(t,16,8)*16)
+  n:=0
+  i:=1
+  %k~c.ks{
+    v:=sv(t,i)
+    ?v>0{
+      vs=push(vs,get(c.vs,v-1))
+      ks=push(ks,k)
+      m=map_set(m,k,n+1)
+      r:=ffi_put(slots,n*16,8,len(vs))
+      r=ffi_put(slots,n*16+8,8,se(t,i))
+      n=n+1
+    }
     i=i+1
   }
-  ^n
+  r:=ffi_free(ffi_get(t,40,8))
+  r=ffi_put(t,40,8,slots)
+  r=ffi_put(t,8,8,n)
+  r=ffi_put(t,24,8,0)
+  r=ffi_put(t,48,8,0)
+  i=1
+  @i<=n{
+    r=push_heap(t,se(t,i),i)
+    i=i+1
+  }
+  ^Cache{m:m ks:ks vs:vs t:t}
 }
-.f/get(c:M,key:S,other:S)>S{
-  until:=map_or(c,str_concat("t:",key),"")
-  ?until==""{^other}
-  ?now_ms()>number(until){^other}
-  ^map_or(c,str_concat("v:",key),other)
+.f/remove(c:Cache,name:S)>Cache/io,ffi{
+  s:=found(c,name)
+  ?s==0 or sv(c.t,s)==0{^c}
+  r:=drop(c.t,s)
+  ^tidy(c)
+}
+.f/purge(c:Cache,now:I)>Cache/io,ffi{
+  r:=clean(c.t,now,false)
+  ^tidy(c)
+}
+.f/put(c:Cache,name:S,v:L,life:I,now:I)>Cache/io,ffi{
+  ?life<=0{^remove(c,name)}
+  t:=c.t
+  r:=clean(t,now,false)
+  e:=now+0
+  ?now>0 and life>9223372036854775807-now{e=9223372036854775807}:{e=now+life}
+  s:=found(c,name)
+  ?s==0{
+    c=slot(c,name)
+    s=ffi_get(t,8,8)
+  }:{?sv(t,s)>0{r=ffi_put(t,24,8,ffi_get(t,24,8)+1)}}
+  ?sv(t,s)==0{
+    ?ffi_get(t,32,8)>0 and ffi_get(t,0,8)>=ffi_get(t,32,8){r=clean(t,now,true)}
+    r=ffi_put(t,0,8,ffi_get(t,0,8)+1)
+  }
+  c=Cache{m:c.m ks:c.ks vs:push(c.vs,v) t:t}
+  r=set_slot(t,s,len(c.vs),e)
+  r=push_heap(t,e,s)
+  ^tidy(c)
 }
