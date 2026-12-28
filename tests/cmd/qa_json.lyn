@@ -2,6 +2,8 @@
 // limit: 60
 // #794: lyn qa --json prints one object, also with names that need a \ in JSON. --repeat runs again, --slowest names the ten slowest with
 // their time, --failed runs again each failure that was kept (two of them, not only the last one), and with none kept it says so and passes.
+// The failures are kept by their real path, so another way to the same folder finds them, and a name with a new line or a \ in it is kept.
+// "why" says what each failure gave, in the order of "failures".
 m/qa_json
 i/sys
 i/proc
@@ -26,7 +28,7 @@ f/main()>U/io,fs{
   js:=proc.run([me,"qa","--json",good],env,"",30000)
   bad=bad+same("json exit",get(js,0),"0")
   ?str_find(get(js,1),"{\"passed\":1,\"failed\":0,\"runs\":1,\"ms\":")!=0{bad=bad+same("json",get(js,1),"{\"passed\":1,\"failed\":0,\"runs\":1,\"ms\":")}
-  ?str_contains(get(js,1),"\"failures\":[]}")==false{bad=bad+same("json end",get(js,1),"failures")}
+  ?str_contains(get(js,1),"\"failures\":[],\"why\":[]}")==false{bad=bad+same("json end",get(js,1),"\"failures\":[],\"why\":[]}")}
   none:=proc.run([me,"qa","--failed",d],env,"",30000)
   bad=bad+same("nothing kept exit",get(none,0),"0")
   ?str_contains(get(none,1),"no failures were kept")==false{bad=bad+same("nothing kept",get(none,1),"no failures were kept")}
@@ -35,6 +37,7 @@ f/main()>U/io,fs{
   bad=bad+same("json fail exit",get(jf,0),"1")
   ?str_contains(get(jf,1),"\"failed\":2")==false{bad=bad+same("json failed",get(jf,1),"\"failed\":2")}
   ?str_contains(get(jf,1),"say \\\"no\\\".lyn\"")==false{bad=bad+same("json quote",get(jf,1),"say \\\"no\\\".lyn")}
+  ?str_contains(get(jf,1),"\"why\":[\"[run] exit 0, got:\\u000ano\",\"[run] exit 0, got:\\u000ano\"]}")==false{bad=bad+same("json why",get(jf,1),"\"why\":[\"[run] exit 0, got:\\u000ano\", twice]")}
   only:=proc.run([me,"qa","--failed",d],env,"",30000)
   bad=bad+same("failed exit",get(only,0),"1")
   ?str_contains(get(only,1),"qa: 0 passed, 2 failed")==false{bad=bad+same("failed both",get(only,1),"qa: 0 passed, 2 failed")}
@@ -49,6 +52,21 @@ f/main()>U/io,fs{
   slow:=proc.run([me,"qa","--slowest",d],env,"",30000)
   ?str_contains(get(slow,1),"qa: the ten slowest\n")==false{bad=bad+same("slowest",get(slow,1),"qa: the ten slowest")}
   ?count(get(slow,1)," ms ")!=10{bad=bad+same("slowest rows",str_int(count(get(slow,1)," ms ")),"10")}
+  /// another way to the same folder, and names with a new line and with \ and n
+  ps:=sys.join(d,"paths")
+  ok=sys.mkdirs(ps)
+  ok=sys.mkdirs(sys.join(d,"x"))
+  w=write_file(sys.join(ps,"c\nd.lyn"),"// expect: ok\nm/c\nf/main()>U/io{print(\"no\")}\n")
+  w=write_file(sys.join(ps,"e\\n.lyn"),"// expect: ok\nm/e\nf/main()>U/io{print(\"no\")}\n")
+  w=write_file(sys.join(ps,"f.lyn"),"// expect: ok\nm/f\nf/main()>U/io{print(\"ok\")}\n")
+  pr:=proc.run([me,"qa",ps],env,"",30000)
+  ?str_contains(get(pr,1),"qa: 1 passed, 2 failed")==false{bad=bad+same("names",get(pr,1),"qa: 1 passed, 2 failed")}
+  other:=str_concat(d,"/x/../paths")
+  pa:=proc.run([me,"qa","--failed","--json",other],env,"",30000)
+  ?str_contains(get(pa,1),"\"failed\":2,")==false{bad=bad+same("another way",get(pa,1),"\"failed\":2,")}
+  ?str_contains(get(pa,1),"c\\u000ad.lyn\"")==false{bad=bad+same("new line kept",get(pa,1),"c\\u000ad.lyn")}
+  ?str_contains(get(pa,1),"e\\\\n.lyn\"")==false{bad=bad+same("\\ kept",get(pa,1),"e\\\\n.lyn")}
+  ?str_contains(get(pa,1),"f.lyn")==true{bad=bad+same("another way skipped",get(pa,1),"only the failures")}
   gone:=sys.remove_tree(d)
   ?bad==0{print("ok")}
 }

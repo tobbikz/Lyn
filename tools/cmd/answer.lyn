@@ -2,24 +2,81 @@ m/answer
 i/proc
 i/sys
 /// answer [-t S] [-i F] A B [ARG...]  runs both with the same inputs and says the first different answer: output, errors, how it ended
-/// the first line that is not the same in a and b, or "" when every line is the same
-f/first(what:S,a:S,b:S)>S{
-  xa:=str_split(a,"\n")
-  xb:=str_split(b,"\n")
-  n:=len(xa)
-  ?len(xb)>n{n=len(xb)}
+/// the next bytes of the file fd, read into b (65 537 bytes), as text: "" at its end. A 0 byte is written \\0
+f/chunk(fd:I,b:I)>S/io,ffi{
+  n:=ffi_int(ffi_sym(0,"read"),[fd,b,65536])
+  ?n<=0{^""}
+  r:=ffi_put(b,n,1,0)
+  s:=""
   i:=0
   @i<n{
+    z:=ffi_int(ffi_sym(0,"memchr"),[b+i,0,n-i])
+    ?z==0{^str_concat(s,ffi_str(b+i))}
+    s=str_concat(str_concat(s,ffi_str(b+i)),"\\0")
+    i=z-b+1
+  }
+  ^s
+}
+/// the next line of fd: [the line, what was read after it, "end" when it was the last one]. A file with n new lines has n+1 lines
+f/take(fd:I,b:I,carry:S)>L[S]/io,ffi{
+  c:=carry
+  @str_contains(c,"\n")==false{
+    k:=chunk(fd,b)
+    ?k==""{^[c,"","end"]}
+    c=str_concat(c,k)
+  }
+  i:=str_find(c,"\n")
+  ^[str_slice(c,0,i),str_slice(c,i+1,str_len(c)),""]
+}
+/// the first line that is not the same in the files pa and pb, or "" when every line is the same. Each is read a line at a time,
+/// so the memory holds a line, not the whole output. The path of each program (ga, fa and gb, fb) is PROGRAM in its lines
+f/first(what:S,pa:S,pb:S,ga:S,fa:S,gb:S,fb:S)>S/io,ffi{
+  at:=ffi_mem(16)
+  da:=sys.want(pa)
+  db:=sys.want(pb)
+  same:=io_cmp(da,db,at)
+  r:=ffi_int(ffi_sym(0,"close"),[da])
+  r=ffi_int(ffi_sym(0,"close"),[db])
+  where:=ffi_get(at,0,8)
+  r=ffi_free(at)
+  ?same==0{^""}
+  fa_:=sys.want(pa)
+  fb_:=sys.want(pb)
+  ba:=ffi_mem(65537)
+  bb:=ffi_mem(65537)
+  ca:=""
+  cb:=""
+  ea:=false
+  eb:=false
+  i:=1
+  said:=""
+  @said=="" and (ea==false or eb==false){
     la:="(no line)"
     lb:="(no line)"
-    ?i<len(xa){la=get(xa,i)}
-    ?i<len(xb){lb=get(xb,i)}
-    ?la==""{la="(empty line)"}
-    ?lb==""{lb="(empty line)"}
-    ?la!=lb{^str_join([what," differs at line ",str_int(i+1),": ",la," | ",lb],"")}
+    ?ea==false{
+      x:=take(fa_,ba,ca)
+      la=plain(get(x,0),ga,fa)
+      ca=get(x,1)
+      ea=get(x,2)=="end"
+      ?la==""{la="(empty line)"}
+    }
+    ?eb==false{
+      y:=take(fb_,bb,cb)
+      lb=plain(get(y,0),gb,fb)
+      cb=get(y,1)
+      eb=get(y,2)=="end"
+      ?lb==""{lb="(empty line)"}
+    }
+    ?la!=lb{said=str_join([what," differs at line ",str_int(i),": ",la," | ",lb],"")}
     i=i+1
   }
-  ^""
+  r=ffi_int(ffi_sym(0,"close"),[fa_])
+  r=ffi_int(ffi_sym(0,"close"),[fb_])
+  r=ffi_free(ba)
+  r=ffi_free(bb)
+  /// only a 0 byte against the text \0: the bytes say it
+  ?said=="" and ga==""{^str_join([what," differs at byte ",str_int(where)],"")}
+  ^said
 }
 /// the errors of a program say its own path: that is not a different answer
 f/plain(s:S,given:S,full:S)>S{
@@ -33,7 +90,7 @@ f/ended(path:S,code:I,secs:I)>S{
   ?code==124 and secs>0{^str_join([path," did not end in ",str_int(secs)," s"],"")}
   ^str_int(code)
 }
-f/main()>U/io,fs{
+f/main()>U/io,fs,ffi{
   xs:=args()
   r:=0
   secs:=30
@@ -89,16 +146,13 @@ f/main()>U/io,fs{
   base:=sys.join(d,str_int(sys.pid()))
   ca:=proc.run_files(one,[],input,str_concat(base,".ao"),str_concat(base,".ae"),secs*1000)
   cb:=proc.run_files(two,[],input,str_concat(base,".bo"),str_concat(base,".be"),secs*1000)
-  outa:=read_file(str_concat(base,".ao"))
-  outb:=read_file(str_concat(base,".bo"))
-  erra:=read_file(str_concat(base,".ae"))
-  errb:=read_file(str_concat(base,".be"))
-  %x~[".ao",".ae",".bo",".be"]{k:=sys.unlink(str_concat(base,x))}
   ?ca==124 and cb==124 and secs>0{
+    %x~[".ao",".ae",".bo",".be"]{k:=sys.unlink(str_concat(base,x))}
     r=sys.line(str_join(["neither ended in ",str_int(secs)," s: there is no answer to compare"],""))
     exit(2)
   }
-  said:=[first("output",outa,outb),first("errors",plain(erra,a,sys.full(a)),plain(errb,b,sys.full(b)))]
+  said:=[first("output",str_concat(base,".ao"),str_concat(base,".bo"),"","","",""),first("errors",str_concat(base,".ae"),str_concat(base,".be"),a,sys.full(a),b,sys.full(b))]
+  %x~[".ao",".ae",".bo",".be"]{k:=sys.unlink(str_concat(base,x))}
   ?ca!=cb{said=push(said,str_join(["exit differs: ",ended(a,ca,secs)," | ",ended(b,cb,secs)],""))}
   n:=0
   %s~said{

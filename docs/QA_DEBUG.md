@@ -169,11 +169,15 @@ and then `no difference` (exit 0), or each answer that is not the same (exit 1):
 `exit differs: 3 | 4`. In the errors, the path of each program is `PROGRAM`, so that the same error in two files is the same answer.
 A file that is not there is exit 2. `-i FILE` gives both the same standard input (`-i -` that of `lyn answer`): `inputs: one, and the same standard input
 (6 bytes) for both`. Each has 30 s (`-t S`, `-t 0` no limit); one that does not end is stopped, and that is its answer: `B.lyn did not end in 1 s`.
-When neither ends: `neither ended in 1 s: there is no answer to compare`, exit 2.
+When neither ends: `neither ended in 1 s: there is no answer to compare`, exit 2. The outputs go to files and are compared byte by byte, and only
+when they differ read a line at a time: 78 MB a side take 21 MB, as 20 do. A 0 byte in a line is shown `\0`; when the only difference is a 0 against
+the text `\0`, the answer is `output differs at byte 2`.
 
-`lyn qa` keeps the failures of each run in `$LYN_ROOT/target/qa-failed`, one path a line (`LYN_QA_STATE=FILE` for another file), and `--failed`
-runs only those, under the same paths as that run. When none were kept it says `qa: no failures were kept from the last run` and passes.
-`--json` prints one object, `{"passed":1,"failed":1,"runs":2,"ms":3,"jobs":2,"failures":["a/b.lyn"]}`, with `"` and `\` in a path written `\"` and `\\`.
+`lyn qa` keeps the failures of each run in `$LYN_ROOT/target/qa-failed`, one real path a line, with `\` written `\\` and a new line `\n`
+(`LYN_QA_STATE=FILE` for another file). `--failed` runs only those, by any way to them: after `lyn qa tests`, `lyn qa --failed /abs/tests` finds them.
+When none were kept it says `qa: no failures were kept from the last run` and passes.
+`--json` prints one object, `{"passed":1,"failed":1,"runs":2,"ms":3,"jobs":2,"failures":["a/b.lyn"],"why":["[run] exit 0, got:\u000ano"]}`:
+`why` is what each failure gave, in the order of `failures`. `"` and `\` are written `\"` and `\\`, and a byte below 32 `\u00XX`.
 `--repeat N` runs each test N times and stops a test at its first failure. `--slowest` prints the ten slowest tests with their time.
 
 `LYN_OPT=0 lyn FILE` runs a program without the optimizer (`opt.S`, `recs.S`, and lists and texts that only one variable has): the code of `jit.S` as
