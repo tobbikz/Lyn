@@ -1,21 +1,118 @@
-// expect: same: true
-// expect: damaged: true
-// #816: gzip of a text comes back as the same bytes
+// expect: header: 31 139 8 0
+// expect: crc of 123456789: cbf43926 and 9 bytes
+// expect: empty: back 0 bytes, same, 20 bytes
+// expect: hi: back 2 bytes, same, 22 bytes
+// expect: zeros: back 100000 bytes, same, smaller 100
+// expect: words: back 300000 bytes, same, smaller 6
+// expect: noise: back 200000 bytes, same, at most n + 5 for each 16 383
+// expect: noise 70000: back 70000 bytes, same, at most n + 5 for each 16 383
+// expect: raw: back 300000 bytes, same
+// expect: one state for all: the same bytes as a new one each time
+// #816: what deflate.gzip makes, pack.bytes (src/host/x86_64/unpack.S, another program) opens again as the same bytes
 m/gzip_round
+i/deflate
 i/pack
-f/yes(b:B)>S{?b{^"true"} ^"false"}
-f/same(a:L[I],b:L[I])>B{
-  ?len(a)!=len(b){^false}
+f/hex(v:I)>S{
+  d:="0123456789abcdef"
+  s:=""
+  k:=0
+  @k<8{
+    s=str_concat(str_slice(d,v-v/16*16,v-v/16*16+1),s)
+    v=v/16
+    k=k+1
+  }
+  ^s
+}
+/// n bytes from a generator of numbers: 0 noise, 1 words, 2 zeros
+f/make(n:I,how:I)>I/io{
+  at:=ffi_mem(n+1)
+  x:=12345
+  words:=["lyn ","gzip ","the ","of ","huffman ","deflate ","a ","\n"]
   i:=0
-  @i<len(a){
-    ?get(a,i)!=get(b,i){^false}
+  @i<n{
+    x=(x*1103515245+12345)-(x*1103515245+12345)/2147483648*2147483648
+    ?how==0{
+      r:=ffi_put(at,i,1,x/65536-x/16777216*256)
+      i=i+1
+    }
+    ?how==1{
+      w:=get(words,x/65536-x/524288*8)
+      k:=0
+      @k<str_len(w) and i<n{
+        r:=ffi_put(at,i,1,str_code(w,k)/8)
+        k=k+1
+        i=i+1
+      }
+    }
+    ?how==2{
+      r:=ffi_put(at,i,1,0)
+      i=i+1
+    }
+  }
+  ^at
+}
+f/same(a:I,b:I,n:I)>B/io{
+  i:=0
+  @i<n{
+    ?ffi_get(a,i,1)!=ffi_get(b,i,1){^false}
     i=i+1
   }
   ^true
 }
-f/main()>U/io{
-  raw:=[104,105]
-  back:=pack.ungzip(pack.gzip("hi"))
-  print(str_concat("same: ",yes(same(back,raw))))
-  print(str_concat("damaged: ",yes(len(pack.ungzip([1,2,3]))==0)))
+f/back(name:S,at:I,n:I,kind:I,d:L[I])>S/io{
+  got:=pack.bytes(kind,get(d,0),get(d,1))
+  s:=str_join([name,": back ",str_int(get(got,1))," bytes"],"")
+  ?get(got,1)==n and same(get(got,0),at,n){s=str_concat(s,", same")}:{s=str_concat(s,", NOT the same")}
+  ?get(got,0)!=0{r:=ffi_free(get(got,0))}
+  ^s
+}
+f/main()>U/io,ffi{
+  h:=deflate.gzip_text("x")
+  print(str_join(["header: ",str_int(ffi_get(get(h,0),0,1))," ",str_int(ffi_get(get(h,0),1,1))," ",str_int(ffi_get(get(h,0),2,1))," ",str_int(ffi_get(get(h,0),3,1))],""))
+  /// RFC 1952: the CRC-32 of "123456789" is cbf43926; it and the size are the last 8 bytes, the low byte first
+  d:=deflate.gzip_text("123456789")
+  e:=get(d,0)+get(d,1)-8
+  print(str_join(["crc of 123456789: ",hex(mem_le(e,0,4))," and ",str_int(mem_le(e,4,4))," bytes"],""))
+  em:=ffi_mem(1)
+  d=deflate.gzip(em,0)
+  print(str_join([back("empty",em,0,1,d),", ",str_int(get(d,1))," bytes"],""))
+  hi:=ffi_mem(2)
+  r:=ffi_put(hi,0,1,104)
+  r=ffi_put(hi,1,1,105)
+  d=deflate.gzip(hi,2)
+  print(str_join([back("hi",hi,2,1,d),", ",str_int(get(d,1))," bytes"],""))
+  z:=make(100000,2)
+  d=deflate.gzip(z,100000)
+  s:=back("zeros",z,100000,1,d)
+  ?get(d,1)<1000{s=str_concat(s,", smaller 100")}
+  print(s)
+  /// more than 16 383 symbols: more than one block of dynamic codes. zlib -6 makes 44 435 bytes of these, this 45 008
+  w:=make(300000,1)
+  d=deflate.gzip(w,300000)
+  s=back("words",w,300000,1,d)
+  ?get(d,1)*6<300000{s=str_concat(s,", smaller 6")}
+  print(s)
+  /// what does not repeat goes as it is, in blocks of at most 65 535
+  %n~[200000,70000]{
+    nz:=make(n,0)
+    d=deflate.gzip(nz,n)
+    s=back("noise",nz,n,1,d)
+    ?n==70000{s=back("noise 70000",nz,n,1,d)}
+    ?get(d,1)<=n+(n/16383+1)*5+18{s=str_concat(s,", at most n + 5 for each 16 383")}
+    print(s)
+  }
+  d=deflate.raw(w,300000)
+  print(back("raw",w,300000,5,d))
+  /// what one call left in the tables is not seen by the next
+  st:=deflate.state()
+  ok:=true
+  %k~range(0,3){
+    %one~[[w,300000],[z,100000],[hi,2],[em,0],[w,1000],[z,5]]{
+      a:=deflate.gzip_in(st,get(one,0),get(one,1))
+      b:=deflate.gzip(get(one,0),get(one,1))
+      ?get(a,1)!=get(b,1) or not same(get(a,0),get(b,0),get(a,1)){ok=false}
+    }
+  }
+  r=deflate.free(st)
+  ?ok{print("one state for all: the same bytes as a new one each time")}:{print("one state for all: NOT the same")}
 }

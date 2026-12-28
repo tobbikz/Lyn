@@ -1,7 +1,103 @@
 m/set
 
-/// #814: a set of texts, on a map. The names stay in the order they came.
-.f/new()>M{^map_new()}
-.f/add(s:M,name:S)>M{^map_set(s,name,1)}
-.f/has(s:M,name:S)>B{^map_or(s,name,0)==1}
-.f/names(s:M)>L[S]{^keys(s)}
+/// #814: a set of texts. names gives them in the order they came; a name that was removed and is added again comes at the end.
+///   s:=set.new()  s:=set.from(["a","b"])  s=set.add(s,"c")  s=set.remove(s,"a")  set.has(s,"b")  set.size(s)  set.names(s)
+///   set.union(a,b) the names of a, then those of b that a has not  set.intersection(a,b) those of a that b has too
+///   set.difference(a,b) those of a that b has not  set.subset(a,b) whether b has every name of a  set.same(a,b) the same names
+///   set.free(s) gives back its memory (union, intersection and difference make new sets)
+/// add, remove and has are one look in a map, also when an older set is still kept somewhere: a map of the language copies itself when a
+/// name it has gets another value, so names are only added to it, and whether a name is there is in memory of its own, changed in place.
+/// Keep the set that add and remove give back, and not an older one. A removed name is kept until more were removed than are there; then
+/// all is made again, so memory follows the size.
+r/Set{m:M ks:L[S] f:I room:I size:I gone:I seq:I late:I}
+
+/// m: name > its slot (from 1), ks: the name of each slot. f: 8 bytes a slot, the place the name came in (from 1), 0 when it was removed.
+/// late: names added again since the set was made, which are later in ks than their place.
+f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
+.f/new()>Set/io,ffi{^Set{m:map_new() ks:[] f:ffi_mem(64*8) room:64 size:0 gone:0 seq:0 late:0}}
+.f/free(s:Set)>I/io,ffi{^ffi_free(s.f)}
+.f/from(names:L[S])>Set/io,ffi{
+  s:=new()
+  %x~names{s=add(s,x)}
+  ^s
+}
+.f/size(s:Set)>I{^s.size}
+.f/has(s:Set,name:S)>B/io{
+  i:=map_or(s.m,name,0)
+  ?i==0{^false}
+  ^ffi_get(s.f,i*8-8,8)>0
+}
+.f/add(s:Set,name:S)>Set/io,ffi{
+  i:=map_or(s.m,name,0)
+  ?i>0{
+    ?ffi_get(s.f,i*8-8,8)>0{^s}
+    r:=ffi_put(s.f,i*8-8,8,s.seq+1)
+    ^Set{m:s.m ks:s.ks f:s.f room:s.room size:s.size+1 gone:s.gone-1 seq:s.seq+1 late:s.late+1}
+  }
+  n:=len(s.ks)+1
+  f:=s.f
+  room:=s.room
+  ?n>room{
+    room=room*2
+    f=c("realloc",[f,room*8])
+  }
+  r:=ffi_put(f,n*8-8,8,s.seq+1)
+  ^Set{m:map_set(s.m,name,n) ks:push(s.ks,name) f:f room:room size:s.size+1 gone:s.gone seq:s.seq+1 late:s.late}
+}
+.f/remove(s:Set,name:S)>Set/io,ffi{
+  i:=map_or(s.m,name,0)
+  ?i==0{^s}
+  ?ffi_get(s.f,i*8-8,8)==0{^s}
+  r:=ffi_put(s.f,i*8-8,8,0)
+  s=Set{m:s.m ks:s.ks f:s.f room:s.room size:s.size-1 gone:s.gone+1 seq:s.seq late:s.late}
+  ?s.gone<64 or s.gone<=s.size{^s}
+  out:=from(names(s))
+  r=free(s)
+  ^out
+}
+f/pad(n:I)>S{
+  s:=str_int(n)
+  @str_len(s)<19{s=str_concat("0",s)}
+  ^s
+}
+.f/names(s:Set)>L[S]/io{
+  out:=[]
+  i:=0
+  ?s.late==0{
+    %k~s.ks{
+      ?ffi_get(s.f,i*8,8)>0{out=push(out,k)}
+      i=i+1
+    }
+    ^out
+  }
+  /// names added again are later than their slot: sort by the place they came in
+  xs:=[]
+  %k~s.ks{
+    at:=ffi_get(s.f,i*8,8)
+    ?at>0{xs=push(xs,str_concat(pad(at),k))}
+    i=i+1
+  }
+  %x~list_sort(xs,0){out=push(out,str_slice(x,19,str_len(x)))}
+  ^out
+}
+.f/union(a:Set,b:Set)>Set/io,ffi{
+  s:=from(names(a))
+  %x~names(b){s=add(s,x)}
+  ^s
+}
+.f/intersection(a:Set,b:Set)>Set/io,ffi{
+  s:=new()
+  %x~names(a){?has(b,x){s=add(s,x)}}
+  ^s
+}
+.f/difference(a:Set,b:Set)>Set/io,ffi{
+  s:=new()
+  %x~names(a){?not has(b,x){s=add(s,x)}}
+  ^s
+}
+.f/subset(a:Set,b:Set)>B/io{
+  ?a.size>b.size{^false}
+  %x~names(a){?not has(b,x){^false}}
+  ^true
+}
+.f/same(a:Set,b:Set)>B/io{^a.size==b.size and subset(a,b)}

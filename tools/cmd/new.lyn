@@ -1,19 +1,62 @@
 m/new
 i/sys
-/// new NAME                  a project: README, main.lyn, src, tests, tools. Nothing is written if NAME is there
-f/main()>U/io,fs{
+/// new NAME                  a project: README.md, main.lyn, src/, tests/ and tools/ (lyn guide projects). When NAME is there, nothing is written
+///   It is made in a folder beside NAME and then given its name, so it is there whole or not at all.
+///   i/greet finds src/greet.lyn from any file of the project: the project is the nearest folder up that has a main.lyn.
+/// the whole text in a new file > false when it could not, without ending the program
+f/put(path:S,s:S)>B/io,ffi{
+  fd:=sys.create(path,0)
+  ?fd<0{^false}
+  n:=str_len(s)
+  at:=0
+  ok:=true
+  @at<n and ok{
+    k:=ffi_call(ffi_sym(0,"write"),[fd,str_slice(s,at,n),n-at])
+    ?k<=0{ok=false}:{at=at+k}
+  }
+  ?sys.close(fd)!=0{ok=false}
+  ^ok
+}
+f/main()>U/io,fs,ffi{
   p:=args()
-  ?len(p)!=1{r:=sys.fail("new NAME")}
-  name:=get(p,0)
-  ?get(sys.look(name,true),0)!=0{r:=sys.fail(str_concat(name," is already there"))}
-  r:=sys.mkdirs(name)
-  r=sys.mkdirs(sys.join(name,"src"))
-  r=sys.mkdirs(sys.join(name,"tests"))
-  r=sys.mkdirs(sys.join(name,"tools"))
-  w:=write_file(sys.join(name,"README.md"),str_join(["# ",name,"\n\n`lyn main.lyn` runs it. `main` only starts and calls. The first concern is `greet.lyn`, beside `main`. The next concerns go in `src/`, one module each. A module imports only what it uses. Tests go in `tests/`. Commands go in `tools/`. `std/` is only for kits of this project. A file that grows past one concern is split.\n"],""))
-  w=write_file(sys.join(name,"main.lyn"),"m/main\ni/greet\nf/main()>U/io{\n  print(greet.hello())\n}\n")
-  w=write_file(sys.join(name,"greet.lyn"),"m/greet\n.f/hello()>S{^\"hello\"}\n")
-  w=write_file(sys.join(name,"src/more.lyn"),"m/more\n/// Another concern. main imports a module by the file beside it.\n.f/ready()>B{^true}\n")
-  w=write_file(sys.join(name,"tests/hello.lyn"),"// expect: hello\nm/hello\nf/main()>U/io{\n  print(\"hello\")\n}\n")
-  r=sys.line(name)
+  ?len(p)!=1{r:=sys.fail("usage: lyn new NAME")}
+  to:=get(p,0)
+  ?to=="" or str_find(to,"-")==0{r:=sys.fail("usage: lyn new NAME")}
+  ?get(sys.look(to,false),0)!=0{r:=sys.fail(str_concat(to," is already there: nothing was written"))}
+  up:=sys.folder(to)
+  ?up!="" and sys.is_dir(up)==false{r:=sys.fail(str_join(["there is no folder ",up,": nothing was written"],""))}
+  name:=sys.base(to)
+  tmp:=str_join([to,".new-",str_int(sys.pid())],"")
+  ?sys.mkdirs(tmp)!=0{r:=sys.fail(str_join(["cannot make ",tmp,": nothing was written"],""))}
+  ok:=true
+  %d~["src","tests","tools"]{?sys.mkdirs(sys.join(tmp,d))!=0{ok=false}}
+  files:=[
+    ["README.md",str_join(["# ",name,"\n\n",
+      "`lyn main.lyn` runs it, `lyn qa tests` runs its tests, and `lyn guide projects` says why it is laid out so.\n\n",
+      "```text\n",
+      "main.lyn     the start: it only starts and calls\n",
+      "src/         one module for each concern: one file, one m/\n",
+      "tests/       one .lyn for each test\n",
+      "tools/       the commands of the project, one file each\n",
+      "```\n\n",
+      "`i/greet` finds `src/greet.lyn` from any file of the project, as the project is the nearest folder up that has a `main.lyn`. ",
+      "A module imports only what it uses. A file that grows past one concern is split. `std/` is only for kits of this project.\n"],"")],
+    ["main.lyn","m/main\ni/greet\nf/main()>U/io{\n  print(greet.hello(\"world\"))\n}\n"],
+    ["src/greet.lyn","m/greet\n/// the first concern: what the program says\n.f/hello(who:S)>S{^str_concat(\"hello, \",who)}\n"],
+    ["tests/greet.lyn","// expect: hello, world\n// expect: hello, Lyn\nm/greet_test\ni/greet\nf/main()>U/io{\n  print(greet.hello(\"world\"))\n  print(greet.hello(\"Lyn\"))\n}\n"],
+    ["tools/hello.lyn","m/hello\ni/greet\n/// hello [WHO]   says hello to WHO\nf/main()>U/io{\n  a:=args()\n  who:=\"world\"\n  ?len(a)>0{who=get(a,0)}\n  print(greet.hello(who))\n}\n"]
+  ]
+  %f~files{?put(sys.join(tmp,get(f,0)),get(f,1))==false{ok=false}}
+  ?ok==false{
+    gone:=sys.remove_tree(tmp)
+    r:=sys.fail(str_join(["cannot write in ",tmp,": nothing was written"],""))
+  }
+  /// renameat2 (316) with RENAME_NOREPLACE: a NAME that came meanwhile is not taken over, not even an empty folder. Windows does not replace either
+  moved:=false
+  ?sys.windows(){moved=sys.rename(tmp,to)}:{moved=ffi_call(ffi_sym(0,"syscall"),[316,0-100,tmp,0-100,to,1])==0}
+  ?moved==false{
+    gone:=sys.remove_tree(tmp)
+    r:=sys.fail(str_concat(to," is already there: nothing was written"))
+  }
+  r:=sys.line(to)
 }
