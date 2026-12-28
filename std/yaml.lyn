@@ -4,11 +4,12 @@ m/yaml
 ///   #yaml.json(text){Ok(j)>{m:=json_parse(j) ...} Err(e)>{print(e)}}     e is "line 3, column 5: ..."
 /// It reads: maps and lists in blocks (also `- name: value`) and in [ ] and { }; texts plain, in '' and in "" (with every escape of
 /// YAML: \n \t \xHH \uHHHH \UHHHHHHHH \N \_ \L \P and the rest, and lines folded as YAML folds them); | and > with - + and a number;
-/// comments; --- and ...; %YAML; anchors &a and aliases *a; the tags ! and !!str. The plain texts are taken as the core schema of YAML 1.2
+/// comments; --- and ...; %YAML and %TAG; anchors &a and aliases *a; names after ? (a text); the tags of the core schema (! !!str !!int !!float
+/// !!bool !!null !!map !!seq, also by %TAG or as !<tag:yaml.org,2002:...>), when the value is one of that tag. The plain texts are taken as the core schema of YAML 1.2
 /// says: null Null NULL ~ and nothing are null; true True TRUE false False FALSE; 12 +12 0o14 0x1C are 12, 12, 12 and 28; 1.5 .5 1e3 are
 /// numbers; all else is a text. A name in a map is the text it has ("1: a" is {"1":"a"}), and a name twice in a map is an error.
-/// It does not read, and says so (Err, never a value that is not the one of the document): more than one document, %TAG, other tags,
-/// names with ? or that are lists or maps, .inf and .nan (JSON has no such numbers), a \0 in a text, numbers 0o and 0x past what I holds.
+/// It does not read, and says so (Err, never a value that is not the one of the document): more than one document (yaml.docs reads
+/// them all, as a list), other tags, names that are lists, maps or null, an anchor or a tag on an alias, .inf and .nan (JSON has no such numbers), a \0 in a text, numbers 0o and 0x past what I holds.
 /// Aliases that would make more than 64 MB, and more than 256 lists and maps one inside the other (the calls of Lyn stop at 1024), are errors too.
 /// Checked with the yaml-test-suite (see tests/dogfood/yaml_xml.lyn and docs/QA_DEBUG.md).
 
@@ -595,10 +596,11 @@ f/block_map(s:S,i:I,n:I,d:I,p:P)>P{
     ?kt!="" and kt!="!" and kt!="!!str"{^fail(s,p,k,"a name takes only the tags ! and !!str here")}
     kk:=get(pk,2)
     c:=ch(s,kk)
+    asked:=c==63 and end(ch(s,kk+1))
     name:=""
     colon:=0-1
     after:=0
-    ?c==63 and end(ch(s,kk+1)){
+    ?asked{
       ?ka!="" or kt!=""{^fail(s,p,k,"an anchor or a tag before ? is not read here")}
       q:=node(s,kk+1,n,true,false,d+1,true,p)
       ?q.e!=""{^q}
@@ -636,7 +638,7 @@ f/block_map(s:S,i:I,n:I,d:I,p:P)>P{
     ?ka!=""{p=with_anchor(ok(p,p.i,json_stringify(name)),ka)}
     v:=p
     ?colon<0{v=ok(p,after,"null")}:{
-      v=node(s,colon+1,n,c==63,true,d+1,false,p)
+      v=node(s,colon+1,n,asked,true,d+1,false,p)
       ?v.e!=""{^v}
     }
     p=v
@@ -742,6 +744,7 @@ f/flow_list(s:S,i:I,pind:I,d:I,p:P)>P{
       k=fsk(s,k+1,pind)
       ?k<0{^fwhy(s,0-1-k,p)}
     }
+    ?asked==false and ch(s,k)==58 and plain_start(s,k,true)==false{^fail(s,p,k,"a name that is null (a : with nothing before it) is not read here")}
     k0:=k
     v:=flow(s,k,pind,d+1,p)
     ?v.e!=""{^v}
@@ -765,7 +768,10 @@ f/flow_list(s:S,i:I,pind:I,d:I,p:P)>P{
         ?f!="\""{^fail(s,p,k0,"an alias of what is not a text, as a name, is not read here")}
         name=json_parse(v.v)
       }:{
-        ?c0==58 or c0==44 or c0==93{name=""}:{
+        ?(c0==58 and plain_start(s,k0,true)==false) or c0==44 or c0==93{
+          ?kt==""{^fail(s,p,k0,"a name that is null (a : with nothing before it) is not read here")}
+          name=""
+        }:{
           q:=plain(s,k0,pind,true,true,p)
           ?q.e!=""{^q}
           name=json_parse(q.v)
@@ -910,6 +916,12 @@ f/with_anchor(r:P,anchor:S)>P{
   ?anchor==""{^r}
   ^P{i:r.i v:r.v e:"" an:map_set(r.an,anchor,r.v) g:r.g tg:r.tg}
 }
+/// does a name: (or a ? name) start at j? A [ ] or { } there is a node, even with a : inside of it
+f/named(s:S,j:I,p:P)>B{
+  c:=ch(s,j)
+  ?c==91 or c==123{^false}
+  ^get(key_at(s,j,p),1)>=0 or (c==63 and end(ch(s,j+1)))
+}
 /// a node of a block that starts at i or on the lines after it. pind: the indent of what holds it; compact: after a - or a ? (a map or a
 /// list may start on the same line); same: a list may be at the indent of its name (a: then - b under the a); raw: a plain text stays a
 /// text (for names)
@@ -922,7 +934,7 @@ f/node(s:S,i:I,pind:I,compact:B,same:B,d:I,raw:B,p:P)>P{
   had:=anchor!="" or tag!=""
   j:=get(pr,2)
   /// & or ! and then a name: on the same line, they are of the name, and the map starts before them
-  ?had and rest_empty(s,j)==false and (get(key_at(s,j,p),1)>=0 or (ch(s,j)==63 and end(ch(s,j+1)))){
+  ?had and rest_empty(s,j)==false and named(s,j,p){
     j=j0
     anchor=""
     tag=""
@@ -946,7 +958,7 @@ f/node(s:S,i:I,pind:I,compact:B,same:B,d:I,raw:B,p:P)>P{
         ?get(q,0)!="" or get(q,1)!=""{
           y:=get(q,2)
           ?n<=pind{empty=true}:{
-            ?rest_empty(s,y)==false and (get(key_at(s,y,p),1)>=0 or (ch(s,y)==63 and end(ch(s,y+1))))==false or rest_empty(s,y){
+            ?rest_empty(s,y)==false and named(s,y,p)==false or rest_empty(s,y){
               ?get(q,0)!="" and anchor!=""{^fail(s,p,x,"two anchors on one node")}
               ?get(q,1)!="" and tag!=""{^fail(s,p,x,"two tags on one node")}
               ?get(q,0)!=""{anchor=get(q,0)}
@@ -1078,12 +1090,12 @@ f/stream(text:S)>L{
       dir:=false
       @ch(s,i)==37 and col(s,i)==0{
         ?open==false{^[[],str_concat(where(s,i),"a directive after a document that has no ... after it")]}
-        ?str_slice(s,i,i+6)=="%YAML "{
+        ?str_slice(s,i,i+5)=="%YAML" and sp(ch(s,i+5)){
           ?yv{^[[],str_concat(where(s,i),"%YAML twice")]}
           ?yaml_dir(s,i)==false{^[[],str_concat(where(s,i),"%YAML is followed by a version 1.x, and then the end of the line or a comment")]}
           yv=true
         }:{
-          ?str_slice(s,i,i+5)=="%TAG "{
+          ?str_slice(s,i,i+4)=="%TAG" and sp(ch(s,i+4)){
             t:=tag_dir(s,i,p.tg)
             ?get(t,1)==false{^[[],str_concat(where(s,i),"%TAG is followed by a !handle! and a prefix")]}
             p=P{i:0 v:"" e:"" an:p.an g:g tg:get(t,0)}
