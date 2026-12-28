@@ -1,8 +1,10 @@
 // expect: ok
 // #1024: a breakpoint with a false condition does not stop, a true one stops and shows the line, and a condition that is not yes or no is refused.
+// In a loop it stops only on the turn where the condition is true, also on a name that is not the last one made (dbg_find).
 m/debug_when
 i/sys
 i/proc
+f/count(s:S,w:S)>I{^len(str_split(s,w))-1}
 f/main()>U/io,fs{
   me:=sys.full("/proc/self/exe")
   d:=sys.own_tmp("debug_when")
@@ -13,6 +15,12 @@ f/main()>U/io,fs{
   yes:=get(proc.run([me,"debug",file],[],"b 4 n==2\nc\np n\nq\n",20000),1)
   bad:=get(proc.run([me,"debug",file],[],"b 4 n\nc\nq\n",20000),1)
   good:=str_contains(no,"a.lyn:4")==false and str_contains(no,"0\n") and str_contains(yes,"a.lyn:4") and str_contains(yes,"n = 2") and str_contains(bad,"not yes or no")
+  /// the line of a long loop: n is made before the loop, i after it
+  loop:=sys.join(d,"loop.lyn")
+  t=write_file(loop,"m/loop\nf/main()>U/io{\n  n:=0\n  %i~range(0,5){\n    n=i\n    print(n)\n  }\n}\n")
+  l:=get(proc.run([me,"debug",loop],[],"b 6 n==2\nc\np n\nc\n",20000),1)
+  once:=count(l,"loop.main at")==2 and str_contains(l,"n = 2") and str_contains(l,"not yes or no")==false
+  once=once and str_find(l,"0\n1\n")<str_find(l,"n = 2") and str_find(l,"n = 2")<str_find(l,"2\n3\n4\n")
   k:=sys.remove_tree(d)
-  ?good{print("ok")}:{print(str_join([no,yes,bad],"\n"))}
+  ?good and once{print("ok")}:{print(str_join([no,yes,bad,l],"\n---\n"))}
 }

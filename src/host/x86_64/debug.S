@@ -724,15 +724,16 @@ dbg_add_bp:
 dbg_find:
 	pushq	%rbx
 	pushq	%r12
+	pushq	%r13
 	movq	%rdi, %r12
 	movslq	call_depth(%rip), %rax
 	leaq	run_env_arr(%rip), %rcx
 	movl	(%rcx,%rax,4), %ebx
-	movl	env_n(%rip), %eax
-1:	decl	%eax
-	cmpl	%ebx, %eax
+	movl	env_n(%rip), %r13d
+1:	decl	%r13d				/* innermost first; the place survives strcmp */
+	cmpl	%ebx, %r13d
 	jl	2f
-	movslq	%eax, %rcx
+	movslq	%r13d, %rcx
 	leaq	(%rcx,%rcx,2), %rcx
 	salq	$4, %rcx
 	addq	env(%rip), %rcx
@@ -740,17 +741,17 @@ dbg_find:
 	cmpb	$0, (%rdi)
 	je	1b
 	movq	%r12, %rsi
-	pushq	%rax
-	pushq	%rcx
 	call	strcmp@PLT
-	popq	%rcx
-	popq	%rdx
 	testl	%eax, %eax
 	jne	1b
-	movq	%rcx, %rax
+	movslq	%r13d, %rax
+	leaq	(%rax,%rax,2), %rax
+	salq	$4, %rax
+	addq	env(%rip), %rax
 	jmp	3f
 2:	xorl	%eax, %eax
-3:	popq	%r12
+3:	popq	%r13
+	popq	%r12
 	popq	%rbx
 	ret
 	.size	dbg_find, .-dbg_find
