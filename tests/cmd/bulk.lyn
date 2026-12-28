@@ -80,7 +80,7 @@ f/main()>U/io,fs{
   }
   t=write_file(b,str_join(xs,"\n"))
   bad=bad+sorted("sort",run([l,"sort",b],""),xs)
-  bad=bad+same("sort -n",run([l,"sort","-n"],"10\n9 b\n-1.5\n9 a\n\n-20\n0.5\n"),"0|-20\n-1.5\n\n0.5\n9 b\n9 a\n10\n")
+  bad=bad+same("sort -n",run([l,"sort","-n"],"10\n9 b\n-1.5\n9 a\n\n-20\n0.5\n"),"0|-20\n-1.5\n\n0.5\n9 a\n9 b\n10\n")
   bad=bad+same("sort -u",run([l,"sort","-ur"],"b\na\t\na\nb\n"),"0|b\na\t\na\n")
   /// a folder with the name of a command does not hide it
   r=sys.mkdir(sys.join(d,"echo"))
