@@ -1,92 +1,911 @@
 m/xml
 
-/// #818: a small XML document. Elements, text, and attributes in double quotes. No namespaces declared apart, no DTD.
-///   n := xml.read(text)     [name, text, children, attributes] or [] when it is not this XML
-///   children are nodes of the same shape. attributes is a map.
+/// #818: a reader of XML 1.0 (fifth edition) that checks that the document is well formed, as the standard says, and gives it as nodes,
+/// or why it cannot, with its line and column.
+///   #xml.read(text){Ok(root)>{...} Err(e)>{print(e)}}       e is "line 3, column 5: ..."
+///   root.name  root.at (names and values one after the other: first the ones written, in their order, then the ones the DTD gives)
+///   root.kids  root.text
+///   a node with name "" is text; root.kids holds the elements and the texts in their order, and root.text is all the text right in it.
+///   xml.attr(n, "id") [] or [value]    xml.child(n, "item") [] or [the first element item in n]    xml.children(n, "item") all of them
+///   ("" for all the elements)
+/// It reads: elements, attributes in "" and '', &lt; &gt; &amp; &apos; &quot; &#N; &#xH;, comments, <![CDATA[ ]]>, <?target ...?>,
+/// <?xml version encoding standalone?>, names of XML 1.0 (letters of Unicode, : . - _), breaks \r\n and \r as \n, and the DTD inside
+/// <!DOCTYPE name [ ]> as a reader that does not validate has to: the form of <!ELEMENT <!ATTLIST <!ENTITY <!NOTATION is checked, the
+/// entities (&name; and %name;) are put in, the values that <!ATTLIST gives are added to the elements that do not have them, and the
+/// value of an attribute that is not CDATA has its spaces made one. Comments and <?...?> are not in the nodes.
+/// It does not read other files: a DTD named with SYSTEM or PUBLIC, and an entity in another file, are not read (as expat and most
+/// readers do), so the values that such a DTD would give to attributes are not there; &name; of an entity that is not read, or that
+/// is not in the DTD read here, is Err, never a node without it. After a %name; that is not read (and standalone is not "yes") the
+/// declarations of entities and attributes after it are not used, as the standard says.
+/// A text of Lyn ends at its first NUL byte, so a NUL and what is after it never get here (read_file stops there too).
+/// It says why it does not read: texts that are not UTF-8 (UTF-16 and the rest), more than 256 elements and entities one inside the
+/// other (as libxml2 by default; the calls of Lyn stop at 1024), more than 40 entities one inside the other, and more than 16 MB of
+/// text out of entities ("billion laughs"). Names with : are names as written: namespaces are not resolved.
+/// Checked with the XML test suite of the W3C and with expat (see tests/dogfood/yaml_xml.lyn and docs/QA_DEBUG.md).
 
+r/Node{name:S at:L[S] text:S kids:L[Node]}
+r/R{i:I n:Node e:S xb:I}
+/// what a part gives: a place (after it, or where it is wrong), a text, why it is wrong ("" when it is not) and a number.
+/// A place taken out of a record goes through to_int: else str_slice and str_code with it take as long as the whole text (Lyn today)
+r/X{i:I t:S e:S x:I}
+/// the DTD read so far: entities (name to "i" and its text, "x" in another file, "u" with NDATA), parameter entities, attributes
+/// ("element name" to C (CDATA) or T, then v and the value it gives or n), their order per element, declarations not read (ext: a DTD
+/// in another file, or a %name; in another file or not declared), a %name; seen (pr), standalone="yes" (sa), declarations no longer
+/// used (stop), text out of entities so far (xb), and where / why
+r/D{ent:M pe:M att:M ord:M ext:B pr:B sa:B stop:B xb:I i:I e:S}
+
+f/ch(s:S,i:I)>I{
+  ?i<0 or i>=str_len(s){^0}
+  ^str_code(s,i)/8
+}
+f/ws(c:I)>B{^c==32 or c==9 or c==10 or c==13}
 f/skip(s:S,i:I)>I{
-  @i<str_len(s){
-    c:=str_slice(s,i,i+1)
-    ?c!=" " and c!="\n" and c!="\t" and c!="\r"{^i}
-    i=i+1
-  }
+  @ws(ch(s,i)){i=i+1}
   ^i
 }
-f/name_at(s:S,i:I)>S{
-  a:=i
-  @i<str_len(s){
-    c:=str_slice(s,i,i+1)
-    ?str_find("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-",c)<0{^str_slice(s,a,i)}
-    i=i+1
-  }
-  ^str_slice(s,a,i)
-}
-/// [node, next] or [[], i] when broken
-f/node(s:S,i:I)>L{
-  i=skip(s,i)
-  ?i>=str_len(s) or str_slice(s,i,i+1)!="<" {^[ [],i]}
-  i=i+1
-  name:=name_at(s,i)
-  ?name==""{^[ [],i]}
-  i=i+str_len(name)
-  attrs:=map_new()
-  @true{
-    i=skip(s,i)
-    ?i>=str_len(s){^[ [],i]}
-    c:=str_slice(s,i,i+1)
-    ?c=="/"{
-      ?i+1<str_len(s) and str_slice(s,i+1,i+2)==">"{^[ [name,"",[],attrs], i+2]}
-      ^[ [],i]
+f/where(s:S,i:I)>S{
+  ?i>str_len(s){i=str_len(s)}
+  n:=1
+  b:=0
+  k:=0
+  @k<i{
+    ?ch(s,k)==10{
+      n=n+1
+      b=k+1
     }
-    ?c==">"{
-      i=i+1
+    k=k+1
+  }
+  ^str_join(["line ",str_int(n),", column ",str_int(i-b+1),": "],"")
+}
+f/none()>Node{^Node{name:"" at:[] text:"" kids:[]}}
+f/bad(s:S,i:I,why:S)>R{^R{i:i n:none() e:str_concat(where(s,i),why) xb:0}}
+f/at(s:S,i:I,t:S)>B{^str_slice(s,i,i+str_len(t))==t}
+f/xo(i:I,t:S)>X{^X{i:i t:t e:"" x:0}}
+f/xe(i:I,why:S)>X{^X{i:i t:"" e:why x:0}}
+
+/// the first place from k where t is in s, else 0-1 (it looks in a part that doubles, so the work is as long as the way to it)
+f/find(s:S,t:S,k:I)>I{
+  w:=256
+  n:=str_len(s)
+  @k<n{
+    e:=k+w
+    ?e>n{e=n}
+    x:=str_find(str_slice(s,k,e),t)
+    ?x>=0{^k+x}
+    ?e==n{^0-1}
+    k=e-str_len(t)+1
+    w=w*2
+  }
+  ^0-1
+}
+
+/// where the text stops being UTF-8 or has a letter that is not a Char of XML, else 0-1
+f/unchar(s:S)>I{
+  i:=0
+  n:=str_len(s)
+  @i<n{
+    c:=str_code(s,i)
+    cp:=c/8
+    w:=c-c/8*8
+    bad:=w<1 or (cp==65533 and w==1) or (w==2 and cp<128) or (w==3 and cp<2048) or (w==4 and cp<65536)
+    ok:=cp==9 or cp==10 or cp==13 or (cp>=32 and cp<=55295) or (cp>=57344 and cp<=65533) or (cp>=65536 and cp<=1114111)
+    ?bad or ok==false{^i}
+    i=i+w
+  }
+  ^0-1
+}
+f/name_start(cp:I)>B{
+  ?cp==58 or cp==95 or (cp>=65 and cp<=90) or (cp>=97 and cp<=122){^true}
+  ^(cp>=192 and cp<=214) or (cp>=216 and cp<=246) or (cp>=248 and cp<=767) or (cp>=880 and cp<=893) or (cp>=895 and cp<=8191) or cp==8204 or cp==8205 or (cp>=8304 and cp<=8591) or (cp>=11264 and cp<=12271) or (cp>=12289 and cp<=55295) or (cp>=63744 and cp<=64975) or (cp>=65008 and cp<=65533) or (cp>=65536 and cp<=983039)
+}
+f/name_char(cp:I)>B{^name_start(cp) or cp==45 or cp==46 or (cp>=48 and cp<=57) or cp==183 or (cp>=768 and cp<=879) or cp==8255 or cp==8256}
+/// the end of the name that starts at i (i when there is none)
+f/name_end(s:S,i:I)>I{
+  ?i>=str_len(s) or name_start(ch(s,i))==false{^i}
+  k:=i
+  @k<str_len(s) and name_char(ch(s,k)){
+    c:=str_code(s,k)
+    k=k+c-c/8*8
+  }
+  ^k
+}
+/// the end of letters of names from k (a word of ( a | b ) of <!ATTLIST)
+f/tok_end(s:S,k:I)>I{
+  @k<str_len(s) and name_char(ch(s,k)){
+    c:=str_code(s,k)
+    k=k+c-c/8*8
+  }
+  ^k
+}
+f/cap()>I{^16777216}
+f/cap_why()>S{^"more than 16 MB of text out of entities (an entity put in too many times)"}
+
+/// &...; at i: the text and the place after it for &lt; &gt; &amp; &apos; &quot; &#N; &#xH;, the name with e "&" for another &name;,
+/// or where it is wrong and why
+f/ref(s:S,i:I)>X{
+  e:=i+1
+  @e<str_len(s) and (name_char(ch(s,e)) or ch(s,e)==35){
+    c:=str_code(s,e)
+    e=e+c-c/8*8
+  }
+  ?ch(s,e)!=59{^xe(i,"a & that is not &name; or &#number;")}
+  t:=str_slice(s,i+1,e)
+  ?t=="lt"{^xo(e+1,"<")}
+  ?t=="gt"{^xo(e+1,">")}
+  ?t=="amp"{^xo(e+1,"&")}
+  ?t=="apos"{^xo(e+1,"'")}
+  ?t=="quot"{^xo(e+1,"\"")}
+  ?str_slice(t,0,1)=="#"{
+    hex:=str_slice(t,1,2)=="x"
+    d:=str_slice(t,1,str_len(t))
+    base:=10
+    ?hex{
+      d=str_slice(t,2,str_len(t))
+      base=16
+    }
+    ?d==""{^xe(i,"a &# with no number")}
+    v:=0
+    k:=0
+    @k<str_len(d){
+      c:=str_code(d,k)/8
+      x:=0-1
+      ?c>=48 and c<=57{x=c-48}
+      ?hex and c>=97 and c<=102{x=c-87}
+      ?hex and c>=65 and c<=70{x=c-55}
+      ?x<0{^xe(i,str_concat("not a number: &",str_concat(t,";")))}
+      v=v*base+x
+      ?v>1114111{^xe(i,str_concat("not a letter of XML: &",str_concat(t,";")))}
+      k=k+1
+    }
+    ok:=v==9 or v==10 or v==13 or (v>=32 and v<=55295) or (v>=57344 and v<=65533) or (v>=65536 and v<=1114111)
+    ?ok==false{^xe(i,str_concat("not a letter of XML: &",str_concat(t,";")))}
+    ^xo(e+1,str_chr(v))
+  }
+  ?name_end(t,0)!=str_len(t) or t==""{^xe(i,"a & that is not &name; or &#number;")}
+  ^X{i:e+1 t:t e:"&" x:0}
+}
+/// the text of the entity &name; (in the value of an attribute when attr), or why it cannot be put in
+f/gent(dt:D,name:S,stk:L[S],attr:B)>X{
+  v:=map_or(dt.ent,name,"")
+  ?v==""{
+    ?dt.sa or (dt.ext==false and dt.pr==false){^xe(0,str_join(["the entity &",name,"; is not declared"],""))}
+    ?dt.ext{^xe(0,str_join(["the entity &",name,"; is not declared in the DTD read here (a DTD that is not read here may have it)"],""))}
+    ^xe(0,str_join(["the entity &",name,"; is not declared (after a %name; that is a fault of validity, not of form, but this reader does not leave an entity out)"],""))
+  }
+  ?v=="u"{^xe(0,str_join(["&",name,"; is an entity with NDATA, which is not text"],""))}
+  ?v=="x"{
+    ?attr{^xe(0,str_join(["&",name,"; is an entity in another file, and an attribute cannot have one"],""))}
+    ^xe(0,str_join(["the entity &",name,"; is in another file, which is not read here"],""))
+  }
+  %e~stk{?e==name{^xe(0,str_join(["the entity &",name,"; is inside of itself"],""))}}
+  ^xo(0,str_slice(v,1,str_len(v)))
+}
+
+/// the value of an attribute in s from a to b (its quotes off), as the standard makes it: its text, and xb (text out of entities)
+/// in x; or where it is wrong and why
+f/value(s:S,a:I,b:I,dt:D,stk:L[S],xb:I,d:I)>X{
+  ?d>40{^xe(a,"more than 40 entities one inside the other")}
+  out:=[]
+  k:=a
+  r:=a
+  @k<b{
+    c:=ch(s,k)
+    ?c==60{^xe(k,"a < in the value of an attribute")}
+    ?c==38 or c==9 or c==10 or c==13{
+      out=push(out,str_slice(s,r,k))
+      ?c==38{
+        y:=ref(s,k)
+        ?y.e!="" and y.e!="&"{^xe(y.i,y.e)}
+        ?y.e==""{out=push(out,y.t)}:{
+          g:=gent(dt,y.t,stk,true)
+          ?g.e!=""{^xe(k,g.e)}
+          xb=xb+str_len(g.t)+32
+          ?xb>cap(){^xe(k,cap_why())}
+          v:=value(g.t,0,str_len(g.t),dt,push(stk,y.t),xb,d+1)
+          ?v.e!=""{^xe(k,str_join(["in the entity &",y.t,";: ",where(g.t,v.i),v.e],""))}
+          out=push(out,v.t)
+          xb=v.x
+        }
+        k=to_int(y.i)
+      }:{
+        out=push(out," ")
+        k=k+1
+      }
+      r=k
+    }:{k=k+1}
+  }
+  out=push(out,str_slice(s,r,b))
+  ^X{i:b t:str_join(out,"") e:"" x:xb}
+}
+/// the words of v (split at spaces)
+f/words(v:S)>L[S]{
+  out:=[]
+  k:=0
+  n:=str_len(v)
+  @k<n{
+    @k<n and ch(v,k)==32{k=k+1}
+    b:=k
+    @k<n and ch(v,k)!=32{k=k+1}
+    ?k>b{out=push(out,str_slice(v,b,k))}
+  }
+  ^out
+}
+f/collapse(v:S)>S{^str_join(words(v)," ")}
+f/text_node(t:S)>Node{^Node{name:"" at:[] text:t kids:[]}}
+
+/// what is inside of the element name (from k, after its start tag at st), up to and with its end tag; name "" is the text of an entity,
+/// up to the end of s
+f/body(s:S,k:I,st:I,name:S,d:I,dt:D,stk:L[S],xb:I)>R{
+  kids:=[]
+  all:=[]
+  buf:=[]
+  @true{
+    ?k>=str_len(s){
+      ?name!=""{^bad(s,st,str_join(["<",name,"> is not closed"],""))}
+      ?len(buf)>0{
+        t:=str_join(buf,"")
+        kids=push(kids,text_node(t))
+        all=push(all,t)
+      }
+      ^R{i:k n:Node{name:"" at:[] text:str_join(all,"") kids:kids} e:"" xb:xb}
+    }
+    c:=ch(s,k)
+    ?c==60{
+      ?at(s,k,"</"){
+        ee:=name_end(s,k+2)
+        en:=str_slice(s,k+2,ee)
+        ?name==""{^bad(s,k,str_join(["</",en,"> closes an element that is not opened in this entity"],""))}
+        ?en!=name{^bad(s,k,str_join(["</",en,"> where </",name,"> closes <",name,">"],""))}
+        x:=skip(s,ee)
+        ?ch(s,x)!=62{^bad(s,x,str_join(["a > to close </",name],""))}
+        ?len(buf)>0{
+          t:=str_join(buf,"")
+          kids=push(kids,text_node(t))
+          all=push(all,t)
+        }
+        ^R{i:x+1 n:Node{name:name at:[] text:str_join(all,"") kids:kids} e:"" xb:xb}
+      }
+      ?at(s,k,"<!--"){
+        x:=comment(s,k)
+        ?x<0{^bad(s,0-1-x,"a comment has no -- inside of it, and ends with -->")}
+        k=x
+      }:{
+        ?at(s,k,"<![CDATA["){
+          x:=find(s,"]]>",k+9)
+          ?x<0{^bad(s,k,"a <![CDATA[ that is not closed with ]]>")}
+          buf=push(buf,str_slice(s,k+9,x))
+          k=x+3
+        }:{
+          ?at(s,k,"<?"){
+            x:=pi(s,k)
+            ?x.e!=""{^bad(s,x.i,x.e)}
+            k=to_int(x.i)
+          }:{
+            ?at(s,k,"<!"){^bad(s,k,"<! that is not <!-- or <![CDATA[ inside of an element")}
+            ?len(buf)>0{
+              t:=str_join(buf,"")
+              kids=push(kids,text_node(t))
+              all=push(all,t)
+              buf=[]
+            }
+            r:=element(s,k,d+1,dt,stk,xb)
+            ?r.e!=""{^r}
+            kids=push(kids,r.n)
+            xb=r.xb
+            k=to_int(r.i)
+          }
+        }
+      }
+    }:{
+      ?c==38{
+        y:=ref(s,k)
+        ?y.e!="" and y.e!="&"{^bad(s,y.i,y.e)}
+        ?y.e==""{buf=push(buf,y.t)}:{
+          g:=gent(dt,y.t,stk,false)
+          ?g.e!=""{^bad(s,k,g.e)}
+          xb=xb+str_len(g.t)+32
+          ?xb>cap(){^bad(s,k,cap_why())}
+          ?d>=256{^bad(s,k,"more than 256 elements and entities one inside the other")}
+          r:=body(g.t,0,0,"",d+1,dt,push(stk,y.t),xb)
+          ?r.e!=""{^bad(s,k,str_join(["in the entity &",y.t,";: ",r.e],""))}
+          xb=r.xb
+          %n~r.n.kids{
+            ?n.name==""{buf=push(buf,n.text)}:{
+              ?len(buf)>0{
+                t:=str_join(buf,"")
+                kids=push(kids,text_node(t))
+                all=push(all,t)
+                buf=[]
+              }
+              kids=push(kids,n)
+            }
+          }
+        }
+        k=to_int(y.i)
+      }:{
+        b:=k
+        @k<str_len(s) and ch(s,k)!=60 and ch(s,k)!=38{k=k+1}
+        t:=str_slice(s,b,k)
+        x:=str_find(t,"]]>")
+        ?x>=0{^bad(s,b+x,"]]> in a text")}
+        buf=push(buf,t)
+      }
+    }
+  }
+  ^bad(s,k,"")
+}
+/// the element at i (on a <), and what is in it
+f/element(s:S,i:I,d:I,dt:D,stk:L[S],xb:I)>R{
+  ?d>=256{^bad(s,i,"more than 256 elements and entities one inside the other")}
+  e:=name_end(s,i+1)
+  ?e==i+1{^bad(s,i+1,"a name after <")}
+  name:=str_slice(s,i+1,e)
+  ats:=[]
+  seen:=map_new()
+  k:=e
+  shut:=false
+  @true{
+    t:=skip(s,k)
+    ?ch(s,t)==62{
+      k=t+1
       break
     }
-    an:=name_at(s,i)
-    ?an==""{^[ [],i]}
-    i=skip(s,i+str_len(an))
-    ?i>=str_len(s) or str_slice(s,i,i+1)!="="{^[ [],i]}
-    i=skip(s,i+1)
-    ?i>=str_len(s) or str_slice(s,i,i+1)!="\""{^[ [],i]}
-    i=i+1
-    e:=str_find(str_slice(s,i,str_len(s)),"\"")
-    ?e<0{^[ [],i]}
-    attrs=map_set(attrs,an,str_slice(s,i,i+e))
-    i=i+e+1
+    ?at(s,t,"/>"){
+      k=t+2
+      shut=true
+      break
+    }
+    ?t>=str_len(s){^bad(s,i,str_concat("a <",str_concat(name," that is not closed")))}
+    ?t==k{^bad(s,t,"a space before an attribute")}
+    ae:=name_end(s,t)
+    ?ae==t{^bad(s,t,"a name of an attribute, or > or />")}
+    an:=str_slice(s,t,ae)
+    ?map_or(seen,an,0)==1{^bad(s,t,str_join(["the attribute ",an," is twice in <",name,">"],""))}
+    seen=map_set(seen,an,1)
+    x:=skip(s,ae)
+    ?ch(s,x)!=61{^bad(s,x,str_join(["a = after the attribute ",an],""))}
+    x=skip(s,x+1)
+    q:=quoted(s,x)
+    ?q<0{^bad(s,x,str_join(["the value of ",an," in \"\" or ''"],""))}
+    v:=value(s,x+1,q-1,dt,stk,xb,0)
+    ?v.e!=""{^bad(s,v.i,v.e)}
+    xb=v.x
+    tv:=v.t
+    ?str_slice(map_or(dt.att,str_join([name," ",an],""),""),0,1)=="T"{tv=collapse(tv)}
+    ats=push(ats,an)
+    ats=push(ats,tv)
+    k=q
   }
-  text:=""
-  kids:=[]
-  @i<str_len(s){
-    ?str_slice(s,i,i+1)=="<"{
-      ?i+1<str_len(s) and str_slice(s,i+1,i+2)=="/"{
-        end:=name_at(s,i+2)
-        ?end!=name{^[ [],i]}
-        i=i+2+str_len(end)
-        i=skip(s,i)
-        ?i>=str_len(s) or str_slice(s,i,i+1)!=">"{^[ [],i]}
-        ^[ [name,str_trim(text),kids,attrs], i+1]
+  %an~words(map_or(dt.ord,name,"")){
+    ?map_or(seen,an,0)==0{
+      dv:=map_or(dt.att,str_join([name," ",an],""),"")
+      ?str_slice(dv,1,2)=="v"{
+        ats=push(ats,an)
+        ats=push(ats,str_slice(dv,2,str_len(dv)))
       }
-      inner:=node(s,i)
-      ?len(get(inner,0))==0{^inner}
-      kids=push(kids,get(inner,0))
-      i=get(inner,1)
-    }:{
-      text=str_concat(text,str_slice(s,i,i+1))
-      i=i+1
     }
   }
-  ^[ [],i]
+  ?shut{^R{i:k n:Node{name:name at:ats text:"" kids:[]} e:"" xb:xb}}
+  r:=body(s,k,i,name,d,dt,stk,xb)
+  ?r.e!=""{^r}
+  ^R{i:r.i n:Node{name:name at:ats text:r.n.text kids:r.n.kids} e:"" xb:r.xb}
 }
-.f/read(text:S)>L{
-  got:=node(text,0)
-  ^get(got,0)
+
+/// <!-- --> at i: the place after it, or 0-1 minus where it is wrong
+f/comment(s:S,i:I)>I{
+  k:=find(s,"--",i+4)
+  ?k<0{^0-1-i}
+  ?ch(s,k+2)!=62{^0-1-k}
+  ^k+3
 }
-.f/child(n:L,name:S)>L{
-  kids:=get(n,2)
-  i:=0
-  @i<len(kids){
-    ?get(get(kids,i),0)==name{^get(kids,i)}
-    i=i+1
+/// <?target ...?> at i
+f/pi(s:S,i:I)>X{
+  e:=name_end(s,i+2)
+  ?e==i+2{^xe(i,"<? with no name after it")}
+  t:=str_slice(s,i+2,e)
+  ?str_replace(str_replace(str_replace(t,"X","x"),"M","m"),"L","l")=="xml"{^xe(i,"<?xml ...?> is only at the very start")}
+  ?at(s,e,"?>"){^xo(e+2,"")}
+  ?ws(ch(s,e))==false{^xe(e,"a space after the name of <?")}
+  k:=find(s,"?>",e)
+  ?k<0{^xe(i,"a <? that is not closed with ?>")}
+  ^xo(k+2,"")
+}
+/// "..." or '...' at i: the place after it, or 0-1 minus where it is wrong
+f/quoted(s:S,i:I)>I{
+  q:=ch(s,i)
+  ?q!=34 and q!=39{^0-1-i}
+  k:=i+1
+  @k<str_len(s) and ch(s,k)!=q{k=k+1}
+  ?k>=str_len(s){^0-1-i}
+  ^k+1
+}
+f/pubid(s:S,a:I,b:I)>B{
+  k:=a
+  @k<b{
+    c:=ch(s,k)
+    ok:=c==32 or c==10 or c==13 or (c>=97 and c<=122) or (c>=65 and c<=90) or (c>=48 and c<=57) or str_find("-'()+,./:=?;!*#@$_%",str_slice(s,k,k+1))>=0
+    ?ok==false{^false}
+    k=k+1
   }
+  ^true
+}
+/// SYSTEM "..." or PUBLIC "..." "..." at k (for <!NOTATION, PUBLIC "..." alone too)
+f/ext_id(s:S,k:I,note:B)>X{
+  pub:=at(s,k,"PUBLIC")
+  ?pub==false and at(s,k,"SYSTEM")==false{^xe(k,"SYSTEM or PUBLIC")}
+  k=k+6
+  ?ws(ch(s,k))==false{^xe(k,"a space after SYSTEM or PUBLIC")}
+  k=skip(s,k)
+  ?pub{
+    q:=quoted(s,k)
+    ?q<0{^xe(k,"a literal in \"\" or '' after PUBLIC")}
+    ?pubid(s,k+1,q-1)==false{^xe(k,"a letter that a PUBLIC name cannot have")}
+    k=q
+    t:=skip(s,k)
+    ?note and ch(s,t)==62{^xo(k,"")}
+    ?ws(ch(s,k))==false{^xe(k,"a space and a literal after the PUBLIC name")}
+    k=t
+  }
+  q:=quoted(s,k)
+  ?q<0{^xe(k,"a literal in \"\" or ''")}
+  ^xo(q,"")
+}
+/// why, or that a %name; is where XML does not take it, when there is one at k
+f/pct(s:S,k:I,why:S)>S{
+  ?ch(s,k)==37{^"a %name; inside a declaration (in the DTD inside [ ] XML takes them only between declarations)"}
+  ^why
+}
+f/dfail(s:S,d:D,i:I,why:S)>D{^dwhy(s,d,i,pct(s,i,why))}
+f/dwhy(s:S,d:D,i:I,why:S)>D{^D{ent:d.ent pe:d.pe att:d.att ord:d.ord ext:d.ext pr:d.pr sa:d.sa stop:d.stop xb:d.xb i:i e:str_concat(where(s,i),why)}}
+f/dat(d:D,i:I)>D{^D{ent:d.ent pe:d.pe att:d.att ord:d.ord ext:d.ext pr:d.pr sa:d.sa stop:d.stop xb:d.xb i:i e:""}}
+/// ( a | b ) at k: names, or words of letters of names
+f/choices(s:S,k:I,names:B)>X{
+  k=skip(s,k+1)
+  @true{
+    e:=tok_end(s,k)
+    ?names{e=name_end(s,k)}
+    ?e==k{^xe(k,pct(s,k,"a name in ( )"))}
+    k=skip(s,e)
+    ?ch(s,k)==41{^xo(k+1,"")}
+    ?ch(s,k)!=124{^xe(k,pct(s,k,"| or ) in ( )"))}
+    k=skip(s,k+1)
+  }
+  ^xo(k,"")
+}
+/// the rest of (#PCDATA ...) after #PCDATA at k
+f/mixed(s:S,k:I)>X{
+  k=skip(s,k)
+  ?ch(s,k)==41{
+    ?ch(s,k+1)==42{^xo(k+2,"")}
+    ^xo(k+1,"")
+  }
+  @ch(s,k)==124{
+    k=skip(s,k+1)
+    e:=name_end(s,k)
+    ?e==k{^xe(k,pct(s,k,"a name after | in (#PCDATA | ...)"))}
+    k=skip(s,e)
+  }
+  ?ch(s,k)!=41 or ch(s,k+1)!=42{^xe(k,pct(s,k,"(#PCDATA | ...) ends with )*"))}
+  ^xo(k+2,"")
+}
+/// a name or ( ) of the model of an element at k, and its ? * +
+f/cp(s:S,k:I,d:I)>X{
+  ?d>=256{^xe(k,"more than 256 ( ) one inside the other")}
+  ?ch(s,k)==40{
+    k=skip(s,k+1)
+    sep:=0
+    @true{
+      x:=cp(s,k,d+1)
+      ?x.e!=""{^x}
+      k=skip(s,x.i)
+      c:=ch(s,k)
+      ?c==41{
+        k=k+1
+        break
+      }
+      ?c!=44 and c!=124{^xe(k,pct(s,k,", or | or ) in ( )"))}
+      ?sep!=0 and c!=sep{^xe(k,"( ) has , or | but not both")}
+      sep=c
+      k=skip(s,k+1)
+    }
+  }:{
+    e:=name_end(s,k)
+    ?e==k{^xe(k,pct(s,k,"a name or ( in the model of an element"))}
+    k=e
+  }
+  c:=ch(s,k)
+  ?c==63 or c==42 or c==43{k=k+1}
+  ^xo(k,"")
+}
+/// "..." of <!ENTITY from a to b: its text (&#N; put in, &name; as written)
+f/ent_value(s:S,a:I,b:I)>X{
+  out:=[]
+  k:=a
+  r:=a
+  @k<b{
+    c:=ch(s,k)
+    ?c==37{^xe(k,"a %name; inside the value of an entity (in the DTD inside [ ] XML takes them only between declarations)")}
+    ?c==38{
+      y:=ref(s,k)
+      ?y.e!="" and y.e!="&"{^xe(y.i,y.e)}
+      ?ch(s,k+1)==35{
+        out=push(out,str_slice(s,r,k))
+        out=push(out,y.t)
+        k=to_int(y.i)
+        r=k
+      }:{k=to_int(y.i)}
+    }:{k=k+1}
+  }
+  out=push(out,str_slice(s,r,b))
+  ^xo(b,str_join(out,""))
+}
+f/ent_decl(s:S,i:I,d:D)>D{
+  k:=i+8
+  ?ws(ch(s,k))==false{^dfail(s,d,k,"a space after <!ENTITY")}
+  k=skip(s,k)
+  pe:=false
+  ?ch(s,k)==37{
+    pe=true
+    k=k+1
+    ?ws(ch(s,k))==false{^dfail(s,d,k,"a space after <!ENTITY %")}
+    k=skip(s,k)
+  }
+  e:=name_end(s,k)
+  ?e==k{^dfail(s,d,k,"a name of the entity")}
+  name:=str_slice(s,k,e)
+  k=e
+  ?ws(ch(s,k))==false{^dfail(s,d,k,"a space after the name of the entity")}
+  k=skip(s,k)
+  v:=""
+  c:=ch(s,k)
+  ?c==34 or c==39{
+    q:=quoted(s,k)
+    ?q<0{^dfail(s,d,k,"the value of the entity is not closed")}
+    ev:=ent_value(s,k+1,q-1)
+    ?ev.e!=""{^dfail(s,d,ev.i,ev.e)}
+    v=str_concat("i",ev.t)
+    k=q
+  }:{
+    x:=ext_id(s,k,false)
+    ?x.e!=""{^dfail(s,d,x.i,x.e)}
+    k=to_int(x.i)
+    v="x"
+    t:=skip(s,k)
+    ?at(s,t,"NDATA"){
+      ?pe{^dfail(s,d,t,"a parameter entity has no NDATA")}
+      ?t==k{^dfail(s,d,t,"a space before NDATA")}
+      k=t+5
+      ?ws(ch(s,k))==false{^dfail(s,d,k,"a space after NDATA")}
+      k=skip(s,k)
+      ne:=name_end(s,k)
+      ?ne==k{^dfail(s,d,k,"a name after NDATA")}
+      k=ne
+      v="u"
+    }
+  }
+  k=skip(s,k)
+  ?ch(s,k)!=62{^dfail(s,d,k,"a > to close <!ENTITY")}
+  ?d.stop{^dat(d,k+1)}
+  ?pe{
+    ?map_or(d.pe,name,"")!=""{^dat(d,k+1)}
+    ^D{ent:d.ent pe:map_set(d.pe,name,v) att:d.att ord:d.ord ext:d.ext pr:d.pr sa:d.sa stop:d.stop xb:d.xb i:k+1 e:""}
+  }
+  ?map_or(d.ent,name,"")!=""{^dat(d,k+1)}
+  ^D{ent:map_set(d.ent,name,v) pe:d.pe att:d.att ord:d.ord ext:d.ext pr:d.pr sa:d.sa stop:d.stop xb:d.xb i:k+1 e:""}
+}
+f/att_decl(s:S,i:I,d:D)>D{
+  k:=i+9
+  ?ws(ch(s,k))==false{^dfail(s,d,k,"a space after <!ATTLIST")}
+  k=skip(s,k)
+  e:=name_end(s,k)
+  ?e==k{^dfail(s,d,k,"a name of an element after <!ATTLIST")}
+  el:=str_slice(s,k,e)
+  k=e
+  att:=d.att
+  ord:=d.ord
+  xb:=d.xb
+  @true{
+    t:=skip(s,k)
+    ?ch(s,t)==62{
+      k=t+1
+      break
+    }
+    ?t==k{^dfail(s,d,t,"a space before the name of an attribute, or >")}
+    ae:=name_end(s,t)
+    ?ae==t{^dfail(s,d,t,"a name of an attribute, or >")}
+    an:=str_slice(s,t,ae)
+    k=ae
+    ?ws(ch(s,k))==false{^dfail(s,d,k,"a space after the name of the attribute")}
+    k=skip(s,k)
+    ty:="T"
+    ?ch(s,k)==40{
+      y:=choices(s,k,false)
+      ?y.e!=""{^dfail(s,d,y.i,y.e)}
+      k=to_int(y.i)
+    }:{
+      we:=name_end(s,k)
+      w:=str_slice(s,k,we)
+      ?w=="NOTATION"{
+        k=we
+        ?ws(ch(s,k))==false{^dfail(s,d,k,"a space after NOTATION")}
+        k=skip(s,k)
+        ?ch(s,k)!=40{^dfail(s,d,k,"a ( after NOTATION")}
+        y:=choices(s,k,true)
+        ?y.e!=""{^dfail(s,d,y.i,y.e)}
+        k=to_int(y.i)
+      }:{
+        ok:=w=="CDATA" or w=="ID" or w=="IDREF" or w=="IDREFS" or w=="ENTITY" or w=="ENTITIES" or w=="NMTOKEN" or w=="NMTOKENS"
+        ?ok==false{^dfail(s,d,k,"a type of attribute: CDATA, ID, IDREF, IDREFS, ENTITY, ENTITIES, NMTOKEN, NMTOKENS, NOTATION or ( )")}
+        ?w=="CDATA"{ty="C"}
+        k=we
+      }
+    }
+    ?ws(ch(s,k))==false{^dfail(s,d,k,"a space after the type of the attribute")}
+    k=skip(s,k)
+    dv:="n"
+    ?at(s,k,"#REQUIRED"){k=k+9}:{
+      ?at(s,k,"#IMPLIED"){k=k+8}:{
+        ?at(s,k,"#FIXED"){
+          k=k+6
+          ?ws(ch(s,k))==false{^dfail(s,d,k,"a space after #FIXED")}
+          k=skip(s,k)
+        }
+        q:=quoted(s,k)
+        ?q<0{^dfail(s,d,k,"#REQUIRED, #IMPLIED, #FIXED or a value in \"\" or ''")}
+        ?d.stop==false{
+          v:=value(s,k+1,q-1,d,[],xb,0)
+          ?v.e!=""{^dfail(s,d,v.i,v.e)}
+          xb=v.x
+          tv:=v.t
+          ?ty=="T"{tv=collapse(tv)}
+          dv=str_concat("v",tv)
+        }:{
+          j:=k+1
+          @j<q-1 and ch(s,j)!=60{j=j+1}
+          ?j<q-1{^dfail(s,d,j,"a < in the value of an attribute")}
+        }
+        k=q
+      }
+    }
+    key:=str_join([el," ",an],"")
+    ?d.stop==false and map_or(att,key,"")==""{
+      att=map_set(att,key,str_concat(ty,dv))
+      o:=map_or(ord,el,"")
+      ?o==""{ord=map_set(ord,el,an)}:{ord=map_set(ord,el,str_join([o," ",an],""))}
+    }
+  }
+  ^D{ent:d.ent pe:d.pe att:att ord:ord ext:d.ext pr:d.pr sa:d.sa stop:d.stop xb:xb i:k e:""}
+}
+f/el_decl(s:S,i:I,d:D)>D{
+  k:=i+9
+  ?ws(ch(s,k))==false{^dfail(s,d,k,"a space after <!ELEMENT")}
+  k=skip(s,k)
+  e:=name_end(s,k)
+  ?e==k{^dfail(s,d,k,"a name after <!ELEMENT")}
+  k=e
+  ?ws(ch(s,k))==false{^dfail(s,d,k,"a space after the name of the element")}
+  k=skip(s,k)
+  we:=name_end(s,k)
+  w:=str_slice(s,k,we)
+  ?w=="EMPTY" or w=="ANY"{k=we}:{
+    ?ch(s,k)!=40{^dfail(s,d,k,"EMPTY, ANY or ( )")}
+    t:=skip(s,k+1)
+    x:=xo(k,"")
+    ?at(s,t,"#PCDATA"){x=mixed(s,t+7)}:{x=cp(s,k,0)}
+    ?x.e!=""{^dfail(s,d,x.i,x.e)}
+    k=to_int(x.i)
+  }
+  k=skip(s,k)
+  ?ch(s,k)!=62{^dfail(s,d,k,"a > to close <!ELEMENT")}
+  ^dat(d,k+1)
+}
+f/note_decl(s:S,i:I,d:D)>D{
+  k:=i+10
+  ?ws(ch(s,k))==false{^dfail(s,d,k,"a space after <!NOTATION")}
+  k=skip(s,k)
+  e:=name_end(s,k)
+  ?e==k{^dfail(s,d,k,"a name after <!NOTATION")}
+  k=e
+  ?ws(ch(s,k))==false{^dfail(s,d,k,"a space after the name of the notation")}
+  k=skip(s,k)
+  x:=ext_id(s,k,true)
+  ?x.e!=""{^dfail(s,d,x.i,x.e)}
+  k=skip(s,x.i)
+  ?ch(s,k)!=62{^dfail(s,d,k,"a > to close <!NOTATION")}
+  ^dat(d,k+1)
+}
+/// one thing of the DTD at k
+f/one(s:S,k:I,d:D,stk:L[S],dep:I)>D{
+  ?at(s,k,"<!--"){
+    x:=comment(s,k)
+    ?x<0{^dfail(s,d,0-1-x,"a comment has no -- inside of it, and ends with -->")}
+    ^dat(d,x)
+  }
+  ?at(s,k,"<?"){
+    x:=pi(s,k)
+    ?x.e!=""{^dfail(s,d,x.i,x.e)}
+    ^dat(d,x.i)
+  }
+  ?at(s,k,"<!ENTITY"){^ent_decl(s,k,d)}
+  ?at(s,k,"<!ATTLIST"){^att_decl(s,k,d)}
+  ?at(s,k,"<!ELEMENT"){^el_decl(s,k,d)}
+  ?at(s,k,"<!NOTATION"){^note_decl(s,k,d)}
+  ?at(s,k,"<!["){^dfail(s,d,k,"<![INCLUDE[ and <![IGNORE[ are only in a DTD in another file")}
+  ?ch(s,k)==37{
+    e:=name_end(s,k+1)
+    ?e==k+1 or ch(s,e)!=59{^dwhy(s,d,k,"a % that is not %name;")}
+    pn:=str_slice(s,k+1,e)
+    v:=map_or(d.pe,pn,"")
+    ?v=="" and d.sa{^dwhy(s,d,k,str_join(["the entity %",pn,"; is not declared"],""))}
+    ?v=="" or v=="x"{^D{ent:d.ent pe:d.pe att:d.att ord:d.ord ext:true pr:true sa:d.sa stop:d.stop or d.sa==false xb:d.xb i:e+1 e:""}}
+    %n~stk{?n==pn{^dwhy(s,d,k,str_join(["the entity %",pn,"; is inside of itself"],""))}}
+    t:=str_slice(v,1,str_len(v))
+    xb:=d.xb+str_len(t)+32
+    ?xb>cap(){^dwhy(s,d,k,cap_why())}
+    r:=decls(t,0,true,D{ent:d.ent pe:d.pe att:d.att ord:d.ord ext:d.ext pr:true sa:d.sa stop:d.stop xb:xb i:0 e:""},push(stk,pn),dep+1)
+    ?r.e!=""{^D{ent:d.ent pe:d.pe att:d.att ord:d.ord ext:d.ext pr:d.pr sa:d.sa stop:d.stop xb:d.xb i:k e:str_join([where(s,k),"in the entity %",pn,";: ",r.e],"")}}
+    ^dat(r,e+1)
+  }
+  ^dfail(s,d,k,"a declaration (<!ELEMENT <!ATTLIST <!ENTITY <!NOTATION), a comment, <?...?>, %name; or ]")
+}
+/// the things of a DTD from k: up to ] (inside [ ]) or to the end of s (the text of a %name;)
+f/decls(s:S,k:I,inpe:B,d:D,stk:L[S],dep:I)>D{
+  ?dep>40{^dfail(s,d,k,"more than 40 entities one inside the other")}
+  @true{
+    k=skip(s,k)
+    ?k>=str_len(s){
+      ?inpe{^dat(d,k)}
+      ^dfail(s,d,k,"the DTD inside [ ] is not closed with ]")
+    }
+    ?inpe==false and ch(s,k)==93{^dat(d,k)}
+    d=one(s,k,d,stk,dep)
+    ?d.e!=""{^d}
+    k=to_int(d.i)
+  }
+  ^d
+}
+/// <!DOCTYPE at i, with its DTD inside [ ]
+f/doctype(s:S,i:I,sa:B)>D{
+  d:=D{ent:map_new() pe:map_new() att:map_new() ord:map_new() ext:false pr:false sa:sa stop:false xb:0 i:i e:""}
+  k:=i+9
+  ?ws(ch(s,k))==false{^dfail(s,d,k,"a space after <!DOCTYPE")}
+  k=skip(s,k)
+  e:=name_end(s,k)
+  ?e==k{^dfail(s,d,k,"a name after <!DOCTYPE")}
+  k=e
+  t:=skip(s,k)
+  ?at(s,t,"SYSTEM") or at(s,t,"PUBLIC"){
+    ?t==k{^dfail(s,d,t,"a space before SYSTEM or PUBLIC")}
+    x:=ext_id(s,t,false)
+    ?x.e!=""{^dfail(s,d,x.i,x.e)}
+    k=to_int(x.i)
+    d=D{ent:d.ent pe:d.pe att:d.att ord:d.ord ext:true pr:false sa:sa stop:false xb:0 i:k e:""}
+  }
+  k=skip(s,k)
+  ?ch(s,k)==91{
+    d=decls(s,k+1,false,d,[],0)
+    ?d.e!=""{^d}
+    k=skip(s,d.i+1)
+  }
+  ?ch(s,k)!=62{^dfail(s,d,k,"a > to close <!DOCTYPE")}
+  ^dat(d,k+1)
+}
+/// comments, <?...?> and spaces at i: the place after them
+f/misc(s:S,i:I)>X{
+  @true{
+    i=skip(s,i)
+    ?at(s,i,"<!--"){
+      x:=comment(s,i)
+      ?x<0{^xe(0-1-x,"a comment has no -- inside of it, and ends with -->")}
+      i=x
+    }:{
+      ?at(s,i,"<?"){
+        x:=pi(s,i)
+        ?x.e!=""{^x}
+        i=to_int(x.i)
+      }:{^xo(i,"")}
+    }
+  }
+  ^xo(i,"")
+}
+/// <?xml ...?> at the start: the place after it, with x 1 when standalone="yes"
+f/decl(s:S)>X{
+  ?at(s,0,"<?xml")==false or ws(ch(s,5))==false{^xo(0,"")}
+  k:=skip(s,5)
+  names:=["version","encoding","standalone"]
+  n:=0
+  got:=0
+  sa:=0
+  @at(s,k,"?>")==false{
+    e:=name_end(s,k)
+    an:=str_slice(s,k,e)
+    w:=0-1
+    j:=0
+    %x~names{
+      ?x==an{w=j}
+      j=j+1
+    }
+    ?w<n{^xe(k,"<?xml has version, then encoding, then standalone, each at most once")}
+    ?w==0 and got>0{^xe(k,"<?xml has version first")}
+    x:=skip(s,e)
+    ?ch(s,x)!=61{^xe(x,"a = in <?xml")}
+    x=skip(s,x+1)
+    q:=quoted(s,x)
+    ?q<0{^xe(x,"a value in \"\" or '' in <?xml")}
+    v:=str_slice(s,x+1,q-1)
+    ?w==0{
+      ok:=str_slice(v,0,2)=="1." and str_len(v)>2
+      j=2
+      @j<str_len(v){
+        ?ch(v,j)<48 or ch(v,j)>57{ok=false}
+        j=j+1
+      }
+      ?ok==false{^xe(x,"version is 1.0 (or 1. and digits)")}
+    }
+    ?w==1{
+      u:=str_replace(str_replace(str_replace(v,"u","U"),"t","T"),"f","F")
+      ?u!="UTF-8" and u!="UTF8"{
+        ?ch(v,0)<65 or (ch(v,0)>90 and ch(v,0)<97) or ch(v,0)>122{^xe(x,"not a name of an encoding")}
+        ^xe(x,str_concat("only UTF-8 is read here, and this says ",v))
+      }
+    }
+    ?w==2 and v!="yes" and v!="no"{^xe(x,"standalone is yes or no")}
+    ?w==2 and v=="yes"{sa=1}
+    ?n==0 and w!=0{^xe(k,"<?xml has version first")}
+    n=w+1
+    got=got+1
+    k=q
+    t:=skip(s,k)
+    ?t==k and at(s,t,"?>")==false{^xe(t,"a space between the parts of <?xml")}
+    k=t
+  }
+  ?got==0{^xe(k,"<?xml has version")}
+  ^X{i:k+2 t:"" e:"" x:sa}
+}
+.f/read(text:S)>Result[Node,S]{
+  ?str_code(text,0)==524265 and str_code(text,1)==524265{^Err("line 1, column 1: the text is not UTF-8 (it starts with two bytes that are not, as UTF-16 does); only UTF-8 is read here")}
+  s:=str_replace(str_replace(text,"\r\n","\n"),"\r","\n")
+  ?str_slice(s,0,3)==str_chr(65279){s=str_slice(s,3,str_len(s))}
+  u:=unchar(s)
+  ?u>=0{^Err(str_concat(where(s,u),"the text is not UTF-8 there, or has a letter that XML does not take"))}
+  dc:=decl(s)
+  ?dc.e!=""{^Err(str_concat(where(s,dc.i),dc.e))}
+  dt:=D{ent:map_new() pe:map_new() att:map_new() ord:map_new() ext:false pr:false sa:dc.x==1 stop:false xb:0 i:0 e:""}
+  m:=misc(s,dc.i)
+  ?m.e!=""{^Err(str_concat(where(s,m.i),m.e))}
+  i:=to_int(m.i)
+  ?at(s,i,"<!DOCTYPE"){
+    dt=doctype(s,i,dc.x==1)
+    ?dt.e!=""{^Err(dt.e)}
+    m=misc(s,dt.i)
+    ?m.e!=""{^Err(str_concat(where(s,m.i),m.e))}
+    i=to_int(m.i)
+  }
+  ?ch(s,i)!=60 or at(s,i,"<!"){
+    ?i>=str_len(s){^Err(str_concat(where(s,i),"there is no element"))}
+    ^Err(str_concat(where(s,i),"what is here is not the element of the document"))
+  }
+  r:=element(s,i,0,dt,[],dt.xb)
+  ?r.e!=""{^Err(r.e)}
+  m=misc(s,r.i)
+  ?m.e!=""{^Err(str_concat(where(s,m.i),m.e))}
+  ?m.i<str_len(s){^Err(str_concat(where(s,m.i),"more after the element of the document"))}
+  ^Ok(r.n)
+}
+.f/attr(n:Node,name:S)>L[S]{
+  i:=0
+  @i+1<len(n.at){
+    ?get(n.at,i)==name{^[get(n.at,i+1)]}
+    i=i+2
+  }
+  ^[]
+}
+.f/children(n:Node,name:S)>L[Node]{
+  out:=[]
+  %k~n.kids{?k.name!="" and (name=="" or k.name==name){out=push(out,k)}}
+  ^out
+}
+.f/child(n:Node,name:S)>L[Node]{
+  %k~n.kids{?k.name!="" and k.name==name{^[k]}}
   ^[]
 }

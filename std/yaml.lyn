@@ -1,81 +1,1134 @@
 m/yaml
 
-/// #818: a small YAML document. Maps, lists, texts, whole numbers, true and false.
-/// Indent is two spaces. A line `#` is a comment. Not anchors, not several documents.
-///   m := yaml.read(text)     a map, or [] when the text is not this YAML
+/// #818: a reader of YAML 1.2 that gives the document as JSON text, or why it cannot, with its line and column.
+///   #yaml.json(text){Ok(j)>{m:=json_parse(j) ...} Err(e)>{print(e)}}     e is "line 3, column 5: ..."
+/// It reads: maps and lists in blocks (also `- name: value`) and in [ ] and { }; texts plain, in '' and in "" (with every escape of
+/// YAML: \n \t \xHH \uHHHH \UHHHHHHHH \N \_ \L \P and the rest, and lines folded as YAML folds them); | and > with - + and a number;
+/// comments; --- and ...; %YAML; anchors &a and aliases *a; the tags ! and !!str. The plain texts are taken as the core schema of YAML 1.2
+/// says: null Null NULL ~ and nothing are null; true True TRUE false False FALSE; 12 +12 0o14 0x1C are 12, 12, 12 and 28; 1.5 .5 1e3 are
+/// numbers; all else is a text. A name in a map is the text it has ("1: a" is {"1":"a"}), and a name twice in a map is an error.
+/// It does not read, and says so (Err, never a value that is not the one of the document): more than one document, %TAG, other tags,
+/// names with ? or that are lists or maps, .inf and .nan (JSON has no such numbers), a \0 in a text, numbers 0o and 0x past what I holds.
+/// Aliases that would make more than 64 MB, and more than 256 lists and maps one inside the other (the calls of Lyn stop at 1024), are errors too.
+/// Checked with the yaml-test-suite (see tests/dogfood/yaml_xml.lyn and docs/QA_DEBUG.md).
 
-f/num(s:S)>B{
-  ?s==""{^false}
-  i:=0
-  ?str_slice(s,0,1)=="-"{i=1}
-  ?i>=str_len(s){^false}
-  @i<str_len(s){
-    c:=str_slice(s,i,i+1)
-    ?str_find("0123456789",c)<0{^false}
+r/P{i:I v:S e:S an:M g:I tg:M}
+
+f/ch(s:S,i:I)>I{
+  ?i<0 or i>=str_len(s){^0}
+  ^str_code(s,i)/8
+}
+f/sp(c:I)>B{^c==32 or c==9}
+/// a space, a tab, the end of a line or of the text
+f/end(c:I)>B{^c==32 or c==9 or c==10 or c==0}
+f/flowc(c:I)>B{^c==44 or c==91 or c==93 or c==123 or c==125}
+f/line_start(s:S,i:I)>I{
+  @i>0 and ch(s,i-1)!=10{i=i-1}
+  ^i
+}
+f/col(s:S,i:I)>I{^i-line_start(s,i)}
+f/where(s:S,i:I)>S{
+  ?i>str_len(s){i=str_len(s)}
+  n:=1
+  k:=0
+  @k<i{
+    ?ch(s,k)==10{n=n+1}
+    k=k+1
+  }
+  ^str_join(["line ",str_int(n),", column ",str_int(col(s,i)+1),": "],"")
+}
+f/fail(s:S,p:P,i:I,why:S)>P{^P{i:i v:"" e:str_concat(where(s,i),why) an:p.an g:p.g tg:p.tg}}
+f/ok(p:P,i:I,v:S)>P{^P{i:i v:v e:"" an:p.an g:p.g tg:p.tg}}
+f/skip_sp(s:S,i:I)>I{
+  @sp(ch(s,i)){i=i+1}
+  ^i
+}
+f/eol(s:S,i:I)>I{
+  @i<str_len(s) and ch(s,i)!=10{i=i+1}
+  ^i
+}
+/// a # that starts a comment: at the start of a line or after a space
+f/comment(s:S,i:I)>B{^ch(s,i)==35 and (i==0 or end(ch(s,i-1)))}
+f/rest_empty(s:S,i:I)>B{
+  i=skip_sp(s,i)
+  ^ch(s,i)==0 or ch(s,i)==10 or comment(s,i)
+}
+/// the first thing on a line from i on, past spaces, comments and empty lines
+f/next(s:S,i:I)>I{
+  @true{
+    i=skip_sp(s,i)
+    ?comment(s,i){i=eol(s,i)}
+    ?ch(s,i)!=10{^i}
     i=i+1
+  }
+  ^i
+}
+f/marker(s:S,i:I)>B{
+  ?col(s,i)!=0{^false}
+  t:=str_slice(s,i,i+3)
+  ^(t=="---" or t=="...") and end(ch(s,i+3))
+}
+f/entry(s:S,i:I)>B{^ch(s,i)==45 and end(ch(s,i+1))}
+f/tab_before(s:S,i:I)>B{
+  k:=line_start(s,i)
+  @k<i{
+    ?ch(s,k)==9{^true}
+    k=k+1
+  }
+  ^false
+}
+/// the spaces (only spaces) at the start of the line of i
+f/lead(s:S,i:I)>I{
+  k:=line_start(s,i)
+  b:=k
+  @ch(s,k)==32{k=k+1}
+  ^k-b
+}
+f/rtrim(t:S)>S{
+  e:=str_len(t)
+  @e>0 and sp(str_code(t,e-1)/8){e=e-1}
+  ^str_slice(t,0,e)
+}
+f/lines(n:I)>S{
+  out:=[]
+  k:=0
+  @k<n{
+    out=push(out,"\n")
+    k=k+1
+  }
+  ^str_join(out,"")
+}
+
+/// where the text stops being UTF-8 or has a letter that YAML does not take (c-printable: tab, breaks, U+20 to U+7E, U+85, U+A0 to
+/// U+D7FF, U+E000 to U+FFFD, U+10000 to U+10FFFF), else 0-1
+f/unprintable(s:S)>I{
+  i:=0
+  n:=str_len(s)
+  @i<n{
+    c:=str_code(s,i)
+    cp:=c/8
+    w:=c-c/8*8
+    bad:=w<1 or (cp==65533 and w==1)
+    bad=bad or (w==2 and cp<128) or (w==3 and cp<2048) or (w==4 and cp<65536)
+    bad=bad or (cp>=55296 and cp<=57343) or cp>1114111
+    ok:=cp==9 or cp==10 or cp==13 or (cp>=32 and cp<=126) or cp==133 or (cp>=160 and cp<=55295) or (cp>=57344 and cp<=65533) or (cp>=65536 and cp<=1114111)
+    ?bad or ok==false{^i}
+    i=i+w
+  }
+  ^0-1
+}
+/// a plain text may not start with an indicator of YAML; - ? : may when what comes after them is not a space (in [ ] { }, nor , [ ] { })
+f/plain_start(s:S,k:I,flow:B)>B{
+  c:=ch(s,k)
+  ?c==45 or c==63 or c==58{^end(ch(s,k+1))==false and (flow==false or flowc(ch(s,k+1))==false)}
+  ^c!=44 and c!=91 and c!=93 and c!=123 and c!=125 and c!=35 and c!=38 and c!=42 and c!=33 and c!=124 and c!=62 and c!=39 and c!=34 and c!=37 and c!=64 and c!=96
+}
+/// the core schema of YAML 1.2 on a plain text: its JSON, or "" for .inf and .nan
+f/digits(t:S,a:I,b:I,base:I)>B{
+  ?a>=b{^false}
+  k:=a
+  @k<b{
+    c:=str_code(t,k)/8
+    d:=0-1
+    ?c>=48 and c<=57{d=c-48}
+    ?c>=97 and c<=102{d=c-87}
+    ?c>=65 and c<=70{d=c-55}
+    ?d<0 or d>=base{^false}
+    k=k+1
   }
   ^true
 }
-f/val(s:S)>S{
-  t:=str_trim(s)
-  ?str_len(t)>=2 and str_slice(t,0,1)=="\"" and str_slice(t,str_len(t)-1,str_len(t))=="\""{^str_slice(t,1,str_len(t)-1)}
-  ^t
+/// [value, true] or [0, false] when it is past what I holds
+f/whole(t:S,a:I,base:I)>L{
+  v:=0
+  k:=a
+  @k<str_len(t){
+    c:=str_code(t,k)/8
+    d:=c-48
+    ?c>=97{d=c-87}:{?c>=65 and c<=70{d=c-55}}
+    ?v>(9223372036854775807-d)/base{^[0,false]}
+    v=v*base+d
+    k=k+1
+  }
+  ^[v,true]
 }
-f/indent(s:S)>I{
-  i:=0
-  @i<str_len(s) and str_slice(s,i,i+1)==" "{i=i+1}
-  ^i
+f/resolve(t:S)>S{
+  ?t=="" or t=="~" or t=="null" or t=="Null" or t=="NULL"{^"null"}
+  ?t=="true" or t=="True" or t=="TRUE"{^"true"}
+  ?t=="false" or t=="False" or t=="FALSE"{^"false"}
+  n:=str_len(t)
+  ?str_slice(t,0,2)=="0o" and digits(t,2,n,8){
+    w:=whole(t,2,8)
+    ?get(w,1){^str_int(get(w,0))}
+    ^"!"
+  }
+  ?str_slice(t,0,2)=="0x" and digits(t,2,n,16){
+    w:=whole(t,2,16)
+    ?get(w,1){^str_int(get(w,0))}
+    ^"!"
+  }
+  a:=0
+  neg:=false
+  ?str_slice(t,0,1)=="-" or str_slice(t,0,1)=="+"{
+    neg=str_slice(t,0,1)=="-"
+    a=1
+  }
+  low:=str_slice(t,a,n)
+  ?low==".inf" or low==".Inf" or low==".INF"{^""}
+  ?a==0 and (t==".nan" or t==".NaN" or t==".NAN"){^""}
+  /// [-+]? ( \.[0-9]+ | [0-9]+ ( \.[0-9]* )? ) ( [eE] [-+]? [0-9]+ )?
+  k:=a
+  @k<n and digits(t,k,k+1,10){k=k+1}
+  ip:=str_slice(t,a,k)
+  fp:=""
+  dot:=false
+  ?k<n and str_slice(t,k,k+1)=="."{
+    dot=true
+    k=k+1
+    b:=k
+    @k<n and digits(t,k,k+1,10){k=k+1}
+    fp=str_slice(t,b,k)
+  }
+  ?ip=="" and fp==""{^json_stringify(t)}
+  ex:=""
+  ?k<n and (str_slice(t,k,k+1)=="e" or str_slice(t,k,k+1)=="E"){
+    b:=k+1
+    ?b<n and (str_slice(t,b,b+1)=="-" or str_slice(t,b,b+1)=="+"){b=b+1}
+    ?digits(t,b,n,10)==false{^json_stringify(t)}
+    ex=str_concat("e",str_slice(t,k+1,n))
+    ?str_slice(ex,1,2)=="+"{ex=str_concat("e",str_slice(ex,2,str_len(ex)))}
+    k=n
+  }
+  ?k!=n{^json_stringify(t)}
+  z:=0
+  @z<str_len(ip)-1 and str_slice(ip,z,z+1)=="0"{z=z+1}
+  ip=str_slice(ip,z,str_len(ip))
+  ?ip==""{ip="0"}
+  out:=ip
+  ?dot or ex!=""{
+    ?fp==""{fp="0"}
+    out=str_join([ip,".",fp,ex],"")
+  }
+  ?neg{out=str_concat("-",out)}
+  ^out
 }
-/// read lines from i at this indent; returns [value, next line]
-f/block(lines:L[S],i:I,ind:I)>L{
-  ?i>=len(lines){^[map_new(),i]}
-  s:=get(lines,i)
-  ?str_find(str_trim(s),"- ")==0 or str_trim(s)=="-"{
-    xs:=[]
-    @i<len(lines){
-      s=get(lines,i)
-      ?str_trim(s)=="" or str_find(str_trim(s),"#")==0{i=i+1}
-      :{
-        ?indent(s)!=ind or str_find(str_trim(s),"-")!=0{^ [xs,i]}
-        rest:=str_trim(str_slice(str_trim(s),1,str_len(str_trim(s))))
-        ?rest==""{
-          inner:=block(lines,i+1,ind+2)
-          xs=push(xs,get(inner,0))
-          i=get(inner,1)
+
+/// & and ! before a node: [anchor, tag, where it goes on]
+/// [anchor, tag, where it goes on, true] or [..., where it is wrong, false]
+/// the tag as !!x when it is one of YAML (tag:yaml.org,2002:x), by %TAG or written out in !<...>; else as it is written
+f/tag_name(t:S,tg:M)>S{
+  y:="tag:yaml.org,2002:"
+  ?t=="!"{^t}
+  ?str_slice(t,0,2)=="!<"{
+    v:=str_slice(t,2,str_len(t)-1)
+    ?str_find(v,y)==0{^str_concat("!!",str_slice(v,str_len(y),str_len(v)))}
+    ^t
+  }
+  h:="!"
+  ?str_slice(t,0,2)=="!!"{h="!!"}:{
+    e:=str_find(str_slice(t,1,str_len(t)),"!")
+    ?e>=0{h=str_slice(t,0,e+2)}
+  }
+  pre:=map_or(tg,h,"")
+  rest:=str_slice(t,str_len(h),str_len(t))
+  ?pre==""{
+    ?h=="!!"{^t}
+    ^t
+  }
+  full:=str_concat(pre,rest)
+  ?str_find(full,y)==0{^str_concat("!!",str_slice(full,str_len(y),str_len(full)))}
+  ^str_concat("!<",str_concat(full,">"))
+}
+f/known(t:S)>B{^t=="" or t=="!" or t=="!!str" or t=="!!int" or t=="!!float" or t=="!!bool" or t=="!!null" or t=="!!map" or t=="!!seq"}
+f/props(s:S,i:I,flow:B,tg:M)>L{
+  anchor:=""
+  tag:=""
+  more:=true
+  @more{
+    c:=ch(s,i)
+    ?c==38 or c==33{
+      k:=i+1
+      ?c==33 and ch(s,k)==60{
+        @k<str_len(s) and ch(s,k)!=62 and end(ch(s,k))==false{k=k+1}
+        ?ch(s,k)!=62{^[anchor,tag,k,false]}
+        k=k+1
+      }:{@end(ch(s,k))==false and flowc(ch(s,k))==false{k=k+1}}
+      ?(c==38 and anchor!="") or (c==33 and tag!=""){^[anchor,tag,i,false]}
+      ?c==38{anchor=str_slice(s,i+1,k)}:{tag=tag_name(str_slice(s,i,k),tg)}
+      ?end(ch(s,k))==false and (flow==false or flowc(ch(s,k))==false){^[anchor,tag,k,false]}
+      ?c==38 and k==i+1{^[anchor,tag,i,false]}
+      i=skip_sp(s,k)
+    }:{more=false}
+  }
+  ^[anchor,tag,i,true]
+}
+f/alias(s:S,i:I,p:P)>P{
+  k:=i+1
+  @end(ch(s,k))==false and flowc(ch(s,k))==false{k=k+1}
+  name:=str_slice(s,i+1,k)
+  v:=map_or(p.an,name,"")
+  ?v==""{^fail(s,p,i,str_join(["there is no anchor &",name," before *",name],""))}
+  ?p.g+str_len(v)>67108864{^fail(s,p,i,"the aliases make more than 64 MB")}
+  ^P{i:k v:v e:"" an:p.an g:p.g+str_len(v) tg:p.tg}
+}
+f/hexv(s:S,a:I,n:I)>I{
+  ?digits(s,a,a+n,16)==false{^0-1}
+  ^get(whole(str_slice(s,a,a+n),0,16),0)
+}
+/// a text in '' or in "": its JSON. The lines of it fold: a break between two lines is a space, each empty line a break.
+f/quoted(s:S,i:I,pind:I,p:P)>P{
+  q:=ch(s,i)
+  out:=[]
+  pend:=""
+  k:=i+1
+  @true{
+    c:=ch(s,k)
+    ?k>=str_len(s){^fail(s,p,i,"a quote that is not closed")}
+    ?c==q and q==39 and ch(s,k+1)==39{
+      out=push(out,pend)
+      pend=""
+      out=push(out,"'")
+      k=k+2
+    }:{
+      ?c==q{
+        out=push(out,pend)
+        ^ok(p,k+1,json_stringify(str_join(out,"")))
+      }
+      ?c==32 or c==9{
+        pend=str_concat(pend,str_slice(s,k,k+1))
+        k=k+1
+      }:{
+        ?c==10{
+          pend=""
+          k=k+1
+          blank:=0
+          @true{
+            k=skip_sp(s,k)
+            ?ch(s,k)==10{
+              blank=blank+1
+              k=k+1
+            }:{break}
+          }
+          ?marker(s,line_start(s,k)){^fail(s,p,k,"a --- or ... at the start of a line inside of a quoted text")}
+          ?pind>=0 and k<str_len(s) and lead(s,k)<=pind{^fail(s,p,k,"a line of a quoted text that is not deeper than what holds it")}
+          ?blank>0{out=push(out,lines(blank))}:{out=push(out," ")}
         }:{
-          xs=push(xs,val(rest))
-          i=i+1
+          out=push(out,pend)
+          pend=""
+          ?c==92 and q==34{
+            e:=ch(s,k+1)
+            ?e==10{
+              /// an escaped break: no space for it, and each empty line after it is a break
+              k=skip_sp(s,k+2)
+              @ch(s,k)==10{
+                out=push(out,"\n")
+                k=skip_sp(s,k+1)
+              }
+              ?marker(s,line_start(s,k)){^fail(s,p,k,"a --- or ... at the start of a line inside of a quoted text")}
+              ?pind>=0 and k<str_len(s) and lead(s,k)<=pind{^fail(s,p,k,"a line of a quoted text that is not deeper than what holds it")}
+            }:{
+              w:=0
+              cp:=0-1
+              t:=""
+              ?e==48{^fail(s,p,k,"a \\0 in a text cannot be held")}
+              ?e==97{t=str_chr(7)}
+              ?e==98{t=str_chr(8)}
+              ?e==116 or e==9{t="\t"}
+              ?e==110{t="\n"}
+              ?e==118{t=str_chr(11)}
+              ?e==102{t=str_chr(12)}
+              ?e==114{t="\r"}
+              ?e==101{t=str_chr(27)}
+              ?e==32{t=" "}
+              ?e==34{t="\""}
+              ?e==47{t="/"}
+              ?e==92{t="\\"}
+              ?e==78{t=str_chr(133)}
+              ?e==95{t=str_chr(160)}
+              ?e==76{t=str_chr(8232)}
+              ?e==80{t=str_chr(8233)}
+              ?e==120{w=2}
+              ?e==117{w=4}
+              ?e==85{w=8}
+              ?w>0{
+                cp=hexv(s,k+2,w)
+                ?cp==0{^fail(s,p,k,"a \\0 in a text cannot be held")}
+                ?cp<0 or cp>1114111 or (cp>=55296 and cp<57344){
+                  ?w==4 and cp>=55296 and cp<56320 and str_slice(s,k+6,k+8)=="\\u"{
+                    lo:=hexv(s,k+8,4)
+                    ?lo>=56320 and lo<57344{
+                      cp=65536+(cp-55296)*1024+lo-56320
+                      k=k+6
+                    }:{^fail(s,p,k,"not a letter of Unicode")}
+                  }:{^fail(s,p,k,"not a letter of Unicode")}
+                }
+                t=str_chr(cp)
+              }
+              ?t==""{^fail(s,p,k,str_concat("an escape YAML does not have: \\",str_slice(s,k+1,k+2)))}
+              out=push(out,t)
+              k=k+2+w
+            }
+          }:{
+            b:=k
+            k=k+1
+            @k<str_len(s) and ch(s,k)!=q and ch(s,k)!=92 and ch(s,k)!=10 and ch(s,k)!=32 and ch(s,k)!=9{k=k+1}
+            out=push(out,str_slice(s,b,k))
+          }
         }
       }
     }
-    ^[xs,i]
   }
-  m:=map_new()
-  @i<len(lines){
-    s=get(lines,i)
-    t:=str_trim(s)
-    ?t=="" or str_find(t,"#")==0{i=i+1}
-    :{
-      ?indent(s)!=ind{^[m,i]}
-      c:=str_find(t,":")
-      ?c<0{^[ [],i]}
-      key:=str_trim(str_slice(t,0,c))
-      rest:=str_trim(str_slice(t,c+1,str_len(t)))
-      ?rest==""{
-        inner:=block(lines,i+1,ind+2)
-        m=map_set(m,key,get(inner,0))
-        i=get(inner,1)
-      }:{
-        m=map_set(m,key,val(rest))
-        i=i+1
+  ^p
+}
+/// a plain text in a block: from i to the end of its line (a : and a space in it is an error), and the lines after it that go deeper
+/// than pind
+f/segment(s:S,i:I,flow:B)>I{
+  k:=i
+  @k<str_len(s){
+    c:=ch(s,k)
+    ?c==10 or comment(s,k){^k}
+    ?c==58 and (end(ch(s,k+1)) or (flow and flowc(ch(s,k+1)))){^k}
+    ?flow and flowc(c){^k}
+    k=k+1
+  }
+  ^k
+}
+f/plain(s:S,i:I,pind:I,flow:B,raw:B,p:P)>P{
+  k:=segment(s,i,flow)
+  ?flow==false and ch(s,k)==58{^fail(s,p,k,"a : and a space inside of a text (a name: value must start its own line)")}
+  parts:=[rtrim(str_slice(s,i,k))]
+  last:=k
+  more:=ch(s,k)==10
+  @more{
+    j:=k+1
+    blank:=0
+    @true{
+      t:=skip_sp(s,j)
+      ?ch(s,t)==10{
+        blank=blank+1
+        j=t+1
+      }:{break}
+    }
+    t:=skip_sp(s,j)
+    c:=ch(s,t)
+    ?flow and marker(s,j){^fail(s,p,j,"a --- or ... inside of [ ] or { }")}
+    ?pind>=0 and t<str_len(s) and comment(s,t)==false and lead(s,t)<=pind and col(s,t)>pind{^fail(s,p,t,"a tab in the indent (YAML takes only spaces there)")}
+    ?t>=str_len(s) or comment(s,t) or marker(s,j) or (pind>=0 and lead(s,t)<=pind) or (flow and flowc(c)) or (flow and c==58 and (end(ch(s,t+1)) or flowc(ch(s,t+1)))){more=false}:{
+      e:=segment(s,t,flow)
+      ?flow==false and ch(s,e)==58{^fail(s,p,e,"a : and a space inside of a text (a name: value must start its own line)")}
+      ?blank>0{parts=push(parts,lines(blank))}:{parts=push(parts," ")}
+      parts=push(parts,rtrim(str_slice(s,t,e)))
+      k=e
+      last=e
+      more=ch(s,e)==10
+    }
+  }
+  t:=str_join(parts,"")
+  ?raw{^ok(p,last,json_stringify(t))}
+  v:=resolve(t)
+  ?v==""{^fail(s,p,i,str_concat(t," is a number that JSON does not have"))}
+  ?v=="!"{^fail(s,p,i,str_concat(t," is past what I holds"))}
+  ^ok(p,last,v)
+}
+
+/// | and >
+f/block_text(s:S,i:I,pind:I,p:P)>P{
+  fold:=ch(s,i)==62
+  chomp:=0
+  ind:=0
+  k:=i+1
+  %r~[0,1]{
+    c:=ch(s,k)
+    ?c>=49 and c<=57 and ind==0{
+      ind=c-48
+      k=k+1
+    }:{
+      ?(c==45 or c==43) and chomp==0{
+        ?c==45{chomp=1}:{chomp=2}
+        k=k+1
       }
     }
   }
-  ^[m,i]
+  ?rest_empty(s,k)==false or (ch(s,k)==35){^fail(s,p,k,"after | or > there may be - + a number and a comment, and then the end of the line")}
+  k=eol(s,k)
+  ?k>=str_len(s){
+    ?chomp==2{^ok(p,k,"\"\"")}
+    ^ok(p,k,"\"\"")
+  }
+  start:=k+1
+  base:=pind
+  ?base<0{base=0}
+  n:=0
+  ?ind>0{n=base+ind}:{
+    j:=start
+    most:=0
+    found:=false
+    @j<str_len(s) and found==false{
+      t:=j
+      @ch(s,t)==32{t=t+1}
+      ?ch(s,t)==10{
+        ?t-j>most{most=t-j}
+        j=t+1
+      }:{
+        ?t>=str_len(s){
+          ?t-j>most{most=t-j}
+          j=t
+        }:{
+          n=t-j
+          found=true
+          ?ch(s,t)==9 and n<=pind{^fail(s,p,t,"a tab in the indent of a | or > text")}
+          ?most>n{^fail(s,p,t,"an empty line before the text has more spaces than the text")}
+        }
+      }
+    }
+    ?found and pind>=0 and skip_sp(s,line_start(s,i))==i and n<=col(s,i){^fail(s,p,start,"the text of a | or > alone on its line is not deeper than the | or >")}
+    ?found==false{n=most+1}
+    ?n<=pind{n=pind+1}
+    ?pind<0 and n<1 and found==false{n=1}
+  }
+  /// the lines: a text, or 0-1 for an empty one
+  ls:=[]
+  empty:=[]
+  j:=start
+  broke:=true
+  last:=k
+  @j<str_len(s){
+    t:=j
+    @ch(s,t)==32 and t-j<n{t=t+1}
+    e:=eol(s,j)
+    ?t-j>=n and t<e{
+      ?n==0 and marker(s,j){break}
+      ?n==0 and ch(s,t)==9{^fail(s,p,t,"a tab at the start of a line of a | or > text that has no indent")}
+      ls=push(ls,str_slice(s,t,e))
+      empty=push(empty,false)
+    }:{
+      w:=skip_sp(s,t)
+      ?w<e{
+        ?t-j<n and ch(s,w)!=35 and ch(s,t)==9 and w==e{w=e}:{break}
+      }
+      ls=push(ls,"")
+      empty=push(empty,true)
+    }
+    last=e
+    broke=e<str_len(s)
+    j=e+1
+  }
+  /// the empty lines at the end are for chomping, and stop being part of the text
+  m:=len(ls)
+  @m>0 and get(empty,m-1){m=m-1}
+  trail:=len(ls)-m
+  ?m==0{
+    ?chomp==2{^ok(p,last,json_stringify(lines(trail)))}
+    ^ok(p,last,"\"\"")
+  }
+  out:=[]
+  ?fold{
+    prev:=0
+    blanks:=0
+    k=0
+    @k<m{
+      ?get(empty,k){blanks=blanks+1}:{
+        x:=get(ls,k)
+        cur:=1
+        ?str_slice(x,0,1)==" " or str_slice(x,0,1)=="\t"{cur=2}
+        ?prev==0{out=push(out,lines(blanks))}:{
+          ?prev==1 and cur==1{
+            ?blanks==0{out=push(out," ")}:{out=push(out,lines(blanks))}
+          }:{out=push(out,lines(blanks+1))}
+        }
+        out=push(out,x)
+        prev=cur
+        blanks=0
+      }
+      k=k+1
+    }
+  }:{
+    k=0
+    @k<m{
+      ?k>0{out=push(out,"\n")}
+      out=push(out,get(ls,k))
+      k=k+1
+    }
+  }
+  /// the break after the last line of text is there unless that line ended the input
+  endbreak:=true
+  ?chomp==0 and endbreak{out=push(out,"\n")}
+  ?chomp==2{
+    ?endbreak{out=push(out,"\n")}
+    out=push(out,lines(trail))
+  }
+  ^ok(p,last,json_stringify(str_join(out,"")))
 }
-.f/read(text:S)>M{
-  got:=block(str_split(text,"\n"),0,0)
-  v:=get(got,0)
-  ?str_find(json_stringify(v),"{")!=0{^map_new()}
-  ^v
+
+/// a name of a map at i, on one line: [the name, where its : is] or ["", -1]
+f/key_at(s:S,i:I,p:P)>L{
+  c:=ch(s,i)
+  ?c==42{
+    e:=i+1
+    @end(ch(s,e))==false and flowc(ch(s,e))==false{e=e+1}
+    x:=skip_sp(s,e)
+    ?ch(s,x)==58 and end(ch(s,x+1)){^["",x]}
+    ^["",0-1]
+  }
+  ?c==34 or c==39{
+    q:=quoted(s,i,0-1,p)
+    ?q.e!="" or eol(s,i)<q.i{^["",0-1]}
+    k:=skip_sp(s,q.i)
+    ?ch(s,k)==58 and end(ch(s,k+1)){^[json_parse(q.v),k]}
+    ^["",0-1]
+  }
+  k:=segment(s,i,false)
+  ?ch(s,k)==58 and k>i{^[rtrim(str_slice(s,i,k)),k]}
+  ^["",0-1]
+}
+f/block_map(s:S,i:I,n:I,d:I,p:P)>P{
+  ?d>=256{^fail(s,p,i,"more than 256 lists and maps one inside the other")}
+  seen:=map_new()
+  parts:=[]
+  k:=i
+  @true{
+    ?tab_before(s,k){^fail(s,p,k,"a tab in the indent (YAML takes only spaces there)")}
+    pk:=props(s,k,false,p.tg)
+    ?get(pk,3)==false{^fail(s,p,get(pk,2),"after an anchor or a tag there is a space")}
+    ka:=get(pk,0)
+    kt:=get(pk,1)
+    ?kt!="" and kt!="!" and kt!="!!str"{^fail(s,p,k,"a name takes only the tags ! and !!str here")}
+    kk:=get(pk,2)
+    c:=ch(s,kk)
+    name:=""
+    colon:=0-1
+    after:=0
+    ?c==63 and end(ch(s,kk+1)){
+      ?ka!="" or kt!=""{^fail(s,p,k,"an anchor or a tag before ? is not read here")}
+      q:=node(s,kk+1,n,true,false,d+1,true,p)
+      ?q.e!=""{^q}
+      p=q
+      ?str_slice(q.v,0,1)!="\""{^fail(s,p,kk,"names that are lists, maps or null are not read here")}
+      name=json_parse(q.v)
+      x:=next(s,q.i)
+      after=q.i
+      ?x<str_len(s) and marker(s,x)==false and col(s,x)==n and ch(s,x)==58 and end(ch(s,x+1)){colon=x}
+    }:{
+      ?c==91 or c==123{^fail(s,p,kk,"names that are lists or maps are not read here")}
+      ?entry(s,kk){^fail(s,p,kk,"a - among the names of a map")}
+      ?c==42{
+        ?ka!="" or kt!=""{^fail(s,p,k,"an anchor or a tag on an alias")}
+        e:=kk+1
+        @end(ch(s,e))==false and flowc(ch(s,e))==false{e=e+1}
+        an:=str_slice(s,kk+1,e)
+        v:=map_or(p.an,an,"")
+        ?v==""{^fail(s,p,kk,str_join(["there is no anchor &",an," before *",an],""))}
+        ?str_slice(v,0,1)!="\""{^fail(s,p,kk,"an alias of what is not a text, as a name, is not read here")}
+        name=json_parse(v)
+        colon=get(key_at(s,kk,p),1)
+        ?colon<0{^fail(s,p,kk,"a line in a map that is not name: value")}
+      }:{
+        kc:=key_at(s,kk,p)
+        ?c!=34 and c!=39 and plain_start(s,kk,false)==false{^fail(s,p,kk,str_concat("a name cannot start with ",str_slice(s,kk,kk+1)))}
+        ?c==58 and end(ch(s,kk+1)){^fail(s,p,kk,"a name that is null (a : with nothing before it) is not read here")}
+        ?get(kc,1)<0{^fail(s,p,kk,"a line in a map that is not name: value")}
+        name=get(kc,0)
+        colon=get(kc,1)
+      }
+    }
+    ?map_or(seen,name,0)==1{^fail(s,p,k,str_join(["the name `",name,"` is twice in this map"],""))}
+    seen=map_set(seen,name,1)
+    ?ka!=""{p=with_anchor(ok(p,p.i,json_stringify(name)),ka)}
+    v:=p
+    ?colon<0{v=ok(p,after,"null")}:{
+      v=node(s,colon+1,n,c==63,true,d+1,false,p)
+      ?v.e!=""{^v}
+    }
+    p=v
+    parts=push(parts,str_join([json_stringify(name),v.v],":"))
+    x:=next(s,v.i)
+    ?x>=str_len(s) or marker(s,x) or col(s,x)<n{^ok(p,v.i,str_join(["{",str_join(parts,","),"}"],""))}
+    ?col(s,x)>n{^fail(s,p,x,"this line goes deeper than the names of its map")}
+    k=x
+  }
+  ^p
+}
+f/block_list(s:S,i:I,n:I,d:I,p:P)>P{
+  ?d>=256{^fail(s,p,i,"more than 256 lists and maps one inside the other")}
+  parts:=[]
+  k:=i
+  @true{
+    ?tab_before(s,k){^fail(s,p,k,"a tab in the indent (YAML takes only spaces there)")}
+    v:=node(s,k+1,n,true,false,d+1,false,p)
+    ?v.e!=""{^v}
+    p=v
+    parts=push(parts,v.v)
+    x:=next(s,v.i)
+    ?x>=str_len(s) or marker(s,x) or col(s,x)<n or (col(s,x)==n and entry(s,x)==false){^ok(p,v.i,str_join(["[",str_join(parts,","),"]"],""))}
+    ?col(s,x)>n{^fail(s,p,x,"this line goes deeper than the - of its list")}
+    k=x
+  }
+  ^p
+}
+
+/// in [ ] and { }: spaces, breaks and comments. A line it goes to must be deeper than the block that holds the [ ] or { }, by spaces,
+/// and is not --- or ...: then the place after them, else 0-1 minus where it is wrong
+f/fsk(s:S,i:I,pind:I)>I{
+  broke:=false
+  @true{
+    c:=ch(s,i)
+    ?c==10{
+      broke=true
+      i=i+1
+    }:{
+      ?c==32 or c==9{i=i+1}:{
+        ?comment(s,i){i=eol(s,i)}:{
+          ?broke and i<str_len(s){
+            ?marker(s,line_start(s,i)){^0-1-i}
+            ?pind>=0 and lead(s,i)<=pind{^0-1-i}
+          }
+          ^i
+        }
+      }
+    }
+  }
+  ^i
+}
+f/fwhy(s:S,i:I,p:P)>P{
+  ?marker(s,line_start(s,i)){^fail(s,p,i,"a --- or ... inside of [ ] or { }")}
+  ^fail(s,p,i,"a line inside of [ ] or { } that is not deeper than what holds it (by spaces)")
+}
+f/flow(s:S,i:I,pind:I,d:I,p:P)>P{
+  k:=fsk(s,i,pind)
+  ?k<0{^fwhy(s,0-1-k,p)}
+  pr:=props(s,k,true,p.tg)
+  ?get(pr,3)==false{^fail(s,p,get(pr,2),"after an anchor or a tag there is a space")}
+  k=fsk(s,get(pr,2),pind)
+  ?k<0{^fwhy(s,0-1-k,p)}
+  tag:=get(pr,1)
+  had:=get(pr,0)!="" or tag!=""
+  ?known(tag)==false{^fail(s,p,k,str_concat("the tag is not read here: ",tag))}
+  c:=ch(s,k)
+  r:=p
+  ?c==44 or c==93 or c==125 or k>=str_len(s){
+    ?had{r=ok(p,k,"null")}:{^fail(s,p,k,"an empty place in [ ] or { }")}
+  }:{
+    ?c==35{^fail(s,p,k,"a text cannot start with # (a comment needs a space before it)")}
+    ?(c==45 or c==63 or c==58) and (end(ch(s,k+1)) or flowc(ch(s,k+1))){^fail(s,p,k,str_concat(str_slice(s,k,k+1)," alone is not a text in [ ] or { }"))}
+    ?c==91{r=flow_list(s,k,pind,d,p)}:{
+      ?c==123{r=flow_map(s,k,pind,d,p)}:{
+        ?c==34 or c==39{r=quoted(s,k,pind,p)}:{
+          ?c==42{
+            ?had{^fail(s,p,k,"an anchor or a tag on an alias")}
+            r=alias(s,k,p)
+          }:{
+            ?plain_start(s,k,true)==false{^fail(s,p,k,str_concat("a text cannot start with ",str_slice(s,k,k+1)))}
+            r=plain(s,k,pind,true,tag!="",p)
+          }
+        }
+      }
+    }
+  }
+  ?r.e!=""{^r}
+  ?tag!="" and r.v=="null" and c!=34 and c!=39{r=ok(r,r.i,"\"\"")}
+  r=apply_tag(s,p,k,tag,r)
+  ?r.e!=""{^r}
+  ^with_anchor(r,get(pr,0))
+}
+f/flow_list(s:S,i:I,pind:I,d:I,p:P)>P{
+  ?d>=256{^fail(s,p,i,"more than 256 lists and maps one inside the other")}
+  parts:=[]
+  k:=fsk(s,i+1,pind)
+  ?k<0{^fwhy(s,0-1-k,p)}
+  @ch(s,k)!=93{
+    ?k>=str_len(s){^fail(s,p,i,"a [ that is not closed")}
+    asked:=ch(s,k)==63 and end(ch(s,k+1))
+    ?asked{
+      k=fsk(s,k+1,pind)
+      ?k<0{^fwhy(s,0-1-k,p)}
+    }
+    k0:=k
+    v:=flow(s,k,pind,d+1,p)
+    ?v.e!=""{^v}
+    p=v
+    k=fsk(s,v.i,pind)
+    ?k<0{^fwhy(s,0-1-k,p)}
+    ?ch(s,k)==58 and asked==false and eol(s,k0)<k{^fail(s,p,k,"the : of a name in [ ] is on the line of the name")}
+    ?ch(s,k)==58 or asked{
+      /// a pair: a map of one name
+      c0:=ch(s,k0)
+      f:=str_slice(v.v,0,1)
+      ?f=="[" or f=="{"{^fail(s,p,k0,"names that are lists or maps are not read here")}
+      pk:=props(s,k0,true,p.tg)
+      ka:=get(pk,0)
+      kt:=get(pk,1)
+      ?kt!="" and kt!="!" and kt!="!!str"{^fail(s,p,k0,"a name takes only the tags ! and !!str here")}
+      k0=get(pk,2)
+      c0=ch(s,k0)
+      name:=""
+      ?c0==34 or c0==39 or c0==42{
+        ?f!="\""{^fail(s,p,k0,"an alias of what is not a text, as a name, is not read here")}
+        name=json_parse(v.v)
+      }:{
+        ?c0==58 or c0==44 or c0==93{name=""}:{
+          q:=plain(s,k0,pind,true,true,p)
+          ?q.e!=""{^q}
+          name=json_parse(q.v)
+        }
+      }
+      ?ka!=""{p=with_anchor(ok(p,p.i,json_stringify(name)),ka)}
+      w:="null"
+      ?ch(s,k)==58{
+        k=fsk(s,k+1,pind)
+        ?k<0{^fwhy(s,0-1-k,p)}
+        ?ch(s,k)!=44 and ch(s,k)!=93{
+          r:=flow(s,k,pind,d+1,p)
+          ?r.e!=""{^r}
+          p=r
+          w=r.v
+          k=fsk(s,r.i,pind)
+          ?k<0{^fwhy(s,0-1-k,p)}
+        }
+      }
+      parts=push(parts,str_join(["{",json_stringify(name),":",w,"}"],""))
+    }:{parts=push(parts,v.v)}
+    ?ch(s,k)==44{
+      k=fsk(s,k+1,pind)
+      ?k<0{^fwhy(s,0-1-k,p)}
+    }:{
+      ?ch(s,k)!=93{^fail(s,p,k,"a , or a ] is missing")}
+    }
+  }
+  ^ok(p,k+1,str_join(["[",str_join(parts,","),"]"],""))
+}
+f/flow_map(s:S,i:I,pind:I,d:I,p:P)>P{
+  ?d>=256{^fail(s,p,i,"more than 256 lists and maps one inside the other")}
+  seen:=map_new()
+  parts:=[]
+  k:=fsk(s,i+1,pind)
+  ?k<0{^fwhy(s,0-1-k,p)}
+  @ch(s,k)!=125{
+    c:=ch(s,k)
+    ?k>=str_len(s){^fail(s,p,i,"a { that is not closed")}
+    ?c==63 and end(ch(s,k+1)){
+      k=fsk(s,k+1,pind)
+      ?k<0{^fwhy(s,0-1-k,p)}
+      c=ch(s,k)
+      ?c==58 or c==44 or c==125{^fail(s,p,k,"a name that is null is not read here")}
+    }
+    ?c==91 or c==123{^fail(s,p,k,"names that are lists or maps are not read here")}
+    pk:=props(s,k,true,p.tg)
+    ?get(pk,3)==false{^fail(s,p,get(pk,2),"after an anchor or a tag there is a space")}
+    ka:=get(pk,0)
+    kt:=get(pk,1)
+    ?kt!="" and kt!="!" and kt!="!!str"{^fail(s,p,k,"a name takes only the tags ! and !!str here")}
+    ?ka!="" or kt!=""{
+      k=fsk(s,get(pk,2),pind)
+      ?k<0{^fwhy(s,0-1-k,p)}
+      c=ch(s,k)
+    }
+    ?c==35 or (c==44 and kt==""){^fail(s,p,k,"an empty place in { }")}
+    name:=""
+    ?kt!="" and (c==58 or c==44 or c==125){name=""}:{
+    ?c==42{
+      ?ka!="" or kt!=""{^fail(s,p,k,"an anchor or a tag on an alias")}
+      q:=alias(s,k,p)
+      ?q.e!=""{^q}
+      ?str_slice(q.v,0,1)!="\""{^fail(s,p,k,"an alias of what is not a text, as a name, is not read here")}
+      name=json_parse(q.v)
+      k=q.i
+    }:{
+    ?c==34 or c==39{
+      q:=quoted(s,k,pind,p)
+      ?q.e!=""{^q}
+      name=json_parse(q.v)
+      k=q.i
+    }:{
+      ?plain_start(s,k,true)==false{^fail(s,p,k,str_concat("a name cannot start with ",str_slice(s,k,k+1)))}
+      q:=plain(s,k,pind,true,true,p)
+      ?q.e!=""{^q}
+      name=json_parse(q.v)
+      ?name==""{^fail(s,p,k,"an empty place in { }")}
+      k=q.i
+    }
+    }
+    }
+    ?ka!=""{p=with_anchor(ok(p,k,json_stringify(name)),ka)}
+    ?map_or(seen,name,0)==1{^fail(s,p,k,str_join(["the name `",name,"` is twice in this map"],""))}
+    seen=map_set(seen,name,1)
+    k=fsk(s,k,pind)
+    ?k<0{^fwhy(s,0-1-k,p)}
+    v:="null"
+    ?ch(s,k)==58{
+      k=fsk(s,k+1,pind)
+      ?k<0{^fwhy(s,0-1-k,p)}
+      ?ch(s,k)!=44 and ch(s,k)!=125{
+        r:=flow(s,k,pind,d+1,p)
+        ?r.e!=""{^r}
+        p=r
+        v=r.v
+        k=fsk(s,r.i,pind)
+        ?k<0{^fwhy(s,0-1-k,p)}
+      }
+    }
+    parts=push(parts,str_join([json_stringify(name),v],":"))
+    ?ch(s,k)==44{
+      k=fsk(s,k+1,pind)
+      ?k<0{^fwhy(s,0-1-k,p)}
+    }:{
+      ?ch(s,k)!=125{^fail(s,p,k,"a , or a } is missing")}
+    }
+  }
+  ^ok(p,k+1,str_join(["{",str_join(parts,","),"}"],""))
+}
+
+/// a tag on what was read: ! and !!str keep a text a text (it was read as it is written); !!int !!float !!bool !!null take that text as
+/// the core schema does and it must be one of them; !!map and !!seq must be on a map and a list
+f/apply_tag(s:S,p:P,j:I,tag:S,r:P)>P{
+  ?tag=="" or tag=="!"{^r}
+  ?known(tag)==false{^fail(s,p,j,str_concat("the tag is not read here: ",tag))}
+  f:=str_slice(r.v,0,1)
+  ?tag=="!!map"{
+    ?f!="{"{^fail(s,p,j,"!!map on what is not a map")}
+    ^r
+  }
+  ?tag=="!!seq"{
+    ?f!="["{^fail(s,p,j,"!!seq on what is not a list")}
+    ^r
+  }
+  ?f!="\""{^fail(s,p,j,str_concat(tag," on what is not a text"))}
+  ?tag=="!!str"{^r}
+  t:=json_parse(r.v)
+  x:=resolve(t)
+  c:=str_slice(x,0,1)
+  num:=x!="" and x!="!" and (c=="-" or digits(c,0,1,10))
+  ?tag=="!!int" and num and str_find(x,".")<0 and str_find(x,"e")<0{^ok(r,r.i,x)}
+  ?tag=="!!float" and num{
+    ?str_find(x,".")<0 and str_find(x,"e")<0{x=str_concat(x,".0")}
+    ^ok(r,r.i,x)
+  }
+  ?tag=="!!bool" and (x=="true" or x=="false"){^ok(r,r.i,x)}
+  ?tag=="!!null" and x=="null"{^ok(r,r.i,x)}
+  ^fail(s,p,j,str_join([tag," on ",json_stringify(t),", that is not one"],""))
+}
+f/with_anchor(r:P,anchor:S)>P{
+  ?anchor==""{^r}
+  ^P{i:r.i v:r.v e:"" an:map_set(r.an,anchor,r.v) g:r.g tg:r.tg}
+}
+/// a node of a block that starts at i or on the lines after it. pind: the indent of what holds it; compact: after a - or a ? (a map or a
+/// list may start on the same line); same: a list may be at the indent of its name (a: then - b under the a); raw: a plain text stays a
+/// text (for names)
+f/node(s:S,i:I,pind:I,compact:B,same:B,d:I,raw:B,p:P)>P{
+  j0:=skip_sp(s,i)
+  pr:=props(s,j0,false,p.tg)
+  ?get(pr,3)==false{^fail(s,p,get(pr,2),"after an anchor or a tag there is a space")}
+  anchor:=get(pr,0)
+  tag:=get(pr,1)
+  had:=anchor!="" or tag!=""
+  j:=get(pr,2)
+  /// & or ! and then a name: on the same line, they are of the name, and the map starts before them
+  ?had and rest_empty(s,j)==false and (get(key_at(s,j,p),1)>=0 or (ch(s,j)==63 and end(ch(s,j+1)))){
+    j=j0
+    anchor=""
+    tag=""
+    had=false
+  }
+  fresh:=had==false and skip_sp(s,line_start(s,j))==j
+  /// & or ! on a line of their own that a tab puts in: a tab is no indent
+  ptab:=had and skip_sp(s,line_start(s,j0))==j0 and tab_before(s,j0)
+  ?rest_empty(s,j){
+    x:=next(s,j)
+    empty:=false
+    more:=true
+    /// & and ! may be on lines of their own before the node
+    @more{
+      more=false
+      n:=col(s,x)
+      empty=x>=str_len(s) or marker(s,x) or n<pind or (n==pind and (same==false or entry(s,x)==false))
+      ?empty==false{
+        q:=props(s,x,false,p.tg)
+        ?get(q,3)==false{^fail(s,p,get(q,2),"after an anchor or a tag there is a space")}
+        ?get(q,0)!="" or get(q,1)!=""{
+          y:=get(q,2)
+          ?n<=pind{empty=true}:{
+            ?rest_empty(s,y)==false and (get(key_at(s,y,p),1)>=0 or (ch(s,y)==63 and end(ch(s,y+1))))==false or rest_empty(s,y){
+              ?get(q,0)!="" and anchor!=""{^fail(s,p,x,"two anchors on one node")}
+              ?get(q,1)!="" and tag!=""{^fail(s,p,x,"two tags on one node")}
+              ?get(q,0)!=""{anchor=get(q,0)}
+              ?get(q,1)!=""{tag=get(q,1)}
+              ?tab_before(s,x){ptab=true}
+              had=true
+              x=y
+              ?rest_empty(s,x){
+                x=next(s,x)
+                more=true
+              }:{fresh=false}
+            }
+          }
+        }
+      }
+    }
+    ?empty{
+      v:="null"
+      ?tag!=""{v="\"\""}
+      r:=apply_tag(s,p,j,tag,ok(p,j,v))
+      ?r.e!=""{^r}
+      ^with_anchor(r,anchor)
+    }
+    ?skip_sp(s,line_start(s,x))==x{fresh=true}
+    ?pind>=0 and lead(s,x)<=pind and col(s,x)>pind{^fail(s,p,x,"a tab in the indent (YAML takes only spaces there)")}
+    j=x
+  }
+  ?known(tag)==false{^fail(s,p,j,str_concat("the tag is not read here: ",tag))}
+  n:=col(s,j)
+  c:=ch(s,j)
+  ?c==58 and end(ch(s,j+1)){^fail(s,p,j,"a name that is null (a : with nothing before it) is not read here")}
+  key:=c!=91 and c!=123 and c!=124 and c!=62 and ((c==63 and end(ch(s,j+1))) or get(key_at(s,j,p),1)>=0)
+  starts:=entry(s,j) or key
+  ?fresh and starts and tab_before(s,j){^fail(s,p,j,"a tab in the indent (YAML takes only spaces there)")}
+  ?ptab and starts{^fail(s,p,j0,"a tab in the indent (YAML takes only spaces there)")}
+  ?(starts or c==124 or c==62) and fresh==false and compact{
+    k:=i
+    @k<j{
+      ?ch(s,k)==9{^fail(s,p,k,"a tab before a - or a name: on the line of a -")}
+      k=k+1
+    }
+  }
+  r:=p
+  ?entry(s,j){
+    ?fresh==false and compact==false{^fail(s,p,j,"a list cannot start on the line of its name")}
+    ?had and fresh==false{^fail(s,p,j,"an anchor or a tag before a - on its line is not read here")}
+    r=block_list(s,j,n,d,p)
+  }:{
+    ?key{
+      ?fresh==false and compact==false{^fail(s,p,j,"a map cannot start on the line of its name")}
+      ?had and fresh==false{^fail(s,p,j,"an anchor or a tag on a name is not read here")}
+      r=block_map(s,j,n,d,p)
+    }:{
+      ?c==124 or c==62{r=block_text(s,j,pind,p)}:{
+        ?c==91 or c==123{
+          r=flow(s,j,pind,d,p)
+          ?r.e!=""{^r}
+          x:=skip_sp(s,r.i)
+          ?ch(s,x)==58{^fail(s,p,j,"names that are lists or maps are not read here")}
+          ?rest_empty(s,x)==false{^fail(s,p,x,"more on the line after ] or }")}
+        }:{
+          ?c==42{
+            ?had{^fail(s,p,j,"an anchor or a tag on an alias")}
+            r=alias(s,j,p)
+            ?r.e!=""{^r}
+            ?rest_empty(s,r.i)==false{^fail(s,p,r.i,"more on the line after an alias")}
+          }:{
+            ?c==44 or c==93 or c==125 or c==37 or c==64 or c==96 or c==35{^fail(s,p,j,str_concat("a text cannot start with ",str_slice(s,j,j+1)))}
+            ?c==34 or c==39{
+              r=quoted(s,j,pind,p)
+              ?r.e!=""{^r}
+              ?rest_empty(s,r.i)==false{^fail(s,p,r.i,"more on the line after a quoted text")}
+            }:{r=plain(s,j,pind,false,tag!="" or raw,p)}
+          }
+        }
+      }
+    }
+  }
+  ?r.e!=""{^r}
+  r=apply_tag(s,p,j,tag,r)
+  ?r.e!=""{^r}
+  ^with_anchor(r,anchor)
+}
+
+f/yaml_dir(s:S,i:I)>B{
+  k:=skip_sp(s,i+5)
+  ?k==i+5{^false}
+  b:=k
+  @digits(s,k,k+1,10){k=k+1}
+  ?str_slice(s,b,k)!="1" or ch(s,k)!=46{^false}
+  k=k+1
+  b=k
+  @digits(s,k,k+1,10){k=k+1}
+  ?k==b{^false}
+  ^ch(s,k)==10 or ch(s,k)==0 or (sp(ch(s,k)) and rest_empty(s,k))
+}
+f/tag_dir(s:S,i:I,tg:M)>L{
+  k:=skip_sp(s,i+4)
+  ?k==i+4 or ch(s,k)!=33{^[tg,false]}
+  b:=k
+  @end(ch(s,k))==false{k=k+1}
+  h:=str_slice(s,b,k)
+  ?h!="!" and str_slice(h,str_len(h)-1,str_len(h))!="!"{^[tg,false]}
+  k=skip_sp(s,k)
+  b=k
+  @end(ch(s,k))==false{k=k+1}
+  ?k==b or rest_empty(s,k)==false{^[tg,false]}
+  ^[map_set(tg,h,str_slice(s,b,k)),true]
+}
+/// [the documents, each as JSON, ""] or [[], why]
+f/stream(text:S)>L{
+  s:=str_replace(str_replace(text,"\r\n","\n"),"\r","\n")
+  ?str_slice(s,0,3)==str_chr(65279){s=str_slice(s,3,str_len(s))}
+  bad:=unprintable(s)
+  ?bad>=0{^[[],str_concat(where(s,bad),"the text is not UTF-8 there, or has a letter that YAML does not take")]}
+  docs:=[]
+  g:=0
+  i:=0
+  open:=true
+  @true{
+    p:=P{i:0 v:"" e:"" an:map_new() g:g tg:map_new()}
+    i=next(s,i)
+    ?i>=str_len(s){^[docs,""]}
+    ?open and marker(s,i) and str_slice(s,i,i+3)=="..."{
+      ?rest_empty(s,i+3)==false{^[[],str_concat(where(s,i+3),"more on the line after ...")]}
+      i=i+3
+    }:{
+      yv:=false
+      dir:=false
+      @ch(s,i)==37 and col(s,i)==0{
+        ?open==false{^[[],str_concat(where(s,i),"a directive after a document that has no ... after it")]}
+        ?str_slice(s,i,i+6)=="%YAML "{
+          ?yv{^[[],str_concat(where(s,i),"%YAML twice")]}
+          ?yaml_dir(s,i)==false{^[[],str_concat(where(s,i),"%YAML is followed by a version 1.x, and then the end of the line or a comment")]}
+          yv=true
+        }:{
+          ?str_slice(s,i,i+5)=="%TAG "{
+            t:=tag_dir(s,i,p.tg)
+            ?get(t,1)==false{^[[],str_concat(where(s,i),"%TAG is followed by a !handle! and a prefix")]}
+            p=P{i:0 v:"" e:"" an:p.an g:g tg:get(t,0)}
+          }
+        }
+        dir=true
+        i=next(s,eol(s,i))
+      }
+      explicit:=marker(s,i) and str_slice(s,i,i+3)=="---"
+      ?dir and explicit==false{^[[],str_concat(where(s,i),"a directive and then no ---")]}
+      ?explicit{i=i+3}
+      v:="null"
+      x:=next(s,i)
+      ?x<str_len(s) and marker(s,x)==false{
+        r:=node(s,i,0-1,false,false,0,false,p)
+        ?r.e!=""{^[[],r.e]}
+        v=r.v
+        i=r.i
+        g=r.g
+      }
+      docs=push(docs,v)
+      x=next(s,i)
+      open=false
+      ?marker(s,x) and str_slice(s,x,x+3)=="..."{
+        ?rest_empty(s,x+3)==false{^[[],str_concat(where(s,x+3),"more on the line after ...")]}
+        i=x+3
+        open=true
+      }:{
+        ?x<str_len(s) and marker(s,x)==false{^[[],str_concat(where(s,x),"this does not belong to the document (its indent?)")]}
+        i=x
+      }
+    }
+  }
+  ^[docs,""]
+}
+.f/docs(text:S)>Result[S,S]{
+  r:=stream(text)
+  ?get(r,1)!=""{^Err(get(r,1))}
+  ^Ok(str_join(["[",str_join(get(r,0),","),"]"],""))
+}
+.f/json(text:S)>Result[S,S]{
+  r:=stream(text)
+  ?get(r,1)!=""{^Err(get(r,1))}
+  ds:=get(r,0)
+  ?len(ds)==0{^Ok("null")}
+  ?len(ds)>1{^Err(str_join(["there are ",str_int(len(ds))," documents here: yaml.docs reads them all"],""))}
+  ^Ok(get(ds,0))
 }
