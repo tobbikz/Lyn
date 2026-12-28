@@ -10,6 +10,8 @@ i/proc
 
 /// h: 0 where we are  8 how the last one ended  16 1 it is only read, not done  24 1 break 2 continue 3 return  32 loops  40 where the lines after << end
 /// 48 more than 0: something comes after this  56 the last one with &  64 set -e  72 how many of `if` and && are asking
+/// 80 the EXIT trap  88 the signalfd of the traps and 1  104 the pid of the shell  112 1 in a subshell that only shows the traps of its parent
+/// 128+8*sig the trap of the signal sig (1 to 31), -1 when it is let go by
 f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
 f/ci(n:S,a:L)>I/io,ffi{^ffi_int(ffi_sym(0,n),a)}
 f/g(h:I,o:I)>I/io{^ffi_get(h,o,8)}
@@ -26,15 +28,15 @@ f/program_of(w:Tn[S])>V[S,program]{
 }
 /// another process that goes on from here: 0 for it. Where the system has no `fork` it goes first, here (Windows): what it wrote in h is not for us
 f/split(h:I)>I/io{
-  k:=ffi_mem(256)
-  r:=c("memcpy",[k,h,256])
+  k:=ffi_mem(384)
+  r:=c("memcpy",[k,h,384])
   pid:=ci("fork",[])
   ?pid==0{
     /// a subshell does not run the traps of its parent: EXIT, and the signals go back to what they do by themselves
     r=untrap(h)
     ^0
   }
-  r=c("memcpy",[h,k,256])
+  r=c("memcpy",[h,k,384])
   r=ffi_free(k)
   ^pid
 }
@@ -541,8 +543,8 @@ f/older(s:S,h:I,a:L[S],inside:I)>S/io,fs{
 }
 /// what is between " ", and what is under <<: only $ ` and some \ are more than letters
 f/inner(t:S,h:I,a:L[S])>S/io,fs{
-  k:=ffi_mem(256)
-  r:=c("memcpy",[k,h,256])
+  k:=ffi_mem(384)
+  r:=c("memcpy",[k,h,384])
   r=p(k,0,0)
   out:=[]
   @g(k,0)<str_len(t){
@@ -1088,7 +1090,7 @@ f/own(w:L[S],h:I,a:L[S])>I/io,fs{
       j=j+1
     }
     ?len(not)>0{
-      why:="is no signal that a trap can hold: HUP INT QUIT ABRT USR1 USR2 PIPE ALRM TERM, or their numbers"
+      why:="is no signal that a trap can hold: not KILL and STOP, and not those of a fault (ILL TRAP BUS FPE SEGV SYS)"
       ?sys.windows()==true{why="has no trap here: Windows has no signals"}
       r=sys.say(str_join(["sh: trap: ",str_join(not," ")," ",why],""))
       ^1
@@ -1140,11 +1142,17 @@ f/own(w:L[S],h:I,a:L[S])>I/io,fs{
   ?n=="kill"{
     s:=15
     ?at(x,0)=="-"{
-      s=number(str_slice(x,1,str_len(x)))
-      ?s==0 and x!="-0"{s=str_find("..HUP,INT,QUIT,ILL,TRAP,ABRT,BUS,FPE,KILL,USR1,SEGV,USR2,PIPE,ALRM,TERM",str_slice(x,1,str_len(x)))
-        s=len(str_split(str_slice("..HUP,INT,QUIT,ILL,TRAP,ABRT,BUS,FPE,KILL,USR1,SEGV,USR2,PIPE,ALRM,TERM",0,s),","))
-      }
+      t:=str_slice(x,1,str_len(x))
       i=2
+      ?t=="s" and len(w)>2{
+        t=get(w,2)
+        i=3
+      }
+      s=signum(t)
+      ?s<0{
+        r=sys.say(str_join(["sh: kill: ",t," is no signal: a number from 0 to 64, or ",str_join(allnames()," ")],""))
+        ^1
+      }
     }
     bad:=0
     @i<len(w){
@@ -1747,8 +1755,8 @@ f/talk(h:I,a:L[S])>I/io,fs{
 }
 f/main()>U/io,fs{
   xs:=args()
-  h:=ffi_mem(256)
-  r:=c("memset",[h,0,256])
+  h:=ffi_mem(384)
+  r:=c("memset",[h,0,384])
   r=p(h,104,ci("getpid",[]))
   t:=""
   a:=["sh"]
@@ -1798,9 +1806,28 @@ f/quit(h:I,a:L[S],v:I)>I/io,fs{
   }
   ^c("_exit",[v])
 }
-/// the names of the signals that a trap can hold, at their number less one. Not those that a fault of the program sends (ILL, BUS, FPE, SEGV,
-/// TRAP): held back, a real fault would end the shell another way
-f/signames()>L[S]{^["HUP","INT","QUIT","","","ABRT","","","","USR1","","USR2","PIPE","ALRM","TERM"]}
+/// the names of the signals that a trap can hold, at their number less one. Not KILL and STOP, that no process can hold, and not those of
+/// a fault (ILL TRAP BUS FPE SEGV SYS): Linux ends a process at once when one of them comes from a real fault while it is held back
+f/signames()>L[S]{^["HUP","INT","QUIT","","","ABRT","","","","USR1","","USR2","PIPE","ALRM","TERM","STKFLT","CHLD","CONT","","TSTP","TTIN","TTOU","URG","XCPU","XFSZ","VTALRM","PROF","WINCH","IO","PWR",""]}
+/// the names of the signals of Linux, at their number less one
+f/allnames()>L[S]{^["HUP","INT","QUIT","ILL","TRAP","ABRT","BUS","FPE","KILL","USR1","SEGV","USR2","PIPE","ALRM","TERM","STKFLT","CHLD","CONT","STOP","TSTP","TTIN","TTOU","URG","XCPU","XFSZ","VTALRM","PROF","WINCH","IO","PWR","SYS"]}
+/// the number of a signal for kill: its name, with SIG before it or not, or its number. -1: none
+f/signum(s:S)>I{
+  t:=s
+  ?str_len(t)>3 and str_slice(t,0,3)=="SIG"{t=str_slice(t,3,str_len(t))}
+  ?digits(t)==true{
+    n:=number(t)
+    ?n<=64{^n}
+    ^0-1
+  }
+  ns:=allnames()
+  i:=0
+  @i<len(ns){
+    ?get(ns,i)==t{^i+1}
+    i=i+1
+  }
+  ^0-1
+}
 f/digits(s:S)>B{
   ?s==""{^false}
   i:=0
@@ -1816,7 +1843,7 @@ f/signo(s:S)>I{
   ?str_len(t)>3 and str_slice(t,0,3)=="SIG"{t=str_slice(t,3,str_len(t))}
   ?digits(t)==true{
     n:=number(t)
-    ?n>=1 and n<=15{?get(signames(),n-1)!=""{^n}}
+    ?n>=1 and n<=31{?get(signames(),n-1)!=""{^n}}
     ^0
   }
   ns:=signames()
@@ -1860,11 +1887,11 @@ f/trap_sig(h:I,sig:I,act:S)>I/io{
   }
   ^0
 }
-/// a set of all the signals that a trap can hold (HUP INT QUIT ABRT USR1 USR2 PIPE ALRM TERM), to free
+/// a set of all the signals that a trap can hold (those of signames), to free
 f/held()>I/io{
   m:=ffi_mem(128)
   r:=c("memset",[m,0,128])
-  r=ffi_put(m,0,8,1+2+4+32+512+2048+4096+8192+16384)
+  r=ffi_put(m,0,8,1073478183)
   ^m
 }
 /// the bit of the signal sig in a set of signals
@@ -1886,7 +1913,7 @@ f/traps(h:I,a:L[S])>I/io,fs{
   @k==128{
     sig:=ffi_get(b,0,4)
     t:=0
-    ?sig>=1 and sig<=15{t=g(h,128+8*sig)}
+    ?sig>=1 and sig<=31{t=g(h,128+8*sig)}
     ?t>0{
       /// the action reads its own text: where this text was read, and $?, come back after it
       k:=ffi_mem(80)
@@ -1918,7 +1945,7 @@ f/untrap(h:I)>I/io{
 f/forget(h:I)>I/io{
   r:=p(h,80,0)
   sig:=1
-  @sig<=15{
+  @sig<=31{
     ?g(h,128+8*sig)>0{r=p(h,128+8*sig,0)}
     sig=sig+1
   }
@@ -1930,7 +1957,7 @@ f/shown(h:I)>I/io{
   ?g(h,80)!=0{r=sys.line(str_join(["trap -- '",ffi_str(g(h,80)),"' EXIT"],""))}
   ns:=signames()
   sig:=1
-  @sig<=15{
+  @sig<=31{
     t:=g(h,128+8*sig)
     ?t>0{r=sys.line(str_join(["trap -- '",ffi_str(t),"' ",get(ns,sig-1)],""))}
     ?t<0{r=sys.line(str_concat("trap -- '' ",get(ns,sig-1)))}
