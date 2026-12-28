@@ -229,7 +229,7 @@ flowchart TB
 
 | Pillar | Reality |
 |--------|---------|
-| **Language** | `.lyn` → parse → check → machine code |
+| **Language** | `.lyn` → parse → check → machine code. `wrapping_add`, `wrapping_sub` and `wrapping_mul` wrap; `+` still gives `E513` |
 | **Law** | Effects · `@pre/@post/@fuel` · E### · epistemic lattice |
 | **Wire** | `lyn harness` INTENT · prose → **E540** · fleets |
 | **Runtime** | Asm FE (`src/front` · `src/host`) — **no** Rust under `crates/` (**F-ASM-99**) |

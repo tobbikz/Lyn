@@ -9,6 +9,7 @@ lyn qa -k 553 -t 5 -j 2 tests    # filter by path text, seconds per run, jobs
 lyn qa --failed --slowest --repeat 2 --json   # last failures, the ten slowest, each test N times, JSON
 lyn grep [-ivwnclqhrEFo] [-m N] [-A N] [-B N] [-C N] PATTERN [PATH...]   # -A -B -C and -- between groups as GNU grep
 lyn code app.lyn NAME            # the bytes of the machine code of one function, with its Lyn lines; NAME or module.name
+lyn doc str                      # docs from /// of a module; lyn doc --find TEXT searches a signature
 lyn debug app.lyn                # stop at the first statement
 lyn debug app.lyn 42 util_fn     # stop at line 42 and on entry to util_fn; after -- the arguments of the program
 ```
@@ -303,6 +304,19 @@ shares this terminal, `start` keeps pipes open and `leave` lets it go on alone.
 address, `https://` too: `web.fetch("GET", url, [], "", 20000)` gives the status and the body.
 `web.save(url, path, 60000)` brings a file: it follows redirections and uses the proxy of the system. All of them give a `Result`: `Ok` with it, or `Err` with the
 reason ([which](../std/README.md)).
+
+`wrapping_add`, `wrapping_sub` and `wrapping_mul` wrap at 64 bits. A normal `+`, `-` or `*` of the same values stops with `E513`.
+
+`std/yaml.lyn` reads YAML 1.2 and gives JSON text, or `Err` with the line and column. With the yaml-test-suite: 263 documents give
+the same JSON, the 94 that are wrong are errors, 16 are refused (all for a tag that is not of the core schema), 0 give another value and 0 wrong
+ones are taken. 30 000 changed documents against libfyaml, PyYAML and ruamel: each of the 57 where they differ is a fault of libfyaml
+that the other two or the standard show (tabs between parts, a last line of spaces, %YAML 1.3), none of the reader. `std/xml.lyn` checks that an
+XML 1.0 document is well formed, with its DTD inside, and gives nodes. With the test suite of the W3C: the 877 that are not well formed
+are errors, 696 give what expat gives and 233 the canonical form they have to, 0 differ; 62 000 changed documents against expat, 0
+taken that it refuses and 0 with other nodes. Both stop at 256 levels one inside the other (the calls of Lyn stop at 1024), and a text of Lyn ends at its
+first NUL byte. The XML reader takes 21 ms for 100 KB and 7.4 s for 4 MB: the length of a long text is counted again in the runtime.
+`std/retry.lyn`, `std/rate.lyn` and `std/cache.lyn` try again, limit a rate, and keep a value until it ends.
+`std/jwt.lyn` makes and checks an HS256 token, and `jwt.token` reads random bytes. That cryptography has had no outside review.
 
 `std/hash.lyn` has SHA-256, 384 and 512, SHA-1, MD5, HMAC, PBKDF2 and base64; `std/scram.lyn` signs in
 with SCRAM. `std/tls.lyn` is a TLS client, 1.3 and 1.2 (ChaCha20-Poly1305 or
