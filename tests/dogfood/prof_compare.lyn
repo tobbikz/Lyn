@@ -1,19 +1,102 @@
 // expect: ok
-// #802: lyn prof names allocations by function, and lyn profcmp compares two runs
+// #802: lyn prof names the bytes each function allocates, exact with LYN_PROF_ALLOC=1, and lyn profcmp compares two runs
 m/prof_compare
 i/proc
 i/sys
+f/same(what:S,got:S,want:S)>I/io{
+  ?got==want{^0}
+  print(str_join([what,"got:",got,"want:",want],"\n"))
+  ^1
+}
+f/has(what:S,s:S,part:S)>I/io{
+  ?str_contains(s,part){^0}
+  print(str_join([what,"in:",s,"no:",part],"\n"))
+  ^1
+}
+/// the bytes of one function in a report, -1 without them
+f/bytes(s:S,name:S)>I{
+  %ln~str_split(s,"\n"){
+    bits:=str_split(ln,"\t")
+    ?len(bits)==3 and get(bits,0)=="lyn-prof-alloc" and get(bits,2)==name{^sys.int_or(get(bits,1),0-1)}
+  }
+  ^0-1
+}
+/// a program of 20 functions: f0 takes 1 cell of a list, f19 takes 20
+f/many(more:I)>S{
+  out:="m/b\n"
+  i:=0
+  @i<20{
+    out=str_concat(out,str_join(["f/f",str_int(i),"()>I{\n  xs:=[]\n  k:=0\n  @k<",str_int((i+1)*100+more),"{\n    xs=push(xs,k)\n    k=k+1\n  }\n  ^len(xs)\n}\n"],""))
+    i=i+1
+  }
+  out=str_concat(out,"f/main()>U/io{\n  t:=0\n")
+  i=0
+  @i<20{
+    out=str_concat(out,str_join(["  t=t+f",str_int(i),"()\n"],""))
+    i=i+1
+  }
+  ^str_concat(out,"  print(t)\n}\n")
+}
 f/main()>U/io,fs{
   me:=sys.full("/proc/self/exe")
   d:=sys.join(sys.own_tmp("prof_compare"),str_int(sys.pid()))
-  ok:=sys.mkdirs(d)
-  file:=sys.join(d,"a.lyn")
-  w:=write_file(file,"m/a\nf/main()>U/io{\n  xs:=[1,2,3]\n  print(len(xs))\n}\n")
-  r:=proc.run([me,"prof",file],[],"",20000)
-  c:=proc.run([me,"profcmp",file],[],"",60000)
+  ok:=sys.remove_tree(d)
+  r:=sys.mkdirs(d)
   bad:=0
-  ?str_contains(get(r,1),"allocated")==false or str_contains(get(r,1),"a.main")==false{print(get(r,1)) bad=1}
-  ?str_contains(get(c,1),"same")==false{print(get(c,1)) bad=1}
+  // C memory counts, to the byte; a text that grows where it is counts at least what it keeps
+  a:=sys.join(d,"a.lyn")
+  w:=write_file(a,"m/a\nf/take()>I/io,ffi{\n  p:=ffi_mem(1000000)\n  ffi_free(p)\n  ^0\n}\nf/grow()>S{\n  s:=\"\"\n  i:=0\n  @i<2000{\n    s=str_concat(s,\"0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789\")\n    i=i+1\n  }\n  ^s\n}\nf/main()>U/io,ffi{\n  print(take())\n  print(str_len(grow()))\n}\n")
+  t:=proc.run([me,"prof",a],["LYN_PROF_ALLOC=1"],"",60000)
+  s:=get(t,1)
+  bad=bad+has("table",s,"allocated  function")
+  bad=bad+same("ffi_mem",str_int(bytes(s,"a.take")),"1000000")
+  ?bytes(s,"a.grow")<200000{
+    print(str_concat("grow counts less than the 200000 bytes it keeps: ",str_int(bytes(s,"a.grow"))))
+    bad=bad+1
+  }
+  t=proc.run([me,"prof",a],[],"",60000)
+  bad=bad+same("no counts without LYN_PROF_ALLOC",str_int(str_find(get(t,1),"lyn-prof-alloc")),"-1")
+  // 20 functions: all of them, not the 15 of the table; twice the same program is the same
+  b:=sys.join(d,"b.lyn")
+  w=write_file(b,many(0))
+  t=proc.run([me,"profcmp",b],[],"",60000)
+  bad=bad+same("same exit",get(t,0),"0")
+  lines:=str_split(str_trim(get(t,1)),"\n")
+  bad=bad+same("all 20 and main, a head and same",str_int(len(lines)),"23")
+  bad=bad+same("last",get(lines,len(lines)-1),"same")
+  bad=bad+has("f0",get(t,1),"  b.f0\n")
+  bad=bad+has("f19",get(t,1),"  b.f19\n")
+  // two programs: only what changed differs, by its exact bytes
+  c:=sys.join(d,"c.lyn")
+  w=write_file(c,str_replace(many(0),"@k<2000{","@k<3000{"))
+  t=proc.run([me,"profcmp",b,c],[],"",60000)
+  bad=bad+same("differ exit",get(t,0),"1")
+  bad=bad+has("differ",get(t,1),"differ in 1 of 21 functions")
+  t2:=proc.run([me,"prof",b],["LYN_PROF_ALLOC=1"],"",60000)
+  t3:=proc.run([me,"prof",c],["LYN_PROF_ALLOC=1"],"",60000)
+  x:=bytes(get(t2,1),"b.f19")
+  y:=bytes(get(t3,1),"b.f19")
+  bad=bad+has("f19 line",get(t,1),str_join([sys.left(str_int(x),14),sys.left(str_int(y),14),sys.left(str_concat("+",str_int(y-x)),14),"  b.f19"],""))
+  // a report saved before is the same as the program now
+  saved:=sys.join(d,"before.txt")
+  w=write_file(saved,get(t2,1))
+  t=proc.run([me,"profcmp",saved,b],[],"",60000)
+  bad=bad+same("saved exit",get(t,0),"0")
+  // what cannot be compared: exit 2
+  t=proc.run([me,"profcmp",sys.join(d,"none.txt")],[],"",60000)
+  bad=bad+same("missing exit",get(t,0),"2")
+  w=write_file(saved,"no counts here\n")
+  t=proc.run([me,"profcmp",saved,b],[],"",60000)
+  bad=bad+same("no counts exit",get(t,0),"2")
+  e:=sys.join(d,"e.lyn")
+  w=write_file(e,"m/e\nf/main()>U/io{\n  x:=0\n  print(str_int(1/x))\n}\n")
+  t=proc.run([me,"profcmp",e],[],"",60000)
+  bad=bad+same("failed run exit",get(t,0),"2")
+  bad=bad+has("failed run",get(t,1),"E514: division by zero")
+  ?str_contains(get(t,1),"  time "){
+    print("the report of a failed run is shown")
+    bad=bad+1
+  }
   left:=sys.remove_tree(d)
   ?bad==0{print("ok")}
 }

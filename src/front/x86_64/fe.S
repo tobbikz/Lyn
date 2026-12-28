@@ -1217,7 +1217,7 @@ read_stdin_body:
 .LCprof:
 	.string	"prof"
 .LCcover:
-	.string	"cover"
+	.string	"--cover-run"
 .LCdebug:
 	.string	"debug"
 .LCsafe_own:

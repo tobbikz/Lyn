@@ -2,10 +2,12 @@
  *
  * lyn prof FILE           run in the evaluator; report on stderr: time, memory, disk,
  *                         collector, then functions and source lines by CPU time
- * lyn cover FILE          run the same way; then lines and branches that ran, on stderr
+ * lyn --cover-run FILE    what lyn cover (tools/cmd/cover.lyn) runs: each statement and each way of a branch that ran,
+ *                         to the file LYN_COVER_OUT says
  * lyn stat [-n RUNS] FILE cost of eval, of building, and of the native binary
  *
- * CPU time is sampled (SIGPROF, about 1 ms); calls and bytes allocated are exact.
+ * CPU time is sampled (SIGPROF, about 1 ms); calls and bytes allocated are exact: values, texts, what grows where it is, ffi_mem.
+ * LYN_PROF_ALLOC=1: also each function that ran and its bytes, one line each, for lyn profcmp.
  */
 	.section	.note.GNU-stack,"",@progbits
 	/* resource snapshot */
@@ -565,6 +567,36 @@ prof_report:
 	decl	%r15d
 	jne	.Lpp_f
 .Lpp_l:
+	leaq	p_envall(%rip), %rdi		/* #802: LYN_PROF_ALLOC=1, every function that ran and its bytes, exact and always in one order */
+	call	getenv@PLT
+	testq	%rax, %rax
+	je	.Lpp_l2
+	xorl	%r12d, %r12d
+8:	cmpl	nfns(%rip), %r12d
+	jg	.Lpp_l2
+	movq	p_fn(%rip), %r8
+	leaq	(%r12,%r12,4), %rax
+	leaq	(%r8,%rax,8), %r14
+	cmpq	$0, (%r14)			/* never called */
+	je	9f
+	movslq	%r12d, %rax
+	leaq	(%rax,%rax,2), %rax
+	shlq	$5, %rax
+	addq	fns(%rip), %rax
+	leaq	p_clos(%rip), %rcx
+	leaq	p_closa(%rip), %r8
+	cmpl	nfns(%rip), %r12d
+	je	81f
+	movq	(%rax), %rcx
+	movq	8(%rax), %r8
+81:	movq	%rbx, %rdi
+	leaq	p_arow(%rip), %rsi
+	movq	8(%r14), %rdx
+	xorl	%eax, %eax
+	call	fprintf@PLT
+9:	incl	%r12d
+	jmp	8b
+.Lpp_l2:
 	cmpq	$0, p_ticks(%rip)
 	je	.Lpp_out
 	movq	%rbx, %rsi
@@ -880,6 +912,8 @@ p_step:	.string	"  cost of the step: %.1f us cpu, %lld bytes allocated\n"
 p_fhead: .string "\n    self   total      calls   allocated  function\n"
 p_clos:	.string	"closures"
 p_closa: .string "all"
+p_envall: .string "LYN_PROF_ALLOC"
+p_arow:	.string	"lyn-prof-alloc\t%lld\t%s.%s\n"
 p_frow:	.string	"  %5.1f%%  %5.1f%% %10lld %8.1f KB  %s.%s\n"
 p_lhead: .string "\n    self  line\n"
 p_lrow:	.string	"  %5.1f%%  %s:%d"
@@ -914,9 +948,11 @@ p_s0:	.skip	R_SIZE
 p_s1:	.skip	R_SIZE
 prof_on: .skip	4
 cover_on: .skip	4
-cover_file: .skip	8
-cover_hit: .skip	4096
-cover_br: .skip	4096
+cover_full: .skip	4
+cover_n: .skip	8
+cover_tab: .skip	8
+cover_out: .skip	8
+cover_fp: .skip	8
 st_runs: .skip	4
 st_bin:	.skip	64
 st_asm:	.skip	80
@@ -929,119 +965,315 @@ p_lines:	.skip	HASHN*8
 st_res:	.skip	R_SIZE*100	
 	.popsection
 
-/* #796: lyn cover FILE records each statement that runs, then prints line and branch coverage */
+/* #796: lyn --cover-run FILE (what lyn cover runs) marks each statement that runs, and each way a branch goes: ? true and false, @ true and
+ * false, % its body and its end when the things ran out, each arm of #. Not by line: one line may have two of them. At the end every
+ * statement of every function, run or not, goes to the file LYN_COVER_OUT says, one line each, and lyn cover (tools/cmd/cover.lyn) counts:
+ *   s  stmt  line  ran  path
+ *   b  stmt  line  kind  true  false  path        kind 4 ?, 5 @, 7 %
+ *   a  stmt  line  arm  ran  path
+ *   full                                          the table had no more room: what came after was not marked
+ * The marks go in a table of 2^22 places made at the start, so that marking calls nothing: from the code of a function, where only
+ * rax rcx rdx may change */
+	.set	COV_BITS, 22
 	.text
 	.globl	cover_start
 	.type	cover_start, @function
 cover_start:
-	movq	%rdi, cover_file(%rip)
+	pushq	%rbx
+	leaq	c_env(%rip), %rdi
+	call	getenv@PLT
+	testq	%rax, %rax
+	je	8f
+	movq	%rax, %rdi
+	call	strdup@PLT
+	movq	%rax, cover_out(%rip)
+	leaq	c_env(%rip), %rdi		/* not for the programs this one starts */
+	call	unsetenv@PLT
+	xorl	%edi, %edi
+	movl	$(16<<COV_BITS), %esi
+	movl	$3, %edx
+	movl	$0x4022, %ecx			/* private, anonymous, no reserve */
+	movl	$-1, %r8d
+	xorl	%r9d, %r9d
+	call	mmap@PLT
+	cmpq	$-1, %rax
+	je	8f
+	movq	%rax, cover_tab(%rip)
 	movl	$1, cover_on(%rip)
 	leaq	cover_report(%rip), %rdi
+	popq	%rbx
 	jmp	atexit@PLT
+8:	movq	stderr(%rip), %rsi
+	leaq	c_noenv(%rip), %rdi
+	call	fputs@PLT
+	movl	$2, %edi
+	call	exit@PLT
 	.size	cover_start, .-cover_start
 
-/* rdi = statement about to run */
-	.globl	cover_stmt
+/* rdi a statement: it ran. cover_yes: its true way, its body. cover_no: its false way, its end. cover_arm: rdi an arm of #, taken */
+	.globl	cover_stmt, cover_yes, cover_no, cover_arm
 	.type	cover_stmt, @function
 cover_stmt:
+	xorl	%edx, %edx
+	jmp	cover_mark
+cover_yes:
+	movl	$1, %edx
+	jmp	cover_mark
+cover_no:
+	movl	$2, %edx
+	jmp	cover_mark
+cover_arm:
+	movl	$3, %edx
+/* rdi what, edx which of it. Only rax rcx rdx change */
+cover_mark:
 	cmpl	$0, cover_on(%rip)
 	je	9f
-	movl	4(%rdi), %eax
-	andl	$0xfffff, %eax
-	cmpl	$4096, %eax
-	jae	9f
-	leaq	cover_hit(%rip), %rdx
-	movb	$1, (%rdx,%rax)
-	movl	(%rdi), %ecx
-	cmpl	$4, %ecx
-	je	1f
-	cmpl	$5, %ecx
+	call	cover_at
+	cmpq	$0, (%rcx)
+	jne	1f
+	cmpl	$0, cover_full(%rip)
 	jne	9f
-1:	leaq	cover_br(%rip), %rdx
-	movb	$1, (%rdx,%rax)
+	movq	%rdi, (%rcx)
+	movl	%edx, 8(%rcx)
+	incq	cover_n(%rip)
+	cmpq	$(3<<(COV_BITS-2)), cover_n(%rip)	/* three quarters: a search would get long */
+	jb	1f
+	movl	$1, cover_full(%rip)
+1:	orl	$1, 12(%rcx)
 9:	ret
 	.size	cover_stmt, .-cover_stmt
+
+/* rdi what, edx which > rcx its place: the one it has, or the empty one where it would go. Only rax rcx change */
+	.type	cover_at, @function
+cover_at:
+	leaq	(%rdi,%rdx), %rax
+	movabsq	$0x9e3779b97f4a7c15, %rcx
+	imulq	%rcx, %rax
+	shrq	$(64-COV_BITS), %rax
+1:	movq	%rax, %rcx
+	shlq	$4, %rcx
+	addq	cover_tab(%rip), %rcx
+	cmpq	$0, (%rcx)
+	je	9f
+	cmpq	%rdi, (%rcx)
+	jne	2f
+	cmpl	%edx, 8(%rcx)
+	je	9f
+2:	incq	%rax
+	andq	$((1<<COV_BITS)-1), %rax
+	jmp	1b
+9:	ret
+	.size	cover_at, .-cover_at
+
+/* rdi what, edx which > eax 1 when it was marked. Marks that it was looked at (2), for the end */
+	.type	cover_got, @function
+cover_got:
+	call	cover_at
+	xorl	%eax, %eax
+	cmpq	$0, (%rcx)
+	je	9f
+	orl	$2, 12(%rcx)
+	movl	12(%rcx), %eax
+	andl	$1, %eax
+9:	ret
+	.size	cover_got, .-cover_got
 
 	.type	cover_report, @function
 cover_report:
 	pushq	%rbx
 	pushq	%r12
 	pushq	%r13
-	pushq	%r14
-	subq	$520, %rsp
 	movl	$0, cover_on(%rip)
-	movq	cover_file(%rip), %rdi
-	leaq	c_read(%rip), %rsi
+	movq	cover_out(%rip), %rdi
+	leaq	c_write(%rip), %rsi
 	call	fopen@PLT
 	testq	%rax, %rax
-	je	8f
-	movq	%rax, %rbx
-	xorl	%r12d, %r12d			/* lines of code */
-	xorl	%r13d, %r13d			/* of them, run */
-	xorl	%r14d, %r14d			/* branches */
-	movl	$0, 512(%rsp)
-	movl	$0, 516(%rsp)
-1:	movq	%rsp, %rdi
-	movl	$500, %esi
-	movq	%rbx, %rdx
-	call	fgets@PLT
-	testq	%rax, %rax
-	je	6f
-	incl	512(%rsp)
-	movq	%rsp, %rdi
-2:	movzbl	(%rdi), %eax
-	cmpl	$32, %eax
-	je	3f
-	cmpl	$9, %eax
-	jne	4f
-3:	incq	%rdi
-	jmp	2b
-4:	testl	%eax, %eax
-	je	1b
-	cmpl	$10, %eax
-	je	1b
-	cmpl	$47, %eax
-	jne	5f
-	cmpb	$47, 1(%rdi)
-	je	1b
-5:	incl	%r12d
-	movl	512(%rsp), %eax
-	leaq	cover_hit(%rip), %rdx
-	cmpb	$0, (%rdx,%rax)
-	je	51f
-	incl	%r13d
-51:	movzbl	(%rdi), %eax
-	cmpl	$63, %eax			/* ? */
-	je	52f
-	cmpl	$64, %eax			/* @ */
-	je	52f
-	cmpl	$35, %eax			/* # */
-	jne	1b
-52:	incl	%r14d
-	movl	512(%rsp), %eax
-	leaq	cover_hit(%rip), %rdx
-	cmpb	$0, (%rdx,%rax)
-	je	1b
-	incl	516(%rsp)
+	je	9f
+	movq	%rax, cover_fp(%rip)
+	xorl	%ebx, %ebx
+1:	cmpl	nfns(%rip), %ebx
+	jge	3f
+	movslq	%ebx, %rax
+	leaq	(%rax,%rax,2), %rax
+	salq	$5, %rax
+	addq	fns(%rip), %rax
+	movq	80(%rax), %rdi
+	movl	88(%rax), %esi
+	call	cover_walk
+	incl	%ebx
 	jmp	1b
-6:	movq	%rbx, %rdi
+3:	movq	cover_tab(%rip), %r12		/* what ran and no function has: one of a closure, say */
+	xorl	%r13d, %r13d
+4:	cmpq	$(1<<COV_BITS), %r13
+	jae	6f
+	movq	%r13, %rax
+	shlq	$4, %rax
+	cmpq	$0, (%r12,%rax)
+	je	5f
+	cmpl	$0, 8(%r12,%rax)
+	jne	5f
+	testl	$2, 12(%r12,%rax)
+	jne	5f
+	movq	(%r12,%rax), %rdi
+	movl	$1, %esi
+	call	cover_one
+5:	incq	%r13
+	jmp	4b
+6:	cmpl	$0, cover_full(%rip)
+	je	7f
+	movq	cover_fp(%rip), %rsi
+	leaq	c_full(%rip), %rdi
+	call	fputs@PLT
+7:	movq	cover_fp(%rip), %rdi
 	call	fclose@PLT
-	movq	stderr(%rip), %rdi
-	leaq	c_fmt(%rip), %rsi
-	movl	%r13d, %edx
-	movl	%r12d, %ecx
-	movl	516(%rsp), %r8d
-	movl	%r14d, %r9d
-	xorl	%eax, %eax
-	call	fprintf@PLT
-8:	addq	$520, %rsp
-	popq	%r14
-	popq	%r13
+9:	popq	%r13
 	popq	%r12
 	popq	%rbx
 	ret
 	.size	cover_report, .-cover_report
 
+/* rdi a statement, esi 1 when it ran: its s line */
+	.type	cover_one, @function
+cover_one:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	movq	%rdi, %rbx
+	movl	%esi, %r12d
+	movl	4(%rbx), %edi
+	testl	%edi, %edi
+	je	9f
+	call	dbg_unpack
+	movq	%rax, %r8
+	movl	%edx, %ecx
+	movq	cover_fp(%rip), %rdi
+	leaq	c_s(%rip), %rsi
+	movq	%rbx, %rdx
+	movl	%r12d, %r8d
+	movq	%rax, %r9
+	xorl	%eax, %eax
+	call	fprintf@PLT
+9:	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	cover_one, .-cover_one
+
+/* rdi statements, esi how many: each, and what is in them */
+	.type	cover_walk, @function
+cover_walk:
+	testq	%rdi, %rdi
+	je	0f
+	testl	%esi, %esi
+	jle	0f
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	pushq	%r15
+	subq	$16, %rsp
+	movq	%rdi, %rbx
+	movl	%esi, %r12d
+1:	movq	%rbx, %rdi
+	xorl	%edx, %edx
+	call	cover_got
+	movq	%rbx, %rdi
+	movl	%eax, %esi
+	call	cover_one
+	movl	4(%rbx), %edi
+	call	dbg_unpack
+	movq	%rax, %r14			/* path */
+	movl	%edx, %r15d			/* line */
+	movl	(%rbx), %eax
+	cmpl	$4, %eax
+	je	2f
+	cmpl	$5, %eax
+	je	2f
+	cmpl	$7, %eax
+	je	2f
+	cmpl	$6, %eax
+	je	5f
+	jmp	8f
+2:	movq	%rbx, %rdi			/* the two ways */
+	movl	$1, %edx
+	call	cover_got
+	movl	%eax, (%rsp)
+	movq	%rbx, %rdi
+	movl	$2, %edx
+	call	cover_got
+	cmpl	$0, 4(%rbx)
+	je	3f
+	movq	cover_fp(%rip), %rdi
+	leaq	c_b(%rip), %rsi
+	movq	%rbx, %rdx
+	movl	%r15d, %ecx
+	movl	(%rbx), %r8d
+	movl	(%rsp), %r9d
+	pushq	%r14
+	pushq	%rax
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	addq	$16, %rsp
+3:	cmpl	$4, (%rbx)
+	jne	4f
+	movq	32(%rbx), %rdi
+	movl	40(%rbx), %esi
+	call	cover_walk
+	movq	48(%rbx), %rdi
+	movl	56(%rbx), %esi
+	call	cover_walk
+	jmp	8f
+4:	movq	64(%rbx), %rdi
+	movl	72(%rbx), %esi
+	call	cover_walk
+	jmp	8f
+5:	xorl	%r13d, %r13d			/* each arm */
+6:	cmpl	104(%rbx), %r13d
+	jge	8f
+	movq	80(%rbx), %rax
+	movq	(%rax,%r13,8), %rdi
+	xorl	%eax, %eax
+	testq	%rdi, %rdi
+	je	61f
+	movl	$3, %edx
+	call	cover_got
+61:	cmpl	$0, 4(%rbx)
+	je	62f
+	movq	cover_fp(%rip), %rdi
+	leaq	c_a(%rip), %rsi
+	movq	%rbx, %rdx
+	movl	%r15d, %ecx
+	movl	%r13d, %r8d
+	movl	%eax, %r9d
+	pushq	%r14
+	pushq	%r14
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	addq	$16, %rsp
+62:	movq	88(%rbx), %rax
+	movq	96(%rbx), %rcx
+	movq	(%rax,%r13,8), %rdi
+	movl	(%rcx,%r13,4), %esi
+	call	cover_walk
+	incl	%r13d
+	jmp	6b
+8:	subq	$-128, %rbx
+	decl	%r12d
+	jne	1b
+	addq	$16, %rsp
+	popq	%r15
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+0:	ret
+	.size	cover_walk, .-cover_walk
+
 	.section .rodata
-c_read:	.string	"r"
-c_fmt:	.string	"lines %d of %d\nbranches %d of %d\n"
+c_env:	.string	"LYN_COVER_OUT"
+c_noenv: .string "lyn --cover-run is what lyn cover runs: LYN_COVER_OUT says where its marks go\n"
+c_write: .string "w"
+c_s:	.string	"s\t%p\t%d\t%d\t%s\n"
+c_b:	.string	"b\t%p\t%d\t%d\t%d\t%d\t%s\n"
+c_a:	.string	"a\t%p\t%d\t%d\t%d\t%s\n"
+c_full:	.string	"full\n"

@@ -341,7 +341,15 @@ h_ffi_mem:
 	xorl	%edi, %edi
 	call	sp_argi
 	movq	%rax, %rdi
-	movl	$1, %esi
+	cmpl	$0, prof_on(%rip)		/* #802: memory of C is allocated too */
+	je	1f
+	pushq	%rbx
+	pushq	%rax
+	movq	%rax, %rbx
+	call	prof_alloc
+	popq	%rdi
+	popq	%rbx
+1:	movl	$1, %esi
 	call	calloc@PLT
 	movq	%rax, %rdi
 	addq	$8, %rsp
@@ -513,6 +521,11 @@ h_to_int:
 	leaq	w_n(%rip), %rsi
 	jne	sp_wrong
 	cvttsd2siq	16(%rsp), %rdi
+	cmpq	$1, %rdi			/* NaN, or out of the I range, comes back as -2^63 */
+	jno	2f
+	movabsq	$0xc3e0000000000000, %rax	/* only -2^63 itself is that */
+	cmpq	%rax, 16(%rsp)
+	jne	nat_toint
 	jmp	2f
 1:	movq	16(%rsp), %rdi
 2:	addq	$56, %rsp

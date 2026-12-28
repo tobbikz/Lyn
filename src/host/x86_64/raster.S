@@ -22,8 +22,8 @@
  *   px_glyph(font, cp, mask, w, h, ox, oy, advance64)      add one to the cache
  *   ol_new(w, h) > I        ol_line(o, x0, y0, x1, y1)     glyph outline accumulator
  *   ol_quad(o, x0, y0, cx, cy, x1, y1)       ol_mask(o) > I  coverage; frees o
- *   mem_be(ptr, off, size) > I               unsigned big-endian (font files)
- *   mem_le(ptr, off, size) > I               unsigned little-endian
+ *   mem_be(ptr, off, size) > I               big-endian (font files); size 1 to 8, never < 0 up to 7
+ *   mem_le(ptr, off, size) > I               little-endian, the same sizes
  *   mem_put_be(ptr, off, size, v) > I        writes v, highest byte first; gives ptr
  *   mem_put_le(ptr, off, size, v) > I        writes v, lowest byte first; gives ptr
  *   name_id(s) > I   name_of(id) > S         the same small number for the same text
@@ -2099,12 +2099,32 @@ h_ol_mask:
 	addq	$8, %rsp
 	jmp	sp_int
 
+/* #609: rdi the address, rsi the width. Not 0, and 1 to 8 bytes: an I has no more */
+	.type	mo_ok, @function
+mo_ok:
+	testq	%rdi, %rdi
+	je	1f
+	leaq	-1(%rsi), %rax
+	cmpq	$7, %rax
+	ja	2f
+	ret
+1:	leaq	mo_null(%rip), %rdi
+	jmp	3f
+2:	leaq	mo_size(%rip), %rdi
+3:	andq	$-16, %rsp
+	xorl	%eax, %eax
+	call	al_die
+	.size	mo_ok, .-mo_ok
+
 	.globl	h_mem_be
 h_mem_be:
 	subq	$24, %rsp
 	leaq	r_iii(%rip), %rdi
 	movq	%rsp, %rsi
 	call	rs_args
+	movq	(%rsp), %rdi
+	movq	16(%rsp), %rsi
+	call	mo_ok
 	movq	(%rsp), %rsi
 	addq	8(%rsp), %rsi
 	movq	16(%rsp), %rcx
@@ -2126,6 +2146,9 @@ h_mem_le:
 	leaq	r_iii(%rip), %rdi
 	movq	%rsp, %rsi
 	call	rs_args
+	movq	(%rsp), %rdi
+	movq	16(%rsp), %rsi
+	call	mo_ok
 	movq	(%rsp), %rsi
 	addq	8(%rsp), %rsi
 	movq	16(%rsp), %rcx
@@ -2150,6 +2173,9 @@ h_mem_put_be:
 	leaq	r_iiii(%rip), %rdi
 	movq	%rsp, %rsi
 	call	rs_args
+	movq	(%rsp), %rdi
+	movq	16(%rsp), %rsi
+	call	mo_ok
 	movq	(%rsp), %rsi
 	addq	8(%rsp), %rsi
 	movq	16(%rsp), %rcx
@@ -2171,6 +2197,9 @@ h_mem_put_le:
 	leaq	r_iiii(%rip), %rdi
 	movq	%rsp, %rsi
 	call	rs_args
+	movq	(%rsp), %rdi
+	movq	16(%rsp), %rsi
+	call	mo_ok
 	movq	(%rsp), %rsi
 	addq	8(%rsp), %rsi
 	movq	16(%rsp), %rcx
@@ -2198,6 +2227,8 @@ r_100:	.double	100.0
 r_onef:	.float	1.0
 r_255f:	.float	255.0
 r_i:	.string	"i"
+mo_null: .string	"E517: mem: null address"
+mo_size: .string	"E517: mem: the size must be 1 to 8"
 r_ii:	.string	"ii"
 r_is:	.string	"is"
 r_wb:	.string	"wb"
