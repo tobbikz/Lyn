@@ -8798,7 +8798,7 @@ kit_core:
 	movq	192(%rsp), %rdi
 	testq	%rdi, %rdi
 	je	.Lev_ss_bad
-	call	strlen@PLT
+	call	tlen				/* the length it keeps of a long text, not all of it again at each slice (#1131) */
 	movq	%rax, %r13
 	movq	232(%rsp), %rcx
 	movq	280(%rsp), %rdx

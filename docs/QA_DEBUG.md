@@ -318,7 +318,9 @@ that the other two or the standard show (tabs between parts, a last line of spac
 XML 1.0 document is well formed, with its DTD inside, and gives nodes. With the test suite of the W3C: the 877 that are not well formed
 are errors, 696 give what expat gives and 233 the canonical form they have to, 0 differ; 62 000 changed documents against expat, 0
 taken that it refuses and 0 with other nodes. Both stop at 256 levels one inside the other (the calls of Lyn stop at 1024), and a text of Lyn ends at its
-first NUL byte. The XML reader takes 21 ms for 100 KB and 7.4 s for 4 MB: the length of a long text is counted again in the runtime.
+first NUL byte. A text of 1024 bytes or more keeps its length in 16 places of its own, which shorter texts never take, so a slice of
+it does not count it again; `tests/dogfood/length_cache.lyn` checks that and the lengths. The XML reader takes 23 ms for 100 KB and
+649 ms for 4 MB (on main a217768: 22 ms and 8153 ms).
 `std/retry.lyn`, `std/rate.lyn` and `std/cache.lyn` try again, limit a rate, and keep a value until it ends.
 `std/jwt.lyn` makes and checks an HS256 token, and `jwt.token` reads random bytes. That cryptography has had no outside review.
 
