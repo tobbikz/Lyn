@@ -1,6 +1,8 @@
 /* words.S — texts and maps for the code that jit.S makes.
  *
- * A text ends in 0 and does not say how long it is: tlen keeps what it counted of the long ones until the next collection.
+ * A text ends in 0 and does not say how long it is: tlen keeps what it counted of the long ones until the next collection, in 64
+ * places by where the text is and, for texts of TLBMIN bytes or more, in TLB places that short texts never take: a parser that makes
+ * texts while it reads a long one does not count the long one again at each slice (#1131).
  *
  * `s = str_concat(s, x)` writes after the end of s when s is of nobody else (kind PKT, only in a variable: 16 the text, 24 its room,
  * 32 its length). `m = map_set(m, k, v)` the same (kind PKM). Who wants one of those as a value gets it as any other (nat_unpack), and
@@ -15,6 +17,8 @@
 	.set	PKT, 47
 	.set	PKM, 48
 	.set	WH, 32				/* bytes before the names */
+	.set	TLB, 16				/* places of the long texts in tlen */
+	.set	TLBMIN, 1024
 	.text
 
 /* rdi a text > rax how long. rdi and rsi are kept */
@@ -66,14 +70,43 @@ tlen:
 	jne	3f
 	movq	8(%rdx), %rax
 	ret
-3:	pushq	%rdx
+3:	movq	tl_epoch(%rip), %r8		/* the long ones have places of their own, that short ones never take (#1131) */
+	leaq	tl_big(%rip), %rcx
+	leaq	24*TLB(%rcx), %r9
+4:	cmpq	%rdi, (%rcx)
+	jne	5f
+	cmpq	%r8, 16(%rcx)
+	jne	5f
+	movq	8(%rcx), %rax
+	cmpb	$0, (%rdi,%rax)			/* a text that grew where it is has no 0 there any more */
+	jne	5f
+	movq	%rdi, (%rdx)
+	movq	%rax, 8(%rdx)
+	movq	%r8, 16(%rdx)
+	ret
+5:	addq	$24, %rcx
+	cmpq	%r9, %rcx
+	jb	4b
+	pushq	%rdx
 	call	strkeep
 	popq	%rdx
 	movq	%rdi, (%rdx)
 	movq	%rax, 8(%rdx)
 	movq	tl_epoch(%rip), %rcx
 	movq	%rcx, 16(%rdx)
-	ret
+	cmpq	$TLBMIN, %rax
+	jb	6f
+	movl	tl_bigi(%rip), %r8d
+	leal	1(%r8), %r9d
+	andl	$TLB-1, %r9d
+	movl	%r9d, tl_bigi(%rip)
+	leaq	(%r8,%r8,2), %r8
+	leaq	tl_big(%rip), %r9
+	leaq	(%r9,%r8,8), %r9
+	movq	%rdi, (%r9)
+	movq	%rax, 8(%r9)
+	movq	%rcx, 16(%r9)
+6:	ret
 8:	xorl	%eax, %eax
 	ret
 strkeep:
@@ -1522,4 +1555,6 @@ w_key:	.skip	32				/* the last name looked for: it, when, its hash and its place
 	.pushsection .bss.zz,"aw",@nobits
 	.balign	64
 tl_tab:	.skip	24*64
+tl_big:	.skip	24*TLB				/* texts of TLBMIN bytes or more: where, length, tl_epoch then; taken in turn */
+tl_bigi: .skip	8
 	.popsection
