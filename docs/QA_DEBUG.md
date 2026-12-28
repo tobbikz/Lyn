@@ -5,6 +5,7 @@ lyn build                        # for this system, by itself (--windows, --linu
 lyn install                      # to ~/.local, whole: lib/lyn and bin/lyn. Another place: lyn install /opt/lyn
 lyn qa                           # every test under $LYN_ROOT/tests, in parallel. Then it prints the peak memory of the suite. A failed test also prints its own peak
 lyn qa -k 553 -t 5 -j 2 tests    # filter by path text, seconds per run, jobs
+lyn qa --failed --slowest --repeat 2 --json   # last failures, the ten slowest, each test N times, JSON
 lyn grep [-ivwnclqhrEFo] PATTERN [PATH...]  
 lyn debug app.lyn                # stop at the first statement
 lyn debug app.lyn 42 util_fn     # stop at line 42 and on entry to util_fn; after -- the arguments of the program
@@ -101,7 +102,8 @@ program or HTML: the message says where it came from and by which functions it w
 nothing. `E343` a use that there is not, or a `V` that says none (`V[S]`): `path`, `sql`, `shell`, `program`, `html` and `url`. Also `lyn FILE` ends with them. [MARKS.md](MARKS.md) has all of it.
 Each of these messages has a program that shows it in `tests/dogfood/check_each_rule.lyn`, that fails when one has none.
 It compiles the whole file, also a module without `main`. `--aot` looks at all of it before it builds: what `--check` refuses is not built. `--check` never runs the program, and neither do `--safe-check`, that also follows who has each value in `main`,
-and `lyn --hot-patch BASE PATCH`, that says if BASE stands with the functions of PATCH in the place of its own, those of the same module and name.
+and `lyn --hot-patch BASE PATCH`, that says if BASE stands with the functions of PATCH in the place of its own, those of the same module and name. A function of the patch keeps the type that it gives, as it is written, also inside (`L[I]` is not `L[S]`):
+else it ends with `--hot-patch: `g` gives I in the base, and S in the patch` before anything runs.
 While it runs, `E515` is `get` outside of a list: it does not give 0 any more. Of what is no list, `null` and a text too, it is `E319`.
 `E319` and `E303` are of what runs too: each function of the language says what it wanted, in which argument, and what it got. `E517` is a value of the right type that
 cannot be: `quota_set(-1)`, a question of `sql_ask` with more marks than values. `E519`, that a program that was started did not start or ended badly.
@@ -163,9 +165,30 @@ each step cost. They include the network: bytes in and out and connections, also
 
 ```bash
 lyn prof app.lyn [ARGS]   # totals, then functions and lines by CPU time
-lyn stat [-n 5] app.lyn   # in the process, build, and the built file: wall, cpu, peak memory, disk, faults
+lyn stat [-n 5] app.lyn   # in the process, build, and the built file: wall, cpu, peak memory, disk, faults, network
 lyn stat app             # a program already made with --aot: the same columns
+lyn answer [-t S] [-i FILE|-] A B [ARG...]   # runs both with the same arguments and input, and says the first different answer
 ```
+
+Each row of `lyn stat` has a `network` row under it: KB in, KB out (three decimals: 12 bytes are `0.012 KB`) and connections. A connection counts
+when it came: `connect` gives 0, or one that `net.dial` starts without waiting is then `0` in `getsockopt(SO_ERROR)`. One that is refused does not count.
+`lyn prof` and the debugger count the same way.
+
+`lyn answer A B one two` prints `inputs: one two, and the same empty standard input for both`, runs `lyn A one two` and `lyn B one two`,
+and then `no difference` (exit 0), or each answer that is not the same (exit 1): `output differs at line 2: two | TWO`, `errors differs at line 1: ...`,
+`exit differs: 3 | 4`. In the errors, the path of each program is `PROGRAM`, so that the same error in two files is the same answer.
+A file that is not there is exit 2. `-i FILE` gives both the same standard input (`-i -` that of `lyn answer`): `inputs: one, and the same standard input
+(6 bytes) for both`. Each has 30 s (`-t S`, `-t 0` no limit); one that does not end is stopped, and that is its answer: `B.lyn did not end in 1 s`.
+When neither ends: `neither ended in 1 s: there is no answer to compare`, exit 2. The outputs go to files and are compared byte by byte, and only
+when they differ read a line at a time: 78 MB a side take 21 MB, as 20 do. A 0 byte in a line is shown `\0`; when the only difference is a 0 against
+the text `\0`, the answer is `output differs at byte 2`.
+
+`lyn qa` keeps the failures of each run in `$LYN_ROOT/target/qa-failed`, one real path a line, with `\` written `\\` and a new line `\n`
+(`LYN_QA_STATE=FILE` for another file). `--failed` runs only those, by any way to them: after `lyn qa tests`, `lyn qa --failed /abs/tests` finds them.
+When none were kept it says `qa: no failures were kept from the last run` and passes.
+`--json` prints one object, `{"passed":1,"failed":1,"runs":2,"ms":3,"jobs":2,"failures":["a/b.lyn"],"why":["[run] exit 0, got:\u000ano"]}`:
+`why` is what each failure gave, in the order of `failures`. `"` and `\` are written `\"` and `\\`, and a byte below 32 `\u00XX`.
+`--repeat N` runs each test N times and stops a test at its first failure. `--slowest` prints the ten slowest tests with their time.
 
 `LYN_OPT=0 lyn FILE` runs a program without the optimizer (`opt.S`, `recs.S`, and lists and texts that only one variable has): the code of `jit.S` as
 `lyn debug` has it, and only the output of the program. It is to compare both, and to go on when the optimizer is wrong; loops take several times as long. It says
@@ -291,6 +314,14 @@ start decides: `ls`, `sort` and `find` are faster than those of GNU (0.78 to 0.9
 an image was not used. They start without `--check`: `tests/cmd/bulk.lyn` checks them all. `sort` goes by bytes, as with `LC_ALL=C`.
 
 `lyn sh` is a shell: pipes, `&&`, `for`, `while`, `case`, functions, `<<`, `$((..))`, its files as `#!`. 82 texts give the same as `dash`.
+`trap ACTION EXIT` (or `0`) runs ACTION once when the shell ends, also by `exit` or `set -e`. A second one takes the place of the first, `trap - EXIT`
+takes it away, and `trap` alone prints them all as `trap -- 'ACTION' NAME`. `trap ACTION TERM WINCH 28 RTMIN+3` (signals 1 to 64, by name, with `SIG` or not,
+or number; 34 to 64 are `RTMIN`, `RTMIN+1`.. `RTMAX-1`, `RTMAX`, as bash names them) runs ACTION when the signal comes, after the command that runs then, and goes on; `trap '' TERM` lets it go by, `trap - TERM` and `trap 15` take it back.
+A program that the shell starts has them as they were, not the actions. A subshell prints those of its shell, runs only its own, and its own EXIT when it ends;
+`$$` in it is that of the shell. `KILL` and `STOP` no process can hold; those of a fault (ILL TRAP BUS FPE SEGV SYS) are not held, because Linux ends a
+process at once when a held one comes from a real fault; 32 and 33 the C library keeps for its threads: `sh: trap: SEGV is no signal that a trap can hold: ...`,
+and 1. On Windows only EXIT: Windows has no signals.
+`kill` takes `-NAME`, `-SIGNAME`, `-N` and `-s NAME`, 0 to 64; one that it does not know is `sh: kill: X is no signal: ...` and 1, and nothing is sent.
 On Windows it is what `sh` and `/bin/sh` are, for programs of Lyn, and the other commands are `/usr/bin/NAME` there. A program made with `--aot`
 has them when a Lyn started it.
 

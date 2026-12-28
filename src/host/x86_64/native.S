@@ -12,8 +12,11 @@ native_try:
 	movl	%edi, %r13d
 	movq	%rsi, %r12
 	movq	%rsi, gc_base(%rip)		/* argv lies above every frame */
+	call	net_stat_arm			/* #633: lyn stat asks this run for its network */
 	cmpq	$0, self_off(%rip)		/* a program made by --alone: all that follows are its arguments */
 	je	1f
+	movl	%r13d, %edi
+	movq	%r12, %rsi
 	call	self_begin
 	leaq	8(%r12), %rax
 	movq	%rax, tx_argv(%rip)
