@@ -1,8 +1,24 @@
 // expect: ok
-// #1054: lyn stat of a program made with --aot prints wall, cpu, peak memory, disk and faults, and the program prints what the source prints.
+// #1054: lyn stat of a program made with --aot prints wall, cpu, peak memory, disk and faults, with the same columns as the row of the source,
+// and the program prints what the source prints.
 m/stat_aot
 i/sys
 i/proc
+f/cells(line:S)>L[S]{
+  out:=[]
+  %w~str_split(line," "){?w!=""{out=push(out,w)}}
+  ^out
+}
+f/row(said:S,name:S)>L[S]{
+  %l~str_split(said,"\n"){
+    c:=cells(l)
+    ?len(c)>0 and get(c,0)==name{^c}
+  }
+  ^[]
+}
+f/number(s:S)>B{
+  #sys.float(s){Some(v)>{^v>=0.0} None>{^false}}
+}
 f/main()>U/io,fs{
   me:=sys.full("/proc/self/exe")
   d:=sys.own_tmp("stat_aot")
@@ -11,12 +27,15 @@ f/main()>U/io,fs{
   t:=write_file(src,"m/a\nf/main()>U/io{print(7)}\n")
   made:=proc.run([me,"--aot",src,"-o",bin],[],"",20000)
   said:=get(proc.run([me,"stat","-n","1",bin],[],"",20000),1)
+  ofsrc:=get(proc.run([me,"stat","-n","1",src],[],"",20000),1)
   out:=get(proc.run([bin],[],"",20000),1)
   srcout:=get(proc.run([me,src],[],"",20000),1)
-  good:=get(made,0)=="0" and out=="7\n" and srcout==out and str_contains(said,"does not compile")==false
-  %w~["wall","cpu","peak","read","faults"]{
-    ?str_contains(said,w)==false{good=false}
-  }
+  good:=get(made,0)=="0" and out=="7\n" and srcout==out
+  head:=get(str_split(said,"\n"),0)
+  ?head!=get(str_split(ofsrc,"\n"),0){good=false}
+  %w~["wall","cpu","peak","read","faults"]{?str_contains(head,w)==false{good=false}}
+  f:=row(said,"file")
+  ?len(f)!=9 or len(row(ofsrc,"file"))!=9{good=false}:{%k~range(1,9){?number(get(f,k))==false{good=false}}}
   k:=sys.remove_tree(d)
   ?good{print("ok")}:{print(said)}
 }

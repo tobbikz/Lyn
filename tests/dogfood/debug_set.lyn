@@ -1,15 +1,22 @@
 // expect: ok
 // #1016: lyn debug can set a local of the same type and continue with the new value. A value of another type is refused and the old value stays.
+// Any local of the call, not only the last one made (dbg_find).
 m/debug_set
 i/sys
 i/proc
+f/count(s:S,w:S)>I{^len(str_split(s,w))-1}
 f/main()>U/io,fs{
   me:=sys.full("/proc/self/exe")
   d:=sys.own_tmp("debug_set")
   file:=sys.join(d,"a.lyn")
   t:=write_file(file,"m/a\nf/main()>U/io{\n  n:=0\n  n=n+1\n  print(n)\n}\n")
   said:=get(proc.run([me,"debug",file],[],"n\nn\nset n 4\np n\nset n \"x\"\np n\nc\n",20000),1)
-  good:=str_contains(said,"n = 4") and str_contains(said,"stays") and str_contains(said,"5\n")
+  good:=count(said,"n = 4")==2 and str_contains(said,"stays") and str_contains(said,"5\n")
+  /// n is not the last name made: m comes after it
+  two:=sys.join(d,"two.lyn")
+  t=write_file(two,"m/two\nf/main()>U/io{\n  n:=1\n  m:=10\n  print(n+m)\n}\n")
+  s2:=get(proc.run([me,"debug",two],[],"b 5\nc\nset n 7\np n\nc\n",20000),1)
+  good=good and str_contains(s2,"n = 7") and str_contains(s2,"17\n") and str_contains(s2,"no variable")==false
   k:=sys.remove_tree(d)
-  ?good{print("ok")}:{print(said)}
+  ?good{print("ok")}:{print(str_join([said,s2],"\n---\n"))}
 }

@@ -146,8 +146,11 @@ line per active call.
 
 Debugger commands: `s` step, `n` next, `c` continue, `b LINE|FN`, `l` locals,
 `p NAME`, `t` calls, `q` quit. An empty line repeats the last one.
-`b LINE COND` stops on that line only when `COND` is true. `COND` uses the locals of that stop, and a condition that is not yes or no is refused.
-`set NAME VALUE` changes a local of the same type. A value of another type is refused, and the old value stays.
+`b LINE COND` stops on that line only when `COND` is true, in a loop only on the turns where it is. `COND` is `NAME OP VALUE`: any local of that
+call, `==` `!=` `<` `<=` `>` `>=` for a number, `==` `!=` for a text (`"ab"`) or a yes/no (`true`, `false`). A condition that is not yes or no
+(an unknown name, a number against `true`, `<` on texts) is refused: it says so, and stops there so that the stop is not lost.
+`set NAME VALUE` changes a local of the call that is a number, a text or a yes/no, to a value of the same type, and the run goes on with it in the
+same machine code. A value of another type is refused, and the old value stays.
 
 In the debugger `m` prints time, memory, disk and collector totals, and `w` prints what
 each step cost. They include the network: bytes in and out and connections, also those of the process that does TLS.
