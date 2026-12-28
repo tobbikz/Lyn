@@ -1,0 +1,41 @@
+// expect: ok
+// #1042: lyn qa prints the peak memory of the suite, and the pass and fail counts stay.
+// #1055: a failed test prints its own peak memory, in the block that names it. A passed test does not print that row.
+m/qa_peak
+i/sys
+i/proc
+/// the tenths of MB of the "  peak N.N MB" row of the block of name, or -1
+f/peak_of(out:S,name:S)>I{
+  at:=str_find(out,name)
+  ?at<0{^-1}
+  rest:=str_slice(out,at,str_len(out))
+  p:=str_find(rest,"  peak ")
+  nx:=str_find(str_slice(rest,1,str_len(rest)),"FAIL ")
+  ?p<0 or (nx>=0 and p>nx){^-1}
+  w:=str_slice(rest,p+7,str_len(rest))
+  parts:=str_split(get(str_split(w," "),0),".")
+  ?len(parts)!=2{^-1}
+  whole:=-1
+  #sys.int(get(parts,0)){Some(v)>{whole=v} None>{whole=-1}}
+  tenth:=-1
+  #sys.int(get(parts,1)){Some(v)>{tenth=v} None>{tenth=-1}}
+  ?whole<0 or tenth<0 or tenth>9{^-1}
+  ^whole*10+tenth
+}
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("qa_peak")
+  %old~sys.names_in(d){g:=sys.unlink(sys.below(d,old))}
+  t:=write_file(sys.join(d,"ok.lyn"),"// expect: 1\nm/ok\nf/main()>U/io{print(1)}\n")
+  pass:=get(proc.run([me,"qa",d],[],"",20000),1)
+  t=write_file(sys.join(d,"bad.lyn"),"// expect: nope\nm/bad\nf/main()>U/io{print(1)}\n")
+  t=write_file(sys.join(d,"big.lyn"),"// expect: nope\nm/big\nf/main()>U/io{\n  xs:=[]\n  %i~range(0,3000000){xs=push(xs,i)}\n  print(len(xs))\n}\n")
+  fail:=get(proc.run([me,"qa","-j","3",d],[],"",60000),1)
+  good:=str_contains(pass,"qa: 1 passed, 0 failed") and str_contains(pass,"qa: peak ") and str_contains(pass,"  peak ")==false
+  good=good and str_contains(fail,"qa: 1 passed, 2 failed") and str_contains(fail,"qa: peak ")
+  small:=peak_of(fail,"bad.lyn")
+  large:=peak_of(fail,"big.lyn")
+  good=good and small>0 and large>small+150
+  k:=sys.remove_tree(d)
+  ?good{print("ok")}:{print(str_join([pass,fail,str_int(small),str_int(large)],"\n"))}
+}
