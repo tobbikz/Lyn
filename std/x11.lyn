@@ -23,7 +23,7 @@ f/ci(n:S,a:L)>I/io,ffi{^ffi_int(ffi_sym(0,n),a)}
 f/g(h:I,o:I)>I/io{^ffi_get(h,o,8)}
 f/p(h:I,o:I,v:I)>I/io{^ffi_put(h,o,8,v)}
 f/u1(b:I,o:I)>I/io{^mem_be(b,o,1)}
-f/u2(b:I,o:I)>I/io{^mem_be(b,o,1)+mem_be(b,o+1,1)*256}
+f/u2(b:I,o:I)>I/io{^mem_le(b,o,2)}
 f/s2(b:I,o:I)>I/io{
   v:=u2(b,o)
   ?v>=32768{^v-65536}

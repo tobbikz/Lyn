@@ -24,7 +24,7 @@
 	.globl	jpackable, jpk, nat_grows, nat_pushi, nat_pushf
 	.globl	jrange, nat_packed, nat_getout_c
 	.globl	jem, jnewl, jhere, jjump, jindex, jcallq, jrel, je4, jt, jslot, juser, jres, jkit, jsign, jadd, jloopv, jwalk, jwrites, juses, jc_int
-	.globl	jc_flo, jk_range, jk_else, jp, jb, jline, jlined, jfast, jsp, jfix, jlab, jn, jv, jfn, jpass, jchg, jmul, jno, nat_ovf_c, nat_null_c, nat_div0_c
+	.globl	jc_flo, jk_range, jk_else, jp, jb, jline, jlined, jfast, jsp, jfix, jlab, jn, jv, jfn, jpass, jchg, jmul, jno, nat_ovf_c, nat_toint_c, nat_null_c, nat_div0_c
 	.set	RET, -88
 	.set	jdummy, run_loc_arr+16384	/* the line of a call that is deeper than there are lines */
 	.bss
@@ -209,6 +209,14 @@ jrel:	movq	%rdi, %rax			/* the distance to rdi, 4 bytes */
 	.macro	CALLS f
 	leaq	\f(%rip), %rdi
 	call	jcallq
+	.endm
+/* #796: lyn cover marks which way a branch went, from the code */
+	.macro	COVER f
+	cmpl	$0, cover_on(%rip)
+	je	77f
+	PTR	%rbx, 0xbf
+	CALLS	\f
+77:
 	.endm
 
 /* rax a number > into rax of what is made. With NUMC: rcx */
@@ -1523,6 +1531,11 @@ ji:
 	movq	(%rax), %rdi
 	call	jf
 	EM	0xf2,0x48,0x0f,0x2c,0xc0	/* cvttsd2si rax,xmm0 */
+	/* NaN or out of range gives -2^63: cmp rax,1; jno +24; movq rcx,xmm0; mov rdx,-2^63 as F; cmp rcx,rdx; jne E513 */
+	EM	0x48,0x83,0xf8,0x01,0x71,24,0x66,0x48,0x0f,0x7e,0xc1,0x48,0xba
+	EM	0,0,0,0,0,0,0xe0,0xc3,0x48,0x39,0xd1,0x0f,0x85
+	leaq	nat_toint_c(%rip), %rdi
+	call	jrel
 	jmp	.Lji_out
 .Lji_gen:
 	cmpl	$0, jpure(%rip)
@@ -3963,6 +3976,10 @@ jstmts:
 	je	1f
 	PTR	%rbx, 0xbf			/* lyn debug may stop here */
 	CALLS	dbg_stmt
+1:	cmpl	$0, cover_on(%rip)
+	je	1f
+	PTR	%rbx, 0xbf			/* #796: this statement ran */
+	CALLS	cover_stmt
 1:	call	jstep
 	movl	(%rbx), %eax
 	leaq	.Ljs_t(%rip), %rdx
@@ -5271,10 +5288,13 @@ jname:	pushq	%rax
 	call	jcond
 	KEEP	8
 	call	jzero
+	COVER	cover_yes
 	movq	32(%rbx), %rdi
 	movl	40(%rbx), %esi
 	call	jstmts
 	cmpq	$0, 48(%rbx)
+	jne	1f
+	cmpl	$0, cover_on(%rip)		/* the false way needs a place of its own: an else with nothing in it */
 	jne	1f
 	BACK	8
 	movl	%r13d, %edi
@@ -5290,6 +5310,7 @@ jname:	pushq	%rax
 	KEEP	8+SLOTS
 	BACK	8
 	call	jzero
+	COVER	cover_no
 	movq	48(%rbx), %rdi
 	movl	56(%rbx), %esi
 	call	jstmts
@@ -5317,6 +5338,21 @@ jname:	pushq	%rax
 	cmpl	jn(%rip), %ecx
 	jb	3b
 	jmp	.Ljs_done
+/* #796: under lyn cover a loop of % has its end apart from jbrk, the label that comes right after it: there the end is marked, and a
+ * break goes past that */
+	.type	jcovend, @function
+jcovend:
+	cmpl	$0, cover_on(%rip)
+	je	1f
+	jmp	jnewl
+1:	ret
+	.type	jcovout, @function
+jcovout:
+	movl	jbrk(%rip), %esi
+	cmpl	$0, cover_on(%rip)
+	je	1f
+	incl	%esi
+1:	ret
 /* do these statements end the function for sure? */
 jends:	testl	%esi, %esi
 	je	1f
@@ -5360,6 +5396,7 @@ jends:	testl	%esi, %esi
 	movl	%r14d, %edi
 	call	jhere
 	call	jzero
+	COVER	cover_yes
 	cmpl	$0, 72(%rbx)
 	jne	1f
 	call	jstep
@@ -5373,6 +5410,7 @@ jends:	testl	%esi, %esi
 	movl	%r14d, %esi
 	movl	$1, %edx
 	call	jcond
+	COVER	cover_no			/* false: a break goes past it, to jbrk */
 	movl	jbrk(%rip), %edi
 	call	jhere
 	popq	%rax
@@ -5465,6 +5503,7 @@ jends:	testl	%esi, %esi
 	movl	%eax, jcon(%rip)
 	call	jnewl
 	movl	%eax, jbrk(%rip)
+	call	jcovend
 	call	jnewl
 	pushq	%rax				/* again */
 	pushq	%rax
@@ -5474,7 +5513,7 @@ jends:	testl	%esi, %esi
 	JM	0x8b, 0, W
 	leaq	32(%r14), %rsi
 	JM	0x3b, 0
-	movl	jbrk(%rip), %esi
+	call	jcovout
 	movl	$13, %eax
 	call	jjump
 	cmpl	$0, jforp(%rip)
@@ -5548,6 +5587,7 @@ jends:	testl	%esi, %esi
 	movl	%eax, jcon(%rip)
 	call	jnewl
 	movl	%eax, jbrk(%rip)
+	call	jcovend
 	call	jnewl
 	pushq	%rax
 	pushq	%rax
@@ -5569,7 +5609,7 @@ jends:	testl	%esi, %esi
 	leaq	8(%rax), %rsi
 	movl	%esi, 8(%rsp)
 	JM	0x3b, 0, W
-	movl	jbrk(%rip), %esi
+	call	jcovout
 	movl	$13, %eax
 	call	jjump
 	movl	jlined(%rip), %eax
@@ -5593,7 +5633,7 @@ jends:	testl	%esi, %esi
 	JM	0x8b, 0, W
 	leaq	8(%r14), %rsi
 	JM	0x3b, 0, W
-	movl	jbrk(%rip), %esi
+	call	jcovout
 	movl	$13, %eax
 	call	jjump
 	movl	%r13d, %eax
@@ -5615,6 +5655,7 @@ jends:	testl	%esi, %esi
 22:	movl	$0, 8(%rsp)
 2:
 	call	jzero
+	COVER	cover_yes
 	cmpl	$0, 72(%rbx)
 	jne	1f
 	call	jstep
@@ -5650,7 +5691,13 @@ jends:	testl	%esi, %esi
 	popq	%rcx
 	movl	$-1, %eax
 	call	jjump
-4:	movl	jbrk(%rip), %edi
+4:	cmpl	$0, cover_on(%rip)		/* the things ran out: here, and a break goes past it */
+	je	5f
+	movl	jbrk(%rip), %edi
+	incl	%edi
+	call	jhere
+	COVER	cover_no
+5:	movl	jbrk(%rip), %edi
 	call	jhere
 	BACK	24
 	movl	%r13d, %eax			/* it is not seen after the loop */
@@ -5787,7 +5834,13 @@ jends:	testl	%esi, %esi
 	pushq	%rax
 	pushq	%rax
 8:	call	jzero
-	movq	88(%rbx), %rax
+	cmpl	$0, cover_on(%rip)
+	je	84f
+	movq	80(%rbx), %rax
+	movq	(%rax,%r13,8), %rax
+	PTR	%rax, 0xbf			/* this arm was taken */
+	CALLS	cover_arm
+84:	movq	88(%rbx), %rax
 	movq	96(%rbx), %rcx
 	movq	(%rax,%r13,8), %rdi
 	movl	(%rcx,%r13,4), %esi
@@ -6044,6 +6097,8 @@ jfastloop:
 	movl	jfix(%rip), %eax
 	movl	%eax, jbefore+8(%rip)
 	cmpl	$0, prof_on(%rip)
+	jne	3f
+	cmpl	$0, cover_on(%rip)
 	jne	3f
 	cmpl	$0, opt_off(%rip)
 	jne	3f
@@ -7048,6 +7103,7 @@ jcompile1:
 	jne	.Ljc_usual
 	movl	dbg_on(%rip), %eax
 	orl	prof_on(%rip), %eax
+	orl	cover_on(%rip), %eax
 	orl	opt_off(%rip), %eax
 	orb	72(%rbx), %al
 	jne	.Ljc_usual
@@ -8608,6 +8664,7 @@ nat_env:					/* the env stack is made by the first that pushes */
 	.text
 	.endm
 	DIE	nat_ovf, "E513: integer overflow"
+	DIE	nat_toint, "E513: integer overflow: to_int of an F that is NaN or out of the I range"
 	DIE	nat_null, "ffi: null pointer"
 	DIE	nat_noaddr, "ffi: null address (missing library or symbol?)"
 nat_nolist:					/* eax what it is */
@@ -8631,6 +8688,8 @@ nat_full: andq	$-16, %rsp
 /* the same from fast code */
 nat_ovf_c: call	nat_sync
 	jmp	nat_ovf
+nat_toint_c: call	nat_sync
+	jmp	nat_toint
 nat_div0_c: call nat_sync
 	jmp	nat_div0
 nat_getout_c: call nat_sync
@@ -9272,7 +9331,7 @@ nq_toofar: .string "E324: == of two values with more than 20000 one inside of th
 	.comm	nq_deep, 4, 4
 
 /* rdi where, rsi rdx two values, ecx the sign */
-	.globl	nat_bin, nat_ovf
+	.globl	nat_bin, nat_ovf, nat_toint
 	.type	nat_bin, @function
 nat_bin:
 	pushq	%rbx

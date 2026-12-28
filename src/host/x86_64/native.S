@@ -12,8 +12,11 @@ native_try:
 	movl	%edi, %r13d
 	movq	%rsi, %r12
 	movq	%rsi, gc_base(%rip)		/* argv lies above every frame */
+	call	net_stat_arm			/* #633: lyn stat asks this run for its network */
 	cmpq	$0, self_off(%rip)		/* a program made by --alone: all that follows are its arguments */
 	je	1f
+	movl	%r13d, %edi
+	movq	%r12, %rsi
 	call	self_begin
 	leaq	8(%r12), %rax
 	movq	%rax, tx_argv(%rip)
@@ -60,6 +63,12 @@ native_try:
 	movq	%rbx, %rdi
 	call	qcmp
 	leaq	lyn_stat_main(%rip), %rdx
+	testl	%eax, %eax
+	je	.Ltool
+	leaq	n_guide(%rip), %rsi		/* #726: the cards are inside, no file is read */
+	movq	%rbx, %rdi
+	call	qcmp
+	leaq	lyn_guide_main(%rip), %rdx
 	testl	%eax, %eax
 	jne	.Lntool
 .Ltool:
@@ -283,6 +292,7 @@ n_tcmd:	.string	"tools/cmd/"
 n_aot:	.string	"--aot"
 n_cmdfmt: .string	"%s/tools/cmd/%s.lyn"
 n_stat:	.string	"stat"
+n_guide: .string	"guide"
 n_build: .string	"--build"
 n_eval:	.string	"--eval"
 n_o:	.string	"-o"

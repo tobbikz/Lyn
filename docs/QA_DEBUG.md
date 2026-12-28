@@ -2,10 +2,12 @@
 
 ```bash
 lyn build                        # for this system, by itself (--windows, --linux: for the other one): std/x86.lyn assembles and links; src/lyn.txt says what goes in
+lyn build -g                     # the same with the names of its functions (.symtab), so gdb and perf see them; some 50 of each 100 larger
 lyn install                      # to ~/.local, whole: lib/lyn and bin/lyn. Another place: lyn install /opt/lyn
-lyn qa                           # every test under $LYN_ROOT/tests, in parallel
+lyn qa                           # every test under $LYN_ROOT/tests, in parallel. Then it prints the peak memory of the suite. A failed test also prints its own peak
 lyn qa -k 553 -t 5 -j 2 tests    # filter by path text, seconds per run, jobs
-lyn grep [-ivwnclqhrEFo] PATTERN [PATH...]  
+lyn qa --failed --slowest --repeat 2 --json   # last failures, the ten slowest, each test N times, JSON
+lyn grep [-ivwnclqhrEFo] [-m N] [-A N] [-B N] [-C N] PATTERN [PATH...]   # -A -B -C and -- between groups as GNU grep
 lyn code app.lyn FN              # the machine code of one function, with its Lyn lines
 lyn debug app.lyn                # stop at the first statement
 lyn debug app.lyn 42 util_fn     # stop at line 42 and on entry to util_fn; after -- the arguments of the program
@@ -20,7 +22,7 @@ It takes half a second and needs a Lyn that runs, of any version since 2026-12-2
 | `lyn FILE [ARG...]`, `lyn --eval FILE` | each function becomes x86-64 machine code inside the process at its first call (`src/host/x86_64/jit.S`). No file on disk |
 | `lyn --aot FILE -o OUT`, `lyn --alone FILE OUT` | one file with this binary and the program, its machine code included. It takes its own arguments and does not need `lyn`: what `http_get`, `html_eval`, `css_eval` and `std/gui.lyn` start is inside too, when it is used (`html_eval` 0.2 MB, `http_get` 10). `E331` is a program that was asked to be Lyn, and is not |
 
-There is no interpreter. What cannot become machine code is an error. `lyn debug` and `lyn prof` run the same machine code; while they do, the
+There is no interpreter. What cannot become machine code is an error. `lyn debug`, `lyn prof` and `lyn cover` run the same machine code; while they do, the
 functions of only numbers use the usual form, so that every value can be seen.
 
 A function of a module goes before one of the language with the same name, any of them, `print` too, but only in that module: the others go on with the one of the language,
@@ -41,6 +43,26 @@ Lyn does not have, or a text that is not closed, nothing more of that file is re
 
 `E300` a function that does not exist · `E303` a wrong number of arguments, built-ins too · `E304` `break` or `continue` outside of a loop ·
 `E311` an effect (`/io`, `/fs`, `/net`) that a called function has and this one does not declare, or a name that nothing gives a value to.
+When it is an effect, the next line says how to write it everywhere at once. `lyn fix FILE` asks `--check` again and again, and each time writes the
+effect it asks for in the head of that function, until `--check` passes: so every caller that needs it gets it, up to `main`, and only those (a call
+that is only written in a comment or a text is none). `-n` says what it would write and writes nothing:
+
+```text
+$ lyn --check app.lyn
+lyn: E311: load needs / fs (in fn app.conf) at app.lyn:3
+  lyn fix FILE writes it in every function that needs it, up to main (lyn fix -n FILE: only says which)
+$ lyn fix -n app.lyn
+app.lyn:3  app.conf  / fs
+app.lyn:4  app.main  / fs
+2 effects; -n: nothing was written
+$ lyn fix app.lyn
+app.lyn:3  app.conf  / fs
+app.lyn:4  app.main  / fs
+2 effects written in 1 file
+```
+
+It works on a copy of FILE and the `.lyn` files beside it, and writes back only when `--check` passes at the end. When `--check` stops at a mistake
+that is not an effect, or the function is not in FILE nor beside it (std), nothing is written, it says why, and it exits 1.
 `E305` a field, or a method, that a record does not have, or of what is no record (a number, a list, a `Result` that nobody opened) · `E306` a record made without one of its fields · `E307` a field given twice ·
 `E308` a type or a record that nobody declares, or of a module that this one does not import. `Option` has one type, `Option[I]`, and `Result` two, `Result[I,S]`: what `Ok` carries and what `Err` does ·
 `E309` a field that gets a value of another type than the one it declares ·
@@ -87,6 +109,7 @@ an option and what nobody knows (json) can get what comes. `lyn --safe-check` sa
 each value (`E571`, `E572`).
 A whole number that is written where an `F` is declared is that `F`: `1`, `-3`, `2*3-1`, as an argument, in a field, in a list and as what a function gives, and
 so it is beside an `F` in `+ - * /` and comparisons: `2*x+1`. Anything else of type `I` is refused there (`E309`, `E310`, `E318`; a comparison knows both): `to_float(n)`.
+`to_int` and `to_float` take an `I` or an `F`. `to_int` of an `F` goes toward zero; of NaN, or of one beyond the `I` range (as `1.0/0.0` or `2^63`), it stops with `E513: integer overflow: to_int of an F that is NaN or out of the I range`, as `+` does when it overflows: `-2^63` itself is an `I`. A text is not a number for them: `sys.int_or(s, otherwise)` and `sys.float_or(s, otherwise)` give the number in the text, or the one given when the text is not one. They read it as `sys.int` and `sys.float` do: `int_or(" 7", 0)` is 0, and so is one that does not fit in an `I`.
 `1/2*x` is refused too, because `1/2` is 0: `1.0/2`. `E317` is a written number that no `F` is, over 2^53. What nobody knows before it runs is not said:
 an `I` that gets to an `F` then (json, a function in a variable, a list with both) is made that `F` when it gets there.
 `E327` a match that has no case for something that can come: `Err`, `None`, one of the enum, or one inside of another as in `Some(Err(e))`. `_>{}` is for all that is left ·
@@ -102,7 +125,8 @@ program or HTML: the message says where it came from and by which functions it w
 nothing. `E343` a use that there is not, or a `V` that says none (`V[S]`): `path`, `sql`, `shell`, `program`, `html` and `url`. Also `lyn FILE` ends with them. [MARKS.md](MARKS.md) has all of it.
 Each of these messages has a program that shows it in `tests/dogfood/check_each_rule.lyn`, that fails when one has none.
 It compiles the whole file, also a module without `main`. `--aot` looks at all of it before it builds: what `--check` refuses is not built. `--check` never runs the program, and neither do `--safe-check`, that also follows who has each value in `main`,
-and `lyn --hot-patch BASE PATCH`, that says if BASE stands with the functions of PATCH in the place of its own, those of the same module and name.
+and `lyn --hot-patch BASE PATCH`, that says if BASE stands with the functions of PATCH in the place of its own, those of the same module and name. A function of the patch keeps the type that it gives, as it is written, also inside (`L[I]` is not `L[S]`):
+else it ends with `--hot-patch: `g` gives I in the base, and S in the patch` before anything runs.
 While it runs, `E515` is `get` outside of a list: it does not give 0 any more. Of what is no list, `null` and a text too, it is `E319`.
 `E319` and `E303` are of what runs too: each function of the language says what it wanted, in which argument, and what it got. `E517` is a value of the right type that
 cannot be: `quota_set(-1)`, a question of `sql_ask` with more marks than values. `E519`, that a program that was started did not start or ended badly.
@@ -139,6 +163,15 @@ A line of a test that begins with `qa-note: ` is not looked at: when the test pa
 messages the checker has and how many have no program that shows them. That test fails with more than 0, so a new rule comes with its program.
 
 `tests/language` has the language, `tests/dogfood` what programs of ours found, `tests/cmd` the commands. Benchmarks: `lyn bench`.
+`lyn bench --save` keeps every run of each program in `target/bench-base.txt` (`--base FILE` another one, `--dir DIR` other programs). `lyn bench --compare`
+says for each one `slower`, `faster` or `noise`, and ends with 1 when one is slower. A change is when all the runs of now are on one side of all the
+saved ones and the medians differ by more than 5 of each 100: with 5 and 5 runs that happens by chance 2 times in 252, less than 1 in 100 (the last case
+of Mann-Whitney). Anything else is noise, so one slow run of a busy machine is not a change.
+`lyn lint FILE` reads words, not lines, one function at a time: a name made with `:=` that nothing reads (`x=1` gives, `p.x` is another x; a name that
+begins with `_` is never said), what comes after `^` or `exit(` before the `}` of its block, and a call alone in its line whose result is known and is not
+`U` (a function of the file, of a module of `i/`, or `str_len`, `push` and the others that only give). Where it does not know, it says nothing.
+`lyn guide` and `lyn guide TOPIC` print one card that is inside the binary (`src/host/x86_64/guide.S`): no network, no checkout, no file is read. Each
+`Example:` of a card runs in `tests/cmd/guide.lyn` and has to print its `Prints:`.
 
 ## Errors
 
@@ -147,6 +180,15 @@ line per active call.
 
 Debugger commands: `s` step, `n` next, `c` continue, `b LINE|FN`, `l` locals,
 `p NAME`, `t` calls, `q` quit. An empty line repeats the last one.
+`b LINE COND` stops on that line only when `COND` is true, in a loop only on the turns where it is. `COND` is `NAME OP VALUE`: any local of that
+call, `==` `!=` `<` `<=` `>` `>=` for a number, `==` `!=` for a text (`"ab"`) or a yes/no (`true`, `false`). A condition that is not yes or no
+(an unknown name, a number against `true`, `<` on texts) is refused: it says so, and stops there so that the stop is not lost.
+`set NAME VALUE` changes a local of the call to a value of the same type, and the run goes on with it in the same machine code. VALUE is a number,
+a text (`"ab"`), `true` or `false`, or for a list, a Float, a record, `Some`/`None`, a map or a Ten the JSON that `p` prints: `set xs [4,5]`, `set f 3`
+(a Float 3.0), `set p {"y":"b","x":7}` (the names of the record, in any order), `set o null`, `set m {"b":9}`, `set t [5,6,7,8.5]` (as many numbers, so the
+shape stays). Each thing is checked against the old value: what a list holds against its first thing, a map against its first value. A value of another
+type is refused, and the old value stays: `n stays: the value is of another type`, also `set n 2.5` for a whole number. An empty list or map, and `None`,
+do not say the type of what they hold, so a new value for them is refused (`e stays: it is empty or None here, ...`); `[]`, `{}` and `null` are taken.
 
 In the debugger `m` prints time, memory, disk and collector totals, and `w` prints what
 each step cost. They include the network: bytes in and out and connections, also those of the process that does TLS.
@@ -155,8 +197,32 @@ each step cost. They include the network: bytes in and out and connections, also
 
 ```bash
 lyn prof app.lyn [ARGS]   # totals, then functions and lines by CPU time
-lyn stat [-n 5] app.lyn   # in the process, build, and the built file: wall, cpu, peak memory, disk, faults
+lyn profcmp a.lyn [b.lyn] # bytes allocated by each function in two runs, and where they differ
+lyn cover [-a] app.lyn    # the lines that ran, and the ways of each branch that were taken
+lyn stat [-n 5] app.lyn   # in the process, build, and the built file: wall, cpu, peak memory, disk, faults, network
+lyn stat app             # a program already made with --aot: the same columns
+lyn answer [-t S] [-i FILE|-] A B [ARG...]   # runs both with the same arguments and input, and says the first different answer
 ```
+
+Each row of `lyn stat` has a `network` row under it: KB in, KB out (three decimals: 12 bytes are `0.012 KB`) and connections. A connection counts
+when it came: `connect` gives 0, or one that `net.dial` starts without waiting is then `0` in `getsockopt(SO_ERROR)`. One that is refused does not count.
+`lyn prof` and the debugger count the same way.
+
+`lyn answer A B one two` prints `inputs: one two, and the same empty standard input for both`, runs `lyn A one two` and `lyn B one two`,
+and then `no difference` (exit 0), or each answer that is not the same (exit 1): `output differs at line 2: two | TWO`, `errors differs at line 1: ...`,
+`exit differs: 3 | 4`. In the errors, the path of each program is `PROGRAM`, so that the same error in two files is the same answer.
+A file that is not there is exit 2. `-i FILE` gives both the same standard input (`-i -` that of `lyn answer`): `inputs: one, and the same standard input
+(6 bytes) for both`. Each has 30 s (`-t S`, `-t 0` no limit); one that does not end is stopped, and that is its answer: `B.lyn did not end in 1 s`.
+When neither ends: `neither ended in 1 s: there is no answer to compare`, exit 2. The outputs go to files and are compared byte by byte, and only
+when they differ read a line at a time: 78 MB a side take 21 MB, as 20 do. A 0 byte in a line is shown `\0`; when the only difference is a 0 against
+the text `\0`, the answer is `output differs at byte 2`.
+
+`lyn qa` keeps the failures of each run in `$LYN_ROOT/target/qa-failed`, one real path a line, with `\` written `\\` and a new line `\n`
+(`LYN_QA_STATE=FILE` for another file). `--failed` runs only those, by any way to them: after `lyn qa tests`, `lyn qa --failed /abs/tests` finds them.
+When none were kept it says `qa: no failures were kept from the last run` and passes.
+`--json` prints one object, `{"passed":1,"failed":1,"runs":2,"ms":3,"jobs":2,"failures":["a/b.lyn"],"why":["[run] exit 0, got:\u000ano"]}`:
+`why` is what each failure gave, in the order of `failures`. `"` and `\` are written `\"` and `\\`, and a byte below 32 `\u00XX`.
+`--repeat N` runs each test N times and stops a test at its first failure. `--slowest` prints the ten slowest tests with their time.
 
 `LYN_OPT=0 lyn FILE` runs a program without the optimizer (`opt.S`, `recs.S`, and lists and texts that only one variable has): the code of `jit.S` as
 `lyn debug` has it, and only the output of the program. It is to compare both, and to go on when the optimizer is wrong; loops take several times as long. It says
@@ -164,7 +230,34 @@ how code is made: a file of `--aot` and the image of a command have theirs alrea
 
 `lyn debug` and `lyn prof` use the code of `jit.S`, a line at a time, not that of the optimizer (`opt.S`): `lyn stat` measures what really runs.
 
-`lyn prof` samples CPU time about every millisecond; calls and allocated bytes are exact.
+`lyn prof` samples CPU time about every millisecond; calls and allocated bytes are exact. The column `allocated` is the bytes each function
+allocated: values, texts, what grows where it is, and `ffi_mem`. The table shows 15 functions; `LYN_PROF_ALLOC=1 lyn prof app.lyn` also writes a line
+`lyn-prof-alloc<TAB>BYTES<TAB>module.function` for each function that ran, always in the same order.
+
+`lyn profcmp` compares those lines of two runs: two programs, two reports saved with `LYN_PROF_ALLOC=1 lyn prof app.lyn > before.txt 2>&1`, or one of each.
+With one program it runs it twice. CPU time is sampled, so it is not compared. Exit 0 when they are the same, 1 when they differ, 2 when a run fails:
+
+```text
+$ lyn profcmp a1.lyn a2.lyn
+         first        second    difference  function
+         59840        121792        +61952  app.rows
+             0             0             0  app.main
+differ in 1 of 2 functions
+```
+
+`lyn cover FILE [ARGS]` runs the program (what it prints comes first), then says for FILE and the `.lyn` files beside it (`-a`: every file, std too)
+the lines that ran and the ways of each branch that were taken. A line counts when a statement begins on it (`}` and the head of a function do not).
+The ways: `?` and `@` true and false, `%` its body and its end (the things ran out: a `break` is not that end), `#` each arm. They are marked where the
+program goes, so the two ways of `?x<0{^0-1}:{^1}` on one line are apart; two branches on one line are `3(1)` and `3(2)`. Exit 1 when the program did
+not end well (the coverage is said all the same):
+
+```text
+$ lyn cover cov.lyn
+1
+1
+cov.lyn  lines 2 of 2 (100%)  branches 3 of 4 (75%)
+  ways not taken: 3 true
+```
 `disk` is what reached the device; `files` also counts cached reads, pipes and the terminal.
 
 ## Memory
@@ -268,8 +361,9 @@ f/main()>U/io{print("hello")}
 ## Commands written in Lyn
 
 `lyn help` lists them: `as build install cat ls cp mv rm mkdir touch head tail wc sort uniq find tree du tee cmp
-pwd which env sleep date echo printf seq basename dirname sh stty tput clear seed gui unpack bench`. Each is one file in `tools/cmd`; a new
-command is a new file, and `lyn NAME` runs it. An option they do not know is an error, never ignored. `std/sys.lyn` is the only one that knows the system.
+pwd which env sleep date echo printf seq basename dirname sh stty tput clear seed gui unpack bench lint`. Each is one file in `tools/cmd`; a new
+command is a new file, and `lyn NAME` runs it. `lyn help NAME` prints the first `///` lines of that file: its options, and where it is not as GNU
+(`grep -r` does not go into hidden folders). An option they do not know is an error, never ignored. `std/sys.lyn` is the only one that knows the system.
 
 ```bash
 lyn cat > notes.txt <<'EOF'
@@ -287,6 +381,14 @@ start decides: `ls`, `sort` and `find` are faster than those of GNU (0.78 to 0.9
 an image was not used. They start without `--check`: `tests/cmd/bulk.lyn` checks them all. `sort` goes by bytes, as with `LC_ALL=C`.
 
 `lyn sh` is a shell: pipes, `&&`, `for`, `while`, `case`, functions, `<<`, `$((..))`, its files as `#!`. 82 texts give the same as `dash`.
+`trap ACTION EXIT` (or `0`) runs ACTION once when the shell ends, also by `exit` or `set -e`. A second one takes the place of the first, `trap - EXIT`
+takes it away, and `trap` alone prints them all as `trap -- 'ACTION' NAME`. `trap ACTION TERM WINCH 28 RTMIN+3` (signals 1 to 64, by name, with `SIG` or not,
+or number; 34 to 64 are `RTMIN`, `RTMIN+1`.. `RTMAX-1`, `RTMAX`, as bash names them) runs ACTION when the signal comes, after the command that runs then, and goes on; `trap '' TERM` lets it go by, `trap - TERM` and `trap 15` take it back.
+A program that the shell starts has them as they were, not the actions. A subshell prints those of its shell, runs only its own, and its own EXIT when it ends;
+`$$` in it is that of the shell. `KILL` and `STOP` no process can hold; those of a fault (ILL TRAP BUS FPE SEGV SYS) are not held, because Linux ends a
+process at once when a held one comes from a real fault; 32 and 33 the C library keeps for its threads: `sh: trap: SEGV is no signal that a trap can hold: ...`,
+and 1. On Windows only EXIT: Windows has no signals.
+`kill` takes `-NAME`, `-SIGNAME`, `-N` and `-s NAME`, 0 to 64; one that it does not know is `sh: kill: X is no signal: ...` and 1, and nothing is sent.
 On Windows it is what `sh` and `/bin/sh` are, for programs of Lyn, and the other commands are `/usr/bin/NAME` there. A program made with `--aot`
 has them when a Lyn started it.
 
@@ -304,7 +406,11 @@ are given, and nobody looks whether they are right:
 - `ffi_get`, `ffi_put`, `ffi_str`, `ffi_free`, `ffi_call` and what `ffi_call` calls; `mem_be`, `mem_ints`, `mem_xor` and all the others with `mem_` and an address.
 - `ffi_mem(n)` gives 0 when there is no memory for n bytes, or n is less than 0: look at it. What it gives is not collected: `ffi_free` it, once.
 - A wrong address may end the program, and it may also read or change something else of it, without a word. Only the first one is seen.
-- `ffi_get` of 1 byte is 0 to 255. Of 2 and 4 it may be less than 0, as in C; `mem_be` never is, up to 7 bytes.
+- `ffi_get` of 1 byte is 0 to 255. Of 2 and 4 it may be less than 0, as in C; `mem_be` and `mem_le` never are, up to 7 bytes.
+- `mem_be(ptr, off, size)` reads with the highest byte first, `mem_le` with the lowest. `mem_put_be` and `mem_put_le` write the same way and give the pointer.
+  The size is any width from 1 to 8, 3 and 6 too; another one, or address 0, ends the program with `E517: mem: the size must be 1 to 8` or `E517: mem: null address`.
+  A number below 0 is written as C writes it, and one that does not fit loses its highest bytes. `tls`, `pqc`, `net`, `ip` and `x11` use them, not loops of their own.
+  Like `ffi_get` and `ffi_put`, they do not know how big the memory is: `off + size` past the end of an `ffi_mem` is not caught.
 - What is looked at: that a size is 1, 2, 4 or 8, how many arguments there are, and their kinds.
 
 When it ends the program: `lyn: internal error: signal 11 (in fn app.load) at app.lyn:12`, one `called from` line for each active call, and exit 139. The

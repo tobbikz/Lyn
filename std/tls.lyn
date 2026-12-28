@@ -27,14 +27,7 @@ f/g(h:I,o:I)>I/io{^ffi_get(h,o,8)}
 f/p(h:I,o:I,v:I)>I/io{^ffi_put(h,o,8,v)}
 /// big-endian number of k bytes
 f/be(b:I,at:I,k:I,v0:I)>I/io{
-  v:=v0
-  i:=k-1
-  r:=0
-  @i>=0{
-    r=ffi_put(b,at+i,1,v-v/256*256)
-    v=v/256
-    i=i-1
-  }
+  r:=mem_put_be(b,at,k,v0)
   ^at+k
 }
 
