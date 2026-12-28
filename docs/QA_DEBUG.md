@@ -3,7 +3,7 @@
 ```bash
 lyn build                        # for this system, by itself (--windows, --linux: for the other one): std/x86.lyn assembles and links; src/lyn.txt says what goes in
 lyn install                      # to ~/.local, whole: lib/lyn and bin/lyn. Another place: lyn install /opt/lyn
-lyn qa                           # every test under $LYN_ROOT/tests, in parallel
+lyn qa                           # every test under $LYN_ROOT/tests, in parallel. Then it prints the peak memory of the suite. A failed test also prints its own peak
 lyn qa -k 553 -t 5 -j 2 tests    # filter by path text, seconds per run, jobs
 lyn grep [-ivwnclqhrEFo] PATTERN [PATH...]  
 lyn debug app.lyn                # stop at the first statement
@@ -146,6 +146,15 @@ line per active call.
 
 Debugger commands: `s` step, `n` next, `c` continue, `b LINE|FN`, `l` locals,
 `p NAME`, `t` calls, `q` quit. An empty line repeats the last one.
+`b LINE COND` stops on that line only when `COND` is true, in a loop only on the turns where it is. `COND` is `NAME OP VALUE`: any local of that
+call, `==` `!=` `<` `<=` `>` `>=` for a number, `==` `!=` for a text (`"ab"`) or a yes/no (`true`, `false`). A condition that is not yes or no
+(an unknown name, a number against `true`, `<` on texts) is refused: it says so, and stops there so that the stop is not lost.
+`set NAME VALUE` changes a local of the call to a value of the same type, and the run goes on with it in the same machine code. VALUE is a number,
+a text (`"ab"`), `true` or `false`, or for a list, a Float, a record, `Some`/`None`, a map or a Ten the JSON that `p` prints: `set xs [4,5]`, `set f 3`
+(a Float 3.0), `set p {"y":"b","x":7}` (the names of the record, in any order), `set o null`, `set m {"b":9}`, `set t [5,6,7,8.5]` (as many numbers, so the
+shape stays). Each thing is checked against the old value: what a list holds against its first thing, a map against its first value. A value of another
+type is refused, and the old value stays: `n stays: the value is of another type`, also `set n 2.5` for a whole number. An empty list or map, and `None`,
+do not say the type of what they hold, so a new value for them is refused (`e stays: it is empty or None here, ...`); `[]`, `{}` and `null` are taken.
 
 In the debugger `m` prints time, memory, disk and collector totals, and `w` prints what
 each step cost. They include the network: bytes in and out and connections, also those of the process that does TLS.
@@ -155,6 +164,7 @@ each step cost. They include the network: bytes in and out and connections, also
 ```bash
 lyn prof app.lyn [ARGS]   # totals, then functions and lines by CPU time
 lyn stat [-n 5] app.lyn   # in the process, build, and the built file: wall, cpu, peak memory, disk, faults
+lyn stat app             # a program already made with --aot: the same columns
 ```
 
 `LYN_OPT=0 lyn FILE` runs a program without the optimizer (`opt.S`, `recs.S`, and lists and texts that only one variable has): the code of `jit.S` as
