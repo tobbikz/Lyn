@@ -13,7 +13,10 @@ f/main()>U/io,fs{
     ?s=="--windows"{win=true}:{?s=="--linux"{win=false}:{given=push(given,s)}}
   }
   known:=sys.known(given,"g","")
-  ?str_contains(sys.flags(known),"g")==true{x86.ask_names()}
+  ?str_contains(sys.flags(known),"g")==true{
+    ?win==true{r:=sys.fail("-g is only for Linux: a Windows program would have no names")}
+    x86.ask_names()
+  }
   p:=sys.names(known,"")
   ?file_exists("src/lyn.txt")==false{r:=sys.fail("run it in the folder of Lyn, where src/lyn.txt is")}
   out:="target/debug/lyn"
