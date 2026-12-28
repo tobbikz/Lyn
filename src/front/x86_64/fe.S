@@ -10975,6 +10975,8 @@ main:
 	/* all of its functions are made: names that are nobody's are seen there */
 	leaq	32(%rsp), %rdi
 	call	vn_run
+	movq	16(%r12), %rdi
+	call	capsule_notice
 	leaq	.LC257(%rip), %rdi
 	call	puts@PLT
 	movq	176(%rsp), %rbp
@@ -11191,3 +11193,158 @@ lx_kinds:				/* each byte: 8 letter or digit, 1024 letter, 2048 digit */
 	.fill	26, 2, 1032
 	.fill	133, 2, 0
 	.text
+
+/* lyn --check FILE: each line "/// capsule YYYY-MM-DD REASON" of FILE whose day has come (LYN_DATE, or the day of the clock here)
+   is a notice on stderr, not an error: the check goes on and says check ok (#984; lyn capsule lists them all) */
+	.section	.rodata.str1.1
+.Lcap_env:	.string	"LYN_DATE"
+.Lcap_r:	.string	"r"
+.Lcap_day:	.string	"%Y-%m-%d"
+.Lcap_pre:	.string	"/// capsule "
+.Lcap_nl:	.string	"\n"
+.Lcap_none:	.string	"no reason written"
+.Lcap_msg:	.string	"notice: %s:%d: the capsule of %.10s has come: %.*s (not an error; lyn capsule lists them all)\n"
+	.text
+	.globl	capsule_notice
+capsule_notice:
+	pushq	%rbp
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	pushq	%r15
+	subq	$136, %rsp
+	movq	%rdi, %r12
+	leaq	.Lcap_env(%rip), %rdi
+	call	getenv@PLT
+	testq	%rax, %rax
+	jne	.Lcap_have
+	xorl	%edi, %edi
+	call	time@PLT
+	movq	%rax, 0(%rsp)
+	movq	%rsp, %rdi
+	leaq	8(%rsp), %rsi
+	call	localtime_r@PLT
+	leaq	64(%rsp), %rdi
+	movl	$32, %esi
+	leaq	.Lcap_day(%rip), %rdx
+	leaq	8(%rsp), %rcx
+	call	strftime@PLT
+	leaq	64(%rsp), %rax
+.Lcap_have:
+	movq	%rax, %r15
+	movq	%r15, %rdi
+	call	strlen@PLT
+	cmpq	$10, %rax
+	jb	.Lcap_done
+	movq	%r12, %rdi
+	leaq	.Lcap_r(%rip), %rsi
+	call	fopen@PLT
+	testq	%rax, %rax
+	je	.Lcap_done
+	movq	%rax, %rbx
+	movl	$4096, %edi
+	call	malloc@PLT
+	movq	%rax, 96(%rsp)
+	movq	$1, 104(%rsp)
+	xorl	%r13d, %r13d
+	testq	%rax, %rax
+	je	.Lcap_end
+.Lcap_line:
+	movq	96(%rsp), %rdi
+	movl	$4096, %esi
+	movq	%rbx, %rdx
+	call	fgets@PLT
+	testq	%rax, %rax
+	je	.Lcap_end
+	movq	104(%rsp), %rbp
+	movq	96(%rsp), %rdi
+	movl	$10, %esi
+	call	strchr@PLT
+	xorl	%ecx, %ecx
+	testq	%rax, %rax
+	setne	%cl
+	movq	%rcx, 104(%rsp)
+	testq	%rbp, %rbp
+	je	.Lcap_line
+	addl	$1, %r13d
+	movq	96(%rsp), %rbp
+.Lcap_sp:
+	movzbl	(%rbp), %eax
+	cmpb	$32, %al
+	je	.Lcap_adv
+	cmpb	$9, %al
+	jne	.Lcap_pre_cmp
+.Lcap_adv:
+	addq	$1, %rbp
+	jmp	.Lcap_sp
+.Lcap_pre_cmp:
+	movq	%rbp, %rdi
+	leaq	.Lcap_pre(%rip), %rsi
+	movl	$12, %edx
+	call	strncmp@PLT
+	testl	%eax, %eax
+	jne	.Lcap_line
+	addq	$12, %rbp
+	xorl	%ecx, %ecx
+.Lcap_dig:
+	movzbl	(%rbp,%rcx), %eax
+	cmpl	$4, %ecx
+	je	.Lcap_dash
+	cmpl	$7, %ecx
+	je	.Lcap_dash
+	cmpb	$48, %al
+	jb	.Lcap_line
+	cmpb	$57, %al
+	ja	.Lcap_line
+	jmp	.Lcap_dig_next
+.Lcap_dash:
+	cmpb	$45, %al
+	jne	.Lcap_line
+.Lcap_dig_next:
+	addl	$1, %ecx
+	cmpl	$10, %ecx
+	jl	.Lcap_dig
+	movq	%rbp, %rdi
+	movq	%r15, %rsi
+	movl	$10, %edx
+	call	strncmp@PLT
+	testl	%eax, %eax
+	jg	.Lcap_line
+	leaq	10(%rbp), %r14
+	cmpb	$32, (%r14)
+	jne	.Lcap_say
+	addq	$1, %r14
+.Lcap_say:
+	movq	%r14, %rdi
+	leaq	.Lcap_nl(%rip), %rsi
+	call	strcspn@PLT
+	testq	%rax, %rax
+	jne	.Lcap_print
+	leaq	.Lcap_none(%rip), %r14
+	movl	$17, %eax
+.Lcap_print:
+	movq	%r14, 0(%rsp)
+	movq	stderr(%rip), %rdi
+	leaq	.Lcap_msg(%rip), %rsi
+	movq	%r12, %rdx
+	movl	%r13d, %ecx
+	movq	%rbp, %r8
+	movl	%eax, %r9d
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	jmp	.Lcap_line
+.Lcap_end:
+	movq	96(%rsp), %rdi
+	call	free@PLT
+	movq	%rbx, %rdi
+	call	fclose@PLT
+.Lcap_done:
+	addq	$136, %rsp
+	popq	%r15
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	popq	%rbp
+	ret

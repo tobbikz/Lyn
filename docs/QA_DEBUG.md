@@ -4,9 +4,9 @@
 lyn build                        # for this system, by itself (--windows, --linux: for the other one): std/x86.lyn assembles and links; src/lyn.txt says what goes in
 lyn install                      # to ~/.local, whole: lib/lyn and bin/lyn. Another place: lyn install /opt/lyn
 lyn qa                           # every test under $LYN_ROOT/tests, in parallel
-lyn capsule PATH                 # /// capsule DATE REASON. LYN_DATE is the fixed date of a test
+lyn capsule [--date D] PATH..    # every /// capsule YYYY-MM-DD REASON of the files and folders, by date; --check says one that has come (docs/CAPSULE.md)
 lyn save FILE VERSION TEXT       # refuse a save over a newer file and show both values
-lyn bait FILE VALUE              # name the function where a bait leaves. Only programs in Lyn
+lyn bait [--plant DATA] VALUE PROGRAM [ARG..]  # a false value among the data: the function where it left and its way; only programs in Lyn (docs/BAIT.md)
 lyn review OLD NEW               # files or folders: removed checks and erased tests first, each with file:line; never says safe (docs/REVIEW.md)
 lyn conf SCHEMA FILE...          # a configuration against its schema: file and line, closest name, secrets hidden (docs/CONF.md)
 lyn qa -k 553 -t 5 -j 2 tests    # filter by path text, seconds per run, jobs
@@ -176,6 +176,7 @@ how code is made: a file of `--aot` and the image of a command have theirs alrea
 Programs collect garbage (`src/host/x86_64/gc.S`), after 4 MB of it or as much as what lives. `LYN_GC_STRESS=1 lyn qa`
 collects on every allocation and poisons freed cells: run it after touching `jit.S`, `opt.S` or kits. What the collector never has to look at goes in the section `.bss.zz`.
 `LYN_MEMO=0` turns off the memory of answers of the functions that call themselves: to measure without it.
+`LYN_DATE=YYYY-MM-DD` is the day of `lyn --check` and `lyn capsule` for capsules (`/// capsule YYYY-MM-DD REASON`), instead of the day of the clock: tests give a fixed day. A capsule that has come is a notice on stderr, and the check stays `check ok`.
 
 The names of a map are looked for by a hash that goes with two numbers that each process takes from the system when it starts: names that come from outside
 cannot be chosen to make it slow (`tests/dogfood/map_names.lyn`). The order is the one in which they came. A big object of `json_parse` has the same index,

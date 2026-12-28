@@ -1,40 +1,157 @@
 m/capsule
 i/sys
-/// capsule PATH               list /// capsule DATE REASON. The date comes from LYN_DATE, or from the clock
-f/today()>S/io{
+/// capsule [--date YYYY-MM-DD] PATH..   every /// capsule YYYY-MM-DD REASON under the files and folders, by date, with what is left
+///                                       (docs/CAPSULE.md). The day is --date, or $LYN_DATE, or the day of the clock here
+/// A capsule that has come is a notice, not an error, here and in lyn --check. A date that is no day, or no reason, ends with 1
+f/today(given:S)>L[S]/io{
+  ?given!=""{^[given,"--date"]}
   d:=env_get("LYN_DATE")
-  ?d!=""{^d}
-  ^"today"
+  ?d!=""{^[d,"LYN_DATE"]}
+  ^[sys.time_text(sys.now(),"%Y-%m-%d"),"the clock"]
 }
-f/walk(path:S,day:S)>I/io,fs{
-  r:=0
-  ?sys.there(path)==false{^r}
-  ?file_exists(path)==true{
-    lines:=str_split(read_file(path),"\n")
-    i:=0
-    @i<len(lines){
-      line:=str_trim(get(lines,i))
-      ?str_find(line,"/// capsule ")==0{
-        rest:=str_slice(line,12,str_len(line))
-        sp:=str_find(rest," ")
-        date:=rest
-        reason:=rest
-        ?sp>0{
-          date=str_slice(rest,0,sp)
-          reason=str_slice(rest,sp+1,str_len(rest))
-        }
-        r=sys.line(str_join([path,date,reason]," "))
-        ?date<=day{r=sys.line(str_concat("due ",date))}
+f/whole(s:S)>I{
+  n:=-1
+  #sys.int(s){Some(v)>{n=v} None>{n=-1}}
+  ^n
+}
+/// days since 1970 of a day YYYY-MM-DD, or -1000000 when it is not one
+f/day_of(s:S)>I{
+  bad:=0-1000000
+  ?str_len(s)!=10{^bad}
+  ?str_slice(s,4,5)!="-" or str_slice(s,7,8)!="-"{^bad}
+  y:=whole(str_slice(s,0,4))
+  m:=whole(str_slice(s,5,7))
+  d:=whole(str_slice(s,8,10))
+  ?y<0 or m<1 or m>12 or d<1{^bad}
+  most:=31
+  ?m==4 or m==6 or m==9 or m==11{most=30}
+  ?m==2{
+    most=28
+    ?(y-y/4*4==0 and y-y/100*100!=0) or y-y/400*400==0{most=29}
+  }
+  ?d>most{^bad}
+  yy:=y
+  ?m<=2{yy=y-1}
+  era:=yy/400
+  yoe:=yy-era*400
+  mp:=m-3
+  ?m<=2{mp=m+9}
+  doy:=(153*mp+2)/5+d-1
+  ^era*146097+yoe*365+yoe/4-yoe/100+doy-719468
+}
+/// a name of a folder listing, below a path that was given
+f/inside(p:Tn[S])>V[S,path]{
+  assert(p!="" and str_contains(p,"/../")==false)
+  ^p
+}
+f/lyn_files(path:S)>L[S]/io,fs{
+  ?sys.is_dir(path)==false{^[path]}
+  out:=[]
+  %n~sys.names_in(path){
+    ?n!="." and n!=".." and n!=".git" and n!="target"{
+      p:=inside(sys.join(path,n))
+      ?sys.is_dir(p){%q~lyn_files(p){out=push(out,q)}}:{
+        ?str_len(n)>4 and str_slice(n,str_len(n)-4,str_len(n))==".lyn"{out=push(out,p)}
       }
+    }
+  }
+  ^out
+}
+/// each capsule of a file: "date\tfile\tline\treason"
+f/capsules(path:S)>L[S]/io,fs{
+  out:=[]
+  ln:=0
+  %raw~str_split(read_file(inside(path)),"\n"){
+    ln=ln+1
+    t:=str_trim(raw)
+    ?str_find(t,"/// capsule ")==0{
+      rest:=str_trim(str_slice(t,12,str_len(t)))
+      date:=rest
+      reason:=""
+      sp:=str_find(rest," ")
+      ?sp>0{
+        date=str_slice(rest,0,sp)
+        reason=str_trim(str_slice(rest,sp+1,str_len(rest)))
+      }
+      n:=str_int(ln)
+      @str_len(n)<9{n=str_concat("0",n)}
+      out=push(out,str_join([date,path,n,reason],"\t"))
+    }
+  }
+  ^out
+}
+f/sorted(xs:L[S])>L[S]{
+  out:=[]
+  %x~xs{
+    k:=len(out)
+    @k>0 and get(out,k-1)>x{k=k-1}
+    nxt:=[]
+    i:=0
+    %y~out{
+      ?i==k{nxt=push(nxt,x)}
+      nxt=push(nxt,y)
       i=i+1
     }
-    ^r
+    ?k==len(out){nxt=push(nxt,x)}
+    out=nxt
   }
-  ^r
+  ^out
+}
+f/left(n:I)>S{
+  ?n==0{^"has come: today"}
+  ?n<0{
+    ?n==-1{^"has come: 1 day ago"}
+    ^str_join(["has come: ",str_int(0-n)," days ago"],"")
+  }
+  ?n==1{^"in 1 day"}
+  ^str_join(["in ",str_int(n)," days"],"")
 }
 f/main()>U/io,fs{
   r:=0
   a:=args()
-  ?len(a)<1{r=sys.fail("capsule: a path")}
-  r=walk(get(a,0),today())
+  given:=""
+  paths:=[]
+  i:=0
+  @i<len(a){
+    x:=get(a,i)
+    ?x=="--date" and i+1<len(a){
+      given=get(a,i+1)
+      i=i+1
+    }:{paths=push(paths,x)}
+    i=i+1
+  }
+  ?len(paths)==0{r=sys.fail("usage: lyn capsule [--date YYYY-MM-DD] PATH..")}
+  td:=today(given)
+  now:=day_of(get(td,0))
+  ?now<-999999{r=sys.fail(str_join(["capsule: the day ",get(td,0)," (",get(td,1),") is not a day: YYYY-MM-DD"],""))}
+  all:=[]
+  %p~paths{
+    ?sys.there(p)==false{r=sys.fail(str_concat("capsule: there is nothing at ",p))}
+    %f~lyn_files(p){%c~capsules(f){all=push(all,c)}}
+  }
+  come:=0
+  wrong:=0
+  %c~sorted(all){
+    q:=str_split(c,"\t")
+    date:=get(q,0)
+    at:=str_join([get(q,1),":",str_int(whole(get(q,2)))],"")
+    reason:=get(q,3)
+    d:=day_of(date)
+    ?d<-999999{
+      wrong=wrong+1
+      r=sys.line(str_join([at,": wrong: ",date," is not a day (YYYY-MM-DD)"],""))
+    }:{
+      ?reason==""{
+        wrong=wrong+1
+        r=sys.line(str_join([at,": wrong: no reason after ",date],""))
+      }:{
+        ?d<=now{come=come+1}
+        r=sys.line(str_join([date,"  ",at,"  ",reason,"  (",left(d-now),")"],""))
+      }
+    }
+  }
+  verb:=" have come, "
+  ?come==1{verb=" has come, "}
+  r=sys.line(str_join([str_int(len(all))," capsules, ",str_int(come),verb,str_int(wrong)," wrong (the day is ",get(td,0),", from ",get(td,1),")"],""))
+  ?wrong>0{exit(1)}
 }
