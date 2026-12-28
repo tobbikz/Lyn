@@ -209,6 +209,13 @@ f/main()>U/io{n:=0@n<3{n=(n+1)}?n==3{print("looped")}:{print("fail")}}
 | `std/` | Library in Lyn: TLS, network, archives, the assembler (`x86.lyn`), … |
 | `tools/cmd/` | One file for each `lyn NAME` |
 
+`lyn new NAME` makes a project, whole or not at all, and writes nothing if `NAME` is already there: `README.md`, `main.lyn` (it only starts and calls `greet.hello`),
+`src/greet.lyn` (one module for each concern), `tests/greet.lyn` (one `.lyn` for each test, `lyn qa tests` runs them) and `tools/hello.lyn` (one file for each
+command). `i/greet` finds `src/greet.lyn` from any file of the project: the project is the nearest folder up with a `main.lyn`. `lyn guide projects` says why.
+
+`lyn code FILE NAME` prints the machine code of one function, 16 bytes a row, and the Lyn file and line where the code of each line begins; `NAME` may be
+`module.name` when more modules have it. It prints bytes, not the names of the instructions.
+
 ```mermaid
 flowchart TB
   FE[src/front] --> Host[src/host]

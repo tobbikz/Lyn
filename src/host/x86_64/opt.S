@@ -6638,6 +6638,8 @@ olines:
 	addl	obase(%rip), %r14d
 	shll	$2, %r14d
 	movl	%r14d, %r13d
+	movl	%edi, %eax			/* #1010: the code after these stores is of the innermost line */
+	call	code_mark
 1:	testl	%r12d, %r12d
 	jne	2f
 	cmpl	$0, oreg(%rip)
@@ -6678,6 +6680,8 @@ oline1:
 	movl	8(%rcx,%rsi), %r12d
 	addl	obase(%rip), %r12d
 	shll	$2, %r12d
+	movl	%edi, %eax
+	call	code_mark
 	EM	0x41,0xc7,0x45
 	movq	jp(%rip), %r11
 	movb	%r12b, (%r11)

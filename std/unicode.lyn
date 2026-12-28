@@ -1,0 +1,557 @@
+m/unicode
+i/hash
+i/pack
+i/unicode_data
+
+/// #821: Unicode 16.0 for every code point, in Lyn: the general category, case, and the four normal forms (UAX #15).
+///   u := unicode.tables()            the data of std/unicode_data.lyn, made once (some ms); unicode.free(u)
+///   unicode.category(u,cp)           Lu Ll Lt Lm Lo Mn Mc Me Nd Nl No Pc Pd Ps Pe Pi Pf Po Sm Sc Sk So Zs Zl Zp Cc Cf Cs Co Cn
+///   unicode.ccc(u,cp)                the canonical combining class
+///   unicode.upper(u,s)  lower  fold  title    the full mappings: ß is SS in upper and ss in fold, Σ is ς at the end of a word
+///   unicode.nfc(u,s)  nfd  nfkc  nfkd         with Hangul and the exclusions from composition
+/// Case is the same for every language: what SpecialCasing gives only for Turkish or Lithuanian is not done.
+/// title: a letter whose letter before it (passing over the ones that case ignores) is not cased is in title case, the others lower.
+/// A byte that does not start a whole UTF-8 sequence is U+FFFD (RFC 3629: no long forms, no surrogates). The data comes from lyn tools/unicode.lyn gen; tools/unicode.lyn check
+/// tries every code point and NormalizationTest.txt.
+
+f/cats()>L[S]{^["Cn","Lu","Ll","Lt","Lm","Lo","Mn","Mc","Me","Nd","Nl","No","Pc","Pd","Ps","Pe","Pi","Pf","Po","Sm","Sc","Sk","So","Zs","Zl","Zp","Cc","Cf","Cs","Co"]}
+f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
+/// the tables: where each part is, in the first 64 bytes
+f/h_one()>I{^0}
+f/h_two()>I{^8}
+f/h_map()>I{^16}
+f/h_pool()>I{^24}
+f/h_comp()>I{^32}
+f/h_blocks()>I{^40}
+f/h_poolat()>I{^48}
+f/h_next()>I{^56}
+f/msize()>I{^16384}
+f/csize()>I{^4096}
+f/rv(b:I,cur:I)>I/io{
+  at:=ffi_get(cur,0,8)
+  v:=0
+  m:=1
+  x:=ffi_get(b,at,1)
+  @x>=128{
+    v=v+(x-128)*m
+    m=m*128
+    at=at+1
+    x=ffi_get(b,at,1)
+  }
+  r:=ffi_put(cur,0,8,at+1)
+  ^v+x*m
+}
+/// the combining class of x, with the two tables
+f/ccc_in(one:I,two:I,x:I)>I/io{^ffi_get(two,ffi_get(one,(x/256)*4,4)+(x-x/256*256)*8+1,1)}
+/// the record of a code point, 8 bytes: category, combining class, flags (1 cased, 2 case ignorable, 4 not composed,
+/// 16 32 64 128: NFC NFKC NFD NFKD may change it), 0, and the number of its maps
+f/rec(u:I,cp:I)>I/io{
+  ?cp<0 or cp>=1114112{^0}
+  one:=ffi_get(u,0,8)
+  two:=ffi_get(u,8,8)
+  ^ffi_get(two,ffi_get(one,(cp/256)*4,4)+(cp-cp/256*256)*8,4)
+}
+/// the maps of cp: 28 bytes, cp + 1 then the places in the pool of its full canonical decomposition, full compatibility
+/// decomposition, upper, lower, title and fold, 0 when it has none. Its number is in bytes 4 to 7 of the record of cp; 0 none
+f/slot(u:I,cp:I)>I/io{
+  i:=ffi_get(ffi_get(u,8,8),ffi_get(ffi_get(u,0,8),(cp/256)*4,4)+(cp-cp/256*256)*8+4,4)
+  ?i==0{^0}
+  ^ffi_get(u,16,8)+i*28
+}
+/// the same, made when cp has none
+f/slot_made(u:I,cp:I,shared:I)>I/io{
+  e:=slot(u,cp)
+  ?e!=0{^e}
+  r:=own(u,cp/256,shared)
+  i:=ffi_get(u,56,8)
+  r=ffi_put(u,56,8,i+1)
+  r=ffi_put(ffi_get(u,8,8),ffi_get(ffi_get(u,0,8),(cp/256)*4,4)+(cp-cp/256*256)*8+4,4,i)
+  e=ffi_get(u,16,8)+i*28
+  r=ffi_put(e,0,4,cp+1)
+  ^e
+}
+f/pool_put(u:I,xs:L[I])>I/io{
+  p:=ffi_get(u,24,8)
+  at:=ffi_get(u,48,8)
+  r:=ffi_put(p,at*4,4,len(xs))
+  i:=1
+  %x~xs{
+    r=ffi_put(p,(at+i)*4,4,x)
+    i=i+1
+  }
+  r=ffi_put(u,48,8,at+len(xs)+1)
+  ^at
+}
+f/pool_list(u:I,at:I)>L[I]/io{
+  p:=ffi_get(u,24,8)
+  n:=ffi_get(p,at*4,4)
+  out:=[]
+  %i~range(1,n+1){out=push(out,ffi_get(p,(at+i)*4,4))}
+  ^out
+}
+/// a block of its own for the code points of block b, when it shares one
+f/own(u:I,b:I,shared:I)>I/io{
+  ?ffi_get(shared,b,1)==0{^0}
+  one:=ffi_get(u,0,8)
+  two:=ffi_get(u,8,8)
+  n:=ffi_get(u,40,8)
+  r:=c("memcpy",[two+n*2048,two+ffi_get(one,b*4,4),2048])
+  r=ffi_put(one,b*4,4,n*2048)
+  r=ffi_put(shared,b,1,0)
+  ^ffi_put(u,40,8,n+1)
+}
+f/comp_put(u:I,a:I,b:I,v:I)>I/io{
+  t:=ffi_get(u,32,8)
+  h:=((a*31+b)*2654435761/4096)-((a*31+b)*2654435761/4096)/4096*4096
+  @ffi_get(t,h*12,4)!=0{
+    h=h+1
+    ?h==4096{h=0}
+  }
+  r:=ffi_put(t,h*12,4,a+1)
+  r=ffi_put(t,h*12+4,4,b)
+  ^ffi_put(t,h*12+8,4,v)
+}
+/// what a and b make together, 0 nothing; Hangul is worked out
+f/compose(u:I,a:I,b:I)>I/io{
+  ?a>=4352 and a<4371 and b>=4449 and b<4470{^44032+((a-4352)*21+(b-4449))*28}
+  ?a>=44032 and a<55204 and b>4519 and b<4547 and (a-44032)-(a-44032)/28*28==0{^a+b-4519}
+  t:=ffi_get(u,32,8)
+  h:=((a*31+b)*2654435761/4096)-((a*31+b)*2654435761/4096)/4096*4096
+  @ffi_get(t,h*12,4)!=0{
+    ?ffi_get(t,h*12,4)==a+1 and ffi_get(t,h*12+4,4)==b{^ffi_get(t,h*12+8,4)}
+    h=h+1
+    ?h==4096{h=0}
+  }
+  ^0
+}
+.f/tables()>I/io,ffi{
+  z:=hash.from64(unicode_data.data())
+  got:=pack.bytes(5,get(z,0),get(z,1))
+  r:=ffi_free(get(z,0))
+  b:=get(got,0)
+  ?get(got,1)!=unicode_data.size(){^0}
+  u:=ffi_mem(64)
+  r=ffi_put(u,0,8,ffi_mem(4352*4))
+  r=ffi_put(u,8,8,ffi_mem(4352*2048))
+  r=ffi_put(u,16,8,ffi_mem(16384*28))
+  r=c("memset",[ffi_get(u,16,8),0,16384*28])
+  r=ffi_put(u,24,8,ffi_mem((unicode_data.size()*2+16)*4))
+  r=ffi_put(u,32,8,ffi_mem(4096*12))
+  r=c("memset",[ffi_get(u,32,8),0,4096*12])
+  r=ffi_put(u,40,8,0)
+  r=ffi_put(u,48,8,1)
+  r=ffi_put(u,56,8,1)
+  cur:=ffi_mem(8)
+  r=ffi_put(cur,0,8,0)
+  /// the three runs, each as pairs of 4 bytes: length, value
+  runs:=[]
+  %k~range(0,3){
+    n:=rv(b,cur)
+    m:=ffi_mem(n*8+8)
+    %i~range(0,n){
+      r=ffi_put(m,i*8,4,rv(b,cur))
+      r=ffi_put(m,i*8+4,4,ffi_get(b,ffi_get(cur,0,8),1))
+      r=ffi_put(cur,0,8,ffi_get(cur,0,8)+1)
+    }
+    runs=push(runs,m)
+  }
+  shared:=ffi_mem(4352)
+  r=c("memset",[shared,0,4352])
+  one:=ffi_get(u,0,8)
+  two:=ffi_get(u,8,8)
+  ra:=get(runs,0)
+  rb:=get(runs,1)
+  rc:=get(runs,2)
+  ia:=0
+  ib:=0
+  ic:=0
+  la:=ffi_get(ra,0,4)
+  lb:=ffi_get(rb,0,4)
+  lc:=ffi_get(rc,0,4)
+  same:=map_new()
+  blocks:=0
+  %bk~range(0,4352){
+    ?la>=256 and lb>=256 and lc>=256{
+      v:=ffi_get(ra,ia*8+4,4)+ffi_get(rb,ib*8+4,4)*256+ffi_get(rc,ic*8+4,4)*65536
+      key:=str_int(v)
+      ?map_or(same,key,0-1)<0{
+        %j~range(0,256){r=ffi_put(two,blocks*2048+j*8,8,v)}
+        same=map_set(same,key,blocks)
+        blocks=blocks+1
+      }
+      r=ffi_put(one,bk*4,4,map_or(same,key,0)*2048)
+      r=ffi_put(shared,bk,1,1)
+      la=la-256
+      lb=lb-256
+      lc=lc-256
+    }:{
+      %j~range(0,256){
+        r=ffi_put(two,blocks*2048+j*8,8,ffi_get(ra,ia*8+4,4)+ffi_get(rb,ib*8+4,4)*256+ffi_get(rc,ic*8+4,4)*65536)
+        la=la-1
+        lb=lb-1
+        lc=lc-1
+        ?la==0{
+          ia=ia+1
+          la=ffi_get(ra,ia*8,4)
+        }
+        ?lb==0{
+          ib=ib+1
+          lb=ffi_get(rb,ib*8,4)
+        }
+        ?lc==0{
+          ic=ic+1
+          lc=ffi_get(rc,ic*8,4)
+        }
+      }
+      r=ffi_put(one,bk*4,4,blocks*2048)
+      blocks=blocks+1
+    }
+    ?la==0{
+      ia=ia+1
+      la=ffi_get(ra,ia*8,4)
+    }
+    ?lb==0{
+      ib=ib+1
+      lb=ffi_get(rb,ib*8,4)
+    }
+    ?lc==0{
+      ic=ic+1
+      lc=ffi_get(rc,ic*8,4)
+    }
+  }
+  r=ffi_put(u,40,8,blocks)
+  %m~runs{r=ffi_free(m)}
+  /// the decompositions, already full, and the pairs that compose
+  n:=rv(b,cur)
+  cp:=0
+  %i~range(0,n){
+    cp=cp+rv(b,cur)
+    e:=slot_made(u,cp,shared)
+    %w~range(0,2){
+      k:=rv(b,cur)
+      ?k>0{
+        xs:=[]
+        %j~range(0,k){xs=push(xs,rv(b,cur))}
+        r=ffi_put(e,4+w*4,4,pool_put(u,xs))
+      }
+    }
+    ?rv(b,cur)==1{
+      x:=rv(b,cur)
+      r=comp_put(u,x,rv(b,cur),cp)
+    }
+  }
+  n=rv(b,cur)
+  cp=0
+  %i~range(0,n){
+    cp=cp+rv(b,cur)
+    e:=slot_made(u,cp,shared)
+    %w~range(0,4){
+      k:=rv(b,cur)
+      ?k>0{
+        xs:=[]
+        %j~range(0,k){xs=push(xs,rv(b,cur))}
+        r=ffi_put(e,12+w*4,4,pool_put(u,xs))
+      }
+    }
+  }
+  r=ffi_free(cur)
+  r=ffi_free(shared)
+  r=ffi_free(b)
+  ^u
+}
+.f/free(u:I)>I/io{
+  %k~range(0,5){r:=ffi_free(ffi_get(u,k*8,8))}
+  ^ffi_free(u)
+}
+.f/category(u:I,cp:I)>S/io{^get(cats(),rec(u,cp)-rec(u,cp)/256*256)}
+.f/ccc(u:I,cp:I)>I/io{^rec(u,cp)/256-rec(u,cp)/65536*256}
+/// the code points of the m bytes at b (with 4 zeros after them), 4 bytes each, to at > how many. UTF-8 as RFC 3629 says: a byte
+/// that does not start a whole sequence (too long a form, a surrogate, past 10FFFF, cut) is U+FFFD, and the next one starts again
+f/utf8_in(b:I,m:I,at:I)>I/io{
+  i:=0
+  n:=0
+  @i<m{
+    x:=ffi_get(b,i,1)
+    w:=1
+    ?x>=128{
+      y:=ffi_get(b,i+1,1)
+      z:=ffi_get(b,i+2,1)
+      q:=ffi_get(b,i+3,1)
+      v:=65533
+      ?x>=194 and x<224 and y>=128 and y<192{
+        v=(x-192)*64+y-128
+        w=2
+      }
+      ?x>=224 and x<240 and y>=128 and y<192 and z>=128 and z<192{
+        c:=(x-224)*4096+(y-128)*64+z-128
+        ?c>=2048 and (c<55296 or c>57343){
+          v=c
+          w=3
+        }
+      }
+      ?x>=240 and x<245 and y>=128 and y<192 and z>=128 and z<192 and q>=128 and q<192{
+        c:=(x-240)*262144+(y-128)*4096+(z-128)*64+q-128
+        ?c>=65536 and c<1114112{
+          v=c
+          w=4
+        }
+      }
+      x=v
+    }
+    r:=ffi_put(at,n*4,4,x)
+    i=i+w
+    n=n+1
+  }
+  ^n
+}
+f/decode(s:S,at:I)>I/io,ffi{
+  m:=str_len(s)
+  b:=ffi_mem(m+4)
+  r:=c("memcpy",[b,s,m])
+  r=ffi_put(b,m,4,0)
+  n:=utf8_in(b,m,at)
+  r=ffi_free(b)
+  ^n
+}
+/// n code points at at, as a text
+f/encode(at:I,n:I)>S/io,ffi{
+  b:=ffi_mem(n*4+1)
+  k:=0
+  i:=0
+  @i<n{
+    x:=ffi_get(at,i*4,4)
+    ?x<128{
+      r:=ffi_put(b,k,1,x)
+      k=k+1
+    }:{?x<2048{
+      r:=ffi_put(b,k,1,192+x/64)
+      r=ffi_put(b,k+1,1,128+x-x/64*64)
+      k=k+2
+    }:{?x<65536{
+      r:=ffi_put(b,k,1,224+x/4096)
+      r=ffi_put(b,k+1,1,128+x/64-x/4096*64)
+      r=ffi_put(b,k+2,1,128+x-x/64*64)
+      k=k+3
+    }:{
+      r:=ffi_put(b,k,1,240+x/262144)
+      r=ffi_put(b,k+1,1,128+x/4096-x/262144*64)
+      r=ffi_put(b,k+2,1,128+x/64-x/4096*64)
+      r=ffi_put(b,k+3,1,128+x-x/64*64)
+      k=k+4
+    }}}
+    i=i+1
+  }
+  r:=ffi_put(b,k,1,0)
+  s:=ffi_str(b)
+  r=ffi_free(b)
+  ^s
+}
+/// decomposed (compat: with the compatibility ones), and in canonical order > [memory, how many]
+f/decomposed(u:I,s:S,compat:B)>L[I]/io,ffi{
+  m:=str_len(s)
+  src:=ffi_mem(m*4+4)
+  n:=decode(s,src)
+  room:=n*4+32
+  out:=ffi_mem(room*4)
+  k:=0
+  p:=ffi_get(u,24,8)
+  one:=ffi_get(u,0,8)
+  two:=ffi_get(u,8,8)
+  tab:=ffi_get(u,16,8)
+  which:=4
+  ?compat{which=8}
+  i:=0
+  @i<n{
+    ?k+20>room{
+      room=room*2
+      bigger:=ffi_mem(room*4)
+      r:=c("memcpy",[bigger,out,k*4])
+      r=ffi_free(out)
+      out=bigger
+    }
+    x:=ffi_get(src,i*4,4)
+    ?x>=44032 and x<55204{
+      si:=x-44032
+      r:=ffi_put(out,k*4,4,4352+si/588)
+      r=ffi_put(out,k*4+4,4,4449+(si-si/588*588)/28)
+      k=k+2
+      t:=si-si/28*28
+      ?t>0{
+        r=ffi_put(out,k*4,4,4519+t)
+        k=k+1
+      }
+    }:{
+      at:=0
+      e:=ffi_get(two,ffi_get(one,(x/256)*4,4)+(x-x/256*256)*8+4,4)
+      ?e!=0{at=ffi_get(tab+e*28,which,4)}
+      ?at==0{
+        r:=ffi_put(out,k*4,4,x)
+        k=k+1
+      }:{
+        d:=ffi_get(p,at*4,4)
+        %j~range(1,d+1){
+          r:=ffi_put(out,k*4,4,ffi_get(p,(at+j)*4,4))
+          k=k+1
+        }
+      }
+    }
+    i=i+1
+  }
+  r:=ffi_free(src)
+  /// canonical order: a mark goes before the marks of a higher class that come before it, back to a starter
+  i=1
+  @i<k{
+    j:=i
+    x:=ffi_get(out,j*4,4)
+    cx:=ffi_get(two,ffi_get(one,(x/256)*4,4)+(x-x/256*256)*8+1,1)
+    ?cx>0{
+      @j>0 and ccc_in(one,two,ffi_get(out,(j-1)*4,4))>cx{
+        r=ffi_put(out,j*4,4,ffi_get(out,(j-1)*4,4))
+        j=j-1
+      }
+      r=ffi_put(out,j*4,4,x)
+    }
+    i=i+1
+  }
+  ^[out,k]
+}
+/// canonical composition (UAX #15 3.11) in place > how many are left
+f/composed(u:I,at:I,n:I)>I/io{
+  ?n==0{^0}
+  one:=ffi_get(u,0,8)
+  two:=ffi_get(u,8,8)
+  sp:=0
+  sc:=ffi_get(at,0,4)
+  last:=ccc_in(one,two,sc)
+  ?last!=0{last=256}
+  w:=1
+  i:=1
+  @i<n{
+    x:=ffi_get(at,i*4,4)
+    cx:=ccc_in(one,two,x)
+    v:=0
+    ?last<cx or last==0{v=compose(u,sc,x)}
+    ?v!=0{
+      r:=ffi_put(at,sp*4,4,v)
+      sc=v
+    }:{
+      ?cx==0{
+        sp=w
+        sc=x
+      }
+      last=cx
+      r:=ffi_put(at,w*4,4,x)
+      w=w+1
+    }
+    i=i+1
+  }
+  ^w
+}
+/// UAX #15 9: a text whose letters are all Yes in the quick check of the form (bit), with the marks in order, is in that form
+f/quick(u:I,s:S,bit:I)>B/io,ffi{
+  one:=ffi_get(u,0,8)
+  two:=ffi_get(u,8,8)
+  m:=str_len(s)
+  at:=ffi_mem(m*4+4)
+  n:=decode(s,at)
+  last:=0
+  ok:=true
+  i:=0
+  @i<n and ok{
+    x:=ffi_get(at,i*4,4)
+    /// U+FFFD may stand for bytes that were not UTF-8, which the output must not keep
+    ?x==65533{ok=false}
+    ?x>=128{
+      v:=ffi_get(two,ffi_get(one,(x/256)*4,4)+(x-x/256*256)*8,4)
+      k:=v/256-v/65536*256
+      ?k!=0 and last>k{ok=false}
+      f:=v/65536-v/16777216*256
+      ?f-f/(bit*2)*(bit*2)>=bit{ok=false}
+      last=k
+    }:{last=0}
+    i=i+1
+  }
+  r:=ffi_free(at)
+  ^ok
+}
+f/form(u:I,s:S,compat:B,compose:B)>S/io,ffi{
+  bit:=64
+  ?compat{bit=128}
+  ?compose{bit=bit/4}
+  ?quick(u,s,bit){^s}
+  d:=decomposed(u,s,compat)
+  n:=get(d,1)
+  ?compose{n=composed(u,get(d,0),n)}
+  out:=encode(get(d,0),n)
+  r:=ffi_free(get(d,0))
+  ^out
+}
+.f/nfd(u:I,s:S)>S/io,ffi{^form(u,s,false,false)}
+.f/nfc(u:I,s:S)>S/io,ffi{^form(u,s,false,true)}
+.f/nfkd(u:I,s:S)>S/io,ffi{^form(u,s,true,false)}
+.f/nfkc(u:I,s:S)>S/io,ffi{^form(u,s,true,true)}
+f/flags(u:I,cp:I)>I/io{
+  ?cp<0 or cp>=1114112{^0}
+  ^ffi_get(ffi_get(u,8,8),ffi_get(ffi_get(u,0,8),(cp/256)*4,4)+(cp-cp/256*256)*8+2,1)
+}
+f/cased(u:I,cp:I)>B/io{^flags(u,cp)-flags(u,cp)/2*2==1}
+f/ignorable(u:I,cp:I)>B/io{^flags(u,cp)/2-flags(u,cp)/4*2==1}
+/// is there a cased letter before i (go=-1) or after it (go=1), passing over the ones that case ignores
+f/near(u:I,at:I,n:I,i:I,go:I)>B/io{
+  j:=i+go
+  @j>=0 and j<n{
+    x:=ffi_get(at,j*4,4)
+    ?not ignorable(u,x){^cased(u,x)}
+    j=j+go
+  }
+  ^false
+}
+/// which: 12 upper, 16 lower, 20 title, 24 fold; title 1 is the title of words
+f/cases(u:I,s:S,which:I,words:B)>S/io,ffi{
+  m:=str_len(s)
+  src:=ffi_mem(m*4+4)
+  n:=decode(s,src)
+  room:=n*3+16
+  out:=ffi_mem(room*4)
+  k:=0
+  p:=ffi_get(u,24,8)
+  one:=ffi_get(u,0,8)
+  two:=ffi_get(u,8,8)
+  tab:=ffi_get(u,16,8)
+  i:=0
+  @i<n{
+    x:=ffi_get(src,i*4,4)
+    w:=which
+    ?words{
+      ?near(u,src,n,i,0-1){w=16}:{w=20}
+    }
+    /// Final_Sigma (Unicode 3.13): capital sigma at the end of a word is small final sigma
+    ?x==931 and w==16 and near(u,src,n,i,0-1) and not near(u,src,n,i,1){
+      r:=ffi_put(out,k*4,4,962)
+      k=k+1
+    }:{
+      at:=0
+      e:=ffi_get(two,ffi_get(one,(x/256)*4,4)+(x-x/256*256)*8+4,4)
+      ?e!=0{at=ffi_get(tab+e*28,w,4)}
+      ?at==0{
+        r:=ffi_put(out,k*4,4,x)
+        k=k+1
+      }:{
+        d:=ffi_get(p,at*4,4)
+        %j~range(1,d+1){
+          r:=ffi_put(out,k*4,4,ffi_get(p,(at+j)*4,4))
+          k=k+1
+        }
+      }
+    }
+    i=i+1
+  }
+  t:=encode(out,k)
+  r:=ffi_free(src)
+  r=ffi_free(out)
+  ^t
+}
+.f/upper(u:I,s:S)>S/io,ffi{^cases(u,s,12,false)}
+.f/lower(u:I,s:S)>S/io,ffi{^cases(u,s,16,false)}
+.f/title(u:I,s:S)>S/io,ffi{^cases(u,s,20,true)}
+.f/fold(u:I,s:S)>S/io,ffi{^cases(u,s,24,false)}

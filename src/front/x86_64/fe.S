@@ -139,7 +139,7 @@ is_prose_line:
 	.section	.rodata.str1.8
 	.align 8
 .LC6:
-	.string	"lyn 1.10.0-wave5-kits\n  lyn FILE [ARG...] | --check FILE | --fmt FILE | --aot FILE -o OUT | debug FILE | prof FILE | cover FILE | qa | --safe-check FILE | --safe-own FILE | --hot-patch BASE PATCH | harness FILE | --version\n  lyn help  (commands: cat ls cp find ...)\n  LYN_OPT=0 lyn FILE  (without the optimizer)\n"
+	.string	"lyn 1.10.0-wave5-kits\n  lyn FILE [ARG...] | --check FILE | --fmt FILE | --aot FILE -o OUT | debug FILE | prof FILE | cover FILE | code FILE FN | qa | --safe-check FILE | --safe-own FILE | --hot-patch BASE PATCH | harness FILE | --version\n  lyn help  (commands: cat ls cp find ...)\n  LYN_OPT=0 lyn FILE  (without the optimizer)\n"
 .LChot_patch:
 	.string	"--hot-patch"
 	.text
@@ -1218,6 +1218,8 @@ read_stdin_body:
 	.string	"prof"
 .LCcover:
 	.string	"--cover-run"
+.LCcode:
+	.string	"code"
 .LCdebug:
 	.string	"debug"
 .LCsafe_own:
@@ -8184,6 +8186,19 @@ import_module:
 	jne	.L1394
 	movq	%r12, %rdi
 	call	fclose@PLT
+	leaq	32(%rsp), %r12			/* tests/greet.lyn with i/greet: the src/greet.lyn of its project, when it is another file */
+	call	mod_proj
+	testq	%rax, %rax
+	je	.Limp_noproj
+	movq	%rax, %r12
+	movq	cur_src_path(%rip), %rdi
+	leaq	32(%rsp), %rsi
+	call	mod_path
+	testl	%eax, %eax
+	jne	.L1394
+	movq	%r12, %rdi
+	call	fclose@PLT
+.Limp_noproj:
 	movq	cur_src_path(%rip), %r12
 	leaq	.Limp_alone(%rip), %rax
 	movq	%rax, cur_src_path(%rip)
@@ -10831,6 +10846,11 @@ main:
 	call	qcmp
 	testl	%eax, %eax
 	je	.Lcover
+	leaq	.LCcode(%rip), %rsi
+	movq	%rbx, %rdi
+	call	qcmp
+	testl	%eax, %eax
+	je	.Lcode
 	leaq	.LCdebug(%rip), %rsi
 	movq	%rbx, %rdi
 	call	qcmp
@@ -10873,6 +10893,14 @@ main:
 	movl	$3, %ebp
 	call	own_args
 	jmp	.Lsafe_own
+.Lcode:
+	cmpl	$3, %r13d
+	jle	.L2064
+	movq	16(%r12), %rdi
+	call	load_pipeline
+	movq	24(%r12), %rdi
+	call	code_show
+	jmp	.L1902
 .Lprof:
 	cmpl	$2, %r13d
 	je	.L2064

@@ -56,17 +56,18 @@ gd_cards:
 	.quad	gd_n_commands, gd_t_commands
 	.quad	gd_n_qa, gd_t_qa
 	.quad	gd_n_debug, gd_t_debug
+	.quad	gd_n_projects, gd_t_projects
 	.quad	0, 0
 	.section	.rodata
 gd_start:	.string	"start"
-gd_none:	.string	"lyn guide: there is no card %s. The cards: start language lists text choices records results check commands qa debug\n"
+gd_none:	.string	"lyn guide: there is no card %s. The cards: start language lists text choices records results check commands qa debug projects\n"
 gd_n_start:	.string	"start"
 gd_t_start:
 	.ascii	"lyn guide: Lyn in a few cards, from inside this program, with no network and no files\n"
 	.ascii	"  lyn FILE           runs the function main of the file\n"
 	.ascii	"  lyn --check FILE   looks at it without running it: check ok, or the first mistake and its line\n"
 	.ascii	"  lyn help           the commands: lyn grep, lyn ls, lyn sort...\n"
-	.ascii	"  lyn guide TOPIC    one card: language lists text choices records results check commands qa debug\n"
+	.ascii	"  lyn guide TOPIC    one card: language lists text choices records results check commands qa debug projects\n"
 	.ascii	"  Example:\n"
 	.ascii	"    print(\"hello\")\n"
 	.ascii	"  Prints:\n"
@@ -179,6 +180,18 @@ gd_t_qa:
 	.ascii	"  lyn qa runs every test under tests/, in parallel. A test is a .lyn file with a // expect: TEXT line:\n"
 	.ascii	"  what it prints, one per line, and an exit of 0. // limit: N gives it N seconds (10 when not said).\n"
 	.ascii	"  lyn qa -k TEXT -t SECONDS -j JOBS PATH: only paths with TEXT, a time for each, so many at once.\n"
+	.byte	0
+gd_n_projects:	.string	"projects"
+gd_t_projects:
+	.ascii	"projects\n"
+	.ascii	"  A program of more than one concern is more than one file. lyn new NAME makes the folder of a project:\n"
+	.ascii	"    main.lyn   the start: m/main and f/main, it only starts and calls\n"
+	.ascii	"    src/       one module for each concern: one file, one m/, named as what it does\n"
+	.ascii	"    tests/     one .lyn for each test, with // expect: lines\n"
+	.ascii	"    tools/     the commands of the project, one file each\n"
+	.ascii	"  i/greet finds greet.lyn beside the file, then src/greet.lyn of the project: the nearest folder up that has a main.lyn.\n"
+	.ascii	"  So main.lyn, tests/ and tools/ all import what is in src/. A module imports only what it uses.\n"
+	.ascii	"  When a file grows past one concern, split it: a new module in src/, and i/ where it is used.\n"
 	.byte	0
 gd_n_debug:	.string	"debug"
 gd_t_debug:

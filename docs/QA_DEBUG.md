@@ -8,6 +8,7 @@ lyn qa                           # every test under $LYN_ROOT/tests, in parallel
 lyn qa -k 553 -t 5 -j 2 tests    # filter by path text, seconds per run, jobs
 lyn qa --failed --slowest --repeat 2 --json   # last failures, the ten slowest, each test N times, JSON
 lyn grep [-ivwnclqhrEFo] [-m N] [-A N] [-B N] [-C N] PATTERN [PATH...]   # -A -B -C and -- between groups as GNU grep
+lyn code app.lyn NAME            # the bytes of the machine code of one function, with its Lyn lines; NAME or module.name
 lyn debug app.lyn                # stop at the first statement
 lyn debug app.lyn 42 util_fn     # stop at line 42 and on entry to util_fn; after -- the arguments of the program
 ```
@@ -326,6 +327,21 @@ is accepted until it expires, as `curl` and `psql` do. Nobody goes to the networ
 
 `std/pack.lyn` opens tar (also gzip, bzip2, zstd and xz), zip and `.deb`: `pack.open("a.tgz", "folder", [], 0)` gives `""` or what is
 wrong. No name can leave the folder. `lyn unpack` does it from a terminal. `mem_unpack` and `mem_msgpack` are the same for memory.
+`std/deflate.lyn` makes gzip and DEFLATE as zlib does at level 6 (LZ77 with lazy matches, then the smallest of Huffman blocks of its own, the fixed
+ones or stored): `deflate.gzip(at, n)` and `deflate.raw(at, n)` give `[memory, bytes]`, `deflate.gzip_text(s)` the same for a text. `deflate.state()` is
+the memory it works in (some 750 KB); `deflate.gzip_in(st, at, n)` reuses it, for many small ones. Against `gzip -6`: 0.3% bigger, about twice the time. GNU
+`gunzip`, zlib and `pack.bytes` open all it makes (`tests/dogfood/gzip_round.lyn`).
+
+`std/unicode.lyn` is Unicode 16.0, from `std/unicode_data.lyn` (made by `lyn tools/unicode.lyn gen DIR` from the Unicode Character Database): `u :=
+unicode.tables()` once (some 3 ms), then `category(u, cp)`, `ccc(u, cp)`, the full case of SpecialCasing (`upper`, `lower` with final `Σ`, `title` by word,
+`fold`) and the four normal forms `nfc`, `nfd`, `nfkc`, `nfkd`. A byte that is not UTF-8 comes out as U+FFFD. `lyn tools/unicode.lyn check DIR` tries every
+code point and all of `NormalizationTest.txt`: 0 wrong; `tests/dogfood/unicode.lyn` tries a part of it. Case that depends on the language (Turkish,
+Lithuanian) is not done: none of the four forms needs it. `str_upper` stays ASCII and accented Latin.
+
+Maps of the language keep the order in which names came: `keys(m)` gives them so. `std/omap.lyn` is a map ordered by its names (first, last, after, before,
+between, in O(log n)); `std/set.lyn` a set of texts with union, intersection and difference; `std/queue.lyn` a queue of anything (`put(q, [x])`, `front`
+gives `[]` or `[x]`). All three keep their work O(1) or O(log n) when an older copy is still there: a map or a list of the language copies itself when a name
+or a place it has gets another value, so they only add to those, and what changes is in memory of their own (`set.free`, `omap.free`).
 
 `list_sort(xs, 0)` sorts by bytes and `list_sort(xs, 1)` by number; equal ones keep their order.
 `str_code(s, i)` is the letter at byte `i` times 8, plus how many bytes it takes: divide by 8, or ask `str.letter(s, i)` of `std/str.lyn`, that is only the letter.
