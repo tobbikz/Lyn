@@ -11,7 +11,7 @@ i/proc
 /// h: 0 where we are  8 how the last one ended  16 1 it is only read, not done  24 1 break 2 continue 3 return  32 loops  40 where the lines after << end
 /// 48 more than 0: something comes after this  56 the last one with &  64 set -e  72 how many of `if` and && are asking
 /// 80 the EXIT trap  88 the signalfd of the traps and 1  104 the pid of the shell  112 1 in a subshell that only shows the traps of its parent
-/// 128+8*sig the trap of the signal sig (1 to 31), -1 when it is let go by
+/// 128+8*sig the trap of the signal sig (1 to 64), -1 when it is let go by
 f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
 f/ci(n:S,a:L)>I/io,ffi{^ffi_int(ffi_sym(0,n),a)}
 f/g(h:I,o:I)>I/io{^ffi_get(h,o,8)}
@@ -28,15 +28,15 @@ f/program_of(w:Tn[S])>V[S,program]{
 }
 /// another process that goes on from here: 0 for it. Where the system has no `fork` it goes first, here (Windows): what it wrote in h is not for us
 f/split(h:I)>I/io{
-  k:=ffi_mem(384)
-  r:=c("memcpy",[k,h,384])
+  k:=ffi_mem(704)
+  r:=c("memcpy",[k,h,704])
   pid:=ci("fork",[])
   ?pid==0{
     /// a subshell does not run the traps of its parent: EXIT, and the signals go back to what they do by themselves
     r=untrap(h)
     ^0
   }
-  r=c("memcpy",[h,k,384])
+  r=c("memcpy",[h,k,704])
   r=ffi_free(k)
   ^pid
 }
@@ -543,8 +543,8 @@ f/older(s:S,h:I,a:L[S],inside:I)>S/io,fs{
 }
 /// what is between " ", and what is under <<: only $ ` and some \ are more than letters
 f/inner(t:S,h:I,a:L[S])>S/io,fs{
-  k:=ffi_mem(384)
-  r:=c("memcpy",[k,h,384])
+  k:=ffi_mem(704)
+  r:=c("memcpy",[k,h,704])
   r=p(k,0,0)
   out:=[]
   @g(k,0)<str_len(t){
@@ -1090,7 +1090,7 @@ f/own(w:L[S],h:I,a:L[S])>I/io,fs{
       j=j+1
     }
     ?len(not)>0{
-      why:="is no signal that a trap can hold: not KILL and STOP, and not those of a fault (ILL TRAP BUS FPE SEGV SYS)"
+      why:="is no signal that a trap can hold: not KILL and STOP, not those of a fault (ILL TRAP BUS FPE SEGV SYS), and not 32 and 33 of the C library"
       ?sys.windows()==true{why="has no trap here: Windows has no signals"}
       r=sys.say(str_join(["sh: trap: ",str_join(not," ")," ",why],""))
       ^1
@@ -1755,8 +1755,8 @@ f/talk(h:I,a:L[S])>I/io,fs{
 }
 f/main()>U/io,fs{
   xs:=args()
-  h:=ffi_mem(384)
-  r:=c("memset",[h,0,384])
+  h:=ffi_mem(704)
+  r:=c("memset",[h,0,704])
   r=p(h,104,ci("getpid",[]))
   t:=""
   a:=["sh"]
@@ -1826,7 +1826,22 @@ f/signum(s:S)>I{
     ?get(ns,i)==t{^i+1}
     i=i+1
   }
+  i=34
+  @i<=64{
+    ?trapname(i)==t{^i}
+    i=i+1
+  }
   ^0-1
+}
+/// the name of the signal n for a trap, as bash says it, or "" when a trap cannot hold it: KILL STOP, those of a fault, and 32 and 33, that
+/// the C library keeps for its threads
+f/trapname(n:I)>S{
+  ?n>=1 and n<=31{^get(signames(),n-1)}
+  ?n==34{^"RTMIN"}
+  ?n==64{^"RTMAX"}
+  ?n>34 and n<50{^str_concat("RTMIN+",str_int(n-34))}
+  ?n>=50 and n<64{^str_concat("RTMAX-",str_int(64-n))}
+  ^""
 }
 f/digits(s:S)>B{
   ?s==""{^false}
@@ -1843,14 +1858,13 @@ f/signo(s:S)>I{
   ?str_len(t)>3 and str_slice(t,0,3)=="SIG"{t=str_slice(t,3,str_len(t))}
   ?digits(t)==true{
     n:=number(t)
-    ?n>=1 and n<=31{?get(signames(),n-1)!=""{^n}}
+    ?n>=1 and n<=64{?trapname(n)!=""{^n}}
     ^0
   }
-  ns:=signames()
-  i:=0
-  @i<len(ns){
-    ?get(ns,i)!="" and get(ns,i)==t{^i+1}
-    i=i+1
+  n:=1
+  @n<=64{
+    ?t!="" and trapname(n)==t{^n}
+    n=n+1
   }
   ^0
 }
@@ -1864,7 +1878,9 @@ f/trap_sig(h:I,sig:I,act:S)>I/io{
   r=p(h,at_,0)
   one:=ffi_mem(128)
   r=c("memset",[one,0,128])
-  r=ffi_put(one,0,8,bit(sig))
+  /// a byte at a time: the bit of 64 is not a whole number of Lyn
+  k:=sig-1
+  r=ffi_put(one,k/8,1,bit(k-k/8*8+1))
   ?act=="-" or act==""{
     r=ci("sigprocmask",[1,one,0])
     ?act=="-"{r=c("signal",[sig,0])}:{
@@ -1887,14 +1903,14 @@ f/trap_sig(h:I,sig:I,act:S)>I/io{
   }
   ^0
 }
-/// a set of all the signals that a trap can hold (those of signames), to free
+/// a set of all the signals that a trap can hold (those of trapname: bits 0 to 29 but those of a fault, and 33 to 63), to free
 f/held()>I/io{
   m:=ffi_mem(128)
   r:=c("memset",[m,0,128])
-  r=ffi_put(m,0,8,1073478183)
+  r=ffi_put(m,0,8,1073478183+(0-8589934592))
   ^m
 }
-/// the bit of the signal sig in a set of signals
+/// 2 to the power sig-1: the bit of the signal sig in a set of signals
 f/bit(sig:I)>I{
   v:=1
   i:=1
@@ -1913,7 +1929,7 @@ f/traps(h:I,a:L[S])>I/io,fs{
   @k==128{
     sig:=ffi_get(b,0,4)
     t:=0
-    ?sig>=1 and sig<=31{t=g(h,128+8*sig)}
+    ?sig>=1 and sig<=64{t=g(h,128+8*sig)}
     ?t>0{
       /// the action reads its own text: where this text was read, and $?, come back after it
       k:=ffi_mem(80)
@@ -1945,7 +1961,7 @@ f/untrap(h:I)>I/io{
 f/forget(h:I)>I/io{
   r:=p(h,80,0)
   sig:=1
-  @sig<=31{
+  @sig<=64{
     ?g(h,128+8*sig)>0{r=p(h,128+8*sig,0)}
     sig=sig+1
   }
@@ -1955,12 +1971,11 @@ f/forget(h:I)>I/io{
 f/shown(h:I)>I/io{
   r:=0
   ?g(h,80)!=0{r=sys.line(str_join(["trap -- '",ffi_str(g(h,80)),"' EXIT"],""))}
-  ns:=signames()
   sig:=1
-  @sig<=31{
+  @sig<=64{
     t:=g(h,128+8*sig)
-    ?t>0{r=sys.line(str_join(["trap -- '",ffi_str(t),"' ",get(ns,sig-1)],""))}
-    ?t<0{r=sys.line(str_concat("trap -- '' ",get(ns,sig-1)))}
+    ?t>0{r=sys.line(str_join(["trap -- '",ffi_str(t),"' ",trapname(sig)],""))}
+    ?t<0{r=sys.line(str_concat("trap -- '' ",trapname(sig)))}
     sig=sig+1
   }
   ^0
