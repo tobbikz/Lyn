@@ -459,14 +459,17 @@ by_key:
 	popq	%rbx
 	ret
 
-/* pairs already in order by their number: those with the same number, by the line. rdi pairs, rsi how many */
+/* pairs already in order by their number: those with the same number, by the line (ln_sort, as sort without -n). rdi pairs, rsi how
+ * many, rdx as much room. The first of each pair is not the number after it */
 	.type	by_same, @function
 by_same:
 	pushq	%rbx
 	pushq	%r12
 	pushq	%r13
 	pushq	%r14
+	pushq	%r15
 	movq	%rdi, %rbx
+	movq	%rdx, %r15
 	movq	%rsi, %r14
 	shlq	$4, %r14
 	addq	%rbx, %r14
@@ -480,29 +483,23 @@ by_same:
 	jne	3f
 	addq	$16, %r13
 	jmp	2b
-3:	movq	%r13, %rsi
-	subq	%rbx, %rsi
-	shrq	$4, %rsi
+3:	movq	%r13, %rdx
+	subq	%rbx, %rdx
+	shrq	$4, %rdx
 	movq	%rbx, %rdi
 	movq	%r13, %rbx
-	cmpq	$1, %rsi
+	cmpq	$1, %rdx
 	je	1b
-	movl	$16, %edx
-	leaq	ln_pair_cmp(%rip), %rcx
-	call	qsort@PLT
+	movq	%r15, %rsi
+	xorl	%ecx, %ecx
+	call	ln_sort
 	jmp	1b
-9:	popq	%r14
+9:	popq	%r15
+	popq	%r14
 	popq	%r13
 	popq	%r12
 	popq	%rbx
 	ret
-
-/* qsort of pairs: the lines, which are the second of each pair */
-	.type	ln_pair_cmp, @function
-ln_pair_cmp:
-	movq	8(%rdi), %rdi
-	movq	8(%rsi), %rsi
-	jmp	ln_cmp
 
 /* a few of them, each to its place: by number, and when ecx is not 0 by the lines after that. rdi pairs, rsi how many */
 	.type	by_place, @function
@@ -831,6 +828,7 @@ h_io_sort:
 	call	by_key
 	movq	48(%rsp), %rdi
 	movq	%r12, %rsi
+	movq	56(%rsp), %rdx
 	call	by_same			/* #811: the same number, then the line itself */
 	jmp	8f
 72:	movq	%r12, %rsi
