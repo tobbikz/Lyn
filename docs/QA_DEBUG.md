@@ -149,8 +149,12 @@ Debugger commands: `s` step, `n` next, `c` continue, `b LINE|FN`, `l` locals,
 `b LINE COND` stops on that line only when `COND` is true, in a loop only on the turns where it is. `COND` is `NAME OP VALUE`: any local of that
 call, `==` `!=` `<` `<=` `>` `>=` for a number, `==` `!=` for a text (`"ab"`) or a yes/no (`true`, `false`). A condition that is not yes or no
 (an unknown name, a number against `true`, `<` on texts) is refused: it says so, and stops there so that the stop is not lost.
-`set NAME VALUE` changes a local of the call that is a number, a text or a yes/no, to a value of the same type, and the run goes on with it in the
-same machine code. A value of another type is refused, and the old value stays.
+`set NAME VALUE` changes a local of the call to a value of the same type, and the run goes on with it in the same machine code. VALUE is a number,
+a text (`"ab"`), `true` or `false`, or for a list, a Float, a record, `Some`/`None`, a map or a Ten the JSON that `p` prints: `set xs [4,5]`, `set f 3`
+(a Float 3.0), `set p {"y":"b","x":7}` (the names of the record, in any order), `set o null`, `set m {"b":9}`, `set t [5,6,7,8.5]` (as many numbers, so the
+shape stays). Each thing is checked against the old value: what a list holds against its first thing, a map against its first value. A value of another
+type is refused, and the old value stays: `n stays: the value is of another type`, also `set n 2.5` for a whole number. An empty list or map, and `None`,
+do not say the type of what they hold, so a new value for them is refused (`e stays: it is empty or None here, ...`); `[]`, `{}` and `null` are taken.
 
 In the debugger `m` prints time, memory, disk and collector totals, and `w` prints what
 each step cost. They include the network: bytes in and out and connections, also those of the process that does TLS.
