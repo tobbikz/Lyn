@@ -1,96 +1,21 @@
 # Lyn
 
-**The cognitive OS of the digital world** — one shared physics for programs, peers, fleets, and hosts.
+Lyn is a small language where every function becomes machine code at its first call. Effects, contracts, records, enums, closures and three epistemic marks — **Verified**, **Inferred** and **Tainted** — are part of the language. What comes from outside is marked by itself, and `--check` does not let it reach a path, SQL, a command or a page until a verifier says so ([how, and what it does not see](docs/MARKS.md)).
 
-Humans and agents author the same `.lyn`. Effects, contracts, and INTENT are native. What comes from outside is marked by itself, and `--check` does not let it get to a path, SQL, a command or a page until a function that looks at it says so ([how, and what it does not see](docs/MARKS.md)). Peer wire is `lyn_ir` / INTENT — **not Markdown** (prose → **E540**).
+**What works today.** `lyn file.lyn` runs, `lyn --check file.lyn` type-checks and checks effects, `lyn --fmt file.lyn` normalizes spacing, and `lyn --aot file.lyn -o bin` builds a standalone binary. The standard library is in `std/`; `lyn qa` runs the test suite. The [syntax reference](docs/SYNTAX.md) has a tested example of every form.
 
-```lyn
-m/hello
-f/greet(n:S)>S{^str_concat("hi ",n)}
-f/main()>U/io{print(greet("lyn"))}
-```
+**Limits.** Early and experimental — not for production. x86_64 only (Linux and Windows); macOS waits for the runtime port. A text ends at its first NUL byte. Recursion stops at 1,024 calls unless `recursion_limit` raises it. Anything from outside stays tainted until a verifier lets it through.
+
+**Try it.** From a clone, with a Lyn already installed:
 
 ```bash
-lyn corpus/hello.lyn    # → hello from lyn
+git clone https://github.com/tobbikz/Lyn.git && cd Lyn
+lyn build
+target/debug/lyn examples/hello.lyn    # → hello from lyn
+target/debug/lyn --check examples/hello.lyn
 ```
 
----
-
-## North star
-
-Lyn is not a framework you “pick.” Nobody picks TCP every morning: the world runs *on* it. Same bar here — leave optionality until serious software is written and operated **on** Lyn.
-
-There is a **%** only where it can be counted. A domain that has only reserved names is **0%** ([which ones](docs/BUILTINS.md)).
-
-| Layer | Means | Today |
-|-------|--------|---|
-| **Universal default** | Models, IDEs, robots, clouds, orgs speak Lyn first; bridges fade — Lyn replaces dual stacks | Lyn and [Zap](https://github.com/tobbikz/Zap) are written in it; nobody else that we know of |
-| **Certainty economy** | Skills, contracts, reputation trade in Lyn manifests | **0%**: one skill, no signature |
-| **One shared physics** | Same effects / `@fuel` / epistemic law — script → fleets → worlds | Effects are checked. What comes from outside cannot get to a path, SQL or a command without a verifier |
-| **Indistinguishable authors** | Human, agent, AGI sign the same object (`lyn_ir` + INTENT) | The same object, yes. There is no signature |
-
-### Domains — pick up work here
-
-**%** = depth toward a usable vertical (not “language core done”). A name that is reserved and gives an error is not depth. Anyone (or you) can own a row.
-
-#### Supported (core closed — ship / dogfood)
-
-| Domain | What works today | Still open (optional deepen) |
-|--------|------------------|------------------------------|
-| **Language / systems** | Parse · check · effects · every function as machine code (`jit.S`) · own C library, assembler and linker · `fmt --compact` | macOS |
-| **Agents / AI↔AI wire** | Harness · INTENT · E540 · fleets | More fleet recipes / peer kits |
-| **What comes from outside** | It is marked by itself, an answer of an AI too, and gets to no path, SQL, command, page or address without a verifier · [ready ones](docs/VERIFY.md) in `std/verify.lyn` · [an agent](examples/agent.lyn) | What is sent to the network |
-| **ML / tensors / AD** | `Ten` · grad/VJP · rewrite twins (`F-ML-03e`) | Auto rewriter **F-ML-04** |
-| **Quantum + PQC (local)** | CPU simulator of up to 3 qubits · ciphers in `std/pqc.lyn`, without outside review | QPU HW / HSM → [#459](https://github.com/tobbikz/Lyn/issues/459)/[#460](https://github.com/tobbikz/Lyn/issues/460) |
-
-#### Names that are reserved (0% each — need domain owners)
-
-| Domain | An effect that is only said; no function yet | What's left to develop |
-|--------|----------------|------------------------|
-| **Biotech** | effect `bio` | Real pipelines |
-| **Medicine / clinical** | effect `medic` | Clinical workflows · **not** a medical device |
-| **Climate / energy** | effect `climate` | Weather/carbon models · data kits |
-| **Robotics / control** | effect `robotics` | ROS2/sim/e-stop · control loops |
-| **Finance** | effect `finance` | Paper-first ledgers · market adapters |
-| **Law / regtech** | effect `law` | Filing/check helpers · **not** legal advice |
-
-#### Planned (not started — issues ready)
-
-| Domain | Status | Track |
-|--------|--------|-------|
-| **Crypto / smart contracts / chain** | **0%** | [#499](https://github.com/tobbikz/Lyn/issues/499) |
-| **JEPA / world-models** | **0%** | [#505](https://github.com/tobbikz/Lyn/issues/505) |
-| **Future stubs** (15) | **0%** | space · edu · manuf · logistics · materials · ag · mobility · semi · cyber-def · identity · ocean · sim · media · a11y · science-ops |
-
-```mermaid
-flowchart LR
-  Intent[INTENT / human / agent] --> Src[".lyn + lyn_ir"]
-  Src --> Check[check · effects · E###]
-  Check --> Run{lower}
-  Run --> AutoAOT["lyn FILE · machine code in the process"]
-  Run --> AOT["--aot · one file"]
-  Run --> Hosts[web · tui · kits]
-  Check -.-> Diagnose[diagnose · hot-patch]
-  Diagnose -.-> Src
-```
-
-```mermaid
-timeline
-  title Domains — supported → reserved → planned
-  section Supported
-    Language core : live
-    Agents wire : live
-    ML AD : F-ML-03e live
-    Quantum PQC local : 06c+07b live
-  section Reserved — need owners
-    Biotech Medicine Climate : 0% each
-    Robotics Finance Law : 0% each
-  section Planned
-    Crypto chain : 0% #499
-    JEPA : 0% #505
-    F-ML-04 · QPU HW/HSM : open
-    Future 15 : 0%
-```
+No Lyn yet? [Install](#install-easy) first. Domains and what is still open are in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ---
 
@@ -146,9 +71,9 @@ There is one way to run: each function becomes machine code at its first call. T
 | **hot-patch** | `lyn --hot-patch base patch` | “What would this patch change?” — no run | Checks the patch, including that each function keeps the type it gives (`L[I]` stays `L[I]`), and counts the functions that change |
 
 ```bash
-lyn "$LYN_VAULT/corpus/hello.lyn"
-lyn --check "$LYN_VAULT/corpus/hello.lyn"
-lyn --aot "$LYN_VAULT/corpus/hello.lyn" -o /tmp/hi && /tmp/hi
+lyn examples/hello.lyn
+lyn --check examples/hello.lyn
+lyn --aot examples/hello.lyn -o /tmp/hi && /tmp/hi
 ```
 
 ```mermaid
@@ -168,18 +93,26 @@ flowchart TB
 | Role | Form | Notes |
 |------|------|--------|
 | module | `m/hello` | |
-| fn / pub fn | `f/main()` · `.f/pane(…)` | |
+| import | `i/sys` | beside the file, then `std/`, then `src/lang/` |
+| fn / pub fn | `f/main()` · `.f/pane(…)` | `.f/` can be called from another module |
 | return type | `>S` / `>U` | types: `U I S F B Q` |
 | effects | `/io` · `/io,fs` | |
-| contracts | `@pre{e}@post{e}@fuel{N}` | |
+| contracts | `@pre{e}@post{e}@fuel{N}` | `ret` is the returned value in `@post` |
 | bind / assign | `n:=0` · `n=1` | |
 | if / else | `?cond{t}:{f}` | |
 | while | `@cond{…}` | |
 | for | `%n~xs{…}` | |
 | match | `#e{pat>{…}}` | |
 | return | `^expr` | |
+| record | `r/Point{x:I y:I}` | make `Point{x:2 y:3}`, read `p.x` |
+| enum | `e/Shape{Dot Pt(I)}` | make `Pt(3)`, open with `#` |
+| Option | `Some(v)` · `None` | type `Option[T]`; open with `#`, `?` or `or_else` |
+| Result | `Ok(v)` · `Err(e)` | type `Result[T,E]`; open with `#`, `?` or `or_else` |
+| closure | `\|x\|x+1` · `\|a,b\|{…}` | a value; call it as `g(value)` |
 | List / Map / Tensor | `L[I]` · `M[S,I]` · `Ten[F]` | |
 | Epistemic | `V[T]` · `Inf[T]` · `Tn[T]` | Verified / Inferred / Tainted. `V[S,path]` is verified for one use |
+
+The complete reference, with one tested example for every form above, is [docs/SYNTAX.md](docs/SYNTAX.md).
 
 ```lyn
 m/hello
