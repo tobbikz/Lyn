@@ -369,6 +369,12 @@ lyn_qa_main:
 	jne	.Lqm_paths
 	cmpb	$'-', 1(%rax)
 	jne	.Lqm_short
+	movq	%rax, %rdi
+	leaq	q_sab(%rip), %rsi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	je	.Lqm_sab
+	movq	(%r13,%rbx,8), %rax
 	leaq	q_ofail(%rip), %rsi
 	movq	%rax, %rdi
 	call	strcmp@PLT
@@ -732,6 +738,15 @@ lyn_qa_main:
 	call	puts@PLT
 	movl	$2, %eax
 	jmp	.Lqm_ret
+/* --sabotage SEED [PATH...]: the same tests with failures that are simulated, in tools/cmd/sabotage.lyn */
+.Lqm_sab:
+	leaq	q_sabcmd(%rip), %rax
+	movq	%rax, (%r13,%rbx,8)
+	movq	(%r13), %rax
+	movq	%rax, -8(%r13,%rbx,8)
+	leaq	q_self(%rip), %rdi
+	leaq	-8(%r13,%rbx,8), %rsi
+	call	execv@PLT
 .Lqm_mbad:
 	leaq	stderr(%rip), %rax
 	movq	(%rax), %rsi
@@ -2052,7 +2067,9 @@ q_join:	.string	"%s/%s"
 q_miss:	.string	"lyn: cannot open %s\n"
 q_hit:	.string	"%s:%d:%.*s\n"
 q_cnt:	.string	"%s:%lld\n"
-q_quse:	.string	"usage: lyn qa [-j JOBS] [-t SECONDS] [-k TEXT] [--failed] [--slowest] [--repeat N] [--json] [--changed FILE] [--mostly N/M] [PATH...]\n"
+q_quse:	.string	"usage: lyn qa [-j JOBS] [-t SECONDS] [-k TEXT] [--failed] [--slowest] [--repeat N] [--json] [--changed FILE] [--mostly N/M] [PATH...] | --sabotage SEED [PATH...]\n"
+q_sab:	.string	"--sabotage"
+q_sabcmd: .string "sabotage"
 q_ofail: .string "--failed"
 q_oslow: .string "--slowest"
 q_ojson: .string "--json"

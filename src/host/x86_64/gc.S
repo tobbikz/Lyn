@@ -7,6 +7,7 @@
  * Roots: registers, C stack, .data/.bss, the malloc heap, the arena, the env stack.
  *
  * LYN_GC_STRESS=N collects every N allocations and fills freed cells with 0xDB.
+ * LYN_MEM_LIMIT=BYTES ends with E508 when the heap would grow past them (lyn sabotage).
  */
 	.section	.note.GNU-stack,"",@progbits
 	.set	BLK, 16				/* 64 KiB blocks */
@@ -36,7 +37,15 @@ gc_boot:					/* before main: (argc, argv, envp) */
 	call	atoi@PLT
 	movl	%eax, gc_stress(%rip)
 	movl	%eax, gc_count(%rip)
-1:	addq	$8, %rsp
+1:	leaq	c_memlim(%rip), %rdi
+	call	getenv@PLT
+	testq	%rax, %rax
+	je	2f
+	movq	%rax, %rdi
+	call	atol@PLT
+	shrq	$BLK, %rax
+	movq	%rax, gc_maxblk(%rip)
+2:	addq	$8, %rsp
 	ret
 	.size	gc_boot, .-gc_boot
 	.section	.init_array,"aw"
@@ -304,7 +313,12 @@ gc_run:
 	leaq	(%rax,%rsi), %rcx
 	cmpq	$NBLK, %rcx
 	ja	gc_oom
-	movq	%rcx, gc_top(%rip)
+	movq	gc_maxblk(%rip), %r11		/* LYN_MEM_LIMIT: a computer with less memory, to test what a program does then */
+	testq	%r11, %r11
+	je	6f
+	cmpq	%r11, %rcx
+	ja	gc_oom
+6:	movq	%rcx, gc_top(%rip)
 	movq	%rcx, gc_rover(%rip)
 	ret
 	.size	gc_run, .-gc_run
@@ -874,6 +888,7 @@ gc_map16:
 	.fill	512, 1, 19
 	.fill	512, 1, 20
 c_stress: .string "LYN_GC_STRESS"
+c_memlim: .string "LYN_MEM_LIMIT"
 c_oom:	.string	"E508: out of memory"
 	.bss
 	.align	8
@@ -893,6 +908,7 @@ gc_limit: .skip	8
 gc_live: .skip	8
 gc_runs: .skip	8
 gc_new:	.skip	8				/* 1 when gc_run gave blocks for the first time */
+gc_maxblk: .skip	8				/* blocks that LYN_MEM_LIMIT allows, 0 = all */
 gc_brk0: .skip	8
 gc_base: .skip	8				/* end of the C stack to scan */
 gc_free: .skip	168

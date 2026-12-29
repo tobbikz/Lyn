@@ -1,0 +1,83 @@
+// expect: ok
+// limit: 60
+// #939: a program that fails becomes a test that fails before the fix and passes after it. The secret and the folder of the person are not saved in it, and tests/ needs --yes.
+m/vaccine_one
+i/proc
+i/sys
+f/main()>U/io,fs{
+  lyn:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("lyn_vaccine")
+  src:=sys.join(d,"bad.lyn")
+  out:=sys.join(d,"saved.lyn")
+  out2:=sys.join(d,"saved2.lyn")
+  gone:=sys.unlink(out)
+  gone=sys.unlink(out2)
+  w:=write_file(src,"m/bad\nf/main()>U/io{\n  ?get(args(),1)==\"boom\"{\n    print(\"it broke on boom\")\n    exit(3)\n  }\n  print(\"fine\")\n}\n")
+  env:=[str_concat("HOME=",d),"VACCINE_TOKEN=tok-939-value"]
+  v:=get(proc.run([lyn,"vaccine",src,out,"tok-939-value","boom","ana@example.org"],env,"",30000),1)
+  bad:=0
+  ?sys.there(out)==false{
+    print(str_concat("FAIL saved ",v))
+    bad=1
+  }
+  saved:=""
+  ?sys.there(out){saved=read_file(out)}
+  %x~["tok-939-value","ana@example.org",d]{
+    ?str_contains(saved,x){
+      print(str_concat("FAIL kept ",x))
+      bad=1
+    }
+  }
+  ?str_contains(saved,"env_get(\"VACCINE_TOKEN\")")==false{
+    print(str_concat("FAIL token ",saved))
+    bad=1
+  }
+  before:=get(proc.run([lyn,out],env,"",30000),1)
+  ?str_contains(before,"FAIL")==false{
+    print(str_concat("FAIL before the fix it passes ",before))
+    bad=1
+  }
+  w=write_file(src,"m/bad\nf/main()>U/io{print(\"fine\")}\n")
+  after:=str_trim(get(proc.run([lyn,out],env,"",30000),1))
+  ?after!="ok"{
+    print(str_concat("FAIL after the fix ",after))
+    bad=1
+  }
+  none:=get(proc.run([lyn,"vaccine",src,out2],env,"",30000),1)
+  ?sys.there(out2) or str_contains(none,"did not fail")==false{
+    print(str_concat("FAIL no failure ",none))
+    bad=1
+  }
+  // a secret given on the command line is not in the test, and the test still fails before the fix when the secret is in the environment
+  w=write_file(src,"m/bad\nf/main()>U/io{\n  ?get(args(),0)==\"password=hunter2\"{\n    print(\"hit password=hunter2\")\n    exit(3)\n  }\n  print(\"fine\")\n}\n")
+  out3:=sys.join(d,"saved3.lyn")
+  gone=sys.unlink(out3)
+  env3:=[str_concat("HOME=",d)]
+  v3:=get(proc.run([lyn,"vaccine",src,out3,"password=hunter2"],env3,"",30000),1)
+  env3=push(env3,"VACCINE_ARG_1=password=hunter2")
+  saved3:=""
+  ?sys.there(out3){saved3=read_file(out3)}
+  ?str_contains(saved3,"password=hunter2") or str_contains(saved3,"hunter2") or str_contains(v3,"hunter2"){
+    print(str_concat("FAIL secret saved ",saved3))
+    bad=1
+  }
+  before3:=get(proc.run([lyn,out3],env3,"",30000),1)
+  ?str_contains(before3,"FAIL")==false{
+    print(str_concat("FAIL secret before the fix it passes ",before3))
+    bad=1
+  }
+  w=write_file(src,"m/bad\nf/main()>U/io{print(\"fine\")}\n")
+  after3:=str_trim(get(proc.run([lyn,out3],env3,"",30000),1))
+  ?after3!="ok"{
+    print(str_concat("FAIL secret after the fix ",after3))
+    bad=1
+  }
+  w=write_file(src,"m/bad\nf/main()>U/io{exit(3)}\n")
+  into:=sys.join(env_get("LYN_ROOT"),"tests/vaccine_no.lyn")
+  refused:=get(proc.run([lyn,"vaccine",src,into],env,"",30000),1)
+  ?sys.there(into) or str_contains(refused,"--yes")==false{
+    print(str_concat("FAIL tests ",refused))
+    bad=1
+  }
+  ?bad==0{print("ok")}
+}
