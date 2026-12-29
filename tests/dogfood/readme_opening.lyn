@@ -1,0 +1,72 @@
+// expect: ok
+// limit: 30
+// #694: the README opens with what works, its limits and how to try it; no "cognitive OS", no unproved percentages, domain tables on docs/ROADMAP.md, and the hello command uses examples/hello.lyn from this repo.
+m/readme_opening
+i/proc
+i/sys
+
+f/digit_percent(s:S)>I{
+  k:=0
+  i:=1
+  @i<str_len(s){
+    ?str_code(s,i)==37{
+      c:=str_code(s,i-1)
+      ?c>=48 and c<=57{k=k+1}
+    }
+    i=i+1
+  }
+  ^k
+}
+
+/// The text before the Install section is the first screen.
+f/first_screen(s:S)>S{
+  k:=str_find(s,"\n## Install")
+  ?k<0{^s}
+  ^str_slice(s,0,k)
+}
+
+f/main()>U/io,fs,ffi{
+  root:=env_get("LYN_ROOT")
+  ?root==""{root=env_get("PWD")}
+  readme:=read_file(sys.join(root,"README.md"))
+  low:=str_lower(readme)
+  screen:=first_screen(readme)
+  bad:=0
+  ?str_contains(low,"cognitive os"){bad=bad+1 print("FAIL README still says cognitive OS")}
+  ?str_contains(readme,"Certainty economy"){bad=bad+1 print("FAIL README still has the Certainty economy claim")}
+  ?str_contains(screen,"100%"){bad=bad+1 print("FAIL README opening still has 100%")}
+  ?digit_percent(screen)!=0{bad=bad+1 print("FAIL README opening still has percentage claims")}
+  ?str_contains(screen,"**What works")==false{bad=bad+1 print("FAIL opening does not say what works")}
+  ?str_contains(screen,"**Limits")==false{bad=bad+1 print("FAIL opening does not state the limits")}
+  ?str_contains(screen,"**Try it")==false{bad=bad+1 print("FAIL opening does not say how to try it")}
+  ?str_contains(screen,"not for production")==false{bad=bad+1 print("FAIL opening does not say not for production")}
+  ?str_contains(screen,"Early and experimental")==false{bad=bad+1 print("FAIL opening does not say it is early")}
+  ?str_contains(screen,"x86_64 only")==false{bad=bad+1 print("FAIL opening does not say x86_64 only")}
+  %head~["## North star","### Domains","Names that are reserved","Planned (not started)"]{
+    ?str_contains(screen,head){bad=bad+1 print(str_concat("FAIL opening still carries roadmap content: ",head))}
+  }
+  %domain~["Biotech","Medicine / clinical","Climate / energy","Robotics / control","Finance","Law / regtech","Crypto / smart contracts","JEPA / world-models"]{
+    ?str_contains(readme,domain){bad=bad+1 print(str_concat("FAIL README still carries a domain table row: ",domain))}
+  }
+  ?str_contains(screen,"docs/ROADMAP.md")==false{bad=bad+1 print("FAIL opening does not link the roadmap page")}
+  road_path:=sys.join(root,"docs/ROADMAP.md")
+  ?file_exists(road_path)==false{
+    bad=bad+1 print("FAIL docs/ROADMAP.md is missing")
+  }:{
+    road:=read_file(road_path)
+    %moved~["Biotech","Medicine / clinical","Climate / energy","Robotics / control","Finance","Law / regtech","Crypto / smart contracts / chain","JEPA / world-models"]{
+      ?str_contains(road,moved)==false{bad=bad+1 print(str_concat("FAIL roadmap page does not carry: ",moved))}
+    }
+  }
+  ?str_contains(readme,"corpus/hello.lyn"){bad=bad+1 print("FAIL README still uses corpus/hello.lyn")}
+  ?str_contains(readme,"examples/hello.lyn")==false{bad=bad+1 print("FAIL README does not use examples/hello.lyn")}
+  hello:=sys.join(root,"examples/hello.lyn")
+  ?file_exists(hello)==false{
+    bad=bad+1 print("FAIL examples/hello.lyn is missing")
+  }:{
+    me:=sys.full("/proc/self/exe")
+    r:=proc.run([me,hello],[],"",20000)
+    ?get(r,0)!=0 or str_trim(get(r,1))!="hello from lyn"{bad=bad+1 print(str_join(["FAIL hello says <",str_trim(get(r,1)),"> instead of hello from lyn"],""))}
+  }
+  ?bad==0{print("ok")}:{print(str_join([str_int(bad)," README opening checks failed"],""))}
+}
