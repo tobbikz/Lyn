@@ -9,12 +9,12 @@ f/main()>U/io,fs{
   lyn:=sys.full("/proc/self/exe")
   d:=sys.own_tmp("lyn_shrink_one")
   app:=sys.join(d,"app.lyn")
-  text:="m/app\ni/sys\nf/save(n:I,p:S)>I/io,fs,net{\n  ?n>5{w:=write_file(p,\"big\")}\n  print(str_int(n))\n  ^n\n}\n.f/twice(n:I,p:S)>I/io,fs,net{\n  ^save(n,p)*2\n}\n.f/quiet(n:I)>I/io{^n+1}\n"
-  w:=write_file(app,text)
+  text:="m/app\ni/sys\nf/save(n:I,p:S)>I/io,fs,net{\n  ?n>5{_w:=write_file(p,\"big\")}\n  print(str_int(n))\n  ^n\n}\n.f/twice(n:I,p:S)>I/io,fs,net{\n  ^save(n,p)*2\n}\n.f/quiet(n:I)>I/io{^n+1}\n"
+  _w:=write_file(app,text)
   small:=sys.join(d,"small_test.lyn")
-  w=write_file(small,"m/small_test\ni/app\nf/main()>U/io,fs,net{\n  print(str_int(app.twice(2,\"/tmp/lyn_shrink_one_out.txt\")))\n}\n")
+  _w=write_file(small,"m/small_test\ni/app\nf/main()>U/io,fs,net{\n  print(str_int(app.twice(2,\"/tmp/lyn_shrink_one_out.txt\")))\n}\n")
   big:=sys.join(d,"big_test.lyn")
-  w=write_file(big,"m/big_test\ni/app\nf/main()>U/io,fs,net{\n  print(str_int(app.twice(9,\"/tmp/lyn_shrink_one_out.txt\")))\n}\n")
+  _w=write_file(big,"m/big_test\ni/app\nf/main()>U/io,fs,net{\n  print(str_int(app.twice(9,\"/tmp/lyn_shrink_one_out.txt\")))\n}\n")
   bad:=0
   got:=proc.run([lyn,"shrink",app,small],[],"",60000)
   s:=get(got,1)
@@ -47,7 +47,7 @@ f/main()>U/io,fs{
   // a test whose output changes with the text of the file: it is put back
   self:=sys.join(d,"self.lyn")
   st:=str_join(["m/self\nf/main()>U/io,fs,net{\n  print(str_int(str_len(read_file(\"",self,"\"))))\n}\n"],"")
-  w=write_file(self,st)
+  _w=write_file(self,st)
   back:=proc.run([lyn,"shrink","--yes",self],[],"",60000)
   ?get(back,0)!="1" or str_contains(get(back,1),"put back as it was: the tests gave something else")==false or read_file(self)!=st{
     print(str_concat("FAIL put back: ",get(back,1)))

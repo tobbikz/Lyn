@@ -10,10 +10,26 @@ the rule: a client without deposits cannot be VIP
 the test:
   | // words: a client without deposits cannot be VIP
   | // expect: ok
-  | ...
+  | // limit: 20
+  | // This test is the sentence above, for clients.tier: lyn words wrote it, and a person accepted it. Keep them together.
+  | m/tier_words
+  | i/clients
+  | f/main()>U/io{
+  |   bad:=0
   |   ?clients.tier("",[],0)=="VIP"{
   |     print("FAIL clients.tier(\"\",[],0) breaks: a client without deposits cannot be VIP")
-  ...
+  |     bad=1
+  |   }
+  |   ?clients.tier("a",[],1)=="VIP"{
+  |     print("FAIL clients.tier(\"a\",[],1) breaks: a client without deposits cannot be VIP")
+  |     bad=1
+  |   }
+  |   ?clients.tier("Ana Ruiz",[],1000)=="VIP"{
+  |     print("FAIL clients.tier(\"Ana Ruiz\",[],1000) breaks: a client without deposits cannot be VIP")
+  |     bad=1
+  |   }
+  |   ?bad==0{print("ok")}
+  | }
 the case that passes, with tier as it is: ok
 the case that fails, with a tier that breaks the rule (it gives "VIP"): FAIL clients.tier("",[],0) breaks: a client without deposits cannot be VIP
 nothing was written: --yes writes this test, with the sentence at its top

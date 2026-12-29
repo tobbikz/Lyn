@@ -8,19 +8,19 @@ f/main()>U/io,fs{
   lyn:=sys.full("/proc/self/exe")
   d:=sys.own_tmp("lyn_contract")
   apps:=sys.join(d,"apps")
-  m:=sys.mkdirs(apps)
+  _m:=sys.mkdirs(apps)
   old:=sys.join(d,"old.contract")
   gone:=sys.join(d,"gone.contract")
   typed:=sys.join(d,"typed.contract")
   add:=sys.join(d,"add.contract")
-  w:=write_file(old,"# people, from team A\nid I required\nname S required\nage I 0..150\nnote S\n")
-  w=write_file(gone,"id I required\nage I 0..150\nnote S\n")
-  w=write_file(typed,"id I required\nname S required\nage S\n")
-  w=write_file(add,"id I required\nname S required\nage I 0..150\nnote S\nemail S\n")
+  _w:=write_file(old,"# people, from team A\nid I required\nname S required\nage I 0..150\nnote S\n")
+  _w=write_file(gone,"id I required\nage I 0..150\nnote S\n")
+  _w=write_file(typed,"id I required\nname S required\nage S\n")
+  _w=write_file(add,"id I required\nname S required\nage I 0..150\nnote S\nemail S\n")
   pay:=sys.join(apps,"pay.lyn")
   mail:=sys.join(apps,"mail.lyn")
-  w=write_file(pay,"m/pay\ni/contract\nf/main()>U/io,fs,ffi{\n  rows:=contract.rows(get(args(),0),get(args(),1))\n  print(contract.cell(get(rows,0),get(rows,1),\"name\"))\n  print(contract.cell(get(rows,0),get(rows,1),\"age\"))\n}\n")
-  w=write_file(mail,"m/mail\nf/main()>U/io{print(\"name\")}\n")
+  _w=write_file(pay,"m/pay\ni/contract\nf/main()>U/io,fs,ffi{\n  rows:=contract.rows(get(args(),0),get(args(),1))\n  print(contract.cell(get(rows,0),get(rows,1),\"name\"))\n  print(contract.cell(get(rows,0),get(rows,1),\"age\"))\n}\n")
+  _w=write_file(mail,"m/mail\nf/main()>U/io{print(\"name\")}\n")
   bad:=0
   r1:=proc.run([lyn,"contract",old,gone,apps],[],"",20000)
   s1:=get(r1,1)
@@ -34,6 +34,27 @@ f/main()>U/io,fs{
     print(str_concat("FAIL changed ",s2))
     bad=1
   }
+  ranged:=sys.join(d,"ranged.contract")
+  _w=write_file(ranged,"id I required\nname S required\nage I 0..18\nnote S\n")
+  r2b:=proc.run([lyn,"contract",old,ranged,apps],[],"",20000)
+  ?get(r2b,0)=="0" or str_contains(get(r2b,1),"changed age from I 0..150 to I 0..18: used by ")==false or str_contains(get(r2b,1),"contract: 1 columns that are used were removed or changed")==false{
+    print(str_concat("FAIL rule changed ",get(r2b,1)))
+    bad=1
+  }
+  reqc:=sys.join(d,"req.contract")
+  _w=write_file(reqc,"id I required\nname S required\nage I 0..150\nnote S required\n")
+  r2c:=proc.run([lyn,"contract",old,reqc,apps],[],"",20000)
+  ?get(r2c,0)!="0" or str_contains(get(r2c,1),"changed note from S to S required: nobody uses it")==false or str_contains(get(r2c,1),"contract: ok for 2 programs")==false{
+    print(str_concat("FAIL unused changed ",get(r2c,1)))
+    bad=1
+  }
+  usedreq:=sys.join(d,"usedreq.contract")
+  _w=write_file(usedreq,"id I required\nname S required\nage I 0..150 required\nnote S\n")
+  r2d:=proc.run([lyn,"contract",old,usedreq,apps],[],"",20000)
+  ?get(r2d,0)=="0" or str_contains(get(r2d,1),"changed age from I 0..150 to I 0..150 required: used by ")==false or str_contains(get(r2d,1),"contract: 1 columns that are used were removed or changed")==false{
+    print(str_concat("FAIL required changed ",get(r2d,1)))
+    bad=1
+  }
   r3:=proc.run([lyn,"contract",old,add,apps],[],"",20000)
   s3:=get(r3,1)
   ?get(r3,0)!="0" or str_contains(s3,"added email: nobody breaks")==false or str_contains(s3,"contract: ok for 2 programs")==false{
@@ -42,8 +63,8 @@ f/main()>U/io,fs{
   }
   good:=sys.join(d,"good.csv")
   broke:=sys.join(d,"broke.csv")
-  w=write_file(good,"id,name,age,note,extra\n1,Ana,34,\"two\nlines\",x\n2,Bo,7,,y\n")
-  w=write_file(broke,"id,name,age,note\n1,Ana,34,ok\n2,,abc,ok\n3,Cy,200,ok\n")
+  _w=write_file(good,"id,name,age,note,extra\n1,Ana,34,\"two\nlines\",x\n2,Bo,7,,y\n")
+  _w=write_file(broke,"id,name,age,note\n1,Ana,34,ok\n2,,abc,ok\n3,Cy,200,ok\n")
   r4:=proc.run([lyn,"contract","--data",old,good],[],"",20000)
   ?get(r4,0)!="0"{
     print(str_concat("FAIL good data ",get(r4,1)))
@@ -58,7 +79,7 @@ f/main()>U/io,fs{
     }
   }
   ml:=sys.join(d,"ml.csv")
-  w=write_file(ml,"id,name,age,note\n1,Ana,34,\"a\nb\nc\"\n2,Bo,x,ok\n")
+  _w=write_file(ml,"id,name,age,note\n1,Ana,34,\"a\nb\nc\"\n2,Bo,x,ok\n")
   r8:=get(proc.run([lyn,"contract","--data",old,ml],[],"",20000),1)
   ?str_contains(r8,"ml.csv:5: age is \"x\": not I")==false{
     print(str_concat("FAIL line ",r8))
@@ -73,6 +94,59 @@ f/main()>U/io,fs{
   s7:=get(r7,1)
   ?get(r7,0)=="0" or str_contains(s7,"broke.csv:3: age is \"abc\": not I")==false or str_contains(s7,"Ana"){
     print(str_concat("FAIL run time ",s7))
+    bad=1
+  }
+  // a contract that does not read breaks loudly, never accepts the data
+  badc:=sys.join(d,"bad.contract")
+  %cases~[["","a contract needs at least one column"],["id I\nid S\n","column id twice"],["age I 0..\n","LOW..HIGH needs two whole numbers, not 0.."],["age I 10..5\n","LOW..HIGH is empty: 10..5"],["age S 0..5\n","only I has LOW..HIGH, not S"],["id I 0..5 1..9\n","LOW..HIGH twice"],["id I required required\n","required twice"]]{
+    _w=write_file(badc,get(cases,0))
+    rc:=proc.run([lyn,"contract","--data",badc,good],[],"",20000)
+    ?get(rc,0)=="0" or str_contains(get(rc,1),get(cases,1))==false{
+      print(str_join(["FAIL bad contract ",get(cases,1)," ",get(rc,1)],""))
+      bad=1
+    }
+  }
+  miss:=sys.join(d,"miss.csv")
+  _w=write_file(miss,"id,age,note\n1,34,ok\n")
+  rmiss:=proc.run([lyn,"contract","--data",old,miss],[],"",20000)
+  ?get(rmiss,0)=="0" or str_contains(get(rmiss,1),"the column name is missing")==false{
+    print(str_concat("FAIL missing column ",get(rmiss,1)))
+    bad=1
+  }
+  // a column named only in a // note is not a use
+  without_note:=sys.join(d,"without_note.contract")
+  _w=write_file(without_note,"id I required\nname S required\nage I 0..150\n")
+  doc:=sys.join(d,"doc.lyn")
+  _w=write_file(doc,"m/doc\nf/main()>U/io{print(\"hi\")}\n// the old \"note\" is gone\n")
+  rnote:=proc.run([lyn,"contract",old,without_note,doc],[],"",20000)
+  ?get(rnote,0)!="0" or str_contains(get(rnote,1),"removed note (S): nobody uses it")==false or str_contains(get(rnote,1),"contract: ok for 1 programs")==false{
+    print(str_concat("FAIL comment use ",get(rnote,1)))
+    bad=1
+  }
+  negc:=sys.join(d,"neg.contract")
+  _w=write_file(negc,"temp I -20..40 required\n")
+  negok:=sys.join(d,"neg_ok.csv")
+  _w=write_file(negok,"temp\n-20\n40\n")
+  rneg:=proc.run([lyn,"contract","--data",negc,negok],[],"",20000)
+  ?get(rneg,0)!="0"{print(str_concat("FAIL negative range ok ",get(rneg,1))) bad=1}
+  negbad:=sys.join(d,"neg_bad.csv")
+  _w=write_file(negbad,"temp\n-21\n41\n")
+  rnegb:=proc.run([lyn,"contract","--data",negc,negbad],[],"",20000)
+  ?get(rnegb,0)=="0" or str_contains(get(rnegb,1),"neg_bad.csv:2: temp is \"-21\": below -20")==false or str_contains(get(rnegb,1),"neg_bad.csv:3: temp is \"41\": above 40")==false{
+    print(str_concat("FAIL negative range bad ",get(rnegb,1)))
+    bad=1
+  }
+  many:=sys.join(d,"many.csv")
+  rows:="id,name,age,note\n"
+  j:=0
+  @j<25{
+    rows=str_join([rows,str_int(j+1),",Ana,abc,ok\n"],"")
+    j=j+1
+  }
+  _w=write_file(many,rows)
+  rmany:=proc.run([lyn,pay,old,many],[],"",20000)
+  ?get(rmany,0)=="0" or str_contains(get(rmany,1),"many.csv:26: age is \"abc\": not I")==false or str_contains(get(rmany,1),"25 of the data break")==false{
+    print(str_concat("FAIL many at run time ",get(rmany,1)))
     bad=1
   }
   ?bad==0{print("ok")}

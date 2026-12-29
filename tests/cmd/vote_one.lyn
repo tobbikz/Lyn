@@ -17,23 +17,32 @@ f/main()>U/io,fs{
   lyn:=sys.full("/proc/self/exe")
   d:=sys.own_tmp("lyn_vote_one")
   good:=sys.join(d,"good.lyn")
-  w:=write_file(good,"m/good\ni/vote\nf/shop(n:S)>Inf[F]{\n  ?n==\"c\"{^infer(10.004)}\n  ^infer(10.0)\n}\nf/main()>U/io{\n  a:=shop(\"a\")\n  b:=shop(\"b\")\n  c:=shop(\"c\")\n  #vote.decimal(\"price\",3,0.01,[\"a\",\"b\",\"c\"],[a,b,c]){Ok(v)>{print(str_float(v))} Err(e)>{print(e)}}\n}\n")
+  _w:=write_file(good,"m/good\ni/vote\nf/shop(n:S)>Inf[F]{\n  ?n==\"c\"{^infer(10.004)}\n  ^infer(10.0)\n}\nf/main()>U/io{\n  a:=shop(\"a\")\n  b:=shop(\"b\")\n  c:=shop(\"c\")\n  #vote.decimal(\"price\",3,0.01,[\"a\",\"b\",\"c\"],[a,b,c]){Ok(v)>{print(str_float(v))} Err(e)>{print(e)}}\n}\n")
   g:=proc.run([lyn,"vote",good],[],"",20000)
   ?get(g,0)!="0" or str_contains(get(g,1),"good.lyn:11: vote.decimal \"price\": 3 sources, margin 0.01")==false or str_contains(get(g,1),"sources that agree can all be wrong")==false{bad=say("lyn vote good",get(g,1))}
   wrong:=sys.join(d,"wrong.lyn")
-  w=write_file(wrong,"m/wrong\ni/vote\nf/main()>U/io{\n  n:=3\n  m:=0.01\n  a:=1.0\n  b:=a\n  x:=to_float(len(\"ab\"))\n  y:=to_float(len(\"ab\"))\n  #vote.decimal(\"p\",n,m,[\"s\",\"t\",\"u\"],[a,b,a]){Ok(v)>{print(str_float(v))} Err(e)>{print(e)}}\n  #vote.decimal(\"q\",2,0.5,[\"s\",\"s\"],[x,y]){Ok(v)>{print(str_float(v))} Err(e)>{print(e)}}\n}\n")
+  _w=write_file(wrong,"m/wrong\ni/vote\nf/main()>U/io{\n  n:=3\n  m:=0.01\n  a:=1.0\n  b:=a\n  x:=to_float(len(\"ab\"))\n  y:=to_float(len(\"ab\"))\n  #vote.decimal(\"p\",n,m,[\"s\",\"t\",\"u\"],[a,b,a]){Ok(v)>{print(str_float(v))} Err(e)>{print(e)}}\n  #vote.decimal(\"q\",2,0.5,[\"s\",\"s\"],[x,y]){Ok(v)>{print(str_float(v))} Err(e)>{print(e)}}\n}\n")
   b:=proc.run([lyn,"vote",wrong],[],"",20000)
   %t~["how many sources is not a number written here: n","the margin is not a decimal written here: m","the same source twice: b is a","the same source twice: a","x and y are the same call","the same name twice: \"s\""]{
     ?str_contains(get(b,1),t)==false{bad=say(str_concat("lyn vote wrong: ",t),get(b,1))}
   }
   ?get(b,0)!="1"{bad=say("lyn vote wrong ends with",get(b,0))}
+  // two votes on one line, and one written over several lines
+  two:=sys.join(d,"two.lyn")
+  _w=write_file(two,"m/two\ni/vote\n// vote.whole(\"no\",2,[\"a\",\"b\"],[x,x])\nf/main()>U/io{\n  x:=1\n  s:=\"vote.whole(\\\"no\\\",2,[\\\"a\\\",\\\"b\\\"],[x,x])\"\n  #vote.whole(\"a\",2,[\"s\",\"t\"],[x,x]){Ok(v)>{print(str_int(v))} Err(e)>{print(e)}} #vote.whole(\"b\",3,[\"u\",\"u\"],[x,x]){Ok(v)>{print(str_int(v))} Err(e)>{print(e)}}\n}\n")
+  tr:=proc.run([lyn,"vote",two],[],"",20000)
+  ?get(tr,0)!="1" or str_contains(get(tr,1),"two.lyn:7: vote.whole \"a\": the same source twice: x")==false or str_contains(get(tr,1),"two.lyn:7: vote.whole \"b\": the same name twice: \"u\"")==false or str_contains(get(tr,1),"vote.whole \"no\""){bad=say("two on a line",get(tr,1))}
+  lines:=sys.join(d,"lines.lyn")
+  _w=write_file(lines,"m/lines\ni/vote\nf/main()>U/io{\n  x:=1\n  y:=2\n  #vote.whole(\n    \"a\",\n    2,\n    [\"s\",\"t\"],\n    [x,y]\n  ){Ok(v)>{print(str_int(v))} Err(e)>{print(e)}}\n}\n")
+  lr:=proc.run([lyn,"vote",lines],[],"",20000)
+  ?get(lr,0)!="0" or str_contains(get(lr,1),"lines.lyn:6: vote.whole \"a\": 2 sources")==false{bad=say("several lines",get(lr,1))}
   // the value keeps its mark: as a path it needs a verifier, and one that asks for the vote can let it in
   raw:=sys.join(d,"raw.lyn")
-  w=write_file(raw,"m/raw\ni/vote\nf/main()>U/io,fs{\n  a:=infer(\"x.txt\")\n  #vote.text(\"name\",2,[\"s\",\"t\"],[a,a]){Ok(v)>{k:=write_file(str_concat(\"/tmp/\",v),\"1\")} Err(e)>{print(e)}}\n}\n")
+  _w=write_file(raw,"m/raw\ni/vote\nf/main()>U/io,fs{\n  a:=infer(\"x.txt\")\n  #vote.text(\"name\",2,[\"s\",\"t\"],[a,a]){Ok(v)>{k:=write_file(str_concat(\"/tmp/\",v),\"1\")} Err(e)>{print(e)}}\n}\n")
   rc:=proc.run([lyn,"--check",raw],[],"",20000)
   ?str_contains(get(rc,1),"E340")==false{bad=say("the mark was lost",get(rc,1))}
   ver:=sys.join(d,"ver.lyn")
-  w=write_file(ver,"m/ver\ni/vote\nf/agreed(names:L[S],xs:L[Inf[S]])>Result[V[S,path],S]{\n  #vote.text(\"name\",2,names,xs){\n    Ok(v)>{^Ok(str_concat(\"/tmp/\",v))}\n    Err(e)>{^Err(e)}\n  }\n}\nf/main()>U/io,fs{\n  a:=infer(\"x.txt\")\n  #agreed([\"s\",\"t\"],[a,a]){Ok(p)>{print(p)} Err(e)>{print(e)}}\n}\n")
+  _w=write_file(ver,"m/ver\ni/vote\nf/agreed(names:L[S],xs:L[Inf[S]])>Result[V[S,path],S]{\n  #vote.text(\"name\",2,names,xs){\n    Ok(v)>{^Ok(str_concat(\"/tmp/\",v))}\n    Err(e)>{^Err(e)}\n  }\n}\nf/main()>U/io,fs{\n  a:=infer(\"x.txt\")\n  #agreed([\"s\",\"t\"],[a,a]){Ok(p)>{print(p)} Err(e)>{print(e)}}\n}\n")
   vc:=proc.run([lyn,"--check",ver],[],"",20000)
   ?get(vc,0)!="0"{bad=say("a verifier that asks for the vote",get(vc,1))}
   doc:=read_file(sys.join(lyn_root(),"docs/VOTE.md"))
