@@ -11,6 +11,7 @@
 | `verify` | Verifiers that are ready, for what comes from outside — [VERIFY.md](../docs/VERIFY.md) |
 | `ai` | A question to a model of language; its answer is `Inf` |
 | `cli` | Typed `print_result` JSONL (#529) |
+
 | `pack` | Opens tar (with gzip, bzip2, zstd, xz), zip and `.deb`; `pack.bytes(kind,at,n)` opens gzip or DEFLATE in memory |
 | `deflate` | Makes gzip and DEFLATE: `deflate.gzip(at,n)`, `deflate.raw`, `deflate.gzip_text(s)`; `deflate.state()` to reuse one (#816) |
 | `unicode` | Unicode 16.0: `category`, `ccc`, `upper` `lower` `title` `fold` (full, with `ß` and final `Σ`), `nfc` `nfd` `nfkc` `nfkd` (#821) |
@@ -23,7 +24,9 @@
 | `rate` | At most so many calls inside a window of milliseconds (#819) |
 | `cache` | Values that end after a time (#819) |
 | `jwt` | JWT HS256 and random tokens. Own cryptography, no outside review (#820) |
-
+| `source` | A program read from its text: functions, calls, where a value goes, and copies that are watched — [SOURCE.md](../docs/SOURCE.md) |
+| `sabotage` | The calls that fail on purpose in a copy of a program, for `lyn qa --sabotage` — [SABOTAGE.md](../docs/SABOTAGE.md) |
+| `debate` | Two functions compute the same; when they do not agree the program stops and shows both, with the margin written in the code — [DEBATE.md](../docs/DEBATE.md) |
 Language core → [`../src/lang/`](../src/lang/).  
 Product law: [#530](https://github.com/tobbikz/Lyn/issues/530) — no Python/Rust product SSOT.
 
