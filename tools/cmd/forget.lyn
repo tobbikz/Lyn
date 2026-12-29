@@ -51,21 +51,21 @@ f/main()>U/io,fs{
   %s~starts{
     p:=str_split(s,"\t")
     r=sys.line(str_join(["from ",prog,":",get(p,2)," (",get(p,0),".",get(p,1)," reads ",src,")"],""))
-    %x~source.follow(text,get(p,0),get(p,1)){
+    %x~source.follow(sys.full(prog),text,get(p,0),get(p,1),[],[]){
       q:=str_split(x,"\t")
       ?get(q,0)=="place"{
-        ln:=whole(get(q,1))
-        what:=get(str_split(get(q,2),","),0)
+        ln:=whole(get(q,2))
+        what:=get(str_split(get(q,3),","),0)
         raw:=get(lines,ln-1)
         cl:=source.code(raw)
         ?what=="write_file"{
           f:=source.find(fns,source.owner(fns,ln))
           at:=path_of(text,f,first_part(raw,cl,"write_file"))
-          ?at==""{unknown=push(unknown,str_join(["line ",get(q,1),": a file whose name is computed when it runs"],""))}:{
+          ?at==""{unknown=push(unknown,str_join(["line ",get(q,2),": a file whose name is computed when it runs"],""))}:{
             ?source.has(outs,at)==false{outs=push(outs,named(at))}
           }
         }
-        ?what=="http_get" or what=="web.fetch" or what=="web.save" or what=="net.send" or what=="net.say" or what=="ai.ask" or what=="proc.run" or what=="sh_eval"{sent=push(sent,str_join(["line ",get(q,1)," (",what,")"],""))}
+        ?what=="http_get" or what=="web.fetch" or what=="web.save" or what=="net.send" or what=="net.say" or what=="ai.ask" or what=="proc.run" or what=="sh_eval"{sent=push(sent,str_join(["line ",get(q,2)," (",what,")"],""))}
       }
     }
   }
