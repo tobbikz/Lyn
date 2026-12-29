@@ -1,0 +1,57 @@
+// expect: ok
+// limit: 120
+// #963: after the tests run, lyn shrink names each function and effect that they did not use, says "not used in these tests" and never
+// "not needed", and changes nothing without --yes; with --yes it writes only what lyn --check takes, and puts it back when the tests change.
+m/shrink_one
+i/proc
+i/sys
+f/main()>U/io,fs{
+  lyn:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("lyn_shrink_one")
+  app:=sys.join(d,"app.lyn")
+  text:="m/app\ni/sys\nf/save(n:I,p:S)>I/io,fs,net{\n  ?n>5{_w:=write_file(p,\"big\")}\n  print(str_int(n))\n  ^n\n}\n.f/twice(n:I,p:S)>I/io,fs,net{\n  ^save(n,p)*2\n}\n.f/quiet(n:I)>I/io{^n+1}\n"
+  _w:=write_file(app,text)
+  small:=sys.join(d,"small_test.lyn")
+  _w=write_file(small,"m/small_test\ni/app\nf/main()>U/io,fs,net{\n  print(str_int(app.twice(2,\"/tmp/lyn_shrink_one_out.txt\")))\n}\n")
+  big:=sys.join(d,"big_test.lyn")
+  _w=write_file(big,"m/big_test\ni/app\nf/main()>U/io,fs,net{\n  print(str_int(app.twice(9,\"/tmp/lyn_shrink_one_out.txt\")))\n}\n")
+  bad:=0
+  got:=proc.run([lyn,"shrink",app,small],[],"",60000)
+  s:=get(got,1)
+  %t~["save /fs: not used in these tests; line 4 (write_file, did not run in them) asks for it","save /net: not used in these tests, and no line of save asks for it","twice /fs: not used in these tests; line 9 (save says it, and did not use it in them) asks for it","twice /net: not used in these tests, and no line of twice asks for it","quiet /io: not used in these tests, and no line of quiet asks for it","proposal: save /io,fs,net -> /io,fs","proposal: twice /io,fs,net -> /io,fs","proposal: quiet /io -> ","nothing was changed: --yes writes the proposal"]{
+    ?str_contains(s,t)==false{
+      print(str_concat("FAIL missing: ",t))
+      bad=1
+    }
+  }
+  ?str_contains(s,"save /io:") or str_contains(s,"not needed"){
+    print("FAIL it named an effect that was used, or said not needed")
+    bad=1
+  }
+  ?read_file(app)!=text{
+    print("FAIL it changed the file without --yes")
+    bad=1
+  }
+  // a test that reaches the write uses fs
+  both:=get(proc.run([lyn,"shrink",app,small,big],[],"",60000),1)
+  ?str_contains(both,"save /fs") or str_contains(both,"save /net: not used in these tests")==false{
+    print(str_concat("FAIL with the test that writes: ",both))
+    bad=1
+  }
+  yes:=proc.run([lyn,"shrink","--yes",app,small],[],"",60000)
+  now:=read_file(app)
+  ?get(yes,0)!="0" or str_contains(now,"f/save(n:I,p:S)>I/io,fs{")==false or str_contains(now,".f/quiet(n:I)>I{^n+1}")==false or get(proc.run([lyn,"--check",app],[],"",30000),0)!="0"{
+    print(str_concat("FAIL --yes: ",get(yes,1)))
+    bad=1
+  }
+  // a test whose output changes with the text of the file: it is put back
+  self:=sys.join(d,"self.lyn")
+  st:=str_join(["m/self\nf/main()>U/io,fs,net{\n  print(str_int(str_len(read_file(\"",self,"\"))))\n}\n"],"")
+  _w=write_file(self,st)
+  back:=proc.run([lyn,"shrink","--yes",self],[],"",60000)
+  ?get(back,0)!="1" or str_contains(get(back,1),"put back as it was: the tests gave something else")==false or read_file(self)!=st{
+    print(str_concat("FAIL put back: ",get(back,1)))
+    bad=1
+  }
+  ?bad==0{print("ok")}:{print(s)}
+}
