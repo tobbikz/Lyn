@@ -7,18 +7,18 @@ i/source
 /// and what it cannot see. With --yes it takes out of SOURCE the lines with VALUE, runs PROGRAM again so that it computes all again, and
 /// takes VALUE out of what PROGRAM did not write again
 f/main()>U/io,fs{
-  r:=0
+  _r:=0
   a:=args()
   yes:=false
   rest:=[]
   %w~a{?w=="--yes"{yes=true}:{rest=push(rest,w)}}
-  ?len(rest)!=3{r=sys.fail("forget: [--yes] PROGRAM SOURCE VALUE")}
+  ?len(rest)!=3{_r=sys.fail("forget: [--yes] PROGRAM SOURCE VALUE")}
   prog:=get(rest,0)
   src:=get(rest,1)
   value:=get(rest,2)
-  ?value==""{r=sys.fail("forget: VALUE is empty")}
-  ?sys.there(prog)==false{r=sys.fail(str_concat("forget: ",prog))}
-  ?sys.there(src)==false{r=sys.fail(str_concat("forget: ",src))}
+  ?value==""{_r=sys.fail("forget: VALUE is empty")}
+  ?sys.there(prog)==false{_r=sys.fail(str_concat("forget: ",prog))}
+  ?sys.there(src)==false{_r=sys.fail(str_concat("forget: ",src))}
   text:=read_file(prog)
   fns:=source.functions(text)
   lines:=str_split(text,"\n")
@@ -44,23 +44,30 @@ f/main()>U/io,fs{
       i=i+1
     }
   }
-  ?len(starts)==0{r=sys.fail(str_join(["forget: ",prog," does not read ",src," with a name that is written in it: it cannot follow what comes of it"],""))}
+  ?len(starts)==0{_r=sys.fail(str_join(["forget: ",prog," does not read ",src," with a name that is written in it: it cannot follow what comes of it"],""))}
   outs:=[]
   sent:=[]
   unknown:=[]
   %s~starts{
     p:=str_split(s,"\t")
-    r=sys.line(str_join(["from ",prog,":",get(p,2)," (",get(p,0),".",get(p,1)," reads ",src,")"],""))
+    _r=sys.line(str_join(["from ",prog,":",get(p,2)," (",get(p,0),".",get(p,1)," reads ",src,")"],""))
     %x~source.follow(sys.full(prog),text,get(p,0),get(p,1),[],[]){
       q:=str_split(x,"\t")
       ?get(q,0)=="place"{
         ln:=whole(get(q,2))
         what:=get(str_split(get(q,3),","),0)
-        raw:=get(lines,ln-1)
+        body:=text
+        bfns:=fns
+        ?get(q,1)!=sys.full(prog){
+          body=read_file(named(get(q,1)))
+          bfns=source.functions(body)
+        }
+        blines:=str_split(body,"\n")
+        raw:=get(blines,ln-1)
         cl:=source.code(raw)
         ?what=="write_file"{
-          f:=source.find(fns,source.owner(fns,ln))
-          at:=path_of(text,f,first_part(raw,cl,"write_file"))
+          f:=source.find(bfns,source.owner(bfns,ln))
+          at:=path_of(body,f,first_part(raw,cl,"write_file"))
           ?at==""{unknown=push(unknown,str_join(["line ",get(q,2),": a file whose name is computed when it runs"],""))}:{
             ?source.has(outs,at)==false{outs=push(outs,named(at))}
           }
@@ -72,7 +79,7 @@ f/main()>U/io,fs{
   copies:=0
   totals:=0
   %o~outs{
-    ?sys.there(o)==false{r=sys.line(str_join(["  ",o,": not there now: it is written when the program runs"],""))}:{
+    ?sys.there(o)==false{_r=sys.line(str_join(["  ",o,": not there now: it is written when the program runs"],""))}:{
       at:=[]
       i:=0
       %l~str_split(read_file(o),"\n"){
@@ -81,10 +88,10 @@ f/main()>U/io,fs{
       }
       ?len(at)>0{
         copies=copies+1
-        r=sys.line(str_join(["  copy: ",o," has it in line ",str_join(at,", ")],""))
+        _r=sys.line(str_join(["  copy: ",o," has it in line ",str_join(at,", ")],""))
       }:{
         totals=totals+1
-        r=sys.line(str_join(["  total: ",o," is computed from ",src," and does not say it: it counts it, and has to be computed again"],""))
+        _r=sys.line(str_join(["  total: ",o," is computed from ",src," and does not say it: it counts it, and has to be computed again"],""))
       }
     }
   }
@@ -94,7 +101,7 @@ f/main()>U/io,fs{
     i=i+1
     ?str_contains(l,value){at=push(at,str_int(i))}
   }
-  r=sys.line(str_join(["  source: ",src," has it in line ",str_join(at,", ")],""))
+  _r=sys.line(str_join(["  source: ",src," has it in line ",str_join(at,", ")],""))
   // files that the program writes and that have VALUE, but do not come from SOURCE as far as it follows
   %f~fns{
     i:=source.fn_first(f)-1
@@ -106,19 +113,19 @@ f/main()>U/io,fs{
         ?o!="" and source.has(outs,o)==false{
           ov:=named(o)
           ?sys.there(ov){
-            ?str_contains(read_file(ov),value){r=sys.line(str_join(["  also: ",o," has it, and does not come from ",src," as far as Lyn follows: look at it yourself; it is not erased"],""))}
+            ?str_contains(read_file(ov),value){_r=sys.line(str_join(["  also: ",o," has it, and does not come from ",src," as far as Lyn follows: look at it yourself; it is not erased"],""))}
           }
         }
       }
       i=i+1
     }
   }
-  %u~unknown{r=sys.line(str_concat("  not followed: ",u))}
-  %s~sent{r=sys.line(str_join(["  sent: ",s,": what was sent cannot be called back from here"],""))}
-  r=sys.line("it cannot see: backups and copies of these files, other programs that read them, what was already sent or printed, and what is kept in memory or in a database")
-  r=sys.line("it does not say that this is enough for any law")
+  %u~unknown{_r=sys.line(str_concat("  not followed: ",u))}
+  %s~sent{_r=sys.line(str_join(["  sent: ",s,": what was sent cannot be called back from here"],""))}
+  _r=sys.line("it cannot see: backups and copies of these files, other programs that read them, what was already sent or printed, and what is kept in memory or in a database")
+  _r=sys.line("it does not say that this is enough for any law")
   ?yes==false{
-    r=sys.line("nothing was erased: --yes erases, after you read this list")
+    _r=sys.line("nothing was erased: --yes erases, after you read this list")
     exit(0)
   }
   kept:=[]
@@ -126,7 +133,7 @@ f/main()>U/io,fs{
   w:=write_file(src,str_join(kept,"\n"))
   lyn:=sys.full("/proc/self/exe")
   run:=proc.run([lyn,prog],[],"",120000)
-  r=sys.line(str_join(["erased from ",src,"; ",prog," ran again: exit ",get(run,0)],""))
+  _r=sys.line(str_join(["erased from ",src,"; ",prog," ran again: exit ",get(run,0)],""))
   left:=0
   %o~outs{
     ?sys.there(o){
@@ -135,12 +142,12 @@ f/main()>U/io,fs{
         good:=[]
         %l~str_split(t,"\n"){?str_contains(l,value)==false{good=push(good,l)}}
         w=write_file(o,str_join(good,"\n"))
-        r=sys.line(str_join(["  ",o,": the program did not write it again; its lines with it were erased"],""))
+        _r=sys.line(str_join(["  ",o,": the program did not write it again; its lines with it were erased"],""))
         left=left+1
       }
     }
   }
-  r=sys.line(str_join(["no file of the list has it now (",str_int(len(outs))," files)"],""))
+  _r=sys.line(str_join(["no file of the list has it now (",str_int(len(outs))," files)"],""))
 }
 /// the text of the first part of the first call of name on a line, as written
 f/first_part(raw:S,cl:S,name:S)>S{

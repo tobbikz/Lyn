@@ -42,6 +42,7 @@ wrong.lyn:10: vote.decimal "p": the same source twice: b is a
 wrong.lyn:10: vote.decimal "p": the same source twice: a
 wrong.lyn:11: vote.decimal "q": the same source twice: x and y are the same call, to_float(len("ab"))
 wrong.lyn:11: vote.decimal "q": the same name twice: "s"
+sources that agree can all be wrong: a vote says they agree, not that they are right (docs/VOTE.md)
 ```
 
 The same source counted twice is refused where Lyn can know it: the same name (when it runs, and in the text when the names are written), the

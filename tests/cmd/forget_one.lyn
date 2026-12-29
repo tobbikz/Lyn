@@ -13,9 +13,9 @@ f/main()>U/io,fs{
   total:=sys.join(d,"total.txt")
   other:=sys.join(d,"other.txt")
   data:="name,amount\nAna,10\nLuis,5\nAna,7\nEva,3\n"
-  w:=write_file(src,data)
+  _w:=write_file(src,data)
   prog:=sys.join(d,"report.lyn")
-  w=write_file(prog,str_join(["m/report\ni/sys\nf/total(rows:L[S])>I{\n  n:=0\n  %r~rows{\n    p:=str_split(r,\",\")\n    ?len(p)==2{#sys.int(get(p,1)){Some(v)>{n=n+v} None>{n=n}}}\n  }\n  ^n\n}\nf/main()>U/io,fs{\n  src:=\"",src,"\"\n  rows:=str_split(read_file(src),\"\\n\")\n  big:=[]\n  %r~rows{?str_contains(r,\",1\"){big=push(big,r)}}\n  w:=write_file(\"",big,"\",str_join(big,\"\\n\"))\n  w=write_file(\"",total,"\",str_int(total(rows)))\n  w=write_file(\"",other,"\",\"Ana is a name\")\n}\n"],""))
+  _w=write_file(prog,str_join(["m/report\ni/sys\nf/total(rows:L[S])>I{\n  n:=0\n  %r~rows{\n    p:=str_split(r,\",\")\n    ?len(p)==2{#sys.int(get(p,1)){Some(v)>{n=n+v} None>{n=n}}}\n  }\n  ^n\n}\nf/main()>U/io,fs{\n  src:=\"",src,"\"\n  rows:=str_split(read_file(src),\"\\n\")\n  big:=[]\n  %r~rows{?str_contains(r,\",1\"){big=push(big,r)}}\n  _w:=write_file(\"",big,"\",str_join(big,\"\\n\"))\n  _w=write_file(\"",total,"\",str_int(total(rows)))\n  _w=write_file(\"",other,"\",\"Ana is a name\")\n}\n"],""))
   ran:=proc.run([lyn,prog],[],"",30000)
   bad:=0
   ?get(ran,0)!="0" or read_file(total)!="25"{
@@ -40,7 +40,7 @@ f/main()>U/io,fs{
   }
   // what is sent is named
   sends:=sys.join(d,"send.lyn")
-  w=write_file(sends,str_join(["m/send\nf/main()>U/io,fs,net{\n  t:=read_file(\"",src,"\")\n  x:=http_get(str_concat(\"http://127.0.0.1:1/?\",t))\n}\n"],""))
+  _w=write_file(sends,str_join(["m/send\nf/main()>U/io,fs,net{\n  t:=read_file(\"",src,"\")\n  x:=http_get(str_concat(\"http://127.0.0.1:1/?\",t))\n}\n"],""))
   sg:=get(proc.run([lyn,"forget",sends,src,"Ana"],[],"",30000),1)
   ?str_contains(sg,"sent: line 4 (http_get): what was sent cannot be called back")==false{
     print(str_concat("FAIL sent: ",sg))
@@ -49,6 +49,33 @@ f/main()>U/io,fs{
   yes:=proc.run([lyn,"forget","--yes",prog,src,"Ana"],[],"",30000)
   ?get(yes,0)!="0" or str_contains(read_file(src),"Ana") or str_contains(read_file(big),"Ana") or read_file(total)!="8" or read_file(other)!="Ana is a name" or str_contains(get(yes,1),"no file of the list has it now (2 files)")==false{
     print(str_concat("FAIL --yes: ",get(yes,1)))
+    bad=1
+  }
+  // a file that a function of another module writes is followed too
+  src2:=sys.join(d,"clients2.csv")
+  _w=write_file(src2,data)
+  mod:=sys.join(d,"store.lyn")
+  modout:=sys.join(d,"store_out.txt")
+  _w=write_file(mod,str_join(["m/store\ni/sys\n.f/save(rows:L[S])>U/io,fs{\n  _w:=write_file(\"",modout,"\",str_join(rows,\"\\n\"))\n}\n"],""))
+  usep:=sys.join(d,"use_store.lyn")
+  _w=write_file(usep,str_join(["m/use_store\ni/sys\ni/store\nf/main()>U/io,fs{\n  rows:=str_split(read_file(\"",src2,"\"),\"\\n\")\n  _w:=store.save(rows)\n}\n"],""))
+  mr:=proc.run([lyn,usep],[],"",30000)
+  mg:=proc.run([lyn,"forget",usep,src2,"Ana"],[],"",30000)
+  ?get(mr,0)!="0" or str_contains(get(mg,1),str_join(["copy: ",modout," has it in line 2, 4"],""))==false{
+    print(str_concat("FAIL module: ",get(mg,1)))
+    bad=1
+  }
+  // a computed file name is shown as not followed
+  dyn:=sys.join(d,"dyn.lyn")
+  _w=write_file(dyn,str_join(["m/dyn\ni/sys\nf/main()>U/io,fs{\n  rows:=str_split(read_file(\"",src2,"\"),\"\\n\")\n  _w:=write_file(sys.join(\"",d,"\",\"dyn_out.txt\"),str_join(rows,\"\\n\"))\n}\n"],""))
+  dg:=proc.run([lyn,"forget",dyn,src2,"Ana"],[],"",30000)
+  ?str_contains(get(dg,1),"not followed: line 5: a file whose name is computed when it runs")==false{
+    print(str_concat("FAIL not followed: ",get(dg,1)))
+    bad=1
+  }
+  my:=proc.run([lyn,"forget","--yes",usep,src2,"Ana"],[],"",30000)
+  ?get(my,0)!="0" or str_contains(read_file(modout),"Ana") or str_contains(read_file(src2),"Ana"){
+    print(str_concat("FAIL module --yes: ",get(my,1)))
     bad=1
   }
   ?bad==0{print("ok")}:{print(s)}

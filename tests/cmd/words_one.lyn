@@ -9,10 +9,10 @@ i/sys
 f/main()>U/io,fs{
   lyn:=sys.full("/proc/self/exe")
   d:=sys.own_tmp("lyn_words_one")
-  k:=sys.mkdir(d)
-  %old~sys.names_in(d){g:=sys.unlink(sys.below(d,old))}
+  _k:=sys.mkdir(d)
+  %old~sys.names_in(d){_g:=sys.unlink(sys.below(d,old))}
   prog:=sys.join(d,"clients.lyn")
-  w:=write_file(prog,"m/clients\n.f/tier(name:S,deposits:L[I],age:I)>S{\n  total:=0\n  %d~deposits{total=total+d}\n  ?total>=1000 and age>=18{^\"VIP\"}\n  ?total>0{^\"basic\"}\n  ^\"new\"\n}\n.f/is_vip(deposits:L[I],age:I)>B{\n  ^tier(\"\",deposits,age)==\"VIP\"\n}\nf/hidden(deposits:L[I])>B{^false}\n")
+  _w:=write_file(prog,"m/clients\n.f/tier(name:S,deposits:L[I],age:I)>S{\n  total:=0\n  %d~deposits{total=total+d}\n  ?total>=1000 and age>=18{^\"VIP\"}\n  ?total>0{^\"basic\"}\n  ^\"new\"\n}\n.f/is_vip(deposits:L[I],age:I)>B{\n  ^tier(\"\",deposits,age)==\"VIP\"\n}\nf/hidden(deposits:L[I])>B{^false}\n.f/approved(discount:B)>S{\n  ?discount{^\"approved\"}\n  ^\"waiting\"\n}\n.f/flag(deposits:L[I])>B{^false}\n")
   bad:=0
   rule:="a client without deposits cannot be VIP"
   got:=proc.run([lyn,"words",prog,"tier",rule],[],"",30000)
@@ -42,6 +42,23 @@ f/main()>U/io,fs{
     ?str_trim(get(run,1))!="ok"{bad=say("the written test",get(run,1))}
     l:=get(proc.run([lyn,"words","--list",d],[],"",30000),1)
     ?str_contains(l,str_join([out,": ",rule],""))==false{bad=say("--list",l)}
+  }
+  // must be, must not be and is never
+  must:=proc.run([lyn,"words",prog,"approved","an order with a discount must be approved"],[],"",30000)
+  ?get(must,0)!="0" or str_contains(get(must,1),"the case that passes, with approved as it is: ok")==false or str_contains(get(must,1),"the case that fails, with a approved that breaks the rule (it gives \"\"): FAIL clients.approved(true) breaks: an order with a discount must be approved")==false{bad=say("must",get(must,1))}
+  %said~["a client without deposits must not be VIP","a client without deposits is never VIP"]{
+    x:=proc.run([lyn,"words",prog,"tier",said],[],"",30000)
+    ?get(x,0)!="0" or str_contains(get(x,1),"the case that passes, with tier as it is: ok")==false or str_contains(get(x,1),"FAIL clients.tier(\"\",[],0) breaks:")==false{bad=say(said,get(x,1))}
+  }
+  // a B function whose name does not say the result gets a question
+  flagq:=proc.run([lyn,"words",prog,"flag","a client without deposits cannot be VIP"],[],"",30000)
+  ?get(flagq,0)!="2" or str_contains(get(flagq,1),"does true from flag mean \"VIP\"?")==false{bad=say("B name",get(flagq,1))}
+  // OUT with another name: its module has that name and it runs
+  custom:=sys.join(d,"custom_check.lyn")
+  cy:=proc.run([lyn,"words","--yes",prog,"approved","an order with a discount must be approved",custom],[],"",30000)
+  ?get(cy,0)!="0" or sys.there(custom)==false or str_contains(read_file(custom),"m/custom_check")==false{bad=say("custom OUT",get(cy,1))}:{
+    cr:=proc.run([lyn,custom],[],"",30000)
+    ?str_trim(get(cr,1))!="ok"{bad=say("the custom test",get(cr,1))}
   }
   ?bad==0{print("ok")}
 }

@@ -6,49 +6,49 @@ i/source
 /// copy of FILE that writes down each call that asks for an effect and ran. With no TEST, FILE is the program that runs. It writes FILE only
 /// with --yes, and only the heads that lyn --check takes; then it runs the tests again, and puts FILE back when they give something else
 f/main()>U/io,fs{
-  r:=0
+  _r:=0
   a:=args()
   yes:=false
   rest:=[]
   %w~a{?w=="--yes"{yes=true}:{rest=push(rest,w)}}
-  ?len(rest)<1{r=sys.fail("shrink: [--yes] FILE [TEST...]")}
+  ?len(rest)<1{_r=sys.fail("shrink: [--yes] FILE [TEST...]")}
   file:=get(rest,0)
-  ?sys.there(file)==false{r=sys.fail(str_concat("shrink: ",file))}
+  ?sys.there(file)==false{_r=sys.fail(str_concat("shrink: ",file))}
   tests:=[]
   i:=1
   @i<len(rest){
-    ?sys.there(get(rest,i))==false{r=sys.fail(str_concat("shrink: ",get(rest,i)))}
+    ?sys.there(get(rest,i))==false{_r=sys.fail(str_concat("shrink: ",get(rest,i)))}
     tests=push(tests,get(rest,i))
     i=i+1
   }
   text:=read_file(file)
   fns:=source.functions(text)
-  ?len(fns)==0{r=sys.fail(str_concat("shrink: no functions in ",file))}
+  ?len(fns)==0{_r=sys.fail(str_concat("shrink: no functions in ",file))}
   ?len(tests)==0{
-    ?source.find(fns,"main")==""{r=sys.fail("shrink: FILE has no main: say the tests that use it")}
+    ?source.find(fns,"main")==""{_r=sys.fail("shrink: FILE has no main: say the tests that use it")}
     tests=[file]
   }
   lyn:=sys.full("/proc/self/exe")
   ok:=proc.run([lyn,"--check",file],[],"",60000)
-  ?get(ok,0)!="0"{r=sys.fail(str_concat("shrink: lyn --check does not take FILE as it is: ",str_trim(get(ok,1))))}
+  ?get(ok,0)!="0"{_r=sys.fail(str_concat("shrink: lyn --check does not take FILE as it is: ",str_trim(get(ok,1))))}
   work:=sys.own_tmp("lyn_shrink")
   box:=sys.join(work,"box")
-  k:=sys.mkdir(box)
-  %old~sys.names_in(box){g:=sys.unlink(sys.below(box,old))}
+  _k:=sys.mkdir(box)
+  %old~sys.names_in(box){_g:=sys.unlink(sys.below(box,old))}
   sites:=with_points(text,find_sites(lyn,text,fns,sys.folder(file),work))
   watched:=instrument(text,sites)
   name:=sys.base(file)
   w:=write_file(sys.below(box,name),watched)
   log:=sys.join(work,"trace.txt")
-  g:=sys.unlink(log)
-  done2:=beside(sys.folder(file),text,box,[name])
+  _g:=sys.unlink(log)
+  _done2:=beside(sys.folder(file),text,box,[name])
   firsts:=[]
   odd:=[]
   %t~tests{
     tn:=sys.base(t)
     ?tn!=name{
       w=write_file(sys.below(box,tn),read_file(t))
-      done:=beside(sys.folder(t),read_file(t),box,[name])
+      _done:=beside(sys.folder(t),read_file(t),box,[name])
     }
     first:=proc.run([lyn,t],[],"",60000)
     firsts=push(firsts,plain(first))
@@ -57,7 +57,7 @@ f/main()>U/io,fs{
   }
   trace:=[]
   ?sys.there(log){trace=str_split(read_file(log),"\n")}
-  %t~odd{r=sys.line(str_concat(t,": the watched copy gave another output: what it says of this test may be wrong"))}
+  %t~odd{_r=sys.line(str_concat(t,": the watched copy gave another output: what it says of this test may be wrong"))}
   used:=effects(fns,sites,trace)
   // what each head can say: what its lines ask for, with the heads of its callees as they would be
   fit:=shrunk(fns,sites)
@@ -72,20 +72,20 @@ f/main()>U/io,fs{
       ?source.has(u,e)==false{
         left=left+1
         ?source.has(q,e){
-          r=sys.line(str_join([fname," /",e,": not used in these tests; ",asking(sites,fname,e,trace,fit)],""))
+          _r=sys.line(str_join([fname," /",e,": not used in these tests; ",asking(sites,fname,e,trace,fit)],""))
         }:{
-          r=sys.line(str_join([fname," /",e,": not used in these tests, and no line of ",fname," asks for it"],""))
+          _r=sys.line(str_join([fname," /",e,": not used in these tests, and no line of ",fname," asks for it"],""))
         }
       }
     }
     ?len(q)<len(have){changed=push(changed,str_join([fname,"\t",str_join(have,","),"\t",str_join(q,",")],""))}
   }
   ?left==0{
-    r=sys.line("every effect that is said was used in these tests")
+    _r=sys.line("every effect that is said was used in these tests")
     exit(0)
   }
   ?len(changed)==0{
-    r=sys.line("proposal: none: each one is asked for by a line that these tests did not reach; a test that reaches it, or no such line")
+    _r=sys.line("proposal: none: each one is asked for by a line that these tests did not reach; a test that reaches it, or no such line")
     exit(0)
   }
   %c~changed{
@@ -93,10 +93,10 @@ f/main()>U/io,fs{
     was:=str_concat("/",get(p,1))
     now:=""
     ?get(p,2)!=""{now=str_concat("/",get(p,2))}
-    r=sys.line(str_join(["proposal: ",get(p,0)," ",was," -> ",now],""))
+    _r=sys.line(str_join(["proposal: ",get(p,0)," ",was," -> ",now],""))
   }
   ?yes==false{
-    r=sys.line("nothing was changed: --yes writes the proposal")
+    _r=sys.line("nothing was changed: --yes writes the proposal")
     exit(0)
   }
   new:=apply(text,changed)
@@ -112,10 +112,10 @@ f/main()>U/io,fs{
     w=write_file(file,text)
     why:="the tests gave something else"
     ?get(check,0)!="0"{why=str_concat("lyn --check said: ",str_trim(get(check,1)))}
-    r=sys.line(str_concat("put back as it was: ",why))
+    _r=sys.line(str_concat("put back as it was: ",why))
     exit(1)
   }
-  r=sys.line(str_join(["changed ",file,": lyn --check takes it and the tests give the same"],""))
+  _r=sys.line(str_join(["changed ",file,": lyn --check takes it and the tests give the same"],""))
 }
 /// each call in a function that asks for effects: "fn\tline\tpos\tkind\tname\teffects", kind user (a function of FILE), kit or builtin
 f/find_sites(lyn:S,text:S,fns:L[S],dir:S,work:S)>L[S]/io,fs{
@@ -207,7 +207,7 @@ f/probe(lyn:S,name:S,arity:I,work:S)>S/io,fs{
   @turn<4{
     head:=""
     ?len(have)>0{head=str_concat("/",str_join(have,","))}
-    w:=write_file(src,str_join(["m/probe\nf/main()>U",head,"{\n  x:=",name,"(",str_join(ps,","),")\n}\n"],""))
+    _w:=write_file(src,str_join(["m/probe\nf/main()>U",head,"{\n  x:=",name,"(",str_join(ps,","),")\n}\n"],""))
     got:=get(proc.run([lyn,"--check",src],[],"",20000),1)
     k:=str_find(got,"needs / ")
     ?k<0{^str_join(have,",")}
@@ -470,7 +470,7 @@ f/beside(dir:S,text:S,box:S,skip:L[S])>L[S]/io,fs{
       ?source.has(out,name)==false and sys.there(m){
         out=push(out,name)
         mt:=read_file(m)
-        w:=write_file(sys.below(box,name),mt)
+        _w:=write_file(sys.below(box,name),mt)
         out=beside(dir,mt,box,out)
       }
     }

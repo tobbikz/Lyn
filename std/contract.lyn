@@ -20,9 +20,11 @@ i/csv
     ?k>=0{line=str_slice(line,0,k)}
     w:=words(line)
     ?len(w)>0{
-      ?len(w)<2{r:=sys.fail(str_join([where,":",str_int(n),": a column needs a name and a type"],""))}
+      ?len(w)<2{_r:=sys.fail(str_join([where,":",str_int(n),": a column needs a name and a type"],""))}
       t:=get(w,1)
-      ?str_contains(" I F S B ",str_join([" ",t," "],""))==false{r:=sys.fail(str_join([where,":",str_int(n),": ",t," is no type: I, F, S or B"],""))}
+      ?str_contains(" I F S B ",str_join([" ",t," "],""))==false{_r:=sys.fail(str_join([where,":",str_int(n),": ",t," is no type: I, F, S or B"],""))}
+      nm:=get(w,0)
+      ?index(names,nm)>=0{_r:=sys.fail(str_join([where,":",str_int(n),": column ",nm," twice"],""))}
       lo:=""
       hi:=""
       req:="no"
@@ -30,21 +32,29 @@ i/csv
       @i<len(w){
         x:=get(w,i)
         dd:=str_find(x,"..")
-        ?x=="required"{req="yes"}:{
+        ?x=="required"{
+          ?req=="yes"{_r:=sys.fail(str_join([where,":",str_int(n),": required twice"],""))}
+          req="yes"
+        }:{
           ?dd>0{
+            ?lo!="" or hi!=""{_r:=sys.fail(str_join([where,":",str_int(n),": LOW..HIGH twice"],""))}
             lo=str_slice(x,0,dd)
             hi=str_slice(x,dd+2,str_len(x))
-          }:{r:=sys.fail(str_join([where,":",str_int(n),": ",x," is no rule: LOW..HIGH or required"],""))}
+            ?t!="I"{_r:=sys.fail(str_join([where,":",str_int(n),": only I has LOW..HIGH, not ",t],""))}
+            ?whole(lo)==false or whole(hi)==false{_r:=sys.fail(str_join([where,":",str_int(n),": LOW..HIGH needs two whole numbers, not ",x],""))}
+            ?less(hi,lo){_r:=sys.fail(str_join([where,":",str_int(n),": LOW..HIGH is empty: ",x],""))}
+          }:{_r:=sys.fail(str_join([where,":",str_int(n),": ",x," is no rule: LOW..HIGH or required"],""))}
         }
         i=i+1
       }
-      names=push(names,get(w,0))
+      names=push(names,nm)
       types=push(types,t)
       lows=push(lows,lo)
       highs=push(highs,hi)
       need=push(need,req)
     }
   }
+  ?len(names)==0{_r:=sys.fail(str_join([where,": a contract needs at least one column"],""))}
   ^[names,types,lows,highs,need]
 }
 /// what each column of the contract says, in one line: "age I 0..150 required"
@@ -107,24 +117,25 @@ i/csv
 }
 /// the rows of data, when they follow the contract. When they do not, the program stops and says where: this is the check at run time
 .f/rows(contract_path:S,data_path:S)>L[L]/io,fs,ffi{
-  ?sys.there(contract_path)==false{r:=sys.fail(str_concat("contract: no file ",contract_path))}
-  ?sys.there(data_path)==false{r:=sys.fail(str_concat("contract: no file ",data_path))}
+  _r:=0
+  ?sys.there(contract_path)==false{_r=sys.fail(str_concat("contract: no file ",contract_path))}
+  ?sys.there(data_path)==false{_r=sys.fail(str_concat("contract: no file ",data_path))}
   data:=read_file(data_path)
   bad:=problems(read_file(contract_path),data,data_path)
   ?len(bad)>0{
     i:=0
-    @i<len(bad) and i<20{
-      r:=sys.say(str_concat("lyn: contract: ",get(bad,i)))
+    @i<len(bad){
+      _r=sys.say(str_concat("lyn: contract: ",get(bad,i)))
       i=i+1
     }
-    r:=sys.fail(str_join([str_int(len(bad))," of the data break ",contract_path],""))
+    _r=sys.fail(str_join([str_int(len(bad))," of the data break ",contract_path],""))
   }
   ^csv.read(data)
 }
 /// the cell of the column name in a row, with the header of the data
 .f/cell(head:L,row:L,name:S)>S/io{
   j:=index(texts(head),name)
-  ?j<0{r:=sys.fail(str_concat("contract: no column ",name))}
+  ?j<0{_r:=sys.fail(str_concat("contract: no column ",name))}
   ^get(texts(row),j)
 }
 f/index(xs:L[S],x:S)>I{
