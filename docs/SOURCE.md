@@ -1,7 +1,8 @@
 # Source: a program read as text, and copies that are watched
 
 `std/source.lyn` reads a Lyn program from its text, with no parser of the compiler: what the commands that look at programs need (`lyn reach`,
-`lyn sabotage`..). Texts and notes are made blanks first (`source.code`), so a `print(` inside `"..."` or after `//` is not a call.
+`lyn sabotage`, `lyn shrink`, `lyn forget`, `lyn words`, `lyn vote`..). Texts and notes are made blanks first (`source.code`), so a `print(`
+inside `"..."` or after `//` is not a call.
 
 | Function | Gives |
 |---|---|

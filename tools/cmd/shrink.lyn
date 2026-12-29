@@ -1,0 +1,493 @@
+m/shrink
+i/sys
+i/proc
+i/source
+/// shrink [--yes] FILE [TEST...]   the effects that each function of FILE says, and that the tests did not use. The tests run with a watched
+/// copy of FILE that writes down each call that asks for an effect and ran. With no TEST, FILE is the program that runs. It writes FILE only
+/// with --yes, and only the heads that lyn --check takes; then it runs the tests again, and puts FILE back when they give something else
+f/main()>U/io,fs{
+  _r:=0
+  a:=args()
+  yes:=false
+  rest:=[]
+  %w~a{?w=="--yes"{yes=true}:{rest=push(rest,w)}}
+  ?len(rest)<1{_r=sys.fail("shrink: [--yes] FILE [TEST...]")}
+  file:=get(rest,0)
+  ?sys.there(file)==false{_r=sys.fail(str_concat("shrink: ",file))}
+  tests:=[]
+  i:=1
+  @i<len(rest){
+    ?sys.there(get(rest,i))==false{_r=sys.fail(str_concat("shrink: ",get(rest,i)))}
+    tests=push(tests,get(rest,i))
+    i=i+1
+  }
+  text:=read_file(file)
+  fns:=source.functions(text)
+  ?len(fns)==0{_r=sys.fail(str_concat("shrink: no functions in ",file))}
+  ?len(tests)==0{
+    ?source.find(fns,"main")==""{_r=sys.fail("shrink: FILE has no main: say the tests that use it")}
+    tests=[file]
+  }
+  lyn:=sys.full("/proc/self/exe")
+  ok:=proc.run([lyn,"--check",file],[],"",60000)
+  ?get(ok,0)!="0"{_r=sys.fail(str_concat("shrink: lyn --check does not take FILE as it is: ",str_trim(get(ok,1))))}
+  work:=sys.own_tmp("lyn_shrink")
+  box:=sys.join(work,"box")
+  _k:=sys.mkdir(box)
+  %old~sys.names_in(box){_g:=sys.unlink(sys.below(box,old))}
+  sites:=with_points(text,find_sites(lyn,text,fns,sys.folder(file),work))
+  watched:=instrument(text,sites)
+  name:=sys.base(file)
+  w:=write_file(sys.below(box,name),watched)
+  log:=sys.join(work,"trace.txt")
+  _g:=sys.unlink(log)
+  _done2:=beside(sys.folder(file),text,box,[name])
+  firsts:=[]
+  odd:=[]
+  %t~tests{
+    tn:=sys.base(t)
+    ?tn!=name{
+      w=write_file(sys.below(box,tn),read_file(t))
+      _done:=beside(sys.folder(t),read_file(t),box,[name])
+    }
+    first:=proc.run([lyn,t],[],"",60000)
+    firsts=push(firsts,plain(first))
+    seen:=proc.run([lyn,sys.below(box,tn)],[str_concat("LYN_TRACE=",log)],"",60000)
+    ?plain(first)!=plain(seen){odd=push(odd,t)}
+  }
+  trace:=[]
+  ?sys.there(log){trace=str_split(read_file(log),"\n")}
+  %t~odd{_r=sys.line(str_concat(t,": the watched copy gave another output: what it says of this test may be wrong"))}
+  used:=effects(fns,sites,trace)
+  // what each head can say: what its lines ask for, with the heads of its callees as they would be
+  fit:=shrunk(fns,sites)
+  changed:=[]
+  left:=0
+  %f~fns{
+    fname:=source.fn_name(f)
+    have:=source.fn_effects(f)
+    u:=lookup(used,fname)
+    q:=lookup(fit,fname)
+    %e~have{
+      ?source.has(u,e)==false{
+        left=left+1
+        ?source.has(q,e){
+          _r=sys.line(str_join([fname," /",e,": not used in these tests; ",asking(sites,fname,e,trace,fit)],""))
+        }:{
+          _r=sys.line(str_join([fname," /",e,": not used in these tests, and no line of ",fname," asks for it"],""))
+        }
+      }
+    }
+    ?len(q)<len(have){changed=push(changed,str_join([fname,"\t",str_join(have,","),"\t",str_join(q,",")],""))}
+  }
+  ?left==0{
+    _r=sys.line("every effect that is said was used in these tests")
+    exit(0)
+  }
+  ?len(changed)==0{
+    _r=sys.line("proposal: none: each one is asked for by a line that these tests did not reach; a test that reaches it, or no such line")
+    exit(0)
+  }
+  %c~changed{
+    p:=str_split(c,"\t")
+    was:=str_concat("/",get(p,1))
+    now:=""
+    ?get(p,2)!=""{now=str_concat("/",get(p,2))}
+    _r=sys.line(str_join(["proposal: ",get(p,0)," ",was," -> ",now],""))
+  }
+  ?yes==false{
+    _r=sys.line("nothing was changed: --yes writes the proposal")
+    exit(0)
+  }
+  new:=apply(text,changed)
+  w=write_file(file,new)
+  check:=proc.run([lyn,"--check",file],[],"",60000)
+  same:=true
+  i=0
+  @i<len(tests){
+    ?plain(proc.run([lyn,get(tests,i)],[],"",60000))!=get(firsts,i){same=false}
+    i=i+1
+  }
+  ?get(check,0)!="0" or same==false{
+    w=write_file(file,text)
+    why:="the tests gave something else"
+    ?get(check,0)!="0"{why=str_concat("lyn --check said: ",str_trim(get(check,1)))}
+    _r=sys.line(str_concat("put back as it was: ",why))
+    exit(1)
+  }
+  _r=sys.line(str_join(["changed ",file,": lyn --check takes it and the tests give the same"],""))
+}
+/// each call in a function that asks for effects: "fn\tline\tpos\tkind\tname\teffects", kind user (a function of FILE), kit or builtin
+f/find_sites(lyn:S,text:S,fns:L[S],dir:S,work:S)>L[S]/io,fs{
+  lines:=str_split(text,"\n")
+  out:=[]
+  names:=[]
+  known:=[]
+  kits:=[]
+  kitfns:=[]
+  %f~fns{
+    i:=source.fn_first(f)-1
+    @i<source.fn_last(f){
+      cl:=source.code(get(lines,i))
+      from:=0
+      ?i==source.fn_first(f)-1{from=body_brace(cl)+1}
+      j:=from
+      n:=str_len(cl)
+      @j<n{
+        ?source.letter(str_slice(cl,j,j+1)) and (j==0 or (source.letter(str_slice(cl,j-1,j))==false and str_slice(cl,j-1,j)!="." and str_slice(cl,j-1,j)!="/")){
+          e:=j
+          @e<n and (source.letter(str_slice(cl,e,e+1)) or str_slice(cl,e,e+1)=="."){e=e+1}
+          call:=str_slice(cl,j,e)
+          ?str_slice(cl,e,e+1)=="("{
+            kind:="builtin"
+            eff:=""
+            ?source.find(fns,call)!=""{kind="user"}:{
+              dot:=str_find(call,".")
+              ?dot>0{
+                kind="kit"
+                kit:=str_slice(call,0,dot)
+                at:=-1
+                q:=0
+                @q<len(kits){
+                  ?get(kits,q)==kit{at=q}
+                  q=q+1
+                }
+                ?at<0{
+                  kits=push(kits,kit)
+                  kitfns=push(kitfns,str_join(kit_functions(dir,kit),"\n"))
+                  at=len(kits)-1
+                }
+                g:=source.find(str_split(get(kitfns,at),"\n"),str_slice(call,dot+1,str_len(call)))
+                ?g!=""{eff=str_join(source.fn_effects(g),",")}
+              }:{
+                arity:=len(source.parts(cl,e))
+                key:=str_join([call,"/",str_int(arity)],"")
+                at:=-1
+                q:=0
+                @q<len(names){
+                  ?get(names,q)==key{at=q}
+                  q=q+1
+                }
+                ?at<0{
+                  names=push(names,key)
+                  known=push(known,probe(lyn,call,arity,work))
+                  at=len(names)-1
+                }
+                eff=get(known,at)
+              }
+            }
+            ?kind=="user" or eff!=""{out=push(out,str_join([source.fn_name(f),str_int(i+1),str_int(j),kind,call,eff],"\t"))}
+          }
+          j=e
+        }:{j=j+1}
+      }
+      i=i+1
+    }
+  }
+  ^out
+}
+/// the functions of a module that FILE takes: beside it, or in std
+f/kit_functions(dir:S,kit:S)>L[S]/io,fs{
+  p:=sys.below(dir,str_concat(kit,".lyn"))
+  ?sys.there(p)==false{p=sys.below(sys.join(lyn_root(),"std"),str_concat(kit,".lyn"))}
+  ?sys.there(p)==false{^[]}
+  ^source.functions(read_file(p))
+}
+/// the effects that lyn --check asks for a call of a function of the language, with that many parts
+f/probe(lyn:S,name:S,arity:I,work:S)>S/io,fs{
+  ps:=[]
+  i:=0
+  @i<arity{
+    ps=push(ps,"\"a\"")
+    i=i+1
+  }
+  have:=[]
+  src:=sys.join(work,"probe.lyn")
+  turn:=0
+  @turn<4{
+    head:=""
+    ?len(have)>0{head=str_concat("/",str_join(have,","))}
+    _w:=write_file(src,str_join(["m/probe\nf/main()>U",head,"{\n  x:=",name,"(",str_join(ps,","),")\n}\n"],""))
+    got:=get(proc.run([lyn,"--check",src],[],"",20000),1)
+    k:=str_find(got,"needs / ")
+    ?k<0{^str_join(have,",")}
+    e:=k+8
+    @e<str_len(got) and source.letter(str_slice(got,e,e+1)){e=e+1}
+    eff:=str_slice(got,k+8,e)
+    ?source.has(have,eff){^str_join(have,",")}
+    have=push(have,eff)
+    turn=turn+1
+  }
+  ^str_join(have,",")
+}
+/// where a note goes so that it runs only when the call at pos may run: after the { of the block that has it, or at the start of the
+/// statement. -1: nowhere on this line, and then the call counts as run when its function ran
+f/point(code:S,pos:I,before:S)>I{
+  depth:=0
+  j:=pos-1
+  @j>=0{
+    ch:=str_slice(code,j,j+1)
+    ?ch=="}"{depth=depth+1}
+    ?ch=="{"{
+      ?depth==0{
+        ?arms(code,j+1)==false and is_record(code,j)==false{^j+1}
+      }:{depth=depth-1}
+    }
+    j=j-1
+  }
+  t:=0
+  @t<str_len(code) and str_slice(code,t,t+1)==" "{t=t+1}
+  ?t>=str_len(code){^-1}
+  ch:=str_slice(code,t,t+1)
+  ?(source.letter(ch) or str_contains("?@%^#",ch))==false{^-1}
+  b:=str_trim(before)
+  ?b!=""{
+    last:=str_slice(b,str_len(b)-1,str_len(b))
+    ?str_contains(",([+-*/=&|<>:",last){^-1}
+  }
+  ^t
+}
+/// true when what follows k is the list of the cases of a match: Some(v)>, None>, Ok(..)>
+f/arms(code:S,k:I)>B{
+  t:=str_trim(str_slice(code,k,str_len(code)))
+  ?t==""{^false}
+  c:=str_slice(t,0,1)
+  ?str_contains("ABCDEFGHIJKLMNOPQRSTUVWXYZ",c)==false{^false}
+  e:=0
+  @e<str_len(t) and source.letter(str_slice(t,e,e+1)){e=e+1}
+  nx:=str_slice(t,e,e+1)
+  ^nx=="(" or nx==">"
+}
+/// true when the { at k makes a record: Name{..}
+f/is_record(code:S,k:I)>B{
+  j:=k-1
+  @j>=0 and source.letter(str_slice(code,j,j+1)){j=j-1}
+  w:=str_slice(code,j+1,k)
+  ?w==""{^false}
+  ^str_contains("ABCDEFGHIJKLMNOPQRSTUVWXYZ",str_slice(w,0,1))
+}
+/// each site with the point of its note at the end
+f/with_points(text:S,sites:L[S])>L[S]{
+  lines:=str_split(text,"\n")
+  out:=[]
+  %s~sites{
+    p:=str_split(s,"\t")
+    i:=whole(get(p,1))-1
+    before:=""
+    ?i>0{before=source.code(get(lines,i-1))}
+    out=push(out,str_join([s,"\t",str_int(point(source.code(get(lines,i)),whole(get(p,2)),before))],""))
+  }
+  ^out
+}
+/// the copy that is watched: a note at the point of each call that asks for effects, and one when each function begins. The lines stay
+f/instrument(text:S,sites:L[S])>S{
+  lines:=str_split(text,"\n")
+  out:=[]
+  i:=0
+  @i<len(lines){
+    pts:=[]
+    %s~sites{
+      p:=str_split(s,"\t")
+      at:=whole(get(p,6))
+      ?whole(get(p,1))==i+1 and at>=0 and has_int(pts,at)==false{pts=push(pts,at)}
+    }
+    line:=get(lines,i)
+    // from the last point to the first, so that the others stay where they are
+    pts=ascending(pts)
+    k:=len(pts)-1
+    @k>=0{
+      at:=get(pts,k)
+      line=str_join([str_slice(line,0,at),"source.note(\"ran\\t",str_int(i+1),"\\t",str_int(at),"\"); ",str_slice(line,at,str_len(line))],"")
+      k=k-1
+    }
+    out=push(out,line)
+    i=i+1
+  }
+  ^source.taking(source.noted(source.with_effects(str_join(out,"\n"),["io"]),"source"),"source")
+}
+f/has_int(xs:L[I],x:I)>B{
+  %y~xs{?y==x{^true}}
+  ^false
+}
+f/ascending(xs:L[I])>L[I]{
+  out:=[]
+  %x~xs{
+    put:=[]
+    done:=false
+    %y~out{
+      ?done==false and x<y{
+        put=push(put,x)
+        done=true
+      }
+      put=push(put,y)
+    }
+    ?done==false{put=push(put,x)}
+    out=put
+  }
+  ^out
+}
+f/whole(s:S)>I{
+  n:=0
+  #sys.int(s){Some(v)>{n=v} None>{n=0}}
+  ^n
+}
+/// true when the call of a site ran: its note is in the trace; with no note on its line, when its function ran
+f/ran(s:S,trace:L[S])>B{
+  p:=str_split(s,"\t")
+  ?source.has(trace,str_concat("enter\t",get(p,0)))==false{^false}
+  ?whole(get(p,6))<0{^true}
+  ^source.has(trace,str_join(["ran\t",get(p,1),"\t",get(p,6)],""))
+}
+/// what each function used in these tests ("fn\te,e"): the calls that ran, and of a function of FILE what that one used, until nothing
+/// more is added
+f/effects(fns:L[S],sites:L[S],trace:L[S])>L[S]{
+  out:=[]
+  %f~fns{out=push(out,str_concat(source.fn_name(f),"\t"))}
+  more:=true
+  @more{
+    more=false
+    i:=0
+    @i<len(out){
+      fname:=get(str_split(get(out,i),"\t"),0)
+      have:=lookup(out,fname)
+      %s~sites{
+        p:=str_split(s,"\t")
+        ?get(p,0)==fname and ran(s,trace){
+          add:=[]
+          ?get(p,3)=="user"{add=lookup(out,get(p,4))}:{add=str_split(get(p,5),",")}
+          %e~add{
+            ?e!="" and source.has(have,e)==false{
+              have=push(have,e)
+              more=true
+            }
+          }
+        }
+      }
+      out=list_set(out,i,str_join([fname,"\t",str_join(have,",")],""))
+      i=i+1
+    }
+  }
+  ^out
+}
+/// the heads as lyn --check would take them: each one says what its lines ask for, with the callees as they would be, and never more than
+/// it says now
+f/shrunk(fns:L[S],sites:L[S])>L[S]{
+  out:=[]
+  %f~fns{out=push(out,str_join([source.fn_name(f),"\t",str_join(source.fn_effects(f),",")],""))}
+  more:=true
+  @more{
+    more=false
+    i:=0
+    @i<len(fns){
+      f:=get(fns,i)
+      fname:=source.fn_name(f)
+      need:=[]
+      %s~sites{
+        p:=str_split(s,"\t")
+        ?get(p,0)==fname{
+          add:=[]
+          ?get(p,3)=="user"{add=lookup(out,get(p,4))}:{add=str_split(get(p,5),",")}
+          %e~add{?e!="" and source.has(need,e)==false{need=push(need,e)}}
+        }
+      }
+      keep:=[]
+      %e~source.fn_effects(f){?source.has(need,e){keep=push(keep,e)}}
+      now:=str_join([fname,"\t",str_join(keep,",")],"")
+      ?now!=get(out,i){
+        out=list_set(out,i,now)
+        more=true
+      }
+      i=i+1
+    }
+  }
+  ^out
+}
+f/lookup(xs:L[S],name:S)>L[S]{
+  %x~xs{
+    p:=str_split(x,"\t")
+    ?get(p,0)==name{
+      ?len(p)<2 or get(p,1)==""{^[]}
+      ^str_split(get(p,1),",")
+    }
+  }
+  ^[]
+}
+/// the lines of fn that ask for e and did not run in these tests
+f/asking(sites:L[S],fname:S,e:S,trace:L[S],fit:L[S])>S{
+  out:=[]
+  %s~sites{
+    p:=str_split(s,"\t")
+    ?get(p,0)==fname and ran(s,trace)==false{
+      wants:=str_split(get(p,5),",")
+      ?get(p,3)=="user"{wants=lookup(fit,get(p,4))}
+      ?source.has(wants,e){out=push(out,str_join(["line ",get(p,1)," (",get(p,4),", did not run in them)"],""))}
+    }
+  }
+  %s~sites{
+    p:=str_split(s,"\t")
+    ?get(p,0)==fname and get(p,3)=="user" and ran(s,trace) and source.has(lookup(fit,get(p,4)),e){out=push(out,str_join(["line ",get(p,1)," (",get(p,4)," says it, and did not use it in them)"],""))}
+  }
+  ?len(out)==0{^"a function that it calls says it"}
+  ^str_join([str_join(out,", ")," asks for it"],"")
+}
+/// where the { of the body is, on the line of a head
+f/body_brace(cl:S)>I{
+  q:=str_find(cl,")>")
+  ?q<0{^0}
+  b:=str_find(str_slice(cl,q,str_len(cl)),"{")
+  ?b<0{^str_len(cl)}
+  ^q+b
+}
+/// FILE with the heads of the proposal
+f/apply(text:S,changed:L[S])>S{
+  fns:=source.functions(text)
+  lines:=str_split(text,"\n")
+  %c~changed{
+    p:=str_split(c,"\t")
+    f:=source.find(fns,get(p,0))
+    i:=source.fn_first(f)-1
+    raw:=get(lines,i)
+    cl:=source.code(raw)
+    b:=body_brace(cl)
+    head:=str_slice(raw,0,b)
+    s:=str_find(head,str_concat("/",get(p,1)))
+    ?s>0{
+      now:=""
+      ?get(p,2)!=""{now=str_concat("/",get(p,2))}
+      lines=list_set(lines,i,str_join([str_slice(raw,0,s),now,str_slice(raw,s+1+str_len(get(p,1)),str_len(raw))],""))
+    }
+  }
+  ^str_join(lines,"\n")
+}
+/// the modules beside a program that it takes with i/, copied into box as they are (not those of skip)
+f/beside(dir:S,text:S,box:S,skip:L[S])>L[S]/io,fs{
+  out:=skip
+  %line~str_split(text,"\n"){
+    t:=str_trim(line)
+    ?str_find(t,"i/")==0{
+      name:=str_concat(str_slice(t,2,str_len(t)),".lyn")
+      m:=sys.below(dir,name)
+      ?source.has(out,name)==false and sys.there(m){
+        out=push(out,name)
+        mt:=read_file(m)
+        _w:=write_file(sys.below(box,name),mt)
+        out=beside(dir,mt,box,out)
+      }
+    }
+  }
+  ^out
+}
+/// the output and the exit, without where Lyn says that a failure was
+f/plain(got:L[S])>S{
+  out:=[get(got,0)]
+  %l~str_split(get(got,1),"\n"){
+    k:=str_find(l," (in fn ")
+    ?k>=0{out=push(out,str_slice(l,0,k))}:{?str_find(str_trim(l),"called from ")!=0{out=push(out,l)}}
+  }
+  ^str_join(out,"\n")
+}
+f/lyn_root()>S/io{
+  r:=env_get("LYN_ROOT")
+  ?r!=""{^r}
+  ^str_slice(sys.full("/proc/self/exe"),0,str_find(sys.full("/proc/self/exe"),"/target/"))
+}
