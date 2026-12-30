@@ -4,6 +4,8 @@
 
 Lyn is a language. You write a program in `.lyn` files: functions, records, enums, lists, maps, and closures. Each function becomes machine code the first time it is called. `lyn file.lyn` runs it. `lyn --check file.lyn` reads the types and the effects. `lyn --fmt file.lyn` puts the spaces in order and keeps the line breaks between items. `lyn --fmt --check file.lyn` says whether that would change the file, and writes nothing. `lyn --aot file.lyn -o bin` writes one binary. `std/` holds the kits: files, text, archives, the network, and TLS.
 
+The commands `echo`, `cat`, `wc`, `ls`, `grep` and `head` of Lyn, with a file of 1450 bytes and 20 lines, on an AMD Ryzen 9 7900X3D (Linux 6.18.68-1-cachyos-lts): 80 runs, median microseconds, process start included, GNU `/usr/bin/echo`, `/usr/bin/cat`, `/usr/sbin/wc`, `/usr/bin/ls`, `/usr/bin/grep` and `/usr/sbin/head`. In three runs Lyn took 2.02 to 3.26 of the time of GNU.
+
 ## Check
 
 `--check` stops a program that breaks a type or an effect. It does not run the program.
@@ -47,6 +49,8 @@ lyn: E340: `write_file` takes a path, and here it gets what `read_file` brings f
 ```
 
 `lyn tests/dogfood/limits_shown.lyn` tries the same through a list, a record, a closure and another name, at a file, SQL, a command and a page. The longer notes are on [Marks](docs/MARKS.md) and [Errors](docs/ERRORS.md).
+
+`--check` also reports a name that nothing gives a value to, including when the only block is a condition that is written and never true. `lyn --check` of that program printed `lyn: E311: unbound nv (in fn t.main)` with the file and the line. `get([1,2,3],9)` printed `lyn: E515: get: there is no element 9, the list has 3`. `print(1/0)` printed `lyn: E514: division by zero`. `get([1,2,3],1)` and `8/2` printed `check ok`. A divisor that is not known before the run still stops with `E514` when it is zero. `tests/dogfood/check_never.lyn` and `tests/dogfood/check_seen.lyn` cover these.
 
 ## Glossary
 

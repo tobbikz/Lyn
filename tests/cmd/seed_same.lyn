@@ -72,7 +72,7 @@ f/main()>U/io,fs{
     bad=1
   }
   errp:=sys.join(a,"err.lyn")
-  w=write_file(errp,"m/err\nf/main()>U/io{\n  print(1/0)\n}\n")
+  w=write_file(errp,"m/err\nf/main()>U/io{\n  n:=0\n  print(1/n)\n}\n")
   oe:=sys.join(d,"aot_err")
   ae:=proc.run([me,"--aot",errp,"-o",oe],[],"",20000)
   er:=proc.run([oe],[],"",5000)

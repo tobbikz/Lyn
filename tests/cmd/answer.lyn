@@ -36,8 +36,8 @@ f/main()>U/io,fs{
   ends:=proc.run([me,"answer",e1,e2],[],"",20000)
   bad=bad+same("errors and exit",get(ends,1),"inputs: none, and the same empty standard input for both\nerrors differs at line 1: warn one | warn two\nexit differs: 3 | 4\n")
   /// both stop on the same error, which names each file: the same answer
-  w=write_file(e1,"m/e\nf/main()>U/io{\n  print(get([1],5))\n}\n")
-  w=write_file(e2,"m/e\nf/main()>U/io{\n  print(get([1],5))\n}\n")
+  w=write_file(e1,"m/e\nf/main()>U/io{\n  i:=5 print(get([1],i))\n}\n")
+  w=write_file(e2,"m/e\nf/main()>U/io{\n  i:=5 print(get([1],i))\n}\n")
   named:=proc.run([me,"answer",e1,e2],[],"",20000)
   ?str_contains(get(named,1),"no difference")==false{bad=bad+same("named errors",get(named,1),"no difference")}
   /// -i: the same standard input for both
