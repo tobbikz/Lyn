@@ -67,6 +67,7 @@ lyn: E340: `write_file` takes a path, and here it gets what `read_file` brings f
 - [Match](docs/MATCH.md): types with cases, Option, and Result.
 - [Results](docs/RESULTS.md): how a result is opened.
 - [Built-ins](docs/BUILTINS.md): what each built-in function does.
+- [Try](docs/TRY.md): try many pieces of Lyn in one call and find the right function.
 - [Verify](docs/VERIFY.md): who lets in what comes from outside.
 - [Kits](std/README.md): the optional kits in `std/`.
 
