@@ -6,9 +6,14 @@
 // expect: --yes is refused
 // expect: the small program gives the same error
 // expect: nothing was sent
+// expect: a password assignment is taken out
+// expect: the second token= on a line is taken out
+// expect: an env value of 4 letters is taken out of a string
+// expect: a local module is in the report, scrubbed
+// expect: --save refuses a file that is already there
 // expect: report: 0 wrong
-// limit: 50
-// #957: the report put the unscrubbed program back when scrubbing changed the error, --yes skipped the look, and the reducer lived in shrink.
+// limit: 60
+// #957: the report put the unscrubbed program back when scrubbing changed the error, --yes skipped the look, and the reducer lived in shrink. password:=, a second token= and COMPANY= leaked.
 m/report_one
 i/proc
 i/sys
@@ -24,6 +29,7 @@ f/main()>U/io,fs{
   ?sys.there(saved){gone:=sys.unlink(saved)}
   env:=push(sys.environment(),"REPORT_TOKEN=secret-token-957")
   env=push(env,"REPORT_WORD=print")
+  env=push(env,"COMPANY=acmecorp")
   w:=write_file(src,"m/boom\nf/unused(n:I)>I{^n+1}\nf/main()>U/io{print(missing_957)}\n")
   w=write_file(runf,"m/run\nf/main()>U/io{print(str_int(get([1],5)))}\n")
   w=write_file(word,"m/word\nf/main()>U/io{print(missing_word)}\n")
@@ -90,6 +96,45 @@ f/main()>U/io,fs{
     print(str_concat("FAIL missing ",miss))
     bad=bad+1
   }
+  pw:=sys.join(d,"pw.lyn")
+  w=write_file(pw,"m/pw\nf/main()>U/io{password:=\"hunter2\" print(missing_pw)}\n")
+  pwt:=text(proc.run([lyn,"report",pw],env,"",20000))
+  ?str_contains(pwt,"hunter2"){
+    print(str_concat("FAIL hunter2 ",pwt))
+    bad=bad+1
+  }:{print("a password assignment is taken out")}
+  tok:=sys.join(d,"tok.lyn")
+  w=write_file(tok,"m/tok\nf/main()>U/io{print(\"token=aaa token=bbb\") missing_tok}\n")
+  tokt:=text(proc.run([lyn,"report",tok],env,"",20000))
+  ?str_contains(tokt,"token=aaa") or str_contains(tokt,"token=bbb"){
+    print(str_concat("FAIL token ",tokt))
+    bad=bad+1
+  }:{print("the second token= on a line is taken out")}
+  co:=sys.join(d,"co.lyn")
+  w=write_file(co,"m/co\nf/main()>U/io{print(\"acmecorp\") missing_co}\n")
+  cot:=text(proc.run([lyn,"report",co],env,"",20000))
+  ?str_contains(cot,"acmecorp"){
+    print(str_concat("FAIL company ",cot))
+    bad=bad+1
+  }:{print("an env value of 4 letters is taken out of a string")}
+  md:=sys.join(d,"mod.lyn")
+  pr:=sys.join(d,"needs.lyn")
+  w=write_file(md,"m/mod\n.f/go()>S{^\"acmecorp\"}\n")
+  w=write_file(pr,"m/needs\ni/mod\nf/main()>U/io{print(mod.go()) print(missing_mod)}\n")
+  mt:=text(proc.run([lyn,"report",pr],env,"",20000))
+  ?str_contains(mt,"modules")==false or str_contains(mt,"acmecorp") or str_contains(mt,"mod.lyn")==false{
+    print(str_concat("FAIL module ",mt))
+    bad=bad+1
+  }:{print("a local module is in the report, scrubbed")}
+  ?sys.there(saved){gone=sys.unlink(saved)}
+  w=write_file(saved,"old\n")
+  ov:=text(proc.run([lyn,"report","--save",saved,src],env,"yes\n",8000))
+  kept:=read_file(saved)
+  ?str_contains(ov,"already there")==false or kept!="old\n"{
+    print(str_join(["FAIL overwrite",ov,kept]," "))
+    bad=bad+1
+  }:{print("--save refuses a file that is already there")}
   gone:=sys.remove_tree(d)
   print(str_join(["report: ",str_int(bad)," wrong"],""))
+  ?bad>0{exit(1)}
 }

@@ -2,8 +2,8 @@ m/report
 i/sys
 i/proc
 i/source
-/// report [--save FILE] PROGRAM   version, system, error and a small program that gives the same error. The program is scrubbed first. Paths, names, keys and values of the environment are taken out. Nothing is sent. --save shows everything first and asks
-f/main()>U/io,fs{
+/// report [--save FILE] PROGRAM   version, system, error and a small program that gives the same error. The program is scrubbed first. Paths, names, keys and values of the environment are taken out. Nothing is sent. --save shows everything first and asks. An existing FILE is refused
+f/main()>U/io,fs,ffi{
   r:=0
   a:=args()
   save:=""
@@ -24,37 +24,27 @@ f/main()>U/io,fs{
   }
   ?file==""{r=sys.fail("report: [--save FILE] PROGRAM")}
   ?sys.there(file)==false{r=sys.fail(str_concat("report: ",file))}
+  ?save!="" and sys.there(save){r=sys.fail(str_concat("report: ",str_concat(save," is already there")))}
   lyn:=sys.full("/proc/self/exe")
   ran:=proc.run([lyn,file],[],"",8000)
   ?get(ran,0)=="0"{r=sys.fail("report: the program did not fail: there is nothing to report")}
-  err:=str_trim(get(ran,1))
-  secrets:=gather(file)
-  small:=reduce(lyn,file,err)
-  scrubbed:=scrub_text(small,secrets)
+  err:=err_only(str_trim(get(ran,1)))
+  bag:=gather(file)
+  secrets:=get(bag,0)
+  stand:=get(bag,1)
+  raw:=read_file(file)
+  scrubbed0:=scrub_text(raw,secrets,stand)
+  small:=reduce(lyn,file,scrubbed0,err,secrets,stand)
   why:=""
   keep:=true
-  ?scrubbed!=small{
-    again:=run_text(lyn,file,scrubbed)
-    ?same_scrubbed(err,again,secrets)==false{
-      keep=false
-      why="the scrubbed program gave another error"
-    }
-  }:{
-    again:=run_text(lyn,file,scrubbed)
-    ?same_scrubbed(err,again,secrets)==false{
-      keep=false
-      why="the reduced program gave another error"
-    }
-  }
-  ?keep{
-    again:=run_text(lyn,file,scrubbed)
-    ?same_scrubbed(err,again,secrets)==false{
-      keep=false
-      why="the scrubbed program gave another error"
-    }
+  mods:=modules_of(file,raw,secrets,stand)
+  again:=run_text(lyn,file,small,mods)
+  ?same_err(err,again,secrets,stand)==false{
+    keep=false
+    why="the scrubbed program gave another error"
   }
   ver:=str_trim(get(proc.run([lyn,"--version"],[],"",3000),1))
-  err_s:=scrub_text(err,secrets)
+  err_s:=scrub_text(err,secrets,stand)
   bits:=[
     "lyn report",
     str_concat("version ",ver),
@@ -63,13 +53,18 @@ f/main()>U/io,fs{
   ]
   ?keep{
     bits=push(bits,"program")
-    bits=push(bits,scrubbed)
+    bits=push(bits,small)
+    ?mods!=""{
+      bits=push(bits,"modules")
+      bits=push(bits,mods)
+    }
   }:{
     bits=push(bits,str_concat("program left out: ",why))
+    need:=needed(file,raw)
+    ?need!=""{bits=push(bits,str_concat("the program needs ",need))}
   }
   bits=push(bits,"nothing was sent")
   body:=str_join(bits,"\n")
-  body=scrub_text(body,secrets)
   r=sys.line(body)
   ?save!=""{
     r=sys.line("save this report? yes/no")
@@ -78,14 +73,27 @@ f/main()>U/io,fs{
       r=sys.line("nothing was saved")
       exit(0)
     }
+    ?sys.there(save){r=sys.fail(str_concat("report: ",str_concat(save," is already there")))}
     w:=write_file(save,str_concat(body,"\n"))
     r=sys.line(str_concat("saved ",save))
   }
 }
-f/ask()>S/io{
-  xs:=sys.lines([])
-  ?len(xs)==0{^""}
-  ^str_trim(str_lower(get(xs,0)))
+f/ask()>S/io,ffi{
+  b:=ffi_mem(4)
+  chars:=[]
+  done:=false
+  @done==false{
+    k:=ffi_call(ffi_sym(0,"read"),[0,b,1])
+    ?k<=0{done=true}:{
+      _z:=ffi_put(b,1,1,0)
+      ch:=ffi_str(b)
+      ?ch=="\n"{done=true}:{
+        ?ch!="\r"{chars=push(chars,ch)}
+      }
+    }
+  }
+  _f:=ffi_free(b)
+  ^str_trim(str_lower(str_join(chars,"")))
 }
 f/system_now()>S/io,fs{
   bits:=[]
@@ -99,11 +107,9 @@ f/secret_name(n:S)>B{
   u:=str_lower(n)
   ^str_contains(u,"token") or str_contains(u,"secret") or str_contains(u,"password") or str_contains(u,"passwd") or str_contains(u,"key") or str_contains(u,"auth") or str_contains(u,"cred")
 }
-f/common_word(v:S)>B{
-  ?str_len(v)<8{^true}
-  u:=str_lower(v)
-  ?u=="localhost" or u=="linux" or u=="windows"{^true}
-  ^false
+f/harmless(n:S)>B{
+  u:=str_upper(n)
+  ^u=="LANG" or u=="LANGUAGE" or u=="LC_ALL" or u=="LC_CTYPE" or u=="LC_MESSAGES" or u=="LC_NUMERIC" or u=="LC_TIME" or u=="LC_COLLATE" or u=="LC_MONETARY" or u=="TERM" or u=="COLORTERM" or u=="TZ" or u=="SHLVL"
 }
 f/push_secret(xs:L[S],v:S)>L[S]{
   ?v=="" or str_len(v)<4{^xs}
@@ -114,7 +120,7 @@ f/has(xs:L[S],x:S)>B{
   %y~xs{?y==x{^true}}
   ^false
 }
-f/gather(file:S)>L[S]/io,fs{
+f/gather(file:S)>L[L[S]]/io,fs{
   xs:=[]
   xs=push_secret(xs,sys.full(file))
   xs=push_secret(xs,sys.folder(file))
@@ -131,12 +137,17 @@ f/gather(file:S)>L[S]/io,fs{
     ?eq>0{
       name:=str_slice(one,0,eq)
       val:=str_slice(one,eq+1,str_len(one))
-      ?secret_name(name) and str_len(val)>=4{xs=push_secret(xs,val)}:{
-        ?common_word(val)==false and str_len(val)>=12{xs=push_secret(xs,val)}
-      }
+      ?harmless(name)==false and str_len(val)>=4{xs=push_secret(xs,val)}
     }
   }
-  ^longest(xs)
+  xs=longest(xs)
+  stand:=[]
+  i:=0
+  %s~xs{
+    stand=push(stand,standin(s,i))
+    i=i+1
+  }
+  ^[xs,stand]
 }
 f/longest(xs:L[S])>L[S]{
   out:=[]
@@ -163,35 +174,114 @@ f/standin(v:S,n:I)>S{
   ?str_len(s)>str_len(v) and str_len(v)>0{s=str_slice(s,0,str_len(v))}
   ^s
 }
-f/scrub_text(text:S,secrets:L[S])>S{
+f/lookup(secrets:L[S],stand:L[S],v:S)>S{
+  i:=0
+  @i<len(secrets){
+    ?get(secrets,i)==v and i<len(stand){^get(stand,i)}
+    i=i+1
+  }
+  ^""
+}
+f/everywhere(s:S)>B{
+  ?str_find(s,"/")>=0 or str_contains(s,"@"){^true}
+  ?str_len(s)>=12{^true}
+  ^false
+}
+f/in_strings(text:S,s:S,to:S)>S{
+  ?str_contains(text,s)==false{^text}
+  out:=[]
+  i:=0
+  inside:=false
+  comment:=false
+  @i<str_len(text){
+    ch:=str_slice(text,i,i+1)
+    ?comment{
+      ?str_find(str_slice(text,i,str_len(text)),s)==0{
+        out=push(out,to)
+        i=i+str_len(s)
+      }:{
+        out=push(out,ch)
+        ?ch=="\n"{comment=false}
+        i=i+1
+      }
+    }:{
+      ?inside{
+        ?str_find(str_slice(text,i,str_len(text)),s)==0{
+          out=push(out,to)
+          i=i+str_len(s)
+        }:{
+          ?ch=="\\"{
+            out=push(out,ch)
+            i=i+1
+            ?i<str_len(text){
+              out=push(out,str_slice(text,i,i+1))
+              i=i+1
+            }
+          }:{
+            out=push(out,ch)
+            ?ch=="\""{inside=false}
+            i=i+1
+          }
+        }
+      }:{
+        ?ch=="\""{
+          inside=true
+          out=push(out,ch)
+          i=i+1
+        }:{
+          ?ch=="/" and i+1<str_len(text) and str_slice(text,i+1,i+2)=="/"{
+            comment=true
+            out=push(out,ch)
+            i=i+1
+          }:{
+            out=push(out,ch)
+            i=i+1
+          }
+        }
+      }
+    }
+  }
+  ^str_join(out,"")
+}
+f/scrub_text(text:S,secrets:L[S],stand:L[S])>S{
   i:=0
   %s~secrets{
     ?str_len(s)>=4 and str_contains(text,s){
-      text=str_replace(text,s,standin(s,i))
+      to:=standin(s,i)
+      ?i<len(stand){to=get(stand,i)}
+      ?everywhere(s){text=str_replace(text,s,to)}:{text=in_strings(text,s,to)}
     }
     i=i+1
   }
-  text=scrub_paths(text)
+  text=scrub_assign(text)
+  text=scrub_json(text)
+  text=scrub_paths(text,secrets,stand)
   text=scrub_mails(text)
   text=scrub_tokens(text)
   text=scrub_kv(text)
   ^text
 }
 f/path_char(ch:S)>B{
-  ^source.letter(ch) or ch=="/" or ch=="." or ch=="-" 
+  ^source.letter(ch) or ch=="/" or ch=="." or ch=="-"
 }
-f/scrub_paths(text:S)>S{
+f/scrub_paths(text:S,secrets:L[S],stand:L[S])>S{
   out:=[]
   i:=0
-  n:=0
+  n:=len(secrets)
   @i<str_len(text){
     ?str_slice(text,i,i+1)=="/" and (i==0 or path_char(str_slice(text,i-1,i))==false){
       j:=i+1
       @j<str_len(text) and path_char(str_slice(text,j,j+1)){j=j+1}
       p:=str_slice(text,i,j)
       ?str_len(p)>=5 and (str_contains(str_slice(p,1,str_len(p)),"/") or str_contains(p,".")){
-        out=push(out,str_concat("/p",str_int(n)))
-        n=n+1
+        hit:=lookup(secrets,stand,p)
+        ?hit==""{
+          hit=str_concat("/p",str_int(n))
+          secrets=push(secrets,p)
+          stand=push(stand,hit)
+          n=n+1
+        }
+        out=push(out,hit)
         i=j
       }:{
         out=push(out,str_slice(text,i,i+1))
@@ -208,6 +298,8 @@ f/scrub_mails(text:S)>S{
   out:=[]
   i:=0
   n:=0
+  seen:=[]
+  to:=[]
   @i<str_len(text){
     ch:=str_slice(text,i,i+1)
     ?ch=="@"{
@@ -216,10 +308,22 @@ f/scrub_mails(text:S)>S{
       b:=i+1
       @b<str_len(text) and (source.letter(str_slice(text,b,b+1)) or str_slice(text,b,b+1)=="." or str_slice(text,b,b+1)=="-"){b=b+1}
       ?a<i and b>i+1 and str_contains(str_slice(text,i,b),"."){
+        mail:=str_slice(text,a,b)
         keep:=str_join(out,"")
         ?str_len(keep)>=i-a{out=[str_slice(keep,0,str_len(keep)-(i-a))]}
-        out=push(out,str_join(["u",str_int(n),"@example.invalid"],""))
-        n=n+1
+        hit:=""
+        k:=0
+        @k<len(seen){
+          ?get(seen,k)==mail{hit=get(to,k)}
+          k=k+1
+        }
+        ?hit==""{
+          hit=str_join(["u",str_int(n),"@example.invalid"],"")
+          seen=push(seen,mail)
+          to=push(to,hit)
+          n=n+1
+        }
+        out=push(out,hit)
         i=b
       }:{
         out=push(out,ch)
@@ -271,17 +375,180 @@ f/scrub_tokens(text:S)>S{
   }
   ^str_join(out,"")
 }
+f/value_end(text:S,j:I)>I{
+  ?j>=str_len(text){^j}
+  q:=str_slice(text,j,j+1)
+  ?q=="\""{
+    j=j+1
+    @j<str_len(text) and str_slice(text,j,j+1)!="\""{
+      ?str_slice(text,j,j+1)=="\\"{j=j+1}
+      j=j+1
+    }
+    ?j<str_len(text){j=j+1}
+    ^j
+  }
+  @j<str_len(text) and str_slice(text,j,j+1)!=" " and str_slice(text,j,j+1)!="\n" and str_slice(text,j,j+1)!="\"" and str_slice(text,j,j+1)!="," and str_slice(text,j,j+1)!="}" and str_slice(text,j,j+1)!=")"{
+    j=j+1
+  }
+  ^j
+}
 f/scrub_kv(text:S)>S{
-  %key~["TOKEN","SECRET","PASSWORD","KEY","API_KEY"]{
-    k:=str_find(str_upper(text),str_concat(key,"="))
-    ?k>=0{
-      eq:=k+str_len(key)
-      j:=eq+1
-      @j<str_len(text) and str_slice(text,j,j+1)!=" " and str_slice(text,j,j+1)!="\n" and str_slice(text,j,j+1)!="\""{j=j+1}
-      ?j>eq+1{text=str_join([str_slice(text,0,eq+1),"taken",str_slice(text,j,str_len(text))], "")}
+  u:=str_upper(text)
+  %key~["TOKEN","SECRET","PASSWORD","PASSWD","API_KEY","KEY"]{
+    from:=0
+    more:=true
+    @more{
+      k:=str_find(str_slice(u,from,str_len(u)),str_concat(key,"="))
+      ?k<0{more=false}:{
+        k=k+from
+        eq:=k+str_len(key)
+        j:=value_end(text,eq+1)
+        ?j>eq+1{
+          text=str_join([str_slice(text,0,eq+1),"taken",str_slice(text,j,str_len(text))], "")
+          u=str_upper(text)
+        }
+        from=eq+1
+        ?from>=str_len(text){more=false}
+      }
     }
   }
   ^text
+}
+f/json_val_end(text:S,j:I)>I{
+  ?j>=str_len(text){^j}
+  ?str_slice(text,j,j+1)=="\\" and j+1<str_len(text) and str_slice(text,j+1,j+2)=="\""{
+    j=j+2
+    @j<str_len(text){
+      ?str_slice(text,j,j+1)=="\\" and j+1<str_len(text) and str_slice(text,j+1,j+2)=="\""{^j+2}
+      ?str_slice(text,j,j+1)=="\\"{j=j+1}
+      j=j+1
+    }
+    ^j
+  }
+  ^value_end(text,j)
+}
+f/scrub_json(text:S)>S{
+  u:=str_lower(text)
+  %key~["password","passwd","secret","token","api_key","apikey"]{
+    %pat~[str_concat(str_concat("\"",key),"\""),str_concat(str_concat("\\\"",key),"\\\"")]{
+      from:=0
+      more:=true
+      @more{
+        k:=str_find(str_slice(u,from,str_len(u)),pat)
+        ?k<0{more=false}:{
+          k=k+from
+          c:=k+str_len(pat)
+          @c<str_len(text) and (str_slice(text,c,c+1)==" " or str_slice(text,c,c+1)=="\t"){c=c+1}
+          ?c<str_len(text) and str_slice(text,c,c+1)==":"{
+            v:=c+1
+            @v<str_len(text) and (str_slice(text,v,v+1)==" " or str_slice(text,v,v+1)=="\t"){v=v+1}
+            e:=json_val_end(text,v)
+            ?e>v{
+              q:="\"taken\""
+              ?str_slice(text,v,v+1)=="\\"{q="\\\"taken\\\""}
+              text=str_join([str_slice(text,0,v),q,str_slice(text,e,str_len(text))],"")
+              u=str_lower(text)
+            }
+          }
+          from=k+1
+          ?from>=str_len(text){more=false}
+        }
+      }
+    }
+  }
+  ^text
+}
+f/word_at(text:S,i:I)>S{
+  j:=i
+  @j<str_len(text) and source.letter(str_slice(text,j,j+1)){j=j+1}
+  ^str_slice(text,i,j)
+}
+f/scrub_assign(text:S)>S{
+  out:=[]
+  i:=0
+  inside:=false
+  @i<str_len(text){
+    ch:=str_slice(text,i,i+1)
+    ?inside{
+      out=push(out,ch)
+      ?ch=="\\"{
+        i=i+1
+        ?i<str_len(text){out=push(out,str_slice(text,i,i+1))}
+      }:{
+        ?ch=="\""{inside=false}
+      }
+      i=i+1
+    }:{
+    ?ch=="\""{
+      inside=true
+      out=push(out,ch)
+      i=i+1
+    }:{
+    started:=source.letter(ch) and (i==0 or source.letter(str_slice(text,i-1,i))==false)
+    quoted:=false
+    ?started or quoted{
+      name:=""
+      after:=i
+      ?quoted{
+        j:=i+1
+        @j<str_len(text) and str_slice(text,j,j+1)!="\""{j=j+1}
+        name=str_slice(text,i+1,j)
+        after=j+1
+      }:{
+        name=word_at(text,i)
+        after=i+str_len(name)
+      }
+      k:=after
+      @k<str_len(text) and (str_slice(text,k,k+1)==" " or str_slice(text,k,k+1)=="\t"){k=k+1}
+      sep:=""
+      ?k<str_len(text){
+        ?str_slice(text,k,k+1)==":" and k+1<str_len(text) and str_slice(text,k+1,k+2)=="="{sep=":="}
+        ?sep=="" and str_slice(text,k,k+1)=="="{sep="="}
+        ?sep=="" and str_slice(text,k,k+1)==":"{sep=":"}
+      }
+      ?sep!="" and secret_name(name){
+        v:=k+str_len(sep)
+        @v<str_len(text) and (str_slice(text,v,v+1)==" " or str_slice(text,v,v+1)=="\t"){v=v+1}
+        e:=value_end(text,v)
+        ?e>v{
+          out=push(out,str_slice(text,i,v))
+          q:=""
+          ?str_slice(text,v,v+1)=="\""{q="\""}
+          ?q=="\""{out=push(out,"\"taken\"")}:{out=push(out,"taken")}
+          i=e
+        }:{
+          out=push(out,ch)
+          i=i+1
+        }
+      }:{
+        out=push(out,ch)
+        i=i+1
+      }
+    }:{
+      out=push(out,ch)
+      i=i+1
+    }
+    }
+    }
+  }
+  ^str_join(out,"")
+}
+f/err_only(s:S)>S{
+  out:=[]
+  seen:=false
+  %line~str_split(s,"\n"){
+    t:=str_trim(line)
+    ?str_find(t,"lyn:")>=0{
+      out=push(out,line)
+      seen=true
+    }:{
+      ?(seen and (str_find(line," ")==0 or str_find(t,"called from")==0 or str_find(t,"hint:")==0 or str_find(str_lower(t),"trace")==0)){
+        out=push(out,line)
+      }
+    }
+  }
+  ?len(out)==0{^str_trim(s)}
+  ^str_join(out,"\n")
 }
 f/err_key(s:S)>S{
   %line~str_split(s,"\n"){
@@ -290,43 +557,90 @@ f/err_key(s:S)>S{
     ?k>=0{t=str_slice(t,0,k)}
     at:=str_find(t," at ")
     ?at>=0{t=str_slice(t,0,at)}
-    ?str_find(t,"lyn:")==0{^t}
+    ?str_find(t,"lyn:")>=0{^t}
   }
   ^str_trim(s)
 }
-f/same_scrubbed(a:S,b:S,secrets:L[S])>B{
-  ^err_key(scrub_text(a,secrets))==err_key(scrub_text(b,secrets))
+f/same_err(a:S,b:S,secrets:L[S],stand:L[S])>B{
+  ^err_key(scrub_text(err_only(a),secrets,stand))==err_key(scrub_text(err_only(b),secrets,stand))
 }
-f/run_text(lyn:S,orig:S,text:S)>S/io,fs{
-  d:=sys.join(sys.own_tmp("lyn_report_run"),str_int(sys.pid()))
-  _m:=sys.mkdirs(d)
-  p:=sys.join(d,sys.base(orig))
-  w:=write_file(p,text)
-  _b:=beside(sys.folder(orig),read_file(orig),d,[sys.base(orig)])
-  got:=str_trim(get(proc.run([lyn,p],[],"",8000),1))
-  _g:=sys.remove_tree(d)
-  ^got
-}
-f/beside(dir:S,text:S,box:S,skip:L[S])>L[S]/io,fs{
-  out:=skip
+f/needed(file:S,text:S)>S/io,fs{
+  names:=[]
+  dir:=sys.folder(file)
   %line~str_split(text,"\n"){
     t:=str_trim(line)
     ?str_find(t,"i/")==0{
       name:=str_concat(str_slice(t,2,str_len(t)),".lyn")
       m:=sys.below(dir,name)
-      ?has(out,name)==false and sys.there(m){
-        out=push(out,name)
-        mt:=read_file(m)
-        _w:=write_file(sys.below(box,name),mt)
-        out=beside(dir,mt,box,out)
+      ?has(names,name)==false and sys.there(m){names=push(names,name)}
+    }
+  }
+  ^str_join(names,", ")
+}
+f/modules_of(file:S,text:S,secrets:L[S],stand:L[S])>S/io,fs{
+  bits:=[]
+  dir:=sys.folder(file)
+  seen:=[sys.base(file)]
+  todo:=[text]
+  @len(todo)>0{
+    cur:=get(todo,0)
+    rest:=[]
+    i:=1
+    @i<len(todo){
+      rest=push(rest,get(todo,i))
+      i=i+1
+    }
+    todo=rest
+    %line~str_split(cur,"\n"){
+      t:=str_trim(line)
+      ?str_find(t,"i/")==0{
+        name:=str_concat(str_slice(t,2,str_len(t)),".lyn")
+        m:=sys.below(dir,name)
+        ?has(seen,name)==false and sys.there(m){
+          seen=push(seen,name)
+          mt:=read_file(m)
+          todo=push(todo,mt)
+          bits=push(bits,str_concat(name,"\n"))
+          bits=push(bits,scrub_text(mt,secrets,stand))
+        }
       }
     }
   }
-  ^out
+  ^str_join(bits,"\n")
 }
-f/gives(lyn:S,orig:S,text:S,want:S,secrets:L[S])>B/io,fs{
-  got:=run_text(lyn,orig,text)
-  ^same_scrubbed(want,got,secrets) or err_key(got)==err_key(want)
+f/run_text(lyn:S,orig:S,text:S,mods:S)>S/io,fs{
+  d:=sys.join(sys.own_tmp("lyn_report_run"),str_int(sys.pid()))
+  _m:=sys.mkdirs(d)
+  p:=sys.join(d,sys.base(orig))
+  w:=write_file(p,text)
+  write_mods(d,mods)
+  got:=str_trim(get(proc.run([lyn,p],[],"",8000),1))
+  _g:=sys.remove_tree(d)
+  ^got
+}
+f/write_mods(box:S,mods:S)>U/io,fs{
+  ?mods!=""{
+  lines:=str_split(mods,"\n")
+  i:=0
+  @i<len(lines){
+    name:=get(lines,i)
+    ?str_find(name,".lyn")==str_len(name)-4 and str_len(name)>4{
+      body:=[]
+      i=i+1
+      @i<len(lines) and (str_find(get(lines,i),".lyn")!=str_len(get(lines,i))-4 or str_contains(get(lines,i),"/") or str_contains(get(lines,i)," ")){
+        body=push(body,get(lines,i))
+        i=i+1
+      }
+      i=i-1
+      _w:=write_file(sys.below(box,name),str_join(body,"\n"))
+    }
+    i=i+1
+  }
+  }
+}
+f/gives(lyn:S,orig:S,text:S,want:S,secrets:L[S],stand:L[S],mods:S)>B/io,fs{
+  got:=run_text(lyn,orig,text,mods)
+  ^same_err(want,got,secrets,stand) or err_key(got)==err_key(want)
 }
 f/drop_fn(text:S,f:S)>S{
   lines:=str_split(text,"\n")
@@ -356,9 +670,8 @@ f/keep_line(t:S)>B{
   ?str_find(t,"m/")==0 or str_find(t,"f/")==0 or str_find(t,".f/")==0 or str_find(t,"i/")==0 or t=="}"{^true}
   ^false
 }
-f/reduce(lyn:S,file:S,err:S)>S/io,fs{
-  secrets:=gather(file)
-  text:=read_file(file)
+f/reduce(lyn:S,file:S,text:S,err:S,secrets:L[S],stand:L[S])>S/io,fs{
+  mods:=modules_of(file,text,secrets,stand)
   t0:=now_ms()
   tries:=0
   budget:=48
@@ -370,7 +683,7 @@ f/reduce(lyn:S,file:S,err:S)>S/io,fs{
       ?tries<budget and now_ms()-t0<8000 and source.fn_name(f)!="main"{
         next:=drop_fn(text,f)
         tries=tries+1
-        ?gives(lyn,file,next,err,secrets){
+        ?gives(lyn,file,next,err,secrets,stand,mods){
           text=next
           changed=true
         }
@@ -380,7 +693,7 @@ f/reduce(lyn:S,file:S,err:S)>S/io,fs{
     @span>=2 and tries<budget and now_ms()-t0<8000{
       lines:=str_split(text,"\n")
       i:=0
-      @i+span<=len(lines) and tries<budget{
+      @i+span<=len(lines) and tries<budget and now_ms()-t0<8000{
         a:=i
         b:=i+span-1
         ok:=true
@@ -392,7 +705,7 @@ f/reduce(lyn:S,file:S,err:S)>S/io,fs{
         ?ok{
           next:=drop_span(text,a,b)
           tries=tries+1
-          ?gives(lyn,file,next,err,secrets){
+          ?gives(lyn,file,next,err,secrets,stand,mods){
             text=next
             changed=true
             i=len(lines)
@@ -408,7 +721,7 @@ f/reduce(lyn:S,file:S,err:S)>S/io,fs{
       ?keep_line(get(lines,i))==false{
         next:=drop_span(text,i,i)
         tries=tries+1
-        ?gives(lyn,file,next,err,secrets){
+        ?gives(lyn,file,next,err,secrets,stand,mods){
           text=next
           changed=true
           lines=str_split(text,"\n")

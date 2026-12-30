@@ -11239,14 +11239,13 @@ lx_kinds:				/* each byte: 8 letter or digit, 1024 letter, 2048 digit */
 	.fill	133, 2, 0
 	.text
 
-/* #1009: after vn_run, if FILE.api is there, run tools/cmd/api.lyn --check FILE. No saved API: nothing. */
+/* #1009: after vn_run, if FILE.api is there, run lyn api --check FILE from LYN_ROOT. No saved API: nothing. */
 	.type	less_api, @function
 	.globl	less_api
 less_api:
 	pushq	%rbx
 	pushq	%r12
-	pushq	%r13
-	subq	$12320, %rsp			/* 0 api path 4096, 4096 tool, 8192 status */
+	subq	$4112, %rsp			/* 0 api path 4096, 4096 status */
 	movq	%rdi, %r12
 	movq	%rsp, %rdi
 	movl	$4095, %esi
@@ -11255,7 +11254,7 @@ less_api:
 	xorl	%eax, %eax
 	call	snprintf@PLT
 	cmpl	$4095, %eax
-	jge	.Lla_bad
+	jge	.Lla_long
 	movq	%rsp, %rdi
 	call	strlen@PLT
 	cmpq	$4, %rax
@@ -11272,45 +11271,67 @@ less_api:
 	jne	.Lla_out
 	call	fork@PLT
 	testl	%eax, %eax
-	js	.Lla_bad
+	js	.Lla_fork
 	jne	.Lla_wait
+	movq	%r12, %rdi
+	movq	%rsp, %rsi
+	call	realpath@PLT
+	testq	%rax, %rax
+	cmovzq	%r12, %rax
+	movq	%rax, %r12
 	call	lyn_root
-	movq	%rax, %r13
-	leaq	4096(%rsp), %rdi
-	movl	$4095, %esi
-	leaq	la_tool(%rip), %rdx
-	movq	%r13, %rcx
-	xorl	%eax, %eax
-	call	snprintf@PLT
+	movq	%rax, %rdi
+	call	chdir@PLT
 	leaq	la_exe(%rip), %rdi
 	leaq	la_exe(%rip), %rsi
-	leaq	4096(%rsp), %rdx
+	leaq	la_api(%rip), %rdx
 	leaq	la_chk(%rip), %rcx
 	movq	%r12, %r8
 	xorl	%r9d, %r9d
 	xorl	%eax, %eax
 	call	execl@PLT
+	movq	stderr(%rip), %rsi
+	leaq	la_norun(%rip), %rdi
+	call	fputs@PLT
 	movl	$127, %edi
 	call	_exit@PLT
 .Lla_wait:
 	movl	%eax, %edi
-	leaq	8192(%rsp), %rsi
+	leaq	4096(%rsp), %rsi
 	xorl	%edx, %edx
 	call	waitpid@PLT
-	movl	8192(%rsp), %eax
+	testl	%eax, %eax
+	js	.Lla_waitf
+	movl	4096(%rsp), %eax
 	movl	%eax, %ebx
 	andl	$0x7f, %ebx
-	jne	.Lla_bad
+	jne	.Lla_sig
 	shrl	$8, %eax
 	andl	$0xff, %eax
 	testl	%eax, %eax
 	je	.Lla_out
+	jmp	.Lla_bad
+.Lla_long:
+	leaq	la_long(%rip), %rdi
+	jmp	.Lla_say
+.Lla_fork:
+	leaq	la_forkm(%rip), %rdi
+	jmp	.Lla_say
+.Lla_waitf:
+	leaq	la_waitm(%rip), %rdi
+	jmp	.Lla_say
+.Lla_sig:
+	leaq	la_sigm(%rip), %rdi
+.Lla_say:
+	movq	%rdi, %rbx
+	movq	stderr(%rip), %rsi
+	movq	%rbx, %rdi
+	call	fputs@PLT
 .Lla_bad:
 	movl	$1, %edi
 	call	exit@PLT
 .Lla_out:
-	addq	$12320, %rsp
-	popq	%r13
+	addq	$4112, %rsp
 	popq	%r12
 	popq	%rbx
 	ret
@@ -11318,6 +11339,11 @@ less_api:
 	.section .rodata
 la_fmt:	.string	"%s"
 la_exe:	.string	"/proc/self/exe"
-la_tool: .string	"%s/tools/cmd/api.lyn"
+la_api:	.string	"api"
 la_chk:	.string	"--check"
+la_norun: .string	"lyn: api --check did not run\n"
+la_long: .string	"lyn: the path of the saved API is too long\n"
+la_forkm: .string	"lyn: api --check could not start\n"
+la_waitm: .string	"lyn: api --check did not end\n"
+la_sigm: .string	"lyn: api --check was stopped\n"
 	.text

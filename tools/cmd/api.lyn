@@ -111,8 +111,93 @@ f/malformed(row:S)>B{
   ?get(p,0)==""{^true}
   ^false
 }
+f/params_of(row:S)>L[S]{
+  t:=field(row,1)
+  ?t==""{^[]}
+  ^str_split(t,",")
+}
+f/word_ch(ch:S)>B{
+  ^source.letter(ch)
+}
+/// parameter names become $0, $1, so a rename is the same precondition
+f/norm_pre(pre:S,ps:L[S])>S{
+  out:=[]
+  code:=source.code(pre)
+  i:=0
+  @i<str_len(pre){
+    ch:=str_slice(pre,i,i+1)
+    ?(word_ch(ch) and (i==0 or word_ch(str_slice(pre,i-1,i))==false) and source.letter(str_slice(code,i,i+1))){
+      j:=i+1
+      @j<str_len(pre) and word_ch(str_slice(pre,j,j+1)) and source.letter(str_slice(code,j,j+1)){j=j+1}
+      w:=str_slice(pre,i,j)
+      hit:=0-1
+      k:=0
+      @k<len(ps){
+        ?get(ps,k)==w{hit=k}
+        k=k+1
+      }
+      ?hit>=0{out=push(out,str_concat("$",str_int(hit)))}:{out=push(out,w)}
+      i=j
+    }:{
+      out=push(out,ch)
+      i=i+1
+    }
+  }
+  ^str_join(out,"")
+}
+f/digits(s:S)>B{
+  ?s==""{^false}
+  i:=0
+  ?str_slice(s,0,1)=="-"{i=1}
+  ?i>=str_len(s){^false}
+  @i<str_len(s){
+    ?str_contains("0123456789",str_slice(s,i,i+1))==false{^false}
+    i=i+1
+  }
+  ^true
+}
+/// [$n, op, number] of a simple bound, or []
+f/bound(pre:S)>L[S]{
+  t:=str_trim(pre)
+  ?str_find(t,"$")!=0{^[]}
+  i:=1
+  @i<str_len(t) and str_contains("0123456789",str_slice(t,i,i+1)){i=i+1}
+  ?i==1{^[]}
+  pos:=str_slice(t,0,i)
+  rest:=str_trim(str_slice(t,i,str_len(t)))
+  op:=""
+  ?str_find(rest,">=")==0{op=">="}:{
+    ?str_find(rest,"<=")==0{op="<="}:{
+      ?str_find(rest,">")==0{op=">"}:{
+        ?str_find(rest,"<")==0{op="<"}
+      }
+    }
+  }
+  ?op==""{^[]}
+  num:=str_trim(str_slice(rest,str_len(op),str_len(rest)))
+  ?digits(num)==false{^[]}
+  ^[pos,op,num]
+}
+/// a widened simple bound accepts more, so it is not less. A rename of a parameter is not less either.
+f/pre_less(old:S,now:S)>B/io{
+  ?now==""{^false}
+  on:=norm_pre(field(old,5),params_of(old))
+  nn:=norm_pre(field(now,5),params_of(now))
+  ?on==nn{^false}
+  ?field(old,5)==""{^true}
+  ob:=bound(on)
+  nb:=bound(nn)
+  ?(len(ob)==3 and len(nb)==3 and get(ob,0)==get(nb,0) and get(ob,1)==get(nb,1)){
+    ov:=sys.number(get(ob,2))
+    nv:=sys.number(get(nb,2))
+    op:=get(ob,1)
+    ?(op==">" or op==">=") and nv<=ov{^false}
+    ?(op=="<" or op=="<=") and nv>=ov{^false}
+  }
+  ^true
+}
 /// a narrower return: the saved type is not the type now. A rename of a parameter is not that.
-f/less(old:S,now:S)>S{
+f/less(old:S,now:S)>S/io{
   ?now==""{^"gone"}
   ?arity(old)!=arity(now){^"parameters"}
   ?field(old,2)!=field(now,2){^"parameter types"}
@@ -122,7 +207,7 @@ f/less(old:S,now:S)>S{
   ?field(old,4)!=""{oe=str_split(field(old,4),",")}
   ?field(now,4)!=""{ne=str_split(field(now,4),",")}
   %e~ne{?source.has(oe,e)==false{^"effects"}}
-  ?field(old,5)!=field(now,5) and field(now,5)!=""{^"precondition"}
+  ?pre_less(old,now){^"precondition"}
   ^""
 }
 f/compare(file:S)>I/io,fs{

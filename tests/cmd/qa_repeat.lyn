@@ -7,8 +7,11 @@
 // expect: --slowest names the slowest tests
 // expect: --changed keeps qa's selection
 // expect: times are in ms
+// expect: no tests found behaves as qa
+// expect: --failed --repeat keeps the set of the first round
+// expect: a cause prints the counts of several runs
 // expect: qa repeat: 0 wrong
-// limit: 50
+// limit: 90
 // #988: --repeat ran each test in its own qa process, timed in whole seconds, always said order, and --slowest printed only a header.
 m/qa_repeat
 i/proc
@@ -83,6 +86,26 @@ f/main()>U/io,fs{
     print(str_concat("FAIL ms ",one))
     badn=badn+1
   }
+  none:=proc.run([lyn,"qa","--repeat","2","-k","zzz_no_such_qa_repeat"],env,"",8000)
+  ?get(none,0)!="2" or str_contains(text(none),"qa: no tests found")==false{
+    print(str_concat("FAIL none ",text(none)))
+    badn=badn+1
+  }:{print("no tests found behaves as qa")}
+  w=write_file(bad,"// expect: yes\nm/b\nf/main()>U/io{print(\"no\")}\n")
+  ign:=proc.run([lyn,"qa",bad],env,"",8000)
+  w=write_file(bad,"// expect: yes\nm/b\nf/main()>U/io{print(\"yes\")}\n")
+  keptf:=text(proc.run([lyn,"qa","--failed","--repeat","2",d],env,"",20000))
+  ?str_contains(keptf,"passed")==false{
+    print(str_concat("FAIL failed set ",keptf))
+    badn=badn+1
+  }:{print("--failed --repeat keeps the set of the first round")}
+  ?str_contains(two,"/4"){
+    print("a cause prints the counts of several runs")
+  }:{
+    print(str_concat("FAIL counts ",two))
+    badn=badn+1
+  }
   gone:=sys.remove_tree(d)
   print(str_join(["qa repeat: ",str_int(badn)," wrong"],""))
+  ?badn>0{exit(1)}
 }

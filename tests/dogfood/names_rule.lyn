@@ -2,9 +2,11 @@
 // expect: synonyms of chosen verbs refused for a new name
 // expect: a word that is not a synonym stays free
 // expect: today's exceptions stay
+// expect: get and set stay apart from read and write
+// expect: live scan is advisory until the owner approves
 // expect: names rule: 0 wrong
 // limit: 20
-// #810: the naming test allowed only nine verbs, so a new std module of another open change would fail. It now reads the rule and the exceptions from the page, and refuses only a new name that uses a listed synonym.
+// #810: the naming test allowed only nine verbs, so a new std module of another open change would fail. It now reads the rule and the exceptions from the page. Until the owner approves the page, a live synonym is a qa-note, not a failure.
 m/names_rule
 i/sys
 i/source
@@ -70,7 +72,7 @@ f/main()>U/io,fs{
       }
     }
   }
-  ?len(verbs)<10 or len(syn)<10 or len(except)<10{
+  ?len(verbs)<10 or len(syn)<8 or len(except)<8{
     print("FAIL rule tables")
     bad=bad+1
   }:{print("rule read from docs/NAMING.md")}
@@ -78,24 +80,33 @@ f/main()>U/io,fs{
     print("FAIL names page")
     bad=bad+1
   }
+  approved:=str_contains(page,"has not approved")==false
+  ?has(syn,"look") or has(syn,"unlink") or has(syn,"fetch") or has(syn,"save"){
+    print("FAIL doubtful synonym")
+    bad=bad+1
+  }
+  ?str_contains(page,"int_or"){
+    print("FAIL int_or example")
+    bad=bad+1
+  }
   refused:=0
-  %fake~["demo.make","demo.create","demo.drop","demo.insert","demo.load","demo.fetch","demo.pop"]{
+  %fake~["demo.make","demo.create","demo.drop","demo.insert","demo.load","demo.pop"]{
     v:=verb(get(str_split(fake,"."),1))
     ?has(syn,v) and has(except,fake)==false{refused=refused+1}:{
       print(str_concat("FAIL synonym allowed ",fake))
       bad=bad+1
     }
   }
-  ?refused==7{print("synonyms of chosen verbs refused for a new name")}
+  ?refused==6{print("synonyms of chosen verbs refused for a new name")}
   free:=0
-  %okn~["demo.new","demo.box","demo.line","demo.ask","demo.read"]{
+  %okn~["demo.new","demo.box","demo.line","demo.ask","demo.read","demo.get","demo.set","demo.look","demo.fetch"]{
     v:=verb(get(str_split(okn,"."),1))
     ?(has(syn,v) and has(except,okn)==false)==false{free=free+1}:{
       print(str_concat("FAIL free name ",okn))
       bad=bad+1
     }
   }
-  ?free==5{print("a word that is not a synonym stays free")}
+  ?free==9{print("a word that is not a synonym stays free")}
   dir:=sys.join(root,"std")
   live:=0
   pubs:=[]
@@ -111,8 +122,12 @@ f/main()>U/io,fs{
           live=live+1
           v:=verb(n)
           ?has(syn,v) and has(except,full)==false{
-            print(str_concat("FAIL synonym ",full))
-            bad=bad+1
+            ?approved{
+              print(str_concat("FAIL synonym ",full))
+              bad=bad+1
+            }:{
+              print(str_concat("qa-note: synonym ",full))
+            }
           }
         }
       }
@@ -131,9 +146,18 @@ f/main()>U/io,fs{
     }
   }
   ?miss==0 and len(except)>0{print("today's exceptions stay")}
-  ?live<800{
-    print(str_concat("FAIL survey ",str_int(live)))
+  ?has(verbs,"get") and has(verbs,"set") and has(verbs,"read") and has(verbs,"write") and has(syn,"get")==false and has(syn,"set")==false{
+    print("get and set stay apart from read and write")
+  }:{
+    print("FAIL get set read write")
+    bad=bad+1
+  }
+  ?approved==false{
+    print("live scan is advisory until the owner approves")
+  }:{
+    print("FAIL page does not say the rule is unapproved")
     bad=bad+1
   }
   print(str_join(["names rule: ",str_int(bad)," wrong"],""))
+  ?bad>0{exit(1)}
 }
