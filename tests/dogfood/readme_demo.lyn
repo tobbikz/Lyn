@@ -17,7 +17,7 @@ f/main()>U/io,fs,ffi{
   ?root==""{root=env_get("PWD")}
   me:=sys.full("/proc/self/exe")
   bad:=0
-  readme:=read_file(sys.join(root,"README.md"))
+  readme:=read_file(sys.join(root,"docs/art/README.md"))
   show:=proc.run([me,"--check",sys.join(root,"examples/show.lyn")],[],"",20000)
   bad=said("show check",get(show,1),"check ok",bad)
   ran:=proc.run([me,sys.join(root,"examples/show.lyn")],[],"",20000)
