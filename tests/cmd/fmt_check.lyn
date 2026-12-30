@@ -1,5 +1,5 @@
 // expect: ok
-// #1029 #1053: lyn --fmt --check of a file or a folder names what would change and writes nothing. Hidden folders and target are skipped. A file that cannot be read is named.
+// #1029 #1053: lyn --fmt --check of a file or a folder names what would change and writes nothing. Hidden folders and target are skipped. A file that cannot be read is named. An option it does not know ends with 2.
 m/fmt_check
 i/sys
 i/proc
@@ -12,6 +12,7 @@ f/main()>U/io,fs,ffi{
   w:=write_file(clean,"m/a\nf/main()>U/io{\n  print(1)\n}\n")
   formatted:=get(proc.run_quiet([me,"--fmt",clean],[],"",10000),1)
   w=write_file(clean,formatted)
+  packed:=get(proc.run_quiet([me,"--fmt","--compact",clean],[],"",10000),1)
   before:=read_file(clean)
   r0:=proc.run([me,"--fmt","--check",clean],[],"",10000)
   ?get(r0,0)!="0" or read_file(clean)!=before{
@@ -49,6 +50,17 @@ f/main()>U/io,fs,ffi{
     print("folder check wrote a file")
     bad=1
   }
+  w=write_file(sys.join(folder,"also.lyn"),"m/c\nf/main()>U/io { print(5) }\n")
+  two:=proc.run([me,"--fmt","--check",folder],[],"",10000)
+  ?get(two,0)!="1" or str_contains(get(two,1),"bad.lyn")==false or str_contains(get(two,1),"also.lyn")==false or read_file(sys.join(folder,"also.lyn"))!="m/c\nf/main()>U/io { print(5) }\n"{
+    print(str_concat("two dirty: ",get(two,1)))
+    bad=1
+  }
+  unk:=proc.run([me,"--fmt","--check","--nope",clean],[],"",5000)
+  ?get(unk,0)!="2" or str_contains(get(unk,1),"unknown option")==false or read_file(clean)!=before{
+    print(str_concat("unknown option: ",get(unk,1)))
+    bad=1
+  }
   miss:=proc.run([me,"--fmt","--check",sys.join(d,"none.lyn")],[],"",5000)
   ?get(miss,0)=="0"{
     print("missing file ended with 0")
@@ -79,10 +91,10 @@ f/main()>U/io,fs,ffi{
     bad=1
   }
   compact:=sys.join(d,"compact.lyn")
-  w=write_file(compact,formatted)
+  w=write_file(compact,packed)
   rk:=proc.run([me,"--fmt","--check","--compact",compact],[],"",10000)
-  ?read_file(compact)!=formatted{
-    print("compact check wrote a file")
+  ?get(rk,0)!="0" or read_file(compact)!=packed{
+    print(str_concat("compact check: ",get(rk,1)))
     bad=1
   }
   again:=proc.run([me,"--fmt","--check",clean],[],"",10000)

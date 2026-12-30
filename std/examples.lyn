@@ -17,7 +17,7 @@ m/examples
     "as\tlyn as -o as.out tiny.S",
     "basename\tlyn basename /tmp/a/b",
     "bench\tlyn bench 1 --dir emptybench",
-    "build\tlyn build /tmp/lyn-help-build-out",
+    "build\tlyn build help-build-out",
     "cat\tlyn cat a.txt",
     "clear\tlyn clear",
     "cmp\tlyn cmp a.txt b.txt",

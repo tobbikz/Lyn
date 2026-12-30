@@ -65,8 +65,10 @@ f/main()>U/io,fs,ffi{
   _r:=0
   ?len(a)==0 or get(a,0)!="--check"{_r=sys.fail("fmt --check [--compact] FILE|FOLDER")}
   i=1
+  open:=true
   @i<len(a){
-    ?get(a,i)=="--compact"{compact=true}:{paths=push(paths,get(a,i))}
+    s:=get(a,i)
+    ?open==true and s=="--"{open=false}:{?open==true and s=="--compact"{compact=true}:{?open==true and str_len(s)>1 and str_slice(s,0,1)=="-"{_n:=sys.say(str_join(["lyn: unknown option ",s,". Options: --compact   (lyn help)"],"")) exit(2)}:{paths=push(paths,s)}}}
     i=i+1
   }
   ?len(paths)==0{_r=sys.fail("fmt --check [--compact] FILE|FOLDER")}

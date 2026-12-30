@@ -1,6 +1,6 @@
 // expect: ok
 // limit: 90
-// #1033: lyn help COMMAND prints that command and one example. lyn qa runs each example in a temp folder. A command without a row is left out. A failing example names the command.
+// #1033: lyn help COMMAND prints that command and one example. lyn qa runs each example in a temp folder. A command without a row is left out. A failing example names the command. The build example stays in that folder.
 m/help_example
 i/sys
 i/proc
@@ -100,6 +100,10 @@ f/main()>U/io,fs,ffi{
   was:=sys.cwd()
   shown:=proc.run([me,"help","cat"],[],"",5000)
   bad:=0
+  ?str_contains(examples.line("build"),"/tmp"){
+    print("build example writes outside the folder")
+    bad=1
+  }
   ?get(shown,0)!="0" or str_contains(get(shown,1),"cat") ==false or str_contains(get(shown,1),"example:")==false{
     print(str_concat("help cat: ",get(shown,1)))
     bad=1
