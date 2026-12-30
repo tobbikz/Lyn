@@ -54,7 +54,7 @@ Before a step that needs them: #1201, #1149, #1202, #1203, #585.
 |---|---:|---|---|---|---|
 | `src/front/x86_64/fmt.S` | 687 | processor | Lyn | #1204 | The formatter. It works on text and stands alone |
 | `src/front/x86_64/fe.S` | 11724 | processor | Lyn | #1205 | Reading, parsing and checking. Logic of the compiler |
-| `src/front/x86_64/fe_surface.S` | 11940 | processor | Lyn | #1205 | Records, enums, closures, types and effects. Logic of the compiler
+| `src/front/x86_64/fe_surface.S` | 11940 | processor | Lyn | #1205 | Records, enums, closures, types and effects. Logic of the compiler |
 | `src/front/x86_64/marks.S` | 6461 | processor | Lyn | #1205 | The marks. All of it runs before the program |
 | `src/front/x86_64/names.S` | 1084 | processor | Lyn | #1205 | Whether each variable has a value |
 | `src/front/x86_64/mistakes.S` | 388 | processor | Lyn | #1205 | Going on after a mistake. In Lyn the checker keeps a list of errors and needs no saved stack |

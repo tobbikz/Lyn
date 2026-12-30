@@ -7,7 +7,7 @@ lyn examples
 ```
 
 ```text
-docs/QA_DEBUG.md:382: a speed number without its command: A second connection to the same server goes on from the first one (TLS 1.3, `psk_dhe_ke`): new keys, and no certificates nor signatures; from 17 to 5 ms with a
+docs/QA_DEBUG.md:399: a speed number without its command: A second connection to the same server goes on from the first one (TLS 1.3, `psk_dhe_ke`): new keys, and no certificates nor signatures; from 17 to 5 ms with a
 examples: 48
 bad: 0
 bare: 1
