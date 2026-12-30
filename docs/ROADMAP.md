@@ -6,7 +6,7 @@ What works today, and what is still open. The pages named here carry the measure
 
 Lyn runs on x86_64, on Linux and on Windows. [Start](start/README.md) has the install. [Limits](limits/README.md) has the machines, a text, and the recursion limit.
 
-| | Today |
+| Area | Today |
 |---|---|
 | Language | A `.lyn` file is parsed, checked, and run as machine code. `--check` reads the types and the effects. `--aot` writes one binary. [Core](core/README.md) |
 | Marks | A text from outside gets to no path, SQL, command, page or address without a verifier. [Marks](MARKS.md) |
