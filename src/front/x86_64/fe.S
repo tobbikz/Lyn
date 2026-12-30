@@ -11020,6 +11020,8 @@ main:
 	/* all of its functions are made: names that are nobody's are seen there */
 	leaq	32(%rsp), %rdi
 	call	vn_run
+	movq	16(%r12), %rdi
+	call	less_api
 	leaq	.LC257(%rip), %rdi
 	call	puts@PLT
 	movq	176(%rsp), %rbp
@@ -11235,4 +11237,75 @@ lx_kinds:				/* each byte: 8 letter or digit, 1024 letter, 2048 digit */
 	.fill	6, 2, 0
 	.fill	26, 2, 1032
 	.fill	133, 2, 0
+	.text
+
+/* #1009: after vn_run, if FILE.api is there, run lyn api --check FILE. No saved API: nothing. */
+	.type	less_api, @function
+	.globl	less_api
+less_api:
+	pushq	%rbx
+	pushq	%r12
+	subq	$2072, %rsp			/* 0 path 1024 status */
+	movq	%rdi, %r12
+	movq	%rsp, %rdi
+	movl	$1023, %esi
+	leaq	la_fmt(%rip), %rdx
+	movq	%r12, %rcx
+	xorl	%eax, %eax
+	call	snprintf@PLT
+	movq	%rsp, %rdi
+	call	strlen@PLT
+	cmpq	$4, %rax
+	jbe	.Lla_out
+	cmpl	$0x6e796c2e, -4(%rsp,%rax)
+	jne	.Lla_out
+	movb	$'a', -3(%rsp,%rax)
+	movb	$'p', -2(%rsp,%rax)
+	movb	$'i', -1(%rsp,%rax)
+	movq	%rsp, %rdi
+	xorl	%esi, %esi
+	call	access@PLT
+	testl	%eax, %eax
+	jne	.Lla_out
+	call	fork@PLT
+	testl	%eax, %eax
+	js	.Lla_out
+	jne	.Lla_wait
+	leaq	la_exe(%rip), %rdi
+	leaq	la_exe(%rip), %rsi
+	leaq	la_api(%rip), %rdx
+	leaq	la_chk(%rip), %rcx
+	movq	%r12, %r8
+	xorl	%r9d, %r9d
+	xorl	%eax, %eax
+	call	execl@PLT
+	movl	$127, %edi
+	call	_exit@PLT
+.Lla_wait:
+	movl	%eax, %edi
+	leaq	1024(%rsp), %rsi
+	xorl	%edx, %edx
+	call	waitpid@PLT
+	movl	1024(%rsp), %eax
+	movl	%eax, %ebx
+	andl	$0x7f, %ebx
+	jne	.Lla_bad
+	shrl	$8, %eax
+	andl	$0xff, %eax
+	testl	%eax, %eax
+	je	.Lla_out
+.Lla_bad:
+	movl	$1, %edi
+	call	exit@PLT
+.Lla_out:
+	addq	$2072, %rsp
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	less_api, .-less_api
+	.section .rodata
+la_fmt:	.string	"%s"
+la_exe:	.string	"/proc/self/exe"
+la_api:	.string	"api"
+la_chk:	.string	"--check"
 	.text

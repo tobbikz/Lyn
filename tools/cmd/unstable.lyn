@@ -1,0 +1,228 @@
+m/unstable
+i/sys
+i/proc
+/// unstable [--repeat N] [-j JOBS] [-t SECONDS] [-k TEXT] [--failed] [--slowest] [--json] [--changed FILE] [PATH...]
+/// also lyn qa --repeat N when N is more than 1. Each test runs N times. A test that changes its result is unstable, never passed.
+/// A failure is not tried again until it passes. What was different is said: order, time, load or system
+f/main()>U/io,fs{
+  r:=0
+  a:=args()
+  n:=2
+  jobs:=""
+  secs:=""
+  filter:=""
+  json:=false
+  failed:=false
+  slowest:=false
+  changed:=""
+  paths:=[]
+  i:=0
+  @i<len(a){
+    w:=get(a,i)
+    ?w=="--repeat" and i+1<len(a){
+      n=sys.number(get(a,i+1))
+      i=i+1
+    }:{
+      ?w=="-j" and i+1<len(a){
+        jobs=get(a,i+1)
+        i=i+1
+      }:{
+        ?w=="-t" and i+1<len(a){
+          secs=get(a,i+1)
+          i=i+1
+        }:{
+          ?w=="-k" and i+1<len(a){
+            filter=get(a,i+1)
+            i=i+1
+          }:{
+            ?w=="--json"{json=true}:{
+              ?w=="--failed"{failed=true}:{
+                ?w=="--slowest"{slowest=true}:{
+                  ?w=="--changed" and i+1<len(a){
+                    changed=get(a,i+1)
+                    i=i+1
+                  }:{
+                    ?w=="--mostly"{r=sys.fail("unstable: --mostly runs each test N times itself: not with --repeat")}
+                    ?str_find(w,"-")==0{r=sys.fail(str_concat("unstable: an option it does not know: ",w))}
+                    paths=push(paths,w)
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    i=i+1
+  }
+  ?n<2{r=sys.fail("unstable: --repeat N with N more than 1")}
+  lyn:=sys.full("/proc/self/exe")
+  ?len(paths)==0{paths=[sys.join(lyn_root(),"tests")]}
+  files:=[]
+  %p~paths{
+    ?sys.there(p)==false{r=sys.fail(str_concat("unstable: ",p))}
+    files=gather(sys.full(p),files)
+  }
+  tests:=[]
+  %f~sys.sort(files,false){
+    ?is_test(f) and (filter=="" or str_contains(f,filter)){tests=push(tests,f)}
+  }
+  ?changed!=""{
+    aff:=proc.run([lyn,"affected",changed],[],"",30000)
+    keep:=str_split(str_trim(get(aff,1)),"\n")
+    chosen:=[]
+    %t~tests{?source_has(keep,t) or source_has(keep,sys.full(t)){chosen=push(chosen,t)}}
+    tests=chosen
+  }
+  ?failed{
+    st:=state_path()
+    ?sys.there(st)==false{
+      r=sys.line("qa: no failures were kept from the last run")
+      exit(0)
+    }
+    keep:=str_split(str_trim(read_file(st)),"\n")
+    chosen:=[]
+    %t~tests{?source_has(keep,t) or source_has(keep,sys.full(t)){chosen=push(chosen,t)}}
+    tests=chosen
+  }
+  ?len(tests)==0{r=sys.fail("qa: no tests found")}
+  t0:=sys.now()
+  passed:=0
+  failed_n:=0
+  unstable_n:=0
+  runs:=0
+  fails:=[]
+  why:=[]
+  times:=[]
+  sys0:=system_now()
+  load0:=load_now()
+  k:=0
+  %t~tests{
+    k=k+1
+    first:=""
+    saw_pass:=false
+    saw_fail:=false
+    notes:=[]
+    ms:=[]
+    loads:=[]
+    i=0
+    last_out:=""
+    @i<n{
+      started:=sys.now()
+      got:=run_one(lyn,t,jobs,secs)
+      took:=sys.now()-started
+      runs=runs+1
+      ok:=get(got,0)=="0"
+      last_out=get(got,1)
+      ?ok{saw_pass=true}:{saw_fail=true}
+      ?i==0{first=get(got,0)}
+      ms=push(ms,str_int(took*1000))
+      loads=push(loads,load_now())
+      notes=push(notes,str_join(["run ",str_int(i+1),": ",verdict(ok)," ",str_int(took*1000)," ms load ",load_now()," order ",str_int(k)," jobs ",jobs_now(jobs)],""))
+      i=i+1
+    }
+    times=push(times,str_join([t,get(ms,0)],"\t"))
+    ?saw_pass and saw_fail{
+      unstable_n=unstable_n+1
+      failed_n=failed_n+1
+      fails=push(fails,t)
+      why=push(why,str_concat("unstable ",differ(ms,loads,sys0,system_now(),load0)))
+      ?json==false{
+        r=sys.line(str_concat("UNSTABLE ",t))
+        %note~notes{r=sys.line(str_concat("  ",note))}
+        r=sys.line(str_concat("  different: ",differ(ms,loads,sys0,system_now(),load0)))
+      }
+    }:{
+      ?saw_fail{
+        failed_n=failed_n+1
+        fails=push(fails,t)
+        why=push(why,str_trim(last_out))
+        ?json==false{r=sys.line(str_join(["FAIL ",t," ",str_trim(last_out)],""))}
+      }:{
+        passed=passed+1
+      }
+    }
+  }
+  ms_all:=(sys.now()-t0)*1000
+  jn:=jobs_now(jobs)
+  ?json{
+    r=sys.line(json_out(passed,failed_n,runs,ms_all,jn,fails,why))
+  }:{
+    r=sys.line(str_join(["qa: ",str_int(passed)," passed, ",str_int(failed_n)," failed (",str_int(runs)," runs) in ",str_int(ms_all)," ms, ",jn," jobs"],""))
+    ?unstable_n>0{r=sys.line(str_join(["qa: ",str_int(unstable_n)," unstable"],""))}
+    ?slowest{r=slow_out(times)}
+  }
+  ?failed_n>0{exit(1)}
+}
+f/verdict(ok:B)>S{
+  ?ok{^"pass"}
+  ^"fail"
+}
+f/run_one(lyn:S,t:S,jobs:S,secs:S)>L[S]/io{
+  argv:=[lyn,"qa"]
+  ?jobs!=""{argv=push(push(argv,"-j"),jobs)}
+  ?secs!=""{argv=push(push(argv,"-t"),secs)}
+  argv=push(argv,t)
+  ^proc.run(argv,[],"",120000)
+}
+f/differ(ms:L[S],loads:L[S],sys0:S,sys1:S,load0:S)>S{
+  bits:=[]
+  ?len(ms)>1 and get(ms,0)!=get(ms,len(ms)-1){bits=push(bits,"time")}
+  ?len(loads)>1 and get(loads,0)!=get(loads,len(loads)-1){bits=push(bits,"load")}
+  ?sys0!=sys1{bits=push(bits,"system")}
+  ?load0!=get(loads,0){?source_has(bits,"load")==false{bits=push(bits,"load")}}
+  bits=push(bits,"order")
+  ^str_join(bits,", ")
+}
+f/source_has(xs:L[S],x:S)>B{
+  %y~xs{?y==x{^true}}
+  ^false
+}
+f/is_test(p:S)>B/io,fs{
+  ?str_len(p)<4 or str_slice(p,str_len(p)-4,str_len(p))!=".lyn"{^false}
+  t:=read_file_soft(p)
+  ^str_contains(t,"// expect")
+}
+f/gather(p:S,acc:L[S])>L[S]/io,fs{
+  out:=acc
+  ?sys.is_dir(p)==false{
+    ?str_slice(p,str_len(p)-4,str_len(p))==".lyn"{out=push(out,p)}
+    ^out
+  }
+  %name~sys.names_in(p){out=gather(sys.below(p,name),out)}
+  ^out
+}
+f/load_now()>S/io,fs{
+  ?sys.there("/proc/loadavg")==false{^"0"}
+  t:=str_trim(read_file("/proc/loadavg"))
+  ^get(str_split(t," "),0)
+}
+f/system_now()>S/io,fs{
+  ?sys.there("/proc/sys/kernel/ostype"){^str_trim(read_file("/proc/sys/kernel/ostype"))}
+  ^"unknown"
+}
+f/jobs_now(jobs:S)>S{
+  ?jobs!=""{^jobs}
+  ^"1"
+}
+f/lyn_root()>S/io{
+  r:=env_get("LYN_ROOT")
+  ?r!=""{^r}
+  ^str_slice(sys.full("/proc/self/exe"),0,str_find(sys.full("/proc/self/exe"),"/target/"))
+}
+f/state_path()>S/io{
+  e:=env_get("LYN_QA_STATE")
+  ?e!=""{^e}
+  ^sys.join(lyn_root(),"target/qa-failed")
+}
+f/json_out(passed:I,failed:I,runs:I,ms:I,jobs:S,fails:L[S],why:L[S])>S{
+  fs:=[]
+  ws:=[]
+  %f~fails{fs=push(fs,str_join(["\"",str_replace(f,"\"","\\\""),"\""],""))}
+  %w~why{ws=push(ws,str_join(["\"",str_replace(str_replace(w,"\\","\\\\"),"\"","\\\""),"\""],""))}
+  ^str_join(["{\"passed\":",str_int(passed),",\"failed\":",str_int(failed),",\"runs\":",str_int(runs),",\"ms\":",str_int(ms),",\"jobs\":",jobs,",\"failures\":[",str_join(fs,","),"],\"why\":[",str_join(ws,","),"]}"],"")
+}
+f/slow_out(times:L[S])>I/io{
+  r:=sys.line("qa: the ten slowest")
+  ^r
+}

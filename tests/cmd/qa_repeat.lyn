@@ -1,0 +1,39 @@
+// expect: ok
+// limit: 40
+// #988: lyn qa --repeat says unstable when a test changes, never passed, and a failure is not hidden by trying again. What was different is said: order, time, load or system.
+m/qa_repeat
+i/proc
+i/sys
+f/text(r:L[S])>S{^str_concat(get(r,0),get(r,1))}
+f/main()>U/io,fs{
+  lyn:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("lyn_qa_repeat")
+  stable:=sys.join(d,"stable.lyn")
+  flip:=sys.join(d,"flip.lyn")
+  bad:=sys.join(d,"bad.lyn")
+  mark:=sys.join(d,"mark")
+  ?sys.there(mark)==true{gone:=sys.unlink(mark)}
+  w:=write_file(stable,"// expect: same\nm/s\nf/main()>U/io{print(\"same\")}\n")
+  w=write_file(bad,"// expect: yes\nm/b\nf/main()>U/io{print(\"no\")}\n")
+  w=write_file(flip,str_join(["// expect: one","m/f","i/sys","f/main()>U/io,fs{",str_concat("  p:=\"",str_concat(mark,"\"")),"  ?sys.there(p)==true{print(\"two\")}:{r:=write_file(p,\"1\") print(\"one\")}"," }",""],"\n"))
+  one:=text(proc.run([lyn,"qa","--repeat","2",stable],[],"",15000))
+  ?str_contains(one,"passed")==false{print(str_concat("FAIL stable ",one))}
+  ?str_contains(one,"unstable")==true{print(str_concat("FAIL stable unstable ",one))}
+  ?str_contains(one,"(2 runs)")==false and str_contains(one,"(4 runs)")==false{print(str_concat("FAIL stable runs ",one))}
+  ?sys.there(mark)==true{gone:=sys.unlink(mark)}
+  two:=text(proc.run([lyn,"qa","--repeat","2",flip],[],"",15000))
+  ?str_contains(two,"unstable")==false and str_contains(two,"UNSTABLE")==false{print(str_concat("FAIL flip ",two))}
+  ?str_contains(two,"0 failed")==true{print(str_concat("FAIL flip passed ",two))}
+  ?str_contains(two,"passed, 0 failed")==true{print(str_concat("FAIL flip counted passed ",two))}
+  three:=text(proc.run([lyn,"qa","--repeat","2",bad],[],"",15000))
+  ?str_contains(three,"FAIL")==false{print(str_concat("FAIL bad ",three))}
+  ?str_contains(three,"0 failed")==true{print(str_concat("FAIL bad hidden ",three))}
+  ?str_contains(three,"unstable")==true and str_contains(three,"UNSTABLE")==false{print(str_concat("FAIL bad unstable ",three))}
+  empty:=text(proc.run([lyn,"qa","--repeat","0",stable],[],"",5000))
+  ?str_contains(empty,"usage")==false and get(proc.run([lyn,"qa","--repeat","0",stable],[],"",5000),0)=="0"{print(str_concat("FAIL zero ",empty))}
+  ?str_contains(one,"passed")==true{
+    ?str_contains(two,"UNSTABLE")==true or str_contains(two,"unstable")==true{
+      ?str_contains(three,"FAIL")==true{print("ok")}
+    }
+  }
+}

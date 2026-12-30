@@ -1,0 +1,123 @@
+m/api
+i/sys
+i/source
+/// api [--save] FILE     save the public heads of FILE as FILE.api
+/// api --check FILE      fail when a public function accepts less than FILE.api, unless the source says accepts less and the name
+f/main()>U/io,fs{
+  r:=0
+  a:=args()
+  check:=false
+  save:=false
+  file:=""
+  %w~a{
+    ?w=="--check"{check=true}:{
+      ?w=="--save"{save=true}:{
+        ?str_find(w,"-")==0{r=sys.fail(str_concat("api: an option it does not know: ",w))}
+        file=w
+      }
+    }
+  }
+  ?file==""{r=sys.fail("api: [--save] FILE | --check FILE")}
+  ?sys.there(file)==false{r=sys.fail(str_concat("api: ",file))}
+  ?check{exit(compare(file))}
+  saved:=save_api(file)
+  r=sys.line(str_concat("saved ",saved))
+}
+f/api_path(file:S)>S{
+  ?str_len(file)>4 and str_slice(file,str_len(file)-4,str_len(file))==".lyn"{
+    ^str_concat(str_slice(file,0,str_len(file)-4),".api")
+  }
+  ^str_concat(file,".api")
+}
+f/heads(text:S)>L[S]{
+  out:=[]
+  lines:=str_split(text,"\n")
+  %f~source.functions(text){
+    ?source.fn_public(f){
+      line:=get(lines,source.fn_first(f)-1)
+      out=push(out,str_join([
+        source.fn_name(f),
+        str_join(source.fn_params(f),","),
+        str_join(source.fn_types(f),";"),
+        source.fn_returns(f),
+        str_join(source.fn_effects(f),","),
+        pre_of(line)
+      ],"\t"))
+    }
+  }
+  ^out
+}
+f/pre_of(line:S)>S{
+  t:=source.code(line)
+  k:=str_find(t,"@pre{")
+  ?k<0{^""}
+  i:=k+5
+  depth:=1
+  @i<str_len(t) and depth>0{
+    ch:=str_slice(t,i,i+1)
+    ?ch=="{"{depth=depth+1}
+    ?ch=="}"{depth=depth-1}
+    i=i+1
+  }
+  ^str_slice(t,k+5,i-1)
+}
+f/save_api(file:S)>S/io,fs{
+  text:=read_file(file)
+  path:=api_path(file)
+  body:=str_concat(str_join(heads(text),"\n"),"\n")
+  w:=write_file(path,body)
+  ^path
+}
+f/named(text:S,name:S)>B{
+  %line~str_split(text,"\n"){
+    ?str_contains(line,"accepts less") and str_contains(line,name){^true}
+  }
+  ^false
+}
+f/row_name(row:S)>S{^get(str_split(row,"\t"),0)}
+f/find_row(rows:L[S],name:S)>S{
+  %r~rows{?row_name(r)==name{^r}}
+  ^""
+}
+f/field(row:S,i:I)>S{
+  p:=str_split(row,"\t")
+  ?i>=len(p){^""}
+  ^get(p,i)
+}
+f/less(old:S,now:S)>S{
+  ?now==""{^"gone"}
+  ?field(old,1)!=field(now,1){^"parameters"}
+  ?field(old,2)!=field(now,2){^"parameter types"}
+  ?field(old,3)!=field(now,3){^"return"}
+  oe:=[]
+  ne:=[]
+  ?field(old,4)!=""{oe=str_split(field(old,4),",")}
+  ?field(now,4)!=""{ne=str_split(field(now,4),",")}
+  %e~ne{?source.has(oe,e)==false{^"effects"}}
+  ?field(old,5)!=field(now,5) and field(now,5)!=""{^"precondition"}
+  ^""
+}
+f/compare(file:S)>I/io,fs{
+  path:=api_path(file)
+  ?sys.there(path)==false{^0}
+  text:=read_file(file)
+  saved:=[]
+  %line~str_split(read_file(path),"\n"){
+    t:=str_trim(str_replace(line,"\r",""))
+    ?t!="" and str_find(t,"#")!=0{saved=push(saved,t)}
+  }
+  now:=heads(text)
+  bad:=0
+  %old~saved{
+    name:=row_name(old)
+    why:=less(old,find_row(now,name))
+    ?why!=""{
+      ?named(text,name)==false{
+        _s:=sys.say(str_join(["lyn: ",name," accepts less than the saved version (",why,")"],""))
+        bad=1
+      }
+    }
+  }
+  ?bad==1{exit(1)}
+  ^0
+}

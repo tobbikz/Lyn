@@ -1,0 +1,33 @@
+// expect: ok
+// limit: 20
+// #774: the result of a function is ret. result is not that name. The syntax table lives in docs/SYNTAX.md, which names ret.
+m/ret_name
+i/proc
+i/sys
+f/text(r:L[S])>S{^str_concat(get(r,0),get(r,1))}
+f/main()>U/io,fs{
+  lyn:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("lyn_ret_name")
+  good:=sys.join(d,"good.lyn")
+  bad:=sys.join(d,"bad.lyn")
+  w:=write_file(good,"m/g\nf/cap(n:I)>I@post{ret<=100}{^n}\nf/main()>U/io{print(str_int(cap(7)))}\n")
+  w=write_file(bad,"m/b\nf/cap(n:I)>I@post{result<=100}{^n}\nf/main()>U/io{print(str_int(cap(7)))}\n")
+  g:=text(proc.run([lyn,good],[],"",5000))
+  ?str_contains(g,"7")==false{print(str_concat("FAIL ret ",g))}
+  c:=text(proc.run([lyn,"--check",bad],[],"",5000))
+  ?str_contains(c,"unbound result")==false{print(str_concat("FAIL result ",c))}
+  root:=env_get("LYN_ROOT")
+  syntax:=read_file(sys.join(root,"docs/SYNTAX.md"))
+  readme:=read_file(sys.join(root,"README.md"))
+  ?str_contains(syntax,"@post{ret")==false{print("FAIL SYNTAX post ret")}
+  ?str_contains(syntax,"ret")==false{print("FAIL SYNTAX ret")}
+  ?str_contains(readme,"docs/SYNTAX.md")==false{print("FAIL README syntax link")}
+  old:=read_file(sys.join(root,"docs/OLD.md"))
+  ?str_contains(old,"old n")==false{print("FAIL OLD design")}
+  ?str_contains(old,"does not read")==false{print("FAIL OLD not built")}
+  ?str_contains(g,"7")==true{
+    ?str_contains(c,"unbound result")==true{
+      ?str_contains(syntax,"@post{ret")==true{print("ok")}
+    }
+  }
+}
