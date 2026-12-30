@@ -1830,7 +1830,12 @@ check_expr:
 	movl	$4, %ecx
 .L233s:
 	movl	%ecx, 4(%rbx)
-	movq	32(%rsp), %r14
+	cmpl	$1, %ecx
+	jne	1f
+	movq	%rbx, %rdi
+	call	chk_count
+	movl	4(%rbx), %ecx
+1:	movq	32(%rsp), %r14
 	jmp	.L211
 	.p2align 4,,10
 	.p2align 3
@@ -2108,6 +2113,96 @@ check_expr:
 	movl	$6, %eax
 	ret
 	.size	check_expr, .-check_expr
+
+/* rdi an expression > rax its I, when every part is a constant that fits. CF when it is not one */
+	.type	chk_i, @function
+chk_i:
+	cmpl	$0, (%rdi)
+	jne	1f
+	movq	8(%rdi), %rax
+	clc
+	ret
+1:	cmpl	$4, (%rdi)
+	jne	8f
+	pushq	%rbx
+	pushq	%r12
+	movq	%rdi, %rbx
+	movq	48(%rbx), %rdi
+	call	chk_i
+	jc	7f
+	movq	%rax, %r12
+	movq	56(%rbx), %rdi
+	call	chk_i
+	jc	7f
+	movzbl	64(%rbx), %ecx
+	cmpb	$'+', %cl
+	jne	2f
+	addq	%rax, %r12
+	jo	6f
+	jmp	5f
+2:	cmpb	$'-', %cl
+	jne	3f
+	subq	%rax, %r12
+	jo	6f
+	jmp	5f
+3:	cmpb	$'*', %cl
+	jne	4f
+	imulq	%rax, %r12
+	jo	6f
+	jmp	5f
+4:	cmpb	$'/', %cl
+	jne	7f
+	testq	%rax, %rax
+	je	9f
+	cmpq	$-1, %rax
+	jne	41f
+	movabsq	$-9223372036854775808, %rcx
+	cmpq	%rcx, %r12
+	je	6f
+41:	movq	%rax, %rcx
+	movq	%r12, %rax
+	cqto
+	idivq	%rcx
+	movq	%rax, %r12
+	jmp	5f
+5:	movq	%r12, %rax
+	popq	%r12
+	popq	%rbx
+	clc
+	ret
+6:	popq	%r12
+	popq	%rbx
+	leaq	chk_ovf(%rip), %rdi
+	xorl	%eax, %eax
+	call	die
+9:	popq	%r12
+	popq	%rbx
+	leaq	chk_div0(%rip), %rdi
+	xorl	%eax, %eax
+	call	die
+7:	popq	%r12
+	popq	%rbx
+8:	stc
+	ret
+	.size	chk_i, .-chk_i
+
+/* rbx a count of I: when it is only constants, it is done now. One that does not fit stops here (#1014) */
+	.type	chk_count, @function
+chk_count:
+	pushq	%rbx
+	movq	%rbx, %rdi
+	call	chk_i
+	jc	1f
+	movl	$0, (%rbx)
+	movq	%rax, 8(%rbx)
+	movl	$1, 4(%rbx)
+1:	popq	%rbx
+	ret
+	.size	chk_count, .-chk_count
+	.section	.rodata
+chk_ovf: .string	"E513: integer overflow"
+chk_div0: .string	"E514: division by zero"
+	.text
 	.p2align 4
 /* the statement rbx of the function r12, without the blocks in it. ck_was: how many variables there were before that of its loop */
 	.local	ck_was

@@ -1,0 +1,252 @@
+m/dec
+
+/// Exact decimals for money. A decimal is a text: an optional minus, digits, and at most one point.
+/// Float is not used. The scale of a sum is the larger scale of the two.
+
+f/ok(s:S)>B{
+  n:=str_len(s)
+  ?n==0{^false}
+  i:=0
+  ?str_slice(s,0,1)=="-"{
+    ?n==1{^false}
+    i=1
+  }
+  ?str_slice(s,0,1)=="+"{
+    ?n==1{^false}
+    i=1
+  }
+  dot:=false
+  digits:=0
+  @i<n{
+    c:=str_slice(s,i,i+1)
+    ?c=="."{
+      ?dot{^false}
+      dot=true
+    }:{
+      d:=str_code(s,i)/8-48
+      ?d<0 or d>9{^false}
+      digits=digits+1
+    }
+    i=i+1
+  }
+  ^digits>0
+}
+
+f/scale(s:S)>I{
+  p:=str_find(s,".")
+  ?p<0{^0}
+  ^str_len(s)-p-1
+}
+
+f/digits(s:S)>S{
+  out:=""
+  i:=0
+  ?str_slice(s,0,1)=="-" or str_slice(s,0,1)=="+"{i=1}
+  @i<str_len(s){
+    c:=str_slice(s,i,i+1)
+    ?c!="."{out=str_concat(out,c)}
+    i=i+1
+  }
+  @str_len(out)>1 and str_slice(out,0,1)=="0"{
+    out=str_slice(out,1,str_len(out))
+  }
+  ?out==""{^"0"}
+  ^out
+}
+
+f/neg(s:S)>B{
+  ^str_slice(s,0,1)=="-"
+}
+
+f/pad(s:S,n:I)>S{
+  @str_len(s)<n{s=str_concat("0",s)}
+  ^s
+}
+
+f/add_digits(a:S,b:S)>S{
+  a=pad(a,str_len(b))
+  b=pad(b,str_len(a))
+  out:=""
+  carry:=0
+  i:=str_len(a)
+  @i>0{
+    i=i-1
+    v:=str_code(a,i)/8-48+str_code(b,i)/8-48+carry
+    carry=v/10
+    out=str_concat(str_int(v-carry*10),out)
+  }
+  ?carry>0{out=str_concat(str_int(carry),out)}
+  ^out
+}
+
+f/cmp_digits(a:S,b:S)>I{
+  a=pad(a,str_len(b))
+  b=pad(b,str_len(a))
+  ?a==b{^0}
+  i:=0
+  @i<str_len(a){
+    ?str_code(a,i)>str_code(b,i){^1}
+    ?str_code(a,i)<str_code(b,i){^0-1}
+    i=i+1
+  }
+  ^0
+}
+
+f/sub_digits(a:S,b:S)>S{
+  a=pad(a,str_len(b))
+  b=pad(b,str_len(a))
+  out:=""
+  borrow:=0
+  i:=str_len(a)
+  @i>0{
+    i=i-1
+    v:=str_code(a,i)/8-48-(str_code(b,i)/8-48)-borrow
+    borrow=0
+    ?v<0{
+      v=v+10
+      borrow=1
+    }
+    out=str_concat(str_int(v),out)
+  }
+  @str_len(out)>1 and str_slice(out,0,1)=="0"{
+    out=str_slice(out,1,str_len(out))
+  }
+  ^out
+}
+
+f/mul_digits(a:S,b:S)>S{
+  ?a=="0" or b=="0"{^"0"}
+  n:=str_len(a)+str_len(b)
+  acc:=[]
+  i:=0
+  @i<n{
+    acc=push(acc,0)
+    i=i+1
+  }
+  i=str_len(a)
+  @i>0{
+    i=i-1
+    da:=str_code(a,i)/8-48
+    j:=str_len(b)
+    @j>0{
+      j=j-1
+      db:=str_code(b,j)/8-48
+      at:=i+j+1
+      v:=get(acc,at)+da*db
+      acc=list_set(acc,at,v)
+    }
+  }
+  i=n-1
+  @i>0{
+    v:=get(acc,i)
+    acc=list_set(acc,i-1,get(acc,i-1)+v/10)
+    acc=list_set(acc,i,v-v/10*10)
+    i=i-1
+  }
+  out:=""
+  i=0
+  @i<n{
+    out=str_concat(out,str_int(get(acc,i)))
+    i=i+1
+  }
+  @str_len(out)>1 and str_slice(out,0,1)=="0"{
+    out=str_slice(out,1,str_len(out))
+  }
+  ^out
+}
+
+f/put(sign:B,dig:S,sc:I)>S{
+  @str_len(dig)>1 and str_slice(dig,0,1)=="0" and (sc==0 or str_len(dig)>sc){
+    ?sc>0 and str_len(dig)<=sc{break}
+    dig=str_slice(dig,1,str_len(dig))
+  }
+  ?sc>0{
+    dig=pad(dig,sc+1)
+    cut:=str_len(dig)-sc
+    dig=str_concat(str_slice(dig,0,cut),str_concat(".",str_slice(dig,cut,str_len(dig))))
+  }
+  ?dig==""{dig="0"}
+  zero:=true
+  i:=0
+  @i<str_len(dig){
+    c:=str_slice(dig,i,i+1)
+    ?c!="0" and c!="."{zero=false}
+    i=i+1
+  }
+  ?sign and zero==false{^str_concat("-",dig)}
+  ^dig
+}
+
+f/fit(s:S,sc:I)>S{
+  d:=digits(s)
+  k:=scale(s)
+  @k<sc{
+    d=str_concat(d,"0")
+    k=k+1
+  }
+  ^d
+}
+
+/// a decimal text, or "" when it is not one
+.f/of(s:S)>S{
+  ?ok(s)==false{^""}
+  ^s
+}
+
+f/both(a:S,b:S,away:B)>S{
+  ?ok(a)==false or ok(b)==false{^""}
+  ?away{b=flip(b)}
+  sc:=scale(a)
+  ?scale(b)>sc{sc=scale(b)}
+  da:=fit(a,sc)
+  db:=fit(b,sc)
+  ?neg(a)==neg(b){
+    ^put(neg(a),add_digits(da,db),sc)
+  }
+  c:=cmp_digits(da,db)
+  ?c==0{^put(false,"0",sc)}
+  ?c>0{^put(neg(a),sub_digits(da,db),sc)}
+  ^put(neg(b),sub_digits(db,da),sc)
+}
+
+f/flip(s:S)>S{
+  ?s==""{^s}
+  ?str_slice(s,0,1)=="-"{^str_slice(s,1,str_len(s))}
+  ?str_slice(s,0,1)=="+"{^str_concat("-",str_slice(s,1,str_len(s)))}
+  ^str_concat("-",s)
+}
+
+/// a + b, exact. "" when one of them is not a decimal
+.f/sum(a:S,b:S)>S{
+  ^both(a,b,false)
+}
+
+/// a - b, exact. "" when one of them is not a decimal
+.f/sub(a:S,b:S)>S{
+  ^both(a,b,true)
+}
+
+/// a * b, exact. "" when one of them is not a decimal
+.f/mul(a:S,b:S)>S{
+  ?ok(a)==false or ok(b)==false{^""}
+  sc:=scale(a)+scale(b)
+  sign:=neg(a)!=neg(b)
+  ^put(sign,mul_digits(digits(a),digits(b)),sc)
+}
+
+/// -1, 0 or 1. 2 when one of them is not a decimal
+.f/cmp(a:S,b:S)>I{
+  ?ok(a)==false or ok(b)==false{^2}
+  d:=sub(a,b)
+  ?d==""{^2}
+  ?str_slice(d,0,1)=="-"{^0-1}
+  z:=true
+  i:=0
+  @i<str_len(d){
+    c:=str_slice(d,i,i+1)
+    ?c!="0" and c!="."{z=false}
+    i=i+1
+  }
+  ?z{^0}
+  ^1
+}

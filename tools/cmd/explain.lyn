@@ -29,7 +29,7 @@ f/captured(n:I,depth:I)>S{
     sum=str_concat(sum,str_concat("+a",str_int(i)))
     i=i+1
   }
-  ^str_concat(s,str_join(["  h:=|x|x+",sum,"\n  ?k==0{^h(0)}\n  ^g(k-1)\n}\nf/main()>U/io{\n  recursion_limit(400000)\n  print(g(",str_int(depth),")>0)\n}\n"],""))
+  ^str_concat(s,str_join(["  h:=|x|x+",sum,"\n  ?k==0{^h(0)}\n  ^g(k-1)+0\n}\nf/main()>U/io{\n  recursion_limit(400000)\n  print(g(",str_int(depth),")>0)\n}\n"],""))
 }
 /// [cause, bad, good, how] how is c --check, r run, s --safe-check, harness, alone
 .f/page(c:S)>L[S]{
@@ -73,7 +73,7 @@ f/captured(n:I,depth:I)>S{
   ?c=="E503"{^["a precondition or a postcondition did not hold","m/a\nf/g(n:I)>I@pre{n>0}{^n}\nf/main()>U/io{print(g(0))}\n","m/a\nf/g(n:I)>I@pre{n>0}{^n}\nf/main()>U/io{print(g(1))}\n","r"]}
   ?c=="E504"{^["the fuel of the function is over","m/a\nf/g()>I@fuel{2}{i:=0 @i<9{i=i+1} ^i}\nf/main()>U/io{print(g())}\n","m/a\nf/g()>I@fuel{20}{^1}\nf/main()>U/io{print(g())}\n","r"]}
   ?c=="E505"{^["the quota is over","m/a\nf/g()>I{^1}\nf/main()>U/io{quota_set(2) print(g()) print(g()) print(g())}\n","m/a\nf/main()>U/io{quota_set(100000) print(1)}\n","r"]}
-  ?c=="E506"{^["the recursion is deeper than the limit","m/a\nf/g(n:I)>I{^g(n+1)}\nf/main()>U/io{recursion_limit(3) print(g(0))}\n","m/a\nf/g(n:I)>I{?n==0{^0} ^g(n-1)}\nf/main()>U/io{print(g(2))}\n","r"]}
+  ?c=="E506"{^["the recursion is deeper than the limit","m/a\nf/g(n:I)>I{^g(n+1)+0}\nf/main()>U/io{recursion_limit(3) print(g(0))}\n","m/a\nf/g(n:I)>I{?n==0{^0} ^g(n-1)}\nf/main()>U/io{print(g(2))}\n","r"]}
   ?c=="E507"{^["there are too many live locals or the calls are too deep",captured(400,12000),"m/a\nf/g(n:I)>I{?n==0{^0} ^g(n-1)}\nf/main()>U/io{print(g(2))}\n","r"]}
   ?c=="E508"{^["there is no more memory","m/a\nf/main()>U/io{a:=[] @true{a=push(a,a)} }\n","m/a\nf/main()>U/io{\n  print(1)\n}\n","m"]}
   ?c=="E509"{^["entropy is over","m/a\nf/main()>U/io{entropy_set(0) print(random_int(0,1))}\n","m/a\nf/main()>U/io{entropy_set(100) print(random_int(0,1)>=0)}\n","r"]}

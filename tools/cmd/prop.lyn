@@ -1,0 +1,57 @@
+m/prop
+i/sys
+i/proc
+/// prop [--seed N] [--replay N] FILE     a property from that seed; a failure shrinks and prints the command that repeats it
+f/main()>U/io,fs,ffi{
+  a:=args()
+  seed:=""
+  path:=""
+  at:=""
+  r:=0
+  i:=0
+  @i<len(a){
+    w:=get(a,i)
+    ?w=="--seed" or w=="--replay"{
+      ?i+1>=len(a){r=sys.fail("prop: a seed must follow --seed")}
+      seed=get(a,i+1)
+      i=i+2
+    }:{
+      ?w=="--at"{
+        ?i+1>=len(a){r=sys.fail("prop: a value must follow --at")}
+        at=get(a,i+1)
+        i=i+2
+      }:{
+        ?str_slice(w,0,1)=="-"{
+          r=sys.fail(str_concat("prop: unknown option ",w))
+        }
+        ?path!=""{r=sys.fail("prop: one FILE")}
+        path=w
+        i=i+1
+      }
+    }
+  }
+  ?path==""{r=sys.fail("prop [--seed N] FILE")}
+  ?sys.there(path)==false{r=sys.fail(str_concat("prop: no ",path))}
+  ?seed!=""{
+    n:=sys.int(seed)
+    ?n==None{r=sys.fail("prop: seed is a whole number")}
+  }
+  me:=sys.full("/proc/self/exe")
+  env:=[]
+  %e~sys.environment(){
+    ?str_find(e,"LYN_SEED=")!=0 and str_find(e,"LYN_PROP_FILE=")!=0 and str_find(e,"LYN_PROP_AT=")!=0{env=push(env,e)}
+  }
+  ?seed==""{seed="1"}
+  env=push(env,str_concat("LYN_SEED=",seed))
+  env=push(env,str_concat("LYN_PROP_FILE=",path))
+  ?at!=""{env=push(env,str_concat("LYN_PROP_AT=",at))}
+  ran:=proc.run([me,path],env,"",20000)
+  out:=get(ran,1)
+  r=sys.put(out)
+  ?get(ran,0)!="0"{
+    ?str_contains(out,"replay lyn prop")==false{
+      r=sys.line(str_join(["replay lyn prop --seed ",seed," ",path]," "))
+    }
+    exit(1)
+  }
+}

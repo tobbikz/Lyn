@@ -129,6 +129,9 @@ lyn: E340: `write_file` takes a path, and here it gets what `read_file` brings f
 - [Map](docs/MAP.md): a program as a city, from `lyn prof`.
 - [Face](docs/FACE.md): a user text and a repair text for one error code.
 - [Plan](docs/PLAN.md): steps from trusted input only.
+- [Dates](docs/DATES.md): a date across a time zone.
+- [Decimals](docs/DEC.md): exact decimals for money, without Float.
+- [Properties](docs/PROP.md): a generated test from a seed, with shrink and replay.
 
 ### Product
 

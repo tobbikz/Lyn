@@ -1,0 +1,216 @@
+m/prop
+i/sys
+
+/// Generated tests: a seed, a shrink toward a smaller input, and a command that repeats the failure.
+
+f/next(x:I)>I{
+  ?x<0{x=0-x}
+  ?x==0{x=1}
+  x=x-x/2147483647*2147483647
+  x=x*48271
+  x=x-x/2147483647*2147483647
+  ?x==0{^1}
+  ^x
+}
+
+/// the seed of this run: LYN_SEED when it is a number, else 1
+.f/seed()>I{
+  s:=env_get("LYN_SEED")
+  ?s==""{^1}
+  n:=sys.int(s)
+  v:=or_else(n,1)
+  ?v<0{^0-v}
+  ?v==0{^1}
+  ^v
+}
+
+f/small(n:I)>I{
+  ?n>0{^n/2}
+  ?n<0{^n/2}
+  ^0
+}
+
+f/toward(n:I)>L[I]{
+  out:=[]
+  ?n==0{^out}
+  out=push(out,0)
+  s:=small(n)
+  ?s!=n and s!=0{out=push(out,s)}
+  ?n>0{out=push(out,n-1)}
+  ?n<0{out=push(out,n+1)}
+  ^out
+}
+
+f/replay_line(at:S)>S{
+  file:=env_get("LYN_PROP_FILE")
+  n:=str_int(seed())
+  ?file==""{file="FILE"}
+  ^str_join(["replay lyn prop --seed ",n," ",file," --at ",at],"")
+}
+
+/// tries whole numbers from seed. pred gives true when the value is right.
+/// On a failure, prints the first value, the shrink, and the command that repeats it, and gives false.
+.f/holds(seed0:I,tries:I,pred:Fn)>B/io{
+  x:=seed0
+  ?x<=0{x=1}
+  i:=0
+  @i<tries{
+    x=next(x)
+    n:=x-x/1000*1000
+    ?pred(n)==false{
+      print(str_join(["fail",str_int(n)]," "))
+      best:=n
+      @true{
+        moved:=false
+        %c~toward(best){
+          ?pred(c)==false{
+            best=c
+            moved=true
+            break
+          }
+        }
+        ?moved==false{break}
+      }
+      print(str_join(["shrink",str_int(best)]," "))
+      print(replay_line(str_int(best)))
+      ^false
+    }
+    i=i+1
+  }
+  ^true
+}
+
+f/drop_at(xs:L[I],k:I)>L[I]{
+  out:=[]
+  i:=0
+  @i<len(xs){
+    ?i!=k{out=push(out,get(xs,i))}
+    i=i+1
+  }
+  ^out
+}
+
+f/show_list(xs:L[I])>S{
+  parts:=[]
+  %x~xs{parts=push(parts,str_int(x))}
+  ^str_join(["[",str_join(parts,","),"]"],"")
+}
+
+/// tries lists of whole numbers. pred gives true when the list is right.
+.f/holds_list(seed0:I,tries:I,pred:Fn)>B/io{
+  x:=seed0
+  ?x<=0{x=1}
+  i:=0
+  @i<tries{
+    x=next(x)
+    n:=1+x-x/8*8
+    xs:=[]
+    k:=0
+    @k<n{
+      x=next(x)
+      xs=push(xs,x-x/50*50)
+      k=k+1
+    }
+    ?pred(xs)==false{
+      print(str_join(["fail",show_list(xs)]," "))
+      best:=xs
+      @true{
+        moved:=false
+        k=0
+        @k<len(best){
+          cand:=drop_at(best,k)
+          ?pred(cand)==false{
+            best=cand
+            moved=true
+            break
+          }
+          k=k+1
+        }
+        ?moved==false{
+          k=0
+          @k<len(best){
+            v:=get(best,k)
+            %c~toward(v){
+              nxt:=list_set(best,k,c)
+              ?pred(nxt)==false{
+                best=nxt
+                moved=true
+                break
+              }
+            }
+            ?moved{break}
+            k=k+1
+          }
+        }
+        ?moved==false{break}
+      }
+      print(str_join(["shrink",show_list(best)]," "))
+      print(replay_line(show_list(best)))
+      ^false
+    }
+    i=i+1
+  }
+  ^true
+}
+
+f/drop_ch(s:S,k:I)>S{
+  ^str_concat(str_slice(s,0,k),str_slice(s,k+1,str_len(s)))
+}
+
+/// tries texts of letters a to z. pred gives true when the text is right.
+.f/holds_text(seed0:I,tries:I,pred:Fn)>B/io{
+  letters:="abcdefghijklmnopqrstuvwxyz"
+  x:=seed0
+  ?x<=0{x=1}
+  i:=0
+  @i<tries{
+    x=next(x)
+    n:=x-x/12*12
+    s:=""
+    k:=0
+    @k<n{
+      x=next(x)
+      at:=x-x/26*26
+      s=str_concat(s,str_slice(letters,at,at+1))
+      k=k+1
+    }
+    ?pred(s)==false{
+      print(str_join(["fail",s]," "))
+      best:=s
+      @true{
+        moved:=false
+        k=0
+        @k<str_len(best){
+          cand:=drop_ch(best,k)
+          ?pred(cand)==false{
+            best=cand
+            moved=true
+            break
+          }
+          k=k+1
+        }
+        ?moved==false{
+          k=0
+          @k<str_len(best){
+            ch:=str_slice(best,k,k+1)
+            ?ch!="a"{
+              nxt:=str_concat(str_slice(best,0,k),str_concat("a",str_slice(best,k+1,str_len(best))))
+              ?pred(nxt)==false{
+                best=nxt
+                moved=true
+                break
+              }
+            }
+            k=k+1
+          }
+        }
+        ?moved==false{break}
+      }
+      print(str_join(["shrink",best]," "))
+      print(replay_line(best))
+      ^false
+    }
+    i=i+1
+  }
+  ^true
+}

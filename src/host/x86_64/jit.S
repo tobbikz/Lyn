@@ -3968,6 +3968,105 @@ jzero:
 	movq	$RET, %rsi
 	jmp	jstore
 
+/* rdi a call, rsi the function > eax 1 when it is that function, by its name */
+	.type	jtail_same, @function
+jtail_same:
+	movq	24(%rdi), %rdi
+	movq	8(%rsi), %rsi
+	jmp	qcmp
+
+/* rdi the expression of a return > eax 1 when it became a jump to the start of this function */
+	.type	jtail, @function
+jtail:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	pushq	%r15
+	xorl	%eax, %eax
+	movq	jfn(%rip), %rcx
+	cmpq	$0, 56(%rcx)
+	jne	9f
+	cmpb	$0, 72(%rcx)
+	jne	9f
+	cmpl	$-1, jplain(%rip)
+	je	9f
+	cmpl	$3, (%rdi)
+	jne	9f
+	movq	%rdi, %rbx
+	movq	%rbx, %rdi
+	movq	jfn(%rip), %rsi
+	call	jtail_same
+	testl	%eax, %eax
+	jne	7f
+	movl	40(%rbx), %eax
+	movq	jfn(%rip), %rcx
+	cmpl	32(%rcx), %eax
+	jne	7f
+	cmpl	$16, %eax
+	ja	7f
+	movl	%eax, %r12d
+	xorl	%r13d, %r13d
+	subq	$128, %rsp
+1:	cmpl	%r12d, %r13d
+	jge	2f
+	movl	$40, %edi
+	call	jnew
+	movq	%rax, (%rsp,%r13,8)
+	movq	32(%rbx), %rdx
+	movq	(%rdx,%r13,8), %rdi
+	cmpl	$0, jpure(%rip)
+	jne	11f
+	movq	%rax, %rsi
+	call	jval
+	jmp	12f
+11:	pushq	%rax
+	call	jbits
+	popq	%rsi
+	JM	0x89, 0, W
+12:	incl	%r13d
+	jmp	1b
+2:	xorl	%r13d, %r13d
+3:	cmpl	%r12d, %r13d
+	jge	4f
+	movq	jfn(%rip), %rcx
+	movslq	%r13d, %rax
+	shlq	$4, %rax
+	addq	24(%rcx), %rax
+	movq	(%rax), %rdi
+	call	jslot
+	testl	%eax, %eax
+	js	8f
+	cmpl	$0, jpure(%rip)
+	jne	31f
+	SLOT
+	movq	(%rsp,%r13,8), %rdi
+	call	jcopy
+	jmp	32f
+31:	pushq	%rax
+	movq	8(%rsp,%r13,8), %rsi
+	JM	0x8b, 0, W
+	popq	%rax
+	call	jpay
+	JM	0x89, 0, W
+32:	incl	%r13d
+	jmp	3b
+4:	addq	$128, %rsp
+	movl	jtailgo(%rip), %esi
+	movl	$-1, %eax
+	call	jjump
+	movl	$1, %eax
+	jmp	9f
+8:	addq	$128, %rsp
+7:	xorl	%eax, %eax
+9:	popq	%r15
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	jtail, .-jtail
+
 /* rdi statements, esi how many */
 	.type	jstmts, @function
 	.set	JF, 24+2*SLOTS			/* 8: two sets of what is sure  JF-16: the end of a loop of opt.S */
@@ -4076,6 +4175,10 @@ jstmts:
 	call	jval
 	jmp	.Ljs_done
 .Ljs_ret:
+	movq	16(%rbx), %rdi
+	call	jtail
+	testl	%eax, %eax
+	jne	.Ljs_done
 	movq	16(%rbx), %rdi
 	cmpl	$0, jpure(%rip)
 	je	1f
@@ -6969,6 +7072,7 @@ jclos:
 	.comm	jregion, 4, 4
 	.comm	jrets, 4, 4
 	.comm	jself, 8, 8
+	.comm	jtailgo, 4, 4				/* where a last call to itself goes on (#1015) */
 	.comm	jplain, 4, 4				/* 1: a function of the program, that has its row in the tables  0: a loose one  -1: a closure */
 	.comm	jgeneric, 4, 4				/* 1: nothing is known of what comes in: for arguments that are not what it says */
 	.comm	jret, 4, 4				/* the variable `ret` of @post */
@@ -7252,7 +7356,11 @@ jcompile1:
 	PTR	64(%rbx), 0xbf
 	PTR	8(%rbx), 0xbe
 	CALLS	nat_fuelset
-77:	movq	80(%rbx), %rdi
+77:	call	jnewl
+	movl	%eax, jtailgo(%rip)
+	movl	%eax, %edi
+	call	jhere
+	movq	80(%rbx), %rdi
 	movl	88(%rbx), %esi
 	call	jstmts
 	/* out */
@@ -7517,6 +7625,10 @@ jr_pop:	.byte	0x5b,0x90, 0x41,0x5c, 0x41,0x5e, 0x41,0x5f
 	call	jwrites1
 	xorl	$1, %eax
 	movl	%eax, jone(%rip)
+	call	jnewl
+	movl	%eax, jtailgo(%rip)
+	movl	%eax, %edi
+	call	jhere
 	movq	80(%rbx), %rdi
 	movl	88(%rbx), %esi
 	call	jstmts

@@ -6,7 +6,7 @@
 |---|---|---|
 | Machines | x86_64 only, Linux and Windows. macOS waits for the runtime port | [#1123](https://github.com/tobbikz/Lyn/issues/1123) |
 | A text | A text ends at its first NUL byte | [#1126](https://github.com/tobbikz/Lyn/issues/1126) |
-| Recursion | `recursion_limit_get()` is 1,024. Past it the program ends with `E506: recursion limit`. `recursion_limit(n)` raises it. A call that only gives back what the next one gives goes further: there `down(2045)` printed `0` and `down(2046)` ended with `E506` | [#1132](https://github.com/tobbikz/Lyn/issues/1132) |
+| Recursion | `recursion_limit_get()` is 1,024. Past it the program ends with `E506: recursion limit`. `recursion_limit(n)` raises it. A last call to itself becomes a loop, so a deep tail case ends with the answer: `down(200000,0)` printed `200000`. A call that is not the last step still meets the limit | [#1015](https://github.com/tobbikz/Lyn/issues/1015) · [#1132](https://github.com/tobbikz/Lyn/issues/1132) |
 | Nesting | More than 20,000 things one inside of the other ends with `E324` | |
 | `@fuel` | More than 4095 calls deep ends with `E504` | |
 | A function | More than 2000 variables, or no room for its code, ends with `E518` | |
