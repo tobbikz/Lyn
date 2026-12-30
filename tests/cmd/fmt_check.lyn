@@ -1,5 +1,5 @@
 // expect: ok
-// #1029 #1053: lyn --fmt --check of a file or a folder names what would change and writes nothing. Hidden folders and target are skipped. A file that cannot be read is named. An option it does not know ends with 2.
+// #1029 #1053: lyn --fmt --check of a file or a folder names what would change and writes nothing. Hidden folders and target are skipped. A file that cannot be read ends with 2. An option it does not know ends with 2.
 m/fmt_check
 i/sys
 i/proc
@@ -62,8 +62,8 @@ f/main()>U/io,fs,ffi{
     bad=1
   }
   miss:=proc.run([me,"--fmt","--check",sys.join(d,"none.lyn")],[],"",5000)
-  ?get(miss,0)=="0"{
-    print("missing file ended with 0")
+  ?get(miss,0)!="2"{
+    print(str_concat("missing file: ",get(miss,1)))
     bad=1
   }
   locked:=sys.join(d,"locked.lyn")
@@ -71,7 +71,7 @@ f/main()>U/io,fs,ffi{
   z:=ffi_int(ffi_sym(0,"chmod"),[locked,0])
   un:=proc.run([me,"--fmt","--check",locked],[],"",5000)
   z=ffi_int(ffi_sym(0,"chmod"),[locked,420])
-  ?get(un,0)=="0"{
+  ?get(un,0)!="2"{
     print(str_concat("unreadable: ",get(un,1)))
     bad=1
   }

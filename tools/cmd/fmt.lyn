@@ -1,7 +1,7 @@
 m/fmt
 i/sys
 i/proc
-/// fmt --check [--compact] FILE|FOLDER   says which .lyn files lyn --fmt would change, and writes nothing. 0 when none would, 1 when one would
+/// fmt --check [--compact] FILE|FOLDER   says which .lyn files lyn --fmt would change, and writes nothing. 0 when none would, 1 when one would, 2 when a path could not be checked
 ///   A folder is walked: hidden names and target are skipped. A file that cannot be read is named, and the others still follow.
 f/me()>S/io{^sys.full("/proc/self/exe")}
 f/hidden(name:S)>B{
@@ -83,5 +83,6 @@ f/main()>U/io,fs,ffi{
       ?k==1 and bad==0{bad=1}
     }
   }
-  ?bad!=0{exit(1)}
+  ?bad==2{exit(2)}
+  ?bad==1{exit(1)}
 }

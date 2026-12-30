@@ -1,6 +1,6 @@
 // expect: ok
 // limit: 90
-// #1033: lyn help COMMAND prints that command and one example. lyn qa runs each example in a temp folder. A command without a row is left out. A failing example names the command. The build example stays in that folder.
+// #1033: lyn help COMMAND prints that command and one example. lyn qa runs each example in a temp folder. A command without a row is left out. A failing example names the command. The build example stays in that folder. One bad example is run here and must fail with the command name.
 m/help_example
 i/sys
 i/proc
@@ -152,6 +152,12 @@ f/main()>U/io,fs,ffi{
     }
   }
   ?c("chdir",[was])!=0{print("restore")}
+  failgot:=run_ex(me,"lyn cat missing-help-example.txt")
+  named:=str_join(["cat ",failgot],"")
+  ?str_find(failgot,"0|")==0 or str_find(named,"cat ")!=0{
+    print(str_concat("failing example: ",named))
+    bad=1
+  }
   gone:=sys.remove_tree(d)
   ?bad==0{print("ok")}:{exit(1)}
 }
