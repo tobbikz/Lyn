@@ -2,7 +2,7 @@
 
 ![A pond of Lyn turtles](docs/art/banner.svg)
 
-Lyn is a small language where every function becomes machine code at its first call. Effects, contracts, records, enums, closures and three epistemic marks — **Verified**, **Inferred** and **Tainted** — are part of the language. What comes from outside is marked by itself, and `--check` does not let it reach a path, SQL, a command or a page until a verifier says so ([how, and what it does not see](docs/MARKS.md)).
+Lyn is a language where every function becomes machine code at its first call. Effects, contracts, records, enums, closures and three epistemic marks — **Verified**, **Inferred** and **Tainted** — are part of the language. What comes from outside is marked by itself, and `--check` does not let it reach a path, SQL, a command or a page until a verifier says so ([how, and what it does not see](docs/MARKS.md)).
 
 **Core.** `lyn file.lyn`, `lyn --check`, and `lyn --aot` are the core: a program runs, the marks are checked, and `--aot` writes one binary. **Experimental.** The GUI, `lyn harness`, the pack kernels, and the benchmark table are there, and they are not the first minute. Early and experimental — not for production.
 
