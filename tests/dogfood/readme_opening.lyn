@@ -1,6 +1,8 @@
 // expect: ok
 // limit: 30
-// #694: the README opens with what works, its limits and how to try it; no "cognitive OS", no unproved percentages, domain tables on docs/ROADMAP.md, and the hello command uses examples/hello.lyn from this repo.
+// #694: the README opens with its limits and how to try it; no "cognitive OS", no unproved percentages, domain tables on docs/ROADMAP.md, and the hello command uses examples/hello.lyn from this repo.
+// The first screen said "What works today" and named only a few commands.
+// It also called Lyn a small language.
 m/readme_opening
 i/proc
 i/sys
@@ -36,7 +38,8 @@ f/main()>U/io,fs,ffi{
   ?str_contains(readme,"Certainty economy"){bad=bad+1 print("FAIL README still has the Certainty economy claim")}
   ?str_contains(screen,"100%"){bad=bad+1 print("FAIL README opening still has 100%")}
   ?digit_percent(screen)!=0{bad=bad+1 print("FAIL README opening still has percentage claims")}
-  ?str_contains(screen,"**What works")==false{bad=bad+1 print("FAIL opening does not say what works")}
+  ?str_contains(screen,"What works today"){bad=bad+1 print("FAIL opening still says What works today")}
+  ?str_contains(screen,"small language"){bad=bad+1 print("FAIL opening still calls Lyn a small language")}
   ?str_contains(screen,"**Limits")==false{bad=bad+1 print("FAIL opening does not state the limits")}
   ?str_contains(screen,"**Try it")==false{bad=bad+1 print("FAIL opening does not say how to try it")}
   ?str_contains(screen,"not for production")==false{bad=bad+1 print("FAIL opening does not say not for production")}
