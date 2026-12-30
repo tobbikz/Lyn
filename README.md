@@ -11,7 +11,7 @@ Lyn is a language. You write a program in `.lyn` files: functions, records, enum
 - [Start](docs/start/README.md): Linux, Windows, and macOS, then a first project.
 - [Core](docs/core/README.md): the commands, the folders, and what is still experimental.
 - [Limits](docs/limits/README.md): the machines, a text, the recursion limit, and a value from outside.
-- [Art](docs/art/README.md): the banner, the palette, and the project picture.
+- [Art](docs/art/README.md): the banner, the palette, and the small turtle.
 
 ### Language
 

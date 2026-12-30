@@ -1,0 +1,28 @@
+// expect: turtle icon: 0 missing
+// #1195: the project picture is 1280 by 640, and the art page does not say it is a small turtle.
+m/turtle_icon
+i/sys
+
+f/main()>U/io,fs{
+  root:=env_get("LYN_ROOT")
+  ?root==""{root=env_get("PWD")}
+  bad:=0
+  ?file_exists(sys.join(root,"docs/art/profile.png"))==false{
+    print("missing docs/art/profile.png")
+    bad=bad+1
+  }
+  art:=read_file(sys.join(root,"docs/art/README.md"))
+  ?str_contains(art,"small turtle")==false{
+    print("missing small turtle")
+    bad=bad+1
+  }
+  ?str_contains(art,"512 by 512")==false{
+    print("missing 512 by 512")
+    bad=bad+1
+  }
+  ?str_contains(art,"](profile.png)")==false{
+    print("missing profile.png")
+    bad=bad+1
+  }
+  print(str_join(["turtle icon:",str_int(bad),"missing"]," "))
+}
