@@ -1,0 +1,50 @@
+// expect: ok
+// #989: lyn doctor records this computer with hashes of variables, never the values, and a comparison shows the differences that can matter first.
+m/doctor_test
+i/sys
+i/proc
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("doctor")
+  p:=sys.join(d,"was")
+  q:=sys.join(d,"other")
+  now:=proc.run([me,"doctor"],[],"",10000)
+  body:=get(now,1)
+  w:=write_file(p,body)
+  same:=proc.run([me,"doctor",p],[],"",10000)
+  changed:=body
+  %row~str_split(body,"\n"){
+    ?str_find(row,"var HOME ")==0{changed=str_replace(changed,row,"var HOME deadbeef")}
+    ?str_find(row,"kernel ")==0{changed=str_replace(changed,row,"kernel other-kernel")}
+  }
+  w=write_file(q,changed)
+  diff:=proc.run([me,"doctor",p,q],[],"",10000)
+  miss:=proc.run([me,"doctor",sys.join(d,"none")],[],"",5000)
+  bad:=0
+  ?get(now,0)!="0" or str_find(body,"version ")!=0 or str_contains(body,"kernel ")==false or str_contains(body,"var ")==false{
+    print(str_concat("record: ",body))
+    bad=1
+  }
+  home:=env_get("HOME")
+  ?home!="" and str_contains(body,home)==true{
+    print("a variable value was shown")
+    bad=1
+  }
+  ?get(same,0)!="0" or str_contains(get(same,1),"same")==false{
+    print(str_concat("same: ",get(same,1)))
+    bad=1
+  }
+  out:=get(diff,1)
+  kn:=str_find(out,"kernel")
+  vn:=str_find(out,"var HOME")
+  ?get(diff,0)!="0" or kn<0 or vn<0 or kn>vn or str_contains(out,"deadbeef")==true{
+    print(str_concat("compare: ",out))
+    bad=1
+  }
+  ?get(miss,0)=="0"{
+    print("missing record ended with 0")
+    bad=1
+  }
+  gone:=sys.remove_tree(d)
+  ?bad==0{print("ok")}:{exit(1)}
+}

@@ -1,0 +1,137 @@
+// expect: a public function that accepts less fails --check
+// expect: the change named in the source passes
+// expect: a private function may change
+// expect: a renamed parameter is not accepting less
+// expect: a renamed parameter in @pre is not accepting less
+// expect: a widened bound is not accepting less
+// expect: a substring of the name is not the named form
+// expect: a malformed saved API is refused
+// expect: a file that --check refuses is not saved
+// expect: lyn ./api runs a file named api in the folder
+// expect: --check still compares when the folder has a file named api
+// expect: a string in a precondition is kept
+// expect: without a saved API --check costs nothing extra
+// expect: accept less: 0 wrong
+// limit: 40
+// #1009: named matched a substring, a renamed parameter counted as less, a cwd file api hijacked --check, and a bad .api was taken.
+m/accept_less
+i/proc
+i/sys
+f/chdir(p:S)>I/io,ffi{^ffi_int(ffi_sym(0,"chdir"),[p])}
+f/text(r:L[S])>S{^str_concat(get(r,0),get(r,1))}
+f/main()>U/io,fs,ffi{
+  lyn:=sys.full("/proc/self/exe")
+  d:=sys.join(sys.own_tmp("lyn_accept_less"),str_int(sys.pid()))
+  ok:=sys.mkdirs(d)
+  src:=sys.join(d,"app.lyn")
+  saved:=sys.join(d,"app.api")
+  badn:=0
+  w:=write_file(src,"m/app\n.f/greet(n:S)>S{^n}\nf/main()>U/io{print(greet(\"a\"))}\n")
+  sv:=text(proc.run([lyn,"api",src],[],"",5000))
+  ?sys.there(saved)==false{
+    print(str_concat("FAIL save ",sv))
+    badn=badn+1
+  }
+  w=write_file(src,"m/app\n.f/greet(n:S,m:S)>S{^str_concat(n,m)}\nf/main()>U/io{print(greet(\"a\",\"b\"))}\n")
+  less:=text(proc.run([lyn,"--check",src],[],"",5000))
+  ?str_contains(less,"greet")==false or str_contains(less,"check ok"){
+    print(str_concat("FAIL less ",less))
+    badn=badn+1
+  }:{print("a public function that accepts less fails --check")}
+  w=write_file(src,"m/app\n// accepts less: greet because the caller now sends two texts\n.f/greet(n:S,m:S)>S{^str_concat(n,m)}\nf/main()>U/io{print(greet(\"a\",\"b\"))}\n")
+  named:=text(proc.run([lyn,"--check",src],[],"",5000))
+  ?str_contains(named,"check ok")==false{
+    print(str_concat("FAIL named ",named))
+    badn=badn+1
+  }:{print("the change named in the source passes")}
+  w=write_file(src,"m/app\n.f/greet(n:S)>S{^n}\nf/greet2(n:S,m:S)>S{^str_concat(n,m)}\nf/main()>U/io{print(greet(\"a\"))}\n")
+  sv=text(proc.run([lyn,"api",src],[],"",5000))
+  w=write_file(src,"m/app\n.f/greet(n:S)>S{^n}\nf/greet2(n:S)>S{^n}\nf/main()>U/io{print(greet(\"a\"))}\n")
+  priv:=text(proc.run([lyn,"--check",src],[],"",5000))
+  ?str_contains(priv,"check ok")==false{
+    print(str_concat("FAIL private ",priv))
+    badn=badn+1
+  }:{print("a private function may change")}
+  w=write_file(src,"m/app\n.f/greet(n:S)>S{^n}\nf/main()>U/io{print(greet(\"a\"))}\n")
+  sv=text(proc.run([lyn,"api",src],[],"",5000))
+  w=write_file(src,"m/app\n.f/greet(x:S)>S{^x}\nf/main()>U/io{print(greet(\"a\"))}\n")
+  ren:=text(proc.run([lyn,"--check",src],[],"",5000))
+  ?str_contains(ren,"check ok")==false{
+    print(str_concat("FAIL rename ",ren))
+    badn=badn+1
+  }:{print("a renamed parameter is not accepting less")}
+  capf:=sys.join(d,"cap.lyn")
+  w=write_file(capf,"m/cap\n.f/cap(n:I)>I@pre{n>5}{^n}\nf/main()>U/io{print(str_int(cap(9)))}\n")
+  sv=text(proc.run([lyn,"api",capf],[],"",5000))
+  w=write_file(capf,"m/cap\n.f/cap(x:I)>I@pre{x>5}{^x}\nf/main()>U/io{print(str_int(cap(9)))}\n")
+  renp:=text(proc.run([lyn,"--check",capf],[],"",5000))
+  ?str_contains(renp,"check ok")==false{
+    print(str_concat("FAIL rename pre ",renp))
+    badn=badn+1
+  }:{print("a renamed parameter in @pre is not accepting less")}
+  w=write_file(capf,"m/cap\n.f/cap(n:I)>I@pre{n>0}{^n}\nf/main()>U/io{print(str_int(cap(9)))}\n")
+  wide:=text(proc.run([lyn,"--check",capf],[],"",5000))
+  ?str_contains(wide,"check ok")==false{
+    print(str_concat("FAIL widen ",wide))
+    badn=badn+1
+  }:{print("a widened bound is not accepting less")}
+  w=write_file(src,"m/app\n.f/greet(n:S,m:S)>S{^str_concat(n,m)}\n// accepts less greet\nf/main()>U/io{print(greet(\"a\",\"b\"))}\n")
+  sub:=text(proc.run([lyn,"--check",src],[],"",5000))
+  ?str_contains(sub,"check ok"){
+    print(str_concat("FAIL substring ",sub))
+    badn=badn+1
+  }:{print("a substring of the name is not the named form")}
+  w=write_file(saved,"not a row\n")
+  mal:=text(proc.run([lyn,"api","--check",src],[],"",5000))
+  ?str_contains(mal,"saved API")==false and get(proc.run([lyn,"api","--check",src],[],"",5000),0)=="0"{
+    print(str_concat("FAIL malformed ",mal))
+    badn=badn+1
+  }:{print("a malformed saved API is refused")}
+  badf:=sys.join(d,"bad.lyn")
+  w=write_file(badf,"m/bad\nf/main()>U/io{print(missing_api)}\n")
+  nos:=text(proc.run([lyn,"api",badf],[],"",5000))
+  ?sys.there(sys.join(d,"bad.api")) or get(proc.run([lyn,"api",badf],[],"",5000),0)=="0"{
+    print(str_concat("FAIL save bad ",nos))
+    badn=badn+1
+  }:{print("a file that --check refuses is not saved")}
+  ?sys.there(saved){_u:=sys.unlink(saved)}
+  w=write_file(src,"m/app\n.f/greet(n:S)>S{^n}\nf/main()>U/io{print(greet(\"a\"))}\n")
+  sv=text(proc.run([lyn,"api",src],[],"",5000))
+  w=write_file(src,"m/app\n.f/greet(n:S,m:S)>S{^str_concat(n,m)}\nf/main()>U/io{print(greet(\"a\",\"b\"))}\n")
+  hij:=sys.join(d,"api")
+  w=write_file(hij,"m/api\nf/main()>U/io{print(\"hijacked\")}\n")
+  here:=sys.cwd()
+  ?chdir(d)!=0{
+    print("FAIL chdir")
+    badn=badn+1
+  }:{
+    hj:=text(proc.run([lyn,"./api"],[],"",5000))
+    ck:=text(proc.run([lyn,"--check",src],[],"",5000))
+    _c:=chdir(here)
+    ?str_contains(hj,"hijacked")==false{
+      print(str_concat("FAIL ./api ",hj))
+      badn=badn+1
+    }:{print("lyn ./api runs a file named api in the folder")}
+    ?str_contains(ck,"accepts less")==false{
+      print(str_concat("FAIL check beside api ",ck))
+      badn=badn+1
+    }:{print("--check still compares when the folder has a file named api")}
+  }
+  pre:=sys.join(d,"pre.lyn")
+  w=write_file(pre,"m/pre\n.f/greet(s:S)>S@pre{s==\"ab\"}{^s}\nf/main()>U/io{print(greet(\"ab\"))}\n")
+  sv=text(proc.run([lyn,"api",pre],[],"",5000))
+  api:=read_file(sys.join(d,"pre.api"))
+  ?str_contains(api,"ab")==false{
+    print(str_concat("FAIL pre ",api))
+    badn=badn+1
+  }:{print("a string in a precondition is kept")}
+  gone:=sys.unlink(saved)
+  none:=text(proc.run([lyn,"--check",src],[],"",5000))
+  ?str_contains(none,"check ok")==false and str_contains(none,"accepts less")==false{
+    print(str_concat("FAIL no api ",none))
+    badn=badn+1
+  }:{print("without a saved API --check costs nothing extra")}
+  gone=sys.remove_tree(d)
+  print(str_join(["accept less: ",str_int(badn)," wrong"],""))
+  ?badn>0{exit(1)}
+}

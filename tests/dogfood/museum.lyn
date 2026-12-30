@@ -1,0 +1,130 @@
+// expect: museum page programs and named tests: 2 cases, 0 wrong
+// limit: 30
+// #968: the museum page names #730 #731 #732 #733; the test reads the programs and the test paths from the page, runs them, and fails if a named test is gone.
+m/museum
+i/proc
+i/sys
+/// the body of the first fence whose opening line starts with head, or ""
+f/fence_after(text:S,head:S)>S{
+  k:=str_find(text,head)
+  ?k<0{^""}
+  rest:=str_slice(text,k,str_len(text))
+  nl:=str_find(rest,"\n")
+  ?nl<0{^""}
+  rest=str_slice(rest,nl+1,str_len(rest))
+  b:=str_find(rest,"```")
+  ?b<0{^""}
+  ^str_slice(rest,0,b)
+}
+f/after(text:S,mark:S)>S{
+  k:=str_find(text,mark)
+  ?k<0{^""}
+  ^str_slice(text,k+str_len(mark),str_len(text))
+}
+/// path in `**Test.** `line``
+f/test_of(sec:S)>S{
+  k:=str_find(sec,"**Test.**")
+  ?k<0{^""}
+  rest:=str_slice(sec,k,str_len(sec))
+  a:=str_find(rest,"`")
+  ?a<0{^""}
+  rest=str_slice(rest,a+1,str_len(rest))
+  b:=str_find(rest,"`")
+  ?b<0{^""}
+  ^str_slice(rest,0,b)
+}
+f/sections(text:S)>L[S]{
+  out:=[]
+  parts:=str_split(text,"\n## ")
+  i:=1
+  @i<len(parts){
+    out=push(out,get(parts,i))
+    i=i+1
+  }
+  ^out
+}
+f/plain(s:S)>S{
+  s=str_replace(s,"\r\n","\n")
+  s=str_replace(s,"\r","\n")
+  ^s
+}
+/// 0 when the page is whole and each program prints what the page says; more when not
+f/check(page:S,root:S,lyn:S,work:S,talk:B)>I/io,fs{
+  bad:=0
+  text:=plain(page)
+  %n~["730","731","732","733"]{
+    ?str_contains(text,str_concat("#",n))==false{
+      ?talk{print(str_concat("FAIL missing #",n))}
+      bad=bad+1
+    }
+  }
+  secs:=sections(text)
+  ?len(secs)<4{
+    ?talk{print("FAIL fewer than four museum entries")}
+    bad=bad+1
+  }
+  i:=0
+  %sec~secs{
+    i=i+1
+    prog:=fence_after(sec,"```lyn")
+    want:=fence_after(after(sec,"It printed:"),"```")
+    path:=test_of(sec)
+    ?prog==""{
+      ?talk{print(str_concat("FAIL no program in entry ",str_int(i)))}
+      bad=bad+1
+    }
+    ?want==""{
+      ?talk{print(str_concat("FAIL no output in entry ",str_int(i)))}
+      bad=bad+1
+    }
+    ?path==""{
+      ?talk{print(str_concat("FAIL no test path in entry ",str_int(i)))}
+      bad=bad+1
+    }
+    ?path!="" and sys.there(sys.join(root,path))==false{
+      ?talk{print(str_concat("FAIL missing test ",path))}
+      bad=bad+1
+    }
+    ?prog!="" and want!=""{
+      file:=sys.join(work,str_concat(str_concat("p",str_int(i)),".lyn"))
+      w:=write_file(file,prog)
+      got:=get(proc.run([lyn,file],[],"",8000),1)
+      ?plain(got)!=plain(want){
+        ?talk{print(str_join(["FAIL entry ",str_int(i)," printed ",str_trim(got)," not ",str_trim(want)],""))}
+        bad=bad+1
+      }
+    }
+  }
+  ^bad
+}
+f/main()>U/io,fs{
+  root:=env_get("LYN_ROOT")
+  page:=sys.join(root,"docs/MUSEUM.md")
+  ?sys.there(page)==false{
+    print("FAIL no museum")
+    exit(1)
+  }
+  lyn:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("lyn_museum")
+  text:=read_file(page)
+  bad:=check(text,root,lyn,d,true)
+  /// the failure path: a copy of the page whose first test path is gone
+  copy:=str_replace(text,"tests/language/break_early.lyn","tests/language/no_such_museum_test.lyn")
+  ?copy==text{
+    print("FAIL the page does not name tests/language/break_early.lyn")
+    bad=bad+1
+  }
+  lost:=check(copy,root,lyn,d,false)
+  ?lost==0{
+    print("FAIL a missing named test did not fail the check")
+    bad=bad+1
+  }
+  ?lost>0 and str_contains(copy,"no_such_museum_test")==true{
+    print("qa-note: a copy of the page whose named test is gone fails the check")
+  }
+  gone:=sys.remove_tree(d)
+  wrong:=bad
+  ?lost==0{wrong=wrong+1}
+  print(str_join(["museum page programs and named tests: 2 cases, ",str_int(wrong)," wrong"],""))
+  ?wrong!=0{exit(1)}
+}

@@ -1,0 +1,219 @@
+m/whatif
+i/sys
+i/source
+i/confine
+/// What a program calls in a run of lyn whatif (docs/WHATIF.md) instead of write_file, read_file and http_get: it does not write nor send,
+/// and says in one line of the output what would have been written, all of it, so that the two runs can be compared. A read of a path
+/// that this run wrote sees that content, kept on the private descriptor of confine. The rest that acts is refused by the kernel:
+/// confine.hold() is the first thing of the watched copy's main.
+
+f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
+f/ci(n:S,a:L)>I/io,ffi{^ffi_int(ffi_sym(0,n),a)}
+
+.f/mark()>S{^"\x1elyn-whatif\t"}
+f/said(kind:S,at:S,what:S,text:S)>I/io{
+  t:=str_replace(str_replace(str_replace(text,"\\","\\\\"),"\n","\\n"),"\t","\\t")
+  r:=sys.put(str_join(["\n",mark(),kind,"\t",at,"\t",what,"\t",t,"\n"],""))
+  ^0
+}
+f/escape(s:S)>S{^str_replace(str_replace(str_replace(s,"\\","\\\\"),"\n","\\n"),"\t","\\t")}
+f/unescape(s:S)>S{
+  out:=[]
+  i:=0
+  n:=str_len(s)
+  @i<n{
+    ch:=str_slice(s,i,i+1)
+    ?ch=="\\" and i+1<n{
+      nx:=str_slice(s,i+1,i+2)
+      ?nx=="n"{out=push(out,"\n")}:{?nx=="t"{out=push(out,"\t")}:{out=push(out,nx)}}
+      i=i+2
+    }:{
+      out=push(out,ch)
+      i=i+1
+    }
+  }
+  ^str_join(out,"")
+}
+/// append one record to the private log: path, tab, escaped text, newline
+f/log_put(path:S,text:S)>B/io,ffi{
+  rec:=str_join([path,"\t",escape(text),"\n"],"")
+  sk:=c("lseek",[confine.log_fd(),0,2])
+  ?sk<0{^false}
+  n:=str_len(rec)
+  b:=ffi_mem(n+1)
+  i:=0
+  @i<n{
+    p:=ffi_put(b,i,1,str_code(rec,i)/8)
+    i=i+1
+  }
+  w:=ci("write",[confine.log_fd(),b,n])
+  f:=ffi_free(b)
+  ^w==n
+}
+/// the last text written to path in this run, or "" when none; found is 1
+f/log_get(path:S)>L[S]/io,ffi{
+  sk:=c("lseek",[confine.log_fd(),0,0])
+  ?sk<0{^["0",""]}
+  room:=65536
+  b:=ffi_mem(room+2)
+  n:=0
+  k:=1
+  @k>0{
+    ?room-n<4096{
+      room=room*2
+      t:=ffi_mem(room+2)
+      m:=c("memcpy",[t,b,n])
+      f:=ffi_free(b)
+      b=t
+    }
+    k=c("read",[confine.log_fd(),b+n,room-n])
+    ?k>0{n=n+k}
+  }
+  z:=ffi_put(b,n,1,0)
+  all:=ffi_str(b)
+  f:=ffi_free(b)
+  last:=""
+  found:="0"
+  %line~str_split(all,"\n"){
+    ?line!=""{
+      tab:=str_find(line,"\t")
+      ?tab>=0 and str_slice(line,0,tab)==path{
+        last=unescape(str_slice(line,tab+1,str_len(line)))
+        found="1"
+      }
+    }
+  }
+  ^[found,last]
+}
+.f/s_write_file(at:S,p:S,s:S)>S/io,fs,ffi{
+  k:=log_put(p,s)
+  ?k==false{
+    r:=said("write-miss",at,p,"a later read does not see this write")
+  }
+  r:=said("write",at,p,s)
+  ^p
+}
+.f/s_read_file(at:S,p:S)>S/io,fs,ffi{
+  got:=log_get(p)
+  ?get(got,0)=="1"{^get(got,1)}
+  ^read_file(p)
+}
+.f/s_http_get(at:S,url:S)>S/io,net{
+  r:=said("network",at,url,"")
+  ^""
+}
+/// the copy that runs: write_file, read_file and http_get only say or see what this run did, and main begins with confine.hold()
+.f/watched(text:S,main:B)>S{
+  t:=source.swap(text,["write_file","read_file","http_get"],"whatif.s_",true)
+  t=with_more(t,["io","fs","ffi"])
+  t=source.taking(t,"whatif")
+  ?main==false{^t}
+  t=source.taking(t,"confine")
+  ^held(t)
+}
+/// true when main of text has confine.hold() as a statement. source.functions stops at the { of @pre, so this walks the text
+.f/has_hold(text:S)>B{
+  lines:=str_split(text,"\n")
+  i:=0
+  in_main:=false
+  @i<len(lines){
+    raw:=get(lines,i)
+    t:=str_trim(raw)
+    ?str_find(t,"f/main(")==0 or str_find(t,".f/main(")==0{in_main=true}
+    ?in_main and str_contains(source.code(raw),"_cf:=confine.hold()"){^true}
+    ?in_main and (str_find(t,"f/")==0 or str_find(t,".f/")==0) and str_contains(t,"main(")==false{in_main=false}
+    i=i+1
+  }
+  ^false
+}
+/// each head says the effects more too, before @pre @post @fuel and the body
+f/with_more(text:S,more:L[S])>S{
+  out:=[]
+  %raw~str_split(text,"\n"){
+    t:=str_trim(raw)
+    cl:=source.code(raw)
+    at:=str_find(cl,"(")
+    ?(str_find(t,"f/")==0 or str_find(t,".f/")==0) and at>0{
+      b:=body_brace(cl)
+      ?b>=0{
+        hc:=str_slice(cl,0,b)
+        gt:=str_find(hc,">")
+        ?gt>=0{
+          have:=[]
+          rest0:=str_slice(hc,gt+1,str_len(hc))
+          slash:=str_find(rest0,"/")
+          cut:=str_len(rest0)
+          a:=str_find(rest0,"@")
+          ?a>=0 and a<cut{cut=a}
+          ?slash>=0 and slash<cut{have=str_split(str_trim(str_slice(rest0,slash+1,cut)),",")}
+          add:=[]
+          %m~more{?source.has(have,m)==false{add=push(add,m)}}
+          ?len(add)>0{
+            ins:=str_join(add,",")
+            at_ins:=gt+1+cut
+            ?slash>=0 and slash<cut{ins=str_concat(",",ins)}:{ins=str_concat("/",ins)}
+            neu:=str_concat(str_concat(str_slice(raw,0,at_ins),ins),str_slice(raw,at_ins,str_len(raw)))
+            raw=neu
+          }
+        }
+      }
+    }
+    out=push(out,raw)
+  }
+  ^str_join(out,"\n")
+}
+/// the { of the body, not the { of @pre @post @fuel
+f/body_brace(cl:S)>I{
+  n:=str_len(cl)
+  i:=0
+  @i<n{
+    ch:=str_slice(cl,i,i+1)
+    ?ch=="@"{
+      j:=i+1
+      @j<n and str_slice(cl,j,j+1)!="{" and str_slice(cl,j,j+1)!=" "{j=j+1}
+      ?j<n and str_slice(cl,j,j+1)=="{"{
+        depth:=1
+        j=j+1
+        @j<n and depth>0{
+          ?str_slice(cl,j,j+1)=="{"{depth=depth+1}
+          ?str_slice(cl,j,j+1)=="}"{depth=depth-1}
+          j=j+1
+        }
+        i=j
+      }:{i=i+1}
+    }:{
+      ?ch=="{"{^i}
+      i=i+1
+    }
+  }
+  ^0-1
+}
+/// confine.hold() as the first statement of main. Walks past @pre{..} on the head
+f/held(text:S)>S{
+  lines:=str_split(text,"\n")
+  i:=0
+  done:=false
+  in_main:=false
+  out:=[]
+  @i<len(lines){
+    raw:=get(lines,i)
+    t:=str_trim(raw)
+    ?str_find(t,"f/main(")==0 or str_find(t,".f/main(")==0{in_main=true}
+    ?done==false and in_main{
+      cl:=source.code(raw)
+      b:=body_brace(cl)
+      ?b>=0{
+        rest:=str_trim(str_slice(raw,b+1,str_len(raw)))
+        ?rest==""{
+          out=push(out,raw)
+          out=push(out,"  _cf:=confine.hold()")
+        }:{
+          out=push(out,str_join([str_slice(raw,0,b+1)," _cf:=confine.hold() ",str_slice(raw,b+1,str_len(raw))],""))
+        }
+        done=true
+      }:{out=push(out,raw)}
+    }:{out=push(out,raw)}
+    i=i+1
+  }
+  ^str_join(out,"\n")
+}

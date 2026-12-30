@@ -1,0 +1,140 @@
+// expect: writes reads erasures and folder unchanged: 8 cases, 0 wrong
+// expect: mkdir and unmodelled calls cannot follow: 3 cases, 0 wrong
+// expect: records use tabs so paths stay whole: 2 cases, 0 wrong
+// expect: modelled sys calls and list_dir: 6 cases, 0 wrong
+// expect: erase of a missing file is false: 1 case, 0 wrong
+// expect: local modules are copied and watched: 2 cases, 0 wrong
+// expect: compile fail timeout and copy error exit nonzero: 3 cases, 0 wrong
+// expect: no enter lines in the log: 1 case, 0 wrong
+// limit: 40
+// #962: lyn rehearse lists effects in order, does not change the folder, stops unmodelled calls, watches local modules, and reports a copy that fails.
+m/rehearse_one
+i/proc
+i/sys
+f/main()>U/io,fs{
+  lyn:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("lyn_rehearse_one")
+  work:=sys.join(d,"work")
+  m:=sys.mkdir(work)
+  keep:=sys.join(work,"keep.txt")
+  w:=write_file(keep,"same")
+  src:=sys.join(d,"w.lyn")
+  outp:=sys.join(work,"out.txt")
+  w=write_file(src,str_join(["m/w","f/main()>U/io,fs{",str_join(["  r:=write_file(\"",outp,"\",\"xyz\")"],""),str_join(["  print(read_file(\"",outp,"\"))"],""),"}",""],"\n"))
+  before:=read_file(keep)
+  names_before:=str_join(sys.sort(list_dir(work),false),",")
+  got:=proc.run([lyn,"rehearse",src],[],"",8000)
+  s:=get(got,1)
+  bad:=0
+  n:=0
+  n=n+1
+  ?str_contains(s,"write at")==false{bad=bad+1}
+  n=n+1
+  ?str_contains(s,"read at")==false{bad=bad+1}
+  n=n+1
+  ?str_contains(s,"can be different")==false{bad=bad+1}
+  n=n+1
+  ?sys.there(outp)==true{bad=bad+1}
+  n=n+1
+  ?read_file(keep)!=before or str_join(sys.sort(list_dir(work),false),",")!=names_before{bad=bad+1}
+  n=n+1
+  ?str_contains(s,"xyz")==false{bad=bad+1}
+  n=n+1
+  ?str_contains(s,"write at  main:") or str_contains(s,"erase at  main:"){bad=bad+1}
+  er:=sys.join(d,"e.lyn")
+  w=write_file(er,str_join(["m/e","i/sys","f/main()>U/io{",str_join(["  g:=sys.unlink(\"",keep,"\")"],""),"}",""],"\n"))
+  bade:=get(proc.run([lyn,"rehearse",er],[],"",5000),1)
+  n=n+1
+  ?str_contains(bade,"erase at")==false or read_file(keep)!="same"{bad=bad+1}
+  print(str_join(["writes reads erasures and folder unchanged: ",str_int(n)," cases, ",str_int(bad)," wrong"],""))
+  bad2:=0
+  n2:=0
+  mk:=sys.join(d,"made")
+  mkp:=sys.join(d,"mk.lyn")
+  w=write_file(mkp,str_join(["m/mk","i/sys",str_join(["f/main()>U/io{r:=sys.mkdir(\"",mk,"\") print(str_int(r))}"],""),""],"\n"))
+  mkout:=proc.run([lyn,"rehearse",mkp],[],"",5000)
+  n2=n2+1
+  ?sys.there(mk)==true{bad2=bad2+1}
+  ffi:=sys.join(d,"f.lyn")
+  w=write_file(ffi,"m/f\nf/main()>U/io,ffi{print(str_int(ffi_get(0,0,1)))}\n")
+  badf:=proc.run([lyn,"rehearse",ffi],[],"",5000)
+  n2=n2+1
+  ?str_contains(get(badf,1),"cannot follow")==false or get(badf,0)=="0"{bad2=bad2+1}
+  unk:=sys.join(d,"u.lyn")
+  w=write_file(unk,"m/u\nf/main()>U/io{print(sql_ask(\"select 1\",[]))}\n")
+  badu:=proc.run([lyn,"rehearse",unk],[],"",5000)
+  n2=n2+1
+  ?str_contains(get(badu,1),"cannot follow: sql_ask")==false or get(badu,0)=="0"{bad2=bad2+1}
+  print(str_join(["mkdir and unmodelled calls cannot follow: ",str_int(n2)," cases, ",str_int(bad2)," wrong"],""))
+  bad3:=0
+  n3:=0
+  n3=n3+1
+  ?str_contains(s,"write at main:")==false{bad3=bad3+1}
+  n3=n3+1
+  ?str_contains(bade,"erase at main:")==false or str_contains(bade,"erase at  "){bad3=bad3+1}
+  print(str_join(["records use tabs so paths stay whole: ",str_int(n3)," cases, ",str_int(bad3)," wrong"],""))
+  bad4:=0
+  n4:=0
+  listed:=sys.join(d,"ls.lyn")
+  made:=sys.join(work,"sub")
+  w=write_file(listed,str_join(["m/ls","i/sys","f/main()>U/io,fs{",str_join(["  r:=sys.mkdir(\"",made,"\")"],""),str_join(["  print(str_join(list_dir(\"",work,"\"),\",\"))"],""),str_join(["  t:=sys.touch(\"",sys.join(work,"t.txt"),"\")"],""),str_join(["  print(sys.there(\"",sys.join(work,"t.txt"),"\"))"],""),"}",""],"\n"))
+  ls:=get(proc.run([lyn,"rehearse",listed],[],"",8000),1)
+  n4=n4+1
+  ?str_contains(ls,"sub")==false{bad4=bad4+1}
+  n4=n4+1
+  ?sys.there(made)==true{bad4=bad4+1}
+  n4=n4+1
+  ?sys.there(sys.join(work,"t.txt"))==true{bad4=bad4+1}
+  n4=n4+1
+  ?str_contains(ls,"true")==false{bad4=bad4+1}
+  net:=sys.join(d,"n.lyn")
+  w=write_file(net,"m/n\nf/main()>U/io,net{print(http_get(\"http://127.0.0.1:1/\"))}\n")
+  badn:=get(proc.run([lyn,"rehearse",net],[],"",5000),1)
+  n4=n4+1
+  ?str_contains(badn,"the answer is not there")==false{bad4=bad4+1}
+  pr:=sys.join(d,"p.lyn")
+  w=write_file(pr,"m/p\ni/proc\nf/main()>U/io{print(get(proc.run([\"echo\",\"hi\"],[],\"\",1000),1))}\n")
+  badp:=get(proc.run([lyn,"rehearse",pr],[],"",5000),1)
+  n4=n4+1
+  ?str_contains(badp,"the answer is not there")==false{bad4=bad4+1}
+  print(str_join(["modelled sys calls and list_dir: ",str_int(n4)," cases, ",str_int(bad4)," wrong"],""))
+  miss:=sys.join(d,"miss.lyn")
+  w=write_file(miss,str_join(["m/miss","i/sys",str_join(["f/main()>U/io{print(sys.unlink(\"",sys.join(d,"no-such"),"\"))}"],""),""],"\n"))
+  mo:=get(proc.run([lyn,"rehearse",miss],[],"",5000),1)
+  bad5:=0
+  ?str_contains(mo,"false")==false{bad5=1}
+  print(str_join(["erase of a missing file is false: 1 case, ",str_int(bad5)," wrong"],""))
+  locd:=sys.join(d,"loc")
+  m=sys.mkdir(locd)
+  w=write_file(sys.join(locd,"util.lyn"),str_join(["m/util","i/sys",".f/go(p:S)>I/io{^sys.mkdir(p)}",""],"\n"))
+  w=write_file(sys.join(locd,"app.lyn"),str_join(["m/app","i/util",str_join(["f/main()>U/io{r:=util.go(\"",sys.join(locd,"hid"),"\") print(str_int(r))}"],""),""],"\n"))
+  lo:=proc.run([lyn,"rehearse",sys.join(locd,"app.lyn")],[],"",8000)
+  bad6:=0
+  n6:=2
+  ?sys.there(sys.join(locd,"hid"))==true{bad6=bad6+1}
+  ?get(lo,0)!="0" and str_contains(get(lo,1),"cannot follow"){bad6=bad6+1}
+  print(str_join(["local modules are copied and watched: ",str_int(n6)," cases, ",str_int(bad6)," wrong"],""))
+  bad7:=0
+  n7:=0
+  loop:=sys.join(d,"l.lyn")
+  w=write_file(loop,"m/l\nf/main()>U/io{\n  @true{}\n}\n")
+  tl:=proc.run([lyn,"rehearse",loop,"-t","1"],[],"",8000)
+  n7=n7+1
+  ?get(tl,0)=="0" or str_contains(get(tl,1),"ran out of time")==false{bad7=bad7+1}
+  badpgr:=sys.join(d,"bad.lyn")
+  w=write_file(badpgr,"m/b\nf/main()>U/io{print(1}\n")
+  bc:=proc.run([lyn,"rehearse",badpgr],[],"",5000)
+  n7=n7+1
+  ?get(bc,0)=="0"{bad7=bad7+1}
+  boom:=sys.join(d,"boom.lyn")
+  w=write_file(boom,"m/boom\nf/main()>U/io{exit(3)}\n")
+  bm:=proc.run([lyn,"rehearse",boom],[],"",5000)
+  n7=n7+1
+  ?get(bm,0)=="0" or str_contains(get(bm,1),"ended with")==false{bad7=bad7+1}
+  print(str_join(["compile fail timeout and copy error exit nonzero: ",str_int(n7)," cases, ",str_int(bad7)," wrong"],""))
+  bad8:=0
+  ?str_contains(s,"enter"){bad8=1}
+  print(str_join(["no enter lines in the log: 1 case, ",str_int(bad8)," wrong"],""))
+  gone:=sys.remove_tree(d)
+  ?bad+bad2+bad3+bad4+bad5+bad6+bad7+bad8!=0{exit(1)}
+}

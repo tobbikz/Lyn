@@ -10137,6 +10137,10 @@ nat_e507: leaq	.Lenv_ovf(%rip), %rdi
 	.string	"--fmt"
 .Lfmt_compact:
 	.string	"--compact"
+.Lfmt_exe:
+	.string	"/proc/self/exe"
+.Lfmt_cmd:
+	.string	"fmt"
 .LC218:
 	.string	"m %s\n\n"
 .LC219:
@@ -10265,6 +10269,15 @@ main:
 	cmpl	$2, %r13d
 	je	.L2064
 	movq	%r14, 200(%rsp)			/* fmt.S */
+	cmpl	$3, %r13d
+	jl	.Lfmt_go
+	movq	16(%r12), %rdi
+	leaq	.LC255(%rip), %rsi		/* --fmt --check: tools/cmd/fmt.lyn, walking in Lyn */
+	call	qcmp
+	testl	%eax, %eax
+	jne	.Lfmt_go
+	call	fmt_check_exec
+.Lfmt_go:
 	movq	16(%r12), %rdi
 	xorl	%r14d, %r14d
 	leaq	.Lfmt_compact(%rip), %rsi
@@ -11027,6 +11040,8 @@ main:
 	movl	$1, %edi
 	call	exit@PLT
 .Lchk_ok:
+	movq	16(%r12), %rdi
+	call	less_api
 	leaq	.LC257(%rip), %rdi
 	call	puts@PLT
 	movq	176(%rsp), %rbp
@@ -11192,6 +11207,8 @@ line_no:
 	.comm	ta_pval,8,8
 	.globl	cur_src_path
 	.comm	cur_src_path,8,8
+	.local	fmt_av
+	.comm	fmt_av,512,8
 	.section	.rodata.cst8,"aM",@progbits,8
 	.align 8
 .LC164:
@@ -11218,6 +11235,33 @@ line_no:
 	.section .rodata
 .Lck_nl: .string "E304: `%s` outside of a loop"
 	.text
+/* lyn --fmt --check ... becomes lyn fmt --check ... so the walk is tools/cmd/fmt.lyn */
+	.type	fmt_check_exec, @function
+fmt_check_exec:
+	pushq	%rbx
+	leaq	fmt_av(%rip), %rbx
+	leaq	.Lfmt_exe(%rip), %rax
+	movq	%rax, (%rbx)
+	leaq	.Lfmt_cmd(%rip), %rax
+	movq	%rax, 8(%rbx)
+	movl	$2, %ecx
+1:	cmpl	%r13d, %ecx
+	jge	2f
+	movslq	%ecx, %rax
+	movq	(%r12,%rax,8), %rdx
+	movq	%rdx, (%rbx,%rax,8)
+	incl	%ecx
+	cmpl	$62, %ecx
+	jl	1b
+2:	movslq	%ecx, %rax
+	movq	$0, (%rbx,%rax,8)
+	leaq	.Lfmt_exe(%rip), %rdi
+	movq	%rbx, %rsi
+	call	execv@PLT
+	movl	$2, %edi
+	call	exit@PLT
+	.size	fmt_check_exec, .-fmt_check_exec
+
 	/* the arguments from number ebp on, of r13d at r12, are the ones that args() gives */
 	.type	own_args, @function
 own_args:
@@ -11441,3 +11485,111 @@ check_after:
 	popq	%rbx
 	ret
 	.size	check_after, .-check_after
+/* #1009: after vn_run, if FILE.api is there, run lyn api --check FILE from LYN_ROOT. No saved API: nothing. */
+	.type	less_api, @function
+	.globl	less_api
+less_api:
+	pushq	%rbx
+	pushq	%r12
+	subq	$4112, %rsp			/* 0 api path 4096, 4096 status */
+	movq	%rdi, %r12
+	movq	%rsp, %rdi
+	movl	$4095, %esi
+	leaq	la_fmt(%rip), %rdx
+	movq	%r12, %rcx
+	xorl	%eax, %eax
+	call	snprintf@PLT
+	cmpl	$4095, %eax
+	jge	.Lla_long
+	movq	%rsp, %rdi
+	call	strlen@PLT
+	cmpq	$4, %rax
+	jbe	.Lla_out
+	cmpl	$0x6e796c2e, -4(%rsp,%rax)
+	jne	.Lla_out
+	movb	$'a', -3(%rsp,%rax)
+	movb	$'p', -2(%rsp,%rax)
+	movb	$'i', -1(%rsp,%rax)
+	movq	%rsp, %rdi
+	xorl	%esi, %esi
+	call	access@PLT
+	testl	%eax, %eax
+	jne	.Lla_out
+	call	fork@PLT
+	testl	%eax, %eax
+	js	.Lla_fork
+	jne	.Lla_wait
+	movq	%r12, %rdi
+	movq	%rsp, %rsi
+	call	realpath@PLT
+	testq	%rax, %rax
+	cmovzq	%r12, %rax
+	movq	%rax, %r12
+	call	lyn_root
+	movq	%rax, %rdi
+	call	chdir@PLT
+	leaq	la_exe(%rip), %rdi
+	leaq	la_exe(%rip), %rsi
+	leaq	la_api(%rip), %rdx
+	leaq	la_chk(%rip), %rcx
+	movq	%r12, %r8
+	xorl	%r9d, %r9d
+	xorl	%eax, %eax
+	call	execl@PLT
+	movq	stderr(%rip), %rsi
+	leaq	la_norun(%rip), %rdi
+	call	fputs@PLT
+	movl	$127, %edi
+	call	_exit@PLT
+.Lla_wait:
+	movl	%eax, %edi
+	leaq	4096(%rsp), %rsi
+	xorl	%edx, %edx
+	call	waitpid@PLT
+	testl	%eax, %eax
+	js	.Lla_waitf
+	movl	4096(%rsp), %eax
+	movl	%eax, %ebx
+	andl	$0x7f, %ebx
+	jne	.Lla_sig
+	shrl	$8, %eax
+	andl	$0xff, %eax
+	testl	%eax, %eax
+	je	.Lla_out
+	jmp	.Lla_bad
+.Lla_long:
+	leaq	la_long(%rip), %rdi
+	jmp	.Lla_say
+.Lla_fork:
+	leaq	la_forkm(%rip), %rdi
+	jmp	.Lla_say
+.Lla_waitf:
+	leaq	la_waitm(%rip), %rdi
+	jmp	.Lla_say
+.Lla_sig:
+	leaq	la_sigm(%rip), %rdi
+.Lla_say:
+	movq	%rdi, %rbx
+	movq	stderr(%rip), %rsi
+	movq	%rbx, %rdi
+	call	fputs@PLT
+.Lla_bad:
+	movl	$1, %edi
+	call	exit@PLT
+.Lla_out:
+	addq	$4112, %rsp
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	less_api, .-less_api
+	.section .rodata
+la_fmt:	.string	"%s"
+la_exe:	.string	"/proc/self/exe"
+la_api:	.string	"api"
+la_chk:	.string	"--check"
+la_norun: .string	"lyn: api --check did not run\n"
+la_long: .string	"lyn: the path of the saved API is too long\n"
+la_forkm: .string	"lyn: api --check could not start\n"
+la_waitm: .string	"lyn: api --check did not end\n"
+la_sigm: .string	"lyn: api --check was stopped\n"
+	.text

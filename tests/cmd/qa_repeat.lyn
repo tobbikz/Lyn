@@ -1,0 +1,111 @@
+// expect: a stable test still passes
+// expect: a test that changes is unstable, never passed
+// expect: a failure is not hidden by trying again
+// expect: --repeat 0 is refused
+// expect: JSON keeps qa's shape and names the unstable test
+// expect: --failed finds the unstable test
+// expect: --slowest names the slowest tests
+// expect: --changed keeps qa's selection
+// expect: times are in ms
+// expect: no tests found behaves as qa
+// expect: --failed --repeat keeps the set of the first round
+// expect: a cause prints the counts of several runs
+// expect: qa repeat: 0 wrong
+// limit: 90
+// #988: --repeat ran each test in its own qa process, timed in whole seconds, always said order, and --slowest printed only a header.
+m/qa_repeat
+i/proc
+i/sys
+f/text(r:L[S])>S{^str_concat(get(r,0),get(r,1))}
+f/main()>U/io,fs{
+  lyn:=sys.full("/proc/self/exe")
+  d:=sys.join(sys.own_tmp("lyn_qa_repeat"),str_int(sys.pid()))
+  ok:=sys.mkdirs(d)
+  stable:=sys.join(d,"stable.lyn")
+  flip:=sys.join(d,"flip.lyn")
+  bad:=sys.join(d,"bad.lyn")
+  mark:=sys.join(d,"mark")
+  state:=sys.join(d,"failed")
+  env:=[str_concat("LYN_QA_STATE=",state)]
+  ?sys.there(mark){gone:=sys.unlink(mark)}
+  w:=write_file(stable,"// expect: same\nm/s\nf/main()>U/io{print(\"same\")}\n")
+  w=write_file(bad,"// expect: yes\nm/b\nf/main()>U/io{print(\"no\")}\n")
+  w=write_file(flip,str_join(["// expect: one","m/f","i/sys","f/main()>U/io,fs{",str_concat("  p:=\"",str_concat(mark,"\"")),"  ?sys.there(p){print(\"two\")}:{r:=write_file(p,\"1\") print(\"one\")}"," }",""],"\n"))
+  badn:=0
+  one:=text(proc.run([lyn,"qa","--repeat","2",stable],env,"",20000))
+  ?str_contains(one,"passed")==false or str_contains(one,"unstable") or str_contains(one,"UNSTABLE"){
+    print(str_concat("FAIL stable ",one))
+    badn=badn+1
+  }:{print("a stable test still passes")}
+  ?sys.there(mark){gone:=sys.unlink(mark)}
+  two:=text(proc.run([lyn,"qa","--repeat","2",flip],env,"",20000))
+  ?str_contains(two,"UNSTABLE")==false or str_contains(two,"0 failed") or str_contains(two,"passed, 0 failed"){
+    print(str_concat("FAIL flip ",two))
+    badn=badn+1
+  }:{print("a test that changes is unstable, never passed")}
+  ?str_contains(two,"not found")==false and str_contains(two,"order")==false and str_contains(two,"time")==false and str_contains(two,"load")==false and str_contains(two,"system")==false{
+    print(str_concat("FAIL differ ",two))
+    badn=badn+1
+  }
+  three:=text(proc.run([lyn,"qa","--repeat","2",bad],env,"",20000))
+  ?str_contains(three,"FAIL")==false or str_contains(three,"0 failed") or (str_contains(three,"unstable") and str_contains(three,"UNSTABLE")==false){
+    print(str_concat("FAIL bad ",three))
+    badn=badn+1
+  }:{print("a failure is not hidden by trying again")}
+  empty:=proc.run([lyn,"qa","--repeat","0",stable],env,"",5000)
+  ?get(empty,0)=="0"{
+    print(str_concat("FAIL zero ",text(empty)))
+    badn=badn+1
+  }:{print("--repeat 0 is refused")}
+  ?sys.there(mark){gone:=sys.unlink(mark)}
+  js:=text(proc.run([lyn,"qa","--repeat","2","--json",flip],env,"",20000))
+  ?str_contains(js,"\"passed\":")==false or str_contains(js,"\"failures\":")==false or str_contains(js,"\"unstable\":")==false or str_contains(js,"flip.lyn")==false{
+    print(str_concat("FAIL json ",js))
+    badn=badn+1
+  }:{print("JSON keeps qa's shape and names the unstable test")}
+  kept:=""
+  ?sys.there(state){kept=read_file(state)}
+  again:=text(proc.run([lyn,"qa","--failed",d],env,"",15000))
+  ?str_contains(kept,"flip.lyn")==false or (str_contains(again,"flip.lyn")==false and str_contains(again,"failed")==false){
+    print(str_join(["FAIL failed",kept,again]," "))
+    badn=badn+1
+  }:{print("--failed finds the unstable test")}
+  slow:=text(proc.run([lyn,"qa","--repeat","2","--slowest",stable],env,"",20000))
+  ?str_contains(slow,"qa: the ten slowest")==false or str_contains(slow," ms ")==false{
+    print(str_concat("FAIL slowest ",slow))
+    badn=badn+1
+  }:{print("--slowest names the slowest tests")}
+  ch:=text(proc.run([lyn,"qa","--repeat","2","--changed",sys.join(env_get("LYN_ROOT"),"README.md"),"-k","ret_name"],env,"",30000))
+  ?str_contains(ch,"passed")==false{
+    print(str_concat("FAIL changed ",ch))
+    badn=badn+1
+  }:{print("--changed keeps qa's selection")}
+  ?str_contains(one," ms"){
+    print("times are in ms")
+  }:{
+    print(str_concat("FAIL ms ",one))
+    badn=badn+1
+  }
+  none:=proc.run([lyn,"qa","--repeat","2","-k","zzz_no_such_qa_repeat"],env,"",8000)
+  ?get(none,0)!="2" or str_contains(text(none),"qa: no tests found")==false{
+    print(str_concat("FAIL none ",text(none)))
+    badn=badn+1
+  }:{print("no tests found behaves as qa")}
+  w=write_file(bad,"// expect: yes\nm/b\nf/main()>U/io{print(\"no\")}\n")
+  ign:=proc.run([lyn,"qa",bad],env,"",8000)
+  w=write_file(bad,"// expect: yes\nm/b\nf/main()>U/io{print(\"yes\")}\n")
+  keptf:=text(proc.run([lyn,"qa","--failed","--repeat","2",d],env,"",20000))
+  ?str_contains(keptf,"passed")==false{
+    print(str_concat("FAIL failed set ",keptf))
+    badn=badn+1
+  }:{print("--failed --repeat keeps the set of the first round")}
+  ?str_contains(two,"/4"){
+    print("a cause prints the counts of several runs")
+  }:{
+    print(str_concat("FAIL counts ",two))
+    badn=badn+1
+  }
+  gone:=sys.remove_tree(d)
+  print(str_join(["qa repeat: ",str_int(badn)," wrong"],""))
+  ?badn>0{exit(1)}
+}
