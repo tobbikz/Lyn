@@ -35,50 +35,25 @@ target/debug/lyn --check examples/hello.lyn
 
 ![A terminal demo of real lyn commands](docs/art/check.gif)
 
-`docs/art/check.gif` types these commands. The lines under them are what `target/debug/lyn` printed, from the repository root. `--check` does not run a contract or a fuel limit: `examples/pre_fail.lyn` and `examples/fuel_fail.lyn` both printed `check ok`, and the run then failed.
+`docs/art/check.gif` types four commands, one letter at a time. The lines under them are what `target/debug/lyn` printed, from the repository root. `--check` does not run a contract: `examples/pre_fail.lyn` printed `check ok`, and the run then failed.
 
 ```bash
-target/debug/lyn examples/hello.lyn
-# hello from lyn
-target/debug/lyn --check examples/hello.lyn
-# check ok
-target/debug/lyn examples/show.lyn
-# 100
-# 50
-# 3
-# Some(0)
-# Some(1)
-# 9
 target/debug/lyn --check examples/pre_fail.lyn
 # check ok
 target/debug/lyn examples/pre_fail.lyn
 # lyn: E503: precondition failed in cap (in fn pre_fail.cap) at examples/pre_fail.lyn:2
 #   called from pre_fail.main at examples/pre_fail.lyn:3
-target/debug/lyn examples/fuel_fail.lyn
-# lyn: E504: fuel exhausted (in fn fuel_fail.spin) at examples/fuel_fail.lyn:2
-#   called from fuel_fail.main at examples/fuel_fail.lyn:3
 target/debug/lyn --check examples/tainted_path.lyn
 # lyn: E340: `read_file` takes a path, ...
 target/debug/lyn examples/first_minute.lyn
 # /tmp/notes
 # ok
-target/debug/lyn examples/marks.lyn
-# /tmp/report-7
-# a path has no slash here
-target/debug/lyn harness examples/harness_ping.json
-# {"li":1,"k":"w.ping","c":1,"r":"U","b":"-","f":"a"}
-printf '# hello\n' | target/debug/lyn harness -
-# E540: prose/markdown is not wire
-target/debug/lyn --aot examples/hello.lyn -o /tmp/hello_lyn
-# aot examples/hello.lyn → /tmp/hello_lyn (one file: its code and our runtime, no cc)
-/tmp/hello_lyn
-# hello from lyn
 ```
 
-`/tmp/hello_lyn` was 610528 bytes. The GIF is drawn from that output, in the palette above. It is not a screen capture. The frames were written as PNG and joined with:
+The GIF is drawn from that output, in the palette above. It is not a screen capture. The frames were written as PNG and joined with:
 
 ```bash
-ffmpeg -framerate 12 -i f%03d.png -vf "split[s0][s1];[s0]palettegen=max_colors=16[p];[s1][p]paletteuse" docs/art/check.gif
+ffmpeg -framerate 6 -i f%03d.png -vf "split[s0][s1];[s0]palettegen=max_colors=16[p];[s1][p]paletteuse" docs/art/check.gif
 ```
 
 A value from outside, the check that refuses it, the verifier, and a binary. `examples/tainted_path.lyn` passes `infer` to `read_file`. From the repository root, with the binary of `main` 5ea408a:
