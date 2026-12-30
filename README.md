@@ -93,6 +93,11 @@ lyn: E340: `write_file` takes a path, and here it gets what `read_file` brings f
 - [Forget](docs/FORGET.md): what a program computed from one piece of data.
 - [Reach](docs/REACH.md): what one value touched.
 - [Doctor](docs/DOCTOR.md): what Lyn sees of this computer, and the differences that can matter.
+- [Remember](docs/REMEMBER.md): what an agent remembers, with its mark.
+- [Undo](docs/UNDO.md): undo what was approved.
+- [What if](docs/WHATIF.md): change one value and see what moves.
+- [Assume](docs/ASSUME.md): assumptions in sight.
+- [Replica](docs/REPLICA.md): one file that can make a result again.
 - [Source](docs/SOURCE.md): a program read as text.
 - [Assembly](docs/ASSEMBLY.md): which assembly moves to Lyn and which stays.
 - [Vote](docs/VOTE.md): a value that several sources agree on.
