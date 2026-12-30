@@ -508,6 +508,17 @@ f/cache_dir()>S/io{
 f/cache_file(path:S)>S/io{
   ^sys.join(cache_dir(),str_replace(path,"/","%"))
 }
+f/sum_of(text:S)>I{
+  h:=0
+  i:=0
+  n:=str_len(text)
+  @i<n{
+    h=h*33+str_code(text,i)
+    h=h-h/1000000007*1000000007
+    i=i+1
+  }
+  ^h
+}
 f/cache_get(path:S)>L[S]/io,fs{
   cp:=cache_file(path)
   ?sys.there(cp)==false{^[]}
@@ -516,8 +527,10 @@ f/cache_get(path:S)>L[S]/io,fs{
   st:=sys.look(path,false)
   ?get(st,0)==0{^[]}
   head:=str_split(get(lines,0)," ")
-  ?len(head)<2{^[]}
+  ?len(head)<3{^[]}
   ?get(head,0)!=str_int(get(st,2)) or get(head,1)!=str_int(get(st,1)){^[]}
+  ?sys.there(okpath(path))==false{^[]}
+  ?get(head,2)!=str_int(sum_of(read_file(okpath(path)))){^[]}
   ^lines
 }
 f/cache_field(lines:L[S],kind:S)>L[S]{
@@ -546,7 +559,7 @@ f/kids(path:S,text:S)>L[S]/io,fs{
 }
 f/cache_put(path:S,text:S,mark:B,msgs:L[S])>U/io,fs{
   st:=sys.look(path,false)
-  lines:=[str_join([str_int(get(st,2))," ",str_int(get(st,1))],"")]
+  lines:=[str_join([str_int(get(st,2))," ",str_int(get(st,1))," ",str_int(sum_of(text))],"")]
   mk:="0"
   ?mark{mk="1"}
   lines=push(lines,str_concat("mark ",mk))
