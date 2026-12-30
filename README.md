@@ -59,8 +59,10 @@ lyn: E340: `write_file` takes a path, and here it gets what `read_file` brings f
 
 ### Language
 
-- [Syntax](docs/SYNTAX.md): every form, with a tested example.
+- [Syntax](docs/SYNTAX.md): every form, with a tested example. In `@post` the result is `ret`.
 - [Easy syntax](docs/EASY.md): the design of a form for people, not built yet.
+- [Old value](docs/OLD.md): the design of a name for the value before the call, not built yet.
+- [Naming](docs/NAMING.md): one verb for each operation of the library. The owner has not approved it.
 - [Marks](docs/MARKS.md): Verified, Inferred, and Tainted.
 - [Profiles](docs/PROFILES.md): what `--check`, a run, and `--aot` keep.
 - [Errors](docs/ERRORS.md): each `Exxx` that a program can print.
@@ -86,6 +88,8 @@ lyn: E340: `write_file` takes a path, and here it gets what `read_file` brings f
 - [Vaccine](docs/VACCINE.md): a failure becomes a test.
 - [Sabotage](docs/SABOTAGE.md): the same tests when the computer fails.
 - [Shrink](docs/SHRINK.md): effects the tests did not use.
+- [Report](docs/REPORT.md): a failure, ready to send by a person.
+- [API](docs/API.md): a public function that accepts less.
 - [Forget](docs/FORGET.md): what a program computed from one piece of data.
 - [Reach](docs/REACH.md): what one value touched.
 - [Doctor](docs/DOCTOR.md): what Lyn sees of this computer, and the differences that can matter.
