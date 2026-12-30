@@ -4,7 +4,7 @@
 
 ![Lyn palette](palette.svg)
 
-![The project picture](profile.png)
+![A small turtle, 512 by 512](profile.png)
 
 ![A terminal demo of real lyn commands, on a white background](check.gif)
 
