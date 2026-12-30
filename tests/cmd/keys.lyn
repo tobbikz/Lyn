@@ -1,0 +1,24 @@
+// expect: ok
+// #987: --check notices a text that looks like a key, and the notice does not show the key. A line with // key-ok: and a reason is left alone.
+m/keys
+i/sys
+
+f/main()>U/io,fs{
+  l:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("keys")
+  key:="sk-abcdefghijklmnopqrstuvwxyz123456" // key-ok: a sample for the notice, not a real key
+  a:=sys.join(d,"key.lyn")
+  b:=sys.join(d,"quiet.lyn")
+  c:=sys.join(d,"plain.lyn")
+  w:=write_file(a,str_join(["m/k\nf/main()>U/io{print(\"",key,"\")}\n"],""))
+  w=write_file(b,str_join(["m/k\nf/main()>U/io{print(\"",key,"\")} // key-ok: sample\n"],""))
+  w=write_file(c,"m/k\nf/main()>U/io{print(\"hello\")}\n")
+  got:=proc_run([l,"--check",a],"")
+  quiet:=proc_run([l,"--check",b],"")
+  plain:=proc_run([l,"--check",c],"")
+  said:=str_find(got,"looks like a key")>=0 and str_find(got,"check ok")>=0 and str_find(got,key)<0
+  hushed:=quiet=="0|check ok\n"
+  clean:=plain=="0|check ok\n"
+  k:=sys.remove_tree(d)
+  ?said and hushed and clean and k and w==""{print("ok")}:{print(str_join([got,quiet,plain],"\n"))}
+}

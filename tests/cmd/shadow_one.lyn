@@ -17,8 +17,8 @@ f/main()>U/io,fs{
   k:=sys.mkdir(d)
   victim:=sys.join(d,"keep.txt")
   w:=write_file(victim,"keep")
-  write(d,"old.lyn","m/old\ni/sys\nf/main()>U/io{\n  print(\"client ana@example.com, phone 612 345 678, Luis Ortega, host 192.168.1.9, key sk-abcdefghijklmnopqrstuvwxyz\")\n  print(\"total 15\")\n  exit(3)\n}\n")
-  write(d,"new.lyn",str_join(["m/new\ni/sys\ni/proc\nf/main()>U/io,fs,ffi{\n  print(\"client luis@mail.es, phone 699-111-222, card 4111 1111 1111 1111, Luis Ortega, host 10.0.0.8, key sk-abcdefghijklmnopqrstuvwxyz\")\n  print(\"total 16\")\n  w:=write_file(\"",sys.join(d,"out2.txt"),"\",\"x\")\n  print(str_concat(\"create \",str_int(sys.create(\"",sys.join(d,"out1.txt"),"\",420))))\n  r:=proc.run([\"/usr/bin/touch\",\"",sys.join(d,"made"),"\"],[],\"\",2000)\n  print(str_concat(\"socket \",str_int(ffi_call(ffi_sym(0,\"socket\"),[2,1,0]))))\n  print(str_concat(\"unlink \",str_int(ffi_call(ffi_sym(0,\"unlink\"),[\"",victim,"\"]))))\n  print(str_concat(\"ioctl \",str_int(ffi_call(ffi_sym(0,\"ioctl\"),[1,21523,0]))))\n  print(str_concat(\"tgkill \",str_int(ffi_call(ffi_sym(0,\"syscall\"),[234,1,1,9]))))\n  exit(3)\n}\n"],""))
+  write(d,"old.lyn","m/old\ni/sys\nf/main()>U/io{\n  print(\"client ana@example.com, phone 612 345 678, Luis Ortega, host 192.168.1.9, key sk-abcdefghijklmnopqrstuvwxyz\")\n  print(\"total 15\")\n  exit(3)\n}\n") // key-ok: a sample for the redaction test, not a real key
+  write(d,"new.lyn",str_join(["m/new\ni/sys\ni/proc\nf/main()>U/io,fs,ffi{\n  print(\"client luis@mail.es, phone 699-111-222, card 4111 1111 1111 1111, Luis Ortega, host 10.0.0.8, key sk-abcdefghijklmnopqrstuvwxyz\")\n  print(\"total 16\")\n  w:=write_file(\"",sys.join(d,"out2.txt"),"\",\"x\")\n  print(str_concat(\"create \",str_int(sys.create(\"",sys.join(d,"out1.txt"),"\",420))))\n  r:=proc.run([\"/usr/bin/touch\",\"",sys.join(d,"made"),"\"],[],\"\",2000)\n  print(str_concat(\"socket \",str_int(ffi_call(ffi_sym(0,\"socket\"),[2,1,0]))))\n  print(str_concat(\"unlink \",str_int(ffi_call(ffi_sym(0,\"unlink\"),[\"",victim,"\"]))))\n  print(str_concat(\"ioctl \",str_int(ffi_call(ffi_sym(0,\"ioctl\"),[1,21523,0]))))\n  print(str_concat(\"tgkill \",str_int(ffi_call(ffi_sym(0,\"syscall\"),[234,1,1,9]))))\n  exit(3)\n}\n"],"")) // key-ok: a sample for the redaction test, not a real key
   write(d,"slow.lyn","m/slow\nf/main()>U/io{\n  n:=0\n  @true{n=n+1}\n}\n")
   write(d,"bad.lyn","m/bad\nf/main()>U/io{\n  xs:=[1]\n  print(str_int(get(xs,5)))\n}\n")
   alone:=proc.run_quiet([lyn,sys.join(d,"old.lyn")],[],"",30000)
@@ -64,12 +64,12 @@ f/main()>U/io,fs{
   ?get(up,0)!="3"{die("../ path",get(up,1))}
   print("a missing new one, a bad -t, a tab in an argument, and a path with ../ do not stop the old one, or are refused")
   hid:=sys.join(d,"hid.shadow")
-  write(d,"oldh.lyn","m/oldh\nf/main()>U/io{\n  print(\"password=hunter2 (555) 123-4567 jose@example.com 2001:db8::1 /home/otheruser/secret\")\n  print(\"{\\\"token\\\":\\\"abc\\\"}\")\n  print(\"jose@example.com password=hunter2\")\n  print(\"josé@example.com password=hunter2\")\n  print(\"a password=hunter2\")\n  print(\"db_password=hunter2\")\n  print(\"user_password=hunter2\")\n  print(\"api_key=hunter2\")\n  print(\"mypassword=hunter2\")\n  print(\"{\\\"db_password\\\":\\\"hunter2\\\"}\")\n  print(\"{\\\"api_key\\\":\\\"hunter2\\\"}\")\n  print(\"monkey=1\")\n  exit(3)\n}\n")
+  write(d,"oldh.lyn","m/oldh\nf/main()>U/io{\n  print(\"password=hunter2 (555) 123-4567 jose@example.com 2001:db8::1 /home/otheruser/secret\")\n  print(\"{\\\"token\\\":\\\"abc\\\"}\")\n  print(\"jose@example.com password=hunter2\")\n  print(\"josé@example.com password=hunter2\")\n  print(\"a password=hunter2\")\n  print(\"db_password=hunter2\")\n  print(\"user_password=hunter2\")\n  print(\"api_key=hunter2\")\n  print(\"mypassword=hunter2\")\n  print(\"{\\\"db_password\\\":\\\"hunter2\\\"}\")\n  print(\"{\\\"api_key\\\":\\\"hunter2\\\"}\")\n  print(\"monkey=1\")\n  exit(3)\n}\n") // key-ok: a sample for the redaction test, not a real key
   write(d,"newh.lyn","m/newh\nf/main()>U/io{\n  print(\"other\")\n  print(\"none\")\n  print(\"x\")\n  print(\"y\")\n  print(\"z\")\n  print(\"a\")\n  print(\"b\")\n  print(\"c\")\n  print(\"d\")\n  print(\"e\")\n  print(\"f\")\n  print(\"g\")\n  exit(3)\n}\n")
   ign:=proc.run([lyn,"shadow","-o",hid,"-k","Luis Ortega",sys.join(d,"oldh.lyn"),sys.join(d,"newh.lyn")],[],"",20000)
   ?wait_file(hid)==false{die("hid.shadow","")}
   hs:=read_file(hid)
-  %secret~["hunter2","(555) 123-4567","jose@example.com","josé@example.com","2001:db8::1","/home/otheruser/secret","ana@example.com","luis@mail.es","612 345 678","4111 1111","Luis Ortega","192.168.1.9","10.0.0.8","sk-abcdefghijklmnopqrstuvwxyz"]{
+  %secret~["hunter2","(555) 123-4567","jose@example.com","josé@example.com","2001:db8::1","/home/otheruser/secret","ana@example.com","luis@mail.es","612 345 678","4111 1111","Luis Ortega","192.168.1.9","10.0.0.8","sk-abcdefghijklmnopqrstuvwxyz"]{ // key-ok: a sample for the redaction test, not a real key
     ?str_contains(kept,secret) or str_contains(hs,secret){die(str_concat("shown ",secret),str_join([kept,hs],"\n"))}
   }
   %want~["[e-mail]","[number]","[hidden]","[ip]","[token]"]{
@@ -78,12 +78,12 @@ f/main()>U/io,fs{
   %want~["[e-mail]","[number]","[hidden]","[ip]","[home]"]{
     ?str_contains(hs,want)==false{die(str_concat("hid not hidden as ",want),hs)}
   }
-  ?str_contains(hs,"[e-mail] password=[hidden]")==false{die("password after an e-mail",hs)}
-  ?str_contains(hs,"a password=[hidden]")==false{die("password after another word",hs)}
-  ?str_contains(hs,"db_password=[hidden]")==false{die("db_password",hs)}
-  ?str_contains(hs,"user_password=[hidden]")==false{die("user_password",hs)}
+  ?str_contains(hs,"[e-mail] password=[hidden]")==false{die("password after an e-mail",hs)} // key-ok: a sample for the redaction test, not a real key
+  ?str_contains(hs,"a password=[hidden]")==false{die("password after another word",hs)} // key-ok: a sample for the redaction test, not a real key
+  ?str_contains(hs,"db_password=[hidden]")==false{die("db_password",hs)} // key-ok: a sample for the redaction test, not a real key
+  ?str_contains(hs,"user_password=[hidden]")==false{die("user_password",hs)} // key-ok: a sample for the redaction test, not a real key
   ?str_contains(hs,"api_key=[hidden]")==false{die("api_key",hs)}
-  ?str_contains(hs,"mypassword=[hidden]")==false{die("mypassword",hs)}
+  ?str_contains(hs,"mypassword=[hidden]")==false{die("mypassword",hs)} // key-ok: a sample for the redaction test, not a real key
   ?str_contains(hs,"{\"db_password\":\"[hidden]\"}")==false{die("json db_password",hs)}
   ?str_contains(hs,"{\"api_key\":\"[hidden]\"}")==false{die("json api_key",hs)}
   ?str_contains(hs,"monkey=1")==false{die("monkey stayed",hs)}

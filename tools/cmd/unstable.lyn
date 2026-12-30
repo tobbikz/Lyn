@@ -7,6 +7,7 @@ i/proc
 /// What was different is looked at with several runs of each condition: order, time, load or system. A cause is named only when the failure counts clearly differ. When nothing correlates, it says not found.
 f/main()>U/io,fs,ffi{
   r:=0
+  _fresh:=ffi_int(ffi_sym(0,"setenv"),["LYN_QA_FRESH","1",1])
   a:=args()
   n:=2
   json:=false

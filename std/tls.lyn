@@ -818,7 +818,7 @@ f/show_ours(s:I,ctx:I,cl:I,cert:S,key:S)>B/io,fs{
     sig=big.ec_sign(48,384,get(k,5),get(k,6),get(t,0),get(t,1))
   }
   ?get(sig,0)==0{
-    w:=wrong(s,str_join(["cannot sign with the key in ",from," (RSA, P-256 or P-384, without a password)"],""))
+    w:=wrong(s,str_join(["cannot sign with the key in ",from," (RSA, P-256 or P-384, without a password)"],"")) // key-ok: a sentence, not a password
     ^false
   }
   m:=get(sig,1)
@@ -949,7 +949,7 @@ f/our_proof(s:I,cert:S,key:S,algs:I,al:I)>S/io,fs{
   ?how==2052{sig=big.rsa_sign(256,get(k,1),get(k,2),get(k,3),get(k,4),get(k,5),get(k,6),g(s,16),g(s,24))}
   ?how==1027{sig=big.ec_sign(32,256,get(k,5),get(k,6),g(s,16),g(s,24))}
   ?how==1283{sig=big.ec_sign(48,384,get(k,5),get(k,6),g(s,16),g(s,24))}
-  ?get(sig,0)==0{^str_join(["cannot sign with the key in ",from," (RSA, P-256 or P-384, without a password)"],"")}
+  ?get(sig,0)==0{^str_join(["cannot sign with the key in ",from," (RSA, P-256 or P-384, without a password)"],"")} // key-ok: a sentence, not a password
   m:=get(sig,1)
   b:=ffi_mem(m+4)
   r:=be(b,0,2,how)

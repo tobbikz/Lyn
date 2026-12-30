@@ -49,15 +49,15 @@ f/main()>U/io,fs{
     bad=1
   }
   // a secret given on the command line is not in the test, and the test still fails before the fix when the secret is in the environment
-  w=write_file(src,"m/bad\nf/main()>U/io{\n  ?get(args(),0)==\"password=hunter2\"{\n    print(\"hit password=hunter2\")\n    exit(3)\n  }\n  print(\"fine\")\n}\n")
+  w=write_file(src,"m/bad\nf/main()>U/io{\n  ?get(args(),0)==\"password=hunter2\"{\n    print(\"hit password=hunter2\")\n    exit(3)\n  }\n  print(\"fine\")\n}\n") // key-ok: a sample for the redaction test, not a real key
   out3:=sys.join(d,"saved3.lyn")
   gone=sys.unlink(out3)
   env3:=[str_concat("HOME=",d)]
-  v3:=get(proc.run([lyn,"vaccine",src,out3,"password=hunter2"],env3,"",30000),1)
-  env3=push(env3,"VACCINE_ARG_1=password=hunter2")
+  v3:=get(proc.run([lyn,"vaccine",src,out3,"password=hunter2"],env3,"",30000),1) // key-ok: a sample for the redaction test, not a real key
+  env3=push(env3,"VACCINE_ARG_1=password=hunter2") // key-ok: a sample for the redaction test, not a real key
   saved3:=""
   ?sys.there(out3){saved3=read_file(out3)}
-  ?str_contains(saved3,"password=hunter2") or str_contains(saved3,"hunter2") or str_contains(v3,"hunter2"){
+  ?str_contains(saved3,"password=hunter2") or str_contains(saved3,"hunter2") or str_contains(v3,"hunter2"){ // key-ok: a sample for the redaction test, not a real key
     print(str_concat("FAIL secret saved ",saved3))
     bad=1
   }

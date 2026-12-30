@@ -1,0 +1,23 @@
+// expect: ok
+// #701: lyn qa keeps a pass, and the next run of the same test, binary and modules reuses it. A changed test runs again.
+m/qa_reuse
+i/sys
+i/proc
+
+f/main()>U/io,fs,ffi{
+  drop:=ffi_call(ffi_sym(0,"unsetenv"),["LYN_QA_FRESH"])
+  me:=sys.full("/proc/self/exe")
+  d:=sys.join(sys.own_tmp("qa_reuse"),str_int(sys.pid()))
+  made:=sys.mkdirs(d)
+  p:=sys.join(d,"t.lyn")
+  w:=write_file(p,"// expect: 1\nm/t\nf/main()>U/io{print(1)}\n")
+  r1:=proc.run([me,"qa","-j","1",d],[],"",20000)
+  r2:=proc.run([me,"qa","-j","1",d],[],"",20000)
+  w=write_file(p,"// expect: 2\nm/t\nf/main()>U/io{print(2)}\n")
+  r3:=proc.run([me,"qa","-j","1",d],[],"",20000)
+  ok:=get(r1,0)=="0" and str_find(get(r1,1),"qa: 1 passed, 0 failed")>=0 and str_find(get(r1,1),"qa: reused")<0
+  ok=ok and get(r2,0)=="0" and str_find(get(r2,1),"qa: reused 1")>=0
+  ok=ok and get(r3,0)=="0" and str_find(get(r3,1),"qa: reused")<0
+  k:=sys.remove_tree(d)
+  ?ok and k and sys.is_dir(d)==false and w=="" and made==0 and drop==0{print("ok")}:{print(str_join([get(r1,1),get(r2,1),get(r3,1)],"\n"))}
+}
