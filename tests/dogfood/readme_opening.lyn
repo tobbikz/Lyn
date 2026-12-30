@@ -5,6 +5,7 @@
 // It also called Lyn a small language.
 // The opening then named the marks as if they were the language.
 // Core and Limits sat on the first screen. They belong in docs/core/README.md and docs/limits/README.md, and the glossary points there.
+// The marks paragraph, the release line, and the Try it block sat on the first screen. The start block is lyn new.
 m/readme_opening
 i/proc
 i/sys
@@ -44,8 +45,12 @@ f/main()>U/io,fs,ffi{
   ?str_contains(screen,"small language"){bad=bad+1 print("FAIL opening still calls Lyn a small language")}
   ?str_contains(screen,"three epistemic marks"){bad=bad+1 print("FAIL opening still presents the marks as the language")}
   ?str_contains(screen,"lists")==false{bad=bad+1 print("FAIL opening does not name lists")}
-  ?str_contains(screen,"std/")==false{bad=bad+1 print("FAIL opening does not name the library")}
-  ?str_contains(screen,"one part")==false{bad=bad+1 print("FAIL opening does not say the marks are one part")}
+  ?str_contains(screen,"std/")==false{bad=bad+1 print("FAIL opening does not name the kits")}
+  ?str_contains(screen,"The marks are one part"){bad=bad+1 print("FAIL opening still explains the marks")}
+  ?str_contains(screen,"There is no such promise yet"){bad=bad+1 print("FAIL opening still carries the release line")}
+  ?str_contains(screen,"**Try it"){bad=bad+1 print("FAIL opening still carries the Try it block")}
+  ?str_contains(screen,"lyn new hello")==false{bad=bad+1 print("FAIL opening does not create a project")}
+  ?str_contains(screen,"hello, world")==false{bad=bad+1 print("FAIL opening does not paste what the new project printed")}
   ?str_contains(screen,"**Core.**"){bad=bad+1 print("FAIL opening still carries the Core paragraph")}
   ?str_contains(screen,"**Limits.**"){bad=bad+1 print("FAIL opening still carries the Limits paragraph")}
   ?str_contains(screen,"## Glossary")==false{bad=bad+1 print("FAIL opening does not have a glossary")}
@@ -56,7 +61,6 @@ f/main()>U/io,fs,ffi{
   ?str_contains(screen,"std/README.md")==false{bad=bad+1 print("FAIL glossary does not link the library page")}
   ?str_contains(screen,"docs/art/README.md")==false{bad=bad+1 print("FAIL glossary does not link the art page")}
   ?str_contains(screen,"docs/PROFILES.md")==false{bad=bad+1 print("FAIL glossary does not link the profiles page")}
-  ?str_contains(screen,"**Try it")==false{bad=bad+1 print("FAIL opening does not say how to try it")}
   core_path:=sys.join(root,"docs/core/README.md")
   ?file_exists(core_path)==false{
     bad=bad+1 print("FAIL docs/core/README.md is missing")
@@ -74,6 +78,7 @@ f/main()>U/io,fs,ffi{
     ?str_contains(limits,"**Limits.**")==false{bad=bad+1 print("FAIL limits page does not carry Limits")}
     ?str_contains(limits,"x86_64 only")==false{bad=bad+1 print("FAIL limits page does not say x86_64 only")}
     ?str_contains(limits,"recursion_limit_get()")==false{bad=bad+1 print("FAIL limits page does not name the recursion limit")}
+    ?str_contains(limits,"There is no such promise yet")==false{bad=bad+1 print("FAIL limits page does not carry the release line")}
   }
   %head~["## North star","### Domains","Names that are reserved","Planned (not started)"]{
     ?str_contains(screen,head){bad=bad+1 print(str_concat("FAIL opening still carries roadmap content: ",head))}
@@ -100,6 +105,15 @@ f/main()>U/io,fs,ffi{
     me:=sys.full("/proc/self/exe")
     r:=proc.run([me,hello],[],"",20000)
     ?get(r,0)!=0 or str_trim(get(r,1))!="hello from lyn"{bad=bad+1 print(str_join(["FAIL hello says <",str_trim(get(r,1)),"> instead of hello from lyn"],""))}
+  }
+  made:=sys.own_tmp("readme_start")
+  project:=sys.join(made,"hello")
+  born:=proc.run([sys.full("/proc/self/exe"),"new",project],[],"",20000)
+  ?get(born,0)!=0 or file_exists(sys.join(project,"main.lyn"))==false{
+    bad=bad+1 print("FAIL lyn new did not write the project")
+  }:{
+    ran:=proc.run([sys.full("/proc/self/exe"),sys.join(project,"main.lyn")],[],"",20000)
+    ?get(ran,0)!=0 or str_trim(get(ran,1))!="hello, world"{bad=bad+1 print(str_join(["FAIL new project says <",str_trim(get(ran,1)),"> instead of hello, world"],""))}
   }
   ?bad==0{print("ok")}:{print(str_join([str_int(bad)," README opening checks failed"],""))}
 }
