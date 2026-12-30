@@ -835,6 +835,9 @@ ff_seen_end:
 	.bss
 	.comm	chk_mod,8,8
 	.comm	chk_fn,8,8
+	.comm	lit_tab,8,8
+	.comm	lit_mask,8,8
+	.comm	lit_n,8,8
 	.pushsection .bss.zz,"aw",@nobits
 	.globl	run_fn_arr
 	.balign	8
@@ -2595,10 +2598,134 @@ lyn_root_buf:	.skip	4096
 	.string	"\001b"
 	.text
 	.p2align 4
+/* #1019: the slot of the text rdi in the table rsi of mask rdx: the one that holds equal letters, or the free one for it > rax */
+lit_slot:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	pushq	%r15
+	movq	%rdi, %r12
+	movq	%rsi, %r13
+	movq	%rdx, %r14
+	movl	$0x811c9dc5, %ebx
+1:	movzbl	(%rdi), %eax
+	testl	%eax, %eax
+	je	2f
+	xorl	%eax, %ebx
+	imull	$16777619, %ebx, %ebx
+	incq	%rdi
+	jmp	1b
+2:	andq	%r14, %rbx
+	leaq	(%r13,%rbx,8), %r15
+	movq	(%r15), %rsi
+	testq	%rsi, %rsi
+	je	3f
+	movq	%r12, %rdi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	je	3f
+	incq	%rbx
+	jmp	2b
+3:	movq	%r15, %rax
+	popq	%r15
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+
+/* rdi a text literal in rsi+1 bytes of the arena > rax the one copy of those letters in this text. The table lives only while lex_all runs */
+lit_one:
+	cmpl	$0, gc_on(%rip)
+	jne	8f
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	pushq	%r15
+	movq	%rdi, %r12
+	leaq	8(%rsi), %r15
+	andq	$-8, %r15			/* what aalloc took for it */
+	movq	lit_n(%rip), %rax
+	addq	%rax, %rax
+	cmpq	lit_mask(%rip), %rax
+	jb	5f
+	movq	lit_mask(%rip), %r14
+	leaq	1(%r14,%r14), %r14
+	orq	$63, %r14
+	leaq	1(%r14), %rdi
+	movl	$8, %esi
+	call	calloc@PLT
+	testq	%rax, %rax
+	je	.L106
+	movq	%rax, %r13
+	xorl	%ebx, %ebx
+	movq	lit_tab(%rip), %rcx
+	testq	%rcx, %rcx
+	je	4f
+3:	movq	lit_tab(%rip), %rcx
+	movq	(%rcx,%rbx,8), %rdi
+	testq	%rdi, %rdi
+	je	31f
+	pushq	%rdi
+	pushq	%rdi
+	movq	%r13, %rsi
+	movq	%r14, %rdx
+	call	lit_slot
+	popq	%rdi
+	popq	%rdi
+	movq	%rdi, (%rax)
+31:	incq	%rbx
+	cmpq	lit_mask(%rip), %rbx
+	jbe	3b
+	movq	lit_tab(%rip), %rdi
+	call	free@PLT
+4:	movq	%r13, lit_tab(%rip)
+	movq	%r14, lit_mask(%rip)
+5:	movq	%r12, %rdi
+	movq	lit_tab(%rip), %rsi
+	movq	lit_mask(%rip), %rdx
+	call	lit_slot
+	movq	(%rax), %rbx
+	testq	%rbx, %rbx
+	jne	6f
+	movq	%r12, (%rax)
+	incq	lit_n(%rip)
+	movq	%r12, %rbx
+	jmp	7f
+6:	movq	%r12, %rdi			/* the second copy goes back to the arena, zeros as it was */
+	subq	arena(%rip), %rdi
+	movq	%rdi, arena_n(%rip)
+	movq	%r12, %rdi
+	movq	%r15, %rcx
+	xorl	%eax, %eax
+	cld
+	rep stosb
+7:	movq	%rbx, %rax
+	popq	%r15
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+8:	movq	%rdi, %rax
+	ret
+
+lit_end:
+	movq	lit_tab(%rip), %rdi
+	xorl	%eax, %eax
+	movq	%rax, lit_tab(%rip)
+	movq	%rax, lit_mask(%rip)
+	movq	%rax, lit_n(%rip)
+	jmp	free@PLT
+
+	.p2align 4
 	.globl	lex_all, src, src_i, src_n, tok_cap, read_file	/* fmt.S */
 	.type	lex_all, @function
 lex_all:
 	subq	$120, %rsp
+	call	lit_end				/* left by a text that had a mistake */
 	movl	$1, line_no(%rip)
 	movq	%rbp, 80(%rsp)
 	movq	src_i(%rip), %rbp
@@ -2758,6 +2885,7 @@ lex_all:
 	movdqa	80(%rsp), %xmm0
 	movups	%xmm0, 16(%rsp)
 	call	tok_push
+	call	lit_end
 	movq	112(%rsp), %rbp
 	movq	136(%rsp), %r14
 	addq	$152, %rsp
@@ -3011,11 +3139,7 @@ lex_all:
 	cmpb	$10, (%rcx)
 	je	.L756
 .L627:
-	movq	%r13, %rdi
-	call	strlen@PLT
-	leaq	1(%rax), %rdi
-	call	aalloc
-	movq	%rax, %r9
+	movq	%r13, %r9			/* what it says is never longer than what is written: in the same place */
 	movzbl	0(%r13), %eax
 	testb	%al, %al
 	je	.L687
@@ -3102,6 +3226,10 @@ lex_all:
 	addq	%r9, %rdx
 .L629:
 	movb	$0, (%rdx)
+	movq	%r9, %rdi
+	movq	%rbx, %rsi
+	call	lit_one
+	movq	%rax, %r9
 	movl	$3, 32(%rsp)
 	movq	%r9, 40(%rsp)
 	movq	$0, 48(%rsp)
@@ -7977,6 +8105,7 @@ load_pipeline:
 	movq	$0, arena(%rip)
 	movq	$0, arena_cap(%rip)
 	movq	$0, arena_n(%rip)
+	call	lit_end				/* the intern table held pointers into the arena just discarded */
 	call	fe_free
 	leaq	.LC139(%rip), %rax
 	movq	%rbp, %rdi

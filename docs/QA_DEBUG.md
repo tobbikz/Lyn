@@ -4,7 +4,10 @@
 lyn build                        # for this system, by itself (--windows, --linux: for the other one): std/x86.lyn assembles and links; src/lyn.txt says what goes in
 lyn build -g                     # the same with the names of its functions (.symtab), so gdb and perf see them; some 50 of each 100 larger
 lyn install                      # to ~/.local, whole: lib/lyn and bin/lyn. Another place: lyn install /opt/lyn
-lyn qa                           # every test under $LYN_ROOT/tests, in parallel. Then it prints the peak memory of the suite. A failed test also prints its own peak
+lyn qa                           # every test under $LYN_ROOT/tests, in parallel. Then it prints the peak memory of the suite. A failed test also prints its own peak. tests/dogfood/docs_examples.lyn runs the ```lyn programs of README.md and docs/
+lyn examples [--speed] [ROOT]    # each ```lyn program of README.md and docs/ against the output after it; a miss names the file and the line; a speed number with no command is listed and does not fail qa. --speed checks those numbers with lyn bench (docs/EXAMPLES.md)
+lyn diff OLD NEW [N]             # one function of two files on N generated inputs: smallest difference of result, error, effect or time (docs/DIFF.md)
+lyn audit [--json] FILE          # FFI uses, verification points, run-time contracts, effects of main, and dependency permissions (docs/AUDIT.md)
 lyn debate FILE...               # each debate.decimal and its margin written in the code (std/debate.lyn, docs/DEBATE.md)
 lyn vaccine PROGRAM OUT [ARG...] # a failure becomes a test that passes once it is fixed. tests/ only with --yes (docs/VACCINE.md)
 lyn qa --sabotage SEED [PATH...] # the same tests with one failure each: file, disk, network, clock, memory. The same seed repeats them (docs/SABOTAGE.md)
@@ -263,6 +266,8 @@ how code is made: a file of `--aot` and the image of a command have theirs alrea
 
 `lyn debug` and `lyn prof` use the code of `jit.S`, a line at a time, not that of the optimizer (`opt.S`): `lyn stat` measures what really runs.
 
+Two equal text literals share one copy (`tests/language/same_literal.lyn`). A text the program builds later is a different copy. In the `--aot` file of a program that writes `same-lit-1019-measure-copy` 20 times, main keeps 60 copies of those letters and this tree keeps 21: the 20 lines of the source that `--aot` stores, and one interned copy. `lyn stat` of `large.lyn` (400 of those concatenations) printed run peak 14.9 MB on main and 14.8 MB here, file peak 10.7 MB on both.
+
 `lyn prof` samples CPU time about every millisecond; calls and allocated bytes are exact. The column `allocated` is the bytes each function
 allocated: values, texts, what grows where it is, and `ffi_mem`. The table shows 15 functions; `LYN_PROF_ALLOC=1 lyn prof app.lyn` also writes a line
 `lyn-prof-alloc<TAB>BYTES<TAB>module.function` for each function that ran, always in the same order.
@@ -458,7 +463,7 @@ f/main()>U/io{print("hello")}
 ## Commands written in Lyn
 
 `lyn help` lists them: `as build install cat ls cp mv rm mkdir touch head tail wc sort uniq find tree du tee cmp
-pwd which env sleep date echo printf seq basename dirname sh stty tput clear seed gui unpack bench lint rigor affected mutate debate vaccine sabotage reach pocket words contract shrink forget vote try fmt doctor report api unstable handoff rehearse learn memory undo whatif assume replica capsule bait conf review save`. Each is one file in `tools/cmd`; a new
+pwd which env sleep date echo printf seq basename dirname sh stty tput clear seed gui unpack bench lint rigor affected mutate debate vaccine sabotage reach pocket words contract shrink forget vote try fmt doctor report api unstable handoff rehearse learn memory undo whatif assume replica capsule bait conf review save examples diff audit`. Each is one file in `tools/cmd`; a new
 command is a new file, and `lyn NAME` runs it. `lyn help NAME` prints the first `///` lines of that file: its options, and where it is not as GNU
 (`grep -r` does not go into hidden folders), and one example from `std/examples.lyn`. `lyn qa` runs each of those examples in a temp folder; a failing example names the command. `tests/cmd/help_example.lyn` copies `src`, `std` and `tools`, changes the `cat` row so that example fails, runs the same test, and looks that the printed line names the command. That run printed `cat 1|lyn cat: missing-help-example.txt: No such file or directory`. A command with no row is left out. `lyn help cat` printed:
 
