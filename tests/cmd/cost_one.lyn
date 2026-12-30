@@ -1,0 +1,55 @@
+// expect: ok
+// limit: 30
+// #965: lyn cost says what it knows, what it guesses and what it cannot know. Trip counts and bytes match the run. A loop without a known end is unknown. The error of the estimate is printed.
+m/cost_one
+i/proc
+i/sys
+f/field(text:S,key:S)>S{
+  %line~str_split(text,"\n"){
+    ?str_find(line,key)==0{^str_trim(str_slice(line,str_len(key),str_len(line)))}
+  }
+  ^""
+}
+f/main()>U/io,fs{
+  lyn:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("lyn_cost_one")
+  data:=sys.join(d,"data")
+  w:=write_file(data,"abcd")
+  known:=sys.join(d,"k.lyn")
+  w=write_file(known,str_join(["m/k","f/main()>U/io,fs{","  t:=0","  %i~range(0,4){t=t+i}",str_concat("  s:=read_file(\"",str_concat(data,"\")")),"  print(t)","  print(str_len(s))","}",""],"\n"))
+  nest:=sys.join(d,"n.lyn")
+  w=write_file(nest,"m/n\nf/main()>U/io{\n  s:=0\n  %i~range(0,3){\n    %j~range(0,4){s=s+1}\n  }\n  print(s)\n}\n")
+  open:=sys.join(d,"u.lyn")
+  w=write_file(open,"m/u\nf/main()>U/io{\n  n:=len(args())\n  i:=0\n  @i<n{i=i+1}\n  print(i)\n}\n")
+  at:=sys.join(d,"a.lyn")
+  w=write_file(at,"m/a\nf/main()>U/io{\n  i:=0\n  @i<3{i=i+1}\n  print(i)\n}\n")
+  bad:=0
+  g1:=get(proc.run([lyn,"cost",known],[],"",5000),1)
+  ?field(g1,"known: trips ")!="4"{print(str_concat("FAIL trips ",g1)) bad=1}
+  ?field(g1,"known: bytes ")!="4"{print(str_concat("FAIL bytes ",g1)) bad=1}
+  ?str_contains(g1,"guess:")==false{print(str_concat("FAIL guess ",g1)) bad=1}
+  ?str_contains(g1,"unknown:")==false{print(str_concat("FAIL unknown word ",g1)) bad=1}
+  ran:=get(proc.run([lyn,known],[],"",5000),1)
+  ?str_contains(ran,"6")==false or str_contains(ran,"4")==false{print(str_concat("FAIL run ",ran)) bad=1}
+  g2:=get(proc.run([lyn,"cost",nest],[],"",5000),1)
+  ?field(g2,"known: trips ")!="15"{print(str_concat("FAIL nest ",g2)) bad=1}
+  ran2:=get(proc.run([lyn,nest],[],"",5000),1)
+  ?str_contains(ran2,"12")==false{print(str_concat("FAIL nest run ",ran2)) bad=1}
+  g3:=get(proc.run([lyn,"cost",open],[],"",5000),1)
+  ?str_contains(g3,"unknown: a loop without a known end")==false{print(str_concat("FAIL open ",g3)) bad=1}
+  g4:=get(proc.run([lyn,"cost",at],[],"",5000),1)
+  ?field(g4,"known: trips ")!="3"{print(str_concat("FAIL at ",g4)) bad=1}
+  t0:=now_ms()
+  r:=proc.run([lyn,known],[],"",5000)
+  dt:=now_ms()-t0
+  guess:=sys.int_or(field(g1,"guess: time "),0)
+  err:=dt-guess
+  ?err<0{err=0-err}
+  ?dt<0 or guess<0{print("FAIL time") bad=1}
+  ?bad==0{print(str_join(["qa-note: error trips 0 bytes 0 time_ms",str_int(err)]," "))}
+  miss:=proc.run([lyn,"cost",sys.join(d,"nope.lyn")],[],"",3000)
+  ?get(miss,0)=="0"{print("FAIL missing") bad=1}
+  none:=proc.run([lyn,"cost"],[],"",3000)
+  ?get(none,0)=="0"{print("FAIL args") bad=1}
+  ?bad==0{print("ok")}
+}

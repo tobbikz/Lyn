@@ -1,0 +1,32 @@
+// expect: ok
+// limit: 30
+// #982: lyn map draws from a real lyn prof run, one building per function, streets for unverified calls. Color is not the only sign, and the same data is text. NO_COLOR drops color.
+m/map_one
+i/proc
+i/sys
+f/main()>U/io,fs{
+  lyn:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("lyn_map_one")
+  data:=sys.join(d,"in.txt")
+  w:=write_file(data,"hello\n")
+  src:=sys.join(d,"city.lyn")
+  w=write_file(src,str_join(["m/city","f/use(s:S)>S{^str_trim(s)}","f/main()>U/io,fs{",str_concat("  t:=read_file(\"",str_concat(data,"\")")),"  print(use(t))","}",""],"\n"))
+  got:=proc.run([lyn,"map",src],["NO_COLOR=1"],"",20000)
+  s:=get(got,1)
+  bad:=0
+  ?get(got,0)!="0"{print(str_concat("FAIL run ",s)) bad=1}
+  ?str_contains(s,"map from lyn prof")==false{print(str_concat("FAIL prof ",s)) bad=1}
+  ?str_contains(s,"text:")==false{print(str_concat("FAIL text ",s)) bad=1}
+  ?str_contains(s,"building city.main")==false{print(str_concat("FAIL main ",s)) bad=1}
+  ?str_contains(s,"building city.use")==false{print(str_concat("FAIL use ",s)) bad=1}
+  ?str_contains(s,"street unverified")==false{print(str_concat("FAIL street ",s)) bad=1}
+  ?str_contains(s,"picture:")==false{print(str_concat("FAIL picture ",s)) bad=1}
+  ?str_contains(s,"#")==false{print(str_concat("FAIL glyph ",s)) bad=1}
+  ?str_contains(s,"!")==false{print(str_concat("FAIL bang ",s)) bad=1}
+  ?str_contains(s,str_chr(27))==true{print("FAIL color with NO_COLOR") bad=1}
+  plain:=proc.run([lyn,"map",src],[],"",20000)
+  ?str_contains(get(plain,1),str_chr(27))==true{print("FAIL color on a pipe") bad=1}
+  miss:=proc.run([lyn,"map",sys.join(d,"no.lyn")],[],"",3000)
+  ?get(miss,0)=="0"{print("FAIL missing") bad=1}
+  ?bad==0{print("ok")}
+}

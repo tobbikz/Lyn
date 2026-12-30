@@ -1,0 +1,30 @@
+m/uninstall
+i/sys
+/// uninstall [PREFIX]         remove PREFIX/lib/lyn and PREFIX/bin/lyn when that folder is a Lyn. Other files stay
+f/main()>U/io,fs{
+  r:=0
+  a:=args()
+  prefix:=""
+  ?len(a)>0{prefix=get(a,0)}
+  ?prefix==""{prefix=here_prefix()}
+  ?prefix==""{r=sys.fail("uninstall: PREFIX")}
+  ?len(a)>1{r=sys.fail("uninstall: PREFIX")}
+  home:=sys.join(prefix,"lib/lyn")
+  ?sys.there(home)==false{r=sys.fail("uninstall: not a Lyn install")}
+  ?sys.there(sys.join(home,"src/lyn.txt"))==false{r=sys.fail("uninstall: not a Lyn install")}
+  gone:=sys.remove_tree(home)
+  ?gone==false{r=sys.fail("uninstall: could not remove the Lyn")}
+  link:=sys.join(prefix,"bin/lyn")
+  ?sys.there(link)==true{ok:=sys.unlink(link)}
+  exe:=str_concat(link,".exe")
+  ?sys.there(exe)==true{ok:=sys.unlink(exe)}
+  r=sys.line(str_concat("uninstalled ",prefix))
+}
+f/here_prefix()>S/io{
+  me:=sys.full("/proc/self/exe")
+  k:=str_find(me,"/lib/lyn/")
+  ?k>0{^str_slice(me,0,k)}
+  k=str_find(me,"/bin/lyn")
+  ?k>0{^str_slice(me,0,k)}
+  ^""
+}

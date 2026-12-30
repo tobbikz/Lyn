@@ -1,0 +1,40 @@
+// expect: ok
+// limit: 20
+// #993: the user text never shows paths, queries or secrets. Both faces are found with the same code. Compiler codes, runtime codes, and a face a program defines.
+m/face_one
+i/proc
+i/sys
+i/face
+f/main()>U/io,fs{
+  lyn:=sys.full("/proc/self/exe")
+  bad:=0
+  %code~["E340","E300","E508","missing","E_FS"]{
+    got:=get(proc.run([lyn,"face",code],[],"",5000),1)
+    ?str_contains(got,str_join(["user",code]," "))==false{print(str_concat("FAIL user ",got)) bad=1}
+    ?str_contains(got,str_join(["repair",code]," "))==false{print(str_concat("FAIL repair ",got)) bad=1}
+    user:=face.user_of(code)
+    ?face.user_clean(user)==false{print(str_concat("FAIL clean ",user)) bad=1}
+    ?str_contains(user,"/")==true{print(str_concat("FAIL path ",user)) bad=1}
+  }
+  dirty:=face.own("APP1","Open /tmp/secret?q=1 password=x","APP1: the token was empty")
+  ?str_contains(get(dirty,1),"/")==true or str_contains(get(dirty,1),"?")==true{print(str_concat("FAIL scrub ",get(dirty,1))) bad=1}
+  ?str_contains(get(dirty,1),"[path]")==false{print(str_concat("FAIL path mark ",get(dirty,1))) bad=1}
+  own:=get(proc.run([lyn,"face","--own","APP1","Try again.","APP1: empty id"],[],"",5000),1)
+  ?str_contains(own,"user APP1")==false or str_contains(own,"repair APP1")==false{print(str_concat("FAIL own ",own)) bad=1}
+  unk:=proc.run([lyn,"face","NOPE"],[],"",3000)
+  ?get(unk,0)=="0"{print("FAIL unknown") bad=1}
+  none:=proc.run([lyn,"face"],[],"",3000)
+  ?get(none,0)=="0"{print("FAIL args") bad=1}
+  root:=env_get("LYN_ROOT")
+  err:=read_file(sys.join(root,"docs/ERRORS.md"))
+  %code~face.codes(){
+    ?str_find(code,"E")==0 and str_contains(err,str_join(["`",code,"`"],""))==false and code!="E_FS" and code!="E_NET"{
+      ?str_contains("missing bad",code)==false{print(str_concat("FAIL errors.md ",code)) bad=1}
+    }
+  }
+  %row~face.codes(){
+    ?len(face.of(row))<3{print(str_concat("FAIL of ",row)) bad=1}
+  }
+  ?bad==0{print("ok")}
+  ?bad!=0{exit(1)}
+}

@@ -1,0 +1,140 @@
+m/map
+i/sys
+i/proc
+i/source
+/// map FILE                   a city from a real lyn prof run: one building per function, streets for unverified calls
+///   Color is not the only sign: each kind has a glyph. The same data is printed as text.
+///   NO_COLOR or a pipe: no color. Streets of unverified data use source.follow.
+f/main()>U/io,fs,ffi{
+  r:=0
+  a:=args()
+  ?len(a)<1{r=sys.fail("map: a program")}
+  path:=get(a,0)
+  ?sys.there(path)==false{r=sys.fail(str_concat("map: ",path))}
+  lyn:=sys.full("/proc/self/exe")
+  got:=proc.run([lyn,"prof",path],[],"",20000)
+  text:=get(got,1)
+  ?get(got,0)!="0" and str_contains(text,"function")==false{r=sys.fail(str_concat("map: prof failed: ",str_trim(text)))}
+  rows:=prof_rows(text)
+  ?len(rows)==0{r=sys.fail("map: lyn prof printed no function")}
+  streets:=unverified(path)
+  color:=want_color()
+  r=sys.line("map from lyn prof")
+  r=sys.line("text:")
+  %row~rows{
+    p:=str_split(row,"\t")
+    r=sys.line(str_join(["building",get(p,0),"time",get(p,1),"calls",get(p,2)]," "))
+  }
+  ?len(streets)==0{r=sys.line("street: none")}
+  %s~streets{r=sys.line(str_concat("street unverified ",s))}
+  r=sys.line("picture:")
+  %row~rows{
+    p:=str_split(row,"\t")
+    r=sys.line(building(get(p,0),get(p,1),color))
+  }
+  %s~streets{
+    glyph:="!"
+    line:=str_join(["street ",glyph," ",s],"")
+    ?color{line=paint("31",line)}
+    r=sys.line(line)
+  }
+  ?len(streets)==0{
+    line:="street - none"
+    r=sys.line(line)
+  }
+}
+f/want_color()>B/io,ffi{
+  ?env_get("NO_COLOR")!=""{^false}
+  ^ffi_int(ffi_sym(0,"isatty"),[1])==1
+}
+f/paint(n:S,s:S)>S{^str_join([str_chr(27),"[",n,"m",s,str_chr(27),"[0m"],"")}
+f/prof_rows(text:S)>L[S]{
+  out:=[]
+  %line~str_split(text,"\n"){
+    t:=str_trim(line)
+    ?str_contains(t,"%") and str_contains(t,"."){
+      parts:=words(t)
+      ?len(parts)>=5{
+        name:=get(parts,len(parts)-1)
+        selfp:=get(parts,0)
+        calls:=get(parts,2)
+        ?str_contains(name,"."){out=push(out,str_join([name,selfp,calls],"\t"))}
+      }
+    }
+  }
+  ^out
+}
+f/words(s:S)>L[S]{
+  out:=[]
+  %w~str_split(s," "){?w!=""{out=push(out,w)}}
+  ^out
+}
+f/building(name:S,selfp:S,color:B)>S{
+  n:=height(selfp)
+  bar:=[]
+  i:=0
+  @i<n{
+    bar=push(bar,"#")
+    i=i+1
+  }
+  line:=str_join(["building # ",str_join(bar,"")," ",name," ",selfp],"")
+  ?color{^paint("36",line)}
+  ^line
+}
+f/height(selfp:S)>I{
+  t:=str_replace(selfp,"%","")
+  n:=0
+  #sys.float(t){Some(v)>{n=to_int(v)} None>{n=0}}
+  h:=n/10+1
+  ?h>8{h=8}
+  ?h<1{h=1}
+  ^h
+}
+f/unverified(path:S)>L[S]/io,fs{
+  text:=read_file(path)
+  fns:=source.functions(text)
+  lines:=str_split(text,"\n")
+  starts:=born(text,fns,lines)
+  out:=[]
+  %s~starts{
+    p:=str_split(s,"\t")
+    found:=source.follow(sys.full(path),text,get(p,0),get(p,1),[],[])
+    %x~found{
+      q:=str_split(x,"\t")
+      ?get(q,0)=="call"{
+        street:=str_join([get(p,0),".",get(p,1)," -> ",get(q,3)],"")
+        ?source.has(out,street)==false{out=push(out,street)}
+      }
+    }
+  }
+  ^out
+}
+f/born(text:S,fns:L[S],lines:L[S])>L[S]{
+  out:=[]
+  from:=["infer","assume","infer_p","read_file","list_dir","http_get","sh_eval","proc_run","sql_eval","sql_ask","pg_eval","pg_ask","html_eval","proc.run","web.fetch","csv.read","ai.ask","net.line","net.text"]
+  %f~fns{
+    ps:=source.fn_params(f)
+    ts:=source.fn_types(f)
+    k:=0
+    @k<len(ps) and k<len(ts){
+      ?(str_find(get(ts,k),"Tn[")==0 or str_find(get(ts,k),"Inf[")==0) and source.fn_verifier(f)==false{
+        out=push(out,str_join([source.fn_name(f),get(ps,k)],"\t"))
+      }
+      k=k+1
+    }
+    i:=source.fn_first(f)-1
+    @i<source.fn_last(f){
+      cl:=source.code(get(lines,i))
+      ?i==source.fn_first(f)-1{cl=source.after_head(cl)}
+      %x~source.assigned(cl){
+        rhs:=get(str_split(x,"\t"),1)
+        %cc~source.calls(rhs){
+          n:=source.call_name(cc)
+          ?source.has(from,n){out=push(out,str_join([source.fn_name(f),get(str_split(x,"\t"),0)],"\t"))}
+        }
+      }
+      i=i+1
+    }
+  }
+  ^out
+}

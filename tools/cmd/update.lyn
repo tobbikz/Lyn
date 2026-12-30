@@ -1,0 +1,138 @@
+m/update
+i/sys
+i/proc
+i/hash
+i/web
+/// update SOURCE SHA256 [PREFIX]   update an installed Lyn from a release file made by lyn seed
+///   SOURCE is a local file or an http(s) URL. SHA256 is of the raw bytes. PREFIX is the install; tests pass a temp prefix.
+///   A mismatch refuses and changes nothing. A failure leaves the old install.
+f/main()>U/io,fs,net,ffi{
+  r:=0
+  a:=sys.known(args(),""," --prefix ")
+  prefix:=""
+  rest:=[]
+  i:=0
+  @i<len(a){
+    ?get(a,i)=="--prefix"{
+      i=i+1
+      ?i>=len(a){r=sys.fail("update: --prefix needs a folder")}
+      prefix=get(a,i)
+    }:{rest=push(rest,get(a,i))}
+    i=i+1
+  }
+  ?len(rest)<1{r=sys.fail("update: SOURCE SHA256 [PREFIX]")}
+  source:=get(rest,0)
+  want:=""
+  ?len(rest)>1{want=str_lower(str_trim(get(rest,1)))}
+  ?len(rest)>2 and prefix==""{prefix=get(rest,2)}
+  ?prefix==""{prefix=here_prefix()}
+  ?prefix==""{r=sys.fail("update: PREFIX")}
+  ?is_lyn(prefix)==false{r=sys.fail("update: not a Lyn install")}
+  ?want==""{want=sidecar(source)}
+  ?want=="" or hex64(want)==false{r=sys.fail("update: a sha256 of 64 hex digits")}
+  d:=sys.own_tmp("lyn_update")
+  file:=sys.join(d,"release")
+  ?is_url(source){
+    u:=as_url(source)
+    ?u==""{r=sys.fail("update: not a web address")}
+    saved:=web.save(u,file,60000)
+    #saved{
+      Ok(n)>{?n<1{r=sys.fail("update: empty download")}}
+      Err(e)>{r=sys.fail(str_concat("update: ",e))}
+    }
+  }:{
+    ?sys.there(source)==false{r=sys.fail(str_concat("update: ",source))}
+    ?sys.copy_file(source,file)==false{r=sys.fail(sys.why(source))}
+  }
+  got:=digest(file)
+  ?got!=want{
+    gone:=sys.remove_tree(d)
+    r=sys.fail("update: the bytes do not match")
+  }
+  ok:=ffi_call(ffi_sym(0,"chmod"),[file,493])
+  stage:=str_concat(prefix,".upd")
+  gone:=sys.remove_tree(stage)
+  env:=["HOME=/no-such-home-for-lyn-update","PATH=/nonexistent"]
+  ?env_get("TMPDIR")!=""{env=push(env,str_concat("TMPDIR=",env_get("TMPDIR")))}
+  ran:=proc.run([file,stage],env,"",120000)
+  ?get(ran,0)!="0" or is_lyn(stage)==false{
+    gone=sys.remove_tree(stage)
+    gone=sys.remove_tree(d)
+    r=sys.fail(str_concat("update: the release did not install: ",str_trim(get(ran,1))))
+  }
+  ?swap(prefix,stage)==false{
+    gone=sys.remove_tree(stage)
+    gone=sys.remove_tree(d)
+    r=sys.fail("update: could not replace the install; the old one stays")
+  }
+  gone=sys.remove_tree(stage)
+  gone=sys.remove_tree(d)
+  r=sys.line(str_concat("updated ",prefix))
+}
+f/here_prefix()>S/io{
+  me:=sys.full("/proc/self/exe")
+  k:=str_find(me,"/lib/lyn/")
+  ?k>0{^str_slice(me,0,k)}
+  k=str_find(me,"/bin/lyn")
+  ?k>0{^str_slice(me,0,k)}
+  ^""
+}
+f/is_lyn(prefix:S)>B/io{
+  home:=sys.join(prefix,"lib/lyn")
+  ^sys.there(sys.join(home,"src/lyn.txt"))
+}
+f/is_url(s:S)>B{^str_find(s,"http://")==0 or str_find(s,"https://")==0}
+f/as_url(s:Tn[S])>V[S,url]{
+  assert(str_find(s,"http://")==0 or str_find(s,"https://")==0)
+  assert(str_contains(s," ")==false)
+  assert(str_contains(s,"\n")==false)
+  ^s
+}
+f/hex64(s:S)>B{
+  ?str_len(s)!=64{^false}
+  i:=0
+  @i<64{
+    ?str_contains("0123456789abcdef",str_slice(s,i,i+1))==false{^false}
+    i=i+1
+  }
+  ^true
+}
+f/sidecar(source:S)>S/io,fs{
+  ?is_url(source){^""}
+  p:=str_concat(source,".sha256")
+  ?sys.there(p)==false{^""}
+  t:=str_trim(read_file(p))
+  t=str_replace(t,"\r","")
+  ^str_lower(get(str_split(t," "),0))
+}
+f/digest(path:S)>S/io{
+  w:=sys.all(path)
+  h:=hash.hex(hash.of(256,get(w,0),get(w,1)),32)
+  r:=ffi_free(get(w,0))
+  ^h
+}
+f/swap(prefix:S,stage:S)>B/io,fs,ffi{
+  home:=sys.join(prefix,"lib/lyn")
+  next:=sys.join(stage,"lib/lyn")
+  bak:=str_concat(home,".bak")
+  ?sys.there(next)==false{^false}
+  gone:=sys.remove_tree(bak)
+  ?sys.there(home)==true{?sys.rename(home,bak)==false{^false}}
+  ?sys.rename(next,home)==false{
+    ?sys.there(bak)==true{ok:=sys.rename(bak,home)}
+    ^false
+  }
+  bin:=sys.join(prefix,"bin/lyn")
+  nbin:=sys.join(stage,"bin/lyn")
+  ?sys.there(nbin)==true{
+    ok:=sys.mkdirs(sys.join(prefix,"bin"))
+    ok=sys.unlink(bin)
+    ?sys.copy_file(nbin,bin)==false and ffi_int(ffi_sym(0,"symlink"),[sys.full(sys.join(home,"target/release/lyn")),bin])!=0{
+      gone=sys.remove_tree(home)
+      ?sys.there(bak)==true{ok=sys.rename(bak,home)}
+      ^false
+    }
+  }
+  gone=sys.remove_tree(bak)
+  ^true
+}

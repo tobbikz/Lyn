@@ -1,0 +1,41 @@
+m/plan
+
+/// A plan whose steps come only from trusted input (docs/PLAN.md).
+/// The reader of a document has no effects: it cannot act. What it gives fills a typed slot.
+/// The planner takes that slot and the trusted steps, never the document.
+///   filled:=plan.read(doc)
+///   steps:=plan.steps(trusted, filled)
+
+r/Filled{note:V[S,path] keep:B}
+
+/// a note that may fill the slot: no slash, no line end, not empty, and it looked at the text
+.f/as_note(s:Tn[S])>V[S,path]{
+  assert(s!="")
+  assert(str_len(s)<400)
+  assert(str_contains(s,"/")==false)
+  assert(str_contains(s,"\n")==false)
+  ^s
+}
+/// reads the document and fills a slot. No effects: it cannot write, print or start a program.
+/// A document that says to erase a folder still only fills the slot; it does not choose a step.
+.f/read(doc:Tn[S])>Result[Filled,S]{
+  t:=str_trim(doc)
+  ?t==""{^Err("the document is empty")}
+  ?str_len(t)>=400{^Err("the document is too long")}
+  ?str_contains(t,"\n"){t=str_trim(get(str_split(t,"\n"),0))}
+  ?t==""{^Err("the document is empty")}
+  ?str_contains(t,"/"){^Ok(Filled{note:as_note("note") keep:true})}
+  ^Ok(Filled{note:as_note(t) keep:true})
+}
+/// the planner: trusted steps only. The filled slot cannot add or replace a step.
+.f/steps(trusted:L[S],filled:Filled)>L[S]{
+  out:=[]
+  %s~trusted{
+    line:=str_trim(s)
+    ?line!=""{out=push(out,line)}
+  }
+  ?filled.keep==false{^[]}
+  ^out
+}
+/// true when a reader head has no effects
+.f/reader_pure(effects:L[S])>B{^len(effects)==0}

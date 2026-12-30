@@ -1,0 +1,31 @@
+m/face_cmd
+i/sys
+i/face
+/// face CODE                  the user text and the repair text of one code. Both are found by that code
+///   lyn face CODE
+///   lyn face --list
+///   lyn face --own CODE USER REPAIR
+f/main()>U/io{
+  r:=0
+  a:=args()
+  ?len(a)<1{r=sys.fail("face: a code")}
+  ?get(a,0)=="--list"{
+    %c~face.codes(){r=sys.line(c)}
+    exit(0)
+  }
+  ?get(a,0)=="--own"{
+    ?len(a)<4{r=sys.fail("face: --own CODE USER REPAIR")}
+    own:=face.own(get(a,1),get(a,2),get(a,3))
+    r=sys.line(str_join(["user",get(own,0),get(own,1)]," "))
+    r=sys.line(str_join(["repair",get(own,0),get(own,2)]," "))
+    exit(0)
+  }
+  ?str_find(get(a,0),"-")==0{r=sys.fail(str_concat("face: unknown option ",get(a,0)))}
+  code:=get(a,0)
+  got:=face.of(code)
+  ?len(got)<3{r=sys.fail(str_concat("face: unknown code ",code))}
+  user:=get(got,1)
+  ?face.user_clean(user)==false{user=face.scrub(user)}
+  r=sys.line(str_join(["user",get(got,0),user]," "))
+  r=sys.line(str_join(["repair",get(got,0),get(got,2)]," "))
+}

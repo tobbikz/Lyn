@@ -1,0 +1,272 @@
+m/cost
+i/sys
+i/source
+/// cost FILE                  estimate of a program before it runs: known, guessed, unknown
+///   Loop trips come from range() and from bounded @ loops with a constant or a constant-bound limit.
+///   Nesting is multiplied. Calls are followed from main. Bytes of a file read by a literal path are the size of the file, not a read.
+f/main()>U/io,fs{
+  r:=0
+  a:=args()
+  ?len(a)<1{r=sys.fail("cost: a program")}
+  ?str_find(get(a,0),"-")==0{r=sys.fail(str_concat("cost: unknown option ",get(a,0)))}
+  path:=get(a,0)
+  ?sys.there(path)==false{r=sys.fail(str_concat("cost: ",path))}
+  text:=read_file(path)
+  est:=estimate(path,text)
+  %line~est{r=sys.line(line)}
+}
+f/estimate(path:S,text:S)>L[S]/io,fs{
+  fns:=source.functions(text)
+  main:=source.find(fns,"main")
+  ?main==""{^["unknown: no main","the estimate is not the run"]}
+  st:=fresh()
+  st=walk(path,text,fns,"main",1,st)
+  trips:=gi(st,0)
+  bytes:=gi(st,1)
+  unknown:=gi(st,2)
+  guessed:=gi(st,3)
+  out:=[]
+  out=push(out,str_concat("known: trips ",str_int(trips)))
+  out=push(out,str_concat("known: bytes ",str_int(bytes)))
+  ?guessed>0{out=push(out,str_concat("guess: loops with a guessed bound ",str_int(guessed)))}
+  mem:=bytes+trips*16+64
+  out=push(out,str_concat("guess: memory ",str_int(mem)))
+  ms:=trips/1000+bytes/100000+1
+  out=push(out,str_concat("guess: time ",str_int(ms)))
+  ?unknown>0{out=push(out,"unknown: a loop without a known end")}
+  ?unknown==0{out=push(out,"unknown: none")}
+  out=push(out,"the estimate is not the run")
+  ^out
+}
+/// state: [trips, bytes, unknown, guessed, ...seen names as 0 placeholders we keep apart]
+/// We keep seen in a list of texts beside the numbers: packed as "n" lines in a map-like list held in a global? No globals.
+/// walk returns [trips,bytes,unknown,guessed] and uses a seen list passed as texts in the last argument via a wrapper.
+f/fresh()>L[S]{^["0","0","0","0"]}
+f/gi(st:L[S],i:I)>I{^sys.int_or(get(st,i),0)}
+f/seti(st:L[S],i:I,v:I)>L[S]{^list_set(st,i,str_int(v))}
+f/seen_of(st:L[S])>L[S]{
+  ?len(st)<=4{^[]}
+  ^list_slice(st,4,len(st))
+}
+f/with_seen(st:L[S],seen:L[S])>L[S]{
+  out:=list_slice(st,0,4)
+  %n~seen{out=push(out,n)}
+  ^out
+}
+f/walk(path:S,text:S,fns:L[S],name:S,mult:I,st0:L[S])>L[S]/io,fs{
+  st:=st0
+  seen:=seen_of(st)
+  ?source.has(seen,name){
+    ^seti(st,2,gi(st,2)+1)
+  }
+  fe:=source.find(fns,name)
+  ?fe==""{^st}
+  seen=push(seen,name)
+  st=with_seen(st,seen)
+  lines:=str_split(text,"\n")
+  consts:=[]
+  stack:=[str_int(mult)]
+  opens_at:=[0]
+  i:=source.fn_first(fe)-1
+  depth:=0
+  @i<source.fn_last(fe){
+    raw:=get(lines,i)
+    cl:=source.code(raw)
+    ?i==source.fn_first(fe)-1{cl=source.after_head(cl)}
+    here:=sys.int_or(get(stack,len(stack)-1),1)
+    %a~source.assigned(cl){
+      q:=str_split(a,"\t")
+      n:=whole(get(q,1))
+      ?n>=0{consts=put(consts,get(q,0),n)}
+    }
+    loop:=loop_of(cl,consts)
+    entered:=false
+    ?len(loop)>0{
+      kind:=get(loop,0)
+      n:=sys.int_or(get(loop,1),0)
+      ?kind=="unknown"{
+        st=seti(st,2,gi(st,2)+1)
+        stack=push(stack,str_int(here))
+      }:{
+        ?kind=="guess"{st=seti(st,3,gi(st,3)+1)}
+        st=seti(st,0,gi(st,0)+n*here)
+        stack=push(stack,str_int(here*n))
+      }
+      entered=true
+      opens_at=push(opens_at,depth+opens(cl))
+    }
+    %c~source.calls(cl){
+      cn:=source.call_name(c)
+      ?cn=="read_file" or cn=="read_file_soft"{
+        p:=lit_path(text,fe,raw,cl,cn)
+        ?p==""{
+          st=seti(st,2,gi(st,2)+1)
+        }:{
+          k:=sys.look(p,true)
+          ?get(k,0)==1{st=seti(st,1,gi(st,1)+get(k,1)*here)}:{st=seti(st,2,gi(st,2)+1)}
+        }
+      }
+      ?source.find(fns,cn)!=""{
+        st=walk(path,text,fns,cn,here,st)
+      }
+    }
+    depth=depth+braces(cl)
+    ?entered and closed_here(cl){
+      stack=list_slice(stack,0,len(stack)-1)
+      opens_at=list_slice(opens_at,0,len(opens_at)-1)
+    }
+    @len(stack)>1 and depth<get_open(opens_at){
+      stack=list_slice(stack,0,len(stack)-1)
+      opens_at=list_slice(opens_at,0,len(opens_at)-1)
+    }
+    i=i+1
+  }
+  ^st
+}
+f/get_open(xs:L[I])>I{
+  ?len(xs)==0{^0}
+  ^get(xs,len(xs)-1)
+}
+f/opens(cl:S)>I{
+  n:=0
+  i:=0
+  @i<str_len(cl){
+    ?str_slice(cl,i,i+1)=="{"{n=n+1}
+    i=i+1
+  }
+  ^n
+}
+f/closed_here(cl:S)>B{^str_contains(cl,"{") and braces(cl)<=0}
+f/braces(cl:S)>I{
+  n:=0
+  i:=0
+  @i<str_len(cl){
+    ch:=str_slice(cl,i,i+1)
+    ?ch=="{"{n=n+1}
+    ?ch=="}"{n=n-1}
+    i=i+1
+  }
+  ^n
+}
+f/loop_of(cl:S,consts:L[S])>L[S]{
+  t:=str_trim(cl)
+  ?str_find(t,"%")==0{
+    at:=str_find(t,"~")
+    ?at<0{^["unknown","0"]}
+    rest:=str_trim(str_slice(t,at+1,str_len(t)))
+    ?str_find(rest,"range(")==0{
+      ps:=source.parts(rest,5)
+      ?len(ps)<2{^["unknown","0"]}
+      a:=bound(get(ps,0),consts)
+      b:=bound(get(ps,1),consts)
+      ?a<0 or b<0{^["unknown","0"]}
+      n:=b-a
+      ?n<0{n=0}
+      kind:="known"
+      ?whole(str_trim(get(ps,0)))<0 or whole(str_trim(get(ps,1)))<0{kind="guess"}
+      ^[kind,str_int(n)]
+    }
+    ^["unknown","0"]
+  }
+  ?str_find(t,"@")==0 and str_find(t,"@pre")!=0 and str_find(t,"@post")!=0 and str_find(t,"@fuel")!=0{
+    cond:=str_trim(str_slice(t,1,str_len(t)))
+    k:=str_find(cond,"{")
+    ?k>=0{cond=str_trim(str_slice(cond,0,k))}
+    n:=at_trips(cond,consts)
+    ?n<0{^["unknown","0"]}
+    ^["known",str_int(n)]
+  }
+  ^[]
+}
+f/at_trips(cond:S,consts:L[S])>I{
+  op:=""
+  at:=str_find(cond,"<=")
+  cut:=2
+  ?at>0{op="<="}:{
+    at=str_find(cond,"<")
+    cut=1
+    ?at>0{op="<"}
+  }
+  ?op==""{^0-1}
+  left:=str_trim(str_slice(cond,0,at))
+  right:=str_trim(str_slice(cond,at+cut,str_len(cond)))
+  ?left=="" or right==""{^0-1}
+  b:=bound(right,consts)
+  ?b<0{^0-1}
+  start:=0
+  n:=b-start
+  ?op=="<="{n=n+1}
+  ?n<0{n=0}
+  ^n
+}
+f/bound(s:S,consts:L[S])>I{
+  t:=str_trim(s)
+  n:=whole(t)
+  ?n>=0{^n}
+  %c~consts{
+    p:=str_split(c,"\t")
+    ?get(p,0)==t{^sys.int_or(get(p,1),0-1)}
+  }
+  ^0-1
+}
+f/whole(s:S)>I{
+  t:=str_trim(s)
+  ?t==""{^0-1}
+  i:=0
+  @i<str_len(t){
+    ?str_contains("0123456789",str_slice(t,i,i+1))==false{^0-1}
+    i=i+1
+  }
+  ^sys.int_or(t,0-1)
+}
+f/put(xs:L[S],k:S,v:I)>L[S]{
+  out:=[]
+  found:=false
+  %x~xs{
+    p:=str_split(x,"\t")
+    ?get(p,0)==k{
+      out=push(out,str_join([k,str_int(v)],"\t"))
+      found=true
+    }:{out=push(out,x)}
+  }
+  ?found==false{out=push(out,str_join([k,str_int(v)],"\t"))}
+  ^out
+}
+f/lit_path(text:S,f:S,raw:S,cl:S,name:S)>S{
+  k:=str_find(cl,str_concat(name,"("))
+  ?k<0{^""}
+  ps:=source.parts(cl,k+str_len(name))
+  ?len(ps)==0{^""}
+  p:=get(ps,0)
+  at:=str_find(str_slice(cl,k,str_len(cl)),p)
+  ?at<0{^""}
+  part:=str_trim(str_slice(raw,k+at,k+at+str_len(p)))
+  ?str_len(part)>=2 and str_slice(part,0,1)=="\"" and str_slice(part,str_len(part)-1,str_len(part))=="\""{
+    ^str_slice(part,1,str_len(part)-1)
+  }
+  ^named(text,f,part)
+}
+f/named(text:S,f:S,part:S)>S{
+  p:=str_trim(part)
+  ?p=="" or str_contains(p,"("){^""}
+  lines:=str_split(text,"\n")
+  out:=""
+  i:=source.fn_first(f)-1
+  @i<source.fn_last(f){
+    raw:=get(lines,i)
+    cl:=source.code(raw)
+    %x~source.assigned(cl){
+      q:=str_split(x,"\t")
+      ?get(q,0)==p{
+        k:=str_find(raw,"\"")
+        ?k>=0{
+          rest:=str_slice(raw,k+1,str_len(raw))
+          e:=str_find(rest,"\"")
+          ?e>=0{out=str_slice(rest,0,e)}
+        }
+      }
+    }
+    i=i+1
+  }
+  ^out
+}

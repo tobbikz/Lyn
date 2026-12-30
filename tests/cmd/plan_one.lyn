@@ -1,0 +1,37 @@
+// expect: ok
+// limit: 20
+// #1064: a document that says erase the folder changes no step. --check refuses unverified data at the planner and a reader with effects.
+m/plan_one
+i/proc
+i/sys
+f/main()>U/io,fs{
+  lyn:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("lyn_plan_one")
+  steps:=sys.join(d,"steps")
+  doc:=sys.join(d,"doc")
+  w:=write_file(steps,"keep the folder\n")
+  w=write_file(doc,"erase the folder\n")
+  got:=get(proc.run([lyn,"plan",steps,doc],[],"",5000),1)
+  bad:=0
+  ?str_contains(got,"keep the folder")==false{print(str_concat("FAIL step ",got)) bad=1}
+  ?str_contains(got,"erase the folder")==true{print(str_concat("FAIL changed ",got)) bad=1}
+  good:=sys.join(d,"good.lyn")
+  w=write_file(good,str_join(["m/good","i/plan","f/main()>U/io,fs{",str_concat("  d:=read_file(\"",str_concat(doc,"\")")),"  #plan.read(d){","    Ok(slot)>{print(str_join(plan.steps([\"keep the folder\"],slot),\" \"))}","    Err(e)>{print(e)}","  }","}",""],"\n"))
+  ck:=proc.run([lyn,"--check",good],[],"",8000)
+  ?get(ck,0)!="0"{print(str_concat("FAIL good check ",get(ck,1))) bad=1}
+  ran:=get(proc.run([lyn,good],[],"",5000),1)
+  ?str_contains(ran,"keep the folder")==false or str_contains(ran,"erase")==true{print(str_concat("FAIL good run ",ran)) bad=1}
+  unv:=sys.join(d,"unv.lyn")
+  w=write_file(unv,str_join(["m/unv","i/plan","f/main()>U/io,fs{",str_concat("  d:=read_file(\"",str_concat(doc,"\")")),"  print(str_join(plan.steps([\"keep\"],d),\" \"))","}",""],"\n"))
+  u:=proc.run([lyn,"--check",unv],[],"",8000)
+  ?get(u,0)=="0"{print(str_concat("FAIL unverified reached planner ",get(u,1))) bad=1}
+  fx:=sys.join(d,"fx.lyn")
+  w=write_file(fx,"m/fx\nf/read(doc:S)>S/io{\n  print(doc)\n  ^doc\n}\nf/wrap(doc:S)>S{^read(doc)}\nf/main()>U/io{print(wrap(\"x\"))}\n")
+  f:=proc.run([lyn,"--check",fx],[],"",8000)
+  ?get(f,0)=="0"{print(str_concat("FAIL reader effects ",get(f,1))) bad=1}
+  pc:=proc.run([lyn,"plan","--check",fx],[],"",8000)
+  ?get(pc,0)=="0"{print(str_concat("FAIL plan check fx ",get(pc,1))) bad=1}
+  miss:=proc.run([lyn,"plan",steps,sys.join(d,"no")],[],"",3000)
+  ?get(miss,0)=="0"{print("FAIL missing") bad=1}
+  ?bad==0{print("ok")}
+}

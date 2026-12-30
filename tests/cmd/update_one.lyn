@@ -1,0 +1,61 @@
+// expect: ok
+// limit: 30
+// #809: lyn update refuses bytes that do not match and changes nothing. lyn uninstall removes only a real Lyn and leaves other files. A second uninstall refuses.
+m/update_one
+i/proc
+i/sys
+i/hash
+f/digest(path:S)>S/io{
+  w:=sys.all(path)
+  h:=hash.hex(hash.of(256,get(w,0),get(w,1)),32)
+  r:=ffi_free(get(w,0))
+  ^h
+}
+f/main()>U/io,fs,ffi{
+  lyn:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("lyn_upd_one")
+  prefix:=sys.join(d,"pre")
+  home:=sys.join(prefix,"lib/lyn")
+  made:=sys.mkdirs(sys.join(home,"src"))
+  made=sys.mkdirs(sys.join(prefix,"bin"))
+  w:=write_file(sys.join(home,"src/lyn.txt"),"lyn\n")
+  w=write_file(sys.join(prefix,"bin/lyn"),"x")
+  extra:=sys.join(prefix,"keep.txt")
+  w=write_file(extra,"keep\n")
+  file:=sys.join(d,"new")
+  fd:=sys.create(file,0)
+  b:=ffi_mem(4)
+  r:=ffi_put(b,0,1,97)
+  r=ffi_put(b,1,1,0)
+  r=ffi_put(b,2,1,98)
+  r=ffi_put(b,3,1,99)
+  r=sys.write(fd,b,4)
+  r=sys.close(fd)
+  bad:=0
+  refuse:=proc.run([lyn,"update",file,"0000000000000000000000000000000000000000000000000000000000000000",prefix],[],"",5000)
+  ?str_contains(get(refuse,1),"do not match")==false{
+    print(str_concat("FAIL refuse ",get(refuse,1)))
+    bad=1
+  }
+  ?sys.there(sys.join(home,"src/lyn.txt"))==false{print("FAIL changed on mismatch") bad=1}
+  sum:=digest(file)
+  ?str_contains(hash.text(256,read_file(file)),sum)==true{print("FAIL read_file hid the zero") bad=1}
+  wrong:=proc.run([lyn,"update",file,hash.text(256,read_file(file)),prefix],[],"",5000)
+  ?get(wrong,0)=="0"{print(str_concat("FAIL cut hash accepted ",get(wrong,1))) bad=1}
+  ?sys.there(extra)==false{print("FAIL extra gone") bad=1}
+  gone:=proc.run([lyn,"uninstall",prefix],[],"",5000)
+  ?get(gone,0)!="0"{print(str_concat("FAIL uninstall ",get(gone,1))) bad=1}
+  ?sys.there(home)==true{print("FAIL lyn still there") bad=1}
+  ?sys.there(extra)==false{print("FAIL left other files") bad=1}
+  again:=proc.run([lyn,"uninstall",prefix],[],"",5000)
+  ?get(again,0)=="0"{print("FAIL second uninstall") bad=1}
+  other:=sys.join(d,"other")
+  made=sys.mkdirs(other)
+  w=write_file(sys.join(other,"x"),"y")
+  no:=proc.run([lyn,"uninstall",other],[],"",5000)
+  ?get(no,0)=="0"{print("FAIL uninstall other") bad=1}
+  ?sys.there(sys.join(other,"x"))==false{print("FAIL other removed") bad=1}
+  miss:=proc.run([lyn,"update"],[],"",3000)
+  ?get(miss,0)=="0"{print("FAIL update args") bad=1}
+  ?bad==0{print("ok")}
+}
