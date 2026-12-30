@@ -40,6 +40,10 @@ img_out: .skip	8				/* --alone: what is being made */
 img_name: .skip	4400
 im_part1: .skip	8				/* it is --part */
 im_need: .skip	8				/* one bit for each of im_tools that the program needs */
+im_cwd:	.skip	4096				/* --aot: the folder we were in, and the stable names */
+im_outabs: .skip	4096
+im_root: .skip	4096
+im_rel:	.skip	4096
 img_b:	.skip	HEAD+PATCH
 	.data
 	.balign	8
@@ -705,6 +709,7 @@ image_make:
 	movabsq	$AT, %rax
 	movq	%rax, img_at(%rip)
 	movq	$1, img_on(%rip)
+	call	im_stable			/* --aot: a relative source name, so two folders write the same bytes */
 	movq	cmd_path(%rip), %rdi
 	call	load_pipeline
 	call	im_uses
@@ -821,7 +826,18 @@ image_make:
 	addq	$1024, %r13
 	incq	%r12
 	jmp	2b
-3:	/* the variables that are not as they were, except those of this file and of prune.S */
+3:	cmpq	$0, img_out(%rip)
+	je	31f
+	call	mod_wipe
+	leaq	im_cwd(%rip), %rdi
+	xorl	%esi, %esi
+	movl	$4096, %edx
+	call	memset@PLT
+	leaq	im_rel(%rip), %rdi
+	xorl	%esi, %esi
+	movl	$4096, %edx
+	call	memset@PLT
+31:	/* the variables that are not as they were, except those of this file and of prune.S */
 	movl	$4, %ebp
 	movq	$_end, %rdi
 	subq	$__data_start, %rdi
@@ -1477,8 +1493,175 @@ images_all:
 	popq	%rbx
 	ret
 
+/* --aot/--alone: store a relative source name before the program is read, and a LYN_ROOT
+ * that does not carry the folder of this checkout. Opening still uses a path that works:
+ * an absolute source makes us go to its folder and keep the last name. Command images
+ * (img_out 0) keep the paths they had, so a later run still finds the files. */
+	.type	im_stable, @function
+im_stable:
+	cmpq	$0, img_out(%rip)
+	jne	1f
+	ret
+1:	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	leaq	im_aotcwd(%rip), %rdi
+	call	getenv@PLT
+	testq	%rax, %rax
+	jne	11f
+	leaq	im_cwd(%rip), %rdi
+	movl	$4095, %esi
+	call	getcwd@PLT
+	testq	%rax, %rax
+	je	9f
+	leaq	im_aotcwd(%rip), %rdi
+	leaq	im_cwd(%rip), %rsi
+	movl	$1, %edx
+	call	setenv@PLT
+	jmp	12f
+11:	leaq	im_cwd(%rip), %rdi
+	movq	%rax, %rsi
+	movl	$4095, %edx
+	call	strncpy@PLT
+	movb	$0, im_cwd+4095(%rip)
+12:	movq	img_out(%rip), %rsi		/* OUT may be relative: keep it before a chdir */
+	cmpb	$'/', (%rsi)
+	je	2f
+	movq	%rsi, %r8
+	leaq	im_outabs(%rip), %rdi
+	movl	$4095, %esi
+	leaq	im_join(%rip), %rdx
+	leaq	im_cwd(%rip), %rcx
+	xorl	%eax, %eax
+	call	snprintf@PLT
+	leaq	im_outabs(%rip), %rax
+	movq	%rax, img_out(%rip)
+	jmp	3f
+2:	leaq	im_outabs(%rip), %rdi
+	movq	img_out(%rip), %rsi
+	movl	$4095, %edx
+	call	strncpy@PLT
+	movb	$0, im_outabs+4095(%rip)
+	leaq	im_outabs(%rip), %rax
+	movq	%rax, img_out(%rip)
+3:	movq	cmd_path(%rip), %rsi
+	cmpb	$'/', (%rsi)
+	jne	5f
+	leaq	im_rel(%rip), %rdi		/* realpath of the source, then its folder and its last name */
+	movq	%rsi, %rdi
+	leaq	im_rel(%rip), %rsi
+	call	realpath@PLT
+	testq	%rax, %rax
+	je	5f
+	leaq	im_rel(%rip), %rdi
+	movl	$'/', %esi
+	call	strrchr@PLT
+	testq	%rax, %rax
+	je	5f
+	movq	%rax, %r12
+	leaq	im_rel(%rip), %rax
+	cmpq	%rax, %r12			/* /name: the folder is / */
+	jne	4f
+	movb	$0, 1(%r12)
+	jmp	41f
+4:	movb	$0, (%r12)
+41:	leaq	im_rel(%rip), %rdi
+	call	chdir@PLT
+	testl	%eax, %eax
+	jne	5f
+	leaq	1(%r12), %rsi
+	movq	cmd_path(%rip), %rdi
+	movl	$1023, %edx
+	call	strncpy@PLT
+	movq	cmd_path(%rip), %rdi
+	movb	$0, 1023(%rdi)
+	leaq	im_cwd(%rip), %rdi
+	movl	$4095, %esi
+	call	getcwd@PLT
+5:	call	lyn_root
+	movq	%rax, %rsi
+	leaq	im_root(%rip), %rdi
+	movl	$4095, %edx
+	call	strncpy@PLT
+	movb	$0, im_root+4095(%rip)
+	leaq	im_root(%rip), %rdi
+	call	strlen@PLT
+	movq	%rax, %r13
+	testq	%r13, %r13
+	je	9f
+	cmpb	$'/', im_root(%rip)
+	jne	9f
+	leaq	im_cwd(%rip), %rdi
+	leaq	im_root(%rip), %rsi
+	movq	%r13, %rdx
+	call	strncmp@PLT
+	testl	%eax, %eax
+	jne	9f
+	movzbl	im_cwd(%r13), %eax
+	testl	%eax, %eax
+	jne	6f
+	leaq	im_dot(%rip), %rsi
+	jmp	8f
+6:	cmpl	$'/', %eax
+	jne	9f
+	leaq	im_cwd+1(%r13), %r14		/* cwd is root/rest: LYN_ROOT is .. for each part of rest */
+	leaq	im_rel(%rip), %rbx
+	movb	$0, (%rbx)
+	movl	$1, %r12d
+7:	cmpb	$0, (%r14)
+	je	71f
+	cmpb	$'/', (%r14)
+	jne	72f
+	incl	%r12d
+72:	incq	%r14
+	jmp	7b
+71:	xorl	%r14d, %r14d
+73:	cmpl	%r12d, %r14d
+	jae	74f
+	testl	%r14d, %r14d
+	je	75f
+	movb	$'/', (%rbx)
+	incq	%rbx
+75:	movb	$'.', (%rbx)
+	movb	$'.', 1(%rbx)
+	addq	$2, %rbx
+	incl	%r14d
+	jmp	73b
+74:	movb	$0, (%rbx)
+	leaq	im_rel(%rip), %rsi
+8:	leaq	im_lynroot(%rip), %rdi
+	movl	$1, %edx
+	call	setenv@PLT
+9:	/* the scratch held absolute folders: they must not stay in the image */
+	leaq	im_cwd(%rip), %rdi
+	xorl	%esi, %esi
+	movl	$4096, %edx
+	call	memset@PLT
+	leaq	im_root(%rip), %rdi
+	xorl	%esi, %esi
+	movl	$4096, %edx
+	call	memset@PLT
+	leaq	im_rel(%rip), %rdi
+	xorl	%esi, %esi
+	movl	$4096, %edx
+	call	memset@PLT
+	leaq	lyn_root_buf(%rip), %rdi
+	xorl	%esi, %esi
+	movl	$4096, %edx
+	call	memset@PLT
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+
 	.section .rodata
 	.balign	8
+im_join: .string	"%s/%s"
+im_dot:	.string	"."
+im_lynroot: .string	"LYN_ROOT"
+im_aotcwd: .string	"LYN_AOT_CWD"
 im_part: .string	"%s.part"
 im_torn: .string	"this program is not whole: its file was cut or changed"
 im_large: .string	"cannot make it as one file (step %d)"

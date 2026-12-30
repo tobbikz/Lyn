@@ -15,13 +15,17 @@ lyn contract OLD NEW PROGRAM...  # a used column removed or changed fails, with 
 lyn shrink FILE [TEST...]        # effects that the tests did not use, by function; the heads that --check takes with --yes (docs/SHRINK.md)
 lyn forget PROGRAM SOURCE VALUE  # copies and totals computed from SOURCE, and what it cannot see; erases and computes again with --yes (docs/FORGET.md)
 lyn vote FILE...                 # each vote.* (std/vote.lyn): sources and margin written, the same source twice (docs/VOTE.md)
+lyn --fmt --check FILE|FOLDER    # which .lyn files lyn --fmt would change; writes nothing. 2 when a path could not be checked
+lyn doctor [FILE|A B]            # what Lyn sees of this computer; hashes of variables, never the values (docs/DOCTOR.md)
 lyn handoff [--skip-tests]       # what changed, which tests pass, assumptions, next; facts from commands (docs/HANDOFF.md)
 lyn rehearse FILE                # effects of a watched copy, in order, without doing them (docs/REHEARSE.md)
 lyn learn [N] [--es] [--hint]    # repair a broken program; progress only when it passes (docs/LEARN.md)
 lyn qa -k 553 -t 5 -j 2 tests    # filter by path text, seconds per run, jobs
 lyn qa --changed std/font.lyn    # tests a change of that file can break: lyn affected, then those tests
 lyn qa --mostly 5/4 PATH         # each test 5 times; say how many were right; at least 4
-lyn qa --failed --slowest --repeat 2 --json   # last failures, the ten slowest, each test N times, JSON
+lyn qa --failed --slowest --repeat 2 --json   # last failures, the ten slowest, each test N times, JSON. N>1: a test that changes is unstable, never passed
+lyn report [--save FILE] PROGRAM # version, system, error and a small program with the same error. Nothing is sent (docs/REPORT.md)
+lyn api [--save] FILE            # save the public heads as FILE.api; lyn --check compares them when that file is there (docs/API.md)
 lyn mutate std/font.lyn          # change one operator or condition; name each change no test caught
 lyn affected std/font.lyn        # the tests a change of that file can break
 lyn grep [-ivwnclqhrEFo] [-m N] [-A N] [-B N] [-C N] PATTERN [PATH...]   # -A -B -C and -- between groups as GNU grep
@@ -241,7 +245,7 @@ the text `\0`, the answer is `output differs at byte 2`.
 When none were kept it says `qa: no failures were kept from the last run` and passes.
 `--json` prints one object, `{"passed":1,"failed":1,"runs":2,"ms":3,"jobs":2,"failures":["a/b.lyn"],"why":["[run] exit 0, got:\u000ano"]}`:
 `why` is what each failure gave, in the order of `failures`. `"` and `\` are written `\"` and `\\`, and a byte below 32 `\u00XX`.
-`--repeat N` runs each test N times and stops a test at its first failure. `--slowest` prints the ten slowest tests with their time.
+`--repeat N` with N of 1, or with no `--repeat`, runs each test once and stops a test at its first failure. When N is more than 1, `lyn qa` hands over to `tools/cmd/unstable.lyn`: each round is `lyn qa --json` over the same paths, so jobs, `-k` and `--changed` stay qa's own. `--failed` reads the kept failures once, so the set does not change from round to round. `qa: no tests found` is the same as `lyn qa`. A test that changes is unstable and never passed. A failure is not tried again until it passes. For each unstable test, at most 8, it runs each condition several times: order (alone, and after the real preceding tests of that run), load (alone, and beside other work), time (timeouts, or a clear gap of duration) and system (another TMPDIR, folder and TZ). It names a cause only when the failure counts clearly differ, and it prints those counts. When nothing correlates it says `not found`. Probe runs do not write the kept failures; those are saved at the end. `--slowest` prints the ten slowest tests with their time, and does not replace the kept failures. `--json` keeps qa's object and adds `unstable` and `differ`.
 
 `LYN_OPT=0 lyn FILE` runs a program without the optimizer (`opt.S`, `recs.S`, and lists and texts that only one variable has): the code of `jit.S` as
 `lyn debug` has it, and only the output of the program. It is to compare both, and to go on when the optimizer is wrong; loops take several times as long. It says
@@ -444,9 +448,16 @@ f/main()>U/io{print("hello")}
 ## Commands written in Lyn
 
 `lyn help` lists them: `as build install cat ls cp mv rm mkdir touch head tail wc sort uniq find tree du tee cmp
-pwd which env sleep date echo printf seq basename dirname sh stty tput clear seed gui unpack bench lint rigor affected mutate debate vaccine sabotage reach pocket words contract shrink forget vote try handoff rehearse learn`. Each is one file in `tools/cmd`; a new
+pwd which env sleep date echo printf seq basename dirname sh stty tput clear seed gui unpack bench lint rigor affected mutate debate vaccine sabotage reach pocket words contract shrink forget vote try fmt doctor report api unstable handoff rehearse learn`. Each is one file in `tools/cmd`; a new
 command is a new file, and `lyn NAME` runs it. `lyn help NAME` prints the first `///` lines of that file: its options, and where it is not as GNU
-(`grep -r` does not go into hidden folders). An option they do not know is an error, never ignored. `std/sys.lyn` is the only one that knows the system.
+(`grep -r` does not go into hidden folders), and one example from `std/examples.lyn`. `lyn qa` runs each of those examples in a temp folder; a failing example names the command. `tests/cmd/help_example.lyn` copies `src`, `std` and `tools`, changes the `cat` row so that example fails, runs the same test, and looks that the printed line names the command. That run printed `cat 1|lyn cat: missing-help-example.txt: No such file or directory`. A command with no row is left out. `lyn help cat` printed:
+
+```
+cat [-n] [FILE...]        files one after another; the standard input without FILE or with -
+example: lyn cat a.txt
+```
+
+An option they do not know is an error, never ignored. `std/sys.lyn` is the only one that knows the system.
 
 ```bash
 lyn cat > notes.txt <<'EOF'
