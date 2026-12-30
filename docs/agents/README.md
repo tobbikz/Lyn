@@ -1,6 +1,6 @@
 # Agents
 
-Same language as humans: one `.lyn` surface. Peers speak wire, not chat.
+Same language as humans: one `.lyn` surface. Peers speak wire, not chat. `E540` below is the error for prose or Markdown sent as wire, or for a line that is not a `lyn_intent` envelope ([Errors](../ERRORS.md)).
 
 ```mermaid
 flowchart LR

@@ -28,7 +28,7 @@ Every form of Lyn with one tested example. `tests/dogfood/syntax_reference.lyn` 
 
 ## Reading a file
 
-A line that begins with `//` is a comment, and so is `//` after a statement. One top-level item is one line: `m/`, `i/`, `f/`, `r/`, `e/`. Inside `{` `}` a line break is only space. `lyn --fmt` may change line breaks and indent; it keeps comments.
+A line that begins with `//` is a comment, and so is `//` after a statement. One top-level item is one line: `m/`, `i/`, `f/`, `r/`, `e/`. Inside `{` `}` a line break is only space. `lyn --fmt` changes spaces and indent, and keeps comments and the line breaks between items. It drops empty lines at the end of the file and ends the last line with a line break. `lyn --fmt --compact` drops every empty line.
 
 `:=` makes a name. A second `:=` of the same name in the same function is allowed, and the name then means the new value.
 
@@ -466,7 +466,7 @@ guess
 outside
 ```
 
-A refused text is an `Err`. It is not a path.
+A refused text is an `Err`. It is not a path. [MARKS.md](MARKS.md) says how the marks are made and how they move.
 
 ## When a contract fails
 
