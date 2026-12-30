@@ -1,0 +1,775 @@
+m/shadow_cmd
+i/sys
+i/proc
+i/source
+i/shadow
+/// shadow [-t MS] [-i INPUT] [-o DIFFS] [-k WORD].. OLD NEW [ARG..]   the new version runs beside the old one with the same
+/// arguments and input. Only the old one acts: its output and its exit are this command's own. The old one runs in the
+/// foreground; only the new one is detached. The new one holds a seccomp allow list from the first line of its main, with a
+/// time limit, and what differs is kept in DIFFS, with personal data hidden. docs/SHADOW.md
+f/main()>U/io,fs,ffi{
+  r:=0
+  a:=args()
+  ?len(a)>=2 and get(a,0)=="--keep"{
+    keep(get(a,1))
+    exit(0)
+  }
+  limit:=0-1
+  input_path:=""
+  diffs:=""
+  words:=[]
+  i:=0
+  @i<len(a) and str_find(get(a,i),"-")==0{
+    o:=get(a,i)
+    ?i+1>=len(a){r=sys.fail(str_concat("shadow: ",str_concat(o," needs a value")))}
+    v:=get(a,i+1)
+    ?o=="-t"{
+      limit=need_ms(v)
+    }:{?o=="-i"{
+      input_path=v
+      ?sys.there(input_path)==false{r=sys.fail(str_concat("shadow: there is no ",input_path))}
+    }:{?o=="-o"{diffs=v}:{?o=="-k"{words=push(words,v)}:{r=sys.fail(str_concat("shadow: what is ",o))}}}}
+    i=i+2
+  }
+  ?len(a)-i<2{r=sys.fail("shadow: [-t MS] [-i INPUT] [-o DIFFS] [-k WORD].. OLD NEW [ARG..]")}
+  olds:=get(a,i)
+  news:=get(a,i+1)
+  oldp:=path_full(olds)
+  newp:=path_full(news)
+  more:=[]
+  j:=i+2
+  @j<len(a){
+    more=push(more,get(a,j))
+    j=j+1
+  }
+  %x~join([oldp,newp],more){?bad_arg(x){r=sys.fail("shadow: an argument has a tab or a line end")}}
+  ?bad_arg(diffs) or bad_arg(input_path){r=sys.fail("shadow: an argument has a tab or a line end")}
+  ?sys.there(oldp)==false{r=sys.fail(str_concat("shadow: there is no ",oldp))}
+  ?diffs==""{diffs=str_concat(str_slice(newp,0,str_len(newp)-4),".shadow")}
+  lyn:=sys.full("/proc/self/exe")
+  root:=sys.own_tmp("lyn_shadow")
+  box:=sys.join(root,str_join(["run-",str_int(ffi_int(ffi_sym(0,"getpid"),[])),"-",str_int(now_ms())],""))
+  k:=sys.mkdir(box)
+  ?k!=0{r=sys.fail("shadow: the box did not open")}
+  inn:=sys.below(box,"in")
+  ?input_path!=""{
+    w0:=write_file(inn,read_file(input_path))
+  }:{
+    w0:=write_file(inn,"")
+  }
+  trouble:=""
+  copy:=""
+  ?sys.there(newp)==false{trouble=str_concat("there is no ",newp)}:{
+    newer:=read_file_soft(newp)
+    ?sys.there(newp) and newer=="" and str_len(read_file_soft(newp))==0 and can_read(newp)==false{trouble=str_concat("cannot read ",newp)}:{
+      copy=sys.below(box,sys.base(newp))
+      watched_t:=watched(newer)
+      ?str_contains(watched_t,"lyn_shadow.hold()")==false{
+        trouble="hold() was not inserted: the new one was not run"
+        copy=""
+      }:{
+        w:=write_file(copy,watched_t)
+        mods:=beside(folder_of(newp),newer,box,[])
+        kit:=sys.join(lyn_root(),"std/shadow.lyn")
+        ?sys.there(kit){
+          kt:=str_replace(read_file(kit),"m/shadow","m/lyn_shadow")
+          w=write_file(sys.below(box,"lyn_shadow.lyn"),kt)
+        }:{trouble="there is no std/shadow.lyn"}
+      }
+    }
+  }
+  t0:=now_ms()
+  w:=write_file(sys.below(box,"oldp"),olds)
+  w=write_file(sys.below(box,"newp"),news)
+  w=write_file(sys.below(box,"copy"),copy)
+  w=write_file(sys.below(box,"diffs"),diffs)
+  w=write_file(sys.below(box,"limit"),str_int(limit))
+  w=write_file(sys.below(box,"t0"),str_int(t0))
+  w=write_file(sys.below(box,"words"),str_join(words,"\n"))
+  w=write_file(sys.below(box,"more.n"),str_int(len(more)))
+  mi:=0
+  %m~more{
+    w=write_file(sys.below(box,str_concat("more.",str_int(mi))),m)
+    mi=mi+1
+  }
+  w=write_file(sys.below(box,"trouble"),trouble)
+  kid:=proc.leave([lyn,"shadow","--keep",box],[],sys.below(box,"leave.log"))
+  ?kid<0{
+    w=write_file(sys.below(box,"trouble"),"the new one did not start beside")
+  }
+  old_out:=sys.below(box,"old.out")
+  code:=run_old(join([lyn,oldp],more),inn,old_out)
+  took:=now_ms()-t0
+  w=write_file(sys.below(box,"took"),str_int(took))
+  w=write_file(sys.below(box,"old.code"),str_concat(str_int(code),"\n"))
+  r=sys.put(read_file_soft(old_out))
+  ?kid<0{
+    keep(box)
+  }
+  exit(code)
+}
+f/can_read(p:S)>B/io,ffi{^ffi_int(ffi_sym(0,"access"),[p,4])==0}
+f/path_full(p:S)>S/io{
+  ?sys.there(p){^sys.full(p)}
+  f:=sys.full(sys.folder(p))
+  ?f!="" and sys.there(f){^sys.join(f,sys.base(p))}
+  ^p
+}
+f/need_ms(s:S)>I/io{
+  n:=0
+  #sys.int(s){Some(v)>{n=v} None>{r:=sys.fail(str_concat("shadow: -t is no number: ",s))}}
+  ?n<1{r:=sys.fail("shadow: -t is a time in ms, at least 1")}
+  ^n
+}
+/// the detached child: start the new one, wait until the parent wrote how long the old one took, collect, write the differences
+f/keep(box:Tn[S])>U/io,fs,ffi{
+  b:=box_of(box)
+  oldp:=str_trim(read_file(sys.below(b,"oldp")))
+  newp:=str_trim(read_file(sys.below(b,"newp")))
+  copy:=str_trim(read_file_soft(sys.below(b,"copy")))
+  diffs:=path_of(str_trim(read_file(sys.below(b,"diffs"))))
+  limit:=whole(str_trim(read_file(sys.below(b,"limit"))))
+  t0:=whole(str_trim(read_file(sys.below(b,"t0"))))
+  words:=[]
+  wt:=read_file_soft(sys.below(b,"words"))
+  ?wt!=""{%w~str_split(wt,"\n"){?w!=""{words=push(words,w)}}}
+  more:=[]
+  mn:=whole(str_trim(read_file(sys.below(b,"more.n"))))
+  i:=0
+  @i<mn{
+    more=push(more,read_file(sys.below(b,str_concat("more.",str_int(i)))))
+    i=i+1
+  }
+  trouble:=str_trim(read_file_soft(sys.below(b,"trouble")))
+  inn:=sys.below(b,"in")
+  lyn:=sys.full("/proc/self/exe")
+  neu:=["1",""]
+  started:=false
+  neu_p:=[0-1,0-1,0-1]
+  ?trouble=="" and copy!="" and sys.there(copy){
+    neu_p=start_new(join([lyn,path_of(copy)],more),inn)
+    ?get(neu_p,0)<0{trouble="the new one did not start"}:{started=true}
+  }
+  n:=0
+  @sys.there(sys.below(b,"took"))==false and n<60000{
+    s:=sys.sleep_ms(2)
+    n=n+1
+  }
+  old_out:=read_file_soft(sys.below(b,"old.out"))
+  old_code:=str_trim(read_file_soft(sys.below(b,"old.code")))
+  took:=whole(str_trim(read_file_soft(sys.below(b,"took"))))
+  ?started{
+    ?limit<0{limit=2*took+1000}
+    neu=collect(neu_p,limit)
+  }
+  took2:=now_ms()-t0
+  report:=[str_join(["run at ",str_int(t0)," ms: ",oldp," acted (",str_int(took)," ms); ",newp," in the shadow (",str_int(took2)," ms)"],"")]
+  ?trouble!=""{report=push(report,str_concat("  the new one was not run: ",hide(trouble,words)))}
+  ?started{
+    out:=apart(str_replace(get(neu,1),copy,newp))
+    said:=cap(get(out,0))
+    stopped:=get(neu,0)=="124"
+    failed:=stopped==false and str_find(why_line(said),"lyn: ")==0 and get(neu,0)!=old_code
+    ?stopped{report=push(report,str_join(["  the new one was stopped after ",str_int(limit)," ms: the old one had ended, and did not wait for it"],""))}
+    ?failed{report=push(report,str_concat("  the new one failed: ",hide(why_line(said),words)))}
+    ?stopped==false and get(neu,0)!=old_code{report=push(report,str_join(["  exit: old ",old_code,", new ",get(neu,0)],""))}
+    ?stopped==false and failed==false{%d~lines_apart(old_out,said,words){report=push(report,d)}}
+    %x~drop_first(out){report=push(report,str_concat("  the new one wanted, and did not: ",hide(x,words)))}
+  }
+  ?len(report)==1{report=push(report,"  the same output and exit")}
+  append_diffs(diffs,str_concat(str_join(report,"\n"),"\n"))
+  r:=sys.say(str_join(["lyn shadow: ",str_int(len(report)-1)," lines kept in ",diffs],""))
+  gone:=sys.remove_tree(b)
+}
+f/cap(s:S)>S{
+  ?str_len(s)>1048576{^str_concat(str_slice(s,0,1048576),"\n[cut]")}
+  ^s
+}
+f/append_diffs(path:V[S,path],text:S)>U/io,fs,ffi{
+  lock:=path_of(str_concat(path,".lock"))
+  fd:=ffi_int(ffi_sym(0,"open"),[lock,66,420])
+  ?fd>=0{r:=ffi_call(ffi_sym(0,"flock"),[fd,2])}
+  before:=""
+  ?sys.there(path){before=read_file(path)}
+  w:=write_file(path,str_join([before,text],""))
+  ?fd>=0{
+    r:=ffi_call(ffi_sym(0,"flock"),[fd,8])
+    r=ffi_int(ffi_sym(0,"close"),[fd])
+  }
+}
+f/box_of(p:Tn[S])>V[S,path]{
+  assert(p!="" and str_contains(p,"\n")==false and str_contains(p,"\x00")==false)
+  ^p
+}
+f/path_of(p:Tn[S])>V[S,path]{
+  assert(p!="" and str_contains(p,"\n")==false and str_contains(p,"\x00")==false)
+  ^p
+}
+f/bad_arg(s:S)>B{^str_contains(s,"\t") or str_contains(s,"\n")}
+f/join(a:L[S],b:L[S])>L[S]{
+  out:=a
+  %x~b{out=push(out,x)}
+  ^out
+}
+f/table(a:L[S])>I/io,ffi{
+  t:=ffi_mem((len(a)+1)*8)
+  i:=0
+  %s~a{
+    r:=ffi_put(t,i*8,8,ffi_call(ffi_sym(0,"strdup"),[s]))
+    i=i+1
+  }
+  r:=ffi_put(t,len(a)*8,8,0)
+  ^t
+}
+/// run the old one: stdin from a file, stdout to out, stderr left on stderr
+f/run_old(argv:L[S],inn:S,out:S)>I/io,ffi{
+  tab:=table(argv)
+  infd:=ffi_int(ffi_sym(0,"open"),[inn,0])
+  outfd:=ffi_int(ffi_sym(0,"open"),[out,577,384])
+  ?infd<0 or outfd<0{^1}
+  pid:=ffi_int(ffi_sym(0,"fork"),[])
+  ?pid==0{
+    r:=ffi_int(ffi_sym(0,"dup2"),[infd,0])
+    r=ffi_int(ffi_sym(0,"dup2"),[outfd,1])
+    r=ffi_call(ffi_sym(0,"execvp"),[get(argv,0),tab])
+    r=ffi_call(ffi_sym(0,"_exit"),[127])
+  }
+  r:=ffi_int(ffi_sym(0,"close"),[infd])
+  r=ffi_int(ffi_sym(0,"close"),[outfd])
+  ?pid<0{^127}
+  ^wait_code(pid)
+}
+/// start the new one: stdin from the input file, stdout and stderr in a pipe
+f/start_new(argv:L[S],inn:S)>L[I]/io,ffi{
+  tab:=table(argv)
+  infd:=ffi_int(ffi_sym(0,"open"),[inn,0])
+  p:=ffi_mem(8)
+  ?ffi_int(ffi_sym(0,"pipe"),[p])!=0{^[0-1,0-1,0-1]}
+  rd:=ffi_get(p,0,4)
+  wr:=ffi_get(p,4,4)
+  pid:=ffi_int(ffi_sym(0,"fork"),[])
+  ?pid==0{
+    ign:=ffi_int(ffi_sym(0,"close"),[rd])
+    r:=ffi_int(ffi_sym(0,"dup2"),[infd,0])
+    r=ffi_int(ffi_sym(0,"dup2"),[wr,1])
+    r=ffi_int(ffi_sym(0,"dup2"),[wr,2])
+    r=ffi_call(ffi_sym(0,"execvp"),[get(argv,0),tab])
+    r=ffi_call(ffi_sym(0,"_exit"),[127])
+  }
+  r:=ffi_int(ffi_sym(0,"close"),[wr])
+  ?infd>=0{r=ffi_int(ffi_sym(0,"close"),[infd])}
+  r=ffi_free(p)
+  ?pid<0{^[0-1,0-1,0-1]}
+  ^[pid,0-1,rd]
+}
+f/watched(text:S)>S{
+  t:=source.swap(text,["write_file","http_get"],"lyn_shadow.s_",true)
+  t=source.swap_mod(t,["sys.create","sys.unlink","sys.mkdir","sys.rename","proc.run","proc.start","web.fetch"],"lyn_shadow.s_",true)
+  t=held(t)
+  t=with_fx(t)
+  ^source.taking(t,"lyn_shadow")
+}
+/// insert hold() after the body { of main, not inside @pre{...} or @post{...}
+f/held(text:S)>S{
+  at:=str_find(text,"f/main(")
+  ?at<0{at=str_find(text,".f/main(")}
+  ?at<0{^text}
+  i:=at
+  n:=str_len(text)
+  @i<n and str_slice(text,i,i+1)!="("{i=i+1}
+  ?i>=n{^text}
+  depth:=0
+  going:=true
+  @going and i<n{
+    ch:=str_slice(text,i,i+1)
+    ?ch=="("{depth=depth+1}
+    ?ch==")"{
+      depth=depth-1
+      ?depth==0{going=false}
+    }
+    i=i+1
+  }
+  body:=body_brace(text,i)
+  ?body<0{^text}
+  ^str_join([str_slice(text,0,body+1),"lyn_shadow.hold(); ",str_slice(text,body+1,str_len(text))], "")
+}
+f/body_brace(text:S,from:I)>I{
+  i:=from
+  n:=str_len(text)
+  @i<n{
+    ch:=str_slice(text,i,i+1)
+    ?ch=="{"{
+      pre:=i>=4 and str_slice(text,i-4,i)=="@pre"
+      post:=i>=5 and str_slice(text,i-5,i)=="@post"
+      fuel:=i>=5 and str_slice(text,i-5,i)=="@fuel"
+      ?pre or post or fuel{
+        d:=1
+        i=i+1
+        @i<n and d>0{
+          c:=str_slice(text,i,i+1)
+          ?c=="{"{d=d+1}
+          ?c=="}"{d=d-1}
+          i=i+1
+        }
+      }:{^i}
+    }:{i=i+1}
+  }
+  ^0-1
+}
+f/watched_mod(text:S)>S{
+  t:=source.swap(text,["write_file","http_get"],"lyn_shadow.s_",true)
+  t=source.swap_mod(t,["sys.create","sys.unlink","sys.mkdir","sys.rename","proc.run","proc.start","web.fetch"],"lyn_shadow.s_",true)
+  t=with_fx(t)
+  ^source.taking(t,"lyn_shadow")
+}
+/// add /io,ffi before the body { of each function, not inside @pre, @post or @fuel
+f/with_fx(text:S)>S{
+  out:=[]
+  %raw~str_split(text,"\n"){
+    t:=str_trim(raw)
+    ?(str_find(t,"f/")==0 or str_find(t,".f/")==0) and str_contains(raw,"{"){
+      raw=fx_line(raw)
+    }
+    out=push(out,raw)
+  }
+  ^str_join(out,"\n")
+}
+f/fx_line(raw:S)>S{
+  i:=0
+  n:=str_len(raw)
+  @i<n and str_slice(raw,i,i+1)!="("{i=i+1}
+  ?i>=n{^raw}
+  depth:=0
+  going:=true
+  @going and i<n{
+    ch:=str_slice(raw,i,i+1)
+    ?ch=="("{depth=depth+1}
+    ?ch==")"{
+      depth=depth-1
+      ?depth==0{going=false}
+    }
+    i=i+1
+  }
+  body:=body_brace(raw,i)
+  ?body<0{^raw}
+  head:=chars(raw,0,body)
+  ?str_contains(head,"/io") and str_contains(head,"ffi"){^raw}
+  add:=[]
+  ?str_contains(head,"/io")==false and str_contains(head,",io")==false{add=push(add,"io")}
+  ?str_contains(head,"ffi")==false{add=push(add,"ffi")}
+  ?len(add)==0{^raw}
+  sep:=","
+  mid:=chars(raw,i,body)
+  ?str_contains(mid,"/")==false{sep="/"}
+  at:=body
+  %mark~["@pre","@post","@fuel"]{
+    k:=str_find(mid,mark)
+    ?k>=0 and i+k<at{at=i+k}
+  }
+  ^str_join([chars(raw,0,at),sep,str_join(add,","),chars(raw,at,str_len(raw))], "")
+}
+f/chars(s:S,a:I,b:I)>S{
+  out:=[]
+  i:=a
+  @i<b and i<str_len(s){
+    out=push(out,str_slice(s,i,i+1))
+    i=i+1
+  }
+  ^str_join(out,"")
+}
+f/beside(dir:V[S,path],text:S,box:S,done:L[S])>L[S]/io,fs{
+  out:=done
+  %line~str_split(text,"\n"){
+    t:=str_trim(line)
+    ?str_find(t,"i/")==0{
+      name:=str_concat(str_slice(t,2,str_len(t)),".lyn")
+      ?name!="lyn_shadow.lyn"{
+        m:=sys.below(dir,name)
+        seen:=false
+        %x~out{?x==name{seen=true}}
+        ?seen==false and sys.there(m){
+          out=push(out,name)
+          mt:=read_file(m)
+          w:=write_file(sys.below(box,name),watched_mod(mt))
+          out=beside(dir,mt,box,out)
+        }
+      }
+    }
+  }
+  ^out
+}
+f/folder_of(file:Tn[S])>V[S,path]/io{
+  p:=file
+  ?sys.there(file){p=sys.full(file)}
+  ^sys.folder(p)
+}
+f/collect(p:L[I],ms:I)>L[S]/io,ffi{
+  pid:=get(p,0)
+  fd:=get(p,2)
+  chunks:=[]
+  got:=0
+  t0:=now_ms()
+  late:=false
+  going:=true
+  @going{
+    rest:=ms-(now_ms()-t0)
+    ?ms>0 and rest<=0{
+      late=true
+      going=false
+    }:{
+      wait:=200
+      ?ms>0 and rest<wait{wait=rest}
+      ready:=proc.ready([fd],wait)
+      ?len(ready)>0{
+        buf:=ffi_mem(8193)
+        n:=proc.read(fd,buf,8192)
+        ?n>0{
+          z:=ffi_put(buf,n,1,0)
+          ?got<1048576{
+            chunks=push(chunks,ffi_str(buf))
+            got=got+n
+          }
+        }
+        r:=ffi_free(buf)
+        ?n<=0{going=false}
+      }:{
+        ?proc.alive(pid)==false{going=false}
+      }
+    }
+  }
+  code:=0
+  ?late{
+    k:=proc.stop(pid)
+    code=124
+  }:{code=wait_code(pid)}
+  ign:=proc.close(fd)
+  ^[str_int(code),str_join(chunks,"")]
+}
+f/wait_code(pid:I)>I/io,ffi{
+  st:=ffi_mem(8)
+  r:=ffi_int(ffi_sym(0,"waitpid"),[pid,st,0])
+  v:=ffi_get(st,0,4)
+  r=ffi_free(st)
+  ?v-v/128*128!=0{^128+v-v/128*128}
+  ^v/256
+}
+f/apart(s:S)>L[S]{
+  m:=str_concat("\n",shadow.mark())
+  said:=[]
+  wanted:=[]
+  t:=s
+  k:=str_find(t,m)
+  @k>=0{
+    said=push(said,str_slice(t,0,k))
+    rest:=str_slice(t,k+str_len(m),str_len(t))
+    e:=str_find(rest,"\n")
+    ?e<0{e=str_len(rest)}
+    one:=str_slice(rest,0,e)
+    tab:=str_find(one,"\t")
+    wanted=push(wanted,str_join([str_slice(one,tab+1,str_len(one))," (",str_slice(one,0,tab),")"],""))
+    t=str_slice(rest,e+1,str_len(rest))
+    k=str_find(t,m)
+  }
+  said=push(said,t)
+  out:=[str_join(said,"")]
+  %x~wanted{out=push(out,x)}
+  ^out
+}
+f/lines_apart(a:S,b:S,words:L[S])>L[S]{
+  x:=str_split(a,"\n")
+  y:=str_split(b,"\n")
+  out:=[]
+  n:=len(x)
+  ?len(y)>n{n=len(y)}
+  i:=0
+  @i<n{
+    p:="(nothing)"
+    q:="(nothing)"
+    ?i<len(x){p=get(x,i)}
+    ?i<len(y){q=get(y,i)}
+    ?p!=q{
+      ?len(out)<20{out=push(out,str_join(["  line ",str_int(i+1),": old ",hide(p,words)," / new ",hide(q,words)],""))}
+      ?len(out)==20{out=push(out,"  and more lines that differ")}
+    }
+    i=i+1
+  }
+  ^out
+}
+.f/hide(s:S,words:L[S])>S{
+  t:=s
+  home:=env_get("HOME")
+  ?str_len(home)>1{t=str_replace(t,home,"[home]")}
+  user:=env_get("USER")
+  ?str_len(user)>2{t=str_replace(t,user,"[user]")}
+  t=homes(t)
+  %w~words{?w!=""{t=str_replace(t,w,"[hidden]")}}
+  t=secrets(t)
+  t=tokens(digits(phones(ips(ipv6(mails(t))))))
+  ^t
+}
+f/homes(s:S)>S{
+  t:=s
+  %pre~["/home/","/Users/"]{
+    from:=0
+    k:=str_find(t,pre)
+    @k>=0{
+      e:=k+str_len(pre)
+      @e<str_len(t) and str_contains(" \t\n\"'",str_slice(t,e,e+1))==false{e=e+1}
+      t=str_join([str_slice(t,0,k),"[home]",str_slice(t,e,str_len(t))], "")
+      from=k+6
+      k=str_find(str_slice(t,from,str_len(t)),pre)
+      ?k>=0{k=k+from}
+    }
+  }
+  ^t
+}
+f/listed_key(n:S)>B{
+  ^source.has(["password","passwd","pass","token","secret","name","address","phone","email","mail","key","auth","credential","ssn","pin","pwd"],n)
+}
+f/sens(name:S)>B{
+  n:=str_lower(name)
+  ?listed_key(n){^true}
+  %sep~["_","-","."]{
+    %p~str_split(n,sep){
+      ?p!="" and listed_key(p){^true}
+    }
+  }
+  %w~["password","passwd","token","secret","address","phone","email","credential"]{
+    ?str_len(n)>str_len(w) and str_slice(n,str_len(n)-str_len(w),str_len(n))==w{^true}
+  }
+  ^false
+}
+f/secrets(s:S)>S{
+  t:=s
+  t=kv(t,"=")
+  t=kv(t,":")
+  ^t
+}
+f/kv(s:S,sep:S)>S{
+  out:=[]
+  i:=0
+  from:=0
+  n:=str_len(s)
+  @i<n{
+    ?str_slice(s,i,i+1)==sep{
+      b:=i
+      @b>from and str_slice(s,b-1,b)==" "{b=b-1}
+      key:=b
+      @b>from and (source.letter(str_slice(s,b-1,b)) or str_slice(s,b-1,b)=="\""){b=b-1}
+      name:=str_replace(str_replace(str_trim(str_slice(s,b,key)),"\"","")," ","")
+      ?sens(name){
+        e:=i+1
+        @e<n and str_slice(s,e,e+1)==" "{e=e+1}
+        quoted:=e<n and str_slice(s,e,e+1)=="\""
+        ?quoted{
+          e=e+1
+          @e<n and str_slice(s,e,e+1)!="\""{e=e+1}
+          ?e<n{e=e+1}
+          out=push(out,str_join([str_slice(s,from,i+1),"\"[hidden]\""],""))
+        }:{
+          @e<n and str_contains(" \t\n,}&",str_slice(s,e,e+1))==false{e=e+1}
+          out=push(out,str_join([str_slice(s,from,i+1),"[hidden]"],""))
+        }
+        from=e
+        i=e
+      }:{i=i+1}
+    }:{i=i+1}
+  }
+  out=push(out,str_slice(s,from,n))
+  ^str_join(out,"")
+}
+f/mailish(ch:S)>B{
+  ?ch==""{^false}
+  ?source.letter(ch) or str_contains(".-+%",ch){^true}
+  ^str_code(ch,0)/8>=128
+}
+f/mails(s:S)>S{
+  out:=[]
+  from:=0
+  k:=str_find(s,"@")
+  base:=0
+  @k>=0{
+    at:=base+k
+    b:=at
+    @b>from and mailish(str_slice(s,b-1,b)){b=b-1}
+    e:=at+1
+    @e<str_len(s) and mailish(str_slice(s,e,e+1)){e=e+1}
+    ?b<at and e>at+1 and str_contains(str_slice(s,at+1,e),"."){
+      out=push(out,str_slice(s,from,b))
+      out=push(out,"[e-mail]")
+      from=e
+    }
+    base=at+1
+    k=str_find(str_slice(s,base,str_len(s)),"@")
+  }
+  out=push(out,str_slice(s,from,str_len(s)))
+  ^str_join(out,"")
+}
+f/digit(ch:S)>B{^str_len(ch)==1 and str_contains("0123456789",ch)}
+f/phonech(ch:S)>B{^digit(ch) or str_contains(" -().",ch)}
+f/phones(s:S)>S{
+  out:=[]
+  from:=0
+  i:=0
+  n:=str_len(s)
+  @i<n{
+    ?digit(str_slice(s,i,i+1)) or str_slice(s,i,i+1)=="("{
+      j:=i
+      count:=0
+      @j<n and phonech(str_slice(s,j,j+1)){
+        ?digit(str_slice(s,j,j+1)){count=count+1}
+        j=j+1
+      }
+      ?count>=7 and count<=15 and j-i>=8{
+        out=push(out,str_slice(s,from,i))
+        out=push(out,"[number]")
+        from=j
+        i=j
+      }:{i=i+1}
+    }:{i=i+1}
+  }
+  out=push(out,str_slice(s,from,n))
+  ^str_join(out,"")
+}
+f/digits(s:S)>S{
+  out:=[]
+  from:=0
+  i:=0
+  n:=str_len(s)
+  @i<n{
+    ?digit(str_slice(s,i,i+1)){
+      j:=i
+      count:=0
+      last:=i
+      @j<n and (digit(str_slice(s,j,j+1)) or ((str_slice(s,j,j+1)==" " or str_slice(s,j,j+1)=="-") and j+1<n and digit(str_slice(s,j+1,j+2)))){
+        ?digit(str_slice(s,j,j+1)){
+          count=count+1
+          last=j
+        }
+        j=j+1
+      }
+      ?count>=8{
+        out=push(out,str_slice(s,from,i))
+        out=push(out,"[number]")
+        from=last+1
+      }
+      i=last+1
+    }:{i=i+1}
+  }
+  out=push(out,str_slice(s,from,n))
+  ^str_join(out,"")
+}
+f/hexish(ch:S)>B{^digit(ch) or str_contains("abcdefABCDEF",ch)}
+f/ipv6(s:S)>S{
+  out:=[]
+  i:=0
+  from:=0
+  n:=str_len(s)
+  @i<n{
+    ?hexish(str_slice(s,i,i+1)) or str_slice(s,i,i+1)==":"{
+      j:=i
+      col:=0
+      @j<n and (hexish(str_slice(s,j,j+1)) or str_slice(s,j,j+1)==":"){
+        ?str_slice(s,j,j+1)==":"{col=col+1}
+        j=j+1
+      }
+      ?col>=2 and j-i>=3{
+        out=push(out,str_slice(s,from,i))
+        out=push(out,"[ip]")
+        from=j
+        i=j
+      }:{i=i+1}
+    }:{i=i+1}
+  }
+  out=push(out,str_slice(s,from,n))
+  ^str_join(out,"")
+}
+f/ips(s:S)>S{
+  out:=[]
+  i:=0
+  from:=0
+  n:=str_len(s)
+  @i<n{
+    ?digit(str_slice(s,i,i+1)) and (i==0 or digit(str_slice(s,i-1,i))==false){
+      j:=i
+      dots:=0
+      part:=0
+      going:=true
+      @j<n and going{
+        ch:=str_slice(s,j,j+1)
+        ?digit(ch){
+          part=part+1
+          ?part>3{going=false}:{j=j+1}
+        }:{
+          ?ch=="." and part>0 and dots<3{
+            dots=dots+1
+            part=0
+            j=j+1
+          }:{going=false}
+        }
+      }
+      ?dots==3 and part>0 and part<=3{
+        out=push(out,str_slice(s,from,i))
+        out=push(out,"[ip]")
+        from=j
+        i=j
+      }:{i=i+1}
+    }:{i=i+1}
+  }
+  out=push(out,str_slice(s,from,n))
+  ^str_join(out,"")
+}
+f/tokenish(ch:S)>B{^source.letter(ch) or str_contains("-_",ch)}
+f/tokens(s:S)>S{
+  out:=[]
+  i:=0
+  from:=0
+  n:=str_len(s)
+  @i<n{
+    ?tokenish(str_slice(s,i,i+1)) and (i==0 or tokenish(str_slice(s,i-1,i))==false){
+      j:=i
+      @j<n and tokenish(str_slice(s,j,j+1)){j=j+1}
+      w:=str_slice(s,i,j)
+      hide:=str_len(w)>=20
+      ?str_find(w,"sk-")==0 or str_find(w,"AKIA")==0 or str_find(w,"ghp_")==0 or str_find(w,"xox")==0{hide=true}
+      ?hide{
+        out=push(out,str_slice(s,from,i))
+        out=push(out,"[token]")
+        from=j
+      }
+      i=j
+    }:{i=i+1}
+  }
+  out=push(out,str_slice(s,from,n))
+  ^str_join(out,"")
+}
+f/why_line(s:S)>S{
+  out:=""
+  err:=""
+  %l~str_split(s,"\n"){
+    t:=str_trim(l)
+    ?t!=""{out=t}
+    ?err=="" and str_find(t,"lyn: ")==0{err=t}
+  }
+  ?err!=""{^err}
+  ^out
+}
+f/drop_first(xs:L[S])>L[S]{
+  out:=[]
+  i:=1
+  @i<len(xs){
+    out=push(out,get(xs,i))
+    i=i+1
+  }
+  ^out
+}
+f/whole(s:S)>I{
+  n:=0
+  #sys.int(s){Some(v)>{n=v} None>{n=0}}
+  ^n
+}
+f/lyn_root()>S/io{
+  r:=env_get("LYN_ROOT")
+  ?r!=""{^r}
+  ^str_slice(sys.full("/proc/self/exe"),0,str_find(sys.full("/proc/self/exe"),"/target/"))
+}

@@ -1,0 +1,85 @@
+m/keys
+i/sys
+i/approve
+/// keys approve WHO OP DATA [--file] [--days N] [--date DAY] | keys use OP DATA [--file] [--date DAY] | keys show OP DATA [--file] [--date DAY]
+/// two keys: person:ana or agent:bot approve one operation of those data, until a day; use takes two of them, one of a person
+f/main()>U/io,fs,ffi{
+  r:=0
+  a:=args()
+  ?len(a)<3{r=sys.fail("keys: approve WHO OP DATA [--file] [--days N] [--date DAY], use OP DATA, or show OP DATA")}
+  what:=get(a,0)
+  days:=1
+  as_file:=false
+  clock:=""
+  rest:=[]
+  i:=1
+  @i<len(a){
+    o:=get(a,i)
+    ?o=="--file"{as_file=true}:{?o=="--days"{
+      ?i+1>=len(a){r=sys.fail("keys: --days needs a value")}
+      days=need_days(get(a,i+1))
+      i=i+1
+    }:{?o=="--date"{
+      ?i+1>=len(a){r=sys.fail("keys: --date needs a value")}
+      clock=get(a,i+1)
+      ?approve.day(clock)<0{r=sys.fail(str_concat("keys: --date is no day: ",clock))}
+      i=i+1
+    }:{?str_find(o,"--")==0{r=sys.fail(str_concat("keys: what is ",o))} :{rest=push(rest,o)}}}}
+    i=i+1
+  }
+  now:=approve.today()
+  ?clock!=""{now=approve.day(clock)}
+  ?what=="approve"{
+    ?len(rest)<3{r=sys.fail("keys: approve WHO OP DATA [--file] [--days N] [--date DAY]")}
+    who:=approve.norm(get(rest,0))
+    op:=get(rest,1)
+    data:=get(rest,2)
+    sha:=""
+    ?as_file{
+      sha=approve.print_file(data)
+      ?sha==""{r=sys.fail(str_concat("keys: there is no file ",data))}
+    }:{sha=approve.print_text(data)}
+    why:=approve.give_on(who,op,sha,days,now)
+    ?why!=""{r=sys.fail(str_concat("keys: ",why))}
+    r=sys.line(str_join(["approved by ",who,": ",op," of ",data,", until ",approve.date(now+days)],""))
+    r=sys.line(str_concat("record ",approve.book()))
+  }:{
+    ?what=="use" or what=="show"{
+      ?len(rest)<2{r=sys.fail("keys: use OP DATA or show OP DATA")}
+      op:=get(rest,0)
+      data:=get(rest,1)
+      sha:=""
+      ?as_file{
+        sha=approve.print_file(data)
+        ?sha==""{r=sys.fail(str_concat("keys: there is no file ",data))}
+      }:{sha=approve.print_text(data)}
+      bad:=approve.book_ok(read_book())
+      ?bad!=""{r=sys.fail(str_concat("keys: ",bad))}
+      ?what=="show"{
+        have:=approve.standing_on(read_book(),op,sha,now)
+        %line~have{
+          f:=str_split(line,"\t")
+          r=sys.line(str_join(["approval of ",get(f,1)," on ",get(f,4),", until ",get(f,5)],""))
+        }
+      }:{
+        why:=approve.take_on(op,sha,now)
+        ?str_find(why,"ok\t")!=0{r=sys.fail(str_concat("keys: ",why))}
+        who:=approve.taken_who(why)
+        %id~str_split(who,","){
+          r=sys.line(str_join(["approval of ",id," taken under the lock"],""))
+        }
+        r=sys.line(str_join(["two keys: ",op," may go; taken under the lock: ",who,"; both approvals are written in ",approve.book()," and used up"],""))
+      }
+    }:{r=sys.fail(str_concat("keys: approve, use or show, not ",what))}
+  }
+}
+f/read_book()>S/io,fs{
+  ?sys.there(approve.book())==false{^""}
+  ^read_file(approve.book())
+}
+f/need_days(s:S)>I/io{
+  n:=0
+  #sys.int(s){Some(v)>{n=v} None>{r:=sys.fail(str_concat("keys: --days is no number: ",s))}}
+  ?n<1 or n>3650{r:=sys.fail("keys: --days is from 1 to 3650")}
+  ^n
+}

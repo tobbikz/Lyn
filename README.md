@@ -106,6 +106,11 @@ lyn: E340: `write_file` takes a path, and here it gets what `read_file` brings f
 - [Examples](docs/EXAMPLES.md): the programs of the documents.
 - [Diff](docs/DIFF.md): two versions of one function.
 - [Audit](docs/AUDIT.md): what a program trusts.
+- [Retire](docs/RETIRE.md): functions that nothing calls, and functions not seen in runs.
+- [Names](docs/NAMES.md): one function for what is repeated.
+- [Witness](docs/WITNESS.md): who wrote a function, and which tests approved it.
+- [Shadow](docs/SHADOW.md): the new version beside the old one.
+- [Two keys](docs/TWO_KEYS.md): two approvals for a dangerous operation.
 - [Source](docs/SOURCE.md): a program read as text.
 - [Assembly](docs/ASSEMBLY.md): which assembly moves to Lyn and which stays.
 - [Vote](docs/VOTE.md): a value that several sources agree on.

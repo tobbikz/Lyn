@@ -1,0 +1,104 @@
+// expect: it tells apart nothing calls it and not seen in N days
+// expect: a public function and a name written as a text are uncertain, and a function passed as a value is called
+// expect: it never erases
+// expect: a module whose name is not the file name, a recording of another program, and a failed empty recording
+// expect: recordings that cover fewer than N days are said, and bad --days or a missing --runs folder are refused
+// expect: the program's exit is kept, and .git is not looked at
+// limit: 90
+// #972: a function passed as a value from another module was missed; a module name that was not the file name broke
+// edges; a failed recording with no functions counted as a run; recordings of one program marked every other function.
+m/retire_one
+i/proc
+i/sys
+f/die(what:S,got:S)>U/io{
+  print(str_join(["FAIL ",what,": ",got],""))
+  exit(1)
+}
+f/main()>U/io,fs,ffi{
+  lyn:=sys.full("/proc/self/exe")
+  d:=sys.join(sys.own_tmp("lyn_r1116"),str_int(now_ms()))
+  k:=sys.mkdir(d)
+  code:=sys.join(d,"code")
+  runs:=sys.join(d,"runs")
+  k=sys.mkdir(code)
+  k=sys.mkdir(runs)
+  app:="m/app\ni/lib\nf/used(n:I)>I{^n+1}\nf/rare(n:I)>I{^n*2}\nf/as_value(n:I)>I{^n+3}\nf/apply(f:Fn,n:I)>I{^f(n)}\nf/main()>U/io{\n  n:=used(1)\n  n=apply(as_value,n)\n  ?len(args())>0{n=rare(n)}\n  print(str_int(lib.export(n)))\n}\n"
+  lib:="m/lib\n.f/export(n:I)>I{^n}\n.f/extra(n:I)>I{^n}\nf/hidden_unused(n:I)>I{^chain(n)}\nf/chain(n:I)>I{^n}\nf/on_save(n:I)>I{^n}\nf/table()>L[S]{^[\"on_save\"]}\n"
+  w:=write_file(sys.join(code,"app.lyn"),app)
+  w=write_file(sys.join(code,"lib.lyn"),lib)
+  rec:=proc.run([lyn,"retire","--record",runs,sys.join(code,"app.lyn")],[],"",30000)
+  ?str_contains(get(rec,1),"functions ran")==false{die("--record",get(rec,1))}
+  old:=now_ms()-41*86400000
+  w=write_file(sys.join(runs,str_join(["run-",str_int(old),".trace"],"")),"program\tapp.lyn\nexit\t0\nran\tapp.main\t1\nran\tapp.rare\t1\n")
+  s:=get(proc.run([lyn,"retire","--runs",runs,code],[],"",30000),1)
+  %want~["runs: 2 recorded in ","1 in the last 30 days","nothing calls it: lib.hidden_unused (","nothing calls it: lib.table (","only functions that nothing calls call it: lib.chain (",": called from lib.hidden_unused","not seen in 30 days: app.rare (","it did not run in the 1 recorded runs of the last 30 days (it ran 41 days ago)"]{
+    ?str_contains(s,want)==false{die(str_concat("missing ",want),s)}
+  }
+  %no~[": app.used (",": app.main (",": app.as_value (",": app.apply (","not seen in 30 days: lib.export","nothing calls it: lib.on_save","nothing calls it: lib.extra","nothing calls it: app.as_value"]{
+    ?str_contains(s,no){die(str_concat("it should not say ",no),s)}
+  }
+  s60:=get(proc.run([lyn,"retire","--days","60","--runs",runs,code],[],"",30000),1)
+  ?str_contains(s60,"app.rare"){die("--days 60",s60)}
+  none:=get(proc.run([lyn,"retire",code],[],"",30000),1)
+  ?str_contains(none,"nothing is said of runs")==false or str_contains(none,"not seen"){die("without runs",none)}
+  print("it tells apart nothing calls it and not seen in N days")
+  %want~["nothing calls it here, uncertain: lib.extra (",": it is public, so a program outside these files may call it","nothing calls it here, uncertain: lib.on_save (","its name is written as a text at "]{
+    ?str_contains(s,want)==false{die(str_concat("missing ",want),s)}
+  }
+  print("a public function and a name written as a text are uncertain, and a function passed as a value is called")
+  ?read_file(sys.join(code,"app.lyn"))!=app or read_file(sys.join(code,"lib.lyn"))!=lib{die("a file changed","")}
+  print("it never erases")
+  code2:=sys.join(d,"code2")
+  k=sys.mkdir(code2)
+  w=write_file(sys.join(code2,"app.lyn"),"m/app\ni/tools\nf/apply(f:Fn,n:I)>I{^f(n)}\nf/main()>U/io{\n  print(str_int(apply(tools.as_value,1)))\n}\n")
+  w=write_file(sys.join(code2,"util.lyn"),"m/tools\n.f/as_value(n:I)>I{^n+3}\n.f/idle(n:I)>I{^n}\n")
+  s2:=get(proc.run([lyn,"retire",code2],[],"",30000),1)
+  ?str_contains(s2,"tools.idle")==false{die("module name",s2)}
+  ?str_contains(s2,"nothing calls it: tools.as_value"){die("value from another module",s2)}
+  other:=sys.join(d,"other.lyn")
+  w=write_file(other,"m/other\nf/work(n:I)>I{^n}\nf/main()>U/io{\n  print(str_int(work(1)))\n}\n")
+  rec2:=proc.run([lyn,"retire","--record",runs,other],[],"",30000)
+  scoped:=get(proc.run([lyn,"retire","--runs",runs,code2],[],"",30000),1)
+  ?str_contains(scoped,"not seen"){die("unrelated recording marked functions",scoped)}
+  junk:=sys.join(d,"junk.lyn")
+  w=write_file(junk,"this is not a program\n")
+  badrec:=proc.run([lyn,"retire","--record",runs,junk],[],"",30000)
+  ?get(badrec,0)=="0" or str_contains(get(badrec,1),"it is not kept")==false{die("failed empty recording",get(badrec,1))}
+  print("a module whose name is not the file name, a recording of another program, and a failed empty recording")
+  recent:=sys.join(d,"recent")
+  k=sys.mkdir(recent)
+  rec0:=proc.run([lyn,"retire","--record",recent,sys.join(code,"app.lyn")],[],"",30000)
+  cov:=get(proc.run([lyn,"retire","--runs",recent,"--days","30",code],[],"",30000),1)
+  ?str_contains(cov,"fewer than 30")==false{die("coverage days",cov)}
+  badd:=proc.run([lyn,"retire","--days","no",code],[],"",10000)
+  ?get(badd,0)=="0"{die("bad --days",get(badd,1))}
+  missr:=proc.run([lyn,"retire","--runs"],[],"",10000)
+  ?get(missr,0)=="0"{die("missing --runs",get(missr,1))}
+  nofold:=proc.run([lyn,"retire","--runs",sys.join(d,"nope"),code],[],"",10000)
+  ?get(nofold,0)=="0"{die("missing runs folder",get(nofold,1))}
+  miss:=proc.run([lyn,"retire",sys.join(d,"nope")],[],"",10000)
+  ?get(miss,0)=="0"{die("missing path",get(miss,1))}
+  unk:=proc.run([lyn,"retire","--nope",code],[],"",10000)
+  ?get(unk,0)=="0"{die("unknown option",get(unk,1))}
+  empty:=sys.join(d,"empty")
+  k=sys.mkdir(empty)
+  emp:=get(proc.run([lyn,"retire",empty],[],"",10000),1)
+  ?str_contains(emp,"functions: 0")==false{die("empty folder",emp)}
+  print("recordings that cover fewer than N days are said, and bad --days or a missing --runs folder are refused")
+  diep:=sys.join(d,"die.lyn")
+  w=write_file(diep,"m/die\nf/main()>U/io{\n  print(\"x\")\n  exit(7)\n}\n")
+  rec3:=proc.run([lyn,"retire","--record",runs,diep],[],"",30000)
+  ?get(rec3,0)!="7"{die("exit not kept",get(rec3,0))}
+  git:=sys.join(code,".git")
+  k=sys.mkdir(git)
+  w=write_file(sys.join(git,"hid.lyn"),"m/hid\nf/secret(n:I)>I{^n}\n")
+  gits:=get(proc.run([lyn,"retire",code],[],"",30000),1)
+  ?str_contains(gits,"hid.secret") or str_contains(gits,"secret"){die(".git looked at",gits)}
+  loop:=sys.join(code,"loop")
+  ign:=ffi_call(ffi_sym(0,"symlink"),[code,loop])
+  t0:=now_ms()
+  lp:=proc.run([lyn,"retire",code],[],"",10000)
+  ?now_ms()-t0>8000{die("symlink loop",str_int(now_ms()-t0))}
+  ?get(lp,0)!="0" and str_contains(get(lp,1),"nothing was erased")==false{die("symlink",get(lp,1))}
+  print("the program's exit is kept, and .git is not looked at")
+}

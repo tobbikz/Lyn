@@ -94,6 +94,8 @@
 | `rehearse` | Recorders that stand in for effects in a watched copy, for `lyn rehearse` (#962) — [REHEARSE.md](../docs/REHEARSE.md) |
 | `sabotage` | The calls that fail on purpose in a copy of a program, for `lyn qa --sabotage` — [SABOTAGE.md](../docs/SABOTAGE.md) |
 | `schema` | JSON Schema: what fits comes out as `V` for one use, and what does not is an `Err` that says where (#817) — [VERIFY.md](../docs/VERIFY.md) |
+| `approve` | Two keys for a dangerous operation: two identities, one a person, for that operation and those data, until a day — [TWO_KEYS.md](../docs/TWO_KEYS.md) |
+| `shadow` | What the new version of `lyn shadow` calls: `hold` installs a seccomp allow list; the other functions record an effect and do not act — [SHADOW.md](../docs/SHADOW.md) |
 | `confine` | An allow list of system calls, built here and given to the kernel: a watched copy may read and print, and may not write, send or start another process. `confine.watch` is that list for `lyn diff` (#946) — [WHATIF.md](../docs/WHATIF.md), [DIFF.md](../docs/DIFF.md) |
 | `memory` | What an agent remembers, with where it came from and its mark, and a day when it expires — [REMEMBER.md](../docs/REMEMBER.md) |
 | `source` | A program read from its text: functions, calls, where a value goes, and copies that are watched — [SOURCE.md](../docs/SOURCE.md) |

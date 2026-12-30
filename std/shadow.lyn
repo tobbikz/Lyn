@@ -1,0 +1,167 @@
+m/shadow
+i/sys
+i/http
+/// What the new version of lyn shadow uses (docs/SHADOW.md). hold() is the first thing of its main: it builds a seccomp
+/// allow list and asks the kernel to take it. If the kernel refuses, nothing of the program runs. After that only
+/// reading, printing and the calls the runtime needs are allowed. write_file, http_get and the other calls that
+/// would act go to the functions below: they record what was asked and do nothing.
+
+f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
+f/ci(n:S,a:L)>I/io,ffi{^ffi_int(ffi_sym(0,n),a)}
+f/puti(at:I,off:I,n:I,v:I)>I/io{^ffi_put(at,off,n,v)}
+f/ins(at:I,i:I,code:I,jt:I,jf:I,k:I)>U/io{
+  o:=i*8
+  r:=puti(at,o,2,code)
+  r=puti(at,o+2,1,jt)
+  r=puti(at,o+3,1,jf)
+  r=puti(at,o+4,4,k)
+}
+
+/// the line that lyn shadow takes out of the output of the new one
+.f/mark()>S{^"\x1elyn-shadow\t"}
+f/wanted(at:S,what:S)>I/io{
+  r:=sys.put(str_join(["\n",mark(),at,"\t",what,"\n"],""))
+  ^0
+}
+
+/// syscalls a Lyn program may still make: reading, memory, time, signals of this process, exit. Numbers from
+/// /usr/include/asm/unistd_64.h. fcntl (72) and prlimit64 (302) are looked at apart. Anything else is refused.
+f/allowed()>L[I]{
+  ^[0,3,4,5,6,7,8,9,10,11,12,13,14,15,17,19,21,23,24,25,26,27,28,32,35,39,63,78,79,89,96,97,98,99,100,102,104,107,108,110,111,131,158,186,201,202,204,217,218,219,228,229,230,231,60,262,267,269,271,273,274,318,324,332,334,439]
+}
+
+/// classic BPF: only x86-64; clone3 and openat2 say ENOSYS so libc falls back; prlimit64 only of pid 0;
+/// fcntl only harmless commands; open and openat only to read; write and writev only to stdout and stderr;
+/// then the allow list; else EPERM
+f/filter()>L[I]/io,ffi{
+  allow:=allowed()
+  n:=10+len(allow)*2+5+7+4+4+5+5+1
+  filt:=ffi_mem(n*8)
+  ins(filt,0,32,0,0,4)
+  ins(filt,1,21,1,0,3221225534)
+  ins(filt,2,6,0,0,2147483648)
+  ins(filt,3,32,0,0,0)
+  ins(filt,4,53,0,1,1073741824)
+  ins(filt,5,6,0,0,327681)
+  ins(filt,6,21,0,1,435)
+  ins(filt,7,6,0,0,327718)
+  ins(filt,8,21,0,1,437)
+  ins(filt,9,6,0,0,327718)
+  i:=0
+  %nr~allow{
+    ins(filt,10+i*2,21,0,1,nr)
+    ins(filt,11+i*2,6,0,0,2147418112)
+    i=i+1
+  }
+  at:=10+len(allow)*2
+  deny:=at+30
+  /// prlimit64: args[0] at 16 is the pid; only 0 (this process)
+  ins(filt,at,21,0,4,302)
+  ins(filt,at+1,32,0,0,16)
+  ins(filt,at+2,21,1,0,0)
+  ins(filt,at+3,6,0,0,327681)
+  ins(filt,at+4,6,0,0,2147418112)
+  /// fcntl: args[1] at 24; 0..5 (dup, flags, getlk) and F_DUPFD_CLOEXEC (1030). Not SETLK, F_SETOWN, F_SETSIG, leases
+  ins(filt,at+5,21,0,6,72)
+  ins(filt,at+6,32,0,0,24)
+  ins(filt,at+7,37,1,0,5)
+  ins(filt,at+8,6,0,0,2147418112)
+  ins(filt,at+9,21,1,0,1030)
+  ins(filt,at+10,6,0,0,327681)
+  ins(filt,at+11,6,0,0,2147418112)
+  /// open: args[1] at 24; write, create, truncate, append, tmpfile
+  ins(filt,at+12,21,0,3,2)
+  ins(filt,at+13,32,0,0,24)
+  ins(filt,at+14,69,deny-(at+15),0,4261443)
+  ins(filt,at+15,6,0,0,2147418112)
+  /// openat: args[2] at 32
+  ins(filt,at+16,21,0,3,257)
+  ins(filt,at+17,32,0,0,32)
+  ins(filt,at+18,69,deny-(at+19),0,4261443)
+  ins(filt,at+19,6,0,0,2147418112)
+  /// write: fd 1 or 2
+  ins(filt,at+20,21,0,4,1)
+  ins(filt,at+21,32,0,0,16)
+  ins(filt,at+22,21,1,0,1)
+  ins(filt,at+23,21,0,1,2)
+  ins(filt,at+24,6,0,0,2147418112)
+  /// writev: fd 1 or 2
+  ins(filt,at+25,21,0,4,20)
+  ins(filt,at+26,32,0,0,16)
+  ins(filt,at+27,21,1,0,1)
+  ins(filt,at+28,21,0,1,2)
+  ins(filt,at+29,6,0,0,2147418112)
+  ins(filt,deny,6,0,0,327681)
+  ^[filt,n]
+}
+
+f/fail_closed(why:S)>U/io{
+  r:=sys.say(str_concat("lyn: shadow: ",why))
+  exit(125)
+}
+
+/// close every inherited descriptor past stderr
+f/shut_fds()>U/io,ffi{
+  r:=c("syscall",[436,3,4294967295,0])
+  ?r!=0{
+    i:=3
+    @i<4096{
+      r=ci("close",[i])
+      i=i+1
+    }
+  }
+}
+
+/// first thing of the new version: the kernel takes the filter, or nothing runs. TSYNC when the kernel takes it,
+/// so every thread of this process has the same filter
+.f/hold()>U/io,ffi{
+  shut_fds()
+  built:=filter()
+  filt:=get(built,0)
+  n:=get(built,1)
+  prog:=ffi_mem(16)
+  r:=puti(prog,0,2,n)
+  r=puti(prog,8,8,filt)
+  ?c("prctl",[38,1,0,0,0])!=0{fail_closed("the kernel did not take no-new-privs, so nothing runs")}
+  t:=c("syscall",[317,1,1,prog])
+  ?t!=0{
+    ?c("prctl",[22,2,prog,0,0])!=0{fail_closed("the kernel did not take the filter, so nothing runs")}
+  }
+}
+
+.f/s_write_file(at:S,p:S,s:S)>S/io,fs{
+  r:=wanted(at,str_join(["write_file ",p," (",str_int(str_len(s))," bytes)"],""))
+  ^p
+}
+.f/s_http_get(at:S,url:S)>S/io,net{
+  r:=wanted(at,str_concat("http_get ",url))
+  ^""
+}
+.f/s_create(at:S,path:S,mode:I)>I/io,fs{
+  r:=wanted(at,str_join(["sys.create ",path," ",str_int(mode)],""))
+  ^0-1
+}
+.f/s_unlink(at:S,path:S)>B/io,fs{
+  r:=wanted(at,str_concat("sys.unlink ",path))
+  ^false
+}
+.f/s_mkdir(at:S,path:S)>I/io,fs{
+  r:=wanted(at,str_concat("sys.mkdir ",path))
+  ^0-1
+}
+.f/s_rename(at:S,a:S,b:S)>B/io,fs{
+  r:=wanted(at,str_join(["sys.rename ",a," ",b],""))
+  ^false
+}
+.f/s_run(at:S,argv:L[S],env:L[S],input:S,ms:I)>L[S]/io{
+  r:=wanted(at,str_concat("proc.run ",str_join(argv," ")))
+  ^["-1",""]
+}
+.f/s_start(at:S,argv:L[S],env:L[S],mode:I)>L[I]/io{
+  r:=wanted(at,str_concat("proc.start ",str_join(argv," ")))
+  ^[0-1,0-1,0-1]
+}
+.f/s_fetch(at:S,method:S,url:S,heads:L[S],body:S,ms:I)>Result[Page,S]/io,net{
+  r:=wanted(at,str_join(["web.fetch ",method," ",url],""))
+  ^Err("shadow: web.fetch was not done")
+}

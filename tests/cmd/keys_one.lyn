@@ -1,0 +1,154 @@
+// expect: the same identity cannot approve twice, and person: Ana is person:ana
+// expect: an approval is only for that operation and those data, and it expires
+// expect: both approvals are written in the record, and use takes them under the lock
+// expect: LYN_DATE does not revive an approval, and a program asks with the clock
+// expect: file data and text data are apart, a missing file fails, and a directory is not a file
+// expect: a newline in an identity or an operation is refused, unknown options fail, and check is not a command
+// expect: two agents are not enough, and two approvals at the same time leave one
+// limit: 90
+// #971: a newline in an identity forged a record line; LYN_DATE revived expired approvals; a missing file became text;
+// mkdir lock stayed after a crash. Two keys, one a person, for that operation and those data, until a day.
+m/keys_one
+i/proc
+i/sys
+i/approve
+f/wait_one(p:L[I])>L[S]/io,ffi{
+  pid:=get(p,0)
+  fd:=get(p,2)
+  chunks:=[]
+  going:=true
+  @going{
+    ready:=proc.ready([fd],200)
+    ?len(ready)>0{
+      buf:=ffi_mem(8193)
+      n:=proc.read(fd,buf,8192)
+      ?n>0{
+        z:=ffi_put(buf,n,1,0)
+        chunks=push(chunks,ffi_str(buf))
+      }
+      r:=ffi_free(buf)
+      ?n<=0{going=false}
+    }:{
+      ?proc.alive(pid)==false{going=false}
+    }
+  }
+  ign:=proc.close(fd)
+  ign=proc.close(get(p,1))
+  st:=ffi_mem(8)
+  r:=ffi_int(ffi_sym(0,"waitpid"),[pid,st,0])
+  v:=ffi_get(st,0,4)
+  r=ffi_free(st)
+  code:=v/256
+  ?v-v/128*128!=0{code=128+v-v/128*128}
+  ^[str_int(code),str_join(chunks,"")]
+}
+f/run(lyn:S,env:L[S],a:L[S])>L[S]/io{
+  argv:=[lyn,"keys"]
+  %x~a{argv=push(argv,x)}
+  ^proc.run(argv,env,"",20000)
+}
+f/die(what:S,got:S)>U/io{
+  print(str_join(["FAIL ",what,": ",got],""))
+  exit(1)
+}
+f/main()>U/io,fs,ffi{
+  lyn:=sys.full("/proc/self/exe")
+  d:=sys.join(sys.own_tmp("lyn_k1116"),str_int(now_ms()))
+  k:=sys.mkdir(d)
+  book:=sys.join(d,"book")
+  rows:=sys.join(d,"rows.csv")
+  w:=write_file(rows,"id\n1\n2\n")
+  env:=[str_concat("LYN_KEYS=",book)]
+  late:=[str_concat("LYN_KEYS=",book),"LYN_DATE=2099-01-01"]
+  a1:=run(lyn,env,["approve","person:ana","erase",rows,"--days","2","--date","2027-01-10"])
+  ?get(a1,0)!="0" or str_contains(get(a1,1),"until 2027-01-12")==false{die("approve",get(a1,1))}
+  a2:=run(lyn,env,["approve","person:ana","erase",rows,"--date","2027-01-10"])
+  ?get(a2,0)=="0" or str_contains(get(a2,1),"cannot approve twice")==false{die("twice",get(a2,1))}
+  a2b:=run(lyn,env,["approve","person:Ana","erase",rows,"--date","2027-01-10"])
+  ?get(a2b,0)=="0" or str_contains(get(a2b,1),"cannot approve twice")==false{die("Ana",get(a2b,1))}
+  a2c:=run(lyn,env,["approve","person: ana","erase",rows,"--date","2027-01-10"])
+  ?get(a2c,0)=="0" or str_contains(get(a2c,1),"cannot approve twice")==false{die("space",get(a2c,1))}
+  a3:=run(lyn,env,["approve","ana","erase",rows,"--date","2027-01-10"])
+  ?get(a3,0)=="0"{die("no kind",get(a3,1))}
+  print("the same identity cannot approve twice, and person: Ana is person:ana")
+  a4:=run(lyn,env,["approve","agent:bot","drop",rows,"--date","2027-01-10"])
+  a5:=run(lyn,env,["approve","agent:bot","erase","other data","--date","2027-01-10"])
+  c1:=run(lyn,env,["use","erase",rows,"--date","2027-01-10"])
+  ?get(c1,0)=="0" or str_contains(get(c1,1),"1 approval of erase")==false{die("another op or data counted",get(c1,1))}
+  a6:=run(lyn,env,["approve","agent:bot","erase",rows,"--date","2027-01-10"])
+  ?get(a6,0)!="0"{die("agent",get(a6,1))}
+  print("an approval is only for that operation and those data, and it expires")
+  c2:=run(lyn,env,["use","erase",rows,"--date","2027-01-10"])
+  s2:=get(c2,1)
+  ?get(c2,0)!="0" or str_contains(s2,"taken under the lock")==false or str_contains(s2,"person:ana")==false or str_contains(s2,"agent:bot")==false{die("two keys",s2)}
+  rec:=read_file(book)
+  ?str_contains(rec,"used\tperson:ana,agent:bot\terase\t")==false{die("record",rec)}
+  c3:=run(lyn,env,["use","erase",rows,"--date","2027-01-10"])
+  ?get(c3,0)=="0"{die("used twice",get(c3,1))}
+  print("both approvals are written in the record, and use takes them under the lock")
+  b1:=run(lyn,env,["approve","person:luis","erase",rows,"--days","2","--date","2027-01-10"])
+  b2:=run(lyn,env,["approve","person:eva","erase",rows,"--days","2","--date","2027-01-10"])
+  c4:=run(lyn,late,["use","erase",rows,"--date","2027-01-13"])
+  ?get(c4,0)=="0" or str_contains(get(c4,1),"0 approval")==false{die("expiry",get(c4,1))}
+  still:=run(lyn,late,["show","erase",rows,"--date","2027-01-12"])
+  ?str_contains(get(still,1),"person:luis")==false{die("LYN_DATE revived or last day lost",get(still,1))}
+  print("LYN_DATE does not revive an approval, and a program asks with the clock")
+  gone:=sys.unlink(book)
+  f1:=run(lyn,env,["approve","person:ana","erase",rows,"--file","--date","2027-01-10"])
+  t1:=run(lyn,env,["approve","agent:bot","erase",rows,"--date","2027-01-10"])
+  mix:=run(lyn,env,["use","erase",rows,"--file","--date","2027-01-10"])
+  ?get(mix,0)=="0"{die("file hash counted as text",get(mix,1))}
+  missf:=run(lyn,env,["approve","person:bea","erase",sys.join(d,"no.csv"),"--file"])
+  ?get(missf,0)=="0" or str_contains(get(missf,1),"there is no file")==false{die("missing file",get(missf,1))}
+  dirf:=run(lyn,env,["approve","person:bea","erase",d,"--file"])
+  ?get(dirf,0)=="0"{die("directory as file",get(dirf,1))}
+  print("file data and text data are apart, a missing file fails, and a directory is not a file")
+  nl:=run(lyn,env,["approve","person:bea","er\nase",rows,"--date","2027-01-10"])
+  ?get(nl,0)=="0"{die("newline op",get(nl,1))}
+  nli:=run(lyn,env,["approve","person:bea\nagent:x","erase",rows,"--date","2027-01-10"])
+  ?get(nli,0)=="0"{die("newline identity",get(nli,1))}
+  unk:=run(lyn,env,["approve","person:bea","erase",rows,"--nope"])
+  ?get(unk,0)=="0"{die("unknown option",get(unk,1))}
+  d0:=run(lyn,env,["approve","person:bea","erase",rows,"--days","0"])
+  ?get(d0,0)=="0"{die("days 0",get(d0,1))}
+  dbig:=run(lyn,env,["approve","person:bea","erase",rows,"--days","4000"])
+  ?get(dbig,0)=="0"{die("days 4000",get(dbig,1))}
+  chk:=run(lyn,env,["check","erase",rows])
+  ?get(chk,0)=="0" or str_contains(get(chk,1),"use")==false{die("check",get(chk,1))}
+  print("a newline in an identity or an operation is refused, unknown options fail, and check is not a command")
+  gone=sys.unlink(book)
+  g1:=run(lyn,env,["approve","agent:a","erase",rows,"--date","2027-01-10"])
+  g2:=run(lyn,env,["approve","agent:b","erase",rows,"--date","2027-01-10"])
+  c6:=run(lyn,env,["use","erase",rows,"--date","2027-01-10"])
+  ?get(c6,0)=="0" or str_contains(get(c6,1),"at least one person")==false{die("person",get(c6,1))}
+  gone=sys.unlink(book)
+  p1:=proc.start([lyn,"keys","approve","person:bea","race",rows,"--days","2","--date","2027-01-10"],env,1)
+  p2:=proc.start([lyn,"keys","approve","person:bea","race",rows,"--days","2","--date","2027-01-10"],env,1)
+  w1:=wait_one(p1)
+  w2:=wait_one(p2)
+  ok:=0
+  twice:=0
+  ?get(w1,0)=="0"{ok=ok+1}
+  ?get(w2,0)=="0"{ok=ok+1}
+  ?str_contains(get(w1,1),"cannot approve twice"){twice=twice+1}
+  ?str_contains(get(w2,1),"cannot approve twice"){twice=twice+1}
+  ?ok!=1 or twice!=1{die("concurrent",str_join([get(w1,1)," / ",get(w2,1)],""))}
+  prog:=sys.join(d,"wipe.lyn")
+  w=write_file(prog,"m/wipe\ni/approve\nf/main()>U/io,fs{\n  approve.ask(\"wipe\",\"all\")\n  print(\"wiped\")\n}\n")
+  gone=sys.unlink(book)
+  pr1:=proc.run([lyn,prog],late,"",20000)
+  ?get(pr1,0)=="0" or str_contains(get(pr1,1),"wiped"){die("program without keys",get(pr1,1))}
+  today:=approve.date(approve.today())
+  h1:=run(lyn,env,["approve","person:ana","wipe","all"])
+  h2:=run(lyn,env,["approve","agent:bot","wipe","all"])
+  ?get(h1,0)!="0" or get(h2,0)!="0"{die("wipe approve",str_join([get(h1,1),get(h2,1)],""))}
+  pr2:=proc.run([lyn,prog],late,"",20000)
+  ?get(pr2,0)!="0" or str_contains(get(pr2,1),"wiped")==false{die("program with keys",get(pr2,1))}
+  pr3:=proc.run([lyn,prog],late,"",20000)
+  ?get(pr3,0)=="0" or str_contains(get(pr3,1),"wiped"){die("used approvals ran again",get(pr3,1))}
+  ?today==""{die("today","")}
+  w=write_file(book,"not a record line\n")
+  badb:=run(lyn,env,["show","erase",rows,"--date","2027-01-10"])
+  ?get(badb,0)=="0"{die("malformed book",get(badb,1))}
+  print("two agents are not enough, and two approvals at the same time leave one")
+}
