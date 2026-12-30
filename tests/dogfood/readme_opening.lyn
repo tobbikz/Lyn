@@ -12,6 +12,8 @@
 // The compile diagram sat on the README. It belongs on docs/core/README.md, which already says what runs.
 // #1169: the start page carried a long Install. It has one short section for Linux, one for Windows, and macOS as planned.
 // Compile & run and Layout sat on the README. They belong on docs/core/README.md.
+// #1171: What ships, the clone commands, the vault list, and Performance sat on the README.
+// What ships belongs on Core. The vault list is not for a clone. Performance belongs on docs/BENCHMARKS.md.
 m/readme_opening
 i/proc
 i/sys
@@ -29,9 +31,9 @@ f/digit_percent(s:S)>I{
   ^k
 }
 
-/// The text before What ships is the first screen.
+/// The text before Agents is the first screen.
 f/first_screen(s:S)>S{
-  k:=str_find(s,"\n## What ships")
+  k:=str_find(s,"\n## Agents")
   ?k<0{^s}
   ^str_slice(s,0,k)
 }
@@ -59,6 +61,11 @@ f/main()>U/io,fs,ffi{
   ?str_contains(readme,"## Install (easy)"){bad=bad+1 print("FAIL README still carries Install")}
   ?str_contains(readme,"## Compile & run"){bad=bad+1 print("FAIL README still carries Compile")}
   ?str_contains(readme,"## Layout"){bad=bad+1 print("FAIL README still carries Layout")}
+  ?str_contains(readme,"## What ships"){bad=bad+1 print("FAIL README still carries What ships")}
+  ?str_contains(readme,"## What a clone can run"){bad=bad+1 print("FAIL README still carries the clone commands")}
+  ?str_contains(readme,"## Not in this repository"){bad=bad+1 print("FAIL README still carries the vault list")}
+  ?str_contains(readme,"## Performance"){bad=bad+1 print("FAIL README still carries Performance")}
+  ?str_contains(readme,"docs/BENCHMARKS.md")==false{bad=bad+1 print("FAIL glossary does not link the benchmarks page")}
   ?str_contains(readme,"## Syntax"){bad=bad+1 print("FAIL README still carries the syntax table")}
   ?str_contains(readme,"src/front fe.S"){bad=bad+1 print("FAIL README still carries the compile diagram")}
   ?str_contains(readme,"machine code in the process"){bad=bad+1 print("FAIL README still carries the compile diagram")}
@@ -106,6 +113,17 @@ f/main()>U/io,fs,ffi{
     ?str_contains(core,"## Compile & run")==false{bad=bad+1 print("FAIL core page does not carry Compile")}
     ?str_contains(core,"## Layout")==false{bad=bad+1 print("FAIL core page does not carry Layout")}
     ?str_contains(core,"hello from lyn")==false{bad=bad+1 print("FAIL core page does not paste what hello printed")}
+    ?str_contains(core,"## What ships")==false{bad=bad+1 print("FAIL core page does not carry What ships")}
+  }
+  bench_path:=sys.join(root,"docs/BENCHMARKS.md")
+  ?file_exists(bench_path)==false{
+    bad=bad+1 print("FAIL docs/BENCHMARKS.md is missing")
+  }:{
+    bench:=read_file(bench_path)
+    ?str_contains(bench,"art/speed.gif")==false{bad=bad+1 print("FAIL benchmarks page does not show the overview GIF")}
+    ?str_contains(bench,"art/speed-01.gif")==false{bad=bad+1 print("FAIL benchmarks page does not show the first three-test GIF")}
+    ?str_contains(bench,"art/speed-12.gif")==false{bad=bad+1 print("FAIL benchmarks page does not show the last GIF")}
+    ?str_contains(bench,"643.2 ms")==false{bad=bad+1 print("FAIL benchmarks page does not paste the overview sum")}
   }
   syntax_path:=sys.join(root,"docs/SYNTAX.md")
   ?file_exists(syntax_path)==false{
@@ -143,7 +161,7 @@ f/main()>U/io,fs,ffi{
     }
   }
   ?str_contains(readme,"corpus/hello.lyn"){bad=bad+1 print("FAIL README still uses corpus/hello.lyn")}
-  ?str_contains(readme,"examples/hello.lyn")==false{bad=bad+1 print("FAIL README does not use examples/hello.lyn")}
+  ?str_contains(readme,"examples/hello.lyn")==false and str_contains(read_file(sys.join(root,"docs/core/README.md")),"examples/hello.lyn")==false{bad=bad+1 print("FAIL README and the core page do not use examples/hello.lyn")}
   hello:=sys.join(root,"examples/hello.lyn")
   ?file_exists(hello)==false{
     bad=bad+1 print("FAIL examples/hello.lyn is missing")

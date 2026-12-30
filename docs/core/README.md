@@ -59,3 +59,14 @@ flowchart TB
   Lang[src/lang .lyn] --> Host
   Std[std] --> FE
 ```
+
+## What ships
+
+| Pillar | Reality |
+|--------|---------|
+| **Language** | `.lyn` → parse → check → machine code. `wrapping_add`, `wrapping_sub` and `wrapping_mul` wrap; `+` still gives `E513` |
+| **Law** | Effects · `@pre/@post/@fuel` · E### · epistemic lattice |
+| **Wire** | `lyn harness` INTENT · prose → **E540** · fleets |
+| **Runtime** | Asm FE (`src/front` · `src/host`) — **no** Rust under `crates/` (**F-ASM-99**). Memory is collected: [MEMORY.md](../MEMORY.md) |
+| **Network** | TCP, framing, TLS, HTTP in `std/`. The kernel keeps the drivers: [NETWORK.md](../NETWORK.md) |
+| **Lower** | `lyn file` in the process · `--aot` one file · what cannot be compiled is an error, never a slower way |
