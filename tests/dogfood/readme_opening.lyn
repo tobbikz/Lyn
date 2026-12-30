@@ -6,6 +6,7 @@
 // The opening then named the marks as if they were the language.
 // Core and Limits sat on the first screen. They belong in docs/core/README.md and docs/limits/README.md, and the glossary points there.
 // The marks paragraph, the release line, and the Try it block sat on the first screen. The start block is lyn new.
+// The start commands and the demo notes sat open on the first screen.
 m/readme_opening
 i/proc
 i/sys
@@ -51,6 +52,10 @@ f/main()>U/io,fs,ffi{
   ?str_contains(screen,"**Try it"){bad=bad+1 print("FAIL opening still carries the Try it block")}
   ?str_contains(screen,"lyn new hello")==false{bad=bad+1 print("FAIL opening does not create a project")}
   ?str_contains(screen,"hello, world")==false{bad=bad+1 print("FAIL opening does not paste what the new project printed")}
+  ?str_contains(screen,"<details>")==false{bad=bad+1 print("FAIL opening does not hide the start commands")}
+  ?str_contains(screen,"Copy this block."){bad=bad+1 print("FAIL opening still shows the copy sentence")}
+  ?str_contains(screen,"types three commands"){bad=bad+1 print("FAIL opening still explains the demo")}
+  ?str_contains(screen,"No Lyn yet?"){bad=bad+1 print("FAIL opening still carries the install sentence")}
   ?str_contains(screen,"**Core.**"){bad=bad+1 print("FAIL opening still carries the Core paragraph")}
   ?str_contains(screen,"**Limits.**"){bad=bad+1 print("FAIL opening still carries the Limits paragraph")}
   ?str_contains(screen,"## Glossary")==false{bad=bad+1 print("FAIL opening does not have a glossary")}

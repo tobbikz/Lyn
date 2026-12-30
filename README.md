@@ -15,7 +15,10 @@ Lyn is a language. You write a program in `.lyn` files: functions, records, enum
 - [Roadmap](docs/ROADMAP.md): domains and what is still open.
 - [Profiles](docs/PROFILES.md): what `--check`, a run, and `--aot` keep.
 
-Copy this block. On GitHub, the block has a copy button. `lyn build` needs a Lyn already on the PATH.
+<details>
+<summary>Start</summary>
+
+`lyn build` needs a Lyn already on the PATH. On GitHub, the block below has a copy button.
 
 ```bash
 git clone https://github.com/tobbikz/Lyn.git && cd Lyn
@@ -28,40 +31,9 @@ cd hello
 
 `lyn new hello` wrote `README.md`, `main.lyn`, `src/greet.lyn`, `tests/greet.lyn`, and `tools/hello.lyn`. The run printed `hello, world`. The check printed `check ok`.
 
+</details>
+
 ![A terminal demo of real lyn commands](docs/art/check.gif)
-
-`docs/art/check.gif` types three commands. The lines under them are what `target/debug/lyn` printed, from the repository root. The first runs a contract, a list, and a map. `map_set` leaves the old map as it was: the run printed `Some(0)`, then `Some(1)`. The second refuses a path that came from outside. The third lets a clean name through.
-
-```bash
-target/debug/lyn examples/show.lyn
-# 100
-# 50
-# 3
-# Some(0)
-# Some(1)
-# 9
-target/debug/lyn --check examples/tainted_path.lyn
-# lyn: E340: `read_file` takes a path, ...
-target/debug/lyn examples/first_minute.lyn
-# /tmp/notes
-# ok
-```
-
-The GIF is drawn from that output, in the palette of [docs/art/README.md](docs/art/README.md). It is not a screen capture. The frames were written as PNG and joined with:
-
-```bash
-ffmpeg -framerate 12 -i f%03d.png -vf "split[s0][s1];[s0]palettegen=max_colors=16[p];[s1][p]paletteuse" docs/art/check.gif
-```
-
-A value from outside, the check that refuses it, the verifier, and a binary. `examples/tainted_path.lyn` passes `infer` to `read_file`. From the repository root, with the binary of `main` 5ea408a:
-
-```text
-lyn: E340: `read_file` takes a path, and here it gets what `infer` guesses in tainted_path.main at examples/tainted_path.lyn:3: a function that looks at it first, and whose head says >V[S,path], can let it in (in fn tainted_path.main) at examples/tainted_path.lyn:4
-```
-
-The line is 4. The mark is the text `infer` guessed. It failed because `read_file` takes a path. The fix is a function that looks at the text and whose head says `>V[S,path]`, as `as_path` does in `examples/first_minute.lyn`. That program printed `/tmp/notes` and `ok`. `lyn --aot examples/first_minute.lyn -o /tmp/first_minute` wrote a binary of 628112 bytes, and the binary printed the same two lines.
-
-No Lyn yet? [Install](#install-easy) first. The [glossary](#glossary) points at the other pages.
 
 ---
 
