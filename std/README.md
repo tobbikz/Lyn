@@ -1,64 +1,106 @@
 # std — optional kits
 
+## Text and files
+
 | Module | Role |
 |--------|------|
-| `ai` | A question to a model of language; its answer is `Inf` |
-| `big` | Big numbers for keys and signatures |
-| `cache` | Values that end after a time (#819) |
-| `cff` | PostScript outlines in a CFF or CFF2 table, for `font` |
-| `cli` | Typed `print_result` JSONL (#529) |
-| `contract` | The form of data between teams: `contract.rows` gives the rows or stops where the data break it — [CONTRACT.md](../docs/CONTRACT.md) |
 | `csv` | Comma separated values, as spreadsheets write them |
-| `debate` | Two functions compute the same; when they do not agree the program stops and shows both, with the margin written in the code — [DEBATE.md](../docs/DEBATE.md) |
-| `deflate` | Makes gzip and DEFLATE: `deflate.gzip(at,n)`, `deflate.raw`, `deflate.gzip_text(s)`; `deflate.state()` to reuse one (#816) |
-| `dns` | The addresses of a name, from `/etc/hosts` and then the servers of `/etc/resolv.conf` |
 | `edit` | The text being edited: caret, selection, undo, words, mouse, and painting |
-| `font` | TrueType and PostScript outlines, for the letters of a window |
 | `fs` | `ensure_dir` and path helpers (#526) |
-| `gui` | Desktop GUI canvas primitives — [#531](https://github.com/tobbikz/Lyn/issues/531) · [GUI_BAR.md](../docs/GUI_BAR.md) |
-| `hash` | `sha256`, `sha384`, `sha512`, `sha1` and `md5` |
-| `host` | The interface host: drawing, hover, focus, scroll, and text editing |
-| `http` | One HTTP request on a connection that is already open |
-| `ip` | Addresses in numbers: `ip.parse` and `ip.place` |
-| `jwt` | JWT HS256 and random tokens. Own cryptography, no outside review (#820) |
-| `keys` | The names of the keys, the same on each system |
-| `link` | A local socket between a program and the interface host |
-| `net` | TCP connections with a time limit, and a reader of lines |
 | `num` | A text that is a number: `sys.int` and `sys.float` read it here |
-| `omap` | A map ordered by its names: `put` `value` `remove`, `names` sorted, `first` `last` `after` `before` `between` in O(log n) (#814) |
-| `pack` | Opens tar (with gzip, bzip2, zstd, xz), zip and `.deb`; `pack.bytes(kind,at,n)` opens gzip or DEFLATE in memory |
 | `pattern` | Whether a text has a pattern, and where |
-| `pqc` | ML-KEM-1024, ML-DSA-87, and SLH-DSA-SHA2-128s |
-| `proc` | Programs that keep running beside this one, started without a shell |
-| `qamade` | A test that writes a file with `lyn --aot` and runs it |
+| `str` | `letter(s,i)` — the number of the letter at byte i; `i_str` / `print_i` — safe int printing (#524) |
+| `sys` | Files, folders and streams; `sys.int(s)` and `sys.float(s)`: the number that a text is, or `None` |
+| `toml` | Settings files in TOML, read into the same shape as JSON |
+| `unicode` | Unicode 16.0: `category`, `ccc`, `upper` `lower` `title` `fold` (full, with `ß` and final `Σ`), `nfc` `nfd` `nfkc` `nfkd` (#821) |
+| `unicode_data` | The Unicode 16.0 data that `unicode` reads. Do not change it by hand |
+| `xml` | XML 1.0 that checks it is well formed, with the DTD inside: `read` gives a `Node`, `attr` `child` `children`; UTF-8 only, no other files, no namespaces (#818) |
+| `yaml` | YAML 1.2 to JSON text: `json(text)` one document, `docs(text)` all of them; `Err` with line and column, never a wrong value (#818) |
+
+## Data
+
+| Module | Role |
+|--------|------|
+| `cache` | Values that end after a time (#819) |
+| `omap` | A map ordered by its names: `put` `value` `remove`, `names` sorted, `first` `last` `after` `before` `between` in O(log n) (#814) |
 | `queue` | A queue of anything, first in first out: `put(q,[x])` `front` `pop` `take` `size`; it gives memory back (#814) |
 | `rate` | At most so many calls inside a window of milliseconds (#819) |
 | `retry` | Try again, with a wait that doubles (#819) |
-| `sabotage` | The calls that fail on purpose in a copy of a program, for `lyn qa --sabotage` — [SABOTAGE.md](../docs/SABOTAGE.md) |
-| `scram` | Proves a password without sending it |
 | `set` | A set of texts: `add` `remove` `has` `size` `names`, `union` `intersection` `difference` `subset` `same` (#814) |
-| `source` | A program read from its text: functions, calls, where a value goes, and copies that are watched — [SOURCE.md](../docs/SOURCE.md) |
-| `str` | `letter(s,i)` — the number of the letter at byte i; `i_str` / `print_i` — safe int printing (#524) |
-| `sys` | Files, folders and streams; `sys.int(s)` and `sys.float(s)`: the number that a text is, or `None` |
+
+## Network
+
+| Module | Role |
+|--------|------|
+| `dns` | The addresses of a name, from `/etc/hosts` and then the servers of `/etc/resolv.conf` |
+| `http` | One HTTP request on a connection that is already open |
+| `ip` | Addresses in numbers: `ip.parse` and `ip.place` |
+| `link` | A local socket between a program and the interface host |
+| `net` | TCP connections with a time limit, and a reader of lines |
 | `tls` | TLS, the client side: 1.3, and 1.2 for a server that has nothing newer |
-| `toml` | Settings files in TOML, read into the same shape as JSON |
+| `web` | One request to an address, with the certificate checked when it is `https` |
+| `x509` | Certificates: reads them, and says whether a chain ends in one this system trusts |
+
+## Window
+
+| Module | Role |
+|--------|------|
+| `cff` | PostScript outlines in a CFF or CFF2 table, for `font` |
+| `font` | TrueType and PostScript outlines, for the letters of a window |
+| `gui` | Desktop GUI canvas primitives — [#531](https://github.com/tobbikz/Lyn/issues/531) · [GUI_BAR.md](../docs/GUI_BAR.md) |
+| `host` | The interface host: drawing, hover, focus, scroll, and text editing |
+| `ui` | Own-drawn kit: title bar, buttons, field, tabs, rows, popup, status |
+| `w32` | The windows of Windows, for `win` |
+| `win` | A desktop window drawn by Lyn: its own pixels, letters, and events |
+| `x11` | The Linux screen, spoken to directly |
+
+## Terminal
+
+| Module | Role |
+|--------|------|
+| `cli` | Typed `print_result` JSONL (#529) |
+| `keys` | The names of the keys, the same on each system |
 | `tui` | Terminal UI (`! tui`) |
 | `tui_merge` | Ratatui 0.30 border symbols, in merge-table order |
 | `tui_pixel` | Quadrant and sextant letters for the terminal kit |
 | `tui_world` | Ratatui 0.30 world map, low resolution and high resolution |
-| `ui` | Own-drawn kit: title bar, buttons, field, tabs, rows, popup, status |
-| `unicode` | Unicode 16.0: `category`, `ccc`, `upper` `lower` `title` `fold` (full, with `ß` and final `Σ`), `nfc` `nfd` `nfkc` `nfkd` (#821) |
-| `unicode_data` | The Unicode 16.0 data that `unicode` reads. Do not change it by hand |
+
+## Crypto
+
+| Module | Role |
+|--------|------|
+| `big` | Big numbers for keys and signatures |
+| `hash` | `sha256`, `sha384`, `sha512`, `sha1` and `md5` |
+| `jwt` | JWT HS256 and random tokens. Own cryptography, no outside review (#820) |
+| `pqc` | ML-KEM-1024, ML-DSA-87, and SLH-DSA-SHA2-128s |
+| `scram` | Proves a password without sending it |
+
+## Checks
+
+| Module | Role |
+|--------|------|
+| `contract` | The form of data between teams: `contract.rows` gives the rows or stops where the data break it — [CONTRACT.md](../docs/CONTRACT.md) |
+| `debate` | Two functions compute the same; when they do not agree the program stops and shows both, with the margin written in the code — [DEBATE.md](../docs/DEBATE.md) |
+| `qamade` | A test that writes a file with `lyn --aot` and runs it |
+| `sabotage` | The calls that fail on purpose in a copy of a program, for `lyn qa --sabotage` — [SABOTAGE.md](../docs/SABOTAGE.md) |
+| `source` | A program read from its text: functions, calls, where a value goes, and copies that are watched — [SOURCE.md](../docs/SOURCE.md) |
 | `verify` | Verifiers that are ready, for what comes from outside — [VERIFY.md](../docs/VERIFY.md) |
 | `vote` | A value that N sources with their own names agree on; the difference when they do not — [VOTE.md](../docs/VOTE.md) |
-| `w32` | The windows of Windows, for `win` |
-| `web` | One request to an address, with the certificate checked when it is `https` |
-| `win` | A desktop window drawn by Lyn: its own pixels, letters, and events |
-| `x11` | The Linux screen, spoken to directly |
-| `x509` | Certificates: reads them, and says whether a chain ends in one this system trusts |
+
+## Build and archives
+
+| Module | Role |
+|--------|------|
+| `deflate` | Makes gzip and DEFLATE: `deflate.gzip(at,n)`, `deflate.raw`, `deflate.gzip_text(s)`; `deflate.state()` to reuse one (#816) |
+| `pack` | Opens tar (with gzip, bzip2, zstd, xz), zip and `.deb`; `pack.bytes(kind,at,n)` opens gzip or DEFLATE in memory |
+| `proc` | Programs that keep running beside this one, started without a shell |
 | `x86` | An assembler and a linker for x86-64 |
-| `xml` | XML 1.0 that checks it is well formed, with the DTD inside: `read` gives a `Node`, `attr` `child` `children`; UTF-8 only, no other files, no namespaces (#818) |
-| `yaml` | YAML 1.2 to JSON text: `json(text)` one document, `docs(text)` all of them; `Err` with line and column, never a wrong value (#818) |
+
+## A model
+
+| Module | Role |
+|--------|------|
+| `ai` | A question to a model of language; its answer is `Inf` |
 
 Language core → [`../src/lang/`](../src/lang/).  
 Product law: [#530](https://github.com/tobbikz/Lyn/issues/530) — no Python/Rust product SSOT.

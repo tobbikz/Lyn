@@ -14,12 +14,18 @@ flowchart LR
 
 ```mermaid
 flowchart TB
-  Marks[marks, E340] --> Check["--check"]
-  Marks --> Run["lyn FILE"]
-  Marks --> Aot["--aot, before the binary is written"]
-  Contracts["@pre, @post, @fuel"] --> Run
-  Contracts --> Out[the binary]
-  Check --> Idle["@pre, @post and @fuel are not run"]
+  subgraph Check["lyn --check"]
+    C1[marks are checked]
+    C2["@pre, @post and @fuel are not run"]
+  end
+  subgraph Run["lyn FILE"]
+    R1[marks are checked]
+    R2["@pre, @post and @fuel are run"]
+  end
+  subgraph Aot["lyn --aot, then the binary"]
+    A1[marks are checked before the binary is written]
+    A2["the binary runs @pre, @post and @fuel"]
+  end
 ```
 
 | | `--check` | `lyn FILE` | `--aot`, then the binary |

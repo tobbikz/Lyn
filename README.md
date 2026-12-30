@@ -15,6 +15,7 @@ Lyn is a language. You write a program in `.lyn` files: functions, records, enum
 - [Art](docs/art/README.md): the banner, the palette, and the project picture.
 - [Roadmap](docs/ROADMAP.md): domains and what is still open.
 - [Profiles](docs/PROFILES.md): what `--check`, a run, and `--aot` keep.
+- [Errors](docs/ERRORS.md): each `Exxx` that a program can print.
 - [Benchmarks](docs/BENCHMARKS.md): Lyn, C, and Rust, with one picture of three bars.
 
 ![A terminal demo of real lyn commands](docs/art/check.gif)

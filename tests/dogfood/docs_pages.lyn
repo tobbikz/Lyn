@@ -1,5 +1,6 @@
 // expect: docs pages: 0 missing
 // #1183: Profiles has no mermaid, Art does not show its pictures, and the kits page leaves out modules.
+// #1185: the kits page groups the modules, and each group still names its files.
 m/docs_pages
 i/sys
 
@@ -38,6 +39,8 @@ f/main()>U/io,fs{
   ?str_contains(art,"ffmpeg"){bad=bad+1 print("art page still carries the ffmpeg line")}
   kits:=read_file(sys.join(root,"std/README.md"))
   bad=need(kits,"connection failed: Connection refused",bad)
+  bad=need(kits,"## Network",bad)
+  bad=need(kits,"## Checks",bad)
   %name~sys.names_in(sys.join(root,"std")){
     ?str_find(name,".lyn")==str_len(name)-4{
       mod:=str_slice(name,0,str_len(name)-4)
