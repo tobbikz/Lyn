@@ -27,13 +27,23 @@ target/debug/lyn examples/hello.lyn    # → hello from lyn
 target/debug/lyn --check examples/hello.lyn
 ```
 
-![A real lyn --check of examples/hello.lyn](docs/art/check.gif)
+![A real run: check, hello, and the refused path](docs/art/check.gif)
 
-The recording is `docs/art/check.gif`. The window ran `target/debug/lyn --check examples/hello.lyn` and printed `check ok`. It was recorded with:
+`docs/art/check.gif` types three commands. The lines under them are what this tree printed, from the repository root:
 
 ```bash
-wf-recorder -o HDMI-A-1 -g "974,28 918x260" -r 8 -f check.mp4
-ffmpeg -i check.mp4 -vf "fps=6,scale=918:-1:flags=neighbor,split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse" docs/art/check.gif
+target/debug/lyn --check examples/hello.lyn
+# check ok
+target/debug/lyn examples/hello.lyn
+# hello from lyn
+target/debug/lyn --check examples/tainted_path.lyn
+# lyn: E340: `read_file` takes a path, ...
+```
+
+The GIF is drawn from that output, one letter at a time, in the palette above. It is not a screen capture. The frames were written as PNG and joined with:
+
+```bash
+ffmpeg -framerate 14 -i f%03d.png -vf "split[s0][s1];[s0]palettegen=max_colors=32[p];[s1][p]paletteuse" docs/art/check.gif
 ```
 
 A value from outside, the check that refuses it, the verifier, and a binary. `examples/tainted_path.lyn` passes `infer` to `read_file`. From the repository root, with the binary of `main` 5ea408a:
@@ -243,7 +253,9 @@ The commands under `$LYN_VAULT` are not in this repository. A clone cannot run t
 
 ![Lyn and C times from the table below](docs/art/speed.svg)
 
-The picture uses the Lyn column and the C `-O3` column of the table below, on this commit.
+![The same times, with the bars growing](docs/art/speed.gif)
+
+The picture uses the `LYN_MEMO=0` column and the C `-O3` column of the table below, on this commit. The GIF shows the first eight rows of that table.
 
 A clone can run `lyn bench` on the programs in `tests/bench`. The headline column is Lyn with `LYN_MEMO=0`, so the comparison is the same work. The last column is the same programs with memoization on. A row marked "early exit" skips work that C and Rust still do. A row marked "memo changes the time" is slower when that memory is off. The ratio columns are with `LYN_MEMO=0`. The numbers are the ones measured on 2026-12-23. The method, the compiler versions, and the pack table are in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 
