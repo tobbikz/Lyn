@@ -36,11 +36,11 @@ f/main()>U/io,fs,ffi{
   marks:=proc.run([me,sys.join(root,"examples/marks.lyn")],[],"",20000)
   bad=said("marks",get(marks,1),"/tmp/report-7",bad)
   bad=said("marks",get(marks,1),"a path has no slash here",bad)
-  bad=said("readme show",readme,"Some(0)",bad)
   bad=said("readme pre",readme,"E503: precondition failed",bad)
-  bad=said("readme fuel",readme,"E504: fuel exhausted",bad)
-  bad=said("readme marks",readme,"/tmp/report-7",bad)
-  bad=said("readme wire",readme,"E540: prose/markdown is not wire",bad)
-  bad=said("readme aot",readme,"610528",bad)
+  bad=said("readme slow",readme,"four commands",bad)
+  bad=said("readme path",readme,"/tmp/notes",bad)
+  ?str_contains(readme,"examples/fuel_fail.lyn"){bad=bad+1 print("demo still shows fuel_fail")}
+  ?str_contains(readme,"examples/marks.lyn"){bad=bad+1 print("demo still shows marks")}
+  ?str_contains(readme,"610528"){bad=bad+1 print("demo still shows the binary size")}
   print(str_join(["readme demo:",str_int(bad),"missing"]," "))
 }
