@@ -1,0 +1,90 @@
+// expect: ok
+// #1038: lyn help of one command shows only that command. #1057: lyn which of a Lyn command says the Lyn command, not only the program of the same name on PATH.
+m/help_which
+i/sys
+i/proc
+f/run(me:S,a:L[S])>L[S]/io{
+  argv:=[me]
+  %x~a{argv=push(argv,x)}
+  ^proc.run(argv,[],"",20000)
+}
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  bad:=0
+  one:=run(me,["help","cat"])
+  ?get(one,0)!="0" or str_contains(get(one,1),"cat")==false or str_contains(get(one,1),"basename") or str_contains(get(one,1),"qa, debug"){
+    print(str_concat("FAIL help cat: ",get(one,1)))
+    bad=bad+1
+  }
+  all:=run(me,["help"])
+  ?get(all,0)!="0" or str_contains(get(all,1),"basename")==false or str_contains(get(all,1),"cat")==false{
+    print(str_concat("FAIL help: ",get(all,1)))
+    bad=bad+1
+  }
+  none:=run(me,["help","nosuch_cmd"])
+  ?get(none,0)!="1" or str_contains(get(none,1),"nosuch_cmd")==false{
+    print(str_concat("FAIL help of a name that is not a command: ",get(none,1)))
+    bad=bad+1
+  }
+  cat:=run(me,["which","cat"])
+  ?get(cat,0)!="0" or str_trim(get(cat,1))!="lyn cat"{
+    print(str_concat("FAIL which cat: ",get(cat,1)))
+    bad=bad+1
+  }
+  ls:=run(me,["which","ls"])
+  ?get(ls,0)!="0" or str_trim(get(ls,1))!="lyn ls"{
+    print(str_concat("FAIL which ls: ",get(ls,1)))
+    bad=bad+1
+  }
+  other:=run(me,["which","uname"])
+  ?get(other,0)!="0" or str_contains(get(other,1),"uname")==false or str_contains(get(other,1),"lyn uname"){
+    print(str_concat("FAIL which uname: ",get(other,1)))
+    bad=bad+1
+  }
+  miss:=run(me,["which","nosuch_cmd_xyz"])
+  ?get(miss,0)!="1" or str_contains(get(miss,1),"nosuch_cmd_xyz")==false{
+    print(str_concat("FAIL which of a name that is neither: ",get(miss,1)))
+    bad=bad+1
+  }
+  qa:=run(me,["which","qa"])
+  ?get(qa,0)!="0" or str_trim(get(qa,1))!="lyn qa"{
+    print(str_concat("FAIL which qa: ",get(qa,1)))
+    bad=bad+1
+  }
+  cover:=run(me,["which","cover"])
+  ?get(cover,0)!="0" or str_trim(get(cover,1))!="lyn cover"{
+    print(str_concat("FAIL which cover: ",get(cover,1)))
+    bad=bad+1
+  }
+  code:=run(me,["which","code"])
+  ?get(code,0)!="0" or str_trim(get(code,1))!="lyn code"{
+    print(str_concat("FAIL which code: ",get(code,1)))
+    bad=bad+1
+  }
+  stat:=run(me,["which","stat"])
+  ?get(stat,0)!="0" or str_trim(get(stat,1))!="lyn stat"{
+    print(str_concat("FAIL which stat: ",get(stat,1)))
+    bad=bad+1
+  }
+  twice:=run(me,["which","cat","uname"])
+  ?get(twice,0)!="0" or str_contains(get(twice,1),"lyn cat")==false or str_contains(get(twice,1),"uname")==false{
+    print(str_concat("FAIL which twice: ",get(twice,1)))
+    bad=bad+1
+  }
+  empty:=run(me,["which"])
+  ?get(empty,0)=="0"{
+    print(str_concat("FAIL which with no name: ",get(empty,1)))
+    bad=bad+1
+  }
+  uni:=run(me,["which","café_nosuch"])
+  ?get(uni,0)!="1" or str_contains(get(uni,1),"café_nosuch")==false{
+    print(str_concat("FAIL which unicode: ",get(uni,1)))
+    bad=bad+1
+  }
+  again:=run(me,["which","cat"])
+  ?str_trim(get(again,1))!="lyn cat"{
+    print(str_concat("FAIL which second run: ",get(again,1)))
+    bad=bad+1
+  }
+  ?bad==0{print("ok")}
+}

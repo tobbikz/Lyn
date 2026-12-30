@@ -1,7 +1,7 @@
 # Build, test, search, debug
 
 ```bash
-lyn build                        # for this system, by itself (--windows, --linux: for the other one): std/x86.lyn assembles and links; src/lyn.txt says what goes in
+lyn build                        # for this system, by itself (--windows, --linux: for the other one): std/x86.lyn assembles and links; src/lyn.txt says what goes in. It prints `built OUT` and then the size of that binary in bytes
 lyn build -g                     # the same with the names of its functions (.symtab), so gdb and perf see them; some 50 of each 100 larger
 lyn install                      # to ~/.local, whole: lib/lyn and bin/lyn. Another place: lyn install /opt/lyn
 lyn qa                           # every test under $LYN_ROOT/tests, in parallel. Then it prints the peak memory of the suite. A failed test also prints its own peak. tests/dogfood/docs_examples.lyn runs the ```lyn programs of README.md and docs/
@@ -248,14 +248,27 @@ each step cost. They include the network: bytes in and out and connections, also
 lyn prof app.lyn [ARGS]   # totals, then functions and lines by CPU time
 lyn profcmp a.lyn [b.lyn] # bytes allocated by each function in two runs, and where they differ
 lyn cover [-a] app.lyn    # the lines that ran, and the ways of each branch that were taken
-lyn stat [-n 5] app.lyn   # in the process, build, and the built file: wall, cpu, peak memory, disk, faults, network
-lyn stat app             # a program already made with --aot: the same columns
+lyn stat [-n 5] app.lyn   # in the process, build, and the built file: wall, cpu, peak memory, disk, faults, network, and the size of that built file in bytes
+lyn stat app             # a program already made with --aot: the same columns, and the size of that file
 lyn answer [-t S] [-i FILE|-] A B [ARG...]   # runs both with the same arguments and input, and says the first different answer
 ```
 
 Each row of `lyn stat` has a `network` row under it: KB in, KB out (three decimals: 12 bytes are `0.012 KB`) and connections. A connection counts
 when it came: `connect` gives 0, or one that `net.dial` starts without waiting is then `0` in `getsockopt(SO_ERROR)`. One that is refused does not count.
-`lyn prof` and the debugger count the same way.
+`lyn prof` and the debugger count the same way. Under the `file` row, `lyn stat` prints the size of that file in bytes. `lyn stat -n 1 tests/bench/ack.lyn` printed:
+
+```
+            wall ms   best ms    cpu ms   peak MB   read KB  write KB   faults  switches   (median of 1)
+  run          1.38      1.38      1.24      16.8       0.0       0.0      120         1
+  run     network 0.000 KB in   0.000 KB out   0 connections
+  build        5.63      5.63      4.30      16.8       0.0       0.0     1624        31
+  build   network 0.000 KB in   0.000 KB out   0 connections
+  file         1.85      1.85      1.60      16.8       0.0       0.0       71         9
+  file    network 0.000 KB in   0.000 KB out   0 connections
+  size   634336 bytes
+```
+
+The size is the size of that built file on disk. A name that is not there ends with `lyn stat: there is no NAME`.
 
 `lyn answer A B one two` prints `inputs: one two, and the same empty standard input for both`, runs `lyn A one two` and `lyn B one two`,
 and then `no difference` (exit 0), or each answer that is not the same (exit 1): `output differs at line 2: two | TWO`, `errors differs at line 1: ...`,
@@ -476,8 +489,8 @@ f/main()>U/io{print("hello")}
 ## Commands written in Lyn
 
 `lyn help` lists them: `as build install cat ls cp mv rm mkdir touch head tail wc sort uniq find tree du tee cmp
-pwd which env sleep date echo printf seq basename dirname sh stty tput clear seed gui unpack bench lint rigor affected mutate debate vaccine sabotage reach pocket words contract shrink forget vote try fmt doctor report api unstable handoff rehearse learn memory undo whatif assume replica capsule bait conf review save examples diff audit cost map face plan update uninstall retire names witness shadow keys`. Each is one file in `tools/cmd`; a new
-command is a new file, and `lyn NAME` runs it. `lyn help NAME` prints the first `///` lines of that file: its options, and where it is not as GNU
+pwd which env sleep date echo printf seq basename dirname sh stty tput clear seed gui unpack bench lint rigor affected mutate debate vaccine sabotage reach pocket words contract shrink forget vote try fmt doctor report api unstable handoff rehearse learn memory undo whatif assume replica capsule bait conf review save examples diff audit cost map face plan update uninstall retire names witness shadow keys stat`. Each is one file in `tools/cmd`; a new
+command is a new file, and `lyn NAME` runs it. `lyn which cat` printed `lyn cat`. `lyn which uname` printed `/usr/sbin/uname`. `lyn which nosuch_cmd_xyz` printed `lyn: there is no nosuch_cmd_xyz` and ended with 1. `lyn help NAME` prints the first `///` lines of that file: its options, and where it is not as GNU
 (`grep -r` does not go into hidden folders), and one example from `std/examples.lyn`. `lyn qa` runs each of those examples in a temp folder; a failing example names the command. `tests/cmd/help_example.lyn` copies `src`, `std` and `tools`, changes the `cat` row so that example fails, runs the same test, and looks that the printed line names the command. That run printed `cat 1|lyn cat: missing-help-example.txt: No such file or directory`. A command with no row is left out. `lyn help cat` printed:
 
 ```

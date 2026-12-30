@@ -7376,7 +7376,7 @@ mk_namec:
 	MK	Y-, read, recv, pread
 	MK	E-, setenv
 	MK	S-, posix_spawn, posix_spawnp
-	MK	A-, strdup, close, dup2, memset, _exit, fork, kill, write, getpid, waitpid, access, socket, prctl, poll, mmap, memmem, signal, munmap
+	MK	A-, strdup, close, dup, dup2, memset, _exit, fork, kill, write, getpid, waitpid, wait4, access, socket, prctl, poll, mmap, memmem, signal, munmap
 	MK	A-, getrandom, connect, calloc, malloc, realloc, usleep, nanosleep, unsetenv, lseek, explicit_bzero, __errno_location, setsid, pipe, getppid, fcntl, time, memfd_create
 	MK	A-, memchr, ioctl, htonl, strndup, send, isatty, uname, umask, strlen, shutdown, setsockopt, memcmp, listen, getuid, getgid, clock_gettime, bind, accept
 	MK	A-, wait, unshare, unlockpt, strncmp, strncasecmp, strcspn, strstr, strchrnul, strftime, statx, stat, socketpair, setrlimit, getrlimit, pow, posix_openpt

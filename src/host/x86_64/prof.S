@@ -1,10 +1,10 @@
-/* prof.S — what a program costs: `lyn prof`, `lyn stat`, and `m` / `w` in `lyn debug`.
+/* prof.S — what a program costs: `lyn prof`, and `m` / `w` in `lyn debug`.
  *
  * lyn prof FILE           run in the evaluator; report on stderr: time, memory, disk,
  *                         collector, then functions and source lines by CPU time
  * lyn --cover-run FILE    what lyn cover (tools/cmd/cover.lyn) runs: each statement and each way of a branch that ran,
  *                         to the file LYN_COVER_OUT says
- * lyn stat [-n RUNS] FILE cost of eval, of building, and of the native binary
+ * lyn stat is tools/cmd/stat.lyn. This file still counts the network of a run that lyn stat asked for.
  *
  * CPU time is sampled (SIGPROF, about 1 ms); calls and bytes allocated are exact: values, texts, what grows where it is, ffi_mem.
  * LYN_PROF_ALLOC=1: also each function that ran and its bytes, one line each, for lyn profcmp.
@@ -658,303 +658,6 @@ prof_report:
 	ret
 	.size	prof_report, .-prof_report
 
-/* ---- lyn stat ---- */
-/* edi=argc rsi=argv → exit code */
-	.globl	lyn_stat_main
-	.type	lyn_stat_main, @function
-lyn_stat_main:
-	pushq	%rbx
-	pushq	%r12
-	pushq	%r13
-	pushq	%r14
-	subq	$88, %rsp			/* 0 argv[6] */
-	movl	%edi, %r12d
-	movq	%rsi, %r13
-	movl	$5, %r14d
-	movl	$2, %ebx
-	cmpl	$3, %r12d
-	jl	.Lst_use
-	movq	16(%r13), %rax
-	cmpw	$0x6e2d, (%rax)			/* "-n" */
-	jne	1f
-	cmpl	$5, %r12d
-	jl	.Lst_use
-	movq	24(%r13), %rdi
-	call	atoi@PLT
-	movl	%eax, %r14d
-	leal	-1(%rax), %eax
-	cmpl	$99, %eax
-	ja	.Lst_use
-	movl	$4, %ebx
-1:	movq	(%r13,%rbx,8), %r13		/* file */
-	movl	%r14d, st_runs(%rip)
-	leaq	p_shead(%rip), %rdi
-	movl	%r14d, %esi
-	xorl	%eax, %eax
-	call	printf@PLT
-	leaq	st_dir(%rip), %rdi
-	call	mkdtemp@PLT
-	testq	%rax, %rax
-	je	.Lst_out
-	leaq	st_net(%rip), %rdi
-	movl	$96, %esi
-	leaq	p_netf(%rip), %rdx
-	leaq	st_dir(%rip), %rcx
-	xorl	%eax, %eax
-	call	snprintf@PLT
-	leaq	st_env(%rip), %rdi
-	movl	$128, %esi
-	leaq	p_nete(%rip), %rdx
-	leaq	st_net(%rip), %rcx
-	xorl	%eax, %eax
-	call	snprintf@PLT
-	leaq	st_env(%rip), %rdi
-	call	putenv@PLT
-	movq	%r13, %rdi
-	call	strlen@PLT
-	cmpq	$4, %rax
-	jbe	.Lst_made
-	leaq	-4(%r13,%rax), %rdi
-	leaq	p_lyn(%rip), %rsi
-	call	strcmp@PLT
-	testl	%eax, %eax
-	je	1f
-.Lst_made:					/* already a program (#1054) */
-	movq	%r13, (%rsp)
-	movq	$0, 8(%rsp)
-	leaq	p_nnat(%rip), %rdi
-	movq	%rsp, %rsi
-	call	st_measure
-	jmp	.Lst_cnet
-1:	leaq	p_self(%rip), %rbx
-	movq	%rbx, (%rsp)
-	leaq	p_eval(%rip), %rax
-	movq	%rax, 8(%rsp)
-	movq	%r13, 16(%rsp)
-	movq	$0, 24(%rsp)
-	leaq	p_neval(%rip), %rdi
-	movq	%rsp, %rsi
-	call	st_measure
-	leaq	st_bin(%rip), %rdi
-	movl	$64, %esi
-	leaq	p_binf(%rip), %rdx
-	leaq	st_dir(%rip), %rcx
-	xorl	%eax, %eax
-	call	snprintf@PLT
-	leaq	p_aot(%rip), %rax
-	movq	%rax, 8(%rsp)
-	movq	%r13, 16(%rsp)
-	leaq	p_o(%rip), %rax
-	movq	%rax, 24(%rsp)
-	leaq	st_bin(%rip), %rax
-	movq	%rax, 32(%rsp)
-	movq	$0, 40(%rsp)
-	leaq	p_nbuild(%rip), %rdi
-	movq	%rsp, %rsi
-	call	st_measure
-	testl	%eax, %eax
-	jne	.Lst_gap
-	leaq	st_bin(%rip), %rax
-	movq	%rax, (%rsp)
-	movq	$0, 8(%rsp)
-	leaq	p_nnat(%rip), %rdi
-	movq	%rsp, %rsi
-	call	st_measure
-	jmp	.Lst_clean
-.Lst_gap:
-	leaq	p_gap(%rip), %rdi
-	call	puts@PLT
-.Lst_clean:
-	leaq	st_bin(%rip), %rdi
-	call	unlink@PLT
-	leaq	st_asm(%rip), %rdi
-	movl	$80, %esi
-	leaq	p_asmf(%rip), %rdx
-	leaq	st_bin(%rip), %rcx
-	xorl	%eax, %eax
-	call	snprintf@PLT
-	leaq	st_asm(%rip), %rdi
-	call	unlink@PLT
-.Lst_cnet:					/* the network counts and their folder, made for both ways */
-	leaq	st_net(%rip), %rdi
-	call	unlink@PLT
-	leaq	st_dir(%rip), %rdi
-	call	rmdir@PLT
-.Lst_out:
-	xorl	%eax, %eax
-	jmp	.Lst_ret
-.Lst_use:
-	leaq	stderr(%rip), %rax
-	movq	(%rax), %rsi
-	leaq	p_suse(%rip), %rdi
-	call	fputs@PLT
-	movl	$2, %eax
-.Lst_ret:
-	addq	$88, %rsp
-	popq	%r14
-	popq	%r13
-	popq	%r12
-	popq	%rbx
-	ret
-	.size	lyn_stat_main, .-lyn_stat_main
-
-/* rdi=row name rsi=argv: run it st_runs times, print the run with the median wall time
- * → eax exit code of the last run */
-	.type	st_measure, @function
-st_measure:
-	pushq	%rbp
-	pushq	%rbx
-	pushq	%r12
-	pushq	%r13
-	pushq	%r14
-	subq	$176, %rsp			/* 0 rusage · 144 status · 152 ts */
-	movq	%rdi, %r12
-	movq	%rsi, %r13
-	xorl	%edi, %edi
-	call	fflush@PLT
-	xorl	%ebx, %ebx
-1:	movl	%ebx, 168(%rsp)
-	imulq	$R_SIZE, %rbx, %r14
-	leaq	st_res(%rip), %rax
-	addq	%rax, %r14
-	leaq	152(%rsp), %rsi
-	movl	$1, %edi
-	call	clock_gettime@PLT
-	imulq	$1000000000, 152(%rsp), %rbp
-	addq	160(%rsp), %rbp
-	leaq	st_net(%rip), %rdi
-	call	unlink@PLT
-	call	vfork@PLT
-	testl	%eax, %eax
-	jne	3f
-	leaq	p_null(%rip), %rdi
-	movl	$2, %esi
-	xorl	%eax, %eax
-	call	open@PLT
-	movl	%eax, %edi
-	movl	$1, %esi
-	call	dup2@PLT
-	movl	$1, %edi
-	movl	$2, %esi
-	call	dup2@PLT
-	movq	(%r13), %rdi
-	movq	%r13, %rsi
-	call	execv@PLT
-	movl	$127, %edi
-	call	_exit@PLT
-3:	movl	%eax, %edi
-	leaq	144(%rsp), %rsi
-	xorl	%edx, %edx
-	movq	%rsp, %rcx
-	call	wait4@PLT
-	leaq	152(%rsp), %rsi
-	movl	$1, %edi
-	call	clock_gettime@PLT
-	imulq	$1000000000, 152(%rsp), %rax
-	addq	160(%rsp), %rax
-	subq	%rbp, %rax
-	movq	%rax, R_WALL(%r14)
-	movq	%rsp, %rdi
-	movq	%r14, %rsi
-	call	res_from_ru
-	movq	$0, R_NET(%r14)
-	movq	$0, R_NET+8(%r14)
-	movq	$0, R_NET+16(%r14)
-	leaq	st_net(%rip), %rdi
-	xorl	%esi, %esi
-	xorl	%eax, %eax
-	call	open@PLT
-	testl	%eax, %eax
-	js	2f
-	movl	%eax, %ebx
-	movl	%ebx, %edi
-	leaq	R_NET(%r14), %rsi
-	movl	$24, %edx
-	call	read@PLT
-	movl	%ebx, %edi
-	call	close@PLT
-2:	movl	168(%rsp), %ebx
-	incl	%ebx
-	cmpl	st_runs(%rip), %ebx
-	jl	1b
-	leaq	st_res(%rip), %rdi
-	movslq	%ebx, %rsi
-	movl	$R_SIZE, %edx
-	leaq	st_cmp(%rip), %rcx
-	call	qsort@PLT
-	leaq	st_res(%rip), %rcx
-	cvtsi2sdq	R_WALL(%rcx), %xmm1	/* best */
-	divsd	p_1e6(%rip), %xmm1
-	shrl	%ebx
-	imulq	$R_SIZE, %rbx, %r14
-	addq	%rcx, %r14
-	cvtsi2sdq	R_WALL(%r14), %xmm0
-	divsd	p_1e6(%rip), %xmm0
-	movq	R_USER(%r14), %rax
-	addq	R_SYS(%r14), %rax
-	cvtsi2sdq	%rax, %xmm2
-	divsd	p_1e3(%rip), %xmm2
-	cvtsi2sdq	R_PEAK(%r14), %xmm3
-	divsd	p_1024(%rip), %xmm3
-	cvtsi2sdq	R_IO+32(%r14), %xmm4
-	divsd	p_1024(%rip), %xmm4
-	cvtsi2sdq	R_IO+40(%r14), %xmm5
-	divsd	p_1024(%rip), %xmm5
-	movq	R_MINF(%r14), %rdx
-	addq	R_MAJF(%r14), %rdx
-	movq	R_VCS(%r14), %rcx
-	addq	R_ICS(%r14), %rcx
-	leaq	p_srow(%rip), %rdi
-	movq	%r12, %rsi
-	movl	$6, %eax
-	call	printf@PLT
-	movl	144(%rsp), %eax
-	testl	$0x7f, %eax
-	je	4f
-	andl	$0x7f, %eax
-	addl	$128, %eax
-	jmp	5f
-4:	shrl	$8, %eax
-	andl	$0xff, %eax
-5:	movl	%eax, %ebx
-	testl	%eax, %eax
-	je	6f
-	leaq	p_exit(%rip), %rdi
-	movl	%ebx, %esi
-	xorl	%eax, %eax
-	call	printf@PLT
-6:	movl	$10, %edi
-	call	putchar@PLT
-	movq	R_NET(%r14), %rax
-	cvtsi2sdq	%rax, %xmm0
-	divsd	p_1024(%rip), %xmm0
-	movq	R_NET+8(%r14), %rax
-	cvtsi2sdq	%rax, %xmm1
-	divsd	p_1024(%rip), %xmm1
-	movq	R_NET+16(%r14), %rdx
-	leaq	p_snet(%rip), %rdi
-	movq	%r12, %rsi
-	movl	$2, %eax
-	call	printf@PLT
-	movl	%ebx, %eax
-	addq	$176, %rsp
-	popq	%r14
-	popq	%r13
-	popq	%r12
-	popq	%rbx
-	popq	%rbp
-	ret
-st_cmp:
-	movq	R_WALL(%rdi), %rax
-	xorl	%ecx, %ecx
-	cmpq	R_WALL(%rsi), %rax
-	setg	%cl
-	setl	%al
-	movzbl	%al, %eax
-	subl	%eax, %ecx
-	movl	%ecx, %eax
-	ret
-	.size	st_measure, .-st_measure
 
 /* #633: if lyn stat asked, count the network of this run and leave the three numbers */
 	.globl	net_stat_arm
@@ -1024,29 +727,8 @@ p_arow:	.string	"lyn-prof-alloc\t%lld\t%s.%s\n"
 p_frow:	.string	"  %5.1f%%  %5.1f%% %10lld %8.1f KB  %s.%s\n"
 p_lhead: .string "\n    self  line\n"
 p_lrow:	.string	"  %5.1f%%  %s:%d"
-p_shead: .string "            wall ms   best ms    cpu ms   peak MB   read KB  write KB   faults  switches   (median of %d)\n"
-p_srow:	.string	"  %-7s %9.2f %9.2f %9.2f %9.1f %9.1f %9.1f %8lld %9lld"
-p_exit:	.string	"   exit %d"
-p_neval: .string "run"
-p_nbuild: .string "build"
-p_nnat:	.string	"file"
-p_gap:	.string	"  file    not available: it does not compile"
-p_self:	.string	"/proc/self/exe"
-p_eval:	.string	"--eval"
-p_aot:	.string	"--aot"
-p_o:	.string	"-o"
-p_binf:	.string	"%s/run"
-p_asmf:	.string	"%s.aot.S"
-p_null:	.string	"/dev/null"
-p_suse:	.string	"usage: lyn stat [-n RUNS] FILE\n"
-p_snet:	.string	"  %-7s network %.3f KB in   %.3f KB out   %lld connections\n"
-p_netf:	.string	"%s/net"
-p_nete:	.string	"LYN_STAT_NET=%s"
 p_nete0: .string	"LYN_STAT_NET"
-p_lyn:	.string	".lyn"
 
-	.data
-st_dir:	.string	"/tmp/lyn-XXXXXX"
 	.bss
 	.align	8
 	.globl	prof_on
@@ -1065,20 +747,11 @@ cover_n: .skip	8
 cover_tab: .skip	8
 cover_out: .skip	8
 cover_fp: .skip	8
-st_runs: .skip	4
-st_bin:	.skip	64
-st_asm:	.skip	80
-st_net:	.skip	96
-st_env:	.skip	128
 st_netp: .skip	8
 st_zero: .skip	24
 	.pushsection .bss.zz,"aw",@nobits
 	.balign	64
 p_lines:	.skip	HASHN*8	
-	.popsection
-	.pushsection .bss.zz,"aw",@nobits
-	.balign	64
-st_res:	.skip	R_SIZE*100	
 	.popsection
 
 /* #796: lyn --cover-run FILE (what lyn cover runs) marks each statement that runs, and each way a branch goes: ? true and false, @ true and

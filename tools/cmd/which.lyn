@@ -1,22 +1,66 @@
 m/which
 i/sys
-/// which NAME...             where a program is
-f/main()>U/io{
-  p:=args()
+/// which NAME...             where a program is: a Lyn command as lyn NAME, else the program on PATH
+f/lyn_root()>S/io{
+  r:=env_get("LYN_ROOT")
+  ?r!=""{^r}
+  p:=sys.dir(sys.full("/proc/self/exe"))
+  i:=0
+  @i<12{
+    ?sys.there(sys.join(p,"std/sys.lyn")){^p}
+    up:=sys.dir(p)
+    ?up==p{^p}
+    p=up
+    i=i+1
+  }
+  ^p
+}
+f/word(name:S)>B{
+  ?name==""{^false}
+  ?str_contains(name,"/") or str_contains(name,"\\"){^false}
+  ?str_slice(name,0,1)=="."{^false}
+  ^true
+}
+f/built_in(name:S)>B{
+  ^name=="qa" or name=="debug" or name=="prof" or name=="profcmp" or name=="cover" or name=="fix" or name=="code" or name=="guide"
+}
+f/lyn_cmd(name:S)>B/io,fs{
+  ?word(name)==false{^false}
+  ?built_in(name){^true}
+  p:=sys.below(str_concat(lyn_root(),"/tools/cmd"),str_concat(name,".lyn"))
+  ^file_exists(p)
+}
+f/on_path(name:S)>S/io{
   dirs:=str_split(env_get("PATH"),":")
+  j:=0
+  @j<len(dirs){
+    p:=sys.join(get(dirs,j),name)
+    ?sys.can_run(p)==true{^p}
+    j=j+1
+  }
+  ^""
+}
+f/main()>U/io,fs{
+  p:=args()
+  ?len(p)==0{
+    _r:=sys.say("usage: lyn which NAME...")
+    exit(2)
+  }
   bad:=0
   i:=0
   @i<len(p){
-    found:=false
-    j:=0
-    @j<len(dirs){
-      ?found==false{?sys.can_run(sys.join(get(dirs,j),get(p,i)))==true{
-        r:=sys.line(sys.join(get(dirs,j),get(p,i)))
-        found=true
-      }}
-      j=j+1
+    name:=get(p,i)
+    ?lyn_cmd(name){
+      _r:=sys.line(str_concat("lyn ",name))
+    }:{
+      path:=on_path(name)
+      ?path!=""{
+        _r:=sys.line(path)
+      }:{
+        _r:=sys.say(str_concat("lyn: there is no ",name))
+        bad=1
+      }
     }
-    ?found==false{bad=1}
     i=i+1
   }
   exit(bad)

@@ -4,7 +4,7 @@ i/helpex
 /// help [NAME...]            this list; with NAME all that the command says of itself: its options, and where it is not as GNU
 f/main()>U/io,fs{
   root:=lyn_root()
-  r:=0
+  _r:=0
   ?len(args())>0{
     bad:=false
     %name~args(){
@@ -13,7 +13,7 @@ f/main()>U/io,fs{
       p:=""
       ?word==true{p=sys.below(str_concat(root,"/tools/cmd"),str_concat(name,".lyn"))}
       ?word==false or file_exists(p)==false{
-        r=sys.say(str_join(["lyn help: there is no command",name]," "))
+        _r=sys.say(str_join(["lyn help: there is no command",name]," "))
         bad=true
       }:{
         /// the first lines of /// of the file, one after another: 0 before them, 1 in them, 2 after
@@ -21,17 +21,17 @@ f/main()>U/io,fs{
         %l~str_split(read_file(p),"\n"){
           ?str_find(l,"///")==0 and at<2{
             at=1
-            r=sys.line(str_trim(str_slice(l,3,str_len(l))))
+            _r=sys.line(str_trim(str_slice(l,3,str_len(l))))
           }:{?at==1{at=2}}
         }
         ex:=helpex.line(name)
-        ?ex!=""{r=sys.line(str_concat("example: ",ex))}
+        ?ex!=""{_r=sys.line(str_concat("example: ",ex))}
       }
     }
     ?bad==true{exit(1)}
     exit(0)
   }
-  r=sys.line("lyn COMMAND ...   (tools/cmd, written in Lyn; lyn help NAME says more of one)")
+  _r=sys.line("lyn COMMAND ...   (tools/cmd, written in Lyn; lyn help NAME says more of one)")
   xs:=sys.names_in(str_concat(root,"/tools/cmd"))
   i:=0
   j:=0
@@ -40,15 +40,15 @@ f/main()>U/io,fs{
     j=0
     @j<len(part){
       ?str_find(get(part,j),"/// ")==0{
-        r=sys.line(str_concat("  ",str_slice(get(part,j),4,str_len(get(part,j)))))
+        _r=sys.line(str_concat("  ",str_slice(get(part,j),4,str_len(get(part,j)))))
         j=len(part)
       }
       j=j+1
     }
     i=i+1
   }
-  r=sys.line("  guide [TOPIC]             one card of Lyn, from inside this binary: no network, no checkout")
-  r=sys.line("  qa, debug, prof, profcmp, cover, fix, code, stat   tests, debugger, profiler, coverage, effects, machine code of one function, measurements: docs/QA_DEBUG.md")
+  _r=sys.line("  guide [TOPIC]             one card of Lyn, from inside this binary: no network, no checkout")
+  _r=sys.line("  qa, debug, prof, profcmp, cover, fix, code   tests, debugger, profiler, coverage, effects, machine code of one function: docs/QA_DEBUG.md")
 }
 f/lyn_root()>S/io{
   r:=env_get("LYN_ROOT")

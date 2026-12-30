@@ -1,0 +1,71 @@
+// expect: ok
+// limit: 90
+// #1031: lyn stat did not print the size of the binary. #1056: lyn build did not print the size of the binary it wrote.
+m/sizes
+i/sys
+i/proc
+f/bytes_of(path:S)>I/io{^get(sys.look(path,true),1)}
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  root:=env_get("LYN_ROOT")
+  d:=sys.own_tmp("sizes")
+  file:=sys.join(d,"a.lyn")
+  _w:=write_file(file,"m/a\nf/main()>U/io{print(1)}\n")
+  bad:=0
+  got:=proc.run([me,"stat","-n","1",file],[],"",60000)
+  said:=get(got,1)
+  ?get(got,0)!="0" or str_contains(said,"wall ms")==false or str_contains(said,"  run ")==false or str_contains(said,"  build ")==false or str_contains(said,"  file ")==false or str_contains(said,"network")==false{
+    print(str_concat("FAIL stat rows: ",said))
+    bad=bad+1
+  }
+  bin:=sys.join(d,"a.bin")
+  made:=proc.run([me,"--aot",file,"-o",bin],[],"",60000)
+  want:=str_concat(str_int(bytes_of(bin))," bytes")
+  ?str_contains(said,"size")==false or str_contains(said,want)==false{
+    print(str_join(["FAIL stat size",want,said,get(made,1)]," "))
+    bad=bad+1
+  }
+  ofbin:=proc.run([me,"stat","-n","1",bin],[],"",60000)
+  ?str_contains(get(ofbin,1),want)==false or str_contains(get(ofbin,1),"wall ms")==false{
+    print(str_concat("FAIL stat of a built file: ",get(ofbin,1)))
+    bad=bad+1
+  }
+  again:=proc.run([me,"stat","-n","1",file],[],"",60000)
+  ?str_contains(get(again,1),want)==false{
+    print(str_concat("FAIL stat second run: ",get(again,1)))
+    bad=bad+1
+  }
+  miss:=proc.run([me,"stat"],[],"",5000)
+  ?get(miss,0)=="0"{
+    print(str_concat("FAIL stat with no file: ",get(miss,1)))
+    bad=bad+1
+  }
+  gone:=proc.run([me,"stat",sys.join(d,"no-such.lyn")],[],"",5000)
+  ?get(gone,0)!="1" or str_contains(get(gone,1),"no-such.lyn")==false{
+    print(str_concat("FAIL stat of a missing file: ",get(gone,1)))
+    bad=bad+1
+  }
+  out:=sys.join(d,"lyn-built")
+  built:=proc.run([sys.full("/proc/self/exe"),"env","-C",root,me,"build",out],[],"",180000)
+  ?get(built,0)!="0" or str_contains(get(built,1),"built ")==false or str_contains(get(built,1),"bytes")==false{
+    print(str_concat("FAIL build: ",get(built,1)))
+    bad=bad+1
+  }
+  wantb:=str_concat(str_int(bytes_of(out))," bytes")
+  ?str_contains(get(built,1),wantb)==false{
+    print(str_join(["FAIL build size",wantb,get(built,1)]," "))
+    bad=bad+1
+  }
+  out2:=sys.join(d,"lyn-built-2")
+  built2:=proc.run([sys.full("/proc/self/exe"),"env","-C",root,me,"build",out2],[],"",180000)
+  same:=proc.run([me,"cmp",out,out2],[],"",20000)
+  ?get(built2,0)!="0" or get(same,0)!="0"{
+    print(str_concat("FAIL build wrote a different binary: ",get(same,1)))
+    bad=bad+1
+  }
+  _gone:=sys.unlink(out)
+  _gone=sys.unlink(out2)
+  _gone=sys.unlink(bin)
+  _ok:=sys.remove_tree(d)
+  ?bad==0{print("ok")}
+}
