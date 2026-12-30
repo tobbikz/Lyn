@@ -10,11 +10,11 @@ lyn handoff --stdin         # the same, from the standard input
 lyn handoff PATH            # another folder
 ```
 
-`lyn handoff --skip-tests` in this tree printed, among other lines:
+`lyn handoff --skip-tests /tmp/lyn-pr1112-project` printed, among other lines:
 
 ```
 what changed: git status --short
-command: git -C /tmp/lyn-pr1112-Lyn status --short
+command: git -C /tmp/lyn-pr1112-project status --short
 exit: 0
 ```
 

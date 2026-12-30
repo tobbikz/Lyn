@@ -7,7 +7,17 @@ lyn rehearse app.lyn
 lyn rehearse app.lyn -t 2    # seconds; default 5
 ```
 
-A program that writes `/tmp/lyn-pr1112-sample/rehearse_out.txt` and reads it back printed:
+This program, saved as `/tmp/lyn-pr1112-sample/w.lyn`, writes `/tmp/lyn-pr1112-sample/rehearse_out.txt` and reads it back:
+
+```lyn
+m/w
+f/main()>U/io,fs{
+  r:=write_file("/tmp/lyn-pr1112-sample/rehearse_out.txt","hello")
+  print(read_file("/tmp/lyn-pr1112-sample/rehearse_out.txt"))
+}
+```
+
+`lyn rehearse /tmp/lyn-pr1112-sample/w.lyn` printed:
 
 ```
 write at main:3 /tmp/lyn-pr1112-sample/rehearse_out.txt
