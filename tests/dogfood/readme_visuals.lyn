@@ -51,7 +51,8 @@ f/main()>U/io,fs{
   bad=need(readme,"#161816",bad)
   bad=need(readme,"#F6F1E7",bad)
   bad=need(readme,"shell dark",bad)
-  bad=need(readme,"wf-recorder",bad)
+  bad=need(readme,"ffmpeg -framerate 14",bad)
+  bad=need(readme,"docs/art/speed.gif",bad)
   bad=need(readme,"lyn --check examples/hello.lyn",bad)
   bad=have(root,"docs/art/turtle.svg",bad)
   bad=have(root,"docs/art/shell.svg",bad)
@@ -60,6 +61,7 @@ f/main()>U/io,fs{
   bad=have(root,"docs/art/speed.svg",bad)
   bad=have(root,"docs/art/palette.svg",bad)
   bad=have(root,"docs/art/check.gif",bad)
+  bad=have(root,"docs/art/speed.gif",bad)
   ?file_exists(sys.join(root,"docs/art/turtle.svg")){
     bad=only_palette(read_file(sys.join(root,"docs/art/turtle.svg")),bad)
     bad=only_palette(read_file(sys.join(root,"docs/art/shell.svg")),bad)
@@ -73,6 +75,7 @@ f/main()>U/io,fs{
   ?str_contains(speed,"183.8 ms")==false{bad=bad+1 print("missing 183.8 ms")}
   ?str_contains(speed,"135.0 ms")==false{bad=bad+1 print("missing 135.0 ms")}
   ?str_contains(speed,"209.3 ms")==false{bad=bad+1 print("missing 209.3 ms")}
+  ?str_contains(speed,"1.0 ms")==false{bad=bad+1 print("missing memo-off fib 1.0 ms")}
   ?str_contains(readme,"0.8 ms")==false{bad=bad+1 print("missing table 0.8 ms")}
   ?str_contains(readme,"183.8 ms")==false{bad=bad+1 print("missing table 183.8 ms")}
   print(str_join(["readme visuals:",str_int(bad),"missing"]," "))
