@@ -1,14 +1,35 @@
-// expect: examples: 45
+// expect: examples at least 40
 // expect: bad: 0
-// expect: bare: 0
+// expect: bare numbers are listed and do not fail qa
 // limit: 30
-// #950: lyn qa runs the ```lyn programs of README.md and docs/ against the output after them. A miss names the file and the line. A speed number with no command is listed. Speed itself is lyn examples --speed, not this run.
+// #950: lyn qa runs the ```lyn programs of README.md and docs/ against the output after them. A miss names the file and the line. A speed number with no command is listed. Speed itself is lyn examples --speed, not this run. The count is a minimum so a later page can add examples.
 m/docs_examples
 i/proc
 i/sys
+f/n_of(s:S,key:S)>I{
+  %line~str_split(s,"\n"){
+    t:=str_trim(line)
+    ?str_find(t,key)==0{^sys.int_or(str_trim(str_slice(t,str_len(key),str_len(t))),0-1)}
+  }
+  ^0-1
+}
 f/main()>U/io,fs{
   me:=sys.full("/proc/self/exe")
   got:=proc.run([me,"examples"],[],"",30000)
-  print(str_trim(get(got,1)))
-  ?get(got,0)!="0"{print("FAIL examples") exit(1)}
+  out:=get(got,1)
+  n:=n_of(out,"examples: ")
+  bad:=n_of(out,"bad: ")
+  ?n<40{
+    print(str_trim(out))
+    print("FAIL examples count")
+    exit(1)
+  }
+  print("examples at least 40")
+  ?bad!=0 or get(got,0)!="0"{
+    print(str_trim(out))
+    print("FAIL examples")
+    exit(1)
+  }
+  print("bad: 0")
+  print("bare numbers are listed and do not fail qa")
 }

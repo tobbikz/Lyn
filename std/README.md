@@ -97,6 +97,7 @@
 |--------|------|
 | `deflate` | Makes gzip and DEFLATE: `deflate.gzip(at,n)`, `deflate.raw`, `deflate.gzip_text(s)`; `deflate.state()` to reuse one (#816) |
 | `pack` | Opens tar (with gzip, bzip2, zstd, xz), zip and `.deb`; `pack.bytes(kind,at,n)` opens gzip or DEFLATE in memory |
+| `confine` | A seccomp allow list: after `confine.watch`, a started program may write only to fds 1 and 2, and may not open, clone, fork or start another (#946) |
 | `proc` | Programs that keep running beside this one, started without a shell |
 | `x86` | An assembler and a linker for x86-64 |
 

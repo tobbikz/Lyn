@@ -1,10 +1,14 @@
 # Diff: two versions of one function (#946)
 
-A text diff does not say whether the program behaves in another way. `lyn diff OLD NEW [N]` compares one function of two files on N generated inputs of its parameter types (`I`, `F`, `S`, `B`, lists, records). `--fn NAME` picks the function (`answer`, or the first that is not `main`).
+A text diff does not say whether the program behaves in another way. `lyn diff OLD NEW [N]` compares one function of two files on N generated inputs of its parameter types (`I`, `F`, `S`, `B`, lists, `Option`, `Result`, records, including a record written on several lines). `--fn NAME` picks the function. Without it, the first function whose text changed.
 
-It shows the smallest input found that gives a difference of result, error, effect or time. When none is found it says `no difference in N inputs`.
+Inputs mix `0`, `1`, `-1`, larger magnitudes, `I` limits, and literals taken from both functions. Arguments of a function of several parameters vary on their own. A found difference of an `I` is shrunk toward `0`. The printed line names the input, not the index in the list.
 
-Effects run on a watched copy: `write_file`, `read_file`, `http_get`, `proc.run` and the other doors become recorders in `rec`. The driver also installs a seccomp filter from Lyn (`prctl` and a BPF program) so those calls cannot open, connect or start a program. The inputs of one comparison go into one compiled driver.
+It tells apart a result, an error, an effect and time. Printed output is an effect. When none is found it says `no difference in N inputs`. Distinct inputs are counted: a repeated generated tuple is not run twice.
+
+Effects run on a watched copy: `write_file`, `read_file`, `print`, `proc.run` and the other doors become recorders in `rec`. The driver installs `confine.watch`, an allow list that checks the architecture, refuses the x32 ABI, lets `write` only to fds 1 and 2, and refuses clone, fork, kill, truncate, renameat2, openat2 and io_uring. The result of `watch` is checked; a filter that cannot be installed stops the run. Each input runs the old side and the new side in its own process, so an error on one side still runs the other. One compiled driver is reused.
+
+A module beside the file is copied with the function. A type that is not generated is refused. Two functions with different return types are refused.
 
 ```bash
 lyn diff old.lyn same.lyn 8
@@ -19,9 +23,9 @@ lyn diff old.lyn new.lyn 8
 ```
 
 ```text
-result 1 1 2 and 3
+result 1 gave 2 and 3
 ```
 
-Here `old.lyn` has `f/answer(n:I)>I{^n*2}` and `new.lyn` has `^n*3`. Input `1` is the smallest that differs.
+Here `old.lyn` has `f/answer(n:I)>I{^n*2}` and `new.lyn` has `^n*3`. Input `1` is the first generated value that differs; shrinking `1` finds that `0` does not.
 
 Test: `tests/cmd/diff_one.lyn`.

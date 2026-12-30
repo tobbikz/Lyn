@@ -1,0 +1,79 @@
+m/confine
+
+/// A seccomp allow list for a program that is compared and must not touch the computer (#946).
+/// Linux x86-64. The filter checks the architecture, refuses the x32 ABI, allows only the syscalls a running
+/// Lyn program still needs after it has started, and lets `write`/`writev`/`pwrite64` only to fds 1 and 2.
+/// clone, fork, kill, truncate, renameat2, openat2 and io_uring are refused. `watch` gives 0, or 1 when the
+/// filter could not be installed: who calls it then stops.
+/// The write check is five instructions after the nr compare: a jump of 6 walked off the filter.
+
+f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
+f/put16(p:I,o:I,v:I)>I/io,ffi{^ffi_put(p,o,2,v)}
+f/put32(p:I,o:I,v:I)>I/io,ffi{^ffi_put(p,o,4,v)}
+f/ins(p:I,i:I,code:I,jt:I,jf:I,k:I)>I/io,ffi{
+  r:=put16(p,i*8,code)
+  r=ffi_put(p,i*8+2,1,jt)
+  r=ffi_put(p,i*8+3,1,jf)
+  r=put32(p,i*8+4,k)
+  ^i+1
+}
+
+/// syscalls a started program may still need: read, close, fstat, lseek, mmap, mprotect, munmap, brk,
+/// signals, ioctl, pread, readv, sched_yield, mremap, madvise, nanosleep, getpid, exit, uname, fcntl,
+/// getcwd, readlink, gettimeofday, getrlimit, ids, gettid, futex, set_tid_address, clocks, exit_group,
+/// set_robust_list, prlimit64, getrandom, rseq. Not open, clone, fork, exec, kill, sockets, or the names below.
+f/allowed()>L[I]{
+  ^[0,3,5,8,9,10,11,12,13,14,15,16,17,19,24,25,28,35,39,60,63,72,79,89,96,97,102,104,107,108,110,186,202,218,228,230,231,273,302,318,334]
+}
+
+.f/watch()>I/io,ffi{
+  allow:=allowed()
+  writes:=[1,20,18]
+  n:=16+len(allow)*2+len(writes)*6+24
+  filt:=ffi_mem(n*8)
+  ?filt==0{^1}
+  z:=0
+  ign:=0
+  @z<n*8{
+    ign=ffi_put(filt,z,1,0)
+    z=z+1
+  }
+  i:=0
+  i=ins(filt,i,32,0,0,4)
+  i=ins(filt,i,21,1,0,3221225534)
+  i=ins(filt,i,6,0,0,2147483648)
+  i=ins(filt,i,32,0,0,0)
+  i=ins(filt,i,69,0,1,1073741824)
+  i=ins(filt,i,6,0,0,2147483648)
+  %nr~writes{
+    i=ins(filt,i,21,0,5,nr)
+    i=ins(filt,i,32,0,0,16)
+    i=ins(filt,i,21,2,0,1)
+    i=ins(filt,i,21,1,0,2)
+    i=ins(filt,i,6,0,0,327681)
+    i=ins(filt,i,6,0,0,2147418112)
+  }
+  %nr~[56,57,58,62,76,316,425,426,427,437]{
+    i=ins(filt,i,21,0,1,nr)
+    i=ins(filt,i,6,0,0,327681)
+  }
+  %nr~allow{
+    i=ins(filt,i,21,0,1,nr)
+    i=ins(filt,i,6,0,0,2147418112)
+  }
+  i=ins(filt,i,6,0,0,327681)
+  prog:=ffi_mem(16)
+  ?prog==0{^1}
+  z=0
+  @z<16{
+    ign=ffi_put(prog,z,1,0)
+    z=z+1
+  }
+  r:=put16(prog,0,i)
+  r=ffi_put(prog,8,8,filt)
+  r=c("prctl",[38,1,0,0,0])
+  ?r!=0{^1}
+  r=c("prctl",[22,2,prog])
+  ?r!=0{^1}
+  ^0
+}

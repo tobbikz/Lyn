@@ -4,10 +4,10 @@ Every `.S` file of `src/front/x86_64` and `src/host/x86_64`, with where it goes 
 
 | Goes to | Files | Lines |
 |---|---:|---:|
-| Lyn | 31 | 109999 |
+| Lyn | 31 | 109908 |
 | part | 7 | 16604 |
 | assembly | 9 | 7892 |
-| all | 47 | 134495 |
+| all | 47 | 134404 |
 
 Lines were counted on `main` `b795c08`.
 
@@ -53,7 +53,7 @@ Before a step that needs them: #1201, #1149, #1202, #1203, #585.
 | File | Lines | Bound to | Goes to | Step | What it is, and why |
 |---|---:|---|---|---|---|
 | `src/front/x86_64/fmt.S` | 687 | processor | Lyn | #1204 | The formatter. It works on text and stands alone |
-| `src/front/x86_64/fe.S` | 11458 | processor | Lyn | #1205 | Reading, parsing and checking. Logic of the compiler |
+| `src/front/x86_64/fe.S` | 11367 | processor | Lyn | #1205 | Reading, parsing and checking. Logic of the compiler |
 | `src/front/x86_64/fe_surface.S` | 11915 | processor | Lyn | #1205 | Records, enums, closures, types and effects. Logic of the compiler |
 | `src/front/x86_64/marks.S` | 6461 | processor | Lyn | #1205 | The marks. All of it runs before the program |
 | `src/front/x86_64/names.S` | 1084 | processor | Lyn | #1205 | Whether each variable has a value |

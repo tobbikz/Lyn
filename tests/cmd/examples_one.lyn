@@ -1,6 +1,12 @@
-// expect: ok
-// limit: 20
-// #950: a ```lyn program whose output does not match, and a speed number with no command, make lyn examples fail and name the file and the line. A matching program passes. --speed is not this test.
+// expect: a mismatched example names the file, the line, expected and got
+// expect: a bare speed number is listed and does not fail the run by itself
+// expect: a matching tree passes
+// expect: a runtime-error example is run
+// expect: --speed matches fixture bench text by name
+// expect: --speed fails when nothing matched
+// expect: unknown option refused
+// limit: 25
+// #950: a ```lyn program whose output does not match names the file and the line. A speed number with no command is listed and does not fail qa. --speed matches benches by name.
 m/examples_one
 i/proc
 i/sys
@@ -13,31 +19,59 @@ f/main()>U/io,fs{
   good:=sys.join(docs,"good.md")
   badp:=sys.join(docs,"bad.md")
   bare:=sys.join(docs,"bare.md")
+  runerr:=sys.join(docs,"runerr.md")
+  spd:=sys.join(docs,"spd.md")
+  bench:=sys.join(d,"bench.txt")
   w=write_file(good,"# g\n\n```lyn\nm/g\nf/main()>U/io{print(\"hi\")}\n```\n\n```\nhi\n```\n")
   w=write_file(badp,"# b\n\n```lyn\nm/b\nf/main()>U/io{print(\"hi\")}\n```\n\n```\nho\n```\n")
   w=write_file(bare,"# n\n\nThe run took 12 ms.\n")
-  ok:=proc.run([me,"examples",d],[],"",15000)
-  bad:=0
-  ?get(ok,0)=="0" or str_contains(get(ok,1),"bad.md")==false or str_contains(get(ok,1),"3")==false{
+  w=write_file(runerr,"# e\n\n```lyn\nm/e\nf/main()>U/io{print(str_int(1/0))}\n```\n\n```\nlyn: E514: division by zero (in fn e.main) at e.lyn:2\n```\n")
+  w=write_file(spd,"# s\n\nThe times below are from `lyn bench`.\n\n| Program | Lyn |\n|---|---|\n| fib | 1.0 ms |\n")
+  w=write_file(bench,"fib 1 ms\n")
+  fail:=0
+  ok:=proc.run([me,"examples",d],[],"",20000)
+  ?get(ok,0)=="0" or str_contains(get(ok,1),"bad.md:")==false or str_contains(get(ok,1),"the page says")==false{
     print(str_concat("FAIL bad path ",get(ok,1)))
-    bad=1
-  }
-  ?str_contains(get(ok,1),"bare")==false or str_contains(get(ok,1),"12 ms")==false{
-    print(str_concat("FAIL bare ",get(ok,1)))
-    bad=1
-  }
+    fail=1
+  }:{print("a mismatched example names the file, the line, expected and got")}
   gone:=sys.unlink(badp)
+  listed:=proc.run([me,"examples",d],[],"",20000)
+  ?str_contains(get(listed,1),"bare:")==false or str_contains(get(listed,1),"12 ms")==false{
+    print(str_concat("FAIL bare list ",get(listed,1)))
+    fail=1
+  }:{print("a bare speed number is listed and does not fail the run by itself")}
   gone=sys.unlink(bare)
-  pass:=proc.run([me,"examples",d],[],"",15000)
-  ?get(pass,0)!="0" or str_contains(get(pass,1),"bad: 0")==false or str_contains(get(pass,1),"bare: 0")==false{
+  gone=sys.unlink(runerr)
+  pass:=proc.run([me,"examples",d],[],"",20000)
+  ?get(pass,0)!="0" or str_contains(get(pass,1),"bad: 0")==false{
     print(str_concat("FAIL good path ",get(pass,1)))
-    bad=1
-  }
+    fail=1
+  }:{print("a matching tree passes")}
+  w=write_file(runerr,"# e\n\n```lyn\nm/e\nf/main()>U/io{print(str_int(1/0))}\n```\n\n```\nlyn: E514: division by zero (in fn e.main) at e.lyn:2\n```\n")
+  er:=proc.run([me,"examples",d],[],"",20000)
+  ?get(er,0)!="0"{
+    print(str_concat("FAIL runtime error example ",get(er,1)))
+    fail=1
+  }:{print("a runtime-error example is run")}
+  gone=sys.unlink(runerr)
+  gone=sys.unlink(good)
+  w=write_file(spd,"# s\n\nThe times below are from `lyn bench`.\n\n| Program | Lyn |\n|---|---|\n| fib | 1.0 ms |\n")
+  sp:=proc.run([me,"examples","--speed","--margin","1000","--bench-text",bench,d],[],"",20000)
+  ?get(sp,0)!="0" or str_contains(get(sp,1),"checked")==false{
+    print(str_concat("FAIL speed match ",get(sp,1)))
+    fail=1
+  }:{print("--speed matches fixture bench text by name")}
+  w=write_file(bench,"other 1 ms\n")
+  sm:=proc.run([me,"examples","--speed","--bench-text",bench,d],[],"",20000)
+  ?get(sm,0)=="0" or str_contains(get(sm,1),"matched no")==false{
+    print(str_concat("FAIL speed unmatched ",get(sm,1)))
+    fail=1
+  }:{print("--speed fails when nothing matched")}
   miss:=proc.run([me,"examples","--wat"],[],"",5000)
   ?get(miss,0)=="0"{
     print("FAIL unknown option")
-    bad=1
-  }
+    fail=1
+  }:{print("unknown option refused")}
   gone=sys.remove_tree(d)
-  ?bad==0{print("ok")}:{exit(1)}
+  ?fail!=0{exit(1)}
 }
