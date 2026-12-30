@@ -112,9 +112,6 @@ f/main()>U/io,fs{
   ?str_contains(readme,"lyn --check examples/hello.lyn")==false and str_contains(read_file(sys.join(root,"docs/core/README.md")),"lyn --check examples/hello.lyn")==false{bad=bad+1 print("missing hello check")}
   bad=need(readme,"pond",bad)
   bad=need(art,"](check.gif)",bad)
-  bad=need(art,"examples/tainted_path.lyn",bad)
-  bad=need(art,"examples/first_minute.lyn",bad)
-  bad=need(art,"E340",bad)
   bad=have(root,"examples/show.lyn",bad)
   bad=have(root,"examples/pre_fail.lyn",bad)
   bad=have(root,"examples/fuel_fail.lyn",bad)

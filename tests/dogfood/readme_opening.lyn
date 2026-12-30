@@ -88,6 +88,7 @@ f/main()>U/io,fs,ffi{
   ?str_contains(screen,"std/README.md")==false{bad=bad+1 print("FAIL glossary does not link the library page")}
   ?str_contains(screen,"docs/art/README.md")==false{bad=bad+1 print("FAIL glossary does not link the art page")}
   ?str_contains(screen,"docs/PROFILES.md")==false{bad=bad+1 print("FAIL glossary does not link the profiles page")}
+  ?str_contains(screen,"docs/ERRORS.md")==false{bad=bad+1 print("FAIL glossary does not link the errors page")}
   start_path:=sys.join(root,"docs/start/README.md")
   ?file_exists(start_path)==false{
     bad=bad+1 print("FAIL docs/start/README.md is missing")

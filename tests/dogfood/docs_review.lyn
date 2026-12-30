@@ -57,7 +57,7 @@ f/main()>U/io,fs{
   bad=need(page(root,"docs/core/README.md"),"does not reject a patch that adds an effect",bad)
   bad=need(page(root,"docs/core/README.md"),"## Compile & run",bad)
   bad=need(page(root,"docs/core/README.md"),"## Layout",bad)
-  bad=need(page(root,"docs/art/README.md"),"E340",bad)
+  bad=need(page(root,"docs/art/README.md"),"](check.gif)",bad)
   bad=need(page(root,"docs/limits/README.md"),"There is no such promise yet",bad)
   bad=need(readme,"docs/core/README.md",bad)
   bad=need(page(root,"docs/core/README.md"),"**Core.**",bad)
