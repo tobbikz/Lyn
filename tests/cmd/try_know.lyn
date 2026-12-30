@@ -1,0 +1,18 @@
+// expect: 80 45 62 112
+// expect: str_len(s:S)>I
+// expect: true
+// expect: 0
+// #1214: what lyn try knows is a module of its own, std/know.lyn, and its rows are written in Lyn.
+m/try_know
+i/know
+f/main()>U/io{
+  print(str_join([str_int(len(know.builtins())),str_int(len(know.recipes())),str_int(len(know.errors())),str_int(len(know.aliases()))]," "))
+  print(get(get(know.builtins(),0),0))
+  print(str_find(know.card(),"lyn try ")==0)
+  bad:=0
+  %b~know.builtins(){?len(b)!=5{bad=bad+1}}
+  %b~know.recipes(){?len(b)!=5{bad=bad+1}}
+  %b~know.errors(){?len(b)!=2{bad=bad+1}}
+  %b~know.aliases(){?len(b)!=2{bad=bad+1}}
+  print(bad)
+}

@@ -1,0 +1,119 @@
+// expect: calls: 20 cases, 0 wrong
+// expect: wrong lists of tools: 5 cases, 0 wrong
+// expect: runs: 5 cases, 0 wrong
+// expect: programs that read commands are not started: 68 cases, 0 wrong
+// expect: --check: 0 wrong
+// limit: 60
+// #870: a tool call of a model could run before anybody looked at it. std/toolcall.lyn runs it only when the tool is allowed and its arguments fit their schema.
+m/toolcall_check
+i/proc
+i/sys
+i/toolcall
+
+f/allowed()>S{^"{\"echo\":{\"type\":\"array\",\"items\":{\"type\":[\"string\",\"number\"]},\"maxItems\":3},\"lookup\":{\"type\":\"object\",\"required\":[\"id\"],\"properties\":{\"id\":{\"type\":\"integer\",\"minimum\":1}},\"additionalProperties\":false},\"any\":true,\"off\":false,\"lyn-no-such-tool\":true}"}
+f/calls()>L[L[S]]{^[
+  ["{\"tool\":\"echo\",\"args\":[\"hi\"]}","ok echo [\"hi\"]"],
+  ["{\"args\":{\"id\":7},\"tool\":\"lookup\"}","ok lookup {\"id\":7}"],
+  ["{\"tool\":\"any\",\"args\":null}","ok any null"],
+  ["{\"tool\":\"rm\",\"args\":[\"-rf\",\"/\"]}","no that tool is not one of those allowed"],
+  ["{\"tool\":\"echo; rm -rf /\",\"args\":[]}","no that tool is not one"],
+  ["{\"tool\":\"Echo\",\"args\":[]}","no that tool is not one"],
+  ["{\"tool\":\"\",\"args\":[]}","no that tool is not one"],
+  ["{\"tool\":\"echo\",\"args\":[\"a\",\"b\",\"c\",\"d\"]}","no echo: args: 4 items, more than 3"],
+  ["{\"tool\":\"echo\",\"args\":[{}]}","no echo: args/0"],
+  ["{\"tool\":\"lookup\",\"args\":{\"id\":0}}","no lookup: args/id: 0 is below 1"],
+  ["{\"tool\":\"lookup\",\"args\":{\"id\":1,\"x\":2}}","no \"x\" is not a name"],
+  ["{\"tool\":\"off\",\"args\":[]}","no off: args: nothing is let in here"],
+  ["rm -rf /","no the call: not JSON"],
+  ["","no the call: not JSON"],
+  ["[\"echo\"]","no the call is an object"],
+  ["{\"tool\":\"echo\"}","no args is missing"],
+  ["{\"args\":[]}","no tool is a text"],
+  ["{\"tool\":1,\"args\":[]}","no tool is a text"],
+  ["{\"tool\":\"echo\",\"args\":[],\"env\":{}}","no the call has only tool and args"],
+  ["{\"tool\":\"echo\",\"tool\":\"rm\",\"args\":[]}","no twice in one object"]]}
+f/lists()>L[L[S]]{^[
+  ["[]","are an object"],
+  ["x","the tools allowed: not JSON"],
+  ["{\"\":true}","a tool without a name"],
+  ["{\"echo\":true,\"other\":{\"format\":\"x\"}}","tool other: schema/format"],
+  ["{\"echo\":true,\"echo\":false}","twice"]]}
+f/runs()>L[L[S]]{^[
+  ["{\"tool\":\"echo\",\"args\":[\"hi; echo no\",3]}","0|hi; echo no 3"],
+  ["{\"tool\":\"echo\",\"args\":[]}","0|"],
+  ["{\"tool\":\"rm\",\"args\":[]}","no that tool is not one"],
+  ["{\"tool\":\"lookup\",\"args\":{\"id\":1}}","no to run, args is a list"],
+  ["{\"tool\":\"any\",\"args\":[true]}","no each of args is a text or a number"]]}
+/// all of mk_progs in marks.S, and some written in other ways
+f/shells()>L[S]{^["sh","bash","dash","zsh","ksh","ash","mksh","fish","csh","tcsh","rbash","cmd","powershell","pwsh","watch","parallel","python","pypy","perl","ruby","node","nodejs","lua","luajit","php","deno","bun","osascript","tclsh","su","runuser","script","flock","awk","gawk","mawk","nawk","sed","gsed","env","nohup","sudo","doas","timeout","nice","ionice","setsid","stdbuf","xargs","time","strace","chroot","unshare","busybox","ssh","sqlite","duckdb","psql","mysql","mariadb","sqlcmd","find","lyn","/bin/bash","python3.12","C:\\Windows\\CMD.EXE","sqlite3","PowerShell"]}
+f/told(what:S,n:I,wrong:I)>U/io{print(str_join([what,": ",str_int(n)," cases, ",str_int(wrong)," wrong"],""))}
+f/fail(c:S,got:S)>I/io{print(str_join(["FAIL ",c,"  => ",got],"")) ^1}
+f/asked(list:S,s:S)>S/io{
+  #toolcall.name(list,infer(s)){
+    Err(e)>{
+      #toolcall.args(list,infer(s)){Ok(a)>{^"name refused and args did not"} Err(f)>{?f!=e{^"two reasons"}}}
+      ^str_concat("no ",e)
+    }
+    Ok(n)>{#toolcall.args(list,infer(s)){Ok(a)>{^str_join(["ok",n,json_stringify(a)]," ")} Err(e)>{^"args refused and name did not"}}}
+  }
+}
+f/ran(list:S,s:S)>S/io{
+  #toolcall.run(list,infer(s),10000){Ok(r)>{^str_trim(str_join(r,"|"))} Err(e)>{^str_concat("no ",e)}}
+}
+f/like(got:S,want:S)>B{
+  ?str_find(want,"no ")==0{^str_find(got,"no ")==0 and str_contains(got,str_slice(want,3,str_len(want)))}
+  ^got==want
+}
+f/expect(me:S,file:S,text:S,want:S)>I/io,fs{
+  write_file(file,str_join(["m/a\ni/ai\ni/schema\ni/toolcall\nf/main()>U/io,fs,net{\nlist:=\"{\\\"echo\\\":true}\"\ns:=or_else(ai.ask(\"http://127.0.0.1:1/\",\"m\",\"\",\"\",\"q\",9),\"\")\n",text,"\n}\n"],""))
+  said:=str_join(proc.run([me,"--check",file],[],"",20000),"|")
+  ?str_find(said,want)==0{^0}
+  ^fail(text,said)
+}
+f/main()>U/io,fs{
+  w:=0
+  %c~calls(){
+    g:=asked(allowed(),get(c,0))
+    ?like(g,get(c,1))==false{w=w+fail(get(c,0),g)}
+  }
+  told("calls",len(calls()),w)
+  w=0
+  %c~lists(){
+    g:=asked(get(c,0),"{\"tool\":\"echo\",\"args\":[]}")
+    ?like(g,str_concat("no ",get(c,1)))==false{w=w+fail(get(c,0),g)}
+  }
+  told("wrong lists of tools",len(lists()),w)
+  w=0
+  %c~runs(){
+    g:=ran(allowed(),get(c,0))
+    ?like(g,get(c,1))==false{w=w+fail(get(c,0),g)}
+  }
+  g:=ran(allowed(),"{\"tool\":\"lyn-no-such-tool\",\"args\":[]}")
+  ?str_find(g,"0|")==0 or str_find(g,"no ")==0{w=w+fail("a tool that is not there",g)}
+  told("runs",len(runs()),w)
+  w=0
+  %p~shells(){
+    n:=json_stringify(p)
+    g=ran(str_join(["{",n,":true}"],""),str_join(["{\"tool\":",n,",\"args\":[\"-c\",\"echo ran\"]}"],""))
+    ?like(g,"no reads its arguments as commands")==false{w=w+fail(p,g)}
+  }
+  told("programs that read commands are not started",len(shells()),w)
+
+  me:=sys.full("/proc/self/exe")
+  dir:=sys.own_tmp("lyn_toolcall_check")
+  file:=sys.join(dir,"a.lyn")
+  no:="1|lyn: E340"
+  yes:="0|check ok"
+  w=expect(me,file,"r:=sh_eval(s)",no)
+  w=w+expect(me,file,"r:=proc_run([s],\"\")",no)
+  w=w+expect(me,file,"#schema.read(s){Ok(c)>{r:=proc_run([map_or(c,\"tool\",\"\")],\"\")} _>{}}",no)
+  w=w+expect(me,file,"#toolcall.run(list,s,1000){Ok(r)>{print(r)} Err(e)>{print(e)}}",yes)
+  w=w+expect(me,file,"#toolcall.name(list,s){Ok(n)>{r:=proc_run([n],\"\")} _>{}}",yes)
+  w=w+expect(me,file,"#toolcall.args(list,s){Ok(a)>{write_file(map_or(a,\"f\",\"\"),\"x\")} _>{}}",no)
+  w=w+expect(me,file,"#toolcall.args(list,s){Ok(a)>{#schema.path(\"{\\\"enum\\\":[\\\"a\\\"]}\",json_stringify(map_or(a,\"f\",\"\"))){Ok(f)>{write_file(f,\"x\")} _>{}}} _>{}}",yes)
+  w=w+expect(me,file,"#toolcall.run(s,s,1000){Ok(r)>{print(r)} _>{}}",no)
+  w=w+expect(me,file,"#toolcall.run(list,s,1000){Ok(r)>{write_file(get(r,1),\"x\")} _>{}}",no)
+  w=w+expect(me,file,"#toolcall.run(list,s,1000){Err(e)>{r:=sh_eval(e)} _>{}}",no)
+  gone:=sys.remove_tree(dir)
+  print(str_join(["--check: ",str_int(w)," wrong"],""))
+}

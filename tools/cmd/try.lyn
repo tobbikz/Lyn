@@ -1,0 +1,1000 @@
+m/try
+i/sys
+i/proc
+i/source
+i/know
+/// try [CODE...] | -s WORDS | -e E### | -f FILE...   write Lyn in fewer steps: try many pieces at once, find a function, explain an error, check a file whole
+///   lyn try                     the card: syntax, types and the usual traps
+///   lyn try CODE...             each CODE is a program of its own. m/, i/, main, effects and print are added. The value of the last line is printed
+///   lyn try -                   the same from the standard input. A line --- parts two pieces
+///   lyn try -c CODE             only checks.  -p prints the whole program.  -o FILE writes it.  -t MS time limit of each (10000)
+///   lyn try -w FILE CODE        with the functions and types of FILE
+///   lyn try -s WORDS            built-ins, recipes and functions of std/ and of this folder, best first. -n N how many (8)
+///   lyn try -e E###             what an error means and how to mend it
+///   lyn try -f FILE...          one look at a file: missing effects and imports, errors with advice, lint, and the test when it is one
+///   lyn try -j ...              each answer as one line of JSON
+///   lyn try -a                  runs every example of -s and says which differ
+/// Exit 0 when all went well, 1 when a piece failed, 2 for wrong use.
+
+f/root()>S/io{
+  r:=env_get("LYN_ROOT")
+  ?r!=""{^r}
+  me:=sys.full("/proc/self/exe")
+  ^str_slice(me,0,str_find(me,"/target/"))
+}
+f/me()>S/io{^sys.full("/proc/self/exe")}
+f/cat(xs:L[S])>S{^str_join(xs,"")}
+f/from(s:S,i:I)>S{^str_slice(s,i,str_len(s))}
+f/ch(s:S,i:I)>S{
+  ?i<0{^""}
+  ^str_slice(s,i,i+1)
+}
+f/begins(s:S,p:S)>B{^str_slice(s,0,str_len(p))==p}
+f/ends(s:S,p:S)>B{^str_len(s)>=str_len(p) and from(s,str_len(s)-str_len(p))==p}
+f/among(xs:L[S],s:S)>B{
+  %x~xs{?x==s{^true}}
+  ^false
+}
+f/int(s:S)>I{^sys.int_or(s,0)}
+f/say(s:S)>U/io{_r:=sys.line(s)}
+f/most(s:S,n:I)>S{
+  ?str_len(s)<=n{^s}
+  ^str_concat(str_slice(s,0,n),"...")
+}
+f/unend(s:S)>S{
+  ?ends(s,"\n"){^str_slice(s,0,str_len(s)-1)}
+  ^s
+}
+f/plain(s:S)>B{
+  ?s==""{^false}
+  i:=0
+  @i<str_len(s){
+    ?source.letter(ch(s,i))==false{^false}
+    i=i+1
+  }
+  ^true
+}
+/// the text between a and the next b after it, or ""
+f/between(s:S,a:S,b:S)>S{
+  i:=str_find(s,a)
+  ?i<0{^""}
+  rest:=from(s,i+str_len(a))
+  j:=str_find(rest,b)
+  ?j<0{^""}
+  ^str_slice(rest,0,j)
+}
+
+/// ---- reading a piece -----------------------------------------------------------------------------------------------
+
+f/top(t:S)>B{
+  %p~["m/","i/","f/",".f/","r/","e/"]{?begins(t,p){^true}}
+  ^false
+}
+f/depth(c:S,open:S,close:S)>I{
+  d:=0
+  i:=0
+  @i<str_len(c){
+    x:=ch(c,i)
+    ?str_contains(open,x){d=d+1}
+    ?str_contains(close,x){d=d-1}
+    i=i+1
+  }
+  ^d
+}
+/// [the lines on top, the lines of the body, where each body line was, where each top line was]
+f/split(text:S)>L{
+  tops:=[]
+  body:=[]
+  bat:=[]
+  tat:=[]
+  d:=0
+  inside:=false
+  i:=0
+  %l~str_split(text,"\n"){
+    i=i+1
+    t:=str_trim(l)
+    c:=source.code(l)
+    ?inside==false and d==0 and top(t){
+      inside=true
+      d=0
+    }
+    ?inside{
+      tops=push(tops,l)
+      tat=push(tat,i)
+      d=d+depth(c,"{","}")
+      ?d<=0{
+        inside=false
+        d=0
+      }
+    }:{
+      body=push(body,l)
+      bat=push(bat,i)
+      d=d+depth(c,"{([","})]")
+      ?d<0{d=0}
+    }
+  }
+  ^[tops,body,bat,tat]
+}
+/// the first line of the last statement of a body
+f/last(body:L[S])>I{
+  d:=0
+  at:=0-1
+  i:=0
+  %l~body{
+    c:=str_trim(source.code(l))
+    ?d==0 and c!="" and begins(c,":")==false{at=i}
+    d=d+depth(c,"{([","})]")
+    ?d<0{d=0}
+    i=i+1
+  }
+  ^at
+}
+f/name_in(c:S)>S{
+  i:=0
+  @i<str_len(c) and (source.letter(ch(c,i)) or ch(c,i)=="."){i=i+1}
+  ^str_slice(c,0,i)
+}
+/// is this statement a value worth printing
+f/valued(c:S,tops:S)>B/io,fs{
+  t:=str_trim(c)
+  ?t==""{^false}
+  ?str_contains("?@%^#:",ch(t,0)){^false}
+  ?among(["break","continue"],t){^false}
+  n:=name_in(t)
+  after:=str_trim(from(t,str_len(n)))
+  ?n!="" and (begins(after,":=") or (begins(after,"=") and begins(after,"==")==false)){^false}
+  ?n!="" and ch(t,str_len(n))=="("{
+    ?among(["print","assert","exit","write_file","sleep_ms"],n){^false}
+    h:=head_of(n,tops)
+    ?h!=""{
+      k:=str_find(h,")>")
+      ?k<0{k=str_find(h,") >")}
+      ?k>=0{
+        r:=str_trim(from(h,str_find(from(h,k),">")+k+1))
+        ?begins(r,"U") or begins(r,"Unit"){^false}
+      }
+    }
+  }
+  ^true
+}
+f/module_file(m:S)>S/io,fs{
+  ?plain(m)==false{^""}
+  %d~[sys.cwd(),project(),sys.join(root(),"std"),sys.join(root(),"src/lang")]{
+    ?d!=""{
+      p:=sys.below(d,str_concat(m,".lyn"))
+      ?file_exists(p){^p}
+    }
+  }
+  ^""
+}
+/// src/ of the project around here, or ""
+f/project()>S/io,fs{
+  d:=sys.cwd()
+  @d!="" and d!="/"{
+    ?file_exists(sys.join(d,"main.lyn")){
+      ?sys.is_dir(sys.join(d,"src")){^sys.join(d,"src")}
+      ^""
+    }
+    up:=sys.folder(d)
+    ?up==d{^""}
+    d=up
+  }
+  ^""
+}
+/// the head of the function n in a text, or ""
+f/head_in(text:S,n:S)>S{
+  %p~[cat(["f/",n,"("]),cat(["f/",n,"["])]{
+    k:=str_find(text,p)
+    ?k>=0{
+      h:=get(str_split(str_slice(text,k,k+400),"\n"),0)
+      b:=str_find(h,"{")
+      ?b>=0{h=str_slice(h,0,b)}
+      ^str_trim(h)
+    }
+  }
+  ^""
+}
+f/head_of(n:S,tops:S)>S/io,fs{
+  k:=str_find(n,".")
+  ?k<0{^head_in(tops,n)}
+  p:=module_file(str_slice(n,0,k))
+  ?p==""{^""}
+  ^head_in(read_file(p),from(n,k+1))
+}
+f/imports(text:S)>L[S]{
+  out:=[]
+  %l~str_split(text,"\n"){
+    t:=str_trim(l)
+    ?begins(t,"i/"){out=push(out,str_trim(source.code(from(t,2))))}
+  }
+  ^out
+}
+/// modules that the code calls and does not import
+f/missing(text:S)>L[S]/io,fs{
+  have:=imports(text)
+  own:=map_new()
+  used:=[]
+  %l~str_split(text,"\n"){
+    ?str_contains(l,".") or str_contains(l,"=") or str_contains(l,"~") or str_contains(l,":"){
+      c:=source.code(l)
+      %a~source.assigned(c){own=map_set(own,get(str_split(a,"\t"),0),1)}
+      i:=0
+      n:=str_len(c)
+      bars:=false
+      @i<n{
+        ?source.letter(ch(c,i)){
+          j:=i
+          @j<n and source.letter(ch(c,j)){j=j+1}
+          w:=str_slice(c,i,j)
+          ?(ch(c,j)==":" and (fn_of(c)!="" or begins(str_trim(c),"r/"))) or ch(c,i-1)=="~" or bars or (ch(c,j)==")" and ch(c,i-1)=="(" and ch(c,j+1)==">"){own=map_set(own,w,1)}
+          ?ch(c,j)=="." and ch(c,i-1)!="."{
+            e:=j+1
+            @e<n and source.letter(ch(c,e)){e=e+1}
+            ?e>j+1 and ch(c,e)=="(" and among(used,w)==false{used=push(used,w)}
+          }
+          i=j
+        }:{
+          ?ch(c,i)=="|"{bars=bars==false}
+          i=i+1
+        }
+      }
+    }
+  }
+  out:=[]
+  %w~used{?among(have,w)==false and map_or(own,w,0)==0 and module_file(w)!=""{out=push(out,w)}}
+  ^out
+}
+/// the modules of this folder and of the project that a text needs, into the folder d
+f/bring(text:S,d:S,done:L[S])>L[S]/io,fs{
+  %m~imports(text){
+    ?plain(m) and among(done,m)==false{
+      done=push(done,m)
+      %dir~[sys.cwd(),project()]{
+        ?dir!=""{
+          p:=sys.below(dir,str_concat(m,".lyn"))
+          ?file_exists(p){
+            t:=read_file(p)
+            _w:=write_file(sys.below(d,str_concat(m,".lyn")),t)
+            done=bring(t,d,done)
+            break
+          }
+        }
+      }
+    }
+  }
+  ^done
+}
+/// the line of a head with one more effect, or ""
+f/with_effect(l:S,eff:S)>S{
+  c:=source.code(l)
+  i:=str_find(c,"(")
+  ?i<0{^""}
+  d:=0
+  @i<str_len(c){
+    x:=ch(c,i)
+    ?x=="("{d=d+1}
+    ?x==")"{
+      d=d-1
+      ?d==0{break}
+    }
+    i=i+1
+  }
+  j:=i+1
+  slash:=false
+  d=0
+  @j<str_len(c){
+    x:=ch(c,j)
+    ?x=="["{d=d+1}
+    ?x=="]"{d=d-1}
+    ?d==0 and x=="/"{slash=true}
+    ?d==0 and (x=="{" or x=="@"){break}
+    j=j+1
+  }
+  ?j>=str_len(c){^""}
+  sep:="/"
+  ?slash{sep=","}
+  ^cat([str_slice(l,0,j),sep,eff,from(l,j)])
+}
+f/fn_of(l:S)>S{
+  t:=str_trim(l)
+  ?begins(t,"."){t=from(t,1)}
+  ?begins(t,"f/")==false{^""}
+  ^name_in(from(t,2))
+}
+f/module_in(text:S)>S{
+  %l~str_split(text,"\n"){?begins(str_trim(l),"m/"){^str_trim(from(str_trim(l),2))}}
+  ^""
+}
+
+r/Seen{text:S code:S said:S added:L[S]}
+/// --check of a text in the file p, with each effect that it asks for written in
+f/settle(p:S,text:S)>Seen/io,fs{
+  added:=[]
+  mod:=module_in(text)
+  turns:=0
+  @true{
+    _w:=write_file(p,text)
+    r:=proc.run([me(),"--check",p],[],"",30000)
+    out:=get(r,1)
+    seen:=Seen{text:text code:get(r,0) said:out added:added}
+    ?get(r,0)=="0" or turns>60{^seen}
+    eff:=between(out," needs / "," ")
+    who:=between(out,"(in fn ",")")
+    ?str_contains(out,"E311")==false or plain(eff)==false or begins(who,str_concat(mod,"."))==false{^seen}
+    f:=from(who,str_len(mod)+1)
+    lines:=str_split(text,"\n")
+    done:=false
+    %i~range(0,len(lines)){
+      ?done==false and fn_of(get(lines,i))==f{
+        l:=with_effect(get(lines,i),eff)
+        ?l!="" and str_contains(l,cat([",",eff,",",eff]))==false{
+          lines=list_set(lines,i,l)
+          done=true
+        }
+      }
+    }
+    ?done==false{^seen}
+    one:=cat([f," /",eff])
+    ?among(added,one){^seen}
+    added=push(added,one)
+    text=str_join(lines,"\n")
+    turns=turns+1
+  }
+  ^Seen{text:text code:"1" said:"" added:added}
+}
+
+/// ---- advice --------------------------------------------------------------------------------------------------------
+
+/// the code of the line that an error names is not always known: the calls of the last lines
+f/c_of(text:S)>S{
+  ls:=str_split(str_trim(text),"\n")
+  k:=len(ls)-4
+  ?k<0{k=0}
+  out:=[]
+  %l~list_slice(ls,k,len(ls)){?top(str_trim(l))==false{out=push(out,source.code(l))}}
+  ^str_join(out," ")
+}
+f/no_index()>S{^"there is no xs[i]: get(xs,i) for a list, str_slice(s,i,i+1) for a text, map_or(m,k,0) for a map"}
+/// a [ right after a small name, as other languages index
+f/indexed(c:S)>B{
+  parts:=str_split(c,"[")
+  %i~range(0,len(parts)-1){
+    x:=get(parts,i)
+    e:=str_len(x)
+    b:=e
+    @b>0 and source.letter(ch(x,b-1)){b=b-1}
+    ?b<e and str_contains("abcdefghijklmnopqrstuvwxyz_",ch(x,b)) and ch(x,b-1)!="/" and ch(x,b-1)!="~"{^true}
+  }
+  ^false
+}
+f/code_in(s:S)>S{
+  i:=str_find(s,"E")
+  @i>=0 and i+3<str_len(s){
+    n:=str_slice(s,i+1,i+4)
+    ?sys.int_or(n,0)>=300 and sys.int_or(n,0)<600 and source.letter(ch(s,i-1))==false{^str_concat("E",n)}
+    k:=str_find(from(s,i+1),"E")
+    ?k<0{^""}
+    i=i+1+k
+  }
+  ^""
+}
+f/meaning(code:S)>S{
+  %e~know.errors(){?get(e,0)==code{^get(e,1)}}
+  ^""
+}
+f/entry(name:S)>L[S]{
+  %b~know.builtins(){?name_in(get(b,0))==name{^b}}
+  %b~know.recipes(){?get(b,0)==name{^b}}
+  ^[]
+}
+f/shown(e:L[S])>S{
+  ex:=str_replace(get(e,3),"\n"," ; ")
+  ?ex==""{^cat([get(e,0),"  ",get(e,2)])}
+  ^cat([get(e,0),"  ",get(e,2),"   e.g. ",ex,"  => ",str_replace(get(e,4),"\n"," ; ")])
+}
+f/distance(a:S,b:S)>I{
+  n:=str_len(a)
+  m:=str_len(b)
+  ?n-m>3 or m-n>3{^9}
+  row:=range(0,m+1)
+  %i~range(1,n+1){
+    next:=[i]
+    %j~range(1,m+1){
+      cost:=1
+      ?ch(a,i-1)==ch(b,j-1){cost=0}
+      v:=get(row,j-1)+cost
+      ?get(row,j)+1<v{v=get(row,j)+1}
+      ?get(next,j-1)+1<v{v=get(next,j-1)+1}
+      next=push(next,v)
+    }
+    row=next
+  }
+  ^get(row,m)
+}
+f/nearest(w:S,xs:L[S])>S{
+  best:=""
+  low:=3
+  ?str_len(w)<5{low=2}
+  ?str_len(w)>8{low=4}
+  %x~xs{
+    d:=distance(w,x)
+    ?d<low{
+      low=d
+      best=x
+    }
+  }
+  ^best
+}
+f/public(text:S)>L[S]{
+  out:=[]
+  %l~str_split(text,"\n"){?begins(l,".f/"){out=push(out,name_in(from(l,3)))}}
+  ^out
+}
+/// what to do about what --check or the run said
+f/advice(said:S,text:S)>L[S]/io,fs{
+  out:=[]
+  code:=code_in(said)
+  first:=between(said,"`","`")
+  ?code=="E300"{
+    m:=between(said,"module `","`")
+    ?m!=""{
+      f:=between(said,"member `","`")
+      p:=module_file(m)
+      ?p==""{^push(out,cat(["there is no module ",m,". lyn try -s ",f]))}
+      ?among(imports(text),m)==false{^push(out,str_concat("add i/",m))}
+      fs:=public(read_file(p))
+      near:=nearest(f,fs)
+      ?near!=""{out=push(out,cat(["is it ",m,".",near,"? ",head_in(read_file(p),near)]))}
+      ^push(out,cat([m," has: ",most(str_join(fs," "),400)]))
+    }
+    %a~know.aliases(){?get(a,0)==str_lower(first){^push(out,str_concat("use ",shown(entry(get(a,1)))))}}
+    names:=[]
+    %b~know.builtins(){names=push(names,name_in(get(b,0)))}
+    %l~str_split(text,"\n"){?fn_of(l)!=""{names=push(names,fn_of(l))}}
+    near:=nearest(first,names)
+    ?near!=""{
+      e:=entry(near)
+      ?len(e)>0{^push(out,str_concat("is it ",shown(e)))}
+      ^push(out,cat(["is it ",near,"? ",head_in(text,near)]))
+    }
+    ws:=[]
+    %w~str_split(first,"_"){?among(["str","list","map","string","to"],w)==false{ws=push(ws,w)}}
+    hits:=search(str_join(ws," "),3,false)
+    %h~hits{out=push(out,str_concat("maybe ",h))}
+    ?len(out)>0{^out}
+  }
+  ?code=="E303" or code=="E319" or code=="E310"{
+    n:=first
+    ?n=="" or code=="E303"{
+      k:=str_find(said," takes ")
+      ?k>0{
+        ws:=str_split(str_slice(said,0,k)," ")
+        n=str_replace(get(ws,len(ws)-1),"`","")
+      }
+    }
+    e:=entry(n)
+    ?len(e)>0{^push(out,shown(e))}
+    h:=head_of(n,text)
+    ?h==""{
+      %m~imports(text){
+        ?h==""{h=head_of(cat([m,".",n]),text)}
+      }
+    }
+    ?h!=""{^push(out,h)}
+  }
+  ?code=="E311"{
+    ?str_contains(said," needs / "){^push(out,"lyn fix FILE writes the missing effects")}
+    w:=between(said,"unbound "," ")
+    ?among(["null","nil","undefined","NULL","nullptr"],w){^push(out,"there is no null: use None and Some(v), of an Option[T]")}
+    ?among(["True","False","TRUE","FALSE"],w){^push(out,"write true and false")}
+    ?w!=""{^push(out,cat([w," has no value here. Make it with ",w,":=.."]))}
+  }
+  ?str_contains(said,"check: type: expected"){
+    ?indexed(c_of(text)){^push(out,no_index())}
+    %cl~source.calls(c_of(text)){
+      n:=source.call_name(cl)
+      h:=head_of(n,text)
+      ?h!="" and among(out,h)==false and len(out)<3{out=push(out,h)}
+    }
+    ^push(out,meaning("E310"))
+  }
+  ?code=="E340"{^push(out,cat([meaning(code),". e.g. f/safe(s:Tn[S])>V[S,path]{assert(str_contains(s,\"/\")==false) ^s}"]))}
+  ?code!=""{
+    m:=meaning(code)
+    ?m!=""{out=push(out,m)}
+    ^out
+  }
+  ?str_contains(said,"cannot open"){^push(out,"no such module. lyn try -s WORD searches std/")}
+  ?str_contains(said,"E_FS"){^push(out,"ask file_exists(p) first, or use read_file_soft(p)")}
+  ?str_contains(said,"missing main"){^push(out,"add f/main()>U/io{..}")}
+  cs:=[]
+  %l~str_split(text,"\n"){cs=push(cs,source.code(l))}
+  c:=str_join(cs,"\n")
+  ?str_contains(said,"there is `[`") or indexed(c){out=push(out,no_index())}
+  ?str_contains(said,"there is `%`") or (str_contains(said,"a name has to be here") and str_contains(c,"%")){out=push(out,"there is no % for a remainder: a-a/b*b. A loop is %x~xs{..}")}
+  ?str_contains(c,"**"){out=push(out,"a power is pow(x,y)")}
+  ?str_contains(said,"there is `=`"){out=push(out,"a field is not assigned: p=P{x:5 y:p.y}. No += either: x=x+1")}
+  ?str_contains(said,"there is `?`"){out=push(out,"? gives no value and an else if goes inside: ?a{x=1}:{?b{x=2}:{x=3}}")}
+  ?str_contains(said,"there is `#`"){out=push(out,"# is a statement. Put it alone as the body of a function to get a value: f/g(n:I)>S{#n{0>\"a\" _>\"b\"}}")}
+  ?str_contains(said,"`:` has to be here"){out=push(out,"each parameter has a type: f/g(a:I)>I{..}")}
+  ?str_contains(said,"`and`") or str_contains(said,"`or`"){out=push(out,"keep and, or on the same line as both sides")}
+  ^out
+}
+
+/// ---- search --------------------------------------------------------------------------------------------------------
+
+f/words_of(s:S)>L[S]{
+  out:=[]
+  %w~str_split(str_lower(s)," "){?w!=""{out=push(out,w)}}
+  ^out
+}
+f/score(ws:L[S],name:S,keys_:S,about:S)>I{
+  n:=0
+  hit:=0
+  low:=str_lower(name)
+  hay:=str_lower(about)
+  bag:=cat([" ",keys_," "])
+  %w~ws{
+    s:=0
+    ?low==w{s=100}:{?ends(low,str_concat(".",w)) or ends(low,str_concat("_",w)){s=40}:{?str_contains(bag,cat([" ",w," "])){s=30}:{?str_contains(low,w){s=20}:{?str_contains(hay,w){s=6}}}}}
+    ?s>0{hit=hit+1}
+    n=n+s
+  }
+  ?hit==0{^0}
+  ^n*hit/len(ws)+hit*10
+}
+f/rank(n:I,s:S)>S{^cat([str_int(100000-n)," ",s])}
+f/search(q:S,many:I,lib:B)>L[S]/io,fs{
+  ws:=words_of(q)
+  ?len(ws)==0{^[]}
+  found:=[]
+  alias:=""
+  %a~know.aliases(){?get(a,0)==str_lower(str_trim(q)){alias=get(a,1)}}
+  %b~know.builtins(){
+    n:=name_in(get(b,0))
+    s:=score(ws,n,get(b,1),get(b,2))
+    ?n==alias{s=s+200}
+    ?s>0{found=push(found,rank(s+5,shown(b)))}
+  }
+  %b~know.recipes(){
+    n:=get(b,0)
+    s:=score(ws,n,get(b,1),get(b,2))
+    ?n==alias{s=s+200}
+    ?s>0{found=push(found,rank(s,cat(["recipe ",n,": ",get(b,2),"\n    ",str_replace(get(b,3),"\n","\n    "),"\n    => ",str_replace(get(b,4),"\n"," ; ")])))}
+  }
+  ?lib{
+    %d~[sys.cwd(),project(),sys.join(root(),"std")]{
+      ?d!="" and sys.is_dir(d){
+        count:=0
+        %f~sys.names_in(d){
+          ?ends(f,".lyn") and (f!="know.lyn" or d!=sys.join(root(),"std")) and count<400{
+            count=count+1
+            m:=str_slice(f,0,str_len(f)-4)
+            text:=read_file(sys.below(d,f))
+            ?str_contains(text,".f/"){
+              low:=str_lower(text)
+              any:=false
+              %w~ws{?str_contains(low,w) or str_contains(m,w) or begins(w,str_concat(m,".")){any=true}}
+              ?any{
+                note:=""
+                %l~str_split(text,"\n"){
+                  ?begins(l,"///"){note=str_trim(cat([note," ",str_trim(from(l,3))]))}:{
+                    ?begins(l,".f/"){
+                      n:=name_in(from(l,3))
+                      s:=score(ws,cat([m,".",n]),m,note)
+                      ?s>=26{
+                        h:=from(l,3)
+                        b:=str_find(h,"{")
+                        ?b>=0{h=str_slice(h,0,b)}
+                        found=push(found,rank(s-8,str_trim(cat([m,".",str_trim(h),"  ",most(note,110)]))))
+                      }
+                    }
+                    note=""
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  out:=[]
+  %f~list_sort(found,1){
+    ?len(out)>=many{^out}
+    out=push(out,from(f,str_find(f," ")+1))
+  }
+  ^out
+}
+
+/// ---- trying --------------------------------------------------------------------------------------------------------
+
+r/How{check:B show:B json:B ms:I out:S base:S dir:S}
+r/Got{code:S out:S hint:L[S] prog:S}
+
+/// the text of FILE without its main and its m/
+f/base_of(file:S)>S/io,fs{
+  out:=[]
+  skip:=false
+  d:=0
+  %l~str_split(read_file(file),"\n"){
+    ?begins(str_trim(l),"m/"){continue}
+    ?skip==false and fn_of(l)=="main"{
+      skip=true
+      d=0
+    }
+    ?skip{
+      d=d+depth(source.code(l),"{","}")
+      ?d<=0{skip=false}
+    }:{out=push(out,l)}
+  }
+  ^str_join(out,"\n")
+}
+/// line numbers of the made program back to those of the piece
+f/renumber(s:S,p:S,at:L[I])>S{
+  out:=[]
+  rest:=str_replace(s,str_concat(p,":"),"line ")
+  %mark~["line "]{
+    parts:=str_split(rest,mark)
+    out=[get(parts,0)]
+    %i~range(1,len(parts)){
+      x:=get(parts,i)
+      j:=0
+      @j<str_len(x) and str_contains("0123456789",ch(x,j)){j=j+1}
+      ?j==0{
+        out=push(out,str_concat(mark,x))
+        continue
+      }
+      n:=int(str_slice(x,0,j))
+      to:=n
+      ?n>=1 and n<=len(at){to=get(at,n-1)}
+      head:="line "
+      ?to==0{out=push(out,cat(["(added)",from(x,j)]))}:{out=push(out,cat([head,str_int(to),from(x,j)]))}
+    }
+    rest=str_join(out,"")
+  }
+  rest=str_replace(rest,str_concat(" in ",p),"")
+  rest=str_replace(rest,p,"piece")
+  rest=str_replace(rest," (in fn tried.main)","")
+  rest=str_replace(rest,"tried.","")
+  keep:=[]
+  %l~str_split(rest,"\n"){?str_contains(l,"lyn fix FILE")==false{keep=push(keep,l)}}
+  ^str_trim(str_join(keep,"\n"))
+}
+f/attempt(text:S,how:How,wrap:B)>Got/io,fs{
+  parts:=split(text)
+  tops:=get(parts,0)
+  body:=get(parts,1)
+  bat:=get(parts,2)
+  tat:=get(parts,3)
+  lines:=[]
+  at:=[]
+  mod:=module_in(text)
+  ?mod==""{
+    lines=push(lines,"m/tried")
+    at=push(at,0)
+  }:{
+    lines=push(lines,str_concat("m/",mod))
+    at=push(at,0)
+  }
+  all:=cat([how.base,"\n",text])
+  %m~missing(all){
+    lines=push(lines,str_concat("i/",m))
+    at=push(at,0)
+  }
+  ?how.base!=""{%l~str_split(how.base,"\n"){
+    lines=push(lines,l)
+    at=push(at,0)
+  }}
+  main:=false
+  %i~range(0,len(tops)){
+    l:=get(tops,i)
+    ?fn_of(l)=="main"{main=true}
+    ?begins(str_trim(l),"m/")==false{
+      lines=push(lines,l)
+      at=push(at,get(tat,i))
+    }
+  }
+  filled:=false
+  %l~body{?str_trim(source.code(l))!=""{filled=true}}
+  ?main or filled==false{
+    %i~range(0,len(body)){
+      ?str_trim(get(body,i))!=""{
+        lines=push(lines,get(body,i))
+        at=push(at,get(bat,i))
+      }
+    }
+  }:{
+    lines=push(lines,"f/main()>U/io{")
+    at=push(at,0)
+    k:=last(body)
+    e:=len(body)-1
+    @e>0 and str_trim(source.code(get(body,e)))==""{e=e-1}
+    w:=false
+    ?wrap and k>=0{w=valued(str_join(list_slice(body,k,e+1),"\n"),all)}
+    %i~range(0,e+1){
+      l:=get(body,i)
+      ?w and i==k{l=str_concat("print(",l)}
+      ?w and i==e{
+        c:=source.code(l)
+        cut:=str_len(c)
+        @cut>0 and ch(c,cut-1)==" "{cut=cut-1}
+        ?ch(c,cut-1)==";"{cut=cut-1}
+        l=cat([str_slice(l,0,cut),")",from(l,cut)])
+      }
+      lines=push(lines,l)
+      at=push(at,get(bat,i))
+    }
+    lines=push(lines,"}")
+    at=push(at,get(bat,e))
+  }
+  prog:=str_concat(str_join(lines,"\n"),"\n")
+  p:=sys.join(how.dir,"tried.lyn")
+  _done:=bring(prog,how.dir,[])
+  seen:=settle(p,prog)
+  ?seen.code!="0"{
+    ^Got{code:seen.code out:renumber(seen.said,p,at) hint:advice(seen.said,prog) prog:seen.text}
+  }
+  ?how.check or (main==false and filled==false){^Got{code:"0" out:"check ok" hint:[] prog:seen.text}}
+  r:=proc.run([me(),p],[],"",how.ms)
+  ?get(r,0)=="124"{^Got{code:"124" out:cat([get(r,1),"stopped after ",str_int(how.ms)," ms (-t MS gives more)"]) hint:[] prog:seen.text}}
+  ?get(r,0)!="0"{^Got{code:get(r,0) out:renumber(get(r,1),p,at) hint:advice(get(r,1),prog) prog:seen.text}}
+  ^Got{code:"0" out:unend(get(r,1)) hint:[] prog:seen.text}
+}
+f/wrapped(text:S,how:How)>B/io,fs{
+  parts:=split(text)
+  %l~get(parts,0){?fn_of(l)=="main"{^false}}
+  body:=get(parts,1)
+  k:=last(body)
+  ?k<0{^false}
+  ^valued(str_join(list_slice(body,k,len(body)),"\n"),cat([how.base,"\n",text]))
+}
+f/one(text:S,how:How)>Got/io,fs{
+  ?str_trim(text)==""{^Got{code:"2" out:"an empty piece" hint:[] prog:""}}
+  g:=attempt(text,how,true)
+  ?g.code!="0" and g.code!="124" and wrapped(text,how){
+    /// two statements on the last line, or a value that print does not take
+    h:=attempt(text,how,false)
+    ?h.code=="0"{^h}
+    ?code_in(g.out)=="" and str_contains(g.out,"check:")==false and code_in(h.out)=="" and str_contains(h.out,"check:")==false{^h}
+  }
+  ^g
+}
+f/tell(n:I,many:B,what:S,g:Got,how:How)>U/io{
+  ?how.json{
+    m:=map_new()
+    m=map_set(m,"n",n)
+    m=map_set(m,"in",what)
+    m=map_set(m,"code",int(g.code))
+    m=map_set(m,"out",g.out)
+    m=map_set(m,"hint",g.hint)
+    ?how.show{m=map_set(m,"program",g.prog)}
+    say(json_stringify(m))
+  }:{
+  pad:=""
+  ?many{
+    say(cat(["[",str_int(n),"] ",most(str_replace(str_trim(what),"\n"," ; "),70)]))
+    pad="  "
+  }
+  ?how.show{say(unend(g.prog))}
+  head:=""
+  ?g.code!="0"{head=cat(["FAIL ",g.code,": "])}
+  say(str_concat(pad,str_replace(str_concat(head,g.out),"\n",str_concat("\n",pad))))
+  %h~g.hint{say(cat([pad,"hint: ",str_replace(h,"\n",str_concat("\n",pad))]))}
+  }
+}
+
+/// ---- a whole file --------------------------------------------------------------------------------------------------
+
+f/whole(file:S,how:How)>Got/io,fs{
+  ?file_exists(file)==false or sys.is_dir(file){^Got{code:"2" out:str_concat("no such file: ",file) hint:[] prog:""}}
+  text:=read_file(file)
+  hint:=[]
+  dir:=sys.folder(sys.full(file))
+  r:=proc.run([me(),"--check",file],[],"",30000)
+  code:=get(r,0)
+  out:=str_trim(get(r,1))
+  ?code!="0"{
+    need:=missing(text)
+    %m~need{hint=push(hint,str_concat("add i/",m))}
+    ?len(need)>0 or str_contains(out," needs / "){
+      /// look further on a copy, with the imports and effects in
+      d:=sys.join(how.dir,"f")
+      _ok:=sys.remove_tree(d)
+      _k:=sys.mkdirs(d)
+      %f~sys.names_in(dir){?ends(f,".lyn") and sys.is_dir(sys.below(dir,f))==false{_c:=sys.copy_file(sys.below(dir,f),sys.below(d,f))}}
+      src:=project()
+      ?src!="" and src!=dir{%f~sys.names_in(src){?ends(f,".lyn") and file_exists(sys.below(d,f))==false{_c:=sys.copy_file(sys.below(src,f),sys.below(d,f))}}}
+      fixed:=[]
+      %l~str_split(text,"\n"){
+        fixed=push(fixed,l)
+        ?begins(str_trim(l),"m/"){%m~need{fixed=push(fixed,str_concat("i/",m))}}
+      }
+      p:=sys.below(d,sys.base(file))
+      seen:=settle(p,str_join(fixed,"\n"))
+      ?len(seen.added)>0{hint=push(hint,cat(["missing effects: ",str_join(seen.added,", "),". lyn fix ",file," writes them when nothing else is wrong"]))}
+      ?seen.code=="0"{out=str_concat(get(str_split(out,"\n"),0),"\nwith that added: check ok")}:{
+        at:=[]
+        shift:=0
+        %l~str_split(text,"\n"){
+          at=push(at,len(at)+1-shift)
+          ?shift==0 and begins(str_trim(l),"m/"){
+            %m~need{at=push(at,0)}
+            shift=len(need)
+          }
+        }
+        later:=renumber(seen.said,p,at)
+        ?later!=out{out=cat([get(str_split(out,"\n"),0),"\nwith that added: ",later])}
+        %h~advice(seen.said,seen.text){hint=push(hint,h)}
+      }
+      ^Got{code:code out:out hint:hint prog:""}
+    }
+    ^Got{code:code out:out hint:advice(out,text) prog:""}
+  }
+  l:=proc.run([me(),"lint",file],[],"",30000)
+  ?get(l,0)=="1"{%x~str_split(str_trim(get(l,1)),"\n"){hint=push(hint,str_concat("lint: ",x))}}
+  ?how.check==false and str_contains(text,"// expect"){
+    q:=proc.run([me(),"qa",file],[],"",how.ms+60000)
+    code=get(q,0)
+    said:=str_split(get(str_split(str_trim(get(q,1)),"\nqa: peak"),0),"\n")
+    ?code=="0"{said=[get(said,0)]}
+    out=cat([out,"\n",str_join(said,"\n")])
+    ?code!="0"{%h~advice(get(q,1),text){hint=push(hint,h)}}
+  }
+  ^Got{code:code out:out hint:hint prog:""}
+}
+
+f/usage(s:S)>U/io{
+  _r:=sys.say(cat(["lyn try: ",s," (lyn help try)"]))
+  exit(2)
+}
+f/main()>U/io,fs{
+  a:=args()
+  how:=How{check:false show:false json:false ms:10000 out:"" base:"" dir:""}
+  mode:="try"
+  many:=8
+  rest:=[]
+  with:=""
+  i:=0
+  opts:=true
+  @i<len(a){
+    x:=get(a,i)
+    ?opts and among(["-t","-o","-w","-n"],x){
+      ?i+1>=len(a){usage(str_concat(x," needs a value"))}
+      v:=get(a,i+1)
+      ?x=="-o"{how=How{check:how.check show:how.show json:how.json ms:how.ms out:v base:how.base dir:""}}
+      ?x=="-w"{with=v}
+      ?x=="-t" or x=="-n"{
+        n:=sys.int_or(v,0)
+        ?n<1{usage(str_concat(x," needs a number above 0"))}
+        ?x=="-n"{many=n}:{how=How{check:how.check show:how.show json:how.json ms:n out:how.out base:how.base dir:""}}
+      }
+      i=i+2
+      continue
+    }
+    ?opts and among(["-c","-p","-j"],x){
+      how=How{check:how.check or x=="-c" show:how.show or x=="-p" json:how.json or x=="-j" ms:how.ms out:how.out base:how.base dir:""}
+      i=i+1
+      continue
+    }
+    ?opts and among(["-s","-e","-f","-a"],x){
+      mode=x
+      i=i+1
+      ?x=="-e" or x=="-f"{opts=false}
+      continue
+    }
+    ?opts and x=="--"{
+      opts=false
+      i=i+1
+      continue
+    }
+    ?opts and (x=="-h" or x=="--help"){
+      r:=proc.run([me(),"help","try"],[],"",10000)
+      say(unend(get(r,1)))
+      exit(0)
+    }
+    ?opts and str_len(x)==2 and ch(x,0)=="-" and str_contains("0123456789",ch(x,1))==false{usage(str_concat("unknown option ",x))}
+    opts=false
+    rest=push(rest,x)
+    i=i+1
+  }
+  ?mode=="-s"{
+    ?len(rest)==0{usage("-s needs words")}
+    hits:=search(str_join(rest," "),many,true)
+    ?how.json{say(json_stringify(hits))}:{%h~hits{say(h)}}
+    ?len(hits)==0{
+      ?how.json==false{_r:=sys.say(str_concat("lyn try: nothing for ",str_join(rest," ")))}
+      exit(1)
+    }
+    exit(0)
+  }
+  ?mode=="-e"{
+    ?len(rest)==0{%e~know.errors(){say(cat([get(e,0)," ",get(e,1)]))} exit(0)}
+    bad:=0
+    %x~rest{
+      c:=str_upper(x)
+      ?begins(c,"E")==false{c=str_concat("E",c)}
+      m:=meaning(c)
+      ?m==""{
+        bad=1
+        m="there is no such error. lyn try -e lists them"
+      }
+      ?how.json{say(json_stringify(map_set(map_set(map_new(),"code",c),"means",m)))}:{say(cat([c," ",m]))}
+    }
+    exit(bad)
+  }
+  ?mode=="try" and len(rest)==0{
+    ?how.json{say(json_stringify(map_set(map_new(),"card",know.card())))}:{say(know.card())}
+    exit(0)
+  }
+  ?mode=="-f" and len(rest)==0{usage("-f needs a file")}
+  base:=""
+  ?with!=""{
+    ?file_exists(with)==false{usage(str_concat("no such file: ",with))}
+    base=base_of(with)
+  }
+  d:=sys.join(sys.own_tmp("lyn_try"),str_int(sys.pid()))
+  _ok:=sys.remove_tree(d)
+  _k:=sys.mkdirs(d)
+  how=How{check:how.check show:how.show json:how.json ms:how.ms out:how.out base:base dir:d}
+  ?with!=""{
+    dir:=sys.folder(sys.full(with))
+    %f~sys.names_in(dir){?ends(f,".lyn") and f!="tried.lyn" and sys.is_dir(sys.below(dir,f))==false{_c:=sys.copy_file(sys.below(dir,f),sys.below(d,f))}}
+  }
+  bad:=0
+  ?mode=="-a"{
+    n:=0
+    all:=know.builtins()
+    %b~know.recipes(){all=push(all,b)}
+    %b~all{
+      ?get(b,3)!=""{
+        n=n+1
+        g:=one(get(b,3),how)
+        ?g.code!="0" or g.out!=get(b,4){
+          bad=bad+1
+          say(cat([get(b,0)," gave ",json_stringify(g.out)," and not ",json_stringify(get(b,4))]))
+        }
+      }
+    }
+    %x~know.aliases(){?len(entry(get(x,1)))==0{
+      bad=bad+1
+      say(str_concat("no entry for ",get(x,1)))
+    }}
+    say(cat([str_int(n)," examples, ",str_int(bad)," wrong"]))
+  }:{?mode=="-f"{
+    %j~range(0,len(rest)){
+      g:=whole(get(rest,j),how)
+      ?g.code!="0"{bad=bad+1}
+      tell(j+1,len(rest)>1,get(rest,j),g,how)
+    }
+  }:{
+    pieces:=[]
+    %x~rest{
+      ?x=="-"{
+        got:=sys.all("-")
+        s:=ffi_str(get(got,0))
+        f:=ffi_free(get(got,0))
+        cur:=[]
+        %l~str_split(str_replace(s,"\r\n","\n"),"\n"){
+          ?str_trim(l)=="---"{
+            pieces=push(pieces,str_join(cur,"\n"))
+            cur=[]
+          }:{cur=push(cur,l)}
+        }
+        pieces=push(pieces,unend(str_join(cur,"\n")))
+      }:{pieces=push(pieces,x)}
+    }
+    ?how.out!="" and len(pieces)!=1{
+      _ok=sys.remove_tree(d)
+      usage("-o takes one piece")
+    }
+    %j~range(0,len(pieces)){
+      g:=one(get(pieces,j),how)
+      ?g.code!="0"{bad=bad+1}
+      ?how.out!="" and g.code=="0"{_w:=write_file(how.out,g.prog)}
+      tell(j+1,len(pieces)>1,get(pieces,j),g,how)
+    }
+  }}
+  _ok=sys.remove_tree(d)
+  ?bad>0{exit(1)}
+}

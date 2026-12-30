@@ -1,0 +1,45 @@
+// expect: ok
+// limit: 20
+// #811: sort -n, head -n -2, grep -A, a missing file, and two files match GNU where the issue named the difference.
+m/gnu_diff
+i/sys
+i/proc
+f/same(what:S,got:S,want:S)>I/io{
+  ?got==want{^0}
+  print(str_join([what,"gave",got,"and not",want]," "))
+  ^1
+}
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("gnu_diff")
+  bad:=0
+  bad=bad+same("sort -n",get(proc.run([me,"sort","-n"],[],"9 b\n9 a\n",5000),1),"9 a\n9 b\n")
+  many:=""
+  n:=0
+  @n<50{
+    many=str_concat(many,str_concat("1 ",str_concat(str_slice("zyxwvutsrqponmlkjihgfedcba",n-n/26*26,n-n/26*26+1),"\n")))
+    n=n+1
+  }
+  want:="1 a\n1 b\n1 c\n1 c\n1 d\n1 d\n1 e\n1 e\n1 f\n1 f\n1 g\n1 g\n1 h\n1 h\n1 i\n1 i\n1 j\n1 j\n1 k\n1 k\n1 l\n1 l\n1 m\n1 m\n1 n\n1 n\n1 o\n1 o\n1 p\n1 p\n1 q\n1 q\n1 r\n1 r\n1 s\n1 s\n1 t\n1 t\n1 u\n1 u\n1 v\n1 v\n1 w\n1 w\n1 x\n1 x\n1 y\n1 y\n1 z\n1 z\n"
+  bad=bad+same("sort -n many",get(proc.run([me,"sort","-n"],[],many,5000),1),want)
+  f:=sys.join(d,"lines")
+  w:=write_file(f,"a\nb\nc\nd\n")
+  bad=bad+same("head -n -2",get(proc.run([me,"head","-n","-2",f],[],"",5000),1),"a\nb\n")
+  g:=sys.join(d,"gap")
+  w=write_file(g,"hit\na\nx\ny\nhit\nb\n")
+  bad=bad+same("grep -A",get(proc.run([me,"grep","-A","1","hit",g],[],"",5000),1),"hit\na\n--\nhit\nb\n")
+  miss:=proc.run([me,"sort",sys.join(d,"no-such")],[],"",5000)
+  bad=bad+same("sort missing",get(miss,0),"2")
+  lmiss:=proc.run([me,"ls",sys.join(d,"no-such")],[],"",5000)
+  bad=bad+same("ls missing",get(lmiss,0),"2")
+  a:=sys.join(d,"a")
+  b:=sys.join(d,"b")
+  w=write_file(a,"one\n")
+  w=write_file(b,"two\n")
+  two:=get(proc.run([me,"head",a,b],[],"",5000),1)
+  ?str_contains(two,"one\n\n")==false{bad=bad+same("head two",two,"blank line")}
+  tailtwo:=get(proc.run([me,"tail",a,b],[],"",5000),1)
+  ?str_contains(tailtwo,"one\n\n")==false{bad=bad+same("tail two",tailtwo,"blank line")}
+  gone:=sys.remove_tree(d)
+  ?bad==0{print("ok")}
+}

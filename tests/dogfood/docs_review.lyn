@@ -1,0 +1,102 @@
+// expect: docs review: 0 missing
+// #1142 #1143 #1145 #1146 #1148 #1151 #1152 #1153 #1167 #1169 #1171 #1173 #1175 #1177 #1179 #1181: the documentation of the README review is on the page, and the root has no a1.lyn.
+m/docs_review
+i/sys
+
+f/need(text:S,piece:S,bad:I)>I/io{
+  ?str_contains(text,piece)==false{
+    print(str_join(["missing",piece]," "))
+    ^bad+1
+  }
+  ^bad
+}
+f/page(root:S,name:S)>S/io,fs{
+  at:=sys.join(root,name)
+  ?file_exists(at)==false{^""}
+  ^read_file(at)
+}
+
+f/main()>U/io,fs{
+  root:=env_get("LYN_ROOT")
+  ?root==""{root=env_get("PWD")}
+  bad:=0
+  syntax:=page(root,"docs/SYNTAX.md")
+  readme:=page(root,"README.md")
+  qa:=page(root,"docs/QA_DEBUG.md")
+  bad=need(syntax,"| Done first | Form | Order |",bad)
+  bad=need(syntax,"m/comments",bad)
+  bad=need(syntax,"m/breaks",bad)
+  bad=need(syntax,"m/shadow",bad)
+  bad=need(syntax,"m/question",bad)
+  bad=need(syntax,"m/nested",bad)
+  bad=need(syntax,"E503: precondition failed",bad)
+  bad=need(syntax,"E504: fuel exhausted",bad)
+  bad=need(syntax,"There is no `map_del`",bad)
+  bad=need(syntax,"#717",bad)
+  bad=need(syntax,"#781",bad)
+  bad=need(syntax,"#782",bad)
+  bad=need(syntax,"no macro form",bad)
+  bad=need(syntax,"a path has no slash here",bad)
+  ?str_contains(syntax,"/tmp/none"){bad=bad+1 print("missing epistemic refusal")}
+  bad=need(page(root,"docs/core/README.md"),"## What ships",bad)
+  bad=need(page(root,"docs/BENCHMARKS.md"),"## Performance",bad)
+  bad=need(page(root,"docs/BENCHMARKS.md"),"art/speed.svg",bad)
+  bad=need(page(root,"docs/BENCHMARKS.md"),"art/speed-01.png",bad)
+  bad=need(page(root,"docs/BENCHMARKS.md"),"art/speed-35.png",bad)
+  bad=need(page(root,"docs/BENCHMARKS.md"),"## Details",bad)
+  bad=need(page(root,"docs/BENCHMARKS.md"),"35 of 35",bad)
+  ?str_contains(page(root,"docs/BENCHMARKS.md"),"33 of 35"){bad=bad+1 print("benchmarks page still says 33 of 35")}
+  ?str_contains(page(root,"docs/BENCHMARKS.md"),"The last two are the same"){bad=bad+1 print("benchmarks page still says the last two are the same")}
+  ?str_contains(page(root,"docs/BENCHMARKS.md"),"## Pack"){bad=bad+1 print("benchmarks page still has a Pack section")}
+  ?str_contains(page(root,"docs/BENCHMARKS.md"),"art/pack.png"){bad=bad+1 print("benchmarks page still shows the pack picture")}
+  bad=need(page(root,"docs/start/README.md"),"940e2844b6640f7bbbc9b03b1e614ae72804e0d8abda6418bd4017d78d5db606",bad)
+  bad=need(page(root,"docs/start/README.md"),"## Linux",bad)
+  bad=need(page(root,"docs/start/README.md"),"## Windows",bad)
+  bad=need(page(root,"docs/start/README.md"),"## macOS",bad)
+  bad=need(page(root,"docs/core/README.md"),"examples/harness_ping.json",bad)
+  bad=need(page(root,"docs/core/README.md"),"does not reject a patch that adds an effect",bad)
+  bad=need(page(root,"docs/core/README.md"),"## Compile & run",bad)
+  bad=need(page(root,"docs/core/README.md"),"## Layout",bad)
+  bad=need(page(root,"docs/art/README.md"),"](check.gif)",bad)
+  bad=need(page(root,"docs/limits/README.md"),"There is no such promise yet",bad)
+  bad=need(readme,"docs/core/README.md",bad)
+  bad=need(page(root,"docs/core/README.md"),"**Core.**",bad)
+  bad=need(page(root,"docs/core/README.md"),"src/front fe.S",bad)
+  bad=need(syntax,"One surface.",bad)
+  bad=need(syntax,"m/control",bad)
+  bad=need(syntax,".f/pane",bad)
+  bad=need(page(root,"docs/BENCHMARKS.md"),"LYN_MEMO=0",bad)
+  bad=need(page(root,"docs/BENCHMARKS.md"),"LYN_MEMO remembers",bad)
+  ?str_contains(page(root,"docs/BENCHMARKS.md"),"Five programs are early exit"){bad=bad+1 print("benchmarks page still carries the early-exit paragraph")}
+  ?str_contains(page(root,"docs/BENCHMARKS.md"),"Pack asm, not a program in Lyn"){bad=bad+1 print("benchmarks page still carries the pack caption")}
+  ?file_exists(sys.join(root,"a1.lyn")){bad=bad+1 print("missing move of a1.lyn")}
+  ?file_exists(sys.join(root,"examples/a1.lyn"))==false{bad=bad+1 print("missing examples/a1.lyn")}
+  ?str_contains(qa,"An effect and a mark are not that check")==false{bad=bad+1 print("missing hot-patch mark sentence")}
+  bad=need(qa,"no column for fuel",bad)
+  bad=need(qa,"does not rewrite a changed signature",bad)
+  net:=page(root,"docs/NETWORK.md")
+  bad=need(net,"The kernel keeps the drivers",bad)
+  bad=need(net,"#729",bad)
+  bad=need(net,"wasm VM written from the standard is not planned",bad)
+  mem:=page(root,"docs/MEMORY.md")
+  bad=need(mem,"60 collections",bad)
+  bad=need(mem,"#779",bad)
+  bad=need(mem,"#871",bad)
+  bad=need(mem,"#935",bad)
+  prof:=page(root,"docs/PROFILES.md")
+  bad=need(prof,"@pre",bad)
+  bad=need(prof,"```mermaid",bad)
+  bad=need(prof,"#725",bad)
+  bad=need(prof,"#714",bad)
+  bad=need(page(root,"docs/art/README.md"),"](banner.svg)",bad)
+  bad=need(page(root,"std/README.md"),"`net`",bad)
+  bad=need(page(root,"std/README.md"),"`web`",bad)
+  bench:=page(root,"docs/BENCHMARKS.md")
+  bad=need(bench,"## Details",bad)
+  bad=need(bench,"35 of 35",bad)
+  ?str_contains(bench,"art/pack.png"){bad=bad+1 print("benchmarks page still shows the pack picture")}
+  ?str_contains(bench,"art/pack.gif"){bad=bad+1 print("benchmarks page still shows the moving pack GIF")}
+  ?str_contains(bench,"## Not in this repository"){bad=bad+1 print("benchmarks page still carries Not in this repository")}
+  ?str_contains(bench,"Where Lyn does not win"){bad=bad+1 print("benchmarks page still carries Where Lyn does not win")}
+  print(str_join(["docs review:",str_int(bad),"missing"]," "))
+}

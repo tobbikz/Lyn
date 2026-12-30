@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="520" viewBox="0 0 960 520">
+<rect width="960" height="520" fill="#F6F1E7"/>
+<text x="40" y="48" fill="#161816" font-family="JetBrains Mono, monospace" font-size="22">Lyn, C, and Rust. A shorter bar is faster.</text>
+<text x="40" y="78" fill="#161816" font-family="JetBrains Mono, monospace" font-size="14">30 programs that are not early exit, added. 2026-12-23. LYN_MEMO=0.</text>
+<rect x="120" y="291" width="140" height="139" fill="#2F6B4F"/>
+<text x="120" y="462" fill="#161816" font-family="JetBrains Mono, monospace" font-size="18">Lyn</text>
+<text x="120" y="279" fill="#161816" font-family="JetBrains Mono, monospace" font-size="18">643.2 ms</text>
+<rect x="390" y="150" width="140" height="280" fill="#4A8C62"/>
+<text x="390" y="462" fill="#161816" font-family="JetBrains Mono, monospace" font-size="18">C -O3</text>
+<text x="390" y="138" fill="#161816" font-family="JetBrains Mono, monospace" font-size="18">1290.5 ms</text>
+<rect x="660" y="161" width="140" height="269" fill="#7FA86A"/>
+<text x="660" y="462" fill="#161816" font-family="JetBrains Mono, monospace" font-size="18">Rust</text>
+<text x="660" y="149" fill="#161816" font-family="JetBrains Mono, monospace" font-size="18">1244.0 ms</text>
+</svg>
