@@ -1,32 +1,43 @@
 m/aftercheck
 i/sys
-i/capsule
-i/conf
-/// aftercheck FILE     what lyn --check runs after the types, when a loaded module has a capsule or a conf marker.
+i/proc
+/// aftercheck FILE     what lyn --check runs after the types.
+/// An import that the file does not use, and a loop whose body can never run, are errors.
+/// A line that gives a value and nobody looks at it is a warning, and --check still ends well.
 /// Capsules that have come are notices. A day that is no day, an invalid LYN_DATE, or a conf file that is wrong, is an error
-f/okpath(p:Tn[S])>V[S,path]{
-  assert(p!="" and str_contains(p,"/../")==false)
-  ^p
+f/okpath(p:Tn[S])>V[S,path]/io{
+  q:=p
+  ?str_contains(str_concat("/",q),"/../") or str_find(q,"../")==0{q=sys.full(q)}
+  assert(q!="" and str_contains(q,"/../")==false)
+  ^q
 }
 f/source_has(xs:L[S],x:S)>B{
   %y~xs{?y==x{^true}}
   ^false
 }
+f/root()>S/io{
+  s:=env_get("LYN_ROOT")
+  ?s!=""{^s}
+  me:=sys.full("/proc/self/exe")
+  ^str_slice(me,0,str_find(me,"/target/"))
+}
 f/mod_path(dir:S,name:S)>S/io{
   beside:=str_concat(name,".lyn")
   ?dir!="" and dir!="."{beside=sys.join(dir,beside)}
   ?sys.there(beside){^beside}
-  root:=env_get("LYN_ROOT")
-  ?root==""{^beside}
-  std:=sys.join(sys.join(root,"std"),str_concat(name,".lyn"))
+  r:=root()
+  ?r==""{^beside}
+  std:=sys.join(sys.join(r,"std"),str_concat(name,".lyn"))
   ?sys.there(std){^std}
+  lang:=sys.join(sys.join(sys.join(r,"src"),"lang"),str_concat(name,".lyn"))
+  ?sys.there(lang){^lang}
   ^beside
 }
 f/mods(path:S,text:S,seen:L[S])>L[S]/io,fs{
   out:=seen
   dir:=sys.folder(path)
   %raw~str_split(text,"\n"){
-    t:=str_trim(raw)
+    t:=str_trim(code(raw))
     ?str_find(t,"i/")==0{
       name:=str_trim(str_slice(t,2,str_len(t)))
       sp:=str_find(name," ")
@@ -35,70 +46,563 @@ f/mods(path:S,text:S,seen:L[S])>L[S]/io,fs{
       vp:=okpath(p)
       ?sys.there(vp) and source_has(out,vp)==false{
         out=push(out,vp)
-        out=mods(vp,read_file(vp),out)
+        hit:=cache_get(vp)
+        ?len(hit)>0{
+          %ch~cache_field(hit,"child"){
+            ?source_has(out,ch)==false{
+              out=push(out,ch)
+              out=mods_seen(ch,out)
+            }
+          }
+        }:{out=mods(vp,read_file(vp),out)}
       }
     }
   }
   ^out
 }
-f/main()>U/io,fs{
-  r:=0
-  a:=args()
-  ?len(a)<1{r=sys.fail("aftercheck: FILE")}
-  path:=get(a,0)
-  ?sys.there(path)==false{r=sys.fail(str_concat("aftercheck: ",path))}
-  files:=[path]
-  files=mods(path,read_file(path),files)
-  td:=capsule.today("")
-  now:=capsule.day_of(get(td,0))
-  ?now<0-999999{r=sys.fail(str_join(["aftercheck: the day ",get(td,0)," (",get(td,1),") is not a day: YYYY-MM-DD"],""))}
-  bad:=0
-  %f~files{
-    vf:=okpath(f)
-    text:=read_file(vf)
-    %c~capsule.of_text(text){
-      date:=capsule.part(c,0)
-      ln:=capsule.part(c,1)
-      reason:=capsule.part(c,2)
-      d:=capsule.day_of(date)
-      at:=str_join([f,":",ln],"")
-      ?d<0-999999{
-        shown:=date
-        ?date==""{shown="(none)"}
-        r=sys.say(str_join(["lyn: ",at,": ",shown," is not a day (YYYY-MM-DD)"],""))
-        bad=bad+1
+f/mods_seen(path:S,seen:L[S])>L[S]/io,fs{
+  out:=seen
+  hit:=cache_get(path)
+  ?len(hit)==0{^mods(path,read_file(okpath(path)),out)}
+  %ch~cache_field(hit,"child"){
+    ?source_has(out,ch)==false{
+      out=push(out,ch)
+      out=mods_seen(ch,out)
+    }
+  }
+  ^out
+}
+f/spaces(n:I)>S{
+  out:=[]
+  i:=0
+  @i<n{
+    out=push(out," ")
+    i=i+1
+  }
+  ^str_join(out,"")
+}
+f/code(line:S)>S{
+  out:=[]
+  inside:=false
+  i:=0
+  n:=str_len(line)
+  @i<n{
+    ch:=str_slice(line,i,i+1)
+    ?inside{
+      ?ch=="\\"{
+        out=push(out,"  ")
+        i=i+1
       }:{
-        ?reason==""{
-          r=sys.say(str_join(["lyn: ",at,": no reason after ",date],""))
-          bad=bad+1
-        }:{
-          ?d<=now{r=sys.say(str_join(["notice: ",at,": the capsule of ",date," has come: ",reason," (not an error; lyn capsule lists them all)"],""))}
+        ?ch=="\""{
+          inside=false
+          out=push(out,ch)
+        }:{out=push(out," ")}
+      }
+    }:{
+      ?ch=="\""{
+        inside=true
+        out=push(out,ch)
+      }:{
+        ?ch=="/" and str_slice(line,i+1,i+2)=="/"{
+          out=push(out,spaces(n-i))
+          i=n
+        }:{out=push(out,ch)}
+      }
+    }
+    i=i+1
+  }
+  ^str_slice(str_join(out,""),0,n)
+}
+f/letter(c:S)>B{
+  ?c==""{^false}
+  ^str_contains("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_",c)
+}
+f/names(code:S)>L[S]{
+  out:=[]
+  i:=0
+  n:=str_len(code)
+  @i<n{
+    ch:=str_slice(code,i,i+1)
+    ?letter(ch) and (i==0 or (letter(str_slice(code,i-1,i))==false and str_slice(code,i-1,i)!=".")){
+      j:=i
+      @j<n and (letter(str_slice(code,j,j+1)) or (str_slice(code,j,j+1)=="." and letter(str_slice(code,j+1,j+2)))){j=j+1}
+      w:=str_slice(code,i,j)
+      ?str_contains("0123456789",str_slice(w,0,1))==false{out=push(out,w)}
+      i=j
+    }:{i=i+1}
+  }
+  ^out
+}
+f/code_of(text:S)>S{
+  out:=[]
+  %line~str_split(text,"\n"){out=push(out,code(line))}
+  ^str_join(out,"\n")
+}
+f/use_code(text:S)>S{
+  out:=[]
+  %line~str_split(text,"\n"){
+    c:=code(line)
+    t:=str_trim(c)
+    ?str_find(t,"i/")==0 or str_find(t,"m/")==0{c:=""}
+    out=push(out,c)
+  }
+  ^str_join(out,"\n")
+}
+f/pubs(text:S)>L[S]{
+  out:=[]
+  %raw~str_split(text,"\n"){
+    t:=str_trim(raw)
+    head:=0
+    ?str_find(t,".f/")==0 or str_find(t,".r/")==0 or str_find(t,".e/")==0{head=3}
+    ?str_find(t,"f/")==0 or str_find(t,"r/")==0 or str_find(t,"e/")==0{head=2}
+    ?head>0{
+      rest:=str_slice(t,head,str_len(t))
+      i:=0
+      n:=str_len(rest)
+      @i<n and letter(str_slice(rest,i,i+1)){i=i+1}
+      ?i>0{out=push(out,str_slice(rest,0,i))}
+    }
+  }
+  ^out
+}
+f/used(code:S,name:S,ps:L[S])>B{
+  %n~names(code){
+    ?n==name or str_find(n,str_concat(name,"."))==0{^true}
+    %p~ps{?n==p{^true}}
+  }
+  ^false
+}
+f/imps(text:S)>L[S]{
+  out:=[]
+  %raw~str_split(text,"\n"){
+    t:=str_trim(code(raw))
+    ?str_find(t,"i/")==0{
+      name:=str_trim(str_slice(t,2,str_len(t)))
+      sp:=str_find(name," ")
+      ?sp>0{name=str_slice(name,0,sp)}
+      ?name!=""{out=push(out,name)}
+    }
+  }
+  ^out
+}
+f/unused_imports(path:S,text:S,show:B)>L[S]/io,fs{
+  out:=[]
+  code:=use_code(text)
+  dir:=sys.folder(path)
+  %m~imps(text){
+    p:=mod_path(dir,m)
+    ps:=[]
+    vp:=okpath(p)
+    hit:=[]
+    ?sys.there(vp){hit=cache_get(vp)}
+    ?len(hit)>0{ps=cache_field(hit,"pub")}:{?sys.there(vp){ps=pubs(read_file(vp))}}
+    ?used(code,m,ps)==false{
+      msg:=str_join(["lyn: ",path,": this file imports `",m,"` and uses no name from it"],"")
+      out=push(out,msg)
+      ?show{_r:=sys.say(msg)}
+    }
+  }
+  ^out
+}
+/// words of a file: kinds w s p n, texts, lines
+f/words(t:S)>L[L]{
+  ks:=[]
+  ws:=[]
+  ls:=[]
+  i:=0
+  n:=str_len(t)
+  line:=1
+  @i<n{
+    c:=str_slice(t,i,i+1)
+    ?c=="\n"{
+      ks=push(ks,"n")
+      ws=push(ws,"")
+      ls=push(ls,line)
+      line=line+1
+      i=i+1
+    }:{?c==" " or c=="\t" or c=="\r"{i=i+1}:{?c=="/" and str_slice(t,i,i+2)=="//"{
+      @i<n and str_slice(t,i,i+1)!="\n"{i=i+1}
+    }:{?c=="\""{
+      j:=i+1
+      @j<n and str_slice(t,j,j+1)!="\""{
+        ?str_slice(t,j,j+1)=="\\"{j=j+1}
+        ?str_slice(t,j,j+1)=="\n"{line=line+1}
+        j=j+1
+      }
+      ks=push(ks,"s")
+      ws=push(ws,str_slice(t,i,j+1))
+      ls=push(ls,line)
+      i=j+1
+    }:{?letter(c)==true or (c=="-" and i+1<n and str_contains("0123456789",str_slice(t,i+1,i+2))){
+      j:=i+1
+      ?c=="-"{j=i+2}
+      @j<n and letter(str_slice(t,j,j+1)){j=j+1}
+      ks=push(ks,"w")
+      ws=push(ws,str_slice(t,i,j))
+      ls=push(ls,line)
+      i=j
+    }:{
+      two:=str_slice(t,i,i+2)
+      k:=1
+      ?two==":=" or two=="==" or two=="!=" or two=="<=" or two==">="{k=2}
+      ks=push(ks,"p")
+      ws=push(ws,str_slice(t,i,i+k))
+      ls=push(ls,line)
+      i=i+k
+    }}}}}
+  }
+  ^[ks,ws,ls]
+}
+f/close(ws:L[S],a:I,open:S,shut:S)>I{
+  d:=0
+  i:=a
+  @i<len(ws){
+    ?get(ws,i)==open{d=d+1}
+    ?get(ws,i)==shut{
+      d=d-1
+      ?d==0{^i}
+    }
+    i=i+1
+  }
+  ^len(ws)
+}
+f/is_int(s:S)>B{
+  ?s==""{^false}
+  i:=0
+  ?str_slice(s,0,1)=="-"{i=1}
+  ?i>=str_len(s){^false}
+  @i<str_len(s){
+    ?str_contains("0123456789",str_slice(s,i,i+1))==false{^false}
+    i=i+1
+  }
+  ^true
+}
+f/cmp_never(a:S,op:S,b:S)>B{
+  ?is_int(a)==false or is_int(b)==false{
+    ?str_find(a,"\"")==0 and str_find(b,"\"")==0{
+      x:=str_slice(a,1,str_len(a)-1)
+      y:=str_slice(b,1,str_len(b)-1)
+      ?op=="=="{^x!=y}
+      ?op=="!="{^x==y}
+      ^false
+    }
+    ?a=="true" or a=="false"{
+      ?b=="true" or b=="false"{
+        ?op=="=="{^a!=b}
+        ?op=="!="{^a==b}
+      }
+    }
+    ^false
+  }
+  x:=sys.int_or(a,0)
+  y:=sys.int_or(b,0)
+  ?op=="=="{^x!=y}
+  ?op=="!="{^x==y}
+  ?op=="<"{^x>=y}
+  ?op==">"{^x<=y}
+  ?op=="<="{^x>y}
+  ?op==">="{^x<y}
+  ^false
+}
+f/cond_never(ws:L[S],a:I,b:I)>B{
+  ?a>=b{^false}
+  ?b==a+1 and get(ws,a)=="false"{^true}
+  ?b==a+2 and get(ws,a)=="not" and get(ws,a+1)=="true"{^true}
+  ?b==a+3{^cmp_never(get(ws,a),get(ws,a+1),get(ws,a+2))}
+  ^false
+}
+f/never_loops(path:S,text:S,show:B)>L[S]/io,fs{
+  w:=words(text)
+  ks:=get(w,0)
+  ws:=get(w,1)
+  ls:=get(w,2)
+  out:=[]
+  i:=0
+  @i<len(ws){
+    ?get(ws,i)=="@"{
+      j:=i+1
+      @j<len(ws) and get(ws,j)!="{" and get(ks,j)!="n"{j=j+1}
+      ?j<len(ws) and get(ws,j)=="{" and cond_never(ws,i+1,j)==true{
+        shown:=[]
+        k:=i
+        @k<j{shown=push(shown,get(ws,k)) k=k+1}
+        msg:=str_join(["lyn: ",path,":",str_int(get(ls,i)),": this loop never runs: ",str_join(shown," ")],"")
+        out=push(out,msg)
+        ?show{_r:=sys.say(msg)}
+      }
+    }
+    ?get(ws,i)=="%" and i+3<len(ws) and get(ws,i+2)=="~"{
+      ?get(ws,i+3)=="[" and i+4<len(ws) and get(ws,i+4)=="]"{
+        msg:=str_join(["lyn: ",path,":",str_int(get(ls,i)),": this loop never runs: %",get(ws,i+1),"~[]"],"")
+        out=push(out,msg)
+        ?show{_r:=sys.say(msg)}
+      }
+      ?get(ws,i+3)=="range" and i+8<len(ws) and get(ws,i+4)=="(" and get(ws,i+6)=="," and get(ws,i+8)==")"{
+        ?is_int(get(ws,i+5)) and is_int(get(ws,i+7)) and sys.int_or(get(ws,i+5),0)>=sys.int_or(get(ws,i+7),0){
+          msg:=str_join(["lyn: ",path,":",str_int(get(ls,i)),": this loop never runs: %",get(ws,i+1),"~range(",get(ws,i+5),",",get(ws,i+7),")"],"")
+          out=push(out,msg)
+          ?show{_r:=sys.say(msg)}
         }
       }
     }
-    %note~conf.notes(text){
-      ?str_find(note,"!\t")==0{
-        q:=str_split(note,"\t")
-        r=sys.say(str_join(["lyn: conf: ",f,":",get(q,1),": ",get(q,2)],""))
-        bad=bad+1
+    i=i+1
+  }
+  ^out
+}
+f/heads(ks:L[S],ws:L[S])>L[L]{
+  names:=[]
+  types:=[]
+  i:=0
+  @i+3<len(ws){
+    ?get(ws,i)=="f" and get(ws,i+1)=="/" and get(ks,i+2)=="w" and get(ws,i+3)=="("{
+      ?i==0 or get(ks,i-1)=="n" or get(ws,i-1)=="."{
+        e:=close(ws,i+3,"(",")")
+        ty:=""
+        ?e+2<len(ws){?get(ws,e+1)==">"{ty=get(ws,e+2)}}
+        names=push(names,get(ws,i+2))
+        types=push(types,ty)
+      }
+    }
+    i=i+1
+  }
+  ^[names,types]
+}
+f/of_module(dir:S,name:S)>L[L]/io,fs{
+  p:=mod_path(dir,name)
+  vp:=okpath(p)
+  ?sys.there(vp)==false{^[[],[]]}
+  hit:=cache_get(vp)
+  ?len(hit)>0{
+    names:=[]
+    types:=[]
+    %h~cache_field(hit,"head"){
+      sp:=str_find(h," ")
+      ?sp<0{
+        names=push(names,h)
+        types=push(types,"")
       }:{
-        q:=str_split(note,"\t")
-        file:=get(q,0)
-        rec:=get(q,1)
-        dir:=sys.folder(f)
-        ?str_find(file,"/")!=0 and dir!="" and dir!="."{file=sys.join(dir,file)}
-        vf2:=okpath(file)
-        ?sys.there(vf2)==false{
-          r=sys.say(str_concat("lyn: conf: ",str_concat(file,": it is not there")))
-          bad=bad+1
-        }:{
-          %e~conf.check(text,f,rec,read_file(vf2),file){
-            r=sys.say(str_concat("lyn: conf: ",e))
-            bad=bad+1
+        names=push(names,str_slice(h,0,sp))
+        types=push(types,str_slice(h,sp+1,str_len(h)))
+      }
+    }
+    ^[names,types]
+  }
+  w:=words(read_file(vp))
+  ^heads(get(w,0),get(w,1))
+}
+f/kind_of(names:L[S],types:L[S],name:S)>S{
+  i:=0
+  @i<len(names){
+    ?get(names,i)==name{^get(types,i)}
+    i=i+1
+  }
+  ^"?"
+}
+f/gives_u(kind:S)>B{
+  ?kind=="U" or kind==""{^true}
+  ^str_find(kind,"U/")==0
+}
+f/pure(name:S)>B{
+  ^str_contains(" str_len str_concat str_slice str_find str_contains str_split str_join str_trim str_lower str_upper str_int str_code str_replace len get push list_slice txt_len txt_slice abs min max json_stringify json_parse read_file env_get args now_ms ",str_join([" ",name," "],""))
+}
+f/unit_call(name:S)>B{
+  ^name=="print" or name=="assert" or name=="exit" or name=="sleep_ms"
+}
+f/starts(ks:L[S],ws:L[S],i:I)>B{
+  ?i==0{^true}
+  p:=get(ws,i-1)
+  ^get(ks,i-1)=="n" or p=="{" or p=="}" or p=="^"
+}
+f/unused_results(path:S,text:S)>I/io,fs{
+  w:=words(text)
+  ks:=get(w,0)
+  ws:=get(w,1)
+  ls:=get(w,2)
+  own:=heads(ks,ws)
+  dir:=sys.folder(path)
+  mods:=[]
+  mnames:=[]
+  mtypes:=[]
+  i:=0
+  @i+2<len(ws){
+    ?get(ws,i)=="i" and get(ws,i+1)=="/" and (i==0 or get(ks,i-1)=="n"){
+      m:=of_module(dir,get(ws,i+2))
+      mods=push(mods,get(ws,i+2))
+      mnames=push(mnames,get(m,0))
+      mtypes=push(mtypes,get(m,1))
+    }
+    i=i+1
+  }
+  said:=0
+  i=0
+  @i+3<len(ws){
+    ?get(ws,i)=="f" and get(ws,i+1)=="/" and get(ks,i+2)=="w" and get(ws,i+3)=="(" and (i==0 or get(ks,i-1)=="n" or get(ws,i-1)=="."){
+      e:=close(ws,i+3,"(",")")
+      ret:=""
+      ?e+2<len(ws){?get(ws,e+1)==">"{ret=get(ws,e+2)}}
+      a:=e
+      @a<len(ws) and get(ws,a)!="{"{a=a+1}
+      b:=close(ws,a,"{","}")
+      j:=a+1
+      @j<b{
+        ?get(ks,j)=="w" and starts(ks,ws,j)==true{
+          kind:="?"
+          name:=get(ws,j)
+          o:=j+1
+          ?j+3<len(ws) and get(ws,j+1)=="." and get(ks,j+2)=="w" and get(ws,j+3)=="("{
+            k:=0
+            @k<len(mods){
+              ?get(mods,k)==get(ws,j){kind=kind_of(get(mnames,k),get(mtypes,k),get(ws,j+2))}
+              k=k+1
+            }
+            name=str_join([get(ws,j),".",get(ws,j+2)],"")
+            o=j+3
+          }:{?get(ws,j+1)=="("{
+            kind=kind_of(get(own,0),get(own,1),name)
+            ?kind=="?" and pure(name)==true{kind="S"}
+            ?unit_call(name)==true{kind="U"}
+          }}
+          ?get(ws,o)=="(" and kind!="?" and gives_u(kind)==false{
+            z:=close(ws,o,"(",")")
+            k:=z+1
+            @k<len(ws) and get(ks,k)=="n"{k=k+1}
+            last:=k>=b or k>=len(ws) or get(ws,k)=="}" or get(ws,k)=="^" or (get(ks,k)=="w" and get(ws,k)!=".")
+            ?last==true{
+              kept:=j>0 and get(ws,j-1)=="^"
+              ?kept==false and (k>=b or k>=len(ws) or get(ws,k)=="}") and gives_u(ret)==false{kept=true}
+              ?kept==false{
+                _r:=sys.say(str_join(["lyn: warning: nobody looks at what this gives (in ",path,":",str_int(get(ls,j)),")"],""))
+                said=said+1
+              }
+            }
           }
         }
+        j=j+1
       }
+      i=b
     }
+    i=i+1
+  }
+  ^said
+}
+f/join_msgs(a:L[S],b:L[S])>L[S]{
+  out:=a
+  %m~b{out=push(out,m)}
+  ^out
+}
+f/has_mark(text:S)>B{
+  %raw~str_split(text,"\n"){
+    t:=str_trim(raw)
+    ?str_find(t,"/// @capsule ")==0 or str_find(t,"/// @conf ")==0{^true}
+  }
+  ^false
+}
+/// A module already read is kept beside the saved checker, with its mtime and size.
+/// The next --check uses that, and reads the module again only when the file changed.
+f/cache_dir()>S/io{
+  exe:=sys.full("/proc/self/exe")
+  d:=sys.join(sys.folder(exe),"aftercheck.seen")
+  ?sys.is_dir(d)==false{_k:=sys.mkdir(d)}
+  ^d
+}
+f/cache_file(path:S)>S/io{
+  ^sys.join(cache_dir(),str_replace(path,"/","%"))
+}
+f/cache_get(path:S)>L[S]/io,fs{
+  cp:=cache_file(path)
+  ?sys.there(cp)==false{^[]}
+  lines:=str_split(read_file(okpath(cp)),"\n")
+  ?len(lines)<1{^[]}
+  st:=sys.look(path,false)
+  ?get(st,0)==0{^[]}
+  head:=str_split(get(lines,0)," ")
+  ?len(head)<2{^[]}
+  ?get(head,0)!=str_int(get(st,2)) or get(head,1)!=str_int(get(st,1)){^[]}
+  ^lines
+}
+f/cache_field(lines:L[S],kind:S)>L[S]{
+  out:=[]
+  pre:=str_concat(kind," ")
+  n:=str_len(pre)
+  %ln~lines{
+    ?str_find(ln,pre)==0{out=push(out,str_slice(ln,n,str_len(ln)))}
+  }
+  ^out
+}
+f/kids(path:S,text:S)>L[S]/io,fs{
+  out:=[]
+  dir:=sys.folder(path)
+  %raw~str_split(text,"\n"){
+    t:=str_trim(code(raw))
+    ?str_find(t,"i/")==0{
+      name:=str_trim(str_slice(t,2,str_len(t)))
+      sp:=str_find(name," ")
+      ?sp>0{name=str_slice(name,0,sp)}
+      vp:=okpath(mod_path(dir,name))
+      ?sys.there(vp) and source_has(out,vp)==false{out=push(out,vp)}
+    }
+  }
+  ^out
+}
+f/cache_put(path:S,text:S,mark:B,msgs:L[S])>U/io,fs{
+  st:=sys.look(path,false)
+  lines:=[str_join([str_int(get(st,2))," ",str_int(get(st,1))],"")]
+  mk:="0"
+  ?mark{mk="1"}
+  lines=push(lines,str_concat("mark ",mk))
+  lines=push(lines,str_concat("bad ",str_int(len(msgs))))
+  %msg~msgs{lines=push(lines,str_concat("msg ",msg))}
+  %ch~kids(path,text){lines=push(lines,str_concat("child ",ch))}
+  %p~pubs(text){lines=push(lines,str_concat("pub ",p))}
+  hs:=heads(get(words(text),0),get(words(text),1))
+  i:=0
+  @i<len(get(hs,0)){
+    lines=push(lines,str_join(["head ",get(get(hs,0),i)," ",get(get(hs,1),i)],""))
+    i=i+1
+  }
+  cp:=cache_file(path)
+  tmp:=str_join([cp,".",str_int(sys.pid())],"")
+  _w:=write_file(okpath(tmp),str_concat(str_join(lines,"\n"),"\n"))
+  _r:=sys.rename(okpath(tmp),okpath(cp))
+}
+f/main()>U/io,fs{
+  _r:=0
+  a:=args()
+  ?len(a)<1{_r=sys.fail("aftercheck: FILE")}
+  path:=get(a,0)
+  vp0:=okpath(path)
+  ?sys.there(vp0)==false{_r=sys.fail(str_concat("aftercheck: ",path))}
+  files:=[path]
+  files=mods(path,read_file(vp0),files)
+  bad:=0
+  marks:=false
+  %f~files{
+    vf:=okpath(f)
+    hit:=[]
+    ?f!=path{hit=cache_get(vf)}
+    ?len(hit)>0{
+      ?get(cache_field(hit,"mark"),0)=="1"{marks=true}
+      %msg~cache_field(hit,"msg"){_say:=sys.say(msg)}
+      bad=bad+sys.int_or(get(cache_field(hit,"bad"),0),0)
+    }:{
+      text:=read_file(vf)
+      mark:=has_mark(text)
+      ?mark{marks=true}
+      um:=unused_imports(f,text,true)
+      nl:=never_loops(f,text,true)
+      bad=bad+len(um)+len(nl)
+      ?f!=path{cache_put(vf,text,mark,join_msgs(um,nl))}
+    }
+  }
+  _ign:=unused_results(path,read_file(vp0))
+  ?marks==true{
+    exe:=sys.full("/proc/self/exe")
+    n:=len(exe)
+    ?n>=11 and str_slice(exe,n-11,n)=="/aftercheck"{exe=sys.join(sys.folder(exe),"lyn")}
+    tool:=sys.join(sys.join(root(),"tools"),"aftermarks.lyn")
+    got:=proc.run([exe,tool,path],[],"",60000)
+    ?str_trim(get(got,1))!=""{_r=sys.say(str_trim(get(got,1)))}
+    ?get(got,0)!="0"{bad=bad+1}
   }
   ?bad>0{exit(1)}
 }

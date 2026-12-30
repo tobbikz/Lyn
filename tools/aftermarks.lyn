@@ -1,0 +1,115 @@
+m/aftermarks
+i/sys
+i/capsule
+i/conf
+i/source
+/// aftermarks FILE     capsules and configuration notes, when --check saw a marker.
+f/okpath(p:Tn[S])>V[S,path]/io{
+  q:=p
+  ?str_contains(str_concat("/",q),"/../") or str_find(q,"../")==0{q=sys.full(q)}
+  assert(q!="" and str_contains(q,"/../")==false)
+  ^q
+}
+f/source_has(xs:L[S],x:S)>B{
+  %y~xs{?y==x{^true}}
+  ^false
+}
+f/root()>S/io{
+  s:=env_get("LYN_ROOT")
+  ?s!=""{^s}
+  me:=sys.full("/proc/self/exe")
+  ^str_slice(me,0,str_find(me,"/target/"))
+}
+f/mod_path(dir:S,name:S)>S/io{
+  beside:=str_concat(name,".lyn")
+  ?dir!="" and dir!="."{beside=sys.join(dir,beside)}
+  ?sys.there(beside){^beside}
+  r:=root()
+  ?r==""{^beside}
+  std:=sys.join(sys.join(r,"std"),str_concat(name,".lyn"))
+  ?sys.there(std){^std}
+  lang:=sys.join(sys.join(sys.join(r,"src"),"lang"),str_concat(name,".lyn"))
+  ?sys.there(lang){^lang}
+  ^beside
+}
+f/mods(path:S,text:S,seen:L[S])>L[S]/io,fs{
+  out:=seen
+  dir:=sys.folder(path)
+  %raw~str_split(text,"\n"){
+    t:=str_trim(source.code(raw))
+    ?str_find(t,"i/")==0{
+      name:=str_trim(str_slice(t,2,str_len(t)))
+      sp:=str_find(name," ")
+      ?sp>0{name=str_slice(name,0,sp)}
+      p:=mod_path(dir,name)
+      vp:=okpath(p)
+      ?sys.there(vp) and source_has(out,vp)==false{
+        out=push(out,vp)
+        out=mods(vp,read_file(vp),out)
+      }
+    }
+  }
+  ^out
+}
+f/main()>U/io,fs{
+  _r:=0
+  a:=args()
+  ?len(a)<1{_r=sys.fail("aftermarks: FILE")}
+  path:=get(a,0)
+  vp0:=okpath(path)
+  ?sys.there(vp0)==false{_r=sys.fail(str_concat("aftermarks: ",path))}
+  files:=[path]
+  files=mods(path,read_file(vp0),files)
+  bad:=0
+  td:=capsule.today("")
+  now:=capsule.day_of(get(td,0))
+  ?now<0-999999{_r=sys.fail(str_join(["aftermarks: the day ",get(td,0)," (",get(td,1),") is not a day: YYYY-MM-DD"],""))}
+  %f~files{
+    vf:=okpath(f)
+    text:=read_file(vf)
+    %c~capsule.of_text(text){
+      date:=capsule.part(c,0)
+      ln:=capsule.part(c,1)
+      reason:=capsule.part(c,2)
+      d:=capsule.day_of(date)
+      at:=str_join([f,":",ln],"")
+      ?d<0-999999{
+        shown:=date
+        ?date==""{shown="(none)"}
+        _r=sys.say(str_join(["lyn: ",at,": ",shown," is not a day (YYYY-MM-DD)"],""))
+        bad=bad+1
+      }:{
+        ?reason==""{
+          _r=sys.say(str_join(["lyn: ",at,": no reason after ",date],""))
+          bad=bad+1
+        }:{
+          ?d<=now{_r=sys.say(str_join(["notice: ",at,": the capsule of ",date," has come: ",reason," (not an error; lyn capsule lists them all)"],""))}
+        }
+      }
+    }
+    %note~conf.notes(text){
+      ?str_find(note,"!\t")==0{
+        q:=str_split(note,"\t")
+        _r=sys.say(str_join(["lyn: conf: ",f,":",get(q,1),": ",get(q,2)],""))
+        bad=bad+1
+      }:{
+        q:=str_split(note,"\t")
+        file:=get(q,0)
+        rec:=get(q,1)
+        dir:=sys.folder(f)
+        ?str_find(file,"/")!=0 and dir!="" and dir!="."{file=sys.join(dir,file)}
+        vf2:=okpath(file)
+        ?sys.there(vf2)==false{
+          _r=sys.say(str_concat("lyn: conf: ",str_concat(file,": it is not there")))
+          bad=bad+1
+        }:{
+          %e~conf.check(text,f,rec,read_file(vf2),file){
+            _r=sys.say(str_concat("lyn: conf: ",e))
+            bad=bad+1
+          }
+        }
+      }
+    }
+  }
+  ?bad>0{exit(1)}
+}

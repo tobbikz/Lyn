@@ -4,7 +4,6 @@ i/sys
 i/proc
 i/hash
 i/source
-i/confine
 f/main()>U/io,fs,ffi{
   r:=0
   a:=args()

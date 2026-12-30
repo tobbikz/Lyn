@@ -117,6 +117,10 @@ f/main()>U/io,fs,ffi{
     gone:=sys.remove_tree(as_path(box))
     r=sys.fail("whatif: the copy of confine.lyn is not the one of std: nothing runs")
   }
+  _ign:=source.blank_file(c1)
+  _ign=source.blank_file(c2)
+  %name~m1{_ign=source.blank_file(sys.below(as_path(b1),name))}
+  %name~m2{_ign=source.blank_file(sys.below(as_path(b2),name))}
   lyn:=sys.full("/proc/self/exe")
   check:=proc.run([lyn,"--check",c2],[],"",60000)
   ?get(check,0)!="0"{

@@ -11127,6 +11127,13 @@ main:
 	call	load_pipeline
 	leaq	32(%rsp), %rdi
 	call	vn_run
+	movq	16(%r12), %rdi
+	call	check_after
+	testl	%eax, %eax
+	je	.Lsc_after
+	movl	$1, %edi
+	call	exit@PLT
+.Lsc_after:
 	movl	nfns(%rip), %r13d
 	movq	fns(%rip), %rbp
 	xorl	%r12d, %r12d
@@ -11417,8 +11424,8 @@ lx_kinds:				/* each byte: 8 letter or digit, 1024 letter, 2048 digit */
 	.fill	133, 2, 0
 	.text
 
-/* lyn --check FILE: when a loaded module has a marker, run tools/aftercheck.lyn.
-   The compiler already has every loaded path in `loaded`. Ordinary --check starts nothing.
+/* lyn --check FILE: after the types, run tools/aftercheck.lyn.
+   The compiler already has every loaded path in `loaded`.
    --check is the compiler, not a --alone program: aftercheck.lyn is read from LYN_ROOT, as tools/cmd is.
    It is not one of im_tools (fetch, markup, gui). If it is not on disk, --check fails. */
 	.section	.rodata.str1.1
@@ -11426,6 +11433,15 @@ lx_kinds:				/* each byte: 8 letter or digit, 1024 letter, 2048 digit */
 .Lck_cap:	.string	"/// @capsule "
 .Lck_cnf:	.string	"/// @conf "
 .Lck_tool:	.string	"/tools/aftercheck.lyn"
+.Lck_bin:	.string	"/aftercheck"
+.Lck_sys:	.string	"/std/sys.lyn"
+.Lck_proc:	.string	"/std/proc.lyn"
+.Lck_aot:	.string	"--aot"
+.Lck_o:	.string	"-o"
+.Lck_guard:	.string	"LYN_CA_BUILD"
+.Lck_one:	.string	"1"
+.Lck_tmp:	.string	"%s.%d"
+.Lck_null:	.string	"/dev/null"
 .Lck_exe:	.string	"/proc/self/exe"
 .Lck_miss:	.string	"lyn: --check: cannot start tools/aftercheck.lyn\n"
 .Lck_fork:	.string	"lyn: --check: cannot start the check of capsules and configuration\n"
@@ -11507,30 +11523,9 @@ check_file_has:
 	.size	check_file_has, .-check_file_has
 
 	.type	check_need, @function
-/* > eax 1 when a loaded module has a marker */
+/* > eax 1: aftercheck always runs, for an unused import, a loop that never runs, and a value nobody looks at */
 check_need:
-	pushq	%rbx
-	pushq	%r12
-	xorl	%ebx, %ebx
-.Lcn_loop:
-	cmpl	nloaded(%rip), %ebx
-	jge	.Lcn_no
-	movq	loaded(%rip), %rax
-	movslq	%ebx, %r12
-	movq	(%rax,%r12,8), %rdi
-	call	check_file_has
-	testl	%eax, %eax
-	jne	.Lcn_yes
-	addl	$1, %ebx
-	jmp	.Lcn_loop
-.Lcn_yes:
 	movl	$1, %eax
-	jmp	.Lcn_out
-.Lcn_no:
-	xorl	%eax, %eax
-.Lcn_out:
-	popq	%r12
-	popq	%rbx
 	ret
 	.size	check_need, .-check_need
 
@@ -11540,8 +11535,9 @@ check_need:
 check_after:
 	pushq	%rbx
 	pushq	%r12
-	subq	$8232, %rsp
+	subq	$16864, %rsp
 	movq	%rdi, %r12
+	movl	$0, 16856(%rsp)		/* 1 when the saved aftercheck can run */
 	call	check_need
 	testl	%eax, %eax
 	je	.Lca_ok
@@ -11566,16 +11562,143 @@ check_after:
 	je	.Lca_fail_miss
 	movq	%rax, %rdi
 	call	fclose@PLT
+	leaq	.Lck_guard(%rip), %rdi
+	call	getenv@PLT
+	testq	%rax, %rax
+	jne	.Lca_ready			/* this process is the build of the saved aftercheck: read the text */
+	/* the saved aftercheck, beside this binary: built once, and again when aftercheck.lyn, sys, proc or this binary is newer */
+	leaq	8192(%rsp), %rdi
+	movq	%rsp, %rsi
+	call	strcpy@PLT
+	leaq	8192(%rsp), %rdi
+	call	strlen@PLT
+	leaq	8192(%rsp), %rdi
+	addq	%rax, %rdi
+1:	cmpq	%rsp, %rdi
+	jbe	2f
+	cmpb	$'/', -1(%rdi)
+	je	2f
+	decq	%rdi
+	jmp	1b
+2:	movb	$0, -1(%rdi)			/* drop the slash: the directory, then /aftercheck */
+	leaq	8192(%rsp), %rdi
+	leaq	.Lck_bin(%rip), %rsi
+	call	strcat@PLT
+	leaq	8192(%rsp), %rdi
+	leaq	12288(%rsp), %rsi
+	call	stat@PLT
+	testl	%eax, %eax
+	jne	.Lca_build
+	movq	12376(%rsp), %rbx		/* cache mtime */
+	leaq	4096(%rsp), %rdi
+	call	.Lca_newer
+	testl	%eax, %eax
+	jne	.Lca_build
+	movq	%rsp, %rdi
+	call	.Lca_newer
+	testl	%eax, %eax
+	jne	.Lca_build
+	call	lyn_root
+	movq	%rax, %rsi
+	leaq	12432(%rsp), %rdi
+	call	strcpy@PLT
+	leaq	12432(%rsp), %rdi
+	leaq	.Lck_sys(%rip), %rsi
+	call	strcat@PLT
+	leaq	12432(%rsp), %rdi
+	call	.Lca_newer
+	testl	%eax, %eax
+	jne	.Lca_build
+	call	lyn_root
+	movq	%rax, %rsi
+	leaq	12432(%rsp), %rdi
+	call	strcpy@PLT
+	leaq	12432(%rsp), %rdi
+	leaq	.Lck_proc(%rip), %rsi
+	call	strcat@PLT
+	leaq	12432(%rsp), %rdi
+	call	.Lca_newer
+	testl	%eax, %eax
+	jne	.Lca_build
+	movl	$1, 16856(%rsp)
+	jmp	.Lca_ready
+.Lca_build:
+	call	getpid@PLT
+	leaq	16528(%rsp), %rdi
+	movl	$255, %esi
+	leaq	.Lck_tmp(%rip), %rdx
+	leaq	8192(%rsp), %rcx
+	movl	%eax, %r8d
+	xorl	%eax, %eax
+	call	snprintf@PLT
+	call	fork@PLT
+	testl	%eax, %eax
+	js	.Lca_ready
+	jne	3f
+	leaq	.Lck_guard(%rip), %rdi
+	leaq	.Lck_one(%rip), %rsi
+	movl	$1, %edx
+	call	setenv@PLT
+	leaq	.Lck_null(%rip), %rdi
+	movl	$1, %esi
+	xorl	%edx, %edx
+	call	open@PLT
+	testl	%eax, %eax
+	js	4f
+	movl	%eax, %ebx
+	movl	%ebx, %edi
+	movl	$1, %esi
+	call	dup2@PLT
+	movl	%ebx, %edi
+	call	close@PLT
+4:	movq	%rsp, %rax
+	movq	%rax, 16784(%rsp)
+	leaq	.Lck_aot(%rip), %rax
+	movq	%rax, 16792(%rsp)
+	leaq	4096(%rsp), %rax
+	movq	%rax, 16800(%rsp)
+	leaq	.Lck_o(%rip), %rax
+	movq	%rax, 16808(%rsp)
+	leaq	16528(%rsp), %rax
+	movq	%rax, 16816(%rsp)
+	movq	$0, 16824(%rsp)
+	movq	%rsp, %rdi
+	leaq	16784(%rsp), %rsi
+	call	execv@PLT
+	movl	$127, %edi
+	call	_exit@PLT
+3:	movl	%eax, %ebx
+	leaq	16848(%rsp), %rsi
+	movl	%ebx, %edi
+	xorl	%edx, %edx
+	call	waitpid@PLT
+	movl	16848(%rsp), %eax
+	testl	$0x7f, %eax
+	jne	.Lca_drop
+	shrl	$8, %eax
+	testl	%eax, %eax
+	jne	.Lca_drop
+	leaq	16528(%rsp), %rdi
+	leaq	8192(%rsp), %rsi
+	call	rename@PLT
+	testl	%eax, %eax
+	jne	.Lca_drop
+	movl	$1, 16856(%rsp)
+	jmp	.Lca_ready
+.Lca_drop:
+	leaq	16528(%rsp), %rdi
+	call	unlink@PLT
+.Lca_ready:
 	call	fork@PLT
 	testl	%eax, %eax
 	js	.Lca_fail_fork
 	je	.Lca_child
 	movl	%eax, %ebx
-	leaq	8208(%rsp), %rsi
+	leaq	16848(%rsp), %rsi
 	movl	%ebx, %edi
 	xorl	%edx, %edx
 	call	waitpid@PLT
-	movl	8208(%rsp), %eax
+	movl	16848(%rsp), %eax
 	movl	%eax, %ecx
 	andl	$0x7f, %ecx
 	jne	.Lca_bad
@@ -11583,14 +11706,25 @@ check_after:
 	andl	$0xff, %eax
 	jmp	.Lca_end
 .Lca_child:
-	movq	%rsp, %rax
-	movq	%rax, 8192(%rsp)
+	cmpl	$0, 16856(%rsp)
+	je	1f
+	leaq	8192(%rsp), %rax
+	movq	%rax, 16784(%rsp)
+	movq	%r12, 16792(%rsp)
+	movq	$0, 16800(%rsp)
+	leaq	8192(%rsp), %rdi
+	leaq	16784(%rsp), %rsi
+	call	execv@PLT
+	movl	$127, %edi
+	call	_exit@PLT
+1:	movq	%rsp, %rax
+	movq	%rax, 16784(%rsp)
 	leaq	4096(%rsp), %rax
-	movq	%rax, 8200(%rsp)
-	movq	%r12, 8208(%rsp)
-	movq	$0, 8216(%rsp)
+	movq	%rax, 16792(%rsp)
+	movq	%r12, 16800(%rsp)
+	movq	$0, 16808(%rsp)
 	movq	%rsp, %rdi
-	leaq	8192(%rsp), %rsi
+	leaq	16784(%rsp), %rsi
 	call	execv@PLT
 	movl	$127, %edi
 	call	_exit@PLT
@@ -11609,11 +11743,29 @@ check_after:
 .Lca_ok:
 	xorl	%eax, %eax
 .Lca_end:
-	addq	$8232, %rsp
+	addq	$16864, %rsp
 	popq	%r12
 	popq	%rbx
 	ret
 	.size	check_after, .-check_after
+/* rdi a path. eax 1 when it is missing or newer than the cache mtime in rbx */
+.Lca_newer:
+	pushq	%rdi
+	subq	$144, %rsp
+	movq	144(%rsp), %rdi
+	movq	%rsp, %rsi
+	call	stat@PLT
+	movl	$1, %edx
+	testl	%eax, %eax
+	jne	1f
+	xorl	%edx, %edx
+	cmpq	%rbx, 88(%rsp)
+	jle	1f
+	movl	$1, %edx
+1:	movl	%edx, %eax
+	addq	$144, %rsp
+	popq	%rdi
+	ret
 /* #1009: after vn_run, if FILE.api is there, run lyn api --check FILE from LYN_ROOT. No saved API: nothing. */
 	.type	less_api, @function
 	.globl	less_api

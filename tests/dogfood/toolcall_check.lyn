@@ -9,6 +9,7 @@ m/toolcall_check
 i/proc
 i/sys
 i/toolcall
+i/source
 
 f/allowed()>S{^"{\"echo\":{\"type\":\"array\",\"items\":{\"type\":[\"string\",\"number\"]},\"maxItems\":3},\"lookup\":{\"type\":\"object\",\"required\":[\"id\"],\"properties\":{\"id\":{\"type\":\"integer\",\"minimum\":1}},\"additionalProperties\":false},\"any\":true,\"off\":false,\"lyn-no-such-tool\":true}"}
 f/calls()>L[L[S]]{^[
@@ -65,7 +66,7 @@ f/like(got:S,want:S)>B{
   ^got==want
 }
 f/expect(me:S,file:S,text:S,want:S)>I/io,fs{
-  write_file(file,str_join(["m/a\ni/ai\ni/schema\ni/toolcall\nf/main()>U/io,fs,net{\nlist:=\"{\\\"echo\\\":true}\"\ns:=or_else(ai.ask(\"http://127.0.0.1:1/\",\"m\",\"\",\"\",\"q\",9),\"\")\n",text,"\n}\n"],""))
+  write_file(file,source.blank_idle(sys.folder(file),str_join(["m/a\ni/ai\ni/schema\ni/toolcall\nf/main()>U/io,fs,net{\nlist:=\"{\\\"echo\\\":true}\"\ns:=or_else(ai.ask(\"http://127.0.0.1:1/\",\"m\",\"\",\"\",\"q\",9),\"\")\n",text,"\n}\n"],"")))
   said:=str_join(proc.run([me,"--check",file],[],"",20000),"|")
   ?str_find(said,want)==0{^0}
   ^fail(text,said)

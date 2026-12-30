@@ -10,7 +10,7 @@ f/main()>U/io,fs{
   d:=sys.join(sys.own_tmp("lyn_shrink_one"),str_int(sys.pid()))
   made:=sys.mkdirs(d)
   app:=sys.join(d,"app.lyn")
-  text:="m/app\ni/sys\nf/save(n:I,p:S)>I/io,fs,net{\n  ?n>5{_w:=write_file(p,\"big\")}\n  print(str_int(n))\n  ^n\n}\n.f/twice(n:I,p:S)>I/io,fs,net{\n  ^save(n,p)*2\n}\n.f/quiet(n:I)>I/io{^n+1}\n"
+  text:="m/app\nf/save(n:I,p:S)>I/io,fs,net{\n  ?n>5{_w:=write_file(p,\"big\")}\n  print(str_int(n))\n  ^n\n}\n.f/twice(n:I,p:S)>I/io,fs,net{\n  ^save(n,p)*2\n}\n.f/quiet(n:I)>I/io{^n+1}\n"
   _w:=write_file(app,text)
   outp:=sys.join(d,"out.txt")
   small:=sys.join(d,"small_test.lyn")
@@ -20,7 +20,7 @@ f/main()>U/io,fs{
   bad:=0
   got:=proc.run([lyn,"shrink",app,small],[],"",60000)
   s:=get(got,1)
-  %t~["save /fs: not used in these tests; line 4 (write_file, did not run in them) asks for it","save /net: not used in these tests, and no line of save asks for it","twice /fs: not used in these tests; line 9 (save says it, and did not use it in them) asks for it","twice /net: not used in these tests, and no line of twice asks for it","quiet /io: not used in these tests, and no line of quiet asks for it","proposal: save /io,fs,net -> /io,fs","proposal: twice /io,fs,net -> /io,fs","proposal: quiet /io -> ","nothing was changed: --yes writes the proposal"]{
+  %t~["save /fs: not used in these tests; line 3 (write_file, did not run in them) asks for it","save /net: not used in these tests, and no line of save asks for it","twice /fs: not used in these tests; line 8 (save says it, and did not use it in them) asks for it","twice /net: not used in these tests, and no line of twice asks for it","quiet /io: not used in these tests, and no line of quiet asks for it","proposal: save /io,fs,net -> /io,fs","proposal: twice /io,fs,net -> /io,fs","proposal: quiet /io -> ","nothing was changed: --yes writes the proposal"]{
     ?str_contains(s,t)==false{
       print(str_concat("FAIL missing: ",t))
       bad=1

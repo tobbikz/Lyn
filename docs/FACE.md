@@ -43,7 +43,7 @@ repair E515 lyn: E515: get: there is no element 9, the list has 1 (in fn boom.ma
 The command ended with 1. The user line has no path. The repair line is the full runtime line. `lyn face --run --log repair.log` of a program that failed `assert` printed only the user line; `repair.log` held:
 
 ```text
-repair E_RUN lyn: assert failed (in fn asrt.main) at asrt.lyn:3
+repair E_RUN lyn: assert failed: false (in fn asrt.main) at asrt.lyn:3
 ```
 
 The compiler codes are those of `know.errors()` and `docs/ERRORS.md`. Runtime codes include `E_FS`, `E_NET` and `E_RUN`. A user text that holds a path, a query, `key=value`, a SQL verb, a long mixed token, a file name or a secret such as `AKIAIOSFODNN7EXAMPLE` is replaced.

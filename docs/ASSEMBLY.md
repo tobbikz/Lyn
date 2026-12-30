@@ -53,7 +53,7 @@ Before a step that needs them: #1201, #1149, #1202, #1203, #585.
 | File | Lines | Bound to | Goes to | Step | What it is, and why |
 |---|---:|---|---|---|---|
 | `src/front/x86_64/fmt.S` | 687 | processor | Lyn | #1204 | The formatter. It works on text and stands alone |
-| `src/front/x86_64/fe.S` | 11724 | processor | Lyn | #1205 | Reading, parsing and checking. Logic of the compiler |
+| `src/front/x86_64/fe.S` | 11876 | processor | Lyn | #1205 | Reading, parsing and checking. Logic of the compiler |
 | `src/front/x86_64/fe_surface.S` | 12059 | processor | Lyn | #1205 | Records, enums, closures, types and effects. Logic of the compiler |
 | `src/front/x86_64/marks.S` | 6461 | processor | Lyn | #1205 | The marks. All of it runs before the program |
 | `src/front/x86_64/names.S` | 1139 | processor | Lyn | #1205 | Whether each variable has a value |
@@ -61,8 +61,8 @@ Before a step that needs them: #1201, #1149, #1202, #1203, #585.
 | `src/front/x86_64/syntax.S` | 827 | processor | Lyn | #1205 | The messages for a text that cannot be read |
 | `src/front/x86_64/words.S` | 179 | processor | Lyn | #1205 | `and`, `or`, `not`, `break`, `continue` |
 | `src/front/x86_64/prune.S` | 350 | processor | Lyn | #1205 | Taking unused functions out of a command |
-| `src/front/x86_64/image.S` | 1703 | system | Lyn | #1205 | Saved images of commands and `--alone`. A file format |
-| `src/host/x86_64/jit.S` | 11924 | processor | Lyn | #1206 | The code generator. Writing machine code is logic; `std/x86.lyn` already encodes it |
+| `src/front/x86_64/image.S` | 1712 | system | Lyn | #1205 | Saved images of commands and `--alone`. A file format |
+| `src/host/x86_64/jit.S` | 12085 | processor | Lyn | #1206 | The code generator. Writing machine code is logic; `std/x86.lyn` already encodes it |
 | `src/host/x86_64/opt.S` | 24962 | processor | Lyn | #1207 | The optimizer. It runs at compile time, and its output is compared program by program |
 | `src/host/x86_64/recs.S` | 4251 | processor | Lyn | #1207 | Rewriting loops with records before they are compiled |
 | `src/host/x86_64/guide.S` | 201 | processor | Lyn | #1208 | The cards of `lyn guide`. Text. It moves once the binary can carry a command without files |
@@ -72,7 +72,7 @@ Before a step that needs them: #1201, #1149, #1202, #1203, #585.
 | `src/host/x86_64/tui.S` | 418 | system | Lyn | #1208 | The old `tui_*` built-ins that write text |
 | `src/host/x86_64/quantum.S` | 1139 | processor | Lyn | #1208 | A simulator of at most 3 qubits: 8 amplitudes |
 | `src/host/x86_64/spine.S` | 10740 | processor | Lyn | #1208 | The many built-ins off the hot path, such as clocks, scars and skills |
-| `src/host/x86_64/kits.S` | 2835 | system | Lyn | #1208 | Doors to SQL, the network and other programs |
+| `src/host/x86_64/kits.S` | 2844 | system | Lyn | #1208 | Doors to SQL, the network and other programs |
 | `src/host/x86_64/json.S` | 1105 | processor | Lyn | #1208 | `json_parse`, `json_stringify`, `map_or` |
 | `src/host/x86_64/text.S` | 1630 | system | Lyn | #1208 | Text, arguments, folders and processes |
 | `src/host/x86_64/png.S` | 830 | processor | Lyn | #1208 | Reading PNG files |

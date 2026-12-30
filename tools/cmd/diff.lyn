@@ -578,6 +578,11 @@ f/main()>U/io,fs{
   w=write_file(ok_path(sys.join(d,"rec.lyn")),rec_mod())
   ign:=copy_mods(sys.full(old),d,"oa_",ta,[])
   ign=copy_mods(sys.full(new),d,"ob_",tb,[])
+  gone:=source.blank_file(ok_path(sys.join(d,"dold.lyn")))
+  gone=source.blank_file(ok_path(sys.join(d,"dnew.lyn")))
+  %nm~sys.names_in(d){
+    ?str_find(nm,"oa_")==0 or str_find(nm,"ob_")==0{gone=source.blank_file(ok_path(sys.join(d,nm)))}
+  }
   mark:=str_join(["\x1eD",str_int(sys.pid()),"x",str_int(now_ms()),"\x1e"],"")
   drv:=driver(name,n,types,shapes,source.fn_returns(fa),li,ls,mark)
   dp:=sys.join(d,"driver.lyn")

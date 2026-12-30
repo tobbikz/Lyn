@@ -1,6 +1,6 @@
 // expect: built-in faces: 8 cases, 0 wrong
 // expect: own and scrub: 11 cases, 0 wrong
-// expect: from and run: 8 cases, 0 wrong
+// expect: from and run: 9 cases, 0 wrong
 // limit: 30
 // #993: the user text never shows paths, queries or secrets. Built-in texts stay as written. Both faces are found with the same code. assert failed is E_RUN, not E_FS. --run keeps the exit code and can send repair to --log.
 m/face_one
@@ -74,6 +74,9 @@ f/main()>U/io,fs{
   retry:=face.from("Error: retrying\nlyn: assert failed (in fn boom.main) at boom.lyn:2\n  called from boom.main")
   from_n=from_n+1
   ?get(retry,0)!="E_RUN" or str_contains(get(retry,2),"assert failed")==false or str_contains(get(retry,2),"called from boom.main")==false{from_bad=from_bad+1}
+  shown:=face.from("lyn: assert failed: 1==2: 1 and 2 (in fn boom.main) at boom.lyn:2")
+  from_n=from_n+1
+  ?get(shown,0)!="E_RUN" or str_contains(get(shown,2),"1==2: 1 and 2")==false{from_bad=from_bad+1}
   ?str_contains(get(retry,2),"retrying")==true{from_bad=from_bad+1}
   ranp:=proc.run([lyn,"face","--run",boom],[],"",5000)
   ran:=get(ranp,1)
