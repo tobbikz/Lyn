@@ -67,6 +67,8 @@ Lyn is a language. You write a program in `.lyn` files: functions, records, enum
 - [Issue form](.github/ISSUE_TEMPLATE/issue.md): the form of an issue.
 - [Pull request form](.github/pull_request_template.md): the form of a pull request.
 
+---
+
 ![A terminal demo of real lyn commands](docs/art/check.gif)
 
 Copyright © 2026 [Tomy G. Berrios](https://github.com/tobbikz). MIT — see [LICENSE](LICENSE).
