@@ -1714,7 +1714,12 @@ check_expr:
 	xorl	%eax, %eax
 	call	die
 .Ldbgok:
-	jmp	.L249u
+	movq	32(%rbx), %rax
+	movq	(%rax), %rax
+	movl	4(%rax), %ecx
+	movl	%ecx, 4(%rbx)
+	movq	32(%rsp), %r14
+	jmp	.L211
 .L343:
 	movl	%ecx, 4(%rbx)
 	movq	32(%rsp), %r14

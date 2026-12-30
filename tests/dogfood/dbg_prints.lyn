@@ -4,6 +4,7 @@
 // expect: unicode
 // expect: needs io
 // expect: two calls
+// expect: keeps the type
 // #853: dbg writes the file, the line, the expression and the value, and gives the value back.
 m/dbg_prints
 i/sys
@@ -33,5 +34,8 @@ f/main()>U/io,fs{
   r=proc.run([me,file],[],"",20000)
   said=get(r,1)
   ?str_count(said," = ")>=2{print("two calls")}:{print(said)}
+  t=write_file(file,"m/a\nf/need(n:I)>I{^n}\nf/needS(s:S)>S{^s}\nf/main()>U/io{\n  print(need(dbg(1)))\n  print(needS(dbg(1)))\n}\n")
+  r=proc.run([me,"--check",file],[],"",20000)
+  ?str_contains(get(r,1),"expected Str, got Int"){print("keeps the type")}:{print(get(r,1))}
   k:=sys.remove_tree(d)
 }
