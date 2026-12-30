@@ -249,11 +249,11 @@ how code is made: a file of `--aot` and the image of a command have theirs alrea
 allocated: values, texts, what grows where it is, and `ffi_mem`. The table shows 15 functions; `LYN_PROF_ALLOC=1 lyn prof app.lyn` also writes a line
 `lyn-prof-alloc<TAB>BYTES<TAB>module.function` for each function that ran, always in the same order.
 
-`lyn prof examples/hello.lyn` on the binary of `main` 5ea408a printed the program's line and then:
+`lyn prof examples/hello.lyn` on the binary built from this tree printed the program's line and then:
 
 ```text
 hello from lyn
-  time    0.42 ms wall   0.00 ms cpu in program   0.42 ms cpu in system   (100% cpu)
+  time    0.46 ms wall   0.00 ms cpu in program   0.46 ms cpu in system   (100% cpu)
   memory  10.7 MB now   10.6 MB peak
   values  0.00 MB allocated   0.00 MB live at last collection   0 collections, 0.00 ms
   disk    0.0 KB read   0.0 KB written

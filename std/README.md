@@ -40,6 +40,7 @@
 | `tls` | TLS, the client side: 1.3, and 1.2 for a server that has nothing newer |
 | `web` | One request to an address, with the certificate checked when it is `https` |
 | `x509` | Certificates: reads them, and says whether a chain ends in one this system trusts |
+| `ai` | A question to a model of language; its answer is `Inf` |
 
 ## Window
 
@@ -95,12 +96,6 @@
 | `pack` | Opens tar (with gzip, bzip2, zstd, xz), zip and `.deb`; `pack.bytes(kind,at,n)` opens gzip or DEFLATE in memory |
 | `proc` | Programs that keep running beside this one, started without a shell |
 | `x86` | An assembler and a linker for x86-64 |
-
-## A model
-
-| Module | Role |
-|--------|------|
-| `ai` | A question to a model of language; its answer is `Inf` |
 
 Language core → [`../src/lang/`](../src/lang/).  
 Product law: [#530](https://github.com/tobbikz/Lyn/issues/530) — no Python/Rust product SSOT.

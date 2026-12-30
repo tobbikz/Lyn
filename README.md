@@ -6,17 +6,64 @@ Lyn is a language. You write a program in `.lyn` files: functions, records, enum
 
 ## Glossary
 
+### First steps
+
 - [Start](docs/start/README.md): Linux, Windows, and macOS, then a first project.
-- [Core](docs/core/README.md): the commands, the folders, what `--check` reads, and what is still experimental.
+- [Core](docs/core/README.md): the commands, the folders, and what is still experimental.
 - [Limits](docs/limits/README.md): the machines, a text, the recursion limit, and a value from outside.
-- [Marks](docs/MARKS.md): Verified, Inferred, and Tainted.
-- [Syntax](docs/SYNTAX.md): every form, with a tested example.
-- [Kits](std/README.md): the optional kits in `std/`.
 - [Art](docs/art/README.md): the banner, the palette, and the project picture.
-- [Roadmap](docs/ROADMAP.md): domains and what is still open.
+
+### Language
+
+- [Syntax](docs/SYNTAX.md): every form, with a tested example.
+- [Marks](docs/MARKS.md): Verified, Inferred, and Tainted.
 - [Profiles](docs/PROFILES.md): what `--check`, a run, and `--aot` keep.
 - [Errors](docs/ERRORS.md): each `Exxx` that a program can print.
-- [Benchmarks](docs/BENCHMARKS.md): Lyn, C, and Rust, with one picture of three bars.
+- [Match](docs/MATCH.md): types with cases, Option, and Result.
+- [Results](docs/RESULTS.md): how a result is opened.
+- [Built-ins](docs/BUILTINS.md): what each built-in function does.
+- [Verify](docs/VERIFY.md): who lets in what comes from outside.
+- [Kits](std/README.md): the optional kits in `std/`.
+
+### Runtime
+
+- [Memory](docs/MEMORY.md): the collector and the memory limit.
+- [Network](docs/NETWORK.md): TCP, TLS, and HTTP.
+- [Source tree](src/README.md): the folders of the compiler.
+- [Front](src/front/README.md): lex, parse, and check.
+- [Host](src/host/README.md): machine code, memory, and the commands.
+- [Lang](src/lang/README.md): the modules in `src/lang`.
+
+### Tools
+
+- [Build and debug](docs/QA_DEBUG.md): build, test, search, and debug.
+- [Vaccine](docs/VACCINE.md): a failure becomes a test.
+- [Sabotage](docs/SABOTAGE.md): the same tests when the computer fails.
+- [Shrink](docs/SHRINK.md): effects the tests did not use.
+- [Forget](docs/FORGET.md): what a program computed from one piece of data.
+- [Reach](docs/REACH.md): what one value touched.
+- [Source](docs/SOURCE.md): a program read as text.
+- [Vote](docs/VOTE.md): a value that several sources agree on.
+- [Words](docs/WORDS.md): a test from a rule said by a person.
+- [Contract](docs/CONTRACT.md): the form of data between teams.
+- [Debate](docs/DEBATE.md): two ways of computing the same.
+
+### Product
+
+- [TUI](docs/TUI.md): the terminal library.
+- [Interface](docs/GUI_BAR.md): the window, the letters, and the pixels.
+- [Pocket](docs/POCKET.md): how small a program is today.
+- [Benchmarks](docs/BENCHMARKS.md): Lyn, C, and Rust.
+- [Roadmap](docs/ROADMAP.md): domains and what is still open.
+
+### A change
+
+- [Agents](AGENTS.md): the steps of a change.
+- [Contributing](CONTRIBUTING.md): the rules of the owner.
+- [Security](SECURITY.md): how to report a hole.
+- [Threat model](THREAT_MODEL.md): what Lyn trusts.
+- [Issue form](.github/ISSUE_TEMPLATE/issue.md): the form of an issue.
+- [Pull request form](.github/pull_request_template.md): the form of a pull request.
 
 ![A terminal demo of real lyn commands](docs/art/check.gif)
 

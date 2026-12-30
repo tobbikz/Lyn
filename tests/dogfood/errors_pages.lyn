@@ -46,9 +46,9 @@ f/main()>U/io,fs{
     bad=bad+1
   }
   prof:=read_file(sys.join(root,"docs/PROFILES.md"))
-  bad=need(prof,"subgraph Check",bad)
-  bad=need(prof,"subgraph Run",bad)
-  bad=need(prof,"subgraph Aot",bad)
+  bad=need(prof,"--check",bad)
+  bad=need(prof,"lyn FILE",bad)
+  bad=need(prof,"--aot",bad)
   road:=read_file(sys.join(root,"docs/ROADMAP.md"))
   bad=need(road,"## Issues",bad)
   bad=need(road,"### By priority",bad)

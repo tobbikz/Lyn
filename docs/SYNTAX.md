@@ -470,27 +470,17 @@ A refused text is an `Err`. It is not a path.
 
 ## When a contract fails
 
-These programs are not run by the syntax test, because each one ends with an error. Measured with the binary built from `main` 5ea408a:
+A failed `@pre` or `@post` ends with `E503`. A function over its `@fuel` ends with `E504`. These runs ended with exit 1:
 
 ```text
-lyn: E503: precondition failed in cap (in fn pre.cap) at /tmp/pre.lyn:2
-  called from pre.main at /tmp/pre.lyn:3
-lyn: E503: postcondition failed in cap (in fn post.cap) at /tmp/post.lyn:2
-  called from post.main at /tmp/post.lyn:3
-lyn: E504: fuel exhausted (in fn fuel.spin) at /tmp/fuel.lyn:2
-  called from fuel.main at /tmp/fuel.lyn:3
+lyn: E503: precondition failed in cap (in fn pre.cap) at /tmp/syn1189/pre.lyn:2
+  called from pre.main at /tmp/syn1189/pre.lyn:3
+lyn: E503: postcondition failed in cap (in fn post.cap) at /tmp/syn1189/post.lyn:2
+  called from post.main at /tmp/syn1189/post.lyn:3
+lyn: E504: fuel exhausted (in fn fuel.spin) at /tmp/syn1189/fuel.lyn:2
+  called from fuel.main at /tmp/syn1189/fuel.lyn:3
 ```
 
-The programs were `f/cap(n:I)>I@pre{n>=0}@post{ret<=100}@fuel{20}{^n}` called as `cap(-1)`, the same head with `@post{ret<=3}` called as `cap(4)`, and `f/spin(n:I)>I@fuel{3}{i:=0 @i<n{i=i+1} ^i}` called as `spin(20)`. Each call was in `main`, and each run ended with exit 1.
+The calls were `cap(-1)` with `@pre{n>=0}`, `cap(4)` with `@post{ret<=3}`, and `spin(20)` with `@fuel{3}`.
 
-`map_set` does not change the map that was passed in. This program printed `Some(0)`, then `Some(1)`, then `9`:
-
-```text
-a:=map_set(map_new(),"k",0)
-b:=map_set(a,"k",1)
-print(map_get(a,"k"))
-print(map_get(b,"k"))
-print(map_or(a,"no",9))
-```
-
-`keys` of a map of `a` then `b` printed `a` and `b`. `lyn --check` of a call to `map_del` ended with `E311: unbound map_del`.
+`map_set` leaves the map it was given. `map_get` of the old map printed `Some(0)`, of the new map `Some(1)`, and `map_or` of a missing key printed `9`. There is no `map_del`. `--check` of a call to it ended with `E300: there is no function`.
