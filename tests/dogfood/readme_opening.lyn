@@ -3,6 +3,8 @@
 // #694: the README opens with its limits and how to try it; no "cognitive OS", no unproved percentages, domain tables on docs/ROADMAP.md, and the hello command uses examples/hello.lyn from this repo.
 // The first screen said "What works today" and named only a few commands.
 // It also called Lyn a small language.
+// The opening then named the marks as if they were the language.
+// Core and Limits sat on the first screen. They belong in docs/core/README.md and docs/limits/README.md, and the glossary points there.
 m/readme_opening
 i/proc
 i/sys
@@ -40,11 +42,39 @@ f/main()>U/io,fs,ffi{
   ?digit_percent(screen)!=0{bad=bad+1 print("FAIL README opening still has percentage claims")}
   ?str_contains(screen,"What works today"){bad=bad+1 print("FAIL opening still says What works today")}
   ?str_contains(screen,"small language"){bad=bad+1 print("FAIL opening still calls Lyn a small language")}
-  ?str_contains(screen,"**Limits")==false{bad=bad+1 print("FAIL opening does not state the limits")}
+  ?str_contains(screen,"three epistemic marks"){bad=bad+1 print("FAIL opening still presents the marks as the language")}
+  ?str_contains(screen,"lists")==false{bad=bad+1 print("FAIL opening does not name lists")}
+  ?str_contains(screen,"std/")==false{bad=bad+1 print("FAIL opening does not name the library")}
+  ?str_contains(screen,"one part")==false{bad=bad+1 print("FAIL opening does not say the marks are one part")}
+  ?str_contains(screen,"**Core.**"){bad=bad+1 print("FAIL opening still carries the Core paragraph")}
+  ?str_contains(screen,"**Limits.**"){bad=bad+1 print("FAIL opening still carries the Limits paragraph")}
+  ?str_contains(screen,"## Glossary")==false{bad=bad+1 print("FAIL opening does not have a glossary")}
+  ?str_contains(screen,"docs/core/README.md")==false{bad=bad+1 print("FAIL glossary does not link the core page")}
+  ?str_contains(screen,"docs/limits/README.md")==false{bad=bad+1 print("FAIL glossary does not link the limits page")}
+  ?str_contains(screen,"docs/MARKS.md")==false{bad=bad+1 print("FAIL glossary does not link the marks page")}
+  ?str_contains(screen,"docs/SYNTAX.md")==false{bad=bad+1 print("FAIL glossary does not link the syntax page")}
+  ?str_contains(screen,"std/README.md")==false{bad=bad+1 print("FAIL glossary does not link the library page")}
+  ?str_contains(screen,"docs/art/README.md")==false{bad=bad+1 print("FAIL glossary does not link the art page")}
+  ?str_contains(screen,"docs/PROFILES.md")==false{bad=bad+1 print("FAIL glossary does not link the profiles page")}
   ?str_contains(screen,"**Try it")==false{bad=bad+1 print("FAIL opening does not say how to try it")}
-  ?str_contains(screen,"not for production")==false{bad=bad+1 print("FAIL opening does not say not for production")}
-  ?str_contains(screen,"Early and experimental")==false{bad=bad+1 print("FAIL opening does not say it is early")}
-  ?str_contains(screen,"x86_64 only")==false{bad=bad+1 print("FAIL opening does not say x86_64 only")}
+  core_path:=sys.join(root,"docs/core/README.md")
+  ?file_exists(core_path)==false{
+    bad=bad+1 print("FAIL docs/core/README.md is missing")
+  }:{
+    core:=read_file(core_path)
+    ?str_contains(core,"**Core.**")==false{bad=bad+1 print("FAIL core page does not carry Core")}
+    ?str_contains(core,"not for production")==false{bad=bad+1 print("FAIL core page does not say not for production")}
+    ?str_contains(core,"Early and experimental")==false{bad=bad+1 print("FAIL core page does not say it is early")}
+  }
+  limits_path:=sys.join(root,"docs/limits/README.md")
+  ?file_exists(limits_path)==false{
+    bad=bad+1 print("FAIL docs/limits/README.md is missing")
+  }:{
+    limits:=read_file(limits_path)
+    ?str_contains(limits,"**Limits.**")==false{bad=bad+1 print("FAIL limits page does not carry Limits")}
+    ?str_contains(limits,"x86_64 only")==false{bad=bad+1 print("FAIL limits page does not say x86_64 only")}
+    ?str_contains(limits,"recursion_limit_get()")==false{bad=bad+1 print("FAIL limits page does not name the recursion limit")}
+  }
   %head~["## North star","### Domains","Names that are reserved","Planned (not started)"]{
     ?str_contains(screen,head){bad=bad+1 print(str_concat("FAIL opening still carries roadmap content: ",head))}
   }
