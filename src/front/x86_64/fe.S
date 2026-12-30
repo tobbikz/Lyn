@@ -139,7 +139,7 @@ is_prose_line:
 	.section	.rodata.str1.8
 	.align 8
 .LC6:
-	.string	"lyn 1.10.0-wave5-kits\n  lyn FILE [ARG...] | --check FILE | --fmt FILE | --aot FILE -o OUT | debug FILE | prof FILE | qa | --safe-check FILE | --safe-own FILE | --hot-patch BASE PATCH | harness FILE | --version\n  lyn help  (commands: cat ls cp find ...)\n  LYN_OPT=0 lyn FILE  (without the optimizer)\n"
+	.string	"lyn 1.10.0-wave5-kits\n  lyn FILE [ARG...] | --check FILE | --fmt FILE | --aot FILE -o OUT | debug FILE | prof FILE | cover FILE | code FILE FN | qa | --safe-check FILE | --safe-own FILE | --hot-patch BASE PATCH | harness FILE | --version\n  lyn help  (commands: cat ls cp find ...)\n  LYN_OPT=0 lyn FILE  (without the optimizer)\n"
 .LChot_patch:
 	.string	"--hot-patch"
 	.text
@@ -978,7 +978,15 @@ die:
 	call	fprintf@PLT
 .Ldie_nl:
 	call	dbg_die_ctx
-	movq	stderr(%rip), %rsi
+	cmpq	$0, chk_fn(%rip)		/* #579: who has to declare the effect, up to main */
+	je	1f
+	movq	%rbx, %rdi
+	leaq	.LCdie_need(%rip), %rsi
+	call	strstr@PLT
+	testq	%rax, %rax
+	je	1f
+	call	rk_calls_show
+1:	movq	stderr(%rip), %rsi
 	movl	$10, %edi
 	call	fputc@PLT
 .Ldie_exit:
@@ -1008,6 +1016,8 @@ die:
 	.string	"rb"
 .LCdie_in:
 	.string	" (in fn %s.%s)"
+.LCdie_need:
+	.string	" needs / "
 .LC11:
 	.string	"open %s"
 	.text
@@ -1206,6 +1216,10 @@ read_stdin_body:
 	.string	"len"
 .LCprof:
 	.string	"prof"
+.LCcover:
+	.string	"--cover-run"
+.LCcode:
+	.string	"code"
 .LCdebug:
 	.string	"debug"
 .LCsafe_own:
@@ -8172,6 +8186,19 @@ import_module:
 	jne	.L1394
 	movq	%r12, %rdi
 	call	fclose@PLT
+	leaq	32(%rsp), %r12			/* tests/greet.lyn with i/greet: the src/greet.lyn of its project, when it is another file */
+	call	mod_proj
+	testq	%rax, %rax
+	je	.Limp_noproj
+	movq	%rax, %r12
+	movq	cur_src_path(%rip), %rdi
+	leaq	32(%rsp), %rsi
+	call	mod_path
+	testl	%eax, %eax
+	jne	.L1394
+	movq	%r12, %rdi
+	call	fclose@PLT
+.Limp_noproj:
 	movq	cur_src_path(%rip), %r12
 	leaq	.Limp_alone(%rip), %rax
 	movq	%rax, cur_src_path(%rip)
@@ -8771,7 +8798,7 @@ kit_core:
 	movq	192(%rsp), %rdi
 	testq	%rdi, %rdi
 	je	.Lev_ss_bad
-	call	strlen@PLT
+	call	tlen				/* the length it keeps of a long text, not all of it again at each slice (#1131) */
 	movq	%rax, %r13
 	movq	232(%rsp), %rcx
 	movq	280(%rsp), %rdx
@@ -9176,19 +9203,10 @@ kit_core:
 	movq	8(%r12), %rsi
 	leaq	272(%rsp), %rdi
 	call	val_of
-	leaq	.LC184(%rip), %rsi
 	movq	%r14, %rdi
-	call	fopen@PLT
-	movq	%rax, %rbp
-	testq	%rax, %rax
-	je	.L1646
-	movq	288(%rsp), %rdi
-	movq	%rax, %rsi
-	call	fputs@PLT
-	movl	%eax, %r12d
-	movq	%rbp, %rdi			/* a full disk may show only when it closes */
-	call	fclose@PLT
-	orl	%r12d, %eax
+	movq	288(%rsp), %rsi
+	call	kit_write
+	testl	%eax, %eax
 	js	.L1646
 	leaq	.LC138(%rip), %rbp		/* --check says that it gives a text: an empty one */
 	jmp	.L1466
@@ -10814,6 +10832,16 @@ main:
 	call	qcmp
 	testl	%eax, %eax
 	je	.Lprof
+	leaq	.LCcover(%rip), %rsi
+	movq	%rbx, %rdi
+	call	qcmp
+	testl	%eax, %eax
+	je	.Lcover
+	leaq	.LCcode(%rip), %rsi
+	movq	%rbx, %rdi
+	call	qcmp
+	testl	%eax, %eax
+	je	.Lcode
 	leaq	.LCdebug(%rip), %rsi
 	movq	%rbx, %rdi
 	call	qcmp
@@ -10847,6 +10875,22 @@ main:
 	xorl	%eax, %eax
 	call	printf@PLT
 	movq	176(%rsp), %rbp
+	jmp	.L1902
+.Lcover:
+	cmpl	$2, %r13d
+	je	.L2064
+	movq	16(%r12), %rdi
+	call	cover_start
+	movl	$3, %ebp
+	call	own_args
+	jmp	.Lsafe_own
+.Lcode:
+	cmpl	$3, %r13d
+	jle	.L2064
+	movq	16(%r12), %rdi
+	call	load_pipeline
+	movq	24(%r12), %rdi
+	call	code_show
 	jmp	.L1902
 .Lprof:
 	cmpl	$2, %r13d
@@ -10909,6 +10953,7 @@ main:
 	cmove	%r12, %rbx
 	movl	dbg_on(%rip), %eax
 	orl	prof_on(%rip), %eax
+	orl	cover_on(%rip), %eax
 	jne	.Lsow_n
 	movq	%r12, %rdi
 	call	safe_own_scan
@@ -10975,8 +11020,6 @@ main:
 	/* all of its functions are made: names that are nobody's are seen there */
 	leaq	32(%rsp), %rdi
 	call	vn_run
-	movq	16(%r12), %rdi
-	call	capsule_notice
 	leaq	.LC257(%rip), %rdi
 	call	puts@PLT
 	movq	176(%rsp), %rbp
@@ -11193,158 +11236,3 @@ lx_kinds:				/* each byte: 8 letter or digit, 1024 letter, 2048 digit */
 	.fill	26, 2, 1032
 	.fill	133, 2, 0
 	.text
-
-/* lyn --check FILE: each line "/// capsule YYYY-MM-DD REASON" of FILE whose day has come (LYN_DATE, or the day of the clock here)
-   is a notice on stderr, not an error: the check goes on and says check ok (#984; lyn capsule lists them all) */
-	.section	.rodata.str1.1
-.Lcap_env:	.string	"LYN_DATE"
-.Lcap_r:	.string	"r"
-.Lcap_day:	.string	"%Y-%m-%d"
-.Lcap_pre:	.string	"/// capsule "
-.Lcap_nl:	.string	"\n"
-.Lcap_none:	.string	"no reason written"
-.Lcap_msg:	.string	"notice: %s:%d: the capsule of %.10s has come: %.*s (not an error; lyn capsule lists them all)\n"
-	.text
-	.globl	capsule_notice
-capsule_notice:
-	pushq	%rbp
-	pushq	%rbx
-	pushq	%r12
-	pushq	%r13
-	pushq	%r14
-	pushq	%r15
-	subq	$136, %rsp
-	movq	%rdi, %r12
-	leaq	.Lcap_env(%rip), %rdi
-	call	getenv@PLT
-	testq	%rax, %rax
-	jne	.Lcap_have
-	xorl	%edi, %edi
-	call	time@PLT
-	movq	%rax, 0(%rsp)
-	movq	%rsp, %rdi
-	leaq	8(%rsp), %rsi
-	call	localtime_r@PLT
-	leaq	64(%rsp), %rdi
-	movl	$32, %esi
-	leaq	.Lcap_day(%rip), %rdx
-	leaq	8(%rsp), %rcx
-	call	strftime@PLT
-	leaq	64(%rsp), %rax
-.Lcap_have:
-	movq	%rax, %r15
-	movq	%r15, %rdi
-	call	strlen@PLT
-	cmpq	$10, %rax
-	jb	.Lcap_done
-	movq	%r12, %rdi
-	leaq	.Lcap_r(%rip), %rsi
-	call	fopen@PLT
-	testq	%rax, %rax
-	je	.Lcap_done
-	movq	%rax, %rbx
-	movl	$4096, %edi
-	call	malloc@PLT
-	movq	%rax, 96(%rsp)
-	movq	$1, 104(%rsp)
-	xorl	%r13d, %r13d
-	testq	%rax, %rax
-	je	.Lcap_end
-.Lcap_line:
-	movq	96(%rsp), %rdi
-	movl	$4096, %esi
-	movq	%rbx, %rdx
-	call	fgets@PLT
-	testq	%rax, %rax
-	je	.Lcap_end
-	movq	104(%rsp), %rbp
-	movq	96(%rsp), %rdi
-	movl	$10, %esi
-	call	strchr@PLT
-	xorl	%ecx, %ecx
-	testq	%rax, %rax
-	setne	%cl
-	movq	%rcx, 104(%rsp)
-	testq	%rbp, %rbp
-	je	.Lcap_line
-	addl	$1, %r13d
-	movq	96(%rsp), %rbp
-.Lcap_sp:
-	movzbl	(%rbp), %eax
-	cmpb	$32, %al
-	je	.Lcap_adv
-	cmpb	$9, %al
-	jne	.Lcap_pre_cmp
-.Lcap_adv:
-	addq	$1, %rbp
-	jmp	.Lcap_sp
-.Lcap_pre_cmp:
-	movq	%rbp, %rdi
-	leaq	.Lcap_pre(%rip), %rsi
-	movl	$12, %edx
-	call	strncmp@PLT
-	testl	%eax, %eax
-	jne	.Lcap_line
-	addq	$12, %rbp
-	xorl	%ecx, %ecx
-.Lcap_dig:
-	movzbl	(%rbp,%rcx), %eax
-	cmpl	$4, %ecx
-	je	.Lcap_dash
-	cmpl	$7, %ecx
-	je	.Lcap_dash
-	cmpb	$48, %al
-	jb	.Lcap_line
-	cmpb	$57, %al
-	ja	.Lcap_line
-	jmp	.Lcap_dig_next
-.Lcap_dash:
-	cmpb	$45, %al
-	jne	.Lcap_line
-.Lcap_dig_next:
-	addl	$1, %ecx
-	cmpl	$10, %ecx
-	jl	.Lcap_dig
-	movq	%rbp, %rdi
-	movq	%r15, %rsi
-	movl	$10, %edx
-	call	strncmp@PLT
-	testl	%eax, %eax
-	jg	.Lcap_line
-	leaq	10(%rbp), %r14
-	cmpb	$32, (%r14)
-	jne	.Lcap_say
-	addq	$1, %r14
-.Lcap_say:
-	movq	%r14, %rdi
-	leaq	.Lcap_nl(%rip), %rsi
-	call	strcspn@PLT
-	testq	%rax, %rax
-	jne	.Lcap_print
-	leaq	.Lcap_none(%rip), %r14
-	movl	$17, %eax
-.Lcap_print:
-	movq	%r14, 0(%rsp)
-	movq	stderr(%rip), %rdi
-	leaq	.Lcap_msg(%rip), %rsi
-	movq	%r12, %rdx
-	movl	%r13d, %ecx
-	movq	%rbp, %r8
-	movl	%eax, %r9d
-	xorl	%eax, %eax
-	call	fprintf@PLT
-	jmp	.Lcap_line
-.Lcap_end:
-	movq	96(%rsp), %rdi
-	call	free@PLT
-	movq	%rbx, %rdi
-	call	fclose@PLT
-.Lcap_done:
-	addq	$136, %rsp
-	popq	%r15
-	popq	%r14
-	popq	%r13
-	popq	%r12
-	popq	%rbx
-	popq	%rbp
-	ret

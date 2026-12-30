@@ -1,0 +1,9 @@
+m/marks
+f/name(s:Tn[S])>Result[V[S,path],S]{
+  ?str_contains(s,"/"){^Err("a path has no slash here")}
+  ^Ok(str_concat("/tmp/",s))
+}
+f/main()>U/io{
+  #name(infer("report-7")){Ok(p)>{print(p)} Err(e)>{print(e)}}
+  #name(infer("a/b")){Ok(p)>{print(p)} Err(e)>{print(e)}}
+}

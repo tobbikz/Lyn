@@ -1,7 +1,8 @@
 # Source: a program read as text, and copies that are watched
 
-`std/source.lyn` reads a Lyn program from its text, with no parser of the compiler: what the commands that look at programs need (`lyn bait`..).
-Texts and notes are made blanks first (`source.code`), so a `print(` inside `"..."` or after `//` is not a call.
+`std/source.lyn` reads a Lyn program from its text, with no parser of the compiler: what the commands that look at programs need (`lyn reach`,
+`lyn sabotage`, `lyn shrink`, `lyn forget`, `lyn words`, `lyn vote`..). Texts and notes are made blanks first (`source.code`), so a `print(`
+inside `"..."` or after `//` is not a call.
 
 | Function | Gives |
 |---|---|
@@ -13,7 +14,7 @@ Texts and notes are made blanks first (`source.code`), so a `print(` inside `"..
 | `find(fns,name)`, `owner(fns,line)`, `text_of(text,f)` | a function by its name; the one that has a line; its lines |
 | `graph(text)` | `name\tcallee,callee` for each function |
 | `bound(code)` | `name\tvalue` for each `%name~value{` and each `Some(name)>`, `Ok(name)>`, `Err(name)>` of a `#value{` |
-| `follow(text,fn,v)` | where the name v of fn goes, through assignments, loops, matches, calls and returns: `value`, `call`, `returns`, `back`, `verified`, `place`, each with its line |
+| `follow(path,text,fn,v,paths,texts)` | where the name v of fn goes, through assignments, loops, matches, calls, returns, a file written and read with the same path text, and another module: `value`, `call`, `returns`, `back`, `verified`, `place`, each with its file and line |
 | `swap(text,names,before,tag)` | each call `name(..)` of names is `before`+`name(..)`; with tag, `"fn:line"` goes first |
 | `with_effects(text,more)` | each head says the effects more too |
 | `noted(text,kit)`, `taking(text,kit)` | each function calls `kit.enter("name"); ` first; the text takes `i/kit` in a line at its end |
@@ -22,4 +23,4 @@ Texts and notes are made blanks first (`source.code`), so a `print(` inside `"..
 A watched copy keeps the line numbers of the program: `taking` adds its line at the end, and nothing else adds lines. It passes `--check` and gives
 the same output (`tests/cmd/source_one.lyn`).
 
-What it does not see: a function given as a value, a call made from a text (`proc.run([lyn,...])`), and other files.
+What it does not see: a function given as a value, and a call made from a text (`proc.run([lyn,...])`).

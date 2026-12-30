@@ -1,0 +1,68 @@
+// expect: ok
+// limit: 60
+// #934: from a guess in a program of three functions, lyn reach shows the whole path (each value, call, return and place), says where it was verified, and changes nothing: the --aot file is the same bytes before and after.
+m/reach_one
+i/proc
+i/sys
+i/hash
+f/main()>U/io,fs{
+  lyn:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("lyn_reach")
+  src:=sys.join(d,"app.lyn")
+  w:=write_file(src,"m/app\nf/shout(u:S)>S{\n  ^str_upper(u)\n}\nf/tidy(s:S)>S{\n  t:=str_trim(s)\n  ^shout(t)\n}\nf/path_of(s:Tn[S])>V[S,path]{\n  assert(str_contains(s,\"/\")==false)\n  ^str_concat(\"/tmp/\",s)\n}\nf/main()>U/io,fs{\n  name:=infer(\" ana \")\n  clean:=tidy(name)\n  print(clean)\n  k:=write_file(path_of(clean),\"x\")\n  other:=\"not reached\"\n  print(other)\n}\n")
+  bin:=sys.join(d,"app.aot")
+  gone:=sys.unlink(bin)
+  b1:=proc.run([lyn,"--aot",src,"-o",bin],[],"",30000)
+  before:=hash.text(256,read_file(src))
+  size1:=get(sys.look(bin,true),1)
+  ?get(b1,0)!="0" or size1==0{print(str_concat("FAIL could not build ",get(b1,1)))}
+  got:=proc.run([lyn,"reach",src],[],"",20000)
+  s:=get(got,1)
+  bad:=0
+  %t~["from main.name at ","app.lyn:14 (infer)","app.lyn:15: value main.clean","app.lyn:15: call of tidy.s","app.lyn:6: value tidy.t","app.lyn:7: call of shout.u","app.lyn:3: returned by shout","app.lyn:7: returned by tidy","app.lyn:16: place print","app.lyn:17: verified by path_of as V[S,path]","app.lyn:17: place write_file, verified by path_of","verified at ","costs nothing at run time"]{
+    ?get(got,0)!="0" or str_contains(s,t)==false{
+      print(str_concat("FAIL missing ",t))
+      bad=1
+    }
+  }
+  ?str_contains(s,"main.other") or str_contains(s,"from path_of"){
+    print("FAIL it reached a value it does not reach")
+    bad=1
+  }
+  kept:=sys.join(d,"kept.lyn")
+  w=write_file(kept,"m/kept\nf/main()>U/io,fs{\n  name:=infer(\"ana\")\n  w:=write_file(\"/tmp/lyn_reach_kept\",name)\n  back:=read_file(\"/tmp/lyn_reach_kept\")\n  print(back)\n}\n")
+  ks:=get(proc.run([lyn,"reach",kept],[],"",20000),1)
+  from_name:=str_slice(ks,0,str_find(ks,"from main.back"))
+  ?str_contains(from_name,"main.back")==false or str_contains(from_name,"place print")==false{
+    print(str_concat("FAIL file ",ks))
+    bad=1
+  }
+  side:=sys.join(d,"side.lyn")
+  app2:=sys.join(d,"app2.lyn")
+  w=write_file(side,"m/side\n.f/go(s:S)>S/io{\n  print(s)\n  ^s\n}\n")
+  w=write_file(app2,"m/app2\ni/side\nf/main()>U/io{\n  name:=infer(\"ana\")\n  print(side.go(name))\n}\n")
+  ms:=get(proc.run([lyn,"reach",app2],[],"",20000),1)
+  ?str_contains(ms,"side.lyn:")==false or str_contains(ms,"place print")==false{
+    print(str_concat("FAIL module ",ms))
+    bad=1
+  }
+  via:=sys.join(d,"via.lyn")
+  w=write_file(via,"m/via\nf/shout(u:S)>S{\n  ^str_upper(u)\n}\nf/main()>U/io{\n  name:=infer(\"ana\")\n  go:=shout\n  print(go(name))\n}\n")
+  vs:=get(proc.run([lyn,"reach",via],[],"",20000),1)
+  ?str_contains(vs,"call of shout.u")==false{
+    print(str_concat("FAIL value ",vs))
+    bad=1
+  }
+  one:=get(proc.run([lyn,"reach",src,"tidy.t"],[],"",20000),1)
+  ?str_contains(one,"call of shout.u")==false or str_contains(one,"main.name"){
+    print(str_concat("FAIL from a name ",one))
+    bad=1
+  }
+  gone=sys.unlink(bin)
+  b2:=proc.run([lyn,"--aot",src,"-o",bin],[],"",30000)
+  ?hash.text(256,read_file(src))!=before or get(sys.look(bin,true),1)!=size1{
+    print("FAIL the program or its file changed")
+    bad=1
+  }
+  ?bad==0{print("ok")}:{print(s)}
+}

@@ -1,0 +1,172 @@
+// expect: readme visuals: 0 missing
+// The README banner said Lyn, and the first screen carried the art notes. Those notes belong in docs/art/README.md.
+// #1171: the speed pictures sat on the README. They belong on docs/BENCHMARKS.md.
+// #1173: those pictures were large animated GIFs, one under another. They are static PNGs, two on each row.
+// #1175: two on each row made the letters too small. One picture on each row, with larger letters. The pack Top-10 is a GIF.
+// #1177: the pictures sit two on each row again, and the letters stay readable. The pack picture does not move.
+// #1179: each picture holds one program, so the letters can be larger. Pack comes before Details.
+// #1181: the first line says 35 of 35, and the page does not show Pack.
+// #1183: the art page shows the pictures, and it does not carry the ffmpeg line.
+m/readme_visuals
+i/sys
+
+f/need(text:S,piece:S,bad:I)>I/io{
+  ?str_contains(text,piece)==false{
+    print(str_join(["missing",piece]," "))
+    ^bad+1
+  }
+  ^bad
+}
+f/have(root:S,name:S,bad:I)>I/io,fs{
+  ?file_exists(sys.join(root,name))==false{
+    print(str_join(["missing",name]," "))
+    ^bad+1
+  }
+  ^bad
+}
+f/only_palette(text:S,bad:I)>I/io{
+  rest:=text
+  allowed:=" #2F6B4F #4A8C62 #7FA86A #B0C68A #E8DCBA #161816 #F6F1E7 "
+  @str_contains(rest,"#"){
+    k:=str_find(rest,"#")
+    hx:=str_slice(rest,k,k+7)
+    ?str_contains(allowed,str_concat(str_concat(" ",hx)," "))==false{
+      print(str_join(["other color",hx]," "))
+      bad=bad+1
+    }
+    rest=str_slice(rest,k+1,str_len(rest))
+  }
+  ^bad
+}
+
+f/main()>U/io,fs{
+  root:=env_get("LYN_ROOT")
+  ?root==""{root=env_get("PWD")}
+  bad:=0
+  readme:=read_file(sys.join(root,"README.md"))
+  page_bench:=""
+  ?file_exists(sys.join(root,"docs/BENCHMARKS.md")){page_bench=read_file(sys.join(root,"docs/BENCHMARKS.md"))}
+  bad=need(readme,"docs/art/banner.svg",bad)
+  ?str_contains(readme,"docs/art/banner.gif"){bad=bad+1 print("README still shows the fast banner")}
+  ?str_contains(readme,"![The Lyn turtle](docs/art/turtle.svg)"){bad=bad+1 print("README still shows the turtle icon")}
+  ?str_contains(readme,"![The Lyn shell](docs/art/shell.svg)"){bad=bad+1 print("README still shows the shell icon")}
+  ?str_contains(readme,"docs/art/speed.svg"){bad=bad+1 print("README still shows the speed picture")}
+  ?str_contains(readme,"docs/art/speed.gif"){bad=bad+1 print("README still shows the speed GIF")}
+  bad=need(readme,"docs/art/check.gif",bad)
+  bad=need(readme,"docs/BENCHMARKS.md",bad)
+  ?str_contains(readme,"The banner is a pond."){bad=bad+1 print("README still describes the banner")}
+  ?str_contains(readme,"The palette, and nothing else in these drawings"){bad=bad+1 print("README still lists the palette")}
+  ?str_contains(readme,"The project picture is"){bad=bad+1 print("README still names the project picture")}
+  bad=have(root,"docs/art/README.md",bad)
+  art:=""
+  ?file_exists(sys.join(root,"docs/art/README.md")){art=read_file(sys.join(root,"docs/art/README.md"))}
+  palette:=""
+  ?file_exists(sys.join(root,"docs/art/palette.svg")){palette=read_file(sys.join(root,"docs/art/palette.svg"))}
+  bad=need(palette,"#2F6B4F",bad)
+  bad=need(palette,"#4A8C62",bad)
+  bad=need(palette,"#7FA86A",bad)
+  bad=need(palette,"#B0C68A",bad)
+  bad=need(palette,"#E8DCBA",bad)
+  bad=need(palette,"#161816",bad)
+  bad=need(palette,"#F6F1E7",bad)
+  bad=need(art,"](profile.png)",bad)
+  bad=need(art,"](turtle.svg)",bad)
+  bad=need(art,"](shell.svg)",bad)
+  bad=need(art,"](banner.svg)",bad)
+  bad=need(art,"](palette.svg)",bad)
+  bad=need(art,"](check.gif)",bad)
+  ?str_contains(readme,"ffmpeg -framerate 12"){bad=bad+1 print("README still shows the ffmpeg line")}
+  ?str_contains(readme,"types three commands"){bad=bad+1 print("README still explains the demo")}
+  ?str_contains(art,"ffmpeg"){bad=bad+1 print("art page still carries the ffmpeg line")}
+  bad=have(root,"docs/art/profile.png",bad)
+  ?str_contains(page_bench,"art/speed.gif"){bad=bad+1 print("benchmarks page still shows the overview GIF")}
+  ?str_contains(page_bench,"art/speed-01.gif"){bad=bad+1 print("benchmarks page still shows an animated program GIF")}
+  ?str_contains(page_bench,"ffmpeg -framerate 8"){bad=bad+1 print("benchmarks page still pastes the ffmpeg line")}
+  ?str_contains(page_bench,"The overview adds the 30 programs"){bad=bad+1 print("benchmarks page still carries the overview paragraph")}
+  ?str_contains(page_bench,"Each GIF below has three programs"){bad=bad+1 print("benchmarks page still counts the GIFs")}
+  bad=need(page_bench,"art/speed.svg",bad)
+  bad=need(page_bench,"art/speed-01.png",bad)
+  bad=need(page_bench,"art/speed-35.png",bad)
+  ?str_contains(page_bench,"Programs 1 to 3"){bad=bad+1 print("benchmarks page still puts three programs on one picture")}
+  bad=need(page_bench,"![Program 1](art/speed-01.png) | ![Program 2](art/speed-02.png)",bad)
+  bad=need(page_bench,"art/speed-35.png",bad)
+  bad=need(page_bench,"colspan",bad)
+  bad=need(page_bench,"## Details",bad)
+  bad=need(page_bench,"35 of 35",bad)
+  ?str_contains(page_bench,"33 of 35"){bad=bad+1 print("benchmarks page still says 33 of 35")}
+  ?str_contains(page_bench,"The last two are the same"){bad=bad+1 print("benchmarks page still says the last two are the same")}
+  ?str_contains(page_bench,"## Pack"){bad=bad+1 print("benchmarks page still has a Pack section")}
+  ?str_contains(page_bench,"art/pack.png"){bad=bad+1 print("benchmarks page still shows the pack picture")}
+  ?str_contains(page_bench,"Five programs are early exit"){bad=bad+1 print("benchmarks page still carries the early-exit paragraph")}
+  ?str_contains(page_bench,"Pack asm, not a program in Lyn"){bad=bad+1 print("benchmarks page still carries the pack caption")}
+  ?str_contains(page_bench,"different claims"){bad=bad+1 print("benchmarks page still sets the table apart from a pack picture")}
+  bad=need(page_bench,"2026-12-23",bad)
+  bad=need(page_bench,"LYN_MEMO=0",bad)
+  bad=need(page_bench,"LYN_MEMO remembers",bad)
+  bad=need(page_bench,"| Program | Lyn | C | Rust |",bad)
+  ?str_contains(page_bench,"Lyn / the best native"){bad=bad+1 print("benchmarks page still carries the nine-column table")}
+  ?str_contains(page_bench,"Where Lyn does not win"){bad=bad+1 print("benchmarks page still carries Where Lyn does not win")}
+  ?str_contains(page_bench,"What does it:"){bad=bad+1 print("benchmarks page still carries the compiler paragraph")}
+  ?str_contains(page_bench,"## Not in this repository"){bad=bad+1 print("benchmarks page still carries Not in this repository")}
+  ?str_contains(page_bench,"f_speed_algo10_bench.sh"){bad=bad+1 print("benchmarks page still carries the vault commands")}
+  ?str_contains(page_bench,"art/pack.gif"){bad=bad+1 print("benchmarks page still shows the moving pack GIF")}
+  ?str_contains(readme,"lyn --check examples/hello.lyn")==false and str_contains(read_file(sys.join(root,"docs/core/README.md")),"lyn --check examples/hello.lyn")==false{bad=bad+1 print("missing hello check")}
+  bad=need(readme,"pond",bad)
+  bad=need(art,"](check.gif)",bad)
+  bad=have(root,"examples/show.lyn",bad)
+  bad=have(root,"examples/pre_fail.lyn",bad)
+  bad=have(root,"examples/fuel_fail.lyn",bad)
+  bad=have(root,"examples/marks.lyn",bad)
+  banner:=""
+  ?file_exists(sys.join(root,"docs/art/banner.svg")){banner=read_file(sys.join(root,"docs/art/banner.svg"))}
+  ?str_contains(banner,"pond")==false{bad=bad+1 print("missing pond in banner")}
+  ?str_contains(banner,">Lyn</text>"){bad=bad+1 print("banner still says Lyn")}
+  ?str_count(banner,"animateTransform")<4{bad=bad+1 print("missing swimming turtles")}
+  bad=have(root,"docs/art/turtle.svg",bad)
+  bad=have(root,"docs/art/shell.svg",bad)
+  bad=have(root,"docs/art/banner.svg",bad)
+  bad=have(root,"docs/art/banner.gif",bad)
+  bad=have(root,"docs/art/speed.svg",bad)
+  bad=have(root,"docs/art/palette.svg",bad)
+  bad=have(root,"docs/art/check.gif",bad)
+  ?file_exists(sys.join(root,"docs/art/speed.gif")){bad=bad+1 print("docs/art/speed.gif is still there")}
+  ?file_exists(sys.join(root,"docs/art/speed-01.gif")){bad=bad+1 print("docs/art/speed-01.gif is still there")}
+  ?file_exists(sys.join(root,"docs/art/speed-12.gif")){bad=bad+1 print("docs/art/speed-12.gif is still there")}
+  bad=have(root,"docs/art/speed-01.png",bad)
+  bad=have(root,"docs/art/speed-35.png",bad)
+  ?file_exists(sys.join(root,"docs/art/speed-01.png")){
+    png:=read_file(sys.join(root,"docs/art/speed-01.png"))
+    ?str_contains(png,"PNG")==false{bad=bad+1 print("speed-01.png is not a PNG")}
+    ?str_contains(png,"NETSCAPE"){bad=bad+1 print("speed-01.png still animates")}
+    ?str_contains(png,"PNG")==false{bad=bad+1 print("speed-01.png lost its PNG mark")}
+  }
+  ?file_exists(sys.join(root,"docs/art/pack.gif")){bad=bad+1 print("docs/art/pack.gif is still there")}
+  bad=have(root,"docs/art/pack.png",bad)
+  ?file_exists(sys.join(root,"docs/art/pack.png")){
+    pack:=read_file(sys.join(root,"docs/art/pack.png"))
+    ?str_contains(pack,"PNG")==false{bad=bad+1 print("pack.png is not a PNG")}
+    ?str_contains(pack,"NETSCAPE"){bad=bad+1 print("pack.png still animates")}
+  }
+  ?file_exists(sys.join(root,"docs/art/speed-12.png")){
+    png12:=read_file(sys.join(root,"docs/art/speed-12.png"))
+    ?str_contains(png12,"PNG")==false{bad=bad+1 print("speed-12.png is not a PNG")}
+  }
+  ?file_exists(sys.join(root,"docs/art/turtle.svg")){
+    bad=only_palette(read_file(sys.join(root,"docs/art/turtle.svg")),bad)
+    bad=only_palette(read_file(sys.join(root,"docs/art/shell.svg")),bad)
+    bad=only_palette(read_file(sys.join(root,"docs/art/banner.svg")),bad)
+    bad=only_palette(read_file(sys.join(root,"docs/art/palette.svg")),bad)
+    bad=only_palette(read_file(sys.join(root,"docs/art/speed.svg")),bad)
+  }
+  speed:=""
+  ?file_exists(sys.join(root,"docs/art/speed.svg")){speed=read_file(sys.join(root,"docs/art/speed.svg"))}
+  ?str_contains(speed,"643.2 ms")==false{bad=bad+1 print("missing overview Lyn 643.2 ms")}
+  ?str_contains(speed,"1290.5 ms")==false{bad=bad+1 print("missing overview C 1290.5 ms")}
+  ?str_contains(speed,"1244.0 ms")==false{bad=bad+1 print("missing overview Rust 1244.0 ms")}
+  ?str_contains(speed,"LYN_MEMO=0")==false{bad=bad+1 print("missing column Lyn LYN_MEMO=0")}
+  ?str_contains(speed,"C -O3")==false{bad=bad+1 print("missing column C -O3")}
+  ?str_contains(speed,">Rust<")==false{bad=bad+1 print("missing column Rust")}
+  ?str_contains(page_bench,"0.8 ms")==false{bad=bad+1 print("missing table 0.8 ms")}
+  ?str_contains(page_bench,"183.8 ms")==false{bad=bad+1 print("missing table 183.8 ms")}
+  print(str_join(["readme visuals:",str_int(bad),"missing"]," "))
+}

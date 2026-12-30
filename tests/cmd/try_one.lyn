@@ -1,0 +1,142 @@
+// expect: card: 3 cases, 0 wrong
+// expect: pieces: 17 cases, 0 wrong
+// expect: search: 7 cases, 0 wrong
+// expect: advice: 12 cases, 0 wrong
+// expect: 121 examples, 0 wrong
+// expect: input and JSON: 0 wrong
+// expect: errors: 0 wrong
+// expect: files: 0 wrong
+// limit: 90
+// #1214: trying Lyn took a whole file and one call for each question, and no command knew the built-ins. lyn try answers many at once.
+m/try_one
+i/sys
+i/proc
+f/go(a:L[S],input:S)>L[S]/io{
+  argv:=[sys.full("/proc/self/exe"),"try"]
+  %x~a{argv=push(argv,x)}
+  ^proc.run(argv,[],input,80000)
+}
+f/has(a:L[S],code:S,want:S)>I/io{
+  r:=go(a,"")
+  ?get(r,0)==code and str_contains(get(r,1),want){^0}
+  print(str_join(["FAIL",str_join(a," "),"=>",get(r,0),get(r,1),"wanted",code,want]," "))
+  ^1
+}
+f/is(ok:B,what:S)>I/io{
+  ?ok{^0}
+  print(str_concat("FAIL ",what))
+  ^1
+}
+f/group(name:S,cs:L)>U/io{
+  bad:=0
+  %c~cs{bad=bad+has(get(c,0),get(c,1),get(c,2))}
+  print(str_join([name,": ",str_int(len(cs))," cases, ",str_int(bad)," wrong"],""))
+}
+f/told(name:S,bad:I)>U/io{print(str_join([name,": ",str_int(bad)," wrong"],""))}
+f/card()>L{^[
+  [[],"0","f/g(a:I,b:S)>I/io{^a}"],
+  [[],"0","a-a/b*b"],
+  [[],"0","L[I]"]]}
+f/pieces()>L{^[
+  [["1+2"],"0","3"],
+  [["1+2","nope(1)","\"z\""],"1","[3] \"z\"\n  z"],
+  [["num.int_or(\"7\",0)"],"0","7"],
+  [["f/g()>B{^file_exists(\"/\")}\ng()"],"0","true"],
+  [["f/g()>I{^1}"],"0","check ok"],
+  [["m/w\nf/main()>U{print(5)}"],"0","5"],
+  [["print(1) print(2)"],"0","1\n2"],
+  [["[1,\n2] // two"],"0","[1, 2]"],
+  [["str_join([\"a=\",\"ñ\"],\"\")"],"0","a=ñ"],
+  [["-3"],"0","-3"],
+  [[""],"1","an empty piece"],
+  [["-c","1+1"],"0","check ok"],
+  [["-p","num.int_or(\"1\",0)"],"0","i/num"],
+  [["-t","100","@true{}"],"1","stopped after 100 ms"],
+  [["-z"],"2","unknown option -z"],
+  [["-t","x","1"],"2","needs a number"],
+  [["list_map([\"4\"],|s|num.int_or(s,0))"],"0","[4]"]]}
+f/search()>L{^[
+  [["-s","list_sort"],"0","list_sort(xs:L[S],how:I)"],
+  [["-s","remainder"],"0","recipe remainder"],
+  [["-s","num.int_or"],"0","num.int_or(s:S,otherwise:I)>I"],
+  [["-s","-n","1","append"],"0","push(xs:L,x)>L"],
+  [["-s","qqzzxx"],"1","nothing for qqzzxx"],
+  [["-s"],"2","-s needs words"],
+  [["-j","-s","qqzzxx"],"1","[]"]]}
+f/advice()>L{^[
+  [["x:=1\nstr_concat(\"a\")"],"1","at line 2"],
+  [["str_concat(\"a\")"],"1","hint: str_concat(a:S,b:S)>S"],
+  [["append([1],2)"],"1","hint: use push"],
+  [["str_leng(\"a\")"],"1","is it str_len"],
+  [["num.int_o(\"1\",0)"],"1","is it num.int_or"],
+  [["7%2"],"1","a-a/b*b"],
+  [["xs:=[1]\nxs[0]"],"1","get(xs,i)"],
+  [["null"],"1","there is no null"],
+  [["write_file(taint(\"a\"),\"\")"],"1","hint: Text from outside"],
+  [["f/g(a:I)>I{^a}\ng(\"a\")"],"1","hint: f/g(a:I)>I"],
+  [["x:=1 ?x==1{print(1)}"],"1","on a line of its own"],
+  [["get([1],4)"],"1","hint: Index outside"]]}
+f/main()>U/io,fs{
+  group("card",card())
+  group("pieces",pieces())
+  group("search",search())
+  group("advice",advice())
+  print(str_trim(get(go(["-a"],""),1)))
+
+  bad:=0
+  r:=go(["-"],"1+1\r\n---\r\nstr_len(\"abc\")\n")
+  bad=bad+is(get(r,0)=="0" and str_contains(get(r,1),"[2] str_len(\"abc\")\n  3"),get(r,1))
+  r=go(["-j","-"],"1+1\n---\nnope(1)\n")
+  ls:=str_split(str_trim(get(r,1)),"\n")
+  bad=bad+is(get(r,0)=="1" and len(ls)==2,get(r,1))
+  ?len(ls)==2{
+    a:=json_parse(get(ls,0))
+    b:=json_parse(get(ls,1))
+    bad=bad+is(map_or(a,"out","")=="2" and map_or(b,"code",0)==1 and len(map_or(b,"hint",[]))>0,get(r,1))
+  }
+  r=go(["-"],"")
+  bad=bad+is(get(r,0)=="1" and str_contains(get(r,1),"an empty piece"),get(r,1))
+  told("input and JSON",bad)
+
+  bad=0
+  root:=env_get("LYN_ROOT")
+  ?root==""{root=env_get("PWD")}
+  codes:=[]
+  %l~str_split(read_file(sys.join(root,"docs/ERRORS.md")),"\n"){?str_find(l,"| `E")==0{codes=push(codes,str_slice(l,3,7))}}
+  bad=bad+is(len(codes)>50,"the codes of docs/ERRORS.md")
+  bad=bad+has(push(["-e"],get(codes,0)),"0",get(codes,0))
+  all:=["-e"]
+  %c~codes{all=push(all,c)}
+  bad=bad+has(all,"0","E340")
+  bad=bad+has(["-e","311"],"0","E311")
+  bad=bad+has(["-e","E999"],"1","no such error")
+  told("errors",bad)
+
+  bad=0
+  d:=sys.join(sys.own_tmp("try_one"),str_int(sys.pid()))
+  _k:=sys.mkdirs(d)
+  lib:=sys.join(d,"lib.lyn")
+  _w:=write_file(lib,"m/lib\n.f/dbl(n:I)>I{^n*2}\n")
+  good:=sys.join(d,"good.lyn")
+  _w=write_file(good,"// expect: 4\nm/good\ni/lib\nf/g()>I{^lib.dbl(2)}\nf/main()>U/io{print(g())}\n")
+  worse:=sys.join(d,"worse.lyn")
+  text:="m/worse\nf/g()>I{print(1) ^num.int_or(\"2\",0)}\nf/main()>U{\nprint(g())\nprint(str_concat(\"a\"))\n}\n"
+  _w=write_file(worse,text)
+  off:=sys.join(d,"off.lyn")
+  _w=write_file(off,"// expect: 5\nm/off\nf/main()>U/io{\nx:=1\nprint(4)\n}\n")
+  bad=bad+has(["-f",good],"0","qa: 1 passed")
+  bad=bad+has(["-f",worse],"1","add i/num")
+  bad=bad+has(["-f",worse],"1","missing effects: g /io, main /io")
+  bad=bad+has(["-f",worse],"1","at line 5")
+  bad=bad+has(["-f",worse],"1","hint: str_concat(a:S,b:S)>S")
+  bad=bad+is(read_file(worse)==text,"the file changed")
+  bad=bad+has(["-f",off],"1","lint: ")
+  bad=bad+has(["-f",off],"1","qa: 0 passed, 1 failed")
+  bad=bad+has(["-f",sys.join(d,"none.lyn")],"1","no such file")
+  bad=bad+has(["-w",good,"g()+1"],"0","5")
+  made:=sys.join(d,"made.lyn")
+  bad=bad+has(["-o",made,"2*21"],"0","42")
+  bad=bad+is(file_exists(made) and str_trim(get(proc.run([sys.full("/proc/self/exe"),made],[],"",20000),1))=="42","the saved program")
+  _ok:=sys.remove_tree(d)
+  told("files",bad)
+}

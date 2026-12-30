@@ -1,0 +1,27 @@
+m/debate
+i/sys
+/// two functions that compute the same in different ways: when they do not agree, the program stops and shows both (docs/DEBATE.md)
+
+/// two whole numbers that must be the same: the answer, or the program ends with 1 and shows both
+.f/whole(what:S,a:I,b:I)>I/io{
+  ?a!=b{r:=stop(what,str_int(a),str_int(b),"0")}
+  ^a
+}
+/// two decimal numbers that agree when they are at most margin apart. Write margin in the code, as a number: lyn debate FILE says where it is not
+.f/decimal(what:S,a:F,b:F,margin:F)>F/io{
+  ?margin<0.0{r:=stop(what,str_float(a),str_float(b),str_concat("below 0: ",str_float(margin)))}
+  d:=a-b
+  ?d<0.0{d=0.0-d}
+  /// a NaN is never at most margin apart: it stops too
+  ?(d<=margin)==false{r:=stop(what,str_float(a),str_float(b),str_float(margin))}
+  ^a
+}
+/// two texts that must be the same
+.f/text(what:S,a:S,b:S)>S/io{
+  ?a!=b{r:=stop(what,a,b,"0")}
+  ^a
+}
+f/stop(what:S,a:S,b:S,margin:S)>I/io{
+  k:=sys.say(str_join(["lyn: debate ",what,": they do not agree\n  first  ",a,"\n  second ",b,"\n  margin ",margin],""))
+  exit(1)
+}

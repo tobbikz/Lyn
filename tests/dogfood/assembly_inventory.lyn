@@ -1,0 +1,79 @@
+// expect: assembly inventory: 0 wrong
+// #863 #828: no page said which .S files move to Lyn and which stay. docs/ASSEMBLY.md has one row for each, and a row of a file that is gone fails.
+m/assembly_inventory
+i/sys
+
+f/wrong(what:S)>I/io{
+  print(what)
+  ^1
+}
+f/cell(s:S)>S{^str_trim(str_replace(s,"`",""))}
+f/files(root:S,dir:S)>L[S]/io,fs{
+  out:=[]
+  %x~sys.names_in(sys.join(root,dir)){
+    p:=str_join([dir,"/",x],"")
+    ?sys.is_dir(sys.below(root,p))==false{out=push(out,p)}
+  }
+  ^out
+}
+/// how many things are wrong between the page and the files
+f/judge(page:S,there:L[S],loud:B)>I/io{
+  said:=[]
+  seen:=map_new()
+  moved:=false
+  %l~str_split(page,"\n"){
+    ?str_find(l,"## ")==0{moved=str_trim(l)=="## Moved"}
+    ?str_find(l,"| `src/")==0{
+      c:=str_split(l,"|")
+      f:=cell(get(c,1))
+      ?moved{
+        ?map_or(seen,f,0)==2{said=push(said,str_concat("twice: ",f))}
+        seen=map_set(seen,f,2)
+      }:{?len(c)<8{said=push(said,str_concat("a short row: ",f))}:{
+        ?map_or(seen,f,0)!=0{said=push(said,str_concat("twice: ",f))}
+        seen=map_set(seen,f,1)
+        b:=cell(get(c,3))
+        g:=cell(get(c,4))
+        ?b!="processor" and b!="system"{said=push(said,str_concat("neither processor nor system: ",f))}
+        ?g!="Lyn" and g!="part" and g!="assembly"{said=push(said,str_concat("goes nowhere: ",f))}
+        ?g!="assembly" and str_find(cell(get(c,5)),"#")!=0{said=push(said,str_concat("no step: ",f))}
+        ?cell(get(c,6))==""{said=push(said,str_concat("no reason: ",f))}
+      }}
+    }
+  }
+  here:=map_new()
+  %f~there{
+    here=map_set(here,f,1)
+    ?map_or(seen,f,0)==0{said=push(said,str_concat("no row: ",f))}
+    ?map_or(seen,f,0)==2{said=push(said,str_concat("moved and still there: ",f))}
+  }
+  %f~keys(seen){?map_or(seen,f,0)==1 and map_or(here,f,0)==0{said=push(said,str_concat("gone, put it under Moved: ",f))}}
+  ?loud{%s~said{print(s)}}
+  ^len(said)
+}
+f/want(got:I,n:I,what:S)>I/io{
+  ?got==n{^0}
+  ^wrong(str_join([what,str_int(got)],": "))
+}
+f/main()>U/io,fs{
+  root:=env_get("LYN_ROOT")
+  ?root==""{root=env_get("PWD")}
+  there:=files(root,"src/front/x86_64")
+  %d~["src/host/x86_64","src/host/x86_64/core"]{%f~files(root,d){there=push(there,f)}}
+  bad:=0
+  ?len(there)==0{bad=bad+wrong("no files")}
+  page:=""
+  p:=sys.join(root,"docs/ASSEMBLY.md")
+  ?file_exists(p){page=read_file(p)}:{bad=bad+wrong("no docs/ASSEMBLY.md")}
+  bad=bad+judge(page,there,true)
+  row:="| `src/a.S` | 3 | system | Lyn | #1 | why |\n"
+  bad=bad+want(judge(row,["src/a.S"],false),0,"a good row")
+  bad=bad+want(judge("",["src/a.S"],false),1,"a file without a row")
+  bad=bad+want(judge(row,[],false),1,"a row without a file")
+  bad=bad+want(judge(str_concat(row,row),["src/a.S"],false),1,"a row twice")
+  bad=bad+want(judge("| `src/a.S` | 3 | both | maybe | | |",["src/a.S"],false),4,"a wrong row")
+  bad=bad+want(judge("| `src/a.S` |",["src/a.S"],false),2,"a short row")
+  bad=bad+want(judge("## Moved\n| `src/a.S` | `a.lyn` |",[],false),0,"a moved file")
+  bad=bad+want(judge("## Moved\n| `src/a.S` | `a.lyn` |",["src/a.S"],false),1,"a moved file that stayed")
+  print(str_join(["assembly inventory:",str_int(bad),"wrong"]," "))
+}

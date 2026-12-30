@@ -1,0 +1,63 @@
+// expect: gc stress pace: 0 wrong
+// limit: 30
+// #1200: LYN_GC_STRESS=1 collected on every allocation to the end, and a long program did not finish. Now it does so at the start and spaces the collections after.
+m/gc_stress_pace
+i/sys
+i/proc
+
+f/program(n:I)>S{
+  ^str_join(["m/p\nf/keep(n:I)>L[S]{\n  l:=[]\n  i:=0\n  @i<n{l=push(l,str_concat(\"v\",str_int(i))) i=i+1}\n  ^l\n}\nf/main()>U/io{\n  l:=keep(",str_int(n),")\n  sum:=0\n  %s~l{sum=sum+str_len(s)}\n  print(str_join([\"kept\",get(l,0),get(l,len(l)-1),str_int(sum)],\" \"))\n}\n"],"")
+}
+/// the number before " collections" in what lyn prof says, -1 without it
+f/runs(out:S)>I{
+  at:=str_find(out," collections,")
+  ?at<0{^-1}
+  ws:=str_split(str_slice(out,0,at)," ")
+  ^sys.int_or(get(ws,len(ws)-1),-1)
+}
+f/go(me:S,file:S,how:S)>L[S]/io{
+  ^proc.run([me,"prof",file],[str_concat("LYN_GC_STRESS=",how)],"",8000)
+}
+f/say(ok:B,what:S,got:S)>I/io{
+  ?ok{^0}
+  print(str_join([what,": ",got],""))
+  ^1
+}
+
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp(str_concat("gc_stress_pace_",str_int(sys.pid())))
+  file:=sys.join(d,"p.lyn")
+  bad:=0
+
+  /// a short program: every allocation, as with all. A busy machine may use up the first 20 ms, so the best of three
+  write_file(file,program(20))
+  all:=runs(get(go(me,file,"all"),1))
+  bad=bad+say(all>=20,"all collects on every allocation",str_int(all))
+  one:=0
+  i:=0
+  @i<3 and one<all{
+    r:=runs(get(go(me,file,"1"),1))
+    ?r>one{one=r}
+    i=i+1
+  }
+  bad=bad+say(one==all,str_concat("a short program collects as often as with all, ",str_int(all)),str_int(one))
+  five:=runs(get(go(me,file,"5"),1))
+  bad=bad+say(five==all/5,str_concat("5 collects every fifth of ",str_int(all)),str_int(five))
+  %off~["0","","none"]{
+    r:=runs(get(go(me,file,off),1))
+    bad=bad+say(r==0,str_concat("no stress with ",off),str_int(r))
+  }
+
+  /// a long one ends in time, with the same answer, and still collects
+  write_file(file,program(100000))
+  want:=get(proc.run([me,file],["LYN_GC_STRESS=0"],"",8000),1)
+  bad=bad+say(want=="kept v0 v99999 588890\n","the answer without stress",want)
+  got:=go(me,file,"1")
+  bad=bad+say(get(got,0)=="0" and str_contains(get(got,1),want),"a long program ends in 8 s with the same answer",str_join(got,"|"))
+  many:=runs(get(got,1))
+  bad=bad+say(many>0 and many<50000,"a long program spaces its collections",str_int(many))
+
+  ?sys.remove_tree(d)==false{bad=bad+1 print("the temporary folder stayed")}
+  print(str_concat(str_concat("gc stress pace: ",str_int(bad))," wrong"))
+}

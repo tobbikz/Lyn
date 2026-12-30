@@ -1,0 +1,489 @@
+// expect: fits: 118 cases, 0 wrong
+// expect: does not fit: 152 cases, 0 wrong
+// expect: a wrong schema: 50 cases, 0 wrong
+// expect: makes a V or not: 54 cases, 0 wrong
+// expect: limits of size and depth: 0 wrong
+// expect: each use takes its own V and no other: 0 wrong
+// expect: without the verifier, with a schema from outside, and with the Err: refused
+// limit: 60
+// #817: there was no schema that turns what a model says into a V. std/schema.lyn does, for one use.
+m/schema_check
+i/proc
+i/schema
+i/sys
+
+f/fits()>L[L[S]]{^[
+  ["true","null"],
+  ["true","{\"a\":[1,2]}"],
+  ["{}","\"x\""],
+  ["{\"type\":\"string\"}","\"\""],
+  ["{\"type\":\"integer\"}","3"],
+  ["{\"type\":\"integer\"}","3.0"],
+  ["{\"type\":\"integer\"}","-0"],
+  ["{\"type\":\"integer\"}","1e3"],
+  ["{\"type\":\"number\"}","2.5"],
+  ["{\"type\":\"null\"}","null"],
+  ["{\"type\":\"boolean\"}","false"],
+  ["{\"type\":[\"string\",\"null\"]}","null"],
+  ["{\"enum\":[\"a\",\"b\"]}","\"b\""],
+  ["{\"enum\":[1,2]}","2.0"],
+  ["{\"enum\":[{\"a\":1,\"b\":[true]}]}","{\"b\":[true],\"a\":1}"],
+  ["{\"const\":null}","null"],
+  ["{\"const\":0}","-0.0"],
+  ["{\"minLength\":2,\"maxLength\":2}","\"é😀\""],
+  ["{\"minLength\":5}","3"],
+  ["{\"pattern\":\"b+\"}","\"abbc\""],
+  ["{\"pattern\":\"^[a-z]{2,3}$\"}","\"ab\""],
+  ["{\"pattern\":\"^\\\\d+\\\\.\\\\d$\"}","\"12.5\""],
+  ["{\"pattern\":\"^[[:alpha:]\\\\]]+$\"}","\"a]\""],
+  ["{\"minimum\":1,\"maximum\":3}","3"],
+  ["{\"exclusiveMinimum\":1,\"exclusiveMaximum\":3}","2"],
+  ["{\"items\":{\"type\":\"integer\"},\"minItems\":1,\"maxItems\":2}","[1,2]"],
+  ["{\"uniqueItems\":true}","[1,\"1\",true,[1],[\"1\"],{\"a\":1},{\"a\":\"1\"}]"],
+  ["{\"required\":[\"a\"],\"properties\":{\"a\":{\"type\":\"null\"}}}","{\"a\":null}"],
+  ["{\"properties\":{\"a\":false},\"additionalProperties\":{\"type\":\"integer\"}}","{\"b\":1}"],
+  ["{\"minProperties\":1,\"maxProperties\":1}","{\"\":1}"],
+  ["{\"allOf\":[{\"minimum\":1},{\"maximum\":3}]}","2"],
+  ["{\"anyOf\":[{\"type\":\"string\"},{\"type\":\"integer\"}]}","2"],
+  ["{\"oneOf\":[{\"type\":\"string\"},{\"type\":\"integer\"}]}","\"a\""],
+  ["{\"not\":{\"type\":\"string\"}}","1"],
+  ["{\"title\":\"t\",\"description\":\"d\",\"default\":1,\"$schema\":\"x\",\"examples\":[1]}","1"],
+  ["true","\"\\ud83d\\ude00\""],
+  ["true","\"\\\\u0000\""],
+  ["true","9223372036854775807"],
+  ["true","  [1]  "],
+  ["{\"format\":\"date\"}","\"1963-06-19\""],
+  ["{\"format\":\"date\"}","\"2020-02-29\""],
+  ["{\"format\":\"date\"}","\"2000-02-29\""],
+  ["{\"format\":\"time\"}","\"08:30:06Z\""],
+  ["{\"format\":\"time\"}","\"08:30:06.283185+01:00\""],
+  ["{\"format\":\"time\"}","\"23:59:60Z\""],
+  ["{\"format\":\"time\"}","\"01:29:60+01:30\""],
+  ["{\"format\":\"time\"}","\"00:00:00z\""],
+  ["{\"format\":\"date-time\"}","\"1963-06-19T08:30:06.283185Z\""],
+  ["{\"format\":\"date-time\"}","\"1937-01-01t12:00:27.87+00:20\""],
+  ["{\"format\":\"duration\"}","\"P4DT12H30M5S\""],
+  ["{\"format\":\"duration\"}","\"P1Y2M\""],
+  ["{\"format\":\"duration\"}","\"PT1M\""],
+  ["{\"format\":\"duration\"}","\"P2W\""],
+  ["{\"format\":\"duration\"}","\"P0D\""],
+  ["{\"format\":\"email\"}","\"joe.bloggs@example.com\""],
+  ["{\"format\":\"email\"}","\"\\\"joe bloggs\\\"@example.com\""],
+  ["{\"format\":\"email\"}","\"joe@[127.0.0.1]\""],
+  ["{\"format\":\"email\"}","\"joe@[IPv6:::1]\""],
+  ["{\"format\":\"email\"}","\"te~st@example.com\""],
+  ["{\"format\":\"hostname\"}","\"www.example.com\""],
+  ["{\"format\":\"hostname\"}","\"a\""],
+  ["{\"format\":\"hostname\"}","\"xn--4gbwdl.xn--wgbh1c\""],
+  ["{\"format\":\"ipv4\"}","\"192.168.0.1\""],
+  ["{\"format\":\"ipv4\"}","\"0.0.0.0\""],
+  ["{\"format\":\"ipv6\"}","\"::1\""],
+  ["{\"format\":\"ipv6\"}","\"1:2:3:4:5:6:7:8\""],
+  ["{\"format\":\"ipv6\"}","\"::ffff:192.168.0.1\""],
+  ["{\"format\":\"uri\"}","\"http://foo.bar/?baz=qux#quux\""],
+  ["{\"format\":\"uri\"}","\"http://[::1]:8080/a%20b\""],
+  ["{\"format\":\"uri\"}","\"urn:oasis:names:specification:docbook:dtd:xml:4.1.2\""],
+  ["{\"format\":\"uri\"}","\"mailto:a@b.c\""],
+  ["{\"format\":\"uri\"}","\"file:///etc/hosts\""],
+  ["{\"format\":\"uri-reference\"}","\"http://foo.bar/?baz=qux#quux\""],
+  ["{\"format\":\"uri-reference\"}","\"//foo.bar/?baz=qux#quux\""],
+  ["{\"format\":\"uri-reference\"}","\"abc\""],
+  ["{\"format\":\"uri-reference\"}","\"#frag\""],
+  ["{\"format\":\"uri-reference\"}","\"\""],
+  ["{\"format\":\"uri-reference\"}","\"./this:that\""],
+  ["{\"format\":\"uuid\"}","\"2eb8aa08-aa98-11ea-b4aa-73b441d16380\""],
+  ["{\"format\":\"uuid\"}","\"2EB8AA08-AA98-11EA-B4AA-73B441D16380\""],
+  ["{\"format\":\"json-pointer\"}","\"\""],
+  ["{\"format\":\"json-pointer\"}","\"/foo/bar~0/baz~1/%a\""],
+  ["{\"format\":\"json-pointer\"}","\"/\""],
+  ["{\"format\":\"relative-json-pointer\"}","\"1\""],
+  ["{\"format\":\"relative-json-pointer\"}","\"0/foo/bar\""],
+  ["{\"format\":\"relative-json-pointer\"}","\"2#\""],
+  ["{\"format\":\"relative-json-pointer\"}","\"120/foo/bar\""],
+  ["{\"format\":\"regex\"}","\"([abc])+\\\\s+$\""],
+  ["{\"$defs\":{\"n\":{\"type\":\"object\",\"properties\":{\"v\":{\"type\":\"integer\"},\"kids\":{\"type\":\"array\",\"items\":{\"$ref\":\"#/$defs/n\"}}},\"required\":[\"v\"]}},\"$ref\":\"#/$defs/n\"}","{\"v\":1,\"kids\":[{\"v\":2,\"kids\":[]}]}"],
+  ["{\"definitions\":{\"a/b\":{\"type\":\"integer\"}},\"properties\":{\"x\":{\"$ref\":\"#/definitions/a~1b\"}}}","{\"x\":1}"],
+  ["{\"$defs\":{\"a b\":{\"type\":\"integer\"}},\"$ref\":\"#/$defs/a%20b\"}","1"],
+  ["{\"$defs\":{\"a\":{\"$anchor\":\"foo\",\"type\":\"integer\"}},\"$ref\":\"#foo\"}","1"],
+  ["{\"type\":\"object\",\"properties\":{\"me\":{\"$ref\":\"#\"}}}","{\"me\":{\"me\":{}}}"],
+  ["{\"$defs\":{\"a\":{\"type\":\"integer\"}},\"$ref\":\"#/$defs/a\",\"minimum\":5}","6"],
+  ["{\"allOf\":[{\"type\":\"integer\"},{\"$ref\":\"#/allOf/0\"}]}","1"],
+  ["{\"format\":\"email\"}","5"],
+  ["{\"multipleOf\":2}","10"],
+  ["{\"multipleOf\":0.1}","0.3"],
+  ["{\"multipleOf\":0.0001}","0.0075"],
+  ["{\"multipleOf\":1.5}","-4.5"],
+  ["{\"multipleOf\":123456789}","123456789000"],
+  ["{\"prefixItems\":[{\"type\":\"integer\"},{\"type\":\"string\"}],\"items\":false}","[1,\"a\"]"],
+  ["{\"prefixItems\":[{\"type\":\"integer\"},{\"type\":\"string\"}]}","[1]"],
+  ["{\"items\":[{\"type\":\"integer\"},{\"type\":\"string\"}],\"additionalItems\":false}","[1,\"a\"]"],
+  ["{\"contains\":{\"minimum\":5}}","[1,5]"],
+  ["{\"contains\":{\"type\":\"integer\"},\"minContains\":2,\"maxContains\":3}","[1,2]"],
+  ["{\"contains\":{\"type\":\"integer\"},\"maxContains\":1}","[1]"],
+  ["{\"contains\":{\"type\":\"integer\"},\"minContains\":0}","[\"a\"]"],
+  ["{\"patternProperties\":{\"^f\":{\"type\":\"integer\"}},\"additionalProperties\":false}","{\"foo\":1}"],
+  ["{\"properties\":{\"foo\":{\"maximum\":3}},\"patternProperties\":{\"^f\":{\"minimum\":2}}}","{\"foo\":2}"],
+  ["{\"propertyNames\":{\"maxLength\":3}}","{\"abc\":1}"],
+  ["{\"dependentRequired\":{\"a\":[\"b\"]}}","{\"a\":1,\"b\":2}"],
+  ["{\"dependentSchemas\":{\"a\":{\"required\":[\"b\"]}}}","{\"c\":1}"],
+  ["{\"dependencies\":{\"a\":[\"b\"],\"c\":{\"maxProperties\":1}}}","{\"a\":1,\"b\":2}"],
+  ["{\"dependencies\":{\"a\":[\"b\"]}}","{\"b\":1}"],
+  ["{\"if\":{\"minimum\":0},\"then\":{\"multipleOf\":2},\"else\":{\"minimum\":-5}}","4"],
+  ["{\"if\":{\"minimum\":0},\"then\":{\"multipleOf\":2}}","-3"],
+  ["{\"then\":false,\"else\":false,\"contentEncoding\":\"base64\",\"contentMediaType\":\"image/png\"}","\"x\""]]}
+f/nofit()>L[L[S]]{^[
+  ["false","1","$: nothing is let in here"],
+  ["{\"type\":\"string\"}","1","$: 1 is number, and \"string\" is wanted"],
+  ["{\"type\":\"integer\"}","1.5","is number"],
+  ["{\"type\":[\"string\",\"null\"]}","[]","is array"],
+  ["{\"enum\":[1]}","\"1\"","is none of"],
+  ["{\"enum\":[1]}","true","is none of"],
+  ["{\"enum\":[0]}","false","is none of"],
+  ["{\"const\":\"1\"}","1","is not"],
+  ["{\"const\":[1]}","[\"1\"]","is not"],
+  ["{\"minLength\":3}","\"é😀\"","2 letters, fewer than 3"],
+  ["{\"maxLength\":1}","\"ab\"","2 letters, more than 1"],
+  ["{\"pattern\":\"^a$\"}","\"a\\\\n\"","does not match"],
+  ["{\"minimum\":1}","0","0 is below 1"],
+  ["{\"maximum\":1}","2","2 is above 1"],
+  ["{\"exclusiveMinimum\":1}","1","is not above 1"],
+  ["{\"exclusiveMaximum\":1}","1","is not below 1"],
+  ["{\"minItems\":1}","[]","0 items, fewer than 1"],
+  ["{\"maxItems\":0}","[1]","1 items, more than 0"],
+  ["{\"items\":{\"type\":\"string\"}}","[\"a\",2]","$/1: 2 is number"],
+  ["{\"uniqueItems\":true}","[1,1.0]","$/1: 1 is there twice"],
+  ["{\"uniqueItems\":true}","[{\"a\":1,\"b\":2},{\"b\":2,\"a\":1}]","is there twice"],
+  ["{\"required\":[\"a\"]}","{}","\"a\" is missing"],
+  ["{\"properties\":{\"a/b\":{\"type\":\"string\"}}}","{\"a/b\":1}","$/a~1b: 1 is number"],
+  ["{\"additionalProperties\":false}","{\"x\":1}","\"x\" is not a name that may be here"],
+  ["{\"additionalProperties\":{\"type\":\"string\"}}","{\"x\":1}","$/x: 1 is number"],
+  ["{\"minProperties\":1}","{}","0 names, fewer than 1"],
+  ["{\"maxProperties\":0}","{\"a\":1}","1 names, more than 0"],
+  ["{\"allOf\":[true,false]}","1","nothing is let in"],
+  ["{\"anyOf\":[false]}","1","fits none of anyOf"],
+  ["{\"oneOf\":[true,true]}","1","fits 2 of oneOf"],
+  ["{\"oneOf\":[false]}","1","fits 0 of oneOf"],
+  ["{\"not\":true}","1","fits what not refuses"],
+  ["true","","not JSON"],
+  ["true","{\"a\":1,}","not JSON"],
+  ["true","[1] x","not JSON"],
+  ["true","{\"a\":1,\"a\":2}","\"a\" twice in one object"],
+  ["true","[{\"\":1,\"\":2}]","twice in one object"],
+  ["true","\"a\\u0000b\"","\\u0000"],
+  ["true","{\"\\u0000\":1}","\\u0000"],
+  ["true","\"\\ud800\"","half of a letter"],
+  ["true","\"\\udc00\"","half of a letter"],
+  ["true","\"\\ud800\\u0041\"","half of a letter"],
+  ["true","1e400","a number too large"],
+  ["true","[-1e400]","a number too large"],
+  ["true","9223372036854775808","a whole number too large"],
+  ["{\"format\":\"date\"}","\"2021-02-29\"","is not of the format date"],
+  ["{\"format\":\"date\"}","\"1900-02-29\"","is not of the format date"],
+  ["{\"format\":\"date\"}","\"2020-13-01\"","is not of the format date"],
+  ["{\"format\":\"date\"}","\"2020-04-31\"","is not of the format date"],
+  ["{\"format\":\"date\"}","\"2020-1-01\"","is not of the format date"],
+  ["{\"format\":\"date\"}","\"20200101\"","is not of the format date"],
+  ["{\"format\":\"date\"}","\"\"","is not of the format date"],
+  ["{\"format\":\"time\"}","\"08:30:06\"","is not of the format time"],
+  ["{\"format\":\"time\"}","\"24:00:00Z\"","is not of the format time"],
+  ["{\"format\":\"time\"}","\"08:60:00Z\"","is not of the format time"],
+  ["{\"format\":\"time\"}","\"08:30:60Z\"","is not of the format time"],
+  ["{\"format\":\"time\"}","\"08:30:06.Z\"","is not of the format time"],
+  ["{\"format\":\"time\"}","\"08:30:06+24:00\"","is not of the format time"],
+  ["{\"format\":\"time\"}","\"08:30:06+0100\"","is not of the format time"],
+  ["{\"format\":\"date-time\"}","\"1963-06-19 08:30:06Z\"","is not of the format date-time"],
+  ["{\"format\":\"date-time\"}","\"1963-06-31T08:30:06Z\"","is not of the format date-time"],
+  ["{\"format\":\"date-time\"}","\"1963-06-19T08:30:06\"","is not of the format date-time"],
+  ["{\"format\":\"date-time\"}","\"1963-06-19\"","is not of the format date-time"],
+  ["{\"format\":\"duration\"}","\"P\"","is not of the format duration"],
+  ["{\"format\":\"duration\"}","\"PT\"","is not of the format duration"],
+  ["{\"format\":\"duration\"}","\"1D\"","is not of the format duration"],
+  ["{\"format\":\"duration\"}","\"P1D2Y\"","is not of the format duration"],
+  ["{\"format\":\"duration\"}","\"P1Y2D\"","is not of the format duration"],
+  ["{\"format\":\"duration\"}","\"P2W1D\"","is not of the format duration"],
+  ["{\"format\":\"duration\"}","\"P1DT\"","is not of the format duration"],
+  ["{\"format\":\"duration\"}","\"PD\"","is not of the format duration"],
+  ["{\"format\":\"duration\"}","\"PT1\"","is not of the format duration"],
+  ["{\"format\":\"email\"}","\"2962\"","is not of the format email"],
+  ["{\"format\":\"email\"}","\"joe.bloggs@invalid=domain.com\"","is not of the format email"],
+  ["{\"format\":\"email\"}","\".a@b.c\"","is not of the format email"],
+  ["{\"format\":\"email\"}","\"a..b@c.d\"","is not of the format email"],
+  ["{\"format\":\"email\"}","\"a@b@c\"","is not of the format email"],
+  ["{\"format\":\"email\"}","\"@a.b\"","is not of the format email"],
+  ["{\"format\":\"email\"}","\"a@\"","is not of the format email"],
+  ["{\"format\":\"email\"}","\"\\\"a@b.c\"","is not of the format email"],
+  ["{\"format\":\"email\"}","\"a@[300.0.0.1]\"","is not of the format email"],
+  ["{\"format\":\"email\"}","\"a b@c.d\"","is not of the format email"],
+  ["{\"format\":\"hostname\"}","\"\"","is not of the format hostname"],
+  ["{\"format\":\"hostname\"}","\"-a.com\"","is not of the format hostname"],
+  ["{\"format\":\"hostname\"}","\"a-.com\"","is not of the format hostname"],
+  ["{\"format\":\"hostname\"}","\"a..b\"","is not of the format hostname"],
+  ["{\"format\":\"hostname\"}","\"a_b\"","is not of the format hostname"],
+  ["{\"format\":\"hostname\"}","\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"","is not of the format hostname"],
+  ["{\"format\":\"hostname\"}","\"é.com\"","is not of the format hostname"],
+  ["{\"format\":\"ipv4\"}","\"256.0.0.1\"","is not of the format ipv4"],
+  ["{\"format\":\"ipv4\"}","\"127.0.0.0.1\"","is not of the format ipv4"],
+  ["{\"format\":\"ipv4\"}","\"087.10.0.1\"","is not of the format ipv4"],
+  ["{\"format\":\"ipv4\"}","\"::1\"","is not of the format ipv4"],
+  ["{\"format\":\"ipv4\"}","\"1.2.3\"","is not of the format ipv4"],
+  ["{\"format\":\"ipv6\"}","\"12345::\"","is not of the format ipv6"],
+  ["{\"format\":\"ipv6\"}","\"1:1:1:1:1:1:1:1:1\"","is not of the format ipv6"],
+  ["{\"format\":\"ipv6\"}","\"127.0.0.1\"","is not of the format ipv6"],
+  ["{\"format\":\"ipv6\"}","\"fe80::a%eth1\"","is not of the format ipv6"],
+  ["{\"format\":\"ipv6\"}","\"1::2::3\"","is not of the format ipv6"],
+  ["{\"format\":\"uri\"}","\"//foo.bar/?baz=qux#quux\"","is not of the format uri"],
+  ["{\"format\":\"uri\"}","\"abc\"","is not of the format uri"],
+  ["{\"format\":\"uri\"}","\"http://foo.bar/\\\\baz\"","is not of the format uri"],
+  ["{\"format\":\"uri\"}","\"http://[::1\"","is not of the format uri"],
+  ["{\"format\":\"uri\"}","\"http://a:b/\"","is not of the format uri"],
+  ["{\"format\":\"uri\"}","\"http://a/%zz\"","is not of the format uri"],
+  ["{\"format\":\"uri\"}","\"http://a b\"","is not of the format uri"],
+  ["{\"format\":\"uri\"}","\"1a:b\"","is not of the format uri"],
+  ["{\"format\":\"uri\"}","\"http://a/#b#c\"","is not of the format uri"],
+  ["{\"format\":\"uri-reference\"}","\"//foo.bar/?baz=qux#quux\\\\\"","is not of the format uri-reference"],
+  ["{\"format\":\"uri-reference\"}","\"\\\\WINDOWS\\\\fileshare\"","is not of the format uri-reference"],
+  ["{\"format\":\"uri-reference\"}","\"1:b\"","is not of the format uri-reference"],
+  ["{\"format\":\"uuid\"}","\"2eb8aa08-aa98-11ea-b4aa-73b441d1638\"","is not of the format uuid"],
+  ["{\"format\":\"uuid\"}","\"2eb8aa08aa9811eab4aa73b441d16380\"","is not of the format uuid"],
+  ["{\"format\":\"uuid\"}","\"2eb8aa08-aa98-11ea-b4ga-73b441d16380\"","is not of the format uuid"],
+  ["{\"format\":\"json-pointer\"}","\"a\"","is not of the format json-pointer"],
+  ["{\"format\":\"json-pointer\"}","\"#\"","is not of the format json-pointer"],
+  ["{\"format\":\"json-pointer\"}","\"/foo/bar~\"","is not of the format json-pointer"],
+  ["{\"format\":\"json-pointer\"}","\"/~2\"","is not of the format json-pointer"],
+  ["{\"format\":\"relative-json-pointer\"}","\"/foo/bar\"","is not of the format relative-json-pointer"],
+  ["{\"format\":\"relative-json-pointer\"}","\"-1/foo/bar\"","is not of the format relative-json-pointer"],
+  ["{\"format\":\"relative-json-pointer\"}","\"01/a\"","is not of the format relative-json-pointer"],
+  ["{\"format\":\"relative-json-pointer\"}","\"0##\"","is not of the format relative-json-pointer"],
+  ["{\"format\":\"relative-json-pointer\"}","\"\"","is not of the format relative-json-pointer"],
+  ["{\"format\":\"regex\"}","\"^(abc]\"","is not of the format regex"],
+  ["{\"$defs\":{\"n\":{\"type\":\"object\",\"properties\":{\"v\":{\"type\":\"integer\"},\"kids\":{\"type\":\"array\",\"items\":{\"$ref\":\"#/$defs/n\"}}},\"required\":[\"v\"]}},\"$ref\":\"#/$defs/n\"}","{\"v\":1,\"kids\":[{\"v\":\"x\"}]}","$/kids/0/v:"],
+  ["{\"definitions\":{\"a/b\":{\"type\":\"integer\"}},\"properties\":{\"x\":{\"$ref\":\"#/definitions/a~1b\"}}}","{\"x\":\"a\"}","$/x:"],
+  ["{\"$defs\":{\"a b\":{\"type\":\"integer\"}},\"$ref\":\"#/$defs/a%20b\"}","\"a\"","is string"],
+  ["{\"$defs\":{\"a\":{\"$anchor\":\"foo\",\"type\":\"integer\"}},\"$ref\":\"#foo\"}","\"a\"","is string"],
+  ["{\"type\":\"object\",\"properties\":{\"me\":{\"$ref\":\"#\"}}}","{\"me\":{\"me\":1}}","$/me/me:"],
+  ["{\"$defs\":{\"a\":{\"type\":\"integer\"}},\"$ref\":\"#/$defs/a\",\"minimum\":5}","4","4 is below 5"],
+  ["{\"allOf\":[{\"type\":\"integer\"},{\"$ref\":\"#/allOf/0\"}]}","\"a\"","is string"],
+  ["{\"format\":\"email\"}","\"x\"","format email"],
+  ["{\"multipleOf\":2}","7","7 is not a multiple of 2"],
+  ["{\"multipleOf\":0.1}","0.35","is not a multiple of"],
+  ["{\"multipleOf\":0.0001}","0.00751","is not a multiple of"],
+  ["{\"multipleOf\":1.5}","35","is not a multiple of"],
+  ["{\"multipleOf\":123456789}","123456789001","is not a multiple of"],
+  ["{\"prefixItems\":[{\"type\":\"integer\"},{\"type\":\"string\"}],\"items\":false}","[1,\"a\",3]","$/2: nothing is let in"],
+  ["{\"prefixItems\":[{\"type\":\"integer\"},{\"type\":\"string\"}]}","[1,2]","$/1: 2 is number"],
+  ["{\"items\":[{\"type\":\"integer\"},{\"type\":\"string\"}],\"additionalItems\":false}","[1,\"a\",3]","$/2: nothing is let in"],
+  ["{\"contains\":{\"minimum\":5}}","[1,2]","no item fits contains"],
+  ["{\"contains\":{\"type\":\"integer\"},\"minContains\":2,\"maxContains\":3}","[1]","1 items that fit contains, fewer than 2"],
+  ["{\"contains\":{\"type\":\"integer\"},\"maxContains\":1}","[1,2]","more than 1"],
+  ["{\"patternProperties\":{\"^f\":{\"type\":\"integer\"}},\"additionalProperties\":false}","{\"bar\":1}","\"bar\" is not a name"],
+  ["{\"properties\":{\"foo\":{\"maximum\":3}},\"patternProperties\":{\"^f\":{\"minimum\":2}}}","{\"foo\":1}","1 is below 2"],
+  ["{\"propertyNames\":{\"maxLength\":3}}","{\"abcd\":1}","$/abcd (its name):"],
+  ["{\"dependentRequired\":{\"a\":[\"b\"]}}","{\"a\":1}","\"b\" is missing, and \"a\" needs it"],
+  ["{\"dependentSchemas\":{\"a\":{\"required\":[\"b\"]}}}","{\"a\":1}","\"b\" is missing"],
+  ["{\"dependencies\":{\"a\":[\"b\"],\"c\":{\"maxProperties\":1}}}","{\"c\":1,\"d\":2}","more than 1"],
+  ["{\"dependencies\":{\"a\":[\"b\"]}}","{\"a\":1}","needs it"],
+  ["{\"if\":{\"minimum\":0},\"then\":{\"multipleOf\":2},\"else\":{\"minimum\":-5}}","-6","-6 is below -5"],
+  ["{\"if\":{\"minimum\":0},\"then\":{\"multipleOf\":2}}","3","is not a multiple of 2"]]}
+f/bad()>L[L[S]]{^[
+  ["1","a schema is an object"],
+  ["[]","a schema is an object"],
+  ["nope","schema: not JSON"],
+  ["{\"type\":\"text\"}","schema/type: no such type"],
+  ["{\"type\":[]}","an empty list of types"],
+  ["{\"type\":[1]}","a type is a text"],
+  ["{\"type\":3}","a type or a list of types"],
+  ["{\"enum\":[]}","an empty list"],
+  ["{\"enum\":1}","schema/enum: a list"],
+  ["{\"minLength\":-1}","0 or more"],
+  ["{\"maxItems\":1.5}","whole number"],
+  ["{\"minimum\":\"1\"}","schema/minimum: a number"],
+  ["{\"uniqueItems\":1}","true or false"],
+  ["{\"pattern\":1}","schema/pattern: a text"],
+  ["{\"pattern\":\"(\"}","a ( without its )"],
+  ["{\"pattern\":\"\\\\u0041\"}","\\u is not known here"],
+  ["{\"pattern\":\"\\\\A\"}","\\A is not known here"],
+  ["{\"pattern\":\"[\\\\W]\"}","\\W is not known here"],
+  ["{\"pattern\":\"a{,3}\"}","a { that is not"],
+  ["{\"required\":\"a\"}","a list of names"],
+  ["{\"required\":[1]}","a list of names"],
+  ["{\"properties\":[]}","an object of schemas"],
+  ["{\"properties\":{\"a\":{\"unevaluatedItems\":false}}}","schema/properties/a/unevaluatedItems: this word of JSON Schema is not known here"],
+  ["{\"items\":[1]}","schema/items/0: a schema is an object"],
+  ["{\"anyOf\":[]}","an empty list of schemas"],
+  ["{\"allOf\":{}}","a list of schemas"],
+  ["{\"oneOf\":[{\"x\":1}]}","schema/oneOf/0/x"],
+  ["{\"not\":{\"x\":1}}","schema/not/x"],
+  ["{\"$ref\":\"#/a\"}","names no schema"],
+  ["{\"$ref\":\"http://x/y.json\"}","is outside of this schema"],
+  ["{\"$ref\":1}","schema/$ref: a text"],
+  ["{\"$ref\":\"#\"}","comes back to itself"],
+  ["{\"$defs\":{\"a\":{\"allOf\":[{\"$ref\":\"#/$defs/b\"}]},\"b\":{\"not\":{\"$ref\":\"#/$defs/a\"}}}}","comes back to itself"],
+  ["{\"$defs\":{\"d0\":true,\"d1\":{\"allOf\":[{\"$ref\":\"#/$defs/d0\"},{\"$ref\":\"#/$defs/d0\"}]},\"d2\":{\"allOf\":[{\"$ref\":\"#/$defs/d1\"},{\"$ref\":\"#/$defs/d1\"}]},\"d3\":{\"allOf\":[{\"$ref\":\"#/$defs/d2\"},{\"$ref\":\"#/$defs/d2\"}]},\"d4\":{\"allOf\":[{\"$ref\":\"#/$defs/d3\"},{\"$ref\":\"#/$defs/d3\"}]},\"d5\":{\"allOf\":[{\"$ref\":\"#/$defs/d4\"},{\"$ref\":\"#/$defs/d4\"}]},\"d6\":{\"allOf\":[{\"$ref\":\"#/$defs/d5\"},{\"$ref\":\"#/$defs/d5\"}]},\"d7\":{\"allOf\":[{\"$ref\":\"#/$defs/d6\"},{\"$ref\":\"#/$defs/d6\"}]},\"d8\":{\"allOf\":[{\"$ref\":\"#/$defs/d7\"},{\"$ref\":\"#/$defs/d7\"}]},\"d9\":{\"allOf\":[{\"$ref\":\"#/$defs/d8\"},{\"$ref\":\"#/$defs/d8\"}]},\"d10\":{\"allOf\":[{\"$ref\":\"#/$defs/d9\"},{\"$ref\":\"#/$defs/d9\"}]},\"d11\":{\"allOf\":[{\"$ref\":\"#/$defs/d10\"},{\"$ref\":\"#/$defs/d10\"}]},\"d12\":{\"allOf\":[{\"$ref\":\"#/$defs/d11\"},{\"$ref\":\"#/$defs/d11\"}]},\"d13\":{\"allOf\":[{\"$ref\":\"#/$defs/d12\"},{\"$ref\":\"#/$defs/d12\"}]},\"d14\":{\"allOf\":[{\"$ref\":\"#/$defs/d13\"},{\"$ref\":\"#/$defs/d13\"}]},\"d15\":{\"allOf\":[{\"$ref\":\"#/$defs/d14\"},{\"$ref\":\"#/$defs/d14\"}]},\"d16\":{\"allOf\":[{\"$ref\":\"#/$defs/d15\"},{\"$ref\":\"#/$defs/d15\"}]},\"d17\":{\"allOf\":[{\"$ref\":\"#/$defs/d16\"},{\"$ref\":\"#/$defs/d16\"}]},\"d18\":{\"allOf\":[{\"$ref\":\"#/$defs/d17\"},{\"$ref\":\"#/$defs/d17\"}]},\"d19\":{\"allOf\":[{\"$ref\":\"#/$defs/d18\"},{\"$ref\":\"#/$defs/d18\"}]},\"d20\":{\"allOf\":[{\"$ref\":\"#/$defs/d19\"},{\"$ref\":\"#/$defs/d19\"}]},\"d21\":{\"allOf\":[{\"$ref\":\"#/$defs/d20\"},{\"$ref\":\"#/$defs/d20\"}]},\"d22\":{\"allOf\":[{\"$ref\":\"#/$defs/d21\"},{\"$ref\":\"#/$defs/d21\"}]},\"d23\":{\"allOf\":[{\"$ref\":\"#/$defs/d22\"},{\"$ref\":\"#/$defs/d22\"}]},\"d24\":{\"allOf\":[{\"$ref\":\"#/$defs/d23\"},{\"$ref\":\"#/$defs/d23\"}]}},\"$ref\":\"#/$defs/d24\"}","too many schemas"],
+  ["{\"enum\":[1],\"$ref\":\"#/enum/0\"}","names no schema"],
+  ["{\"$ref\":\"#/%zz\"}","names no schema"],
+  ["{\"$defs\":{\"a\":{\"$anchor\":\"x\"},\"b\":{\"$anchor\":\"x\"}}}","$anchor twice"],
+  ["{\"$anchor\":\"1x\"}","begins with a letter"],
+  ["{\"$defs\":{\"a\":{\"$id\":\"http://x/\"}},\"$ref\":\"#\"}","$id is only read at the top"],
+  ["{\"$defs\":{\"a\":{\"x\":1}}}","schema/$defs/a/x"],
+  ["{\"properties\":{\"a\":{\"format\":\"color\"}}}","schema/properties/a/format: the format \"color\" is not known here"],
+  ["{\"format\":1}","a text"],
+  ["{\"multipleOf\":0}","above 0"],
+  ["{\"prefixItems\":[]}","an empty list"],
+  ["{\"prefixItems\":[true],\"items\":[true]}","beside prefixItems"],
+  ["{\"patternProperties\":{\"(\":true}}","a ( without its )"],
+  ["{\"dependentRequired\":{\"a\":1}}","a list of names"],
+  ["{\"if\":1}","schema/if"],
+  ["{\"unevaluatedProperties\":false}","not known here"],
+  ["{\"$dynamicRef\":\"#a\"}","not known here"]]}
+f/gates()>L[L[S]]{^[
+  ["{\"enum\":[\"ab\"],\"\\u0070attern\":\"a\"}","\"ab\"","no does not go from ^ to $"],
+  ["{\"\\u0024defs\":{\"a\":{\"const\":1}},\"\\u0024ref\":\"#/\\u0024defs/a\"}","1","ok 1"],
+  ["{\"const\":7311}","7311","ok 7311"],
+  ["{\"type\":\"object\",\"properties\":{\"a\":{\"const\":7311}},\"required\":[\"a\"],\"additionalProperties\":false}","{\"a\":7311}","ok"],
+  ["{\"enum\":[\"a.txt\"]}","\"a.txt\"","ok \"a.txt\""],
+  ["{\"enum\":[\"a.txt\"]}","\"b.txt\"","no $: \"b.txt\" is none of"],
+  ["{\"enum\":[\"a.txt\"]}","a.txt","no not JSON"],
+  ["{\"type\":\"string\",\"pattern\":\"^[a-z]+\\\\.txt$\"}","\"abc.txt\"","ok \"abc.txt\""],
+  ["{\"type\":\"string\",\"pattern\":\"^[a-z]+\\\\.txt$\"}","\"../abc.txt\"","no does not match"],
+  ["{\"type\":\"string\",\"pattern\":\"^(a|b)$\"}","\"b\"","ok"],
+  ["{\"type\":\"string\",\"pattern\":\"^[[:alpha:]|]+$\"}","\"b|\"","ok"],
+  ["{\"type\":\"integer\"}","5","ok 5"],
+  ["{\"type\":\"object\",\"properties\":{\"f\":{\"const\":\"a\"}},\"required\":[\"f\"],\"additionalProperties\":false}","{\"f\":\"a\"}","ok {\"f\":\"a\"}"],
+  ["{\"type\":\"array\",\"items\":{\"enum\":[\"a\",\"b\"]}}","[\"a\",\"b\"]","ok"],
+  ["{\"anyOf\":[{\"type\":\"null\"},{\"const\":\"a\"}]}","\"a\"","ok"],
+  ["{\"allOf\":[{\"type\":\"string\",\"pattern\":\"^a+$\"},{\"maxLength\":3}]}","\"aa\"","ok"],
+  ["{\"type\":\"string\"}","\"a\"","no any text gets in"],
+  ["true","\"a\"","no true lets any text in"],
+  ["{}","\"a\"","no no type, enum or const"],
+  ["{\"maxLength\":9}","\"a\"","no no type, enum or const"],
+  ["{\"type\":[\"integer\",\"string\"]}","1","no any text gets in"],
+  ["{\"type\":\"string\",\"pattern\":\"a\"}","\"a\"","no does not go from ^ to $"],
+  ["{\"type\":\"string\",\"pattern\":\"^a|b$\"}","\"a\"","no does not go from ^ to $"],
+  ["{\"type\":\"string\",\"pattern\":\"^?a$\"}","\"a\"","no does not go from ^ to $"],
+  ["{\"type\":\"string\",\"pattern\":\"^a\\\\$\"}","\"a\"","no does not go from ^ to $"],
+  ["{\"type\":\"string\",\"pattern\":\"^[[:alpha:](]|b$\"}","\"a\"","no does not go from ^ to $"],
+  ["{\"type\":\"string\",\"pattern\":\"^[]]|b$\"}","\"b\"","no does not go from ^ to $"],
+  ["{\"type\":\"array\"}","[]","no no items"],
+  ["{\"type\":\"array\",\"items\":{\"type\":\"string\"}}","[]","no schema/items: any text gets in"],
+  ["{\"type\":\"object\"}","{}","no additionalProperties is not false"],
+  ["{\"type\":\"object\",\"additionalProperties\":{\"type\":\"integer\"}}","{}","no any name gets in"],
+  ["{\"type\":\"object\",\"additionalProperties\":false,\"properties\":{\"f\":true}}","{}","no schema/properties/f: true lets any text in"],
+  ["{\"anyOf\":[{\"const\":\"a\"},{\"type\":\"string\"}]}","\"a\"","no Such a schema cannot make a V"],
+  ["{\"allOf\":[{\"type\":\"string\"},{\"maxLength\":3}]}","\"a\"","no Such a schema cannot make a V"],
+  ["{\"enum\":[\"a\"],\"not\":{\"pattern\":\"b\"}}","\"a\"","no schema/not/pattern"],
+  ["{\"x\":1}","\"a\"","no not known here"],
+  ["{\"$defs\":{\"a\":{\"const\":\"a\"}},\"$ref\":\"#/$defs/a\"}","\"a\"","ok \"a\""],
+  ["{\"$defs\":{\"a\":{\"type\":\"string\"}},\"$ref\":\"#/$defs/a\"}","\"a\"","no schema/$defs/a: any text gets in"],
+  ["{\"type\":\"object\",\"properties\":{\"n\":{\"type\":\"string\",\"pattern\":\"^[a-z]+$\"},\"kids\":{\"type\":\"array\",\"items\":{\"$ref\":\"#\"}}},\"additionalProperties\":false}","{\"n\":\"a\",\"kids\":[{\"n\":\"b\"}]}","ok"],
+  ["{\"type\":\"object\",\"properties\":{\"n\":{\"type\":\"string\",\"pattern\":\"^[a-z]+$\"},\"kids\":{\"type\":\"array\",\"items\":{\"$ref\":\"#\"}}},\"additionalProperties\":false}","{\"n\":\"a\",\"kids\":[{\"n\":\"../b\"}]}","no $/kids/0/n"],
+  ["{\"type\":\"array\",\"items\":{\"anyOf\":[{\"$ref\":\"#\"},{\"type\":\"string\"}]}}","[]","no any text gets in"],
+  ["{\"$defs\":{\"a\":{\"anyOf\":[{\"type\":\"array\",\"items\":{\"$ref\":\"#/$defs/a\"}},{\"type\":\"string\"}]}},\"allOf\":[{\"$ref\":\"#/$defs/a\"}]}","[]","no Such a schema cannot make a V"],
+  ["{\"type\":\"string\",\"format\":\"email\"}","\"a@b.c\"","no any text gets in"],
+  ["{\"type\":\"array\",\"prefixItems\":[{\"const\":\"a\"},{\"type\":\"integer\"}],\"items\":false}","[\"a\",1]","ok"],
+  ["{\"type\":\"array\",\"prefixItems\":[{\"const\":\"a\"}],\"maxItems\":1}","[\"a\"]","ok"],
+  ["{\"type\":\"array\",\"prefixItems\":[{\"const\":\"a\"}]}","[\"a\"]","no no items"],
+  ["{\"type\":\"array\",\"items\":[{\"type\":\"string\"}],\"additionalItems\":false}","[]","no any text gets in"],
+  ["{\"type\":\"object\",\"patternProperties\":{\"^k[0-9]$\":{\"type\":\"integer\"}},\"additionalProperties\":false}","{\"k1\":1}","ok"],
+  ["{\"type\":\"object\",\"patternProperties\":{\"k\":{\"type\":\"integer\"}},\"additionalProperties\":false}","{}","no does not go from ^ to $"],
+  ["{\"type\":\"object\",\"patternProperties\":{\"^k$\":{\"type\":\"string\"}},\"additionalProperties\":false}","{}","no any text gets in"],
+  ["{\"if\":{\"type\":\"integer\"},\"then\":{\"minimum\":0},\"else\":{\"const\":\"a\"}}","\"a\"","ok"],
+  ["{\"if\":{\"type\":\"integer\"},\"then\":{\"type\":\"integer\"}}","1","no no type"],
+  ["{\"const\":1,\"$defs\":{\"a\":{\"pattern\":\"b\"}}}","1","no schema/$defs/a/pattern"],
+  ["{\"const\":1,\"then\":{\"pattern\":\"b\"}}","1","no schema/then/pattern"]]}
+f/uses()>L[L[S]]{^[
+  ["path","write_file(X,\"a\")"],
+  ["sql","r:=sql_eval(X)"],
+  ["shell","r:=sh_eval(X)"],
+  ["program","r:=proc_run([X],\"\")"],
+  ["html","r:=html_write(\"a.html\",X)"],
+  ["url","r:=http_get(X)"]]}
+f/told(what:S,n:I,wrong:I)>U/io{print(str_join([what,": ",str_int(n)," cases, ",str_int(wrong)," wrong"],""))}
+f/fail(c:L[S],got:S)>I/io{print(str_join(["FAIL ",str_join(c,"  |  "),"  => ",got],"")) ^1}
+f/gated(sc:S,s:S)>S/io{
+  #schema.path(sc,infer(s)){Ok(v)>{^str_concat("ok ",json_stringify(v))} Err(e)>{^str_concat("no ",e)}}
+}
+f/check(me:S,file:S,text:S)>S/io,fs{
+  write_file(file,str_concat("m/a\ni/schema\nf/main()>U/io,fs,net{\ns:=infer(\"1\")\n",str_concat(text,"\n}\n")))
+  ^str_join(proc.run([me,"--check",file],[],"",20000),"|")
+}
+f/opened(call:S,use:S)>S{^str_join(["#",call,"{Ok(v)>{",str_replace(use,"X","v"),"} Err(e)>{print(e)}}"],"")}
+f/refused(said:S,code:S)>I/io{
+  ?str_find(said,str_concat("1|lyn: ",code))==0{^0}
+  print(str_concat("FAIL ",said))
+  ^1
+}
+f/main()>U/io,fs,ffi{
+  w:=0
+  %c~fits(){p:=schema.problems(get(c,0),get(c,1))
+    ?len(p)>0{w=w+fail(c,str_join(p,"; "))}}
+  told("fits",len(fits()),w)
+  w=0
+  %c~nofit(){p:=str_join(schema.problems(get(c,0),get(c,1)),"; ")
+    ?str_contains(p,get(c,2))==false{w=w+fail(c,p)}}
+  told("does not fit",len(nofit()),w)
+  w=0
+  %c~bad(){
+    #schema.load(get(c,0)){Ok(v)>{w=w+fail(c,"loaded")} Err(e)>{?str_contains(e,get(c,1))==false{w=w+fail(c,e)}}}
+  }
+  told("a wrong schema",len(bad()),w)
+  w=0
+  %c~gates(){
+    g:=gated(get(c,0),get(c,1))
+    want:=get(c,2)
+    ?str_slice(g,0,2)!=str_slice(want,0,2) or str_contains(g,str_slice(want,3,str_len(want)))==false{w=w+fail(c,g)}
+  }
+  told("makes a V or not",len(gates()),w)
+
+  w=0
+  d:="1"
+  %i~range(0,64){d=str_join(["[",d,"]"],"")}
+  ?len(schema.problems("true",d))>0{w=w+fail(["64 levels"],"refused")}
+  ?str_contains(str_join(schema.problems("true",str_join(["[",d,"]"],""))," "),"more than 64 levels")==false{w=w+fail(["65 levels"],"taken")}
+  big:="aaaaaaaaaaaaaaaa"
+  @str_len(big)<1048576{big=str_concat(big,big)}
+  ?str_join(schema.problems("true",json_stringify(big))," ")!="more than 1 MiB of JSON"{w=w+fail(["over 1 MiB"],"taken")}
+  ?len(schema.problems("true",json_stringify(str_slice(big,0,1048574))))>0{w=w+fail(["1 MiB"],"refused")}
+  many:=[]
+  %i~range(0,100){many=push(many,i)}
+  n:=len(schema.problems("{\"items\":false}",json_stringify(many)))
+  ?n!=20{w=w+fail(["many problems"],str_int(n))}
+  /// bytes that are no UTF-8, and a / written in two bytes
+  b:=ffi_mem(8)
+  %pair~[[255,97],[192,175],[237,160]]{
+    r:=ffi_put(b,0,1,34) r=ffi_put(b,1,1,get(pair,0)) r=ffi_put(b,2,1,get(pair,1)) r=ffi_put(b,3,1,128) r=ffi_put(b,4,1,34) r=ffi_put(b,5,1,0)
+    ?len(schema.problems("true",ffi_str(b)))==0{w=w+fail(["no UTF-8"],json_stringify(pair))}
+  }
+  r:=ffi_free(b)
+  /// a schema read once serves many times
+  #schema.load("{\"type\":\"integer\"}"){Ok(sc)>{?len(schema.check(sc,json_parse("3"),"here"))+len(schema.check(sc,json_parse("\"x\""),"here"))!=1{w=w+fail(["check"],"")}} Err(e)>{w=w+fail(["load"],e)}}
+  /// each level follows the next one twice: 2^30 ways are cut off, also under not
+  defs:=[]
+  %i~range(0,30){r:=str_join(["{\"$ref\":\"#/$defs/d",str_int(i+1),"\"}"],"") defs=push(defs,str_join(["\"d",str_int(i),"\":{\"items\":{\"allOf\":[",r,",",r,"]}}"],""))}
+  deep:="1"
+  %i~range(0,30){deep=str_join(["[",deep,"]"],"")}
+  sc:=str_join(["{\"$defs\":{\"d30\":true,",str_join(defs,","),"},\"not\":{\"not\":{\"$ref\":\"#/$defs/d0\"}}}"],"")
+  ?str_contains(str_join(schema.problems(sc,deep)," "),"too many $ref")==false{w=w+fail(["too many $ref"],str_join(schema.problems(sc,deep)," "))}
+  ?len(schema.check(json_parse("{\"$ref\":\"#\"}"),1,"$"))==0{w=w+fail(["a circle in check"],"taken")}
+  print(str_join(["limits of size and depth: ",str_int(w)," wrong"],""))
+
+  me:=sys.full("/proc/self/exe")
+  dir:=sys.own_tmp("lyn_schema_check")
+  file:=sys.join(dir,"a.lyn")
+  w=0
+  us:=uses()
+  %i~range(0,len(us)){
+    call:=str_join(["schema.",get(get(us,i),0),"(\"{\\\"enum\\\":[\\\"a\\\"]}\",s)"],"")
+    said:=check(me,file,opened(call,get(get(us,i),1)))
+    ?str_find(said,"0|check ok")!=0{w=w+fail([call],said)}
+    next:=get(us,i+1-(i+1)/len(us)*len(us))
+    w=w+refused(check(me,file,opened(call,get(next,1))),"E341")
+  }
+  print(str_join(["each use takes its own V and no other: ",str_int(w)," wrong"],""))
+  w=refused(check(me,file,opened("schema.read(s)","write_file(X,\"a\")")),"E340")
+  w=w+refused(check(me,file,"?len(schema.problems(\"true\",s))==0{write_file(json_parse(s),\"a\")}"),"E340")
+  w=w+refused(check(me,file,opened("schema.path(infer(\"{}\"),s)","print(X)")),"E340")
+  w=w+refused(check(me,file,"#schema.path(\"{\\\"const\\\":1}\",s){Ok(v)>{} Err(e)>{write_file(e,\"a\")}}"),"E340")
+  w=w+refused(check(me,file,opened("schema.path(\"{\\\"const\\\":1}\",s)","write_file(str_concat(X,\"a\"),\"a\")")),"E340")
+  gone:=sys.remove_tree(dir)
+  ?w==0{print("without the verifier, with a schema from outside, and with the Err: refused")}
+}

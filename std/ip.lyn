@@ -2,7 +2,8 @@ m/ip
 
 /// Addresses in numbers.
 ///   ip.parse("10.0.0.7")    [10,0,0,7]      ip.parse("fe80::1")   16 numbers      ip.parse("a name")   []
-///   ip.place(a,port)        [memory, bytes]: a sockaddr for connect; ffi_free it
+///   ip.place(a,port)        [memory, bytes]: a sockaddr for connect, the port highest byte first; ffi_free it
+///                           only the two lowest bytes of port are kept: net.connect and net.listen say when it is not 0 to 65535
 
 /// a number from 0 to `most`, -1 when it is not one
 f/part(s:S,most:I)>I{
@@ -68,8 +69,7 @@ f/groups(s:S)>L[I]{
 }
 .f/place(a:L[I],port:I)>L[I]/io{
   b:=ffi_mem(28)
-  r:=ffi_put(b,2,1,port/256)
-  r=ffi_put(b,3,1,port-port/256*256)
+  r:=mem_put_be(b,2,2,port)
   at:=4
   ?len(a)==16{at=8}
   %i~range(0,len(a)){r=ffi_put(b,at+i,1,get(a,i))}
