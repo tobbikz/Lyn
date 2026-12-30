@@ -87,6 +87,7 @@ The longer notes are on [Marks](docs/MARKS.md) and [Errors](docs/ERRORS.md).
 - [Forget](docs/FORGET.md): what a program computed from one piece of data.
 - [Reach](docs/REACH.md): what one value touched.
 - [Source](docs/SOURCE.md): a program read as text.
+- [Assembly](docs/ASSEMBLY.md): which assembly moves to Lyn and which stays.
 - [Vote](docs/VOTE.md): a value that several sources agree on.
 - [Words](docs/WORDS.md): a test from a rule said by a person.
 - [Contract](docs/CONTRACT.md): the form of data between teams.
@@ -103,7 +104,7 @@ The longer notes are on [Marks](docs/MARKS.md) and [Errors](docs/ERRORS.md).
 ### A change
 
 - [Change steps](AGENTS.md): the steps of a change.
-- [Contributing](CONTRIBUTING.md): the rules of the owner.
+- [Contributing](CONTRIBUTING.md): the rules of the owner, Lyn first among them.
 - [Agents](docs/agents/README.md): one `.lyn` surface, and wire between peers.
 - [Contributions](docs/contributions/README.md): one way to run, and the pages a change updates.
 - [Security](SECURITY.md): how to report a hole.

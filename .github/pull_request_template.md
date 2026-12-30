@@ -16,6 +16,13 @@ Beyond: the bugs found on the way and the edge cases tested, each with its test.
 - `lyn qa`: N of N.
 - `lyn bench --compare`: what it said for each program that changed.
 - other gates that apply: two_paths, `LYN_GC_STRESS=1 lyn qa`, a measure of a hot path.
+- Probes, generators and scripts used for this change are `.lyn`, also outside the repo. A rival of a comparison goes on a line that begins with `Rival:`.
+
+## Assembly
+
+- None.
+- Necessary: WHICH FILE, AND WHY IT CANNOT BE IN LYN (rule 2 of CONTRIBUTING.md)
+- Moved to Lyn: WHICH PIECE MOVED, AND WHERE IT IS NOW. Removed: WHICH ASSEMBLY WENT
 
 ## Merge with main
 

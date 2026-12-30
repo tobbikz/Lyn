@@ -25,6 +25,8 @@ f/good()>S{
     "- [ ] a second run gives the same bytes: not met, see Limits",
     "## Measured",
     "The test fails on main (no line end) and passes after the change. lyn qa: 310 of 310. lyn bench --compare: noise.",
+    "## Assembly",
+    "None.",
     "## Merge with main",
     "main merged in, qa again: 310 of 310.",
     "## Limits",

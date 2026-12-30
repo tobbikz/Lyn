@@ -48,6 +48,8 @@ The run printed `hello from lyn`. The check printed `check ok`. `--aot` printed 
 | `std/` | The kits |
 | `tools/cmd/` | One file for each `lyn NAME` |
 
+**Lyn first.** New work goes in `.lyn`. The assembly of `src/front` and `src/host` is changed only when necessary, and moves to Lyn piece by piece ([#863](https://github.com/tobbikz/Lyn/issues/863)). See rule 2 of [CONTRIBUTING.md](../../CONTRIBUTING.md).
+
 `lyn new NAME` writes a project, or writes nothing if `NAME` is already there. `lyn new hello` wrote `README.md`, `main.lyn`, `src/greet.lyn`, `tests/greet.lyn`, and `tools/hello.lyn`. The run printed `hello, world`. The check printed `check ok`.
 
 `lyn code examples/hello.lyn main` printed `hello.main, 212 bytes` and `examples/hello.lyn:2`.

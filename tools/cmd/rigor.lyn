@@ -2,11 +2,12 @@ m/rigor
 i/sys
 i/pattern
 /// rigor PR.md [ISSUE.md...]    the gate of AGENTS.md for the body of a pull request: 0 when it passes, 1 when not, 2 when it cannot read
-/// It fails unless the body has: the six sections of .github/pull_request_template.md (Summary, Measured, Merge with main, Limits,
-/// Issues, Test plan); a checklist, one line per criterion (- [x] met, - [ ] not met), and in it each criterion of each ISSUE.md word for
+/// It fails unless the body has: the seven sections of .github/pull_request_template.md (Summary, Measured, Assembly, Merge with main, Limits,
+/// Issues, Test plan); under Assembly, None., or Necessary: and why, or Moved to Lyn: and what, with Removed: and the assembly that went (#1210); a checklist, one line per criterion (- [x] met, - [ ] not met), and in it each criterion of each ISSUE.md word for
 /// word (small or capital letters, * _ ` and the point at the end do not count), with its evidence after it, and an ISSUE.md without
 /// criteria fails too: they are written in the issue first; a #number under Issues;
 /// that the new test fails before and passes after; the gates that ran (qa, bench, lint); each point under Limits broken, or saying Blocked: and why it cannot be now;
+/// no script of another language named (know.py, python3 -c), unless its line begins with Rival: (#1210);
 /// and no bare 100 %, 1:1, clone, "it is safe" or "all done", unless a line of the body begins with Bar: or that line says not.
 ///   gh issue view 818 --repo tobbikz/Lyn --json body -q .body > 818.md && lyn rigor pr.md 818.md
 
@@ -113,15 +114,115 @@ f/criteria(text:S)>L[S]/io{
   }
   ^out
 }
+/// a line of an answer: no mark of a list, no * or `
+f/answer(l:S)>S{
+  s:=str_trim(l)
+  ?(ch(s,0)==45 or ch(s,0)==42) and ch(s,1)==32{s=str_trim(str_slice(s,2,str_len(s)))}
+  ^str_trim(str_replace(str_replace(s,"*",""),"`",""))
+}
+/// what comes after the head of an answer, or "-" when the line has another head
+f/after(s:S,head:S)>S{
+  n:=str_len(head)
+  ?str_len(s)<n or str_lower(str_slice(s,0,n))!=head{^"-"}
+  ^str_trim(str_slice(s,n,str_len(s)))
+}
+/// what moved to Lyn is gone from assembly: "Removed:" and something after it
+f/gone(moved:S,errs:L[S])>L[S]{
+  ?moved==""{^errs}
+  k:=str_find(moved,"removed:")
+  ?k>=0 and str_trim(str_slice(moved,k+8,str_len(moved)))!=""{^errs}
+  ^push(errs,"## Assembly: what moved to Lyn is removed from its .S file. Say Removed: and which assembly went (rule 2 of CONTRIBUTING.md)")
+}
+/// #1210: Lyn first. None. stands alone; Necessary: and Moved to Lyn: say something, and may go on in the lines below
+f/assembly(lines:L[S])>L[S]{
+  moved:=""
+  errs:=[]
+  none:=0
+  some:=0
+  open:=false
+  %l~lines{
+    s:=answer(l)
+    ?s!=""{
+      low:=str_lower(s)
+      why:=after(s,"necessary:")
+      what:=after(s,"moved to lyn:")
+      ?str_contains(s,"WHY IT CANNOT BE IN LYN") or str_contains(s,"WHICH PIECE MOVED") or str_contains(s,"WHICH ASSEMBLY WENT"){
+        errs=push(errs,"## Assembly still has the text of the form: write your own answer")
+        some=some+1
+        open=false
+      }:{?low=="none" or low=="none." or after(s,"none.")!="-" or after(s,"none:")!="-"{
+        none=none+1
+        open=false
+      }:{?why!="-" or what!="-"{
+        errs=gone(moved,errs)
+        moved=str_lower(what)
+        ?moved=="-"{moved=""}
+        some=some+1
+        open=true
+        ?why=="" or what==""{errs=push(errs,str_concat("## Assembly: say why, or what moved, after ",s))}
+      }:{?open==false{errs=push(errs,str_concat("## Assembly: None. or Necessary: why or Moved to Lyn: what, and this is: ",str_slice(s,0,100)))}:{?moved!=""{moved=str_join([moved,low]," ")}}}}}
+    }
+  }
+  errs=gone(moved,errs)
+  ?none+some==0 and len(errs)==0{errs=push(errs,"## Assembly is empty: None. or Necessary: why or Moved to Lyn: what (rule 2 of CONTRIBUTING.md)")}
+  ?none>0 and some>0{errs=push(errs,"## Assembly says None. and also names assembly: keep one")}
+  ^errs
+}
+f/one_of(list:S,w:S)>B{^w!="" and str_contains(list,str_join([" ",w," "],""))}
+/// python, python3, python3.12, pypy3
+f/python(w:S)>B{
+  n:=0
+  ?str_find(w,"python")==0{n=6}
+  ?str_find(w,"pypy")==0{n=4}
+  ?n==0{^false}
+  @n<str_len(w){
+    c:=ch(w,n)
+    ?(c<48 or c>57) and c!=46{^false}
+    n=n+1
+  }
+  ^true
+}
+/// the last part of a path
+f/last(w:S)>S{
+  p:=str_split(str_replace(w,"\\","/"),"/")
+  ^get(p,len(p)-1)
+}
+/// a file with the ending of a script of another language. `.py` and `*.py` name no file
+f/script(w:S)>B{
+  n:=last(w)
+  p:=str_split(n,".")
+  ?len(p)<2 or get(p,len(p)-2)=="" or n=="node.js"{^false}
+  ^one_of(" py pyw pyi pyc ipynb sh bash zsh ps1 bat js mjs cjs ts rb pl lua awk ",get(p,len(p)-1))
+}
+/// #1210: the script of another language that a line names, or ""
+f/foreign(l:S)>S{
+  s:=str_lower(l)
+  %c~["`","\"","'","(",")","[","]","{","}","<",">",",",";","|","=","*","\t","\r"]{s=str_replace(s,c," ")}
+  before:=""
+  %w~str_split(s," "){
+    @str_len(w)>0 and one_of(" . : ! ? ",str_slice(w,str_len(w)-1,str_len(w))){w=str_slice(w,0,str_len(w)-1)}
+    ?w!=""{
+      ?str_contains(w,"://") or str_find(w,"www.")==0{before=""}:{
+        n:=last(w)
+        ?script(w){^w}
+        ?python(n) and (n!="python" or str_contains(w,"/")){^w}
+        ?before!="" and str_find(w,"-")==0 and str_len(w)>1 and w!="--"{^str_join([before,w]," ")}
+        before=""
+        ?python(n) or one_of(" perl ruby node nodejs deno lua luajit ",n){before=n}
+      }
+    }
+  }
+  ^""
+}
 f/check(text:S,issues:L[S],names:L[S])>L[S]/io{
   errs:=[]
   lines:=str_split(text,"\n")
-  %h~["Summary","Measured","Merge with main","Limits","Issues","Test plan"]{
+  %h~["Summary","Measured","Assembly","Merge with main","Limits","Issues","Test plan"]{
     re:=str_concat("^#+\\s*",str_lower(h))
     ?h=="Limits"{re="^#+\\s*(limits?|l[ií]mites?)\\b"}
     found:=false
     %l~lines{?heading(l) and has(re,str_trim(l)){found=true}}
-    ?found==false{errs=push(errs,str_join(["no section ## ",h," (see .github/pull_request_template.md)"],""))}
+    ?found==false{errs=push(errs,str_join(["no section ## ",h," (see .github/pull_request_template.md)"],""))}:{?h=="Assembly"{%e~assembly(section(lines,re)){errs=push(errs,e)}}}
   }
   marked:=items(lines)
   ?len(marked)==0{errs=push(errs,"no checklist: one line per criterion, - [x] met or - [ ] not met, with its evidence")}
@@ -151,6 +252,10 @@ f/check(text:S,issues:L[S],names:L[S])>L[S]/io{
   n:=0
   %l~lines{
     n=n+1
+    ?after(str_lower(answer(l)),"rival:")=="-"{
+      f:=foreign(l)
+      ?f!=""{errs=push(errs,str_join(["line ",str_int(n),": ",f," is a script of another language. Probes, generators and scripts are written in .lyn, also outside the repo (rule 2 of CONTRIBUTING.md)"],""))}
+    }
     ?bar==false and has("(\\b100\\s*%|\\bterminad[oa]\\b|\\b1:1\\b|\\bclone?\\b|\\bit is safe\\b|\\bes seguro\\b|\\ball done\\b)",l) and has("\\b(not|never|no|nunca|sin|ni)\\b",l)==false{
       errs=push(errs,str_join(["line ",str_int(n),": bare claim without a named bar: ",str_slice(str_trim(l),0,100)],""))
     }

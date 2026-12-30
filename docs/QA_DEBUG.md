@@ -309,6 +309,16 @@ that is made when somebody asks for its names a few times. Of two with the same 
 
 ## Scripts in Lyn, not Python
 
+No `.py` is used to work on Lyn, inside the repo or outside the repo (rule 2 of [CONTRIBUTING.md](../CONTRIBUTING.md)). A probe, a generator or a
+measure in `/tmp` is a `.lyn` file. `lyn rigor` refuses a body that names such a script:
+
+```text
+FAIL line 2: /tmp/lync/tp/know.py is a script of another language. Probes, generators and scripts are written in .lyn, also outside the repo (rule 2 of CONTRIBUTING.md)
+```
+
+Only a line that begins with `Rival:`, for the same program in another language that Lyn is measured against, may name one.
+`tests/dogfood/no_python.lyn` printed `no python: 0 wrong`.
+
 `src/host/x86_64/text.S` adds what scripts need: `str_find`, `str_count`, `str_replace`,
 `str_split`, `str_join`, `str_trim`, `str_lower`, `str_upper`, `args`, `exit`,
 `file_exists`, `list_dir`, and `proc_run(argv, stdin)`, which starts a program without a
@@ -484,4 +494,9 @@ When it ends the program: `lyn: internal error: signal 11 (in fn app.load) at ap
 optimizer may put a function inside of who calls it, and then the message names that one: `LYN_OPT=0` gives all of them. It never leaves a core file.
 
 `tests/dogfood/only_lyn.lyn` fails when a file in another language appears or grows, shell
-included, or when our assembly starts one more foreign program. Its lists are debt: they only shrink.
+included and in `.github` too, when a `.lyn` file starts the interpreter of another language, or when our assembly starts one more foreign program. Its lists are debt: they only shrink.
+
+**Lyn first** (rule 2 of [CONTRIBUTING.md](../CONTRIBUTING.md), #1210). `lyn rigor pr.md` wants a section `## Assembly` with `None.`, `Necessary:` and why, or
+`Moved to Lyn:` and what moved, with `Removed:` and the assembly that went. `tests/dogfood/assembly_inventory.lyn` holds [ASSEMBLY.md](ASSEMBLY.md) to the `.S` files that are there. It reads the words only: whether assembly was necessary is for who reviews. A body without that section printed
+`FAIL no section ## Assembly (see .github/pull_request_template.md)`. `tests/dogfood/lyn_first.lyn` looks at the pages that carry the rule and printed
+`lyn first: 0 missing`.

@@ -6,14 +6,16 @@ test and debug). Every agent and every model works the same way, with the same b
 ## The steps of a change
 
 1. **An issue first.** It has the form of [.github/ISSUE_TEMPLATE/issue.md](.github/ISSUE_TEMPLATE/issue.md): Problem, Reproduction,
-   Actual, Expected, Proposal, Acceptance criteria (a checklist), Out of scope, Depends on. An agent writes the issue and opens it only
+   Actual, Expected, Proposal, Assembly, Acceptance criteria (a checklist), Out of scope, Depends on. An agent writes the issue and opens it only
    after a person says yes, unless the person asked for it.
 2. **A branch from `main`, for one theme.** `git fetch origin && git switch -c fix/NAME origin/main`. One issue, or a few issues of one
    theme; never five things that do not go together. Never on top of another pull request. Never a commit on `main`.
 3. **The bench before:** in a tree of `main`, `lyn bench --save --base /tmp/base.txt`.
 4. **A test that fails before the change.** It goes in `tests/`, with `// expect:` lines (see docs/QA_DEBUG.md). Run it against `main`
    and keep what it printed: it has to fail there. One line at its top says what went wrong and which issue it is.
-5. **The change.** Only `.lyn` and our own `.S` (rule 2). General, never for one product (rule 3).
+5. **The change.** Lyn first: write it in `.lyn`. Our own `.S` only when it is necessary, and only for the part that needs it. What can
+   move from assembly to Lyn moves, and is removed from its `.S` file in the same change (rule 2, docs/ASSEMBLY.md). General, never for one product (rule 3).
+   Probes, generators and scripts are `.lyn` too, also outside the repo: no `.py` and no `python3 -c` (rule 2).
 6. **The docs, in the same commit.** After each pull request, and after each change inside that pull request, the existing `.md` pages
    the change touches are updated. Each example in them is run, and what it printed is pasted: numbers and line numbers come from the
    output, never from memory.
@@ -48,6 +50,8 @@ test and debug). Every agent and every model works the same way, with the same b
   needs hardware or a service that is not here, or another issue has to land first. "It is a lot of work" is not a reason.
 - **Beyond**: a bug found on the way is fixed in the same change, with its test, and said as extra. The edge cases a reviewer would try
   (empty, wrong, very long, unicode, a second run) are tested without being asked.
+- **Necessary assembly**: one of the three cases of rule 2 of CONTRIBUTING.md, said under `## Assembly` as `Necessary:` and the reason.
+  A fix inside `gc.S`, `fe.S` or `jit.S` is one while that piece cannot move. A new command, tool or library is not.
 - **A claim** ("faster", "the same", "fixed", "safe", "100%") comes with the command that shows it, or a line that begins with `Bar:` and
   names what was measured. What was not tried is said too.
 
@@ -77,6 +81,7 @@ Short and selective, never short by leaving evidence out. In the language of the
 ```
 Bar: the criteria of #N: met | not met (which)
 Per criterion: [x] / [ ] and its evidence
+Assembly: none | necessary, and why | moved to Lyn, what, and the assembly removed
 Beyond: the extra fixes and edge cases, each with its test
 Gates: qa N of N · bench · fails before / passes after
 Limits: broken here, or Blocked: why not now

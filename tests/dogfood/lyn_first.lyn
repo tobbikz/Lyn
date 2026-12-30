@@ -1,0 +1,87 @@
+// expect: lyn first: 0 missing
+// #1210: the rules sent new work to assembly. New work goes in .lyn, assembly only when necessary, and what can move to Lyn moves.
+m/lyn_first
+i/proc
+i/sys
+
+f/need(text:S,piece:S,where:S,bad:I)>I/io{
+  ?str_contains(text,piece)==false{
+    print(str_join(["missing in",where,":",piece]," "))
+    ^bad+1
+  }
+  ^bad
+}
+f/no(text:S,piece:S,where:S,bad:I)>I/io{
+  ?str_contains(text,piece){
+    print(str_join(["still in",where,":",piece]," "))
+    ^bad+1
+  }
+  ^bad
+}
+f/body(section:S)>S{
+  ^str_join(["## Summary","The writer lost the last line.","- [x] the file ends with a line end: tests/cmd/w.lyn",
+    "## Measured","The test fails on main and passes after the change. lyn qa: 310 of 310. lyn bench --compare: noise.",
+    section,
+    "## Merge with main","main merged in.","## Limits","None.","## Issues","#12 is closed by this PR.","## Test plan","lyn qa"],"\n")
+}
+f/rigor(d:S,section:S)>L[S]/io,fs{
+  p:=sys.join(d,"pr.md")
+  w:=write_file(p,body(section))
+  ^proc.run([sys.full("/proc/self/exe"),"rigor",p],[],"",20000)
+}
+f/takes(d:S,section:S,bad:I)>I/io,fs{
+  r:=rigor(d,section)
+  ?get(r,0)!="0"{print(str_join(["rigor refused",section,get(r,1)]," ")) ^bad+1}
+  ^bad
+}
+f/refuses(d:S,section:S,bad:I)>I/io,fs{
+  r:=rigor(d,section)
+  ?get(r,0)!="1" or str_contains(get(r,1),"## Assembly")==false{print(str_join(["rigor took",section,get(r,1)]," ")) ^bad+1}
+  ^bad
+}
+
+f/main()>U/io,fs{
+  root:=env_get("LYN_ROOT")
+  ?root==""{root=env_get("PWD")}
+  bad:=0
+  how:=read_file(sys.join(root,"CONTRIBUTING.md"))
+  %piece~["**Lyn first.**","Assembly is necessary only when","What can move from assembly to Lyn moves","#1210","#863","What moves to Lyn is removed from assembly","docs/ASSEMBLY.md"]{bad=need(how,piece,"CONTRIBUTING.md",bad)}
+  %page~["AGENTS.md","docs/contributions/README.md","docs/agents/README.md","docs/core/README.md","docs/ROADMAP.md","docs/QA_DEBUG.md","src/README.md","src/front/README.md","src/host/README.md","src/lang/README.md"]{
+    bad=need(read_file(sys.join(root,page)),"Lyn first",page,bad)
+  }
+  bad=no(read_file(sys.join(root,"src/front/README.md")),"A change of the front goes in `fe.S`.","src/front/README.md",bad)
+  c:=read_file(sys.join(root,"docs/contributions/README.md"))
+  bad=no(c,"A new piece of the language goes in `jit.S`.","docs/contributions/README.md",bad)
+  bad=no(c,"What needs a system call or speed goes in assembly","docs/contributions/README.md",bad)
+  a:=read_file(sys.join(root,"docs/agents/README.md"))
+  bad=no(a,"primitives in assembly HostCall","docs/agents/README.md",bad)
+  bad=no(a,"HostCall and `.S` are for primitives.","docs/agents/README.md",bad)
+  bad=need(read_file(sys.join(root,".github/ISSUE_TEMPLATE/issue.md")),"## Assembly",".github/ISSUE_TEMPLATE/issue.md",bad)
+  bad=need(read_file(sys.join(root,".github/pull_request_template.md")),"## Assembly",".github/pull_request_template.md",bad)
+
+  d:=sys.own_tmp(str_concat("lyn_first_",str_int(sys.pid())))
+  bad=takes(d,"## Assembly\nNone.",bad)
+  bad=takes(d,"## Assembly\n- Necessary: `gc.S` reads the registers of the caller, and Lyn has no way to.",bad)
+  bad=takes(d,"## Assembly\nMoved to Lyn: `fmt.S`, 687 lines, now `tools/cmd/fmt.lyn`. Removed: `src/front/x86_64/fmt.S`.",bad)
+  bad=refuses(d,"## Assembly\nMoved to Lyn: `fmt.S`, now `tools/cmd/fmt.lyn`.",bad)
+  bad=refuses(d,"## Assembly\nMoved to Lyn: `fmt.S`. Removed:  ",bad)
+  bad=refuses(d,"## Assembly\nMoved to Lyn: `fmt.S`\nNecessary: gc.S, removed: nothing",bad)
+  bad=takes(d,"## Assembly\n- Moved to Lyn: `fmt.S`\n- **Removed:** `fmt.S`",bad)
+  bad=refuses(d,"## Assembly\nMoved to Lyn: fmt.S. Removed: WHICH ASSEMBLY WENT",bad)
+  bad=refuses(d,"",bad)
+  bad=refuses(d,"## Assembly\n",bad)
+  bad=refuses(d,"## Assembly\nIt was easier.",bad)
+  bad=refuses(d,"## Assembly\nNecessary:",bad)
+  bad=refuses(d,"## Assembly\nNone.\nNecessary: the collector.",bad)
+  bad=takes(d,"## Assembly\n- **Necessary:** the fault is in `gc.S`,\n  and the collector cannot move yet.\n- Moved to Lyn: `fmt.S`, removed: fmt.S",bad)
+  bad=takes(d,"## Assembly\r\nNone.\r\n",bad)
+  bad=refuses(d,"## Assembly\nMoved to Lyn:  ",bad)
+  bad=refuses(d,"## Assembly\nNonetheless",bad)
+  bad=refuses(d,"## Assembly\n- Necessary: WHICH FILE, AND WHY IT CANNOT BE IN LYN (rule 2 of CONTRIBUTING.md)",bad)
+  form:=read_file(sys.join(root,".github/pull_request_template.md"))
+  from:=str_find(form,"## Assembly")
+  to:=str_find(form,"## Merge with main")
+  ?from>=0 and to>from{bad=refuses(d,str_slice(form,from,to),bad)}:{bad=bad+1 print("the form has no ## Assembly before ## Merge with main")}
+  ?sys.remove_tree(d)==false{bad=bad+1 print("the temporary folder stayed")}
+  print(str_join(["lyn first:",str_int(bad),"missing"]," "))
+}
