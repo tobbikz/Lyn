@@ -1,8 +1,12 @@
 m/capsule
 i/sys
-/// Time capsules in the code (docs/CAPSULE.md): a line `/// capsule YYYY-MM-DD REASON`. The day a test uses is --date, or $LYN_DATE,
-/// or the day of the clock here. A capsule that has come is a notice. A day that is no day, or no reason, is wrong.
+/// Time capsules in the code (docs/CAPSULE.md): a line `/// @capsule YYYY-MM-DD REASON`.
+/// The marker cannot collide with an ordinary doc comment that begins `/// capsule `.
+/// The day a test uses is --date, or $LYN_DATE, or the day of the clock here.
+/// A capsule that has come is a notice. A day that is no day, or no reason, is wrong.
+/// An invalid LYN_DATE is an error: it does not hide notices.
 
+.f/mark()>S{^str_join(["/","/","/"," @capsule "],"")}
 .f/today(given:S)>L[S]/io{
   ?given!=""{^[given,"--date"]}
   d:=env_get("LYN_DATE")
@@ -48,22 +52,20 @@ f/whole(s:S)>I{
   ?n==1{^"in 1 day"}
   ^str_join(["in ",str_int(n)," days"],"")
 }
-/// a note of a capsule: the line after leading spaces begins with the three slashes, then capsule. A day that is no day is still a note, and is wrong
 .f/note(line:S)>B{
-  t:=str_trim(line)
-  p:=str_join(["/","/","/"," capsule "],"")
-  ^str_find(t,p)==0
+  t:=str_trim(str_replace(line,"\r",""))
+  ^str_find(t,mark())==0
 }
-/// each capsule of a text: "date\tline\treason". A note with no day is date ""
+/// each capsule of a text: date, line, reason, parted by \x1f so a tab in the reason stays
 .f/of_text(text:S)>L[S]{
   out:=[]
   ln:=0
+  sep:="\x1f"
   %raw~str_split(text,"\n"){
     ln=ln+1
     ?note(raw){
-      t:=str_trim(raw)
-      p:=str_join(["/","/","/"," capsule "],"")
-      rest:=str_trim(str_slice(t,str_len(p),str_len(t)))
+      t:=str_trim(str_replace(raw,"\r",""))
+      rest:=str_trim(str_slice(t,str_len(mark()),str_len(t)))
       date:=rest
       reason:=""
       sp:=str_find(rest," ")
@@ -72,7 +74,7 @@ f/whole(s:S)>I{
         reason=str_trim(str_slice(rest,sp+1,str_len(rest)))
       }
       ?rest==""{date=""}
-      out=push(out,str_join([date,str_int(ln),reason],"\t"))
+      out=push(out,str_join([date,str_int(ln),reason],sep))
     }
   }
   ^out
@@ -81,3 +83,4 @@ f/whole(s:S)>I{
   ?sys.there(path)==false{^[]}
   ^of_text(read_file(path))
 }
+.f/part(c:S,i:I)>S{^get(str_split(c,"\x1f"),i)}

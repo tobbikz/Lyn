@@ -1,20 +1,39 @@
 m/capsule_cmd
 i/sys
 i/capsule
-/// capsule: [--date YYYY-MM-DD] PATH..   every capsule note under the files and folders, by date, with what is left
+/// capsule: [--date YYYY-MM-DD] [--] PATH..   every `/// @capsule` note under the files and folders, by date, with what is left
 ///                                       (docs/CAPSULE.md). The day is --date, or $LYN_DATE, or the day of the clock here
 /// A capsule that has come is a notice, not an error, here and in lyn --check. A date that is no day, or no reason, ends with 1
 f/inside(p:Tn[S])>V[S,path]{
   assert(p!="" and str_contains(p,"/../")==false)
   ^p
 }
-f/lyn_files(path:S)>L[S]/io,fs{
+f/seen_has(xs:L[S],x:S)>B{
+  %y~xs{?y==x{^true}}
+  ^false
+}
+f/lyn_files(path:S,seen:L[S])>L[S]/io,fs{
+  look:=sys.look(path,false)
+  ?get(look,0)==3{
+    full:=sys.full(path)
+    ?seen_has(seen,full){^[]}
+    ^lyn_files(full,seen)
+  }
   ?sys.is_dir(path)==false{^[path]}
+  full:=sys.full(path)
+  ?seen_has(seen,full){^[]}
+  seen2:=push(seen,full)
   out:=[]
-  %n~sys.names_in(path){
+  here:=inside(path)
+  %n~sys.names_in(here){
     ?n!="." and n!=".." and n!=".git" and n!="target"{
       p:=inside(sys.join(path,n))
-      ?sys.is_dir(p){%q~lyn_files(p){out=push(out,q)}}:{
+      ?sys.is_dir(p) or get(sys.look(p,false),0)==3{
+        %q~lyn_files(p,seen2){
+          out=push(out,q)
+          ?seen_has(seen2,sys.full(q))==false{seen2=push(seen2,sys.full(q))}
+        }
+      }:{
         ?str_len(n)>4 and str_slice(n,str_len(n)-4,str_len(n))==".lyn"{out=push(out,p)}
       }
     }
@@ -44,38 +63,41 @@ f/main()>U/io,fs{
   given:=""
   paths:=[]
   i:=0
+  dashdash:=false
   @i<len(a){
     x:=get(a,i)
-    ?x=="--date"{
-      ?i+1>=len(a){r=sys.fail("capsule: --date needs YYYY-MM-DD")}
-      given=get(a,i+1)
-      i=i+1
-    }:{
-      ?str_find(x,"-")==0 and x!="--"{r=sys.fail(str_concat("capsule: unknown option ",x))}
-      paths=push(paths,x)
+    ?dashdash==false and x=="--"{dashdash=true}:{
+      ?dashdash==false and x=="--date"{
+        ?i+1>=len(a){r=sys.fail("capsule: --date needs YYYY-MM-DD")}
+        given=get(a,i+1)
+        i=i+1
+      }:{
+        ?dashdash==false and str_find(x,"-")==0{r=sys.fail(str_concat("capsule: unknown option ",x))}
+        paths=push(paths,x)
+      }
     }
     i=i+1
   }
-  ?len(paths)==0{r=sys.fail("usage: lyn capsule [--date YYYY-MM-DD] PATH..")}
+  ?len(paths)==0{r=sys.fail("usage: lyn capsule [--date YYYY-MM-DD] [--] PATH..")}
   td:=capsule.today(given)
   now:=capsule.day_of(get(td,0))
   ?now<0-999999{r=sys.fail(str_join(["capsule: the day ",get(td,0)," (",get(td,1),") is not a day: YYYY-MM-DD"],""))}
   all:=[]
   %p~paths{
     ?sys.there(p)==false{r=sys.fail(str_concat("capsule: there is nothing at ",p))}
-    %f~lyn_files(p){
-      %c~capsule.of_file(f){
-        q:=str_split(c,"\t")
-        n:=get(q,1)
+    %f~lyn_files(p,[]){
+      vf:=inside(f)
+      %c~capsule.of_file(vf){
+        n:=capsule.part(c,1)
         @str_len(n)<9{n=str_concat("0",n)}
-        all=push(all,str_join([get(q,0),f,n,get(q,2)],"\t"))
+        all=push(all,str_join([capsule.part(c,0),f,n,capsule.part(c,2)],"\x1f"))
       }
     }
   }
   come:=0
   wrong:=0
   %c~sorted(all){
-    q:=str_split(c,"\t")
+    q:=str_split(c,"\x1f")
     date:=get(q,0)
     at:=str_join([get(q,1),":",str_int(sys.number(get(q,2)))],"")
     reason:=get(q,3)

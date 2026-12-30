@@ -1,21 +1,17 @@
 m/save
 i/sys
 /// A save that keeps a version (docs/SAVE.md, #990). The file is the version on the first line and the text after it.
-/// put takes a lock of the file, reads the version, and writes only when it is the one that was read to be changed.
-/// Two processes that save at once lose no change: the later one is an error that shows both values.
+/// put takes a lock, reads the version, and writes beside the file then renames, only when the version is the one that was read.
+/// A conflict is an Err that shows both values. A program can handle it. An empty file, or one without a version header, is an error.
 
-f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
-f/ci(n:S,a:L)>I/io,ffi{^ffi_int(ffi_sym(0,n),a)}
-
-.f/lock_of(path:S)>S{^str_concat(path,".lock")}
-/// the version and the text of the file: [version, text]. A file that is not there is version 0 and empty text
-.f/read(path:S)>L[S]/io,fs{
-  ?sys.there(path)==false{^["0",""]}
-  lines:=str_split(read_file(path),"\n")
-  v:=get(lines,0)
-  t:=""
-  ?len(lines)>1{t=str_join(rest(lines),"\n")}
-  ^[v,t]
+f/header(v:S)>B{
+  ?v=="" or str_len(v)>18{^false}
+  i:=0
+  @i<str_len(v){
+    ?str_contains("0123456789",str_slice(v,i,i+1))==false{^false}
+    i=i+1
+  }
+  ^true
 }
 f/rest(xs:L[S])>L[S]{
   out:=[]
@@ -26,37 +22,54 @@ f/rest(xs:L[S])>L[S]{
   }
   ^out
 }
-f/hold(path:S)>I/io,fs,ffi{
-  fd:=sys.create(lock_of(path),1)
-  ?fd<0{r:=sys.fail(str_concat("save: cannot lock ",path))}
-  k:=ci("flock",[fd,2])
-  ?k<0{
-    z:=sys.close(fd)
-    r:=sys.fail(str_concat("save: cannot lock ",path))
-  }
-  ^fd
+/// [version, text]. A file that is not there is version 0. An empty file or a missing header is an Err
+.f/read(path:S)>Result[L[S],S]/io,fs{
+  ?sys.there(path)==false{^Ok(["0",""])}
+  text:=read_file(path)
+  ?text==""{^Err(str_concat("save: ",str_concat(path," is empty and has no version")))}
+  lines:=str_split(text,"\n")
+  v:=get(lines,0)
+  ?header(v)==false{^Err(str_join(["save: ",path," has no version on its first line"],""))}
+  t:=""
+  ?len(lines)>1{t=str_join(rest(lines),"\n")}
+  ^Ok([v,t])
 }
-f/drop(fd:I)>I/io,ffi{
-  k:=ci("flock",[fd,8])
-  ^sys.close(fd)
-}
-/// save text only when the file is still at version want. Gives the new version, or stops with both values
-.f/put(path:S,want:I,text:S)>I/io,fs,ffi{
-  fd:=hold(path)
-  have:=0
-  old:=""
+.f/version(path:S)>Result[I,S]/io,fs{
   g:=read(path)
-  have=sys.number(get(g,0))
-  old=get(g,1)
-  ?have!=want{
-    z:=drop(fd)
-    r:=sys.line(str_join(["save: the file is",str_int(have),"and the save is",str_int(want)]," "))
-    r=sys.line(str_join(["old",old]," "))
-    r=sys.line(str_join(["new",text]," "))
-    exit(1)
+  #g{
+    Err(e)>{^Err(e)}
+    Ok(v)>{^Ok(sys.number(get(v,0)))}
   }
-  next:=have+1
-  w:=write_file(path,str_join([str_int(next),text],"\n"))
-  z:=drop(fd)
-  ^next
+  ^Err("save: cannot read")
+}
+/// save text only when the file is still at version want. Ok of the new version, or Err with both values
+.f/put(path:S,want:I,text:S)>Result[I,S]/io,fs{
+  fd:=sys.lock(path)
+  ?fd<0{^Err(str_concat("save: cannot lock ",path))}
+  g:=read(path)
+  #g{
+    Err(e)>{
+      z:=sys.unlock(fd)
+      ^Err(e)
+    }
+    Ok(pair)>{
+      have:=sys.number(get(pair,0))
+      old:=get(pair,1)
+      ?have!=want{
+        z:=sys.unlock(fd)
+        ^Err(str_join(["save: the file is ",str_int(have)," and the save is ",str_int(want),"\nthe file has ",old,"\nthis save has ",text],""))
+      }
+      next:=have+1
+      tmp:=str_concat(path,".new")
+      w:=write_file(tmp,str_join([str_int(next),text],"\n"))
+      ?sys.rename(tmp,path)==false{
+        z:=sys.unlock(fd)
+        ^Err(str_concat("save: cannot rename onto ",path))
+      }
+      z:=sys.unlock(fd)
+      ^Ok(next)
+    }
+  }
+  z:=sys.unlock(fd)
+  ^Err("save: cannot write")
 }

@@ -1,7 +1,7 @@
 m/conf_cmd
 i/sys
 i/conf
-/// conf: PROGRAM        check the configuration files named by the conf notes of PROGRAM against their records
+/// conf: PROGRAM        check the configuration files named by the @conf notes of PROGRAM against their records
 f/okpath(p:Tn[S])>V[S,path]{
   assert(p!="" and str_contains(p,"/../")==false)
   ^p
@@ -16,6 +16,7 @@ f/main()>U/io,fs{
   r:=0
   a:=args()
   ?len(a)<1{r=sys.fail("conf: PROGRAM")}
+  ?len(a)>1{r=sys.fail("conf: extra arguments")}
   prog:=get(a,0)
   ?sys.there(prog)==false{r=sys.fail(str_concat("conf: ",prog))}
   pt:=read_file(prog)
@@ -25,16 +26,21 @@ f/main()>U/io,fs{
   n:=0
   %note~ns{
     q:=str_split(note,"\t")
-    file:=okpath(beside(prog,get(q,0)))
-    rec:=get(q,1)
-    n=n+1
-    ?sys.there(file)==false{
-      r=sys.line(str_concat(file,": it is not there"))
+    ?str_find(note,"!\t")==0{
+      r=sys.line(str_join([prog,":",get(q,1),": ",get(q,2)],""))
       bad=bad+1
     }:{
-      %e~conf.check(pt,prog,rec,read_file(file),file){
-        r=sys.line(e)
+      file:=okpath(beside(prog,get(q,0)))
+      rec:=get(q,1)
+      n=n+1
+      ?sys.there(file)==false{
+        r=sys.line(str_concat(file,": it is not there"))
         bad=bad+1
+      }:{
+        %e~conf.check(pt,prog,rec,read_file(file),file){
+          r=sys.line(e)
+          bad=bad+1
+        }
       }
     }
   }

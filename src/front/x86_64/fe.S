@@ -11244,104 +11244,30 @@ lx_kinds:				/* each byte: 8 letter or digit, 1024 letter, 2048 digit */
 	.fill	133, 2, 0
 	.text
 
-/* lyn --check FILE: when FILE or a module beside it has a capsule or a conf note, run tools/aftercheck.lyn.
-   Ordinary --check only reads FILE (and those modules) looking for the notes, and starts nothing. */
+/* lyn --check FILE: when a loaded module has a marker, run tools/aftercheck.lyn.
+   The compiler already has every loaded path in `loaded`. Ordinary --check starts nothing.
+   --check is the compiler, not a --alone program: aftercheck.lyn is read from LYN_ROOT, as tools/cmd is.
+   It is not one of im_tools (fetch, markup, gui). If it is not on disk, --check fails. */
 	.section	.rodata.str1.1
 .Lck_r:		.string	"r"
-.Lck_cap:	.string	"/// capsule "
-.Lck_cnf:	.string	"/// conf "
-.Lck_i:		.string	"i/"
-.Lck_lyn:	.string	".lyn"
+.Lck_cap:	.string	"/// @capsule "
+.Lck_cnf:	.string	"/// @conf "
 .Lck_tool:	.string	"/tools/aftercheck.lyn"
 .Lck_exe:	.string	"/proc/self/exe"
-.Lck_fmt:	.string	"%s/%s.lyn"
+.Lck_miss:	.string	"lyn: --check: cannot start tools/aftercheck.lyn\n"
+.Lck_fork:	.string	"lyn: --check: cannot start the check of capsules and configuration\n"
 	.text
-	.type	check_line, @function
-/* rsi=line > eax 1 when the line, after spaces, is a capsule or conf note */
-check_line:
-	movzbl	(%rsi), %eax
-.Lckl_sp:
-	cmpb	$32, %al
-	je	.Lckl_adv
-	cmpb	$9, %al
-	jne	.Lckl_cap
-.Lckl_adv:
-	addq	$1, %rsi
-	movzbl	(%rsi), %eax
-	jmp	.Lckl_sp
-.Lckl_cap:
-	movq	%rsi, %rdi
-	leaq	.Lck_cap(%rip), %rsi
-	movl	$12, %edx
-	pushq	%rdi
-	call	strncmp@PLT
-	popq	%rdi
-	testl	%eax, %eax
-	jne	.Lckl_cnf
-	movl	$1, %eax
-	ret
-.Lckl_cnf:
-	movq	%rdi, %rsi
-	movq	%rsi, %rdi
-	leaq	.Lck_cnf(%rip), %rsi
-	movl	$9, %edx
-	pushq	%rdi
-	call	strncmp@PLT
-	popq	%rdi
-	testl	%eax, %eax
-	jne	.Lckl_no
-	addq	$9, %rdi
-	cmpb	$0, (%rdi)
-	je	.Lckl_no
-	cmpb	$10, (%rdi)
-	je	.Lckl_no
-	/* two words: a space after the first */
-	jmp	.Lckl_word
-.Lckl_word:
-	movzbl	(%rdi), %eax
-	testb	%al, %al
-	je	.Lckl_no
-	cmpb	$10, %al
-	je	.Lckl_no
-	cmpb	$32, %al
-	je	.Lckl_w2
-	addq	$1, %rdi
-	jmp	.Lckl_word
-.Lckl_w2:
-	addq	$1, %rdi
-	movzbl	(%rdi), %eax
-	cmpb	$32, %al
-	je	.Lckl_w2
-	testb	%al, %al
-	je	.Lckl_no
-	cmpb	$10, %al
-	je	.Lckl_no
-	movl	$1, %eax
-	ret
-.Lckl_no:
-	xorl	%eax, %eax
-	ret
-	.size	check_line, .-check_line
-
-	.type	check_need_file, @function
-/* rdi=path, esi=depth > eax 1 when this file or a module beside it has a note */
-check_need_file:
-	pushq	%rbp
+	.type	check_file_has, @function
+/* rdi=path > eax 1 when the file has a capsule or conf marker */
+check_file_has:
 	pushq	%rbx
 	pushq	%r12
 	pushq	%r13
-	pushq	%r14
-	pushq	%r15
-	subq	$264, %rsp
 	movq	%rdi, %r12
-	movl	%esi, %r13d
-	cmpl	$8, %r13d
-	jg	.Lcnf_no
-	movq	%r12, %rdi
 	leaq	.Lck_r(%rip), %rsi
 	call	fopen@PLT
 	testq	%rax, %rax
-	je	.Lcnf_no
+	je	.Lcfh_yes
 	movq	%rax, %rbx
 	movq	%rbx, %rdi
 	xorl	%esi, %esi
@@ -11349,193 +11275,101 @@ check_need_file:
 	call	fseek@PLT
 	movq	%rbx, %rdi
 	call	ftell@PLT
-	movq	%rax, %r14
-	cmpq	$0, %r14
-	jle	.Lcnf_close
-	cmpq	$16777216, %r14
-	jg	.Lcnf_close
+	movq	%rax, %r13
+	cmpq	$0, %r13
+	jle	.Lcfh_close0
+	cmpq	$16777216, %r13
+	jg	.Lcfh_close1
 	movq	%rbx, %rdi
 	xorl	%esi, %esi
 	xorl	%edx, %edx
 	call	fseek@PLT
-	leaq	1(%r14), %rdi
+	leaq	1(%r13), %rdi
 	call	malloc@PLT
 	testq	%rax, %rax
-	je	.Lcnf_close
-	movq	%rax, %rbp
-	movq	%rbp, %rdi
-	movq	%r14, %rsi
+	je	.Lcfh_close1
+	movq	%rax, %r12
+	movq	%r12, %rdi
+	movq	%r13, %rsi
 	movl	$1, %edx
 	movq	%rbx, %rcx
 	call	fread@PLT
-	movb	$0, (%rbp,%r14)
+	movb	$0, (%r12,%r13)
 	movq	%rbx, %rdi
 	call	fclose@PLT
-	movq	%rbp, %r15
-.Lcnf_line:
-	cmpb	$0, (%r15)
-	je	.Lcnf_free0
-	movq	%r15, %rsi
-	call	check_line
-	testl	%eax, %eax
-	jne	.Lcnf_yes
-	/* i/NAME : look beside this file */
-	movq	%r15, %rsi
-.Lcnf_sp:
-	movzbl	(%rsi), %eax
-	cmpb	$32, %al
-	je	.Lcnf_spa
-	cmpb	$9, %al
-	jne	.Lcnf_i
-.Lcnf_spa:
-	addq	$1, %rsi
-	jmp	.Lcnf_sp
-.Lcnf_i:
-	cmpb	$105, (%rsi)
-	jne	.Lcnf_next
-	cmpb	$47, 1(%rsi)
-	jne	.Lcnf_next
-	addq	$2, %rsi
-	xorl	%ecx, %ecx
-.Lcnf_nm:
-	movzbl	(%rsi,%rcx), %eax
-	cmpb	$97, %al
-	jb	.Lcnf_nmd
-	cmpb	$122, %al
-	jbe	.Lcnf_nmk
-	cmpb	$65, %al
-	jb	.Lcnf_nmd
-	cmpb	$90, %al
-	jbe	.Lcnf_nmk
-.Lcnf_nmd:
-	cmpb	$48, %al
-	jb	.Lcnf_nme
-	cmpb	$57, %al
-	jbe	.Lcnf_nmk
-	cmpb	$95, %al
-	jne	.Lcnf_nme
-.Lcnf_nmk:
-	movb	%al, 8(%rsp,%rcx)
-	addl	$1, %ecx
-	cmpl	$200, %ecx
-	jl	.Lcnf_nm
-.Lcnf_nme:
-	testl	%ecx, %ecx
-	je	.Lcnf_next
-	movb	$0, 8(%rsp,%rcx)
-	movl	%ecx, 4(%rsp)
-	/* build dir/name.lyn in a small buffer on the stack of malloc */
-	movl	$4096, %edi
-	call	malloc@PLT
-	testq	%rax, %rax
-	je	.Lcnf_next
-	movq	%rax, 208(%rsp)
 	movq	%r12, %rdi
-	call	strlen@PLT
-	movq	%rax, %rdx
-	movq	%r12, %rsi
-.Lcnf_sl:
-	testq	%rdx, %rdx
-	je	.Lcnf_nod
-	cmpb	$47, -1(%rsi,%rdx)
-	je	.Lcnf_cut
-	subq	$1, %rdx
-	jmp	.Lcnf_sl
-.Lcnf_cut:
-	movq	%rdx, 216(%rsp)
-	movq	208(%rsp), %rdi
-	movq	%r12, %rsi
-	call	memcpy@PLT
-	movq	208(%rsp), %rdi
-	movq	216(%rsp), %rdx
-	movb	$0, (%rdi,%rdx)
-	jmp	.Lcnf_cat
-.Lcnf_nod:
-	movq	208(%rsp), %rdi
-	movb	$0, (%rdi)
-.Lcnf_cat:
-	movq	208(%rsp), %rdi
-	call	strlen@PLT
-	movq	208(%rsp), %rdi
-	addq	%rax, %rdi
-	leaq	8(%rsp), %rsi
-	xorl	%ecx, %ecx
-.Lcnf_cp:
-	movzbl	(%rsi,%rcx), %eax
-	testb	%al, %al
-	je	.Lcnf_cpe
-	movb	%al, (%rdi,%rcx)
-	addl	$1, %ecx
-	jmp	.Lcnf_cp
-.Lcnf_cpe:
-	movb	$46, (%rdi,%rcx)
-	movb	$108, 1(%rdi,%rcx)
-	movb	$121, 2(%rdi,%rcx)
-	movb	$110, 3(%rdi,%rcx)
-	movb	$0, 4(%rdi,%rcx)
-	movq	208(%rsp), %rdi
-	leaq	.Lck_r(%rip), %rsi
-	call	fopen@PLT
+	leaq	.Lck_cap(%rip), %rsi
+	call	strstr@PLT
 	testq	%rax, %rax
-	je	.Lcnf_nof
-	movq	%rax, %rdi
-	call	fclose@PLT
-	movq	208(%rsp), %rdi
-	leal	1(%r13d), %esi
-	call	check_need_file
-	movl	%eax, %r14d
-	movq	208(%rsp), %rdi
-	call	free@PLT
-	testl	%r14d, %r14d
-	jne	.Lcnf_yes
-	jmp	.Lcnf_next
-.Lcnf_nof:
-	movq	208(%rsp), %rdi
-	call	free@PLT
-.Lcnf_next:
-	movq	%r15, %rdi
-	movl	$10, %esi
-	call	strchr@PLT
+	jne	.Lcfh_free1
+	movq	%r12, %rdi
+	leaq	.Lck_cnf(%rip), %rsi
+	call	strstr@PLT
 	testq	%rax, %rax
-	je	.Lcnf_free0
-	leaq	1(%rax), %r15
-	jmp	.Lcnf_line
-.Lcnf_yes:
-	movq	%rbp, %rdi
+	jne	.Lcfh_free1
+	movq	%r12, %rdi
+	call	free@PLT
+	xorl	%eax, %eax
+	jmp	.Lcfh_out
+.Lcfh_free1:
+	movq	%r12, %rdi
 	call	free@PLT
 	movl	$1, %eax
-	jmp	.Lcnf_out
-.Lcnf_free0:
-	movq	%rbp, %rdi
-	call	free@PLT
-.Lcnf_no:
-	xorl	%eax, %eax
-	jmp	.Lcnf_out
-.Lcnf_close:
+	jmp	.Lcfh_out
+.Lcfh_close0:
 	movq	%rbx, %rdi
 	call	fclose@PLT
 	xorl	%eax, %eax
-.Lcnf_out:
-	addq	$264, %rsp
-	popq	%r15
-	popq	%r14
+	jmp	.Lcfh_out
+.Lcfh_close1:
+	movq	%rbx, %rdi
+	call	fclose@PLT
+.Lcfh_yes:
+	movl	$1, %eax
+.Lcfh_out:
 	popq	%r13
 	popq	%r12
 	popq	%rbx
-	popq	%rbp
 	ret
-	.size	check_need_file, .-check_need_file
+	.size	check_file_has, .-check_file_has
+
+	.type	check_need, @function
+/* > eax 1 when a loaded module has a marker */
+check_need:
+	pushq	%rbx
+	pushq	%r12
+	xorl	%ebx, %ebx
+.Lcn_loop:
+	cmpl	nloaded(%rip), %ebx
+	jge	.Lcn_no
+	movq	loaded(%rip), %rax
+	movslq	%ebx, %r12
+	movq	(%rax,%r12,8), %rdi
+	call	check_file_has
+	testl	%eax, %eax
+	jne	.Lcn_yes
+	addl	$1, %ebx
+	jmp	.Lcn_loop
+.Lcn_yes:
+	movl	$1, %eax
+	jmp	.Lcn_out
+.Lcn_no:
+	xorl	%eax, %eax
+.Lcn_out:
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	check_need, .-check_need
 
 	.globl	check_after
 	.type	check_after, @function
-/* rdi=FILE > eax 0 go on, 1 stop: checked said an error */
+/* rdi=FILE > eax 0 go on, 1 stop */
 check_after:
 	pushq	%rbx
 	pushq	%r12
 	subq	$8232, %rsp
 	movq	%rdi, %r12
-	xorl	%esi, %esi
-	call	check_need_file
+	call	check_need
 	testl	%eax, %eax
 	je	.Lca_ok
 	leaq	.Lck_exe(%rip), %rdi
@@ -11543,7 +11377,7 @@ check_after:
 	movl	$4095, %edx
 	call	readlink@PLT
 	cmpq	$0, %rax
-	jle	.Lca_ok
+	jle	.Lca_fail_miss
 	movb	$0, (%rsp,%rax)
 	call	lyn_root
 	movq	%rax, %rsi
@@ -11552,9 +11386,16 @@ check_after:
 	leaq	4096(%rsp), %rdi
 	leaq	.Lck_tool(%rip), %rsi
 	call	strcat@PLT
+	leaq	4096(%rsp), %rdi
+	leaq	.Lck_r(%rip), %rsi
+	call	fopen@PLT
+	testq	%rax, %rax
+	je	.Lca_fail_miss
+	movq	%rax, %rdi
+	call	fclose@PLT
 	call	fork@PLT
 	testl	%eax, %eax
-	js	.Lca_ok
+	js	.Lca_fail_fork
 	je	.Lca_child
 	movl	%eax, %ebx
 	leaq	8208(%rsp), %rsi
@@ -11580,6 +11421,15 @@ check_after:
 	call	execv@PLT
 	movl	$127, %edi
 	call	_exit@PLT
+.Lca_fail_miss:
+	leaq	.Lck_miss(%rip), %rdi
+	movq	stderr(%rip), %rsi
+	call	fputs@PLT
+	jmp	.Lca_bad
+.Lca_fail_fork:
+	leaq	.Lck_fork(%rip), %rdi
+	movq	stderr(%rip), %rsi
+	call	fputs@PLT
 .Lca_bad:
 	movl	$1, %eax
 	jmp	.Lca_end
@@ -11591,4 +11441,3 @@ check_after:
 	popq	%rbx
 	ret
 	.size	check_after, .-check_after
-

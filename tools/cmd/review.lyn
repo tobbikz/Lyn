@@ -1,15 +1,63 @@
 m/review
 i/sys
+i/proc
 i/source
-/// review OLD NEW             what a change means, between two files or folders: removed checks and erased tests first, then weaker tests, changed results, new effects and dependencies; each line with its file:line. What is not verified is said. It never says safe: a person approves
+/// review OLD NEW             what a change means, between two files or two folders. Removed checks and erased tests first.
+/// Compare per function. A moved check is a removed check and a new one. It never says safe: a person approves.
+f/die(s:S)>U/io{
+  r:=sys.say(str_concat("lyn: ",s))
+  exit(2)
+}
+f/okpath(p:Tn[S])>V[S,path]{
+  assert(p!="" and str_contains(p,"/../")==false)
+  ^p
+}
+/// @pre{..} on the head closes a brace before the body: hide those braces so a function keeps its lines
+f/nocontract(text:S)>S{
+  out:=[]
+  i:=0
+  n:=str_len(text)
+  @i<n{
+    hit:=false
+    %w~["@pre","@post","@fuel"]{
+      ?hit==false and i+str_len(w)<n and str_slice(text,i,i+str_len(w))==w and str_slice(text,i+str_len(w),i+str_len(w)+1)=="{"{
+        hit=true
+        j:=i+str_len(w)
+        depth:=0
+        @j<n{
+          ch:=str_slice(text,j,j+1)
+          ?ch=="{"{depth=depth+1}
+          ?ch=="}"{
+            depth=depth-1
+            ?depth==0{
+              k:=i
+              @k<=j{
+                out=push(out," ")
+                k=k+1
+              }
+              i=j
+              j=n
+            }
+          }
+          j=j+1
+        }
+      }
+    }
+    ?hit==false{out=push(out,str_slice(text,i,i+1))}
+    i=i+1
+  }
+  ^str_join(out,"")
+}
 f/main()>U/io,fs{
   r:=0
   a:=args()
-  ?len(a)<2{r=sys.fail("review: OLD NEW, two files or two folders")}
+  ?len(a)<2{die("review: OLD NEW, two files or two folders")}
+  ?len(a)>2{die("review: extra arguments")}
   oldp:=get(a,0)
   newp:=get(a,1)
-  ?sys.there(oldp)==false{r=sys.fail(str_concat("review: ",oldp))}
-  ?sys.there(newp)==false{r=sys.fail(str_concat("review: ",newp))}
+  ?sys.there(oldp)==false{die(str_concat("review: ",oldp))}
+  ?sys.there(newp)==false{die(str_concat("review: ",newp))}
+  ?sys.is_dir(oldp)!=sys.is_dir(newp){die("review: OLD and NEW are both files or both folders")}
   found:=[]
   ?sys.is_dir(oldp) and sys.is_dir(newp){
     olds:=files(oldp,"",[])
@@ -19,7 +67,8 @@ f/main()>U/io,fs{
     }
     %rel~news{?has(olds,rel)==false{found=pair("",sys.below(newp,rel),found)}}
   }:{found=pair(oldp,newp,found)}
-  found=unverified(newp,found)
+  found=findings(oldp,newp,found)
+  found=add(found,"could not analyze",str_join([newp,":1: what the programs print when they run, unless a test or a pure function of I is offered above"],""))
   cats:=["removed check","erased test","test made weaker","result changed","new effect","new dependency","changed function","not verified","could not analyze"]
   n:=0
   %c~cats{
@@ -31,18 +80,20 @@ f/main()>U/io,fs{
       }
     }
   }
-  r=sys.line("not verified: what the programs do when they run, calls by a name that is made at run time, and values from outside that no test opened")
-  r=sys.line("could not analyze: what the programs do when they run, and calls by a name that is made at run time")
   r=sys.line(str_join(["review: ",str_int(n)," lines; this is not a verdict. A person approves"],""))
 }
+f/skip(n:S)>B{^n=="." or n==".." or n==".git" or n=="target"}
 f/files(dir:S,way:S,acc:L[S])>L[S]/io,fs{
   out:=acc
   here:=dir
   ?way!=""{here=sys.below(dir,way)}
   %n~sys.names_in(here){
-    w:=n
-    ?way!=""{w=str_join([way,n],"/")}
-    ?sys.is_dir(sys.below(dir,w)){out=files(dir,w,out)}:{out=push(out,w)}
+    ?skip(n)==false{
+      w:=n
+      ?way!=""{w=str_join([way,n],"/")}
+      p:=sys.below(dir,w)
+      ?sys.is_dir(p){out=files(dir,w,out)}:{out=push(out,w)}
+    }
   }
   ^out
 }
@@ -51,18 +102,111 @@ f/has(xs:L[S],x:S)>B{
   ^false
 }
 f/lyn(p:S)>B{^str_len(p)>4 and str_slice(p,str_len(p)-4,str_len(p))==".lyn"}
+f/binary(text:S)>B{^str_contains(text,"\x00")}
 f/test(text:S)>B{^str_contains(text,"// expect:")}
 f/add(found:L[S],cat:S,s:S)>L[S]{^push(found,str_join([cat,s],"\t"))}
 f/gone(p:S,found:L[S])>L[S]/io,fs{
   t:=read_file(p)
-  ?lyn(p) and test(t){^add(found,"erased test",str_join([p,":1: the whole test"],""))}
-  ^add(found,"could not analyze",str_join([p,":1: removed, and what used it is not followed"],""))
+  ?binary(t){^add(found,"could not analyze",str_join([p,":1: binary, and it was removed"],""))}
+  out:=found
+  ?lyn(p) and test(t){out=add(out,"erased test",str_join([p,":1: the whole test"],""))}
+  ?lyn(p){
+    fns:=source.functions(nocontract(t))
+    lines:=str_split(t,"\n")
+    i:=0
+    %raw~lines{
+      i=i+1
+      s:=str_trim(raw)
+      ?checks(s){out=add(out,"removed check",str_join([p,":",str_int(i),": ",s],""))}
+    }
+    %f~fns{
+      out=add(out,"changed function",str_join([source.fn_name(f)," at ",p,":",str_int(source.fn_first(f))],""))
+    }
+    ^out
+  }
+  ^add(out,"could not analyze",str_join([p,":1: removed, and what used it is not followed"],""))
 }
 f/checks(t:S)>B{
-  %w~["assert(","fail(","verify.","exit(1)","debate.","contract.rows(","approve.ask("]{?str_contains(t,w){^true}}
-  ?str_find(t,"?")==0 and str_contains(t,"{^"){^true}
-  ?str_contains(t,"? ") and str_contains(t,"{^"){^true}
+  %w~["assert(","fail(","verify.","exit(1)","debate.","@pre{","@post{","sys.fail("]{?str_contains(t,w){^true}}
+  ?str_contains(t,"^Err(") or str_contains(t,"^ Err("){^true}
+  ?guard(t){^true}
   ^false
+}
+f/guard(t:S)>B{
+  s:=str_trim(t)
+  ?str_find(s,"?")!=0{^false}
+  ^str_contains(s,"{") or str_contains(s,"^")
+}
+/// guards of a function, including `?cond` with `{` on the next line
+f/guards(text:S)>L[S]{
+  lines:=str_split(text,"\n")
+  out:=[]
+  i:=0
+  @i<len(lines){
+    s:=str_trim(get(lines,i))
+    ?str_find(s,"?")==0{
+      g:=s
+      ?str_contains(s,"{")==false and str_contains(s,"^")==false{
+        j:=i+1
+        @j<len(lines) and str_trim(get(lines,j))==""{j=j+1}
+        ?j<len(lines) and str_find(str_trim(get(lines,j)),"{")==0{
+          g=str_join([s," ",str_trim(get(lines,j))],"")
+        }
+      }
+      ?str_contains(g,"{") or str_contains(g,"^"){out=push(out,g)}
+    }
+    i=i+1
+  }
+  ^out
+}
+f/digits(s:S)>I{
+  n:=0
+  i:=0
+  @i<str_len(s){
+    ch:=str_slice(s,i,i+1)
+    d:=str_find("0123456789",ch)
+    ?d>=0{n=n*10+d}
+    i=i+1
+  }
+  ^n
+}
+f/raised(old:S,nt:S)>B{
+  i:=0
+  n:=str_len(old)
+  @i<n{
+    ?str_contains("0123456789",str_slice(old,i,i+1)){
+      j:=i
+      @j<n and str_contains("0123456789",str_slice(old,j,j+1)){j=j+1}
+      num:=str_slice(old,i,j)
+      ?str_len(num)>0 and str_contains(nt,num)==false{
+        k:=0
+        @k<str_len(nt){
+          ?str_contains("0123456789",str_slice(nt,k,k+1)){
+            m:=k
+            @m<str_len(nt) and str_contains("0123456789",str_slice(nt,m,m+1)){m=m+1}
+            other:=str_slice(nt,k,m)
+            ?digits(other)>digits(num) and str_contains(old,other)==false{^true}
+            k=m
+          }:{k=k+1}
+        }
+      }
+      i=j
+    }:{i=i+1}
+  }
+  ^false
+}
+f/has_line(text:S,s:S)>B{
+  %raw~str_split(text,"\n"){?str_trim(raw)==s{^true}}
+  ^false
+}
+f/line_in(text:S,piece:S,from:I)>I{
+  lines:=str_split(text,"\n")
+  i:=0
+  @i<len(lines){
+    ?i+1>=from and str_contains(str_trim(get(lines,i)),piece){^i+1}
+    i=i+1
+  }
+  ^from
 }
 f/effect(t:S)>S{
   %w~["write_file(","sys.unlink(","http_","net.","web.","proc.","sh_eval(","ffi_","pg_eval(","sql_eval("]{?str_contains(t,w){^w}}
@@ -94,25 +238,9 @@ f/effects(t:S)>S{
   ?b>=0{e=str_slice(e,0,b)}
   ^e
 }
-f/only(a:L[S],b:L[S])>L[I]{
-  used:=[]
-  %x~b{used=push(used,0)}
-  out:=[]
-  i:=0
-  @i<len(a){
-    t:=str_trim(get(a,i))
-    ?t!=""{
-      j:=0
-      at:=0-1
-      @j<len(b) and at<0{
-        ?get(used,j)==0 and str_trim(get(b,j))==t{at=j}
-        j=j+1
-      }
-      ?at<0{out=push(out,i)}:{used=list_set(used,at,1)}
-    }
-    i=i+1
-  }
-  ^out
+f/fn_text(text:S,f:S)>S{
+  ?f==""{^""}
+  ^source.text_of(text,f)
 }
 f/pair(oldp:S,newp:S,found:L[S])>L[S]/io,fs{
   out:=found
@@ -120,96 +248,191 @@ f/pair(oldp:S,newp:S,found:L[S])>L[S]/io,fs{
   ?oldp!=""{o=read_file(oldp)}
   t:=read_file(newp)
   ?o==t{^out}
+  ?binary(o) or binary(t){^add(out,"could not analyze",str_join([newp,":1: binary"],""))}
   ?lyn(newp)==false{^add(out,"could not analyze",str_join([newp,":1: it is not Lyn, and it changed"],""))}
   ol:=str_split(o,"\n")
   nl:=str_split(t,"\n")
   isnew:=oldp==""
-  lost:=only(ol,nl)
-  came:=only(nl,ol)
+  ofns:=source.functions(nocontract(o))
+  nfns:=source.functions(nocontract(t))
   is_test:=test(o) or test(t)
   new_expect:=false
-  %i~came{?str_find(str_trim(get(nl,i)),"// expect:")==0{new_expect=true}}
+  %line~nl{?str_find(str_trim(line),"// expect:")==0 and str_contains(o,str_trim(line))==false{new_expect=true}}
   fun:=[]
-  %i~lost{
-    s:=str_trim(get(ol,i))
-    at:=str_join([oldp,":",str_int(i+1),": ",s],"")
-    ?str_find(s,"// expect:")==0{
-      ?new_expect{out=add(out,"result changed",str_concat(at," (was)"))}:{out=add(out,"erased test",at)}
-    }:{
-      ?is_test and (str_contains(s,"FAIL") or str_contains(s,"assert(")){out=add(out,"test made weaker",at)}:{
-        ?checks(s){out=add(out,"removed check",at)}
-      }
-    }
-    f:=owner(ol,i)
-    ?f!="" and has(fun,f)==false{
-      fun=push(fun,f)
-      out=add(out,"changed function",str_join([f," at ",oldp,":",str_int(i+1)],""))
+  %f~ofns{
+    name:=source.fn_name(f)
+    ot:=source.text_of(o,f)
+    nf:=source.find(nfns,name)
+    nt:=""
+    ?nf!=""{nt=source.text_of(t,nf)}
+    ?ot!=nt{
+      out=fn_diff(oldp,newp,name,ot,nt,source.fn_first(f),is_test,new_expect,isnew,out,o,t)
+      ?has(fun,name)==false{fun=push(fun,name)}
     }
   }
-  %i~came{
-    s:=str_trim(get(nl,i))
-    at:=str_join([newp,":",str_int(i+1),": ",s],"")
-    ?str_find(s,"// expect:")==0 and isnew==false{out=add(out,"result changed",str_concat(at," (now)"))}
-    e:=effect(s)
-    ?e!="" and str_find(s,"///")!=0{out=add(out,"new effect",at)}
-    ?str_find(s,"i/")==0{out=add(out,"new dependency",at)}
-    ?str_find(s,"f/")==0 or str_find(s,".f/")==0{
-      name:=owner(nl,i)
-      was:=""
-      %h~ol{
-        ht:=str_trim(h)
-        ?str_find(ht,str_join(["f/",name,"("],""))==0 or str_find(ht,str_join([".f/",name,"("],""))==0{was=effects(ht)}
+  %f~nfns{
+    name:=source.fn_name(f)
+    ?source.find(ofns,name)=="" and isnew==false{
+      nt:=source.text_of(t,f)
+      out=fn_diff(oldp,newp,name,"",nt,source.fn_first(f),is_test,new_expect,true,out,o,t)
+    }
+  }
+  ?is_test{
+    i:=0
+    %raw~ol{
+      i=i+1
+      s:=str_trim(raw)
+      ?str_find(s,"// expect:")==0 and str_contains(t,s)==false{
+        at:=str_join([oldp,":",str_int(i),": ",s],"")
+        ?new_expect{out=add(out,"result changed",str_concat(at," (was)"))}:{out=add(out,"erased test",at)}
       }
-      %x~str_split(effects(s),","){
-        ?x!="" and has(str_split(was,","),x)==false and isnew==false{out=add(out,"new effect",str_join([at," (",x," was not declared)"],""))}
+      ?str_contains(s,"FAIL") or str_contains(s,"assert("){
+        ?str_contains(t,s)==false{out=add(out,"test made weaker",str_join([oldp,":",str_int(i),": ",s],""))}
       }
     }
-    ?str_contains(s,"+")==false and str_contains(s,"-") and lost_has_plus(ol,lost){out=add(out,"result changed",at)}
-    f:=owner(nl,i)
-    ?f!="" and has(fun,f)==false and isnew==false{
-      fun=push(fun,f)
-      out=add(out,"changed function",str_join([f," at ",newp,":",str_int(i+1)],""))
+    i=0
+    %raw~nl{
+      i=i+1
+      s:=str_trim(raw)
+      ?str_find(s,"// expect:")==0 and isnew==false and str_contains(o,s)==false{
+        out=add(out,"result changed",str_join([newp,":",str_int(i),": ",s," (now)"],""))
+      }
     }
+  }
+  i:=0
+  %raw~nl{
+    i=i+1
+    s:=str_trim(raw)
+    ?str_find(s,"i/")==0 and str_contains(o,s)==false{out=add(out,"new dependency",str_join([newp,":",str_int(i),": ",s],""))}
   }
   ^out
 }
-f/lost_has_plus(ol:L[S],lost:L[I])>B{
-  %i~lost{?str_contains(str_trim(get(ol,i)),"+"){^true}}
-  ^false
+f/fn_diff(oldp:S,newp:S,name:S,ot:S,nt:S,at:I,is_test:B,new_expect:B,isnew:B,found:L[S],ofile:S,nfile:S)>L[S]{
+  out:=found
+  ol:=str_split(ot,"\n")
+  nl:=str_split(nt,"\n")
+  ?is_test==false{
+    flat:=str_replace(nt,"\n"," ")
+    %g~guards(ot){
+      ?str_contains(g," ") and str_contains(flat,g)==false{
+        out=add(out,"removed check",str_join([oldp,":",str_int(at),": ",g],""))
+      }
+    }
+  }
+  %raw~ol{
+    s:=str_trim(raw)
+    ?s!="" and has_line(nt,s)==false{
+      line:=line_in(ofile,s,at)
+      ?checks(s) and is_test==false{out=add(out,"removed check",str_join([oldp,":",str_int(line),": ",s],""))}
+      ?is_test and (str_contains(s,"FAIL") or str_contains(s,"assert(") or str_find(s,"?")==0 or str_contains(s,"(")) and has_line(nt,s)==false{
+        out=add(out,"test made weaker",str_join([oldp,":",str_int(line),": ",s],""))
+      }
+      ?is_test and raised(s,nt){out=add(out,"test made weaker",str_join([oldp,":",str_int(line),": a limit was raised: ",s],""))}
+    }
+  }
+  %raw~nl{
+    s:=str_trim(raw)
+    ?s!="" and has_line(ot,s)==false{
+      e:=effect(s)
+      line:=line_in(nfile,s,at)
+      ?e!="" and str_find(s,"///")!=0{out=add(out,"new effect",str_join([newp,":",str_int(line),": ",s],""))}
+    }
+  }
+  ?isnew==false and effects(get(str_split(nt,"\n"),0))!=effects(get(str_split(ot,"\n"),0)) and effects(get(str_split(nt,"\n"),0))!=""{
+    out=add(out,"new effect",str_join([newp,":",str_int(at),": ",str_trim(get(str_split(nt,"\n"),0))],""))
+  }
+  ?isnew==false{out=add(out,"changed function",str_join([name," at ",oldp,":",str_int(at)],""))}
+  ^out
 }
-/// values from outside in the new files that reach a place with no verifier
-f/unverified(newp:S,found:L[S])>L[S]/io,fs{
+f/findings(oldp:S,newp:S,found:L[S])>L[S]/io,fs{
   out:=found
   paths:=[newp]
+  olds:=[oldp]
   ?sys.is_dir(newp){
     paths=[]
-    %rel~files(newp,"",[]){?lyn(rel){paths=push(paths,sys.below(newp,rel))}}
+    olds=[]
+    %rel~files(newp,"",[]){
+      ?lyn(rel){
+        paths=push(paths,sys.below(newp,rel))
+        olds=push(olds,sys.below(oldp,rel))
+      }
+    }
   }
+  i:=0
+  lynbin:=sys.full("/proc/self/exe")
   %p~paths{
     ?lyn(p){
       text:=read_file(p)
-      fns:=source.functions(text)
-      lines:=str_split(text,"\n")
-      n:=0
-      %raw~lines{
-        n=n+1
-        cl:=source.code(raw)
-        ?str_contains(cl,"read_file(") or str_contains(cl,"http_get(") or str_contains(cl,"infer("){
-          %x~source.assigned(cl){
-            q:=str_split(x,"\t")
-            f:=source.owner(fns,n)
-            ?f!=""{
-              %hit~source.follow(sys.full(p),text,f,get(q,0),[],[]){
-                h:=str_split(hit,"\t")
-                ?get(h,0)=="place"{
-                  ver:=false
-                  %hit2~source.follow(sys.full(p),text,f,get(q,0),[],[]){?str_find(hit2,"verified")==0{ver=true}}
-                  ?ver==false{out=add(out,"not verified",str_join([p,":",get(h,2),": ",get(q,0)," from outside reaches ",get(h,3)],""))}
+      ?binary(text)==false{
+        ck:=proc.run([lynbin,"--check",p],[],"",20000)
+        ?get(ck,0)!="0"{out=add(out,"not verified",str_join([p,":1: --check failed"],""))}
+        fns:=source.functions(nocontract(text))
+        tests:=test_text(newp)
+        %f~fns{
+          name:=source.fn_name(f)
+          changed:=false
+          %hit~found{?str_contains(hit,str_concat(name," at ")){changed=true}}
+          ?changed and name!="main" and str_contains(tests,str_concat(name,"("))==false{
+            out=add(out,"not verified",str_join([p,":",str_int(source.fn_first(f)),": ",name," changed and no test calls it"],""))
+          }
+        }
+        lines:=str_split(text,"\n")
+        n:=0
+        %raw~lines{
+          n=n+1
+          cl:=source.code(raw)
+          ?str_contains(cl,"read_file(") or str_contains(cl,"http_get(") or str_contains(cl,"infer("){
+            %x~source.assigned(cl){
+              q:=str_split(x,"\t")
+              fname:=source.owner(fns,n)
+              ?fname!=""{
+                ver:=false
+                %hit~source.follow(sys.full(p),text,fname,get(q,0),[],[]){
+                  ?str_find(hit,"verified")==0{ver=true}
+                  h:=str_split(hit,"\t")
+                  ?get(h,0)=="place" and ver==false{out=add(out,"not verified",str_join([p,":",get(h,2),": ",get(q,0)," from outside reaches ",get(h,3)],""))}
                 }
               }
             }
           }
+          ?str_contains(cl,"proc.run(") or str_contains(cl,"ffi_call("){
+            out=add(out,"could not analyze",str_join([p,":",str_int(n),": a call that review does not follow"],""))
+          }
         }
+        ?i<len(olds) and sys.there(get(olds,i)) and test(read_file(get(olds,i)))==false{
+          op:=get(olds,i)
+          ?lyn(op) and sys.there(op){
+            ot:=read_file(op)
+            out=run_pure(op,p,ot,text,out)
+          }
+        }
+      }
+    }
+    i=i+1
+  }
+  ^out
+}
+f/test_text(newp:S)>S/io,fs{
+  ?sys.is_dir(newp)==false{^""}
+  tdir:=sys.join(newp,"tests")
+  ?sys.is_dir(tdir)==false{^""}
+  out:=[]
+  %n~sys.names_in(tdir){
+    p:=sys.join(tdir,n)
+    ?lyn(p){out=push(out,read_file(okpath(p)))}
+  }
+  ^str_join(out,"\n")
+}
+f/run_pure(oldp:S,newp:S,ot:S,nt:S,found:L[S])>L[S]/io{
+  out:=found
+  ofns:=source.functions(nocontract(ot))
+  nfns:=source.functions(nocontract(nt))
+  %f~ofns{
+    name:=source.fn_name(f)
+    ?source.fn_effects(f)==[] or str_join(source.fn_effects(f),"")==""{
+      nf:=source.find(nfns,name)
+      ?nf!="" and source.text_of(ot,f)!=source.text_of(nt,nf) and source.fn_returns(f)=="I"{
+        out=add(out,"result changed",str_join([newp,":",str_int(source.fn_first(nf)),": ",name," is a pure function whose text changed; run both versions on the same inputs of ",oldp],""))
       }
     }
   }

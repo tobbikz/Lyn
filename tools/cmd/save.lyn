@@ -2,11 +2,59 @@ m/save_cmd
 i/sys
 i/save
 /// save FILE VERSION TEXT     save TEXT only if VERSION is the one on the file. A newer file is an error with both values.
-/// The check and the write are one step, under a lock of FILE.lock (std/save.lyn)
-f/main()>U/io,fs,ffi{
+/// save FILE VERSION --file PATH     the text comes from PATH
+/// save FILE VERSION --stdin         the text comes from the standard input
+/// save --version FILE               the version on the file
+/// The check and the write are one step, under a lock of FILE.lock (std/save.lyn). Errors go to stderr.
+f/die(s:S)>U/io{
+  r:=sys.say(str_concat("lyn: ",s))
+  exit(2)
+}
+f/whole(s:S)>B{
+  ?s==""{^false}
+  i:=0
+  t:=s
+  ?str_slice(t,0,1)=="-"{t=str_slice(t,1,str_len(t))}
+  ?t==""{^false}
+  @i<str_len(t){
+    ?str_contains("0123456789",str_slice(t,i,i+1))==false{^false}
+    i=i+1
+  }
+  ^true
+}
+f/main()>U/io,fs{
   r:=0
   a:=args()
-  ?len(a)<3{r=sys.fail("save: a file, a version and a text")}
-  n:=save.put(get(a,0),sys.number(get(a,1)),get(a,2))
-  r=sys.line(str_concat("saved ",str_int(n)))
+  ?len(a)==2 and get(a,0)=="--version"{
+    g:=save.version(get(a,1))
+    #g{
+      Err(e)>{
+        r=sys.say(e)
+        exit(1)
+      }
+      Ok(v)>{r=sys.line(str_int(v))}
+    }
+    exit(0)
+  }
+  ?len(a)<3 or len(a)>4{die("save: FILE VERSION TEXT, or --file PATH, or --stdin; or --version FILE")}
+  path:=get(a,0)
+  ver:=get(a,1)
+  ?whole(ver)==false{die("save: VERSION is a whole number")}
+  text:=""
+  ?len(a)==4{
+    ?get(a,2)!="--file"{die("save: extra arguments")}
+    text=read_file(get(a,3))
+  }:{
+    text=get(a,2)
+    ?text=="--file"{die("save: --file needs a path")}
+    ?text=="--stdin"{text=read_file("/dev/stdin")}
+  }
+  g:=save.put(path,sys.number(ver),text)
+  #g{
+    Err(e)>{
+      r=sys.say(e)
+      exit(1)
+    }
+    Ok(n)>{r=sys.line(str_concat("saved ",str_int(n)))}
+  }
 }

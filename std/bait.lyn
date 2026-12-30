@@ -2,18 +2,26 @@ m/bait
 i/sys
 i/proc
 i/source
-/// What a program calls in a run of `lyn bait` (docs/BAIT.md). In its copy, each call that takes text out of the program, or makes a number
-/// of a text, goes through here with its place first. Each one does what it did, unless $LYN_BAIT_DRY is set: then writes and requests
-/// are not done. When the text has the bait ($LYN_BAIT) it says so, with the place, in the file that $LYN_TRACE names.
+i/num
+/// What a program calls in a run of `lyn bait` (docs/BAIT.md). Each call that takes text out of the program, or makes a number
+/// of a text, goes through here with its place first. $LYN_BAIT_DRY skips writes, deletes and requests.
+/// When the text has the bait ($LYN_BAIT) it says so, with the place, in the file that $LYN_TRACE names.
 
 .f/mark()>S{^"\x1elyn-bait\t"}
-f/alnum(ch:S)>B{
-  ?ch==""{^false}
-  ^str_contains("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_",ch)
+f/digit(ch:S)>B{^ch!="" and str_contains("0123456789",ch)}
+f/numeric(v:S)>B{
+  ?v==""{^false}
+  i:=0
+  @i<str_len(v){
+    ?digit(str_slice(v,i,i+1))==false{^false}
+    i=i+1
+  }
+  ^true
 }
-/// the bait as a whole: 4242 is not found inside 14242
+/// 4242 is not found inside 14242. Text bait is found inside a longer word: user_zed holds zed
 .f/holds(s:S,v:S)>B{
   ?v=="" or str_contains(s,v)==false{^false}
+  ?numeric(v)==false{^true}
   n:=str_len(s)
   m:=str_len(v)
   i:=0
@@ -21,8 +29,8 @@ f/alnum(ch:S)>B{
     ?str_slice(s,i,i+m)==v{
       before:=true
       after:=true
-      ?i>0 and alnum(str_slice(s,i-1,i)) and alnum(str_slice(v,0,1)){before=false}
-      ?i+m<n and alnum(str_slice(s,i+m,i+m+1)) and alnum(str_slice(v,m-1,m)){after=false}
+      ?i>0 and digit(str_slice(s,i-1,i)){before=false}
+      ?i+m<n and digit(str_slice(s,i+m,i+m+1)){after=false}
       ?before and after{^true}
     }
     i=i+1
@@ -39,31 +47,58 @@ f/seen(kind:S,at:S,what:S,s:S)>I/io{
   ^0
 }
 .f/enter(name:S)>I/io{^source.enter(name)}
+.f/take(name:S,s:S)>I/io{
+  ?has(s){^source.note(str_join(["got",name],"\t"))}
+  ^0
+}
+.f/take_rows(name:S,xs:L[S])>I/io{
+  %x~xs{?has(x){r:=source.note(str_join(["got",name],"\t"))}}
+  ^0
+}
+.f/cut()>I/io{
+  ^sys.put(str_join(["\n",mark(),"cut\n"],""))
+}
+.f/s_keep(at:S,xs:L)>L/io{^xs}
+.f/s_field(at:S,s:S)>S/io{
+  ?has(s){r:=seen("count",at,"rows",s)}
+  ^s
+}
 .f/at(where:S)>I/io{
   r:=source.note(str_concat("at\t",where))
   ^sys.put(str_join(["\n",mark(),where,"\n"],""))
 }
-.f/s_len(at:S,xs:L[S])>I/io{
+.f/s_len(at:S,xs:L)>I/io{
   n:=len(xs)
-  %x~xs{?has(x){r:=seen("count",at,"len",x)}}
   ^n
+}
+.f/s_rows(at:S,xs:L[S])>L[S]/io{
+  %x~xs{?has(x){r:=seen("count",at,"rows",x)}}
+  ^xs
 }
 .f/s_str_len(at:S,s:S)>I/io{
   ?has(s){r:=seen("count",at,"str_len",s)}
   ^str_len(s)
 }
-
+f/redir(p:S)>S/io{
+  from:=env_get("LYN_BAIT_FROM")
+  to:=env_get("LYN_BAIT_TO")
+  ?from=="" or to==""{^p}
+  ?p==from or sys.full(p)==from{^to}
+  ^p
+}
 .f/s_read_file(at:S,p:S)>Tn[S]/io,fs{
-  t:=read_file(p)
-  r:=seen("in",at,str_concat("read_file ",p),t)
+  q:=redir(p)
+  t:=read_file(q)
+  r:=seen("in",at,str_concat("read_file ",q),t)
   ^t
 }
 .f/s_sys_lines(at:S,paths:L[S])>L[S]/io{
-  ls:=sys.lines(paths)
-  r:=seen("in",at,str_concat("sys.lines ",str_join(paths," ")),str_join(ls,"\n"))
+  np:=[]
+  %p~paths{np=push(np,redir(p))}
+  ls:=sys.lines(np)
+  r:=seen("in",at,str_concat("sys.lines ",str_join(np," ")),str_join(ls,"\n"))
   ^ls
 }
-
 .f/s_sys_int(at:S,s:S)>Option[I]/io{
   r:=seen("number",at,"sys.int",s)
   ^sys.int(s)
@@ -84,7 +119,14 @@ f/seen(kind:S,at:S,what:S,s:S)>I/io{
   r:=seen("number",at,"num.float",s)
   ^sys.float(s)
 }
-
+.f/s_num_int_or(at:S,s:S,otherwise:I)>I/io{
+  r:=seen("number",at,"num.int_or",s)
+  ^num.int_or(s,otherwise)
+}
+.f/s_num_float_or(at:S,s:S,otherwise:F)>F/io{
+  r:=seen("number",at,"num.float_or",s)
+  ^num.float_or(s,otherwise)
+}
 .f/s_write_file(at:S,p:S,s:S)>S/io,fs{
   r:=seen("left",at,str_concat("write_file ",p),str_join([p,s],"\n"))
   ?dry(){^p}
@@ -100,7 +142,23 @@ f/seen(kind:S,at:S,what:S,s:S)>I/io{
 }
 .f/s_sys_put(at:S,s:S)>I/io{
   r:=seen("left",at,"sys.put",s)
-  ^sys.put(s)
+  n:=sys.put(s)
+  z:=cut()
+  ^n
+}
+.f/s_sys_fail(at:S,s:S)>I/io{
+  r:=seen("left",at,"sys.fail",s)
+  ^sys.fail(s)
+}
+.f/s_sys_unlink(at:S,p:S)>B/io{
+  r:=seen("left",at,str_concat("sys.unlink ",p),p)
+  ?dry(){^true}
+  ^sys.unlink(p)
+}
+.f/s_sys_rename(at:S,a:S,b:S)>B/io{
+  r:=seen("left",at,str_concat("sys.rename ",a),str_join([a,b]," "))
+  ?dry(){^true}
+  ^sys.rename(a,b)
 }
 .f/s_http_get(at:S,url:S)>Tn[S]/io,net{
   r:=seen("left",at,str_concat("http_get ",url),url)
@@ -126,4 +184,9 @@ f/seen(kind:S,at:S,what:S,s:S)>I/io{
   r:=seen("other",at,str_concat("proc.run_quiet ",get(argv,0)),str_join([str_join(argv," "),str_join(env," "),input],"\n"))
   ?dry(){^["0",""]}
   ^proc.run_quiet(argv,env,input,ms)
+}
+.f/s_sys_mkdir(at:S,p:S)>I/io{
+  r:=seen("left",at,str_concat("sys.mkdir ",p),p)
+  ?dry(){^0}
+  ^sys.mkdir(p)
 }

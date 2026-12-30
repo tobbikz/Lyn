@@ -7,7 +7,11 @@ i/bait
 ///   runs a copy of PROGRAM and of the modules it takes, watched, and says each place where the false value VALUE left: the function,
 ///   the line, how, and the way it came (docs/BAIT.md). --dry does not write files or send requests. A text with the bait that is made
 ///   a number, or a count of rows that hold it, gets a notice. It ends with 1 when the bait left, 0 when not, 2 when it could not run.
-f/out_calls()>L[S]{^["sys.line","sys.say","sys.put","sys.int","sys.float","sys.number","num.int","num.float","sys.lines","proc.run","proc.run_quiet"]}
+f/die(s:S)>U/io{
+  r:=sys.say(str_concat("lyn: ",s))
+  exit(2)
+}
+f/out_calls()>L[S]{^["sys.line","sys.say","sys.put","sys.fail","sys.int","sys.float","sys.number","num.int","num.float","num.int_or","num.float_or","sys.lines","sys.unlink","sys.rename","sys.mkdir","proc.run","proc.run_quiet"]}
 f/close_of(cl:S,k:I)>I{
   depth:=0
   i:=k
@@ -52,6 +56,15 @@ f/watch_dotted(text:S)>S{
             arg:=str_trim(str_slice(cl,j+1,c))
             ?c>0 and str_find(arg,"\"")!=0{edits=push(edits,str_join([str_int(i),str_int(j+1),str_join(["bait.s_len(",at,","],"")],"\x1f"))}
           }
+          ?w=="sys.unlink"{
+            edits=push(edits,str_join([str_int(i),str_int(j+1),str_join(["bait.s_sys_unlink(",at,","],"")],"\x1f"))
+          }
+          ?w=="sys.rename"{
+            edits=push(edits,str_join([str_int(i),str_int(j+1),str_join(["bait.s_sys_rename(",at,","],"")],"\x1f"))
+          }
+          ?w=="sys.mkdir"{
+            edits=push(edits,str_join([str_int(i),str_int(j+1),str_join(["bait.s_sys_mkdir(",at,","],"")],"\x1f"))
+          }
           ?w=="str_len"{edits=push(edits,str_join([str_int(i),str_int(j+1),str_join(["bait.s_str_len(",at,","],"")],"\x1f"))}
         }
         i=j
@@ -94,10 +107,129 @@ f/sorted_edits(xs:L[S])>L[S]{
 }
 f/watched(text:S)>S{
   t:=watch_dotted(text)
+  t=wrap_rows(t)
   t=source.swap(t,["read_file","write_file","http_get","sh_eval","sql_eval"],"bait.s_",true)
   t=source.noted(t,"bait")
+  t=take_params(t)
   t=source.with_effects(t,["io"])
   ^source.taking(t,"bait")
+}
+f/take_params(text:S)>S{
+  fns:=source.functions(text)
+  out:=[]
+  ln:=0
+  %raw~str_split(text,"\n"){
+    ln=ln+1
+    t:=raw
+    own:=source.owner(fns,ln)
+    f:=source.find(fns,own)
+    ?f!="" and ln==source.fn_first(f){
+      ps:=source.fn_params(f)
+      ks:=source.fn_types(f)
+      i:=0
+      extra:=""
+      @i<len(ps){
+        ?i<len(ks) and get(ks,i)=="S"{extra=str_join([extra," bait.take(\"",own,"\",",get(ps,i),");"],"")}
+        ?i<len(ks) and get(ks,i)=="L[S]"{extra=str_join([extra," bait.take_rows(\"",own,"\",",get(ps,i),");"],"")}
+        i=i+1
+      }
+      k:=str_find(t,"bait.enter(")
+      ?k>=0 and extra!=""{
+        c:=str_find(str_slice(t,k,str_len(t)),");")
+        ?c>=0{t=str_join([str_slice(t,0,k+c+2),extra,str_slice(t,k+c+2,str_len(t))], "")}
+      }
+    }
+    out=push(out,t)
+    ln=ln
+  }
+  ^str_join(out,"\n")
+}
+f/wrap_rows(text:S)>S{
+  fns:=source.functions(text)
+  out:=[]
+  ln:=0
+  %raw~str_split(text,"\n"){
+    ln=ln+1
+    cl:=source.code(raw)
+    k:=str_find(cl,"%")
+    ?k>=0{
+      til:=str_find(cl,"~")
+      br:=str_find(cl,"{")
+      ?til>k and br>til{
+        name:=str_trim(str_slice(cl,til+1,br))
+        own:=source.owner(fns,ln)
+        f:=source.find(fns,own)
+        kinds:=source.fn_types(f)
+        ps:=source.fn_params(f)
+        is_s:=false
+        i:=0
+        @i<len(ps){
+          ?get(ps,i)==name and i<len(kinds) and get(kinds,i)=="L[S]"{is_s=true}
+          i=i+1
+        }
+        rec:=""
+        ?is_s==false{
+          i=0
+          @i<len(ps){
+            ?get(ps,i)==name and i<len(kinds) and str_find(get(kinds,i),"L[")==0 and get(kinds,i)!="L[S]" and get(kinds,i)!="L[I]" and get(kinds,i)!="L[F]" and get(kinds,i)!="L[B]"{
+              rec=str_slice(get(kinds,i),2,str_len(get(kinds,i))-1)
+            }
+            i=i+1
+          }
+        }
+        ?is_s or str_contains(text,str_concat(name,":=str_split")) or str_contains(text,str_concat(name,":=sys.lines")){
+          at:=str_join(["\"",own,":",str_int(ln),"\""],"")
+          raw=str_join([str_slice(raw,0,til+1),str_join(["bait.s_rows(",at,",",name,")"],""),str_slice(raw,br,str_len(raw))],"")
+        }
+        ?rec!=""{
+          at:=str_join(["\"",own,":",str_int(ln),"\""],"")
+          raw=str_join([str_slice(raw,0,til+1),str_join(["bait.s_keep(",at,",",name,")"],""),str_slice(raw,br,str_len(raw))],"")
+          fields:=s_fields(text,rec)
+          inj:=""
+          item:=str_trim(str_slice(cl,k+1,til))
+          %fd~fields{inj=str_join([inj," bait.s_field(",at,",",item,".",fd,");"],"")}
+          br2:=str_find(raw,"{")
+          ?br2>=0 and inj!=""{raw=str_join([str_slice(raw,0,br2+1),inj,str_slice(raw,br2+1,str_len(raw))], "")}
+        }
+      }
+    }
+    out=push(out,raw)
+  }
+  ^str_join(out,"\n")
+}
+f/s_fields(text:S,rec:S)>L[S]{
+  out:=[]
+  lines:=str_split(text,"\n")
+  i:=0
+  inside:=false
+  @i<len(lines){
+    t:=str_trim(get(lines,i))
+    ?inside==false and (str_find(t,str_join(["r/",rec]," "))==0 or str_find(t,str_join(["r/",rec,"{"],""))==0){inside=true}
+    ?inside{
+      body:=t
+      b:=str_find(body,"{")
+      ?b>=0{body=str_slice(body,b+1,str_len(body))}
+      body=str_replace(str_replace(body,"}",""),","," ")
+      %piece~str_split(body," "){
+        p:=str_trim(piece)
+        k:=str_find(p,":")
+        ?k>0{
+          ft:=str_trim(str_slice(p,k+1,str_len(p)))
+          ?ft=="S"{out=push(out,str_trim(str_slice(p,0,k)))}
+        }
+      }
+      ?str_contains(t,"}"){inside=false}
+    }
+    i=i+1
+  }
+  ^out
+}
+f/unwatched(text:S)>L[S]{
+  out:=[]
+  %w~["ffi_call","ffi_callf","net.dial","net.say","web.fetch","web.save","proc.start","proc.leave","pg_eval","html_write","http.ask"]{
+    ?str_contains(text,w) and source.has(out,w)==false{out=push(out,w)}
+  }
+  ^out
 }
 f/planted(data:S,v:S)>L[S]{
   ls:=str_split(data,"\n")
@@ -173,30 +305,29 @@ f/main()>U/io,fs{
         i=i+1
       }:{
         ?len(rest)==0 and x=="-t" and i+1<len(a){
-          #sys.int(get(a,i+1)){Some(sec)>{ms=sec*1000} None>{r=sys.fail("bait: -t takes seconds")}}
+          #sys.int(get(a,i+1)){Some(sec)>{ms=sec*1000} None>{die("bait: -t takes seconds")}}
           i=i+1
         }:{
-          ?len(rest)==0 and str_find(x,"-")==0{r=sys.fail(str_concat("bait: unknown option ",x))}
+          ?len(rest)==0 and str_find(x,"-")==0{die(str_concat("bait: unknown option ",x))}
           rest=push(rest,x)
         }
       }
     }
     i=i+1
   }
-  ?len(rest)<2{r=sys.fail("usage: lyn bait [--plant DATA] [--dry] [-t SECONDS] VALUE PROGRAM [ARG..]")}
+  ?len(rest)<2{die("usage: lyn bait [--plant DATA] [--dry] [-t SECONDS] VALUE PROGRAM [ARG..]")}
   v:=get(rest,0)
   prog:=get(rest,1)
-  ?v==""{r=sys.fail("bait: the value is empty")}
+  ?v==""{die("bait: the value is empty")}
   ?row==""{row=v}
-  ?bait.holds(row,v)==false and str_contains(row,v)==false{r=sys.fail("bait: the row does not have the value: lyn bait follows the value")}
-  ?row!=v and plant==""{r=sys.fail("bait: --row goes with --plant")}
-  ?file_exists(prog)==false{r=sys.fail(str_concat("bait: there is no program at ",prog))}
+  ?bait.holds(row,v)==false and str_contains(row,v)==false{die("bait: the row does not have the value: lyn bait follows the value")}
+  ?row!=v and plant==""{die("bait: --row goes with --plant")}
+  ?file_exists(prog)==false{die(str_concat("bait: there is no program at ",prog))}
   lyn:=sys.full("/proc/self/exe")
-  box:=sys.own_tmp("lyn_bait")
-  %old~sys.names_in(box){
-    p:=sys.below(box,old)
-    ?sys.is_dir(p){k:=sys.remove_tree(p)}:{g:=sys.unlink(p)}
-  }
+  tmp:=env_get("TMPDIR")
+  ?tmp==""{tmp="/tmp"}
+  box:=sys.join(tmp,str_join(["lyn_bait_",str_int(sys.pid()),"_",str_int(sys.now())],""))
+  mk:=sys.mkdir(box)
   text:=read_file(prog)
   pass:=[]
   pi:=2
@@ -206,12 +337,11 @@ f/main()>U/io,fs{
   }
   copy:=""
   ?plant!=""{
-    ?file_exists(plant)==false{r=sys.fail(str_concat("bait: there is no data at ",plant))}
+    ?file_exists(plant)==false{die(str_concat("bait: there is no data at ",plant))}
     full:=sys.full(plant)
     copy=sys.join(box,str_concat("planted-",sys.base(plant)))
     pl:=planted(read_file(plant),row)
     w:=write_file(copy,get(pl,0))
-    text=rewrite_plant(text,plant,full,copy)
     np:=[]
     %x~pass{
       ?x==plant or x==full{np=push(np,copy)}:{np=push(np,x)}
@@ -220,17 +350,27 @@ f/main()>U/io,fs{
     r=sys.say(str_join(["bait: ",row," is at line ",get(pl,1)," of a copy of ",plant,"; ",plant," is as it was"],""))
   }
   mods:=mods_of(prog,read_file(prog),[prog])
+  ?dry{
+    leftu:=[]
+    %m~mods{
+      %w~unwatched(read_file(m)){?source.has(leftu,w)==false{leftu=push(leftu,w)}}
+    }
+    ?len(leftu)>0{
+      gone:=sys.remove_tree(box)
+      die(str_concat("bait: --dry cannot run: effectful calls that are not watched: ",str_join(leftu,", ")))
+    }
+  }
   watched_path:=sys.join(box,sys.base(prog))
   %m~mods{
     vm:=okpath(m)
     src:=read_file(vm)
-    ?plant!=""{src=rewrite_plant(src,plant,sys.full(plant),copy)}
     dest:=okpath(sys.join(box,sys.base(m)))
     w:=write_file(dest,watched(src))
   }
   ck:=proc.run([lyn,"--check",watched_path],[],"",60000)
   ?get(ck,0)!="0"{
     r=sys.say(str_concat("bait: the watched copy of the program does not check, so it did not run:\n",get(ck,1)))
+    gone:=sys.remove_tree(box)
     exit(2)
   }
   trace:=sys.join(box,"trace")
@@ -238,6 +378,10 @@ f/main()>U/io,fs{
   env=push(env,str_concat("LYN_BAIT=",str_join(push(also,v),"\x1f")))
   env=push(env,str_concat("LYN_TRACE=",trace))
   ?dry{env=push(env,"LYN_BAIT_DRY=1")}
+  ?plant!=""{
+    env=push(env,str_concat("LYN_BAIT_FROM=",sys.full(plant)))
+    env=push(env,str_concat("LYN_BAIT_TO=",copy))
+  }
   argv:=[lyn,watched_path]
   %x~pass{argv=push(argv,x)}
   ran:=proc.run(argv,env,"",ms)
@@ -248,13 +392,29 @@ f/main()>U/io,fs{
   @k<len(parts){
     p:=get(parts,k)
     said:=p
-    ?k>0{said=str_slice(p,str_find(p,"\n")+1,str_len(p))}
-    shown=push(shown,said)
-    ?k<len(parts)-1{prints=push(prints,any_in(said,push(also,v)))}
+    ?k>0{
+      nl:=str_find(p,"\n")
+      tag:=""
+      ?nl>=0{tag=str_slice(p,0,nl)}:{tag=p}
+      said=""
+      ?nl>=0{said=str_slice(p,nl+1,str_len(p))}
+      ?tag!="cut" and k>0{
+        prev:=get(parts,k-1)
+        chunk:=prev
+        ?k>1{
+          pnl:=str_find(prev,"\n")
+          ?pnl>=0{chunk=str_slice(prev,pnl+1,str_len(prev))}
+        }
+        prints=push(prints,any_in(chunk,push(also,v)))
+      }
+    }
+    ?said!="" or k==0{shown=push(shown,said)}
     k=k+1
   }
   r=sys.put(str_join(shown,""))
-  ?get(ran,0)=="124"{r=sys.say("bait: the program did not end in time (-t): what it did until then is below")}
+  ended:=get(ran,0)
+  ?ended=="124"{r=sys.say("bait: the program did not end in time (-t): what it did until then is below")}
+  ?ended!="0" and ended!="124"{r=sys.say(str_concat("bait: the program ended with ",ended))}
   events:=[]
   ?file_exists(trace){events=str_split(read_file(trace),"\n")}
   ev:=[]
@@ -317,7 +477,7 @@ f/main()>U/io,fs{
                 fnames=push(fnames,place_fn(get(q2,1)))
               }
             }
-            ?first>=0 and get(q2,0)=="enter" and source.has(fnames,get(q2,1))==false{fnames=push(fnames,get(q2,1))}
+            ?get(q2,0)=="got" and source.has(fnames,get(q2,1))==false{fnames=push(fnames,get(q2,1))}
             m=m+1
           }
           ?len(ways)==0{r=sys.line("  where it came in was not seen: it was in the program, or came by a way that is not watched")}
@@ -330,6 +490,13 @@ f/main()>U/io,fs{
   }
   ?came==false{r=sys.line("bait: no read_file or sys.lines of the program brought it in")}
   r=sys.line(str_join(["bait: places where it left: ",str_int(left),"; where it went to another program: ",str_int(other),"; where it was made a number: ",str_int(numbers),"; counts over it: ",str_int(counts)],""))
+  leftu:=unwatched(read_file(prog))
+  %m~mods{
+    %w~unwatched(read_file(m)){?source.has(leftu,w)==false{leftu=push(leftu,w)}}
+  }
+  ?len(leftu)>0{r=sys.line(str_concat("bait: effectful calls left unwatched: ",str_join(leftu,", ")))}:{r=sys.line("bait: effectful calls left unwatched: none of the listed ones")}
   r=sys.line("bait: it only sees what happens inside programs in Lyn: the program and the modules it takes, not another program, a library through ffi, the kernel or a person")
+  gone:=sys.remove_tree(box)
+  ?ended!="0"{exit(2)}
   ?left>0 or other>0{exit(1)}
 }

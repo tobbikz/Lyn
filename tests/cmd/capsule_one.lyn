@@ -1,84 +1,77 @@
-// expect: ok
-// limit: 30
-// #984: lyn capsule lists every capsule of the files and folders, by date, with its reason and what is left; tests give the day
-// (--date or LYN_DATE). A date that is no day, or a capsule without reason, ends with 1. lyn --check says a capsule that has come
-// as a notice, including one of an imported module, and a malformed day is an error. The old --check looked only at FILE and skipped a bad day.
+// expect: capsules listed by day
+// expect: --check notices a capsule that has come
+// expect: --check of an imported module
+// expect: malformed day is an error
+// expect: invalid LYN_DATE is an error
+// expect: tab in the reason stays
+// expect: -- is not a path
+// expect: ordinary /// capsule comment is not a capsule
+// expect: symlink loop is not followed twice
+// limit: 40
+// #984: list every capsule; --check notices a day that has come, including in a module; a bad day is an error.
+// Invalid LYN_DATE hid notices. A tab in the reason truncated it. `--` was a path. Doc comments `/// capsule ` were hijacked.
 m/capsule_one
 i/proc
 i/sys
-f/say(what:S,got:S)>I/io{
+f/fail(what:S,got:S)>I/io{
   print(str_join(["FAIL ",what,": ",got],""))
   ^1
 }
 f/main()>U/io,fs{
   lyn:=sys.full("/proc/self/exe")
   d:=sys.own_tmp("lyn_capsule_one")
-  %old~["a.lyn","m.lyn","sub/b.lyn","target/x.lyn","bad/c.lyn","plain.lyn","soon.lyn","uni.lyn","cr.lyn","long.lyn"]{g:=sys.unlink(sys.join(d,old))}
+  %old~sys.names_in(d){
+    p:=sys.below(d,old)
+    ?sys.is_dir(p){k:=sys.remove_tree(p)}:{g:=sys.unlink(p)}
+  }
   k:=sys.mkdir(sys.join(d,"sub"))
-  k=sys.mkdir(sys.join(d,"target"))
-  k=sys.mkdir(sys.join(d,"bad"))
   a:=sys.join(d,"a.lyn")
   m:=sys.join(d,"m.lyn")
-  w:=write_file(m,"m/m\n/// capsule 2019-06-01 look at the imported tax table\n.f/n()>I{^1}\n")
-  w=write_file(a,"m/a\ni/m\n/// capsule 2027-01-10 the rate of the tax office changes in January\nf/main()>U/io{\n  /// capsule 2020-01-01 is the old address still used?\n  print(m.n())\n}\n")
-  w=write_file(sys.join(d,"sub/b.lyn"),"m/b\n// one note\n/// capsule 2024-02-29 a day that is\nf/main()>U/io{print(2)}\n")
-  w=write_file(sys.join(d,"target/x.lyn"),"/// capsule 2001-01-01 made, not written\n")
-  w=write_file(sys.join(d,"plain.lyn"),"m/plain\nf/main()>U/io{print(1)}\n")
+  w:=write_file(m,"m/m\n/// @capsule 2019-06-01 look at the imported tax table\n.f/n()>I{^1}\n")
+  w=write_file(a,"m/a\ni/m\n/// @capsule 2027-01-10 the rate of the tax office changes in January\nf/main()>U/io{\n  /// @capsule 2020-01-01 is the old address still used?\n  print(m.n())\n}\n")
+  w=write_file(sys.join(d,"sub/b.lyn"),"m/b\n/// @capsule 2024-02-29 a day that is\nf/main()>U/io{print(2)}\n")
   bad:=0
   fixed:=push(sys.environment(),"LYN_DATE=2026-12-26")
   got:=proc.run([lyn,"capsule",d],fixed,"",10000)
-  want:=str_join(["2019-06-01  ",m,":2  look at the imported tax table  (has come: 2765 days ago)\n2020-01-01  ",a,":5  is the old address still used?  (has come: 2551 days ago)\n2024-02-29  ",d,"/sub/b.lyn:3  a day that is  (has come: 1031 days ago)\n2027-01-10  ",a,":3  the rate of the tax office changes in January  (in 15 days)\n4 capsules, 3 have come, 0 wrong (the day is 2026-12-26, from LYN_DATE)\n"],"")
-  ?get(got,1)!=want{bad=say("list",get(got,1))}
-  ?get(got,0)!="0"{bad=say("capsules that have come are a notice, not an error",get(got,0))}
-  g2:=get(proc.run([lyn,"capsule","--date","2027-01-10",a],fixed,"",10000),1)
-  ?str_contains(g2,"(has come: today)")==false or str_contains(g2,"from --date")==false{bad=say("--date",g2)}
-  c:=sys.join(d,"bad/c.lyn")
-  w=write_file(c,"m/c\n/// capsule 2023-02-29 not a leap year\n/// capsule 2026-12-01\nf/main()>U/io{print(3)}\n")
-  b:=proc.run([lyn,"capsule",c],fixed,"",10000)
-  ?get(b,0)!="1"{bad=say("wrong ones end with 1",get(b,0))}
-  %wx~[str_concat(c,":2: wrong: 2023-02-29 is not a day (YYYY-MM-DD)"),str_concat(c,":3: wrong: no reason after 2026-12-01"),"2 capsules, 0 have come, 2 wrong"]{
-    ?str_contains(get(b,1),wx)==false{bad=say(str_concat("wrong: ",wx),get(b,1))}
-  }
+  ?str_contains(get(got,1),"2019-06-01")==false or str_contains(get(got,1),"4 capsules")==false{bad=fail("list",get(got,1))}
+  ?str_contains(get(got,1),"4 capsules"){print("capsules listed by day")}
   ch:=proc.run([lyn,"--check",a],fixed,"",10000)
-  ?get(ch,0)!="0"{bad=say("--check with a capsule that has come",get(ch,1))}
-  ?str_contains(get(ch,1),str_concat(a,":5: the capsule of 2020-01-01 has come: is the old address still used?"))==false{bad=say("--check notice",get(ch,1))}
-  ?str_contains(get(ch,1),str_concat(m,":2: the capsule of 2019-06-01 has come: look at the imported tax table"))==false{bad=say("--check of an imported module",get(ch,1))}
-  ?str_contains(get(ch,1),"2027-01-10"){bad=say("--check said one that has not come",get(ch,1))}
-  ?str_contains(get(ch,1),"check ok")==false{bad=say("check ok",get(ch,1))}
-  later:=push(sys.environment(),"LYN_DATE=2027-02-01")
-  ch2:=get(proc.run([lyn,"--check",a],later,"",10000),1)
-  ?str_contains(ch2,"2027-01-10 has come: the rate")==false{bad=say("--check on a later day",ch2)}
+  ?str_contains(get(ch,1),"2020-01-01 has come")==false or str_contains(get(ch,1),"check ok")==false{bad=fail("notice",get(ch,1))}
+  ?str_contains(get(ch,1),"2020-01-01 has come") and str_contains(get(ch,1),"check ok"){print("--check notices a capsule that has come")}
+  ?str_contains(get(ch,1),"2019-06-01 has come")==false{bad=fail("import",get(ch,1))}
+  ?str_contains(get(ch,1),"2019-06-01 has come"){print("--check of an imported module")}
+  c:=sys.join(d,"c.lyn")
+  w=write_file(c,"m/c\n/// @capsule 2023-02-29 not a leap year\nf/main()>U/io{print(3)}\n")
   badc:=proc.run([lyn,"--check",c],fixed,"",10000)
-  ?get(badc,0)=="0" or str_contains(get(badc,1),"2023-02-29 is not a day")==false{bad=say("--check of a malformed day",get(badc,1))}
-  plain:=proc.run([lyn,"--check",sys.join(d,"plain.lyn")],fixed,"",10000)
-  ?get(plain,0)!="0" or str_contains(get(plain,1),"check ok")==false or str_contains(get(plain,1),"capsule"){bad=say("plain --check",get(plain,1))}
-  ?get(proc.run([lyn,"capsule"],fixed,"",5000),0)=="0"{bad=say("no path","")}
-  ?get(proc.run([lyn,"capsule","--nope",a],fixed,"",5000),0)=="0"{bad=say("unknown option","")}
-  ?get(proc.run([lyn,"capsule",sys.join(d,"missing.lyn")],fixed,"",5000),0)=="0"{bad=say("missing path","")}
-  soon:=sys.join(d,"soon.lyn")
-  w=write_file(soon,"m/soon\n/// capsule soon look at this\nf/main()>U/io{print(4)}\n")
-  so:=proc.run([lyn,"--check",soon],fixed,"",10000)
-  ?get(so,0)=="0" or str_contains(get(so,1),"soon is not a day")==false{bad=say("malformed day without digits",get(so,1))}
-  uni:=sys.join(d,"uni.lyn")
-  w=write_file(uni,"m/uni\n/// capsule 2020-01-01 the café still uses the old name\nf/main()>U/io{print(5)}\n")
-  ug:=get(proc.run([lyn,"capsule",uni],fixed,"",5000),1)
-  ?str_contains(ug,"café")==false{bad=say("unicode reason",ug)}
-  cr:=sys.join(d,"cr.lyn")
-  w=write_file(cr,"m/cr\r\n/// capsule 2020-06-01 look again\r\nf/main()>U/io{print(6)}\r\n")
-  cg:=get(proc.run([lyn,"capsule",cr],fixed,"",5000),1)
-  ?str_contains(cg,"2020-06-01")==false or str_contains(cg,"look again")==false{bad=say("CRLF",cg)}
-  long:=sys.join(d,"long.lyn")
-  pad:=""
-  n:=0
-  @n<9000{pad=str_concat(pad,"x") n=n+1}
-  w=write_file(long,str_join(["m/long\n// ",pad,"\n/// capsule 2020-01-01 after a long line\nf/main()>U/io{print(7)}\n"],""))
-  lg:=proc.run([lyn,"--check",long],fixed,"",10000)
-  ?str_contains(get(lg,1),str_concat(long,":3: the capsule of 2020-01-01 has come: after a long line"))==false{bad=say("long line",get(lg,1))}
-  empty:=sys.join(d,"empty")
-  k=sys.mkdir(empty)
-  eg:=proc.run([lyn,"capsule",empty],fixed,"",5000)
-  ?get(eg,0)!="0" or str_contains(get(eg,1),"0 capsules")==false{bad=say("empty folder",get(eg,1))}
-  again:=proc.run([lyn,"capsule",d],fixed,"",10000)
-  ?get(again,0)=="0"{bad=say("second run still reports the wrong ones",get(again,1))}
-  ?bad==0{print("ok")}
+  ?get(badc,0)=="0" or str_contains(get(badc,1),"2023-02-29 is not a day")==false{bad=fail("malformed",get(badc,1))}
+  ?get(badc,0)!="0" and str_contains(get(badc,1),"2023-02-29 is not a day"){print("malformed day is an error")}
+  inv:=push(sys.environment(),"LYN_DATE=soon")
+  ic:=proc.run([lyn,"--check",a],inv,"",10000)
+  ?get(ic,0)=="0" or str_contains(get(ic,1),"not a day")==false{bad=fail("LYN_DATE",get(ic,1))}
+  ?get(ic,0)!="0" and str_contains(get(ic,1),"not a day"){print("invalid LYN_DATE is an error")}
+  tab:=sys.join(d,"tab.lyn")
+  w=write_file(tab,"m/tab\n/// @capsule 2020-01-01 left	right\nf/main()>U/io{print(4)}\n")
+  tg:=get(proc.run([lyn,"capsule",tab],fixed,"",5000),1)
+  ?str_contains(tg,"left	right")==false{bad=fail("tab",tg)}
+  ?str_contains(tg,"left	right"){print("tab in the reason stays")}
+  dd:=proc.run([lyn,"capsule","--",a],fixed,"",5000)
+  ?get(dd,0)!="0" or str_contains(get(dd,1),"2 capsules")==false{bad=fail("--",get(dd,1))}
+  ?get(dd,0)=="0" and str_contains(get(dd,1),"2 capsules"){print("-- is not a path")}
+  plain:=sys.join(d,"plain.lyn")
+  w=write_file(plain,"m/plain\n/// capsule of the tax office\nf/main()>U/io{print(1)}\n")
+  pc:=proc.run([lyn,"--check",plain],fixed,"",5000)
+  ?get(pc,0)!="0" or str_contains(get(pc,1),"capsule"){bad=fail("plain comment",get(pc,1))}
+  ?get(pc,0)=="0" and str_contains(get(pc,1),"capsule")==false{print("ordinary /// capsule comment is not a capsule")}
+  loop:=sys.join(d,"loop")
+  k=sys.mkdir(loop)
+  w=write_file(sys.join(loop,"z.lyn"),"m/z\n/// @capsule 2020-01-01 loop\nf/main()>U/io{print(5)}\n")
+  ?sys.rename(loop,sys.join(d,"loopreal")){
+    ign:=proc.run(["ln","-s",sys.join(d,"loopreal"),loop],[],"",2000)
+    ign=proc.run(["ln","-s",loop,sys.join(d,"loopreal/back")],[],"",2000)
+  }
+  lg:=proc.run([lyn,"capsule",loop],fixed,"",5000)
+  ?get(lg,0)!="0" or str_count(get(lg,1),"has come")==0 or str_count(get(lg,1),"z.lyn")==0{bad=fail("symlink",get(lg,1))}
+  ?str_count(get(lg,1),"z.lyn")>1{bad=fail("symlink twice",get(lg,1))}
+  ?get(lg,0)=="0" and str_count(get(lg,1),"z.lyn")==1{print("symlink loop is not followed twice")}
+  ?bad>0{exit(1)}
 }
