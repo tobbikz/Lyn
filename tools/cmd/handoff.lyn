@@ -33,6 +33,109 @@ f/swap_one(text:S,pat:S)>S/io{
   k:=pattern.free(p)
   ^out
 }
+f/id_at(text:S,i:I)>B{
+  ?i<0 or i>=str_len(text){^false}
+  c:=str_code(text,i)/8
+  ?c>=97 and c<=122{^true}
+  ?c>=65 and c<=90{^true}
+  ?c>=48 and c<=57{^true}
+  ?c==95 or c==45 or c==46{^true}
+  ^false
+}
+f/listed_secret(k:S)>B{
+  u:=str_lower(k)
+  ?u=="password" or u=="passwd" or u=="pwd" or u=="secret" or u=="token"{^true}
+  ?u=="apikey" or u=="api_key" or u=="api-key"{^true}
+  ^false
+}
+f/ends_secret(k:S)>B{
+  u:=str_lower(k)
+  n:=str_len(u)
+  ?n>8 and str_slice(u,n-8,n)=="password"{^true}
+  ?n>6 and str_slice(u,n-6,n)=="passwd"{^true}
+  ?n>6 and str_slice(u,n-6,n)=="secret"{^true}
+  ?n>5 and str_slice(u,n-5,n)=="token"{^true}
+  ^false
+}
+f/note_secret(k:S)>B{
+  ?listed_secret(k){^true}
+  ?ends_secret(k){^true}
+  ?secret_key(k){
+    u:=str_lower(k)
+    ?str_contains(u,"_") or str_contains(u,"-") or str_contains(u,"."){^true}
+  }
+  ^false
+}
+f/skip_ws(text:S,i:I)>I{
+  @i<str_len(text){
+    c:=str_slice(text,i,i+1)
+    ?c!=" " and c!="\t"{^i}
+    i=i+1
+  }
+  ^i
+}
+f/value_end(text:S,i:I)>I{
+  ?i>=str_len(text){^i}
+  q:=str_slice(text,i,i+1)
+  ?q=="\"" or q=="'"{
+    i=i+1
+    @i<str_len(text){
+      c:=str_slice(text,i,i+1)
+      ?c==q{^i+1}
+      ?c=="\n" or c=="\r"{^i}
+      i=i+1
+    }
+    ^i
+  }
+  @i<str_len(text){
+    c:=str_slice(text,i,i+1)
+    ?c==" " or c=="\n" or c=="\t" or c=="\r"{^i}
+    i=i+1
+  }
+  ^i
+}
+f/hide_pairs(text:S)>S{
+  out:=text
+  i:=0
+  @i<str_len(out){
+    start_key:=id_at(out,i) and (i==0 or id_at(out,i-1)==false)
+    ?start_key{
+      s:=i
+      j:=i
+      @j<str_len(out) and id_at(out,j){j=j+1}
+      key:=str_slice(out,s,j)
+      k:=j
+      ?k<str_len(out) and (str_slice(out,k,k+1)=="\"" or str_slice(out,k,k+1)=="'"){k=k+1}
+      k=skip_ws(out,k)
+      op:=false
+      ?k<str_len(out){
+        one:=str_slice(out,k,k+1)
+        two:=""
+        ?k+1<str_len(out){two=str_slice(out,k,k+2)}
+        ?two==":="{
+          op=true
+          k=k+2
+        }:{
+          ?one=="=" or one==":"{
+            op=true
+            k=k+1
+          }
+        }
+      }
+      ?op{
+        k=skip_ws(out,k)
+        e:=value_end(out,k)
+        ?note_secret(key) and e>k{
+          from:=s
+          ?s>0 and (str_slice(out,s-1,s)=="\"" or str_slice(out,s-1,s)=="'"){from=s-1}
+          out=str_join([str_slice(out,0,from),"[taken]",str_slice(out,e,str_len(out))],"")
+          i=from+7
+        }:{i=j}
+      }:{i=j}
+    }:{i=i+1}
+  }
+  ^out
+}
 f/clean(text:S)>S/io{
   home:=env_get("HOME")
   text=hide(text,home)
@@ -46,6 +149,7 @@ f/clean(text:S)>S/io{
   }
   text=hide_urls(text)
   text=hide_keys(text)
+  text=hide_pairs(text)
   text=swap_one(text,"\"?\\b(password|passwd|pwd|secret|token|api[_-]?key)\\b\"?[ ]*(:=|[:=])[ ]*(\"[^\"]*\"|'[^']*'|[^ \n\t]+)")
   text=swap_one(text,"bearer[ ]+[A-Za-z0-9._\\-]+")
   text=swap_one(text,"ghp_[A-Za-z0-9]+")

@@ -7,11 +7,11 @@ lyn rehearse app.lyn
 lyn rehearse app.lyn -t 2    # seconds; default 5
 ```
 
-A program that writes `/tmp/lync/old/s1112/rehearse_out.txt` and reads it back printed:
+A program that writes `/tmp/lyn-pr1112-sample/rehearse_out.txt` and reads it back printed:
 
 ```
-write at main:3 /tmp/lync/old/s1112/rehearse_out.txt
-read at main:4 /tmp/lync/old/s1112/rehearse_out.txt
+write at main:3 /tmp/lyn-pr1112-sample/rehearse_out.txt
+read at main:4 /tmp/lyn-pr1112-sample/rehearse_out.txt
 output of the copy:
 hello
 the real run can be different if the data changes

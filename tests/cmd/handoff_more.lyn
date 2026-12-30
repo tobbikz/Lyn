@@ -1,9 +1,10 @@
 // expect: quoted keys, :=, dashed sk- tokens and a multiline private key are taken out: 6 cases, 0 wrong
+// expect: names that end with password are taken out: 4 cases, 0 wrong
 // expect: tests pass stays and whole env key words are matched: 3 cases, 0 wrong
 // expect: untested names only files no test imports: 2 cases, 0 wrong
 // expect: qa state stays out of the tree: 1 case, 0 wrong
 // limit: 40
-// #995: --note leaked quoted passwords, :=, dashed sk- tokens and a key body; tests pass was scrubbed; qa wrote target/qa-failed.
+// #995: --note leaked quoted passwords, :=, dashed sk- tokens and a key body; tests pass was scrubbed; qa wrote target/qa-failed. A name that only ends with password stayed in Inferred.
 m/handoff_more
 i/proc
 i/sys
@@ -32,6 +33,17 @@ f/main()>U/io,fs{
   n=n+1
   ?str_contains(keyed,"keep this")==false or str_contains(keyed,"keep that")==false{bad=bad+1}
   print(str_join(["quoted keys, :=, dashed sk- tokens and a multiline private key are taken out: ",str_int(n)," cases, ",str_int(bad)," wrong"],""))
+  dbp:=get(proc.run([lyn,"handoff","--skip-tests","--note","db_password=hunter2"],env,"",15000),1)
+  usrp:=get(proc.run([lyn,"handoff","--skip-tests","--note","user_password=hunter2"],env,"",15000),1)
+  qdb:=get(proc.run([lyn,"handoff","--skip-tests","--note","\"db_password\": \"hunter2\""],env,"",15000),1)
+  dbup:=get(proc.run([lyn,"handoff","--skip-tests","--note","DB_PASSWORD=hunter2"],env,"",15000),1)
+  badp:=0
+  np:=4
+  ?str_contains(dbp,"hunter2") or str_contains(dbp,"[taken]")==false{badp=badp+1}
+  ?str_contains(usrp,"hunter2") or str_contains(usrp,"[taken]")==false{badp=badp+1}
+  ?str_contains(qdb,"hunter2") or str_contains(qdb,"[taken]")==false{badp=badp+1}
+  ?str_contains(dbup,"hunter2") or str_contains(dbup,"[taken]")==false{badp=badp+1}
+  print(str_join(["names that end with password are taken out: ",str_int(np)," cases, ",str_int(badp)," wrong"],""))
   passn:=get(proc.run([lyn,"handoff","--skip-tests","--note","tests pass: 12"],env,"",15000),1)
   envk:=push(env,"KEYBOARD_LAYOUT=keep-this-layout-995")
   envk=push(envk,"BYPASS=bypass-value-995")
@@ -65,5 +77,5 @@ f/main()>U/io,fs{
   ?after!=before{bad4=1}
   print(str_join(["qa state stays out of the tree: 1 case, ",str_int(bad4)," wrong"],""))
   gone:=sys.remove_tree(d)
-  ?bad+bad2+bad3+bad4!=0{exit(1)}
+  ?bad+badp+bad2+bad3+bad4!=0{exit(1)}
 }

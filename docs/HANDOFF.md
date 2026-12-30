@@ -14,7 +14,7 @@ lyn handoff PATH            # another folder
 
 ```
 what changed: git status --short
-command: git -C /tmp/lync/old/w1112 status --short
+command: git -C /tmp/lyn-pr1112-Lyn status --short
 exit: 0
 ```
 
@@ -31,7 +31,7 @@ Open assumptions are `assume(..)` in the code and `TODO`, `FIXME` or `XXX` in a 
 
 A `--note` or `--stdin` text is printed as `Inferred:`: no command produced it. Every line of a multiline note is marked Inferred. The whole note is cleaned before it is split, so the body of a private key does not leak.
 
-Secrets are taken out of the whole report: values of env names whose words are a token, a password, a key, `pwd` or `pass` (the name `PWD` stays; `KEYBOARD_LAYOUT` stays); the home path; credentials in a URL; a private key block; quoted keys, `:=`, and quoted values with spaces; Bearer tokens; `ghp_`, `github_pat_`, `sk-` with dashes, `xox`, `AKIA`; JWTs. Other env values stay. A pattern that does not compile ends the command. `--note 'password=hunter22 ghp_abcdefTOKEN'` printed `Inferred: [taken] [taken]`. `--note '"password": "hunter22"'` printed `Inferred: [taken]`. `--note 'tests pass: 12'` kept that line.
+Secrets are taken out of the whole report: values of env names whose words are a token, a password, a key, `pwd` or `pass` (the name `PWD` stays; `KEYBOARD_LAYOUT` stays); the home path; credentials in a URL; a private key block; quoted keys, `:=`, and quoted values with spaces; a key that is a listed secret name or a piece or ending of one, so `db_password` and `DB_PASSWORD` are taken out; Bearer tokens; `ghp_`, `github_pat_`, `sk-` with dashes, `xox`, `AKIA`; JWTs. Other env values stay. A pattern that does not compile ends the command. `--note 'password=hunter22 ghp_abcdefTOKEN'` printed `Inferred: [taken] [taken]`. `--note '"password": "hunter22"'` printed `Inferred: [taken]`. `--note 'db_password=hunter2'`, `--note 'user_password=hunter2'`, `--note '"db_password": "hunter2"'` and `--note 'DB_PASSWORD=hunter2'` each printed `Inferred: [taken]`. `--note 'tests pass: 12'` kept that line.
 
 Outside a git repository the git commands still run, their exit is not 0, and the report says that it is not a git repository or that git could not run.
 
@@ -53,6 +53,7 @@ unknown option ends nonzero: 1 case, 0 wrong
 
 ```
 quoted keys, :=, dashed sk- tokens and a multiline private key are taken out: 6 cases, 0 wrong
+names that end with password are taken out: 4 cases, 0 wrong
 tests pass stays and whole env key words are matched: 3 cases, 0 wrong
 untested names only files no test imports: 2 cases, 0 wrong
 qa state stays out of the tree: 1 case, 0 wrong

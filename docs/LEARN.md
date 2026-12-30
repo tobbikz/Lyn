@@ -32,7 +32,7 @@ f/main()>U/io{
   print(1
 }
 
-file: /tmp/lync/old/s1112/learnout2/work/lesson1.lyn
+file: /home/tobbikz/.local/share/lyn/learn/work/lesson1.lyn
 when you have repaired it: lyn learn 1 --check. Ask for the hint with lyn learn 1 --hint
 ```
 
