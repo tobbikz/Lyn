@@ -367,6 +367,9 @@ f/main()>U/io,fs{
     dest:=okpath(sys.join(box,sys.base(m)))
     w:=write_file(dest,watched(src))
   }
+  %m~mods{
+    _ign:=source.blank_file(okpath(sys.join(box,sys.base(m))))
+  }
   ck:=proc.run([lyn,"--check",watched_path],[],"",60000)
   ?get(ck,0)!="0"{
     r=sys.say(str_concat("bait: the watched copy of the program does not check, so it did not run:\n",get(ck,1)))

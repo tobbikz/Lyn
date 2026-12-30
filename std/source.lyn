@@ -763,6 +763,64 @@ f/drop_first(xs:L[S])>L[S]{
 }
 .f/enter(name:S)>I/io{^note(str_concat("enter\t",name))}
 
+f/pub_names(text:S)>L[S]{
+  out:=[]
+  %raw~str_split(text,"\n"){
+    t:=str_trim(raw)
+    head:=0
+    ?str_find(t,".f/")==0 or str_find(t,".r/")==0 or str_find(t,".e/")==0{head=3}
+    ?str_find(t,"f/")==0 or str_find(t,"r/")==0 or str_find(t,"e/")==0{head=2}
+    ?head>0{
+      rest:=str_slice(t,head,str_len(t))
+      i:=0
+      n:=str_len(rest)
+      @i<n and letter(str_slice(rest,i,i+1)){i=i+1}
+      ?i>0{out=push(out,str_slice(rest,0,i))}
+    }
+  }
+  ^out
+}
+f/import_used(code:S,name:S,ps:L[S])>B{
+  %n~names(code){
+    ?n==name or str_find(n,str_concat(name,"."))==0{^true}
+    %p~ps{?n==p{^true}}
+  }
+  ^false
+}
+/// a watched copy keeps every line: an import the copy no longer uses becomes an empty line, so --check takes the copy and the line numbers stay
+.f/blank_idle(dir:S,text:S)>S/io,fs{
+  bits:=[]
+  %raw~str_split(text,"\n"){
+    t:=str_trim(code(raw))
+    ?str_find(t,"i/")==0 or str_find(t,"m/")==0{bits=push(bits,"")}:{bits=push(bits,code(raw))}
+  }
+  body:=str_join(bits,"\n")
+  out:=[]
+  %raw~str_split(text,"\n"){
+    t:=str_trim(code(raw))
+    keep:=true
+    ?str_find(t,"i/")==0{
+      name:=str_trim(str_slice(t,2,str_len(t)))
+      sp:=str_find(name," ")
+      ?sp>0{name=str_slice(name,0,sp)}
+      ps:=[]
+      mp:=mod_file(sys.join(dir,"held.lyn"),name)
+      ?mp!="" and sys.there(as_path(mp)){ps=pub_names(read_file(as_path(mp)))}
+      ?name!="" and import_used(body,name,ps)==false{keep=false}
+    }
+    ?keep{out=push(out,raw)}:{out=push(out,"")}
+  }
+  ^str_join(out,"\n")
+}
+/// the same, written back when a line changed
+.f/blank_file(path:S)>I/io,fs{
+  p:=as_path(path)
+  t:=read_file(p)
+  u:=blank_idle(sys.folder(p),t)
+  ?u!=t{_w:=write_file(p,u)}
+  ^0
+}
+
 f/whole(s:S)>I{
   n:=0
   #sys.int(s){Some(v)>{n=v} None>{n=0}}

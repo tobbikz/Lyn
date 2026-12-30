@@ -412,7 +412,9 @@ f/main()>U/io,fs{
     name:=sys.base(lf)
     lw:=watched(read_file(as_src(lf)))
     w=write_file(as_src(sys.join(box,name)),lw)
+    _ign:=source.blank_file(as_src(sys.join(box,name)))
   }
+  _ign:=source.blank_file(copy)
   log:=sys.join(box,"log")
   st:=sys.join(box,"state")
   w=write_file(log,"")

@@ -99,7 +99,7 @@ f/main()>U/io,fs,ffi{
   loc:=sys.join(d,"loc")
   m=sys.mkdir(loc)
   w=write_file(sys.join(loc,"rehearse.lyn"),"m/rehearse\n.f/lock()>I/io{^0}\n")
-  w=write_file(sys.join(loc,"app.lyn"),"m/app\ni/rehearse\nf/main()>U/io{print(1)}\n")
+  w=write_file(sys.join(loc,"app.lyn"),"m/app\ni/rehearse\nf/main()>U/io{r:=rehearse.lock() print(1)}\n")
   lr:=proc.run([lyn,"rehearse",sys.join(loc,"app.lyn")],[],"",5000)
   pre:=sys.join(d,"pre.lyn")
   w=write_file(pre,"m/pre\nf/main()>U/io@pre{true}{\n  print(2)\n}\n")

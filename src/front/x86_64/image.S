@@ -1099,6 +1099,15 @@ image_alone:
 	movl	$1, nat_checks(%rip)
 	call	load_pipeline
 	leaq	32(%rsp), %rdi
+	call	vn_run
+	movq	(%rsp), %rdi
+	call	check_after
+	testl	%eax, %eax
+	je	.Lal_nat
+	movl	$1, %edi
+	call	exit@PLT
+.Lal_nat:
+	leaq	32(%rsp), %rdi
 	call	nat_all
 	movl	$'9', 16(%rsp)
 	leaq	im_turn(%rip), %rdi

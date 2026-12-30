@@ -4,11 +4,12 @@
 m/check_net
 i/sys
 i/proc
+i/source
 
 /// what is in the file. how: [] runs it, ["--check"] does not. want "" when it has to be right
 f/try(dir:S,how:L[S],text:S,want:S)>I/io,fs{
   file:=str_concat(dir,"/a.lyn")
-  write_file(file,text)
+  write_file(file,source.blank_idle(dir,text))
   args:=[sys.full("/proc/self/exe")]
   %h~how{args=push(args,h)}
   out:=str_join(proc.run(push(args,file),[],"",20000),"|")

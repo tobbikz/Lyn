@@ -85,6 +85,16 @@ A function sees its parameters, its own variables and those of its module, not t
 
 ## What `lyn --check` finds
 
+After the types, `--check` runs `tools/aftercheck.lyn`. The compiler keeps a saved `aftercheck` beside itself, and builds it again when `aftercheck.lyn`, `std/sys.lyn`, `std/proc.lyn` or the compiler is newer. A file that imports a module and uses no name from it fails, and the message names the import. A loop whose body can never run fails, and the message names the loop. A line that gives a value and nobody looks at it is a warning, and `--check` still ends well. A failing `assert` prints the value, and a comparison also prints the expression and both values. `--aot` prints the same.
+
+```text
+lyn: /tmp/lync/old/s1095/unused.lyn: this file imports `csv` and uses no name from it
+lyn: /tmp/lync/old/s1095/loop.lyn:3: this loop never runs: @ 1 == 0
+lyn: warning: nobody looks at what this gives (in /tmp/lync/old/s1095/drop2.lyn:3)
+lyn: assert failed: 1==2: 1 and 2 (in fn a.main) at /tmp/lync/old/s1095/as.lyn:2
+lyn: the quote is not closed
+```
+
 It says all the mistakes in one run, up to 20, each one once, and ends with 1; the last line is how many when there are several. The first one is what `lyn FILE` ends with. After a
 mistake what that statement gives is of nobody knows what type, so nothing is said that only comes from it. A function, a type or a variable that nobody has is said once in each function that uses it, at
 the first place. When something cannot be read (`line 7, column 3: ..`) it goes on at the next line that begins with `f/`, `.f/`, `r/`, `e/` or `i/`, and types are not looked at; after a letter that

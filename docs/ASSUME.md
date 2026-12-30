@@ -70,7 +70,7 @@ after the last `assume(..)` of each line that has a check, so a one-line functio
 Checks of imported modules run too. When one is broken, the program stops, and it says which one and why:
 
 ```
-lyn: assert failed (in fn tax2.rate_of) at /tmp/lyn_docs1114/as/tax2.lyn:7
+lyn: assert failed: false (in fn tax2.rate_of) at /tmp/lyn_docs1114/as/tax2.lyn:7
   called from tax2.main at /tmp/lyn_docs1114/as/tax2.lyn:11
 lyn assume: the assumption of /tmp/lyn_docs1114/as/tax2.lyn:7 is broken: the tax office keeps 21 for this year (check: r>=0 and r<=100)
 ```

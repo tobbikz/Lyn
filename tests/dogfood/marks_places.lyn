@@ -113,7 +113,7 @@ f/line(s:S,how:S)>S{
 }
 f/check(me:S,file:S,text:S)>S/io,fs{
   mods:="m/a\n"
-  %m~["sys","proc","net","web","dns","http"]{?str_contains(text,str_concat(m,".")) or m=="http"{mods=str_join([mods,"i/",m,"\n"],"")}}
+  %m~["sys","proc","net","web","dns","http"]{?str_contains(text,str_concat(m,".")) or (m=="http" and str_contains(text,"Page")){mods=str_join([mods,"i/",m,"\n"],"")}}
   write_file(file,str_concat(mods,text))
   ^str_join(proc.run([me,"--check",file],[],"",20000),"|")
 }

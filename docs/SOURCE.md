@@ -18,9 +18,10 @@ inside `"..."` or after `//` is not a call.
 | `swap(text,names,before,tag)` | each call `name(..)` of names is `before`+`name(..)`; with tag, `"fn:line"` goes first |
 | `with_effects(text,more)` | each head says the effects more too |
 | `noted(text,kit)`, `taking(text,kit)` | each function calls `kit.enter("name"); ` first; the text takes `i/kit` in a line at its end |
+| `blank_idle(dir,text)`, `blank_file(path)` | an import the text no longer uses becomes an empty line, so the line numbers stay |
 | `note(s)`, `enter(name)` | a line at the end of `$LYN_TRACE`; nothing without it |
 
-A watched copy keeps the line numbers of the program: `taking` adds its line at the end, and nothing else adds lines. It passes `--check` and gives
+A watched copy keeps the line numbers of the program: `taking` adds its line at the end, and an import the copy no longer uses becomes an empty line. It passes `--check` and gives
 the same output (`tests/cmd/source_one.lyn`).
 
 What it does not see: a function given as a value, and a call made from a text (`proc.run([lyn,...])`).

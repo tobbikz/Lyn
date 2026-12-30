@@ -148,7 +148,10 @@ f/marks(d:S,me:S)>I/io,fs{
     ["z:=sh_eval(verify.file_name(t))","E341"],["write_file(verify.html_text(t),t)","E341"],["write_file(verify.one_path([t],t),t)","E340"],["z:=sh_eval(verify.one_shell([t],\"a\"))","E340"],["write_file(verify.below(t,\"a\"),t)","E340"],
     ["z:=sql_eval(verify.sql(t,[]))","E340"],["z:=sql_eval(verify.sql(\"{}\",[t]))","E340"],["z:=html_write(\"a\",verify.html(\"{}\",[t]))","E340"],["z:=html_write(\"a\",verify.html_all([verify.sql_name(\"mysql\",t)]))","E341"],["z:=html_write(\"a\",verify.address([t],t))","E340"],
     ["z:=sql_eval(str_concat(\"select \",verify.sql_name(\"mysql\",t)))","E340"],["write_file(sys.join(\"d\",verify.file_name(t)),t)","E340"]]{
-    write_file(at,str_join(["m/a\ni/verify\ni/sys\ni/web\nf/main()>U/io,fs,net{\n  t:=read_file(\"b\")\n  ",get(c,0),"\n}\n"],""))
+    held:="m/a\ni/verify\n"
+    ?str_contains(get(c,0),"sys."){held=str_concat(held,"i/sys\n")}
+    ?str_contains(get(c,0),"web."){held=str_concat(held,"i/web\n")}
+    write_file(at,str_join([held,"f/main()>U/io,fs,net{\n  t:=read_file(\"b\")\n  ",get(c,0),"\n}\n"],""))
     s:=get(proc.run([me,"--check",at],[],"",20000),1)
     want:="check ok"
     ?get(c,1)!=""{want=str_concat("lyn: ",get(c,1))}

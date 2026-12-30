@@ -1,0 +1,54 @@
+// expect: ok
+// #1037 unused import. #1035 a loop that never runs. #822 an open CSV quote. #852 assert shows both values. #773 a value nobody looks at.
+m/say_five
+i/sys
+i/proc
+f/check(d:S,name:S,text:S,want:S)>I/io,fs{
+  file:=sys.join(d,name)
+  _w:=write_file(file,text)
+  got:=str_join(proc.run([sys.full("/proc/self/exe"),"--check",file],[],"",20000),"|")
+  ?str_contains(got,want){^0}
+  print(str_join(["FAIL check",name,want,got]," "))
+  ^1
+}
+f/run(d:S,name:S,text:S,want:S)>I/io,fs{
+  file:=sys.join(d,name)
+  _w:=write_file(file,text)
+  got:=str_join(proc.run([sys.full("/proc/self/exe"),file],[],"",20000),"|")
+  ?str_contains(got,want){^0}
+  print(str_join(["FAIL run",name,want,got]," "))
+  ^1
+}
+f/main()>U/io,fs{
+  d:=sys.own_tmp("sayfive")
+  bad:=0
+  bad=bad+check(d,"unused.lyn","m/u\ni/csv\nf/main()>U/io{print(1)}\n","imports `csv` and uses no name from it")
+  bad=bad+check(d,"used.lyn","m/u\ni/sys\nf/main()>U/io{print(sys.pid())}\n","0|check ok")
+  bad=bad+check(d,"comment.lyn","m/u\ni/csv\nf/main()>U/io{\n  // csv.read\n  print(1)\n}\n","imports `csv` and uses no name from it")
+  _bw:=write_file(sys.join(d,"other.lyn"),"m/other\n.f/sum()>I{^4}\n")
+  bad=bad+check(d,"bareuse.lyn","m/u\ni/other\nf/main()>U/io{print(sum())}\n","0|check ok")
+  bad=bad+check(d,"loop.lyn","m/l\nf/main()>U/io{\n  @1==0{print(1)}\n  print(2)\n}\n","this loop never runs")
+  bad=bad+check(d,"loopf.lyn","m/l\nf/main()>U/io{\n  @false{print(1)}\n  print(2)\n}\n","this loop never runs")
+  bad=bad+check(d,"loopok.lyn","m/l\nf/main()>U/io{\n  n:=1\n  @n>0{print(n) n=0}\n}\n","0|check ok")
+  bad=bad+run(d,"csvbad.lyn","m/c\ni/csv\nf/main()>U/io{print(csv.read(\"\\\"sin cerrar\"))}\n","the quote is not closed")
+  bad=bad+run(d,"csvmid.lyn","m/c\ni/csv\nf/main()>U/io{print(csv.read(\"a,\\\"sin\"))}\n","the quote is not closed")
+  bad=bad+run(d,"csvok.lyn","m/c\ni/csv\nf/main()>U/io{print(csv.read(\"\\\"ok\\\"\"))}\n","[[ok]]")
+  bad=bad+run(d,"csvcomma.lyn","m/c\ni/csv\nf/main()>U/io{print(csv.read(\"\\\"a,b\\\"\"))}\n","[[a,b]]")
+  bad=bad+run(d,"as.lyn","m/a\nf/main()>U{assert(1==2)}\n","assert failed: 1==2: 1 and 2")
+  bad=bad+run(d,"astext.lyn","m/a\nf/main()>U{assert(\"a\"==\"b\")}\n","assert failed: a==b: a and b")
+  bad=bad+run(d,"asok.lyn","m/a\nf/main()>U/io{assert(1==1) print(\"silent\")}\n","0|silent")
+  bad=bad+check(d,"drop.lyn","m/a\nf/g()>S{^\"kept\"}\nf/main()>U/io{g() print(\"after\")}\n","nobody looks at what this gives")
+  bad=bad+check(d,"keep.lyn","m/a\nf/g()>S{^\"kept\"}\nf/main()>U/io{print(g())}\n","0|check ok")
+  kept:=proc.run([sys.full("/proc/self/exe"),"--check",sys.join(d,"keep.lyn")],[],"",20000)
+  ?str_contains(get(kept,1),"nobody looks"){
+    print(str_concat("FAIL used result warned: ",get(kept,1)))
+    bad=bad+1
+  }
+  again:=proc.run([sys.full("/proc/self/exe"),"--check",sys.join(d,"unused.lyn")],[],"",20000)
+  ?str_contains(get(again,1),"csv")==false{
+    print("FAIL unused import second run")
+    bad=bad+1
+  }
+  _gone:=sys.remove_tree(d)
+  ?bad==0{print("ok")}:{exit(1)}
+}
