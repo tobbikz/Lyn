@@ -2,9 +2,7 @@
 
 ![A pond of Lyn turtles](docs/art/banner.svg)
 
-Lyn is a language. A program is a `.lyn` file: functions, records, enums, lists, maps, and closures. Each function becomes machine code at its first call. `lyn file.lyn` runs it, `lyn --check file.lyn` reads the types and the effects, `lyn --fmt file.lyn` puts the spaces in order, and `lyn --aot file.lyn -o bin` writes one binary. The library is in `std/`: files, text, archives, the network, and TLS.
-
-The marks are one part of that. **Verified**, **Inferred**, and **Tainted** say where a value comes from. What comes from outside stays tainted, and `--check` does not let it reach a path, SQL, a command, or a page until a verifier says so ([how, and what it does not see](docs/MARKS.md)).
+Lyn is a language. You write a program in `.lyn` files: functions, records, enums, lists, maps, and closures. Each function becomes machine code the first time it is called. `lyn file.lyn` runs it. `lyn --check file.lyn` reads the types and the effects. `lyn --fmt file.lyn` puts the spaces in order. `lyn --aot file.lyn -o bin` writes one binary. `std/` holds the kits: files, text, archives, the network, and TLS.
 
 ## Glossary
 
@@ -12,21 +10,23 @@ The marks are one part of that. **Verified**, **Inferred**, and **Tainted** say 
 - [Limits](docs/limits/README.md): the machines, a text, the recursion limit, and a value from outside.
 - [Marks](docs/MARKS.md): Verified, Inferred, and Tainted.
 - [Syntax](docs/SYNTAX.md): every form, with a tested example.
-- [Library](std/README.md): the modules in `std/`.
+- [Kits](std/README.md): the optional kits in `std/`.
 - [Art](docs/art/README.md): the banner, the palette, and the project picture.
 - [Roadmap](docs/ROADMAP.md): domains and what is still open.
 - [Profiles](docs/PROFILES.md): what `--check`, a run, and `--aot` keep.
 
-**What a release does not break.** There is no such promise yet.
-
-**Try it.** From a clone, with a Lyn already installed:
+Copy this block. On GitHub, the block has a copy button. `lyn build` needs a Lyn already on the PATH.
 
 ```bash
 git clone https://github.com/tobbikz/Lyn.git && cd Lyn
 lyn build
-target/debug/lyn examples/hello.lyn    # → hello from lyn
-target/debug/lyn --check examples/hello.lyn
+target/debug/lyn new hello
+cd hello
+../target/debug/lyn main.lyn
+../target/debug/lyn --check main.lyn
 ```
+
+`lyn new hello` wrote `README.md`, `main.lyn`, `src/greet.lyn`, `tests/greet.lyn`, and `tools/hello.lyn`. The run printed `hello, world`. The check printed `check ok`.
 
 ![A terminal demo of real lyn commands](docs/art/check.gif)
 
