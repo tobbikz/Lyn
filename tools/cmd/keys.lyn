@@ -29,6 +29,10 @@ f/main()>U/io,fs,ffi{
   }
   now:=approve.today()
   ?clock!=""{now=approve.day(clock)}
+  ?clock==""{
+    back:=approve.clock_guard()
+    ?back!=""{r=sys.fail(str_concat("keys: ",back))}
+  }
   ?what=="approve"{
     ?len(rest)<3{r=sys.fail("keys: approve WHO OP DATA [--file] [--days N] [--date DAY]")}
     who:=approve.norm(get(rest,0))

@@ -6,7 +6,7 @@ lyn build -g                     # the same with the names of its functions (.sy
 lyn install                      # to ~/.local, whole: lib/lyn and bin/lyn. Another place: lyn install /opt/lyn
 lyn qa                           # every test under $LYN_ROOT/tests, in parallel. Then it prints the peak memory of the suite. A failed test also prints its own peak. tests/dogfood/docs_examples.lyn runs the ```lyn programs of README.md and docs/
 lyn examples [--speed] [ROOT]    # each ```lyn program of README.md and docs/ against the output after it; a miss names the file and the line; a speed number with no command is listed and does not fail qa. --speed checks those numbers with lyn bench (docs/EXAMPLES.md)
-lyn diff OLD NEW [N]             # one function of two files on N generated inputs: smallest difference of result, error, effect or time (docs/DIFF.md)
+lyn diff OLD NEW [N]             # each function whose text changed, on N generated inputs: smallest difference of result, error, effect or time (docs/DIFF.md)
 lyn audit [--json] FILE          # FFI uses, verification points, run-time contracts, effects of main, and dependency permissions (docs/AUDIT.md)
 lyn debate FILE...               # each debate.decimal and its margin written in the code (std/debate.lyn, docs/DEBATE.md)
 lyn vaccine PROGRAM OUT [ARG...] # a failure becomes a test that passes once it is fixed. tests/ only with --yes (docs/VACCINE.md)
@@ -24,7 +24,7 @@ lyn review OLD NEW               # what a change means, with a link on each line
 lyn save FILE VERSION TEXT       # save only if VERSION is still the one on the file; --file, --stdin, --version (docs/SAVE.md)
 lyn retire [--days N] [--runs DIR] PATH..  # functions that nothing calls, and those not seen in recorded runs; never erases (docs/RETIRE.md)
 lyn names [--yes] FILE [TEST..]  # repeated pieces, and one function for them when it can write it (docs/NAMES.md)
-lyn witness FILE [FN]            # the author, the hash, and the tests that approved a function (docs/WITNESS.md)
+lyn witness FILE [FN]            # the author, the hash, and the tests that approved a function; --key FILE checks a signature (docs/WITNESS.md)
 lyn shadow OLD NEW [ARG..]       # the new version beside the old one; only the old one acts (docs/SHADOW.md)
 lyn keys approve|use|show ...    # two approvals for a dangerous operation, one of a person (docs/TWO_KEYS.md)
 lyn vote FILE...                 # each vote.* (std/vote.lyn): sources and margin written, the same source twice (docs/VOTE.md)

@@ -6,7 +6,7 @@
 lyn cost app.lyn
 ```
 
-Known numbers are loop trips and bytes of files read by a literal path. Trips come from `range()`, from a list literal, and from a bounded `@` loop whose start, step and limit are known. Statements are read wherever they stand on the line, so a loop that does not start the line still counts. Nested loops multiply. Calls are followed from `main`, including a local module beside the file. A function called twice is counted twice; only recursion is unknown. A constant that is reassigned is dropped. Constant arguments are passed to a callee and stay known. The size of a file is taken with `stat`; the file is not read.
+Known numbers are loop trips and bytes of files read by a literal path, or by a path made of known text. A function kept in a name is followed when that name was given the function. `proc.run` of a written `.lyn` file is followed. Trips come from `range()`, from a list literal, and from a bounded `@` loop whose start, step and limit are known. Statements are read wherever they stand on the line, so a loop that does not start the line still counts. Nested loops multiply. Calls are followed from `main`, including a local module beside the file. A function called twice is counted twice; only recursion is unknown. A constant that is reassigned is dropped. Constant arguments are passed to a callee and stay known. The size of a file is taken with `stat`; the file is not read.
 
 A loop without a known end is `unknown`, not a number. A conditional increment or a second increment in an `@` loop is unknown. The unknown line names the source line and the reason. When something is unknown, the totals say `at least`.
 
@@ -222,6 +222,21 @@ The published low is the lowest of those measured medians. The published high is
 
 ## What it does not see
 
-A path that is computed when the program runs, a function given as a value, a call into a module that is not beside the file, `http_get` and other reads whose size is not a file of known length, and a call made from a text. Those stay unknown, with the line and the reason.
+A path that is computed when the program runs stays unknown. `lyn cost argp.lyn`, whose path is `get(args(),0)`, printed:
+
+```text
+known: at least trips 0
+known: at least bytes 0 bytes
+guess: at least memory 0 bytes
+guess: at least time 1 ms
+unknown: line 4: a path computed when the program runs
+the estimate is not the run
+```
+
+A path made with `str_concat(".","/known.txt")` of a file of 4 bytes printed `known: bytes 4 bytes` and `unknown: none`. A function kept in a name, `f:=work` and `f()`, with a loop of 3 in `work`, printed `known: trips 3` and `unknown: none`.
+
+A function that arrives as a parameter, a call into a module that is not beside the file, `http_get` and other reads whose size is not a file of known length, and a `proc.run` whose `.lyn` file is not written in the call, stay unknown, with the line and the reason.
+
+On main, `tests/cmd/cost_one.lyn` printed `unknown reasons: 12 cases, 5 wrong`.
 
 Test: `tests/cmd/cost_one.lyn`.

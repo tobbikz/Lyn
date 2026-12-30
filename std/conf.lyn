@@ -8,7 +8,7 @@ i/sys
 ///   /// @conf app.conf App
 /// Fields are required unless they say `optional` or a default `=VALUE`.
 /// lyn --check PROGRAM checks the file against that record before it is deployed.
-///   c := conf.load("app.lyn")
+///   c := conf.read("app.lyn")
 ///   c = conf.reload("app.lyn", c)     keeps the last good values in memory
 /// #775 and #847 are not on main: the rules live on the record fields here.
 
@@ -442,7 +442,7 @@ f/check_values(pt:S,prog:S,rec:S,cur:L[S],file:S)>L[S]/io{
   ^check(pt,prog,rec,str_join(lines,"\n"),file)
 }
 /// values of every `/// @conf` of PROGRAM. Later notes overwrite names of earlier ones
-.f/load(prog:S)>L[S]/io,fs{
+.f/read(prog:S)>L[S]/io,fs{
   r:=0
   ?sys.there(prog)==false{r=sys.fail(str_concat("conf: no program ",prog))}
   pt:=read_file(prog)

@@ -1,5 +1,8 @@
+// expect: a function kept in a name is followed
+// expect: a path made of known text is counted
+// expect: proc.run of a written file is followed
 // expect: known programs: 8 cases, 0 wrong
-// expect: unknown reasons: 11 cases, 0 wrong
+// expect: unknown reasons: 12 cases, 0 wrong
 // expect: doc table: 12 rows, 0 wrong
 // limit: 60
 // #965: lyn cost says what it knows, what it guesses and what it cannot know. The test compares trips and bytes of eight programs with the run, measures memory and time of three realistic programs against lyn prof, and fails unless docs/COST.md contains those figures, the live median wall inside the published low and high, and the published time error of the median walls recorded on the page. The live time error is measured too: a later median moves, so that live error is not the number frozen on the page.
@@ -263,10 +266,40 @@ f/main()>U/io,fs{
   unk_n=unk_n+1
   ?trips_of(g)!=5 or str_contains(g,"unknown: none")==false{unk_bad=unk_bad+1}
   fnv:=sys.join(d,"fnv.lyn")
-  w=write_file(fnv,"m/fnv\nf/work()>I{^1}\nf/main()>U/io{\n  f:=work\n  print(f())\n}\n")
+  w=write_file(fnv,"m/fnv\nf/work()>I{\n  t:=0\n  %i~range(0,3){t=t+1}\n  ^t\n}\nf/main()>U/io{\n  f:=work\n  print(f())\n}\n")
   g=get(proc.run([lyn,"cost",fnv],[],"",5000),1)
+  ?trips_of(g)!=3 or str_contains(g,"unknown: none")==false{
+    print(str_concat("FAIL held function ",g))
+    unk_bad=unk_bad+1
+  }:{print("a function kept in a name is followed")}
+  data2:=sys.join(d,"known.txt")
+  w=write_file(data2,"abcd")
+  made_path:=sys.join(d,"made.lyn")
+  w=write_file(made_path,str_join(["m/made","f/main()>U/io,fs{",str_concat("  p:=str_concat(\"",str_concat(d,"\",\"/known.txt\")")),"  s:=read_file(p)","  print(str_len(s))","}"],"\n"))
+  g=get(proc.run([lyn,"cost",made_path],[],"",5000),1)
+  ?bytes_of(g)!=4 or str_contains(g,"unknown: none")==false{
+    print(str_concat("FAIL known path ",g))
+    unk_bad=unk_bad+1
+  }:{print("a path made of known text is counted")}
+  runp:=sys.join(d,"runp.lyn")
+  callee:=sys.join(d,"callee.lyn")
+  w=write_file(callee,"m/callee\nf/main()>U/io{\n  t:=0\n  %i~range(0,6){t=t+1}\n  print(t)\n}\n")
+  w=write_file(runp,str_join(["m/runp","i/proc","f/main()>U/io{",str_concat("  ign:=proc.run([\"lyn\",\"",str_concat(callee,"\"],[],\"\",5000)")),"  print(1)","}"],"\n"))
+  g=get(proc.run([lyn,"cost",runp],[],"",5000),1)
+  ?trips_of(g)<6 or str_contains(g,"unknown: none")==false{
+    print(str_concat("FAIL proc file ",g))
+    unk_bad=unk_bad+1
+  }:{print("proc.run of a written file is followed")}
+  argp:=sys.join(d,"argp.lyn")
+  w=write_file(argp,"m/argp\nf/main()>U/io,fs{\n  p:=get(args(),0)\n  s:=read_file(p)\n  print(str_len(s))\n}\n")
+  g=get(proc.run([lyn,"cost",argp],[],"",5000),1)
   unk_n=unk_n+1
-  ?str_contains(g,"function kept in a name")==false{unk_bad=unk_bad+1}
+  ?str_contains(g,"path computed when the program runs")==false{unk_bad=unk_bad+1}
+  txt:=sys.join(d,"txt.lyn")
+  w=write_file(txt,"m/txt\ni/proc\nf/main()>U/io{\n  cmd:=get(args(),0)\n  ign:=proc.run([cmd],[],\"\",1000)\n  print(1)\n}\n")
+  g=get(proc.run([lyn,"cost",txt],[],"",5000),1)
+  unk_n=unk_n+1
+  ?str_contains(g,"call made from a text")==false{unk_bad=unk_bad+1}
   br:=sys.join(d,"br.lyn")
   w=write_file(br,"m/br\nf/main()>U/io{\n  n:=len(args())\n  t:=0\n  ?n>0{\n    %i~range(0,4){t=t+1}\n  }\n  print(t)\n}\n")
   g=get(proc.run([lyn,"cost",br],[],"",5000),1)

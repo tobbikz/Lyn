@@ -168,8 +168,25 @@ f/write_book(text:S)>B/io,fs,ffi{
   }
   ^out
 }
-.f/give(who:S,op:S,data:S,days:I)>S/io,fs,ffi{^give_on(who,op,print_text(data),days,today())}
+/// "" when the clock is not before the last day this record saw; else why. A --date of lyn keys does not call this.
+.f/clock_guard()>S/io,fs{
+  now:=today()
+  p:=str_concat(book(),".seen")
+  ?sys.there(p){
+    seen:=sys.int_or(str_trim(read_file(p)),0-1)
+    ?seen>=0 and now<seen{^str_join(["the clock went back from ",date(seen)," to ",date(now)],"")}
+  }
+  w:=write_file(p,str_concat(str_int(now),"\n"))
+  ^""
+}
+.f/give(who:S,op:S,data:S,days:I)>S/io,fs,ffi{
+  bad:=clock_guard()
+  ?bad!=""{^bad}
+  ^give_on(who,op,print_text(data),days,today())
+}
 .f/give_file(who:S,op:S,path:S,days:I)>S/io,fs,ffi{
+  bad:=clock_guard()
+  ?bad!=""{^bad}
   sha:=print_file(path)
   ?sha==""{^str_concat("there is no file ",path)}
   ^give_on(who,op,sha,days,today())
@@ -201,11 +218,15 @@ f/write_book(text:S)>B/io,fs,ffi{
   ^""
 }
 .f/take(op:S,data:S)>S/io,fs,ffi{
+  bad:=clock_guard()
+  ?bad!=""{^bad}
   got:=take_on(op,print_text(data),today())
   ?str_find(got,"ok\t")==0{^""}
   ^got
 }
 .f/take_file(op:S,path:S)>S/io,fs,ffi{
+  bad:=clock_guard()
+  ?bad!=""{^bad}
   sha:=print_file(path)
   ?sha==""{^str_concat("there is no file ",path)}
   got:=take_on(op,sha,today())
@@ -264,6 +285,8 @@ f/write_book(text:S)>B/io,fs,ffi{
   ask_sha(op,sha)
 }
 f/ask_sha(op:S,sha:S)>U/io,fs,ffi{
+  back:=clock_guard()
+  ?back!=""{r:=sys.fail(str_join(["approve: ",op,": ",back],""))}
   why:=take_on(op,sha,today())
   ?str_find(why,"ok\t")!=0{r:=sys.fail(str_join(["approve: ",op,": ",why],""))}
   who:=taken_who(why)

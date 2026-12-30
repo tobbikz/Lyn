@@ -77,12 +77,12 @@ A good file at `--check` says `check ok`.
 ```lyn
 i/conf
 f/main()>U/io,fs{
-  c:=conf.load("app.lyn")
+  c:=conf.read("app.lyn")
   serve(conf.int(c,"port"))
 }
 ```
 
-`conf.load` reads every `/// @conf` note and checks each file against its record. `conf.reload(prog, c)` reads again. When a new file is wrong while the program runs, the last good values stay in memory: the program writes the mistakes, says `kept the last good one`, rechecks those values, and goes on. Nothing is written beside the file. Without a last good one, the first time, it stops and says why. `conf.int`, `conf.float`, `conf.flag` and `conf.text` read a value. `tests/cmd/conf_one.lyn` changes the file under a running program, to a wrong one and then to a new good one.
+`conf.read` reads every `/// @conf` note and checks each file against its record. `conf.reload(prog, c)` reads again. When a new file is wrong while the program runs, the last good values stay in memory: the program writes the mistakes, says `kept the last good one`, rechecks those values, and goes on. Nothing is written beside the file. Without a last good one, the first time, it stops and says why. `conf.int`, `conf.float`, `conf.flag` and `conf.text` read a value. `tests/cmd/conf_one.lyn` changes the file under a running program, to a wrong one and then to a new good one.
 
 Only `NAME = VALUE` files, one level: no sections, lists or JSON (#719).
 

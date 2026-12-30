@@ -62,7 +62,7 @@ lyn: E340: `write_file` takes a path, and here it gets what `read_file` brings f
 - [Syntax](docs/SYNTAX.md): every form, with a tested example. In `@post` the result is `ret`.
 - [Easy syntax](docs/EASY.md): the design of a form for people, not built yet.
 - [Old value](docs/OLD.md): the design of a name for the value before the call, not built yet.
-- [Naming](docs/NAMING.md): one verb for each operation of the library. The owner has not approved it.
+- [Naming](docs/NAMING.md): one verb for each operation of the library. The owner approved it.
 - [Marks](docs/MARKS.md): Verified, Inferred, and Tainted.
 - [Profiles](docs/PROFILES.md): what `--check`, a run, and `--aot` keep.
 - [Errors](docs/ERRORS.md): each `Exxx` that a program can print.

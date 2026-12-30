@@ -11,6 +11,7 @@
 // expect: local module difference
 // expect: mismatched return types refused
 // expect: unsupported type refused
+// expect: a second changed function is compared, not only the first
 // expect: missing file refused
 // limit: 40
 // #946: lyn diff compares one function on generated inputs, shows the smallest difference of result, error, effect or time, says "no difference in N inputs", and a watched copy does not write the real file.
@@ -129,6 +130,15 @@ f/main()>U/io,fs{
     print(str_concat("FAIL type ",get(bt,1)))
     fail=1
   }:{print("unsupported type refused")}
+  twoa:=sys.join(d,"twoa.lyn")
+  twob:=sys.join(d,"twob.lyn")
+  w=write_file(twoa,"m/twoa\nf/same(n:I)>I{^n+n}\nf/other(n:I)>I{^n*2}\n")
+  w=write_file(twob,"m/twob\nf/same(n:I)>I{^n*2}\nf/other(n:I)>I{^n*3}\n")
+  two:=proc.run([me,"diff",twoa,twob,"8"],[],"",60000)
+  ?get(two,0)=="0" or str_contains(get(two,1),"other:")==false or str_contains(get(two,1),"same:")==false{
+    print(str_concat("FAIL second function ",get(two,1)))
+    fail=1
+  }:{print("a second changed function is compared, not only the first")}
   miss:=proc.run([me,"diff",old,sys.join(d,"no.lyn")],[],"",5000)
   ?get(miss,0)=="0"{
     print("FAIL missing file")

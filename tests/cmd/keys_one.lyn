@@ -5,6 +5,7 @@
 // expect: file data and text data are apart, a missing file fails, and a directory is not a file
 // expect: a newline in an identity or an operation is refused, unknown options fail, and check is not a command
 // expect: two agents are not enough, and two approvals at the same time leave one
+// expect: a clock that went back does not approve
 // limit: 90
 // #971: a newline in an identity forged a record line; LYN_DATE revived expired approvals; a missing file became text;
 // mkdir lock stayed after a crash. Two keys, one a person, for that operation and those data, until a day.
@@ -151,4 +152,12 @@ f/main()>U/io,fs,ffi{
   badb:=run(lyn,env,["show","erase",rows,"--date","2027-01-10"])
   ?get(badb,0)=="0"{die("malformed book",get(badb,1))}
   print("two agents are not enough, and two approvals at the same time leave one")
+  gone=sys.unlink(book)
+  seen:=str_concat(book,".seen")
+  ?sys.there(seen){gone=sys.unlink(seen)}
+  nowd:=approve.today()
+  w=write_file(seen,str_concat(str_int(nowd+1),"\n"))
+  back:=run(lyn,env,["approve","person:ana","erase",rows])
+  ?get(back,0)=="0" or str_contains(get(back,1),"clock went back")==false{die("clock",get(back,1))}
+  print("a clock that went back does not approve")
 }
