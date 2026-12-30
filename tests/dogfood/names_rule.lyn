@@ -1,0 +1,163 @@
+// expect: rule read from docs/NAMING.md
+// expect: synonyms of chosen verbs refused for a new name
+// expect: a word that is not a synonym stays free
+// expect: today's exceptions stay
+// expect: get and set stay apart from read and write
+// expect: live scan is advisory until the owner approves
+// expect: names rule: 0 wrong
+// limit: 20
+// #810: the naming test allowed only nine verbs, so a new std module of another open change would fail. It now reads the rule and the exceptions from the page. Until the owner approves the page, a live synonym is a qa-note, not a failure.
+m/names_rule
+i/sys
+i/source
+f/has(xs:L[S],x:S)>B{
+  %y~xs{?y==x{^true}}
+  ^false
+}
+f/verb(n:S)>S{
+  u:=str_find(n,"_")
+  ?u>0{^str_slice(n,0,u)}
+  ^n
+}
+f/ticks(s:S)>L[S]{
+  out:=[]
+  i:=0
+  @i<str_len(s){
+    ?str_slice(s,i,i+1)=="`"{
+      j:=i+1
+      @j<str_len(s) and str_slice(s,j,j+1)!="`"{j=j+1}
+      ?j<str_len(s){out=push(out,str_slice(s,i+1,j))}
+      i=j
+    }
+    i=i+1
+  }
+  ^out
+}
+f/cells(line:S)>L[S]{
+  p:=str_split(line,"|")
+  out:=[]
+  i:=1
+  @i<len(p)-1{
+    out=push(out,str_trim(get(p,i)))
+    i=i+1
+  }
+  ^out
+}
+f/main()>U/io,fs{
+  root:=env_get("LYN_ROOT")
+  path:=sys.join(root,"docs/NAMING.md")
+  bad:=0
+  ?sys.there(path)==false{
+    print("FAIL no rule")
+    bad=bad+1
+  }
+  page:=""
+  ?sys.there(path){page=read_file(path)}
+  verbs:=[]
+  syn:=[]
+  except:=[]
+  sect:=""
+  %line~str_split(page,"\n"){
+    ?str_find(line,"## ")==0{sect=str_trim(line)}
+    ?str_find(line,"|")==0 and str_contains(line,"---")==false{
+      c:=cells(line)
+      ?sect=="## Operations" and len(c)>=3 and get(c,0)!="Operation"{
+        vt:=ticks(get(c,1))
+        ?len(vt)>0{verbs=push(verbs,get(vt,0))}
+        %s~ticks(get(c,2)){syn=push(syn,s)}
+      }
+      ?sect=="## Names that break it today" and len(c)>=1 and get(c,0)!="Name"{
+        nt:=ticks(get(c,0))
+        ?len(nt)>0{except=push(except,get(nt,0))}
+      }
+    }
+  }
+  ?len(verbs)<10 or len(syn)<8 or len(except)<8{
+    print("FAIL rule tables")
+    bad=bad+1
+  }:{print("rule read from docs/NAMING.md")}
+  ?str_contains(page,"docs/NAMES.md"){
+    print("FAIL names page")
+    bad=bad+1
+  }
+  approved:=str_contains(page,"has not approved")==false
+  ?has(syn,"look") or has(syn,"unlink") or has(syn,"fetch") or has(syn,"save"){
+    print("FAIL doubtful synonym")
+    bad=bad+1
+  }
+  ?str_contains(page,"int_or"){
+    print("FAIL int_or example")
+    bad=bad+1
+  }
+  refused:=0
+  %fake~["demo.make","demo.create","demo.drop","demo.insert","demo.load","demo.pop"]{
+    v:=verb(get(str_split(fake,"."),1))
+    ?has(syn,v) and has(except,fake)==false{refused=refused+1}:{
+      print(str_concat("FAIL synonym allowed ",fake))
+      bad=bad+1
+    }
+  }
+  ?refused==6{print("synonyms of chosen verbs refused for a new name")}
+  free:=0
+  %okn~["demo.new","demo.box","demo.line","demo.ask","demo.read","demo.get","demo.set","demo.look","demo.fetch"]{
+    v:=verb(get(str_split(okn,"."),1))
+    ?(has(syn,v) and has(except,okn)==false)==false{free=free+1}:{
+      print(str_concat("FAIL free name ",okn))
+      bad=bad+1
+    }
+  }
+  ?free==9{print("a word that is not a synonym stays free")}
+  dir:=sys.join(root,"std")
+  live:=0
+  pubs:=[]
+  %name~sys.names_in(dir){
+    ?str_find(name,".lyn")==str_len(name)-4{
+      mod:=str_slice(name,0,str_len(name)-4)
+      text:=read_file(sys.below(dir,name))
+      %f~source.functions(text){
+        ?source.fn_public(f){
+          n:=source.fn_name(f)
+          full:=str_join([mod,n],".")
+          pubs=push(pubs,full)
+          live=live+1
+          v:=verb(n)
+          ?has(syn,v) and has(except,full)==false{
+            ?approved{
+              print(str_concat("FAIL synonym ",full))
+              bad=bad+1
+            }:{
+              print(str_concat("qa-note: synonym ",full))
+            }
+          }
+        }
+      }
+    }
+  }
+  miss:=0
+  %e~except{
+    ?has(pubs,e)==false{
+      print(str_concat("FAIL exception gone ",e))
+      miss=miss+1
+      bad=bad+1
+    }
+    ?str_contains(page,e)==false{
+      print(str_concat("FAIL exception missing ",e))
+      bad=bad+1
+    }
+  }
+  ?miss==0 and len(except)>0{print("today's exceptions stay")}
+  ?has(verbs,"get") and has(verbs,"set") and has(verbs,"read") and has(verbs,"write") and has(syn,"get")==false and has(syn,"set")==false{
+    print("get and set stay apart from read and write")
+  }:{
+    print("FAIL get set read write")
+    bad=bad+1
+  }
+  ?approved==false{
+    print("live scan is advisory until the owner approves")
+  }:{
+    print("FAIL page does not say the rule is unapproved")
+    bad=bad+1
+  }
+  print(str_join(["names rule: ",str_int(bad)," wrong"],""))
+  ?bad>0{exit(1)}
+}
