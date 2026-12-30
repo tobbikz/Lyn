@@ -1,6 +1,7 @@
 // expect: readme visuals: 0 missing
 // The README banner said Lyn, and the first screen carried the art notes. Those notes belong in docs/art/README.md.
 // #1171: the speed pictures sat on the README. They belong on docs/BENCHMARKS.md.
+// #1173: those pictures were large animated GIFs, one under another. They are static PNGs, two on each row.
 m/readme_visuals
 i/sys
 
@@ -72,10 +73,19 @@ f/main()>U/io,fs{
   bad=need(art,"ffmpeg -framerate 12",bad)
   bad=need(art,"three commands",bad)
   bad=have(root,"docs/art/profile.png",bad)
-  bad=need(page_bench,"art/speed.gif",bad)
+  ?str_contains(page_bench,"art/speed.gif"){bad=bad+1 print("benchmarks page still shows the overview GIF")}
+  ?str_contains(page_bench,"art/speed-01.gif"){bad=bad+1 print("benchmarks page still shows an animated program GIF")}
+  ?str_contains(page_bench,"ffmpeg -framerate 8"){bad=bad+1 print("benchmarks page still pastes the ffmpeg line")}
+  ?str_contains(page_bench,"The overview adds the 30 programs"){bad=bad+1 print("benchmarks page still carries the overview paragraph")}
+  ?str_contains(page_bench,"Each GIF below has three programs"){bad=bad+1 print("benchmarks page still counts the GIFs")}
   bad=need(page_bench,"art/speed.svg",bad)
-  bad=need(page_bench,"art/speed-01.gif",bad)
-  bad=need(page_bench,"art/speed-12.gif",bad)
+  bad=need(page_bench,"art/speed-01.png",bad)
+  bad=need(page_bench,"art/speed-12.png",bad)
+  bad=need(page_bench,"![Programs 1 to 3](art/speed-01.png) | ![Programs 4 to 6](art/speed-02.png)",bad)
+  bad=need(page_bench,"![Programs 31 to 33](art/speed-11.png) | ![Programs 34 and 35](art/speed-12.png)",bad)
+  bad=need(page_bench,"different claims",bad)
+  bad=need(page_bench,"2026-12-23",bad)
+  bad=need(page_bench,"LYN_MEMO=0",bad)
   ?str_contains(readme,"lyn --check examples/hello.lyn")==false and str_contains(read_file(sys.join(root,"docs/core/README.md")),"lyn --check examples/hello.lyn")==false{bad=bad+1 print("missing hello check")}
   bad=need(readme,"pond",bad)
   bad=need(art,"examples/show.lyn",bad)
@@ -99,9 +109,20 @@ f/main()>U/io,fs{
   bad=have(root,"docs/art/speed.svg",bad)
   bad=have(root,"docs/art/palette.svg",bad)
   bad=have(root,"docs/art/check.gif",bad)
-  bad=have(root,"docs/art/speed.gif",bad)
-  bad=have(root,"docs/art/speed-01.gif",bad)
-  bad=have(root,"docs/art/speed-12.gif",bad)
+  ?file_exists(sys.join(root,"docs/art/speed.gif")){bad=bad+1 print("docs/art/speed.gif is still there")}
+  ?file_exists(sys.join(root,"docs/art/speed-01.gif")){bad=bad+1 print("docs/art/speed-01.gif is still there")}
+  ?file_exists(sys.join(root,"docs/art/speed-12.gif")){bad=bad+1 print("docs/art/speed-12.gif is still there")}
+  bad=have(root,"docs/art/speed-01.png",bad)
+  bad=have(root,"docs/art/speed-12.png",bad)
+  ?file_exists(sys.join(root,"docs/art/speed-01.png")){
+    png:=read_file(sys.join(root,"docs/art/speed-01.png"))
+    ?str_contains(png,"PNG")==false{bad=bad+1 print("speed-01.png is not a PNG")}
+    ?str_contains(png,"NETSCAPE"){bad=bad+1 print("speed-01.png still animates")}
+  }
+  ?file_exists(sys.join(root,"docs/art/speed-12.png")){
+    png12:=read_file(sys.join(root,"docs/art/speed-12.png"))
+    ?str_contains(png12,"PNG")==false{bad=bad+1 print("speed-12.png is not a PNG")}
+  }
   ?file_exists(sys.join(root,"docs/art/turtle.svg")){
     bad=only_palette(read_file(sys.join(root,"docs/art/turtle.svg")),bad)
     bad=only_palette(read_file(sys.join(root,"docs/art/shell.svg")),bad)
