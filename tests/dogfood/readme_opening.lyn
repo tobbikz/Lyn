@@ -37,9 +37,9 @@ f/digit_percent(s:S)>I{
   ^k
 }
 
-/// The text before Agents is the first screen.
+/// The text before the copyright is the first screen.
 f/first_screen(s:S)>S{
-  k:=str_find(s,"\n## Agents")
+  k:=str_find(s,"\nCopyright")
   ?k<0{^s}
   ^str_slice(s,0,k)
 }
