@@ -30,7 +30,7 @@ flowchart LR
 
 macOS is planned. There is nothing to install yet.
 
-**Lyn first.** New work goes in `.lyn`, and the compiler and the runtime move from assembly to Lyn one piece at a time, with the same results and no slower program. The order is in [#863](https://github.com/tobbikz/Lyn/issues/863), the rule in [CONTRIBUTING.md](../CONTRIBUTING.md).
+**Lyn first.** New work goes in `.lyn`, and the compiler and the runtime move from assembly to Lyn one piece at a time, with the same results and no slower program. What moves and in which order is in [ASSEMBLY.md](ASSEMBLY.md) and [#863](https://github.com/tobbikz/Lyn/issues/863), the rule in [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 | Domain | What is there | Still open |
 |---|---|---|

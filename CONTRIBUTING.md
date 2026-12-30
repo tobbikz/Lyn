@@ -29,7 +29,12 @@ labels are in [AGENTS.md](AGENTS.md), for agents and people alike. Here are only
    A small piece that a fix touches moves in the same change. A larger one moves in a pull request of its own, in the order of #863.
    A piece that fails one of these stays in assembly, and the reason is written. Only the owner can accept a slower piece, in its issue.
 
-   Each pull request says under `## Assembly` one of `None.`, `Necessary:` and why, or `Moved to Lyn:` and what moved. The last two may go together.
+   **What moves to Lyn is removed from assembly.** The change that makes the piece in Lyn the one that runs takes the old code out of its `.S`
+   file, and removes the file when nothing is left in it. Both live together only while they are compared. [docs/ASSEMBLY.md](docs/ASSEMBLY.md)
+   says for each `.S` file whether it moves or stays, and its row changes with the move.
+
+   Each pull request says under `## Assembly` one of `None.`, `Necessary:` and why, or `Moved to Lyn:` and what moved, with `Removed:` and the
+   assembly that went. The last two may go together.
 3. **General, never for one product.** What is made with Lyn does not bend it. If a program needs something, ask what all programs need.
 4. **Each fix has a test that fails before it** and passes after it. It says in one line what went wrong and which issue it is.
 5. **`lyn qa` before each commit.** There is no CI, and that is a decision: who makes the change runs the tests and says what came out.

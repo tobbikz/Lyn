@@ -3,7 +3,7 @@ i/sys
 i/pattern
 /// rigor PR.md [ISSUE.md...]    the gate of AGENTS.md for the body of a pull request: 0 when it passes, 1 when not, 2 when it cannot read
 /// It fails unless the body has: the seven sections of .github/pull_request_template.md (Summary, Measured, Assembly, Merge with main, Limits,
-/// Issues, Test plan); under Assembly, None., or Necessary: and why, or Moved to Lyn: and what (#1210); a checklist, one line per criterion (- [x] met, - [ ] not met), and in it each criterion of each ISSUE.md word for
+/// Issues, Test plan); under Assembly, None., or Necessary: and why, or Moved to Lyn: and what, with Removed: and the assembly that went (#1210); a checklist, one line per criterion (- [x] met, - [ ] not met), and in it each criterion of each ISSUE.md word for
 /// word (small or capital letters, * _ ` and the point at the end do not count), with its evidence after it, and an ISSUE.md without
 /// criteria fails too: they are written in the issue first; a #number under Issues;
 /// that the new test fails before and passes after; the gates that ran (qa, bench, lint); each point under Limits broken, or saying Blocked: and why it cannot be now;
@@ -125,8 +125,16 @@ f/after(s:S,head:S)>S{
   ?str_len(s)<n or str_lower(str_slice(s,0,n))!=head{^"-"}
   ^str_trim(str_slice(s,n,str_len(s)))
 }
+/// what moved to Lyn is gone from assembly: "Removed:" and something after it
+f/gone(moved:S,errs:L[S])>L[S]{
+  ?moved==""{^errs}
+  k:=str_find(moved,"removed:")
+  ?k>=0 and str_trim(str_slice(moved,k+8,str_len(moved)))!=""{^errs}
+  ^push(errs,"## Assembly: what moved to Lyn is removed from its .S file. Say Removed: and which assembly went (rule 2 of CONTRIBUTING.md)")
+}
 /// #1210: Lyn first. None. stands alone; Necessary: and Moved to Lyn: say something, and may go on in the lines below
 f/assembly(lines:L[S])>L[S]{
+  moved:=""
   errs:=[]
   none:=0
   some:=0
@@ -137,7 +145,7 @@ f/assembly(lines:L[S])>L[S]{
       low:=str_lower(s)
       why:=after(s,"necessary:")
       what:=after(s,"moved to lyn:")
-      ?str_contains(s,"WHY IT CANNOT BE IN LYN") or str_contains(s,"WHICH PIECE MOVED"){
+      ?str_contains(s,"WHY IT CANNOT BE IN LYN") or str_contains(s,"WHICH PIECE MOVED") or str_contains(s,"WHICH ASSEMBLY WENT"){
         errs=push(errs,"## Assembly still has the text of the form: write your own answer")
         some=some+1
         open=false
@@ -145,12 +153,16 @@ f/assembly(lines:L[S])>L[S]{
         none=none+1
         open=false
       }:{?why!="-" or what!="-"{
+        errs=gone(moved,errs)
+        moved=str_lower(what)
+        ?moved=="-"{moved=""}
         some=some+1
         open=true
         ?why=="" or what==""{errs=push(errs,str_concat("## Assembly: say why, or what moved, after ",s))}
-      }:{?open==false{errs=push(errs,str_concat("## Assembly: None. or Necessary: why or Moved to Lyn: what, and this is: ",str_slice(s,0,100)))}}}}
+      }:{?open==false{errs=push(errs,str_concat("## Assembly: None. or Necessary: why or Moved to Lyn: what, and this is: ",str_slice(s,0,100)))}:{?moved!=""{moved=str_join([moved,low]," ")}}}}}
     }
   }
+  errs=gone(moved,errs)
   ?none+some==0 and len(errs)==0{errs=push(errs,"## Assembly is empty: None. or Necessary: why or Moved to Lyn: what (rule 2 of CONTRIBUTING.md)")}
   ?none>0 and some>0{errs=push(errs,"## Assembly says None. and also names assembly: keep one")}
   ^errs

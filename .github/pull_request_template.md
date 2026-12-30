@@ -21,7 +21,7 @@ Beyond: the bugs found on the way and the edge cases tested, each with its test.
 
 - None.
 - Necessary: WHICH FILE, AND WHY IT CANNOT BE IN LYN (rule 2 of CONTRIBUTING.md)
-- Moved to Lyn: WHICH PIECE MOVED, AND WHERE IT IS NOW
+- Moved to Lyn: WHICH PIECE MOVED, AND WHERE IT IS NOW. Removed: WHICH ASSEMBLY WENT
 
 ## Merge with main
 

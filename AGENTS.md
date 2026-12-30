@@ -14,7 +14,7 @@ test and debug). Every agent and every model works the same way, with the same b
 4. **A test that fails before the change.** It goes in `tests/`, with `// expect:` lines (see docs/QA_DEBUG.md). Run it against `main`
    and keep what it printed: it has to fail there. One line at its top says what went wrong and which issue it is.
 5. **The change.** Lyn first: write it in `.lyn`. Our own `.S` only when it is necessary, and only for the part that needs it. What can
-   move from assembly to Lyn moves (rule 2). General, never for one product (rule 3).
+   move from assembly to Lyn moves, and is removed from its `.S` file in the same change (rule 2, docs/ASSEMBLY.md). General, never for one product (rule 3).
 6. **The docs, in the same commit.** After each pull request, and after each change inside that pull request, the existing `.md` pages
    the change touches are updated. Each example in them is run, and what it printed is pasted: numbers and line numbers come from the
    output, never from memory.
@@ -80,7 +80,7 @@ Short and selective, never short by leaving evidence out. In the language of the
 ```
 Bar: the criteria of #N: met | not met (which)
 Per criterion: [x] / [ ] and its evidence
-Assembly: none | necessary, and why | moved to Lyn, and what
+Assembly: none | necessary, and why | moved to Lyn, what, and the assembly removed
 Beyond: the extra fixes and edge cases, each with its test
 Gates: qa N of N · bench · fails before / passes after
 Limits: broken here, or Blocked: why not now

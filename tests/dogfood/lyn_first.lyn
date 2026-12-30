@@ -45,7 +45,7 @@ f/main()>U/io,fs{
   ?root==""{root=env_get("PWD")}
   bad:=0
   how:=read_file(sys.join(root,"CONTRIBUTING.md"))
-  %piece~["**Lyn first.**","Assembly is necessary only when","What can move from assembly to Lyn moves","#1210","#863"]{bad=need(how,piece,"CONTRIBUTING.md",bad)}
+  %piece~["**Lyn first.**","Assembly is necessary only when","What can move from assembly to Lyn moves","#1210","#863","What moves to Lyn is removed from assembly","docs/ASSEMBLY.md"]{bad=need(how,piece,"CONTRIBUTING.md",bad)}
   %page~["AGENTS.md","docs/contributions/README.md","docs/agents/README.md","docs/core/README.md","docs/ROADMAP.md","docs/QA_DEBUG.md","src/README.md","src/front/README.md","src/host/README.md","src/lang/README.md"]{
     bad=need(read_file(sys.join(root,page)),"Lyn first",page,bad)
   }
@@ -62,13 +62,18 @@ f/main()>U/io,fs{
   d:=sys.own_tmp(str_concat("lyn_first_",str_int(sys.pid())))
   bad=takes(d,"## Assembly\nNone.",bad)
   bad=takes(d,"## Assembly\n- Necessary: `gc.S` reads the registers of the caller, and Lyn has no way to.",bad)
-  bad=takes(d,"## Assembly\nMoved to Lyn: `fmt.S`, 687 lines, now `tools/cmd/fmt.lyn`.",bad)
+  bad=takes(d,"## Assembly\nMoved to Lyn: `fmt.S`, 687 lines, now `tools/cmd/fmt.lyn`. Removed: `src/front/x86_64/fmt.S`.",bad)
+  bad=refuses(d,"## Assembly\nMoved to Lyn: `fmt.S`, now `tools/cmd/fmt.lyn`.",bad)
+  bad=refuses(d,"## Assembly\nMoved to Lyn: `fmt.S`. Removed:  ",bad)
+  bad=refuses(d,"## Assembly\nMoved to Lyn: `fmt.S`\nNecessary: gc.S, removed: nothing",bad)
+  bad=takes(d,"## Assembly\n- Moved to Lyn: `fmt.S`\n- **Removed:** `fmt.S`",bad)
+  bad=refuses(d,"## Assembly\nMoved to Lyn: fmt.S. Removed: WHICH ASSEMBLY WENT",bad)
   bad=refuses(d,"",bad)
   bad=refuses(d,"## Assembly\n",bad)
   bad=refuses(d,"## Assembly\nIt was easier.",bad)
   bad=refuses(d,"## Assembly\nNecessary:",bad)
   bad=refuses(d,"## Assembly\nNone.\nNecessary: the collector.",bad)
-  bad=takes(d,"## Assembly\n- **Necessary:** the fault is in `gc.S`,\n  and the collector cannot move yet.\n- Moved to Lyn: `fmt.S`",bad)
+  bad=takes(d,"## Assembly\n- **Necessary:** the fault is in `gc.S`,\n  and the collector cannot move yet.\n- Moved to Lyn: `fmt.S`, removed: fmt.S",bad)
   bad=takes(d,"## Assembly\r\nNone.\r\n",bad)
   bad=refuses(d,"## Assembly\nMoved to Lyn:  ",bad)
   bad=refuses(d,"## Assembly\nNonetheless",bad)

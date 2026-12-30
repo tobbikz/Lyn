@@ -87,6 +87,7 @@ The longer notes are on [Marks](docs/MARKS.md) and [Errors](docs/ERRORS.md).
 - [Forget](docs/FORGET.md): what a program computed from one piece of data.
 - [Reach](docs/REACH.md): what one value touched.
 - [Source](docs/SOURCE.md): a program read as text.
+- [Assembly](docs/ASSEMBLY.md): which assembly moves to Lyn and which stays.
 - [Vote](docs/VOTE.md): a value that several sources agree on.
 - [Words](docs/WORDS.md): a test from a rule said by a person.
 - [Contract](docs/CONTRACT.md): the form of data between teams.

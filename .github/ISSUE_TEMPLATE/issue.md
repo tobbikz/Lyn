@@ -19,7 +19,7 @@ What they should print.
 How it could be fixed.
 
 ## Assembly
-None, when the change is all in `.lyn`. Otherwise which part needs assembly and why, by rule 2 of CONTRIBUTING.md, and what can move from assembly to Lyn.
+None, when the change is all in `.lyn`. Otherwise which part needs assembly and why, by rule 2 of CONTRIBUTING.md, and what can move from assembly to Lyn and so leaves its `.S` file (docs/ASSEMBLY.md).
 
 ## Acceptance criteria
 - [ ] Each one can be checked by a test or a command. A pull request copies each line word for word into its checklist.

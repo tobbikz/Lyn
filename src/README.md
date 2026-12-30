@@ -2,7 +2,7 @@
 
 The compiler is assembly and `.lyn`. There is no C frontend in this tree.
 
-**Lyn first.** New work goes in `.lyn`, and assembly is written only when it is necessary. What can move from assembly to Lyn moves, in the order of [#863](https://github.com/tobbikz/Lyn/issues/863). See rule 2 of [CONTRIBUTING.md](../CONTRIBUTING.md).
+**Lyn first.** New work goes in `.lyn`, and assembly is written only when it is necessary. What can move from assembly to Lyn moves, in the order of [#863](https://github.com/tobbikz/Lyn/issues/863), and is removed from assembly. [docs/ASSEMBLY.md](../docs/ASSEMBLY.md) says where each file goes. See rule 2 of [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 ```mermaid
 flowchart TB
