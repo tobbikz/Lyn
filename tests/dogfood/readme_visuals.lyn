@@ -1,5 +1,5 @@
 // expect: readme visuals: 0 missing
-// #1155: the terminal demo typed too many commands, and it typed them too fast.
+// #1155: the terminal demo did not show, in three commands, a run, a refused path, and the verifier.
 m/readme_visuals
 i/sys
 
@@ -51,15 +51,16 @@ f/main()>U/io,fs{
   bad=need(readme,"#161816",bad)
   bad=need(readme,"#F6F1E7",bad)
   bad=need(readme,"shell dark",bad)
-  bad=need(readme,"ffmpeg -framerate 6",bad)
-  bad=need(readme,"four commands",bad)
+  bad=need(readme,"ffmpeg -framerate 12",bad)
+  bad=need(readme,"three commands",bad)
   bad=need(readme,"ffmpeg -framerate 10",bad)
   bad=need(readme,"docs/art/speed.gif",bad)
   bad=need(readme,"lyn --check examples/hello.lyn",bad)
   bad=need(readme,"pond",bad)
-  bad=need(readme,"examples/pre_fail.lyn",bad)
+  bad=need(readme,"examples/hello.lyn",bad)
+  bad=need(readme,"examples/tainted_path.lyn",bad)
   bad=need(readme,"examples/first_minute.lyn",bad)
-  bad=need(readme,"E503",bad)
+  bad=need(readme,"E340",bad)
   bad=have(root,"examples/show.lyn",bad)
   bad=have(root,"examples/pre_fail.lyn",bad)
   bad=have(root,"examples/fuel_fail.lyn",bad)
