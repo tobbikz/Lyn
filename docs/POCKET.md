@@ -22,7 +22,7 @@ Nearly all of the file is the runtime, which goes whole into every program (#639
 | memory | 512 MB | 264 KB |
 | storage | SD card | 2 MB flash |
 | system | Linux arm64 | none: no Linux, no memory unit |
-| does today's program fit | yes: 6.5 MB of 512 MB | no: 6.5 MB is about 25 times 264 KB; the file (596 KB) fits in the flash |
+| does today's program fit | yes: 6.5 MB of 512 MB | no: 6.5 MB is about 25 times 264 KB; the file (610528 bytes) fits in the flash |
 | what Lyn needs | an arm64 code generator for the JIT and `--aot`; the Linux arm64 system calls in `std/sys.lyn`; the runtime of `src/host`, that today is only `x86_64` (85615 lines on 2026-12-28). #728 is that plan | a Thumb code generator; a runtime with no system: no `mmap`, `fork`, files, or memory that becomes code (the JIT); and a peak far below 264 KB, which means a different, much smaller runtime |
 
 The numbers of the devices are those of their makers. No device was run: there is none here, and Lyn does not make arm code yet.

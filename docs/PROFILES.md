@@ -1,6 +1,6 @@
 # What `--check`, a run, and `--aot` keep
 
-There is no `dev`, `audit` or `release` profile. The three commands below are what the tools do today. Measured with the binary built from `main` 3f5a7b7.
+There is no `dev`, `audit` or `release` profile. The three commands below are what the tools do today. Measured with the binary built from this tree.
 
 ```mermaid
 flowchart LR
@@ -10,22 +10,6 @@ flowchart LR
   Check --> Seen[check ok, or an error]
   Run --> Code[machine code in the process]
   Aot --> Bin[one binary, or no binary]
-```
-
-```mermaid
-flowchart TB
-  subgraph Check["lyn --check"]
-    C1[marks are checked]
-    C2["@pre, @post and @fuel are not run"]
-  end
-  subgraph Run["lyn FILE"]
-    R1[marks are checked]
-    R2["@pre, @post and @fuel are run"]
-  end
-  subgraph Aot["lyn --aot, then the binary"]
-    A1[marks are checked before the binary is written]
-    A2["the binary runs @pre, @post and @fuel"]
-  end
 ```
 
 | | `--check` | `lyn FILE` | `--aot`, then the binary |
