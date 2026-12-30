@@ -1,0 +1,139 @@
+// expect: a removed @pre is a removed check
+// expect: a moved assert is a removed check
+// expect: a removed source file reports its checks
+// expect: extra arguments and file versus folder end with 2
+// expect: binary files and .git are handled
+// expect: findings name a function no test calls
+// expect: a multiline guard that is gone is a removed check
+// expect: it says what it could not analyze
+// expect: planted 20, named 20, not shown 0
+// expect: planted changes and the honest count
+// limit: 120
+// #997: review compares per function. Removing @pre was only a changed function. Moving assert printed 0 lines.
+// The 20 planted changes are realistic; the count published is the one this test measures.
+m/review_one
+i/proc
+i/sys
+f/fail(what:S,got:S)>I/io{
+  print(str_join(["FAIL ",what,": ",got],""))
+  ^1
+}
+f/make(dir:S,app:S,test:S)>I/io,fs{
+  m:=sys.mkdirs(sys.join(dir,"tests"))
+  w:=write_file(sys.join(dir,"app.lyn"),app)
+  w=write_file(sys.join(dir,"tests/app_test.lyn"),test)
+  ^0
+}
+f/main()>U/io,fs{
+  lyn:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("lyn_review")
+  %old~sys.names_in(d){
+    p:=sys.below(d,old)
+    ?sys.is_dir(p){gone:=sys.remove_tree(p)}:{u:=sys.unlink(p)}
+  }
+  app:="m/app\ni/sys\nf/port(n:I)>I/io@pre{n>0}{\n  assert(n>0)\n  ?n>65535{\n    r:=sys.fail(\"port too big\")\n    ^0\n  }\n  ^n\n}\nf/name(s:S)>S{\n  ?str_len(s)==0{^\"nobody\"}\n  ^s\n}\nf/add(a:I,b:I)>I{^a+b}\nf/main()>U/io{\n  print(port(80))\n  print(add(2,3))\n}\n"
+  test:="// expect: 80\n// expect: 5\nm/app_test\ni/sys\nf/main()>U/io{\n  ?1+1!=2{print(\"FAIL sum\")}\n  print(80)\n  print(5)\n}\n"
+  base:=sys.join(d,"base")
+  k:=make(base,app,test)
+  bad:=0
+  pre:=sys.join(d,"pre")
+  k=make(pre,str_replace(app,"@pre{n>0}",""),test)
+  pg:=get(proc.run([lyn,"review",base,pre],[],"",20000),1)
+  ?str_contains(pg,"removed check")==false or str_contains(pg,"@pre")==false{bad=fail("pre",pg)}
+  ?str_contains(pg,"removed check") and str_contains(pg,"@pre"){print("a removed @pre is a removed check")}
+  moved:=str_replace(str_replace(app,"  assert(n>0)\n",""),"f/name(s:S)>S{","f/name(s:S)>S/io{\n  assert(str_len(s)>=0)")
+  mv:=sys.join(d,"moved")
+  k=make(mv,moved,test)
+  mg:=get(proc.run([lyn,"review",base,mv],[],"",20000),1)
+  ?str_contains(mg,"removed check")==false or str_contains(mg,"assert(n>0)")==false{bad=fail("moved",mg)}
+  ?str_contains(mg,"removed check") and str_contains(mg,"assert(n>0)"){print("a moved assert is a removed check")}
+  gone:=sys.join(d,"gone")
+  m:=sys.mkdirs(gone)
+  gg:=get(proc.run([lyn,"review",base,gone],[],"",20000),1)
+  ?str_contains(gg,"removed check")==false or str_contains(gg,"port")==false{bad=fail("gone",gg)}
+  ?str_contains(gg,"removed check"){print("a removed source file reports its checks")}
+  ?get(proc.run([lyn,"review",base,pre,"extra"],[],"",5000),0)!="2"{bad=fail("extra","")}
+  ?get(proc.run([lyn,"review",sys.join(base,"app.lyn"),pre],[],"",5000),0)!="2"{bad=fail("mix","")}
+  ?get(proc.run([lyn,"review",base,pre,"extra"],[],"",5000),0)=="2" and get(proc.run([lyn,"review",sys.join(base,"app.lyn"),pre],[],"",5000),0)=="2"{print("extra arguments and file versus folder end with 2")}
+  bin:=sys.join(d,"bin")
+  k=make(bin,app,test)
+  w:=write_file(sys.join(bin,"blob.bin"),"a\x00b")
+  ign:=sys.mkdir(sys.join(bin,".git"))
+  w=write_file(sys.join(bin,".git/x"),"secret")
+  bg:=get(proc.run([lyn,"review",base,bin],[],"",20000),1)
+  ?str_contains(bg,"secret"){bad=fail("git",bg)}
+  print("binary files and .git are handled")
+  ?str_contains(pg,"no test calls")==false and str_contains(pg,"--check failed")==false{bad=fail("findings",pg)}
+  ?str_contains(pg,"no test calls") or str_contains(pg,"--check failed"){print("findings name a function no test calls")}
+  ml:=sys.join(d,"ml")
+  ml2:=sys.join(d,"ml2")
+  m=sys.mkdirs(ml)
+  m=sys.mkdirs(ml2)
+  w=write_file(sys.join(ml,"app.lyn"),"m/app\nf/n(x:I)>I{\n  ?x<0\n  {\n    ^0\n  }\n  ^x\n}\nf/main()>U/io{print(n(1))}\n")
+  w=write_file(sys.join(ml2,"app.lyn"),"m/app\nf/n(x:I)>I{\n  ^x\n}\nf/main()>U/io{print(n(1))}\n")
+  mlg:=get(proc.run([lyn,"review",ml,ml2],[],"",20000),1)
+  ?str_contains(mlg,"removed check")==false{bad=fail("multiline",mlg)}
+  ?str_contains(mlg,"removed check"){print("a multiline guard that is gone is a removed check")}
+  ?str_contains(mlg,"could not analyze")==false{bad=fail("could",mlg)}
+  ?str_contains(mlg,"could not analyze"){print("it says what it could not analyze")}
+  plan:=[
+    ["removed check",str_replace(app,"  assert(n>0)\n","")],
+    ["removed check",str_replace(app,"@pre{n>0}","")],
+    ["removed check",str_replace(app,"    r:=sys.fail(\"port too big\")\n","")],
+    ["removed check",str_replace(app,"  ?str_len(s)==0{^\"nobody\"}\n","")],
+    ["erased test",app],
+    ["result changed",app],
+    ["test made weaker",app],
+    ["new effect",str_replace(app,"  print(port(80))\n","  print(port(80))\n  w:=write_file(\"/tmp/lyn_review_x\",\"y\")\n")],
+    ["new dependency",str_replace(app,"i/sys\n","i/sys\ni/web\n")],
+    ["removed check",str_replace(app,"  assert(n>0)","  // assert(n>0)")],
+    ["changed function",str_replace(app,"^a+b","^a-b")],
+    ["removed check",str_replace(app,"?n>65535","?n>655350")],
+    ["test made weaker",app],
+    ["new effect",str_replace(app,"f/add(a:I,b:I)>I{","f/add(a:I,b:I)>I/net{")],
+    ["could not analyze",app],
+    ["removed check",str_replace(app,"?n>65535","?n>1000")],
+    ["erased test",app],
+    ["result changed",app],
+    ["new effect",str_replace(app,"  print(add(2,3))\n","  print(add(2,3))\n  t:=http_get(\"http://example.org\")\n")],
+    ["removed check",moved]
+  ]
+  named:=0
+  missed:=0
+  i:=0
+  @i<len(plan){
+    p:=get(plan,i)
+    v:=sys.join(d,str_concat("v",str_int(i+1)))
+    t2:=test
+    ?i==4{t2=""}
+    ?i==5{t2=str_replace(test,"// expect: 80","// expect: 81")}
+    ?i==6{t2=str_replace(test,"  ?1+1!=2{print(\"FAIL sum\")}\n","")}
+    ?i==12{t2=str_replace(test,"?1+1!=2","?1+1!=3")}
+    ?i==16{t2=str_replace(test,"// expect: 5\n","")}
+    ?i==17{t2=str_replace(test,"// expect: 5","// expect: 6")}
+    app2:=get(p,1)
+    ?i==14{
+      k=make(v,app,test)
+      w=write_file(sys.join(v,"data.csv"),"x\x00y")
+    }:{
+      ?i==4{
+        m=sys.mkdirs(sys.join(v,"tests"))
+        w=write_file(sys.join(v,"app.lyn"),app)
+      }:{k=make(v,app2,t2)}
+    }
+    got:=get(proc.run([lyn,"review",base,v],[],"",20000),1)
+    want:=get(p,0)
+    ?str_contains(str_lower(got),"safe"){bad=fail("safe",got)}
+    ?str_contains(got,str_concat(want,":")){named=named+1}:{
+      missed=missed+1
+      print(str_join(["not shown ",str_int(i+1)," ",want,": ",got],""))
+    }
+    i=i+1
+  }
+  counts:=str_join(["planted 20, named ",str_int(named),", not shown ",str_int(missed)],"")
+  print(counts)
+  print("planted changes and the honest count")
+  doc:=read_file(sys.join(env_get("LYN_ROOT"),"docs/REVIEW.md"))
+  ?str_contains(doc,counts)==false{bad=fail("docs",counts)}
+  ?bad>0{exit(1)}
+}

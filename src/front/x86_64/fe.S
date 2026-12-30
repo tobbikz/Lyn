@@ -11034,6 +11034,13 @@ main:
 	leaq	32(%rsp), %rdi
 	call	vn_run
 	movq	16(%r12), %rdi
+	call	check_after
+	testl	%eax, %eax
+	je	.Lchk_ok
+	movl	$1, %edi
+	call	exit@PLT
+.Lchk_ok:
+	movq	16(%r12), %rdi
 	call	less_api
 	leaq	.LC257(%rip), %rdi
 	call	puts@PLT
@@ -11281,6 +11288,203 @@ lx_kinds:				/* each byte: 8 letter or digit, 1024 letter, 2048 digit */
 	.fill	133, 2, 0
 	.text
 
+/* lyn --check FILE: when a loaded module has a marker, run tools/aftercheck.lyn.
+   The compiler already has every loaded path in `loaded`. Ordinary --check starts nothing.
+   --check is the compiler, not a --alone program: aftercheck.lyn is read from LYN_ROOT, as tools/cmd is.
+   It is not one of im_tools (fetch, markup, gui). If it is not on disk, --check fails. */
+	.section	.rodata.str1.1
+.Lck_r:		.string	"r"
+.Lck_cap:	.string	"/// @capsule "
+.Lck_cnf:	.string	"/// @conf "
+.Lck_tool:	.string	"/tools/aftercheck.lyn"
+.Lck_exe:	.string	"/proc/self/exe"
+.Lck_miss:	.string	"lyn: --check: cannot start tools/aftercheck.lyn\n"
+.Lck_fork:	.string	"lyn: --check: cannot start the check of capsules and configuration\n"
+	.text
+	.type	check_file_has, @function
+/* rdi=path > eax 1 when the file has a capsule or conf marker */
+check_file_has:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	movq	%rdi, %r12
+	leaq	.Lck_r(%rip), %rsi
+	call	fopen@PLT
+	testq	%rax, %rax
+	je	.Lcfh_yes
+	movq	%rax, %rbx
+	movq	%rbx, %rdi
+	xorl	%esi, %esi
+	movl	$2, %edx
+	call	fseek@PLT
+	movq	%rbx, %rdi
+	call	ftell@PLT
+	movq	%rax, %r13
+	cmpq	$0, %r13
+	jle	.Lcfh_close0
+	cmpq	$16777216, %r13
+	jg	.Lcfh_close1
+	movq	%rbx, %rdi
+	xorl	%esi, %esi
+	xorl	%edx, %edx
+	call	fseek@PLT
+	leaq	1(%r13), %rdi
+	call	malloc@PLT
+	testq	%rax, %rax
+	je	.Lcfh_close1
+	movq	%rax, %r12
+	movq	%r12, %rdi
+	movq	%r13, %rsi
+	movl	$1, %edx
+	movq	%rbx, %rcx
+	call	fread@PLT
+	movb	$0, (%r12,%r13)
+	movq	%rbx, %rdi
+	call	fclose@PLT
+	movq	%r12, %rdi
+	leaq	.Lck_cap(%rip), %rsi
+	call	strstr@PLT
+	testq	%rax, %rax
+	jne	.Lcfh_free1
+	movq	%r12, %rdi
+	leaq	.Lck_cnf(%rip), %rsi
+	call	strstr@PLT
+	testq	%rax, %rax
+	jne	.Lcfh_free1
+	movq	%r12, %rdi
+	call	free@PLT
+	xorl	%eax, %eax
+	jmp	.Lcfh_out
+.Lcfh_free1:
+	movq	%r12, %rdi
+	call	free@PLT
+	movl	$1, %eax
+	jmp	.Lcfh_out
+.Lcfh_close0:
+	movq	%rbx, %rdi
+	call	fclose@PLT
+	xorl	%eax, %eax
+	jmp	.Lcfh_out
+.Lcfh_close1:
+	movq	%rbx, %rdi
+	call	fclose@PLT
+.Lcfh_yes:
+	movl	$1, %eax
+.Lcfh_out:
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	check_file_has, .-check_file_has
+
+	.type	check_need, @function
+/* > eax 1 when a loaded module has a marker */
+check_need:
+	pushq	%rbx
+	pushq	%r12
+	xorl	%ebx, %ebx
+.Lcn_loop:
+	cmpl	nloaded(%rip), %ebx
+	jge	.Lcn_no
+	movq	loaded(%rip), %rax
+	movslq	%ebx, %r12
+	movq	(%rax,%r12,8), %rdi
+	call	check_file_has
+	testl	%eax, %eax
+	jne	.Lcn_yes
+	addl	$1, %ebx
+	jmp	.Lcn_loop
+.Lcn_yes:
+	movl	$1, %eax
+	jmp	.Lcn_out
+.Lcn_no:
+	xorl	%eax, %eax
+.Lcn_out:
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	check_need, .-check_need
+
+	.globl	check_after
+	.type	check_after, @function
+/* rdi=FILE > eax 0 go on, 1 stop */
+check_after:
+	pushq	%rbx
+	pushq	%r12
+	subq	$8232, %rsp
+	movq	%rdi, %r12
+	call	check_need
+	testl	%eax, %eax
+	je	.Lca_ok
+	leaq	.Lck_exe(%rip), %rdi
+	movq	%rsp, %rsi
+	movl	$4095, %edx
+	call	readlink@PLT
+	cmpq	$0, %rax
+	jle	.Lca_fail_miss
+	movb	$0, (%rsp,%rax)
+	call	lyn_root
+	movq	%rax, %rsi
+	leaq	4096(%rsp), %rdi
+	call	strcpy@PLT
+	leaq	4096(%rsp), %rdi
+	leaq	.Lck_tool(%rip), %rsi
+	call	strcat@PLT
+	leaq	4096(%rsp), %rdi
+	leaq	.Lck_r(%rip), %rsi
+	call	fopen@PLT
+	testq	%rax, %rax
+	je	.Lca_fail_miss
+	movq	%rax, %rdi
+	call	fclose@PLT
+	call	fork@PLT
+	testl	%eax, %eax
+	js	.Lca_fail_fork
+	je	.Lca_child
+	movl	%eax, %ebx
+	leaq	8208(%rsp), %rsi
+	movl	%ebx, %edi
+	xorl	%edx, %edx
+	call	waitpid@PLT
+	movl	8208(%rsp), %eax
+	movl	%eax, %ecx
+	andl	$0x7f, %ecx
+	jne	.Lca_bad
+	shrl	$8, %eax
+	andl	$0xff, %eax
+	jmp	.Lca_end
+.Lca_child:
+	movq	%rsp, %rax
+	movq	%rax, 8192(%rsp)
+	leaq	4096(%rsp), %rax
+	movq	%rax, 8200(%rsp)
+	movq	%r12, 8208(%rsp)
+	movq	$0, 8216(%rsp)
+	movq	%rsp, %rdi
+	leaq	8192(%rsp), %rsi
+	call	execv@PLT
+	movl	$127, %edi
+	call	_exit@PLT
+.Lca_fail_miss:
+	leaq	.Lck_miss(%rip), %rdi
+	movq	stderr(%rip), %rsi
+	call	fputs@PLT
+	jmp	.Lca_bad
+.Lca_fail_fork:
+	leaq	.Lck_fork(%rip), %rdi
+	movq	stderr(%rip), %rsi
+	call	fputs@PLT
+.Lca_bad:
+	movl	$1, %eax
+	jmp	.Lca_end
+.Lca_ok:
+	xorl	%eax, %eax
+.Lca_end:
+	addq	$8232, %rsp
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	check_after, .-check_after
 /* #1009: after vn_run, if FILE.api is there, run lyn api --check FILE from LYN_ROOT. No saved API: nothing. */
 	.type	less_api, @function
 	.globl	less_api

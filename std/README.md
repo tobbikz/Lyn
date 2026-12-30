@@ -80,7 +80,11 @@
 
 | Module | Role |
 |--------|------|
+| `bait` | What a watched copy calls in `lyn bait`: where a false value came in, left, or was counted (#966) — [BAIT.md](../docs/BAIT.md) |
+| `capsule` | The day of a `/// @capsule` note, and whether it has come (#984) — [CAPSULE.md](../docs/CAPSULE.md) |
+| `conf` | A configuration whose form is a record of the program, checked at `--check` and when it is read (#976) — [CONF.md](../docs/CONF.md) |
 | `contract` | The form of data between teams: `contract.rows` gives the rows or stops where the data break it — [CONTRACT.md](../docs/CONTRACT.md) |
+| `save` | A save that keeps a version: the check and the write are under a lock (#990) — [SAVE.md](../docs/SAVE.md) |
 | `debate` | Two functions compute the same; when they do not agree the program stops and shows both, with the margin written in the code — [DEBATE.md](../docs/DEBATE.md) |
 | `know` | What `lyn try` knows of Lyn: `builtins`, `recipes`, `errors`, `aliases` and `card` — [TRY.md](../docs/TRY.md) |
 | `lessons` | The broken programs, solutions and hints of `lyn learn` (#958) — [LEARN.md](../docs/LEARN.md) |
