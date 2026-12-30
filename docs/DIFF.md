@@ -28,4 +28,12 @@ result 1 gave 2 and 3
 
 Here `old.lyn` has `f/answer(n:I)>I{^n*2}` and `new.lyn` has `^n*3`. Input `1` is the first generated value that differs; shrinking `1` finds that `0` does not.
 
+An error on one side and a value on the other printed:
+
+```text
+error 0 lyn: E514: division by zero (in fn fn.answer) at /fn.lyn:3 and 0
+```
+
+Here `old.lyn` has `f/answer(n:I)>I{^10/n}` and `new.lyn` returns `0` when `n` is `0`. The line names the error and the value the other side gave. It does not print the driver.
+
 Test: `tests/cmd/diff_one.lyn`.

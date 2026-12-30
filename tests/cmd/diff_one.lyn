@@ -19,7 +19,8 @@ i/proc
 i/sys
 f/main()>U/io,fs{
   me:=sys.full("/proc/self/exe")
-  d:=sys.own_tmp("lyn_diff_one")
+  d:=sys.join(sys.own_tmp("lyn_diff_one"),str_int(sys.pid()))
+  made:=sys.mkdirs(d)
   old:=sys.join(d,"old.lyn")
   new:=sys.join(d,"new.lyn")
   same:=sys.join(d,"same.lyn")
@@ -80,7 +81,7 @@ f/main()>U/io,fs{
     fail=1
   }:{print("same errors on a self compare are no difference")}
   e:=proc.run([me,"diff",err1,err2,"8"],[],"",30000)
-  ?get(e,0)=="0" or str_contains(get(e,1),"error")==false{
+  ?get(e,0)=="0" or str_contains(get(e,1),"error")==false or str_contains(get(e,1),"division by zero")==false or str_contains(get(e,1),"BEGIN") or str_contains(get(e,1),"END") or str_contains(get(e,1),"\x1e"){
     print(str_concat("FAIL error ",get(e,1)))
     fail=1
   }:{print("error difference when only one side divides by zero")}

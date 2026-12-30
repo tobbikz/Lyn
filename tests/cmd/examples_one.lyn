@@ -12,7 +12,8 @@ i/proc
 i/sys
 f/main()>U/io,fs{
   me:=sys.full("/proc/self/exe")
-  d:=sys.own_tmp("lyn_examples_one")
+  d:=sys.join(sys.own_tmp("lyn_examples_one"),str_int(sys.pid()))
+  made:=sys.mkdirs(d)
   docs:=sys.join(d,"docs")
   r:=sys.mkdir(docs)
   w:=write_file(sys.join(d,"README.md"),"# t\n")

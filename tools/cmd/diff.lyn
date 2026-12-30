@@ -384,14 +384,16 @@ f/norm(s:S,d:S)>S{
   t=str_replace(t,"END N","END")
   t=drop_num(t,"driver.lyn:")
   keep:=[]
+  ret:=""
   %line~str_split(t,"\n"){
     u:=str_trim(line)
-    ?starts(u,"lyn:") or str_contains(u,"called from"){
-      keep=push(keep,u)
-    }
+    ?starts(u,"lyn:"){keep=push(keep,u)}
+    k:=str_find(u," R ")
+    ?k>=0{ret=str_trim(str_slice(u,k+3,str_len(u)))}
   }
-  ?len(keep)==0{^str_trim(t)}
-  ^str_join(keep,"\n")
+  ?len(keep)>0{^str_join(keep,"\n")}
+  ?ret!=""{^ret}
+  ^""
 }
 f/copy_mods(src:S,dst:S,prefix:S,text:S,seen:L[S])>L[S]/io,fs{
   %name~imports(text){

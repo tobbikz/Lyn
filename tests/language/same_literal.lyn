@@ -50,7 +50,8 @@ f/main()>U/io,fs,ffi{
     print("FAIL escape")
     fail=1
   }:{print("escaped literals compare equal")}
-  dir:=sys.own_tmp("lyn_same_literal")
+  dir:=sys.join(sys.own_tmp("lyn_same_literal"),str_int(sys.pid()))
+  made:=sys.mkdirs(dir)
   many:=sys.join(dir,"many.lyn")
   lines:=["m/many","f/main()>U/io{"]
   i:=0

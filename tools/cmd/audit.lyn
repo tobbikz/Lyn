@@ -319,8 +319,9 @@ f/main()>U/io,fs{
     }
   }
   ?len(rest)!=1{r=sys.fail("audit [--json] FILE")}
-  path:=sys.full(get(rest,0))
-  ?sys.there(path)==false{r=sys.fail(str_concat("audit: ",get(rest,0)))}
+  given:=get(rest,0)
+  path:=sys.full(given)
+  ?sys.there(path)==false{r=sys.fail(str_concat("audit: ",given))}
   text:=read_file(ok_path(path))
   seeds:=["main"]
   ?source.find(source.functions(text),"main")==""{
@@ -333,11 +334,11 @@ f/main()>U/io,fs{
   con:=[]
   dep:=[]
   unres:=[]
-  %x~get(got,1){ffi=push(ffi,x)}
-  %x~get(got,2){ver=push(ver,x)}
-  %x~get(got,3){con=push(con,x)}
+  %x~get(got,1){ffi=push(ffi,str_replace(x,path,given))}
+  %x~get(got,2){ver=push(ver,str_replace(x,path,given))}
+  %x~get(got,3){con=push(con,str_replace(x,path,given))}
   %x~get(got,4){dep=push(dep,x)}
-  %x~get(got,5){unres=push(unres,x)}
+  %x~get(got,5){unres=push(unres,str_replace(x,path,given))}
   eff:=[]
   mainf:=source.find(source.functions(text),"main")
   ?mainf!=""{eff=source.fn_effects(mainf)}

@@ -6,22 +6,22 @@ Only what `main` reaches is listed. A `std` module is one summary line. Each fin
 
 This is not `audit_append` or `audit_verify`.
 
-A program with `i/sys`, a verifier, `@pre`, `@fuel`, and `ffi_call` printed:
+A program named `one.lyn`, with `i/sys`, a verifier, `@pre`, `@fuel`, and `ffi_call`, printed this from `lyn audit one.lyn`:
 
 ```text
-ffi: /tmp/lyn_doc_1110/one.lyn:12 ffi_call getpid
-ffi: /tmp/lyn_doc_1110/one.lyn:12 ffi_sym getpid
-verify: /tmp/lyn_doc_1110/one.lyn:3 path_of V[S,path]
-contracts: /tmp/lyn_doc_1110/one.lyn:7 @pre @fuel
+ffi: one.lyn:12 ffi_call getpid
+ffi: one.lyn:12 ffi_sym getpid
+verify: one.lyn:3 path_of V[S,path]
+contracts: one.lyn:7 @pre @fuel
 effects: io,fs,ffi
 permissions: num 
 permissions: sys io,ffi,fs
 ```
 
-`--json` printed:
+`lyn audit --json one.lyn` printed:
 
 ```text
-{"ffi":[{"file":"/tmp/lyn_doc_1110/one.lyn","line":12,"what":"ffi_call getpid"},{"file":"/tmp/lyn_doc_1110/one.lyn","line":12,"what":"ffi_sym getpid"}],"verify":[{"file":"/tmp/lyn_doc_1110/one.lyn","line":3,"what":"path_of V[S,path]"}],"contracts":[{"file":"/tmp/lyn_doc_1110/one.lyn","line":7,"what":"@pre @fuel"}],"effects":["io","fs","ffi"],"permissions":["num ","sys io,ffi,fs"],"unresolved":[]}
+{"ffi":[{"file":"one.lyn","line":12,"what":"ffi_call getpid"},{"file":"one.lyn","line":12,"what":"ffi_sym getpid"}],"verify":[{"file":"one.lyn","line":3,"what":"path_of V[S,path]"}],"contracts":[{"file":"one.lyn","line":7,"what":"@pre @fuel"}],"effects":["io","fs","ffi"],"permissions":["num ","sys io,ffi,fs"],"unresolved":[]}
 ```
 
 `json_parse` of that line succeeds.

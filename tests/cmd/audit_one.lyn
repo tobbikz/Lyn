@@ -14,7 +14,8 @@ i/proc
 i/sys
 f/main()>U/io,fs{
   me:=sys.full("/proc/self/exe")
-  d:=sys.own_tmp("lyn_audit_one")
+  d:=sys.join(sys.own_tmp("lyn_audit_one"),str_int(sys.pid()))
+  made:=sys.mkdirs(d)
   p:=sys.join(d,"one.lyn")
   cmt:=sys.join(d,"cmt.lyn")
   missm:=sys.join(d,"missm.lyn")
