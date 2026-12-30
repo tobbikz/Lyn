@@ -1,0 +1,37 @@
+// expect: 5
+// expect: 5
+// expect: 20
+// expect: outside stays
+// expect: overflow stopped before the run
+// expect: line is named
+// A count made only from constants gives the same answer. One that does not fit fails --check, with the line. One that uses a value from outside is not done early (#1014).
+m/const_count
+i/sys
+i/proc
+
+f/add(n:I)>I{^n+1}
+
+f/main()>U/io,fs{
+  print(2+3)
+  print(add(4))
+  print((2+3)*4)
+  print("outside stays")
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp(str_concat("const_count",str_int(sys.pid())))
+  gone:=sys.remove_tree(d)
+  made:=sys.mkdir(d)
+  p:=sys.join(d,"big.lyn")
+  w:=write_file(p,"m/big\nf/main()>U/io{print(9223372036854775807*2)}\n")
+  a:=proc.run([me,"--check",p],[],"",20000)
+  q:=sys.join(d,"out.lyn")
+  w=write_file(q,"m/out\ni/sys\nf/add(n:I)>I{^n+1}\nf/main()>U/io{n:=sys.int_or(env_get(\"N\"),4)\nprint(add(n))}\n")
+  b:=proc.run([me,"--check",q],[],"",20000)
+  gone=sys.remove_tree(d)
+  ?str_contains(get(a,1),"E513"){
+    print("overflow stopped before the run")
+  }:{print(get(a,1)) exit(1)}
+  ?str_contains(get(a,1),"big.lyn:"){
+    print("line is named")
+  }:{print(get(a,1)) exit(1)}
+  ?str_contains(get(b,1),"check ok")==false{print(get(b,1)) exit(1)}
+}

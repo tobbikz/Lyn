@@ -1,0 +1,27 @@
+// expect: 0.3
+// expect: 10.25
+// expect: -1.20
+// expect: 0.99
+// expect: 5.00
+// expect: 1000000000000000000.00
+// expect: 0
+// Money adds exactly, without Float (#813).
+m/money
+i/dec
+i/sys
+
+f/main()>U/io,fs{
+  print(dec.sum("0.1","0.2"))
+  print(dec.sum("10.00","0.25"))
+  print(dec.sum("1.30","-2.50"))
+  print(dec.sub("1.00","0.01"))
+  print(dec.mul("1.25","4"))
+  print(dec.sum("999999999999999999.99","0.01"))
+  root:=env_get("LYN_ROOT")
+  text:=read_file(sys.join(root,"std/dec.lyn"))
+  ?str_contains(text,"to_float") or str_contains(text,"sys.float"){
+    print("1")
+  }:{
+    print(str_int(str_len(dec.sum("x","1"))))
+  }
+}

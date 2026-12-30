@@ -1,0 +1,54 @@
+// expect: property passed
+// expect: fail
+// expect: shrink
+// expect: replay lyn prop --seed 1
+// expect: replayed the same failure
+// expect: smaller
+// expect: missing file named
+// expect: unknown option named
+// A property test runs from a named seed. A failure shrinks, and the printed command repeats it (#700).
+m/prop_test
+i/sys
+i/proc
+
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp(str_concat("prop_test",str_int(sys.pid())))
+  gone:=sys.remove_tree(d)
+  made:=sys.mkdir(d)
+  good:=sys.join(d,"good.lyn")
+  bad:=sys.join(d,"bad.lyn")
+  w:=write_file(good,"m/good\ni/prop\nf/main()>U/io{\n  ok:=prop.holds(prop.seed(),8,|n|n+0==n)\n  ?ok{print(\"property passed\")}\n}\n")
+  w=write_file(bad,"m/bad\ni/prop\nf/main()>U/io{\n  ok:=prop.holds(prop.seed(),40,|n|n<3)\n  ?ok{print(\"property passed\")}:{exit(1)}\n}\n")
+  a:=proc.run([me,"prop","--seed","1",good],[],"",20000)
+  b:=proc.run([me,"prop","--seed","1",bad],[],"",20000)
+  said:=get(b,1)
+  rows:=str_split(str_trim(said),"\n")
+  failn:=0
+  shrinkn:=0
+  replay:=""
+  %row~rows{
+    ?str_find(row,"fail ")==0{failn=sys.int_or(str_trim(str_slice(row,5,str_len(row))),0)}
+    ?str_find(row,"shrink ")==0{shrinkn=sys.int_or(str_trim(str_slice(row,7,str_len(row))),0)}
+    ?str_find(row,"replay ")==0{replay=str_slice(row,7,str_len(row))}
+  }
+  bits:=str_split(replay," ")
+  again:=[]
+  %bit~bits{?bit!=""{again=push(again,bit)}}
+  argv:=[me]
+  %bit~again{?bit!="lyn"{argv=push(argv,bit)}}
+  c:=proc.run(argv,[],"",20000)
+  miss:=proc.run([me,"prop","--seed","1",sys.join(d,"nope.lyn")],[],"",20000)
+  unk:=proc.run([me,"prop","--nope",good],[],"",20000)
+  gone=sys.remove_tree(d)
+  ?str_contains(get(a,1),"property passed"){print("property passed")}:{print(get(a,1))}
+  ?str_contains(said,"fail "){print("fail")}:{print(said)}
+  ?str_contains(said,"shrink "){print("shrink")}:{print(said)}
+  ?str_contains(said,"replay lyn prop --seed 1"){print("replay lyn prop --seed 1")}:{print(said)}
+  ?get(c,1)==said and str_contains(get(c,1),"shrink "){
+    print("replayed the same failure")
+  }:{print(get(c,1))}
+  ?shrinkn<failn and shrinkn>=0{print("smaller")}:{print(str_join(["shrink",str_int(shrinkn),"fail",str_int(failn)]," "))}
+  ?str_contains(get(miss,1),"prop: no"){print("missing file named")}:{print(get(miss,1))}
+  ?str_contains(get(unk,1),"unknown option"){print("unknown option named")}:{print(get(unk,1))}
+}

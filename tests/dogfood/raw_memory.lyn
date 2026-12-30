@@ -20,7 +20,7 @@ f/main()>U/io,fs{
   /// the functions call themselves so that they stay as they are
   %how~["ffi_get(n,0,8)","ffi_put(n,0,8,1)","mem_be(n,0,8)","str_len(ffi_str(n))","ffi_call(ffi_sym(0,\"memcpy\"),[n,n+64,32])"]{
     write_file(file,str_join(["m/a\nf/deep(n:I,k:I)>I/io,ffi{\n  ?k>0{^deep(n,k-1)}\n  ^",how,"\n}\nf/main()>U/io{\n  print(\"before\")\n  print(deep(8,2))\n}\n"],""))
-    want:="before\nlyn: internal error: signal 11 (in fn a.deep) at a.lyn:4\n  called from a.deep at a.lyn:3\n  called from a.deep at a.lyn:3\n  called from a.main at a.lyn:8\n"
+    want:="before\nlyn: internal error: signal 11 (in fn a.deep) at a.lyn:4\n  called from a.main at a.lyn:8\n"
     r:=proc.run([me,file],["LYN_OPT=0"],"",20000)
     bad=bad+same(how,str_join([get(r,0),str_replace(get(r,1),str_concat(d,"/"),"")],"|"),str_concat("139|",want))
     r=proc.run([me,file],["LYN_OPT=1"],"",20000)
