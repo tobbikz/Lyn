@@ -10,6 +10,8 @@
 // Start and Install sat on the README. They belong in docs/start/README.md, and the glossary points there.
 // #1167: the syntax table sat on the README. It belongs on docs/SYNTAX.md, which the glossary already links.
 // The compile diagram sat on the README. It belongs on docs/core/README.md, which already says what runs.
+// #1169: the start page carried a long Install. It has one short section for Linux, one for Windows, and macOS as planned.
+// Compile & run and Layout sat on the README. They belong on docs/core/README.md.
 m/readme_opening
 i/proc
 i/sys
@@ -27,9 +29,9 @@ f/digit_percent(s:S)>I{
   ^k
 }
 
-/// The text before Compile & run is the first screen.
+/// The text before What ships is the first screen.
 f/first_screen(s:S)>S{
-  k:=str_find(s,"\n## Compile")
+  k:=str_find(s,"\n## What ships")
   ?k<0{^s}
   ^str_slice(s,0,k)
 }
@@ -55,6 +57,8 @@ f/main()>U/io,fs,ffi{
   ?str_contains(screen,"**Try it"){bad=bad+1 print("FAIL opening still carries the Try it block")}
   ?str_contains(readme,"lyn new hello"){bad=bad+1 print("FAIL README still carries the start commands")}
   ?str_contains(readme,"## Install (easy)"){bad=bad+1 print("FAIL README still carries Install")}
+  ?str_contains(readme,"## Compile & run"){bad=bad+1 print("FAIL README still carries Compile")}
+  ?str_contains(readme,"## Layout"){bad=bad+1 print("FAIL README still carries Layout")}
   ?str_contains(readme,"## Syntax"){bad=bad+1 print("FAIL README still carries the syntax table")}
   ?str_contains(readme,"src/front fe.S"){bad=bad+1 print("FAIL README still carries the compile diagram")}
   ?str_contains(readme,"machine code in the process"){bad=bad+1 print("FAIL README still carries the compile diagram")}
@@ -79,8 +83,14 @@ f/main()>U/io,fs,ffi{
     start:=read_file(start_path)
     ?str_contains(start,"lyn new hello")==false{bad=bad+1 print("FAIL start page does not create a project")}
     ?str_contains(start,"hello, world")==false{bad=bad+1 print("FAIL start page does not paste what the new project printed")}
-    ?str_contains(start,"## Install (easy)")==false{bad=bad+1 print("FAIL start page does not carry Install")}
+    ?str_contains(start,"## Linux")==false{bad=bad+1 print("FAIL start page does not carry Linux")}
+    ?str_contains(start,"## Windows")==false{bad=bad+1 print("FAIL start page does not carry Windows")}
+    ?str_contains(start,"## macOS")==false{bad=bad+1 print("FAIL start page does not carry macOS")}
     ?str_contains(start,"940e2844b6640f7bbbc9b03b1e614ae72804e0d8abda6418bd4017d78d5db606")==false{bad=bad+1 print("FAIL start page does not carry the release hash")}
+    ?str_contains(start,"Wine"){bad=bad+1 print("FAIL start page still carries the Wine note")}
+    ?str_contains(start,"was not checked again here"){bad=bad+1 print("FAIL start page still carries the long Windows note")}
+    ?str_contains(start,"no Windows file")==false{bad=bad+1 print("FAIL start page does not say the release has no Windows file")}
+    ?str_contains(start,"Planned")==false{bad=bad+1 print("FAIL start page does not say macOS is planned")}
   }
   core_path:=sys.join(root,"docs/core/README.md")
   ?file_exists(core_path)==false{
@@ -93,6 +103,9 @@ f/main()>U/io,fs,ffi{
     ?str_contains(core,"src/front fe.S")==false{bad=bad+1 print("FAIL core page does not carry the compile diagram")}
     ?str_contains(core,"machine code in the process")==false{bad=bad+1 print("FAIL core page does not carry the compile diagram")}
     ?str_contains(core,"--aot: one file")==false{bad=bad+1 print("FAIL core page does not carry the compile diagram")}
+    ?str_contains(core,"## Compile & run")==false{bad=bad+1 print("FAIL core page does not carry Compile")}
+    ?str_contains(core,"## Layout")==false{bad=bad+1 print("FAIL core page does not carry Layout")}
+    ?str_contains(core,"hello from lyn")==false{bad=bad+1 print("FAIL core page does not paste what hello printed")}
   }
   syntax_path:=sys.join(root,"docs/SYNTAX.md")
   ?file_exists(syntax_path)==false{
