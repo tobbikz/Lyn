@@ -19,6 +19,7 @@
 // #1177: one picture on each row made the page long. Two pictures on each row, letters that can be read. The pack picture does not move.
 // #1179: three programs on one picture stayed too small. One program on each picture. Pack comes before the times table, and the table is Details.
 // #1181: the first line said 33 of 35, and the last two were the same. The Details table has Lyn faster than C in 35 of 35. Pack is not on this page.
+// #1187: program 35 sat alone in the left cell. It spans the picture table.
 m/readme_opening
 i/proc
 i/sys
@@ -132,7 +133,8 @@ f/main()>U/io,fs,ffi{
     ?str_contains(bench,"art/speed.svg")==false{bad=bad+1 print("FAIL benchmarks page does not show the static overview")}
     ?str_contains(bench,"Programs 1 to 3"){bad=bad+1 print("FAIL benchmarks page still puts three programs on one picture")}
     ?str_contains(bench,"![Program 1](art/speed-01.png) | ![Program 2](art/speed-02.png)")==false{bad=bad+1 print("FAIL benchmarks page does not put the first two pictures on one row")}
-    ?str_contains(bench,"![Program 35](art/speed-35.png)")==false{bad=bad+1 print("FAIL benchmarks page does not show the last program picture")}
+    ?str_contains(bench,"art/speed-35.png")==false{bad=bad+1 print("FAIL benchmarks page does not show the last program picture")}
+    ?str_contains(bench,"colspan")==false{bad=bad+1 print("FAIL program 35 does not span the picture table")}
     ?str_contains(bench,"## Details")==false{bad=bad+1 print("FAIL benchmarks page does not call the times table Details")}
     ?str_contains(bench,"35 of 35")==false{bad=bad+1 print("FAIL benchmarks page does not say 35 of 35")}
     ?str_contains(bench,"33 of 35"){bad=bad+1 print("FAIL benchmarks page still says 33 of 35")}
