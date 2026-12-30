@@ -1,0 +1,14 @@
+// expect: fuzz ok
+// expect: second run
+// Damaged programs end with an error. They do not signal 11 and they do not hang (#793).
+m/fuzz_check
+i/sys
+i/proc
+
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  a:=proc.run([me,"fuzz","8"],[],"",60000)
+  b:=proc.run([me,"fuzz","8"],[],"",60000)
+  ?get(a,0)=="0" and str_contains(get(a,1),"fuzz ok"){print("fuzz ok")}:{print(get(a,1)) exit(1)}
+  ?get(b,0)=="0" and str_contains(get(b,1),"fuzz ok"){print("second run")}:{print(get(b,1)) exit(1)}
+}

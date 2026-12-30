@@ -19,7 +19,7 @@ Each function becomes machine code at its first call. There is no interpreter an
 | Mode | Command | What it does |
 |------|---------|------|
 | **run** | `lyn file.lyn [ARG...]` | Runs it. Machine code is made in the process |
-| **check** | `lyn --check file.lyn` | Reads the types and the effects. Does not run. A name with no value, a constant index outside a written list, and a written division by zero are errors here. `lyn --check --json file.lyn` prints the mistakes as JSON |
+| **check** | `lyn --check file.lyn` | Reads the types and the effects. Does not run. A name with no value, a constant index outside a written list, and a written division by zero are errors here. A range, an index, `@pre` or `@post` that the text decides is `proved`, `failed`, or `checked at run time` ([Prove](../PROVE.md)). `lyn --check --json file.lyn` prints the mistakes as JSON |
 | **fmt** | `lyn --fmt file.lyn` | Puts the spaces and the indent in order. It keeps comments and the line breaks between items, and drops empty lines at the end. `--compact` drops every empty line. `lyn --fmt` of a folder writes each `.lyn` file in that folder; a file that is already formatted keeps its bytes. `lyn --fmt --check FILE` or a folder says which `.lyn` files would change, and writes nothing: 0 when none would, 1 when one would, 2 when a path could not be checked, and it names each of those files. Hidden folders and `target` are skipped. `tests/dogfood/limits_shown.lyn` shows the format |
 | **AOT** | `lyn --aot in.lyn -o bin` | Writes one file that needs nothing else |
 | **as** | `lyn as -o out a.S b.S` | Assembles and links x86-64 |

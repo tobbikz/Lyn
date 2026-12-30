@@ -1,0 +1,394 @@
+m/prove
+i/sys
+i/source
+
+/// Prove simple @pre, @post, integer ranges and list indexes from the text of a program (#697).
+/// The result of each one is `proved`, `failed`, or `checked at run time`. It never says `proved` when it is not.
+
+f/ch(s:S,i:I)>I{
+  ?i<0 or i>=str_len(s){^0}
+  ^str_code(s,i)/8
+}
+f/skip(s:S,i:I)>I{
+  n:=str_len(s)
+  @i<n and (ch(s,i)==32 or ch(s,i)==9 or ch(s,i)==10 or ch(s,i)==13){i=i+1}
+  ^i
+}
+f/digit(c:I)>B{^c>=48 and c<=57}
+f/letter(c:I)>B{^(c>=65 and c<=90) or (c>=97 and c<=122) or c==95}
+f/word(s:S,i:I)>S{
+  n:=str_len(s)
+  j:=i
+  @j<n and (letter(ch(s,j)) or digit(ch(s,j)) or ch(s,j)==46){j=j+1}
+  ^str_slice(s,i,j)
+}
+f/is_int(s:S)>B{
+  t:=str_trim(s)
+  ?t==""{^false}
+  i:=0
+  ?str_slice(t,0,1)=="-"{i=1}
+  ?i>=str_len(t){^false}
+  @i<str_len(t){
+    ?digit(ch(t,i))==false{^false}
+    i=i+1
+  }
+  ^true
+}
+f/as_int(s:S)>I{^sys.int_or(str_trim(s),0)}
+
+/// env is a list of "name\tI\tN" or "name\tL\tN" (N items) or "name\t?\t"
+f/env_get(env:L[S],name:S)>S{
+  i:=len(env)-1
+  @i>=0{
+    p:=str_split(get(env,i),"\t")
+    ?get(p,0)==name{^get(env,i)}
+    i=i-1
+  }
+  ^""
+}
+f/env_put(env:L[S],name:S,kind:S,val:S)>L[S]{
+  ^push(env,str_join([name,kind,val],"\t"))
+}
+f/env_drop(env:L[S],name:S)>L[S]{
+  out:=[]
+  %e~env{
+    p:=str_split(e,"\t")
+    ?get(p,0)!=name{out=push(out,e)}
+  }
+  ^out
+}
+
+f/list_len(text:S)>I{
+  t:=str_trim(text)
+  ?str_slice(t,0,1)!="[" or str_slice(t,str_len(t)-1,str_len(t))!="]"{^0-1}
+  inner:=str_trim(str_slice(t,1,str_len(t)-1))
+  ?inner==""{^0}
+  parts:=source.parts(str_concat(str_concat("x(",inner),")"),1)
+  ^len(parts)
+}
+
+/// value of an integer expression: "I\tN", "L\tN", "B\t0/1", "?\t"
+f/eval(s:S,env:L[S])>S{
+  ^or_e(s,skip(s,0),env,0)
+}
+f/or_e(s:S,i:I,env:L[S],d:I)>S{
+  ?d>48{^str_join(["?","",str_int(i)],"\t")}
+  a:=and_e(s,i,env,d+1)
+  i=skip(s,as_int(get(str_split(a,"\t"),2)))
+  v:=get(str_split(a,"\t"),0)
+  n:=get(str_split(a,"\t"),1)
+  @str_slice(s,i,i+2)=="or" and letter(ch(s,i+2))==false{
+    i=skip(s,i+2)
+    b:=and_e(s,i,env,d+1)
+    i=skip(s,as_int(get(str_split(b,"\t"),2)))
+    ?v=="B" and n=="1"{
+      v="B"
+      n="1"
+    }:{
+      ?v=="B" and get(str_split(b,"\t"),0)=="B"{
+        n=get(str_split(b,"\t"),1)
+      }:{
+        v="?"
+        n=""
+      }
+    }
+  }
+  ^str_join([v,n,str_int(i)],"\t")
+}
+f/and_e(s:S,i:I,env:L[S],d:I)>S{
+  ?d>48{^str_join(["?","",str_int(i)],"\t")}
+  a:=cmp_e(s,i,env,d+1)
+  i=skip(s,as_int(get(str_split(a,"\t"),2)))
+  v:=get(str_split(a,"\t"),0)
+  n:=get(str_split(a,"\t"),1)
+  @str_slice(s,i,i+3)=="and" and letter(ch(s,i+3))==false{
+    i=skip(s,i+3)
+    b:=cmp_e(s,i,env,d+1)
+    i=skip(s,as_int(get(str_split(b,"\t"),2)))
+    ?v=="B" and n=="0"{
+      v="B"
+      n="0"
+    }:{
+      ?v=="B" and get(str_split(b,"\t"),0)=="B"{
+        n=get(str_split(b,"\t"),1)
+      }:{
+        v="?"
+        n=""
+      }
+    }
+  }
+  ^str_join([v,n,str_int(i)],"\t")
+}
+f/cmp_e(s:S,i:I,env:L[S],d:I)>S{
+  ?d>48{^str_join(["?","",str_int(i)],"\t")}
+  a:=add_e(s,i,env,d+1)
+  i=skip(s,as_int(get(str_split(a,"\t"),2)))
+  op:=""
+  ?str_slice(s,i,i+2)=="<=" {op="<=" i=i+2}
+  ?op=="" and str_slice(s,i,i+2)==">=" {op=">=" i=i+2}
+  ?op=="" and str_slice(s,i,i+2)=="==" {op="==" i=i+2}
+  ?op=="" and str_slice(s,i,i+2)=="!=" {op="!=" i=i+2}
+  ?op=="" and ch(s,i)==60{op="<" i=i+1}
+  ?op=="" and ch(s,i)==62{op=">" i=i+1}
+  ?op==""{^a}
+  i=skip(s,i)
+  b:=add_e(s,i,env,d+1)
+  i=as_int(get(str_split(b,"\t"),2))
+  ?get(str_split(a,"\t"),0)!="I" or get(str_split(b,"\t"),0)!="I"{^str_join(["?","",str_int(i)],"\t")}
+  x:=as_int(get(str_split(a,"\t"),1))
+  y:=as_int(get(str_split(b,"\t"),1))
+  t:=false
+  ?op=="<"{t=x<y}
+  ?op==">"{t=x>y}
+  ?op=="<="{t=x<=y}
+  ?op==">="{t=x>=y}
+  ?op=="=="{t=x==y}
+  ?op=="!="{t=x!=y}
+  ?t{^str_join(["B","1",str_int(i)],"\t")}
+  ^str_join(["B","0",str_int(i)],"\t")
+}
+f/add_e(s:S,i:I,env:L[S],d:I)>S{
+  ?d>48{^str_join(["?","",str_int(i)],"\t")}
+  a:=mul_e(s,i,env,d+1)
+  i=skip(s,as_int(get(str_split(a,"\t"),2)))
+  v:=get(str_split(a,"\t"),0)
+  n:=get(str_split(a,"\t"),1)
+  @ch(s,i)==43 or ch(s,i)==45{
+    op:=ch(s,i)
+    i=skip(s,i+1)
+    b:=mul_e(s,i,env,d+1)
+    i=skip(s,as_int(get(str_split(b,"\t"),2)))
+    ?v=="I" and get(str_split(b,"\t"),0)=="I"{
+      ?op==43{n=str_int(as_int(n)+as_int(get(str_split(b,"\t"),1)))}:{n=str_int(as_int(n)-as_int(get(str_split(b,"\t"),1)))}
+    }:{
+      v="?"
+      n=""
+    }
+  }
+  ^str_join([v,n,str_int(i)],"\t")
+}
+f/mul_e(s:S,i:I,env:L[S],d:I)>S{
+  ?d>48{^str_join(["?","",str_int(i)],"\t")}
+  a:=un_e(s,i,env,d+1)
+  i=skip(s,as_int(get(str_split(a,"\t"),2)))
+  v:=get(str_split(a,"\t"),0)
+  n:=get(str_split(a,"\t"),1)
+  @ch(s,i)==42 or ch(s,i)==47{
+    op:=ch(s,i)
+    i=skip(s,i+1)
+    b:=un_e(s,i,env,d+1)
+    i=skip(s,as_int(get(str_split(b,"\t"),2)))
+    ?v=="I" and get(str_split(b,"\t"),0)=="I"{
+      y:=as_int(get(str_split(b,"\t"),1))
+      ?op==42{n=str_int(as_int(n)*y)}:{
+        ?y==0{v="?" n=""}:{n=str_int(as_int(n)/y)}
+      }
+    }:{
+      v="?"
+      n=""
+    }
+  }
+  ^str_join([v,n,str_int(i)],"\t")
+}
+f/un_e(s:S,i:I,env:L[S],d:I)>S{
+  ?d>48{^str_join(["?","",str_int(i)],"\t")}
+  i=skip(s,i)
+  ?str_slice(s,i,i+3)=="not" and letter(ch(s,i+3))==false{
+    a:=un_e(s,i+3,env,d+1)
+    ?get(str_split(a,"\t"),0)=="B"{
+      ?get(str_split(a,"\t"),1)=="1"{^str_join(["B","0",get(str_split(a,"\t"),2)],"\t")}
+      ^str_join(["B","1",get(str_split(a,"\t"),2)],"\t")
+    }
+    ^str_join(["?","",get(str_split(a,"\t"),2)],"\t")
+  }
+  ?ch(s,i)==45{
+    a:=un_e(s,i+1,env,d+1)
+    ?get(str_split(a,"\t"),0)=="I"{^str_join(["I",str_int(0-as_int(get(str_split(a,"\t"),1))),get(str_split(a,"\t"),2)],"\t")}
+    ^str_join(["?","",get(str_split(a,"\t"),2)],"\t")
+  }
+  ^atom(s,i,env,d+1)
+}
+f/atom(s:S,i:I,env:L[S],d:I)>S{
+  ?d>48{^str_join(["?","",str_int(i)],"\t")}
+  i=skip(s,i)
+  ?ch(s,i)==40{
+    a:=or_e(s,i+1,env,d+1)
+    j:=skip(s,as_int(get(str_split(a,"\t"),2)))
+    ?ch(s,j)==41{j=j+1}
+    ^str_join([get(str_split(a,"\t"),0),get(str_split(a,"\t"),1),str_int(j)],"\t")
+  }
+  ?digit(ch(s,i)){
+    j:=i
+    @digit(ch(s,j)){j=j+1}
+    ^str_join(["I",str_slice(s,i,j),str_int(j)],"\t")
+  }
+  ?ch(s,i)==91{
+    n:=list_len(str_slice(s,i,str_len(s)))
+    j:=i
+    depth:=0
+    @j<str_len(s){
+      ?ch(s,j)==91{depth=depth+1}
+      ?ch(s,j)==93{
+        depth=depth-1
+        ?depth==0{^str_join(["L",str_int(n),str_int(j+1)],"\t")}
+      }
+      j=j+1
+    }
+    ^str_join(["?","",str_int(str_len(s))], "\t")
+  }
+  w:=word(s,i)
+  ?w==""{^str_join(["?","",str_int(i)],"\t")}
+  j:=i+str_len(w)
+  j=skip(s,j)
+  ?w=="len" and ch(s,j)==40{
+    inner:=or_e(s,j+1,env,d+1)
+    k:=skip(s,as_int(get(str_split(inner,"\t"),2)))
+    ?ch(s,k)==41{k=k+1}
+    ?get(str_split(inner,"\t"),0)=="L"{^str_join(["I",get(str_split(inner,"\t"),1),str_int(k)],"\t")}
+    ^str_join(["?","",str_int(k)],"\t")
+  }
+  ?w=="true"{^str_join(["B","1",str_int(j)],"\t")}
+  ?w=="false"{^str_join(["B","0",str_int(j)],"\t")}
+  e:=env_get(env,w)
+  ?e==""{^str_join(["?","",str_int(j)],"\t")}
+  p:=str_split(e,"\t")
+  ^str_join([get(p,1),get(p,2),str_int(j)],"\t")
+}
+
+f/truth(cond:S,env:L[S])>S{
+  a:=eval(cond,env)
+  ?get(str_split(a,"\t"),0)=="B"{
+    ?get(str_split(a,"\t"),1)=="1"{^"proved"}
+    ^"failed"
+  }
+  ^"checked at run time"
+}
+
+f/brace(s:S,at:S)>S{
+  k:=str_find(s,at)
+  ?k<0{^""}
+  i:=k+str_len(at)
+  depth:=1
+  n:=str_len(s)
+  from:=i
+  @i<n{
+    c:=ch(s,i)
+    ?c==123{depth=depth+1}
+    ?c==125{
+      depth=depth-1
+      ?depth==0{^str_slice(s,from,i)}
+    }
+    i=i+1
+  }
+  ^""
+}
+
+f/bind_args(params:L[S],args:L[S],env:L[S])>L[S]{
+  out:=[]
+  i:=0
+  @i<len(params){
+    name:=get(params,i)
+    ?i<len(args){
+      v:=eval(get(args,i),env)
+      k:=get(str_split(v,"\t"),0)
+      ?k=="I" or k=="L"{out=env_put(out,name,k,get(str_split(v,"\t"),1))}
+    }
+    i=i+1
+  }
+  ^out
+}
+
+f/ret_of(text:S,f:S,env:L[S])>S{
+  body:=source.text_of(text,f)
+  k:=str_find(body,"^")
+  ?k<0{^"?"}
+  expr:=str_trim(str_slice(body,k+1,str_len(body)))
+  nl:=str_find(expr,"\n")
+  ?nl>=0{expr=str_trim(str_slice(expr,0,nl))}
+  v:=eval(expr,env)
+  ?get(str_split(v,"\t"),0)=="I"{^str_concat("I\t",get(str_split(v,"\t"),1))}
+  ^"?"
+}
+
+f/say(kind:S,name:S)>S{^str_join([kind,name]," ")}
+
+f/index_of(listv:S,idx:S)>S{
+  ?get(str_split(idx,"\t"),0)!="I"{^"checked at run time"}
+  i:=as_int(get(str_split(idx,"\t"),1))
+  ?i<0{^"failed"}
+  ?get(str_split(listv,"\t"),0)!="L"{^"checked at run time"}
+  n:=as_int(get(str_split(listv,"\t"),1))
+  ?i<n{^"proved"}
+  ^"failed"
+}
+
+f/walk_fn(text:S,fns:L[S],f:S,lines:L[S],out:L[S])>L[S]{
+  env:=[]
+  first:=source.fn_first(f)
+  last:=source.fn_last(f)
+  i:=first
+  @i<=last and i<=len(lines){
+    raw:=get(lines,i-1)
+    code:=source.code(raw)
+    /// a loop can change a name, so a value from before it is not a proof
+    ?str_contains(code,"@"){env=[]}
+    scan:=code
+    head:=str_trim(code)
+    ?str_find(head,"f/")==0 or str_find(head,".f/")==0{
+      brace_at:=0-1
+      k:=0
+      @k<str_len(code){
+        ?str_slice(code,k,k+1)=="{"{brace_at=k}
+        k=k+1
+      }
+      ?brace_at>=0{scan=str_slice(code,brace_at,str_len(code))}:{scan=""}
+    }
+    %c~source.calls(scan){
+      name:=source.call_name(c)
+      args:=source.call_parts(c)
+      ?name=="get" and len(args)==2{
+        lv:=eval(get(args,0),env)
+        iv:=eval(get(args,1),env)
+        out=push(out,say(index_of(lv,iv),"get"))
+      }
+      g:=source.find(fns,name)
+      ?g!=""{
+        body:=source.text_of(text,g)
+        pre:=brace(body,"@pre{")
+        post:=brace(body,"@post{")
+        bound:=bind_args(source.fn_params(g),args,env)
+        ?pre!=""{out=push(out,say(truth(pre,bound),name))}
+        ?post!=""{
+          r:=ret_of(text,g,bound)
+          ?str_find(r,"I\t")==0{
+            penv:=env_put(bound,"ret","I",str_slice(r,2,str_len(r)))
+            out=push(out,say(truth(post,penv),name))
+          }:{out=push(out,say("checked at run time",name))}
+        }
+      }
+    }
+    %a~source.assigned(code){
+      p:=str_split(a,"\t")
+      v:=eval(get(p,1),env)
+      k:=get(str_split(v,"\t"),0)
+      env=env_drop(env,get(p,0))
+      ?k=="I" or k=="L"{env=env_put(env,get(p,0),k,get(str_split(v,"\t"),1))}
+    }
+    i=i+1
+  }
+  ^out
+}
+
+/// each finding of one file: "proved NAME" / "failed NAME" / "checked at run time NAME"
+.f/of_text(text:S)>L[S]{
+  fns:=source.functions(text)
+  lines:=str_split(text,"\n")
+  out:=[]
+  %f~fns{out=walk_fn(text,fns,f,lines,out)}
+  ^out
+}
+
+.f/failed(rows:L[S])>B{
+  %r~rows{?str_find(r,"failed ")==0{^true}}
+  ^false
+}

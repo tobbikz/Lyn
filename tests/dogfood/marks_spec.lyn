@@ -220,7 +220,7 @@ f/check(me:S,file:S,page:S,title:S,cases:L[L[S]])>U/io,fs{
     write_file(file,text)
     said:=str_join(proc.run([me,"--check",file],[],"",20000),"|")
     good:=str_find(said,"1|")==0 and str_contains(said,want)
-    ?want=="ok"{good=str_find(said,"0|check ok")==0}
+    ?want=="ok"{good=str_find(said,"0|")==0 and str_contains(said,"check ok")}
     ?good==false{bad=bad+1 print(str_join([name,": wanted ",want,", got ",said,text],""))}
   }
   print(str_join([title,": ",str_int(len(cases))," cases, ",str_int(bad)," wrong"],""))

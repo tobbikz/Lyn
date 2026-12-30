@@ -67,7 +67,12 @@ f/says(me:S,dir:S,row:L[S])>S/io,fs{
   ?how=="m"{t=get(row,1)}
   write_file(file,t)
   ?how=="r"{^get(proc.run([me,file],[],"",20000),1)}
-  ^get(proc.run([me,"--check",file],[],"",20000),1)
+  said:=get(proc.run([me,"--check",file],[],"",20000),1)
+  kept:=[]
+  %line~str_split(said,"\n"){
+    ?str_find(line,"proved ")!=0 and str_find(line,"failed ")!=0 and str_find(line,"checked at run time ")!=0{kept=push(kept,line)}
+  }
+  ^str_join(kept,"\n")
 }
 /// the texts between " in a file that have an E3 and two digits
 f/messages(path:S)>L[S]/io,fs{
