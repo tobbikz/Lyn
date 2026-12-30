@@ -1664,6 +1664,7 @@ surf_skip_payload_body:
 	.globl	surf_skip_ascribe
 	.type	surf_skip_ascribe, @function
 surf_skip_ascribe:
+	movq	%rax, rk_asce(%rip)		/* the expression before it */
 	/* parity wrapper: body does an even number of 8-byte pushes/subs, so SysV alignment only holds if it is entered with %rsp 16-aligned */
 	call	surf_skip_ascribe_body
 	ret
@@ -3731,7 +3732,7 @@ rev_tape_n:
 	.set	OPENED, 1<<5|1<<7|1<<8		/* and those that a match opens */
 	.pushsection .bss.zz,"aw",@nobits
 	.balign	8
-	.globl	rk_ty, rk_give, rk_fh, rk_ch, rk_fn, rk_d, rk_fnl, rk_hash, rk_in, rk_of, rk_isrec, mod_ours
+	.globl	rk_ty, rk_give, rk_fh, rk_ch, rk_fn, rk_d, rk_fnl, rk_rec, rk_pay, rk_asc, rk_asx, rk_hash, rk_in, rk_of, rk_isrec, mod_ours
 rk_from:
 rk_d:	.skip	24				/* 0 where  8 bytes used  16 bytes there are */
 rk_fn:	.skip	24
@@ -3744,7 +3745,9 @@ rk_mods: .skip	24
 rk_imps: .skip	24
 rk_kinds: .skip	24
 rk_pay:	.skip	24
+rk_asx:	.skip	24				/* the expression of each one of rk_asc */
 rk_vecs_end:
+rk_asce: .skip	8
 rk_ty:	.skip	8				/* the last type that parse_ty read */
 rk_give: .skip	8				/* what this function gives */
 rk_tp:	.skip	8				/* the piece of the text that rk_tree looks at */
@@ -4261,6 +4264,10 @@ rk_case_end:
 	.type	rk_after, @function
 rk_after:
 	pushq	%rax
+	leaq	rk_asx(%rip), %rdi
+	movq	rk_asce(%rip), %rsi
+	xorl	%edx, %edx
+	call	rk_put
 	leaq	rk_asc(%rip), %rdi
 	movq	rk_ty(%rip), %rsi
 	movq	cur_mod(%rip), %rdx

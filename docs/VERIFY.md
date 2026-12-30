@@ -172,8 +172,9 @@ $/file: "../a.txt" is none of ["a.txt","b.txt"]; $/copies: 20 is above 9
 Everything inside that value is good for the use, so the schema has to hold every text it lets in. A schema that does not is an `Err` before the text is read:
 
 - A text needs `enum`, `const`, or a `pattern` from `^` to `$` with no `|` outside of `( )`. Every `pattern` of such a schema is written that way.
-- A list needs `items`. An object needs `"additionalProperties":false`, because the names of an object are text too.
-- Each part says its `type`, or is held by `enum`, `const`, one of `allOf`, or all of `anyOf` or `oneOf`.
+- `format` alone does not hold a text.
+- A list needs `items`, or a `maxItems` that its `prefixItems` cover. An object needs `"additionalProperties":false`, because the names of an object are text too.
+- Each part says its `type`, or is held by `enum`, `const`, its `$ref`, one of `allOf`, all of `anyOf` or `oneOf`, or both ways of an `if`.
 - The schema is written by the program. One that came from outside is `E340`.
 
 `schema.problems(schema,text)` only looks and gives the list of what is wrong, `[]` when it fits. It takes any schema, and what it looked at stays marked. `schema.load` reads a schema once and `schema.check` uses it.
@@ -182,13 +183,15 @@ Everything inside that value is good for the use, so the schema has to hold ever
 |---|---|
 | `type` `enum` `const` | `integer` takes `3.0`. `1` and `"1"` are different |
 | `minLength` `maxLength` `pattern` | Lengths count letters. `pattern` is that of `std/pattern.lyn` |
-| `minimum` `maximum` `exclusiveMinimum` `exclusiveMaximum` | |
-| `items` `minItems` `maxItems` `uniqueItems` | `items` is one schema for all |
-| `properties` `required` `additionalProperties` `minProperties` `maxProperties` | |
-| `allOf` `anyOf` `oneOf` `not` | |
-| `title` `description` `default` `examples` and the other notes | Read and left alone |
+| `format` | Always checked: `date-time` `date` `time` `duration` `email` `hostname` `ipv4` `ipv6` `uri` `uri-reference` `uuid` `json-pointer` `relative-json-pointer` `regex`. Another format is an error of the schema |
+| `$ref` `$defs` `definitions` `$anchor` | `#`, `#/$defs/name` and `#anchor` inside the same schema. The words beside `$ref` count too. A `$ref` outside the schema, or one that comes back to itself without going into the value, is an error |
+| `minimum` `maximum` `exclusiveMinimum` `exclusiveMaximum` `multipleOf` | |
+| `items` `prefixItems` `additionalItems` `contains` `minContains` `maxContains` `minItems` `maxItems` `uniqueItems` | `items` is one schema, or a list of them as in draft 7 |
+| `properties` `required` `additionalProperties` `patternProperties` `propertyNames` `dependentRequired` `dependentSchemas` `dependencies` `minProperties` `maxProperties` | |
+| `allOf` `anyOf` `oneOf` `not` `if` `then` `else` | |
+| `title` `description` `default` `examples` `contentEncoding` `contentMediaType` and the other notes | Read and left alone |
 
-Any other word, as `$ref` or `format`, is an error of the schema, so no rule is skipped in silence. The same goes for `\u0041`, `\A` and other escapes that `std/pattern.lyn` would read as plain letters. `schema.read` refuses JSON over 1 MiB or deeper than 64 levels, a name twice in one object, `\u0000`, half of a letter, bytes that are no UTF-8, and numbers too large to hold. `tests/dogfood/schema_check.lyn` runs all of it.
+Any other word, as `unevaluatedProperties` or `$dynamicRef`, is an error of the schema, so no rule is skipped in silence. The same goes for `\u0041`, `\A` and other escapes that `std/pattern.lyn` would read as plain letters. `schema.read` refuses JSON over 1 MiB or deeper than 64 levels, a name twice in one object, `\u0000`, half of a letter, bytes that are no UTF-8, and numbers too large to hold. A check that follows more than 200000 `$ref` ends with a problem. `tests/dogfood/schema_check.lyn` runs all of it.
 
 ## Tool calls of a model
 

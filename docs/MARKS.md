@@ -28,7 +28,7 @@ flowchart LR
 1. Nobody writes the mark. It is of the type. The text does not get `Tn|` in front.
 2. The mark follows the value through a join, a cut, a list, a map, a record, and a call. What is made of a `Tn` is `Tn`. When `--check` cannot know, the value counts as marked.
 3. Only these places ask: a path, SQL, a command, the name of a program, HTML, an address. The error says what was wanted, where the value came from, and where it got to.
-4. A function is a verifier when its head says so: `f/file_name(s:Tn[S])>V[S,path]`. `verify_gate`, `verified`, and `epi_unwrap` do not give `V`.
+4. A function is a verifier when its head says so: `f/file_name(s:Tn[S])>V[S,path]`, also with the `V` inside `L`, `M`, `Option` or `Result`. `verify_gate`, `verified`, and `epi_unwrap` do not give `V`.
 5. One verification is for one use. `V[S,path]` is not good for SQL. Joining or cutting a `V` loses it.
 6. Values that go apart need no verifier: the values of `sql_ask` and `pg_ask`, and the arguments of a program started without a shell.
 7. A verifier says no with `assert` or `@pre`, or it gives another value that is good. One that looks at nothing is `E342`.
@@ -179,28 +179,66 @@ Each row below is a program in `tests/dogfood/marks_spec.lyn`, under the same na
 
 A function is followed apart for up to 300 sets of marks. After that the parts of its lists and records count as one, and after 600 all that ever got to it counts together (`src/front/x86_64/marks.S:113` `MOST`).
 
+### Marks inside types
+
+A mark counts wherever a type is written: in a field, in a case of an enum, inside `L`, `M`, `Option` and `Result`, and after a value.
+
+| Case | What happens | `--check` says |
+|---|---|---|
+| I1 | A field `a:V[S,path]` asks for a verified value where the record is made | `E340`: Q takes a path |
+| I2 | A `V` for another use does not go there | `E341` |
+| I3 | The other fields keep their own marks | `check ok` |
+| I4 | A field `a:Tn[S]` is marked, also with a text of the program | `E340` |
+| I5 | A function that nobody calls sees the marks of the fields of its parameters | `E340` |
+| I6 | And a field `a:V[S,path]` is good for that use only | `E341` |
+| I7 | A record that comes from `json_parse` is held to its fields where a head names it | `E340` |
+| I8 | Also where a function gives it | `E340` |
+| I9 | A record may hold others of its own kind | `E340` |
+| I10 | What a case of an enum carries asks in the same way | `E340` |
+| I11 | And is marked by `Tn` | `E340` |
+| I12 | A `V` written after a value asks for it | `E340` |
+| I13 | A `Tn` written after a value marks it | `E340` |
+| I14 | `>L[V[S,path]]` is a verifier: each item is a `V` | `check ok` |
+| I15 | For that use only | `E341` |
+| I16 | It has to look at something too | `E342` |
+| I17 | Also `>L[Option[V[S,path]]]` | `check ok` |
+| I18 | A parameter `M[S,V[S,path]]` asks for verified values | `E340` |
+| I19 | And takes them | `check ok` |
+| I20 | `>M[S,V[S,path]]` is a verifier | `check ok` |
+| I21 | `M[S,Tn[S]]` marks what the map holds | `E340` |
+| I22 | A head that says `Inf` is named as a guess in the error | `E340`: a guess that is not verified |
+| I23 | Trimming, cutting, changing case, `get`, `push` and `json_parse` are no way to look | `E342` |
+| I24 | Nor is calling a function that looks at nothing | `E342` |
+| I25 | Calling one that looks counts, also through others | `check ok` |
+| I26 | A verifier that gets only `V` for its own use may just put them together | `check ok` |
+| I27 | `oracle_add`, `py_math_isqrt` and `py_json_dumps_int` give digits, as `str_int` does | `check ok` |
+| I28 | `html_write` and `css_write` give their path back with its marks | `E341` |
+
 ### Where it is in the source
 
 | What | File, line and name |
 |---|---|
 | The design, in the words of the code | `src/front/x86_64/marks.S:1` `#833` |
-| The table of built-ins: what each one gives and what it asks for | `src/front/x86_64/marks.S:6390` `mk_names` |
-| A built-in that is not in that table gives `Tn` | `src/front/x86_64/marks.S:2632` `'s'` |
-| `Tn` and `Inf` are born | `src/front/x86_64/marks.S:5016` `.Lml_s` and `src/front/x86_64/marks.S:5014` `.Lml_b` |
-| `Tn` or `Inf` in a head | `src/front/x86_64/marks.S:3831` `mk_tn` |
-| A `V` is made: the bit of its use is cleared | `src/front/x86_64/marks.S:3025` `mk_head` and `src/front/x86_64/marks.S:3095` `mk_good` |
-| A parameter that asks for a `V` | `src/front/x86_64/marks.S:3108` `mk_demand` |
-| Two sets of marks together | `src/front/x86_64/marks.S:442` `mk_or` and `src/front/x86_64/marks.S:648` `mk_j` |
-| Something made of other values | `src/front/x86_64/marks.S:4588` `mk_made` |
-| Digits, and digits read back | `src/front/x86_64/marks.S:5035` `.Lml_z` and `src/front/x86_64/marks.S:4642` `mk_back` |
-| Lists | `src/front/x86_64/marks.S:5355` `.Lml_g` and `src/front/x86_64/marks.S:5387` `.Lml_p` |
-| Maps | `src/front/x86_64/marks.S:5557` `.Lml_q` and `src/front/x86_64/marks.S:5577` `.Lml_o` |
-| Fields of a record | `src/front/x86_64/marks.S:4177` `mk_fld` |
-| Calls and closures | `src/front/x86_64/marks.S:3639` `mk_call` and `src/front/x86_64/marks.S:4052` `mk_app` |
-| A place that asks | `src/front/x86_64/marks.S:5714` `mk_hurt` |
-| Programs started from a list | `src/front/x86_64/marks.S:1329` `mk_starts` and `src/front/x86_64/marks.S:6343` `mk_progs` |
-| The six uses | `src/front/x86_64/marks.S:6364` `mk_uses` |
-| The texts of `E340` to `E343` | `src/front/x86_64/marks.S:6373` `mk_bad` |
+| The table of built-ins: what each one gives and what it asks for | `src/front/x86_64/marks.S:7322` `mk_names` |
+| A built-in that is not in that table gives `Tn` | `src/front/x86_64/marks.S:2659` `'s'` |
+| `Tn` and `Inf` are born | `src/front/x86_64/marks.S:5907` `.Lml_s` and `src/front/x86_64/marks.S:5905` `.Lml_b` |
+| `Tn` or `Inf` in a head | `src/front/x86_64/marks.S:4660` `mk_tn` |
+| A `V` is made: the bit of its use is cleared | `src/front/x86_64/marks.S:3418` `mk_head` and `src/front/x86_64/marks.S:3685` `mk_good` |
+| A parameter that asks for a `V` | `src/front/x86_64/marks.S:3698` `mk_demand` |
+| Two sets of marks together | `src/front/x86_64/marks.S:458` `mk_or` and `src/front/x86_64/marks.S:664` `mk_j` |
+| Something made of other values | `src/front/x86_64/marks.S:5421` `mk_made` |
+| Digits, and digits read back | `src/front/x86_64/marks.S:5928` `.Lml_z` and `src/front/x86_64/marks.S:5475` `mk_back` |
+| Lists | `src/front/x86_64/marks.S:6248` `.Lml_g` and `src/front/x86_64/marks.S:6280` `.Lml_p` |
+| Maps | `src/front/x86_64/marks.S:6450` `.Lml_q` and `src/front/x86_64/marks.S:6470` `.Lml_o` |
+| Fields of a record | `src/front/x86_64/marks.S:5010` `mk_fld` |
+| Marks in fields, cases of enums and after a value | `src/front/x86_64/marks.S:3194` `mk_learn` and `src/front/x86_64/marks.S:3928` `mk_put` |
+| Marks inside a list and a map | `src/front/x86_64/marks.S:3504` `.Lmh_list` and `src/front/x86_64/marks.S:3545` `.Lmh_map` |
+| Calls that are no way to look | `src/front/x86_64/marks.S:7301` `mk_idle` and `src/front/x86_64/marks.S:3361` `mk_seen` |
+| Calls and closures | `src/front/x86_64/marks.S:4452` `mk_call` and `src/front/x86_64/marks.S:4885` `mk_app` |
+| A place that asks | `src/front/x86_64/marks.S:6607` `mk_hurt` |
+| Programs started from a list | `src/front/x86_64/marks.S:1345` `mk_starts` and `src/front/x86_64/marks.S:7269` `mk_progs` |
+| The six uses | `src/front/x86_64/marks.S:7290` `mk_uses` |
+| The texts of `E340` to `E343` | `src/front/x86_64/marks.S:7305` `mk_bad` |
 | `verify_gate`, `verified` and the other names that are gone | `src/host/x86_64/text.S:1393` `nm_n5` and `src/host/x86_64/spine.S:1301` `h_nomark` |
 | `hf.admit` | `src/lang/hf.lyn:6` `admit` |
 | The answer of a model is `Inf` | `std/ai.lyn:26` `infer` |
@@ -209,17 +247,15 @@ A function is followed apart for up to 300 sets of marks. After that the parts o
 
 ### Gaps
 
-Where the code does less, or something else, than the names `V[T]`, `Inf[T]` and `Tn[T]` suggest. These rows are tested too, so the table changes when the code does.
+Where the code does less, or something else, than the names `V[T]`, `Inf[T]` and `Tn[T]` suggest. These rows are tested too, so the table changes when the code does. What was missing before is in the table of marks inside types.
 
 | Case | What happens | `--check` says |
 |---|---|---|
-| G1 | `Tn` and `Inf` are one thing for `--check`: the same six bits. Only the words of the error differ | `E340` |
-| G2 | A mark on the field of a record does nothing. `Q{a:t}` with `a:V[S,path]` is accepted; the value stays marked | `check ok` |
-| G3 | `>L[V[S,path]]` does not make a verifier. Write `>V[L[S],path]` | `E340` |
-| G4 | A mark inside `M[..]` does nothing. Write it around the map: `V[M[S,S],path]` | `check ok` |
-| G5 | Any call but a join counts as looking: `^str_trim(s)` and `^id(s)` pass as verifiers | `check ok` |
-| G6 | A built-in that the table does not name gives `Tn`, also `oracle_add`, `py_math_isqrt` and `py_json_dumps_int`, which work out a number here | `E340` |
-| G7 | What `html_write` gives back has no mark, also when its path was a `V[S,path]` | `check ok` |
+| G1 | `Tn` and `Inf` are refused in the same places and each goes where the other is asked. The error tells them apart | `E340` |
+| G2 | A condition that does not look at the value counts as looking | `check ok` |
+| G3 | `str_replace` counts as looking, as escaping HTML is written with it | `check ok` |
+| G4 | A built-in that the table does not name gives `Tn`, also one that works here, as `par_sum` | `E340` |
+| G5 | A record from `json_parse` that no head names is not held to its fields. Its values stay marked | `check ok` |
 
 A `V` without a use, as in `V[T]`, is `E343` (case V19). When a program runs there is no mark left to ask about.
 

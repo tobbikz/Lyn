@@ -85,8 +85,8 @@ The design is [MARKS.md](MARKS.md): the mark is of the type, and all that it doe
 | `measure_inferred(q)` | 0 or 1, the one that a measure gives most likely, and it measures nothing | `Inf[I]` |
 | `proc_run` | `CODE\|STDOUT` | `Tn[S]` |
 | `sh_eval`, `sql_eval`, `pg_eval`, `sql_ask`, `pg_ask`, `html_eval`, `css_eval`, `http_get` | what the other one said | `Tn[S]` |
-| `html_write`, `css_write` | the path that it got | no mark |
-| `oracle_add`, `py_math_isqrt`, `py_json_dumps_int` | the text of a number that is worked out here | `Tn[S]`: they are not in the table of `marks.S`, and what is not there counts as from outside |
+| `html_write`, `css_write` | the path that it got | the marks of that path |
+| `oracle_add`, `py_math_isqrt`, `py_json_dumps_int` | the text of a number that is worked out here | digits, as `str_int` gives them. A built-in that the table of `marks.S` does not name counts as from outside |
 | `hf.admit`, `pl.http_wire` | as `taint` | as `taint` |
 
 These end with E330, that says what there is in their place:

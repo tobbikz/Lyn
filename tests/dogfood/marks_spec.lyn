@@ -5,10 +5,11 @@
 // expect: Maps: 9 cases, 0 wrong
 // expect: Records: 11 cases, 0 wrong
 // expect: Calls: 14 cases, 0 wrong
-// expect: Gaps: 7 cases, 0 wrong
+// expect: Inside: 28 cases, 0 wrong
+// expect: Gaps: 5 cases, 0 wrong
 // expect: Around: 7 cases, 0 wrong
 // expect: where it is in the source: 0 wrong
-// limit: 60
+// limit: 90
 // #690: no page said how Tn, Inf and V are made, combined and converted, nor what they do in lists, maps, records and calls. Each case here is the row of
 // docs/MARKS.md with the same name, and --check has to say what that row says.
 m/marks_spec
@@ -124,15 +125,43 @@ f/calls()>L[L[S]]{^[
   ["F12","f/alone(x:S)>U/io,fs{write_file(x,\"\")}","print(1)","ok"],
   ["F13","f/alone(x:Tn[S])>U/io,fs{write_file(x,\"\")}","print(1)","`x`, that is not verified"],
   ["F14","f/take(x:Tn[S])>U/io,fs{write_file(x,\"\")}","take(g)","E340"]]}
+/// Inside: the row, what goes before main, what goes in main, and what --check says
+f/inside()>L[L[S]]{^[
+  ["I1","r/Q{a:V[S,path] b:S}","print(Q{a:t b:\"\"})","`Q` takes a path"],
+  ["I2","r/Q{a:V[S,path] b:S}","print(Q{a:w b:\"\"})","E341"],
+  ["I3","r/Q{a:V[S,path] b:S}","write_file(Q{a:v b:t}.a,\"\")","ok"],
+  ["I4","r/Q{a:Tn[S] b:S}","write_file(Q{a:\"a\" b:\"\"}.a,\"\")","E340"],
+  ["I5","r/Q{a:Tn[S] b:S}\nf/alone(x:Q)>U/io,fs{write_file(x.a,\"\")}","print(1)","E340"],
+  ["I6","r/Q{a:V[S,path] b:S}\nf/alone(x:L[Q])>U/io{z:=sh_eval(get(x,0).a)}","print(1)","E341"],
+  ["I7","r/Q{a:V[S,path] b:S}\nf/take(x:Q)>U/io{print(x)}","take(json_parse(t))","E340"],
+  ["I8","r/Q{a:V[S,path] b:S}\nf/give()>Q{^json_parse(taint(\"a\"))}","print(give())","E340"],
+  ["I9","r/N{a:Tn[S] n:L[N]}\nf/alone(x:N)>U/io,fs{write_file(get(x.n,0).a,\"\")}","print(1)","E340"],
+  ["I10","e/E{A(V[S,path]) Z(S)}","print(A(t))","E340"],
+  ["I11","e/E{A(Tn[S])}","#A(\"a\"){A(y)>{write_file(y,\"\")}}","E340"],
+  ["I12","","x:=(t:V[S,path])","E340"],
+  ["I13","","write_file((\"a\":Tn[S]),\"\")","E340"],
+  ["I14","f/some(s:Tn[S])>L[V[S,path]]{assert(s!=\"\") ^[s,s]}","write_file(get(some(t),1),\"\")","ok"],
+  ["I15","f/some(s:Tn[S])>L[V[S,path]]{assert(s!=\"\") ^[s,s]}","z:=sh_eval(get(some(t),0))","E341"],
+  ["I16","f/some(s:Tn[S])>L[V[S,path]]{^[s]}","print(1)","E342"],
+  ["I17","f/some(s:Tn[S])>L[Option[V[S,path]]]{assert(s!=\"\") ^[Some(s)]}","write_file(or_else(get(some(t),0),\"a\"),\"\")","ok"],
+  ["I18","f/take(x:M[S,V[S,path]])>U/io{print(x)}","take(map_set(map_new(),\"a\",t))","E340"],
+  ["I19","f/take(x:M[S,V[S,path]])>U/io{print(x)}","take(map_set(map_new(),\"a\",v))","ok"],
+  ["I20","f/some(s:Tn[S])>M[S,V[S,path]]{assert(s!=\"\") ^map_set(map_new(),\"a\",s)}","write_file(map_or(some(t),\"a\",\"b\"),\"\")","ok"],
+  ["I21","f/alone(x:M[S,Tn[S]])>U/io,fs{write_file(map_or(x,\"a\",\"b\"),\"\")}","print(1)","E340"],
+  ["I22","f/alone(x:Inf[S])>U/io,fs{write_file(x,\"\")}","print(1)","a guess that is not verified"],
+  ["I23","f/weak(s:Tn[S])>V[S,path]{^str_trim(s)}","print(1)","E342"],
+  ["I24","f/weak(s:Tn[S])>V[S,path]{^id(s)}","print(1)","E342"],
+  ["I25","f/pass(s:Tn[S])>V[S,path]{^mid(s)}\nf/mid(s:S)>S{^ok(s)}","print(1)","ok"],
+  ["I26","f/join(a:V[S,path],b:V[S,path])>V[S,path]{^str_concat(a,b)}","print(1)","ok"],
+  ["I27","","write_file(str_concat(oracle_add(1,2),py_math_isqrt(n)),\"\")","ok"],
+  ["I28","","z:=sh_eval(html_write(v,\"a\"))","E341"]]}
 /// Gaps: the row, what goes before main, what goes in main, and what --check says
 f/gaps()>L[L[S]]{^[
-  ["G1","f/alone(x:Inf[S])>U/io,fs{write_file(x,\"\")}","print(1)","E340"],
-  ["G2","r/Q{a:V[S,path]}","print(Q{a:t}.a)","ok"],
-  ["G3","f/some(s:Tn[S])>L[V[S,path]]{assert(s!=\"\") ^[s]}","write_file(get(some(t),0),\"\")","E340"],
-  ["G4","f/take(x:M[S,V[S,path]])>U/io{print(x)}","take(map_set(map_new(),\"a\",t))","ok"],
-  ["G5","f/weak(s:Tn[S])>V[S,path]{^str_trim(s)}","print(1)","ok"],
-  ["G6","","write_file(oracle_add(1,2),\"\")","E340"],
-  ["G7","","z:=sh_eval(html_write(v,\"a\"))","ok"]]}
+  ["G1","f/take(x:Inf[S])>U/io,fs{write_file(x,\"\")}","take(t)","E340"],
+  ["G2","f/weak(s:Tn[S])>V[S,path]{?1==1{^s} ^s}","print(1)","ok"],
+  ["G3","f/weak(s:Tn[S])>V[S,path]{^str_replace(s,\"a\",\"b\")}","print(1)","ok"],
+  ["G4","","write_file(par_sum([1,2]),\"\")","E340"],
+  ["G5","r/Q{a:V[S,path]}","p:=json_parse(t)\nprint(p.a)","ok"]]}
 /// Around: the row, what goes before main, what goes in main, and what --check says
 f/around()>L[L[S]]{^[
   ["A1","","write_file(\"a.sh\",t)\nz:=proc_run([\"sh\",\"a.sh\"],\"\")","ok"],
@@ -164,6 +193,12 @@ f/places()>L[L[S]]{^[
   ["src/front/x86_64/marks.S",".Lml_q"],
   ["src/front/x86_64/marks.S",".Lml_o"],
   ["src/front/x86_64/marks.S","mk_fld"],
+  ["src/front/x86_64/marks.S","mk_learn"],
+  ["src/front/x86_64/marks.S","mk_put"],
+  ["src/front/x86_64/marks.S",".Lmh_list"],
+  ["src/front/x86_64/marks.S",".Lmh_map"],
+  ["src/front/x86_64/marks.S","mk_idle"],
+  ["src/front/x86_64/marks.S","mk_seen"],
   ["src/front/x86_64/marks.S","mk_call"],
   ["src/front/x86_64/marks.S","mk_app"],
   ["src/front/x86_64/marks.S","mk_hurt"],
@@ -204,6 +239,7 @@ f/main()>U/io,fs{
   check(me,file,page,"Maps",maps())
   check(me,file,page,"Records",records())
   check(me,file,page,"Calls",calls())
+  check(me,file,page,"Inside",inside())
   check(me,file,page,"Gaps",gaps())
   check(me,file,page,"Around",around())
   gone:=sys.remove_tree(d)
