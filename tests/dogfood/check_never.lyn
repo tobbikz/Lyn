@@ -1,0 +1,40 @@
+// expect: ok
+// --check reports an unbound name when the only block that gives it a value is a condition that is written and never true, with file and line (#655). A local that hides a function is E311 already. A branch that may run stays a warning.
+m/check_never
+i/sys
+i/proc
+
+f/try(d:S,body:S,want:S)>I/io,fs{
+  file:=sys.join(d,"a.lyn")
+  write_file(file,str_join(["m/t\n",body],""))
+  got:=str_join(proc.run([sys.full("/proc/self/exe"),"--check",file],[],"",20000),"|")
+  ?str_find(got,want)==0{^0}
+  print(str_join(["FAIL",body,"want",want,"got",got]," "))
+  ^1
+}
+f/run(d:S,body:S,want:S)>I/io,fs{
+  file:=sys.join(d,"a.lyn")
+  write_file(file,str_join(["m/t\n",body],""))
+  got:=str_join(proc.run([sys.full("/proc/self/exe"),file],[],"",20000),"|")
+  ?str_find(got,want)==0{^0}
+  print(str_join(["FAIL run",body,"want",want,"got",got]," "))
+  ^1
+}
+f/main()>U/io,fs{
+  d:=sys.own_tmp("check_never")
+  bad:=0
+  nv:="f/main()>U/io{\n  ?1==0{nv:=1}\n  print(str_int(nv))\n}\n"
+  hide:="f/ok()>I{^1}\nf/main()>U/io{\n  ok:=ok()\n  print(str_int(ok))\n}\n"
+  bad=bad+try(d,nv,"1|lyn: E311: unbound nv (in fn t.main) at ")
+  bad=bad+try(d,hide,"1|lyn: E311: unbound ok (in fn t.main) at ")
+  bad=bad+run(d,nv,"1|lyn: E311: unbound nv (in fn t.main) at ")
+  bad=bad+try(d,"f/main()>U/io{\n  ?false{nv:=1}\n  print(str_int(nv))\n}\n","1|lyn: E311: unbound nv (in fn t.main) at ")
+  bad=bad+try(d,"f/main()>U/io{\n  ?1!=1{nv:=1}\n  print(str_int(nv))\n}\n","1|lyn: E311: unbound nv (in fn t.main) at ")
+  bad=bad+try(d,"f/main()>U/io{\n  ?1==1{nv:=1}\n  print(str_int(nv))\n}\n","0|check ok\n")
+  bad=bad+try(d,"f/main()>U/io{\n  ?not false{nv:=1}\n  print(str_int(nv))\n}\n","0|check ok\n")
+  bad=bad+try(d,"f/main()>U/io{\n  ?1==1{print(1)}:{nv:=1}\n  print(str_int(nv))\n}\n","1|lyn: E311: unbound nv (in fn t.main) at ")
+  bad=bad+try(d,"f/main(n:I)>U/io{\n  ?n==1{nv:=1}\n  print(str_int(nv))\n}\n","0|lyn: warning: `nv` may have no value here: only a block before it gives it one (in fn t.main) at ")
+  bad=bad+try(d,"f/main()>U/io{\n  ?1==0{print(missing_655)}\n  print(1)\n}\n","1|lyn: E311: unbound missing_655 (in fn t.main) at ")
+  _ok:=sys.remove_tree(d)
+  ?bad==0{print("ok")}:{exit(1)}
+}

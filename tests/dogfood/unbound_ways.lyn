@@ -8,7 +8,7 @@ i/sys
 
 /// statements, and what is said of them: "ok" when they are right
 f/rows()>L[L[S]]{
-  ^[["print(a)","E311: unbound a"],["%i~range(0,k){?i==1{next} print(i)}","E311: unbound next (it is a name as any other: the next round of a loop is `continue`)"],["next=1","`continue`)"],["next:=1\nprint(next)","ok"],["print(nexts)","E311: unbound nexts (in"],["a=1","E311: unbound a"],["print(a)\na:=1","E311: unbound a"],["?k==1{a:=1}\nprint(a)","warning: `a`"],["?k==1{a:=1}:{a:=2}\nprint(a)","ok"],["?k==1{a:=1}:{exit(0)}\nprint(a)","warning: `a`"],
+  ^[["print(a)","E311: unbound a"],["%i~range(0,k){?i==1{next} print(i)}","E311: unbound next (it is a name as any other: the next round of a loop is `continue`)"],["next=1","`continue`)"],["next:=1\nprint(next)","ok"],["print(nexts)","E311: unbound nexts (in"],["a=1","E311: unbound a"],["print(a)\na:=1","E311: unbound a"],["?k==1{a:=1}\nprint(a)","warning: `a`"],["?1==0{a:=1}\nprint(a)","E311: unbound a"],["?1==1{a:=1}\nprint(a)","ok"],["?k==1{a:=1}:{a:=2}\nprint(a)","ok"],["?k==1{a:=1}:{exit(0)}\nprint(a)","warning: `a`"],
     ["?k==1{a:=1}:{^0}\nprint(a)","ok"],["?k==1{^0}:{a:=1}\nprint(a)","ok"],["%i~range(0,k){a:=1}\nprint(a)","warning: `a`"],["%i~range(0,k){print(i)}\nprint(i)","E311: unbound i"],["%i~range(0,3){?i==1{print(a)}\na:=i}","warning: `a`"],
     ["@k<0{a:=1}\nprint(a)","warning: `a`"],["@k<0{print(a)}","E311: unbound a"],["#k{1>{a:=1} _>{a:=2}}\nprint(a)","ok"],["#k{1>{a:=1} 2>{a:=2}}\nprint(a)","warning: `a`"],["#k{1>{a:=1} _>{print(k)}}\nprint(a)","warning: `a`"],
     ["#o{Some(v)>{print(v)} _>{print(k)}}","ok"],["#o{Some(v)>{print(v)} _>{print(v)}}","E311: unbound v"],["#o{Some(v)>{print(v)} _>{print(k)}}\nprint(v)","E311: unbound v"],

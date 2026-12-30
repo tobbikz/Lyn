@@ -26,7 +26,7 @@ f/main()>U/io,fs{
   w=write_file(good,"# g\n\n```lyn\nm/g\nf/main()>U/io{print(\"hi\")}\n```\n\n```\nhi\n```\n")
   w=write_file(badp,"# b\n\n```lyn\nm/b\nf/main()>U/io{print(\"hi\")}\n```\n\n```\nho\n```\n")
   w=write_file(bare,"# n\n\nThe run took 12 ms.\n")
-  w=write_file(runerr,"# e\n\n```lyn\nm/e\nf/main()>U/io{print(str_int(1/0))}\n```\n\n```\nlyn: E514: division by zero (in fn e.main) at e.lyn:2\n```\n")
+  w=write_file(runerr,"# e\n\n```lyn\nm/e\nf/main()>U/io{n:=0 print(str_int(1/n))}\n```\n\n```\nlyn: E514: division by zero (in fn e.main) at e.lyn:2\n```\n")
   w=write_file(spd,"# s\n\nThe times below are from `lyn bench`.\n\n| Program | Lyn |\n|---|---|\n| fib | 1.0 ms |\n")
   w=write_file(bench,"fib 1 ms\n")
   fail:=0
@@ -48,7 +48,7 @@ f/main()>U/io,fs{
     print(str_concat("FAIL good path ",get(pass,1)))
     fail=1
   }:{print("a matching tree passes")}
-  w=write_file(runerr,"# e\n\n```lyn\nm/e\nf/main()>U/io{print(str_int(1/0))}\n```\n\n```\nlyn: E514: division by zero (in fn e.main) at e.lyn:2\n```\n")
+  w=write_file(runerr,"# e\n\n```lyn\nm/e\nf/main()>U/io{n:=0 print(str_int(1/n))}\n```\n\n```\nlyn: E514: division by zero (in fn e.main) at e.lyn:2\n```\n")
   er:=proc.run([me,"examples",d],[],"",20000)
   ?get(er,0)!="0"{
     print(str_concat("FAIL runtime error example ",get(er,1)))

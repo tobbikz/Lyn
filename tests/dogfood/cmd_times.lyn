@@ -1,0 +1,43 @@
+// expect: ok
+// README.md and docs/QA_DEBUG.md say the same small-command measurement, with the machine and the file size (#762).
+m/cmd_times
+i/sys
+
+f/line_with(text:S,mark:S)>S{
+  %row~str_split(text,"\n"){
+    ?str_contains(row,mark){^row}
+  }
+  ^""
+}
+f/main()>U/io,fs{
+  root:=env_get("LYN_ROOT")
+  readme:=read_file(sys.join(root,"README.md"))
+  qa:=read_file(sys.join(root,"docs/QA_DEBUG.md"))
+  mark:="AMD Ryzen 9 7900X3D"
+  a:=line_with(readme,mark)
+  b:=line_with(qa,mark)
+  bad:=0
+  ?a=="" or b==""{
+    print("FAIL a page does not name the machine")
+    bad=1
+  }
+  ?a!=b{
+    print("FAIL README and QA_DEBUG differ")
+    print(a)
+    print(b)
+    bad=1
+  }
+  ?str_contains(a,"1450")==false or str_contains(a,"20 lines")==false{
+    print("FAIL the sentence does not name the file size")
+    bad=1
+  }
+  ?str_contains(qa,"1.04 to 1.10"){
+    print("FAIL QA_DEBUG still has the old small-file numbers")
+    bad=1
+  }
+  ?str_contains(readme,"half of the time") or str_contains(qa,"half of the time"){
+    print("FAIL a page still says half the time")
+    bad=1
+  }
+  ?bad==0{print("ok")}:{exit(1)}
+}

@@ -149,7 +149,7 @@ Reserved words, that cannot be the name of anything: `fn` `module` `import` `rec
 `next` is no word of Lyn: it is a name, as any other. The next round of a loop is `continue`, and `next` that nobody gave a value to says so.
 
 `E311: unbound x` also when nothing before that line gives `x` a value, as in `ok:=ok()`. When only a block before it does (`?a{x:=1} print(x)`) `--check` says a
-warning, and ends well: whether it has one is known when it runs. Not in closures, that may run later.
+warning, and ends well: whether it has one is known when it runs. When that block is a condition that is written and never true (`?1==0{x:=1} print(x)`), it is `E311`, with the file and the line. `lyn --check` of that program printed `lyn: E311: unbound nv (in fn t.main) at` the file. Not in closures, that may run later.
 `E324` there is too much inside of something else: 20,000 `(` or `[` one inside of the other, or operations in one expression, or some 1,250 `{`; and `==`, `canon_eq`, `json_parse` and `json_stringify` of what goes deeper than 20,000. `json_ok` says `false` of it.
 `E325` a variable that gets another type than the one that it was made with: `x:=1` and then `x="s"`, and `y:=0` and then `y=2.5` (write `y:=0.0`). `x:="s"` makes it again: in a block too
 it is the same variable, and only a closure has its own. A list that is written has things of one type: `x:=[1,"a"]` is `E325` too, `[1,2.5]` is not. One with several types goes to what is
@@ -177,6 +177,8 @@ It compiles the whole file, also a module without `main`. `--aot` looks at all o
 and `lyn --hot-patch BASE PATCH`, that says if BASE stands with the functions of PATCH in the place of its own, those of the same module and name. A function of the patch keeps the type that it gives, as it is written, also inside (`L[I]` is not `L[S]`):
 else it ends with `--hot-patch: `g` gives I in the base, and S in the patch` before anything runs. An effect and a mark are not that check. A patch that adds `/io` printed `hot-patch ok: 2 functions change, 0 are new`. A patch that changes a parameter from `S` to `Tn[S]` printed the same. A patch that changes the type the function gives, from `S` to `Tn[S]`, was refused, because the written type changed.
 While it runs, `E515` is `get` outside of a list: it does not give 0 any more. Of what is no list, `null` and a text too, it is `E319`.
+When the list and the index are both written, `--check` says `E515` too, and names the index and the length. `lyn --check` of `get([1,2,3],9)` printed `lyn: E515: get: there is no element 9, the list has 3 (in fn t.main)` with the file and the line. `get([1,2,3],1)` printed `check ok`. An index that can be inside still passes.
+When the divisor is written and is 0, `--check` says `E514: division by zero`. `lyn --check` of `print(1/0)` printed `lyn: E514: division by zero (in fn t.main)` with the file and the line. A divisor that is not known before the run still stops with `E514` when it is zero. `8/2` printed `check ok`.
 `E319` and `E303` are of what runs too: each function of the language says what it wanted, in which argument, and what it got. `E517` is a value of the right type that
 cannot be: `quota_set(-1)`, a question of `sql_ask` with more marks than values. `E519`, that a program that was started did not start or ended badly.
 Where the kind of record is not known before (json, what a closure gets, a list of different things), `E305` ends the run, also when it is no record at all.
@@ -510,7 +512,41 @@ lyn find src -name '*.lyn' | lyn wc -l
 They go through big files in assembly (`src/host/x86_64/scan.S`, `grep.S`, `sort.S`), 256 KB at a time: `io_count`, `io_lines`,
 `io_last`, `io_number`, `io_uniq`, `io_cmp`, `io_grep`, `io_sort` and `io_walk` are for any program. With 40 MB they are faster than
 those of GNU (`wc` 14 times, `sort` 3.7, `grep` 2 to 7); `wc -l`, `du`, `cat` and `grep -r` are about equal. With small files the
-start decides: `ls`, `sort` and `find` are faster than those of GNU (0.78 to 0.96 of their time); `echo`, `cat`, `grep`, `wc` and `head` are slower (1.04 to 1.10). A command is started with only what it uses of its modules
+start decides.
+
+The commands `echo`, `cat`, `wc`, `ls`, `grep` and `head` of Lyn, with a file of 1450 bytes and 20 lines, on an AMD Ryzen 9 7900X3D (Linux 6.18.68-1-cachyos-lts): 80 runs, median microseconds, process start included, GNU `/usr/bin/echo`, `/usr/bin/cat`, `/usr/sbin/wc`, `/usr/bin/ls`, `/usr/bin/grep` and `/usr/sbin/head`. In three runs Lyn took 2.02 to 3.26 of the time of GNU.
+
+```text
+bytes 1450 lines 20
+echo lyn 3495 gnu 1717 ratio 2.04
+cat lyn 4042 gnu 1593 ratio 2.54
+wc lyn 4212 gnu 2087 ratio 2.02
+ls lyn 4490 gnu 1722 ratio 2.61
+grep lyn 6584 gnu 2066 ratio 3.19
+head lyn 4384 gnu 1787 ratio 2.45
+```
+
+```text
+bytes 1450 lines 20
+echo lyn 3695 gnu 1580 ratio 2.34
+cat lyn 3910 gnu 1650 ratio 2.37
+wc lyn 4375 gnu 1799 ratio 2.43
+ls lyn 4755 gnu 1749 ratio 2.72
+grep lyn 6386 gnu 2021 ratio 3.16
+head lyn 4637 gnu 1723 ratio 2.69
+```
+
+```text
+bytes 1450 lines 20
+echo lyn 3567 gnu 1649 ratio 2.16
+cat lyn 3942 gnu 1717 ratio 2.30
+wc lyn 4329 gnu 1889 ratio 2.29
+ls lyn 4461 gnu 1709 ratio 2.61
+grep lyn 6679 gnu 2049 ratio 3.26
+head lyn 4514 gnu 1627 ratio 2.77
+```
+
+A command is started with only what it uses of its modules
 (`src/front/x86_64/prune.S`) and already read: `lyn --images`, that the build calls, leaves one file for each in `target/debug/lyn.images`
 (`src/front/x86_64/image.S`). When the binary, the command or a module of it changed, its text is read as before. `LYN_IMAGES=why` says why
 an image was not used. They start without `--check`: `tests/cmd/bulk.lyn` checks them all. `sort` goes by bytes, as with `LC_ALL=C`.

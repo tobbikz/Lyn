@@ -31,7 +31,7 @@ f/main()>U/io,fs{
   env=push(env,"REPORT_WORD=print")
   env=push(env,"COMPANY=acmecorp")
   w:=write_file(src,"m/boom\nf/unused(n:I)>I{^n+1}\nf/main()>U/io{print(missing_957)}\n")
-  w=write_file(runf,"m/run\nf/main()>U/io{print(str_int(get([1],5)))}\n")
+  w=write_file(runf,"m/run\nf/main()>U/io{i:=5 print(str_int(get([1],i)))}\n")
   w=write_file(word,"m/word\nf/main()>U/io{print(missing_word)}\n")
   bad:=0
   got:=text(proc.run([lyn,"report",src],env,"",20000))
