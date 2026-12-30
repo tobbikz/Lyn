@@ -1,0 +1,5 @@
+m/tainted_path
+f/main()>U/io,fs{
+  raw:=infer("../etc/passwd")
+  print(read_file(raw))
+}

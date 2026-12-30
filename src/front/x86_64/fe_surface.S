@@ -4001,7 +4001,19 @@ rk_fn_end:
 	movq	rk_fn(%rip), %rcx
 	movq	rk_at(%rip), %rdx
 	movq	%rdx, (%rcx,%rax)
-	movq	rk_give(%rip), %rdx
+	movq	8(%rcx,%rax), %rdi		/* #807: the patch may not change what it gives */
+	movq	rk_give(%rip), %rsi
+	pushq	%rax
+	pushq	%rcx
+	subq	$8, %rsp
+	call	rk_ty_eq
+	movl	%eax, %edx
+	addq	$8, %rsp
+	popq	%rcx
+	popq	%rax
+	testl	%edx, %edx
+	je	rk_hp_give
+1:	movq	rk_give(%rip), %rdx
 	movq	%rdx, 8(%rcx,%rax)
 	ret
 2:	leaq	rk_fnl(%rip), %rdi
@@ -4011,6 +4023,163 @@ rk_fn_end:
 	movq	rk_at(%rip), %rsi
 	movq	rk_give(%rip), %rdx
 	jmp	rk_put
+
+/* #807: the function mod_ix of the patch gives another type than in the base, 8(%rcx,%rax). It says both, and the program ends.
+ * Only the types as they are written: the kinds are not made yet while the patch is read */
+rk_hp_give:
+	pushq	%rbx
+	movq	8(%rcx,%rax), %rdi
+	movl	$0, rk_tyn(%rip)
+	call	rk_tyout
+	call	rk_tyend
+	movslq	rk_tyn(%rip), %rbx
+	movq	rk_give(%rip), %rdi
+	call	rk_tyout
+	call	rk_tyend
+	movslq	mod_ix(%rip), %rax
+	leaq	(%rax,%rax,2), %rax
+	salq	$5, %rax
+	addq	fns(%rip), %rax
+	movq	8(%rax), %rsi
+	leaq	rk_tybuf(%rip), %rdx
+	leaq	rk_tybuf(%rip), %rcx
+	addq	%rbx, %rcx
+	leaq	hp_give(%rip), %rdi
+	xorl	%eax, %eax
+	call	die
+
+/* are the types rdi and rsi, as they are written, the same? Int is I, Str is S, and so on > eax 1 they are */
+	.type	rk_ty_eq, @function
+rk_ty_eq:
+	pushq	%rbx
+	pushq	%r12
+	subq	$8, %rsp
+1:	cmpq	%rdi, %rsi
+	je	7f
+	testq	%rdi, %rdi
+	je	8f
+	testq	%rsi, %rsi
+	je	8f
+	movq	%rdi, %rbx
+	movq	%rsi, %r12
+	movq	(%rbx), %rdi
+	call	rk_short
+	movq	%rax, (%rsp)
+	movq	(%r12), %rdi
+	call	rk_short
+	movq	(%rsp), %rdi
+	cmpq	%rdi, %rax
+	je	2f
+	testq	%rdi, %rdi
+	je	8f
+	testq	%rax, %rax
+	je	8f
+	movq	%rax, %rsi
+	call	qcmp
+	testl	%eax, %eax
+	jne	8f
+2:	movq	16(%rbx), %rdi
+	movq	16(%r12), %rsi
+	call	rk_ty_eq
+	testl	%eax, %eax
+	je	8f
+	movq	24(%rbx), %rdi
+	movq	24(%r12), %rsi
+	jmp	1b
+7:	movl	$1, %eax
+	jmp	9f
+8:	xorl	%eax, %eax
+9:	addq	$8, %rsp
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	rk_ty_eq, .-rk_ty_eq
+
+/* the name of a type rdi > rax: I for Int, S for Str, B for Bool, F for Float, U for Unit, L for List; else the same */
+rk_short:
+	testq	%rdi, %rdi
+	je	9f
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	movq	%rdi, %rbx
+	leaq	rk_longs(%rip), %r12
+1:	movq	(%r12), %rsi
+	testq	%rsi, %rsi
+	je	7f
+	movq	%rbx, %rdi
+	call	qcmp
+	testl	%eax, %eax
+	je	8f
+	addq	$16, %r12
+	jmp	1b
+7:	movq	%rbx, %rax
+	jmp	6f
+8:	movq	8(%r12), %rax
+6:	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+9:	xorl	%eax, %eax
+	ret
+
+/* writes the type rdi at rk_tybuf+rk_tyn as it is written: L[S], M[S,I]; T for a type that is given */
+rk_tyout:
+	pushq	%rbx
+	movq	%rdi, %rbx
+	testq	%rbx, %rbx
+	je	9f
+	movq	(%rbx), %rdi
+	testq	%rdi, %rdi
+	jne	1f
+	leaq	rk_tyT(%rip), %rdi
+1:	call	rk_typut
+	movq	16(%rbx), %rbx
+	testq	%rbx, %rbx
+	je	9f
+	leaq	rk_tyl(%rip), %rdi
+	call	rk_typut
+2:	movq	%rbx, %rdi
+	call	rk_tyout
+	movq	24(%rbx), %rbx
+	testq	%rbx, %rbx
+	je	3f
+	leaq	rk_tyc(%rip), %rdi
+	call	rk_typut
+	jmp	2b
+3:	leaq	rk_tyr(%rip), %rdi
+	call	rk_typut
+9:	popq	%rbx
+	ret
+
+/* the text rdi at rk_tybuf+rk_tyn, as much as there is room for */
+rk_typut:
+	movslq	rk_tyn(%rip), %rax
+	leaq	rk_tybuf(%rip), %rcx
+1:	movzbl	(%rdi), %edx
+	testl	%edx, %edx
+	je	2f
+	cmpq	$250, %rax
+	jge	2f
+	movb	%dl, (%rcx,%rax)
+	incq	%rax
+	incq	%rdi
+	jmp	1b
+2:	movl	%eax, rk_tyn(%rip)
+	ret
+
+/* ends the text at rk_tybuf+rk_tyn */
+rk_tyend:
+	movslq	rk_tyn(%rip), %rax
+	leaq	rk_tybuf(%rip), %rcx
+	movb	$0, (%rcx,%rax)
+	incl	rk_tyn(%rip)
+	ret
+	.pushsection .bss
+	.balign	4
+rk_tyn:	.skip	4
+rk_tybuf: .skip	256
+	.popsection
 
 /* the record was read */
 	.globl	rk_rec_end
@@ -4185,6 +4354,8 @@ mod_root: .skip	8				/* where ours are */
 mod_n:	.skip	8
 mod_tab: .skip	24*MODS				/* file, the name that it says, the one that it has */
 mod_buf: .skip	1040
+mp_dir:	.skip	4096				/* mod_proj and mod_path: a folder, and a way made whole */
+mp_up:	.skip	4096
 	.text
 
 /* the file that is in the way rdi, is it of ours, in std or in src/lang? > eax 0 no  1 std  2 src/lang. Loses rcx rdx r8 r9 */
@@ -4280,6 +4451,9 @@ mod_find:
 	call	mod_open
 	testq	%rax, %rax
 	jne	9f
+	call	mod_proj			/* the src/ of its project */
+	testq	%rax, %rax
+	jne	9f
 	movl	$1, %r13d
 	call	5f				/* std, src/lang */
 	jne	9f
@@ -4317,7 +4491,106 @@ mod_find:
 	testq	%rax, %rax
 	ret
 
-/* are the ways rdi and rsi the same one, but for a ./ before? > eax 0 yes */
+/* rbx the name, r12 the 1024 bytes of its way, for who is in cur_src_path: its project is the nearest folder up from it that has a
+ * main.lyn, and the module is looked for in the src/ of it (lyn new makes that) > rax it open, 0 there is none. Keeps rbx r12 r13 */
+	.globl	mod_proj
+	.type	mod_proj, @function
+mod_proj:
+	pushq	%r14
+	pushq	%r15
+	subq	$8, %rsp
+	movq	cur_src_path(%rip), %rsi
+	testq	%rsi, %rsi
+	je	8f
+	leaq	mp_dir(%rip), %rdi
+	movl	$4095, %edx
+	call	strncpy@PLT
+	movb	$0, mp_dir+4095(%rip)
+	leaq	mp_dir(%rip), %rdi		/* its folder: up to the last /, or . */
+	movl	$'/', %esi
+	call	strrchr@PLT
+	testq	%rax, %rax
+	jne	1f
+	movw	$'.', mp_dir(%rip)
+	jmp	2f
+1:	leaq	mp_dir(%rip), %rcx
+	cmpq	%rcx, %rax
+	jne	11f
+	incq	%rax				/* in / itself */
+11:	movb	$0, (%rax)
+2:	leaq	mp_dir(%rip), %rdi
+	leaq	mp_up(%rip), %rsi
+	call	realpath@PLT
+	testq	%rax, %rax
+	je	8f
+	movl	$128, %r15d
+3:	leaq	mod_buf(%rip), %rdi
+	movl	$1040, %esi
+	leaq	mp_main(%rip), %rdx
+	leaq	mp_up(%rip), %rcx
+	xorl	%eax, %eax
+	call	al_snprintf
+	leaq	mod_buf(%rip), %rdi
+	xorl	%esi, %esi			/* F_OK */
+	call	access@PLT
+	testl	%eax, %eax
+	je	4f
+	cmpw	$'/', mp_up(%rip)		/* the root, and no main.lyn on the way */
+	je	8f
+	decl	%r15d
+	je	8f
+	leaq	mp_up(%rip), %rdi
+	movl	$'/', %esi
+	call	strrchr@PLT
+	leaq	mp_up(%rip), %rcx
+	cmpq	%rcx, %rax
+	jne	31f
+	incq	%rax
+31:	movb	$0, (%rax)
+	jmp	3b
+4:	leaq	mp_up(%rip), %r14		/* the way from here when it is below here, as the others are written */
+	leaq	mp_dir(%rip), %rdi
+	movl	$4096, %esi
+	call	getcwd@PLT
+	testq	%rax, %rax
+	je	6f
+	leaq	mp_dir(%rip), %rdi
+	call	strlen@PLT
+	movq	%rax, %r15
+	leaq	mp_dir(%rip), %rdi
+	leaq	mp_up(%rip), %rsi
+	movq	%r15, %rdx
+	call	strncmp@PLT
+	testl	%eax, %eax
+	jne	6f
+	movzbl	mp_up(%r15), %eax
+	testl	%eax, %eax
+	jne	5f
+	leaq	mo_here(%rip), %r14
+	jmp	6f
+5:	cmpl	$'/', %eax
+	jne	6f
+	leaq	mp_up+1(%r15), %r14
+6:	leaq	mod_buf(%rip), %rdi
+	movl	$1040, %esi
+	leaq	mp_src(%rip), %rdx
+	movq	%r14, %rcx
+	xorl	%eax, %eax
+	call	al_snprintf
+	leaq	mod_buf(%rip), %rdi
+	movl	$1023, %edx
+	movq	%rbx, %rsi
+	movq	%r12, %r8
+	call	mod_open
+	jmp	9f
+8:	xorl	%eax, %eax
+9:	addq	$8, %rsp
+	popq	%r15
+	popq	%r14
+	ret
+
+/* are the ways rdi and rsi the same one, but for a ./ before? > eax 0 yes. Two ways to one file are one too (src/a.lyn of its project,
+ * and the same beside a module of src/) */
 	.globl	mod_path
 	.type	mod_path, @function
 mod_path:
@@ -4329,7 +4602,33 @@ mod_path:
 	jne	2f
 	addq	$2, %rsi
 	jmp	1b
-2:	jmp	qcmp
+2:	pushq	%rbx
+	pushq	%r12
+	subq	$8, %rsp
+	movq	%rdi, %rbx
+	movq	%rsi, %r12
+	call	qcmp
+	testl	%eax, %eax
+	je	9f
+	movq	%rbx, %rdi
+	leaq	mp_dir(%rip), %rsi
+	call	realpath@PLT
+	testq	%rax, %rax
+	je	8f
+	movq	%r12, %rdi
+	leaq	mp_up(%rip), %rsi
+	call	realpath@PLT
+	testq	%rax, %rax
+	je	8f
+	leaq	mp_dir(%rip), %rdi
+	leaq	mp_up(%rip), %rsi
+	call	strcmp@PLT
+	jmp	9f
+8:	movl	$1, %eax
+9:	addq	$8, %rsp
+	popq	%r12
+	popq	%rbx
+	ret
 
 /* the name that the file rdi has when somebody else has its own: std/sys, src/lang/str, or its way for one of the program > rax. A point is
  * between a module and its function, so there is none in it */
@@ -4738,6 +5037,8 @@ mod_item:
 mo_r:	.string	"r"
 mo_here: .string "."
 mo_way:	.string	"%.*s/%s.lyn"
+mp_main: .string "%s/main.lyn"
+mp_src:	.string	"%s/src"
 mo_beside: .string "%.*s/%s"
 mo_std:	.string	"%s/std"
 mo_lang: .string "%s/src/lang"
@@ -11087,6 +11388,24 @@ rk_pairs: .quad	rk_pn0, rk_pn1, rk_pn2, rk_pn3, 0
 rk_other: .string "E309: the field `%s` of the record `%s` is %s, and here it gets %s%s"
 rk_args_no: .string "E310: `%s` takes %s as `%s`, and here it gets %s%s"
 rk_gives_no: .string "E310: `%s` says that it gives %s, and here it gives %s%s"
+hp_give: .string "--hot-patch: `%s` gives %s in the base, and %s in the patch: a call would get another type"
+rk_longs: .quad	rk_lu, rk_su, rk_li, rk_si, rk_ls, rk_ss, rk_lb, rk_sb, rk_lf, rk_sf, rk_ll, rk_sl, 0, 0
+rk_lu:	.string	"Unit"
+rk_su:	.string	"U"
+rk_li:	.string	"Int"
+rk_si:	.string	"I"
+rk_ls:	.string	"Str"
+rk_ss:	.string	"S"
+rk_lb:	.string	"Bool"
+rk_sb:	.string	"B"
+rk_lf:	.string	"Float"
+rk_sf:	.string	"F"
+rk_ll:	.string	"List"
+rk_sl:	.string	"L"
+rk_tyT:	.string	"T"
+rk_tyl:	.string	"["
+rk_tyc:	.string	","
+rk_tyr:	.string	"]"
 	.globl	n_asf
 n_asf:	.string	"F_of"
 rk_how:	.string	": an I is not an F, only a number that is written there is: 1.0, or to_float(n)"
@@ -11119,7 +11438,7 @@ rk_sigs:					/* what the functions of the language take: i I  j I or B  n I or F
 	.endr
 	.byte	0
 	.string	"f"
-	.irp	n, str_float, to_int
+	.irp	n, str_float
 	.string	"\n"
 	.endr
 	.byte	0
@@ -11142,7 +11461,7 @@ rk_sigs:					/* what the functions of the language take: i I  j I or B  n I or F
 	.irp	n, rewind, s, silence_arm, stagnation_limit, state_at, state_cap, state_rewind, str_chr
 	.string	"\n"
 	.endr
-	.irp	n, t, td_arange, td_ones, td_zeros, to_float, tool_stream_len, tool_stream_poll, total_set
+	.irp	n, t, td_arange, td_ones, td_zeros, tool_stream_len, tool_stream_poll, total_set
 	.string	"\n"
 	.endr
 	.irp	n, vclock_now, vclock_tick, verified, x, y, z
@@ -11171,7 +11490,7 @@ rk_sigs:					/* what the functions of the language take: i I  j I or B  n I or F
 	.endr
 	.byte	0
 	.string	"iii"
-	.irp	n, big_less, clamp, io_cmp, io_count, io_number, io_sort, mem_be, mem_count
+	.irp	n, big_less, clamp, io_cmp, io_count, io_number, io_sort, mem_be, mem_le, mem_count
 	.string	"\n"
 	.endr
 	.irp	n, mem_rev, mem_same, mem_unb64, mem_xor, px_at, px_fade
@@ -11179,7 +11498,7 @@ rk_sigs:					/* what the functions of the language take: i I  j I or B  n I or F
 	.endr
 	.byte	0
 	.string	"iiii"
-	.irp	n, big_swap, mem_ghash, mem_nth, mem_poly, mem_sha
+	.irp	n, big_swap, mem_ghash, mem_nth, mem_poly, mem_put_be, mem_put_le, mem_sha
 	.string	"\n"
 	.endr
 	.byte	0
@@ -11294,7 +11613,7 @@ rk_sigs:					/* what the functions of the language take: i I  j I or B  n I or F
 	.endr
 	.byte	0
 	.string	"n"
-	.irp	n, acos, adrenaline_set, asin, atan, ceil, cos, exp, floor
+	.irp	n, acos, adrenaline_set, asin, atan, ceil, cos, exp, floor, to_float, to_int
 	.string	"\n"
 	.endr
 	.irp	n, half_decay, hunt_add, ln, pain_add, sample_bernoulli, sin, sqrt, tan
@@ -11534,7 +11853,7 @@ rk_known:					/* 2 to 5 its kind, S and I a list of them, l the same list, c and
 	.irp	n, 2interrupt_push, 2io_cmp, 2io_copy, 2io_count, 2io_grep, 2io_last, 2io_lines, 2io_number, 2io_sort, 2io_uniq, 2io_walk, 2kg_put, 2latent_put, 2lens_push
 	.string	"\n"
 	.endr
-	.irp	n, 2lineage_link, 2locality_set, 2lod_set, 2mem_aes, 2mem_be, 2mem_chacha, 2mem_count, 2mem_ghash, 2mem_hash, 2mem_ints, 2mem_lex, 2mem_match, 2mem_nth, 2mem_poly
+	.irp	n, 2lineage_link, 2locality_set, 2lod_set, 2mem_aes, 2mem_be, 2mem_le, 2mem_put_be, 2mem_put_le, 2mem_chacha, 2mem_count, 2mem_ghash, 2mem_hash, 2mem_ints, 2mem_lex, 2mem_match, 2mem_nth, 2mem_poly
 	.string	"\n"
 	.endr
 	.irp	n, 2mem_put, 2mem_rev, 2mem_ring, 2mem_rows, 2mem_same, 2mem_sha, 2mem_slh, 2mem_sponge, 2mem_stretch, 2mem_unb64, 2mem_unpack, 2mem_words, 2mem_xor, 2merge_mind
@@ -11577,4 +11896,20 @@ rk_known:					/* 2 to 5 its kind, S and I a list of them, l the same list, c and
 	.string	"\n"
 	.endr
 	.byte	0
+
+/* #579: after an effect mistake, how to write it everywhere at once. Which functions call this one is what lyn fix asks --check, again and again:
+ * a guess here from the text could name a caller that only says the name in a comment or a text */
+	.text
+	.globl	rk_calls_show
+	.type	rk_calls_show, @function
+rk_calls_show:
+	subq	$8, %rsp
+	movq	stderr(%rip), %rsi
+	leaq	rk_fix_hint(%rip), %rdi
+	call	fputs@PLT
+	addq	$8, %rsp
+	ret
+	.size	rk_calls_show, .-rk_calls_show
+	.section	.rodata
+rk_fix_hint: .string "\n  lyn fix FILE writes it in every function that needs it, up to main (lyn fix -n FILE: only says which)"
 	.section	.note.GNU-stack,"",@progbits

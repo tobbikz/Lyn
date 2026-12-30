@@ -1,0 +1,216 @@
+// expect: ok
+// limit: 30
+// #694: the README opens with its limits and how to try it; no "cognitive OS", no unproved percentages, domain tables on docs/ROADMAP.md, and the hello command uses examples/hello.lyn from this repo.
+// The first screen said "What works today" and named only a few commands.
+// It also called Lyn a small language.
+// The opening then named the marks as if they were the language.
+// Core and Limits sat on the first screen. They belong in docs/core/README.md and docs/limits/README.md, and the glossary points there.
+// The marks paragraph, the release line, and the Try it block sat on the first screen. The start block is lyn new.
+// The start commands and the demo notes sat open on the first screen.
+// Start and Install sat on the README. They belong in docs/start/README.md, and the glossary points there.
+// #1167: the syntax table sat on the README. It belongs on docs/SYNTAX.md, which the glossary already links.
+// The compile diagram sat on the README. It belongs on docs/core/README.md, which already says what runs.
+// #1169: the start page carried a long Install. It has one short section for Linux, one for Windows, and macOS as planned.
+// Compile & run and Layout sat on the README. They belong on docs/core/README.md.
+// #1171: What ships, the clone commands, the vault list, and Performance sat on the README.
+// What ships belongs on Core. The vault list is not for a clone. Performance belongs on docs/BENCHMARKS.md.
+// #1173: the benchmarks page still showed large animated GIFs and a long note. The program pictures are static, two on each row.
+// #1175: those two-on-a-row pictures were too small to read, and the page was still long. One picture on each row. The pack Top-10 is a GIF.
+// #1177: one picture on each row made the page long. Two pictures on each row, letters that can be read. The pack picture does not move.
+// #1179: three programs on one picture stayed too small. One program on each picture. Pack comes before the times table, and the table is Details.
+// #1181: the first line said 33 of 35, and the last two were the same. The Details table has Lyn faster than C in 35 of 35. Pack is not on this page.
+// #1187: program 35 sat alone in the left cell. It spans the picture table.
+m/readme_opening
+i/proc
+i/sys
+
+f/digit_percent(s:S)>I{
+  k:=0
+  i:=1
+  @i<str_len(s){
+    ?str_packed(s,i)==37{
+      c:=str_packed(s,i-1)
+      ?c>=48 and c<=57{k=k+1}
+    }
+    i=i+1
+  }
+  ^k
+}
+
+/// The text before the copyright is the first screen.
+f/first_screen(s:S)>S{
+  k:=str_find(s,"\nCopyright")
+  ?k<0{^s}
+  ^str_slice(s,0,k)
+}
+
+f/main()>U/io,fs,ffi{
+  root:=env_get("LYN_ROOT")
+  ?root==""{root=env_get("PWD")}
+  readme:=read_file(sys.join(root,"README.md"))
+  low:=str_lower(readme)
+  screen:=first_screen(readme)
+  bad:=0
+  ?str_contains(low,"cognitive os"){bad=bad+1 print("FAIL README still says cognitive OS")}
+  ?str_contains(readme,"Certainty economy"){bad=bad+1 print("FAIL README still has the Certainty economy claim")}
+  ?str_contains(screen,"100%"){bad=bad+1 print("FAIL README opening still has 100%")}
+  ?digit_percent(screen)!=0{bad=bad+1 print("FAIL README opening still has percentage claims")}
+  ?str_contains(screen,"What works today"){bad=bad+1 print("FAIL opening still says What works today")}
+  ?str_contains(screen,"small language"){bad=bad+1 print("FAIL opening still calls Lyn a small language")}
+  ?str_contains(screen,"three epistemic marks"){bad=bad+1 print("FAIL opening still presents the marks as the language")}
+  ?str_contains(screen,"lists")==false{bad=bad+1 print("FAIL opening does not name lists")}
+  ?str_contains(screen,"std/")==false{bad=bad+1 print("FAIL opening does not name the kits")}
+  ?str_contains(screen,"The marks are one part"){bad=bad+1 print("FAIL opening still explains the marks")}
+  ?str_contains(screen,"There is no such promise yet"){bad=bad+1 print("FAIL opening still carries the release line")}
+  ?str_contains(screen,"**Try it"){bad=bad+1 print("FAIL opening still carries the Try it block")}
+  ?str_contains(readme,"lyn new hello"){bad=bad+1 print("FAIL README still carries the start commands")}
+  ?str_contains(readme,"## Install (easy)"){bad=bad+1 print("FAIL README still carries Install")}
+  ?str_contains(readme,"## Compile & run"){bad=bad+1 print("FAIL README still carries Compile")}
+  ?str_contains(readme,"## Layout"){bad=bad+1 print("FAIL README still carries Layout")}
+  ?str_contains(readme,"## What ships"){bad=bad+1 print("FAIL README still carries What ships")}
+  ?str_contains(readme,"## What a clone can run"){bad=bad+1 print("FAIL README still carries the clone commands")}
+  ?str_contains(readme,"## Not in this repository"){bad=bad+1 print("FAIL README still carries the vault list")}
+  ?str_contains(readme,"## Performance"){bad=bad+1 print("FAIL README still carries Performance")}
+  ?str_contains(readme,"docs/BENCHMARKS.md")==false{bad=bad+1 print("FAIL glossary does not link the benchmarks page")}
+  ?str_contains(readme,"## Syntax"){bad=bad+1 print("FAIL README still carries the syntax table")}
+  ?str_contains(readme,"src/front fe.S"){bad=bad+1 print("FAIL README still carries the compile diagram")}
+  ?str_contains(readme,"machine code in the process"){bad=bad+1 print("FAIL README still carries the compile diagram")}
+  ?str_contains(screen,"docs/start/README.md")==false{bad=bad+1 print("FAIL glossary does not link the start page")}
+  ?str_contains(screen,"Copy this block."){bad=bad+1 print("FAIL opening still shows the copy sentence")}
+  ?str_contains(screen,"types three commands"){bad=bad+1 print("FAIL opening still explains the demo")}
+  ?str_contains(screen,"No Lyn yet?"){bad=bad+1 print("FAIL opening still carries the install sentence")}
+  ?str_contains(screen,"**Core.**"){bad=bad+1 print("FAIL opening still carries the Core paragraph")}
+  ?str_contains(screen,"**Limits.**"){bad=bad+1 print("FAIL opening still carries the Limits paragraph")}
+  ?str_contains(screen,"## Glossary")==false{bad=bad+1 print("FAIL opening does not have a glossary")}
+  ?str_contains(screen,"docs/core/README.md")==false{bad=bad+1 print("FAIL glossary does not link the core page")}
+  ?str_contains(screen,"docs/limits/README.md")==false{bad=bad+1 print("FAIL glossary does not link the limits page")}
+  ?str_contains(screen,"docs/MARKS.md")==false{bad=bad+1 print("FAIL glossary does not link the marks page")}
+  ?str_contains(screen,"docs/SYNTAX.md")==false{bad=bad+1 print("FAIL glossary does not link the syntax page")}
+  ?str_contains(screen,"std/README.md")==false{bad=bad+1 print("FAIL glossary does not link the library page")}
+  ?str_contains(screen,"docs/art/README.md")==false{bad=bad+1 print("FAIL glossary does not link the art page")}
+  ?str_contains(screen,"docs/PROFILES.md")==false{bad=bad+1 print("FAIL glossary does not link the profiles page")}
+  ?str_contains(screen,"docs/ERRORS.md")==false{bad=bad+1 print("FAIL glossary does not link the errors page")}
+  start_path:=sys.join(root,"docs/start/README.md")
+  ?file_exists(start_path)==false{
+    bad=bad+1 print("FAIL docs/start/README.md is missing")
+  }:{
+    start:=read_file(start_path)
+    ?str_contains(start,"lyn new hello")==false{bad=bad+1 print("FAIL start page does not create a project")}
+    ?str_contains(start,"hello, world")==false{bad=bad+1 print("FAIL start page does not paste what the new project printed")}
+    ?str_contains(start,"## Linux")==false{bad=bad+1 print("FAIL start page does not carry Linux")}
+    ?str_contains(start,"## Windows")==false{bad=bad+1 print("FAIL start page does not carry Windows")}
+    ?str_contains(start,"## macOS")==false{bad=bad+1 print("FAIL start page does not carry macOS")}
+    ?str_contains(start,"940e2844b6640f7bbbc9b03b1e614ae72804e0d8abda6418bd4017d78d5db606")==false{bad=bad+1 print("FAIL start page does not carry the release hash")}
+    ?str_contains(start,"Wine"){bad=bad+1 print("FAIL start page still carries the Wine note")}
+    ?str_contains(start,"was not checked again here"){bad=bad+1 print("FAIL start page still carries the long Windows note")}
+    ?str_contains(start,"no Windows file")==false{bad=bad+1 print("FAIL start page does not say the release has no Windows file")}
+    ?str_contains(start,"Planned")==false{bad=bad+1 print("FAIL start page does not say macOS is planned")}
+  }
+  core_path:=sys.join(root,"docs/core/README.md")
+  ?file_exists(core_path)==false{
+    bad=bad+1 print("FAIL docs/core/README.md is missing")
+  }:{
+    core:=read_file(core_path)
+    ?str_contains(core,"**Core.**")==false{bad=bad+1 print("FAIL core page does not carry Core")}
+    ?str_contains(core,"not for production")==false{bad=bad+1 print("FAIL core page does not say not for production")}
+    ?str_contains(core,"Early and experimental")==false{bad=bad+1 print("FAIL core page does not say it is early")}
+    ?str_contains(core,"src/front fe.S")==false{bad=bad+1 print("FAIL core page does not carry the compile diagram")}
+    ?str_contains(core,"machine code in the process")==false{bad=bad+1 print("FAIL core page does not carry the compile diagram")}
+    ?str_contains(core,"--aot: one file")==false{bad=bad+1 print("FAIL core page does not carry the compile diagram")}
+    ?str_contains(core,"## Compile & run")==false{bad=bad+1 print("FAIL core page does not carry Compile")}
+    ?str_contains(core,"## Layout")==false{bad=bad+1 print("FAIL core page does not carry Layout")}
+    ?str_contains(core,"hello from lyn")==false{bad=bad+1 print("FAIL core page does not paste what hello printed")}
+    ?str_contains(core,"## What ships")==false{bad=bad+1 print("FAIL core page does not carry What ships")}
+  }
+  bench_path:=sys.join(root,"docs/BENCHMARKS.md")
+  ?file_exists(bench_path)==false{
+    bad=bad+1 print("FAIL docs/BENCHMARKS.md is missing")
+  }:{
+    bench:=read_file(bench_path)
+    ?str_contains(bench,"art/speed.gif"){bad=bad+1 print("FAIL benchmarks page still shows the overview GIF")}
+    ?str_contains(bench,"art/speed-01.gif"){bad=bad+1 print("FAIL benchmarks page still shows an animated program GIF")}
+    ?str_contains(bench,"art/speed-12.gif"){bad=bad+1 print("FAIL benchmarks page still shows the last animated GIF")}
+    ?str_contains(bench,"art/speed.svg")==false{bad=bad+1 print("FAIL benchmarks page does not show the static overview")}
+    ?str_contains(bench,"Programs 1 to 3"){bad=bad+1 print("FAIL benchmarks page still puts three programs on one picture")}
+    ?str_contains(bench,"![Program 1](art/speed-01.png) | ![Program 2](art/speed-02.png)")==false{bad=bad+1 print("FAIL benchmarks page does not put the first two pictures on one row")}
+    ?str_contains(bench,"art/speed-35.png")==false{bad=bad+1 print("FAIL benchmarks page does not show the last program picture")}
+    ?str_contains(bench,"colspan")==false{bad=bad+1 print("FAIL program 35 does not span the picture table")}
+    ?str_contains(bench,"## Details")==false{bad=bad+1 print("FAIL benchmarks page does not call the times table Details")}
+    ?str_contains(bench,"35 of 35")==false{bad=bad+1 print("FAIL benchmarks page does not say 35 of 35")}
+    ?str_contains(bench,"33 of 35"){bad=bad+1 print("FAIL benchmarks page still says 33 of 35")}
+    ?str_contains(bench,"The last two are the same"){bad=bad+1 print("FAIL benchmarks page still says the last two are the same")}
+    ?str_contains(bench,"## Pack"){bad=bad+1 print("FAIL benchmarks page still has a Pack section")}
+    ?str_contains(bench,"art/pack.png"){bad=bad+1 print("FAIL benchmarks page still shows the pack picture")}
+    ?str_contains(bench,"Five programs are early exit"){bad=bad+1 print("FAIL benchmarks page still carries the early-exit paragraph")}
+    ?str_contains(bench,"Pack asm, not a program in Lyn"){bad=bad+1 print("FAIL benchmarks page still carries the pack caption")}
+    ?str_contains(bench,"ffmpeg -framerate 8"){bad=bad+1 print("FAIL benchmarks page still pastes the ffmpeg line")}
+    ?str_contains(bench,"The overview adds the 30 programs"){bad=bad+1 print("FAIL benchmarks page still carries the overview paragraph")}
+    ?str_contains(bench,"Each GIF below has three programs"){bad=bad+1 print("FAIL benchmarks page still counts the GIFs")}
+    ?str_contains(bench,"different claims"){bad=bad+1 print("FAIL benchmarks page still sets the table apart from a pack picture")}
+    ?str_contains(bench,"2026-12-23")==false{bad=bad+1 print("FAIL benchmarks page does not name the measurement date")}
+    ?str_contains(bench,"LYN_MEMO=0")==false{bad=bad+1 print("FAIL benchmarks page does not name LYN_MEMO=0")}
+    ?str_contains(bench,"LYN_MEMO remembers")==false{bad=bad+1 print("FAIL benchmarks page does not say what LYN_MEMO is")}
+    ?str_contains(bench,"Lyn / the best native"){bad=bad+1 print("FAIL benchmarks page still carries the nine-column table")}
+    ?str_contains(bench,"| Program | Lyn | C | Rust |")==false{bad=bad+1 print("FAIL benchmarks page does not carry the short times table")}
+    ?str_contains(bench,"Where Lyn does not win"){bad=bad+1 print("FAIL benchmarks page still carries Where Lyn does not win")}
+    ?str_contains(bench,"What does it:"){bad=bad+1 print("FAIL benchmarks page still carries the compiler paragraph")}
+    ?str_contains(bench,"## Not in this repository"){bad=bad+1 print("FAIL benchmarks page still carries Not in this repository")}
+    ?str_contains(bench,"f_speed_algo10_bench.sh"){bad=bad+1 print("FAIL benchmarks page still carries the vault commands")}
+    ?str_contains(bench,"art/pack.gif"){bad=bad+1 print("FAIL benchmarks page still shows the moving pack GIF")}
+  }
+  syntax_path:=sys.join(root,"docs/SYNTAX.md")
+  ?file_exists(syntax_path)==false{
+    bad=bad+1 print("FAIL docs/SYNTAX.md is missing")
+  }:{
+    syntax:=read_file(syntax_path)
+    ?str_contains(syntax,"One surface.")==false{bad=bad+1 print("FAIL syntax page does not carry One surface")}
+    ?str_contains(syntax,"m/control")==false{bad=bad+1 print("FAIL syntax page does not carry the control example")}
+    ?str_contains(syntax,".f/pane")==false{bad=bad+1 print("FAIL syntax page does not carry the pane example")}
+  }
+  limits_path:=sys.join(root,"docs/limits/README.md")
+  ?file_exists(limits_path)==false{
+    bad=bad+1 print("FAIL docs/limits/README.md is missing")
+  }:{
+    limits:=read_file(limits_path)
+    ?str_contains(limits,"**Limits.**")==false{bad=bad+1 print("FAIL limits page does not carry Limits")}
+    ?str_contains(limits,"x86_64 only")==false{bad=bad+1 print("FAIL limits page does not say x86_64 only")}
+    ?str_contains(limits,"recursion_limit_get()")==false{bad=bad+1 print("FAIL limits page does not name the recursion limit")}
+    ?str_contains(limits,"There is no such promise yet")==false{bad=bad+1 print("FAIL limits page does not carry the release line")}
+  }
+  %head~["## North star","### Domains","Names that are reserved","Planned (not started)"]{
+    ?str_contains(screen,head){bad=bad+1 print(str_concat("FAIL opening still carries roadmap content: ",head))}
+  }
+  %domain~["Biotech","Medicine / clinical","Climate / energy","Robotics / control","Finance","Law / regtech","Crypto / smart contracts","JEPA / world-models"]{
+    ?str_contains(readme,domain){bad=bad+1 print(str_concat("FAIL README still carries a domain table row: ",domain))}
+  }
+  ?str_contains(screen,"docs/ROADMAP.md")==false{bad=bad+1 print("FAIL opening does not link the roadmap page")}
+  road_path:=sys.join(root,"docs/ROADMAP.md")
+  ?file_exists(road_path)==false{
+    bad=bad+1 print("FAIL docs/ROADMAP.md is missing")
+  }:{
+    road:=read_file(road_path)
+    %moved~["Biotech","Medicine / clinical","Climate / energy","Robotics / control","Finance","Law / regtech","Crypto / smart contracts / chain","JEPA / world-models"]{
+      ?str_contains(road,moved)==false{bad=bad+1 print(str_concat("FAIL roadmap page does not carry: ",moved))}
+    }
+  }
+  ?str_contains(readme,"corpus/hello.lyn"){bad=bad+1 print("FAIL README still uses corpus/hello.lyn")}
+  ?str_contains(readme,"examples/hello.lyn")==false and str_contains(read_file(sys.join(root,"docs/core/README.md")),"examples/hello.lyn")==false{bad=bad+1 print("FAIL README and the core page do not use examples/hello.lyn")}
+  hello:=sys.join(root,"examples/hello.lyn")
+  ?file_exists(hello)==false{
+    bad=bad+1 print("FAIL examples/hello.lyn is missing")
+  }:{
+    me:=sys.full("/proc/self/exe")
+    r:=proc.run([me,hello],[],"",20000)
+    ?get(r,0)!=0 or str_trim(get(r,1))!="hello from lyn"{bad=bad+1 print(str_join(["FAIL hello says <",str_trim(get(r,1)),"> instead of hello from lyn"],""))}
+  }
+  made:=sys.own_tmp("readme_start")
+  project:=sys.join(made,"hello")
+  born:=proc.run([sys.full("/proc/self/exe"),"new",project],[],"",20000)
+  ?get(born,0)!=0 or file_exists(sys.join(project,"main.lyn"))==false{
+    bad=bad+1 print("FAIL lyn new did not write the project")
+  }:{
+    ran:=proc.run([sys.full("/proc/self/exe"),sys.join(project,"main.lyn")],[],"",20000)
+    ?get(ran,0)!=0 or str_trim(get(ran,1))!="hello, world"{bad=bad+1 print(str_join(["FAIL new project says <",str_trim(get(ran,1)),"> instead of hello, world"],""))}
+  }
+  ?bad==0{print("ok")}:{print(str_join([str_int(bad)," README opening checks failed"],""))}
+}

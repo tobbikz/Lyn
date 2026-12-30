@@ -1,0 +1,113 @@
+// expect: categories: Lu Ll Lt Lm Lo Mn Mc Me Nd Nl No Pc Pd Ps Pe Pi Pf Po Sm Sc Sk So Zs Zl Zp Cc Cf Cs Co Cn
+// expect: classes: 0 230 220 1 9 202 214 240
+// expect: upper: STRASSE ΟΔΥΣΣΕΥΣ ǄEMAL 𐐀 ΆΙ FFI
+// expect: lower: straße οδυσσευς i̇stanbul 𐐨 ας σ.
+// expect: fold: strasse οδυσσευσ ffi
+// expect: title: Hello World ǅungla Σ
+// expect: nfd: 7 code points from 3: A 0x30a 0x1100 0x1161 0x11a8 d 0x323 0x307
+// expect: nfc: back to 3: 0xc5 0xac01 0x1e0d 0x307
+// expect: nfkc: ﬁ ² Ⅸ ㌀ become fi 2 IX アパート
+// expect: not UTF-8: 0xfffd A 0xfffd 0xfffd 0xfffd 0xfffd 0xfffd A
+// expect: empty: true
+// expect: NormalizationTest sample: 1627 lines, 0 wrong
+// #821: Unicode 16.0 categories, case and the four normal forms, from std/unicode_data.lyn. unicode_norm.gz is a part of
+// NormalizationTest.txt (lyn tools/unicode.lyn sample); lyn tools/unicode.lyn check DIR tries all of it and every code point.
+m/unicode_test
+i/unicode
+i/pack
+i/sys
+f/hx(s:S)>S{
+  ps:=[]
+  i:=0
+  @i<str_len(s){
+    c:=str_packed(s,i)
+    v:=c/8
+    ?v<128 and v>32{ps=push(ps,str_chr(v))}:{ps=push(ps,str_concat("0x",hex(v)))}
+    w:=c-c/8*8
+    ?w<1{w=1}
+    i=i+w
+  }
+  ^str_join(ps," ")
+}
+f/hex(v:I)>S{
+  d:="0123456789abcdef"
+  s:=""
+  @v>0{
+    s=str_concat(str_slice(d,v-v/16*16,v-v/16*16+1),s)
+    v=v/16
+  }
+  ?s==""{^"0"}
+  ^s
+}
+f/hexv(s:S)>I{
+  v:=0
+  i:=0
+  @i<str_len(s){
+    c:=str_packed(s,i)/8
+    ?c>=48 and c<=57{v=v*16+c-48}
+    ?c>=65 and c<=70{v=v*16+c-55}
+    i=i+1
+  }
+  ^v
+}
+f/of(s:S)>S{
+  ps:=[]
+  %w~str_split(str_trim(s)," "){?w!=""{ps=push(ps,str_chr(hexv(w)))}}
+  ^str_join(ps,"")
+}
+f/line_ok(u:I,f:L[S])>B/io,ffi{
+  c:=[]
+  %i~range(0,5){c=push(c,of(get(f,i)))}
+  ok:=true
+  %i~range(0,3){ok=ok and get(c,1)==unicode.nfc(u,get(c,i)) and get(c,2)==unicode.nfd(u,get(c,i))}
+  %i~range(3,5){ok=ok and get(c,3)==unicode.nfc(u,get(c,i)) and get(c,4)==unicode.nfd(u,get(c,i))}
+  %x~c{ok=ok and get(c,3)==unicode.nfkc(u,x) and get(c,4)==unicode.nfkd(u,x)}
+  ^ok
+}
+f/main()>U/io,fs,ffi{
+  u:=unicode.tables()
+  cs:=[65,97,453,688,1488,768,2307,1160,48,5870,178,95,45,40,41,171,187,33,43,36,94,169,32,8232,8233,9,173,55296,57344,889]
+  names:=[]
+  %x~cs{names=push(names,unicode.category(u,x))}
+  print(str_concat("categories: ",str_join(names," ")))
+  ks:=[]
+  %x~[65,769,790,820,2381,801,7630,837]{ks=push(ks,str_int(unicode.ccc(u,x)))}
+  print(str_concat("classes: ",str_join(ks," ")))
+  sigma:=str_chr(931)
+  print(str_join(["upper:",unicode.upper(u,"straße"),unicode.upper(u,"οδυσσευς"),unicode.upper(u,str_concat(str_chr(452),"emal")),unicode.upper(u,str_chr(66600)),unicode.upper(u,str_concat(str_chr(940),str_chr(953))),unicode.upper(u,str_chr(64259))]," "))
+  print(str_join(["lower:",unicode.lower(u,"STRAßE"),unicode.lower(u,"ΟΔΥΣΣΕΥΣ"),unicode.lower(u,str_concat(str_chr(304),"STANBUL")),unicode.lower(u,str_chr(66560)),unicode.lower(u,str_concat("Α",sigma)),unicode.lower(u,str_concat(sigma,"."))]," "))
+  print(str_join(["fold:",unicode.fold(u,"Straße"),unicode.fold(u,"ΟΔΥΣΣΕΥΣ"),unicode.fold(u,str_chr(64259))]," "))
+  print(str_join(["title:",unicode.title(u,"hello wORLD"),unicode.title(u,str_concat(str_chr(454),"ungla")),unicode.title(u,sigma)]," "))
+  s:=str_join([str_chr(197),str_chr(44033),str_chr(7691),str_chr(803)],"")
+  d:=unicode.nfd(u,s)
+  print(str_join(["nfd: 7 code points from 3: ",hx(d)],""))
+  print(str_concat("nfc: back to 3: ",hx(unicode.nfc(u,d))))
+  print(str_join(["nfkc: ",str_chr(64257)," ",str_chr(178)," ",str_chr(8552)," ",str_chr(13056)," become ",unicode.nfkc(u,str_chr(64257))," ",unicode.nfkc(u,str_chr(178))," ",unicode.nfkc(u,str_chr(8552))," ",unicode.nfkc(u,str_chr(13056))],""))
+  /// ff, A, a surrogate as UTF-8 (ed a0 80: each byte), c0 80 (too long a form), A
+  b:=ffi_mem(16)
+  k:=0
+  %x~[255,65,237,160,128,192,128,65]{
+    r:=ffi_put(b,k,1,x)
+    k=k+1
+  }
+  r:=ffi_put(b,k,1,0)
+  print(str_concat("not UTF-8: ",hx(unicode.nfc(u,ffi_str(b)))))
+  r=ffi_free(b)
+  print(str_concat("empty: ",str_concat(str_concat(unicode.nfc(u,""),unicode.upper(u,"")),"true")))
+  g:=sys.all("unicode_norm.gz")
+  t:=pack.bytes(1,get(g,0),get(g,1))
+  lines:=0
+  wrong:=0
+  %l~str_split(ffi_str(get(t,0)),"\n"){
+    f:=str_split(l,";")
+    ?len(f)>=5 and str_find(l,"#")!=0{
+      lines=lines+1
+      ?not line_ok(u,f){
+        wrong=wrong+1
+        ?wrong<5{print(l)}
+      }
+    }
+  }
+  print(str_join(["NormalizationTest sample: ",str_int(lines)," lines, ",str_int(wrong)," wrong"],""))
+  r=unicode.free(u)
+}

@@ -25,7 +25,12 @@ f/main()>U/io,fs{
     ?got!="0|2\n8\nz\n4\n"{bad=bad+1 print(str_join(["FAIL",how,"got",got]," "))}
     miss:=out(d,me,how,"print(get([1,2,3],99)+1)")
     ?str_find(miss,"E515: get: there is no element 99, the list has 3")<0 or str_contains(miss,"a.lyn:3")==false{bad=bad+1 print(str_join(["FAIL miss",how,miss]," "))}
+    edge:=out(d,me,how,"print(get_or([1,2,3],-1,9))\nprint(get_or([1,2,3],3,9))")
+    ?edge!="0|9\n9\n"{bad=bad+1 print(str_join(["FAIL edge",how,edge]," "))}
+    wrong:=out(d,me,how,"print(get_or(1,0,9))")
+    ?str_find(wrong,"E319")<0{bad=bad+1 print(str_join(["FAIL wrong",how,wrong]," "))}
   }
   r:=sys.remove_tree(d)
   ?bad==0{print("ok")}
+  ?bad!=0{exit(1)}
 }

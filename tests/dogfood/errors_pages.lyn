@@ -1,0 +1,74 @@
+// expect: errors pages: 0 missing
+// #1185: a reader who sees E340 has no page of the codes, the art page ends with a sentence, check.gif is 1040 wide, the second mermaid is one drawing, the roadmap has no issue matrix and still names #459, and the kits page is one table.
+m/errors_pages
+i/sys
+
+f/need(text:S,piece:S,bad:I)>I/io{
+  ?str_contains(text,piece)==false{
+    print(str_join(["missing",piece]," "))
+    ^bad+1
+  }
+  ^bad
+}
+
+f/no(text:S,piece:S,bad:I,why:S)>I/io{
+  ?str_contains(text,piece){
+    print(why)
+    ^bad+1
+  }
+  ^bad
+}
+
+f/main()>U/io,fs{
+  root:=env_get("LYN_ROOT")
+  ?root==""{root=env_get("PWD")}
+  bad:=0
+  err_at:=sys.join(root,"docs/ERRORS.md")
+  ?file_exists(err_at)==false{
+    print("missing docs/ERRORS.md")
+    bad=bad+1
+  }:{
+    err:=read_file(err_at)
+    bad=need(err,"E300",bad)
+    bad=need(err,"E340",bad)
+    bad=need(err,"E503",bad)
+    bad=need(err,"E572",bad)
+    bad=need(err,"E542",bad)
+  }
+  readme:=read_file(sys.join(root,"README.md"))
+  bad=need(readme,"docs/ERRORS.md",bad)
+  art:=read_file(sys.join(root,"docs/art/README.md"))
+  bad=no(art,"ended with `E340`",bad,"art page still ends with the E340 sentence")
+  gif:=read_file(sys.join(root,"docs/art/check.gif"))
+  wide:=str_packed(gif,6)/8+str_packed(gif,7)/8*256
+  ?wide<=1040{
+    print(str_join(["check.gif width",str_int(wide)]," "))
+    bad=bad+1
+  }
+  prof:=read_file(sys.join(root,"docs/PROFILES.md"))
+  bad=need(prof,"--check",bad)
+  bad=need(prof,"lyn FILE",bad)
+  bad=need(prof,"--aot",bad)
+  road:=read_file(sys.join(root,"docs/ROADMAP.md"))
+  bad=need(road,"## Issues",bad)
+  bad=need(road,"### By priority",bad)
+  bad=need(road,"### By tag",bad)
+  bad=no(road,"#459",bad,"roadmap still names #459")
+  bad=need(road,"342",bad)
+  bad=no(road,"#1185",bad,"roadmap still names #1185")
+  bad=no(road,"Open issues by priority",bad,"roadmap still lists every issue by priority")
+  kits:=read_file(sys.join(root,"std/README.md"))
+  bad=need(kits,"## Network",bad)
+  bad=need(kits,"## Window",bad)
+  bad=need(kits,"## Crypto",bad)
+  %name~sys.names_in(sys.join(root,"std")){
+    ?str_find(name,".lyn")==str_len(name)-4{
+      mod:=str_slice(name,0,str_len(name)-4)
+      ?str_contains(kits,str_join(["`",mod,"`"],""))==false{
+        print(str_join(["missing kit",mod]," "))
+        bad=bad+1
+      }
+    }
+  }
+  print(str_join(["errors pages:",str_int(bad),"missing"]," "))
+}

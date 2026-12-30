@@ -1,0 +1,106 @@
+m/debate
+i/sys
+/// debate FILE...             each debate.decimal of the programs, with its margin; an error where the margin is not a number written in the code
+f/main()>U/io,fs{
+  r:=0
+  a:=args()
+  ?len(a)<1{r=sys.fail("debate: a program")}
+  bad:=0
+  seen:=0
+  %path~a{
+    ?sys.there(path)==false{r=sys.fail(str_concat("debate: ",path))}
+    text:=read_file(path)
+    from:=0
+    @from<str_len(text){
+      k:=str_find(str_slice(text,from,str_len(text)),"debate.decimal(")
+      ?k<0{from=str_len(text)}:{
+        k=from+k
+        n:=line_of(text,k)
+        args_of:=call_args(str_slice(text,k+15,str_len(text)))
+        seen=seen+1
+        where:=str_join([path,":",str_int(n)],"")
+        ?len(args_of)!=4{
+          r=sys.line(str_concat(where," debate.decimal without its four parts"))
+          bad=bad+1
+        }:{
+          m:=str_trim(get(args_of,3))
+          ?written(m){
+            r=sys.line(str_join([where," margin ",m," ",str_trim(get(args_of,0))],""))
+          }:{
+            r=sys.line(str_join([where," the margin is not written in the code: ",m],""))
+            bad=bad+1
+          }
+        }
+        from=k+15
+      }
+    }
+  }
+  r=sys.line(str_join([str_int(seen)," debates, ",str_int(bad)," without a written margin"],""))
+  ?bad>0{exit(1)}
+}
+/// the parts of a call, from after its ( up to its ), at the depth of the call
+f/call_args(t:S)>L[S]{
+  out:=[]
+  depth:=0
+  cur:=""
+  inside:=false
+  i:=0
+  @i<str_len(t){
+    ch:=str_slice(t,i,i+1)
+    ?inside{
+      cur=str_concat(cur,ch)
+      ?ch=="\\"{
+        cur=str_concat(cur,str_slice(t,i+1,i+2))
+        i=i+1
+      }:{?ch=="\""{inside=false}}
+    }:{
+      ?ch=="\""{
+        inside=true
+        cur=str_concat(cur,ch)
+      }:{
+        ?ch=="(" or ch=="["{
+          depth=depth+1
+          cur=str_concat(cur,ch)
+        }:{
+          ?ch==")" or ch=="]"{
+            ?depth==0{^push(out,cur)}
+            depth=depth-1
+            cur=str_concat(cur,ch)
+          }:{
+            ?ch=="," and depth==0{
+              out=push(out,cur)
+              cur=""
+            }:{cur=str_concat(cur,ch)}
+          }
+        }
+      }
+    }
+    i=i+1
+  }
+  ^[]
+}
+/// the line, from 1, where the letter at k is
+f/line_of(text:S,k:I)>I{
+  n:=1
+  i:=0
+  @i<k and i<str_len(text){
+    ?str_slice(text,i,i+1)=="\n"{n=n+1}
+    i=i+1
+  }
+  ^n
+}
+/// a number written as it is: 0, 1, 0.001, 0.5. A name or a sum is not written here
+f/written(m:S)>B{
+  ?m==""{^false}
+  i:=0
+  dot:=false
+  digits:=0
+  @i<str_len(m){
+    ch:=str_slice(m,i,i+1)
+    ?str_contains("0123456789",ch){digits=digits+1}:{
+      ?ch=="." and dot==false{dot=true}:{^false}
+    }
+    i=i+1
+  }
+  ^digits>0
+}

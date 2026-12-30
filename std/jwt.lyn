@@ -1,0 +1,388 @@
+m/jwt
+i/hash
+
+/// #820: JSON Web Tokens signed with HS256 (RFC 7519, RFC 7515, RFC 7518), and random tokens. Own cryptography (HMAC-SHA-256 of std/hash):
+/// it has had no outside review.
+///   jwt.sign(claims, key)            Ok(token) or Err(why): claims is a JSON object as text, key a text of 32 bytes or more (RFC 7518 3.2)
+///   jwt.check(token, key, now, slack) Ok(claims) or Err(why): the claims as they were sent, when all of this holds:
+///     three parts of base64url without padding and nothing else in them; a header that is a JSON object with "alg":"HS256" and no "crit";
+///     the signature is the one of key over the first two parts as they came (compared in constant time); the claims are a JSON object;
+///     no member is there twice; "exp" and "nbf", when there, are numbers, and now (seconds since 1970) is before exp and not before nbf,
+///     slack seconds given to each side. "none" and every other alg are refused: who checks says the algorithm, not the token.
+///   jwt.sign_with(claims, at, n) and jwt.check_with(token, at, n, now, slack)   the same with a key of n bytes at at (a key of a JWK)
+///   jwt.token(n)                     Ok(n random bytes of the system, in base64url) or Err(why)
+/// The claims stay a text: json_parse(it) and map_or read them; a member a program needs as a number may come as another thing from who
+/// made the token, so read it as text first (json_stringify) when the token is not only yours.
+
+f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
+f/b64url(at:I,n:I)>S/io{
+  t:=str_replace(str_replace(hash.base64(at,n),"+","-"),"/","_")
+  @str_len(t)>0 and str_slice(t,str_len(t)-1,str_len(t))=="="{t=str_slice(t,0,str_len(t)-1)}
+  ^t
+}
+f/text64(s:S)>S/io,ffi{
+  b:=c("strdup",[s])
+  t:=b64url(b,str_len(s))
+  r:=ffi_free(b)
+  ^t
+}
+/// the value of a letter of base64url, -1 when it is not one
+f/v64(x:I)>I{
+  ?x>=65 and x<=90{^x-65}
+  ?x>=97 and x<=122{^x-71}
+  ?x>=48 and x<=57{^x+4}
+  ?x==45{^62}
+  ?x==95{^63}
+  ^0-1
+}
+/// [memory, bytes] of a text of base64url without padding (RFC 7515 2), [0, -1] when a letter is not of it, when the length cannot be,
+/// or when the bits that are left over are not 0 (a second way to write the same bytes)
+f/unb64(s:S)>L[I]/io,ffi{
+  m:=str_len(s)
+  ?m-m/4*4==1{^[0,0-1]}
+  src:=c("strdup",[s])
+  out:=ffi_mem(m+4)
+  n:=0
+  acc:=0
+  bits:=0
+  ok:=true
+  i:=0
+  @i<m and ok{
+    v:=v64(ffi_get(src,i,1))
+    ?v<0{ok=false}:{
+      acc=acc*64+v
+      bits=bits+6
+      ?bits>=8{
+        bits=bits-8
+        p:=1
+        k:=0
+        @k<bits{
+          p=p*2
+          k=k+1
+        }
+        r:=ffi_put(out,n,1,acc/p)
+        acc=acc-acc/p*p
+        n=n+1
+      }
+    }
+    i=i+1
+  }
+  r:=ffi_free(src)
+  ?ok==false or acc!=0{
+    r=ffi_free(out)
+    ^[0,0-1]
+  }
+  r=ffi_put(out,n,1,0)
+  ^[out,n]
+}
+/// the text of what unb64 gave, "" and false when it was not base64url or has a 0 byte
+f/decoded(s:S)>L/io,ffi{
+  d:=unb64(s)
+  ?get(d,1)<0{^["",false]}
+  at:=get(d,0)
+  n:=get(d,1)
+  zero:=false
+  i:=0
+  @i<n{
+    ?ffi_get(at,i,1)==0{zero=true}
+    i=i+1
+  }
+  t:=ffi_str(at)
+  r:=ffi_free(at)
+  ?zero{^["",false]}
+  ^[t,true]
+}
+
+/// the members of a JSON object that json_ok passed: [names, their values as JSON text], or [[""],[]] when it is not an object.
+/// A name is decoded as JSON says (escapes, \u and its pairs).
+f/sp(s:S,i:I)>I{
+  @i<str_len(s){
+    x:=str_packed(s,i)/8
+    ?x!=32 and x!=9 and x!=10 and x!=13{^i}
+    i=i+1
+  }
+  ^i
+}
+/// the end of the JSON value that starts at i (one past it)
+f/skip(s:S,i:I)>I{
+  x:=str_packed(s,i)/8
+  ?x==34{
+    i=i+1
+    @i<str_len(s){
+      y:=str_packed(s,i)/8
+      ?y==92{i=i+2}:{
+        ?y==34{^i+1}
+        i=i+1
+      }
+    }
+    ^i
+  }
+  ?x==123 or x==91{
+    depth:=0
+    @i<str_len(s){
+      y:=str_packed(s,i)/8
+      ?y==34{i=skip(s,i)}:{
+        ?y==123 or y==91{depth=depth+1}
+        ?y==125 or y==93{
+          depth=depth-1
+          ?depth==0{^i+1}
+        }
+        i=i+1
+      }
+    }
+    ^i
+  }
+  @i<str_len(s){
+    y:=str_packed(s,i)/8
+    ?y==44 or y==125 or y==93 or y==32 or y==9 or y==10 or y==13{^i}
+    i=i+1
+  }
+  ^i
+}
+f/hexv(s:S)>I{
+  v:=0
+  i:=0
+  @i<str_len(s){
+    x:=str_packed(s,i)/8
+    d:=0-1
+    ?x>=48 and x<=57{d=x-48}
+    ?x>=97 and x<=102{d=x-87}
+    ?x>=65 and x<=70{d=x-55}
+    v=v*16+d
+    i=i+1
+  }
+  ^v
+}
+/// a JSON string (with its quotes) as the text it says
+f/unquote(q:S)>S{
+  out:=[]
+  i:=1
+  e:=str_len(q)-1
+  @i<e{
+    x:=str_packed(q,i)
+    ?x/8!=92{
+      w:=x-x/8*8
+      ?w<1{w=1}
+      out=push(out,str_slice(q,i,i+w))
+      i=i+w
+    }:{
+      y:=str_slice(q,i+1,i+2)
+      ?y=="u"{
+        u:=hexv(str_slice(q,i+2,i+6))
+        i=i+6
+        ?u>=55296 and u<56320 and str_slice(q,i,i+2)=="\\u"{
+          lo:=hexv(str_slice(q,i+2,i+6))
+          ?lo>=56320 and lo<57344{
+            u=65536+(u-55296)*1024+lo-56320
+            i=i+6
+          }
+        }
+        ?u==0 or (u>=55296 and u<57344){u=65533}
+        out=push(out,str_chr(u))
+      }:{
+        ?y=="n"{out=push(out,"\n")}
+        ?y=="t"{out=push(out,"\t")}
+        ?y=="r"{out=push(out,"\r")}
+        ?y=="b"{out=push(out,str_chr(8))}
+        ?y=="f"{out=push(out,str_chr(12))}
+        ?y=="\"" or y=="\\" or y=="/"{out=push(out,y)}
+        i=i+2
+      }
+    }
+  }
+  ^str_join(out,"")
+}
+f/members(s:S)>L/io{
+  i:=sp(s,0)
+  ?str_slice(s,i,i+1)!="{"{^[[""],[]]}
+  names:=[]
+  vals:=[]
+  i=sp(s,i+1)
+  ?str_slice(s,i,i+1)=="}"{^[names,vals]}
+  more:=true
+  @more{
+    e:=skip(s,i)
+    names=push(names,unquote(str_slice(s,i,e)))
+    i=sp(s,e)
+    i=sp(s,i+1)
+    e=skip(s,i)
+    vals=push(vals,str_slice(s,i,e))
+    i=sp(s,e)
+    ?str_slice(s,i,i+1)==","{i=sp(s,i+1)}:{more=false}
+  }
+  ^[names,vals]
+}
+/// the value of name in the members, "" when it is not there
+f/member(ms:L,name:S)>S{
+  i:=0
+  %n~get(ms,0){
+    ?n==name{^get(get(ms,1),i)}
+    i=i+1
+  }
+  ^""
+}
+f/twice(ms:L)>S{
+  seen:=map_new()
+  %n~get(ms,0){
+    ?map_or(seen,n,0)==1{^n}
+    seen=map_set(seen,n,1)
+  }
+  ^""
+}
+/// a JSON number as [its whole part toward minus infinity... as far as I goes, 1 when it has a part after the point that is not 0];
+/// [0,-1] when it is not a number. A whole part past 18 digits is taken as 999999999999999999 (or its minus).
+f/num(t:S)>L[I]{
+  ?t==""{^[0,0-1]}
+  neg:=str_slice(t,0,1)=="-"
+  i:=0
+  ?neg{i=1}
+  ds:=[]
+  point:=0-1
+  ex:=0
+  @i<str_len(t){
+    x:=str_packed(t,i)/8
+    ?x>=48 and x<=57{ds=push(ds,x-48)}:{
+      ?x==46{point=len(ds)}:{
+        ?x==101 or x==69{
+          e:=str_slice(t,i+1,str_len(t))
+          es:=1
+          ?str_slice(e,0,1)=="-"{
+            es=0-1
+            e=str_slice(e,1,str_len(e))
+          }:{?str_slice(e,0,1)=="+"{e=str_slice(e,1,str_len(e))}}
+          ?e=="" or str_len(e)>6{^[0,0-1]}
+          k:=0
+          @k<str_len(e){
+            y:=str_packed(e,k)/8
+            ?y<48 or y>57{^[0,0-1]}
+            ex=ex*10+y-48
+            k=k+1
+          }
+          ex=ex*es
+          i=str_len(t)
+        }:{^[0,0-1]}
+      }
+    }
+    i=i+1
+  }
+  ?len(ds)==0{^[0,0-1]}
+  ?point<0{point=len(ds)}
+  p:=point+ex
+  whole:=0
+  frac:=0
+  big:=false
+  k:=0
+  %d~ds{
+    ?k<p{
+      ?whole>99999999999999999{big=true}:{whole=whole*10+d}
+    }:{?d!=0{frac=1}}
+    k=k+1
+  }
+  @k<p{
+    ?whole>99999999999999999{big=true}:{whole=whole*10}
+    k=k+1
+  }
+  ?big{whole=999999999999999999}
+  ?neg{
+    ?frac==1{^[0-whole-1,1]}
+    ^[0-whole,0]
+  }
+  ^[whole,frac]
+}
+f/object(s:S)>B{^json_ok(s) and str_slice(s,sp(s,0),sp(s,0)+1)=="{"}
+
+f/sig(key:I,k:I,msg:S)>S/io,ffi{
+  mb:=c("strdup",[msg])
+  mac:=hash.mac(256,key,k,mb,str_len(msg))
+  s:=b64url(mac,32)
+  r:=ffi_free(mac)
+  r=ffi_free(mb)
+  ^s
+}
+.f/sign_with(claims:S,at:I,n:I)>Result[S,S]/io,ffi{
+  ?object(claims)==false{^Err("the claims are not a JSON object")}
+  ?twice(members(claims))!=""{^Err(str_join(["the claims have `",twice(members(claims)),"` twice"],""))}
+  ?n<32{^Err("a key of HS256 has 32 bytes or more (RFC 7518 3.2)")}
+  msg:=str_join([text64("{\"alg\":\"HS256\",\"typ\":\"JWT\"}"),text64(claims)],".")
+  ^Ok(str_join([msg,sig(at,n,msg)],"."))
+}
+.f/sign(claims:S,key:S)>Result[S,S]/io,ffi{
+  kb:=c("strdup",[key])
+  out:=sign_with(claims,kb,str_len(key))
+  r:=ffi_free(kb)
+  ^out
+}
+.f/check_with(token:S,at:I,n:I,now:I,slack:I)>Result[S,S]/io,ffi{
+  ps:=str_split(token,".")
+  ?len(ps)!=3{^Err("a token has three parts, with a dot between them")}
+  ?n<32{^Err("a key of HS256 has 32 bytes or more (RFC 7518 3.2)")}
+  h:=decoded(get(ps,0))
+  ?get(h,1)==false{^Err("the header is not base64url without padding")}
+  head:=get(h,0)
+  ?object(head)==false{^Err("the header is not a JSON object")}
+  hm:=members(head)
+  ?twice(hm)!=""{^Err(str_join(["the header has `",twice(hm),"` twice"],""))}
+  alg:=member(hm,"alg")
+  ?str_slice(alg,0,1)!="\"" or unquote(alg)!="HS256"{
+    ?alg==""{^Err("the header says no alg")}
+    ^Err(str_join(["the header says alg ",alg,", and only \"HS256\" is taken"],""))
+  }
+  ?member(hm,"crit")!=""{^Err("the header has crit, and none of what it names is known here (RFC 7515 4.1.11)")}
+  s:=unb64(get(ps,2))
+  ?get(s,1)!=32{
+    ?get(s,1)>=0{r:=ffi_free(get(s,0))}
+    ^Err("the signature is not 32 bytes of base64url")
+  }
+  msg:=str_join([get(ps,0),get(ps,1)],".")
+  mb:=c("strdup",[msg])
+  mac:=hash.mac(256,at,n,mb,str_len(msg))
+  same:=mem_same(mac,get(s,0),32)
+  r:=ffi_free(mac)
+  r=ffi_free(mb)
+  r=ffi_free(get(s,0))
+  ?same!=1{^Err("the signature is not the one of this key")}
+  b:=decoded(get(ps,1))
+  ?get(b,1)==false{^Err("the claims are not base64url without padding")}
+  claims:=get(b,0)
+  ?object(claims)==false{^Err("the claims are not a JSON object")}
+  cm:=members(claims)
+  ?twice(cm)!=""{^Err(str_join(["the claims have `",twice(cm),"` twice"],""))}
+  exp:=member(cm,"exp")
+  ?exp!=""{
+    e:=num(exp)
+    ?get(e,1)<0{^Err("exp is not a number")}
+    /// now >= exp + slack ends it; with a part after the point, exp is a little more than its whole part
+    ?now-slack>get(e,0) or (now-slack==get(e,0) and get(e,1)==0){^Err(str_concat("it ended at ",exp))}
+  }
+  nbf:=member(cm,"nbf")
+  ?nbf!=""{
+    e:=num(nbf)
+    ?get(e,1)<0{^Err("nbf is not a number")}
+    ?now+slack<get(e,0) or (now+slack==get(e,0) and get(e,1)==1){^Err(str_concat("it is good from ",nbf))}
+  }
+  ^Ok(claims)
+}
+.f/check(token:S,key:S,now:I,slack:I)>Result[S,S]/io,ffi{
+  kb:=c("strdup",[key])
+  out:=check_with(token,kb,str_len(key),now,slack)
+  r:=ffi_free(kb)
+  ^out
+}
+.f/token(n:I)>Result[S,S]/io,ffi{
+  ?n<1 or n>65536{^Err("a token has 1 to 65536 bytes")}
+  b:=ffi_mem(n)
+  got:=0
+  bad:=false
+  @got<n and bad==false{
+    k:=c("getrandom",[b+got,n-got,0])
+    ?k<=0{bad=true}:{got=got+k}
+  }
+  ?bad{
+    r:=ffi_free(b)
+    ^Err("the system gave no random bytes")
+  }
+  s:=b64url(b,n)
+  r:=c("memset",[b,0,n])
+  r=ffi_free(b)
+  ^Ok(s)
+}

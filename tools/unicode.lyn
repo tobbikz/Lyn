@@ -1,0 +1,440 @@
+m/unicode_tool
+i/sys
+i/deflate
+i/hash
+i/pack
+i/unicode
+
+/// The data of std/unicode.lyn, from the files of the Unicode Character Database (https://www.unicode.org/Public/16.0.0/ucd/).
+///   lyn tools/unicode.lyn gen DIR > std/unicode_data.lyn     from UnicodeData, SpecialCasing, CaseFolding, DerivedCoreProperties,
+///                                                            DerivedNormalizationProps
+///   lyn tools/unicode.lyn check DIR      every code point and every line of NormalizationTest.txt against std/unicode
+///   lyn tools/unicode.lyn sample DIR OUT  the lines of NormalizationTest.txt that tests/dogfood/unicode.lyn reads, as gzip
+/// The data: varints (7 bits a byte, the low ones first) in this order, then DEFLATE, then base64:
+///   runs of the category (length, number), of the combining class, of the flags (1 Cased, 2 Case_Ignorable,
+///   4 Full_Composition_Exclusion, 16 NFC_QC, 32 NFKC_QC, 64 NFD_QC, 128 NFKD_QC: No or Maybe); the decompositions (code point after
+///   the one before; the full canonical one: how many (0 none) and those; the full compatibility one; 1 and the two it is made of
+///   when it composes again, else 0);
+///   the case (code point after the one before, then upper, lower, title and fold: how many, and those; 0 is itself).
+
+f/cats()>L[S]{^["Cn","Lu","Ll","Lt","Lm","Lo","Mn","Mc","Me","Nd","Nl","No","Pc","Pd","Ps","Pe","Pi","Pf","Po","Sm","Sc","Sk","So","Zs","Zl","Zp","Cc","Cf","Cs","Co"]}
+f/top()>I{^1114112}
+f/hexv(s:S)>I/io{
+  v:=0
+  i:=0
+  n:=str_len(s)
+  @i<n{
+    c:=str_packed(s,i)/8
+    ?c>=48 and c<=57{v=v*16+c-48}
+    ?c>=65 and c<=70{v=v*16+c-55}
+    ?c>=97 and c<=102{v=v*16+c-87}
+    i=i+1
+  }
+  ^v
+}
+/// "0041 0308" > [65, 776]
+f/cps(s:S)>L[I]/io{
+  out:=[]
+  %w~str_split(str_trim(s)," "){?str_trim(w)!=""{out=push(out,hexv(w))}}
+  ^out
+}
+f/text_of(path:S)>S/io,fs{
+  ?not sys.there(path){r:=sys.fail(str_concat(path,": not there"))}
+  ^read_file(path)
+}
+/// the lines that are not comments, without their comment
+f/rows(path:S)>L[S]/io,fs{
+  out:=[]
+  %l~str_split(text_of(path),"\n"){
+    k:=str_find(l,"#")
+    ?k>=0{l=str_slice(l,0,k)}
+    ?str_trim(l)!=""{out=push(out,l)}
+  }
+  ^out
+}
+/// "0041..005A" > [65, 90]
+f/span(s:S)>L[I]/io{
+  s=str_trim(s)
+  k:=str_find(s,"..")
+  ?k<0{^[hexv(s),hexv(s)]}
+  ^[hexv(str_slice(s,0,k)),hexv(str_slice(s,k+2,str_len(s)))]
+}
+/// the bytes being written
+r/Out{at:I n:I room:I}
+f/put(o:Out,b:I)>Out/io,ffi{
+  ?o.n>=o.room{
+    m:=ffi_mem(o.room*2)
+    r:=ffi_call(ffi_sym(0,"memcpy"),[m,o.at,o.n])
+    r=ffi_free(o.at)
+    o=Out{at:m n:o.n room:o.room*2}
+  }
+  r:=ffi_put(o.at,o.n,1,b)
+  ^Out{at:o.at n:o.n+1 room:o.room}
+}
+f/var(o:Out,v:I)>Out/io,ffi{
+  @v>=128{
+    o=put(o,v-v/128*128+128)
+    v=v/128
+  }
+  ^put(o,v)
+}
+/// runs of the byte at each code point of the table: length, value
+f/runs(o:Out,t:I)>Out/io,ffi{
+  starts:=[]
+  vals:=[]
+  cp:=0
+  @cp<top(){
+    v:=ffi_get(t,cp,1)
+    k:=cp+1
+    @k<top() and ffi_get(t,k,1)==v{k=k+1}
+    starts=push(starts,k-cp)
+    vals=push(vals,v)
+    cp=k
+  }
+  o=var(o,len(starts))
+  %i~range(0,len(starts)){
+    o=var(o,get(starts,i))
+    o=put(o,get(vals,i))
+  }
+  ^o
+}
+f/seq(o:Out,cp:I,xs:L[I])>Out/io,ffi{
+  ?len(xs)==1 and get(xs,0)==cp{^var(o,0)}
+  o=var(o,len(xs))
+  %x~xs{o=var(o,x)}
+  ^o
+}
+f/same(a:L[I],cp:I)>B{^len(a)==1 and get(a,0)==cp}
+/// what the files say, in memory: the category, combining class and flags of each code point, and the maps
+r/Ucd{cat:I ccc:I flags:I dec:M up:M low:M title:M fold:M}
+f/key(cp:I)>S{^str_int(cp)}
+f/listed(m:M,cp:I)>L[I]{
+  xs:=map_or(m,key(cp),[])
+  ?len(xs)==0{^[cp]}
+  ^xs
+}
+f/read(dir:S)>Ucd/io,fs,ffi{
+  cat:=ffi_mem(top())
+  ccc:=ffi_mem(top())
+  fl:=ffi_mem(top())
+  r:=ffi_call(ffi_sym(0,"memset"),[cat,0,top()])
+  r=ffi_call(ffi_sym(0,"memset"),[ccc,0,top()])
+  r=ffi_call(ffi_sym(0,"memset"),[fl,0,top()])
+  names:=cats()
+  ci:=map_new()
+  %i~range(0,len(names)){ci=map_set(ci,get(names,i),i)}
+  dec:=map_new()
+  up:=map_new()
+  low:=map_new()
+  title:=map_new()
+  fold:=map_new()
+  first:=0-1
+  %l~str_split(text_of(sys.join(dir,"UnicodeData.txt")),"\n"){
+    f:=str_split(l,";")
+    ?len(f)>=15{
+      cp:=hexv(get(f,0))
+      c:=map_or(ci,get(f,2),0)
+      k:=sys.int_or(get(f,3),0)
+      ?str_contains(get(f,1),", First>"){first=cp}:{
+        from:=cp
+        ?first>=0 and str_contains(get(f,1),", Last>"){from=first}
+        first=0-1
+        x:=from
+        @x<=cp{
+          r=ffi_put(cat,x,1,c)
+          r=ffi_put(ccc,x,1,k)
+          x=x+1
+        }
+        d:=get(f,5)
+        ?d!=""{
+          compat:=0
+          ?str_find(d,"<")==0{
+            compat=1
+            d=str_slice(d,str_find(d,">")+1,str_len(d))
+          }
+          dec=map_set(dec,key(cp),push(cps(d),compat))
+        }
+        ?get(f,12)!=""{up=map_set(up,key(cp),[hexv(get(f,12))])}
+        ?get(f,13)!=""{low=map_set(low,key(cp),[hexv(get(f,13))])}
+        ?get(f,14)!=""{title=map_set(title,key(cp),[hexv(get(f,14))])}
+      }
+    }
+  }
+  /// SpecialCasing: what is the same everywhere; with a condition (a language, Final_Sigma) it is not data: Final_Sigma is in std/unicode
+  %l~rows(sys.join(dir,"SpecialCasing.txt")){
+    f:=str_split(l,";")
+    ?len(f)>=5 and str_trim(get(f,4))==""{
+      cp:=hexv(get(f,0))
+      low=map_set(low,key(cp),cps(get(f,1)))
+      title=map_set(title,key(cp),cps(get(f,2)))
+      up=map_set(up,key(cp),cps(get(f,3)))
+    }
+  }
+  /// CaseFolding: C and F, the full folding
+  %l~rows(sys.join(dir,"CaseFolding.txt")){
+    f:=str_split(l,";")
+    ?len(f)>=3{
+      st:=str_trim(get(f,1))
+      ?st=="C" or st=="F"{fold=map_set(fold,key(hexv(get(f,0))),cps(get(f,2)))}
+    }
+  }
+  %l~rows(sys.join(dir,"DerivedCoreProperties.txt")){
+    f:=str_split(l,";")
+    ?len(f)>=2{
+      p:=str_trim(get(f,1))
+      bit:=0
+      ?p=="Cased"{bit=1}
+      ?p=="Case_Ignorable"{bit=2}
+      ?bit>0{
+        s:=span(get(f,0))
+        x:=get(s,0)
+        @x<=get(s,1){
+          r=ffi_put(fl,x,1,ffi_get(fl,x,1)+bit)
+          x=x+1
+        }
+      }
+    }
+  }
+  %l~rows(sys.join(dir,"DerivedNormalizationProps.txt")){
+    f:=str_split(l,";")
+    bit:=0
+    ?len(f)==2 and str_trim(get(f,1))=="Full_Composition_Exclusion"{bit=4}
+    /// the quick checks of UAX #15: No or Maybe
+    ?len(f)==3{
+      p:=str_trim(get(f,1))
+      ?p=="NFC_QC"{bit=16}
+      ?p=="NFKC_QC"{bit=32}
+      ?p=="NFD_QC"{bit=64}
+      ?p=="NFKD_QC"{bit=128}
+    }
+    ?bit>0{
+      s:=span(get(f,0))
+      x:=get(s,0)
+      @x<=get(s,1){
+        r=ffi_put(fl,x,1,ffi_get(fl,x,1)+bit)
+        x=x+1
+      }
+    }
+  }
+  ^Ucd{cat:cat ccc:ccc flags:fl dec:dec up:up low:low title:title fold:fold}
+}
+/// the full decomposition of cp: canonical only (compat false), or with the compatibility ones too
+f/full(u:Ucd,cp:I,compat:B)>L[I]{
+  d:=map_or(u.dec,key(cp),[])
+  ?len(d)==0{^[cp]}
+  n:=len(d)-1
+  ?get(d,n)==1 and not compat{^[cp]}
+  out:=[]
+  %i~range(0,n){%x~full(u,get(d,i),compat){out=push(out,x)}}
+  ^out
+}
+f/sorted_keys(ms:L[M])>L[I]/io{
+  seen:=map_new()
+  %m~ms{%k~keys(m){seen=map_set(seen,k,1)}}
+  ns:=[]
+  %k~keys(seen){ns=push(ns,str_concat(sys.left("",12-str_len(k)),k))}
+  out:=[]
+  %k~list_sort(ns,0){out=push(out,sys.int_or(str_trim(k),0))}
+  ^out
+}
+f/blob(u:Ucd)>Out/io,ffi{
+  o:=Out{at:ffi_mem(65536) n:0 room:65536}
+  o=runs(o,u.cat)
+  o=runs(o,u.ccc)
+  o=runs(o,u.flags)
+  ks:=sorted_keys([u.dec])
+  o=var(o,len(ks))
+  was:=0
+  %cp~ks{
+    d:=map_or(u.dec,key(cp),[])
+    n:=len(d)-1
+    o=var(o,cp-was)
+    canon:=get(d,n)==0
+    fc:=[]
+    ?canon{fc=full(u,cp,false)}
+    o=var(o,len(fc))
+    %x~fc{o=var(o,x)}
+    fk:=full(u,cp,true)
+    o=var(o,len(fk))
+    %x~fk{o=var(o,x)}
+    /// a pair that composes again: canonical, two, and not excluded
+    ?canon and n==2 and ffi_get(u.flags,cp,1)-ffi_get(u.flags,cp,1)/8*8<4{
+      o=var(o,1)
+      o=var(o,get(d,0))
+      o=var(o,get(d,1))
+    }:{o=var(o,0)}
+    was=cp
+  }
+  all:=sorted_keys([u.up,u.low,u.title,u.fold])
+  cs:=[]
+  %cp~all{?not (same(listed(u.up,cp),cp) and same(listed(u.low,cp),cp) and same(listed(u.title,cp),cp) and same(listed(u.fold,cp),cp)){cs=push(cs,cp)}}
+  o=var(o,len(cs))
+  was=0
+  %cp~cs{
+    o=var(o,cp-was)
+    o=seq(o,cp,listed(u.up,cp))
+    o=seq(o,cp,listed(u.low,cp))
+    o=seq(o,cp,listed(u.title,cp))
+    o=seq(o,cp,listed(u.fold,cp))
+    was=cp
+  }
+  ^o
+}
+f/gen(dir:S)>I/io,fs,ffi{
+  u:=read(dir)
+  o:=blob(u)
+  z:=deflate.raw(o.at,o.n)
+  t:=hash.base64(get(z,0),get(z,1))
+  r:=sys.put("m/unicode_data\n\n/// Made by lyn tools/unicode.lyn gen from the Unicode Character Database 16.0.0: do not change it by hand.\n")
+  r=sys.put(str_join(["/// ",str_int(o.n)," bytes, ",str_int(get(z,1))," in DEFLATE. Unicode data is under the Unicode License v3: https://www.unicode.org/license.txt\n"],""))
+  r=sys.put(str_concat(str_concat(".f/size()>I{^",str_int(o.n)),"}\n.f/data()>S{^str_join([\n"))
+  i:=0
+  n:=str_len(t)
+  @i<n{
+    e:=i+100
+    ?e>n{e=n}
+    ?i>0{r=sys.put(",\n")}
+    r=sys.put(str_join(["\"",str_slice(t,i,e),"\""],""))
+    i=e
+  }
+  ^sys.put("\n],\"\")}\n")
+}
+f/utf8(xs:L[I])>S{
+  parts:=[]
+  %x~xs{parts=push(parts,str_chr(x))}
+  ^str_join(parts,"")
+}
+f/show(xs:L[I])>S{
+  ps:=[]
+  %x~xs{ps=push(ps,sys.right(str_int(x),1))}
+  ^str_join(ps," ")
+}
+f/cps_of(s:S)>L[I]{
+  out:=[]
+  i:=0
+  @i<str_len(s){
+    c:=str_packed(s,i)
+    out=push(out,c/8)
+    w:=c-c/8*8
+    ?w<1{w=1}
+    i=i+w
+  }
+  ^out
+}
+/// every code point against the files, then every line of NormalizationTest.txt, and every code point it does not name
+f/check(dir:S)>I/io,fs,ffi{
+  t0:=now_ms()
+  u:=read(dir)
+  t:=unicode.tables()
+  names:=cats()
+  bad:=0
+  cp:=1
+  @cp<top(){
+    ?cp<55296 or cp>57343{
+      ?unicode.category(t,cp)!=get(names,ffi_get(u.cat,cp,1)){
+        ?bad<20{r:=sys.line(str_join(["category ",str_int(cp),": ",unicode.category(t,cp)," not ",get(names,ffi_get(u.cat,cp,1))],""))}
+        bad=bad+1
+      }
+      ?unicode.ccc(t,cp)!=ffi_get(u.ccc,cp,1){
+        ?bad<20{r:=sys.line(str_join(["ccc ",str_int(cp)],""))}
+        bad=bad+1
+      }
+      s:=str_chr(cp)
+      /// the lower case of capital sigma alone is small sigma: no letter before it
+      ?unicode.upper(t,s)!=utf8(listed(u.up,cp)) or unicode.lower(t,s)!=utf8(listed(u.low,cp)) or unicode.fold(t,s)!=utf8(listed(u.fold,cp)) or unicode.title(t,s)!=utf8(listed(u.title,cp)){
+        ?bad<20{r:=sys.line(str_join(["case ",str_int(cp)],""))}
+        bad=bad+1
+      }
+    }
+    cp=cp+1
+  }
+  r:=sys.line(str_join(["code points: ",str_int(top()-2049)," checked, ",str_int(bad)," wrong, ",str_int(now_ms()-t0)," ms"],""))
+  t1:=now_ms()
+  lines:=0
+  wrong:=0
+  named:=map_new()
+  part:=""
+  %l~str_split(text_of(sys.join(dir,"NormalizationTest.txt")),"\n"){
+    ?str_find(l,"@Part")==0{part=str_slice(l,0,6)}
+    k:=str_find(l,"#")
+    ?k>=0{l=str_slice(l,0,k)}
+    f:=str_split(l,";")
+    ?len(f)>=5{
+      c:=[]
+      %i~range(0,5){c=push(c,utf8(cps(get(f,i))))}
+      ?part=="@Part1"{named=map_set(named,key(get(cps(get(f,0)),0)),1)}
+      lines=lines+1
+      ?not one_line(t,c){
+        ?wrong<20{r=sys.line(str_concat("NormalizationTest: ",l))}
+        wrong=wrong+1
+      }
+    }
+  }
+  r=sys.line(str_join(["NormalizationTest.txt: ",str_int(lines)," lines, ",str_int(wrong)," wrong, ",str_int(now_ms()-t1)," ms"],""))
+  t2:=now_ms()
+  rest:=0
+  restbad:=0
+  cp=1
+  @cp<top(){
+    ?(cp<55296 or cp>57343) and map_or(named,key(cp),0)==0{
+      s:=str_chr(cp)
+      rest=rest+1
+      ?unicode.nfc(t,s)!=s or unicode.nfd(t,s)!=s or unicode.nfkc(t,s)!=s or unicode.nfkd(t,s)!=s{
+        ?restbad<20{r=sys.line(str_concat("not named, and changed: ",str_int(cp)))}
+        restbad=restbad+1
+      }
+    }
+    cp=cp+1
+  }
+  r=sys.line(str_join(["the other code points: ",str_int(rest),", ",str_int(restbad)," changed by a form, ",str_int(now_ms()-t2)," ms"],""))
+  ?bad+wrong+restbad>0{^sys.fail("wrong")}
+  ^0
+}
+/// the conditions at the top of NormalizationTest.txt
+f/one_line(t:I,c:L[S])>B/io,ffi{
+  c1:=get(c,0)
+  c2:=get(c,1)
+  c3:=get(c,2)
+  c4:=get(c,3)
+  c5:=get(c,4)
+  ok:=c2==unicode.nfc(t,c1) and c2==unicode.nfc(t,c2) and c2==unicode.nfc(t,c3) and c4==unicode.nfc(t,c4) and c4==unicode.nfc(t,c5)
+  ok=ok and c3==unicode.nfd(t,c1) and c3==unicode.nfd(t,c2) and c3==unicode.nfd(t,c3) and c5==unicode.nfd(t,c4) and c5==unicode.nfd(t,c5)
+  %x~c{ok=ok and c4==unicode.nfkc(t,x) and c5==unicode.nfkd(t,x)}
+  ^ok
+}
+/// all of Part 0 and Part 3, one line in 10 of Part 2, one in 40 of Part 1
+f/sample(dir:S,out:S)>I/io,fs,ffi{
+  keep:=["# A part of NormalizationTest-16.0.0.txt (Unicode License v3, https://www.unicode.org/license.txt), made by lyn tools/unicode.lyn sample"]
+  part:=""
+  n:=0
+  %l~str_split(text_of(sys.join(dir,"NormalizationTest.txt")),"\n"){
+    ?str_find(l,"@Part")==0{
+      part=str_slice(l,0,6)
+      n=0
+      keep=push(keep,part)
+    }
+    ?len(str_split(l,";"))>=5 and str_find(l,"#")!=0{
+      every:=1
+      ?part=="@Part1"{every=40}
+      ?part=="@Part2"{every=10}
+      ?n-n/every*every==0{
+        k:=str_find(l,"#")
+        ?k>=0{l=str_trim(str_slice(l,0,k))}
+        keep=push(keep,l)
+      }
+      n=n+1
+    }
+  }
+  z:=deflate.gzip_text(str_concat(str_join(keep,"\n"),"\n"))
+  fd:=sys.create(out,0)
+  r:=ffi_call(ffi_sym(0,"write"),[fd,get(z,0),get(z,1)])
+  r=sys.close(fd)
+  ^sys.line(str_join([out,": ",str_int(len(keep))," lines, ",str_int(get(z,1))," bytes"],""))
+}
+f/main()>U/io,fs,ffi{
+  a:=args()
+  ?len(a)<2{r:=sys.fail("usage: lyn tools/unicode.lyn gen|check DIR | sample DIR OUT")}
+  ?get(a,0)=="gen"{r:=gen(get(a,1))}
+  ?get(a,0)=="check"{r:=check(get(a,1))}
+  ?get(a,0)=="sample" and len(a)>2{r:=sample(get(a,1),get(a,2))}
+}

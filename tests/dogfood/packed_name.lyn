@@ -1,0 +1,21 @@
+// expect: packed name: 0 missing
+// str_code still names the packed letter, and str_packed is not the name (#597).
+m/packed_name
+i/str
+i/proc
+i/sys
+
+f/main()>U/io,fs{
+  bad:=0
+  ?str.letter("p",0)!=112{bad=bad+1 print("letter")}
+  ?str_packed("p",0)!=897{bad=bad+1 print("packed")}
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("packed_name")
+  file:=str_concat(d,"/a.lyn")
+  write_file(file,"m/a\nf/main()>U/io{print(str_code(\"p\",0))}\n")
+  got:=proc.run([me,"--check",file],[],"",20000)
+  ?str_find(get(got,1),"E300: there is no function `str_code`")<0{bad=bad+1 print(str_join(["old name",get(got,1)]," "))}
+  r:=sys.remove_tree(d)
+  print(str_join(["packed name:",str_int(bad),"missing"]," "))
+  ?bad!=0{exit(1)}
+}

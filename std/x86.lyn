@@ -2311,11 +2311,124 @@ f/link(a:I,out:S)>S/io{
   header(b+64,1,5,0,base,text_end-base,text_end-base,4096)
   header(b+120,1,6,off,data,data_end-data,at-data,4096)
   header(b+176,1685382481,6,0,0,0,0,16)
+  ?env_get("LYN_AS_NAMES")=="1"{
+    more:=put_names(a,b,total,base,text_end,off,data,data_end,at)
+    b=get(more,0)
+    total=get(more,1)
+  }
   fd:=ci("open",[out,577,493])
   ?fd<0{^sys.why(out)}
   x=sys.write(fd,b,total)
   x=sys.close(fd)
   ^""
+}
+/// #640: -g asks for the names
+.f/ask_names()>U/io,ffi{
+  r:=c("setenv",["LYN_AS_NAMES","1",1])
+}
+f/shdr(p:I,name:I,kind:I,flags:I,at:I,off:I,size:I,link:I,info:I,al:I,ent:I)>U/io{
+  x:=ffi_put(p,0,4,name)
+  x=ffi_put(p,4,4,kind)
+  x=ffi_put(p,8,8,flags)
+  x=ffi_put(p,16,8,at)
+  x=ffi_put(p,24,8,off)
+  x=ffi_put(p,32,8,size)
+  x=ffi_put(p,40,4,link)
+  x=ffi_put(p,44,4,info)
+  x=ffi_put(p,48,8,al)
+  x=ffi_put(p,56,8,ent)
+}
+/// section headers, .symtab and the strings of the names. Gives [bytes, size]
+f/put_names(a:I,b:I,total:I,base:I,text_end:I,off:I,data:I,data_end:I,at:I)>L[I]/io{
+  strs:=room(1+g(a,3)*64)
+  x:=ffi_put(strs,0,1,0)
+  slen:=1
+  /// ELF wants every local one before the others, and the first of those in sh_info
+  syms:=room(24*(g(a,3)+1))
+  outs:=room(24*(g(a,3)+1))
+  nsym:=1
+  nout:=0
+  i:=0
+  @i<g(a,3){
+    r:=g(a,2)+i*64
+    n:=ffi_get(r,8,8)
+    k:=ffi_get(r,16,8)
+    ?n>0 and k>1{
+      num:=(k-g(a,1))/128
+      sh:=0
+      ?num==1{sh=1}
+      ?num==2{sh=2}
+      ?num>=3 and num<=5{sh=3}
+      ?num>=6 and num<=9{sh=4}
+      ?sh>0{
+        p:=ffi_get(r,0,8)
+        cpy:=0
+        @cpy<n{
+          x=ffi_put(strs,slen+cpy,1,mem_be(p+cpy,0,1))
+          cpy=cpy+1
+        }
+        x=ffi_put(strs,slen+n,1,0)
+        e:=syms+nsym*24
+        bind:=0
+        ?ffi_get(r,40,8)==1 or ffi_get(r,40,8)==3 or ffi_get(r,40,8)==5{
+          bind=1
+          e=outs+nout*24
+          nout=nout+1
+        }:{nsym=nsym+1}
+        x=ffi_put(e,0,4,slen)
+        x=ffi_put(e,4,1,bind*16+2)
+        x=ffi_put(e,6,2,sh)
+        x=ffi_put(e,8,8,g(k,5)+ffi_get(r,24,8))
+        slen=slen+n+1
+      }
+    }
+    i=i+1
+  }
+  shstr:=room(64)
+  x=ffi_put(shstr,0,1,0)
+  words:=[".text",".rodata",".data",".bss",".symtab",".strtab",".shstrtab"]
+  shlen:=1
+  %w~words{
+    j:=0
+    @j<str_len(w){
+      x=ffi_put(shstr,shlen,1,str_packed(w,j)/8)
+      shlen=shlen+1
+      j=j+1
+    }
+    x=ffi_put(shstr,shlen,1,0)
+    shlen=shlen+1
+  }
+  locals:=nsym
+  x=c("memcpy",[syms+nsym*24,outs,nout*24])
+  nsym=nsym+nout
+  need:=total+8+slen+nsym*24+shlen+8*64+64
+  nb:=room(need)
+  x=c("memcpy",[nb,b,total])
+  pos:=(total+7)/8*8
+  str_at:=pos
+  x=c("memcpy",[nb+pos,strs,slen])
+  pos=pos+slen
+  sym_at:=pos
+  x=c("memcpy",[nb+pos,syms,nsym*24])
+  pos=pos+nsym*24
+  shs_at:=pos
+  x=c("memcpy",[nb+pos,shstr,shlen])
+  pos=(pos+shlen+7)/8*8
+  sh_at:=pos
+  shdr(nb+sh_at,0,0,0,0,0,0,0,0,0,0)
+  text_off:=g(part(a,1),5)-base
+  shdr(nb+sh_at+64,1,1,6,g(part(a,1),5),text_off,g(part(a,1),6),0,0,16,0)
+  shdr(nb+sh_at+128,7,1,2,g(part(a,2),5),g(part(a,2),5)-base,g(part(a,2),6),0,0,16,0)
+  shdr(nb+sh_at+192,15,1,3,data,off,data_end-data,0,0,16,0)
+  shdr(nb+sh_at+256,21,8,3,at,0,0,0,0,16,0)
+  shdr(nb+sh_at+320,26,2,0,0,sym_at,nsym*24,6,locals,8,24)
+  shdr(nb+sh_at+384,34,3,0,0,str_at,slen,0,0,1,0)
+  shdr(nb+sh_at+448,42,3,0,0,shs_at,shlen,0,0,1,0)
+  x=ffi_put(nb,40,8,sh_at)
+  x=ffi_put(nb,58,2,64)
+  x=ffi_put(nb,60,2,8)
+  x=ffi_put(nb,62,2,7)
+  ^[nb,pos+8*64]
 }
 /// where a name of all files is, 0 when nobody has it
 f/found(a:I,w:S)>I/io{

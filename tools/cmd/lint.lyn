@@ -1,0 +1,248 @@
+m/lint
+i/sys
+/// lint FILE...              a name made with := that nothing reads, what comes after ^ or exit( in the same block, and a call alone in
+///                           its line whose result is known and is not U. 1 when it says something
+/// It reads words, not lines: texts and // are not code, p.x is no use of x, and x=1 gives x without reading it. A name that begins with _
+/// is never said: that one is not read on purpose. A call is only said when what it gives is known: of a function of the file, of a module of
+/// i/, or one of the language that only gives (str_len, push...). It says nothing where it is not sure.
+
+/// the words of a file: [kinds, texts, lines]. Kinds: w a word, s a text, p a sign, n the end of a line
+f/words(t:S)>L[L]{
+  ks:=[]
+  ws:=[]
+  ls:=[]
+  i:=0
+  n:=str_len(t)
+  line:=1
+  @i<n{
+    c:=str_slice(t,i,i+1)
+    ?c=="\n"{
+      ks=push(ks,"n")
+      ws=push(ws,"")
+      ls=push(ls,line)
+      line=line+1
+      i=i+1
+    }:{?c==" " or c=="\t" or c=="\r"{i=i+1}:{?c=="/" and str_slice(t,i,i+2)=="//"{
+      @i<n and str_slice(t,i,i+1)!="\n"{i=i+1}
+    }:{?c=="\""{
+      j:=i+1
+      @j<n and str_slice(t,j,j+1)!="\""{
+        ?str_slice(t,j,j+1)=="\\"{j=j+1}
+        ?str_slice(t,j,j+1)=="\n"{line=line+1}
+        j=j+1
+      }
+      ks=push(ks,"s")
+      ws=push(ws,str_slice(t,i,j+1))
+      ls=push(ls,line)
+      i=j+1
+    }:{?letter(c)==true{
+      j:=i+1
+      @j<n and letter(str_slice(t,j,j+1))==true{j=j+1}
+      ks=push(ks,"w")
+      ws=push(ws,str_slice(t,i,j))
+      ls=push(ls,line)
+      i=j
+    }:{
+      two:=str_slice(t,i,i+2)
+      k:=1
+      ?two==":=" or two=="==" or two=="!=" or two=="<=" or two==">="{k=2}
+      ks=push(ks,"p")
+      ws=push(ws,str_slice(t,i,i+k))
+      ls=push(ls,line)
+      i=i+k
+    }}}}}
+  }
+  ^[ks,ws,ls]
+}
+f/letter(c:S)>B{
+  ?c==""{^false}
+  k:=str_packed(c,0)/8
+  ^k>=128 or c=="_" or (k>=48 and k<=57) or (k>=65 and k<=90) or (k>=97 and k<=122)
+}
+/// where the ( at a opens is closed: the one after it, len when it is not
+f/close(ws:L[S],a:I,open:S,shut:S)>I{
+  d:=0
+  i:=a
+  @i<len(ws){
+    ?get(ws,i)==open{d=d+1}
+    ?get(ws,i)==shut{
+      d=d-1
+      ?d==0{^i}
+    }
+    i=i+1
+  }
+  ^len(ws)
+}
+/// the functions of a file: name, what it gives ("" not said). [names, types]
+f/heads(ks:L[S],ws:L[S])>L[L]{
+  names:=[]
+  types:=[]
+  i:=0
+  @i+3<len(ws){
+    ?get(ws,i)=="f" and get(ws,i+1)=="/" and get(ks,i+2)=="w" and get(ws,i+3)=="("{
+      ?i==0 or get(ks,i-1)=="n" or get(ws,i-1)=="."{
+        e:=close(ws,i+3,"(",")")
+        ty:=""
+        ?e+2<len(ws){?get(ws,e+1)==">"{ty=get(ws,e+2)}}
+        names=push(names,get(ws,i+2))
+        types=push(types,ty)
+      }
+    }
+    i=i+1
+  }
+  ^[names,types]
+}
+/// what a module of i/ gives of each function: std/NAME.lyn, or NAME.lyn beside the file
+f/of_module(dir:S,name:S)>L[L]/io,fs{
+  p:=sys.below(dir,str_concat(name,".lyn"))
+  ?file_exists(p)==false{p=sys.below(str_concat(root(),"/std"),str_concat(name,".lyn"))}
+  ?file_exists(p)==false{^[[],[]]}
+  w:=words(read_file(p))
+  ^heads(get(w,0),get(w,1))
+}
+f/root()>S/io{
+  s:=env_get("LYN_ROOT")
+  ?s!=""{^s}
+  me:=sys.full("/proc/self/exe")
+  ^str_slice(me,0,str_find(me,"/target/"))
+}
+f/kind_of(names:L[S],types:L[S],name:S)>S{
+  i:=0
+  @i<len(names){
+    ?get(names,i)==name{^get(types,i)}
+    i=i+1
+  }
+  ^"?"
+}
+/// the language: these only give something, and a line that drops it does nothing
+f/pure(name:S)>B{
+  ^str_contains(" str_len str_concat str_slice str_find str_contains str_split str_join str_trim str_lower str_upper str_int str_packed str_replace len get push list_slice txt_len txt_slice abs min max ",str_join([" ",name," "],""))
+}
+/// one thing to say, with its line first so that they can be put in order
+f/say(file:S,line:I,what:S,text:S)>S{^str_join([str_int(line),"\t",str_join([file,str_int(line),what,text]," ")],"")}
+/// the start of a statement: after the end of a line or a { or a }
+f/starts(ks:L[S],ws:L[S],i:I)>B{
+  ?i==0{^true}
+  p:=get(ws,i-1)
+  ^get(ks,i-1)=="n" or p=="{"
+}
+f/one(file:S)>L[S]/io,fs{
+  w:=words(read_file(file))
+  ks:=get(w,0)
+  ws:=get(w,1)
+  ls:=get(w,2)
+  own:=heads(ks,ws)
+  dir:=sys.folder(file)
+  mods:=[]
+  mnames:=[]
+  mtypes:=[]
+  i:=0
+  @i+2<len(ws){
+    ?get(ws,i)=="i" and get(ws,i+1)=="/" and starts(ks,ws,i)==true{
+      m:=of_module(dir,get(ws,i+2))
+      mods=push(mods,get(ws,i+2))
+      mnames=push(mnames,get(m,0))
+      mtypes=push(mtypes,get(m,1))
+    }
+    i=i+1
+  }
+  said:=[]
+  i=0
+  @i+3<len(ws){
+    ?get(ws,i)=="f" and get(ws,i+1)=="/" and get(ks,i+2)=="w" and get(ws,i+3)=="(" and (i==0 or get(ks,i-1)=="n" or get(ws,i-1)=="."){
+      e:=close(ws,i+3,"(",")")
+      a:=e
+      @a<len(ws) and get(ws,a)!="{"{a=a+1}
+      b:=close(ws,a,"{","}")
+      /// a name made here, and read anywhere in the function
+      j:=a+1
+      @j<b{
+        ?get(ks,j)=="w" and get(ws,j+1)==":=" and starts(ks,ws,j)==true and str_slice(get(ws,j),0,1)!="_"{
+          name:=get(ws,j)
+          read:=false
+          q:=a+1
+          @q<b and read==false{
+            ?q!=j and get(ws,q)==name and get(ks,q)=="w"{
+              after:=get(ws,q+1)
+              ?after!="=" and after!=":=" and after!=":" and get(ws,q-1)!="."{read=true}
+            }
+            q=q+1
+          }
+          ?read==false{
+            said=push(said,say(file,get(ls,j),"unused",name))
+          }
+        }
+        j=j+1
+      }
+      /// after ^ or exit( in a block: what comes before its } never runs
+      j=a+1
+      @j<b{
+        ret:=get(ws,j)=="^" or (get(ws,j)=="exit" and get(ws,j+1)=="(")
+        ?ret==true and starts(ks,ws,j)==true{
+          d:=0
+          q:=j+1
+          @q<b and (d>0 or (get(ks,q)!="n" and get(ws,q)!="}")){
+            ?get(ws,q)=="{" or get(ws,q)=="(" or get(ws,q)=="["{d=d+1}
+            ?get(ws,q)=="}" or get(ws,q)==")" or get(ws,q)=="]"{d=d-1}
+            q=q+1
+          }
+          @q<b and get(ks,q)=="n"{q=q+1}
+          ?q<b and get(ws,q)!="}"{
+            said=push(said,say(file,get(ls,q),"never runs",get(ws,q)))
+          }
+        }
+        j=j+1
+      }
+      /// a call that is the whole statement, of something that gives a value
+      j=a+1
+      @j<b{
+        ?get(ks,j)=="w" and starts(ks,ws,j)==true{
+          kind:="?"
+          name:=get(ws,j)
+          o:=j+1
+          ?get(ws,j+1)=="." and get(ks,j+2)=="w" and get(ws,j+3)=="("{
+            k:=0
+            @k<len(mods){
+              ?get(mods,k)==get(ws,j){kind=kind_of(get(mnames,k),get(mtypes,k),get(ws,j+2))}
+              k=k+1
+            }
+            name=str_join([get(ws,j),".",get(ws,j+2)],"")
+            o=j+3
+          }:{?get(ws,j+1)=="("{
+            kind=kind_of(get(own,0),get(own,1),name)
+            ?kind=="?" and pure(name)==true{kind="a value"}
+          }}
+          ?get(ws,o)=="(" and kind!="?" and kind!="U" and kind!=""{
+            z:=close(ws,o,"(",")")
+            ?z+1<len(ws){?get(ks,z+1)=="n" or get(ws,z+1)=="}"{
+              said=push(said,say(file,get(ls,j),"ignored",name))
+            }}
+          }
+        }
+        j=j+1
+      }
+      i=b
+    }
+    i=i+1
+  }
+  ^said
+}
+f/main()>U/io,fs{
+  xs:=args()
+  ?len(xs)==0{
+    r:=sys.say("lyn lint: which files?  lyn lint FILE...")
+    exit(2)
+  }
+  said:=0
+  r:=0
+  %file~xs{
+    ?file_exists(file)==false{
+      r:=sys.say(str_concat("lyn lint: ",sys.why(file)))
+      exit(2)
+    }
+    xs2:=one(file)
+    %x~sys.sort(xs2,true){r=sys.line(str_slice(x,str_find(x,"\t")+1,str_len(x)))}
+    said=said+len(xs2)
+  }
+  ?said>0{exit(1)}
+}

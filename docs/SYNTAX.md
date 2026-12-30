@@ -1,0 +1,492 @@
+# Syntax reference
+
+Every form of Lyn with one tested example. `tests/dogfood/syntax_reference.lyn` runs every program on this page and compares its output with the text below it.
+
+**One surface.** Soft keywords take `/` (`m/`, `f/`, `.f/`); one top-level item per line. Humans and agents write the same `.lyn`.
+
+| Form | Syntax | Notes |
+|---|---|---|
+| module | `m/name` | One module per file; one top-level item per line. |
+| import | `i/name` | Loads `name.lyn` beside the file, then `std/`, then `src/lang/`. |
+| function / public function | `f/name(…)` · `.f/name(…)` | `.f/` can be called from another module. |
+| return type | `>I` · `>S` · `>U` | `U I S F B Q`; `>` comes before effects. |
+| effects | `/io` · `/io,fs` | Checked by `--check` and before `--aot`. |
+| contracts | `@pre{e}@post{e}@fuel{N}` | `ret` is the value the function returns in `@post`. A failed `@pre` or `@post` ends with `E503`. A function that uses more steps than `@fuel{N}` ends with `E504`. `@fuel` counts steps of that call, not of the functions it calls. |
+| bind / assign | `n:=0` · `n=1` | `:=` creates the variable; `=` changes it. |
+| if / else | `?cond{t}:{f}` | |
+| while | `@cond{…}` | `break` and `continue` leave or repeat the nearest loop. |
+| for | `%x~xs{…}` | Goes over a list. |
+| match | `#e{pat>{…}}` | `_` is the remaining cases. |
+| return | `^expr` | |
+| record | `r/Name{field:Type …}` | Make it as `Name{field:value …}`; read `value.field`. |
+| enum | `e/Name{Case Other(Type)}` | Make a case as `Case` or `Other(value)`; open with `#`. |
+| Option | `Option[T]` · `Some(v)` · `None` | Open with `#`, `?` or `or_else`. |
+| Result | `Result[T,E]` · `Ok(v)` · `Err(e)` | Open with `#`, `?` or `or_else`. |
+| closure | `\|x\|x+1` · `\|a,b\|{…}` | A value; call it as `g(value)`. |
+| List / Map / Tensor | `L[I]` · `M[S,I]` · `Ten[F]` | `[1,2,3]`, `map_new()`/`map_set`/`map_get`/`map_or`/`keys`, `tensor([...])`/`tensor_get`. `map_set` gives a map; the map that was passed in stays as it was. `keys(m)` walks the names. There is no `map_del`. |
+| Epistemic | `V[T]` · `Inf[T]` · `Tn[T]` | Verified, Inferred, Tainted. A verifier returns `V[S,use]` (`use` is `path`, `sql`, `shell`, `program`, `html` or `url`). |
+
+## Reading a file
+
+A line that begins with `//` is a comment, and so is `//` after a statement. One top-level item is one line: `m/`, `i/`, `f/`, `r/`, `e/`. Inside `{` `}` a line break is only space. `lyn --fmt` may change line breaks and indent; it keeps comments.
+
+`:=` makes a name. A second `:=` of the same name in the same function is allowed, and the name then means the new value.
+
+| Done first | Form | Order |
+|---|---|---|
+| 1 | a call, a field, `[]` | before the operators |
+| 2 | `*` `/` | from the left: `8/2/2` is `2` |
+| 3 | `+` `-` | from the left |
+| 4 | a comparison, such as `<` | before `and` |
+| 5 | `and` | stops early |
+| 6 | `or` | stops early |
+
+`and` and `or` stop early: the right side is not read when the left side already decides.
+
+## What Lyn does not have here
+
+A function or a record cannot declare its own type name with a bound. #717 is that gap. There is no interface form: #781. There are no tasks in the language: #782. There is no macro form, and no issue asks for one. A record field has no private mark: `.f/` is the public function, and a field is read as `value.field`. A host call is a built-in, listed in `docs/BUILTINS.md`, not a form of its own.
+
+A file the reader cannot finish is not a program. This one ends inside a call:
+
+```text
+lyn: line 3: `)` has to be here, for the `(` of line 2, and there is the end of the file in parse.lyn
+```
+
+The file was `m/bad` and a `main` whose `print(1` was not closed. `lyn --check` ended with exit 1.
+
+## Comments
+
+```lyn
+m/comments
+// a comment on its own line
+f/main()>U/io{
+  print(1) // after a statement
+}
+```
+```text
+1
+```
+
+## A line break inside a call
+
+```lyn
+m/breaks
+f/main()>U/io{
+  print(
+    1+
+    2)
+}
+```
+```text
+3
+```
+
+## Module and entry point `m/`
+
+```lyn
+m/hello
+f/main()>U/io{print("hello from lyn")}
+```
+```text
+hello from lyn
+```
+
+## Import `i/`
+
+```lyn
+m/imports
+i/sys
+f/main()>U/io{print(sys.base("/tmp/lyn/hello.lyn"))}
+```
+```text
+hello.lyn
+```
+
+## Functions `f/` and `.f/`
+
+```lyn
+m/functions
+f/double(n:I)>I{^n*2}
+.f/triple(n:I)>I{^n*3}
+f/main()>U/io{print(double(4)) print(triple(4))}
+```
+```text
+8
+12
+```
+
+```lyn
+m/pane
+.f/pane(p:I)>S{#p{0>"Explorer"1>"Structure"_>"Pane"}}
+f/main()>U/io{print(pane(0)) print(pane(1)) print(pane(2))}
+```
+```text
+Explorer
+Structure
+Pane
+```
+
+## Return type `>`
+
+```lyn
+m/types
+f/whole()>I{^7}
+f/main()>U/io{print(whole())}
+```
+```text
+7
+```
+
+## Effects `/io`
+
+```lyn
+m/effects
+f/main()>U/io{print("io")}
+```
+```text
+io
+```
+
+## Contracts and `ret`
+
+```lyn
+m/contracts
+f/cap(n:I)>I@pre{n>=0}@post{ret<=100}{?n>100{^100} ^n}
+f/main()>U/io{print(cap(150)) print(cap(50))}
+```
+```text
+100
+50
+```
+
+## Bind and assign `:=` and `=`
+
+```lyn
+m/bind
+f/main()>U/io{n:=0 n=1 print(n)}
+```
+```text
+1
+```
+
+## If and else `?`
+
+```lyn
+m/ifelse
+f/main()>U/io{?1==1{print("yes")}:{print("no")}}
+```
+```text
+yes
+```
+
+## While `@`
+
+```lyn
+m/whileloop
+f/main()>U/io{n:=0 @n<3{n=n+1} print(n)}
+```
+```text
+3
+```
+
+```lyn
+m/control
+f/main()>U/io{n:=0@n<3{n=(n+1)}?n==3{print("looped")}:{print("fail")}}
+```
+```text
+looped
+```
+
+## For `%`
+
+```lyn
+m/forloop
+f/main()>U/io{%x~[1,2,3]{print(x)}}
+```
+```text
+1
+2
+3
+```
+
+## Match `#`
+
+```lyn
+m/matchcase
+f/main()>U/io{
+  n:=2
+  #n{1>{print("one")} _>{print("other")}}
+}
+```
+```text
+other
+```
+
+## Precedence
+
+```lyn
+m/precedence
+f/main()>U/io{
+  print(1+2*3)
+  print((1+2)*3)
+  print(8/2/2)
+  print(2*3+4)
+  print(1<2 and 3<4)
+}
+```
+```text
+7
+9
+2
+10
+true
+```
+
+## `and` and `or` stop early
+
+```lyn
+m/early
+f/left()>B/io{print("L") ^true}
+f/right()>B/io{print("R") ^true}
+f/main()>U/io{
+  print(left() or right())
+  print(right() and false)
+}
+```
+```text
+L
+true
+R
+false
+```
+
+## A name written twice
+
+```lyn
+m/shadow
+f/main()>U/io{
+  n:=1
+  n:=2
+  print(n)
+}
+```
+```text
+2
+```
+
+## `break` and `continue` in a nested loop
+
+```lyn
+m/nested
+f/main()>U/io{
+  i:=0
+  @i<3{
+    i=i+1
+    j:=0
+    @j<3{
+      j=j+1
+      ?j==2{continue}
+      ?i==3{break}
+      print(i*10+j)
+    }
+  }
+}
+```
+```text
+11
+13
+21
+23
+```
+
+## `?` on a Result and on an Option
+
+```lyn
+m/question
+f/half(n:I)>Result[I,S]{?n==0{^Err("zero")} ^Ok(n/2)}
+f/twice(n:I)>Result[I,S]{h:=half(n)? ^Ok(h+h)}
+f/find(n:I)>Option[I]{?n==1{^Some(5)} ^None}
+f/add(n:I)>Option[I]{v:=find(n)? ^Some(v+1)}
+f/main()>U/io{
+  #twice(8){Ok(v)>{print(v)} Err(e)>{print(e)}}
+  #twice(0){Ok(v)>{print(v)} Err(e)>{print(e)}}
+  #add(1){Some(v)>{print(v)} None>{print("none")}}
+  #add(2){Some(v)>{print(v)} None>{print("none")}}
+}
+```
+```text
+8
+zero
+6
+none
+```
+
+## Return `^`
+
+```lyn
+m/returnval
+f/answer()>I{^42}
+f/main()>U/io{print(answer())}
+```
+```text
+42
+```
+
+## Record `r/`
+
+```lyn
+m/records
+r/Point{x:I y:I}
+f/main()>U/io{
+  p:=Point{x:2 y:3}
+  print(p.x+p.y)
+}
+```
+```text
+5
+```
+
+## Enum `e/`
+
+```lyn
+m/enums
+e/Shape{Dot Pt(I) Li(I,S)}
+f/say(s:Shape)>S{
+  #s{
+    Dot>{^"dot"}
+    Pt(n)>{^str_concat("point ",str_int(n))}
+    Li(n,name)>{^str_join([name," ",str_int(n)],"")}
+  }
+}
+f/main()>U/io{
+  print(say(Dot))
+  print(say(Pt(3)))
+  print(say(Li(4,"side")))
+}
+```
+```text
+dot
+point 3
+side 4
+```
+
+## Option: `Some` and `None`
+
+```lyn
+m/options
+f/find(n:I)>Option[I]{
+  ?n==1{^Some(5)}
+  ^None
+}
+f/main()>U/io{
+  #find(1){Some(v)>{print(v)} None>{print("none")}}
+  #find(2){Some(v)>{print(v)} None>{print("none")}}
+}
+```
+```text
+5
+none
+```
+
+## Result: `Ok` and `Err`
+
+```lyn
+m/results
+f/half(n:I)>Result[I,S]{
+  ?n==0{^Err("zero")}
+  ^Ok(n/2)
+}
+f/main()>U/io{
+  #half(8){Ok(v)>{print(v)} Err(e)>{print(e)}}
+  #half(0){Ok(v)>{print(v)} Err(e)>{print(e)}}
+}
+```
+```text
+4
+zero
+```
+
+## Closure `|x|`
+
+```lyn
+m/closures
+f/main()>U/io{
+  double:=|x|x*2
+  print(double(5))
+  add:=|x,y|x+y
+  print(add(2,3))
+}
+```
+```text
+10
+5
+```
+
+## List, Map and Tensor
+
+```lyn
+m/collections
+f/main()>U/io{
+  xs:=[1,2,3]
+  print(len(xs))
+  print(get(xs,1))
+  print(get_or(xs,99,7))
+  m:=map_set(map_new(),"a",7)
+  print(or_else(map_get(m,"a"),0))
+  t:=tensor([1.0,2.0,3.0])
+  print(tensor_get(t,1))
+}
+```
+```text
+3
+2
+7
+7
+2
+```
+
+`get(xs, i)` stops when `i` is not in the list. `get_or(xs, i, other)` gives `other` then.
+
+## Epistemic types: `V`, `Inf` and `Tn`
+
+```lyn
+m/marks
+f/name(s:Tn[S])>Result[V[S,path],S]{
+  ?str_contains(s,"/"){^Err("a path has no slash here")}
+  ^Ok(str_concat("/tmp/",s))
+}
+f/keep(x:Inf[S])>S{^x}
+f/show(x:Tn[S])>U/io{print(x)}
+f/main()>U/io{
+  #name(infer("report-7")){Ok(p)>{print(p)} Err(e)>{print(e)}}
+  #name(infer("a/b")){Ok(p)>{print(p)} Err(e)>{print(e)}}
+  print(keep(infer("guess")))
+  show(infer("outside"))
+}
+```
+```text
+/tmp/report-7
+a path has no slash here
+guess
+outside
+```
+
+A refused text is an `Err`. It is not a path.
+
+## When a contract fails
+
+A failed `@pre` or `@post` ends with `E503`. A function over its `@fuel` ends with `E504`. These runs ended with exit 1:
+
+```text
+lyn: E503: precondition failed in cap (in fn pre.cap) at /tmp/syn1189/pre.lyn:2
+  called from pre.main at /tmp/syn1189/pre.lyn:3
+lyn: E503: postcondition failed in cap (in fn post.cap) at /tmp/syn1189/post.lyn:2
+  called from post.main at /tmp/syn1189/post.lyn:3
+lyn: E504: fuel exhausted (in fn fuel.spin) at /tmp/syn1189/fuel.lyn:2
+  called from fuel.main at /tmp/syn1189/fuel.lyn:3
+```
+
+The calls were `cap(-1)` with `@pre{n>=0}`, `cap(4)` with `@post{ret<=3}`, and `spin(20)` with `@fuel{3}`.
+
+`map_set` leaves the map it was given. `map_get` of the old map printed `Some(0)`, of the new map `Some(1)`, and `map_or` of a missing key printed `9`. There is no `map_del`. `--check` of a call to it ended with `E300: there is no function`.

@@ -1,0 +1,203 @@
+m/contract
+i/sys
+i/csv
+/// The form of data between teams (docs/CONTRACT.md). A contract has one column on each line:
+///   NAME TYPE [LOW..HIGH] [required]       TYPE is I, F, S or B; # begins a note
+/// rows := contract.rows("people.contract","people.csv")   the rows, or the program stops and says where the data breaks it
+
+/// [names, types, lows, highs, required], one place for each column. The program stops on a line it cannot read
+.f/columns(text:S,where:S)>L[L]/io{
+  names:=[]
+  types:=[]
+  lows:=[]
+  highs:=[]
+  need:=[]
+  n:=0
+  %raw~str_split(text,"\n"){
+    n=n+1
+    line:=raw
+    k:=str_find(line,"#")
+    ?k>=0{line=str_slice(line,0,k)}
+    w:=words(line)
+    ?len(w)>0{
+      ?len(w)<2{_r:=sys.fail(str_join([where,":",str_int(n),": a column needs a name and a type"],""))}
+      t:=get(w,1)
+      ?str_contains(" I F S B ",str_join([" ",t," "],""))==false{_r:=sys.fail(str_join([where,":",str_int(n),": ",t," is no type: I, F, S or B"],""))}
+      nm:=get(w,0)
+      ?index(names,nm)>=0{_r:=sys.fail(str_join([where,":",str_int(n),": column ",nm," twice"],""))}
+      lo:=""
+      hi:=""
+      req:="no"
+      i:=2
+      @i<len(w){
+        x:=get(w,i)
+        dd:=str_find(x,"..")
+        ?x=="required"{
+          ?req=="yes"{_r:=sys.fail(str_join([where,":",str_int(n),": required twice"],""))}
+          req="yes"
+        }:{
+          ?dd>0{
+            ?lo!="" or hi!=""{_r:=sys.fail(str_join([where,":",str_int(n),": LOW..HIGH twice"],""))}
+            lo=str_slice(x,0,dd)
+            hi=str_slice(x,dd+2,str_len(x))
+            ?t!="I"{_r:=sys.fail(str_join([where,":",str_int(n),": only I has LOW..HIGH, not ",t],""))}
+            ?whole(lo)==false or whole(hi)==false{_r:=sys.fail(str_join([where,":",str_int(n),": LOW..HIGH needs two whole numbers, not ",x],""))}
+            ?less(hi,lo){_r:=sys.fail(str_join([where,":",str_int(n),": LOW..HIGH is empty: ",x],""))}
+          }:{_r:=sys.fail(str_join([where,":",str_int(n),": ",x," is no rule: LOW..HIGH or required"],""))}
+        }
+        i=i+1
+      }
+      names=push(names,nm)
+      types=push(types,t)
+      lows=push(lows,lo)
+      highs=push(highs,hi)
+      need=push(need,req)
+    }
+  }
+  ?len(names)==0{_r:=sys.fail(str_join([where,": a contract needs at least one column"],""))}
+  ^[names,types,lows,highs,need]
+}
+/// what each column of the contract says, in one line: "age I 0..150 required"
+.f/rule(cols:L[L],i:I)>S{
+  t:=texts(get(cols,1))
+  lo:=texts(get(cols,2))
+  hi:=texts(get(cols,3))
+  req:=texts(get(cols,4))
+  s:=get(t,i)
+  ?get(lo,i)!="" or get(hi,i)!=""{s=str_join([s," ",get(lo,i),"..",get(hi,i)],"")}
+  ?get(req,i)=="yes"{s=str_concat(s," required")}
+  ^s
+}
+.f/texts(xs:L)>L[S]{
+  out:=[]
+  %x~xs{out=push(out,x)}
+  ^out
+}
+/// what in the data breaks the contract, each with its file and line. Columns that the contract does not have are no problem
+.f/problems(contract:S,data:S,where:S)>L[S]/io,ffi{
+  cols:=columns(contract,str_concat(where," contract"))
+  names:=texts(get(cols,0))
+  types:=texts(get(cols,1))
+  lows:=texts(get(cols,2))
+  highs:=texts(get(cols,3))
+  need:=texts(get(cols,4))
+  out:=[]
+  rows:=csv.read(data)
+  ?len(rows)==0{^[str_concat(where,":1: no header")]}
+  head:=texts(get(rows,0))
+  at:=[]
+  %c~names{
+    j:=index(head,c)
+    at=push(at,j)
+    ?j<0{out=push(out,str_join([where,":1: the column ",c," is missing"],""))}
+  }
+  ?len(out)>0{^out}
+  line:=1+breaks(head)
+  ri:=1
+  @ri<len(rows){
+    row:=texts(get(rows,ri))
+    line=line+1
+    here:=str_join([where,":",str_int(line),": "],"")
+    blank:=len(row)==1 and get(row,0)==""
+    ?blank==false{
+      ?len(row)!=len(head){out=push(out,str_join([here,str_int(len(row))," cells, the header has ",str_int(len(head))],""))}:{
+        ci:=0
+        @ci<len(names){
+          v:=get(row,get(at,ci))
+          bad:=wrong(v,get(types,ci),get(lows,ci),get(highs,ci),get(need,ci))
+          ?bad!=""{out=push(out,str_join([here,get(names,ci)," is \"",v,"\": ",bad],""))}
+          ci=ci+1
+        }
+      }
+    }
+    line=line+breaks(row)
+    ri=ri+1
+  }
+  ^out
+}
+/// the rows of data, when they follow the contract. When they do not, the program stops and says where: this is the check at run time
+.f/rows(contract_path:S,data_path:S)>L[L]/io,fs,ffi{
+  _r:=0
+  ?sys.there(contract_path)==false{_r=sys.fail(str_concat("contract: no file ",contract_path))}
+  ?sys.there(data_path)==false{_r=sys.fail(str_concat("contract: no file ",data_path))}
+  data:=read_file(data_path)
+  bad:=problems(read_file(contract_path),data,data_path)
+  ?len(bad)>0{
+    i:=0
+    @i<len(bad){
+      _r=sys.say(str_concat("lyn: contract: ",get(bad,i)))
+      i=i+1
+    }
+    _r=sys.fail(str_join([str_int(len(bad))," of the data break ",contract_path],""))
+  }
+  ^csv.read(data)
+}
+/// the cell of the column name in a row, with the header of the data
+.f/cell(head:L,row:L,name:S)>S/io{
+  j:=index(texts(head),name)
+  ?j<0{_r:=sys.fail(str_concat("contract: no column ",name))}
+  ^get(texts(row),j)
+}
+f/index(xs:L[S],x:S)>I{
+  i:=0
+  @i<len(xs){
+    ?get(xs,i)==x{^i}
+    i=i+1
+  }
+  ^0-1
+}
+/// line ends inside the cells of a row: they move the next line
+f/breaks(row:L[S])>I{
+  n:=0
+  %c~row{n=n+len(str_split(c,"\n"))-1}
+  ^n
+}
+f/words(s:S)>L[S]{
+  out:=[]
+  %w~str_split(str_replace(s,"\t"," ")," "){?w!=""{out=push(out,w)}}
+  ^out
+}
+/// "" when v follows the column; else why not
+f/wrong(v:S,t:S,lo:S,hi:S,req:S)>S{
+  ?v==""{
+    ?req=="yes"{^"it is required"}
+    ^""
+  }
+  ?t=="I" and whole(v)==false{^"not I"}
+  ?t=="F" and decimal(v)==false{^"not F"}
+  ?t=="B" and v!="true" and v!="false"{^"not B: true or false"}
+  ?t=="I"{
+    ?lo!=""{?less(v,lo){^str_concat("below ",lo)}}
+    ?hi!=""{?less(hi,v){^str_concat("above ",hi)}}
+  }
+  ^""
+}
+f/whole(v:S)>B{
+  t:=v
+  ?str_slice(t,0,1)=="-"{t=str_slice(t,1,str_len(t))}
+  ?t==""{^false}
+  i:=0
+  @i<str_len(t){
+    ?str_contains("0123456789",str_slice(t,i,i+1))==false{^false}
+    i=i+1
+  }
+  ^true
+}
+f/decimal(v:S)>B{
+  p:=str_split(v,".")
+  ?len(p)>2{^false}
+  ?whole(get(p,0))==false{^false}
+  ?len(p)==2{
+    f:=get(p,1)
+    ?f=="" or whole(f)==false or str_slice(f,0,1)=="-"{^false}
+  }
+  ^true
+}
+/// a<b, both whole numbers in text
+f/less(a:S,b:S)>B{
+  x:=0
+  y:=0
+  #int(a){Some(v)>{x=v} None>{x=0}}
+  #int(b){Some(v)>{y=v} None>{y=0}}
+  ^x<y
+}

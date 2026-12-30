@@ -1,0 +1,52 @@
+// expect: readme demo: 0 missing
+// #1155: the README demo has to be the output of the commands it names.
+m/readme_demo
+i/proc
+i/sys
+
+f/said(label:S,got:S,want:S,bad:I)>I/io{
+  ?str_contains(got,want)==false{
+    print(str_join(["missing",label,want]," "))
+    ^bad+1
+  }
+  ^bad
+}
+
+f/main()>U/io,fs,ffi{
+  root:=env_get("LYN_ROOT")
+  ?root==""{root=env_get("PWD")}
+  me:=sys.full("/proc/self/exe")
+  bad:=0
+  readme:=read_file(sys.join(root,"docs/art/README.md"))
+  show:=proc.run([me,"--check",sys.join(root,"examples/show.lyn")],[],"",20000)
+  bad=said("show check",get(show,1),"check ok",bad)
+  ran:=proc.run([me,sys.join(root,"examples/show.lyn")],[],"",20000)
+  bad=said("show",get(ran,1),"100",bad)
+  bad=said("show",get(ran,1),"Some(0)",bad)
+  bad=said("show",get(ran,1),"Some(1)",bad)
+  bad=said("show",get(ran,1),"9",bad)
+  pre:=proc.run([me,"--check",sys.join(root,"examples/pre_fail.lyn")],[],"",20000)
+  bad=said("pre check",get(pre,1),"check ok",bad)
+  pre_run:=proc.run([me,sys.join(root,"examples/pre_fail.lyn")],[],"",20000)
+  bad=said("pre",get(pre_run,1),"E503: precondition failed",bad)
+  fuel:=proc.run([me,"--check",sys.join(root,"examples/fuel_fail.lyn")],[],"",20000)
+  bad=said("fuel check",get(fuel,1),"check ok",bad)
+  fuel_run:=proc.run([me,sys.join(root,"examples/fuel_fail.lyn")],[],"",20000)
+  bad=said("fuel",get(fuel_run,1),"E504: fuel exhausted",bad)
+  marks:=proc.run([me,sys.join(root,"examples/marks.lyn")],[],"",20000)
+  bad=said("marks",get(marks,1),"/tmp/report-7",bad)
+  bad=said("marks",get(marks,1),"a path has no slash here",bad)
+  hello:=proc.run([me,sys.join(root,"examples/hello.lyn")],[],"",20000)
+  bad=said("hello",get(hello,1),"hello from lyn",bad)
+  tainted:=proc.run([me,"--check",sys.join(root,"examples/tainted_path.lyn")],[],"",20000)
+  bad=said("tainted",get(tainted,1),"E340",bad)
+  minute:=proc.run([me,sys.join(root,"examples/first_minute.lyn")],[],"",20000)
+  bad=said("minute",get(minute,1),"/tmp/notes",bad)
+  bad=said("minute",get(minute,1),"ok",bad)
+  bad=said("readme gif",readme,"](check.gif)",bad)
+  ?str_contains(readme,"four commands"){bad=bad+1 print("demo still says four commands")}
+  ?str_contains(readme,"examples/fuel_fail.lyn"){bad=bad+1 print("demo still shows fuel_fail")}
+  ?str_contains(readme,"examples/marks.lyn"){bad=bad+1 print("demo still shows marks")}
+  ?str_contains(readme,"610528"){bad=bad+1 print("demo still shows the binary size")}
+  print(str_join(["readme demo:",str_int(bad),"missing"]," "))
+}
