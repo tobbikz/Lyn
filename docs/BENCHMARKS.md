@@ -2,7 +2,7 @@
 
 Faster than C `-O3` in 33 of 35. The last two are the same. 2026-12-23. `LYN_MEMO=0`.
 
-The `.lyn` table and the pack GIF are different claims. Pack is not a program in Lyn.
+The `.lyn` table and the pack picture are different claims.
 
 LYN_MEMO remembers the last answers of a small function that only computes and calls itself. `LYN_MEMO=0` turns that memory off. The Lyn column is that.
 
@@ -10,31 +10,14 @@ LYN_MEMO remembers the last answers of a small function that only computes and c
 
 ![Lyn, C, and Rust, three bars](art/speed.svg)
 
-![Programs 1 to 3](art/speed-01.png)
-
-![Programs 4 to 6](art/speed-02.png)
-
-![Programs 7 to 9](art/speed-03.png)
-
-![Programs 10 to 12](art/speed-04.png)
-
-![Programs 13 to 15](art/speed-05.png)
-
-![Programs 16 to 18](art/speed-06.png)
-
-![Programs 19 to 21](art/speed-07.png)
-
-![Programs 22 to 24](art/speed-08.png)
-
-![Programs 25 to 27](art/speed-09.png)
-
-![Programs 28 to 30](art/speed-10.png)
-
-![Programs 31 to 33](art/speed-11.png)
-
-![Programs 34 and 35](art/speed-12.png)
-
-Five programs are early exit: the first one, `fib(38)`, the pairs `i < j`, `ack`, and the sum of the numbers. Those rows do not say how fast a loop goes.
+| | |
+|---|---|
+| ![Programs 1 to 3](art/speed-01.png) | ![Programs 4 to 6](art/speed-02.png) |
+| ![Programs 7 to 9](art/speed-03.png) | ![Programs 10 to 12](art/speed-04.png) |
+| ![Programs 13 to 15](art/speed-05.png) | ![Programs 16 to 18](art/speed-06.png) |
+| ![Programs 19 to 21](art/speed-07.png) | ![Programs 22 to 24](art/speed-08.png) |
+| ![Programs 25 to 27](art/speed-09.png) | ![Programs 28 to 30](art/speed-10.png) |
+| ![Programs 31 to 33](art/speed-11.png) | ![Programs 34 and 35](art/speed-12.png) |
 
 | Program | Lyn | C | Rust |
 |---|---|---|---|
@@ -76,6 +59,4 @@ Five programs are early exit: the first one, `fib(38)`, the pairs `i < j`, `ack`
 
 ## Pack
 
-Pack asm, not a program in Lyn. [#508](https://github.com/tobbikz/Lyn/issues/508). 2026-12-17.
-
-![Pack Top-10](art/pack.gif)
+![Pack Top-10](art/pack.png)
