@@ -1,0 +1,5 @@
+m/helpex
+i/examples
+/// The example of one command (#1033). lyn help uses this because tools/cmd/examples.lyn is the document command, and i/examples beside help is that file.
+
+.f/line(name:S)>S{^examples.line(name)}

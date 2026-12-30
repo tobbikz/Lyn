@@ -103,6 +103,9 @@ lyn: E340: `write_file` takes a path, and here it gets what `read_file` brings f
 - [Conf](docs/CONF.md): a configuration checked like code.
 - [Review](docs/REVIEW.md): what a change means.
 - [Save](docs/SAVE.md): a save that keeps a version.
+- [Examples](docs/EXAMPLES.md): the programs of the documents.
+- [Diff](docs/DIFF.md): two versions of one function.
+- [Audit](docs/AUDIT.md): what a program trusts.
 - [Source](docs/SOURCE.md): a program read as text.
 - [Assembly](docs/ASSEMBLY.md): which assembly moves to Lyn and which stays.
 - [Vote](docs/VOTE.md): a value that several sources agree on.

@@ -171,3 +171,8 @@ f/holds()>B/io,ffi{
 
 /// the private descriptor that hold keeps
 .f/log_fd()>I{^3}
+
+/// lyn diff: the same allow list as hold. 0 when the filter is in. On failure hold ends the process.
+.f/watch()>I/io,ffi{
+  ^hold()
+}

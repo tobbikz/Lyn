@@ -31,7 +31,8 @@ f/main()>U/io,fs{
   lyn:=sys.full("/proc/self/exe")
   ok:=proc.run([lyn,"--check",file],[],"",60000)
   ?get(ok,0)!="0"{_r=sys.fail(str_concat("shrink: lyn --check does not take FILE as it is: ",str_trim(get(ok,1))))}
-  work:=sys.own_tmp("lyn_shrink")
+  work:=sys.join(sys.own_tmp("lyn_shrink"),str_int(sys.pid()))
+  _made:=sys.mkdirs(work)
   box:=sys.join(work,"box")
   _k:=sys.mkdir(box)
   %old~sys.names_in(box){_g:=sys.unlink(sys.below(box,old))}

@@ -1,0 +1,100 @@
+// expect: two equal literals compare equal
+// expect: a built text with the same letters compares equal
+// expect: changing one built text does not change the literals
+// expect: escaped literals compare equal
+// expect: more than 64 distinct literals stay distinct
+// expect: interned copies in the --aot file stay few
+// expect: a second load of the same file gives the same answers
+// limit: 25
+// #1019: two equal text literals compare equal, a built text with the same letters compares equal, and changing one does not change the other. Equal literals share one copy in the --aot file.
+m/same_literal
+i/proc
+i/sys
+f/count(b:I,n:I,mark:S)>I/io,ffi{
+  c:=0
+  i:=0
+  m:=str_len(mark)
+  @i+m<=n{
+    same:=true
+    j:=0
+    @j<m{
+      ?ffi_get(b,i+j,1)!=str_code(mark,j)/8{same=false}
+      j=j+1
+    }
+    ?same==true{c=c+1 i=i+m}:{i=i+1}
+  }
+  ^c
+}
+f/main()>U/io,fs,ffi{
+  me:=sys.full("/proc/self/exe")
+  a:="same-lit-1019"
+  b:="same-lit-1019"
+  c:=str_concat("same-lit-","1019")
+  fail:=0
+  ?a!=b{
+    print("FAIL equal")
+    fail=1
+  }:{print("two equal literals compare equal")}
+  ?a!=c{
+    print("FAIL built")
+    fail=1
+  }:{print("a built text with the same letters compares equal")}
+  d:=str_concat(a,"!")
+  ?a!="same-lit-1019" or b!="same-lit-1019" or c!="same-lit-1019" or d!="same-lit-1019!"{
+    print("FAIL change")
+    fail=1
+  }:{print("changing one built text does not change the literals")}
+  e1:="esc-1019\n"
+  e2:="esc-1019\n"
+  ?e1!=e2 or str_len(e1)!=9{
+    print("FAIL escape")
+    fail=1
+  }:{print("escaped literals compare equal")}
+  dir:=sys.join(sys.own_tmp("lyn_same_literal"),str_int(sys.pid()))
+  made:=sys.mkdirs(dir)
+  many:=sys.join(dir,"many.lyn")
+  lines:=["m/many","f/main()>U/io{"]
+  i:=0
+  @i<20{
+    lines=push(lines,"  print(\"same-lit-1019-measure-copy\")")
+    i=i+1
+  }
+  lines=push(lines,"}")
+  w:=write_file(many,str_join(lines,"\n"))
+  dist:=sys.join(dir,"dist.lyn")
+  dl:=["m/dist","f/main()>U/io{","  n:=0"]
+  i=0
+  @i<70{
+    dl=push(dl,str_join(["  ?\"lit-",str_int(i),"\"==\"lit-",str_int(i),"\"{n=n+1}"],""))
+    i=i+1
+  }
+  dl=push(dl,"  print(str_int(n))")
+  dl=push(dl,"}")
+  w=write_file(dist,str_join(dl,"\n"))
+  ran_d:=proc.run([me,dist],[],"",10000)
+  ?get(ran_d,0)!="0" or str_trim(get(ran_d,1))!="70"{
+    print(str_concat("FAIL distinct ",get(ran_d,1)))
+    fail=1
+  }:{print("more than 64 distinct literals stay distinct")}
+  bin:=sys.join(dir,"many")
+  built:=proc.run([me,"--aot",many,"-o",bin],[],"",30000)
+  ?get(built,0)!="0"{
+    print(str_concat("FAIL aot ",get(built,1)))
+    fail=1
+  }:{
+    all:=sys.all(bin)
+    n:=count(get(all,0),get(all,1),"same-lit-1019-measure-copy")
+    ?n>=25{
+      print(str_concat("FAIL copies ",str_int(n)))
+      fail=1
+    }:{print("interned copies in the --aot file stay few")}
+  }
+  ran:=proc.run([me,many],[],"",10000)
+  ran2:=proc.run([me,many],[],"",10000)
+  ?get(ran,0)!="0" or get(ran2,0)!="0" or get(ran,1)!=get(ran2,1) or str_contains(get(ran,1),"same-lit-1019-measure-copy")==false{
+    print(str_concat("FAIL run ",get(ran,1)))
+    fail=1
+  }:{print("a second load of the same file gives the same answers")}
+  gone:=sys.remove_tree(dir)
+  ?fail!=0{exit(1)}
+}

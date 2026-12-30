@@ -1,0 +1,84 @@
+// expect: text lists ffi with the C symbol getpid
+// expect: text lists the verifier path_of
+// expect: text lists @pre and @fuel
+// expect: text lists main effects
+// expect: text lists sys permissions from effects used
+// expect: json parses and holds file, line and what
+// expect: a contract in a comment is ignored
+// expect: an unresolved import is named
+// expect: missing file refused
+// limit: 20
+// #848: lyn audit lists FFI uses, verification points, run-time contracts, effects of main, and dependency permissions, as text and as JSON, following imports.
+m/audit_one
+i/proc
+i/sys
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.join(sys.own_tmp("lyn_audit_one"),str_int(sys.pid()))
+  made:=sys.mkdirs(d)
+  p:=sys.join(d,"one.lyn")
+  cmt:=sys.join(d,"cmt.lyn")
+  missm:=sys.join(d,"missm.lyn")
+  w:=write_file(p,"m/one\ni/sys\nf/path_of(s:S)>V[S,path]{\n  assert(str_contains(s,\"/\")==false)\n  ^s\n}\nf/answer(n:I)>I@pre{n>=0}@fuel{8}{\n  ^n\n}\nf/main()>U/io,fs,ffi{\n  p:=path_of(\"note\")\n  n:=ffi_call(ffi_sym(0,\"getpid\"),[])\n  print(str_int(answer(n)))\n  print(p)\n}\n")
+  w=write_file(cmt,"m/cmt\nf/main()>U/io{\n  // @pre{n>=0} is a comment\n  print(\"ok\")\n}\n")
+  w=write_file(missm,"m/missm\ni/no_such_mod\nf/main()>U/io{print(\"x\")}\n")
+  fail:=0
+  t:=proc.run([me,"audit",p],[],"",15000)
+  s:=get(t,1)
+  ?get(t,0)!="0" or str_contains(s,"ffi:")==false or str_contains(s,"getpid")==false{
+    print(str_concat("FAIL ffi ",s))
+    fail=1
+  }:{print("text lists ffi with the C symbol getpid")}
+  ?str_contains(s,"path_of")==false{
+    print(str_concat("FAIL verify ",s))
+    fail=1
+  }:{print("text lists the verifier path_of")}
+  ?str_contains(s,"@pre")==false or str_contains(s,"@fuel")==false{
+    print(str_concat("FAIL contracts ",s))
+    fail=1
+  }:{print("text lists @pre and @fuel")}
+  ?str_contains(s,"effects: io,fs,ffi")==false{
+    print(str_concat("FAIL effects ",s))
+    fail=1
+  }:{print("text lists main effects")}
+  ?str_contains(s,"permissions: sys")==false{
+    print(str_concat("FAIL permissions ",s))
+    fail=1
+  }:{print("text lists sys permissions from effects used")}
+  ?str_contains(s,"std/sys.lyn")==true and str_contains(s,"ffi_mem")==true{
+    print(str_concat("FAIL dumped std ffi ",s))
+    fail=1
+  }
+  j:=proc.run([me,"audit","--json",p],[],"",15000)
+  js:=str_trim(get(j,1))
+  parsed:=json_stringify(json_parse(js))
+  ?str_contains(parsed,"getpid")==false{
+    print(str_concat("FAIL json parse ",parsed))
+    fail=1
+  }
+  ?get(j,0)!="0" or str_contains(js,"\t")==true{
+    print(str_concat("FAIL json raw ",js))
+    fail=1
+  }
+  ?str_contains(js,"\"file\":")==false or str_contains(js,"\"line\":")==false or str_contains(js,"\"what\":")==false or str_contains(js,"getpid")==false{
+    print(str_concat("FAIL json fields ",js))
+    fail=1
+  }:{print("json parses and holds file, line and what")}
+  c:=proc.run([me,"audit",cmt],[],"",15000)
+  ?str_contains(get(c,1),"contracts: -")==false{
+    print(str_concat("FAIL comment contract ",get(c,1)))
+    fail=1
+  }:{print("a contract in a comment is ignored")}
+  u:=proc.run([me,"audit",missm],[],"",15000)
+  ?str_contains(get(u,1),"unresolved:")==false or str_contains(get(u,1),"no_such_mod")==false{
+    print(str_concat("FAIL unresolved ",get(u,1)))
+    fail=1
+  }:{print("an unresolved import is named")}
+  miss:=proc.run([me,"audit",sys.join(d,"no.lyn")],[],"",5000)
+  ?get(miss,0)=="0"{
+    print("FAIL missing")
+    fail=1
+  }:{print("missing file refused")}
+  gone:=sys.remove_tree(d)
+  ?fail!=0{exit(1)}
+}

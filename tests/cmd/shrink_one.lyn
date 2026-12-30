@@ -7,14 +7,16 @@ i/proc
 i/sys
 f/main()>U/io,fs{
   lyn:=sys.full("/proc/self/exe")
-  d:=sys.own_tmp("lyn_shrink_one")
+  d:=sys.join(sys.own_tmp("lyn_shrink_one"),str_int(sys.pid()))
+  made:=sys.mkdirs(d)
   app:=sys.join(d,"app.lyn")
   text:="m/app\ni/sys\nf/save(n:I,p:S)>I/io,fs,net{\n  ?n>5{_w:=write_file(p,\"big\")}\n  print(str_int(n))\n  ^n\n}\n.f/twice(n:I,p:S)>I/io,fs,net{\n  ^save(n,p)*2\n}\n.f/quiet(n:I)>I/io{^n+1}\n"
   _w:=write_file(app,text)
+  outp:=sys.join(d,"out.txt")
   small:=sys.join(d,"small_test.lyn")
-  _w=write_file(small,"m/small_test\ni/app\nf/main()>U/io,fs,net{\n  print(str_int(app.twice(2,\"/tmp/lyn_shrink_one_out.txt\")))\n}\n")
+  _w=write_file(small,str_join(["m/small_test\ni/app\nf/main()>U/io,fs,net{\n  print(str_int(app.twice(2,\"",outp,"\")))\n}\n"],""))
   big:=sys.join(d,"big_test.lyn")
-  _w=write_file(big,"m/big_test\ni/app\nf/main()>U/io,fs,net{\n  print(str_int(app.twice(9,\"/tmp/lyn_shrink_one_out.txt\")))\n}\n")
+  _w=write_file(big,str_join(["m/big_test\ni/app\nf/main()>U/io,fs,net{\n  print(str_int(app.twice(9,\"",outp,"\")))\n}\n"],""))
   bad:=0
   got:=proc.run([lyn,"shrink",app,small],[],"",60000)
   s:=get(got,1)
