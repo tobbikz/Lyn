@@ -12,7 +12,7 @@
 // The compile diagram sat on the README. It belongs on docs/core/README.md, which already says what runs.
 // #1169: the start page carried a long Install. It has one short section for Linux, one for Windows, and macOS as planned.
 // Compile & run and Layout sat on the README. They belong on docs/core/README.md.
-// What ships, the clone commands, the vault list, and Performance sat on the README.
+// #1171: What ships, the clone commands, the vault list, and Performance sat on the README.
 // What ships belongs on Core. The vault list is not for a clone. Performance belongs on docs/BENCHMARKS.md.
 m/readme_opening
 i/proc

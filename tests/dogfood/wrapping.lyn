@@ -7,7 +7,7 @@
 // expect: in a hot loop: E513 at hot.lyn:6
 // expect: a text: E319: `wrapping_add` takes I or B as argument 1, and here it gets S
 // expect: docs/core/README.md names wrapping_add wrapping_sub wrapping_mul: true
-// #856: wrapping_add, wrapping_sub and wrapping_mul wrap at 64 bits, in the evaluator, the JIT and the optimizer (the hot loops); a normal
+// #856 #1171: wrapping_add, wrapping_sub and wrapping_mul wrap at 64 bits, in the evaluator, the JIT and the optimizer (the hot loops); a normal
 // + - * of the same values still stops with E513. The numbers are those of Python, mod 2^64.
 m/wrapping
 i/proc
