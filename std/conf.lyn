@@ -321,10 +321,16 @@ f/oktype(t:S)>B{^t=="I" or t=="F" or t=="S" or t=="B"}
       }
     }
   }
+  at_end:=last
+  ?text==""{at_end=1}:{
+    pieces:=str_split(text,"\n")
+    ?len(pieces)>0 and get(pieces,len(pieces)-1)==""{at_end=len(pieces)-1}
+    ?at_end<1{at_end=1}
+  }
   j:=0
   @j<len(names){
     ?get(need,j)=="yes" and index(seen,get(names,j))<0 and get(defs,j)==""{
-      out=push(out,str_join([file,":",str_int(last+1),": ",get(names,j)," is required and ",file," does not have it"],""))
+      out=push(out,str_join([file,":",str_int(at_end),": ",get(names,j)," is required and ",file," does not have it"],""))
     }
     j=j+1
   }

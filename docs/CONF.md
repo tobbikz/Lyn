@@ -46,7 +46,26 @@ app.conf:3: token is [secret]: shorter than 12 letters
 conf: 2 mistakes
 ```
 
-- A missing field names the conf file and a line after its last one.
+A missing field names the conf file and the last real line of that file, or line 1 when the file is empty:
+
+```
+$ lyn conf app.lyn
+app.conf:2: name is required and app.conf does not have it
+app.conf:2: token is required and app.conf does not have it
+conf: 2 mistakes
+```
+
+An empty file names line 1:
+
+```
+$ lyn conf app.lyn
+app.conf:1: name is required and app.conf does not have it
+app.conf:1: port is required and app.conf does not have it
+app.conf:1: token is required and app.conf does not have it
+conf: 3 mistakes
+```
+
+- A missing field names the conf file and the last real line of that file, or line 1 when the file is empty.
 - A name that is not known gives the closest one that exists: the fewest letters to change, put or take.
 - A secret is never shown: its value is `[secret]`. A line that looks like a value, as a base64 secret with `=`, is shown as `[value]`.
 - A malformed `/// @conf` note is an error.

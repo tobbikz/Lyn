@@ -10,6 +10,7 @@
 // expect: a malformed note is an error
 // expect: a line that looks like a value is hidden
 // expect: a missing field names the conf file and a line
+// expect: a missing field names a line that is in the file
 // expect: load reads every note
 // expect: typed accessors give the values
 // expect: a rule on one field of a line stays on that field
@@ -17,7 +18,7 @@
 // expect: reload of two notes keeps the last good one
 // limit: 60
 // #976: the form is a record with rules. --check checks the file. ratio:F 0..1 accepted 99. secrte printed the secret.
-// Last good was a file of secrets. load saw only the first note.
+// Last good was a file of secrets. load saw only the first note. A missing field named a line past the end of the file.
 m/conf_one
 i/proc
 i/sys
@@ -103,10 +104,22 @@ f/main()>U/io,fs{
   hv:=get(proc.run([lyn,"conf",prog],[],"",10000),1)
   ?str_contains(hv,"YWJjZGVm")==false and (str_contains(hv,"[value]") or str_contains(hv,"not known")){print("a line that looks like a value is hidden")}
   ?str_contains(hv,"YWJjZGVm"){bad=fail("base64",hv)}
-  w=write_file(file,"name = web\ntoken = s3cr3t-value-976\n")
+  w=write_file(file,"port = 8080\nratio = 0.5\n")
   mf:=get(proc.run([lyn,"conf",prog],[],"",10000),1)
-  ?str_contains(mf,"app.conf:")==false or str_contains(mf,"port is required")==false{bad=fail("missing",mf)}
-  ?str_contains(mf,"port is required"){print("a missing field names the conf file and a line")}
+  ?str_contains(mf,"app.conf:")==false or str_contains(mf,"token is required")==false{bad=fail("missing",mf)}
+  ?str_contains(mf,"token is required"){print("a missing field names the conf file and a line")}
+  nlines:=2
+  past:=false
+  i:=nlines+1
+  @i<nlines+8{
+    ?str_contains(mf,str_join(["app.conf:",str_int(i),":"],"")){past=true}
+    i=i+1
+  }
+  ?past or str_contains(mf,"app.conf:2: token is required")==false{bad=fail("past end",mf)}
+  ?past==false and str_contains(mf,"app.conf:2: token is required"){print("a missing field names a line that is in the file")}
+  w=write_file(file,"")
+  ef:=get(proc.run([lyn,"conf",prog],[],"",10000),1)
+  ?str_contains(ef,"app.conf:1:")==false or str_contains(ef,"token is required")==false{bad=fail("empty",ef)}
   two:=sys.join(d,"two.lyn")
   w=write_file(two,"m/two\ni/conf\nr/A{ x:S }\nr/B{ y:S }\n/// @conf a.conf A\n/// @conf b.conf B\nf/main()>U/io,fs{\n  c:=conf.load(\"two.lyn\")\n  print(conf.text(c,\"x\"))\n  print(conf.text(c,\"y\"))\n}\n")
   w=write_file(sys.join(d,"a.conf"),"x = one\n")
