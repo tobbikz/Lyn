@@ -1,0 +1,370 @@
+m/audit
+i/sys
+i/source
+/// audit [--json] FILE     FFI uses, verification points, run-time contracts, effects of main, and dependency permissions, following what main reaches
+/// Each finding is one line. A std module is one summary. --json is one object of {file,line,what} lists. The root of this binary is found without LYN_ROOT.
+f/ok_path(p:S)>V[S,path]{
+  assert(p!="" and str_contains(p,"/../")==false and str_contains(p,"\n")==false)
+  ^p
+}
+f/lyn_root()>S/io{
+  p:=sys.dir(sys.full("/proc/self/exe"))
+  i:=0
+  @i<12{
+    ?sys.there(sys.join(p,"std/sys.lyn")){^p}
+    up:=sys.dir(p)
+    ?up==p{^p}
+    p=up
+    i=i+1
+  }
+  ^p
+}
+f/starts(s:S,p:S)>B{^str_find(s,p)==0}
+f/has(xs:L[S],x:S)>B{
+  %y~xs{?y==x{^true}}
+  ^false
+}
+f/add(xs:L[S],x:S)>L[S]{
+  ?x=="" or has(xs,x){^xs}
+  ^push(xs,x)
+}
+f/imports(text:S)>L[S]{
+  out:=[]
+  %line~str_split(text,"\n"){
+    t:=str_trim(source.code(line))
+    ?starts(t,"i/"){
+      n:=str_trim(str_slice(t,2,str_len(t)))
+      ?n!="" and has(out,n)==false{out=push(out,n)}
+    }
+  }
+  ^out
+}
+f/mod_file(here:S,name:S)>S/io{
+  ?str_contains(name,"/") or str_contains(name,"."){^""}
+  beside:=sys.join(sys.folder(here),str_concat(name,".lyn"))
+  ?here!="" and sys.there(beside){^beside}
+  root:=lyn_root()
+  std:=sys.join(sys.join(root,"std"),str_concat(name,".lyn"))
+  ?sys.there(std){^std}
+  lang:=sys.join(sys.join(sys.join(root,"src"),"lang"),str_concat(name,".lyn"))
+  ?sys.there(lang){^lang}
+  ^""
+}
+f/is_std(path:S)>B/io{
+  root:=lyn_root()
+  ^starts(path,str_concat(sys.join(root,"std"),"/")) or starts(path,str_concat(sys.join(sys.join(root,"src"),"lang"),"/"))
+}
+f/csym(line:S)>S{
+  a:=str_find(line,"ffi_sym(")
+  ?a<0{^""}
+  rest:=str_slice(line,a,str_len(line))
+  q:=str_find(rest,"\"")
+  ?q<0{^""}
+  rest=str_slice(rest,q+1,str_len(rest))
+  e:=str_find(rest,"\"")
+  ?e<0{^""}
+  ^str_slice(rest,0,e)
+}
+f/finding(file:S,line:I,what:S)>S{
+  ^str_join([file,"\t",str_int(line),"\t",what],"")
+}
+f/show_one(x:S)>S{
+  p:=str_split(x,"\t")
+  ?len(p)>=3{^str_join([get(p,0),":",get(p,1)," ",get(p,2)],"")}
+  ^x
+}
+f/as_obj(x:S)>M{
+  p:=str_split(x,"\t")
+  m:=map_new()
+  ?len(p)>=3{
+    m=map_set(m,"file",get(p,0))
+    m=map_set(m,"line",sys.int_or(get(p,1),0))
+    m=map_set(m,"what",get(p,2))
+  }:{
+    m=map_set(m,"file","")
+    m=map_set(m,"line",0)
+    m=map_set(m,"what",x)
+  }
+  ^m
+}
+f/objs(xs:L[S])>L{
+  out:=[]
+  %x~xs{out=push(out,as_obj(x))}
+  ^out
+}
+f/callees(text:S,name:S)>L[S]{
+  g:=source.graph(text)
+  %row~g{
+    p:=str_split(row,"\t")
+    ?get(p,0)==name{
+      ?len(p)<2 or get(p,1)==""{^[]}
+      ^str_split(get(p,1),",")
+    }
+  }
+  ^[]
+}
+f/mod_calls(text:S,name:S)>L[S]{
+  fns:=source.functions(text)
+  f:=source.find(fns,name)
+  ?f==""{^[]}
+  lines:=str_split(text,"\n")
+  out:=[]
+  i:=source.fn_first(f)-1
+  @i<source.fn_last(f) and i<len(lines){
+    cl:=source.code(get(lines,i))
+    ?i==source.fn_first(f)-1{cl=source.after_head(cl)}
+    %c~source.calls(cl){
+      n:=source.call_name(c)
+      ?has(out,n)==false{out=push(out,n)}
+    }
+    i=i+1
+  }
+  ^out
+}
+f/reach_local(text:S,seeds:L[S])>L[S]{
+  seen:=[]
+  todo:=[]
+  %s~seeds{todo=push(todo,s)}
+  @len(todo)>0{
+    n:=get(todo,0)
+    todo=list_slice(todo,1,len(todo))
+    ?has(seen,n)==false and source.find(source.functions(text),n)!=""{
+      seen=push(seen,n)
+      %c~callees(text,n){?has(seen,c)==false{todo=push(todo,c)}}
+    }
+  }
+  ^seen
+}
+f/used_effects(text:S,names:L[S])>L[S]{
+  out:=[]
+  fns:=source.functions(text)
+  %n~names{
+    f:=source.find(fns,n)
+    ?f!=""{
+      %e~source.fn_effects(f){?has(out,e)==false{out=push(out,e)}}
+    }
+  }
+  ^out
+}
+f/head_contracts(path:S,text:S)>L[S]{
+  out:=[]
+  lines:=str_split(text,"\n")
+  i:=0
+  @i<len(lines){
+    raw:=get(lines,i)
+    cl:=source.code(raw)
+    t:=str_trim(cl)
+    ?starts(t,"f/") or starts(t,".f/"){
+      buf:=cl
+      @str_contains(buf,"{")==false and i+1<len(lines){
+        i=i+1
+        buf=str_concat(buf,source.code(get(lines,i)))
+      }
+      ?str_contains(buf,"@pre") or str_contains(buf,"@post") or str_contains(buf,"@fuel"){
+        what:="@pre"
+        ?str_contains(buf,"@post") and str_contains(buf,"@pre")==false{what="@post"}
+        ?str_contains(buf,"@fuel") and str_contains(buf,"@pre")==false and str_contains(buf,"@post")==false{what="@fuel"}
+        ?str_contains(buf,"@pre") and str_contains(buf,"@fuel"){what="@pre @fuel"}
+        ?str_contains(buf,"@post") and str_contains(buf,"@fuel") and str_contains(buf,"@pre")==false{what="@post @fuel"}
+        ?str_contains(buf,"@pre") and str_contains(buf,"@post") and str_contains(buf,"@fuel")==false{what="@pre @post"}
+        ?str_contains(buf,"@pre") and str_contains(buf,"@post") and str_contains(buf,"@fuel"){what="@pre @post @fuel"}
+        out=add(out,finding(path,i+1,what))
+      }
+    }
+    i=i+1
+  }
+  ^out
+}
+f/body_contracts(path:S,text:S)>L[S]{
+  out:=[]
+  lines:=str_split(text,"\n")
+  i:=0
+  @i<len(lines){
+    cl:=source.code(get(lines,i))
+    t:=str_trim(cl)
+    ?(starts(t,"f/") or starts(t,".f/"))==false and (starts(t,"@pre") or starts(t,"@post") or starts(t,"@fuel") or str_contains(t,"@pre{") or str_contains(t,"@post{") or str_contains(t,"@fuel{")){
+      what:="@pre"
+      ?str_contains(t,"@post") and str_contains(t,"@pre")==false{what="@post"}
+      ?str_contains(t,"@fuel") and str_contains(t,"@pre")==false and str_contains(t,"@post")==false{what="@fuel"}
+      out=add(out,finding(path,i+1,what))
+    }
+    i=i+1
+  }
+  ^out
+}
+f/walk_reach(path:S,seeds:L[S],seen:L[S],ffi:L[S],ver:L[S],con:L[S],dep:L[S],unres:L[S])>L/io,fs{
+  ?has(seen,path){^[seen,ffi,ver,con,dep,unres]}
+  seen=push(seen,path)
+  text:=read_file(ok_path(path))
+  names:=reach_local(text,seeds)
+  ?len(names)==0 and has(seeds,"main") and source.find(source.functions(text),"main")!=""{
+    names=reach_local(text,["main"])
+  }
+  lines:=str_split(text,"\n")
+  fns:=source.functions(text)
+  std:=is_std(path)
+  syms:=[]
+  i:=0
+  @i<len(lines){
+    owner:=source.owner(fns,i+1)
+    ?len(names)>0 and (owner=="" or has(names,owner)){
+      raw:=get(lines,i)
+      cl:=source.code(raw)
+      ?owner!=""{
+        hf:=source.find(fns,owner)
+        ?hf!="" and i+1==source.fn_first(hf){cl=source.after_head(cl)}
+      }
+      %c~source.calls(cl){
+        n:=source.call_name(c)
+        ?starts(n,"ffi_"){
+          what:=n
+          sy:=csym(raw)
+          ?sy!=""{what=str_join([n," ",sy],"")}
+          ?sy!="" and has(syms,sy)==false{syms=push(syms,sy)}
+          ?std==false{ffi=add(ffi,finding(path,i+1,what))}
+        }
+        ?n=="verify_gate" and std==false{ver=add(ver,finding(path,i+1,"verify_gate"))}
+      }
+    }
+    i=i+1
+  }
+  ?std and len(names)>0{
+    ?len(syms)>0{ffi=add(ffi,finding(path,1,str_join(["std ",str_join(syms,", ")],"")))}:{
+      ffi=add(ffi,finding(path,1,"std module"))
+    }
+  }
+  %n~names{
+    f:=source.find(fns,n)
+    ?f!="" and source.fn_verifier(f) and std==false{
+      ver=add(ver,finding(path,source.fn_first(f),str_join([n," ",source.fn_returns(f)],"")))
+    }
+  }
+  ?std==false{
+    %x~head_contracts(path,text){con=add(con,x)}
+    %x~body_contracts(path,text){con=add(con,x)}
+  }
+  next:=[]
+  %n~names{
+    %c~mod_calls(text,n){
+      dot:=str_find(c,".")
+      ?dot>0{
+        mod:=str_slice(c,0,dot)
+        fname:=str_slice(c,dot+1,str_len(c))
+        ?has(imports(text),mod){
+          pair:=str_join([mod,"\t",fname],"")
+          ?has(next,pair)==false{next=push(next,pair)}
+        }
+      }
+    }
+  }
+  %name~imports(text){
+    other:=mod_file(path,name)
+    ?other==""{unres=add(unres,str_join([path,": ",name],""))}
+  }
+  %pair~next{
+    p:=str_split(pair,"\t")
+    other:=mod_file(path,get(p,0))
+    ?other!=""{
+      ot:=read_file(ok_path(other))
+      seeds2:=[get(p,1)]
+      got:=walk_reach(other,seeds2,seen,ffi,ver,con,dep,unres)
+      seen=get(got,0)
+      ffi=get(got,1)
+      ver=get(got,2)
+      con=get(got,3)
+      dep=get(got,4)
+      unres=get(got,5)
+      reached:=reach_local(ot,seeds2)
+      ef:=used_effects(ot,reached)
+      perm:=str_join([get(p,0)," ",str_join(ef,",")],"")
+      dep=add(dep,perm)
+    }
+  }
+  %name~imports(text){
+    other:=mod_file(path,name)
+    ?other!=""{
+      used:=false
+      %pair~next{?starts(pair,str_concat(name,"\t")){used=true}}
+      ?used==false{
+        ot:=read_file(ok_path(other))
+        got:=walk_reach(other,["main"],seen,ffi,ver,con,dep,unres)
+        seen=get(got,0)
+        ffi=get(got,1)
+        ver=get(got,2)
+        con=get(got,3)
+        dep=get(got,4)
+        unres=get(got,5)
+        reached:=reach_local(ot,source.functions(ot))
+        ?source.find(source.functions(ot),"main")!=""{reached=reach_local(ot,["main"])}
+        ef:=[]
+        %f~source.functions(ot){
+          %e~source.fn_effects(f){?has(ef,e)==false{ef=push(ef,e)}}
+        }
+        perm:=str_join([name," ",str_join(ef,",")],"")
+        dep=add(dep,perm)
+      }
+    }
+  }
+  ^[seen,ffi,ver,con,dep,unres]
+}
+f/main()>U/io,fs{
+  r:=0
+  p:=args()
+  json:=false
+  rest:=[]
+  %w~p{
+    ?w=="--json"{json=true}:{
+      ?str_find(w,"-")==0{r=sys.fail(str_concat("audit: unknown option ",w))}
+      rest=push(rest,w)
+    }
+  }
+  ?len(rest)!=1{r=sys.fail("audit [--json] FILE")}
+  given:=get(rest,0)
+  path:=sys.full(given)
+  ?sys.there(path)==false{r=sys.fail(str_concat("audit: ",given))}
+  text:=read_file(ok_path(path))
+  seeds:=["main"]
+  ?source.find(source.functions(text),"main")==""{
+    seeds=[]
+    %f~source.functions(text){seeds=push(seeds,source.fn_name(f))}
+  }
+  got:=walk_reach(path,seeds,[],[],[],[],[],[])
+  ffi:=[]
+  ver:=[]
+  con:=[]
+  dep:=[]
+  unres:=[]
+  %x~get(got,1){ffi=push(ffi,str_replace(x,path,given))}
+  %x~get(got,2){ver=push(ver,str_replace(x,path,given))}
+  %x~get(got,3){con=push(con,str_replace(x,path,given))}
+  %x~get(got,4){dep=push(dep,x)}
+  %x~get(got,5){unres=push(unres,str_replace(x,path,given))}
+  eff:=[]
+  mainf:=source.find(source.functions(text),"main")
+  ?mainf!=""{eff=source.fn_effects(mainf)}
+  ?json{
+    obj:=map_new()
+    obj=map_set(obj,"ffi",objs(ffi))
+    obj=map_set(obj,"verify",objs(ver))
+    obj=map_set(obj,"contracts",objs(con))
+    obj=map_set(obj,"effects",eff)
+    obj=map_set(obj,"permissions",dep)
+    obj=map_set(obj,"unresolved",unres)
+    r=sys.line(json_stringify(obj))
+  }:{
+    ?len(ffi)==0{r=sys.line("ffi: -")}:{
+      %x~ffi{r=sys.line(str_concat("ffi: ",show_one(x)))}
+    }
+    ?len(ver)==0{r=sys.line("verify: -")}:{
+      %x~ver{r=sys.line(str_concat("verify: ",show_one(x)))}
+    }
+    ?len(con)==0{r=sys.line("contracts: -")}:{
+      %x~con{r=sys.line(str_concat("contracts: ",show_one(x)))}
+    }
+    r=sys.line(str_concat("effects: ",str_join(eff,",")))
+    ?len(dep)==0{r=sys.line("permissions: -")}:{
+      %x~dep{r=sys.line(str_concat("permissions: ",x))}
+    }
+    %x~unres{r=sys.line(str_concat("unresolved: ",x))}
+  }
+}

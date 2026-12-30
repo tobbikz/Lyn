@@ -1,0 +1,71 @@
+// expect: map picture: 8 cases, 0 wrong
+// expect: map options: 6 cases, 0 wrong
+// limit: 40
+// #982: lyn map draws a skyline from a real lyn prof run. Heights are relative to the largest building. Buildings are filled and wrap near 80 columns. Streets join only functions that ran. Options are parsed only before FILE.
+m/map_one
+i/proc
+i/sys
+f/main()>U/io,fs{
+  lyn:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("lyn_map_one")
+  data:=sys.join(d,"in.txt")
+  w:=write_file(data,"hello\n")
+  src:=sys.join(d,"city.lyn")
+  w=write_file(src,str_join(["m/city","f/use(s:S)>S{^str_trim(s)}","f/idle()>I{^1}","f/work()>I{","  s:=0","  xs:=[]","  %i~range(0,8000){s=s+i xs=push(xs,i)}","  ^s+len(xs)","}","f/main()>U/io,fs{",str_concat("  t:=read_file(\"",str_concat(data,"\")")),"  print(use(t))","  print(work())","  print(len(args()))","}",""],"\n"))
+  pic_bad:=0
+  pic_n:=0
+  got:=proc.run([lyn,"map",src],["NO_COLOR=1"],"",20000)
+  s:=get(got,1)
+  pic_n=pic_n+1
+  ?get(got,0)!="0" or str_contains(s,"map from lyn prof")==false{pic_bad=pic_bad+1}
+  pic_n=pic_n+1
+  ?str_contains(s,"building city.main")==false or str_contains(s,"building city.use")==false{pic_bad=pic_bad+1}
+  pic_n=pic_n+1
+  ?str_contains(s,"picture:")==false or str_contains(s,"#")==false{pic_bad=pic_bad+1}
+  pic_n=pic_n+1
+  ?str_contains(s,"street - ")==false{pic_bad=pic_bad+1}
+  pic_n=pic_n+1
+  ?str_contains(s,"street ! ")==false and str_contains(s,"street unverified")==false{pic_bad=pic_bad+1}
+  pic_n=pic_n+1
+  ?str_contains(s,str_chr(27))==true{pic_bad=pic_bad+1}
+  pic_n=pic_n+1
+  ?str_contains(s,"idle")==true{pic_bad=pic_bad+1}
+  pic_n=pic_n+1
+  ?filled_building(s)==false{pic_bad=pic_bad+1}
+  opt_bad:=0
+  opt_n:=0
+  colored:=proc.run([lyn,"map","--color",src],["NO_COLOR="],"",20000)
+  opt_n=opt_n+1
+  ?str_contains(get(colored,1),str_chr(27))==false{opt_bad=opt_bad+1}
+  text:=proc.run([lyn,"map","--text",src],[],"",20000)
+  opt_n=opt_n+1
+  ?str_contains(get(text,1),"text:")==false or str_contains(get(text,1),"picture:")==true{opt_bad=opt_bad+1}
+  mem:=proc.run([lyn,"map","--memory",src],["NO_COLOR=1"],"",20000)
+  opt_n=opt_n+1
+  ?str_contains(get(mem,1),"memory")==false{opt_bad=opt_bad+1}
+  args:=proc.run([lyn,"map",src,"hello"],["NO_COLOR=1"],"",20000)
+  opt_n=opt_n+1
+  ?get(args,0)!="0"{opt_bad=opt_bad+1}
+  miss:=proc.run([lyn,"map",sys.join(d,"no.lyn")],[],"",3000)
+  opt_n=opt_n+1
+  ?get(miss,0)=="0"{opt_bad=opt_bad+1}
+  after:=proc.run([lyn,"map",src,"--text"],["NO_COLOR=1"],"",20000)
+  opt_n=opt_n+1
+  ?str_contains(get(after,1),"picture:")==false{opt_bad=opt_bad+1}
+  print(str_join(["map picture: ",str_int(pic_n)," cases, ",str_int(pic_bad)," wrong"],""))
+  print(str_join(["map options: ",str_int(opt_n)," cases, ",str_int(opt_bad)," wrong"],""))
+  ?pic_bad+opt_bad!=0{exit(1)}
+}
+f/filled_building(s:S)>B{
+  inside:=false
+  %line~str_split(s,"\n"){
+    ?str_trim(line)=="picture:"{inside=true}:{
+      ?inside{
+        ?str_find(line,"street")==0{inside=false}:{
+          ?str_contains(line,"##"){^true}
+        }
+      }
+    }
+  }
+  ^false
+}

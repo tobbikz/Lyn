@@ -1,0 +1,71 @@
+m/uninstall
+i/sys
+/// uninstall [PREFIX]         remove PREFIX/lib/lyn and PREFIX/bin/lyn when that folder is a Lyn. Other files stay
+///   A symlink at lib/lyn is refused. bin/lyn is removed only when it points into that install. Unknown options are refused.
+f/main()>U/io,fs,ffi{
+  r:=0
+  a:=args()
+  prefix:=""
+  i:=0
+  @i<len(a){
+    w:=get(a,i)
+    ?str_find(w,"-")==0{r=sys.fail(str_concat("uninstall: unknown option ",w))}
+    ?prefix!=""{r=sys.fail("uninstall: PREFIX")}
+    prefix=w
+    i=i+1
+  }
+  ?prefix==""{prefix=here_prefix()}
+  ?prefix==""{r=sys.fail("uninstall: PREFIX")}
+  home:=sys.join(prefix,"lib/lyn")
+  k:=sys.look(home,false)
+  ?get(k,0)==3{r=sys.fail("uninstall: lib/lyn is a symlink")}
+  ?get(k,0)!=2{r=sys.fail("uninstall: not a Lyn install")}
+  ?sys.there(sys.join(home,"src/lyn.txt"))==false{r=sys.fail("uninstall: not a Lyn install")}
+  fullhome:=sys.full(home)
+  ?fullhome==""{fullhome=home}
+  drop0:=points_bin(sys.join(prefix,"bin/lyn"),fullhome)
+  drop1:=points_bin(str_concat(sys.join(prefix,"bin/lyn"),".exe"),fullhome)
+  gone:=sys.remove_tree(home)
+  ?gone==false{r=sys.fail("uninstall: could not remove the Lyn")}
+  ?drop0{ok:=sys.unlink(sys.join(prefix,"bin/lyn"))}
+  ?drop1{ok:=sys.unlink(str_concat(sys.join(prefix,"bin/lyn"),".exe"))}
+  r=sys.line(str_concat("uninstalled ",prefix))
+}
+f/points_bin(link:S,home:S)>B/io,ffi{
+  k:=sys.look(link,false)
+  ?get(k,0)==0{^false}
+  ?get(k,0)==3{
+    t:=readlink(link)
+    full:=t
+    ?str_find(t,"/")!=0{full=sys.full(sys.join(sys.folder(link),t))}
+    ?full==""{full=t}
+    ?points_into(full,home){^true}
+    ^points_into(t,home)
+  }
+  ^points_into(sys.full(link),home)
+}
+f/points_into(path:S,home:S)>B{
+  ?path=="" or home==""{^false}
+  ?path==home{^true}
+  ^str_find(path,str_concat(home,"/"))==0
+}
+f/readlink(path:S)>S/io,ffi{
+  t:=ffi_mem(4100)
+  n:=ffi_call(ffi_sym(0,"readlink"),[path,t,4096])
+  ?n<0{
+    r:=ffi_free(t)
+    ^""
+  }
+  r:=ffi_put(t,n,1,0)
+  s:=ffi_str(t)
+  r=ffi_free(t)
+  ^s
+}
+f/here_prefix()>S/io{
+  me:=sys.full("/proc/self/exe")
+  k:=str_find(me,"/lib/lyn/")
+  ?k>0{^str_slice(me,0,k)}
+  k=str_find(me,"/bin/lyn")
+  ?k>0{^str_slice(me,0,k)}
+  ^""
+}

@@ -1,0 +1,139 @@
+// expect: same functions: no difference in 8 inputs
+// expect: result difference names the input and both values
+// expect: same errors on a self compare are no difference
+// expect: error difference when only one side divides by zero
+// expect: effect difference when the writes differ
+// expect: print is an effect
+// expect: watched write did not touch the real file
+// expect: time difference when one side waits
+// expect: multiline record difference
+// expect: Option difference
+// expect: local module difference
+// expect: mismatched return types refused
+// expect: unsupported type refused
+// expect: missing file refused
+// limit: 40
+// #946: lyn diff compares one function on generated inputs, shows the smallest difference of result, error, effect or time, says "no difference in N inputs", and a watched copy does not write the real file.
+m/diff_one
+i/proc
+i/sys
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.join(sys.own_tmp("lyn_diff_one"),str_int(sys.pid()))
+  made:=sys.mkdirs(d)
+  old:=sys.join(d,"old.lyn")
+  new:=sys.join(d,"new.lyn")
+  same:=sys.join(d,"same.lyn")
+  err1:=sys.join(d,"err1.lyn")
+  err2:=sys.join(d,"err2.lyn")
+  wr1:=sys.join(d,"wr1.lyn")
+  wr2:=sys.join(d,"wr2.lyn")
+  pr1:=sys.join(d,"pr1.lyn")
+  pr2:=sys.join(d,"pr2.lyn")
+  sl1:=sys.join(d,"sl1.lyn")
+  sl2:=sys.join(d,"sl2.lyn")
+  rec1:=sys.join(d,"rec1.lyn")
+  rec2:=sys.join(d,"rec2.lyn")
+  op1:=sys.join(d,"op1.lyn")
+  op2:=sys.join(d,"op2.lyn")
+  md1:=sys.join(d,"md1.lyn")
+  md2:=sys.join(d,"md2.lyn")
+  hp:=sys.join(d,"help1.lyn")
+  rt1:=sys.join(d,"rt1.lyn")
+  rt2:=sys.join(d,"rt2.lyn")
+  bad:=sys.join(d,"bad.lyn")
+  mark:=sys.join(d,"touched.txt")
+  w:=write_file(old,"m/old\nf/answer(n:I)>I{^n*2}\n")
+  w=write_file(new,"m/new\nf/answer(n:I)>I{^n*3}\n")
+  w=write_file(same,"m/same\nf/answer(n:I)>I{^n*2}\n")
+  w=write_file(err1,"m/err1\nf/answer(n:I)>I{^10/n}\n")
+  w=write_file(err2,"m/err2\nf/answer(n:I)>I{?n==0{^0} ^10/n}\n")
+  w=write_file(wr1,str_join(["m/wr1\nf/answer(n:I)>I/fs{\n  w:=write_file(\"",mark,"\",\"x\")\n  ^n\n}\n"],""))
+  w=write_file(wr2,str_join(["m/wr2\nf/answer(n:I)>I/fs{\n  w:=write_file(\"",mark,"\",\"y\")\n  ^n\n}\n"],""))
+  w=write_file(pr1,"m/pr1\nf/answer(n:I)>I/io{\n  print(\"old\")\n  ^n\n}\n")
+  w=write_file(pr2,"m/pr2\nf/answer(n:I)>I/io{\n  print(\"new\")\n  ^n\n}\n")
+  w=write_file(sl1,"m/sl1\nf/answer(n:I)>I{^n}\n")
+  w=write_file(sl2,"m/sl2\nf/answer(n:I)>I{\n  w:=sleep_ms(20)\n  ^n\n}\n")
+  w=write_file(rec1,"m/rec1\nr/Pt{\n  x:I\n  y:I\n}\nf/answer(p:Pt)>I{^p.x}\n")
+  w=write_file(rec2,"m/rec2\nr/Pt{\n  x:I\n  y:I\n}\nf/answer(p:Pt)>I{^p.y}\n")
+  w=write_file(op1,"m/op1\nf/answer(n:Option[I])>I{\n  #n{Some(v)>{^v} None>{^0}}\n}\n")
+  w=write_file(op2,"m/op2\nf/answer(n:Option[I])>I{\n  #n{Some(v)>{^v+1} None>{^0}}\n}\n")
+  w=write_file(hp,"m/help1\nf/twice(n:I)>I{^n*2}\n")
+  w=write_file(md1,"m/md1\ni/help1\nf/answer(n:I)>I{^help1.twice(n)}\n")
+  w=write_file(md2,"m/md2\ni/help1\nf/answer(n:I)>I{^help1.twice(n)+1}\n")
+  w=write_file(rt1,"m/rt1\nf/answer(n:I)>I{^n}\n")
+  w=write_file(rt2,"m/rt2\nf/answer(n:I)>S{^str_int(n)}\n")
+  w=write_file(bad,"m/bad\nf/answer(m:M[S,I])>I{^0}\n")
+  fail:=0
+  s:=proc.run([me,"diff",old,same,"8"],[],"",30000)
+  ?get(s,0)!="0" or str_contains(get(s,1),"no difference in 8 inputs")==false{
+    print(str_concat("FAIL same ",get(s,1)))
+    fail=1
+  }:{print("same functions: no difference in 8 inputs")}
+  r:=proc.run([me,"diff",old,new,"8"],[],"",30000)
+  ?get(r,0)=="0" or str_contains(get(r,1),"result")==false or str_contains(get(r,1),"gave")==false{
+    print(str_concat("FAIL result ",get(r,1)))
+    fail=1
+  }:{print("result difference names the input and both values")}
+  se:=proc.run([me,"diff",err1,err1,"4"],[],"",30000)
+  ?get(se,0)!="0" or str_contains(get(se,1),"no difference")==false{
+    print(str_concat("FAIL self error ",get(se,1)))
+    fail=1
+  }:{print("same errors on a self compare are no difference")}
+  e:=proc.run([me,"diff",err1,err2,"8"],[],"",30000)
+  ?get(e,0)=="0" or str_contains(get(e,1),"error")==false or str_contains(get(e,1),"division by zero")==false or str_contains(get(e,1),"BEGIN") or str_contains(get(e,1),"END") or str_contains(get(e,1),"\x1e"){
+    print(str_concat("FAIL error ",get(e,1)))
+    fail=1
+  }:{print("error difference when only one side divides by zero")}
+  ef:=proc.run([me,"diff",wr1,wr2,"4"],[],"",30000)
+  ?get(ef,0)=="0" or str_contains(get(ef,1),"effect")==false{
+    print(str_concat("FAIL effect ",get(ef,1)))
+    fail=1
+  }:{print("effect difference when the writes differ")}
+  pr:=proc.run([me,"diff",pr1,pr2,"4"],[],"",30000)
+  ?get(pr,0)=="0" or str_contains(get(pr,1),"effect")==false{
+    print(str_concat("FAIL print ",get(pr,1)))
+    fail=1
+  }:{print("print is an effect")}
+  ?sys.there(mark){
+    print("FAIL the compared functions wrote the real file")
+    fail=1
+  }:{print("watched write did not touch the real file")}
+  t:=proc.run([me,"diff",sl1,sl2,"2"],[],"",30000)
+  ?get(t,0)=="0" or str_contains(get(t,1),"time:")==false{
+    print(str_concat("FAIL time ",get(t,1)))
+    fail=1
+  }:{print("time difference when one side waits")}
+  rc:=proc.run([me,"diff",rec1,rec2,"8"],[],"",30000)
+  ?get(rc,0)=="0" or str_contains(get(rc,1),"result")==false{
+    print(str_concat("FAIL record ",get(rc,1)))
+    fail=1
+  }:{print("multiline record difference")}
+  op:=proc.run([me,"diff",op1,op2,"6"],[],"",30000)
+  ?get(op,0)=="0" or str_contains(get(op,1),"result")==false{
+    print(str_concat("FAIL option ",get(op,1)))
+    fail=1
+  }:{print("Option difference")}
+  md:=proc.run([me,"diff",md1,md2,"6"],[],"",30000)
+  ?get(md,0)=="0" or str_contains(get(md,1),"result")==false{
+    print(str_concat("FAIL module ",get(md,1)))
+    fail=1
+  }:{print("local module difference")}
+  rt:=proc.run([me,"diff",rt1,rt2,"4"],[],"",15000)
+  ?get(rt,0)=="0" or str_contains(get(rt,1),"return types")==false{
+    print(str_concat("FAIL return ",get(rt,1)))
+    fail=1
+  }:{print("mismatched return types refused")}
+  bt:=proc.run([me,"diff",bad,bad,"2"],[],"",15000)
+  ?get(bt,0)=="0" or str_contains(get(bt,1),"not generated")==false{
+    print(str_concat("FAIL type ",get(bt,1)))
+    fail=1
+  }:{print("unsupported type refused")}
+  miss:=proc.run([me,"diff",old,sys.join(d,"no.lyn")],[],"",5000)
+  ?get(miss,0)=="0"{
+    print("FAIL missing file")
+    fail=1
+  }:{print("missing file refused")}
+  gone:=sys.remove_tree(d)
+  ?fail!=0{exit(1)}
+}

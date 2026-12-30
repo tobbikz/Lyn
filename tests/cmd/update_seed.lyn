@@ -1,0 +1,117 @@
+// expect: seed update: 6 cases, 0 wrong
+// limit: 180
+// #809: lyn update installs from a release file made by lyn seed, from a local file and from a URL, checking sha256 of the raw bytes. After the update PREFIX/bin/lyn runs. A failure leaves the old install. Never touches ~/.local.
+m/update_seed
+i/proc
+i/sys
+i/hash
+i/net
+f/digest(path:S)>S/io{
+  w:=sys.all(path)
+  h:=hash.hex(hash.of(256,get(w,0),get(w,1)),32)
+  r:=ffi_free(get(w,0))
+  ^h
+}
+f/serve(path:S,portfile:S)>U/io,fs,net{
+  #net.listen(0){
+    Ok(fd)>{
+      p:=net.port_of(fd)
+      w:=write_file(portfile,str_int(p))
+      n:=0
+      @n<8{
+        #net.accept(fd){
+          Ok(c)>{
+            h:=net.reader(c,5000)
+            line:=net.line(h)
+            x:=line
+            @x!=""{x=net.line(h)}
+            raw:=sys.all(path)
+            head:=str_join(["HTTP/1.1 200 OK\r\nContent-Length: ",str_int(get(raw,1)),"\r\nConnection: close\r\n\r\n"],"")
+            ok:=net.say(c,head)
+            ok=net.send(c,get(raw,0),get(raw,1))
+            r:=ffi_free(get(raw,0))
+            r=net.free(h)
+            r=net.close(c)
+          }
+          Err(e)>{n=8}
+        }
+        n=n+1
+      }
+      r:=net.close(fd)
+    }
+    Err(e)>{print(e)}
+  }
+}
+f/main()>U/io,fs,net{
+  lyn:=sys.full("/proc/self/exe")
+  d:=sys.join(sys.own_tmp("lyn_updseed"),str_int(sys.pid()))
+  made_d:=sys.mkdirs(d)
+  one:=sys.join(d,"lyn-linux-x86_64")
+  bad:=0
+  made:=proc.run([lyn,"seed",one],[],"",90000)
+  ?get(made,0)!="0"{print(str_concat("FAIL seed ",get(made,1))) print("fail") exit(1)}
+  prefix:=sys.join(d,"pre")
+  env:=["HOME=/no-such-home-for-lyn-update","PATH=/nonexistent",str_concat("TMPDIR=",d)]
+  inst:=proc.run([one,prefix],env,"",120000)
+  tries:=0
+  @sys.there(sys.join(prefix,"lib/lyn/src/lyn.txt"))==false and tries<4{
+    sl:=sys.sleep_ms(200)
+    inst=proc.run([one,prefix],env,"",120000)
+    tries=tries+1
+  }
+  ?sys.there(sys.join(prefix,"lib/lyn/src/lyn.txt"))==false{
+    print(str_concat("FAIL install ",get(inst,1)))
+    bad=1
+  }
+  sum:=digest(one)
+  old:=sys.join(prefix,"lib/lyn/src/lyn.txt")
+  mark:=sys.join(prefix,"keep.txt")
+  w:=write_file(mark,"keep\n")
+  loc:=proc.run([lyn,"update",one,sum,prefix],["NO_PROXY=127.0.0.1",str_concat("TMPDIR=",d)],"",180000)
+  n:=0
+  ?get(loc,0)!="0"{print(str_concat("FAIL local update ",get(loc,1))) bad=1}:{n=n+1}
+  ?sys.there(old)==false{print("FAIL local lost lyn") bad=1}:{n=n+1}
+  ?sys.there(mark)==false{print("FAIL local lost extra") bad=1}
+  bin:=sys.join(prefix,"bin/lyn")
+  ranbin:=proc.run([bin,"--version"],[str_concat("LYN_ROOT=",sys.join(prefix,"lib/lyn"))],"",8000)
+  ?get(ranbin,0)!="0"{print(str_concat("FAIL bin lyn ",get(ranbin,1))) bad=1}:{n=n+1}
+  broken:=sys.join(d,"broken")
+  ?sys.copy_file(one,broken)==false{print("FAIL copy") bad=1}
+  raw:=sys.all(broken)
+  r:=ffi_put(get(raw,0),100,1,33)
+  fd:=sys.create(broken,0)
+  wr:=sys.write(fd,get(raw,0),get(raw,1))
+  r=sys.close(fd)
+  r=ffi_free(get(raw,0))
+  bsum:=digest(broken)
+  failu:=proc.run([lyn,"update",broken,bsum,prefix],[str_concat("TMPDIR=",d)],"",180000)
+  ?get(failu,0)=="0"{print(str_concat("FAIL broken accepted ",get(failu,1))) bad=1}
+  ?sys.there(old)==false{print("FAIL old lost after failure") bad=1}
+  portfile:=sys.join(d,"port")
+  goneport:=sys.unlink(portfile)
+  srv:=sys.join(d,"serve.lyn")
+  w=write_file(srv,str_join(["m/serve","i/sys","i/net","f/main()>U/io,fs,net{","  path:=get(args(),0)","  portfile:=get(args(),1)","  #net.listen(0){","    Ok(fd)>{","      p:=net.port_of(fd)","      w:=write_file(portfile,str_int(p))","      n:=0","      @n<6{","        #net.accept(fd){","          Ok(c)>{","            h:=net.reader(c,8000)","            line:=net.line(h)","            x:=line","            @x!=\"\"{x=net.line(h)}","            raw:=sys.all(path)","            head:=str_join([\"HTTP/1.1 200 OK\\r\\nContent-Length: \",str_int(get(raw,1)),\"\\r\\nConnection: close\\r\\n\\r\\n\"],\"\")","            ok:=net.say(c,head)","            ok=net.send(c,get(raw,0),get(raw,1))","            z:=ffi_free(get(raw,0))","            z=net.free(h)","            z=net.close(c)","          }","          Err(e)>{n=6}","        }","        n=n+1","      }","      z:=net.close(fd)","    }","    Err(e)>{print(e)}","  }","}",""],"\n"))
+  kid:=proc.start([lyn,srv,one,portfile],[str_concat("LYN_ROOT=",env_get("LYN_ROOT"))],0)
+  wait:=0
+  @sys.there(portfile)==false and wait<50{
+    sl:=sys.sleep_ms(100)
+    wait=wait+1
+  }
+  ?sys.there(portfile)==false{
+    print("FAIL server")
+    bad=1
+  }:{
+    port:=str_trim(read_file(portfile))
+    url:=str_join(["http://127.0.0.1:",port,"/lyn-linux-x86_64"],"")
+    netu:=proc.run([lyn,"update",url,sum,prefix],["NO_PROXY=127.0.0.1","no_proxy=127.0.0.1",str_concat("TMPDIR=",d)],"",180000)
+    ?get(netu,0)!="0"{print(str_concat("FAIL url update ",get(netu,1))) bad=1}:{n=n+1}
+    ?sys.there(old)==false{print("FAIL url lost lyn") bad=1}
+  }
+  ?get(kid,0)>0{st:=proc.stop(get(kid,0))}
+  gone:=proc.run([lyn,"uninstall",prefix],[],"",10000)
+  ?sys.there(sys.join(prefix,"lib/lyn"))==true{print("FAIL uninstall seed") bad=1}:{n=n+1}
+  ?sys.there(mark)==false{print("FAIL uninstall left extra") bad=1}:{n=n+1}
+  gone_d:=sys.remove_tree(d)
+  ?bad==0{print(str_join(["seed update: ",str_int(n)," cases, 0 wrong"],""))}
+  ?bad!=0{exit(1)}
+}
