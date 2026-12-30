@@ -1,0 +1,86 @@
+// expect: a newer save is an error with both values
+// expect: put returns Err instead of stopping the program
+// expect: empty file is rejected
+// expect: extra arguments and a non-number are rejected
+// expect: --version and --file work
+// expect: --stdin saves the text
+// expect: concurrent increments lose no count
+// limit: 40
+// #990: two writers lose no change; the error shows both values. put called exit(1). write_file was not atomic.
+// An empty file counted as version 0. The race is several writers incrementing with retry.
+m/save_one
+i/proc
+i/sys
+i/save
+f/fail(what:S,got:S)>I/io{
+  print(str_join(["FAIL ",what,": ",got],""))
+  ^1
+}
+f/main()>U/io,fs{
+  lyn:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("lyn_save")
+  path:=sys.join(d,"row")
+  ?sys.there(path){g:=sys.unlink(path)}
+  ?sys.there(str_concat(path,".lock")){g:=sys.unlink(str_concat(path,".lock"))}
+  one:=get(proc.run([lyn,"save",path,"0","first"],[],"",5000),1)
+  two:=proc.run([lyn,"save",path,"0","second"],[],"",5000)
+  bad:=0
+  ?str_contains(one,"saved 1")==false{bad=fail("first",one)}
+  ?str_contains(get(two,1),"the file is 1")==false or str_contains(get(two,1),"the file has first")==false or str_contains(get(two,1),"this save has second")==false{bad=fail("both",get(two,1))}
+  ?bad==0{print("a newer save is an error with both values")}
+  r:=save.put(path,0,"again")
+  #r{
+    Err(e)>{?str_contains(e,"the file is 1")==false{bad=fail("err",e)}}
+    Ok(n)>{bad=fail("put succeeded",str_int(n))}
+  }
+  ?bad==0{print("put returns Err instead of stopping the program")}
+  empty:=sys.join(d,"empty")
+  w:=write_file(empty,"")
+  eg:=save.put(empty,0,"x")
+  #eg{
+    Err(e)>{?str_contains(e,"no version")==false and str_contains(e,"empty")==false{bad=fail("empty",e)}}
+    Ok(n)>{bad=fail("empty overwritten",str_int(n))}
+  }
+  ?bad==0{print("empty file is rejected")}
+  ?get(proc.run([lyn,"save",path,"nope","x"],[],"",3000),0)=="0"{bad=fail("non-number","")}
+  ?get(proc.run([lyn,"save",path,"1","x","extra"],[],"",3000),0)=="0"{bad=fail("extra","")}
+  ?bad==0{print("extra arguments and a non-number are rejected")}
+  vg:=get(proc.run([lyn,"save","--version",path],[],"",3000),1)
+  src:=sys.join(d,"src.txt")
+  w=write_file(src,"fromfile")
+  fg:=get(proc.run([lyn,"save",path,"1","--file",src],[],"",3000),1)
+  ?str_contains(vg,"1")==false or str_contains(fg,"saved 2")==false or str_contains(read_file(path),"fromfile")==false{bad=fail("version file",str_join([vg,fg],"|"))}
+  ?bad==0{print("--version and --file work")}
+  sg:=get(proc.run([lyn,"save",path,"2","--stdin"],[],"fromin",3000),1)
+  ?str_contains(sg,"saved 3")==false or str_contains(read_file(path),"fromin")==false{bad=fail("stdin",sg)}
+  ?bad==0{print("--stdin saves the text")}
+  race:=sys.join(d,"count")
+  w=write_file(race,"1\n0")
+  nwriters:=3
+  each:=8
+  worker:=sys.join(d,"inc.lyn")
+  w=write_file(worker,str_join(["m/inc\ni/sys\ni/save\nf/main()>U/io,fs{\n  path:=get(args(),0)\n  n:=sys.number(get(args(),1))\n  i:=0\n  @i<n{\n    done:=false\n    @done==false{\n      g:=save.read(path)\n      #g{\n        Err(e)>{done=true}\n        Ok(pair)>{\n          v:=sys.number(get(pair,0))\n          t:=sys.number(get(pair,1))\n          p:=save.put(path,v,str_int(t+1))\n          #p{ Ok(x)>{done=true} Err(e)>{done=false} }\n        }\n      }\n    }\n    i=i+1\n  }\n}\n"],""))
+  pids:=[]
+  i:=0
+  @i<nwriters{
+    pids=push(pids,proc.leave([lyn,worker,race,str_int(each)],[],sys.join(d,str_concat("w",str_int(i)))))
+    i=i+1
+  }
+  i=0
+  @i<nwriters{
+    t:=0
+    @proc.alive(get(pids,i)) and t<800{
+      sleep_ms(10)
+      t=t+1
+    }
+    k:=proc.stop(get(pids,i))
+    i=i+1
+  }
+  body:=read_file(race)
+  lines:=str_split(body,"\n")
+  got:=0
+  ?len(lines)>1{got=sys.number(get(lines,1))}
+  ?got!=nwriters*each{bad=fail("count",body)}
+  ?bad==0{print("concurrent increments lose no count")}
+  ?bad>0{exit(1)}
+}

@@ -10137,6 +10137,10 @@ nat_e507: leaq	.Lenv_ovf(%rip), %rdi
 	.string	"--fmt"
 .Lfmt_compact:
 	.string	"--compact"
+.Lfmt_exe:
+	.string	"/proc/self/exe"
+.Lfmt_cmd:
+	.string	"fmt"
 .LC218:
 	.string	"m %s\n\n"
 .LC219:
@@ -10265,6 +10269,15 @@ main:
 	cmpl	$2, %r13d
 	je	.L2064
 	movq	%r14, 200(%rsp)			/* fmt.S */
+	cmpl	$3, %r13d
+	jl	.Lfmt_go
+	movq	16(%r12), %rdi
+	leaq	.LC255(%rip), %rsi		/* --fmt --check: tools/cmd/fmt.lyn, walking in Lyn */
+	call	qcmp
+	testl	%eax, %eax
+	jne	.Lfmt_go
+	call	fmt_check_exec
+.Lfmt_go:
 	movq	16(%r12), %rdi
 	xorl	%r14d, %r14d
 	leaq	.Lfmt_compact(%rip), %rsi
@@ -11020,6 +11033,15 @@ main:
 	/* all of its functions are made: names that are nobody's are seen there */
 	leaq	32(%rsp), %rdi
 	call	vn_run
+	movq	16(%r12), %rdi
+	call	check_after
+	testl	%eax, %eax
+	je	.Lchk_ok
+	movl	$1, %edi
+	call	exit@PLT
+.Lchk_ok:
+	movq	16(%r12), %rdi
+	call	less_api
 	leaq	.LC257(%rip), %rdi
 	call	puts@PLT
 	movq	176(%rsp), %rbp
@@ -11185,6 +11207,8 @@ line_no:
 	.comm	ta_pval,8,8
 	.globl	cur_src_path
 	.comm	cur_src_path,8,8
+	.local	fmt_av
+	.comm	fmt_av,512,8
 	.section	.rodata.cst8,"aM",@progbits,8
 	.align 8
 .LC164:
@@ -11211,6 +11235,33 @@ line_no:
 	.section .rodata
 .Lck_nl: .string "E304: `%s` outside of a loop"
 	.text
+/* lyn --fmt --check ... becomes lyn fmt --check ... so the walk is tools/cmd/fmt.lyn */
+	.type	fmt_check_exec, @function
+fmt_check_exec:
+	pushq	%rbx
+	leaq	fmt_av(%rip), %rbx
+	leaq	.Lfmt_exe(%rip), %rax
+	movq	%rax, (%rbx)
+	leaq	.Lfmt_cmd(%rip), %rax
+	movq	%rax, 8(%rbx)
+	movl	$2, %ecx
+1:	cmpl	%r13d, %ecx
+	jge	2f
+	movslq	%ecx, %rax
+	movq	(%r12,%rax,8), %rdx
+	movq	%rdx, (%rbx,%rax,8)
+	incl	%ecx
+	cmpl	$62, %ecx
+	jl	1b
+2:	movslq	%ecx, %rax
+	movq	$0, (%rbx,%rax,8)
+	leaq	.Lfmt_exe(%rip), %rdi
+	movq	%rbx, %rsi
+	call	execv@PLT
+	movl	$2, %edi
+	call	exit@PLT
+	.size	fmt_check_exec, .-fmt_check_exec
+
 	/* the arguments from number ebp on, of r13d at r12, are the ones that args() gives */
 	.type	own_args, @function
 own_args:
@@ -11235,4 +11286,310 @@ lx_kinds:				/* each byte: 8 letter or digit, 1024 letter, 2048 digit */
 	.fill	6, 2, 0
 	.fill	26, 2, 1032
 	.fill	133, 2, 0
+	.text
+
+/* lyn --check FILE: when a loaded module has a marker, run tools/aftercheck.lyn.
+   The compiler already has every loaded path in `loaded`. Ordinary --check starts nothing.
+   --check is the compiler, not a --alone program: aftercheck.lyn is read from LYN_ROOT, as tools/cmd is.
+   It is not one of im_tools (fetch, markup, gui). If it is not on disk, --check fails. */
+	.section	.rodata.str1.1
+.Lck_r:		.string	"r"
+.Lck_cap:	.string	"/// @capsule "
+.Lck_cnf:	.string	"/// @conf "
+.Lck_tool:	.string	"/tools/aftercheck.lyn"
+.Lck_exe:	.string	"/proc/self/exe"
+.Lck_miss:	.string	"lyn: --check: cannot start tools/aftercheck.lyn\n"
+.Lck_fork:	.string	"lyn: --check: cannot start the check of capsules and configuration\n"
+	.text
+	.type	check_file_has, @function
+/* rdi=path > eax 1 when the file has a capsule or conf marker */
+check_file_has:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	movq	%rdi, %r12
+	leaq	.Lck_r(%rip), %rsi
+	call	fopen@PLT
+	testq	%rax, %rax
+	je	.Lcfh_yes
+	movq	%rax, %rbx
+	movq	%rbx, %rdi
+	xorl	%esi, %esi
+	movl	$2, %edx
+	call	fseek@PLT
+	movq	%rbx, %rdi
+	call	ftell@PLT
+	movq	%rax, %r13
+	cmpq	$0, %r13
+	jle	.Lcfh_close0
+	cmpq	$16777216, %r13
+	jg	.Lcfh_close1
+	movq	%rbx, %rdi
+	xorl	%esi, %esi
+	xorl	%edx, %edx
+	call	fseek@PLT
+	leaq	1(%r13), %rdi
+	call	malloc@PLT
+	testq	%rax, %rax
+	je	.Lcfh_close1
+	movq	%rax, %r12
+	movq	%r12, %rdi
+	movq	%r13, %rsi
+	movl	$1, %edx
+	movq	%rbx, %rcx
+	call	fread@PLT
+	movb	$0, (%r12,%r13)
+	movq	%rbx, %rdi
+	call	fclose@PLT
+	movq	%r12, %rdi
+	leaq	.Lck_cap(%rip), %rsi
+	call	strstr@PLT
+	testq	%rax, %rax
+	jne	.Lcfh_free1
+	movq	%r12, %rdi
+	leaq	.Lck_cnf(%rip), %rsi
+	call	strstr@PLT
+	testq	%rax, %rax
+	jne	.Lcfh_free1
+	movq	%r12, %rdi
+	call	free@PLT
+	xorl	%eax, %eax
+	jmp	.Lcfh_out
+.Lcfh_free1:
+	movq	%r12, %rdi
+	call	free@PLT
+	movl	$1, %eax
+	jmp	.Lcfh_out
+.Lcfh_close0:
+	movq	%rbx, %rdi
+	call	fclose@PLT
+	xorl	%eax, %eax
+	jmp	.Lcfh_out
+.Lcfh_close1:
+	movq	%rbx, %rdi
+	call	fclose@PLT
+.Lcfh_yes:
+	movl	$1, %eax
+.Lcfh_out:
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	check_file_has, .-check_file_has
+
+	.type	check_need, @function
+/* > eax 1 when a loaded module has a marker */
+check_need:
+	pushq	%rbx
+	pushq	%r12
+	xorl	%ebx, %ebx
+.Lcn_loop:
+	cmpl	nloaded(%rip), %ebx
+	jge	.Lcn_no
+	movq	loaded(%rip), %rax
+	movslq	%ebx, %r12
+	movq	(%rax,%r12,8), %rdi
+	call	check_file_has
+	testl	%eax, %eax
+	jne	.Lcn_yes
+	addl	$1, %ebx
+	jmp	.Lcn_loop
+.Lcn_yes:
+	movl	$1, %eax
+	jmp	.Lcn_out
+.Lcn_no:
+	xorl	%eax, %eax
+.Lcn_out:
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	check_need, .-check_need
+
+	.globl	check_after
+	.type	check_after, @function
+/* rdi=FILE > eax 0 go on, 1 stop */
+check_after:
+	pushq	%rbx
+	pushq	%r12
+	subq	$8232, %rsp
+	movq	%rdi, %r12
+	call	check_need
+	testl	%eax, %eax
+	je	.Lca_ok
+	leaq	.Lck_exe(%rip), %rdi
+	movq	%rsp, %rsi
+	movl	$4095, %edx
+	call	readlink@PLT
+	cmpq	$0, %rax
+	jle	.Lca_fail_miss
+	movb	$0, (%rsp,%rax)
+	call	lyn_root
+	movq	%rax, %rsi
+	leaq	4096(%rsp), %rdi
+	call	strcpy@PLT
+	leaq	4096(%rsp), %rdi
+	leaq	.Lck_tool(%rip), %rsi
+	call	strcat@PLT
+	leaq	4096(%rsp), %rdi
+	leaq	.Lck_r(%rip), %rsi
+	call	fopen@PLT
+	testq	%rax, %rax
+	je	.Lca_fail_miss
+	movq	%rax, %rdi
+	call	fclose@PLT
+	call	fork@PLT
+	testl	%eax, %eax
+	js	.Lca_fail_fork
+	je	.Lca_child
+	movl	%eax, %ebx
+	leaq	8208(%rsp), %rsi
+	movl	%ebx, %edi
+	xorl	%edx, %edx
+	call	waitpid@PLT
+	movl	8208(%rsp), %eax
+	movl	%eax, %ecx
+	andl	$0x7f, %ecx
+	jne	.Lca_bad
+	shrl	$8, %eax
+	andl	$0xff, %eax
+	jmp	.Lca_end
+.Lca_child:
+	movq	%rsp, %rax
+	movq	%rax, 8192(%rsp)
+	leaq	4096(%rsp), %rax
+	movq	%rax, 8200(%rsp)
+	movq	%r12, 8208(%rsp)
+	movq	$0, 8216(%rsp)
+	movq	%rsp, %rdi
+	leaq	8192(%rsp), %rsi
+	call	execv@PLT
+	movl	$127, %edi
+	call	_exit@PLT
+.Lca_fail_miss:
+	leaq	.Lck_miss(%rip), %rdi
+	movq	stderr(%rip), %rsi
+	call	fputs@PLT
+	jmp	.Lca_bad
+.Lca_fail_fork:
+	leaq	.Lck_fork(%rip), %rdi
+	movq	stderr(%rip), %rsi
+	call	fputs@PLT
+.Lca_bad:
+	movl	$1, %eax
+	jmp	.Lca_end
+.Lca_ok:
+	xorl	%eax, %eax
+.Lca_end:
+	addq	$8232, %rsp
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	check_after, .-check_after
+/* #1009: after vn_run, if FILE.api is there, run lyn api --check FILE from LYN_ROOT. No saved API: nothing. */
+	.type	less_api, @function
+	.globl	less_api
+less_api:
+	pushq	%rbx
+	pushq	%r12
+	subq	$4112, %rsp			/* 0 api path 4096, 4096 status */
+	movq	%rdi, %r12
+	movq	%rsp, %rdi
+	movl	$4095, %esi
+	leaq	la_fmt(%rip), %rdx
+	movq	%r12, %rcx
+	xorl	%eax, %eax
+	call	snprintf@PLT
+	cmpl	$4095, %eax
+	jge	.Lla_long
+	movq	%rsp, %rdi
+	call	strlen@PLT
+	cmpq	$4, %rax
+	jbe	.Lla_out
+	cmpl	$0x6e796c2e, -4(%rsp,%rax)
+	jne	.Lla_out
+	movb	$'a', -3(%rsp,%rax)
+	movb	$'p', -2(%rsp,%rax)
+	movb	$'i', -1(%rsp,%rax)
+	movq	%rsp, %rdi
+	xorl	%esi, %esi
+	call	access@PLT
+	testl	%eax, %eax
+	jne	.Lla_out
+	call	fork@PLT
+	testl	%eax, %eax
+	js	.Lla_fork
+	jne	.Lla_wait
+	movq	%r12, %rdi
+	movq	%rsp, %rsi
+	call	realpath@PLT
+	testq	%rax, %rax
+	cmovzq	%r12, %rax
+	movq	%rax, %r12
+	call	lyn_root
+	movq	%rax, %rdi
+	call	chdir@PLT
+	leaq	la_exe(%rip), %rdi
+	leaq	la_exe(%rip), %rsi
+	leaq	la_api(%rip), %rdx
+	leaq	la_chk(%rip), %rcx
+	movq	%r12, %r8
+	xorl	%r9d, %r9d
+	xorl	%eax, %eax
+	call	execl@PLT
+	movq	stderr(%rip), %rsi
+	leaq	la_norun(%rip), %rdi
+	call	fputs@PLT
+	movl	$127, %edi
+	call	_exit@PLT
+.Lla_wait:
+	movl	%eax, %edi
+	leaq	4096(%rsp), %rsi
+	xorl	%edx, %edx
+	call	waitpid@PLT
+	testl	%eax, %eax
+	js	.Lla_waitf
+	movl	4096(%rsp), %eax
+	movl	%eax, %ebx
+	andl	$0x7f, %ebx
+	jne	.Lla_sig
+	shrl	$8, %eax
+	andl	$0xff, %eax
+	testl	%eax, %eax
+	je	.Lla_out
+	jmp	.Lla_bad
+.Lla_long:
+	leaq	la_long(%rip), %rdi
+	jmp	.Lla_say
+.Lla_fork:
+	leaq	la_forkm(%rip), %rdi
+	jmp	.Lla_say
+.Lla_waitf:
+	leaq	la_waitm(%rip), %rdi
+	jmp	.Lla_say
+.Lla_sig:
+	leaq	la_sigm(%rip), %rdi
+.Lla_say:
+	movq	%rdi, %rbx
+	movq	stderr(%rip), %rsi
+	movq	%rbx, %rdi
+	call	fputs@PLT
+.Lla_bad:
+	movl	$1, %edi
+	call	exit@PLT
+.Lla_out:
+	addq	$4112, %rsp
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	less_api, .-less_api
+	.section .rodata
+la_fmt:	.string	"%s"
+la_exe:	.string	"/proc/self/exe"
+la_api:	.string	"api"
+la_chk:	.string	"--check"
+la_norun: .string	"lyn: api --check did not run\n"
+la_long: .string	"lyn: the path of the saved API is too long\n"
+la_forkm: .string	"lyn: api --check could not start\n"
+la_waitm: .string	"lyn: api --check did not end\n"
+la_sigm: .string	"lyn: api --check was stopped\n"
 	.text

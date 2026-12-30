@@ -467,6 +467,14 @@ lyn_qa_main:
 	je	.Lqm_mbad
 	jmp	.Lqm_o
 .Lqm_paths:
+	cmpl	$1, qa_repeat(%rip)
+	jle	.Lqm_noust
+	leaq	q_unstcmd(%rip), %rax
+	movq	%rax, 8(%r13)
+	movq	%r13, %rsi
+	leaq	q_self(%rip), %rdi
+	call	execv@PLT
+.Lqm_noust:
 	leaq	(%r13,%rbx,8), %rax		/* the paths that were typed, for --changed */
 	movq	%rax, qa_pv(%rip)
 	movl	%r12d, %eax
@@ -2070,6 +2078,7 @@ q_cnt:	.string	"%s:%lld\n"
 q_quse:	.string	"usage: lyn qa [-j JOBS] [-t SECONDS] [-k TEXT] [--failed] [--slowest] [--repeat N] [--json] [--changed FILE] [--mostly N/M] [PATH...] | --sabotage SEED [PATH...]\n"
 q_sab:	.string	"--sabotage"
 q_sabcmd: .string "sabotage"
+q_unstcmd: .string "unstable"
 q_ofail: .string "--failed"
 q_oslow: .string "--slowest"
 q_ojson: .string "--json"

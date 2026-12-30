@@ -80,16 +80,27 @@
 
 | Module | Role |
 |--------|------|
+| `bait` | What a watched copy calls in `lyn bait`: where a false value came in, left, or was counted (#966) — [BAIT.md](../docs/BAIT.md) |
+| `capsule` | The day of a `/// @capsule` note, and whether it has come (#984) — [CAPSULE.md](../docs/CAPSULE.md) |
+| `conf` | A configuration whose form is a record of the program, checked at `--check` and when it is read (#976) — [CONF.md](../docs/CONF.md) |
 | `contract` | The form of data between teams: `contract.rows` gives the rows or stops where the data break it — [CONTRACT.md](../docs/CONTRACT.md) |
+| `save` | A save that keeps a version: the check and the write are under a lock (#990) — [SAVE.md](../docs/SAVE.md) |
 | `debate` | Two functions compute the same; when they do not agree the program stops and shows both, with the margin written in the code — [DEBATE.md](../docs/DEBATE.md) |
 | `know` | What `lyn try` knows of Lyn: `builtins`, `recipes`, `errors`, `aliases` and `card` — [TRY.md](../docs/TRY.md) |
+| `lessons` | The broken programs, solutions and hints of `lyn learn` (#958) — [LEARN.md](../docs/LEARN.md) |
 | `qamade` | A test that writes a file with `lyn --aot` and runs it |
+| `rehearse` | Recorders that stand in for effects in a watched copy, for `lyn rehearse` (#962) — [REHEARSE.md](../docs/REHEARSE.md) |
 | `sabotage` | The calls that fail on purpose in a copy of a program, for `lyn qa --sabotage` — [SABOTAGE.md](../docs/SABOTAGE.md) |
 | `schema` | JSON Schema: what fits comes out as `V` for one use, and what does not is an `Err` that says where (#817) — [VERIFY.md](../docs/VERIFY.md) |
 | `approve` | Two keys for a dangerous operation: two identities, one a person, for that operation and those data, until a day — [TWO_KEYS.md](../docs/TWO_KEYS.md) |
 | `shadow` | What the new version of `lyn shadow` calls: `hold` installs a seccomp allow list; the other functions record an effect and do not act — [SHADOW.md](../docs/SHADOW.md) |
+| `confine` | An allow list of system calls, built here and given to the kernel: a watched copy may read and print, and may not write, send or start another process — [WHATIF.md](../docs/WHATIF.md) |
+| `memory` | What an agent remembers, with where it came from and its mark, and a day when it expires — [REMEMBER.md](../docs/REMEMBER.md) |
 | `source` | A program read from its text: functions, calls, where a value goes, and copies that are watched — [SOURCE.md](../docs/SOURCE.md) |
+| `undo` | An action as steps that can be undone: the journal keeps what was there, and `lyn undo back` puts it back — [UNDO.md](../docs/UNDO.md) |
+| `whatif` | What a watched copy of `lyn whatif` calls instead of `write_file` and `http_get` — [WHATIF.md](../docs/WHATIF.md) |
 | `toolcall` | A tool call of a model runs only when the tool is allowed and its arguments fit their schema (#870) — [VERIFY.md](../docs/VERIFY.md) |
+| `examples` | One example for each command of `tools/cmd`: `lyn help NAME` prints it, and `lyn qa` runs it (#1033) |
 | `verify` | Verifiers that are ready, for what comes from outside — [VERIFY.md](../docs/VERIFY.md) |
 | `vote` | A value that N sources with their own names agree on; the difference when they do not — [VOTE.md](../docs/VOTE.md) |
 

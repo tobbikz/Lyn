@@ -1,5 +1,6 @@
 m/help
 i/sys
+i/examples
 /// help [NAME...]            this list; with NAME all that the command says of itself: its options, and where it is not as GNU
 f/main()>U/io,fs{
   root:=lyn_root()
@@ -23,6 +24,8 @@ f/main()>U/io,fs{
             r=sys.line(str_trim(str_slice(l,3,str_len(l))))
           }:{?at==1{at=2}}
         }
+        ex:=examples.line(name)
+        ?ex!=""{r=sys.line(str_concat("example: ",ex))}
       }
     }
     ?bad==true{exit(1)}

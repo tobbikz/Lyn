@@ -1,0 +1,450 @@
+m/rehearse
+i/sys
+i/proc
+i/source
+/// rehearse FILE [-t SECONDS]   run a watched copy of FILE with effects replaced by recorders; list each effect in order, with its line
+///   Before the copy runs, every call of the program and of its local modules is inspected. Own functions and pure calls pass.
+///   Modelled effect calls are replaced. Any other call that can have an effect stops with cannot follow: NAME at fn:line.
+///   Writes and erasures are not done. A read of a file written during the rehearsal sees that content. Where an answer is not there
+///   (network, process output) it says so and stops. The watched copy installs a kernel filter after the contracts of main.
+///   The real run can be different if the data changes.
+f/pure()>L[S]{^[
+  "str_len","txt_len","str_concat","join3","str_join","str_split","str_slice","txt_slice","txt_list","str_find","str_contains",
+  "str_count","str_replace","str_trim","str_lower","str_upper","str_int","str_float","str_code","str_chr","str_hex","len","get",
+  "push","list_pop","list_set","list_slice","list_rev","list_sort","list_sum","list_map","list_filter","range","map_new","map_set",
+  "map_get","map_or","keys","or_else","abs","clamp","to_float","to_int","floor","ceil","sqrt","pow","ln","exp","sin","cos","tan",
+  "asin","acos","atan","atan2","fma","wrapping_add","wrapping_sub","wrapping_mul","random_int","random_seed","now_ms","sleep_ms",
+  "json_parse","json_ok","json_stringify","assert","args","env_get","taint","infer","assume","Ok","Err","Some","None"
+]}
+f/model_calls()>L[S]{^[
+  "write_file","read_file","read_file_soft","list_dir","file_exists","http_get","proc_run","sh_eval","sql_eval","html_eval",
+  "css_eval","exit","ffi_call","ffi_callf","ffi_int","ffi_sym","ffi_get","ffi_mem","ffi_put","ffi_free"
+]}
+f/pass_calls()>L[S]{^["print"]}
+f/pass_mods()>L[S]{^[
+  "sys.number","sys.below","sys.cwd","sys.join","sys.folder","sys.base","sys.dir","sys.stays","sys.why","sys.int","sys.float",
+  "sys.int_or","sys.float_or","sys.pid","sys.now","sys.windows","sys.beside","sys.flags","sys.flags_of","sys.known","sys.names",
+  "sys.value","sys.environment","sys.matches","sys.left","sys.right","sys.lead","sys.sort","sys.sleep_ms","sys.time_text"
+]}
+f/model_mods()>L[S]{^[
+  "sys.unlink","sys.mkdir","sys.mkdirs","sys.rename","sys.copy_file","sys.remove_tree","sys.touch","sys.there","sys.is_dir",
+  "sys.names_in","sys.line","sys.say","sys.put","sys.fail","sys.look","sys.full","sys.lines","proc.run","net.dial","web.fetch"
+]}
+f/has(xs:L[S],x:S)>B{
+  %y~xs{?y==x{^true}}
+  ^false
+}
+f/effectful(eff:L[S])>B{
+  %e~eff{
+    ?e=="io" or e=="fs" or e=="net" or e=="ffi"{^true}
+  }
+  ^false
+}
+f/lyn_root()>S/io{
+  r:=env_get("LYN_ROOT")
+  ?r!=""{^r}
+  exe:=sys.full("/proc/self/exe")
+  at:=str_find(exe,"/target/")
+  ?at>0{^str_slice(exe,0,at)}
+  ^sys.folder(exe)
+}
+f/as_src(p:S)>V[S,path]{
+  assert(p!="" and str_contains(p,"\n")==false)
+  ^p
+}
+f/mod_file(root:S,dir:S,name:S)>S/io{
+  beside:=sys.join(dir,str_concat(name,".lyn"))
+  ?sys.there(beside) and get(sys.look(beside,false),0)==1{^beside}
+  std:=sys.join(sys.join(root,"std"),str_concat(name,".lyn"))
+  ?sys.there(std){^std}
+  lang:=sys.join(sys.join(root,"src/lang"),str_concat(name,".lyn"))
+  ?sys.there(lang){^lang}
+  ^""
+}
+f/imports_of(root:S,dir:S,text:S,done:L[S])>L[S]/io,fs{
+  out:=done
+  %line~str_split(text,"\n"){
+    t:=str_trim(line)
+    ?str_find(t,"i/")==0{
+      name:=str_slice(t,2,str_len(t))
+      file:=mod_file(root,dir,name)
+      seen:=false
+      %x~out{?x==file{seen=true}}
+      ?file!="" and seen==false{
+        out=push(out,file)
+        out=imports_of(root,sys.folder(file),read_file(as_src(file)),out)
+      }
+    }
+  }
+  ^out
+}
+f/heads_of(text:S,mod:S)>L[S]{
+  out:=[]
+  %f~source.functions(text){
+    key:=str_join([mod,source.fn_name(f)],".")
+    flag:="0"
+    ?effectful(source.fn_effects(f)){flag="1"}
+    out=push(out,str_join([key,flag],"\t"))
+  }
+  ^out
+}
+f/std_heads(root:S,files:L[S])>L[S]/io,fs{
+  out:=[]
+  std:=sys.join(root,"std")
+  lang:=sys.join(root,"src/lang")
+  %file~files{
+    ?str_find(file,std)==0 or str_find(file,lang)==0{
+      base:=sys.base(file)
+      mod:=str_slice(base,0,str_len(base)-4)
+      %h~heads_of(read_file(as_src(file)),mod){out=push(out,h)}
+    }
+  }
+  ^out
+}
+f/std_flag(heads:L[S],name:S)>S{
+  %h~heads{
+    p:=str_split(h,"\t")
+    ?get(p,0)==name{^get(p,1)}
+  }
+  ^""
+}
+f/own_names(text:S)>L[S]{
+  out:=[]
+  %f~source.functions(text){out=push(out,source.fn_name(f))}
+  ^out
+}
+f/qual_names(files:L[S])>L[S]/io,fs{
+  out:=[]
+  %lf~files{
+    ?str_find(lf,"/std/")<0 and str_find(lf,"/src/lang/")<0{
+      mod:=str_slice(sys.base(lf),0,str_len(sys.base(lf))-4)
+      %n~own_names(read_file(as_src(lf))){
+        out=push(out,str_join([mod,n],"."))
+      }
+    }
+  }
+  ^out
+}
+f/locals_of(files:L[S],root:S)>L[S]{
+  out:=[]
+  std:=sys.join(root,"std")
+  lang:=sys.join(root,"src/lang")
+  %f~files{
+    ?str_find(f,std)!=0 and str_find(f,lang)!=0{out=push(out,f)}
+  }
+  ^out
+}
+f/called(cl:S,n:S)>B{
+  %call~source.calls(cl){?source.call_name(call)==n{^true}}
+  ^false
+}
+f/body_of(raw:S)>S{
+  t:=str_trim(raw)
+  ?str_find(t,"f/")!=0 and str_find(t,".f/")!=0{^raw}
+  cl:=source.code(raw)
+  b:=str_find(cl,"{")
+  ?b<0{^""}
+  ^str_slice(raw,b+1,str_len(raw))
+}
+f/as_value(text:S,own:L[S])>S{
+  fns:=source.functions(text)
+  lines:=str_split(text,"\n")
+  ln:=0
+  %raw~lines{
+    ln=ln+1
+    piece:=body_of(raw)
+    cl:=source.code(piece)
+    %n~source.names(cl){
+      ?has(own,n) and called(cl,n)==false{^str_join([n," at ",source.owner(fns,ln),":",str_int(ln)],"")}
+    }
+  }
+  ^""
+}
+f/inspect_text(text:S,own:L[S],qual:L[S],heads:L[S])>S{
+  fns:=source.functions(text)
+  lines:=str_split(text,"\n")
+  ln:=0
+  %raw~lines{
+    ln=ln+1
+    cl:=source.code(raw)
+    who:=source.owner(fns,ln)
+    ?who==""{who="main"}
+    %call~source.calls(cl){
+      name:=source.call_name(call)
+      ok:=false
+      ?has(own,name) or has(qual,name) or has(pure(),name) or has(pass_calls(),name) or has(pass_mods(),name) or has(model_calls(),name) or has(model_mods(),name){ok=true}
+      ?ok==false{
+        flag:=std_flag(heads,name)
+        ?flag=="0"{ok=true}
+        ?flag=="1"{^str_join(["cannot follow: ",name," at ",who,":",str_int(ln)],"")}
+      }
+      ?ok==false and str_contains(name,".")==false and has(pure(),name)==false{
+        ^str_join(["cannot follow: ",name," at ",who,":",str_int(ln)],"")
+      }
+      ?ok==false and str_contains(name,"."){
+        ?ok==false and std_flag(heads,name)==""{^str_join(["cannot follow: ",name," at ",who,":",str_int(ln)],"")}
+      }
+    }
+  }
+  v:=as_value(text,own)
+  ?v!=""{^str_concat("cannot follow: ",v)}
+  ^""
+}
+f/skip_group(cl:S,i:I)>I{
+  ?i>=str_len(cl) or str_slice(cl,i,i+1)!="{"{^i}
+  depth:=0
+  k:=i
+  @k<str_len(cl){
+    ch:=str_slice(cl,k,k+1)
+    ?ch=="{"{depth=depth+1}
+    ?ch=="}"{
+      depth=depth-1
+      ?depth==0{^k+1}
+    }
+    k=k+1
+  }
+  ^str_len(cl)
+}
+f/body_brace(cl:S)>I{
+  at:=str_find(cl,"(")
+  ?at<0{^str_find(cl,"{")}
+  depth:=0
+  i:=at
+  close:=at
+  @i<str_len(cl){
+    ch:=str_slice(cl,i,i+1)
+    ?ch=="("{depth=depth+1}
+    ?ch==")"{
+      depth=depth-1
+      ?depth==0{
+        close=i
+        i=str_len(cl)
+      }
+    }
+    i=i+1
+  }
+  k:=close+1
+  @k<str_len(cl){
+    ch:=str_slice(cl,k,k+1)
+    ?ch==" " or ch=="\t"{k=k+1}:{
+      ?ch=="@"{
+        b:=str_find(str_slice(cl,k,str_len(cl)),"{")
+        ?b<0{^0-1}
+        k=skip_group(cl,k+b)
+      }:{
+        ?ch=="{"{^k}
+        k=k+1
+      }
+    }
+  }
+  ^0-1
+}
+f/lock_main(text:S)>S{
+  lines:=str_split(text,"\n")
+  out:=[]
+  i:=0
+  done:=false
+  @i<len(lines){
+    raw:=get(lines,i)
+    t:=str_trim(raw)
+    cl:=source.code(raw)
+    ?done==false and (str_find(t,"f/main(")==0 or str_find(t,".f/main(")==0){
+      b:=body_brace(cl)
+      ?b>=0{
+        raw=str_join([str_slice(raw,0,b+1)," rehearse.lock();",str_slice(raw,b+1,str_len(raw))], "")
+        done=true
+      }:{
+        out=push(out,raw)
+        i=i+1
+        @i<len(lines) and done==false{
+          nxt:=get(lines,i)
+          nb:=body_brace(source.code(nxt))
+          ?nb<0{nb=str_find(source.code(nxt),"{")}
+          ?nb>=0{
+            nxt=str_join([str_slice(nxt,0,nb+1)," rehearse.lock();",str_slice(nxt,nb+1,str_len(nxt))], "")
+            done=true
+          }
+          out=push(out,nxt)
+          i=i+1
+        }
+        i=i-1
+      }
+    }
+    ?i<len(lines){out=push(out,raw)}
+    i=i+1
+  }
+  ^str_join(out,"\n")
+}
+f/has_lock(text:S)>B{^str_contains(text,"rehearse.lock()")}
+f/with_fx(text:S,more:L[S])>S{
+  out:=[]
+  %raw~str_split(text,"\n"){
+    t:=str_trim(raw)
+    cl:=source.code(raw)
+    at:=str_find(cl,"(")
+    ?(str_find(t,"f/")==0 or str_find(t,".f/")==0) and at>0{
+      b:=body_brace(cl)
+      ?b>=0 and str_find(str_slice(cl,0,b),">")>=0{
+        gt:=str_find(cl,">")
+        head:=str_slice(raw,gt+1,b)
+        cut:=b
+        ap:=str_find(head,"@")
+        ?ap>=0{cut=gt+1+ap}
+        piece:=str_slice(raw,gt+1,cut)
+        s:=str_find(piece,"/")
+        have:=[]
+        ?s>=0{have=str_split(str_slice(piece,s+1,str_len(piece)),",")}
+        add:=[]
+        %m~more{?has(have,m)==false{add=push(add,m)}}
+        ?len(add)>0{
+          sep:="/"
+          ?s>=0{sep=","}
+          raw=str_join([str_slice(raw,0,cut),sep,str_join(add,","),str_slice(raw,cut,str_len(raw))],"")
+        }
+      }
+    }
+    out=push(out,raw)
+  }
+  ^str_join(out,"\n")
+}
+f/watched(text:S)>S{
+  t:=source.swap_mod(source.swap(text,model_calls(),"rehearse.s_",true),model_mods(),"rehearse.s_",true)
+  t=with_fx(t,["io","fs","ffi"])
+  t=lock_main(t)
+  ^source.taking(t,"rehearse")
+}
+f/show_log(log:S)>U/io,fs{
+  r:=0
+  ?sys.there(log){
+    %line~str_split(read_file(as_src(log)),"\n"){
+      ?str_trim(line)!=""{
+        p:=str_split(line,"\t")
+        kind:=get(p,0)
+        ?kind=="write" or kind=="erase" or kind=="read" or kind=="print" or kind=="mkdir" or kind=="rename"{
+          at:=""
+          what:=""
+          ?len(p)>1{at=unesc(get(p,1))}
+          ?len(p)>2{what=unesc(get(p,2))}
+          r=sys.line(str_join([kind," at ",at," ",what],""))
+        }:{
+          r=sys.line(line)
+        }
+      }
+    }
+  }
+}
+f/unesc(s:S)>S{
+  out:=[]
+  i:=0
+  n:=str_len(s)
+  @i<n{
+    ch:=str_slice(s,i,i+1)
+    ?ch=="\\" and i+1<n{
+      nx:=str_slice(s,i+1,i+2)
+      ?nx=="n"{out=push(out,"\n")}
+      ?nx=="t"{out=push(out,"\t")}
+      ?nx=="\\"{out=push(out,"\\")}
+      ?nx!="n" and nx!="t" and nx!="\\"{out=push(out,nx)}
+      i=i+2
+    }:{
+      out=push(out,ch)
+      i=i+1
+    }
+  }
+  ^str_join(out,"")
+}
+f/main()>U/io,fs{
+  r:=0
+  a:=args()
+  use:="rehearse: FILE [-t SECONDS]"
+  ?len(a)<1{r=sys.fail(use)}
+  path:=""
+  limit:=5000
+  i:=0
+  @i<len(a){
+    w:=get(a,i)
+    ?w=="-t" and i+1<len(a){
+      limit=sys.number(get(a,i+1))*1000
+      i=i+2
+    }:{
+      ?str_find(w,"-")==0{r=sys.fail(str_concat("rehearse: an option it does not know: ",w))}
+      ?path!=""{r=sys.fail(use)}
+      path=w
+      i=i+1
+    }
+  }
+  ?path==""{r=sys.fail(use)}
+  ?sys.there(path)==false{r=sys.fail(str_concat("rehearse: ",path))}
+  lyn:=sys.full("/proc/self/exe")
+  orig:=proc.run([lyn,"--check",path],[],"",8000)
+  ?get(orig,0)!="0"{
+    ?str_trim(get(orig,1))!=""{r=sys.line(str_trim(get(orig,1)))}
+    exit(1)
+  }
+  text:=read_file(as_src(path))
+  root:=lyn_root()
+  dir:=sys.folder(sys.full(path))
+  files:=imports_of(root,dir,text,[])
+  loc:=locals_of(files,root)
+  %lf~loc{
+    ?sys.base(lf)=="rehearse.lyn"{r=sys.fail("rehearse: a local module is named rehearse")}
+  }
+  own:=own_names(text)
+  qual:=qual_names(loc)
+  heads:=std_heads(root,files)
+  why:=inspect_text(text,own,qual,heads)
+  ?why==""{
+    %lf~loc{
+      ?why==""{why=inspect_text(read_file(as_src(lf)),own_names(read_file(as_src(lf))),qual,heads)}
+    }
+  }
+  ?why!=""{
+    r=sys.line(why)
+    r=sys.line("the real run can be different if the data changes")
+    exit(1)
+  }
+  box:=sys.own_tmp(str_join(["lyn_rehearse",str_int(sys.pid()),str_int(sys.now())],"_"))
+  copy:=sys.join(box,"watched.lyn")
+  wtext:=watched(text)
+  ?has_lock(wtext)==false{r=sys.fail("rehearse: lock() was not inserted")}
+  w:=write_file(copy,wtext)
+  %lf~loc{
+    name:=sys.base(lf)
+    lw:=watched(read_file(as_src(lf)))
+    w=write_file(as_src(sys.join(box,name)),lw)
+  }
+  log:=sys.join(box,"log")
+  st:=sys.join(box,"state")
+  w=write_file(log,"")
+  w=write_file(st,"")
+  chk:=proc.run([lyn,"--check",copy],[],"",8000)
+  ?get(chk,0)!="0"{
+    r=sys.line("rehearse: the copy did not compile")
+    ?str_trim(get(chk,1))!=""{r=sys.line(str_trim(get(chk,1)))}
+    gone:=sys.remove_tree(box)
+    exit(1)
+  }
+  env:=[str_concat("LYN_REHEARSE=",box)]
+  ran:=proc.run([lyn,copy],env,"",limit)
+  code:=get(ran,0)
+  out:=get(ran,1)
+  shown:=show_log(log)
+  ?str_trim(out)!=""{
+    r=sys.line("output of the copy:")
+    %l~str_split(out,"\n"){?l!=""{r=sys.line(l)}}
+  }
+  ?code=="124"{
+    r=sys.line("rehearse: the copy ran out of time")
+    r=sys.line("the real run can be different if the data changes")
+    gone:=sys.remove_tree(box)
+    exit(1)
+  }
+  ?code!="0"{
+    r=sys.line(str_concat("rehearse: the copy ended with ",code))
+    r=sys.line("the real run can be different if the data changes")
+    gone:=sys.remove_tree(box)
+    exit(1)
+  }
+  r=sys.line("the real run can be different if the data changes")
+  gone:=sys.remove_tree(box)
+}

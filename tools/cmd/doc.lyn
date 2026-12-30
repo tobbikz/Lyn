@@ -3,7 +3,8 @@ i/sys
 /// doc NAME [-a] | doc NAME.FUNCTION | doc --find TEXT   the /// of a module: what it is, then each public function and type with its own
 ///   NAME is found as i/NAME finds it: a file, NAME.lyn here, in src/ of the project (the nearest folder up with a main.lyn), in std/, in src/lang/.
 ///   -a shows the private functions (f/) too. --find prints every public signature (.f/) with TEXT in it, of std/, src/lang/ and the project, with its file and
-///   line. A module that is not there, a function that is not in it, or nothing found: a word on stderr and exit 1.
+///   line. After the listing, `lyn doc NAME` names each public function that has no /// line. A public function with a /// line is not in that list, and a private
+///   function is not in it either. A module that is not there, a function that is not in it, or nothing found: a word on stderr and exit 1.
 f/root()>S/io{
   r:=env_get("LYN_ROOT")
   ?r!=""{^r}
@@ -119,6 +120,19 @@ f/show(path:S,all:B,only:S)>I/io,fs{
       r=sys.line(get(it,0))
       r=say(get(it,1),"  ")
       n=n+1
+    }
+  }
+  ?only==""{
+    miss:=[]
+    %it~get(got,1){
+      public:=get(it,4)
+      h:=get(it,0)
+      ?public and str_find(h,".f/")==0 and get(it,1)==""{miss=push(miss,get(it,3))}
+    }
+    r=sys.line("")
+    ?len(miss)==0{r=sys.line("no public function without a /// line")}:{
+      r=sys.line("public functions with no /// line:")
+      %name~miss{r=sys.line(str_concat("  ",name))}
     }
   }
   ^n
