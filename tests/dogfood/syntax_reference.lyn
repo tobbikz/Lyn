@@ -1,7 +1,8 @@
-// expect: programs of docs/SYNTAX.md: 26
+// expect: programs of docs/SYNTAX.md: 28
 // expect: bad: 0
 // limit: 60
 // #808: the README syntax table and docs/SYNTAX.md carry every form, including r/, e/, Some/None, Ok/Err, closures |x|, i/ and ret; every ```lyn example in the reference is a program whose output matches the ```text after it.
+// #1167: the syntax table sat on the README. Every form, and the three examples that sat under that table, belong on docs/SYNTAX.md.
 m/syntax_reference
 i/proc
 i/sys
@@ -28,22 +29,15 @@ f/main()>U/io,fs,ffi{
     page=read_file(page_path)
   }
   readme:=read_file(sys.join(root,"README.md"))
-  syntax:=readme
-  k:=str_find(readme,"\n## Syntax")
-  ?k>=0{
-    rest:=str_slice(readme,k+1,str_len(readme))
-    t:=str_find(rest,"\n## ")
-    e:=str_len(readme)
-    ?t>=0{e=k+1+t}
-    syntax=str_slice(readme,k,e)
-  }
+  ?str_contains(readme,"## Syntax"){bad=bad+1 print("FAIL README still carries the syntax table")}
   %form~["r/","e/","Some","None","Ok","Err","i/","ret"]{
     ?str_contains(page,form)==false{bad=bad+1 print(str_join(["FAIL docs/SYNTAX.md does not mention ",form],""))}
-    ?str_contains(syntax,form)==false{bad=bad+1 print(str_join(["FAIL README syntax does not mention ",form],""))}
   }
   ?str_contains(page,"|x|")==false{bad=bad+1 print("FAIL docs/SYNTAX.md does not mention |x|")}
   ?str_contains(page,"@post{ret")==false{bad=bad+1 print("FAIL docs/SYNTAX.md has no @post example that reads ret")}
-  ?str_contains(syntax,"\|x\|")==false and str_contains(syntax,"|x|")==false{bad=bad+1 print("FAIL README syntax does not mention |x|")}
+  ?str_contains(page,"One surface.")==false{bad=bad+1 print("FAIL docs/SYNTAX.md does not carry One surface")}
+  ?str_contains(page,"m/control")==false{bad=bad+1 print("FAIL docs/SYNTAX.md does not carry the control example")}
+  ?str_contains(page,".f/pane")==false{bad=bad+1 print("FAIL docs/SYNTAX.md does not carry the pane example")}
   d:=sys.own_tmp(str_concat("lyn_syntax_",str_int(sys.pid())))
   rest:=page
   ran:=""
