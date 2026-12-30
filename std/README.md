@@ -50,7 +50,7 @@
 | `font` | TrueType and PostScript outlines, for the letters of a window |
 | `gui` | Desktop GUI canvas primitives — [#531](https://github.com/tobbikz/Lyn/issues/531) · [GUI_BAR.md](../docs/GUI_BAR.md) |
 | `host` | The interface host: drawing, hover, focus, scroll, and text editing |
-| `ui` | Own-drawn kit: title bar, buttons, field, tabs, rows, popup, status |
+| `ui` | Own-drawn kit: title bar, buttons, field, tabs, rows, popup, status. `lyn --check std/ui.lyn` printed `check ok`. A program that imports it and prints `ui.c_bg()` printed `#0f1115` |
 | `w32` | The windows of Windows, for `win` |
 | `win` | A desktop window drawn by Lyn: its own pixels, letters, and events |
 | `x11` | The Linux screen, spoken to directly |

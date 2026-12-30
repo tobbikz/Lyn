@@ -6,6 +6,7 @@ i/x86
 /// other one: the bytes are the same. OUT is target/debug/lyn, or target/lyn.exe for Windows. -g: with the names of its functions, for gdb and perf (Linux)
 /// It needs a Lyn that runs: the one that is there, or any other (lyn build in this folder).
 f/main()>U/io,fs{
+  _r:=0
   here:=str_contains(sys.full("/proc/self/exe"),".exe")
   win:=here
   given:=[]
@@ -14,15 +15,15 @@ f/main()>U/io,fs{
   }
   known:=sys.known(given,"g","")
   ?str_contains(sys.flags(known),"g")==true{
-    ?win==true{r:=sys.fail("-g is only for Linux: a Windows program would have no names")}
+    ?win==true{_r:=sys.fail("-g is only for Linux: a Windows program would have no names")}
     x86.ask_names()
   }
   p:=sys.names(known,"")
-  ?file_exists("src/lyn.txt")==false{r:=sys.fail("run it in the folder of Lyn, where src/lyn.txt is")}
+  ?file_exists("src/lyn.txt")==false{_r:=sys.fail("run it in the folder of Lyn, where src/lyn.txt is")}
   out:="target/debug/lyn"
   ?win==true{out="target/lyn.exe"}
   ?len(p)>0{out=get(p,0)}
-  r:=sys.mkdirs(sys.folder(out))
+  _made:=sys.mkdirs(sys.folder(out))
   files:=[]
   %w~str_split(read_file("src/lyn.txt"),"\n"){?str_contains(w,".S"){files=push(files,sys.below("",str_trim(w)))}}
   /// to the side and then in its place: it may be the one that is running
@@ -34,14 +35,16 @@ f/main()>U/io,fs{
     %w~list_slice(files,1,len(files)){all=push(all,w)}
     bad=x86.build_windows(all,new)
   }:{bad=x86.build(files,new)}
-  ?bad!=""{r=sys.fail(bad)}
-  ?sys.rename(new,out)==false{r=sys.fail(sys.why(out))}
+  ?bad!=""{_r:=sys.fail(bad)}
+  ?sys.rename(new,out)==false{_r=sys.fail(sys.why(out))}
   /// images are only for Linux, and made there
   ?win==true or here==true{
-    r=sys.line(str_concat("built ",out))
+    _r=sys.line(str_concat("built ",out))
+    _r=sys.line(str_concat(str_int(get(sys.look(out,true),1))," bytes"))
     exit(0)
   }
-  ok:=sys.remove_tree(str_concat(out,".images"))
-  ?proc.run_here([sys.full(out),"--images"],[])!=0{r=sys.fail("its images could not be made")}
-  r=sys.line(str_concat("built ",out))
+  _ok:=sys.remove_tree(str_concat(out,".images"))
+  ?proc.run_here([sys.full(out),"--images"],[])!=0{_r=sys.fail("its images could not be made")}
+  _r=sys.line(str_concat("built ",out))
+  _r=sys.line(str_concat(str_int(get(sys.look(out,true),1))," bytes"))
 }

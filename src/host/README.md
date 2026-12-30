@@ -14,5 +14,5 @@ What a program in Lyn stands on, in assembly for Linux x86-64. Nothing here is l
 | `x86_64/opt.S` | The optimizer: functions and loops of numbers and of lists of numbers, also many rounds at a time, called by `jit.S`. What it cannot do, `jit.S` does |
 | `x86_64/fsum.S` | What some loops do many at a time before they begin: sums of Floats, sums that are worked out at once, lists that are added or filtered, divisors |
 | `x86_64/gc.S` | The collector |
-| `x86_64/debug.S`, `prof.S`, `qa.S` | `lyn debug`, `lyn prof`, `lyn cover` and `lyn stat`, `lyn qa` |
+| `x86_64/debug.S`, `prof.S`, `qa.S` | `lyn debug`, `lyn prof`, `lyn cover` and `lyn qa`. `lyn stat` is `tools/cmd/stat.lyn`; `prof.S` still counts the network of that run |
 | `x86_64/kits.S`, `spine.S`, … | Built-in functions |

@@ -1,0 +1,201 @@
+m/stat
+i/sys
+/// stat [-n RUNS] FILE       in the process, build, and the built file: wall, cpu, peak memory, disk, faults, network, and the size of that built file in bytes
+f/as_path(p:Tn[S])>V[S,path]{
+  assert(p!="" and str_contains(p,"\n")==false and str_contains(p,"\r")==false)
+  ^p
+}
+f/as_prog(p:Tn[S])>V[S,program]{
+  assert(p!="" and str_contains(p,"\n")==false and str_contains(p,"\r")==false)
+  ^p
+}
+f/usage()>U/io{
+  _r:=sys.say("usage: lyn stat [-n RUNS] FILE")
+  exit(2)
+}
+f/ends_lyn(path:S)>B{
+  n:=str_len(path)
+  ?n<4{^false}
+  ^str_slice(path,n-4,n)==".lyn"
+}
+f/now_ns()>I/io,ffi{
+  ts:=ffi_mem(16)
+  _r:=ffi_call(ffi_sym(0,"clock_gettime"),[1,ts])
+  n:=ffi_get(ts,0,8)*1000000000+ffi_get(ts,8,8)
+  _r=ffi_free(ts)
+  ^n
+}
+f/exit_of(st:I)>I{
+  low:=st-st/128*128
+  ?low!=0{^128+low}
+  ^st/256-st/256/256*256
+}
+f/pointers(a:L[S])>I/io,ffi{
+  t:=ffi_mem(len(a)*8+8)
+  i:=0
+  @i<len(a){
+    _r:=ffi_put(t,i*8,8,ffi_call(ffi_sym(0,"strdup"),[get(a,i)]))
+    i=i+1
+  }
+  ^t
+}
+/// one run: [wall_ns, user_us, sys_us, peak_kb, read_bytes, write_bytes, faults, switches, exit, net_in, net_out, net_conn]
+f/one_run(argv:L[S],net:V[S,path])>L[I]/io,ffi{
+  _gone:=sys.unlink(net)
+  nul:=ffi_int(ffi_sym(0,"open"),["/dev/null",2])
+  s1:=ffi_int(ffi_sym(0,"dup"),[1])
+  s2:=ffi_int(ffi_sym(0,"dup"),[2])
+  _r:=ffi_int(ffi_sym(0,"dup2"),[nul,1])
+  _r=ffi_int(ffi_sym(0,"dup2"),[nul,2])
+  t0:=now_ns()
+  tab:=pointers(argv)
+  prog:=as_prog(get(argv,0))
+  pid:=ffi_int(ffi_sym(0,"fork"),[])
+  ?pid==0{
+    _r=ffi_int(ffi_sym(0,"execv"),[prog,tab])
+    _r=ffi_call(ffi_sym(0,"_exit"),[127])
+  }
+  st:=ffi_mem(8)
+  ru:=ffi_mem(144)
+  ?pid<0{
+    _r=ffi_int(ffi_sym(0,"dup2"),[s1,1])
+    _r=ffi_int(ffi_sym(0,"dup2"),[s2,2])
+    ^[0,0,0,0,0,0,0,0,127,0,0,0]
+  }
+  _w:=ffi_int(ffi_sym(0,"wait4"),[pid,st,0,ru])
+  t1:=now_ns()
+  _r=ffi_int(ffi_sym(0,"dup2"),[s1,1])
+  _r=ffi_int(ffi_sym(0,"dup2"),[s2,2])
+  _r=ffi_int(ffi_sym(0,"close"),[s1])
+  _r=ffi_int(ffi_sym(0,"close"),[s2])
+  _r=ffi_int(ffi_sym(0,"close"),[nul])
+  wall:=t1-t0
+  user:=ffi_get(ru,0,8)*1000000+ffi_get(ru,8,8)
+  sysu:=ffi_get(ru,16,8)*1000000+ffi_get(ru,24,8)
+  peak:=ffi_get(ru,32,8)
+  rd:=ffi_get(ru,88,8)*512
+  wr:=ffi_get(ru,96,8)*512
+  faults:=ffi_get(ru,64,8)+ffi_get(ru,72,8)
+  sw:=ffi_get(ru,128,8)+ffi_get(ru,136,8)
+  code:=exit_of(ffi_get(st,0,4))
+  nin:=0
+  nout:=0
+  nconn:=0
+  fd:=ffi_int(ffi_sym(0,"open"),[net,0])
+  ?fd>=0{
+    buf:=ffi_mem(24)
+    k:=ffi_call(ffi_sym(0,"read"),[fd,buf,24])
+    ?k==24{
+      nin=ffi_get(buf,0,8)
+      nout=ffi_get(buf,8,8)
+      nconn=ffi_get(buf,16,8)
+    }
+    _r=ffi_free(buf)
+    _r=ffi_int(ffi_sym(0,"close"),[fd])
+  }
+  _r=ffi_free(st)
+  _r=ffi_free(ru)
+  ^[wall,user,sysu,peak,rd,wr,faults,sw,code,nin,nout,nconn]
+}
+f/sorted_by_wall(runs:L)>L{
+  out:=runs
+  i:=1
+  @i<len(out){
+    j:=i
+    @j>0{
+      a:=get(out,j-1)
+      b:=get(out,j)
+      ?get(a,0)>get(b,0){
+        out=list_set(out,j-1,b)
+        out=list_set(out,j,a)
+      }
+      j=j-1
+    }
+    i=i+1
+  }
+  ^out
+}
+f/show(name:S,runs:L,n:I)>I/io,ffi{
+  ordered:=sorted_by_wall(runs)
+  best:=get(get(ordered,0),0)
+  mid:=get(ordered,n/2)
+  b:=ffi_mem(256)
+  wall:=to_float(get(mid,0))/1000000.0
+  best_ms:=to_float(best)/1000000.0
+  cpu:=to_float(get(mid,1)+get(mid,2))/1000.0
+  peak:=to_float(get(mid,3))/1024.0
+  rd:=to_float(get(mid,4))/1024.0
+  wr:=to_float(get(mid,5))/1024.0
+  _k:=ffi_call(ffi_sym(0,"snprintf"),[b,256,"  %-7s %9.2f %9.2f %9.2f %9.1f %9.1f %9.1f %8lld %9lld",name,wall,best_ms,cpu,peak,rd,wr,get(mid,6),get(mid,7)])
+  line:=ffi_str(b)
+  ?get(mid,8)!=0{
+    _k=ffi_call(ffi_sym(0,"snprintf"),[b,256,"   exit %d",get(mid,8)])
+    line=str_concat(line,ffi_str(b))
+  }
+  _r:=sys.line(line)
+  _k=ffi_call(ffi_sym(0,"snprintf"),[b,256,"  %-7s network %.3f KB in   %.3f KB out   %lld connections",name,to_float(get(mid,9))/1024.0,to_float(get(mid,10))/1024.0,get(mid,11)])
+  _r=sys.line(ffi_str(b))
+  _r=ffi_free(b)
+  ^0
+}
+f/measure(name:S,argv:L[S],net:V[S,path],n:I)>I/io,ffi{
+  runs:=[]
+  i:=0
+  @i<n{
+    runs=push(runs,one_run(argv,net))
+    i=i+1
+  }
+  ^show(name,runs,n)
+}
+f/size_line(path:S)>I/io{
+  look:=sys.look(path,true)
+  ?get(look,0)!=1{^0}
+  ^sys.line(str_join(["  size   ",str_int(get(look,1))," bytes"],""))
+}
+f/main()>U/io,fs,ffi{
+  ?sys.windows()==true{usage()}
+  a:=args()
+  n:=5
+  file:=""
+  ?len(a)==1{file=get(a,0)}:{
+    ?len(a)==3 and get(a,0)=="-n"{
+      n=sys.number(get(a,1))
+      file=get(a,2)
+    }:{usage()}
+  }
+  ?file=="" or n<1 or n>100{usage()}
+  ?sys.there(file)==false{
+    _m:=sys.say(str_concat("lyn stat: there is no ",file))
+    exit(1)
+  }
+  me:=as_prog(sys.full("/proc/self/exe"))
+  src:=as_path(file)
+  folder:=as_path(str_join(["/tmp/lyn-stat-",str_int(sys.pid()),"-",str_int(sys.now())],""))
+  made:=sys.mkdir(folder)
+  ?made!=0 and sys.is_dir(folder)==false{_r:=sys.fail("stat: no temporary folder")}
+  net:=as_path(sys.join(folder,"net"))
+  bin:=as_path(sys.join(folder,"run"))
+  _e:=ffi_call(ffi_sym(0,"setenv"),["LYN_STAT_NET",net,1])
+  b:=ffi_mem(128)
+  _k:=ffi_call(ffi_sym(0,"snprintf"),[b,128,"            wall ms   best ms    cpu ms   peak MB   read KB  write KB   faults  switches   (median of %d)",n])
+  _r:=sys.line(ffi_str(b))
+  _r=ffi_free(b)
+  ?ends_lyn(file)==false{
+    _z:=measure("file",[as_prog(file)],net,n)
+    _z=size_line(file)
+  }:{
+    _z:=measure("run",[me,"--eval",src],net,n)
+    _z=measure("build",[me,"--aot",src,"-o",bin],net,n)
+    ?sys.there(bin)==false{
+      _r=sys.line("  file    not available: it does not compile")
+    }:{
+      _z=measure("file",[as_prog(bin)],net,n)
+      _z=size_line(bin)
+    }
+  }
+  _gone:=sys.unlink(bin)
+  _gone=sys.unlink(as_path(str_concat(bin,".aot.S")))
+  _gone=sys.unlink(net)
+  _gone=ffi_call(ffi_sym(0,"rmdir"),[folder])==0
+  _gone=ffi_call(ffi_sym(0,"unsetenv"),["LYN_STAT_NET"])==0
+}

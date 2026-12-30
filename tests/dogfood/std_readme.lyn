@@ -1,0 +1,55 @@
+// expect: ok
+// #727: std/README.md left modules out, and the ui line did not match --check and a run.
+m/std_readme
+i/sys
+i/proc
+f/main()>U/io,fs{
+  root:=env_get("LYN_ROOT")
+  ?root==""{root=str_slice(sys.full("/proc/self/exe"),0,str_find(sys.full("/proc/self/exe"),"/target/"))}
+  page:=read_file(sys.join(root,"std/README.md"))
+  bad:=0
+  n:=0
+  %name~sys.names_in(sys.join(root,"std")){
+    ?str_len(name)>4 and str_slice(name,str_len(name)-4,str_len(name))==".lyn"{
+      mod:=str_slice(name,0,str_len(name)-4)
+      n=n+1
+      mark:=str_concat(str_concat("`",mod),"`")
+      ?str_contains(page,mark)==false{
+        print(str_concat("FAIL missing ",mod))
+        bad=bad+1
+      }
+    }
+  }
+  ?n<1{
+    print("FAIL no std modules")
+    bad=bad+1
+  }
+  me:=sys.full("/proc/self/exe")
+  chk:=proc.run([me,"--check",sys.join(root,"std/ui.lyn")],[],"",20000)
+  ?str_contains(get(chk,1),"check ok")==false{
+    print(str_concat("FAIL ui check: ",get(chk,1)))
+    bad=bad+1
+  }
+  d:=sys.own_tmp("std_readme")
+  prog:=sys.join(d,"ui_bg.lyn")
+  _w:=write_file(prog,"m/ui_bg\ni/ui\nf/main()>U/io{print(ui.c_bg())}\n")
+  ran:=proc.run([me,prog],[],"",20000)
+  ?str_trim(get(ran,1))!="#0f1115"{
+    print(str_concat("FAIL ui run: ",get(ran,1)))
+    bad=bad+1
+  }
+  ?str_contains(page,"check ok")==false or str_contains(page,"#0f1115")==false{
+    print("FAIL ui line has no pasted --check or run")
+    bad=bad+1
+  }
+  ?str_contains(page,"printed `check ok`")==false or str_contains(page,"printed `#0f1115`")==false{
+    print("FAIL ui line does not say what --check and the run printed")
+    bad=bad+1
+  }
+  ?str_contains(page,"eval only"){
+    print("FAIL ui is still marked eval only")
+    bad=bad+1
+  }
+  _gone:=sys.remove_tree(d)
+  ?bad==0{print("ok")}
+}

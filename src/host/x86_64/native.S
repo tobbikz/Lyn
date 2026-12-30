@@ -59,12 +59,6 @@ native_try:
 	leaq	lyn_qa_main(%rip), %rdx
 	testl	%eax, %eax
 	je	.Ltool
-	leaq	n_stat(%rip), %rsi
-	movq	%rbx, %rdi
-	call	qcmp
-	leaq	lyn_stat_main(%rip), %rdx
-	testl	%eax, %eax
-	je	.Ltool
 	leaq	n_guide(%rip), %rsi		/* #726: the cards are inside, no file is read */
 	movq	%rbx, %rdi
 	call	qcmp
@@ -291,7 +285,6 @@ n_toolfmt: .string	"%s/%s"
 n_tcmd:	.string	"tools/cmd/"
 n_aot:	.string	"--aot"
 n_cmdfmt: .string	"%s/tools/cmd/%s.lyn"
-n_stat:	.string	"stat"
 n_guide: .string	"guide"
 n_build: .string	"--build"
 n_eval:	.string	"--eval"
