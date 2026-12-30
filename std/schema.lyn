@@ -20,7 +20,7 @@ f/most()>I{^1048576}
 f/deepest()>I{^64}
 f/ch(s:S,i:I)>I{
   ?i<0 or i>=str_len(s){^0}
-  ^str_code(s,i)/8
+  ^str_packed(s,i)/8
 }
 f/hex(s:S,i:I)>I{
   v:=0
@@ -61,7 +61,7 @@ f/odd(s:S)>S{
   i:=0
   inside:=false
   @i<n{
-    code:=str_code(s,i)
+    code:=str_packed(s,i)
     c:=code/8
     ?inside{
       ?c==92{
@@ -206,7 +206,7 @@ f/letters(s:S)>I{
   n:=0
   i:=0
   @i<str_len(s){
-    k:=str_code(s,i)
+    k:=str_packed(s,i)
     k=k-k/8*8
     ?k<1{k=1}
     i=i+k

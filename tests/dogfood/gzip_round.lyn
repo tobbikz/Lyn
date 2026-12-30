@@ -39,7 +39,7 @@ f/make(n:I,how:I)>I/io{
       w:=get(words,x/65536-x/524288*8)
       k:=0
       @k<str_len(w) and i<n{
-        r:=ffi_put(at,i,1,str_code(w,k)/8)
+        r:=ffi_put(at,i,1,str_packed(w,k)/8)
         k=k+1
         i=i+1
       }

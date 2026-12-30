@@ -779,7 +779,7 @@ f/fit(z:I,s:S,w:I)>S/io{
   }
   /// not in the middle of a character
   @lo>0{
-    k:=str_code(s,lo)
+    k:=str_packed(s,lo)
     ?k/8!=65533{^str_concat(str_slice(s,0,lo),"…")}
     lo=lo-1
   }
@@ -1048,7 +1048,7 @@ f/keep(s:I,t0:S)>I/io{
   r:=0
   ?n>65536{
     n=65536
-    @str_code(t,n)/8==65533{n=n-1}
+    @str_packed(t,n)/8==65533{n=n-1}
     t=str_slice(t,0,n)
     r=p(s,80,g(s,80)+1)
   }

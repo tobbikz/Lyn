@@ -26,7 +26,7 @@ f/djb2(s:S)>I{
   h:=5381
   i:=0
   @i<str_len(s){
-    h=wrapping_add(wrapping_mul(h,33),str_code(s,i)/8)
+    h=wrapping_add(wrapping_mul(h,33),str_packed(s,i)/8)
     i=i+1
   }
   ^h

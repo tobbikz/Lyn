@@ -10,7 +10,7 @@ f/main()>U/io,fs{
   /// by number; equal ones stay in their order
   print(json_stringify(list_sort(["10 d","2 a","2 c","1.5 b"],1)))
   print(str_join([str_lower("ÑANDÚ"),str_upper("áé"),str_lower("×"),str_upper("÷")]," "))
-  /// str_code is the letter times 8 plus its bytes: divide by 8
-  print(str_code("p",0))
+  /// str_packed is the letter times 8 plus its bytes: divide by 8
+  print(str_packed("p",0))
   print(str_join([sys.dir("/a/b"),sys.dir("b"),sys.dir("/a"),sys.dir("/")]," "))
 }

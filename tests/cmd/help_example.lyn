@@ -15,7 +15,7 @@ f/tar(path:S)>U/io,fs,ffi{
   name:="a.txt"
   i:=0
   @i<str_len(name){
-    z=ffi_put(m,i,1,str_code(name,i)/8)
+    z=ffi_put(m,i,1,str_packed(name,i)/8)
     i=i+1
   }
   z=put_text(m,100,"0000644")
@@ -52,7 +52,7 @@ f/tar(path:S)>U/io,fs,ffi{
 f/put_text(m:I,at:I,s:S)>I/io,ffi{
   i:=0
   @i<str_len(s){
-    r:=ffi_put(m,at+i,1,str_code(s,i)/8)
+    r:=ffi_put(m,at+i,1,str_packed(s,i)/8)
     i=i+1
   }
   ^0

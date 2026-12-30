@@ -1,0 +1,12 @@
+// expect: ok
+// #689 and #716: the C and Rust programs of the table, and the grammar, are in their own repositories, and the README links them.
+m/linked
+i/sys
+
+f/main()>U/io,fs{
+  root:=env_get("LYN_ROOT")
+  page:=read_file(sys.join(root,"README.md"))
+  bench:=str_find(page,"https://github.com/tobbikz/lyn-bench")>=0
+  gram:=str_find(page,"https://github.com/tobbikz/lyn-grammar")>=0
+  ?bench and gram{print("ok")}:{print(page)}
+}

@@ -7,7 +7,7 @@ i/source
 
 f/ch(s:S,i:I)>I{
   ?i<0 or i>=str_len(s){^0}
-  ^str_code(s,i)/8
+  ^str_packed(s,i)/8
 }
 f/skip(s:S,i:I)>I{
   n:=str_len(s)

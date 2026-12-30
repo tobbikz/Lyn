@@ -35,7 +35,7 @@ f/swap_one(text:S,pat:S)>S/io{
 }
 f/id_at(text:S,i:I)>B{
   ?i<0 or i>=str_len(text){^false}
-  c:=str_code(text,i)/8
+  c:=str_packed(text,i)/8
   ?c>=97 and c<=122{^true}
   ?c>=65 and c<=90{^true}
   ?c>=48 and c<=57{^true}

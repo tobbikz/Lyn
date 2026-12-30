@@ -7,7 +7,8 @@ i/proc
 f/test(name:S,want:S,said:S)>S{^str_join(["// expect: ",want,"\nm/",name,"\nf/main()>U/io{\n  print(\"qa-note: ",name," said it\")\n  print(\"",said,"\")\n}\n"],"")}
 f/main()>U/io,fs{
   me:=sys.full("/proc/self/exe")
-  d:=sys.own_tmp("qa_notes")
+  d:=sys.join(sys.own_tmp("qa_notes"),str_int(sys.pid()))
+  made:=sys.mkdirs(d)
   write_file(str_concat(d,"/good.lyn"),test("good","a","a"))
   r:=proc.run([me,"qa",d],[],"",20000)
   ok:=get(r,0)=="0" and str_find(get(r,1),"qa: 1 passed, 0 failed")>=0 and str_find(get(r,1),"\nqa: good said it\n")>0
@@ -15,5 +16,5 @@ f/main()>U/io,fs{
   r2:=proc.run([me,"qa",d],[],"",20000)
   ok2:=get(r2,0)=="1" and str_find(get(r2,1),"qa: good said it")>0 and str_find(get(r2,1),"wrong said it")<0
   k:=sys.remove_tree(d)
-  ?ok and ok2{print("ok")}:{print(str_join([get(r,1),get(r2,1)],"\n"))}
+  ?ok and ok2 and made==0 and k{print("ok")}:{print(str_join([get(r,1),get(r2,1)],"\n"))}
 }

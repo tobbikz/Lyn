@@ -9,7 +9,7 @@
 | `fs` | `ensure_dir` and path helpers (#526) |
 | `num` | A text that is a number: `sys.int` and `sys.float` read it here |
 | `pattern` | Whether a text has a pattern, and where |
-| `str` | `letter(s,i)` — the number of the letter at byte i; `i_str` / `print_i` — safe int printing (#524) |
+| `str` | `letter(s,i)` — the number of the letter at byte i; `str_packed` is that times 8, plus how many bytes it takes; `i_str` / `print_i` — safe int printing (#524) |
 | `ends` | Line ends of a file: `ends.of` and `ends.require`. A mismatch names the file (#1041) |
 | `sys` | Files, folders and streams; `sys.int(s)` and `sys.float(s)`: the number that a text is, or `None` |
 | `toml` | Settings files in TOML, read into the same shape as JSON |
