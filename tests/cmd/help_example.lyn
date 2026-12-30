@@ -1,0 +1,153 @@
+// expect: ok
+// limit: 90
+// #1033: lyn help COMMAND prints that command and one example. lyn qa runs each example in a temp folder. A command without a row is left out. A failing example names the command.
+m/help_example
+i/sys
+i/proc
+i/examples
+f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
+f/put(path:S,s:S)>U/io,fs{
+  w:=write_file(path,s)
+}
+f/tar(path:S)>U/io,fs,ffi{
+  m:=ffi_mem(1536)
+  z:=c("memset",[m,0,1536])
+  name:="a.txt"
+  i:=0
+  @i<str_len(name){
+    z=ffi_put(m,i,1,str_code(name,i)/8)
+    i=i+1
+  }
+  z=put_text(m,100,"0000644")
+  z=put_text(m,108,"0000000")
+  z=put_text(m,116,"0000000")
+  z=put_text(m,124,"00000000003")
+  z=put_text(m,136,"00000000000")
+  i=148
+  @i<156{
+    z=ffi_put(m,i,1,32)
+    i=i+1
+  }
+  z=ffi_put(m,156,1,48)
+  z=put_text(m,257,"ustar")
+  z=ffi_put(m,263,1,0)
+  z=put_text(m,264,"00")
+  n:=0
+  i=0
+  @i<512{
+    n=n+ffi_get(m,i,1)
+    i=i+1
+  }
+  oct:=octal(n)
+  @str_len(oct)<6{oct=str_concat("0",oct)}
+  z=put_text(m,148,oct)
+  z=ffi_put(m,154,1,0)
+  z=ffi_put(m,155,1,32)
+  z=put_text(m,512,"hi\n")
+  fd:=sys.create(path,420)
+  w:=sys.write(fd,m,1536)
+  k:=sys.close(fd)
+  z=ffi_free(m)
+}
+f/put_text(m:I,at:I,s:S)>I/io,ffi{
+  i:=0
+  @i<str_len(s){
+    r:=ffi_put(m,at+i,1,str_code(s,i)/8)
+    i=i+1
+  }
+  ^0
+}
+f/octal(n:I)>S{
+  ?n==0{^"0"}
+  s:=""
+  @n>0{
+    s=str_concat(str_chr(48+n-n/8*8),s)
+    n=n/8
+  }
+  ^s
+}
+f/stty(me:S)>S/io,ffi{
+  p:=proc.start_terminal([me,"stty","size"],[],24,80)
+  ?get(p,0)<0{^"1|no terminal"}
+  st:=ffi_mem(4)
+  r:=c("waitpid",[get(p,0),st,0])
+  code:=ffi_get(st,0,4)/256
+  k:=ffi_free(st)
+  k=sys.close(get(p,1))
+  ^str_concat(str_int(code),"|")
+}
+f/run_ex(me:S,ex:S)>S/io,ffi{
+  parts:=str_split(ex," ")
+  ?len(parts)<2 or get(parts,0)!="lyn"{^"1|bad example"}
+  args:=[me]
+  i:=1
+  @i<len(parts){
+    args=push(args,get(parts,i))
+    i=i+1
+  }
+  cmd:=get(parts,1)
+  ?cmd=="stty"{^stty(me)}
+  input:=""
+  ?cmd=="tee"{input="hi\n"}
+  got:=proc.run(args,[],input,60000)
+  ^str_join([get(got,0),"|",get(got,1)],"")
+}
+f/main()>U/io,fs,ffi{
+  me:=sys.full("/proc/self/exe")
+  root:=env_get("LYN_ROOT")
+  ?root==""{root=str_slice(me,0,str_find(me,"/target/"))}
+  d:=sys.own_tmp("help_ex")
+  was:=sys.cwd()
+  shown:=proc.run([me,"help","cat"],[],"",5000)
+  bad:=0
+  ?get(shown,0)!="0" or str_contains(get(shown,1),"cat") ==false or str_contains(get(shown,1),"example:")==false{
+    print(str_concat("help cat: ",get(shown,1)))
+    bad=1
+  }
+  put(sys.join(d,"a.txt"),"hi\n")
+  put(sys.join(d,"b.txt"),"hi\n")
+  put(sys.join(d,"hello.lyn"),"m/hello\nf/main()>U/io{print(\"hi\")}\n")
+  put(sys.join(d,"hello_test.lyn"),"// expect: hi\nm/hello_test\nf/main()>U/io{print(\"hi\")}\n")
+  put(sys.join(d,"fail.lyn"),"m/fail\nf/main()>U{exit(1)}\n")
+  put(sys.join(d,"forget.lyn"),"m/fr\nf/main()>U/io,fs{\n  t:=read_file(\"a.txt\")\n  print(t)\n}\n")
+  put(sys.join(d,"t.lyn"),"// expect: hi\nm/t\nf/main()>U/io{print(\"hi\")}\n")
+  put(sys.join(d,"old.contract"),"id I required\n")
+  put(sys.join(d,"new.contract"),"id I required\n")
+  put(sys.join(d,"tiny.S"),".globl _start\n_start:\n  mov $60, %rax\n  xor %rdi, %rdi\n  syscall\n")
+  put(sys.join(d,"pr.md"),"## Summary\nThe writer lost the last line.\n- [x] the file ends with a line end: tests/cmd/w.lyn\n## Measured\nThe test fails on main and passes here. lyn qa: 1 of 1.\n## Assembly\nNone.\n## Merge with main\nmain merged in.\n## Limits\nIt does not rewrite other files.\n## Issues\n#12 is closed by this PR.\n## Test plan\nlyn qa\n")
+  put(sys.join(d,"issue.md"),"## Acceptance criteria\n- [ ] the file ends with a line end\n")
+  tar(sys.join(d,"a.tar"))
+  ok:=sys.mkdir(sys.join(d,"emptybench"))
+  ok=sys.mkdir(sys.join(d,"unpacked"))
+  made:=sys.mkdir(sys.join(d,"prefix"))
+  ?c("chdir",[d])!=0{
+    print("chdir")
+    exit(1)
+  }
+  cmds:=sys.join(root,"tools/cmd")
+  %name~sys.sort(sys.names_in(cmds),false){
+    cmd:=str_slice(name,0,str_len(name)-4)
+    ex:=examples.line(cmd)
+    ?ex!=""{
+      ?cmd=="build"{
+        box:=sys.join(d,"buildroot")
+        mk:=sys.mkdirs(box)
+        cp:=sys.copy_tree(sys.join(root,"src"),sys.join(box,"src"))
+        cp=sys.copy_tree(sys.join(root,"std"),sys.join(box,"std"))
+        cp=sys.copy_tree(sys.join(root,"tools"),sys.join(box,"tools"))
+        ?c("chdir",[box])!=0{print("build chdir") bad=bad+1}
+      }
+      got:=run_ex(me,ex)
+      ?cmd=="build"{
+        ?c("chdir",[d])!=0{print("back") bad=bad+1}
+      }
+      ?str_find(got,"0|")!=0{
+        print(str_join([cmd," ",got],""))
+        bad=bad+1
+      }
+    }
+  }
+  ?c("chdir",[was])!=0{print("restore")}
+  gone:=sys.remove_tree(d)
+  ?bad==0{print("ok")}:{exit(1)}
+}

@@ -35,7 +35,9 @@ f/main()>U/io,fs{
     name="target/release/lyn.exe"
   }
   ?len(p)>0{out=get(p,0)}
-  w:=proc.run([me,"--alone",sys.join(from,"tools/first.lyn"),out],[],"",60000)
+  ?str_slice(out,0,1)!="/"{out=sys.join(sys.cwd(),out)}
+  ?c("chdir",[from])!=0{r=sys.fail(sys.why(from))}
+  w:=proc.run([me,"--alone","tools/first.lyn",out],[],"",60000)
   ?get(w,0)!="0"{r=sys.fail(str_concat("it could not be made: ",get(w,1)))}
   start:=get(sys.look(out,true),1)
   to:=c("open",[out,1025,0])

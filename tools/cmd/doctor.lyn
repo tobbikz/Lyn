@@ -1,0 +1,136 @@
+m/doctor
+i/sys
+i/proc
+i/hash
+/// doctor [FILE|A B]         what Lyn sees of this computer: version, system, kernel, processor, memory, limits, locale, tools and variables. Values of variables are hashes, never the values. FILE compares this computer with a record; A B compares two records
+f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
+f/uname(at:I)>S/io,ffi{
+  b:=ffi_mem(400)
+  _r:=c("uname",[b])
+  s:=ffi_str(b+at)
+  _r=ffi_free(b)
+  ^s
+}
+f/cpu_field(want:S)>S/io,fs{
+  ?sys.there("/proc/cpuinfo")==false{^""}
+  %row~str_split(read_file("/proc/cpuinfo"),"\n"){
+    ?str_find(row,want)==0{
+      k:=str_find(row,":")
+      ?k>=0{^str_trim(str_slice(row,k+1,str_len(row)))}
+    }
+  }
+  ^""
+}
+f/mem()>S/io,fs{
+  ?sys.there("/proc/meminfo")==false{^""}
+  %row~str_split(read_file("/proc/meminfo"),"\n"){
+    ?str_find(row,"MemTotal:")==0{^str_trim(str_slice(row,9,str_len(row)))}
+  }
+  ^""
+}
+f/limit(which:I)>S/io,ffi{
+  b:=ffi_mem(16)
+  r:=ffi_int(ffi_sym(0,"getrlimit"),[which,b])
+  ?r!=0{
+    _k:=ffi_free(b)
+    ^""
+  }
+  v:=ffi_get(b,0,8)
+  _k:=ffi_free(b)
+  ?v<0{^"unlimited"}
+  ^str_int(v)
+}
+f/tool(name:S)>S/io{
+  %d~str_split(env_get("PATH"),":"){
+    ?d!="" and sys.can_run(sys.join(d,name)){^"yes"}
+  }
+  ^"no"
+}
+f/digest(s:S)>S/io{^hash.text(256,str_concat("lyn-doctor:",s))}
+f/report()>S/io,fs{
+  me:=sys.full("/proc/self/exe")
+  ver:=str_trim(get(proc.run([me,"--version"],[],"",5000),1))
+  flags:=cpu_field("flags")
+  ?flags==""{flags=cpu_field("Features")}
+  out:=str_join(["version ",ver,"\nsystem ",uname(0),"\nkernel ",uname(130),"\nmachine ",uname(260),"\nprocessor ",cpu_field("model name"),"\nfeatures ",digest(flags),"\nmemory ",mem(),"\nlimit nofile ",limit(7),"\nlimit stack ",limit(3),"\nlimit as ",limit(9),"\nlimit nproc ",limit(6),"\nlocale ",digest(str_join([env_get("LANG"),env_get("LC_ALL"),env_get("LC_CTYPE")],"|")),"\n"],"")
+  %t~["gcc","git","rustc","cc","as","ld"]{out=str_concat(out,str_join(["tool ",t," ",tool(t),"\n"],""))}
+  names:=[]
+  %e~sys.environment(){
+    ?e!=""{names=push(names,get(str_split(e,"="),0))}
+  }
+  names=sys.sort(names,false)
+  %n~names{out=str_concat(out,str_join(["var ",n," ",digest(env_get(n)),"\n"],""))}
+  ^out
+}
+f/field(text:S,prefix:S)>S{
+  %row~str_split(text,"\n"){
+    ?str_find(row,prefix)==0{^row}
+  }
+  ^""
+}
+f/show_diff(was:S,now:S)>I/io{
+  n:=0
+  %k~["version ","system ","kernel ","machine ","processor ","features ","memory ","limit nofile ","limit stack ","limit as ","limit nproc ","locale "]{
+    a:=field(was,k)
+    b:=field(now,k)
+    ?a!=b{
+      ?b!=""{_r:=sys.line(str_concat("now ",b))}
+      ?a!="" and b==""{_r:=sys.line(str_concat("only there: ",a))}
+      n=n+1
+    }
+  }
+  %row~str_split(now,"\n"){
+    ?str_find(row,"tool ")==0{
+      bits:=str_split(row," ")
+      old:=field(was,str_join(["tool ",get(bits,1)," "],""))
+      ?old==""{_r:=sys.line(str_concat("only here: ",row)) n=n+1}
+      ?old!="" and old!=row{_r:=sys.line(str_concat("now ",row)) n=n+1}
+    }
+  }
+  %row~str_split(was,"\n"){
+    ?str_find(row,"tool ")==0{
+      bits:=str_split(row," ")
+      here:=field(now,str_join(["tool ",get(bits,1)," "],""))
+      ?here==""{_r:=sys.line(str_concat("only there: ",row)) n=n+1}
+    }
+  }
+  %row~str_split(now,"\n"){
+    ?str_find(row,"var ")==0{
+      nme:=get(str_split(row," "),1)
+      old:=field(was,str_concat(str_concat("var ",nme)," "))
+      ?old==""{_r:=sys.line(str_join(["only here: var",nme]," ")) n=n+1}
+      ?old!="" and old!=row{_r:=sys.line(str_join(["var",nme,"different"]," ")) n=n+1}
+    }
+  }
+  %row~str_split(was,"\n"){
+    ?str_find(row,"var ")==0{
+      nme:=get(str_split(row," "),1)
+      ?field(now,str_concat(str_concat("var ",nme)," "))==""{_r:=sys.line(str_join(["only there: var",nme]," ")) n=n+1}
+    }
+  }
+  ?n==0{_r:=sys.line("same")}
+  ^0
+}
+f/read_rec(path:S)>S/io,fs{
+  ?sys.there(path)==false{_r:=sys.fail(str_concat("doctor: ",path))}
+  fd:=sys.open(path)
+  ?fd<0{_r:=sys.fail(str_concat("doctor: cannot read ",path))}
+  _k:=sys.close(fd)
+  ^read_file(path)
+}
+f/main()>U/io,fs{
+  a:=args()
+  ?len(a)==0{
+    print(report())
+    exit(0)
+  }
+  ?len(a)==1{
+    _r:=show_diff(read_rec(get(a,0)),report())
+    exit(0)
+  }
+  ?len(a)==2{
+    _r:=show_diff(read_rec(get(a,0)),read_rec(get(a,1)))
+    exit(0)
+  }
+  _r:=sys.fail("doctor [FILE|A B]")
+}

@@ -20,7 +20,7 @@ Each function becomes machine code at its first call. There is no interpreter an
 |------|---------|------|
 | **run** | `lyn file.lyn [ARG...]` | Runs it. Machine code is made in the process |
 | **check** | `lyn --check file.lyn` | Reads the types and the effects. Does not run |
-| **fmt** | `lyn --fmt file.lyn` | Puts the spaces and the indent in order. It keeps comments and the line breaks between items, and drops empty lines at the end. `--compact` drops every empty line. `tests/dogfood/limits_shown.lyn` shows it |
+| **fmt** | `lyn --fmt file.lyn` | Puts the spaces and the indent in order. It keeps comments and the line breaks between items, and drops empty lines at the end. `--compact` drops every empty line. `lyn --fmt --check FILE` or a folder says which `.lyn` files would change, and writes nothing: 0 when none would, 1 when one would, and it names each of those files. Hidden folders and `target` are skipped. `tests/dogfood/limits_shown.lyn` shows the format |
 | **AOT** | `lyn --aot in.lyn -o bin` | Writes one file that needs nothing else |
 | **as** | `lyn as -o out a.S b.S` | Assembles and links x86-64 |
 | **harness** | `lyn harness FILE` | One `lyn_intent` line. `examples/harness_ping.json` is the smallest example. Prose ends with `E540`, the error for prose or Markdown where a `lyn_intent` line is wanted ([Errors](../ERRORS.md)) |
@@ -35,6 +35,8 @@ lyn --aot examples/hello.lyn -o /tmp/hi && /tmp/hi
 The run printed `hello from lyn`. The check printed `check ok`. `--aot` printed `aot examples/hello.lyn → /tmp/hi (one file: its code and our runtime, no cc)` and wrote a file of 610528 bytes. `/tmp/hi` printed `hello from lyn`.
 
 `lyn harness examples/harness_ping.json` printed `{"li":1,"k":"w.ping","c":1,"r":"U","b":"-","f":"a"}`.
+
+`lyn --fmt --check` of a file that was already formatted ended with 0 and wrote nothing. Of `dirty.lyn` with `print(1)` on one line it printed `dirty.lyn` and ended with 1; the bytes of the file stayed the same.
 
 ## Layout
 

@@ -1,0 +1,95 @@
+// expect: ok
+// #1029 #1053: lyn --fmt --check of a file or a folder names what would change and writes nothing. Hidden folders and target are skipped. A file that cannot be read is named.
+m/fmt_check
+i/sys
+i/proc
+f/main()>U/io,fs,ffi{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("fmt_check")
+  bad:=0
+  clean:=sys.join(d,"clean.lyn")
+  dirty:=sys.join(d,"dirty.lyn")
+  w:=write_file(clean,"m/a\nf/main()>U/io{\n  print(1)\n}\n")
+  formatted:=get(proc.run_quiet([me,"--fmt",clean],[],"",10000),1)
+  w=write_file(clean,formatted)
+  before:=read_file(clean)
+  r0:=proc.run([me,"--fmt","--check",clean],[],"",10000)
+  ?get(r0,0)!="0" or read_file(clean)!=before{
+    print(str_concat("formatted file: ",get(r0,1)))
+    bad=1
+  }
+  w=write_file(dirty,"m/a\nf/main()>U/io { print(1) }\n")
+  kept:=read_file(dirty)
+  r1:=proc.run([me,"--fmt","--check",dirty],[],"",10000)
+  ?get(r1,0)!="1" or str_contains(get(r1,1),dirty)==false or read_file(dirty)!=kept{
+    print(str_concat("dirty file: ",get(r1,1)))
+    bad=1
+  }
+  folder:=sys.join(d,"box")
+  ok:=sys.mkdir(folder)
+  w=write_file(sys.join(folder,"ok.lyn"),formatted)
+  same:=proc.run([me,"--fmt","--check",folder],[],"",10000)
+  ?get(same,0)!="0"{
+    print(str_concat("clean folder: ",get(same,1)))
+    bad=1
+  }
+  w=write_file(sys.join(folder,"bad.lyn"),"m/b\nf/main()>U/io { print(2) }\n")
+  hid:=sys.join(folder,".hid")
+  ok=sys.mkdir(hid)
+  w=write_file(sys.join(hid,"skip.lyn"),"m/h\nf/main()>U/io { print(3) }\n")
+  tgt:=sys.join(folder,"target")
+  ok=sys.mkdir(tgt)
+  w=write_file(sys.join(tgt,"skip.lyn"),"m/t\nf/main()>U/io { print(4) }\n")
+  mix:=proc.run([me,"--fmt","--check",folder],[],"",10000)
+  ?get(mix,0)!="1" or str_contains(get(mix,1),"bad.lyn")==false or str_contains(get(mix,1),"skip.lyn")==true{
+    print(str_concat("mixed folder: ",get(mix,1)))
+    bad=1
+  }
+  ?read_file(sys.join(folder,"bad.lyn"))!="m/b\nf/main()>U/io { print(2) }\n"{
+    print("folder check wrote a file")
+    bad=1
+  }
+  miss:=proc.run([me,"--fmt","--check",sys.join(d,"none.lyn")],[],"",5000)
+  ?get(miss,0)=="0"{
+    print("missing file ended with 0")
+    bad=1
+  }
+  locked:=sys.join(d,"locked.lyn")
+  w=write_file(locked,formatted)
+  z:=ffi_int(ffi_sym(0,"chmod"),[locked,0])
+  un:=proc.run([me,"--fmt","--check",locked],[],"",5000)
+  z=ffi_int(ffi_sym(0,"chmod"),[locked,420])
+  ?get(un,0)=="0"{
+    print(str_concat("unreadable: ",get(un,1)))
+    bad=1
+  }
+  empty:=sys.join(d,"empty")
+  ok=sys.mkdir(empty)
+  em:=proc.run([me,"--fmt","--check",empty],[],"",5000)
+  ?get(em,0)!="0"{
+    print(str_concat("empty folder: ",get(em,1)))
+    bad=1
+  }
+  crlf:=sys.join(d,"crlf.lyn")
+  w=write_file(crlf,"m/a\r\nf/main()>U/io{\r\n  print(1)\r\n}\r\n")
+  kept_cr:=read_file(crlf)
+  rc:=proc.run([me,"--fmt","--check",crlf],[],"",10000)
+  ?read_file(crlf)!=kept_cr{
+    print("crlf check wrote a file")
+    bad=1
+  }
+  compact:=sys.join(d,"compact.lyn")
+  w=write_file(compact,formatted)
+  rk:=proc.run([me,"--fmt","--check","--compact",compact],[],"",10000)
+  ?read_file(compact)!=formatted{
+    print("compact check wrote a file")
+    bad=1
+  }
+  again:=proc.run([me,"--fmt","--check",clean],[],"",10000)
+  ?get(again,0)!="0" or read_file(clean)!=before{
+    print(str_concat("second run: ",get(again,1)))
+    bad=1
+  }
+  gone:=sys.remove_tree(d)
+  ?bad==0{print("ok")}:{exit(1)}
+}
