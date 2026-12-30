@@ -38,8 +38,9 @@ f/main()>U/io,fs{
   bad=need(syntax,"no macro form",bad)
   bad=need(syntax,"a path has no slash here",bad)
   ?str_contains(syntax,"/tmp/none"){bad=bad+1 print("missing epistemic refusal")}
-  bad=need(readme,"## What a clone can run",bad)
-  bad=need(readme,"## Not in this repository",bad)
+  bad=need(page(root,"docs/core/README.md"),"## What ships",bad)
+  bad=need(page(root,"docs/BENCHMARKS.md"),"## Performance",bad)
+  bad=need(page(root,"docs/BENCHMARKS.md"),"art/speed.gif",bad)
   bad=need(page(root,"docs/start/README.md"),"940e2844b6640f7bbbc9b03b1e614ae72804e0d8abda6418bd4017d78d5db606",bad)
   bad=need(page(root,"docs/start/README.md"),"## Linux",bad)
   bad=need(page(root,"docs/start/README.md"),"## Windows",bad)
@@ -56,8 +57,8 @@ f/main()>U/io,fs{
   bad=need(syntax,"One surface.",bad)
   bad=need(syntax,"m/control",bad)
   bad=need(syntax,".f/pane",bad)
-  bad=need(readme,"LYN_MEMO=0",bad)
-  bad=need(readme,"early exit",bad)
+  bad=need(page(root,"docs/BENCHMARKS.md"),"LYN_MEMO=0",bad)
+  bad=need(page(root,"docs/BENCHMARKS.md"),"early exit",bad)
   ?file_exists(sys.join(root,"a1.lyn")){bad=bad+1 print("missing move of a1.lyn")}
   ?file_exists(sys.join(root,"examples/a1.lyn"))==false{bad=bad+1 print("missing examples/a1.lyn")}
   ?str_contains(qa,"An effect and a mark are not that check")==false{bad=bad+1 print("missing hot-patch mark sentence")}

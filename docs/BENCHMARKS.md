@@ -1,10 +1,37 @@
 # Benchmarks
 
-The numbers below are the ones already printed in the README of `main` 5ea408a. This page does not measure them again. A clone of `tobbikz/Lyn` can run `lyn bench`. That command prints the times of the machine that runs it. It does not reprint the milliseconds of 2026-12-23 unless that machine is the one that was measured.
+The numbers below are the measurement of 2026-12-23. This page does not measure them again. A clone of `tobbikz/Lyn` can run `lyn bench`. That command prints the times of the machine that runs it. It does not reprint the milliseconds of 2026-12-23 unless that machine is the one that was measured.
 
-The `.lyn` table and the pack table are different claims. The pack table is not a result of a program in Lyn. The README headline column is Lyn with `LYN_MEMO=0`. The long section below is the text of `main` 5ea408a, with the same numbers.
+The `.lyn` table and the pack table are different claims. The pack table is not a result of a program in Lyn. The headline column is Lyn with `LYN_MEMO=0`. The long section below is the text of `main` 5ea408a, with the same numbers.
 
 ## Performance
+
+![Lyn, C, and Rust, three bars](art/speed.svg)
+
+![The same three bars, growing](art/speed.gif)
+
+The overview adds the 30 programs that are not early exit. Lyn is 643.2 ms, C `-O3` is 1290.5 ms, and Rust is 1244.0 ms. A shorter bar is faster. The five early-exit rows are left out of that sum, because they skip work that C and Rust still do.
+
+Each GIF below has three programs, except the last, which has the two that remain. The bars of one GIF use one scale.
+
+![Programs 1 to 3](art/speed-01.gif)
+![Programs 4 to 6](art/speed-02.gif)
+![Programs 7 to 9](art/speed-03.gif)
+![Programs 10 to 12](art/speed-04.gif)
+![Programs 13 to 15](art/speed-05.gif)
+![Programs 16 to 18](art/speed-06.gif)
+![Programs 19 to 21](art/speed-07.gif)
+![Programs 22 to 24](art/speed-08.gif)
+![Programs 25 to 27](art/speed-09.gif)
+![Programs 28 to 30](art/speed-10.gif)
+![Programs 31 to 33](art/speed-11.gif)
+![Programs 34 and 35](art/speed-12.gif)
+
+The frames were joined with:
+
+```bash
+ffmpeg -framerate 8 -i f%03d.png -vf "split[s0][s1];[s0]palettegen=max_colors=16[p];[s1][p]paletteuse" docs/art/speed.gif
+```
 
 Two things — do not mix the claims:
 
