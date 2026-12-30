@@ -1,10 +1,16 @@
 # Lyn
 
-![The Lyn turtle walking](docs/art/banner.svg)
+![A pond of Lyn turtles](docs/art/banner.svg)
 
-![The same walk, as a GIF](docs/art/banner.gif)
+![The same pond, as a GIF](docs/art/banner.gif)
 
 ![The Lyn turtle](docs/art/turtle.svg) ![The Lyn shell](docs/art/shell.svg)
+
+The banner is a pond. Six turtles swim, and the reeds and the lily pads stay still. The GIF frames were joined with:
+
+```bash
+ffmpeg -framerate 10 -i f%03d.png -vf "split[s0][s1];[s0]palettegen=max_colors=16[p];[s1][p]paletteuse" docs/art/banner.gif
+```
 
 The palette, and nothing else in these drawings: shell dark `#2F6B4F`, shell mid `#4A8C62`, shell light `#7FA86A`, skin `#B0C68A`, cream `#E8DCBA`, eye `#161816`, paper `#F6F1E7`. The sources are `docs/art/turtle.svg`, `docs/art/shell.svg`, `docs/art/banner.svg` and `docs/art/palette.svg`.
 
@@ -27,23 +33,52 @@ target/debug/lyn examples/hello.lyn    # → hello from lyn
 target/debug/lyn --check examples/hello.lyn
 ```
 
-![A real run: check, hello, and the refused path](docs/art/check.gif)
+![A terminal demo of real lyn commands](docs/art/check.gif)
 
-`docs/art/check.gif` types three commands. The lines under them are what this tree printed, from the repository root:
+`docs/art/check.gif` types these commands. The lines under them are what `target/debug/lyn` printed, from the repository root. `--check` does not run a contract or a fuel limit: `examples/pre_fail.lyn` and `examples/fuel_fail.lyn` both printed `check ok`, and the run then failed.
 
 ```bash
-target/debug/lyn --check examples/hello.lyn
-# check ok
 target/debug/lyn examples/hello.lyn
 # hello from lyn
+target/debug/lyn --check examples/hello.lyn
+# check ok
+target/debug/lyn examples/show.lyn
+# 100
+# 50
+# 3
+# Some(0)
+# Some(1)
+# 9
+target/debug/lyn --check examples/pre_fail.lyn
+# check ok
+target/debug/lyn examples/pre_fail.lyn
+# lyn: E503: precondition failed in cap (in fn pre_fail.cap) at examples/pre_fail.lyn:2
+#   called from pre_fail.main at examples/pre_fail.lyn:3
+target/debug/lyn examples/fuel_fail.lyn
+# lyn: E504: fuel exhausted (in fn fuel_fail.spin) at examples/fuel_fail.lyn:2
+#   called from fuel_fail.main at examples/fuel_fail.lyn:3
 target/debug/lyn --check examples/tainted_path.lyn
 # lyn: E340: `read_file` takes a path, ...
+target/debug/lyn examples/first_minute.lyn
+# /tmp/notes
+# ok
+target/debug/lyn examples/marks.lyn
+# /tmp/report-7
+# a path has no slash here
+target/debug/lyn harness examples/harness_ping.json
+# {"li":1,"k":"w.ping","c":1,"r":"U","b":"-","f":"a"}
+printf '# hello\n' | target/debug/lyn harness -
+# E540: prose/markdown is not wire
+target/debug/lyn --aot examples/hello.lyn -o /tmp/hello_lyn
+# aot examples/hello.lyn → /tmp/hello_lyn (one file: its code and our runtime, no cc)
+/tmp/hello_lyn
+# hello from lyn
 ```
 
-The GIF is drawn from that output, one letter at a time, in the palette above. It is not a screen capture. The frames were written as PNG and joined with:
+`/tmp/hello_lyn` was 610528 bytes. The GIF is drawn from that output, in the palette above. It is not a screen capture. The frames were written as PNG and joined with:
 
 ```bash
-ffmpeg -framerate 14 -i f%03d.png -vf "split[s0][s1];[s0]palettegen=max_colors=32[p];[s1][p]paletteuse" docs/art/check.gif
+ffmpeg -framerate 12 -i f%03d.png -vf "split[s0][s1];[s0]palettegen=max_colors=16[p];[s1][p]paletteuse" docs/art/check.gif
 ```
 
 A value from outside, the check that refuses it, the verifier, and a binary. `examples/tainted_path.lyn` passes `infer` to `read_file`. From the repository root, with the binary of `main` 5ea408a:
@@ -251,11 +286,15 @@ The commands under `$LYN_VAULT` are not in this repository. A clone cannot run t
 
 ## Performance
 
-![Lyn and C times from the table below](docs/art/speed.svg)
+![Milliseconds of Lyn, C, and Rust, from the table below](docs/art/speed.svg)
 
-![The same times, with the bars growing](docs/art/speed.gif)
+![The same table, with the bars growing](docs/art/speed.gif)
 
-The picture uses the `LYN_MEMO=0` column and the C `-O3` column of the table below, on this commit. The GIF shows the first eight rows of that table.
+The picture is a table. Each row is a program. The columns are Lyn with `LYN_MEMO=0`, C `-O3`, and the Rust column. The number and the bar under it belong to that language. The bars use one scale, so a shorter bar is a faster run. The GIF shows the first eight rows of that table. The frames were joined with:
+
+```bash
+ffmpeg -framerate 8 -i f%03d.png -vf "split[s0][s1];[s0]palettegen=max_colors=16[p];[s1][p]paletteuse" docs/art/speed.gif
+```
 
 A clone can run `lyn bench` on the programs in `tests/bench`. The headline column is Lyn with `LYN_MEMO=0`, so the comparison is the same work. The last column is the same programs with memoization on. A row marked "early exit" skips work that C and Rust still do. A row marked "memo changes the time" is slower when that memory is off. The ratio columns are with `LYN_MEMO=0`. The numbers are the ones measured on 2026-12-23. The method, the compiler versions, and the pack table are in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 

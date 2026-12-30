@@ -1,0 +1,46 @@
+// expect: readme demo: 0 missing
+// #1155: the README demo has to be the output of the commands it names.
+m/readme_demo
+i/proc
+i/sys
+
+f/said(label:S,got:S,want:S,bad:I)>I/io{
+  ?str_contains(got,want)==false{
+    print(str_join(["missing",label,want]," "))
+    ^bad+1
+  }
+  ^bad
+}
+
+f/main()>U/io,fs,ffi{
+  root:=env_get("LYN_ROOT")
+  ?root==""{root=env_get("PWD")}
+  me:=sys.full("/proc/self/exe")
+  bad:=0
+  readme:=read_file(sys.join(root,"README.md"))
+  show:=proc.run([me,"--check",sys.join(root,"examples/show.lyn")],[],"",20000)
+  bad=said("show check",get(show,1),"check ok",bad)
+  ran:=proc.run([me,sys.join(root,"examples/show.lyn")],[],"",20000)
+  bad=said("show",get(ran,1),"100",bad)
+  bad=said("show",get(ran,1),"Some(0)",bad)
+  bad=said("show",get(ran,1),"Some(1)",bad)
+  bad=said("show",get(ran,1),"9",bad)
+  pre:=proc.run([me,"--check",sys.join(root,"examples/pre_fail.lyn")],[],"",20000)
+  bad=said("pre check",get(pre,1),"check ok",bad)
+  pre_run:=proc.run([me,sys.join(root,"examples/pre_fail.lyn")],[],"",20000)
+  bad=said("pre",get(pre_run,1),"E503: precondition failed",bad)
+  fuel:=proc.run([me,"--check",sys.join(root,"examples/fuel_fail.lyn")],[],"",20000)
+  bad=said("fuel check",get(fuel,1),"check ok",bad)
+  fuel_run:=proc.run([me,sys.join(root,"examples/fuel_fail.lyn")],[],"",20000)
+  bad=said("fuel",get(fuel_run,1),"E504: fuel exhausted",bad)
+  marks:=proc.run([me,sys.join(root,"examples/marks.lyn")],[],"",20000)
+  bad=said("marks",get(marks,1),"/tmp/report-7",bad)
+  bad=said("marks",get(marks,1),"a path has no slash here",bad)
+  bad=said("readme show",readme,"Some(0)",bad)
+  bad=said("readme pre",readme,"E503: precondition failed",bad)
+  bad=said("readme fuel",readme,"E504: fuel exhausted",bad)
+  bad=said("readme marks",readme,"/tmp/report-7",bad)
+  bad=said("readme wire",readme,"E540: prose/markdown is not wire",bad)
+  bad=said("readme aot",readme,"610528",bad)
+  print(str_join(["readme demo:",str_int(bad),"missing"]," "))
+}
