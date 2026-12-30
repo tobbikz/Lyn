@@ -1,0 +1,69 @@
+// expect: quoted keys, :=, dashed sk- tokens and a multiline private key are taken out: 6 cases, 0 wrong
+// expect: tests pass stays and whole env key words are matched: 3 cases, 0 wrong
+// expect: untested names only files no test imports: 2 cases, 0 wrong
+// expect: qa state stays out of the tree: 1 case, 0 wrong
+// limit: 40
+// #995: --note leaked quoted passwords, :=, dashed sk- tokens and a key body; tests pass was scrubbed; qa wrote target/qa-failed.
+m/handoff_more
+i/proc
+i/sys
+f/main()>U/io,fs{
+  lyn:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("lyn_handoff_more")
+  env:=sys.environment()
+  quoted:=get(proc.run([lyn,"handoff","--skip-tests","--note","\"password\": \"hunter22\""],env,"",15000),1)
+  dashed:=get(proc.run([lyn,"handoff","--skip-tests","--note","sk-proj-abc123def456ghi"],env,"",15000),1)
+  coloneq:=get(proc.run([lyn,"handoff","--skip-tests","--note","password:= \"s3cret99\""],env,"",15000),1)
+  spaced:=get(proc.run([lyn,"handoff","--skip-tests","--note","password=\"hello world\""],env,"",15000),1)
+  key:=str_join(["keep this","-----BEGIN PRIVATE KEY-----","LEAKEDBODY123456","-----END PRIVATE KEY-----","keep that"],"\n")
+  keyed:=get(proc.run([lyn,"handoff","--skip-tests","--note",key],env,"",15000),1)
+  bad:=0
+  n:=0
+  n=n+1
+  ?str_contains(quoted,"hunter22"){bad=bad+1}
+  n=n+1
+  ?str_contains(dashed,"sk-proj-abc123def456ghi"){bad=bad+1}
+  n=n+1
+  ?str_contains(coloneq,"s3cret99"){bad=bad+1}
+  n=n+1
+  ?str_contains(spaced,"hello world"){bad=bad+1}
+  n=n+1
+  ?str_contains(keyed,"LEAKEDBODY123456"){bad=bad+1}
+  n=n+1
+  ?str_contains(keyed,"keep this")==false or str_contains(keyed,"keep that")==false{bad=bad+1}
+  print(str_join(["quoted keys, :=, dashed sk- tokens and a multiline private key are taken out: ",str_int(n)," cases, ",str_int(bad)," wrong"],""))
+  passn:=get(proc.run([lyn,"handoff","--skip-tests","--note","tests pass: 12"],env,"",15000),1)
+  envk:=push(env,"KEYBOARD_LAYOUT=keep-this-layout-995")
+  envk=push(envk,"BYPASS=bypass-value-995")
+  words:=get(proc.run([lyn,"handoff","--skip-tests","--note","layout keep-this-layout-995 and bypass-value-995"],envk,"",15000),1)
+  bad2:=0
+  n2:=3
+  ?str_contains(passn,"tests pass: 12")==false{bad2=bad2+1}
+  ?str_contains(words,"keep-this-layout-995")==false{bad2=bad2+1}
+  ?str_contains(words,"bypass-value-995")==false{bad2=bad2+1}
+  print(str_join(["tests pass stays and whole env key words are matched: ",str_int(n2)," cases, ",str_int(bad2)," wrong"],""))
+  proj:=sys.join(d,"proj")
+  m:=sys.mkdirs(sys.join(proj,"tests"))
+  w:=write_file(sys.join(proj,"tests/one.lyn"),"// expect: 1\nm/t\ni/util\nf/main()>U/io{print(1)}\n")
+  w=write_file(sys.join(proj,"util.lyn"),"m/util\n.f/x()>I{^1}\n")
+  w=write_file(sys.join(proj,"lonely.lyn"),"m/lonely\nf/main()>U/io{print(2)}\n")
+  unt:=get(proc.run([lyn,"handoff",proj],env,"",30000),1)
+  bad3:=0
+  n3:=2
+  ?str_contains(unt,"lonely.lyn")==false{bad3=bad3+1}
+  ?str_contains(unt,"util.lyn"){bad3=bad3+1}
+  print(str_join(["untested names only files no test imports: ",str_int(n3)," cases, ",str_int(bad3)," wrong"],""))
+  root:=env_get("LYN_ROOT")
+  ?root==""{root="."}
+  st:=sys.join(root,"target/qa-failed")
+  before:=0
+  ?sys.there(st){before=get(sys.look(st,false),2)}
+  ho:=proc.run([lyn,"handoff",proj],env,"",30000)
+  after:=0
+  ?sys.there(st){after=get(sys.look(st,false),2)}
+  bad4:=0
+  ?after!=before{bad4=1}
+  print(str_join(["qa state stays out of the tree: 1 case, ",str_int(bad4)," wrong"],""))
+  gone:=sys.remove_tree(d)
+  ?bad+bad2+bad3+bad4!=0{exit(1)}
+}

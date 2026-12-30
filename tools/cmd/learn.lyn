@@ -88,7 +88,6 @@ f/main()>U/io,fs{
       r=sys.line(str_join(["[",mark,"] ",lessons.title(i,es)],""))
       i=i+1
     }
-    ?es{r=sys.line("no se ha probado todavía con tres personas")}:{r=sys.line("not tried with three people yet")}
     exit(0)
   }
   made:=sys.mkdirs(work())
@@ -107,7 +106,7 @@ f/main()>U/io,fs{
   }
   ?check==false{
     ns:=str_int(n)
-    ?es{r=sys.line(str_join(["cuando lo hayas arreglado: lyn learn ",ns," --check. Pide la pista con lyn learn ",ns," --hint"],""))}:{r=sys.line(str_join(["when you have repaired it: lyn learn ",ns," --check. Ask for the hint with lyn learn ",ns," --hint"],""))}
+    ?es{r=sys.line(str_join(["cuando lo hayas arreglado: lyn learn ",ns," --es --check. Pide la pista con lyn learn ",ns," --es --hint"],""))}:{r=sys.line(str_join(["when you have repaired it: lyn learn ",ns," --check. Ask for the hint with lyn learn ",ns," --hint"],""))}
     exit(0)
   }
   lyn:=sys.full("/proc/self/exe")

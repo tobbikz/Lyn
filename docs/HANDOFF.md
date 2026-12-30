@@ -25,13 +25,13 @@ which tests pass: skipped with --skip-tests: the tests were not run
 what was not tested: the tests, because --skip-tests was given
 ```
 
-Without `--skip-tests` it runs `lyn qa TESTS` on the project's tests folder and keeps the real `LYN_ROOT`, so a test that takes `i/sys` still finds the std module. A tiny project whose `tests/one.lyn` takes `i/sys` and prints `a/b` gave `qa: 1 passed, 0 failed`. The untested `.lyn` files are named. A failing qa run is listed under `what is next`.
+Without `--skip-tests` it runs `lyn qa TESTS` on the project's tests folder and keeps the real `LYN_ROOT`, so a test that takes `i/sys` still finds the std module. `LYN_QA_STATE` points at a temp file, so the run does not write `target/qa-failed` of this tree. A tiny project whose `tests/one.lyn` takes `i/sys` and prints `a/b` gave `qa: 1 passed, 0 failed`. The untested `.lyn` files are those that no test imports or names. A failing qa run is listed under `what is next`.
 
 Open assumptions are `assume(..)` in the code and `TODO`, `FIXME` or `XXX` in a comment, each with file and line, from reading the `.lyn` files. The walk does not follow a symlink.
 
-A `--note` or `--stdin` text is printed as `Inferred:`: no command produced it. Every line of a multiline note is marked Inferred.
+A `--note` or `--stdin` text is printed as `Inferred:`: no command produced it. Every line of a multiline note is marked Inferred. The whole note is cleaned before it is split, so the body of a private key does not leak.
 
-Secrets are taken out of the whole report: values of env names that look like a token, a password, a key, `pwd` or `pass` (the name `PWD` stays); the home path; credentials in a URL; a private key block; `key=value` and `key: value` secrets; Bearer tokens; `ghp_`, `github_pat_`, `sk-`, `xox`, `AKIA`; JWTs. Other env values stay. `--note 'password=hunter22 ghp_abcdefTOKEN'` printed `Inferred: [taken] [taken]`.
+Secrets are taken out of the whole report: values of env names whose words are a token, a password, a key, `pwd` or `pass` (the name `PWD` stays; `KEYBOARD_LAYOUT` stays); the home path; credentials in a URL; a private key block; quoted keys, `:=`, and quoted values with spaces; Bearer tokens; `ghp_`, `github_pat_`, `sk-` with dashes, `xox`, `AKIA`; JWTs. Other env values stay. A pattern that does not compile ends the command. `--note 'password=hunter22 ghp_abcdefTOKEN'` printed `Inferred: [taken] [taken]`. `--note '"password": "hunter22"'` printed `Inferred: [taken]`. `--note 'tests pass: 12'` kept that line.
 
 Outside a git repository the git commands still run, their exit is not 0, and the report says that it is not a git repository or that git could not run.
 
@@ -47,4 +47,13 @@ failing qa is next and untested files are named: 2 cases, 0 wrong
 multiline note is Inferred on every line: 2 cases, 0 wrong
 walk does not follow a symlink: 1 case, 0 wrong
 unknown option ends nonzero: 1 case, 0 wrong
+```
+
+`tests/cmd/handoff_more.lyn` printed:
+
+```
+quoted keys, :=, dashed sk- tokens and a multiline private key are taken out: 6 cases, 0 wrong
+tests pass stays and whole env key words are matched: 3 cases, 0 wrong
+untested names only files no test imports: 2 cases, 0 wrong
+qa state stays out of the tree: 1 case, 0 wrong
 ```

@@ -19,7 +19,6 @@ lyn learn --erase
 [ ] Lesson 3: a short word
 [ ] Lesson 4: what is left
 [ ] Lesson 5: one of three numbers
-not tried with three people yet
 ```
 
 `lyn learn 1` printed:
@@ -33,9 +32,11 @@ f/main()>U/io{
   print(1
 }
 
-file: /tmp/lync/old/s1112/learnout/work/lesson1.lyn
+file: /tmp/lync/old/s1112/learnout2/work/lesson1.lyn
 when you have repaired it: lyn learn 1 --check. Ask for the hint with lyn learn 1 --hint
 ```
+
+`lyn learn 1 --es` ends with `cuando lo hayas arreglado: lyn learn 1 --es --check. Pide la pista con lyn learn 1 --es --hint`.
 
 The hint is printed only with `--hint`. The titles do not give the answer. The lessons live in `std/lessons.lyn`. `tests/dogfood/learn_lessons.lyn` reads that same source, checks that every broken program fails and every solution passes, and printed `broken lessons fail and solutions pass: 5 cases, 0 wrong`. `tests/cmd/learn_one.lyn` printed:
 
@@ -45,6 +46,7 @@ hint only on request and progress only after a pass: 4 cases, 0 wrong
 spanish titles do not give the answer: 2 cases, 0 wrong
 erase removes lesson files and keeps other files in work: 2 cases, 0 wrong
 unknown option ends nonzero: 1 case, 0 wrong
+spanish commands keep --es and the list does not say untried: 3 cases, 0 wrong
 ```
 
 This was not tried with three people who do not know Lyn.

@@ -3,6 +3,7 @@
 // expect: spanish titles do not give the answer: 2 cases, 0 wrong
 // expect: erase removes lesson files and keeps other files in work: 2 cases, 0 wrong
 // expect: unknown option ends nonzero: 1 case, 0 wrong
+// expect: spanish commands keep --es and the list does not say untried: 3 cases, 0 wrong
 // limit: 30
 // #958: lyn learn gives a lesson, a hint on request, keeps progress only when the file passes, erases lesson files only, and has Spanish. Not tried with three people.
 m/learn_one
@@ -60,6 +61,14 @@ f/main()>U/io,fs{
   bad5:=0
   ?get(unk,0)=="0"{bad5=1}
   print(str_join(["unknown option ends nonzero: 1 case, ",str_int(bad5)," wrong"],""))
+  listed:=get(proc.run([lyn,"learn"],env,"",5000),1)
+  es1:=get(proc.run([lyn,"learn","1","--es"],env,"",5000),1)
+  bad6:=0
+  n6:=3
+  ?str_contains(listed,"not tried with three people yet") or str_contains(listed,"no se ha probado"){bad6=bad6+1}
+  ?str_contains(es1,"lyn learn 1 --es --check")==false{bad6=bad6+1}
+  ?str_contains(es1,"lyn learn 1 --es --hint")==false{bad6=bad6+1}
+  print(str_join(["spanish commands keep --es and the list does not say untried: ",str_int(n6)," cases, ",str_int(bad6)," wrong"],""))
   gone2:=sys.remove_tree(d)
-  ?bad+bad2+bad3+bad4+bad5!=0{exit(1)}
+  ?bad+bad2+bad3+bad4+bad5+bad6!=0{exit(1)}
 }

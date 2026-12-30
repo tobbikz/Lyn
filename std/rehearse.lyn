@@ -4,10 +4,13 @@ i/http
 /// Recorders for `lyn rehearse` (#962). In the watched copy, write_file(p,s) is rehearse.s_write_file("fn:line",p,s), and so on.
 /// Writes and erasures stay in $LYN_REHEARSE, on file descriptors opened before the kernel filter. Reads of a path written during
 /// the rehearsal see that content. Network and processes say that the answer is not there and stop. FFI and a call that is not
-/// modelled stop with a notice. The first statement of main is lock(): a seccomp filter that refuses writes, creates, erasures,
-/// sockets and new processes. If the filter cannot be installed, the copy stops.
+/// modelled stop with a notice. The first statement of main is lock(): a seccomp allow list. If the filter cannot be installed, the copy stops.
 
 f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
+f/as_path(p:Tn[S])>V[S,path]{
+  assert(p!="" and str_contains(p,"\n")==false and str_contains(p,"\t")==false)
+  ^p
+}
 f/ci(n:S,a:L)>I/io,ffi{^ffi_int(ffi_sym(0,n),a)}
 f/dir()>S{^env_get("LYN_REHEARSE")}
 f/log_path()>S{^sys.join(dir(),"log")}
@@ -44,22 +47,25 @@ f/unesc(s:S)>S{
 f/slurp(fd:I)>S/io,ffi{
   ?fd<0{^""}
   k:=c("lseek",[fd,0,0])
-  out:=[]
-  go:=true
-  @go{
-    b:=ffi_mem(1)
-    n:=c("read",[fd,b,1])
-    ?n<=0{
+  room:=4096
+  b:=ffi_mem(room+1)
+  n:=0
+  got:=1
+  @got>0{
+    ?room-n<1024{
+      room=room*2
+      t:=ffi_mem(room+1)
+      k=c("memcpy",[t,b,n])
       k=ffi_free(b)
-      go=false
-    }:{
-      v:=ffi_get(b,0,1)
-      ?v<0{v=v+256}
-      out=push(out,str_chr(v))
-      k=ffi_free(b)
+      b=t
     }
+    got=c("read",[fd,b+n,room-n])
+    ?got>0{n=n+got}
   }
-  ^str_join(out,"")
+  k=ffi_put(b,n,1,0)
+  s:=ffi_str(b)
+  k=ffi_free(b)
+  ^s
 }
 f/spill(fd:I,s:S)>I/io,ffi{
   ?fd<0{^0}
@@ -104,32 +110,42 @@ f/content(path:S)>S/io,ffi{
   ?len(r)>2 and get(r,0)=="W"{^unesc(get(r,2))}
   ^""
 }
-f/folder(p:S)>S{
-  k:=0
-  i:=0
-  @i<str_len(p){
-    ?str_slice(p,i,i+1)=="/"{k=i}
-    i=i+1
+f/clean(p:S)>S{
+  abs:=str_find(p,"/")==0
+  out:=[]
+  %b~str_split(p,"/"){
+    ?b=="" or b=="."{continue}
+    ?b==".."{
+      ?len(out)>0{out=list_slice(out,0,len(out)-1)}
+    }:{out=push(out,b)}
   }
-  ?k==0{^"/"}
-  ^str_slice(p,0,k)
+  s:=str_join(out,"/")
+  ?abs{^str_concat("/",s)}
+  ?s==""{^"."}
+  ^s
 }
-f/base(p:S)>S{
-  k:=0
-  i:=0
-  @i<str_len(p){
-    ?str_slice(p,i,i+1)=="/"{k=i+1}
-    i=i+1
-  }
-  ^str_slice(p,k,str_len(p))
+f/abs_of(p:S)>S/io{
+  s:=p
+  ?s==""{s="."}
+  ?str_find(s,"/")!=0{s=sys.join(sys.cwd(),s)}
+  ^clean(s)
 }
+f/follow(p:S)>S/io{
+  s:=abs_of(p)
+  ?get(sys.look(as_path(s),false),0)==0{^s}
+  f:=sys.full(s)
+  ?f==""{^s}
+  ^f
+}
+f/folder(p:S)>S{^sys.folder(p)}
+f/base(p:S)>S{^sys.base(p)}
 f/under(dir:S,path:S)>B{
   ?path==dir{^true}
   d:=dir
   ?str_slice(d,str_len(d)-1,str_len(d))!="/"{d=str_concat(d,"/")}
   ^str_find(path,d)==0
 }
-f/real_kind(path:S)>I/io{^get(sys.look(path,false),0)}
+f/real_kind(path:S,links:B)>I/io{^get(sys.look(as_path(path),links),0)}
 f/is_gone(path:S)>B/io,ffi{^kind_of(path)=="G"}
 f/overlay_file(path:S)>B/io,ffi{^kind_of(path)=="W"}
 f/overlay_dir(path:S)>B/io,ffi{
@@ -143,24 +159,29 @@ f/overlay_dir(path:S)>B/io,ffi{
 f/seen_file(path:S)>B/io,ffi{
   ?is_gone(path){^false}
   ?overlay_file(path){^true}
-  ^real_kind(path)==1
+  ^real_kind(path,true)==1
 }
 f/seen_dir(path:S)>B/io,ffi{
   ?is_gone(path){^false}
   ?overlay_dir(path){^true}
-  ^real_kind(path)==2
+  ^real_kind(path,true)==2
+}
+f/seen_there(path:S)>B/io,ffi{
+  ?is_gone(path){^false}
+  ?overlay_file(path) or overlay_dir(path){^true}
+  ^real_kind(path,false)!=0
 }
 f/seen(path:S)>B/io,ffi{
   ?is_gone(path){^false}
   ?overlay_file(path) or overlay_dir(path){^true}
-  ^real_kind(path)!=0
+  ^real_kind(path,true)!=0
 }
 f/names_now(path:S)>L[S]/io,fs,ffi{
   out:=[]
-  ?real_kind(path)==2 and is_gone(path)==false{
-    %n~list_dir(path){
+  ?real_kind(path,true)==2 and is_gone(path)==false{
+    %n~list_dir(as_path(path)){
       full:=sys.join(path,n)
-      ?is_gone(full)==false{out=push(out,n)}
+      ?is_gone(full)==false and is_gone(follow(full))==false{out=push(out,n)}
     }
   }
   %line~str_split(state(),"\n"){
@@ -188,10 +209,40 @@ f/add_log(s:S)>I/io,ffi{
   ?dir()==""{^0}
   ^add_log(s)
 }
+f/rec_line(kind:S,at:S,what:S)>S{^str_join([kind,esc(at),esc(what)],"\t")}
 f/stop(why:S)>I/io,ffi{
   k:=note(why)
   r:=sys.fail(why)
   ^0
+}
+f/gone_tree(p:S)>I/io,fs,ffi{
+  kids:=[]
+  ?seen_dir(p) or overlay_dir(p) or real_kind(p,true)==2{kids=names_now(p)}
+  u:=put("G",p,"")
+  %n~kids{u=gone_tree(sys.join(p,n))}
+  more:=[]
+  %line~str_split(state(),"\n"){
+    q:=str_split(line,"\t")
+    ?len(q)>=2 and under(p,get(q,1)) and get(q,1)!=p{more=push(more,get(q,1))}
+  }
+  %ch~more{u=put("G",ch,"")}
+  ^u
+}
+f/move_tree(a:S,b:S)>I/io,fs,ffi{
+  was_dir:=seen_dir(a)
+  data:=""
+  ?was_dir==false{
+    ?overlay_file(a){data=content(a)}
+    ?overlay_file(a)==false and seen_file(a){data=read_file(as_path(a))}
+  }
+  kids:=[]
+  ?was_dir{kids=names_now(a)}
+  u:=put("G",a,"")
+  ?was_dir{
+    u=put("D",b,"")
+    %n~kids{u=move_tree(sys.join(a,n),sys.join(b,n))}
+  }:{u=put("W",b,data)}
+  ^u
 }
 f/insn(code:I,jt:I,jf:I,k:I)>L[I]{^[code,jt,jf,k]}
 f/put_insn(mem:I,i:I,ins:L[I])>I/io{
@@ -202,15 +253,16 @@ f/put_insn(mem:I,i:I,ins:L[I])>I/io{
   r=ffi_put(mem,o+4,4,get(ins,3))
   ^0
 }
-/// deny these x86-64 calls: writes of other fds, creates, erasures, sockets, new processes.
-/// Numbers from /usr/include/asm/unistd_64.h. write=1 writev=20 pwrite64=18 open=2 openat=257.
-f/denied()>L[I]{^[
-  18,20,40,41,42,43,44,45,46,47,48,49,50,53,56,57,58,59,
-  76,82,83,84,85,86,87,88,90,92,101,155,161,165,166,258,263,264,265,266,268,272,308,316,322,425,435,437
+/// syscalls the watched copy may use, besides write, open, openat and ftruncate which are checked apart.
+/// Numbers from /usr/include/asm/unistd_64.h. kill, utimensat, mkdir, unlink, rename, sockets and new processes stay off the list.
+f/allowed()>L[I]{^[
+  0,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,19,21,24,25,28,32,33,35,39,
+  60,63,72,78,79,89,96,97,102,104,107,108,110,157,158,186,202,217,218,
+  228,231,262,267,269,270,271,273,302,318,332,334,439
 ]}
 f/filter_mem(logfd:I,statefd:I)>I/io{
-  deny:=denied()
-  n:=6+2*len(deny)+19
+  allow:=allowed()
+  n:=35+2*len(allow)
   mem:=ffi_mem(n*8)
   i:=0
   r:=put_insn(mem,i,insn(32,0,0,4))
@@ -221,12 +273,10 @@ f/filter_mem(logfd:I,statefd:I)>I/io{
   i=i+1
   r=put_insn(mem,i,insn(32,0,0,0))
   i=i+1
-  %nr~deny{
-    r=put_insn(mem,i,insn(21,0,1,nr))
-    i=i+1
-    r=put_insn(mem,i,insn(6,0,0,327685))
-    i=i+1
-  }
+  r=put_insn(mem,i,insn(69,0,1,1073741824))
+  i=i+1
+  r=put_insn(mem,i,insn(6,0,0,327685))
+  i=i+1
   /// write: allow fd 1, 2, log, state
   r=put_insn(mem,i,insn(21,0,7,1))
   i=i+1
@@ -244,36 +294,59 @@ f/filter_mem(logfd:I,statefd:I)>I/io{
   i=i+1
   r=put_insn(mem,i,insn(6,0,0,2147418112))
   i=i+1
-  /// open: deny write access or O_CREAT. flags at args[1] offset 24
-  r=put_insn(mem,i,insn(21,0,5,2))
+  /// ftruncate: only log and state
+  r=put_insn(mem,i,insn(21,0,5,77))
+  i=i+1
+  r=put_insn(mem,i,insn(32,0,0,16))
+  i=i+1
+  r=put_insn(mem,i,insn(21,2,0,logfd))
+  i=i+1
+  r=put_insn(mem,i,insn(21,1,0,statefd))
+  i=i+1
+  r=put_insn(mem,i,insn(6,0,0,327685))
+  i=i+1
+  r=put_insn(mem,i,insn(6,0,0,2147418112))
+  i=i+1
+  /// open: deny write access, O_CREAT or O_TRUNC. flags at args[1] offset 24. O_TRUNC=512
+  r=put_insn(mem,i,insn(21,0,6,2))
   i=i+1
   r=put_insn(mem,i,insn(32,0,0,24))
   i=i+1
-  r=put_insn(mem,i,insn(69,2,0,3))
+  r=put_insn(mem,i,insn(69,3,0,3))
   i=i+1
-  r=put_insn(mem,i,insn(69,1,0,64))
+  r=put_insn(mem,i,insn(69,2,0,64))
+  i=i+1
+  r=put_insn(mem,i,insn(69,1,0,512))
   i=i+1
   r=put_insn(mem,i,insn(6,0,0,2147418112))
   i=i+1
   r=put_insn(mem,i,insn(6,0,0,327685))
   i=i+1
   /// openat: flags at args[2] offset 32
-  r=put_insn(mem,i,insn(21,0,5,257))
+  r=put_insn(mem,i,insn(21,0,6,257))
   i=i+1
   r=put_insn(mem,i,insn(32,0,0,32))
   i=i+1
-  r=put_insn(mem,i,insn(69,2,0,3))
+  r=put_insn(mem,i,insn(69,3,0,3))
   i=i+1
-  r=put_insn(mem,i,insn(69,1,0,64))
+  r=put_insn(mem,i,insn(69,2,0,64))
+  i=i+1
+  r=put_insn(mem,i,insn(69,1,0,512))
   i=i+1
   r=put_insn(mem,i,insn(6,0,0,2147418112))
   i=i+1
   r=put_insn(mem,i,insn(6,0,0,327685))
   i=i+1
-  r=put_insn(mem,i,insn(6,0,0,2147418112))
+  %nr~allow{
+    r=put_insn(mem,i,insn(21,0,1,nr))
+    i=i+1
+    r=put_insn(mem,i,insn(6,0,0,2147418112))
+    i=i+1
+  }
+  r=put_insn(mem,i,insn(6,0,0,327685))
   ^mem
 }
-f/filter_len()>I{^6+2*len(denied())+19}
+f/filter_len()>I{^35+2*len(allowed())}
 /// install the filter. false when prctl cannot
 .f/install(logfd:I,statefd:I)>B/io,ffi{
   r:=c("prctl",[38,1,0,0,0])
@@ -298,132 +371,182 @@ f/filter_len()>I{^6+2*len(denied())+19}
   ^0
 }
 .f/s_print(at:S,v:S)>U/io,ffi{
-  k:=note(str_join(["print",at,v],"\t"))
+  k:=note(rec_line("print",at,v))
   print(v)
 }
 .f/s_print_i(at:S,v:I)>U/io,ffi{s_print(at,str_int(v))}
 .f/s_exit(at:S,code:I)>U/io,ffi{
-  k:=note(str_join(["print",at,str_concat("exit ",str_int(code))],"\t"))
+  k:=note(rec_line("print",at,str_concat("exit ",str_int(code))))
   exit(code)
 }
 .f/s_write_file(at:S,p:S,s:S)>S/io,fs,ffi{
-  k:=note(str_join(["write",at,p],"\t"))
+  q:=follow(p)
+  k:=note(rec_line("write",at,q))
   ?dir()==""{^""}
-  u:=put("W",p,s)
+  u:=put("W",q,s)
   ^""
 }
 .f/s_read_file(at:S,p:S)>S/io,fs,ffi{
-  k:=note(str_join(["read",at,p],"\t"))
-  ?dir()!="" and is_gone(p){r:=sys.fail(str_join(["E_FS: open ",p," (rehearse: erased during the rehearsal)"],""))}
-  ?dir()!="" and overlay_file(p){^content(p)}
-  ?file_exists(p){^read_file(p)}
-  k=stop(str_join(["the answer is not there: read of ",p," at ",at],""))
+  q:=follow(p)
+  k:=note(rec_line("read",at,q))
+  ?dir()!="" and is_gone(q){r:=sys.fail(str_join(["E_FS: open ",q," (rehearse: erased during the rehearsal)"],""))}
+  ?dir()!="" and overlay_file(q){^content(q)}
+  ?file_exists(as_path(q)){^read_file(as_path(q))}
+  k=stop(str_join(["the answer is not there: read of ",q," at ",at],""))
   ^""
 }
 .f/s_read_file_soft(at:S,p:S)>S/io,fs,ffi{
-  k:=note(str_join(["read",at,p],"\t"))
-  ?dir()!="" and is_gone(p){^""}
-  ?dir()!="" and overlay_file(p){^content(p)}
-  ^read_file_soft(p)
+  q:=follow(p)
+  k:=note(rec_line("read",at,q))
+  ?dir()!="" and is_gone(q){^""}
+  ?dir()!="" and overlay_file(q){^content(q)}
+  ^read_file_soft(as_path(q))
 }
 .f/s_file_exists(at:S,p:S)>B/io,fs,ffi{
-  k:=note(str_join(["read",at,str_concat(p," exists")],"\t"))
-  ^seen_file(p)
+  q:=follow(p)
+  k:=note(rec_line("read",at,str_concat(q," exists")))
+  ^seen_file(q)
 }
 .f/s_list_dir(at:S,p:S)>L[S]/io,fs,ffi{
-  k:=note(str_join(["read",at,str_concat(p," list")],"\t"))
-  ?seen_dir(p){^names_now(p)}
-  k=stop(str_join(["the answer is not there: list of ",p," at ",at],""))
+  q:=follow(p)
+  k:=note(rec_line("read",at,str_concat(q," list")))
+  ?seen_dir(q){^names_now(q)}
+  k=stop(str_join(["the answer is not there: list of ",q," at ",at],""))
   ^[]
 }
 .f/s_unlink(at:S,p:S)>B/io,fs,ffi{
-  k:=note(str_join(["erase",at,p],"\t"))
+  q:=abs_of(p)
+  k:=note(rec_line("erase",at,q))
   ?dir()==""{^false}
-  ?seen_file(p)==false and seen_dir(p)==false{^false}
-  u:=put("G",p,"")
+  ?seen_file(q)==false and seen_dir(q)==false and seen_there(q)==false{^false}
+  u:=put("G",q,"")
+  r:=follow(p)
+  ?r!=q{u=put("G",r,"")}
   ^true
 }
 .f/s_mkdir(at:S,p:S)>I/io,fs,ffi{
-  k:=note(str_join(["write",at,p],"\t"))
-  ?seen_dir(p) or seen_file(p){^0-1}
-  u:=put("D",p,"")
+  q:=abs_of(p)
+  k:=note(rec_line("mkdir",at,q))
+  ?seen_dir(q) or seen_file(q) or seen_there(q){^0-1}
+  u:=put("D",q,"")
   ^0
 }
 .f/s_mkdirs(at:S,p:S)>I/io,fs,ffi{
-  k:=note(str_join(["write",at,p],"\t"))
-  ?seen_dir(p){^0}
-  up:=folder(p)
-  ?up!=p and seen_dir(up)==false{
+  q:=abs_of(p)
+  k:=note(rec_line("mkdir",at,q))
+  ?seen_dir(q){^0}
+  up:=folder(q)
+  ?up!=q and seen_dir(up)==false{
     r:=s_mkdirs(at,up)
     ?r!=0{^r}
   }
-  u:=put("D",p,"")
+  u:=put("D",q,"")
   ^0
 }
 .f/s_rename(at:S,a:S,b:S)>B/io,fs,ffi{
-  k:=note(str_join(["write",at,str_join([a,b]," ")],"\t"))
-  ?seen(a)==false{^false}
-  data:=""
-  ?overlay_file(a){data=content(a)}
-  ?overlay_file(a)==false and real_kind(a)==1{data=read_file(a)}
-  u:=put("G",a,"")
-  ?seen_dir(a){u=put("D",b,"")}:{u=put("W",b,data)}
+  qa:=abs_of(a)
+  qb:=abs_of(b)
+  k:=note(rec_line("rename",at,str_join([qa,qb]," ")))
+  ?seen(qa)==false and seen_there(qa)==false{^false}
+  u:=move_tree(qa,qb)
   ^true
 }
 .f/s_copy_file(at:S,a:S,b:S)>B/io,fs,ffi{
-  k:=note(str_join(["write",at,b],"\t"))
+  qa:=follow(a)
+  qb:=follow(b)
+  k:=note(rec_line("write",at,qb))
   data:=""
-  ?overlay_file(a){data=content(a)}:{
-    ?seen_file(a)==false{^false}
-    data=read_file(a)
+  ?overlay_file(qa){data=content(qa)}:{
+    ?seen_file(qa)==false{^false}
+    data=read_file(as_path(qa))
   }
-  u:=put("W",b,data)
+  u:=put("W",qb,data)
   ^true
 }
 .f/s_remove_tree(at:S,p:S)>B/io,fs,ffi{
-  k:=note(str_join(["erase",at,p],"\t"))
-  ?seen(p)==false{^false}
-  u:=put("G",p,"")
-  %line~str_split(state(),"\n"){
-    q:=str_split(line,"\t")
-    ?len(q)>=2 and under(p,get(q,1)){u=put("G",get(q,1),"")}
-  }
+  q:=abs_of(p)
+  k:=note(rec_line("erase",at,q))
+  ?seen(q)==false and seen_there(q)==false{^false}
+  u:=gone_tree(q)
   ^true
 }
 .f/s_touch(at:S,p:S)>B/io,fs,ffi{
-  k:=note(str_join(["write",at,p],"\t"))
-  ?seen_file(p){^true}
-  u:=put("W",p,"")
+  q:=follow(p)
+  k:=note(rec_line("write",at,q))
+  ?seen_file(q){^true}
+  u:=put("W",q,"")
   ^true
 }
 .f/s_there(at:S,p:S)>B/io,fs,ffi{
-  k:=note(str_join(["read",at,str_concat(p," there")],"\t"))
-  ^seen(p)
+  q:=abs_of(p)
+  k:=note(rec_line("read",at,str_concat(q," there")))
+  ^seen_there(q)
 }
 .f/s_is_dir(at:S,p:S)>B/io,fs,ffi{
-  k:=note(str_join(["read",at,str_concat(p," dir")],"\t"))
-  ^seen_dir(p)
+  q:=follow(p)
+  k:=note(rec_line("read",at,str_concat(q," dir")))
+  ^seen_dir(q)
 }
 .f/s_names_in(at:S,p:S)>L[S]/io,fs,ffi{
-  k:=note(str_join(["read",at,str_concat(p," names")],"\t"))
-  ?seen_dir(p){^names_now(p)}
-  k=stop(str_join(["the answer is not there: list of ",p," at ",at],""))
+  q:=follow(p)
+  k:=note(rec_line("read",at,str_concat(q," names")))
+  ?seen_dir(q){^names_now(q)}
+  k=stop(str_join(["the answer is not there: list of ",q," at ",at],""))
   ^[]
 }
+.f/s_look(at:S,p:S,links:B)>L[I]/io,fs,ffi{
+  q:=abs_of(p)
+  ?links{q=follow(p)}
+  k:=note(rec_line("read",at,str_concat(q," look")))
+  ?is_gone(q){^[0,0,0,0,0,0,0,0-1]}
+  ?overlay_file(q){^[1,str_len(content(q)),0,0,0,0,0,0]}
+  ?overlay_dir(q){^[2,0,0,0,0,0,0,0]}
+  ^sys.look(as_path(q),links)
+}
+.f/s_full(at:S,p:S)>S/io,ffi{
+  q:=follow(p)
+  k:=note(rec_line("read",at,str_concat(q," full")))
+  ^q
+}
+.f/s_lines(at:S,paths:L[S])>L[S]/io,fs,ffi{
+  from:=paths
+  ?len(from)==0{from=["-"]}
+  out:=[]
+  %one~from{
+    ?one=="-"{
+      k:=note(rec_line("read",at,"stdin"))
+    }:{
+      q:=follow(one)
+      k:=note(rec_line("read",at,q))
+      text:=""
+      ?dir()!="" and is_gone(q){text=""}:{
+        ?dir()!="" and overlay_file(q){text=content(q)}:{text=read_file_soft(as_path(q))}
+      }
+      ?text!=""{
+        ?str_slice(text,str_len(text)-1,str_len(text))=="\n"{text=str_slice(text,0,str_len(text)-1)}
+        part:=str_split(text,"\n")
+        ?len(out)==0{out=part}:{
+          %ln~part{out=push(out,ln)}
+        }
+      }
+    }
+  }
+  ^out
+}
 .f/s_line(at:S,s:S)>I/io,ffi{
-  k:=note(str_join(["print",at,s],"\t"))
+  k:=note(rec_line("print",at,s))
   ^sys.line(s)
 }
 .f/s_say(at:S,s:S)>I/io,ffi{
-  k:=note(str_join(["print",at,s],"\t"))
+  k:=note(rec_line("print",at,s))
   ^sys.say(s)
 }
 .f/s_put(at:S,s:S)>I/io,ffi{
-  k:=note(str_join(["print",at,s],"\t"))
+  k:=note(rec_line("print",at,s))
   ^sys.put(s)
 }
 .f/s_fail(at:S,s:S)>I/io,ffi{
-  k:=note(str_join(["print",at,s],"\t"))
+  k:=note(rec_line("print",at,s))
   ^sys.fail(s)
 }
 .f/s_http_get(at:S,url:S)>S/io,ffi{

@@ -8,12 +8,15 @@ i/pattern
 ///   Secrets are taken out: secret-looking env values, the home path, tokens, passwords, keys, credentials in URLs, private key blocks.
 ///   Not every env value is taken out. --skip-tests says that the tests were not run. --stdin reads a note from the standard input.
 ///   Works outside a git repository. lyn qa runs on the tests folder with the real LYN_ROOT.
+f/secret_word(w:S)>B{
+  ^w=="token" or w=="secret" or w=="password" or w=="passwd" or w=="pwd" or w=="pass" or w=="credential" or w=="credentials" or w=="apikey" or w=="private" or w=="auth" or w=="key"
+}
 f/secret_key(k:S)>B{
   u:=str_lower(k)
   ?u=="pwd" or u=="oldpwd"{^false}
-  %w~["token","secret","password","passwd","pwd","pass","credential","api_key","apikey","private","auth","key"]{
-    ?str_contains(u,w){^true}
-  }
+  ?u=="apikey" or u=="api_key" or u=="api-key"{^true}
+  parts:=str_split(str_replace(str_replace(str_replace(u,"-","_"),".","_"),"/","_"),"_")
+  %p~parts{?secret_word(p){^true}}
   ^false
 }
 f/hide(text:S,what:S)>S{
@@ -24,7 +27,7 @@ f/swap_one(text:S,pat:S)>S/io{
   p:=pattern.make(pat,"i")
   ?pattern.trouble(p)!=""{
     k:=pattern.free(p)
-    ^text
+    r:=sys.fail(str_concat("handoff: a secret pattern did not compile: ",pat))
   }
   out:=pattern.swap(p,text,"[taken]")
   k:=pattern.free(p)
@@ -43,11 +46,11 @@ f/clean(text:S)>S/io{
   }
   text=hide_urls(text)
   text=hide_keys(text)
-  text=swap_one(text,"(password|passwd|pwd|secret|token|api[_-]?key|pass)[ ]*[=:][ ]*[^ \n\t]+")
+  text=swap_one(text,"\"?\\b(password|passwd|pwd|secret|token|api[_-]?key)\\b\"?[ ]*(:=|[:=])[ ]*(\"[^\"]*\"|'[^']*'|[^ \n\t]+)")
   text=swap_one(text,"bearer[ ]+[A-Za-z0-9._\\-]+")
   text=swap_one(text,"ghp_[A-Za-z0-9]+")
   text=swap_one(text,"github_pat_[A-Za-z0-9_]+")
-  text=swap_one(text,"sk-[A-Za-z0-9]+")
+  text=swap_one(text,"sk-[A-Za-z0-9_-]+")
   text=swap_one(text,"xox[A-Za-z0-9-]+")
   text=swap_one(text,"AKIA[0-9A-Z]{16}")
   text=swap_one(text,"eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+")
@@ -109,13 +112,28 @@ f/under_tests(root:S,f:S)>B{
   ?f==t{^true}
   ^str_find(f,str_concat(t,"/"))==0
 }
+f/named_in(text:S,file:S)>B{
+  base:=sys.base(file)
+  mod:=str_slice(base,0,str_len(base)-4)
+  ?str_contains(text,base){^true}
+  ?str_contains(text,str_concat("i/",mod)){^true}
+  ^false
+}
+f/tested_by(root:S,file:S)>B/io,fs{
+  tests:=sys.join(root,"tests")
+  ?get(sys.look(tests,false),0)!=2{^false}
+  %t~walk(as_path(tests),[]){
+    ?named_in(read_file(as_path(t)),file){^true}
+  }
+  ^false
+}
 f/untested(root:S)>S/io,fs{
   files:=walk(as_path(root),[])
   names:=[]
   %f~files{
-    ?under_tests(root,f)==false{names=push(names,f)}
+    ?under_tests(root,f)==false and tested_by(root,f)==false{names=push(names,f)}
   }
-  ?len(names)==0{^"none: every .lyn file is under tests/"}
+  ?len(names)==0{^"none: every .lyn file is named or imported by a test"}
   ^str_join(names,"\n")
 }
 f/notes_in(root:S)>S/io,fs{
@@ -188,10 +206,14 @@ f/main()>U/io,fs{
       r=sys.line("which tests pass: no tests folder")
       r=sys.line("what was not tested: no tests folder was found")
     }:{
-      qa:=proc.run([lyn,"qa",tests],[],"",180000)
+      qdir:=sys.own_tmp(str_join(["lyn_handoff_qa",str_int(sys.pid())],"_"))
+      qstate:=sys.join(qdir,"qa-failed")
+      env:=push(sys.environment(),str_concat("LYN_QA_STATE=",qstate))
+      qa:=proc.run([lyn,"qa",tests],env,"",180000)
+      goneq:=sys.remove_tree(qdir)
       r=sys.line(clean(block("which tests pass: lyn qa",["lyn","qa",tests],qa)))
       ?get(qa,0)!="0"{qa_failed=true}
-      r=sys.line("what was not tested: .lyn files that are not under tests/")
+      r=sys.line("what was not tested: .lyn files that no test imports or names")
       r=sys.line(clean(untested(root)))
     }
   }
@@ -209,9 +231,10 @@ f/main()>U/io,fs{
     ?len(stdin)>0{note=str_join([note,str_join(stdin,"\n")],"\n")}
   }
   ?note!=""{
+    note=clean(note)
     r=sys.line("Inferred: a person or an agent said this; no command produced it")
     %line~str_split(note,"\n"){
-      r=sys.line(clean(str_concat("Inferred: ",line)))
+      r=sys.line(str_concat("Inferred: ",line))
     }
   }
 }
