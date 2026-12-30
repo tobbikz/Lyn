@@ -13,7 +13,7 @@ f/main()>U/io,fs{
   d:=sys.own_tmp("lyn_handoff_more")
   env:=sys.environment()
   quoted:=get(proc.run([lyn,"handoff","--skip-tests","--note","\"password\": \"hunter22\""],env,"",15000),1)
-  dashed:=get(proc.run([lyn,"handoff","--skip-tests","--note","sk-proj-abc123def456ghi"],env,"",15000),1)
+  dashed:=get(proc.run([lyn,"handoff","--skip-tests","--note","sk-proj-abc123def456ghi"],env,"",15000),1) // key-ok: a sample for the redaction test, not a real key
   coloneq:=get(proc.run([lyn,"handoff","--skip-tests","--note","password:= \"s3cret99\""],env,"",15000),1)
   spaced:=get(proc.run([lyn,"handoff","--skip-tests","--note","password=\"hello world\""],env,"",15000),1)
   key:=str_join(["keep this","-----BEGIN PRIVATE KEY-----","LEAKEDBODY123456","-----END PRIVATE KEY-----","keep that"],"\n")
@@ -23,7 +23,7 @@ f/main()>U/io,fs{
   n=n+1
   ?str_contains(quoted,"hunter22"){bad=bad+1}
   n=n+1
-  ?str_contains(dashed,"sk-proj-abc123def456ghi"){bad=bad+1}
+  ?str_contains(dashed,"sk-proj-abc123def456ghi"){bad=bad+1} // key-ok: a sample for the redaction test, not a real key
   n=n+1
   ?str_contains(coloneq,"s3cret99"){bad=bad+1}
   n=n+1
@@ -33,8 +33,8 @@ f/main()>U/io,fs{
   n=n+1
   ?str_contains(keyed,"keep this")==false or str_contains(keyed,"keep that")==false{bad=bad+1}
   print(str_join(["quoted keys, :=, dashed sk- tokens and a multiline private key are taken out: ",str_int(n)," cases, ",str_int(bad)," wrong"],""))
-  dbp:=get(proc.run([lyn,"handoff","--skip-tests","--note","db_password=hunter2"],env,"",15000),1)
-  usrp:=get(proc.run([lyn,"handoff","--skip-tests","--note","user_password=hunter2"],env,"",15000),1)
+  dbp:=get(proc.run([lyn,"handoff","--skip-tests","--note","db_password=hunter2"],env,"",15000),1) // key-ok: a sample for the redaction test, not a real key
+  usrp:=get(proc.run([lyn,"handoff","--skip-tests","--note","user_password=hunter2"],env,"",15000),1) // key-ok: a sample for the redaction test, not a real key
   qdb:=get(proc.run([lyn,"handoff","--skip-tests","--note","\"db_password\": \"hunter2\""],env,"",15000),1)
   dbup:=get(proc.run([lyn,"handoff","--skip-tests","--note","DB_PASSWORD=hunter2"],env,"",15000),1)
   badp:=0
@@ -65,16 +65,10 @@ f/main()>U/io,fs{
   ?str_contains(unt,"lonely.lyn")==false{bad3=bad3+1}
   ?str_contains(unt,"util.lyn"){bad3=bad3+1}
   print(str_join(["untested names only files no test imports: ",str_int(n3)," cases, ",str_int(bad3)," wrong"],""))
-  root:=env_get("LYN_ROOT")
-  ?root==""{root="."}
-  st:=sys.join(root,"target/qa-failed")
-  before:=0
-  ?sys.there(st){before=get(sys.look(st,false),2)}
   ho:=proc.run([lyn,"handoff",proj],env,"",30000)
-  after:=0
-  ?sys.there(st){after=get(sys.look(st,false),2)}
   bad4:=0
-  ?after!=before{bad4=1}
+  ?sys.there(sys.join(proj,"target/qa-failed")){bad4=1}
+  ?get(ho,0)!="0"{bad4=1}
   print(str_join(["qa state stays out of the tree: 1 case, ",str_int(bad4)," wrong"],""))
   gone:=sys.remove_tree(d)
   ?bad+badp+bad2+bad3+bad4!=0{exit(1)}

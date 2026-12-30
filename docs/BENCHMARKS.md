@@ -1,6 +1,6 @@
 # Benchmarks
 
-The times below are from `lyn bench`. C is `gcc -O3`. Rust is `rustc -C opt-level=3`.
+The times below are from `lyn bench`. C is `gcc -O3`. Rust is `rustc -C opt-level=3`. The C and the Rust of each row, the flags, the versions, the processor, the 11 runs, the repeat command, and the raw times of one full run are in [lyn-bench](https://github.com/tobbikz/lyn-bench).
 
 Faster than C `-O3` in 35 of 35. 2026-12-23. `LYN_MEMO=0`.
 

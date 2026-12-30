@@ -33,7 +33,7 @@ f/main()>U/io,fs{
   ?get(dirty,1)!="Something went wrong. Ask who repairs it."{own_bad=own_bad+1}
   own_n=own_n+1
   ?str_contains(get(dirty,1),"password")==true or str_contains(get(dirty,1),"/")==true{own_bad=own_bad+1}
-  pw:=face.own("APP2","password: hunter2","APP2")
+  pw:=face.own("APP2","password: hunter2","APP2") // key-ok: a sample for the redaction test, not a real key
   own_n=own_n+1
   ?str_contains(get(pw,1),"hunter2")==true{own_bad=own_bad+1}
   sel:=face.own("APP3","SELECT a FROM users","APP3")
@@ -45,7 +45,7 @@ f/main()>U/io,fs{
   again:=face.own("APP5","Try again?","APP5: empty id")
   own_n=own_n+1
   ?get(again,1)!="Try again?"{own_bad=own_bad+1}
-  sql:=face.own("APP6","DELETE FROM users WHERE id=1 AKIAIOSFODNN7EXAMPLE","APP6")
+  sql:=face.own("APP6","DELETE FROM users WHERE id=1 AKIAIOSFODNN7EXAMPLE","APP6") // key-ok: a sample for the redaction test, not a real key
   own_n=own_n+1
   ?str_contains(get(sql,1),"DELETE")==true or str_contains(get(sql,1),"AKIA")==true{own_bad=own_bad+1}
   qs:=face.own("APP7","see ?q=secret","APP7")

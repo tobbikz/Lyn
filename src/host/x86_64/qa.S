@@ -9,6 +9,7 @@
  *   A .lyn file with `// expect...` comments is a test. Other files (helper modules,
  *   benchmarks) are ignored. Every run has a time limit.
  *   A failed test prints `lyn qa` of that file. `// seed: N` or `// env: LYN_SEED=N` puts LYN_SEED=N in that command (#1022).
+ *   A pass is kept under target/qa-seen. The next run reuses it when the test, a .lyn beside it, the binary, std, src, tools, docs, examples, README.md and LYN_SEED are the same (#701). --mostly, --repeat and --json run again.
  * lyn grep [-i] [-l] [-c] TEXT [PATH...]                 default PATH: .
  */
 	.section	.note.GNU-stack,"",@progbits
@@ -623,11 +624,12 @@ lyn_qa_main:
 	testq	%r12, %r12
 	je	.Lqm_nofail
 4:	cmpq	$0, qa_changed(%rip)
-	je	31f
+	je	30f
 	call	qa_select
 	movslq	qa_n(%rip), %r12
 	testq	%r12, %r12
 	je	.Lqm_none
+30:	call	qa_stamp
 31:	movl	qa_mn(%rip), %eax
 	testl	%eax, %eax
 	je	32f
@@ -639,7 +641,7 @@ lyn_qa_main:
 32:	/* one 1 KiB result per test, shared with the workers; slot 0 = next index */
 	leaq	1(%r12), %rsi
 	salq	$10, %rsi
-	leaq	8(%rsi,%r12,4), %rsi		/* and 4 bytes for each slot after them: the right runs of --mostly */
+	leaq	12(%rsi,%r12,4), %rsi		/* 4 bytes for each slot: the right runs of --mostly, and 4 for the reused count */
 	xorl	%edi, %edi
 	movl	$3, %edx
 	movl	$0x21, %ecx
@@ -791,7 +793,14 @@ lyn_qa_main:
 	leaq	q_peaks(%rip), %rdi
 	movb	$1, %al
 	call	printf@PLT
-	movl	qa_aside(%rip), %esi
+	call	qa_reuse_ptr
+	movl	(%rax), %esi
+	testl	%esi, %esi
+	je	7f
+	leaq	q_reused(%rip), %rdi
+	xorl	%eax, %eax
+	call	printf@PLT
+7:	movl	qa_aside(%rip), %esi
 	testl	%esi, %esi
 	je	7f
 	leaq	q_aside(%rip), %rdi
@@ -1486,6 +1495,28 @@ qa_one:
 .Lq1_parsed:
 	cmpl	$0, qa_mn(%rip)
 	jne	.Lq1_mostly
+	cmpl	$1, qa_repeat(%rip)
+	jg	.Lq1_mostly_skip
+	cmpl	$0, qa_json(%rip)
+	jne	.Lq1_mostly_skip
+	leaq	q_fresh(%rip), %rdi
+	call	getenv@PLT
+	testq	%rax, %rax
+	jne	.Lq1_mostly_skip
+	movq	%r12, %rdi
+	call	qa_seen
+	testl	%eax, %eax
+	je	.Lq1_mostly_skip
+	movl	$1, (%rbx)
+	movl	$1, 4(%rbx)
+	movq	qa_peak(%rip), %rax
+	movq	%rax, 8(%rbx)
+	call	qa_reuse_ptr
+	lock incl (%rax)
+	jmp	.Lq1_out
+.Lq1_mostly_skip:
+	cmpl	$0, qa_mn(%rip)
+	jne	.Lq1_mostly
 	movl	qa_repeat(%rip), %eax
 	testl	%eax, %eax
 	jg	8f
@@ -1549,6 +1580,13 @@ qa_one:
 	call	snprintf@PLT
 	jmp	.Lq1_out
 .Lq1_out:
+	cmpl	$1, (%rbx)
+	jne	.Lq1_leave
+	movq	8(%rbx), %rax
+	movq	%rax, qa_peak(%rip)
+	movq	%r12, %rdi
+	call	qa_pass
+.Lq1_leave:
 	leaq	-40(%rbp), %rsp
 	popq	%r15
 	popq	%r14
@@ -2352,6 +2390,591 @@ q_run:	.string	"run"
 q_null:	.string	"/dev/null"
 q_self:	.string	"/proc/self/exe"
 q_lyn:	.string	"lyn"
+q_reused: .string "qa: reused %d\n"
+q_seenfmt: .string "%s/target/qa-seen/%s"
+q_tgtdir: .string "%s/target"
+q_seendir: .string "%s/target/qa-seen"
+q_std:	.string	"%s/std"
+q_src:	.string	"%s/src"
+q_tools: .string "%s/tools"
+q_docs:	.string	"%s/docs"
+q_examples: .string "%s/examples"
+q_readme: .string "%s/README.md"
+q_contrib: .string "%s/CONTRIBUTING.md"
+q_agents: .string "%s/AGENTS.md"
+q_license: .string "%s/LICENSE"
+q_lynseedv: .string "LYN_SEED"
+q_dot:	.string	"."
+q_hex:	.string	"%016llx %lld %s\n"
+q_line:	.string	"%016llx %lld %s"
+q_onlyhex: .string "%016llx"
+q_onlyhash: .string "%016llx "
+q_fresh: .string "LYN_QA_FRESH"
+
+/* ---- kept passes (#701) ---- */
+	.type	qa_reuse_ptr, @function
+qa_reuse_ptr:
+	movslq	qa_n(%rip), %rax
+	leaq	1(%rax), %rcx
+	salq	$10, %rcx
+	addq	qa_shm(%rip), %rcx
+	leaq	(%rcx,%rax,4), %rax
+	ret
+	.size	qa_reuse_ptr, .-qa_reuse_ptr
+
+/* rdi bytes, rsi length. Mixes into qa_h. */
+	.type	qa_mix, @function
+qa_mix:
+	movq	qa_h(%rip), %rax
+1:	testq	%rsi, %rsi
+	je	2f
+	movzbq	(%rdi), %rcx
+	xorq	%rcx, %rax
+	movabs	$1099511628211, %rcx
+	imulq	%rcx, %rax
+	incq	%rdi
+	decq	%rsi
+	jmp	1b
+2:	movq	%rax, qa_h(%rip)
+	ret
+	.size	qa_mix, .-qa_mix
+
+	.type	qa_mix0, @function
+qa_mix0:
+	pushq	%rbx
+	movq	%rdi, %rbx
+	call	strlen@PLT
+	movq	%rbx, %rdi
+	movq	%rax, %rsi
+	popq	%rbx
+	jmp	qa_mix
+	.size	qa_mix0, .-qa_mix0
+
+/* rdi path → rax bytes or 0, rdx length. Own buffer: slurp holds the test being read. */
+	.type	qa_read, @function
+qa_read:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	subq	$144, %rsp
+	xorl	%esi, %esi
+	xorl	%eax, %eax
+	call	open@PLT
+	testl	%eax, %eax
+	js	8f
+	movl	%eax, %ebx
+	movl	%eax, %edi
+	movq	%rsp, %rsi
+	call	fstat@PLT
+	testl	%eax, %eax
+	jne	7f
+	movq	48(%rsp), %r12
+	leaq	1(%r12), %rsi
+	cmpq	qa_readcap(%rip), %rsi
+	jbe	1f
+	addq	%rsi, %rsi
+	movq	%rsi, qa_readcap(%rip)
+	movq	qa_readbuf(%rip), %rdi
+	call	realloc@PLT
+	testq	%rax, %rax
+	je	7f
+	movq	%rax, qa_readbuf(%rip)
+1:	xorl	%r13d, %r13d
+2:	movq	%r12, %rdx
+	subq	%r13, %rdx
+	jle	3f
+	movl	%ebx, %edi
+	movq	qa_readbuf(%rip), %rsi
+	addq	%r13, %rsi
+	call	read@PLT
+	testq	%rax, %rax
+	jle	3f
+	addq	%rax, %r13
+	jmp	2b
+3:	movl	%ebx, %edi
+	call	close@PLT
+	movq	qa_readbuf(%rip), %rax
+	movb	$0, (%rax,%r13)
+	movq	%r13, %rdx
+	jmp	9f
+7:	movl	%ebx, %edi
+	call	close@PLT
+8:	xorl	%eax, %eax
+	xorl	%edx, %edx
+9:	addq	$144, %rsp
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	qa_read, .-qa_read
+
+/* rdi path of a .lyn file: mix the path and the bytes */
+	.type	qa_file, @function
+qa_file:
+	pushq	%rbx
+	movq	%rdi, %rbx
+	call	qa_mix0
+	movq	%rbx, %rdi
+	call	qa_read
+	testq	%rax, %rax
+	je	1f
+	movq	%rax, %rdi
+	movq	%rdx, %rsi
+	call	qa_mix
+1:	popq	%rbx
+	ret
+	.size	qa_file, .-qa_file
+
+/* walk_cb: a .lyn file */
+	.type	qa_lynfile, @function
+qa_lynfile:
+	pushq	%rbx
+	movq	%rdi, %rbx
+	call	strlen@PLT
+	cmpq	$4, %rax
+	jb	1f
+	leaq	-4(%rbx,%rax), %rdi
+	cmpl	$0x6e796c2e, (%rdi)		/* ".lyn" */
+	jne	1f
+	movq	%rbx, %rdi
+	call	qa_file
+1:	popq	%rbx
+	ret
+	.size	qa_lynfile, .-qa_lynfile
+
+	.type	qa_walklyn, @function
+qa_walklyn:
+	movq	walk_cb(%rip), %rax
+	movq	%rax, qa_oldcb(%rip)
+	leaq	qa_lynfile(%rip), %rax
+	movq	%rax, walk_cb(%rip)
+	movl	$-1, %esi
+	call	walk
+	movq	qa_oldcb(%rip), %rax
+	movq	%rax, walk_cb(%rip)
+	ret
+	.size	qa_walklyn, .-qa_walklyn
+
+/* walk_cb: every file */
+	.type	qa_anyfile, @function
+qa_anyfile:
+	jmp	qa_file
+	.size	qa_anyfile, .-qa_anyfile
+
+	.type	qa_walkall, @function
+qa_walkall:
+	movq	walk_cb(%rip), %rax
+	movq	%rax, qa_oldcb(%rip)
+	leaq	qa_anyfile(%rip), %rax
+	movq	%rax, walk_cb(%rip)
+	movl	$-1, %esi
+	call	walk
+	movq	qa_oldcb(%rip), %rax
+	movq	%rax, walk_cb(%rip)
+	ret
+	.size	qa_walkall, .-qa_walkall
+
+/* rdi format with one %s, rsi root. Mix that path. */
+	.type	qa_rootfile, @function
+qa_rootfile:
+	pushq	%rbx
+	movq	%rsi, %rbx
+	subq	$1040, %rsp
+	movq	%rdi, %rdx
+	movq	%rsp, %rdi
+	movl	$1024, %esi
+	movq	%rbx, %rcx
+	xorl	%eax, %eax
+	call	snprintf@PLT
+	movq	%rsp, %rdi
+	call	qa_file
+	addq	$1040, %rsp
+	popq	%rbx
+	ret
+	.size	qa_rootfile, .-qa_rootfile
+
+	.type	qa_stamp, @function
+qa_stamp:
+	pushq	%rbx
+	subq	$1040, %rsp
+	movabs	$14695981039346656037, %rax
+	movq	%rax, qa_h(%rip)
+	movl	$0, qa_stamp_ok(%rip)
+	leaq	q_self(%rip), %rdi
+	leaq	qa_st(%rip), %rsi
+	call	stat@PLT
+	testl	%eax, %eax
+	jne	9f
+	leaq	qa_st+48(%rip), %rdi		/* st_size */
+	movl	$8, %esi
+	call	qa_mix
+	leaq	qa_st+88(%rip), %rdi		/* st_mtime */
+	movl	$16, %esi
+	call	qa_mix
+	call	lyn_root
+	movq	%rax, %rbx
+	leaq	(%rsp), %rdi
+	movl	$1024, %esi
+	leaq	q_std(%rip), %rdx
+	movq	%rbx, %rcx
+	xorl	%eax, %eax
+	call	snprintf@PLT
+	movq	%rsp, %rdi
+	call	qa_walkall
+	leaq	(%rsp), %rdi
+	movl	$1024, %esi
+	leaq	q_src(%rip), %rdx
+	movq	%rbx, %rcx
+	xorl	%eax, %eax
+	call	snprintf@PLT
+	movq	%rsp, %rdi
+	call	qa_walkall
+	leaq	(%rsp), %rdi
+	movl	$1024, %esi
+	leaq	q_tools(%rip), %rdx
+	movq	%rbx, %rcx
+	xorl	%eax, %eax
+	call	snprintf@PLT
+	movq	%rsp, %rdi
+	call	qa_walkall
+	leaq	(%rsp), %rdi
+	movl	$1024, %esi
+	leaq	q_docs(%rip), %rdx
+	movq	%rbx, %rcx
+	xorl	%eax, %eax
+	call	snprintf@PLT
+	movq	%rsp, %rdi
+	call	qa_walkall
+	leaq	(%rsp), %rdi
+	movl	$1024, %esi
+	leaq	q_examples(%rip), %rdx
+	movq	%rbx, %rcx
+	xorl	%eax, %eax
+	call	snprintf@PLT
+	movq	%rsp, %rdi
+	call	qa_walkall
+	leaq	q_readme(%rip), %rdi
+	movq	%rbx, %rsi
+	call	qa_rootfile
+	leaq	q_contrib(%rip), %rdi
+	movq	%rbx, %rsi
+	call	qa_rootfile
+	leaq	q_agents(%rip), %rdi
+	movq	%rbx, %rsi
+	call	qa_rootfile
+	leaq	q_license(%rip), %rdi
+	movq	%rbx, %rsi
+	call	qa_rootfile
+	leaq	q_lynseedv(%rip), %rdi
+	call	getenv@PLT
+	testq	%rax, %rax
+	je	1f
+	movq	%rax, %rdi
+	call	qa_mix0
+1:	leaq	(%rsp), %rdi
+	movl	$1024, %esi
+	leaq	q_tgtdir(%rip), %rdx
+	movq	%rbx, %rcx
+	xorl	%eax, %eax
+	call	snprintf@PLT
+	movq	%rsp, %rdi
+	movl	$0755, %esi
+	call	mkdir@PLT
+	leaq	(%rsp), %rdi
+	movl	$1024, %esi
+	leaq	q_seendir(%rip), %rdx
+	movq	%rbx, %rcx
+	xorl	%eax, %eax
+	call	snprintf@PLT
+	movq	%rsp, %rdi
+	movl	$0755, %esi
+	call	mkdir@PLT
+	leaq	qa_hex(%rip), %rdi
+	movl	$20, %esi
+	leaq	q_onlyhex(%rip), %rdx
+	movq	qa_h(%rip), %rcx
+	xorl	%eax, %eax
+	call	snprintf@PLT
+	leaq	qa_seenpath(%rip), %rdi
+	movl	$1024, %esi
+	leaq	q_seenfmt(%rip), %rdx
+	movq	%rbx, %rcx
+	leaq	qa_hex(%rip), %r8
+	xorl	%eax, %eax
+	call	snprintf@PLT
+	movl	$1, qa_stamp_ok(%rip)
+9:	addq	$1040, %rsp
+	popq	%rbx
+	ret
+	.size	qa_stamp, .-qa_stamp
+
+/* rdi test path. Hash the test, the .lyn files beside it, then look for that line. eax 1 when kept. */
+	.type	qa_seen, @function
+qa_seen:
+	pushq	%rbx
+	pushq	%r12
+	subq	$8, %rsp
+	xorl	%eax, %eax
+	cmpl	$0, qa_stamp_ok(%rip)
+	je	9f
+	movq	%rdi, %r12
+	call	qa_testhash
+	movq	%rax, %rbx
+	leaq	qa_seenpath(%rip), %rdi
+	call	qa_read
+	testq	%rax, %rax
+	je	8f
+	movq	%rax, %r12			/* seen text; test path no longer needed */
+	/* the kept line is hash, peak, path */
+	leaq	qa_linebuf(%rip), %rdi
+	movl	$1100, %esi
+	leaq	q_onlyhash(%rip), %rdx
+	movq	%rbx, %rcx
+	xorl	%eax, %eax
+	call	snprintf@PLT
+	movq	%r12, %rdi
+6:	leaq	qa_linebuf(%rip), %rsi
+	call	strstr@PLT
+	testq	%rax, %rax
+	je	8f
+	cmpq	%r12, %rax
+	je	5f
+	cmpb	$10, -1(%rax)
+	je	5f
+	leaq	1(%rax), %rdi
+	jmp	6b
+5:	/* peak sits after the hash and a space; the path must be this test */
+	leaq	17(%rax), %rdi
+	pushq	%rax
+	call	atoll@PLT
+	movq	%rax, qa_peak(%rip)
+	popq	%rax
+	leaq	17(%rax), %rdi
+	movl	$' ', %esi
+	call	strchr@PLT
+	testq	%rax, %rax
+	je	8f
+	leaq	1(%rax), %rdi
+	leaq	qa_dirbuf(%rip), %rsi
+	call	strcmp_line
+	testl	%eax, %eax
+	jne	8f
+	movl	$1, %eax
+	jmp	9f
+8:	xorl	%eax, %eax
+9:	addq	$8, %rsp
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	qa_seen, .-qa_seen
+
+/* rdi test path. Saves the path in qa_dirbuf and returns the hash in rax. */
+	.type	qa_testhash, @function
+qa_testhash:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	subq	$8, %rsp
+	movq	%rdi, %r12
+	leaq	qa_dirbuf(%rip), %rdi
+	movl	$1024, %esi
+	leaq	q_one(%rip), %rdx
+	movq	%r12, %rcx
+	xorl	%eax, %eax
+	call	snprintf@PLT
+	movabs	$14695981039346656037, %rax
+	movq	%rax, qa_h(%rip)
+	movq	%r12, %rdi
+	call	qa_file
+	/* siblings */
+	movq	%r12, %rdi
+	call	strdup@PLT
+	movq	%rax, %rbx
+	movq	%rbx, %rdi
+	movl	$'/', %esi
+	call	strrchr@PLT
+	testq	%rax, %rax
+	je	1f
+	movb	$0, (%rax)
+	leaq	1(%rax), %r13
+	jmp	2f
+1:	movq	%rbx, %rdi
+	call	free@PLT
+	leaq	q_dot(%rip), %rbx
+	movq	%r12, %r13
+	xorl	%eax, %eax
+	movq	%rbx, %rdi
+	jmp	3f
+2:	movq	%rbx, %rdi
+3:	call	opendir@PLT
+	testq	%rax, %rax
+	je	8f
+	movq	%rax, %r12
+4:	movq	%r12, %rdi
+	call	readdir@PLT
+	testq	%rax, %rax
+	je	7f
+	leaq	19(%rax), %rdi
+	movq	%rdi, %rsi
+	pushq	%rdi
+	call	strlen@PLT
+	popq	%rdi
+	cmpq	$4, %rax
+	jb	4b
+	leaq	-4(%rdi,%rax), %rcx
+	cmpl	$0x6e796c2e, (%rcx)
+	jne	4b
+	movq	%rdi, %rsi
+	movq	%r13, %rdi
+	pushq	%rsi
+	call	strcmp@PLT
+	popq	%rsi
+	testl	%eax, %eax
+	je	4b
+	/* join dir/name into a stack path: reuse qa_seenpath tail? seen path must stay. use qa_linebuf */
+	pushq	%rsi
+	leaq	qa_linebuf(%rip), %rdi
+	movl	$1100, %esi
+	leaq	q_join(%rip), %rdx
+	cmpq	$0, %rbx
+	movq	%rbx, %rcx
+	popq	%r8
+	xorl	%eax, %eax
+	call	snprintf@PLT
+	leaq	qa_linebuf(%rip), %rdi
+	call	qa_file
+	jmp	4b
+7:	movq	%r12, %rdi
+	call	closedir@PLT
+8:	cmpq	$0, %rbx
+	je	6f
+	leaq	q_dot(%rip), %rax
+	cmpq	%rax, %rbx
+	je	6f
+	movq	%rbx, %rdi
+	call	free@PLT
+6:	movq	qa_h(%rip), %rax
+	addq	$8, %rsp
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	qa_testhash, .-qa_testhash
+
+/* rdi a line, rsi the path. eax 0 when the line is that path and a newline or the end. */
+	.type	strcmp_line, @function
+strcmp_line:
+1:	movzbl	(%rsi), %eax
+	movzbl	(%rdi), %ecx
+	cmpb	$10, %cl
+	je	2f
+	testb	%cl, %cl
+	je	2f
+	cmpb	%cl, %al
+	jne	3f
+	incq	%rdi
+	incq	%rsi
+	jmp	1b
+2:	testb	%al, %al
+	jne	3f
+	xorl	%eax, %eax
+	ret
+3:	movl	$1, %eax
+	ret
+	.size	strcmp_line, .-strcmp_line
+
+/* rdi test path. Append the kept line when it is not there. */
+	.type	qa_pass, @function
+qa_pass:
+	pushq	%rbx
+	pushq	%r12
+	subq	$8, %rsp
+	cmpl	$0, qa_stamp_ok(%rip)
+	je	9f
+	cmpl	$0, qa_mn(%rip)
+	jne	9f
+	cmpl	$1, qa_repeat(%rip)
+	jg	9f
+	cmpl	$0, qa_json(%rip)
+	jne	9f
+	movq	%rdi, %r12
+	leaq	q_fresh(%rip), %rdi
+	call	getenv@PLT
+	testq	%rax, %rax
+	jne	9f
+	movq	%r12, %rdi
+	call	qa_testhash
+	movq	%rax, %rbx
+	leaq	qa_linebuf(%rip), %rdi
+	movl	$1100, %esi
+	leaq	q_hex(%rip), %rdx
+	movq	%rbx, %rcx
+	movq	qa_peak(%rip), %r8
+	leaq	qa_dirbuf(%rip), %r9
+	xorl	%eax, %eax
+	call	snprintf@PLT
+	leaq	qa_seenpath(%rip), %rdi
+	movl	$0102, %esi			/* O_RDWR|O_CREAT */
+	movl	$0644, %edx
+	xorl	%eax, %eax
+	call	open@PLT
+	testl	%eax, %eax
+	js	9f
+	movl	%eax, %ebx
+	movl	%ebx, %edi
+	movl	$2, %esi			/* LOCK_EX */
+	call	flock@PLT
+	movl	%ebx, %edi
+	xorl	%esi, %esi
+	movl	$2, %edx			/* SEEK_END */
+	call	lseek@PLT
+	/* read the file back: slurp needs the path, and the fd stays locked */
+	leaq	qa_seenpath(%rip), %rdi
+	call	qa_read
+	testq	%rax, %rax
+	je	2f
+	movq	%rax, %rdi
+	/* search without the newline so a last line matches */
+	leaq	qa_linebuf(%rip), %rsi
+	/* linebuf ends with newline; compare without it */
+	pushq	%rdi
+	leaq	qa_linebuf(%rip), %rdi
+	call	strlen@PLT
+	popq	%rdi
+	testq	%rax, %rax
+	je	2f
+	cmpb	$10, qa_linebuf-1(%rip,%rax)
+	jne	3f
+	movb	$0, qa_linebuf-1(%rip,%rax)
+3:	leaq	qa_linebuf(%rip), %rsi
+	call	strstr@PLT
+	testq	%rax, %rax
+	jne	4f
+2:	leaq	qa_linebuf(%rip), %rdi
+	call	strlen@PLT
+	/* the newline was cleared: put it back */
+	leaq	qa_linebuf(%rip), %rcx
+	movb	$10, (%rcx,%rax)
+	movb	$0, 1(%rcx,%rax)
+	movl	%ebx, %edi
+	leaq	qa_linebuf(%rip), %rsi
+	leaq	1(%rax), %rdx
+	call	write@PLT
+	jmp	5f
+4:	/* restore newline for the next caller */
+	leaq	qa_linebuf(%rip), %rdi
+	call	strlen@PLT
+	movb	$10, qa_linebuf(%rip,%rax)
+5:	movl	%ebx, %edi
+	movl	$8, %esi			/* LOCK_UN */
+	call	flock@PLT
+	movl	%ebx, %edi
+	call	close@PLT
+9:	addq	$8, %rsp
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	qa_pass, .-qa_pass
 
 	.data
 qa_limit: .long	10000				/* ms per run */
@@ -2406,6 +3029,17 @@ qa_stbuf: .skip 1024
 qa_gone: .skip	1024
 qa_said: .skip	1024
 qa_cmd:	.skip	8192
+qa_h:	.skip	8
+qa_stamp_ok: .skip 4
+qa_hex:	.skip	20
+qa_seenpath: .skip 1024
+qa_linebuf: .skip 1200
+qa_st:	.skip	144
+qa_dirbuf: .skip 4096
+qa_oldcb: .skip 8
+qa_peak: .skip 8
+qa_readbuf: .skip 8
+qa_readcap: .skip 8
 	.pushsection .bss.zz,"aw",@nobits
 	.balign	64
 qa_exp:	.skip	8192	

@@ -55,6 +55,7 @@ lyn qa -k 553 -t 5 -j 2 tests    # filter by path text, seconds per run, jobs
 lyn qa --changed std/font.lyn    # tests a change of that file can break: lyn affected, then those tests
 lyn qa --mostly 5/4 PATH         # each test 5 times; say how many were right; at least 4
 lyn qa --failed --slowest --repeat 2 --json   # last failures, the ten slowest, each test N times, JSON. N>1: a test that changes is unstable, never passed
+`lyn qa` keeps a pass under `target/qa-seen` and reuses it when the test, the other `.lyn` files beside it, the binary, `std`, `src`, `tools`, `docs`, `examples`, `README.md`, `CONTRIBUTING.md`, `AGENTS.md`, `LICENSE` and `LYN_SEED` are the same. `--json`, `--repeat` and `--mostly` run again. On `main` at `14c19f1`, before this change, `lyn qa` took 69922 ms and 86795 ms, and 81525 ms after one extra line in `tests/language/twos.lyn`. `lyn --check examples/hello.lyn`, seven alternating runs, median 12548 us on `main` and 12008 us here. After this change, `lyn qa` took 93318 ms, then 83 ms with 423 reused, and 463 ms with 328 reused after one extra line in `tests/language/twos.lyn`. That folder has 95 tests, and the other 328 stayed reused. A change of `README.md` runs `tests/dogfood/docs_examples.lyn` again.
 lyn report [--save FILE] PROGRAM # version, system, error and a small program with the same error. Nothing is sent (docs/REPORT.md)
 lyn api [--save] FILE            # save the public heads as FILE.api; lyn --check compares them when that file is there (docs/API.md)
 lyn mutate std/font.lyn          # change one operator or condition; name each change no test caught
@@ -606,7 +607,7 @@ head lyn 4514 gnu 1627 ratio 2.77
 A command is started with only what it uses of its modules
 (`src/front/x86_64/prune.S`) and already read: `lyn --images`, that the build calls, leaves one file for each in `target/debug/lyn.images`
 (`src/front/x86_64/image.S`). When the binary, the command or a module of it changed, its text is read as before. `LYN_IMAGES=why` says why
-an image was not used. They start without `--check`: `tests/cmd/bulk.lyn` checks them all. `sort` goes by bytes, as with `LC_ALL=C`.
+an image was not used. They start without `--check`: `tests/cmd/bulk.lyn` checks them all. `sort` goes by bytes, as with `LC_ALL=C`. `sort -r` puts equal lines in the reverse of the order they came, as GNU `sort -r` does. `sort -n -r` of `2 b`, `1 a`, `1 c`, `3 d` prints `3 d`, `2 b`, `1 c`, `1 a`.
 
 `lyn sh` is a shell: pipes, `&&`, `for`, `while`, `case`, functions, `<<`, `$((..))`, its files as `#!`. 82 texts give the same as `dash`.
 `trap ACTION EXIT` (or `0`) runs ACTION once when the shell ends, also by `exit` or `set -e`. A second one takes the place of the first, `trap - EXIT`

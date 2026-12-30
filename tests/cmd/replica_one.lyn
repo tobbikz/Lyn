@@ -123,7 +123,7 @@ f/main()>U/io,fs,ffi{
     bad=1
   }
   sec:=sys.join(d,"sec.lyn")
-  w=write_file(sec,"m/sec\nf/main()>U/io{\n  print(\"tk-975-very-private\")\n  print(\"password=hunter2\")\n  print(\"ana@example.com\")\n  print(\"4111111111111111\")\n  print(\"+34 600 111 222\")\n}\n")
+  w=write_file(sec,"m/sec\nf/main()>U/io{\n  print(\"tk-975-very-private\")\n  print(\"password=hunter2\")\n  print(\"ana@example.com\")\n  print(\"4111111111111111\")\n  print(\"+34 600 111 222\")\n}\n") // key-ok: a sample for the redaction test, not a real key
   c8:=proc.run([lyn,"replica","save",sec,sys.join(d,"s.rep")],["REPLICA_TOKEN=tk-975-very-private"],"",60000)
   s8:=get(c8,1)
   ?str_contains(s8,"warn sec.lyn:3: the value of REPLICA_TOKEN")==false or str_contains(s8,"warn sec.lyn:4: a word of secrets (password)")==false or str_contains(s8,"e-mail")==false or str_contains(s8,"card")==false or str_contains(s8,"phone")==false or str_contains(s8,"hunter2") or str_contains(s8,"tk-975"){

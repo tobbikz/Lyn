@@ -10467,6 +10467,341 @@ nat_e507: leaq	.Lenv_ovf(%rip), %rdi
 	.string	"--safe-check"
 .LC257:
 	.string	"check ok"
+	.section	.rodata
+key_sk:	.string	"sk-"
+key_akia: .string	"AKIA"
+key_pw:	.string	"password"
+key_ok:	.string	"// key-ok:"
+key_fmt: .string	"lyn: notice: a text looks like a key at %s:%d\n"
+	.comm	key_path,8,8
+	.text
+/* rdi text, rsi length > eax 1 when a piece looks like a key. The text itself is not printed. */
+	.type	key_looks, @function
+key_looks:
+	xorl	%ecx, %ecx
+1:	cmpq	%rsi, %rcx
+	jae	8f
+	leaq	(%rdi,%rcx), %r8
+	movq	%rsi, %r9
+	subq	%rcx, %r9
+	cmpq	$23, %r9
+	jb	2f
+	testq	%rcx, %rcx
+	je	11f
+	movzbl	-1(%r8), %eax
+	call	key_inside
+	testl	%eax, %eax
+	jne	2f
+11:	cmpb	$'s', (%r8)
+	jne	2f
+	cmpb	$'k', 1(%r8)
+	jne	2f
+	cmpb	$'-', 2(%r8)
+	jne	2f
+	movl	$3, %r10d
+	call	key_token
+	cmpl	$23, %eax
+	jl	2f
+	movl	$1, %eax
+	ret
+2:	cmpq	$20, %r9
+	jb	3f
+	testq	%rcx, %rcx
+	je	12f
+	movzbl	-1(%r8), %eax
+	call	key_inside
+	testl	%eax, %eax
+	jne	3f
+12:	cmpb	$'A', (%r8)
+	jne	3f
+	cmpb	$'K', 1(%r8)
+	jne	3f
+	cmpb	$'I', 2(%r8)
+	jne	3f
+	cmpb	$'A', 3(%r8)
+	jne	3f
+	movl	$4, %r10d
+	call	key_token
+	cmpl	$20, %eax
+	jl	3f
+	movl	$1, %eax
+	ret
+3:	incq	%rcx
+	jmp	1b
+8:	xorl	%eax, %eax
+	ret
+
+/* r8 text, r9 length, r10d start. eax = token length while letters, digits, _ or - continue. */
+	.type	key_token, @function
+key_token:
+	movl	%r10d, %eax
+1:	cmpl	%r9d, %eax
+	jge	9f
+	movzbl	(%r8,%rax), %r11d
+	cmpl	$'0', %r11d
+	jb	2f
+	cmpl	$'9', %r11d
+	jbe	3f
+2:	cmpl	$'A', %r11d
+	jb	4f
+	cmpl	$'Z', %r11d
+	jbe	3f
+4:	cmpl	$'a', %r11d
+	jb	5f
+	cmpl	$'z', %r11d
+	jbe	3f
+5:	cmpl	$'_', %r11d
+	je	3f
+	cmpl	$'-', %r11d
+	jne	9f
+3:	incl	%eax
+	jmp	1b
+9:	ret
+	.size	key_token, .-key_token
+
+/* eax a byte. eax 1 when that byte can sit inside a key token. */
+	.type	key_inside, @function
+key_inside:
+	cmpl	$'0', %eax
+	jb	1f
+	cmpl	$'9', %eax
+	jbe	8f
+1:	cmpl	$'A', %eax
+	jb	2f
+	cmpl	$'Z', %eax
+	jbe	8f
+2:	cmpl	$'a', %eax
+	jb	3f
+	cmpl	$'z', %eax
+	jbe	8f
+3:	cmpl	$'_', %eax
+	je	8f
+	cmpl	$'-', %eax
+	je	8f
+	xorl	%eax, %eax
+	ret
+8:	movl	$1, %eax
+	ret
+	.size	key_inside, .-key_inside
+
+/* rdi line start. eax 1 when password is followed by = or : and a value of 6 or more. */
+	.type	key_pwline, @function
+key_pwline:
+	pushq	%rbx
+	movq	%rdi, %rbx
+1:	cmpb	$0, (%rbx)
+	je	8f
+	cmpb	$10, (%rbx)
+	je	8f
+	movq	%rbx, %rdi
+	leaq	key_pw(%rip), %rsi
+	call	strstr@PLT
+	testq	%rax, %rax
+	je	8f
+	/* the word is on this line */
+	cmpq	%rbx, %rax
+	je	20f
+	movzbl	-1(%rax), %edx
+	cmpl	$'0', %edx
+	jb	21f
+	cmpl	$'9', %edx
+	jbe	22f
+21:	cmpl	$'A', %edx
+	jb	23f
+	cmpl	$'Z', %edx
+	jbe	22f
+23:	cmpl	$'a', %edx
+	jb	20f
+	cmpl	$'z', %edx
+	ja	20f
+22:	leaq	1(%rax), %rbx
+	jmp	1b
+20:	movq	%rax, %rcx
+2:	cmpb	$0, (%rcx)
+	je	8f
+	cmpb	$10, (%rcx)
+	je	8f
+	cmpq	%rbx, %rcx
+	jb	8f
+	/* stay on the line: strstr may have found a later line */
+	movq	%rbx, %rdx
+3:	cmpb	$10, (%rdx)
+	je	4f
+	cmpb	$0, (%rdx)
+	je	4f
+	cmpq	%rax, %rdx
+	je	5f
+	incq	%rdx
+	jmp	3b
+4:	jmp	8f
+5:	leaq	8(%rax), %rcx			/* after password */
+6:	cmpb	$32, (%rcx)
+	je	7f
+	cmpb	$'=', (%rcx)
+	je	9f
+	cmpb	$':', (%rcx)
+	je	9f
+	/* another password later on the line */
+	leaq	1(%rax), %rbx
+	jmp	1b
+7:	incq	%rcx
+	jmp	6b
+9:	incq	%rcx
+10:	cmpb	$32, (%rcx)
+	je	11f
+	cmpb	$'=', (%rcx)
+	je	11f
+	cmpb	$'"', (%rcx)
+	je	11f
+	cmpb	$'\'', (%rcx)
+	jne	12f
+11:	incq	%rcx
+	jmp	10b
+12:	xorl	%edx, %edx
+13:	movzbl	(%rcx,%rdx), %eax
+	testb	%al, %al
+	je	14f
+	cmpb	$10, %al
+	je	14f
+	cmpb	$32, %al
+	je	14f
+	cmpb	$'"', %al
+	je	14f
+	cmpb	$'\'', %al
+	je	14f
+	cmpb	$',', %al
+	je	14f
+	incq	%rdx
+	jmp	13b
+14:	cmpq	$6, %rdx
+	jb	15f
+	movl	$1, %eax
+	popq	%rbx
+	ret
+15:	leaq	1(%rcx), %rbx
+	jmp	1b
+8:	xorl	%eax, %eax
+	popq	%rbx
+	ret
+
+/* the checked file: a text that looks like a key is said, and the key is not */
+	.type	key_notice, @function
+key_notice:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	pushq	%r15
+	movq	key_path(%rip), %rdi
+	testq	%rdi, %rdi
+	je	9f
+	call	read_file
+	movq	%rax, %rbx
+	movl	$1, %r12d			/* line */
+	movq	%rbx, %r13			/* line start */
+1:	cmpb	$0, (%rbx)
+	je	9f
+	cmpb	$10, (%rbx)
+	jne	2f
+	incq	%rbx
+	movq	%rbx, %r13
+	incl	%r12d
+	jmp	1b
+2:	cmpq	%r13, %rbx
+	je	3f
+	incq	%rbx
+	jmp	1b
+	/* a line that says // key-ok: and a reason is left alone */
+3:	movq	%r13, %r14
+4:	cmpb	$0, (%r14)
+	je	5f
+	cmpb	$10, (%r14)
+	je	5f
+	cmpb	$'/', (%r14)
+	jne	6f
+	cmpb	$'/', 1(%r14)
+	jne	6f
+	cmpb	$' ', 2(%r14)
+	jne	6f
+	cmpb	$'k', 3(%r14)
+	jne	6f
+	cmpb	$'e', 4(%r14)
+	jne	6f
+	cmpb	$'y', 5(%r14)
+	jne	6f
+	cmpb	$'-', 6(%r14)
+	jne	6f
+	cmpb	$'o', 7(%r14)
+	jne	6f
+	cmpb	$'k', 8(%r14)
+	jne	6f
+	cmpb	$':', 9(%r14)
+	jne	6f
+	xorl	%eax, %eax
+	movzbl	10(%r14), %eax
+	cmpb	$0, %al
+	je	5f
+	cmpb	$10, %al
+	je	5f
+	cmpb	$32, %al
+	je	7f
+	jmp	8f				/* a reason is there: skip this line */
+7:	incq	%r14
+	cmpb	$32, (%r14)
+	je	7b
+	cmpb	$0, (%r14)
+	je	5f
+	cmpb	$10, (%r14)
+	je	5f
+	jmp	8f
+6:	incq	%r14
+	jmp	4b
+8:	/* skip to the end of the line */
+	cmpb	$0, (%rbx)
+	je	9f
+	cmpb	$10, (%rbx)
+	je	1b
+	incq	%rbx
+	jmp	8b
+5:	movq	%r13, %rdi
+	movq	%rbx, %rsi
+	subq	%r13, %rsi
+	/* length of the line */
+	xorl	%esi, %esi
+	movq	%r13, %rcx
+16:	cmpb	$0, (%rcx)
+	je	17f
+	cmpb	$10, (%rcx)
+	je	17f
+	incq	%rcx
+	incq	%rsi
+	jmp	16b
+17:	movq	%r13, %rdi
+	call	key_looks
+	testl	%eax, %eax
+	jne	13f
+	movq	%r13, %rdi
+	call	key_pwline
+	testl	%eax, %eax
+	je	14f
+13:	leaq	key_fmt(%rip), %rdi
+	movq	key_path(%rip), %rsi
+	movl	%r12d, %edx
+	xorl	%eax, %eax
+	call	printf@PLT
+14:	/* to the next line */
+	cmpb	$0, (%rbx)
+	je	9f
+	cmpb	$10, (%rbx)
+	je	1b
+	incq	%rbx
+	jmp	14b
+9:	popq	%r15
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
 .LChp_ok:
 	.string	"hot-patch ok: %d functions change, %d are new\n"
 .LCsc_ok:
@@ -11324,6 +11659,7 @@ main:
 	movq	16(%r12), %rdi
 	movq	%rdi, pv_file(%rip)
 	movl	$1, pv_want(%rip)
+	movq	%rdi, key_path(%rip)
 	movl	$1, nat_checks(%rip)
 	movl	$1, mist_on(%rip)
 	call	load_pipeline
@@ -11339,6 +11675,7 @@ main:
 	movl	$1, %edi
 	call	exit@PLT
 .Lchk_ok:
+	call	key_notice
 	movq	16(%r12), %rdi
 	call	prove_after
 	movq	16(%r12), %rdi

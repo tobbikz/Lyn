@@ -35,7 +35,7 @@ f/main()>U/io,fs,ffi{
   n=n+1
   ?str_contains(out,"not a git repository")==false and str_contains(out,"exit: 128")==false and str_contains(out,"exit: 129")==false{bad=bad+1}
   print(str_join(["git facts inferred skip and no git: ",str_int(n)," cases, ",str_int(bad)," wrong"],""))
-  sec:=get(proc.run([lyn,"handoff","--skip-tests","--note","password=hunter22 ghp_abcdefTOKEN bearer tok_abc github_pat_abc123 sk-abc123 AKIAIOSFODNN7EXAMPLE"],env,"",15000),1)
+  sec:=get(proc.run([lyn,"handoff","--skip-tests","--note","password=hunter22 ghp_abcdefTOKEN bearer tok_abc github_pat_abc123 sk-abc123 AKIAIOSFODNN7EXAMPLE"],env,"",15000),1) // key-ok: a sample for the redaction test, not a real key
   bad2:=0
   n2:=0
   n2=n2+1
@@ -47,7 +47,7 @@ f/main()>U/io,fs,ffi{
   n2=n2+1
   ?str_contains(sec,"pwd-secret-995"){bad2=bad2+1}
   n2=n2+1
-  ?str_contains(sec,"AKIAIOSFODNN7EXAMPLE"){bad2=bad2+1}
+  ?str_contains(sec,"AKIAIOSFODNN7EXAMPLE"){bad2=bad2+1} // key-ok: a sample for the redaction test, not a real key
   home:=env_get("HOME")
   n2=n2+1
   ?home!="" and str_contains(got,home){bad2=bad2+1}

@@ -52,6 +52,21 @@ lyn: E340: `write_file` takes a path, and here it gets what `read_file` brings f
 
 `--check` also reports a name that nothing gives a value to, including when the only block is a condition that is written and never true. `lyn --check` of that program printed `lyn: E311: unbound nv (in fn t.main)` with the file and the line. `get([1,2,3],9)` printed `lyn: E515: get: there is no element 9, the list has 3` and `failed get`. `print(1/0)` printed `lyn: E514: division by zero`. `get([1,2,3],1)` printed `proved get` and `check ok`. `8/2` printed `check ok`. A divisor that is not known before the run still stops with `E514` when it is zero. `tests/dogfood/check_never.lyn` and `tests/dogfood/check_seen.lyn` cover these.
 
+`--check` also notices a text that looks like a key or a password. It prints the file and the line, and not the text. A line with `// key-ok:` and a reason is left alone.
+
+```bash
+lyn --check key.lyn
+```
+
+A file whose second line prints `sk-` and 29 more letters and digits printed:
+
+```
+lyn: notice: a text looks like a key at key.lyn:2
+check ok
+```
+
+The same check of a file that prints `hello` printed `check ok`. Of 726 `.lyn` files, 27 lines say `// key-ok:` and a reason, and `--check` of those 726 files printed no notice. Five written samples were noticed: `sk-` and 29 more, `AKIAIOSFODNN7EXAMPLE`, `password:="hunter2"`, `password=hunter2`, and the same password inside a longer text. These were not noticed: `ask-` and 29 more, `mypassword=hunter2`, `sk-`, `hello`, and `db_password=hunter2` was noticed.
+
 ## Glossary
 
 ### First steps
@@ -142,7 +157,8 @@ lyn: E340: `write_file` takes a path, and here it gets what `read_file` brings f
 - [TUI](docs/TUI.md): the terminal library.
 - [Interface](docs/GUI_BAR.md): the window, the letters, and the pixels.
 - [Pocket](docs/POCKET.md): how small a program is today.
-- [Benchmarks](docs/BENCHMARKS.md): Lyn, C, and Rust.
+- [Benchmarks](docs/BENCHMARKS.md): Lyn, C, and Rust. The C and the Rust of each row are in [lyn-bench](https://github.com/tobbikz/lyn-bench).
+- [Grammar](https://github.com/tobbikz/lyn-grammar): a `.lyn` file in an editor.
 - [Roadmap](docs/ROADMAP.md): domains and what is still open.
 
 ### A change
