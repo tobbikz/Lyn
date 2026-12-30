@@ -1,0 +1,82 @@
+// expect: ok
+// limit: 20
+// #801: lint names an unused variable, a line that never runs, and a result that nobody uses; and nothing where none of the three is.
+m/lint_test
+i/sys
+i/proc
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("lint_test")
+  bad:=0
+  /// each of the three, and what looks like them and is not
+  f:=sys.join(d,"three.lyn")
+  w:=write_file(f,str_join([
+    "m/three",
+    "i/sys",
+    "r/P{x:I y:I}",
+    "f/g(x:I)>I{",
+    "  ?x>1{",
+    "    ^1",
+    "  }",
+    "  ^0",
+    "  print(3)",
+    "}",
+    "f/side()>U/io{print(1)}",
+    "f/main()>U/io{",
+    "  a:=g(1)",
+    "  b:=2",
+    "  b=3",
+    "  _quiet:=4",
+    "  p:=P{x:1 y:2}",
+    "  print(p.x)",
+    "  x:=5",
+    "  s:=\"x is in a text // and here\"",
+    "  print(s)",
+    "  ?a>0{print(a)}",
+    "  g(2)",
+    "  side()",
+    "  sys.line(\"hi\")",
+    "  str_len(\"abc\")",
+    "  ?a>9{exit(1)}",
+    "  exit(0)",
+    "  print(9)",
+    "}",
+    ""],"\n"))
+  r:=proc.run([me,"lint",f],[],"",5000)
+  want:=str_join([
+    str_concat(f," 9 never runs print"),
+    str_concat(f," 14 unused b"),
+    str_concat(f," 19 unused x"),
+    str_concat(f," 23 ignored g"),
+    str_concat(f," 25 ignored sys.line"),
+    str_concat(f," 26 ignored str_len"),
+    str_concat(f," 29 never runs print"),
+    ""],"\n")
+  ?get(r,1)!=want or get(r,0)!="1"{
+    bad=1
+    print(str_join(["three gave",get(r,0),get(r,1),"and not",want]," "))
+  }
+  /// what the first lint said of code that is right: ?name, a ^ in a block, exit and print, a call of U
+  clean:=sys.join(d,"clean.lyn")
+  w=write_file(clean,str_join([
+    "m/clean",
+    "f/k(n:I)>U/io{",
+    "  bytes:=n>2",
+    "  ?bytes==true{",
+    "    ^",
+    "  }",
+    "  print(n)",
+    "}",
+    "f/main()>U/io{",
+    "  k(3)",
+    "  exit(0)",
+    "}",
+    ""],"\n"))
+  r=proc.run([me,"lint",clean],[],"",5000)
+  ?get(r,0)!="0" or get(r,1)!=""{
+    bad=1
+    print(str_concat("clean gave ",get(r,1)))
+  }
+  gone:=sys.remove_tree(d)
+  ?bad==0{print("ok")}
+}

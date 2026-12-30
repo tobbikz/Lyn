@@ -1,0 +1,73 @@
+// expect: no python: 0 wrong
+// #1210: the rule against other languages was read as if it held only inside the repo, and probes and generators were written as .py in /tmp.
+m/no_python
+i/proc
+i/sys
+
+f/need(root:S,page:S,piece:S,bad:I)>I/io,fs{
+  ?str_contains(read_file(sys.join(root,page)),piece)==false{
+    print(str_join(["missing in",page,":",piece]," "))
+    ^bad+1
+  }
+  ^bad
+}
+f/body(line:S)>S{
+  ^str_join(["## Summary","The writer lost the last line.","- [x] the file ends with a line end: tests/cmd/w.lyn",
+    "## Measured","The test fails on main and passes after the change. lyn qa: 310 of 310. lyn bench --compare: noise.",
+    line,"## Assembly","None.",
+    "## Merge with main","main merged in.","## Limits","None.","## Issues","#12 is closed by this PR.","## Test plan","lyn qa"],"\n")
+}
+/// want "0": taken. want "1": refused for the script
+f/rigor(d:S,line:S,want:S,bad:I)>I/io,fs{
+  p:=sys.join(d,"pr.md")
+  w:=write_file(p,body(line))
+  r:=proc.run([sys.full("/proc/self/exe"),"rigor",p],[],"",20000)
+  ?get(r,0)!=want or (want=="1" and str_contains(get(r,1),"scripts are written in .lyn")==false){
+    print(str_join(["rigor said",get(r,0),"for",line,":",get(r,1)]," "))
+    ^bad+1
+  }
+  ^bad
+}
+/// a small tree with one more file, looked at by tests/dogfood/only_lyn.lyn
+f/tree(root:S,d:S,file:S,text:S,want:S,bad:I)>I/io,fs{
+  t:=sys.join(d,"tree")
+  %x~["src/host/x86_64/core","src/front/x86_64",".github","tools"]{m:=sys.mkdirs(sys.join(t,x))}
+  w:=write_file(sys.join(t,"lyn.toml"),"")
+  w=write_file(sys.join(t,"src/host/x86_64/spine.S"),"")
+  w=write_file(sys.join(t,"src/host/x86_64/kits.S"),".string \"sqlite3 x\"\n.string \"psql x\"\n")
+  w=write_file(sys.join(t,file),text)
+  r:=proc.run([sys.full("/proc/self/exe"),"sh","-c",str_join(["cd '",t,"' && '",sys.full("/proc/self/exe"),"' '",sys.join(root,"tests/dogfood/only_lyn.lyn"),"'"],"")],[],"",20000)
+  out:=get(r,1)
+  ?want=="ok" and str_trim(out)!="ok"{print(str_join(["only_lyn refused",file,":",out]," ")) bad=bad+1}
+  ?want!="ok" and str_contains(out,want)==false{print(str_join(["only_lyn took",file,text,":",out]," ")) bad=bad+1}
+  ok:=sys.remove_tree(t)
+  ^bad
+}
+f/call(head:S,name:S)>S{^str_join(["m/x\nf/main()>U/io{r:=",head,"([\"",name,"\",\"a\"],\"\")}\n"],"")}
+
+f/main()>U/io,fs{
+  root:=env_get("LYN_ROOT")
+  ?root==""{root=env_get("PWD")}
+  bad:=0
+  bad=need(root,"CONTRIBUTING.md","**No `.py`, inside the repo or outside it.**",bad)
+  bad=need(root,"CONTRIBUTING.md","`know.lyn`",bad)
+  %page~["AGENTS.md","docs/contributions/README.md","docs/agents/README.md","docs/QA_DEBUG.md"]{bad=need(root,page,"outside the repo",bad)}
+  bad=need(root,".github/pull_request_template.md","outside the repo",bad)
+
+  d:=sys.own_tmp(str_concat("no_python_",str_int(sys.pid())))
+  %l~["Made by `know.py`.","/tmp/lync/tp/gen.py wrote the table","(see probe.PY)","python3 -c 'print(1)'","$ python3.12 make","ran perl -e 'print 1'","node -e 1","bash /tmp/run.sh","measured with ./time.sh","C:\\tmp\\a.py","a.ipynb","x.mjs, then y","ruby -e 'p 1'","```\nuv run /tmp/a.py\n```"]{bad=rigor(d,l,"1",bad)}
+  %l~["No `.py`, inside the repo or outside it.","`know.lyn` holds the table.","The old Python gate is gone.","`*.py` files are refused.","`lyn sh -c true`","`tools/cmd/sh.lyn` and `x.rb.y`","see https://github.com/x/y/blob/main/a.py","Node.js and a node of the tree","file.py.lyn and a.python","Rival: `fib.py`, the same program in Python, 900 ms.","- **Rival:** `python3 fib.py` 900 ms","```bash\nlyn qa\n```","the node 3 of 4","a.py\r"]{
+    want:="0"
+    ?l=="a.py\r"{want="1"}
+    bad=rigor(d,l,want,bad)
+  }
+  bad=tree(root,d,"tools/a.lyn","m/a\n","ok",bad)
+  bad=tree(root,d,"tools/a.py","x\n","tools/a.py has 1 lines",bad)
+  bad=tree(root,d,".github/a.py","x\n",".github/a.py has 1 lines",bad)
+  bad=tree(root,d,"tools/a.ipynb","x\n","tools/a.ipynb has 1 lines",bad)
+  bad=tree(root,d,"tools/a.lyn",call("proc_run","python3"),"tools/a.lyn starts python3",bad)
+  bad=tree(root,d,"tools/a.lyn",call("proc.run","/usr/bin/perl"),"tools/a.lyn starts perl",bad)
+  bad=tree(root,d,"tools/a.lyn","m/a\nf/f()>L{^[\"python\",\"perl\"]}\n","ok",bad)
+  ?sys.remove_tree(d)==false{bad=bad+1 print("the temporary folder stayed")}
+  print(str_join(["no python:",str_int(bad),"wrong"]," "))
+}

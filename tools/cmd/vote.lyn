@@ -1,0 +1,211 @@
+m/vote
+i/sys
+i/source
+/// vote FILE...   each vote.whole, vote.decimal and vote.text (std/vote.lyn): how many sources it asks for and the margin, which have to be
+/// numbers written there, and the same source counted twice where the text shows it: the same name, the same value, or a name that is
+/// another one. It ends with 1 when there is one of those
+f/main()>U/io,fs{
+  _r:=0
+  a:=args()
+  ?len(a)<1{_r=sys.fail("vote: FILE...")}
+  bad:=0
+  seen:=0
+  %path~a{
+    ?sys.there(path)==false{_r=sys.fail(str_concat("vote: ",path))}
+    text:=read_file(path)
+    fns:=source.functions(text)
+    clines:=[]
+    %rawline~str_split(text,"\n"){clines=push(clines,source.code(rawline))}
+    cl:=str_join(clines,"\n")
+    from:=0
+    @from<str_len(cl){
+      k:=str_find(str_slice(cl,from,str_len(cl)),"vote.")
+      ?k<0{from=str_len(cl)}:{
+        k=from+k
+        kind:=""
+        %kk~["whole","decimal","text"]{
+          call0:=str_join(["vote.",kk],"")
+          ?str_slice(cl,k,k+str_len(call0)+1)==str_concat(call0,"("){kind=kk}
+        }
+        ?kind=="" or (k>0 and (source.letter(str_slice(cl,k-1,k)) or str_slice(cl,k-1,k)==".")){
+          from=k+1
+        }:{
+          call:=str_join(["vote.",kind],"")
+          open:=k+str_len(call)
+          e:=close_paren(cl,open)
+          line:=line_of(cl,k)
+          at:=str_join([path,":",str_int(line)],"")
+          ?e<0{
+            _r=sys.line(str_join([at,": ",call," has no closing )"],""))
+            bad=bad+1
+            from=str_len(cl)
+          }:{
+            seen=seen+1
+            ps:=parts_as_written(text,cl,open,e)
+            want:=4
+            ?kind=="decimal"{want=5}
+            ?len(ps)!=want{
+              _r=sys.line(str_join([at,": ",call," takes ",str_int(want)," parts"],""))
+              bad=bad+1
+            }:{
+              what:=get(ps,0)
+              need:=get(ps,1)
+              margin:=""
+              names:=get(ps,2)
+              values:=get(ps,3)
+              ?kind=="decimal"{
+                margin=get(ps,2)
+                names=get(ps,3)
+                values=get(ps,4)
+              }
+              problems:=[]
+              ?digits(need)==false{problems=push(problems,str_join(["how many sources is not a number written here: ",need],""))}
+              ?kind=="decimal" and decimal_written(margin)==false{problems=push(problems,str_join(["the margin is not a decimal written here: ",margin],""))}
+              items:=list_items(values)
+              ?len(items)>0{
+                p:=0
+                @p<len(items){
+                  q:=p+1
+                  @q<len(items){
+                    x:=get(items,p)
+                    y:=get(items,q)
+                    ?written(x)==false and written(y)==false{
+                      f:=source.find(fns,source.owner(fns,line))
+                      pr:=""
+                      ?x==y{pr=str_concat("the same source twice: ",x)}:{
+                        ?given(text,f,y)==x{pr=str_join(["the same source twice: ",y," is ",x],"")}
+                        ?given(text,f,x)==y{pr=str_join(["the same source twice: ",x," is ",y],"")}
+                        ?pr=="" and given(text,f,x)!="" and given(text,f,x)==given(text,f,y) and str_contains(given(text,f,x),"("){pr=str_join(["the same source twice: ",x," and ",y," are the same call, ",given(text,f,x)],"")}
+                      }
+                      ?pr!="" and source.has(problems,pr)==false{problems=push(problems,pr)}
+                    }
+                    q=q+1
+                  }
+                  p=p+1
+                }
+                ?digits(need) and len(items)<whole(need){problems=push(problems,str_join([str_int(len(items))," values, and it asks for ",need,": they can never agree"],""))}
+              }
+              ns:=list_items(names)
+              p:=0
+              @p<len(ns){
+                q:=p+1
+                @q<len(ns){
+                  ?get(ns,p)==get(ns,q) and source.has(problems,str_concat("the same name twice: ",get(ns,p)))==false{problems=push(problems,str_concat("the same name twice: ",get(ns,p)))}
+                  q=q+1
+                }
+                p=p+1
+              }
+              m:=""
+              ?kind=="decimal"{m=str_concat(", margin ",margin)}
+              ?len(problems)==0{
+                _r=sys.line(str_join([at,": ",call," ",what,": ",need," sources",m],""))
+              }:{
+                %pr~problems{_r=sys.line(str_join([at,": ",call," ",what,": ",pr],""))}
+                bad=bad+1
+              }
+            }
+            from=e+1
+          }
+        }
+      }
+    }
+  }
+  ?seen==0{_r=sys.line("vote: no vote.whole, vote.decimal or vote.text")}
+  _r=sys.line("sources that agree can all be wrong: a vote says they agree, not that they are right (docs/VOTE.md)")
+  ?bad>0{exit(1)}
+}
+/// the line of the character at k, starting at 1
+f/line_of(cl:S,k:I)>I{
+  n:=1
+  i:=0
+  @i<k{?str_slice(cl,i,i+1)=="\n"{n=n+1} i=i+1}
+  ^n
+}
+/// the ) that closes the ( at k, or -1
+f/close_paren(cl:S,k:I)>I{
+  depth:=0
+  i:=k
+  @i<str_len(cl){
+    ch:=str_slice(cl,i,i+1)
+    ?ch=="(" or ch=="[" or ch=="{"{depth=depth+1}
+    ?ch==")" or ch=="]" or ch=="}"{
+      depth=depth-1
+      ?depth==0{^i}
+    }
+    i=i+1
+  }
+  ^-1
+}
+/// the parts between the ( at k and the ) at e, as written
+f/parts_as_written(raw:S,cl:S,k:I,e:I)>L[S]{
+  out:=[]
+  depth:=0
+  from:=k+1
+  i:=k+1
+  @i<e{
+    ch:=str_slice(cl,i,i+1)
+    ?ch=="(" or ch=="[" or ch=="{"{depth=depth+1}
+    ?ch==")" or ch=="]" or ch=="}"{depth=depth-1}
+    ?ch=="," and depth==0{
+      out=push(out,str_trim(str_slice(raw,from,i)))
+      from=i+1
+    }
+    i=i+1
+  }
+  last:=str_trim(str_slice(raw,from,e))
+  ?last!=""{out=push(out,last)}
+  ^out
+}
+/// the things of a list written as [a,b,c]; [] when it is not written so
+f/list_items(s:S)>L[S]{
+  t:=str_trim(s)
+  ?str_len(t)<2 or str_slice(t,0,1)!="[" or str_slice(t,str_len(t)-1,str_len(t))!="]"{^[]}
+  inner:=str_concat(str_concat("f(",str_slice(t,1,str_len(t)-1)),")")
+  ^parts_as_written(inner,source.code(inner),1,str_len(inner)-1)
+}
+f/digits(s:S)>B{
+  ?s==""{^false}
+  i:=0
+  @i<str_len(s){
+    ?str_contains("0123456789",str_slice(s,i,i+1))==false{^false}
+    i=i+1
+  }
+  ^true
+}
+f/decimal_written(s:S)>B{
+  k:=str_find(s,".")
+  ?k<=0 or k==str_len(s)-1{^false}
+  ^digits(str_slice(s,0,k)) and digits(str_slice(s,k+1,str_len(s)))
+}
+f/whole(s:S)>I{
+  n:=0
+  #sys.int(s){Some(v)>{n=v} None>{n=0}}
+  ^n
+}
+/// a number or a text written there: not a source
+f/written(s:S)>B{
+  t:=str_trim(s)
+  ?digits(t) or decimal_written(t){^true}
+  ?str_slice(t,0,1)=="-"{^digits(str_slice(t,1,str_len(t))) or decimal_written(str_slice(t,1,str_len(t)))}
+  ^str_len(t)>=2 and str_slice(t,0,1)=="\"" and str_slice(t,str_len(t)-1,str_len(t))=="\""
+}
+/// what the name v was given last in the function, as written; ""
+f/given(text:S,f:S,v:S)>S{
+  ?f==""{^""}
+  lines:=str_split(text,"\n")
+  out:=""
+  i:=source.fn_first(f)-1
+  @i<source.fn_last(f){
+    raw:=get(lines,i)
+    cl:=source.code(raw)
+    %x~source.assigned(cl){
+      q:=str_split(x,"\t")
+      ?get(q,0)==v{
+        k:=str_find(cl,get(q,1))
+        out=str_trim(str_slice(raw,k,k+str_len(get(q,1))))
+      }
+    }
+    i=i+1
+  }
+  ^out
+}

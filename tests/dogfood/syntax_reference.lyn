@@ -1,0 +1,74 @@
+// expect: programs of docs/SYNTAX.md: 28
+// expect: bad: 0
+// limit: 60
+// #808: the README syntax table and docs/SYNTAX.md carry every form, including r/, e/, Some/None, Ok/Err, closures |x|, i/ and ret; every ```lyn example in the reference is a program whose output matches the ```text after it.
+// #1167: the syntax table sat on the README. Every form, and the three examples that sat under that table, belong on docs/SYNTAX.md.
+m/syntax_reference
+i/proc
+i/sys
+i/verify
+
+f/block(s:S,kind:S)>L[S]{
+  k:=str_find(s,kind)
+  ?k<0{^["",""]}
+  t:=str_slice(s,k+str_len(kind),str_len(s))
+  e:=str_find(t,"\n```\n")
+  ^[str_slice(t,0,e+1),str_slice(t,e+5,str_len(t))]
+}
+
+f/main()>U/io,fs,ffi{
+  me:=sys.full("/proc/self/exe")
+  root:=env_get("LYN_ROOT")
+  ?root==""{root=env_get("PWD")}
+  page_path:=sys.join(root,"docs/SYNTAX.md")
+  page:=""
+  bad:=0
+  ?file_exists(page_path)==false{
+    bad=bad+1 print("FAIL docs/SYNTAX.md is missing")
+  }:{
+    page=read_file(page_path)
+  }
+  readme:=read_file(sys.join(root,"README.md"))
+  ?str_contains(readme,"## Syntax"){bad=bad+1 print("FAIL README still carries the syntax table")}
+  %form~["r/","e/","Some","None","Ok","Err","i/","ret"]{
+    ?str_contains(page,form)==false{bad=bad+1 print(str_join(["FAIL docs/SYNTAX.md does not mention ",form],""))}
+  }
+  ?str_contains(page,"|x|")==false{bad=bad+1 print("FAIL docs/SYNTAX.md does not mention |x|")}
+  ?str_contains(page,"@post{ret")==false{bad=bad+1 print("FAIL docs/SYNTAX.md has no @post example that reads ret")}
+  ?str_contains(page,"One surface.")==false{bad=bad+1 print("FAIL docs/SYNTAX.md does not carry One surface")}
+  ?str_contains(page,"m/control")==false{bad=bad+1 print("FAIL docs/SYNTAX.md does not carry the control example")}
+  ?str_contains(page,".f/pane")==false{bad=bad+1 print("FAIL docs/SYNTAX.md does not carry the pane example")}
+  d:=sys.own_tmp(str_concat("lyn_syntax_",str_int(sys.pid())))
+  rest:=page
+  ran:=""
+  n:=0
+  @str_contains(rest,"\n```lyn\n"){
+    a:=block(rest,"\n```lyn\n")
+    ?str_find(get(a,1),"```text\n")!=0{
+      bad=bad+1
+      print("FAIL a program without what it says")
+      rest=get(a,1)
+    }:{
+      b:=block(str_concat("\n",get(a,1)),"\n```text\n")
+      name:=str_slice(get(a,0),2,str_find(get(a,0),"\n"))
+      at:=verify.below(d,str_concat(name,".lyn"))
+      write_file(at,get(a,0))
+      p:=proc.run([me,at],[],"",20000)
+      got:=get(p,1)
+      ?get(p,0)!=0 or str_trim(got)!=str_trim(get(b,0)){
+        bad=bad+1
+        print(str_join(["FAIL ",name,": it says <",str_trim(got),"> and the page <",str_trim(get(b,0)),">"],""))
+      }
+      ran=str_concat(ran,get(a,0))
+      rest=get(b,1)
+      n=n+1
+    }
+  }
+  %form~["r/","e/","Some","None","Ok","Err","|x|","i/","ret"]{
+    ?str_contains(ran,form)==false{bad=bad+1 print(str_join(["FAIL no tested example uses ",form],""))}
+  }
+  ?str_contains(ran,"@post{ret")==false{bad=bad+1 print("FAIL no tested example reads ret in @post")}
+  ?sys.remove_tree(d)==false{bad=bad+1 print("FAIL temp folder was not removed")}
+  print(str_concat("programs of docs/SYNTAX.md: ",str_int(n)))
+  print(str_concat("bad: ",str_int(bad)))
+}

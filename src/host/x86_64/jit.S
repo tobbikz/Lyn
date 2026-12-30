@@ -24,7 +24,7 @@
 	.globl	jpackable, jpk, nat_grows, nat_pushi, nat_pushf
 	.globl	jrange, nat_packed, nat_getout_c
 	.globl	jem, jnewl, jhere, jjump, jindex, jcallq, jrel, je4, jt, jslot, juser, jres, jkit, jsign, jadd, jloopv, jwalk, jwrites, juses, jc_int
-	.globl	jc_flo, jk_range, jk_else, jp, jb, jline, jlined, jfast, jsp, jfix, jlab, jn, jv, jfn, jpass, jchg, jmul, jno, nat_ovf_c, nat_null_c, nat_div0_c
+	.globl	jc_flo, jk_range, jk_else, jp, jb, jline, jlined, jfast, jsp, jfix, jlab, jn, jv, jfn, jpass, jchg, jmul, jno, nat_ovf_c, nat_toint_c, nat_null_c, nat_div0_c
 	.set	RET, -88
 	.set	jdummy, run_loc_arr+16384	/* the line of a call that is deeper than there are lines */
 	.bss
@@ -209,6 +209,14 @@ jrel:	movq	%rdi, %rax			/* the distance to rdi, 4 bytes */
 	.macro	CALLS f
 	leaq	\f(%rip), %rdi
 	call	jcallq
+	.endm
+/* #796: lyn cover marks which way a branch went, from the code */
+	.macro	COVER f
+	cmpl	$0, cover_on(%rip)
+	je	77f
+	PTR	%rbx, 0xbf
+	CALLS	\f
+77:
 	.endm
 
 /* rax a number > into rax of what is made. With NUMC: rcx */
@@ -1523,6 +1531,11 @@ ji:
 	movq	(%rax), %rdi
 	call	jf
 	EM	0xf2,0x48,0x0f,0x2c,0xc0	/* cvttsd2si rax,xmm0 */
+	/* NaN or out of range gives -2^63: cmp rax,1; jno +24; movq rcx,xmm0; mov rdx,-2^63 as F; cmp rcx,rdx; jne E513 */
+	EM	0x48,0x83,0xf8,0x01,0x71,24,0x66,0x48,0x0f,0x7e,0xc1,0x48,0xba
+	EM	0,0,0,0,0,0,0xe0,0xc3,0x48,0x39,0xd1,0x0f,0x85
+	leaq	nat_toint_c(%rip), %rdi
+	call	jrel
 	jmp	.Lji_out
 .Lji_gen:
 	cmpl	$0, jpure(%rip)
@@ -3952,6 +3965,7 @@ jstmts:
 	cmpl	jlined(%rip), %eax
 	je	1f
 	movl	%eax, jlined(%rip)
+	call	code_mark
 	EM	0x41,0xc7,0x45,0x00		/* its line, when it is another. In a fast function with the highest bit: run_fn_at */
 	movl	jpure(%rip), %ecx
 	subl	jregion(%rip), %ecx
@@ -3963,6 +3977,10 @@ jstmts:
 	je	1f
 	PTR	%rbx, 0xbf			/* lyn debug may stop here */
 	CALLS	dbg_stmt
+1:	cmpl	$0, cover_on(%rip)
+	je	1f
+	PTR	%rbx, 0xbf			/* #796: this statement ran */
+	CALLS	cover_stmt
 1:	call	jstep
 	movl	(%rbx), %eax
 	leaq	.Ljs_t(%rip), %rdx
@@ -5271,10 +5289,13 @@ jname:	pushq	%rax
 	call	jcond
 	KEEP	8
 	call	jzero
+	COVER	cover_yes
 	movq	32(%rbx), %rdi
 	movl	40(%rbx), %esi
 	call	jstmts
 	cmpq	$0, 48(%rbx)
+	jne	1f
+	cmpl	$0, cover_on(%rip)		/* the false way needs a place of its own: an else with nothing in it */
 	jne	1f
 	BACK	8
 	movl	%r13d, %edi
@@ -5290,6 +5311,7 @@ jname:	pushq	%rax
 	KEEP	8+SLOTS
 	BACK	8
 	call	jzero
+	COVER	cover_no
 	movq	48(%rbx), %rdi
 	movl	56(%rbx), %esi
 	call	jstmts
@@ -5317,6 +5339,21 @@ jname:	pushq	%rax
 	cmpl	jn(%rip), %ecx
 	jb	3b
 	jmp	.Ljs_done
+/* #796: under lyn cover a loop of % has its end apart from jbrk, the label that comes right after it: there the end is marked, and a
+ * break goes past that */
+	.type	jcovend, @function
+jcovend:
+	cmpl	$0, cover_on(%rip)
+	je	1f
+	jmp	jnewl
+1:	ret
+	.type	jcovout, @function
+jcovout:
+	movl	jbrk(%rip), %esi
+	cmpl	$0, cover_on(%rip)
+	je	1f
+	incl	%esi
+1:	ret
 /* do these statements end the function for sure? */
 jends:	testl	%esi, %esi
 	je	1f
@@ -5360,6 +5397,7 @@ jends:	testl	%esi, %esi
 	movl	%r14d, %edi
 	call	jhere
 	call	jzero
+	COVER	cover_yes
 	cmpl	$0, 72(%rbx)
 	jne	1f
 	call	jstep
@@ -5373,6 +5411,7 @@ jends:	testl	%esi, %esi
 	movl	%r14d, %esi
 	movl	$1, %edx
 	call	jcond
+	COVER	cover_no			/* false: a break goes past it, to jbrk */
 	movl	jbrk(%rip), %edi
 	call	jhere
 	popq	%rax
@@ -5465,6 +5504,7 @@ jends:	testl	%esi, %esi
 	movl	%eax, jcon(%rip)
 	call	jnewl
 	movl	%eax, jbrk(%rip)
+	call	jcovend
 	call	jnewl
 	pushq	%rax				/* again */
 	pushq	%rax
@@ -5474,7 +5514,7 @@ jends:	testl	%esi, %esi
 	JM	0x8b, 0, W
 	leaq	32(%r14), %rsi
 	JM	0x3b, 0
-	movl	jbrk(%rip), %esi
+	call	jcovout
 	movl	$13, %eax
 	call	jjump
 	cmpl	$0, jforp(%rip)
@@ -5548,6 +5588,7 @@ jends:	testl	%esi, %esi
 	movl	%eax, jcon(%rip)
 	call	jnewl
 	movl	%eax, jbrk(%rip)
+	call	jcovend
 	call	jnewl
 	pushq	%rax
 	pushq	%rax
@@ -5569,7 +5610,7 @@ jends:	testl	%esi, %esi
 	leaq	8(%rax), %rsi
 	movl	%esi, 8(%rsp)
 	JM	0x3b, 0, W
-	movl	jbrk(%rip), %esi
+	call	jcovout
 	movl	$13, %eax
 	call	jjump
 	movl	jlined(%rip), %eax
@@ -5593,7 +5634,7 @@ jends:	testl	%esi, %esi
 	JM	0x8b, 0, W
 	leaq	8(%r14), %rsi
 	JM	0x3b, 0, W
-	movl	jbrk(%rip), %esi
+	call	jcovout
 	movl	$13, %eax
 	call	jjump
 	movl	%r13d, %eax
@@ -5615,6 +5656,7 @@ jends:	testl	%esi, %esi
 22:	movl	$0, 8(%rsp)
 2:
 	call	jzero
+	COVER	cover_yes
 	cmpl	$0, 72(%rbx)
 	jne	1f
 	call	jstep
@@ -5650,7 +5692,13 @@ jends:	testl	%esi, %esi
 	popq	%rcx
 	movl	$-1, %eax
 	call	jjump
-4:	movl	jbrk(%rip), %edi
+4:	cmpl	$0, cover_on(%rip)		/* the things ran out: here, and a break goes past it */
+	je	5f
+	movl	jbrk(%rip), %edi
+	incl	%edi
+	call	jhere
+	COVER	cover_no
+5:	movl	jbrk(%rip), %edi
 	call	jhere
 	BACK	24
 	movl	%r13d, %eax			/* it is not seen after the loop */
@@ -5787,7 +5835,13 @@ jends:	testl	%esi, %esi
 	pushq	%rax
 	pushq	%rax
 8:	call	jzero
-	movq	88(%rbx), %rax
+	cmpl	$0, cover_on(%rip)
+	je	84f
+	movq	80(%rbx), %rax
+	movq	(%rax,%r13,8), %rax
+	PTR	%rax, 0xbf			/* this arm was taken */
+	CALLS	cover_arm
+84:	movq	88(%rbx), %rax
 	movq	96(%rbx), %rcx
 	movq	(%rax,%r13,8), %rdi
 	movl	(%rcx,%r13,4), %esi
@@ -6044,6 +6098,8 @@ jfastloop:
 	movl	jfix(%rip), %eax
 	movl	%eax, jbefore+8(%rip)
 	cmpl	$0, prof_on(%rip)
+	jne	3f
+	cmpl	$0, cover_on(%rip)
 	jne	3f
 	cmpl	$0, opt_off(%rip)
 	jne	3f
@@ -6876,6 +6932,7 @@ jclos:
 	.local	jncap, jnpend, jgeneric, jret
 	.comm	jncap, 4, 4
 	.comm	jnpend, 4, 4				/* closures whose code is not made yet */
+	.comm	code_upto, 8, 8
 	.comm	jline, 4, 4
 	.local	jregion, jrets, jself
 	.comm	jlined, 4, 4
@@ -6902,6 +6959,8 @@ jcompile:
 	movl	jplain(%rip), %r12d
 	call	jcompile1
 	movq	%rax, %rbx
+	movq	jp(%rip), %rax
+	movq	%rax, code_upto(%rip)		/* #1010: where this function ends, before its closures */
 	movl	$-1, jplain(%rip)
 1:	movl	jnpend(%rip), %eax
 	decl	%eax
@@ -7045,6 +7104,7 @@ jcompile1:
 	jne	.Ljc_usual
 	movl	dbg_on(%rip), %eax
 	orl	prof_on(%rip), %eax
+	orl	cover_on(%rip), %eax
 	orl	opt_off(%rip), %eax
 	orb	72(%rbx), %al
 	jne	.Ljc_usual
@@ -7149,6 +7209,9 @@ jcompile1:
 	CALLS	nat_prof
 75:	cmpl	$0, 88(%rbx)			/* contracts are at the line of the first statement */
 	jle	76f
+	movq	80(%rbx), %rax
+	movl	4(%rax), %eax
+	call	code_mark
 	EM	0x41,0xc7,0x45,0x00
 	movq	80(%rbx), %rax
 	movl	4(%rax), %eax
@@ -8605,6 +8668,7 @@ nat_env:					/* the env stack is made by the first that pushes */
 	.text
 	.endm
 	DIE	nat_ovf, "E513: integer overflow"
+	DIE	nat_toint, "E513: integer overflow: to_int of an F that is NaN or out of the I range"
 	DIE	nat_null, "ffi: null pointer"
 	DIE	nat_noaddr, "ffi: null address (missing library or symbol?)"
 nat_nolist:					/* eax what it is */
@@ -8628,6 +8692,8 @@ nat_full: andq	$-16, %rsp
 /* the same from fast code */
 nat_ovf_c: call	nat_sync
 	jmp	nat_ovf
+nat_toint_c: call	nat_sync
+	jmp	nat_toint
 nat_div0_c: call nat_sync
 	jmp	nat_div0
 nat_getout_c: call nat_sync
@@ -9269,7 +9335,7 @@ nq_toofar: .string "E324: == of two values with more than 20000 one inside of th
 	.comm	nq_deep, 4, 4
 
 /* rdi where, rsi rdx two values, ecx the sign */
-	.globl	nat_bin, nat_ovf
+	.globl	nat_bin, nat_ovf, nat_toint
 	.type	nat_bin, @function
 nat_bin:
 	pushq	%rbx
@@ -11569,4 +11635,290 @@ n_ret:	.string	"ret"
 n_grad:	.string	"grad"
 n_resource: .string "resource_compute"
 n_jvp:	.string	"jvp"
+	.text
+
+/* #1010: while lyn code compiles its function, each mark of a line that the code gets is kept here: where it is, and the line.
+ * Code that was taken back (a loop made again) takes its marks back too. eax the line; r11 and the flags are lost */
+	.set	CODE_MAX, 65536
+	.comm	code_rec, 4, 4
+	.comm	code_n, 4, 4
+	.comm	code_full, 4, 4
+	.pushsection .bss.zz,"aw",@nobits
+	.balign	8
+code_tab: .skip	16*CODE_MAX
+	.popsection
+	.globl	code_mark
+	.type	code_mark, @function
+code_mark:
+	cmpl	$0, code_rec(%rip)
+	jne	1f
+	ret
+1:	pushq	%rcx
+	pushq	%rdx
+	pushq	%rsi
+	movq	jp(%rip), %rdx
+	leaq	code_tab(%rip), %rsi
+	movslq	code_n(%rip), %rcx
+2:	testq	%rcx, %rcx
+	je	3f
+	movq	%rcx, %r11
+	shlq	$4, %r11
+	cmpq	%rdx, -16(%rsi,%r11)
+	jb	3f
+	decq	%rcx
+	jmp	2b
+3:	cmpq	$CODE_MAX, %rcx
+	jb	4f
+	movl	$1, code_full(%rip)
+	jmp	5f
+4:	movq	%rcx, %r11
+	shlq	$4, %r11
+	movq	%rdx, (%rsi,%r11)
+	movl	%eax, 8(%rsi,%r11)
+	incq	%rcx
+5:	movl	%ecx, code_n(%rip)
+	popq	%rsi
+	popq	%rdx
+	popq	%rcx
+	ret
+	.size	code_mark, .-code_mark
+
+/* #1010: lyn code FILE FN prints the machine code of one function: rows of 16 bytes, each with how far it is from the start, and
+ * before each block the Lyn file and line it came from (a function written where it is called has its own lines). FN is a name, or
+ * module.name; a name that more than one module has is an error that names them */
+	.globl	code_show
+	.type	code_show, @function
+code_show:
+	pushq	%rbx
+	pushq	%rbp
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	pushq	%r15
+	subq	$24, %rsp
+	movq	%rdi, %r15
+	movl	$46, %esi
+	call	strrchr@PLT
+	movq	%rax, %r14			/* the point of module.name, or 0 */
+	movq	$0, (%rsp)			/* the one found */
+	movl	$0, 8(%rsp)			/* how many */
+	xorl	%ebx, %ebx
+1:	cmpl	nfns(%rip), %ebx
+	jge	8f
+	movslq	%ebx, %rax
+	leaq	(%rax,%rax,2), %rax
+	salq	$5, %rax
+	addq	fns(%rip), %rax
+	movq	%rax, %r12
+	movq	8(%rax), %rdi
+	testq	%rdi, %rdi
+	je	7f
+	testq	%r14, %r14
+	jne	11f
+	movq	%r15, %rsi
+	call	qcmp
+	testl	%eax, %eax
+	jne	7f
+	jmp	2f
+11:	leaq	1(%r14), %rsi
+	call	qcmp
+	testl	%eax, %eax
+	jne	7f
+	movq	%r12, %rdi
+	call	code_mod
+	movq	%rax, %rdi
+	movq	%r14, %rdx
+	subq	%r15, %rdx
+	movq	%rdx, %rbp
+	movq	%r15, %rsi
+	call	strncmp@PLT
+	testl	%eax, %eax
+	jne	7f
+	movq	%r12, %rdi
+	call	code_mod
+	cmpb	$0, (%rax,%rbp)
+	jne	7f
+2:	incl	8(%rsp)
+	cmpl	$1, 8(%rsp)
+	jne	3f
+	movq	%r12, (%rsp)
+	jmp	7f
+3:	cmpl	$2, 8(%rsp)
+	jne	4f
+	movq	stderr(%rip), %rdi
+	leaq	c_many(%rip), %rsi
+	movq	%r15, %rdx
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	movq	(%rsp), %rdi
+	call	code_name_err
+4:	movq	%r12, %rdi
+	call	code_name_err
+7:	incl	%ebx
+	jmp	1b
+8:	cmpl	$1, 8(%rsp)
+	je	20f
+	jg	81f
+	movq	stderr(%rip), %rdi
+	leaq	c_miss(%rip), %rsi
+	movq	%r15, %rdx
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	movl	$1, %edi
+	call	exit@PLT
+81:	movq	stderr(%rip), %rdi
+	leaq	c_which(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	movl	$1, %edi
+	call	exit@PLT
+20:	movq	(%rsp), %r12
+	call	nat_boot
+	movl	$3, %esi
+	call	nat_pages
+	movl	$0, code_n(%rip)
+	movl	$0, code_full(%rip)
+	movl	$1, code_rec(%rip)
+	movq	%r12, %rdi
+	call	jcompile
+	movl	$0, code_rec(%rip)
+	movq	%rax, %r13			/* its start */
+	movq	code_upto(%rip), %r14
+	cmpq	%r13, %r14
+	ja	21f
+	movq	jp(%rip), %r14
+21:	movq	%r12, %rdi
+	call	code_mod
+	movq	stdout(%rip), %rdi
+	leaq	c_fn(%rip), %rsi
+	movq	%rax, %rdx
+	movq	8(%r12), %rcx
+	movq	%r14, %r8
+	subq	%r13, %r8
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	movq	%r13, 16(%rsp)			/* the start, for how far */
+	movl	$-1, 8(%rsp)			/* the line said last: the same one again is not said */
+	xorl	%ebp, %ebp			/* the next mark */
+	xorl	%ebx, %ebx			/* bytes in this row */
+3:	cmpq	%r14, %r13
+	jae	9f
+	xorl	%r15d, %r15d			/* the line of this place, 0 none */
+30:	cmpl	code_n(%rip), %ebp
+	jge	32f
+	movslq	%ebp, %rax
+	shlq	$4, %rax
+	leaq	code_tab(%rip), %rcx
+	cmpq	%r13, (%rcx,%rax)
+	ja	32f
+	jb	31f
+	movl	8(%rcx,%rax), %r15d
+	orl	$0x80000000, %r15d		/* a mark is here */
+31:	incl	%ebp
+	jmp	30b
+32:	testl	%r15d, %r15d
+	je	34f
+	andl	$0x7fffffff, %r15d
+	cmpl	8(%rsp), %r15d
+	je	34f
+	movl	%r15d, 8(%rsp)
+	testl	%ebx, %ebx
+	je	33f
+	movq	stdout(%rip), %rdi
+	leaq	c_nl(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	xorl	%ebx, %ebx
+33:	movl	%r15d, %edi
+	andl	$0x7fffffff, %edi
+	call	dbg_unpack
+	movq	stdout(%rip), %rdi
+	leaq	c_at(%rip), %rsi
+	movl	%edx, %ecx
+	movq	%rax, %rdx
+	xorl	%eax, %eax
+	call	fprintf@PLT
+34:	testl	%ebx, %ebx
+	jne	35f
+	movq	stdout(%rip), %rdi
+	leaq	c_off(%rip), %rsi
+	movq	%r13, %rdx
+	subq	16(%rsp), %rdx
+	xorl	%eax, %eax
+	call	fprintf@PLT
+35:	movzbl	(%r13), %edx
+	movq	stdout(%rip), %rdi
+	leaq	c_hex(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	incq	%r13
+	incl	%ebx
+	cmpl	$16, %ebx
+	jl	3b
+	movq	stdout(%rip), %rdi
+	leaq	c_nl(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	xorl	%ebx, %ebx
+	jmp	3b
+9:	testl	%ebx, %ebx
+	je	91f
+	movq	stdout(%rip), %rdi
+	leaq	c_nl(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+91:	cmpl	$0, code_full(%rip)
+	je	92f
+	movq	stderr(%rip), %rdi
+	leaq	c_full(%rip), %rsi
+	movl	$CODE_MAX, %edx
+	xorl	%eax, %eax
+	call	fprintf@PLT
+92:	addq	$24, %rsp
+	popq	%r15
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbp
+	popq	%rbx
+	ret
+	.size	code_show, .-code_show
+
+/* rdi a function > rax the name of its module; the program itself is main */
+	.type	code_mod, @function
+code_mod:
+	movq	(%rdi), %rax
+	testq	%rax, %rax
+	jne	1f
+	leaq	c_main(%rip), %rax
+1:	ret
+	.size	code_mod, .-code_mod
+
+/* rdi a function: "  module.name" on stderr */
+	.type	code_name_err, @function
+code_name_err:
+	pushq	%rbx
+	movq	%rdi, %rbx
+	call	code_mod
+	movq	stderr(%rip), %rdi
+	leaq	c_one(%rip), %rsi
+	movq	%rax, %rdx
+	movq	8(%rbx), %rcx
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	popq	%rbx
+	ret
+	.size	code_name_err, .-code_name_err
+	.section .rodata
+c_miss:	.string	"lyn code: there is no function `%s`\n"
+c_many:	.string	"lyn code: more than one module has `%s`:\n"
+c_one:	.string	"  %s.%s\n"
+c_which: .string "say which, as module.name\n"
+c_full:	.string	"lyn code: only the first %d marks of lines were kept\n"
+c_main:	.string	"main"
+c_fn:	.string	"%s.%s, %ld bytes\n"
+c_at:	.string	"%s:%d\n"
+c_off:	.string	"  %04lx "
+c_hex:	.string	" %02x"
+c_nl:	.string	"\n"
 	.text
