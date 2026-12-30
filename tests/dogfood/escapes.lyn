@@ -6,7 +6,7 @@ f/n(s:S)>S{^str_int(str_len(s))}
 f/put(p:S)>U/fs{write_file(p,"x\r\n")}
 f/main()>U/io,fs{
   print(str_join([n("a\rb"),n("a\nb"),n("a\tb"),n("a\"b"),n("a\\b")]," "))
-  print(str_join([n("\x1b"),n("\x41b\x2Fcd"),n("\xg1"),str_int(str_code("\x1B",0)/8)]," "))
+  print(str_join([n("\x1b"),n("\x41b\x2Fcd"),n("\xg1"),str_int(str_packed("\x1B",0)/8)]," "))
   put("/tmp/lyn_escapes.txt")
   ?read_file("/tmp/lyn_escapes.txt")=="x\r\n"{print("ok")}:{print("bad")}
 }

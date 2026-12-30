@@ -40,7 +40,7 @@ f/main()>U/io,fs{
   art:=read_file(sys.join(root,"docs/art/README.md"))
   bad=no(art,"ended with `E340`",bad,"art page still ends with the E340 sentence")
   gif:=read_file(sys.join(root,"docs/art/check.gif"))
-  wide:=str_code(gif,6)/8+str_code(gif,7)/8*256
+  wide:=str_packed(gif,6)/8+str_packed(gif,7)/8*256
   ?wide<=1040{
     print(str_join(["check.gif width",str_int(wide)]," "))
     bad=bad+1

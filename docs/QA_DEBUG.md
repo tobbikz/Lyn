@@ -55,7 +55,7 @@ lyn qa -k 553 -t 5 -j 2 tests    # filter by path text, seconds per run, jobs
 lyn qa --changed std/font.lyn    # tests a change of that file can break: lyn affected, then those tests
 lyn qa --mostly 5/4 PATH         # each test 5 times; say how many were right; at least 4
 lyn qa --failed --slowest --repeat 2 --json   # last failures, the ten slowest, each test N times, JSON. N>1: a test that changes is unstable, never passed
-`lyn qa` keeps a pass under `target/qa-seen` and reuses it when the test, the other `.lyn` files beside it, the binary, `std`, `src`, `tools`, `docs`, `examples`, `README.md`, `CONTRIBUTING.md`, `AGENTS.md`, `LICENSE` and `LYN_SEED` are the same. `--json`, `--repeat` and `--mostly` run again. On `main` at `14c19f1`, before this change, `lyn qa` took 69922 ms and 86795 ms, and 81525 ms after one extra line in `tests/language/twos.lyn`. `lyn --check examples/hello.lyn`, seven alternating runs, median 12548 us on `main` and 12008 us here. After this change, `lyn qa` took 93318 ms, then 83 ms with 423 reused, and 463 ms with 328 reused after one extra line in `tests/language/twos.lyn`. That folder has 95 tests, and the other 328 stayed reused. A change of `README.md` runs `tests/dogfood/docs_examples.lyn` again.
+`lyn qa` keeps a pass under `target/qa-seen` and reuses it when the test, the other `.lyn` files beside it, the binary, `std`, `src`, `tools`, `docs`, `examples`, `README.md`, `CONTRIBUTING.md`, `AGENTS.md`, `LICENSE`, `LYN_SEED`, `LYN_GC_STRESS`, `LYN_OPT` and `LYN_MEMO` are the same. `--json`, `--repeat` and `--mostly` run again. A test that prints `qa-note:` runs again, so the note is still said. On `main` at `14c19f1`, before the kept pass, `lyn qa` took 69922 ms and 86795 ms, and 81525 ms after one extra line in `tests/language/twos.lyn`. `lyn --check examples/hello.lyn`, seven alternating runs, median 12548 us on `main` and 12008 us here. After the kept pass, `lyn qa` took 93318 ms, then 83 ms with 423 reused, and 463 ms with 328 reused after one extra line in `tests/language/twos.lyn`. That folder has 95 tests, and the other 328 stayed reused. A change of `README.md` runs `tests/dogfood/docs_examples.lyn` again.
 lyn report [--save FILE] PROGRAM # version, system, error and a small program with the same error. Nothing is sent (docs/REPORT.md)
 lyn api [--save] FILE            # save the public heads as FILE.api; lyn --check compares them when that file is there (docs/API.md)
 lyn mutate std/font.lyn          # change one operator or condition; name each change no test caught
@@ -194,7 +194,7 @@ Each of these messages has a program that shows it in `tests/dogfood/check_each_
 It compiles the whole file, also a module without `main`. `--aot` looks at all of it before it builds: what `--check` refuses is not built. `--check` never runs the program, and neither do `--safe-check`, that also follows who has each value in `main`,
 and `lyn --hot-patch BASE PATCH`, that says if BASE stands with the functions of PATCH in the place of its own, those of the same module and name. A function of the patch keeps the type that it gives, as it is written, also inside (`L[I]` is not `L[S]`):
 else it ends with `--hot-patch: `g` gives I in the base, and S in the patch` before anything runs. An effect and a mark are not that check. A patch that adds `/io` printed `hot-patch ok: 2 functions change, 0 are new`. A patch that changes a parameter from `S` to `Tn[S]` printed the same. A patch that changes the type the function gives, from `S` to `Tn[S]`, was refused, because the written type changed.
-While it runs, `E515` is `get` outside of a list: it does not give 0 any more. Of what is no list, `null` and a text too, it is `E319`.
+While it runs, `E515` is `get` outside of a list: it does not give 0 any more. Of what is no list, `null` and a text too, it is `E319`. `get_or(xs, i, other)` gives the element, or `other` when `i` is not in the list.
 When the list and the index are both written, `--check` says `E515` too, and names the index and the length. `lyn --check` of `get([1,2,3],9)` printed `lyn: E515: get: there is no element 9, the list has 3 (in fn t.main)` with the file and the line. `get([1,2,3],1)` printed `proved get` and `check ok`. An index that can be inside still passes. A local index that is known and outside the list is `failed` at check time.
 When the divisor is written and is 0, `--check` says `E514: division by zero`. `lyn --check` of `print(1/0)` printed `lyn: E514: division by zero (in fn t.main)` with the file and the line. A divisor that is not known before the run still stops with `E514` when it is zero. `8/2` printed `check ok`.
 `E319` and `E303` are of what runs too: each function of the language says what it wanted, in which argument, and what it got. `E517` is a value of the right type that
@@ -517,13 +517,13 @@ gives `[]` or `[x]`). All three keep their work O(1) or O(log n) when an older c
 or a place it has gets another value, so they only add to those, and what changes is in memory of their own (`set.free`, `omap.free`).
 
 `list_sort(xs, 0)` sorts by bytes and `list_sort(xs, 1)` by number; equal ones keep their order.
-`str_code(s, i)` is the letter at byte `i` times 8, plus how many bytes it takes: divide by 8, or ask `str.letter(s, i)` of `std/str.lyn`, that is only the letter.
+`str_packed(s, i)` is the letter at byte `i` times 8, plus how many bytes it takes: divide by 8, or ask `str.letter(s, i)` of `std/str.lyn`, that is only the letter.
 
-`read_file` reads to the end, also what says no size (`/proc`, pipes). A file that is not there ends the program. `sys.own_tmp("name")` is a folder for temporary files that only this user can open.
+`read_file` reads to the end, also what says no size (`/proc`, pipes). A file that is not there ends the program, compiled and with `--aot` the same way. `read_file_soft` gives `""` when the file is not there, and `file_exists` tells that from an empty file. `sys.own_tmp("name")` is a folder for temporary files that only this user can open.
 
 `mem_rows(job)` turns the rows of a database that are in memory into JSON in one step: see `src/host/x86_64/crypt.S`.
 
-`sin cos tan asin acos atan atan2 exp ln pow sqrt floor ceil` are ours (`src/host/x86_64/mathf.S`); no libm. Against the exact value, 20,000 of each:
+`sin cos tan asin acos atan atan2 exp ln pow sqrt floor ceil` are ours (`src/host/x86_64/mathf.S`); no libm. `ln` is the natural logarithm. Base 10 is `ln(x)/ln(10)`. `print(ln(100.0)/ln(10.0))` printed `2`. Against the exact value, 20,000 of each:
 within 0.75 units of the last place, and 0.89 for `atan`, 0.96 for `atan2` and 1.73 for `tan`. Without FMA they use the x87 unit, slower.
 
 `fma(a, b, c)` is `a*b + c` rounded once, and `a*b + c` is still rounded twice: a program that wants the first one says so. The digits are the same in any

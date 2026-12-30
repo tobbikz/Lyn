@@ -18,7 +18,7 @@ f/count(b:I,n:I,mark:S)>I/io,ffi{
     same:=true
     j:=0
     @j<m{
-      ?ffi_get(b,i+j,1)!=str_code(mark,j)/8{same=false}
+      ?ffi_get(b,i+j,1)!=str_packed(mark,j)/8{same=false}
       j=j+1
     }
     ?same==true{c=c+1 i=i+m}:{i=i+1}

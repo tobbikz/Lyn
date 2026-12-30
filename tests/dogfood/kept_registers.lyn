@@ -26,7 +26,7 @@ f/look(file:S)>I/io,fs{
     c:=str_slice(l,0,1)
     ?c!="" and c!="\t" and c!="." and c!=" " and c!="/" and str_contains(l,":"){
       name=str_slice(l,0,str_find(l,":"))
-      ?str_code(name,0)/8>=58{
+      ?str_packed(name,0)/8>=58{
         kept=[]
         begin=i
       }

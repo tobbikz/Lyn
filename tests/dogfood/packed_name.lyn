@@ -1,0 +1,30 @@
+// expect: packed name: 0 missing
+// str_code still named the packed letter, and str_packed was not the name (#597).
+m/packed_name
+i/str
+i/proc
+i/sys
+
+f/main()>U/io,fs{
+  bad:=0
+  ?str.letter("p",0)!=112{bad=bad+1 print("letter")}
+  ?str.letter("ñ",0)!=241{bad=bad+1 print("ene")}
+  ?str.letter("",0)!=0{bad=bad+1 print("empty")}
+  ?str_packed("p",0)!=897{bad=bad+1 print("packed")}
+  ?str_packed("ñ",0)!=1930{bad=bad+1 print("packed ene")}
+  ?str_packed("",0)!=0{bad=bad+1 print("packed empty")}
+  ?str_packed("p",9)!=0{bad=bad+1 print("past")}
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("packed_name")
+  file:=str_concat(d,"/a.lyn")
+  write_file(file,"m/a\nf/main()>U/io{print(str_code(\"p\",0))}\n")
+  got:=proc.run([me,"--check",file],[],"",20000)
+  ?str_find(get(got,1),"E300: there is no function `str_code`")<0{bad=bad+1 print(str_join(["old name",get(got,1)]," "))}
+  write_file(file,"m/a\nf/main()>U/io{print(str_packed(\"p\",0)/8)}\n")
+  ran:=proc.run([me,file],[],"",20000)
+  ?get(ran,1)!="112\n"{bad=bad+1 print(str_join(["div",get(ran,1)]," "))}
+  r:=sys.remove_tree(d)
+  ?r==false{bad=bad+1}
+  print(str_join(["packed name:",str_int(bad),"missing"]," "))
+  ?bad!=0{exit(1)}
+}

@@ -128,7 +128,7 @@ f/mix(seed:I,s:S)>I{
   x:=seed+7
   i:=0
   @i<str_len(s){
-    x=rest(x*31+str_code(s,i),2147483647)
+    x=rest(x*31+str_packed(s,i),2147483647)
     i=i+1
   }
   ^next(x)

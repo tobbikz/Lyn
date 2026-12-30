@@ -2670,7 +2670,7 @@ rclos_e:
 
 /* ---- a function of a text or a record, written in the loop that calls it -------------------------------------------------------------------
  *
- *     @i<n{ t=t+colour(s,i) .. }   @i<n{ ?true{ \2a:i:=i  \2a::=0  \2a:c:=str_code(s,\2a:i)/8  ?\2a:c<48{\2a::=1}:{ .. }  t=t+\2a: } .. }
+ *     @i<n{ t=t+colour(s,i) .. }   @i<n{ ?true{ \2a:i:=i  \2a::=0  \2a:c:=str_packed(s,\2a:i)/8  ?\2a:c<48{\2a::=1}:{ .. }  t=t+\2a: } .. }
  *
  * opt.S writes those of numbers alone. Here a call that is worked out always, and before anything that somebody can see, goes before its statement: what it
  * is given that is a variable takes the place of the parameter, and for the rest there is a variable. `?c{^a} rest` is `?c{r=a}:{rest}`. The lines are marks
@@ -2915,10 +2915,11 @@ rlook:
 9:	movl	$1, %eax
 	ROUT
 	.section	.rodata
-i_pure:	.string	"str_code"
+i_pure:	.string	"str_packed"
 	.string	"str_len"
 	.string	"len"
 	.string	"get"
+	.string	"get_or"
 	.string	"abs"
 	.string	"min"
 	.string	"max"
@@ -3534,7 +3535,7 @@ i_kinds: .byte	1, 2, 0, 0, 0, 3, 0, 0, 3, 4, 0, 0, 0, 0, 0, 0
 34:	movl	%r13d, %eax
 	ROUT
 	.section	.rodata
-i_gives: .string "\1str_code"
+i_gives: .string "\1str_packed"
 	.string	"\1str_len"
 	.string	"\1len"
 	.string	"\2str_concat"

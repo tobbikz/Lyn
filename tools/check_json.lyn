@@ -9,7 +9,7 @@ f/esc(s:S)>S{
   n:=str_len(s)
   @i<n{
     ch:=str_slice(s,i,i+1)
-    c:=str_code(s,i)/8
+    c:=str_packed(s,i)/8
     ?ch=="\\"{out=push(out,"\\\\")}
     ?ch=="\""{out=push(out,"\\\"")}
     ?c==10{out=push(out,"\\n")}
@@ -37,7 +37,7 @@ f/letters(s:S,upto:I)>I{
   @i<upto and i<str_len(s){
     n=n+1
     i=i+1
-    @i<str_len(s) and str_code(s,i)/8>=128 and str_code(s,i)/8<192{i=i+1}
+    @i<str_len(s) and str_packed(s,i)/8>=128 and str_packed(s,i)/8<192{i=i+1}
   }
   ^n
 }

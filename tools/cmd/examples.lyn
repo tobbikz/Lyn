@@ -37,7 +37,7 @@ f/cwd()>V[S,path]/io,ffi{
 }
 f/at(s:S,i:I)>I{
   ?i<0 or i>=str_len(s){^0}
-  ^str_code(s,i)/8
+  ^str_packed(s,i)/8
 }
 f/starts(s:S,p:S)>B{^str_find(s,p)==0}
 f/ends(s:S,p:S)>B{^str_len(s)>=str_len(p) and str_slice(s,str_len(s)-str_len(p),str_len(s))==p}

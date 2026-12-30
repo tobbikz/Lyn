@@ -1,0 +1,39 @@
+// expect: near docs: 0 missing
+// The pages left ln without its base, and the fib row without the rewrite that makes it short (#661 #688).
+m/near_docs
+i/sys
+
+f/need(text:S,piece:S,bad:I)>I/io{
+  ?str_contains(text,piece)==false{
+    print(str_join(["missing",piece]," "))
+    ^bad+1
+  }
+  ^bad
+}
+
+f/main()>U/io,fs{
+  root:=env_get("LYN_ROOT")
+  ?root==""{root=env_get("PWD")}
+  bad:=0
+  qa:=read_file(sys.join(root,"docs/QA_DEBUG.md"))
+  bad=need(qa,"`ln` is the natural logarithm",bad)
+  bad=need(qa,"ln(x)/ln(10)",bad)
+  bad=need(qa,"print(ln(100.0)/ln(10.0))",bad)
+  bad=need(qa,"get_or(xs, i, other)",bad)
+  bad=need(qa,"str_packed(s, i)",bad)
+  bench:=read_file(sys.join(root,"docs/BENCHMARKS.md"))
+  bad=need(bench,"src/host/x86_64/opt.S",bad)
+  bad=need(bench,"line 19143",bad)
+  bad=need(bench,"line 3164",bad)
+  bad=need(bench,"line 2241",bad)
+  bad=need(bench,"work avoided",bad)
+  bad=need(bench,"100 million `x * 0.5 + 1.25` (work avoided)",bad)
+  bad=need(bench,"`fib(38)`: recursion (work avoided)",bad)
+  bad=need(bench,"count pairs `i < j`, 20,000 x 10,000 (work avoided)",bad)
+  bad=need(bench,"`ack(2, 300)`, 400 times: recursion (work avoided)",bad)
+  bad=need(bench,"random numbers (multiply, add, 31 bits) (work avoided)",bad)
+  syntax:=read_file(sys.join(root,"docs/SYNTAX.md"))
+  bad=need(syntax,"get_or(xs, i, other)",bad)
+  print(str_join(["near docs:",str_int(bad),"missing"]," "))
+  ?bad!=0{exit(1)}
+}

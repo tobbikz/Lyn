@@ -43,7 +43,7 @@ f/log_put(path:S,text:S)>B/io,ffi{
   b:=ffi_mem(n+1)
   i:=0
   @i<n{
-    p:=ffi_put(b,i,1,str_code(rec,i)/8)
+    p:=ffi_put(b,i,1,str_packed(rec,i)/8)
     i=i+1
   }
   w:=ci("write",[confine.log_fd(),b,n])

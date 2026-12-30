@@ -403,7 +403,7 @@ f/gives_u(kind:S)>B{
   ^str_find(kind,"U/")==0
 }
 f/pure(name:S)>B{
-  ^str_contains(" str_len str_concat str_slice str_find str_contains str_split str_join str_trim str_lower str_upper str_int str_code str_replace len get push list_slice txt_len txt_slice abs min max json_stringify json_parse read_file env_get args now_ms ",str_join([" ",name," "],""))
+  ^str_contains(" str_len str_concat str_slice str_find str_contains str_split str_join str_trim str_lower str_upper str_int str_packed str_replace len get push list_slice txt_len txt_slice abs min max json_stringify json_parse read_file env_get args now_ms ",str_join([" ",name," "],""))
 }
 f/unit_call(name:S)>B{
   ^name=="print" or name=="assert" or name=="exit" or name=="sleep_ms"
@@ -513,7 +513,7 @@ f/sum_of(text:S)>I{
   i:=0
   n:=str_len(text)
   @i<n{
-    h=h*33+str_code(text,i)
+    h=h*33+str_packed(text,i)
     h=h-h/1000000007*1000000007
     i=i+1
   }

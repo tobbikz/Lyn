@@ -13,7 +13,7 @@ i/pattern
 
 f/ch(s:S,i:I)>I{
   ?i<0 or i>=str_len(s){^0}
-  ^str_code(s,i)/8
+  ^str_packed(s,i)/8
 }
 f/lead(s:S)>I{
   k:=0

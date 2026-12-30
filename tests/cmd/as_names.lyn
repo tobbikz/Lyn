@@ -12,7 +12,7 @@ f/has(b:I,z:I,s:S)>B/io,ffi{
     ok:=true
     j:=0
     @j<n{
-      ?ffi_get(b,i+j,1)!=str_code(s,j)/8{ok=false}
+      ?ffi_get(b,i+j,1)!=str_packed(s,j)/8{ok=false}
       j=j+1
     }
     ?ok==true{^true}

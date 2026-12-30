@@ -581,7 +581,7 @@ f/kv(s:S,sep:S)>S{
 f/mailish(ch:S)>B{
   ?ch==""{^false}
   ?source.letter(ch) or str_contains(".-+%",ch){^true}
-  ^str_code(ch,0)/8>=128
+  ^str_packed(ch,0)/8>=128
 }
 f/mails(s:S)>S{
   out:=[]

@@ -10,7 +10,7 @@ i/source
 ///   The real run can be different if the data changes.
 f/pure()>L[S]{^[
   "str_len","txt_len","str_concat","join3","str_join","str_split","str_slice","txt_slice","txt_list","str_find","str_contains",
-  "str_count","str_replace","str_trim","str_lower","str_upper","str_int","str_float","str_code","str_chr","str_hex","len","get",
+  "str_count","str_replace","str_trim","str_lower","str_upper","str_int","str_float","str_packed","str_chr","str_hex","len","get",
   "push","list_pop","list_set","list_slice","list_rev","list_sort","list_sum","list_map","list_filter","range","map_new","map_set",
   "map_get","map_or","keys","or_else","abs","clamp","to_float","to_int","floor","ceil","sqrt","pow","ln","exp","sin","cos","tan",
   "asin","acos","atan","atan2","fma","wrapping_add","wrapping_sub","wrapping_mul","random_int","random_seed","now_ms","sleep_ms",
