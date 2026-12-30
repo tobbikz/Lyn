@@ -6,6 +6,7 @@ Lyn is a language. You write a program in `.lyn` files: functions, records, enum
 
 ## Glossary
 
+- [Start](docs/start/README.md): the commands to copy, and how to install.
 - [Core](docs/core/README.md): what runs, what `--check` reads, and what is still experimental.
 - [Limits](docs/limits/README.md): the machines, a text, the recursion limit, and a value from outside.
 - [Marks](docs/MARKS.md): Verified, Inferred, and Tainted.
@@ -15,68 +16,7 @@ Lyn is a language. You write a program in `.lyn` files: functions, records, enum
 - [Roadmap](docs/ROADMAP.md): domains and what is still open.
 - [Profiles](docs/PROFILES.md): what `--check`, a run, and `--aot` keep.
 
-<details>
-<summary>Start</summary>
-
-`lyn build` needs a Lyn already on the PATH. On GitHub, the block below has a copy button.
-
-```bash
-git clone https://github.com/tobbikz/Lyn.git && cd Lyn
-lyn build
-target/debug/lyn new hello
-cd hello
-../target/debug/lyn main.lyn
-../target/debug/lyn --check main.lyn
-```
-
-`lyn new hello` wrote `README.md`, `main.lyn`, `src/greet.lyn`, `tests/greet.lyn`, and `tools/hello.lyn`. The run printed `hello, world`. The check printed `check ok`.
-
-</details>
-
 ![A terminal demo of real lyn commands](docs/art/check.gif)
-
----
-
-## Install (easy)
-
-Linux and Windows x86_64 (see below). Lyn builds itself: its own assembler and linker (`std/x86.lyn`), its own C library. No `cc`, `as`, `ld` or libc.
-
-On a computer without a Lyn, get `lyn-linux-x86_64` from the [last release](https://github.com/tobbikz/Lyn/releases) and run it. It needs no
-other program, not even a shell.
-
-The current release is `v1.0.0`. Its file `lyn-linux-x86_64` is 6314307 bytes. The release page does not print a hash. The SHA-256 of that downloaded file is `940e2844b6640f7bbbc9b03b1e614ae72804e0d8abda6418bd4017d78d5db606`. Check it with:
-
-```bash
-sha256sum lyn-linux-x86_64
-```
-
-```bash
-chmod +x lyn-linux-x86_64
-./lyn-linux-x86_64               # makes Lyn from its text, looks that it is the same byte by byte, installs it in ~/.local
-export PATH="$HOME/.local/bin:$PATH"
-lyn --version
-```
-
-That one file is a program in Lyn with Lyn and its text inside (`tools/first.lyn`). `--check` only makes it and looks; a PREFIX installs it
-somewhere else. When what the text makes is not what the file brings, it says so and installs nothing.
-
-To work on Lyn, with a Lyn installed:
-
-```bash
-git clone https://github.com/tobbikz/Lyn.git && cd Lyn
-lyn build                        # target/debug/lyn, in half a second
-target/debug/lyn install         # ~/.local/lib/lyn and ~/.local/bin/lyn
-target/debug/lyn seed            # target/lyn-linux-x86_64: the file of a release
-```
-
-`lyn install /opt/lyn` puts it somewhere else. macOS waits for the runtime port: there is nothing to install there yet.
-
-**Windows.** `lyn build --windows` makes `target/lyn.exe`, one file of 470 KB that needs nothing; there `lyn build` makes itself. The sentence that the bytes are the same as from Linux was not checked again here: this change did not compare a Linux build and a Windows build of one commit, byte by byte. The only run the page cites is Wine on 2026-12-23, 163 of 164, and that run counted tests. It
-runs programs, `lyn qa`, the commands, `--aot` (a `.exe` of its own), other programs, the network and TLS with the certificates that Windows trusts, windows on the screen
-(`std/w32.lyn`), terminals (`proc.start_terminal`), a `fork` that lives beside who made it, `lyn seed`, `lyn install` and `lyn as`. `lyn as --windows` on this Linux binary wrote a file and exited 0. A run of `lyn as` on Windows itself was not repeated here. `sh` is `lyn sh`: nothing else has to be
-there. What it asks of the system is in one file, `src/host/x86_64/core/win.S`, by the DLLs that every Windows has. `C:\Users\me` is `/c/Users/me` too.
-Tried with Wine on 2026-12-23: 163 of the 164 runs that `lyn qa` had then pass; the other one needs links to folders, that Wine does not make, and passes on Windows. Not there yet: images of the commands (each one
-is read when it starts, some 12 ms), and sessions of TLS that are kept from one process to another.
 
 ---
 
@@ -98,58 +38,6 @@ There is one way to run: each function becomes machine code at its first call. T
 lyn examples/hello.lyn
 lyn --check examples/hello.lyn
 lyn --aot examples/hello.lyn -o /tmp/hi && /tmp/hi
-```
-
-```mermaid
-flowchart TB
-  FE[src/front fe.S] --> Bin[lyn]
-  Host[src/host] --> Bin
-  Bin --> Run[machine code in the process]
-  Bin --> AOT["--aot: one file"]
-```
-
----
-
-## Syntax
-
-**One surface.** Soft keywords take `/` (`m/`, `f/`, `.f/`); one top-level item per line. Humans and agents write the same `.lyn`.
-
-| Role | Form | Notes |
-|------|------|--------|
-| module | `m/hello` | |
-| import | `i/sys` | beside the file, then `std/`, then `src/lang/` |
-| fn / pub fn | `f/main()` · `.f/pane(…)` | `.f/` can be called from another module |
-| return type | `>S` / `>U` | types: `U I S F B Q` |
-| effects | `/io` · `/io,fs` | |
-| contracts | `@pre{e}@post{e}@fuel{N}` | `ret` is the returned value in `@post` |
-| bind / assign | `n:=0` · `n=1` | |
-| if / else | `?cond{t}:{f}` | |
-| while | `@cond{…}` | |
-| for | `%n~xs{…}` | |
-| match | `#e{pat>{…}}` | |
-| return | `^expr` | |
-| record | `r/Point{x:I y:I}` | make `Point{x:2 y:3}`, read `p.x` |
-| enum | `e/Shape{Dot Pt(I)}` | make `Pt(3)`, open with `#` |
-| Option | `Some(v)` · `None` | type `Option[T]`; open with `#`, `?` or `or_else` |
-| Result | `Ok(v)` · `Err(e)` | type `Result[T,E]`; open with `#`, `?` or `or_else` |
-| closure | `\|x\|x+1` · `\|a,b\|{…}` | a value; call it as `g(value)` |
-| List / Map / Tensor | `L[I]` · `M[S,I]` · `Ten[F]` | |
-| Epistemic | `V[T]` · `Inf[T]` · `Tn[T]` | Verified / Inferred / Tainted. `V[S,path]` is verified for one use |
-
-The complete reference, with one tested example for every form above, is [docs/SYNTAX.md](docs/SYNTAX.md).
-
-```lyn
-m/hello
-f/main()>U/io{print("hello from lyn")}
-```
-
-```lyn
-m/control
-f/main()>U/io{n:=0@n<3{n=(n+1)}?n==3{print("looped")}:{print("fail")}}
-```
-
-```lyn
-.f/pane(p:I)>S{#p{0>"Explorer"1>"Structure"_>"Pane"}}
 ```
 
 ---
