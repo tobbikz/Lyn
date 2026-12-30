@@ -1,5 +1,19 @@
 # Lyn
 
+![A pond of Lyn turtles](docs/art/banner.svg)
+
+![The same pond, as a GIF](docs/art/banner.gif)
+
+![The Lyn turtle](docs/art/turtle.svg) ![The Lyn shell](docs/art/shell.svg)
+
+The banner is a pond. Six turtles swim, and the reeds and the lily pads stay still. The GIF frames were joined with:
+
+```bash
+ffmpeg -framerate 10 -i f%03d.png -vf "split[s0][s1];[s0]palettegen=max_colors=16[p];[s1][p]paletteuse" docs/art/banner.gif
+```
+
+The palette, and nothing else in these drawings: shell dark `#2F6B4F`, shell mid `#4A8C62`, shell light `#7FA86A`, skin `#B0C68A`, cream `#E8DCBA`, eye `#161816`, paper `#F6F1E7`. The sources are `docs/art/turtle.svg`, `docs/art/shell.svg`, `docs/art/banner.svg` and `docs/art/palette.svg`.
+
 Lyn is a small language where every function becomes machine code at its first call. Effects, contracts, records, enums, closures and three epistemic marks — **Verified**, **Inferred** and **Tainted** — are part of the language. What comes from outside is marked by itself, and `--check` does not let it reach a path, SQL, a command or a page until a verifier says so ([how, and what it does not see](docs/MARKS.md)).
 
 **What works today.** `lyn file.lyn` runs, `lyn --check file.lyn` type-checks and checks effects, `lyn --fmt file.lyn` normalizes spacing, and `lyn --aot file.lyn -o bin` builds a standalone binary. The standard library is in `std/`; `lyn qa` runs the test suite. The [syntax reference](docs/SYNTAX.md) has a tested example of every form.
@@ -17,6 +31,31 @@ git clone https://github.com/tobbikz/Lyn.git && cd Lyn
 lyn build
 target/debug/lyn examples/hello.lyn    # → hello from lyn
 target/debug/lyn --check examples/hello.lyn
+```
+
+![A terminal demo of real lyn commands](docs/art/check.gif)
+
+`docs/art/check.gif` types three commands. The lines under them are what `target/debug/lyn` printed, from the repository root. The first runs a contract, a list, and a map. `map_set` leaves the old map as it was: the run printed `Some(0)`, then `Some(1)`. The second refuses a path that came from outside. The third lets a clean name through.
+
+```bash
+target/debug/lyn examples/show.lyn
+# 100
+# 50
+# 3
+# Some(0)
+# Some(1)
+# 9
+target/debug/lyn --check examples/tainted_path.lyn
+# lyn: E340: `read_file` takes a path, ...
+target/debug/lyn examples/first_minute.lyn
+# /tmp/notes
+# ok
+```
+
+The GIF is drawn from that output, in the palette above. It is not a screen capture. The frames were written as PNG and joined with:
+
+```bash
+ffmpeg -framerate 12 -i f%03d.png -vf "split[s0][s1];[s0]palettegen=max_colors=16[p];[s1][p]paletteuse" docs/art/check.gif
 ```
 
 A value from outside, the check that refuses it, the verifier, and a binary. `examples/tainted_path.lyn` passes `infer` to `read_file`. From the repository root, with the binary of `main` 5ea408a:
@@ -223,6 +262,16 @@ The commands under `$LYN_VAULT` are not in this repository. A clone cannot run t
 ---
 
 ## Performance
+
+![Milliseconds of Lyn, C, and Rust, from the table below](docs/art/speed.svg)
+
+![The same table, with the bars growing](docs/art/speed.gif)
+
+The picture is a table. Each row is a program. The columns are Lyn with `LYN_MEMO=0`, C `-O3`, and the Rust column. The number and the bar under it belong to that language. The bars use one scale, so a shorter bar is a faster run. The GIF shows the first eight rows of that table. The frames were joined with:
+
+```bash
+ffmpeg -framerate 8 -i f%03d.png -vf "split[s0][s1];[s0]palettegen=max_colors=16[p];[s1][p]paletteuse" docs/art/speed.gif
+```
 
 A clone can run `lyn bench` on the programs in `tests/bench`. The headline column is Lyn with `LYN_MEMO=0`, so the comparison is the same work. The last column is the same programs with memoization on. A row marked "early exit" skips work that C and Rust still do. A row marked "memo changes the time" is slower when that memory is off. The ratio columns are with `LYN_MEMO=0`. The numbers are the ones measured on 2026-12-23. The method, the compiler versions, and the pack table are in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 
