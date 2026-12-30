@@ -11442,6 +11442,7 @@ lx_kinds:				/* each byte: 8 letter or digit, 1024 letter, 2048 digit */
 .Lck_one:	.string	"1"
 .Lck_tmp:	.string	"%s.%d"
 .Lck_null:	.string	"/dev/null"
+.Lck_lock:	.string	".lock"
 .Lck_exe:	.string	"/proc/self/exe"
 .Lck_miss:	.string	"lyn: --check: cannot start tools/aftercheck.lyn\n"
 .Lck_fork:	.string	"lyn: --check: cannot start the check of capsules and configuration\n"
@@ -11535,7 +11536,7 @@ check_need:
 check_after:
 	pushq	%rbx
 	pushq	%r12
-	subq	$16864, %rsp
+	subq	$16896, %rsp
 	movq	%rdi, %r12
 	movl	$0, 16856(%rsp)		/* 1 when the saved aftercheck can run */
 	call	check_need
@@ -11623,6 +11624,41 @@ check_after:
 	movl	$1, 16856(%rsp)
 	jmp	.Lca_ready
 .Lca_build:
+	/* one build at a time: a second --check waits, then uses the saved checker */
+	leaq	12432(%rsp), %rdi
+	leaq	8192(%rsp), %rsi
+	call	strcpy@PLT
+	leaq	12432(%rsp), %rdi
+	leaq	.Lck_lock(%rip), %rsi
+	call	strcat@PLT
+	leaq	12432(%rsp), %rdi
+	movl	$493, %esi
+	call	mkdir@PLT
+	testl	%eax, %eax
+	je	.Lca_mine
+	movl	$500, %ebx
+.Lca_wait:
+	testl	%ebx, %ebx
+	je	.Lca_ready
+	decl	%ebx
+	movq	$0, 16864(%rsp)
+	movq	$20000000, 16872(%rsp)
+	leaq	16864(%rsp), %rdi
+	xorl	%esi, %esi
+	call	nanosleep@PLT
+	leaq	12432(%rsp), %rdi
+	leaq	12288(%rsp), %rsi
+	call	stat@PLT
+	testl	%eax, %eax
+	je	.Lca_wait
+	leaq	8192(%rsp), %rdi
+	leaq	12288(%rsp), %rsi
+	call	stat@PLT
+	testl	%eax, %eax
+	jne	.Lca_ready
+	movl	$1, 16856(%rsp)
+	jmp	.Lca_ready
+.Lca_mine:
 	call	getpid@PLT
 	leaq	16528(%rsp), %rdi
 	movl	$255, %esi
@@ -11633,7 +11669,7 @@ check_after:
 	call	snprintf@PLT
 	call	fork@PLT
 	testl	%eax, %eax
-	js	.Lca_ready
+	js	.Lca_unlock
 	jne	3f
 	leaq	.Lck_guard(%rip), %rdi
 	leaq	.Lck_one(%rip), %rsi
@@ -11648,6 +11684,9 @@ check_after:
 	movl	%eax, %ebx
 	movl	%ebx, %edi
 	movl	$1, %esi
+	call	dup2@PLT
+	movl	%ebx, %edi
+	movl	$2, %esi
 	call	dup2@PLT
 	movl	%ebx, %edi
 	call	close@PLT
@@ -11684,10 +11723,14 @@ check_after:
 	testl	%eax, %eax
 	jne	.Lca_drop
 	movl	$1, 16856(%rsp)
-	jmp	.Lca_ready
+	jmp	.Lca_unlock
 .Lca_drop:
 	leaq	16528(%rsp), %rdi
 	call	unlink@PLT
+.Lca_unlock:
+	leaq	12432(%rsp), %rdi
+	call	rmdir@PLT
+	jmp	.Lca_ready
 .Lca_ready:
 	call	fork@PLT
 	testl	%eax, %eax
@@ -11743,7 +11786,7 @@ check_after:
 .Lca_ok:
 	xorl	%eax, %eax
 .Lca_end:
-	addq	$16864, %rsp
+	addq	$16896, %rsp
 	popq	%r12
 	popq	%rbx
 	ret
