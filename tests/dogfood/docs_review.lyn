@@ -1,5 +1,5 @@
 // expect: docs review: 0 missing
-// #1142 #1143 #1145 #1146 #1148 #1151 #1152 #1153 #1167 #1169 #1171 #1173: the documentation of the README review is on the page, and the root has no a1.lyn.
+// #1142 #1143 #1145 #1146 #1148 #1151 #1152 #1153 #1167 #1169 #1171 #1173 #1175: the documentation of the README review is on the page, and the root has no a1.lyn.
 m/docs_review
 i/sys
 
@@ -61,6 +61,8 @@ f/main()>U/io,fs{
   bad=need(syntax,".f/pane",bad)
   bad=need(page(root,"docs/BENCHMARKS.md"),"LYN_MEMO=0",bad)
   bad=need(page(root,"docs/BENCHMARKS.md"),"early exit",bad)
+  bad=need(page(root,"docs/BENCHMARKS.md"),"LYN_MEMO remembers",bad)
+  bad=need(page(root,"docs/BENCHMARKS.md"),"art/pack.gif",bad)
   ?file_exists(sys.join(root,"a1.lyn")){bad=bad+1 print("missing move of a1.lyn")}
   ?file_exists(sys.join(root,"examples/a1.lyn"))==false{bad=bad+1 print("missing examples/a1.lyn")}
   ?str_contains(qa,"An effect and a mark are not that check")==false{bad=bad+1 print("missing hot-patch mark sentence")}
@@ -80,7 +82,9 @@ f/main()>U/io,fs{
   bad=need(prof,"#725",bad)
   bad=need(prof,"#714",bad)
   bench:=page(root,"docs/BENCHMARKS.md")
-  bad=need(bench,"## Not in this repository",bad)
-  bad=need(bench,"Hot-path Top-10",bad)
+  bad=need(bench,"art/pack.gif",bad)
+  bad=need(bench,"not a program in Lyn",bad)
+  ?str_contains(bench,"## Not in this repository"){bad=bad+1 print("benchmarks page still carries Not in this repository")}
+  ?str_contains(bench,"Where Lyn does not win"){bad=bad+1 print("benchmarks page still carries Where Lyn does not win")}
   print(str_join(["docs review:",str_int(bad),"missing"]," "))
 }
