@@ -60,13 +60,13 @@ The longer notes are on [Marks](docs/MARKS.md) and [Errors](docs/ERRORS.md).
 ### Language
 
 - [Syntax](docs/SYNTAX.md): every form, with a tested example.
-- [Try](docs/TRY.md): try many pieces of Lyn in one call and find the right function.
 - [Marks](docs/MARKS.md): Verified, Inferred, and Tainted.
 - [Profiles](docs/PROFILES.md): what `--check`, a run, and `--aot` keep.
 - [Errors](docs/ERRORS.md): each `Exxx` that a program can print.
 - [Match](docs/MATCH.md): types with cases, Option, and Result.
 - [Results](docs/RESULTS.md): how a result is opened.
 - [Built-ins](docs/BUILTINS.md): what each built-in function does.
+- [Try](docs/TRY.md): try many pieces of Lyn in one call and find the right function.
 - [Verify](docs/VERIFY.md): who lets in what comes from outside.
 - [Kits](std/README.md): the optional kits in `std/`.
 
