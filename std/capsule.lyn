@@ -1,0 +1,83 @@
+m/capsule
+i/sys
+/// Time capsules in the code (docs/CAPSULE.md): a line `/// capsule YYYY-MM-DD REASON`. The day a test uses is --date, or $LYN_DATE,
+/// or the day of the clock here. A capsule that has come is a notice. A day that is no day, or no reason, is wrong.
+
+.f/today(given:S)>L[S]/io{
+  ?given!=""{^[given,"--date"]}
+  d:=env_get("LYN_DATE")
+  ?d!=""{^[d,"LYN_DATE"]}
+  ^[sys.time_text(sys.now(),"%Y-%m-%d"),"the clock"]
+}
+f/whole(s:S)>I{
+  n:=0-1
+  #sys.int(s){Some(v)>{n=v} None>{n=0-1}}
+  ^n
+}
+/// days since 1970 of a day YYYY-MM-DD, or -1000000 when it is not one
+.f/day_of(s:S)>I{
+  bad:=0-1000000
+  ?str_len(s)!=10{^bad}
+  ?str_slice(s,4,5)!="-" or str_slice(s,7,8)!="-"{^bad}
+  y:=whole(str_slice(s,0,4))
+  m:=whole(str_slice(s,5,7))
+  d:=whole(str_slice(s,8,10))
+  ?y<0 or m<1 or m>12 or d<1{^bad}
+  most:=31
+  ?m==4 or m==6 or m==9 or m==11{most=30}
+  ?m==2{
+    most=28
+    ?(y-y/4*4==0 and y-y/100*100!=0) or y-y/400*400==0{most=29}
+  }
+  ?d>most{^bad}
+  yy:=y
+  ?m<=2{yy=y-1}
+  era:=yy/400
+  yoe:=yy-era*400
+  mp:=m-3
+  ?m<=2{mp=m+9}
+  doy:=(153*mp+2)/5+d-1
+  ^era*146097+yoe*365+yoe/4-yoe/100+doy-719468
+}
+.f/left(n:I)>S{
+  ?n==0{^"has come: today"}
+  ?n<0{
+    ?n==0-1{^"has come: 1 day ago"}
+    ^str_join(["has come: ",str_int(0-n)," days ago"],"")
+  }
+  ?n==1{^"in 1 day"}
+  ^str_join(["in ",str_int(n)," days"],"")
+}
+/// a note of a capsule: the line after leading spaces begins with the three slashes, then capsule. A day that is no day is still a note, and is wrong
+.f/note(line:S)>B{
+  t:=str_trim(line)
+  p:=str_join(["/","/","/"," capsule "],"")
+  ^str_find(t,p)==0
+}
+/// each capsule of a text: "date\tline\treason". A note with no day is date ""
+.f/of_text(text:S)>L[S]{
+  out:=[]
+  ln:=0
+  %raw~str_split(text,"\n"){
+    ln=ln+1
+    ?note(raw){
+      t:=str_trim(raw)
+      p:=str_join(["/","/","/"," capsule "],"")
+      rest:=str_trim(str_slice(t,str_len(p),str_len(t)))
+      date:=rest
+      reason:=""
+      sp:=str_find(rest," ")
+      ?sp>0{
+        date=str_slice(rest,0,sp)
+        reason=str_trim(str_slice(rest,sp+1,str_len(rest)))
+      }
+      ?rest==""{date=""}
+      out=push(out,str_join([date,str_int(ln),reason],"\t"))
+    }
+  }
+  ^out
+}
+.f/of_file(path:S)>L[S]/io,fs{
+  ?sys.there(path)==false{^[]}
+  ^of_text(read_file(path))
+}

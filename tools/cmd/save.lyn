@@ -1,0 +1,12 @@
+m/save_cmd
+i/sys
+i/save
+/// save FILE VERSION TEXT     save TEXT only if VERSION is the one on the file. A newer file is an error with both values.
+/// The check and the write are one step, under a lock of FILE.lock (std/save.lyn)
+f/main()>U/io,fs,ffi{
+  r:=0
+  a:=args()
+  ?len(a)<3{r=sys.fail("save: a file, a version and a text")}
+  n:=save.put(get(a,0),sys.number(get(a,1)),get(a,2))
+  r=sys.line(str_concat("saved ",str_int(n)))
+}

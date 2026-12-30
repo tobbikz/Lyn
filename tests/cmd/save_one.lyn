@@ -1,0 +1,72 @@
+// expect: ok
+// limit: 20
+// #990: a second save over a newer file fails and shows both values. Two processes that save at once lose no change: the check and
+// the write are under a lock. The old command read, then wrote, with no lock.
+m/save_one
+i/proc
+i/sys
+i/save
+f/main()>U/io,fs,ffi{
+  lyn:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("lyn_save")
+  path:=sys.join(d,"row")
+  ?sys.there(path)==true{gone:=sys.unlink(path)}
+  ?sys.there(str_concat(path,".lock")){gone=sys.unlink(str_concat(path,".lock"))}
+  one:=get(proc.run([lyn,"save",path,"0","first"],[],"",5000),1)
+  two:=get(proc.run([lyn,"save",path,"0","second"],[],"",5000),1)
+  ?str_contains(one,"saved 1")==false{print(str_concat("FAIL first ",one))}
+  ?str_contains(two,"first")==false{print(str_concat("FAIL old ",two))}
+  ?str_contains(two,"second")==false{print(str_concat("FAIL new ",two))}
+  kept:=read_file(path)
+  ?str_contains(kept,"first")==false{print(str_concat("FAIL lost ",kept))}
+  race:=sys.join(d,"race")
+  ?sys.there(race){gone=sys.unlink(race)}
+  ?sys.there(str_concat(race,".lock")){gone=sys.unlink(str_concat(race,".lock"))}
+  loga:=sys.join(d,"a.log")
+  logb:=sys.join(d,"b.log")
+  pa:=proc.leave([lyn,"save",race,"0","alpha"],[],loga)
+  pb:=proc.leave([lyn,"save",race,"0","beta"],[],logb)
+  i:=0
+  @((proc.alive(pa) or proc.alive(pb)) and i<400){
+    sleep_ms(10)
+    i=i+1
+  }
+  ka:=proc.stop(pa)
+  kb:=proc.stop(pb)
+  ta:=read_file(loga)
+  tb:=read_file(logb)
+  body:=read_file(race)
+  wins:=0
+  ?str_contains(ta,"saved 1"){wins=wins+1}
+  ?str_contains(tb,"saved 1"){wins=wins+1}
+  lost:=0
+  ?str_contains(ta,"the file is"){lost=lost+1}
+  ?str_contains(tb,"the file is"){lost=lost+1}
+  ?wins!=1 or lost!=1{print(str_join(["FAIL race ",ta," | ",tb," | ",body]," "))}
+  ?str_contains(body,"alpha")==false and str_contains(body,"beta")==false{print(str_concat("FAIL race lost both ",body))}
+  ?str_contains(body,"alpha") and str_contains(body,"beta"){print(str_concat("FAIL race kept both in one file ",body))}
+  g:=save.read(race)
+  ?get(g,0)!="1"{print(str_concat("FAIL version ",get(g,0)))}
+  n:=save.put(race,1,"gamma")
+  ?n!=2 or str_contains(read_file(race),"gamma")==false{print("FAIL std save.put")}
+  ?get(proc.run([lyn,"save",path],[],"",5000),0)=="0"{print("FAIL missing args")}
+  third:=get(proc.run([lyn,"save",path,"1","third"],[],"",5000),1)
+  ?str_contains(third,"saved 2")==false{print(str_concat("FAIL second run ",third))}
+  stale:=get(proc.run([lyn,"save",path,"1","again"],[],"",5000),1)
+  ?str_contains(stale,"the file is 2")==false or str_contains(stale,"third")==false or str_contains(stale,"again")==false{print(str_concat("FAIL stale ",stale))}
+  uni:=sys.join(d,"uni")
+  ?sys.there(uni){gone=sys.unlink(uni)}
+  us:=get(proc.run([lyn,"save",uni,"0","café"],[],"",5000),1)
+  ?str_contains(us,"saved 1")==false or str_contains(read_file(uni),"café")==false{print(str_concat("FAIL unicode ",us))}
+  ?str_contains(one,"saved 1")==true{
+    ?str_contains(two,"first")==true{
+      ?str_contains(two,"second")==true{
+        ?str_contains(kept,"first")==true{
+          ?wins==1 and lost==1{
+            ?str_contains(third,"saved 2")==true{print("ok")}
+          }
+        }
+      }
+    }
+  }
+}

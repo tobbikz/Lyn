@@ -1,0 +1,46 @@
+m/conf_cmd
+i/sys
+i/conf
+/// conf: PROGRAM        check the configuration files named by the conf notes of PROGRAM against their records
+f/okpath(p:Tn[S])>V[S,path]{
+  assert(p!="" and str_contains(p,"/../")==false)
+  ^p
+}
+f/beside(prog:S,file:S)>S{
+  ?str_find(file,"/")==0{^file}
+  d:=sys.folder(prog)
+  ?d=="" or d=="."{^file}
+  ^sys.join(d,file)
+}
+f/main()>U/io,fs{
+  r:=0
+  a:=args()
+  ?len(a)<1{r=sys.fail("conf: PROGRAM")}
+  prog:=get(a,0)
+  ?sys.there(prog)==false{r=sys.fail(str_concat("conf: ",prog))}
+  pt:=read_file(prog)
+  ns:=conf.notes(pt)
+  ?len(ns)==0{r=sys.fail(str_concat("conf: no conf note in ",prog))}
+  bad:=0
+  n:=0
+  %note~ns{
+    q:=str_split(note,"\t")
+    file:=okpath(beside(prog,get(q,0)))
+    rec:=get(q,1)
+    n=n+1
+    ?sys.there(file)==false{
+      r=sys.line(str_concat(file,": it is not there"))
+      bad=bad+1
+    }:{
+      %e~conf.check(pt,prog,rec,read_file(file),file){
+        r=sys.line(e)
+        bad=bad+1
+      }
+    }
+  }
+  ?bad>0{
+    r=sys.line(str_join(["conf: ",str_int(bad)," mistakes"],""))
+    exit(1)
+  }
+  r=sys.line(str_join(["conf: ",str_int(n)," files follow ",prog],""))
+}

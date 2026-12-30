@@ -1,0 +1,103 @@
+// expect: planted 20, named 19, only as a changed function 0, not analyzed 1, not shown 0
+// limit: 120
+// #997: 20 changes, each with one error put on purpose. lyn review shows each with a link file:line; removed checks and erased tests
+// come first; a guard that returns early is a removed check; it says what is not verified; it never says safe. The counts are those
+// that docs/REVIEW.md publishes. The old review showed the guard only as a changed function.
+m/review_one
+i/proc
+i/sys
+f/make(dir:S,files:L[S])>I/io,fs{
+  m:=sys.mkdirs(sys.join(dir,"tests"))
+  names:=["app.lyn","tests/app_test.lyn","tests/other_test.lyn","data.csv"]
+  i:=0
+  @i<4{
+    p:=sys.join(dir,get(names,i))
+    gone:=sys.unlink(p)
+    ?get(files,i)!="[none]"{w:=write_file(p,get(files,i))}
+    i=i+1
+  }
+  ^0
+}
+f/main()>U/io,fs{
+  lyn:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("lyn_review")
+  app:="m/app\ni/sys\nf/port(n:I)>I/io{\n  assert(n>0)\n  ?n>65535{r:=sys.fail(\"port too big\")}\n  ^n\n}\nf/name(s:S)>S{\n  ?str_len(s)==0{^\"nobody\"}\n  ^s\n}\nf/add(a:I,b:I)>I{^a+b}\nf/check(t:S)>B/io{^verify.text(t)}\nf/main()>U/io{\n  print(port(80))\n  print(add(2,3))\n  ?add(1,1)!=2{exit(1)}\n}\n"
+  test:="// expect: 80\n// expect: 5\nm/app_test\nf/main()>U/io{\n  ?1+1!=2{print(\"FAIL sum\")}\n  print(80)\n  print(5)\n}\n"
+  other:="// expect: ok\nm/other_test\nf/main()>U/io{print(\"ok\")}\n"
+  data:="port\n80\n"
+  base:=sys.join(d,"base")
+  k:=make(base,[app,test,other,data])
+  plan:=[
+    ["0","  assert(n>0)\n","","removed check"],
+    ["0","  ?n>65535{r:=sys.fail(\"port too big\")}\n","","removed check"],
+    ["2","[all]","[none]","erased test"],
+    ["1","// expect: 5\n","","erased test"],
+    ["1","// expect: 80","// expect: 81","result changed"],
+    ["1","  ?1+1!=2{print(\"FAIL sum\")}\n","","test made weaker"],
+    ["0","  print(port(80))\n","  print(port(80))\n  w:=write_file(\"/tmp/x\",\"y\")\n","new effect"],
+    ["0","  print(port(80))\n","  print(port(80))\n  t:=http_get(\"http://example.org\")\n","new effect"],
+    ["0","  print(port(80))\n","  print(port(80))\n  g:=proc.run([\"rm\",\"-rf\",\"/tmp/x\"],[],\"\",0)\n","new effect"],
+    ["0","f/add(a:I,b:I)>I{","f/add(a:I,b:I)>I/net{","new effect"],
+    ["0","i/sys\n","i/sys\ni/web\n","new dependency"],
+    ["0","  ?str_len(s)==0{^\"nobody\"}\n","","removed check"],
+    ["0","^verify.text(t)","^true","removed check"],
+    ["0","?n>65535","?n>655350","removed check"],
+    ["0","^a+b","^a-b","result changed"],
+    ["0","  ?add(1,1)!=2{exit(1)}\n","","removed check"],
+    ["0","  print(add(2,3))\n","  print(add(2,3))\n  q:=ffi_call(0,[])\n","new effect"],
+    ["0","  assert(n>0)","  // assert(n>0)","removed check"],
+    ["1","?1+1!=2{print(\"FAIL sum\")}","?false{print(\"FAIL sum\")}","test made weaker"],
+    ["3","80","8O","could not analyze"]
+  ]
+  names:=["app.lyn","tests/app_test.lyn","tests/other_test.lyn","data.csv"]
+  named:=0
+  changed:=0
+  unknown:=0
+  missed:=0
+  i:=0
+  @i<len(plan){
+    p:=get(plan,i)
+    files:=[app,test,other,data]
+    f:=sys.number(get(p,0))
+    ?get(p,1)=="[all]"{files=list_set(files,f,"[none]")}:{files=list_set(files,f,str_replace(get(files,f),get(p,1),get(p,2)))}
+    v:=sys.join(d,str_concat("v",str_int(i+1)))
+    k=make(v,files)
+    got:=get(proc.run([lyn,"review",base,v],[],"",20000),1)
+    want:=get(p,3)
+    file:=get(names,f)
+    hit:=false
+    %line~str_split(got,"\n"){
+      ?str_find(line,str_concat(want,": "))==0 and str_contains(line,str_concat(file,":")){hit=true}
+    }
+    ?str_contains(str_lower(got),"safe"){print(str_join(["FAIL it said safe in ",str_int(i+1)],""))}
+    ?hit{
+      ?want=="changed function"{changed=changed+1}:{
+        ?want=="could not analyze"{unknown=unknown+1}:{named=named+1}
+      }
+    }:{
+      missed=missed+1
+      print(str_join(["not shown ",str_int(i+1)," ",want,": ",got],""))
+    }
+    i=i+1
+  }
+  mix:=str_replace(str_replace(app,"  assert(n>0)\n",""),"  print(port(80))\n","  print(port(80))\n  w:=write_file(\"/tmp/x\",\"y\")\n")
+  k=make(sys.join(d,"mix"),[mix,str_replace(test,"// expect: 5\n",""),other,data])
+  got:=get(proc.run([lyn,"review",base,sys.join(d,"mix")],[],"",20000),1)
+  ls:=str_split(got,"\n")
+  ?str_find(get(ls,0),"removed check: ")!=0 or str_find(get(ls,1),"erased test: ")!=0 or str_contains(got,"not verified:")==false or str_contains(got,"could not analyze: what the programs do")==false or str_contains(got,"A person approves")==false{print(str_concat("FAIL order ",got))}
+  %line~ls{
+    ?line!="" and str_find(line,"could not analyze: what")!=0 and str_find(line,"not verified: what")!=0 and str_find(line,"review: ")!=0{
+      ?str_contains(line,".lyn:")==false and str_contains(line,".csv:")==false{print(str_concat("FAIL no link ",line))}
+    }
+  }
+  doc:=read_file(sys.join(env_get("LYN_ROOT"),"docs/REVIEW.md"))
+  counts:=str_join(["planted 20, named ",str_int(named),", only as a changed function ",str_int(changed),", not analyzed ",str_int(unknown),", not shown ",str_int(missed)],"")
+  ?str_contains(doc,counts)==false{print(str_concat("FAIL docs/REVIEW.md does not publish: ",counts))}
+  ?get(proc.run([lyn,"review"],[],"",5000),0)=="0"{print("FAIL no paths")}
+  ?get(proc.run([lyn,"review",base,sys.join(d,"missing")],[],"",5000),0)=="0"{print("FAIL missing new")}
+  empty:=sys.join(d,"empty")
+  k=sys.mkdirs(empty)
+  eg:=get(proc.run([lyn,"review",empty,empty],[],"",5000),1)
+  ?str_contains(eg,"A person approves")==false or str_contains(str_lower(eg),"safe"){print(str_concat("FAIL empty ",eg))}
+  print(counts)
+}

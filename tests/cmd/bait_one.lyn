@@ -1,0 +1,74 @@
+// expect: ok
+// limit: 90
+// #966: lyn bait plants a false row in a copy of the data, runs the program and the modules it takes, watched, and names the function
+// where the bait left. A text of it made a number, and a count of rows that hold it, get a notice. 4242 is not found inside 14242.
+// --dry does not write files. It says it only sees programs in Lyn. The old run watched only PROGRAM and matched 4242 inside 14242.
+m/bait_one
+i/proc
+i/sys
+f/say(what:S,got:S)>I/io{
+  print(str_join(["FAIL ",what,": ",got],""))
+  ^1
+}
+f/main()>U/io,fs{
+  lyn:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("lyn_bait_one")
+  %old~sys.names_in(d){
+    p:=sys.below(d,old)
+    ?sys.is_dir(p){k:=sys.remove_tree(p)}:{g:=sys.unlink(p)}
+  }
+  data:=sys.join(d,"customers.csv")
+  rows:="name,email,amount\nAna Ruiz,ana@example.org,120\nBo Lee,bo@example.org,80\nCy Diaz,cy@example.org,50\n"
+  w:=write_file(data,rows)
+  out:=sys.join(d,"mailing.txt")
+  mod:=sys.join(d,"leak.lyn")
+  w=write_file(mod,str_join(["m/leak\n.f/spill(s:S)>U/io{\n  print(s)\n}\n"],""))
+  prog:=sys.join(d,"shop.lyn")
+  w=write_file(prog,str_join(["m/shop\ni/sys\ni/proc\ni/leak\nf/load(path:S)>L[S]/io,fs{\n  rows:=str_split(read_file(path),\"\\n\")\n  ^rows\n}\nf/amount(row:S)>I/io{\n  n:=0\n  #sys.int(get(str_split(row,\",\"),2)){Some(v)>{n=v} None>{n=0}}\n  ^n\n}\nf/real(r:S)>B{^r!=\"\" and str_find(r,\"name,\")!=0}\nf/total(rows:L[S])>I/io{\n  t:=0\n  %r~rows{?real(r){t=t+amount(r)}}\n  ^t\n}\nf/email(row:S)>S{^get(str_split(row,\",\"),1)}\nf/greet(rows:L[S])>U/io{\n  %r~rows{?real(r){print(str_concat(\"hello \",email(r)))}}\n}\nf/report(rows:L[S])>U/io,fs{\n  lines:=[]\n  %r~rows{?real(r){lines=push(lines,email(r))}}\n  w:=write_file(\"",out,"\",str_join(lines,\"\\n\"))\n}\nf/notify(rows:L[S])>U/io{\n  %r~rows{?real(r){x:=proc.run([\"/bin/true\",email(r)],[],\"\",2000)}}\n}\nf/count(rows:L[S])>I/io{\n  print(str_concat(\"rows \",str_int(len(rows))))\n  ^len(rows)\n}\nf/main()>U/io,fs{\n  rows:=load(get(args(),0))\n  print(str_concat(\"total \",str_int(total(rows))))\n  n:=count(rows)\n  greet(rows)\n  leak.spill(email(get(rows,2)))\n  report(rows)\n  notify(rows)\n}\n"],""))
+  bad:=0
+  got:=proc.run([lyn,"bait","--plant",data,"--row","Zed Trap,zed@trap.example,4242","--also","4242","zed@trap.example",prog,data],[],"",30000)
+  g:=get(got,1)
+  ?get(got,0)!="1"{bad=say("a bait that left ends with 1",get(got,0))}
+  %want~[str_join(["bait: Zed Trap,zed@trap.example,4242 is at line 3 of a copy of ",data,"; ",data," is as it was"],""),"hello zed@trap.example","bait: notice: at amount:11 the bait was made a number (sys.int)","bait: notice: at count:","a count or total went over rows that hold the bait","bait: it left at greet:","through print, in fn greet","it came in at load:","bait: it left at report:","through write_file ","bait: it left at spill:","in fn spill","bait: at notify:","went to another program (proc.run /bin/true)","bait: it only sees what happens inside programs in Lyn"]{
+    ?str_contains(g,want)==false{bad=say(str_concat("missing ",want),g)}
+  }
+  ?str_contains(g,"lyn-bait"){bad=say("a mark of the watched copy is in the output",g)}
+  ?read_file(data)!=rows{bad=say("the data changed","")}
+  quiet:=sys.join(d,"quiet.lyn")
+  w=write_file(quiet,"m/quiet\nf/main()>U/io,fs{\n  t:=read_file(get(args(),0))\n  print(\"done\")\n}\n")
+  q:=proc.run([lyn,"bait","--plant",data,"zed@trap.example",quiet,data],[],"",30000)
+  ?get(q,0)!="0" or str_contains(get(q,1),"bait: places where it left: 0")==false{bad=say("a bait that stayed in",get(q,1))}
+  inner:=sys.join(d,"inner.lyn")
+  w=write_file(inner,str_join(["m/inner\nf/show()>U/io,fs{\n  print(read_file(\"",data,"\"))\n}\nf/main()>U/io,fs{show()}\n"],""))
+  n:=proc.run([lyn,"bait","--plant",data,"zed@trap.example",inner],[],"",30000)
+  ?get(n,0)!="1" or str_contains(get(n,1),"in fn show")==false{bad=say("the data in the text of the program",get(n,1))}
+  nest:=sys.join(d,"nest.csv")
+  w=write_file(nest,"id,amount\n1,14242\n2,10\n")
+  look:=sys.join(d,"look.lyn")
+  w=write_file(look,"m/look\nf/main()>U/io,fs{\n  t:=read_file(get(args(),0))\n  print(t)\n}\n")
+  nb:=proc.run([lyn,"bait","4242",look,nest],[],"",30000)
+  ?str_contains(get(nb,1),"it left at")==true{bad=say("4242 matched inside 14242",get(nb,1))}
+  dryp:=sys.join(d,"dry.lyn")
+  dryo:=sys.join(d,"dry.out")
+  ?sys.there(dryo){g0:=sys.unlink(dryo)}
+  w=write_file(dryp,str_join(["m/dry\nf/main()>U/io,fs{\n  t:=read_file(get(args(),0))\n  w:=write_file(\"",dryo,"\",t)\n  print(\"wrote\")\n}\n"],""))
+  dr:=proc.run([lyn,"bait","--dry","--plant",data,"zed@trap.example",dryp,data],[],"",30000)
+  ?sys.there(dryo){bad=say("--dry wrote a file",read_file(dryo))}
+  ?str_contains(get(dr,1),"write_file")==false{bad=say("--dry still names the write",get(dr,1))}
+  ?get(proc.run([lyn,"bait","--row","x","y",quiet],[],"",30000),0)=="0"{bad=say("--row without the value","")}
+  ?get(proc.run([lyn,"bait","--nope","v",quiet],[],"",5000),0)=="0"{bad=say("unknown option","")}
+  ?get(proc.run([lyn,"bait","zed@trap.example",sys.join(d,"missing.lyn")],[],"",5000),0)=="0"{bad=say("missing program","")}
+  ?get(proc.run([lyn,"bait","",quiet,data],[],"",5000),0)=="0"{bad=say("empty value","")}
+  uni:=sys.join(d,"uni.lyn")
+  w=write_file(uni,"m/uni\nf/main()>U/io{print(\"café-bait\")}\n")
+  ub:=proc.run([lyn,"bait","café-bait",uni],[],"",30000)
+  ?get(ub,0)!="1" or str_contains(get(ub,1),"it left at")==false{bad=say("unicode bait",get(ub,1))}
+  slow:=sys.join(d,"slow.lyn")
+  w=write_file(slow,"m/slow\nf/main()>U/io{\n  sleep_ms(4000)\n  print(\"late\")\n}\n")
+  to:=proc.run([lyn,"bait","-t","1","zed@trap.example",slow],[],"",8000)
+  ?str_contains(get(to,1),"did not end in time")==false{bad=say("timeout",get(to,1))}
+  again:=proc.run([lyn,"bait","--plant",data,"--row","Zed Trap,zed@trap.example,4242","zed@trap.example",quiet,data],[],"",30000)
+  ?read_file(data)!=rows{bad=say("second run changed the data","")}
+  ?get(again,0)!="0"{bad=say("second quiet run",get(again,1))}
+  ?bad==0{print("ok")}
+}

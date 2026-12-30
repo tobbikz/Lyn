@@ -1,0 +1,62 @@
+m/save
+i/sys
+/// A save that keeps a version (docs/SAVE.md, #990). The file is the version on the first line and the text after it.
+/// put takes a lock of the file, reads the version, and writes only when it is the one that was read to be changed.
+/// Two processes that save at once lose no change: the later one is an error that shows both values.
+
+f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
+f/ci(n:S,a:L)>I/io,ffi{^ffi_int(ffi_sym(0,n),a)}
+
+.f/lock_of(path:S)>S{^str_concat(path,".lock")}
+/// the version and the text of the file: [version, text]. A file that is not there is version 0 and empty text
+.f/read(path:S)>L[S]/io,fs{
+  ?sys.there(path)==false{^["0",""]}
+  lines:=str_split(read_file(path),"\n")
+  v:=get(lines,0)
+  t:=""
+  ?len(lines)>1{t=str_join(rest(lines),"\n")}
+  ^[v,t]
+}
+f/rest(xs:L[S])>L[S]{
+  out:=[]
+  i:=0
+  %x~xs{
+    ?i>0{out=push(out,x)}
+    i=i+1
+  }
+  ^out
+}
+f/hold(path:S)>I/io,fs,ffi{
+  fd:=sys.create(lock_of(path),1)
+  ?fd<0{r:=sys.fail(str_concat("save: cannot lock ",path))}
+  k:=ci("flock",[fd,2])
+  ?k<0{
+    z:=sys.close(fd)
+    r:=sys.fail(str_concat("save: cannot lock ",path))
+  }
+  ^fd
+}
+f/drop(fd:I)>I/io,ffi{
+  k:=ci("flock",[fd,8])
+  ^sys.close(fd)
+}
+/// save text only when the file is still at version want. Gives the new version, or stops with both values
+.f/put(path:S,want:I,text:S)>I/io,fs,ffi{
+  fd:=hold(path)
+  have:=0
+  old:=""
+  g:=read(path)
+  have=sys.number(get(g,0))
+  old=get(g,1)
+  ?have!=want{
+    z:=drop(fd)
+    r:=sys.line(str_join(["save: the file is",str_int(have),"and the save is",str_int(want)]," "))
+    r=sys.line(str_join(["old",old]," "))
+    r=sys.line(str_join(["new",text]," "))
+    exit(1)
+  }
+  next:=have+1
+  w:=write_file(path,str_join([str_int(next),text],"\n"))
+  z:=drop(fd)
+  ^next
+}

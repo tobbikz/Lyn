@@ -1,0 +1,57 @@
+# Time capsule (#984)
+
+A check that has to be looked at again on a day is written in the code, where it is:
+
+```
+/// capsule 2027-01-10 the rate of the tax office changes in January
+```
+
+`/// capsule`, a day `YYYY-MM-DD`, and the reason. When the day comes, `lyn --check` says it, as a notice on stderr, not an error:
+
+```
+$ lyn --check a.lyn
+notice: a.lyn:4: the capsule of 2020-01-01 has come: is the old address still used? (not an error; lyn capsule lists them all)
+check ok
+```
+
+The check goes on, says `check ok` and ends with 0. The same `--check` looks at the modules the file takes. A day that is no day, or a capsule without a reason, is an error:
+
+```
+$ lyn --check bad/c.lyn
+lyn: bad/c.lyn:2: 2023-02-29 is not a day (YYYY-MM-DD)
+lyn: bad/c.lyn:3: no reason after 2026-12-01
+```
+
+#949 is the other one: code that expires is refused after its day.
+
+## One command lists them all
+
+`lyn capsule [--date YYYY-MM-DD] PATH..` reads every `.lyn` under the files and folders (not `target` nor `.git`), and lists each
+capsule by its day, with its place, its reason and what is left:
+
+```
+$ lyn capsule .
+2020-01-01  ./a.lyn:4  is the old address still used?  (has come: 2551 days ago)
+2024-02-29  ./sub/b.lyn:3  a day that is  (has come: 1031 days ago)
+2027-01-10  ./a.lyn:2  the rate of the tax office changes in January  (in 15 days)
+3 capsules, 2 have come, 0 wrong (the day is 2026-12-26, from LYN_DATE)
+```
+
+A capsule that has come is a notice here too: it ends with 0. A day that is not one (`2023-02-29`, `2026-13-01`) or a capsule without
+a reason is `wrong`, with its place, and then it ends with 1:
+
+```
+bad/c.lyn:2: wrong: 2023-02-29 is not a day (YYYY-MM-DD)
+bad/c.lyn:3: wrong: no reason after 2026-12-01
+```
+
+## The day, and tests
+
+The day is `--date`, or `$LYN_DATE`, or else the day of the clock of this computer (its time zone). The summary says which one it
+was. Tests give a fixed day, so that they say the same tomorrow: `LYN_DATE=2026-12-26`.
+
+## How `--check` sees them
+
+After the types, a small hook reads FILE and the modules beside it. Only when a capsule or a conf note is there, it runs `tools/aftercheck.lyn`. Ordinary `--check` starts nothing. The notice itself is Lyn: `std/capsule.lyn`.
+
+Test: `tests/cmd/capsule_one.lyn`.

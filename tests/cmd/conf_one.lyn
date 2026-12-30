@@ -1,0 +1,102 @@
+// expect: ok
+// limit: 60
+// #976: the form of a configuration is a record with rules on its fields. lyn --check and lyn conf check the file before deploy:
+// missing field, wrong type and out of limits with file and line; an unknown name with the closest one; a secret never shown.
+// A program that reads it with std/conf.lyn, when a new file is wrong while it runs, stays with the last good one and says so.
+// A wrong file at --check is an error. The old schema was a file of its own, and --check did not look at it.
+m/conf_one
+i/proc
+i/sys
+f/wait(log:S,t:S)>B/io,fs{
+  i:=0
+  @i<300{
+    ?sys.there(log){?str_contains(read_file(log),t){^true}}
+    sleep_ms(20)
+    i=i+1
+  }
+  ^false
+}
+f/main()>U/io,fs{
+  lyn:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("lyn_conf")
+  prog:=sys.join(d,"app.lyn")
+  file:=sys.join(d,"app.conf")
+  log:=sys.join(d,"log")
+  %x~["app.conf.good","next","end","log"]{gone:=sys.unlink(sys.join(d,x))}
+  src:="m/app\ni/sys\ni/conf\nr/App{\n  name:S /// 1..40 required\n  port:I /// 1..65535 required\n  mode:S /// fast|safe\n  token:S /// 12..64 required secret\n}\n/// conf app.conf App\nf/main()>U/io,fs{\n  c:=conf.load(\"app.lyn\")\n  r:=sys.say(str_concat(\"port \",conf.value(c,\"port\")))\n  turns:=0\n  @turns<1500{\n    ?sys.there(\"next\"){\n      gone:=sys.unlink(\"next\")\n      c=conf.load(\"app.lyn\")\n      r=sys.say(str_concat(\"port \",conf.value(c,\"port\")))\n    }\n    ?sys.there(\"end\"){turns=1500}\n    sleep_ms(10)\n    turns=turns+1\n  }\n}\n"
+  w:=write_file(prog,src)
+  w=write_file(file,"name = web\nport = 99999\ntokn = s3cr3t-value-976\nmode = slow\n")
+  bad:=0
+  c1:=proc.run([lyn,"conf",prog],[],"",20000)
+  s1:=get(c1,1)
+  %t~["app.conf:2: port is \"99999\": above 65535","app.conf:3: tokn is not known; the closest is token","app.conf:4: mode is \"slow\": not one of fast|safe","token is required and "]{
+    ?get(c1,0)=="0" or str_contains(s1,t)==false{
+      print(str_join(["FAIL check ",t," ",s1],""))
+      bad=1
+    }
+  }
+  ck:=proc.run([lyn,"--check",prog],[],"",20000)
+  ?get(ck,0)=="0" or str_contains(get(ck,1),"above 65535")==false or str_contains(get(ck,1),"check ok"){
+    print(str_concat("FAIL --check wrong conf ",get(ck,1)))
+    bad=1
+  }
+  w=write_file(file,"name = web\nport = eighty\ntoken = short\n")
+  s2:=get(proc.run([lyn,"conf",prog],[],"",20000),1)
+  ?str_contains(s2,"app.conf:2: port is \"eighty\": not I")==false or str_contains(s2,"app.conf:3: token is [secret]: shorter than 12 letters")==false or str_contains(s2,"short\""){
+    print(str_concat("FAIL type or secret ",s2))
+    bad=1
+  }
+  none:=proc.run([lyn,"env","-C",d,lyn,"app.lyn"],[],"",20000)
+  ?get(none,0)=="0" or str_contains(get(none,1),"there is no last good one")==false{
+    print(str_concat("FAIL no good one ",get(none,1)))
+    bad=1
+  }
+  w=write_file(file,"name = web\nport = 8080\ntoken = s3cr3t-value-976\n")
+  okc:=proc.run([lyn,"--check",prog],[],"",20000)
+  ?get(okc,0)!="0" or str_contains(get(okc,1),"check ok")==false{
+    print(str_concat("FAIL --check good conf ",get(okc,1)))
+    bad=1
+  }
+  pid:=proc.leave([lyn,"env","-C",d,lyn,"app.lyn"],[],log)
+  ?wait(log,"port 8080")==false{
+    print("FAIL it did not start")
+    bad=1
+  }
+  w=write_file(file,"name = web\nport = 99999\ntokn = s3cr3t-value-976\n")
+  w=write_file(sys.join(d,"next"),"")
+  ?wait(log,"kept the last good one")==false{
+    print("FAIL kept")
+    bad=1
+  }
+  w=write_file(file,"name = web\nport = 9090\ntoken = s3cr3t-value-976\n")
+  w=write_file(sys.join(d,"next"),"")
+  ?wait(log,"port 9090")==false{
+    print("FAIL new good file")
+    bad=1
+  }
+  w=write_file(sys.join(d,"end"),"")
+  i:=0
+  @proc.alive(pid) and i<200{
+    sleep_ms(10)
+    i=i+1
+  }
+  k:=proc.stop(pid)
+  all:=read_file(log)
+  ?str_count(all,"port 8080")!=2 or str_contains(all,"app.conf:2: port is \"99999\": above 65535")==false or str_contains(all,"s3cr3t"){
+    print(str_concat("FAIL while it runs ",all))
+    bad=1
+  }
+  ?get(proc.run([lyn,"conf"],[],"",5000),0)=="0"{print("FAIL no program"); bad=1}
+  ?get(proc.run([lyn,"conf",sys.join(d,"missing.lyn")],[],"",5000),0)=="0"{print("FAIL missing program"); bad=1}
+  miss:=sys.join(d,"gone.lyn")
+  w=write_file(miss,"m/gone\nr/App{\n  name:S /// required\n}\n/// conf missing.conf App\nf/main()>U/io{print(1)}\n")
+  mg:=proc.run([lyn,"--check",miss],[],"",10000)
+  ?get(mg,0)=="0" or str_contains(get(mg,1),"it is not there")==false{print(str_concat("FAIL missing conf file ",get(mg,1))); bad=1}
+  cr:=sys.join(d,"cr.lyn")
+  cf:=sys.join(d,"cr.conf")
+  w=write_file(cr,"m/cr\nr/App{\n  name:S /// 1..40 required\n  port:I /// 1..65535 required\n}\n/// conf cr.conf App\nf/main()>U/io{print(1)}\n")
+  w=write_file(cf,"name = web\r\nport = 80\r\n")
+  cg:=proc.run([lyn,"--check",cr],[],"",10000)
+  ?get(cg,0)!="0" or str_contains(get(cg,1),"check ok")==false{print(str_concat("FAIL CRLF conf ",get(cg,1))); bad=1}
+  ?bad==0{print("ok")}
+}

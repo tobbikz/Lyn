@@ -88,6 +88,11 @@ lyn: E340: `write_file` takes a path, and here it gets what `read_file` brings f
 - [Shrink](docs/SHRINK.md): effects the tests did not use.
 - [Forget](docs/FORGET.md): what a program computed from one piece of data.
 - [Reach](docs/REACH.md): what one value touched.
+- [Capsule](docs/CAPSULE.md): a check to look at again on a day.
+- [Bait](docs/BAIT.md): where a false value left a program.
+- [Conf](docs/CONF.md): a configuration checked like code.
+- [Review](docs/REVIEW.md): what a change means.
+- [Save](docs/SAVE.md): a save that keeps a version.
 - [Source](docs/SOURCE.md): a program read as text.
 - [Assembly](docs/ASSEMBLY.md): which assembly moves to Lyn and which stays.
 - [Vote](docs/VOTE.md): a value that several sources agree on.

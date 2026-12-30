@@ -1,0 +1,297 @@
+m/conf
+i/sys
+/// A configuration is checked like code (docs/CONF.md). The form is a record of the program, with rules on its fields:
+///   r/App{ name:S /// 1..40 required
+///          port:I /// 1..65535 required
+///          token:S /// 12..64 required secret }
+///   /// conf app.conf App
+/// lyn --check PROGRAM checks the file against that record before it is deployed. The program checks it again when it reads it:
+///   c := conf.load("app.lyn")     conf.value(c,"port")
+/// A file that is wrong does not stop the program when there is a last good one: it keeps that one and says so.
+
+f/words(s:S)>L[S]{
+  out:=[]
+  %w~str_split(str_replace(s,"\t"," ")," "){?w!=""{out=push(out,w)}}
+  ^out
+}
+f/index(xs:L[S],x:S)>I{
+  i:=0
+  @i<len(xs){
+    ?get(xs,i)==x{^i}
+    i=i+1
+  }
+  ^0-1
+}
+f/distance(a:S,b:S)>I{
+  row:=[]
+  j:=0
+  @j<=str_len(b){
+    row=push(row,j)
+    j=j+1
+  }
+  i:=1
+  @i<=str_len(a){
+    next:=[i]
+    j=1
+    @j<=str_len(b){
+      cost:=1
+      ?str_slice(a,i-1,i)==str_slice(b,j-1,j){cost=0}
+      x:=get(row,j)+1
+      y:=get(next,j-1)+1
+      z:=get(row,j-1)+cost
+      ?y<x{x=y}
+      ?z<x{x=z}
+      next=push(next,x)
+      j=j+1
+    }
+    row=next
+    i=i+1
+  }
+  ^get(row,str_len(b))
+}
+f/closest(key:S,names:L[S])>S{
+  best:=""
+  far:=0
+  %n~names{
+    d:=distance(key,n)
+    ?best=="" or d<far{
+      best=n
+      far=d
+    }
+  }
+  ?best==""{^"(none)"}
+  ^best
+}
+f/whole(v:S)>B{
+  t:=v
+  ?str_slice(t,0,1)=="-"{t=str_slice(t,1,str_len(t))}
+  ?t=="" or str_len(t)>18{^false}
+  i:=0
+  @i<str_len(t){
+    ?str_contains("0123456789",str_slice(t,i,i+1))==false{^false}
+    i=i+1
+  }
+  ^true
+}
+f/decimal(v:S)>B{
+  p:=str_split(v,".")
+  ?len(p)>2 or whole(get(p,0))==false{^false}
+  ?len(p)==2{?whole(get(p,1))==false or str_slice(get(p,1),0,1)=="-"{^false}}
+  ^true
+}
+f/num(s:S)>I{
+  n:=0
+  #sys.int(s){Some(v)>{n=v} None>{n=0}}
+  ^n
+}
+f/wrong(v:S,t:S,lo:S,hi:S,ch:S,req:S)>S{
+  ?v==""{
+    ?req=="yes"{^"it is required"}
+    ^""
+  }
+  ?t=="I" and whole(v)==false{^"not I"}
+  ?t=="F" and decimal(v)==false{^"not F"}
+  ?t=="B" and v!="true" and v!="false"{^"not B: true or false"}
+  ?ch!=""{?str_contains(str_join(["|",ch,"|"],""),str_join(["|",v,"|"],""))==false{^str_concat("not one of ",ch)}}
+  ?t=="I"{
+    ?lo!=""{?num(v)<num(lo){^str_concat("below ",lo)}}
+    ?hi!=""{?num(v)>num(hi){^str_concat("above ",hi)}}
+  }
+  ?t=="S"{
+    ?lo!=""{?str_len(v)<num(lo){^str_join(["shorter than ",lo," letters"],"")}}
+    ?hi!=""{?str_len(v)>num(hi){^str_join(["longer than ",hi," letters"],"")}}
+  }
+  ^""
+}
+/// rules of a field comment: LOW..HIGH, A|B, required, secret
+f/rules(s:S)>L[S]{
+  lo:=""
+  hi:=""
+  ch:=""
+  req:="no"
+  sec:="no"
+  %x~words(s){
+    dd:=str_find(x,"..")
+    ?x=="required"{req="yes"}:{
+      ?x=="secret"{sec="yes"}:{
+        ?dd>=0{
+          lo=str_slice(x,0,dd)
+          hi=str_slice(x,dd+2,str_len(x))
+        }:{?str_contains(x,"|"){ch=x}}
+      }
+    }
+  }
+  ^[lo,hi,ch,req,sec]
+}
+/// [names, types, lows, highs, choices, required, secret, line]
+.f/form(text:S,name:S)>L[L]/io{
+  names:=[]
+  types:=[]
+  lows:=[]
+  highs:=[]
+  choices:=[]
+  need:=[]
+  hidden:=[]
+  at:=[]
+  lines:=str_split(text,"\n")
+  i:=0
+  inside:=false
+  @i<len(lines){
+    raw:=get(lines,i)
+    t:=str_trim(raw)
+    ?inside==false and (str_find(t,str_join(["r/",name,"{"],""))==0 or str_find(t,str_join(["r/",name," {"],""))==0){
+      inside=true
+      t=str_trim(str_slice(t,str_find(t,"{")+1,str_len(t)))
+    }
+    ?inside{
+      ?str_contains(t,"}"){
+        t=str_trim(str_slice(t,0,str_find(t,"}")))
+        inside=false
+      }
+      body:=t
+      rule:=""
+      cmt:=str_find(raw,"///")
+      ?cmt>=0{
+        rule=str_trim(str_slice(raw,cmt+3,str_len(raw)))
+        body=str_trim(str_slice(t,0,str_find(str_concat(t,"///"),"///")))
+      }
+      %piece~str_split(body," "){
+        p:=str_trim(piece)
+        k:=str_find(p,":")
+        ?k>0{
+          fname:=str_slice(p,0,k)
+          ft:=str_slice(p,k+1,str_len(p))
+          rs:=rules(rule)
+          names=push(names,fname)
+          types=push(types,ft)
+          lows=push(lows,get(rs,0))
+          highs=push(highs,get(rs,1))
+          choices=push(choices,get(rs,2))
+          need=push(need,get(rs,3))
+          hidden=push(hidden,get(rs,4))
+          at=push(at,str_int(i+1))
+        }
+      }
+    }
+    i=i+1
+  }
+  ^[names,types,lows,highs,choices,need,hidden,at]
+}
+.f/texts(xs:L)>L[S]{
+  out:=[]
+  %x~xs{out=push(out,x)}
+  ^out
+}
+/// notes `/// conf FILE RECORD` of a program
+.f/notes(text:S)>L[S]{
+  out:=[]
+  p:=str_join(["/","/","/"," conf "],"")
+  %raw~str_split(text,"\n"){
+    t:=str_trim(raw)
+    ?str_find(t,p)==0{
+      w:=words(str_trim(str_slice(t,str_len(p),str_len(t))))
+      ?len(w)>=2{out=push(out,str_join([get(w,0),get(w,1)],"\t"))}
+    }
+  }
+  ^out
+}
+.f/check(prog_text:S,prog_name:S,rec:S,text:S,file:S)>L[S]/io{
+  s:=form(prog_text,rec)
+  names:=texts(get(s,0))
+  types:=texts(get(s,1))
+  lows:=texts(get(s,2))
+  highs:=texts(get(s,3))
+  choices:=texts(get(s,4))
+  need:=texts(get(s,5))
+  hidden:=texts(get(s,6))
+  at:=texts(get(s,7))
+  out:=[]
+  ?len(names)==0{^push(out,str_join([prog_name,": there is no record ",rec],""))}
+  seen:=[]
+  seen_at:=[]
+  n:=0
+  %raw~str_split(text,"\n"){
+    n=n+1
+    line:=str_trim(str_replace(raw,"\r",""))
+    ?line!="" and str_find(line,"#")!=0{
+      here:=str_join([file,":",str_int(n),": "],"")
+      eq:=str_find(line,"=")
+      ?eq<1{out=push(out,str_concat(here,"no =: NAME = VALUE"))}:{
+        key:=str_trim(str_slice(line,0,eq))
+        v:=str_trim(str_slice(line,eq+1,str_len(line)))
+        j:=index(names,key)
+        ?j<0{out=push(out,str_join([here,key," is not known; the closest is ",closest(key,names)],""))}:{
+          was:=index(seen,key)
+          ?was>=0{out=push(out,str_join([here,key," again; the first is on line ",get(seen_at,was)],""))}
+          seen=push(seen,key)
+          seen_at=push(seen_at,str_int(n))
+          bad:=wrong(v,get(types,j),get(lows,j),get(highs,j),get(choices,j),get(need,j))
+          ?bad!=""{
+            shown:=str_join(["\"",v,"\""],"")
+            ?get(hidden,j)=="yes"{shown="[secret]"}
+            out=push(out,str_join([here,key," is ",shown,": ",bad],""))
+          }
+        }
+      }
+    }
+  }
+  j:=0
+  @j<len(names){
+    ?get(need,j)=="yes" and index(seen,get(names,j))<0{out=push(out,str_join([prog_name,":",get(at,j),": ",get(names,j)," is required and ",file," does not have it"],""))}
+    j=j+1
+  }
+  ^out
+}
+.f/values(text:S)>L[S]{
+  out:=[]
+  %raw~str_split(text,"\n"){
+    line:=str_trim(str_replace(raw,"\r",""))
+    eq:=str_find(line,"=")
+    ?eq>0 and str_find(line,"#")!=0{out=push(out,str_join([str_trim(str_slice(line,0,eq)),str_trim(str_slice(line,eq+1,str_len(line)))],"\t"))}
+  }
+  ^out
+}
+.f/value(c:L[S],name:S)>S{
+  %x~c{
+    k:=str_find(x,"\t")
+    ?k>0 and str_slice(x,0,k)==name{^str_slice(x,k+1,str_len(x))}
+  }
+  ^""
+}
+.f/good_of(path:S)>S{^str_concat(path,".good")}
+f/okpath(p:Tn[S])>V[S,path]{
+  assert(p!="" and str_contains(p,"/../")==false)
+  ^p
+}
+f/beside(prog:S,file:S)>S{
+  ?str_find(file,"/")==0{^file}
+  d:=sys.folder(prog)
+  ?d=="" or d=="."{^file}
+  ^sys.join(d,file)
+}
+/// the values of the file named by the first `/// conf` of PROGRAM, when it follows the record. Last good is kept beside the file
+.f/load(prog:S)>L[S]/io,fs{
+  r:=0
+  ?sys.there(prog)==false{r=sys.fail(str_concat("conf: no program ",prog))}
+  pt:=read_file(prog)
+  ns:=notes(pt)
+  ?len(ns)==0{r=sys.fail(str_concat("conf: no conf note in ",prog))}
+  q:=str_split(get(ns,0),"\t")
+  file:=okpath(beside(prog,get(q,0)))
+  rec:=get(q,1)
+  text:=""
+  bad:=[]
+  ?sys.there(file){
+    text=read_file(file)
+    bad=check(pt,prog,rec,text,file)
+  }:{bad=[str_concat(file,": it is not there")]}
+  good:=okpath(good_of(file))
+  ?len(bad)==0{
+    ?sys.there(good)==false or read_file(good)!=text{w:=write_file(good,text)}
+    ^values(text)
+  }
+  %b~bad{r=sys.say(str_concat("lyn: conf: ",b))}
+  ?sys.there(good)==false{r=sys.fail(str_join(["conf: ",file," is wrong and there is no last good one"],""))}
+  r=sys.say(str_join(["lyn: conf: kept the last good one, ",good],""))
+  ^values(read_file(good))
+}
