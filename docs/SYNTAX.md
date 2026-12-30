@@ -9,7 +9,7 @@ Every form of Lyn with one tested example. `tests/dogfood/syntax_reference.lyn` 
 | function / public function | `f/name(…)` · `.f/name(…)` | `.f/` can be called from another module. |
 | return type | `>I` · `>S` · `>U` | `U I S F B Q`; `>` comes before effects. |
 | effects | `/io` · `/io,fs` | Checked by `--check` and before `--aot`. |
-| contracts | `@pre{e}@post{e}@fuel{N}` | `ret` is the value the function returns in `@post`. |
+| contracts | `@pre{e}@post{e}@fuel{N}` | `ret` is the value the function returns in `@post`. A failed `@pre` or `@post` ends with `E503`. A function that uses more steps than `@fuel{N}` ends with `E504`. `@fuel` counts steps of that call, not of the functions it calls. |
 | bind / assign | `n:=0` · `n=1` | `:=` creates the variable; `=` changes it. |
 | if / else | `?cond{t}:{f}` | |
 | while | `@cond{…}` | `break` and `continue` leave or repeat the nearest loop. |
@@ -21,8 +21,64 @@ Every form of Lyn with one tested example. `tests/dogfood/syntax_reference.lyn` 
 | Option | `Option[T]` · `Some(v)` · `None` | Open with `#`, `?` or `or_else`. |
 | Result | `Result[T,E]` · `Ok(v)` · `Err(e)` | Open with `#`, `?` or `or_else`. |
 | closure | `\|x\|x+1` · `\|a,b\|{…}` | A value; call it as `g(value)`. |
-| List / Map / Tensor | `L[I]` · `M[S,I]` · `Ten[F]` | `[1,2,3]`, `map_new()`/`map_set`/`map_get`, `tensor([...])`/`tensor_get`. |
+| List / Map / Tensor | `L[I]` · `M[S,I]` · `Ten[F]` | `[1,2,3]`, `map_new()`/`map_set`/`map_get`/`map_or`/`keys`, `tensor([...])`/`tensor_get`. `map_set` gives a map; the map that was passed in stays as it was. `keys(m)` walks the names. There is no `map_del`. |
 | Epistemic | `V[T]` · `Inf[T]` · `Tn[T]` | Verified, Inferred, Tainted. A verifier returns `V[S,use]` (`use` is `path`, `sql`, `shell`, `program`, `html` or `url`). |
+
+## Reading a file
+
+A line that begins with `//` is a comment, and so is `//` after a statement. One top-level item is one line: `m/`, `i/`, `f/`, `r/`, `e/`. Inside `{` `}` a line break is only space. `lyn --fmt` may change line breaks and indent; it keeps comments.
+
+`:=` makes a name. A second `:=` of the same name in the same function is allowed, and the name then means the new value.
+
+| Done first | Form | Order |
+|---|---|---|
+| 1 | a call, a field, `[]` | before the operators |
+| 2 | `*` `/` | from the left: `8/2/2` is `2` |
+| 3 | `+` `-` | from the left |
+| 4 | a comparison, such as `<` | before `and` |
+| 5 | `and` | stops early |
+| 6 | `or` | stops early |
+
+`and` and `or` stop early: the right side is not read when the left side already decides.
+
+## What Lyn does not have here
+
+A function or a record cannot declare its own type name with a bound. #717 is that gap. There is no interface form: #781. There are no tasks in the language: #782. There is no macro form, and no issue asks for one. A record field has no private mark: `.f/` is the public function, and a field is read as `value.field`. A host call is a built-in, listed in `docs/BUILTINS.md`, not a form of its own.
+
+A file the reader cannot finish is not a program. This one ends inside a call:
+
+```text
+lyn: line 3: `)` has to be here, for the `(` of line 2, and there is the end of the file in parse.lyn
+```
+
+The file was `m/bad` and a `main` whose `print(1` was not closed. `lyn --check` ended with exit 1.
+
+## Comments
+
+```lyn
+m/comments
+// a comment on its own line
+f/main()>U/io{
+  print(1) // after a statement
+}
+```
+```text
+1
+```
+
+## A line break inside a call
+
+```lyn
+m/breaks
+f/main()>U/io{
+  print(
+    1+
+    2)
+}
+```
+```text
+3
+```
 
 ## Module and entry point `m/`
 
@@ -144,6 +200,105 @@ f/main()>U/io{
 ```
 ```text
 other
+```
+
+## Precedence
+
+```lyn
+m/precedence
+f/main()>U/io{
+  print(1+2*3)
+  print((1+2)*3)
+  print(8/2/2)
+  print(2*3+4)
+  print(1<2 and 3<4)
+}
+```
+```text
+7
+9
+2
+10
+true
+```
+
+## `and` and `or` stop early
+
+```lyn
+m/early
+f/left()>B/io{print("L") ^true}
+f/right()>B/io{print("R") ^true}
+f/main()>U/io{
+  print(left() or right())
+  print(right() and false)
+}
+```
+```text
+L
+true
+R
+false
+```
+
+## A name written twice
+
+```lyn
+m/shadow
+f/main()>U/io{
+  n:=1
+  n:=2
+  print(n)
+}
+```
+```text
+2
+```
+
+## `break` and `continue` in a nested loop
+
+```lyn
+m/nested
+f/main()>U/io{
+  i:=0
+  @i<3{
+    i=i+1
+    j:=0
+    @j<3{
+      j=j+1
+      ?j==2{continue}
+      ?i==3{break}
+      print(i*10+j)
+    }
+  }
+}
+```
+```text
+11
+13
+21
+23
+```
+
+## `?` on a Result and on an Option
+
+```lyn
+m/question
+f/half(n:I)>Result[I,S]{?n==0{^Err("zero")} ^Ok(n/2)}
+f/twice(n:I)>Result[I,S]{h:=half(n)? ^Ok(h+h)}
+f/find(n:I)>Option[I]{?n==1{^Some(5)} ^None}
+f/add(n:I)>Option[I]{v:=find(n)? ^Some(v+1)}
+f/main()>U/io{
+  #twice(8){Ok(v)>{print(v)} Err(e)>{print(e)}}
+  #twice(0){Ok(v)>{print(v)} Err(e)>{print(e)}}
+  #add(1){Some(v)>{print(v)} None>{print("none")}}
+  #add(2){Some(v)>{print(v)} None>{print("none")}}
+}
+```
+```text
+8
+zero
+6
+none
 ```
 
 ## Return `^`
@@ -270,20 +425,51 @@ f/main()>U/io{
 
 ```lyn
 m/marks
-f/name(s:Tn[S])>V[S,path]{
-  ?str_contains(s,"/"){^"/tmp/none"}
-  ^str_concat("/tmp/",s)
+f/name(s:Tn[S])>Result[V[S,path],S]{
+  ?str_contains(s,"/"){^Err("a path has no slash here")}
+  ^Ok(str_concat("/tmp/",s))
 }
 f/keep(x:Inf[S])>S{^x}
 f/show(x:Tn[S])>U/io{print(x)}
 f/main()>U/io{
-  print(name(infer("report-7")))
+  #name(infer("report-7")){Ok(p)>{print(p)} Err(e)>{print(e)}}
+  #name(infer("a/b")){Ok(p)>{print(p)} Err(e)>{print(e)}}
   print(keep(infer("guess")))
   show(infer("outside"))
 }
 ```
 ```text
 /tmp/report-7
+a path has no slash here
 guess
 outside
 ```
+
+A refused text is an `Err`. It is not a path.
+
+## When a contract fails
+
+These programs are not run by the syntax test, because each one ends with an error. Measured with the binary built from `main` 5ea408a:
+
+```text
+lyn: E503: precondition failed in cap (in fn pre.cap) at /tmp/pre.lyn:2
+  called from pre.main at /tmp/pre.lyn:3
+lyn: E503: postcondition failed in cap (in fn post.cap) at /tmp/post.lyn:2
+  called from post.main at /tmp/post.lyn:3
+lyn: E504: fuel exhausted (in fn fuel.spin) at /tmp/fuel.lyn:2
+  called from fuel.main at /tmp/fuel.lyn:3
+```
+
+The programs were `f/cap(n:I)>I@pre{n>=0}@post{ret<=100}@fuel{20}{^n}` called as `cap(-1)`, the same head with `@post{ret<=3}` called as `cap(4)`, and `f/spin(n:I)>I@fuel{3}{i:=0 @i<n{i=i+1} ^i}` called as `spin(20)`. Each call was in `main`, and each run ended with exit 1.
+
+`map_set` does not change the map that was passed in. This program printed `Some(0)`, then `Some(1)`, then `9`:
+
+```text
+a:=map_set(map_new(),"k",0)
+b:=map_set(a,"k",1)
+print(map_get(a,"k"))
+print(map_get(b,"k"))
+print(map_or(a,"no",9))
+```
+
+`keys` of a map of `a` then `b` printed `a` and `b`. `lyn --check` of a call to `map_del` ended with `E311: unbound map_del`.
