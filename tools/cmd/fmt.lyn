@@ -1,0 +1,88 @@
+m/fmt
+i/sys
+i/proc
+/// fmt --check [--compact] FILE|FOLDER   says which .lyn files lyn --fmt would change, and writes nothing. 0 when none would, 1 when one would, 2 when a path could not be checked
+///   A folder is walked: hidden names and target are skipped. A file that cannot be read is named, and the others still follow.
+f/me()>S/io{^sys.full("/proc/self/exe")}
+f/hidden(name:S)>B{
+  ?name==""{^true}
+  ^str_slice(name,0,1)=="."
+}
+f/as_path(s:Tn[S])>V[S,path]{
+  assert(s!="")
+  ^s
+}
+/// 0 same, 1 would change, 2 could not read or format
+f/one(path:S,compact:B)>I/io,fs,ffi{
+  k:=sys.look(path,true)
+  ?get(k,0)==0{
+    _s:=sys.say(str_concat("fmt: cannot read ",path))
+    ^2
+  }
+  ?get(k,0)==2{^walk(path,compact)}
+  ?str_len(path)<4 or str_slice(path,str_len(path)-4,str_len(path))!=".lyn"{^0}
+  fd:=sys.open(path)
+  ?fd<0{
+    _s:=sys.say(str_concat("fmt: cannot read ",path))
+    ^2
+  }
+  _c:=sys.close(fd)
+  text:=read_file(path)
+  args:=[me(),"--fmt"]
+  ?compact==true{args=push(args,"--compact")}
+  args=push(args,path)
+  got:=proc.run_quiet(args,[],"",20000)
+  ?get(got,0)!="0"{
+    _s:=sys.say(str_concat("fmt: cannot format ",path))
+    ^2
+  }
+  ?get(got,1)==text{^0}
+  _l:=sys.line(path)
+  ^1
+}
+f/walk(dir:S,compact:B)>I/io,fs,ffi{
+  d:=as_path(dir)
+  ?ffi_int(ffi_sym(0,"access"),[d,4])!=0{
+    _s:=sys.say(str_concat("fmt: cannot read ",dir))
+    ^2
+  }
+  bad:=0
+  %x~sys.sort(list_dir(d),false){
+    ?hidden(x)==false and x!="target"{
+      p:=sys.below(d,x)
+      k:=one(p,compact)
+      ?k==2{bad=2}
+      ?k==1 and bad==0{bad=1}
+    }
+  }
+  ^bad
+}
+f/main()>U/io,fs,ffi{
+  a:=args()
+  compact:=false
+  paths:=[]
+  i:=0
+  _r:=0
+  ?len(a)==0 or get(a,0)!="--check"{_r=sys.fail("fmt --check [--compact] FILE|FOLDER")}
+  i=1
+  open:=true
+  @i<len(a){
+    s:=get(a,i)
+    ?open==true and s=="--"{open=false}:{?open==true and s=="--compact"{compact=true}:{?open==true and str_len(s)>1 and str_slice(s,0,1)=="-"{_n:=sys.say(str_join(["lyn: unknown option ",s,". Options: --compact   (lyn help)"],"")) exit(2)}:{paths=push(paths,s)}}}
+    i=i+1
+  }
+  ?len(paths)==0{_r=sys.fail("fmt --check [--compact] FILE|FOLDER")}
+  bad:=0
+  %p~paths{
+    ?sys.there(p)==false{
+      _s:=sys.say(str_concat("fmt: ",p))
+      bad=2
+    }:{
+      k:=one(p,compact)
+      ?k==2{bad=2}
+      ?k==1 and bad==0{bad=1}
+    }
+  }
+  ?bad==2{exit(2)}
+  ?bad==1{exit(1)}
+}

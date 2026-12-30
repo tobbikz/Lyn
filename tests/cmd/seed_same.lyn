@@ -1,0 +1,85 @@
+// expect: ok
+// limit: 40
+// #645: lyn seed in two copies of the same checkout, and lyn --aot of the same program in two folders, wrote different bytes: --aot kept the full name of each source.
+m/seed_same
+i/sys
+i/proc
+i/hash
+f/digest(path:S)>S/io,ffi{
+  w:=sys.all(path)
+  h:=hash.hex(hash.of(256,get(w,0),get(w,1)),32)
+  k:=ffi_free(get(w,0))
+  ^h
+}
+f/copy_tree(from:S,to:S)>B/io,fs{
+  ok:=sys.mkdirs(to)
+  %d~["LICENSE","README.md"]{
+    ?sys.copy_file(sys.join(from,d),sys.join(to,d))==false{^false}
+  }
+  %d~["src","std","tools"]{
+    ?sys.copy_tree(sys.join(from,d),sys.join(to,d))==false{^false}
+  }
+  ok=sys.mkdirs(sys.join(to,"target/debug"))
+  ^sys.copy_file(sys.join(from,"target/debug/lyn"),sys.join(to,"target/debug/lyn"))
+}
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  root:=str_slice(me,0,str_find(me,"/target/"))
+  d:=sys.own_tmp("seed_same")
+  a:=sys.join(d,"a")
+  b:=sys.join(d,"bbbbbbbb")
+  bad:=0
+  ?copy_tree(root,a)==false or copy_tree(root,b)==false{
+    print("could not copy the checkout")
+    gone:=sys.remove_tree(d)
+    exit(1)
+  }
+  sa:=sys.join(d,"seed_a")
+  sb:=sys.join(d,"seed_b")
+  ra:=proc.run([sys.join(a,"target/debug/lyn"),"seed",sa],["LYN_ROOT=",str_concat("PATH=",env_get("PATH"))],"",60000)
+  rb:=proc.run([sys.join(b,"target/debug/lyn"),"seed",sb],["LYN_ROOT=",str_concat("PATH=",env_get("PATH"))],"",60000)
+  ?get(ra,0)!="0" or get(rb,0)!="0"{
+    print(str_join(["seed failed",get(ra,1),get(rb,1)],"\n"))
+    bad=1
+  }
+  ?digest(sa)!=digest(sb){
+    print("seed: the two files differ")
+    bad=1
+  }
+  src:="m/p\ni/g\nf/main()>U/io{\n  print(g.hi())\n}\n"
+  mod:="m/g\n.f/hi()>S{\n  ^\"hi\"\n}\n"
+  fa:=sys.join(a,"p.lyn")
+  fb:=sys.join(b,"p.lyn")
+  w:=write_file(fa,src)
+  w=write_file(sys.join(a,"g.lyn"),mod)
+  w=write_file(fb,src)
+  w=write_file(sys.join(b,"g.lyn"),mod)
+  oa:=sys.join(d,"aot_a")
+  ob:=sys.join(d,"aot_b")
+  aa:=proc.run([me,"--aot",fa,"-o",oa],[],"",20000)
+  ab:=proc.run([me,"--aot",fb,"-o",ob],[],"",20000)
+  ?get(aa,0)!="0" or get(ab,0)!="0"{
+    print(str_join(["aot failed",get(aa,1),get(ab,1)],"\n"))
+    bad=1
+  }
+  ?digest(oa)!=digest(ob){
+    print("aot: the two files differ")
+    bad=1
+  }
+  run:=proc.run([oa],[],"",5000)
+  ?str_contains(get(run,1),"hi")==false{
+    print(str_concat("aot run: ",get(run,1)))
+    bad=1
+  }
+  errp:=sys.join(a,"err.lyn")
+  w=write_file(errp,"m/err\nf/main()>U/io{\n  print(1/0)\n}\n")
+  oe:=sys.join(d,"aot_err")
+  ae:=proc.run([me,"--aot",errp,"-o",oe],[],"",20000)
+  er:=proc.run([oe],[],"",5000)
+  ?get(ae,0)!="0" or str_contains(get(er,1),"division by zero")==false or str_contains(get(er,1),"err.lyn")==false{
+    print(str_join(["aot error",get(ae,1),get(er,1)],"\n"))
+    bad=1
+  }
+  gone:=sys.remove_tree(d)
+  ?bad==0{print("ok")}:{exit(1)}
+}

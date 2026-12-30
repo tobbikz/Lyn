@@ -1,0 +1,79 @@
+m/examples
+
+/// One example for each command of tools/cmd (#1033). lyn help COMMAND prints it.
+/// A command with no row is left out: lyn qa does not fail for that. The examples are harmless and stay in the folder they run in.
+
+.f/line(name:S)>S{
+  %row~rows(){
+    p:=str_split(row,"\t")
+    ?get(p,0)==name{^get(p,1)}
+  }
+  ^""
+}
+.f/rows()>L[S]{
+  ^[
+    "affected\tlyn affected hello.lyn",
+    "answer\tlyn answer hello.lyn hello.lyn",
+    "as\tlyn as -o as.out tiny.S",
+    "basename\tlyn basename /tmp/a/b",
+    "bench\tlyn bench 1 --dir emptybench",
+    "build\tlyn build help-build-out",
+    "cat\tlyn cat a.txt",
+    "clear\tlyn clear",
+    "cmp\tlyn cmp a.txt b.txt",
+    "contract\tlyn contract old.contract new.contract hello.lyn",
+    "cover\tlyn cover hello.lyn",
+    "cp\tlyn cp a.txt c.txt",
+    "date\tlyn date +%Y",
+    "debate\tlyn debate hello.lyn",
+    "dirname\tlyn dirname /tmp/a/b",
+    "doc\tlyn doc sys",
+    "doctor\tlyn doctor",
+    "du\tlyn du a.txt",
+    "echo\tlyn echo hi",
+    "env\tlyn env -i",
+    "find\tlyn find . -name a.txt -maxdepth 1",
+    "fix\tlyn fix -n hello.lyn",
+    "fmt\tlyn fmt --check hello.lyn",
+    "forget\tlyn forget forget.lyn a.txt hi",
+    "grep\tlyn grep hi a.txt",
+    "gui\tlyn gui --stop gui-none",
+    "head\tlyn head -n 1 a.txt",
+    "help\tlyn help cat",
+    "install\tlyn install prefix",
+    "lint\tlyn lint hello.lyn",
+    "ls\tlyn ls",
+    "mkdir\tlyn mkdir d",
+    "mutate\tlyn mutate hello.lyn hello_test.lyn",
+    "mv\tlyn mv c.txt d.txt",
+    "new\tlyn new proj",
+    "pocket\tlyn pocket hello.lyn",
+    "printf\tlyn printf hi",
+    "profcmp\tlyn profcmp hello.lyn hello.lyn",
+    "pwd\tlyn pwd",
+    "reach\tlyn reach hello.lyn",
+    "rigor\tlyn rigor pr.md issue.md",
+    "rm\tlyn rm -f gone.txt",
+    "sabotage\tlyn sabotage 1 -k t.lyn -t 5 t.lyn",
+    "seed\tlyn seed seed.out",
+    "seq\tlyn seq 3",
+    "sh\tlyn sh -c true",
+    "shrink\tlyn shrink hello.lyn",
+    "sleep\tlyn sleep 0",
+    "sort\tlyn sort a.txt",
+    "stty\tlyn stty size",
+    "tail\tlyn tail -n 1 a.txt",
+    "tee\tlyn tee out.txt",
+    "touch\tlyn touch t.txt",
+    "tput\tlyn tput cols",
+    "tree\tlyn tree",
+    "try\tlyn try 1+1",
+    "uniq\tlyn uniq a.txt",
+    "unpack\tlyn unpack -C unpacked a.tar",
+    "vaccine\tlyn vaccine fail.lyn vac.lyn",
+    "vote\tlyn vote hello.lyn",
+    "wc\tlyn wc -l a.txt",
+    "which\tlyn which ls",
+    "words\tlyn words --list hello.lyn"
+  ]
+}
