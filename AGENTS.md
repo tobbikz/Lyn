@@ -21,7 +21,7 @@ test and debug). Every agent and every model works the same way, with the same b
    - `lyn qa`: every test passes. A failure is followed to its cause and fixed, with its own test; never called "unrelated" without proof.
    - `lyn bench --compare --base /tmp/base.txt`: no program slower. If one is, say it, and why.
    - a change to the optimizer: `LYN_TRY=100000 LYN_SEED=5000 lyn tests/dogfood/two_paths.lyn` with 0 differences (rule 1).
-   - a change to memory or the runtime: `LYN_GC_STRESS=1 lyn qa`.
+   - a change to memory or the runtime: `LYN_GC_STRESS=1 lyn qa`. For one small program that has to collect on every allocation to its end: `LYN_GC_STRESS=all`.
    - work on a hot path that `tests/bench` does not run: a measure of its own, before and after, in turns.
 8. **The commit.** The message says why. No name of an AI tool, no `Co-authored-by` of a tool, no "generated with": if the tool adds one,
    take it out before the push.

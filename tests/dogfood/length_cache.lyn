@@ -8,6 +8,8 @@
 // it cost its whole length once other texts had been measured. Now the time of a slice does not depend on the length of the text,
 // and the length is still right for texts that grow, many long texts, and texts made after a collection.
 m/length_cache
+i/sys
+i/proc
 f/run(s:S,n:I,small:I)>I{
   t:=0
   i:=0
@@ -48,15 +50,40 @@ f/yes(b:B)>S{
   ?b{^"true"}
   ^"false"
 }
-f/main()>U/io{
+f/times()>U/io{
   one:=big(104858)
   sixteen:=big(16*104858)
   %sm~[4,0]{
     a:=took(one,sm)
     b:=took(sixteen,sm)
+    /// #1200: both take about 1 ms, and another program at work can make one of them longer. The best of more turns; a slice that costs the whole length stays slow in all of them
+    k:=0
+    @b>2*a+2 and k<5{
+      x:=took(one,sm)
+      y:=took(sixteen,sm)
+      ?x<a{a=x}
+      ?y<b{b=y}
+      k=k+1
+    }
     what:="nothing"
     ?sm>0{what="4 texts of 42 bytes"}
     print(str_join(["slices of 1 MB and 16 MB with ",what," between them: 16 MB within 2x of 1 MB: ",yes(b<=2*a+2)],""))
+  }
+}
+f/main()>U/io,fs{
+  ?len(args())>0{times() exit(0)}
+  how:=env_get("LYN_GC_STRESS")
+  ?how=="" or how=="0"{times()}:{
+    /// #1200: a collection of the stress inside one measure is longer than the measure. The times are taken without it, and the slices are still made here
+    one:=big(104858)
+    %sm~[4,0]{r:=run(one,2000,sm)}
+    root:=env_get("LYN_ROOT")
+    ?root==""{root=env_get("PWD")}
+    self:=sys.join(root,"tests/dogfood/length_cache.lyn")
+    ?file_exists(self)==false{self="length_cache.lyn"}
+    got:=proc.run([sys.full("/proc/self/exe"),self,"times"],["LYN_GC_STRESS=0"],"",30000)
+    ?get(got,0)!="0"{print(str_join(got,"|"))}
+    print(str_trim(get(got,1)))
   }
   /// a text that grows by one letter: each length is measured and the slice at its end read, with other long texts measured between
   g:=big(200)
