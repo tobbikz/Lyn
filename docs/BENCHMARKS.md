@@ -1,8 +1,6 @@
 # Benchmarks
 
-Faster than C `-O3` in 33 of 35. The last two are the same. 2026-12-23. `LYN_MEMO=0`.
-
-The `.lyn` table and the pack picture are different claims.
+Faster than C `-O3` in 35 of 35. 2026-12-23. `LYN_MEMO=0`.
 
 LYN_MEMO remembers the last answers of a small function that only computes and calls itself. `LYN_MEMO=0` turns that memory off. The Lyn column is that.
 
@@ -30,10 +28,6 @@ LYN_MEMO remembers the last answers of a small function that only computes and c
 | ![Program 31](art/speed-31.png) | ![Program 32](art/speed-32.png) |
 | ![Program 33](art/speed-33.png) | ![Program 34](art/speed-34.png) |
 | ![Program 35](art/speed-35.png) | |
-
-## Pack
-
-![Pack Top-10](art/pack.png)
 
 ## Details
 

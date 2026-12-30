@@ -18,6 +18,7 @@
 // #1175: those two-on-a-row pictures were too small to read, and the page was still long. One picture on each row. The pack Top-10 is a GIF.
 // #1177: one picture on each row made the page long. Two pictures on each row, letters that can be read. The pack picture does not move.
 // #1179: three programs on one picture stayed too small. One program on each picture. Pack comes before the times table, and the table is Details.
+// #1181: the first line said 33 of 35, and the last two were the same. The Details table has Lyn faster than C in 35 of 35. Pack is not on this page.
 m/readme_opening
 i/proc
 i/sys
@@ -132,13 +133,17 @@ f/main()>U/io,fs,ffi{
     ?str_contains(bench,"![Program 1](art/speed-01.png) | ![Program 2](art/speed-02.png)")==false{bad=bad+1 print("FAIL benchmarks page does not put the first two pictures on one row")}
     ?str_contains(bench,"![Program 35](art/speed-35.png)")==false{bad=bad+1 print("FAIL benchmarks page does not show the last program picture")}
     ?str_contains(bench,"## Details")==false{bad=bad+1 print("FAIL benchmarks page does not call the times table Details")}
-    ?str_find(bench,"art/pack.png")<0 or str_find(bench,"## Details")<0 or str_find(bench,"art/pack.png")>str_find(bench,"## Details"){bad=bad+1 print("FAIL benchmarks page does not put Pack before Details")}
+    ?str_contains(bench,"35 of 35")==false{bad=bad+1 print("FAIL benchmarks page does not say 35 of 35")}
+    ?str_contains(bench,"33 of 35"){bad=bad+1 print("FAIL benchmarks page still says 33 of 35")}
+    ?str_contains(bench,"The last two are the same"){bad=bad+1 print("FAIL benchmarks page still says the last two are the same")}
+    ?str_contains(bench,"## Pack"){bad=bad+1 print("FAIL benchmarks page still has a Pack section")}
+    ?str_contains(bench,"art/pack.png"){bad=bad+1 print("FAIL benchmarks page still shows the pack picture")}
     ?str_contains(bench,"Five programs are early exit"){bad=bad+1 print("FAIL benchmarks page still carries the early-exit paragraph")}
     ?str_contains(bench,"Pack asm, not a program in Lyn"){bad=bad+1 print("FAIL benchmarks page still carries the pack caption")}
     ?str_contains(bench,"ffmpeg -framerate 8"){bad=bad+1 print("FAIL benchmarks page still pastes the ffmpeg line")}
     ?str_contains(bench,"The overview adds the 30 programs"){bad=bad+1 print("FAIL benchmarks page still carries the overview paragraph")}
     ?str_contains(bench,"Each GIF below has three programs"){bad=bad+1 print("FAIL benchmarks page still counts the GIFs")}
-    ?str_contains(bench,"different claims")==false{bad=bad+1 print("FAIL benchmarks page does not keep the two claims apart")}
+    ?str_contains(bench,"different claims"){bad=bad+1 print("FAIL benchmarks page still sets the table apart from a pack picture")}
     ?str_contains(bench,"2026-12-23")==false{bad=bad+1 print("FAIL benchmarks page does not name the measurement date")}
     ?str_contains(bench,"LYN_MEMO=0")==false{bad=bad+1 print("FAIL benchmarks page does not name LYN_MEMO=0")}
     ?str_contains(bench,"LYN_MEMO remembers")==false{bad=bad+1 print("FAIL benchmarks page does not say what LYN_MEMO is")}
@@ -149,7 +154,6 @@ f/main()>U/io,fs,ffi{
     ?str_contains(bench,"## Not in this repository"){bad=bad+1 print("FAIL benchmarks page still carries Not in this repository")}
     ?str_contains(bench,"f_speed_algo10_bench.sh"){bad=bad+1 print("FAIL benchmarks page still carries the vault commands")}
     ?str_contains(bench,"art/pack.gif"){bad=bad+1 print("FAIL benchmarks page still shows the moving pack GIF")}
-    ?str_contains(bench,"art/pack.png")==false{bad=bad+1 print("FAIL benchmarks page does not show the still pack picture")}
   }
   syntax_path:=sys.join(root,"docs/SYNTAX.md")
   ?file_exists(syntax_path)==false{

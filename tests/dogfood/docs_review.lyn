@@ -1,5 +1,5 @@
 // expect: docs review: 0 missing
-// #1142 #1143 #1145 #1146 #1148 #1151 #1152 #1153 #1167 #1169 #1171 #1173 #1175 #1177 #1179: the documentation of the README review is on the page, and the root has no a1.lyn.
+// #1142 #1143 #1145 #1146 #1148 #1151 #1152 #1153 #1167 #1169 #1171 #1173 #1175 #1177 #1179 #1181: the documentation of the README review is on the page, and the root has no a1.lyn.
 m/docs_review
 i/sys
 
@@ -44,6 +44,11 @@ f/main()>U/io,fs{
   bad=need(page(root,"docs/BENCHMARKS.md"),"art/speed-01.png",bad)
   bad=need(page(root,"docs/BENCHMARKS.md"),"art/speed-35.png",bad)
   bad=need(page(root,"docs/BENCHMARKS.md"),"## Details",bad)
+  bad=need(page(root,"docs/BENCHMARKS.md"),"35 of 35",bad)
+  ?str_contains(page(root,"docs/BENCHMARKS.md"),"33 of 35"){bad=bad+1 print("benchmarks page still says 33 of 35")}
+  ?str_contains(page(root,"docs/BENCHMARKS.md"),"The last two are the same"){bad=bad+1 print("benchmarks page still says the last two are the same")}
+  ?str_contains(page(root,"docs/BENCHMARKS.md"),"## Pack"){bad=bad+1 print("benchmarks page still has a Pack section")}
+  ?str_contains(page(root,"docs/BENCHMARKS.md"),"art/pack.png"){bad=bad+1 print("benchmarks page still shows the pack picture")}
   bad=need(page(root,"docs/start/README.md"),"940e2844b6640f7bbbc9b03b1e614ae72804e0d8abda6418bd4017d78d5db606",bad)
   bad=need(page(root,"docs/start/README.md"),"## Linux",bad)
   bad=need(page(root,"docs/start/README.md"),"## Windows",bad)
@@ -62,7 +67,6 @@ f/main()>U/io,fs{
   bad=need(syntax,".f/pane",bad)
   bad=need(page(root,"docs/BENCHMARKS.md"),"LYN_MEMO=0",bad)
   bad=need(page(root,"docs/BENCHMARKS.md"),"LYN_MEMO remembers",bad)
-  bad=need(page(root,"docs/BENCHMARKS.md"),"art/pack.png",bad)
   ?str_contains(page(root,"docs/BENCHMARKS.md"),"Five programs are early exit"){bad=bad+1 print("benchmarks page still carries the early-exit paragraph")}
   ?str_contains(page(root,"docs/BENCHMARKS.md"),"Pack asm, not a program in Lyn"){bad=bad+1 print("benchmarks page still carries the pack caption")}
   ?file_exists(sys.join(root,"a1.lyn")){bad=bad+1 print("missing move of a1.lyn")}
@@ -84,9 +88,9 @@ f/main()>U/io,fs{
   bad=need(prof,"#725",bad)
   bad=need(prof,"#714",bad)
   bench:=page(root,"docs/BENCHMARKS.md")
-  bad=need(bench,"art/pack.png",bad)
   bad=need(bench,"## Details",bad)
-  ?str_find(bench,"art/pack.png")>str_find(bench,"## Details"){bad=bad+1 print("benchmarks page puts Details before Pack")}
+  bad=need(bench,"35 of 35",bad)
+  ?str_contains(bench,"art/pack.png"){bad=bad+1 print("benchmarks page still shows the pack picture")}
   ?str_contains(bench,"art/pack.gif"){bad=bad+1 print("benchmarks page still shows the moving pack GIF")}
   ?str_contains(bench,"## Not in this repository"){bad=bad+1 print("benchmarks page still carries Not in this repository")}
   ?str_contains(bench,"Where Lyn does not win"){bad=bad+1 print("benchmarks page still carries Where Lyn does not win")}
