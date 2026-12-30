@@ -40,8 +40,8 @@ f/main()>U/io,fs{
   ?str_contains(syntax,"/tmp/none"){bad=bad+1 print("missing epistemic refusal")}
   bad=need(readme,"## What a clone can run",bad)
   bad=need(readme,"## Not in this repository",bad)
-  bad=need(readme,"940e2844b6640f7bbbc9b03b1e614ae72804e0d8abda6418bd4017d78d5db606",bad)
-  bad=need(readme,"was not checked again here",bad)
+  bad=need(page(root,"docs/start/README.md"),"940e2844b6640f7bbbc9b03b1e614ae72804e0d8abda6418bd4017d78d5db606",bad)
+  bad=need(page(root,"docs/start/README.md"),"was not checked again here",bad)
   bad=need(readme,"examples/harness_ping.json",bad)
   bad=need(readme,"does not reject a patch that adds an effect",bad)
   bad=need(page(root,"docs/art/README.md"),"E340",bad)

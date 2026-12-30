@@ -7,6 +7,7 @@
 // Core and Limits sat on the first screen. They belong in docs/core/README.md and docs/limits/README.md, and the glossary points there.
 // The marks paragraph, the release line, and the Try it block sat on the first screen. The start block is lyn new.
 // The start commands and the demo notes sat open on the first screen.
+// Start and Install sat on the README. They belong in docs/start/README.md, and the glossary points there.
 m/readme_opening
 i/proc
 i/sys
@@ -24,9 +25,9 @@ f/digit_percent(s:S)>I{
   ^k
 }
 
-/// The text before the Install section is the first screen.
+/// The text before Compile & run is the first screen.
 f/first_screen(s:S)>S{
-  k:=str_find(s,"\n## Install")
+  k:=str_find(s,"\n## Compile")
   ?k<0{^s}
   ^str_slice(s,0,k)
 }
@@ -50,9 +51,9 @@ f/main()>U/io,fs,ffi{
   ?str_contains(screen,"The marks are one part"){bad=bad+1 print("FAIL opening still explains the marks")}
   ?str_contains(screen,"There is no such promise yet"){bad=bad+1 print("FAIL opening still carries the release line")}
   ?str_contains(screen,"**Try it"){bad=bad+1 print("FAIL opening still carries the Try it block")}
-  ?str_contains(screen,"lyn new hello")==false{bad=bad+1 print("FAIL opening does not create a project")}
-  ?str_contains(screen,"hello, world")==false{bad=bad+1 print("FAIL opening does not paste what the new project printed")}
-  ?str_contains(screen,"<details>")==false{bad=bad+1 print("FAIL opening does not hide the start commands")}
+  ?str_contains(readme,"lyn new hello"){bad=bad+1 print("FAIL README still carries the start commands")}
+  ?str_contains(readme,"## Install (easy)"){bad=bad+1 print("FAIL README still carries Install")}
+  ?str_contains(screen,"docs/start/README.md")==false{bad=bad+1 print("FAIL glossary does not link the start page")}
   ?str_contains(screen,"Copy this block."){bad=bad+1 print("FAIL opening still shows the copy sentence")}
   ?str_contains(screen,"types three commands"){bad=bad+1 print("FAIL opening still explains the demo")}
   ?str_contains(screen,"No Lyn yet?"){bad=bad+1 print("FAIL opening still carries the install sentence")}
@@ -66,6 +67,16 @@ f/main()>U/io,fs,ffi{
   ?str_contains(screen,"std/README.md")==false{bad=bad+1 print("FAIL glossary does not link the library page")}
   ?str_contains(screen,"docs/art/README.md")==false{bad=bad+1 print("FAIL glossary does not link the art page")}
   ?str_contains(screen,"docs/PROFILES.md")==false{bad=bad+1 print("FAIL glossary does not link the profiles page")}
+  start_path:=sys.join(root,"docs/start/README.md")
+  ?file_exists(start_path)==false{
+    bad=bad+1 print("FAIL docs/start/README.md is missing")
+  }:{
+    start:=read_file(start_path)
+    ?str_contains(start,"lyn new hello")==false{bad=bad+1 print("FAIL start page does not create a project")}
+    ?str_contains(start,"hello, world")==false{bad=bad+1 print("FAIL start page does not paste what the new project printed")}
+    ?str_contains(start,"## Install (easy)")==false{bad=bad+1 print("FAIL start page does not carry Install")}
+    ?str_contains(start,"940e2844b6640f7bbbc9b03b1e614ae72804e0d8abda6418bd4017d78d5db606")==false{bad=bad+1 print("FAIL start page does not carry the release hash")}
+  }
   core_path:=sys.join(root,"docs/core/README.md")
   ?file_exists(core_path)==false{
     bad=bad+1 print("FAIL docs/core/README.md is missing")
