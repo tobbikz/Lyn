@@ -98,8 +98,8 @@ f/letter(k:S,fold:B)>L[I]/io{
   b:=str_upper(k)
   ?a==b{^plain(k)}
   ?str_len(a)==1{
-    x:=str_code(a,0)/8
-    y:=str_code(b,0)/8
+    x:=str_packed(a,0)/8
+    y:=str_packed(b,0)/8
     ^bytes([x,x,y,y],false)
   }
   ^either(plain(a),plain(b))
@@ -452,8 +452,8 @@ f/set(h:I)>L[I]/io{
           r=skip(h,last)
         }
       }}}
-      a:=str_code(k,0)/8
-      b:=str_code(last,0)/8
+      a:=str_packed(k,0)/8
+      b:=str_packed(last,0)/8
       ?b<a{^wrong(h,"a range in [ ] is the other way round")}
       ?b<128{
         low=push(push(low,a),b)
@@ -461,8 +461,8 @@ f/set(h:I)>L[I]/io{
           /// the same letters in the other case
           @a<=b{
             u:=str_chr(a)
-            v:=str_code(str_lower(u),0)/8
-            w:=str_code(str_upper(u),0)/8
+            v:=str_packed(str_lower(u),0)/8
+            w:=str_packed(str_upper(u),0)/8
             low=push(push(push(push(low,v),v),w),w)
             a=a+1
           }

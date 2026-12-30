@@ -44,7 +44,7 @@ f/one(g:I,w0:W,f:S,deep:I)>W/io{
   q:=str_concat(f,".")
   o:=rnd(g,48)
   /// a letter goes by its number; the digits of a number bring nothing
-  ?o==41{^add(w,j([" ",t,"=str_chr(str_code(str_concat(",x,",\"a\"),0))"]),str_concat(q,t),[str_concat(q,x)])}
+  ?o==41{^add(w,j([" ",t,"=str_chr(str_packed(str_concat(",x,",\"a\"),0))"]),str_concat(q,t),[str_concat(q,x)])}
   /// a Result: what its Ok has and what its Err has are two things, also after `?`, that is in up and in more
   ?o==42{^add(w,j([" r=Ok(",x,")"]),str_concat(q,"rk"),[str_concat(q,x)])}
   ?o==43{^add(w,j([" r=Err(",x,")"]),str_concat(q,"re"),[str_concat(q,x)])}
@@ -151,7 +151,7 @@ f/may(gives:L[S])>B{
   }
   ^map_or(hot,"PLACE",false)==true
 }
-f/head(good:S)>S{^j(["m/a\nr/P{x:S y:S}\nf/P.both(self:P)>S{^str_concat(self.x,self.y)}\nf/give(h:Fn,x:S)>S{^h(x)}\nf/first(s:S)>I{^str_code(s,0)}\nf/net_like()>L[S]/io,fs{^[\"1\",read_file(\"/etc/hostname\")]}\nf/up(r:Result[S,S])>Result[S,S]{\n v:=r?\n ^Ok(v)\n}\nf/more(r:Result[S,S],s:S)>Result[S,S]{^Ok(str_concat(r?,s))}\n",good])}
+f/head(good:S)>S{^j(["m/a\nr/P{x:S y:S}\nf/P.both(self:P)>S{^str_concat(self.x,self.y)}\nf/give(h:Fn,x:S)>S{^h(x)}\nf/first(s:S)>I{^str_packed(s,0)}\nf/net_like()>L[S]/io,fs{^[\"1\",read_file(\"/etc/hostname\")]}\nf/up(r:Result[S,S])>Result[S,S]{\n v:=r?\n ^Ok(v)\n}\nf/more(r:Result[S,S],s:S)>Result[S,S]{^Ok(str_concat(r?,s))}\n",good])}
 f/real(text:S)>S{
   s:=str_replace(str_replace(str_replace(text,"OUT(","same("),"GOOD(","read_file("),"PLACE6(","write_file(")
   s=str_replace(str_replace(s,"PLACE7(","sql_eval("),"PLACE8(","sh_eval(")

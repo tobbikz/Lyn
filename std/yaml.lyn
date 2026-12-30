@@ -17,7 +17,7 @@ r/P{i:I v:S e:S an:M g:I tg:M}
 
 f/ch(s:S,i:I)>I{
   ?i<0 or i>=str_len(s){^0}
-  ^str_code(s,i)/8
+  ^str_packed(s,i)/8
 }
 f/sp(c:I)>B{^c==32 or c==9}
 /// a space, a tab, the end of a line or of the text
@@ -87,7 +87,7 @@ f/lead(s:S,i:I)>I{
 }
 f/rtrim(t:S)>S{
   e:=str_len(t)
-  @e>0 and sp(str_code(t,e-1)/8){e=e-1}
+  @e>0 and sp(str_packed(t,e-1)/8){e=e-1}
   ^str_slice(t,0,e)
 }
 f/lines(n:I)>S{
@@ -106,7 +106,7 @@ f/unprintable(s:S)>I{
   i:=0
   n:=str_len(s)
   @i<n{
-    c:=str_code(s,i)
+    c:=str_packed(s,i)
     cp:=c/8
     w:=c-c/8*8
     bad:=w<1 or (cp==65533 and w==1)
@@ -129,7 +129,7 @@ f/digits(t:S,a:I,b:I,base:I)>B{
   ?a>=b{^false}
   k:=a
   @k<b{
-    c:=str_code(t,k)/8
+    c:=str_packed(t,k)/8
     d:=0-1
     ?c>=48 and c<=57{d=c-48}
     ?c>=97 and c<=102{d=c-87}
@@ -144,7 +144,7 @@ f/whole(t:S,a:I,base:I)>L{
   v:=0
   k:=a
   @k<str_len(t){
-    c:=str_code(t,k)/8
+    c:=str_packed(t,k)/8
     d:=c-48
     ?c>=97{d=c-87}:{?c>=65 and c<=70{d=c-55}}
     ?v>(9223372036854775807-d)/base{^[0,false]}

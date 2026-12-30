@@ -56,7 +56,7 @@ f/words(t:S)>L[L]{
 }
 f/letter(c:S)>B{
   ?c==""{^false}
-  k:=str_code(c,0)/8
+  k:=str_packed(c,0)/8
   ^k>=128 or c=="_" or (k>=48 and k<=57) or (k>=65 and k<=90) or (k>=97 and k<=122)
 }
 /// where the ( at a opens is closed: the one after it, len when it is not
@@ -116,7 +116,7 @@ f/kind_of(names:L[S],types:L[S],name:S)>S{
 }
 /// the language: these only give something, and a line that drops it does nothing
 f/pure(name:S)>B{
-  ^str_contains(" str_len str_concat str_slice str_find str_contains str_split str_join str_trim str_lower str_upper str_int str_code str_replace len get push list_slice txt_len txt_slice abs min max ",str_join([" ",name," "],""))
+  ^str_contains(" str_len str_concat str_slice str_find str_contains str_split str_join str_trim str_lower str_upper str_int str_packed str_replace len get push list_slice txt_len txt_slice abs min max ",str_join([" ",name," "],""))
 }
 /// one thing to say, with its line first so that they can be put in order
 f/say(file:S,line:I,what:S,text:S)>S{^str_join([str_int(line),"\t",str_join([file,str_int(line),what,text]," ")],"")}

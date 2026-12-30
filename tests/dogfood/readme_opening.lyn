@@ -28,8 +28,8 @@ f/digit_percent(s:S)>I{
   k:=0
   i:=1
   @i<str_len(s){
-    ?str_code(s,i)==37{
-      c:=str_code(s,i-1)
+    ?str_packed(s,i)==37{
+      c:=str_packed(s,i-1)
       ?c>=48 and c<=57{k=k+1}
     }
     i=i+1

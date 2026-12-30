@@ -4,7 +4,7 @@ The times below are from `lyn bench`. C is `gcc -O3`. Rust is `rustc -C opt-leve
 
 Faster than C `-O3` in 35 of 35. 2026-12-23. `LYN_MEMO=0`.
 
-LYN_MEMO remembers the last answers of a small function that only computes and calls itself. `LYN_MEMO=0` turns that memory off. The Lyn column is that.
+LYN_MEMO remembers the last answers of a small function that only computes and calls itself. `LYN_MEMO=0` turns that memory off. The Lyn column is that. A row can still be faster than C because the optimizer asks less. Each row with Lyn / C below 0.10 is marked work avoided.
 
 ## Performance
 
@@ -40,11 +40,11 @@ LYN_MEMO remembers the last answers of a small function that only computes and c
 
 | Program | Lyn | C | Rust |
 |---|---|---|---|
-| 100 million `x * 0.5 + 1.25` | 0.8 ms | 183.8 ms | 177.9 ms |
-| `fib(38)`: recursion | 1.0 ms | 64.8 ms | 119.5 ms |
-| count pairs `i < j`, 20,000 x 10,000 | 1.1 ms | 68.0 ms | 43.6 ms |
-| `ack(2, 300)`, 400 times: recursion | 1.3 ms | 30.3 ms | 1.5 ms |
-| random numbers (multiply, add, 31 bits) | 9.5 ms | 129.2 ms | 64.1 ms |
+| 100 million `x * 0.5 + 1.25` (work avoided) | 0.8 ms | 183.8 ms | 177.9 ms |
+| `fib(38)`: recursion (work avoided) | 1.0 ms | 64.8 ms | 119.5 ms |
+| count pairs `i < j`, 20,000 x 10,000 (work avoided) | 1.1 ms | 68.0 ms | 43.6 ms |
+| `ack(2, 300)`, 400 times: recursion (work avoided) | 1.3 ms | 30.3 ms | 1.5 ms |
+| random numbers (multiply, add, 31 bits) (work avoided) | 9.5 ms | 129.2 ms | 64.1 ms |
 | build a text of 400,000 letters, two at a time, 20 times | 1.1 ms | 10.1 ms | 3.8 ms |
 | go over a list of 100,000 records, 300 times | 9.0 ms | 49.6 ms | 41.5 ms |
 | primes by division | 28.5 ms | 97.1 ms | 63.7 ms |
@@ -75,3 +75,5 @@ LYN_MEMO remembers the last answers of a small function that only computes and c
 | sum of the digits of 5 million numbers | 20.2 ms | 23.5 ms | 27.3 ms |
 | 30 million `x * (1 - x) * 3.9` | 82.3 ms | 85.2 ms | 85.3 ms |
 | a record that gets another one, 5 million times | 10.2 ms | 10.4 ms | 12.8 ms |
+
+`fib(38)` with `LYN_MEMO=0` is short because `src/host/x86_64/opt.S` writes the call into itself. `odeep` is set at line 19143, `oinl` starts at line 3164, and a call already asked with the same arguments is reused at line 2241. `tests/bench/fib.lyn` with `LYN_MEMO=0` printed `39088169`. Seven runs, median 5.7 ms of wall time. With `LYN_OPT=0` it printed the same answer, and five runs had median 2385.1 ms.

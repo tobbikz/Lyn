@@ -2,7 +2,7 @@ m/calls_with_texts
 /// functions of a text or a record, called in a loop: they are written there
 r/P{x:I y:I}
 f/colour(s:S,i:I)>I{
-  c:=str_code(s,i)/8
+  c:=str_packed(s,i)/8
   ?c<48{^1}
   ?c<58{^2}
   ?c<97{
@@ -13,7 +13,7 @@ f/colour(s:S,i:I)>I{
 }
 f/word(s:S,i:I)>S{
   j:=i
-  @j<str_len(s) and str_code(s,j)/8!=32{j=j+1}
+  @j<str_len(s) and str_packed(s,j)/8!=32{j=j+1}
   ^str_slice(s,i,j)
 }
 f/near(p:P,q:P)>B{^dist(p,q)<200}

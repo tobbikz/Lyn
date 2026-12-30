@@ -24,7 +24,7 @@ f/hexv(s:S)>I/io{
   i:=0
   n:=str_len(s)
   @i<n{
-    c:=str_code(s,i)/8
+    c:=str_packed(s,i)/8
     ?c>=48 and c<=57{v=v*16+c-48}
     ?c>=65 and c<=70{v=v*16+c-55}
     ?c>=97 and c<=102{v=v*16+c-87}
@@ -313,7 +313,7 @@ f/cps_of(s:S)>L[I]{
   out:=[]
   i:=0
   @i<str_len(s){
-    c:=str_code(s,i)
+    c:=str_packed(s,i)
     out=push(out,c/8)
     w:=c-c/8*8
     ?w<1{w=1}

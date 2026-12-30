@@ -31,7 +31,7 @@
  *   mem_nth(ptr, n, byte, k) > I             offset after the k-th one
  *   mem_lex(ptr, n, out, words)              a class per byte, for colouring code
  *   str_chr(codepoint) > S
- *   str_code(s, i) > I      character at byte i: codepoint * 8 + bytes, 0 at the end
+ *   str_packed(s, i) > I      character at byte i: codepoint * 8 + bytes, 0 at the end
  */
 	.section	.note.GNU-stack,"",@progbits
 	.set	S_CLIP, 8
@@ -1580,8 +1580,8 @@ rs_utf8:
 	ret
 	.size	rs_utf8, .-rs_utf8
 
-	.globl	h_str_code
-h_str_code:
+	.globl	h_str_packed
+h_str_packed:
 	subq	$24, %rsp
 	leaq	r_si(%rip), %rdi
 	movq	%rsp, %rsi
@@ -2262,4 +2262,4 @@ r_size:	.string	"E517: drawing: size out of range"
 n_\x:	.string	"\x"
 	.endr
 	.endm
-	NAMES	px_scale, px_new, px_free, px_sync, px_save, px_copy, px_fade, px_line, px_at, name_id, name_of, mem_ints, mem_count, mem_nth, mem_words, mem_lex, px_data, px_clip, px_box, px_ring, px_text, px_glyph, ol_new, ol_line, ol_quad, ol_mask, mem_be, mem_le, mem_put_be, mem_put_le, str_code, str_chr
+	NAMES	px_scale, px_new, px_free, px_sync, px_save, px_copy, px_fade, px_line, px_at, name_id, name_of, mem_ints, mem_count, mem_nth, mem_words, mem_lex, px_data, px_clip, px_box, px_ring, px_text, px_glyph, ol_new, ol_line, ol_quad, ol_mask, mem_be, mem_le, mem_put_be, mem_put_le, str_packed, str_chr

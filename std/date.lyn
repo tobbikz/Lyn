@@ -51,7 +51,7 @@ f/digits(s:S)>I{
   v:=0
   i:=0
   @i<str_len(s){
-    d:=str_code(s,i)/8-48
+    d:=str_packed(s,i)/8-48
     ?d<0 or d>9{^0-1}
     v=v*10+d
     i=i+1

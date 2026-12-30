@@ -2391,7 +2391,7 @@ f/put_names(a:I,b:I,total:I,base:I,text_end:I,off:I,data:I,data_end:I,at:I)>L[I]
   %w~words{
     j:=0
     @j<str_len(w){
-      x=ffi_put(shstr,shlen,1,str_code(w,j)/8)
+      x=ffi_put(shstr,shlen,1,str_packed(w,j)/8)
       shlen=shlen+1
       j=j+1
     }

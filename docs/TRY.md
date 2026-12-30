@@ -18,11 +18,11 @@
 A piece needs no `m/`, `i/`, `main`, effects or `print`. Lines that begin with `f/`, `r/`, `e/` or `i/` go on top and the rest into `main`. A module that is called and not imported is imported. A piece that fails does not stop the next.
 
 ```bash
-lyn try 'str_code("a",0)/8' 'num.int_or("42",0)' 'list_sort(["b","a"])' 'append([1],2)'
+lyn try 'str_packed("a",0)/8' 'num.int_or("42",0)' 'list_sort(["b","a"])' 'append([1],2)'
 ```
 
 ```text
-[1] str_code("a",0)/8
+[1] str_packed("a",0)/8
   97
 [2] num.int_or("42",0)
   42
@@ -63,7 +63,7 @@ lyn try -a
 ```
 
 ```text
-121 examples, 0 wrong
+122 examples, 0 wrong
 ```
 
 `tests/cmd/try_know.lyn` counts the rows of each table.

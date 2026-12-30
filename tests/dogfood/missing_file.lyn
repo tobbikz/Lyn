@@ -1,0 +1,52 @@
+// expect: ok
+// A file that is not there ends read_file, with eval, compiled and with --aot the same way. read_file_soft gives "" for that file, and file_exists tells it from an empty one (#589).
+m/missing_file
+i/sys
+i/proc
+f/out(dir:S,me:S,how:S,body:S)>S/io,fs{
+  file:=str_concat(dir,"/a.lyn")
+  write_file(file,str_join(["m/a\nf/main()>U/io,fs{\n",body,"\n}\n"],""))
+  ?how=="--aot"{
+    x:=str_concat(dir,"/a.exe")
+    made:=proc.run([me,"--aot",file,"-o",x],[],"",20000)
+    ?get(made,0)!="0"{^str_join(made,"|")}
+    ^str_join(proc.run([x],[],"",20000),"|")
+  }
+  ?how=="--eval"{^str_join(proc.run([me,"--eval",file],[],"",20000),"|")}
+  ^str_join(proc.run([me,file],[],"",20000),"|")
+}
+f/need(text:S,piece:S,bad:I)>I/io{
+  ?str_contains(text,piece)==false{
+    print(str_join(["missing",piece]," "))
+    ^bad+1
+  }
+  ^bad
+}
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("missing_file")
+  bad:=0
+  empty:=str_concat(d,"/empty")
+  write_file(empty,"")
+  gone:=str_concat(d,"/gone")
+  uni:=str_concat(d,"/ñ vacío")
+  %how~["","--eval","--aot"]{
+    miss:=out(d,me,how,str_join(["print(str_len(read_file(\"",gone,"\")))"],""))
+    ?str_find(miss,"E_FS: open ")<0 or str_contains(miss,gone)==false{bad=bad+1 print(str_join(["FAIL miss",how,miss]," "))}
+    soft:=out(d,me,how,str_join(["print([str_len(read_file_soft(\"",gone,"\")),file_exists(\"",gone,"\"),str_len(read_file_soft(\"",empty,"\")),file_exists(\"",empty,"\")])"],""))
+    ?soft!="0|[0, false, 0, true]\n"{bad=bad+1 print(str_join(["FAIL soft",how,soft]," "))}
+    uni_miss:=out(d,me,how,str_join(["print(str_len(read_file_soft(\"",uni,"\")))"],""))
+    ?uni_miss!="0|0\n"{bad=bad+1 print(str_join(["FAIL uni",how,uni_miss]," "))}
+  }
+  again:=out(d,me,"",str_join(["print(str_len(read_file_soft(\"",gone,"\")))"],""))
+  ?again!="0|0\n"{bad=bad+1 print(str_join(["FAIL second",again]," "))}
+  root:=env_get("LYN_ROOT")
+  ?root==""{root=env_get("PWD")}
+  qa:=read_file(sys.join(root,"docs/QA_DEBUG.md"))
+  bad=need(qa,"compiled and with `--aot` the same way",bad)
+  bad=need(qa,"read_file_soft",bad)
+  bad=need(qa,"file_exists",bad)
+  r:=sys.remove_tree(d)
+  ?bad==0 and r{print("ok")}
+  ?bad!=0 or r==false{exit(1)}
+}

@@ -23,7 +23,7 @@ f/ok(s:S)>B{
       ?dot{^false}
       dot=true
     }:{
-      d:=str_code(s,i)/8-48
+      d:=str_packed(s,i)/8-48
       ?d<0 or d>9{^false}
       digits=digits+1
     }
@@ -71,7 +71,7 @@ f/add_digits(a:S,b:S)>S{
   i:=str_len(a)
   @i>0{
     i=i-1
-    v:=str_code(a,i)/8-48+str_code(b,i)/8-48+carry
+    v:=str_packed(a,i)/8-48+str_packed(b,i)/8-48+carry
     carry=v/10
     out=str_concat(str_int(v-carry*10),out)
   }
@@ -85,8 +85,8 @@ f/cmp_digits(a:S,b:S)>I{
   ?a==b{^0}
   i:=0
   @i<str_len(a){
-    ?str_code(a,i)>str_code(b,i){^1}
-    ?str_code(a,i)<str_code(b,i){^0-1}
+    ?str_packed(a,i)>str_packed(b,i){^1}
+    ?str_packed(a,i)<str_packed(b,i){^0-1}
     i=i+1
   }
   ^0
@@ -100,7 +100,7 @@ f/sub_digits(a:S,b:S)>S{
   i:=str_len(a)
   @i>0{
     i=i-1
-    v:=str_code(a,i)/8-48-(str_code(b,i)/8-48)-borrow
+    v:=str_packed(a,i)/8-48-(str_packed(b,i)/8-48)-borrow
     borrow=0
     ?v<0{
       v=v+10
@@ -126,11 +126,11 @@ f/mul_digits(a:S,b:S)>S{
   i=str_len(a)
   @i>0{
     i=i-1
-    da:=str_code(a,i)/8-48
+    da:=str_packed(a,i)/8-48
     j:=str_len(b)
     @j>0{
       j=j-1
-      db:=str_code(b,j)/8-48
+      db:=str_packed(b,j)/8-48
       at:=i+j+1
       v:=get(acc,at)+da*db
       acc=list_set(acc,at,v)

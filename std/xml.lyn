@@ -26,7 +26,7 @@ m/xml
 r/Node{name:S at:L[S] text:S kids:L[Node]}
 r/R{i:I n:Node e:S xb:I}
 /// what a part gives: a place (after it, or where it is wrong), a text, why it is wrong ("" when it is not) and a number.
-/// A place taken out of a record goes through to_int: else str_slice and str_code with it take as long as the whole text (Lyn today)
+/// A place taken out of a record goes through to_int: else str_slice and str_packed with it take as long as the whole text (Lyn today)
 r/X{i:I t:S e:S x:I}
 /// the DTD read so far: entities (name to "i" and its text, "x" in another file, "u" with NDATA), parameter entities, attributes
 /// ("element name" to C (CDATA) or T, then v and the value it gives or n), their order per element, declarations not read (ext: a DTD
@@ -36,7 +36,7 @@ r/D{ent:M pe:M att:M ord:M ext:B pr:B sa:B stop:B xb:I i:I e:S}
 
 f/ch(s:S,i:I)>I{
   ?i<0 or i>=str_len(s){^0}
-  ^str_code(s,i)/8
+  ^str_packed(s,i)/8
 }
 f/ws(c:I)>B{^c==32 or c==9 or c==10 or c==13}
 f/skip(s:S,i:I)>I{
@@ -84,7 +84,7 @@ f/unchar(s:S)>I{
   i:=0
   n:=str_len(s)
   @i<n{
-    c:=str_code(s,i)
+    c:=str_packed(s,i)
     cp:=c/8
     w:=c-c/8*8
     bad:=w<1 or (cp==65533 and w==1) or (w==2 and cp<128) or (w==3 and cp<2048) or (w==4 and cp<65536)
@@ -104,7 +104,7 @@ f/name_end(s:S,i:I)>I{
   ?i>=str_len(s) or name_start(ch(s,i))==false{^i}
   k:=i
   @k<str_len(s) and name_char(ch(s,k)){
-    c:=str_code(s,k)
+    c:=str_packed(s,k)
     k=k+c-c/8*8
   }
   ^k
@@ -112,7 +112,7 @@ f/name_end(s:S,i:I)>I{
 /// the end of letters of names from k (a word of ( a | b ) of <!ATTLIST)
 f/tok_end(s:S,k:I)>I{
   @k<str_len(s) and name_char(ch(s,k)){
-    c:=str_code(s,k)
+    c:=str_packed(s,k)
     k=k+c-c/8*8
   }
   ^k
@@ -125,7 +125,7 @@ f/cap_why()>S{^"more than 16 MB of text out of entities (an entity put in too ma
 f/ref(s:S,i:I)>X{
   e:=i+1
   @e<str_len(s) and (name_char(ch(s,e)) or ch(s,e)==35){
-    c:=str_code(s,e)
+    c:=str_packed(s,e)
     e=e+c-c/8*8
   }
   ?ch(s,e)!=59{^xe(i,"a & that is not &name; or &#number;")}
@@ -147,7 +147,7 @@ f/ref(s:S,i:I)>X{
     v:=0
     k:=0
     @k<str_len(d){
-      c:=str_code(d,k)/8
+      c:=str_packed(d,k)/8
       x:=0-1
       ?c>=48 and c<=57{x=c-48}
       ?hex and c>=97 and c<=102{x=c-87}
@@ -863,7 +863,7 @@ f/decl(s:S)>X{
   ^X{i:k+2 t:"" e:"" x:sa}
 }
 .f/read(text:S)>Result[Node,S]{
-  ?str_code(text,0)==524265 and str_code(text,1)==524265{^Err("line 1, column 1: the text is not UTF-8 (it starts with two bytes that are not, as UTF-16 does); only UTF-8 is read here")}
+  ?str_packed(text,0)==524265 and str_packed(text,1)==524265{^Err("line 1, column 1: the text is not UTF-8 (it starts with two bytes that are not, as UTF-16 does); only UTF-8 is read here")}
   s:=str_replace(str_replace(text,"\r\n","\n"),"\r","\n")
   ?str_slice(s,0,3)==str_chr(65279){s=str_slice(s,3,str_len(s))}
   u:=unchar(s)

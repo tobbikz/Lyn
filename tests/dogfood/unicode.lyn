@@ -20,7 +20,7 @@ f/hx(s:S)>S{
   ps:=[]
   i:=0
   @i<str_len(s){
-    c:=str_code(s,i)
+    c:=str_packed(s,i)
     v:=c/8
     ?v<128 and v>32{ps=push(ps,str_chr(v))}:{ps=push(ps,str_concat("0x",hex(v)))}
     w:=c-c/8*8
@@ -43,7 +43,7 @@ f/hexv(s:S)>I{
   v:=0
   i:=0
   @i<str_len(s){
-    c:=str_code(s,i)/8
+    c:=str_packed(s,i)/8
     ?c>=48 and c<=57{v=v*16+c-48}
     ?c>=65 and c<=70{v=v*16+c-55}
     i=i+1

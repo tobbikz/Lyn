@@ -2404,6 +2404,9 @@ q_contrib: .string "%s/CONTRIBUTING.md"
 q_agents: .string "%s/AGENTS.md"
 q_license: .string "%s/LICENSE"
 q_lynseedv: .string "LYN_SEED"
+q_gcstress: .string "LYN_GC_STRESS"
+q_lynopt: .string "LYN_OPT"
+q_lynmemo: .string "LYN_MEMO"
 q_dot:	.string	"."
 q_hex:	.string	"%016llx %lld %s\n"
 q_line:	.string	"%016llx %lld %s"
@@ -2668,6 +2671,24 @@ qa_stamp:
 	leaq	q_lynseedv(%rip), %rdi
 	call	getenv@PLT
 	testq	%rax, %rax
+	je	2f
+	movq	%rax, %rdi
+	call	qa_mix0
+2:	leaq	q_gcstress(%rip), %rdi
+	call	getenv@PLT
+	testq	%rax, %rax
+	je	3f
+	movq	%rax, %rdi
+	call	qa_mix0
+3:	leaq	q_lynopt(%rip), %rdi
+	call	getenv@PLT
+	testq	%rax, %rax
+	je	4f
+	movq	%rax, %rdi
+	call	qa_mix0
+4:	leaq	q_lynmemo(%rip), %rdi
+	call	getenv@PLT
+	testq	%rax, %rax
 	je	1f
 	movq	%rax, %rdi
 	call	qa_mix0
@@ -2718,6 +2739,15 @@ qa_seen:
 	cmpl	$0, qa_stamp_ok(%rip)
 	je	9f
 	movq	%rdi, %r12
+	call	qa_read
+	testq	%rax, %rax
+	je	7f
+	movq	%rax, %rdi
+	leaq	q_note(%rip), %rsi
+	call	strstr@PLT
+	testq	%rax, %rax
+	jne	8f
+7:	movq	%r12, %rdi
 	call	qa_testhash
 	movq	%rax, %rbx
 	leaq	qa_seenpath(%rip), %rdi
