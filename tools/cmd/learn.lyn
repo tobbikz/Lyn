@@ -41,9 +41,13 @@ f/keep(n:I)>I/io,fs{
   ^0
 }
 f/erase()>I/io,fs{
-  p:=place()
   ?sys.there(progress()){g:=sys.unlink(progress())}
-  ?sys.is_dir(work()){g:=sys.remove_tree(work())}
+  n:=1
+  @n<=lessons.count(){
+    p:=file_of(n)
+    ?sys.there(p){g:=sys.unlink(p)}
+    n=n+1
+  }
   ^0
 }
 f/main()>U/io,fs{
@@ -94,13 +98,16 @@ f/main()>U/io,fs{
   }
   r=sys.line(lessons.title(n,es))
   r=sys.line(lessons.task(n,es))
+  ?es{r=sys.line("el programa:")}:{r=sys.line("the program:")}
+  %line~str_split(read_file(path),"\n"){r=sys.line(line)}
   ?es{r=sys.line(str_concat("archivo: ",path))}:{r=sys.line(str_concat("file: ",path))}
   ?hint{
     r=sys.line(lessons.hint(n,es))
     exit(0)
   }
   ?check==false{
-    ?es{r=sys.line("cuando lo hayas arreglado: lyn learn N --check. Pide la pista con lyn learn N --hint")}:{r=sys.line("when you have repaired it: lyn learn N --check. Ask for the hint with lyn learn N --hint")}
+    ns:=str_int(n)
+    ?es{r=sys.line(str_join(["cuando lo hayas arreglado: lyn learn ",ns," --check. Pide la pista con lyn learn ",ns," --hint"],""))}:{r=sys.line(str_join(["when you have repaired it: lyn learn ",ns," --check. Ask for the hint with lyn learn ",ns," --hint"],""))}
     exit(0)
   }
   lyn:=sys.full("/proc/self/exe")

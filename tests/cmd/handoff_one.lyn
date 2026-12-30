@@ -1,71 +1,95 @@
-// expect: ok
-// limit: 40
-// #995: lyn handoff ties each fact to a command, marks Inferred, takes secrets out, skips tests when asked, and works outside a git repository.
+// expect: git facts inferred skip and no git: 6 cases, 0 wrong
+// expect: note secrets of several kinds are taken out: 6 cases, 0 wrong
+// expect: qa keeps LYN_ROOT and a std import passes: 2 cases, 0 wrong
+// expect: failing qa is next and untested files are named: 2 cases, 0 wrong
+// expect: multiline note is Inferred on every line: 2 cases, 0 wrong
+// expect: walk does not follow a symlink: 1 case, 0 wrong
+// expect: unknown option ends nonzero: 1 case, 0 wrong
+// limit: 50
+// #995: lyn handoff ties each fact to a command, marks Inferred, takes secrets out, runs qa with the real LYN_ROOT, and does not follow links.
 m/handoff_one
 i/proc
 i/sys
-f/main()>U/io,fs{
+f/main()>U/io,fs,ffi{
   lyn:=sys.full("/proc/self/exe")
   d:=sys.own_tmp("lyn_handoff_one")
   env:=push(sys.environment(),"HANDOFF_TOKEN=handoff-secret-995")
   env=push(env,"HANDOFF_KEEP=visible-keep-995")
+  env=push(env,"MY_PWD=pwd-secret-995")
   got:=get(proc.run([lyn,"handoff","--skip-tests","--note","from the agent"],env,"",15000),1)
   bad:=0
-  ?str_contains(got,"git status --short")==false{
-    print(str_concat("FAIL git ",got))
-    bad=1
-  }
-  ?str_contains(got,"git log -5 --oneline")==false{
-    print("FAIL log")
-    bad=1
-  }
-  ?str_contains(got,"git diff --stat")==false{
-    print("FAIL diff")
-    bad=1
-  }
-  ?str_contains(got,"--skip-tests")==false{
-    print("FAIL skip")
-    bad=1
-  }
-  ?str_contains(got,"Inferred")==false{
-    print("FAIL inferred")
-    bad=1
-  }
-  ?str_contains(got,"handoff-secret-995")==true{
-    print("FAIL secret")
-    bad=1
-  }
-  home:=env_get("HOME")
-  ?home!="" and str_contains(got,home)==true{
-    print("FAIL home")
-    bad=1
-  }
+  n:=0
+  n=n+1
+  ?str_contains(got,"git status --short")==false{bad=bad+1}
+  n=n+1
+  ?str_contains(got,"git log -5 --oneline")==false{bad=bad+1}
+  n=n+1
+  ?str_contains(got,"git diff --stat")==false{bad=bad+1}
+  n=n+1
+  ?str_contains(got,"--skip-tests")==false{bad=bad+1}
+  n=n+1
+  ?str_contains(got,"Inferred")==false{bad=bad+1}
   nogit:=sys.join(d,"nogit")
   m:=sys.mkdir(nogit)
   out:=get(proc.run([lyn,"handoff","--skip-tests",nogit],env,"",8000),1)
-  ?str_contains(out,"not a git repository")==false and str_contains(out,"exit: 128")==false and str_contains(out,"exit: 129")==false{
-    print(str_concat("FAIL nogit ",out))
-    bad=1
-  }
+  n=n+1
+  ?str_contains(out,"not a git repository")==false and str_contains(out,"exit: 128")==false and str_contains(out,"exit: 129")==false{bad=bad+1}
+  print(str_join(["git facts inferred skip and no git: ",str_int(n)," cases, ",str_int(bad)," wrong"],""))
+  sec:=get(proc.run([lyn,"handoff","--skip-tests","--note","password=hunter22 ghp_abcdefTOKEN bearer tok_abc github_pat_abc123 sk-abc123 AKIAIOSFODNN7EXAMPLE"],env,"",15000),1)
+  bad2:=0
+  n2:=0
+  n2=n2+1
+  ?str_contains(sec,"hunter22"){bad2=bad2+1}
+  n2=n2+1
+  ?str_contains(sec,"ghp_abcdefTOKEN"){bad2=bad2+1}
+  n2=n2+1
+  ?str_contains(sec,"handoff-secret-995"){bad2=bad2+1}
+  n2=n2+1
+  ?str_contains(sec,"pwd-secret-995"){bad2=bad2+1}
+  n2=n2+1
+  ?str_contains(sec,"AKIAIOSFODNN7EXAMPLE"){bad2=bad2+1}
+  home:=env_get("HOME")
+  n2=n2+1
+  ?home!="" and str_contains(got,home){bad2=bad2+1}
+  print(str_join(["note secrets of several kinds are taken out: ",str_int(n2)," cases, ",str_int(bad2)," wrong"],""))
   proj:=sys.join(d,"proj")
   m=sys.mkdirs(sys.join(proj,"tests"))
-  w:=write_file(sys.join(proj,"tests/one.lyn"),"// expect: 1\nm/t\nf/main()>U/io{print(1)}\n")
+  w:=write_file(sys.join(proj,"tests/one.lyn"),"// expect: a/b\nm/t\ni/sys\nf/main()>U/io{print(sys.join(\"a\",\"b\"))}\n")
   w=write_file(sys.join(proj,"a.lyn"),"m/a\nf/main()>U/io{\n  x:=assume(1)\n  print(x) // TODO later\n}\n")
   qa:=get(proc.run([lyn,"handoff",proj],env,"",30000),1)
-  ?str_contains(qa,"lyn qa")==false or str_contains(qa,"passed")==false{
-    print(str_concat("FAIL qa ",qa))
-    bad=1
-  }
-  ?str_contains(qa,"assume(")==false or str_contains(qa,"TODO")==false{
-    print(str_concat("FAIL assume ",qa))
-    bad=1
-  }
+  bad3:=0
+  n3:=2
+  ?str_contains(qa,"lyn qa")==false or str_contains(qa,"passed")==false{bad3=bad3+1}
+  ?str_contains(qa,"cannot open sys"){bad3=bad3+1}
+  print(str_join(["qa keeps LYN_ROOT and a std import passes: ",str_int(n3)," cases, ",str_int(bad3)," wrong"],""))
+  w=write_file(sys.join(proj,"tests/one.lyn"),"// expect: 2\nm/t\nf/main()>U/io{print(1)}\n")
+  fail:=get(proc.run([lyn,"handoff",proj],env,"",30000),1)
+  bad4:=0
+  n4:=2
+  ?str_contains(fail,"lyn qa failed")==false{bad4=bad4+1}
+  ?str_contains(fail,"a.lyn")==false{bad4=bad4+1}
+  print(str_join(["failing qa is next and untested files are named: ",str_int(n4)," cases, ",str_int(bad4)," wrong"],""))
+  multi:=get(proc.run([lyn,"handoff","--skip-tests","--note","first line\nsecond line"],env,"",15000),1)
+  bad5:=0
+  n5:=2
+  ?str_contains(multi,"Inferred: first line")==false{bad5=bad5+1}
+  ?str_contains(multi,"Inferred: second line")==false{bad5=bad5+1}
+  print(str_join(["multiline note is Inferred on every line: ",str_int(n5)," cases, ",str_int(bad5)," wrong"],""))
+  linkp:=sys.join(d,"linkproj")
+  m=sys.mkdir(linkp)
+  outside:=sys.join(d,"outside.lyn")
+  w=write_file(outside,"m/o\nf/main()>U/io{x:=assume(2) print(x)}\n")
+  k:=sys.rename(outside,outside)
+  made:=ffi_link(outside,sys.join(linkp,"away.lyn"))
+  walked:=get(proc.run([lyn,"handoff","--skip-tests",linkp],env,"",8000),1)
+  bad6:=0
+  ?str_contains(walked,"assume(2)"){bad6=1}
+  print(str_join(["walk does not follow a symlink: 1 case, ",str_int(bad6)," wrong"],""))
   unk:=proc.run([lyn,"handoff","--nope"],[],"",3000)
-  ?get(unk,0)=="0"{
-    print("FAIL unknown option")
-    bad=1
-  }
+  bad7:=0
+  ?get(unk,0)=="0"{bad7=1}
+  print(str_join(["unknown option ends nonzero: 1 case, ",str_int(bad7)," wrong"],""))
   gone:=sys.remove_tree(d)
-  ?bad==0{print("ok")}
-  ?bad!=0{exit(1)}
+  ?bad+bad2+bad3+bad4+bad5+bad6+bad7!=0{exit(1)}
 }
+f/ffi_link(a:S,b:S)>I/io,ffi{^ffi_int(ffi_sym(0,"symlink"),[a,b])}

@@ -1,4 +1,4 @@
-// expect: ok
+// expect: missing public docs listed without commented or private names: 4 cases, 0 wrong
 // limit: 20
 // #1058: lyn doc names a public function with no /// line, leaves out a commented public function and a private one, and does not change the function.
 m/doc_missing
@@ -38,6 +38,6 @@ f/main()>U/io,fs{
     bad=1
   }
   gone:=sys.remove_tree(d)
-  ?bad==0{print("ok")}
+  print(str_join(["missing public docs listed without commented or private names: 4 cases, ",str_int(bad)," wrong"],""))
   ?bad!=0{exit(1)}
 }

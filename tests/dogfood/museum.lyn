@@ -1,4 +1,4 @@
-// expect: ok
+// expect: museum page programs and named tests: 2 cases, 0 wrong
 // limit: 30
 // #968: the museum page names #730 #731 #732 #733; the test reads the programs and the test paths from the page, runs them, and fails if a named test is gone.
 m/museum
@@ -123,6 +123,8 @@ f/main()>U/io,fs{
     print("qa-note: a copy of the page whose named test is gone fails the check")
   }
   gone:=sys.remove_tree(d)
-  ?bad==0 and lost>0{print("ok")}
-  ?bad!=0 or lost==0{exit(1)}
+  wrong:=bad
+  ?lost==0{wrong=wrong+1}
+  print(str_join(["museum page programs and named tests: 2 cases, ",str_int(wrong)," wrong"],""))
+  ?wrong!=0{exit(1)}
 }

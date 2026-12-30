@@ -2,14 +2,16 @@ m/handoff
 i/sys
 i/proc
 i/source
+i/pattern
 /// handoff [--skip-tests] [--note TEXT] [PATH]   the state of a project: what changed, which tests pass, what was not tested, open assumptions, and what is next
 ///   Every fact is tied to a command and its output. A note from a person or an agent, by --note or on the standard input, is marked Inferred.
 ///   Secrets are taken out: secret-looking env values, the home path, tokens, passwords, keys, credentials in URLs, private key blocks.
 ///   Not every env value is taken out. --skip-tests says that the tests were not run. --stdin reads a note from the standard input.
-///   Works outside a git repository.
+///   Works outside a git repository. lyn qa runs on the tests folder with the real LYN_ROOT.
 f/secret_key(k:S)>B{
   u:=str_lower(k)
-  %w~["token","secret","password","passwd","credential","api_key","apikey","private","auth"]{
+  ?u=="pwd" or u=="oldpwd"{^false}
+  %w~["token","secret","password","passwd","pwd","pass","credential","api_key","apikey","private","auth","key"]{
     ?str_contains(u,w){^true}
   }
   ^false
@@ -17,6 +19,16 @@ f/secret_key(k:S)>B{
 f/hide(text:S,what:S)>S{
   ?what=="" or str_len(what)<4{^text}
   ^str_replace(text,what,"[taken]")
+}
+f/swap_one(text:S,pat:S)>S/io{
+  p:=pattern.make(pat,"i")
+  ?pattern.trouble(p)!=""{
+    k:=pattern.free(p)
+    ^text
+  }
+  out:=pattern.swap(p,text,"[taken]")
+  k:=pattern.free(p)
+  ^out
 }
 f/clean(text:S)>S/io{
   home:=env_get("HOME")
@@ -31,6 +43,14 @@ f/clean(text:S)>S/io{
   }
   text=hide_urls(text)
   text=hide_keys(text)
+  text=swap_one(text,"(password|passwd|pwd|secret|token|api[_-]?key|pass)[ ]*[=:][ ]*[^ \n\t]+")
+  text=swap_one(text,"bearer[ ]+[A-Za-z0-9._\\-]+")
+  text=swap_one(text,"ghp_[A-Za-z0-9]+")
+  text=swap_one(text,"github_pat_[A-Za-z0-9_]+")
+  text=swap_one(text,"sk-[A-Za-z0-9]+")
+  text=swap_one(text,"xox[A-Za-z0-9-]+")
+  text=swap_one(text,"AKIA[0-9A-Z]{16}")
+  text=swap_one(text,"eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+")
   ^text
 }
 f/hide_urls(text:S)>S{
@@ -73,15 +93,30 @@ f/as_path(s:S)>V[S,path]{
 }
 f/walk(p:V[S,path],acc:L[S])>L[S]/io,fs{
   out:=acc
-  ?sys.is_dir(p)==false{
-    ?str_len(p)>4 and str_slice(p,str_len(p)-4,str_len(p))==".lyn"{out=push(out,p)}
+  k:=get(sys.look(p,false),0)
+  ?k==3{^out}
+  ?k!=2{
+    ?k==1 and str_len(p)>4 and str_slice(p,str_len(p)-4,str_len(p))==".lyn"{out=push(out,p)}
     ^out
   }
-  ?sys.there(p)==false{^out}
   %name~sys.names_in(p){
     ?name!=".git" and name!="target"{out=walk(sys.below(p,name),out)}
   }
   ^out
+}
+f/under_tests(root:S,f:S)>B{
+  t:=sys.join(root,"tests")
+  ?f==t{^true}
+  ^str_find(f,str_concat(t,"/"))==0
+}
+f/untested(root:S)>S/io,fs{
+  files:=walk(as_path(root),[])
+  names:=[]
+  %f~files{
+    ?under_tests(root,f)==false{names=push(names,f)}
+  }
+  ?len(names)==0{^"none: every .lyn file is under tests/"}
+  ^str_join(names,"\n")
 }
 f/notes_in(root:S)>S/io,fs{
   files:=walk(as_path(root),[])
@@ -129,6 +164,7 @@ f/main()>U/io,fs{
     i=i+1
   }
   ?sys.there(path)==false{r=sys.fail(str_concat("handoff: ",path))}
+  ?get(sys.look(path,false),0)==3{r=sys.fail("handoff: PATH is a link")}
   ?sys.is_dir(path)==false{r=sys.fail("handoff: PATH is a folder")}
   root:=sys.full(path)
   lyn:=sys.full("/proc/self/exe")
@@ -143,18 +179,20 @@ f/main()>U/io,fs{
     r=sys.line("not a git repository, or git could not run: the three commands above are what ran")
   }
   tests:=sys.join(root,"tests")
+  qa_failed:=false
   ?skip{
     r=sys.line("which tests pass: skipped with --skip-tests: the tests were not run")
     r=sys.line("what was not tested: the tests, because --skip-tests was given")
   }:{
-    ?sys.is_dir(tests)==false{
+    ?get(sys.look(tests,false),0)!=2{
       r=sys.line("which tests pass: no tests folder")
       r=sys.line("what was not tested: no tests folder was found")
     }:{
-      env:=push(sys.environment(),str_concat("LYN_ROOT=",root))
-      qa:=proc.run([lyn,"qa"],env,"",180000)
-      r=sys.line(clean(block("which tests pass: lyn qa",["lyn","qa"],qa)))
-      r=sys.line("what was not tested: programs that are not under tests/, and anything lyn qa did not run")
+      qa:=proc.run([lyn,"qa",tests],[],"",180000)
+      r=sys.line(clean(block("which tests pass: lyn qa",["lyn","qa",tests],qa)))
+      ?get(qa,0)!="0"{qa_failed=true}
+      r=sys.line("what was not tested: .lyn files that are not under tests/")
+      r=sys.line(clean(untested(root)))
     }
   }
   found:=notes_in(root)
@@ -162,15 +200,18 @@ f/main()>U/io,fs{
   r=sys.line(clean(found))
   r=sys.line("what is next: from the commands above")
   ?skip{r=sys.line("run lyn qa")}
+  ?qa_failed{r=sys.line("lyn qa failed: look at the tests that did not pass")}
   ?get(st,0)=="0" and str_trim(get(st,1))!=""{r=sys.line("there are changes in git status --short")}
   ?found!="none found"{r=sys.line("look at the open assumptions")}
-  ?skip==false and found=="none found" and (get(st,0)!="0" or str_trim(get(st,1))==""){r=sys.line("nothing open that these commands showed")}
+  ?skip==false and qa_failed==false and found=="none found" and (get(st,0)!="0" or str_trim(get(st,1))==""){r=sys.line("nothing open that these commands showed")}
   ?from_stdin{
     stdin:=sys.lines([])
-    ?len(stdin)>0{note=str_trim(str_join([note,str_join(stdin," ")]," "))}
+    ?len(stdin)>0{note=str_join([note,str_join(stdin,"\n")],"\n")}
   }
   ?note!=""{
     r=sys.line("Inferred: a person or an agent said this; no command produced it")
-    r=sys.line(clean(str_concat("Inferred: ",note)))
+    %line~str_split(note,"\n"){
+      r=sys.line(clean(str_concat("Inferred: ",line)))
+    }
   }
 }

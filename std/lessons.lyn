@@ -1,6 +1,6 @@
 m/lessons
-/// The lessons of `lyn learn` (#958): each one is a broken program, a solution, a hint, and the output that a repaired program prints.
-/// English and Spanish. The command and `tests/dogfood/learn_lessons.lyn` read this same source.
+/// The lessons of `lyn learn` (#958): each one is a broken program, a solution, a hint, a title, a task, and the output that a repaired program prints.
+/// English and Spanish. Titles do not give the answer. The command and `tests/dogfood/learn_lessons.lyn` read this same source.
 
 .f/count()>I{^5}
 
@@ -33,35 +33,35 @@ m/lessons
 
 .f/title(n:I,es:B)>S{
   ?es{
-    ?n==1{^"Lección 1: print necesita el paréntesis que cierra"}
-    ?n==2{^"Lección 2: un texto va entre comillas"}
-    ?n==3{^"Lección 3: print pide el efecto /io"}
-    ?n==4{^"Lección 4: no hay %, el resto es a-a/b*b"}
-    ?n==5{^"Lección 5: no hay xs[i], se usa get(xs,i)"}
+    ?n==1{^"Lección 1: el primer número"}
+    ?n==2{^"Lección 2: un saludo"}
+    ?n==3{^"Lección 3: una palabra corta"}
+    ?n==4{^"Lección 4: lo que queda"}
+    ?n==5{^"Lección 5: uno de tres números"}
     ^""
   }
-  ?n==1{^"Lesson 1: print needs the closing parenthesis"}
-  ?n==2{^"Lesson 2: a text is written in quotes"}
-  ?n==3{^"Lesson 3: print needs the /io effect"}
-  ?n==4{^"Lesson 4: there is no %, the remainder is a-a/b*b"}
-  ?n==5{^"Lesson 5: there is no xs[i], use get(xs,i)"}
+  ?n==1{^"Lesson 1: the first number"}
+  ?n==2{^"Lesson 2: a greeting"}
+  ?n==3{^"Lesson 3: a short word"}
+  ?n==4{^"Lesson 4: what is left"}
+  ?n==5{^"Lesson 5: one of three numbers"}
   ^""
 }
 
 .f/task(n:I,es:B)>S{
   ?es{
-    ?n==1{^"El programa no cierra print. Arréglalo en el archivo hasta que imprima 1."}
-    ?n==2{^"hello no es un nombre. Arréglalo hasta que imprima hello."}
-    ?n==3{^"main no dice /io. Arréglalo hasta que imprima hi."}
-    ?n==4{^"Lyn no tiene %. Arréglalo hasta que imprima el resto de 17 entre 5."}
-    ?n==5{^"Lyn no tiene xs[i]. Arréglalo hasta que imprima el segundo número."}
+    ?n==1{^"Una llamada lleva sus valores entre paréntesis. El programa tiene que imprimir 1."}
+    ?n==2{^"Un texto no es un nombre: las letras van juntas, entre comillas. El programa tiene que imprimir hello."}
+    ?n==3{^"Una función que escribe hacia fuera lo dice en su cabeza. El programa tiene que imprimir hi."}
+    ?n==4{^"Lyn no tiene un signo para el resto. 17 entre 5 cabe 3 veces y queda 2. El programa tiene que imprimir 2."}
+    ?n==5{^"Una lista se lee por posición, desde 0. El programa tiene que imprimir el segundo número."}
     ^""
   }
-  ?n==1{^"The program does not close print. Repair it in the file until it prints 1."}
-  ?n==2{^"hello is not a name. Repair it until it prints hello."}
-  ?n==3{^"main does not say /io. Repair it until it prints hi."}
-  ?n==4{^"Lyn has no %. Repair it until it prints the remainder of 17 by 5."}
-  ?n==5{^"Lyn has no xs[i]. Repair it until it prints the second number."}
+  ?n==1{^"A call holds its values in parentheses. Repair the program until it prints 1."}
+  ?n==2{^"A text is not a name: the letters stay together, in quotes. Repair the program until it prints hello."}
+  ?n==3{^"A function that writes outside says so in its head. Repair the program until it prints hi."}
+  ?n==4{^"Lyn has no sign for the remainder. 17 by 5 is 3 times, and 2 is left. Repair the program until it prints 2."}
+  ?n==5{^"A list is read by place, from 0. Repair the program until it prints the second number."}
   ^""
 }
 

@@ -3,15 +3,162 @@ i/sys
 i/proc
 i/source
 /// rehearse FILE [-t SECONDS]   run a watched copy of FILE with effects replaced by recorders; list each effect in order, with its line
+///   Before the copy runs, every call of the program and of its local modules is inspected. Own functions and pure calls pass.
+///   Modelled effect calls are replaced. Any other call that can have an effect stops with cannot follow: NAME at fn:line.
 ///   Writes and erasures are not done. A read of a file written during the rehearsal sees that content. Where an answer is not there
-///   (network, process output) it says so and stops. FFI or a call that cannot be followed stops with a notice.
+///   (network, process output) it says so and stops. The watched copy installs a kernel filter as the first statement of main.
 ///   The real run can be different if the data changes.
+f/pure()>L[S]{^[
+  "str_len","txt_len","str_concat","join3","str_join","str_split","str_slice","txt_slice","txt_list","str_find","str_contains",
+  "str_count","str_replace","str_trim","str_lower","str_upper","str_int","str_float","str_code","str_chr","str_hex","len","get",
+  "push","list_pop","list_set","list_slice","list_rev","list_sort","list_sum","list_map","list_filter","range","map_new","map_set",
+  "map_get","map_or","keys","or_else","abs","clamp","to_float","to_int","floor","ceil","sqrt","pow","ln","exp","sin","cos","tan",
+  "asin","acos","atan","atan2","fma","wrapping_add","wrapping_sub","wrapping_mul","random_int","random_seed","now_ms","sleep_ms",
+  "json_parse","json_ok","json_stringify","assert","args","env_get","taint","infer","assume","Ok","Err","Some","None"
+]}
+f/model_calls()>L[S]{^[
+  "write_file","read_file","read_file_soft","list_dir","file_exists","http_get","proc_run","sh_eval","sql_eval","html_eval",
+  "css_eval","exit","ffi_call","ffi_callf","ffi_int","ffi_sym","ffi_get","ffi_mem","ffi_put","ffi_free"
+]}
+f/pass_calls()>L[S]{^["print"]}
+f/model_mods()>L[S]{^[
+  "sys.unlink","sys.mkdir","sys.mkdirs","sys.rename","sys.copy_file","sys.remove_tree","sys.touch","sys.there","sys.is_dir",
+  "sys.names_in","sys.line","sys.say","sys.put","sys.fail","proc.run","net.dial","web.fetch"
+]}
+f/has(xs:L[S],x:S)>B{
+  %y~xs{?y==x{^true}}
+  ^false
+}
+f/effectful(eff:L[S])>B{
+  %e~eff{
+    ?e=="io" or e=="fs" or e=="net" or e=="ffi"{^true}
+  }
+  ^false
+}
+f/std_heads()>L[S]/io,fs{
+  root:=env_get("LYN_ROOT")
+  ?root==""{root="."}
+  std:=sys.join(root,"std")
+  out:=[]
+  ?sys.there(std)==false{^out}
+  %name~list_dir(std){
+    ?str_len(name)>4 and str_slice(name,str_len(name)-4,str_len(name))==".lyn"{
+      mod:=str_slice(name,0,str_len(name)-4)
+      text:=read_file(as_mod(sys.join(std,name)))
+      %f~source.functions(text){
+        key:=str_join([mod,source.fn_name(f)],".")
+        flag:="0"
+        ?effectful(source.fn_effects(f)){flag="1"}
+        out=push(out,str_join([key,flag],"\t"))
+      }
+    }
+  }
+  ^out
+}
+f/std_flag(heads:L[S],name:S)>S{
+  %h~heads{
+    p:=str_split(h,"\t")
+    ?get(p,0)==name{^get(p,1)}
+  }
+  ^""
+}
+f/own_names(text:S)>L[S]{
+  out:=[]
+  %f~source.functions(text){out=push(out,source.fn_name(f))}
+  ^out
+}
+f/locals_of(dir:S,text:S,done:L[S])>L[S]/io,fs{
+  out:=done
+  %line~str_split(text,"\n"){
+    t:=str_trim(line)
+    ?str_find(t,"i/")==0{
+      name:=str_slice(t,2,str_len(t))
+      file:=sys.join(dir,str_concat(name,".lyn"))
+      seen:=false
+      %x~out{?x==file{seen=true}}
+      ?seen==false and sys.there(file) and get(sys.look(file,false),0)==1{
+        out=push(out,file)
+        out=locals_of(dir,read_file(as_mod(file)),out)
+      }
+    }
+  }
+  ^out
+}
+f/as_value(text:S,own:L[S])>S{
+  fns:=source.functions(text)
+  lines:=str_split(text,"\n")
+  ln:=0
+  %raw~lines{
+    ln=ln+1
+    cl:=source.code(raw)
+    t:=str_trim(raw)
+    head:=str_find(t,"f/")==0 or str_find(t,".f/")==0
+    ?head==false{
+      %n~source.names(cl){
+        ?has(own,n){
+          at:=str_find(cl,n)
+          after:=at+str_len(n)
+          call:=after<str_len(cl) and str_slice(cl,after,after+1)=="("
+          ?call==false{^str_join([n," at ",source.owner(fns,ln),":",str_int(ln)],"")}
+        }
+      }
+    }
+  }
+  ^""
+}
+f/inspect_text(text:S,own:L[S],heads:L[S])>S{
+  fns:=source.functions(text)
+  lines:=str_split(text,"\n")
+  ln:=0
+  %raw~lines{
+    ln=ln+1
+    cl:=source.code(raw)
+    who:=source.owner(fns,ln)
+    ?who==""{who="main"}
+    %call~source.calls(cl){
+      name:=source.call_name(call)
+      ok:=false
+      ?has(own,name) or has(pure(),name) or has(pass_calls(),name) or has(model_calls(),name) or has(model_mods(),name){ok=true}
+      ?ok==false{
+        flag:=std_flag(heads,name)
+        ?flag=="0"{ok=true}
+        ?flag=="1"{^str_join(["cannot follow: ",name," at ",who,":",str_int(ln)],"")}
+      }
+      ?ok==false and str_contains(name,".")==false and has(pure(),name)==false{
+        ^str_join(["cannot follow: ",name," at ",who,":",str_int(ln)],"")
+      }
+      ?ok==false and str_contains(name,"."){
+        ?has(own,name){ok=true}
+        ?ok==false and std_flag(heads,name)==""{^str_join(["cannot follow: ",name," at ",who,":",str_int(ln)],"")}
+      }
+    }
+  }
+  v:=as_value(text,own)
+  ?v!=""{^str_concat("cannot follow: ",v)}
+  ^""
+}
 f/watched(text:S)>S{
-  calls:=["write_file","read_file","list_dir","file_exists","http_get","proc_run","sh_eval","sql_eval","html_eval","css_eval","ffi_call","ffi_callf","ffi_int","ffi_sym","ffi_get"]
-  mods:=["sys.unlink","proc.run","net.dial","web.fetch"]
-  t:=source.swap_mod(source.swap(text,calls,"rehearse.s_",true),mods,"rehearse.s_",true)
+  t:=source.swap_mod(source.swap(text,model_calls(),"rehearse.s_",true),model_mods(),"rehearse.s_",true)
   t=source.with_effects(t,["io","fs","ffi"])
-  ^source.taking(source.noted(t,"rehearse"),"rehearse")
+  t=lock_main(t)
+  ^source.taking(t,"rehearse")
+}
+f/lock_main(text:S)>S{
+  out:=[]
+  %raw~str_split(text,"\n"){
+    t:=str_trim(raw)
+    cl:=source.code(raw)
+    ?str_find(t,"f/main(")==0 or str_find(t,".f/main(")==0{
+      b:=str_find(cl,"{")
+      ?b>=0{raw=str_join([str_slice(raw,0,b+1)," rehearse.lock();",str_slice(raw,b+1,str_len(raw))], "")}
+    }
+    out=push(out,raw)
+  }
+  ^str_join(out,"\n")
+}
+f/as_mod(p:Tn[S])>V[S,path]{
+  assert(str_contains(str_concat("/",p),"/../")==false and str_contains(p,"\n")==false)
+  ^p
 }
 f/main()>U/io,fs{
   r:=0
@@ -35,12 +182,48 @@ f/main()>U/io,fs{
   }
   ?path==""{r=sys.fail(use)}
   ?sys.there(path)==false{r=sys.fail(str_concat("rehearse: ",path))}
-  text:=read_file(path)
+  text:=read_file(as_mod(path))
+  dir:=sys.folder(sys.full(path))
+  loc:=locals_of(dir,text,[])
+  own:=own_names(text)
+  %lf~loc{
+    mod:=str_slice(sys.base(lf),0,str_len(sys.base(lf))-4)
+    %n~own_names(read_file(as_mod(lf))){
+      ?has(own,n)==false{own=push(own,n)}
+      q:=str_join([mod,n],".")
+      ?has(own,q)==false{own=push(own,q)}
+    }
+  }
+  heads:=std_heads()
+  why:=inspect_text(text,own,heads)
+  ?why==""{
+    %lf~loc{
+      ?why==""{why=inspect_text(read_file(as_mod(lf)),own,heads)}
+    }
+  }
+  ?why!=""{
+    r=sys.line(why)
+    r=sys.line("the real run can be different if the data changes")
+    exit(1)
+  }
   box:=sys.own_tmp("lyn_rehearse")
   copy:=sys.join(box,"watched.lyn")
   w:=write_file(copy,watched(text))
+  %lf~loc{
+    name:=sys.base(lf)
+    w=write_file(as_mod(sys.join(box,name)),watched(read_file(as_mod(lf))))
+  }
   log:=sys.join(box,"log")
-  ?sys.there(log){g:=sys.unlink(log)}
+  st:=sys.join(box,"state")
+  w=write_file(log,"")
+  w=write_file(st,"")
+  chk:=proc.run([sys.full("/proc/self/exe"),"--check",copy],[],"",8000)
+  ?get(chk,0)!="0"{
+    r=sys.line("rehearse: the copy did not compile")
+    ?str_trim(get(chk,1))!=""{r=sys.line(str_trim(get(chk,1)))}
+    gone:=sys.remove_tree(box)
+    exit(1)
+  }
   lyn:=sys.full("/proc/self/exe")
   env:=[str_concat("LYN_REHEARSE=",box)]
   ran:=proc.run([lyn,copy],env,"",limit)
@@ -48,7 +231,7 @@ f/main()>U/io,fs{
   out:=get(ran,1)
   ?sys.there(log){
     %line~str_split(read_file(log),"\n"){
-      ?str_trim(line)!="" and str_find(line,"enter\t")!=0{
+      ?str_trim(line)!=""{
         p:=str_split(line,"\t")
         kind:=get(p,0)
         ?kind=="write" or kind=="erase" or kind=="read" or kind=="print"{
@@ -67,12 +250,19 @@ f/main()>U/io,fs{
     r=sys.line("output of the copy:")
     %l~str_split(out,"\n"){?l!=""{r=sys.line(l)}}
   }
-  ?code!="0" and sys.there(log)==false{
+  ?code=="124"{
+    r=sys.line("rehearse: the copy ran out of time")
+    r=sys.line("the real run can be different if the data changes")
+    gone:=sys.remove_tree(box)
+    exit(1)
+  }
+  ?code!="0"{
     r=sys.line(str_concat("rehearse: the copy ended with ",code))
     ?str_trim(out)!=""{r=sys.line(str_trim(out))}
+    r=sys.line("the real run can be different if the data changes")
+    gone:=sys.remove_tree(box)
+    exit(1)
   }
-  ?code!="0" and limit>0 and str_contains(out,"timed"){r=sys.line("rehearse: the copy ran out of time")}
   r=sys.line("the real run can be different if the data changes")
   gone:=sys.remove_tree(box)
-  ?str_contains(out,"cannot follow") or str_contains(out,"the answer is not there"){exit(1)}
 }

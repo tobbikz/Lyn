@@ -1,4 +1,4 @@
-// expect: ok
+// expect: broken lessons fail and solutions pass: 5 cases, 0 wrong
 // limit: 20
 // #958: every broken lesson fails and every solution passes, from the same source lyn learn uses.
 m/learn_lessons
@@ -32,6 +32,6 @@ f/main()>U/io,fs{
     n=n+1
   }
   gone:=sys.remove_tree(d)
-  ?bad==0{print("ok")}
+  print(str_join(["broken lessons fail and solutions pass: ",str_int(lessons.count())," cases, ",str_int(bad)," wrong"],""))
   ?bad!=0{exit(1)}
 }
