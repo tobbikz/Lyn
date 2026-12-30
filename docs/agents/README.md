@@ -1,0 +1,34 @@
+# Agents
+
+Same language as humans: one `.lyn` surface. Peers speak wire, not chat.
+
+```mermaid
+flowchart LR
+  Human[a person] --> Lyn[".lyn"]
+  Peer[a peer] --> Wire["lyn harness"]
+  Wire --> Intent[one lyn_intent line]
+  Prose[Markdown or prose] --> Err[E540]
+```
+
+| Do | Do not |
+|---|---|
+| Author and edit `.lyn` and `lyn_ir` | Invent a second agent dialect, or revive verbose spaced text |
+| Control peers with `lyn harness`, INTENT, and the outbox | Treat Markdown or prose as protocol. That ends with `E540` |
+| Put app logic in `.lyn`, and primitives in assembly HostCall | Grow Rust, or another product surface, under `crates/` |
+| Check what comes from outside before it gets to SQL, a command, or a path | Trust unsealed foreign power as verified |
+
+## No product shortcuts
+
+Product SSOT is `.lyn`. HostCall and `.S` are for primitives. Foreign power is a `TAINTED` kit only.
+
+| Allowed | Forbidden |
+|---|---|
+| An OS or FFI shim marked `TAINTED`, with `.lyn` as the API | Shipping Lattice, Zap, or a product engine as Python, Node, or Rust SSOT to move faster |
+| A thin native window shell, while the UI logic is Lyn | Growing Studio or DB logic in that shell as the real codebase |
+| Track a gap with an issue | “We’ll rewrite to Lyn later” without an issue |
+
+Filed: [#530](https://github.com/tobbikz/Lyn/issues/530). Desktop GUI toolkit: [#531](https://github.com/tobbikz/Lyn/issues/531). Banners in `kits.S`.
+
+**TUI bar.** `std/tui.lyn` is the terminal library. The Lyn check and the Ratatui 0.30 screen comparison are in [TUI.md](../TUI.md).
+
+**GUI own-UI bar.** Products paint every pixel on `gui.canvas` (`std/ui.lyn`). The host keeps hover, focus, scroll, and edit state. Window, letters, and pixels are Lyn too: no GTK, cairo, or other library. Linux and Windows; macOS waits for the runtime port. Runnable example: `lyn examples/studio.lyn`. Bar and toolchain findings: [GUI_BAR.md](../GUI_BAR.md).
