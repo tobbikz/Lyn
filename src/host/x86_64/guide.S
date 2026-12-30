@@ -197,5 +197,5 @@ gd_n_debug:	.string	"debug"
 gd_t_debug:
 	.ascii	"debug\n"
 	.ascii	"  lyn debug FILE stops at the first statement; lyn debug FILE 42 fn stops at line 42 and when fn is called.\n"
-	.ascii	"  s step, n next (over calls), c continue, b LINE|FN, l locals, p NAME, t calls, m measure, w cost of each step, q quit.\n"
+	.ascii	"  s step, n next (over calls), c continue, b LINE|FN, l locals, p NAME, p NAME KEY, t calls, m measure, w cost of each step, q quit.\n"
 	.byte	0

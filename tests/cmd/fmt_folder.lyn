@@ -1,0 +1,78 @@
+// expect: ok
+// #1052: lyn --fmt of a folder does not format the Lyn files in it. A folder ends with missing main.
+m/fmt_folder
+i/sys
+i/proc
+f/main()>U/io,fs,ffi{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("fmt_folder")
+  box:=sys.join(d,"box")
+  ok:=sys.mkdir(box)
+  a:=sys.join(box,"a.lyn")
+  b:=sys.join(box,"b.lyn")
+  note:=sys.join(box,"note.txt")
+  inner:=sys.join(box,"sub")
+  ok=sys.mkdir(inner)
+  c:=sys.join(inner,"c.lyn")
+  hid:=sys.join(box,".hid")
+  ok=sys.mkdir(hid)
+  h:=sys.join(hid,"skip.lyn")
+  tgt:=sys.join(box,"target")
+  ok=sys.mkdir(tgt)
+  t:=sys.join(tgt,"skip.lyn")
+  w:=write_file(a,"m/a\nf/main()>U/io{\nprint(1)\n}\n")
+  w=write_file(b,"m/b\nf/main()>U/io{\n  print(2)\n}\n")
+  w=write_file(note,"keep me\n")
+  w=write_file(c,"m/c\nf/main()>U/io{\nprint(3)\n}\n")
+  w=write_file(h,"m/h\nf/main()>U/io{\nprint(4)\n}\n")
+  w=write_file(t,"m/t\nf/main()>U/io{\nprint(5)\n}\n")
+  bad:=0
+  got:=str_join(proc.run([me,"--fmt",box],[],"",20000),"|")
+  ?got!="0|"{print(str_concat("folder: ",got)) bad=1}
+  ?read_file(a)!="m/a\nf/main()>U/io{\n  print(1)\n}\n"{print(str_concat("a: ",read_file(a))) bad=1}
+  ?read_file(b)!="m/b\nf/main()>U/io{\n  print(2)\n}\n"{print(str_concat("b: ",read_file(b))) bad=1}
+  ?read_file(c)!="m/c\nf/main()>U/io{\n  print(3)\n}\n"{print(str_concat("c: ",read_file(c))) bad=1}
+  ?read_file(note)!="keep me\n"{print("note changed") bad=1}
+  ?read_file(h)!="m/h\nf/main()>U/io{\nprint(4)\n}\n"{print("hidden was formatted") bad=1}
+  ?read_file(t)!="m/t\nf/main()>U/io{\nprint(5)\n}\n"{print("target was formatted") bad=1}
+  kept:=read_file(b)
+  again:=str_join(proc.run([me,"--fmt",box],[],"",20000),"|")
+  ?again!="0|" or read_file(b)!=kept{print("a formatted file changed") bad=1}
+  packed:=sys.join(d,"pack")
+  ok=sys.mkdir(packed)
+  p:=sys.join(packed,"p.lyn")
+  w=write_file(p,"m/p\n\nf/main()>U/io{\n  print(1)\n}\n")
+  pk:=str_join(proc.run([me,"--fmt","--compact",packed],[],"",20000),"|")
+  ?pk!="0|"{print(str_concat("compact: ",pk)) bad=1}
+  ?str_contains(read_file(p),"\n\n"){print(str_concat("compact kept empty: ",read_file(p))) bad=1}
+  empty:=sys.join(d,"empty")
+  ok=sys.mkdir(empty)
+  em:=str_join(proc.run([me,"--fmt",empty],[],"",5000),"|")
+  ?em!="0|"{print(str_concat("empty: ",em)) bad=1}
+  miss:=proc.run([me,"--fmt",sys.join(d,"none")],[],"",5000)
+  ?get(miss,0)=="0"{print("missing folder passed") bad=1}
+  write_file(a,"m/a\nf/main()>U/io{\n  print(1\n}\n")
+  badrun:=proc.run([me,"--fmt",box],[],"",20000)
+  ?get(badrun,0)!="0" and str_contains(get(badrun,1),a){bad=bad}:{print(str_concat("bad file: ",str_join(badrun,"|"))) bad=1}
+  cr:=sys.join(box,"cr.lyn")
+  w=write_file(cr,"m/cr\r\nf/main()>U/io{\r\nprint(6)\r\n}\r\n")
+  write_file(a,"m/a\nf/main()>U/io{\n  print(1)\n}\n")
+  crun:=str_join(proc.run([me,"--fmt",box],[],"",20000),"|")
+  ?crun!="0|"{print(str_concat("crlf folder: ",crun)) bad=1}
+  uni:=sys.join(box,"ñandú.lyn")
+  w=write_file(uni,"m/n\nf/main()>U/io{\nprint(7)\n}\n")
+  ur:=str_join(proc.run([me,"--fmt",box],[],"",20000),"|")
+  ?ur!="0|" or read_file(uni)!="m/n\nf/main()>U/io{\n  print(7)\n}\n"{print(str_concat("unicode: ",ur)) bad=1}
+  locked:=sys.join(box,"locked.lyn")
+  w=write_file(locked,"m/l\nf/main()>U/io{\nprint(8)\n}\n")
+  z:=ffi_int(ffi_sym(0,"chmod"),[locked,0])
+  lr:=proc.run([me,"--fmt",box],[],"",20000)
+  z=ffi_int(ffi_sym(0,"chmod"),[locked,420])
+  ?get(lr,0)=="0" or str_contains(get(lr,1),"locked.lyn")==false{print(str_concat("locked: ",str_join(lr,"|"))) bad=1}
+  unk:=proc.run([me,"--fmt","--nope",box],[],"",5000)
+  ?get(unk,0)=="0"{print(str_concat("unknown: ",str_join(unk,"|"))) bad=1}
+  filefmt:=get(proc.run_quiet([me,"--fmt",b],[],"",10000),1)
+  ?filefmt!=kept{print(str_concat("file fmt: ",filefmt)) bad=1}
+  gone:=sys.remove_tree(d)
+  ?bad==0{print("ok")}:{exit(1)}
+}

@@ -1,0 +1,45 @@
+// expect: ok
+// limit: 60
+// #1047: lyn bench prints one time for each program. It does not print the time with LYN_MEMO=0.
+m/bench_memo
+i/sys
+i/proc
+f/row_ms(line:S)>I{
+  n:=0
+  %w~str_split(line," "){?w=="ms"{n=n+1}}
+  ^n
+}
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("bench_memo")
+  dir:=sys.join(d,"programs")
+  ok:=sys.mkdirs(dir)
+  w:=write_file(sys.join(dir,"fib.lyn"),"m/fib\nf/fib(n:I)>I{\n  ?n<2{^n}\n  ^fib(n-1)+fib(n-2)\n}\nf/main()>U/io{\n  print(fib(12))\n}\n")
+  w=write_file(sys.join(dir,"plain.lyn"),"m/plain\nf/main()>U/io{\n  print(1)\n}\n")
+  bad:=0
+  got:=proc.run([me,"bench","3","--dir",dir],[],"",60000)
+  ?get(got,0)!="0"{print(str_concat("bench: ",get(got,1))) bad=1}
+  fib:=""
+  plain:=""
+  %l~str_split(get(got,1),"\n"){
+    ?str_contains(l,"fib"){fib=l}
+    ?str_contains(l,"plain"){plain=l}
+  }
+  ?row_ms(fib)==2{bad=bad}:{print(str_concat("fib row: ",fib)) bad=1}
+  ?row_ms(plain)==2{bad=bad}:{print(str_concat("plain row: ",plain)) bad=1}
+  bits:=[]
+  %w~str_split(fib," "){?w!=""{bits=push(bits,w)}}
+  ?len(bits)>=5 and get(bits,2)=="ms" and get(bits,4)=="ms"{bad=bad}:{print(str_concat("fib words: ",fib)) bad=1}
+  memo:=proc.run([me,"bench","3","--dir",dir],["LYN_MEMO=0"],"",60000)
+  ?get(memo,0)!="0"{print(str_concat("memo bench: ",get(memo,1))) bad=1}
+  mfib:=""
+  %l~str_split(get(memo,1),"\n"){?str_contains(l,"fib"){mfib=l}}
+  ?row_ms(mfib)==2{bad=bad}:{print(str_concat("memo fib: ",mfib)) bad=1}
+  base:=sys.join(d,"base")
+  save:=proc.run([me,"bench","3","--save","--base",base,"--dir",dir],[],"",60000)
+  ?get(save,0)!="0"{print(str_concat("save: ",get(save,1))) bad=1}
+  rows:=str_split(str_trim(read_file(base)),"\n")
+  ?len(rows)==2 and len(str_split(get(rows,0)," "))==4{bad=bad}:{print(str_concat("saved: ",read_file(base))) bad=1}
+  gone:=sys.remove_tree(d)
+  ?bad==0{print("ok")}:{exit(1)}
+}
