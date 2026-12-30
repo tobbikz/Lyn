@@ -1,0 +1,179 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="980" height="1044" viewBox="0 0 980 1044" role="img" aria-label="Lyn and C times from the Performance table">
+<rect width="980" height="1044" fill="#F6F1E7"/>
+<text x="16" y="28" fill="#161816" font-family="monospace" font-size="14">Lyn and C -O3, milliseconds from the Performance table of this commit</text>
+<text x="16" y="64" fill="#161816" font-family="monospace" font-size="11">100 million `x * 0.5 + 1.25`</text>
+<text x="300" y="64" fill="#161816" font-family="monospace" font-size="11">0.8 ms</text>
+<rect x="370" y="52" width="2" height="8" fill="#2F6B4F"/>
+<text x="610" y="64" fill="#161816" font-family="monospace" font-size="11">183.8 ms</text>
+<rect x="680" y="52" width="193" height="8" fill="#7FA86A"/>
+<text x="16" y="92" fill="#161816" font-family="monospace" font-size="11">`fib(38)`: recursion</text>
+<text x="300" y="92" fill="#161816" font-family="monospace" font-size="11">0.9 ms</text>
+<rect x="370" y="80" width="2" height="8" fill="#2F6B4F"/>
+<text x="610" y="92" fill="#161816" font-family="monospace" font-size="11">64.8 ms</text>
+<rect x="680" y="80" width="68" height="8" fill="#7FA86A"/>
+<text x="16" y="120" fill="#161816" font-family="monospace" font-size="11">count pairs `i &lt; j`, 20,000 x 10,0..</text>
+<text x="300" y="120" fill="#161816" font-family="monospace" font-size="11">1.1 ms</text>
+<rect x="370" y="108" width="2" height="8" fill="#2F6B4F"/>
+<text x="610" y="120" fill="#161816" font-family="monospace" font-size="11">68.0 ms</text>
+<rect x="680" y="108" width="71" height="8" fill="#7FA86A"/>
+<text x="16" y="148" fill="#161816" font-family="monospace" font-size="11">`ack(2, 300)`, 400 times: recursion</text>
+<text x="300" y="148" fill="#161816" font-family="monospace" font-size="11">1.4 ms</text>
+<rect x="370" y="136" width="2" height="8" fill="#2F6B4F"/>
+<text x="610" y="148" fill="#161816" font-family="monospace" font-size="11">30.3 ms</text>
+<rect x="680" y="136" width="31" height="8" fill="#7FA86A"/>
+<text x="16" y="176" fill="#161816" font-family="monospace" font-size="11">random numbers (multiply, add, 31 ..</text>
+<text x="300" y="176" fill="#161816" font-family="monospace" font-size="11">9.5 ms</text>
+<rect x="370" y="164" width="9" height="8" fill="#2F6B4F"/>
+<text x="610" y="176" fill="#161816" font-family="monospace" font-size="11">129.2 ms</text>
+<rect x="680" y="164" width="135" height="8" fill="#7FA86A"/>
+<text x="16" y="204" fill="#161816" font-family="monospace" font-size="11">build a text of 400,000 letters, t..</text>
+<text x="300" y="204" fill="#161816" font-family="monospace" font-size="11">1.1 ms</text>
+<rect x="370" y="192" width="2" height="8" fill="#2F6B4F"/>
+<text x="610" y="204" fill="#161816" font-family="monospace" font-size="11">10.1 ms</text>
+<rect x="680" y="192" width="10" height="8" fill="#7FA86A"/>
+<text x="16" y="232" fill="#161816" font-family="monospace" font-size="11">go over a list of 100,000 records,..</text>
+<text x="300" y="232" fill="#161816" font-family="monospace" font-size="11">9.0 ms</text>
+<rect x="370" y="220" width="9" height="8" fill="#2F6B4F"/>
+<text x="610" y="232" fill="#161816" font-family="monospace" font-size="11">49.6 ms</text>
+<rect x="680" y="220" width="52" height="8" fill="#7FA86A"/>
+<text x="16" y="260" fill="#161816" font-family="monospace" font-size="11">primes by division</text>
+<text x="300" y="260" fill="#161816" font-family="monospace" font-size="11">28.5 ms</text>
+<rect x="370" y="248" width="29" height="8" fill="#2F6B4F"/>
+<text x="610" y="260" fill="#161816" font-family="monospace" font-size="11">97.1 ms</text>
+<rect x="680" y="248" width="102" height="8" fill="#7FA86A"/>
+<text x="16" y="288" fill="#161816" font-family="monospace" font-size="11">200 million `s + (i + i - i / 7)`</text>
+<text x="300" y="288" fill="#161816" font-family="monospace" font-size="11">44.9 ms</text>
+<rect x="370" y="276" width="47" height="8" fill="#2F6B4F"/>
+<text x="610" y="288" fill="#161816" font-family="monospace" font-size="11">137.7 ms</text>
+<rect x="680" y="276" width="144" height="8" fill="#7FA86A"/>
+<text x="16" y="316" fill="#161816" font-family="monospace" font-size="11">add what is between two numbers, l..</text>
+<text x="300" y="316" fill="#161816" font-family="monospace" font-size="11">5.5 ms</text>
+<rect x="370" y="304" width="5" height="8" fill="#2F6B4F"/>
+<text x="610" y="316" fill="#161816" font-family="monospace" font-size="11">13.8 ms</text>
+<rect x="680" y="304" width="14" height="8" fill="#7FA86A"/>
+<text x="16" y="344" fill="#161816" font-family="monospace" font-size="11">`tak`: recursion</text>
+<text x="300" y="344" fill="#161816" font-family="monospace" font-size="11">3.3 ms</text>
+<rect x="370" y="332" width="3" height="8" fill="#2F6B4F"/>
+<text x="610" y="344" fill="#161816" font-family="monospace" font-size="11">53.1 ms</text>
+<rect x="680" y="332" width="55" height="8" fill="#7FA86A"/>
+<text x="16" y="372" fill="#161816" font-family="monospace" font-size="11">add a list of lists, 300 x 300, 2,..</text>
+<text x="300" y="372" fill="#161816" font-family="monospace" font-size="11">13.9 ms</text>
+<rect x="370" y="360" width="14" height="8" fill="#2F6B4F"/>
+<text x="610" y="372" fill="#161816" font-family="monospace" font-size="11">33.6 ms</text>
+<rect x="680" y="360" width="35" height="8" fill="#7FA86A"/>
+<text x="16" y="400" fill="#161816" font-family="monospace" font-size="11">biggest of a list, and a list of t..</text>
+<text x="300" y="400" fill="#161816" font-family="monospace" font-size="11">8.7 ms</text>
+<rect x="370" y="388" width="9" height="8" fill="#2F6B4F"/>
+<text x="610" y="400" fill="#161816" font-family="monospace" font-size="11">21.0 ms</text>
+<rect x="680" y="388" width="22" height="8" fill="#7FA86A"/>
+<text x="16" y="428" fill="#161816" font-family="monospace" font-size="11">the same record with `fma`</text>
+<text x="300" y="428" fill="#161816" font-family="monospace" font-size="11">7.4 ms</text>
+<rect x="370" y="416" width="7" height="8" fill="#2F6B4F"/>
+<text x="610" y="428" fill="#161816" font-family="monospace" font-size="11">16.0 ms</text>
+<rect x="680" y="416" width="16" height="8" fill="#7FA86A"/>
+<text x="16" y="456" fill="#161816" font-family="monospace" font-size="11">go over a list of 1 million, 50 ti..</text>
+<text x="300" y="456" fill="#161816" font-family="monospace" font-size="11">9.6 ms</text>
+<rect x="370" y="444" width="10" height="8" fill="#2F6B4F"/>
+<text x="610" y="456" fill="#161816" font-family="monospace" font-size="11">20.3 ms</text>
+<rect x="680" y="444" width="21" height="8" fill="#7FA86A"/>
+<text x="16" y="484" fill="#161816" font-family="monospace" font-size="11">each record of a list with each ot..</text>
+<text x="300" y="484" fill="#161816" font-family="monospace" font-size="11">2.1 ms</text>
+<rect x="370" y="472" width="2" height="8" fill="#2F6B4F"/>
+<text x="610" y="484" fill="#161816" font-family="monospace" font-size="11">4.4 ms</text>
+<rect x="680" y="472" width="4" height="8" fill="#7FA86A"/>
+<text x="16" y="512" fill="#161816" font-family="monospace" font-size="11">product of two lists of 10,000 num..</text>
+<text x="300" y="512" fill="#161816" font-family="monospace" font-size="11">9.1 ms</text>
+<rect x="370" y="500" width="9" height="8" fill="#2F6B4F"/>
+<text x="610" y="512" fill="#161816" font-family="monospace" font-size="11">19.0 ms</text>
+<rect x="680" y="500" width="19" height="8" fill="#7FA86A"/>
+<text x="16" y="540" fill="#161816" font-family="monospace" font-size="11">go over a list of 100,000 Floats a..</text>
+<text x="300" y="540" fill="#161816" font-family="monospace" font-size="11">18.1 ms</text>
+<rect x="370" y="528" width="19" height="8" fill="#2F6B4F"/>
+<text x="610" y="540" fill="#161816" font-family="monospace" font-size="11">32.8 ms</text>
+<rect x="680" y="528" width="34" height="8" fill="#7FA86A"/>
+<text x="16" y="568" fill="#161816" font-family="monospace" font-size="11">where is a number in a list of 20,..</text>
+<text x="300" y="568" fill="#161816" font-family="monospace" font-size="11">7.6 ms</text>
+<rect x="370" y="556" width="7" height="8" fill="#2F6B4F"/>
+<text x="610" y="568" fill="#161816" font-family="monospace" font-size="11">13.2 ms</text>
+<rect x="680" y="556" width="13" height="8" fill="#7FA86A"/>
+<text x="16" y="596" fill="#161816" font-family="monospace" font-size="11">build a list of 200,000, 20 times</text>
+<text x="300" y="596" fill="#161816" font-family="monospace" font-size="11">2.1 ms</text>
+<rect x="370" y="584" width="2" height="8" fill="#2F6B4F"/>
+<text x="610" y="596" fill="#161816" font-family="monospace" font-size="11">3.6 ms</text>
+<rect x="680" y="584" width="3" height="8" fill="#7FA86A"/>
+<text x="16" y="624" fill="#161816" font-family="monospace" font-size="11">cut a text at its commas, and comp..</text>
+<text x="300" y="624" fill="#161816" font-family="monospace" font-size="11">6.4 ms</text>
+<rect x="370" y="612" width="6" height="8" fill="#2F6B4F"/>
+<text x="610" y="624" fill="#161816" font-family="monospace" font-size="11">10.8 ms</text>
+<rect x="680" y="612" width="11" height="8" fill="#7FA86A"/>
+<text x="16" y="652" fill="#161816" font-family="monospace" font-size="11">Mandelbrot, 500 x 500</text>
+<text x="300" y="652" fill="#161816" font-family="monospace" font-size="11">22.1 ms</text>
+<rect x="370" y="640" width="23" height="8" fill="#2F6B4F"/>
+<text x="610" y="652" fill="#161816" font-family="monospace" font-size="11">37.0 ms</text>
+<rect x="680" y="640" width="38" height="8" fill="#7FA86A"/>
+<text x="16" y="680" fill="#161816" font-family="monospace" font-size="11">sum of the numbers up to 1,000 mil..</text>
+<text x="300" y="680" fill="#161816" font-family="monospace" font-size="11">0.6 ms</text>
+<rect x="370" y="668" width="2" height="8" fill="#2F6B4F"/>
+<text x="610" y="680" fill="#161816" font-family="monospace" font-size="11">1.0 ms</text>
+<rect x="680" y="668" width="2" height="8" fill="#7FA86A"/>
+<text x="16" y="708" fill="#161816" font-family="monospace" font-size="11">count words in a map of 3,000 name..</text>
+<text x="300" y="708" fill="#161816" font-family="monospace" font-size="11">11.9 ms</text>
+<rect x="370" y="696" width="12" height="8" fill="#2F6B4F"/>
+<text x="610" y="708" fill="#161816" font-family="monospace" font-size="11">19.0 ms</text>
+<rect x="680" y="696" width="19" height="8" fill="#7FA86A"/>
+<text x="16" y="736" fill="#161816" font-family="monospace" font-size="11">greatest common divisors</text>
+<text x="300" y="736" fill="#161816" font-family="monospace" font-size="11">65.0 ms</text>
+<rect x="370" y="724" width="68" height="8" fill="#2F6B4F"/>
+<text x="610" y="736" fill="#161816" font-family="monospace" font-size="11">102.7 ms</text>
+<rect x="680" y="724" width="107" height="8" fill="#7FA86A"/>
+<text x="16" y="764" fill="#161816" font-family="monospace" font-size="11">letters of a text of 737,000, 100 ..</text>
+<text x="300" y="764" fill="#161816" font-family="monospace" font-size="11">24.6 ms</text>
+<rect x="370" y="752" width="25" height="8" fill="#2F6B4F"/>
+<text x="610" y="764" fill="#161816" font-family="monospace" font-size="11">38.8 ms</text>
+<rect x="680" y="752" width="40" height="8" fill="#7FA86A"/>
+<text x="16" y="792" fill="#161816" font-family="monospace" font-size="11">a list where each number is the su..</text>
+<text x="300" y="792" fill="#161816" font-family="monospace" font-size="11">6.0 ms</text>
+<rect x="370" y="780" width="6" height="8" fill="#2F6B4F"/>
+<text x="610" y="792" fill="#161816" font-family="monospace" font-size="11">9.4 ms</text>
+<rect x="680" y="780" width="9" height="8" fill="#7FA86A"/>
+<text x="16" y="820" fill="#161816" font-family="monospace" font-size="11">Collatz: steps of each number</text>
+<text x="300" y="820" fill="#161816" font-family="monospace" font-size="11">135.0 ms</text>
+<rect x="370" y="808" width="141" height="8" fill="#2F6B4F"/>
+<text x="610" y="820" fill="#161816" font-family="monospace" font-size="11">209.3 ms</text>
+<rect x="680" y="808" width="220" height="8" fill="#7FA86A"/>
+<text x="16" y="848" fill="#161816" font-family="monospace" font-size="11">pi as a sum of fractions</text>
+<text x="300" y="848" fill="#161816" font-family="monospace" font-size="11">39.3 ms</text>
+<rect x="370" y="836" width="41" height="8" fill="#2F6B4F"/>
+<text x="610" y="848" fill="#161816" font-family="monospace" font-size="11">59.7 ms</text>
+<rect x="680" y="836" width="62" height="8" fill="#7FA86A"/>
+<text x="16" y="876" fill="#161816" font-family="monospace" font-size="11">a tree of calls, each one with ano..</text>
+<text x="300" y="876" fill="#161816" font-family="monospace" font-size="11">1.9 ms</text>
+<rect x="370" y="864" width="2" height="8" fill="#2F6B4F"/>
+<text x="610" y="876" fill="#161816" font-family="monospace" font-size="11">22.9 ms</text>
+<rect x="680" y="864" width="24" height="8" fill="#7FA86A"/>
+<text x="16" y="904" fill="#161816" font-family="monospace" font-size="11">make a list of 100,000 records and..</text>
+<text x="300" y="904" fill="#161816" font-family="monospace" font-size="11">4.2 ms</text>
+<rect x="370" y="892" width="4" height="8" fill="#2F6B4F"/>
+<text x="610" y="904" fill="#161816" font-family="monospace" font-size="11">5.6 ms</text>
+<rect x="680" y="892" width="5" height="8" fill="#7FA86A"/>
+<text x="16" y="932" fill="#161816" font-family="monospace" font-size="11">eight queens</text>
+<text x="300" y="932" fill="#161816" font-family="monospace" font-size="11">1.1 ms</text>
+<rect x="370" y="920" width="2" height="8" fill="#2F6B4F"/>
+<text x="610" y="932" fill="#161816" font-family="monospace" font-size="11">1.7 ms</text>
+<rect x="680" y="920" width="2" height="8" fill="#7FA86A"/>
+<text x="16" y="960" fill="#161816" font-family="monospace" font-size="11">sum of the digits of 5 million num..</text>
+<text x="300" y="960" fill="#161816" font-family="monospace" font-size="11">20.2 ms</text>
+<rect x="370" y="948" width="21" height="8" fill="#2F6B4F"/>
+<text x="610" y="960" fill="#161816" font-family="monospace" font-size="11">23.5 ms</text>
+<rect x="680" y="948" width="24" height="8" fill="#7FA86A"/>
+<text x="16" y="988" fill="#161816" font-family="monospace" font-size="11">30 million `x * (1 - x) * 3.9`</text>
+<text x="300" y="988" fill="#161816" font-family="monospace" font-size="11">82.3 ms</text>
+<rect x="370" y="976" width="86" height="8" fill="#2F6B4F"/>
+<text x="610" y="988" fill="#161816" font-family="monospace" font-size="11">85.2 ms</text>
+<rect x="680" y="976" width="89" height="8" fill="#7FA86A"/>
+<text x="16" y="1016" fill="#161816" font-family="monospace" font-size="11">a record that gets another one, 5 ..</text>
+<text x="300" y="1016" fill="#161816" font-family="monospace" font-size="11">10.2 ms</text>
+<rect x="370" y="1004" width="10" height="8" fill="#2F6B4F"/>
+<text x="610" y="1016" fill="#161816" font-family="monospace" font-size="11">10.4 ms</text>
+<rect x="680" y="1004" width="10" height="8" fill="#7FA86A"/>
+</svg>
