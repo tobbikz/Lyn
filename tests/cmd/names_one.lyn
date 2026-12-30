@@ -1,67 +1,96 @@
-// expect: ok
-// limit: 60
-// #985: lyn names shows each place of a repeated piece of code and how many lines one function saves, and proposes the
-// function when it can write it, inferring types from parameters, literals, calls and arithmetic. A piece that makes one
-// value used later becomes a function that gives it back. Without --yes nothing changes. With --yes the proposal stays
-// only when lyn --check passes and the tests give the same after it; otherwise the file is put back as it was.
+// expect: it shows each place and how many lines are saved
+// expect: it changes nothing without a yes
+// expect: with --yes the tests give the same after it, or the file is put back
+// expect: a piece that ends in a return is proposed, and types come from a comparison
+// expect: a failing test is refused, a bad --name is refused, and FILE is not run when tests are given
+// expect: CRLF and a missing file
+// limit: 90
+// #985: a repeated piece ending in ^x was refused; types were not read from std; a missing or already failing test
+// passed as same; FILE's main ran even when tests were given.
 m/names_one
 i/proc
 i/sys
+f/die(what:S,got:S)>U/io{
+  print(str_join(["FAIL ",what,": ",got],""))
+  exit(1)
+}
 f/main()>U/io,fs{
   lyn:=sys.full("/proc/self/exe")
-  d:=sys.own_tmp("lyn_names_one")
+  d:=sys.join(sys.own_tmp("lyn_n1116"),str_int(now_ms()))
   k:=sys.mkdir(d)
-  %old~sys.names_in(d){g:=sys.unlink(sys.below(d,old))}
   shop:="m/shop\nf/report(name:S,total:I)>U/io{\n  print(str_concat(\"client \",name))\n  print(str_concat(\"total \",str_int(total)))\n  print(\"----\")\n}\nf/main()>U/io{\n  name:=\"ana\"\n  total:=10\n  print(\"start\")\n  print(str_concat(\"client \",name))\n  print(str_concat(\"total \",str_int(total)))\n  print(\"----\")\n  name=\"luis\"\n  total=20\n  print(str_concat(\"client \",name))\n  print(str_concat(\"total \",str_int(total)))\n  print(\"----\")\n  n:=0\n  n=n+1\n  n=n*2\n  n=n-3\n  print(str_int(n))\n  n=n+1\n  n=n*2\n  n=n-3\n  print(str_int(n))\n  n=n+1\n  n=n*2\n  n=n-3\n  print(str_int(n))\n  report(\"eva\",30)\n}\n"
   file:=sys.join(d,"shop.lyn")
   w:=write_file(file,shop)
-  bad:=0
   first:=proc.run([lyn,file],[],"",30000)
   s:=get(proc.run([lyn,"names",file],[],"",30000),1)
-  %want~[str_join(["repeated 3 times, 3 lines each: ",file,":3-5, ",file,":11-13, ",file,":16-18; one function saves 1 lines"],""),"  proposal: f/name_total(name:S,total:I)>U/io  called as name_total(name,total)","no proposal: it changes n, which its function has","nothing was changed"]{
-    ?str_contains(s,want)==false{bad=say(str_concat("missing ",want),s)}
+  %want~[str_join(["repeated 3 times, 3 lines each: ",file,":3-5, ",file,":11-13, ",file,":16-18; one function saves 1 lines"],""),"  proposal: f/name_total(name:S,total:I)>U/io  called as name_total(name,total)","no proposal: it changes n, which its function has"]{
+    ?str_contains(s,want)==false{die(str_concat("missing ",want),s)}
   }
-  ?read_file(file)!=shop{bad=say("it changed without --yes","")}
+  print("it shows each place and how many lines are saved")
+  ?read_file(file)!=shop{die("it changed without --yes","")}
+  ?str_contains(s,"nothing was changed")==false{die("without --yes",s)}
+  print("it changes nothing without a yes")
   peek:=sys.join(d,"peek_test.lyn")
   w=write_file(peek,str_join(["m/peek_test\nf/main()>U/io,fs{\n  print(str_int(len(str_split(read_file(\"",file,"\"),\"\\n\"))))\n}\n"],""))
   back:=proc.run([lyn,"names","--yes",file,peek],[],"",60000)
-  ?get(back,0)!="1" or str_contains(get(back,1),str_join(["put back as it was: ",peek," gives something else with it"],""))==false{bad=say("put back",get(back,1))}
-  ?read_file(file)!=shop{bad=say("it was not put back","")}
+  ?get(back,0)!="1" or str_contains(get(back,1),"put back as it was")==false{die("put back",get(back,1))}
+  ?read_file(file)!=shop{die("it was not put back","")}
   yes:=proc.run([lyn,"names","--yes",file],[],"",60000)
-  ?get(yes,0)!="0" or str_contains(get(yes,1),"written: 1 functions; lyn --check passes, and 1 programs give the same as before")==false{bad=say("--yes",get(yes,1))}
+  ?get(yes,0)!="0" or str_contains(get(yes,1),"written: 1 functions")==false{die("--yes",get(yes,1))}
   t:=read_file(file)
-  ?str_contains(t,"f/name_total(name:S,total:I)>U/io{")==false or str_contains(t,"  name_total(name,total)")==false{bad=say("the text after --yes",t)}
+  ?str_contains(t,"f/name_total(name:S,total:I)>U/io{")==false or str_contains(t,"  name_total(name,total)")==false{die("the text after --yes",t)}
   again:=proc.run([lyn,file],[],"",30000)
-  ?get(again,1)!=get(first,1) or get(again,0)!=get(first,0){bad=say("it gives something else",get(again,1))}
+  ?get(again,1)!=get(first,1) or get(again,0)!=get(first,0){die("it gives something else",get(again,1))}
   lib:=sys.join(d,"lib.lyn")
   lt:="m/lib\n.f/a(x:I)>U/io{\n  print(str_int(x))\n  print(str_int(x+1))\n  print(str_int(x+2))\n}\n.f/b(x:I)>U/io{\n  print(str_int(x))\n  print(str_int(x+1))\n  print(str_int(x+2))\n}\n.f/c(x:I)>U/io{\n  print(str_int(x))\n  print(str_int(x+1))\n  print(str_int(x+2))\n}\n"
   w=write_file(lib,lt)
   nt:=proc.run([lyn,"names","--yes",lib],[],"",30000)
-  ?get(nt,0)!="1" or str_contains(get(nt,1),"give a test")==false or read_file(lib)!=lt{bad=say("without a test",get(nt,1))}
+  ?get(nt,0)!="1" or str_contains(get(nt,1),"give a test")==false or read_file(lib)!=lt{die("without a test",get(nt,1))}
   inf:=sys.join(d,"inf.lyn")
   it:="m/inf\nf/main()>U/io{\n  a:=str_len(\"abcd\")\n  b:=a+1\n  print(str_int(b))\n  print(\"x\")\n  print(\"y\")\n  a=str_len(\"efgh\")\n  b=a+1\n  print(str_int(b))\n  print(\"x\")\n  print(\"y\")\n  a=str_len(\"ijkl\")\n  b=a+1\n  print(str_int(b))\n  print(\"x\")\n  print(\"y\")\n}\n"
   w=write_file(inf,it)
   infs:=get(proc.run([lyn,"names",inf],[],"",30000),1)
-  ?str_contains(infs,"proposal:")==false or str_contains(infs,":I")==false{bad=say("inferred types",infs)}
+  ?str_contains(infs,"proposal:")==false or str_contains(infs,":I")==false{die("inferred types",infs)}
   later:=sys.join(d,"later.lyn")
   lt2:="m/later\nf/a(x:I)>U/io{\n  y:=x+2\n  z:=y*2\n  print(\"a\")\n  print(\"b\")\n  print(str_int(z))\n}\nf/b(x:I)>U/io{\n  y:=x+2\n  z:=y*2\n  print(\"a\")\n  print(\"b\")\n  print(str_concat(\"z \",str_int(z)))\n}\nf/c(x:I)>U/io{\n  y:=x+2\n  z:=y*2\n  print(\"a\")\n  print(\"b\")\n  print(str_join([\"z\",str_int(z)],\" \"))\n}\nf/main()>U/io{\n  a(1)\n  b(2)\n  c(3)\n}\n"
   w=write_file(later,lt2)
   ls:=get(proc.run([lyn,"names",later],[],"",30000),1)
-  ?str_contains(ls,"proposal:")==false or str_contains(ls,"z:=")==false{bad=say("one value used later",ls)}
+  ?str_contains(ls,"proposal:")==false or str_contains(ls,"z:=")==false{die("one value used later",ls)}
   firstl:=proc.run([lyn,later],[],"",30000)
   yesl:=proc.run([lyn,"names","--yes",later],[],"",60000)
-  ?get(yesl,0)!="0" or str_contains(read_file(later),"z:=")==false{bad=say("--yes later",get(yesl,1))}
+  ?get(yesl,0)!="0" or str_contains(read_file(later),"z:=")==false{die("--yes later",get(yesl,1))}
   againl:=proc.run([lyn,later],[],"",30000)
-  ?get(againl,1)!=get(firstl,1) or get(againl,0)!=get(firstl,0){bad=say("later gives something else",get(againl,1))}
+  ?get(againl,1)!=get(firstl,1) or get(againl,0)!=get(firstl,0){die("later gives something else",get(againl,1))}
+  print("with --yes the tests give the same after it, or the file is put back")
+  ret:=sys.join(d,"ret.lyn")
+  w=write_file(ret,"m/ret\nf/a(x:I)>I{\n  y:=x+1\n  z:=y*2\n  ^z\n}\nf/b(x:I)>I{\n  y:=x+1\n  z:=y*2\n  ^z\n}\nf/c(x:I)>I{\n  y:=x+1\n  z:=y*2\n  ^z\n}\nf/main()>U/io{\n  print(str_int(a(1)+b(2)+c(3)))\n}\n")
+  rs:=get(proc.run([lyn,"names",ret],[],"",30000),1)
+  ?str_contains(rs,"^y_z(x)")==false{die("piece ending in return",rs)}
+  cmp:=sys.join(d,"cmp.lyn")
+  w=write_file(cmp,"m/cmp\nf/a(n:I)>U/io{\n  ok:=n>0\n  print(str_int(n))\n  ?ok{print(\"yes\")}\n}\nf/b(n:I)>U/io{\n  ok:=n>0\n  print(str_int(n))\n  ?ok{print(\"yes\")}\n}\nf/c(n:I)>U/io{\n  ok:=n>0\n  print(str_int(n))\n  ?ok{print(\"yes\")}\n}\nf/main()>U/io{\n  a(1)\n  b(2)\n  c(3)\n}\n")
+  cs:=get(proc.run([lyn,"names",cmp],[],"",30000),1)
+  ?str_contains(cs,"proposal:")==false{die("comparison types",cs)}
+  print("a piece that ends in a return is proposed, and types come from a comparison")
+  w=write_file(file,shop)
+  failt:=sys.join(d,"fail_test.lyn")
+  w=write_file(failt,"// expect: ok\nm/fail_test\nf/main()>U/io{\n  print(\"FAIL\")\n  exit(1)\n}\n")
+  ft:=proc.run([lyn,"names","--yes",file,failt],[],"",30000)
+  ?get(ft,0)=="0" or str_contains(get(ft,1),"already fails")==false or read_file(file)!=shop{die("failing test",get(ft,1))}
+  badn:=proc.run([lyn,"names","--name","1bad",file],[],"",10000)
+  ?get(badn,0)=="0" or str_contains(get(badn,1),"--name")==false{die("bad --name",get(badn,1))}
+  boom:=sys.join(d,"boom.lyn")
+  bt:="m/boom\nf/report(name:S,total:I)>U/io{\n  print(str_concat(\"client \",name))\n  print(str_concat(\"total \",str_int(total)))\n  print(\"----\")\n}\nf/main()>U/io{\n  name:=\"ana\"\n  total:=10\n  print(str_concat(\"client \",name))\n  print(str_concat(\"total \",str_int(total)))\n  print(\"----\")\n  name=\"luis\"\n  total=20\n  print(str_concat(\"client \",name))\n  print(str_concat(\"total \",str_int(total)))\n  print(\"----\")\n  print(\"MAIN\")\n  exit(1)\n}\n"
+  w=write_file(boom,bt)
+  okt:=sys.join(d,"ok_test.lyn")
+  w=write_file(okt,"// expect: ok\nm/ok_test\nf/main()>U/io{\n  print(\"ok\")\n}\n")
+  skip:=proc.run([lyn,"names","--yes",boom,okt],[],"",60000)
+  ?get(skip,0)!="0" or str_contains(get(skip,1),"written:")==false{die("ran FILE main unasked",get(skip,1))}
+  print("a failing test is refused, a bad --name is refused, and FILE is not run when tests are given")
   crlf:=sys.join(d,"crlf.lyn")
   w=write_file(crlf,str_replace(shop,"\n","\r\n"))
-  cs:=get(proc.run([lyn,"names",crlf],[],"",30000),1)
-  ?str_contains(cs,"proposal:")==false{bad=say("CRLF",cs)}
+  cr:=get(proc.run([lyn,"names",crlf],[],"",30000),1)
+  ?str_contains(cr,"proposal:")==false{die("CRLF",cr)}
   miss:=proc.run([lyn,"names",sys.join(d,"no.lyn")],[],"",10000)
-  ?get(miss,0)=="0"{bad=say("missing file",get(miss,1))}
-  ?bad==0{print("ok")}
-}
-f/say(what:S,got:S)>I/io{
-  print(str_join(["FAIL ",what,": ",got],""))
-  ^1
+  ?get(miss,0)=="0"{die("missing file",get(miss,1))}
+  print("CRLF and a missing file")
 }

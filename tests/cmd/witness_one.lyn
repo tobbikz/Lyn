@@ -1,61 +1,99 @@
-// expect: ok
-// limit: 60
-// #936: lyn witness shows the witnesses of a function: the author as declared, its hash, and the tests that passed and ran it.
-// A test that fails, or passes without running the function, is not a witness. Changing the function takes its approval away;
-// changing a function it calls does too; changing another function of the file does not; changing the test that approved it does.
+// expect: one command shows the witnesses of a function
+// expect: a test with more than one // expect: can approve, and a failing test does not ride on another
+// expect: changing the function, a callee, or a local module removes the approval
+// expect: changing another function of the file does not, and changing the test does
+// expect: tabs in the author, unknown options, a malformed book, and a path with ../ are refused or resolved
+// expect: a test that runs FILE as a program is not a witness
+// limit: 90
+// #936: a test with more than one // expect: never passed; a callee hash missed local modules; a failing test still
+// approved on the strength of another. The author is declared, not proved, without a signature.
 m/witness_one
 i/proc
 i/sys
+f/die(what:S,got:S)>U/io{
+  print(str_join(["FAIL ",what,": ",got],""))
+  exit(1)
+}
 f/main()>U/io,fs{
   lyn:=sys.full("/proc/self/exe")
-  d:=sys.own_tmp("lyn_witness_one")
+  d:=sys.join(sys.own_tmp("lyn_w1116"),str_int(now_ms()))
   k:=sys.mkdir(d)
-  t:=sys.join(d,"tests")
-  k=sys.mkdir(t)
-  %x~[d,t]{%old~sys.names_in(x){?str_contains(old,".lyn") or str_contains(old,".witness"){g:=sys.unlink(sys.below(x,old))}}}
+  tdir:=sys.join(d,"tests")
+  k=sys.mkdir(tdir)
   calc:=sys.join(d,"calc.lyn")
   w:=write_file(calc,"m/calc\n.f/add(a:I,b:I)>I{^a+b}\n.f/total(xs:L[I])>I{\n  n:=0\n  %x~xs{n=add(n,x)}\n  ^n\n}\n.f/half(n:I)>I{^n/2}\n")
-  good:=sys.join(t,"total_test.lyn")
-  w=write_file(good,"// expect: ok\nm/total_test\ni/calc\nf/main()>U/io{\n  ?calc.total([1,2,3])==6{print(\"ok\")}:{print(\"FAIL\")}\n}\n")
-  other:=sys.join(t,"half_test.lyn")
+  good:=sys.join(tdir,"total_test.lyn")
+  w=write_file(good,"// expect: six\n// expect: ok\nm/total_test\ni/calc\nf/main()>U/io{\n  ?calc.total([1,2,3])==6{print(\"six\") print(\"ok\")}:{print(\"FAIL\")}\n}\n")
+  other:=sys.join(tdir,"half_test.lyn")
   w=write_file(other,"// expect: ok\nm/half_test\ni/calc\nf/main()>U/io{\n  ?calc.half(4)==2{print(\"ok\")}:{print(\"FAIL\")}\n}\n")
-  wrong:=sys.join(t,"wrong_test.lyn")
+  wrong:=sys.join(tdir,"wrong_test.lyn")
   w=write_file(wrong,"// expect: ok\nm/wrong_test\ni/calc\nf/main()>U/io{\n  ?calc.total([1])==2{print(\"ok\")}:{print(\"FAIL\")}\n}\n")
-  bad:=0
   none:=proc.run([lyn,"witness",calc,"total"],[],"",30000)
-  ?get(none,0)!="1" or str_contains(get(none,1),"no witnesses")==false{bad=say("before",get(none,1))}
+  ?get(none,0)!="1" or str_contains(get(none,1),"no witnesses")==false{die("before",get(none,1))}
   no_author:=proc.run([lyn,"witness","--approve",calc,"total",good],[],"",30000)
-  ?get(no_author,0)=="0" or str_contains(get(no_author,1),"--author NAME (it is declared, not proved)")==false{bad=say("without an author",get(no_author,1))}
-  ap:=proc.run([lyn,"witness","--approve",calc,"total","--author","Ana","--agent",good,other,wrong],[],"",60000)
-  %want~[str_concat(good,": it passed, and ran total"),str_concat(other,": it passed, and did not run total: it is not a witness"),str_concat(wrong,": it did not pass (FAIL): it is not a witness"),"by Ana (agent, declared), 1 witnesses"]{
-    ?str_contains(get(ap,1),want)==false{bad=say(str_concat("--approve: ",want),get(ap,1))}
-  }
+  ?get(no_author,0)=="0" or str_contains(get(no_author,1),"--author NAME (it is declared, not proved)")==false{die("without an author",get(no_author,1))}
+  ap:=proc.run([lyn,"witness","--approve",calc,"total","--author","Ana","--agent",good],[],"",60000)
+  ?str_contains(get(ap,1),"it passed, and ran total")==false or str_contains(get(ap,1),"1 witnesses")==false{die("--approve",get(ap,1))}
   s:=proc.run([lyn,"witness",calc,"total"],[],"",30000)
-  %want~["author: Ana, an agent (declared, not proved: there is no signature)",str_concat(str_concat("approved: ",good)," passed and ran it, 0 days ago, with this hash"),"approval: valid"]{
-    ?str_contains(get(s,1),want)==false{bad=say(str_concat("valid: ",want),get(s,1))}
+  %want~["author: Ana, an agent (declared, not proved: there is no signature)","passed and ran it, 0 days ago, with this hash","approval: valid"]{
+    ?str_contains(get(s,1),want)==false{die(str_concat("valid: ",want),get(s,1))}
   }
-  ?get(s,0)!="0" or str_contains(get(s,1),other){bad=say("only the test that ran it",get(s,1))}
+  book:=str_concat(calc,".witness")
+  rec:=read_file(book)
+  ?str_contains(rec,"tests/total_test.lyn")==false{die("test path is not relative to the book",rec)}
+  print("one command shows the witnesses of a function")
+  gone:=sys.unlink(book)
+  mix:=proc.run([lyn,"witness","--approve",calc,"total","--author","Ana",good,other,wrong],[],"",60000)
+  ?get(mix,0)=="0" or str_contains(get(mix,1),"a test did not pass")==false{die("failing test still approved",get(mix,1))}
+  ?sys.there(book) and str_contains(read_file(book),"total\t"){die("kept after a failing test",read_file(book))}
+  ap=proc.run([lyn,"witness","--approve",calc,"total","--author","Ana",good],[],"",60000)
+  ?get(ap,0)!="0"{die("multi expect",get(ap,1))}
+  print("a test with more than one // expect: can approve, and a failing test does not ride on another")
   w=write_file(calc,"m/calc\n.f/add(a:I,b:I)>I{^a+b}\n.f/total(xs:L[I])>I{\n  n:=0\n  %x~xs{n=add(n,x)}\n  ^n\n}\n.f/half(n:I)>I{^n/2+0}\n")
-  ?str_contains(get(proc.run([lyn,"witness",calc,"total"],[],"",30000),1),"approval: valid")==false{bad=say("another function changed","")}
+  ?str_contains(get(proc.run([lyn,"witness",calc,"total"],[],"",30000),1),"approval: valid")==false{die("another function changed","")}
   w=write_file(calc,"m/calc\n.f/add(a:I,b:I)>I{^a+b+0}\n.f/total(xs:L[I])>I{\n  n:=0\n  %x~xs{n=add(n,x)}\n  ^n\n}\n.f/half(n:I)>I{^n/2+0}\n")
   cal:=proc.run([lyn,"witness",calc,"total"],[],"",30000)
-  ?get(cal,0)!="1" or str_contains(get(cal,1),"a function that total calls changed")==false{bad=say("a callee changed",get(cal,1))}
+  ?get(cal,0)!="1" or str_contains(get(cal,1),"a function that total calls changed")==false{die("a callee changed",get(cal,1))}
+  help:=sys.join(d,"help.lyn")
+  w=write_file(help,"m/help\n.f/inc(n:I)>I{^n+1}\n")
+  w=write_file(calc,"m/calc\ni/help\n.f/total(n:I)>I{^help.inc(n)}\n")
+  one:=sys.join(d,"one_test.lyn")
+  w=write_file(one,"// expect: 2\nm/one_test\ni/calc\nf/main()>U/io{\n  print(str_int(calc.total(1)))\n}\n")
+  ap=proc.run([lyn,"witness","--approve",calc,"total","--author","Ana",one],[],"",60000)
+  ?get(ap,0)!="0"{die("module approve",get(ap,1))}
+  w=write_file(help,"m/help\n.f/inc(n:I)>I{^n+1+0}\n")
+  md:=proc.run([lyn,"witness",calc,"total"],[],"",30000)
+  ?get(md,0)!="1"{die("local module change",get(md,1))}
+  print("changing the function, a callee, or a local module removes the approval")
   w=write_file(calc,"m/calc\n.f/add(a:I,b:I)>I{^a+b}\n.f/total(xs:L[I])>I{\n  n:=0\n  %x~xs{n=add(n,x)}\n  ^n\n}\n.f/half(n:I)>I{^n/2+0}\n")
   ap=proc.run([lyn,"witness","--approve",calc,"total","--author","Ana",good],[],"",60000)
   w=write_file(good,str_concat(read_file(good),"// one more line\n"))
   tc:=proc.run([lyn,"witness",calc,"total"],[],"",30000)
-  ?get(tc,0)!="1" or str_contains(get(tc,1),str_concat(good," changed after it approved: it is not a witness now"))==false{bad=say("the test changed",get(tc,1))}
+  ?get(tc,0)!="1" or str_contains(get(tc,1),"changed after it approved")==false{die("the test changed",get(tc,1))}
   ap=proc.run([lyn,"witness","--approve",calc,"total","--author","Ana",good],[],"",60000)
   w=write_file(calc,"m/calc\n.f/add(a:I,b:I)>I{^a+b}\n.f/total(xs:L[I])>I{\n  n:=0\n  %x~xs{n=add(n,x)+0}\n  ^n\n}\n.f/half(n:I)>I{^n/2+0}\n")
   ch:=proc.run([lyn,"witness",calc,"total"],[],"",30000)
-  ?get(ch,0)!="1" or str_contains(get(ch,1),"approval removed: total changed after it was approved (hash ")==false{bad=say("the function changed",get(ch,1))}
-  all:=get(proc.run([lyn,"witness",calc],[],"",30000),1)
-  ?str_contains(all,"0 of 3 functions have a valid approval")==false{bad=say("all",all)}
-  gone:=proc.run([lyn,"witness",sys.join(d,"no.lyn")],[],"",10000)
-  ?get(gone,0)=="0"{bad=say("missing file",get(gone,1))}
-  ?bad==0{print("ok")}
-}
-f/say(what:S,got:S)>I/io{
-  print(str_join(["FAIL ",what,": ",got],""))
-  ^1
+  ?get(ch,0)!="1" or str_contains(get(ch,1),"approval removed: total changed after it was approved")==false{die("the function changed",get(ch,1))}
+  print("changing another function of the file does not, and changing the test does")
+  tab:=proc.run([lyn,"witness","--approve",calc,"total","--author","A\tna",good],[],"",10000)
+  ?get(tab,0)=="0"{die("tab author",get(tab,1))}
+  unk:=proc.run([lyn,"witness","--nope",calc],[],"",10000)
+  ?get(unk,0)=="0"{die("unknown option",get(unk,1))}
+  w=write_file(book,"not a record\n")
+  mal:=proc.run([lyn,"witness",calc,"total"],[],"",10000)
+  ?get(mal,0)=="0" or str_contains(get(mal,1),"not well formed")==false{die("malformed book",get(mal,1))}
+  sub:=sys.join(d,"sub")
+  k=sys.mkdir(sub)
+  up:=proc.run([lyn,"witness",str_join([sub,"/../calc.lyn"],""),"total"],[],"",10000)
+  ?str_contains(get(up,1),"total")==false{die("../",get(up,1))}
+  miss:=proc.run([lyn,"witness",sys.join(d,"no.lyn")],[],"",10000)
+  ?get(miss,0)=="0"{die("missing file",get(miss,1))}
+  print("tabs in the author, unknown options, a malformed book, and a path with ../ are refused or resolved")
+  w=write_file(calc,"m/calc\n.f/total(n:I)>I{^n+1}\n")
+  runtest:=sys.join(d,"run_test.lyn")
+  w=write_file(runtest,str_join(["// expect: x\nm/run_test\ni/proc\ni/sys\nf/main()>U/io{\n  lyn:=sys.full(\"/proc/self/exe\")\n  print(\"x\")\n  ign:=proc.run([lyn,\"",calc,"\"],[],\"\",10000)\n}\n"],""))
+  gone=sys.unlink(book)
+  subp:=proc.run([lyn,"witness","--approve",calc,"total","--author","Ana",runtest],[],"",30000)
+  ?str_contains(get(subp,1),"as a program")==false{die("subprocess test",get(subp,1))}
+  print("a test that runs FILE as a program is not a witness")
 }

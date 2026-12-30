@@ -9,9 +9,10 @@ i/source
 f/main()>U/io,fs{
   r:=0
   a:=args()
-  ?len(a)>=3 and get(a,0)=="--record"{
-    keep_run(get(a,1),get(a,2),drop(a,3))
-    exit(0)
+  ?len(a)>=1 and get(a,0)=="--record"{
+    ?len(a)<3{r=sys.fail("retire: --record DIR PROGRAM [ARG..]")}
+    code:=keep_run(get(a,1),get(a,2),drop(a,3))
+    exit(code)
   }
   days:=30
   runs:=""
@@ -19,10 +20,12 @@ f/main()>U/io,fs{
   i:=0
   @i<len(a){
     o:=get(a,i)
-    ?o=="--days" and i+1<len(a){
-      days=whole(get(a,i+1))
+    ?o=="--days"{
+      ?i+1>=len(a){r=sys.fail("retire: --days needs a value")}
+      days=need_days(get(a,i+1))
       i=i+1
-    }:{?o=="--runs" and i+1<len(a){
+    }:{?o=="--runs"{
+      ?i+1>=len(a){r=sys.fail("retire: --runs needs a folder")}
       runs=get(a,i+1)
       i=i+1
     }:{?str_find(o,"-")==0{r=sys.fail(str_concat("retire: what is ",o))} :{paths=push(paths,o)}}}
@@ -30,27 +33,43 @@ f/main()>U/io,fs{
   }
   ?len(paths)==0{r=sys.fail("retire: [--days N] [--runs DIR] PATH..  or  retire --record DIR PROGRAM [ARG..]")}
   files:=[]
+  seen:=[]
   %p~paths{
     ?sys.there(p)==false{r=sys.fail(str_concat("retire: there is no ",p))}
-    files=gather(p,files)
+    g:=gather(p,files,seen)
+    files=get(g,0)
+    seen=get(g,1)
   }
   before:=[]
   %f~files{before=push(before,read_file(f))}
   all:=[]
   edges:=[]
   texts:=[]
+  shorts:=[]
+  fulls:=[]
+  file_mod:=[]
   k:=0
   %f~files{
     text:=get(before,k)
     k=k+1
     mod:=module_of(text)
+    file_mod=push(file_mod,str_join([sys.base(f),mod],"\t"))
     fns:=source.functions(text)
     program:=source.find(fns,"main")!=""
-    shorts:=[]
     %g~fns{
-      all=push(all,str_join([str_join([mod,source.fn_name(g)],"."),f,str_int(source.fn_first(g)),yes(source.fn_public(g)),yes(program)],"\t"))
+      full:=str_join([mod,source.fn_name(g)],".")
+      all=push(all,str_join([full,f,str_int(source.fn_first(g)),yes(source.fn_public(g)),yes(program)],"\t"))
       shorts=push(shorts,source.fn_name(g))
+      fulls=push(fulls,full)
     }
+  }
+  k=0
+  %f~files{
+    text:=get(before,k)
+    k=k+1
+    mod:=module_of(text)
+    fns:=source.functions(text)
+    imap:=imports_of(f,text,file_mod)
     ln:=0
     %raw~str_split(text,"\n"){
       ln=ln+1
@@ -61,19 +80,15 @@ f/main()>U/io,fs{
         called:=[]
         %c~source.calls(cl){
           n:=source.call_name(c)
-          to:=n
-          ?str_contains(n,".")==false{to=str_join([mod,n],".")}
+          to:=resolve(n,mod,imap)
           called=push(called,n)
           ?to!=from{edges=push(edges,str_join([from,to,str_join([f,str_int(ln)],":")],"\t"))}
         }
-        /// a function passed as a value is treated as called
         %w~source.names(cl){
-          short:=w
-          ?str_contains(w,"."){p:=str_split(w,".") short=get(p,len(p)-1)}
-          ?source.has(shorts,short) or source.has(shorts,w){
+          to:=resolve(w,mod,imap)
+          short:=last_part(w)
+          ?source.has(fulls,to) or source.has(shorts,short){
             ?source.has(called,w)==false and source.has(called,short)==false{
-              to:=w
-              ?str_contains(w,".")==false{to=str_join([mod,w],".")}
               ?to!=from{edges=push(edges,str_join([from,to,str_join([f,str_int(ln)],":")],"\t"))}
             }
           }
@@ -103,21 +118,39 @@ f/main()>U/io,fs{
   recent:=[]
   older:=[]
   runs_seen:=0
+  oldest:=0
+  newest:=0
+  ?runs!="" and sys.there(runs)==false{r=sys.fail(str_concat("retire: there is no ",runs))}
+  ?runs!="" and sys.is_dir(runs)==false{r=sys.fail(str_concat("retire: --runs is a folder: ",runs))}
   ?runs!="" and sys.there(runs){
     now:=now_ms()
-    %name~sys.names_in(runs){
+    rdir:=path_ok(runs)
+    %name~sys.names_in(rdir){
       ?str_find(name,"run-")==0 and str_contains(name,".trace"){
-        at:=whole(str_slice(name,4,str_find(name,".trace")))
-        ran:=ran_in(read_file(sys.below(runs,name)))
-        runs_seen=runs_seen+1
-        ?now-at<=days*86400000{recent=push(recent,str_join(ran,","))}:{older=push(older,str_join([str_int((now-at)/86400000),str_join(ran,",")],"\t"))}
+        body:=read_file(sys.below(rdir,name))
+        ?failed_empty(body)==false{
+          at:=whole(str_slice(name,4,str_find(name,".trace")))
+          ran:=ran_in(body)
+          prog:=program_of(body)
+          ?covers(prog,files){
+            runs_seen=runs_seen+1
+            ?oldest==0 or at<oldest{oldest=at}
+            ?at>newest{newest=at}
+            ?now-at<=days*86400000{recent=push(recent,str_join([prog,str_join(ran,",")],"\t"))}:{older=push(older,str_join([str_int((now-at)/86400000),prog,str_join(ran,",")],"\t"))}
+          }
+        }
       }
     }
   }
   head:=str_join(["files: ",str_int(len(files)),", functions: ",str_int(len(all))],"")
   ?runs_seen==0{
     ?runs==""{r=sys.line(str_concat(head,"; runs: none given (--runs DIR, and lyn retire --record DIR PROGRAM records one): nothing is said of runs"))}:{r=sys.line(str_join([head,"; runs: none recorded in ",runs,": nothing is said of runs"],""))}
-  }:{r=sys.line(str_join([head,"; runs: ",str_int(runs_seen)," recorded in ",runs,", ",str_int(len(recent))," in the last ",str_int(days)," days"],""))}
+  }:{
+    r=sys.line(str_join([head,"; runs: ",str_int(runs_seen)," recorded in ",runs,", ",str_int(len(recent))," in the last ",str_int(days)," days"],""))
+    ?oldest>0 and now_ms()-oldest<days*86400000{
+      r=sys.line(str_join(["the recordings cover ",str_int((now_ms()-oldest)/86400000)," days, fewer than ",str_int(days)],""))
+    }
+  }
   i=0
   %e~all{
     p:=str_split(e,"\t")
@@ -131,11 +164,12 @@ f/main()>U/io,fs{
         ?reason==""{r=sys.line(str_concat("nothing calls it: ",place))}:{r=sys.line(str_join(["nothing calls it here, uncertain: ",place,": ",reason],""))}
       }:{
         ?source.has(live,full)==false{r=sys.line(str_join(["only functions that nothing calls call it: ",place,": called from ",str_join(callers,", ")],""))}:{
-          ?len(recent)>0 and ran_any(recent,full)==false{
-            ago:=last_ran(older,full)
+          ?cover_n(recent,get(p,1),files)>0 and ran_any(recent,full,get(p,1),files)==false{
+            ago:=last_ran(older,full,get(p,1),files)
             tail:="it never ran in a recorded run"
             ?ago>=0{tail=str_join(["it ran ",str_int(ago)," days ago"],"")}
-            line:=str_join(["not seen in ",str_int(days)," days: ",place,": called from ",str_join(callers,", "),"; it did not run in the ",str_int(len(recent))," recorded runs of the last ",str_int(days)," days (",tail,")"],"")
+            ncov:=cover_n(recent,get(p,1),files)
+            line:=str_join(["not seen in ",str_int(days)," days: ",place,": called from ",str_join(callers,", "),"; it did not run in the ",str_int(ncov)," recorded runs of the last ",str_int(days)," days (",tail,")"],"")
             ?reason!=""{line=str_join([line,"; uncertain: ",reason],"")}
             r=sys.line(line)
           }
@@ -150,8 +184,101 @@ f/main()>U/io,fs{
   }
   r=sys.line("nothing was erased: lyn retire only lists; erasing a function is for a person")
 }
-/// lyn prof with LYN_PROF_ALLOC=1 lists every function that ran
-f/keep_run(dir:S,program:S,more:L[S])>U/io,fs{
+f/need_days(s:S)>I/io{
+  n:=0
+  #sys.int(s){Some(v)>{n=v} None>{r:=sys.fail(str_concat("retire: --days is no number: ",s))}}
+  ?n<1{r:=sys.fail("retire: --days is at least 1")}
+  ^n
+}
+f/imports_of(file:S,text:S,file_mod:L[S])>L[S]{
+  out:=[]
+  %line~str_split(text,"\n"){
+    t:=str_trim(line)
+    ?str_find(t,"i/")==0{
+      name:=str_slice(t,2,str_len(t))
+      mod:=name
+      %row~file_mod{
+        p:=str_split(row,"\t")
+        ?get(p,0)==str_concat(name,".lyn"){mod=get(p,1)}
+      }
+      out=push(out,str_join([name,mod],"\t"))
+    }
+  }
+  ^out
+}
+f/resolve(n:S,mod:S,imap:L[S])>S{
+  ?str_contains(n,".")==false{^str_join([mod,n],".")}
+  p:=str_split(n,".")
+  head:=get(p,0)
+  rest:=last_part(n)
+  %row~imap{
+    q:=str_split(row,"\t")
+    ?get(q,0)==head{^str_join([get(q,1),rest],".")}
+  }
+  ^n
+}
+f/path_ok(p:Tn[S])>V[S,path]{
+  assert(p!="" and str_contains(p,"\n")==false and str_contains(p,"\x00")==false)
+  ^p
+}
+f/covers(prog:S,files:L[S])>B{
+  ?prog==""{^true}
+  b:=sys.base(prog)
+  %f~files{?f==prog or sys.base(f)==b{^true}}
+  ^false
+}
+/// files a recording of prog covers: the program and the local modules it takes, among these files
+f/closure(prog:S,files:L[S])>L[S]/io,fs{
+  start:=""
+  b:=sys.base(prog)
+  %f~files{?f==prog or sys.base(f)==b{start=f}}
+  ?start==""{^[]}
+  seen:=[start]
+  todo:=[start]
+  @len(todo)>0{
+    next:=[]
+    %x~todo{
+      dir:=sys.folder(x)
+      %line~str_split(read_file(path_ok(x)),"\n"){
+        t:=str_trim(line)
+        ?str_find(t,"i/")==0{
+          want:=str_concat(str_slice(t,2,str_len(t)),".lyn")
+          %f~files{
+            ?sys.base(f)==want and source.has(seen,f)==false{
+              seen=push(seen,f)
+              next=push(next,f)
+            }
+          }
+        }
+      }
+    }
+    todo=next
+  }
+  ^seen
+}
+f/covers_file(prog:S,file:S,files:L[S])>B/io,fs{
+  ?prog==""{^true}
+  ^source.has(closure(prog,files),file) or sys.base(file)==sys.base(prog) or file==prog
+}
+f/cover_n(runs:L[S],file:S,files:L[S])>I/io,fs{
+  n:=0
+  %x~runs{
+    ?covers_file(get(str_split(x,"\t"),0),file,files){n=n+1}
+  }
+  ^n
+}
+f/failed_empty(t:S)>B{
+  ran:=ran_in(t)
+  code:="0"
+  %l~str_split(t,"\n"){?str_find(l,"exit\t")==0{code=get(str_split(l,"\t"),1)}}
+  ^len(ran)==0 and code!="0"
+}
+f/program_of(t:S)>S{
+  %l~str_split(t,"\n"){?str_find(l,"program\t")==0{^get(str_split(l,"\t"),1)}}
+  ^""
+}
+/// lyn prof with LYN_PROF_ALLOC=1 lists every function that ran. The exit is the program's
+f/keep_run(dir:S,program:S,more:L[S])>I/io,fs{
   r:=0
   ?sys.there(program)==false{r=sys.fail(str_concat("retire: there is no ",program))}
   k:=sys.mkdir(dir)
@@ -171,26 +298,35 @@ f/keep_run(dir:S,program:S,more:L[S])>U/io,fs{
       ?len(p)>=3{ran=push(ran,str_join(["ran",get(p,2),"1"],"\t"))}
     }
   }
+  code:=whole(get(got,0))
+  ?len(ran)==0 and code!=0{
+    r=sys.say("lyn retire: the recording failed and no function ran: it is not kept")
+    ^code
+  }
   at:=now_ms()
   path:=sys.join(dir,str_join(["run-",str_int(at),".trace"],""))
   w:=write_file(path,str_join([str_join(["program",program],"\t"),str_join(["exit",get(got,0)],"\t"),str_join(ran,"\n"),""],"\n"))
   r=sys.say(str_join(["lyn retire: recorded ",path,": ",str_int(len(ran))," functions ran"],""))
+  ^code
 }
 f/ran_in(t:S)>L[S]{
   out:=[]
   %l~str_split(t,"\n"){?str_find(l,"ran\t")==0{out=push(out,get(str_split(l,"\t"),1))}}
   ^out
 }
-f/ran_any(runs:L[S],full:S)>B{
-  %x~runs{?source.has(str_split(x,","),full){^true}}
+f/ran_any(runs:L[S],full:S,file:S,files:L[S])>B/io,fs{
+  %x~runs{
+    p:=str_split(x,"\t")
+    ?covers_file(get(p,0),file,files) and source.has(str_split(get(p,1),","),full){^true}
+  }
   ^false
 }
-f/last_ran(older:L[S],full:S)>I{
+f/last_ran(older:L[S],full:S,file:S,files:L[S])>I/io,fs{
   best:=0-1
   %x~older{
     p:=str_split(x,"\t")
     d:=whole(get(p,0))
-    ?source.has(str_split(get(p,1),","),full) and (best<0 or d<best){best=d}
+    ?len(p)>2 and covers_file(get(p,1),file,files) and source.has(str_split(get(p,2),","),full) and (best<0 or d<best){best=d}
   }
   ^best
 }
@@ -252,14 +388,28 @@ f/yes(b:B)>S{
   ?b{^"1"}
   ^"0"
 }
-f/gather(p:S,acc:L[S])>L[S]/io,fs{
+f/gather(p:S,acc:L[S],seen:L[S])>L[L[S]]/io,fs{
   out:=acc
+  vis:=seen
+  full:=p
+  ?sys.there(p){full=sys.full(p)}
+  ?source.has(vis,full){^[out,vis]}
+  vis=push(vis,full)
+  b:=sys.base(p)
+  ?b==".git" or b=="target"{^[out,vis]}
   ?sys.is_dir(p)==false{
-    ?str_slice(p,str_len(p)-4,str_len(p))==".lyn"{out=push(out,p)}
-    ^out
+    ?str_len(p)>=4 and str_slice(p,str_len(p)-4,str_len(p))==".lyn"{out=push(out,p)}
+    ^[out,vis]
   }
-  %name~sys.names_in(p){out=gather(sys.below(p,name),out)}
-  ^out
+  dir:=path_ok(p)
+  %name~sys.names_in(dir){
+    ?name!=".git" and name!="target"{
+      g:=gather(sys.below(dir,name),out,vis)
+      out=get(g,0)
+      vis=get(g,1)
+    }
+  }
+  ^[out,vis]
 }
 f/drop(xs:L[S],n:I)>L[S]{
   out:=[]

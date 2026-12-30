@@ -18,7 +18,7 @@ lyn retire [--days N] [--runs DIR] PATH..  # functions that nothing calls, and t
 lyn names [--yes] FILE [TEST..]  # repeated pieces, and one function for them when it can write it (docs/NAMES.md)
 lyn witness FILE [FN]            # the author, the hash, and the tests that approved a function (docs/WITNESS.md)
 lyn shadow OLD NEW [ARG..]       # the new version beside the old one; only the old one acts (docs/SHADOW.md)
-lyn keys approve|check|show ...  # two approvals for a dangerous operation, one of a person (docs/TWO_KEYS.md)
+lyn keys approve|use|show ...    # two approvals for a dangerous operation, one of a person (docs/TWO_KEYS.md)
 lyn vote FILE...                 # each vote.* (std/vote.lyn): sources and margin written, the same source twice (docs/VOTE.md)
 lyn qa -k 553 -t 5 -j 2 tests    # filter by path text, seconds per run, jobs
 lyn qa --changed std/font.lyn    # tests a change of that file can break: lyn affected, then those tests

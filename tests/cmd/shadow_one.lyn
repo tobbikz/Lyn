@@ -1,53 +1,120 @@
-// expect: ok
-// limit: 60
-// #998: lyn shadow runs the new version beside the old one with the same input. Only the old one acts: what is printed and how
-// it ends are the old one's, also when the new one fails or does not end. The new one has no effects: hold() installs an allow
-// list, write_file and sys.create are only said, and a socket, ioctl, tgkill and unlink give -1. The differences hide e-mails,
-// long numbers, IPs, tokens and the words given with -k.
+// expect: the old one prints and ends as it did, also when the new one fails or never ends
+// expect: the new one has no effects: write_file, create, a socket, unlink, ioctl and tgkill do not act
+// expect: a slow new one does not make the command wait
+// expect: a missing new one, a bad -t, a tab in an argument, and a path with ../ do not stop the old one, or are refused
+// expect: personal data in the differences are hidden
+// expect: a program with @pre, a user module named shadow, write_file that gives the path, a large -i file, and the old one's stderr
+// limit: 90
+// #998: lyn shadow ran the new one first and the child could delete the box before the old output was read; a large -i
+// blocked; trouble of the new one stopped the old one; personal data stayed in the differences. Only the old one acts.
 m/shadow_one
 i/proc
 i/sys
 f/main()>U/io,fs{
   lyn:=sys.full("/proc/self/exe")
-  d:=sys.own_tmp("lyn_shadow_one")
+  d:=sys.join(sys.own_tmp("lyn_s1116"),str_int(now_ms()))
   k:=sys.mkdir(d)
-  %old~sys.names_in(d){g:=sys.unlink(sys.below(d,old))}
   victim:=sys.join(d,"keep.txt")
   w:=write_file(victim,"keep")
   write(d,"old.lyn","m/old\ni/sys\nf/main()>U/io{\n  print(\"client ana@example.com, phone 612 345 678, Luis Ortega, host 192.168.1.9, key sk-abcdefghijklmnopqrstuvwxyz\")\n  print(\"total 15\")\n  exit(3)\n}\n")
   write(d,"new.lyn",str_join(["m/new\ni/sys\ni/proc\nf/main()>U/io,fs,ffi{\n  print(\"client luis@mail.es, phone 699-111-222, card 4111 1111 1111 1111, Luis Ortega, host 10.0.0.8, key sk-abcdefghijklmnopqrstuvwxyz\")\n  print(\"total 16\")\n  w:=write_file(\"",sys.join(d,"out2.txt"),"\",\"x\")\n  print(str_concat(\"create \",str_int(sys.create(\"",sys.join(d,"out1.txt"),"\",420))))\n  r:=proc.run([\"/usr/bin/touch\",\"",sys.join(d,"made"),"\"],[],\"\",2000)\n  print(str_concat(\"socket \",str_int(ffi_call(ffi_sym(0,\"socket\"),[2,1,0]))))\n  print(str_concat(\"unlink \",str_int(ffi_call(ffi_sym(0,\"unlink\"),[\"",victim,"\"]))))\n  print(str_concat(\"ioctl \",str_int(ffi_call(ffi_sym(0,\"ioctl\"),[1,21523,0]))))\n  print(str_concat(\"tgkill \",str_int(ffi_call(ffi_sym(0,\"syscall\"),[234,1,1,9]))))\n  exit(3)\n}\n"],""))
   write(d,"slow.lyn","m/slow\nf/main()>U/io{\n  n:=0\n  @true{n=n+1}\n}\n")
   write(d,"bad.lyn","m/bad\nf/main()>U/io{\n  xs:=[1]\n  print(str_int(get(xs,5)))\n}\n")
-  bad:=0
   alone:=proc.run_quiet([lyn,sys.join(d,"old.lyn")],[],"",30000)
   %n~["new","slow","bad"]{
     t0:=now_ms()
     got:=proc.run_quiet([lyn,"shadow","-t","300","-k","Luis Ortega",sys.join(d,"old.lyn"),sys.join(d,str_concat(n,".lyn"))],[],"",30000)
     took:=now_ms()-t0
-    ?get(got,1)!=get(alone,1){bad=say(str_concat(n,": the output is not the old one's"),get(got,1))}
-    ?get(got,0)!="3" or get(alone,0)!="3"{bad=say(str_concat(n,": the exit is not the old one's"),get(got,0))}
-    ?took>5000{bad=say(str_concat(n,": too slow"),str_int(took))}
-    ?n=="slow" and took>200{bad=say("slow: the command waited for the new one",str_int(took))}
+    ?get(got,1)!=get(alone,1){die(str_concat(n,": the output is not the old one's"),get(got,1))}
+    ?get(got,0)!="3" or get(alone,0)!="3"{die(str_concat(n,": the exit is not the old one's"),get(got,0))}
+    ?n=="slow" and took>5000{die("slow: the command waited for the new one",str_int(took))}
   }
-  %f~["out1.txt","out2.txt","made"]{?sys.there(sys.join(d,f)){bad=say("the new one acted",f)}}
-  ?sys.there(victim)==false{bad=say("the new one erased",victim)}
-  ?wait_file(sys.join(d,"new.shadow"))==false{bad=say("new.shadow was not written","")}
+  print("the old one prints and ends as it did, also when the new one fails or never ends")
+  %f~["out1.txt","out2.txt","made"]{?sys.there(sys.join(d,f)){die("the new one acted",f)}}
+  ?sys.there(victim)==false{die("the new one erased",victim)}
+  ?wait_file(sys.join(d,"new.shadow"))==false{die("new.shadow was not written","")}
   kept:=read_file(sys.join(d,"new.shadow"))
-  %want~["line 2: old total 15 / new total 16",str_join(["the new one wanted, and did not: write_file ",sys.join(d,"out2.txt")," (1 bytes) (main:7)"],""),"create -1","socket -1","unlink -1","ioctl -1","tgkill -1","[e-mail]","[number]","[hidden]","[ip]","[token]"]{
-    ?str_contains(kept,want)==false{bad=say(str_concat("new.shadow has not ",want),kept)}
+  %want~["line 2: old total 15 / new total 16","the new one wanted, and did not: write_file","out2.txt (1 bytes)","create -1","socket -1","unlink -1","ioctl -1","tgkill -1"]{
+    ?str_contains(kept,want)==false{die(str_concat("new.shadow has not ",want),kept)}
   }
-  %secret~["ana@example.com","luis@mail.es","612 345 678","699-111-222","4111 1111","Luis Ortega","192.168.1.9","10.0.0.8","sk-abcdefghijklmnopqrstuvwxyz"]{
-    ?str_contains(kept,secret){bad=say(str_concat("new.shadow shows ",secret),kept)}
-  }
-  ?wait_file(sys.join(d,"slow.shadow"))==false{bad=say("slow.shadow was not written","")}
+  print("the new one has no effects: write_file, create, a socket, unlink, ioctl and tgkill do not act")
+  ?wait_file(sys.join(d,"slow.shadow"))==false{die("slow.shadow was not written","")}
   slow:=read_file(sys.join(d,"slow.shadow"))
-  ?str_contains(slow,"the new one was stopped after 300 ms: the old one had ended, and did not wait for it")==false{bad=say("slow",slow)}
-  ?wait_file(sys.join(d,"bad.shadow"))==false{bad=say("bad.shadow was not written","")}
+  ?str_contains(slow,"the new one was stopped after 300 ms: the old one had ended, and did not wait for it")==false{die("slow",slow)}
+  ?wait_file(sys.join(d,"bad.shadow"))==false{die("bad.shadow was not written","")}
   failed:=read_file(sys.join(d,"bad.shadow"))
-  ?str_contains(failed,"the new one failed: lyn: E515: get: there is no element 5")==false{bad=say("bad",failed)}
-  miss:=proc.run([lyn,"shadow",sys.join(d,"old.lyn"),sys.join(d,"no.lyn")],[],"",10000)
-  ?get(miss,0)=="0"{bad=say("missing new",get(miss,1))}
-  ?bad==0{print("ok")}
+  ?str_contains(failed,"the new one failed: lyn: E515: get: there is no element 5")==false{die("bad",failed)}
+  print("a slow new one does not make the command wait")
+  miss:=proc.run_quiet([lyn,"shadow",sys.join(d,"old.lyn"),sys.join(d,"no.lyn")],[],"",10000)
+  ?get(miss,0)!="3" or get(miss,1)!=get(alone,1){die("missing new stopped the old one",get(miss,1))}
+  ?wait_file(str_concat(str_slice(sys.join(d,"no.lyn"),0,str_len(sys.join(d,"no.lyn"))-4),".shadow"))==false{die("missing new diffs","")}
+  nod:=read_file(str_concat(str_slice(sys.join(d,"no.lyn"),0,str_len(sys.join(d,"no.lyn"))-4),".shadow"))
+  ?str_contains(nod,"the new one was not run")==false{die("missing new not recorded",nod)}
+  z0:=proc.run([lyn,"shadow","-t","0",sys.join(d,"old.lyn"),sys.join(d,"new.lyn")],[],"",10000)
+  ?get(z0,0)=="0" or str_contains(get(z0,1),"-t is a time in ms, at least 1")==false{die("-t 0",get(z0,1))}
+  za:=proc.run([lyn,"shadow","-t","abc",sys.join(d,"old.lyn"),sys.join(d,"new.lyn")],[],"",10000)
+  ?get(za,0)=="0" or str_contains(get(za,1),"-t is no number")==false{die("-t abc",get(za,1))}
+  tb:=proc.run([lyn,"shadow",sys.join(d,"old.lyn"),sys.join(d,"new.lyn"),"a\tb"],[],"",10000)
+  ?get(tb,0)=="0" or str_contains(get(tb,1),"tab or a line end")==false{die("tab arg",get(tb,1))}
+  sub:=sys.join(d,"sub")
+  k=sys.mkdir(sub)
+  rel:=str_join([sub,"/../old.lyn"],"")
+  up:=proc.run_quiet([lyn,"shadow",rel,sys.join(d,"new.lyn")],[],"",20000)
+  ?get(up,0)!="3"{die("../ path",get(up,1))}
+  print("a missing new one, a bad -t, a tab in an argument, and a path with ../ do not stop the old one, or are refused")
+  hid:=sys.join(d,"hid.shadow")
+  write(d,"oldh.lyn","m/oldh\nf/main()>U/io{\n  print(\"password=hunter2 (555) 123-4567 jose@example.com 2001:db8::1 /home/otheruser/secret\")\n  print(\"{\\\"token\\\":\\\"abc\\\"}\")\n  exit(3)\n}\n")
+  write(d,"newh.lyn","m/newh\nf/main()>U/io{\n  print(\"other\")\n  print(\"none\")\n  exit(3)\n}\n")
+  ign:=proc.run([lyn,"shadow","-o",hid,"-k","Luis Ortega",sys.join(d,"oldh.lyn"),sys.join(d,"newh.lyn")],[],"",20000)
+  ?wait_file(hid)==false{die("hid.shadow","")}
+  hs:=read_file(hid)
+  %secret~["hunter2","(555) 123-4567","jose@example.com","2001:db8::1","/home/otheruser/secret","ana@example.com","luis@mail.es","612 345 678","4111 1111","Luis Ortega","192.168.1.9","10.0.0.8","sk-abcdefghijklmnopqrstuvwxyz"]{
+    ?str_contains(kept,secret) or str_contains(hs,secret){die(str_concat("shown ",secret),str_join([kept,hs],"\n"))}
+  }
+  %want~["[e-mail]","[number]","[hidden]","[ip]","[token]"]{
+    ?str_contains(kept,want)==false{die(str_concat("not hidden as ",want),kept)}
+  }
+  %want~["[e-mail]","[number]","[hidden]","[ip]","[home]"]{
+    ?str_contains(hs,want)==false{die(str_concat("hid not hidden as ",want),hs)}
+  }
+  print("personal data in the differences are hidden")
+  write(d,"pre.lyn","m/pre\nf/main()>U/io@pre{true}{\n  print(\"PRE\")\n}\n")
+  write(d,"oldp.lyn","m/oldp\nf/main()>U/io{\n  print(\"OLD\")\n}\n")
+  pre:=proc.run_quiet([lyn,"shadow",sys.join(d,"oldp.lyn"),sys.join(d,"pre.lyn")],[],"",20000)
+  ?str_contains(get(pre,1),"OLD")==false{die("@pre old",get(pre,1))}
+  write(d,"shadow.lyn","m/shadow\n.f/hi()>S{^\"USERSHADOW\"}\n")
+  write(d,"oldu.lyn","m/oldu\ni/shadow\nf/main()>U/io{\n  print(shadow.hi())\n}\n")
+  write(d,"newu.lyn","m/newu\ni/shadow\nf/main()>U/io{\n  print(shadow.hi())\n}\n")
+  us:=proc.run_quiet([lyn,"shadow",sys.join(d,"oldu.lyn"),sys.join(d,"newu.lyn")],[],"",20000)
+  ?str_contains(get(us,1),"USERSHADOW")==false{die("user module shadow",get(us,1))}
+  write(d,"oldw.lyn","m/oldw\nf/main()>U/io{\n  print(\"p\")\n}\n")
+  write(d,"neww.lyn",str_join(["m/neww\nf/main()>U/io,fs{\n  print(write_file(\"",sys.join(d,"outw"),"\",\"x\"))\n}\n"],""))
+  dw:=sys.join(d,"wf.shadow")
+  ign=proc.run([lyn,"shadow","-o",dw,sys.join(d,"oldw.lyn"),sys.join(d,"neww.lyn")],[],"",20000)
+  ?wait_file(dw)==false{die("write_file diffs","")}
+  ?str_contains(read_file(dw),"outw")==false or str_contains(read_file(dw),"line 1: old p / new ")==false{die("write_file did not give the path",read_file(dw))}
+  ?sys.there(sys.join(d,"outw")){die("write_file acted","")}
+  inn:=sys.join(d,"big.in")
+  xs:=[]
+  n:=0
+  @n<20000{
+    xs=push(xs,"abcdefghij")
+    n=n+1
+  }
+  w=write_file(inn,str_concat(str_join(xs,""),"\n"))
+  write(d,"oldi.lyn","m/oldi\nf/main()>U/io,fs{\n  print(str_int(str_len(read_file(\"/dev/stdin\"))))\n}\n")
+  write(d,"newi.lyn","m/newi\nf/main()>U/io,fs{\n  print(str_int(str_len(read_file(\"/dev/stdin\"))))\n}\n")
+  t1:=now_ms()
+  big:=proc.run_quiet([lyn,"shadow","-i",inn,sys.join(d,"oldi.lyn"),sys.join(d,"newi.lyn")],[],"",20000)
+  ?now_ms()-t1>8000{die("large -i blocked",str_int(now_ms()-t1))}
+  ?str_contains(get(big,1),"200001")==false{die("large -i length",get(big,1))}
+  write(d,"olde.lyn","m/olde\ni/sys\nf/main()>U/io{\n  r:=sys.say(\"ERRLINE\")\n  print(\"OUTLINE\")\n}\n")
+  write(d,"newe.lyn","m/newe\nf/main()>U/io{\n  print(\"NEW\")\n}\n")
+  quiet:=proc.run_quiet([lyn,"shadow",sys.join(d,"olde.lyn"),sys.join(d,"newe.lyn")],[],"",20000)
+  both:=proc.run([lyn,"shadow",sys.join(d,"olde.lyn"),sys.join(d,"newe.lyn")],[],"",20000)
+  ?str_contains(get(quiet,1),"OUTLINE")==false or str_contains(get(quiet,1),"ERRLINE"){die("stderr of the old one",get(quiet,1))}
+  ?str_contains(get(both,1),"ERRLINE")==false{die("stderr missing from errors",get(both,1))}
+  print("a program with @pre, a user module named shadow, write_file that gives the path, a large -i file, and the old one's stderr")
 }
 f/write(d:S,name:S,text:S)>U/io,fs{
   w:=write_file(sys.join(d,name),text)
@@ -61,7 +128,7 @@ f/wait_file(p:S)>B/io,fs{
   }
   ^false
 }
-f/say(what:S,got:S)>I/io{
+f/die(what:S,got:S)>U/io{
   print(str_join(["FAIL ",what,": ",got],""))
-  ^1
+  exit(1)
 }

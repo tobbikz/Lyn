@@ -21,6 +21,7 @@ f/main()>U/io,fs{
       i=i+1
     }:{?o=="--name" and i+1<len(a){
       given=get(a,i+1)
+      ?ok_name(given)==false{r=sys.fail(str_concat("names: --name is a name of Lyn: ",given))}
       i=i+1
     }:{?str_find(o,"-")==0 and o!="--yes"{r=sys.fail(str_concat("names: what is ",o))} :{rest=push(rest,o)}}}}
     i=i+1
@@ -51,17 +52,33 @@ f/main()>U/io,fs{
     k:=whole(get(p,0))
     starts:=str_split(get(p,1),",")
     n:=len(starts)
-    saved:=n*k-n-(k+2)
+    extra:=0
+    lastp:=str_trim(get(lines,whole(get(starts,0))+k-1))
     shown:=[]
     %s~starts{shown=push(shown,str_join([file,":",str_int(whole(s)+1),"-",str_int(whole(s)+k)],""))}
+    plan0:=propose(text,lines,fns,starts,k,given,taken)
+    gives0:=""
+    ?str_find(plan0,"no\t")!=0{
+      q0:=str_split(plan0,"\t")
+      ?len(q0)>3{gives0=get(q0,3)}
+    }
+    ?gives0!="" and str_find(lastp,"^")!=0{extra=1}
+    saved:=n*k-n-(k+2+extra)
     ?saved>0{
       r=sys.line(str_join(["repeated ",str_int(n)," times, ",str_int(k)," lines each: ",str_join(shown,", "),"; one function saves ",str_int(saved)," lines"],""))
-      plan:=propose(text,lines,fns,starts,k,given,taken)
+      plan:=plan0
       ?str_find(plan,"no\t")==0{r=sys.line(str_concat("  no proposal: ",str_slice(plan,3,str_len(plan))))}:{
         q:=str_split(plan,"\t")
-        taken=push(taken,get(q,0))
-        r=sys.line(str_join(["  proposal: ",get(q,1),"  called as ",get(q,2)],""))
-        plans=push(plans,str_join([get(p,0),get(p,1),plan],"\t"))
+        trial:=apply(lines,[str_join([get(p,0),get(p,1),plan],"\t")])
+        tmp:=str_join([file,".names-try-",str_int(now_ms())],"")
+        wtry:=write_file(tmp,trial)
+        chk:=proc.run([sys.full("/proc/self/exe"),"--check",tmp],[],"",60000)
+        gone:=sys.unlink(tmp)
+        ?get(chk,0)!="0"{r=sys.line(str_concat("  no proposal: lyn --check does not pass with it: ",last_line(get(chk,1))))}:{
+          taken=push(taken,get(q,0))
+          r=sys.line(str_join(["  proposal: ",get(q,1),"  called as ",get(q,2)],""))
+          plans=push(plans,str_join([get(p,0),get(p,1),plan],"\t"))
+        }
       }
     }:{r=sys.line(str_join(["repeated ",str_int(n)," times, ",str_int(k)," lines each: ",str_join(shown,", "),"; a function would not save lines"],""))}
   }
@@ -74,14 +91,24 @@ f/main()>U/io,fs{
     exit(0)
   }
   runs:=tests
-  ?source.find(fns,"main")!=""{runs=push(runs,file)}
+  ?len(tests)==0 and source.find(fns,"main")!=""{runs=push(runs,file)}
   ?len(runs)==0{
     r=sys.line("nothing was changed: give a test, so that it can be seen that it gives the same after it")
     exit(1)
   }
+  %t~runs{?sys.there(t)==false{
+    r=sys.line(str_concat("nothing was changed: there is no ",t))
+    exit(1)
+  }}
   lyn:=sys.full("/proc/self/exe")
   before:=outputs(lyn,runs)
-  after:=apply(lines,plans)
+  %b~before{?str_find(b,"0\n")!=0{
+    r=sys.line("nothing was changed: a test already fails, so the same after it proves nothing")
+    exit(1)
+  }}
+  applied:=apply_n(lines,plans)
+  after:=get(applied,0)
+  n_ok:=whole(get(applied,1))
   w:=write_file(file,after)
   check:=proc.run([lyn,"--check",file],[],"",60000)
   ?get(check,0)!="0"{
@@ -99,7 +126,22 @@ f/main()>U/io,fs{
     }
     i=i+1
   }
-  r=sys.line(str_join(["written: ",str_int(len(plans))," functions; lyn --check passes, and ",str_int(len(runs))," programs give the same as before"],""))
+  r=sys.line(str_join(["written: ",str_int(n_ok)," functions; lyn --check passes, and ",str_int(len(runs))," programs give the same as before"],""))
+}
+f/path_ok(p:Tn[S])>V[S,path]{
+  assert(p!="" and str_contains(p,"\n")==false and str_contains(p,"\x00")==false)
+  ^p
+}
+f/ok_name(s:S)>B{
+  ?s==""{^false}
+  c:=str_slice(s,0,1)
+  ?str_contains("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_",c)==false{^false}
+  i:=1
+  @i<str_len(s){
+    ?source.letter(str_slice(s,i,i+1))==false{^false}
+    i=i+1
+  }
+  ^true
 }
 f/outputs(lyn:S,runs:L[S])>L[S]/io{
   out:=[]
@@ -190,7 +232,7 @@ f/slice(xs:L[S],a:I,k:I)>L[S]{
 }
 f/keyword(w:S)>B{^source.has(["true","false","and","or","not","None","Some","Ok","Err"],w)}
 /// "name\thead\tcall\tgives" or "no\twhy". gives is the one name the piece makes that is used after it, or ""
-f/propose(text:S,lines:L[S],fns:L[S],starts:L[S],k:I,given:S,taken:L[S])>S{
+f/propose(text:S,lines:L[S],fns:L[S],starts:L[S],k:I,given:S,taken:L[S])>S/io,fs{
   owners:=[]
   %s~starts{
     o:=source.find(fns,source.owner(fns,whole(s)+1))
@@ -209,7 +251,9 @@ f/propose(text:S,lines:L[S],fns:L[S],starts:L[S],k:I,given:S,taken:L[S])>S{
   defined:=[]
   calls:=[]
   %c~code{
-    ?str_contains(c,"^"){^"no\tit returns from its function, and a function that it calls cannot do that"}
+    trimmed:=str_trim(c)
+    lastc:=str_trim(get(code,len(code)-1))
+    ?str_contains(c,"^") and (trimmed!=lastc or str_find(trimmed,"^")!=0){^"no\tit returns from its function, and a function that it calls cannot do that"}
     %b~source.bound(c){defined=push(defined,get(str_split(b,"\t"),0))}
     %x~source.calls(c){calls=push(calls,source.call_name(x))}
     %x~source.assigned(c){
@@ -238,8 +282,12 @@ f/propose(text:S,lines:L[S],fns:L[S],starts:L[S],k:I,given:S,taken:L[S])>S{
     }
   }
   gives:=""
+  ret_piece:=""
+  lastc:=str_trim(get(code,len(code)-1))
+  ?str_find(lastc,"^")==0{ret_piece=str_trim(str_slice(lastc,1,str_len(lastc)))}
   ?len(used_after)>1{^str_join(["no\t",str_join(used_after,", ")," are used after it: the function would have to give more than one value back"],"")}
   ?len(used_after)==1{gives=get(used_after,0)}
+  ?ret_piece!="" and gives==""{gives=ret_piece}
   types:=[]
   %v~free{
     t:=""
@@ -255,7 +303,9 @@ f/propose(text:S,lines:L[S],fns:L[S],starts:L[S],k:I,given:S,taken:L[S])>S{
   }
   ret:="U"
   ?gives!=""{
-    rt:=type_in(lines,fns,get(owners,0),gives,whole(get(starts,0))+k)
+    rt:=""
+    ?ret_piece!="" and gives==ret_piece{rt=type_of(gives,lines,fns,get(owners,0),whole(get(starts,0))+k-1)}
+    ?rt==""{rt=type_in(lines,fns,get(owners,0),gives,whole(get(starts,0))+k)}
     ?rt==""{rt=type_of_rhs(lines,fns,get(owners,0),gives,whole(get(starts,0)),k)}
     ?rt==""{^str_join(["no\tthe type of ",gives,", which is used after it, is not known"],"")}
     ret=rt
@@ -266,7 +316,7 @@ f/propose(text:S,lines:L[S],fns:L[S],starts:L[S],k:I,given:S,taken:L[S])>S{
   ?name==""{name=named(calls,defined,free)}
   base:=name
   n:=2
-  @source.has(taken,name){
+  @source.has(taken,name) or source.has(free,name) or source.has(defined,name){
     name=str_concat(base,str_int(n))
     n=n+1
   }
@@ -279,10 +329,11 @@ f/propose(text:S,lines:L[S],fns:L[S],starts:L[S],k:I,given:S,taken:L[S])>S{
   head:=str_join(["f/",name,"(",str_join(ps,","),")>",ret],"")
   ?len(effects)>0{head=str_join([head,"/",str_join(effects,",")],"")}
   call:=str_join([name,"(",str_join(free,","),")"],"")
-  ?gives!=""{call=str_join([gives,":=",call],"")}
+  ?gives!="" and ret_piece==""{call=str_join([gives,":=",call],"")}
+  ?ret_piece!=""{call=str_concat("^",call)}
   ^str_join([name,head,call,gives],"\t")
 }
-f/type_in(lines:L[S],fns:L[S],f:S,v:S,at:I)>S{
+f/type_in(lines:L[S],fns:L[S],f:S,v:S,at:I)>S/io,fs{
   ps:=source.fn_params(f)
   ts:=source.fn_types(f)
   i:=0
@@ -313,7 +364,7 @@ f/type_in(lines:L[S],fns:L[S],f:S,v:S,at:I)>S{
   }
   ^""
 }
-f/type_of_rhs(lines:L[S],fns:L[S],f:S,v:S,a:I,k:I)>S{
+f/type_of_rhs(lines:L[S],fns:L[S],f:S,v:S,a:I,k:I)>S/io,fs{
   i:=a+k-1
   @i>=a{
     t:=str_trim(get(lines,i))
@@ -323,7 +374,7 @@ f/type_of_rhs(lines:L[S],fns:L[S],f:S,v:S,a:I,k:I)>S{
   }
   ^""
 }
-f/type_of(e:S,lines:L[S],fns:L[S],f:S,at:I)>S{
+f/type_of(e:S,lines:L[S],fns:L[S],f:S,at:I)>S/io,fs{
   ?e==""{^""}
   ?str_find(e,"\"")==0{^"S"}
   ?e=="true" or e=="false"{^"B"}
@@ -336,6 +387,7 @@ f/type_of(e:S,lines:L[S],fns:L[S],f:S,at:I)>S{
     r:=ret_of(n,fns)
     ?r!=""{^r}
   }
+  ?str_contains(e,">") or str_contains(e,"<") or str_contains(e,"==") or str_contains(e,"!="){^"B"}
   ?str_contains(e,"+") or str_contains(e,"-") or str_contains(e,"*") or str_contains(e,"/"){
     ns:=source.names(source.code(e))
     t:=""
@@ -351,14 +403,69 @@ f/type_of(e:S,lines:L[S],fns:L[S],f:S,at:I)>S{
   ?source.letter(str_slice(e,0,1)) and str_contains(e,"(")==false and str_contains(e," ")==false{^type_in(lines,fns,f,e,at)}
   ^""
 }
-f/ret_of(n:S,fns:L[S])>S{
+f/ret_of(n:S,fns:L[S])>S/io,fs{
   f:=source.find(fns,n)
   ?f!=""{^source.fn_returns(f)}
-  ?n=="str_len" or n=="str_find" or n=="len" or n=="now_ms" or n=="sys.number"{^"I"}
+  got:=from_std(n)
+  ?got!=""{^got}
+  ?n=="str_len" or n=="str_find" or n=="str_count" or n=="len" or n=="now_ms" or n=="sys.number"{^"I"}
   ?n=="str_contains" or n=="str_starts" or n=="str_ends" or n=="sys.there" or n=="sys.is_dir"{^"B"}
   ?n=="str_concat" or n=="str_join" or n=="str_slice" or n=="str_trim" or n=="str_replace" or n=="str_int" or n=="read_file"{^"S"}
-  ?str_find(n,"str_")==0{^"S"}
-  ?n=="sys.int" or n=="sys.number"{^"I"}
+  ?n=="str_split"{^"L"}
+  ?n=="sys.int"{^"Option"}
+  ^""
+}
+f/from_std(n:S)>S/io,fs{
+  root:=env_get("LYN_ROOT")
+  ?root==""{^""}
+  short:=n
+  file:=""
+  ?str_contains(n,"."){
+    p:=str_split(n,".")
+    file=sys.join(root,str_concat("std/",str_concat(get(p,0),".lyn")))
+    short=get(p,len(p)-1)
+  }
+  ?file!="" and sys.there(file){^ret_in(read_file(path_ok(file)),short)}
+  std:=sys.join(root,"std")
+  ?sys.there(std){
+    sd:=path_ok(std)
+    %name~sys.names_in(sd){
+      ?str_contains(name,".lyn"){
+        r:=ret_in(read_file(sys.below(sd,name)),short)
+        ?r!=""{^r}
+      }
+    }
+  }
+  know:=sys.join(root,"std/know.lyn")
+  ?sys.there(know){
+    %line~str_split(read_file(path_ok(know)),"\n"){
+      ?str_contains(line,str_join(["\"",short,"("],"")){
+        a:=str_find(line,")>")
+        ?a>=0{
+          rest:=str_slice(line,a+2,str_len(line))
+          e:=0
+          @e<str_len(rest) and str_contains("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz[]",str_slice(rest,e,e+1)){e=e+1}
+          ?e>0{^str_slice(rest,0,e)}
+        }
+      }
+    }
+  }
+  built:=sys.join(root,"docs/BUILTINS.md")
+  ?sys.there(built){
+    %line~str_split(read_file(path_ok(built)),"\n"){
+      ?str_contains(line,str_concat(short,"(")) and str_contains(line,")>"){
+        a:=str_find(line,")>")
+        rest:=str_slice(line,a+2,str_len(line))
+        e:=0
+        @e<str_len(rest) and source.letter(str_slice(rest,e,e+1)){e=e+1}
+        ?e>0{^str_slice(rest,0,e)}
+      }
+    }
+  }
+  ^""
+}
+f/ret_in(text:S,name:S)>S{
+  %f~source.functions(text){?source.fn_name(f)==name{^source.fn_returns(f)}}
   ^""
 }
 f/whole_ok(s:S)>B{
@@ -386,10 +493,12 @@ f/named(calls:L[S],defined:L[S],free:L[S])>S{
   ?len(words)==1{^get(words,0)}
   ^str_join([get(words,0),get(words,1)],"_")
 }
-f/apply(lines:L[S],plans:L[S])>S{
+f/apply(lines:L[S],plans:L[S])>S{^get(apply_n(lines,plans),0)}
+f/apply_n(lines:L[S],plans:L[S])>L[S]{
   change:=[]
   %l~lines{change=push(change,"")}
   more:=[]
+  n_ok:=0
   %p~plans{
     q:=str_split(p,"\t")
     k:=whole(get(q,0))
@@ -424,9 +533,11 @@ f/apply(lines:L[S],plans:L[S])>S{
         body=push(body,str_concat("  ",str_slice(get(lines,i),cut,str_len(get(lines,i)))))
         i=i+1
       }
-      ?gives!=""{body=push(body,str_concat("  ^",gives))}
+      lastb:=str_trim(get(lines,a0+k-1))
+      ?gives!="" and str_find(lastb,"^")!=0{body=push(body,str_concat("  ^",gives))}
       body=push(body,"}")
       more=push(more,str_join(body,"\n"))
+      n_ok=n_ok+1
     }
   }
   out:=[]
@@ -438,7 +549,7 @@ f/apply(lines:L[S],plans:L[S])>S{
   }
   t:=str_join(out,"\n")
   ?str_slice(t,str_len(t)-1,str_len(t))!="\n"{t=str_concat(t,"\n")}
-  ^str_concat(t,str_concat(str_join(more,"\n"),"\n"))
+  ^[str_concat(t,str_concat(str_join(more,"\n"),"\n")),str_int(n_ok)]
 }
 f/ltrim(s:S)>S{
   i:=0
