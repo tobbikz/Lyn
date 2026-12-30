@@ -1,6 +1,6 @@
 # What `--check`, a run, and `--aot` keep
 
-There is no `dev`, `audit` or `release` profile. The three commands below are what the tools do today. Measured with the binary built from `main` 3f5a7b7.
+There is no `dev`, `audit` or `release` profile. The three commands below are what the tools do today. Measured with the binary built from this tree.
 
 ```mermaid
 flowchart LR

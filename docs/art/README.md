@@ -6,7 +6,7 @@
 
 ![The project picture](profile.png)
 
-![A terminal demo of real lyn commands, on a light background](check.gif)
+![A terminal demo of real lyn commands, on a white background](check.gif)
 
 | | |
 |---|---|

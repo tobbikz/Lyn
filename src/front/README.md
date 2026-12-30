@@ -1,11 +1,7 @@
-# front — language FE (asm SSOT)
+# Front
 
-**In repo / only source:** `x86_64/fe.S` (and later other arches).
+The front is `x86_64/fe.S`. It reads a `.lyn` file, parses it, and checks the types and the effects.
 
-No C authoring. Do **not** revive `Lyn-vault/bootstrap/lyn.c`.
+`lyn --check FILE` stops after this step. `lyn FILE` and `lyn --aot` go on to machine code in `src/host`.
 
-```bash
-"$LYN_VAULT/scripts/build_lyn_fs.sh"
-```
-
-Further FE work: patch `fe.S` directly, or self-host in `.lyn` — never a new `.c` frontend.
+A change of the front goes in `fe.S`.
