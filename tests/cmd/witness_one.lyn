@@ -1,6 +1,6 @@
 // expect: one command shows the witnesses of a function
 // expect: a test with more than one // expect: can approve, and a failing test does not ride on another
-// expect: changing the function, a callee, or a local module removes the approval
+// expect: changing the function, a callee, a record, or a local module removes the approval
 // expect: changing another function of the file does not, and changing the test does
 // expect: tabs in the author, unknown options, a malformed book, and a path with ../ are refused or resolved
 // expect: a test that runs FILE as a program is not a witness
@@ -64,7 +64,17 @@ f/main()>U/io,fs{
   w=write_file(help,"m/help\n.f/inc(n:I)>I{^n+1+0}\n")
   md:=proc.run([lyn,"witness",calc,"total"],[],"",30000)
   ?get(md,0)!="1"{die("local module change",get(md,1))}
-  print("changing the function, a callee, or a local module removes the approval")
+  recf:=sys.join(d,"box.lyn")
+  w=write_file(recf,"m/box\nr/Box{n:I}\n.f/total(b:Box)>I{^b.n*2}\n")
+  boxt:=sys.join(d,"box_test.lyn")
+  w=write_file(boxt,"// expect: 4\nm/box_test\ni/box\nf/main()>U/io{\n  print(str_int(box.total(Box{n:2})))\n}\n")
+  ap=proc.run([lyn,"witness","--approve",recf,"total","--author","Ana",boxt],[],"",60000)
+  ?get(ap,0)!="0"{die("record approve",get(ap,1))}
+  w=write_file(recf,"m/box\nr/Box{n:I,k:I}\n.f/total(b:Box)>I{^b.n*2}\n")
+  rc:=proc.run([lyn,"witness",recf,"total"],[],"",30000)
+  ?get(rc,0)!="1" or str_contains(get(rc,1),"a record that total uses changed")==false{die("a record changed",get(rc,1))}
+  ?str_contains(get(rc,1),"a function that total calls changed"){die("record change said a callee",get(rc,1))}
+  print("changing the function, a callee, a record, or a local module removes the approval")
   w=write_file(calc,"m/calc\n.f/add(a:I,b:I)>I{^a+b}\n.f/total(xs:L[I])>I{\n  n:=0\n  %x~xs{n=add(n,x)}\n  ^n\n}\n.f/half(n:I)>I{^n/2+0}\n")
   ap=proc.run([lyn,"witness","--approve",calc,"total","--author","Ana",good],[],"",60000)
   w=write_file(good,str_concat(read_file(good),"// one more line\n"))

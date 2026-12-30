@@ -42,11 +42,15 @@ f/main()>U/io,fs,ffi{
 .f/hash_of(text:S,f:S)>S/io{^hash.text(256,source.text_of(text,f))}
 /// hash of the functions that f calls, of local modules those functions use, and of records and constants they depend on
 f/called_hash(file:S,text:S,name:S)>S/io,fs{
+  p:=dep_parts(file,text,name)
+  ^hash.text(256,str_join([get(p,0),get(p,1)],"\n"))
+}
+f/dep_parts(file:S,text:S,name:S)>L[S]/io,fs{
   fns:=source.functions(text)
   g:=source.graph(text)
   seen:=[name]
   todo:=[name]
-  parts:=[]
+  callees:=[]
   used:=[]
   @len(todo)>0{
     next:=[]
@@ -59,7 +63,7 @@ f/called_hash(file:S,text:S,name:S)>S/io,fs{
               seen=push(seen,c)
               next=push(next,c)
               f:=source.find(fns,c)
-              ?f!=""{parts=push(parts,source.text_of(text,f))}
+              ?f!=""{callees=push(callees,source.text_of(text,f))}
             }
           }
         }
@@ -74,8 +78,7 @@ f/called_hash(file:S,text:S,name:S)>S/io,fs{
     }
     todo=next
   }
-  parts=push(parts,deps_of(file,text,used))
-  ^hash.text(256,str_join(parts,"\n"))
+  ^[str_join(callees,"\n"),deps_of(file,text,used),str_join(callees,"\n"),recs_of(text,used),mods_of(file,text,used)]
 }
 f/deps_of(file:S,text:S,used:L[S])>S/io,fs{
   parts:=[]
@@ -97,6 +100,33 @@ f/deps_of(file:S,text:S,used:L[S])>S/io,fs{
     ?str_contains(t,":=") and str_find(t,"f/")!=0 and str_find(t,".f/")!=0{
       nm:=str_trim(str_slice(t,0,str_find(t,":=")))
       %u~used{?u==nm{parts=push(parts,t)}}
+    }
+  }
+  ^str_join(parts,"\n")
+}
+f/mods_of(file:S,text:S,used:L[S])>S/io,fs{
+  parts:=[]
+  dir:=folder_of(file)
+  %line~str_split(text,"\n"){
+    t:=str_trim(line)
+    ?str_find(t,"i/")==0{
+      mod:=str_slice(t,2,str_len(t))
+      hit:=false
+      %u~used{?u==mod or str_find(u,str_concat(mod,"."))==0{hit=true}}
+      m:=sys.below(as_path(dir),str_concat(mod,".lyn"))
+      ?hit and sys.there(m){parts=push(parts,read_file(m))}
+    }
+  }
+  ^str_join(parts,"\n")
+}
+f/recs_of(text:S,used:L[S])>S{
+  parts:=[]
+  %line~str_split(text,"\n"){
+    t:=str_trim(line)
+    ?str_find(t,"r/")==0{
+      rec:=str_slice(t,2,str_find(str_concat(t,"{"),"{"))
+      rec=str_trim(rec)
+      %u~used{?u==rec{parts=push(parts,t)}}
     }
   }
   ^str_join(parts,"\n")
@@ -124,6 +154,7 @@ f/show(file:S,text:S,f:S,book:S)>B/io,fs{
   name:=source.fn_name(f)
   now:=hash_of(text,f)
   called:=called_hash(file,text,name)
+  parts:=dep_parts(file,text,name)
   r=sys.line(str_join([name," (",file,":",str_int(source.fn_first(f)),"), hash ",short(now)],""))
   es:=entries(as_path(book),name)
   ?len(es)==0{
@@ -139,7 +170,20 @@ f/show(file:S,text:S,f:S,book:S)>B/io,fs{
     ^false
   }
   ?len(p0)>7 and get(p0,7)!="" and get(p0,7)!=called{
-    r=sys.line(str_join(["  approval removed: a function that ",name," calls changed after it was approved: approve it again"],""))
+    why:="what NAME depends on changed after it was approved"
+    why=str_replace(why,"NAME",name)
+    ?len(p0)>10 and get(p0,10)!="" and get(p0,10)!=hash.text(256,get(parts,4)){
+      why=str_join(["a local module that ",name," uses changed after it was approved"],"")
+    }
+    ?len(p0)>9 and get(p0,9)!="" and get(p0,9)!=hash.text(256,get(parts,3)){
+      why=str_join(["a record that ",name," uses changed after it was approved"],"")
+    }
+    ?len(p0)>8 and get(p0,8)!="" and get(p0,8)!=hash.text(256,get(parts,2)){
+      why=str_join(["a function that ",name," calls changed after it was approved"],"")
+    }:{
+      ?len(p0)<9{why=str_join(["a function that ",name," calls changed after it was approved"],"")}
+    }
+    r=sys.line(str_join(["  approval removed: ",why,": approve it again"],""))
     ^false
   }
   good:=0
@@ -187,6 +231,7 @@ f/approve(a:L[S])>U/io,fs,ffi{
   ?f==""{r=sys.fail(str_join(["witness: there is no function ",name," in ",file],""))}
   now:=hash_of(text,f)
   called:=called_hash(file,text,name)
+  parts:=dep_parts(file,text,name)
   lyn:=sys.full("/proc/self/exe")
   root:=sys.own_tmp("lyn_witness")
   box:=sys.join(root,str_join(["w-",str_int(ffi_int(ffi_sym(0,"getpid"),[])),"-",str_int(now_ms())],""))
@@ -215,7 +260,7 @@ f/approve(a:L[S])>U/io,fs,ffi{
     }:{
       ?ran==false{r=sys.line(str_join([t0,": it passed, and did not run ",name,": it is not a witness"],""))}:{
         r=sys.line(str_join([t0,": it passed, and ran ",name],""))
-        kept=push(kept,str_join([name,now,author,kind,rel_test(file,t),hash.text(256,tt),str_int(now_ms()),called],"\t"))
+        kept=push(kept,str_join([name,now,author,kind,rel_test(file,t),hash.text(256,tt),str_int(now_ms()),called,hash.text(256,get(parts,2)),hash.text(256,get(parts,3)),hash.text(256,get(parts,4))],"\t"))
       }
     }
   }

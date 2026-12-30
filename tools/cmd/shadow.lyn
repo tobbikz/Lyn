@@ -539,8 +539,10 @@ f/kv(s:S,sep:S)>S{
   @i<n{
     ?str_slice(s,i,i+1)==sep{
       b:=i
-      @b>from and (source.letter(str_slice(s,b-1,b)) or str_slice(s,b-1,b)=="\"" or str_slice(s,b-1,b)==" "){b=b-1}
-      name:=str_replace(str_replace(str_trim(str_slice(s,b,i)),"\"","")," ","")
+      @b>from and str_slice(s,b-1,b)==" "{b=b-1}
+      key:=b
+      @b>from and (source.letter(str_slice(s,b-1,b)) or str_slice(s,b-1,b)=="\""){b=b-1}
+      name:=str_replace(str_replace(str_trim(str_slice(s,b,key)),"\"","")," ","")
       ?sens(name){
         e:=i+1
         @e<n and str_slice(s,e,e+1)==" "{e=e+1}

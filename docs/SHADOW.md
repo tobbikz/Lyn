@@ -22,7 +22,7 @@ A run of `old.lyn` that prints `total 15` and of `new.lyn` that prints `total 16
 $ lyn shadow old.lyn new.lyn
 total 15
 $ cat new.shadow
-run at 1798648920844 ms: /tmp/lync/old/s1116/docsrel/old.lyn acted (10 ms); /tmp/lync/old/s1116/docsrel/new.lyn in the shadow (42 ms)
+run at 1798649491249 ms: /tmp/lync/old/s1116/docsnow/old.lyn acted (2 ms); /tmp/lync/old/s1116/docsnow/new.lyn in the shadow (16 ms)
   line 1: old total 15 / new total 16
   the new one wanted, and did not: write_file out2.txt (1 bytes) (main:4)
 ```
@@ -41,7 +41,8 @@ Two things keep it from acting:
 2. The first thing of its `main` is `lyn_shadow.hold()`, after `@pre`, `@post` and `@fuel` when those are there. That builds a
    seccomp allow list in Lyn and installs it with TSYNC when the kernel takes it, else with `prctl`. Only reading, printing to
    stdout and stderr, and the calls the runtime needs stay allowed. `prlimit64` is allowed only of pid 0. `fcntl` is allowed only
-   for the harmless commands. Descriptors from 3 on are closed with `close_range`. Opening a file to write, creating, erasing,
+   for commands 0 to 5 and `F_DUPFD_CLOEXEC` (1030). `F_SETOWN` (8), `F_SETSIG` (10) and `F_SETLEASE` (1024) are refused.
+   Descriptors from 3 on are closed with `close_range`. Opening a file to write, creating, erasing,
    renaming, a new process, a socket, `ioctl`, `tgkill`, and every call that is not on the list, are refused. `clone3` and
    `openat2` say "there is no such call", so that the C library uses `clone` and `openat`, which are looked at. A filter cannot be
    taken back. If the kernel does not take the filter, nothing of the new one runs. If `hold()` was not inserted, the new one is
@@ -66,7 +67,8 @@ or cannot start, the differences say `the new one was not run`, and the old one 
 
 Each line kept goes through `hide`: e-mail addresses, also with letters past ASCII, become `[e-mail]`; IPv4 and IPv6 addresses
 become `[ip]`; phones and numbers of 8 digits or more, also with spaces or `-` between them, become `[number]`; `key=value` and
-JSON fields whose names look sensitive (`password`, `token`, `secret`, ..) become `[hidden]`; long tokens and keys (`sk-..`,
+JSON fields whose names look sensitive (`password`, `token`, `secret`, ..) become `[hidden]`. A sensitive `key=value` is hidden
+wherever it sits on the line, also after an e-mail or another word. Long tokens and keys (`sk-..`,
 `AKIA..`, and words of 20 letters or more) become `[token]`; `/home/NAME` and `/Users/NAME` of any user become `[home]`; the name
 of the user becomes `[user]`; and each word given with `-k` becomes `[hidden]`. Names of people are not recognized by themselves:
 give them with `-k`. A number of fewer than 8 digits, such as an amount, is shown, because it is what is compared.

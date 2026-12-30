@@ -8,9 +8,9 @@ The sample of `tests/cmd/witness_one.lyn` printed:
 ```
 $ lyn witness --approve calc.lyn total --author Ana total_test.lyn
 total_test.lyn: it passed, and ran total
-kept in /tmp/lync/old/s1116/docsrel/calc.lyn.witness: total with hash 2403ebd3d80b, by Ana (person, declared), 1 witnesses
+kept in /tmp/lync/old/s1116/docsnow/calc.lyn.witness: total with hash 2403ebd3d80b, by Ana (person, declared), 1 witnesses
 $ lyn witness calc.lyn total
-total (/tmp/lync/old/s1116/docsrel/calc.lyn:3), hash 2403ebd3d80b
+total (/tmp/lync/old/s1116/docsnow/calc.lyn:3), hash 2403ebd3d80b
   author: Ana, a person (declared, not proved: there is no signature)
   approved: total_test.lyn passed and ran it, 0 days ago, with this hash
   approval: valid
@@ -38,8 +38,9 @@ the function is not the same, the approval goes:
   approval removed: total changed after it was approved (hash 2403ebd3d80b then, 9dbcbccd8831 now): approve it again
 ```
 
-A change of a function that it calls, or of a local module it uses, also takes the approval away. A change of another function of
-the file that it does not call does not touch it. A test that changed, or that is not there, is not a witness any more.
+A change of a function that it calls, of a record it uses, or of a local module it uses, also takes the approval away. When only a
+record changed, the command says that the record changed. A change of another function of the file that it does not call does not
+touch it. A test that changed, or that is not there, is not a witness any more.
 
 The author has no tabs or line ends. An unknown option is refused. A line of the book that is not well formed is refused. A path
 with `../` is resolved with `sys.full`.

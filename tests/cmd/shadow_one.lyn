@@ -3,6 +3,7 @@
 // expect: a slow new one does not make the command wait
 // expect: a missing new one, a bad -t, a tab in an argument, and a path with ../ do not stop the old one, or are refused
 // expect: personal data in the differences are hidden
+// expect: fcntl 8, 10 and 1024 do not succeed, 1030 still works, and prlimit of the parent is refused
 // expect: a program with @pre, a user module named shadow, write_file that gives the path, a large -i file, and the old one's stderr
 // limit: 90
 // #998: lyn shadow ran the new one first and the child could delete the box before the old output was read; a large -i
@@ -63,12 +64,12 @@ f/main()>U/io,fs{
   ?get(up,0)!="3"{die("../ path",get(up,1))}
   print("a missing new one, a bad -t, a tab in an argument, and a path with ../ do not stop the old one, or are refused")
   hid:=sys.join(d,"hid.shadow")
-  write(d,"oldh.lyn","m/oldh\nf/main()>U/io{\n  print(\"password=hunter2 (555) 123-4567 jose@example.com 2001:db8::1 /home/otheruser/secret\")\n  print(\"{\\\"token\\\":\\\"abc\\\"}\")\n  exit(3)\n}\n")
-  write(d,"newh.lyn","m/newh\nf/main()>U/io{\n  print(\"other\")\n  print(\"none\")\n  exit(3)\n}\n")
+  write(d,"oldh.lyn","m/oldh\nf/main()>U/io{\n  print(\"password=hunter2 (555) 123-4567 jose@example.com 2001:db8::1 /home/otheruser/secret\")\n  print(\"{\\\"token\\\":\\\"abc\\\"}\")\n  print(\"jose@example.com password=hunter2\")\n  print(\"josé@example.com password=hunter2\")\n  print(\"a password=hunter2\")\n  exit(3)\n}\n")
+  write(d,"newh.lyn","m/newh\nf/main()>U/io{\n  print(\"other\")\n  print(\"none\")\n  print(\"x\")\n  print(\"y\")\n  print(\"z\")\n  exit(3)\n}\n")
   ign:=proc.run([lyn,"shadow","-o",hid,"-k","Luis Ortega",sys.join(d,"oldh.lyn"),sys.join(d,"newh.lyn")],[],"",20000)
   ?wait_file(hid)==false{die("hid.shadow","")}
   hs:=read_file(hid)
-  %secret~["hunter2","(555) 123-4567","jose@example.com","2001:db8::1","/home/otheruser/secret","ana@example.com","luis@mail.es","612 345 678","4111 1111","Luis Ortega","192.168.1.9","10.0.0.8","sk-abcdefghijklmnopqrstuvwxyz"]{
+  %secret~["hunter2","(555) 123-4567","jose@example.com","josé@example.com","2001:db8::1","/home/otheruser/secret","ana@example.com","luis@mail.es","612 345 678","4111 1111","Luis Ortega","192.168.1.9","10.0.0.8","sk-abcdefghijklmnopqrstuvwxyz"]{
     ?str_contains(kept,secret) or str_contains(hs,secret){die(str_concat("shown ",secret),str_join([kept,hs],"\n"))}
   }
   %want~["[e-mail]","[number]","[hidden]","[ip]","[token]"]{
@@ -77,7 +78,20 @@ f/main()>U/io,fs{
   %want~["[e-mail]","[number]","[hidden]","[ip]","[home]"]{
     ?str_contains(hs,want)==false{die(str_concat("hid not hidden as ",want),hs)}
   }
+  ?str_contains(hs,"[e-mail] password=[hidden]")==false{die("password after an e-mail",hs)}
+  ?str_contains(hs,"a password=[hidden]")==false{die("password after another word",hs)}
   print("personal data in the differences are hidden")
+  write(d,"oldf.lyn","m/oldf\nf/main()>U/io{\n  print(\"OLD\")\n}\n")
+  write(d,"newf.lyn",str_join(["m/newf\ni/sys\nf/main()>U/io,fs,ffi{\n  fd:=ffi_int(ffi_sym(0,\"open\"),[\"" ,sys.join(d,"keep.txt"),"\",0])\n  print(str_concat(\"setown \",str_int(ffi_call(ffi_sym(0,\"fcntl\"),[fd,8,1]))))\n  print(str_concat(\"setsig \",str_int(ffi_call(ffi_sym(0,\"fcntl\"),[fd,10,10]))))\n  print(str_concat(\"setlease \",str_int(ffi_call(ffi_sym(0,\"fcntl\"),[fd,1024,0]))))\n  print(str_concat(\"dupfd_cloexec \",str_int(ffi_call(ffi_sym(0,\"fcntl\"),[fd,1030,0]))))\n  pp:=ffi_int(ffi_sym(0,\"getppid\"),[])\n  print(str_concat(\"prlimit \",str_int(ffi_call(ffi_sym(0,\"syscall\"),[302,pp,7,0,0]))))\n}\n"],""))
+  falone:=proc.run_quiet([lyn,sys.join(d,"oldf.lyn")],[],"",10000)
+  fsh:=proc.run_quiet([lyn,"shadow",sys.join(d,"oldf.lyn"),sys.join(d,"newf.lyn")],[],"",20000)
+  ?get(fsh,1)!=get(falone,1) or get(fsh,0)!=get(falone,0){die("fcntl: the old one did not act",get(fsh,1))}
+  ?wait_file(sys.join(d,"newf.shadow"))==false{die("newf.shadow","")}
+  fc:=read_file(sys.join(d,"newf.shadow"))
+  ?str_contains(fc,"setown -1")==false or str_contains(fc,"setsig -1")==false or str_contains(fc,"setlease -1")==false{die("fcntl 8 10 1024 succeeded",fc)}
+  ?str_contains(fc,"dupfd_cloexec -1"){die("fcntl 1030 refused",fc)}
+  ?str_contains(fc,"prlimit -1")==false{die("prlimit of the parent",fc)}
+  print("fcntl 8, 10 and 1024 do not succeed, 1030 still works, and prlimit of the parent is refused")
   write(d,"pre.lyn","m/pre\nf/main()>U/io@pre{true}{\n  print(\"PRE\")\n}\n")
   write(d,"oldp.lyn","m/oldp\nf/main()>U/io{\n  print(\"OLD\")\n}\n")
   pre:=proc.run_quiet([lyn,"shadow",sys.join(d,"oldp.lyn"),sys.join(d,"pre.lyn")],[],"",20000)
