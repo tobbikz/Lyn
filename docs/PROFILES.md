@@ -12,22 +12,6 @@ flowchart LR
   Aot --> Bin[one binary, or no binary]
 ```
 
-```mermaid
-flowchart TB
-  subgraph Check["lyn --check"]
-    C1[marks are checked]
-    C2["@pre, @post and @fuel are not run"]
-  end
-  subgraph Run["lyn FILE"]
-    R1[marks are checked]
-    R2["@pre, @post and @fuel are run"]
-  end
-  subgraph Aot["lyn --aot, then the binary"]
-    A1[marks are checked before the binary is written]
-    A2["the binary runs @pre, @post and @fuel"]
-  end
-```
-
 | | `--check` | `lyn FILE` | `--aot`, then the binary |
 |---|---|---|---|
 | marks (`E340`) | checked | checked | checked before the binary is written |
