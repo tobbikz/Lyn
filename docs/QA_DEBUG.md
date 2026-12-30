@@ -19,9 +19,8 @@ lyn qa -k 553 -t 5 -j 2 tests    # filter by path text, seconds per run, jobs
 lyn qa --changed std/font.lyn    # tests a change of that file can break: lyn affected, then those tests
 lyn qa --mostly 5/4 PATH         # each test 5 times; say how many were right; at least 4
 lyn qa --failed --slowest --repeat 2 --json   # last failures, the ten slowest, each test N times, JSON. N>1: a test that changes is unstable, never passed
-lyn report [--save FILE] [--yes] PROGRAM # version, system, error and a small program with the same error. Nothing is sent (docs/REPORT.md)
-lyn api [--save] FILE            # save the public heads; lyn --check compares them when FILE.api is there (docs/API.md)
-lyn shrink --error FILE          # a smaller FILE that gives the same error
+lyn report [--save FILE] PROGRAM # version, system, error and a small program with the same error. Nothing is sent (docs/REPORT.md)
+lyn api [--save] FILE            # save the public heads as FILE.api; lyn --check compares them when that file is there (docs/API.md)
 lyn mutate std/font.lyn          # change one operator or condition; name each change no test caught
 lyn affected std/font.lyn        # the tests a change of that file can break
 lyn grep [-ivwnclqhrEFo] [-m N] [-A N] [-B N] [-C N] PATTERN [PATH...]   # -A -B -C and -- between groups as GNU grep
@@ -241,7 +240,7 @@ the text `\0`, the answer is `output differs at byte 2`.
 When none were kept it says `qa: no failures were kept from the last run` and passes.
 `--json` prints one object, `{"passed":1,"failed":1,"runs":2,"ms":3,"jobs":2,"failures":["a/b.lyn"],"why":["[run] exit 0, got:\u000ano"]}`:
 `why` is what each failure gave, in the order of `failures`. `"` and `\` are written `\"` and `\\`, and a byte below 32 `\u00XX`.
-`--repeat N` runs each test N times and stops a test at its first failure. When N is more than 1, `lyn qa` hands over to `tools/cmd/unstable.lyn`: each test runs N times, a test that changes is unstable and never passed, a failure is not tried again until it passes, and what was different is said (order, time, load or system). `--slowest` prints the ten slowest tests with their time.
+`--repeat N` with N of 1, or with no `--repeat`, runs each test once and stops a test at its first failure. When N is more than 1, `lyn qa` hands over to `tools/cmd/unstable.lyn`: each round is `lyn qa --json` over the same paths, so jobs, `-k`, `--changed` and `--failed` stay qa's own. A test that changes is unstable and never passed. A failure is not tried again until it passes. For each unstable test it looks at order (alone, and after another test), load (alone, and with jobs), time (durations in ms, timeouts) and system (folder, TMPDIR, LYN_ROOT). When nothing correlates it says `not found`. `--slowest` prints the ten slowest tests with their time. `--json` keeps qa's object and adds `unstable` and `differ`.
 
 `LYN_OPT=0 lyn FILE` runs a program without the optimizer (`opt.S`, `recs.S`, and lists and texts that only one variable has): the code of `jit.S` as
 `lyn debug` has it, and only the output of the program. It is to compare both, and to go on when the optimizer is wrong; loops take several times as long. It says

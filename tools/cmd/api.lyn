@@ -1,8 +1,9 @@
 m/api
 i/sys
+i/proc
 i/source
-/// api [--save] FILE     save the public heads of FILE as FILE.api
-/// api --check FILE      fail when a public function accepts less than FILE.api, unless the source says accepts less and the name
+/// api [--save] FILE     save the public heads of FILE as FILE.api (app.lyn gives app.api)
+/// api --check FILE      fail when a public function accepts less than FILE.api, unless the source says // accepts less: NAME because ...
 f/main()>U/io,fs{
   r:=0
   a:=args()
@@ -47,30 +48,45 @@ f/heads(text:S)>L[S]{
   }
   ^out
 }
+/// the precondition of the head, with the letters of its texts kept
 f/pre_of(line:S)>S{
-  t:=source.code(line)
-  k:=str_find(t,"@pre{")
+  code:=source.code(line)
+  k:=str_find(code,"@pre{")
   ?k<0{^""}
   i:=k+5
   depth:=1
-  @i<str_len(t) and depth>0{
-    ch:=str_slice(t,i,i+1)
+  @i<str_len(code) and depth>0{
+    ch:=str_slice(code,i,i+1)
     ?ch=="{"{depth=depth+1}
     ?ch=="}"{depth=depth-1}
     i=i+1
   }
-  ^str_slice(t,k+5,i-1)
+  ^str_slice(line,k+5,i-1)
 }
 f/save_api(file:S)>S/io,fs{
+  lyn:=sys.full("/proc/self/exe")
+  chk:=proc.run([lyn,"--check",file],[],"",30000)
+  ?get(chk,0)!="0"{_f:=sys.fail(str_concat("api: lyn --check does not take FILE: ",str_trim(get(chk,1))))}
   text:=read_file(file)
   path:=api_path(file)
-  body:=str_concat(str_join(heads(text),"\n"),"\n")
+  rows:=heads(text)
+  body:=str_concat(str_join(rows,"\n"),"\n")
+  ?len(rows)==0{body=""}
   w:=write_file(path,body)
   ^path
 }
+/// the source names the change as // accepts less: NAME because ...
 f/named(text:S,name:S)>B{
+  want:=str_concat("accepts less: ",name)
   %line~str_split(text,"\n"){
-    ?str_contains(line,"accepts less") and str_contains(line,name){^true}
+    t:=str_trim(line)
+    ?str_find(t,"//")==0 or str_find(t,"///")==0{
+      k:=str_find(t,want)
+      ?k>=0{
+        rest:=str_trim(str_slice(t,k+str_len(want),str_len(t)))
+        ?str_find(rest,"because ")==0 and str_len(rest)>8{^true}
+      }
+    }
   }
   ^false
 }
@@ -84,9 +100,21 @@ f/field(row:S,i:I)>S{
   ?i>=len(p){^""}
   ^get(p,i)
 }
+f/arity(row:S)>I{
+  t:=field(row,2)
+  ?t==""{^0}
+  ^len(str_split(t,";"))
+}
+f/malformed(row:S)>B{
+  p:=str_split(row,"\t")
+  ?len(p)!=6{^true}
+  ?get(p,0)==""{^true}
+  ^false
+}
+/// a narrower return: the saved type is not the type now. A rename of a parameter is not that.
 f/less(old:S,now:S)>S{
   ?now==""{^"gone"}
-  ?field(old,1)!=field(now,1){^"parameters"}
+  ?arity(old)!=arity(now){^"parameters"}
   ?field(old,2)!=field(now,2){^"parameter types"}
   ?field(old,3)!=field(now,3){^"return"}
   oe:=[]
@@ -103,8 +131,18 @@ f/compare(file:S)>I/io,fs{
   text:=read_file(file)
   saved:=[]
   %line~str_split(read_file(path),"\n"){
-    t:=str_trim(str_replace(line,"\r",""))
-    ?t!="" and str_find(t,"#")!=0{saved=push(saved,t)}
+    t:=str_replace(line,"\r","")
+    @str_len(t)>0 and (str_slice(t,0,1)==" " or str_slice(t,str_len(t)-1,str_len(t))==" "){
+      ?str_slice(t,0,1)==" "{t=str_slice(t,1,str_len(t))}
+      ?str_len(t)>0 and str_slice(t,str_len(t)-1,str_len(t))==" "{t=str_slice(t,0,str_len(t)-1)}
+    }
+    ?t!="" and str_find(t,"#")!=0{
+      ?malformed(t){
+        _s:=sys.say(str_concat("lyn: ",str_concat(path," is not a saved API")))
+        exit(1)
+      }
+      saved=push(saved,t)
+    }
   }
   now:=heads(text)
   bad:=0

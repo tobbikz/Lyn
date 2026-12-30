@@ -11239,20 +11239,23 @@ lx_kinds:				/* each byte: 8 letter or digit, 1024 letter, 2048 digit */
 	.fill	133, 2, 0
 	.text
 
-/* #1009: after vn_run, if FILE.api is there, run lyn api --check FILE. No saved API: nothing. */
+/* #1009: after vn_run, if FILE.api is there, run tools/cmd/api.lyn --check FILE. No saved API: nothing. */
 	.type	less_api, @function
 	.globl	less_api
 less_api:
 	pushq	%rbx
 	pushq	%r12
-	subq	$2072, %rsp			/* 0 path 1024 status */
+	pushq	%r13
+	subq	$12320, %rsp			/* 0 api path 4096, 4096 tool, 8192 status */
 	movq	%rdi, %r12
 	movq	%rsp, %rdi
-	movl	$1023, %esi
+	movl	$4095, %esi
 	leaq	la_fmt(%rip), %rdx
 	movq	%r12, %rcx
 	xorl	%eax, %eax
 	call	snprintf@PLT
+	cmpl	$4095, %eax
+	jge	.Lla_bad
 	movq	%rsp, %rdi
 	call	strlen@PLT
 	cmpq	$4, %rax
@@ -11269,11 +11272,19 @@ less_api:
 	jne	.Lla_out
 	call	fork@PLT
 	testl	%eax, %eax
-	js	.Lla_out
+	js	.Lla_bad
 	jne	.Lla_wait
+	call	lyn_root
+	movq	%rax, %r13
+	leaq	4096(%rsp), %rdi
+	movl	$4095, %esi
+	leaq	la_tool(%rip), %rdx
+	movq	%r13, %rcx
+	xorl	%eax, %eax
+	call	snprintf@PLT
 	leaq	la_exe(%rip), %rdi
 	leaq	la_exe(%rip), %rsi
-	leaq	la_api(%rip), %rdx
+	leaq	4096(%rsp), %rdx
 	leaq	la_chk(%rip), %rcx
 	movq	%r12, %r8
 	xorl	%r9d, %r9d
@@ -11283,10 +11294,10 @@ less_api:
 	call	_exit@PLT
 .Lla_wait:
 	movl	%eax, %edi
-	leaq	1024(%rsp), %rsi
+	leaq	8192(%rsp), %rsi
 	xorl	%edx, %edx
 	call	waitpid@PLT
-	movl	1024(%rsp), %eax
+	movl	8192(%rsp), %eax
 	movl	%eax, %ebx
 	andl	$0x7f, %ebx
 	jne	.Lla_bad
@@ -11298,7 +11309,8 @@ less_api:
 	movl	$1, %edi
 	call	exit@PLT
 .Lla_out:
-	addq	$2072, %rsp
+	addq	$12320, %rsp
+	popq	%r13
 	popq	%r12
 	popq	%rbx
 	ret
@@ -11306,6 +11318,6 @@ less_api:
 	.section .rodata
 la_fmt:	.string	"%s"
 la_exe:	.string	"/proc/self/exe"
-la_api:	.string	"api"
+la_tool: .string	"%s/tools/cmd/api.lyn"
 la_chk:	.string	"--check"
 	.text

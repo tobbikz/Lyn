@@ -1,6 +1,9 @@
-// expect: ok
-// limit: 20
-// #774: the result of a function is ret. result is not that name. The syntax table lives in docs/SYNTAX.md, which names ret.
+// expect: ret holds in @post
+// expect: result is unbound
+// expect: n in @post is the value at return
+// expect: SYNTAX names ret
+// expect: OLD documents n and old n
+// #774: the result of a function is ret. result is not that name. After n=n+1, n in @post is the value at return.
 m/ret_name
 i/proc
 i/sys
@@ -10,24 +13,28 @@ f/main()>U/io,fs{
   d:=sys.own_tmp("lyn_ret_name")
   good:=sys.join(d,"good.lyn")
   bad:=sys.join(d,"bad.lyn")
+  bump:=sys.join(d,"bump.lyn")
   w:=write_file(good,"m/g\nf/cap(n:I)>I@post{ret<=100}{^n}\nf/main()>U/io{print(str_int(cap(7)))}\n")
   w=write_file(bad,"m/b\nf/cap(n:I)>I@post{result<=100}{^n}\nf/main()>U/io{print(str_int(cap(7)))}\n")
+  w=write_file(bump,"m/p\nf/bump(n:I)>I@post{n==4}{n=n+1 ^n}\nf/main()>U/io{print(str_int(bump(3)))}\n")
   g:=text(proc.run([lyn,good],[],"",5000))
   ?str_contains(g,"7")==false{print(str_concat("FAIL ret ",g))}
+  ?str_contains(g,"7"){print("ret holds in @post")}
   c:=text(proc.run([lyn,"--check",bad],[],"",5000))
   ?str_contains(c,"unbound result")==false{print(str_concat("FAIL result ",c))}
+  ?str_contains(c,"unbound result"){print("result is unbound")}
+  b:=text(proc.run([lyn,bump],[],"",5000))
+  ?str_contains(b,"4")==false{print(str_concat("FAIL n at return ",b))}
+  ?str_contains(b,"4"){print("n in @post is the value at return")}
   root:=env_get("LYN_ROOT")
   syntax:=read_file(sys.join(root,"docs/SYNTAX.md"))
   readme:=read_file(sys.join(root,"README.md"))
   ?str_contains(syntax,"@post{ret")==false{print("FAIL SYNTAX post ret")}
-  ?str_contains(syntax,"ret")==false{print("FAIL SYNTAX ret")}
   ?str_contains(readme,"docs/SYNTAX.md")==false{print("FAIL README syntax link")}
+  ?str_contains(syntax,"@post{ret") and str_contains(readme,"docs/SYNTAX.md"){print("SYNTAX names ret")}
   old:=read_file(sys.join(root,"docs/OLD.md"))
   ?str_contains(old,"old n")==false{print("FAIL OLD design")}
   ?str_contains(old,"does not read")==false{print("FAIL OLD not built")}
-  ?str_contains(g,"7")==true{
-    ?str_contains(c,"unbound result")==true{
-      ?str_contains(syntax,"@post{ret")==true{print("ok")}
-    }
-  }
+  ?str_contains(old,"value at return")==false{print("FAIL OLD n")}
+  ?str_contains(old,"old n") and str_contains(old,"does not read") and str_contains(old,"value at return"){print("OLD documents n and old n")}
 }

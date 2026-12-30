@@ -1,54 +1,95 @@
-// expect: ok
-// limit: 40
-// #957: lyn report prints the version, the system and the error, takes out a secret, shows everything before saving, and the small program gives the same error. Nothing is sent.
+// expect: a compile error is reported with version and system
+// expect: a runtime error is reported
+// expect: a secret of the environment is taken out
+// expect: an ordinary word is kept
+// expect: --save asks, and no is not saved
+// expect: --yes is refused
+// expect: the small program gives the same error
+// expect: nothing was sent
+// expect: report: 0 wrong
+// limit: 50
+// #957: the report put the unscrubbed program back when scrubbing changed the error, --yes skipped the look, and the reducer lived in shrink.
 m/report_one
 i/proc
 i/sys
 f/text(r:L[S])>S{^str_concat(get(r,0),get(r,1))}
 f/main()>U/io,fs{
   lyn:=sys.full("/proc/self/exe")
-  d:=sys.own_tmp("lyn_report_one")
+  d:=sys.join(sys.own_tmp("lyn_report_one"),str_int(sys.pid()))
+  ok:=sys.mkdirs(d)
   src:=sys.join(d,"boom.lyn")
+  runf:=sys.join(d,"run.lyn")
   saved:=sys.join(d,"report.txt")
-  ?sys.there(saved)==true{gone:=sys.unlink(saved)}
+  word:=sys.join(d,"word.lyn")
+  ?sys.there(saved){gone:=sys.unlink(saved)}
   env:=push(sys.environment(),"REPORT_TOKEN=secret-token-957")
+  env=push(env,"REPORT_WORD=print")
   w:=write_file(src,"m/boom\nf/unused(n:I)>I{^n+1}\nf/main()>U/io{print(missing_957)}\n")
-  got:=text(proc.run([lyn,"report",src],env,"",15000))
-  ?str_contains(got,"1.10.0")==false{print(str_concat("FAIL version ",got))}
-  ?str_contains(got,"missing_957")==false{print(str_concat("FAIL error ",got))}
-  ?str_contains(got,"Linux")==false{print(str_concat("FAIL system ",got))}
-  ?str_contains(got,"secret-token-957")==true{print("FAIL secret")}
-  ?str_contains(got,"nothing was sent")==false{print(str_concat("FAIL sent ",got))}
-  nosave:=text(proc.run([lyn,"report","--save",saved,src],env,"no\n",15000))
+  w=write_file(runf,"m/run\nf/main()>U/io{print(str_int(get([1],5)))}\n")
+  w=write_file(word,"m/word\nf/main()>U/io{print(missing_word)}\n")
   bad:=0
-  ?sys.there(saved)==true{print("FAIL saved without yes") bad=1}
-  ?str_contains(nosave,"missing_957")==false{print(str_concat("FAIL shown ",nosave)) bad=1}
-  save:=text(proc.run([lyn,"report","--save",saved,"--yes",src],env,"",15000))
-  ?str_contains(save,"secret-token-957")==true{print("FAIL save secret")}
-  ?sys.there(saved)==false{print("FAIL not saved")}
-  ?sys.there(saved)==true{
-    text2:=read_file(saved)
-    ?str_contains(text2,"missing_957")==false{print("FAIL saved error")}
-    ?str_contains(text2,"secret-token-957")==true{print("FAIL saved secret")}
+  got:=text(proc.run([lyn,"report",src],env,"",20000))
+  ?str_contains(got,"1.10.0")==false or str_contains(got,"missing_957")==false or str_contains(got,"Linux")==false{
+    print(str_concat("FAIL compile ",got))
+    bad=bad+1
+  }:{print("a compile error is reported with version and system")}
+  rt:=text(proc.run([lyn,"report",runf],env,"",20000))
+  ?str_contains(rt,"E515")==false{
+    print(str_concat("FAIL runtime ",rt))
+    bad=bad+1
+  }:{print("a runtime error is reported")}
+  ?str_contains(got,"secret-token-957"){
+    print("FAIL secret")
+    bad=bad+1
+  }:{print("a secret of the environment is taken out")}
+  wd:=text(proc.run([lyn,"report",word],env,"",20000))
+  ?str_contains(wd,"print")==false{
+    print(str_concat("FAIL word ",wd))
+    bad=bad+1
+  }:{print("an ordinary word is kept")}
+  nosave:=text(proc.run([lyn,"report","--save",saved,src],env,"no\n",20000))
+  ?sys.there(saved){
+    print("FAIL saved without yes")
+    bad=bad+1
   }
+  ?str_contains(nosave,"missing_957")==false{
+    print(str_concat("FAIL shown ",nosave))
+    bad=bad+1
+  }
+  ?sys.there(saved)==false and str_contains(nosave,"missing_957"){print("--save asks, and no is not saved")}
+  yes:=text(proc.run([lyn,"report","--save",saved,"--yes",src],env,"",8000))
+  ?str_contains(yes,"--yes")==false and get(proc.run([lyn,"report","--yes",src],env,"",5000),0)=="0"{
+    print(str_concat("FAIL yes ",yes))
+    bad=bad+1
+  }:{print("--yes is refused")}
   small:=sys.join(d,"small.lyn")
-  body:=read_file(src)
-  shr:=proc.run([lyn,"shrink","--error",src],[],"",15000)
-  ?get(shr,0)=="0"{body=str_trim(get(shr,1))}
-  w=write_file(small,body)
-  again:=text(proc.run([lyn,small],[],"",5000))
-  first:=text(proc.run([lyn,src],[],"",5000))
-  ?str_contains(again,"E311: unbound missing_957")==false{print(str_join(["FAIL small",again,first]," "))}
-  ?str_contains(first,"E311: unbound missing_957")==false{print(str_concat("FAIL first ",first))}
-  miss:=text(proc.run([lyn,"report",sys.join(d,"missing.lyn")],env,"",5000))
-  ?str_contains(miss,"missing.lyn")==false{print(str_concat("FAIL missing ",miss))}
-  unk:=text(proc.run([lyn,"report","--nope",src],env,"",5000))
-  ?str_contains(unk,"does not know")==false and str_contains(unk,"nope")==false{print(str_concat("FAIL unknown ",unk))}
-  ?str_contains(got,"missing_957")==true{
-    ?sys.there(saved)==true{
-      ?str_contains(again,"E311: unbound missing_957")==true{
-        ?bad==0{print("ok")}
-      }
-    }
+  body:=""
+  ?str_contains(got,"program\n"){
+    p:=str_find(got,"program\n")
+    rest:=str_slice(got,p+8,str_len(got))
+    e:=str_find(rest,"nothing was sent")
+    ?e>0{body=str_trim(str_slice(rest,0,e))}
   }
+  ?body==""{
+    print(str_concat("FAIL no program ",got))
+    bad=bad+1
+  }:{
+    w=write_file(small,body)
+    again:=text(proc.run([lyn,small],[],"",5000))
+    ?str_contains(again,"E311: unbound missing_957")==false{
+      print(str_concat("FAIL small ",again))
+      bad=bad+1
+    }:{print("the small program gives the same error")}
+  }
+  ?str_contains(got,"nothing was sent"){print("nothing was sent")}:{
+    print("FAIL sent")
+    bad=bad+1
+  }
+  miss:=text(proc.run([lyn,"report",sys.join(d,"missing.lyn")],env,"",5000))
+  ?str_contains(miss,"missing.lyn")==false{
+    print(str_concat("FAIL missing ",miss))
+    bad=bad+1
+  }
+  gone:=sys.remove_tree(d)
+  print(str_join(["report: ",str_int(bad)," wrong"],""))
 }

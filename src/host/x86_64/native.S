@@ -84,20 +84,6 @@ native_try:
 	call	strspn@PLT
 	cmpb	$0, (%rbx,%rax)
 	jne	.Lncmd
-	movq	%rbx, %rdi
-	movl	$4, %esi
-	call	access@PLT
-	testl	%eax, %eax
-	jne	2f
-	movq	%rbx, %rdi			/* a file with that name wins, a folder does not */
-	movl	$0x090000, %esi
-	xorl	%eax, %eax
-	call	open@PLT
-	testl	%eax, %eax
-	js	.Lncmd
-	movl	%eax, %edi
-	call	close@PLT
-2:
 	call	lyn_root
 	movq	%rax, %rcx
 	leaq	cmd_text(%rip), %rdi
@@ -110,8 +96,8 @@ native_try:
 	movl	$4, %esi
 	call	access@PLT
 	testl	%eax, %eax
-	jne	.Lncmd
-	leaq	cmd_text(%rip), %rax
+	jne	2f
+	leaq	cmd_text(%rip), %rax		/* a command of tools/cmd wins over a file of that name in the folder */
 	movq	%rax, %r14
 	movq	%rax, cmd_path(%rip)
 	leaq	16(%r12), %rax
@@ -119,6 +105,21 @@ native_try:
 	leal	-2(%r13), %eax
 	movl	%eax, tx_argc(%rip)
 	jmp	.Lnat_eval_quiet
+2:
+	movq	%rbx, %rdi
+	movl	$4, %esi
+	call	access@PLT
+	testl	%eax, %eax
+	jne	.Lncmd
+	movq	%rbx, %rdi			/* a file with that name, when there is no command */
+	movl	$0x090000, %esi
+	xorl	%eax, %eax
+	call	open@PLT
+	testl	%eax, %eax
+	js	.Lncmd
+	movl	%eax, %edi
+	call	close@PLT
+	jmp	.Lncmd
 .Lncmd:
 	leaq	n_images(%rip), %rsi
 	movq	%rbx, %rdi

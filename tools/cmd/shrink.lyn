@@ -5,27 +5,12 @@ i/source
 /// shrink [--yes] FILE [TEST...]   the effects that each function of FILE says, and that the tests did not use. The tests run with a watched
 /// copy of FILE that writes down each call that asks for an effect and ran. With no TEST, FILE is the program that runs. It writes FILE only
 /// with --yes, and only the heads that lyn --check takes; then it runs the tests again, and puts FILE back when they give something else
-/// shrink --error FILE   a smaller FILE that gives the same error. lyn report uses it. FILE is not written
 f/main()>U/io,fs{
   _r:=0
   a:=args()
   yes:=false
   rest:=[]
-  errmode:=false
-  rest0:=[]
-  %w~a{
-    ?w=="--yes"{yes=true}:{
-      ?w=="--error"{errmode=true}:{rest0=push(rest0,w)}
-    }
-  }
-  rest=rest0
-  ?errmode{
-    ?len(rest)<1{_r=sys.fail("shrink: --error FILE")}
-    file:=get(rest,0)
-    ?sys.there(file)==false{_r=sys.fail(str_concat("shrink: ",file))}
-    _r=sys.line(reduce_error(file))
-    exit(0)
-  }
+  %w~a{?w=="--yes"{yes=true}:{rest=push(rest,w)}}
   ?len(rest)<1{_r=sys.fail("shrink: [--yes] FILE [TEST...]")}
   file:=get(rest,0)
   ?sys.there(file)==false{_r=sys.fail(str_concat("shrink: ",file))}
@@ -505,83 +490,4 @@ f/lyn_root()>S/io{
   r:=env_get("LYN_ROOT")
   ?r!=""{^r}
   ^str_slice(sys.full("/proc/self/exe"),0,str_find(sys.full("/proc/self/exe"),"/target/"))
-}
-f/err_key(s:S)>S{
-  %line~str_split(s,"\n"){
-    t:=str_trim(line)
-    k:=str_find(t," (in fn ")
-    ?k>=0{t=str_slice(t,0,k)}
-    at:=str_find(t," at ")
-    ?at>=0{t=str_slice(t,0,at)}
-    ?str_find(t,"lyn:")==0{^t}
-  }
-  ^str_trim(s)
-}
-f/gives(lyn:S,text:S,want:S)>B/io,fs{
-  d:=sys.own_tmp("lyn_shrink_error")
-  p:=sys.join(d,"try.lyn")
-  w:=write_file(p,text)
-  got:=proc.run([lyn,p],[],"",8000)
-  ?get(got,0)=="0"{^false}
-  ^err_key(get(got,1))==want or str_contains(get(got,1),want)
-}
-f/drop_fn(text:S,f:S)>S{
-  lines:=str_split(text,"\n")
-  out:=[]
-  i:=0
-  a:=source.fn_first(f)-1
-  b:=source.fn_last(f)-1
-  @i<len(lines){
-    ?(i<a or i>b){out=push(out,get(lines,i))}
-    i=i+1
-  }
-  ^str_join(out,"\n")
-}
-f/drop_line(text:S,n:I)>S{
-  lines:=str_split(text,"\n")
-  out:=[]
-  i:=0
-  @i<len(lines){
-    ?i!=n{out=push(out,get(lines,i))}
-    i=i+1
-  }
-  ^str_join(out,"\n")
-}
-f/reduce_error(file:S)>S/io,fs{
-  lyn:=sys.full("/proc/self/exe")
-  text:=read_file(file)
-  ran:=proc.run([lyn,file],[],"",8000)
-  ?get(ran,0)=="0"{_f:=sys.fail("shrink: the program did not fail")}
-  want:=err_key(get(ran,1))
-  changed:=true
-  @changed{
-    changed=false
-    fns:=source.functions(text)
-    %f~fns{
-      ?source.fn_name(f)!="main"{
-        next:=drop_fn(text,f)
-        ?gives(lyn,next,want){
-          text=next
-          changed=true
-        }
-      }
-    }
-    lines:=str_split(text,"\n")
-    i:=0
-    @i<len(lines){
-      t:=str_trim(get(lines,i))
-      ?t!="" and str_find(t,"m/")!=0 and str_find(t,"f/")!=0 and str_find(t,".f/")!=0 and t!="}"{
-        next:=drop_line(text,i)
-        ?gives(lyn,next,want){
-          text=next
-          changed=true
-          lines=str_split(text,"\n")
-          i=0-1
-        }
-      }
-      i=i+1
-    }
-  }
-  ?gives(lyn,text,want)==false{^read_file(file)}
-  ^text
 }

@@ -8,6 +8,27 @@ A later change of the syntax starts here (rule 9 of CONTRIBUTING.md). The owner 
 
 `@post{ret<=100}` names the value the function returns. There is no way to name the value a parameter had at entry. `@post{n>=old n}` is not a form today: `old` is an unbound name.
 
+## What `n` means in `@post` today
+
+`lyn try` ran these four pieces:
+
+```text
+[1] f/bump(n:I)>I@post{n==4}{n=n+1 ^n} ; print(str_int(bump(3)))
+  4
+[2] f/bump(n:I)>I@post{n==3}{n=n+1 ^n} ; print(str_int(bump(3)))
+  FAIL 1: lyn: E503: postcondition failed in bump (in fn bump) at line 1
+    called from main at line 2
+  hint: A @pre or @post failed
+[3] f/bump(n:I)>I@post{ret==n}{n=n+1 ^n} ; print(str_int(bump(3)))
+  4
+[4] f/keep(n:I)>I@post{n==3}{^n+1} ; print(str_int(keep(3)))
+  4
+```
+
+After `n=n+1`, `n` in `@post` is **4**, the value at return. `@post{n==3}` fails. `@post{ret==n}` holds, so `n` and `ret` are the same 4. When the body does not assign `n`, `@post{n==3}` holds: the value at return is still the value that came in.
+
+`old n` would be the value at entry. For `bump(3)` that is 3, even after `n=n+1`. `@post{ret==old n+1}` is the sentence about the value that came in. `@post{ret==n}` is the sentence about the value at return.
+
 ## The form
 
 `old NAME` is the value of `NAME` at the start of the call. `NAME` is a parameter of that function, or a field of a parameter.
@@ -19,15 +40,6 @@ f/main()>U/io{print(grow(3))}
 ```
 
 If Lyn read `old`, that program would print `4`. It does not: `old` is unbound (`E311`).
-
-`old n` is 3. `n` in `@post` is the value at return, which for a parameter that the body did not assign is the same 3. The two names differ when the body assigns the parameter, or when the post looks at a field.
-
-```
-m/bump
-f/bump(n:I)>I{n=n+1 ^n}
-```
-
-If that function had `@post{ret==n}` it would hold after `n=n+1`. `@post{ret==old n+1}` is the sentence about the value that came in.
 
 ## Lists, records, fields
 
@@ -49,5 +61,6 @@ Each `old NAME` in a `@post` keeps one copy of that value at entry, for the leng
 | `entry n` | Longer, and `entry` is not a word the rest of the language uses |
 | Save every parameter always | Pays on every call, including those with no `@post` |
 | `old` only on numbers | Leaves lists, records and fields without a name for the value before the call |
+| Use `n` in `@post` as the entry value | Today `n` is the value at return, as `lyn try` showed. Changing that would break `@post{ret==n}` |
 
 `old NAME` is the form this page asks the owner to approve. Until that yes, Lyn does not read it.

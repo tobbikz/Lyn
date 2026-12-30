@@ -1,12 +1,12 @@
 m/report
 i/sys
 i/proc
-/// report [--save FILE] [--yes] PROGRAM   version, system, error and a small program that gives the same error. Paths, names, keys and values of the environment are taken out. Nothing is sent. --save shows everything first and asks, unless --yes
+i/source
+/// report [--save FILE] PROGRAM   version, system, error and a small program that gives the same error. The program is scrubbed first. Paths, names, keys and values of the environment are taken out. Nothing is sent. --save shows everything first and asks
 f/main()>U/io,fs{
   r:=0
   a:=args()
   save:=""
-  yes:=false
   file:=""
   i:=0
   @i<len(a){
@@ -16,70 +16,272 @@ f/main()>U/io,fs{
       save=get(a,i+1)
       i=i+1
     }:{
-      ?w=="--yes"{yes=true}:{
-        ?str_find(w,"-")==0{r=sys.fail(str_concat("report: an option it does not know: ",w))}
-        file=w
-      }
+      ?w=="--yes"{r=sys.fail("report: --yes is not an option: the person looks, then answers")}
+      ?str_find(w,"-")==0{r=sys.fail(str_concat("report: an option it does not know: ",w))}
+      file=w
     }
     i=i+1
   }
-  ?file==""{r=sys.fail("report: [--save FILE] [--yes] PROGRAM")}
+  ?file==""{r=sys.fail("report: [--save FILE] PROGRAM")}
   ?sys.there(file)==false{r=sys.fail(str_concat("report: ",file))}
   lyn:=sys.full("/proc/self/exe")
   ran:=proc.run([lyn,file],[],"",8000)
   ?get(ran,0)=="0"{r=sys.fail("report: the program did not fail: there is nothing to report")}
   err:=str_trim(get(ran,1))
-  small:=shrink_error(lyn,file,err)
+  secrets:=gather(file)
+  small:=reduce(lyn,file,err)
+  scrubbed:=scrub_text(small,secrets)
+  why:=""
+  keep:=true
+  ?scrubbed!=small{
+    again:=run_text(lyn,file,scrubbed)
+    ?same_scrubbed(err,again,secrets)==false{
+      keep=false
+      why="the scrubbed program gave another error"
+    }
+  }:{
+    again:=run_text(lyn,file,scrubbed)
+    ?same_scrubbed(err,again,secrets)==false{
+      keep=false
+      why="the reduced program gave another error"
+    }
+  }
+  ?keep{
+    again:=run_text(lyn,file,scrubbed)
+    ?same_scrubbed(err,again,secrets)==false{
+      keep=false
+      why="the scrubbed program gave another error"
+    }
+  }
   ver:=str_trim(get(proc.run([lyn,"--version"],[],"",3000),1))
-  body:=str_join([
+  err_s:=scrub_text(err,secrets)
+  bits:=[
     "lyn report",
     str_concat("version ",ver),
     str_concat("system ",system_now()),
-    str_concat("error ",err),
-    "program",
-    small
-  ],"\n")
-  body=hide(body,sys.full(file))
-  body=clean(body)
-  small2:=clean_keep(small,file,err,lyn)
-  ?small2!=small{
-    body=str_replace(body,small,small2)
-    small=small2
+    str_concat("error ",err_s)
+  ]
+  ?keep{
+    bits=push(bits,"program")
+    bits=push(bits,scrubbed)
+  }:{
+    bits=push(bits,str_concat("program left out: ",why))
   }
-  again:=run_small(lyn,small)
-  ?same_error(err,again)==false{
-    small=read_file(file)
-    body=str_join(["lyn report",str_concat("version ",ver),str_concat("system ",system_now()),str_concat("error ",err),"program",small],"\n")
-    body=clean(body)
-  }
+  bits=push(bits,"nothing was sent")
+  body:=str_join(bits,"\n")
+  body=scrub_text(body,secrets)
   r=sys.line(body)
-  r=sys.line("nothing was sent")
   ?save!=""{
-    ?yes==false{
-      r=sys.line("save this report? yes/no")
-      ans:=ask()
-      ?ans!="yes" and ans!="y"{
-        r=sys.line("nothing was saved")
-        exit(0)
-      }
+    r=sys.line("save this report? yes/no")
+    ans:=ask()
+    ?ans!="yes" and ans!="y"{
+      r=sys.line("nothing was saved")
+      exit(0)
     }
     w:=write_file(save,str_concat(body,"\n"))
     r=sys.line(str_concat("saved ",save))
   }
 }
-f/shrink_error(lyn:S,file:S,err:S)>S/io,fs{
-  got:=proc.run([lyn,"shrink","--error",file],[],"",30000)
-  ?get(got,0)=="0" and str_trim(get(got,1))!=""{^str_trim(get(got,1))}
-  ^read_file(file)
+f/ask()>S/io{
+  xs:=sys.lines([])
+  ?len(xs)==0{^""}
+  ^str_trim(str_lower(get(xs,0)))
 }
-f/run_small(lyn:S,text:S)>S/io,fs{
-  d:=sys.own_tmp("lyn_report_small")
-  p:=sys.join(d,"small.lyn")
-  w:=write_file(p,text)
-  ^str_trim(get(proc.run([lyn,p],[],"",8000),1))
+f/system_now()>S/io,fs{
+  bits:=[]
+  ?sys.there("/proc/sys/kernel/ostype"){bits=push(bits,str_trim(read_file("/proc/sys/kernel/ostype")))}
+  ?sys.there("/proc/sys/kernel/osrelease"){bits=push(bits,str_trim(read_file("/proc/sys/kernel/osrelease")))}
+  ?sys.windows(){^"Windows"}
+  ?len(bits)==0{^"unknown"}
+  ^str_join(bits," ")
 }
-f/same_error(a:S,b:S)>B{
-  ^err_key(a)==err_key(b)
+f/secret_name(n:S)>B{
+  u:=str_lower(n)
+  ^str_contains(u,"token") or str_contains(u,"secret") or str_contains(u,"password") or str_contains(u,"passwd") or str_contains(u,"key") or str_contains(u,"auth") or str_contains(u,"cred")
+}
+f/common_word(v:S)>B{
+  ?str_len(v)<8{^true}
+  u:=str_lower(v)
+  ?u=="localhost" or u=="linux" or u=="windows"{^true}
+  ^false
+}
+f/push_secret(xs:L[S],v:S)>L[S]{
+  ?v=="" or str_len(v)<4{^xs}
+  ?has(xs,v){^xs}
+  ^push(xs,v)
+}
+f/has(xs:L[S],x:S)>B{
+  %y~xs{?y==x{^true}}
+  ^false
+}
+f/gather(file:S)>L[S]/io,fs{
+  xs:=[]
+  xs=push_secret(xs,sys.full(file))
+  xs=push_secret(xs,sys.folder(file))
+  xs=push_secret(xs,env_get("HOME"))
+  xs=push_secret(xs,env_get("PWD"))
+  xs=push_secret(xs,env_get("LYN_ROOT"))
+  xs=push_secret(xs,sys.cwd())
+  u:=env_get("USER")
+  ?str_len(u)>=4{xs=push_secret(xs,u)}
+  u=env_get("LOGNAME")
+  ?str_len(u)>=4{xs=push_secret(xs,u)}
+  %one~sys.environment(){
+    eq:=str_find(one,"=")
+    ?eq>0{
+      name:=str_slice(one,0,eq)
+      val:=str_slice(one,eq+1,str_len(one))
+      ?secret_name(name) and str_len(val)>=4{xs=push_secret(xs,val)}:{
+        ?common_word(val)==false and str_len(val)>=12{xs=push_secret(xs,val)}
+      }
+    }
+  }
+  ^longest(xs)
+}
+f/longest(xs:L[S])>L[S]{
+  out:=[]
+  %x~xs{
+    put:=[]
+    done:=false
+    %y~out{
+      ?done==false and str_len(x)>str_len(y){
+        put=push(put,x)
+        done=true
+      }
+      put=push(put,y)
+    }
+    ?done==false{put=push(put,x)}
+    out=put
+  }
+  ^out
+}
+f/standin(v:S,n:I)>S{
+  ?str_find(v,"/")==0{^str_concat("/p",str_int(n))}
+  ?str_contains(v,"@"){^str_join(["u",str_int(n),"@example.invalid"],"")}
+  s:=str_concat("s",str_int(n))
+  @str_len(s)<str_len(v) and str_len(s)<32{s=str_concat(s,"x")}
+  ?str_len(s)>str_len(v) and str_len(v)>0{s=str_slice(s,0,str_len(v))}
+  ^s
+}
+f/scrub_text(text:S,secrets:L[S])>S{
+  i:=0
+  %s~secrets{
+    ?str_len(s)>=4 and str_contains(text,s){
+      text=str_replace(text,s,standin(s,i))
+    }
+    i=i+1
+  }
+  text=scrub_paths(text)
+  text=scrub_mails(text)
+  text=scrub_tokens(text)
+  text=scrub_kv(text)
+  ^text
+}
+f/path_char(ch:S)>B{
+  ^source.letter(ch) or ch=="/" or ch=="." or ch=="-" 
+}
+f/scrub_paths(text:S)>S{
+  out:=[]
+  i:=0
+  n:=0
+  @i<str_len(text){
+    ?str_slice(text,i,i+1)=="/" and (i==0 or path_char(str_slice(text,i-1,i))==false){
+      j:=i+1
+      @j<str_len(text) and path_char(str_slice(text,j,j+1)){j=j+1}
+      p:=str_slice(text,i,j)
+      ?str_len(p)>=5 and (str_contains(str_slice(p,1,str_len(p)),"/") or str_contains(p,".")){
+        out=push(out,str_concat("/p",str_int(n)))
+        n=n+1
+        i=j
+      }:{
+        out=push(out,str_slice(text,i,i+1))
+        i=i+1
+      }
+    }:{
+      out=push(out,str_slice(text,i,i+1))
+      i=i+1
+    }
+  }
+  ^str_join(out,"")
+}
+f/scrub_mails(text:S)>S{
+  out:=[]
+  i:=0
+  n:=0
+  @i<str_len(text){
+    ch:=str_slice(text,i,i+1)
+    ?ch=="@"{
+      a:=i
+      @a>0 and (source.letter(str_slice(text,a-1,a)) or str_slice(text,a-1,a)=="." or str_slice(text,a-1,a)=="+" or str_slice(text,a-1,a)=="-"){a=a-1}
+      b:=i+1
+      @b<str_len(text) and (source.letter(str_slice(text,b,b+1)) or str_slice(text,b,b+1)=="." or str_slice(text,b,b+1)=="-"){b=b+1}
+      ?a<i and b>i+1 and str_contains(str_slice(text,i,b),"."){
+        keep:=str_join(out,"")
+        ?str_len(keep)>=i-a{out=[str_slice(keep,0,str_len(keep)-(i-a))]}
+        out=push(out,str_join(["u",str_int(n),"@example.invalid"],""))
+        n=n+1
+        i=b
+      }:{
+        out=push(out,ch)
+        i=i+1
+      }
+    }:{
+      out=push(out,ch)
+      i=i+1
+    }
+  }
+  ^str_join(out,"")
+}
+f/hexish(s:S)>B{
+  ?str_len(s)<20{^false}
+  i:=0
+  d:=0
+  @i<str_len(s){
+    c:=str_slice(s,i,i+1)
+    ?(source.letter(c) or c=="-" or c=="_")==false{^false}
+    ?str_contains("0123456789",c){d=d+1}
+    i=i+1
+  }
+  ^d>=4
+}
+f/scrub_tokens(text:S)>S{
+  out:=[]
+  i:=0
+  n:=0
+  @i<str_len(text){
+    ch:=str_slice(text,i,i+1)
+    ?(source.letter(ch) or ch=="-") and (i==0 or source.letter(str_slice(text,i-1,i))==false){
+      j:=i
+      @j<str_len(text) and (source.letter(str_slice(text,j,j+1)) or str_slice(text,j,j+1)=="-"){j=j+1}
+      w:=str_slice(text,i,j)
+      ?hexish(w){
+        s:=str_concat("t",str_int(n))
+        @str_len(s)<str_len(w){s=str_concat(s,"x")}
+        out=push(out,s)
+        n=n+1
+        i=j
+      }:{
+        out=push(out,w)
+        i=j
+      }
+    }:{
+      out=push(out,ch)
+      i=i+1
+    }
+  }
+  ^str_join(out,"")
+}
+f/scrub_kv(text:S)>S{
+  %key~["TOKEN","SECRET","PASSWORD","KEY","API_KEY"]{
+    k:=str_find(str_upper(text),str_concat(key,"="))
+    ?k>=0{
+      eq:=k+str_len(key)
+      j:=eq+1
+      @j<str_len(text) and str_slice(text,j,j+1)!=" " and str_slice(text,j,j+1)!="\n" and str_slice(text,j,j+1)!="\""{j=j+1}
+      ?j>eq+1{text=str_join([str_slice(text,0,eq+1),"taken",str_slice(text,j,str_len(text))], "")}
+    }
+  }
+  ^text
 }
 f/err_key(s:S)>S{
   %line~str_split(s,"\n"){
@@ -92,43 +294,129 @@ f/err_key(s:S)>S{
   }
   ^str_trim(s)
 }
-f/hide(text:S,what:S)>S{
-  ?str_len(what)<4{^text}
-  ^str_replace(text,what,"[taken]")
+f/same_scrubbed(a:S,b:S,secrets:L[S])>B{
+  ^err_key(scrub_text(a,secrets))==err_key(scrub_text(b,secrets))
 }
-f/clean(text:S)>S/io{
-  text=hide(text,env_get("HOME"))
-  text=hide(text,env_get("USER"))
-  text=hide(text,env_get("LOGNAME"))
-  text=hide(text,env_get("PWD"))
-  text=hide(text,env_get("LYN_ROOT"))
-  text=hide(text,sys.cwd())
-  %one~sys.environment(){
-    eq:=str_find(one,"=")
-    ?eq>0{
-      text=hide(text,str_slice(one,0,eq))
-      text=hide(text,str_slice(one,eq+1,str_len(one)))
+f/run_text(lyn:S,orig:S,text:S)>S/io,fs{
+  d:=sys.join(sys.own_tmp("lyn_report_run"),str_int(sys.pid()))
+  _m:=sys.mkdirs(d)
+  p:=sys.join(d,sys.base(orig))
+  w:=write_file(p,text)
+  _b:=beside(sys.folder(orig),read_file(orig),d,[sys.base(orig)])
+  got:=str_trim(get(proc.run([lyn,p],[],"",8000),1))
+  _g:=sys.remove_tree(d)
+  ^got
+}
+f/beside(dir:S,text:S,box:S,skip:L[S])>L[S]/io,fs{
+  out:=skip
+  %line~str_split(text,"\n"){
+    t:=str_trim(line)
+    ?str_find(t,"i/")==0{
+      name:=str_concat(str_slice(t,2,str_len(t)),".lyn")
+      m:=sys.below(dir,name)
+      ?has(out,name)==false and sys.there(m){
+        out=push(out,name)
+        mt:=read_file(m)
+        _w:=write_file(sys.below(box,name),mt)
+        out=beside(dir,mt,box,out)
+      }
+    }
+  }
+  ^out
+}
+f/gives(lyn:S,orig:S,text:S,want:S,secrets:L[S])>B/io,fs{
+  got:=run_text(lyn,orig,text)
+  ^same_scrubbed(want,got,secrets) or err_key(got)==err_key(want)
+}
+f/drop_fn(text:S,f:S)>S{
+  lines:=str_split(text,"\n")
+  out:=[]
+  i:=0
+  a:=source.fn_first(f)-1
+  b:=source.fn_last(f)-1
+  @i<len(lines){
+    ?(i<a or i>b){out=push(out,get(lines,i))}
+    i=i+1
+  }
+  ^str_join(out,"\n")
+}
+f/drop_span(text:S,a:I,b:I)>S{
+  lines:=str_split(text,"\n")
+  out:=[]
+  i:=0
+  @i<len(lines){
+    ?(i<a or i>b){out=push(out,get(lines,i))}
+    i=i+1
+  }
+  ^str_join(out,"\n")
+}
+f/keep_line(t:S)>B{
+  t=str_trim(t)
+  ?t==""{^true}
+  ?str_find(t,"m/")==0 or str_find(t,"f/")==0 or str_find(t,".f/")==0 or str_find(t,"i/")==0 or t=="}"{^true}
+  ^false
+}
+f/reduce(lyn:S,file:S,err:S)>S/io,fs{
+  secrets:=gather(file)
+  text:=read_file(file)
+  t0:=now_ms()
+  tries:=0
+  budget:=48
+  changed:=true
+  @changed and tries<budget and now_ms()-t0<8000{
+    changed=false
+    fns:=source.functions(text)
+    %f~fns{
+      ?tries<budget and now_ms()-t0<8000 and source.fn_name(f)!="main"{
+        next:=drop_fn(text,f)
+        tries=tries+1
+        ?gives(lyn,file,next,err,secrets){
+          text=next
+          changed=true
+        }
+      }
+    }
+    span:=8
+    @span>=2 and tries<budget and now_ms()-t0<8000{
+      lines:=str_split(text,"\n")
+      i:=0
+      @i+span<=len(lines) and tries<budget{
+        a:=i
+        b:=i+span-1
+        ok:=true
+        k:=a
+        @k<=b{
+          ?keep_line(get(lines,k)){ok=false}
+          k=k+1
+        }
+        ?ok{
+          next:=drop_span(text,a,b)
+          tries=tries+1
+          ?gives(lyn,file,next,err,secrets){
+            text=next
+            changed=true
+            i=len(lines)
+          }
+        }
+        i=i+1
+      }
+      span=span/2
+    }
+    lines:=str_split(text,"\n")
+    i:=0
+    @i<len(lines) and tries<budget and now_ms()-t0<8000{
+      ?keep_line(get(lines,i))==false{
+        next:=drop_span(text,i,i)
+        tries=tries+1
+        ?gives(lyn,file,next,err,secrets){
+          text=next
+          changed=true
+          lines=str_split(text,"\n")
+          i=0-1
+        }
+      }
+      i=i+1
     }
   }
   ^text
-}
-f/clean_keep(small:S,file:S,err:S,lyn:S)>S/io,fs{
-  cleaned:=clean(small)
-  ?cleaned==small{^small}
-  again:=run_small(lyn,cleaned)
-  ?same_error(err,again){^cleaned}
-  ^small
-}
-f/system_now()>S/io,fs{
-  bits:=[]
-  ?sys.there("/proc/sys/kernel/ostype"){bits=push(bits,str_trim(read_file("/proc/sys/kernel/ostype")))}
-  ?sys.there("/proc/sys/kernel/osrelease"){bits=push(bits,str_trim(read_file("/proc/sys/kernel/osrelease")))}
-  ?sys.windows(){^"Windows"}
-  ?len(bits)==0{^"unknown"}
-  ^str_join(bits," ")
-}
-f/ask()>S/io{
-  xs:=sys.lines([])
-  ?len(xs)==0{^""}
-  ^str_trim(str_lower(get(xs,0)))
 }
