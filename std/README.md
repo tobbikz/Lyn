@@ -86,8 +86,10 @@
 | `contract` | The form of data between teams: `contract.rows` gives the rows or stops where the data break it — [CONTRACT.md](../docs/CONTRACT.md) |
 | `save` | A save that keeps a version: the check and the write are under a lock (#990) — [SAVE.md](../docs/SAVE.md) |
 | `debate` | Two functions compute the same; when they do not agree the program stops and shows both, with the margin written in the code — [DEBATE.md](../docs/DEBATE.md) |
+| `face` | An error as a user text and a repair text, found by the same code; uncoded stops are `E_RUN` (#993) — [FACE.md](../docs/FACE.md) |
 | `know` | What `lyn try` knows of Lyn: `builtins`, `recipes`, `errors`, `aliases` and `card` — [TRY.md](../docs/TRY.md) |
 | `lessons` | The broken programs, solutions and hints of `lyn learn` (#958) — [LEARN.md](../docs/LEARN.md) |
+| `plan` | A trusted plan of typed slots; the action word is a literal, the reader of a document cannot act, and fill never adds or drops a step (#1064) — [PLAN.md](../docs/PLAN.md) |
 | `qamade` | A test that writes a file with `lyn --aot` and runs it |
 | `rehearse` | Recorders that stand in for effects in a watched copy, for `lyn rehearse` (#962) — [REHEARSE.md](../docs/REHEARSE.md) |
 | `sabotage` | The calls that fail on purpose in a copy of a program, for `lyn qa --sabotage` — [SABOTAGE.md](../docs/SABOTAGE.md) |

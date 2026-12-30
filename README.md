@@ -116,6 +116,10 @@ lyn: E340: `write_file` takes a path, and here it gets what `read_file` brings f
 - [Learn](docs/LEARN.md): repair a broken program, in English and Spanish.
 - [Contract](docs/CONTRACT.md): the form of data between teams.
 - [Debate](docs/DEBATE.md): two ways of computing the same.
+- [Cost](docs/COST.md): an estimate of a program before it runs.
+- [Map](docs/MAP.md): a program as a city, from `lyn prof`.
+- [Face](docs/FACE.md): a user text and a repair text for one error code.
+- [Plan](docs/PLAN.md): steps from trusted input only.
 
 ### Product
 

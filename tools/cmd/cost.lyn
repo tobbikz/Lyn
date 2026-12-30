@@ -1,0 +1,804 @@
+m/cost
+i/sys
+i/source
+/// cost FILE                  estimate of a program before it runs: known, guessed, unknown
+///   Loop trips come from range(), list literals, and bounded @ loops whose start and step are known.
+///   Statements are read wherever they stand on the line. Nesting is multiplied. Calls are followed from main, including local modules.
+///   A function called twice is counted twice; only recursion is unknown. Work under ? is a guess.
+///   Bytes of a file read by a literal path are the size of the file. Other reads, http_get and a function kept in a name are unknown.
+///   Memory follows allocations of range, lists, push and reads. Time is calibrated against a measured loop that is grown until it takes time.
+///   When something is unknown the totals say "at least".
+f/main()>U/io,fs{
+  r:=0
+  a:=args()
+  ?len(a)<1{r=sys.fail("cost: a program")}
+  ?str_find(get(a,0),"-")==0{r=sys.fail(str_concat("cost: unknown option ",get(a,0)))}
+  path:=get(a,0)
+  ?sys.there(path)==false{r=sys.fail(str_concat("cost: ",path))}
+  text:=read_file(path)
+  est:=estimate(path,text)
+  %line~est{r=sys.line(line)}
+}
+f/estimate(path:S,text:S)>L[S]/io,fs{
+  fns:=source.functions(text)
+  main:=source.find(fns,"main")
+  ?main==""{^["unknown: no main","the estimate is not the run"]}
+  mods:=load_mods(path,text)
+  st:=fresh()
+  st=walk(path,text,fns,mods,"main",1,[],[],st)
+  trips:=gi(st,0)
+  bytes:=gi(st,1)
+  mem:=gi(st,2)
+  unknown:=gi(st,3)
+  guessed:=gi(st,4)
+  gt:=guess_trips(st)
+  known_trips:=trips-gt
+  ?known_trips<0{known_trips=0}
+  reasons:=reasons_of(st)
+  at:=""
+  ?unknown>0{at="at least "}
+  out:=[]
+  out=push(out,str_join(["known: ",at,"trips ",str_int(known_trips)],""))
+  out=push(out,str_join(["known: ",at,"bytes ",str_int(bytes)," bytes"],""))
+  ?gt>0{out=push(out,str_join(["guess: trips ",str_int(known_trips)," to ",str_int(trips)],""))}
+  ?guessed>0{out=push(out,str_concat("guess: work under a condition or a guessed bound ",str_int(guessed)))}
+  out=push(out,str_join(["guess: ",at,"memory ",str_int(mem)," bytes"],""))
+  ms:=time_of(trips,bytes)
+  out=push(out,str_join(["guess: ",at,"time ",str_int(ms)," ms"],""))
+  ?unknown==0{out=push(out,"unknown: none")}
+  %why~reasons{out=push(out,str_concat("unknown: ",why))}
+  out=push(out,"the estimate is not the run")
+  ^out
+}
+f/fresh()>L[S]{^["0","0","0","0","0"]}
+f/gi(st:L[S],i:I)>I{^sys.int_or(get(st,i),0)}
+f/seti(st:L[S],i:I,v:I)>L[S]{^list_set(st,i,str_int(v))}
+f/reasons_of(st:L[S])>L[S]{
+  out:=[]
+  i:=5
+  @i<len(st){
+    t:=get(st,i)
+    ?str_find(t,"memo:")!=0 and str_find(t,"cache:")!=0 and str_find(t,"guesstrips:")!=0{out=push(out,t)}
+    i=i+1
+  }
+  ^out
+}
+f/note(st:L[S],line:I,why:S)>L[S]{
+  out:=seti(st,3,gi(st,3)+1)
+  ^push(out,str_join(["line ",str_int(line),": ",why],""))
+}
+f/time_of(trips:I,bytes:I)>I/io{
+  n:=100000
+  dt:=0
+  s:=0
+  xs:=[1]
+  @dt<5 and n<20000000{
+    t0:=now_ms()
+    s=0
+    i:=0
+    @i<n{
+      s=s+get(xs,0)
+      i=i+1
+    }
+    dt=now_ms()-t0
+    ?s<0{dt=dt+1}
+    ?dt<5{n=n*2}
+  }
+  ?dt<1{dt=1}
+  ms:=trips*dt/n+bytes/100000
+  ?ms<1{ms=1}
+  ^ms
+}
+f/as_dir(s:S)>V[S,path]{
+  assert(s!="")
+  ^s
+}
+f/mod_ident(s:S)>B{
+  ?s==""{^false}
+  ?str_contains("abcdefghijklmnopqrstuvwxyz",str_slice(s,0,1))==false{^false}
+  i:=0
+  @i<str_len(s){
+    ?str_contains("abcdefghijklmnopqrstuvwxyz0123456789_",str_slice(s,i,i+1))==false{^false}
+    i=i+1
+  }
+  ^true
+}
+f/have_mod(mods:L[S],name:S)>B{
+  %m~mods{
+    p:=str_split(m,"\x1e")
+    ?get(p,0)==name{^true}
+  }
+  ^false
+}
+f/load_mods(path:S,text:S)>L[S]/io,fs{
+  ^load_into(path,text,[])
+}
+f/load_into(path:S,text:S,mods0:L[S])>L[S]/io,fs{
+  out:=mods0
+  dir:=as_dir(sys.folder(path))
+  %l~str_split(text,"\n"){
+    t:=str_trim(l)
+    ?str_find(t,"i/")==0{
+      name:=str_trim(str_slice(t,2,str_len(t)))
+      ?mod_ident(name) and have_mod(out,name)==false{
+        local:=sys.below(dir,str_concat(name,".lyn"))
+        ?sys.there(local){
+          body:=read_file(local)
+          out=push(out,str_join([name,local,body],"\x1e"))
+          out=load_into(local,body,out)
+        }
+      }
+    }
+  }
+  ^out
+}
+f/mod_text(mods:L[S],name:S)>S{
+  %m~mods{
+    p:=str_split(m,"\x1e")
+    ?get(p,0)==name and len(p)>2{^get(p,2)}
+  }
+  ^""
+}
+f/mod_path(mods:L[S],name:S)>S{
+  %m~mods{
+    p:=str_split(m,"\x1e")
+    ?get(p,0)==name and len(p)>1{^get(p,1)}
+  }
+  ^""
+}
+f/walk(path:S,text:S,fns:L[S],mods:L[S],name:S,mult:I,stack:L[S],args:L[S],st0:L[S])>L[S]/io,fs{
+  st:=st0
+  key:=str_join([name,str_join(args,","),str_int(mult)],"\t")
+  cached:=cache_get(st,key)
+  ?cached!="" and source.has(stack,name)==false{
+    ^add_cached(st,cached,mult)
+  }
+  ?source.has(stack,name){
+    fe0:=source.find(fns,name)
+    line:=1
+    ?fe0!=""{line=source.fn_first(fe0)}
+    ^note(st,line,"recursion")
+  }
+  fe:=source.find(fns,name)
+  ?fe==""{^st}
+  before0:=gi(st,0)
+  before1:=gi(st,1)
+  before2:=gi(st,2)
+  before3:=gi(st,3)
+  before4:=gi(st,4)
+  beforeg:=guess_trips(st)
+  stack2:=push(stack,name)
+  lines:=str_split(text,"\n")
+  consts:=[]
+  lists:=[]
+  stackm:=[str_int(mult)]
+  guessm:=[0]
+  opens_at:=[0]
+  i:=source.fn_first(fe)-1
+  depth:=0
+  params:=source.fn_params(fe)
+  k:=0
+  @k<len(params) and k<len(args){
+    n:=whole(get(args,k))
+    ?n>=0{consts=put(consts,get(params,k),n)}
+    ?n<0{
+      b:=bound(get(args,k),consts)
+      ?b>=0{consts=put(consts,get(params,k),b)}
+    }
+    k=k+1
+  }
+  held:=[]
+  @i<source.fn_last(fe){
+    raw:=get(lines,i)
+    cl:=source.code(raw)
+    ?i==source.fn_first(fe)-1{cl=source.after_head(cl)}
+    frags:=fragments(cl)
+    %frag~frags{
+      st=walk_frag(path,text,fns,mods,fe,raw,frag,i+1,consts,lists,stackm,guessm,opens_at,depth,stack2,held,st)
+      r:=frag_state(st)
+      consts=get_consts(r)
+      lists=get_lists(r)
+      stackm=get_stackm(r)
+      guessm=get_guessm(r)
+      opens_at=get_opens(r)
+      depth=gi_state(r,0)
+      held=get_held(r)
+      st=get_st(r)
+    }
+    i=i+1
+  }
+  unit:=str_join([str_int(gi(st,0)-before0),str_int(gi(st,1)-before1),str_int(gi(st,2)-before2),str_int(gi(st,3)-before3),str_int(gi(st,4)-before4),str_int(guess_trips(st)-beforeg)],",")
+  st=cache_put(st,key,unit)
+  ^st
+}
+f/walk_frag(path:S,text:S,fns:L[S],mods:L[S],fe:S,raw:S,cl:S,line:I,consts0:L[S],lists0:L[S],stackm0:L[S],guessm0:L[I],opens0:L[I],depth0:I,stack:L[S],held0:L[S],st0:L[S])>L[S]/io,fs{
+  st:=st0
+  consts:=consts0
+  lists:=lists0
+  stackm:=stackm0
+  guessm:=guessm0
+  opens_at:=opens0
+  depth:=depth0
+  held:=held0
+  t:=str_trim(cl)
+  ?str_find(t,"?")==0{
+    guessm=push(guessm,1)
+    st=seti(st,4,gi(st,4)+1)
+  }
+  loop:=loop_of(cl,consts,lists,text,fe,line)
+  entered:=false
+  ?len(loop)>0{
+    kind:=get(loop,0)
+    n:=sys.int_or(get(loop,1),0)
+    here0:=sys.int_or(get(stackm,len(stackm)-1),1)
+    ?kind=="unknown"{
+      st=note(st,line,get(loop,2))
+      stackm=push(stackm,str_int(here0))
+    }:{
+      ?kind=="guess" or guessing(guessm){
+        st=seti(st,4,gi(st,4)+1)
+        st=add_guess_trips(st,n*here0)
+      }
+      st=seti(st,0,gi(st,0)+n*here0)
+      ?loop_is_for(cl){st=seti(st,2,gi(st,2)+(16+8*n)*here0)}
+      stackm=push(stackm,str_int(here0*n))
+    }
+    entered=true
+    opens_at=push(opens_at,depth+opens(cl))
+  }
+  %a~source.assigned(cl){
+    q:=str_split(a,"\t")
+    nm:=get(q,0)
+    rhs:=str_trim(get(q,1))
+    n:=whole(rhs)
+    ?n>=0{consts=put(consts,nm,n)}
+    ?n<0{
+      b:=bound(rhs,consts)
+      ?b>=0{consts=put(consts,nm,b)}:{consts=drop(consts,nm)}
+    }
+    lit:=list_len(rhs)
+    ?lit>=0{lists=put(lists,nm,lit)}:{lists=drop(lists,nm)}
+    ?is_fn_value(rhs,fns,mods){held=push(held,nm)}
+  }
+  here:=sys.int_or(get(stackm,len(stackm)-1),1)
+  ?str_contains(cl,"range(") and loop_is_for(cl)==false{
+    rn:=range_len(cl,consts)
+    ?rn>=0{st=seti(st,2,gi(st,2)+(16+8*rn)*here)}
+  }
+  ?str_contains(cl,"push("){st=seti(st,2,gi(st,2)+16*here)}
+  %c~source.calls(cl){
+    cn:=source.call_name(c)
+    ?source.has(held,cn){st=note(st,line,"a function kept in a name")}
+    ?is_read(cn){
+      ?cn=="read_file" or cn=="read_file_soft"{
+        p:=lit_path(text,fe,raw,source.code(raw),cn)
+        ?p==""{
+          st=note(st,line,"a file path that is not a literal")
+        }:{
+          k2:=sys.look(p,true)
+          ?get(k2,0)==1{
+            st=seti(st,1,gi(st,1)+get(k2,1)*here)
+            st=seti(st,2,gi(st,2)+get(k2,1)*here)
+          }:{st=note(st,line,"a file that is not there")}
+        }
+      }:{
+        st=note(st,line,str_concat("a read whose size is not known: ",cn))
+      }
+    }
+    ?source.find(fns,cn)!=""{
+      st=walk(path,text,fns,mods,cn,here,stack,bound_args(source.call_parts(c),consts),st)
+    }
+    dot:=str_find(cn,".")
+    ?dot>0{
+      mn:=str_slice(cn,0,dot)
+      fname:=str_slice(cn,dot+1,str_len(cn))
+      mt:=mod_text(mods,mn)
+      ?mt==""{
+        st=note(st,line,str_concat("a call into another module: ",cn))
+      }:{
+        mf:=source.functions(mt)
+        mp:=mod_path(mods,mn)
+        ?source.find(mf,fname)==""{
+          st=note(st,line,str_concat("a call into another module: ",cn))
+        }:{
+          st=walk(mp,mt,mf,mods,fname,here,[],bound_args(source.call_parts(c),consts),st)
+        }
+      }
+    }
+  }
+  depth=depth+braces(cl)
+  ?entered and closed_here(cl){
+    stackm=list_slice(stackm,0,len(stackm)-1)
+    opens_at=list_slice(opens_at,0,len(opens_at)-1)
+  }
+  @len(stackm)>1 and depth<get_open(opens_at){
+    stackm=list_slice(stackm,0,len(stackm)-1)
+    opens_at=list_slice(opens_at,0,len(opens_at)-1)
+  }
+  ?str_find(t,"?")==0 and str_contains(cl,"{")==false and len(guessm)>1{
+    guessm=list_slice(guessm,0,len(guessm)-1)
+  }
+  ?closed_here(cl) and len(guessm)>1 and guessing(guessm){
+    guessm=list_slice(guessm,0,len(guessm)-1)
+  }
+  ^pack_state(depth,consts,lists,stackm,guessm,opens_at,held,st)
+}
+f/guessing(g:L[I])>B{
+  %x~g{?x==1{^true}}
+  ^false
+}
+f/is_read(cn:S)>B{
+  ^source.has(["read_file","read_file_soft","list_dir","http_get","web.fetch","net.line","net.text","csv.read","ai.ask","sql_eval","sql_ask","pg_eval","pg_ask"],cn)
+}
+f/is_fn_value(rhs:S,fns:L[S],mods:L[S])>B{
+  t:=str_trim(rhs)
+  ?str_contains(t,"("){^false}
+  ?source.find(fns,t)!=""{^true}
+  dot:=str_find(t,".")
+  ?dot>0{
+    mt:=mod_text(mods,str_slice(t,0,dot))
+    ?mt!="" and source.find(source.functions(mt),str_slice(t,dot+1,str_len(t)))!=""{^true}
+  }
+  ^false
+}
+f/fragments(cl:S)>L[S]{
+  out:=[]
+  n:=str_len(cl)
+  i:=0
+  from:=0
+  depth:=0
+  @i<n{
+    ch:=str_slice(cl,i,i+1)
+    ?ch=="{" or ch=="}"{
+      piece:=str_trim(str_slice(cl,from,i+1))
+      ?piece!=""{
+        %st~split_stmt(piece){?st!=""{out=push(out,st)}}
+      }
+      from=i+1
+    }
+    ?ch=="{"{depth=depth+1}
+    ?ch=="}"{depth=depth-1}
+    i=i+1
+  }
+  last:=str_trim(str_slice(cl,from,n))
+  ?last!=""{
+    %st~split_stmt(last){?st!=""{out=push(out,st)}}
+  }
+  ?len(out)==0 and str_trim(cl)!=""{out=push(out,str_trim(cl))}
+  ^out
+}
+f/split_stmt(s:S)>L[S]{
+  out:=[]
+  t:=str_trim(s)
+  @t!=""{
+    cut:=stmt_cut(t)
+    ?cut<0{
+      out=push(out,t)
+      t=""
+    }:{
+      out=push(out,str_trim(str_slice(t,0,cut)))
+      t=str_trim(str_slice(t,cut,str_len(t)))
+    }
+  }
+  ^out
+}
+f/stmt_cut(s:S)>I{
+  n:=str_len(s)
+  i:=1
+  depth:=0
+  @i<n{
+    ch:=str_slice(s,i,i+1)
+    ?ch=="(" or ch=="["{depth=depth+1}
+    ?ch==")" or ch=="]"{depth=depth-1}
+    ?depth==0 and ch==" "{
+      j:=i
+      @j<n and str_slice(s,j,j+1)==" "{j=j+1}
+      ?j<n{
+        nx:=str_slice(s,j,j+1)
+        ?nx=="%" or nx=="@" or nx=="?" or nx=="^"{^j}
+        e:=j
+        @e<n and (source.letter(str_slice(s,e,e+1)) or str_slice(s,e,e+1)=="."){e=e+1}
+        ?e>j and (str_slice(s,e,e+2)==":=" or (str_slice(s,e,e+1)=="=" and str_slice(s,e+1,e+2)!="=")){^j}
+        ?e>j and str_slice(s,e,e+1)=="("{^j}
+      }
+    }
+    i=i+1
+  }
+  ^0-1
+}
+f/loop_is_for(cl:S)>B{
+  t:=str_trim(cl)
+  ^str_find(t,"%")==0
+}
+f/pack_state(depth:I,consts:L[S],lists:L[S],stackm:L[S],guessm:L[I],opens:L[I],held:L[S],st:L[S])>L[S]{
+  out:=[str_int(depth)]
+  out=push(out,str_join(consts,"\x1f"))
+  out=push(out,str_join(lists,"\x1f"))
+  out=push(out,str_join(stackm,"\x1f"))
+  gs:=[]
+  %g~guessm{gs=push(gs,str_int(g))}
+  out=push(out,str_join(gs,"\x1f"))
+  os:=[]
+  %o~opens{os=push(os,str_int(o))}
+  out=push(out,str_join(os,"\x1f"))
+  out=push(out,str_join(held,"\x1f"))
+  %x~st{out=push(out,x)}
+  ^out
+}
+f/frag_state(p:L[S])>L[S]{^p}
+f/gi_state(p:L[S],i:I)>I{^sys.int_or(get(p,i),0)}
+f/split_us(s:S)>L[S]{
+  ?s==""{^[]}
+  ^str_split(s,"\x1f")
+}
+f/get_consts(p:L[S])>L[S]{^split_us(get(p,1))}
+f/get_lists(p:L[S])>L[S]{^split_us(get(p,2))}
+f/get_stackm(p:L[S])>L[S]{^split_us(get(p,3))}
+f/get_guessm(p:L[S])>L[I]{
+  out:=[]
+  %x~split_us(get(p,4)){out=push(out,sys.int_or(x,0))}
+  ?len(out)==0{out=[0]}
+  ^out
+}
+f/get_opens(p:L[S])>L[I]{
+  out:=[]
+  %x~split_us(get(p,5)){out=push(out,sys.int_or(x,0))}
+  ?len(out)==0{out=[0]}
+  ^out
+}
+f/get_held(p:L[S])>L[S]{^split_us(get(p,6))}
+f/get_st(p:L[S])>L[S]{
+  ?len(p)<=7{^fresh()}
+  ^list_slice(p,7,len(p))
+}
+f/guess_trips(st:L[S])>I{
+  %x~st{
+    ?str_find(x,"guesstrips:")==0{^sys.int_or(str_slice(x,11,str_len(x)),0)}
+  }
+  ^0
+}
+f/add_guess_trips(st:L[S],n:I)>L[S]{
+  out:=[]
+  found:=false
+  %x~st{
+    ?str_find(x,"guesstrips:")==0{
+      out=push(out,str_concat("guesstrips:",str_int(guess_trips(st)+n)))
+      found=true
+    }:{out=push(out,x)}
+  }
+  ?found==false{out=push(out,str_concat("guesstrips:",str_int(n)))}
+  ^out
+}
+f/cache_get(st:L[S],key:S)>S{
+  %x~st{
+    ?str_find(x,"cache:")==0{
+      rest:=str_slice(x,6,str_len(x))
+      k:=str_find(rest,"=")
+      ?k>0 and str_slice(rest,0,k)==key{^str_slice(rest,k+1,str_len(rest))}
+    }
+  }
+  ^""
+}
+f/cache_put(st:L[S],key:S,unit:S)>L[S]{
+  ^push(st,str_join(["cache:",key,"=",unit],""))
+}
+f/add_cached(st:L[S],unit:S,mult:I)>L[S]{
+  p:=str_split(unit,",")
+  out:=st
+  ?len(p)>=5{
+    out=seti(out,0,gi(out,0)+sys.int_or(get(p,0),0))
+    out=seti(out,1,gi(out,1)+sys.int_or(get(p,1),0))
+    out=seti(out,2,gi(out,2)+sys.int_or(get(p,2),0))
+    out=seti(out,3,gi(out,3)+sys.int_or(get(p,3),0))
+    out=seti(out,4,gi(out,4)+sys.int_or(get(p,4),0))
+  }
+  ?len(p)>=6{out=add_guess_trips(out,sys.int_or(get(p,5),0))}
+  ^out
+}
+f/get_open(xs:L[I])>I{
+  ?len(xs)==0{^0}
+  ^get(xs,len(xs)-1)
+}
+f/opens(cl:S)>I{
+  n:=0
+  i:=0
+  @i<str_len(cl){
+    ?str_slice(cl,i,i+1)=="{"{n=n+1}
+    i=i+1
+  }
+  ^n
+}
+f/closed_here(cl:S)>B{^str_contains(cl,"{") and braces(cl)<=0}
+f/braces(cl:S)>I{
+  n:=0
+  i:=0
+  @i<str_len(cl){
+    ch:=str_slice(cl,i,i+1)
+    ?ch=="{"{n=n+1}
+    ?ch=="}"{n=n-1}
+    i=i+1
+  }
+  ^n
+}
+f/loop_of(cl:S,consts:L[S],lists:L[S],text:S,fe:S,at:I)>L[S]{
+  t:=str_trim(cl)
+  ?str_find(t,"%")==0{
+    tilde:=str_find(t,"~")
+    ?tilde<0{^["unknown","0","a loop without a known end"]}
+    rest:=str_trim(str_slice(t,tilde+1,str_len(t)))
+    br:=str_find(rest,"{")
+    ?br>=0{rest=str_trim(str_slice(rest,0,br))}
+    ?str_find(rest,"range(")==0{
+      ps:=source.parts(rest,5)
+      ?len(ps)<2{^["unknown","0","a loop without a known end"]}
+      a:=bound(get(ps,0),consts)
+      b:=bound(get(ps,1),consts)
+      ?a<0 or b<0{^["unknown","0","a loop without a known end"]}
+      n:=b-a
+      ?n<0{n=0}
+      ^["known",str_int(n),"ok"]
+    }
+    lit:=list_len(rest)
+    ?lit>=0{^["known",str_int(lit),"ok"]}
+    named:=bound_list(rest,lists)
+    ?named>=0{^["known",str_int(named),"ok"]}
+    ^["unknown","0","a loop without a known end"]
+  }
+  ?str_find(t,"@")==0 and str_find(t,"@pre")!=0 and str_find(t,"@post")!=0 and str_find(t,"@fuel")!=0{
+    cond:=str_trim(str_slice(t,1,str_len(t)))
+    k:=str_find(cond,"{")
+    ?k>=0{cond=str_trim(str_slice(cond,0,k))}
+    got:=at_trips(cond,consts,text,fe,at)
+    ^got
+  }
+  ^[]
+}
+f/at_trips(cond:S,consts:L[S],text:S,fe:S,at:I)>L[S]{
+  ?str_contains(cond," and ") or str_contains(cond," or "){^["unknown","0","a loop condition that is not a simple bound"]}
+  op:=""
+  cut:=0
+  p:=str_find(cond,"<=")
+  ?p>0{op="<=" cut=2}:{
+    p=str_find(cond,">=")
+    ?p>0{op=">=" cut=2}:{
+      p=str_find(cond,"<")
+      ?p>0{op="<" cut=1}:{
+        p=str_find(cond,">")
+        ?p>0{op=">" cut=1}
+      }
+    }
+  }
+  ?op==""{^["unknown","0","a loop without a known end"]}
+  left:=str_trim(str_slice(cond,0,p))
+  right:=str_trim(str_slice(cond,p+cut,str_len(cond)))
+  ?left=="" or right==""{^["unknown","0","a loop without a known end"]}
+  ?whole_name(left)==false{^["unknown","0","a loop condition that is not a simple bound"]}
+  b:=bound(right,consts)
+  ?b<0{^["unknown","0","a loop without a known end"]}
+  start:=bound(left,consts)
+  ?start<0{^["unknown","0","a loop start that is not known"]}
+  step:=step_of(left,text,fe,at)
+  ?step==0{^["unknown","0","a loop step that is not known"]}
+  n:=trips_arith(start,b,step,op)
+  ?n<0{^["unknown","0","a loop without a known end"]}
+  ^["known",str_int(n),"ok"]
+}
+f/trips_arith(start:I,boundv:I,step:I,op:S)>I{
+  ?step==0{^0-1}
+  ?step>0 and op=="<"{
+    ?start>=boundv{^0}
+    ^ (boundv-1-start)/step + 1
+  }
+  ?step>0 and op=="<="{
+    ?start>boundv{^0}
+    ^(boundv-start)/step + 1
+  }
+  ?step<0 and op==">"{
+    ?start<=boundv{^0}
+    d:=0-step
+    ^(start-boundv-1)/d + 1
+  }
+  ?step<0 and op==">="{
+    ?start<boundv{^0}
+    d:=0-step
+    ^(start-boundv)/d + 1
+  }
+  ^0-1
+}
+f/step_of(name:S,text:S,fe:S,at:I)>I{
+  lines:=str_split(text,"\n")
+  i:=at-1
+  depth:=0
+  seen:=false
+  hits:=0
+  step:=0
+  bad:=false
+  @i<source.fn_last(fe){
+    cl:=source.code(get(lines,i))
+    ?i==source.fn_first(fe)-1{cl=source.after_head(cl)}
+    depth=depth+braces(cl)
+    ?str_contains(cl,"{"){seen=true}
+    ?str_find(str_trim(cl),"?")==0 and source.uses(cl,name){bad=true}
+    %a~source.assigned(cl){
+      q:=str_split(a,"\t")
+      ?get(q,0)==name{
+        rhs:=str_replace(str_trim(get(q,1))," ","")
+        pre:=str_concat(name,"+")
+        ?str_find(rhs,pre)==0{
+          d:=whole(str_slice(rhs,str_len(pre),str_len(rhs)))
+          ?d>0{
+            hits=hits+1
+            step=d
+          }:{bad=true}
+        }:{
+          pre=str_concat(name,"-")
+          ?str_find(rhs,pre)==0{
+            d:=whole(str_slice(rhs,str_len(pre),str_len(rhs)))
+            ?d>0{
+              hits=hits+1
+              step=0-d
+            }:{bad=true}
+          }:{
+            ?i+1!=at{bad=true}
+          }
+        }
+      }
+    }
+    ?seen and depth<=0{i=source.fn_last(fe)}
+    i=i+1
+  }
+  ?bad or hits!=1{^0}
+  ^step
+}
+f/bound(s:S,consts:L[S])>I{
+  t:=str_trim(s)
+  n:=whole(t)
+  ?n>=0{^n}
+  ?str_slice(t,0,1)=="-"{
+    m:=whole(str_slice(t,1,str_len(t)))
+    ?m>=0{^0-m}
+  }
+  %c~consts{
+    p:=str_split(c,"\t")
+    ?get(p,0)==t{^sys.int_or(get(p,1),0-1)}
+  }
+  ^0-1
+}
+f/bound_args(ps:L[S],consts:L[S])>L[S]{
+  out:=[]
+  %p~ps{
+    b:=bound(p,consts)
+    ?b>=0{out=push(out,str_int(b))}
+    ?b<0{out=push(out,p)}
+  }
+  ^out
+}
+f/bound_list(s:S,lists:L[S])>I{
+  t:=str_trim(s)
+  %c~lists{
+    p:=str_split(c,"\t")
+    ?get(p,0)==t{^sys.int_or(get(p,1),0-1)}
+  }
+  ^0-1
+}
+f/list_len(s:S)>I{
+  t:=str_trim(s)
+  ?str_find(t,"[")!=0{^0-1}
+  ?str_slice(t,str_len(t)-1,str_len(t))!="]"{^0-1}
+  inner:=str_trim(str_slice(t,1,str_len(t)-1))
+  ?inner==""{^0}
+  n:=1
+  depth:=0
+  i:=0
+  @i<str_len(inner){
+    ch:=str_slice(inner,i,i+1)
+    ?ch=="[" or ch=="("{depth=depth+1}
+    ?ch=="]" or ch==")"{depth=depth-1}
+    ?ch=="," and depth==0{n=n+1}
+    i=i+1
+  }
+  ^n
+}
+f/range_len(cl:S,consts:L[S])>I{
+  k:=str_find(cl,"range(")
+  ?k<0{^0-1}
+  ps:=source.parts(cl,k+5)
+  ?len(ps)<2{^0-1}
+  a:=bound(get(ps,0),consts)
+  b:=bound(get(ps,1),consts)
+  ?a<0 or b<0{^0-1}
+  n:=b-a
+  ?n<0{n=0}
+  ^n
+}
+f/whole(s:S)>I{
+  t:=str_trim(s)
+  ?t==""{^0-1}
+  i:=0
+  @i<str_len(t){
+    ?str_contains("0123456789",str_slice(t,i,i+1))==false{^0-1}
+    i=i+1
+  }
+  ^sys.int_or(t,0-1)
+}
+f/whole_name(s:S)>B{
+  t:=str_trim(s)
+  ?t==""{^false}
+  i:=0
+  @i<str_len(t){
+    ?source.letter(str_slice(t,i,i+1))==false{^false}
+    i=i+1
+  }
+  ^true
+}
+f/put(xs:L[S],k:S,v:I)>L[S]{
+  out:=[]
+  found:=false
+  %x~xs{
+    p:=str_split(x,"\t")
+    ?get(p,0)==k{
+      out=push(out,str_join([k,str_int(v)],"\t"))
+      found=true
+    }:{out=push(out,x)}
+  }
+  ?found==false{out=push(out,str_join([k,str_int(v)],"\t"))}
+  ^out
+}
+f/drop(xs:L[S],k:S)>L[S]{
+  out:=[]
+  %x~xs{
+    p:=str_split(x,"\t")
+    ?get(p,0)!=k{out=push(out,x)}
+  }
+  ^out
+}
+f/lit_path(text:S,f:S,raw:S,cl:S,name:S)>S{
+  k:=str_find(raw,str_concat(name,"("))
+  ?k<0{k=str_find(cl,str_concat(name,"("))}
+  ?k<0{^""}
+  rest:=str_trim(str_slice(raw,k+str_len(name)+1,str_len(raw)))
+  ?str_find(rest,"\"")==0{
+    end:=1
+    @end<str_len(rest) and str_slice(rest,end,end+1)!="\""{end=end+1}
+    ?end<str_len(rest){^str_slice(rest,1,end)}
+    ^""
+  }
+  part:=rest
+  cut:=str_find(part,")")
+  ?cut>=0{part=str_trim(str_slice(part,0,cut))}
+  comma:=str_find(part,",")
+  ?comma>=0{part=str_trim(str_slice(part,0,comma))}
+  ^named(text,f,part)
+}
+f/named(text:S,f:S,part:S)>S{
+  p:=str_trim(part)
+  ?p=="" or str_contains(p,"("){^""}
+  lines:=str_split(text,"\n")
+  out:=""
+  i:=source.fn_first(f)-1
+  @i<source.fn_last(f){
+    raw:=get(lines,i)
+    cl:=source.code(raw)
+    %x~source.assigned(cl){
+      q:=str_split(x,"\t")
+      ?get(q,0)==p{
+        rhs:=rhs_raw(raw,p)
+        ?str_len(rhs)>=2 and str_slice(rhs,0,1)=="\"" and str_slice(rhs,str_len(rhs)-1,str_len(rhs))=="\""{
+          out=str_slice(rhs,1,str_len(rhs)-1)
+        }:{out=""}
+      }
+    }
+    i=i+1
+  }
+  ^out
+}
+f/rhs_raw(raw:S,name:S)>S{
+  a:=str_find(raw,str_concat(name,":="))
+  cut:=2
+  ?a<0{
+    a=str_find(raw,str_concat(name,"="))
+    cut=1
+  }
+  ?a<0{^""}
+  ^str_trim(str_slice(raw,a+str_len(name)+cut,str_len(raw)))
+}

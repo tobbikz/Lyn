@@ -1,0 +1,311 @@
+m/map
+i/sys
+i/proc
+i/source
+/// map [--memory] [--color] [--text] FILE [ARG...]   a city from a real lyn prof run
+///   Buildings stand side by side, sized by time or by memory. Ordinary streets join callers. Red ! streets carry unverified data.
+///   Color is not the only sign. --text prints the same data as text. --color paints even on a pipe. NO_COLOR drops color.
+f/main()>U/io,fs,ffi{
+  r:=0
+  a:=args()
+  memory:=false
+  force:=false
+  text_only:=false
+  rest:=[]
+  %w~a{
+    ?len(rest)==0 and w=="--memory"{memory=true}:{
+      ?len(rest)==0 and w=="--color"{force=true}:{
+        ?len(rest)==0 and w=="--text"{text_only=true}:{
+          ?str_find(w,"-")==0 and len(rest)==0{r=sys.fail(str_concat("map: unknown option ",w))}
+          rest=push(rest,w)
+        }
+      }
+    }
+  }
+  ?len(rest)<1{r=sys.fail("map: a program")}
+  path:=get(rest,0)
+  ?sys.there(path)==false{r=sys.fail(str_concat("map: ",path))}
+  lyn:=sys.full("/proc/self/exe")
+  argv:=[lyn,"prof",path]
+  i:=1
+  @i<len(rest){
+    argv=push(argv,get(rest,i))
+    i=i+1
+  }
+  got:=proc.run(argv,[],"",20000)
+  text:=get(got,1)
+  ?get(got,0)!="0" and str_contains(text,"function")==false{r=sys.fail(str_concat("map: prof failed: ",str_trim(text)))}
+  rows:=prof_rows(text)
+  ?len(rows)==0{r=sys.fail("map: lyn prof printed no function")}
+  streets:=only_ran(unverified(path),rows)
+  calls:=only_ran(call_streets(path),rows)
+  color:=force
+  ?force==false{color=want_color()}
+  ?force==false and env_get("NO_COLOR")!=""{color=false}
+  size_word:="time"
+  ?memory{size_word="memory"}
+  r=sys.line("map from lyn prof")
+  r=sys.line("text:")
+  %row~rows{
+    p:=str_split(row,"\t")
+    r=sys.line(str_join(["building",get(p,0),size_word,size_of(p,memory),"calls",get(p,2)]," "))
+  }
+  ?len(calls)==0{r=sys.line("street: none")}
+  %s~calls{r=sys.line(str_concat("street ",s))}
+  ?len(streets)==0{r=sys.line("street unverified: none")}
+  %s~streets{r=sys.line(str_concat("street unverified ",s))}
+  ?text_only==false{
+    r=sys.line("picture:")
+    sky:=skyline(rows,memory,color)
+    %line~sky{r=sys.line(line)}
+    %s~calls{
+      line:=str_concat("street - ",s)
+      r=sys.line(line)
+    }
+    %s~streets{
+      line:=str_concat("street ! ",s)
+      ?color{line=paint("31",line)}
+      r=sys.line(line)
+    }
+    ?len(calls)==0 and len(streets)==0{r=sys.line("street - none")}
+  }
+}
+f/want_color()>B/io,ffi{
+  ?env_get("NO_COLOR")!=""{^false}
+  ^ffi_int(ffi_sym(0,"isatty"),[1])==1
+}
+f/paint(n:S,s:S)>S{^str_join([str_chr(27),"[",n,"m",s,str_chr(27),"[0m"],"")}
+f/prof_rows(text:S)>L[S]{
+  out:=[]
+  inside:=false
+  %line~str_split(text,"\n"){
+    t:=str_trim(line)
+    ?str_contains(t,"allocated") and str_contains(t,"function"){inside=true}:{
+      ?inside{
+        ?t==""{inside=false}:{
+          parts:=words(t)
+          ?len(parts)>=6{
+            name:=get(parts,len(parts)-1)
+            selfp:=get(parts,0)
+            calls:=get(parts,2)
+            alloc:=str_join([get(parts,3),get(parts,4)]," ")
+            ?str_contains(name,"."){out=push(out,str_join([name,selfp,calls,alloc],"\t"))}
+          }
+        }
+      }
+    }
+  }
+  ^out
+}
+f/words(s:S)>L[S]{
+  out:=[]
+  %w~str_split(s," "){?w!=""{out=push(out,w)}}
+  ^out
+}
+f/size_of(p:L[S],memory:B)>S{
+  ?memory{^get(p,3)}
+  ^get(p,1)
+}
+f/value_of(p:L[S],memory:B)>I{
+  ?memory{
+    t:=get(str_split(get(p,3)," "),0)
+    n:=0
+    #sys.float(t){Some(v)>{n=to_int(v*10.0)} None>{n=0}}
+    ?n<0{n=0}
+    ^n
+  }
+  t:=str_replace(get(p,1),"%","")
+  n:=0
+  #sys.float(t){Some(v)>{n=to_int(v*10.0)} None>{n=0}}
+  ?n<0{n=0}
+  ^n
+}
+f/height_rel(v:I,mx:I)>I{
+  ?mx<=0{^1}
+  h:=1+v*7/mx
+  ?h>8{h=8}
+  ?h<1{h=1}
+  ^h
+}
+f/fill_cell(ch:S,pad:I)>S{
+  piece:=""
+  k:=0
+  @k<pad{
+    piece=str_concat(piece,ch)
+    k=k+1
+  }
+  ^piece
+}
+f/skyline(rows:L[S],memory:B,color:B)>L[S]{
+  hs:=[]
+  names:=[]
+  widths:=[]
+  vals:=[]
+  mx:=0
+  %row~rows{
+    p:=str_split(row,"\t")
+    v:=value_of(p,memory)
+    vals=push(vals,v)
+    ?v>mx{mx=v}
+    names=push(names,get(p,0))
+    w:=str_len(get(p,0))
+    ?w<3{w=3}
+    widths=push(widths,w)
+  }
+  %v~vals{hs=push(hs,height_rel(v,mx))}
+  groups:=[]
+  cur:=[]
+  used:=0
+  i:=0
+  @i<len(hs){
+    need:=get(widths,i)
+    ?len(cur)>0{need=need+1}
+    ?used+need>80 and len(cur)>0{
+      groups=push(groups,str_join(cur,","))
+      cur=[]
+      used=0
+      need=get(widths,i)
+    }
+    cur=push(cur,str_int(i))
+    used=used+need
+    i=i+1
+  }
+  ?len(cur)>0{groups=push(groups,str_join(cur,","))}
+  out:=[]
+  %g~groups{
+    idx:=[]
+    ?g!=""{
+      %x~str_split(g,","){idx=push(idx,sys.int_or(x,0))}
+    }
+    maxh:=1
+    %j~idx{?get(hs,j)>maxh{maxh=get(hs,j)}}
+    y:=maxh
+    @y>0{
+      line:=""
+      k:=0
+      @k<len(idx){
+        j:=get(idx,k)
+        ch:=" "
+        ?get(hs,j)>=y{ch="#"}
+        line=str_concat(line,fill_cell(ch,get(widths,j)))
+        ?k+1<len(idx){line=str_concat(line," ")}
+        k=k+1
+      }
+      ?color{line=paint("36",line)}
+      out=push(out,line)
+      y=y-1
+    }
+    names_line:=""
+    k:=0
+    @k<len(idx){
+      j:=get(idx,k)
+      piece:=get(names,j)
+      @str_len(piece)<get(widths,j){piece=str_concat(piece," ")}
+      names_line=str_concat(names_line,piece)
+      ?k+1<len(idx){names_line=str_concat(names_line," ")}
+      k=k+1
+    }
+    out=push(out,names_line)
+    ?g!=get(groups,len(groups)-1){out=push(out,"")}
+  }
+  ^out
+}
+f/fn_of(name:S)>S{
+  k:=str_find(name,".")
+  ?k<0{^name}
+  ^str_slice(name,k+1,str_len(name))
+}
+f/ran(rows:L[S],name:S)>B{
+  n:=fn_of(name)
+  %row~rows{
+    p:=str_split(row,"\t")
+    b:=get(p,0)
+    ?b==name or fn_of(b)==n or b==n{^true}
+  }
+  ^false
+}
+f/street_ends(s:S)>L[S]{
+  t:=s
+  k:=str_find(t," -> ")
+  ?k<0{^[t,""]}
+  left:=str_trim(str_slice(t,0,k))
+  right:=str_trim(str_slice(t,k+4,str_len(t)))
+  dot:=str_find(left,".")
+  ?dot>0{left=str_slice(left,0,dot)}
+  rdot:=str_find(right,".")
+  ?rdot>0{right=str_slice(right,0,rdot)}
+  ^[left,right]
+}
+f/only_ran(streets:L[S],rows:L[S])>L[S]{
+  out:=[]
+  %s~streets{
+    ends:=street_ends(s)
+    ?ran(rows,get(ends,0)) and ran(rows,get(ends,1)){out=push(out,s)}
+  }
+  ^out
+}
+f/call_streets(path:S)>L[S]/io,fs{
+  text:=read_file(path)
+  g:=source.graph(text)
+  out:=[]
+  %row~g{
+    p:=str_split(row,"\t")
+    ?len(p)>1 and get(p,1)!=""{
+      %c~str_split(get(p,1),","){
+        ?c!=""{
+          street:=str_join([get(p,0)," -> ",c],"")
+          ?source.has(out,street)==false{out=push(out,street)}
+        }
+      }
+    }
+  }
+  ^out
+}
+f/unverified(path:S)>L[S]/io,fs{
+  text:=read_file(path)
+  fns:=source.functions(text)
+  lines:=str_split(text,"\n")
+  starts:=born(text,fns,lines)
+  out:=[]
+  %s~starts{
+    p:=str_split(s,"\t")
+    found:=source.follow(sys.full(path),text,get(p,0),get(p,1),[],[])
+    %x~found{
+      q:=str_split(x,"\t")
+      ?get(q,0)=="call"{
+        street:=str_join([get(p,0),".",get(p,1)," -> ",get(q,3)],"")
+        ?source.has(out,street)==false{out=push(out,street)}
+      }
+    }
+  }
+  ^out
+}
+f/born(text:S,fns:L[S],lines:L[S])>L[S]{
+  out:=[]
+  from:=["infer","assume","infer_p","read_file","list_dir","http_get","sh_eval","proc_run","sql_eval","sql_ask","pg_eval","pg_ask","html_eval","proc.run","web.fetch","csv.read","ai.ask","net.line","net.text"]
+  %f~fns{
+    ps:=source.fn_params(f)
+    ts:=source.fn_types(f)
+    k:=0
+    @k<len(ps) and k<len(ts){
+      ?(str_find(get(ts,k),"Tn[")==0 or str_find(get(ts,k),"Inf[")==0) and source.fn_verifier(f)==false{
+        out=push(out,str_join([source.fn_name(f),get(ps,k)],"\t"))
+      }
+      k=k+1
+    }
+    i:=source.fn_first(f)-1
+    @i<source.fn_last(f){
+      cl:=source.code(get(lines,i))
+      ?i==source.fn_first(f)-1{cl=source.after_head(cl)}
+      %x~source.assigned(cl){
+        rhs:=get(str_split(x,"\t"),1)
+        %cc~source.calls(rhs){
+          n:=source.call_name(cc)
+          ?source.has(from,n){out=push(out,str_join([source.fn_name(f),get(str_split(x,"\t"),0)],"\t"))}
+        }
+      }
+      i=i+1
+    }
+  }
+  ^out
+}

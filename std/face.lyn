@@ -1,0 +1,245 @@
+m/face
+i/know
+i/sys
+
+/// An error with two faces, found by the same code (docs/FACE.md):
+///   face.of("E340")           [code, user, repair]
+///   face.user_of("E340")      what the person does now: no path, no query, no secret
+///   face.repair_of("E340")    what who repairs it needs
+///   face.own(code,user,repair) a face a program defines; unsafe user text is wholly replaced
+///   face.from(message)        a runtime line split into the user text and the full repair text
+/// Built-in user texts are fixed and are not scrubbed.
+
+r/Face{code:S user:S repair:S}
+
+.f/codes()>L[S]{
+  out:=[]
+  %row~know.errors(){out=push(out,get(row,0))}
+  %c~["E_FS","E_NET","E_RUN"]{
+    ?has(out,c)==false{out=push(out,c)}
+  }
+  ^out
+}
+.f/has(xs:L[S],x:S)>B{
+  %y~xs{?y==x{^true}}
+  ^false
+}
+/// true when a text a person would see still holds a path, a query or a secret
+.f/unsafe(s:S)>B{
+  low:=str_lower(s)
+  ?str_contains(s,"/") or str_contains(s,"\\"){^true}
+  ?str_contains(low,"password") or str_contains(low,"secret") or str_contains(low,"token"){^true}
+  ?str_contains(low,"apikey") or str_contains(low,"api_key") or str_contains(low,"bearer"){^true}
+  ?str_contains(low,"ghp_") or str_contains(low,"sk-") or str_contains(low,"sk_"){^true}
+  ?str_contains(low,"akia"){^true}
+  ?sqlish(low){^true}
+  ?str_contains(s,"?") and str_contains(s,"="){^true}
+  ?key_value(s){^true}
+  %w~str_split(s," "){
+    ?hexish(w) or mixed_long(w) or filename(w){^true}
+  }
+  ^false
+}
+f/sqlish(low:S)>B{
+  %v~["select ","insert ","update ","delete ","drop ","alter ","truncate ","create "," from "," where "]{
+    ?str_contains(low,v){^true}
+  }
+  ^false
+}
+f/key_value(s:S)>B{
+  %w~str_split(s," "){
+    k:=str_find(w,"=")
+    ?k>0 and k<str_len(w)-1{^true}
+  }
+  ^false
+}
+f/mixed_long(s:S)>B{
+  ?str_len(s)<16{^false}
+  letter:=false
+  digit:=false
+  i:=0
+  @i<str_len(s){
+    ch:=str_slice(s,i,i+1)
+    ?str_contains("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ",ch){letter=true}
+    ?str_contains("0123456789",ch){digit=true}
+    i=i+1
+  }
+  ^letter and digit
+}
+f/filename(s:S)>B{
+  k:=str_find(s,".")
+  ?k<=0 or k>=str_len(s)-1{^false}
+  ext:=str_lower(str_slice(s,k+1,str_len(s)))
+  ^source_ext(ext)
+}
+f/source_ext(ext:S)>B{
+  ^str_contains(" txt lyn md json csv xml yaml yml env pem key log ",str_join([" ",ext," "],""))
+}
+/// kept for callers that still ask; built-in texts are not passed through it
+.f/scrub(s:S)>S{
+  ?unsafe(s){^"Something went wrong. Ask who repairs it."}
+  ^s
+}
+f/hexish(s:S)>B{
+  ?str_len(s)<16{^false}
+  i:=0
+  @i<str_len(s){
+    ?str_contains("0123456789abcdefABCDEF",str_slice(s,i,i+1))==false{^false}
+    i=i+1
+  }
+  ^true
+}
+.f/user_clean(s:S)>B{^unsafe(s)==false}
+f/know_repair(code:S)>S{
+  %row~know.errors(){
+    ?get(row,0)==code{^get(row,1)}
+  }
+  ^""
+}
+f/user_text(code:S)>S{
+  ?code=="E300"{^"A name in the program is missing. Ask who repairs it, and try again after a fix."}
+  ?code=="E301"{^"A change of the program is not allowed here. Stop and ask who repairs it."}
+  ?code=="E303"{^"A call has the wrong number of values. Ask who repairs it."}
+  ?code=="E304"{^"A stop or a skip is outside a loop. Ask who repairs it."}
+  ?code=="E305"{^"A field or a method is not there. Ask who repairs it."}
+  ?code=="E306"{^"A record is missing a field. Ask who repairs it."}
+  ?code=="E307"{^"A field was given twice. Ask who repairs it."}
+  ?code=="E308"{^"A type is not known. Ask who repairs it."}
+  ?code=="E309"{^"A field got the wrong kind of value. Ask who repairs it."}
+  ?code=="E310"{^"A value has the wrong type. Ask who repairs it."}
+  ?code=="E311"{^"The program is missing a permission or a value. Ask who repairs it."}
+  ?code=="E312"{^"A function gave nothing where a number was needed. Ask who repairs it."}
+  ?code=="E313"{^"A function ended without a value. Ask who repairs it."}
+  ?code=="E314"{^"A private function was used from outside. Ask who repairs it."}
+  ?code=="E315"{^"The same name is used twice. Ask who repairs it."}
+  ?code=="E317"{^"A number cannot be kept exactly. Ask who repairs it."}
+  ?code=="E318"{^"Two kinds of number were mixed. Ask who repairs it."}
+  ?code=="E319"{^"A built-in call got the wrong kind of value. Ask who repairs it."}
+  ?code=="E320"{^"Arithmetic was used on what is not a number. Ask who repairs it."}
+  ?code=="E321"{^"A condition is not yes or no. Ask who repairs it."}
+  ?code=="E322"{^"A permission is not known. Ask who repairs it."}
+  ?code=="E323"{^"A number is too big. Ask who repairs it."}
+  ?code=="E324"{^"A value is nested too deep. Ask who repairs it."}
+  ?code=="E325"{^"A name changed its type. Ask who repairs it."}
+  ?code=="E326"{^"Two modules have the same name. Ask who repairs it."}
+  ?code=="E327"{^"A match is missing a case. Ask who repairs it."}
+  ?code=="E328"{^"A case does not belong to this type. Ask who repairs it."}
+  ?code=="E329"{^"A result was opened in the wrong way. Ask who repairs it."}
+  ?code=="E330"{^"A reserved name was used. Ask who repairs it."}
+  ?code=="E331"{^"The file is not a Lyn program. Check that you ran the right file."}
+  ?code=="E332"{^"A result was left unused. Ask who repairs it."}
+  ?code=="E333"{^"A result was written as JSON. Ask who repairs it."}
+  ?code=="E334"{^"Two values of a fallback have different types. Ask who repairs it."}
+  ?code=="E340"{^"A text from outside was used where it can hurt. Stop and ask who repairs it."}
+  ?code=="E341"{^"A value was checked for another use. Ask who repairs it."}
+  ?code=="E342"{^"A check did not look at its value. Ask who repairs it."}
+  ?code=="E343"{^"A verified value has no use. Ask who repairs it."}
+  ?code=="E503"{^"A condition of the program failed. Stop and try again, or ask who repairs it."}
+  ?code=="E504"{^"The program ran out of fuel. Try a smaller input, or ask who repairs it."}
+  ?code=="E505"{^"A quota is exhausted. Wait and try again."}
+  ?code=="E506"{^"The program went too deep. Try a smaller input."}
+  ?code=="E507"{^"The program ran out of stack. Try a smaller input."}
+  ?code=="E508"{^"The computer is out of memory. Close other programs and try again."}
+  ?code=="E509"{^"The computer ran out of random bytes. Try again in a moment."}
+  ?code=="E513"{^"A number overflowed. Check the numbers you gave."}
+  ?code=="E514"{^"A division by zero happened. Check the numbers you gave."}
+  ?code=="E515"{^"An index is outside the list. Check the position you gave."}
+  ?code=="E516"{^"Lyn does not load libraries of others. Ask who repairs it."}
+  ?code=="E517"{^"A value of the right type cannot be used. Check what you gave."}
+  ?code=="E518"{^"A function is too large. Ask who repairs it."}
+  ?code=="E519"{^"A program that was started did not run. Try again, or ask who repairs it."}
+  ?code=="E540"{^"The harness needs a lyn_intent line, not prose. Send a proper line."}
+  ?code=="E541"{^"No other language or browser runs inside Lyn. Ask who repairs it."}
+  ?code=="E542"{^"A kind or its fields are missing. Ask who repairs it."}
+  ?code=="E545"{^"The quantum cap is three qubits. Use fewer."}
+  ?code=="E546"{^"A qubit id is not valid. Check the numbers you gave."}
+  ?code=="E547"{^"A quantum measure is blocked. Ask who repairs it."}
+  ?code=="E560"{^"A secret must not go to a public place. Stop and ask who repairs it."}
+  ?code=="E561"{^"A macro proof is required. Ask who repairs it."}
+  ?code=="E570"{^"A name was given twice under a safe check. Ask who repairs it."}
+  ?code=="E571"{^"A value was used after it was moved. Ask who repairs it."}
+  ?code=="E572"{^"A loan is still held. Ask who repairs it."}
+  ?code=="E_FS"{^"A file could not be read or written. Check the name and try again."}
+  ?code=="E_NET"{^"The network did not answer. Check the connection and try again."}
+  ?code=="E_RUN"{^"The program stopped. Try again, or ask who repairs it."}
+  ^""
+}
+f/repair_text(code:S)>S{
+  k:=know_repair(code)
+  ?k!=""{^str_join([code,k],": ")}
+  ?code=="E_FS"{^"E_FS: a file call failed; the path is in the runtime line, not in the user text"}
+  ?code=="E_NET"{^"E_NET: a network call failed; the address is in the runtime line, not in the user text"}
+  ?code=="E_RUN"{^"E_RUN: the run stopped without a coded error; the runtime line is the repair text"}
+  ^""
+}
+/// [code, user, repair], or [] when the code is not known. Built-in user texts are left as written
+.f/of(code:S)>L[S]{
+  u:=user_text(code)
+  r:=repair_text(code)
+  ?u=="" or r==""{^[]}
+  ^[code,u,r]
+}
+.f/user_of(code:S)>S{
+  a:=of(code)
+  ?len(a)<3{^""}
+  ^get(a,1)
+}
+.f/repair_of(code:S)>S{
+  a:=of(code)
+  ?len(a)<3{^""}
+  ^get(a,2)
+}
+/// a face a program defines. Unsafe user text is wholly replaced, never partly marked
+.f/own(code:S,user:S,repair:S)>L[S]{
+  u:=user
+  ?unsafe(u){u="Something went wrong. Ask who repairs it."}
+  ?u==""{u="Something went wrong. Try again, or ask who repairs it."}
+  ^[code,u,repair]
+}
+.f/of_own(code:S,rows:L[S])>L[S]{
+  %row~rows{
+    p:=str_split(row,"\t")
+    ?len(p)>=3 and get(p,0)==code{^own(get(p,0),get(p,1),get(p,2))}
+  }
+  ^of(code)
+}
+.f/as_face(a:L[S])>Face{
+  ?len(a)<3{^Face{code:"" user:"" repair:""}}
+  ^Face{code:get(a,0) user:get(a,1) repair:get(a,2)}
+}
+f/code_in(message:S)>S{
+  t:=str_trim(message)
+  ?str_find(t,"lyn: ")==0{t=str_slice(t,5,str_len(t))}
+  k:=str_find(t,":")
+  ?k<=0{^""}
+  c:=str_slice(t,0,k)
+  ?str_find(c,"E")==0{^c}
+  ^""
+}
+/// split a real runtime or checker message into [code, user, repair]. Repair keeps the lyn: line and the call trace
+.f/from(message:S)>L[S]{
+  line:=""
+  trace:=[]
+  take:=false
+  %l~str_split(message,"\n"){
+    t:=str_trim(l)
+    ?str_find(t,"lyn:")==0{
+      ?line==""{line=t}
+      take=true
+      trace=push(trace,t)
+    }:{
+      ?take and str_find(t,"called from ")==0{trace=push(trace,t)}:{take=false}
+    }
+  }
+  ?line==""{line=str_trim(message)}
+  repair:=str_join(trace,"\n")
+  ?repair==""{repair=line}
+  code:=code_in(line)
+  ?code=="" and str_contains(line,"assert failed"){code="E_RUN"}
+  ?code=="" and str_find(line,"lyn:")==0{code="E_RUN"}
+  got:=of(code)
+  user:="Something went wrong. Ask who repairs it."
+  ?len(got)>=3{user=get(got,1)}
+  ?code==""{code="E_RUN" user=user_of("E_RUN")}
+  ^[code,user,repair]
+}

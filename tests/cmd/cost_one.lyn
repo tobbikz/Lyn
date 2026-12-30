@@ -1,0 +1,351 @@
+// expect: known programs: 8 cases, 0 wrong
+// expect: unknown reasons: 11 cases, 0 wrong
+// expect: doc table: 12 rows, 0 wrong
+// limit: 60
+// #965: lyn cost says what it knows, what it guesses and what it cannot know. The test compares trips and bytes of eight programs with the run, measures memory and time of three realistic programs against lyn prof, and fails unless docs/COST.md contains those figures, the live median wall inside the published low and high, and the published time error of the median walls recorded on the page. The live time error is measured too: a later median moves, so that live error is not the number frozen on the page.
+m/cost_one
+i/proc
+i/sys
+f/field(text:S,key:S)>S{
+  %line~str_split(text,"\n"){
+    ?str_find(line,key)==0{^str_trim(str_slice(line,str_len(key),str_len(line)))}
+  }
+  ^""
+}
+f/trips_of(est:S)>I{
+  t:=field(est,"known: trips ")
+  ?t==""{t=field(est,"known: at least trips ")}
+  ^sys.int_or(t,0-1)
+}
+f/bytes_of(est:S)>I{
+  t:=field(est,"known: bytes ")
+  ?t==""{t=field(est,"known: at least bytes ")}
+  t=str_replace(t," bytes","")
+  ^sys.int_or(t,0-1)
+}
+f/row_of(doc:S,name:S)>S{
+  %line~str_split(doc,"\n"){
+    ?str_find(str_trim(line),str_concat("| ",name))==0{^line}
+  }
+  ^""
+}
+f/cells(line:S)>L[S]{
+  out:=[]
+  %p~str_split(line,"|"){
+    t:=str_trim(p)
+    ?t!=""{out=push(out,t)}
+  }
+  ^out
+}
+f/mem_guess(est:S)>S{
+  %line~str_split(est,"\n"){
+    ?str_contains(line,"memory ") and str_contains(line," bytes"){
+      t:=str_trim(line)
+      k:=str_find(t,"memory ")
+      ^str_trim(str_slice(t,k+7,str_len(t)))
+    }
+  }
+  ^""
+}
+f/time_guess(est:S)>S{
+  %line~str_split(est,"\n"){
+    ?str_contains(line,"time ") and str_contains(line," ms"){
+      t:=str_trim(line)
+      k:=str_find(t,"time ")
+      ^str_trim(str_slice(t,k+5,str_len(t)))
+    }
+  }
+  ^""
+}
+f/int_prefix(s:S)>I{
+  t:=str_trim(s)
+  n:=""
+  i:=0
+  @i<str_len(t){
+    ch:=str_slice(t,i,i+1)
+    ?str_contains("0123456789",ch){n=str_concat(n,ch)}:{i=str_len(t)}
+    ?str_contains("0123456789",ch){i=i+1}
+  }
+  ^sys.int_or(n,0)
+}
+f/wall_of(prof:S)>S{
+  %line~str_split(prof,"\n"){
+    t:=str_trim(line)
+    ?str_find(t,"time")==0 and str_contains(t,"ms wall"){
+      p:=[]
+      %w~str_split(t," "){?w!=""{p=push(p,w)}}
+      ?len(p)>=2{^str_concat(get(p,1)," ms")}
+    }
+  }
+  ^""
+}
+f/alloc_of(prof:S)>S{
+  inside:=false
+  kb:=0.0
+  %line~str_split(prof,"\n"){
+    t:=str_trim(line)
+    ?str_contains(t,"allocated") and str_contains(t,"function"){inside=true}:{
+      ?inside{
+        ?t=="" or str_find(t,"self")==0{inside=false}:{
+          parts:=[]
+          %w~str_split(t," "){?w!=""{parts=push(parts,w)}}
+          ?len(parts)>=6{
+            n:=0.0
+            #sys.float(get(parts,3)){Some(v)>{n=v} None>{n=0.0}}
+            kb=kb+n
+          }
+        }
+      }
+    }
+  }
+  ^str_join([str_float(kb)," KB"],"")
+}
+f/kb_bytes(s:S)>I{
+  t:=str_trim(str_replace(s," KB",""))
+  v:=0.0
+  #sys.float(t){Some(x)>{v=x} None>{v=0.0}}
+  ^to_int(v*1024.0+0.5)
+}
+f/abs(n:I)>I{
+  ?n<0{^0-n}
+  ^n
+}
+f/ms_float(s:S)>F{
+  t:=str_replace(str_trim(s)," ms","")
+  v:=0.0
+  #sys.float(t){Some(x)>{v=x} None>{v=0.0}}
+  ^v
+}
+f/fabs(x:F)>F{
+  ?x<0.0{^0.0-x}
+  ^x
+}
+f/published(doc:S)>S{
+  %line~str_split(doc,"\n"){
+    ?str_find(line,"published error:")==0{^str_trim(line)}
+  }
+  ^""
+}
+f/sortf(xs:L[F])>L[F]{
+  i:=0
+  @i<len(xs){
+    j:=i+1
+    @j<len(xs){
+      ?get(xs,j)<get(xs,i){
+        t:=get(xs,i)
+        xs=list_set(xs,i,get(xs,j))
+        xs=list_set(xs,j,t)
+      }
+      j=j+1
+    }
+    i=i+1
+  }
+  ^xs
+}
+f/claim_low(cell:S)>F{
+  k:=str_find(cell," ms to ")
+  ?k<0{^0.0}
+  ^ms_float(str_concat(str_slice(cell,0,k)," ms"))
+}
+f/claim_high(cell:S)>F{
+  a:=str_find(cell," to ")
+  b:=str_find(cell,", median ")
+  ?a<0 or b<0 or b<=a{^0.0}
+  ^ms_float(str_trim(str_slice(cell,a+4,b)))
+}
+f/claim_med(cell:S)>F{
+  k:=str_find(cell,", median ")
+  ?k<0{^0.0}
+  ^ms_float(str_trim(str_slice(cell,k+9,str_len(cell))))
+}
+f/median7(lyn:S,path:S)>F/io,fs{
+  walls:=[]
+  k:=0
+  @k<7{
+    walls=push(walls,ms_float(wall_of(get(proc.run([lyn,"prof",path],[],"",20000),1))))
+    k=k+1
+  }
+  walls=sortf(walls)
+  ^get(walls,3)
+}
+f/main()>U/io,fs{
+  lyn:=sys.full("/proc/self/exe")
+  d:=sys.join(sys.own_tmp("lyn_cost_one"),str_int(sys.pid()))
+  made:=sys.mkdirs(d)
+  data:=sys.join(d,"data")
+  w:=write_file(data,"abcd")
+  known_bad:=0
+  known_n:=0
+  err_trips:=0
+  err_bytes:=0
+  table:=[]
+  p1:=sys.join(d,"p1.lyn")
+  w=write_file(p1,"m/p1\nf/main()>U/io{\n  t:=0\n  %i~range(0,4){t=t+1}\n  print(t)\n  print(0)\n}\n")
+  p2:=sys.join(d,"p2.lyn")
+  w=write_file(p2,"m/p2\nf/main()>U/io{\n  t:=0\n  %i~range(0,3){\n    t=t+1\n    %j~range(0,4){t=t+1}\n  }\n  print(t)\n  print(0)\n}\n")
+  p3:=sys.join(d,"p3.lyn")
+  w=write_file(p3,"m/p3\nf/main()>U/io{\n  t:=0\n  i:=0\n  @i<3{\n    t=t+1\n    i=i+1\n  }\n  print(t)\n  print(0)\n}\n")
+  p4:=sys.join(d,"p4.lyn")
+  w=write_file(p4,str_join(["m/p4","f/main()>U/io,fs{","  t:=0",str_concat("  s:=read_file(\"",str_concat(data,"\")")),"  print(t)","  print(str_len(s))","}",""],"\n"))
+  p5:=sys.join(d,"p5.lyn")
+  w=write_file(p5,"m/p5\nf/work()>I{\n  t:=0\n  %i~range(0,2){t=t+1}\n  ^t\n}\nf/main()>U/io{\n  print(work()+work())\n  print(0)\n}\n")
+  p6:=sys.join(d,"p6.lyn")
+  w=write_file(p6,"m/p6\nf/main()>U/io{\n  t:=0\n  %x~[\"a\",\"b\",\"c\"]{t=t+1}\n  print(t)\n  print(0)\n}\n")
+  p7:=sys.join(d,"p7.lyn")
+  w=write_file(p7,str_join(["m/p7","f/main()>U/io,fs{","  t:=0",str_concat("  %i~range(0,2){t=t+1 s:=read_file(\"",str_concat(data,"\")}")),"  print(t)","  print(8)","}",""],"\n"))
+  p8:=sys.join(d,"p8.lyn")
+  w=write_file(p8,"m/p8\nf/work(n:I)>I{\n  t:=0\n  %i~range(0,n){t=t+1}\n  ^t\n}\nf/main()>U/io{\n  print(work(5))\n  print(0)\n}\n")
+  %path~[p1,p2,p3,p4,p5,p6,p7,p8]{
+    known_n=known_n+1
+    est:=get(proc.run([lyn,"cost",path],[],"",8000),1)
+    ran:=str_split(str_trim(get(proc.run([lyn,path],[],"",5000),1)),"\n")
+    rt:=0
+    rb:=0
+    ?len(ran)>=1{rt=sys.int_or(get(ran,0),0)}
+    ?len(ran)>=2{rb=sys.int_or(get(ran,1),0)}
+    et:=trips_of(est)
+    eb:=bytes_of(est)
+    dt:=et-rt
+    ?dt<0{dt=0-dt}
+    db:=eb-rb
+    ?db<0{db=0-db}
+    err_trips=err_trips+dt
+    err_bytes=err_bytes+db
+    table=push(table,str_join([sys.base(path)," trips ",str_int(et),"/",str_int(rt)," bytes ",str_int(eb),"/",str_int(rb)],""))
+    ?str_contains(est,"guess: memory ")==false or str_contains(est," bytes")==false{known_bad=known_bad+1}
+    ?str_contains(est,"guess: time ")==false or str_contains(est," ms")==false{known_bad=known_bad+1}
+    ?str_contains(est,"unknown: none")==false{known_bad=known_bad+1}
+    ?et!=rt or eb!=rb{known_bad=known_bad+1}
+  }
+  unk_bad:=0
+  unk_n:=0
+  open:=sys.join(d,"u.lyn")
+  w=write_file(open,"m/u\nf/main()>U/io{\n  n:=len(args())\n  i:=0\n  @i<n{i=i+1}\n  print(i)\n}\n")
+  g:=get(proc.run([lyn,"cost",open],[],"",5000),1)
+  unk_n=unk_n+1
+  ?str_contains(g,"unknown: line ")==false or str_contains(g,"loop without a known end")==false{unk_bad=unk_bad+1}
+  ?str_contains(g,"at least")==false{unk_bad=unk_bad+1}
+  andc:=sys.join(d,"and.lyn")
+  w=write_file(andc,"m/andc\nf/main()>U/io{\n  i:=0\n  x:=true\n  @i<10 and x{\n    i=i+1\n  }\n  print(i)\n}\n")
+  g=get(proc.run([lyn,"cost",andc],[],"",5000),1)
+  unk_n=unk_n+1
+  ?str_contains(g,"not a simple bound")==false{unk_bad=unk_bad+1}
+  rec:=sys.join(d,"rec.lyn")
+  w=write_file(rec,"m/rec\nf/down(n:I)>I{\n  ?n<=0{^0}\n  ^down(n-1)\n}\nf/main()>U/io{\n  print(down(2))\n}\n")
+  g=get(proc.run([lyn,"cost",rec],[],"",5000),1)
+  unk_n=unk_n+1
+  ?str_contains(g,"recursion")==false{unk_bad=unk_bad+1}
+  twice:=get(proc.run([lyn,"cost",p5],[],"",5000),1)
+  unk_n=unk_n+1
+  ?str_contains(twice,"recursion")==true or trips_of(twice)!=4{unk_bad=unk_bad+1}
+  miss:=proc.run([lyn,"cost",sys.join(d,"nope.lyn")],[],"",3000)
+  ?get(miss,0)=="0"{known_bad=known_bad+1}
+  one:=sys.join(d,"one.lyn")
+  w=write_file(one,"m/one\nf/main()>U/io{\n  t:=0 %i~range(0,1000){t=t+i} print(t)\n}\n")
+  g=get(proc.run([lyn,"cost",one],[],"",5000),1)
+  unk_n=unk_n+1
+  ?trips_of(g)!=1000 or str_contains(g,"unknown: none")==false{unk_bad=unk_bad+1}
+  nest:=sys.join(d,"nest.lyn")
+  w=write_file(nest,"m/nest\nf/main()>U/io{\n  t:=0 %i~range(0,3){%j~range(0,4){t=t+1}} print(t)\n}\n")
+  g=get(proc.run([lyn,"cost",nest],[],"",5000),1)
+  unk_n=unk_n+1
+  ?trips_of(g)!=15{unk_bad=unk_bad+1}
+  http:=sys.join(d,"http.lyn")
+  w=write_file(http,"m/http\nf/main()>U/io,net{\n  s:=http_get(\"http://127.0.0.1/\")\n  print(str_len(s))\n}\n")
+  g=get(proc.run([lyn,"cost",http],[],"",5000),1)
+  unk_n=unk_n+1
+  ?str_contains(g,"http_get")==false{unk_bad=unk_bad+1}
+  made:=sys.mkdirs(sys.join(d,"mod"))
+  w=write_file(sys.join(d,"mod/util.lyn"),"m/util\n.f/work()>I{\n  t:=0\n  %i~range(0,5){t=t+1}\n  ^t\n}\n")
+  app:=sys.join(d,"mod/app.lyn")
+  w=write_file(app,"m/app\ni/util\nf/main()>U/io{\n  print(util.work())\n}\n")
+  g=get(proc.run([lyn,"cost",app],[],"",5000),1)
+  unk_n=unk_n+1
+  ?trips_of(g)!=5 or str_contains(g,"unknown: none")==false{unk_bad=unk_bad+1}
+  fnv:=sys.join(d,"fnv.lyn")
+  w=write_file(fnv,"m/fnv\nf/work()>I{^1}\nf/main()>U/io{\n  f:=work\n  print(f())\n}\n")
+  g=get(proc.run([lyn,"cost",fnv],[],"",5000),1)
+  unk_n=unk_n+1
+  ?str_contains(g,"function kept in a name")==false{unk_bad=unk_bad+1}
+  br:=sys.join(d,"br.lyn")
+  w=write_file(br,"m/br\nf/main()>U/io{\n  n:=len(args())\n  t:=0\n  ?n>0{\n    %i~range(0,4){t=t+1}\n  }\n  print(t)\n}\n")
+  g=get(proc.run([lyn,"cost",br],[],"",5000),1)
+  unk_n=unk_n+1
+  ?str_contains(g,"guess: trips ")==false{unk_bad=unk_bad+1}
+  atc:=sys.join(d,"atc.lyn")
+  w=write_file(atc,"m/atc\nf/main()>U/io{\n  i:=0\n  @i<10{\n    i=i+1\n    i=i+1\n  }\n  print(i)\n}\n")
+  g=get(proc.run([lyn,"cost",atc],[],"",5000),1)
+  unk_n=unk_n+1
+  ?str_contains(g,"loop step that is not known")==false{unk_bad=unk_bad+1}
+  print(str_join(["known programs: ",str_int(known_n)," cases, ",str_int(known_bad)," wrong"],""))
+  print(str_join(["unknown reasons: ",str_int(unk_n)," cases, ",str_int(unk_bad)," wrong"],""))
+  root:=env_get("LYN_ROOT")
+  ?root==""{root="."}
+  doc:=read_file(sys.join(root,"docs/COST.md"))
+  rows:=0
+  wrong:=0
+  %row~table{
+    name:=get(str_split(row," "),0)
+    line:=row_of(doc,name)
+    rows=rows+1
+    trips:=get(str_split(get(str_split(row," trips "),1)," bytes "),0)
+    bytes:=get(str_split(row," bytes "),1)
+    ?line=="" or str_contains(line,trips)==false or str_contains(line,bytes)==false{wrong=wrong+1}
+  }
+  blob:=sys.join(d,"blob")
+  b:=""
+  i:=0
+  @i<4000{
+    b=str_concat(b,"abcd")
+    i=i+1
+  }
+  w=write_file(blob,b)
+  r1:=sys.join(d,"r1.lyn")
+  w=write_file(r1,str_join(["m/r1","f/main()>U/io,fs{","  n:=len(args())","  t:=0","  ?n>=0{","    %i~range(0,200000){t=t+i}","  }",str_concat("  s:=read_file(\"",str_concat(blob,"\")")),"  print(t)","  print(str_len(s))","}",""],"\n"))
+  r2:=sys.join(d,"r2.lyn")
+  w=write_file(r2,"m/r2\nf/work(n:I)>I{\n  t:=0\n  i:=0\n  @i<n{\n    t=t+i\n    i=i+1\n  }\n  ^t\n}\nf/main()>U/io{\n  n:=len(args())+80000\n  print(work(n))\n  print(0)\n}\n")
+  r3:=sys.join(d,"r3.lyn")
+  w=write_file(r3,"m/r3\nf/main()>U/io{\n  xs:=[]\n  %i~range(0,20000){xs=push(xs,i)}\n  print(len(xs))\n  print(0)\n}\n")
+  err_mem:=0
+  err_time:=0.0
+  table_time:=0.0
+  %path~[r1,r2,r3]{
+    est:=get(proc.run([lyn,"cost",path],[],"",15000),1)
+    prof:=get(proc.run([lyn,"prof",path],[],"",20000),1)
+    name:=sys.base(path)
+    line:=row_of(doc,name)
+    rows=rows+1
+    mem:=mem_guess(est)
+    tm:=time_guess(est)
+    alloc:=alloc_of(prof)
+    wall:=wall_of(prof)
+    live:=median7(lyn,path)
+    ?line==""{wrong=wrong+1}
+    cs:=cells(line)
+    ?len(cs)<5{wrong=wrong+1}
+    ?len(cs)>=5{
+      ?get(cs,1)!=mem or get(cs,2)!=alloc or get(cs,3)!=tm{wrong=wrong+1}
+      cell:=get(cs,4)
+      lo:=claim_low(cell)
+      hi:=claim_high(cell)
+      md:=claim_med(cell)
+      ?str_find(cell," ms to ")<0 or str_find(cell,", median ")<0{wrong=wrong+1}
+      ?lo<=0.0 or hi<lo or md<lo or md>hi{wrong=wrong+1}
+      ?live<lo or live>hi{wrong=wrong+1}
+      table_time=table_time+fabs(ms_float(get(cs,3))-md)
+    }
+    ?ms_float(wall)<=0.0 or live<=0.0{wrong=wrong+1}
+    err_mem=err_mem+abs(int_prefix(mem)-kb_bytes(alloc))
+    err_time=err_time+fabs(ms_float(tm)-live)
+    ?wall=="" or alloc=="" or mem=="" or tm==""{wrong=wrong+1}
+    ?name=="r1.lyn" and str_contains(est,"guess: trips ")==false{wrong=wrong+1}
+    ?name=="r2.lyn" and str_contains(est,"loop without a known end")==false{wrong=wrong+1}
+    ?name=="r3.lyn" and trips_of(est)!=20000{wrong=wrong+1}
+  }
+  rows=rows+1
+  want:=str_join(["published error: memory ",str_int(err_mem)," bytes, time ",str_float(table_time)," ms"],"")
+  ?published(doc)!=want{wrong=wrong+1}
+  ?err_time<0.0{wrong=wrong+1}
+  print(str_join(["doc table: ",str_int(rows)," rows, ",str_int(wrong)," wrong"],""))
+  ?known_bad+unk_bad+wrong!=0{exit(1)}
+}

@@ -33,6 +33,14 @@ lyn undo back JOURNAL            # put back what a failed action did, and say wh
 lyn whatif FILE NAME=VALUE       # run with one value changed; copies are confined (docs/WHATIF.md)
 lyn assume PATH..                # each assume(..): reason, place, and where its value goes (docs/ASSUME.md)
 lyn replica save PROGRAM OUT     # one file with the program, its data, Lyn and the result (docs/REPLICA.md)
+lyn cost FILE                    # known, guessed and unknown, before the run (docs/COST.md)
+lyn map FILE                     # a skyline from a real lyn prof run; options only before FILE (docs/MAP.md)
+lyn face CODE                    # the user text and the repair text, one code (docs/FACE.md)
+lyn face --run [--log FILE] FILE # both faces of a real error; --log keeps repair out of the user text
+lyn plan PLAN DOCUMENT           # fill slots of a trusted plan; the document does not choose a step (docs/PLAN.md)
+lyn plan --check FILE            # lyn --check, then refuse an impure reader and plan.fill in main
+lyn update SOURCE SHA256 [PREFIX] # update an installed Lyn from a seed release; sha256 of the raw bytes
+lyn uninstall [PREFIX]           # remove a Lyn install; other files in the prefix stay
 lyn qa -k 553 -t 5 -j 2 tests    # filter by path text, seconds per run, jobs
 lyn qa --changed std/font.lyn    # tests a change of that file can break: lyn affected, then those tests
 lyn qa --mostly 5/4 PATH         # each test 5 times; say how many were right; at least 4
@@ -463,7 +471,7 @@ f/main()>U/io{print("hello")}
 ## Commands written in Lyn
 
 `lyn help` lists them: `as build install cat ls cp mv rm mkdir touch head tail wc sort uniq find tree du tee cmp
-pwd which env sleep date echo printf seq basename dirname sh stty tput clear seed gui unpack bench lint rigor affected mutate debate vaccine sabotage reach pocket words contract shrink forget vote try fmt doctor report api unstable handoff rehearse learn memory undo whatif assume replica capsule bait conf review save examples diff audit`. Each is one file in `tools/cmd`; a new
+pwd which env sleep date echo printf seq basename dirname sh stty tput clear seed gui unpack bench lint rigor affected mutate debate vaccine sabotage reach pocket words contract shrink forget vote try fmt doctor report api unstable handoff rehearse learn memory undo whatif assume replica capsule bait conf review save examples diff audit cost map face plan update uninstall`. Each is one file in `tools/cmd`; a new
 command is a new file, and `lyn NAME` runs it. `lyn help NAME` prints the first `///` lines of that file: its options, and where it is not as GNU
 (`grep -r` does not go into hidden folders), and one example from `std/examples.lyn`. `lyn qa` runs each of those examples in a temp folder; a failing example names the command. `tests/cmd/help_example.lyn` copies `src`, `std` and `tools`, changes the `cat` row so that example fails, runs the same test, and looks that the printed line names the command. That run printed `cat 1|lyn cat: missing-help-example.txt: No such file or directory`. A command with no row is left out. `lyn help cat` printed:
 
