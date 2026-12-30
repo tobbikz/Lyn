@@ -11590,6 +11590,7 @@ check_after:
 	call	stat@PLT
 	testl	%eax, %eax
 	jne	.Lca_build
+.Lca_have:
 	movq	12376(%rsp), %rbx		/* cache mtime */
 	leaq	4096(%rsp), %rdi
 	call	.Lca_newer
@@ -11656,8 +11657,10 @@ check_after:
 	call	stat@PLT
 	testl	%eax, %eax
 	jne	.Lca_ready
-	movl	$1, 16856(%rsp)
-	jmp	.Lca_ready
+	leaq	8192(%rsp), %rdi
+	leaq	12288(%rsp), %rsi
+	call	stat@PLT
+	jmp	.Lca_have
 .Lca_mine:
 	call	getpid@PLT
 	leaq	16528(%rsp), %rdi
