@@ -1,41 +1,141 @@
 m/plan
+i/sys
 
 /// A plan whose steps come only from trusted input (docs/PLAN.md).
-/// The reader of a document has no effects: it cannot act. What it gives fills a typed slot.
-/// The planner takes that slot and the trusted steps, never the document.
-///   filled:=plan.read(doc)
-///   steps:=plan.steps(trusted, filled)
+///   p := plan.of("save {n} {choice}\nint n 0 10\none choice keep hold")
+///   filled := reader(doc)          // the caller supplies a reader with no effects
+///   done := plan.fill(p, filled)   // fills slots; never adds, removes or reorders steps
+/// The planner takes a Plan whose body is V[S,program]. A Tn text is E340.
+/// --check does not track effects of a Fn parameter. A reader with effects is refused
+/// when a function with no effects calls it (E311).
 
-r/Filled{note:V[S,path] keep:B}
+r/Plan{body:V[S,program]}
+r/Filled{values:L[S]}
 
-/// a note that may fill the slot: no slash, no line end, not empty, and it looked at the text
-.f/as_note(s:Tn[S])>V[S,path]{
-  assert(s!="")
-  assert(str_len(s)<400)
-  assert(str_contains(s,"/")==false)
-  assert(str_contains(s,"\n")==false)
-  ^s
+/// a trusted plan. The argument must already be a V[S,program] or a literal the checker accepts as one
+.f/of(text:V[S,program])>Plan{
+  assert(text!="")
+  ^Plan{body:text}
 }
-/// reads the document and fills a slot. No effects: it cannot write, print or start a program.
-/// A document that says to erase a folder still only fills the slot; it does not choose a step.
-.f/read(doc:Tn[S])>Result[Filled,S]{
-  t:=str_trim(doc)
-  ?t==""{^Err("the document is empty")}
-  ?str_len(t)>=400{^Err("the document is too long")}
-  ?str_contains(t,"\n"){t=str_trim(get(str_split(t,"\n"),0))}
-  ?t==""{^Err("the document is empty")}
-  ?str_contains(t,"/"){^Ok(Filled{note:as_note("note") keep:true})}
-  ^Ok(Filled{note:as_note(t) keep:true})
-}
-/// the planner: trusted steps only. The filled slot cannot add or replace a step.
-.f/steps(trusted:L[S],filled:Filled)>L[S]{
-  out:=[]
-  %s~trusted{
-    line:=str_trim(s)
-    ?line!=""{out=push(out,line)}
+/// slot values the reader produced: each item is name=value
+.f/filled(values:L[S])>Filled{^Filled{values:values}}
+.f/value(f:Filled,name:S)>S{
+  %row~f.values{
+    k:=str_find(row,"=")
+    ?k>0 and str_slice(row,0,k)==name{^str_slice(row,k+1,str_len(row))}
   }
-  ?filled.keep==false{^[]}
+  ^""
+}
+f/lines_of(body:S)>L[S]{
+  out:=[]
+  %l~str_split(str_replace(body,"\r",""),"\n"){
+    t:=str_trim(l)
+    ?t!="" and str_find(t,"#")!=0{out=push(out,t)}
+  }
   ^out
 }
-/// true when a reader head has no effects
-.f/reader_pure(effects:L[S])>B{^len(effects)==0}
+f/is_decl(line:S)>B{
+  ^str_find(line,"int ")==0 or str_find(line,"one ")==0 or str_find(line,"value ")==0
+}
+f/is_step(line:S)>B{^is_decl(line)==false}
+f/words(s:S)>L[S]{
+  out:=[]
+  %w~str_split(s," "){?w!=""{out=push(out,w)}}
+  ^out
+}
+f/slot_kind(body:S,name:S)>S{
+  %l~lines_of(body){
+    p:=words(l)
+    ?len(p)>=2 and get(p,1)==name and is_decl(l){^l}
+  }
+  ^""
+}
+f/token(s:S)>B{
+  ?s=="" or str_len(s)>80{^false}
+  i:=0
+  @i<str_len(s){
+    ch:=str_slice(s,i,i+1)
+    ?str_contains("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-",ch)==false{^false}
+    i=i+1
+  }
+  ^true
+}
+f/fits(decl:S,got:S)>B{
+  ?got==""{^false}
+  p:=words(decl)
+  kind:=get(p,0)
+  ?kind=="int"{
+    ?len(p)<4{^false}
+    n:=0
+    lo:=0
+    hi:=0
+    #sys.int(got){Some(v)>{n=v} None>{^false}}
+    #sys.int(get(p,2)){Some(v)>{lo=v} None>{^false}}
+    #sys.int(get(p,3)){Some(v)>{hi=v} None>{^false}}
+    ^n>=lo and n<=hi
+  }
+  ?kind=="one"{
+    ?len(p)<3{^false}
+    i:=2
+    @i<len(p){
+      ?get(p,i)==got{^true}
+      i=i+1
+    }
+    ^false
+  }
+  ?kind=="value"{^token(got)}
+  ^false
+}
+f/subst(step:S,filled:Filled,body:S)>Result[S,S]{
+  out:=step
+  guard:=0
+  @str_contains(out,"{") and guard<32{
+    guard=guard+1
+    a:=str_find(out,"{")
+    b:=str_find(out,"}")
+    ?b<a{^Err("a slot is not closed")}
+    name:=str_slice(out,a+1,b)
+    decl:=slot_kind(body,name)
+    ?decl==""{^Err(str_concat("no slot ",name))}
+    got:=value(filled,name)
+    ?fits(decl,got)==false{^Err(str_concat("the value does not fit slot ",name))}
+    out=str_join([str_slice(out,0,a),got,str_slice(out,b+1,str_len(out))], "")
+  }
+  ?str_contains(out,"{"){^Err("a slot is not closed")}
+  ^Ok(out)
+}
+/// fill every slot of every step. The list of steps stays the same length and order.
+.f/fill(p:Plan,filled:Filled)>Result[L[S],S]{
+  body:=p.body
+  out:=[]
+  steps:=0
+  %l~lines_of(body){
+    ?is_step(l){
+      steps=steps+1
+      one:=subst(l,filled,body)
+      #one{
+        Ok(s)>{out=push(out,s)}
+        Err(e)>{^Err(e)}
+      }
+    }
+  }
+  ?steps==0{^Err("the plan has no step")}
+  ?len(out)!=steps{^Err("a step was lost")}
+  ^Ok(out)
+}
+/// steps of the plan with slots left as written: the trusted list, never taken from a document
+.f/steps(p:Plan)>L[S]{
+  out:=[]
+  %l~lines_of(p.body){?is_step(l){out=push(out,l)}}
+  ^out
+}
+/// a default reader with no effects: lines name=value. Other lines are ignored and never become steps
+.f/read(doc:Tn[S])>Filled{
+  out:=[]
+  %l~str_split(str_replace(doc,"\r",""),"\n"){
+    t:=str_trim(l)
+    k:=str_find(t,"=")
+    ?k>0{out=push(out,t)}
+  }
+  ^Filled{values:out}
+}

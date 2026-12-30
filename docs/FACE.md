@@ -2,12 +2,13 @@
 
 An error has a code, a text for the person who uses the program (with what to do now), and a text for who repairs it. Both are found by the same code.
 
-`std/face.lyn` holds the faces. `lyn face CODE` prints them. The user text is a fixed sentence. Anything interpolated is scrubbed: a path, a query or a secret cannot stay in it.
+`std/face.lyn` holds the faces. `lyn face CODE` prints them. Built-in user texts are fixed sentences and are not scrubbed. A face a program defines with `face.own` wholly replaces unsafe user text. `face.from` splits a real runtime line. `lyn face --run FILE` runs a program and shows both faces.
 
 ```bash
 lyn face E340
-lyn face missing
-lyn face --own APP1 "Try again." "APP1: empty id"
+lyn face E560
+lyn face --own APP5 "Try again?" "APP5: empty id"
+lyn face --run boom.lyn
 ```
 
 `lyn face E340` printed:
@@ -17,13 +18,27 @@ user E340 A text from outside was used where it can hurt. Stop and ask who repai
 repair E340 E340: Text from outside reached a path, SQL, a command, a program, HTML or a URL. Pass it through a verifier: lyn try -s verify, or sys.below(dir,name), or std/verify.lyn
 ```
 
-`lyn face missing` printed:
+`lyn face E560` printed:
 
 ```text
-user missing The file is not there. Check the name and try again.
-repair missing missing: the read found no file
+user E560 A secret must not go to a public place. Stop and ask who repairs it.
+repair E560 E560: secret must not flow to public
 ```
 
-The compiler codes are those of `know.errors()` and `docs/ERRORS.md`. Runtime codes include `E_FS`, `E_NET` and `missing`. A program defines its own with `face.own` or `lyn face --own`.
+`lyn face --own APP5 "Try again?" "APP5: empty id"` printed:
+
+```text
+user APP5 Try again?
+repair APP5 APP5: empty id
+```
+
+`lyn face --run` of a program that called `get` past the end of a list printed:
+
+```text
+user E515 An index is outside the list. Check the position you gave.
+repair E515 lyn: E515: get: there is no element 9, the list has 1 (in fn boom.main) at /tmp/lyn_face_one_1000/boom.lyn:4
+```
+
+The user line has no path. The repair line is the full runtime line. The compiler codes are those of `know.errors()` and `docs/ERRORS.md`. Runtime codes include `E_FS` and `E_NET`.
 
 Test: `tests/cmd/face_one.lyn`.

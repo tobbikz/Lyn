@@ -1,11 +1,14 @@
 m/face_cmd
 i/sys
 i/face
+i/proc
 /// face CODE                  the user text and the repair text of one code. Both are found by that code
 ///   lyn face CODE
 ///   lyn face --list
 ///   lyn face --own CODE USER REPAIR
-f/main()>U/io{
+///   lyn face --from MESSAGE
+///   lyn face --run FILE
+f/main()>U/io,fs{
   r:=0
   a:=args()
   ?len(a)<1{r=sys.fail("face: a code")}
@@ -20,12 +23,31 @@ f/main()>U/io{
     r=sys.line(str_join(["repair",get(own,0),get(own,2)]," "))
     exit(0)
   }
+  ?get(a,0)=="--from"{
+    ?len(a)<2{r=sys.fail("face: --from MESSAGE")}
+    got:=face.from(get(a,1))
+    r=sys.line(str_join(["user",get(got,0),get(got,1)]," "))
+    r=sys.line(str_join(["repair",get(got,0),get(got,2)]," "))
+    exit(0)
+  }
+  ?get(a,0)=="--run"{
+    ?len(a)<2{r=sys.fail("face: --run FILE")}
+    ?sys.there(get(a,1))==false{r=sys.fail(str_concat("face: ",get(a,1)))}
+    lyn:=sys.full("/proc/self/exe")
+    ran:=proc.run([lyn,get(a,1)],[],"",10000)
+    ?get(ran,0)=="0"{
+      r=sys.line("no error")
+      exit(0)
+    }
+    got:=face.from(get(ran,1))
+    r=sys.line(str_join(["user",get(got,0),get(got,1)]," "))
+    r=sys.line(str_join(["repair",get(got,0),get(got,2)]," "))
+    exit(0)
+  }
   ?str_find(get(a,0),"-")==0{r=sys.fail(str_concat("face: unknown option ",get(a,0)))}
   code:=get(a,0)
   got:=face.of(code)
   ?len(got)<3{r=sys.fail(str_concat("face: unknown code ",code))}
-  user:=get(got,1)
-  ?face.user_clean(user)==false{user=face.scrub(user)}
-  r=sys.line(str_join(["user",get(got,0),user]," "))
+  r=sys.line(str_join(["user",get(got,0),get(got,1)]," "))
   r=sys.line(str_join(["repair",get(got,0),get(got,2)]," "))
 }

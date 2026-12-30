@@ -84,7 +84,7 @@
 | `debate` | Two functions compute the same; when they do not agree the program stops and shows both, with the margin written in the code — [DEBATE.md](../docs/DEBATE.md) |
 | `face` | An error as a user text and a repair text, found by the same code (#993) — [FACE.md](../docs/FACE.md) |
 | `know` | What `lyn try` knows of Lyn: `builtins`, `recipes`, `errors`, `aliases` and `card` — [TRY.md](../docs/TRY.md) |
-| `plan` | A planner that takes only trusted steps; the reader of a document cannot act (#1064) — [PLAN.md](../docs/PLAN.md) |
+| `plan` | A trusted plan of typed slots; the reader of a document cannot act, and fill never adds or drops a step (#1064) — [PLAN.md](../docs/PLAN.md) |
 | `qamade` | A test that writes a file with `lyn --aot` and runs it |
 | `sabotage` | The calls that fail on purpose in a copy of a program, for `lyn qa --sabotage` — [SABOTAGE.md](../docs/SABOTAGE.md) |
 | `schema` | JSON Schema: what fits comes out as `V` for one use, and what does not is an `Err` that says where (#817) — [VERIFY.md](../docs/VERIFY.md) |

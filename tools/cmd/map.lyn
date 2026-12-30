@@ -2,45 +2,72 @@ m/map
 i/sys
 i/proc
 i/source
-/// map FILE                   a city from a real lyn prof run: one building per function, streets for unverified calls
-///   Color is not the only sign: each kind has a glyph. The same data is printed as text.
-///   NO_COLOR or a pipe: no color. Streets of unverified data use source.follow.
+/// map [--memory] [--color] [--text] FILE [ARG...]   a city from a real lyn prof run
+///   Buildings stand side by side, sized by time or by memory. Ordinary streets join callers. Red ! streets carry unverified data.
+///   Color is not the only sign. --text prints the same data as text. --color paints even on a pipe. NO_COLOR drops color.
 f/main()>U/io,fs,ffi{
   r:=0
   a:=args()
-  ?len(a)<1{r=sys.fail("map: a program")}
-  path:=get(a,0)
+  memory:=false
+  force:=false
+  text_only:=false
+  rest:=[]
+  %w~a{
+    ?w=="--memory"{memory=true}:{
+      ?w=="--color"{force=true}:{
+        ?w=="--text"{text_only=true}:{
+          ?str_find(w,"-")==0 and len(rest)==0{r=sys.fail(str_concat("map: unknown option ",w))}
+          rest=push(rest,w)
+        }
+      }
+    }
+  }
+  ?len(rest)<1{r=sys.fail("map: a program")}
+  path:=get(rest,0)
   ?sys.there(path)==false{r=sys.fail(str_concat("map: ",path))}
   lyn:=sys.full("/proc/self/exe")
-  got:=proc.run([lyn,"prof",path],[],"",20000)
+  argv:=[lyn,"prof",path]
+  i:=1
+  @i<len(rest){
+    argv=push(argv,get(rest,i))
+    i=i+1
+  }
+  got:=proc.run(argv,[],"",20000)
   text:=get(got,1)
   ?get(got,0)!="0" and str_contains(text,"function")==false{r=sys.fail(str_concat("map: prof failed: ",str_trim(text)))}
   rows:=prof_rows(text)
   ?len(rows)==0{r=sys.fail("map: lyn prof printed no function")}
   streets:=unverified(path)
-  color:=want_color()
+  calls:=call_streets(path)
+  color:=force
+  ?force==false{color=want_color()}
+  ?force==false and env_get("NO_COLOR")!=""{color=false}
+  size_word:="time"
+  ?memory{size_word="memory"}
   r=sys.line("map from lyn prof")
   r=sys.line("text:")
   %row~rows{
     p:=str_split(row,"\t")
-    r=sys.line(str_join(["building",get(p,0),"time",get(p,1),"calls",get(p,2)]," "))
+    r=sys.line(str_join(["building",get(p,0),size_word,size_of(p,memory),"calls",get(p,2)]," "))
   }
-  ?len(streets)==0{r=sys.line("street: none")}
+  ?len(calls)==0{r=sys.line("street: none")}
+  %s~calls{r=sys.line(str_concat("street ",s))}
+  ?len(streets)==0{r=sys.line("street unverified: none")}
   %s~streets{r=sys.line(str_concat("street unverified ",s))}
-  r=sys.line("picture:")
-  %row~rows{
-    p:=str_split(row,"\t")
-    r=sys.line(building(get(p,0),get(p,1),color))
-  }
-  %s~streets{
-    glyph:="!"
-    line:=str_join(["street ",glyph," ",s],"")
-    ?color{line=paint("31",line)}
-    r=sys.line(line)
-  }
-  ?len(streets)==0{
-    line:="street - none"
-    r=sys.line(line)
+  ?text_only==false{
+    r=sys.line("picture:")
+    sky:=skyline(rows,memory,color)
+    %line~sky{r=sys.line(line)}
+    %s~calls{
+      line:=str_concat("street - ",s)
+      r=sys.line(line)
+    }
+    %s~streets{
+      line:=str_concat("street ! ",s)
+      ?color{line=paint("31",line)}
+      r=sys.line(line)
+    }
+    ?len(calls)==0 and len(streets)==0{r=sys.line("street - none")}
   }
 }
 f/want_color()>B/io,ffi{
@@ -50,15 +77,21 @@ f/want_color()>B/io,ffi{
 f/paint(n:S,s:S)>S{^str_join([str_chr(27),"[",n,"m",s,str_chr(27),"[0m"],"")}
 f/prof_rows(text:S)>L[S]{
   out:=[]
+  inside:=false
   %line~str_split(text,"\n"){
     t:=str_trim(line)
-    ?str_contains(t,"%") and str_contains(t,"."){
-      parts:=words(t)
-      ?len(parts)>=5{
-        name:=get(parts,len(parts)-1)
-        selfp:=get(parts,0)
-        calls:=get(parts,2)
-        ?str_contains(name,"."){out=push(out,str_join([name,selfp,calls],"\t"))}
+    ?str_contains(t,"allocated") and str_contains(t,"function"){inside=true}:{
+      ?inside{
+        ?t==""{inside=false}:{
+          parts:=words(t)
+          ?len(parts)>=6{
+            name:=get(parts,len(parts)-1)
+            selfp:=get(parts,0)
+            calls:=get(parts,2)
+            alloc:=str_join([get(parts,3),get(parts,4)]," ")
+            ?str_contains(name,"."){out=push(out,str_join([name,selfp,calls,alloc],"\t"))}
+          }
+        }
       }
     }
   }
@@ -69,26 +102,96 @@ f/words(s:S)>L[S]{
   %w~str_split(s," "){?w!=""{out=push(out,w)}}
   ^out
 }
-f/building(name:S,selfp:S,color:B)>S{
-  n:=height(selfp)
-  bar:=[]
-  i:=0
-  @i<n{
-    bar=push(bar,"#")
-    i=i+1
-  }
-  line:=str_join(["building # ",str_join(bar,"")," ",name," ",selfp],"")
-  ?color{^paint("36",line)}
-  ^line
+f/size_of(p:L[S],memory:B)>S{
+  ?memory{^get(p,3)}
+  ^get(p,1)
 }
-f/height(selfp:S)>I{
-  t:=str_replace(selfp,"%","")
+f/height_of(p:L[S],memory:B)>I{
+  ?memory{
+    t:=get(str_split(get(p,3)," "),0)
+    n:=0
+    #sys.float(t){Some(v)>{n=to_int(v*10.0)} None>{n=0}}
+    h:=n/5+1
+    ?h>8{h=8}
+    ?h<1{h=1}
+    ^h
+  }
+  t:=str_replace(get(p,1),"%","")
   n:=0
   #sys.float(t){Some(v)>{n=to_int(v)} None>{n=0}}
   h:=n/10+1
   ?h>8{h=8}
   ?h<1{h=1}
   ^h
+}
+f/skyline(rows:L[S],memory:B,color:B)>L[S]{
+  hs:=[]
+  names:=[]
+  widths:=[]
+  maxh:=1
+  %row~rows{
+    p:=str_split(row,"\t")
+    h:=height_of(p,memory)
+    hs=push(hs,h)
+    names=push(names,get(p,0))
+    w:=str_len(get(p,0))
+    ?w<3{w=3}
+    widths=push(widths,w)
+    ?h>maxh{maxh=h}
+  }
+  out:=[]
+  y:=maxh
+  @y>0{
+    line:=""
+    i:=0
+    @i<len(hs){
+      cell:=" "
+      ?get(hs,i)>=y{cell="#"}
+      pad:=get(widths,i)
+      piece:=cell
+      k:=1
+      @k<pad{
+        piece=str_concat(piece," ")
+        k=k+1
+      }
+      line=str_concat(line,piece)
+      ?i+1<len(hs){line=str_concat(line," ")}
+      i=i+1
+    }
+    ?color{line=paint("36",line)}
+    out=push(out,line)
+    y=y-1
+  }
+  names_line:=""
+  i:=0
+  @i<len(names){
+    nm:=get(names,i)
+    pad:=get(widths,i)
+    piece:=nm
+    @str_len(piece)<pad{piece=str_concat(piece," ")}
+    names_line=str_concat(names_line,piece)
+    ?i+1<len(names){names_line=str_concat(names_line," ")}
+    i=i+1
+  }
+  out=push(out,names_line)
+  ^out
+}
+f/call_streets(path:S)>L[S]/io,fs{
+  text:=read_file(path)
+  g:=source.graph(text)
+  out:=[]
+  %row~g{
+    p:=str_split(row,"\t")
+    ?len(p)>1 and get(p,1)!=""{
+      %c~str_split(get(p,1),","){
+        ?c!=""{
+          street:=str_join([get(p,0)," -> ",c],"")
+          ?source.has(out,street)==false{out=push(out,street)}
+        }
+      }
+    }
+  }
+  ^out
 }
 f/unverified(path:S)>L[S]/io,fs{
   text:=read_file(path)

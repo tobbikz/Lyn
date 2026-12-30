@@ -6,15 +6,16 @@ i/sys
 ///   face.of("E340")           [code, user, repair]
 ///   face.user_of("E340")      what the person does now: no path, no query, no secret
 ///   face.repair_of("E340")    what who repairs it needs
-///   face.own(code,user,repair) a face a program defines; the user text is scrubbed
-/// The user text is a fixed sentence. Anything interpolated goes through scrub first.
+///   face.own(code,user,repair) a face a program defines; unsafe user text is wholly replaced
+///   face.from(message)        a runtime line split into the user text and the full repair text
+/// Built-in user texts are fixed and are not scrubbed.
 
 r/Face{code:S user:S repair:S}
 
 .f/codes()>L[S]{
   out:=[]
   %row~know.errors(){out=push(out,get(row,0))}
-  %c~["E_FS","E_NET","missing","bad"]{
+  %c~["E_FS","E_NET"]{
     ?has(out,c)==false{out=push(out,c)}
   }
   ^out
@@ -23,18 +24,23 @@ r/Face{code:S user:S repair:S}
   %y~xs{?y==x{^true}}
   ^false
 }
-/// a path, a query or a secret is taken out of a text that a person will see
+/// true when a text a person would see still holds a path, a query or a secret
+.f/unsafe(s:S)>B{
+  low:=str_lower(s)
+  ?str_contains(s,"/") or str_contains(s,"\\"){^true}
+  ?str_contains(low,"password") or str_contains(low,"secret") or str_contains(low,"token"){^true}
+  ?str_contains(low,"apikey") or str_contains(low,"api_key") or str_contains(low,"bearer"){^true}
+  ?str_contains(low,"ghp_") or str_contains(low,"sk-") or str_contains(low,"sk_"){^true}
+  ?str_contains(low,"select ") and str_contains(low," from "){^true}
+  ?str_contains(low,"insert ") or str_contains(low,"update ") and str_contains(low," set "){^true}
+  ?str_contains(s,"?q=") or str_contains(s,"?password"){^true}
+  %w~str_split(s," "){?hexish(w){^true}}
+  ^false
+}
+/// kept for callers that still ask; built-in texts are not passed through it
 .f/scrub(s:S)>S{
-  out:=[]
-  %w~str_split(s," "){
-    t:=w
-    low:=str_lower(w)
-    ?str_contains(w,"/") or str_contains(w,"\\"){t="[path]"}
-    ?t==w and (str_contains(w,"?") or str_contains(low,"select") or str_contains(low,"insert")){t="[query]"}
-    ?t==w and (str_contains(low,"password") or str_contains(low,"secret") or str_contains(low,"token") or str_contains(low,"apikey") or str_contains(low,"api_key") or hexish(w)){t="[secret]"}
-    out=push(out,t)
-  }
-  ^str_join(out," ")
+  ?unsafe(s){^"Something went wrong. Ask who repairs it."}
+  ^s
 }
 f/hexish(s:S)>B{
   ?str_len(s)<16{^false}
@@ -45,10 +51,7 @@ f/hexish(s:S)>B{
   }
   ^true
 }
-.f/user_clean(s:S)>B{
-  t:=scrub(s)
-  ^t==s and str_contains(s,"/")==false and str_contains(s,"?")==false
-}
+.f/user_clean(s:S)>B{^unsafe(s)==false}
 f/know_repair(code:S)>S{
   %row~know.errors(){
     ?get(row,0)==code{^get(row,1)}
@@ -120,8 +123,6 @@ f/user_text(code:S)>S{
   ?code=="E572"{^"A loan is still held. Ask who repairs it."}
   ?code=="E_FS"{^"A file could not be read or written. Check the name and try again."}
   ?code=="E_NET"{^"The network did not answer. Check the connection and try again."}
-  ?code=="missing"{^"The file is not there. Check the name and try again."}
-  ?code=="bad"{^"The answer cannot be used. Try again."}
   ^""
 }
 f/repair_text(code:S)>S{
@@ -129,16 +130,13 @@ f/repair_text(code:S)>S{
   ?k!=""{^str_join([code,k],": ")}
   ?code=="E_FS"{^"E_FS: a file call failed; the path is in the runtime line, not in the user text"}
   ?code=="E_NET"{^"E_NET: a network call failed; the address is in the runtime line, not in the user text"}
-  ?code=="missing"{^"missing: the read found no file"}
-  ?code=="bad"{^"bad: the value did not match"}
   ^""
 }
-/// [code, user, repair], or [] when the code is not known
+/// [code, user, repair], or [] when the code is not known. Built-in user texts are left as written
 .f/of(code:S)>L[S]{
   u:=user_text(code)
   r:=repair_text(code)
   ?u=="" or r==""{^[]}
-  ?user_clean(u)==false{u=scrub(u)}
   ^[code,u,r]
 }
 .f/user_of(code:S)>S{
@@ -151,10 +149,10 @@ f/repair_text(code:S)>S{
   ?len(a)<3{^""}
   ^get(a,2)
 }
-/// a face a program defines. The user text is scrubbed so it cannot carry a path, a query or a secret
+/// a face a program defines. Unsafe user text is wholly replaced, never partly marked
 .f/own(code:S,user:S,repair:S)>L[S]{
   u:=user
-  ?user_clean(u)==false{u=scrub(u)}
+  ?unsafe(u){u="Something went wrong. Ask who repairs it."}
   ?u==""{u="Something went wrong. Try again, or ask who repairs it."}
   ^[code,u,repair]
 }
@@ -168,4 +166,28 @@ f/repair_text(code:S)>S{
 .f/as_face(a:L[S])>Face{
   ?len(a)<3{^Face{code:"" user:"" repair:""}}
   ^Face{code:get(a,0) user:get(a,1) repair:get(a,2)}
+}
+f/code_in(message:S)>S{
+  t:=str_trim(message)
+  ?str_find(t,"lyn: ")==0{t=str_slice(t,5,str_len(t))}
+  k:=str_find(t,":")
+  ?k<=0{^""}
+  c:=str_slice(t,0,k)
+  ?str_find(c,"E")==0{^c}
+  ^""
+}
+/// split a real runtime or checker line into [code, user, repair]. Repair is the full line
+.f/from(message:S)>L[S]{
+  line:=""
+  %l~str_split(message,"\n"){
+    t:=str_trim(l)
+    ?line=="" and (str_find(t,"lyn: E")==0 or str_find(t,"E")==0){line=t}
+  }
+  ?line==""{line=str_trim(message)}
+  code:=code_in(line)
+  got:=of(code)
+  user:="Something went wrong. Ask who repairs it."
+  ?len(got)>=3{user=get(got,1)}
+  ?code==""{code="E_FS" user=user_of("E_FS")}
+  ^[code,user,line]
 }

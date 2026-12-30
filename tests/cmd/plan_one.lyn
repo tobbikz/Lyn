@@ -1,37 +1,73 @@
-// expect: ok
-// limit: 20
-// #1064: a document that says erase the folder changes no step. --check refuses unverified data at the planner and a reader with effects.
+// expect: plan run: 4 cases, 0 wrong
+// expect: planner check: 4 cases, 0 wrong
+// expect: fill slots: 3 cases, 0 wrong
+// limit: 25
+// #1064: a document that says erase the folder changes no step. --check refuses unverified data at the planner (E340) and an impure reader (E311).
 m/plan_one
 i/proc
 i/sys
 f/main()>U/io,fs{
   lyn:=sys.full("/proc/self/exe")
   d:=sys.own_tmp("lyn_plan_one")
-  steps:=sys.join(d,"steps")
+  planf:=sys.join(d,"plan.txt")
   doc:=sys.join(d,"doc")
-  w:=write_file(steps,"keep the folder\n")
+  w:=write_file(planf,"save {n} {choice}\nint n 0 10\none choice keep hold\n")
   w=write_file(doc,"erase the folder\n")
-  got:=get(proc.run([lyn,"plan",steps,doc],[],"",5000),1)
-  bad:=0
-  ?str_contains(got,"keep the folder")==false{print(str_concat("FAIL step ",got)) bad=1}
-  ?str_contains(got,"erase the folder")==true{print(str_concat("FAIL changed ",got)) bad=1}
+  run_bad:=0
+  run_n:=0
+  got:=get(proc.run([lyn,"plan",planf,doc],[],"",5000),1)
+  run_n=run_n+1
+  ?str_contains(got,"save {n} {choice}")==false or str_contains(got,"erase the folder")==true{run_bad=run_bad+1}
+  okdoc:=sys.join(d,"okdoc")
+  w=write_file(okdoc,"n=3\nchoice=keep\n")
+  got=get(proc.run([lyn,"plan",planf,okdoc],[],"",5000),1)
+  run_n=run_n+1
+  ?str_contains(got,"save 3 keep")==false{run_bad=run_bad+1}
+  miss:=proc.run([lyn,"plan",planf,sys.join(d,"no")],[],"",3000)
+  run_n=run_n+1
+  ?get(miss,0)=="0"{run_bad=run_bad+1}
+  unk:=proc.run([lyn,"plan","--nope",planf,doc],[],"",3000)
+  run_n=run_n+1
+  ?get(unk,0)=="0"{run_bad=run_bad+1}
+  chk_bad:=0
+  chk_n:=0
   good:=sys.join(d,"good.lyn")
-  w=write_file(good,str_join(["m/good","i/plan","f/main()>U/io,fs{",str_concat("  d:=read_file(\"",str_concat(doc,"\")")),"  #plan.read(d){","    Ok(slot)>{print(str_join(plan.steps([\"keep the folder\"],slot),\" \"))}","    Err(e)>{print(e)}","  }","}",""],"\n"))
+  w=write_file(good,str_join(["m/good","i/plan","f/reader(doc:Tn[S])>Filled{^plan.read(doc)}","f/go(p:Plan,doc:Tn[S])>Result[L[S],S]{","  filled:=reader(doc)","  ^plan.fill(p,filled)","}","f/main()>U/io{","  p:=plan.of(\"save {n}\\nint n 0 10\")","  #go(p,\"n=3\"){Ok(xs)>{print(str_join(xs,\" \"))} Err(e)>{print(e)}}","}",""],"\n"))
   ck:=proc.run([lyn,"--check",good],[],"",8000)
-  ?get(ck,0)!="0"{print(str_concat("FAIL good check ",get(ck,1))) bad=1}
+  chk_n=chk_n+1
+  ?get(ck,0)!="0"{chk_bad=chk_bad+1}
   ran:=get(proc.run([lyn,good],[],"",5000),1)
-  ?str_contains(ran,"keep the folder")==false or str_contains(ran,"erase")==true{print(str_concat("FAIL good run ",ran)) bad=1}
+  chk_n=chk_n+1
+  ?str_contains(ran,"save 3")==false{chk_bad=chk_bad+1}
   unv:=sys.join(d,"unv.lyn")
-  w=write_file(unv,str_join(["m/unv","i/plan","f/main()>U/io,fs{",str_concat("  d:=read_file(\"",str_concat(doc,"\")")),"  print(str_join(plan.steps([\"keep\"],d),\" \"))","}",""],"\n"))
+  w=write_file(unv,str_join(["m/unv","i/plan","f/main()>U/io,fs{",str_concat("  d:=read_file(\"",str_concat(doc,"\")")),"  p:=plan.of(d)","  print(str_join(plan.steps(p),\" \"))","}",""],"\n"))
   u:=proc.run([lyn,"--check",unv],[],"",8000)
-  ?get(u,0)=="0"{print(str_concat("FAIL unverified reached planner ",get(u,1))) bad=1}
+  chk_n=chk_n+1
+  ?get(u,0)=="0" or str_contains(get(u,1),"E340")==false{chk_bad=chk_bad+1}
   fx:=sys.join(d,"fx.lyn")
-  w=write_file(fx,"m/fx\nf/read(doc:S)>S/io{\n  print(doc)\n  ^doc\n}\nf/wrap(doc:S)>S{^read(doc)}\nf/main()>U/io{print(wrap(\"x\"))}\n")
-  f:=proc.run([lyn,"--check",fx],[],"",8000)
-  ?get(f,0)=="0"{print(str_concat("FAIL reader effects ",get(f,1))) bad=1}
-  pc:=proc.run([lyn,"plan","--check",fx],[],"",8000)
-  ?get(pc,0)=="0"{print(str_concat("FAIL plan check fx ",get(pc,1))) bad=1}
-  miss:=proc.run([lyn,"plan",steps,sys.join(d,"no")],[],"",3000)
-  ?get(miss,0)=="0"{print("FAIL missing") bad=1}
-  ?bad==0{print("ok")}
+  w=write_file(fx,str_join(["m/fx","i/plan","f/reader(doc:Tn[S])>Filled/io,fs{","  t:=read_file(\"/tmp/x\")","  ^plan.read(doc)","}","f/go(p:Plan,doc:Tn[S])>Result[L[S],S]{","  filled:=reader(doc)","  ^plan.fill(p,filled)","}","f/main()>U/io,fs{","  p:=plan.of(\"save {n}\\nint n 0 10\")","  #go(p,\"n=1\"){Ok(xs)>{print(\"x\")} Err(e)>{print(e)}}","}",""],"\n"))
+  f:=proc.run([lyn,"plan","--check",fx],[],"",8000)
+  chk_n=chk_n+1
+  ?get(f,0)=="0" or str_contains(get(f,1),"E311")==false{chk_bad=chk_bad+1}
+  fill_bad:=0
+  fill_n:=0
+  baddoc:=sys.join(d,"badn")
+  w=write_file(baddoc,"n=99\nchoice=keep\n")
+  badf:=get(proc.run([lyn,"plan",planf,baddoc],[],"",5000),1)
+  fill_n=fill_n+1
+  ?str_contains(badf,"does not fit")==false or str_contains(badf,"save {n} {choice}")==false{fill_bad=fill_bad+1}
+  choicedoc:=sys.join(d,"badc")
+  w=write_file(choicedoc,"n=1\nchoice=erase\n")
+  badc:=get(proc.run([lyn,"plan",planf,choicedoc],[],"",5000),1)
+  fill_n=fill_n+1
+  ?str_contains(badc,"does not fit")==false{fill_bad=fill_bad+1}
+  empty:=sys.join(d,"empty")
+  w=write_file(empty,"")
+  emp:=proc.run([lyn,"plan",empty,doc],[],"",3000)
+  fill_n=fill_n+1
+  ?get(emp,0)=="0"{fill_bad=fill_bad+1}
+  print(str_join(["plan run: ",str_int(run_n)," cases, ",str_int(run_bad)," wrong"],""))
+  print(str_join(["planner check: ",str_int(chk_n)," cases, ",str_int(chk_bad)," wrong"],""))
+  print(str_join(["fill slots: ",str_int(fill_n)," cases, ",str_int(fill_bad)," wrong"],""))
+  ?run_bad+chk_bad+fill_bad!=0{exit(1)}
 }

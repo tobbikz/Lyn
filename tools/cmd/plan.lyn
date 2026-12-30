@@ -1,72 +1,67 @@
 m/plan_cmd
 i/sys
 i/plan
-i/source
 i/proc
-/// plan STEPS DOCUMENT        steps from STEPS. The document fills a slot and does not change a step
-///   lyn plan STEPS DOCUMENT
-///   lyn plan --check FILE    --check, and a reader with effects is refused
+/// plan PLAN DOCUMENT         run a trusted plan file over a document. Slots are filled; steps stay
+///   lyn plan PLAN DOCUMENT
+///   lyn plan --check FILE    lyn --check of FILE; no guess from function names
 f/main()>U/io,fs{
   r:=0
   a:=args()
-  ?len(a)<1{r=sys.fail("plan: STEPS DOCUMENT, or --check FILE")}
+  ?len(a)<1{r=sys.fail("plan: PLAN DOCUMENT, or --check FILE")}
   ?get(a,0)=="--check"{
     ?len(a)<2{r=sys.fail("plan: --check FILE")}
-    r=check_file(get(a,1))
-    exit(r)
+    ?sys.there(get(a,1))==false{r=sys.fail(str_concat("plan: ",get(a,1)))}
+    lyn:=sys.full("/proc/self/exe")
+    got:=proc.run([lyn,"--check",get(a,1)],[],"",10000)
+    ?get(got,0)!="0"{
+      r=sys.say(get(got,1))
+      exit(1)
+    }
+    r=sys.line("plan check ok")
+    exit(0)
   }
-  ?len(a)<2{r=sys.fail("plan: steps and a document")}
-  steps:=get(a,0)
-  doc:=get(a,1)
-  ?sys.there(steps)==false{r=sys.fail(str_concat("plan: ",steps))}
-  ?sys.there(doc)==false{r=sys.fail(str_concat("plan: ",doc))}
-  trusted:=str_split(read_file(steps),"\n")
-  raw:=read_file(doc)
-  filled:=plan.read(raw)
-  #filled{
-    Ok(slot)>{
-      out:=plan.steps(trusted,slot)
-      r=sys.line("plan")
-      %line~out{r=sys.line(line)}
+  ?str_find(get(a,0),"-")==0{r=sys.fail(str_concat("plan: unknown option ",get(a,0)))}
+  ?len(a)<2{r=sys.fail("plan: PLAN DOCUMENT")}
+  pf:=get(a,0)
+  df:=get(a,1)
+  ?sys.there(pf)==false{r=sys.fail(str_concat("plan: ",pf))}
+  ?sys.there(df)==false{r=sys.fail(str_concat("plan: ",df))}
+  raw:=read_file(pf)
+  body:=as_plan(raw)
+  p:=plan.of(body)
+  doc:=read_file(df)
+  filled:=plan.read(doc)
+  done:=plan.fill(p,filled)
+  r=sys.line("plan")
+  #done{
+    Ok(xs)>{
+      ?len(xs)!=len(plan.steps(p)){r=sys.fail("plan: a step was lost")}
+      %line~xs{r=sys.line(line)}
       r=sys.line("the document did not choose a step")
     }
-    Err(e)>{r=sys.fail(str_concat("plan: ",e))}
-  }
-}
-f/check_file(path:S)>I/io,fs{
-  ?sys.there(path)==false{r:=sys.fail(str_concat("plan: ",path))}
-  lyn:=sys.full("/proc/self/exe")
-  got:=proc_check(lyn,path)
-  text:=read_file(path)
-  fns:=source.functions(text)
-  bad:=0
-  %f~fns{
-    name:=source.fn_name(f)
-    ?name=="read" or str_find(name,"read")==0{
-      ?plan.reader_pure(source.fn_effects(f))==false{
-        r:=sys.say(str_concat("plan: reader has effects: ",name))
-        bad=1
-      }
-    }
-    ?name=="steps" or name=="plan"{
-      %t~source.fn_types(f){
-        ?str_contains(t,"Tn[") or str_contains(t,"Inf["){
-          r:=sys.say(str_concat("plan: planner takes unverified data: ",name))
-          bad=1
-        }
-      }
+    Err(e)>{
+      %line~plan.steps(p){r=sys.line(line)}
+      r=sys.line(str_concat("fill: ",e))
+      r=sys.line("the document did not choose a step")
     }
   }
-  ?got!=0{^1}
-  ?bad!=0{^1}
-  r:=sys.line("plan check ok")
-  ^0
 }
-f/proc_check(lyn:S,path:S)>I/io{
-  got:=proc.run([lyn,"--check",path],[],"",10000)
-  ?get(got,0)!="0"{
-    r:=sys.say(str_trim(get(got,1)))
-    ^1
+/// the plan file is verified as a plan: steps and slot declarations, no other form
+f/as_plan(s:Tn[S])>V[S,program]{
+  t:=str_replace(s,"\r","")
+  assert(str_len(t)>0)
+  assert(str_len(t)<8000)
+  n:=0
+  %l~str_split(t,"\n"){
+    line:=str_trim(l)
+    ?line!="" and str_find(line,"#")!=0{
+      decl:=str_find(line,"int ")==0 or str_find(line,"one ")==0 or str_find(line,"value ")==0
+      step:=decl==false and str_contains("abcdefghijklmnopqrstuvwxyz",str_slice(line,0,1))
+      assert(decl or step)
+      ?step{n=n+1}
+    }
   }
-  ^0
+  assert(n>0)
+  ^t
 }

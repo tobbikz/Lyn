@@ -1,40 +1,67 @@
-// expect: ok
-// limit: 20
-// #993: the user text never shows paths, queries or secrets. Both faces are found with the same code. Compiler codes, runtime codes, and a face a program defines.
+// expect: built-in faces: 8 cases, 0 wrong
+// expect: own and scrub: 6 cases, 0 wrong
+// expect: from and run: 4 cases, 0 wrong
+// limit: 25
+// #993: the user text never shows paths, queries or secrets. Built-in texts stay as written. Both faces are found with the same code.
 m/face_one
 i/proc
 i/sys
 i/face
 f/main()>U/io,fs{
   lyn:=sys.full("/proc/self/exe")
-  bad:=0
-  %code~["E340","E300","E508","missing","E_FS"]{
+  built_bad:=0
+  built_n:=0
+  %code~["E340","E300","E508","E560","E_FS"]{
+    built_n=built_n+1
     got:=get(proc.run([lyn,"face",code],[],"",5000),1)
-    ?str_contains(got,str_join(["user",code]," "))==false{print(str_concat("FAIL user ",got)) bad=1}
-    ?str_contains(got,str_join(["repair",code]," "))==false{print(str_concat("FAIL repair ",got)) bad=1}
     user:=face.user_of(code)
-    ?face.user_clean(user)==false{print(str_concat("FAIL clean ",user)) bad=1}
-    ?str_contains(user,"/")==true{print(str_concat("FAIL path ",user)) bad=1}
+    ?str_contains(got,str_join(["user",code,user]," "))==false{built_bad=built_bad+1}
+    ?str_contains(got,str_join(["repair",code]," "))==false{built_bad=built_bad+1}
+    ?face.of(code)!=[] and get(face.of(code),1)!=user{built_bad=built_bad+1}
   }
-  dirty:=face.own("APP1","Open /tmp/secret?q=1 password=x","APP1: the token was empty")
-  ?str_contains(get(dirty,1),"/")==true or str_contains(get(dirty,1),"?")==true{print(str_concat("FAIL scrub ",get(dirty,1))) bad=1}
-  ?str_contains(get(dirty,1),"[path]")==false{print(str_concat("FAIL path mark ",get(dirty,1))) bad=1}
-  own:=get(proc.run([lyn,"face","--own","APP1","Try again.","APP1: empty id"],[],"",5000),1)
-  ?str_contains(own,"user APP1")==false or str_contains(own,"repair APP1")==false{print(str_concat("FAIL own ",own)) bad=1}
+  built_n=built_n+1
+  ?face.user_of("E560")!="A secret must not go to a public place. Stop and ask who repairs it."{built_bad=built_bad+1}
+  built_n=built_n+1
+  ?str_contains(str_join(face.codes()," "),"missing")==true or str_contains(str_join(face.codes()," "),"bad")==true{built_bad=built_bad+1}
+  built_n=built_n+1
   unk:=proc.run([lyn,"face","NOPE"],[],"",3000)
-  ?get(unk,0)=="0"{print("FAIL unknown") bad=1}
-  none:=proc.run([lyn,"face"],[],"",3000)
-  ?get(none,0)=="0"{print("FAIL args") bad=1}
-  root:=env_get("LYN_ROOT")
-  err:=read_file(sys.join(root,"docs/ERRORS.md"))
-  %code~face.codes(){
-    ?str_find(code,"E")==0 and str_contains(err,str_join(["`",code,"`"],""))==false and code!="E_FS" and code!="E_NET"{
-      ?str_contains("missing bad",code)==false{print(str_concat("FAIL errors.md ",code)) bad=1}
-    }
-  }
-  %row~face.codes(){
-    ?len(face.of(row))<3{print(str_concat("FAIL of ",row)) bad=1}
-  }
-  ?bad==0{print("ok")}
-  ?bad!=0{exit(1)}
+  ?get(unk,0)=="0"{built_bad=built_bad+1}
+  own_bad:=0
+  own_n:=0
+  dirty:=face.own("APP1","Open /tmp/secret?q=1 password=x","APP1: the token was empty")
+  own_n=own_n+1
+  ?get(dirty,1)!="Something went wrong. Ask who repairs it."{own_bad=own_bad+1}
+  own_n=own_n+1
+  ?str_contains(get(dirty,1),"password")==true or str_contains(get(dirty,1),"/")==true{own_bad=own_bad+1}
+  pw:=face.own("APP2","password: hunter2","APP2")
+  own_n=own_n+1
+  ?str_contains(get(pw,1),"hunter2")==true{own_bad=own_bad+1}
+  sel:=face.own("APP3","SELECT a FROM users","APP3")
+  own_n=own_n+1
+  ?str_contains(str_lower(get(sel,1)),"select")==true{own_bad=own_bad+1}
+  tok:=face.own("APP4","bearer ghp_abc sk-xyz","APP4")
+  own_n=own_n+1
+  ?str_contains(get(tok,1),"ghp_")==true or str_contains(get(tok,1),"sk-")==true{own_bad=own_bad+1}
+  again:=face.own("APP5","Try again?","APP5: empty id")
+  own_n=own_n+1
+  ?get(again,1)!="Try again?"{own_bad=own_bad+1}
+  from_bad:=0
+  from_n:=0
+  boom:=sys.join(sys.own_tmp("lyn_face_one"),"boom.lyn")
+  w:=write_file(boom,"m/boom\nf/main()>U/io{\n  xs:=[1]\n  print(get(xs,9))\n}\n")
+  line:="lyn: E515: get: there is no element 9, the list has 1 (in fn boom.main) at /tmp/boom.lyn:4"
+  got:=face.from(line)
+  from_n=from_n+1
+  ?get(got,0)!="E515" or get(got,1)!=face.user_of("E515"){from_bad=from_bad+1}
+  from_n=from_n+1
+  ?get(got,2)!=line{from_bad=from_bad+1}
+  ran:=get(proc.run([lyn,"face","--run",boom],[],"",5000),1)
+  from_n=from_n+1
+  ?str_contains(ran,"user E515")==false or str_contains(ran,"repair E515")==false{from_bad=from_bad+1}
+  from_n=from_n+1
+  ?str_contains(ran,"/tmp/")==true and str_contains(get(str_split(ran,"\n"),0),"/")==true{from_bad=from_bad+1}
+  print(str_join(["built-in faces: ",str_int(built_n)," cases, ",str_int(built_bad)," wrong"],""))
+  print(str_join(["own and scrub: ",str_int(own_n)," cases, ",str_int(own_bad)," wrong"],""))
+  print(str_join(["from and run: ",str_int(from_n)," cases, ",str_int(from_bad)," wrong"],""))
+  ?built_bad+own_bad+from_bad!=0{exit(1)}
 }

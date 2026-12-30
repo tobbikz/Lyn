@@ -1,6 +1,6 @@
-// expect: ok
+// expect: seed update: 6 cases, 0 wrong
 // limit: 180
-// #809: lyn update installs from a release file made by lyn seed, from a local file and from a URL, checking sha256 of the raw bytes. A failure leaves the old install. Never touches ~/.local.
+// #809: lyn update installs from a release file made by lyn seed, from a local file and from a URL, checking sha256 of the raw bytes. After the update PREFIX/bin/lyn runs. A failure leaves the old install. Never touches ~/.local.
 m/update_seed
 i/proc
 i/sys
@@ -67,9 +67,13 @@ f/main()>U/io,fs,net{
   mark:=sys.join(prefix,"keep.txt")
   w:=write_file(mark,"keep\n")
   loc:=proc.run([lyn,"update",one,sum,prefix],["NO_PROXY=127.0.0.1",str_concat("TMPDIR=",d)],"",180000)
-  ?get(loc,0)!="0"{print(str_concat("FAIL local update ",get(loc,1))) bad=1}
-  ?sys.there(old)==false{print("FAIL local lost lyn") bad=1}
+  n:=0
+  ?get(loc,0)!="0"{print(str_concat("FAIL local update ",get(loc,1))) bad=1}:{n=n+1}
+  ?sys.there(old)==false{print("FAIL local lost lyn") bad=1}:{n=n+1}
   ?sys.there(mark)==false{print("FAIL local lost extra") bad=1}
+  bin:=sys.join(prefix,"bin/lyn")
+  ranbin:=proc.run([bin,"--version"],[str_concat("LYN_ROOT=",sys.join(prefix,"lib/lyn"))],"",8000)
+  ?get(ranbin,0)!="0"{print(str_concat("FAIL bin lyn ",get(ranbin,1))) bad=1}:{n=n+1}
   broken:=sys.join(d,"broken")
   ?sys.copy_file(one,broken)==false{print("FAIL copy") bad=1}
   raw:=sys.all(broken)
@@ -99,13 +103,13 @@ f/main()>U/io,fs,net{
     port:=str_trim(read_file(portfile))
     url:=str_join(["http://127.0.0.1:",port,"/lyn-linux-x86_64"],"")
     netu:=proc.run([lyn,"update",url,sum,prefix],["NO_PROXY=127.0.0.1","no_proxy=127.0.0.1",str_concat("TMPDIR=",d)],"",180000)
-    ?get(netu,0)!="0"{print(str_concat("FAIL url update ",get(netu,1))) bad=1}
+    ?get(netu,0)!="0"{print(str_concat("FAIL url update ",get(netu,1))) bad=1}:{n=n+1}
     ?sys.there(old)==false{print("FAIL url lost lyn") bad=1}
   }
   ?get(kid,0)>0{st:=proc.stop(get(kid,0))}
   gone:=proc.run([lyn,"uninstall",prefix],[],"",10000)
-  ?sys.there(sys.join(prefix,"lib/lyn"))==true{print("FAIL uninstall seed") bad=1}
-  ?sys.there(mark)==false{print("FAIL uninstall left extra") bad=1}
-  ?bad==0{print("ok")}
+  ?sys.there(sys.join(prefix,"lib/lyn"))==true{print("FAIL uninstall seed") bad=1}:{n=n+1}
+  ?sys.there(mark)==false{print("FAIL uninstall left extra") bad=1}:{n=n+1}
+  ?bad==0{print(str_join(["seed update: ",str_int(n)," cases, 0 wrong"],""))}
   ?bad!=0{exit(1)}
 }
