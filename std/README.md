@@ -83,7 +83,9 @@
 | `contract` | The form of data between teams: `contract.rows` gives the rows or stops where the data break it — [CONTRACT.md](../docs/CONTRACT.md) |
 | `debate` | Two functions compute the same; when they do not agree the program stops and shows both, with the margin written in the code — [DEBATE.md](../docs/DEBATE.md) |
 | `know` | What `lyn try` knows of Lyn: `builtins`, `recipes`, `errors`, `aliases` and `card` — [TRY.md](../docs/TRY.md) |
+| `lessons` | The broken programs, solutions and hints of `lyn learn` (#958) — [LEARN.md](../docs/LEARN.md) |
 | `qamade` | A test that writes a file with `lyn --aot` and runs it |
+| `rehearse` | Recorders that stand in for effects in a watched copy, for `lyn rehearse` (#962) — [REHEARSE.md](../docs/REHEARSE.md) |
 | `sabotage` | The calls that fail on purpose in a copy of a program, for `lyn qa --sabotage` — [SABOTAGE.md](../docs/SABOTAGE.md) |
 | `schema` | JSON Schema: what fits comes out as `V` for one use, and what does not is an `Err` that says where (#817) — [VERIFY.md](../docs/VERIFY.md) |
 | `source` | A program read from its text: functions, calls, where a value goes, and copies that are watched — [SOURCE.md](../docs/SOURCE.md) |

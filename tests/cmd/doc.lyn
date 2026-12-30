@@ -1,5 +1,5 @@
-// expect: doc: 0 module shape  (P/p/src/shape.lyn)|  Shapes and their areas.|  Only squares for now.||r/Sq{s:I}|  A square of side s.||.f/area(q:Sq)>I|  The area of q.|  Of a whole square.||.f/name() > S
-// expect: -a: 0 ...|.f/area(q:Sq)>I|  The area of q.|  Of a whole square.||f/helper()>I||.f/name() > S
+// expect: doc: 0 module shape  (P/p/src/shape.lyn)|  Shapes and their areas.|  Only squares for now.||r/Sq{s:I}|  A square of side s.||.f/area(q:Sq)>I|  The area of q.|  Of a whole square.||.f/name() > S||public functions with no /// line:|  name
+// expect: -a: 0 ...|.f/area(q:Sq)>I|  The area of q.|  Of a whole square.||f/helper()>I||.f/name() > S||public functions with no /// line:|  name
 // expect: one: 0 .f/area(q:Sq)>I|  The area of q.|  Of a whole square.
 // expect: from a test: 0 module shape  (P/p/src/shape.lyn)
 // expect: beside comes first: 0 module shape  (P/p/tests/shape.lyn)

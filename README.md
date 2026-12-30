@@ -97,6 +97,10 @@ lyn: E340: `write_file` takes a path, and here it gets what `read_file` brings f
 - [Assembly](docs/ASSEMBLY.md): which assembly moves to Lyn and which stays.
 - [Vote](docs/VOTE.md): a value that several sources agree on.
 - [Words](docs/WORDS.md): a test from a rule said by a person.
+- [Museum](docs/MUSEUM.md): wrong results that Lyn gave, and the test that keeps each answer.
+- [Handoff](docs/HANDOFF.md): the state of a project, from commands that ran.
+- [Rehearse](docs/REHEARSE.md): what a program would do, without doing it.
+- [Learn](docs/LEARN.md): repair a broken program, in English and Spanish.
 - [Contract](docs/CONTRACT.md): the form of data between teams.
 - [Debate](docs/DEBATE.md): two ways of computing the same.
 

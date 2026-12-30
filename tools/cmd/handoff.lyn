@@ -1,0 +1,344 @@
+m/handoff
+i/sys
+i/proc
+i/source
+i/pattern
+/// handoff [--skip-tests] [--note TEXT] [PATH]   the state of a project: what changed, which tests pass, what was not tested, open assumptions, and what is next
+///   Every fact is tied to a command and its output. A note from a person or an agent, by --note or on the standard input, is marked Inferred.
+///   Secrets are taken out: secret-looking env values, the home path, tokens, passwords, keys, credentials in URLs, private key blocks.
+///   Not every env value is taken out. --skip-tests says that the tests were not run. --stdin reads a note from the standard input.
+///   Works outside a git repository. lyn qa runs on the tests folder with the real LYN_ROOT.
+f/secret_word(w:S)>B{
+  ^w=="token" or w=="secret" or w=="password" or w=="passwd" or w=="pwd" or w=="pass" or w=="credential" or w=="credentials" or w=="apikey" or w=="private" or w=="auth" or w=="key"
+}
+f/secret_key(k:S)>B{
+  u:=str_lower(k)
+  ?u=="pwd" or u=="oldpwd"{^false}
+  ?u=="apikey" or u=="api_key" or u=="api-key"{^true}
+  parts:=str_split(str_replace(str_replace(str_replace(u,"-","_"),".","_"),"/","_"),"_")
+  %p~parts{?secret_word(p){^true}}
+  ^false
+}
+f/hide(text:S,what:S)>S{
+  ?what=="" or str_len(what)<4{^text}
+  ^str_replace(text,what,"[taken]")
+}
+f/swap_one(text:S,pat:S)>S/io{
+  p:=pattern.make(pat,"i")
+  ?pattern.trouble(p)!=""{
+    k:=pattern.free(p)
+    r:=sys.fail(str_concat("handoff: a secret pattern did not compile: ",pat))
+  }
+  out:=pattern.swap(p,text,"[taken]")
+  k:=pattern.free(p)
+  ^out
+}
+f/id_at(text:S,i:I)>B{
+  ?i<0 or i>=str_len(text){^false}
+  c:=str_code(text,i)/8
+  ?c>=97 and c<=122{^true}
+  ?c>=65 and c<=90{^true}
+  ?c>=48 and c<=57{^true}
+  ?c==95 or c==45 or c==46{^true}
+  ^false
+}
+f/listed_secret(k:S)>B{
+  u:=str_lower(k)
+  ?u=="password" or u=="passwd" or u=="pwd" or u=="secret" or u=="token"{^true}
+  ?u=="apikey" or u=="api_key" or u=="api-key"{^true}
+  ^false
+}
+f/ends_secret(k:S)>B{
+  u:=str_lower(k)
+  n:=str_len(u)
+  ?n>8 and str_slice(u,n-8,n)=="password"{^true}
+  ?n>6 and str_slice(u,n-6,n)=="passwd"{^true}
+  ?n>6 and str_slice(u,n-6,n)=="secret"{^true}
+  ?n>5 and str_slice(u,n-5,n)=="token"{^true}
+  ^false
+}
+f/note_secret(k:S)>B{
+  ?listed_secret(k){^true}
+  ?ends_secret(k){^true}
+  ?secret_key(k){
+    u:=str_lower(k)
+    ?str_contains(u,"_") or str_contains(u,"-") or str_contains(u,"."){^true}
+  }
+  ^false
+}
+f/skip_ws(text:S,i:I)>I{
+  @i<str_len(text){
+    c:=str_slice(text,i,i+1)
+    ?c!=" " and c!="\t"{^i}
+    i=i+1
+  }
+  ^i
+}
+f/value_end(text:S,i:I)>I{
+  ?i>=str_len(text){^i}
+  q:=str_slice(text,i,i+1)
+  ?q=="\"" or q=="'"{
+    i=i+1
+    @i<str_len(text){
+      c:=str_slice(text,i,i+1)
+      ?c==q{^i+1}
+      ?c=="\n" or c=="\r"{^i}
+      i=i+1
+    }
+    ^i
+  }
+  @i<str_len(text){
+    c:=str_slice(text,i,i+1)
+    ?c==" " or c=="\n" or c=="\t" or c=="\r"{^i}
+    i=i+1
+  }
+  ^i
+}
+f/hide_pairs(text:S)>S{
+  out:=text
+  i:=0
+  @i<str_len(out){
+    start_key:=id_at(out,i) and (i==0 or id_at(out,i-1)==false)
+    ?start_key{
+      s:=i
+      j:=i
+      @j<str_len(out) and id_at(out,j){j=j+1}
+      key:=str_slice(out,s,j)
+      k:=j
+      ?k<str_len(out) and (str_slice(out,k,k+1)=="\"" or str_slice(out,k,k+1)=="'"){k=k+1}
+      k=skip_ws(out,k)
+      op:=false
+      ?k<str_len(out){
+        one:=str_slice(out,k,k+1)
+        two:=""
+        ?k+1<str_len(out){two=str_slice(out,k,k+2)}
+        ?two==":="{
+          op=true
+          k=k+2
+        }:{
+          ?one=="=" or one==":"{
+            op=true
+            k=k+1
+          }
+        }
+      }
+      ?op{
+        k=skip_ws(out,k)
+        e:=value_end(out,k)
+        ?note_secret(key) and e>k{
+          from:=s
+          ?s>0 and (str_slice(out,s-1,s)=="\"" or str_slice(out,s-1,s)=="'"){from=s-1}
+          out=str_join([str_slice(out,0,from),"[taken]",str_slice(out,e,str_len(out))],"")
+          i=from+7
+        }:{i=j}
+      }:{i=j}
+    }:{i=i+1}
+  }
+  ^out
+}
+f/clean(text:S)>S/io{
+  home:=env_get("HOME")
+  text=hide(text,home)
+  %one~sys.environment(){
+    eq:=str_find(one,"=")
+    ?eq>0{
+      k:=str_slice(one,0,eq)
+      v:=str_slice(one,eq+1,str_len(one))
+      ?secret_key(k){text=hide(text,v)}
+    }
+  }
+  text=hide_urls(text)
+  text=hide_keys(text)
+  text=hide_pairs(text)
+  text=swap_one(text,"\"?\\b(password|passwd|pwd|secret|token|api[_-]?key)\\b\"?[ ]*(:=|[:=])[ ]*(\"[^\"]*\"|'[^']*'|[^ \n\t]+)")
+  text=swap_one(text,"bearer[ ]+[A-Za-z0-9._\\-]+")
+  text=swap_one(text,"ghp_[A-Za-z0-9]+")
+  text=swap_one(text,"github_pat_[A-Za-z0-9_]+")
+  text=swap_one(text,"sk-[A-Za-z0-9_-]+")
+  text=swap_one(text,"xox[A-Za-z0-9-]+")
+  text=swap_one(text,"AKIA[0-9A-Z]{16}")
+  text=swap_one(text,"eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+")
+  ^text
+}
+f/hide_urls(text:S)>S{
+  out:=text
+  i:=0
+  @i<str_len(out){
+    a:=str_find(str_slice(out,i,str_len(out)),"://")
+    ?a<0{^out}
+    a=i+a+3
+    b:=a
+    @b<str_len(out) and str_contains(" \n\t\"'",str_slice(out,b,b+1))==false{b=b+1}
+    piece:=str_slice(out,a,b)
+    at:=str_find(piece,"@")
+    colon:=str_find(piece,":")
+    ?at>0 and colon>0 and colon<at{
+      out=str_join([str_slice(out,0,a),"[taken]",str_slice(out,a+at,str_len(out))],"")
+      i=a+7
+    }:{i=b}
+  }
+  ^out
+}
+f/hide_keys(text:S)>S{
+  a:=str_find(text,"-----BEGIN")
+  ?a<0{^text}
+  rest:=str_slice(text,a,str_len(text))
+  b:=str_find(rest,"-----END")
+  ?b<0{^str_concat(str_slice(text,0,a),"[taken]")}
+  e:=a+b
+  @e<str_len(text) and str_slice(text,e,e+1)!="\n"{e=e+1}
+  ^hide_keys(str_join([str_slice(text,0,a),"[taken]",str_slice(text,e,str_len(text))],""))
+}
+f/run(argv:L[S],ms:I)>L[S]/io{^proc.run(argv,[],"",ms)}
+f/block(title:S,argv:L[S],got:L[S])>S{
+  cmd:=str_join(argv," ")
+  ^str_join([title,"\ncommand: ",cmd,"\nexit: ",get(got,0),"\noutput:\n",get(got,1)],"")
+}
+f/as_path(s:S)>V[S,path]{
+  assert(str_contains(str_concat("/",s),"/../")==false and str_contains(s,"\n")==false)
+  ^s
+}
+f/walk(p:V[S,path],acc:L[S])>L[S]/io,fs{
+  out:=acc
+  k:=get(sys.look(p,false),0)
+  ?k==3{^out}
+  ?k!=2{
+    ?k==1 and str_len(p)>4 and str_slice(p,str_len(p)-4,str_len(p))==".lyn"{out=push(out,p)}
+    ^out
+  }
+  %name~sys.names_in(p){
+    ?name!=".git" and name!="target"{out=walk(sys.below(p,name),out)}
+  }
+  ^out
+}
+f/under_tests(root:S,f:S)>B{
+  t:=sys.join(root,"tests")
+  ?f==t{^true}
+  ^str_find(f,str_concat(t,"/"))==0
+}
+f/named_in(text:S,file:S)>B{
+  base:=sys.base(file)
+  mod:=str_slice(base,0,str_len(base)-4)
+  ?str_contains(text,base){^true}
+  ?str_contains(text,str_concat("i/",mod)){^true}
+  ^false
+}
+f/tested_by(root:S,file:S)>B/io,fs{
+  tests:=sys.join(root,"tests")
+  ?get(sys.look(tests,false),0)!=2{^false}
+  %t~walk(as_path(tests),[]){
+    ?named_in(read_file(as_path(t)),file){^true}
+  }
+  ^false
+}
+f/untested(root:S)>S/io,fs{
+  files:=walk(as_path(root),[])
+  names:=[]
+  %f~files{
+    ?under_tests(root,f)==false and tested_by(root,f)==false{names=push(names,f)}
+  }
+  ?len(names)==0{^"none: every .lyn file is named or imported by a test"}
+  ^str_join(names,"\n")
+}
+f/notes_in(root:S)>S/io,fs{
+  files:=walk(as_path(root),[])
+  lines:=[]
+  %f~files{
+    n:=0
+    %raw~str_split(read_file(as_path(f)),"\n"){
+      n=n+1
+      cl:=source.code(raw)
+      note:=false
+      cmt:=str_find(raw,"//")
+      ?cmt>=0{
+        tail:=str_slice(raw,cmt,str_len(raw))
+        ?str_contains(tail,"TODO") or str_contains(tail,"FIXME") or str_contains(tail,"XXX"){note=true}
+      }
+      ?str_contains(cl,"assume(") or note{
+        lines=push(lines,str_join([f,":",str_int(n),": ",str_trim(raw)],""))
+      }
+    }
+  }
+  ?len(lines)==0{^"none found"}
+  ^str_join(lines,"\n")
+}
+f/main()>U/io,fs{
+  r:=0
+  a:=args()
+  skip:=false
+  from_stdin:=false
+  note:=""
+  path:="."
+  i:=0
+  @i<len(a){
+    w:=get(a,i)
+    ?w=="--skip-tests"{skip=true}:{
+      ?w=="--stdin"{from_stdin=true}:{
+        ?w=="--note" and i+1<len(a){
+          note=get(a,i+1)
+          i=i+1
+        }:{
+          ?str_find(w,"-")==0{r=sys.fail(str_concat("handoff: an option it does not know: ",w))}
+          path=w
+        }
+      }
+    }
+    i=i+1
+  }
+  ?sys.there(path)==false{r=sys.fail(str_concat("handoff: ",path))}
+  ?get(sys.look(path,false),0)==3{r=sys.fail("handoff: PATH is a link")}
+  ?sys.is_dir(path)==false{r=sys.fail("handoff: PATH is a folder")}
+  root:=sys.full(path)
+  lyn:=sys.full("/proc/self/exe")
+  r=sys.line("handoff")
+  st:=run(["git","-C",root,"status","--short"],5000)
+  r=sys.line(clean(block("what changed: git status --short",["git","-C",root,"status","--short"],st)))
+  lg:=run(["git","-C",root,"log","-5","--oneline"],5000)
+  r=sys.line(clean(block("what changed: git log -5 --oneline",["git","-C",root,"log","-5","--oneline"],lg)))
+  df:=run(["git","-C",root,"diff","--stat"],5000)
+  r=sys.line(clean(block("what changed: git diff --stat",["git","-C",root,"diff","--stat"],df)))
+  ?get(st,0)!="0"{
+    r=sys.line("not a git repository, or git could not run: the three commands above are what ran")
+  }
+  tests:=sys.join(root,"tests")
+  qa_failed:=false
+  ?skip{
+    r=sys.line("which tests pass: skipped with --skip-tests: the tests were not run")
+    r=sys.line("what was not tested: the tests, because --skip-tests was given")
+  }:{
+    ?get(sys.look(tests,false),0)!=2{
+      r=sys.line("which tests pass: no tests folder")
+      r=sys.line("what was not tested: no tests folder was found")
+    }:{
+      qdir:=sys.own_tmp(str_join(["lyn_handoff_qa",str_int(sys.pid())],"_"))
+      qstate:=sys.join(qdir,"qa-failed")
+      env:=push(sys.environment(),str_concat("LYN_QA_STATE=",qstate))
+      qa:=proc.run([lyn,"qa",tests],env,"",180000)
+      goneq:=sys.remove_tree(qdir)
+      r=sys.line(clean(block("which tests pass: lyn qa",["lyn","qa",tests],qa)))
+      ?get(qa,0)!="0"{qa_failed=true}
+      r=sys.line("what was not tested: .lyn files that no test imports or names")
+      r=sys.line(clean(untested(root)))
+    }
+  }
+  found:=notes_in(root)
+  r=sys.line("open assumptions: assume(..) calls and TODO-like notes, from reading the .lyn files")
+  r=sys.line(clean(found))
+  r=sys.line("what is next: from the commands above")
+  ?skip{r=sys.line("run lyn qa")}
+  ?qa_failed{r=sys.line("lyn qa failed: look at the tests that did not pass")}
+  ?get(st,0)=="0" and str_trim(get(st,1))!=""{r=sys.line("there are changes in git status --short")}
+  ?found!="none found"{r=sys.line("look at the open assumptions")}
+  ?skip==false and qa_failed==false and found=="none found" and (get(st,0)!="0" or str_trim(get(st,1))==""){r=sys.line("nothing open that these commands showed")}
+  ?from_stdin{
+    stdin:=sys.lines([])
+    ?len(stdin)>0{note=str_join([note,str_join(stdin,"\n")],"\n")}
+  }
+  ?note!=""{
+    note=clean(note)
+    r=sys.line("Inferred: a person or an agent said this; no command produced it")
+    %line~str_split(note,"\n"){
+      r=sys.line(str_concat("Inferred: ",line))
+    }
+  }
+}

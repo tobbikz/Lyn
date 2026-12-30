@@ -1,0 +1,85 @@
+// expect: kernel filter refuses mkdir write socket and a new process: 4 cases, 0 wrong
+// expect: filter fails closed without a rehearsal folder: 1 case, 0 wrong
+// expect: allow list refuses kill ftruncate utimensat and O_TRUNC: 4 cases, 0 wrong
+// limit: 20
+// #962: the seccomp filter is installed from Lyn and refuses writes, creates, sockets and new processes.
+m/rehearse_filter
+i/rehearse
+i/sys
+i/proc
+f/main()>U/io,fs,ffi{
+  d:=sys.own_tmp("lyn_rehearse_filter")
+  w:=write_file(sys.join(d,"log"),"")
+  w=write_file(sys.join(d,"state"),"")
+  env_ok:=true
+  /// lock reads LYN_REHEARSE; this process sets it through a child so a failed filter does not keep this test filtered
+  lyn:=sys.full("/proc/self/exe")
+  child:=sys.join(d,"child.lyn")
+  body:=str_join([
+    "m/child",
+    "i/rehearse",
+    "i/sys",
+    "f/main()>U/io,ffi{",
+    "  k:=rehearse.lock()",
+    "  m:=sys.mkdir(\"",sys.join(d,"nope"),"\")",
+    "  print(str_int(m))",
+    "  fd:=sys.create(\"",sys.join(d,"w.txt"),"\",0)",
+    "  print(str_int(fd))",
+    "  s:=ffi_int(ffi_sym(0,\"socket\"),[2,1,0])",
+    "  print(str_int(s))",
+    "  p:=ffi_int(ffi_sym(0,\"fork\"),[])",
+    "  print(str_int(p))",
+    "}"
+  ],"\n")
+  w=write_file(child,body)
+  env:=push(sys.environment(),str_concat("LYN_REHEARSE=",d))
+  got:=proc.run([lyn,child],env,"",5000)
+  out:=get(got,1)
+  lines:=str_split(str_trim(out),"\n")
+  bad:=0
+  n:=4
+  ?len(lines)<4{bad=4}:{
+    ?get(lines,0)=="0" or sys.there(sys.join(d,"nope")){bad=bad+1}
+    ?get(lines,1)!="-1" and sys.there(sys.join(d,"w.txt")){bad=bad+1}
+    ?sys.there(sys.join(d,"w.txt")){bad=bad+1}
+    ?sys.number(get(lines,2))>=0{bad=bad+1}
+    ?sys.number(get(lines,3))>=0{bad=bad+1}
+  }
+  ?bad>4{bad=4}
+  print(str_join(["kernel filter refuses mkdir write socket and a new process: ",str_int(n)," cases, ",str_int(bad)," wrong"],""))
+  bare:=sys.join(d,"bare.lyn")
+  w=write_file(bare,"m/bare\ni/rehearse\nf/main()>U/io,ffi{k:=rehearse.lock() print(1)}\n")
+  b:=proc.run([lyn,bare],[],"",3000)
+  bad2:=0
+  ?get(b,0)=="0"{bad2=1}
+  print(str_join(["filter fails closed without a rehearsal folder: 1 case, ",str_int(bad2)," wrong"],""))
+  extra:=sys.join(d,"extra.lyn")
+  victim:=sys.join(d,"trunc.txt")
+  w=write_file(victim,"keep-me")
+  ebody:=str_join([
+    "m/extra",
+    "i/rehearse",
+    "i/sys",
+    "f/main()>U/io,ffi{",
+    "  k:=rehearse.lock()",
+    "  print(str_int(ffi_int(ffi_sym(0,\"kill\"),[sys.pid(),0])))",
+    "  print(str_int(ffi_int(ffi_sym(0,\"ftruncate\"),[1,0])))",
+    "  print(str_int(ffi_int(ffi_sym(0,\"utimensat\"),[0-100,\"/tmp\",0,0])))",
+    str_join(["  print(str_int(ffi_int(ffi_sym(0,\"open\"),[\"",victim,"\",512])))"],""),
+    "}"
+  ],"\n")
+  w=write_file(extra,ebody)
+  eg:=proc.run([lyn,extra],env,"",5000)
+  el:=str_split(str_trim(get(eg,1)),"\n")
+  bad3:=0
+  n3:=4
+  ?len(el)<4{bad3=4}:{
+    ?sys.number(get(el,0))>=0{bad3=bad3+1}
+    ?sys.number(get(el,1))>=0{bad3=bad3+1}
+    ?sys.number(get(el,2))>=0{bad3=bad3+1}
+    ?sys.number(get(el,3))>=0 or read_file(victim)!="keep-me"{bad3=bad3+1}
+  }
+  print(str_join(["allow list refuses kill ftruncate utimensat and O_TRUNC: ",str_int(n3)," cases, ",str_int(bad3)," wrong"],""))
+  gone:=sys.remove_tree(d)
+  ?bad+bad2+bad3!=0{exit(1)}
+}
