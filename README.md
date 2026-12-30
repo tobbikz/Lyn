@@ -40,58 +40,6 @@ lyn --check examples/hello.lyn
 lyn --aot examples/hello.lyn -o /tmp/hi && /tmp/hi
 ```
 
-```mermaid
-flowchart TB
-  FE[src/front fe.S] --> Bin[lyn]
-  Host[src/host] --> Bin
-  Bin --> Run[machine code in the process]
-  Bin --> AOT["--aot: one file"]
-```
-
----
-
-## Syntax
-
-**One surface.** Soft keywords take `/` (`m/`, `f/`, `.f/`); one top-level item per line. Humans and agents write the same `.lyn`.
-
-| Role | Form | Notes |
-|------|------|--------|
-| module | `m/hello` | |
-| import | `i/sys` | beside the file, then `std/`, then `src/lang/` |
-| fn / pub fn | `f/main()` · `.f/pane(…)` | `.f/` can be called from another module |
-| return type | `>S` / `>U` | types: `U I S F B Q` |
-| effects | `/io` · `/io,fs` | |
-| contracts | `@pre{e}@post{e}@fuel{N}` | `ret` is the returned value in `@post` |
-| bind / assign | `n:=0` · `n=1` | |
-| if / else | `?cond{t}:{f}` | |
-| while | `@cond{…}` | |
-| for | `%n~xs{…}` | |
-| match | `#e{pat>{…}}` | |
-| return | `^expr` | |
-| record | `r/Point{x:I y:I}` | make `Point{x:2 y:3}`, read `p.x` |
-| enum | `e/Shape{Dot Pt(I)}` | make `Pt(3)`, open with `#` |
-| Option | `Some(v)` · `None` | type `Option[T]`; open with `#`, `?` or `or_else` |
-| Result | `Ok(v)` · `Err(e)` | type `Result[T,E]`; open with `#`, `?` or `or_else` |
-| closure | `\|x\|x+1` · `\|a,b\|{…}` | a value; call it as `g(value)` |
-| List / Map / Tensor | `L[I]` · `M[S,I]` · `Ten[F]` | |
-| Epistemic | `V[T]` · `Inf[T]` · `Tn[T]` | Verified / Inferred / Tainted. `V[S,path]` is verified for one use |
-
-The complete reference, with one tested example for every form above, is [docs/SYNTAX.md](docs/SYNTAX.md).
-
-```lyn
-m/hello
-f/main()>U/io{print("hello from lyn")}
-```
-
-```lyn
-m/control
-f/main()>U/io{n:=0@n<3{n=(n+1)}?n==3{print("looped")}:{print("fail")}}
-```
-
-```lyn
-.f/pane(p:I)>S{#p{0>"Explorer"1>"Structure"_>"Pane"}}
-```
-
 ---
 
 ## Layout

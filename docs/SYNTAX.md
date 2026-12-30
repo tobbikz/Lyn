@@ -2,6 +2,8 @@
 
 Every form of Lyn with one tested example. `tests/dogfood/syntax_reference.lyn` runs every program on this page and compares its output with the text below it.
 
+**One surface.** Soft keywords take `/` (`m/`, `f/`, `.f/`); one top-level item per line. Humans and agents write the same `.lyn`.
+
 | Form | Syntax | Notes |
 |---|---|---|
 | module | `m/name` | One module per file; one top-level item per line. |
@@ -114,6 +116,17 @@ f/main()>U/io{print(double(4)) print(triple(4))}
 12
 ```
 
+```lyn
+m/pane
+.f/pane(p:I)>S{#p{0>"Explorer"1>"Structure"_>"Pane"}}
+f/main()>U/io{print(pane(0)) print(pane(1)) print(pane(2))}
+```
+```text
+Explorer
+Structure
+Pane
+```
+
 ## Return type `>`
 
 ```lyn
@@ -175,6 +188,14 @@ f/main()>U/io{n:=0 @n<3{n=n+1} print(n)}
 ```
 ```text
 3
+```
+
+```lyn
+m/control
+f/main()>U/io{n:=0@n<3{n=(n+1)}?n==3{print("looped")}:{print("fail")}}
+```
+```text
+looped
 ```
 
 ## For `%`

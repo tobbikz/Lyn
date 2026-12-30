@@ -8,6 +8,8 @@
 // The marks paragraph, the release line, and the Try it block sat on the first screen. The start block is lyn new.
 // The start commands and the demo notes sat open on the first screen.
 // Start and Install sat on the README. They belong in docs/start/README.md, and the glossary points there.
+// #1167: the syntax table sat on the README. It belongs on docs/SYNTAX.md, which the glossary already links.
+// The compile diagram sat on the README. It belongs on docs/core/README.md, which already says what runs.
 m/readme_opening
 i/proc
 i/sys
@@ -53,6 +55,9 @@ f/main()>U/io,fs,ffi{
   ?str_contains(screen,"**Try it"){bad=bad+1 print("FAIL opening still carries the Try it block")}
   ?str_contains(readme,"lyn new hello"){bad=bad+1 print("FAIL README still carries the start commands")}
   ?str_contains(readme,"## Install (easy)"){bad=bad+1 print("FAIL README still carries Install")}
+  ?str_contains(readme,"## Syntax"){bad=bad+1 print("FAIL README still carries the syntax table")}
+  ?str_contains(readme,"src/front fe.S"){bad=bad+1 print("FAIL README still carries the compile diagram")}
+  ?str_contains(readme,"machine code in the process"){bad=bad+1 print("FAIL README still carries the compile diagram")}
   ?str_contains(screen,"docs/start/README.md")==false{bad=bad+1 print("FAIL glossary does not link the start page")}
   ?str_contains(screen,"Copy this block."){bad=bad+1 print("FAIL opening still shows the copy sentence")}
   ?str_contains(screen,"types three commands"){bad=bad+1 print("FAIL opening still explains the demo")}
@@ -85,6 +90,18 @@ f/main()>U/io,fs,ffi{
     ?str_contains(core,"**Core.**")==false{bad=bad+1 print("FAIL core page does not carry Core")}
     ?str_contains(core,"not for production")==false{bad=bad+1 print("FAIL core page does not say not for production")}
     ?str_contains(core,"Early and experimental")==false{bad=bad+1 print("FAIL core page does not say it is early")}
+    ?str_contains(core,"src/front fe.S")==false{bad=bad+1 print("FAIL core page does not carry the compile diagram")}
+    ?str_contains(core,"machine code in the process")==false{bad=bad+1 print("FAIL core page does not carry the compile diagram")}
+    ?str_contains(core,"--aot: one file")==false{bad=bad+1 print("FAIL core page does not carry the compile diagram")}
+  }
+  syntax_path:=sys.join(root,"docs/SYNTAX.md")
+  ?file_exists(syntax_path)==false{
+    bad=bad+1 print("FAIL docs/SYNTAX.md is missing")
+  }:{
+    syntax:=read_file(syntax_path)
+    ?str_contains(syntax,"One surface.")==false{bad=bad+1 print("FAIL syntax page does not carry One surface")}
+    ?str_contains(syntax,"m/control")==false{bad=bad+1 print("FAIL syntax page does not carry the control example")}
+    ?str_contains(syntax,".f/pane")==false{bad=bad+1 print("FAIL syntax page does not carry the pane example")}
   }
   limits_path:=sys.join(root,"docs/limits/README.md")
   ?file_exists(limits_path)==false{
