@@ -1,0 +1,86 @@
+// expect: LF kept
+// expect: CRLF kept
+// expect: line ends changed: want_crlf.txt has LF, wanted CRLF
+// expect: mismatch names the file
+// expect: windows LF kept
+// expect: windows CRLF kept
+// limit: 60
+// A file keeps the line ends it was written with. A mismatch names the file (#1041).
+m/line_ends
+i/sys
+i/proc
+i/ends
+
+f/z(path:S)>S{
+  ^str_concat("Z:",str_replace(path,"/","\\"))
+}
+f/wine_prog(p:S)>V[S,program]{
+  assert(p!="" and str_contains(p,"wine") and str_contains(p,"..")==false and str_contains(p," ")==false)
+  ^p
+}
+f/wine_bin()>S/io,fs{
+  w:=env_get("WINE")
+  ?w!="" and sys.there(w){^w}
+  ?sys.there("/usr/bin/wine"){^"/usr/bin/wine"}
+  home:=env_get("HOME")
+  ?home==""{^""}
+  base:=sys.join(home,".local/share/lutris/runners/wine")
+  ?sys.there(base)==false{^""}
+  %name~list_dir(base){
+    cand:=sys.join(sys.join(base,name),"files/bin/wine")
+    ?sys.there(cand){^cand}
+  }
+  ^""
+}
+f/wine_out(s:S)>S{
+  out:=s
+  ?str_find(s,"ntsync:")==0{
+    k:=str_find(s,"\n")
+    ?k>=0{out=str_slice(s,k+1,str_len(s))}
+  }
+  ^out
+}
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp(str_concat("line_ends",str_int(sys.pid())))
+  _gone:=sys.remove_tree(d)
+  _made:=sys.mkdir(d)
+  lf:=sys.join(d,"lf.txt")
+  cr:=sys.join(d,"crlf.txt")
+  lf2:=sys.join(d,"lf2.txt")
+  cr2:=sys.join(d,"crlf2.txt")
+  _w:=write_file(lf,"a\nb\n")
+  _w=write_file(cr,"a\r\nb\r\n")
+  a:=proc.run([me,"cat",lf],[],"",20000)
+  b:=proc.run([me,"cat",cr],[],"",20000)
+  _w=write_file(lf2,get(a,1))
+  _w=write_file(cr2,get(b,1))
+  ?ends.of(lf)=="LF" and ends.require(lf,"LF") and ends.require(lf2,"LF"){print("LF kept")}:{print("LF lost")}
+  ?ends.require(cr,"CRLF") and ends.require(cr2,"CRLF"){print("CRLF kept")}:{print("CRLF lost")}
+  badf:=sys.join(d,"want_crlf.txt")
+  _w=write_file(badf,"a\nb\n")
+  ?ends.require(badf,"CRLF")==false{print("mismatch names the file")}:{print("mismatch missed")}
+  ?sys.windows(){
+    print("windows LF kept")
+    print("windows CRLF kept")
+  }:{
+    built:=proc.run([me,"build","--windows"],[],"",120000)
+    exe:=sys.join(env_get("LYN_ROOT"),"target/lyn.exe")
+    wine:=wine_bin()
+    ?sys.there(exe) and sys.there(wine){
+      root:=env_get("LYN_ROOT")
+      env:=push(sys.environment(),"WINEDEBUG=-all")
+      env=push(env,str_concat("WINEPREFIX=",sys.join(d,"wine")))
+      env=push(env,str_concat("LYN_ROOT=",z(root)))
+      wa:=proc.run([wine_prog(wine),exe,"cat",z(lf)],env,"",30000)
+      wb:=proc.run([wine_prog(wine),exe,"cat",z(cr)],env,"",30000)
+      _w=write_file(sys.join(d,"wlf.txt"),wine_out(get(wa,1)))
+      _w=write_file(sys.join(d,"wcr.txt"),wine_out(get(wb,1)))
+      ?ends.require(sys.join(d,"wlf.txt"),"LF"){print("windows LF kept")}:{print(str_concat("windows LF lost: ",get(wa,1)))}
+      ?ends.require(sys.join(d,"wcr.txt"),"CRLF"){print("windows CRLF kept")}:{print(str_concat("windows CRLF lost: ",get(wb,1)))}
+    }:{
+      print(str_concat("windows not run: ",get(built,1)))
+    }
+  }
+  _gone=sys.remove_tree(d)
+}

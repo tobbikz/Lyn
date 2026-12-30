@@ -1,0 +1,31 @@
+// expect: no LYN_VAULT
+// expect: prove it from a clone
+// expect: top-10 gone
+// expect: unreproducible claims gone
+// README and docs listed $LYN_VAULT uses that a clone cannot run (#692).
+m/vault_gone
+i/sys
+i/proc
+
+f/named(path:S)>B/fs{
+  t:=read_file(path)
+  ^str_contains(t,"LYN_VAULT") or str_contains(t,"Lyn-vault")
+}
+f/main()>U/io,fs{
+  root:=env_get("LYN_ROOT")
+  bad:=0
+  %p~[sys.join(root,"README.md"),sys.join(root,"src/front/README.md"),sys.join(root,"src/README.md"),sys.join(root,"docs/QA_DEBUG.md"),sys.join(root,"docs/GUI_BAR.md"),sys.join(root,"docs/BENCHMARKS.md")]{
+    ?named(p){bad=bad+1 print(p)}
+  }
+  %p~[sys.join(root,"docs/PROFILES.md"),sys.join(root,"docs/QA_DEBUG.md"),sys.join(root,"docs/SYNTAX.md")]{
+    ?named(p){bad=bad+1 print(p)}
+  }
+  ?bad==0{print("no LYN_VAULT")}:{print("LYN_VAULT still named")}
+  me:=sys.full("/proc/self/exe")
+  h:=proc.run([me,"--check",sys.join(root,"examples/hello.lyn")],[],"",20000)
+  r:=proc.run([me,sys.join(root,"examples/hello.lyn")],[],"",20000)
+  ?get(h,0)=="0" and str_contains(get(h,1),"check ok") and str_contains(get(r,1),"hello from lyn"){print("prove it from a clone")}:{print(get(h,1))}
+  readme:=read_file(sys.join(root,"README.md"))
+  ?str_contains(readme,"Top-10")==false and str_contains(readme,"Hot-path Top-10")==false{print("top-10 gone")}:{print("top-10 still there")}
+  ?str_contains(readme,"$LYN_VAULT")==false{print("unreproducible claims gone")}:{print("vault claim still there")}
+}

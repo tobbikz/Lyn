@@ -1,0 +1,9 @@
+m/seed
+
+/// Two runs with the same rand seed. A mismatch names the seed (#1050).
+
+.f/require(n:I,a:S,b:S)>B/io{
+  ?a==b{^true}
+  print(str_join(["seed ",str_int(n),": the two runs differ"],""))
+  ^false
+}

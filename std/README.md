@@ -10,6 +10,7 @@
 | `num` | A text that is a number: `sys.int` and `sys.float` read it here |
 | `pattern` | Whether a text has a pattern, and where |
 | `str` | `letter(s,i)` — the number of the letter at byte i; `i_str` / `print_i` — safe int printing (#524) |
+| `ends` | Line ends of a file: `ends.of` and `ends.require`. A mismatch names the file (#1041) |
 | `sys` | Files, folders and streams; `sys.int(s)` and `sys.float(s)`: the number that a text is, or `None` |
 | `toml` | Settings files in TOML, read into the same shape as JSON |
 | `unicode` | Unicode 16.0: `category`, `ccc`, `upper` `lower` `title` `fold` (full, with `ß` and final `Σ`), `nfc` `nfd` `nfkc` `nfkd` (#821) |
@@ -30,6 +31,7 @@
 | `date` | `date.at`, `date.across` and `date.show`: a date across `UTC`, `UTC+H`, `UTC-H:MM`, or a name the system knows (#812) |
 | `dec` | Exact decimals for money, as texts: `dec.sum` `dec.sub` `dec.mul` `dec.cmp`, without Float (#813) |
 | `prop` | `prop.holds`: a property from a seed; a failure shrinks and prints the command that repeats it (#700) |
+| `seed` | `seed.require`: two runs with the same `rand` seed. A mismatch names the seed (#1050) |
 
 ## Network
 
@@ -101,6 +103,7 @@
 | `shadow` | What the new version of `lyn shadow` calls: `hold` installs a seccomp allow list; the other functions record an effect and do not act — [SHADOW.md](../docs/SHADOW.md) |
 | `confine` | An allow list of system calls, built here and given to the kernel: a watched copy may read and print, and may not write, send or start another process. `confine.watch` is that list for `lyn diff` (#946) — [WHATIF.md](../docs/WHATIF.md), [DIFF.md](../docs/DIFF.md) |
 | `memory` | What an agent remembers, with where it came from and its mark, and a day when it expires — [REMEMBER.md](../docs/REMEMBER.md) |
+| `prove` | A range, an index, `@pre` or `@post` from the text: `proved`, `failed`, or `checked at run time` (#697) |
 | `source` | A program read from its text: functions, calls, where a value goes, and copies that are watched — [SOURCE.md](../docs/SOURCE.md) |
 | `undo` | An action as steps that can be undone: the journal keeps what was there, and `lyn undo back` puts it back — [UNDO.md](../docs/UNDO.md) |
 | `whatif` | What a watched copy of `lyn whatif` calls instead of `write_file` and `http_get` — [WHATIF.md](../docs/WHATIF.md) |

@@ -26,7 +26,7 @@ f/main()>U/io,fs,ffi{
   bad=said("show",get(ran,1),"Some(1)",bad)
   bad=said("show",get(ran,1),"9",bad)
   pre:=proc.run([me,"--check",sys.join(root,"examples/pre_fail.lyn")],[],"",20000)
-  bad=said("pre check",get(pre,1),"check ok",bad)
+  bad=said("pre check",get(pre,1),"failed cap",bad)
   pre_run:=proc.run([me,sys.join(root,"examples/pre_fail.lyn")],[],"",20000)
   bad=said("pre",get(pre_run,1),"E503: precondition failed",bad)
   fuel:=proc.run([me,"--check",sys.join(root,"examples/fuel_fail.lyn")],[],"",20000)

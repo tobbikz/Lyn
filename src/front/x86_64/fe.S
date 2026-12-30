@@ -836,6 +836,9 @@ ff_seen_end:
 	.bss
 	.comm	chk_mod,8,8
 	.comm	chk_fn,8,8
+	.globl	pv_file, pv_want
+	.comm	pv_file,8,8			/* lyn --check FILE: prove still runs when a type check failed */
+	.comm	pv_want,4,4
 	.comm	lit_tab,8,8
 	.comm	lit_mask,8,8
 	.comm	lit_n,8,8
@@ -11319,6 +11322,8 @@ main:
 	cmpl	$2, %r13d
 	je	.L2064
 	movq	16(%r12), %rdi
+	movq	%rdi, pv_file(%rip)
+	movl	$1, pv_want(%rip)
 	movl	$1, nat_checks(%rip)
 	movl	$1, mist_on(%rip)
 	call	load_pipeline
@@ -11329,9 +11334,13 @@ main:
 	call	check_after
 	testl	%eax, %eax
 	je	.Lchk_ok
+	movq	16(%r12), %rdi
+	call	prove_after
 	movl	$1, %edi
 	call	exit@PLT
 .Lchk_ok:
+	movq	16(%r12), %rdi
+	call	prove_after
 	movq	16(%r12), %rdi
 	call	less_api
 	leaq	.LC257(%rip), %rdi
@@ -12065,7 +12074,89 @@ less_api:
 	popq	%rbx
 	ret
 	.size	less_api, .-less_api
+/* lyn --check FILE: after the types, lyn prove FILE. A failed range or contract stops the check. */
+	.type	prove_after, @function
+	.globl	prove_after
+prove_after:
+	pushq	%rbx
+	pushq	%r12
+	subq	$4112, %rsp
+	movq	%rdi, %r12
+	movq	%r12, %rdi
+	movq	%rsp, %rsi
+	call	stat@PLT
+	testl	%eax, %eax
+	jne	.Lpv_out
+	movl	24(%rsp), %eax
+	andl	$0xf000, %eax
+	cmpl	$0x8000, %eax
+	jne	.Lpv_out			/* a pipe or stdin is not a file prove can open again */
+	call	fork@PLT
+	testl	%eax, %eax
+	js	.Lpv_fork
+	jne	.Lpv_wait
+	movq	%r12, %rdi
+	movq	%rsp, %rsi
+	call	realpath@PLT
+	testq	%rax, %rax
+	cmovzq	%r12, %rax
+	movq	%rax, %r12
+	call	lyn_root
+	movq	%rax, %rdi
+	call	chdir@PLT
+	leaq	pv_exe(%rip), %rdi
+	leaq	pv_exe(%rip), %rsi
+	leaq	pv_cmd(%rip), %rdx
+	movq	%r12, %rcx
+	xorl	%r8d, %r8d
+	xorl	%eax, %eax
+	call	execl@PLT
+	movq	stderr(%rip), %rsi
+	leaq	pv_norun(%rip), %rdi
+	call	fputs@PLT
+	movl	$127, %edi
+	call	_exit@PLT
+.Lpv_wait:
+	movl	%eax, %edi
+	leaq	4096(%rsp), %rsi
+	xorl	%edx, %edx
+	call	waitpid@PLT
+	testl	%eax, %eax
+	js	.Lpv_wait
+	movl	4096(%rsp), %eax
+	movl	%eax, %ebx
+	andl	$0x7f, %ebx
+	jne	.Lpv_sig
+	shrl	$8, %eax
+	andl	$0xff, %eax
+	testl	%eax, %eax
+	je	.Lpv_out
+	movl	$1, %edi
+	call	exit@PLT
+.Lpv_fork:
+	leaq	pv_forkm(%rip), %rdi
+	jmp	.Lpv_say
+.Lpv_sig:
+	leaq	pv_sigm(%rip), %rdi
+.Lpv_say:
+	movq	%rdi, %rbx
+	movq	stderr(%rip), %rsi
+	movq	%rbx, %rdi
+	call	fputs@PLT
+	movl	$1, %edi
+	call	exit@PLT
+.Lpv_out:
+	addq	$4112, %rsp
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	prove_after, .-prove_after
 	.section .rodata
+pv_exe:	.string	"/proc/self/exe"
+pv_cmd:	.string	"prove"
+pv_norun: .string	"lyn: prove did not run\n"
+pv_forkm: .string	"lyn: prove could not start\n"
+pv_sigm: .string	"lyn: prove was stopped\n"
 la_fmt:	.string	"%s"
 la_exe:	.string	"/proc/self/exe"
 la_api:	.string	"api"
@@ -12076,3 +12167,4 @@ la_forkm: .string	"lyn: api --check could not start\n"
 la_waitm: .string	"lyn: api --check did not end\n"
 la_sigm: .string	"lyn: api --check was stopped\n"
 	.text
+

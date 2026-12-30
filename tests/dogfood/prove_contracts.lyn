@@ -1,0 +1,58 @@
+// expect: proved
+// expect: checked at run time
+// expect: failed
+// expect: index proved
+// expect: index checked at run time
+// expect: index failed
+// expect: local proved
+// expect: post proved
+// expect: missing file
+// expect: unknown option
+// A constant or a local value can prove or fail a range, an index, @pre or @post before the run. A value that is not known stays until the run (#697).
+m/prove_contracts
+i/sys
+i/proc
+
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp(str_concat("prove",str_int(sys.pid())))
+  _gone:=sys.remove_tree(d)
+  _made:=sys.mkdir(d)
+  good:=sys.join(d,"good.lyn")
+  bad:=sys.join(d,"bad.lyn")
+  run:=sys.join(d,"run.lyn")
+  local:=sys.join(d,"local.lyn")
+  iget:=sys.join(d,"iget.lyn")
+  ibad:=sys.join(d,"ibad.lyn")
+  irun:=sys.join(d,"irun.lyn")
+  post:=sys.join(d,"post.lyn")
+  _w:=write_file(good,"m/good\nf/small(n:I)>I @pre{n<3}{^n}\nf/main()>U/io{print(small(1))}\n")
+  _w=write_file(bad,"m/bad\nf/small(n:I)>I @pre{n<3}{^n}\nf/main()>U/io{print(small(9))}\n")
+  _w=write_file(run,"m/run\nf/small(n:I)>I @pre{n<3}{^n}\nf/main()>U/io{\n  n:=len(\"ab\")\n  print(small(n))\n}\n")
+  _w=write_file(local,"m/local\nf/small(n:I)>I @pre{n<3}{^n}\nf/main()>U/io{\n  n:=1\n  print(small(n))\n}\n")
+  _w=write_file(iget,"m/iget\nf/main()>U/io{print(get([4,5],1))}\n")
+  _w=write_file(ibad,"m/ibad\nf/main()>U/io{print(get([4,5],3))}\n")
+  _w=write_file(irun,"m/irun\nf/main()>U/io{\n  xs:=[4,5]\n  i:=str_len(env_get(\"HOME\"))\n  print(get(xs,i))\n}\n")
+  _w=write_file(post,"m/post\nf/cap(n:I)>I@post{ret<=100}{^n}\nf/main()>U/io{print(cap(7))}\n")
+  a:=proc.run([me,"--check",good],[],"",20000)
+  b:=proc.run([me,"--check",bad],[],"",20000)
+  c:=proc.run([me,"--check",run],[],"",20000)
+  loc:=proc.run([me,"--check",local],[],"",20000)
+  ia:=proc.run([me,"--check",iget],[],"",20000)
+  ib:=proc.run([me,"--check",ibad],[],"",20000)
+  ic:=proc.run([me,"--check",irun],[],"",20000)
+  p:=proc.run([me,"--check",post],[],"",20000)
+  miss:=proc.run([me,"prove",sys.join(d,"no.lyn")],[],"",8000)
+  unk:=proc.run([me,"prove","-z",good],[],"",8000)
+  _gone=sys.remove_tree(d)
+  ?str_contains(get(a,1),"proved"){print("proved")}:{print(get(a,1))}
+  ?str_contains(get(c,1),"checked at run time"){print("checked at run time")}:{print(get(c,1))}
+  ?str_contains(get(b,1),"failed") and get(b,0)!="0"{print("failed")}:{print(get(b,1))}
+  ?str_contains(get(ia,1),"proved"){print("index proved")}:{print(get(ia,1))}
+  ?str_contains(get(ic,1),"checked at run time"){print("index checked at run time")}:{print(get(ic,1))}
+  ?str_contains(get(ib,1),"failed") and get(ib,0)!="0"{print("index failed")}:{print(get(ib,1))}
+  ?str_contains(get(loc,1),"proved"){print("local proved")}:{print(get(loc,1))}
+  ?str_contains(get(p,1),"proved"){print("post proved")}:{print(get(p,1))}
+  ?get(miss,0)!="0"{print("missing file")}:{print(get(miss,1))}
+  ?get(unk,0)!="0"{print("unknown option")}:{print(get(unk,1))}
+}

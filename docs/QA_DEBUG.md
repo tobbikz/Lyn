@@ -49,6 +49,8 @@ lyn plan --check FILE            # lyn --check, then refuse an impure reader and
 lyn update SOURCE SHA256 [PREFIX] # update an installed Lyn from a seed release; sha256 of the raw bytes
 lyn uninstall [PREFIX]           # remove a Lyn install; other files in the prefix stay
 lyn prop [--seed N] FILE         # a property from that seed; a failure shrinks and prints the command that repeats it
+lyn prove FILE                   # proved, failed, or checked at run time for a range, an index, @pre or @post
+lyn fuzz [N]                     # damaged programs: an error is fine, signal 11 and a hang are not
 lyn qa -k 553 -t 5 -j 2 tests    # filter by path text, seconds per run, jobs
 lyn qa --changed std/font.lyn    # tests a change of that file can break: lyn affected, then those tests
 lyn qa --mostly 5/4 PATH         # each test 5 times; say how many were right; at least 4
@@ -192,7 +194,7 @@ It compiles the whole file, also a module without `main`. `--aot` looks at all o
 and `lyn --hot-patch BASE PATCH`, that says if BASE stands with the functions of PATCH in the place of its own, those of the same module and name. A function of the patch keeps the type that it gives, as it is written, also inside (`L[I]` is not `L[S]`):
 else it ends with `--hot-patch: `g` gives I in the base, and S in the patch` before anything runs. An effect and a mark are not that check. A patch that adds `/io` printed `hot-patch ok: 2 functions change, 0 are new`. A patch that changes a parameter from `S` to `Tn[S]` printed the same. A patch that changes the type the function gives, from `S` to `Tn[S]`, was refused, because the written type changed.
 While it runs, `E515` is `get` outside of a list: it does not give 0 any more. Of what is no list, `null` and a text too, it is `E319`.
-When the list and the index are both written, `--check` says `E515` too, and names the index and the length. `lyn --check` of `get([1,2,3],9)` printed `lyn: E515: get: there is no element 9, the list has 3 (in fn t.main)` with the file and the line. `get([1,2,3],1)` printed `check ok`. An index that can be inside still passes.
+When the list and the index are both written, `--check` says `E515` too, and names the index and the length. `lyn --check` of `get([1,2,3],9)` printed `lyn: E515: get: there is no element 9, the list has 3 (in fn t.main)` with the file and the line. `get([1,2,3],1)` printed `proved get` and `check ok`. An index that can be inside still passes. A local index that is known and outside the list is `failed` at check time.
 When the divisor is written and is 0, `--check` says `E514: division by zero`. `lyn --check` of `print(1/0)` printed `lyn: E514: division by zero (in fn t.main)` with the file and the line. A divisor that is not known before the run still stops with `E514` when it is zero. `8/2` printed `check ok`.
 `E319` and `E303` are of what runs too: each function of the language says what it wanted, in which argument, and what it got. `E517` is a value of the right type that
 cannot be: `quota_set(-1)`, a question of `sql_ask` with more marks than values. `E519`, that a program that was started did not start or ended badly.

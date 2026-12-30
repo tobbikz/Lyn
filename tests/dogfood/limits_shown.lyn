@@ -79,7 +79,7 @@ f/main()>U/io,fs,ffi{
       said:=check(me,file,program(w,"taint(\"b\")",p))
       ?str_find(said,"1|lyn: E340: ")!=0{bad=str_join([bad,p,": ",said],"")}
       said=check(me,file,program(w,"\"b\"",p))
-      ?str_find(said,"0|check ok")!=0{fine=str_join([fine,p,": ",said],"")}
+      ?str_find(said,"0|")!=0 or str_contains(said,"check ok")==false{fine=str_join([fine,p,": ",said],"")}
     }
     says(bad=="",str_join(["a Tn through ",get(w,0),": refused at a file, SQL, a command and a page"],""),bad)
   }

@@ -1,0 +1,27 @@
+// expect: same seed
+// expect: other seed may differ
+// expect: seed 7: the two runs differ
+// expect: mismatch names the seed
+// Two runs with the same rand seed print the same. A mismatch names the seed (#1050).
+m/seed_same
+i/sys
+i/proc
+i/seed
+
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp(str_concat("seed_same",str_int(sys.pid())))
+  _gone:=sys.remove_tree(d)
+  _made:=sys.mkdir(d)
+  p:=sys.join(d,"s.lyn")
+  q:=sys.join(d,"t.lyn")
+  _w:=write_file(p,"m/s\ni/rand\nf/main()>U/io{\n  rand.seed(7)\n  print(rand.between(1,1000))\n  print(rand.between(1,1000))\n}\n")
+  _w=write_file(q,"m/t\ni/rand\nf/main()>U/io{\n  rand.seed(8)\n  print(rand.between(1,1000))\n  print(rand.between(1,1000))\n}\n")
+  a:=proc.run([me,p],[],"",20000)
+  b:=proc.run([me,p],[],"",20000)
+  c:=proc.run([me,q],[],"",20000)
+  _gone=sys.remove_tree(d)
+  ?seed.require(7,get(a,1),get(b,1)) and get(a,0)=="0"{print("same seed")}:{print(str_concat("seed 7: ",get(a,1)))}
+  ?get(c,0)=="0"{print("other seed may differ")}
+  ?seed.require(7,get(a,1),"not the same")==false{print("mismatch names the seed")}:{print("mismatch missed")}
+}

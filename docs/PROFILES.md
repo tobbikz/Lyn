@@ -15,12 +15,12 @@ flowchart LR
 | | `--check` | `lyn FILE` | `--aot`, then the binary |
 |---|---|---|---|
 | marks (`E340`) | checked | checked | checked before the binary is written |
-| `@pre` `@post` | not run | run | run by the binary |
+| `@pre` `@post` | `proved`, `failed`, or `checked at run time` when the text decides it | run | run by the binary |
 | `@fuel` | not run | run | run by the binary |
 
 `--check` never runs the program.
 
-`lyn --check examples/pre_fail.lyn` printed `check ok` and exited 0. `lyn examples/pre_fail.lyn` ended with exit 1:
+`lyn --check examples/pre_fail.lyn` printed `failed cap` and `proved cap`, and exited 1. The call is `cap(-1)`, and `@pre{n>=0}` is false. `lyn examples/pre_fail.lyn` ended with exit 1:
 
 ```text
 lyn: E503: precondition failed in cap (in fn pre_fail.cap) at examples/pre_fail.lyn:2

@@ -304,7 +304,14 @@ mist_last:
 	movq	stderr(%rip), %rdi
 	xorl	%eax, %eax
 	call	fprintf@PLT
-1:	andq	$-16, %rsp
+1:	cmpl	$0, pv_want(%rip)
+	je	2f
+	movq	pv_file(%rip), %rdi
+	testq	%rdi, %rdi
+	je	2f
+	andq	$-16, %rsp
+	call	prove_after			/* a failed index is E515, and --check still says failed */
+2:	andq	$-16, %rsp
 	movl	$1, %edi
 	call	exit@PLT
 

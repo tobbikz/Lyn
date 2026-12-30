@@ -16,10 +16,11 @@ f/try(me:S,dir:S,body:S,want:S)>I/io,fs{
   file:=str_concat(dir,"/a.lyn")
   write_file(file,str_join([decl,fns,"f/main()>U/io{\n",body,"\n}\n"],""))
   got:=lyn([me,"--check",file])
-  ?want==""{?got=="0|check ok\n"{^0}}:{
-    /// a plain run says the same, and it does not start
+  ?want==""{?str_find(got,"0|")==0 and str_contains(got,"check ok") and str_contains(got,"failed")==false{^0}}:{
+    /// a plain run says the same error, and it does not start. --check may also say proved, failed, or checked at run time
     ?str_find(got,str_join(["lyn: ",want," (in fn a.main) at "],""))>=0{
-      ?str_slice(got,0,2)=="1|"{?lyn([me,file])==got{^0}}
+      ran:=lyn([me,file])
+      ?str_slice(got,0,2)=="1|" and str_find(ran,str_join(["lyn: ",want," (in fn a.main) at "],""))>=0{^0}
     }
   }
   print(str_join(["FAIL",body,"want",want,"got",got]," "))

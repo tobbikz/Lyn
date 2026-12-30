@@ -1,0 +1,54 @@
+m/prove
+i/sys
+i/prove
+/// prove FILE     lyn --check FILE says proved, failed, or checked at run time for a range, an index, @pre or @post it can see
+f/okpath(p:Tn[S])>V[S,path]{
+  assert(p!="" and str_contains(p,"/../")==false)
+  ^p
+}
+f/local(dir:S,name:S)>S/io{
+  beside:=str_concat(name,".lyn")
+  ?dir!="" and dir!="."{beside=sys.join(dir,beside)}
+  ?sys.there(beside){^beside}
+  ^""
+}
+f/mods(path:S,text:S,seen:L[S])>L[S]/io,fs{
+  out:=seen
+  dir:=sys.folder(path)
+  %raw~str_split(text,"\n"){
+    t:=str_trim(raw)
+    ?str_find(t,"i/")==0{
+      name:=str_trim(str_slice(t,2,str_len(t)))
+      sp:=str_find(name," ")
+      ?sp>0{name=str_slice(name,0,sp)}
+      p:=local(dir,name)
+      ?p!=""{
+        vp:=okpath(p)
+        seen_it:=false
+        %y~out{?y==vp{seen_it=true}}
+        ?seen_it==false and sys.there(vp){
+          out=push(out,vp)
+          out=mods(vp,read_file(vp),out)
+        }
+      }
+    }
+  }
+  ^out
+}
+f/main()>U/io,fs{
+  _lim:=recursion_limit(500000)
+  a:=args()
+  ?len(a)<1{exit(sys.fail("prove: FILE"))}
+  ?len(a)>1{exit(sys.fail("prove: FILE"))}
+  path:=get(a,0)
+  ?sys.there(path)==false{exit(sys.fail(str_concat("prove: ",path)))}
+  files:=[path]
+  files=mods(path,read_file(path),files)
+  kept:=[]
+  %f~files{
+    vf:=okpath(f)
+    %row~prove.of_text(read_file(vf)){kept=push(kept,row)}
+  }
+  %row~kept{print(row)}
+  ?prove.failed(kept){exit(1)}
+}

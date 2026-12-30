@@ -50,7 +50,7 @@ lyn: E340: `write_file` takes a path, and here it gets what `read_file` brings f
 
 `lyn tests/dogfood/limits_shown.lyn` tries the same through a list, a record, a closure and another name, at a file, SQL, a command and a page. The longer notes are on [Marks](docs/MARKS.md) and [Errors](docs/ERRORS.md).
 
-`--check` also reports a name that nothing gives a value to, including when the only block is a condition that is written and never true. `lyn --check` of that program printed `lyn: E311: unbound nv (in fn t.main)` with the file and the line. `get([1,2,3],9)` printed `lyn: E515: get: there is no element 9, the list has 3`. `print(1/0)` printed `lyn: E514: division by zero`. `get([1,2,3],1)` and `8/2` printed `check ok`. A divisor that is not known before the run still stops with `E514` when it is zero. `tests/dogfood/check_never.lyn` and `tests/dogfood/check_seen.lyn` cover these.
+`--check` also reports a name that nothing gives a value to, including when the only block is a condition that is written and never true. `lyn --check` of that program printed `lyn: E311: unbound nv (in fn t.main)` with the file and the line. `get([1,2,3],9)` printed `lyn: E515: get: there is no element 9, the list has 3` and `failed get`. `print(1/0)` printed `lyn: E514: division by zero`. `get([1,2,3],1)` printed `proved get` and `check ok`. `8/2` printed `check ok`. A divisor that is not known before the run still stops with `E514` when it is zero. `tests/dogfood/check_never.lyn` and `tests/dogfood/check_seen.lyn` cover these.
 
 ## Glossary
 
@@ -132,6 +132,10 @@ lyn: E340: `write_file` takes a path, and here it gets what `read_file` brings f
 - [Dates](docs/DATES.md): a date across a time zone.
 - [Decimals](docs/DEC.md): exact decimals for money, without Float.
 - [Properties](docs/PROP.md): a generated test from a seed, with shrink and replay.
+- [Prove](docs/PROVE.md): a range, an index, `@pre` or `@post` at check time.
+- [Fuzz](docs/FUZZ.md): damaged programs that must not signal 11 or hang.
+- [Seed](docs/SEED.md): the same `rand` seed prints the same.
+- [Line ends](docs/ENDS.md): a file keeps LF or CRLF.
 
 ### Product
 

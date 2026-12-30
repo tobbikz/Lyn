@@ -1,0 +1,43 @@
+m/ends
+i/sys
+
+/// Line ends of a file: LF, CRLF, mixed, or none. A mismatch names the file (#1041).
+
+.f/kind_of(text:S)>S{
+  crlf:=str_contains(text,"\r\n")
+  lf:=false
+  i:=0
+  n:=str_len(text)
+  @i<n{
+    ?str_slice(text,i,i+1)=="\n"{
+      ?i==0 or str_slice(text,i-1,i)!="\r"{lf=true}
+    }
+    i=i+1
+  }
+  ?crlf and lf{^"mixed"}
+  ?crlf{^"CRLF"}
+  ?lf{^"LF"}
+  ^"none"
+}
+
+.f/of(path:S)>S/fs{
+  ^kind_of(read_file(path))
+}
+
+f/shown(path:S)>S{
+  n:=str_len(path)
+  i:=n-1
+  @i>=0{
+    ?str_slice(path,i,i+1)=="/" or str_slice(path,i,i+1)=="\\"{^str_slice(path,i+1,n)}
+    i=i-1
+  }
+  ^path
+}
+
+/// true when the file has the line ends want (LF or CRLF). A mismatch names the file and the ends it has.
+.f/require(path:S,want:S)>B/io,fs{
+  got:=of(path)
+  ?got==want{^true}
+  print(str_join(["line ends changed: ",shown(path)," has ",got,", wanted ",want],""))
+  ^false
+}

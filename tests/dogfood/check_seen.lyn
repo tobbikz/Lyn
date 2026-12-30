@@ -1,5 +1,5 @@
 // expect: ok
-// A constant index outside a list that is written, and a divisor that is written and is 0, are --check errors. What is not known before the run still stops when it runs (#1036 #1046).
+// A constant index outside a list that is written, and a divisor that is written and is 0, are --check errors. A local index that is known is failed at check time. What is not known before the run still stops when it runs (#1036 #1046 #697).
 m/check_seen
 i/sys
 i/proc
@@ -27,13 +27,14 @@ f/main()>U/io,fs{
   d:=sys.own_tmp("check_seen")
   bad:=0
   bad=bad+check(d,"print(get([1,2,3],9))","1|lyn: E515: get: there is no element 9, the list has 3")
-  bad=bad+check(d,"print(get([1,2,3],1))","0|check ok\n")
+  bad=bad+check(d,"print(get([1,2,3],1))","0|proved get\ncheck ok\n")
   bad=bad+check(d,"print(get([1,2,3],-1))","1|lyn: E515: get: there is no element -1, the list has 3")
   bad=bad+check(d,"print(get([1,2,3],3))","1|lyn: E515: get: there is no element 3, the list has 3")
   bad=bad+check(d,"print(get([],0))","1|lyn: E515: get: there is no element 0, the list has 0")
   bad=bad+check(d,"print(get([1,2,3],8+1))","1|lyn: E515: get: there is no element 9, the list has 3")
-  bad=bad+check(d,"i:=9\nprint(get([1,2,3],i))","0|check ok\n")
-  bad=bad+check(d,"xs:=[1,2,3]\nprint(get(xs,9))","0|check ok\n")
+  bad=bad+check(d,"i:=9\nprint(get([1,2,3],i))","1|failed get")
+  bad=bad+check(d,"xs:=[1,2,3]\nprint(get(xs,9))","1|failed get")
+  bad=bad+check(d,"i:=str_len(env_get(\"HOME\"))\nprint(get([1,2,3],i))","0|checked at run time get\ncheck ok\n")
   bad=bad+check(d,"print(1/0)","1|lyn: E514: division by zero")
   bad=bad+check(d,"print(8/2)","0|check ok\n")
   bad=bad+check(d,"print(1/(2-2))","1|lyn: E514: division by zero")
