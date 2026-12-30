@@ -42,9 +42,9 @@ Each `Exxx` that a program can print. `lyn explain CODE` prints the cause, a bad
 | `E342` | a function that says it verifies, and looks at nothing |
 | `E343` | a use that there is not, or a `V` that says none |
 | `E503` | a `@pre` or a `@post` that failed |
-| `E504` | `fuel exhausted`, a `run_task` whose budget is over, or `@fuel` counted more than 4095 calls deep |
+| `E504` | `fuel exhausted`, a `run_task` whose budget is over, more steps than `LYN_STEPS` ([Guest](GUEST.md)), or `@fuel` counted more than 4095 calls deep |
 | `E505` | quota exhausted |
-| `E506` | the recursion limit |
+| `E506` | the recursion limit: that of `recursion_limit(n)`, or the stack is full ([Limits](limits/README.md)) |
 | `E507` | environment stack exhausted: too many live locals, or recursion |
 | `E508` | out of memory |
 | `E509` | entropy exhausted |

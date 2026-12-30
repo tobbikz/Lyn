@@ -1,4 +1,4 @@
-// expect: programs of docs/VERIFY.md, docs/MATCH.md and std/README.md: 15
+// expect: programs of docs/VERIFY.md, docs/MATCH.md and std/README.md: 16
 // expect: bad: 0
 // limit: 60
 // Each ```lyn of docs/VERIFY.md, of docs/MATCH.md and of std/README.md is a program, and the ```text after it what it says, or the error that it has. All that the table names is there.

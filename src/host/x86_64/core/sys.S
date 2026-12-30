@@ -19,6 +19,8 @@ errno:	.skip	8
 environ: .skip	8
 at_exit: .skip	8
 env_own: .skip	8				/* our copy of the list, once somebody changed it */
+	.globl	stack_low
+stack_low: .skip 8				/* a call with its stack below this is not made (E506): what is left is for what it calls */
 	.text
 	.macro	FN name
 	.globl	\name
@@ -34,6 +36,41 @@ env_own: .skip	8				/* our copy of the list, once somebody changed it */
 	leaq	8(%r12,%rbx,8), %r13		/* the environment */
 	andq	$-16, %rsp
 	movq	%r13, environ(%rip)
+	/* the stack goes from the name of the program, the last thing that the kernel puts there, down to its limit */
+	movq	%rsp, %rdi
+	movq	%r13, %rax
+1:	addq	$8, %rax
+	cmpq	$0, -8(%rax)
+	jne	1b
+2:	movq	(%rax), %rcx			/* AT_EXECFN */
+	addq	$16, %rax
+	cmpq	$31, %rcx
+	jne	3f
+	movq	-8(%rax), %rdi
+3:	testq	%rcx, %rcx
+	jne	2b
+	pushq	$0
+	pushq	$8388608			/* when nobody says */
+	pushq	%rdi
+	leaq	8(%rsp), %rsi
+	movl	$3, %edi			/* RLIMIT_STACK */
+	pushq	%rsi
+	call	getrlimit
+	popq	%rsi
+	popq	%rdi
+	popq	%rax
+	popq	%rcx
+	movl	$268435456, %ecx		/* without a limit, or with a big one: 256 MB */
+	cmpq	%rcx, %rax
+	cmova	%rcx, %rax
+	movq	%rax, %rcx
+	shrq	$3, %rcx			/* one part of 8 is left, 1 MB at most */
+	movl	$1048576, %edx
+	cmpq	%rdx, %rcx
+	cmova	%rdx, %rcx
+	subq	%rax, %rdi
+	addq	%rcx, %rdi
+	movq	%rdi, stack_low(%rip)
 	call	out_begin
 	movq	$__init_array_start, %r14
 1:	cmpq	$__init_array_end, %r14
@@ -50,6 +87,8 @@ env_own: .skip	8				/* our copy of the list, once somebody changed it */
 	call	main
 	movl	%eax, %edi
 	FN	exit
+	andq	$-16, %rsp			/* it does not go back, and who calls it when all is wrong may be anywhere (#604) */
+	pushq	%rdi
 	pushq	%rdi
 	movq	at_exit(%rip), %rax		/* one is enough: the report of the profiler */
 	testq	%rax, %rax

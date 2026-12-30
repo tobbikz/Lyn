@@ -144,3 +144,54 @@ f/main()>U/io{
 /tmp/may
 that is no name of a report
 ```
+
+## What is there today, and where
+
+What a case may carry is any type, and more than one of them: a list, a record, an `Option`, the same type again. A pattern looks inside of what is carried, and a
+match that forgets `Up(None)` is told so too:
+
+```lyn
+m/carried
+r/P{x:I y:I}
+e/T{Leaf Num(I) Many(L[I]) At(P) Two(S,F) Up(Option[I]) Next(T)}
+f/say(t:T)>S{
+  #t{
+    Leaf>{^"leaf"}
+    Num(3)>{^"three"}
+    Num(n)>{^str_int(n)}
+    Many(xs)>{^str_concat("a list of ",str_int(len(xs)))}
+    At(p)>{^str_concat("at ",str_int(p.x))}
+    Two(a,_)>{^a}
+    Up(Some(n))>{^str_concat("up ",str_int(n))}
+    Up(None)>{^"up to nothing"}
+    Next(u)>{^str_concat("then ",say(u))}
+  }
+}
+f/main()>U/io{
+  %t~[Leaf,Num(3),Num(4),Many([1,2]),At(P{x:7 y:8}),Two("a",1.5),Up(Some(9)),Up(None),Next(Next(Leaf))]{print(say(t))}
+}
+```
+```text
+leaf
+three
+4
+a list of 2
+at 7
+a
+up 9
+up to nothing
+then then leaf
+```
+
+| What | Place | What is there |
+|---|---|---|
+| `e/Name{..}` is read: its name and its cases | `src/front/x86_64/fe_surface.S:3974` | `rk_enum_head:` |
+| what each case carries is kept, for the checker | `src/front/x86_64/fe_surface.S:4209` | `rk_case_end:` |
+| a pattern is read: a case, with patterns inside | `src/front/x86_64/fe_surface.S:1685` | `surf_pat_ctor:` |
+| a case that this type does not have, `E328` | `src/front/x86_64/fe_surface.S:11033` | `rk_arm:` |
+| all the cases are there, or `_`, `E327` | `src/front/x86_64/fe_surface.S:11260` | `rk_cases:` |
+| the program runs: does this value look like this pattern? | `src/host/x86_64/jit.S:11148` | `nat_match:` |
+| tests of `Ok`/`Err`, `Some`/`None` and an `e/` with data | `tests/dogfood/results.lyn:11` | `e/Shape{Dot Pt(I) Li(I,S)}` |
+| tests of a case that is not covered | `tests/dogfood/check_each_rule.lyn:56` | `e/Sh{Dot Pt(I)}` |
+
+`tests/dogfood/match_places.lyn` looks at these lines: one that moved is said with its new number.

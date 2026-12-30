@@ -10,7 +10,7 @@ m/yaml
 /// numbers; all else is a text. A name in a map is the text it has ("1: a" is {"1":"a"}), and a name twice in a map is an error.
 /// It does not read, and says so (Err, never a value that is not the one of the document): more than one document (yaml.docs reads
 /// them all, as a list), other tags, names that are lists, maps or null, an anchor or a tag on an alias, .inf and .nan (JSON has no such numbers), a \0 in a text, numbers 0o and 0x past what I holds.
-/// Aliases that would make more than 64 MB, and more than 256 lists and maps one inside the other (the calls of Lyn stop at 1024), are errors too.
+/// Aliases that would make more than 64 MB, and more than 2048 lists and maps one inside the other, are errors too.
 /// Checked with the yaml-test-suite (see tests/dogfood/yaml_xml.lyn and docs/QA_DEBUG.md).
 
 r/P{i:I v:S e:S an:M g:I tg:M}
@@ -581,7 +581,7 @@ f/key_at(s:S,i:I,p:P)>L{
   ^["",0-1]
 }
 f/block_map(s:S,i:I,n:I,d:I,p:P)>P{
-  ?d>=256{^fail(s,p,i,"more than 256 lists and maps one inside the other")}
+  ?d>=2048{^fail(s,p,i,"more than 2048 lists and maps one inside the other")}
   seen:=map_new()
   parts:=[]
   k:=i
@@ -649,7 +649,7 @@ f/block_map(s:S,i:I,n:I,d:I,p:P)>P{
   ^p
 }
 f/block_list(s:S,i:I,n:I,d:I,p:P)>P{
-  ?d>=256{^fail(s,p,i,"more than 256 lists and maps one inside the other")}
+  ?d>=2048{^fail(s,p,i,"more than 2048 lists and maps one inside the other")}
   parts:=[]
   k:=i
   @true{
@@ -731,7 +731,7 @@ f/flow(s:S,i:I,pind:I,d:I,p:P)>P{
   ^with_anchor(r,get(pr,0))
 }
 f/flow_list(s:S,i:I,pind:I,d:I,p:P)>P{
-  ?d>=256{^fail(s,p,i,"more than 256 lists and maps one inside the other")}
+  ?d>=2048{^fail(s,p,i,"more than 2048 lists and maps one inside the other")}
   parts:=[]
   k:=fsk(s,i+1,pind)
   ?k<0{^fwhy(s,0-1-k,p)}
@@ -801,7 +801,7 @@ f/flow_list(s:S,i:I,pind:I,d:I,p:P)>P{
   ^ok(p,k+1,str_join(["[",str_join(parts,","),"]"],""))
 }
 f/flow_map(s:S,i:I,pind:I,d:I,p:P)>P{
-  ?d>=256{^fail(s,p,i,"more than 256 lists and maps one inside the other")}
+  ?d>=2048{^fail(s,p,i,"more than 2048 lists and maps one inside the other")}
   seen:=map_new()
   parts:=[]
   k:=fsk(s,i+1,pind)

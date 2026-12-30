@@ -86,6 +86,7 @@
 | Module | Role |
 |--------|------|
 | `bait` | What a watched copy calls in `lyn bait`: where a false value came in, left, or was counted (#966) — [BAIT.md](../docs/BAIT.md) |
+| `guest` | Runs a program of others with only the effects granted, and limits of steps, memory and time (#871) — [GUEST.md](../docs/GUEST.md) |
 | `capsule` | The day of a `/// @capsule` note, and whether it has come (#984) — [CAPSULE.md](../docs/CAPSULE.md) |
 | `conf` | A configuration whose form is a record of the program, checked at `--check` and when it is read (#976) — [CONF.md](../docs/CONF.md) |
 | `contract` | The form of data between teams: `contract.rows` gives the rows or stops where the data break it — [CONTRACT.md](../docs/CONTRACT.md) |

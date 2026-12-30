@@ -39,7 +39,7 @@ f/main()>U/io,fs{
   save:=proc.run([me,"bench","3","--save","--base",base,"--dir",dir],[],"",60000)
   ?get(save,0)!="0"{print(str_concat("save: ",get(save,1))) bad=1}
   rows:=str_split(str_trim(read_file(base)),"\n")
-  ?len(rows)==2 and len(str_split(get(rows,0)," "))==4{bad=bad}:{print(str_concat("saved: ",read_file(base))) bad=1}
+  ?len(rows)==3 and get(rows,0)=="lyn bench 2" and len(str_split(get(rows,1)," "))==5{bad=bad}:{print(str_concat("saved: ",read_file(base))) bad=1}
   gone:=sys.remove_tree(d)
   ?bad==0{print("ok")}:{exit(1)}
 }

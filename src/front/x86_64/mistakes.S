@@ -213,14 +213,14 @@ mist_try:
 	pushq	chk_mod(%rip)
 	pushq	mist_to(%rip)
 	movq	%rsp, mist_to(%rip)
-	subq	$8, %rsp
+	andq	$-16, %rsp			/* who tries this may be anywhere (#604) */
 	movq	%rdi, %rax
 	movq	%rsi, %rdi
 	movq	%rdx, %rsi
 	movq	%rcx, %rdx
 	movq	%r8, %rcx
 	call	*%rax
-	addq	$8, %rsp
+	movq	mist_to(%rip), %rsp
 	popq	mist_to(%rip)
 	addq	$7*8, %rsp
 	popq	%r15

@@ -13,6 +13,15 @@ native_try:
 	movq	%rsi, %r12
 	movq	%rsi, gc_base(%rip)		/* argv lies above every frame */
 	call	net_stat_arm			/* #633: lyn stat asks this run for its network */
+	leaq	n_steps(%rip), %rdi		/* #871: LYN_STEPS=N, a program that may do N steps and no more (docs/GUEST.md) */
+	call	getenv@PLT
+	testq	%rax, %rax
+	je	1f
+	movq	%rax, %rdi
+	call	atol@PLT
+	movq	%rax, task_steps(%rip)
+	movl	$1, task_used(%rip)
+1:
 	cmpq	$0, self_off(%rip)		/* a program made by --alone: all that follows are its arguments */
 	je	1f
 	movl	%r13d, %edi
@@ -254,7 +263,11 @@ native_try:
 	cmpq	$0, 8(%rsp)
 	je	.Lnat_enone
 	leaq	32(%rsp), %rdi
-	xorl	%edx, %edx
+	cmpq	$0, task_steps(%rip)
+	jle	1f
+	call	task_begin
+	leaq	32(%rsp), %rdi
+1:	xorl	%edx, %edx
 	movq	8(%rsp), %rsi
 	call	al_fn_call
 	addq	$80, %rsp
@@ -384,6 +397,7 @@ n_eval:	.string	"--eval"
 n_o:	.string	"-o"
 n_main:	.string	"main"
 n_beside: .string "LYN_BESIDE"
+n_steps: .string "LYN_STEPS"
 n_use:	.string	"usage: lyn FILE [ARG...] | --check FILE | --aot FILE -o OUT | debug FILE | prof FILE | code FILE FN | qa"
 n_ws:	.string	"wrapping_sub"
 n_push:	.string	"  leaq -8(%%rsp), %%rsp\n  pushq %%rax\n"

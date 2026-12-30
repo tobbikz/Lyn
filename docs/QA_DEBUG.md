@@ -37,6 +37,7 @@ lyn rehearse FILE                # effects of a watched copy, in order, without 
 lyn learn [N] [--es] [--hint]    # repair a broken program; progress only when it passes (docs/LEARN.md)
 lyn memory list STORE            # what an agent remembers: mark, source, expiry (docs/REMEMBER.md)
 lyn undo back JOURNAL            # put back what a failed action did, and say what stayed (docs/UNDO.md)
+lyn guest FILE                   # code of others: only the effects granted, with limits (docs/GUEST.md)
 lyn whatif FILE NAME=VALUE       # run with one value changed; copies are confined (docs/WHATIF.md)
 lyn assume PATH..                # each assume(..): reason, place, and where its value goes (docs/ASSUME.md)
 lyn replica save PROGRAM OUT     # one file with the program, its data, Lyn and the result (docs/REPLICA.md)
@@ -275,6 +276,9 @@ messages the checker has and how many have no program that shows them. That test
 says for each one `slower`, `faster` or `noise`, and ends with 1 when one is slower. A change is when all the runs of now are on one side of all the
 saved ones and the medians differ by more than 5 of each 100: with 5 and 5 runs that happens by chance 2 times in 252, less than 1 in 100 (the last case
 of Mann-Whitney). Anything else is noise, so one slow run of a busy machine is not a change.
+A time counts only when the work was done (#1201). A program that does not end with 0 is `WRONG`, and so is one that does not print what it printed when it
+was saved: `lyn bench` ends with 1 whatever the times say, and `--save` writes nothing. A base of before has no outputs and is refused. To save with an older
+Lyn, run this command with it: `OLD/target/debug/lyn tools/cmd/bench.lyn --save --base FILE`.
 `lyn lint FILE` reads words, not lines, one function at a time: a name made with `:=` that nothing reads (`x=1` gives, `p.x` is another x; a name that
 begins with `_` is never said), what comes after `^` or `exit(` before the `}` of its block, and a call alone in its line whose result is known and is not
 `U` (a function of the file, of a module of `i/`, or `str_len`, `push` and the others that only give). Where it does not know, it says nothing.
@@ -469,7 +473,7 @@ ones are taken. 30 000 changed documents against libfyaml, PyYAML and ruamel: ea
 that the other two or the standard show (tabs between parts, a last line of spaces, %YAML 1.3), none of the reader. `std/xml.lyn` checks that an
 XML 1.0 document is well formed, with its DTD inside, and gives nodes. With the test suite of the W3C: the 877 that are not well formed
 are errors, 696 give what expat gives and 233 the canonical form they have to, 0 differ; 62 000 changed documents against expat, 0
-taken that it refuses and 0 with other nodes. Both stop at 256 levels one inside the other (the calls of Lyn stop at 1024), and a text of Lyn ends at its
+taken that it refuses and 0 with other nodes. Both stop at 2,048 levels one inside the other, and a text of Lyn ends at its
 first NUL byte. A text of 1024 bytes or more keeps its length in 16 places of its own, which shorter texts never take, so a slice of
 it does not count it again; `tests/dogfood/length_cache.lyn` checks that and the lengths. The XML reader takes 23 ms for 100 KB and
 649 ms for 4 MB (on main a217768: 22 ms and 8153 ms).

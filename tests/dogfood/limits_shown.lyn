@@ -1,5 +1,5 @@
 // expect: NUL: a file of 5 bytes, ab NUL cd, is read as "ab"
-// expect: recursion: the limit is 1024, down(1000) gives 1000, down(1100) ends with E506, and with recursion_limit(3000) it gives 1100
+// expect: recursion: down(1000) gives 1000 and down(10000) gives 10000, without end it is E506, and with recursion_limit(500) down(1000) is E506
 // expect: fmt: the line breaks between items stay
 // expect: a Tn through a list: refused at a file, SQL, a command and a page
 // expect: a Tn through a record: refused at a file, SQL, a command and a page
@@ -51,7 +51,7 @@ f/main()>U/io,fs,ffi{
   file:=sys.join(d,"a.lyn")
 
   /// a zero byte cannot be in a text: the bytes are written from memory
-  at:=sys.join(d,"nul")
+  at:=sys.join(d,"zero")
   b:=ffi_mem(8)
   i:=0
   %c~[97,98,0,99,100]{r:=ffi_put(b,i,1,c) i=i+1}
@@ -63,10 +63,12 @@ f/main()>U/io,fs,ffi{
   says(n==5 and got=="ab","NUL: a file of 5 bytes, ab NUL cd, is read as \"ab\"",str_join([str_int(n),got]," "))
 
   a:=run(me,file,deep("",1000))
-  e:=run(me,file,deep("",1100))
-  m:=run(me,file,deep("r:=recursion_limit(3000)",1100))
-  says(recursion_limit_get()==1024 and a=="0|1000\n" and str_find(e,"1|")==0 and str_contains(e,"E506: recursion limit") and m=="0|1100\n",
-    "recursion: the limit is 1024, down(1000) gives 1000, down(1100) ends with E506, and with recursion_limit(3000) it gives 1100",str_join([a,e,m]," / "))
+  b10:=run(me,file,deep("",10000))
+  e:=run(me,file,deep("",-1))
+  m:=run(me,file,deep("r:=recursion_limit(500)",1000))
+  over:="1|lyn: E506: recursion limit"
+  says(recursion_limit_get()==0 and a=="0|1000\n" and b10=="0|10000\n" and str_find(e,over)==0 and str_find(m,over)==0,
+    "recursion: down(1000) gives 1000 and down(10000) gives 10000, without end it is E506, and with recursion_limit(500) down(1000) is E506",str_join([a,b10,str_slice(e,0,80),str_slice(m,0,80)]," / "))
 
   write_file(file,"m/a\n\nf/one( )>I{ ^1 }\nf/main()>U/io{\nprint(one())\n}\n\n")
   f:=str_join(proc.run([me,"--fmt",file],[],"",20000),"|")

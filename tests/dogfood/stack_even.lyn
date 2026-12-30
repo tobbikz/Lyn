@@ -1,0 +1,539 @@
+// expect: files: 46, crooked: 0
+// expect: a crooked one is seen: 1, a straight one: 0
+// expect: what ffi calls has its stack where it has to be: 0 wrong
+// limit: 60
+// #604: a function of ours that called C with its stack 8 bytes off ended in a signal 11 where that C keeps its stack at a multiple of 16. It said to look at 55
+// functions, that were counted by their pushes. Here the whole assembly is followed, from where a program starts: each way, each call, with where the stack is
+// in each one. What matters is where it leaves our code (Windows, and ffi) and where ours keeps something at a multiple of 16 (movaps and the like).
+m/stack_even
+i/sys
+/// one step of the assembly, after its macros: k what it does, a its place or name, n a number, at where it is written
+r/St{k:S a:S n:I at:S}
+/// without comments. The strings of the assembly have no /*
+f/bare(s:S)>S{
+  parts:=str_split(s,"/*")
+  out:=[get(parts,0)]
+  %i~range(1,len(parts)){
+    p:=get(parts,i)
+    k:=str_find(p,"*/")
+    ?k<0{k=str_len(p)-2}
+    lines:=len(str_split(str_slice(p,0,k),"\n"))-1
+    %j~range(0,lines){out=push(out,"\n")}
+    out=push(out,str_slice(p,k+2,str_len(p)))
+  }
+  ^str_join(out,"")
+}
+/// words between commas, those of ( ) together
+f/commas(s:S)>L[S]{
+  out:=[]
+  have:=""
+  %p~str_split(s,","){
+    ?have==""{have=p}:{have=str_join([have,p],",")}
+    ?len(str_split(have,"("))==len(str_split(have,")")){
+      out=push(out,str_trim(have))
+      have=""
+    }
+  }
+  ^out
+}
+f/put(line:S,names:L[S],vals:L[S])>S{
+  ?str_contains(line,"\\")==false{^line}
+  %i~range(0,len(names)){line=str_replace(line,str_concat("\\",get(names,i)),get(vals,i))}
+  ^str_replace(line,"\\()","")
+}
+/// the value of an expression of the assembler: numbers, names of .set, + - * / << ( ). [value, where it ended]
+f/part(s:S,k:I,sets:M[S,I])>L[I]/io{
+  c:=str_slice(s,k,k+1)
+  ?c=="("{
+    v:=sums(s,k+1,sets)
+    ^[get(v,0),get(v,1)+1]
+  }
+  ?c=="-"{
+    v:=part(s,k+1,sets)
+    ^[0-get(v,0),get(v,1)]
+  }
+  e:=k
+  @e<str_len(s) and str_contains("+-*/()<",str_slice(s,e,e+1))==false{e=e+1}
+  w:=str_slice(s,k,e)
+  ?str_find(w,"0x")==0{
+    n:=0
+    %i~range(2,str_len(w)){n=wrapping_add(wrapping_mul(n,16),str_find("0123456789abcdef",str_lower(str_slice(w,i,i+1))))}
+    ^[n,e]
+  }
+  ^[map_or(sets,w,sys.int_or(w,0)),e]
+}
+f/times(s:S,k:I,sets:M[S,I])>L[I]/io{
+  v:=part(s,k,sets)
+  n:=get(v,0)
+  k=get(v,1)
+  @k<str_len(s) and str_contains("*/<",str_slice(s,k,k+1)){
+    op:=str_slice(s,k,k+1)
+    ?op=="<"{k=k+1}
+    v=part(s,k+1,sets)
+    b:=get(v,0)
+    ?op=="*"{n=wrapping_mul(n,b)}:{?op=="/" and b!=0{n=n/b}:{%i~range(0,b){n=wrapping_mul(n,2)}}}
+    k=get(v,1)
+  }
+  ^[n,k]
+}
+f/sums(s:S,k:I,sets:M[S,I])>L[I]/io{
+  v:=times(s,k,sets)
+  n:=get(v,0)
+  k=get(v,1)
+  @k<str_len(s) and str_contains("+-",str_slice(s,k,k+1)){
+    minus:=str_slice(s,k,k+1)=="-"
+    v=times(s,k+1,sets)
+    ?minus==true{n=wrapping_sub(n,get(v,0))}:{n=wrapping_add(n,get(v,0))}
+    k=get(v,1)
+  }
+  ^[n,k]
+}
+f/num(s:S,sets:M[S,I])>I/io{
+  s=str_replace(str_replace(str_trim(s)," ",""),"$","")
+  ?s==""{^0}
+  ^get(sums(s,0,sets),0)
+}
+f/word(s:S)>S{
+  k:=str_find(s," ")
+  ?k<0{^s}
+  ^str_slice(s,0,k)
+}
+/// 8 or 0: what n leaves of 16, also below 0
+f/mod(n:I)>I{
+  m:=n-n/16*16
+  ?m<0{m=m+16}
+  ^m
+}
+/// a name that is one of the code: no register, no number of its own
+f/bare_name(s:S)>S{
+  s=str_replace(str_replace(str_trim(s),"@PLT",""),"(%rip)","")
+  ?str_find(s,"$")==0{s=str_slice(s,1,str_len(s))}
+  ^s
+}
+/// does m with a place in memory want it at a multiple of 16?
+f/wants(m:S)>B{
+  %x~["movaps","movapd","movdqa","movntdq","movntps","movntdqa","aesenc","aesdec","aesenclast","aesdeclast","aesimc","xorps","andps","orps","andnps","xorpd","andpd","orpd","addps","mulps","subps","divps","addpd","mulpd","subpd","divpd","shufps","shufpd","unpcklps","unpcklpd","unpckhpd","sha256rnds2","sha256msg1","sha256msg2","maxps","minps"]{?m==x{^true}}
+  ?str_find(m,"p")==0 and str_find(m,"push")!=0 and str_find(m,"pop")!=0 and str_find(m,"pinsr")!=0 and str_find(m,"pextr")!=0 and str_find(m,"pmov")!=0 and str_find(m,"prefetch")!=0{^true}
+  ^false
+}
+/// one instruction as a step; k "" when it does not matter
+f/step(t:S,at:S,sets:M[S,I],table:S)>St/io{
+  m:=word(t)
+  ops:=commas(str_trim(str_slice(t,str_len(m),str_len(t))))
+  no:=St{k:"" a:"" n:0 at:at}
+  a:=""
+  b:=""
+  ?len(ops)>0{a=get(ops,0) b=get(ops,len(ops)-1)}
+  ?m=="jmp"{
+    ?str_find(a,"*")==0{^St{k:"go*" a:table n:0 at:at}}
+    ^St{k:"go" a:bare_name(a) n:0 at:at}
+  }
+  ?m=="call"{
+    ?str_find(a,"*wi_")==0 or (str_find(a,"*")==0 and str_find(at,"win.S")==0){^St{k:"out" a:a n:0 at:at}}
+    ?str_find(a,"*")==0{^St{k:"call*" a:a n:0 at:at}}
+    ^St{k:"call" a:bare_name(a) n:0 at:at}
+  }
+  ?str_find(m,"j")==0 or str_find(m,"loop")==0{^St{k:"if" a:bare_name(a) n:0 at:at}}
+  ?m=="ret" or m=="hlt" or m=="ud2"{^St{k:"end" a:m n:0 at:at}}
+  ?m=="leave"{^St{k:"leave" a:"" n:0 at:at}}
+  ?m=="pushq" or m=="pushfq"{^St{k:"by" a:"" n:0-8 at:at}}
+  ?m=="popq" or m=="popfq"{
+    ?a=="%rbp"{^St{k:"poprbp" a:"" n:8 at:at}}
+    ^St{k:"by" a:"" n:8 at:at}
+  }
+  ?m=="cmpq" or m=="testq" or m=="cmpl" or m=="testl"{^no}
+  ?b=="%rsp"{
+    ?m=="subq" or m=="addq"{
+      ?str_find(a,"$")!=0{^St{k:"reg" a:t n:0 at:at}}
+      n:=num(a,sets)
+      ?m=="subq"{n=0-n}
+      ^St{k:"by" a:"" n:n at:at}
+    }
+    ?m=="andq"{
+      ?mod(num(a,sets))==0{^St{k:"round" a:"" n:0 at:at}}
+      ^St{k:"lost" a:t n:0 at:at}
+    }
+    ?m=="movq" and a=="%rbp"{^St{k:"frame" a:"" n:0 at:at}}
+    ?m=="leaq" and str_contains(a,"(%rbp)"){^St{k:"frame" a:"" n:num(str_replace(a,"(%rbp)",""),sets) at:at}}
+    ?m=="leaq" and str_contains(a,"(%rsp)"){^St{k:"by" a:"" n:num(str_replace(a,"(%rsp)",""),sets) at:at}}
+    ^St{k:"lost" a:a n:0 at:at}
+  }
+  ?m=="movq" and a=="%rsp" and b!="%rbp"{^St{k:"save" a:b n:0 at:at}}
+  ?b=="%rbp" or b=="%ebp"{
+    ?m=="movq" and a=="%rsp"{^St{k:"mark" a:"" n:0 at:at}}
+    ?m=="leaq" and str_contains(a,"(%rsp)"){^St{k:"mark" a:"" n:num(str_replace(a,"(%rsp)",""),sets) at:at}}
+    ^St{k:"rbp" a:"" n:0 at:at}
+  }
+  ?str_contains(t,"%xmm") and wants(m)==true{
+    %o~ops{
+      ?str_contains(o,"(%rsp)"){^St{k:"want" a:t n:num(str_replace(o,"(%rsp)",""),sets) at:at}}
+      ?str_contains(o,"(%rbp)"){^St{k:"wantb" a:t n:num(str_replace(o,"(%rbp)",""),sets) at:at}}
+    }
+  }
+  ^no
+}
+f/is_name(s:S)>B{
+  ?s=="" or str_contains(s," ") or str_contains(s,"\"") or str_contains(s,"(") or str_contains(s,"%") or str_contains(s,","){^false}
+  ^true
+}
+f/digit(s:S)>B{^s!="" and str_contains("0123456789",str_slice(s,0,1))}
+/// each call of what is not ours, and each place that has to be at a multiple of 16, where the stack is not: files are [name, text], starts [name, 0 or 8]
+f/crooked(files:L[L[S]],starts:L[S])>L[S]/io,ffi{
+  /// all the steps, the places of the names, the tables of places, and who is called by its address
+  st:=[St{k:"end" a:"" n:0 at:""}]
+  where:=map_new()
+  tables:=map_new()
+  taken:=[]
+  %pair~files{
+    f:=get(pair,0)
+    lines:=str_split(bare(str_replace(get(pair,1),"\t"," ")),"\n")
+    mname:=map_new()
+    macs:=[]
+    sets:=map_new()
+    /// what is still to be read: the last one goes first
+    todo:=[]
+    i:=len(lines)
+    @i>0{
+      i=i-1
+      l:=str_trim(get(lines,i))
+      ?l!=""{todo=push(todo,[l,str_join([sys.base(f),str_int(i+1)],":")])}
+    }
+    top:=len(todo)
+    code:=true
+    before:=true
+    label:=""
+    table:=""
+    back:=map_new()
+    ahead:=map_new()
+    @top>0{
+      top=top-1
+      it:=get(todo,top)
+      l=get(it,0)
+      at:=get(it,1)
+      m:=word(l)
+      /// labels first
+      k:=str_find(l,":")
+      ?k>0 and is_name(str_slice(l,0,k)) and str_find(l,".string")!=0{
+        name:=str_slice(l,0,k)
+        ?code==true{
+          here:=len(st)
+          ?digit(name)==true{
+            back=map_set(back,name,here)
+            %w~str_split(map_or(ahead,name,"")," "){?w!=""{
+              q:=sys.int_or(w,0)
+              z:=get(st,q)
+              st=list_set(st,q,St{k:z.k a:str_concat("#",str_int(here)) n:z.n at:z.at})
+            }}
+            ahead=map_set(ahead,name,"")
+          }:{
+            ?str_find(name,".L")==0{where=map_set(where,str_join([f,name],"!"),here)}:{
+              where=map_set(where,str_join([f,name],"!"),here)
+              ?map_or(where,name,0)==0{where=map_set(where,name,here)}
+            }
+          }
+        }:{label=str_join([f,name],"!")}
+        l=str_trim(str_slice(l,k+1,str_len(l)))
+        m=word(l)
+      }
+      rest:=str_trim(str_slice(l,str_len(m),str_len(l)))
+      ?l==""{r:=0}:{?m==".macro"{
+        h:=word(str_replace(rest,","," "))
+        ps:=str_trim(str_slice(rest,str_len(h),str_len(rest)))
+        names:=[]
+        %p~commas(str_replace(ps," ",",")){?p!=""{names=push(names,p)}}
+        body:=[]
+        deep:=1
+        @deep>0 and top>0{
+          top=top-1
+          bl:=get(get(todo,top),0)
+          ?word(bl)==".macro"{deep=deep+1}
+          ?word(bl)==".endm"{deep=deep-1}
+          ?deep>0{body=push(body,bl)}
+        }
+        mname=map_set(mname,h,len(macs)+1)
+        macs=push(macs,[names,body])
+        }:{?m==".irp" or m==".rept"{
+          body:=[]
+          deep:=1
+          @deep>0 and top>0{
+            top=top-1
+            bl:=get(get(todo,top),0)
+            w:=word(bl)
+            ?w==".irp" or w==".rept"{deep=deep+1}
+            ?w==".endr"{deep=deep-1}
+            ?deep>0{body=push(body,bl)}
+          }
+          all:=[]
+          ?m==".rept"{
+            %q~range(0,num(rest,sets)){%b~body{all=push(all,b)}}
+          }:{
+            ps:=commas(rest)
+            n0:=[word(get(ps,0))]
+            vals:=list_slice(ps,1,len(ps))
+            ?word(get(ps,0))!=get(ps,0){vals=push([str_trim(str_slice(get(ps,0),str_len(get(n0,0)),str_len(get(ps,0))))],"") vals=list_slice(vals,0,1) %p~list_slice(ps,1,len(ps)){vals=push(vals,p)}}
+            %v~vals{%b~body{all=push(all,put(b,n0,[v]))}}
+          }
+          j:=len(all)
+          @j>0{
+            j=j-1
+            ?top<len(todo){todo=list_set(todo,top,[get(all,j),at])}:{todo=push(todo,[get(all,j),at])}
+            top=top+1
+          }
+          }:{?map_or(mname,m,0)>0{
+            mac:=get(macs,map_or(mname,m,0)-1)
+            names:=[]
+            vals:=[]
+            given:=commas(rest)
+            ?len(given)==1 and len(get(mac,0))>1 and str_contains(rest," "){given=commas(str_replace(rest," ",","))}
+            q:=0
+            %p~get(mac,0){
+              eq:=str_find(p,"=")
+              v:=""
+              nm:=p
+              ?eq>0{v=str_slice(p,eq+1,str_len(p)) nm=str_slice(p,0,eq)}
+              ?str_contains(nm,":"){
+                nm=str_slice(nm,0,str_find(nm,":"))
+                v=str_join(list_slice(given,q,len(given)),", ")
+              }:{?q<len(given){v=get(given,q)}}
+              names=push(names,nm)
+              vals=push(vals,v)
+              q=q+1
+            }
+            body:=get(mac,1)
+            j:=len(body)
+            @j>0{
+              j=j-1
+              x:=[put(get(body,j),names,vals),at]
+              ?top<len(todo){todo=list_set(todo,top,x)}:{todo=push(todo,x)}
+              top=top+1
+            }
+            }:{?m==".set"{
+              ps:=commas(rest)
+              sets=map_set(sets,get(ps,0),num(get(ps,1),sets))
+              }:{?m==".text" or m==".data" or m==".bss" or m==".section" or m==".pushsection"{
+                before=code
+                code=m==".text" or str_find(rest,".text")==0
+                }:{?m==".popsection" or m==".previous"{code=before}:{?m==".quad" or m==".long"{
+                  %p~commas(rest){
+                    nm:=str_trim(get(str_split(p,"-"),0))
+                    ?nm!="" and digit(nm)==false{
+                      tables=map_set(tables,label,push(map_or(tables,label,[]),str_join([f,nm],"!")))
+                      ?m==".quad" or str_contains(p,"-")==false{taken=push(taken,str_join([f,nm],"!"))}
+                    }
+                  }
+                  }:{?str_find(m,".")==0 or code==false{r:=0}:{
+                    ?m=="rep" or m=="lock" or m=="repe"{l=rest}
+                    ?str_contains(l,"(%rip)") and str_contains(l,"lea"){
+                      nm:=bare_name(get(commas(str_trim(str_slice(l,str_len(m),str_len(l)))),0))
+                      table=str_join([f,nm],"!")
+                      ?str_find(nm,".L")!=0 and digit(nm)==false{taken=push(taken,table)}
+                    }
+                    s:=step(l,at,sets,table)
+                    ?s.k=="save" or s.k=="lost"{s=St{k:s.k a:str_join([f,s.a],"!") n:0 at:at}}
+                    ?s.k=="go" or s.k=="if" or s.k=="call"{
+                      ?digit(s.a)==true{
+                        nm:=str_slice(s.a,0,str_len(s.a)-1)
+                        ?str_slice(s.a,str_len(s.a)-1,str_len(s.a))=="b"{s=St{k:s.k a:str_concat("#",str_int(map_or(back,nm,0))) n:0 at:at}}:{
+                          ahead=map_set(ahead,nm,str_join([map_or(ahead,nm,""),str_int(len(st))]," "))
+                        }
+                      }:{s=St{k:s.k a:str_join([f,s.a],"!") n:0 at:at}}
+                    }
+                    ?s.k!=""{st=push(st,s)}
+      }}}}}}}}}
+    }
+  }
+  /// where each step goes
+  n:=len(st)
+  to:=[0]
+  %i~range(1,n){
+    s:=get(st,i)
+    t:=0
+    ?s.k=="go" or s.k=="if" or s.k=="call"{
+      ?str_find(s.a,"#")==0{t=sys.int_or(str_slice(s.a,1,str_len(s.a)),0)}:{
+        t=map_or(where,s.a,0)
+        ?t==0{t=map_or(where,str_slice(s.a,str_find(s.a,"!")+1,str_len(s.a)),0)}
+      }
+    }
+    to=push(to,t)
+  }
+  saved:=map_new()
+  back_to:=map_new()
+  %i~range(1,n){
+    s:=get(st,i)
+    ?s.k=="save"{saved=map_set(saved,s.a,1)}
+    ?s.k=="lost"{back_to=map_set(back_to,s.a,push(map_or(back_to,s.a,[]),i))}
+  }
+  /// which ones come back: a ret is reached without a call that does not come back. calls: the places that are called
+  isc:=ffi_mem(n*4)
+  gives:=ffi_mem(n*4)
+  seen:=ffi_mem(n*4)
+  called:=[]
+  %i~range(1,n){
+    ?get(st,i).k=="call"{
+      t:=get(to,i)
+      ?t>0 and ffi_get(isc,t*4,4)==0{r:=ffi_put(isc,t*4,4,1) called=push(called,t)}
+    }
+  }
+  more:=true
+  mark:=0
+  @more==true{
+    more=false
+    %t~called{?ffi_get(gives,t*4,4)==0{
+      mark=mark+1
+      heap:=[t]
+      h:=0
+      ok:=false
+      @h<len(heap) and ok==false{
+        i:=get(heap,h)
+        h=h+1
+        @i<n and i>0 and ok==false{
+          ?ffi_get(seen,i*4,4)==mark{i=n}:{
+            r:=ffi_put(seen,i*4,4,mark)
+            s:=get(st,i)
+            ?s.k=="end"{
+              ?s.a=="ret"{ok=true}
+              i=n
+            }:{?s.k=="go"{i=get(to,i)}:{?s.k=="go*"{
+              tb:=map_or(tables,s.a,[])
+              ?len(tb)==0{ok=true}
+              %x~tb{heap=push(heap,map_or(where,x,0))}
+              i=n
+              }:{
+                ?s.k=="if"{heap=push(heap,get(to,i))}
+                ?s.k=="lost" and map_or(saved,s.a,0)==0{i=n}
+                ?s.k=="call" and get(to,i)>0 and ffi_get(gives,get(to,i)*4,4)==0{i=n}:{?i<n{i=i+1}}
+            }}}
+          }
+        }
+      }
+      ?ok==true{r:=ffi_put(gives,t*4,4,1) more=true}
+    }}
+  }
+  /// states: rsp 0 or 8, and rbp 0, 8 or not known (2): 0..5. from: who gave each state first
+  has:=ffi_mem(n*24+24)
+  from:=ffi_mem(n*24+24)
+  work:=[]
+  %x~starts{
+    work=push(work,[map_or(where,str_slice(x,2,str_len(x)),0)*6+2+3*(sys.int_or(str_slice(x,0,1),0)/8),0])
+  }
+  /// who is called by its address comes from a call that is aligned: 8
+  %x~taken{
+    t:=map_or(where,x,0)
+    ?t==0{t=map_or(where,str_slice(x,str_find(x,"!")+1,str_len(x)),0)}
+    ?t>0 and str_contains(x,"!.L")==false{work=push(work,[t*6+5,0-1])}
+  }
+  bad:=[]
+  asked:=map_new()
+  w:=0
+  @w<len(work){
+    x:=get(work,w)
+    w=w+1
+    c:=get(x,0)
+    by:=get(x,1)
+    @c>=6 and c<n*6 and ffi_get(has,(c)*4,4)==0{
+      r:=ffi_put(has,c*4,4,1)
+      r=ffi_put(from,c*4,4,by)
+      by=c
+      i:=c/6
+      z:=c-i*6
+      sp:=z/3*8
+      bp:=z-z/3*3
+      s:=get(st,i)
+      go:=true
+      ?s.k=="by"{sp=mod(sp+s.n)}
+      ?s.k=="poprbp"{sp=mod(sp+8) bp=2}
+      ?s.k=="round"{sp=0}
+      ?s.k=="mark"{bp=mod(sp+s.n)/8}
+      ?s.k=="rbp"{bp=2}
+      ?s.k=="frame"{?bp==2{go=false}:{sp=mod(bp*8+s.n)}}
+      ?s.k=="leave"{?bp==2{go=false}:{sp=mod(bp*8+8) bp=2}}
+      ?s.k=="lost"{
+        go=false
+      }
+      ?(s.k=="want" and mod(sp+s.n)!=0) or (s.k=="wantb" and bp!=2 and mod(bp*8+s.n)!=0) or (s.k=="out" and sp!=0){bad=push(bad,c)}
+      ?s.k=="call*" and sp!=0{
+        /// one of ours, that somebody gave: those of this file, and of all of them where that comes from outside. What ffi calls is not ours
+        src:=str_slice(s.at,0,str_find(s.at,":"))
+        ?src=="ffi.S"{bad=push(bad,c)}
+        ?src=="more.S" or src=="mistakes.S" or src=="sys.S"{src=""}
+        ?map_or(asked,str_concat("*",src),0)==0{
+          asked=map_set(asked,str_concat("*",src),1)
+          %x~taken{
+            ?str_contains(x,"!.L")==false and str_contains(x,str_concat(src,"!"))==true{
+              t:=map_or(where,x,0)
+              ?t==0{t=map_or(where,str_slice(x,str_find(x,"!")+1,str_len(x)),0)}
+              ?t>0{work=push(work,[t*6+2,c])}
+            }
+          }
+        }
+      }
+      nz:=sp/8*3+bp
+      ?s.k=="end"{go=false}
+      ?s.k=="if"{work=push(work,[get(to,i)*6+nz,c])}
+      ?s.k=="go"{
+        go=false
+        work=push(work,[get(to,i)*6+nz,c])
+      }
+      ?s.k=="go*"{
+        go=false
+        %y~map_or(tables,s.a,[]){work=push(work,[map_or(where,y,0)*6+nz,c])}
+      }
+      ?s.k=="call" and get(to,i)>0{
+        work=push(work,[get(to,i)*6+(8-sp)/8*3+bp,c])
+        ?ffi_get(gives,get(to,i)*4,4)==0{go=false}
+      }
+      ?s.k=="save"{%y~map_or(back_to,s.a,[]){work=push(work,[(y+1)*6+nz,c])}}
+      ?go==true{c=(i+1)*6+nz}:{c=0}
+    }
+  }
+  out:=[]
+  %c~bad{
+    /// the way: up through who gave it, only the calls
+    way:=[]
+    q:=c
+    turn:=0
+    @q>0 and turn<200000{
+      s:=get(st,q/6)
+      ?turn==0 or s.k=="call"{way=push(way,s.at)}
+      q=ffi_get(from,q*4,4)
+      turn=turn+1
+    }
+    out=push(out,str_join([get(st,c/6).a,"at",str_join(list_slice(way,0,8),", called from ")]," "))
+  }
+  r:=ffi_free(isc)+ffi_free(gives)+ffi_free(seen)+ffi_free(has)+ffi_free(from)
+  ^out
+}
+f/two(push:S)>L[S]/io,ffi{
+  ^crooked([["a.S",str_join(["	.text\n	.globl	_start\n_start:	call	deep\n	hlt\ndeep:\n	",push,"\n	call	uses\n	addq	$8, %rsp\n	ret\nuses:	subq	$24, %rsp	/* 8 of who called and 24: a multiple of 32 */\n	movaps	%xmm0, (%rsp)\n	addq	$24, %rsp\n	ret\n"],"")]],["0 _start"])
+}
+/// at is `mov rax,rsp; and eax,15; ret`: 8 when who called had its stack at a multiple of 16
+f/live(at:I,n:I)>I/io,ffi{
+  bad:=0
+  %a~[[],[1],[1,2,3,4,5,6],[1,2,3,4,5,6,7],[1,2,3,4,5,6,7,8]]{?ffi_call(at,a)!=8{bad=bad+1}}
+  ?ffi_call(at,[1.5,2,"x",4,5,6,7,8.5,9])!=8{bad=bad+1}
+  ?n>0{
+    g:=|z|ffi_call(at,[z])
+    ?g(3)!=8{bad=bad+1}
+    bad=bad+live(at,n-1)
+  }
+  ^bad
+}
+f/main()>U/io,fs,ffi{
+  root:=env_get("LYN_ROOT")
+  ?root==""{
+    me:=sys.full("/proc/self/exe")
+    root=str_slice(me,0,str_find(me,"/target/"))
+  }
+  names:=["src/host/x86_64/core/win.S"]
+  %w~str_split(read_file(sys.join(root,"src/lyn.txt")),"\n"){?str_contains(w,".S"){names=push(names,sys.below("",str_trim(w)))}}
+  files:=[]
+  %f~names{files=push(files,[f,read_file(sys.below(root,f))])}
+  bad:=crooked(files,["0 _start","8 win_start"])
+  %b~bad{print(b)}
+  print(str_join(["files: ",str_int(len(files)),", crooked: ",str_int(len(bad))],""))
+  print(str_join(["a crooked one is seen: ",str_int(len(two("pushq	%rax\n	pushq	%rax"))),", a straight one: ",str_int(len(two("pushq	%rax")))],""))
+  at:=ffi_call(ffi_sym(0,"mmap"),[0,4096,7,34,0-1,0])
+  i:=0
+  %c~[72,137,224,131,224,15,195]{r:=ffi_put(at,i,1,c) i=i+1}
+  print(str_join(["what ffi calls has its stack where it has to be: ",str_int(live(at,3))," wrong"],""))
+}
