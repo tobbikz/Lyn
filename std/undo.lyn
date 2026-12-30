@@ -3,7 +3,8 @@ i/sys
 /// An action that can be undone, step by step (docs/UNDO.md, lyn undo). The journal is a folder: before each step it keeps what
 /// was there, including the permissions of the file, so that when the action fails half way, `undo.back` or `lyn undo back JOURNAL`
 /// puts each file back and says what stayed. A crash during back leaves the journal; the next back continues. A step that has no
-/// undo is undo.none: it only goes on when a person approved it before, and that approval says that it has no undo.
+/// undo is undo.none: it only goes on when a person approved it before, and that approval says that it has no undo. An approval is
+/// used once. undo.approve is not of this module: a person runs `lyn undo approve`.
 ///
 ///   j:="/tmp/job"
 ///   #undo.start(j){Err(e)>{print(e) exit(1)} Ok(s)>{s=s}}
@@ -15,9 +16,23 @@ f/as_path(p:Tn[S])>V[S,path]{
   assert(p!="" and str_contains(p,"\n")==false and str_contains(p,"\t")==false)
   ^p
 }
-f/chmod_of(path:S,mode:I)>I/io,ffi{^ffi_call(ffi_sym(0,"chmod"),[path,mode])}
+f/ci(n:S,a:L)>I/io,ffi{^ffi_int(ffi_sym(0,n),a)}
+f/chmod_of(path:S,mode:I)>I/io,ffi{^ci("chmod",[path,mode])}
+f/mkdir_priv(path:S)>I/io,ffi{^ci("mkdir",[path,448])}
+f/cat(a:S,b:S)>S{^str_concat(a,b)}
+/// absolute path: a missing file is the full folder and its name
+.f/abs_path(p:S)>S/io{
+  ?p==""{^p}
+  ?sys.there(p){^sys.full(p)}
+  dir:=sys.folder(p)
+  base:=sys.base(p)
+  ?dir=="" or dir==p{dir="."}
+  ?sys.there(dir){^sys.join(sys.full(dir),base)}
+  ?str_slice(p,0,1)=="/"{^p}
+  ^sys.join(sys.full("."),p)
+}
 f/atomic(path:S,text:S)>B/io,fs{
-  tmp:=str_join([path,".tmp-",str_int(sys.pid())],"")
+  tmp:=str_concat(path,str_concat(".tmp-",str_int(sys.pid())))
   w:=write_file(as_path(tmp),text)
   ?sys.rename(tmp,path)==false{
     g:=sys.unlink(tmp)
@@ -25,49 +40,150 @@ f/atomic(path:S,text:S)>B/io,fs{
   }
   ^true
 }
+f/bytes_of(path:S)>L[I]/io{^sys.all(as_path(path))}
+f/put_bytes(path:S,at:I,n:I,mode:I)>B/io,ffi{
+  fd:=ci("open",[path,577,mode])
+  ?fd<0{^false}
+  ?n>0 and sys.write(fd,at,n)!=n{
+    c:=sys.close(fd)
+    g:=sys.unlink(path)
+    ^false
+  }
+  ?sys.close(fd)!=0{^false}
+  ?chmod_of(path,mode)!=0{^false}
+  ^true
+}
+f/copy_file(from:S,to:S,mode:I)>B/io,fs,ffi{
+  w:=bytes_of(from)
+  ok:=put_bytes(to,get(w,0),get(w,1),mode)
+  f:=ffi_free(get(w,0))
+  ^ok
+}
+f/started(j:S)>B/io{^sys.there(sys.join(j,"open"))}
+f/need(j:S)>I/io{
+  ?started(j)==false{
+    r:=sys.fail(str_concat("undo: the journal is not started: undo.start first: ",j))
+  }
+  ^0
+}
+f/refuse_kind(path:S)>I/io{
+  k:=get(sys.look(path,false),0)
+  ?k==2{r:=sys.fail(str_concat("undo: a folder cannot be a step of write or erase: ",path))}
+  ?k==3{r:=sys.fail(str_concat("undo: a symlink cannot be a step of write or erase: ",path))}
+  ^0
+}
+f/bad_name(s:S)>B{
+  ^s=="" or str_contains(s,"\t") or str_contains(s,"\n")
+}
 /// a new action: Err when the journal has one that did not end (lyn undo back first)
 .f/start(j:S)>Result[S,S]/io,fs{
-  k:=sys.mkdir(j)
+  m:=mkdir_priv(j)
   ?sys.there(j)==false{^Err(str_concat("undo: the journal cannot be made: ",j))}
-  ?len(steps(j))>0{^Err(str_join(["undo: ",j," has an action that did not end: lyn undo back ",j," first"],""))}
+  c:=chmod_of(j,448)
+  ?len(steps(j))>0{^Err(str_concat(str_concat("undo: ",j)," has an action that did not end: lyn undo back first"))}
+  w:=write_file(as_path(sys.join(j,"open")),"1\n")
   ^Ok(j)
 }
 /// write text to path, after the journal keeps what path had, and its permissions
 .f/write(j:S,path:S,text:S)>S/io,fs{
-  n:=keep(j,"write",path)
-  ^write_file(as_path(path),text)
+  n:=need(j)
+  p:=abs_path(path)
+  r:=refuse_kind(p)
+  ?keep(j,"write",p)==false{
+    e:=sys.fail(str_concat("undo: the journal could not keep ",p))
+  }
+  ^write_file(as_path(p),text)
 }
 /// erase path, after the journal keeps what it had
 .f/erase(j:S,path:S)>B/io,fs{
-  n:=keep(j,"erase",path)
-  ^sys.unlink(path)
+  n:=need(j)
+  p:=abs_path(path)
+  r:=refuse_kind(p)
+  ?keep(j,"erase",p)==false{
+    e:=sys.fail(str_concat("undo: the journal could not keep ",p))
+  }
+  ^sys.unlink(p)
+}
+/// rename from to to, after the journal keeps both
+.f/rename(j:S,from:S,to:S)>B/io,fs{
+  n:=need(j)
+  a:=abs_path(from)
+  b:=abs_path(to)
+  r:=refuse_kind(a)
+  r=refuse_kind(b)
+  ?keep_rename(j,a,b)==false{
+    e:=sys.fail(str_concat("undo: the journal could not keep ",a))
+  }
+  ^sys.rename(a,b)
+}
+/// make a folder, after the journal keeps that it was not there
+.f/mkdir(j:S,path:S)>I/io,fs{
+  n:=need(j)
+  p:=abs_path(path)
+  had:="0"
+  ?sys.there(p){had="1"}
+  ?add(j,str_join([str_int(len(steps(j))+1),"mkdir",p,had],"\t"))==false{
+    e:=sys.fail(str_concat("undo: the journal could not keep ",p))
+  }
+  ?had=="0"{k:=sys.mkdir(p)}
+  ^0
+}
+/// a step whose undo is recorded as how: on back, how is said, and the step stays
+.f/step(j:S,what:S,how:S)>I/io,fs{
+  n:=need(j)
+  ?bad_name(what) or bad_name(how){
+    e:=sys.fail("undo: a step has a name, without tab or line end")
+  }
+  ?add(j,str_join([str_int(len(steps(j))+1),"step",what,how],"\t"))==false{
+    e:=sys.fail(str_concat("undo: the journal could not keep ",what))
+  }
+  ^0
 }
 /// a step without undo: true when a person approved what (lyn undo approve), and then the journal says that it stays;
-/// false, and nothing is done, when nobody did
+/// false, and nothing is done, when nobody did. The approval is used once
 .f/none(j:S,what:S)>B/io,fs{
-  by:=approved_by(j,what)
-  ?by==""{
-    r:=sys.say(str_join(["undo: no undo: ",what,": a person approves it before it runs (lyn undo approve ",j," \"",what,"\" --by NAME)"],""))
+  n:=need(j)
+  ?bad_name(what){
+    r:=sys.say("undo: a name has no tab, no line end, and is not empty")
     ^false
   }
-  n:=add(j,str_join(["none",what,by],"\t"))
+  by:=take_approval(j,what)
+  ?by==""{
+    r:=sys.say(str_concat(str_concat("undo: no undo: ",what),": a person approves it before it runs"))
+    ^false
+  }
+  ?add(j,str_join(["none",what,by],"\t"))==false{
+    e:=sys.fail(str_concat("undo: the journal could not keep ",what))
+  }
   ^true
 }
-/// the action ended well: the journal is empty again
+/// the action ended well: the journal is empty again. Steps first, then the backups
 .f/done(j:S)>I/io,fs{
   n:=len(steps(j))
+  w:=atomic(sys.join(j,"steps"),"")
   i:=1
   @i<=n{
     before:=sys.join(j,str_concat(str_int(i),".before"))
     modef:=sys.join(j,str_concat(str_int(i),".mode"))
+    tob:=sys.join(j,str_concat(str_int(i),".tobefore"))
+    tom:=sys.join(j,str_concat(str_int(i),".tomode"))
     ?sys.there(before){gone:=sys.unlink(before)}
     ?sys.there(modef){gone2:=sys.unlink(modef)}
+    ?sys.there(tob){gone3:=sys.unlink(tob)}
+    ?sys.there(tom){gone4:=sys.unlink(tom)}
     i=i+1
   }
-  w:=atomic(sys.join(j,"steps"),"")
   rolling:=sys.join(j,"rolling")
   ?sys.there(rolling){g:=sys.unlink(rolling)}
+  op:=sys.join(j,"open")
+  ?sys.there(op){g2:=sys.unlink(op)}
   ^n
+}
+f/say_stayed(kind:S,path:S,why:S)>S{
+  ^str_concat(str_concat(str_concat(str_concat("stayed: ",kind)," "),path),str_concat(": ",why))
+}
+f/say_undone(kind:S,path:S,why:S)>S{
+  ^str_concat(str_concat(str_concat(str_concat("undone: ",kind)," "),path),str_concat(": ",why))
 }
 /// each step back, the last first: "undone: .." or "stayed: ..". A crash leaves the journal; calling back again continues
 .f/back(j:S)>L[S]/io,fs{
@@ -80,46 +196,113 @@ f/atomic(path:S,text:S)>B/io,fs{
     p:=str_split(get(ss,i),"\t")
     kind:=""
     ?len(p)>1{kind=get(p,1)}
+    stayed:=false
+    line:=""
     ?kind=="none"{
       by:=""
       what:=""
       ?len(p)>2{what=get(p,2)}
       ?len(p)>3{by=get(p,3)}
-      out=push(out,str_join(["stayed: ",what," (no undo; approved by ",by,")"],""))
+      line=str_concat(str_concat(str_concat("stayed: ",what)," (no undo; approved by "),str_concat(by,")"))
     }:{
-      path:=""
-      had:="0"
-      ?len(p)>2{path=kept_path(get(p,2))}
-      ?len(p)>3{had=get(p,3)}
-      before:=sys.join(j,str_concat(str_int(i+1),".before"))
-      modef:=sys.join(j,str_concat(str_int(i+1),".mode"))
-      ?had=="1"{
-        text:=""
-        ?sys.there(before){text=read_file(as_path(before))}
-        w:=write_file(as_path(path),text)
-        ?sys.there(modef){
-          m:=0
-          #sys.int(str_trim(read_file(as_path(modef)))){Some(v)>{m=v} None>{m=0}}
-          ?m>0{c:=chmod_of(path,m)}
-        }
-        out=push(out,str_join(["undone: ",kind," ",path,": it has what it had before"],""))
+      ?kind=="step"{
+        what:=""
+        how:=""
+        ?len(p)>2{what=get(p,2)}
+        ?len(p)>3{how=get(p,3)}
+        line=str_concat(str_concat(str_concat("stayed: ",what)," (undo recorded: "),str_concat(how,")"))
+        stayed=true
       }:{
-        ?sys.there(path){g:=sys.unlink(path)}
-        out=push(out,str_join(["undone: ",kind," ",path,": it was not there, and it is not now"],""))
+        ?kind=="mkdir"{
+          path:=""
+          had:="0"
+          ?len(p)>2{path=kept_path(get(p,2))}
+          ?len(p)>3{had=get(p,3)}
+          ?had=="0" and sys.there(path){
+            ?ci("rmdir",[path])!=0{
+              line=say_stayed("mkdir",path,"the folder could not be removed")
+              stayed=true
+            }:{line=say_undone("mkdir",path,"it was not there, and it is not now")}
+          }:{line=say_undone("mkdir",path,"it was already there")}
+        }:{
+          ?kind=="rename"{
+            from:=""
+            to:=""
+            ?len(p)>2{from=kept_path(get(p,2))}
+            ?len(p)>3{to=kept_path(get(p,3))}
+            tob:=sys.join(j,str_concat(str_int(i+1),".tobefore"))
+            tom:=sys.join(j,str_concat(str_int(i+1),".tomode"))
+            ?sys.there(to){
+              ?sys.rename(to,from)==false{
+                line=str_concat("stayed: rename ",str_concat(from,str_concat(" ",to)))
+                stayed=true
+              }:{
+                ?sys.there(tob){
+                  m:=420
+                  ?sys.there(tom){#sys.int(str_trim(read_file(as_path(tom)))){Some(v)>{m=v} None>{m=420}}}
+                  ?copy_file(tob,to,m)==false{
+                    line=str_concat("stayed: rename ",str_concat(from,": the overwritten file could not be put back"))
+                    stayed=true
+                  }:{line=str_concat("undone: rename ",str_concat(from,str_concat(" ",to)))}
+                }:{line=str_concat("undone: rename ",str_concat(from,str_concat(" ",to)))}
+              }
+            }:{
+              line=str_concat("stayed: rename ",str_concat(from,": the new name is not there"))
+              stayed=true
+            }
+          }:{
+            path:=""
+            had:="0"
+            ?len(p)>2{path=kept_path(get(p,2))}
+            ?len(p)>3{had=get(p,3)}
+            before:=sys.join(j,str_concat(str_int(i+1),".before"))
+            modef:=sys.join(j,str_concat(str_int(i+1),".mode"))
+            ?had=="1"{
+              ?sys.there(before)==false{
+                line=say_stayed(kind,path,"the backup is missing")
+                stayed=true
+              }:{
+                m:=420
+                ?sys.there(modef){
+                  #sys.int(str_trim(read_file(as_path(modef)))){Some(v)>{m=v} None>{m=420}}
+                }
+                ?copy_file(before,path,m)==false{
+                  line=say_stayed(kind,path,"it could not be written back")
+                  stayed=true
+                }:{
+                  ?chmod_of(path,m)!=0{
+                    line=say_stayed(kind,path,"the permissions could not be put back")
+                    stayed=true
+                  }:{line=say_undone(kind,path,"it has what it had before")}
+                }
+              }
+            }:{
+              ?sys.there(path){
+                ?sys.unlink(path)==false{
+                  line=say_stayed(kind,path,"it could not be erased")
+                  stayed=true
+                }:{line=say_undone(kind,path,"it was not there, and it is not now")}
+              }:{line=say_undone(kind,path,"it was not there, and it is not now")}
+            }
+          }
+        }
       }
     }
-    left:=[]
-    k:=0
-    @k<i{
-      left=push(left,get(ss,k))
-      k=k+1
+    ?line!=""{out=push(out,line)}
+    ?stayed==false{
+      left:=[]
+      k:=0
+      @k<i{
+        left=push(left,get(ss,k))
+        k=k+1
+      }
+      text:=""
+      ?len(left)>0{text=str_concat(str_join(left,"\n"),"\n")}
+      w:=atomic(sys.join(j,"steps"),text)
     }
-    text:=""
-    ?len(left)>0{text=str_concat(str_join(left,"\n"),"\n")}
-    w:=atomic(sys.join(j,"steps"),text)
     i=i-1
   }
-  n:=done(j)
+  ?len(steps(j))==0{n:=done(j)}
   ^out
 }
 /// the steps of the journal: "n\tkind\tpath or what\t1 when it was there, or who approved"
@@ -140,34 +323,60 @@ f/atomic(path:S,text:S)>B/io,fs{
   }
   ^""
 }
-/// a person approves what, that has no undo: the approval says so
-.f/approve(j:S,what:S,by:S)>I/io,fs{
-  k:=sys.mkdir(j)
+/// take one approval of what, and rewrite the file without it
+f/take_approval(j:S,what:S)>S/io,fs{
   f:=sys.join(j,"approved")
-  old:=""
-  ?sys.there(f){old=read_file(as_path(f))}
-  w:=atomic(f,str_join([old,str_join([what,by,str_int(now_ms()),"no undo"],"\t"),"\n"],""))
-  ^0
+  ?sys.there(f)==false{^""}
+  by:=""
+  keep:=[]
+  %l~str_split(read_file(as_path(f)),"\n"){
+    ?l!=""{
+      p:=str_split(l,"\t")
+      ?by=="" and len(p)>=2 and get(p,0)==what{by=get(p,1)}:{keep=push(keep,l)}
+    }
+  }
+  text:=""
+  ?len(keep)>0{text=str_concat(str_join(keep,"\n"),"\n")}
+  w:=atomic(f,text)
+  ^by
 }
-f/keep(j:S,kind:S,path:S)>I/io,fs{
+f/keep(j:S,kind:S,path:S)>B/io,fs{
   n:=len(steps(j))+1
   had:="0"
   ?sys.there(path){
     had="1"
-    w:=write_file(as_path(sys.join(j,str_concat(str_int(n),".before"))),read_file(as_path(path)))
+    w:=bytes_of(path)
     mode:=get(sys.look(path,false),3)
-    m:=write_file(as_path(sys.join(j,str_concat(str_int(n),".mode"))),str_concat(str_int(mode),"\n"))
+    ?put_bytes(sys.join(j,str_concat(str_int(n),".before")),get(w,0),get(w,1),384)==false{
+      f:=ffi_free(get(w,0))
+      ^false
+    }
+    f:=ffi_free(get(w,0))
+    ?atomic(sys.join(j,str_concat(str_int(n),".mode")),str_concat(str_int(mode),"\n"))==false{^false}
   }
   ^add(j,str_join([str_int(n),kind,path,had],"\t"))
 }
-f/add(j:S,step:S)>I/io,fs{
+f/keep_rename(j:S,from:S,to:S)>B/io,fs{
+  n:=len(steps(j))+1
+  ?sys.there(to){
+    w:=bytes_of(to)
+    mode:=get(sys.look(to,false),3)
+    ?put_bytes(sys.join(j,str_concat(str_int(n),".tobefore")),get(w,0),get(w,1),384)==false{
+      f:=ffi_free(get(w,0))
+      ^false
+    }
+    f:=ffi_free(get(w,0))
+    ?atomic(sys.join(j,str_concat(str_int(n),".tomode")),str_concat(str_int(mode),"\n"))==false{^false}
+  }
+  ^add(j,str_join([str_int(n),"rename",from,to],"\t"))
+}
+f/add(j:S,step:S)>B/io,fs{
   f:=sys.join(j,"steps")
   old:=""
   ?sys.there(f){old=read_file(as_path(f))}
   line:=step
   ?str_find(step,"none\t")==0{line=str_join([str_int(len(steps(j))+1),step],"\t")}
-  w:=atomic(f,str_join([old,line,"\n"],""))
-  ^0
+  ^atomic(f,str_join([old,line,"\n"],""))
 }
 /// a path that the journal kept: the program wrote it there before, as the path of a step
 f/kept_path(p:Tn[S])>V[S,path]{

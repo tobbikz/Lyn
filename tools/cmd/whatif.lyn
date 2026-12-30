@@ -7,26 +7,31 @@ i/whatif
 /// FN.NAME when more than one function gives it), and shows before and after for each result that moved: each line of what it
 /// prints, each file it would write, and how it ends. Neither run acts: both are copies whose main begins with confine.hold().
 /// A result that already changes between two runs of the same copy is unstable, not moved. FILE and its data do not change.
-/// --ms is the time of each run (60000). docs/WHATIF.md
-f/main()>U/io,fs{
+/// --ms is the time of each run (60000), and only before FILE. docs/WHATIF.md
+f/as_path(p:Tn[S])>V[S,path]{
+  assert(p!="" and str_contains(p,"\n")==false and str_contains(p,"\t")==false)
+  ^p
+}
+f/main()>U/io,fs,ffi{
   r:=0
   a:=args()
   ms:=60000
-  rest:=[]
   i:=0
+  ?len(a)>0 and get(a,0)=="--ms"{
+    ?len(a)<2{r=sys.fail("whatif: --ms N")}
+    ms=whole(get(a,1))
+    ?ms<1{r=sys.fail("whatif: --ms N, N at least 1")}
+    i=2
+  }
+  rest:=[]
   @i<len(a){
-    ?get(a,i)=="--ms"{
-      ?i+1>=len(a){r=sys.fail("whatif: --ms N")}
-      ms=whole(get(a,i+1))
-      ?ms<1{r=sys.fail("whatif: --ms N, N at least 1")}
-      i=i+2
-    }:{
-      rest=push(rest,get(a,i))
-      i=i+1
-    }
+    rest=push(rest,get(a,i))
+    i=i+1
   }
   ?len(rest)<2 or str_contains(get(rest,1),"=")==false{r=sys.fail("whatif: [--ms N] FILE NAME=VALUE [ARG..]")}
   file:=get(rest,0)
+  ?sys.there(file)==false{r=sys.fail(str_concat("whatif: there is no ",file))}
+  file=sys.full(file)
   eq:=str_find(get(rest,1),"=")
   who:=str_slice(get(rest,1),0,eq)
   value:=str_slice(get(rest,1),eq+1,str_len(get(rest,1)))
@@ -36,8 +41,10 @@ f/main()>U/io,fs{
     more=push(more,get(rest,i))
     i=i+1
   }
-  ?sys.there(file)==false{r=sys.fail(str_concat("whatif: there is no ",file))}
-  text:=read_file(file)
+  dir:=sys.folder(file)
+  ?sys.there(sys.join(dir,"confine.lyn")){r=sys.fail(str_join(["whatif: ",dir," has confine.lyn: that name is of std, and a local one would take its place"],""))}
+  ?sys.there(sys.join(dir,"whatif.lyn")){r=sys.fail(str_join(["whatif: ",dir," has whatif.lyn: that name is of std, and a local one would take its place"],""))}
+  text:=read_file(as_path(file))
   fns:=source.functions(text)
   fname:=""
   name:=who
@@ -53,7 +60,7 @@ f/main()>U/io,fs{
     cl:=source.code(raw)
     o:=source.owner(fns,ln+1)
     %x~source.assigned(cl){
-      ?get(str_split(x,"\t"),0)==name and (str_contains(cl,str_concat(name,":=")) and (fname=="" or fname==o)){
+      ?get(str_split(x,"\t"),0)==name and (fname=="" or fname==o){
         ?source.has(places,str_int(ln))==false{
           places=push(places,str_int(ln))
           owners=push(owners,o)
@@ -76,32 +83,44 @@ f/main()>U/io,fs{
   at:=whole(get(places,0))
   raw:=get(lines,at)
   cl:=source.code(raw)
-  k:=str_find(cl,str_concat(name,":="))
+  k:=find_assign(cl,name)
+  ?k<0{r=sys.fail(str_join(["whatif: no line of ",file," gives ",who," a value with ",name,":="],""))}
   old:=""
   %x~source.assigned(cl){?get(str_split(x,"\t"),0)==name{old=get(str_split(x,"\t"),1)}}
-  from:=k+str_len(name)+2
+  from:=k
+  @from<str_len(cl) and str_slice(cl,from,from+1)!="="{from=from+1}
+  from=from+1
   @str_slice(cl,from,from+1)==" "{from=from+1}
   upto:=from+str_len(old)
   was:=str_slice(raw,from,upto)
   changed:=str_join([str_slice(raw,0,from),value,str_slice(raw,upto,str_len(raw))],"")
   after_text:=str_join(swap_line(lines,at,changed),"\n")
-  box:=sys.own_tmp("lyn_whatif")
-  k=sys.mkdir(box)
+  box:=fresh("lyn_whatif")
   b1:=sys.join(box,"before")
   b2:=sys.join(box,"after")
-  %d~[b1,b2]{
-    k=sys.mkdir(d)
-    %x~sys.names_in(d){?str_contains(x,".lyn"){g:=sys.unlink(sys.below(d,x))}}
+  %d~[b1,b2]{k=sys.mkdir(d)}
+  c1:=sys.below(as_path(b1),sys.base(file))
+  c2:=sys.below(as_path(b2),sys.base(file))
+  w1:=whatif.watched(text,true)
+  w2:=whatif.watched(after_text,true)
+  ?whatif.has_hold(w1)==false or whatif.has_hold(w2)==false{
+    gone:=sys.remove_tree(as_path(box))
+    r=sys.fail("whatif: confine.hold() was not inserted in main: nothing runs")
   }
-  c1:=sys.below(b1,sys.base(file))
-  c2:=sys.below(b2,sys.base(file))
-  w:=write_file(c1,whatif.watched(text,true))
-  w=write_file(c2,whatif.watched(after_text,true))
-  m1:=beside(folder_of(file),text,b1,[])
-  m2:=beside(folder_of(file),text,b2,[])
+  w:=write_file(c1,w1)
+  w=write_file(c2,w2)
+  m1:=beside(as_path(dir),text,b1,[])
+  m2:=beside(as_path(dir),text,b2,[])
+  p1:=put_std(b1)
+  p2:=put_std(b2)
+  ?same_std(b1)==false or same_std(b2)==false{
+    gone:=sys.remove_tree(as_path(box))
+    r=sys.fail("whatif: the copy of confine.lyn is not the one of std: nothing runs")
+  }
   lyn:=sys.full("/proc/self/exe")
   check:=proc.run([lyn,"--check",c2],[],"",60000)
   ?get(check,0)!="0"{
+    gone:=sys.remove_tree(as_path(box))
     r=sys.line(str_join(["whatif: ",value," does not fit where ",was," is: ",str_replace(last_line(get(check,1)),c2,file)],""))
     exit(1)
   }
@@ -111,10 +130,17 @@ f/main()>U/io,fs{
   two:=proc.run(join([lyn,c2],more),[],"",ms)
   twob:=proc.run(join([lyn,c2],more),[],"",ms)
   ?get(one,0)=="124" or get(oneb,0)=="124" or get(two,0)=="124" or get(twob,0)=="124"{
+    gone:=sys.remove_tree(as_path(box))
     r=sys.fail(str_join(["whatif: a run went past ",str_int(ms)," ms"],""))
   }
   ?get(one,0)=="125" or get(two,0)=="125"{
+    gone:=sys.remove_tree(as_path(box))
     r=sys.fail("whatif: the kernel refused the filter: nothing ran")
+  }
+  ?get(one,0)!="0" or get(oneb,0)!="0"{
+    gone:=sys.remove_tree(as_path(box))
+    r=sys.line(str_join(["whatif: the run as it is ended with ",get(one,0),": ",last_line(get(one,1))],""))
+    exit(1)
   }
   x1:=apart(str_replace(get(one,1),c1,file))
   x1b:=apart(str_replace(get(oneb,1),c1,file))
@@ -164,7 +190,7 @@ f/main()>U/io,fs{
       unstable=unstable+1
     }:{
       ?v1!=v2{
-        r=sys.line(str_join(["moved: ",p,": before ",show(v1)," / after ",show(v2)],""))
+        r=sys.line(str_join(["moved: ",p,": before ",show(v1)," / after ",show(v2),diff_at(v1,v2)],""))
         moved=moved+1
       }:{same=same+1}
     }
@@ -180,8 +206,67 @@ f/main()>U/io,fs{
   }
   ?moved==0 and unstable==0{r=sys.line("nothing moved")}
   r=sys.line(str_join([str_int(moved)," results moved, ",str_int(same)," did not, ",str_int(unstable)," unstable"],""))
-  ?read_file(file)!=text{r=sys.fail(str_concat("whatif: the file changed while it ran: ",file))}
+  ?read_file(as_path(file))!=text{
+    gone:=sys.remove_tree(as_path(box))
+    r=sys.fail(str_concat("whatif: the file changed while it ran: ",file))
+  }
   r=sys.line(str_join(["neither run wrote, sent or started anything (confine); ",file," is as it was"],""))
+  gone:=sys.remove_tree(as_path(box))
+}
+f/fresh(name:S)>S/io,ffi{
+  d:=str_join(["/tmp/",name,"_",str_int(sys.pid()),"_",str_int(now_ms())],"_")
+  k:=ffi_call(ffi_sym(0,"mkdir"),[d,448])
+  ?sys.is_dir(d)==false{
+    r:=sys.fail(str_concat("whatif: cannot make ",d))
+  }
+  ^d
+}
+f/put_std(box:S)>I/io,fs{
+  root:=env_get("LYN_ROOT")
+  ?root==""{root=sys.folder(sys.full("/proc/self/exe"))}
+  %n~["confine.lyn","whatif.lyn"]{
+    src:=sys.join(sys.join(root,"std"),n)
+    ?sys.there(src){w:=write_file(sys.below(as_path(box),n),read_file(as_path(src)))}
+  }
+  ^0
+}
+f/same_std(box:S)>B/io,fs{
+  root:=env_get("LYN_ROOT")
+  ?root==""{root=sys.folder(sys.full("/proc/self/exe"))}
+  %n~["confine.lyn","whatif.lyn"]{
+    src:=sys.join(sys.join(root,"std"),n)
+    here:=sys.join(box,n)
+    ?sys.there(src)==false or sys.there(here)==false{^false}
+    ?read_file(as_path(src))!=read_file(as_path(here)){^false}
+  }
+  ^true
+}
+f/find_assign(cl:S,name:S)>I{
+  n:=str_len(cl)
+  i:=0
+  @i<n{
+    ?str_slice(cl,i,i+str_len(name))==name{
+      before:=true
+      ?i>0 and source.letter(str_slice(cl,i-1,i)){before=false}
+      j:=i+str_len(name)
+      @j<n and str_slice(cl,j,j+1)==" "{j=j+1}
+      ?before and (str_slice(cl,j,j+2)==":=" or (str_slice(cl,j,j+1)=="=" and str_slice(cl,j+1,j+2)!="=")){^i}
+    }
+    i=i+1
+  }
+  ^0-1
+}
+f/diff_at(a:S,b:S)>S{
+  ?str_len(a)<=80 and str_len(b)<=80{^""}
+  n:=str_len(a)
+  ?str_len(b)<n{n=str_len(b)}
+  i:=0
+  @i<n{
+    ?str_slice(a,i,i+1)!=str_slice(b,i,i+1){^str_join([" (they differ at byte ",str_int(i),")"],"")}
+    i=i+1
+  }
+  ?str_len(a)!=str_len(b){^str_join([" (they differ at byte ",str_int(n),")"],"")}
+  ^""
 }
 f/nth(xs:L[S],i:I)>S{
   ?i<len(xs){^get(xs,i)}
@@ -215,22 +300,20 @@ f/beside(dir:V[S,path],text:S,box:S,done:L[S])>L[S]/io,fs{
     t:=str_trim(line)
     ?str_find(t,"i/")==0{
       name:=str_concat(str_slice(t,2,str_len(t)),".lyn")
-      m:=sys.below(dir,name)
-      seen:=false
-      %x~out{?x==name{seen=true}}
-      ?seen==false and sys.there(m){
-        out=push(out,name)
-        mt:=read_file(m)
-        w:=write_file(sys.below(box,name),whatif.watched(mt,false))
-        out=beside(dir,mt,box,out)
+      ?name!="confine.lyn" and name!="whatif.lyn"{
+        m:=sys.below(dir,name)
+        seen:=false
+        %x~out{?x==name{seen=true}}
+        ?seen==false and sys.there(m){
+          out=push(out,name)
+          mt:=read_file(m)
+          w:=write_file(sys.below(as_path(box),name),whatif.watched(mt,false))
+          out=beside(dir,mt,box,out)
+        }
       }
     }
   }
   ^out
-}
-f/folder_of(file:Tn[S])>V[S,path]{
-  assert(str_contains(str_concat("/",file),"/../")==false and str_contains(file,"\n")==false)
-  ^sys.folder(file)
 }
 f/apart(s:S)>L[S]{
   m:=str_concat("\n",whatif.mark())

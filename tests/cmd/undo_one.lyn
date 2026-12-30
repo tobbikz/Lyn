@@ -1,18 +1,16 @@
-// expect: ok
+// expect: undo: files and mode 384 come back; a missing backup stays and the step is kept
+// expect: undo: an approval is used once; a write without a journal is refused
 // limit: 60
-// #1063: after a failure half way, what was done is undone, and what stayed is said; an action without its undo only runs when a
-// person approved it, and the approval says that it has no undo. Permissions come back. lyn undo run rolls back when the program
-// fails. A crash during back leaves the journal, and the next back continues.
+// #1063: after a failure half way, what was done is undone, and what stayed is said. Paths in the journal are absolute.
+// A missing .before, a failed unlink or chmod reports stayed. An approval is used once. undo.approve is not of the module.
 m/undo_one
 i/proc
 i/sys
 f/main()>U/io,fs,ffi{
   lyn:=sys.full("/proc/self/exe")
-  d:=sys.own_tmp("lyn_undo_one")
+  d:=sys.own_tmp(str_join(["lyn_undo_one_",str_int(sys.pid()),"_",str_int(now_ms())],""))
   k:=sys.mkdir(d)
   j:=sys.join(d,"journal")
-  k=sys.mkdir(j)
-  %x~[d,j]{%old~sys.names_in(x){?sys.is_dir(sys.below(x,old))==false{g:=sys.unlink(sys.below(x,old))}}}
   a:=sys.join(d,"a.txt")
   b:=sys.join(d,"b.txt")
   w:=write_file(a,"old a")
@@ -24,6 +22,10 @@ f/main()>U/io,fs,ffi{
   %want~["can be undone: undo.write at main:6","marked without undo: \"send the invoice\" at main:8: it only runs when a person approved it, and the approval says that it has no undo","no undo: write_file at other:16: it does not keep what was there","no undo: http_get at other:17: what goes out cannot be called back; put it in undo.none","2 of them without undo and not marked"]{
     ?str_contains(plan,want)==false{bad=say(str_concat("plan: ",want),plan)}
   }
+  unk:=sys.join(d,"unk.lyn")
+  w=write_file(unk,"m/unk\nf/main()>U/io,fs{\n  mystery()\n}\nf/mystery()>U/fs{\n  w:=write_file(\"x\",\"y\")\n}\n")
+  up:=get(proc.run([lyn,"undo","plan",unk],[],"",30000),1)
+  ?str_contains(up,"nothing in it acts"){bad=say("plan claimed nothing acts",up)}
   one:=proc.run([lyn,job],[],"",30000)
   ?get(one,0)!="2" or str_contains(get(one,1),"no undo: send the invoice: a person approves it before it runs")==false{bad=say("without approval",get(one,1))}
   back:=get(proc.run([lyn,"undo","back",j],[],"",30000),1)
@@ -37,14 +39,14 @@ f/main()>U/io,fs,ffi{
   ?str_contains(shown,"3: send the invoice (no undo; approved by Ana)")==false{bad=say("show",shown)}
   three:=proc.run([lyn,job],[],"",30000)
   ?get(three,0)!="1" or str_contains(get(three,1),"has an action that did not end")==false{bad=say("start again",get(three,1))}
-  /// a crash during rollback: restore one step, leave the journal, then back again
-  ss:=read_file(sys.join(j,"steps"))
   undone:=get(proc.run([lyn,"undo","back",j],[],"",30000),1)
   %want~[str_join(["undone: write ",b,": it was not there, and it is not now"],""),"stayed: send the invoice (no undo; approved by Ana)",str_join(["undone: write ",a,": it has what it had before"],"")]{
     ?str_contains(undone,want)==false{bad=say(str_concat("back: ",want),undone)}
   }
   ?read_file(a)!="old a" or sys.there(b){bad=say("the files are not as they were",undone)}
-  /// erase keeps the mode; back puts the file and 384 again
+  four:=proc.run([lyn,job],[],"",30000)
+  ?get(four,0)!="2" or str_contains(get(four,1),"a person approves it before it runs")==false{bad=say("approval used twice",get(four,1))}
+  back2:=get(proc.run([lyn,"undo","back",j],[],"",30000),1)
   er:=sys.join(d,"erase.lyn")
   w=write_file(a,"old a")
   ch=ffi_call(ffi_sym(0,"chmod"),[a,384])
@@ -55,7 +57,6 @@ f/main()>U/io,fs,ffi{
   ?read_file(a)!="old a"{bad=say("erase back",eback)}
   ?get(sys.look(a,false),3)!=384{bad=say("permissions after erase back",str_int(get(sys.look(a,false),3)))}
   ?str_contains(get(proc.run([lyn,"undo","show",j],[],"",30000),1),"no action that did not end")==false{bad=say("the journal is not empty","")}
-  /// automatic undo when the program fails
   w=write_file(a,"old a")
   ch=ffi_call(ffi_sym(0,"chmod"),[a,384])
   auto:=sys.join(d,"auto.lyn")
@@ -64,7 +65,6 @@ f/main()>U/io,fs,ffi{
   ?str_contains(get(run,1),"E_FS")==false{bad=say("undo run did not run the program",get(run,1))}
   ?get(run,0)=="0" or read_file(a)!="old a"{bad=say("undo run did not roll back",get(run,1))}
   ?get(sys.look(a,false),3)!=384{bad=say("undo run lost permissions",str_int(get(sys.look(a,false),3)))}
-  /// crash during back: one step left, rolling set, mode 420 now; back restores content and 384
   w=write_file(a,"mid a")
   ch=ffi_call(ffi_sym(0,"chmod"),[a,420])
   k=sys.mkdir(j)
@@ -75,7 +75,57 @@ f/main()>U/io,fs,ffi{
   again:=get(proc.run([lyn,"undo","back",j],[],"",30000),1)
   ?read_file(a)!="old a"{bad=say("back after a crash",again)}
   ?get(sys.look(a,false),3)!=384{bad=say("permissions after crash back",str_int(get(sys.look(a,false),3)))}
-  ?bad==0{print("ok")}
+  w=write_file(a,"keep me")
+  miss:=sys.join(d,"miss")
+  k=sys.mkdir(miss)
+  w=write_file(sys.join(miss,"steps"),str_join(["1\twrite\t",a,"\t1\n"],""))
+  mb:=get(proc.run([lyn,"undo","back",miss],[],"",30000),1)
+  ?str_contains(mb,"stayed:")==false or str_contains(mb,"the backup is missing")==false{bad=say("missing backup",mb)}
+  ?read_file(a)!="keep me"{bad=say("missing backup emptied the file",mb)}
+  ?sys.there(sys.join(miss,"steps"))==false or str_contains(read_file(sys.join(miss,"steps")),"write")==false{bad=say("missing backup dropped the step",mb)}
+  noj:=sys.join(d,"noj.lyn")
+  w=write_file(noj,str_join(["m/noj\ni/undo\nf/main()>U/io,fs{\n  w:=undo.write(\"",j,"\",\"",a,"\",\"x\")\n}\n"],""))
+  nj:=proc.run([lyn,noj],[],"",30000)
+  ?get(nj,0)=="0" or str_contains(get(nj,1),"journal is not started")==false{bad=say("write without journal",get(nj,1))}
+  dirp:=sys.join(d,"folder")
+  k=sys.mkdir(dirp)
+  dj:=sys.join(d,"dj.lyn")
+  w=write_file(dj,str_join(["m/dj\ni/undo\nf/main()>U/io,fs{\n  j:=\"",j,"\"\n  #undo.start(j){Err(e)>{print(e) exit(1)} Ok(s)>{s=s}}\n  w:=undo.write(j,\"",dirp,"\",\"x\")\n}\n"],""))
+  djr:=proc.run([lyn,dj],[],"",30000)
+  ?get(djr,0)=="0" or str_contains(get(djr,1),"folder")==false{bad=say("write of a folder",get(djr,1))}
+  bk:=proc.run([lyn,"undo","back",j],[],"",30000)
+  bin:=sys.join(d,"bin.dat")
+  buf:=ffi_mem(4)
+  r:=ffi_put(buf,0,1,65)
+  r=ffi_put(buf,1,1,0)
+  r=ffi_put(buf,2,1,66)
+  r=ffi_put(buf,3,1,10)
+  fd:=sys.create(bin,384)
+  r=sys.write(fd,buf,4)
+  r=sys.close(fd)
+  bj:=sys.join(d,"bj.lyn")
+  w=write_file(bj,str_join(["m/bj\ni/undo\ni/sys\nf/main()>U/io,fs,ffi{\n  j:=\"",j,"\"\n  #undo.start(j){Err(e)>{print(e) exit(1)} Ok(s)>{s=s}}\n  w:=undo.write(j,\"",bin,"\",\"new\")\n  back:=undo.back(j)\n  all:=sys.all(\"",bin,"\")\n  print(str_int(get(all,1)))\n  print(str_int(ffi_get(get(all,0),1,1)))\n}\n"],""))
+  bg:=get(proc.run([lyn,bj],[],"",30000),1)
+  ?bg!="4\n0\n"{bad=say("binary restore",bg)}
+  badn:=proc.run([lyn,"undo","approve",j,"","--by","Ana"],[],"",30000)
+  ?get(badn,0)=="0"{bad=say("empty name",get(badn,1))}
+  tab:=proc.run([lyn,"undo","approve",j,"a\tb","--by","Ana"],[],"",30000)
+  ?get(tab,0)=="0"{bad=say("tab in name",get(tab,1))}
+  rn:=sys.join(d,"rn.lyn")
+  from:=sys.join(d,"from.txt")
+  to:=sys.join(d,"to.txt")
+  w=write_file(from,"moved")
+  w=write_file(rn,str_join(["m/rn\ni/undo\nf/main()>U/io,fs{\n  j:=\"",j,"\"\n  #undo.start(j){Err(e)>{print(e) exit(1)} Ok(s)>{s=s}}\n  g:=undo.rename(j,\"",from,"\",\"",to,"\")\n  m:=undo.mkdir(j,\"",d,"/made\")\n  back:=undo.back(j)\n  %x~back{print(x)}\n}\n"],""))
+  rg:=get(proc.run([lyn,rn],[],"",30000),1)
+  ?sys.there(from)==false or sys.there(to) or sys.there(sys.join(d,"made")){bad=say("rename mkdir back",rg)}
+  rel:=sys.join(d,"rel.lyn")
+  w=write_file(a,"old a")
+  w=write_file(rel,str_join(["m/rel\ni/undo\nf/main()>U/io,fs{\n  j:=\"",j,"\"\n  #undo.start(j){Err(e)>{print(e) exit(1)} Ok(s)>{s=s}}\n  w:=undo.write(j,\"",str_join([d,"/../",sys.base(d),"/a.txt"],""),"\",\"rel a\")\n  k:=undo.done(j)\n}\n"],""))
+  ?get(proc.run([lyn,rel],[],"",30000),0)!="0" or read_file(a)!="rel a"{bad=say("../ write","")}
+  ?bad==0{
+    print("undo: files and mode 384 come back; a missing backup stays and the step is kept")
+    print("undo: an approval is used once; a write without a journal is refused")
+  }
   ?bad!=0{exit(1)}
 }
 f/say(what:S,got:S)>I/io{

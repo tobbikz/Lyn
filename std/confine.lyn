@@ -1,21 +1,25 @@
 m/confine
 i/sys
 /// A process that may read and print, and may not write files, use the network, or start another process (docs/WHATIF.md).
-/// The filter is an allow list of Linux x86-64 system calls, built here and given to the kernel with prctl. A call that is
-/// not on the list gets EPERM. open and openat may only read. clone may only make a thread of this process. ioctl is refused.
-/// Inherited descriptors that are files on disk and were open to write are opened again to read only, or closed. A memfd stays.
-/// Numbers of the calls: /usr/include/asm/unistd_64.h. If the kernel does not take the filter, hold ends the process with 125.
+/// The filter is an allow list of Linux x86-64 system calls, built here and given to the kernel with seccomp and TSYNC, so every
+/// thread of the process takes it. A call that is not on the list gets EPERM. open and openat may only read. clone may only make a
+/// thread of this process. ioctl is refused. write and writev may only go to descriptors 1, 2 and 3. prlimit64 only of this process
+/// (pid 0). fcntl and prctl only harmless commands. Descriptors from 4 up are closed. Descriptor 3 is a memfd of this process, for a
+/// log of what a watched copy would have written. Numbers of the calls: /usr/include/asm/unistd_64.h. If the kernel does not take
+/// the filter, hold ends the process with 125. After the filter is in, unlink of a name that is not there must fail with EPERM: that
+/// is the check that the filter holds.
 
 f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
 f/ci(n:S,a:L)>I/io,ffi{^ffi_int(ffi_sym(0,n),a)}
+f/errno()>I/io,ffi{^ffi_get(c("__errno_location",[]),0,4)}
 
 /// BPF: ld [k], jeq k, jset k, ret k. jt and jf are jumps from the next instruction
 f/ins(code:I,jt:I,jf:I,k:I)>L[I]{^[code,jt,jf,k]}
 
 /// the calls that a program of Lyn needs after it has started: reading, memory, time, its own process. Not write of a file,
-/// not a socket, not another process. ioctl is not here
+/// not a socket, not another process. ioctl is not here. write, writev, fcntl, prctl and prlimit64 are checked apart. 221 is not here
 f/allowed()>L[I]{
-  ^[0,1,3,4,5,6,7,8,9,10,11,12,13,14,15,17,19,20,21,24,25,26,27,28,32,33,35,39,60,63,72,78,79,89,96,97,98,99,100,102,104,107,108,110,127,128,130,131,157,158,186,201,202,204,217,218,219,221,228,229,230,231,262,267,269,270,271,273,274,302,309,318,319,332,334,436,439]
+  ^[0,3,4,5,6,7,8,9,10,11,12,13,14,15,17,19,21,24,25,26,27,28,32,33,35,39,60,63,78,79,89,96,97,98,99,100,102,104,107,108,110,127,128,130,131,158,186,201,202,204,217,218,219,228,229,230,231,262,267,269,270,271,273,274,309,318,319,332,334,436,439]
 }
 
 f/has_nr(xs:L[I],n:I)>B{
@@ -33,7 +37,25 @@ f/put_ins(at:I,i:I,row:L[I])>I/io{
   ^0
 }
 
-/// the filter: only x86-64, no x32, open and openat only to read, clone only a thread, then the allow list
+/// if nr is n: load the 32-bit argument at off, allow when it is one of ok, else EPERM. Then the next check
+f/when_arg(rows:L[L[I]],n:I,off:I,ok:L[I],errno:I,allow:I)>L[L[I]]{
+  out:=rows
+  skip:=3+len(ok)
+  out=push(out,ins(32,0,0,0))
+  out=push(out,ins(21,0,skip,n))
+  out=push(out,ins(32,0,0,off))
+  i:=0
+  @i<len(ok){
+    left:=len(ok)-i
+    out=push(out,ins(21,left,0,get(ok,i)))
+    i=i+1
+  }
+  out=push(out,ins(6,0,0,errno))
+  out=push(out,ins(6,0,0,allow))
+  ^out
+}
+
+/// the filter: only x86-64, no x32, open and openat only to read, clone only a thread, write only to 1, 2 and 3, then the allow list
 .f/filter()>L{
   allow:=2147418112
   errno:=327681
@@ -68,6 +90,15 @@ f/put_ins(at:I,i:I,row:L[I])>I/io{
   rows=push(rows,ins(69,1,0,65536))
   rows=push(rows,ins(6,0,0,errno))
   rows=push(rows,ins(6,0,0,allow))
+  /// write and writev: fd in args[0], offset 16. 1 stdout, 2 stderr, 3 the private memfd
+  rows=when_arg(rows,1,16,[1,2,3],errno,allow)
+  rows=when_arg(rows,20,16,[1,2,3],errno,allow)
+  /// prlimit64: pid in args[0] must be 0 (this process)
+  rows=when_arg(rows,302,16,[0],errno,allow)
+  /// fcntl: cmd in args[1], offset 24. GETFD SETFD GETFL SETFL GETLK DUPFD DUPFD_CLOEXEC
+  rows=when_arg(rows,72,24,[0,1,2,3,5,1030],errno,allow)
+  /// prctl: option in args[0]. GET_SECCOMP GET_NO_NEW_PRIVS GET_NAME GET_DUMPABLE
+  rows=when_arg(rows,157,16,[21,39,16,3],errno,allow)
   %n~allowed(){
     rows=push(rows,ins(32,0,0,0))
     rows=push(rows,ins(21,0,1,n))
@@ -77,49 +108,30 @@ f/put_ins(at:I,i:I,row:L[I])>I/io{
   ^rows
 }
 
-/// a descriptor that is a file on disk, open to write: open it again to read, or close it. A memfd stays
+/// descriptor 3 is a memfd of this process; every other descriptor from 3 up is closed first, so an inherited file is not fd 3
 f/tame_fds()>I/io{
-  fd:=3
-  @fd<1024{
-    b:=ffi_mem(256)
-    k:=ci("fstat",[fd,b])
-    ?k==0{
-      m:=ffi_get(b,24,4)
-      ?m<0{m=m+4294967296}
-      kind:=m/4096
-      ?kind==8{
-        flags:=ci("fcntl",[fd,3,0])
-        acc:=flags-flags/4*4
-        ?acc!=0{
-          path:=str_concat("/proc/self/fd/",str_int(fd))
-          buf:=ffi_mem(4100)
-          n:=c("readlink",[path,buf,4096])
-          memfd:=false
-          ?n>0{
-            r:=ffi_put(buf,n,1,0)
-            name:=ffi_str(buf)
-            ?str_find(name,"/memfd:")==0 or str_find(name,"memfd:")==0{memfd=true}
-          }
-          ?memfd==false{
-            neu:=ci("open",[path,0])
-            ?neu>=0{
-              ?neu!=fd{
-                d:=ci("dup2",[neu,fd])
-                c2:=ci("close",[neu])
-              }
-            }:{c3:=ci("close",[fd])}
-          }
-          freed:=ffi_free(buf)
-        }
-      }
+  n:=3
+  @n<1024{
+    c4:=ci("close",[n])
+    n=n+1
+  }
+  fd:=ci("memfd_create",["lyn_confine",0])
+  ?fd>=0{
+    ?fd!=3{
+      d:=ci("dup2",[fd,3])
+      c2:=ci("close",[fd])
     }
-    gone:=ffi_free(b)
-    fd=fd+1
   }
   ^0
 }
 
-/// install the filter. 0 when it holds; otherwise the process ends with 125
+/// true when unlink of a name that is not there is refused with EPERM: the filter holds
+f/holds()>B/io,ffi{
+  k:=ci("unlink",["/tmp/lyn_confine_self_no_such"])
+  ^k<0 and errno()==1
+}
+
+/// install the filter on every thread. 0 when it holds; otherwise the process ends with 125
 .f/hold()>I/io,ffi{
   t:=tame_fds()
   rows:=filter()
@@ -138,12 +150,14 @@ f/tame_fds()>I/io{
     e:=sys.say("confine: the kernel refused no_new_privs: nothing runs")
     exit(125)
   }
-  sc:=c("prctl",[22,2,pack,0,0])
-  ?sc!=0{
-    sc=c("syscall",[317,1,0,pack])
-  }
+  /// seccomp(SET_MODE_FILTER, TSYNC, pack): TSYNC is 1. No fallback without TSYNC
+  sc:=c("syscall",[317,1,1,pack])
   ?sc!=0{
     e:=sys.say("confine: the kernel refused the filter: nothing runs")
+    exit(125)
+  }
+  ?holds()==false{
+    e:=sys.say("confine: the filter is not in this process: nothing runs")
     exit(125)
   }
   ^0
@@ -154,3 +168,6 @@ f/tame_fds()>I/io{
   fd:=ci("open",["/tmp/lyn_confine_probe_should_not_exist",577,384])
   ^fd<0
 }
+
+/// the private descriptor that hold keeps
+.f/log_fd()>I{^3}

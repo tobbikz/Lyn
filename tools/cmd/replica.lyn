@@ -1,9 +1,10 @@
+/// replica save PROGRAM OUT [DATA...] | replica check OUT   one file with the program, its modules (std too), its data, the version and hash of Lyn and the result; check runs it again and compares. Time and network are forbidden, chance only with a seed
 m/replica
 i/sys
 i/proc
 i/hash
 i/source
-/// replica save PROGRAM OUT [DATA...] | replica check OUT   one file with the program, its modules (std too), its data, the version and hash of Lyn and the result; check runs it again and compares. Time and network are forbidden, chance only with a seed
+i/confine
 f/main()>U/io,fs,ffi{
   r:=0
   a:=args()
@@ -28,23 +29,92 @@ f/rest(a:L[S],n:I)>L[S]{
   assert(p!="" and str_contains(p,"\n")==false)
   ^p
 }
-/// the modules the program takes with i/, theirs, and those of std and of src/lang
+f/lyn_root()>S/io,fs{
+  r:=env_get("LYN_ROOT")
+  ?r!=""{^r}
+  d:=sys.folder(sys.full("/proc/self/exe"))
+  i:=0
+  @i<8{
+    ?sys.there(sys.join(sys.join(d,"std"),"sys.lyn")){^d}
+    up:=sys.folder(d)
+    ?up==d{^""}
+    d=up
+    i=i+1
+  }
+  ^""
+}
+f/fresh(name:S)>S/io,ffi{
+  d:=str_join(["/tmp/",name,"_",str_int(sys.pid()),"_",str_int(now_ms())],"_")
+  k:=ffi_call(ffi_sym(0,"mkdir"),[d,448])
+  ^d
+}
+/// names the program and the modules it reaches; unused i/ is left out
 f/modules(path:S,acc:L[S])>L[S]/io,fs{
   out:=acc
   ?str_len(path)<4 or str_slice(path,str_len(path)-4,str_len(path))!=".lyn"{^out}
   text:=read_file(as_path(path))
+  calls:=reached_calls(text)
   %line~str_split(text,"\n"){
     t:=str_trim(line)
     ?str_find(t,"i/")==0{
       name:=str_slice(t,2,str_len(t))
-      m:=resolve(path,name)
-      seen:=false
-      %x~out{?x==m{seen=true}}
-      ?m!="" and seen==false and sys.there(as_path(m)){
-        out=push(out,m)
-        out=modules(as_path(m),out)
+      used:=false
+      %c~calls{?str_find(c,str_concat(name,"."))==0{used=true}}
+      ?name=="sys" or used{
+        m:=resolve(path,name)
+        seen:=false
+        %x~out{?x==m{seen=true}}
+        ?m!="" and seen==false and sys.there(as_path(m)){
+          out=push(out,m)
+          out=modules(as_path(m),out)
+        }
+        ?m=="" and (name=="sys" or used){
+          e:=sys.fail(str_concat("replica: cannot find the module ",name))
+        }
       }
     }
+  }
+  ^out
+}
+f/reached_calls(text:S)>L[S]{
+  out:=[]
+  fns:=source.functions(text)
+  g:=source.graph(text)
+  todo:=["main"]
+  seen:=[]
+  @len(todo)>0{
+    cur:=get(todo,0)
+    todo=drop1(todo)
+    ?source.has(seen,cur)==false{
+      seen=push(seen,cur)
+      %row~g{
+        p:=str_split(row,"\t")
+        ?get(p,0)==cur and len(p)>1{
+          %n~str_split(get(p,1),","){
+            ?n!="" and source.has(seen,n)==false{todo=push(todo,n)}
+          }
+        }
+      }
+      f:=source.find(fns,cur)
+      ?f!=""{
+        body:=source.text_of(text,f)
+        %raw~str_split(body,"\n"){
+          %c~source.calls(source.code(raw)){
+            n:=source.call_name(c)
+            ?source.has(out,n)==false{out=push(out,n)}
+          }
+        }
+      }
+    }
+  }
+  ^out
+}
+f/drop1(xs:L[S])>L[S]{
+  out:=[]
+  i:=1
+  @i<len(xs){
+    out=push(out,get(xs,i))
+    i=i+1
   }
   ^out
 }
@@ -52,15 +122,14 @@ f/resolve(here:S,name:S)>S/io,fs{
   ?str_contains(name,"/") or str_contains(name,"."){^""}
   beside:=sys.join(sys.folder(here),str_concat(name,".lyn"))
   ?sys.there(beside){^beside}
-  root:=env_get("LYN_ROOT")
-  ?root==""{root=sys.folder(sys.full("/proc/self/exe"))}
+  root:=lyn_root()
+  ?root==""{^""}
   std:=sys.join(sys.join(root,"std"),str_concat(name,".lyn"))
   ?sys.there(std){^std}
   lang:=sys.join(sys.join(sys.join(root,"src"),"lang"),str_concat(name,".lyn"))
   ?sys.there(lang){^lang}
   ^""
 }
-/// the code of the line that can call: a head keeps only what comes after its {
 f/scan_of(line:S)>S{
   cl:=source.code(line)
   t:=str_trim(cl)
@@ -71,59 +140,136 @@ f/scan_of(line:S)>S{
   }
   ^cl
 }
+f/in_comment(line:S,w:S)>B{
+  c:=source.code(line)
+  ?str_contains(c,w){^false}
+  ^str_contains(line,w)
+}
 /// "" or what makes the result another one on another day or computer
-f/forbidden(name:S,text:S)>S{
+f/forbidden(name:S,text:S,calls:L[S])>S/io,fs{
   n:=0
-  seed:=str_contains(text,"random_seed(")
+  seed:=false
+  %line~str_split(text,"\n"){
+    ?str_contains(source.code(line),"random_seed("){seed=true}
+  }
+  std:=str_contains(name,"/")==false and is_std(name)
   %line~str_split(text,"\n"){
     n=n+1
     code:=scan_of(line)
-    ?code!=""{
+    raw:=line
+    ?code!="" or str_contains(raw,"c(\""){
       where:=str_join([name,":",str_int(n),": "],"")
-      %w~["now_ms(","sys.now(","sleep_ms(","sys.sleep_ms("]{?str_contains(code,w){^str_join([where,"time is forbidden: ",w],"")}}
+      %w~["now_ms(","sys.now(","sleep_ms(","sys.sleep_ms(","env_get(","sys.environment(","sys.cwd(","sys.pid(","args(","sys.lines(","read_file(\"-\")","sys.all(\"-\")","sys.open(\"-\")"]{
+        ?str_contains(code,w){^str_join([where,"this is forbidden in a replica: ",w],"")}
+      }
+      ?str_contains(raw,"/dev/stdin") and in_comment(raw,"/dev/stdin")==false{^str_join([where,"this is forbidden in a replica: /dev/stdin"],"")}
+      ?str_contains(code,"hostname") or str_contains(raw,"/etc/hostname"){^str_join([where,"the hostname is forbidden"],"")}
+      ?str_contains(code,"read_file(\"/") or str_contains(code,"sys.open(\"/"){^str_join([where,"a read outside the replica is forbidden"],"")}
       ?name!="sys.lyn"{
-        %w~["c(\"time\"","c(\"clock_gettime\"","c(\"gettimeofday\""]{?str_contains(code,w){^str_join([where,"time is forbidden: ",w],"")}}
+        %w~["c(\"time\"","c(\"clock_gettime\"","c(\"gettimeofday\""]{
+          ?str_contains(raw,w) and in_comment(raw,w)==false{^str_join([where,"time is forbidden: ",w],"")}
+        }
       }
       %w~["http_get(","http.","web.","net.","dns.","tls.","ai.ask(","pg_eval(","pg_ask(","sql_ask("]{?str_contains(code,w){^str_join([where,"the network is forbidden: ",w],"")}}
       %w~["proc.","sh_eval("]{?str_contains(code,w){^str_join([where,"another program is forbidden, its answer is not in the replica: ",w],"")}}
       ?seed==false{%w~["random_int(","sample_","measure(","measure_shots(","pqc.random("]{?str_contains(code,w){^str_join([where,"chance without random_seed is forbidden: ",w],"")}}}
     }
   }
+  ?std{
+    %c~calls{
+      ?str_find(c,"sys.")==0{
+        fname:=str_slice(c,4,str_len(c))
+        ?fname=="now" or fname=="sleep_ms" or fname=="cwd" or fname=="pid" or fname=="environment"{
+          ^str_join([name,": reached ",c," is forbidden in a replica"],"")
+        }
+      }
+    }
+  }
   ^""
+}
+f/is_std(name:S)>B/io,fs{
+  ^str_find(name,"std/")==0
+}
+f/std_path(p:S)>B/io,fs{
+  root:=lyn_root()
+  ?root==""{^false}
+  std:=sys.join(root,"std")
+  full:=sys.full(p)
+  ^str_find(full,str_concat(std,"/"))==0
+}
+f/mod_name(file:S)>S{
+  b:=sys.base(file)
+  ?str_len(b)>4 and str_slice(b,str_len(b)-4,str_len(b))==".lyn"{^str_slice(b,0,str_len(b)-4)}
+  ^b
+}
+/// for a std module, only the functions the program reaches
+f/scan_text(name:S,text:S,calls:L[S])>S/io,fs{
+  ?is_std(name)==false{^text}
+  mod:=mod_name(sys.base(name))
+  out:=[]
+  fns:=source.functions(text)
+  %c~calls{
+    ?str_find(c,str_concat(mod,"."))==0{
+      fname:=str_slice(c,str_len(mod)+1,str_len(c))
+      f:=source.find(fns,fname)
+      ?f!=""{out=push(out,source.text_of(text,f))}
+    }
+  }
+  ^str_join(out,"\n")
 }
 f/chance(texts:L[S])>S{
   %t~texts{
-    k:=str_find(t,"random_seed(")
-    ?k>=0{
-      rest_of:=str_slice(t,k+12,str_len(t))
-      e:=str_find(rest_of,")")
-      ?e>0{^str_concat("seed ",str_slice(rest_of,0,e))}
+    %line~str_split(t,"\n"){
+      cl:=source.code(line)
+      k:=str_find(cl,"random_seed(")
+      ?k>=0{
+        rest_of:=str_slice(cl,k+12,str_len(cl))
+        e:=str_find(rest_of,")")
+        ?e>0{^str_concat("seed ",str_slice(rest_of,0,e))}
+      }
     }
   }
   ^"none"
 }
-f/warnings(name:S,text:S,bin:B)>L[S]/io{
+f/emailish(line:S)>B{
+  at:=str_find(line,"@")
+  ?at<=0{^false}
+  ?at+1>=str_len(line){^false}
+  left:=str_slice(line,0,at)
+  right:=str_slice(line,at+1,str_len(line))
+  ?str_len(left)<1{^false}
+  dot:=str_find(right,".")
+  ?dot<=0{^false}
+  ?dot+1>=str_len(right){^false}
+  ^true
+}
+f/digits_in(s:S)>I{
+  n:=0
+  i:=0
+  @i<str_len(s){
+    ?str_contains("0123456789",str_slice(s,i,i+1)){n=n+1}
+    i=i+1
+  }
+  ^n
+}
+f/warnings(name:S,text:S,bin:B)>L[S]/io,fs{
   out:=[]
   ?bin{^out}
-  env:=sys.environment()
+  ?is_std(name){^out}
   n:=0
   %line~str_split(text,"\n"){
     n=n+1
     where:=str_join(["warn ",name,":",str_int(n),": "],"")
     low:=str_lower(line)
     %w~["secret","password","passwd","token","api_key","apikey","private key"]{?str_contains(low,w){out=push(out,str_join([where,"a word of secrets (",w,")"],""))}}
-    home:=env_get("HOME")
-    ?str_len(home)>1 and str_contains(line,home){out=push(out,str_concat(where,"the home folder of the person"))}
-    at:=str_find(line,"@")
-    ?at>0{?str_contains(str_slice(line,at,str_len(line)),"."){out=push(out,str_concat(where,"what looks like an e-mail"))}}
-    %e~env{
-      k:=str_find(e,"=")
-      ?k>0{
-        key:=str_slice(e,0,k)
-        v:=str_slice(e,k+1,str_len(e))
-        ?str_contains(" PATH PWD OLDPWD SHELL TERM LANG HOME SHLVL LYN_ROOT _ ",str_join([" ",key," "],""))==false and str_find(key,"LC_")!=0{
-          ?(str_len(v)>=8 or (key=="USER" and str_len(v)>=3)) and str_contains(v,"/")==false and str_contains(line,v){out=push(out,str_join([where,"the value of ",key],""))}
-        }
+    ?emailish(line){out=push(out,str_concat(where,"what looks like an e-mail"))}
+    ?digits_in(line)>=13 and digits_in(line)<=19{out=push(out,str_concat(where,"what looks like a card number"))}
+    ?digits_in(line)>=9 and digits_in(line)<=12 and (str_contains(line,"+") or str_contains(line,"-") or str_contains(low,"phone")){out=push(out,str_concat(where,"what looks like a phone number"))}
+    ?str_contains(line,"tk-") or str_contains(line,"sk-") or str_contains(line,"ghp_") or (str_len(line)>20 and str_contains(low,"bearer ")){out=push(out,str_concat(where,"what looks like a token"))}
+    %ev~sys.environment(){
+      p:=str_split(ev,"=")
+      ?len(p)>1 and str_len(get(p,1))>=8 and str_contains(line,get(p,1)){
+        out=push(out,str_join([where,"the value of ",get(p,0)],""))
       }
     }
   }
@@ -141,6 +287,18 @@ f/digest_file(path:S)>S/io,ffi{
   r:=ffi_free(get(w,0))
   ^out
 }
+f/digest_text(s:S)>S/io,ffi{
+  n:=str_len(s)
+  b:=ffi_mem(n+1)
+  i:=0
+  @i<n{
+    p:=ffi_put(b,i,1,str_code(s,i)/8)
+    i=i+1
+  }
+  out:=digest_mem(b,n)
+  f:=ffi_free(b)
+  ^out
+}
 f/has_nul(at:I,n:I)>B/io,ffi{
   i:=0
   @i<n{
@@ -151,9 +309,12 @@ f/has_nul(at:I,n:I)>B/io,ffi{
 }
 f/bytes_text(at:I,n:I)>S/io,ffi{
   ?has_nul(at,n){^""}
-  ^ffi_str(at)
+  b:=slice_mem(at,n)
+  t:=ffi_str(b)
+  f:=ffi_free(b)
+  ^t
 }
-f/put_mem(path:S,at:I,n:I)>B/io{
+f/put_mem(path:V[S,path],at:I,n:I)>B/io{
   fd:=sys.create(path,0)
   ?fd<0{^false}
   ?n>0 and sys.write(fd,at,n)!=n{
@@ -162,46 +323,107 @@ f/put_mem(path:S,at:I,n:I)>B/io{
   }
   ^sys.close(fd)==0
 }
-/// write names/blobs into a folder and run the program there
-f/run(names:L[S],ptrs:L[I],lens:L[I])>L[S]/io,fs{
-  d:=sys.own_tmp("lyn_replica_run")
-  k:=sys.mkdir(d)
+f/ok_name(name:Tn[S])>V[S,path]{
+  assert(name!="" and str_contains(name,"\n")==false and str_contains(name,"..")==false and str_slice(name,0,1)!="/")
+  ^name
+}
+f/put_name(d:S,name:S)>S/io,fs{
+  n:=ok_name(name)
+  ?str_contains(n,"/"){
+    parts:=str_split(name,"/")
+    acc:=d
+    i:=0
+    @i<len(parts)-1{
+      acc=sys.below(as_path(acc),ok_name(get(parts,i)))
+      k:=sys.mkdir(acc)
+      i=i+1
+    }
+  }
+  ^sys.below(as_path(d),n)
+}
+/// write names/blobs into a folder and run the program there, with an empty environment
+f/run(names:L[S],ptrs:L[I],lens:L[I],confine_it:B)>L[S]/io,fs,ffi{
+  d:=fresh("lyn_replica_run")
   i:=0
   @i<len(names){
-    p:=sys.below(d,get(names,i))
+    p:=put_name(d,get(names,i))
     gone:=sys.unlink(p)
     w:=put_mem(p,get(ptrs,i),get(lens,i))
     i=i+1
   }
   lyn:=sys.full("/proc/self/exe")
-  got:=proc.run([lyn,"env","-C",d,lyn,get(names,0)],[],"",60000)
-  i=0
-  @i<len(names){
-    gone:=sys.unlink(sys.below(d,get(names,i)))
-    i=i+1
+  root:=lyn_root()
+  prog:=sys.join(d,get(names,0))
+  ?confine_it{
+    t:=read_file(as_path(prog))
+    t=held_main(t)
+    w2:=write_file(as_path(prog),t)
+    src:=sys.join(sys.join(root,"std"),"confine.lyn")
+    ?sys.there(src){wc:=write_file(as_path(sys.join(d,"confine.lyn")),read_file(as_path(src)))}
   }
+  env:=["-i","-C",d,str_concat("LYN_ROOT=",root),lyn,get(names,0)]
+  got:=proc.run(join([lyn,"env"],env),[],"",60000)
+  gone2:=sys.remove_tree(as_path(d))
   ^got
+}
+f/held_main(text:S)>S{
+  t:=text
+  ?str_contains(t,"i/confine")==false{t=source.taking(t,"confine")}
+  lines:=str_split(t,"\n")
+  out:=[]
+  done:=false
+  %raw~lines{
+    tr:=str_trim(raw)
+    ?done==false and (str_find(tr,"f/main(")==0 or str_find(tr,".f/main(")==0){
+      b:=str_find(raw,"{")
+      ?b>=0{
+        out=push(out,str_concat(str_slice(raw,0,b+1),str_concat(" _cf:=confine.hold() ",str_slice(raw,b+1,str_len(raw)))))
+        done=true
+      }:{out=push(out,raw)}
+    }:{out=push(out,raw)}
+  }
+  ^str_join(out,"\n")
+}
+f/join(a:L[S],b:L[S])>L[S]{
+  out:=a
+  %x~b{out=push(out,x)}
+  ^out
 }
 f/version()>S/io{
   lyn:=sys.full("/proc/self/exe")
   ^str_trim(get(proc.run([lyn,"--version"],[],"",5000),1))
 }
 f/lyn_hash()>S/io{^digest_file("/proc/self/exe")}
+f/rel_data(prog:S,p:S)>S/io{
+  full:=sys.full(p)
+  dir:=sys.folder(sys.full(prog))
+  ?str_find(full,str_concat(dir,"/"))==0{^str_slice(full,str_len(dir)+1,str_len(full))}
+  ^sys.base(p)
+}
 f/save(prog:S,out:S,data:L[S])>I/io,fs,ffi{
   r:=0
+  ?sys.there(out){r=sys.fail(str_concat(str_concat("replica: ",out)," is already there"))}
   ?sys.there(prog)==false{r=sys.fail(str_concat("replica: ",prog))}
+  prog=sys.full(prog)
   paths:=modules(prog,[prog])
   %p~data{
     ?sys.there(p)==false or sys.is_dir(p){r=sys.fail(str_concat("replica: no file ",p))}
-    paths=push(paths,p)
+    paths=push(paths,sys.full(p))
   }
   names:=[]
   ptrs:=[]
   lens:=[]
   texts:=[]
   bins:=[]
+  calls:=[]
+  i0:=0
   %p~paths{
     base:=sys.base(p)
+    ?std_path(p){base=str_concat("std/",base)}
+    ?i0>=1 and str_len(p)>4 and str_slice(p,str_len(p)-4,str_len(p))!=".lyn"{
+      base=rel_data(prog,p)
+    }
+    ?str_contains(base," "){r=sys.fail(str_concat("replica: a name has a space: ",base))}
     %x~names{?x==base{r=sys.fail(str_concat("replica: two files with the name ",base))}}
     names=push(names,base)
     w:=sys.all(as_path(p))
@@ -210,19 +432,29 @@ f/save(prog:S,out:S,data:L[S])>I/io,fs,ffi{
     bin:=has_nul(get(w,0),get(w,1))
     bins=push(bins,str_int(bin))
     texts=push(texts,bytes_text(get(w,0),get(w,1)))
+    i0=i0+1
   }
   i:=0
+  @i<len(texts){
+    ?str_len(get(names,i))>4 and str_slice(get(names,i),str_len(get(names,i))-4,str_len(get(names,i)))==".lyn"{
+      %c~reached_calls(get(texts,i)){?source.has(calls,c)==false{calls=push(calls,c)}}
+    }
+    i=i+1
+  }
+  i=0
   @i<len(names){
     ?str_len(get(names,i))>4 and str_slice(get(names,i),str_len(get(names,i))-4,str_len(get(names,i)))==".lyn"{
-      why:=forbidden(get(names,i),get(texts,i))
+      why:=forbidden(get(names,i),scan_text(get(names,i),get(texts,i),calls),calls)
       ?why!=""{r=sys.fail(str_concat("replica: ",why))}
     }
     i=i+1
   }
-  one:=run(names,ptrs,lens)
-  two:=run(names,ptrs,lens)
+  one:=run(names,ptrs,lens,false)
+  two:=run(names,ptrs,lens,false)
+  ?get(one,0)=="124" or get(two,0)=="124"{r=sys.fail("replica: a run went past its time: nothing is saved")}
+  ?get(one,0)!="0" or get(two,0)!="0"{r=sys.fail(str_concat("replica: the run failed: nothing is saved: ",get(one,0)))}
   ?get(one,0)!=get(two,0) or get(one,1)!=get(two,1){r=sys.fail("replica: two runs gave two results: something of time or chance that is not recorded")}
-  head:=["lyn replica 2",str_concat("version ",version()),str_concat("lyn ",lyn_hash()),str_concat("chance ",chance(texts)),str_concat("exit ",get(one,0))]
+  head:=["lyn replica 3",str_concat("version ",version()),str_concat("lyn ",lyn_hash()),str_concat("chance ",chance(texts)),str_concat("exit ",get(one,0)),"args ","env empty"]
   i=0
   @i<len(names){
     head=push(head,str_join(["file",get(names,i),digest_mem(get(ptrs,i),get(lens,i)),str_int(get(lens,i))]," "))
@@ -231,6 +463,14 @@ f/save(prog:S,out:S,data:L[S])>I/io,fs,ffi{
   res:=get(one,1)
   rb:=c_dup(res)
   head=push(head,str_join(["result",digest_mem(rb,str_len(res)),str_int(str_len(res))]," "))
+  body:=str_concat(str_join(head,"\n"),"\n")
+  hh:=digest_text(body)
+  head=push(head,str_concat("head ",hh))
+  i=0
+  @i<len(names){
+    %x~warnings(get(names,i),get(texts,i),get(bins,i)=="1"){r=sys.line(x)}
+    i=i+1
+  }
   head_text:=str_concat(str_join(head,"\n"),"\n\n")
   hb:=c_dup(head_text)
   fd:=sys.create(out,0)
@@ -244,11 +484,6 @@ f/save(prog:S,out:S,data:L[S])>I/io,fs,ffi{
   ?str_len(res)>0{wr=sys.write(fd,rb,str_len(res))}
   cl:=sys.close(fd)
   r=sys.line(str_join(["replica: saved ",out,": ",str_int(len(names))," files, exit ",get(one,0),", chance: ",chance(texts)],""))
-  i=0
-  @i<len(names){
-    %x~warnings(get(names,i),get(texts,i),get(bins,i)=="1"){r=sys.line(x)}
-    i=i+1
-  }
   i=0
   f:=0
   @i<len(ptrs){
@@ -274,6 +509,12 @@ f/find_nn(at:I,n:I)>I/io,ffi{
   }
   ^0-1
 }
+f/whole_len(s:S)>I{
+  ?s=="" or str_find(s,"-")==0{^0-1}
+  n:=0
+  #sys.int(s){Some(v)>{n=v} None>{n=0-1}}
+  ^n
+}
 f/check(out:S)>I/io,fs,ffi{
   r:=0
   ?sys.there(out)==false{r=sys.fail(str_concat("replica: ",out))}
@@ -283,47 +524,106 @@ f/check(out:S)>I/io,fs,ffi{
   k:=find_nn(at0,n0)
   ?k<0{r=sys.fail("replica: this is no replica")}
   head:=ffi_str(slice_free(at0,k))
-  ?str_find(head,"lyn replica 2\n")!=0 and str_find(head,"lyn replica 1\n")!=0{r=sys.fail("replica: this is no replica")}
+  ?str_find(head,"lyn replica 3\n")!=0{r=sys.fail("replica: this is no replica")}
   lines:=str_split(head,"\n")
   at:=k+2
   names:=[]
   ptrs:=[]
   lens:=[]
+  texts:=[]
   want_at:=0
   want_n:=0
   exit_was:=""
   saved_with:=""
   saved_lyn:=""
+  saved_head:=""
+  saw_ver:=false
+  saw_lyn:=false
+  saw_ch:=false
+  saw_ex:=false
+  saw_args:=false
+  saw_env:=false
+  saw_res:=false
+  body_lines:=[]
   %line~lines{
-    f:=str_split(line," ")
-    ?get(f,0)=="exit" and len(f)>1{exit_was=get(f,1)}
-    ?get(f,0)=="version"{saved_with=str_slice(line,8,str_len(line))}
-    ?get(f,0)=="lyn" and len(f)>1{saved_lyn=get(f,1)}
-    ?get(f,0)=="file" and len(f)==4{
-      n:=sys.number(get(f,3))
-      ?at+n>n0{r=sys.fail("replica: changed: there is more or less than the files it names")}
-      ?digest_mem(at0+at,n)!=get(f,2){r=sys.fail(str_concat("replica: changed: ",get(f,1)))}
-      names=push(names,get(f,1))
-      ptrs=push(ptrs,slice_mem(at0+at,n))
-      lens=push(lens,n)
-      at=at+n
-    }
-    ?get(f,0)=="result" and len(f)==3{
-      n:=sys.number(get(f,2))
-      ?at+n>n0{r=sys.fail("replica: changed: there is more or less than the files it names")}
-      ?digest_mem(at0+at,n)!=get(f,1){r=sys.fail("replica: changed: the result")}
-      want_at=at0+at
-      want_n=n
-      at=at+n
+    ?line!=""{
+      f:=str_split(line," ")
+      key:=get(f,0)
+      ?str_find(line,"lyn replica ")==0{
+      }:{
+        ?key=="exit" and len(f)>1{exit_was=get(f,1) saw_ex=true body_lines=push(body_lines,line)}:{
+          ?key=="version"{saved_with=str_slice(line,8,str_len(line)) saw_ver=true body_lines=push(body_lines,line)}:{
+            ?key=="lyn" and len(f)>1{saved_lyn=get(f,1) saw_lyn=true body_lines=push(body_lines,line)}:{
+              ?key=="chance"{saw_ch=true body_lines=push(body_lines,line)}:{
+                ?key=="args"{saw_args=true body_lines=push(body_lines,line)}:{
+                  ?key=="env"{saw_env=true body_lines=push(body_lines,line)}:{
+                    ?key=="head" and len(f)>1{saved_head=get(f,1)}:{
+                      ?key=="file" and len(f)==4{
+                        n:=whole_len(get(f,3))
+                        ?n<0{r=sys.fail("replica: a length is negative or not a number")}
+                        ?str_contains(get(f,1)," "){r=sys.fail("replica: a name has a space")}
+                        %x~names{?x==get(f,1){r=sys.fail(str_concat("replica: two files with the name ",get(f,1)))}}
+                        ?at+n>n0{r=sys.fail("replica: changed: there is more or less than the files it names")}
+                        ?digest_mem(at0+at,n)!=get(f,2){r=sys.fail(str_concat("replica: changed: ",get(f,1)))}
+                        names=push(names,get(f,1))
+                        ptrs=push(ptrs,slice_mem(at0+at,n))
+                        lens=push(lens,n)
+                        texts=push(texts,bytes_text(at0+at,n))
+                        at=at+n
+                        body_lines=push(body_lines,line)
+                      }:{
+                        ?key=="result" and len(f)==3{
+                          n:=whole_len(get(f,2))
+                          ?n<0{r=sys.fail("replica: a length is negative or not a number")}
+                          ?at+n>n0{r=sys.fail("replica: changed: there is more or less than the files it names")}
+                          ?digest_mem(at0+at,n)!=get(f,1){r=sys.fail("replica: changed: the result")}
+                          want_at=at0+at
+                          want_n=n
+                          at=at+n
+                          saw_res=true
+                          body_lines=push(body_lines,line)
+                        }:{
+                          ?key!="lyn"{r=sys.fail(str_concat("replica: unknown header line: ",line))}
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
     }
   }
+  ?saw_ver==false or saw_lyn==false or saw_ch==false or saw_ex==false or saw_args==false or saw_env==false or saw_res==false or saved_head==""{
+    r=sys.fail("replica: a header line is missing")
+  }
+  rebuilt:=str_concat("lyn replica 3\n",str_concat(str_join(body_lines,"\n"),"\n"))
+  ?digest_text(rebuilt)!=saved_head{r=sys.fail("replica: changed: the header")}
   ?at!=n0{r=sys.fail("replica: changed: there is more or less than the files it names")}
   ?len(names)==0{r=sys.fail("replica: no program")}
+  calls:=[]
+  i:=0
+  @i<len(texts){
+    ?str_len(get(names,i))>4 and str_slice(get(names,i),str_len(get(names,i))-4,str_len(get(names,i)))==".lyn"{
+      %c~reached_calls(get(texts,i)){?source.has(calls,c)==false{calls=push(calls,c)}}
+    }
+    i=i+1
+  }
+  i=0
+  @i<len(names){
+    ?str_len(get(names,i))>4 and str_slice(get(names,i),str_len(get(names,i))-4,str_len(get(names,i)))==".lyn"{
+      why:=forbidden(get(names,i),scan_text(get(names,i),get(texts,i),calls),calls)
+      ?why!=""{r=sys.fail(str_concat("replica: ",why))}
+    }
+    i=i+1
+  }
   now:=version()
   ?now!=saved_with{r=sys.line(str_join(["replica: saved with ",saved_with,", run with ",now],""))}
   nowh:=lyn_hash()
   ?saved_lyn!="" and nowh!=saved_lyn{r=sys.line(str_join(["replica: saved with Lyn ",saved_lyn,", run with ",nowh],""))}
-  got:=run(names,ptrs,lens)
+  got:=run(names,ptrs,lens,true)
   wb:=slice_mem(want_at,want_n)
   want:=ffi_str(wb)
   fw:=ffi_free(wb)

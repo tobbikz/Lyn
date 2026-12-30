@@ -10,7 +10,7 @@ f/main()>U/io,fs{
   a:=args()
   ?len(a)<2{r=sys.fail("memory: list STORE | erase STORE SOURCE | expired STORE")}
   op:=get(a,0)
-  store:=get(a,1)
+  store:=sys.full(get(a,1))
   bad:=memory.store_bad(store)
   ?bad!=""{r=sys.fail(str_concat("memory: the store is damaged: ",bad))}
   ?op=="list"{
