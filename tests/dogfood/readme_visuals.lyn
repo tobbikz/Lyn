@@ -1,5 +1,5 @@
 // expect: readme visuals: 0 missing
-// #1155: the first demo command was hello, and that run is too small to show the language.
+// #1155: the README showed the fast pond GIF and the two icons under the slow banner.
 m/readme_visuals
 i/sys
 
@@ -37,10 +37,10 @@ f/main()>U/io,fs{
   ?root==""{root=env_get("PWD")}
   bad:=0
   readme:=read_file(sys.join(root,"README.md"))
-  bad=need(readme,"docs/art/turtle.svg",bad)
-  bad=need(readme,"docs/art/shell.svg",bad)
   bad=need(readme,"docs/art/banner.svg",bad)
-  bad=need(readme,"docs/art/banner.gif",bad)
+  ?str_contains(readme,"docs/art/banner.gif"){bad=bad+1 print("README still shows the fast banner")}
+  ?str_contains(readme,"![The Lyn turtle](docs/art/turtle.svg)"){bad=bad+1 print("README still shows the turtle icon")}
+  ?str_contains(readme,"![The Lyn shell](docs/art/shell.svg)"){bad=bad+1 print("README still shows the shell icon")}
   bad=need(readme,"docs/art/speed.svg",bad)
   bad=need(readme,"docs/art/check.gif",bad)
   bad=need(readme,"#2F6B4F",bad)
@@ -53,7 +53,7 @@ f/main()>U/io,fs{
   bad=need(readme,"shell dark",bad)
   bad=need(readme,"ffmpeg -framerate 12",bad)
   bad=need(readme,"three commands",bad)
-  bad=need(readme,"ffmpeg -framerate 10",bad)
+  bad=have(root,"docs/art/profile.png",bad)
   bad=need(readme,"docs/art/speed.gif",bad)
   bad=need(readme,"lyn --check examples/hello.lyn",bad)
   bad=need(readme,"pond",bad)
