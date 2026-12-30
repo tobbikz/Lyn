@@ -60,6 +60,7 @@ The longer notes are on [Marks](docs/MARKS.md) and [Errors](docs/ERRORS.md).
 ### Language
 
 - [Syntax](docs/SYNTAX.md): every form, with a tested example.
+- [Try](docs/TRY.md): try many pieces of Lyn in one call and find the right function.
 - [Marks](docs/MARKS.md): Verified, Inferred, and Tainted.
 - [Profiles](docs/PROFILES.md): what `--check`, a run, and `--aot` keep.
 - [Errors](docs/ERRORS.md): each `Exxx` that a program can print.

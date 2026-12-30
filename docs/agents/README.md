@@ -17,6 +17,8 @@ flowchart LR
 | Put app logic in `.lyn`, and primitives in assembly HostCall | Grow Rust, or another product surface, under `crates/` |
 | Check what comes from outside before it gets to SQL, a command, or a path | Trust unsealed foreign power as verified |
 
+**Writing Lyn.** `lyn try` gives the card of the language, runs many pieces in one call, finds functions and explains errors. See [TRY.md](../TRY.md).
+
 ## No product shortcuts
 
 Product SSOT is `.lyn`. HostCall and `.S` are for primitives. Foreign power is a `TAINTED` kit only.

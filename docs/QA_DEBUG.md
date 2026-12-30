@@ -23,6 +23,7 @@ lyn mutate std/font.lyn          # change one operator or condition; name each c
 lyn affected std/font.lyn        # the tests a change of that file can break
 lyn grep [-ivwnclqhrEFo] [-m N] [-A N] [-B N] [-C N] PATTERN [PATH...]   # -A -B -C and -- between groups as GNU grep
 lyn code app.lyn NAME            # the bytes of the machine code of one function, with its Lyn lines; NAME or module.name
+lyn try CODE...                  # try many pieces at once; -s WORDS finds, -e E### explains, -f FILE checks a file whole (docs/TRY.md)
 lyn doc str                      # docs from /// of a module; lyn doc --find TEXT searches a signature
 lyn debug app.lyn                # stop at the first statement
 lyn debug app.lyn 42 util_fn     # stop at line 42 and on entry to util_fn; after -- the arguments of the program
@@ -428,7 +429,7 @@ f/main()>U/io{print("hello")}
 ## Commands written in Lyn
 
 `lyn help` lists them: `as build install cat ls cp mv rm mkdir touch head tail wc sort uniq find tree du tee cmp
-pwd which env sleep date echo printf seq basename dirname sh stty tput clear seed gui unpack bench lint rigor affected mutate debate vaccine sabotage reach pocket words contract shrink forget vote`. Each is one file in `tools/cmd`; a new
+pwd which env sleep date echo printf seq basename dirname sh stty tput clear seed gui unpack bench lint rigor affected mutate debate vaccine sabotage reach pocket words contract shrink forget vote try`. Each is one file in `tools/cmd`; a new
 command is a new file, and `lyn NAME` runs it. `lyn help NAME` prints the first `///` lines of that file: its options, and where it is not as GNU
 (`grep -r` does not go into hidden folders). An option they do not know is an error, never ignored. `std/sys.lyn` is the only one that knows the system.
 

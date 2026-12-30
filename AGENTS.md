@@ -3,6 +3,8 @@
 Read this first. Then [CONTRIBUTING.md](CONTRIBUTING.md) (the rules of the owner) and [docs/QA_DEBUG.md](docs/QA_DEBUG.md) (how to build,
 test and debug). Every agent and every model works the same way, with the same bar: nobody gets a smaller one.
 
+To write Lyn with fewer calls, use `lyn try`: the card of the language, many pieces in one call, `-s` to find a function and `-f FILE` to check a file ([docs/TRY.md](docs/TRY.md)).
+
 ## The steps of a change
 
 1. **An issue first.** It has the form of [.github/ISSUE_TEMPLATE/issue.md](.github/ISSUE_TEMPLATE/issue.md): Problem, Reproduction,

@@ -41,3 +41,5 @@ cd hello
 ```
 
 `lyn new hello` wrote `README.md`, `main.lyn`, `src/greet.lyn`, `tests/greet.lyn`, and `tools/hello.lyn`. The run printed `hello, world`. The check printed `check ok`.
+
+`lyn try` shows the language on one card, and `lyn try '1+1'` runs a piece without a file. See [TRY.md](../TRY.md).
