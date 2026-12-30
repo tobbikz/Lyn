@@ -35,14 +35,11 @@ target/debug/lyn --check examples/hello.lyn
 
 ![A terminal demo of real lyn commands](docs/art/check.gif)
 
-`docs/art/check.gif` types four commands, one letter at a time. The lines under them are what `target/debug/lyn` printed, from the repository root. `--check` does not run a contract: `examples/pre_fail.lyn` printed `check ok`, and the run then failed.
+`docs/art/check.gif` types three commands. The lines under them are what `target/debug/lyn` printed, from the repository root. The first runs. The second refuses a path that came from outside. The third lets a clean name through.
 
 ```bash
-target/debug/lyn --check examples/pre_fail.lyn
-# check ok
-target/debug/lyn examples/pre_fail.lyn
-# lyn: E503: precondition failed in cap (in fn pre_fail.cap) at examples/pre_fail.lyn:2
-#   called from pre_fail.main at examples/pre_fail.lyn:3
+target/debug/lyn examples/hello.lyn
+# hello from lyn
 target/debug/lyn --check examples/tainted_path.lyn
 # lyn: E340: `read_file` takes a path, ...
 target/debug/lyn examples/first_minute.lyn
@@ -53,7 +50,7 @@ target/debug/lyn examples/first_minute.lyn
 The GIF is drawn from that output, in the palette above. It is not a screen capture. The frames were written as PNG and joined with:
 
 ```bash
-ffmpeg -framerate 6 -i f%03d.png -vf "split[s0][s1];[s0]palettegen=max_colors=16[p];[s1][p]paletteuse" docs/art/check.gif
+ffmpeg -framerate 12 -i f%03d.png -vf "split[s0][s1];[s0]palettegen=max_colors=16[p];[s1][p]paletteuse" docs/art/check.gif
 ```
 
 A value from outside, the check that refuses it, the verifier, and a binary. `examples/tainted_path.lyn` passes `infer` to `read_file`. From the repository root, with the binary of `main` 5ea408a:
