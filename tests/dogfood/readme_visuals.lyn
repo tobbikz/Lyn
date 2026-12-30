@@ -6,6 +6,7 @@
 // #1177: the pictures sit two on each row again, and the letters stay readable. The pack picture does not move.
 // #1179: each picture holds one program, so the letters can be larger. Pack comes before Details.
 // #1181: the first line says 35 of 35, and the page does not show Pack.
+// #1183: the art page shows the pictures, and it does not carry the ffmpeg line.
 m/readme_visuals
 i/sys
 
@@ -59,23 +60,24 @@ f/main()>U/io,fs{
   bad=have(root,"docs/art/README.md",bad)
   art:=""
   ?file_exists(sys.join(root,"docs/art/README.md")){art=read_file(sys.join(root,"docs/art/README.md"))}
-  bad=need(art,"#2F6B4F",bad)
-  bad=need(art,"#4A8C62",bad)
-  bad=need(art,"#7FA86A",bad)
-  bad=need(art,"#B0C68A",bad)
-  bad=need(art,"#E8DCBA",bad)
-  bad=need(art,"#161816",bad)
-  bad=need(art,"#F6F1E7",bad)
-  bad=need(art,"shell dark",bad)
-  bad=need(art,"docs/art/profile.png",bad)
-  bad=need(art,"docs/art/turtle.svg",bad)
-  bad=need(art,"docs/art/shell.svg",bad)
-  bad=need(art,"docs/art/banner.svg",bad)
-  bad=need(art,"docs/art/palette.svg",bad)
+  palette:=""
+  ?file_exists(sys.join(root,"docs/art/palette.svg")){palette=read_file(sys.join(root,"docs/art/palette.svg"))}
+  bad=need(palette,"#2F6B4F",bad)
+  bad=need(palette,"#4A8C62",bad)
+  bad=need(palette,"#7FA86A",bad)
+  bad=need(palette,"#B0C68A",bad)
+  bad=need(palette,"#E8DCBA",bad)
+  bad=need(palette,"#161816",bad)
+  bad=need(palette,"#F6F1E7",bad)
+  bad=need(art,"](profile.png)",bad)
+  bad=need(art,"](turtle.svg)",bad)
+  bad=need(art,"](shell.svg)",bad)
+  bad=need(art,"](banner.svg)",bad)
+  bad=need(art,"](palette.svg)",bad)
+  bad=need(art,"](check.gif)",bad)
   ?str_contains(readme,"ffmpeg -framerate 12"){bad=bad+1 print("README still shows the ffmpeg line")}
   ?str_contains(readme,"types three commands"){bad=bad+1 print("README still explains the demo")}
-  bad=need(art,"ffmpeg -framerate 12",bad)
-  bad=need(art,"three commands",bad)
+  ?str_contains(art,"ffmpeg"){bad=bad+1 print("art page still carries the ffmpeg line")}
   bad=have(root,"docs/art/profile.png",bad)
   ?str_contains(page_bench,"art/speed.gif"){bad=bad+1 print("benchmarks page still shows the overview GIF")}
   ?str_contains(page_bench,"art/speed-01.gif"){bad=bad+1 print("benchmarks page still shows an animated program GIF")}
@@ -109,8 +111,7 @@ f/main()>U/io,fs{
   ?str_contains(page_bench,"art/pack.gif"){bad=bad+1 print("benchmarks page still shows the moving pack GIF")}
   ?str_contains(readme,"lyn --check examples/hello.lyn")==false and str_contains(read_file(sys.join(root,"docs/core/README.md")),"lyn --check examples/hello.lyn")==false{bad=bad+1 print("missing hello check")}
   bad=need(readme,"pond",bad)
-  bad=need(art,"examples/show.lyn",bad)
-  bad=need(art,"Some(0)",bad)
+  bad=need(art,"](check.gif)",bad)
   bad=need(art,"examples/tainted_path.lyn",bad)
   bad=need(art,"examples/first_minute.lyn",bad)
   bad=need(art,"E340",bad)
