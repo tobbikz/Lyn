@@ -1,0 +1,176 @@
+m/handoff
+i/sys
+i/proc
+i/source
+/// handoff [--skip-tests] [--note TEXT] [PATH]   the state of a project: what changed, which tests pass, what was not tested, open assumptions, and what is next
+///   Every fact is tied to a command and its output. A note from a person or an agent, by --note or on the standard input, is marked Inferred.
+///   Secrets are taken out: secret-looking env values, the home path, tokens, passwords, keys, credentials in URLs, private key blocks.
+///   Not every env value is taken out. --skip-tests says that the tests were not run. --stdin reads a note from the standard input.
+///   Works outside a git repository.
+f/secret_key(k:S)>B{
+  u:=str_lower(k)
+  %w~["token","secret","password","passwd","credential","api_key","apikey","private","auth"]{
+    ?str_contains(u,w){^true}
+  }
+  ^false
+}
+f/hide(text:S,what:S)>S{
+  ?what=="" or str_len(what)<4{^text}
+  ^str_replace(text,what,"[taken]")
+}
+f/clean(text:S)>S/io{
+  home:=env_get("HOME")
+  text=hide(text,home)
+  %one~sys.environment(){
+    eq:=str_find(one,"=")
+    ?eq>0{
+      k:=str_slice(one,0,eq)
+      v:=str_slice(one,eq+1,str_len(one))
+      ?secret_key(k){text=hide(text,v)}
+    }
+  }
+  text=hide_urls(text)
+  text=hide_keys(text)
+  ^text
+}
+f/hide_urls(text:S)>S{
+  out:=text
+  i:=0
+  @i<str_len(out){
+    a:=str_find(str_slice(out,i,str_len(out)),"://")
+    ?a<0{^out}
+    a=i+a+3
+    b:=a
+    @b<str_len(out) and str_contains(" \n\t\"'",str_slice(out,b,b+1))==false{b=b+1}
+    piece:=str_slice(out,a,b)
+    at:=str_find(piece,"@")
+    colon:=str_find(piece,":")
+    ?at>0 and colon>0 and colon<at{
+      out=str_join([str_slice(out,0,a),"[taken]",str_slice(out,a+at,str_len(out))],"")
+      i=a+7
+    }:{i=b}
+  }
+  ^out
+}
+f/hide_keys(text:S)>S{
+  a:=str_find(text,"-----BEGIN")
+  ?a<0{^text}
+  rest:=str_slice(text,a,str_len(text))
+  b:=str_find(rest,"-----END")
+  ?b<0{^str_concat(str_slice(text,0,a),"[taken]")}
+  e:=a+b
+  @e<str_len(text) and str_slice(text,e,e+1)!="\n"{e=e+1}
+  ^hide_keys(str_join([str_slice(text,0,a),"[taken]",str_slice(text,e,str_len(text))],""))
+}
+f/run(argv:L[S],ms:I)>L[S]/io{^proc.run(argv,[],"",ms)}
+f/block(title:S,argv:L[S],got:L[S])>S{
+  cmd:=str_join(argv," ")
+  ^str_join([title,"\ncommand: ",cmd,"\nexit: ",get(got,0),"\noutput:\n",get(got,1)],"")
+}
+f/as_path(s:S)>V[S,path]{
+  assert(str_contains(str_concat("/",s),"/../")==false and str_contains(s,"\n")==false)
+  ^s
+}
+f/walk(p:V[S,path],acc:L[S])>L[S]/io,fs{
+  out:=acc
+  ?sys.is_dir(p)==false{
+    ?str_len(p)>4 and str_slice(p,str_len(p)-4,str_len(p))==".lyn"{out=push(out,p)}
+    ^out
+  }
+  ?sys.there(p)==false{^out}
+  %name~sys.names_in(p){
+    ?name!=".git" and name!="target"{out=walk(sys.below(p,name),out)}
+  }
+  ^out
+}
+f/notes_in(root:S)>S/io,fs{
+  files:=walk(as_path(root),[])
+  lines:=[]
+  %f~files{
+    n:=0
+    %raw~str_split(read_file(as_path(f)),"\n"){
+      n=n+1
+      cl:=source.code(raw)
+      note:=false
+      cmt:=str_find(raw,"//")
+      ?cmt>=0{
+        tail:=str_slice(raw,cmt,str_len(raw))
+        ?str_contains(tail,"TODO") or str_contains(tail,"FIXME") or str_contains(tail,"XXX"){note=true}
+      }
+      ?str_contains(cl,"assume(") or note{
+        lines=push(lines,str_join([f,":",str_int(n),": ",str_trim(raw)],""))
+      }
+    }
+  }
+  ?len(lines)==0{^"none found"}
+  ^str_join(lines,"\n")
+}
+f/main()>U/io,fs{
+  r:=0
+  a:=args()
+  skip:=false
+  from_stdin:=false
+  note:=""
+  path:="."
+  i:=0
+  @i<len(a){
+    w:=get(a,i)
+    ?w=="--skip-tests"{skip=true}:{
+      ?w=="--stdin"{from_stdin=true}:{
+        ?w=="--note" and i+1<len(a){
+          note=get(a,i+1)
+          i=i+1
+        }:{
+          ?str_find(w,"-")==0{r=sys.fail(str_concat("handoff: an option it does not know: ",w))}
+          path=w
+        }
+      }
+    }
+    i=i+1
+  }
+  ?sys.there(path)==false{r=sys.fail(str_concat("handoff: ",path))}
+  ?sys.is_dir(path)==false{r=sys.fail("handoff: PATH is a folder")}
+  root:=sys.full(path)
+  lyn:=sys.full("/proc/self/exe")
+  r=sys.line("handoff")
+  st:=run(["git","-C",root,"status","--short"],5000)
+  r=sys.line(clean(block("what changed: git status --short",["git","-C",root,"status","--short"],st)))
+  lg:=run(["git","-C",root,"log","-5","--oneline"],5000)
+  r=sys.line(clean(block("what changed: git log -5 --oneline",["git","-C",root,"log","-5","--oneline"],lg)))
+  df:=run(["git","-C",root,"diff","--stat"],5000)
+  r=sys.line(clean(block("what changed: git diff --stat",["git","-C",root,"diff","--stat"],df)))
+  ?get(st,0)!="0"{
+    r=sys.line("not a git repository, or git could not run: the three commands above are what ran")
+  }
+  tests:=sys.join(root,"tests")
+  ?skip{
+    r=sys.line("which tests pass: skipped with --skip-tests: the tests were not run")
+    r=sys.line("what was not tested: the tests, because --skip-tests was given")
+  }:{
+    ?sys.is_dir(tests)==false{
+      r=sys.line("which tests pass: no tests folder")
+      r=sys.line("what was not tested: no tests folder was found")
+    }:{
+      env:=push(sys.environment(),str_concat("LYN_ROOT=",root))
+      qa:=proc.run([lyn,"qa"],env,"",180000)
+      r=sys.line(clean(block("which tests pass: lyn qa",["lyn","qa"],qa)))
+      r=sys.line("what was not tested: programs that are not under tests/, and anything lyn qa did not run")
+    }
+  }
+  found:=notes_in(root)
+  r=sys.line("open assumptions: assume(..) calls and TODO-like notes, from reading the .lyn files")
+  r=sys.line(clean(found))
+  r=sys.line("what is next: from the commands above")
+  ?skip{r=sys.line("run lyn qa")}
+  ?get(st,0)=="0" and str_trim(get(st,1))!=""{r=sys.line("there are changes in git status --short")}
+  ?found!="none found"{r=sys.line("look at the open assumptions")}
+  ?skip==false and found=="none found" and (get(st,0)!="0" or str_trim(get(st,1))==""){r=sys.line("nothing open that these commands showed")}
+  ?from_stdin{
+    stdin:=sys.lines([])
+    ?len(stdin)>0{note=str_trim(str_join([note,str_join(stdin," ")]," "))}
+  }
+  ?note!=""{
+    r=sys.line("Inferred: a person or an agent said this; no command produced it")
+    r=sys.line(clean(str_concat("Inferred: ",note)))
+  }
+}

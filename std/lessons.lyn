@@ -1,0 +1,83 @@
+m/lessons
+/// The lessons of `lyn learn` (#958): each one is a broken program, a solution, a hint, and the output that a repaired program prints.
+/// English and Spanish. The command and `tests/dogfood/learn_lessons.lyn` read this same source.
+
+.f/count()>I{^5}
+
+.f/broken(n:I)>S{
+  ?n==1{^"m/one\nf/main()>U/io{\n  print(1\n}\n"}
+  ?n==2{^"m/two\nf/main()>U/io{\n  print(hello)\n}\n"}
+  ?n==3{^"m/three\nf/main()>U{\n  print(\"hi\")\n}\n"}
+  ?n==4{^"m/four\nf/main()>U/io{\n  print(17%5)\n}\n"}
+  ?n==5{^"m/five\nf/main()>U/io{\n  xs:=[10,20,30]\n  print(xs[1])\n}\n"}
+  ^""
+}
+
+.f/solution(n:I)>S{
+  ?n==1{^"m/one\nf/main()>U/io{\n  print(1)\n}\n"}
+  ?n==2{^"m/two\nf/main()>U/io{\n  print(\"hello\")\n}\n"}
+  ?n==3{^"m/three\nf/main()>U/io{\n  print(\"hi\")\n}\n"}
+  ?n==4{^"m/four\nf/main()>U/io{\n  print(17-17/5*5)\n}\n"}
+  ?n==5{^"m/five\nf/main()>U/io{\n  xs:=[10,20,30]\n  print(get(xs,1))\n}\n"}
+  ^""
+}
+
+.f/want(n:I)>S{
+  ?n==1{^"1\n"}
+  ?n==2{^"hello\n"}
+  ?n==3{^"hi\n"}
+  ?n==4{^"2\n"}
+  ?n==5{^"20\n"}
+  ^""
+}
+
+.f/title(n:I,es:B)>S{
+  ?es{
+    ?n==1{^"Lección 1: print necesita el paréntesis que cierra"}
+    ?n==2{^"Lección 2: un texto va entre comillas"}
+    ?n==3{^"Lección 3: print pide el efecto /io"}
+    ?n==4{^"Lección 4: no hay %, el resto es a-a/b*b"}
+    ?n==5{^"Lección 5: no hay xs[i], se usa get(xs,i)"}
+    ^""
+  }
+  ?n==1{^"Lesson 1: print needs the closing parenthesis"}
+  ?n==2{^"Lesson 2: a text is written in quotes"}
+  ?n==3{^"Lesson 3: print needs the /io effect"}
+  ?n==4{^"Lesson 4: there is no %, the remainder is a-a/b*b"}
+  ?n==5{^"Lesson 5: there is no xs[i], use get(xs,i)"}
+  ^""
+}
+
+.f/task(n:I,es:B)>S{
+  ?es{
+    ?n==1{^"El programa no cierra print. Arréglalo en el archivo hasta que imprima 1."}
+    ?n==2{^"hello no es un nombre. Arréglalo hasta que imprima hello."}
+    ?n==3{^"main no dice /io. Arréglalo hasta que imprima hi."}
+    ?n==4{^"Lyn no tiene %. Arréglalo hasta que imprima el resto de 17 entre 5."}
+    ?n==5{^"Lyn no tiene xs[i]. Arréglalo hasta que imprima el segundo número."}
+    ^""
+  }
+  ?n==1{^"The program does not close print. Repair it in the file until it prints 1."}
+  ?n==2{^"hello is not a name. Repair it until it prints hello."}
+  ?n==3{^"main does not say /io. Repair it until it prints hi."}
+  ?n==4{^"Lyn has no %. Repair it until it prints the remainder of 17 by 5."}
+  ?n==5{^"Lyn has no xs[i]. Repair it until it prints the second number."}
+  ^""
+}
+
+.f/hint(n:I,es:B)>S{
+  ?es{
+    ?n==1{^"Pista: falta ). print(1)"}
+    ?n==2{^"Pista: print(\"hello\")"}
+    ?n==3{^"Pista: f/main()>U/io"}
+    ?n==4{^"Pista: 17-17/5*5"}
+    ?n==5{^"Pista: get(xs,1)"}
+    ^""
+  }
+  ?n==1{^"Hint: the ) is missing. print(1)"}
+  ?n==2{^"Hint: print(\"hello\")"}
+  ?n==3{^"Hint: f/main()>U/io"}
+  ?n==4{^"Hint: 17-17/5*5"}
+  ?n==5{^"Hint: get(xs,1)"}
+  ^""
+}

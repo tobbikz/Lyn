@@ -1,0 +1,117 @@
+m/learn
+i/sys
+i/proc
+i/lessons
+/// learn [N] [--es] [--hint] [--check] [--erase]   short lessons: a broken program that you repair in a file until it passes
+///   lyn learn            the lessons and the progress that was kept
+///   lyn learn N          writes the broken program of lesson N, unless a file is already there
+///   lyn learn N --hint   the hint of that lesson
+///   lyn learn N --check  runs the file; progress is kept only when it prints what the lesson asks
+///   lyn learn --es       the same, in Spanish
+///   lyn learn --erase    forgets the progress and the files of the lessons
+///   Works without internet. Not tried with three people yet.
+f/place()>S/io{
+  p:=env_get("LYN_LEARN")
+  ?p!=""{^p}
+  h:=env_get("HOME")
+  ?h==""{h="."}
+  ^sys.join(h,".local/share/lyn/learn")
+}
+f/work()>S/io{^sys.join(place(),"work")}
+f/file_of(n:I)>S/io{^sys.join(work(),str_concat(str_concat("lesson",str_int(n)),".lyn"))}
+f/progress()>S/io{^sys.join(place(),"progress")}
+f/kept()>L[S]/io,fs{
+  p:=progress()
+  ?sys.there(p)==false{^[]}
+  out:=[]
+  %l~str_split(read_file(p),"\n"){?str_trim(l)!=""{out=push(out,str_trim(l))}}
+  ^out
+}
+f/has(xs:L[S],x:S)>B{
+  %y~xs{?y==x{^true}}
+  ^false
+}
+f/keep(n:I)>I/io,fs{
+  xs:=kept()
+  s:=str_int(n)
+  ?has(xs,s){^0}
+  xs=push(xs,s)
+  made:=sys.mkdirs(place())
+  w:=write_file(progress(),str_concat(str_join(xs,"\n"),"\n"))
+  ^0
+}
+f/erase()>I/io,fs{
+  p:=place()
+  ?sys.there(progress()){g:=sys.unlink(progress())}
+  ?sys.is_dir(work()){g:=sys.remove_tree(work())}
+  ^0
+}
+f/main()>U/io,fs{
+  r:=0
+  a:=args()
+  es:=false
+  hint:=false
+  check:=false
+  wipe:=false
+  n:=0
+  i:=0
+  @i<len(a){
+    w:=get(a,i)
+    ?w=="--es"{es=true}:{
+      ?w=="--hint"{hint=true}:{
+        ?w=="--check"{check=true}:{
+          ?w=="--erase"{wipe=true}:{
+            ?str_find(w,"-")==0{r=sys.fail(str_concat("learn: an option it does not know: ",w))}
+            n=sys.number(w)
+            ?n<1 or n>lessons.count(){r=sys.fail(str_concat("learn: no lesson ",w))}
+          }
+        }
+      }
+    }
+    i=i+1
+  }
+  ?wipe{
+    gone:=erase()
+    ?es{r=sys.line("progreso borrado")}:{r=sys.line("progress erased")}
+    exit(0)
+  }
+  ?n==0{
+    k:=kept()
+    i=1
+    @i<=lessons.count(){
+      mark:=" "
+      ?has(k,str_int(i)){mark="x"}
+      r=sys.line(str_join(["[",mark,"] ",lessons.title(i,es)],""))
+      i=i+1
+    }
+    ?es{r=sys.line("no se ha probado todavía con tres personas")}:{r=sys.line("not tried with three people yet")}
+    exit(0)
+  }
+  made:=sys.mkdirs(work())
+  path:=file_of(n)
+  ?sys.there(path)==false{
+    w:=write_file(path,lessons.broken(n))
+  }
+  r=sys.line(lessons.title(n,es))
+  r=sys.line(lessons.task(n,es))
+  ?es{r=sys.line(str_concat("archivo: ",path))}:{r=sys.line(str_concat("file: ",path))}
+  ?hint{
+    r=sys.line(lessons.hint(n,es))
+    exit(0)
+  }
+  ?check==false{
+    ?es{r=sys.line("cuando lo hayas arreglado: lyn learn N --check. Pide la pista con lyn learn N --hint")}:{r=sys.line("when you have repaired it: lyn learn N --check. Ask for the hint with lyn learn N --hint")}
+    exit(0)
+  }
+  lyn:=sys.full("/proc/self/exe")
+  got:=proc.run([lyn,path],[],"",8000)
+  out:=get(got,1)
+  ?get(got,0)=="0" and out==lessons.want(n){
+    keptn:=keep(n)
+    ?es{r=sys.line("pasa")}:{r=sys.line("passes")}
+    exit(0)
+  }
+  ?es{r=sys.line(str_concat("todavía no: ",str_trim(out)))}:{r=sys.line(str_concat("not yet: ",str_trim(out)))}
+  ?get(got,0)!="0" and str_trim(out)==""{?es{r=sys.line("todavía no: el programa no termina bien")}:{r=sys.line("not yet: the program does not end well")}}
+  exit(1)
+}

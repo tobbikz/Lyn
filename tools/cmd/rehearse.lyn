@@ -1,0 +1,78 @@
+m/rehearse
+i/sys
+i/proc
+i/source
+/// rehearse FILE [-t SECONDS]   run a watched copy of FILE with effects replaced by recorders; list each effect in order, with its line
+///   Writes and erasures are not done. A read of a file written during the rehearsal sees that content. Where an answer is not there
+///   (network, process output) it says so and stops. FFI or a call that cannot be followed stops with a notice.
+///   The real run can be different if the data changes.
+f/watched(text:S)>S{
+  calls:=["write_file","read_file","list_dir","file_exists","http_get","proc_run","sh_eval","sql_eval","html_eval","css_eval","ffi_call","ffi_callf","ffi_int","ffi_sym","ffi_get"]
+  mods:=["sys.unlink","proc.run","net.dial","web.fetch"]
+  t:=source.swap_mod(source.swap(text,calls,"rehearse.s_",true),mods,"rehearse.s_",true)
+  t=source.with_effects(t,["io","fs","ffi"])
+  ^source.taking(source.noted(t,"rehearse"),"rehearse")
+}
+f/main()>U/io,fs{
+  r:=0
+  a:=args()
+  use:="rehearse: FILE [-t SECONDS]"
+  ?len(a)<1{r=sys.fail(use)}
+  path:=""
+  limit:=5000
+  i:=0
+  @i<len(a){
+    w:=get(a,i)
+    ?w=="-t" and i+1<len(a){
+      limit=sys.number(get(a,i+1))*1000
+      i=i+2
+    }:{
+      ?str_find(w,"-")==0{r=sys.fail(str_concat("rehearse: an option it does not know: ",w))}
+      ?path!=""{r=sys.fail(use)}
+      path=w
+      i=i+1
+    }
+  }
+  ?path==""{r=sys.fail(use)}
+  ?sys.there(path)==false{r=sys.fail(str_concat("rehearse: ",path))}
+  text:=read_file(path)
+  box:=sys.own_tmp("lyn_rehearse")
+  copy:=sys.join(box,"watched.lyn")
+  w:=write_file(copy,watched(text))
+  log:=sys.join(box,"log")
+  ?sys.there(log){g:=sys.unlink(log)}
+  lyn:=sys.full("/proc/self/exe")
+  env:=[str_concat("LYN_REHEARSE=",box)]
+  ran:=proc.run([lyn,copy],env,"",limit)
+  code:=get(ran,0)
+  out:=get(ran,1)
+  ?sys.there(log){
+    %line~str_split(read_file(log),"\n"){
+      ?str_trim(line)!="" and str_find(line,"enter\t")!=0{
+        p:=str_split(line,"\t")
+        kind:=get(p,0)
+        ?kind=="write" or kind=="erase" or kind=="read" or kind=="print"{
+          at:=""
+          what:=""
+          ?len(p)>1{at=get(p,1)}
+          ?len(p)>2{what=get(p,2)}
+          r=sys.line(str_join([kind," at ",at," ",what],""))
+        }:{
+          r=sys.line(line)
+        }
+      }
+    }
+  }
+  ?str_trim(out)!=""{
+    r=sys.line("output of the copy:")
+    %l~str_split(out,"\n"){?l!=""{r=sys.line(l)}}
+  }
+  ?code!="0" and sys.there(log)==false{
+    r=sys.line(str_concat("rehearse: the copy ended with ",code))
+    ?str_trim(out)!=""{r=sys.line(str_trim(out))}
+  }
+  ?code!="0" and limit>0 and str_contains(out,"timed"){r=sys.line("rehearse: the copy ran out of time")}
+  r=sys.line("the real run can be different if the data changes")
+  gone:=sys.remove_tree(box)
+  ?str_contains(out,"cannot follow") or str_contains(out,"the answer is not there"){exit(1)}
+}

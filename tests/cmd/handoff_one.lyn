@@ -1,0 +1,71 @@
+// expect: ok
+// limit: 40
+// #995: lyn handoff ties each fact to a command, marks Inferred, takes secrets out, skips tests when asked, and works outside a git repository.
+m/handoff_one
+i/proc
+i/sys
+f/main()>U/io,fs{
+  lyn:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("lyn_handoff_one")
+  env:=push(sys.environment(),"HANDOFF_TOKEN=handoff-secret-995")
+  env=push(env,"HANDOFF_KEEP=visible-keep-995")
+  got:=get(proc.run([lyn,"handoff","--skip-tests","--note","from the agent"],env,"",15000),1)
+  bad:=0
+  ?str_contains(got,"git status --short")==false{
+    print(str_concat("FAIL git ",got))
+    bad=1
+  }
+  ?str_contains(got,"git log -5 --oneline")==false{
+    print("FAIL log")
+    bad=1
+  }
+  ?str_contains(got,"git diff --stat")==false{
+    print("FAIL diff")
+    bad=1
+  }
+  ?str_contains(got,"--skip-tests")==false{
+    print("FAIL skip")
+    bad=1
+  }
+  ?str_contains(got,"Inferred")==false{
+    print("FAIL inferred")
+    bad=1
+  }
+  ?str_contains(got,"handoff-secret-995")==true{
+    print("FAIL secret")
+    bad=1
+  }
+  home:=env_get("HOME")
+  ?home!="" and str_contains(got,home)==true{
+    print("FAIL home")
+    bad=1
+  }
+  nogit:=sys.join(d,"nogit")
+  m:=sys.mkdir(nogit)
+  out:=get(proc.run([lyn,"handoff","--skip-tests",nogit],env,"",8000),1)
+  ?str_contains(out,"not a git repository")==false and str_contains(out,"exit: 128")==false and str_contains(out,"exit: 129")==false{
+    print(str_concat("FAIL nogit ",out))
+    bad=1
+  }
+  proj:=sys.join(d,"proj")
+  m=sys.mkdirs(sys.join(proj,"tests"))
+  w:=write_file(sys.join(proj,"tests/one.lyn"),"// expect: 1\nm/t\nf/main()>U/io{print(1)}\n")
+  w=write_file(sys.join(proj,"a.lyn"),"m/a\nf/main()>U/io{\n  x:=assume(1)\n  print(x) // TODO later\n}\n")
+  qa:=get(proc.run([lyn,"handoff",proj],env,"",30000),1)
+  ?str_contains(qa,"lyn qa")==false or str_contains(qa,"passed")==false{
+    print(str_concat("FAIL qa ",qa))
+    bad=1
+  }
+  ?str_contains(qa,"assume(")==false or str_contains(qa,"TODO")==false{
+    print(str_concat("FAIL assume ",qa))
+    bad=1
+  }
+  unk:=proc.run([lyn,"handoff","--nope"],[],"",3000)
+  ?get(unk,0)=="0"{
+    print("FAIL unknown option")
+    bad=1
+  }
+  gone:=sys.remove_tree(d)
+  ?bad==0{print("ok")}
+  ?bad!=0{exit(1)}
+}

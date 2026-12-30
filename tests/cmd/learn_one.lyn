@@ -1,0 +1,68 @@
+// expect: ok
+// limit: 30
+// #958: lyn learn gives a lesson, a hint on request, keeps progress only when the file passes, erases it, and has Spanish. Not tried with three people.
+m/learn_one
+i/proc
+i/sys
+i/lessons
+f/main()>U/io,fs{
+  lyn:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("lyn_learn")
+  env:=push(sys.environment(),str_concat("LYN_LEARN=",d))
+  bad:=0
+  one:=get(proc.run([lyn,"learn","1"],env,"",5000),1)
+  ?str_contains(one,"Lesson 1")==false{
+    print(str_concat("FAIL lesson ",one))
+    bad=1
+  }
+  ?str_contains(one,"Hint:")==true{
+    print("FAIL hint shown without request")
+    bad=1
+  }
+  ?sys.there(sys.join(d,"progress"))==true{
+    print("FAIL progress before pass")
+    bad=1
+  }
+  hint:=get(proc.run([lyn,"learn","1","--hint"],env,"",5000),1)
+  ?str_contains(hint,"Hint:")==false{
+    print(str_concat("FAIL hint ",hint))
+    bad=1
+  }
+  path:=sys.join(d,"work/lesson1.lyn")
+  ?sys.there(path)==false{
+    print("FAIL no file")
+    bad=1
+  }
+  fail:=proc.run([lyn,"learn","1","--check"],env,"",5000)
+  ?get(fail,0)=="0"{
+    print("FAIL broken passed")
+    bad=1
+  }
+  w:=write_file(path,lessons.solution(1))
+  pass:=proc.run([lyn,"learn","1","--check"],env,"",5000)
+  ?get(pass,0)!="0" or sys.there(sys.join(d,"progress"))==false{
+    print(str_concat("FAIL pass ",get(pass,1)))
+    bad=1
+  }
+  es:=get(proc.run([lyn,"learn","--es"],env,"",5000),1)
+  ?str_contains(es,"Lección")==false{
+    print(str_concat("FAIL spanish ",es))
+    bad=1
+  }
+  ?str_contains(es,"not tried with three people yet")==false and str_contains(es,"no se ha probado todavía con tres personas")==false{
+    print("FAIL not tried")
+    bad=1
+  }
+  gone:=get(proc.run([lyn,"learn","--erase"],env,"",5000),1)
+  ?sys.there(sys.join(d,"progress"))==true{
+    print("FAIL erase")
+    bad=1
+  }
+  unk:=proc.run([lyn,"learn","--nope"],env,"",3000)
+  ?get(unk,0)=="0"{
+    print("FAIL unknown")
+    bad=1
+  }
+  ?bad==0{print("ok")}
+  ?bad!=0{exit(1)}
+}

@@ -1,0 +1,88 @@
+// expect: ok
+// limit: 30
+// #962: lyn rehearse lists writes, reads, erasures, network and processes in order with lines, does not change the folder, stops when an answer is not there or FFI cannot be followed, and says the real run can differ.
+m/rehearse_one
+i/proc
+i/sys
+f/main()>U/io,fs{
+  lyn:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("lyn_rehearse_one")
+  work:=sys.join(d,"work")
+  m:=sys.mkdir(work)
+  keep:=sys.join(work,"keep.txt")
+  w:=write_file(keep,"same")
+  src:=sys.join(d,"w.lyn")
+  outp:=sys.join(work,"out.txt")
+  w=write_file(src,str_join(["m/w","f/main()>U/io,fs{",str_join(["  r:=write_file(\"",outp,"\",\"xyz\")"],""),str_join(["  print(read_file(\"",outp,"\"))"],""),"}",""],"\n"))
+  before:=read_file(keep)
+  names_before:=str_join(sys.sort(list_dir(work),false),",")
+  got:=proc.run([lyn,"rehearse",src],[],"",8000)
+  s:=get(got,1)
+  bad:=0
+  ?str_contains(s,"write at")==false{
+    print(str_concat("FAIL write ",s))
+    bad=1
+  }
+  ?str_contains(s,"read at")==false{
+    print(str_concat("FAIL read ",s))
+    bad=1
+  }
+  ?str_contains(s,"can be different")==false{
+    print(str_concat("FAIL differ ",s))
+    bad=1
+  }
+  ?sys.there(outp)==true{
+    print("FAIL wrote")
+    bad=1
+  }
+  ?read_file(keep)!=before or str_join(sys.sort(list_dir(work),false),",")!=names_before{
+    print("FAIL folder changed")
+    bad=1
+  }
+  ?str_contains(s,"xyz")==false{
+    print(str_concat("FAIL rehearsed read ",s))
+    bad=1
+  }
+  ffi:=sys.join(d,"f.lyn")
+  w=write_file(ffi,"m/f\nf/main()>U/io,ffi{print(str_int(ffi_get(0,0,1)))}\n")
+  badf:=get(proc.run([lyn,"rehearse",ffi],[],"",5000),1)
+  ?str_contains(badf,"cannot follow")==false or str_contains(badf,"ffi")==false{
+    print(str_concat("FAIL ffi ",badf))
+    bad=1
+  }
+  net:=sys.join(d,"n.lyn")
+  w=write_file(net,"m/n\nf/main()>U/io,net{print(http_get(\"http://127.0.0.1:1/\"))}\n")
+  badn:=get(proc.run([lyn,"rehearse",net],[],"",5000),1)
+  ?str_contains(badn,"the answer is not there")==false{
+    print(str_concat("FAIL net ",badn))
+    bad=1
+  }
+  pr:=sys.join(d,"p.lyn")
+  w=write_file(pr,"m/p\ni/proc\nf/main()>U/io{print(get(proc.run([\"echo\",\"hi\"],[],\"\",1000),1))}\n")
+  badp:=get(proc.run([lyn,"rehearse",pr],[],"",5000),1)
+  ?str_contains(badp,"the answer is not there")==false{
+    print(str_concat("FAIL process ",badp))
+    bad=1
+  }
+  er:=sys.join(d,"e.lyn")
+  w=write_file(er,str_join(["m/e","i/sys","f/main()>U/io{",str_join(["  g:=sys.unlink(\"",keep,"\")"],""),"}",""],"\n"))
+  bade:=get(proc.run([lyn,"rehearse",er],[],"",5000),1)
+  ?str_contains(bade,"erase at")==false{
+    print(str_concat("FAIL erase ",bade))
+    bad=1
+  }
+  ?read_file(keep)!="same"{
+    print("FAIL erased for real")
+    bad=1
+  }
+  loop:=sys.join(d,"l.lyn")
+  w=write_file(loop,"m/l\nf/main()>U/io{\n  @true{}\n}\n")
+  tl:=proc.run([lyn,"rehearse",loop,"-t","1"],[],"",8000)
+  ?str_contains(get(tl,1),"can be different")==false{
+    print(str_concat("FAIL timeout ",get(tl,1)))
+    bad=1
+  }
+  gone:=sys.remove_tree(d)
+  ?bad==0{print("ok")}
+  ?bad!=0{exit(1)}
+}
