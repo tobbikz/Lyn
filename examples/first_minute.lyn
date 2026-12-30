@@ -1,0 +1,12 @@
+m/first_minute
+f/as_path(s:Tn[S])>Result[V[S,path],S]{
+  ?str_contains(s,"/"){^Err("refused")}
+  ^Ok(str_concat("/tmp/",s))
+}
+f/main()>U/io,fs{
+  raw:=infer("notes")
+  #as_path(raw){
+    Ok(p)>{print(p) write_file(p,"ok") print(read_file(p))}
+    Err(e)>{print(e)}
+  }
+}

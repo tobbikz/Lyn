@@ -141,7 +141,7 @@ nothing. `E343` a use that there is not, or a `V` that says none (`V[S]`): `path
 Each of these messages has a program that shows it in `tests/dogfood/check_each_rule.lyn`, that fails when one has none.
 It compiles the whole file, also a module without `main`. `--aot` looks at all of it before it builds: what `--check` refuses is not built. `--check` never runs the program, and neither do `--safe-check`, that also follows who has each value in `main`,
 and `lyn --hot-patch BASE PATCH`, that says if BASE stands with the functions of PATCH in the place of its own, those of the same module and name. A function of the patch keeps the type that it gives, as it is written, also inside (`L[I]` is not `L[S]`):
-else it ends with `--hot-patch: `g` gives I in the base, and S in the patch` before anything runs.
+else it ends with `--hot-patch: `g` gives I in the base, and S in the patch` before anything runs. An effect and a mark are not that check. A patch that adds `/io` printed `hot-patch ok: 2 functions change, 0 are new`. A patch that changes a parameter from `S` to `Tn[S]` printed the same. A patch that changes the type the function gives, from `S` to `Tn[S]`, was refused, because the written type changed.
 While it runs, `E515` is `get` outside of a list: it does not give 0 any more. Of what is no list, `null` and a text too, it is `E319`.
 `E319` and `E303` are of what runs too: each function of the language says what it wanted, in which argument, and what it got. `E517` is a value of the right type that
 cannot be: `quota_set(-1)`, a question of `sql_ask` with more marks than values. `E519`, that a program that was started did not start or ended badly.
@@ -249,11 +249,31 @@ how code is made: a file of `--aot` and the image of a command have theirs alrea
 allocated: values, texts, what grows where it is, and `ffi_mem`. The table shows 15 functions; `LYN_PROF_ALLOC=1 lyn prof app.lyn` also writes a line
 `lyn-prof-alloc<TAB>BYTES<TAB>module.function` for each function that ran, always in the same order.
 
+`lyn prof examples/hello.lyn` on the binary of `main` 5ea408a printed the program's line and then:
+
+```text
+hello from lyn
+  time    0.42 ms wall   0.00 ms cpu in program   0.42 ms cpu in system   (100% cpu)
+  memory  10.7 MB now   10.6 MB peak
+  values  0.00 MB allocated   0.00 MB live at last collection   0 collections, 0.00 ms
+  disk    0.0 KB read   0.0 KB written
+  files   0.1 KB read in 2 calls   0.0 KB written in 1 calls   (pipes and terminal included)
+  network 0.000 KB in   0.000 KB out   0 connections
+  system  15 page faults (0 from disk)   0 waits   0 preemptions
+
+    self   total      calls   allocated  function
+    0.0%    0.0%          1      0.0 KB  hello.main
+```
+
+The times are of that one run. The output has allocations. It has no column for fuel used, and none for a contract that failed.
+
+`lyn fix FILE` writes a missing effect. It does not rewrite a changed signature. `lyn fix` of a file whose `main` calls `add(1)` when `add` takes two arguments printed `--check stops at a mistake that is not an effect` and left the file as it was.
+
 `lyn profcmp` compares those lines of two runs: two programs, two reports saved with `LYN_PROF_ALLOC=1 lyn prof app.lyn > before.txt 2>&1`, or one of each.
 With one program it runs it twice. CPU time is sampled, so it is not compared. Exit 0 when they are the same, 1 when they differ, 2 when a run fails:
 
 ```text
-$ lyn profcmp a1.lyn a2.lyn
+$ lyn profcmp examples/a1.lyn a2.lyn
          first        second    difference  function
          59840        121792        +61952  app.rows
              0             0             0  app.main
@@ -277,7 +297,7 @@ cov.lyn  lines 2 of 2 (100%)  branches 3 of 4 (75%)
 
 ## Memory
 
-Programs collect garbage (`src/host/x86_64/gc.S`), after 4 MB of it or as much as what lives. `LYN_GC_STRESS=1 lyn qa`
+Programs collect garbage (`src/host/x86_64/gc.S`), after 4 MB of it or as much as what lives. [MEMORY.md](MEMORY.md) has a loop that allocated 244.44 MB and stayed at a peak of 20.7 MB. `LYN_GC_STRESS=1 lyn qa`
 collects on every allocation and poisons freed cells: run it after touching `jit.S`, `opt.S` or kits. What the collector never has to look at goes in the section `.bss.zz`.
 `LYN_MEM_LIMIT=BYTES` ends with `E508: out of memory` when the heap would grow past them: a computer with less memory, for `lyn sabotage`.
 `LYN_MEMO=0` turns off the memory of answers of the functions that call themselves: to measure without it.
