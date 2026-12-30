@@ -6,7 +6,10 @@
  * cell keeps it, so the evaluator and the kits need no annotations.
  * Roots: registers, C stack, .data/.bss, the malloc heap, the arena, the env stack.
  *
- * LYN_GC_STRESS=N collects every N allocations and fills freed cells with 0xDB.
+ * LYN_GC_STRESS fills freed cells with 0xDB. =1 collects on every allocation while the collections of the process took less than
+ * GC_FREE, and after that spaces them so that they take about half as long as the rest of the program (#1200). =all collects on
+ * every allocation to the end, =N (more than 1) every N.
+ * LYN_MEM_LIMIT=BYTES ends with E508 when the heap would grow past them (lyn sabotage).
  */
 	.section	.note.GNU-stack,"",@progbits
 	.set	BLK, 16				/* 64 KiB blocks */
@@ -14,6 +17,10 @@
 	.set	LARGE, 254
 	.set	GC_BIG, 32<<20
 	.set	CONT, 255
+	.set	GC_FREE, 20000000		/* ns that LYN_GC_STRESS=1 collects on every allocation */
+	.set	GC_EACH, 11			/* 2048 ns at most counted for each allocation */
+	.set	GC_SHARE, 1			/* after GC_FREE they take half as long as the rest */
+	.set	GC_FAR, 16777216		/* the most allocations between two of its collections */
 	.set	GC_MIN, 4194304		/* collect at least every 4 MiB: it fits in the cache, and less is as slow as more */
 	.text
 
@@ -32,394 +39,37 @@ gc_boot:					/* before main: (argc, argv, envp) */
 	call	getenv@PLT
 	testq	%rax, %rax
 	je	1f
+	movq	%rax, (%rsp)
 	movq	%rax, %rdi
+	leaq	c_all(%rip), %rsi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	jne	2f
+	movl	$1, %eax
+	jmp	3f
+2:	movq	(%rsp), %rdi
 	call	atoi@PLT
-	movl	%eax, gc_stress(%rip)
+	cmpl	$1, %eax
+	jne	3f
+	movl	%eax, gc_paced(%rip)
+	movl	%eax, gc_gap(%rip)
+3:	movl	%eax, gc_stress(%rip)
 	movl	%eax, gc_count(%rip)
-1:	addq	$8, %rsp
+1:	leaq	c_memlim(%rip), %rdi
+	call	getenv@PLT
+	testq	%rax, %rax
+	je	2f
+	movq	%rax, %rdi
+	call	atol@PLT
+	shrq	$BLK, %rax
+	movq	%rax, gc_maxblk(%rip)
+2:	addq	$8, %rsp
 	ret
 	.size	gc_boot, .-gc_boot
 	.section	.init_array,"aw"
 	.align	8
 	.quad	gc_boot
 	.text
-
-/* LYN_SHADOW=1 (#998): when the program is loaded and checked and is about to run, the kernel takes a filter that
- * says no to each system call that acts on the world: open for writing, create, erase, rename, a new process, a
- * socket, a signal to another process, and the rest of sh_filter. Reading and printing stay. A filter cannot be
- * taken back, and the processes it would make cannot be made. When the kernel does not take it, nothing runs */
-	.globl	gc_shadow
-	.type	gc_shadow, @function
-gc_shadow:
-	subq	$8, %rsp
-	leaq	c_shadow(%rip), %rdi
-	call	getenv@PLT
-	testq	%rax, %rax
-	je	1f
-	cmpb	$0, (%rax)
-	je	1f
-	movl	$38, %edi			/* PR_SET_NO_NEW_PRIVS */
-	movl	$1, %esi
-	xorl	%edx, %edx
-	xorl	%ecx, %ecx
-	xorl	%r8d, %r8d
-	call	prctl@PLT
-	testl	%eax, %eax
-	jne	2f
-	movl	$22, %edi			/* PR_SET_SECCOMP, SECCOMP_MODE_FILTER */
-	movl	$2, %esi
-	leaq	sh_prog(%rip), %rdx
-	xorl	%ecx, %ecx
-	xorl	%r8d, %r8d
-	call	prctl@PLT
-	testl	%eax, %eax
-	jne	2f
-1:	addq	$8, %rsp
-	ret
-2:	movq	stderr(%rip), %rcx
-	movl	$c_shadow_no_len, %edx
-	movl	$1, %esi
-	leaq	c_shadow_no(%rip), %rdi
-	call	fwrite@PLT
-	movl	$125, %edi
-	call	_exit@PLT
-	.size	gc_shadow, .-gc_shadow
-
-	.section	.rodata
-	.align	8
-sh_prog:
-	.short	104
-	.skip	6
-	.quad	sh_filter
-sh_filter:
-	/* seccomp_data.arch: only x86-64 calls; int 0x80 and x32 say no */
-	.short	0x20
-	.byte	0, 0
-	.long	0x4
-	.short	0x15
-	.byte	0, 100
-	.long	0xc000003e
-	/* seccomp_data.nr */
-	.short	0x20
-	.byte	0, 0
-	.long	0x0
-	.short	0x35
-	.byte	98, 0
-	.long	0x40000000
-	/* open, openat: only to read */
-	.short	0x15
-	.byte	84, 0
-	.long	0x2
-	.short	0x15
-	.byte	86, 0
-	.long	0x101
-	/* clone: only a thread of this process */
-	.short	0x15
-	.byte	88, 0
-	.long	0x38
-	/* ioctl: not TIOCSTI */
-	.short	0x15
-	.byte	91, 0
-	.long	0x10
-	/* clone3, openat2: glibc goes back to clone and openat, which are looked at */
-	.short	0x15
-	.byte	94, 0
-	.long	0x1b3
-	.short	0x15
-	.byte	93, 0
-	.long	0x1b5
-	/* new processes, sockets, signals to others, ptrace, and what writes, erases, renames or changes files */
-	.short	0x15
-	.byte	91, 0
-	.long	0x39
-	.short	0x15
-	.byte	90, 0
-	.long	0x3a
-	.short	0x15
-	.byte	89, 0
-	.long	0x3b
-	.short	0x15
-	.byte	88, 0
-	.long	0x142
-	.short	0x15
-	.byte	87, 0
-	.long	0x29
-	.short	0x15
-	.byte	86, 0
-	.long	0x35
-	.short	0x15
-	.byte	85, 0
-	.long	0x3e
-	.short	0x15
-	.byte	84, 0
-	.long	0xc8
-	.short	0x15
-	.byte	83, 0
-	.long	0x1a8
-	.short	0x15
-	.byte	82, 0
-	.long	0x65
-	.short	0x15
-	.byte	81, 0
-	.long	0x136
-	.short	0x15
-	.byte	80, 0
-	.long	0x137
-	.short	0x15
-	.byte	79, 0
-	.long	0x55
-	.short	0x15
-	.byte	78, 0
-	.long	0x57
-	.short	0x15
-	.byte	77, 0
-	.long	0x107
-	.short	0x15
-	.byte	76, 0
-	.long	0x52
-	.short	0x15
-	.byte	75, 0
-	.long	0x108
-	.short	0x15
-	.byte	74, 0
-	.long	0x13c
-	.short	0x15
-	.byte	73, 0
-	.long	0x53
-	.short	0x15
-	.byte	72, 0
-	.long	0x102
-	.short	0x15
-	.byte	71, 0
-	.long	0x54
-	.short	0x15
-	.byte	70, 0
-	.long	0x4c
-	.short	0x15
-	.byte	69, 0
-	.long	0x4d
-	.short	0x15
-	.byte	68, 0
-	.long	0x56
-	.short	0x15
-	.byte	67, 0
-	.long	0x109
-	.short	0x15
-	.byte	66, 0
-	.long	0x58
-	.short	0x15
-	.byte	65, 0
-	.long	0x10a
-	.short	0x15
-	.byte	64, 0
-	.long	0x5a
-	.short	0x15
-	.byte	63, 0
-	.long	0x5b
-	.short	0x15
-	.byte	62, 0
-	.long	0x10c
-	.short	0x15
-	.byte	61, 0
-	.long	0x1c4
-	.short	0x15
-	.byte	60, 0
-	.long	0x5c
-	.short	0x15
-	.byte	59, 0
-	.long	0x5d
-	.short	0x15
-	.byte	58, 0
-	.long	0x5e
-	.short	0x15
-	.byte	57, 0
-	.long	0x104
-	.short	0x15
-	.byte	56, 0
-	.long	0x84
-	.short	0x15
-	.byte	55, 0
-	.long	0xeb
-	.short	0x15
-	.byte	54, 0
-	.long	0x118
-	.short	0x15
-	.byte	53, 0
-	.long	0x105
-	.short	0x15
-	.byte	52, 0
-	.long	0x85
-	.short	0x15
-	.byte	51, 0
-	.long	0x103
-	.short	0x15
-	.byte	50, 0
-	.long	0xbc
-	.short	0x15
-	.byte	49, 0
-	.long	0xbd
-	.short	0x15
-	.byte	48, 0
-	.long	0xbe
-	.short	0x15
-	.byte	47, 0
-	.long	0xc5
-	.short	0x15
-	.byte	46, 0
-	.long	0xc6
-	.short	0x15
-	.byte	45, 0
-	.long	0xc7
-	.short	0x15
-	.byte	44, 0
-	.long	0x11d
-	.short	0x15
-	.byte	43, 0
-	.long	0x146
-	.short	0x15
-	.byte	42, 0
-	.long	0x1a9
-	.short	0x15
-	.byte	41, 0
-	.long	0x1aa
-	.short	0x15
-	.byte	40, 0
-	.long	0x1ab
-	.short	0x15
-	.byte	39, 0
-	.long	0x141
-	.short	0x15
-	.byte	38, 0
-	.long	0xa5
-	.short	0x15
-	.byte	37, 0
-	.long	0xa6
-	.short	0x15
-	.byte	36, 0
-	.long	0x9b
-	.short	0x15
-	.byte	35, 0
-	.long	0xa1
-	.short	0x15
-	.byte	34, 0
-	.long	0xa9
-	.short	0x15
-	.byte	33, 0
-	.long	0xa7
-	.short	0x15
-	.byte	32, 0
-	.long	0xa8
-	.short	0x15
-	.byte	31, 0
-	.long	0xaa
-	.short	0x15
-	.byte	30, 0
-	.long	0xab
-	.short	0x15
-	.byte	29, 0
-	.long	0xaf
-	.short	0x15
-	.byte	28, 0
-	.long	0x139
-	.short	0x15
-	.byte	27, 0
-	.long	0xb0
-	.short	0x15
-	.byte	26, 0
-	.long	0xf6
-	.short	0x15
-	.byte	25, 0
-	.long	0x140
-	.short	0x15
-	.byte	24, 0
-	.long	0xa3
-	.short	0x15
-	.byte	23, 0
-	.long	0xb3
-	.short	0x15
-	.byte	22, 0
-	.long	0x12f
-	.short	0x15
-	.byte	21, 0
-	.long	0x130
-	.short	0x15
-	.byte	20, 0
-	.long	0xf0
-	.short	0x15
-	.byte	19, 0
-	.long	0x1d
-	.short	0x15
-	.byte	18, 0
-	.long	0x1e
-	.short	0x15
-	.byte	17, 0
-	.long	0x1f
-	.short	0x15
-	.byte	16, 0
-	.long	0x40
-	.short	0x15
-	.byte	15, 0
-	.long	0x44
-	.short	0x15
-	.byte	14, 0
-	.long	0x45
-	/* SECCOMP_RET_ALLOW */
-	.short	0x6
-	.byte	0, 0
-	.long	0x7fff0000
-	/* args[1] & (O_WRONLY|O_RDWR|O_CREAT|O_TRUNC|O_APPEND) */
-	.short	0x20
-	.byte	0, 0
-	.long	0x18
-	.short	0x45
-	.byte	11, 0
-	.long	0x643
-	.short	0x6
-	.byte	0, 0
-	.long	0x7fff0000
-	/* args[2] */
-	.short	0x20
-	.byte	0, 0
-	.long	0x20
-	.short	0x45
-	.byte	8, 0
-	.long	0x643
-	.short	0x6
-	.byte	0, 0
-	.long	0x7fff0000
-	/* args[0] & CLONE_THREAD */
-	.short	0x20
-	.byte	0, 0
-	.long	0x10
-	.short	0x45
-	.byte	1, 0
-	.long	0x10000
-	.short	0x6
-	.byte	0, 0
-	.long	0x50001
-	.short	0x6
-	.byte	0, 0
-	.long	0x7fff0000
-	/* args[1] == TIOCSTI */
-	.short	0x20
-	.byte	0, 0
-	.long	0x18
-	.short	0x15
-	.byte	1, 0
-	.long	0x5412
-	.short	0x6
-	.byte	0, 0
-	.long	0x7fff0000
-	/* SECCOMP_RET_ERRNO | EPERM */
-	.short	0x6
-	.byte	0, 0
-	.long	0x50001
-	/* ENOSYS */
-	.short	0x6
-	.byte	0, 0
-	.long	0x50026
-	.text
-
 
 /* reserve the heap and its tables, once */
 	.type	gc_init, @function
@@ -644,12 +294,100 @@ gc_alloc:
 .Lga_stress:
 	decl	gc_count(%rip)
 	jg	.Lga_go
-	movl	gc_stress(%rip), %eax
+	cmpl	$0, gc_paced(%rip)
+	je	1f
+	call	gc_pace
+	jmp	.Lga_get
+1:	movl	gc_stress(%rip), %eax
 	movl	%eax, gc_count(%rip)
 .Lga_collect:
 	call	gc_collect
 	jmp	.Lga_get
 	.size	gc_alloc, .-gc_alloc
+
+/* One collection of LYN_GC_STRESS=1, and how many allocations until the next. The collections may take GC_FREE and half as long as
+ * the program ran outside of them. Called from gc_alloc, that keeps rsi, r8-r11 and rbx. */
+	.type	gc_pace, @function
+gc_pace:
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	call	gc_clock
+	movq	%rax, %r12			/* before */
+	cmpq	$0, gc_last(%rip)
+	jne	1f
+	movq	%rax, gc_last(%rip)
+1:	call	gc_collect
+	call	gc_clock
+	movq	%rax, %r13			/* after */
+	movq	%r12, %r14
+	subq	gc_last(%rip), %r14		/* outside, since the last one */
+	movq	%rax, gc_last(%rip)
+	subq	%r12, %rax			/* this one */
+	addq	%rax, gc_spent(%rip)
+	movq	gc_spent(%rip), %rcx
+	movl	gc_gap(%rip), %r8d
+	movq	%r8, %rdx			/* time spent waiting for another program earns nothing: */
+	shlq	$GC_EACH, %rdx			/* so much for each allocation at most */
+	cmpq	%rdx, %r14
+	cmovaq	%rdx, %r14
+	addq	%r14, gc_work(%rip)
+	movq	gc_work(%rip), %r13		/* outside, in all */
+	shrq	$GC_SHARE, %r13
+	addq	$GC_FREE, %r13			/* what they may take */
+	subq	%rcx, %r13			/* below 0: too much */
+	movl	$1, %r9d
+	js	2f
+	cmpq	$1, %r8
+	je	8f
+2:	subq	%r13, %rax			/* how long to wait: the cost of one, and what is owed */
+	shlq	$GC_SHARE, %rax
+	jle	7f
+	movl	$1000000000, %ecx		/* a second at most: the product stays in 64 bits */
+	cmpq	%rcx, %rax
+	cmovaq	%rcx, %rax
+	movl	$1000, %ecx			/* less than a microsecond says little */
+	cmpq	%rcx, %r14
+	cmovbq	%rcx, %r14
+	imulq	%r8, %rax
+	xorl	%edx, %edx
+	divq	%r14
+	leaq	(%r8,%r8), %rcx
+	leaq	(%r8,%rcx,4), %rcx		/* at most nine times as far at once */
+	cmpq	%rcx, %rax
+	cmovaq	%rcx, %rax
+	movq	%rax, %r9
+7:	movq	%r8, %rcx
+	shrq	$2, %rcx
+	cmpq	%rcx, %r9
+	cmovbq	%rcx, %r9
+	movl	$1, %ecx
+	cmpq	%rcx, %r9
+	cmovbq	%rcx, %r9
+	movl	$GC_FAR, %ecx
+	cmpq	%rcx, %r9
+	cmovaq	%rcx, %r9
+	cmpq	$8, %r9
+	jb	8f
+	/* a little more or less, so that a loop is not always met at the same place */
+	movl	gc_seed(%rip), %ecx
+	imull	$1103515245, %ecx
+	addl	$12345, %ecx
+	movl	%ecx, gc_seed(%rip)
+	shrl	$16, %ecx
+	movq	%r9, %rdx
+	shrq	$2, %rdx
+	subq	%rdx, %r9
+	imulq	%rcx, %rdx
+	shrq	$15, %rdx
+	addq	%rdx, %r9
+8:	movl	%r9d, gc_gap(%rip)
+	movl	%r9d, gc_count(%rip)
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	ret
+	.size	gc_pace, .-gc_pace
 
 /* rsi=number of blocks → rax=first of a free run. Keeps r8-r10. */
 	.type	gc_run, @function
@@ -681,7 +419,12 @@ gc_run:
 	leaq	(%rax,%rsi), %rcx
 	cmpq	$NBLK, %rcx
 	ja	gc_oom
-	movq	%rcx, gc_top(%rip)
+	movq	gc_maxblk(%rip), %r11		/* LYN_MEM_LIMIT: a computer with less memory, to test what a program does then */
+	testq	%r11, %r11
+	je	6f
+	cmpq	%r11, %rcx
+	ja	gc_oom
+6:	movq	%rcx, gc_top(%rip)
 	movq	%rcx, gc_rover(%rip)
 	ret
 	.size	gc_run, .-gc_run
@@ -787,7 +530,13 @@ gc_grow:
 	subq	%r14, %rax
 	shlq	$BLK, %rax
 	addq	%rax, gc_used(%rip)
-	leaq	(%rdx,%r15,4), %rdx
+	cmpl	$0, prof_on(%rip)		/* #802: what grows where it is is allocated too */
+	je	32f
+	pushq	%rbx
+	movq	%rax, %rbx
+	call	prof_alloc
+	popq	%rbx
+32:	leaq	(%rdx,%r15,4), %rdx
 	addq	%r15, %rcx
 4:	cmpq	%rsi, %r14
 	jae	41f
@@ -1245,9 +994,8 @@ gc_map16:
 	.fill	512, 1, 19
 	.fill	512, 1, 20
 c_stress: .string "LYN_GC_STRESS"
-c_shadow: .string "LYN_SHADOW"
-c_shadow_no: .string "lyn: LYN_SHADOW: the kernel did not take the filter, so nothing runs\n"
-	.set	c_shadow_no_len, .-c_shadow_no-1
+c_all:	.string	"all"
+c_memlim: .string "LYN_MEM_LIMIT"
 c_oom:	.string	"E508: out of memory"
 	.bss
 	.align	8
@@ -1267,6 +1015,7 @@ gc_limit: .skip	8
 gc_live: .skip	8
 gc_runs: .skip	8
 gc_new:	.skip	8				/* 1 when gc_run gave blocks for the first time */
+gc_maxblk: .skip	8				/* blocks that LYN_MEM_LIMIT allows, 0 = all */
 gc_brk0: .skip	8
 gc_base: .skip	8				/* end of the C stack to scan */
 gc_free: .skip	168
@@ -1275,3 +1024,10 @@ gc_on:	.skip	4
 gc_busy: .skip	4
 gc_stress: .skip 4
 gc_count: .skip	4
+gc_paced: .skip	4				/* 1: LYN_GC_STRESS=1 */
+gc_gap:	.skip	4				/* allocations between two of its collections */
+gc_seed: .skip	4
+	.align	8
+gc_work: .skip	8				/* what the program ran outside of them */
+gc_last: .skip	8				/* when the last one ended */
+gc_spent: .skip	8				/* what all of them took */

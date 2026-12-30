@@ -1,0 +1,112 @@
+// expect: {"a":1,"b":-2.5e3,"c":true,"d":null,"e":"x\ty ñ","f":31,"g":[1,"it's",{"h":null}],"i":15,"j":""}
+// expect: {"l":"one\ntwo\n","f":"a b\nc","k":"kept\n\n"}
+// expect: {"base":{"x":1,"y":[2]},"copy":{"x":1,"y":[2]},"list":[{"k":"v","w":2},["deep"]]}
+// expect: {"a":1,"q":"2","3":4}
+// expect: [1,[2],"three"]
+// expect: Err there are 2 documents here: yaml.docs reads them all
+// expect: null
+// expect: Err line 2, column 1: a , or a ] is missing
+// expect: Err line 2, column 1: the name `a` is twice in this map
+// expect: Err line 2, column 2: a tab in the indent (YAML takes only spaces there)
+// expect: Err line 1, column 4: .inf is a number that JSON does not have
+// expect: Err line 1, column 9: the tag is not read here: !foo
+// expect: {"x":99999999999999999999}
+// expect: Err line 1, column 4: there is no anchor &nothing before *nothing
+// expect: 256 [ ]: [[[[
+// expect: Err line 1, column 257: more than 256 lists and maps one inside the other
+// expect: {"n":"note","a":["id","7","to","a&b"],"k":["hi ",{"n":"b","a":[],"k":["there"]}," ñ<raw>"]}
+// expect: 2 2 two 0 0 other 3
+// expect: {"n":"d","a":["k","a b"],"k":[{"n":"b","a":["x","1","y","z"],"k":["ACME & Co"]},"!"]}
+// expect: Err line 1, column 7: </a> where </b> closes <b>
+// expect: Err line 1, column 10: the attribute x is twice in <a>
+// expect: Err line 1, column 4: the entity &nbsp; is not declared
+// expect: Err line 1, column 7: a < in the value of an attribute
+// expect: Err line 1, column 4: ]]> in a text
+// expect: Err line 1, column 45: the entity &e; is in another file, which is not read here
+// expect: Err line 1, column 53: in the entity &a;: line 1, column 1: in the entity &b;: line 1, column 1: the entity &a; is inside of itself
+// expect: Err line 1, column 422: in the entity &e7;: line 1, column 1: in the entity &e6;: line 1, column 13: in the entity &e5;: line 1, column 37: in the entity &e4;: line 1, column 1: in the entity &e3;: line 1, column 5: in the entity &e2;: line 1, column 25: more than 16 MB of text out of entities (an entity put in too many times)
+// expect: Err line 1, column 30: only UTF-8 is read here, and this says ISO-8859-1
+// expect: Err line 1, column 5: more after the element of the document
+// expect: Err line 1, column 30: ( ) has , or | but not both
+// expect: {"n":"a","a":[],"k":["y"]}
+// expect: Err line 1, column 31: the entity &x; is not declared in the DTD read here (a DTD that is not read here may have it)
+// expect: 256 <a>: {"n":"a","a":[],"k":[{
+// expect: Err line 1, column 769: more than 256 elements and entities one inside the other
+// limit: 60
+// #818: the YAML and the XML readers, with what they give, what they refuse and where they say it is wrong
+m/yaml_xml
+i/yaml
+i/xml
+f/y(t:S)>S{
+  #yaml.json(t){Ok(j)>{^j} Err(e)>{^str_concat("Err ",e)}}
+}
+f/ys(t:S)>S{
+  #yaml.docs(t){Ok(j)>{^j} Err(e)>{^str_concat("Err ",e)}}
+}
+f/js(n:Node)>S{
+  ?n.name==""{^json_stringify(n.text)}
+  ks:=[]
+  %k~n.kids{ks=push(ks,js(k))}
+  as:=[]
+  %a~n.at{as=push(as,json_stringify(a))}
+  ^str_join(["{\"n\":",json_stringify(n.name),",\"a\":[",str_join(as,","),"],\"k\":[",str_join(ks,","),"]}"],"")
+}
+f/x(t:S)>S{
+  #xml.read(t){Ok(n)>{^js(n)} Err(e)>{^str_concat("Err ",e)}}
+}
+f/many(a:S,b:S,n:I)>S{
+  out:=[]
+  i:=0
+  @i<n{
+    out=push(out,a)
+    i=i+1
+  }
+  i=0
+  @i<n{
+    out=push(out,b)
+    i=i+1
+  }
+  ^str_join(out,"")
+}
+f/main()>U/io{
+  print(y("a: 1\nb: -2.5e3\nc: true\nd: ~\ne: \"x\\ty \\u00f1\"\nf: 0x1F\ng: [1, 'it''s', {h: null}]\ni: 0o17\nj: \"\"\n"))
+  print(y("l: |\n  one\n  two\n\nf: >-\n  a\n  b\n\n  c\nk: |+\n  kept\n\n"))
+  print(y("base: &b {x: 1, y: [2]}\ncopy: *b\nlist:\n- k: v\n  w: 2\n- - deep\n"))
+  print(y("? a\n: 1\n\"q\": !!str 2\n!!str 3: !!int \"4\"\n"))
+  print(ys("--- 1\n--- [2]\n...\n%YAML 1.2\n--- three\n"))
+  print(y("--- 1\n--- 2\n"))
+  print(y(""))
+  print(y("a: [1, 2\n"))
+  print(y("a: 1\na: 2\n"))
+  print(y("a:\n\tb: 1\n"))
+  print(y("x: .inf\n"))
+  print(y("x: !foo 1\n"))
+  print(y("x: 99999999999999999999\n"))
+  print(y("x: *nothing\n"))
+  print(str_concat("256 [ ]: ",str_slice(y(many("[","]",256)),0,4)))
+  print(y(many("[","]",257)))
+  print(x("<?xml version=\"1.0\" encoding=\"utf-8\"?>\r\n<!-- c --><note id='7' to=\"a&amp;b\">hi <b>there</b><?pi x?> &#xF1;<![CDATA[<raw>]]></note>\r\n"))
+  #xml.read("<r><item n=\"1\"/><other/><item n=\"2\">two</item></r>"){
+    Ok(r)>{
+      its:=xml.children(r,"item")
+      print(str_join([str_int(len(its)),get(xml.attr(get(its,1),"n"),0),get(its,1).text,str_int(len(xml.attr(r,"n"))),str_int(len(xml.child(r,"none"))),get(xml.child(r,"other"),0).name,str_int(len(xml.children(r,"")))]," "))
+    }
+    Err(e)>{print(e)}
+  }
+  print(x("<!DOCTYPE d [\n<!ELEMENT d ANY>\n<!ENTITY co \"ACME &#38;amp; Co\">\n<!ENTITY e \"<b x='1'>&co;</b>\">\n<!ATTLIST d k NMTOKENS \"  a   b \" c CDATA #IMPLIED>\n<!ATTLIST b y CDATA \"z\">\n]>\n<d>&e;!</d>"))
+  print(x("<a><b></a></b>"))
+  print(x("<a x=\"1\" x=\"2\"/>"))
+  print(x("<a>&nbsp;</a>"))
+  print(x("<a x=\"<\"/>"))
+  print(x("<a>]]></a>"))
+  print(x("<!DOCTYPE a [<!ENTITY e SYSTEM \"e.xml\">]><a>&e;</a>"))
+  print(x("<!DOCTYPE a [<!ENTITY a \"&b;\"><!ENTITY b \"&a;\">]><a>&a;</a>"))
+  print(x("<!DOCTYPE d [<!ENTITY e0 \"lol\"><!ENTITY e1 \"&e0;&e0;&e0;&e0;&e0;&e0;&e0;&e0;&e0;&e0;\"><!ENTITY e2 \"&e1;&e1;&e1;&e1;&e1;&e1;&e1;&e1;&e1;&e1;\"><!ENTITY e3 \"&e2;&e2;&e2;&e2;&e2;&e2;&e2;&e2;&e2;&e2;\"><!ENTITY e4 \"&e3;&e3;&e3;&e3;&e3;&e3;&e3;&e3;&e3;&e3;\"><!ENTITY e5 \"&e4;&e4;&e4;&e4;&e4;&e4;&e4;&e4;&e4;&e4;\"><!ENTITY e6 \"&e5;&e5;&e5;&e5;&e5;&e5;&e5;&e5;&e5;&e5;\"><!ENTITY e7 \"&e6;&e6;&e6;&e6;&e6;&e6;&e6;&e6;&e6;&e6;\">]><d>&e7;</d>"))
+  print(x("<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><a/>"))
+  print(x("<a/><b/>"))
+  print(x("<!DOCTYPE a [<!ELEMENT a (b,c|d)>]><a/>"))
+  print(x("<!DOCTYPE a [<!ENTITY % p \"<!ENTITY x 'y'>\">%p;]><a>&x;</a>"))
+  print(x("<!DOCTYPE a SYSTEM \"a.dtd\"><a>&x;</a>"))
+  print(str_concat("256 <a>: ",str_slice(x(many("<a>","</a>",256)),0,22)))
+  print(x(many("<a>","</a>",257)))
+}

@@ -13,7 +13,23 @@ f/foreign(name:S)>B{
   parts:=str_split(name,".")
   ?len(parts)<2{^false}
   e:=str_concat(str_concat(" ",str_lower(get(parts,len(parts)-1)))," ")
-  ^str_contains(" c h cc cpp cxx hpp m mm py rs go js jsx ts tsx mjs java kt swift rb pl lua zig cs php sh bash zsh fish ps1 bat cmd awk ",e)
+  ^str_contains(" c h cc cpp cxx hpp m mm py pyw pyi pyc ipynb rs go js jsx ts tsx mjs cjs java kt swift rb pl lua zig cs php sh bash zsh fish ps1 bat cmd awk ",e)
+}
+/// #1210: the interpreter of another language that a program of ours starts, or ""
+f/started(text:S)>S{
+  ?str_contains(text,"proc")==false{^""}
+  %head~["proc_run([\"","proc.run([\"","proc.run_to([\"","proc.run_quiet([\"","proc.run_here([\"","proc.start([\"","proc.start_terminal([\"","proc.leave([\"","proc.run_why([\"","proc.run_files([\""]{
+    parts:=str_split(text,head)
+    i:=1
+    @i<len(parts){
+      way:=str_split(get(str_split(get(parts,i),"\""),0),"/")
+      n:=get(way,len(way)-1)
+      ?str_find(n,"python")==0 or str_find(n,"pypy")==0{^n}
+      ?n!="" and str_contains(" perl ruby node nodejs deno lua luajit php awk gawk ",str_join([" ",n," "],"")){^n}
+      i=i+1
+    }
+  }
+  ^""
 }
 f/is_dir(p:S)>B/io,ffi{^ffi_call(ffi_sym(0,"access"),[str_concat(p,"/."),0])==0}
 f/allowed(p:S)>I{
@@ -38,8 +54,15 @@ f/walk(root:S,at:S)>I/io,fs{
     n=get(names,i)
     p=n
     ?at!=""{p=str_join([at,n],"/")}
-    ?str_slice(n,0,1)!="."{?p!="target"{
+    ?str_slice(n,0,1)!="." or p==".github"{?p!="target"{
       ?is_dir(str_concat(root,p))==true{bad=bad+walk(root,p)}:{
+        ?str_len(n)>4 and str_slice(n,str_len(n)-4,str_len(n))==".lyn"{
+          who:=started(read_file(sys.below(root,p)))
+          ?who!=""{
+            print(str_join([p,"starts",who,"and scripts are written in .lyn"]," "))
+            bad=bad+1
+          }
+        }
         ?foreign(n)==true{
           k=str_count(read_file(sys.below(root,p)),"\n")
           ?k>allowed(p){

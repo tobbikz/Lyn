@@ -1,0 +1,49 @@
+// expect: seen: caught: 1 survived: 0 not a program: 4 | 0
+// expect: blind: survived: D/blind.lyn:4 + -> -|caught: 0 survived: 1 not a program: 4 | 1
+// expect: module: caught: 2 survived: 0 not a program: 5 | 0
+// expect: weak test: survived: D/mod.lyn:6 and -> or|caught: 1 survived: 1 not a program: 5 | 1
+// expect: put back: yes
+// expect: stopped run: 2 refused
+// expect: no test: 2
+// limit: 60
+// lyn mutate changes an operator or a condition of a file, runs its tests, and names each change that no test caught (#855). A change
+// that is not a program is counted apart: before, the / of m/seen and f/main()>U/io were "caught", and 1+2 gave caught: 5.
+m/mutate_test
+i/sys
+i/proc
+
+f/mutate(me:S,d:S,more:L[S])>S/io,fs{
+  all:=[me,"mutate"]
+  %m~more{all=push(all,sys.join(d,m))}
+  o:=sys.join(d,"out")
+  r:=proc.run_to(all,[],o)
+  s:=str_replace(read_file(o),d,"D")
+  ?str_slice(s,str_len(s)-1,str_len(s))=="\n"{s=str_slice(s,0,str_len(s)-1)}
+  ^str_join([str_replace(s,"\n","|")," | ",get(r,0)],"")
+}
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp(str_concat("lyn_mutate_test",str_int(sys.pid())))
+  gone:=sys.remove_tree(d)
+  made:=sys.mkdir(d)
+  w:=write_file(sys.join(d,"seen.lyn"),"// expect: 3\nm/seen\nf/main()>U/io{print(1+2)}\n")
+  w=write_file(sys.join(d,"blind.lyn"),"// expect: 1\nm/blind\nf/main()>U/io{\n  unused:=1+2\n  print(1)\n}\n")
+  mod:="m/mod\n.f/max(a:I,b:I)>I{\n  ?a>b{^a}\n  ^b\n}\n.f/both(a:B,b:B)>B{^a and b}\n"
+  w=write_file(sys.join(d,"mod.lyn"),mod)
+  w=write_file(sys.join(d,"uses.lyn"),"// expect: 3\n// expect: false\nm/uses\ni/mod\nf/main()>U/io{\n  print(mod.max(3,2))\n  print(mod.both(true,false))\n}\n")
+  w=write_file(sys.join(d,"weak.lyn"),"// expect: 3\n// expect: true\nm/weak\ni/mod\nf/main()>U/io{\n  print(mod.max(3,2))\n  print(mod.both(true,true))\n}\n")
+  print(str_concat("seen: ",mutate(me,d,["seen.lyn"])))
+  print(str_concat("blind: ",mutate(me,d,["blind.lyn"])))
+  print(str_concat("module: ",mutate(me,d,["mod.lyn","uses.lyn"])))
+  print(str_concat("weak test: ",mutate(me,d,["mod.lyn","weak.lyn"])))
+  ?read_file(sys.join(d,"mod.lyn"))==mod and file_exists(sys.join(d,"mod.lyn.mutating"))==false{print("put back: yes")}:{print("put back: no")}
+  w=write_file(sys.join(d,"mod.lyn.mutating"),mod)
+  s:=proc.run([me,"mutate",sys.join(d,"mod.lyn"),sys.join(d,"uses.lyn")],[],"",20000)
+  ?get(s,0)=="2" and str_contains(get(s,1),"a run was stopped"){print("stopped run: 2 refused")}:{print(get(s,1))}
+  gone=sys.remove_tree(d)
+  made=sys.mkdir(d)
+  w=write_file(sys.join(d,"lone.lyn"),"m/lone\n.f/n()>I{^1+1}\n")
+  s=proc.run([me,"mutate",sys.join(d,"lone.lyn")],[],"",20000)
+  print(str_concat("no test: ",get(s,0)))
+  gone=sys.remove_tree(d)
+}

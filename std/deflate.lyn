@@ -1,0 +1,787 @@
+m/deflate
+
+/// DEFLATE (RFC 1951) and gzip (RFC 1952) that shrink, in Lyn: what pack.bytes(5, ...) and pack.bytes(1, ...) open again.
+///   d := deflate.gzip(at,n)      [memory, bytes] of a gzip of the n bytes at at; ffi_free it
+///   d := deflate.raw(at,n)       [memory, bytes] of DEFLATE alone
+///   d := deflate.gzip_text(s)    the same of the bytes of a text
+///   z := deflate.state()   deflate.gzip_in(z,at,n)   deflate.raw_in(z,at,n)   deflate.free(z)   the tables made once, for many
+/// As zlib at level 6: LZ77 over 32 KB with chains of 128 and a look one byte ahead, then each block in the smallest of
+/// dynamic Huffman codes (up to 15 bits), the fixed ones, or stored, by their exact size in bits. A block ends at 16 383 symbols, so
+/// what does not shrink takes 5 bytes more for each block (each 16 383 bytes or more) and for each 65 535 bytes in it, + 18 for gzip.
+/// Lyn has no operators of bits: a shift is a product or a division by a power of two, and the xor of the CRC uses a table of 4 bits.
+
+/// the state, one block of memory: offsets of its parts
+f/at_out()>I{^0}
+f/at_pos()>I{^8}
+f/at_buf()>I{^16}
+f/at_cnt()>I{^24}
+f/at_base()>I{^32}
+f/at_pow()>I{^64}
+f/at_x4()>I{^576}
+f/at_crc()>I{^832}
+f/at_lb()>I{^1856}
+f/at_le()>I{^2088}
+f/at_db()>I{^2320}
+f/at_de()>I{^2560}
+f/at_lc()>I{^2800}
+f/at_dc()>I{^3064}
+f/at_head()>I{^3584}
+f/at_prev()>I{^265728}
+f/at_sl()>I{^527872}
+f/at_sd()>I{^593408}
+f/at_lf()>I{^658944}
+f/at_df()>I{^661344}
+f/at_bf()>I{^661600}
+f/at_ll()>I{^661760}
+f/at_dl()>I{^664064}
+f/at_bl()>I{^664320}
+f/at_lk()>I{^664480}
+f/at_dk()>I{^666784}
+f/at_bk()>I{^667040}
+f/at_tmp()>I{^667200}
+f/at_x8()>I{^697200}
+f/at_end()>I{^762736}
+f/syms()>I{^16383}
+
+/// a xor b, of numbers from 0 to 2^32-1, a nibble at a time
+f/xor32(st:I,a:I,b:I)>I/io{
+  x4:=st+at_x4()
+  r:=0
+  p:=1
+  k:=0
+  @k<8{
+    na:=a-a/16*16
+    nb:=b-b/16*16
+    r=r+ffi_get(x4,na*16+nb,1)*p
+    a=a/16
+    b=b/16
+    p=p*16
+    k=k+1
+  }
+  ^r
+}
+f/tables(st:I)>I/io{
+  p:=1
+  k:=0
+  @k<62{
+    r:=ffi_put(st,at_pow()+k*8,8,p)
+    p=p*2
+    k=k+1
+  }
+  a:=0
+  @a<16{
+    b:=0
+    @b<16{
+      x:=0
+      bit:=1
+      aa:=a
+      bb:=b
+      j:=0
+      @j<4{
+        ?aa-aa/2*2!=bb-bb/2*2{x=x+bit}
+        aa=aa/2
+        bb=bb/2
+        bit=bit*2
+        j=j+1
+      }
+      r:=ffi_put(st+at_x4(),a*16+b,1,x)
+      b=b+1
+    }
+    a=a+1
+  }
+  /// a xor b of two bytes at a*256+b: a block of 16 is the xor of the low nibbles + 16 times that of the high ones, 4 bytes at a time
+  x4:=st+at_x4()
+  x8:=st+at_x8()
+  low:=st+at_tmp()
+  %al~range(0,16){
+    %q~range(0,4){
+      v:=0
+      %j~range(0,4){v=v*256+ffi_get(x4,al*16+q*4+3-j,1)}
+      r:=ffi_put(low,(al*4+q)*8,8,v)
+    }
+  }
+  %ah~range(0,16){
+    %al~range(0,16){
+      row:=x8+(ah*16+al)*256
+      pat:=low+al*32
+      %bh~range(0,16){
+        hi:=ffi_get(x4,ah*16+bh,1)*269488144
+        r:=ffi_put(row,bh*16,4,ffi_get(pat,0,8)+hi)
+        r=ffi_put(row,bh*16+4,4,ffi_get(pat,8,8)+hi)
+        r=ffi_put(row,bh*16+8,4,ffi_get(pat,16,8)+hi)
+        r=ffi_put(row,bh*16+12,4,ffi_get(pat,24,8)+hi)
+      }
+    }
+  }
+  /// the CRC table, a byte of each entry in each of four: those of one bit as RFC 1952 says, the others the xor of those
+  ct:=st+at_crc()
+  one:=1
+  @one<256{
+    c:=one
+    j:=0
+    @j<8{
+      ?c-c/2*2==1{c=xor32(st,c/2,3988292384)}:{c=c/2}
+      j=j+1
+    }
+    %b~range(0,4){
+      r:=ffi_put(ct,b*256+one,1,c-c/256*256)
+      c=c/256
+    }
+    one=one*2
+  }
+  %b~range(0,4){r:=ffi_put(ct,b*256,1,0)}
+  top:=1
+  %n~range(2,256){
+    ?top*2<=n{top=top*2}
+    ?n!=top{
+      %b~range(0,4){r:=ffi_put(ct,b*256+n,1,ffi_get(x8,ffi_get(ct,b*256+top,1)*256+ffi_get(ct,b*256+n-top,1),1))}
+    }
+  }
+  /// lengths 3..258 and distances 1..32768: base and extra bits of each code
+  lb:=[3,4,5,6,7,8,9,10,11,13,15,17,19,23,27,31,35,43,51,59,67,83,99,115,131,163,195,227,258]
+  le:=[0,0,0,0,0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,5,5,5,0]
+  db:=[1,2,3,4,5,7,9,13,17,25,33,49,65,97,129,193,257,385,513,769,1025,1537,2049,3073,4097,6145,8193,12289,16385,24577]
+  de:=[0,0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13]
+  plb:=st+at_lb()
+  ple:=st+at_le()
+  pdb:=st+at_db()
+  pde:=st+at_de()
+  %i~range(0,29){
+    r:=ffi_put(plb,i*8,8,get(lb,i))
+    r=ffi_put(ple,i*8,8,get(le,i))
+  }
+  %i~range(0,30){
+    r:=ffi_put(pdb,i*8,8,get(db,i))
+    r=ffi_put(pde,i*8,8,get(de,i))
+  }
+  lc:=st+at_lc()
+  dc:=st+at_dc()
+  c:=0
+  %len~range(3,259){
+    @c<28 and get(lb,c+1)<=len{c=c+1}
+    r:=ffi_put(lc,len,1,c)
+  }
+  /// as zlib: the code of a distance up to 256 at it, of a longer one d at 256 + (d-1)/128
+  c=0
+  %d~range(1,257){
+    @c<29 and get(db,c+1)<=d{c=c+1}
+    r:=ffi_put(dc,d,1,c)
+  }
+  %h~range(2,256){
+    d:=h*128+1
+    @c<29 and get(db,c+1)<=d{c=c+1}
+    r:=ffi_put(dc,256+h,1,c)
+  }
+  ^0
+}
+/// the code of the distance d, from the table at dct
+f/dcode(dct:I,d:I)>I/io{
+  ?d<=256{^ffi_get(dct,d,1)}
+  ^ffi_get(dct,256+(d-1)/128,1)
+}
+/// the CRC-32 of gzip, of n bytes at at, going on from crc: its four bytes apart, so that each xor is of two bytes, from a table
+f/crc(st:I,crc:I,at:I,n:I)>I/io{
+  t:=st+at_crc()
+  x8:=st+at_x8()
+  c0:=255-crc-crc/256*256
+  c1:=255-crc/256-crc/65536*256
+  c2:=255-crc/65536-crc/16777216*256
+  c3:=255-crc/16777216
+  i:=0
+  @i<n{
+    idx:=ffi_get(x8,c0*256+ffi_get(at,i,1),1)
+    c0=ffi_get(x8,c1*256+ffi_get(t,idx,1),1)
+    c1=ffi_get(x8,c2*256+ffi_get(t,256+idx,1),1)
+    c2=ffi_get(x8,c3*256+ffi_get(t,512+idx,1),1)
+    c3=ffi_get(t,768+idx,1)
+    i=i+1
+  }
+  ^(255-c0)+(255-c1)*256+(255-c2)*65536+(255-c3)*16777216
+}
+/// len bits of code, the first one first, after those that are waiting
+f/bits(st:I,code:I,len:I)>I/io{
+  cnt:=ffi_get(st,at_cnt(),8)
+  buf:=ffi_get(st,at_buf(),8)+code*ffi_get(st,at_pow()+cnt*8,8)
+  cnt=cnt+len
+  ?cnt>=8{
+    out:=ffi_get(st,at_out(),8)
+    pos:=ffi_get(st,at_pos(),8)
+    @cnt>=8{
+      r:=ffi_put(out,pos,1,buf-buf/256*256)
+      buf=buf/256
+      cnt=cnt-8
+      pos=pos+1
+    }
+    r:=ffi_put(st,at_pos(),8,pos)
+  }
+  r:=ffi_put(st,at_buf(),8,buf)
+  ^ffi_put(st,at_cnt(),8,cnt)
+}
+/// to the next whole byte
+f/align(st:I)>I/io{
+  cnt:=ffi_get(st,at_cnt(),8)
+  ?cnt>0{r:=bits(st,0,8-cnt)}
+  ^0
+}
+f/byte(st:I,v:I)>I/io{
+  pos:=ffi_get(st,at_pos(),8)
+  r:=ffi_put(ffi_get(st,at_out(),8),pos,1,v)
+  ^ffi_put(st,at_pos(),8,pos+1)
+}
+/// the first len bits of code, the other way round: Huffman codes go from their highest bit
+f/rev(code:I,len:I)>I{
+  r:=0
+  k:=0
+  @k<len{
+    r=r*2+code-code/2*2
+    code=code/2
+    k=k+1
+  }
+  ^r
+}
+/// the numbers from the smallest, by Shell's sort in the spare memory of the state
+f/ascending(st:I,xs:L[I])>L[I]/io{
+  a:=st+at_tmp()+9600
+  n:=len(xs)
+  i:=0
+  %x~xs{
+    r:=ffi_put(a,i*8,8,x)
+    i=i+1
+  }
+  gap:=1
+  @gap*3+1<n{gap=gap*3+1}
+  @gap>0{
+    i=gap
+    @i<n{
+      v:=ffi_get(a,i*8,8)
+      j:=i
+      @j>=gap and ffi_get(a,(j-gap)*8,8)>v{
+        r:=ffi_put(a,j*8,8,ffi_get(a,(j-gap)*8,8))
+        j=j-gap
+      }
+      r:=ffi_put(a,j*8,8,v)
+      i=i+1
+    }
+    gap=gap/3
+  }
+  out:=[]
+  %k~range(0,n){out=push(out,ffi_get(a,k*8,8))}
+  ^out
+}
+/// lengths of a Huffman code of at most most bits for the n frequencies at f (8 bytes each), to l; codes to k
+f/build(st:I,f:I,n:I,most:I,l:I,k:I)>I/io{
+  used:=[]
+  %i~range(0,n){
+    r:=ffi_put(l,i*8,8,0)
+    w:=ffi_get(f,i*8,8)
+    ?w>0{used=push(used,w*1024+i)}
+  }
+  /// a code needs two: inflate takes no code of one length 0
+  ?len(used)<2{
+    one:=0
+    ?len(used)==1{one=get(used,0)-get(used,0)/1024*1024}
+    other:=0
+    ?one==0{other=1}
+    r:=ffi_put(l,one*8,8,1)
+    r=ffi_put(l,other*8,8,1)
+    ^codes(l,n,most,k)
+  }
+  leaves:=ascending(st,used)
+  m:=len(leaves)
+  /// two queues in memory: the leaves by frequency, then the nodes made, which come in order
+  w:=st+at_tmp()+12000
+  fq:=w
+  up:=w+4800
+  dp:=w+9600
+  cnt:=w+14400
+  i:=0
+  %x~leaves{
+    r:=ffi_put(fq,i*8,8,x/1024)
+    i=i+1
+  }
+  a:=0
+  b:=m
+  made:=m
+  @made<2*m-1{
+    x:=0
+    y:=0
+    ?a<m and (b>=made or ffi_get(fq,a*8,8)<=ffi_get(fq,b*8,8)){
+      x=a
+      a=a+1
+    }:{
+      x=b
+      b=b+1
+    }
+    ?a<m and (b>=made or ffi_get(fq,a*8,8)<=ffi_get(fq,b*8,8)){
+      y=a
+      a=a+1
+    }:{
+      y=b
+      b=b+1
+    }
+    r:=ffi_put(fq,made*8,8,ffi_get(fq,x*8,8)+ffi_get(fq,y*8,8))
+    r=ffi_put(up,x*8,8,made)
+    r=ffi_put(up,y*8,8,made)
+    made=made+1
+  }
+  /// depth of each node, from the root down
+  r:=ffi_put(dp,(made-1)*8,8,0)
+  i=made-2
+  @i>=0{
+    r=ffi_put(dp,i*8,8,ffi_get(dp,ffi_get(up,i*8,8)*8,8)+1)
+    i=i-1
+  }
+  %j~range(0,most+1){r=ffi_put(cnt,j*8,8,0)}
+  over:=0
+  %j~range(0,m){
+    d:=ffi_get(dp,j*8,8)
+    ?d>most{
+      d=most
+      over=over+1
+    }
+    r=ffi_put(cnt,d*8,8,ffi_get(cnt,d*8,8)+1)
+  }
+  /// as zlib: a leaf that is too deep takes the place of one a level up, which becomes two
+  @over>0{
+    bits:=most-1
+    @ffi_get(cnt,bits*8,8)==0{bits=bits-1}
+    r=ffi_put(cnt,bits*8,8,ffi_get(cnt,bits*8,8)-1)
+    r=ffi_put(cnt,(bits+1)*8,8,ffi_get(cnt,(bits+1)*8,8)+2)
+    r=ffi_put(cnt,most*8,8,ffi_get(cnt,most*8,8)-1)
+    over=over-2
+  }
+  /// the longest codes to the leaves that come least
+  at:=0
+  wl:=most
+  @wl>=1{
+    c:=ffi_get(cnt,wl*8,8)
+    @c>0{
+      x:=get(leaves,at)
+      r=ffi_put(l,(x-x/1024*1024)*8,8,wl)
+      at=at+1
+      c=c-1
+    }
+    wl=wl-1
+  }
+  ^codes(l,n,most,k)
+}
+/// canonical codes (RFC 1951 3.2.2) of the lengths at l, turned round, to k
+f/codes(l:I,n:I,most:I,k:I)>I/io{
+  count:=[]
+  %i~range(0,most+2){count=push(count,0)}
+  %i~range(0,n){
+    w:=ffi_get(l,i*8,8)
+    ?w>0{count=list_set(count,w,get(count,w)+1)}
+  }
+  next:=[]
+  %i~range(0,most+2){next=push(next,0)}
+  code:=0
+  %b~range(1,most+1){
+    code=(code+get(count,b-1))*2
+    next=list_set(next,b,code)
+  }
+  %i~range(0,n){
+    w:=ffi_get(l,i*8,8)
+    ?w>0{
+      r:=ffi_put(k,i*8,8,rev(get(next,w),w))
+      next=list_set(next,w,get(next,w)+1)
+    }
+  }
+  ^0
+}
+/// the lengths at l, n of them, run-length coded to the code-length alphabet (RFC 1951 3.2.7): to the list
+f/rle(st:I,l:I,n:I,out:L[I])>L[I]/io{
+  i:=0
+  @i<n{
+    v:=ffi_get(l,i*8,8)
+    c:=1
+    @i+c<n and ffi_get(l,(i+c)*8,8)==v{c=c+1}
+    i=i+c
+    ?v==0{
+      @c>=11{
+        t:=c
+        ?t>138{t=138}
+        out=push(out,18*256+t-11)
+        c=c-t
+      }
+      ?c>=3{
+        out=push(out,17*256+c-3)
+        c=0
+      }
+      @c>0{
+        out=push(out,0)
+        c=c-1
+      }
+    }:{
+      out=push(out,v*256)
+      c=c-1
+      @c>=3{
+        t:=c
+        ?t>6{t=6}
+        out=push(out,16*256+t-3)
+        c=c-t
+      }
+      @c>0{
+        out=push(out,v*256)
+        c=c-1
+      }
+    }
+  }
+  ^out
+}
+f/extra(sym:I)>I{
+  ?sym==16{^2}
+  ?sym==17{^3}
+  ?sym==18{^7}
+  ^0
+}
+/// bits of the symbols of the block, with the lengths at ll and dl
+f/cost(st:I,nsym:I,ll:I,dl:I)>I/io{
+  t:=0
+  lf:=st+at_lf()
+  le:=st+at_le()
+  df:=st+at_df()
+  de:=st+at_de()
+  %i~range(0,286){t=t+ffi_get(lf,i*8,8)*ffi_get(ll,i*8,8)}
+  %i~range(265,285){t=t+ffi_get(lf,i*8,8)*ffi_get(le,(i-257)*8,8)}
+  %i~range(0,30){t=t+ffi_get(df,i*8,8)*(ffi_get(dl,i*8,8)+ffi_get(de,i*8,8))}
+  ^t
+}
+/// one block of the nsym symbols, from the bytes from..to of src; last is its BFINAL
+f/block(st:I,src:I,from:I,to:I,nsym:I,last:I)>I/io,ffi{
+  lf:=st+at_lf()
+  df:=st+at_df()
+  bf:=st+at_bf()
+  r:=ffi_call(ffi_sym(0,"memset"),[lf,0,286*8])
+  r=ffi_call(ffi_sym(0,"memset"),[df,0,30*8])
+  r=ffi_call(ffi_sym(0,"memset"),[bf,0,19*8])
+  sl:=st+at_sl()
+  sd:=st+at_sd()
+  lc:=st+at_lc()
+  dct:=st+at_dc()
+  i:=0
+  @i<nsym{
+    v:=ffi_get(sl,i*4,4)
+    ?v<256{r=ffi_put(lf,v*8,8,ffi_get(lf,v*8,8)+1)}:{
+      c:=257+ffi_get(lc,v-256,1)
+      r=ffi_put(lf,c*8,8,ffi_get(lf,c*8,8)+1)
+      dc:=dcode(dct,ffi_get(sd,i*4,4))
+      r=ffi_put(df,dc*8,8,ffi_get(df,dc*8,8)+1)
+    }
+    i=i+1
+  }
+  r=ffi_put(lf,256*8,8,1)
+  ll:=st+at_ll()
+  dl:=st+at_dl()
+  r=build(st,lf,286,15,ll,st+at_lk())
+  r=build(st,df,30,15,dl,st+at_dk())
+  hlit:=286
+  @hlit>257 and ffi_get(ll,(hlit-1)*8,8)==0{hlit=hlit-1}
+  hdist:=30
+  @hdist>1 and ffi_get(dl,(hdist-1)*8,8)==0{hdist=hdist-1}
+  runs:=rle(st,dl,hdist,rle(st,ll,hlit,[]))
+  %x~runs{
+    sym:=x/256
+    r=ffi_put(bf,sym*8,8,ffi_get(bf,sym*8,8)+1)
+  }
+  bl:=st+at_bl()
+  r=build(st,bf,19,7,bl,st+at_bk())
+  order:=[16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15]
+  hclen:=19
+  @hclen>4 and ffi_get(bl,get(order,hclen-1)*8,8)==0{hclen=hclen-1}
+  dyn:=3+14+hclen*3+cost(st,nsym,ll,dl)
+  %x~runs{dyn=dyn+ffi_get(bl,(x/256)*8,8)+extra(x/256)}
+  /// the fixed codes: 8 bits for 0-143, 9 for 144-255, 7 for 256-279, 8 for 280-287; 5 for each distance
+  fl:=st+at_tmp()
+  fd:=st+at_tmp()+2400
+  %v~range(0,288){
+    w:=8
+    ?v>=144 and v<256{w=9}
+    ?v>=256 and v<280{w=7}
+    r=ffi_put(fl,v*8,8,w)
+  }
+  %v~range(0,30){r=ffi_put(fd,v*8,8,5)}
+  fixed:=3+cost(st,nsym,fl,fd)
+  n:=to-from
+  chunks:=n/65535+1
+  stored:=(n+chunks*5)*8+10
+  ?stored<=dyn and stored<=fixed{^put_stored(st,src,from,to,last)}
+  ?fixed<=dyn{
+    r=codes(fl,288,15,st+at_tmp()+4800)
+    r=codes(fd,30,15,st+at_tmp()+7200)
+    r=bits(st,last+2,3)
+    ^put_syms(st,nsym,fl,st+at_tmp()+4800,fd,st+at_tmp()+7200)
+  }
+  r=bits(st,last+4,3)
+  r=bits(st,hlit-257,5)
+  r=bits(st,hdist-1,5)
+  r=bits(st,hclen-4,4)
+  %i~range(0,hclen){r=bits(st,ffi_get(bl,get(order,i)*8,8),3)}
+  bk:=st+at_bk()
+  %x~runs{
+    sym:=x/256
+    r=bits(st,ffi_get(bk,sym*8,8),ffi_get(bl,sym*8,8))
+    e:=extra(sym)
+    ?e>0{r=bits(st,x-sym*256,e)}
+  }
+  ^put_syms(st,nsym,ll,st+at_lk(),dl,st+at_dk())
+}
+/// the symbols of the block with their codes: the bits wait in buf and go out 32 at a time
+f/put_syms(st:I,nsym:I,ll:I,lk:I,dl:I,dk:I)>I/io{
+  sl:=st+at_sl()
+  sd:=st+at_sd()
+  lc:=st+at_lc()
+  dct:=st+at_dc()
+  lb:=st+at_lb()
+  le:=st+at_le()
+  db:=st+at_db()
+  de:=st+at_de()
+  pw:=st+at_pow()
+  out:=ffi_get(st,at_out(),8)
+  pos:=ffi_get(st,at_pos(),8)
+  buf:=ffi_get(st,at_buf(),8)
+  cnt:=ffi_get(st,at_cnt(),8)
+  i:=0
+  @i<nsym{
+    v:=ffi_get(sl,i*4,4)
+    ?v<256{
+      buf=buf+ffi_get(lk,v*8,8)*ffi_get(pw,cnt*8,8)
+      cnt=cnt+ffi_get(ll,v*8,8)
+    }:{
+      len:=v-256
+      c:=ffi_get(lc,len,1)
+      buf=buf+ffi_get(lk,(257+c)*8,8)*ffi_get(pw,cnt*8,8)
+      cnt=cnt+ffi_get(ll,(257+c)*8,8)
+      e:=ffi_get(le,c*8,8)
+      ?e>0{
+        buf=buf+(len-ffi_get(lb,c*8,8))*ffi_get(pw,cnt*8,8)
+        cnt=cnt+e
+      }
+      ?cnt>=32{
+        r:=ffi_put(out,pos,4,buf-buf/4294967296*4294967296)
+        buf=buf/4294967296
+        cnt=cnt-32
+        pos=pos+4
+      }
+      d:=ffi_get(sd,i*4,4)
+      dc:=0
+      ?d<=256{dc=ffi_get(dct,d,1)}:{dc=ffi_get(dct,256+(d-1)/128,1)}
+      buf=buf+ffi_get(dk,dc*8,8)*ffi_get(pw,cnt*8,8)
+      cnt=cnt+ffi_get(dl,dc*8,8)
+      e=ffi_get(de,dc*8,8)
+      ?e>0{
+        buf=buf+(d-ffi_get(db,dc*8,8))*ffi_get(pw,cnt*8,8)
+        cnt=cnt+e
+      }
+    }
+    ?cnt>=32{
+      r:=ffi_put(out,pos,4,buf-buf/4294967296*4294967296)
+      buf=buf/4294967296
+      cnt=cnt-32
+      pos=pos+4
+    }
+    i=i+1
+  }
+  r:=ffi_put(st,at_pos(),8,pos)
+  r=ffi_put(st,at_buf(),8,buf)
+  r=ffi_put(st,at_cnt(),8,cnt)
+  ^bits(st,ffi_get(lk,256*8,8),ffi_get(ll,256*8,8))
+}
+/// the bytes from..to as they are, in blocks of at most 65 535
+f/put_stored(st:I,src:I,from:I,to:I,last:I)>I/io,ffi{
+  at:=from
+  @at<to or at==from{
+    take:=to-at
+    ?take>65535{take=65535}
+    fin:=0
+    ?at+take>=to{fin=last}
+    r:=bits(st,fin,3)
+    r=align(st)
+    r=byte(st,take-take/256*256)
+    r=byte(st,take/256)
+    nt:=65535-take
+    r=byte(st,nt-nt/256*256)
+    r=byte(st,nt/256)
+    pos:=ffi_get(st,at_pos(),8)
+    r=ffi_call(ffi_sym(0,"memcpy"),[ffi_get(st,at_out(),8)+pos,src+at,take])
+    r=ffi_put(st,at_pos(),8,pos+take)
+    at=at+take
+    ?take==0{at=to+1}
+  }
+  ^0
+}
+/// the longest match for i among those before it in its chain from cur, of at most most bytes > length*65536 + distance, 0 none longer than prev.
+/// lens is most*512 + prev: six arguments go in registers
+f/longest(pv:I,base:I,src:I,i:I,cur:I,lens:I)>I/io{
+  most:=lens/512
+  prev:=lens-most*512
+  chain:=128
+  ?prev>=8{chain=32}
+  best:=prev
+  bestd:=0
+  c:=cur
+  first:=ffi_get(src,i,1)
+  @c>=0 and i-c<=32506 and chain>0{
+    ?ffi_get(src,c+best,1)==ffi_get(src,i+best,1) and ffi_get(src,c,1)==first{
+      k:=0
+      @k+8<=most and ffi_get(src,c+k,8)==ffi_get(src,i+k,8){k=k+8}
+      @k<most and ffi_get(src,c+k,1)==ffi_get(src,i+k,1){k=k+1}
+      ?k>best{
+        best=k
+        bestd=i-c
+        ?k>=128{chain=1}
+      }
+    }
+    nx:=ffi_get(pv,(c-c/32768*32768)*4,4)-1-base
+    ?nx>=c{c=0-1}:{c=nx}
+    chain=chain-1
+  }
+  ?bestd==0{^0}
+  ?best==3 and bestd>4096{^0}
+  ^best*65536+bestd
+}
+/// DEFLATE of the n bytes at src, after what is in the output: LZ77 that looks one byte ahead, as zlib's deflate_slow.
+/// Each position goes in the chain of its three bytes: head holds the last one, prev the one before it, both + 1 + base.
+/// base grows by n + 1 in each call, so what an earlier call left there is below it and counts as nothing: no table is cleaned again.
+f/squeeze(st:I,src:I,n:I)>I/io,ffi{
+  hd:=st+at_head()
+  pv:=st+at_prev()
+  sl:=st+at_sl()
+  sd:=st+at_sd()
+  full:=syms()
+  base:=ffi_get(st,at_base(),8)
+  r:=ffi_put(st,at_base(),8,base+n+1)
+  ?n==0{
+    r=bits(st,3,3)
+    r=bits(st,0,7)
+    ^align(st)
+  }
+  nsym:=0
+  from:=0
+  i:=0
+  plen:=2
+  pdist:=0
+  waiting:=false
+  @i<n{
+    cur:=0-1
+    ?i+2<n{
+      x:=(ffi_get(src,i,1)*65536+ffi_get(src,i+1,1)*256+ffi_get(src,i+2,1))*40503
+      h:=x/2048-x/67108864*32768
+      was:=ffi_get(hd,h*4,4)
+      r=ffi_put(pv,(i-i/32768*32768)*4,4,was)
+      r=ffi_put(hd,h*4,4,i+1+base)
+      cur=was-1-base
+    }
+    mlen:=2
+    mdist:=0
+    ?cur>=0 and plen<16 and n-i>=3{
+      most:=n-i
+      ?most>258{most=258}
+      m:=longest(pv,base,src,i,cur,most*512+plen)
+      ?m>0{
+        mlen=m/65536
+        mdist=m-mlen*65536
+      }
+    }
+    ?plen>=3 and mlen<=plen{
+      r=ffi_put(sl,nsym*4,4,256+plen)
+      r=ffi_put(sd,nsym*4,4,pdist)
+      nsym=nsym+1
+      stop:=i-1+plen
+      i=i+1
+      @i<stop{
+        ?i+2<n{
+          x:=(ffi_get(src,i,1)*65536+ffi_get(src,i+1,1)*256+ffi_get(src,i+2,1))*40503
+          h:=x/2048-x/67108864*32768
+          r=ffi_put(pv,(i-i/32768*32768)*4,4,ffi_get(hd,h*4,4))
+          r=ffi_put(hd,h*4,4,i+1+base)
+        }
+        i=i+1
+      }
+      waiting=false
+      plen=2
+    }:{
+      ?waiting{
+        r=ffi_put(sl,nsym*4,4,ffi_get(src,i-1,1))
+        r=ffi_put(sd,nsym*4,4,0)
+        nsym=nsym+1
+      }
+      waiting=true
+      plen=mlen
+      pdist=mdist
+      i=i+1
+    }
+    ?nsym>=full{
+      cut:=i
+      ?waiting{cut=i-1}
+      r=block(st,src,from,cut,nsym,0)
+      from=cut
+      nsym=0
+    }
+  }
+  ?waiting{
+    r=ffi_put(sl,nsym*4,4,ffi_get(src,n-1,1))
+    r=ffi_put(sd,nsym*4,4,0)
+    nsym=nsym+1
+  }
+  r=block(st,src,from,n,nsym,1)
+  ^align(st)
+}
+/// the most a DEFLATE of n bytes can take: no block is bigger than stored, and a block has 16 383 bytes or more but the last
+f/room(n:I)>I{^n+(n/65535)*5+(n/16383+2)*7+64}
+/// [memory, bytes] of DEFLATE, with what goes before and after it: 0 none, 1 gzip
+f/make(st:I,at:I,n:I,how:I)>L[I]/io{
+  out:=ffi_mem(room(n)+32)
+  r:=ffi_put(st,at_out(),8,out)
+  r=ffi_put(st,at_pos(),8,0)
+  r=ffi_put(st,at_buf(),8,0)
+  r=ffi_put(st,at_cnt(),8,0)
+  ?how==1{
+    %b~[31,139,8,0,0,0,0,0,0,3]{r=byte(st,b)}
+  }
+  r=squeeze(st,at,n)
+  ?how==1{
+    c:=crc(st,0,at,n)
+    %k~range(0,4){
+      r=byte(st,c-c/256*256)
+      c=c/256
+    }
+    z:=n-n/4294967296*4294967296
+    %k~range(0,4){
+      r=byte(st,z-z/256*256)
+      z=z/256
+    }
+  }
+  ^[out,ffi_get(st,at_pos(),8)]
+}
+/// the tables, for many calls: deflate.free it
+.f/state()>I/io,ffi{
+  st:=ffi_mem(at_end())
+  r:=tables(st)
+  r=ffi_call(ffi_sym(0,"memset"),[st+at_head(),0,at_sl()-at_head()])
+  r=ffi_put(st,at_base(),8,0)
+  ^st
+}
+.f/free(st:I)>I/io{^ffi_free(st)}
+.f/gzip_in(st:I,at:I,n:I)>L[I]/io{^make(st,at,n,1)}
+.f/raw_in(st:I,at:I,n:I)>L[I]/io{^make(st,at,n,0)}
+.f/gzip(at:I,n:I)>L[I]/io,ffi{
+  st:=state()
+  d:=make(st,at,n,1)
+  r:=ffi_free(st)
+  ^d
+}
+.f/raw(at:I,n:I)>L[I]/io,ffi{
+  st:=state()
+  d:=make(st,at,n,0)
+  r:=ffi_free(st)
+  ^d
+}
+.f/gzip_text(s:S)>L[I]/io,ffi{
+  n:=str_len(s)
+  at:=ffi_mem(n+1)
+  r:=ffi_call(ffi_sym(0,"memcpy"),[at,s,n])
+  d:=gzip(at,n)
+  r=ffi_free(at)
+  ^d
+}

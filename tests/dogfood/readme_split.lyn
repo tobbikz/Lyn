@@ -1,0 +1,55 @@
+// expect: readme split: 0 missing
+// #1192: Agents and Contributions still sit on the README, and Contribute does not say the existing pages are updated.
+m/readme_split
+i/sys
+
+f/need(text:S,piece:S,bad:I)>I/io{
+  ?str_contains(text,piece)==false{
+    print(str_join(["missing",piece]," "))
+    ^bad+1
+  }
+  ^bad
+}
+
+f/no(text:S,piece:S,bad:I,why:S)>I/io{
+  ?str_contains(text,piece){
+    print(why)
+    ^bad+1
+  }
+  ^bad
+}
+
+f/main()>U/io,fs{
+  root:=env_get("LYN_ROOT")
+  ?root==""{root=env_get("PWD")}
+  bad:=0
+  readme:=read_file(sys.join(root,"README.md"))
+  bad=no(readme,"## Agents",bad,"README still has Agents")
+  bad=no(readme,"## Contributions",bad,"README still has Contributions")
+  bad=need(readme,"docs/agents/README.md",bad)
+  bad=need(readme,"docs/contributions/README.md",bad)
+  agents_at:=sys.join(root,"docs/agents/README.md")
+  ?file_exists(agents_at)==false{
+    print("missing docs/agents/README.md")
+    bad=bad+1
+  }:{
+    agents:=read_file(agents_at)
+    bad=need(agents,"E540",bad)
+    bad=need(agents,"#530",bad)
+    bad=need(agents,"#531",bad)
+  }
+  contrib_at:=sys.join(root,"docs/contributions/README.md")
+  ?file_exists(contrib_at)==false{
+    print("missing docs/contributions/README.md")
+    bad=bad+1
+  }:{
+    contrib:=read_file(contrib_at)
+    bad=need(contrib,"There is one way to run",bad)
+    bad=need(contrib,"jit.S",bad)
+  }
+  how:=read_file(sys.join(root,"CONTRIBUTING.md"))
+  bad=need(how,"After each pull request",bad)
+  bad=need(how,"after each change inside that pull request",bad)
+  bad=need(how,"existing `.md` pages",bad)
+  print(str_join(["readme split:",str_int(bad),"missing"]," "))
+}

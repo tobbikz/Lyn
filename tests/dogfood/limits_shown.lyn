@@ -1,0 +1,93 @@
+// expect: NUL: a file of 5 bytes, ab NUL cd, is read as "ab"
+// expect: recursion: the limit is 1024, down(1000) gives 1000, down(1100) ends with E506, and with recursion_limit(3000) it gives 1100
+// expect: fmt: the line breaks between items stay
+// expect: a Tn through a list: refused at a file, SQL, a command and a page
+// expect: a Tn through a record: refused at a file, SQL, a command and a page
+// expect: a Tn through a closure: refused at a file, SQL, a command and a page
+// expect: a Tn through another name: refused at a file, SQL, a command and a page
+// expect: the same ways with a text of the program: accepted
+// expect: the pages name this test: 0 missing
+// limit: 60
+// #1144: the limits and the marks were written down without a command that shows them. docs/limits/README.md, docs/core/README.md and README.md name this test.
+m/limits_shown
+i/proc
+i/sys
+
+f/run(me:S,file:S,text:S)>S/io,fs{
+  write_file(file,text)
+  ^str_join(proc.run([me,file],[],"",20000),"|")
+}
+f/check(me:S,file:S,text:S)>S/io,fs{
+  write_file(file,text)
+  ^str_join(proc.run([me,"--check",file],[],"",20000),"|")
+}
+f/says(good:B,yes:S,got:S)>U/io{
+  ?good{print(yes)}:{print(str_concat("FAIL ",got))}
+}
+f/deep(before:S,n:I)>S{
+  ^str_join(["m/a\nf/down(n:I)>I{?n==0{^0} ^down(n-1)+1}\nf/main()>U/io{\n",before,"\nprint(down(",str_int(n),"))\n}\n"],"")
+}
+/// the name of a way, what goes before main, and what puts SRC in x
+f/ways()>L[L[S]]{
+  ^[["a list","","xs:=[SRC]\nx:=get(xs,0)"],
+    ["a record","r/P{a:S}","p:=P{a:SRC}\nx:=p.a"],
+    ["a closure","","y:=SRC\nh:=|z|y\nx:=h(1)"],
+    ["another name","","y:=SRC\nx:=y"]]
+}
+f/places()>L[S]{^["write_file(x,\"a\")","r:=sql_eval(x)","r:=sh_eval(x)","r:=html_write(\"a.html\",x)"]}
+f/program(w:L[S],src:S,place:S)>S{
+  ^str_join(["m/a\n",get(w,1),"\nf/main()>U/io,fs{\n",str_replace(get(w,2),"SRC",src),"\n",place,"\n}\n"],"")
+}
+f/need(root:S,page:S,piece:S)>I/io,fs{
+  ?str_contains(read_file(sys.join(root,page)),piece){^0}
+  print(str_join([page," does not say ",piece],""))
+  ^1
+}
+f/main()>U/io,fs,ffi{
+  me:=sys.full("/proc/self/exe")
+  root:=env_get("LYN_ROOT")
+  ?root==""{root=env_get("PWD")}
+  d:=sys.own_tmp("lyn_limits_shown")
+  file:=sys.join(d,"a.lyn")
+
+  /// a zero byte cannot be in a text: the bytes are written from memory
+  at:=sys.join(d,"nul")
+  b:=ffi_mem(8)
+  i:=0
+  %c~[97,98,0,99,100]{r:=ffi_put(b,i,1,c) i=i+1}
+  fd:=sys.create(at,0)
+  n:=sys.write(fd,b,5)
+  r:=sys.close(fd)
+  r=ffi_free(b)
+  got:=read_file(at)
+  says(n==5 and got=="ab","NUL: a file of 5 bytes, ab NUL cd, is read as \"ab\"",str_join([str_int(n),got]," "))
+
+  a:=run(me,file,deep("",1000))
+  e:=run(me,file,deep("",1100))
+  m:=run(me,file,deep("r:=recursion_limit(3000)",1100))
+  says(recursion_limit_get()==1024 and a=="0|1000\n" and str_find(e,"1|")==0 and str_contains(e,"E506: recursion limit") and m=="0|1100\n",
+    "recursion: the limit is 1024, down(1000) gives 1000, down(1100) ends with E506, and with recursion_limit(3000) it gives 1100",str_join([a,e,m]," / "))
+
+  write_file(file,"m/a\n\nf/one( )>I{ ^1 }\nf/main()>U/io{\nprint(one())\n}\n\n")
+  f:=str_join(proc.run([me,"--fmt",file],[],"",20000),"|")
+  says(f=="0|m/a\n\nf/one()>I{^1}\nf/main()>U/io{\n  print(one())\n}\n","fmt: the line breaks between items stay",f)
+
+  fine:=""
+  %w~ways(){
+    bad:=""
+    %p~places(){
+      said:=check(me,file,program(w,"taint(\"b\")",p))
+      ?str_find(said,"1|lyn: E340: ")!=0{bad=str_join([bad,p,": ",said],"")}
+      said=check(me,file,program(w,"\"b\"",p))
+      ?str_find(said,"0|check ok")!=0{fine=str_join([fine,p,": ",said],"")}
+    }
+    says(bad=="",str_join(["a Tn through ",get(w,0),": refused at a file, SQL, a command and a page"],""),bad)
+  }
+  says(fine=="","the same ways with a text of the program: accepted",fine)
+  gone:=sys.remove_tree(d)
+
+  mine:="tests/dogfood/limits_shown.lyn"
+  miss:=need(root,"docs/limits/README.md",mine)+need(root,"docs/limits/README.md","tests/dogfood/553_recursion_limit.lyn")+need(root,"README.md",mine)
+  miss=miss+need(root,"README.md","line breaks")+need(root,"docs/core/README.md",mine)+need(root,"docs/core/README.md","ERRORS.md")+need(root,"docs/agents/README.md","ERRORS.md")
+  print(str_join(["the pages name this test: ",str_int(miss)," missing"],""))
+}

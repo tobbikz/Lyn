@@ -1,48 +1,58 @@
-# Memory of an agent, with its mark (#1061)
+# Memory
 
-`std/memory.lyn` keeps what an agent remembers with where it came from and its mark, and a day when it expires. `lyn memory`
-lists it and erases it.
+Programs collect garbage in `src/host/x86_64/gc.S`. A collection runs after 4 MB, or when as much lives as that. [Build and debug](QA_DEBUG.md) has the longer note.
 
-```
-m/agent
-i/memory
-f/main()>U/io,fs{
-  s:="/tmp/agent.memory"
-  r:=memory.keep(s,"city",infer("Lima"),"Inferred","source:web",0)        // Ok("Inferred")
-  r=memory.keep(s,"zip","15001","Verified","source:registry",30)          // expires in 30 days
-  r=memory.keep(s,"route","Lima-15001","Verified","key:city,key:zip",0)   // Ok("Inferred"): it comes from city
-  #memory.recall(s,"city"){Some(v)>{print(v)} None>{print("none")}}
-}
+```mermaid
+flowchart LR
+  Alloc[a value is made] --> Live{a name still holds it?}
+  Live -->|yes| Keep[it stays]
+  Live -->|no| Free[the collector frees it]
+  Free --> Limit["LYN_MEM_LIMIT"]
+  Limit -->|past the size| Err[E508]
 ```
 
+A cycle frees what nothing holds. A value that a name still holds stays.
+
+The command below is a loop that builds a list of 8,000 texts, 200 times, and drops the list each time. Measured with `lyn prof` on the binary built from this tree:
+
+```text
+200
+  time    54.30 ms wall   51.56 ms cpu in program   1.01 ms cpu in system   (97% cpu)
+  memory  20.8 MB now   20.7 MB peak
+  values  244.44 MB allocated   0.44 MB live at last collection   60 collections, 3.05 ms
 ```
-$ lyn memory list /tmp/agent.memory
-city: Inferred from source:web, kept 0 days ago, does not expire
-zip: Verified from source:registry, kept 0 days ago, expires in 30 days
-route: Inferred from key:city,key:zip, kept 0 days ago, does not expire
-$ lyn memory erase /tmp/agent.memory registry
-erased 2 that came from registry: zip, route
+
+The loop allocated 244.44 MB and the peak stayed at 20.7 MB, with 60 collections. The times are of that one run. A later run can print other milliseconds. The peak is the fact this page keeps: the loop did not grow without bound.
+
+`LYN_MEM_LIMIT=BYTES` ends with `E508: out of memory` when the heap would grow past that size. A limit that tests can set is #779. Running generated code with a step limit, a memory limit and a time limit is #871. A program with a budget is #935. This page does not add another limit.
+
+`lyn prof FILE` prints the bytes each function allocated. It does not print fuel used, and it does not print contracts that failed. The pasted run is in `docs/QA_DEBUG.md`.
+
+## Stress
+
+`LYN_GC_STRESS` makes the collector run often and fills freed cells with `0xDB`, so that a value freed too early shows.
+
+| Value | When it collects |
+|---|---|
+| `1` | On every allocation until the collections of the process have taken 20 ms. After that they are spaced so that they take about half as long as the rest of the program |
+| `all` | On every allocation, to the end. For one small program: a long one can take many minutes |
+| `N`, more than 1 | Every `N` allocations |
+| `0`, empty, or another word | As without it |
+
+```mermaid
+flowchart LR
+  Alloc[an allocation] --> Spent{less than 20 ms spent collecting?}
+  Spent -->|yes| Each[collect now]
+  Spent -->|no| Gap[wait some allocations, then collect]
+  Gap --> Pace[the wait follows what the collections cost]
 ```
 
-## Inferred never comes back as Verified
+With `1`, at most 2048 ns are counted for each allocation, so time spent waiting for another program buys no more collections. The wait varies by up to a quarter, so that a loop is not always met at the same place. The usual collection after 4 MB still happens. The price is that in a long program most allocations are not followed by a collection, and two runs do not collect at the same places.
 
-- `keep` takes the mark (`Verified`, `Inferred` or `Tainted`) and where it came from: `source:NAME`, or the keys it was made from
-  (`key:city,key:zip`). What is made from an Inferred or Tainted thing is kept with that mark, whatever is asked: `route` above.
-- `recall` reads the value from a file, so the language marks it `Tn` (docs/MARKS.md); what was kept Inferred comes back through
-  `infer`, `Inf` too. So nothing that comes back is Verified, not even what was kept as Verified: where a Verified value is wanted (a
-  path, SQL, a command, an address), `lyn --check` says E340 until a verifier of the program looks at it again. Changing the mark in
-  the file does not change that: the mark of what comes back is of the type, and the file cannot write it.
-- An expired thing does not come back (`None`), and `list` says `expired: it does not come back`. `lyn memory expired STORE` erases them.
-  `$LYN_MEMORY_NOW` (ms) is a clock for tests.
+Before #1200, `1` was what `all` is now. On `main` `9357bfb`, `LYN_GC_STRESS=1 lyn qa` printed `qa: 311 passed, 26 failed (337 runs) in 1152808 ms, 24 jobs`. With the spacing it printed:
 
-## One command erases all that came from one source
+```text
+qa: 338 passed, 0 failed (338 runs) in 29970 ms, 24 jobs
+```
 
-`lyn memory erase STORE SOURCE` erases what came from `source:SOURCE`, and what was made from it (`key:..`), and what was made
-from that, until nothing else came from it. It says each key that went. `memory.erase_source(store,name)` does the same in a program.
-
-## The store
-
-A file with one line for each thing: `key`, `mark`, `from`, `kept`, `expires` (ms since 1970; 0 does not expire) and the value, with
-`\\`, `\n` and `\t` written so. Another program that writes the file can write anything in it, and what it writes comes back as `Tn`.
-
-Test: `tests/cmd/memory_one.lyn`.
+`tests/dogfood/gc_stress_pace.lyn` looks at each value and printed `gc stress pace: 0 wrong`. `tests/dogfood/length_cache.lyn` compares times of about 1 ms, less than one collection, so under stress it takes those times in a process without it. When one measure comes out too long, it measures up to five more times and keeps the best.
