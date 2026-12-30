@@ -15,10 +15,10 @@ On this tree, with `NO_COLOR=1`, a program whose `work` counted to 20000000 prin
 map from lyn prof
 text:
 building hot.work time 100.0% calls 1
-building hot.use time 0.0% calls 1
 building hot.main time 0.0% calls 1
-street main -> use
+building hot.use time 0.0% calls 1
 street main -> work
+street main -> use
 street unverified: none
 picture:
 ########                 
@@ -28,21 +28,31 @@ picture:
 ########                 
 ########                 
 ########                 
-######## ####### ########
-hot.work hot.use hot.main
-street - main -> use
+######## ######## #######
+hot.work hot.main hot.use
 street - main -> work
+street - main -> use
 ```
 
 `--memory` of a program whose `work` grew a list of 40000 integers printed buildings sized by the allocated column:
 
 ```text
 building city.work memory 403.8 KB calls 1
-building city.use memory 0.0 KB calls 1
 building city.main memory 0.0 KB calls 1
-building city.small memory 0.0 KB calls 1
+building city.use memory 0.0 KB calls 1
 ```
 
-and a skyline whose `city.work` column is taller than the others. The times and the allocated sizes are of that one `lyn prof` run. `allocated` is two words, a number and `KB`. A function that did not run is not a building and has no street.
+and a skyline whose `city.work` column is taller than the others:
+
+```text
+#########                   
+#########                   
+#########                   
+#########                   
+######### ######### ########
+city.work city.main city.use
+street - main -> work
+street - main -> use
+``` The times and the allocated sizes are of that one `lyn prof` run. `allocated` is two words, a number and `KB`. A function that did not run is not a building and has no street.
 
 Test: `tests/cmd/map_one.lyn`.

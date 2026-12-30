@@ -29,13 +29,13 @@ the document did not choose a step
 `lyn --check` refuses a program that gives the document to `plan.of`:
 
 ```text
-lyn: E340: `of` takes the name of a program, and here it gets what `read_file` brings from outside in unv.main at /tmp/lyn_plan_docs_1000/unv.lyn:4: a function that looks at it first, and whose head says >V[S,program], can let it in (in fn unv.main) at /tmp/lyn_plan_docs_1000/unv.lyn:5
+lyn: E340: `of` takes the name of a program, and here it gets what `read_file` brings from outside in unv.main at unv.lyn:4: a function that looks at it first, and whose head says >V[S,program], can let it in (in fn unv.main) at unv.lyn:5
 ```
 
 A reader with `/io` cannot be called from a function that has no effects:
 
 ```text
-lyn: E311: reader needs / io (in fn fx.go) at /tmp/lyn_plan_docs_1000/fx.lyn:8
+lyn: E311: reader needs / io (in fn fx.go) at fx.lyn:8
   lyn fix FILE writes it in every function that needs it, up to main (lyn fix -n FILE: only says which)
 ```
 

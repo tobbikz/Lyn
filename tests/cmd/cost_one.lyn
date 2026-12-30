@@ -1,8 +1,8 @@
 // expect: known programs: 8 cases, 0 wrong
 // expect: unknown reasons: 11 cases, 0 wrong
 // expect: doc table: 12 rows, 0 wrong
-// limit: 45
-// #965: lyn cost says what it knows, what it guesses and what it cannot know. The test compares trips and bytes of eight programs with the run, measures memory and time of three realistic programs against lyn prof, and fails unless docs/COST.md contains those figures and the published error.
+// limit: 60
+// #965: lyn cost says what it knows, what it guesses and what it cannot know. The test compares trips and bytes of eight programs with the run, measures memory and time of three realistic programs against lyn prof, and fails unless docs/COST.md contains those figures, the live median wall inside the published low and high, and the published time error of the median walls recorded on the page. The live time error is measured too: a later median moves, so that live error is not the number frozen on the page.
 m/cost_one
 i/proc
 i/sys
@@ -126,9 +126,52 @@ f/published(doc:S)>S{
   }
   ^""
 }
+f/sortf(xs:L[F])>L[F]{
+  i:=0
+  @i<len(xs){
+    j:=i+1
+    @j<len(xs){
+      ?get(xs,j)<get(xs,i){
+        t:=get(xs,i)
+        xs=list_set(xs,i,get(xs,j))
+        xs=list_set(xs,j,t)
+      }
+      j=j+1
+    }
+    i=i+1
+  }
+  ^xs
+}
+f/claim_low(cell:S)>F{
+  k:=str_find(cell," ms to ")
+  ?k<0{^0.0}
+  ^ms_float(str_concat(str_slice(cell,0,k)," ms"))
+}
+f/claim_high(cell:S)>F{
+  a:=str_find(cell," to ")
+  b:=str_find(cell,", median ")
+  ?a<0 or b<0 or b<=a{^0.0}
+  ^ms_float(str_trim(str_slice(cell,a+4,b)))
+}
+f/claim_med(cell:S)>F{
+  k:=str_find(cell,", median ")
+  ?k<0{^0.0}
+  ^ms_float(str_trim(str_slice(cell,k+9,str_len(cell))))
+}
+f/median7(lyn:S,path:S)>F/io,fs{
+  walls:=[]
+  k:=0
+  @k<7{
+    walls=push(walls,ms_float(wall_of(get(proc.run([lyn,"prof",path],[],"",20000),1))))
+    k=k+1
+  }
+  walls=sortf(walls)
+  ^get(walls,3)
+}
 f/main()>U/io,fs{
   lyn:=sys.full("/proc/self/exe")
-  d:=sys.own_tmp("lyn_cost_one")
+  d:=sys.join(sys.own_tmp("lyn_cost_one"),str_int(sys.pid()))
+  made:=sys.mkdirs(d)
   data:=sys.join(d,"data")
   w:=write_file(data,"abcd")
   known_bad:=0
@@ -276,17 +319,24 @@ f/main()>U/io,fs{
     tm:=time_guess(est)
     alloc:=alloc_of(prof)
     wall:=wall_of(prof)
+    live:=median7(lyn,path)
     ?line==""{wrong=wrong+1}
     cs:=cells(line)
     ?len(cs)<5{wrong=wrong+1}
     ?len(cs)>=5{
       ?get(cs,1)!=mem or get(cs,2)!=alloc or get(cs,3)!=tm{wrong=wrong+1}
-      ?str_contains(get(cs,4)," ms")==false or ms_float(get(cs,4))<=0.0{wrong=wrong+1}
-      table_time=table_time+fabs(ms_float(get(cs,3))-ms_float(get(cs,4)))
+      cell:=get(cs,4)
+      lo:=claim_low(cell)
+      hi:=claim_high(cell)
+      md:=claim_med(cell)
+      ?str_find(cell," ms to ")<0 or str_find(cell,", median ")<0{wrong=wrong+1}
+      ?lo<=0.0 or hi<lo or md<lo or md>hi{wrong=wrong+1}
+      ?live<lo or live>hi{wrong=wrong+1}
+      table_time=table_time+fabs(ms_float(get(cs,3))-md)
     }
-    ?ms_float(wall)<=0.0{wrong=wrong+1}
+    ?ms_float(wall)<=0.0 or live<=0.0{wrong=wrong+1}
     err_mem=err_mem+abs(int_prefix(mem)-kb_bytes(alloc))
-    err_time=err_time+fabs(ms_float(tm)-ms_float(wall))
+    err_time=err_time+fabs(ms_float(tm)-live)
     ?wall=="" or alloc=="" or mem=="" or tm==""{wrong=wrong+1}
     ?name=="r1.lyn" and str_contains(est,"guess: trips ")==false{wrong=wrong+1}
     ?name=="r2.lyn" and str_contains(est,"loop without a known end")==false{wrong=wrong+1}
