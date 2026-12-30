@@ -89,7 +89,8 @@ f/main()>U/io,fs{
   bad=need(page_bench,"art/speed-35.png",bad)
   ?str_contains(page_bench,"Programs 1 to 3"){bad=bad+1 print("benchmarks page still puts three programs on one picture")}
   bad=need(page_bench,"![Program 1](art/speed-01.png) | ![Program 2](art/speed-02.png)",bad)
-  bad=need(page_bench,"![Program 35](art/speed-35.png)",bad)
+  bad=need(page_bench,"art/speed-35.png",bad)
+  bad=need(page_bench,"colspan",bad)
   bad=need(page_bench,"## Details",bad)
   bad=need(page_bench,"35 of 35",bad)
   ?str_contains(page_bench,"33 of 35"){bad=bad+1 print("benchmarks page still says 33 of 35")}
