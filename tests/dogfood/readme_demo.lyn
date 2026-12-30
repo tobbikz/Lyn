@@ -44,7 +44,8 @@ f/main()>U/io,fs,ffi{
   bad=said("minute",get(minute,1),"/tmp/notes",bad)
   bad=said("minute",get(minute,1),"ok",bad)
   bad=said("readme three",readme,"three commands",bad)
-  bad=said("readme hello",readme,"hello from lyn",bad)
+  bad=said("readme show",readme,"Some(0)",bad)
+  bad=said("readme show",readme,"examples/show.lyn",bad)
   bad=said("readme path",readme,"/tmp/notes",bad)
   ?str_contains(readme,"four commands"){bad=bad+1 print("demo still says four commands")}
   ?str_contains(readme,"examples/fuel_fail.lyn"){bad=bad+1 print("demo still shows fuel_fail")}
