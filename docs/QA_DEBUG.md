@@ -298,7 +298,8 @@ cov.lyn  lines 2 of 2 (100%)  branches 3 of 4 (75%)
 ## Memory
 
 Programs collect garbage (`src/host/x86_64/gc.S`), after 4 MB of it or as much as what lives. [MEMORY.md](MEMORY.md) has a loop that allocated 244.44 MB and stayed at a peak of 20.7 MB. `LYN_GC_STRESS=1 lyn qa`
-collects on every allocation and poisons freed cells: run it after touching `jit.S`, `opt.S` or kits. What the collector never has to look at goes in the section `.bss.zz`.
+collects on every allocation at the start of each program, less often after that, and poisons freed cells: run it after touching `jit.S`, `opt.S` or kits.
+[MEMORY.md](MEMORY.md) says how often, and what `=all` and `=N` do. What the collector never has to look at goes in the section `.bss.zz`.
 `LYN_MEM_LIMIT=BYTES` ends with `E508: out of memory` when the heap would grow past them: a computer with less memory, for `lyn sabotage`.
 `LYN_MEMO=0` turns off the memory of answers of the functions that call themselves: to measure without it.
 

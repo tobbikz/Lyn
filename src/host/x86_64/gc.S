@@ -6,7 +6,9 @@
  * cell keeps it, so the evaluator and the kits need no annotations.
  * Roots: registers, C stack, .data/.bss, the malloc heap, the arena, the env stack.
  *
- * LYN_GC_STRESS=N collects every N allocations and fills freed cells with 0xDB.
+ * LYN_GC_STRESS fills freed cells with 0xDB. =1 collects on every allocation while the collections of the process took less than
+ * GC_FREE, and after that spaces them so that they take about half as long as the rest of the program (#1200). =all collects on
+ * every allocation to the end, =N (more than 1) every N.
  * LYN_MEM_LIMIT=BYTES ends with E508 when the heap would grow past them (lyn sabotage).
  */
 	.section	.note.GNU-stack,"",@progbits
@@ -15,6 +17,10 @@
 	.set	LARGE, 254
 	.set	GC_BIG, 32<<20
 	.set	CONT, 255
+	.set	GC_FREE, 20000000		/* ns that LYN_GC_STRESS=1 collects on every allocation */
+	.set	GC_EACH, 11			/* 2048 ns at most counted for each allocation */
+	.set	GC_SHARE, 1			/* after GC_FREE they take half as long as the rest */
+	.set	GC_FAR, 16777216		/* the most allocations between two of its collections */
 	.set	GC_MIN, 4194304		/* collect at least every 4 MiB: it fits in the cache, and less is as slow as more */
 	.text
 
@@ -33,9 +39,21 @@ gc_boot:					/* before main: (argc, argv, envp) */
 	call	getenv@PLT
 	testq	%rax, %rax
 	je	1f
+	movq	%rax, (%rsp)
 	movq	%rax, %rdi
+	leaq	c_all(%rip), %rsi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	jne	2f
+	movl	$1, %eax
+	jmp	3f
+2:	movq	(%rsp), %rdi
 	call	atoi@PLT
-	movl	%eax, gc_stress(%rip)
+	cmpl	$1, %eax
+	jne	3f
+	movl	%eax, gc_paced(%rip)
+	movl	%eax, gc_gap(%rip)
+3:	movl	%eax, gc_stress(%rip)
 	movl	%eax, gc_count(%rip)
 1:	leaq	c_memlim(%rip), %rdi
 	call	getenv@PLT
@@ -276,12 +294,100 @@ gc_alloc:
 .Lga_stress:
 	decl	gc_count(%rip)
 	jg	.Lga_go
-	movl	gc_stress(%rip), %eax
+	cmpl	$0, gc_paced(%rip)
+	je	1f
+	call	gc_pace
+	jmp	.Lga_get
+1:	movl	gc_stress(%rip), %eax
 	movl	%eax, gc_count(%rip)
 .Lga_collect:
 	call	gc_collect
 	jmp	.Lga_get
 	.size	gc_alloc, .-gc_alloc
+
+/* One collection of LYN_GC_STRESS=1, and how many allocations until the next. The collections may take GC_FREE and half as long as
+ * the program ran outside of them. Called from gc_alloc, that keeps rsi, r8-r11 and rbx. */
+	.type	gc_pace, @function
+gc_pace:
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	call	gc_clock
+	movq	%rax, %r12			/* before */
+	cmpq	$0, gc_last(%rip)
+	jne	1f
+	movq	%rax, gc_last(%rip)
+1:	call	gc_collect
+	call	gc_clock
+	movq	%rax, %r13			/* after */
+	movq	%r12, %r14
+	subq	gc_last(%rip), %r14		/* outside, since the last one */
+	movq	%rax, gc_last(%rip)
+	subq	%r12, %rax			/* this one */
+	addq	%rax, gc_spent(%rip)
+	movq	gc_spent(%rip), %rcx
+	movl	gc_gap(%rip), %r8d
+	movq	%r8, %rdx			/* time spent waiting for another program earns nothing: */
+	shlq	$GC_EACH, %rdx			/* so much for each allocation at most */
+	cmpq	%rdx, %r14
+	cmovaq	%rdx, %r14
+	addq	%r14, gc_work(%rip)
+	movq	gc_work(%rip), %r13		/* outside, in all */
+	shrq	$GC_SHARE, %r13
+	addq	$GC_FREE, %r13			/* what they may take */
+	subq	%rcx, %r13			/* below 0: too much */
+	movl	$1, %r9d
+	js	2f
+	cmpq	$1, %r8
+	je	8f
+2:	subq	%r13, %rax			/* how long to wait: the cost of one, and what is owed */
+	shlq	$GC_SHARE, %rax
+	jle	7f
+	movl	$1000000000, %ecx		/* a second at most: the product stays in 64 bits */
+	cmpq	%rcx, %rax
+	cmovaq	%rcx, %rax
+	movl	$1000, %ecx			/* less than a microsecond says little */
+	cmpq	%rcx, %r14
+	cmovbq	%rcx, %r14
+	imulq	%r8, %rax
+	xorl	%edx, %edx
+	divq	%r14
+	leaq	(%r8,%r8), %rcx
+	leaq	(%r8,%rcx,4), %rcx		/* at most nine times as far at once */
+	cmpq	%rcx, %rax
+	cmovaq	%rcx, %rax
+	movq	%rax, %r9
+7:	movq	%r8, %rcx
+	shrq	$2, %rcx
+	cmpq	%rcx, %r9
+	cmovbq	%rcx, %r9
+	movl	$1, %ecx
+	cmpq	%rcx, %r9
+	cmovbq	%rcx, %r9
+	movl	$GC_FAR, %ecx
+	cmpq	%rcx, %r9
+	cmovaq	%rcx, %r9
+	cmpq	$8, %r9
+	jb	8f
+	/* a little more or less, so that a loop is not always met at the same place */
+	movl	gc_seed(%rip), %ecx
+	imull	$1103515245, %ecx
+	addl	$12345, %ecx
+	movl	%ecx, gc_seed(%rip)
+	shrl	$16, %ecx
+	movq	%r9, %rdx
+	shrq	$2, %rdx
+	subq	%rdx, %r9
+	imulq	%rcx, %rdx
+	shrq	$15, %rdx
+	addq	%rdx, %r9
+8:	movl	%r9d, gc_gap(%rip)
+	movl	%r9d, gc_count(%rip)
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	ret
+	.size	gc_pace, .-gc_pace
 
 /* rsi=number of blocks → rax=first of a free run. Keeps r8-r10. */
 	.type	gc_run, @function
@@ -888,6 +994,7 @@ gc_map16:
 	.fill	512, 1, 19
 	.fill	512, 1, 20
 c_stress: .string "LYN_GC_STRESS"
+c_all:	.string	"all"
 c_memlim: .string "LYN_MEM_LIMIT"
 c_oom:	.string	"E508: out of memory"
 	.bss
@@ -917,3 +1024,10 @@ gc_on:	.skip	4
 gc_busy: .skip	4
 gc_stress: .skip 4
 gc_count: .skip	4
+gc_paced: .skip	4				/* 1: LYN_GC_STRESS=1 */
+gc_gap:	.skip	4				/* allocations between two of its collections */
+gc_seed: .skip	4
+	.align	8
+gc_work: .skip	8				/* what the program ran outside of them */
+gc_last: .skip	8				/* when the last one ended */
+gc_spent: .skip	8				/* what all of them took */
