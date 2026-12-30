@@ -44,7 +44,8 @@ f/serve(path:S,portfile:S)>U/io,fs,net{
 }
 f/main()>U/io,fs,net{
   lyn:=sys.full("/proc/self/exe")
-  d:=sys.own_tmp("lyn_updseed")
+  d:=sys.join(sys.own_tmp("lyn_updseed"),str_int(sys.pid()))
+  made_d:=sys.mkdirs(d)
   one:=sys.join(d,"lyn-linux-x86_64")
   bad:=0
   made:=proc.run([lyn,"seed",one],[],"",90000)
@@ -110,6 +111,7 @@ f/main()>U/io,fs,net{
   gone:=proc.run([lyn,"uninstall",prefix],[],"",10000)
   ?sys.there(sys.join(prefix,"lib/lyn"))==true{print("FAIL uninstall seed") bad=1}:{n=n+1}
   ?sys.there(mark)==false{print("FAIL uninstall left extra") bad=1}:{n=n+1}
+  gone_d:=sys.remove_tree(d)
   ?bad==0{print(str_join(["seed update: ",str_int(n)," cases, 0 wrong"],""))}
   ?bad!=0{exit(1)}
 }

@@ -12,8 +12,21 @@ i/hash
 f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
 /// what was taken out goes, and it says the file is damaged
 f/broken(dir:S)>I/io,fs{
-  left:=sys.remove_tree(dir)
+  left:=drop(dir)
   ^sys.fail("this file is not whole: download it again")
+}
+/// one unpack folder for this process: two seeds at once must not write the same lyn
+f/unpack_dir()>S/io{
+  base:=sys.own_tmp("lyn_first")
+  dir:=sys.join(base,str_int(sys.pid()))
+  made:=sys.mkdirs(dir)
+  ^dir
+}
+f/drop(dir:S)>B/io,fs{
+  left:=sys.remove_tree(dir)
+  base:=sys.dir(dir)
+  ?len(sys.names_in(base))==0{left=sys.remove_tree(base)}
+  ^left
 }
 /// from here to the end of the line, not past end: the text, and what comes after
 f/line_at(p:I,end:I,dir:S)>L/io,fs{
@@ -70,7 +83,7 @@ f/main()>U/io,fs{
       ?prefix==""{prefix=sys.join(sys.cwd(),get(a,0))}
     }
   }
-  dir:=sys.own_tmp("lyn_first")
+  dir:=unpack_dir()
   n:=unpack(dir)
   bin:=str_concat(dir,"/target/release/lyn")
   ?sys.windows()==true{bin=str_concat(bin,".exe")}
@@ -78,7 +91,7 @@ f/main()>U/io,fs{
   was:=sys.cwd()
   ?c("chdir",[dir])!=0{r=sys.fail(sys.why(dir))}
   ?proc.run_here([bin,"build",str_concat(dir,"/made")],[])!=0{
-    left:=sys.remove_tree(dir)
+    left:=drop(dir)
     r=sys.fail("it could not make itself")
   }
   one:=digest(bin)
@@ -87,6 +100,6 @@ f/main()>U/io,fs{
   r=c("chdir",[was])
   bad:=0
   ?only==false{bad=proc.run_here([bin,"install",prefix],[])}
-  left:=sys.remove_tree(dir)
+  left:=drop(dir)
   ?bad!=0{r=sys.fail("it could not be installed")}
 }

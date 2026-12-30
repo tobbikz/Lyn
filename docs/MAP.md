@@ -9,7 +9,7 @@ lyn map app.lyn
 lyn map --memory --text app.lyn
 ```
 
-On this tree, with `NO_COLOR=1`, a program whose `work` counted to 20000000 printed:
+On this tree, with `NO_COLOR=1`, a quiet run of a program whose `work` counted to 20000000 printed the sample below. One run just after other work printed `hot.work` at `75.0%` and `hot.main` at `25.0%`: the shares are of that `lyn prof` run.
 
 ```text
 map from lyn prof
@@ -45,6 +45,9 @@ building city.use memory 0.0 KB calls 1
 and a skyline whose `city.work` column is taller than the others:
 
 ```text
+#########                   
+#########                   
+#########                   
 #########                   
 #########                   
 #########                   
