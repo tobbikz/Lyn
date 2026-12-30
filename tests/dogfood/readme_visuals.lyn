@@ -1,5 +1,5 @@
 // expect: readme visuals: 0 missing
-// #1155: the README shows the turtle, the shell, the palette, the moving banner, the speed picture, and the recording of lyn --check.
+// #1155: the banner was one turtle, and the demo stopped after three commands.
 m/readme_visuals
 i/sys
 
@@ -51,9 +51,24 @@ f/main()>U/io,fs{
   bad=need(readme,"#161816",bad)
   bad=need(readme,"#F6F1E7",bad)
   bad=need(readme,"shell dark",bad)
-  bad=need(readme,"ffmpeg -framerate 14",bad)
+  bad=need(readme,"ffmpeg -framerate 12",bad)
+  bad=need(readme,"ffmpeg -framerate 10",bad)
   bad=need(readme,"docs/art/speed.gif",bad)
   bad=need(readme,"lyn --check examples/hello.lyn",bad)
+  bad=need(readme,"pond",bad)
+  bad=need(readme,"examples/show.lyn",bad)
+  bad=need(readme,"examples/marks.lyn",bad)
+  bad=need(readme,"E503",bad)
+  bad=need(readme,"E504",bad)
+  bad=need(readme,"E540",bad)
+  bad=have(root,"examples/show.lyn",bad)
+  bad=have(root,"examples/pre_fail.lyn",bad)
+  bad=have(root,"examples/fuel_fail.lyn",bad)
+  bad=have(root,"examples/marks.lyn",bad)
+  banner:=""
+  ?file_exists(sys.join(root,"docs/art/banner.svg")){banner=read_file(sys.join(root,"docs/art/banner.svg"))}
+  ?str_contains(banner,"pond")==false{bad=bad+1 print("missing pond in banner")}
+  ?str_count(banner,"animateTransform")<4{bad=bad+1 print("missing swimming turtles")}
   bad=have(root,"docs/art/turtle.svg",bad)
   bad=have(root,"docs/art/shell.svg",bad)
   bad=have(root,"docs/art/banner.svg",bad)
@@ -76,6 +91,13 @@ f/main()>U/io,fs{
   ?str_contains(speed,"135.0 ms")==false{bad=bad+1 print("missing 135.0 ms")}
   ?str_contains(speed,"209.3 ms")==false{bad=bad+1 print("missing 209.3 ms")}
   ?str_contains(speed,"1.0 ms")==false{bad=bad+1 print("missing memo-off fib 1.0 ms")}
+  ?str_contains(speed,"LYN_MEMO=0")==false{bad=bad+1 print("missing column Lyn LYN_MEMO=0")}
+  ?str_contains(speed,"C -O3")==false{bad=bad+1 print("missing column C -O3")}
+  ?str_contains(speed,">Rust<")==false{bad=bad+1 print("missing column Rust")}
+  ?str_contains(speed,"177.9 ms")==false{bad=bad+1 print("missing Rust 177.9 ms")}
+  ?str_contains(speed,"119.5 ms")==false{bad=bad+1 print("missing Rust fib 119.5 ms")}
+  ?str_contains(speed,"158.8 ms")==false{bad=bad+1 print("missing Rust Collatz 158.8 ms")}
+  ?str_contains(readme,"the Rust column")==false{bad=bad+1 print("missing README the Rust column")}
   ?str_contains(readme,"0.8 ms")==false{bad=bad+1 print("missing table 0.8 ms")}
   ?str_contains(readme,"183.8 ms")==false{bad=bad+1 print("missing table 183.8 ms")}
   print(str_join(["readme visuals:",str_int(bad),"missing"]," "))
