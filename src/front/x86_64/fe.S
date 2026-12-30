@@ -821,6 +821,7 @@ ff_core:
 	.string	"read_file_soft"
 	.string	"write_file"
 	.string	"http_get"
+	.string	"dbg"
 	.irp	n, assert, loan, sql_eval, pg_eval, sh_eval, py_call, js_eval, c_eval, asm_eval, lua_eval, perl_eval, deno_eval, html_eval, css_eval, html_write, css_write, browser_eval, wrapping_add, wrapping_sub, wrapping_mul, grad_rev, vjp, intent, intent_ok, intent_wire, intent_parse
 	.string	"\n"
 	.endr
@@ -1300,6 +1301,10 @@ read_stdin_body:
 	.string	"list_rev"
 .LC45:
 	.string	"is_tainted"
+.LCdbg:
+	.string	"dbg"
+.LCdbgio:
+	.string	"E311: dbg needs / io"
 	.text
 	.p2align 4
 	.type	ty_find, @function
@@ -1546,7 +1551,7 @@ ck_named:
 	.section .rodata
 	.balign	4
 ck_names:
-	.long	.LC17-ck_names, .LC18-ck_names, .LC19-ck_names, .LC21-ck_names, .LC22-ck_names, .LC23-ck_names, .LC25-ck_names, .LCxc_gs-ck_names, .LCxc_as-ck_names, .LCxc_fa-ck_names, .LC27-ck_names, .LC28-ck_names, .LC29-ck_names, .LC30-ck_names, .LC31-ck_names, .LC32-ck_names, .LC33-ck_names, .LC34-ck_names, .LC35-ck_names, .LC36-ck_names, .LC37-ck_names, .LC38-ck_names, .LC39-ck_names, .LC40-ck_names, .LC41-ck_names, .LC42-ck_names, .LC43-ck_names, .LC44-ck_names, .LC45-ck_names, 0
+	.long	.LC17-ck_names, .LC18-ck_names, .LC19-ck_names, .LC21-ck_names, .LC22-ck_names, .LC23-ck_names, .LC25-ck_names, .LCxc_gs-ck_names, .LCxc_as-ck_names, .LCxc_fa-ck_names, .LC27-ck_names, .LC28-ck_names, .LC29-ck_names, .LC30-ck_names, .LC31-ck_names, .LC32-ck_names, .LC33-ck_names, .LC34-ck_names, .LC35-ck_names, .LC36-ck_names, .LC37-ck_names, .LC38-ck_names, .LC39-ck_names, .LC40-ck_names, .LC41-ck_names, .LC42-ck_names, .LC43-ck_names, .LC44-ck_names, .LC45-ck_names, .LCdbg-ck_names, 0
 	.text
 	.local	ck_bits, ck_bits_on
 	.comm	ck_bits, 256, 8
@@ -1687,13 +1692,29 @@ check_expr:
 	movq	%r14, %rdi
 	call	qcmp
 	testl	%eax, %eax
-	jne	.L234
+	jne	.Ldbgq
 	testq	%rbp, %rbp
 	je	.L235
 	cmpb	$0, 40(%rbp)
 	je	.L236
 .L235:
 	xorl	%ecx, %ecx
+	jmp	.L343
+.Ldbgq:
+	leaq	.LCdbg(%rip), %rsi
+	movq	%r14, %rdi
+	call	qcmp
+	testl	%eax, %eax
+	jne	.L234
+	testq	%rbp, %rbp
+	je	.Ldbgok
+	cmpb	$0, 40(%rbp)
+	jne	.Ldbgok
+	leaq	.LCdbgio(%rip), %rdi
+	xorl	%eax, %eax
+	call	die
+.Ldbgok:
+	jmp	.L249u
 .L343:
 	movl	%ecx, 4(%rbx)
 	movq	32(%rsp), %r14

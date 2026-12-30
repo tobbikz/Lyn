@@ -53,7 +53,7 @@ Before a step that needs them: #1201, #1149, #1202, #1203, #585.
 | File | Lines | Bound to | Goes to | Step | What it is, and why |
 |---|---:|---|---|---|---|
 | `src/front/x86_64/fmt.S` | 687 | processor | Lyn | #1204 | The formatter. It works on text and stands alone |
-| `src/front/x86_64/fe.S` | 11957 | processor | Lyn | #1205 | Reading, parsing and checking. Logic of the compiler |
+| `src/front/x86_64/fe.S` | 11978 | processor | Lyn | #1205 | Reading, parsing and checking. Logic of the compiler |
 | `src/front/x86_64/fe_surface.S` | 12059 | processor | Lyn | #1205 | Records, enums, closures, types and effects. Logic of the compiler |
 | `src/front/x86_64/marks.S` | 6461 | processor | Lyn | #1205 | The marks. All of it runs before the program |
 | `src/front/x86_64/names.S` | 1139 | processor | Lyn | #1205 | Whether each variable has a value |
@@ -66,12 +66,12 @@ Before a step that needs them: #1201, #1149, #1202, #1203, #585.
 | `src/host/x86_64/opt.S` | 24962 | processor | Lyn | #1207 | The optimizer. It runs at compile time, and its output is compared program by program |
 | `src/host/x86_64/recs.S` | 4251 | processor | Lyn | #1207 | Rewriting loops with records before they are compiled |
 | `src/host/x86_64/guide.S` | 201 | processor | Lyn | #1208 | The cards of `lyn guide`. Text. It moves once the binary can carry a command without files |
-| `src/host/x86_64/qa.S` | 2344 | system | Lyn | #1208 | `lyn qa`, a test runner like the other commands of `tools/cmd` |
-| `src/host/x86_64/native.S` | 316 | system | Lyn | #1208 | Choosing the command from the arguments, and a few built-ins |
+| `src/host/x86_64/qa.S` | 2420 | system | Lyn | #1208 | `lyn qa`, a test runner like the other commands of `tools/cmd` |
+| `src/host/x86_64/native.S` | 409 | system | Lyn | #1208 | Choosing the command from the arguments, and a few built-ins |
 | `src/host/x86_64/agent.S` | 1400 | processor | Lyn | #1208 | Handshake and provenance: records and text |
 | `src/host/x86_64/tui.S` | 418 | system | Lyn | #1208 | The old `tui_*` built-ins that write text |
 | `src/host/x86_64/quantum.S` | 1139 | processor | Lyn | #1208 | A simulator of at most 3 qubits: 8 amplitudes |
-| `src/host/x86_64/spine.S` | 10740 | processor | Lyn | #1208 | The many built-ins off the hot path, such as clocks, scars and skills |
+| `src/host/x86_64/spine.S` | 10742 | processor | Lyn | #1208 | The many built-ins off the hot path, such as clocks, scars and skills |
 | `src/host/x86_64/kits.S` | 2844 | system | Lyn | #1208 | Doors to SQL, the network and other programs |
 | `src/host/x86_64/json.S` | 1105 | processor | Lyn | #1208 | `json_parse`, `json_stringify`, `map_or` |
 | `src/host/x86_64/text.S` | 1630 | system | Lyn | #1208 | Text, arguments, folders and processes |
@@ -88,7 +88,7 @@ Before a step that needs them: #1201, #1149, #1202, #1203, #585.
 
 | File | Lines | Bound to | Goes to | Step | What it is, and why |
 |---|---:|---|---|---|---|
-| `src/host/x86_64/debug.S` | 1713 | system | part | #1208 | To Lyn: the commands of `lyn debug` and the reports. Stays: reading the stack and the positions that the generated code keeps |
+| `src/host/x86_64/debug.S` | 1853 | system | part | #1208 | To Lyn: the commands of `lyn debug` and the reports. Stays: reading the stack and the positions that the generated code keeps |
 | `src/host/x86_64/prof.S` | 1141 | system | part | #1208 | To Lyn: the reports of `lyn prof`. `lyn stat` is `tools/cmd/stat.lyn`. Stays: the sampling signal, the counters in the generated code, and the network count of a run that `lyn stat` asked for |
 | `src/host/x86_64/grep.S` | 1160 | system | part | #1208 | To Lyn: options, context and output. Stays: the vector search for a text |
 | `src/host/x86_64/scan.S` | 1008 | system | part | #1208 | To Lyn: `io_lines`, `io_last`, `io_number`, `io_uniq`. Stays: counting bytes and lines with vectors |

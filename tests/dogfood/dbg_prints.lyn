@@ -1,0 +1,37 @@
+// expect: four facts
+// expect: returns the value
+// expect: text and list
+// expect: unicode
+// expect: needs io
+// expect: two calls
+// #853: dbg writes the file, the line, the expression and the value, and gives the value back.
+m/dbg_prints
+i/sys
+i/proc
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("dbg_prints")
+  file:=sys.join(d,"a.lyn")
+  t:=write_file(file,"m/a\nf/main()>U/io{\n  print(dbg(1+2))\n}\n")
+  r:=proc.run([me,file],[],"",20000)
+  said:=get(r,1)
+  four:=str_contains(said,"1+2") and str_contains(said,"3") and str_contains(said,"a.lyn") and str_contains(said,":3")
+  ?four{print("four facts")}:{print(said)}
+  ?get(r,0)=="0" and str_contains(said,"3"){print("returns the value")}:{print(said)}
+  t=write_file(file,"m/a\nf/main()>U/io{\n  print(dbg(\"hi\"))\n  print(dbg([1,2]))\n}\n")
+  r=proc.run([me,file],[],"",20000)
+  said=get(r,1)
+  ?str_contains(said,"hi") and str_contains(said,"[1"){print("text and list")}:{print(said)}
+  t=write_file(file,"m/a\nf/main()>U/io{\n  print(dbg(\"añ\"))\n}\n")
+  r=proc.run([me,file],[],"",20000)
+  said=get(r,1)
+  ?str_contains(said,"añ"){print("unicode")}:{print(said)}
+  t=write_file(file,"m/a\nf/main()>U{\n  print(dbg(1))\n}\n")
+  r=proc.run([me,"--check",file],[],"",20000)
+  ?str_contains(get(r,1),"E311"){print("needs io")}:{print(get(r,1))}
+  t=write_file(file,"m/a\nf/main()>U/io{\n  print(dbg(1))\n  print(dbg(2))\n}\n")
+  r=proc.run([me,file],[],"",20000)
+  said=get(r,1)
+  ?str_count(said," = ")>=2{print("two calls")}:{print(said)}
+  k:=sys.remove_tree(d)
+}

@@ -12,7 +12,7 @@ f/rows()>L[L[S]]{
     ["m","m/a\ni/other\ni/two\nf/main()>U/io{\n}\n"],["m","m/a\ni/mine\nf/g()>S{^sys.why(\"a\")}\ni/sys\nf/main()>U/io{\n}\n"],
     ["c","nope()"],["c","estop_interrupt()"],["c","verify_gate(\"a\")"],["r","print([skill_register(\"a\",\"1\",\"c\"),skill_register(\"b\",\"1\",\"c\")])"],["c","x:=sys.nope()"],
     ["c","graft_set(\"a\",\"b\")"],
-    ["c","print(str_int(1,2))"],["c","h:=|x|x print(h(1,2))"],["r","print(ap0(|x|x))"],["r","print(ap0(two))"],
+    ["c","print(str_int(1,2))"],["m","m/a\nf/main()>U{print(dbg(1))}\n"],["c","h:=|x|x print(h(1,2))"],["r","print(ap0(|x|x))"],["r","print(ap0(two))"],
     ["c","break"],
     ["c","p:=P{x:1} print(p.z)"],["c","p:=P{x:1} print(p.z())"],["r","print(first([P{x:1}]).z)"],["r","print(first([5]).z)"],["r","print(get(first([5]),0))"],
     ["c","p:=P{}"],["c","p:=P{x:1 x:2}"],["c","p:=P{x:\"a\"}"],
