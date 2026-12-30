@@ -2,7 +2,7 @@
 
 ![A pond of Lyn turtles](docs/art/banner.svg)
 
-Lyn is a language. You write a program in `.lyn` files: functions, records, enums, lists, maps, and closures. Each function becomes machine code the first time it is called. `lyn file.lyn` runs it. `lyn --check file.lyn` reads the types and the effects. `lyn --fmt file.lyn` puts the spaces in order and keeps the line breaks between items. `lyn --aot file.lyn -o bin` writes one binary. `std/` holds the kits: files, text, archives, the network, and TLS.
+Lyn is a language. You write a program in `.lyn` files: functions, records, enums, lists, maps, and closures. Each function becomes machine code the first time it is called. `lyn file.lyn` runs it. `lyn --check file.lyn` reads the types and the effects. `lyn --fmt file.lyn` puts the spaces in order and keeps the line breaks between items. `lyn --fmt --check file.lyn` says whether that would change the file, and writes nothing. `lyn --aot file.lyn -o bin` writes one binary. `std/` holds the kits: files, text, archives, the network, and TLS.
 
 ## Check
 
@@ -59,8 +59,10 @@ lyn: E340: `write_file` takes a path, and here it gets what `read_file` brings f
 
 ### Language
 
-- [Syntax](docs/SYNTAX.md): every form, with a tested example.
+- [Syntax](docs/SYNTAX.md): every form, with a tested example. In `@post` the result is `ret`.
 - [Easy syntax](docs/EASY.md): the design of a form for people, not built yet.
+- [Old value](docs/OLD.md): the design of a name for the value before the call, not built yet.
+- [Naming](docs/NAMING.md): one verb for each operation of the library. The owner has not approved it.
 - [Marks](docs/MARKS.md): Verified, Inferred, and Tainted.
 - [Profiles](docs/PROFILES.md): what `--check`, a run, and `--aot` keep.
 - [Errors](docs/ERRORS.md): each `Exxx` that a program can print.
@@ -86,12 +88,29 @@ lyn: E340: `write_file` takes a path, and here it gets what `read_file` brings f
 - [Vaccine](docs/VACCINE.md): a failure becomes a test.
 - [Sabotage](docs/SABOTAGE.md): the same tests when the computer fails.
 - [Shrink](docs/SHRINK.md): effects the tests did not use.
+- [Report](docs/REPORT.md): a failure, ready to send by a person.
+- [API](docs/API.md): a public function that accepts less.
 - [Forget](docs/FORGET.md): what a program computed from one piece of data.
 - [Reach](docs/REACH.md): what one value touched.
+- [Doctor](docs/DOCTOR.md): what Lyn sees of this computer, and the differences that can matter.
+- [Remember](docs/REMEMBER.md): what an agent remembers, with its mark.
+- [Undo](docs/UNDO.md): undo what was approved.
+- [What if](docs/WHATIF.md): change one value and see what moves.
+- [Assume](docs/ASSUME.md): assumptions in sight.
+- [Replica](docs/REPLICA.md): one file that can make a result again.
+- [Capsule](docs/CAPSULE.md): a check to look at again on a day.
+- [Bait](docs/BAIT.md): where a false value left a program.
+- [Conf](docs/CONF.md): a configuration checked like code.
+- [Review](docs/REVIEW.md): what a change means.
+- [Save](docs/SAVE.md): a save that keeps a version.
 - [Source](docs/SOURCE.md): a program read as text.
 - [Assembly](docs/ASSEMBLY.md): which assembly moves to Lyn and which stays.
 - [Vote](docs/VOTE.md): a value that several sources agree on.
 - [Words](docs/WORDS.md): a test from a rule said by a person.
+- [Museum](docs/MUSEUM.md): wrong results that Lyn gave, and the test that keeps each answer.
+- [Handoff](docs/HANDOFF.md): the state of a project, from commands that ran.
+- [Rehearse](docs/REHEARSE.md): what a program would do, without doing it.
+- [Learn](docs/LEARN.md): repair a broken program, in English and Spanish.
 - [Contract](docs/CONTRACT.md): the form of data between teams.
 - [Debate](docs/DEBATE.md): two ways of computing the same.
 - [Cost](docs/COST.md): an estimate of a program before it runs.

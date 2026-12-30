@@ -1,0 +1,37 @@
+// expect: broken lessons fail and solutions pass: 5 cases, 0 wrong
+// limit: 20
+// #958: every broken lesson fails and every solution passes, from the same source lyn learn uses.
+m/learn_lessons
+i/lessons
+i/proc
+i/sys
+f/main()>U/io,fs{
+  lyn:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("lyn_learn_lessons")
+  bad:=0
+  n:=1
+  @n<=lessons.count(){
+    b:=sys.join(d,str_concat(str_concat("b",str_int(n)),".lyn"))
+    s:=sys.join(d,str_concat(str_concat("s",str_int(n)),".lyn"))
+    w:=write_file(b,lessons.broken(n))
+    w=write_file(s,lessons.solution(n))
+    rb:=proc.run([lyn,b],[],"",5000)
+    rs:=proc.run([lyn,s],[],"",5000)
+    ?get(rb,0)=="0"{
+      print(str_concat("FAIL broken passed ",str_int(n)))
+      bad=1
+    }
+    ?get(rs,0)!="0" or get(rs,1)!=lessons.want(n){
+      print(str_join(["FAIL solution ",str_int(n)," ",get(rs,1)],""))
+      bad=1
+    }
+    ?lessons.hint(n,false)=="" or lessons.hint(n,true)==""{
+      print(str_concat("FAIL hint ",str_int(n)))
+      bad=1
+    }
+    n=n+1
+  }
+  gone:=sys.remove_tree(d)
+  print(str_join(["broken lessons fail and solutions pass: ",str_int(lessons.count())," cases, ",str_int(bad)," wrong"],""))
+  ?bad!=0{exit(1)}
+}

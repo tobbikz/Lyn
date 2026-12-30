@@ -568,3 +568,18 @@ f/above(p:V[S,path])>V[S,path]{^folder(p)}
   ?by_number==true{^list_sort(xs,1)}
   ^list_sort(xs,0)
 }
+/// exclusive lock of PATH.lock; the fd, or -1 when it cannot
+.f/lock(path:S)>I/io,fs{
+  fd:=create(str_concat(path,".lock"),1)
+  ?fd<0{^0-1}
+  k:=ci("flock",[fd,2])
+  ?k<0{
+    z:=close(fd)
+    ^0-1
+  }
+  ^fd
+}
+.f/unlock(fd:I)>I/io{
+  k:=ci("flock",[fd,8])
+  ^close(fd)
+}

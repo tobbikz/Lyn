@@ -1,0 +1,117 @@
+// expect: sys helpers parse paths and modelled look lines and full: 5 cases, 0 wrong
+// expect: totals call is not a function value and a bare name is: 2 cases, 0 wrong
+// expect: std heads load without LYN_ROOT: 1 case, 0 wrong
+// expect: overlay keeps cafe and relative names: 3 cases, 0 wrong
+// expect: remove_tree hides children and rename keeps a folder: 3 cases, 0 wrong
+// expect: symlink is followed as the real calls do: 2 cases, 0 wrong
+// expect: dotdot original check local rehearse and contracts: 4 cases, 0 wrong
+// limit: 50
+// #962: rehearsal refused sys helpers, treated totals:=total() as a value, lost cafe bytes, and missed path overlays.
+m/rehearse_more
+i/proc
+i/sys
+f/q(s:S)>S{^str_join(["\"",s,"\""],"")}
+f/main()>U/io,fs,ffi{
+  lyn:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("lyn_rehearse_more")
+  help:=sys.join(d,"help.lyn")
+  w:=write_file(help,str_join(["m/h","i/sys","f/main()>U/io{","  print(str_int(sys.number(\"3\")))","  print(sys.cwd())","  print(sys.full(\".\"))","  print(str_int(get(sys.look(\".\",true),0)))","  print(str_int(len(sys.lines([]))))","}"],"\n"))
+  hs:=get(proc.run([lyn,"rehearse",help],[],"",8000),1)
+  bad:=0
+  n:=5
+  ?str_contains(hs,"cannot follow"){bad=bad+1}
+  ?str_contains(hs,"\n3\n")==false and str_find(hs,"3")==0{bad=bad+1}
+  ?get(proc.run([lyn,"rehearse",help],[],"",8000),0)!="0"{bad=bad+1}
+  ?str_contains(hs," look")==false{bad=bad+1}
+  ?str_contains(hs," full")==false{bad=bad+1}
+  print(str_join(["sys helpers parse paths and modelled look lines and full: ",str_int(n)," cases, ",str_int(bad)," wrong"],""))
+  tot:=sys.join(d,"tot.lyn")
+  w=write_file(tot,str_join(["m/t","f/total()>I{^3}","f/main()>U/io{","  totals:=total()","  print(str_int(totals))","}"],"\n"))
+  fv:=sys.join(d,"fv.lyn")
+  w=write_file(fv,str_join(["m/t","f/total()>I{^3}","f/main()>U/io{","  print(str_int(list_sum(list_map([1],total))))","}"],"\n"))
+  tr:=proc.run([lyn,"rehearse",tot],[],"",8000)
+  fr:=proc.run([lyn,"rehearse",fv],[],"",8000)
+  bad2:=0
+  n2:=2
+  ?get(tr,0)!="0" or str_contains(get(tr,1),"3")==false{bad2=bad2+1}
+  ?get(fr,0)=="0" or str_contains(get(fr,1),"cannot follow: total")==false{bad2=bad2+1}
+  print(str_join(["totals call is not a function value and a bare name is: ",str_int(n2)," cases, ",str_int(bad2)," wrong"],""))
+  nump:=sys.join(d,"numh.lyn")
+  w=write_file(nump,"m/s\ni/num\nf/main()>U/io{\n  print(str_int(num.int_or(\"7\",0)))\n}\n")
+  env0:=[]
+  %e~sys.environment(){?str_find(e,"LYN_ROOT=")!=0{env0=push(env0,e)}}
+  nr:=proc.run([lyn,"rehearse",nump],env0,"",8000)
+  bad3:=0
+  ?get(nr,0)!="0" or str_contains(get(nr,1),"7")==false{bad3=1}
+  print(str_join(["std heads load without LYN_ROOT: 1 case, ",str_int(bad3)," wrong"],""))
+  cafe:=sys.join(d,"cafe.txt")
+  w=write_file(cafe,"cafe")
+  ov:=sys.join(d,"ov.lyn")
+  w=write_file(ov,str_join(["m/o","f/main()>U/io,fs{",str_concat("  w:=write_file(",str_concat(q(cafe),",\"café\")")),str_concat("  print(read_file(",str_concat(q(cafe),"))")),"}"],"\n"))
+  rel:=sys.join(d,"rel.lyn")
+  w=write_file(rel,"m/r\nf/main()>U/io,fs{\n  w:=write_file(\"x.txt\",\"hi\")\n  print(str_join(list_dir(\".\"),\",\"))\n}\n")
+  oc:=get(proc.run([lyn,"rehearse",ov],[],"",8000),1)
+  rl:=get(proc.run([lyn,"rehearse",rel],[],"",8000),1)
+  bad4:=0
+  n4:=3
+  ?str_contains(oc,"café")==false{bad4=bad4+1}
+  ?str_contains(oc,"Ã©"){bad4=bad4+1}
+  ?str_contains(rl,"x.txt")==false{bad4=bad4+1}
+  print(str_join(["overlay keeps cafe and relative names: ",str_int(n4)," cases, ",str_int(bad4)," wrong"],""))
+  real:=sys.join(d,"real")
+  m:=sys.mkdir(real)
+  w=write_file(sys.join(real,"f"),"z")
+  rt:=sys.join(d,"rt.lyn")
+  w=write_file(rt,str_join(["m/rt","i/sys","f/main()>U/io,fs{",str_concat("  print(sys.remove_tree(",str_concat(q(real),"))")),str_concat("  print(sys.there(",str_concat(q(sys.join(real,"f")),"))")),"}"],"\n"))
+  fold:=sys.join(d,"fold")
+  m=sys.mkdir(fold)
+  w=write_file(sys.join(fold,"a"),"1")
+  dest:=sys.join(d,"fold2")
+  rn:=sys.join(d,"rn.lyn")
+  w=write_file(rn,str_join(["m/rn","i/sys","f/main()>U/io,fs{",str_concat("  print(sys.rename(",str_concat(q(fold),str_concat(",",str_concat(q(dest),"))")))),str_concat("  print(sys.is_dir(",str_concat(q(dest),"))")),"}"],"\n"))
+  rto:=get(proc.run([lyn,"rehearse",rt],[],"",8000),1)
+  rno:=get(proc.run([lyn,"rehearse",rn],[],"",8000),1)
+  bad5:=0
+  n5:=3
+  ?str_contains(rto,"false")==false{bad5=bad5+1}
+  ?str_contains(rno,"true")==false{bad5=bad5+1}
+  ?str_contains(rno,"rename at")==false{bad5=bad5+1}
+  print(str_join(["remove_tree hides children and rename keeps a folder: ",str_int(n5)," cases, ",str_int(bad5)," wrong"],""))
+  realf:=sys.join(d,"real.txt")
+  w=write_file(realf,"via-link")
+  linkf:=sys.join(d,"alias.txt")
+  k:=ffi_link(realf,linkf)
+  lp:=sys.join(d,"lnk.lyn")
+  w=write_file(lp,str_join(["m/l","f/main()>U/io,fs{",str_concat("  print(file_exists(",str_concat(q(linkf),"))")),str_concat("  print(read_file(",str_concat(q(linkf),"))")),"}"],"\n"))
+  lo:=get(proc.run([lyn,"rehearse",lp],[],"",8000),1)
+  bad6:=0
+  n6:=2
+  ?str_contains(lo,"true")==false{bad6=bad6+1}
+  ?str_contains(lo,"via-link")==false{bad6=bad6+1}
+  print(str_join(["symlink is followed as the real calls do: ",str_int(n6)," cases, ",str_int(bad6)," wrong"],""))
+  sub:=sys.join(d,"sub")
+  m=sys.mkdir(sub)
+  w=write_file(sys.join(sub,"up.lyn"),"m/u\nf/main()>U/io{print(1)}\n")
+  dd:=proc.run([lyn,"rehearse",sys.join(sub,"../sub/up.lyn")],[],"",8000)
+  badp:=sys.join(d,"bad.lyn")
+  w=write_file(badp,"m/b\nf/main()>U/io{print(1}\n")
+  bc:=proc.run([lyn,"rehearse",badp],[],"",5000)
+  loc:=sys.join(d,"loc")
+  m=sys.mkdir(loc)
+  w=write_file(sys.join(loc,"rehearse.lyn"),"m/rehearse\n.f/lock()>I/io{^0}\n")
+  w=write_file(sys.join(loc,"app.lyn"),"m/app\ni/rehearse\nf/main()>U/io{print(1)}\n")
+  lr:=proc.run([lyn,"rehearse",sys.join(loc,"app.lyn")],[],"",5000)
+  pre:=sys.join(d,"pre.lyn")
+  w=write_file(pre,"m/pre\nf/main()>U/io@pre{true}{\n  print(2)\n}\n")
+  pr:=proc.run([lyn,"rehearse",pre],[],"",5000)
+  bad7:=0
+  n7:=4
+  ?get(dd,0)!="0"{bad7=bad7+1}
+  ?get(bc,0)=="0" or str_contains(get(bc,1),"watched.lyn"){bad7=bad7+1}
+  ?get(lr,0)=="0" or str_contains(get(lr,1),"named rehearse")==false{bad7=bad7+1}
+  ?get(pr,0)!="0" or str_contains(get(pr,1),"2")==false{bad7=bad7+1}
+  print(str_join(["dotdot original check local rehearse and contracts: ",str_int(n7)," cases, ",str_int(bad7)," wrong"],""))
+  gone:=sys.remove_tree(d)
+  ?bad+bad2+bad3+bad4+bad5+bad6+bad7!=0{exit(1)}
+}
+f/ffi_link(a:S,b:S)>I/io,ffi{^ffi_int(ffi_sym(0,"symlink"),[a,b])}

@@ -1,0 +1,90 @@
+// expect: memory: Inferred stays Inferred; keep_v keeps Verified; recall tells missing from damaged
+// expect: memory: erase_source removes derived rows after the parent was overwritten
+// limit: 60
+// #1061: what an agent remembers keeps where it came from and its mark, and can expire. Verified is kept with keep_v and a V.
+// recall gives Err missing, expired or damaged. Roots on each row keep derived rows from surviving erase_source. A tab in from
+// is refused. Writers take a lock.
+m/memory_one
+i/proc
+i/sys
+f/main()>U/io,fs{
+  lyn:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp(str_join(["lyn_memory_one_",str_int(sys.pid()),"_",str_int(now_ms())],""))
+  k:=sys.mkdir(d)
+  store:=sys.join(d,"store")
+  agent:=sys.join(d,"agent.lyn")
+  w:=write_file(agent,str_join(["m/agent\ni/memory\nf/zipv(s:S)>V[S,path]{\n  assert(s!=\"\")\n  ^s\n}\nf/main()>U/io,fs{\n  s:=\"",store,"\"\n  print(ok(memory.keep(s,\"city\",infer(\"Lima\"),\"Inferred\",\"source:web\",0)))\n  print(ok(memory.keep(s,\"zip\",\"15001\",\"Verified\",\"source:registry\",30)))\n  print(ok(memory.keep_v(s,\"zip\",zipv(\"15001\"),\"source:registry\",30)))\n  print(ok(memory.keep(s,\"route\",infer(\"Lima-15001\"),\"Inferred\",\"key:city,key:zip\",0)))\n  print(ok(memory.keep_v(s,\"note\",zipv(\"a\\nb\"),\"source:registry\",0)))\n  print(ok(memory.keep(s,\"bad\",\"x\",\"Sure\",\"source:web\",0)))\n  print(ok(memory.keep(s,\"tab\",\"x\",\"Inferred\",\"source:we\\tb\",0)))\n  %k~[\"city\",\"zip\",\"note\"]{#memory.recall(s,k){Ok(v)>{print(str_concat(k,str_concat(\" \",v)))} Err(e)>{print(str_concat(k,str_concat(\" \",e)))}}}\n  #memory.recall(s,\"no\"){Ok(v)>{print(v)} Err(e)>{print(str_concat(\"no \",e))}}\n}\nf/ok(r:Result[S,S])>S{\n  #r{Ok(m)>{^str_concat(\"kept \",m)} Err(e)>{^e}}\n}\n"],""))
+  bad:=0
+  got:=get(proc.run([lyn,agent],[],"",30000),1)
+  want:="kept Inferred\nmemory: Verified is kept with keep_v and a V value\nkept Verified\nkept Inferred\nkept Verified\nmemory: a mark is Verified, Inferred or Tainted, not Sure\nmemory: where it came from has no tab and no line end\ncity Lima\nzip 15001\nnote a\nb\nno missing\n"
+  ?got!=want{bad=say("keep and recall",got)}
+  %k~["city","zip"]{
+    use:=sys.join(d,str_concat(k,"_use.lyn"))
+    w=write_file(use,str_join(["m/",k,"_use\ni/memory\nf/main()>U/io,fs{\n  #memory.recall(\"",store,"\",\"",k,"\"){Ok(v)>{w:=write_file(v,\"x\")} Err(e)>{print(e)}}\n}\n"],""))
+    c:=proc.run([lyn,"--check",use],[],"",30000)
+    ?get(c,0)=="0" or str_contains(get(c,1),"E340")==false{bad=say(str_concat(k," came back as if it were Verified"),get(c,1))}
+  }
+  good:=sys.join(d,"good_use.lyn")
+  w=write_file(good,str_join(["m/good_use\ni/memory\nf/name(s:Tn[S])>V[S,path]{\n  assert(str_contains(s,\"/\")==false and s!=\"\")\n  ^str_concat(\"",d,"/\",s)\n}\nf/main()>U/io,fs{\n  #memory.recall(\"",store,"\",\"city\"){Ok(v)>{w:=write_file(name(v),\"x\")} Err(e)>{print(e)}}\n}\n"],""))
+  ?get(proc.run([lyn,"--check",good],[],"",30000),0)!="0"{bad=say("with a verifier it should pass","")}
+  raw:=read_file(store)
+  w=write_file(store,str_replace(raw,"city\tInferred\t","city\tVerified\t"))
+  edit:=sys.join(d,"edit_use.lyn")
+  w=write_file(edit,str_join(["m/edit_use\ni/memory\nf/main()>U/io,fs{\n  #memory.recall(\"",store,"\",\"city\"){Ok(v)>{w:=write_file(v,\"x\")} Err(e)>{print(e)}}\n}\n"],""))
+  ec:=proc.run([lyn,"--check",edit],[],"",30000)
+  ?get(ec,0)=="0" or str_contains(get(ec,1),"E340")==false{bad=say("editing the mark made a Verified value",get(ec,1))}
+  w=write_file(store,raw)
+  l:=get(proc.run([lyn,"memory","list",store],[],"",30000),1)
+  %want~["city: Inferred from source:web, kept 0 days ago, does not expire","zip: Verified from source:registry, kept 0 days ago, expires in 30 days","route: Inferred from key:city,key:zip"]{
+    ?str_contains(l,want)==false{bad=say(str_concat("list: ",want),l)}
+  }
+  later:=str_concat("LYN_MEMORY_NOW=",str_int(now_ms()+40*86400000))
+  ?str_contains(get(proc.run([lyn,"memory","list",store],[later],"",30000),1),"zip: Verified from source:registry, kept 40 days ago, expired: it does not come back")==false{bad=say("expired","")}
+  look:=sys.join(d,"look.lyn")
+  w=write_file(look,str_join(["m/look\ni/memory\nf/main()>U/io,fs{\n  %k~[\"city\",\"zip\"]{#memory.recall(\"",store,"\",k){Ok(v)>{print(str_concat(k,\" back\"))} Err(e)>{print(str_concat(k,str_concat(\" \",e)))}}}\n}\n"],""))
+  ?get(proc.run([lyn,look],[later],"",30000),1)!="city back\nzip expired\n"{bad=say("an expired one came back",get(proc.run([lyn,look],[later],"",30000),1))}
+  e:=get(proc.run([lyn,"memory","erase",store,"registry"],[],"",30000),1)
+  ?str_contains(e,"erased 3 that came from registry: zip, route, note")==false{bad=say("erase",e)}
+  after:=get(proc.run([lyn,"memory","list",store],[],"",30000),1)
+  ?str_contains(after,"city: Inferred")==false or str_contains(after,"zip") or str_contains(after,"route") or str_contains(after,"note"){bad=say("after erase",after)}
+  torn:=sys.join(d,"torn")
+  w=write_file(torn,"city\tInferred\n")
+  dm:=proc.run([lyn,"memory","list",torn],[],"",30000)
+  ?get(dm,0)=="0" or str_contains(get(dm,1),"damaged")==false{bad=say("damaged store",get(dm,1))}
+  rec:=sys.join(d,"rec.lyn")
+  w=write_file(rec,str_join(["m/rec\ni/memory\nf/main()>U/io,fs{\n  #memory.recall(\"",torn,"\",\"city\"){Ok(v)>{print(v)} Err(e)>{print(e)}}\n}\n"],""))
+  ?str_contains(get(proc.run([lyn,rec],[],"",30000),1),"damaged")==false{bad=say("recall damaged","")}
+  leftover:=str_concat(store,".tmp-crash")
+  w=write_file(leftover,"city\tVerified\tsource:web\t0\t0\tsource:web\tLima\n")
+  still:=get(proc.run([lyn,"memory","list",store],[],"",30000),1)
+  ?str_contains(still,"city: Inferred")==false{bad=say("leftover tmp became the store",still)}
+  gone:=memory_clean_via_erase(lyn,store)
+  ?sys.there(leftover){bad=say("erase left a .tmp","")}
+  uni:=sys.join(d,"uni.lyn")
+  w=write_file(uni,str_join(["m/uni\ni/memory\nf/name(s:S)>V[S,path]{\n  assert(s!=\"\")\n  ^s\n}\nf/main()>U/io,fs{\n  print(ok(memory.keep_v(\"",store,"\",\"note\",name(\"Lima ñ\"),\"source:web\",0)))\n  #memory.recall(\"",store,"\",\"note\"){Ok(v)>{print(v)} Err(e)>{print(e)}}\n}\nf/ok(r:Result[S,S])>S{\n  #r{Ok(m)>{^m} Err(e)>{^e}}\n}\n"],""))
+  ug:=get(proc.run([lyn,uni],[],"",30000),1)
+  ?str_contains(ug,"Lima ñ")==false{bad=say("unicode",ug)}
+  ov:=sys.join(d,"ov.lyn")
+  ovstore:=sys.join(d,"ov")
+  w=write_file(ov,str_join(["m/ov\ni/memory\nf/main()>U/io,fs{\n  s:=\"",ovstore,"\"\n  print(ok(memory.keep(s,\"city\",infer(\"Lima\"),\"Inferred\",\"source:web\",0)))\n  print(ok(memory.keep(s,\"route\",infer(\"Lima-x\"),\"Inferred\",\"key:city\",0)))\n  print(ok(memory.keep(s,\"city\",infer(\"Cusco\"),\"Inferred\",\"source:other\",0)))\n  gone:=memory.erase_source(s,\"web\")\n  print(str_join(gone,\",\"))\n  %l~memory.list(s){print(l)}\n}\nf/ok(r:Result[S,S])>S{\n  #r{Ok(m)>{^m} Err(e)>{^e}}\n}\n"],""))
+  og:=get(proc.run([lyn,ov],[],"",30000),1)
+  ?str_contains(og,"route")==false or str_contains(og,"city: Inferred from source:other")==false{bad=say("overwrite then erase",og)}
+  ?str_contains(og,"route: Inferred"){bad=say("derived row survived erase_source",og)}
+  none:=proc.run([lyn,"memory","what",store],[],"",30000)
+  ?get(none,0)=="0"{bad=say("unknown option",get(none,1))}
+  dots:=str_join([d,"/../",sys.base(d),"/store"],"")
+  ?str_contains(get(proc.run([lyn,"memory","list",dots],[],"",30000),1),"city: Inferred")==false{bad=say("../ store","")}
+  ?bad==0{
+    print("memory: Inferred stays Inferred; keep_v keeps Verified; recall tells missing from damaged")
+    print("memory: erase_source removes derived rows after the parent was overwritten")
+  }
+  ?bad!=0{exit(1)}
+}
+f/memory_clean_via_erase(lyn:S,store:S)>I/io{
+  r:=proc.run([lyn,"memory","erase",store,"nobody"],[],"",30000)
+  ^0
+}
+f/say(what:S,got:S)>I/io{
+  print(str_join(["FAIL ",what,": ",got],""))
+  ^1
+}

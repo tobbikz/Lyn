@@ -1,0 +1,276 @@
+// expect: replica: two folders give the same bytes; check matches; a changed file is noticed
+// expect: replica: time, chance, env, cwd and the network are forbidden; unused std is left out; no second physical computer
+// limit: 180
+// #975: a replica keeps the program, its modules including std, its data (binary too), the version and hash of Lyn and the
+// result. Time, chance and network are forbidden. env, cwd, pid and args are forbidden. A leftover OUT is not overwritten.
+// There is no second physical computer: the second side is bwrap, or an isolated lyn env when bwrap or user namespaces fail.
+m/replica_one
+i/proc
+i/sys
+f/main()>U/io,fs,ffi{
+  lyn:=sys.full("/proc/self/exe")
+  root:=env_get("LYN_ROOT")
+  d:=sys.own_tmp(str_join(["lyn_replica_",str_int(sys.pid()),"_",str_int(now_ms())],""))
+  one:=sys.join(d,"one")
+  two:=sys.join(d,"two")
+  m:=sys.mkdirs(one)
+  m=sys.mkdirs(two)
+  prog:="m/sum\ni/helper\nf/main()>U/io,fs{\n  t:=0\n  %l~str_split(read_file(\"data.csv\"),\"\\n\"){t=t+helper.n(l)}\n  print(t)\n}\n"
+  help:="m/helper\ni/sys\n.f/n(s:S)>I/io{^sys.number(s)}\n"
+  data:="5\n7\n30\n"
+  %dir~[one,two]{
+    w:=write_file(sys.join(dir,"sum.lyn"),prog)
+    w=write_file(sys.join(dir,"helper.lyn"),help)
+    w=write_file(sys.join(dir,"data.csv"),data)
+  }
+  ra:=sys.join(d,"a.rep")
+  rb:=sys.join(d,"b.rep")
+  bad:=0
+  s1:=proc.run([lyn,"env","-C",one,lyn,"replica","save","sum.lyn",ra,"data.csv"],[str_concat("HOME=",one),"TZ=UTC","LANG=C"],"",60000)
+  s2:=proc.run([lyn,"env","-C",d,lyn,"replica","save",sys.join(two,"sum.lyn"),rb,sys.join(two,"data.csv")],[str_concat("HOME=",two),"TZ=Asia/Tokyo","LANG=es_ES.UTF-8"],"",60000)
+  ?get(s1,0)!="0" or get(s2,0)!="0"{
+    print(str_join(["FAIL save ",get(s1,1)," ",get(s2,1)],""))
+    bad=1
+  }
+  ?sys.there(ra) and sys.there(rb){
+    ?read_file(ra)!=read_file(rb){
+      print("FAIL the two replicas differ")
+      bad=1
+    }
+    ?str_contains(read_file(ra),"\nexit 0\n")==false or str_contains(read_file(ra),"\n42\n")==false{
+      print(str_concat("FAIL result ",read_file(ra)))
+      bad=1
+    }
+    ?str_contains(read_file(ra),one) or str_contains(read_file(ra),two){
+      print("FAIL a folder is inside")
+      bad=1
+    }
+    ?str_contains(read_file(ra),"\nlyn ")==false or str_contains(read_file(ra),"lyn replica 3")==false or str_contains(read_file(ra),"\nenv empty\n")==false{
+      print("FAIL header")
+      bad=1
+    }
+    ?str_contains(read_file(ra),"retry.lyn"){
+      print("FAIL unused retry")
+      bad=1
+    }
+    ?str_contains(read_file(ra),"file std/sys.lyn")==false{
+      print("FAIL std/sys.lyn not named as std")
+      bad=1
+    }
+  }
+  c1:=proc.run([lyn,"replica","check",ra],[],"",60000)
+  ?get(c1,0)!="0" or str_contains(get(c1,1),"same bytes:")==false{
+    print(str_concat("FAIL check ",get(c1,1)))
+    bad=1
+  }
+  over:=proc.run([lyn,"env","-C",one,lyn,"replica","save","sum.lyn",ra,"data.csv"],[],"",60000)
+  ?get(over,0)=="0" or str_contains(get(over,1),"already there")==false{
+    print(str_concat("FAIL overwrite ",get(over,1)))
+    bad=1
+  }
+  w:=write_file(rb,str_replace(read_file(rb),"5\n7\n30\n","5\n7\n31\n"))
+  c2:=proc.run([lyn,"replica","check",rb],[],"",60000)
+  ?get(c2,0)=="0" or str_contains(get(c2,1),"changed: data.csv")==false{
+    print(str_concat("FAIL changed ",get(c2,1)))
+    bad=1
+  }
+  hdr:=sys.join(d,"h.rep")
+  all:=sys.all(ra)
+  fd:=sys.create(hdr,0)
+  wr:=sys.write(fd,get(all,0),get(all,1))
+  wr=sys.close(fd)
+  ht:=read_file(hdr)
+  w=write_file(hdr,str_replace(ht,"chance none","chance noneX"))
+  cH:=proc.run([lyn,"replica","check",hdr],[],"",60000)
+  ?get(cH,0)=="0" or str_contains(get(cH,1),"header")==false{
+    print(str_concat("FAIL header edit ",get(cH,1)))
+    bad=1
+  }
+  t:=sys.join(d,"time.lyn")
+  w=write_file(t,"m/time\nf/main()>U/io{print(now_ms())}\n")
+  c3:=proc.run([lyn,"replica","save",t,sys.join(d,"t.rep")],[],"",60000)
+  ?get(c3,0)=="0" or str_contains(get(c3,1),"forbidden")==false{
+    print(str_concat("FAIL time ",get(c3,1)))
+    bad=1
+  }
+  n:=sys.join(d,"net.lyn")
+  w=write_file(n,"m/net\nf/main()>U/io,net{print(http_get(\"http://example.org\"))}\n")
+  c4:=proc.run([lyn,"replica","save",n,sys.join(d,"n.rep")],[],"",60000)
+  ?get(c4,0)=="0" or str_contains(get(c4,1),"the network is forbidden")==false{
+    print(str_concat("FAIL network ",get(c4,1)))
+    bad=1
+  }
+  luck:=sys.join(d,"luck.lyn")
+  w=write_file(luck,"m/luck\nf/main()>U/io{print(random_int(1,100))}\n")
+  c5:=proc.run([lyn,"replica","save",luck,sys.join(d,"l.rep")],[],"",60000)
+  ?get(c5,0)=="0" or str_contains(get(c5,1),"chance without random_seed is forbidden")==false{
+    print(str_concat("FAIL chance ",get(c5,1)))
+    bad=1
+  }
+  cmt:=sys.join(d,"cmt.lyn")
+  w=write_file(cmt,"m/cmt\nf/main()>U/io{\n  // random_seed(1)\n  print(random_int(1,3))\n}\n")
+  c5b:=proc.run([lyn,"replica","save",cmt,sys.join(d,"cmt.rep")],[],"",60000)
+  ?get(c5b,0)=="0"{
+    print(str_concat("FAIL comment seed ",get(c5b,1)))
+    bad=1
+  }
+  w=write_file(luck,"m/luck\nf/main()>U/io{\n  random_seed(7)\n  print(random_int(1,100))\n}\n")
+  lr:=sys.join(d,"l.rep")
+  c6:=proc.run([lyn,"replica","save",luck,lr],[],"",60000)
+  c7:=proc.run([lyn,"replica","check",lr],[],"",60000)
+  ?get(c6,0)!="0" or str_contains(get(c6,1),"chance: seed 7")==false or get(c7,0)!="0"{
+    print(str_join(["FAIL seed ",get(c6,1)," ",get(c7,1)],""))
+    bad=1
+  }
+  sec:=sys.join(d,"sec.lyn")
+  w=write_file(sec,"m/sec\nf/main()>U/io{\n  print(\"tk-975-very-private\")\n  print(\"password=hunter2\")\n  print(\"ana@example.com\")\n  print(\"4111111111111111\")\n  print(\"+34 600 111 222\")\n}\n")
+  c8:=proc.run([lyn,"replica","save",sec,sys.join(d,"s.rep")],["REPLICA_TOKEN=tk-975-very-private"],"",60000)
+  s8:=get(c8,1)
+  ?str_contains(s8,"warn sec.lyn:3: the value of REPLICA_TOKEN")==false or str_contains(s8,"warn sec.lyn:4: a word of secrets (password)")==false or str_contains(s8,"e-mail")==false or str_contains(s8,"card")==false or str_contains(s8,"phone")==false or str_contains(s8,"hunter2") or str_contains(s8,"tk-975"){
+    print(str_concat("FAIL secret ",s8))
+    bad=1
+  }
+  st:=sys.join(d,"st.lyn")
+  w=write_file(st,"m/st\ni/sys\nf/main()>U/io{print(str_int(sys.now()))}\n")
+  c9:=proc.run([lyn,"replica","save",st,sys.join(d,"st.rep")],[],"",60000)
+  ?get(c9,0)=="0" or str_contains(get(c9,1),"sys.now")==false{
+    print(str_concat("FAIL std time ",get(c9,1)))
+    bad=1
+  }
+  hh:=sys.join(d,"hh.lyn")
+  w=write_file(hh,"m/hh\n.f/g()>S/io,net{^http_get(\"http://example.org\")}\n")
+  hp:=sys.join(d,"hp.lyn")
+  w=write_file(hp,"m/hp\ni/hh\nf/main()>U/io,net{print(hh.g())}\n")
+  c13:=proc.run([lyn,"replica","save",hp,sys.join(d,"hp.rep")],[],"",60000)
+  ?get(c13,0)=="0" or str_contains(get(c13,1),"the network is forbidden")==false{
+    print(str_concat("FAIL helper network ",get(c13,1)))
+    bad=1
+  }
+  hm:=sys.join(d,"hm.lyn")
+  w=write_file(hm,"m/hm\nf/main()>U/io{print(env_get(\"HOME\"))}\n")
+  cH2:=proc.run([lyn,"replica","save",hm,sys.join(d,"hm.rep")],[],"",60000)
+  ?get(cH2,0)=="0" or str_contains(get(cH2,1),"env_get")==false{
+    print(str_concat("FAIL home ",get(cH2,1)))
+    bad=1
+  }
+  cw:=sys.join(d,"cw.lyn")
+  w=write_file(cw,"m/cw\ni/sys\nf/main()>U/io{print(sys.cwd())}\n")
+  ?get(proc.run([lyn,"replica","save",cw,sys.join(d,"cw.rep")],[],"",60000),0)=="0"{
+    print("FAIL cwd")
+    bad=1
+  }
+  un:=sys.join(d,"un.lyn")
+  w=write_file(un,"m/un\ni/retry\nf/main()>U/io{print(1)}\n")
+  ur:=sys.join(d,"un.rep")
+  us:=proc.run([lyn,"replica","save",un,ur],[],"",60000)
+  ?get(us,0)!="0" or str_contains(read_file(ur),"retry.lyn"){
+    print(str_concat("FAIL unused retry ",get(us,1)))
+    bad=1
+  }
+  fl:=sys.join(d,"fail.lyn")
+  w=write_file(fl,"m/fail\nf/main()>U/io{print(1) exit(3)}\n")
+  fs:=proc.run([lyn,"replica","save",fl,sys.join(d,"f.rep")],[],"",60000)
+  ?get(fs,0)=="0" or sys.there(sys.join(d,"f.rep")){
+    print(str_concat("FAIL failed run saved ",get(fs,1)))
+    bad=1
+  }
+  sub:=sys.join(one,"sub")
+  m=sys.mkdir(sub)
+  w=write_file(sys.join(sub,"n.txt"),"9\n")
+  sp:=sys.join(one,"subp.lyn")
+  w=write_file(sp,"m/subp\nf/main()>U/io,fs{print(read_file(\"sub/n.txt\"))}\n")
+  sr:=sys.join(d,"sub.rep")
+  ss:=proc.run([lyn,"env","-C",one,lyn,"replica","save","subp.lyn",sr,"sub/n.txt"],[],"",60000)
+  sc:=proc.run([lyn,"replica","check",sr],[],"",60000)
+  ?get(ss,0)!="0" or get(sc,0)!="0" or str_contains(read_file(sr),"file sub/n.txt")==false{
+    print(str_join(["FAIL subfolder ",get(ss,1)," ",get(sc,1)],""))
+    bad=1
+  }
+  blob:=sys.join(one,"blob.bin")
+  b:=ffi_mem(4)
+  r:=ffi_put(b,0,1,9)
+  r=ffi_put(b,1,1,0)
+  r=ffi_put(b,2,1,8)
+  r=ffi_put(b,3,1,7)
+  fd=sys.create(blob,0)
+  r=sys.write(fd,b,4)
+  r=sys.close(fd)
+  show:=sys.join(one,"show.lyn")
+  w=write_file(show,"m/show\ni/sys\nf/main()>U/io,fs{\n  w:=sys.all(\"blob.bin\")\n  print(str_int(get(w,1)))\n}\n")
+  br:=sys.join(d,"blob.rep")
+  c10:=proc.run([lyn,"env","-C",one,lyn,"replica","save","show.lyn",br,"blob.bin"],[],"",60000)
+  c11:=proc.run([lyn,"replica","check",br],[],"",60000)
+  ?get(c10,0)!="0" or get(c11,0)!="0"{
+    print(str_join(["FAIL binary ",get(c10,1)," ",get(c11,1)],""))
+    bad=1
+  }
+  rc:=sys.join(d,"c.rep")
+  chd:=ffi_call(ffi_sym(0,"chmod"),[d,511])
+  chd=ffi_call(ffi_sym(0,"chmod"),[one,511])
+  chd=ffi_call(ffi_sym(0,"chmod"),[two,511])
+  chd=ffi_call(ffi_sym(0,"chmod"),[sys.join(one,"sum.lyn"),438])
+  chd=ffi_call(ffi_sym(0,"chmod"),[sys.join(one,"helper.lyn"),438])
+  chd=ffi_call(ffi_sym(0,"chmod"),[sys.join(one,"data.csv"),438])
+  ?sys.there(ra){chd=ffi_call(ffi_sym(0,"chmod"),[ra,438])}
+  host:=""
+  ?sys.there("/usr/bin/bwrap"){host="/usr/bin/bwrap"}
+  ?sys.there("/usr/sbin/bwrap"){host="/usr/sbin/bwrap"}
+  used_bwrap:=false
+  ?host!=""{
+    bw:=proc.run([host,"--unshare-user","--uid","65534","--gid","65534","--unshare-net","--unshare-uts","--hostname","other-box","--die-with-parent","--ro-bind","/usr","/usr","--ro-bind","/lib","/lib","--ro-bind","/lib64","/lib64","--ro-bind","/bin","/bin","--proc","/proc","--dev","/dev","--tmpfs","/tmp","--bind",d,"/work","--ro-bind",root,root,"--clearenv","--setenv","LYN_ROOT",root,"--setenv","HOME","/tmp/other","--setenv","TZ","Pacific/Honolulu","--setenv","LANG","C","--chdir","/work/one",lyn,"replica","save","sum.lyn","/work/c.rep","data.csv"],[],"",60000)
+    ?get(bw,0)=="0" and sys.there(rc){
+      used_bwrap=true
+      ?read_file(rc)!=read_file(ra){
+        print("FAIL bwrap replica differs")
+        bad=1
+      }
+    }
+  }
+  ?used_bwrap==false{
+    iso:=sys.join(d,"iso.rep")
+    fb:=proc.run([lyn,"env","-i","-C",one,str_concat("LYN_ROOT=",root),lyn,"replica","save","sum.lyn",iso,"data.csv"],[],"",60000)
+    ?get(fb,0)!="0"{
+      print(str_concat("FAIL isolated save ",get(fb,1)))
+      bad=1
+    }
+    ?sys.there(iso) and sys.there(ra) and read_file(iso)!=read_file(ra){
+      print("FAIL isolated replica differs")
+      bad=1
+    }
+  }
+  built:=sys.join(d,"lyn2")
+  bld:=proc.run([lyn,"env","-C",root,lyn,"build",built],[],"",60000)
+  ?get(bld,0)!="0"{
+    print(str_concat("FAIL build ",get(bld,1)))
+    bad=1
+  }:{
+    rd:=sys.join(d,"d.rep")
+    s3:=proc.run([built,"env","-C",one,built,"replica","save","sum.lyn",rd,"data.csv"],[str_concat("LYN_ROOT=",root),"HOME=/tmp/built","TZ=UTC","LANG=C"],"",60000)
+    ?get(s3,0)!="0"{
+      print(str_concat("FAIL built save ",get(s3,1)))
+      bad=1
+    }
+    ?sys.there(rd) and sys.there(ra) and read_file(rd)!=read_file(ra){
+      print("FAIL built replica differs")
+      bad=1
+    }
+    c12:=proc.run([built,"replica","check",ra],[str_concat("LYN_ROOT=",root)],"",60000)
+    ?get(c12,0)!="0" or str_contains(get(c12,1),"same bytes:")==false{
+      print(str_concat("FAIL built check ",get(c12,1)))
+      bad=1
+    }
+  }
+  chd=ffi_call(ffi_sym(0,"chmod"),[d,448])
+  dots:=str_concat(one,"/../one/sum.lyn")
+  dr:=sys.join(d,"dots.rep")
+  ds:=proc.run([lyn,"replica","save",dots,dr,sys.join(one,"data.csv")],[],"",60000)
+  ?get(ds,0)!="0"{
+    print(str_concat("FAIL ../ ",get(ds,1)))
+    bad=1
+  }
+  ?bad==0{
+    print("replica: two folders give the same bytes; check matches; a changed file is noticed")
+    print("replica: time, chance, env, cwd and the network are forbidden; unused std is left out; no second physical computer")
+  }
+  ?bad!=0{exit(1)}
+}
