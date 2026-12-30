@@ -6,9 +6,16 @@ Lyn is a language. A program is a `.lyn` file: functions, records, enums, lists,
 
 The marks are one part of that. **Verified**, **Inferred**, and **Tainted** say where a value comes from. What comes from outside stays tainted, and `--check` does not let it reach a path, SQL, a command, or a page until a verifier says so ([how, and what it does not see](docs/MARKS.md)).
 
-**Core.** `lyn file.lyn`, `lyn --check`, and `lyn --aot` are the core: a program runs, the marks are checked, and `--aot` writes one binary. **Experimental.** The GUI, `lyn harness`, the pack kernels, and the benchmark table are there, and they are not the first minute. Early and experimental — not for production.
+## Glossary
 
-**Limits.** x86_64 only (Linux and Windows); macOS waits for the runtime port. A text ends at its first NUL byte. `recursion_limit_get()` is 1,024; a call of `down(2045)` printed `0`, and `down(2046)` ended with `E506: recursion limit`. Anything from outside stays tainted until a verifier lets it through.
+- [Core](docs/core/README.md): what runs, what `--check` reads, and what is still experimental.
+- [Limits](docs/limits/README.md): the machines, a text, the recursion limit, and a value from outside.
+- [Marks](docs/MARKS.md): Verified, Inferred, and Tainted.
+- [Syntax](docs/SYNTAX.md): every form, with a tested example.
+- [Library](std/README.md): the modules in `std/`.
+- [Art](docs/art/README.md): the banner, the palette, and the project picture.
+- [Roadmap](docs/ROADMAP.md): domains and what is still open.
+- [Profiles](docs/PROFILES.md): what `--check`, a run, and `--aot` keep.
 
 **What a release does not break.** There is no such promise yet.
 
@@ -54,7 +61,7 @@ lyn: E340: `read_file` takes a path, and here it gets what `infer` guesses in ta
 
 The line is 4. The mark is the text `infer` guessed. It failed because `read_file` takes a path. The fix is a function that looks at the text and whose head says `>V[S,path]`, as `as_path` does in `examples/first_minute.lyn`. That program printed `/tmp/notes` and `ok`. `lyn --aot examples/first_minute.lyn -o /tmp/first_minute` wrote a binary of 628112 bytes, and the binary printed the same two lines.
 
-No Lyn yet? [Install](#install-easy) first. Domains and what is still open are in [docs/ROADMAP.md](docs/ROADMAP.md). What `--check`, a run and `--aot` keep is in [docs/PROFILES.md](docs/PROFILES.md).
+No Lyn yet? [Install](#install-easy) first. The [glossary](#glossary) points at the other pages.
 
 ---
 
