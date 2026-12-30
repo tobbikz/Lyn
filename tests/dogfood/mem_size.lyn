@@ -1,0 +1,8 @@
+// expect-err: E517: mem: the size must be 1 to 8 (in fn mem_size.main) at mem_size.lyn:7
+// #609: 9 bytes do not fit in an I: it stops, instead of mixing bytes
+m/mem_size
+f/main()>U/io,ffi{
+  p:=ffi_mem(16)
+  print(mem_le(p,0,8))
+  print(mem_le(p,0,9))
+}

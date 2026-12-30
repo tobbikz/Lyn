@@ -1,0 +1,130 @@
+// expect: net.line: refused at 4 places, accepted for the use it was verified for, refused at the other 3
+// expect: http.ask: refused at 4 places, accepted for the use it was verified for, refused at the other 3
+// expect: web.fetch: refused at 4 places, accepted for the use it was verified for, refused at the other 3
+// expect: http_get: refused at 4 places, accepted for the use it was verified for, refused at the other 3
+// expect: read from the network and verified: note.txt
+// expect: a line of 16 MiB is read whole; one byte more gives "" and net.gone is 3
+// expect: docs/NETWORK.md says it: 0 missing
+// limit: 60
+// #1150: net.line says >S and docs/MARKS.md says that the network is Tn, and no test named in the docs held the two together. The server is of this test.
+m/marks_network
+i/http
+i/net
+i/proc
+i/sys
+
+f/sure[T](r:Result[T,S])>T/io{
+  #r{Ok(v)>{^v} Err(e)>{print(e)}}
+  exit(1)
+}
+/// answers each one with note.txt: as a line when nothing is asked at once, or as the body of a page
+f/serve(l:I,lines:B)>I/io,ffi,net{
+  kid:=ffi_int(ffi_sym(0,"fork"),[])
+  ?kid!=0{^kid}
+  @1==1{
+    fd:=sure(net.accept(l))
+    ?lines{ok:=net.say(fd,"note.txt\n")}:{
+      h:=net.reader(fd,3000)
+      x:=net.line(h)
+      @x!=""{x=net.line(h)}
+      ok:=net.say(fd,"HTTP/1.1 200 OK\r\nContent-Length: 8\r\n\r\nnote.txt")
+      r:=net.free(h)
+    }
+    r:=net.close(fd)
+  }
+  ^0
+}
+f/sources(a:I,b:I)>L[L[S]]{
+  dial:=str_join(["fd:=or_else(net.dial(\"127.0.0.1\",",str_int(a),",3000),0)\n"],"")
+  dial2:=str_join(["fd:=or_else(net.dial(\"127.0.0.1\",",str_int(b),",3000),0)\n"],"")
+  url:=str_join(["\"http://127.0.0.1:",str_int(b),"/\""],"")
+  ^[["net.line",str_concat(dial,"x:=net.line(net.reader(fd,3000))")],
+    ["http.ask",str_concat(dial2,"x:=body(http.ask(fd,fd,\"GET\",\"h\",\"/\",[],\"\",3000))")],
+    ["web.fetch",str_join(["x:=body(web.fetch(\"GET\",",url,",[],\"\",3000))"],"")],
+    ["http_get",str_join(["x:=http_get(",url,")"],"")]]
+}
+f/places()>L[S]{^["write_file(X,\"a\")","r:=sql_eval(X)","r:=sh_eval(X)","r:=html_write(\"a.html\",X)"]}
+f/program(read:S,use:S)>S{
+  mods:="m/a\ni/http\ni/net\n"
+  ?str_contains(read,"web."){mods=str_concat(mods,"i/web\n")}
+  ^str_join([mods,"f/body(r:Result[Page,S])>S{#r{Ok(p)>{^p.body} Err(e)>{^\"\"}}}\n",
+    "f/known(s:Tn[S])>V[S,path]{?s==\"note.txt\"{^s} ^\"none.txt\"}\n",
+    "f/main()>U/io,fs,net{\n",read,"\n",use,"\n}\n"],"")
+}
+f/check(me:S,file:S,text:S)>S/io,fs{
+  write_file(file,text)
+  ^str_join(proc.run([me,"--check",file],[],"",20000),"|")
+}
+/// what net.line gives of a line of n bytes, and net.gone after it
+f/long(at:S,n:I)>S/io,ffi{
+  b:=ffi_mem(1048576)
+  r:=ffi_call(ffi_sym(0,"memset"),[b,97,1048576])
+  fd:=sys.create(at,0)
+  left:=n
+  @left>0{
+    k:=1048576
+    ?left<k{k=left}
+    r=sys.write(fd,b,k)
+    left=left-k
+  }
+  r=ffi_put(b,0,1,10)
+  r=sys.write(fd,b,1)
+  r=sys.close(fd)
+  r=ffi_free(b)
+  fd=sys.open(at)
+  h:=net.reader(fd,3000)
+  s:=net.line(h)
+  out:=str_join([str_int(str_len(s)),str_int(net.gone(h))]," ")
+  r=net.free(h)
+  r=sys.close(fd)
+  ^out
+}
+f/main()>U/io,fs,ffi,net{
+  me:=sys.full("/proc/self/exe")
+  root:=env_get("LYN_ROOT")
+  ?root==""{root=env_get("PWD")}
+  d:=sys.own_tmp("lyn_marks_network")
+  file:=sys.join(d,"a.lyn")
+  one:=sure(net.listen(0))
+  two:=sure(net.listen(0))
+  k1:=serve(one,true)
+  k2:=serve(two,false)
+  all:=sources(net.port_of(one),net.port_of(two))
+  ps:=places()
+  %s~all{
+    bad:=""
+    i:=0
+    %p~ps{
+      said:=check(me,file,program(get(s,1),str_replace(p,"X","x")))
+      ?str_find(said,"1|lyn: E340: ")!=0 or str_contains(said,"brings from outside")==false{bad=str_join([bad,p,": ",said],"")}
+      said=check(me,file,program(get(s,1),str_replace(p,"X","known(x)")))
+      want:="1|lyn: E341: "
+      ?i==0{want="0|check ok"}
+      ?str_find(said,want)!=0{bad=str_join([bad,p," verified: ",said],"")}
+      i=i+1
+    }
+    ?bad==""{print(str_concat(get(s,0),": refused at 4 places, accepted for the use it was verified for, refused at the other 3"))}:{print(str_join(["FAIL ",get(s,0)," ",bad],""))}
+  }
+  /// the same programs, run: what the server says comes, and goes through the verifier
+  got:=[]
+  %s~all{
+    write_file(file,program(get(s,1),"print(known(x))"))
+    got=push(got,str_join(proc.run([me,file],[],"",20000),"|"))
+  }
+  r:=proc.stop(k1)
+  r=proc.stop(k2)
+  w:="0|note.txt\n"
+  ?got==[w,w,w,w]{print("read from the network and verified: note.txt")}:{print(got)}
+  a:=long(sys.join(d,"long"),16777216)
+  b:=long(sys.join(d,"long"),16777217)
+  ?a=="16777216 0" and b=="0 3"{print("a line of 16 MiB is read whole; one byte more gives \"\" and net.gone is 3")}:{print(str_join(["FAIL long lines:",a,"/",b]," "))}
+  gone:=sys.remove_tree(d)
+  page:=read_file(sys.join(root,"docs/NETWORK.md"))
+  miss:=0
+  %x~["tests/dogfood/marks_network.lyn","net.line(h:I)>S/io","Page{status:I body:S}","16,777,216","`net.gone(h)` is 3"]{
+    ?str_contains(page,x)==false{miss=miss+1 print(str_concat("docs/NETWORK.md does not say ",x))}
+  }
+  ?str_contains(read_file(sys.join(root,"std/net.lyn")),".f/line(h:I)>S/io{^one(h,16777216,false)}")==false{miss=miss+1 print("net.line is not what docs/NETWORK.md says")}
+  ?str_contains(read_file(sys.join(root,"std/http.lyn")),"r/Page{status:I body:S}")==false{miss=miss+1 print("Page is not what docs/NETWORK.md says")}
+  print(str_join(["docs/NETWORK.md says it: ",str_int(miss)," missing"],""))
+}

@@ -1,0 +1,76 @@
+m/sabotage
+i/sys
+i/net
+/// the failures that lyn sabotage simulates in a copy of a program (docs/SABOTAGE.md). In the copy, read_file(p) is
+/// sabotage.s_read_file("fn:line",p), and so on. $LYN_SABOTAGE says which call fails: "write 2" is the second write_file.
+/// $LYN_SABOTAGE_DIR counts the calls of each kind and keeps the one that failed. Without them, each one is the real call.
+/// A call that fails does not do what it says: nothing is written, read, or asked of the network
+f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
+f/add(path:S,s:S)>I/io{
+  fd:=sys.create(path,1)
+  ?fd<0{^0}
+  k:=c("write",[fd,s,str_len(s)])
+  k=sys.close(fd)
+  ^0
+}
+f/whole(s:S)>I{
+  n:=0
+  #sys.int(s){Some(v)>{n=v} None>{n=0}}
+  ^n
+}
+/// the call of kind that this is, from 1, and keeps it; 0 when no copy is watched
+.f/count(kind:S)>I/io{
+  dir:=env_get("LYN_SABOTAGE_DIR")
+  ?dir==""{^0}
+  path:=sys.join(dir,kind)
+  k:=add(path,"x")
+  ^get(sys.look(path,true),1)
+}
+/// the call that the plan makes fail, of kind; 0 when it is of another kind
+.f/planned(kind:S)>I{
+  plan:=str_split(env_get("LYN_SABOTAGE")," ")
+  ?len(plan)<2{^0}
+  ?get(plan,0)!=kind{^0}
+  ^whole(get(plan,1))
+}
+/// true when this call of kind is the one that fails: then it is written down, with where and what
+.f/turn(kind:S,at:S,what:S)>B/io{
+  n:=count(kind)
+  want:=planned(kind)
+  ?n==0 or want==0 or n!=want{^false}
+  k:=add(sys.join(env_get("LYN_SABOTAGE_DIR"),"fault"),str_join([kind,"\t",str_int(n),"\t",at,"\t",what,"\n"],""))
+  ^true
+}
+/// the file cannot be read
+.f/s_read_file(at:S,p:S)>S/io,fs{
+  ?turn("read",at,p){r:=sys.fail(str_join(["E_FS: open ",p," (sabotage: the file cannot be read)"],""))}
+  ^read_file(p)
+}
+.f/s_list_dir(at:S,p:S)>L[S]/io,fs{
+  ?turn("read",at,p){r:=sys.fail(str_join(["E_FS: list_dir ",p," (sabotage: the folder cannot be read)"],""))}
+  ^list_dir(p)
+}
+/// the disk is full: nothing is written
+.f/s_write_file(at:S,p:S,s:S)>S/io,fs{
+  ?turn("write",at,p){r:=sys.fail(str_join(["E_FS: write ",p," (sabotage: no room left on the disk)"],""))}
+  ^write_file(p,s)
+}
+/// the network is cut: nothing is asked
+.f/s_http_get(at:S,url:S)>S/io,net{
+  ?turn("network",at,url){r:=sys.fail(str_join(["E_NET: http_get: ",url," (sabotage: the network is cut)"],""))}
+  ^http_get(url)
+}
+/// the network is cut: nothing is dialled
+.f/s_dial(at:S,host:S,port:I,ms:I)>Result[I,S]/io,net{
+  ?turn("network",at,host){^Err("sabotage: the network is cut")}
+  ^net.dial(host,port,ms)
+}
+/// the clock jumps one hour, forward or back, from that call on
+.f/s_now_ms(at:S)>I/io{
+  n:=count("time")
+  want:=planned("time")
+  ?want==0 or n<want{^now_ms()}
+  ?n==want{k:=add(sys.join(env_get("LYN_SABOTAGE_DIR"),"fault"),str_join(["time\t",str_int(n),"\t",at,"\tnow_ms\n"],""))}
+  ?env_get("LYN_SABOTAGE_JUMP")=="back"{^now_ms()-3600000}
+  ^now_ms()+3600000
+}

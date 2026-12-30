@@ -12,7 +12,6 @@ src/front/x86_64/names.S
 src/front/x86_64/mistakes.S
 src/front/x86_64/fmt.S
 src/front/x86_64/prune.S
-src/front/x86_64/less.S
 src/front/x86_64/image.S
 src/front/x86_64/words.S
 src/front/x86_64/syntax.S
@@ -32,6 +31,7 @@ src/host/x86_64/png.S
 src/host/x86_64/pq.S
 src/host/x86_64/prof.S
 src/host/x86_64/qa.S
+src/host/x86_64/guide.S
 src/host/x86_64/raster.S
 src/host/x86_64/quantum.S
 src/host/x86_64/scan.S

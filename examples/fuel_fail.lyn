@@ -1,0 +1,3 @@
+m/fuel_fail
+f/spin(n:I)>I@fuel{3}{i:=0 @i<n{i=i+1} ^i}
+f/main()>U/io{print(spin(20))}

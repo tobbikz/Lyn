@@ -1,0 +1,262 @@
+m/sabotage
+i/sys
+i/proc
+i/source
+/// sabotage SEED [-t SECONDS] [-k TEXT] [PATH...]   also lyn qa --sabotage SEED [PATH...]. Each program runs as it is,
+/// then in a copy as it is, and then in the copy again with one failure that the seed chooses: a file that cannot be
+/// read, a disk that is full, a network that is cut, a clock that jumps, or less memory. The same seed gives the same
+/// failures. They are simulated (std/sabotage.lyn, LYN_MEM_LIMIT): nothing fills the disk or cuts the network
+f/main()>U/io,fs{
+  r:=0
+  a:=args()
+  use:="sabotage: SEED [-t SECONDS] [-k TEXT] [PATH...]"
+  ?len(a)<1{r=sys.fail(use)}
+  seed:=0
+  #sys.int(get(a,0)){Some(v)>{seed=v} None>{r=sys.fail(use)}}
+  limit:=30000
+  filter:=""
+  paths:=[]
+  i:=1
+  @i<len(a){
+    w:=get(a,i)
+    ?(w=="-t" or w=="-k") and i+1<len(a){
+      ?w=="-t"{limit=sys.number(get(a,i+1))*1000}:{filter=get(a,i+1)}
+      i=i+2
+    }:{
+      ?str_find(w,"-")==0{r=sys.fail(str_concat("sabotage: an option it does not know: ",w))}
+      paths=push(paths,w)
+      i=i+1
+    }
+  }
+  ?len(paths)==0{paths=[sys.join(lyn_root(),"tests")]}
+  files:=[]
+  %p~paths{
+    ?sys.there(p)==false{r=sys.fail(str_concat("sabotage: ",p))}
+    files=gather(sys.full(p),files)
+  }
+  chosen:=[]
+  %f~sys.sort(files,false){?filter=="" or str_contains(f,filter){chosen=push(chosen,f)}}
+  ?len(chosen)==0{r=sys.fail("sabotage: no programs")}
+  lyn:=sys.full("/proc/self/exe")
+  work:=sys.own_tmp("lyn_sabotage")
+  r=sys.line(str_concat("seed ",str_int(seed)))
+  broke:=0
+  held:=0
+  skipped:=0
+  n:=0
+  %f~chosen{
+    n=n+1
+    got:=one(lyn,f,seed,limit,work,n)
+    ?get(got,0)=="broke"{broke=broke+1}
+    ?get(got,0)=="held"{held=held+1}
+    ?get(got,0)=="skip"{skipped=skipped+1}
+    r=sys.line(get(got,1))
+  }
+  r=sys.line(str_join(["seed ",str_int(seed),": ",str_int(n)," programs, ",str_int(broke)," broke, ",str_int(held)," held, ",str_int(skipped)," could not be watched"],""))
+  r=sys.line("simulated: no disk was filled, no network was cut, the clock of the computer was not changed")
+  ?broke>0{exit(1)}
+}
+/// the .lyn files of a path, folders too
+f/gather(p:S,acc:L[S])>L[S]/io,fs{
+  out:=acc
+  ?sys.is_dir(p)==false{
+    ?str_slice(p,str_len(p)-4,str_len(p))==".lyn"{out=push(out,p)}
+    ^out
+  }
+  %name~sys.names_in(p){out=gather(sys.below(p,name),out)}
+  ^out
+}
+/// the copy that is watched: each call that can fail goes through std/sabotage.lyn, and the lines keep their numbers
+f/watched(text:S)>S{
+  calls:=["read_file","list_dir","write_file","http_get","now_ms"]
+  mods:=["net.dial"]
+  t:=source.swap_mod(source.swap(text,calls,"sabotage.s_",true),mods,"sabotage.s_",true)
+  ^source.taking(source.with_effects(t,["io","fs","net"]),"sabotage")
+}
+/// the std modules that text takes, rewritten the same way, beside the copy: i/ finds them before std, so a call inside std fails too
+f/std_watch(text:S,box:S,done:L[S])>L[S]/io,fs{
+  out:=done
+  root:=lyn_root()
+  %line~str_split(text,"\n"){
+    t:=str_trim(line)
+    ?str_find(t,"i/")==0{
+      name:=str_slice(t,2,str_len(t))
+      ?name!="sabotage" and name!="source"{
+        seen:=false
+        %x~out{?x==name{seen=true}}
+        file:=sys.join(sys.join(root,"std"),str_concat(name,".lyn"))
+        ?sys.there(file)==false{file=sys.join(sys.join(sys.join(root,"src"),"lang"),str_concat(name,".lyn"))}
+        there:=sys.below(box,str_concat(name,".lyn"))
+        ?seen==false and sys.there(file) and sys.there(there)==false{
+          out=push(out,name)
+          mt:=read_file(as_mod(file))
+          w:=write_file(there,watched(mt))
+          out=std_watch(mt,box,out)
+        }
+      }
+    }
+  }
+  ^out
+}
+/// the modules beside a program that it takes with i/, as watched copies in box
+f/beside(dir:V[S,path],text:S,box:S,done:L[S],skip:S)>L[S]/io,fs{
+  out:=done
+  %line~str_split(text,"\n"){
+    t:=str_trim(line)
+    ?str_find(t,"i/")==0{
+      name:=str_concat(str_slice(t,2,str_len(t)),".lyn")
+      m:=sys.below(dir,name)
+      seen:=false
+      %x~out{?x==name{seen=true}}
+      ?seen==false and sys.there(m) and sys.full(m)!=skip{
+        out=push(out,name)
+        mt:=read_file(as_mod(m))
+        w:=write_file(sys.below(box,name),watched(mt))
+        out=beside(dir,mt,box,out,skip)
+      }
+    }
+  }
+  ^out
+}
+/// the folder of a program that was found under a path that was given, when no .. in it goes out of there
+f/folder_of(file:Tn[S])>V[S,path]{
+  assert(str_contains(str_concat("/",file),"/../")==false and str_contains(file,"\n")==false)
+  ^sys.folder(file)
+}
+/// a number from the seed and a name: the same each time
+f/mix(seed:I,s:S)>I{
+  x:=seed+7
+  i:=0
+  @i<str_len(s){
+    x=rest(x*31+str_code(s,i),2147483647)
+    i=i+1
+  }
+  ^next(x)
+}
+/// the next number; its high bits change more than its low ones, so a choice takes x/65536
+f/next(x:I)>I{^rest(x*1103515245+12345,2147483648)}
+f/rest(a:I,b:I)>I{^a-a/b*b}
+f/size(path:S)>I/io{^get(sys.look(path,true),1)}
+/// the output, with the place of the copy said as the place of the program
+/// without where Lyn says that a failure was (in fn .. at ..), which in the copy can be in std/sabotage.lyn
+f/plain(got:L[S],copy:S,file:S)>S{
+  out:=[get(got,0)]
+  %l~str_split(str_replace(get(got,1),copy,file),"\n"){
+    k:=str_find(l," (in fn ")
+    ?k>=0{out=push(out,str_slice(l,0,k))}:{?str_find(str_trim(l),"called from ")!=0{out=push(out,l)}}
+  }
+  ^str_join(out,"\n")
+}
+/// the line that says what went wrong: the first error of Lyn, or else the last line
+f/why_line(s:S)>S{
+  out:=""
+  err:=""
+  %l~str_split(s,"\n"){
+    t:=str_trim(l)
+    ?t!=""{out=t}
+    ?err=="" and (str_find(t,"lyn: E")==0 or str_find(t,"E5")==0){err=t}
+  }
+  ?err!=""{^short(err)}
+  ^short(out)
+}
+/// the first line that is not the same in a and b, as "a / b"
+f/differ(a:S,b:S)>S{
+  x:=str_split(a,"\n")
+  y:=str_split(b,"\n")
+  i:=0
+  @i<len(x) and i<len(y){
+    ?get(x,i)!=get(y,i){^str_join([short(get(x,i))," / ",short(get(y,i))],"")}
+    i=i+1
+  }
+  ?len(x)>len(y){^str_concat(short(get(x,len(y)))," / nothing")}
+  ?len(y)>len(x){^str_concat("nothing / ",short(get(y,len(x))))}
+  ^"the same"
+}
+/// at most 120 letters: the start and the end
+f/short(s:S)>S{
+  ?str_len(s)<=120{^s}
+  ^str_join([str_slice(s,0,60),"..",str_slice(s,str_len(s)-58,str_len(s))],"")
+}
+/// [broke|held|skip, the line of the report]
+f/one(lyn:S,file:S,seed:I,limit:I,work:S,n:I)>L[S]/io,fs{
+  text:=read_file(file)
+  box:=sys.join(work,str_int(n))
+  k:=sys.mkdir(box)
+  base:=sys.join(box,"base")
+  run:=sys.join(box,"run")
+  %old~sys.names_in(box){
+    ?str_contains(old,".lyn"){g:=sys.unlink(sys.below(box,old))}
+  }
+  %d~[base,run]{
+    k=sys.mkdir(d)
+    %old~sys.names_in(d){g:=sys.unlink(sys.below(d,old))}
+  }
+  // not the name of the program: a program called web.lyn would hide the rewritten std/web.lyn
+  copy:=sys.below(box,"watched.lyn")
+  w:=write_file(copy,watched(text))
+  mods:=beside(folder_of(file),text,box,[],sys.full(file))
+  mods=std_watch(text,box,mods)
+  %m~mods{
+    mp:=sys.below(box,m)
+    ?sys.there(mp){mods=std_watch(read_file(as_mod(mp)),box,mods)}
+  }
+  first:=proc.run([lyn,file],[],"",limit)
+  calm:=proc.run([lyn,copy],[str_concat("LYN_SABOTAGE_DIR=",base),"LYN_SABOTAGE=none"],"",limit)
+  ?plain(first,file,file)!=plain(calm,copy,file){^["skip",str_join([file,": could not be watched: the copy gives another output than the program (",differ(plain(first,file,file),plain(calm,copy,file)),"): it gives something else each time, or an earlier run left something behind"],"")]}
+  kinds:=[]
+  counts:=[]
+  %kind~["read","write","network","time"]{
+    c:=size(sys.join(base,kind))
+    ?c>0{
+      kinds=push(kinds,kind)
+      counts=push(counts,c)
+    }
+  }
+  kinds=push(kinds,"memory")
+  x:=mix(seed,sys.base(file))
+  pick:=rest(x/65536,len(kinds))
+  kind:=get(kinds,pick)
+  x=next(x)
+  env:=[str_concat("LYN_SABOTAGE_DIR=",run)]
+  what:=""
+  ?kind=="memory"{
+    mb:=get([1,2,4,8],rest(x/65536,4))
+    env=push(env,str_concat("LYN_MEM_LIMIT=",str_int(mb*1048576)))
+    what=str_join(["memory: the heap cannot grow past ",str_int(mb)," MiB"],"")
+  }:{
+    total:=get(counts,pick)
+    at:=1+rest(x/65536,total)
+    env=push(env,str_join(["LYN_SABOTAGE=",kind," ",str_int(at)],""))
+    jump:="forward"
+    ?rest(next(x)/65536,2)==1{jump="back"}
+    ?kind=="time"{env=push(env,str_concat("LYN_SABOTAGE_JUMP=",jump))}
+    named:=get(["the file cannot be read","the disk is full","the network is cut",str_concat("the clock jumps one hour ",jump)],source_index(kind))
+    what=str_join([kind," ",str_int(at)," of ",str_int(total),": ",named],"")
+  }
+  got:=proc.run([lyn,copy],env,"",limit)
+  fault:=sys.join(run,"fault")
+  ?sys.there(fault){
+    p:=str_split(str_trim(read_file(fault)),"\t")
+    ?len(p)>=4{what=str_join([what,", at ",get(p,2)," (",short(get(p,3)),")"],"")}
+  }
+  again:=proc.run([lyn,file],[],"",limit)
+  left:=""
+  ?plain(again,file,file)!=plain(first,file,file){left=str_join(["; and after it the program itself gives another output (",differ(plain(first,file,file),plain(again,file,file)),"): the failure left something behind"],"")}
+  ?plain(got,copy,file)==plain(calm,copy,file){^["held",str_join([file,": ",what,": held, the same output",left],"")]}
+  ^["broke",str_join([file,": ",what,": broke: exit ",get(got,0),": ",why_line(str_replace(get(got,1),copy,file)),left],"")]
+}
+f/source_index(kind:S)>I{
+  ?kind=="read"{^0}
+  ?kind=="write"{^1}
+  ?kind=="network"{^2}
+  ^3
+}
+f/as_mod(p:Tn[S])>V[S,path]{
+  assert(str_contains(str_concat("/",p),"/../")==false and str_contains(p,"\n")==false)
+  ^p
+}
+f/lyn_root()>S/io{
+  r:=env_get("LYN_ROOT")
+  ?r!=""{^r}
+  ^str_slice(sys.full("/proc/self/exe"),0,str_find(sys.full("/proc/self/exe"),"/target/"))
+}

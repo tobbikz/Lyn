@@ -14,6 +14,7 @@
 so_h:	.skip	8*256*8	
 	.popsection
 so_long: .skip	8				/* a number was seen that a double cannot hold */
+nc_same: .skip	8				/* not 0: num_cmp says 0 for the same number, without looking at the line */
 	.section .rodata
 	.balign	16
 so_nl:	.fill	16, 1, 10
@@ -251,7 +252,7 @@ num_key:
 	addq	$8, %rsp
 	ret
 
-/* two pairs by the numbers of their lines, however long; the same: by place */
+/* two pairs by the numbers of their lines, however long; the same number: the line itself, as GNU sort -n */
 	.type	num_cmp, @function
 num_cmp:
 	pushq	%rbx
@@ -310,12 +311,57 @@ num_cmp:
 	js	8f
 7:	movl	$-1, %eax
 	jmp	9f
-6:	movq	8(%rsp), %rax
-	cmpq	%rax, (%rsp)
-	jb	7b
+6:	xorl	%eax, %eax
+	cmpq	$0, nc_same(%rip)
+	jne	9f
+	movq	(%rsp), %rdi
+	movq	8(%rsp), %rsi
+	call	ln_cmp
+	jmp	9f
 8:	movl	$1, %eax
 9:	addq	$24, %rsp
 	popq	%r15
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbp
+	popq	%rbx
+	ret
+
+/* -n -u: the pairs from rdi on, rsi bytes apart, rdx of them > rdx how many have the number of the first, rax of those the line
+ * that came first, as GNU sort -n -u keeps it */
+	.type	num_run, @function
+num_run:
+	pushq	%rbx
+	pushq	%rbp
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	movq	%rdi, %rbx
+	movq	%rsi, %rbp
+	movq	%rdx, %r12
+	movq	8(%rdi), %r13
+	movl	$1, %r14d
+	movq	$1, nc_same(%rip)
+1:	cmpq	%r12, %r14
+	jae	9f
+	movq	%r14, %rdi
+	imulq	%rbp, %rdi
+	addq	%rbx, %rdi
+	movq	%rbx, %rsi
+	call	num_cmp
+	testl	%eax, %eax
+	jne	9f
+	movq	%r14, %rdi
+	imulq	%rbp, %rdi
+	movq	8(%rbx,%rdi), %rax
+	cmpq	%r13, %rax
+	cmovb	%rax, %r13
+	incq	%r14
+	jmp	1b
+9:	movq	$0, nc_same(%rip)
+	movq	%r13, %rax
+	movq	%r14, %rdx
 	popq	%r14
 	popq	%r13
 	popq	%r12
@@ -410,6 +456,48 @@ by_key:
 	popq	%r13
 	popq	%r12
 	popq	%rbp
+	popq	%rbx
+	ret
+
+/* pairs already in order by their number: those with the same number, by the line (ln_sort, as sort without -n). rdi pairs, rsi how
+ * many, rdx as much room. The first of each pair is not the number after it */
+	.type	by_same, @function
+by_same:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	pushq	%r15
+	movq	%rdi, %rbx
+	movq	%rdx, %r15
+	movq	%rsi, %r14
+	shlq	$4, %r14
+	addq	%rbx, %r14
+1:	cmpq	%r14, %rbx
+	jae	9f
+	movq	(%rbx), %rax
+	leaq	16(%rbx), %r13
+2:	cmpq	%r14, %r13
+	jae	3f
+	cmpq	%rax, (%r13)
+	jne	3f
+	addq	$16, %r13
+	jmp	2b
+3:	movq	%r13, %rdx
+	subq	%rbx, %rdx
+	shrq	$4, %rdx
+	movq	%rbx, %rdi
+	movq	%r13, %rbx
+	cmpq	$1, %rdx
+	je	1b
+	movq	%r15, %rsi
+	xorl	%ecx, %ecx
+	call	ln_sort
+	jmp	1b
+9:	popq	%r15
+	popq	%r14
+	popq	%r13
+	popq	%r12
 	popq	%rbx
 	ret
 
@@ -738,9 +826,13 @@ h_io_sort:
 	movq	56(%rsp), %rsi
 	movq	%r12, %rdx
 	call	by_key
+	movq	48(%rsp), %rdi
+	movq	%r12, %rsi
+	movq	56(%rsp), %rdx
+	call	by_same			/* #811: the same number, then the line itself */
 	jmp	8f
 72:	movq	%r12, %rsi
-	xorl	%ecx, %ecx
+	movl	$1, %ecx			/* #811: the same number, then the line itself, as GNU sort -n */
 	call	by_place
 8:	/* out, from the first or from the last */
 	movq	48(%rsp), %rbx
@@ -763,7 +855,19 @@ h_io_sort:
 83:	movq	8(%rbx), %r13
 	testb	$4, 16(%rsp)
 	je	84f
-	testq	%r14, %r14
+	testb	$1, 16(%rsp)
+	je	86f
+	movq	%rbx, %rdi			/* -n -u: once for each number */
+	movq	%rbp, %rsi
+	movq	%r12, %rdx
+	call	num_run
+	movq	%rax, %r13
+	decq	%rdx
+	subq	%rdx, %r12
+	imulq	%rbp, %rdx
+	addq	%rdx, %rbx
+	jmp	84f
+86:	testq	%r14, %r14
 	je	84f
 	movq	%r13, %rdi
 	movq	%r14, %rsi

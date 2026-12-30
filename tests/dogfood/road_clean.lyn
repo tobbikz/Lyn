@@ -1,0 +1,45 @@
+// expect: road clean: 0 missing
+// #1187: program 35 sits alone in the left cell, and the roadmap still says 342 from yesterday, still names #1185, and still lists every open issue number.
+m/road_clean
+i/sys
+
+f/need(text:S,piece:S,bad:I)>I/io{
+  ?str_contains(text,piece)==false{
+    print(str_join(["missing",piece]," "))
+    ^bad+1
+  }
+  ^bad
+}
+
+f/no(text:S,piece:S,bad:I,why:S)>I/io{
+  ?str_contains(text,piece){
+    print(why)
+    ^bad+1
+  }
+  ^bad
+}
+
+f/main()>U/io,fs{
+  root:=env_get("LYN_ROOT")
+  ?root==""{root=env_get("PWD")}
+  bad:=0
+  bench:=read_file(sys.join(root,"docs/BENCHMARKS.md"))
+  bad=need(bench,"art/speed-35.png",bad)
+  bad=no(bench,"![Program 35](art/speed-35.png) | |",bad,"program 35 still sits beside an empty cell")
+  bad=need(bench,"colspan",bad)
+  road:=read_file(sys.join(root,"docs/ROADMAP.md"))
+  bad=need(road,"## Issues",bad)
+  bad=need(road,"### By priority",bad)
+  bad=need(road,"### By tag",bad)
+  bad=need(road,"342",bad)
+  bad=need(road,"#499",bad)
+  bad=need(road,"#505",bad)
+  bad=no(road,"#1185",bad,"roadmap still names #1185")
+  bad=no(road,"#459",bad,"roadmap still names #459")
+  bad=no(road,"341",bad,"roadmap still says 341")
+  bad=no(road,"Open issues by priority",bad,"roadmap still lists every issue by priority")
+  bad=no(road,"Open issues by tag",bad,"roadmap still lists every issue by tag")
+  bad=need(road,"Biotech",bad)
+  bad=need(road,"JEPA / world-models",bad)
+  print(str_join(["road clean:",str_int(bad),"missing"]," "))
+}

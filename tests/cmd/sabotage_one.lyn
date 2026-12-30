@@ -1,0 +1,74 @@
+// expect: ok
+// limit: 1800
+// #941: lyn qa --sabotage SEED makes files, the disk, the network, the clock and memory fail on purpose. The same seed gives the same
+// failures; they are simulated (a write that fails writes nothing, a network call that fails asks nothing); the report says which
+// failure broke each program, and where.
+m/sabotage_one
+i/proc
+i/sys
+f/main()>U/io,fs{
+  lyn:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("lyn_sabotage_one")
+  progs:=sys.join(d,"progs")
+  k:=sys.mkdir(progs)
+  w:=write_file(sys.join(progs,"files.lyn"),"m/files\ni/sys\nf/main()>U/io,fs{\n  d:=sys.own_tmp(\"sabt_files\")\n  p:=sys.join(d,\"one.txt\")\n  w:=write_file(p,\"hello\")\n  w=write_file(sys.join(d,\"two.txt\"),\"again\")\n  print(read_file(p))\n}\n")
+  w=write_file(sys.join(progs,"clock.lyn"),"m/clock\nf/main()>U/io{\n  t0:=now_ms()\n  n:=0\n  i:=0\n  @i<1000{n=n+i i=i+1}\n  t1:=now_ms()\n  ?t1-t0<0{print(\"time went back\")}:{print(\"ok\")}\n}\n")
+  w=write_file(sys.join(progs,"net.lyn"),"m/net\nf/main()>U/io,net{\n  print(http_get(\"http://127.0.0.1:1/\"))\n}\n")
+  w=write_file(sys.join(progs,"big.lyn"),"m/big\nf/main()>U/io{\n  xs:=[]\n  i:=0\n  @i<300000{xs=push(xs,str_int(i)) i=i+1}\n  print(len(xs))\n}\n")
+  bad:=0
+  one:=proc.run([lyn,"qa","--sabotage","3",progs],[],"",400000)
+  two:=proc.run([lyn,"sabotage","3",progs],[],"",400000)
+  other:=proc.run([lyn,"sabotage","4",progs],[],"",400000)
+  s:=get(one,1)
+  ?s!=get(two,1) or get(one,0)!=get(two,0){
+    print("FAIL the same seed gave other failures")
+    bad=1
+  }
+  ?s==get(other,1){
+    print("FAIL another seed gave the same failures")
+    bad=1
+  }
+  %t~["files.lyn: write 2 of 2: the disk is full, at main:7 (","two.txt): broke: exit 1: lyn: E_FS: write ","(sabotage: no room left on the disk)","clock.lyn: time 2 of 2: the clock jumps one hour back, at main:7 (now_ms): broke: exit 0: time went back","net.lyn: network 1 of 1: the network is cut, at main:3 (http://127.0.0.1:1/): broke: exit 1: lyn: E_NET: http_get: http://127.0.0.1:1/ (sabotage: the network is cut)","big.lyn: memory: the heap cannot grow past 4 MiB: broke: exit 1: lyn: E508: out of memory","seed 3: 4 programs, 4 broke, 0 held, 0 could not be watched"]{
+    ?str_contains(s,t)==false{
+      print(str_concat("FAIL missing: ",t))
+      bad=1
+    }
+  }
+  ?get(one,0)!="1"{
+    print("FAIL it does not end with 1 when a program broke")
+    bad=1
+  }
+  // what fails is simulated: the second write writes nothing, and a cut network asks nothing
+  box:=sys.join(d,"box")
+  k=sys.mkdir(box)
+  %old~sys.names_in(box){g:=sys.unlink(sys.below(box,old))}
+  a:=sys.join(d,"a.txt")
+  b:=sys.join(d,"b.txt")
+  g:=sys.unlink(a)
+  g=sys.unlink(b)
+  src:=sys.join(d,"w.lyn")
+  w=write_file(src,str_join(["m/w\ni/sabotage\nf/main()>U/io,fs,net{\n  w:=sabotage.s_write_file(\"main:3\",\"",a,"\",\"x\")\n  w=sabotage.s_write_file(\"main:4\",\"",b,"\",\"y\")\n}\n"],""))
+  full:=proc.run([lyn,src],[str_concat("LYN_SABOTAGE_DIR=",box),"LYN_SABOTAGE=write 2"],"",20000)
+  ?get(full,0)!="1" or sys.there(a)==false or sys.there(b) or str_contains(get(full,1),"no room left")==false{
+    print(str_concat("FAIL a write that fails wrote: ",get(full,1)))
+    bad=1
+  }
+  net:=sys.join(d,"n.lyn")
+  w=write_file(net,"m/n\ni/sabotage\nf/main()>U/io,net{\n  print(sabotage.s_http_get(\"main:3\",\"http://127.0.0.1:1/\"))\n}\n")
+  cut:=get(proc.run([lyn,net],[str_concat("LYN_SABOTAGE_DIR=",box),"LYN_SABOTAGE=network 1"],"",20000),1)
+  real:=get(proc.run([lyn,net],[],"",20000),1)
+  ?str_contains(cut,"the network is cut")==false or str_contains(cut,"refused") or str_contains(real,"refused")==false{
+    print(str_join(["FAIL a cut network asked: ",cut," / ",real],""))
+    bad=1
+  }
+  // web.fetch dials inside std: the cut must happen there too, and nothing is dialled
+  web:=sys.join(d,"fetchweb.lyn")
+  w=write_file(web,"m/fetchweb\ni/web\nf/main()>U/io,fs,net{\n  #web.fetch(\"GET\",\"http://127.0.0.1:1/\",[],\"\",200){Ok(p)>{print(p.status)} Err(e)>{print(e)}}\n}\n")
+  plain:=get(proc.run([lyn,web],[],"",20000),1)
+  cutw:=get(proc.run([lyn,"sabotage","1",web],[],"",900000),1)
+  ?str_contains(plain,"Connection refused")==false or str_contains(cutw,"sabotage: the network is cut")==false or str_contains(cutw,"refused"){
+    print(str_join(["FAIL web.fetch ",plain," / ",cutw],""))
+    bad=1
+  }
+  ?bad==0{print("ok")}:{print(s)}
+}

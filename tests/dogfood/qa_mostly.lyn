@@ -1,0 +1,27 @@
+// expect: mostly said how many
+// expect: not a normal pass
+// expect: cost is limited
+// lyn qa --mostly runs a case N times and says how many were right. It is not a normal pass, and the cost has a limit (#1062).
+m/qa_mostly
+i/sys
+i/proc
+
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp(str_concat("qa_mostly",str_int(sys.pid())))
+  gone:=sys.remove_tree(d)
+  made:=sys.mkdir(d)
+  w:=write_file(sys.join(d,"always.lyn"),"// expect: 1\nm/always\nf/main()>U/io{print(1)}\n")
+  a:=proc.run([me,"qa","--mostly","5/5",sys.join(d,"always.lyn")],[],"",20000)
+  b:=proc.run([me,"qa","--mostly","21/1",sys.join(d,"always.lyn")],[],"",20000)
+  gone=sys.remove_tree(d)
+  ?str_contains(get(a,1),"mostly") and str_contains(get(a,1),"5 of 5"){
+    print("mostly said how many")
+  }:{print(get(a,1))}
+  ?str_contains(get(a,1),"qa: 1 passed")==false{
+    print("not a normal pass")
+  }:{print(get(a,1))}
+  ?get(b,0)!="0"{
+    print("cost is limited")
+  }:{print(get(b,1))}
+}

@@ -1,0 +1,206 @@
+m/fix
+i/sys
+i/proc
+/// fix FILE             writes the effects that --check asks for (/ io, / fs, / net, / ffi) in every function that needs them, up to main
+/// fix -n FILE          says what it would write, and writes nothing
+///
+/// --check is asked again and again: each time it names one function and the effect it lacks, and that effect is added to that function, on a copy
+/// of FILE and the .lyn files beside it. So the list is the one --check itself makes, every caller that needs the effect and only those, and a
+/// call written in a comment or a text is not one. When --check passes at the end, the files that changed are written back; when it stops at
+/// another mistake, or at a function that is not in FILE or beside it (std), nothing is written, and fix says why. Exit 0 when it wrote or there
+/// was nothing to write, 1 when it could not.
+
+/// where the text b starts in s, from k on, or -1
+f/at(s:S,b:S,k:I)>I{
+  i:=str_find(str_slice(s,k,str_len(s)),b)
+  ?i<0{^0-1}
+  ^k+i
+}
+/// [module, function, effect] of the E311 in the output of --check, or [] when it has none
+f/needs(out:S)>L[S]{
+  e:=at(out,"E311: ",0)
+  ?e<0{^[]}
+  n:=at(out," needs / ",e)
+  ?n<0{^[]}
+  w:=n+9
+  k:=w
+  @k<str_len(out) and str_contains(" \n",str_slice(out,k,k+1))==false{k=k+1}
+  eff:=str_slice(out,w,k)
+  f:=at(out,"(in fn ",k)
+  ?f<0{^[]}
+  g:=at(out,")",f)
+  ?g<0{^[]}
+  whole:=str_slice(out,f+7,g)
+  d:=str_find(whole,".")
+  ?d<1{^[]}
+  ^[str_slice(whole,0,d),str_slice(whole,d+1,str_len(whole)),eff]
+}
+/// the module a file says it is: its m/ line
+f/module_of(text:S)>S{
+  %ln~str_split(text,"\n"){
+    s:=str_trim(ln)
+    ?str_slice(s,0,2)=="m/"{^str_trim(str_slice(s,2,str_len(s)))}
+  }
+  ^""
+}
+/// a name of a module or a function: letters, digits and _
+f/plain(s:S)>B{
+  ?s==""{^false}
+  i:=0
+  @i<str_len(s){
+    ?str_contains("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_",str_slice(s,i,i+1))==false{^false}
+    i=i+1
+  }
+  ^true
+}
+/// the line of the function with the effect added: "" when it has it already, or the line is not one fix can read
+f/with(ln:S,name:S,eff:S)>S{
+  k:=str_find(ln,str_concat(str_concat("f/",name),"("))
+  ?k<0{^""}
+  i:=k+str_len(name)+2
+  deep:=0
+  close:=0-1
+  @i<str_len(ln) and close<0{
+    ch:=str_slice(ln,i,i+1)
+    ?ch=="(" or ch=="["{deep=deep+1}
+    ?ch==")" or ch=="]"{
+      deep=deep-1
+      ?deep==0 and ch==")"{close=i}
+    }
+    i=i+1
+  }
+  ?close<0{^""}
+  slash:=0-1
+  brace:=0-1
+  deep=0
+  i=close+1
+  @i<str_len(ln) and brace<0{
+    ch:=str_slice(ln,i,i+1)
+    ?ch=="["{deep=deep+1}
+    ?ch=="]"{deep=deep-1}
+    ?deep==0 and ch=="/"{slash=i}
+    ?deep==0 and ch=="{"{brace=i}
+    i=i+1
+  }
+  ?brace<0{^""}
+  head:=str_slice(ln,0,brace)
+  rest:=str_slice(ln,brace,str_len(ln))
+  ?slash<0{^str_join([head,"/",eff,rest],"")}
+  %e~str_split(str_slice(ln,slash+1,brace),","){
+    ?str_trim(e)==eff{^""}
+  }
+  ^str_join([head,",",eff,rest],"")
+}
+f/has(xs:L[S],s:S)>B{
+  %x~xs{
+    ?x==s{^true}
+  }
+  ^false
+}
+/// is this line where the function is written? f/name( or .f/name( at its start
+f/written(ln:S,name:S)>B{
+  b:=str_concat(str_concat("f/",name),"(")
+  ?str_slice(ln,0,str_len(b))==b{^true}
+  ^str_slice(ln,0,str_len(b)+1)==str_concat(".",b)
+}
+f/main()>U/io,fs{
+  a:=sys.known(args(),"n","")
+  p:=sys.names(a,"")
+  ?len(p)!=1{r:=sys.fail("fix [-n] FILE   (lyn help fix)")}
+  dry:=str_contains(sys.flags(a),"n")
+  file:=get(p,0)
+  ?sys.there(file)==false{r:=sys.fail(str_concat(file,": there is no such file"))}
+  me:=sys.full("/proc/self/exe")
+  dir:=sys.folder(file)
+  main_mod:=module_of(read_file(file))
+  tmp:=sys.join(sys.own_tmp("lyn_fix"),str_int(sys.pid()))
+  ok:=sys.remove_tree(tmp)
+  r:=sys.mkdirs(tmp)
+  // the .lyn files beside FILE, as they are, and as fix leaves them
+  names:=[]
+  %n~sys.names_in(dir){
+    ?str_len(n)>4 and str_slice(n,str_len(n)-4,str_len(n))==".lyn" and plain(str_slice(n,0,str_len(n)-4)){
+      from:=sys.below(dir,n)
+      ?sys.is_dir(from)==false{
+        w:=write_file(sys.below(tmp,n),read_file(from))
+        names=push(names,n)
+      }
+    }
+  }
+  mine:=sys.base(file)
+  said:=[]
+  touched:=[]
+  why:=""
+  done:=false
+  turns:=0
+  @done==false{
+    turns=turns+1
+    out:=proc.run([me,"--check",sys.join(tmp,mine)],[],"",60000)
+    ?get(out,0)=="0"{done=true}:{
+      need:=needs(get(out,1))
+      ?len(need)==0{
+        why=str_concat("--check stops at a mistake that is not an effect:\n",str_trim(get(out,1)))
+        done=true
+      }:{
+        m:=get(need,0)
+        who:=get(need,1)
+        eff:=get(need,2)
+        ?plain(m)==false or plain(who)==false or plain(eff)==false{
+          why=str_concat("fix cannot read what --check says:\n",str_trim(get(out,1)))
+          done=true
+        }:{
+          name:=str_concat(m,".lyn")
+          ?m==main_mod{name=mine}
+          ?has(names,name)==false{
+            why=str_join([m,".",who," needs / ",eff,", and it is not in ",file," nor beside it: write it there by hand"],"")
+            done=true
+          }:{
+            where:=sys.below(tmp,name)
+            lines:=str_split(read_file(where),"\n")
+            i:=0
+            row:=0-1
+            @i<len(lines) and row<0{
+              ?written(get(lines,i),who){row=i}
+              i=i+1
+            }
+            new:=""
+            ?row>=0{new=with(get(lines,row),who,eff)}
+            ?new==""{
+              why=str_join(["--check asks for / ",eff," in ",m,".",who,", and fix cannot write it there:\n",str_trim(get(out,1))],"")
+              done=true
+            }:{
+              lines=list_set(lines,row,new)
+              w:=write_file(where,str_join(lines,"\n"))
+              shown:=name
+              ?dir!="."{shown=sys.join(dir,name)}
+              said=push(said,str_join([shown,":",str_int(row+1),"  ",m,".",who,"  / ",eff],""))
+              ?has(touched,name)==false{touched=push(touched,name)}
+            }
+          }
+        }
+      }
+    }
+  }
+  %s~said{r=sys.line(s)}
+  ?why!=""{
+    ok=sys.remove_tree(tmp)
+    back:=""
+    ?dir!="."{back=str_concat(dir,"/")}
+    r=sys.say(str_concat("lyn fix: ",str_replace(why,str_concat(tmp,"/"),back)))
+    ?len(said)>0{r=sys.say("lyn fix: nothing was written")}
+    exit(1)
+  }
+  ?len(said)==0{r=sys.line("nothing to write: --check passes")}:{
+    many:=" effects"
+    ?len(said)==1{many=" effect"}
+    ?dry==true{r=sys.line(str_join([str_int(len(said)),many,"; -n: nothing was written"],""))}:{
+      %n~touched{
+        w:=write_file(sys.below(dir,n),read_file(sys.below(tmp,n)))
+      }
+      files:=" files"
+      ?len(touched)==1{files=" file"}
+      r=sys.line(str_join([str_int(len(said)),many," written in ",str_int(len(touched)),files],""))
+    }
+  }
+  ok=sys.remove_tree(tmp)
+}
