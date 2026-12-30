@@ -1,0 +1,126 @@
+// expect: bad: 0
+// limit: 90
+// #871: Lyn that somebody else wrote ran with all that its user may do, and without an end. lyn guest and std/guest.lyn give it only the effects that are
+// granted, and a limit of steps, memory and time; what its heads do not say is refused by the kernel.
+m/guest_test
+i/guest
+i/http
+i/net
+i/proc
+i/sys
+f/same(what:S,got:S,want:S)>I/io{
+  ?got==want{^0}
+  print(str_join(["FAIL ",what,": got <",got,"> want <",want,">"],""))
+  ^1
+}
+f/run(code:S,may:L[S],steps:I,mb:I,ms:I)>S/io,fs{
+  #guest.run(code,["a b","-c"],"typed\n",guest.limits(may,steps,mb*1048576,ms)){
+    Ok(r)>{^str_join([str_int(r.code),str_trim(r.out),str_trim(r.err)],"|")}
+    Err(e)>{^str_concat("refused: ",e.why)}
+  }
+}
+/// with the usual limits, and the modules that it names
+f/io(body:S)>S/io,fs{
+  mods:=""
+  %m~["sys","proc"]{?str_contains(body,str_concat(m,"."))==true{mods=str_join([mods,"i/",m,"\n"],"")}}
+  ^run(str_join(["m/g\n",mods,"f/main()>U/io{\n",body,"\n}\n"],""),["/io"],1000000,64,20000)
+}
+f/serve(l:I)>I/io,net{
+  @true{
+    #net.accept(l){
+      Ok(fd)>{
+        h:=net.reader(fd,3000)
+        x:=net.line(h)
+        @x!=""{x=net.line(h)}
+        ok:=net.say(fd,"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello")
+        r:=net.close(fd)
+      }
+      Err(e)>{exit(1)}
+    }
+  }
+  ^0
+}
+f/main()>U/io,fs,net,ffi{
+  ?sys.windows()==true{
+    print(str_concat("bad: ",str_int(same("windows",run("m/a\nf/main()>U/io{}\n",["/io"],1,1,1),"refused: guest: only Linux x86-64 can hold a program so far"))))
+    exit(0)
+  }
+  bad:=0
+  d:=sys.join(sys.own_tmp("guest_test"),str_int(sys.pid()))
+  r:=sys.mkdir(d)
+  keep:=sys.join(d,"keep")
+  w:=write_file(keep,"mine")
+
+  /// what goes well: arguments, input, its own end, errors apart, nothing of our environment
+  bad=bad+same("goes",run("m/g\ni/sys\nf/main()>U/io{\n  print(str_join(args(),\"+\"))\n  print(get(sys.lines([]),0))\n  print(str_len(str_concat(env_get(\"HOME\"),env_get(\"PATH\"))))\n  r:=sys.say(\"err\")\n  exit(7)\n}\n",["/io"],100000,64,20000),"7|a b+-c\ntyped\n0|err")
+
+  /// numbers that a limit gives too, but that are its own here
+  %n~[124,125,126,152,153]{bad=bad+same("its own end",io(str_join(["exit(",str_int(n),")"],"")),str_concat(str_int(n),"||"))}
+
+  /// the three limits, and what is just under the first
+  loop:="m/g\nf/main()>U/io{\n  i:=0\n  @i<1000{i=i+1}\n  print(i)\n}\n"
+  bad=bad+same("steps under",run(loop,["/io"],1003,64,20000),"0|1000|")+same("steps over",run(loop,["/io"],1002,64,20000),"refused: guest: it did more than 1002 steps")
+  bad=bad+same("no end",run("m/g\nf/main()>U/io{\n  @true{}\n}\n",["/io"],1000000,64,20000),"refused: guest: it did more than 1000000 steps")
+  bad=bad+same("time",run("m/g\nf/main()>U/io{\n  @true{}\n}\n",["/io"],1000000000000,64,500),"refused: guest: it ran for more than 500 ms")
+  bad=bad+same("sleeps",run("m/g\nf/main()>U/io{sleep_ms(60000)}\n",["/io"],100,64,500),"refused: guest: it ran for more than 500 ms")
+  bad=bad+same("memory",run("m/g\nf/main()>U/io{\n  l:=[]\n  @true{l=push(l,1.5)}\n}\n",["/io"],1000000000,16,20000),"refused: guest: it took more than 16777216 bytes of memory")
+  bad=bad+same("a text that grows",run("m/g\nf/main()>U/io{\n  s:=\"0123456789\"\n  @true{s=str_concat(s,s)}\n}\n",["/io"],1000000000,16,20000),"refused: guest: it took more than 16777216 bytes of memory")
+  bad=bad+same("writes for ever",run("m/g\nf/main()>U/io{\n  s:=\"0123456789\"\n  @str_len(s)<900000{s=str_concat(s,s)}\n  @true{print(s)}\n}\n",["/io"],1000000000,64,20000),"refused: guest: it wrote more than 64 MB")
+  bad=bad+same("limits of nothing",run(loop,["/io"],0,64,20000),"refused: guest: the limits of steps, bytes and ms are at least 1")
+
+  /// what it had written before a limit is not lost
+  #guest.run("m/g\nf/main()>U/io{\n  print(\"I start\")\n  @true{}\n}\n",[],"",guest.limits(["/io"],1000,16777216,20000)){
+    Ok(r1)>{bad=bad+same("until the limit",r1.out,"an Err")}
+    Err(e)>{bad=bad+same("until the limit",e.out,"I start\n")}
+  }
+
+  /// an effect that was not granted: nothing runs
+  bad=bad+same("fs",run("m/g\nf/main()>U/io,fs{print(read_file(\"/etc/passwd\"))}\n",["/io"],1000,64,20000),"refused: guest: main says /fs, and it was not granted")
+  bad=bad+same("net",run("m/g\nf/main()>U/io,net{print(1)}\n",["/io","/fs"],1000,64,20000),"refused: guest: main says /net, and it was not granted")
+  bad=bad+same("ffi",run("m/g\nf/main()>U/io , ffi {print(ffi_int(ffi_sym(0,\"getpid\"),[]))}\n",["/io"],1000,64,20000),"refused: guest: it names ffi, and /ffi was not granted")
+  bad=bad+same("office",run("m/g\nf/main()>U/io{print(\"office\")}\n",["/io"],1000,64,20000),"0|office|")
+  bad=bad+same("a path",run("m/g\ni/\"/tmp/x.lyn\"\nf/main()>U/io{print(1)}\n",["/io"],1000,64,20000),"refused: guest: it takes a module by its path; the modules of a guest are those of Lyn")
+  bad=bad+same("no such effect",run(loop,["io"],1000,64,20000),"refused: guest: there is no effect io")
+  bad=bad+same("does not compile",run("m/g\nf/main()>U/io{print(nope(1))}\n",["/io"],1000,64,20000),"refused: lyn: E300: there is no function `nope` (in fn g.main) at guest.lyn:2")
+
+  /// functions of std that say only /io and do more: the kernel says no, and the file is still there
+  q:=json_stringify(keep)
+  bad=bad+same("unlink",io(str_join(["print(sys.unlink(",q,"))"],"")),"0|false|")+same("rename",io(str_join(["print(sys.rename(",q,",\"/tmp/x\"))"],"")),"0|false|")
+  bad=bad+same("mkdir",io(str_join(["print(sys.mkdir(",json_stringify(sys.join(d,"new")),")==0)"],"")),"0|false|")+same("looks",io(str_join(["print(sys.there(",q,"))"],"")),"0|false|")
+  bad=bad+same("opens",io(str_join(["print(sys.open(",q,")<0)"],"")),"0|true|")+same("its own name",io("print(sys.open(\"/proc/self/exe\")<0)"),"0|true|")
+  bad=bad+same("run_here",io("print(proc.run_here([\"/bin/echo\",\"out\"],[]))"),"0|127|")
+  bad=bad+same("kills",io(str_join(["r:=proc.stop(",str_int(sys.pid()),")\nprint(\"after\")"],"")),"0|after|")
+  got:=io("print(proc_run([\"/bin/echo\",\"out\"],\"\"))")
+  ?str_contains(got,"1||lyn: E519: proc_run: cannot start a process")==false{bad=bad+same("proc_run",got,"E519")}
+  bad=bad+same("the file",read_file(keep),"mine")+same("no new folder",str_int(len(list_dir(d))),"1")
+
+  /// what is granted works: files, and the network with a server of this test
+  bad=bad+same("fs granted",run(str_join(["m/g\nf/main()>U/io,fs{\n  w:=write_file(",json_stringify(sys.join(d,"made")),",read_file(",q,"))\n}\n"],""),["/io","/fs"],1000,64,20000),"0||")
+  bad=bad+same("it wrote",read_file(sys.join(d,"made")),"mine")
+  bad=bad+same("fs is no process",run("m/g\ni/proc\nf/main()>U/io,fs{print(proc.run_here([\"/bin/echo\",\"out\"],[]))}\n",["/io","/fs"],1000,64,20000),"0|127|")
+  l:=0
+  #net.listen(0){Ok(fd)>{l=fd} Err(e)>{print(e) exit(1)}}
+  pid:=ffi_int(ffi_sym(0,"fork"),[])
+  ?pid==0{r=serve(l)}
+  ask:=str_join(["m/g\ni/http\ni/net\nf/main()>U/io,net{\n  #net.dial(\"127.0.0.1\",",str_int(net.port_of(l)),",2000){\n    Ok(fd)>{#http.ask(fd,fd,\"GET\",\"h\",\"/\",[],\"\",2000){Ok(p)>{print(p.body)} Err(e)>{print(e)}}}\n    Err(e)>{print(e)}\n  }\n}\n"],"")
+  bad=bad+same("net granted",run(ask,["/io","/net"],1000000,64,20000),"0|hello|")
+  r=proc.stop(pid)
+
+  /// the command: how it ends
+  f1:=sys.join(d,"g.lyn")
+  w=write_file(f1,"m/g\nf/main()>U/io{\n  print(str_join(args(),\"+\"))\n  exit(3)\n}\n")
+  lyn:=sys.full("/proc/self/exe")
+  one:=proc.run([lyn,"guest","--steps","100","--mb","16",f1,"x","--may"],[],"",20000)
+  bad=bad+same("command",str_join(one,"|"),"3|x+--may\n")
+  two:=proc.run([lyn,"guest","--steps","1",f1],[],"",20000)
+  bad=bad+same("command over",str_join(two,"|"),"125|\nlyn: E504: the program has more than the 1 steps that it may do (LYN_STEPS) (in fn g.main) at guest.lyn:4\nguest: it did more than 1 steps\n")
+  three:=proc.run([lyn,"guest","--steps","1.5",f1],[],"",20000)
+  bad=bad+same("command wrong",str_join(three,"|"),"1|lyn: guest: not a whole number: 1.5\n")
+  /// the limits of a program are not those of who checks it before
+  four:=proc.run([lyn,"--check",f1],["LYN_STEPS=1","LYN_MEM_LIMIT=1048576"],"",20000)
+  bad=bad+same("check with limits",str_join(four,"|"),"0|check ok\n")
+  gone:=sys.remove_tree(d)
+  /// nothing of ours is left
+  %f~list_dir(sys.own_tmp("lyn_guest")){?str_find(f,str_concat(str_int(sys.pid()),"_"))==0{bad=bad+same("left behind",f,"")}}
+  print(str_concat("bad: ",str_int(bad)))
+}

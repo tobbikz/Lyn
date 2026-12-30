@@ -18,8 +18,8 @@ m/xml
 /// is not in the DTD read here, is Err, never a node without it. After a %name; that is not read (and standalone is not "yes") the
 /// declarations of entities and attributes after it are not used, as the standard says.
 /// A text of Lyn ends at its first NUL byte, so a NUL and what is after it never get here (read_file stops there too).
-/// It says why it does not read: texts that are not UTF-8 (UTF-16 and the rest), more than 256 elements and entities one inside the
-/// other (as libxml2 by default; the calls of Lyn stop at 1024), more than 40 entities one inside the other, and more than 16 MB of
+/// It says why it does not read: texts that are not UTF-8 (UTF-16 and the rest), more than 2048 elements and entities one inside the
+/// other (a third of what the stack of a program holds; libxml2 takes 256 by default), more than 40 entities one inside the other, and more than 16 MB of
 /// text out of entities ("billion laughs"). Names with : are names as written: namespaces are not resolved.
 /// Checked with the XML test suite of the W3C and with expat (see tests/dogfood/yaml_xml.lyn and docs/QA_DEBUG.md).
 
@@ -305,7 +305,7 @@ f/body(s:S,k:I,st:I,name:S,d:I,dt:D,stk:L[S],xb:I)>R{
           ?g.e!=""{^bad(s,k,g.e)}
           xb=xb+str_len(g.t)+32
           ?xb>cap(){^bad(s,k,cap_why())}
-          ?d>=256{^bad(s,k,"more than 256 elements and entities one inside the other")}
+          ?d>=2048{^bad(s,k,"more than 2048 elements and entities one inside the other")}
           r:=body(g.t,0,0,"",d+1,dt,push(stk,y.t),xb)
           ?r.e!=""{^bad(s,k,str_join(["in the entity &",y.t,";: ",r.e],""))}
           xb=r.xb
@@ -336,7 +336,7 @@ f/body(s:S,k:I,st:I,name:S,d:I,dt:D,stk:L[S],xb:I)>R{
 }
 /// the element at i (on a <), and what is in it
 f/element(s:S,i:I,d:I,dt:D,stk:L[S],xb:I)>R{
-  ?d>=256{^bad(s,i,"more than 256 elements and entities one inside the other")}
+  ?d>=2048{^bad(s,i,"more than 2048 elements and entities one inside the other")}
   e:=name_end(s,i+1)
   ?e==i+1{^bad(s,i+1,"a name after <")}
   name:=str_slice(s,i+1,e)
@@ -490,7 +490,7 @@ f/mixed(s:S,k:I)>X{
 }
 /// a name or ( ) of the model of an element at k, and its ? * +
 f/cp(s:S,k:I,d:I)>X{
-  ?d>=256{^xe(k,"more than 256 ( ) one inside the other")}
+  ?d>=2048{^xe(k,"more than 2048 ( ) one inside the other")}
   ?ch(s,k)==40{
     k=skip(s,k+1)
     sep:=0

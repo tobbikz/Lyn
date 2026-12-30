@@ -8180,10 +8180,11 @@ nat_deeper:
 2:
 	movl	sp_recl(%rip), %r13d
 	testl	%r13d, %r13d
-	jg	1f
-	movl	$1024, %r13d
-1:	cmpl	%r13d, %eax
+	jle	1f
+	cmpl	%r13d, %eax
 	jg	nat_deep1
+1:	cmpq	stack_low(%rip), %rsp		/* without a limit of the program, it is that of the stack */
+	jb	nat_deep1
 	cmpl	$0, sp_qon(%rip)
 	je	2f
 	cmpl	$0, sp_quota(%rip)
@@ -8201,6 +8202,9 @@ nat_deeper:
 nat_quota1:
 	call	nat_row
 	jmp	nat_quota
+nat_deep2:
+	movl	%edi, %eax
+	movq	%rsi, %r11
 nat_deep1:
 	call	nat_row
 	jmp	nat_deep
@@ -8244,7 +8248,7 @@ nat_sync:
 	.data
 	.balign	4
 	.globl	nat_lim
-nat_lim: .long	run_loc_arr+4096		/* the line of who may not call any more; 0 when somebody set a limit or counts: then every call asks */
+nat_lim: .long	run_loc_arr+4*4095		/* the line of who has to ask before a call: from here on there are no lines and the stack is looked at; 0 when somebody set a limit or counts: then every call asks */
 	.text
 
 /* esi how the pages from the last code on may be used: 1 MB, more when it is done writing */
@@ -8647,13 +8651,29 @@ nat_clos1:
 	popq	%rsi
 	popq	%rdi
 	jmp	*112(%rsi)
+/* main has a budget, LYN_STEPS (native.S): there is nobody who waits, so the end of it is an error as any other */
+	.globl	task_begin, task_steps, task_main
+task_begin:
+	subq	$8, %rsp
+	movq	task_steps(%rip), %rax
+	movq	%rax, task_left(%rip)
+	movl	$1, task_main(%rip)
+	call	nat_task
+	addq	$8, %rsp
+	ret
 /* one step of who has a budget. When there are no more, who waits for it is told (sp_task), and this process ends */
 nat_step:
 	decq	task_left(%rip)
 	js	1f
 	ret
 1:	andq	$-16, %rsp
-	movl	task_fd(%rip), %edi
+	cmpl	$0, task_main(%rip)
+	je	1f
+	leaq	n_stepsover(%rip), %rdi
+	movq	task_steps(%rip), %rsi
+	xorl	%eax, %eax
+	call	die
+1:	movl	task_fd(%rip), %edi
 	leaq	n_over(%rip), %rsi
 	movl	$1, %edx
 	call	write@PLT
@@ -8661,15 +8681,18 @@ nat_step:
 	call	_exit@PLT
 	.section .rodata
 n_over:	.string	"!"
+n_stepsover: .string "E504: the program has more than the %lld steps that it may do (LYN_STEPS)"
 	.bss
 	.balign	8
 jclosures: .skip 8				/* the last closure that was made */
 task_kept: .skip 8				/* for each function, its statements as they were, 0 when nobody changed them */
 task_left: .skip 8				/* steps */
+task_steps: .skip 8				/* LYN_STEPS, or 0 */
 task_tab: .skip	8
 task_loose: .skip 8
 task_fd: .skip	4
 task_off: .skip	4
+task_main: .skip 4				/* 1 the budget is of main */
 task_on: .skip	4				/* 1 in the process of a task */
 task_used: .skip 4				/* 1 the program has run_task or try_task in it */
 	.text
@@ -8711,10 +8734,11 @@ nat_enter:
 	movl	%edi, call_depth(%rip)
 	movl	sp_recl(%rip), %eax
 	testl	%eax, %eax
-	jg	4f
-	movl	$1024, %eax
-4:	cmpl	%eax, %edi
-	jg	nat_deep
+	jle	4f
+	cmpl	%eax, %edi
+	jg	nat_deep2
+4:	cmpq	stack_low(%rip), %rsp
+	jb	nat_deep2
 	cmpl	$0, sp_qon(%rip)
 	je	5f
 	cmpl	$0, sp_quota(%rip)
@@ -8822,11 +8846,24 @@ nat_nolist:					/* eax what it is */
 	.section .rodata
 n_overl: .string "E319: a loop goes over an L, and here it gets %s"
 	.text
+	.globl	nat_deep
 nat_deep: andq	$-16, %rsp
-	jmp	nat_e506
+	movl	call_depth(%rip), %esi
+	cmpl	$4095, %esi
+	jbe	nat_e506
+	movl	$4095, call_depth(%rip)		/* the last one with a line: the message says where, and how many there were */
+	leaq	n_deeper(%rip), %rdi
+	xorl	%eax, %eax
+	call	die
+	.section .rodata
+n_deeper: .string "E506: recursion limit, after %d calls"
+	.text
 nat_quota: andq	$-16, %rsp
 	jmp	nat_e505
 nat_full: andq	$-16, %rsp
+	cmpl	$4095, call_depth(%rip)
+	jbe	nat_e507
+	movl	$4095, call_depth(%rip)
 	jmp	nat_e507
 
 /* the same from fast code */

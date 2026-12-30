@@ -1,0 +1,33 @@
+// expect: bad: 0
+// limit: 60
+// In Windows, without LYN_ROOT, lyn --check and lyn --aot ran the program that they had to look at: the first program that a process started was always lyn.exe,
+// whatever its name. Its path was lost while the folder of Lyn was looked for. (Found with #871.)
+m/check_runs_nothing
+i/proc
+i/sys
+f/more(xs:L[S],ys:L[S])>L[S]{
+  %y~ys{xs=push(xs,y)}
+  ^xs
+}
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.join(sys.own_tmp("check_runs_nothing"),str_int(sys.pid()))
+  r:=sys.mkdir(d)
+  file:=sys.join(d,"p.lyn")
+  w:=write_file(file,"m/p\nf/main()>U/io{\n  print(str_concat(\"I ran with \",str_join(args(),\"+\")))\n  exit(3)\n}\n")
+  bin:=sys.join(d,"p")
+  free:=[me,"env","-u","LYN_ROOT"]
+  bad:=0
+  /// twice: the first time it may make what it checks with
+  %k~range(0,2){
+    c:=proc.run(more(free,[me,"--check",file]),[],"",30000)
+    ?get(c,0)!="0" or get(c,1)!="check ok\n"{bad=bad+1 print(str_join(c,"|"))}
+  }
+  a:=proc.run(more(free,[me,"--aot",file,"-o",bin]),[],"",30000)
+  ?get(a,0)!="0" or str_contains(get(a,1),"I ran")==true{bad=bad+1 print(str_join(a,"|"))}
+  /// and what is started is that one, with its arguments
+  b:=proc.run(more(free,[bin,"x.lyn"]),[],"",30000)
+  ?get(b,0)!="3" or get(b,1)!="I ran with x.lyn\n"{bad=bad+1 print(str_join(b,"|"))}
+  gone:=sys.remove_tree(d)
+  print(str_concat("bad: ",str_int(bad)))
+}

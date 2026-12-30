@@ -1,0 +1,35 @@
+// expect: places of docs/MATCH.md: 8, wrong: 0
+// #709: what #x{..} and e/Name{..} do was said without a file and a line. The lines of the code move, so each one that the page says is looked at here.
+m/match_places
+i/sys
+f/line_of(text:S,piece:S)>I{
+  n:=0
+  %l~str_split(text,"\n"){
+    n=n+1
+    ?str_find(l,piece)==0 or (str_contains(piece,"{") and str_contains(l,piece)){^n}
+  }
+  ^0
+}
+f/main()>U/io,fs{
+  root:=env_get("LYN_ROOT")
+  ?root==""{
+    me:=sys.full("/proc/self/exe")
+    root=str_slice(me,0,str_find(me,"/target/"))
+  }
+  n:=0
+  bad:=0
+  %l~str_split(read_file(sys.join(root,"docs/MATCH.md")),"\n"){
+    p:=str_split(l,"`")
+    k:=len(p)
+    ?str_find(l,"| ")==0 and k>4 and str_contains(get(p,k-4),":"){
+      n=n+1
+      at:=str_split(get(p,k-4),":")
+      real:=line_of(read_file(sys.below(root,get(at,0))),get(p,k-2))
+      ?real!=sys.int_or(get(at,1),0){
+        bad=bad+1
+        print(str_join(["docs/MATCH.md: ",get(p,k-2)," is at ",get(at,0),":",str_int(real),", not at ",get(at,1)],""))
+      }
+    }
+  }
+  print(str_join(["places of docs/MATCH.md: ",str_int(n),", wrong: ",str_int(bad)],""))
+}

@@ -114,7 +114,7 @@ f/chunk(fd:I,b:I)>L[S]/io,ffi{
   zero:=""
   i:=0
   @i<n{
-    z:=ffi_int(ffi_sym(0,"memchr"),[b+i,0,n-i])
+    z:=ffi_call(ffi_sym(0,"memchr"),[b+i,0,n-i])
     ?z==0{^[str_concat(s,ffi_str(b+i)),zero]}
     s=str_concat(s,ffi_str(b+i))
     zero="0"

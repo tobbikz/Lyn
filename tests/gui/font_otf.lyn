@@ -39,15 +39,21 @@ f/drawn(path:S)>I/io,fs{
   ^1
 }
 
+f/without(path:S)>B/io{
+  ?sys.there(path)==true{^false}
+  print(str_concat("qa-note: not looked at, this computer has no ",path))
+  ^true
+}
 f/main()>U/io,fs{
+  /// each font is of the computer: without it there is nothing to look at, and the note says so
   a:="/usr/share/fonts/cantarell/Cantarell-VF.otf"
   b:="/usr/share/fonts/OTF/PowerlineSymbols.otf"
-  ?font.open(a)!=0{print("otf opened")}:{print("otf closed")}
-  ?drawn(a)==1{print("otf drew")}:{print("otf blank")}
-  ?font.open(b)!=0{print("cff opened")}:{print("cff closed")}
-  ?drawn(b)==1{print("cff drew")}:{print("cff blank")}
+  ?without(a)==true or font.open(a)!=0{print("otf opened")}:{print("otf closed")}
+  ?sys.there(a)==false or drawn(a)==1{print("otf drew")}:{print("otf blank")}
+  ?without(b)==true or font.open(b)!=0{print("cff opened")}:{print("cff closed")}
+  ?sys.there(b)==false or drawn(b)==1{print("cff drew")}:{print("cff blank")}
   c:="/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc"
-  ?drawn_cjk(c)==1{print("cjk drew")}:{print("cjk blank")}
+  ?without(c)==true or drawn_cjk(c)==1{print("cjk drew")}:{print("cjk blank")}
 }
 f/drawn_cjk(path:S)>I/io,fs{
   ?file_exists(path)==false{^0}

@@ -476,7 +476,7 @@ win_go:
 41:	call	win_stack
 	testq	%rax, %rax
 	cmovneq	%rax, %rsp
-	leaq	16(,%r15,8), %rcx		/* all of it to the stack */
+	leaq	32(,%r15,8), %rcx		/* all of it to the stack, and after it a 0 and a 0: nothing more is told of the program */
 	addq	$15, %rcx
 	andq	$-16, %rcx
 	subq	%rcx, %rsp
@@ -490,6 +490,8 @@ win_go:
 	leaq	1(%r15), %rcx
 	cld
 	rep	movsq
+	movq	$0, (%rdi)
+	movq	$0, 8(%rdi)
 	jmp	_start
 .Lws_back:
 	decl	%ecx
@@ -1230,6 +1232,12 @@ win_trap:
 	jbe	6f
 	movq	$0, (%rcx,%r13,8)
 	movq	%rax, 248(%r12)			/* it goes on there: rip rsp rdi */
+	movq	152(%r12), %rcx			/* as in Linux, at 160 of rdx is its rsp, and at 80 its r13 */
+	movq	%rcx, 120(%r12)
+	movq	224(%r12), %rcx
+	movq	%rcx, 40(%r12)
+	leaq	-40(%r12), %rcx
+	movq	%rcx, 136(%r12)
 	movq	w_alt(%rip), %rcx
 	subq	$8, %rcx
 	leaq	win_died(%rip), %rdx
@@ -1310,7 +1318,7 @@ w_calls:
 	.long	13, w_sigaction, 14, w_zero, 16, w_ioctl, 17, w_pread, 18, w_pwrite, 21, w_access, 26, w_msync, 28, w_zero, 35, w_nanosleep, 39, w_getpid
 	.long	32, w_dup, 33, w_dup2, 72, w_fcntl, 73, w_zero, 74, w_fsync, 75, w_fsync, 76, w_truncate, 77, w_ftruncate, 79, w_getcwd, 80, w_chdir, 82, w_rename, 83, w_mkdir, 84, w_rmdir
 	.long	86, w_linkc, 87, w_unlink, 89, w_readlink, 90, w_zero, 91, w_zero, 92, w_zero, 95, w_umask, 96, w_timeofday, 98, w_rusage, 102, w_uid, 104, w_uid, 107, w_uid, 108, w_uid
-	.long	63, w_uname, 110, w_getppid, 131, w_altstack, 157, w_prctl, 186, w_getpid, 201, w_timec, 204, w_cpus, 217, w_dents, 228, w_clock, 60, w_exit, 231, w_exit, 257, w_openat, 41, w_socket, 42, w_connect, 43, w_accept, 288, w_accept, 44, w_sendto, 45, w_recvfrom, 48, w_shutdown, 49, w_bind, 50, w_listen
+	.long	63, w_uname, 97, w_limits, 110, w_getppid, 131, w_altstack, 157, w_prctl, 186, w_getpid, 201, w_timec, 204, w_cpus, 217, w_dents, 228, w_clock, 60, w_exit, 231, w_exit, 257, w_openat, 41, w_socket, 42, w_connect, 43, w_accept, 288, w_accept, 44, w_sendto, 45, w_recvfrom, 48, w_shutdown, 49, w_bind, 50, w_listen
 	.long	51, w_getsockname, 52, w_getpeername, 53, w_socketpair, 54, w_setsockopt, 55, w_getsockopt, 262, w_statat, 263, w_unlinkat
 	.long	280, w_utimens, 318, w_random, 332, w_statx, 7, w_poll, 22, w_pipe, 293, w_pipe, 57, w_fork, 58, w_fork, 59, w_exec, 61, w_wait, 62, w_killc
 	.long	109, w_zero, 112, w_getpid, 121, w_getpid, 319, w_memfd, 37, w_zero, 38, w_zero
@@ -2400,8 +2408,9 @@ w_truncate:					/* r12 a path: opened, and as the other one */
 	testq	%rax, %rax
 	js	2b
 	movl	%eax, %r12d
+	subq	$8, %rsp
 	call	w_ftruncate
-	pushq	%rax
+	movq	%rax, (%rsp)
 	call	w_close
 	popq	%rax
 	ret
@@ -3084,9 +3093,7 @@ w_said:	leaq	w_utf(%rip), %rdi
 	WCALL	attr
 	cmpl	$-1, %eax
 	je	28f
-	subq	$8, %rsp
 	call	win_islink
-	addq	$8, %rsp
 	testl	%eax, %eax
 	jne	20f
 	addq	$72, %rsp
@@ -3912,6 +3919,15 @@ w_sigaction:					/* 0 who  8 flags  16 how it comes back  24 which wait */
 	ret
 3:	movq	$-22, %rax
 	ret
+/* how big our stack may be, the only limit that there is here */
+w_limits:
+	movq	$-38, %rax
+	cmpl	$3, %r12d
+	jne	1f
+	movq	$WSTACKN, (%r13)
+	movq	$WSTACKN, 8(%r13)
+	xorl	%eax, %eax
+1:	ret
 w_altstack:
 	testq	%r12, %r12
 	je	w_zero
@@ -4014,9 +4030,7 @@ w_poll:	subq	$104, %rsp
 	je	4f
 	orl	$16, %edx
 	jmp	4f
-398:	subq	$8, %rsp			/* the window */
-	call	win_uihas
-	addq	$8, %rsp
+398:	call	win_uihas			/* the window */
 	xorl	%edx, %edx
 	testl	%eax, %eax
 	setne	%dl
@@ -4931,9 +4945,10 @@ win_back:
 	shlq	$13, %rcx
 	leaq	w_dirs(%rip), %rax
 	addq	%rax, %rcx
-	subq	$40, %rsp
+	subq	$32, %rsp			/* who gets here comes by jumps, with its stack at any place (#604) */
+	andq	$-16, %rsp
 	WCALL	chdir
-	addq	$40, %rsp
+	addq	$32, %rsp
 	movq	48(%r15), %rax
 	movq	%rax, environ(%rip)
 	movq	$0, env_own(%rip)
@@ -4995,6 +5010,7 @@ win_back:
 /* r12 the path  r13 the arguments  r14 the environment. It only comes back when it cannot be */
 w_exec:	subq	$264, %rsp			/* 80 STARTUPINFO (104)  192 what comes back (24)  216 our copies of 0 1 2  240 1 it is the shell */
 	movl	$0, 240(%rsp)
+	call	win_root			/* now: it looks for our own file with w_path, and later that would be what starts */
 	pushq	%rbx
 	movq	%r12, %rbx
 	leaq	w_again(%rip), %rdx		/* this same program, with what it was started with */

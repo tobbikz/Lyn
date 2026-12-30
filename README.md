@@ -103,6 +103,7 @@ lyn: E340: `write_file` takes a path, and here it gets what `read_file` brings f
 - [Assume](docs/ASSUME.md): assumptions in sight.
 - [Replica](docs/REPLICA.md): one file that can make a result again.
 - [Capsule](docs/CAPSULE.md): a check to look at again on a day.
+- [Guest](docs/GUEST.md): code that an AI or a stranger wrote, with only what you grant and with limits.
 - [Bait](docs/BAIT.md): where a false value left a program.
 - [Conf](docs/CONF.md): a configuration checked like code.
 - [Review](docs/REVIEW.md): what a change means.

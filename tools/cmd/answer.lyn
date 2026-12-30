@@ -10,7 +10,8 @@ f/chunk(fd:I,b:I)>S/io,ffi{
   s:=""
   i:=0
   @i<n{
-    z:=ffi_int(ffi_sym(0,"memchr"),[b+i,0,n-i])
+    /// a place, of 64 bits: ffi_int would cut it
+    z:=ffi_call(ffi_sym(0,"memchr"),[b+i,0,n-i])
     ?z==0{^str_concat(s,ffi_str(b+i))}
     s=str_concat(str_concat(s,ffi_str(b+i)),"\\0")
     i=z-b+1

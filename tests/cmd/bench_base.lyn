@@ -1,10 +1,14 @@
 // expect: ok
 // limit: 60
 // #795: bench --save keeps the runs of each program, and bench --compare says change (slower, faster) or noise by the rule of tools/cmd/bench.lyn.
+// #1201: a program that crashed at once was "faster". One that does not end with 0, or that prints another thing than when it was saved, is WRONG.
 // It works in a folder of its own and never on target/bench-base.txt of the checkout.
 m/bench_base
-i/sys
+i/hash
 i/proc
+i/sys
+/// a base of this one program, that printed out
+f/kept(name:S,out:S,times:S)>S/io{^str_join(["lyn bench 2\n",name," ",str_slice(hash.text(256,out),0,16)," ",times,"\n"],"")}
 f/main()>U/io,fs{
   me:=sys.full("/proc/self/exe")
   d:=sys.own_tmp("bench_base")
@@ -16,19 +20,36 @@ f/main()>U/io,fs{
   save:=proc.run([me,"bench","3","--save","--base",base,"--dir",dir],[],"",30000)
   ?get(save,0)!="0"{bad=1 print(str_concat("save: ",get(save,1)))}
   rows:=str_split(read_file(base),"\n")
-  ?len(str_split(get(rows,0)," "))!=4 or str_find(get(rows,0),"nap ")!=0{bad=1 print(str_concat("saved: ",get(rows,0)))}
+  ?get(rows,0)!="lyn bench 2" or len(str_split(get(rows,1)," "))!=5 or str_find(get(rows,1),"nap ")!=0{bad=1 print(str_concat("saved: ",read_file(base)))}
   /// what no run of now can be beside: far below, far above, and all around
-  w=write_file(base,"nap 1 1 1\n")
+  w=write_file(base,kept("nap","","1 1 1"))
   slow:=proc.run([me,"bench","3","--compare","--base",base,"--dir",dir],[],"",30000)
   ?get(slow,0)!="1" or str_contains(get(slow,1),"slower")==false{bad=1 print(str_concat("slower: ",get(slow,1)))}
-  w=write_file(base,"nap 5000 5000 5000\n")
+  w=write_file(base,kept("nap","","5000 5000 5000"))
   fast:=proc.run([me,"bench","3","--compare","--base",base,"--dir",dir],[],"",30000)
   ?get(fast,0)!="0" or str_contains(get(fast,1),"faster")==false{bad=1 print(str_concat("faster: ",get(fast,1)))}
-  w=write_file(base,"nap 1 30 5000\n")
+  w=write_file(base,kept("nap","","1 30 5000"))
   wide:=proc.run([me,"bench","3","--compare","--base",base,"--dir",dir],[],"",30000)
   ?get(wide,0)!="0" or str_contains(get(wide,1),"noise")==false{bad=1 print(str_concat("noise: ",get(wide,1)))}
   none:=proc.run([me,"bench","--compare","--base",sys.join(d,"no-such"),"--dir",dir],[],"",30000)
-  ?get(none,0)!="2"{bad=1 print(str_concat("no base: ",get(none,1)))}
+  ?get(none,0)!="2" or str_contains(get(none,1),"bench --save first")==false{bad=1 print(str_concat("no base: ",get(none,1)))}
+  /// a base of before this change has no outputs
+  w=write_file(base,"nap 5000 5000 5000\n")
+  old:=proc.run([me,"bench","3","--compare","--base",base,"--dir",dir],[],"",30000)
+  ?get(old,0)!="2" or str_contains(get(old,1),"older bench")==false{bad=1 print(str_concat("old base: ",get(old,1)))}
+  /// it does its work, 5000 ms before; now it fails at once, and then it prints another number
+  w=write_file(base,kept("nap","42\n","5000 5000 5000"))
+  %p~[["z:=sys.number(\"0\")\n  print(42/z)","WRONG: it ended with 1: lyn: E"],["print(\"so far\")\n  exit(3)","WRONG: it ended with 3: so far"],["print(nope(1))","nap.lyn does not compile with --aot: lyn: E300: there is no function `nope`"],["print(43)","WRONG: it does not print what it printed when it was saved"],["print(now_ms())\n  sleep_ms(3)","WRONG: two runs do not print the same"]]{
+    w=write_file(sys.join(dir,"nap.lyn"),str_join(["m/nap\ni/sys\nf/main()>U/io{\n  _q:=sys.pid()\n  ",get(p,0),"\n}\n"],""))
+    r:=proc.run([me,"bench","3","--compare","--base",base,"--dir",dir],[],"",30000)
+    ?get(r,0)!="1" or str_contains(get(r,1),get(p,1))==false or str_find(get(r,1),"nap")<0 or str_contains(get(r,1),"faster")==true{bad=1 print(str_join([get(p,1),": got ",get(r,0)," ",get(r,1)],""))}
+  }
+  /// without a base it is said too
+  alone:=proc.run([me,"bench","3","--dir",dir],[],"",30000)
+  ?get(alone,0)!="1" or str_contains(get(alone,1),"two runs do not print the same")==false{bad=1 print(str_concat("alone: ",get(alone,1)))}
+  /// nor is it saved: the base stays as it was
+  r:=proc.run([me,"bench","3","--save","--base",base,"--dir",dir],[],"",30000)
+  ?get(r,0)!="1" or read_file(base)!=kept("nap","42\n","5000 5000 5000"){bad=1 print(str_concat("save of a wrong one: ",get(r,1)))}
   gone:=sys.remove_tree(d)
   ?bad==0{print("ok")}
 }

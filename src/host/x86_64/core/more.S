@@ -42,7 +42,7 @@ qs_go:	cmpq	$2, %rsi
 	pushq	%rbx
 	pushq	%rbp
 	pushq	%r15
-	subq	$40, %rsp			/* 0 the first  8 its end  16 where they start  24 how many bytes */
+	subq	$48, %rsp			/* 0 the first  8 its end  16 where they start  24 how many bytes; at a multiple of 16 for who compares (#604) */
 	movq	%rdi, %rbx
 	movq	%rsi, %rbp
 	movq	%rdi, 16(%rsp)
@@ -105,7 +105,7 @@ qs_go:	cmpq	$2, %rsi
 6:	movq	16(%rsp), %rdi
 	movq	%r14, %rsi
 	call	memcpy
-8:	addq	$40, %rsp
+8:	addq	$48, %rsp
 	popq	%r15
 	popq	%rbp
 	popq	%rbx

@@ -220,12 +220,14 @@ dbg_die_ctx:
 	movslq	call_depth(%rip), %rbx
 	testq	%rbx, %rbx
 	jle	.Ldc_parse
-	cmpq	$4095, %rbx
-	ja	.Ldc_out
-	leaq	run_loc_arr(%rip), %rax
+	movl	$16, %r12d
+	cmpq	$4095, %rbx			/* deeper than the lines that are kept: from the last one that has it (#1132) */
+	jbe	1f
+	movl	$4096, %ebx
+	jmp	.Ldc_bt
+1:	leaq	run_loc_arr(%rip), %rax
 	movl	(%rax,%rbx,4), %edi
 	call	.Ldc_at
-	movl	$16, %r12d
 .Ldc_bt:
 	decq	%rbx
 	jle	.Ldc_out
@@ -278,7 +280,18 @@ dbg_die_ctx:
 /* A crash in the evaluator or a kit: name the Lyn statement, then die by the signal */
 	.type	dbg_crash, @function
 dbg_crash:
-	pushq	%rbx
+	movq	160(%rdx), %rax			/* where its stack was: too deep is an error of the program, wherever it was (#1132) */
+	cmpq	stack_low(%rip), %rax
+	jae	2f
+	movq	80(%rdx), %rax			/* r13 of fast code is its line */
+	leaq	run_loc_arr(%rip), %rcx
+	subq	%rcx, %rax
+	shrq	$2, %rax
+	cmpq	$4095, %rax
+	ja	nat_deep
+	movl	%eax, call_depth(%rip)
+	jmp	nat_deep
+2:	pushq	%rbx
 	movl	%edi, %ebx
 	xorl	%edi, %edi
 	call	fflush@PLT

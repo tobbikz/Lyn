@@ -66,9 +66,16 @@ f/main()>U/io,fs,ffi{
   locked:=sys.join(box,"locked.lyn")
   w=write_file(locked,"m/l\nf/main()>U/io{\nprint(8)\n}\n")
   z:=ffi_int(ffi_sym(0,"chmod"),[locked,0])
+  /// root reads it all the same: then nothing can be said of it here
+  fd:=sys.open(locked)
+  all:=fd>=0
+  ?all==true{
+    c:=sys.close(fd)
+    print("qa-note: this user reads every file: a file that cannot be read was not tried")
+  }
   lr:=proc.run([me,"--fmt",box],[],"",20000)
   z=ffi_int(ffi_sym(0,"chmod"),[locked,420])
-  ?get(lr,0)=="0" or str_contains(get(lr,1),"locked.lyn")==false{print(str_concat("locked: ",str_join(lr,"|"))) bad=1}
+  ?all==false and (get(lr,0)=="0" or str_contains(get(lr,1),"locked.lyn")==false){print(str_concat("locked: ",str_join(lr,"|"))) bad=1}
   unk:=proc.run([me,"--fmt","--nope",box],[],"",5000)
   ?get(unk,0)=="0"{print(str_concat("unknown: ",str_join(unk,"|"))) bad=1}
   filefmt:=get(proc.run_quiet([me,"--fmt",b],[],"",10000),1)

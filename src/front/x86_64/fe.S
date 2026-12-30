@@ -11598,6 +11598,8 @@ lx_kinds:				/* each byte: 8 letter or digit, 1024 letter, 2048 digit */
 .Lck_cap:	.string	"/// @capsule "
 .Lck_cnf:	.string	"/// @conf "
 .Lck_tool:	.string	"/tools/aftercheck.lyn"
+.Lck_steps:	.string	"LYN_STEPS"
+.Lck_mem:	.string	"LYN_MEM_LIMIT"
 .Lck_bin:	.string	"/aftercheck"
 .Lck_sys:	.string	"/std/sys.lyn"
 .Lck_proc:	.string	"/std/proc.lyn"
@@ -11839,6 +11841,7 @@ check_after:
 	testl	%eax, %eax
 	js	.Lca_unlock
 	jne	3f
+	call	.Lca_free
 	leaq	.Lck_guard(%rip), %rdi
 	leaq	.Lck_one(%rip), %rsi
 	movl	$1, %edx
@@ -11916,7 +11919,16 @@ check_after:
 	shrl	$8, %eax
 	andl	$0xff, %eax
 	jmp	.Lca_end
+.Lca_free:					/* the limits of the program that is checked are not those of who checks it (#871) */
+	subq	$8, %rsp
+	leaq	.Lck_steps(%rip), %rdi
+	call	unsetenv@PLT
+	leaq	.Lck_mem(%rip), %rdi
+	call	unsetenv@PLT
+	addq	$8, %rsp
+	ret
 .Lca_child:
+	call	.Lca_free
 	cmpl	$0, 16856(%rsp)
 	je	1f
 	leaq	8192(%rsp), %rax
@@ -12011,6 +12023,7 @@ less_api:
 	testl	%eax, %eax
 	js	.Lla_fork
 	jne	.Lla_wait
+	call	.Lca_free
 	movq	%r12, %rdi
 	movq	%rsp, %rsi
 	call	realpath@PLT
@@ -12095,6 +12108,7 @@ prove_after:
 	testl	%eax, %eax
 	js	.Lpv_fork
 	jne	.Lpv_wait
+	call	.Lca_free
 	movq	%r12, %rdi
 	movq	%rsp, %rsi
 	call	realpath@PLT

@@ -176,3 +176,67 @@ f/holds()>B/io,ffi{
 .f/watch()>I/io,ffi{
   ^hold()
 }
+
+/// the calls of a program that runs by itself (std/guest.lyn): memory, time, how it ends. Not one that names a file
+f/bare()>L[I]{^[0,3,5,7,8,9,10,11,12,13,14,15,19,24,25,28,35,39,60,96,98,102,104,107,108,131,186,201,202,218,228,229,230,231,273,318]}
+/// files: open, look, list, make, move, remove. Not links nor permissions
+f/files()>L[I]{^[1,2,4,6,17,18,20,21,32,33,40,72,73,74,75,76,77,78,79,80,82,83,84,85,87,89,137,138,217,235,257,258,262,263,264,267,269,280,285,292,295,296,316,319,326,332,439]}
+/// the network. socket is apart
+f/wires()>L[I]{^[1,20,16,23,42,43,44,45,46,47,48,49,50,51,52,54,55,72,213,232,233,270,271,281,288,291,299,307]}
+
+/// if nr is n: allow when the argument at off is one of the places ps, else EPERM. Then the next check
+f/when_place(rows:L[L[I]],n:I,off:I,ps:L[I],errno:I,allow:I)>L[L[I]]{
+  out:=push(rows,ins(32,0,0,0))
+  out=push(out,ins(21,0,len(ps)*5+1,n))
+  %p~ps{
+    out=push(out,ins(32,0,0,off))
+    out=push(out,ins(21,0,3,p-p/4294967296*4294967296))
+    out=push(out,ins(32,0,0,off+4))
+    out=push(out,ins(21,0,1,p/4294967296))
+    out=push(out,ins(6,0,0,allow))
+  }
+  ^push(out,ins(6,0,0,errno))
+}
+/// the filter of a guest: files and the network when they were granted. Without files, open passes only with one of the places own (its own name), and execve only
+/// with the place start. Never another process, and no socket but those of IPv4 and IPv6
+.f/rows(files_too:B,net_too:B,own:L[I],start:I)>L[L[I]]{
+  allow:=2147418112
+  errno:=327681
+  kill:=0-2147483648
+  rows:=[ins(32,0,0,4),ins(21,1,0,3221225534),ins(6,0,0,kill),ins(32,0,0,0),ins(53,0,1,1073741824),ins(6,0,0,kill)]
+  rows=when_place(rows,59,16,[start],errno,allow)
+  ?files_too==false{
+    rows=when_place(rows,2,16,own,errno,allow)
+    ?net_too==false{
+      rows=when_arg(rows,1,16,[1,2],errno,allow)
+      rows=when_arg(rows,20,16,[1,2],errno,allow)
+    }
+  }
+  ok:=bare()
+  ?files_too==true{%n~files(){ok=push(ok,n)}}
+  ?net_too==true{
+    rows=when_arg(rows,41,16,[2,10],errno,allow)
+    %n~wires(){ok=push(ok,n)}
+  }
+  %n~ok{
+    rows=push(rows,ins(32,0,0,0))
+    rows=push(rows,ins(21,0,1,n))
+    rows=push(rows,ins(6,0,0,allow))
+  }
+  ^push(rows,ins(6,0,0,errno))
+}
+/// gives rows to the kernel, for every thread and for what this process becomes. 0 when it took them
+.f/take(rows:L[L[I]])>I/io,ffi{
+  n:=len(rows)
+  prog:=ffi_mem(n*8)
+  i:=0
+  @i<n{
+    p:=put_ins(prog,i,get(rows,i))
+    i=i+1
+  }
+  pack:=ffi_mem(16)
+  r:=ffi_put(pack,0,2,n)
+  r=ffi_put(pack,8,8,prog)
+  ?c("prctl",[38,1,0,0,0])!=0{^1}
+  ^c("syscall",[317,1,1,pack])
+}

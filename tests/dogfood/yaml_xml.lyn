@@ -12,8 +12,8 @@
 // expect: Err line 1, column 9: the tag is not read here: !foo
 // expect: {"x":99999999999999999999}
 // expect: Err line 1, column 4: there is no anchor &nothing before *nothing
-// expect: 256 [ ]: [[[[
-// expect: Err line 1, column 257: more than 256 lists and maps one inside the other
+// expect: 2048 [ ]: [[[[
+// expect: Err line 1, column 2049: more than 2048 lists and maps one inside the other
 // expect: {"n":"note","a":["id","7","to","a&b"],"k":["hi ",{"n":"b","a":[],"k":["there"]}," ñ<raw>"]}
 // expect: 2 2 two 0 0 other 3
 // expect: {"n":"d","a":["k","a b"],"k":[{"n":"b","a":["x","1","y","z"],"k":["ACME & Co"]},"!"]}
@@ -30,8 +30,8 @@
 // expect: Err line 1, column 30: ( ) has , or | but not both
 // expect: {"n":"a","a":[],"k":["y"]}
 // expect: Err line 1, column 31: the entity &x; is not declared in the DTD read here (a DTD that is not read here may have it)
-// expect: 256 <a>: {"n":"a","a":[],"k":[{
-// expect: Err line 1, column 769: more than 256 elements and entities one inside the other
+// expect: 2048 <a>: {"n":"a","a":[],"k":[{
+// expect: Err line 1, column 6145: more than 2048 elements and entities one inside the other
 // limit: 60
 // #818: the YAML and the XML readers, with what they give, what they refuse and where they say it is wrong
 m/yaml_xml
@@ -83,8 +83,8 @@ f/main()>U/io{
   print(y("x: !foo 1\n"))
   print(y("x: 99999999999999999999\n"))
   print(y("x: *nothing\n"))
-  print(str_concat("256 [ ]: ",str_slice(y(many("[","]",256)),0,4)))
-  print(y(many("[","]",257)))
+  print(str_concat("2048 [ ]: ",str_slice(y(many("[","]",2048)),0,4)))
+  print(y(many("[","]",2049)))
   print(x("<?xml version=\"1.0\" encoding=\"utf-8\"?>\r\n<!-- c --><note id='7' to=\"a&amp;b\">hi <b>there</b><?pi x?> &#xF1;<![CDATA[<raw>]]></note>\r\n"))
   #xml.read("<r><item n=\"1\"/><other/><item n=\"2\">two</item></r>"){
     Ok(r)>{
@@ -107,6 +107,6 @@ f/main()>U/io{
   print(x("<!DOCTYPE a [<!ELEMENT a (b,c|d)>]><a/>"))
   print(x("<!DOCTYPE a [<!ENTITY % p \"<!ENTITY x 'y'>\">%p;]><a>&x;</a>"))
   print(x("<!DOCTYPE a SYSTEM \"a.dtd\"><a>&x;</a>"))
-  print(str_concat("256 <a>: ",str_slice(x(many("<a>","</a>",256)),0,22)))
-  print(x(many("<a>","</a>",257)))
+  print(str_concat("2048 <a>: ",str_slice(x(many("<a>","</a>",2048)),0,22)))
+  print(x(many("<a>","</a>",2049)))
 }

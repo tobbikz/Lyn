@@ -1124,10 +1124,6 @@ h_intro:
 	leaq	sp_inr(%rip), %rcx
 	movq	%rcx, 48(%r8)
 	movl	sp_recl(%rip), %ecx
-	testl	%ecx, %ecx
-	jg	.Lin2v
-	movl	$1024, %ecx
-.Lin2v:
 	movl	$1, 104(%r8)
 	movslq	%ecx, %rcx
 	movq	%rcx, 112(%r8)
@@ -1907,11 +1903,7 @@ h_quota_clear:
 h_recursion_limit_get:
 	movl	$0, %edi
 	call	sp_need
-	movl	sp_recl(%rip), %edi
-	testl	%edi, %edi
-	jg	.Lrlg_ok
-	movl	$1024, %edi
-.Lrlg_ok:
+	movl	sp_recl(%rip), %edi		/* 0 nobody set one: the stack is the limit */
 	jmp	sp_int
 h_recursion_limit_clear:
 	movl	$0, %edi
@@ -2958,6 +2950,7 @@ sp_task:
 	movq	%rax, task_left(%rip)
 	movl	84(%rsp), %eax
 	movl	%eax, task_fd(%rip)
+	movl	$0, task_main(%rip)		/* here somebody waits */
 	cmpl	$0, task_on(%rip)
 	jne	1f
 	call	nat_task

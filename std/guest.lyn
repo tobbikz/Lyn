@@ -1,0 +1,177 @@
+m/guest
+i/confine
+i/proc
+i/source
+i/sys
+/// Lyn that somebody else wrote, an AI or a person that we do not know: it runs with the effects that we grant and no more, and with a limit of steps, of
+/// memory and of time (#871, docs/GUEST.md). It is compiled first, and it runs in a process of its own that the kernel holds: what was not
+/// granted is refused by the system too, not only by what its text says. Linux x86-64; in another system nothing runs, and run says so.
+
+/// may: of /io, /fs, /net and /ffi. steps: a statement that runs, or a turn of a loop. bytes: of its values. ms: from its start to its end
+r/Limits{may:L[S] steps:I bytes:I ms:I}
+.f/limits(may:L[S],steps:I,bytes:I,ms:I)>Limits{^Limits{may:may steps:steps bytes:bytes ms:ms}}
+/// how it ended, what it wrote and its errors
+r/Ran{code:I out:S err:S}
+/// why it did not run, or which limit ended it, and what it had written until then
+r/Stop{why:S out:S err:S}
+
+/// what it may write in all, in one file: 64 MB
+f/most()>I{^67108864}
+
+/// runs the program whose text is code. Ok: it ran to its end, with the code that it gave (a program that fails by itself is 1). Err: it did not run, or a limit
+/// ended it
+.f/run(code:S,args:L[S],input:S,lim:Limits)>Result[Ran,Stop]/io,fs{
+  why:=refused(code,lim)
+  ?why!=""{^Err(before(why))}
+  lyn:=lyn_of()
+  ?lyn==""{^Err(before("guest: there is no lyn to compile it with"))}
+  dir:=sys.join(sys.own_tmp("lyn_guest"),str_join([str_int(sys.pid()),str_int(now_ms()),str_int(random_int(1,1000000000))],"_"))
+  ?sys.mkdir(dir)!=0{^Err(before(str_concat("guest: no folder for it: ",dir)))}
+  got:=inside(lyn,dir,code,args,input,lim)
+  gone:=sys.remove_tree(dir)
+  ^got
+}
+
+f/before(why:S)>Stop{^Stop{why:why out:"" err:""}}
+/// "" when it may be tried. A guest is one file: its modules are those of Lyn
+f/refused(code:S,lim:Limits)>S/io{
+  ?sys.windows()==true{^"guest: only Linux x86-64 can hold a program so far"}
+  ?lim.steps<1 or lim.bytes<1 or lim.ms<1{^"guest: the limits of steps, bytes and ms are at least 1"}
+  %e~lim.may{
+    ?has(["/io","/fs","/net","/ffi"],e)==false{^str_concat("guest: there is no effect ",e)}
+  }
+  ?has(lim.may,"/ffi")==false and names_ffi(code)==true{^"guest: it names ffi, and /ffi was not granted"}
+  ?str_contains(code,"i/\"")==true{^"guest: it takes a module by its path; the modules of a guest are those of Lyn"}
+  /// what its heads say. One that is written so that this does not see it is held by the kernel all the same
+  %f~source.functions(code){
+    %e~source.fn_effects(f){
+      ?has(lim.may,str_concat("/",e))==false{^str_join(["guest: ",source.fn_name(f)," says /",e,", and it was not granted"],"")}
+    }
+  }
+  ^""
+}
+f/has(xs:L[S],x:S)>B{
+  %y~xs{?x==y{^true}}
+  ^false
+}
+/// ffi as a word, or at the beginning of one: ffi_call, /ffi. Not the one of office. It counts in a text and in a comment too
+.f/names_ffi(code:S)>B{
+  parts:=str_split(code,"ffi")
+  i:=0
+  @i<len(parts)-1{
+    p:=get(parts,i)
+    last:=""
+    ?p!=""{last=str_slice(p,str_len(p)-1,str_len(p))}
+    ?last=="" or str_contains("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_",last)==false{^true}
+    i=i+1
+  }
+  ^false
+}
+/// this same Lyn, or the one of PATH for a program made with --aot
+f/lyn_of()>S/io,fs{
+  me:=sys.full("/proc/self/exe")
+  ?sys.base(me)=="lyn"{^me}
+  %d~str_split(env_get("PATH"),":"){
+    p:=sys.join(d,"lyn")
+    ?d!="" and sys.can_run(p)==true{^p}
+  }
+  ^""
+}
+
+f/inside(lyn:S,dir:S,code:S,args:L[S],input:S,lim:Limits)>Result[Ran,Stop]/io,fs{
+  src:=sys.join(dir,"guest.lyn")
+  bin:=sys.join(dir,"guest")
+  w:=write_file(src,code)
+  /// made for LYN_STEPS: what counts its steps is made with it
+  made:=proc.run([lyn,"--aot",src,"-o",bin],["LYN_STEPS=1"],"",lim.ms+10000)
+  ?get(made,0)!="0" or sys.there(bin)==false{^Err(before(str_replace(str_trim(get(made,1)),str_concat(dir,"/"),"")))}
+  out:=sys.join(dir,"out")
+  err:=sys.join(dir,"err")
+  argv:=[lyn,"guest","--inside",bin,str_join(lim.may,","),str_int(lim.steps),str_int(lim.bytes),str_int(lim.ms)]
+  %a~args{argv=push(argv,a)}
+  t:=now_ms()
+  code_of:=proc.run_files(argv,[],input,out,err,lim.ms)
+  /// a guest may end with these numbers by itself: then they are its own
+  late:=now_ms()-t>=lim.ms
+  said:=str_replace(read_file(err),str_concat(dir,"/"),"")
+  wrote:=read_file(out)
+  ?code_of==124 and late==true{^Err(Stop{why:str_join(["guest: it ran for more than ",str_int(lim.ms)," ms"],"") out:wrote err:said})}
+  ?code_of==153 and (str_len(wrote)>=most() or str_len(said)>=most()){^Err(Stop{why:"guest: it wrote more than 64 MB" out:wrote err:said})}
+  ?code_of==126 and str_find(said,"guest: ")==0{^Err(before(str_trim(said)))}
+  ?code_of==1 and str_contains(said,"lyn: E504: the program has more than"){^Err(Stop{why:str_join(["guest: it did more than ",str_int(lim.steps)," steps"],"") out:wrote err:said})}
+  ?code_of==1 and str_contains(said,"lyn: E508"){^Err(Stop{why:str_join(["guest: it took more than ",str_int(lim.bytes)," bytes of memory"],"") out:wrote err:said})}
+  ^Ok(Ran{code:code_of out:wrote err:said})
+}
+
+f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
+f/ci(n:S,a:L)>I/io,ffi{^ffi_int(ffi_sym(0,n),a)}
+
+/// in the new process (lyn guest --inside): the limits, the filter, and then it is the program bin. Comes back only when it could not
+.f/become(bin:S,args:L[S],may:L[S],steps:I,bytes:I,ms:I)>I/io,ffi{
+  r:=limit(0,ms/1000+2)
+  r=r+limit(1,most())
+  r=r+limit(4,0)
+  ?r!=0{^stop("the kernel refused a limit")}
+  /// the name of bin is at a place that no text of the guest can have, and the filter lets only the execve of that place pass: it starts, and no other one does
+  at:=74625515520
+  page:=c("mmap",[at,4096,3,1048626,0-1,0])
+  ?page!=at{^stop("no place for its name")}
+  r=c("strcpy",[at,bin])
+  argv:=[bin]
+  %a~args{argv=push(argv,a)}
+  table:=proc.table(argv)
+  /// nothing of our environment goes in: there may be keys in it
+  env:=proc.table([str_concat("LYN_STEPS=",str_int(steps)),str_concat("LYN_MEM_LIMIT=",str_int(bytes))])
+  ?has(may,"/ffi")==false{
+    own:=own_name(bin)
+    ?len(own)==0{^stop("it is not a program that we know")}
+    ?confine.take(confine.rows(has(may,"/fs"),has(may,"/net"),own,at))!=0{^stop("the kernel refused the filter")}
+  }
+  r=c("execve",[at,table,env])
+  ^stop("it could not start")
+}
+f/stop(s:S)>I/io,ffi{
+  r:=sys.say(str_concat("guest: ",str_concat(s,": nothing runs")))
+  exit(126)
+  ^1
+}
+f/limit(what:I,n:I)>I/io,ffi{
+  p:=ffi_mem(16)
+  r:=ffi_put(p,0,8,n)
+  r=ffi_put(p,8,8,n)
+  r=ci("setrlimit",[what,p])
+  k:=ffi_free(p)
+  ^r
+}
+/// where the runtime of bin has "/proc/self/exe" in memory that cannot be written: it opens itself when it starts, by that text and no other
+f/own_name(bin:S)>L[I]/io,ffi{
+  a:=sys.all(bin)
+  b:=get(a,0)
+  size:=get(a,1)
+  out:=[]
+  phoff:=ffi_get(b,32,8)
+  n:=ffi_get(b,56,2)
+  i:=0
+  @i<n{
+    h:=b+phoff+i*56
+    /// PT_LOAD that is not for writing: flags without 2
+    w:=ffi_get(h,4,4)/2
+    ?ffi_get(h,0,4)==1 and w-w/2*2==0{
+      from:=ffi_get(h,8,8)
+      left:=ffi_get(h,32,8)
+      p:=b+from
+      ?from+left>size{left=0}
+      @left>0{
+        q:=c("memmem",[p,left,"/proc/self/exe",14])
+        ?q==0{left=0}:{
+          ?ffi_get(q,14,1)==0{out=push(out,ffi_get(h,16,8)+q-b-from)}
+          left=left-(q+1-p)
+          p=q+1
+        }
+      }
+    }
+    i=i+1
+  }
+  r:=ffi_free(b)
+  ^out
+}

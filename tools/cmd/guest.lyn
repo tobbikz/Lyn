@@ -1,0 +1,51 @@
+m/guest_cmd
+i/guest
+i/sys
+/// guest [--may /io,/fs,/net,/ffi] [--steps N] [--mb N] [--ms N] FILE [ARG..]    runs FILE with the effects that --may grants (/io) and no more, and with a limit
+/// of steps (100000000), of memory (256 MB) and of time (10000 ms). FILE is one file, with modules of Lyn only. It ends as FILE does; with 125 when it was not
+/// let run or a limit ended it, and it says which. docs/GUEST.md
+f/main()>U/io,fs,ffi{
+  r:=0
+  a:=args()
+  ?len(a)>=6 and get(a,0)=="--inside"{
+    r=guest.become(get(a,1),list_slice(a,6,len(a)),str_split(get(a,2),","),whole(get(a,3)),whole(get(a,4)),whole(get(a,5)))
+  }
+  may:=["/io"]
+  steps:=100000000
+  mb:=256
+  ms:=10000
+  i:=0
+  @i+1<len(a) and str_find(get(a,i),"--")==0{
+    v:=get(a,i+1)
+    ?get(a,i)=="--may"{may=str_split(v,",")}:{
+      ?get(a,i)=="--steps"{steps=whole(v)}:{
+        ?get(a,i)=="--mb"{mb=whole(v)}:{
+          ?get(a,i)=="--ms"{ms=whole(v)}:{r=sys.fail(str_concat("guest: there is no option ",get(a,i)))}
+        }
+      }
+    }
+    i=i+2
+  }
+  ?i>=len(a){r=sys.fail("guest: which file? lyn guest [--may /io,/fs] [--steps N] [--mb N] [--ms N] FILE [ARG..]")}
+  file:=get(a,i)
+  ?sys.there(file)==false{r=sys.fail(str_concat("guest: there is no file ",file))}
+  #guest.run(read_file(file),list_slice(a,i+1,len(a)),"",guest.limits(may,steps,mb*1048576,ms)){
+    Ok(got)>{
+      r=sys.put(got.out)
+      ?got.err!=""{e:=sys.say(str_trim(got.err))}
+      exit(got.code)
+    }
+    Err(e)>{
+      r=sys.put(e.out)
+      ?e.err!=""{r=sys.say(str_trim(e.err))}
+      r=sys.say(e.why)
+      exit(125)
+    }
+  }
+}
+f/whole(s:S)>I/io{
+  n:=0
+  #sys.int(s){Some(v)>{n=v} None>{r:=sys.fail(str_concat("guest: not a whole number: ",s))}}
+  ?n<1{r:=sys.fail(str_concat("guest: at least 1, not ",s))}
+  ^n
+}

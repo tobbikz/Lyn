@@ -1,12 +1,14 @@
 m/bench
-i/sys
+i/hash
 i/proc
+i/sys
 /// bench [RUNS] [--save | --compare] [--base FILE] [--dir DIR]   tests/bench compiled with --aot: median milliseconds of each, RUNS times (5), then the same with LYN_MEMO=0
-
 ///   --save     the times of each run stay in FILE (target/bench-base.txt)
 ///   --compare  each one against FILE: change, slower or faster, or noise. 1 when one is slower
 /// A change is when all the runs of now are on one side of all those that were saved, and the medians differ by more than 5 of each 100.
 /// With 5 and 5 runs, all on one side happens by chance 2 times in 252, less than 1 in 100 (Mann-Whitney, its last case); more runs, less.
+/// A time counts only when the work was done: a program that does not end with 0 is WRONG, and with --compare one that does not print what it printed
+/// when it was saved is too. Then it ends with 1, whatever the times, and --save writes nothing. A FILE of an older bench has no outputs, and is refused.
 /// Anything else is noise: one slow run of the machine does not make a change.
 f/root()>S/io{
   r:=env_get("LYN_ROOT")
@@ -19,6 +21,23 @@ f/nums(xs:L[S])>L[I]/io{
   out:=[]
   %x~xs{out=push(out,sys.number(x))}
   ^out
+}
+/// the first line of FILE; then for each program its name, 16 digits of the sha256 of what it printed, and its times
+f/head()>S{^"lyn bench 2"}
+/// of what a program said, the first line of its error, or its last line
+f/last(s:S)>S{
+  out:="it said nothing"
+  %l~str_split(s,"\n"){
+    ?str_find(l,"lyn: ")==0{^l}
+    ?str_trim(l)!=""{out=l}
+  }
+  ^out
+}
+/// "" when it ended well and printed the same as its other runs
+f/wrong(r:L[S],out:S,first:S)>S{
+  ?get(r,0)!="0"{^str_join(["it ended with ",get(r,0),": ",last(get(r,1))],"")}
+  ?first!="" and out!=first{^"two runs do not print the same"}
+  ^""
 }
 f/median(xs:L[I])>I{
   ^get(xs,len(xs)/2)
@@ -37,7 +56,6 @@ f/verdict(was:L[I],now:L[I])>S{
 }
 f/main()>U/io,fs{
   a:=args()
-  q:=sys.hush()
   n:=5
   save:=false
   compare:=false
@@ -68,25 +86,38 @@ f/main()>U/io,fs{
       exit(2)
     }
     saved=read_file(base)
+    ?get(str_split(saved,"\n"),0)!=head(){
+      r:=sys.say(str_join(["lyn bench:",base,"is of an older bench, without what the programs print: save it again"]," "))
+      exit(2)
+    }
   }
+  /// not before: what is above has to be read
+  q:=sys.hush()
   kept:=""
   slower:=0
+  bad:=0
   me:=sys.full("/proc/self/exe")
   xs:=sys.names_in(dir)
   bin:=sys.join(sys.own_tmp("lyn_bench"),str_int(sys.pid()))
   i=0
   @i<len(xs){
-    r:=proc_run([me,"--aot",sys.join(dir,get(xs,i)),"-o",bin],"")
-    ?sys.can_run(bin)==false{
-      k:=sys.line(str_concat(get(xs,i)," does not compile with --aot"))
+    r:=proc.run([me,"--aot",sys.join(dir,get(xs,i)),"-o",bin],[],"",600000)
+    ?get(r,0)!="0" or sys.can_run(bin)==false{
+      k:=sys.line(str_join([get(xs,i)," does not compile with --aot: ",last(get(r,1))],""))
+      ok:=sys.unlink(bin)
       exit(1)
     }
     times:=[]
+    out:=""
+    why:=""
     j:=0
     @j<n{
       t:=now_ms()
-      r=proc_run([bin],"")
+      r=proc.run([bin],[],"",3600000)
       times=push(times,str_int(now_ms()-t))
+      sum:=str_slice(hash.text(256,get(r,1)),0,16)
+      ?why==""{why=wrong(r,sum,out)}
+      out=sum
       j=j+1
     }
     times=sys.sort(times,true)
@@ -100,6 +131,10 @@ f/main()>U/io,fs{
         exit(1)
       }
       memo=push(memo,str_int(now_ms()-t))
+      ?why==""{
+        why=wrong(ran,str_slice(hash.text(256,get(ran,1)),0,16),out)
+        ?why!=""{why=str_concat("with LYN_MEMO=0: ",str_replace(why,"two runs do not print the same","it does not print the same as without it"))}
+      }
       j=j+1
     }
     memo=sys.sort(memo,true)
@@ -108,15 +143,15 @@ f/main()>U/io,fs{
     ms:=median(now)
     memo_ms:=median(nums(memo))
     line:=str_join([sys.right(name,10),sys.left(str_int(ms),6)," ms",sys.left(str_int(memo_ms),6)," ms"],"")
-    kept=str_concat(kept,str_join([name," ",str_join(times," "),"\n"],""))
-
+    kept=str_concat(kept,str_join([name," ",out," ",str_join(times," "),"\n"],""))
     ?compare==true{
       was:=[]
       found:=false
       %row~str_split(saved,"\n"){
         bits:=str_split(row," ")
-        ?len(bits)>1 and get(bits,0)==name{
-          was=nums(list_slice(bits,1,len(bits)))
+        ?len(bits)>2 and get(bits,0)==name{
+          was=nums(list_slice(bits,2,len(bits)))
+          ?why=="" and get(bits,1)!=out{why="it does not print what it printed when it was saved"}
           found=true
         }
       }
@@ -126,11 +161,19 @@ f/main()>U/io,fs{
         line=str_join([line,"  ",v," (was ",str_int(median(was))," ms)"],"")
       }
     }
+    ?why!=""{
+      bad=bad+1
+      line=str_join([sys.right(name,10),"  WRONG: ",why],"")
+    }
     k:=sys.line(line)
     ok:=sys.unlink(bin)
     ok=sys.unlink(str_concat(bin,".aot.S"))
     i=i+1
   }
-  ?save==true{w:=write_file(base,kept)}
+  ?bad>0{
+    ?save==true{r:=sys.line(str_concat("nothing was saved in ",base))}
+    exit(1)
+  }
+  ?save==true{w:=write_file(base,str_join([head(),"\n",kept],""))}
   ?slower>0{exit(1)}
 }

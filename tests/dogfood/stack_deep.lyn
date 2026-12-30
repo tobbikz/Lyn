@@ -1,0 +1,65 @@
+// expect: bad: 0
+// limit: 60
+// #1132: a function could not call itself more than 1024 deep, and with recursion_limit(100000000) the program ended with signal 11 instead of E506.
+// Now the stack is the limit, looked at in each deep call, and wherever it ends it is E506.
+m/stack_deep
+i/proc
+i/sys
+f/run(me:S,file:S,text:S,opt:S)>S/io,fs{
+  w:=write_file(file,text)
+  ^str_join(proc.run([me,file],[str_concat("LYN_OPT=",opt)],"",20000),"|")
+}
+f/is(what:S,got:S,want:S)>I/io{
+  ?str_find(got,want)==0{^0}
+  print(str_join(["FAIL ",what,": got <",str_slice(got,0,200),"> want <",want],""))
+  ^1
+}
+f/prog(head:S,body:S)>S{^str_join(["m/a\n",head,"\nf/main()>U/io{\n  ",body,"\n}\n"],"")}
+/// a function whose variables take 5 KB of the stack
+f/wide()>S/io{
+  out:=["f/big(a:I,b:I)>I{\n  v0:=a+b"]
+  sum:=["v0"]
+  %i~range(1,601){
+    out=push(out,str_join(["  v",str_int(i),":=(v",str_int(i-1),"+a)/2"],""))
+    sum=push(sum,str_concat("v",str_int(i)))
+  }
+  ^str_join([str_join(out,"\n"),"\n  ^big(v600,v0)+",str_join(sum,"+"),"\n}"],"")
+}
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.join(sys.own_tmp("stack_deep"),str_int(sys.pid()))
+  r:=sys.mkdir(d)
+  file:=sys.join(d,"a.lyn")
+  down:="f/down(n:I)>I{?n==0{^0} ^down(n-1)+1}"
+  over:="1|lyn: E506: recursion limit, after "
+  bad:=is("none set",str_int(recursion_limit_get()),"0")
+  %o~["1","0"]{
+    /// deeper than 1024 and than the 4095 lines that are kept, and back
+    bad=bad+is("deep",run(me,file,prog(down,"print(down(1100)) print(down(10000)) print(down(5))"),o),"0|1100\n10000\n5\n")
+    /// without end: whole numbers, texts, lists, two that call each other, decimals
+    bad=bad+is("no end",run(me,file,prog("f/a(n:I)>I{^a(n+1)+1}","print(a(1))"),o),over)
+    bad=bad+is("texts",run(me,file,prog("f/a(n:I,s:S)>S{^str_concat(a(n+1,s),\"x\")}","print(a(1,\"y\"))"),o),over)
+    bad=bad+is("lists",run(me,file,prog("f/a(l:L[I])>I{\n  x:=0\n  %y~l{x=x+a(push(l,y))}\n  ^x\n}","print(a([1,2]))"),o),over)
+    bad=bad+is("two",run(me,file,prog("f/a(n:I)>I{^b(n+1)*2+1}\nf/b(n:I)>I{^a(n+1)+3}","print(a(1))"),o),over)
+    bad=bad+is("decimals",run(me,file,prog("f/a(x:F)>F{^a(x+1.0)*2.0}","print(a(1.0))"),o),over)
+    bad=bad+is("the limit of the issue",run(me,file,prog(down,"r:=recursion_limit(100000000)\n  print(down(10000000))"),o),over)
+    bad=bad+is("fifty",run(me,file,prog(down,"r:=recursion_limit(50)\n  print(down(100))"),o),"1|lyn: E506: recursion limit (in fn a.down)")
+    /// a limit that is set is that number of calls, as it was: main is one of them
+    bad=bad+is("under",run(me,file,prog(down,"r:=recursion_limit(100)\n  print(down(98))"),o),"0|98\n")
+    bad=bad+is("over",run(me,file,prog(down,"r:=recursion_limit(100)\n  print(down(99))"),o),"1|lyn: E506: recursion limit (in fn a.down)")
+    bad=bad+is("cleared",run(me,file,prog(down,"r:=recursion_limit(100)\n  r=recursion_limit_clear()\n  print(down(9000))"),o),"0|9000\n")
+  }
+  /// the usual way, without a limit of the program: 100,000 calls fit in the 8 MB
+  bad=bad+is("the depth of the issue",run(me,file,prog(down,"print(down(100000))"),"1"),"0|100000\n")
+  /// calls that fill the stack before the 4095: here it is the kernel who says it, and it is the same error
+  bad=bad+is("wide",run(me,file,prog(wide(),"print(big(1,2))"),"1"),"1|lyn: E506: recursion limit")
+  /// it says where: the function and its line
+  bad=bad+is("where",run(me,file,prog("f/a(n:I)>I{^a(n+1)+1}","print(a(1))"),"1"),over)
+  ?str_contains(run(me,file,prog("f/a(n:I)>I{^a(n+1)+1}","print(a(1))"),"1")," calls (in fn a.a) at ")==false{bad=bad+1 print("FAIL no place")}
+  /// another error down there says the way to it too
+  bad=bad+is("another error",run(me,file,prog("f/a(n:I)>I{?n==0{^1/n} ^a(n-1)+1}","print(a(9000))"),"1"),"1|lyn: E514: division by zero\n  called from a.a at ")
+  /// a crash that is not of the stack does not say that it is
+  bad=bad+is("a crash",run(me,file,str_replace(prog("","print(ffi_call(ffi_sym(0,\"strlen\"),[8]))"),"U/io{","U/io,ffi{"),"1"),"139|lyn: internal error: signal 11")
+  gone:=sys.remove_tree(d)
+  print(str_concat("bad: ",str_int(bad)))
+}
