@@ -2,7 +2,7 @@
 
 ![A pond of Lyn turtles](docs/art/banner.svg)
 
-Lyn is a language. You write a program in `.lyn` files: functions, records, enums, lists, maps, and closures. Each function becomes machine code the first time it is called. `lyn file.lyn` runs it. `lyn --check file.lyn` reads the types and the effects. `lyn --fmt file.lyn` puts the spaces in order. `lyn --aot file.lyn -o bin` writes one binary. `std/` holds the kits: files, text, archives, the network, and TLS.
+Lyn is a language. You write a program in `.lyn` files: functions, records, enums, lists, maps, and closures. Each function becomes machine code the first time it is called. `lyn file.lyn` runs it. `lyn --check file.lyn` reads the types and the effects. `lyn --fmt file.lyn` puts the spaces in order and keeps the line breaks between items. `lyn --aot file.lyn -o bin` writes one binary. `std/` holds the kits: files, text, archives, the network, and TLS.
 
 ## Check
 
@@ -46,7 +46,7 @@ It printed:
 lyn: E340: `write_file` takes a path, and here it gets what `read_file` brings from outside in outside_path.main at examples/outside_path.lyn:3: a function that looks at it first, and whose head says >V[S,path], can let it in (in fn outside_path.main) at examples/outside_path.lyn:4
 ```
 
-The longer notes are on [Marks](docs/MARKS.md) and [Errors](docs/ERRORS.md).
+`lyn tests/dogfood/limits_shown.lyn` tries the same through a list, a record, a closure and another name, at a file, SQL, a command and a page. The longer notes are on [Marks](docs/MARKS.md) and [Errors](docs/ERRORS.md).
 
 ## Glossary
 
@@ -60,6 +60,7 @@ The longer notes are on [Marks](docs/MARKS.md) and [Errors](docs/ERRORS.md).
 ### Language
 
 - [Syntax](docs/SYNTAX.md): every form, with a tested example.
+- [Easy syntax](docs/EASY.md): the design of a form for people, not built yet.
 - [Marks](docs/MARKS.md): Verified, Inferred, and Tainted.
 - [Profiles](docs/PROFILES.md): what `--check`, a run, and `--aot` keep.
 - [Errors](docs/ERRORS.md): each `Exxx` that a program can print.
@@ -88,6 +89,7 @@ The longer notes are on [Marks](docs/MARKS.md) and [Errors](docs/ERRORS.md).
 - [Forget](docs/FORGET.md): what a program computed from one piece of data.
 - [Reach](docs/REACH.md): what one value touched.
 - [Source](docs/SOURCE.md): a program read as text.
+- [Assembly](docs/ASSEMBLY.md): which assembly moves to Lyn and which stays.
 - [Vote](docs/VOTE.md): a value that several sources agree on.
 - [Words](docs/WORDS.md): a test from a rule said by a person.
 - [Contract](docs/CONTRACT.md): the form of data between teams.
@@ -104,7 +106,7 @@ The longer notes are on [Marks](docs/MARKS.md) and [Errors](docs/ERRORS.md).
 ### A change
 
 - [Change steps](AGENTS.md): the steps of a change.
-- [Contributing](CONTRIBUTING.md): the rules of the owner.
+- [Contributing](CONTRIBUTING.md): the rules of the owner, Lyn first among them.
 - [Agents](docs/agents/README.md): one `.lyn` surface, and wire between peers.
 - [Contributions](docs/contributions/README.md): one way to run, and the pages a change updates.
 - [Security](SECURITY.md): how to report a hole.

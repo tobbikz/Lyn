@@ -310,6 +310,16 @@ that is made when somebody asks for its names a few times. Of two with the same 
 
 ## Scripts in Lyn, not Python
 
+No `.py` is used to work on Lyn, inside the repo or outside the repo (rule 2 of [CONTRIBUTING.md](../CONTRIBUTING.md)). A probe, a generator or a
+measure in `/tmp` is a `.lyn` file. `lyn rigor` refuses a body that names such a script:
+
+```text
+FAIL line 2: /tmp/lync/tp/know.py is a script of another language. Probes, generators and scripts are written in .lyn, also outside the repo (rule 2 of CONTRIBUTING.md)
+```
+
+Only a line that begins with `Rival:`, for the same program in another language that Lyn is measured against, may name one.
+`tests/dogfood/no_python.lyn` printed `no python: 0 wrong`.
+
 `src/host/x86_64/text.S` adds what scripts need: `str_find`, `str_count`, `str_replace`,
 `str_split`, `str_join`, `str_trim`, `str_lower`, `str_upper`, `args`, `exit`,
 `file_exists`, `list_dir`, and `proc_run(argv, stdin)`, which starts a program without a
@@ -341,6 +351,7 @@ shares this terminal, `start` keeps pipes open and `leave` lets it go on alone.
 address, `https://` too: `web.fetch("GET", url, [], "", 20000)` gives the status and the body.
 `web.save(url, path, 60000)` brings a file: it follows redirections and uses the proxy of the system. All of them give a `Result`: `Ok` with it, or `Err` with the
 reason ([which](../std/README.md)).
+What they read is `Tn` ([NETWORK.md](NETWORK.md)).
 
 `wrapping_add`, `wrapping_sub` and `wrapping_mul` wrap at 64 bits. A normal `+`, `-` or `*` of the same values stops with `E513`.
 
@@ -354,6 +365,7 @@ taken that it refuses and 0 with other nodes. Both stop at 256 levels one inside
 first NUL byte. A text of 1024 bytes or more keeps its length in 16 places of its own, which shorter texts never take, so a slice of
 it does not count it again; `tests/dogfood/length_cache.lyn` checks that and the lengths. The XML reader takes 23 ms for 100 KB and
 649 ms for 4 MB (on main a217768: 22 ms and 8153 ms).
+`std/schema.lyn` checks JSON against a JSON Schema and gives what fits as `V` for one use. `std/toolcall.lyn` runs a tool call of a model only when the tool is allowed and its arguments fit ([VERIFY.md](VERIFY.md)).
 `std/retry.lyn`, `std/rate.lyn` and `std/cache.lyn` try again, limit a rate, and keep a value until it ends.
 `std/jwt.lyn` makes and checks an HS256 token, and `jwt.token` reads random bytes. That cryptography has had no outside review.
 
@@ -485,4 +497,9 @@ When it ends the program: `lyn: internal error: signal 11 (in fn app.load) at ap
 optimizer may put a function inside of who calls it, and then the message names that one: `LYN_OPT=0` gives all of them. It never leaves a core file.
 
 `tests/dogfood/only_lyn.lyn` fails when a file in another language appears or grows, shell
-included, or when our assembly starts one more foreign program. Its lists are debt: they only shrink.
+included and in `.github` too, when a `.lyn` file starts the interpreter of another language, or when our assembly starts one more foreign program. Its lists are debt: they only shrink.
+
+**Lyn first** (rule 2 of [CONTRIBUTING.md](../CONTRIBUTING.md), #1210). `lyn rigor pr.md` wants a section `## Assembly` with `None.`, `Necessary:` and why, or
+`Moved to Lyn:` and what moved, with `Removed:` and the assembly that went. `tests/dogfood/assembly_inventory.lyn` holds [ASSEMBLY.md](ASSEMBLY.md) to the `.S` files that are there. It reads the words only: whether assembly was necessary is for who reviews. A body without that section printed
+`FAIL no section ## Assembly (see .github/pull_request_template.md)`. `tests/dogfood/lyn_first.lyn` looks at the pages that carry the rule and printed
+`lyn first: 0 missing`.

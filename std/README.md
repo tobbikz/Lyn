@@ -85,7 +85,9 @@
 | `know` | What `lyn try` knows of Lyn: `builtins`, `recipes`, `errors`, `aliases` and `card` — [TRY.md](../docs/TRY.md) |
 | `qamade` | A test that writes a file with `lyn --aot` and runs it |
 | `sabotage` | The calls that fail on purpose in a copy of a program, for `lyn qa --sabotage` — [SABOTAGE.md](../docs/SABOTAGE.md) |
+| `schema` | JSON Schema: what fits comes out as `V` for one use, and what does not is an `Err` that says where (#817) — [VERIFY.md](../docs/VERIFY.md) |
 | `source` | A program read from its text: functions, calls, where a value goes, and copies that are watched — [SOURCE.md](../docs/SOURCE.md) |
+| `toolcall` | A tool call of a model runs only when the tool is allowed and its arguments fit their schema (#870) — [VERIFY.md](../docs/VERIFY.md) |
 | `verify` | Verifiers that are ready, for what comes from outside — [VERIFY.md](../docs/VERIFY.md) |
 | `vote` | A value that N sources with their own names agree on; the difference when they do not — [VOTE.md](../docs/VOTE.md) |
 
