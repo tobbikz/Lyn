@@ -45,7 +45,7 @@ f/main()>U/io,fs{
   bad=need(readme,"examples/harness_ping.json",bad)
   bad=need(readme,"does not reject a patch that adds an effect",bad)
   bad=need(readme,"E340",bad)
-  bad=need(readme,"There is no such promise yet",bad)
+  bad=need(page(root,"docs/limits/README.md"),"There is no such promise yet",bad)
   bad=need(readme,"docs/core/README.md",bad)
   bad=need(page(root,"docs/core/README.md"),"**Core.**",bad)
   bad=need(readme,"LYN_MEMO=0",bad)
