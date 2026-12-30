@@ -1,6 +1,6 @@
 # lyn try: write Lyn in fewer calls
 
-`lyn try` answers in one call what used to take a file and a run for each question. It is `tools/cmd/try.lyn`, and `tests/cmd/try_one.lyn` runs it.
+`lyn try` answers in one call what used to take a file and a run for each question. It is `tools/cmd/try.lyn`, what it knows is in `std/know.lyn`, and `tests/cmd/try_one.lyn` runs it.
 
 | Command | What it does |
 |---|---|
@@ -52,3 +52,18 @@ recipe remainder: there is no %. a-a/b*b is the remainder
 4. `lyn try -f FILE` after writing the file.
 
 The built-ins listed are the common ones. The others are in [BUILTINS.md](BUILTINS.md).
+
+## Add what it knows
+
+The tables are in `std/know.lyn`, written by hand in Lyn: `builtins()`, `recipes()`, `errors()`, `aliases()` and `card()`. A row of the first two
+is a name or signature, words to find it by, what it does, an example, and what the example prints. After a change:
+
+```bash
+lyn try -a
+```
+
+```text
+121 examples, 0 wrong
+```
+
+`tests/cmd/try_know.lyn` counts the rows of each table.
