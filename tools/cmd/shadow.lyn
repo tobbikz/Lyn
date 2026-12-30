@@ -1,0 +1,433 @@
+m/shadow_cmd
+i/sys
+i/proc
+i/source
+i/shadow
+/// shadow [-t MS] [-i INPUT] [-o DIFFS] [-k WORD].. OLD NEW [ARG..]   the new version runs beside the old one with the same
+/// arguments and input. Only the old one acts: its output and its exit are this command's own, and they are shown without
+/// waiting for a slow new one. The new one holds a seccomp allow list from the first line of its main, with a time limit,
+/// and what differs is kept in DIFFS, with personal data hidden. docs/SHADOW.md
+f/main()>U/io,fs,ffi{
+  r:=0
+  a:=args()
+  ?len(a)>=2 and get(a,0)=="--finish"{
+    finish(get(a,1))
+    exit(0)
+  }
+  limit:=0-1
+  input:=""
+  diffs:=""
+  words:=[]
+  i:=0
+  @i<len(a) and str_find(get(a,i),"-")==0{
+    o:=get(a,i)
+    ?i+1>=len(a){r=sys.fail(str_concat("shadow: ",str_concat(o," needs a value")))}
+    v:=get(a,i+1)
+    ?o=="-t"{limit=whole(v)}:{?o=="-i"{input=read_file(v)}:{?o=="-o"{diffs=v}:{?o=="-k"{words=push(words,v)}:{r=sys.fail(str_concat("shadow: what is ",o))}}}}
+    i=i+2
+  }
+  ?len(a)-i<2{r=sys.fail("shadow: [-t MS] [-i INPUT] [-o DIFFS] [-k WORD].. OLD NEW [ARG..]")}
+  oldp:=get(a,i)
+  newp:=get(a,i+1)
+  more:=[]
+  j:=i+2
+  @j<len(a){
+    more=push(more,get(a,j))
+    j=j+1
+  }
+  %p~[oldp,newp]{?sys.there(p)==false{r=sys.fail(str_concat("shadow: there is no ",p))}}
+  ?diffs==""{diffs=str_concat(str_slice(newp,0,str_len(newp)-4),".shadow")}
+  lyn:=sys.full("/proc/self/exe")
+  root:=sys.own_tmp("lyn_shadow")
+  box:=sys.join(root,str_join(["run-",str_int(ffi_int(ffi_sym(0,"getpid"),[])),"-",str_int(now_ms())],""))
+  k:=sys.mkdir(box)
+  ?k!=0{r=sys.fail("shadow: the box did not open")}
+  copy:=sys.below(box,sys.base(newp))
+  newer:=read_file(newp)
+  w:=write_file(copy,watched(newer))
+  mods:=beside(folder_of(newp),newer,box,[])
+  kit:=sys.join(lyn_root(),"std/shadow.lyn")
+  ?sys.there(kit){w=write_file(sys.below(box,"shadow.lyn"),read_file(kit))}
+  t0:=now_ms()
+  ready:=sys.join(box,"old.ready")
+  job:=str_join([oldp,newp,copy,diffs,str_int(limit),str_int(t0),box,str_join(words,"\t"),str_join(more,"\t"),input],"\n")
+  w=write_file(sys.join(box,"job"),job)
+  kid:=proc.leave([lyn,"shadow","--finish",box],[],sys.join(box,"leave.log"))
+  ?kid<0{r=sys.fail("shadow: the pair did not start")}
+  wait_ready(ready,kid)
+  r=sys.put(read_file(sys.join(box,"old.out")))
+  exit(whole(str_trim(read_file(sys.join(box,"old.code")))))
+}
+/// the detached child: read the job, run the pair, write the old one's output and the differences
+f/finish(box:Tn[S])>U/io,fs,ffi{
+  job:=read_file(sys.below(box_of(box),"job"))
+  p:=str_split(job,"\n")
+  oldp:=get(p,0)
+  newp:=get(p,1)
+  copy:=get(p,2)
+  diffs:=get(p,3)
+  limit:=whole(get(p,4))
+  t0:=whole(get(p,5))
+  words:=[]
+  ?get(p,7)!=""{words=str_split(get(p,7),"\t")}
+  more:=[]
+  ?get(p,8)!=""{more=str_split(get(p,8),"\t")}
+  input:=str_join(drop(p,9),"\n")
+  pair(sys.full("/proc/self/exe"),path_of(oldp),path_of(newp),path_of(copy),more,input,limit,path_of(diffs),words,t0,box_of(box),sys.below(box_of(box),"old.ready"))
+}
+f/box_of(p:Tn[S])>V[S,path]{
+  assert(p!="" and str_contains(p,"\n")==false and str_contains(p,"\x00")==false and str_contains(str_concat("/",p),"/../")==false)
+  ^p
+}
+f/path_of(p:Tn[S])>V[S,path]{
+  assert(p!="" and str_contains(p,"\n")==false and str_contains(p,"\x00")==false)
+  ^p
+}
+/// the child: start the new one, run the old one, tell the parent the old one's output and exit, then collect the new one
+/// and write the differences. The parent has already left, so a slow new one does not keep the command waiting
+f/pair(lyn:S,oldp:V[S,path],newp:V[S,path],copy:V[S,path],more:L[S],input:S,limit:I,diffs:V[S,path],words:L[S],t0:I,box:V[S,path],ready:V[S,path])>U/io,fs,ffi{
+  r:=0
+  neu_p:=proc.start(join([lyn,copy],more),[],1)
+  ?get(neu_p,0)<0{
+    w:=write_file(sys.below(box,"old.out"),"")
+    w=write_file(sys.below(box,"old.code"),"1\n")
+    w=write_file(ready,"1\n")
+    r=sys.fail("shadow: the new one did not start")
+  }
+  ?input!=""{ok:=proc.write(get(neu_p,1),input)}
+  ign:=proc.close(get(neu_p,1))
+  old:=proc.run(join([lyn,oldp],more),[],input,0)
+  took:=now_ms()-t0
+  w:=write_file(sys.below(box,"old.out"),get(old,1))
+  w=write_file(sys.below(box,"old.code"),str_concat(get(old,0),"\n"))
+  w=write_file(ready,"1\n")
+  ?limit<0{limit=2*took+1000}
+  neu:=collect(neu_p,limit)
+  took2:=now_ms()-t0
+  out:=apart(str_replace(get(neu,1),copy,newp))
+  said:=get(out,0)
+  report:=[str_join(["run at ",str_int(t0)," ms: ",oldp," acted (",str_int(took)," ms); ",newp," in the shadow (",str_int(took2)," ms)"],"")]
+  stopped:=get(neu,0)=="124"
+  failed:=stopped==false and str_find(why_line(said),"lyn: ")==0 and get(neu,0)!=get(old,0)
+  ?stopped{report=push(report,str_join(["  the new one was stopped after ",str_int(limit)," ms: the old one had ended, and did not wait for it"],""))}
+  ?failed{report=push(report,str_concat("  the new one failed: ",hide(why_line(said),words)))}
+  ?stopped==false and get(neu,0)!=get(old,0){report=push(report,str_join(["  exit: old ",get(old,0),", new ",get(neu,0)],""))}
+  ?stopped==false and failed==false{%d~lines_apart(get(old,1),said,words){report=push(report,d)}}
+  %x~drop_first(out){report=push(report,str_concat("  the new one wanted, and did not: ",hide(x,words)))}
+  ?len(report)==1{report=push(report,"  the same output and exit")}
+  before:=""
+  ?sys.there(diffs){before=read_file(diffs)}
+  w=write_file(diffs,str_join([before,str_join(report,"\n"),"\n"],""))
+  r=sys.say(str_join(["lyn shadow: ",str_int(len(report)-1)," lines kept in ",diffs],""))
+  gone:=sys.remove_tree(box)
+}
+f/wait_ready(path:S,kid:I)>U/io,fs{
+  r:=0
+  @sys.there(path)==false{
+    ?proc.alive(kid)==false and sys.there(path)==false{r=sys.fail("shadow: the pair ended before the old one")}
+    slept:=sys.sleep_ms(2)
+  }
+}
+f/drop(xs:L[S],n:I)>L[S]{
+  out:=[]
+  i:=n
+  @i<len(xs){
+    out=push(out,get(xs,i))
+    i=i+1
+  }
+  ^out
+}
+f/join(a:L[S],b:L[S])>L[S]{
+  out:=a
+  %x~b{out=push(out,x)}
+  ^out
+}
+/// the copy of the new one: hold() first in main, then the calls that would act go to std/shadow.lyn
+f/watched(text:S)>S{
+  t:=source.swap(text,["write_file","http_get"],"shadow.s_",true)
+  t=source.swap_mod(t,["sys.create","sys.unlink","sys.mkdir","sys.rename","proc.run","proc.start","web.fetch"],"shadow.s_",true)
+  t=held(t)
+  t=source.with_effects(t,["io","ffi"])
+  ^source.taking(t,"shadow")
+}
+f/held(text:S)>S{
+  out:=[]
+  %raw~str_split(text,"\n"){
+    t:=str_trim(raw)
+    cl:=source.code(raw)
+    ?str_find(t,"f/main(")==0 or str_find(t,".f/main(")==0{
+      b:=str_find(cl,"{")
+      ?b>=0{raw=str_join([str_slice(raw,0,b+1),"shadow.hold(); ",str_slice(raw,b+1,str_len(raw))], "")}
+    }
+    out=push(out,raw)
+  }
+  ^str_join(out,"\n")
+}
+f/beside(dir:V[S,path],text:S,box:S,done:L[S])>L[S]/io,fs{
+  out:=done
+  %line~str_split(text,"\n"){
+    t:=str_trim(line)
+    ?str_find(t,"i/")==0{
+      name:=str_concat(str_slice(t,2,str_len(t)),".lyn")
+      m:=sys.below(dir,name)
+      seen:=false
+      %x~out{?x==name{seen=true}}
+      ?seen==false and sys.there(m){
+        out=push(out,name)
+        mt:=read_file(m)
+        w:=write_file(sys.below(box,name),watched_mod(mt))
+        out=beside(dir,mt,box,out)
+      }
+    }
+  }
+  ^out
+}
+f/watched_mod(text:S)>S{
+  t:=source.swap(text,["write_file","http_get"],"shadow.s_",true)
+  t=source.swap_mod(t,["sys.create","sys.unlink","sys.mkdir","sys.rename","proc.run","proc.start","web.fetch"],"shadow.s_",true)
+  t=source.with_effects(t,["io","ffi"])
+  ^source.taking(t,"shadow")
+}
+f/folder_of(file:Tn[S])>V[S,path]{
+  assert(str_contains(str_concat("/",file),"/../")==false and str_contains(file,"\n")==false)
+  ^sys.folder(file)
+}
+f/collect(p:L[I],ms:I)>L[S]/io,ffi{
+  pid:=get(p,0)
+  fd:=get(p,2)
+  chunks:=[]
+  t0:=now_ms()
+  late:=false
+  going:=true
+  @going{
+    rest:=ms-(now_ms()-t0)
+    ?ms>0 and rest<=0{
+      late=true
+      going=false
+    }:{
+      wait:=200
+      ?ms>0 and rest<wait{wait=rest}
+      ready:=proc.ready([fd],wait)
+      ?len(ready)>0{
+        buf:=ffi_mem(8193)
+        n:=proc.read(fd,buf,8192)
+        ?n>0{
+          z:=ffi_put(buf,n,1,0)
+          chunks=push(chunks,ffi_str(buf))
+        }
+        r:=ffi_free(buf)
+        ?n<=0{going=false}
+      }:{
+        ?proc.alive(pid)==false{going=false}
+      }
+    }
+  }
+  code:=0
+  ?late{
+    k:=proc.stop(pid)
+    code=124
+  }:{code=wait_code(pid)}
+  ign:=proc.close(fd)
+  ^[str_int(code),str_join(chunks,"")]
+}
+f/wait_code(pid:I)>I/io,ffi{
+  st:=ffi_mem(8)
+  r:=ffi_int(ffi_sym(0,"waitpid"),[pid,st,0])
+  v:=ffi_get(st,0,4)
+  r=ffi_free(st)
+  ?v-v/128*128!=0{^128+v-v/128*128}
+  ^v/256
+}
+f/apart(s:S)>L[S]{
+  m:=str_concat("\n",shadow.mark())
+  said:=[]
+  wanted:=[]
+  t:=s
+  k:=str_find(t,m)
+  @k>=0{
+    said=push(said,str_slice(t,0,k))
+    rest:=str_slice(t,k+str_len(m),str_len(t))
+    e:=str_find(rest,"\n")
+    ?e<0{e=str_len(rest)}
+    one:=str_slice(rest,0,e)
+    tab:=str_find(one,"\t")
+    wanted=push(wanted,str_join([str_slice(one,tab+1,str_len(one))," (",str_slice(one,0,tab),")"],""))
+    t=str_slice(rest,e+1,str_len(rest))
+    k=str_find(t,m)
+  }
+  said=push(said,t)
+  out:=[str_join(said,"")]
+  %x~wanted{out=push(out,x)}
+  ^out
+}
+f/lines_apart(a:S,b:S,words:L[S])>L[S]{
+  x:=str_split(a,"\n")
+  y:=str_split(b,"\n")
+  out:=[]
+  n:=len(x)
+  ?len(y)>n{n=len(y)}
+  i:=0
+  @i<n{
+    p:="(nothing)"
+    q:="(nothing)"
+    ?i<len(x){p=get(x,i)}
+    ?i<len(y){q=get(y,i)}
+    ?p!=q{
+      ?len(out)<20{out=push(out,str_join(["  line ",str_int(i+1),": old ",hide(p,words)," / new ",hide(q,words)],""))}
+      ?len(out)==20{out=push(out,"  and more lines that differ")}
+    }
+    i=i+1
+  }
+  ^out
+}
+.f/hide(s:S,words:L[S])>S{
+  t:=s
+  home:=env_get("HOME")
+  ?str_len(home)>1{t=str_replace(t,home,"[home]")}
+  user:=env_get("USER")
+  ?str_len(user)>2{t=str_replace(t,user,"[user]")}
+  %w~words{?w!=""{t=str_replace(t,w,"[hidden]")}}
+  t=tokens(ips(digits(mails(t))))
+  ^t
+}
+f/mailish(ch:S)>B{^source.letter(ch) or str_contains(".-+%",ch)}
+f/mails(s:S)>S{
+  out:=[]
+  from:=0
+  k:=str_find(s,"@")
+  base:=0
+  @k>=0{
+    at:=base+k
+    b:=at
+    @b>from and mailish(str_slice(s,b-1,b)){b=b-1}
+    e:=at+1
+    @e<str_len(s) and mailish(str_slice(s,e,e+1)){e=e+1}
+    ?b<at and e>at+1 and str_contains(str_slice(s,at+1,e),"."){
+      out=push(out,str_slice(s,from,b))
+      out=push(out,"[e-mail]")
+      from=e
+    }
+    base=at+1
+    k=str_find(str_slice(s,base,str_len(s)),"@")
+  }
+  out=push(out,str_slice(s,from,str_len(s)))
+  ^str_join(out,"")
+}
+f/digit(ch:S)>B{^str_len(ch)==1 and str_contains("0123456789",ch)}
+f/digits(s:S)>S{
+  out:=[]
+  from:=0
+  i:=0
+  n:=str_len(s)
+  @i<n{
+    ?digit(str_slice(s,i,i+1)){
+      j:=i
+      count:=0
+      last:=i
+      @j<n and (digit(str_slice(s,j,j+1)) or ((str_slice(s,j,j+1)==" " or str_slice(s,j,j+1)=="-") and j+1<n and digit(str_slice(s,j+1,j+2)))){
+        ?digit(str_slice(s,j,j+1)){
+          count=count+1
+          last=j
+        }
+        j=j+1
+      }
+      ?count>=8{
+        out=push(out,str_slice(s,from,i))
+        out=push(out,"[number]")
+        from=last+1
+      }
+      i=last+1
+    }:{i=i+1}
+  }
+  out=push(out,str_slice(s,from,n))
+  ^str_join(out,"")
+}
+f/ips(s:S)>S{
+  out:=[]
+  i:=0
+  from:=0
+  n:=str_len(s)
+  @i<n{
+    ?digit(str_slice(s,i,i+1)) and (i==0 or digit(str_slice(s,i-1,i))==false){
+      j:=i
+      dots:=0
+      part:=0
+      going:=true
+      @j<n and going{
+        ch:=str_slice(s,j,j+1)
+        ?digit(ch){
+          part=part+1
+          ?part>3{going=false}:{j=j+1}
+        }:{
+          ?ch=="." and part>0 and dots<3{
+            dots=dots+1
+            part=0
+            j=j+1
+          }:{going=false}
+        }
+      }
+      ?dots==3 and part>0 and part<=3{
+        out=push(out,str_slice(s,from,i))
+        out=push(out,"[ip]")
+        from=j
+        i=j
+      }:{i=i+1}
+    }:{i=i+1}
+  }
+  out=push(out,str_slice(s,from,n))
+  ^str_join(out,"")
+}
+f/tokenish(ch:S)>B{^source.letter(ch) or str_contains("-_",ch)}
+f/tokens(s:S)>S{
+  out:=[]
+  i:=0
+  from:=0
+  n:=str_len(s)
+  @i<n{
+    ?tokenish(str_slice(s,i,i+1)) and (i==0 or tokenish(str_slice(s,i-1,i))==false){
+      j:=i
+      @j<n and tokenish(str_slice(s,j,j+1)){j=j+1}
+      w:=str_slice(s,i,j)
+      hide:=str_len(w)>=20
+      ?str_find(w,"sk-")==0 or str_find(w,"AKIA")==0 or str_find(w,"ghp_")==0 or str_find(w,"xox")==0{hide=true}
+      ?hide{
+        out=push(out,str_slice(s,from,i))
+        out=push(out,"[token]")
+        from=j
+      }
+      i=j
+    }:{i=i+1}
+  }
+  out=push(out,str_slice(s,from,n))
+  ^str_join(out,"")
+}
+f/why_line(s:S)>S{
+  out:=""
+  err:=""
+  %l~str_split(s,"\n"){
+    t:=str_trim(l)
+    ?t!=""{out=t}
+    ?err=="" and str_find(t,"lyn: ")==0{err=t}
+  }
+  ?err!=""{^err}
+  ^out
+}
+f/drop_first(xs:L[S])>L[S]{
+  out:=[]
+  i:=1
+  @i<len(xs){
+    out=push(out,get(xs,i))
+    i=i+1
+  }
+  ^out
+}
+f/whole(s:S)>I{
+  n:=0
+  #sys.int(s){Some(v)>{n=v} None>{n=0}}
+  ^n
+}
+f/lyn_root()>S/io{
+  r:=env_get("LYN_ROOT")
+  ?r!=""{^r}
+  ^str_slice(sys.full("/proc/self/exe"),0,str_find(sys.full("/proc/self/exe"),"/target/"))
+}

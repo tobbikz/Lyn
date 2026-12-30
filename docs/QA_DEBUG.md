@@ -14,6 +14,11 @@ lyn words FILE FN "SENTENCE"     # a test from a rule in words: a case that pass
 lyn contract OLD NEW PROGRAM...  # a used column removed or changed fails, with its programs; --data CONTRACT DATA: rows that break it (docs/CONTRACT.md)
 lyn shrink FILE [TEST...]        # effects that the tests did not use, by function; the heads that --check takes with --yes (docs/SHRINK.md)
 lyn forget PROGRAM SOURCE VALUE  # copies and totals computed from SOURCE, and what it cannot see; erases and computes again with --yes (docs/FORGET.md)
+lyn retire [--days N] [--runs DIR] PATH..  # functions that nothing calls, and those not seen in recorded runs; never erases (docs/RETIRE.md)
+lyn names [--yes] FILE [TEST..]  # repeated pieces, and one function for them when it can write it (docs/NAMES.md)
+lyn witness FILE [FN]            # the author, the hash, and the tests that approved a function (docs/WITNESS.md)
+lyn shadow OLD NEW [ARG..]       # the new version beside the old one; only the old one acts (docs/SHADOW.md)
+lyn keys approve|check|show ...  # two approvals for a dangerous operation, one of a person (docs/TWO_KEYS.md)
 lyn vote FILE...                 # each vote.* (std/vote.lyn): sources and margin written, the same source twice (docs/VOTE.md)
 lyn qa -k 553 -t 5 -j 2 tests    # filter by path text, seconds per run, jobs
 lyn qa --changed std/font.lyn    # tests a change of that file can break: lyn affected, then those tests
@@ -441,7 +446,7 @@ f/main()>U/io{print("hello")}
 ## Commands written in Lyn
 
 `lyn help` lists them: `as build install cat ls cp mv rm mkdir touch head tail wc sort uniq find tree du tee cmp
-pwd which env sleep date echo printf seq basename dirname sh stty tput clear seed gui unpack bench lint rigor affected mutate debate vaccine sabotage reach pocket words contract shrink forget vote try`. Each is one file in `tools/cmd`; a new
+pwd which env sleep date echo printf seq basename dirname sh stty tput clear seed gui unpack bench lint rigor affected mutate debate vaccine sabotage reach pocket words contract shrink forget retire names witness shadow keys vote try`. Each is one file in `tools/cmd`; a new
 command is a new file, and `lyn NAME` runs it. `lyn help NAME` prints the first `///` lines of that file: its options, and where it is not as GNU
 (`grep -r` does not go into hidden folders). An option they do not know is an error, never ignored. `std/sys.lyn` is the only one that knows the system.
 

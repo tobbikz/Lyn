@@ -1,0 +1,35 @@
+m/keys
+i/sys
+i/approve
+/// keys approve WHO OP DATA [--days N] | keys check OP DATA | keys show OP DATA   two keys: person:ana or agent:bot approve one operation of those data, until a day; check uses two of them, one of a person
+f/main()>U/io,fs{
+  r:=0
+  a:=args()
+  ?len(a)<3{r=sys.fail("keys: approve WHO OP DATA [--days N], check OP DATA, or show OP DATA")}
+  what:=get(a,0)
+  ?what=="approve"{
+    ?len(a)<4{r=sys.fail("keys: approve WHO OP DATA [--days N]")}
+    days:=1
+    ?len(a)>=6{?get(a,4)=="--days"{days=sys.number(get(a,5))}}
+    who:=approve.norm(get(a,1))
+    why:=approve.give(who,get(a,2),get(a,3),days)
+    ?why!=""{r=sys.fail(str_concat("keys: ",why))}
+    now:=approve.today()
+    r=sys.line(str_join(["approved by ",who,": ",get(a,2)," of ",get(a,3),", until ",approve.date(now+days)],""))
+    r=sys.line(str_concat("record ",approve.book()))
+  }:{
+    ?what=="check" or what=="show"{
+      sha:=approve.print_of(get(a,2))
+      have:=approve.standing(get(a,1),sha)
+      %line~have{
+        f:=str_split(line,"\t")
+        r=sys.line(str_join(["approval of ",get(f,1)," on ",get(f,4),", until ",get(f,5)],""))
+      }
+      ?what=="check"{
+        why:=approve.take(get(a,1),get(a,2))
+        ?why!=""{r=sys.fail(str_concat("keys: ",why))}
+        r=sys.line(str_join(["two keys: ",get(a,1)," may go; both approvals are written in ",approve.book()," and used up"],""))
+      }
+    }:{r=sys.fail(str_concat("keys: approve, check or show, not ",what))}
+  }
+}

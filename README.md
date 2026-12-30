@@ -88,6 +88,11 @@ lyn: E340: `write_file` takes a path, and here it gets what `read_file` brings f
 - [Shrink](docs/SHRINK.md): effects the tests did not use.
 - [Forget](docs/FORGET.md): what a program computed from one piece of data.
 - [Reach](docs/REACH.md): what one value touched.
+- [Retire](docs/RETIRE.md): functions that nothing calls, and functions not seen in runs.
+- [Names](docs/NAMES.md): one function for what is repeated.
+- [Witness](docs/WITNESS.md): who wrote a function, and which tests approved it.
+- [Shadow](docs/SHADOW.md): the new version beside the old one.
+- [Two keys](docs/TWO_KEYS.md): two approvals for a dangerous operation.
 - [Source](docs/SOURCE.md): a program read as text.
 - [Assembly](docs/ASSEMBLY.md): which assembly moves to Lyn and which stays.
 - [Vote](docs/VOTE.md): a value that several sources agree on.
