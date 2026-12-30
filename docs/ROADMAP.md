@@ -1,84 +1,68 @@
 # Roadmap
 
-What Lyn aims at, what works today, and what is still open. Status is described in words and by the code that exists, never by an unproved percentage.
+What works today, and what is still open. The pages named here carry the measured lines.
 
-## North star
+## What works today
 
-Lyn is not a framework you “pick.” Nobody picks TCP every morning: the world runs *on* it. Same bar here — leave optionality until serious software is written and operated **on** Lyn.
+Lyn runs on x86_64, on Linux and on Windows. [Start](start/README.md) has the install. [Limits](limits/README.md) has the machines, a text, and the recursion limit.
 
-| Layer | Means | Today |
-|-------|--------|---|
-| **Universal default** | Models, IDEs, robots, clouds, orgs speak Lyn first; bridges fade — Lyn replaces dual stacks | Lyn and [Zap](https://github.com/tobbikz/Zap) are written in it; nobody else that we know of |
-| **Certainty economy** | Skills, contracts, reputation trade in Lyn manifests | one skill, no signature |
-| **One shared physics** | Same effects / `@fuel` / epistemic law — script → fleets → worlds | Effects are checked. What comes from outside cannot get to a path, SQL or a command without a verifier |
-| **Indistinguishable authors** | Human, agent, AGI sign the same object (`lyn_ir` + INTENT) | The same object, yes. There is no signature |
+| Area | Today |
+|---|---|
+| Language | A `.lyn` file is parsed, checked, and run as machine code. `--check` reads the types and the effects. `--aot` writes one binary. [Core](core/README.md) |
+| Marks | A text from outside gets to no path, SQL, command, page or address without a verifier. [Marks](MARKS.md) |
+| Contracts | A failed `@pre` or `@post` ends with `E503`. A function over its `@fuel` ends with `E504`. [Profiles](PROFILES.md) |
+| Errors | Each `Exxx` that a program can print. [Errors](ERRORS.md) |
+| Kits | Files, text, archives, the network, TLS, and the other modules in `std/`. [Kits](../std/README.md) |
+| Wire | `lyn harness` reads one `lyn_intent` line. Prose ends with `E540`. |
+| Speed | Lyn is faster than C `-O3` in 35 of 35, measured on 2026-12-23 with `LYN_MEMO=0`. [Benchmarks](BENCHMARKS.md) |
 
 ```mermaid
 flowchart LR
-  Intent[INTENT / human / agent] --> Src[".lyn + lyn_ir"]
-  Src --> Check[check · effects · E###]
-  Check --> Run{lower}
-  Run --> AutoAOT["lyn FILE · machine code in the process"]
-  Run --> AOT["--aot · one file"]
-  Run --> Hosts[web · tui · kits]
-  Check -.-> Diagnose[diagnose · hot-patch]
-  Diagnose -.-> Src
+  File[".lyn"] --> Check["--check"]
+  File --> Run["lyn FILE"]
+  File --> Aot["--aot"]
+  Check --> Seen[check ok, or an error]
+  Run --> Code[machine code in the process]
+  Aot --> Bin[one binary]
 ```
 
-## Domains
+## Still open
 
-A domain moves forward only when it has real code and tests; a reserved name that gives an error is not progress. Anyone can own a row.
+macOS is planned. There is nothing to install yet.
 
-### Supported (core closed — ship / dogfood)
+| Domain | What is there | Still open |
+|---|---|---|
+| Language | Parse, check, effects, machine code, own assembler and linker | macOS |
+| Agents | Harness, `lyn_intent`, `E540` | More fleet recipes |
+| What comes from outside | Marks and the ready verifiers in `std/verify.lyn` | What is sent to the network |
+| ML | `Ten`, grad | Auto rewriter F-ML-04 |
+| Quantum and PQC | Up to 3 qubits on the CPU. Ciphers in `std/pqc.lyn`, without outside review | QPU hardware and HSM |
+| Skills | One skill can be kept. Nothing checks what it needs, and nothing runs it | A skill that runs |
 
-| Domain | What works today | Still open (optional deepen) |
-|--------|------------------|------------------------------|
-| **Language / systems** | Parse · check · effects · every function as machine code (`jit.S`) · own C library, assembler and linker · `fmt --compact` | macOS |
-| **Agents / AI↔AI wire** | Harness · INTENT · E540 · fleets | More fleet recipes / peer kits |
-| **What comes from outside** | It is marked by itself, an answer of an AI too, and gets to no path, SQL, command, page or address without a verifier · [ready ones](VERIFY.md) in `std/verify.lyn` · [an agent](../examples/agent.lyn) | What is sent to the network |
-| **ML / tensors / AD** | `Ten` · grad/VJP · rewrite twins (`F-ML-03e`) | Auto rewriter **F-ML-04** |
-| **Quantum + PQC (local)** | CPU simulator of up to 3 qubits · ciphers in `std/pqc.lyn`, without outside review | QPU hardware and HSM |
+### Names that are reserved
 
-### Names that are reserved (need domain owners)
+These effects are only said. No function yet.
 
-| Domain | An effect that is only said; no function yet | What's left to develop |
-|--------|----------------|------------------------|
-| **Biotech** | effect `bio` | Real pipelines |
-| **Medicine / clinical** | effect `medic` | Clinical workflows · **not** a medical device |
-| **Climate / energy** | effect `climate` | Weather/carbon models · data kits |
-| **Robotics / control** | effect `robotics` | ROS2/sim/e-stop · control loops |
-| **Finance** | effect `finance` | Paper-first ledgers · market adapters |
-| **Law / regtech** | effect `law` | Filing/check helpers · **not** legal advice |
+| Domain | Effect | Left to develop |
+|---|---|---|
+| Biotech | `bio` | Real pipelines |
+| Medicine / clinical | `medic` | Clinical workflows. This is not a medical device |
+| Climate / energy | `climate` | Weather and carbon models |
+| Robotics / control | `robotics` | Control loops |
+| Finance | `finance` | Ledgers |
+| Law / regtech | `law` | Filing helpers. This is not legal advice |
 
-### Planned (not started — issues ready)
+### Planned
 
-| Domain | Status | Track |
-|--------|--------|-------|
-| **Crypto / smart contracts / chain** | not started | [#499](https://github.com/tobbikz/Lyn/issues/499) |
-| **JEPA / world-models** | not started | [#505](https://github.com/tobbikz/Lyn/issues/505) |
-| **Future stubs** (15) | reserved names only | space · edu · manuf · logistics · materials · ag · mobility · semi · cyber-def · identity · ocean · sim · media · a11y · science-ops |
-
-```mermaid
-timeline
-  title Domains — supported → reserved → planned
-  section Supported
-    Language core : live
-    Agents wire : live
-    ML AD : F-ML-03e live
-    Quantum PQC local : 06c+07b live
-  section Reserved — need owners
-    Biotech Medicine Climate : reserved
-    Robotics Finance Law : reserved
-  section Planned
-    Crypto chain : #499
-    JEPA : #505
-    F-ML-04 · QPU HW/HSM : open
-    Future 15 : reserved
-```
+| Domain | Track |
+|---|---|
+| Crypto / smart contracts / chain | [#499](https://github.com/tobbikz/Lyn/issues/499) |
+| JEPA / world-models | [#505](https://github.com/tobbikz/Lyn/issues/505) |
+| Future stubs (15) | space, edu, manuf, logistics, materials, ag, mobility, semi, cyber-def, identity, ocean, sim, media, a11y, science-ops |
 
 ## Issues
 
-Open issues on 2026-12-29: 342. A number can sit under more than one tag. An issue with no `p0` to `p5` is under no priority.
+Open issues on 2026-12-29: 342. A number can sit under more than one tag. An issue with no `p0` to `p5` is under no priority. The live list is [the open issues](https://github.com/tobbikz/Lyn/issues).
 
 ### By priority
 
@@ -110,10 +94,10 @@ Open issues on 2026-12-29: 342. A number can sit under more than one tag. An iss
 | `language` | 26 |
 | `later` | 25 |
 | `runtime` | 24 |
-| `gap` | 22 |
 | `platform` | 22 |
+| `gap` | 22 |
 | `security` | 20 |
-| `documentation` | 18 |
+| `documentation` | 17 |
 | `testing` | 16 |
 | `library` | 15 |
 | `needs-human` | 14 |
@@ -138,58 +122,3 @@ Open issues on 2026-12-29: 342. A number can sit under more than one tag. An iss
 | `policy` | 1 |
 | `quantum` | 1 |
 | `question` | 1 |
-
-### Open issues by priority
-
-- `p0`: #515, #530, #552, #556, #559, #560, #561, #565, #567, #589, #604, #684, #685, #687, #688, #689, #690, #704, #705, #709, #711, #712, #713, #782, #834, #837, #838, #861, #862, #867, #870, #871, #875, #880, #886, #890, #891, #896, #902
-- `p1`: #576, #597, #635, #686, #692, #697, #699, #700, #703, #706, #707, #708, #714, #715, #716, #717, #718, #720, #722, #725, #728, #762, #763, #773, #775, #780, #783, #784, #785, #786, #787, #788, #793, #798, #799, #812, #813, #815, #828, #836, #839, #840, #841, #844, #845, #846, #847, #848, #850, #851, #852, #859, #863, #864, #865, #866, #868, #872, #873, #874, #876, #877, #878, #879, #881, #882, #883, #885, #887, #888, #889, #892, #893, #894, #895, #897, #898, #899, #900, #901, #953, #1059, #1060
-- `p2`: #585, #701, #702, #719, #721, #727, #729, #774, #776, #777, #778, #779, #781, #789, #790, #791, #792, #797, #803, #809, #810, #817, #822, #823, #824, #825, #826, #827, #829, #830, #842, #843, #849, #853, #857, #858, #869, #884, #1119, #1120, #1137, #1140, #1154
-- `p3`: #595, #599, #623
-- `p4`: #527, #529, #571, #1130, #1132, #1133, #1134, #1144, #1147, #1149, #1150, #1152
-- `p5`: #531, #562, #572
-- no priority: #499, #505, #516, #521, #528, #563, #573, #626, #630, #634, #639, #645, #646, #647, #648, #651, #652, #653, #654, #655, #658, #659, #660, #661, #664, #665, #666, #674, #675, #682, #683, #903, #907, #909, #911, #915, #920, #921, #922, #927, #931, #932, #933, #934, #935, #936, #937, #938, #939, #940, #941, #942, #943, #944, #945, #946, #948, #949, #950, #951, #952, #954, #955, #956, #957, #958, #959, #960, #962, #965, #966, #967, #968, #970, #971, #972, #974, #975, #976, #977, #978, #979, #980, #981, #982, #983, #984, #985, #986, #987, #988, #989, #990, #992, #993, #994, #995, #996, #997, #998, #1006, #1007, #1008, #1009, #1011, #1012, #1013, #1014, #1015, #1018, #1019, #1020, #1021, #1022, #1023, #1025, #1026, #1027, #1029, #1030, #1031, #1032, #1033, #1034, #1035, #1036, #1037, #1038, #1039, #1040, #1041, #1043, #1044, #1046, #1047, #1048, #1049, #1050, #1051, #1052, #1053, #1056, #1057, #1058, #1061, #1063, #1064, #1086, #1087, #1104, #1121, #1122, #1123, #1124, #1125, #1126, #1127, #1139, #1185
-
-### Open issues by tag
-
-- `feature`: #499, #515, #516, #521, #531, #585, #626, #646, #647, #648, #675, #682, #683, #697, #699, #700, #907, #931, #932, #933, #934, #935, #936, #937, #938, #939, #940, #941, #942, #943, #944, #945, #946, #948, #949, #950, #951, #952, #954, #955, #956, #957, #958, #959, #960, #962, #965, #966, #967, #968, #970, #971, #972, #974, #975, #976, #977, #978, #979, #980, #981, #982, #983, #984, #985, #986, #987, #988, #989, #990, #992, #993, #994, #995, #996, #997, #998, #1007, #1008, #1009, #1011, #1012, #1013, #1014, #1015, #1018, #1019, #1020, #1021, #1022, #1023, #1025, #1026, #1027, #1029, #1030, #1031, #1032, #1033, #1034, #1035, #1036, #1037, #1038, #1039, #1040, #1041, #1043, #1044, #1046, #1047, #1048, #1049, #1050, #1051, #1052, #1053, #1056, #1057, #1058, #1059, #1060, #1061, #1063, #1064, #1130, #1134, #1139, #1140, #1154
-- `low`: #634, #639, #645, #647, #648, #651, #653, #664, #665, #666, #674, #675, #682, #683, #907, #909, #915, #921, #927, #931, #932, #933, #934, #935, #936, #937, #938, #939, #940, #941, #942, #943, #944, #945, #946, #948, #949, #950, #951, #952, #954, #955, #956, #957, #958, #959, #960, #962, #965, #966, #967, #968, #970, #971, #972, #974, #975, #976, #977, #978, #979, #980, #981, #982, #983, #984, #985, #986, #987, #988, #989, #990, #992, #993, #994, #995, #996, #997, #998, #1007, #1008, #1009, #1011, #1012, #1013, #1014, #1015, #1018, #1019, #1020, #1021, #1022, #1023, #1025, #1026, #1027, #1029, #1030, #1031, #1032, #1033, #1034, #1035, #1036, #1037, #1038, #1039, #1040, #1041, #1043, #1046, #1047, #1048, #1049, #1050, #1051, #1052, #1053, #1056, #1057, #1058, #1061, #1063, #1064
-- `parked`: #499, #505, #516, #521, #528, #648, #675, #682, #683, #931, #932, #933, #934, #935, #936, #937, #938, #939, #940, #941, #942, #943, #944, #945, #946, #948, #949, #950, #951, #952, #954, #955, #956, #957, #958, #959, #960, #962, #965, #966, #967, #968, #970, #971, #972, #974, #975, #976, #977, #978, #979, #980, #981, #982, #983, #984, #985, #986, #987, #988, #989, #990, #992, #993, #994, #995, #996, #997, #998, #1007, #1008, #1009, #1011, #1012, #1013, #1014, #1015, #1018, #1019, #1020, #1021, #1022, #1023, #1025, #1026, #1027, #1029, #1030, #1031, #1032, #1033, #1034, #1035, #1036, #1037, #1038, #1039, #1040, #1041, #1043, #1046, #1047, #1048, #1049, #1050, #1051, #1052, #1053, #1056, #1057, #1058, #1059, #1060, #1061, #1063, #1064
-- `inspired`: #686, #697, #699, #700, #701, #702, #703, #845, #846, #847, #848, #849, #850, #851, #852, #853, #857, #858, #859, #931, #932, #933, #934, #935, #936, #937, #938, #939, #940, #941, #942, #943, #944, #945, #946, #948, #949, #950, #951, #952, #954, #955, #956, #957, #958, #959, #960, #962, #965, #966, #967, #968, #970, #971, #972, #974, #975, #976, #977, #978, #979, #980, #981, #982, #983, #984, #985, #986, #987, #988, #989, #990, #992, #993, #994, #995, #996, #997, #998, #1059, #1060, #1061, #1063, #1064
-- `p1`: #576, #597, #635, #686, #692, #697, #699, #700, #703, #706, #707, #708, #714, #715, #716, #717, #718, #720, #722, #725, #728, #762, #763, #773, #775, #780, #783, #784, #785, #786, #787, #788, #793, #798, #799, #812, #813, #815, #828, #836, #839, #840, #841, #844, #845, #846, #847, #848, #850, #851, #852, #859, #863, #864, #865, #866, #868, #872, #873, #874, #876, #877, #878, #879, #881, #882, #883, #885, #887, #888, #889, #892, #893, #894, #895, #897, #898, #899, #900, #901, #953, #1059, #1060
-- `p2`: #585, #701, #702, #719, #721, #727, #729, #774, #776, #777, #778, #779, #781, #789, #790, #791, #792, #797, #803, #809, #810, #817, #822, #823, #824, #825, #826, #827, #829, #830, #842, #843, #849, #853, #857, #858, #869, #884, #1119, #1120, #1137, #1140, #1154
-- `p0`: #515, #530, #552, #556, #559, #560, #561, #565, #567, #589, #604, #684, #685, #687, #688, #689, #690, #704, #705, #709, #711, #712, #713, #782, #834, #837, #838, #861, #862, #867, #870, #871, #875, #880, #886, #890, #891, #896, #902
-- `performance`: #626, #630, #635, #639, #651, #652, #653, #664, #665, #666, #674, #701, #909, #911, #927, #1006, #1007, #1008, #1011, #1012, #1013, #1014, #1015, #1018, #1019, #1020, #1021, #1023, #1025, #1026, #1030, #1040, #1043, #1048, #1127, #1133
-- `tooling`: #707, #714, #716, #725, #727, #762, #763, #792, #798, #799, #803, #809, #815, #841, #848, #853, #873, #1022, #1029, #1031, #1033, #1038, #1039, #1044, #1047, #1049, #1051, #1052, #1053, #1056, #1057, #1058, #1130, #1134, #1152
-- `epic`: #515, #530, #531, #626, #648, #675, #684, #685, #686, #704, #705, #706, #707, #708, #834, #836, #837, #838, #839, #840, #841, #842, #843, #844, #859, #896, #897, #898, #899, #900, #902, #1139
-- `domain`: #870, #871, #872, #873, #874, #875, #876, #877, #878, #879, #880, #881, #882, #883, #884, #885, #886, #887, #888, #889, #890, #891, #892, #893, #894, #895, #896, #897, #898, #899, #900
-- `language`: #704, #706, #709, #715, #717, #718, #719, #722, #773, #774, #775, #776, #777, #778, #780, #781, #793, #836, #846, #847, #850, #893, #953, #1119, #1140, #1154
-- `later`: #875, #876, #877, #878, #879, #880, #881, #882, #883, #884, #885, #886, #887, #888, #889, #890, #891, #892, #893, #894, #895, #897, #898, #899, #900
-- `runtime`: #705, #711, #712, #713, #720, #721, #779, #782, #783, #784, #785, #786, #829, #837, #845, #849, #858, #1120, #1126, #1127, #1132, #1133, #1137, #1149
-- `gap`: #704, #705, #706, #707, #708, #709, #711, #712, #713, #714, #715, #716, #717, #718, #719, #720, #721, #722, #725, #727, #728, #729
-- `platform`: #708, #728, #729, #826, #828, #829, #830, #844, #886, #887, #907, #909, #915, #920, #921, #922, #927, #1027, #1032, #1034, #1041, #1086
-- `security`: #595, #599, #623, #790, #817, #848, #857, #870, #871, #872, #876, #877, #878, #880, #883, #892, #894, #1120, #1144, #1150
-- `documentation`: #530, #597, #688, #689, #690, #692, #702, #703, #774, #799, #810, #895, #953, #1044, #1144, #1147, #1152, #1185
-- `testing`: #699, #700, #779, #786, #787, #793, #797, #827, #840, #851, #852, #872, #921, #922, #1137, #1149
-- `library`: #778, #788, #791, #810, #812, #813, #815, #817, #822, #842, #881, #882, #884, #1139, #1150
-- `needs-human`: #861, #863, #864, #866, #867, #873, #890, #894, #896, #897, #898, #899, #900, #903
-- `vision`: #861, #862, #863, #864, #865, #866, #867, #868, #869, #901, #902, #903, #1139
-- `p4`: #527, #529, #571, #1130, #1132, #1133, #1134, #1144, #1147, #1149, #1150, #1152
-- `web`: #787, #788, #789, #790, #791, #838, #875, #876, #877, #878, #879
-- `bug`: #576, #589, #597, #604, #687, #915, #920, #1086, #1132, #1137
-- `adoption`: #861, #865, #866, #867, #869, #901, #902, #903, #1147
-- `dogfood`: #576, #585, #589, #595, #597, #599, #604, #623, #635
-- `gui`: #531, #803, #823, #824, #825, #826, #827, #843
-- `active`: #870, #871, #872, #873, #874, #896
-- `credibility`: #684, #687, #688, #689, #692
-- `honesty`: #762, #763, #834, #891
-- `soundness`: #822, #1119, #1120, #1126
-- `p3`: #595, #599, #623
-- `p5`: #531, #562, #572
-- `epistemic`: #685, #690
-- `not-language`: #563, #573
-- `packages`: #792, #839
-- `domains`: #521
-- `high`: #920
-- `policy`: #530
-- `quantum`: #516
-- `question`: #634

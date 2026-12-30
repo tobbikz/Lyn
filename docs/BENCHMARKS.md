@@ -27,7 +27,12 @@ LYN_MEMO remembers the last answers of a small function that only computes and c
 | ![Program 29](art/speed-29.png) | ![Program 30](art/speed-30.png) |
 | ![Program 31](art/speed-31.png) | ![Program 32](art/speed-32.png) |
 | ![Program 33](art/speed-33.png) | ![Program 34](art/speed-34.png) |
-| ![Program 35](art/speed-35.png) | |
+
+<table>
+<tr>
+<td colspan="2"><img src="art/speed-35.png" alt="Program 35" width="100%"></td>
+</tr>
+</table>
 
 ## Details
 
