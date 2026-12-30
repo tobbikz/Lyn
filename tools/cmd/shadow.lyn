@@ -32,8 +32,10 @@ f/main()>U/io,fs,ffi{
     i=i+2
   }
   ?len(a)-i<2{r=sys.fail("shadow: [-t MS] [-i INPUT] [-o DIFFS] [-k WORD].. OLD NEW [ARG..]")}
-  oldp:=path_full(get(a,i))
-  newp:=path_full(get(a,i+1))
+  olds:=get(a,i)
+  news:=get(a,i+1)
+  oldp:=path_full(olds)
+  newp:=path_full(news)
   more:=[]
   j:=i+2
   @j<len(a){
@@ -77,8 +79,8 @@ f/main()>U/io,fs,ffi{
     }
   }
   t0:=now_ms()
-  w:=write_file(sys.below(box,"oldp"),oldp)
-  w=write_file(sys.below(box,"newp"),newp)
+  w:=write_file(sys.below(box,"oldp"),olds)
+  w=write_file(sys.below(box,"newp"),news)
   w=write_file(sys.below(box,"copy"),copy)
   w=write_file(sys.below(box,"diffs"),diffs)
   w=write_file(sys.below(box,"limit"),str_int(limit))
@@ -521,9 +523,21 @@ f/homes(s:S)>S{
   }
   ^t
 }
+f/listed_key(n:S)>B{
+  ^source.has(["password","passwd","pass","token","secret","name","address","phone","email","mail","key","auth","credential","ssn","pin","pwd"],n)
+}
 f/sens(name:S)>B{
   n:=str_lower(name)
-  ^source.has(["password","passwd","pass","token","secret","name","address","phone","email","mail","key","auth","credential","ssn","pin","pwd"],n)
+  ?listed_key(n){^true}
+  %sep~["_","-","."]{
+    %p~str_split(n,sep){
+      ?p!="" and listed_key(p){^true}
+    }
+  }
+  %w~["password","passwd","token","secret","address","phone","email","credential"]{
+    ?str_len(n)>str_len(w) and str_slice(n,str_len(n)-str_len(w),str_len(n))==w{^true}
+  }
+  ^false
 }
 f/secrets(s:S)>S{
   t:=s

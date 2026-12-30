@@ -18,7 +18,8 @@ f/main()>U/io,fs,ffi{
   }
   ?len(a)<1{r=sys.fail("witness: FILE [FN]  or  witness --approve FILE FN --author NAME [--agent] TEST..")}
   ?str_find(get(a,0),"--")==0{r=sys.fail(str_concat("witness: what is ",get(a,0)))}
-  file:=path_full(get(a,0))
+  shown:=get(a,0)
+  file:=path_full(shown)
   ?sys.there(file)==false{r=sys.fail(str_concat("witness: there is no ",file))}
   text:=read_file(file)
   fns:=source.functions(text)
@@ -27,13 +28,13 @@ f/main()>U/io,fs,ffi{
     ?str_find(get(a,1),"--")==0{r=sys.fail(str_concat("witness: what is ",get(a,1)))}
     f:=source.find(fns,get(a,1))
     ?f==""{r=sys.fail(str_join(["witness: there is no function ",get(a,1)," in ",file],""))}
-    ok:=show(file,text,f,book)
+    ok:=show(file,text,f,book,shown)
     ?ok==false{exit(1)}
     exit(0)
   }
   valid:=0
   %f~fns{
-    ok:=show(file,text,f,book)
+    ok:=show(file,text,f,book,shown)
     ?ok{valid=valid+1}
   }
   r=sys.line(str_join([str_int(valid)," of ",str_int(len(fns))," functions have a valid approval"],""))
@@ -149,16 +150,16 @@ f/malformed(l:S)>B{
   ?str_contains(l,"\n"){^true}
   ^false
 }
-f/show(file:S,text:S,f:S,book:S)>B/io,fs{
+f/show(file:S,text:S,f:S,book:S,shown:S)>B/io,fs{
   r:=0
   name:=source.fn_name(f)
   now:=hash_of(text,f)
   called:=called_hash(file,text,name)
   parts:=dep_parts(file,text,name)
-  r=sys.line(str_join([name," (",file,":",str_int(source.fn_first(f)),"), hash ",short(now)],""))
+  r=sys.line(str_join([name," (",shown,":",str_int(source.fn_first(f)),"), hash ",short(now)],""))
   es:=entries(as_path(book),name)
   ?len(es)==0{
-    r=sys.line(str_join(["  no witnesses: lyn witness --approve ",file," ",name," --author NAME TEST.."],""))
+    r=sys.line(str_join(["  no witnesses: lyn witness --approve ",shown," ",name," --author NAME TEST.."],""))
     ^false
   }
   p0:=str_split(get(es,0),"\t")
@@ -208,7 +209,8 @@ f/show(file:S,text:S,f:S,book:S)>B/io,fs{
 f/approve(a:L[S])>U/io,fs,ffi{
   r:=0
   ?len(a)<2{r=sys.fail("witness: --approve FILE FN --author NAME [--agent] TEST..")}
-  file:=as_path(path_full(get(a,0)))
+  shown:=get(a,0)
+  file:=as_path(path_full(shown))
   name:=get(a,1)
   author:=""
   kind:="person"
@@ -278,7 +280,7 @@ f/approve(a:L[S])>U/io,fs,ffi{
   ?sys.there(book){%l~str_split(read_file(book),"\n"){?l!="" and str_find(l,str_concat(name,"\t"))!=0{rest=push(rest,l)}}}
   %x~kept{rest=push(rest,x)}
   w:=write_file(book,str_concat(str_join(rest,"\n"),"\n"))
-  r=sys.line(str_join(["kept in ",book,": ",name," with hash ",short(now),", by ",author," (",kind,", declared), ",str_int(len(kept))," witnesses"],""))
+  r=sys.line(str_join(["kept in ",str_concat(shown,".witness"),": ",name," with hash ",short(now),", by ",author," (",kind,", declared), ",str_int(len(kept))," witnesses"],""))
 }
 /// lyn qa: every // expect: line is one printed line, in order; exit 0
 f/passed(tt:S,got:L[S])>B{

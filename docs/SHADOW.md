@@ -22,7 +22,7 @@ A run of `old.lyn` that prints `total 15` and of `new.lyn` that prints `total 16
 $ lyn shadow old.lyn new.lyn
 total 15
 $ cat new.shadow
-run at 1798649491249 ms: /tmp/lync/old/s1116/docsnow/old.lyn acted (2 ms); /tmp/lync/old/s1116/docsnow/new.lyn in the shadow (16 ms)
+run at 1798649966610 ms: old.lyn acted (2 ms); new.lyn in the shadow (13 ms)
   line 1: old total 15 / new total 16
   the new one wanted, and did not: write_file out2.txt (1 bytes) (main:4)
 ```
@@ -67,7 +67,7 @@ or cannot start, the differences say `the new one was not run`, and the old one 
 
 Each line kept goes through `hide`: e-mail addresses, also with letters past ASCII, become `[e-mail]`; IPv4 and IPv6 addresses
 become `[ip]`; phones and numbers of 8 digits or more, also with spaces or `-` between them, become `[number]`; `key=value` and
-JSON fields whose names look sensitive (`password`, `token`, `secret`, ..) become `[hidden]`. A sensitive `key=value` is hidden
+JSON fields whose names look sensitive (`password`, `token`, `secret`, ..) become `[hidden]`. A key is sensitive when it is a listed name, when a piece split on `_`, `-` or `.` is a listed name, and when the name ends with a longer listed secret such as `password`, `passwd`, `token` or `secret`. A short piece such as `key` is not treated as a suffix of an unrelated word: `monkey=1` stays visible. A sensitive `key=value` is hidden
 wherever it sits on the line, also after an e-mail or another word. Long tokens and keys (`sk-..`,
 `AKIA..`, and words of 20 letters or more) become `[token]`; `/home/NAME` and `/Users/NAME` of any user become `[home]`; the name
 of the user becomes `[user]`; and each word given with `-k` becomes `[hidden]`. Names of people are not recognized by themselves:

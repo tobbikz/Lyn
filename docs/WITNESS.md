@@ -8,9 +8,9 @@ The sample of `tests/cmd/witness_one.lyn` printed:
 ```
 $ lyn witness --approve calc.lyn total --author Ana total_test.lyn
 total_test.lyn: it passed, and ran total
-kept in /tmp/lync/old/s1116/docsnow/calc.lyn.witness: total with hash 2403ebd3d80b, by Ana (person, declared), 1 witnesses
+kept in calc.lyn.witness: total with hash 2403ebd3d80b, by Ana (person, declared), 1 witnesses
 $ lyn witness calc.lyn total
-total (/tmp/lync/old/s1116/docsnow/calc.lyn:3), hash 2403ebd3d80b
+total (calc.lyn:3), hash 2403ebd3d80b
   author: Ana, a person (declared, not proved: there is no signature)
   approved: total_test.lyn passed and ran it, 0 days ago, with this hash
   approval: valid
