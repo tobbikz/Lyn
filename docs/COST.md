@@ -38,7 +38,11 @@ A branch `?n>0{ %i~range(0,4){...} }` printed `known: trips 0` and `guess: trips
 
 ## The error of the estimate
 
-`tests/cmd/cost_one.lyn` runs eight programs that count their own trips and bytes, then compares those counts with `lyn cost`. The same test then runs three programs with a branch, a data-dependent loop and a growing list, and compares the guessed memory and time with `lyn prof`. On this tree the known programs had trip error 0 and byte error 0. The realistic programs are below. The published error of those three is memory 1863175 bytes and time 0.44 ms: the estimate of allocations is not the allocator of the run, and a loop whose bound is `len(args())` stays unknown. Time error is the sum of the absolute differences of the guessed 1 ms and the wall times 0.90 ms, 1.10 ms and 0.76 ms.
+`tests/cmd/cost_one.lyn` runs eight programs that count their own trips and bytes, then compares those counts with `lyn cost`. The same test then runs three programs with a branch, a data-dependent loop and a growing list, measures guessed memory, allocated KB, guessed time and wall against `lyn prof`, and fails unless this page contains the guessed memory, the allocated KB, the guessed time and the published error. On this tree the known programs had trip error 0 and byte error 0. The realistic programs are below.
+
+published error: memory 1863174 bytes, time 1.19 ms
+
+The memory error is the sum of the absolute differences between the guessed bytes and the allocated column of `lyn prof`, converted at 1024 bytes per KB. The time error is the sum of the absolute differences between the guessed milliseconds and the wall times in the table. The wall times are of that one `lyn prof` run. The estimate of allocations is not the allocator of the run, and a loop whose bound is `len(args())` stays unknown.
 
 | program | estimated trips / run | estimated bytes / run |
 |---|---|---|
@@ -53,11 +57,11 @@ A branch `?n>0{ %i~range(0,4){...} }` printed `known: trips 0` and `guess: trips
 
 | program | cost memory | lyn prof allocated | cost time | lyn prof wall |
 |---|---|---|---|---|
-| r1.lyn a branch, a loop of 200000 and a 16000-byte read | 1616016 bytes | 15.7 KB | 1 ms | 0.90 ms |
-| r2.lyn `@i<n` with `n` from `len(args())` | 0 bytes (at least) | 0.1 KB | 1 ms | 1.10 ms |
-| r3.lyn a list grown with 20000 `push` | 480016 bytes | 211.8 KB | 1 ms | 0.76 ms |
+| r1.lyn a branch, a loop of 200000 and a 16000-byte read | 1616016 bytes | 15.7 KB | 1 ms | 0.55 ms |
+| r2.lyn `@i<n` with `n` from `len(args())` | 0 bytes | 0.1 KB | 1 ms | 0.45 ms |
+| r3.lyn a list grown with 20000 `push` | 480016 bytes | 211.8 KB | 1 ms | 0.81 ms |
 
-Time stays a guess. The test checks this table. It does not treat a timing difference as a trip or byte error of the eight known programs.
+Time stays a guess. The test matches guessed memory, allocated KB and guessed time with the live run, and the published error with the live memory error and with the time error of this table. The test measures the live wall of each program. The page records the wall of one `lyn prof` run. A timing difference stays separate from the trip and byte error of the eight known programs.
 
 ## What it does not see
 

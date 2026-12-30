@@ -68,16 +68,21 @@ f/note(st:L[S],line:I,why:S)>L[S]{
   ^push(out,str_join(["line ",str_int(line),": ",why],""))
 }
 f/time_of(trips:I,bytes:I)>I/io{
-  n:=20000
+  n:=100000
   dt:=0
   s:=0
+  xs:=[1]
   @dt<5 and n<20000000{
     t0:=now_ms()
     s=0
-    %i~range(0,n){s=s+i}
+    i:=0
+    @i<n{
+      s=s+get(xs,0)
+      i=i+1
+    }
     dt=now_ms()-t0
     ?s<0{dt=dt+1}
-    ?dt<5{n=n*4}
+    ?dt<5{n=n*2}
   }
   ?dt<1{dt=1}
   ms:=trips*dt/n+bytes/100000
