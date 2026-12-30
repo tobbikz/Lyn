@@ -10,7 +10,7 @@
 // Start and Install sat on the README. They belong in docs/start/README.md, and the glossary points there.
 // #1167: the syntax table sat on the README. It belongs on docs/SYNTAX.md, which the glossary already links.
 // The compile diagram sat on the README. It belongs on docs/core/README.md, which already says what runs.
-// The start page carried a long Install. It has one short section for Linux, one for Windows, and macOS as planned.
+// #1169: the start page carried a long Install. It has one short section for Linux, one for Windows, and macOS as planned.
 // Compile & run and Layout sat on the README. They belong on docs/core/README.md.
 m/readme_opening
 i/proc
