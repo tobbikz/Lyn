@@ -1,0 +1,129 @@
+m/explain
+i/sys
+i/know
+/// explain CODE                 cause, a bad example and a good one of that error. lyn explain --list names every code
+f/codes()>L[S]{
+  out:=[]
+  %row~know.errors(){out=push(out,get(row,0))}
+  ^out
+}
+f/has(xs:L[S],x:S)>B{
+  %y~xs{?y==x{^true}}
+  ^false
+}
+f/many(n:I)>S{
+  s:="m/a\nf/g()>I{\n"
+  i:=0
+  @i<n{
+    s=str_concat(s,str_join(["  a",str_int(i),":=1\n"],""))
+    i=i+1
+  }
+  ^str_concat(s,"  ^1\n}\nf/main()>U/io{print(g())}\n")
+}
+f/captured(n:I,depth:I)>S{
+  s:="m/a\nf/g(k:I)>I{\n"
+  sum:="0"
+  i:=0
+  @i<n{
+    s=str_concat(s,str_join(["  a",str_int(i),":=",str_int(i),"\n"],""))
+    sum=str_concat(sum,str_concat("+a",str_int(i)))
+    i=i+1
+  }
+  ^str_concat(s,str_join(["  h:=|x|x+",sum,"\n  ?k==0{^h(0)}\n  ^g(k-1)\n}\nf/main()>U/io{\n  recursion_limit(400000)\n  print(g(",str_int(depth),")>0)\n}\n"],""))
+}
+/// [cause, bad, good, how] how is c --check, r run, s --safe-check, harness, alone
+.f/page(c:S)>L[S]{
+  ?c=="E300"{^["there is no function of that name","m/a\nf/main()>U/io{\n  nope()\n}\n","m/a\nf/main()>U/io{\n  print(1)\n}\n","c"]}
+  ?c=="E301"{^["a change of xc needs /xc","m/a\nf/main()>U/io{graft_set(\"a\",\"b\")}\n","m/a\nf/main()>U/io,xc{graft_set(\"a\",\"b\")}\n","c"]}
+  ?c=="E303"{^["the call has another number of arguments","m/a\nf/main()>U/io{\n  print(str_int(1,2))\n}\n","m/a\nf/main()>U/io{\n  print(str_int(1))\n}\n","c"]}
+  ?c=="E304"{^["break or continue is outside of a loop","m/a\nf/main()>U/io{\n  break\n}\n","m/a\nf/main()>U/io{\n  @true{break}\n}\n","c"]}
+  ?c=="E305"{^["the record has no such field or method","m/a\nr/P{x:I}\nf/main()>U/io{p:=P{x:1} print(p.z)}\n","m/a\nr/P{x:I}\nf/main()>U/io{p:=P{x:1} print(p.x)}\n","c"]}
+  ?c=="E306"{^["the record is made without one of its fields","m/a\nr/P{x:I}\nf/main()>U/io{p:=P{} print(p.x)}\n","m/a\nr/P{x:I}\nf/main()>U/io{p:=P{x:1} print(p.x)}\n","c"]}
+  ?c=="E307"{^["the record is made with one field twice","m/a\nr/P{x:I}\nf/main()>U/io{p:=P{x:1 x:2} print(p.x)}\n","m/a\nr/P{x:I}\nf/main()>U/io{p:=P{x:1} print(p.x)}\n","c"]}
+  ?c=="E308"{^["the type is not declared, or Result and Option need their types","m/a\nf/g(x:Zapato)>I{^1}\nf/main()>U/io{}\n","m/a\nf/g(x:I)>I{^x}\nf/main()>U/io{print(g(1))}\n","c"]}
+  ?c=="E309"{^["the field gets a value of another type","m/a\nr/P{x:I}\nf/main()>U/io{p:=P{x:\"a\"} print(p.x)}\n","m/a\nr/P{x:I}\nf/main()>U/io{p:=P{x:1} print(p.x)}\n","c"]}
+  ?c=="E310"{^["the list, the map or the record is of another type than the one asked for","m/a\nf/g(x:L[I])>I{^1}\nf/main()>U/io{print(g([\"a\"]))}\n","m/a\nf/g(x:L[I])>I{^1}\nf/main()>U/io{print(g([1]))}\n","c"]}
+  ?c=="E311"{^["a name has no value, or the function does not declare an effect that a call needs","m/a\nf/main()>U/io{\n  print(y)\n}\n","m/a\nf/main()>U/io{\n  y:=1 print(y)\n}\n","c"]}
+  ?c=="E312"{^["the function gives a value of another type than the one it says","m/a\nf/g()>I{x:=json_parse(\"\\\"a\\\"\") ^x}\nf/main()>U/io{print(g())}\n","m/a\nf/g()>I{^1}\nf/main()>U/io{print(g())}\n","r"]}
+  ?c=="E313"{^["the function can end without giving the value it says","m/a\nf/g(n:I)>I{?n>1{^1}}\nf/main()>U/io{print(g(2))}\n","m/a\nf/g(n:I)>I{?n>1{^1} ^0}\nf/main()>U/io{print(g(2))}\n","c"]}
+  ?c=="E314"{^["the function is not .f/, so another module cannot call it","m/a\ni/other\nf/main()>U/io{print(other.hidden())}\n","m/a\ni/other\nf/main()>U/io{print(other.shown())}\n","c"]}
+  ?c=="E315"{^["two functions, types, parameters or fields have the same name","m/a\nf/g()>I{^1}\nf/g()>I{^2}\nf/main()>U/io{}\n","m/a\nf/g()>I{^1}\nf/main()>U/io{print(g())}\n","c"]}
+  ?c=="E317"{^["a written number is too big for an F","m/a\nf/half(x:F)>F{^x*0.5}\nf/main()>U/io{print(half(9007199254740993))}\n","m/a\nf/half(x:F)>F{^x*0.5}\nf/main()>U/io{print(half(4))}\n","c"]}
+  ?c=="E318"{^["an F and an I meet, and the I is not a number that is written","m/a\nf/main()>U/io{\n  n:=2 print(n*1.5)\n}\n","m/a\nf/main()>U/io{\n  n:=2 print(to_float(n)*1.5)\n}\n","c"]}
+  ?c=="E319"{^["a function of the language got something it does not take","m/a\nf/main()>U/io{\n  print(str_len(5))\n}\n","m/a\nf/main()>U/io{\n  print(str_len(\"a\"))\n}\n","c"]}
+  ?c=="E320"{^["a sum or the like got what is no number","m/a\nf/main()>U/io{\n  print(\"a\"*2)\n}\n","m/a\nf/main()>U/io{\n  print(2*2)\n}\n","c"]}
+  ?c=="E321"{^["a condition, an order or == got what it does not compare","m/a\nf/main()>U/io{\n  ?1{print(1)}\n}\n","m/a\nf/main()>U/io{\n  ?1==1{print(1)}\n}\n","c"]}
+  ?c=="E322"{^["the effect is not one that Lyn has","m/a\nf/g()>I/zapato{^1}\nf/main()>U/io{}\n","m/a\nf/g()>I{^1}\nf/main()>U/io{print(g())}\n","c"]}
+  ?c=="E323"{^["the written number does not fit in an I","m/a\nf/main()>U/io{\n  print(9223372036854775808)\n}\n","m/a\nf/main()>U/io{\n  print(1)\n}\n","c"]}
+  ?c=="E324"{^["something goes more than 20000 deep","m/a\nf/main()>U/io{\n  a:=[]\n  b:=[]\n  %k~range(0,21000){a=[a] b=[b]}\n  print(a==b)\n}\n","m/a\nf/main()>U/io{\n  print([1]==[1])\n}\n","r"]}
+  ?c=="E325"{^["the variable gets another type than the one it was made with","m/a\nf/main()>U/io{\n  x:=1 x=\"s\"\n}\n","m/a\nf/main()>U/io{\n  x:=1 x=2 print(x)\n}\n","c"]}
+  ?c=="E326"{^["two modules of the program have the same name","m/a\ni/other\ni/two\nf/main()>U/io{}\n","m/a\ni/other\nf/main()>U/io{print(other.shown())}\n","c"]}
+  ?c=="E327"{^["the match has no case for something that can come","m/a\nf/main()>U/io{o:=Some(1) #o{Some(v)>{print(v)}}}\n","m/a\nf/main()>U/io{o:=Some(1) #o{Some(v)>{print(v)} None>{print(0)}}}\n","c"]}
+  ?c=="E328"{^["the case is not one of that type","m/a\nf/main()>U/io{#Some(1){Ok(v)>{print(v)} _>{print(0)}}}\n","m/a\nf/main()>U/io{#Some(1){Some(v)>{print(v)} None>{print(0)}}}\n","c"]}
+  ?c=="E329"{^["? or or_else needs an Option or a Result, and ? needs the function to say so","m/a\nf/main()>U/io{\n  print(1?)\n}\n","m/a\nf/main()>U/io{\n  print(1)\n}\n","c"]}
+  ?c=="E330"{^["the name is kept for something that is not made yet","m/a\nf/main()>U/io{\n  estop_interrupt()\n}\n","m/a\nf/main()>U/io{\n  print(1)\n}\n","c"]}
+  ?c=="E331"{^["a program made with --alone was asked to run what is not Lyn","--eval /x/tools/markup.lyn html\n","m/a\nf/main()>U/io{print(1)}\n","alone"]}
+  ?c=="E332"{^["a Result or an Option is given and nobody looks at it","m/a\nf/re()>Result[I,S]{^Ok(1)}\nf/main()>U/io{re()}\n","m/a\nf/re()>Result[I,S]{^Ok(1)}\nf/main()>U/io{#re(){Ok(v)>{print(v)} Err(e)>{print(e)}}}\n","c"]}
+  ?c=="E333"{^["json_stringify cannot write a Result","m/a\nf/main()>U/io{print(json_stringify(Ok(1)))}\n","m/a\nf/main()>U/io{print(json_stringify(1))}\n","c"]}
+  ?c=="E334"{^["or_else needs both sides of one type","m/a\nf/main()>U/io{print(or_else(Some(1),\"a\"))}\n","m/a\nf/main()>U/io{print(or_else(Some(1),2))}\n","c"]}
+  ?c=="E340"{^["a text from outside gets to a path, SQL, a command or a page","m/a\nf/main()>U/io,fs{print(read_file(read_file(\"a\")))}\n","m/a\nf/ok(s:S)>V[S,path]{\n ?s==\"\"{^\"a\"}\n ^s\n}\nf/main()>U/io,fs{print(read_file(ok(\"a\")))}\n","c"]}
+  ?c=="E341"{^["the text was verified for another use","m/a\nf/ok(s:Tn[S])>V[S,path]{\n assert(str_contains(s,\"/\")==false)\n ^s\n}\nf/main()>U/io,fs{\n t:=read_file(\"a\")\n z:=sh_eval(ok(t))\n}\n","m/a\nf/ok(s:S)>V[S,path]{\n ?s==\"\"{^\"a\"}\n ^s\n}\nf/main()>U/io,fs{print(read_file(ok(\"a\")))}\n","c"]}
+  ?c=="E342"{^["the function says that it verifies, and it looks at nothing","m/a\nf/ok(s:S)>V[S,path]{^s}\nf/main()>U/io{print(\"a\")}\n","m/a\nf/ok(s:S)>V[S,path]{\n ?s==\"\"{^\"a\"}\n ^s\n}\nf/main()>U/io{print(\"a\")}\n","c"]}
+  ?c=="E343"{^["V does not say for what the text was looked at","m/a\nf/ok(s:V[S])>U/io{print(s)}\nf/main()>U/io{ok(taint(\"a\"))}\n","m/a\nf/ok(s:S)>U/io{print(s)}\nf/main()>U/io{ok(\"a\")}\n","c"]}
+  ?c=="E503"{^["a precondition or a postcondition did not hold","m/a\nf/g(n:I)>I@pre{n>0}{^n}\nf/main()>U/io{print(g(0))}\n","m/a\nf/g(n:I)>I@pre{n>0}{^n}\nf/main()>U/io{print(g(1))}\n","r"]}
+  ?c=="E504"{^["the fuel of the function is over","m/a\nf/g()>I@fuel{2}{i:=0 @i<9{i=i+1} ^i}\nf/main()>U/io{print(g())}\n","m/a\nf/g()>I@fuel{20}{^1}\nf/main()>U/io{print(g())}\n","r"]}
+  ?c=="E505"{^["the quota is over","m/a\nf/g()>I{^1}\nf/main()>U/io{quota_set(2) print(g()) print(g()) print(g())}\n","m/a\nf/main()>U/io{quota_set(100000) print(1)}\n","r"]}
+  ?c=="E506"{^["the recursion is deeper than the limit","m/a\nf/g(n:I)>I{^g(n+1)}\nf/main()>U/io{recursion_limit(3) print(g(0))}\n","m/a\nf/g(n:I)>I{?n==0{^0} ^g(n-1)}\nf/main()>U/io{print(g(2))}\n","r"]}
+  ?c=="E507"{^["there are too many live locals or the calls are too deep",captured(400,12000),"m/a\nf/g(n:I)>I{?n==0{^0} ^g(n-1)}\nf/main()>U/io{print(g(2))}\n","r"]}
+  ?c=="E508"{^["there is no more memory","m/a\nf/main()>U/io{a:=[] @true{a=push(a,a)} }\n","m/a\nf/main()>U/io{\n  print(1)\n}\n","m"]}
+  ?c=="E509"{^["entropy is over","m/a\nf/main()>U/io{entropy_set(0) print(random_int(0,1))}\n","m/a\nf/main()>U/io{entropy_set(100) print(random_int(0,1)>=0)}\n","r"]}
+  ?c=="E513"{^["the whole number does not fit","m/a\nf/main()>U/io{\n  print(9223372036854775807+1)\n}\n","m/a\nf/main()>U/io{\n  print(1+1)\n}\n","r"]}
+  ?c=="E514"{^["division by zero","m/a\nf/main()>U/io{\n  a:=0 print(5/a)\n}\n","m/a\nf/main()>U/io{\n  print(5/1)\n}\n","r"]}
+  ?c=="E515"{^["get is outside of the list","m/a\nf/main()>U/io{\n  print(get([1],4))\n}\n","m/a\nf/main()>U/io{\n  print(get([1],0))\n}\n","r"]}
+  ?c=="E516"{^["Lyn loads no library of somebody else","m/a\nf/main()>U/io,ffi{print(ffi_lib(\"libc.so.6\"))}\n","m/a\nf/main()>U/io,ffi{print(ffi_sym(0,\"getpid\")!=0)}\n","r"]}
+  ?c=="E517"{^["the value has the right type and cannot be","m/a\nf/main()>U/io{print(quota_set(0-1))}\n","m/a\nf/main()>U/io{print(quota_set(10))}\n","r"]}
+  ?c=="E518"{^["the function has more than 2000 variables, or no room for its code",many(2100),"m/a\nf/g()>I{^1}\nf/main()>U/io{print(g())}\n","c"]}
+  ?c=="E519"{^["the program that was started did not start or ended badly","m/a\nf/main()>U/io{print(sql_ask(\"select none\",[]))}\n","m/a\nf/main()>U/io{print(1)}\n","r"]}
+  ?c=="E540"{^["the wire is a lyn_intent, not prose","# hello\n","{\"li\":1,\"k\":\"ping\",\"c\":0,\"r\":\"\",\"b\":\"\",\"f\":0}\n","harness"]}
+  ?c=="E541"{^["Lyn has no other language inside it","m/a\nf/main()>U/io{\n  print(py_call(\"a\"))\n}\n","m/a\nf/main()>U/io{\n  print(1)\n}\n","r"]}
+  ?c=="E542"{^["the intent has no kind","{\"li\":1}\n","{\"li\":1,\"k\":\"ping\",\"c\":0,\"r\":\"\",\"b\":\"\",\"f\":0}\n","harness"]}
+  ?c=="E545"{^["there are more than 3 qubits","m/a\nf/main()>U/io{print(qalloc()) print(qalloc()) print(qalloc()) print(qalloc())}\n","m/a\nf/main()>U/io{print(qalloc())}\n","r"]}
+  ?c=="E546"{^["the qubit id is not one that is there","m/a\nf/main()>U/io{print(measure(9))}\n","m/a\nf/main()>U/io{q:=qalloc() print(measure(q)>=0)}\n","r"]}
+  ?c=="E547"{^["break_measure is on","m/a\nf/main()>U/io{q:=qalloc() quantum_break_measure(1) print(measure(q))}\n","m/a\nf/main()>U/io{q:=qalloc() print(measure(q)>=0)}\n","r"]}
+  ?c=="E560"{^["a secret must not go to what is public","m/a\nf/main()>U/io{label_ban(\"secret\",\"public\")}\n","m/a\nf/main()>U/io{label_ban(\"public\",\"public\") print(1)}\n","r"]}
+  ?c=="E561"{^["the macro has no proof","m/a\nf/main()>U/io{print(macro_activate(\"none\"))}\n","m/a\nf/main()>U/io{print(macro_register(\"n\",\"b\")) print(macro_activate(\"n\"))}\n","r"]}
+  ?c=="E570"{^["the variable gets a value twice in one block","m/a\nf/main()>U/io{\nx:=1\nx=2\nprint(x)\n}\n","m/a\nf/main()>U/io{\nx:=1\ny:=2\nprint(x+y)\n}\n","s"]}
+  ?c=="E571"{^["the value was moved and then used","m/a\nf/main()>U/io{\nx:=1\ny:=x\nprint(x)\n}\n","m/a\nf/main()>U/io{\nx:=1\ny:=x\nprint(y)\n}\n","s"]}
+  ?c=="E572"{^["the value is lent twice, or moved while it is lent","m/a\nf/main()>U/io{\nx:=1\ny:=loan(x)\nz:=loan(x)\nprint(x)\n}\n","m/a\nf/main()>U/io{\nx:=1\nprint(x)\n}\n","s"]}
+  ^[]
+}
+f/main()>U/io{
+  a:=args()
+  ?len(a)<1{
+    r:=sys.say("explain: CODE, or --list")
+    exit(2)
+  }
+  w:=get(a,0)
+  ?w=="--list"{
+    %c~codes(){print(c)}
+    exit(0)
+  }
+  ?str_find(w,"-")==0{
+    r:=sys.say(str_concat("explain: what is ",w))
+    exit(2)
+  }
+  ?len(a)>1{
+    r:=sys.say("explain: one CODE")
+    exit(2)
+  }
+  p:=page(w)
+  ?len(p)==0{
+    r:=sys.say(str_concat("explain: there is no page for ",w))
+    exit(1)
+  }
+  print(str_concat("cause: ",get(p,0)))
+  print("bad:")
+  print(get(p,1))
+  print("good:")
+  print(get(p,2))
+}

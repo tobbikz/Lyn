@@ -1,0 +1,146 @@
+m/check_json
+i/sys
+i/proc
+i/know
+/// lyn --check --json FILE runs this: the mistakes of --check as JSON. It does not open a file named --json.
+f/esc(s:S)>S{
+  out:=[]
+  i:=0
+  n:=str_len(s)
+  @i<n{
+    ch:=str_slice(s,i,i+1)
+    c:=str_code(s,i)/8
+    ?ch=="\\"{out=push(out,"\\\\")}
+    ?ch=="\""{out=push(out,"\\\"")}
+    ?c==10{out=push(out,"\\n")}
+    ?c==13{out=push(out,"\\r")}
+    ?c==9{out=push(out,"\\t")}
+    ?c<32 and c!=10 and c!=13 and c!=9{out=push(out,str_concat("\\u00",hex2(c)))}
+    ?c>=32 and ch!="\\" and ch!="\""{out=push(out,ch)}
+    i=i+1
+  }
+  ^str_join(out,"")
+}
+f/hex2(c:I)>S{
+  d:="0123456789abcdef"
+  ^str_concat(str_slice(d,c/16,c/16+1),str_slice(d,c-c/16*16,c-c/16*16+1))
+}
+f/fix_of(code:S)>S{
+  %row~know.errors(){?get(row,0)==code{^get(row,1)}}
+  ?code=="syntax"{^"the text cannot be read: put what the message asks for"}
+  ?code=="open"{^"give a file that is there"}
+  ^str_concat("see lyn explain ",code)
+}
+f/letters(s:S,upto:I)>I{
+  n:=0
+  i:=0
+  @i<upto and i<str_len(s){
+    n=n+1
+    i=i+1
+    @i<str_len(s) and str_code(s,i)/8>=128 and str_code(s,i)/8<192{i=i+1}
+  }
+  ^n
+}
+f/as_path(s:Tn[S])>V[S,path]{
+  assert(s!="")
+  ^s
+}
+f/col_of(path:S,line:I,msg:S)>I/io,fs{
+  ?path=="" or sys.there(path)==false{^1}
+  rows:=str_split(read_file(as_path(path)),"\n")
+  ?line<1 or line>len(rows){^1}
+  row:=str_replace(get(rows,line-1),"\r","")
+  name:=""
+  a:=str_find(msg,"`")
+  ?a>=0{
+    b:=str_find(str_slice(msg,a+1,str_len(msg)),"`")
+    ?b>=0{name=str_slice(msg,a+1,a+1+b)}
+  }
+  ?name==""{
+    u:=str_find(msg,"unbound ")
+    ?u>=0{
+      rest:=str_slice(msg,u+8,str_len(msg))
+      sp:=str_find(rest," ")
+      ?sp<0{name=rest}:{name=str_slice(rest,0,sp)}
+    }
+  }
+  ?name==""{
+    w:=str_split(str_trim(msg)," ")
+    ?len(w)>0{name=get(w,len(w)-1)}
+  }
+  ?name==""{^1}
+  at:=str_find(row,name)
+  ?at<0{^1}
+  ^letters(row,at)+1
+}
+f/num(s:S)>I{
+  n:=0
+  #sys.int(s){Some(v)>{n=v} None>{n=0}}
+  ^n
+}
+f/one(code:S,file:S,line:I,col:I,msg:S)>S{
+  ^str_join(["{\"code\":\"",esc(code),"\",\"file\":\"",esc(file),"\",\"line\":",str_int(line),",\"column\":",str_int(col),",\"message\":\"",esc(msg),"\",\"fix\":\"",esc(fix_of(code)),"\"}"],"")
+}
+f/main()>U/io,fs{
+  a:=args()
+  ?len(a)<1{
+    r:=sys.say("check_json: FILE")
+    exit(2)
+  }
+  file:=get(a,0)
+  me:=sys.full("/proc/self/exe")
+  got:=proc.run([me,"--check",file],[],"",30000)
+  said:=get(got,1)
+  ?get(got,0)=="0"{
+    print("[]")
+    exit(0)
+  }
+  items:=[]
+  %raw~str_split(said,"\n"){
+    line:=str_trim(str_replace(raw,"\r",""))
+    ?line==""{continue}
+    ?str_find(line,"  ")==0{continue}
+    ?str_contains(line," mistakes") and str_find(line,"lyn: ")==0{continue}
+    ?str_find(line,"lyn: line ")==0{
+      rest:=str_slice(line,10,str_len(line))
+      ln:=num(get(str_split(rest,","),0))
+      col:=1
+      k:=str_find(rest,"column ")
+      ?k>=0{col=num(get(str_split(str_slice(rest,k+7,str_len(rest)),":"),0))}
+      msg:=rest
+      c:=str_find(rest,": ")
+      ?c>=0{msg=str_slice(rest,c+2,str_len(rest))}
+      items=push(items,one("syntax",file,ln,col,msg))
+      continue
+    }
+    ?str_find(line,"lyn: open ")==0{
+      items=push(items,one("open",file,0,0,str_slice(line,5,str_len(line))))
+      continue
+    }
+    ?str_find(line,"lyn: E")==0{
+      code:=str_slice(line,5,9)
+      msg:=line
+      k:=str_find(line,": ")
+      ?k>=0{msg=str_slice(line,k+2,str_len(line))}
+      ln:=0
+      at:=str_find(line," at ")
+      where:=file
+      ?at>=0{
+        tail:=str_slice(line,at+4,str_len(line))
+        colon:=str_find(tail,":")
+        ?colon>=0{
+          where=str_slice(tail,0,colon)
+          ln=num(str_slice(tail,colon+1,str_len(tail)))
+        }
+      }
+      items=push(items,one(code,where,ln,col_of(where,ln,msg),msg))
+      continue
+    }
+    ?str_find(line,"lyn: ")==0{
+      items=push(items,one("check",file,0,0,str_slice(line,5,str_len(line))))
+    }
+  }
+  ?len(items)==0{items=push(items,one("check",file,0,0,str_trim(said)))}
+  print(str_concat(str_concat("[",str_join(items,",")),"]"))
+  exit(1)
+}

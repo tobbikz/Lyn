@@ -4,7 +4,7 @@
 lyn build                        # for this system, by itself (--windows, --linux: for the other one): std/x86.lyn assembles and links; src/lyn.txt says what goes in. It prints `built OUT` and then the size of that binary in bytes
 lyn build -g                     # the same with the names of its functions (.symtab), so gdb and perf see them; some 50 of each 100 larger
 lyn install                      # to ~/.local, whole: lib/lyn and bin/lyn. Another place: lyn install /opt/lyn
-lyn qa                           # every test under $LYN_ROOT/tests, in parallel. Then it prints the peak memory of the suite. A failed test also prints its own peak. tests/dogfood/docs_examples.lyn runs the ```lyn programs of README.md and docs/
+lyn qa                           # every test under $LYN_ROOT/tests, in parallel. Then it prints the peak memory of the suite, and each public function that no test of those paths calls. A failed test also prints its own peak. tests/dogfood/docs_examples.lyn runs the ```lyn programs of README.md and docs/
 lyn examples [--speed] [ROOT]    # each ```lyn program of README.md and docs/ against the output after it; a miss names the file and the line; a speed number with no command is listed and does not fail qa. --speed checks those numbers with lyn bench (docs/EXAMPLES.md)
 lyn diff OLD NEW [N]             # each function whose text changed, on N generated inputs: smallest difference of result, error, effect or time (docs/DIFF.md)
 lyn audit [--json] FILE          # FFI uses, verification points, run-time contracts, effects of main, and dependency permissions (docs/AUDIT.md)
@@ -59,6 +59,8 @@ lyn affected std/font.lyn        # the tests a change of that file can break
 lyn grep [-ivwnclqhrEFo] [-m N] [-A N] [-B N] [-C N] PATTERN [PATH...]   # -A -B -C and -- between groups as GNU grep
 lyn code app.lyn NAME            # the bytes of the machine code of one function, with its Lyn lines; NAME or module.name
 lyn try CODE...                  # try many pieces at once; -s WORDS finds, -e E### explains, -f FILE checks a file whole (docs/TRY.md)
+lyn explain CODE                 # cause, a bad example and a good one of that error. lyn explain --list names every code
+lyn --check --json FILE          # the mistakes of --check as JSON: code, file, line, column, message and a suggested fix. The same as lyn --json --check FILE
 lyn doc str                      # docs from /// of a module; lyn doc --find TEXT searches a signature; lyn doc NAME also names public functions with no /// line
 lyn debug app.lyn                # stop at the first statement
 lyn debug app.lyn 42 util_fn     # stop at line 42 and on entry to util_fn; after -- the arguments of the program
@@ -230,6 +232,29 @@ qa: peak 10.5 MB
 ```
 
 A test with `// seed: 7` printed `  LYN_SEED=7 lyn qa /tmp/show1096_1000/seeded.lyn`.
+
+After the tests, and after `--repeat` when that run did not ask for `--json`, `lyn qa` names each public function of the paths it ran, and of `std/`, `src/lang` and `tools` when the run is the whole suite, that no test of those paths calls. The line is `qa: no test calls MODULE.NAME`. The function stays. `--json` prints one object and does not add those lines. `tests/dogfood/qa_uncalled.lyn` writes a called function and one that no test calls.
+
+`lyn explain E311` printed:
+
+```text
+cause: a name has no value, or the function does not declare an effect that a call needs
+bad:
+m/a
+f/main()>U/io{
+  print(y)
+}
+
+good:
+m/a
+f/main()>U/io{
+  y:=1 print(y)
+}
+```
+
+`lyn --check --json` of a file whose line 3 is `  print(y)` printed `[{"code":"E311","file":"/tmp/lync/old/s1097_bad.lyn","line":3,"column":9,"message":"E311: unbound y (in fn a.main) at /tmp/lync/old/s1097_bad.lyn:3","fix":"A missing effect (lyn fix FILE writes them) or a name without a value (make it with x:=..)"}]` and ended with 1.
+
+`dbg(1+2)` in `/tmp/lync/old/s1097_dbg2.lyn` wrote `/tmp/lync/old/s1097_dbg2.lyn:3: 1+2 = 3` to standard error, and the program printed `3`.
 
 `lyn qa` ends with 0 when all passed, 1 when some failed, 2 when it could not begin, and 3 when none failed and some could not be checked. That last one is
 only on Windows, where something from outside may take away a file that a test has just made, or not let it start (#961): `COULD NOT BE CHECKED` says which
@@ -518,7 +543,7 @@ f/main()>U/io{print("hello")}
 ## Commands written in Lyn
 
 `lyn help` lists them: `as build install cat ls cp mv rm mkdir touch head tail wc sort uniq find tree du tee cmp
-pwd which env sleep date echo printf seq basename dirname sh stty tput clear seed gui unpack bench lint rigor affected mutate debate vaccine sabotage reach pocket words contract shrink forget vote try fmt doctor report api unstable handoff rehearse learn memory undo whatif assume replica capsule bait conf review save examples diff audit cost map face plan update uninstall retire names witness shadow keys stat`. Each is one file in `tools/cmd`; a new
+pwd which env sleep date echo explain printf seq basename dirname sh stty tput clear seed gui unpack bench lint rigor affected mutate debate vaccine sabotage reach pocket words contract shrink forget vote try fmt doctor report api unstable handoff rehearse learn memory undo whatif assume replica capsule bait conf review save examples diff audit cost map face plan update uninstall retire names witness shadow keys stat`. Each is one file in `tools/cmd`; a new
 command is a new file, and `lyn NAME` runs it. `lyn which cat` printed `lyn cat`. `lyn which uname` printed `/usr/sbin/uname`. `lyn which nosuch_cmd_xyz` printed `lyn: there is no nosuch_cmd_xyz` and ended with 1. `lyn help NAME` prints the first `///` lines of that file: its options, and where it is not as GNU
 (`grep -r` does not go into hidden folders), and one example from `std/examples.lyn`. `lyn qa` runs each of those examples in a temp folder; a failing example names the command. `tests/cmd/help_example.lyn` copies `src`, `std` and `tools`, changes the `cat` row so that example fails, runs the same test, and looks that the printed line names the command. That run printed `cat 1|lyn cat: missing-help-example.txt: No such file or directory`. A command with no row is left out. `lyn help cat` printed:
 

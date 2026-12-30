@@ -1,0 +1,125 @@
+m/qa_uncalled
+i/sys
+i/source
+/// lyn qa runs this after the tests: each public function of those paths that no test there calls. It lists and never erases.
+f/ok(s:S)>V[S,path]{
+  ?s==""{^"a"}
+  ^s
+}
+f/has(xs:L[S],x:S)>B{
+  %y~xs{?y==x{^true}}
+  ^false
+}
+f/walk(p:S,acc:L[S],seen:L[S])>L[L[S]]/io,fs{
+  out:=acc
+  vis:=seen
+  ?sys.there(p)==false{^[out,vis]}
+  full:=sys.full(p)
+  ?has(vis,full){^[out,vis]}
+  vis=push(vis,full)
+  b:=sys.base(p)
+  ?b==".git" or b=="target"{^[out,vis]}
+  ?sys.is_dir(p)==false{
+    ?str_len(p)>=4 and str_slice(p,str_len(p)-4,str_len(p))==".lyn"{out=push(out,p)}
+    ^[out,vis]
+  }
+  dir:=ok(p)
+  %name~sys.names_in(dir){
+    ?name!=".git" and name!="target"{
+      g:=walk(sys.below(dir,name),out,vis)
+      out=get(g,0)
+      vis=get(g,1)
+    }
+  }
+  ^[out,vis]
+}
+f/modname(text:S,path:S)>S{
+  %line~str_split(text,"\n"){
+    t:=str_trim(str_replace(line,"\r",""))
+    ?str_find(t,"m/")==0{^str_trim(str_slice(t,2,str_len(t)))}
+  }
+  ^sys.base(path)
+}
+f/imported(text:S)>L[S]{
+  out:=[]
+  %line~str_split(text,"\n"){
+    t:=str_trim(str_replace(line,"\r",""))
+    ?str_find(t,"i/")==0{out=push(out,str_trim(str_slice(t,2,str_len(t))))}
+  }
+  ^out
+}
+f/is_test(text:S)>B{^str_contains(text,"// expect")}
+f/root()>S/io{
+  r:=env_get("LYN_ROOT")
+  ?r!=""{^r}
+  ^str_slice(sys.full("/proc/self/exe"),0,str_find(sys.full("/proc/self/exe"),"/target/"))
+}
+f/same_path(a:S,b:S)>B/io{
+  ?a==b{^true}
+  ?sys.there(a) and sys.there(b){^sys.full(a)==sys.full(b)}
+  ^false
+}
+f/main()>U/io,fs{
+  paths:=args()
+  r:=root()
+  tests:=sys.join(r,"tests")
+  whole:=len(paths)==0
+  ?len(paths)==1 and same_path(get(paths,0),tests){whole=true}
+  files:=[]
+  seen:=[]
+  ?len(paths)==0{paths=[tests]}
+  %p~paths{
+    g:=walk(p,files,seen)
+    files=get(g,0)
+    seen=get(g,1)
+  }
+  ?whole{
+    %extra~[sys.join(r,"std"),sys.join(r,"src/lang"),sys.join(r,"tools")]{
+      g:=walk(extra,files,seen)
+      files=get(g,0)
+      seen=get(g,1)
+    }
+  }
+  called:=[]
+  texts:=map_new()
+  mods:=map_new()
+  imps:=map_new()
+  tests_of:=[]
+  %f~files{
+    text:=read_file(ok(f))
+    texts=map_set(texts,f,text)
+    mods=map_set(mods,f,modname(text,f))
+    imps=map_set(imps,f,imported(text))
+    ?is_test(text){tests_of=push(tests_of,f)}
+  }
+  %t~tests_of{
+    text:=map_or(texts,t,"")
+    who:=map_or(mods,t,"")
+    taken:=map_or(imps,t,[])
+    %line~str_split(text,"\n"){
+      %c~source.calls(source.code(str_replace(line,"\r",""))){
+        n:=source.call_name(c)
+        called=push(called,n)
+        ?str_contains(n,".")==false{
+          called=push(called,str_concat(who,str_concat(".",n)))
+          %m~taken{called=push(called,str_concat(m,str_concat(".",n)))}
+        }
+      }
+    }
+  }
+  names:=[]
+  %f~files{
+    text:=map_or(texts,f,"")
+    who:=map_or(mods,f,"")
+    %fun~source.functions(text){
+      ?source.fn_public(fun){
+        name:=source.fn_name(fun)
+        full:=str_concat(who,str_concat(".",name))
+        hit:=has(called,full)
+        ?hit==false and name!="main" and has(names,full)==false{names=push(names,full)}
+      }
+    }
+  }
+  names=list_sort(names,0)
+  %n~names{print(str_concat("qa: no test calls ",n))}
+}

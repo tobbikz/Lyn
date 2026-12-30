@@ -31,6 +31,7 @@ m/examples
     "doctor\tlyn doctor",
     "du\tlyn du a.txt",
     "echo\tlyn echo hi",
+    "explain\tlyn explain E311",
     "env\tlyn env -i",
     "find\tlyn find . -name a.txt -maxdepth 1",
     "fix\tlyn fix -n hello.lyn",

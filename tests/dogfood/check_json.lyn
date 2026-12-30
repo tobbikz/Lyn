@@ -1,0 +1,42 @@
+// expect: json not a file
+// expect: fields
+// expect: ok is empty
+// expect: missing file
+// expect: syntax column
+// expect: two mistakes
+// expect: order of flags
+// #798: lyn --check --json FILE prints JSON and does not open a file named --json. Each error has code, file, line, column and message.
+m/check_json
+i/sys
+i/proc
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("check_json")
+  file:=sys.join(d,"a.lyn")
+  t:=write_file(file,"m/a\nf/main()>U/io{\n  print(y)\n}\n")
+  r:=proc.run([me,"--check","--json",file],[],"",20000)
+  said:=get(r,1)
+  ?get(r,0)=="1" and str_contains(said,"open --json")==false and str_find(str_trim(said),"[")==0{print("json not a file")}:{print(said)}
+  good:=true
+  %k~["\"code\"","\"file\"","\"line\"","\"column\"","\"message\"","\"fix\"","E311"]{
+    ?str_contains(said,k)==false{good=false}
+  }
+  ?good and str_contains(said,"\"column\":9"){print("fields")}:{print(said)}
+  okf:=sys.join(d,"ok.lyn")
+  t=write_file(okf,"m/ok\nf/main()>U/io{print(1)}\n")
+  okr:=proc.run([me,"--check","--json",okf],[],"",20000)
+  ?get(okr,0)=="0" and str_trim(get(okr,1))=="[]"{print("ok is empty")}:{print(get(okr,1))}
+  miss:=proc.run([me,"--check","--json",sys.join(d,"nope.lyn")],[],"",20000)
+  ?get(miss,0)=="1" and str_contains(get(miss,1),"\"code\"") and str_find(str_trim(get(miss,1)),"[")==0{print("missing file")}:{print(get(miss,1))}
+  syn:=sys.join(d,"syn.lyn")
+  t=write_file(syn,"m/a\nf/main()>U/io{\n  print(1\n}\n")
+  sr:=proc.run([me,"--check","--json",syn],[],"",20000)
+  ?str_contains(get(sr,1),"\"column\"") and str_contains(get(sr,1),"syntax"){print("syntax column")}:{print(get(sr,1))}
+  two:=sys.join(d,"two.lyn")
+  t=write_file(two,"m/a\nf/main()>U/io{\n  print(y)\n  print(z)\n}\n")
+  tr:=proc.run([me,"--check","--json",two],[],"",20000)
+  ?str_contains(get(tr,1),"E311") and str_count(get(tr,1),"E311")>=2{print("two mistakes")}:{print(get(tr,1))}
+  alt:=proc.run([me,"--json","--check",file],[],"",20000)
+  ?str_contains(get(alt,1),"E311") and str_contains(get(alt,1),"open --json")==false{print("order of flags")}:{print(get(alt,1))}
+  k:=sys.remove_tree(d)
+}

@@ -817,7 +817,10 @@ lyn_qa_main:
 	je	74f
 	call	qa_slowest
 74:	call	qa_save
-	movl	$1, %eax
+	cmpl	$0, qa_json(%rip)
+	jne	75f
+	call	qa_uncalled
+75:	movl	$1, %eax
 	testl	%r13d, %r13d
 	jne	.Lqm_ret
 	xorl	%eax, %eax
@@ -2193,6 +2196,78 @@ qa_norm:
 	ret
 	.size	qa_norm, .-qa_norm
 
+/* after the tests: public functions that no test of these paths calls (#1051). The list is tools/qa_uncalled.lyn */
+	.type	qa_uncalled, @function
+qa_uncalled:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	subq	$5640, %rsp			/* 0 exe · 4096 helper · 4400 argv · 4608 tests; +8 for call alignment */
+	leaq	q_self(%rip), %rdi
+	leaq	(%rsp), %rsi
+	movl	$4095, %edx
+	call	readlink@PLT
+	testq	%rax, %rax
+	js	9f
+	movb	$0, (%rsp,%rax)
+	call	lyn_root
+	movq	%rax, %rcx
+	leaq	4096(%rsp), %rdi
+	movl	$256, %esi
+	leaq	q_uncfmt(%rip), %rdx
+	xorl	%eax, %eax
+	call	snprintf@PLT
+	leaq	4400(%rsp), %r12
+	movq	%rsp, (%r12)
+	leaq	4096(%rsp), %rax
+	movq	%rax, 8(%r12)
+	xorl	%ebx, %ebx
+	movl	qa_pc(%rip), %r13d
+	cmpl	$0, %r13d
+	jne	1f
+	call	lyn_root
+	movq	%rax, %rcx
+	leaq	4608(%rsp), %rdi
+	movl	$1024, %esi
+	leaq	q_tests(%rip), %rdx
+	xorl	%eax, %eax
+	call	snprintf@PLT
+	leaq	4608(%rsp), %rax
+	movq	%rax, 16(%r12)
+	movq	$0, 24(%r12)
+	jmp	3f
+1:	xorl	%ebx, %ebx
+2:	cmpl	%r13d, %ebx
+	jge	4f
+	cmpl	$16, %ebx
+	jge	4f
+	movq	qa_pv(%rip), %rax
+	movq	(%rax,%rbx,8), %rax
+	leaq	2(%rbx), %rcx
+	movq	%rax, (%r12,%rcx,8)
+	incl	%ebx
+	jmp	2b
+4:	leaq	2(%rbx), %rcx
+	movq	$0, (%r12,%rcx,8)
+3:	call	fork@PLT
+	testl	%eax, %eax
+	jne	5f
+	movq	%rsp, %rdi
+	movq	%r12, %rsi
+	call	execv@PLT
+	movl	$127, %edi
+	call	_exit@PLT
+5:	movl	%eax, %edi
+	xorl	%esi, %esi
+	xorl	%edx, %edx
+	call	waitpid@PLT
+9:	addq	$5640, %rsp
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	qa_uncalled, .-qa_uncalled
+
 	.section	.rodata
 	.align	16
 q_A1:	.fill	16,1,64
@@ -2244,6 +2319,7 @@ q_saidl: .string "qa: %.*s\n"
 q_selbig: .string "qa: lyn affected said more than 60 KiB: every test is run, rather than fewer"
 q_selbad: .string "qa: lyn affected ended with %d: %s\n"
 q_tests: .string "%s/tests"
+q_uncfmt: .string "%s/tools/qa_uncalled.lyn"
 q_none:	.string	"qa: no tests found"
 q_fail:	.string	"FAIL %s %s\n"
 q_again: .string "  %s\n"

@@ -1,6 +1,6 @@
 # Errors
 
-Each `Exxx` that a program can print. The longer notes are in [QA_DEBUG.md](QA_DEBUG.md), [MARKS.md](MARKS.md), [SYNTAX.md](SYNTAX.md) and [limits](limits/README.md).
+Each `Exxx` that a program can print. `lyn explain CODE` prints the cause, a bad example and a good one. `lyn explain --list` names every code. The longer notes are in [QA_DEBUG.md](QA_DEBUG.md), [MARKS.md](MARKS.md), [SYNTAX.md](SYNTAX.md) and [limits](limits/README.md).
 
 | Code | What it means |
 |---|---|

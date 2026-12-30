@@ -1410,7 +1410,7 @@ cc_member: .string "E300: module `%s` has no member `%s`"
 cc_many: .string "E303: %s takes %d arguments, not %d"
 cc_eff:	.ascii	"io\0\0fs\0\0net\0"
 cc_tab:						/* `/` is any number */
-	.irp	n, 1print, 3str_slice, 2str_contains, 2str_concat, 1str_len, 1abs, 3clamp, 1list_sum, 1list_rev, 1speak_k_sum, 1speak_k_r_sum, 0speak_k_ok, 0speak_k_ping, 0speak_k_pong, 0speak_k_goal, 0speak_k_step, 0speak_r_I, 0speak_r_S, 0speak_r_U, 0speak_b_none, 3join3, 1read_file, 1read_file_soft, 2write_file, 1env_get, 1intent_k, 1taint, 1is_tainted, 1epi_tag, 1epi_unwrap, 1verify_gate, 1http_get, 1wire_inbox_put, 0wire_inbox_last, 3h_offer, 3handshake_offer, 1h_claim, 1handshake_claim, 0h_clear, 0handshake_clear, 5wire_out
+	.irp	n, 1print, 3str_slice, 2str_contains, 2str_concat, 1str_len, 1abs, 3clamp, 1list_sum, 1list_rev, 1speak_k_sum, 1speak_k_r_sum, 0speak_k_ok, 0speak_k_ping, 0speak_k_pong, 0speak_k_goal, 0speak_k_step, 0speak_r_I, 0speak_r_S, 0speak_r_U, 0speak_b_none, 3join3, 1read_file, 1read_file_soft, 2write_file, 1env_get, 1intent_k, 1taint, 1dbg, 1is_tainted, 1epi_tag, 1epi_unwrap, 1verify_gate, 1http_get, 1wire_inbox_put, 0wire_inbox_last, 3h_offer, 3handshake_offer, 1h_claim, 1handshake_claim, 0h_clear, 0handshake_clear, 5wire_out
 	.string	"\n"
 	.endr
 	.irp	n, 1py_call, 1sql_eval, 1sh_eval, 1js_eval, 1c_eval, 1asm_eval, 1pg_eval, 1lua_eval, 1perl_eval, 1deno_eval, 1html_eval, 1css_eval, 2html_write, 2css_write, 1browser_eval, 1assert, 1str_int, 2wrapping_add, 2wrapping_sub, 2wrapping_mul, 1is_foreign

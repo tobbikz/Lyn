@@ -52,6 +52,9 @@ native_try:
 1:	cmpl	$2, %r13d
 	jl	.Lnno
 	movq	8(%r12), %rbx
+	movl	%r13d, %edi
+	movq	%r12, %rsi
+	call	nat_cj			/* --check --json FILE: tools/check_json.lyn (#798) */
 
 	leaq	n_qa(%rip), %rsi
 	movq	%rbx, %rdi
@@ -275,7 +278,97 @@ native_try:
 	ret
 	.size	native_try, .-native_try
 
+/* edi argc, rsi argv. When --check and --json are both there, run tools/check_json.lyn and never return. */
+	.type	nat_cj, @function
+nat_cj:
+	pushq	%rbx
+	pushq	%rbp
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	pushq	%r15
+	subq	$4160, %rsp			/* 0 exe · 4096 helper · 4144 argv */
+	movl	%edi, %r13d
+	movq	%rsi, %r12
+	xorl	%r14d, %r14d			/* json */
+	xorl	%r15d, %r15d			/* check */
+	xorl	%ebx, %ebx			/* file */
+	movl	$1, %ebp
+.Lcj_a:
+	cmpl	%r13d, %ebp
+	jge	.Lcj_g
+	movq	(%r12,%rbp,8), %rdi
+	leaq	n_json(%rip), %rsi
+	call	qcmp
+	testl	%eax, %eax
+	jne	1f
+	movl	$1, %r14d
+	jmp	2f
+1:	movq	(%r12,%rbp,8), %rdi
+	leaq	n_check(%rip), %rsi
+	call	qcmp
+	testl	%eax, %eax
+	jne	3f
+	movl	$1, %r15d
+	jmp	2f
+3:	movq	(%r12,%rbp,8), %rdi
+	cmpb	$45, (%rdi)
+	je	2f
+	testq	%rbx, %rbx
+	jne	2f
+	movq	%rdi, %rbx
+2:	incl	%ebp
+	jmp	.Lcj_a
+.Lcj_g:
+	cmpl	$0, %r14d
+	je	.Lcj_no
+	cmpl	$0, %r15d
+	je	.Lcj_no
+	leaq	n_self(%rip), %rdi
+	movq	%rsp, %rsi
+	movl	$4095, %edx
+	call	readlink@PLT
+	testq	%rax, %rax
+	js	.Lcj_no
+	movb	$0, (%rsp,%rax)
+	call	lyn_root
+	movq	%rax, %rcx
+	leaq	4096(%rsp), %rdi
+	movl	$256, %esi
+	leaq	n_cjfmt(%rip), %rdx
+	xorl	%eax, %eax
+	call	snprintf@PLT
+	leaq	4144(%rsp), %rax
+	movq	%rsp, (%rax)
+	leaq	4096(%rsp), %rcx
+	movq	%rcx, 8(%rax)
+	testq	%rbx, %rbx
+	je	4f
+	movq	%rbx, 16(%rax)
+	movq	$0, 24(%rax)
+	jmp	5f
+4:	movq	$0, 16(%rax)
+5:	movq	%rsp, %rdi
+	leaq	4144(%rsp), %rsi
+	call	execv@PLT
+	movl	$127, %edi
+	call	exit@PLT
+.Lcj_no:
+	addq	$4160, %rsp
+	popq	%r15
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbp
+	popq	%rbx
+	ret
+	.size	nat_cj, .-nat_cj
+
 	.section	.rodata
+n_json:	.string	"--json"
+n_check: .string	"--check"
+n_self:	.string	"/proc/self/exe"
+n_cjfmt: .string	"%s/tools/check_json.lyn"
 n_qa:	.string	"qa"
 n_word:	.string	"abcdefghijklmnopqrstuvwxyz"
 n_images: .string	"--images"

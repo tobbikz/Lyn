@@ -25,6 +25,7 @@ Every form of Lyn with one tested example. `tests/dogfood/syntax_reference.lyn` 
 | closure | `\|x\|x+1` · `\|a,b\|{…}` | A value; call it as `g(value)`. |
 | List / Map / Tensor | `L[I]` · `M[S,I]` · `Ten[F]` | `[1,2,3]`, `map_new()`/`map_set`/`map_get`/`map_or`/`keys`, `tensor([...])`/`tensor_get`. `map_set` gives a map; the map that was passed in stays as it was. `keys(m)` walks the names. There is no `map_del`. |
 | Epistemic | `V[T]` · `Inf[T]` · `Tn[T]` | Verified, Inferred, Tainted. A verifier returns `V[S,use]` (`use` is `path`, `sql`, `shell`, `program`, `html` or `url`). |
+| debug print | `dbg(x)` | Writes the file, the line, the expression and the value to standard error, and gives `x`. Needs `/io`. |
 
 ## Reading a file
 

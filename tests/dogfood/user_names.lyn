@@ -48,7 +48,7 @@ f/main()>U/io,fs{
   // each one of the names that nobody could have, and the ones that another module took away from this one
   all:=names(root,"/src/host/x86_64/kits.S","cs_names:","n, ","\n")
   ?len(all)<40{bad=1 print("the names are not where they were")}
-  %n~names(root,"/src/front/x86_64/fe.S","\"http_get\"\n\t.irp","n, ","\n"){all=push(all,n)}
+  %n~names(root,"/src/front/x86_64/fe.S","\"dbg\"\n\t.irp","n, ","\n"){all=push(all,n)}
   ?len(all)<65{bad=1 print("the names are not where they were")}
   decl:=""
   use:=""

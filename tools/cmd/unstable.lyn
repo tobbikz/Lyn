@@ -163,6 +163,13 @@ f/main()>U/io,fs,ffi{
     r=sys.line(str_join(["qa: ",str_int(passed)," passed, ",str_int(failed_n)," failed (",str_int(runs)," runs) in ",str_int(ms_all)," ms, ",jobs," jobs"],""))
     ?len(unstable)>0{r=sys.line(str_join(["qa: ",str_int(len(unstable))," unstable"],""))}
     ?slowest{slow_from(rounds,pass,lyn,probe)}
+    root:=env_get("LYN_ROOT")
+    ?root==""{root=str_slice(lyn,0,str_find(lyn,"/target/"))}
+    argv:=[lyn,sys.join(root,"tools/qa_uncalled.lyn")]
+    %p~paths_of(pass){argv=push(argv,p)}
+    listed:=proc.run(argv,[],"",120000)
+    said:=str_trim(get(listed,1))
+    ?said!=""{r=sys.line(said)}
   }
   save_failed(failed)
   ?failed_n>0{exit(1)}

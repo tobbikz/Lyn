@@ -65,6 +65,7 @@ m/know
   ["json_ok(s:S)>B","json valid check validate","is s JSON","json_ok(\"{\")","false"],
   ["json_stringify(v)>S","json stringify encode dump serialize quote","as JSON text. Not for a Result (E333)","json_stringify([1,2])","[1,2]"],
   ["print(v)>U/io","print println puts echo output stdout log show","one line","print(\"hi\")","hi"],
+  ["dbg(v)>T/io","dbg debug print value expression line","writes file, line, expression and value to standard error, and gives v","",""],
   ["assert(b:B)>B","assert check ensure require panic","ends the program when false","assert(1<2)\n\"held\"","held"],
   ["exit(code:I)/io","exit quit abort die status","ends the program","print(\"bye\")\nexit(0)\nprint(\"never\")","bye"],
   ["args()>L[S]","args argv arguments command line cli","the arguments after the file","args()","[]"],
