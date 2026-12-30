@@ -7,6 +7,7 @@ i/pattern
 /// word (small or capital letters, * _ ` and the point at the end do not count), with its evidence after it, and an ISSUE.md without
 /// criteria fails too: they are written in the issue first; a #number under Issues;
 /// that the new test fails before and passes after; the gates that ran (qa, bench, lint); each point under Limits broken, or saying Blocked: and why it cannot be now;
+/// no script of another language named (know.py, python3 -c), unless its line begins with Rival: (#1210);
 /// and no bare 100 %, 1:1, clone, "it is safe" or "all done", unless a line of the body begins with Bar: or that line says not.
 ///   gh issue view 818 --repo tobbikz/Lyn --json body -q .body > 818.md && lyn rigor pr.md 818.md
 
@@ -167,6 +168,52 @@ f/assembly(lines:L[S])>L[S]{
   ?none>0 and some>0{errs=push(errs,"## Assembly says None. and also names assembly: keep one")}
   ^errs
 }
+f/one_of(list:S,w:S)>B{^w!="" and str_contains(list,str_join([" ",w," "],""))}
+/// python, python3, python3.12, pypy3
+f/python(w:S)>B{
+  n:=0
+  ?str_find(w,"python")==0{n=6}
+  ?str_find(w,"pypy")==0{n=4}
+  ?n==0{^false}
+  @n<str_len(w){
+    c:=ch(w,n)
+    ?(c<48 or c>57) and c!=46{^false}
+    n=n+1
+  }
+  ^true
+}
+/// the last part of a path
+f/last(w:S)>S{
+  p:=str_split(str_replace(w,"\\","/"),"/")
+  ^get(p,len(p)-1)
+}
+/// a file with the ending of a script of another language. `.py` and `*.py` name no file
+f/script(w:S)>B{
+  n:=last(w)
+  p:=str_split(n,".")
+  ?len(p)<2 or get(p,len(p)-2)=="" or n=="node.js"{^false}
+  ^one_of(" py pyw pyi pyc ipynb sh bash zsh ps1 bat js mjs cjs ts rb pl lua awk ",get(p,len(p)-1))
+}
+/// #1210: the script of another language that a line names, or ""
+f/foreign(l:S)>S{
+  s:=str_lower(l)
+  %c~["`","\"","'","(",")","[","]","{","}","<",">",",",";","|","=","*","\t","\r"]{s=str_replace(s,c," ")}
+  before:=""
+  %w~str_split(s," "){
+    @str_len(w)>0 and one_of(" . : ! ? ",str_slice(w,str_len(w)-1,str_len(w))){w=str_slice(w,0,str_len(w)-1)}
+    ?w!=""{
+      ?str_contains(w,"://") or str_find(w,"www.")==0{before=""}:{
+        n:=last(w)
+        ?script(w){^w}
+        ?python(n) and (n!="python" or str_contains(w,"/")){^w}
+        ?before!="" and str_find(w,"-")==0 and str_len(w)>1 and w!="--"{^str_join([before,w]," ")}
+        before=""
+        ?python(n) or one_of(" perl ruby node nodejs deno lua luajit ",n){before=n}
+      }
+    }
+  }
+  ^""
+}
 f/check(text:S,issues:L[S],names:L[S])>L[S]/io{
   errs:=[]
   lines:=str_split(text,"\n")
@@ -205,6 +252,10 @@ f/check(text:S,issues:L[S],names:L[S])>L[S]/io{
   n:=0
   %l~lines{
     n=n+1
+    ?after(str_lower(answer(l)),"rival:")=="-"{
+      f:=foreign(l)
+      ?f!=""{errs=push(errs,str_join(["line ",str_int(n),": ",f," is a script of another language. Probes, generators and scripts are written in .lyn, also outside the repo (rule 2 of CONTRIBUTING.md)"],""))}
+    }
     ?bar==false and has("(\\b100\\s*%|\\bterminad[oa]\\b|\\b1:1\\b|\\bclone?\\b|\\bit is safe\\b|\\bes seguro\\b|\\ball done\\b)",l) and has("\\b(not|never|no|nunca|sin|ni)\\b",l)==false{
       errs=push(errs,str_join(["line ",str_int(n),": bare claim without a named bar: ",str_slice(str_trim(l),0,100)],""))
     }

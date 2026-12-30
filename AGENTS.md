@@ -15,6 +15,7 @@ test and debug). Every agent and every model works the same way, with the same b
    and keep what it printed: it has to fail there. One line at its top says what went wrong and which issue it is.
 5. **The change.** Lyn first: write it in `.lyn`. Our own `.S` only when it is necessary, and only for the part that needs it. What can
    move from assembly to Lyn moves, and is removed from its `.S` file in the same change (rule 2, docs/ASSEMBLY.md). General, never for one product (rule 3).
+   Probes, generators and scripts are `.lyn` too, also outside the repo: no `.py` and no `python3 -c` (rule 2).
 6. **The docs, in the same commit.** After each pull request, and after each change inside that pull request, the existing `.md` pages
    the change touches are updated. Each example in them is run, and what it printed is pasted: numbers and line numbers come from the
    output, never from memory.

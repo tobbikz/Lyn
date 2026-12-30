@@ -13,6 +13,12 @@ labels are in [AGENTS.md](AGENTS.md), for agents and people alike. Here are only
    If those programs do not have what the optimization changes, teach `two_paths.lyn` to write it, in the same change.
 2. **Only `.lyn` and our own `.S`.** No other language, and no library of somebody else. `tests/dogfood/only_lyn.lyn` looks at it, and its lists only get shorter.
 
+   **No `.py`, inside the repo or outside it.** The owner said it on 2026-12-30 (#1210). A probe, a generator, a measure or any other script made
+   to work on Lyn is a `.lyn` file, also when it lives in `/tmp` and is thrown away: a probe called know is `know.lyn` and never a `.py` file. The same holds for `python3 -c`
+   and for scripts of every other language. When Lyn lacks what the script needs, that gap is an issue. `lyn rigor` refuses a pull request that
+   names such a script. The one exception is the rival of a comparison, the same program in another language that Lyn is measured against,
+   and its line begins with `Rival:`.
+
    **Lyn first.** Every new fix and every new piece is written in `.lyn`. Assembly is written only when the change cannot be done without it,
    and then only the part that needs it (#1210). Assembly is necessary only when one of these holds:
 

@@ -15,6 +15,7 @@ flowchart LR
 | Author and edit `.lyn` and `lyn_ir` | Invent a second agent dialect, or revive verbose spaced text |
 | Control peers with `lyn harness`, INTENT, and the outbox | Treat Markdown or prose as protocol. That ends with `E540` |
 | Put app logic, fixes and new pieces in `.lyn`. Assembly only when rule 2 of CONTRIBUTING.md says it is necessary | Grow Rust, or another product surface, under `crates/` |
+| Write probes, generators and temporary scripts in `.lyn`, also outside the repo | Write a `.py` file or run `python3 -c` to work on Lyn |
 | Check what comes from outside before it gets to SQL, a command, or a path | Trust unsealed foreign power as verified |
 
 ## No product shortcuts
