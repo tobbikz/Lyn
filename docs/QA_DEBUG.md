@@ -266,7 +266,7 @@ how code is made: a file of `--aot` and the image of a command have theirs alrea
 
 `lyn debug` and `lyn prof` use the code of `jit.S`, a line at a time, not that of the optimizer (`opt.S`): `lyn stat` measures what really runs.
 
-Two equal text literals share one copy (`tests/language/same_literal.lyn`). A text the program builds later is a different copy. In the `--aot` file of a program that writes `same-lit-1019-measure-copy` 20 times, main keeps 60 copies of those letters and this tree keeps 21: the 20 lines of the source that `--aot` stores, and one interned copy. `lyn stat` of `large.lyn` (400 of those concatenations) printed run peak 14.9 MB on main and 14.7 MB here.
+Two equal text literals share one copy (`tests/language/same_literal.lyn`). A text the program builds later is a different copy. In the `--aot` file of a program that writes `same-lit-1019-measure-copy` 20 times, main keeps 60 copies of those letters and this tree keeps 21: the 20 lines of the source that `--aot` stores, and one interned copy. `lyn stat` of `large.lyn` (400 of those concatenations) printed run peak 14.9 MB on main and 14.8 MB here, file peak 10.7 MB on both.
 
 `lyn prof` samples CPU time about every millisecond; calls and allocated bytes are exact. The column `allocated` is the bytes each function
 allocated: values, texts, what grows where it is, and `ffi_mem`. The table shows 15 functions; `LYN_PROF_ALLOC=1 lyn prof app.lyn` also writes a line
