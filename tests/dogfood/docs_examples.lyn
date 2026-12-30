@@ -1,0 +1,14 @@
+// expect: examples: 45
+// expect: bad: 0
+// expect: bare: 0
+// limit: 30
+// #950: lyn qa runs the ```lyn programs of README.md and docs/ against the output after them. A miss names the file and the line. A speed number with no command is listed. Speed itself is lyn examples --speed, not this run.
+m/docs_examples
+i/proc
+i/sys
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  got:=proc.run([me,"examples"],[],"",30000)
+  print(str_trim(get(got,1)))
+  ?get(got,0)!="0"{print("FAIL examples") exit(1)}
+}

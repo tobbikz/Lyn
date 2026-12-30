@@ -1,0 +1,383 @@
+m/diff
+i/sys
+i/proc
+i/source
+/// diff OLD NEW [N]        compare one function of two files on N generated inputs: smallest difference of result, error, effect or time
+/// --fn NAME picks the function (answer, or the first that is not main). Effects run on a watched copy, behind a seccomp filter
+f/ok_path(p:S)>V[S,path]{
+  assert(p!="" and str_contains(p,"/../")==false and str_contains(p,"\n")==false)
+  ^p
+}
+f/pick(text:S,want:S)>S{
+  fns:=source.functions(text)
+  ?want!=""{
+    f:=source.find(fns,want)
+    ?f==""{^""}
+    ^f
+  }
+  f:=source.find(fns,"answer")
+  ?f!=""{^f}
+  %g~fns{
+    ?source.fn_name(g)!="main"{^g}
+  }
+  ^""
+}
+f/remod(text:S,name:S)>S{
+  lines:=str_split(text,"\n")
+  out:=[]
+  done:=false
+  %l~lines{
+    t:=str_trim(l)
+    ?done==false and str_find(t,"m/")==0{
+      out=push(out,str_concat("m/",name))
+      done=true
+    }:{out=push(out,l)}
+  }
+  ?done==false{out=push(out,str_concat("m/",name))}
+  ^str_join(out,"\n")
+}
+f/pub(text:S,fname:S)>S{
+  t:=str_replace(text,str_concat(".f/",fname),str_concat("f/",fname))
+  ^str_replace(t,str_concat("f/",fname),str_concat(".f/",fname))
+}
+f/records(text:S)>L[S]{
+  out:=[]
+  %l~str_split(text,"\n"){
+    t:=str_trim(source.code(l))
+    ?str_find(t,"r/")==0{out=push(out,t)}
+  }
+  ^out
+}
+f/esc(s:S)>S{
+  ^str_replace(str_replace(s,"\\","\\\\"),"\"","\\\"")
+}
+f/gen_i(k:I)>S{
+  ?k==0{^"0"}
+  n:=k/2
+  ?k-k/2*2==1{^str_int(n+1)}
+  ^str_int(0-(n+1))
+}
+f/gen_f(k:I)>S{
+  ?k==0{^"0.0"}
+  ?k==1{^"1.0"}
+  ?k==2{^"-1.0"}
+  ?k==3{^"0.5"}
+  ^str_concat(gen_i(k-4),".0")
+}
+f/gen_s(k:I)>S{
+  ?k==0{^"\"\""}
+  ?k==1{^"\"a\""}
+  ?k==2{^"\"b\""}
+  ?k==3{^"\"aa\""}
+  ?k==4{^"\"ñ\""}
+  ?k==5{^"\"a b\""}
+  ^str_join(["\"",str_int(k),"\""],"")
+}
+f/gen_b(k:I)>S{
+  ?k-k/2*2==0{^"false"}
+  ^"true"
+}
+f/gen_list(t:S,k:I,recs:L[S])>S{
+  ?k==0{^"[]"}
+  inner:=t
+  ?str_find(t,"L[")==0{inner=str_slice(t,2,str_len(t)-1)}
+  n:=k
+  ?n>3{n=3}
+  xs:=[]
+  i:=0
+  @i<n{
+    xs=push(xs,gen(inner,k+i,recs))
+    i=i+1
+  }
+  ^str_join(["[",str_join(xs,","),"]"],"")
+}
+f/rec_of(recs:L[S],name:S)>S{
+  %r~recs{
+    ?str_find(r,str_concat("r/",name))==0 or str_contains(r,str_join(["r/",name,"{"],"")){^r}
+  }
+  ^""
+}
+f/gen_rec(t:S,k:I,recs:L[S])>S{
+  r:=rec_of(recs,t)
+  ?r==""{^"0"}
+  body:=str_slice(r,str_find(r,"{")+1,str_len(r))
+  ?str_contains(body,"}"){body=str_slice(body,0,str_find(body,"}"))}
+  fields:=[]
+  %p~str_split(body," "){
+    ?str_contains(p,":"){
+      nm:=str_slice(p,0,str_find(p,":"))
+      ty:=str_slice(p,str_find(p,":")+1,str_len(p))
+      fields=push(fields,str_join([nm,":",gen(ty,k+len(fields),recs)],""))
+    }
+  }
+  ^str_join([t,"{",str_join(fields," "),"}"],"")
+}
+f/gen(t:S,k:I,recs:L[S])>S{
+  ?t=="I" or t==""{^gen_i(k)}
+  ?t=="F"{^gen_f(k)}
+  ?t=="S" or str_find(t,"Tn[")==0 or str_find(t,"Inf[")==0 or str_find(t,"V[")==0{^gen_s(k)}
+  ?t=="B"{^gen_b(k)}
+  ?str_find(t,"L[")==0{^gen_list(t,k,recs)}
+  ^gen_rec(t,k,recs)
+}
+f/tuple(types:L[S],k:I,recs:L[S])>S{
+  ?len(types)==0{^""}
+  xs:=[]
+  i:=0
+  @i<len(types){
+    xs=push(xs,gen(get(types,i),k+i,recs))
+    i=i+1
+  }
+  ^str_join(xs,",")
+}
+f/watch(text:S)>S{
+  names:=["write_file","read_file","list_dir","file_exists","http_get","proc_run","sh_eval","sql_eval","ffi_call","ffi_mem","ffi_put","ffi_get"]
+  t:=source.swap(text,names,"rec.",true)
+  t=source.swap_mod(t,["sys.names_in","proc.run","net.dial"],"rec.",true)
+  t=source.with_effects(t,["io"])
+  t=source.taking(t,"rec")
+  ^t
+}
+f/rec_mod()>S{
+  ^"m/rec
+.f/note(s:S)>U/io{print(str_concat(\"E \",s))}
+.f/write_file(at:S,p:S,t:S)>S/io{note(str_join([\"write_file\",at,p,t],\" \")) ^\"\"}
+.f/read_file(at:S,p:S)>S/io{note(str_join([\"read_file\",at,p],\" \")) ^\"\"}
+.f/list_dir(at:S,p:S)>L[S]/io{note(str_join([\"list_dir\",at,p],\" \")) ^[]}
+.f/file_exists(at:S,p:S)>B/io{note(str_join([\"file_exists\",at,p],\" \")) ^false}
+.f/http_get(at:S,u:S)>S/io{note(str_join([\"http_get\",at,u],\" \")) ^\"\"}
+.f/proc_run(at:S,a:L[S],i:S)>S/io{note(str_concat(\"proc_run \",at)) ^\"0|\"}
+.f/run(at:S,a:L[S],e:L[S],i:S,ms:I)>L[S]/io{note(str_concat(\"proc.run \",at)) ^[\"0\",\"\"]}
+.f/sh_eval(at:S,c:S)>S/io{note(str_join([\"sh_eval\",at,c],\" \")) ^\"\"}
+.f/sql_eval(at:S,c:S)>S/io{note(str_join([\"sql_eval\",at,c],\" \")) ^\"\"}
+.f/ffi_call(at:S,f:I,a:L)>I/io{note(str_concat(\"ffi_call \",at)) ^0}
+.f/ffi_mem(at:S,n:I)>I/io{note(str_concat(\"ffi_mem \",at)) ^0}
+.f/ffi_put(at:S,p:I,o:I,n:I,v:I)>I/io{note(str_concat(\"ffi_put \",at)) ^0}
+.f/ffi_get(at:S,p:I,o:I,n:I)>I/io{note(str_concat(\"ffi_get \",at)) ^0}
+.f/names_in(at:S,p:S)>L[S]/io{note(str_join([\"names_in\",at,p],\" \")) ^[]}
+.f/dial(at:S,h:S,p:I,ms:I)>Result[I,S]/io{note(str_join([\"net.dial\",at,h],\" \")) ^Err(\"rec\")}
+"
+}
+f/confine_src()>S{
+  ^"f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
+f/put16(p:I,o:I,v:I)>I/io,ffi{^ffi_put(p,o,2,v)}
+f/put32(p:I,o:I,v:I)>I/io,ffi{^ffi_put(p,o,4,v)}
+f/deny(p:I,k:I,nr:I)>I/io,ffi{
+  r:=put16(p,k*8,21)
+  r=ffi_put(p,k*8+2,1,0)
+  r=ffi_put(p,k*8+3,1,1)
+  r=put32(p,k*8+4,nr)
+  r=put16(p,k*8+8,6)
+  r=put32(p,k*8+12,327681)
+  ^k+2
+}
+f/confine()>I/io,ffi{
+  nrs:=[2,85,82,83,84,86,87,88,90,91,92,133,257,258,263,264,265,266,41,42,49,59,322,101,165]
+  filt:=ffi_mem(8*(2+len(nrs)*2+1)+16)
+  ?filt==0{^1}
+  r:=put16(filt,0,32)
+  r=put32(filt,4,0)
+  k:=1
+  %nr~nrs{k=deny(filt,k,nr)}
+  r=put16(filt,k*8,6)
+  r=put32(filt,k*8+4,2147418112)
+  prog:=ffi_mem(16)
+  r=put16(prog,0,k+1)
+  r=ffi_put(prog,8,8,filt)
+  r=c(\"prctl\",[38,1,0,0,0])
+  r=c(\"prctl\",[22,2,prog])
+  ^r
+}
+"
+}
+f/driver(fname:S,from:I,n:I,types:L[S],recs:L[S],rets:S)>S{
+  lines:=[]
+  lines=push(lines,"m/driver")
+  lines=push(lines,"i/dold")
+  lines=push(lines,"i/dnew")
+  lines=push(lines,confine_src())
+  lines=push(lines,"f/main()>U/io,fs,net,ffi{")
+  lines=push(lines,"  r:=confine()")
+  i:=from
+  @i<n{
+    args:=tuple(types,i,recs)
+    call:=str_join([fname,"(",args,")"],"")
+    lines=push(lines,str_join(["  print(\"I ",str_int(i)," ",esc(args),"\")"],""))
+    lines=push(lines,"  t0:=now_ms()")
+    ?rets=="U" or rets==""{
+      lines=push(lines,str_concat("  dold.",call))
+    }:{
+      lines=push(lines,str_join(["  print(str_concat(\"O R \",json_stringify(dold.",call,")))"],""))
+    }
+    lines=push(lines,"  print(str_concat(\"O T \",str_int(now_ms()-t0)))")
+    lines=push(lines,"  print(\"N\")")
+    lines=push(lines,"  t1:=now_ms()")
+    ?rets=="U" or rets==""{
+      lines=push(lines,str_concat("  dnew.",call))
+    }:{
+      lines=push(lines,str_join(["  print(str_concat(\"N R \",json_stringify(dnew.",call,")))"],""))
+    }
+    lines=push(lines,"  print(str_concat(\"N T \",str_int(now_ms()-t1)))")
+    i=i+1
+  }
+  lines=push(lines,"}")
+  ^str_join(lines,"\n")
+}
+f/main()>U/io,fs{
+  r:=0
+  a:=args()
+  fname:=""
+  rest:=[]
+  i:=0
+  @i<len(a){
+    w:=get(a,i)
+    ?w=="--fn"{
+      ?i+1>=len(a){r=sys.fail("diff: --fn NAME")}
+      fname=get(a,i+1)
+      i=i+1
+    }:{
+      ?str_find(w,"-")==0 and w!="--"{r=sys.fail(str_concat("diff: unknown option ",w))}
+      rest=push(rest,w)
+    }
+    i=i+1
+  }
+  ?len(rest)<2{r=sys.fail("diff OLD NEW [N]")}
+  old:=get(rest,0)
+  new:=get(rest,1)
+  n:=24
+  ?len(rest)>2{n=sys.number(get(rest,2))}
+  ?n<1{n=1}
+  ?sys.there(old)==false{r=sys.fail(str_concat("diff: ",old))}
+  ?sys.there(new)==false{r=sys.fail(str_concat("diff: ",new))}
+  ta:=read_file(ok_path(sys.full(old)))
+  tb:=read_file(ok_path(sys.full(new)))
+  fa:=pick(ta,fname)
+  fb:=pick(tb,fname)
+  ?fa=="" or fb==""{r=sys.fail("diff: no function to compare")}
+  ?source.fn_name(fa)!=source.fn_name(fb){r=sys.fail("diff: the two functions have different names")}
+  name:=source.fn_name(fa)
+  types:=source.fn_types(fa)
+  ?str_join(types,";")!=str_join(source.fn_types(fb),";"){r=sys.fail("diff: the two functions have different parameter types")}
+  shapes:=records(ta)
+  %x~records(tb){?source.has(shapes,x)==false{shapes=push(shapes,x)}}
+  d:=sys.own_tmp(str_concat("lyn_diff_",str_int(sys.pid())))
+  wa:=watch(pub(remod(ta,"dold"),name))
+  wb:=watch(pub(remod(tb,"dnew"),name))
+  w:=write_file(ok_path(sys.join(d,"dold.lyn")),wa)
+  w=write_file(ok_path(sys.join(d,"dnew.lyn")),wb)
+  w=write_file(ok_path(sys.join(d,"rec.lyn")),rec_mod())
+  me:=sys.full("/proc/self/exe")
+  from:=0
+  old_t:=0
+  new_t:=0
+  @from<n{
+    drv:=driver(name,from,n,types,shapes,source.fn_returns(fa))
+    dp:=sys.join(d,"driver.lyn")
+    w=write_file(ok_path(dp),drv)
+    bin:=sys.join(d,"driver")
+    b:=proc.run([me,"--aot",dp,"-o",bin],[],"",30000)
+    ?get(b,0)!="0"{
+      r=sys.line(str_concat("error: ",str_trim(get(b,1))))
+      gone:=sys.remove_tree(d)
+      exit(1)
+    }
+    ran:=proc.run([bin],[],"",20000)
+    out:=get(ran,1)
+    last:=""
+    lastk:=from
+    old_r:=""
+    new_r:=""
+    old_e:=""
+    new_e:=""
+    seen:=0
+    side:=""
+    %line~str_split(out,"\n"){
+      ?str_find(line,"I ")==0{
+        ?seen>0 and (old_r!=new_r or old_e!=new_e){
+          ?old_e!=new_e{
+            r=sys.line(str_join(["effect",last,old_e,"and",new_e]," "))
+          }:{
+            r=sys.line(str_join(["result",last,old_r,"and",new_r]," "))
+          }
+          gone:=sys.remove_tree(d)
+          exit(1)
+        }
+        last=str_trim(str_slice(line,2,str_len(line)))
+        lastk=sys.int_or(str_slice(last,0,str_find(str_concat(last," ")," ")),from)
+        old_r=""
+        new_r=""
+        old_e=""
+        new_e=""
+        side=""
+        seen=seen+1
+      }
+      ?line=="N"{side="N"}
+      ?str_find(line,"E ")==0{
+        ?side=="N"{new_e=str_trim(str_join([new_e,line]," "))}:{old_e=str_trim(str_join([old_e,line]," "))}
+      }
+      ?str_find(line,"O R ")==0{old_r=str_slice(line,4,str_len(line)) side="O"}
+      ?str_find(line,"N R ")==0{new_r=str_slice(line,4,str_len(line)) side="N"}
+      ?str_find(line,"O T ")==0{old_t=old_t+sys.int_or(str_slice(line,4,str_len(line)),0) side="O"}
+      ?str_find(line,"N T ")==0{new_t=new_t+sys.int_or(str_slice(line,4,str_len(line)),0) side="N"}
+    }
+    ?seen>0 and (old_r!=new_r or old_e!=new_e) and get(ran,0)=="0"{
+      ?old_e!=new_e{
+        r=sys.line(str_join(["effect",last,old_e,"and",new_e]," "))
+      }:{
+        r=sys.line(str_join(["result",last,old_r,"and",new_r]," "))
+      }
+      gone:=sys.remove_tree(d)
+      exit(1)
+    }
+    ?get(ran,0)!="0"{
+      ?last==""{
+        r=sys.line(str_join(["error",str_trim(out)]," "))
+        gone:=sys.remove_tree(d)
+        exit(1)
+      }
+      one_old:=str_join(["m/one\ni/dold\nf/main()>U/io,fs,net,ffi{\n  print(json_stringify(dold.",name,"(",str_slice(last,str_find(str_concat(last," ")," ")+1,str_len(last)),")))\n}\n"],"")
+      one_new:=str_join(["m/one\ni/dnew\nf/main()>U/io,fs,net,ffi{\n  print(json_stringify(dnew.",name,"(",str_slice(last,str_find(str_concat(last," ")," ")+1,str_len(last)),")))\n}\n"],"")
+      ?source.fn_returns(fa)=="U" or source.fn_returns(fa)==""{
+        one_old=str_join(["m/one\ni/dold\nf/main()>U/io,fs,net,ffi{\n  dold.",name,"(",str_slice(last,str_find(str_concat(last," ")," ")+1,str_len(last)),")\n}\n"],"")
+        one_new=str_join(["m/one\ni/dnew\nf/main()>U/io,fs,net,ffi{\n  dnew.",name,"(",str_slice(last,str_find(str_concat(last," ")," ")+1,str_len(last)),")\n}\n"],"")
+      }
+      w=write_file(ok_path(sys.join(d,"one_old.lyn")),one_old)
+      w=write_file(ok_path(sys.join(d,"one_new.lyn")),one_new)
+      bo:=proc.run([me,"--aot",sys.join(d,"one_old.lyn"),"-o",sys.join(d,"one_old")],[],"",30000)
+      bn:=proc.run([me,"--aot",sys.join(d,"one_new.lyn"),"-o",sys.join(d,"one_new")],[],"",30000)
+      ?get(bo,0)!="0" or get(bn,0)!="0"{
+        r=sys.line(str_join(["error",last,str_trim(out)]," "))
+        gone:=sys.remove_tree(d)
+        exit(1)
+      }
+      ro:=proc.run([sys.join(d,"one_old")],[],"",10000)
+      rn:=proc.run([sys.join(d,"one_new")],[],"",10000)
+      so:=str_replace(str_trim(get(ro,1)),d,"")
+      sn:=str_replace(str_trim(get(rn,1)),d,"")
+      ?get(ro,0)!=get(rn,0) or so!=sn{
+        ?get(ro,0)!="0" or get(rn,0)!="0"{
+          r=sys.line(str_join(["error",last,so,"and",sn]," "))
+        }:{
+          r=sys.line(str_join(["result",last,so,"and",sn]," "))
+        }
+        gone:=sys.remove_tree(d)
+        exit(1)
+      }
+      from=lastk+1
+    }:{
+      from=n
+    }
+  }
+  ?new_t-old_t>5 and new_t>old_t*2{
+    r=sys.line(str_join(["time: old",str_int(old_t),"ms new",str_int(new_t),"ms"]," "))
+    gone:=sys.remove_tree(d)
+    exit(1)
+  }
+  ?old_t-new_t>5 and old_t>new_t*2{
+    r=sys.line(str_join(["time: old",str_int(old_t),"ms new",str_int(new_t),"ms"]," "))
+    gone:=sys.remove_tree(d)
+    exit(1)
+  }
+  gone:=sys.remove_tree(d)
+  r=sys.line(str_join(["no difference in",str_int(n),"inputs"]," "))
+}

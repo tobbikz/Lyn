@@ -1,0 +1,225 @@
+m/examples
+i/sys
+i/proc
+i/verify
+/// examples [--speed] [ROOT]   run each ```lyn program of README.md and docs/ against the output block after it
+/// a failure names the file and the line. A speed number with no command is listed. --speed checks those numbers with a margin
+f/ok_path(p:S)>V[S,path]{
+  assert(str_contains(p,"/../")==false and str_contains(p,"\n")==false)
+  ^p
+}
+f/root()>S/io{
+  r:=env_get("LYN_ROOT")
+  ?r!=""{^r}
+  ^str_slice(sys.full("/proc/self/exe"),0,str_find(sys.full("/proc/self/exe"),"/target/"))
+}
+f/line_of(s:S,at:I)>I{
+  n:=1
+  i:=0
+  @i<at and i<str_len(s){
+    ?str_slice(s,i,i+1)=="\n"{n=n+1}
+    i=i+1
+  }
+  ^n
+}
+f/skip_nl(s:S,i:I)>I{
+  n:=str_len(s)
+  @i<n and (str_slice(s,i,i+1)=="\n" or str_slice(s,i,i+1)=="\r" or str_slice(s,i,i+1)==" "){i=i+1}
+  ^i
+}
+/// the fence that starts at i: [kind, body, after], or [] when there is none
+f/fence_at(s:S,i:I)>L[S]{
+  n:=str_len(s)
+  ?i+3>n or str_slice(s,i,i+3)!="```"{^[]}
+  j:=i+3
+  @j<n and str_slice(s,j,j+1)!="\n" and str_slice(s,j,j+1)!="\r"{j=j+1}
+  kind:=str_trim(str_slice(s,i+3,j))
+  ?j<n and str_slice(s,j,j+1)=="\r"{j=j+1}
+  ?j<n and str_slice(s,j,j+1)=="\n"{j=j+1}
+  e:=str_find(str_slice(s,j,n),"\n```")
+  ?e<0{
+    e=str_find(str_slice(s,j,n),"```")
+    ?e<0{^[]}
+    ^[kind,str_slice(s,j,j+e),str_int(j+e+3)]
+  }
+  ^[kind,str_slice(s,j,j+e),str_int(j+e+4)]
+}
+f/is_out(kind:S)>B{
+  ?kind=="" or kind=="text"{^true}
+  ^false
+}
+f/pages(root:S)>L[S]/io,fs{
+  out:=[sys.join(root,"README.md")]
+  docs:=sys.join(root,"docs")
+  ?sys.there(docs){
+    %n~sys.names_in(docs){
+      p:=sys.below(docs,n)
+      ?str_find(n,".md")==str_len(n)-3 and sys.is_dir(p)==false{out=push(out,p)}
+      ?sys.is_dir(p){
+        %m~sys.names_in(p){
+          ?str_find(m,".md")==str_len(m)-3{out=push(out,sys.below(p,m))}
+        }
+      }
+    }
+  }
+  ^out
+}
+f/digit(ch:S)>B{^str_contains("0123456789",ch)}
+/// a speed number: digits, maybe a point, then " ms"
+f/speed_at(line:S)>B{
+  i:=0
+  n:=str_len(line)
+  @i+3<n{
+    ?digit(str_slice(line,i,i+1)){
+      j:=i
+      @j<n and digit(str_slice(line,j,j+1)){j=j+1}
+      ?j<n and str_slice(line,j,j+1)=="."{
+        j=j+1
+        @j<n and digit(str_slice(line,j,j+1)){j=j+1}
+      }
+      ?j+3<=n and str_slice(line,j,j+3)==" ms"{^true}
+    }
+    i=i+1
+  }
+  ^false
+}
+f/tenths(s:S)>I{
+  t:=str_trim(str_replace(s,"ms",""))
+  ?str_contains(t,"."){
+    a:=sys.int_or(str_slice(t,0,str_find(t,".")),0)
+    b:=str_slice(t,str_find(t,".")+1,str_len(t))
+    ^a*10+sys.int_or(str_slice(str_concat(b,"0"),0,1),0)
+  }
+  ^sys.int_or(t,0)*10
+}
+f/page_ms(page:S)>L[I]{
+  out:=[]
+  %line~str_split(page,"\n"){
+    ?str_find(str_trim(line),"|")!=0{continue}
+    cells:=str_split(line,"|")
+    ?len(cells)<4{continue}
+    lyn:=str_trim(get(cells,2))
+    ?str_contains(lyn,"ms"){out=push(out,tenths(lyn))}
+  }
+  ^out
+}
+f/bench_ms(text:S)>L[I]{
+  out:=[]
+  %line~str_split(text,"\n"){
+    t:=str_trim(line)
+    ?str_contains(t," ms"){
+      p:=str_split(t," ")
+      xs:=[]
+      %w~p{?w!=""{xs=push(xs,w)}}
+      ?len(xs)>=2{out=push(out,tenths(get(xs,1)))}
+    }
+  }
+  ^out
+}
+f/named_cmd(line:S,page:S)>B{
+  ?str_contains(line,"lyn ") or str_contains(line,"`lyn") or str_contains(line,"gcc") or str_contains(line,"rustc"){^true}
+  ?str_contains(page,"lyn bench") or str_contains(page,"`lyn bench`"){^true}
+  ?str_contains(page,"lyn prof") or str_contains(page,"`lyn prof`"){^true}
+  ?str_contains(page,"lyn stat"){^true}
+  ^false
+}
+f/run_one(me:S,d:S,prog:S,want:S)>L[S]/io,fs{
+  name:="ex"
+  ?str_find(prog,"m/")==0{name=str_slice(prog,2,str_find(prog,"\n"))}
+  ?str_contains(name,"\r"){name=str_slice(name,0,str_find(name,"\r"))}
+  at:=verify.below(d,str_concat(name,".lyn"))
+  w:=write_file(at,prog)
+  cmd:=[me,at]
+  ?str_find(str_trim(want),"lyn:")==0{cmd=[me,"--check",at]}
+  p:=proc.run(cmd,[],"",15000)
+  got:=get(p,1)
+  ^[str_concat("",get(p,0)),got]
+}
+f/main()>U/io,fs{
+  r:=0
+  a:=args()
+  speed:=false
+  rest:=[]
+  %w~a{
+    ?w=="--speed"{speed=true}:{
+      ?str_find(w,"-")==0{r=sys.fail(str_concat("examples: unknown option ",w))}
+      rest=push(rest,w)
+    }
+  }
+  base:=root()
+  ?len(rest)>0{base=get(rest,0)}
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp(str_concat("lyn_examples_",str_int(sys.pid())))
+  n:=0
+  bad:=0
+  bare:=0
+  %path~pages(base){
+    ?sys.there(path)==false{r=sys.fail(str_concat("examples: ",path))}
+    page:=read_file(ok_path(path))
+    i:=0
+    @i<str_len(page){
+      ?str_slice(page,i,i+3)=="```" and (i==0 or str_slice(page,i-1,i)=="\n"){
+        f:=fence_at(page,i)
+        ?len(f)==3 and get(f,0)=="lyn"{
+          after:=sys.number(get(f,2))
+          k:=skip_nl(page,after)
+          g:=fence_at(page,k)
+          ?len(g)==3 and is_out(get(g,0)){
+            prog:=get(f,1)
+            ?str_contains(prog,"f/main"){
+              line:=line_of(page,i)
+              got:=run_one(me,d,prog,get(g,1))
+              gs:=str_replace(str_replace(get(got,1),str_concat(d,"/"),""),str_concat(base,"/"),"")
+              ?str_trim(gs)!=str_trim(get(g,1)){
+                bad=bad+1
+                r=sys.line(str_join([path,str_int(line),str_trim(gs)],": "))
+              }
+              n=n+1
+            }
+          }
+          i=sys.number(get(f,2))
+        }:{
+          ?len(f)==3{i=sys.number(get(f,2))}
+          ?len(f)!=3{i=i+1}
+        }
+      }:{i=i+1}
+    }
+    ln:=1
+    %line~str_split(page,"\n"){
+      ?speed_at(line) and str_contains(line,"~")==false and named_cmd(line,page)==false{
+        bare=bare+1
+        r=sys.line(str_join(["bare",path,str_int(ln),str_trim(line)]," "))
+      }
+      ln=ln+1
+    }
+  }
+  ?speed{
+    b:=proc.run([me,"bench"],[],"",180000)
+    ?get(b,0)!="0"{
+      bad=bad+1
+      r=sys.line("examples: lyn bench failed")
+    }:{
+      want:=page_ms(read_file(ok_path(sys.join(base,"docs/BENCHMARKS.md"))))
+      got:=bench_ms(get(b,1))
+      miss:=0
+      i:=0
+      ncmp:=len(want)
+      ?len(got)<ncmp{ncmp=len(got)}
+      @i<ncmp{
+        w:=get(want,i)
+        g:=get(got,i)
+        ?w>0 and (g>w*2 or w>g*2){
+          miss=miss+1
+          r=sys.line(str_join(["speed",str_int(i),str_int(g),"tenths ms page",str_int(w)]," "))
+        }
+        i=i+1
+      }
+      ?miss>0{bad=bad+miss}:{r=sys.line(str_join(["speed: ",str_int(ncmp)," within twice the page"],""))}
+    }
+  }
+  gone:=sys.remove_tree(d)
+  r=sys.line(str_concat("examples: ",str_int(n)))
+  r=sys.line(str_concat("bad: ",str_int(bad)))
+  r=sys.line(str_concat("bare: ",str_int(bare)))
+  ?bad>0 or bare>0{exit(1)}
+}

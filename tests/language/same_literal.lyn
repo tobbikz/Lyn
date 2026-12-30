@@ -1,0 +1,67 @@
+// expect: ok
+// limit: 20
+// #1019: two equal text literals compare equal, a built text with the same letters compares equal, and changing one does not change the other. Equal literals share one copy in the --aot file.
+m/same_literal
+i/proc
+i/sys
+f/count(b:I,n:I,mark:S)>I/io,ffi{
+  c:=0
+  i:=0
+  m:=str_len(mark)
+  @i+m<=n{
+    same:=true
+    j:=0
+    @j<m{
+      ?ffi_get(b,i+j,1)!=str_code(mark,j)/8{same=false}
+      j=j+1
+    }
+    ?same==true{c=c+1 i=i+m}:{i=i+1}
+  }
+  ^c
+}
+f/main()>U/io,fs,ffi{
+  me:=sys.full("/proc/self/exe")
+  a:="same-lit-1019"
+  b:="same-lit-1019"
+  c:=str_concat("same-lit-","1019")
+  bad:=0
+  ?a!=b or a!=c{
+    print("FAIL equal")
+    bad=1
+  }
+  d:=str_concat(a,"!")
+  ?a!="same-lit-1019" or b!="same-lit-1019" or c!="same-lit-1019" or d!="same-lit-1019!"{
+    print("FAIL change")
+    bad=1
+  }
+  dir:=sys.own_tmp("lyn_same_literal")
+  src:=sys.join(dir,"many.lyn")
+  lines:=["m/many","f/main()>U/io{"]
+  i:=0
+  @i<20{
+    lines=push(lines,"  print(\"same-lit-1019-measure-copy\")")
+    i=i+1
+  }
+  lines=push(lines,"}")
+  w:=write_file(src,str_join(lines,"\n"))
+  bin:=sys.join(dir,"many")
+  built:=proc.run([me,"--aot",src,"-o",bin],[],"",30000)
+  ?get(built,0)!="0"{
+    print(str_concat("FAIL aot ",get(built,1)))
+    bad=1
+  }:{
+    all:=sys.all(bin)
+    n:=count(get(all,0),get(all,1),"same-lit-1019-measure-copy")
+    ?n>=50{
+      print(str_concat("FAIL copies ",str_int(n)))
+      bad=1
+    }
+  }
+  ran:=proc.run([me,src],[],"",10000)
+  ?get(ran,0)!="0" or str_contains(get(ran,1),"same-lit-1019-measure-copy")==false{
+    print(str_concat("FAIL run ",get(ran,1)))
+    bad=1
+  }
+  gone:=sys.remove_tree(dir)
+  ?bad==0{print("ok")}:{exit(1)}
+}

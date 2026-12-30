@@ -1,0 +1,38 @@
+// expect: ok
+// limit: 20
+// #848: lyn audit lists FFI uses, verification points, run-time contracts, effects of main, and dependency permissions, as text and as JSON, following imports.
+m/audit_one
+i/proc
+i/sys
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("lyn_audit_one")
+  p:=sys.join(d,"one.lyn")
+  w:=write_file(p,"m/one\ni/sys\nf/path_of(s:S)>V[S,path]{\n  assert(str_contains(s,\"/\")==false)\n  ^s\n}\nf/answer(n:I)>I{\n  @pre{n>=0}\n  ^n\n}\nf/main()>U/io,fs,ffi{\n  n:=ffi_call(ffi_sym(0,\"getpid\"),[])\n  print(str_int(n))\n}\n")
+  bad:=0
+  t:=proc.run([me,"audit",p],[],"",15000)
+  s:=get(t,1)
+  %need~["ffi:","ffi_call","verify:","path_of","contracts:","@pre","effects:","io,fs,ffi","permissions:","sys"]{
+    ?get(t,0)!="0" or str_contains(s,need)==false{
+      print(str_concat("FAIL text ",need))
+      print(s)
+      bad=1
+    }
+  }
+  j:=proc.run([me,"audit","--json",p],[],"",15000)
+  js:=get(j,1)
+  %need~["\"ffi\":","\"verify\":","\"contracts\":","\"effects\":","\"permissions\":","ffi_call","path_of"]{
+    ?get(j,0)!="0" or str_contains(js,need)==false{
+      print(str_concat("FAIL json ",need))
+      print(js)
+      bad=1
+    }
+  }
+  miss:=proc.run([me,"audit",sys.join(d,"no.lyn")],[],"",5000)
+  ?get(miss,0)=="0"{
+    print("FAIL missing")
+    bad=1
+  }
+  gone:=sys.remove_tree(d)
+  ?bad==0{print("ok")}:{exit(1)}
+}

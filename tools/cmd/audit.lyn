@@ -1,0 +1,142 @@
+m/audit
+i/sys
+i/source
+/// audit [--json] FILE     FFI uses, verification points, run-time contracts, effects of main, and dependency permissions, following imports
+f/ok_path(p:S)>V[S,path]{
+  assert(p!="" and str_contains(p,"/../")==false and str_contains(p,"\n")==false)
+  ^p
+}
+f/mod_file(here:S,name:S)>S/io,fs{
+  ?str_contains(name,"/") or str_contains(name,"."){^""}
+  beside:=str_concat(sys.folder(here),str_concat("/",str_concat(name,".lyn")))
+  ?here!="" and sys.there(beside){^beside}
+  root:=env_get("LYN_ROOT")
+  std:=sys.join(sys.join(root,"std"),str_concat(name,".lyn"))
+  ?sys.there(std){^std}
+  lang:=sys.join(sys.join(sys.join(root,"src"),"lang"),str_concat(name,".lyn"))
+  ?sys.there(lang){^lang}
+  ^""
+}
+f/imports(text:S)>L[S]{
+  out:=[]
+  %line~str_split(text,"\n"){
+    t:=str_trim(source.code(line))
+    ?str_find(t,"i/")==0{
+      n:=str_trim(str_slice(t,2,str_len(t)))
+      ?n!="" and source.has(out,n)==false{out=push(out,n)}
+    }
+  }
+  ^out
+}
+f/add(xs:L[S],x:S)>L[S]{
+  ?x=="" or source.has(xs,x){^xs}
+  ^push(xs,x)
+}
+f/quote(s:S)>S{
+  ^str_join(["\"",str_replace(str_replace(s,"\\","\\\\"),"\"","'"),"\""],"")
+}
+f/jlist(xs:L[S])>S{
+  out:="["
+  i:=0
+  @i<len(xs){
+    ?i>0{out=str_concat(out,",")}
+    out=str_concat(out,quote(get(xs,i)))
+    i=i+1
+  }
+  ^str_concat(out,"]")
+}
+f/walk(path:S,seen:L[S],ffi:L[S],ver:L[S],con:L[S],dep:L[S])>L/io,fs{
+  ?source.has(seen,path){^[seen,ffi,ver,con,dep]}
+  seen=push(seen,path)
+  text:=read_file(ok_path(path))
+  fns:=source.functions(text)
+  lines:=str_split(text,"\n")
+  i:=0
+  @i<len(lines){
+    raw:=get(lines,i)
+    cl:=source.code(raw)
+    ?i<len(lines) and source.owner(fns,i+1)!=""{
+      ?i+1==source.fn_first(source.find(fns,source.owner(fns,i+1))){cl=source.after_head(cl)}
+    }
+    %c~source.calls(cl){
+      n:=source.call_name(c)
+      ?str_find(n,"ffi_")==0{ffi=add(ffi,str_join([path,str_int(i+1),n],"\t"))}
+    }
+    ?str_contains(cl,"@pre") or str_contains(cl,"@post") or str_contains(raw,"@pre") or str_contains(raw,"@post"){
+      ?str_contains(source.code(raw),"@pre") or str_contains(source.code(raw),"@post") or str_contains(raw,"@pre{") or str_contains(raw,"@post{"){
+        con=add(con,str_join([path,str_int(i+1),str_trim(raw)],"\t"))
+      }
+    }
+    i=i+1
+  }
+  %f~fns{
+    ?source.fn_verifier(f){ver=add(ver,str_join([path,str_int(source.fn_first(f)),str_join([source.fn_name(f)," ",source.fn_returns(f)],"")],"\t"))}
+  }
+  %name~imports(text){
+    other:=mod_file(path,name)
+    perm:=name
+    ?other!=""{
+      ot:=read_file(ok_path(other))
+      ef:=[]
+      %g~source.functions(ot){
+        %e~source.fn_effects(g){?source.has(ef,e)==false{ef=push(ef,e)}}
+      }
+      perm=str_join([name,str_join(ef,",")]," ")
+      got:=walk(other,seen,ffi,ver,con,dep)
+      seen=get(got,0)
+      ffi=get(got,1)
+      ver=get(got,2)
+      con=get(got,3)
+      dep=get(got,4)
+    }
+    dep=add(dep,perm)
+  }
+  ^[seen,ffi,ver,con,dep]
+}
+f/show(xs:L[S])>S{
+  ?len(xs)==0{^"-"}
+  out:=[]
+  %x~xs{
+    p:=str_split(x,"\t")
+    ?len(p)>=3{out=push(out,str_join([get(p,0),":",get(p,1)," ",get(p,2)],""))}
+    ?len(p)<3{out=push(out,x)}
+  }
+  ^str_join(out," | ")
+}
+f/main()>U/io,fs{
+  r:=0
+  p:=args()
+  json:=false
+  rest:=[]
+  %w~p{
+    ?w=="--json"{json=true}:{
+      ?str_find(w,"-")==0{r=sys.fail(str_concat("audit: unknown option ",w))}
+      rest=push(rest,w)
+    }
+  }
+  ?len(rest)!=1{r=sys.fail("audit [--json] FILE")}
+  path:=sys.full(get(rest,0))
+  ?sys.there(path)==false{r=sys.fail(str_concat("audit: ",get(rest,0)))}
+  text:=read_file(ok_path(path))
+  got:=walk(path,[],[],[],[],[])
+  ffi:=[]
+  ver:=[]
+  con:=[]
+  dep:=[]
+  %x~get(got,1){ffi=push(ffi,x)}
+  %x~get(got,2){ver=push(ver,x)}
+  %x~get(got,3){con=push(con,x)}
+  %x~get(got,4){dep=push(dep,x)}
+  eff:=""
+  mainf:=source.find(source.functions(text),"main")
+  ?mainf!=""{eff=str_join(source.fn_effects(mainf),",")}
+  ?json{
+    r=sys.line(str_join(["{\"ffi\":",jlist(ffi),",\"verify\":",jlist(ver),",\"contracts\":",jlist(con),",\"effects\":",quote(eff),",\"permissions\":",jlist(dep),"}"],""))
+  }:{
+    r=sys.line(str_concat("ffi: ",show(ffi)))
+    r=sys.line(str_concat("verify: ",show(ver)))
+    r=sys.line(str_concat("contracts: ",show(con)))
+    r=sys.line(str_concat("effects: ",eff))
+    r=sys.line(str_concat("permissions: ",str_join(dep," | ")))
+  }
+}

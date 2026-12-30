@@ -1,5 +1,7 @@
 # Benchmarks
 
+The times below are from `lyn bench`. C is `gcc -O3`. Rust is `rustc -C opt-level=3`.
+
 Faster than C `-O3` in 35 of 35. 2026-12-23. `LYN_MEMO=0`.
 
 LYN_MEMO remembers the last answers of a small function that only computes and calls itself. `LYN_MEMO=0` turns that memory off. The Lyn column is that.

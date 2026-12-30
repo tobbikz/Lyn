@@ -1,0 +1,43 @@
+// expect: ok
+// limit: 20
+// #950: a ```lyn program whose output does not match, and a speed number with no command, make lyn examples fail and name the file and the line. A matching program passes. --speed is not this test.
+m/examples_one
+i/proc
+i/sys
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("lyn_examples_one")
+  docs:=sys.join(d,"docs")
+  r:=sys.mkdir(docs)
+  w:=write_file(sys.join(d,"README.md"),"# t\n")
+  good:=sys.join(docs,"good.md")
+  badp:=sys.join(docs,"bad.md")
+  bare:=sys.join(docs,"bare.md")
+  w=write_file(good,"# g\n\n```lyn\nm/g\nf/main()>U/io{print(\"hi\")}\n```\n\n```\nhi\n```\n")
+  w=write_file(badp,"# b\n\n```lyn\nm/b\nf/main()>U/io{print(\"hi\")}\n```\n\n```\nho\n```\n")
+  w=write_file(bare,"# n\n\nThe run took 12 ms.\n")
+  ok:=proc.run([me,"examples",d],[],"",15000)
+  bad:=0
+  ?get(ok,0)=="0" or str_contains(get(ok,1),"bad.md")==false or str_contains(get(ok,1),"3")==false{
+    print(str_concat("FAIL bad path ",get(ok,1)))
+    bad=1
+  }
+  ?str_contains(get(ok,1),"bare")==false or str_contains(get(ok,1),"12 ms")==false{
+    print(str_concat("FAIL bare ",get(ok,1)))
+    bad=1
+  }
+  gone:=sys.unlink(badp)
+  gone=sys.unlink(bare)
+  pass:=proc.run([me,"examples",d],[],"",15000)
+  ?get(pass,0)!="0" or str_contains(get(pass,1),"bad: 0")==false or str_contains(get(pass,1),"bare: 0")==false{
+    print(str_concat("FAIL good path ",get(pass,1)))
+    bad=1
+  }
+  miss:=proc.run([me,"examples","--wat"],[],"",5000)
+  ?get(miss,0)=="0"{
+    print("FAIL unknown option")
+    bad=1
+  }
+  gone=sys.remove_tree(d)
+  ?bad==0{print("ok")}:{exit(1)}
+}

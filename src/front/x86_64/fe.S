@@ -835,6 +835,11 @@ ff_seen_end:
 	.bss
 	.comm	chk_mod,8,8
 	.comm	chk_fn,8,8
+	.comm	fe_in_tab,8,8
+	.comm	fe_in_n,4,4
+	.comm	fe_in_cap,4,4
+	.comm	fe_in_scr,8,8
+	.comm	fe_in_scr_n,8,8
 	.pushsection .bss.zz,"aw",@nobits
 	.globl	run_fn_arr
 	.balign	8
@@ -2595,10 +2600,222 @@ lyn_root_buf:	.skip	4096
 	.string	"\001b"
 	.text
 	.p2align 4
+/* #1019: FNV-1a of the letters at rdi. eax is the hash. */
+	.type	fe_hash, @function
+fe_hash:
+	movl	$2166136261, %eax
+.Lfh:
+	movzbl	(%rdi), %ecx
+	testl	%ecx, %ecx
+	je	.Lfh_done
+	xorl	%ecx, %eax
+	imull	$16777619, %eax, %eax
+	incq	%rdi
+	jmp	.Lfh
+.Lfh_done:
+	ret
+	.size	fe_hash, .-fe_hash
+
+/* rdi and rsi: the same letters, with no byte 0 before the end. eax 1 or 0. */
+	.type	fe_same, @function
+fe_same:
+.Lfs:
+	movzbl	(%rdi), %eax
+	movzbl	(%rsi), %ecx
+	cmpl	%ecx, %eax
+	jne	.Lfs_no
+	testl	%eax, %eax
+	je	.Lfs_yes
+	incq	%rdi
+	incq	%rsi
+	jmp	.Lfs
+.Lfs_yes:
+	movl	$1, %eax
+	ret
+.Lfs_no:
+	xorl	%eax, %eax
+	ret
+	.size	fe_same, .-fe_same
+
+/* rdi table, esi how many slots: each slot 0 */
+	.type	fe_zero, @function
+fe_zero:
+	xorl	%ecx, %ecx
+.Lfz:
+	cmpl	%esi, %ecx
+	jge	.Lfz_done
+	movq	$0, (%rdi,%rcx,8)
+	incl	%ecx
+	jmp	.Lfz
+.Lfz_done:
+	ret
+	.size	fe_zero, .-fe_zero
+
+/* grow the table, or make the first one of 64. Open addressing, empty is 0. */
+	.type	fe_grow, @function
+fe_grow:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	subq	$16, %rsp
+	movl	fe_in_cap(%rip), %ebx
+	testl	%ebx, %ebx
+	jne	.Lfg_dbl
+	movl	$64, %ebx
+	jmp	.Lfg_alloc
+.Lfg_dbl:
+	addl	%ebx, %ebx
+.Lfg_alloc:
+	movl	%ebx, %edi
+	salq	$3, %rdi
+	call	aalloc
+	movq	%rax, %r12
+	movq	%r12, %rdi
+	movl	%ebx, %esi
+	call	fe_zero
+	movq	fe_in_tab(%rip), %r13
+	movl	fe_in_cap(%rip), %r14d
+	xorl	%ecx, %ecx
+.Lfg_re:
+	cmpl	%r14d, %ecx
+	jge	.Lfg_set
+	testq	%r13, %r13
+	je	.Lfg_set
+	movq	(%r13,%rcx,8), %rdi
+	testq	%rdi, %rdi
+	je	.Lfg_next
+	movl	%ecx, (%rsp)
+	movq	%rdi, 8(%rsp)
+	call	fe_hash
+	movl	%ebx, %esi
+	decl	%esi
+	andl	%esi, %eax
+	movq	8(%rsp), %rdi
+.Lfg_probe:
+	cmpq	$0, (%r12,%rax,8)
+	je	.Lfg_put
+	incl	%eax
+	cmpl	%ebx, %eax
+	jb	.Lfg_probe
+	xorl	%eax, %eax
+	jmp	.Lfg_probe
+.Lfg_put:
+	movq	%rdi, (%r12,%rax,8)
+	movl	(%rsp), %ecx
+.Lfg_next:
+	incl	%ecx
+	jmp	.Lfg_re
+.Lfg_set:
+	movq	%r12, fe_in_tab(%rip)
+	movl	%ebx, fe_in_cap(%rip)
+	addq	$16, %rsp
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	fe_grow, .-fe_grow
+
+/* rdi bytes needed. rax is a scratch buffer of at least that size, reused. */
+	.type	fe_scratch, @function
+fe_scratch:
+	pushq	%rbx
+	movq	%rdi, %rbx
+	movq	fe_in_scr(%rip), %rax
+	cmpq	%rbx, fe_in_scr_n(%rip)
+	jae	.Lfsb_ok
+	movq	%rbx, %rdi
+	cmpq	$256, %rdi
+	jae	.Lfsb_alloc
+	movl	$256, %edi
+.Lfsb_alloc:
+	movq	%rdi, fe_in_scr_n(%rip)
+	call	aalloc
+	movq	%rax, fe_in_scr(%rip)
+.Lfsb_ok:
+	movq	fe_in_scr(%rip), %rax
+	popq	%rbx
+	ret
+	.size	fe_scratch, .-fe_scratch
+
+/* #1019: rdi is a finished text literal. rax is the one copy of those letters. */
+	.type	fe_intern, @function
+fe_intern:
+	pushq	%rbx
+	pushq	%r12
+	subq	$8, %rsp
+	movq	%rdi, %r12
+	movl	fe_in_cap(%rip), %eax
+	testl	%eax, %eax
+	je	.Lfi_need
+	movl	fe_in_n(%rip), %ecx
+	addl	%ecx, %ecx
+	cmpl	%eax, %ecx
+	jb	.Lfi_look
+.Lfi_need:
+	call	fe_grow
+.Lfi_look:
+	movq	%r12, %rdi
+	call	fe_hash
+	movl	fe_in_cap(%rip), %ebx
+	decl	%ebx
+	andl	%ebx, %eax
+	movl	%eax, %ebx
+.Lfi_scan:
+	movq	fe_in_tab(%rip), %rcx
+	movq	(%rcx,%rbx,8), %rax
+	testq	%rax, %rax
+	je	.Lfi_new
+	movq	%r12, %rdi
+	movq	%rax, %rsi
+	movq	%rax, (%rsp)
+	call	fe_same
+	testl	%eax, %eax
+	jne	.Lfi_hit
+	incl	%ebx
+	cmpl	fe_in_cap(%rip), %ebx
+	jb	.Lfi_scan
+	xorl	%ebx, %ebx
+	jmp	.Lfi_scan
+.Lfi_hit:
+	movq	(%rsp), %rax
+	jmp	.Lfi_out
+.Lfi_new:
+	movq	%r12, %rdi
+	call	strlen@PLT
+	movq	%rax, (%rsp)
+	leaq	1(%rax), %rdi
+	call	aalloc
+	movq	%rax, %rdi
+	movq	%r12, %rsi
+	movq	(%rsp), %rdx
+	incq	%rdx
+	movq	%rax, (%rsp)
+	call	memcpy@PLT
+	movq	fe_in_tab(%rip), %rcx
+	movq	(%rsp), %rax
+	movq	%rax, (%rcx,%rbx,8)
+	incl	fe_in_n(%rip)
+.Lfi_out:
+	addq	$8, %rsp
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	fe_intern, .-fe_intern
+
+	.p2align 4
 	.globl	lex_all, src, src_i, src_n, tok_cap, read_file	/* fmt.S */
 	.type	lex_all, @function
 lex_all:
 	subq	$120, %rsp
+	movl	$0, fe_in_n(%rip)
+	movq	fe_in_tab(%rip), %rdi
+	testq	%rdi, %rdi
+	je	.Llex_tab
+	movl	fe_in_cap(%rip), %esi
+	call	fe_zero
+.Llex_tab:
 	movl	$1, line_no(%rip)
 	movq	%rbp, 80(%rsp)
 	movq	src_i(%rip), %rbp
@@ -3014,7 +3231,7 @@ lex_all:
 	movq	%r13, %rdi
 	call	strlen@PLT
 	leaq	1(%rax), %rdi
-	call	aalloc
+	call	fe_scratch
 	movq	%rax, %r9
 	movzbl	0(%r13), %eax
 	testb	%al, %al
@@ -3102,6 +3319,9 @@ lex_all:
 	addq	%r9, %rdx
 .L629:
 	movb	$0, (%rdx)
+	movq	%r9, %rdi
+	call	fe_intern
+	movq	%rax, %r9
 	movl	$3, 32(%rsp)
 	movq	%r9, 40(%rsp)
 	movq	$0, 48(%rsp)
