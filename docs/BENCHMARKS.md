@@ -12,12 +12,30 @@ LYN_MEMO remembers the last answers of a small function that only computes and c
 
 | | |
 |---|---|
-| ![Programs 1 to 3](art/speed-01.png) | ![Programs 4 to 6](art/speed-02.png) |
-| ![Programs 7 to 9](art/speed-03.png) | ![Programs 10 to 12](art/speed-04.png) |
-| ![Programs 13 to 15](art/speed-05.png) | ![Programs 16 to 18](art/speed-06.png) |
-| ![Programs 19 to 21](art/speed-07.png) | ![Programs 22 to 24](art/speed-08.png) |
-| ![Programs 25 to 27](art/speed-09.png) | ![Programs 28 to 30](art/speed-10.png) |
-| ![Programs 31 to 33](art/speed-11.png) | ![Programs 34 and 35](art/speed-12.png) |
+| ![Program 1](art/speed-01.png) | ![Program 2](art/speed-02.png) |
+| ![Program 3](art/speed-03.png) | ![Program 4](art/speed-04.png) |
+| ![Program 5](art/speed-05.png) | ![Program 6](art/speed-06.png) |
+| ![Program 7](art/speed-07.png) | ![Program 8](art/speed-08.png) |
+| ![Program 9](art/speed-09.png) | ![Program 10](art/speed-10.png) |
+| ![Program 11](art/speed-11.png) | ![Program 12](art/speed-12.png) |
+| ![Program 13](art/speed-13.png) | ![Program 14](art/speed-14.png) |
+| ![Program 15](art/speed-15.png) | ![Program 16](art/speed-16.png) |
+| ![Program 17](art/speed-17.png) | ![Program 18](art/speed-18.png) |
+| ![Program 19](art/speed-19.png) | ![Program 20](art/speed-20.png) |
+| ![Program 21](art/speed-21.png) | ![Program 22](art/speed-22.png) |
+| ![Program 23](art/speed-23.png) | ![Program 24](art/speed-24.png) |
+| ![Program 25](art/speed-25.png) | ![Program 26](art/speed-26.png) |
+| ![Program 27](art/speed-27.png) | ![Program 28](art/speed-28.png) |
+| ![Program 29](art/speed-29.png) | ![Program 30](art/speed-30.png) |
+| ![Program 31](art/speed-31.png) | ![Program 32](art/speed-32.png) |
+| ![Program 33](art/speed-33.png) | ![Program 34](art/speed-34.png) |
+| ![Program 35](art/speed-35.png) | |
+
+## Pack
+
+![Pack Top-10](art/pack.png)
+
+## Details
 
 | Program | Lyn | C | Rust |
 |---|---|---|---|
@@ -56,7 +74,3 @@ LYN_MEMO remembers the last answers of a small function that only computes and c
 | sum of the digits of 5 million numbers | 20.2 ms | 23.5 ms | 27.3 ms |
 | 30 million `x * (1 - x) * 3.9` | 82.3 ms | 85.2 ms | 85.3 ms |
 | a record that gets another one, 5 million times | 10.2 ms | 10.4 ms | 12.8 ms |
-
-## Pack
-
-![Pack Top-10](art/pack.png)

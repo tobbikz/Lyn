@@ -4,6 +4,7 @@
 // #1173: those pictures were large animated GIFs, one under another. They are static PNGs, two on each row.
 // #1175: two on each row made the letters too small. One picture on each row, with larger letters. The pack Top-10 is a GIF.
 // #1177: the pictures sit two on each row again, and the letters stay readable. The pack picture does not move.
+// #1179: each picture holds one program, so the letters can be larger. Pack comes before Details.
 m/readme_visuals
 i/sys
 
@@ -82,9 +83,12 @@ f/main()>U/io,fs{
   ?str_contains(page_bench,"Each GIF below has three programs"){bad=bad+1 print("benchmarks page still counts the GIFs")}
   bad=need(page_bench,"art/speed.svg",bad)
   bad=need(page_bench,"art/speed-01.png",bad)
-  bad=need(page_bench,"art/speed-12.png",bad)
-  bad=need(page_bench,"![Programs 1 to 3](art/speed-01.png) | ![Programs 4 to 6](art/speed-02.png)",bad)
-  bad=need(page_bench,"![Programs 31 to 33](art/speed-11.png) | ![Programs 34 and 35](art/speed-12.png)",bad)
+  bad=need(page_bench,"art/speed-35.png",bad)
+  ?str_contains(page_bench,"Programs 1 to 3"){bad=bad+1 print("benchmarks page still puts three programs on one picture")}
+  bad=need(page_bench,"![Program 1](art/speed-01.png) | ![Program 2](art/speed-02.png)",bad)
+  bad=need(page_bench,"![Program 35](art/speed-35.png)",bad)
+  bad=need(page_bench,"## Details",bad)
+  ?str_find(page_bench,"art/pack.png")>str_find(page_bench,"## Details"){bad=bad+1 print("benchmarks page puts Details before Pack")}
   ?str_contains(page_bench,"Five programs are early exit"){bad=bad+1 print("benchmarks page still carries the early-exit paragraph")}
   ?str_contains(page_bench,"Pack asm, not a program in Lyn"){bad=bad+1 print("benchmarks page still carries the pack caption")}
   bad=need(page_bench,"different claims",bad)
@@ -126,7 +130,7 @@ f/main()>U/io,fs{
   ?file_exists(sys.join(root,"docs/art/speed-01.gif")){bad=bad+1 print("docs/art/speed-01.gif is still there")}
   ?file_exists(sys.join(root,"docs/art/speed-12.gif")){bad=bad+1 print("docs/art/speed-12.gif is still there")}
   bad=have(root,"docs/art/speed-01.png",bad)
-  bad=have(root,"docs/art/speed-12.png",bad)
+  bad=have(root,"docs/art/speed-35.png",bad)
   ?file_exists(sys.join(root,"docs/art/speed-01.png")){
     png:=read_file(sys.join(root,"docs/art/speed-01.png"))
     ?str_contains(png,"PNG")==false{bad=bad+1 print("speed-01.png is not a PNG")}
