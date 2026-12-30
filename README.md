@@ -35,11 +35,16 @@ target/debug/lyn --check examples/hello.lyn
 
 ![A terminal demo of real lyn commands](docs/art/check.gif)
 
-`docs/art/check.gif` types three commands. The lines under them are what `target/debug/lyn` printed, from the repository root. The first runs. The second refuses a path that came from outside. The third lets a clean name through.
+`docs/art/check.gif` types three commands. The lines under them are what `target/debug/lyn` printed, from the repository root. The first runs a contract, a list, and a map. `map_set` leaves the old map as it was: the run printed `Some(0)`, then `Some(1)`. The second refuses a path that came from outside. The third lets a clean name through.
 
 ```bash
-target/debug/lyn examples/hello.lyn
-# hello from lyn
+target/debug/lyn examples/show.lyn
+# 100
+# 50
+# 3
+# Some(0)
+# Some(1)
+# 9
 target/debug/lyn --check examples/tainted_path.lyn
 # lyn: E340: `read_file` takes a path, ...
 target/debug/lyn examples/first_minute.lyn

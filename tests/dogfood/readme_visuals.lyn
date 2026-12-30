@@ -1,5 +1,5 @@
 // expect: readme visuals: 0 missing
-// #1155: the terminal demo did not show, in three commands, a run, a refused path, and the verifier.
+// #1155: the first demo command was hello, and that run is too small to show the language.
 m/readme_visuals
 i/sys
 
@@ -57,7 +57,8 @@ f/main()>U/io,fs{
   bad=need(readme,"docs/art/speed.gif",bad)
   bad=need(readme,"lyn --check examples/hello.lyn",bad)
   bad=need(readme,"pond",bad)
-  bad=need(readme,"examples/hello.lyn",bad)
+  bad=need(readme,"examples/show.lyn",bad)
+  bad=need(readme,"Some(0)",bad)
   bad=need(readme,"examples/tainted_path.lyn",bad)
   bad=need(readme,"examples/first_minute.lyn",bad)
   bad=need(readme,"E340",bad)
