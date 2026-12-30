@@ -2,13 +2,7 @@
 
 ![A pond of Lyn turtles](docs/art/banner.svg)
 
-The banner is a pond. Six turtles swim, and the reeds and the lily pads stay still.
-
-The palette, and nothing else in these drawings: shell dark `#2F6B4F`, shell mid `#4A8C62`, shell light `#7FA86A`, skin `#B0C68A`, cream `#E8DCBA`, eye `#161816`, paper `#F6F1E7`. The sources are `docs/art/turtle.svg`, `docs/art/shell.svg`, `docs/art/banner.svg` and `docs/art/palette.svg`. The project picture is `docs/art/profile.png`, the turtle on paper.
-
-Lyn is a small language where every function becomes machine code at its first call. Effects, contracts, records, enums, closures and three epistemic marks — **Verified**, **Inferred** and **Tainted** — are part of the language. What comes from outside is marked by itself, and `--check` does not let it reach a path, SQL, a command or a page until a verifier says so ([how, and what it does not see](docs/MARKS.md)).
-
-**What works today.** `lyn file.lyn` runs, `lyn --check file.lyn` type-checks and checks effects, `lyn --fmt file.lyn` normalizes spacing, and `lyn --aot file.lyn -o bin` builds a standalone binary. The standard library is in `std/`; `lyn qa` runs the test suite. The [syntax reference](docs/SYNTAX.md) has a tested example of every form.
+Lyn is a language where every function becomes machine code at its first call. Effects, contracts, records, enums, closures and three epistemic marks — **Verified**, **Inferred** and **Tainted** — are part of the language. What comes from outside is marked by itself, and `--check` does not let it reach a path, SQL, a command or a page until a verifier says so ([how, and what it does not see](docs/MARKS.md)).
 
 **Core.** `lyn file.lyn`, `lyn --check`, and `lyn --aot` are the core: a program runs, the marks are checked, and `--aot` writes one binary. **Experimental.** The GUI, `lyn harness`, the pack kernels, and the benchmark table are there, and they are not the first minute. Early and experimental — not for production.
 
@@ -44,7 +38,7 @@ target/debug/lyn examples/first_minute.lyn
 # ok
 ```
 
-The GIF is drawn from that output, in the palette above. It is not a screen capture. The frames were written as PNG and joined with:
+The GIF is drawn from that output, in the palette of [docs/art/README.md](docs/art/README.md). It is not a screen capture. The frames were written as PNG and joined with:
 
 ```bash
 ffmpeg -framerate 12 -i f%03d.png -vf "split[s0][s1];[s0]palettegen=max_colors=16[p];[s1][p]paletteuse" docs/art/check.gif

@@ -1,5 +1,5 @@
 // expect: readme visuals: 0 missing
-// #1155: the README showed the fast pond GIF and the two icons under the slow banner.
+// The README banner said Lyn, and the first screen carried the art notes. Those notes belong in docs/art/README.md.
 m/readme_visuals
 i/sys
 
@@ -43,14 +43,25 @@ f/main()>U/io,fs{
   ?str_contains(readme,"![The Lyn shell](docs/art/shell.svg)"){bad=bad+1 print("README still shows the shell icon")}
   bad=need(readme,"docs/art/speed.svg",bad)
   bad=need(readme,"docs/art/check.gif",bad)
-  bad=need(readme,"#2F6B4F",bad)
-  bad=need(readme,"#4A8C62",bad)
-  bad=need(readme,"#7FA86A",bad)
-  bad=need(readme,"#B0C68A",bad)
-  bad=need(readme,"#E8DCBA",bad)
-  bad=need(readme,"#161816",bad)
-  bad=need(readme,"#F6F1E7",bad)
-  bad=need(readme,"shell dark",bad)
+  ?str_contains(readme,"The banner is a pond."){bad=bad+1 print("README still describes the banner")}
+  ?str_contains(readme,"The palette, and nothing else in these drawings"){bad=bad+1 print("README still lists the palette")}
+  ?str_contains(readme,"The project picture is"){bad=bad+1 print("README still names the project picture")}
+  bad=have(root,"docs/art/README.md",bad)
+  art:=""
+  ?file_exists(sys.join(root,"docs/art/README.md")){art=read_file(sys.join(root,"docs/art/README.md"))}
+  bad=need(art,"#2F6B4F",bad)
+  bad=need(art,"#4A8C62",bad)
+  bad=need(art,"#7FA86A",bad)
+  bad=need(art,"#B0C68A",bad)
+  bad=need(art,"#E8DCBA",bad)
+  bad=need(art,"#161816",bad)
+  bad=need(art,"#F6F1E7",bad)
+  bad=need(art,"shell dark",bad)
+  bad=need(art,"docs/art/profile.png",bad)
+  bad=need(art,"docs/art/turtle.svg",bad)
+  bad=need(art,"docs/art/shell.svg",bad)
+  bad=need(art,"docs/art/banner.svg",bad)
+  bad=need(art,"docs/art/palette.svg",bad)
   bad=need(readme,"ffmpeg -framerate 12",bad)
   bad=need(readme,"three commands",bad)
   bad=have(root,"docs/art/profile.png",bad)
@@ -69,6 +80,7 @@ f/main()>U/io,fs{
   banner:=""
   ?file_exists(sys.join(root,"docs/art/banner.svg")){banner=read_file(sys.join(root,"docs/art/banner.svg"))}
   ?str_contains(banner,"pond")==false{bad=bad+1 print("missing pond in banner")}
+  ?str_contains(banner,">Lyn</text>"){bad=bad+1 print("banner still says Lyn")}
   ?str_count(banner,"animateTransform")<4{bad=bad+1 print("missing swimming turtles")}
   bad=have(root,"docs/art/turtle.svg",bad)
   bad=have(root,"docs/art/shell.svg",bad)
