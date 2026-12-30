@@ -4,8 +4,6 @@
 
 Lyn is a small language where every function becomes machine code at its first call. Effects, contracts, records, enums, closures and three epistemic marks — **Verified**, **Inferred** and **Tainted** — are part of the language. What comes from outside is marked by itself, and `--check` does not let it reach a path, SQL, a command or a page until a verifier says so ([how, and what it does not see](docs/MARKS.md)).
 
-**What works today.** `lyn file.lyn` runs, `lyn --check file.lyn` type-checks and checks effects, `lyn --fmt file.lyn` normalizes spacing, and `lyn --aot file.lyn -o bin` builds a standalone binary. The standard library is in `std/`; `lyn qa` runs the test suite. The [syntax reference](docs/SYNTAX.md) has a tested example of every form.
-
 **Core.** `lyn file.lyn`, `lyn --check`, and `lyn --aot` are the core: a program runs, the marks are checked, and `--aot` writes one binary. **Experimental.** The GUI, `lyn harness`, the pack kernels, and the benchmark table are there, and they are not the first minute. Early and experimental — not for production.
 
 **Limits.** x86_64 only (Linux and Windows); macOS waits for the runtime port. A text ends at its first NUL byte. `recursion_limit_get()` is 1,024; a call of `down(2045)` printed `0`, and `down(2046)` ended with `E506: recursion limit`. Anything from outside stays tainted until a verifier lets it through.
