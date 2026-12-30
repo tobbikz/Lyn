@@ -5,6 +5,7 @@
 // #1175: two on each row made the letters too small. One picture on each row, with larger letters. The pack Top-10 is a GIF.
 // #1177: the pictures sit two on each row again, and the letters stay readable. The pack picture does not move.
 // #1179: each picture holds one program, so the letters can be larger. Pack comes before Details.
+// #1181: the first line says 35 of 35, and the page does not show Pack.
 m/readme_visuals
 i/sys
 
@@ -88,10 +89,14 @@ f/main()>U/io,fs{
   bad=need(page_bench,"![Program 1](art/speed-01.png) | ![Program 2](art/speed-02.png)",bad)
   bad=need(page_bench,"![Program 35](art/speed-35.png)",bad)
   bad=need(page_bench,"## Details",bad)
-  ?str_find(page_bench,"art/pack.png")>str_find(page_bench,"## Details"){bad=bad+1 print("benchmarks page puts Details before Pack")}
+  bad=need(page_bench,"35 of 35",bad)
+  ?str_contains(page_bench,"33 of 35"){bad=bad+1 print("benchmarks page still says 33 of 35")}
+  ?str_contains(page_bench,"The last two are the same"){bad=bad+1 print("benchmarks page still says the last two are the same")}
+  ?str_contains(page_bench,"## Pack"){bad=bad+1 print("benchmarks page still has a Pack section")}
+  ?str_contains(page_bench,"art/pack.png"){bad=bad+1 print("benchmarks page still shows the pack picture")}
   ?str_contains(page_bench,"Five programs are early exit"){bad=bad+1 print("benchmarks page still carries the early-exit paragraph")}
   ?str_contains(page_bench,"Pack asm, not a program in Lyn"){bad=bad+1 print("benchmarks page still carries the pack caption")}
-  bad=need(page_bench,"different claims",bad)
+  ?str_contains(page_bench,"different claims"){bad=bad+1 print("benchmarks page still sets the table apart from a pack picture")}
   bad=need(page_bench,"2026-12-23",bad)
   bad=need(page_bench,"LYN_MEMO=0",bad)
   bad=need(page_bench,"LYN_MEMO remembers",bad)
@@ -102,7 +107,6 @@ f/main()>U/io,fs{
   ?str_contains(page_bench,"## Not in this repository"){bad=bad+1 print("benchmarks page still carries Not in this repository")}
   ?str_contains(page_bench,"f_speed_algo10_bench.sh"){bad=bad+1 print("benchmarks page still carries the vault commands")}
   ?str_contains(page_bench,"art/pack.gif"){bad=bad+1 print("benchmarks page still shows the moving pack GIF")}
-  bad=need(page_bench,"art/pack.png",bad)
   ?str_contains(readme,"lyn --check examples/hello.lyn")==false and str_contains(read_file(sys.join(root,"docs/core/README.md")),"lyn --check examples/hello.lyn")==false{bad=bad+1 print("missing hello check")}
   bad=need(readme,"pond",bad)
   bad=need(art,"examples/show.lyn",bad)
