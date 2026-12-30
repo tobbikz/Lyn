@@ -3,6 +3,7 @@
 // #1171: the speed pictures sat on the README. They belong on docs/BENCHMARKS.md.
 // #1173: those pictures were large animated GIFs, one under another. They are static PNGs, two on each row.
 // #1175: two on each row made the letters too small. One picture on each row, with larger letters. The pack Top-10 is a GIF.
+// #1177: the pictures sit two on each row again, and the letters stay readable. The pack picture does not move.
 m/readme_visuals
 i/sys
 
@@ -82,9 +83,10 @@ f/main()>U/io,fs{
   bad=need(page_bench,"art/speed.svg",bad)
   bad=need(page_bench,"art/speed-01.png",bad)
   bad=need(page_bench,"art/speed-12.png",bad)
-  ?str_contains(page_bench,"![Programs 1 to 3](art/speed-01.png) | ![Programs 4 to 6](art/speed-02.png)"){bad=bad+1 print("benchmarks page still puts two pictures on one row")}
-  bad=need(page_bench,"![Programs 1 to 3](art/speed-01.png)",bad)
-  bad=need(page_bench,"![Programs 34 and 35](art/speed-12.png)",bad)
+  bad=need(page_bench,"![Programs 1 to 3](art/speed-01.png) | ![Programs 4 to 6](art/speed-02.png)",bad)
+  bad=need(page_bench,"![Programs 31 to 33](art/speed-11.png) | ![Programs 34 and 35](art/speed-12.png)",bad)
+  ?str_contains(page_bench,"Five programs are early exit"){bad=bad+1 print("benchmarks page still carries the early-exit paragraph")}
+  ?str_contains(page_bench,"Pack asm, not a program in Lyn"){bad=bad+1 print("benchmarks page still carries the pack caption")}
   bad=need(page_bench,"different claims",bad)
   bad=need(page_bench,"2026-12-23",bad)
   bad=need(page_bench,"LYN_MEMO=0",bad)
@@ -95,8 +97,8 @@ f/main()>U/io,fs{
   ?str_contains(page_bench,"What does it:"){bad=bad+1 print("benchmarks page still carries the compiler paragraph")}
   ?str_contains(page_bench,"## Not in this repository"){bad=bad+1 print("benchmarks page still carries Not in this repository")}
   ?str_contains(page_bench,"f_speed_algo10_bench.sh"){bad=bad+1 print("benchmarks page still carries the vault commands")}
-  bad=need(page_bench,"art/pack.gif",bad)
-  bad=need(page_bench,"not a program in Lyn",bad)
+  ?str_contains(page_bench,"art/pack.gif"){bad=bad+1 print("benchmarks page still shows the moving pack GIF")}
+  bad=need(page_bench,"art/pack.png",bad)
   ?str_contains(readme,"lyn --check examples/hello.lyn")==false and str_contains(read_file(sys.join(root,"docs/core/README.md")),"lyn --check examples/hello.lyn")==false{bad=bad+1 print("missing hello check")}
   bad=need(readme,"pond",bad)
   bad=need(art,"examples/show.lyn",bad)
@@ -131,10 +133,12 @@ f/main()>U/io,fs{
     ?str_contains(png,"NETSCAPE"){bad=bad+1 print("speed-01.png still animates")}
     ?str_contains(png,"PNG")==false{bad=bad+1 print("speed-01.png lost its PNG mark")}
   }
-  bad=have(root,"docs/art/pack.gif",bad)
-  ?file_exists(sys.join(root,"docs/art/pack.gif")){
-    pack:=read_file(sys.join(root,"docs/art/pack.gif"))
-    ?str_contains(pack,"GIF")==false{bad=bad+1 print("pack.gif is not a GIF")}
+  ?file_exists(sys.join(root,"docs/art/pack.gif")){bad=bad+1 print("docs/art/pack.gif is still there")}
+  bad=have(root,"docs/art/pack.png",bad)
+  ?file_exists(sys.join(root,"docs/art/pack.png")){
+    pack:=read_file(sys.join(root,"docs/art/pack.png"))
+    ?str_contains(pack,"PNG")==false{bad=bad+1 print("pack.png is not a PNG")}
+    ?str_contains(pack,"NETSCAPE"){bad=bad+1 print("pack.png still animates")}
   }
   ?file_exists(sys.join(root,"docs/art/speed-12.png")){
     png12:=read_file(sys.join(root,"docs/art/speed-12.png"))
