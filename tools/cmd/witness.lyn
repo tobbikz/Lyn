@@ -5,13 +5,14 @@ i/hash
 i/source
 /// witness FILE [FN]                                         the witnesses of a function (of each one, without FN): who wrote it, as
 ///                                                           declared, its hash, and the tests that passed and ran it with that hash
-/// witness --approve FILE FN --author NAME [--agent] TEST..  runs each test with a watched copy of FILE, and keeps as witnesses those
+/// witness --approve FILE FN --author NAME [--agent] [--key FILE] TEST..  runs each test with a watched copy of FILE, and keeps as witnesses those
 ///                                                           that pass and run FN. A change of FN, of a function it calls, of a local
 ///                                                           module, record or constant it depends on, or of a test, takes its approval away
+/// --key FILE signs the author and the hash. The key has 32 bytes or more. Without --key the author stays declared.
 /// The book is FILE.witness. docs/WITNESS.md
 f/main()>U/io,fs,ffi{
   r:=0
-  a:=args()
+  a:=without_key(args())
   ?len(a)>=1 and get(a,0)=="--approve"{
     approve(drop(a,1))
     exit(0)
@@ -165,7 +166,20 @@ f/show(file:S,text:S,f:S,book:S,shown:S)>B/io,fs{
   p0:=str_split(get(es,0),"\t")
   kind:="a person"
   ?get(p0,3)=="agent"{kind="an agent"}
-  r=sys.line(str_join(["  author: ",get(p0,2),", ",kind," (declared, not proved: there is no signature)"],""))
+  ?len(p0)>11 and get(p0,11)!=""{
+    key:=key_text()
+    ?key==""{
+      r=sys.line(str_join(["  author: ",get(p0,2),", ",kind," (signed; give --key FILE to check the signature)"],""))
+    }:{
+      ?mac_hex(key,str_join([get(p0,0),get(p0,1),get(p0,2),get(p0,3)],"\t"))!=get(p0,11){
+        r=sys.line("  author: the signature does not match this key")
+        ^false
+      }
+      r=sys.line(str_join(["  author: ",get(p0,2),", ",kind," (signed, and the signature matches)"],""))
+    }
+  }:{
+    r=sys.line(str_join(["  author: ",get(p0,2),", ",kind," (declared, not proved: there is no signature)"],""))
+  }
   ?get(p0,1)!=now{
     r=sys.line(str_join(["  approval removed: ",name," changed after it was approved (hash ",short(get(p0,1))," then, ",short(now)," now): approve it again"],""))
     ^false
@@ -215,6 +229,7 @@ f/approve(a:L[S])>U/io,fs,ffi{
   author:=""
   kind:="person"
   tests:=[]
+  key:=key_text()
   i:=2
   @i<len(a){
     o:=get(a,i)
@@ -224,6 +239,7 @@ f/approve(a:L[S])>U/io,fs,ffi{
     }:{?o=="--agent"{kind="agent"}:{?str_find(o,"--")==0{r=sys.fail(str_concat("witness: what is ",o))} :{tests=push(tests,o)}}}
     i=i+1
   }
+  ?key!="" and str_len(key)<32{r=sys.fail("witness: a key has 32 bytes or more")}
   ?author==""{r=sys.fail("witness: who wrote it? --author NAME (it is declared, not proved)")}
   ?str_contains(author,"\t") or str_contains(author,"\n"){r=sys.fail("witness: the author has no tabs or line ends")}
   ?len(tests)==0{r=sys.fail("witness: which tests approve it? Give one or more")}
@@ -262,7 +278,9 @@ f/approve(a:L[S])>U/io,fs,ffi{
     }:{
       ?ran==false{r=sys.line(str_join([t0,": it passed, and did not run ",name,": it is not a witness"],""))}:{
         r=sys.line(str_join([t0,": it passed, and ran ",name],""))
-        kept=push(kept,str_join([name,now,author,kind,rel_test(file,t),hash.text(256,tt),str_int(now_ms()),called,hash.text(256,get(parts,2)),hash.text(256,get(parts,3)),hash.text(256,get(parts,4))],"\t"))
+        row:=str_join([name,now,author,kind,rel_test(file,t),hash.text(256,tt),str_int(now_ms()),called,hash.text(256,get(parts,2)),hash.text(256,get(parts,3)),hash.text(256,get(parts,4))],"\t")
+        ?key!=""{row=str_join([row,mac_hex(key,str_join([name,now,author,kind],"\t"))],"\t")}
+        kept=push(kept,row)
       }
     }
   }
@@ -280,7 +298,49 @@ f/approve(a:L[S])>U/io,fs,ffi{
   ?sys.there(book){%l~str_split(read_file(book),"\n"){?l!="" and str_find(l,str_concat(name,"\t"))!=0{rest=push(rest,l)}}}
   %x~kept{rest=push(rest,x)}
   w:=write_file(book,str_concat(str_join(rest,"\n"),"\n"))
-  r=sys.line(str_join(["kept in ",str_concat(shown,".witness"),": ",name," with hash ",short(now),", by ",author," (",kind,", declared), ",str_int(len(kept))," witnesses"],""))
+  said:="declared"
+  ?key!=""{said="signed"}
+  r=sys.line(str_join(["kept in ",str_concat(shown,".witness"),": ",name," with hash ",short(now),", by ",author," (",kind,", ",said,"), ",str_int(len(kept))," witnesses"],""))
+}
+f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
+f/without_key(a:L[S])>L[S]/io{
+  out:=[]
+  i:=0
+  @i<len(a){
+    ?get(a,i)=="--key"{
+      ?i+1>=len(a){r:=sys.fail("witness: --key FILE")}
+      i=i+2
+    }:{
+      out=push(out,get(a,i))
+      i=i+1
+    }
+  }
+  ^out
+}
+f/key_path()>S{
+  a:=args()
+  i:=0
+  @i<len(a){
+    ?get(a,i)=="--key" and i+1<len(a){^get(a,i+1)}
+    i=i+1
+  }
+  ^""
+}
+f/key_text()>S/io,fs{
+  p:=key_path()
+  ?p==""{^""}
+  ?sys.there(p)==false{r:=sys.fail(str_concat("witness: there is no key ",p))}
+  ^str_trim(read_file(p))
+}
+f/mac_hex(key:S,msg:S)>S/io,ffi{
+  kb:=c("strdup",[key])
+  mb:=c("strdup",[msg])
+  mac:=hash.mac(256,kb,str_len(key),mb,str_len(msg))
+  out:=hash.hex(mac,32)
+  r:=ffi_free(mac)
+  r=ffi_free(kb)
+  r=ffi_free(mb)
+  ^out
 }
 /// lyn qa: every // expect: line is one printed line, in order; exit 0
 f/passed(tt:S,got:L[S])>B{

@@ -58,6 +58,6 @@ approved, and write them as used; else they stop with why. The day is that of th
 
 - It does not prove who an identity is: `person:ana` is what was written. Who may write the record decides who can approve; keep it where an
   agent cannot write, or sign it.
-- The clock of the computer can be moved.
+- The clock of the computer can be moved forward. A day before the last day this record saw is refused: `lyn keys` printed `the clock went back from 2026-12-31 to 2026-12-30`, and the approval was not written. `--date` is the clock of a test, and that check is not applied to it. Moving the clock forward still ends an approval early.
 
 #894 asks for one recorded human approval; #892 is an audit trail of verification.

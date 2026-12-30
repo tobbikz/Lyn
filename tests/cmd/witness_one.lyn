@@ -4,6 +4,7 @@
 // expect: changing another function of the file does not, and changing the test does
 // expect: tabs in the author, unknown options, a malformed book, and a path with ../ are refused or resolved
 // expect: a test that runs FILE as a program is not a witness
+// expect: a signature matches its key, and another key does not
 // limit: 90
 // #936: a test with more than one // expect: never passed; a callee hash missed local modules; a failing test still
 // approved on the strength of another. The author is declared, not proved, without a signature.
@@ -106,4 +107,23 @@ f/main()>U/io,fs{
   subp:=proc.run([lyn,"witness","--approve",calc,"total","--author","Ana",runtest],[],"",30000)
   ?str_contains(get(subp,1),"as a program")==false{die("subprocess test",get(subp,1))}
   print("a test that runs FILE as a program is not a witness")
+  key:=sys.join(d,"key")
+  other:=sys.join(d,"other")
+  w=write_file(key,"0123456789abcdef0123456789abcdef")
+  w=write_file(other,"fedcba9876543210fedcba9876543210")
+  w=write_file(calc,"m/calc\n.f/total(n:I)>I{^n+1}\n")
+  sigtest:=sys.join(d,"sig_test.lyn")
+  w=write_file(sigtest,"// expect: 2\nm/sig_test\ni/calc\nf/main()>U/io{\n  print(str_int(calc.total(1)))\n}\n")
+  gone=sys.unlink(book)
+  signed:=proc.run([lyn,"witness","--approve",calc,"total","--author","Ana","--key",key,sigtest],[],"",30000)
+  ?get(signed,0)!="0" or str_contains(get(signed,1),"signed")==false{die("sign",get(signed,1))}
+  okk:=proc.run([lyn,"witness",calc,"total","--key",key],[],"",10000)
+  ?get(okk,0)!="0" or str_contains(get(okk,1),"signature matches")==false{die("match",get(okk,1))}
+  badk:=proc.run([lyn,"witness",calc,"total","--key",other],[],"",10000)
+  ?get(badk,0)=="0" or str_contains(get(badk,1),"does not match")==false{die("other key",get(badk,1))}
+  short:=sys.join(d,"short")
+  w=write_file(short,"short")
+  sh:=proc.run([lyn,"witness","--approve",calc,"total","--author","Ana","--key",short,sigtest],[],"",10000)
+  ?get(sh,0)=="0" or str_contains(get(sh,1),"32 bytes")==false{die("short key",get(sh,1))}
+  print("a signature matches its key, and another key does not")
 }

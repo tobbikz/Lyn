@@ -2,8 +2,9 @@ m/diff
 i/sys
 i/proc
 i/source
-/// diff OLD NEW [N]        compare one function of two files on N generated inputs: smallest difference of result, error, effect or time
-/// --fn NAME picks the function. Without it, the first function whose text changed. Effects run on a watched copy behind confine.watch
+/// diff OLD NEW [N]        compare each function whose text changed, on N generated inputs: smallest difference of result, error, effect or time
+/// --fn NAME picks one function. Without it, every function whose text changed. A function only on one side is named and the command ends with 1.
+/// Effects run on a watched copy behind confine.watch
 f/ok_path(p:S)>V[S,path]{
   assert(p!="" and str_contains(p,"/../")==false and str_contains(p,"\n")==false)
   ^p
@@ -12,6 +13,27 @@ f/starts(s:S,p:S)>B{^str_find(s,p)==0}
 f/has(xs:L[S],x:S)>B{
   %y~xs{?y==x{^true}}
   ^false
+}
+f/changed_names(ta:S,tb:S)>L[S]{
+  out:=[]
+  fa:=source.functions(ta)
+  fb:=source.functions(tb)
+  %f~fa{
+    n:=source.fn_name(f)
+    ?n!="main"{
+      g:=source.find(fb,n)
+      ?g!="" and source.text_of(ta,f)!=source.text_of(tb,g){out=push(out,n)}
+    }
+  }
+  ^out
+}
+f/only_in(ta:S,tb:S)>L[S]{
+  out:=[]
+  %f~source.functions(ta){
+    n:=source.fn_name(f)
+    ?n!="main" and source.find(source.functions(tb),n)==""{out=push(out,n)}
+  }
+  ^out
 }
 f/changed(ta:S,tb:S)>S{
   fa:=source.functions(ta)
@@ -497,6 +519,29 @@ f/main()>U/io,fs{
   ?sys.there(new)==false{r=sys.fail(str_concat("diff: ",new))}
   ta:=read_file(ok_path(sys.full(old)))
   tb:=read_file(ok_path(sys.full(new)))
+  ?fname==""{
+    gone:=only_in(ta,tb)
+    born:=only_in(tb,ta)
+    ?len(gone)>0 or len(born)>0{
+      %n~gone{r=sys.line(str_concat("removed ",n))}
+      %n~born{r=sys.line(str_concat("added ",n))}
+      exit(1)
+    }
+    many:=changed_names(ta,tb)
+    ?len(many)>1{
+      me0:=sys.full("/proc/self/exe")
+      bad:=false
+      %nm~many{
+        got:=proc.run([me0,"diff","--fn",nm,old,new,str_int(n)],[],"",120000)
+        %line~str_split(str_trim(get(got,1)),"\n"){
+          ?line!=""{r=sys.line(str_join([nm,": ",line],""))}
+        }
+        ?get(got,0)!="0"{bad=true}
+      }
+      ?bad{exit(1)}
+      exit(0)
+    }
+  }
   fa:=pick(ta,fname,tb)
   fb:=pick(tb,fname,ta)
   ?fname!=""{

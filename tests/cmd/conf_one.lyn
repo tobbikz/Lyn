@@ -46,7 +46,7 @@ f/main()>U/io,fs{
   prog:=sys.join(d,"app.lyn")
   file:=sys.join(d,"app.conf")
   log:=sys.join(d,"log")
-  src:="m/app\ni/sys\ni/conf\nr/App{\n  name:S /// 1..40\n  port:I /// 1..65535\n  mode:S /// fast|safe optional\n  token:S /// 12..64 secret\n  ratio:F /// 0..1 optional\n}\n/// @conf app.conf App\nf/main()>U/io,fs{\n  c:=conf.load(\"app.lyn\")\n  r:=sys.say(str_concat(\"port \",str_int(conf.int(c,\"port\"))))\n  turns:=0\n  @turns<1500{\n    ?sys.there(\"next\"){\n      gone:=sys.unlink(\"next\")\n      c=conf.reload(\"app.lyn\",c)\n      r=sys.say(str_concat(\"port \",str_int(conf.int(c,\"port\"))))\n    }\n    ?sys.there(\"end\"){turns=1500}\n    sleep_ms(10)\n    turns=turns+1\n  }\n}\n"
+  src:="m/app\ni/sys\ni/conf\nr/App{\n  name:S /// 1..40\n  port:I /// 1..65535\n  mode:S /// fast|safe optional\n  token:S /// 12..64 secret\n  ratio:F /// 0..1 optional\n}\n/// @conf app.conf App\nf/main()>U/io,fs{\n  c:=conf.read(\"app.lyn\")\n  r:=sys.say(str_concat(\"port \",str_int(conf.int(c,\"port\"))))\n  turns:=0\n  @turns<1500{\n    ?sys.there(\"next\"){\n      gone:=sys.unlink(\"next\")\n      c=conf.reload(\"app.lyn\",c)\n      r=sys.say(str_concat(\"port \",str_int(conf.int(c,\"port\"))))\n    }\n    ?sys.there(\"end\"){turns=1500}\n    sleep_ms(10)\n    turns=turns+1\n  }\n}\n"
   w:=write_file(prog,src)
   w=write_file(file,"name = web\nport = 99999\ntokn = s3cr3t-value-976\nmode = slow\n")
   bad:=0
@@ -121,14 +121,14 @@ f/main()>U/io,fs{
   ef:=get(proc.run([lyn,"conf",prog],[],"",10000),1)
   ?str_contains(ef,"app.conf:1:")==false or str_contains(ef,"token is required")==false{bad=fail("empty",ef)}
   two:=sys.join(d,"two.lyn")
-  w=write_file(two,"m/two\ni/conf\nr/A{ x:S }\nr/B{ y:S }\n/// @conf a.conf A\n/// @conf b.conf B\nf/main()>U/io,fs{\n  c:=conf.load(\"two.lyn\")\n  print(conf.text(c,\"x\"))\n  print(conf.text(c,\"y\"))\n}\n")
+  w=write_file(two,"m/two\ni/conf\nr/A{ x:S }\nr/B{ y:S }\n/// @conf a.conf A\n/// @conf b.conf B\nf/main()>U/io,fs{\n  c:=conf.read(\"two.lyn\")\n  print(conf.text(c,\"x\"))\n  print(conf.text(c,\"y\"))\n}\n")
   w=write_file(sys.join(d,"a.conf"),"x = one\n")
   w=write_file(sys.join(d,"b.conf"),"y = two\n")
   tg:=get(proc.run([lyn,"env","-C",d,lyn,"two.lyn"],[],"",10000),1)
   ?str_contains(tg,"one")==false or str_contains(tg,"two")==false{bad=fail("two notes",tg)}
   ?str_contains(tg,"one") and str_contains(tg,"two"){print("load reads every note")}
   acc:=sys.join(d,"acc.lyn")
-  w=write_file(acc,"m/acc\ni/conf\nr/App{\n  port:I\n  ratio:F /// optional\n  ready:B /// optional\n  name:S\n}\n/// @conf acc.conf App\nf/main()>U/io,fs{\n  c:=conf.load(\"acc.lyn\")\n  print(str_int(conf.int(c,\"port\")))\n  print(conf.text(c,\"name\"))\n}\n")
+  w=write_file(acc,"m/acc\ni/conf\nr/App{\n  port:I\n  ratio:F /// optional\n  ready:B /// optional\n  name:S\n}\n/// @conf acc.conf App\nf/main()>U/io,fs{\n  c:=conf.read(\"acc.lyn\")\n  print(str_int(conf.int(c,\"port\")))\n  print(conf.text(c,\"name\"))\n}\n")
   w=write_file(sys.join(d,"acc.conf"),"port = 9\nname = web\n")
   ag:=get(proc.run([lyn,"env","-C",d,lyn,"acc.lyn"],[],"",10000),1)
   ?str_contains(ag,"9")==false or str_contains(ag,"web")==false{bad=fail("accessors",ag)}
@@ -148,7 +148,7 @@ f/main()>U/io,fs{
   ?str_contains(rg,"bad range"){print("a bad range is an error")}
   w=write_file(sys.join(d,"b.conf"),"y = two\n")
   keep:=sys.join(d,"keep.lyn")
-  w=write_file(keep,"m/keep\ni/conf\nr/A{ x:S }\nr/B{ y:S }\n/// @conf a.conf A\n/// @conf b.conf B\nf/main()>U/io,fs{\n  c:=conf.load(\"keep.lyn\")\n  print(conf.text(c,\"y\"))\n  w:=write_file(\"b.conf\",\"zzz\\n\")\n  c=conf.reload(\"keep.lyn\",c)\n  print(conf.text(c,\"y\"))\n}\n")
+  w=write_file(keep,"m/keep\ni/conf\nr/A{ x:S }\nr/B{ y:S }\n/// @conf a.conf A\n/// @conf b.conf B\nf/main()>U/io,fs{\n  c:=conf.read(\"keep.lyn\")\n  print(conf.text(c,\"y\"))\n  w:=write_file(\"b.conf\",\"zzz\\n\")\n  c=conf.reload(\"keep.lyn\",c)\n  print(conf.text(c,\"y\"))\n}\n")
   kg:=get(proc.run([lyn,"env","-C",d,lyn,"keep.lyn"],[],"",10000),1)
   ?str_contains(kg,"kept the last good one")==false or str_count(kg,"two")<2{bad=fail("two reload",kg)}
   ?str_contains(kg,"kept the last good one") and str_count(kg,"two")>=2{print("reload of two notes keeps the last good one")}

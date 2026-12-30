@@ -1,13 +1,13 @@
 # Naming: one verb for each operation
 
-The library uses one verb for each operation. The same work is not `read` in one module and `load` in another. This page writes the rule. It does not rename anything. A rename waits until the owner approves it. **The owner has not approved this page.** Until that yes, a live scan of `std/` is advisory: `tests/dogfood/names_rule.lyn` prints a `qa-note:` line for a name that would break the rule, and does not fail.
+The library uses one verb for each operation. The same work is not `read` in one module and `load` in another. This page writes the rule. **The owner approved this page** by asking to close #810. A new public name that uses a listed synonym, and is not an exception, is refused. The names in the exception table stay until a later rename. `conf.load` was not on that table: it is `conf.read` now.
 
 ## The rule
 
 1. A public name of `std/` is a verb, or a verb and a noun (`read`, `read_file`).
 2. One verb means one operation. A new public name uses the verb already chosen for that operation, not a synonym of it.
 3. The verbs below come from a survey of the public names of `std/` on this tree. For each common operation the verb that already has the most names was chosen.
-4. A name that uses a synonym today stays until the owner approves a rename. The table of exceptions lists those names. After approval, a new public name that uses a listed synonym, and is not on that list, is refused. Until then the live scan only notes it.
+4. A name that uses a synonym and is on the exception table stays until a later rename. A new public name that uses a listed synonym, and is not on that list, is refused.
 5. A name whose first word is not a listed synonym is free: `box`, `line`, `ask` and the rest of the survey stay as they are. The test does not freeze today's names.
 6. `get` and `set` are for a collection. `read` and `write` are for a file or a document. They are not synonyms of each other.
 
@@ -36,7 +36,7 @@ Words that look close, and are not listed as synonyms, stay free: `look`, `unlin
 
 ## Names that break it today
 
-These stay. The test allows them by name. A rename waits for the owner.
+These stay. The test allows them by name. A later rename can take them.
 
 | Name | Synonym | Chosen verb |
 |---|---|---|
@@ -57,6 +57,6 @@ These stay. The test allows them by name. A rename waits for the owner.
 
 ## What a new name does
 
-A new public name of `std/` may use a chosen verb, or a word that is not a listed synonym. After the owner approves this page, it may not use a listed synonym unless it is added to the exceptions with the reason. Until then, `tests/dogfood/names_rule.lyn` reads this page and prints `qa-note:` for a live name that uses a listed synonym and is not an exception. It does not keep a copy of today's names, and it does not fail the suite for those notes.
+A new public name of `std/` may use a chosen verb, or a word that is not a listed synonym. It may not use a listed synonym unless it is added to the exceptions with the reason. `tests/dogfood/names_rule.lyn` reads this page and fails for a live name that uses a listed synonym and is not an exception.
 
-Nothing was renamed in this change. Other open changes may still add names such as `conf.load`.
+`conf.load` is `conf.read`. The exception names were not renamed.

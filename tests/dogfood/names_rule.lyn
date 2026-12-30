@@ -3,10 +3,10 @@
 // expect: a word that is not a synonym stays free
 // expect: today's exceptions stay
 // expect: get and set stay apart from read and write
-// expect: live scan is advisory until the owner approves
+// expect: live scan refuses a synonym that is not an exception
 // expect: names rule: 0 wrong
 // limit: 20
-// #810: the naming test allowed only nine verbs, so a new std module of another open change would fail. It now reads the rule and the exceptions from the page. Until the owner approves the page, a live synonym is a qa-note, not a failure.
+// #810: the owner approved the naming page. A live synonym that is not an exception fails. conf.load is conf.read.
 m/names_rule
 i/sys
 i/source
@@ -152,10 +152,10 @@ f/main()>U/io,fs{
     print("FAIL get set read write")
     bad=bad+1
   }
-  ?approved==false{
-    print("live scan is advisory until the owner approves")
+  ?approved{
+    print("live scan refuses a synonym that is not an exception")
   }:{
-    print("FAIL page does not say the rule is unapproved")
+    print("FAIL page still says the owner has not approved")
     bad=bad+1
   }
   print(str_join(["names rule: ",str_int(bad)," wrong"],""))

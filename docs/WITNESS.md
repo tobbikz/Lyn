@@ -45,10 +45,28 @@ touch it. A test that changed, or that is not there, is not a witness any more.
 The author has no tabs or line ends. An unknown option is refused. A line of the book that is not well formed is refused. A path
 with `../` is resolved with `sys.full`.
 
+## A signature
+
+`--key FILE` signs the name, the hash, the author and the kind. The key has 32 bytes or more. `lyn witness FILE FN --key FILE` checks it.
+
+```text
+tests/sig_test.lyn: it passed, and ran total
+kept in calc.lyn.witness: total with hash af37b78e96e2, by Ana (person, signed), 1 witnesses
+total (calc.lyn:2), hash af37b78e96e2
+  author: Ana, a person (signed, and the signature matches)
+  approved: tests/sig_test.lyn passed and ran it, 0 days ago, with this hash
+  approval: valid
+```
+
+Another key of 32 bytes printed `author: the signature does not match this key`, and the command ended with 1. A key of fewer than 32 bytes is refused. Without `--key`, the author stays declared.
+
+On main, `tests/cmd/witness_one.lyn` printed `FAIL sign: lyn: witness: what is --key`.
+
 ## What this does not prove
 
-- The author is declared, not proved: there is no signature, and anybody can write any name.
-- The book is a file: whoever can write it can write another hash. It shows that the function changed, not who changed the book.
+- Without `--key`, the author is declared, and anybody can write any name.
+- A signature proves that the holder of that key signed that author and that hash. It does not prove that the name is a person. Whoever has the key can sign another name.
+- The book is a file: whoever can write it can write another hash. A signature that does not match the key is refused when `--key` is given. Without the key, a changed book is not checked.
 - A test that passed proves what it checks, and nothing more: a weak test is a weak witness.
 - A test that runs FILE as a program does not show that the watched copy ran: that run is not seen.
 

@@ -1,6 +1,6 @@
-# Diff: two versions of one function (#946)
+# Diff: two versions of each function that changed (#946)
 
-A text diff does not say whether the program behaves in another way. `lyn diff OLD NEW [N]` compares one function of two files on N generated inputs of its parameter types (`I`, `F`, `S`, `B`, lists, `Option`, `Result`, records, including a record written on several lines). `--fn NAME` picks the function. Without it, the first function whose text changed.
+A text diff does not say whether the program behaves in another way. `lyn diff OLD NEW [N]` compares each function whose text changed, on N generated inputs of its parameter types (`I`, `F`, `S`, `B`, lists, `Option`, `Result`, records, including a record written on several lines). `--fn NAME` picks one function. Without it, every function whose text changed is compared, and each line starts with that name when more than one changed. A function that is only on one side is named `added` or `removed`, and the command ends with 1.
 
 Inputs mix `0`, `1`, `-1`, larger magnitudes, `I` limits, and literals taken from both functions. Arguments of a function of several parameters vary on their own. A found difference of an `I` is shrunk toward `0`. The printed line names the input, not the index in the list.
 
@@ -35,5 +35,14 @@ error 0 lyn: E514: division by zero (in fn fn.answer) at ./fn.lyn:3 and 0
 ```
 
 Here `old.lyn` has `f/answer(n:I)>I{^10/n}` and `new.lyn` returns `0` when `n` is `0`. The line names the error and the value the other side gave. It does not print the driver.
+
+When `same` changed from `n+n` to `n*2` and `other` changed from `n*2` to `n*3`, `lyn diff a.lyn b.lyn 8` printed:
+
+```text
+same: no difference in 8 inputs
+other: result 1 gave 2 and 3
+```
+
+`tests/cmd/diff_one.lyn` failed on main: the first function was the only one compared, and the run printed `FAIL second function no difference in 8 inputs`.
 
 Test: `tests/cmd/diff_one.lyn`.

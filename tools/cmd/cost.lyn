@@ -5,7 +5,9 @@ i/source
 ///   Loop trips come from range(), list literals, and bounded @ loops whose start and step are known.
 ///   Statements are read wherever they stand on the line. Nesting is multiplied. Calls are followed from main, including local modules.
 ///   A function called twice is counted twice; only recursion is unknown. Work under ? is a guess.
-///   Bytes of a file read by a literal path are the size of the file. Other reads, http_get and a function kept in a name are unknown.
+///   Bytes of a file read by a literal path, or by a path made of known text, are the size of the file.
+///   A function kept in a name is followed when the name was given that function. proc.run of a written .lyn file is followed.
+///   A path computed when the program runs, a function that arrives as a parameter, http_get, and a call made from a text that is not a written file stay unknown.
 ///   Memory follows allocations of range, lists, push and reads. Time is calibrated against a measured loop that is grown until it takes time.
 ///   When something is unknown the totals say "at least".
 f/main()>U/io,fs{
@@ -258,7 +260,7 @@ f/walk_frag(path:S,text:S,fns:L[S],mods:L[S],fe:S,raw:S,cl:S,line:I,consts0:L[S]
     }
     lit:=list_len(rhs)
     ?lit>=0{lists=put(lists,nm,lit)}:{lists=drop(lists,nm)}
-    ?is_fn_value(rhs,fns,mods){held=push(held,nm)}
+    held=keep_fn(held,nm,rhs,fns,mods)
   }
   here:=sys.int_or(get(stackm,len(stackm)-1),1)
   ?str_contains(cl,"range(") and loop_is_for(cl)==false{
@@ -268,12 +270,29 @@ f/walk_frag(path:S,text:S,fns:L[S],mods:L[S],fe:S,raw:S,cl:S,line:I,consts0:L[S]
   ?str_contains(cl,"push("){st=seti(st,2,gi(st,2)+16*here)}
   %c~source.calls(cl){
     cn:=source.call_name(c)
-    ?source.has(held,cn){st=note(st,line,"a function kept in a name")}
+    heldto:=bound_fn(held,cn)
+    ?heldto!=""{cn=heldto}
+    ?heldto=="" and held_name(held,cn){st=note(st,line,"a function kept in a name")}
+    textcall:=cn=="proc.run" or cn=="sh_eval"
+    ?textcall{
+      got:=lyn_in(raw)
+      ?got==""{
+        st=note(st,line,"a call made from a text")
+      }:{
+        full:=got
+        ?str_find(got,"/")!=0{full=sys.join(sys.folder(path),got)}
+        ?sys.there(full)==false{
+          st=note(st,line,"a call made from a text")
+        }:{
+          st=walk_file(full,here,stack,line,st)
+        }
+      }
+    }
     ?is_read(cn){
       ?cn=="read_file" or cn=="read_file_soft"{
         p:=lit_path(text,fe,raw,source.code(raw),cn)
         ?p==""{
-          st=note(st,line,"a file path that is not a literal")
+          st=note(st,line,"a path computed when the program runs")
         }:{
           k2:=sys.look(p,true)
           ?get(k2,0)==1{
@@ -289,7 +308,7 @@ f/walk_frag(path:S,text:S,fns:L[S],mods:L[S],fe:S,raw:S,cl:S,line:I,consts0:L[S]
       st=walk(path,text,fns,mods,cn,here,stack,bound_args(source.call_parts(c),consts),st)
     }
     dot:=str_find(cn,".")
-    ?dot>0{
+    ?dot>0 and textcall==false{
       mn:=str_slice(cn,0,dot)
       fname:=str_slice(cn,dot+1,str_len(cn))
       mt:=mod_text(mods,mn)
@@ -331,15 +350,73 @@ f/is_read(cn:S)>B{
   ^source.has(["read_file","read_file_soft","list_dir","http_get","web.fetch","net.line","net.text","csv.read","ai.ask","sql_eval","sql_ask","pg_eval","pg_ask"],cn)
 }
 f/is_fn_value(rhs:S,fns:L[S],mods:L[S])>B{
+  ^fn_held(rhs,fns,mods)!=""
+}
+f/fn_held(rhs:S,fns:L[S],mods:L[S])>S{
   t:=str_trim(rhs)
-  ?str_contains(t,"("){^false}
-  ?source.find(fns,t)!=""{^true}
+  ?str_contains(t,"("){^""}
+  ?source.find(fns,t)!=""{^t}
   dot:=str_find(t,".")
   ?dot>0{
     mt:=mod_text(mods,str_slice(t,0,dot))
-    ?mt!="" and source.find(source.functions(mt),str_slice(t,dot+1,str_len(t)))!=""{^true}
+    ?mt!="" and source.find(source.functions(mt),str_slice(t,dot+1,str_len(t)))!=""{^t}
   }
-  ^false
+  ^""
+}
+f/keep_fn(held:L[S],nm:S,rhs:S,fns:L[S],mods:L[S])>L[S]{
+  out:=[]
+  %x~held{
+    ?get(str_split(x,"\t"),0)!=nm{out=push(out,x)}
+  }
+  heldfn:=fn_held(rhs,fns,mods)
+  ?heldfn!=""{out=push(out,str_join([nm,heldfn],"\t"))}
+  ^out
+}
+f/bound_fn(held:L[S],nm:S)>S{
+  %x~held{
+    p:=str_split(x,"\t")
+    ?get(p,0)==nm and len(p)>1{^get(p,1)}
+  }
+  ^""
+}
+f/held_name(held:L[S],nm:S)>B{
+  ^bound_fn(held,nm)!=""
+}
+f/lyn_in(raw:S)>S{
+  i:=0
+  n:=str_len(raw)
+  @i<n{
+    ?str_slice(raw,i,i+1)=="\""{
+      j:=i+1
+      @j<n and str_slice(raw,j,j+1)!="\""{j=j+1}
+      inner:=str_slice(raw,i+1,j)
+      ?str_len(inner)>4 and str_find(inner,".lyn")==str_len(inner)-4{^inner}
+      i=j
+    }
+    i=i+1
+  }
+  ^""
+}
+f/lyn_path(c:S)>S{
+  %p~source.call_parts(c){
+    t:=str_trim(p)
+    ?str_len(t)>=6 and str_slice(t,0,1)=="\"" and str_slice(t,str_len(t)-1,str_len(t))=="\""{
+      inner:=str_slice(t,1,str_len(t)-1)
+      ?str_len(inner)>4 and str_find(inner,".lyn")==str_len(inner)-4{^inner}
+    }
+  }
+  ^""
+}
+f/as_file(p:S)>V[S,path]{
+  assert(p!="" and str_contains(p,"\n")==false)
+  ^p
+}
+f/walk_file(file:S,mult:I,stack:L[S],line:I,st0:L[S])>L[S]/io,fs{
+  text:=read_file(as_file(file))
+  fns:=source.functions(text)
+  ?source.find(fns,"main")==""{^note(st0,line,"a call made from a text")}
+  mods:=load_mods(file,text)
+  ^walk(file,text,fns,mods,"main",mult,[],[],st0)
 }
 f/fragments(cl:S)>L[S]{
   out:=[]
@@ -768,7 +845,9 @@ f/lit_path(text:S,f:S,raw:S,cl:S,name:S)>S{
   ?cut>=0{part=str_trim(str_slice(part,0,cut))}
   comma:=str_find(part,",")
   ?comma>=0{part=str_trim(str_slice(part,0,comma))}
-  ^named(text,f,part)
+  got:=named(text,f,part)
+  ?got!=""{^got}
+  ^text_of(part)
 }
 f/named(text:S,f:S,part:S)>S{
   p:=str_trim(part)
@@ -783,14 +862,26 @@ f/named(text:S,f:S,part:S)>S{
       q:=str_split(x,"\t")
       ?get(q,0)==p{
         rhs:=rhs_raw(raw,p)
-        ?str_len(rhs)>=2 and str_slice(rhs,0,1)=="\"" and str_slice(rhs,str_len(rhs)-1,str_len(rhs))=="\""{
-          out=str_slice(rhs,1,str_len(rhs)-1)
-        }:{out=""}
+        out=text_of(rhs)
       }
     }
     i=i+1
   }
   ^out
+}
+f/text_of(rhs:S)>S{
+  t:=str_trim(rhs)
+  ?str_len(t)>=2 and str_slice(t,0,1)=="\"" and str_slice(t,str_len(t)-1,str_len(t))=="\"" and str_contains(str_slice(t,1,str_len(t)-1),"\"")==false{
+    ^str_slice(t,1,str_len(t)-1)
+  }
+  ?str_find(t,"str_concat(")!=0 or str_slice(t,str_len(t)-1,str_len(t))!=")"{^""}
+  inner:=str_trim(str_slice(t,11,str_len(t)-1))
+  comma:=str_find(inner,",")
+  ?comma<0{^""}
+  a:=text_of(str_slice(inner,0,comma))
+  b:=text_of(str_slice(inner,comma+1,str_len(inner)))
+  ?a=="" or b==""{^""}
+  ^str_concat(a,b)
 }
 f/rhs_raw(raw:S,name:S)>S{
   a:=str_find(raw,str_concat(name,":="))
