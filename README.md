@@ -2,7 +2,7 @@
 
 ![A pond of Lyn turtles](docs/art/banner.svg)
 
-Lyn is a language. You write a program in `.lyn` files: functions, records, enums, lists, maps, and closures. Each function becomes machine code the first time it is called. `lyn file.lyn` runs it. `lyn --check file.lyn` reads the types and the effects. `lyn --fmt file.lyn` puts the spaces in order and keeps the line breaks between items. `lyn --aot file.lyn -o bin` writes one binary. `std/` holds the kits: files, text, archives, the network, and TLS.
+Lyn is a language. You write a program in `.lyn` files: functions, records, enums, lists, maps, and closures. Each function becomes machine code the first time it is called. `lyn file.lyn` runs it. `lyn --check file.lyn` reads the types and the effects. `lyn --fmt file.lyn` puts the spaces in order and keeps the line breaks between items. `lyn --fmt --check file.lyn` says whether that would change the file, and writes nothing. `lyn --aot file.lyn -o bin` writes one binary. `std/` holds the kits: files, text, archives, the network, and TLS.
 
 ## Check
 
@@ -92,6 +92,7 @@ lyn: E340: `write_file` takes a path, and here it gets what `read_file` brings f
 - [API](docs/API.md): a public function that accepts less.
 - [Forget](docs/FORGET.md): what a program computed from one piece of data.
 - [Reach](docs/REACH.md): what one value touched.
+- [Doctor](docs/DOCTOR.md): what Lyn sees of this computer, and the differences that can matter.
 - [Source](docs/SOURCE.md): a program read as text.
 - [Assembly](docs/ASSEMBLY.md): which assembly moves to Lyn and which stays.
 - [Vote](docs/VOTE.md): a value that several sources agree on.

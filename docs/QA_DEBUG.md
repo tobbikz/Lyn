@@ -15,6 +15,8 @@ lyn contract OLD NEW PROGRAM...  # a used column removed or changed fails, with 
 lyn shrink FILE [TEST...]        # effects that the tests did not use, by function; the heads that --check takes with --yes (docs/SHRINK.md)
 lyn forget PROGRAM SOURCE VALUE  # copies and totals computed from SOURCE, and what it cannot see; erases and computes again with --yes (docs/FORGET.md)
 lyn vote FILE...                 # each vote.* (std/vote.lyn): sources and margin written, the same source twice (docs/VOTE.md)
+lyn --fmt --check FILE|FOLDER    # which .lyn files lyn --fmt would change; writes nothing. 2 when a path could not be checked
+lyn doctor [FILE|A B]            # what Lyn sees of this computer; hashes of variables, never the values (docs/DOCTOR.md)
 lyn qa -k 553 -t 5 -j 2 tests    # filter by path text, seconds per run, jobs
 lyn qa --changed std/font.lyn    # tests a change of that file can break: lyn affected, then those tests
 lyn qa --mostly 5/4 PATH         # each test 5 times; say how many were right; at least 4
@@ -443,9 +445,16 @@ f/main()>U/io{print("hello")}
 ## Commands written in Lyn
 
 `lyn help` lists them: `as build install cat ls cp mv rm mkdir touch head tail wc sort uniq find tree du tee cmp
-pwd which env sleep date echo printf seq basename dirname sh stty tput clear seed gui unpack bench lint rigor affected mutate debate vaccine sabotage reach pocket words contract shrink forget vote try report api unstable`. Each is one file in `tools/cmd`; a new
+pwd which env sleep date echo printf seq basename dirname sh stty tput clear seed gui unpack bench lint rigor affected mutate debate vaccine sabotage reach pocket words contract shrink forget vote try fmt doctor report api unstable`. Each is one file in `tools/cmd`; a new
 command is a new file, and `lyn NAME` runs it. `lyn help NAME` prints the first `///` lines of that file: its options, and where it is not as GNU
-(`grep -r` does not go into hidden folders). An option they do not know is an error, never ignored. `std/sys.lyn` is the only one that knows the system.
+(`grep -r` does not go into hidden folders), and one example from `std/examples.lyn`. `lyn qa` runs each of those examples in a temp folder; a failing example names the command. `tests/cmd/help_example.lyn` copies `src`, `std` and `tools`, changes the `cat` row so that example fails, runs the same test, and looks that the printed line names the command. That run printed `cat 1|lyn cat: missing-help-example.txt: No such file or directory`. A command with no row is left out. `lyn help cat` printed:
+
+```
+cat [-n] [FILE...]        files one after another; the standard input without FILE or with -
+example: lyn cat a.txt
+```
+
+An option they do not know is an error, never ignored. `std/sys.lyn` is the only one that knows the system.
 
 ```bash
 lyn cat > notes.txt <<'EOF'

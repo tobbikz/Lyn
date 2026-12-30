@@ -10137,6 +10137,10 @@ nat_e507: leaq	.Lenv_ovf(%rip), %rdi
 	.string	"--fmt"
 .Lfmt_compact:
 	.string	"--compact"
+.Lfmt_exe:
+	.string	"/proc/self/exe"
+.Lfmt_cmd:
+	.string	"fmt"
 .LC218:
 	.string	"m %s\n\n"
 .LC219:
@@ -10265,6 +10269,15 @@ main:
 	cmpl	$2, %r13d
 	je	.L2064
 	movq	%r14, 200(%rsp)			/* fmt.S */
+	cmpl	$3, %r13d
+	jl	.Lfmt_go
+	movq	16(%r12), %rdi
+	leaq	.LC255(%rip), %rsi		/* --fmt --check: tools/cmd/fmt.lyn, walking in Lyn */
+	call	qcmp
+	testl	%eax, %eax
+	jne	.Lfmt_go
+	call	fmt_check_exec
+.Lfmt_go:
 	movq	16(%r12), %rdi
 	xorl	%r14d, %r14d
 	leaq	.Lfmt_compact(%rip), %rsi
@@ -11187,6 +11200,8 @@ line_no:
 	.comm	ta_pval,8,8
 	.globl	cur_src_path
 	.comm	cur_src_path,8,8
+	.local	fmt_av
+	.comm	fmt_av,512,8
 	.section	.rodata.cst8,"aM",@progbits,8
 	.align 8
 .LC164:
@@ -11213,6 +11228,33 @@ line_no:
 	.section .rodata
 .Lck_nl: .string "E304: `%s` outside of a loop"
 	.text
+/* lyn --fmt --check ... becomes lyn fmt --check ... so the walk is tools/cmd/fmt.lyn */
+	.type	fmt_check_exec, @function
+fmt_check_exec:
+	pushq	%rbx
+	leaq	fmt_av(%rip), %rbx
+	leaq	.Lfmt_exe(%rip), %rax
+	movq	%rax, (%rbx)
+	leaq	.Lfmt_cmd(%rip), %rax
+	movq	%rax, 8(%rbx)
+	movl	$2, %ecx
+1:	cmpl	%r13d, %ecx
+	jge	2f
+	movslq	%ecx, %rax
+	movq	(%r12,%rax,8), %rdx
+	movq	%rdx, (%rbx,%rax,8)
+	incl	%ecx
+	cmpl	$62, %ecx
+	jl	1b
+2:	movslq	%ecx, %rax
+	movq	$0, (%rbx,%rax,8)
+	leaq	.Lfmt_exe(%rip), %rdi
+	movq	%rbx, %rsi
+	call	execv@PLT
+	movl	$2, %edi
+	call	exit@PLT
+	.size	fmt_check_exec, .-fmt_check_exec
+
 	/* the arguments from number ebp on, of r13d at r12, are the ones that args() gives */
 	.type	own_args, @function
 own_args:
