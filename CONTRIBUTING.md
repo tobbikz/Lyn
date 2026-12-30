@@ -12,6 +12,24 @@ labels are in [AGENTS.md](AGENTS.md), for agents and people alike. Here are only
 
    If those programs do not have what the optimization changes, teach `two_paths.lyn` to write it, in the same change.
 2. **Only `.lyn` and our own `.S`.** No other language, and no library of somebody else. `tests/dogfood/only_lyn.lyn` looks at it, and its lists only get shorter.
+
+   **Lyn first.** Every new fix and every new piece is written in `.lyn`. Assembly is written only when the change cannot be done without it,
+   and then only the part that needs it (#1210). Assembly is necessary only when one of these holds:
+
+   - the fault is inside code that is still assembly, and that piece cannot move to Lyn now;
+   - it needs what Lyn cannot say today: exact registers, the stack, the start of the process, memory that must not allocate, or a system call
+     or an instruction that no function of Lyn offers;
+   - the same piece in Lyn was measured slower on a hot path, and the measure is pasted.
+
+   "It is easier", "it is a primitive" and a guess about speed are no reasons. When the cause is something that Lyn lacks, name the issue for it.
+
+   **What can move from assembly to Lyn moves.** The owner said yes to that on 2026-12-30 (#863). A piece can move when the one in Lyn runs beside
+   the old one and gives the same results, `lyn qa` passes, `two_paths.lyn` finds 0 differences if the optimizer is touched, and neither
+   `tests/bench` nor the piece itself gets slower. Until #1201 is fixed, look also at how each bench program ended and what it printed.
+   A small piece that a fix touches moves in the same change. A larger one moves in a pull request of its own, in the order of #863.
+   A piece that fails one of these stays in assembly, and the reason is written. Only the owner can accept a slower piece, in its issue.
+
+   Each pull request says under `## Assembly` one of `None.`, `Necessary:` and why, or `Moved to Lyn:` and what moved. The last two may go together.
 3. **General, never for one product.** What is made with Lyn does not bend it. If a program needs something, ask what all programs need.
 4. **Each fix has a test that fails before it** and passes after it. It says in one line what went wrong and which issue it is.
 5. **`lyn qa` before each commit.** There is no CI, and that is a decision: who makes the change runs the tests and says what came out.

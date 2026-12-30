@@ -17,6 +17,12 @@ Beyond: the bugs found on the way and the edge cases tested, each with its test.
 - `lyn bench --compare`: what it said for each program that changed.
 - other gates that apply: two_paths, `LYN_GC_STRESS=1 lyn qa`, a measure of a hot path.
 
+## Assembly
+
+- None.
+- Necessary: WHICH FILE, AND WHY IT CANNOT BE IN LYN (rule 2 of CONTRIBUTING.md)
+- Moved to Lyn: WHICH PIECE MOVED, AND WHERE IT IS NOW
+
 ## Merge with main
 
 The commit of `main` merged in, and `lyn qa` after it.

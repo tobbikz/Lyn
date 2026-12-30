@@ -103,7 +103,7 @@ The longer notes are on [Marks](docs/MARKS.md) and [Errors](docs/ERRORS.md).
 ### A change
 
 - [Change steps](AGENTS.md): the steps of a change.
-- [Contributing](CONTRIBUTING.md): the rules of the owner.
+- [Contributing](CONTRIBUTING.md): the rules of the owner, Lyn first among them.
 - [Agents](docs/agents/README.md): one `.lyn` surface, and wire between peers.
 - [Contributions](docs/contributions/README.md): one way to run, and the pages a change updates.
 - [Security](SECURITY.md): how to report a hole.

@@ -13,3 +13,5 @@ Modules in `.lyn` that sit on the host calls. A program imports one with `i/name
 A call of a reserved name ends with `E330`. `bio.x` ended with `E330` and the words `does not exist yet: the name is reserved`.
 
 The window and the terminal kits are in `std/`, not here.
+
+**Lyn first.** What these modules need is written in `.lyn`. A new host call in assembly is made only for what `.lyn` cannot do, as small as it can be. See rule 2 of [CONTRIBUTING.md](../../CONTRIBUTING.md).

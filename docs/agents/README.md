@@ -14,12 +14,12 @@ flowchart LR
 |---|---|
 | Author and edit `.lyn` and `lyn_ir` | Invent a second agent dialect, or revive verbose spaced text |
 | Control peers with `lyn harness`, INTENT, and the outbox | Treat Markdown or prose as protocol. That ends with `E540` |
-| Put app logic in `.lyn`, and primitives in assembly HostCall | Grow Rust, or another product surface, under `crates/` |
+| Put app logic, fixes and new pieces in `.lyn`. Assembly only when rule 2 of CONTRIBUTING.md says it is necessary | Grow Rust, or another product surface, under `crates/` |
 | Check what comes from outside before it gets to SQL, a command, or a path | Trust unsealed foreign power as verified |
 
 ## No product shortcuts
 
-Product SSOT is `.lyn`. HostCall and `.S` are for primitives. Foreign power is a `TAINTED` kit only.
+Product SSOT is `.lyn`. Lyn first: `.S` and HostCall only for what cannot be done in `.lyn`, and what can move from assembly to Lyn moves ([CONTRIBUTING.md](../../CONTRIBUTING.md), rule 2). Foreign power is a `TAINTED` kit only.
 
 | Allowed | Forbidden |
 |---|---|

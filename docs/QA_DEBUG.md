@@ -484,3 +484,8 @@ optimizer may put a function inside of who calls it, and then the message names 
 
 `tests/dogfood/only_lyn.lyn` fails when a file in another language appears or grows, shell
 included, or when our assembly starts one more foreign program. Its lists are debt: they only shrink.
+
+**Lyn first** (rule 2 of [CONTRIBUTING.md](../CONTRIBUTING.md), #1210). `lyn rigor pr.md` wants a section `## Assembly` with `None.`, `Necessary:` and why, or
+`Moved to Lyn:` and what moved. It reads the words only: whether assembly was necessary is for who reviews. A body without that section printed
+`FAIL no section ## Assembly (see .github/pull_request_template.md)`. `tests/dogfood/lyn_first.lyn` looks at the pages that carry the rule and printed
+`lyn first: 0 missing`.

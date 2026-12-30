@@ -2,8 +2,8 @@ m/rigor
 i/sys
 i/pattern
 /// rigor PR.md [ISSUE.md...]    the gate of AGENTS.md for the body of a pull request: 0 when it passes, 1 when not, 2 when it cannot read
-/// It fails unless the body has: the six sections of .github/pull_request_template.md (Summary, Measured, Merge with main, Limits,
-/// Issues, Test plan); a checklist, one line per criterion (- [x] met, - [ ] not met), and in it each criterion of each ISSUE.md word for
+/// It fails unless the body has: the seven sections of .github/pull_request_template.md (Summary, Measured, Assembly, Merge with main, Limits,
+/// Issues, Test plan); under Assembly, None., or Necessary: and why, or Moved to Lyn: and what (#1210); a checklist, one line per criterion (- [x] met, - [ ] not met), and in it each criterion of each ISSUE.md word for
 /// word (small or capital letters, * _ ` and the point at the end do not count), with its evidence after it, and an ISSUE.md without
 /// criteria fails too: they are written in the issue first; a #number under Issues;
 /// that the new test fails before and passes after; the gates that ran (qa, bench, lint); each point under Limits broken, or saying Blocked: and why it cannot be now;
@@ -113,15 +113,57 @@ f/criteria(text:S)>L[S]/io{
   }
   ^out
 }
+/// a line of an answer: no mark of a list, no * or `
+f/answer(l:S)>S{
+  s:=str_trim(l)
+  ?(ch(s,0)==45 or ch(s,0)==42) and ch(s,1)==32{s=str_trim(str_slice(s,2,str_len(s)))}
+  ^str_trim(str_replace(str_replace(s,"*",""),"`",""))
+}
+/// what comes after the head of an answer, or "-" when the line has another head
+f/after(s:S,head:S)>S{
+  n:=str_len(head)
+  ?str_len(s)<n or str_lower(str_slice(s,0,n))!=head{^"-"}
+  ^str_trim(str_slice(s,n,str_len(s)))
+}
+/// #1210: Lyn first. None. stands alone; Necessary: and Moved to Lyn: say something, and may go on in the lines below
+f/assembly(lines:L[S])>L[S]{
+  errs:=[]
+  none:=0
+  some:=0
+  open:=false
+  %l~lines{
+    s:=answer(l)
+    ?s!=""{
+      low:=str_lower(s)
+      why:=after(s,"necessary:")
+      what:=after(s,"moved to lyn:")
+      ?str_contains(s,"WHY IT CANNOT BE IN LYN") or str_contains(s,"WHICH PIECE MOVED"){
+        errs=push(errs,"## Assembly still has the text of the form: write your own answer")
+        some=some+1
+        open=false
+      }:{?low=="none" or low=="none." or after(s,"none.")!="-" or after(s,"none:")!="-"{
+        none=none+1
+        open=false
+      }:{?why!="-" or what!="-"{
+        some=some+1
+        open=true
+        ?why=="" or what==""{errs=push(errs,str_concat("## Assembly: say why, or what moved, after ",s))}
+      }:{?open==false{errs=push(errs,str_concat("## Assembly: None. or Necessary: why or Moved to Lyn: what, and this is: ",str_slice(s,0,100)))}}}}
+    }
+  }
+  ?none+some==0 and len(errs)==0{errs=push(errs,"## Assembly is empty: None. or Necessary: why or Moved to Lyn: what (rule 2 of CONTRIBUTING.md)")}
+  ?none>0 and some>0{errs=push(errs,"## Assembly says None. and also names assembly: keep one")}
+  ^errs
+}
 f/check(text:S,issues:L[S],names:L[S])>L[S]/io{
   errs:=[]
   lines:=str_split(text,"\n")
-  %h~["Summary","Measured","Merge with main","Limits","Issues","Test plan"]{
+  %h~["Summary","Measured","Assembly","Merge with main","Limits","Issues","Test plan"]{
     re:=str_concat("^#+\\s*",str_lower(h))
     ?h=="Limits"{re="^#+\\s*(limits?|l[ií]mites?)\\b"}
     found:=false
     %l~lines{?heading(l) and has(re,str_trim(l)){found=true}}
-    ?found==false{errs=push(errs,str_join(["no section ## ",h," (see .github/pull_request_template.md)"],""))}
+    ?found==false{errs=push(errs,str_join(["no section ## ",h," (see .github/pull_request_template.md)"],""))}:{?h=="Assembly"{%e~assembly(section(lines,re)){errs=push(errs,e)}}}
   }
   marked:=items(lines)
   ?len(marked)==0{errs=push(errs,"no checklist: one line per criterion, - [x] met or - [ ] not met, with its evidence")}
