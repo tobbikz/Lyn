@@ -1,6 +1,6 @@
 // expect: ok
 // limit: 90
-// #1033: lyn help COMMAND prints that command and one example. lyn qa runs each example in a temp folder. A command without a row is left out. A failing example names the command. The build example stays in that folder. One bad example is run here and must fail with the command name.
+// #1033: lyn help COMMAND prints that command and one example. lyn qa runs each example in a temp folder. A command without a row is left out. A failing example names the command. The build example stays in that folder. A temp copy with one bad row must fail and print a line that names the command.
 m/help_example
 i/sys
 i/proc
@@ -104,7 +104,7 @@ f/main()>U/io,fs,ffi{
     print("build example writes outside the folder")
     bad=1
   }
-  ?get(shown,0)!="0" or str_contains(get(shown,1),"cat") ==false or str_contains(get(shown,1),"example:")==false{
+  ?get(shown,0)!="0" or str_contains(get(shown,1),"cat")==false or str_contains(get(shown,1),"example:")==false{
     print(str_concat("help cat: ",get(shown,1)))
     bad=1
   }
@@ -152,11 +152,42 @@ f/main()>U/io,fs,ffi{
     }
   }
   ?c("chdir",[was])!=0{print("restore")}
-  failgot:=run_ex(me,"lyn cat missing-help-example.txt")
-  named:=str_join(["cat ",failgot],"")
-  ?str_find(failgot,"0|")==0 or str_find(named,"cat ")!=0{
-    print(str_concat("failing example: ",named))
-    bad=1
+  ?env_get("LYN_HELP_EX_INNER")==""{
+    failroot:=str_concat(d,"_fail")
+    wiped:=sys.remove_tree(failroot)
+    mk:=sys.mkdirs(failroot)
+    cp:=sys.copy_tree(sys.join(root,"src"),sys.join(failroot,"src"))
+    cp=sys.copy_tree(sys.join(root,"std"),sys.join(failroot,"std"))
+    cp=sys.copy_tree(sys.join(root,"tools"),sys.join(failroot,"tools"))
+    exp:=sys.join(failroot,"std/examples.lyn")
+    text:=read_file(exp)
+    old:=str_concat(str_concat("\"cat",str_concat("\\","t")),"lyn cat a.txt\"")
+    neu:=str_concat(str_concat("\"cat",str_concat("\\","t")),"lyn cat missing-help-example.txt\"")
+    ?str_contains(text,old)==false{
+      print("could not find the cat example")
+      bad=1
+    }:{
+      wrote:=write_file(exp,str_replace(text,old,neu))
+      tab:=str_concat("\\","t")
+      want:=str_slice(old,1,str_find(str_slice(old,1,str_len(old)),tab)+1)
+      env:=[]
+      %e~sys.environment(){
+        ?str_find(e,"LYN_ROOT=")!=0 and str_find(e,"LYN_HELP_EX_INNER=")!=0{env=push(env,e)}
+      }
+      env=push(env,str_concat("LYN_ROOT=",failroot))
+      env=push(env,"LYN_HELP_EX_INNER=1")
+      wiped=sys.remove_tree(d)
+      nest:=proc.run([me,sys.join(root,"tests/cmd/help_example.lyn")],env,"",90000)
+      line:=str_trim(get(nest,1))
+      first:=line
+      at:=str_find(line,"\n")
+      ?at>=0{first=str_slice(line,0,at)}
+      ?get(nest,0)=="0" or str_find(first,str_concat(want," "))!=0{
+        print(str_concat("failing example: ",line))
+        bad=1
+      }
+    }
+    wiped=sys.remove_tree(failroot)
   }
   gone:=sys.remove_tree(d)
   ?bad==0{print("ok")}:{exit(1)}
