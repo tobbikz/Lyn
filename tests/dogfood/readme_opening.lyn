@@ -14,6 +14,7 @@
 // Compile & run and Layout sat on the README. They belong on docs/core/README.md.
 // #1171: What ships, the clone commands, the vault list, and Performance sat on the README.
 // What ships belongs on Core. The vault list is not for a clone. Performance belongs on docs/BENCHMARKS.md.
+// #1173: the benchmarks page still showed large animated GIFs and a long note. The program pictures are static, two on each row.
 m/readme_opening
 i/proc
 i/sys
@@ -120,10 +121,18 @@ f/main()>U/io,fs,ffi{
     bad=bad+1 print("FAIL docs/BENCHMARKS.md is missing")
   }:{
     bench:=read_file(bench_path)
-    ?str_contains(bench,"art/speed.gif")==false{bad=bad+1 print("FAIL benchmarks page does not show the overview GIF")}
-    ?str_contains(bench,"art/speed-01.gif")==false{bad=bad+1 print("FAIL benchmarks page does not show the first three-test GIF")}
-    ?str_contains(bench,"art/speed-12.gif")==false{bad=bad+1 print("FAIL benchmarks page does not show the last GIF")}
-    ?str_contains(bench,"643.2 ms")==false{bad=bad+1 print("FAIL benchmarks page does not paste the overview sum")}
+    ?str_contains(bench,"art/speed.gif"){bad=bad+1 print("FAIL benchmarks page still shows the overview GIF")}
+    ?str_contains(bench,"art/speed-01.gif"){bad=bad+1 print("FAIL benchmarks page still shows an animated program GIF")}
+    ?str_contains(bench,"art/speed-12.gif"){bad=bad+1 print("FAIL benchmarks page still shows the last animated GIF")}
+    ?str_contains(bench,"art/speed.svg")==false{bad=bad+1 print("FAIL benchmarks page does not show the static overview")}
+    ?str_contains(bench,"![Programs 1 to 3](art/speed-01.png) | ![Programs 4 to 6](art/speed-02.png)")==false{bad=bad+1 print("FAIL benchmarks page does not put the first two pictures on one row")}
+    ?str_contains(bench,"![Programs 31 to 33](art/speed-11.png) | ![Programs 34 and 35](art/speed-12.png)")==false{bad=bad+1 print("FAIL benchmarks page does not put the last two pictures on one row")}
+    ?str_contains(bench,"ffmpeg -framerate 8"){bad=bad+1 print("FAIL benchmarks page still pastes the ffmpeg line")}
+    ?str_contains(bench,"The overview adds the 30 programs"){bad=bad+1 print("FAIL benchmarks page still carries the overview paragraph")}
+    ?str_contains(bench,"Each GIF below has three programs"){bad=bad+1 print("FAIL benchmarks page still counts the GIFs")}
+    ?str_contains(bench,"different claims")==false{bad=bad+1 print("FAIL benchmarks page does not keep the two claims apart")}
+    ?str_contains(bench,"2026-12-23")==false{bad=bad+1 print("FAIL benchmarks page does not name the measurement date")}
+    ?str_contains(bench,"LYN_MEMO=0")==false{bad=bad+1 print("FAIL benchmarks page does not name LYN_MEMO=0")}
   }
   syntax_path:=sys.join(root,"docs/SYNTAX.md")
   ?file_exists(syntax_path)==false{
