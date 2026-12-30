@@ -1,0 +1,79 @@
+// expect: readme visuals: 0 missing
+// #1155: the README shows the turtle, the shell, the palette, the moving banner, the speed picture, and the recording of lyn --check.
+m/readme_visuals
+i/sys
+
+f/need(text:S,piece:S,bad:I)>I/io{
+  ?str_contains(text,piece)==false{
+    print(str_join(["missing",piece]," "))
+    ^bad+1
+  }
+  ^bad
+}
+f/have(root:S,name:S,bad:I)>I/io,fs{
+  ?file_exists(sys.join(root,name))==false{
+    print(str_join(["missing",name]," "))
+    ^bad+1
+  }
+  ^bad
+}
+f/only_palette(text:S,bad:I)>I/io{
+  rest:=text
+  allowed:=" #2F6B4F #4A8C62 #7FA86A #B0C68A #E8DCBA #161816 #F6F1E7 "
+  @str_contains(rest,"#"){
+    k:=str_find(rest,"#")
+    hx:=str_slice(rest,k,k+7)
+    ?str_contains(allowed,str_concat(str_concat(" ",hx)," "))==false{
+      print(str_join(["other color",hx]," "))
+      bad=bad+1
+    }
+    rest=str_slice(rest,k+1,str_len(rest))
+  }
+  ^bad
+}
+
+f/main()>U/io,fs{
+  root:=env_get("LYN_ROOT")
+  ?root==""{root=env_get("PWD")}
+  bad:=0
+  readme:=read_file(sys.join(root,"README.md"))
+  bad=need(readme,"docs/art/turtle.svg",bad)
+  bad=need(readme,"docs/art/shell.svg",bad)
+  bad=need(readme,"docs/art/banner.svg",bad)
+  bad=need(readme,"docs/art/banner.gif",bad)
+  bad=need(readme,"docs/art/speed.svg",bad)
+  bad=need(readme,"docs/art/check.gif",bad)
+  bad=need(readme,"#2F6B4F",bad)
+  bad=need(readme,"#4A8C62",bad)
+  bad=need(readme,"#7FA86A",bad)
+  bad=need(readme,"#B0C68A",bad)
+  bad=need(readme,"#E8DCBA",bad)
+  bad=need(readme,"#161816",bad)
+  bad=need(readme,"#F6F1E7",bad)
+  bad=need(readme,"shell dark",bad)
+  bad=need(readme,"wf-recorder",bad)
+  bad=need(readme,"lyn --check examples/hello.lyn",bad)
+  bad=have(root,"docs/art/turtle.svg",bad)
+  bad=have(root,"docs/art/shell.svg",bad)
+  bad=have(root,"docs/art/banner.svg",bad)
+  bad=have(root,"docs/art/banner.gif",bad)
+  bad=have(root,"docs/art/speed.svg",bad)
+  bad=have(root,"docs/art/palette.svg",bad)
+  bad=have(root,"docs/art/check.gif",bad)
+  ?file_exists(sys.join(root,"docs/art/turtle.svg")){
+    bad=only_palette(read_file(sys.join(root,"docs/art/turtle.svg")),bad)
+    bad=only_palette(read_file(sys.join(root,"docs/art/shell.svg")),bad)
+    bad=only_palette(read_file(sys.join(root,"docs/art/banner.svg")),bad)
+    bad=only_palette(read_file(sys.join(root,"docs/art/palette.svg")),bad)
+    bad=only_palette(read_file(sys.join(root,"docs/art/speed.svg")),bad)
+  }
+  speed:=""
+  ?file_exists(sys.join(root,"docs/art/speed.svg")){speed=read_file(sys.join(root,"docs/art/speed.svg"))}
+  ?str_contains(speed,"0.8 ms")==false{bad=bad+1 print("missing 0.8 ms")}
+  ?str_contains(speed,"183.8 ms")==false{bad=bad+1 print("missing 183.8 ms")}
+  ?str_contains(speed,"135.0 ms")==false{bad=bad+1 print("missing 135.0 ms")}
+  ?str_contains(speed,"209.3 ms")==false{bad=bad+1 print("missing 209.3 ms")}
+  ?str_contains(readme,"0.8 ms")==false{bad=bad+1 print("missing table 0.8 ms")}
+  ?str_contains(readme,"183.8 ms")==false{bad=bad+1 print("missing table 183.8 ms")}
+  print(str_join(["readme visuals:",str_int(bad),"missing"]," "))
+}

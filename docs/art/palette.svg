@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="100" viewBox="0 0 640 100" role="img" aria-label="Lyn palette">
+<rect width="640" height="100" fill="#F6F1E7"/>
+<rect x="16" y="16" width="72" height="48" fill="#2F6B4F" stroke="#161816"/>
+<text x="16" y="84" fill="#161816" font-family="monospace" font-size="10">#2F6B4F</text>
+<rect x="104" y="16" width="72" height="48" fill="#4A8C62" stroke="#161816"/>
+<text x="104" y="84" fill="#161816" font-family="monospace" font-size="10">#4A8C62</text>
+<rect x="192" y="16" width="72" height="48" fill="#7FA86A" stroke="#161816"/>
+<text x="192" y="84" fill="#161816" font-family="monospace" font-size="10">#7FA86A</text>
+<rect x="280" y="16" width="72" height="48" fill="#B0C68A" stroke="#161816"/>
+<text x="280" y="84" fill="#161816" font-family="monospace" font-size="10">#B0C68A</text>
+<rect x="368" y="16" width="72" height="48" fill="#E8DCBA" stroke="#161816"/>
+<text x="368" y="84" fill="#161816" font-family="monospace" font-size="10">#E8DCBA</text>
+<rect x="456" y="16" width="72" height="48" fill="#161816" stroke="#161816"/>
+<text x="456" y="84" fill="#161816" font-family="monospace" font-size="10">#161816</text>
+<rect x="544" y="16" width="72" height="48" fill="#F6F1E7" stroke="#161816"/>
+<text x="544" y="84" fill="#161816" font-family="monospace" font-size="10">#F6F1E7</text>
+</svg>

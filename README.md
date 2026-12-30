@@ -1,5 +1,13 @@
 # Lyn
 
+![The Lyn turtle walking](docs/art/banner.svg)
+
+![The same walk, as a GIF](docs/art/banner.gif)
+
+![The Lyn turtle](docs/art/turtle.svg) ![The Lyn shell](docs/art/shell.svg)
+
+The palette, and nothing else in these drawings: shell dark `#2F6B4F`, shell mid `#4A8C62`, shell light `#7FA86A`, skin `#B0C68A`, cream `#E8DCBA`, eye `#161816`, paper `#F6F1E7`. The sources are `docs/art/turtle.svg`, `docs/art/shell.svg`, `docs/art/banner.svg` and `docs/art/palette.svg`.
+
 Lyn is a small language where every function becomes machine code at its first call. Effects, contracts, records, enums, closures and three epistemic marks — **Verified**, **Inferred** and **Tainted** — are part of the language. What comes from outside is marked by itself, and `--check` does not let it reach a path, SQL, a command or a page until a verifier says so ([how, and what it does not see](docs/MARKS.md)).
 
 **What works today.** `lyn file.lyn` runs, `lyn --check file.lyn` type-checks and checks effects, `lyn --fmt file.lyn` normalizes spacing, and `lyn --aot file.lyn -o bin` builds a standalone binary. The standard library is in `std/`; `lyn qa` runs the test suite. The [syntax reference](docs/SYNTAX.md) has a tested example of every form.
@@ -13,6 +21,15 @@ git clone https://github.com/tobbikz/Lyn.git && cd Lyn
 lyn build
 target/debug/lyn examples/hello.lyn    # → hello from lyn
 target/debug/lyn --check examples/hello.lyn
+```
+
+![A real lyn --check of examples/hello.lyn](docs/art/check.gif)
+
+The recording is `docs/art/check.gif`. The window ran `target/debug/lyn --check examples/hello.lyn` and printed `check ok`. It was recorded with:
+
+```bash
+wf-recorder -o HDMI-A-1 -g "974,28 918x260" -r 8 -f check.mp4
+ffmpeg -i check.mp4 -vf "fps=6,scale=918:-1:flags=neighbor,split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse" docs/art/check.gif
 ```
 
 No Lyn yet? [Install](#install-easy) first. Domains and what is still open are in [docs/ROADMAP.md](docs/ROADMAP.md).
@@ -187,6 +204,10 @@ flowchart TB
 ---
 
 ## Performance
+
+![Lyn and C times from the table below](docs/art/speed.svg)
+
+The picture uses the Lyn column and the C `-O3` column of the table below, on this commit.
 
 Two things — do not mix the claims:
 
