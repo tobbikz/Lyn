@@ -145,6 +145,83 @@ f/main()>U/io{
 
 An argument that begins with `-` is still an option for many programs: write `--` before it.
 
+## A schema for what a model says
+
+`std/schema.lyn` checks JSON against a JSON Schema. `schema.path(schema,text)` gives `Ok` with the value as `V[Json,path]`, or `Err` with where it is wrong and why. There is one for each use: `path`, `sql`, `shell`, `program`, `html` and `url`.
+
+```lyn
+m/orders
+i/schema
+f/save(said:S)>U/io{
+  shape:="{\"type\":\"object\",\"required\":[\"file\",\"copies\"],\"additionalProperties\":false,\"properties\":{\"file\":{\"enum\":[\"a.txt\",\"b.txt\"]},\"copies\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":9}}}"
+  #schema.path(shape,said){
+    Ok(o)>{print(str_join(["may write",map_or(o,"file","")]," "))}
+    Err(e)>{print(e)}
+  }
+}
+f/main()>U/io{
+  save(infer("{\"file\":\"a.txt\",\"copies\":2}"))
+  save(infer("{\"file\":\"../a.txt\",\"copies\":20}"))
+}
+```
+```text
+may write a.txt
+$/file: "../a.txt" is none of ["a.txt","b.txt"]; $/copies: 20 is above 9
+```
+
+Everything inside that value is good for the use, so the schema has to hold every text it lets in. A schema that does not is an `Err` before the text is read:
+
+- A text needs `enum`, `const`, or a `pattern` from `^` to `$` with no `|` outside of `( )`. Every `pattern` of such a schema is written that way.
+- A list needs `items`. An object needs `"additionalProperties":false`, because the names of an object are text too.
+- Each part says its `type`, or is held by `enum`, `const`, one of `allOf`, or all of `anyOf` or `oneOf`.
+- The schema is written by the program. One that came from outside is `E340`.
+
+`schema.problems(schema,text)` only looks and gives the list of what is wrong, `[]` when it fits. It takes any schema, and what it looked at stays marked. `schema.load` reads a schema once and `schema.check` uses it.
+
+| Words of JSON Schema | |
+|---|---|
+| `type` `enum` `const` | `integer` takes `3.0`. `1` and `"1"` are different |
+| `minLength` `maxLength` `pattern` | Lengths count letters. `pattern` is that of `std/pattern.lyn` |
+| `minimum` `maximum` `exclusiveMinimum` `exclusiveMaximum` | |
+| `items` `minItems` `maxItems` `uniqueItems` | `items` is one schema for all |
+| `properties` `required` `additionalProperties` `minProperties` `maxProperties` | |
+| `allOf` `anyOf` `oneOf` `not` | |
+| `title` `description` `default` `examples` and the other notes | Read and left alone |
+
+Any other word, as `$ref` or `format`, is an error of the schema, so no rule is skipped in silence. The same goes for `\u0041`, `\A` and other escapes that `std/pattern.lyn` would read as plain letters. `schema.read` refuses JSON over 1 MiB or deeper than 64 levels, a name twice in one object, `\u0000`, half of a letter, bytes that are no UTF-8, and numbers too large to hold. `tests/dogfood/schema_check.lyn` runs all of it.
+
+## Tool calls of a model
+
+`std/toolcall.lyn` takes a call as `{"tool":"echo","args":["hello"]}`. What is allowed is an object: each name is a tool and each value the schema of its arguments.
+
+```lyn
+m/tools
+i/toolcall
+f/obey(said:S)>U/io{
+  allowed:="{\"echo\":{\"type\":\"array\",\"items\":{\"enum\":[\"hello\",\"bye\"]},\"maxItems\":2}}"
+  #toolcall.run(allowed,said,5000){
+    Ok(r)>{print(str_concat("ran: ",str_trim(get(r,1))))}
+    Err(e)>{print(str_concat("refused: ",e))}
+  }
+}
+f/main()>U/io{
+  obey(infer("{\"tool\":\"echo\",\"args\":[\"hello\"]}"))
+  obey(infer("{\"tool\":\"rm\",\"args\":[\"-rf\",\"/\"]}"))
+  obey(infer("{\"tool\":\"echo\",\"args\":[\"other\"]}"))
+}
+```
+```text
+ran: hello
+refused: that tool is not one of those allowed
+refused: echo: args/0: "other" is none of ["hello","bye"]
+```
+
+- `toolcall.run(allowed,said,ms)` starts the program of that name without a shell and gives what `proc.run` gives. It refuses shells, interpreters and the other programs that `--check` knows to read their arguments as commands.
+- `toolcall.name(allowed,said)` gives the name as the list writes it, for tools that your own code carries out. `toolcall.args(allowed,said)` gives the arguments. They fit the schema and stay marked: one that becomes a path goes through `schema.path` or another verifier.
+- A call that skips this and goes to a command or to the name of a program is `E340`.
+
+An argument that begins with `-` is an option for many programs, so hold those with `enum` or a `pattern`. `tests/dogfood/toolcall_check.lyn` runs allowed and refused calls.
+
 ## An agent
 
 `lyn examples/agent.lyn` is an agent that does what an AI says, in 66 lines, and runs without network. In it an AI that was fooled asks for `rm -rf /` and for a file out of its folder.
@@ -155,5 +232,5 @@ An argument that begins with `-` is still an option for many programs: write `--
 - **That what it lets in is what you want.** `below` lets an AI write any file of that folder, also a wrong text over a good file.
 - **More places than those six.** It does not look at what is sent to a network, nor at what is written inside of a file.
 - **What chose a value.** `?answer=="yes"{path="/a"}` lets the outside choose between two paths that the program wrote.
-- **What another program does with it**: a file that is written and then run by somebody else, `ssh host COMMAND`, `find -exec`. The list of what is known to go around it is
+- **What another program does with it**: a file that is written and then run by somebody else, or a command for a program that `--check` does not know, as `tar --to-command`. The list of what is known to go around it is
   in [MARKS.md](MARKS.md), with the design.

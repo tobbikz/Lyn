@@ -340,6 +340,7 @@ shares this terminal, `start` keeps pipes open and `leave` lets it go on alone.
 address, `https://` too: `web.fetch("GET", url, [], "", 20000)` gives the status and the body.
 `web.save(url, path, 60000)` brings a file: it follows redirections and uses the proxy of the system. All of them give a `Result`: `Ok` with it, or `Err` with the
 reason ([which](../std/README.md)).
+What they read is `Tn` ([NETWORK.md](NETWORK.md)).
 
 `wrapping_add`, `wrapping_sub` and `wrapping_mul` wrap at 64 bits. A normal `+`, `-` or `*` of the same values stops with `E513`.
 
@@ -353,6 +354,7 @@ taken that it refuses and 0 with other nodes. Both stop at 256 levels one inside
 first NUL byte. A text of 1024 bytes or more keeps its length in 16 places of its own, which shorter texts never take, so a slice of
 it does not count it again; `tests/dogfood/length_cache.lyn` checks that and the lengths. The XML reader takes 23 ms for 100 KB and
 649 ms for 4 MB (on main a217768: 22 ms and 8153 ms).
+`std/schema.lyn` checks JSON against a JSON Schema and gives what fits as `V` for one use. `std/toolcall.lyn` runs a tool call of a model only when the tool is allowed and its arguments fit ([VERIFY.md](VERIFY.md)).
 `std/retry.lyn`, `std/rate.lyn` and `std/cache.lyn` try again, limit a rate, and keep a value until it ends.
 `std/jwt.lyn` makes and checks an HS256 token, and `jwt.token` reads random bytes. That cryptography has had no outside review.
 

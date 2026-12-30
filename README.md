@@ -2,7 +2,7 @@
 
 ![A pond of Lyn turtles](docs/art/banner.svg)
 
-Lyn is a language. You write a program in `.lyn` files: functions, records, enums, lists, maps, and closures. Each function becomes machine code the first time it is called. `lyn file.lyn` runs it. `lyn --check file.lyn` reads the types and the effects. `lyn --fmt file.lyn` puts the spaces in order. `lyn --aot file.lyn -o bin` writes one binary. `std/` holds the kits: files, text, archives, the network, and TLS.
+Lyn is a language. You write a program in `.lyn` files: functions, records, enums, lists, maps, and closures. Each function becomes machine code the first time it is called. `lyn file.lyn` runs it. `lyn --check file.lyn` reads the types and the effects. `lyn --fmt file.lyn` puts the spaces in order and keeps the line breaks between items. `lyn --aot file.lyn -o bin` writes one binary. `std/` holds the kits: files, text, archives, the network, and TLS.
 
 ## Check
 
@@ -46,7 +46,7 @@ It printed:
 lyn: E340: `write_file` takes a path, and here it gets what `read_file` brings from outside in outside_path.main at examples/outside_path.lyn:3: a function that looks at it first, and whose head says >V[S,path], can let it in (in fn outside_path.main) at examples/outside_path.lyn:4
 ```
 
-The longer notes are on [Marks](docs/MARKS.md) and [Errors](docs/ERRORS.md).
+`lyn tests/dogfood/limits_shown.lyn` tries the same through a list, a record, a closure and another name, at a file, SQL, a command and a page. The longer notes are on [Marks](docs/MARKS.md) and [Errors](docs/ERRORS.md).
 
 ## Glossary
 

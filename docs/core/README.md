@@ -20,10 +20,10 @@ Each function becomes machine code at its first call. There is no interpreter an
 |------|---------|------|
 | **run** | `lyn file.lyn [ARG...]` | Runs it. Machine code is made in the process |
 | **check** | `lyn --check file.lyn` | Reads the types and the effects. Does not run |
-| **fmt** | `lyn --fmt file.lyn` | Puts the spaces in order |
+| **fmt** | `lyn --fmt file.lyn` | Puts the spaces and the indent in order. It keeps comments and the line breaks between items, and drops empty lines at the end. `--compact` drops every empty line. `tests/dogfood/limits_shown.lyn` shows it |
 | **AOT** | `lyn --aot in.lyn -o bin` | Writes one file that needs nothing else |
 | **as** | `lyn as -o out a.S b.S` | Assembles and links x86-64 |
-| **harness** | `lyn harness FILE` | One `lyn_intent` line. `examples/harness_ping.json` is the smallest example. Prose ends with `E540` |
+| **harness** | `lyn harness FILE` | One `lyn_intent` line. `examples/harness_ping.json` is the smallest example. Prose ends with `E540`, the error for prose or Markdown where a `lyn_intent` line is wanted ([Errors](../ERRORS.md)) |
 | **hot-patch** | `lyn --hot-patch base patch` | Says whether each function keeps the type it gives. It does not reject a patch that adds an effect, or one that changes a parameter from `S` to `Tn[S]`. Both of those printed `hot-patch ok: 1 functions change, 0 are new` |
 
 ```bash
@@ -50,7 +50,7 @@ The run printed `hello from lyn`. The check printed `check ok`. `--aot` printed 
 
 `lyn new NAME` writes a project, or writes nothing if `NAME` is already there. `lyn new hello` wrote `README.md`, `main.lyn`, `src/greet.lyn`, `tests/greet.lyn`, and `tools/hello.lyn`. The run printed `hello, world`. The check printed `check ok`.
 
-`lyn code examples/hello.lyn main` printed `hello.main, 212 bytes` and `examples/hello.lyn:2`.
+`lyn code examples/hello.lyn main` printed `hello.main, 212 bytes` and `examples/hello.lyn:2`. It prints the bytes of the machine code in hexadecimal, without the names of the instructions.
 
 ## What ships
 

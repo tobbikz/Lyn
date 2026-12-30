@@ -1,0 +1,221 @@
+// expect: Create: 12 cases, 0 wrong
+// expect: Combine: 14 cases, 0 wrong
+// expect: Convert: 19 cases, 0 wrong
+// expect: Lists: 14 cases, 0 wrong
+// expect: Maps: 9 cases, 0 wrong
+// expect: Records: 11 cases, 0 wrong
+// expect: Calls: 14 cases, 0 wrong
+// expect: Gaps: 7 cases, 0 wrong
+// expect: Around: 7 cases, 0 wrong
+// expect: where it is in the source: 0 wrong
+// limit: 60
+// #690: no page said how Tn, Inf and V are made, combined and converted, nor what they do in lists, maps, records and calls. Each case here is the row of
+// docs/MARKS.md with the same name, and --check has to say what that row says.
+m/marks_spec
+i/proc
+i/sys
+
+f/head()>S{^"m/a\nr/P{a:S b:S}\ne/K{One(S) Two(S)}\nf/ok(s:Tn[S])>V[S,path]{assert(s!=\"\") ^s}\nf/sq(s:Tn[S])>V[S,sql]{assert(s!=\"\") ^s}\nf/id(x:S)>S{^x}\n"}
+f/body()>S{^"f/main()>U/io,fs,ffi,net{\nk:=len(args())\nt:=taint(\"a\")\ng:=infer(\"b\")\nn:=taint(5)\nv:=ok(t)\nw:=sq(t)\n"}
+/// Create: the row, what goes before main, what goes in main, and what --check says
+f/create()>L[L[S]]{^[
+  ["C1","","write_file(t,\"\")","`taint` brings from outside"],
+  ["C2","","write_file(read_file(\"a\"),\"\")","`read_file` brings from outside"],
+  ["C3","","write_file(ffi_str(ffi_mem(8)),\"\")","`ffi_str` brings from outside"],
+  ["C4","","write_file(g,\"\")","`infer` guesses"],
+  ["C5","","write_file(assume(\"a\"),\"\")","`assume` guesses"],
+  ["C6","f/give()>Tn[S]{^\"a\"}","write_file(give(),\"\")","`give`, that is not verified"],
+  ["C7","f/keep(x:Tn[S])>S{^x}","write_file(keep(\"a\"),\"\")","`x`, that is not verified"],
+  ["C8","","write_file(v,\"\")","ok"],
+  ["C9","","write_file(get(args(),0),\"\")\nwrite_file(env_get(\"A\"),\"\")","ok"],
+  ["C10","","write_file(get(taint([\"a\"]),0),\"\")","E340"],
+  ["C11","","write_file(str_chr(n),\"\")","E340"],
+  ["C12","","print(verify_gate(t))","E330"]]}
+/// Combine: the row, what goes before main, what goes in main, and what --check says
+f/combine()>L[L[S]]{^[
+  ["J1","","write_file(str_concat(\"a\",t),\"\")","E340"],
+  ["J2","","write_file(str_join([\"a\",\"b\"],t),\"\")","E340"],
+  ["J3","","write_file(str_concat(g,t),\"\")","`taint` brings from outside"],
+  ["J4","","write_file(str_replace(\"a\",\"a\",t),\"\")","E340"],
+  ["J5","","write_file(str_replace(\"a\",t,\"b\"),\"\")","ok"],
+  ["J6","","x:=\"a\"\n?k==1{x=t}\nwrite_file(x,\"\")","E340"],
+  ["J7","","x:=t\nx=\"a\"\nwrite_file(x,\"\")","ok"],
+  ["J8","","x:=v\n?k==1{x=\"a\"}\nwrite_file(x,\"\")","ok"],
+  ["J9","","x:=v\n?k==1{x=w}\nwrite_file(x,\"\")","E340"],
+  ["J10","","x:=v\n?k==1{x=ok(g)}\nwrite_file(x,\"\")","ok"],
+  ["J11","","x:=\"a\"\n?t==\"b\"{x=\"c\"}\nwrite_file(x,\"\")","ok"],
+  ["J12","","write_file(json_stringify(t==\"a\"),\"\")","ok"],
+  ["J13","","write_file(str_chr(str_len(t)),\"\")","ok"],
+  ["J14","","write_file(str_chr(n*2+1),\"\")","E340"]]}
+/// Convert: the row, what goes before main, what goes in main, and what --check says
+f/convert()>L[L[S]]{^[
+  ["V1","","z:=sh_eval(v)","E341"],
+  ["V2","","write_file(str_concat(v,\"a\"),\"\")","E340"],
+  ["V3","","write_file(str_slice(v,0,1),\"\")","E340"],
+  ["V4","","write_file(json_parse(v),\"\")","E340"],
+  ["V5","","write_file(taint(v),\"\")","E340"],
+  ["V6","","write_file(sq(v),\"\")","E341"],
+  ["V7","f/more(s:S)>V[S,sql]{assert(s!=\"\") ^s}","write_file(more(v),\"\")\nz:=sql_eval(more(v))","ok"],
+  ["V8","f/plain(s:S)>V[S,path]{assert(s!=\"\") ^s}","z:=sh_eval(plain(\"a\"))","ok"],
+  ["V9","f/pick(s:Tn[S])>V[S,path]{?s==\"a\"{^\"a\"} ^\"b\"}","z:=sh_eval(pick(t))","ok"],
+  ["V10","","write_file(str_int(n),\"\")","ok"],
+  ["V11","","z:=sql_eval(str_concat(\"select 5-\",str_int(n)))","comes right after a -"],
+  ["V12","","write_file(str_chr(json_parse(str_int(n))),\"\")","E340"],
+  ["V13","","write_file(json_stringify(n),\"\")","E340"],
+  ["V14","","write_file(str_chr(to_int(to_float(n))),\"\")","E340"],
+  ["V15","","write_file(json_parse(t),\"\")","E340"],
+  ["V16","f/res(s:Tn[S])>Result[V[S,path],S]{?s==\"\"{^Err(s)} ^Ok(s)}","write_file(or_else(res(t),\"a\"),\"\")","ok"],
+  ["V17","f/res(s:Tn[S])>Result[V[S,path],S]{?s==\"\"{^Err(s)} ^Ok(s)}","#res(t){Err(y)>{write_file(y,\"\")} _>{}}","E340"],
+  ["V18","f/bad(s:Tn[S])>V[S,path]{^s}","print(1)","E342"],
+  ["V19","f/bad(s:S)>V[S]{assert(s!=\"\") ^s}","print(1)","E343"]]}
+/// Lists: the row, what goes before main, what goes in main, and what --check says
+f/lists()>L[L[S]]{^[
+  ["L1","","write_file(get([\"a\",t],1),\"\")","E340"],
+  ["L2","","write_file(get([\"a\",t],0),\"\")","ok"],
+  ["L3","","write_file(get([\"a\",\"b\",t],1),\"\")","E340"],
+  ["L4","","write_file(get([\"a\",t],k),\"\")","E340"],
+  ["L5","","write_file(get([\"a\",\"b\"],n),\"\")","ok"],
+  ["L6","","write_file(get(push([\"a\"],t),0),\"\")","ok"],
+  ["L7","","write_file(get(list_set([\"a\",\"b\"],1,t),0),\"\")","E340"],
+  ["L8","","%y~[\"a\",t]{write_file(y,\"\")}","E340"],
+  ["L9","","write_file(get(list_map([t],|y|\"a\"),0),\"\")","ok"],
+  ["L10","","write_file(get([v],0),\"\")","ok"],
+  ["L11","","write_file(get(get(get(get([[[[\"a\",t]]]],0),0),0),0),\"\")","ok"],
+  ["L12","","write_file(get(get(get(get(get([[[[[\"a\",t]]]]],0),0),0),0),0),\"\")","E340"],
+  ["L13","f/all(s:Tn[S])>V[L[S],path]{assert(s!=\"\") ^[s]}","write_file(get(all(t),0),\"\")","ok"],
+  ["L14","f/take(x:L[V[S,path]])>U/io{print(x)}","take([t])","E340"]]}
+/// Maps: the row, what goes before main, what goes in main, and what --check says
+f/maps()>L[L[S]]{^[
+  ["M1","","write_file(map_or(map_set(map_new(),\"a\",t),\"a\",\"b\"),\"\")","E340"],
+  ["M2","","write_file(map_or(map_set(map_set(map_new(),\"a\",t),\"b\",\"c\"),\"b\",\"d\"),\"\")","E340"],
+  ["M3","","write_file(get(keys(map_set(map_new(),\"a\",t)),0),\"\")","E340"],
+  ["M4","","write_file(map_or(map_set(map_new(),t,\"a\"),\"a\",\"b\"),\"\")","E340"],
+  ["M5","","write_file(map_or(map_set(map_new(),\"a\",\"b\"),t,\"c\"),\"\")","ok"],
+  ["M6","","write_file(map_or(map_new(),\"a\",t),\"\")","E340"],
+  ["M7","","write_file(or_else(map_get(map_set(map_new(),\"a\",t),\"a\"),\"b\"),\"\")","E340"],
+  ["M8","","write_file(map_or(map_set(map_new(),\"a\",v),\"a\",\"b\"),\"\")","ok"],
+  ["M9","f/take(x:V[M[S,S],path])>U/io{print(x)}","take(map_set(map_new(),\"a\",t))","E340"]]}
+/// Records: the row, what goes before main, what goes in main, and what --check says
+f/records()>L[L[S]]{^[
+  ["R1","","p:=P{a:\"a\" b:t}\nwrite_file(p.b,\"\")","E340"],
+  ["R2","","p:=P{a:\"a\" b:t}\nwrite_file(p.a,\"\")","ok"],
+  ["R3","","p:=P{a:\"a\" b:t}\n#p{P{a:y b:z}>{write_file(y,\"\")}}","ok"],
+  ["R4","","write_file(get([P{a:\"a\" b:t}],0).a,\"\")","ok"],
+  ["R5","","write_file(map_or(map_set(map_new(),\"a\",P{a:\"a\" b:t}),\"a\",P{a:\"c\" b:\"d\"}).a,\"\")","E340"],
+  ["R6","","p:=P{a:v b:t}\nwrite_file(p.a,\"\")","ok"],
+  ["R7","f/both(s:Tn[S])>V[P,path]{assert(s!=\"\") ^P{a:s b:s}}","write_file(both(t).b,\"\")","ok"],
+  ["R8","","write_file(json_stringify(P{a:t b:\"b\"}),\"\")","E340"],
+  ["R9","","e:=One(t)\n?k==1{e=Two(\"a\")}\n#e{Two(y)>{write_file(y,\"\")} _>{}}","E340"],
+  ["R10","f/res(s:S)>Result[S,S]{?s==\"\"{^Err(\"e\")} ^Ok(s)}","#res(t){Err(y)>{write_file(y,\"\")} _>{}}","ok"],
+  ["R11","f/opt(s:S)>Option[S]{?s==\"\"{^None} ^Some(s)}","write_file(or_else(opt(t),\"a\"),\"\")","E340"]]}
+/// Calls: the row, what goes before main, what goes in main, and what --check says
+f/calls()>L[L[S]]{^[
+  ["F1","","write_file(id(t),\"\")","E340"],
+  ["F2","","write_file(id(\"a\"),id(t))","ok"],
+  ["F3","","write_file(id(v),\"\")","ok"],
+  ["F4","f/gen[T](x:T)>T{^x}","write_file(gen(t),\"\")","E340"],
+  ["F5","f/again(s:S,i:I)>S{?i==0{^s} ^again(s,i-1)}","write_file(again(t,3),\"\")","E340"],
+  ["F6","f/P.first(self:P)>S{^self.a}","write_file(P{a:t b:\"b\"}.first(),\"\")","E340"],
+  ["F7","","h:=|y|t\nwrite_file(h(1),\"\")","E340"],
+  ["F8","","y:=\"a\"\nh:=|z|{y=z ^z}\nq:=h(t)\nwrite_file(y,\"\")","E340"],
+  ["F9","f/run(h:Fn,s:S)>S{^h(s)}","write_file(run(ok,t),\"\")","ok"],
+  ["F10","f/run(h:Fn)>U/io,fs{write_file(h(\"a\"),\"\")}","print(1)","a function that nobody knows"],
+  ["F11","f/take(x:V[S,path])>U/io{print(x)}","take(t)","`take` takes a path"],
+  ["F12","f/alone(x:S)>U/io,fs{write_file(x,\"\")}","print(1)","ok"],
+  ["F13","f/alone(x:Tn[S])>U/io,fs{write_file(x,\"\")}","print(1)","`x`, that is not verified"],
+  ["F14","f/take(x:Tn[S])>U/io,fs{write_file(x,\"\")}","take(g)","E340"]]}
+/// Gaps: the row, what goes before main, what goes in main, and what --check says
+f/gaps()>L[L[S]]{^[
+  ["G1","f/alone(x:Inf[S])>U/io,fs{write_file(x,\"\")}","print(1)","E340"],
+  ["G2","r/Q{a:V[S,path]}","print(Q{a:t}.a)","ok"],
+  ["G3","f/some(s:Tn[S])>L[V[S,path]]{assert(s!=\"\") ^[s]}","write_file(get(some(t),0),\"\")","E340"],
+  ["G4","f/take(x:M[S,V[S,path]])>U/io{print(x)}","take(map_set(map_new(),\"a\",t))","ok"],
+  ["G5","f/weak(s:Tn[S])>V[S,path]{^str_trim(s)}","print(1)","ok"],
+  ["G6","","write_file(oracle_add(1,2),\"\")","E340"],
+  ["G7","","z:=sh_eval(html_write(v,\"a\"))","ok"]]}
+/// Around: the row, what goes before main, what goes in main, and what --check says
+f/around()>L[L[S]]{^[
+  ["A1","","write_file(\"a.sh\",t)\nz:=proc_run([\"sh\",\"a.sh\"],\"\")","ok"],
+  ["A2","","z:=proc_run([\"sh\",t],\"\")","ok"],
+  ["A3","","z:=proc_run([\"tar\",\"--to-command\",t],\"\")","ok"],
+  ["A4","","z:=proc_run([env_get(\"S\"),\"--eval\",t],\"\")","ok"],
+  ["A5","","z:=proc_run([\"ssh\",\"-o\",t,\"h\"],\"\")","ok"],
+  ["A6","","x:=\"\"\n%i~range(0,str_len(t)){%l~[\"a\",\"b\"]{?str_slice(t,i,i+1)==l{x=str_concat(x,l)}}}\nwrite_file(x,\"\")","ok"],
+  ["A7","","z:=file_exists(t)","ok"]]}
+f/places()>L[L[S]]{^[
+  ["src/front/x86_64/marks.S","M_ALL"],
+  ["src/front/x86_64/marks.S","MOST"],
+  ["src/front/x86_64/marks.S","#833"],
+  ["src/front/x86_64/marks.S","mk_names"],
+  ["src/front/x86_64/marks.S","'s'"],
+  ["src/front/x86_64/marks.S",".Lml_s"],
+  ["src/front/x86_64/marks.S",".Lml_b"],
+  ["src/front/x86_64/marks.S","mk_tn"],
+  ["src/front/x86_64/marks.S","mk_head"],
+  ["src/front/x86_64/marks.S","mk_good"],
+  ["src/front/x86_64/marks.S","mk_demand"],
+  ["src/front/x86_64/marks.S","mk_or"],
+  ["src/front/x86_64/marks.S","mk_j"],
+  ["src/front/x86_64/marks.S","mk_made"],
+  ["src/front/x86_64/marks.S",".Lml_z"],
+  ["src/front/x86_64/marks.S","mk_back"],
+  ["src/front/x86_64/marks.S",".Lml_g"],
+  ["src/front/x86_64/marks.S",".Lml_p"],
+  ["src/front/x86_64/marks.S",".Lml_q"],
+  ["src/front/x86_64/marks.S",".Lml_o"],
+  ["src/front/x86_64/marks.S","mk_fld"],
+  ["src/front/x86_64/marks.S","mk_call"],
+  ["src/front/x86_64/marks.S","mk_app"],
+  ["src/front/x86_64/marks.S","mk_hurt"],
+  ["src/front/x86_64/marks.S","mk_starts"],
+  ["src/front/x86_64/marks.S","mk_progs"],
+  ["src/front/x86_64/marks.S","mk_uses"],
+  ["src/front/x86_64/marks.S","mk_bad"],
+  ["src/host/x86_64/text.S","nm_n5"],
+  ["src/host/x86_64/spine.S","h_nomark"],
+  ["src/lang/hf.lyn","admit"],
+  ["std/ai.lyn","infer"]]}
+f/check(me:S,file:S,page:S,title:S,cases:L[L[S]])>U/io,fs{
+  bad:=0
+  %c~cases{
+    name:=get(c,0)
+    want:=get(c,3)
+    ?str_contains(page,str_join(["| ",name," |"],""))==false{bad=bad+1 print(str_concat("docs/MARKS.md has no row ",name))}
+    text:=str_join([head(),get(c,1),"\n",body(),get(c,2),"\n}\n"],"")
+    write_file(file,text)
+    said:=str_join(proc.run([me,"--check",file],[],"",20000),"|")
+    good:=str_find(said,"1|")==0 and str_contains(said,want)
+    ?want=="ok"{good=str_find(said,"0|check ok")==0}
+    ?good==false{bad=bad+1 print(str_join([name,": wanted ",want,", got ",said,text],""))}
+  }
+  print(str_join([title,": ",str_int(len(cases))," cases, ",str_int(bad)," wrong"],""))
+}
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  root:=env_get("LYN_ROOT")
+  ?root==""{root=env_get("PWD")}
+  page:=read_file(sys.join(root,"docs/MARKS.md"))
+  d:=sys.own_tmp("lyn_marks_spec")
+  file:=sys.join(d,"a.lyn")
+  check(me,file,page,"Create",create())
+  check(me,file,page,"Combine",combine())
+  check(me,file,page,"Convert",convert())
+  check(me,file,page,"Lists",lists())
+  check(me,file,page,"Maps",maps())
+  check(me,file,page,"Records",records())
+  check(me,file,page,"Calls",calls())
+  check(me,file,page,"Gaps",gaps())
+  check(me,file,page,"Around",around())
+  gone:=sys.remove_tree(d)
+  /// each place of the source that the page names is there. Lines move with other changes, so only the name is looked for in the file
+  bad:=0
+  %l~places(){
+    f:=get(l,0)
+    name:=get(l,1)
+    ?str_contains(read_file(sys.join(root,f)),name)==false{bad=bad+1 print(str_join([f," has no ",name],""))}
+    found:=false
+    %row~str_split(page,"\n"){?str_contains(row,str_join(["`",f,":"],"")) and str_contains(row,str_join(["` `",name,"`"],"")){found=true}}
+    ?found==false{bad=bad+1 print(str_join(["docs/MARKS.md does not name ",name," in ",f],""))}
+  }
+  print(str_join(["where it is in the source: ",str_int(bad)," wrong"],""))
+}

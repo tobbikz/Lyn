@@ -1,0 +1,666 @@
+m/schema
+i/num
+i/pattern
+
+/// #817: a JSON Schema says what a text from outside, or from a model, may be. What fits comes out as V for one use; what does not is an Err
+/// that says where and why (docs/VERIFY.md).
+///   #schema.path("{\"type\":\"string\",\"enum\":[\"a.txt\",\"b.txt\"]}",said){
+///     Ok(p)>{write_file(p,"x")}
+///     Err(e)>{print(e)}
+///   }
+/// schema.problems(schema,text) only looks, and gives the list of what is wrong: [] when it fits.
+///
+/// The schema has to be of the program: that is what V in its head asks for. One that came from outside is E340.
+/// A word of JSON Schema that is not known here is an error of the schema, so that nothing is let in because a rule was not read.
+
+/// ---- reading JSON strictly -----------------------------------------------------------------------------------------
+
+f/most()>I{^1048576}
+f/deepest()>I{^64}
+f/ch(s:S,i:I)>I{
+  ?i<0 or i>=str_len(s){^0}
+  ^str_code(s,i)/8
+}
+f/hex(s:S,i:I)>I{
+  v:=0
+  %k~range(i,i+4){
+    c:=ch(s,k)
+    d:=c-48
+    ?c>=97{d=c-87}
+    ?c>=65 and c<=70{d=c-55}
+    v=v*16+d
+  }
+  ^v
+}
+/// why a text is not read here, before json_ok: too deep. After it: \u0000 (a text of Lyn would lose it), half of a letter, a number that an F or an I does not hold,
+/// and bytes that are no UTF-8
+f/too_deep(s:S)>B{
+  n:=str_len(s)
+  i:=0
+  deep:=0
+  inside:=false
+  @i<n{
+    c:=ch(s,i)
+    ?inside{
+      ?c==92{i=i+1}:{?c==34{inside=false}}
+    }:{
+      ?c==34{inside=true}
+      ?c==91 or c==123{
+        deep=deep+1
+        ?deep>deepest(){^true}
+      }
+      ?c==93 or c==125{deep=deep-1}
+    }
+    i=i+1
+  }
+  ^false
+}
+f/odd(s:S)>S{
+  n:=str_len(s)
+  i:=0
+  inside:=false
+  @i<n{
+    code:=str_code(s,i)
+    c:=code/8
+    ?inside{
+      ?c==92{
+        ?ch(s,i+1)==117{
+          u:=hex(s,i+2)
+          ?u==0{^"a \\u0000 in a text"}
+          ?u>=56320 and u<57344{^"half of a letter: a low \\u without its high one"}
+          ?u>=55296 and u<56320{
+            ?ch(s,i+6)!=92 or ch(s,i+7)!=117{^"half of a letter: a high \\u without its low one"}
+            w:=hex(s,i+8)
+            ?w<56320 or w>=57344{^"half of a letter: a high \\u without its low one"}
+            i=i+6
+          }
+          i=i+4
+        }
+        i=i+1
+      }:{
+        ?c==34{inside=false}
+        ?c>127{
+          k:=code-c*8
+          ?k<2 or c>=55296 and c<57344 or c>1114111{^"bytes that are no UTF-8"}
+          ?str_chr(c)!=str_slice(s,i,i+k){^"bytes that are no UTF-8"}
+          i=i+k-1
+        }
+      }
+    }:{
+      ?c==34{inside=true}
+      ?c==45 or c>=48 and c<=57{
+        j:=i+1
+        whole:=true
+        @j<n{
+          d:=ch(s,j)
+          ?d<48 or d>57{
+            ?d!=46 and d!=101 and d!=69 and d!=43 and d!=45{break}
+            whole=false
+          }
+          j=j+1
+        }
+        w:=str_slice(s,i,j)
+        ?whole{#num.int(w){Some(v)>{} None>{^str_concat("a whole number too large: ",cut(w))}}}:{#num.float(w){Some(v)>{} None>{^str_concat("a number too large: ",cut(w))}}}
+        i=j-1
+      }
+    }
+    i=i+1
+  }
+  ^""
+}
+/// the name that an object has twice, or ""
+f/twice(v:Json)>S{
+  k:=kind(v)
+  ?k=="array"{
+    %x~v{
+      t:=twice(x)
+      ?t!=""{^t}
+    }
+  }
+  ?k=="object"{
+    seen:=map_new()
+    %name~keys(v){
+      ?map_or(seen,name,0)==1{^str_concat("the name ",str_concat(json_stringify(cut(name))," twice in one object"))}
+      seen=map_set(seen,name,1)
+      t:=twice(map_or(v,name,None))
+      ?t!=""{^t}
+    }
+  }
+  ^""
+}
+/// the value of a JSON text, read strictly
+.f/read(s:S)>Result[Json,S]{
+  ?str_len(s)>most(){^Err("more than 1 MiB of JSON")}
+  ?too_deep(s){^Err(str_join(["more than ",str_int(deepest())," levels one inside of the other"],""))}
+  ?json_ok(s)==false{^Err("not JSON")}
+  why:=odd(s)
+  ?why!=""{^Err(why)}
+  v:=json_parse(s)
+  why=twice(v)
+  ?why!=""{^Err(why)}
+  ^Ok(v)
+}
+
+/// ---- values --------------------------------------------------------------------------------------------------------
+
+/// null, boolean, number, string, array or object
+.f/kind(v:Json)>S{
+  c:=ch(json_stringify(v),0)
+  ?c==123{^"object"}
+  ?c==91{^"array"}
+  ?c==34{^"string"}
+  ?c==110{^"null"}
+  ?c==116 or c==102{^"boolean"}
+  ^"number"
+}
+f/cut(s:S)>S{
+  ?str_len(s)<=60{^s}
+  ^str_concat(str_slice(s,0,60),"...")
+}
+f/shown(v:Json)>S{^cut(json_stringify(v))}
+f/text(v:Json)>S{^v}
+f/real(v:Json)>F{^to_float(v)}
+f/truth(v:Json)>B{^v==true}
+f/whole(v:Json)>B{
+  ?kind(v)!="number"{^false}
+  x:=real(v)
+  ^floor(x)==x
+}
+/// the same value, written in one way only: the names of an object in order. == of two values takes 1 for "1" and true for 1
+f/canon(v:Json)>S{
+  w:=json_stringify(v)
+  c:=ch(w,0)
+  ?c==91{
+    xs:=[]
+    %x~v{xs=push(xs,canon(x))}
+    ^str_join(["[",str_join(xs,","),"]"],"")
+  }
+  ?c==123{
+    xs:=[]
+    %name~list_sort(keys(v),0){xs=push(xs,str_join([json_stringify(name),":",canon(at(v,name))],""))}
+    ^str_join(["{",str_join(xs,","),"}"],"")
+  }
+  ?w=="-0"{^"0"}
+  ^w
+}
+f/at(o:Json,name:S)>Json{^map_or(o,name,None)}
+f/has(o:Json,name:S)>B{
+  %k~keys(o){?k==name{^true}}
+  ^false
+}
+f/among(xs:L[S],s:S)>B{
+  %x~xs{?x==s{^true}}
+  ^false
+}
+f/both(a:L[S],b:L[S])>L[S]{
+  out:=a
+  %x~b{
+    ?len(out)>=20{^out}
+    out=push(out,x)
+  }
+  ^out
+}
+f/letters(s:S)>I{
+  n:=0
+  i:=0
+  @i<str_len(s){
+    k:=str_code(s,i)
+    k=k-k/8*8
+    ?k<1{k=1}
+    i=i+k
+    n=n+1
+  }
+  ^n
+}
+f/fits(k:S,v:Json,want:S)>B{
+  ?want=="integer"{^whole(v)}
+  ^k==want
+}
+f/inner(where:S,name:S)>S{^str_join([where,"/",str_replace(str_replace(cut(name),"~","~0"),"/","~1")],"")}
+f/say(where:S,what:S)>S{^str_join([where,": ",what],"")}
+
+/// ---- is the schema itself right? -----------------------------------------------------------------------------------
+
+f/kinds()>L[S]{^["null","boolean","object","array","number","integer","string"]}
+f/notes()>L[S]{^["title","description","$schema","$id","$comment","default","examples","deprecated","readOnly","writeOnly"]}
+f/counts()>L[S]{^["minLength","maxLength","minItems","maxItems","minProperties","maxProperties"]}
+f/bounds()>L[S]{^["minimum","maximum","exclusiveMinimum","exclusiveMaximum"]}
+f/groups()>L[S]{^["allOf","anyOf","oneOf"]}
+
+f/digit(c:I)>B{^c>=48 and c<=57}
+f/alpha(c:I)>B{^c>=65 and c<=90 or c>=97 and c<=122}
+/// what std/pattern.lyn would read in another way than JSON Schema does: \u0041 is u0041 there, a{,3} is itself
+f/odd_pattern(re:S)>S{
+  n:=str_len(re)
+  i:=0
+  set:=false
+  first:=false
+  @i<n{
+    c:=ch(re,i)
+    was:=first
+    first=false
+    ?c==92{
+      d:=ch(re,i+1)
+      known:="dwsDWS"
+      ?set==false{known="dwsDWSntbB"}:{known="dwsnt"}
+      ?digit(d) or alpha(d) and str_contains(known,str_chr(d))==false{^str_join(["\\",str_chr(d)," is not known here"],"")}
+      i=i+1
+    }:{?set{
+      ?c==93 and was==false{set=false}
+      ?c==91 and ch(re,i+1)==58{
+        e:=str_find(str_slice(re,i,n),":]")
+        ?e>0{i=i+e+1}
+      }
+    }:{
+      ?c==91{
+        set=true
+        first=true
+        ?ch(re,i+1)==94{i=i+1}
+      }
+      ?c==123{
+        j:=i+1
+        @digit(ch(re,j)){j=j+1}
+        a:=j-i-1
+        b:=0
+        ?ch(re,j)==44{
+          j=j+1
+          k:=j
+          @digit(ch(re,j)){j=j+1}
+          b=j-k
+        }
+        ?a<1 or a>4 or b>4 or ch(re,j)!=125{^"a { that is not {2}, {2,} or {2,5}: write \\{ for the sign"}
+        i=j
+      }
+    }}
+    i=i+1
+  }
+  ^""
+}
+/// "" when the schema can be used, or what is wrong in it
+f/wrong(sc:Json,where:S)>S/io{
+  k:=kind(sc)
+  ?k=="boolean"{^""}
+  ?k!="object"{^say(where,"a schema is an object, true or false")}
+  %w~keys(sc){
+    v:=at(sc,w)
+    t:=kind(v)
+    here:=inner(where,w)
+    why:=""
+    ?among(notes(),w){continue}
+    ?w=="type"{
+      ?t=="string"{?among(kinds(),text(v))==false{^say(here,str_concat("no such type ",shown(v)))}}:{
+        ?t!="array"{^say(here,"a type or a list of types")}
+        ?len(v)==0{^say(here,"an empty list of types")}
+        %x~v{
+          ?kind(x)!="string"{^say(here,"a type is a text")}
+          ?among(kinds(),text(x))==false{^say(here,str_concat("no such type ",shown(x)))}
+        }
+      }
+      continue
+    }
+    ?w=="enum"{
+      ?t!="array"{^say(here,"a list")}
+      ?len(v)==0{^say(here,"an empty list")}
+      continue
+    }
+    ?w=="const"{continue}
+    ?among(counts(),w){
+      ?whole(v)==false{^say(here,"a whole number, 0 or more")}
+      ?real(v)<0.0{^say(here,"a whole number, 0 or more")}
+      continue
+    }
+    ?among(bounds(),w){
+      ?t!="number"{^say(here,"a number")}
+      continue
+    }
+    ?w=="uniqueItems"{
+      ?t!="boolean"{^say(here,"true or false")}
+      continue
+    }
+    ?w=="pattern"{
+      ?t!="string"{^say(here,"a text")}
+      why=odd_pattern(text(v))
+      ?why!=""{^say(here,why)}
+      p:=pattern.make(text(v),"")
+      why=pattern.trouble(p)
+      r:=pattern.free(p)
+      ?why!=""{^say(here,why)}
+      continue
+    }
+    ?w=="required"{
+      ?t!="array"{^say(here,"a list of names")}
+      %x~v{?kind(x)!="string"{^say(here,"a list of names")}}
+      continue
+    }
+    ?w=="properties"{
+      ?t!="object"{^say(here,"an object of schemas")}
+      %x~keys(v){
+        why=wrong(at(v,x),inner(here,x))
+        ?why!=""{^why}
+      }
+      continue
+    }
+    ?w=="items" or w=="additionalProperties" or w=="not"{
+      why=wrong(v,here)
+      ?why!=""{^why}
+      continue
+    }
+    ?among(groups(),w){
+      ?t!="array"{^say(here,"a list of schemas")}
+      ?len(v)==0{^say(here,"an empty list of schemas")}
+      i:=0
+      %x~v{
+        why=wrong(x,inner(here,str_int(i)))
+        ?why!=""{^why}
+        i=i+1
+      }
+      continue
+    }
+    ^say(here,"this word of JSON Schema is not known here")
+  }
+  ^""
+}
+
+/// ---- does a value fit? ---------------------------------------------------------------------------------------------
+
+/// all: a pattern has to take the whole text
+f/look(sc:Json,v:Json,where:S,all:B)>L[S]/io{
+  out:=[]
+  ?kind(sc)=="boolean"{
+    ?truth(sc){^out}
+    ^[say(where,"nothing is let in here")]
+  }
+  k:=kind(v)
+  ?has(sc,"type"){
+    t:=at(sc,"type")
+    ok:=false
+    ?kind(t)=="string"{ok=fits(k,v,text(t))}:{%x~t{?fits(k,v,text(x)){ok=true}}}
+    ?ok==false{^[say(where,str_join([shown(v)," is ",k,", and ",shown(t)," is wanted"],""))]}
+  }
+  ?has(sc,"const"){?canon(at(sc,"const"))!=canon(v){out=push(out,say(where,str_join([shown(v)," is not ",shown(at(sc,"const"))],"")))}}
+  ?has(sc,"enum"){
+    found:=false
+    me:=canon(v)
+    %x~at(sc,"enum"){?canon(x)==me{found=true break}}
+    ?found==false{out=push(out,say(where,str_join([shown(v)," is none of ",shown(at(sc,"enum"))],"")))}
+  }
+  ?k=="string"{out=both(out,look_text(sc,text(v),where,all))}
+  ?k=="number"{out=both(out,look_number(sc,real(v),shown(v),where))}
+  ?k=="array"{out=both(out,look_list(sc,v,where,all))}
+  ?k=="object"{out=both(out,look_object(sc,v,where,all))}
+  ?has(sc,"allOf"){%x~at(sc,"allOf"){out=both(out,look(x,v,where,all))}}
+  ?has(sc,"anyOf"){
+    n:=0
+    %x~at(sc,"anyOf"){?len(look(x,v,where,all))==0{n=1 break}}
+    ?n==0{out=push(out,say(where,str_concat(shown(v)," fits none of anyOf")))}
+  }
+  ?has(sc,"oneOf"){
+    n:=0
+    %x~at(sc,"oneOf"){?len(look(x,v,where,all))==0{n=n+1}}
+    ?n!=1{out=push(out,say(where,str_join([shown(v)," fits ",str_int(n)," of oneOf, and one is wanted"],"")))}
+  }
+  ?has(sc,"not"){?len(look(at(sc,"not"),v,where,all))==0{out=push(out,say(where,str_concat(shown(v)," fits what not refuses")))}}
+  ^out
+}
+f/count(sc:Json,n:I,low:S,high:S,what:S,where:S)>L[S]{
+  out:=[]
+  x:=to_float(n)
+  ?has(sc,low){?x<real(at(sc,low)){out=push(out,say(where,str_join([str_int(n)," ",what,", fewer than ",shown(at(sc,low))],"")))}}
+  ?has(sc,high){?x>real(at(sc,high)){out=push(out,say(where,str_join([str_int(n)," ",what,", more than ",shown(at(sc,high))],"")))}}
+  ^out
+}
+f/look_text(sc:Json,s:S,where:S,all:B)>L[S]/io{
+  out:=[]
+  ?has(sc,"minLength") or has(sc,"maxLength"){out=count(sc,letters(s),"minLength","maxLength","letters",where)}
+  ?has(sc,"pattern"){
+    re:=text(at(sc,"pattern"))
+    use:=re
+    ?all{use=str_join(["^(?:",re,")$"],"")}
+    p:=pattern.make(use,"")
+    ok:=pattern.has(p,s)
+    r:=pattern.free(p)
+    ?ok==false{out=push(out,say(where,str_join([json_stringify(cut(s))," does not match ",cut(re)],"")))}
+  }
+  ^out
+}
+f/look_number(sc:Json,x:F,s:S,where:S)>L[S]{
+  out:=[]
+  ?has(sc,"minimum"){?x<real(at(sc,"minimum")){out=push(out,say(where,str_join([s," is below ",shown(at(sc,"minimum"))],"")))}}
+  ?has(sc,"maximum"){?x>real(at(sc,"maximum")){out=push(out,say(where,str_join([s," is above ",shown(at(sc,"maximum"))],"")))}}
+  ?has(sc,"exclusiveMinimum"){?x<=real(at(sc,"exclusiveMinimum")){out=push(out,say(where,str_join([s," is not above ",shown(at(sc,"exclusiveMinimum"))],"")))}}
+  ?has(sc,"exclusiveMaximum"){?x>=real(at(sc,"exclusiveMaximum")){out=push(out,say(where,str_join([s," is not below ",shown(at(sc,"exclusiveMaximum"))],"")))}}
+  ^out
+}
+f/look_list(sc:Json,v:Json,where:S,all:B)>L[S]/io{
+  n:=len(v)
+  out:=count(sc,n,"minItems","maxItems","items",where)
+  ?has(sc,"items"){
+    i:=0
+    %x~v{
+      ?len(out)>=20{break}
+      out=both(out,look(at(sc,"items"),x,inner(where,str_int(i)),all))
+      i=i+1
+    }
+  }
+  ?truth(at(sc,"uniqueItems")){
+    seen:=map_new()
+    i:=0
+    %x~v{
+      w:=canon(x)
+      again:=map_or(seen,w,0)==1
+      ?again{out=push(out,say(inner(where,str_int(i)),str_concat(cut(w)," is there twice"))) break}
+      seen=map_set(seen,w,1)
+      i=i+1
+    }
+  }
+  ^out
+}
+f/look_object(sc:Json,v:Json,where:S,all:B)>L[S]/io{
+  names:=keys(v)
+  out:=count(sc,len(names),"minProperties","maxProperties","names",where)
+  there:=map_new()
+  %name~names{there=map_set(there,name,1)}
+  ?has(sc,"required"){%x~at(sc,"required"){?map_or(there,text(x),0)==0{out=push(out,say(where,str_concat(shown(x)," is missing")))}}}
+  props:=map_or(sc,"properties",json_parse("{}"))
+  known:=map_new()
+  %name~keys(props){known=map_set(known,name,1)}
+  more:=has(sc,"additionalProperties")
+  rest:=at(sc,"additionalProperties")
+  %name~names{
+    ?len(out)>=20{break}
+    ?map_or(known,name,0)==1{out=both(out,look(at(props,name),at(v,name),inner(where,name),all))}:{?more{
+      ?kind(rest)=="boolean" and truth(rest)==false{out=push(out,say(where,str_concat(json_stringify(cut(name))," is not a name that may be here")))}:{out=both(out,look(rest,at(v,name),inner(where,name),all))}
+    }}
+  }
+  ^out
+}
+
+/// ---- what is used from outside -------------------------------------------------------------------------------------
+
+/// the schema read and looked at
+.f/load(sc:S)>Result[Json,S]/io{
+  #read(sc){
+    Err(e)>{^Err(str_concat("schema: ",e))}
+    Ok(v)>{
+      why:=wrong(v,"schema")
+      ?why!=""{^Err(why)}
+      ^Ok(v)
+    }
+  }
+}
+/// what is wrong in a value that was read, by a schema that load gave. At most about 20
+.f/check(sc:Json,v:Json,where:S)>L[S]/io{^look(sc,v,where,false)}
+/// what is wrong in the JSON text: [] when it fits the schema
+.f/problems(sc:S,s:S)>L[S]/io{
+  #load(sc){
+    Err(e)>{^[e]}
+    Ok(a)>{#read(s){
+      Err(e)>{^[e]}
+      Ok(v)>{^look(a,v,"$",false)}
+    }}
+  }
+}
+
+/// ---- V for one use -------------------------------------------------------------------------------------------------
+
+/// Is every text that this schema lets in held by enum, const or a pattern from ^ to $? "" when so, or where one is free. All that comes out of a
+/// verifier is trusted for its use, so a schema that lets any text in cannot make a V
+f/free(sc:Json,where:S)>S{
+  ?kind(sc)=="boolean"{
+    ?truth(sc){^say(where,"true lets any text in")}
+    ^""
+  }
+  ?has(sc,"enum") or has(sc,"const"){^""}
+  ?has(sc,"allOf"){%x~at(sc,"allOf"){?free(x,where)==""{^""}}}
+  %g~["anyOf","oneOf"]{?has(sc,g){
+    all:=true
+    %x~at(sc,g){?free(x,where)!=""{all=false}}
+    ?all{^""}
+  }}
+  ?has(sc,"type")==false{^say(where,"no type, enum or const: any text gets in")}
+  t:=at(sc,"type")
+  ts:=[]
+  ?kind(t)=="string"{ts=[text(t)]}:{%x~t{ts=push(ts,text(x))}}
+  %k~ts{
+    ?k=="string"{
+      re:=text(map_or(sc,"pattern",""))
+      ?anchored(re)==false{^say(where,"any text gets in: give enum, const, or a pattern from ^ to $")}
+    }
+    ?k=="array"{
+      ?has(sc,"items")==false{^say(where,"no items: any text gets in")}
+      why:=free(at(sc,"items"),inner(where,"items"))
+      ?why!=""{^why}
+    }
+    ?k=="object"{
+      rest:=at(sc,"additionalProperties")
+      ?kind(rest)!="boolean" or truth(rest){^say(where,"additionalProperties is not false: any name gets in")}
+      props:=map_or(sc,"properties",json_parse("{}"))
+      why:=""
+      %name~keys(props){
+        why=free(at(props,name),inner(inner(where,"properties"),name))
+        ?why!=""{^why}
+      }
+    }
+  }
+  ^""
+}
+/// every pattern of a schema that makes a V goes from ^ to $, also those that free does not need: there each one takes the whole text
+f/loose(sc:Json,where:S)>S{
+  ?kind(sc)!="object"{^""}
+  why:=""
+  ?has(sc,"pattern"){?anchored(text(at(sc,"pattern")))==false{^say(inner(where,"pattern"),"it does not go from ^ to $ with no | outside of ( )")}}
+  %w~["items","additionalProperties","not"]{?has(sc,w){
+    why=loose(at(sc,w),inner(where,w))
+    ?why!=""{^why}
+  }}
+  %g~groups(){?has(sc,g){
+    i:=0
+    %x~at(sc,g){
+      why=loose(x,inner(inner(where,g),str_int(i)))
+      ?why!=""{^why}
+      i=i+1
+    }
+  }}
+  props:=map_or(sc,"properties",json_parse("{}"))
+  %name~keys(props){
+    why=loose(at(props,name),inner(inner(where,"properties"),name))
+    ?why!=""{^why}
+  }
+  ^""
+}
+/// ^...$ with no | outside of ( ): "^a|b$" lets in any text that begins with a, and "^?a$" any that ends with a
+f/anchored(re:S)>B{
+  n:=str_len(re)
+  ?n<2 or ch(re,0)!=94 or ch(re,n-1)!=36{^false}
+  c1:=ch(re,1)
+  ?c1==42 or c1==43 or c1==63 or c1==123{^false}
+  i:=1
+  deep:=0
+  set:=false
+  first:=false
+  @i<n-1{
+    c:=ch(re,i)
+    was:=first
+    first=false
+    ?c==92{
+      ?i+1>=n-1{^false}
+      i=i+1
+    }:{?set{
+      ?c==93 and was==false{set=false}
+      ?c==91 and ch(re,i+1)==58{
+        e:=str_find(str_slice(re,i,n),":]")
+        ?e>0{i=i+e+1}
+      }
+    }:{
+      ?c==91{
+        set=true
+        first=true
+        ?ch(re,i+1)==94{i=i+1}
+      }
+      ?c==40{deep=deep+1}
+      ?c==41{
+        deep=deep-1
+        ?deep<0{^false}
+      }
+      ?c==124 and deep==0{^false}
+    }}
+    i=i+1
+  }
+  ^i==n-1 and set==false and deep==0
+}
+f/gate(sc:S,s:S)>Result[Json,S]/io{
+  #load(sc){
+    Err(e)>{^Err(e)}
+    Ok(a)>{
+      why:=loose(a,"schema")
+      ?why==""{why=free(a,"schema")}
+      ?why!=""{^Err(str_concat(why,". Such a schema cannot make a V"))}
+      #read(s){
+        Err(e)>{^Err(e)}
+        Ok(v)>{
+          bad:=look(a,v,"$",true)
+          ?len(bad)>0{^Err(str_join(bad,"; "))}
+          ^Ok(v)
+        }
+      }
+    }
+  }
+}
+/// What fits the schema sc, good for one use. sc has to be of the program, and hold every text that it lets in: by enum, by const, or by a pattern from ^ to $.
+/// An object has additionalProperties false, and a list has items. The Err stays marked
+.f/path(sc:V[S,path],s:Inf[S])>Result[V[Json,path],S]/io{
+  #gate(sc,s){
+    Ok(v)>{^Ok(v)}
+    Err(e)>{^Err(e)}
+  }
+}
+.f/sql(sc:V[S,sql],s:Inf[S])>Result[V[Json,sql],S]/io{
+  #gate(sc,s){
+    Ok(v)>{^Ok(v)}
+    Err(e)>{^Err(e)}
+  }
+}
+.f/shell(sc:V[S,shell],s:Inf[S])>Result[V[Json,shell],S]/io{
+  #gate(sc,s){
+    Ok(v)>{^Ok(v)}
+    Err(e)>{^Err(e)}
+  }
+}
+.f/program(sc:V[S,program],s:Inf[S])>Result[V[Json,program],S]/io{
+  #gate(sc,s){
+    Ok(v)>{^Ok(v)}
+    Err(e)>{^Err(e)}
+  }
+}
+.f/html(sc:V[S,html],s:Inf[S])>Result[V[Json,html],S]/io{
+  #gate(sc,s){
+    Ok(v)>{^Ok(v)}
+    Err(e)>{^Err(e)}
+  }
+}
+.f/url(sc:V[S,url],s:Inf[S])>Result[V[Json,url],S]/io{
+  #gate(sc,s){
+    Ok(v)>{^Ok(v)}
+    Err(e)>{^Err(e)}
+  }
+}

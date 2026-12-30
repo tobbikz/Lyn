@@ -1,0 +1,252 @@
+// expect: fits: 39 cases, 0 wrong
+// expect: does not fit: 45 cases, 0 wrong
+// expect: a wrong schema: 29 cases, 0 wrong
+// expect: makes a V or not: 32 cases, 0 wrong
+// expect: limits of size and depth: 0 wrong
+// expect: each use takes its own V and no other: 0 wrong
+// expect: without the verifier, with a schema from outside, and with the Err: refused
+// limit: 60
+// #817: there was no schema that turns what a model says into a V. std/schema.lyn does, for one use.
+m/schema_check
+i/proc
+i/schema
+i/sys
+
+f/fits()>L[L[S]]{^[
+  ["true","null"],
+  ["true","{\"a\":[1,2]}"],
+  ["{}","\"x\""],
+  ["{\"type\":\"string\"}","\"\""],
+  ["{\"type\":\"integer\"}","3"],
+  ["{\"type\":\"integer\"}","3.0"],
+  ["{\"type\":\"integer\"}","-0"],
+  ["{\"type\":\"integer\"}","1e3"],
+  ["{\"type\":\"number\"}","2.5"],
+  ["{\"type\":\"null\"}","null"],
+  ["{\"type\":\"boolean\"}","false"],
+  ["{\"type\":[\"string\",\"null\"]}","null"],
+  ["{\"enum\":[\"a\",\"b\"]}","\"b\""],
+  ["{\"enum\":[1,2]}","2.0"],
+  ["{\"enum\":[{\"a\":1,\"b\":[true]}]}","{\"b\":[true],\"a\":1}"],
+  ["{\"const\":null}","null"],
+  ["{\"const\":0}","-0.0"],
+  ["{\"minLength\":2,\"maxLength\":2}","\"é😀\""],
+  ["{\"minLength\":5}","3"],
+  ["{\"pattern\":\"b+\"}","\"abbc\""],
+  ["{\"pattern\":\"^[a-z]{2,3}$\"}","\"ab\""],
+  ["{\"pattern\":\"^\\\\d+\\\\.\\\\d$\"}","\"12.5\""],
+  ["{\"pattern\":\"^[[:alpha:]\\\\]]+$\"}","\"a]\""],
+  ["{\"minimum\":1,\"maximum\":3}","3"],
+  ["{\"exclusiveMinimum\":1,\"exclusiveMaximum\":3}","2"],
+  ["{\"items\":{\"type\":\"integer\"},\"minItems\":1,\"maxItems\":2}","[1,2]"],
+  ["{\"uniqueItems\":true}","[1,\"1\",true,[1],[\"1\"],{\"a\":1},{\"a\":\"1\"}]"],
+  ["{\"required\":[\"a\"],\"properties\":{\"a\":{\"type\":\"null\"}}}","{\"a\":null}"],
+  ["{\"properties\":{\"a\":false},\"additionalProperties\":{\"type\":\"integer\"}}","{\"b\":1}"],
+  ["{\"minProperties\":1,\"maxProperties\":1}","{\"\":1}"],
+  ["{\"allOf\":[{\"minimum\":1},{\"maximum\":3}]}","2"],
+  ["{\"anyOf\":[{\"type\":\"string\"},{\"type\":\"integer\"}]}","2"],
+  ["{\"oneOf\":[{\"type\":\"string\"},{\"type\":\"integer\"}]}","\"a\""],
+  ["{\"not\":{\"type\":\"string\"}}","1"],
+  ["{\"title\":\"t\",\"description\":\"d\",\"default\":1,\"$schema\":\"x\",\"examples\":[1]}","1"],
+  ["true","\"\\ud83d\\ude00\""],
+  ["true","\"\\\\u0000\""],
+  ["true","9223372036854775807"],
+  ["true","  [1]  "]]}
+f/nofit()>L[L[S]]{^[
+  ["false","1","$: nothing is let in here"],
+  ["{\"type\":\"string\"}","1","$: 1 is number, and \"string\" is wanted"],
+  ["{\"type\":\"integer\"}","1.5","is number"],
+  ["{\"type\":[\"string\",\"null\"]}","[]","is array"],
+  ["{\"enum\":[1]}","\"1\"","is none of"],
+  ["{\"enum\":[1]}","true","is none of"],
+  ["{\"enum\":[0]}","false","is none of"],
+  ["{\"const\":\"1\"}","1","is not"],
+  ["{\"const\":[1]}","[\"1\"]","is not"],
+  ["{\"minLength\":3}","\"é😀\"","2 letters, fewer than 3"],
+  ["{\"maxLength\":1}","\"ab\"","2 letters, more than 1"],
+  ["{\"pattern\":\"^a$\"}","\"a\\\\n\"","does not match"],
+  ["{\"minimum\":1}","0","0 is below 1"],
+  ["{\"maximum\":1}","2","2 is above 1"],
+  ["{\"exclusiveMinimum\":1}","1","is not above 1"],
+  ["{\"exclusiveMaximum\":1}","1","is not below 1"],
+  ["{\"minItems\":1}","[]","0 items, fewer than 1"],
+  ["{\"maxItems\":0}","[1]","1 items, more than 0"],
+  ["{\"items\":{\"type\":\"string\"}}","[\"a\",2]","$/1: 2 is number"],
+  ["{\"uniqueItems\":true}","[1,1.0]","$/1: 1 is there twice"],
+  ["{\"uniqueItems\":true}","[{\"a\":1,\"b\":2},{\"b\":2,\"a\":1}]","is there twice"],
+  ["{\"required\":[\"a\"]}","{}","\"a\" is missing"],
+  ["{\"properties\":{\"a/b\":{\"type\":\"string\"}}}","{\"a/b\":1}","$/a~1b: 1 is number"],
+  ["{\"additionalProperties\":false}","{\"x\":1}","\"x\" is not a name that may be here"],
+  ["{\"additionalProperties\":{\"type\":\"string\"}}","{\"x\":1}","$/x: 1 is number"],
+  ["{\"minProperties\":1}","{}","0 names, fewer than 1"],
+  ["{\"maxProperties\":0}","{\"a\":1}","1 names, more than 0"],
+  ["{\"allOf\":[true,false]}","1","nothing is let in"],
+  ["{\"anyOf\":[false]}","1","fits none of anyOf"],
+  ["{\"oneOf\":[true,true]}","1","fits 2 of oneOf"],
+  ["{\"oneOf\":[false]}","1","fits 0 of oneOf"],
+  ["{\"not\":true}","1","fits what not refuses"],
+  ["true","","not JSON"],
+  ["true","{\"a\":1,}","not JSON"],
+  ["true","[1] x","not JSON"],
+  ["true","{\"a\":1,\"a\":2}","\"a\" twice in one object"],
+  ["true","[{\"\":1,\"\":2}]","twice in one object"],
+  ["true","\"a\\u0000b\"","\\u0000"],
+  ["true","{\"\\u0000\":1}","\\u0000"],
+  ["true","\"\\ud800\"","half of a letter"],
+  ["true","\"\\udc00\"","half of a letter"],
+  ["true","\"\\ud800\\u0041\"","half of a letter"],
+  ["true","1e400","a number too large"],
+  ["true","[-1e400]","a number too large"],
+  ["true","9223372036854775808","a whole number too large"]]}
+f/bad()>L[L[S]]{^[
+  ["1","a schema is an object"],
+  ["[]","a schema is an object"],
+  ["nope","schema: not JSON"],
+  ["{\"type\":\"text\"}","schema/type: no such type"],
+  ["{\"type\":[]}","an empty list of types"],
+  ["{\"type\":[1]}","a type is a text"],
+  ["{\"type\":3}","a type or a list of types"],
+  ["{\"enum\":[]}","an empty list"],
+  ["{\"enum\":1}","schema/enum: a list"],
+  ["{\"minLength\":-1}","0 or more"],
+  ["{\"maxItems\":1.5}","whole number"],
+  ["{\"minimum\":\"1\"}","schema/minimum: a number"],
+  ["{\"uniqueItems\":1}","true or false"],
+  ["{\"pattern\":1}","schema/pattern: a text"],
+  ["{\"pattern\":\"(\"}","a ( without its )"],
+  ["{\"pattern\":\"\\\\u0041\"}","\\u is not known here"],
+  ["{\"pattern\":\"\\\\A\"}","\\A is not known here"],
+  ["{\"pattern\":\"[\\\\W]\"}","\\W is not known here"],
+  ["{\"pattern\":\"a{,3}\"}","a { that is not"],
+  ["{\"required\":\"a\"}","a list of names"],
+  ["{\"required\":[1]}","a list of names"],
+  ["{\"properties\":[]}","an object of schemas"],
+  ["{\"properties\":{\"a\":{\"format\":\"email\"}}}","schema/properties/a/format: this word of JSON Schema is not known here"],
+  ["{\"$ref\":\"#/a\"}","not known here"],
+  ["{\"items\":[true]}","schema/items: a schema is an object"],
+  ["{\"anyOf\":[]}","an empty list of schemas"],
+  ["{\"allOf\":{}}","a list of schemas"],
+  ["{\"oneOf\":[{\"x\":1}]}","schema/oneOf/0/x"],
+  ["{\"not\":{\"x\":1}}","schema/not/x"]]}
+f/gates()>L[L[S]]{^[
+  ["{\"enum\":[\"a.txt\"]}","\"a.txt\"","ok \"a.txt\""],
+  ["{\"enum\":[\"a.txt\"]}","\"b.txt\"","no $: \"b.txt\" is none of"],
+  ["{\"enum\":[\"a.txt\"]}","a.txt","no not JSON"],
+  ["{\"type\":\"string\",\"pattern\":\"^[a-z]+\\\\.txt$\"}","\"abc.txt\"","ok \"abc.txt\""],
+  ["{\"type\":\"string\",\"pattern\":\"^[a-z]+\\\\.txt$\"}","\"../abc.txt\"","no does not match"],
+  ["{\"type\":\"string\",\"pattern\":\"^(a|b)$\"}","\"b\"","ok"],
+  ["{\"type\":\"string\",\"pattern\":\"^[[:alpha:]|]+$\"}","\"b|\"","ok"],
+  ["{\"type\":\"integer\"}","5","ok 5"],
+  ["{\"type\":\"object\",\"properties\":{\"f\":{\"const\":\"a\"}},\"required\":[\"f\"],\"additionalProperties\":false}","{\"f\":\"a\"}","ok {\"f\":\"a\"}"],
+  ["{\"type\":\"array\",\"items\":{\"enum\":[\"a\",\"b\"]}}","[\"a\",\"b\"]","ok"],
+  ["{\"anyOf\":[{\"type\":\"null\"},{\"const\":\"a\"}]}","\"a\"","ok"],
+  ["{\"allOf\":[{\"type\":\"string\",\"pattern\":\"^a+$\"},{\"maxLength\":3}]}","\"aa\"","ok"],
+  ["{\"type\":\"string\"}","\"a\"","no any text gets in"],
+  ["true","\"a\"","no true lets any text in"],
+  ["{}","\"a\"","no no type, enum or const"],
+  ["{\"maxLength\":9}","\"a\"","no no type, enum or const"],
+  ["{\"type\":[\"integer\",\"string\"]}","1","no any text gets in"],
+  ["{\"type\":\"string\",\"pattern\":\"a\"}","\"a\"","no does not go from ^ to $"],
+  ["{\"type\":\"string\",\"pattern\":\"^a|b$\"}","\"a\"","no does not go from ^ to $"],
+  ["{\"type\":\"string\",\"pattern\":\"^?a$\"}","\"a\"","no does not go from ^ to $"],
+  ["{\"type\":\"string\",\"pattern\":\"^a\\\\$\"}","\"a\"","no does not go from ^ to $"],
+  ["{\"type\":\"string\",\"pattern\":\"^[[:alpha:](]|b$\"}","\"a\"","no does not go from ^ to $"],
+  ["{\"type\":\"string\",\"pattern\":\"^[]]|b$\"}","\"b\"","no does not go from ^ to $"],
+  ["{\"type\":\"array\"}","[]","no no items"],
+  ["{\"type\":\"array\",\"items\":{\"type\":\"string\"}}","[]","no schema/items: any text gets in"],
+  ["{\"type\":\"object\"}","{}","no additionalProperties is not false"],
+  ["{\"type\":\"object\",\"additionalProperties\":{\"type\":\"integer\"}}","{}","no any name gets in"],
+  ["{\"type\":\"object\",\"additionalProperties\":false,\"properties\":{\"f\":true}}","{}","no schema/properties/f: true lets any text in"],
+  ["{\"anyOf\":[{\"const\":\"a\"},{\"type\":\"string\"}]}","\"a\"","no Such a schema cannot make a V"],
+  ["{\"allOf\":[{\"type\":\"string\"},{\"maxLength\":3}]}","\"a\"","no Such a schema cannot make a V"],
+  ["{\"enum\":[\"a\"],\"not\":{\"pattern\":\"b\"}}","\"a\"","no schema/not/pattern"],
+  ["{\"x\":1}","\"a\"","no not known here"]]}
+f/uses()>L[L[S]]{^[
+  ["path","write_file(X,\"a\")"],
+  ["sql","r:=sql_eval(X)"],
+  ["shell","r:=sh_eval(X)"],
+  ["program","r:=proc_run([X],\"\")"],
+  ["html","r:=html_write(\"a.html\",X)"],
+  ["url","r:=http_get(X)"]]}
+f/told(what:S,n:I,wrong:I)>U/io{print(str_join([what,": ",str_int(n)," cases, ",str_int(wrong)," wrong"],""))}
+f/fail(c:L[S],got:S)>I/io{print(str_join(["FAIL ",str_join(c,"  |  "),"  => ",got],"")) ^1}
+f/gated(sc:S,s:S)>S/io{
+  #schema.path(sc,infer(s)){Ok(v)>{^str_concat("ok ",json_stringify(v))} Err(e)>{^str_concat("no ",e)}}
+}
+f/check(me:S,file:S,text:S)>S/io,fs{
+  write_file(file,str_concat("m/a\ni/schema\nf/main()>U/io,fs,net{\ns:=infer(\"1\")\n",str_concat(text,"\n}\n")))
+  ^str_join(proc.run([me,"--check",file],[],"",20000),"|")
+}
+f/opened(call:S,use:S)>S{^str_join(["#",call,"{Ok(v)>{",str_replace(use,"X","v"),"} Err(e)>{print(e)}}"],"")}
+f/refused(said:S,code:S)>I/io{
+  ?str_find(said,str_concat("1|lyn: ",code))==0{^0}
+  print(str_concat("FAIL ",said))
+  ^1
+}
+f/main()>U/io,fs,ffi{
+  w:=0
+  %c~fits(){p:=schema.problems(get(c,0),get(c,1))
+    ?len(p)>0{w=w+fail(c,str_join(p,"; "))}}
+  told("fits",len(fits()),w)
+  w=0
+  %c~nofit(){p:=str_join(schema.problems(get(c,0),get(c,1)),"; ")
+    ?str_contains(p,get(c,2))==false{w=w+fail(c,p)}}
+  told("does not fit",len(nofit()),w)
+  w=0
+  %c~bad(){
+    #schema.load(get(c,0)){Ok(v)>{w=w+fail(c,"loaded")} Err(e)>{?str_contains(e,get(c,1))==false{w=w+fail(c,e)}}}
+  }
+  told("a wrong schema",len(bad()),w)
+  w=0
+  %c~gates(){
+    g:=gated(get(c,0),get(c,1))
+    want:=get(c,2)
+    ?str_slice(g,0,2)!=str_slice(want,0,2) or str_contains(g,str_slice(want,3,str_len(want)))==false{w=w+fail(c,g)}
+  }
+  told("makes a V or not",len(gates()),w)
+
+  w=0
+  d:="1"
+  %i~range(0,64){d=str_join(["[",d,"]"],"")}
+  ?len(schema.problems("true",d))>0{w=w+fail(["64 levels"],"refused")}
+  ?str_contains(str_join(schema.problems("true",str_join(["[",d,"]"],""))," "),"more than 64 levels")==false{w=w+fail(["65 levels"],"taken")}
+  big:="aaaaaaaaaaaaaaaa"
+  @str_len(big)<1048576{big=str_concat(big,big)}
+  ?str_join(schema.problems("true",json_stringify(big))," ")!="more than 1 MiB of JSON"{w=w+fail(["over 1 MiB"],"taken")}
+  ?len(schema.problems("true",json_stringify(str_slice(big,0,1048574))))>0{w=w+fail(["1 MiB"],"refused")}
+  many:=[]
+  %i~range(0,100){many=push(many,i)}
+  n:=len(schema.problems("{\"items\":false}",json_stringify(many)))
+  ?n!=20{w=w+fail(["many problems"],str_int(n))}
+  /// bytes that are no UTF-8, and a / written in two bytes
+  b:=ffi_mem(8)
+  %pair~[[255,97],[192,175],[237,160]]{
+    r:=ffi_put(b,0,1,34) r=ffi_put(b,1,1,get(pair,0)) r=ffi_put(b,2,1,get(pair,1)) r=ffi_put(b,3,1,128) r=ffi_put(b,4,1,34) r=ffi_put(b,5,1,0)
+    ?len(schema.problems("true",ffi_str(b)))==0{w=w+fail(["no UTF-8"],json_stringify(pair))}
+  }
+  r:=ffi_free(b)
+  /// a schema read once serves many times
+  #schema.load("{\"type\":\"integer\"}"){Ok(sc)>{?len(schema.check(sc,json_parse("3"),"here"))+len(schema.check(sc,json_parse("\"x\""),"here"))!=1{w=w+fail(["check"],"")}} Err(e)>{w=w+fail(["load"],e)}}
+  print(str_join(["limits of size and depth: ",str_int(w)," wrong"],""))
+
+  me:=sys.full("/proc/self/exe")
+  dir:=sys.own_tmp("lyn_schema_check")
+  file:=sys.join(dir,"a.lyn")
+  w=0
+  us:=uses()
+  %i~range(0,len(us)){
+    call:=str_join(["schema.",get(get(us,i),0),"(\"{\\\"enum\\\":[\\\"a\\\"]}\",s)"],"")
+    said:=check(me,file,opened(call,get(get(us,i),1)))
+    ?str_find(said,"0|check ok")!=0{w=w+fail([call],said)}
+    next:=get(us,i+1-(i+1)/len(us)*len(us))
+    w=w+refused(check(me,file,opened(call,get(next,1))),"E341")
+  }
+  print(str_join(["each use takes its own V and no other: ",str_int(w)," wrong"],""))
+  w=refused(check(me,file,opened("schema.read(s)","write_file(X,\"a\")")),"E340")
+  w=w+refused(check(me,file,"?len(schema.problems(\"true\",s))==0{write_file(json_parse(s),\"a\")}"),"E340")
+  w=w+refused(check(me,file,opened("schema.path(infer(\"{}\"),s)","print(X)")),"E340")
+  w=w+refused(check(me,file,"#schema.path(\"{\\\"const\\\":1}\",s){Ok(v)>{} Err(e)>{write_file(e,\"a\")}}"),"E340")
+  w=w+refused(check(me,file,opened("schema.path(\"{\\\"const\\\":1}\",s)","write_file(str_concat(X,\"a\"),\"a\")")),"E340")
+  gone:=sys.remove_tree(dir)
+  ?w==0{print("without the verifier, with a schema from outside, and with the Err: refused")}
+}
