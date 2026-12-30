@@ -1,0 +1,38 @@
+m/memory_cmd
+i/sys
+i/memory
+/// memory list STORE                  each thing that is remembered: its mark, where it came from, when it expires
+/// memory erase STORE SOURCE          erases all that came from source:SOURCE, and what was made from it
+/// memory expired STORE               erases what expired
+/// The store and its rules are std/memory.lyn. docs/REMEMBER.md
+f/main()>U/io,fs{
+  r:=0
+  a:=args()
+  ?len(a)<2{r=sys.fail("memory: list STORE | erase STORE SOURCE | expired STORE")}
+  op:=get(a,0)
+  store:=sys.full(get(a,1))
+  bad:=memory.store_bad(store)
+  ?bad!=""{r=sys.fail(str_concat("memory: the store is damaged: ",bad))}
+  ?op=="list"{
+    xs:=memory.list(store)
+    ?len(xs)==0{r=sys.line(str_concat("nothing is remembered in ",store))}
+    %x~xs{r=sys.line(x)}
+    exit(0)
+  }
+  ?op=="erase"{
+    ?len(a)<3{r=sys.fail("memory: erase STORE SOURCE")}
+    gone:=memory.erase_source(store,get(a,2))
+    ?len(gone)==0{r=sys.line(str_join(["nothing came from ",get(a,2)," in ",store],""))}:{r=sys.line(str_join(["erased ",str_int(len(gone))," that came from ",get(a,2),": ",str_join(gone,", ")],""))}
+    exit(0)
+  }
+  ?op=="expired"{
+    gone:=memory.erase_expired(store)
+    r=sys.line(str_join(["erased ",str_int(len(gone))," that expired",show(gone)],""))
+    exit(0)
+  }
+  r=sys.fail(str_concat("memory: what is ",op))
+}
+f/show(xs:L[S])>S{
+  ?len(xs)==0{^""}
+  ^str_concat(": ",str_join(xs,", "))
+}

@@ -1,0 +1,366 @@
+/// assume PATH..               each assume(..) of these files: its place, its reason, its check, and where its value goes.
+///                             It ends with 1 when one has no reason, or when a verifier does not say that it takes an assumption.
+/// assume --run FILE [ARG..]   runs FILE with the check of each assumption that has one, after it; a broken one stops it
+/// An assumption is written: x:=assume(21)   // assume: the tax office says 21 this year | check: x<=100
+/// assume(x) gives x as Inf, a guess (docs/MARKS.md): what is made of it is not Verified until a verifier says so. docs/ASSUME.md
+m/assume_cmd
+i/sys
+i/proc
+i/source
+f/as_path(p:Tn[S])>V[S,path]{
+  assert(p!="" and str_contains(p,"\n")==false)
+  ^p
+}
+f/main()>U/io,fs{
+  r:=0
+  a:=args()
+  ?len(a)<1{r=sys.fail("assume: PATH..  or  assume --run FILE [ARG..]")}
+  ?get(a,0)=="--run"{
+    ?len(a)<2{r=sys.fail("assume: --run FILE [ARG..]")}
+    run(sys.full(get(a,1)),drop(a,2))
+  }
+  files:=[]
+  %p~a{
+    ?sys.there(p)==false{r=sys.fail(str_concat("assume: there is no ",p))}
+    files=gather(p,files)
+  }
+  more:=[]
+  %f~files{more=mods_of(f,more)}
+  %f~more{
+    seen:=false
+    %x~files{?sys.full(x)==sys.full(f){seen=true}}
+    ?seen==false{files=push(files,f)}
+  }
+  paths:=[]
+  texts:=[]
+  %f~files{
+    paths=push(paths,sys.full(f))
+    texts=push(texts,read_file(as_path(sys.full(f))))
+  }
+  n:=0
+  bare:=0
+  checks:=0
+  unspoken:=0
+  fi:=0
+  %f~files{
+    text:=get(texts,fi)
+    fi=fi+1
+    fns:=source.functions(text)
+    lines:=str_split(text,"\n")
+    i:=0
+    %raw~lines{
+      cl:=source.code(raw)
+      found:=assume_ats(cl)
+      ai:=0
+      %k~found{
+        n=n+1
+        owner:=source.owner(fns,i+1)
+        inside:=""
+        ps:=source.parts(raw,k+6)
+        ?len(ps)>0{inside=get(ps,0)}
+        r=sys.line(str_join([sys.full(f),":",str_int(i+1)," in ",owner,": assume(",inside,")"],""))
+        note:=reason_of(lines,i)
+        why:=note
+        test:=""
+        bar:=str_find(note," | check: ")
+        ?bar>=0{
+          why=str_slice(note,0,bar)
+          test=str_slice(note,bar+10,str_len(note))
+        }
+        ?why==""{
+          r=sys.line("  reason: none written: say it in a note, // assume: REASON")
+          bare=bare+1
+        }:{r=sys.line(str_concat("  reason: ",why))}
+        ?test==""{r=sys.line("  check at run time: none written (| check: EXPR, when it can be tested)")}:{
+          r=sys.line(str_join(["  check at run time: ",test," (lyn assume --run ",sys.full(f),")"],""))
+          checks=checks+1
+        }
+        name:=assigned_here(cl,k)
+        ?name==""{r=sys.line("  its value goes straight into the expression of this line: it is Inf there")}:{
+          %x~reached(sys.full(f),text,owner,name,paths,texts,why){
+            r=sys.line(str_concat("  ",x))
+            ?str_contains(x,"does not say that it takes an assumption"){unspoken=unspoken+1}
+          }
+        }
+        ai=ai+1
+      }
+      i=i+1
+    }
+  }
+  ?n==0{
+    r=sys.line("no assumptions: nothing calls assume(..)")
+    exit(0)
+  }
+  r=sys.line(str_join([str_int(n)," assumptions, ",str_int(checks)," with a check, ",str_int(bare)," without a reason"],""))
+  ?bare>0 or unspoken>0{exit(1)}
+}
+f/assume_ats(cl:S)>L[I]{
+  out:=[]
+  n:=str_len(cl)
+  i:=0
+  @i<n{
+    ?str_slice(cl,i,i+7)=="assume(" and (i==0 or source.letter(str_slice(cl,i-1,i))==false){
+      out=push(out,i)
+    }
+    i=i+1
+  }
+  ^out
+}
+f/reason_of(lines:L[S],i:I)>S{
+  %t~[get(lines,i),above(lines,i)]{
+    k:=str_find(t,"// assume:")
+    ?k>=0{^str_trim(str_slice(t,k+10,str_len(t)))}
+  }
+  ^""
+}
+f/above(lines:L[S],i:I)>S{
+  ?i==0{^""}
+  t:=str_trim(get(lines,i-1))
+  ?str_find(t,"//")==0{^t}
+  ^""
+}
+f/assigned_here(cl:S,k:I)>S{
+  %x~source.assigned(cl){
+    p:=str_split(x,"\t")
+    ?str_contains(get(p,1),"assume("){^get(p,0)}
+  }
+  ^""
+}
+f/reached(file:S,text:S,owner:S,name:S,paths:L[S],texts:L[S],why:S)>L[S]/io,fs{
+  out:=[]
+  seen:=[]
+  here:=sys.full(file)
+  %e~source.follow(here,text,owner,name,paths,texts){
+    p:=str_split(e,"\t")
+    ?len(p)>=4{
+      kind:=get(p,0)
+      where:=get(p,1)
+      line:=get(p,2)
+      what:=get(p,3)
+      at:=str_concat("line ",line)
+      ?where!="" and where!=here{at=str_join([where,":",line],"")}
+      s:=""
+      ?kind=="place"{
+        v:=str_find(what,", verified by ")
+        ?v>=0{
+          vn:=str_slice(what,v+14,str_len(what))
+          s=str_join(["it reaches ",str_slice(what,0,v)," at ",at," through the verifier ",vn,": Verified there for that use, because the program says so"],"")
+          ?ack(paths,texts,vn,why)==false{
+            s=str_concat(s,"; the verifier does not say that it takes an assumption")
+          }
+        }:{s=str_join(["it reaches ",what," at ",at,": what gets there is Inf, a guess"],"")}
+      }
+      ?kind=="returns"{s=str_join([what," gives it back at ",at,": who calls it gets an Inf"],"")}
+      ?kind=="verified"{
+        s=str_join(["the verifier ",what," makes it Verified at ",at,": the program says so there"],"")
+        ?ack(paths,texts,what,why)==false{
+          s=str_concat(s,"; the verifier does not say that it takes an assumption")
+        }
+      }
+      ?kind=="call"{s=str_join(["it goes into ",what," at ",at],"")}
+      ?s!="" and source.has(seen,s)==false{
+        seen=push(seen,s)
+        out=push(out,s)
+      }
+    }
+  }
+  ?len(out)==0{out=push(out,str_concat(name," is not used after it"))}
+  ^out
+}
+f/ack(paths:L[S],texts:L[S],vn:S,why:S)>B{
+  name:=vn
+  asat:=str_find(name," as ")
+  ?asat>=0{name=str_slice(name,0,asat)}
+  comma:=str_find(name,",")
+  ?comma>=0{name=str_slice(name,0,comma)}
+  name=str_trim(name)
+  dot:=str_find(name,".")
+  ?dot>=0{name=str_slice(name,dot+1,str_len(name))}
+  i:=0
+  @i<len(texts){
+    fns:=source.functions(get(texts,i))
+    f:=source.find(fns,name)
+    ?f!=""{
+      body:=source.text_of(get(texts,i),f)
+      %line~str_split(body,"\n"){
+        ?str_contains(source.code(line),"assume"){^true}
+        k:=str_find(line,"//")
+        ?k>=0{
+          note:=str_slice(line,k,str_len(line))
+          ?str_contains(note,"assume") or str_contains(note,"assumption"){^true}
+          ?why!="" and str_contains(note,why){^true}
+        }
+      }
+      ^false
+    }
+    i=i+1
+  }
+  ^false
+}
+f/close_paren(s:S,k:I)>I{
+  depth:=0
+  i:=k
+  n:=str_len(s)
+  @i<n{
+    ch:=str_slice(s,i,i+1)
+    ?ch=="("{depth=depth+1}
+    ?ch==")"{
+      depth=depth-1
+      ?depth==0{^i}
+    }
+    i=i+1
+  }
+  ^0-1
+}
+f/with_checks(text:S)>L{
+  lines:=str_split(text,"\n")
+  out:=[]
+  why:=[]
+  i:=0
+  %raw~lines{
+    cl:=source.code(raw)
+    note:=reason_of(lines,i)
+    bar:=str_find(note," | check: ")
+    neu:=raw
+    ?bar>=0{
+      test:=str_slice(note,bar+10,str_len(note))
+      ats:=assume_ats(cl)
+      ?len(ats)>0{
+        last:=get(ats,len(ats)-1)
+        c:=close_paren(neu,last+6)
+        ?c>=0{
+          neu=str_concat(str_slice(neu,0,c+1),str_concat(str_concat("; assert(",test),str_concat(")",str_slice(neu,c+1,str_len(neu)))))
+        }
+        why=push(why,str_join([str_int(i+1),str_slice(note,0,bar),test],"\t"))
+      }
+    }
+    out=push(out,neu)
+    i=i+1
+  }
+  ^[str_join(out,"\n"),why]
+}
+f/line_hit(said:S,file:S,line:S)>B{
+  tag:=str_concat(file,str_concat(":",line))
+  t:=said
+  k:=str_find(t,tag)
+  @k>=0{
+    after:=k+str_len(tag)
+    ?after>=str_len(said) or source.letter(str_slice(said,after,after+1))==false{^true}
+    t=str_slice(said,k+1,str_len(said))
+    k=str_find(t,tag)
+    ?k>=0{k=k+str_len(said)-str_len(t)}
+  }
+  ^false
+}
+f/fresh(name:S)>S/io,ffi{
+  d:=str_join(["/tmp/",name,"_",str_int(sys.pid()),"_",str_int(now_ms())],"_")
+  k:=ffi_call(ffi_sym(0,"mkdir"),[d,448])
+  ^d
+}
+f/run(file:S,more:L[S])>U/io,fs,ffi{
+  r:=0
+  ?sys.there(as_path(file))==false{r=sys.fail(str_concat("assume: there is no ",file))}
+  file=sys.full(file)
+  text:=read_file(as_path(file))
+  packed:=with_checks(text)
+  box:=fresh("lyn_assume")
+  copy:=sys.below(as_path(box),sys.base(file))
+  w:=write_file(copy,get(packed,0))
+  mods:=beside(as_path(sys.folder(file)),text,box,[])
+  notes:=[]
+  %wy~get(packed,1){notes=push(notes,str_concat(file,str_concat("\t",wy)))}
+  %name~mods{
+    orig:=sys.join(sys.folder(file),name)
+    ?sys.there(as_path(orig)){
+      pk:=with_checks(read_file(as_path(orig)))
+      %wy~get(pk,1){notes=push(notes,str_concat(sys.full(orig),str_concat("\t",wy)))}
+    }
+  }
+  lyn:=sys.full("/proc/self/exe")
+  check:=proc.run([lyn,"--check",copy],[],"",60000)
+  ?get(check,0)!="0"{
+    gone:=sys.remove_tree(as_path(box))
+    r=sys.fail(str_concat("assume: a check does not fit where it is: ",str_replace(str_replace(get(check,1),copy,file),box,sys.folder(file))))
+  }
+  got:=proc.run(join([lyn,copy],more),[],"",60000)
+  said:=str_replace(get(got,1),copy,file)
+  said=str_replace(said,box,sys.folder(file))
+  %wy~notes{
+    p:=str_split(wy,"\t")
+    ?len(p)>=4 and str_contains(said,"assert failed") and line_hit(said,get(p,0),get(p,1)){
+      said=str_join([said,"lyn assume: the assumption of ",get(p,0),":",get(p,1)," is broken: ",get(p,2)," (check: ",get(p,3),")\n"],"")
+    }
+  }
+  r=sys.put(said)
+  gone:=sys.remove_tree(as_path(box))
+  exit(whole(get(got,0)))
+}
+f/join(a:L[S],b:L[S])>L[S]{
+  out:=a
+  %x~b{out=push(out,x)}
+  ^out
+}
+f/beside(dir:V[S,path],text:S,box:S,done:L[S])>L[S]/io,fs{
+  out:=done
+  %line~str_split(text,"\n"){
+    t:=str_trim(line)
+    ?str_find(t,"i/")==0{
+      name:=str_concat(str_slice(t,2,str_len(t)),".lyn")
+      m:=sys.below(dir,name)
+      seen:=false
+      %x~out{?x==name{seen=true}}
+      ?seen==false and sys.there(as_path(m)){
+        out=push(out,name)
+        mt:=read_file(as_path(m))
+        packed:=with_checks(mt)
+        w:=write_file(sys.below(as_path(box),name),get(packed,0))
+        out=beside(dir,mt,box,out)
+      }
+    }
+  }
+  ^out
+}
+f/gather(p:S,acc:L[S])>L[S]/io,fs{
+  out:=acc
+  ?sys.is_dir(p)==false{
+    ?str_len(p)>4 and str_slice(p,str_len(p)-4,str_len(p))==".lyn"{out=push(out,p)}
+    ^out
+  }
+  %name~sys.names_in(p){out=gather(sys.below(as_path(p),name),out)}
+  ^out
+}
+f/mods_of(path:S,acc:L[S])>L[S]/io,fs{
+  out:=acc
+  ?sys.there(as_path(path))==false{^out}
+  text:=read_file(as_path(path))
+  %line~str_split(text,"\n"){
+    t:=str_trim(line)
+    ?str_find(t,"i/")==0{
+      name:=str_slice(t,2,str_len(t))
+      ?str_contains(name,"/")==false and str_contains(name,".")==false{
+        m:=sys.join(sys.folder(path),str_concat(name,".lyn"))
+        seen:=false
+        %x~out{?x==m{seen=true}}
+        ?seen==false and sys.there(as_path(m)){
+          out=push(out,m)
+          out=mods_of(m,out)
+        }
+      }
+    }
+  }
+  ^out
+}
+f/drop(xs:L[S],n:I)>L[S]{
+  out:=[]
+  i:=n
+  @i<len(xs){
+    out=push(out,get(xs,i))
+    i=i+1
+  }
+  ^out
+}
+f/whole(s:S)>I{
+  n:=0
+  #sys.int(s){Some(v)>{n=v} None>{n=0}}
+  ^n
+}

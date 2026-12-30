@@ -53,15 +53,15 @@ Before a step that needs them: #1201, #1149, #1202, #1203, #585.
 | File | Lines | Bound to | Goes to | Step | What it is, and why |
 |---|---:|---|---|---|---|
 | `src/front/x86_64/fmt.S` | 687 | processor | Lyn | #1204 | The formatter. It works on text and stands alone |
-| `src/front/x86_64/fe.S` | 11367 | processor | Lyn | #1205 | Reading, parsing and checking. Logic of the compiler |
-| `src/front/x86_64/fe_surface.S` | 11915 | processor | Lyn | #1205 | Records, enums, closures, types and effects. Logic of the compiler |
+| `src/front/x86_64/fe.S` | 11724 | processor | Lyn | #1205 | Reading, parsing and checking. Logic of the compiler |
+| `src/front/x86_64/fe_surface.S` | 11940 | processor | Lyn | #1205 | Records, enums, closures, types and effects. Logic of the compiler
 | `src/front/x86_64/marks.S` | 6461 | processor | Lyn | #1205 | The marks. All of it runs before the program |
 | `src/front/x86_64/names.S` | 1084 | processor | Lyn | #1205 | Whether each variable has a value |
 | `src/front/x86_64/mistakes.S` | 388 | processor | Lyn | #1205 | Going on after a mistake. In Lyn the checker keeps a list of errors and needs no saved stack |
 | `src/front/x86_64/syntax.S` | 827 | processor | Lyn | #1205 | The messages for a text that cannot be read |
 | `src/front/x86_64/words.S` | 179 | processor | Lyn | #1205 | `and`, `or`, `not`, `break`, `continue` |
 | `src/front/x86_64/prune.S` | 350 | processor | Lyn | #1205 | Taking unused functions out of a command |
-| `src/front/x86_64/image.S` | 1520 | system | Lyn | #1205 | Saved images of commands and `--alone`. A file format |
+| `src/front/x86_64/image.S` | 1703 | system | Lyn | #1205 | Saved images of commands and `--alone`. A file format |
 | `src/host/x86_64/jit.S` | 11924 | processor | Lyn | #1206 | The code generator. Writing machine code is logic; `std/x86.lyn` already encodes it |
 | `src/host/x86_64/opt.S` | 24962 | processor | Lyn | #1207 | The optimizer. It runs at compile time, and its output is compared program by program |
 | `src/host/x86_64/recs.S` | 4251 | processor | Lyn | #1207 | Rewriting loops with records before they are compiled |

@@ -1,0 +1,104 @@
+m/aftercheck
+i/sys
+i/capsule
+i/conf
+/// aftercheck FILE     what lyn --check runs after the types, when a loaded module has a capsule or a conf marker.
+/// Capsules that have come are notices. A day that is no day, an invalid LYN_DATE, or a conf file that is wrong, is an error
+f/okpath(p:Tn[S])>V[S,path]{
+  assert(p!="" and str_contains(p,"/../")==false)
+  ^p
+}
+f/source_has(xs:L[S],x:S)>B{
+  %y~xs{?y==x{^true}}
+  ^false
+}
+f/mod_path(dir:S,name:S)>S/io{
+  beside:=str_concat(name,".lyn")
+  ?dir!="" and dir!="."{beside=sys.join(dir,beside)}
+  ?sys.there(beside){^beside}
+  root:=env_get("LYN_ROOT")
+  ?root==""{^beside}
+  std:=sys.join(sys.join(root,"std"),str_concat(name,".lyn"))
+  ?sys.there(std){^std}
+  ^beside
+}
+f/mods(path:S,text:S,seen:L[S])>L[S]/io,fs{
+  out:=seen
+  dir:=sys.folder(path)
+  %raw~str_split(text,"\n"){
+    t:=str_trim(raw)
+    ?str_find(t,"i/")==0{
+      name:=str_trim(str_slice(t,2,str_len(t)))
+      sp:=str_find(name," ")
+      ?sp>0{name=str_slice(name,0,sp)}
+      p:=mod_path(dir,name)
+      vp:=okpath(p)
+      ?sys.there(vp) and source_has(out,vp)==false{
+        out=push(out,vp)
+        out=mods(vp,read_file(vp),out)
+      }
+    }
+  }
+  ^out
+}
+f/main()>U/io,fs{
+  r:=0
+  a:=args()
+  ?len(a)<1{r=sys.fail("aftercheck: FILE")}
+  path:=get(a,0)
+  ?sys.there(path)==false{r=sys.fail(str_concat("aftercheck: ",path))}
+  files:=[path]
+  files=mods(path,read_file(path),files)
+  td:=capsule.today("")
+  now:=capsule.day_of(get(td,0))
+  ?now<0-999999{r=sys.fail(str_join(["aftercheck: the day ",get(td,0)," (",get(td,1),") is not a day: YYYY-MM-DD"],""))}
+  bad:=0
+  %f~files{
+    vf:=okpath(f)
+    text:=read_file(vf)
+    %c~capsule.of_text(text){
+      date:=capsule.part(c,0)
+      ln:=capsule.part(c,1)
+      reason:=capsule.part(c,2)
+      d:=capsule.day_of(date)
+      at:=str_join([f,":",ln],"")
+      ?d<0-999999{
+        shown:=date
+        ?date==""{shown="(none)"}
+        r=sys.say(str_join(["lyn: ",at,": ",shown," is not a day (YYYY-MM-DD)"],""))
+        bad=bad+1
+      }:{
+        ?reason==""{
+          r=sys.say(str_join(["lyn: ",at,": no reason after ",date],""))
+          bad=bad+1
+        }:{
+          ?d<=now{r=sys.say(str_join(["notice: ",at,": the capsule of ",date," has come: ",reason," (not an error; lyn capsule lists them all)"],""))}
+        }
+      }
+    }
+    %note~conf.notes(text){
+      ?str_find(note,"!\t")==0{
+        q:=str_split(note,"\t")
+        r=sys.say(str_join(["lyn: conf: ",f,":",get(q,1),": ",get(q,2)],""))
+        bad=bad+1
+      }:{
+        q:=str_split(note,"\t")
+        file:=get(q,0)
+        rec:=get(q,1)
+        dir:=sys.folder(f)
+        ?str_find(file,"/")!=0 and dir!="" and dir!="."{file=sys.join(dir,file)}
+        vf2:=okpath(file)
+        ?sys.there(vf2)==false{
+          r=sys.say(str_concat("lyn: conf: ",str_concat(file,": it is not there")))
+          bad=bad+1
+        }:{
+          %e~conf.check(text,f,rec,read_file(vf2),file){
+            r=sys.say(str_concat("lyn: conf: ",e))
+            bad=bad+1
+          }
+        }
+      }
+    }
+  }
+  ?bad>0{exit(1)}
+}

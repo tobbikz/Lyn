@@ -1,0 +1,74 @@
+// expect: lesson shows the broken program and the real number: 4 cases, 0 wrong
+// expect: hint only on request and progress only after a pass: 4 cases, 0 wrong
+// expect: spanish titles do not give the answer: 2 cases, 0 wrong
+// expect: erase removes lesson files and keeps other files in work: 2 cases, 0 wrong
+// expect: unknown option ends nonzero: 1 case, 0 wrong
+// expect: spanish commands keep --es and the list does not say untried: 3 cases, 0 wrong
+// limit: 30
+// #958: lyn learn gives a lesson, a hint on request, keeps progress only when the file passes, erases lesson files only, and has Spanish. Not tried with three people.
+m/learn_one
+i/proc
+i/sys
+i/lessons
+f/main()>U/io,fs{
+  lyn:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("lyn_learn")
+  env:=push(sys.environment(),str_concat("LYN_LEARN=",d))
+  one:=get(proc.run([lyn,"learn","1"],env,"",5000),1)
+  bad:=0
+  n:=0
+  n=n+1
+  ?str_contains(one,"Lesson 1")==false{bad=bad+1}
+  n=n+1
+  ?str_contains(one,"print(1")==false{bad=bad+1}
+  n=n+1
+  ?str_contains(one,"lyn learn 1 --check")==false{bad=bad+1}
+  n=n+1
+  ?str_contains(one,"closing parenthesis") or str_contains(one,"Lesson 1: print"){bad=bad+1}
+  print(str_join(["lesson shows the broken program and the real number: ",str_int(n)," cases, ",str_int(bad)," wrong"],""))
+  bad2:=0
+  n2:=0
+  n2=n2+1
+  ?str_contains(one,"Hint:"){bad2=bad2+1}
+  hint:=get(proc.run([lyn,"learn","1","--hint"],env,"",5000),1)
+  n2=n2+1
+  ?str_contains(hint,"Hint:")==false{bad2=bad2+1}
+  n2=n2+1
+  ?sys.there(sys.join(d,"progress")){bad2=bad2+1}
+  path:=sys.join(d,"work/lesson1.lyn")
+  fail:=proc.run([lyn,"learn","1","--check"],env,"",5000)
+  ?get(fail,0)=="0"{bad2=bad2+1}
+  w:=write_file(path,lessons.solution(1))
+  pass:=proc.run([lyn,"learn","1","--check"],env,"",5000)
+  n2=n2+1
+  ?get(pass,0)!="0" or sys.there(sys.join(d,"progress"))==false{bad2=bad2+1}
+  print(str_join(["hint only on request and progress only after a pass: ",str_int(n2)," cases, ",str_int(bad2)," wrong"],""))
+  es:=get(proc.run([lyn,"learn","--es"],env,"",5000),1)
+  bad3:=0
+  n3:=2
+  ?str_contains(es,"Lección")==false{bad3=bad3+1}
+  ?str_contains(es,"paréntesis") or str_contains(es,"get(xs"){bad3=bad3+1}
+  print(str_join(["spanish titles do not give the answer: ",str_int(n3)," cases, ",str_int(bad3)," wrong"],""))
+  extra:=sys.join(d,"work/keep-me.txt")
+  w=write_file(extra,"stay")
+  gone:=get(proc.run([lyn,"learn","--erase"],env,"",5000),1)
+  bad4:=0
+  n4:=2
+  ?sys.there(sys.join(d,"progress")) or sys.there(path){bad4=bad4+1}
+  ?sys.there(extra)==false or read_file(extra)!="stay"{bad4=bad4+1}
+  print(str_join(["erase removes lesson files and keeps other files in work: ",str_int(n4)," cases, ",str_int(bad4)," wrong"],""))
+  unk:=proc.run([lyn,"learn","--nope"],env,"",3000)
+  bad5:=0
+  ?get(unk,0)=="0"{bad5=1}
+  print(str_join(["unknown option ends nonzero: 1 case, ",str_int(bad5)," wrong"],""))
+  listed:=get(proc.run([lyn,"learn"],env,"",5000),1)
+  es1:=get(proc.run([lyn,"learn","1","--es"],env,"",5000),1)
+  bad6:=0
+  n6:=3
+  ?str_contains(listed,"not tried with three people yet") or str_contains(listed,"no se ha probado"){bad6=bad6+1}
+  ?str_contains(es1,"lyn learn 1 --es --check")==false{bad6=bad6+1}
+  ?str_contains(es1,"lyn learn 1 --es --hint")==false{bad6=bad6+1}
+  print(str_join(["spanish commands keep --es and the list does not say untried: ",str_int(n6)," cases, ",str_int(bad6)," wrong"],""))
+  gone2:=sys.remove_tree(d)
+  ?bad+bad2+bad3+bad4+bad5+bad6!=0{exit(1)}
+}

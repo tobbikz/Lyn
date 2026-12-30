@@ -1,0 +1,156 @@
+// expect: mistakes have file and line
+// expect: unknown name gives the closest
+// expect: secret is not shown
+// expect: --check of a wrong file is an error
+// expect: F range 0..1 rejects 99
+// expect: unknown rule secrte is an error
+// expect: last good stays in memory
+// expect: reload keeps the last good one
+// expect: name: S, commas, one line, and .r/ are read
+// expect: a malformed note is an error
+// expect: a line that looks like a value is hidden
+// expect: a missing field names the conf file and a line
+// expect: a missing field names a line that is in the file
+// expect: load reads every note
+// expect: typed accessors give the values
+// expect: a rule on one field of a line stays on that field
+// expect: a bad range is an error
+// expect: reload of two notes keeps the last good one
+// limit: 60
+// #976: the form is a record with rules. --check checks the file. ratio:F 0..1 accepted 99. secrte printed the secret.
+// Last good was a file of secrets. load saw only the first note. A missing field named a line past the end of the file.
+m/conf_one
+i/proc
+i/sys
+i/conf
+f/fail(what:S,got:S)>I/io{
+  print(str_join(["FAIL ",what,": ",got],""))
+  ^1
+}
+f/wait(log:S,t:S)>B/io,fs{
+  i:=0
+  @i<300{
+    ?sys.there(log){?str_contains(read_file(log),t){^true}}
+    sleep_ms(20)
+    i=i+1
+  }
+  ^false
+}
+f/main()>U/io,fs{
+  lyn:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("lyn_conf")
+  %old~sys.names_in(d){
+    p:=sys.below(d,old)
+    ?sys.is_dir(p){gone:=sys.remove_tree(p)}:{u:=sys.unlink(p)}
+  }
+  prog:=sys.join(d,"app.lyn")
+  file:=sys.join(d,"app.conf")
+  log:=sys.join(d,"log")
+  src:="m/app\ni/sys\ni/conf\nr/App{\n  name:S /// 1..40\n  port:I /// 1..65535\n  mode:S /// fast|safe optional\n  token:S /// 12..64 secret\n  ratio:F /// 0..1 optional\n}\n/// @conf app.conf App\nf/main()>U/io,fs{\n  c:=conf.load(\"app.lyn\")\n  r:=sys.say(str_concat(\"port \",str_int(conf.int(c,\"port\"))))\n  turns:=0\n  @turns<1500{\n    ?sys.there(\"next\"){\n      gone:=sys.unlink(\"next\")\n      c=conf.reload(\"app.lyn\",c)\n      r=sys.say(str_concat(\"port \",str_int(conf.int(c,\"port\"))))\n    }\n    ?sys.there(\"end\"){turns=1500}\n    sleep_ms(10)\n    turns=turns+1\n  }\n}\n"
+  w:=write_file(prog,src)
+  w=write_file(file,"name = web\nport = 99999\ntokn = s3cr3t-value-976\nmode = slow\n")
+  bad:=0
+  s1:=get(proc.run([lyn,"conf",prog],[],"",20000),1)
+  ?str_contains(s1,"app.conf:2: port is \"99999\": above 65535")==false or str_contains(s1,"token is required")==false{bad=fail("file line",s1)}
+  ?bad==0{print("mistakes have file and line")}
+  ?str_contains(s1,"tokn is not known; the closest is token")==false{bad=fail("closest",s1)}
+  ?bad==0{print("unknown name gives the closest")}
+  w=write_file(file,"name = web\nport = eighty\ntoken = short\n")
+  s2:=get(proc.run([lyn,"conf",prog],[],"",20000),1)
+  ?str_contains(s2,"token is [secret]")==false or str_contains(s2,"short\""){bad=fail("secret",s2)}
+  ?bad==0{print("secret is not shown")}
+  w=write_file(file,"name = web\nport = 99999\ntoken = s3cr3t-value-976\n")
+  ck:=proc.run([lyn,"--check",prog],[],"",20000)
+  ?get(ck,0)=="0" or str_contains(get(ck,1),"above 65535")==false{bad=fail("check",get(ck,1))}
+  ?bad==0{print("--check of a wrong file is an error")}
+  w=write_file(file,"name = web\nport = 80\ntoken = s3cr3t-value-976\nratio = 99\n")
+  rf:=get(proc.run([lyn,"conf",prog],[],"",20000),1)
+  ?str_contains(rf,"above 1")==false{bad=fail("ratio",rf)}
+  ?bad==0{print("F range 0..1 rejects 99")}
+  badprog:=sys.join(d,"bad.lyn")
+  w=write_file(badprog,"m/bad\nr/App{\n  token:S /// 12..64 secrte\n}\n/// @conf app.conf App\nf/main()>U/io{print(1)}\n")
+  sb:=get(proc.run([lyn,"conf",badprog],[],"",10000),1)
+  ?str_contains(sb,"unknown rule secrte")==false or str_contains(sb,"s3cr3t"){bad=fail("secrte",sb)}
+  ?bad==0{print("unknown rule secrte is an error")}
+  w=write_file(file,"name = web\nport = 8080\ntoken = s3cr3t-value-976\n")
+  okc:=proc.run([lyn,"--check",prog],[],"",20000)
+  ?get(okc,0)!="0"{bad=fail("good check",get(okc,1))}
+  pid:=proc.leave([lyn,"env","-C",d,lyn,"app.lyn"],[],log)
+  ?wait(log,"port 8080")==false{bad=fail("start","")}
+  w=write_file(file,"name = web\nport = 99999\ntoken = s3cr3t-value-976\n")
+  w=write_file(sys.join(d,"next"),"")
+  ?wait(log,"kept the last good one")==false{bad=fail("kept",read_file(log))}
+  ?sys.there(str_concat(file,".good")){bad=fail("good file on disk","")}
+  ?bad==0{print("last good stays in memory")}
+  w=write_file(file,"name = web\nport = 9090\ntoken = s3cr3t-value-976\n")
+  w=write_file(sys.join(d,"next"),"")
+  ?wait(log,"port 9090")==false{bad=fail("new",read_file(log))}
+  w=write_file(sys.join(d,"end"),"")
+  k:=proc.stop(pid)
+  ?bad==0{print("reload keeps the last good one")}
+  formp:=sys.join(d,"form.lyn")
+  formc:=sys.join(d,"form.conf")
+  w=write_file(formp,"m/form\n.r/App{\n  name: S, port:I /// 1..65535\n  mode:S /// fast|safe optional\n}\n/// @conf form.conf App\nf/main()>U/io{print(1)}\n")
+  w=write_file(formc,"name = web\nport = 80\n")
+  fg:=get(proc.run([lyn,"conf",formp],[],"",10000),1)
+  ?str_contains(fg,"follow")==false{bad=fail("form",fg)}
+  ?str_contains(fg,"follow"){print("name: S, commas, one line, and .r/ are read")}
+  badn:=sys.join(d,"badn.lyn")
+  w=write_file(badn,"m/badn\nr/App{\n  name:S\n}\n/// @conf onlyone\nf/main()>U/io{print(1)}\n")
+  bn:=proc.run([lyn,"--check",badn],[],"",10000)
+  ?get(bn,0)=="0" or str_contains(get(bn,1),"malformed")==false{bad=fail("malformed",get(bn,1))}
+  ?get(bn,0)!="0"{print("a malformed note is an error")}
+  w=write_file(file,"name = web\nport = 80\ntoken = s3cr3t-value-976\nYWJjZGVmZ2hpamtsbW5vcHFyc3Q=\n")
+  hv:=get(proc.run([lyn,"conf",prog],[],"",10000),1)
+  ?str_contains(hv,"YWJjZGVm")==false and (str_contains(hv,"[value]") or str_contains(hv,"not known")){print("a line that looks like a value is hidden")}
+  ?str_contains(hv,"YWJjZGVm"){bad=fail("base64",hv)}
+  w=write_file(file,"port = 8080\nratio = 0.5\n")
+  mf:=get(proc.run([lyn,"conf",prog],[],"",10000),1)
+  ?str_contains(mf,"app.conf:")==false or str_contains(mf,"token is required")==false{bad=fail("missing",mf)}
+  ?str_contains(mf,"token is required"){print("a missing field names the conf file and a line")}
+  nlines:=2
+  past:=false
+  i:=nlines+1
+  @i<nlines+8{
+    ?str_contains(mf,str_join(["app.conf:",str_int(i),":"],"")){past=true}
+    i=i+1
+  }
+  ?past or str_contains(mf,"app.conf:2: token is required")==false{bad=fail("past end",mf)}
+  ?past==false and str_contains(mf,"app.conf:2: token is required"){print("a missing field names a line that is in the file")}
+  w=write_file(file,"")
+  ef:=get(proc.run([lyn,"conf",prog],[],"",10000),1)
+  ?str_contains(ef,"app.conf:1:")==false or str_contains(ef,"token is required")==false{bad=fail("empty",ef)}
+  two:=sys.join(d,"two.lyn")
+  w=write_file(two,"m/two\ni/conf\nr/A{ x:S }\nr/B{ y:S }\n/// @conf a.conf A\n/// @conf b.conf B\nf/main()>U/io,fs{\n  c:=conf.load(\"two.lyn\")\n  print(conf.text(c,\"x\"))\n  print(conf.text(c,\"y\"))\n}\n")
+  w=write_file(sys.join(d,"a.conf"),"x = one\n")
+  w=write_file(sys.join(d,"b.conf"),"y = two\n")
+  tg:=get(proc.run([lyn,"env","-C",d,lyn,"two.lyn"],[],"",10000),1)
+  ?str_contains(tg,"one")==false or str_contains(tg,"two")==false{bad=fail("two notes",tg)}
+  ?str_contains(tg,"one") and str_contains(tg,"two"){print("load reads every note")}
+  acc:=sys.join(d,"acc.lyn")
+  w=write_file(acc,"m/acc\ni/conf\nr/App{\n  port:I\n  ratio:F /// optional\n  ready:B /// optional\n  name:S\n}\n/// @conf acc.conf App\nf/main()>U/io,fs{\n  c:=conf.load(\"acc.lyn\")\n  print(str_int(conf.int(c,\"port\")))\n  print(conf.text(c,\"name\"))\n}\n")
+  w=write_file(sys.join(d,"acc.conf"),"port = 9\nname = web\n")
+  ag:=get(proc.run([lyn,"env","-C",d,lyn,"acc.lyn"],[],"",10000),1)
+  ?str_contains(ag,"9")==false or str_contains(ag,"web")==false{bad=fail("accessors",ag)}
+  ?str_contains(ag,"9") and str_contains(ag,"web"){print("typed accessors give the values")}
+  leak:=sys.join(d,"leak.lyn")
+  leakc:=sys.join(d,"leak.conf")
+  w=write_file(leak,"m/leak\nr/App{\n  name: S, port:I /// 10..65535\n}\n/// @conf leak.conf App\nf/main()>U/io{print(1)}\n")
+  w=write_file(leakc,"name = w\nport = 80\n")
+  lg:=get(proc.run([lyn,"conf",leak],[],"",10000),1)
+  ?str_contains(lg,"follow")==false or str_contains(lg,"shorter"){bad=fail("rule leak",lg)}
+  ?str_contains(lg,"follow"){print("a rule on one field of a line stays on that field")}
+  rng:=sys.join(d,"rng.lyn")
+  w=write_file(rng,"m/rng\nr/App{\n  n:I /// 9..1\n}\n/// @conf rng.conf App\nf/main()>U/io{print(1)}\n")
+  w=write_file(sys.join(d,"rng.conf"),"n = 5\n")
+  rg:=get(proc.run([lyn,"conf",rng],[],"",10000),1)
+  ?str_contains(rg,"bad range")==false{bad=fail("range",rg)}
+  ?str_contains(rg,"bad range"){print("a bad range is an error")}
+  w=write_file(sys.join(d,"b.conf"),"y = two\n")
+  keep:=sys.join(d,"keep.lyn")
+  w=write_file(keep,"m/keep\ni/conf\nr/A{ x:S }\nr/B{ y:S }\n/// @conf a.conf A\n/// @conf b.conf B\nf/main()>U/io,fs{\n  c:=conf.load(\"keep.lyn\")\n  print(conf.text(c,\"y\"))\n  w:=write_file(\"b.conf\",\"zzz\\n\")\n  c=conf.reload(\"keep.lyn\",c)\n  print(conf.text(c,\"y\"))\n}\n")
+  kg:=get(proc.run([lyn,"env","-C",d,lyn,"keep.lyn"],[],"",10000),1)
+  ?str_contains(kg,"kept the last good one")==false or str_count(kg,"two")<2{bad=fail("two reload",kg)}
+  ?str_contains(kg,"kept the last good one") and str_count(kg,"two")>=2{print("reload of two notes keeps the last good one")}
+  ?bad>0{exit(1)}
+}

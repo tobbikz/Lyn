@@ -1,0 +1,43 @@
+// expect: missing public docs listed without commented or private names: 4 cases, 0 wrong
+// limit: 20
+// #1058: lyn doc names a public function with no /// line, leaves out a commented public function and a private one, and does not change the function.
+m/doc_missing
+i/proc
+i/sys
+f/main()>U/io,fs{
+  lyn:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("lyn_doc_missing")
+  src:=sys.join(d,"m.lyn")
+  body:="m/m\n/// the module\n\n/// says hi\n.f/hi()>S{^\"hi\"}\n.f/bare()>S{^\"bare\"}\nf/secret()>S{^\"no\"}\n"
+  w:=write_file(src,body)
+  before:=read_file(src)
+  got:=get(proc.run([lyn,"doc",src],[],"",5000),1)
+  bad:=0
+  ?str_contains(got,"bare")==false{
+    print(str_concat("FAIL bare ",got))
+    bad=1
+  }
+  ?str_contains(got,"public functions with no /// line:")==false{
+    print(str_concat("FAIL list ",got))
+    bad=1
+  }
+  /// hi has a /// line, so it is in the listing of docs and not in the missing list
+  k:=str_find(got,"public functions with no /// line:")
+  miss:=""
+  ?k>=0{miss=str_slice(got,k,str_len(got))}
+  ?str_contains(miss,"hi")==true{
+    print(str_concat("FAIL hi in missing ",got))
+    bad=1
+  }
+  ?str_contains(miss,"secret")==true{
+    print(str_concat("FAIL secret ",got))
+    bad=1
+  }
+  ?read_file(src)!=before{
+    print("FAIL the file changed")
+    bad=1
+  }
+  gone:=sys.remove_tree(d)
+  print(str_join(["missing public docs listed without commented or private names: 4 cases, ",str_int(bad)," wrong"],""))
+  ?bad!=0{exit(1)}
+}

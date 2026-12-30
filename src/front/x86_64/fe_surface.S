@@ -4637,6 +4637,24 @@ mod_path:
 	popq	%rbx
 	ret
 
+/* --aot: the folders that mod_find wrote down are absolute, and must not stay in the image */
+	.globl	mod_wipe
+	.type	mod_wipe, @function
+mod_wipe:
+	leaq	mp_dir(%rip), %rdi
+	xorl	%esi, %esi
+	movl	$4096, %edx
+	call	memset@PLT
+	leaq	mp_up(%rip), %rdi
+	xorl	%esi, %esi
+	movl	$4096, %edx
+	call	memset@PLT
+	leaq	mod_buf(%rip), %rdi
+	xorl	%esi, %esi
+	movl	$1040, %edx
+	call	memset@PLT
+	ret
+
 /* the name that the file rdi has when somebody else has its own: std/sys, src/lang/str, or its way for one of the program > rax. A point is
  * between a module and its function, so there is none in it */
 mod_other:
