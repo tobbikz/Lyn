@@ -8,6 +8,7 @@
  *   file that the test had made, std/qamade.lyn).
  *   A .lyn file with `// expect...` comments is a test. Other files (helper modules,
  *   benchmarks) are ignored. Every run has a time limit.
+ *   A failed test prints `lyn qa` of that file. `// seed: N` or `// env: LYN_SEED=N` puts LYN_SEED=N in that command (#1022).
  * lyn grep [-i] [-l] [-c] TEXT [PATH...]                 default PATH: .
  */
 	.section	.note.GNU-stack,"",@progbits
@@ -168,6 +169,108 @@ slurp:
 	popq	%rbx
 	ret
 	.size	slurp, .-slurp
+
+/* rdi = digits at rsi, at most 31: copy them into rdi and end the text */
+	.type	qa_digits, @function
+qa_digits:
+	xorl	%ecx, %ecx
+1:	movb	(%rsi,%rcx), %al
+	cmpb	$'0', %al
+	jb	2f
+	cmpb	$'9', %al
+	ja	2f
+	cmpl	$31, %ecx
+	jge	2f
+	movb	%al, (%rdi,%rcx)
+	incl	%ecx
+	jmp	1b
+2:	movb	$0, (%rdi,%rcx)
+	movl	%ecx, %eax
+	ret
+	.size	qa_digits, .-qa_digits
+
+/* rdi = path of a failed test: qa_cmd gets the command that runs only that file (#1022) */
+	.type	qa_again_fill, @function
+qa_again_fill:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	subq	$40, %rsp
+	movq	%rdi, %r12
+	movb	$0, (%rsp)
+	call	slurp
+	testq	%rax, %rax
+	je	8f
+	movq	%rax, %rbx
+	movq	%rbx, %rdi
+	leaq	q_seed(%rip), %rsi
+	call	strstr@PLT
+	testq	%rax, %rax
+	je	3f
+	leaq	8(%rax), %rsi
+2:	cmpb	$' ', (%rsi)
+	jne	21f
+	incq	%rsi
+	jmp	2b
+21:	movq	%rsp, %rdi
+	call	qa_digits
+	testl	%eax, %eax
+	jne	7f
+3:	movq	%rbx, %rdi
+	leaq	q_lynseed(%rip), %rsi
+	call	strstr@PLT
+	testq	%rax, %rax
+	je	8f
+	leaq	17(%rax), %rsi
+	movq	%rsp, %rdi
+	call	qa_digits
+	testl	%eax, %eax
+	jne	7f
+8:	leaq	q_seedenv(%rip), %rdi
+	call	getenv@PLT
+	testq	%rax, %rax
+	je	1f
+	cmpb	$0, (%rax)
+	je	1f
+	movq	%rax, %rsi
+	movq	%rsp, %rdi
+	call	qa_digits
+	testl	%eax, %eax
+	je	1f
+7:	leaq	qa_cmd(%rip), %rdi
+	movl	$8192, %esi
+	leaq	q_cmd_seed(%rip), %rdx
+	movq	%rsp, %rcx
+	movq	%r12, %r8
+	xorl	%eax, %eax
+	call	snprintf@PLT
+	jmp	9f
+1:	leaq	qa_cmd(%rip), %rdi
+	movl	$8192, %esi
+	leaq	q_cmd(%rip), %rdx
+	movq	%r12, %rcx
+	xorl	%eax, %eax
+	call	snprintf@PLT
+9:	addq	$40, %rsp
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	qa_again_fill, .-qa_again_fill
+
+/* rdi = path of a failed test: print the command that runs only that file */
+	.type	qa_again, @function
+qa_again:
+	pushq	%rbx
+	movq	%rdi, %rbx
+	call	qa_again_fill
+	leaq	q_again(%rip), %rdi
+	leaq	qa_cmd(%rip), %rsi
+	xorl	%eax, %eax
+	call	printf@PLT
+	popq	%rbx
+	ret
+	.size	qa_again, .-qa_again
 
 /* rdi=dst rsi=src rdx=len: ASCII lower case, 16 bytes at a time */
 	.type	lower, @function
@@ -628,6 +731,9 @@ lyn_qa_main:
 	leaq	q_fail(%rip), %rdi
 	xorl	%eax, %eax
 	call	printf@PLT
+	movq	qa_list(%rip), %rcx
+	movq	(%rcx,%rbx,8), %rdi
+	call	qa_again
 	leaq	1(%rbx), %rax
 	salq	$10, %rax
 	addq	qa_shm(%rip), %rax
@@ -1071,7 +1177,7 @@ qa_slowest:
 qa_json_out:
 	pushq	%rbx
 	pushq	%r12
-	subq	$8, %rsp
+	subq	$24, %rsp
 	xorl	%ebx, %ebx
 	xorl	%r12d, %r12d
 1:	cmpl	qa_n(%rip), %ebx
@@ -1091,7 +1197,35 @@ qa_json_out:
 	incl	%r12d
 2:	incl	%ebx
 	jmp	1b
-8:	leaq	q_jwhy(%rip), %rdi		/* what each said, in the same order */
+8:	testl	%r12d, %r12d
+	je	80f
+	movl	%r12d, (%rsp)
+	leaq	q_jagain(%rip), %rdi		/* the command that runs only that file, in the same order */
+	xorl	%eax, %eax
+	call	printf@PLT
+	xorl	%ebx, %ebx
+	xorl	%r12d, %r12d
+1:	cmpl	qa_n(%rip), %ebx
+	jge	81f
+	leaq	1(%rbx), %rax
+	salq	$10, %rax
+	addq	qa_shm(%rip), %rax
+	cmpl	$1, (%rax)
+	je	2f
+	testl	%r12d, %r12d
+	je	3f
+	movl	$44, %edi
+	call	qa_putc
+3:	movq	qa_list(%rip), %rcx
+	movq	(%rcx,%rbx,8), %rdi
+	call	qa_again_fill
+	leaq	qa_cmd(%rip), %rdi
+	call	qa_jstr
+	incl	%r12d
+2:	incl	%ebx
+	jmp	1b
+81:	movl	(%rsp), %r12d
+80:	leaq	q_jwhy(%rip), %rdi		/* what each said, in the same order */
 	xorl	%eax, %eax
 	call	printf@PLT
 	xorl	%ebx, %ebx
@@ -1118,7 +1252,7 @@ qa_json_out:
 8:	leaq	q_jend(%rip), %rdi
 	xorl	%eax, %eax
 	call	printf@PLT
-	addq	$8, %rsp
+	addq	$24, %rsp
 	popq	%r12
 	popq	%rbx
 	ret
@@ -2085,6 +2219,7 @@ q_ojson: .string "--json"
 q_orep:	.string	"--repeat"
 q_jhead: .string "{\"passed\":%d,\"failed\":%d,\"runs\":%d,\"ms\":%lld,\"jobs\":%d,\"failures\":["
 q_ju:	.string	"\\u%04x"
+q_jagain: .string "],\"again\":["
 q_jwhy:	.string	"],\"why\":["
 q_jend:	.string	"]}\n"
 q_jzero: .string "{\"passed\":0,\"failed\":0,\"runs\":0,\"ms\":0,\"jobs\":0,\"failures\":[],\"why\":[]}"
@@ -2111,6 +2246,12 @@ q_selbad: .string "qa: lyn affected ended with %d: %s\n"
 q_tests: .string "%s/tests"
 q_none:	.string	"qa: no tests found"
 q_fail:	.string	"FAIL %s %s\n"
+q_again: .string "  %s\n"
+q_cmd: .string "lyn qa %s"
+q_cmd_seed: .string "LYN_SEED=%s lyn qa %s"
+q_seed:	.string	"// seed: "
+q_lynseed: .string "// env: LYN_SEED="
+q_seedenv: .string "LYN_SEED"
 q_sum:	.string	"qa: %d passed, %d failed (%d runs) in %lld ms, %d jobs\n"
 q_peaks: .string	"qa: peak %.1f MB\n"
 q_peak1: .string	"  peak %.1f MB\n"
@@ -2188,6 +2329,7 @@ qa_state: .skip 8
 qa_stbuf: .skip 1024
 qa_gone: .skip	1024
 qa_said: .skip	1024
+qa_cmd:	.skip	8192
 	.pushsection .bss.zz,"aw",@nobits
 	.balign	64
 qa_exp:	.skip	8192	

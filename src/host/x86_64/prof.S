@@ -1,6 +1,6 @@
 /* prof.S — what a program costs: `lyn prof`, and `m` / `w` in `lyn debug`.
  *
- * lyn prof FILE           run in the evaluator; report on stderr: time, memory, disk,
+ * lyn prof [--only NAME] FILE  run in the evaluator; report on stderr: time, memory, disk,
  *                         collector, then functions and source lines by CPU time
  * lyn --cover-run FILE    what lyn cover (tools/cmd/cover.lyn) runs: each statement and each way of a branch that ran,
  *                         to the file LYN_COVER_OUT says
@@ -476,6 +476,59 @@ prof_tick:
 9:	ret
 	.size	prof_tick, .-prof_tick
 
+/* edi = function index: 1 when this row is printed. --only NAME keeps that function */
+	.type	prof_keep, @function
+prof_keep:
+	cmpq	$0, prof_only(%rip)
+	jne	1f
+	movl	$1, %eax
+	ret
+1:	cmpl	nfns(%rip), %edi
+	jne	2f
+	xorl	%eax, %eax
+	ret
+2:	pushq	%rbx
+	pushq	%r12
+	pushq	%r8
+	movslq	%edi, %rax
+	leaq	(%rax,%rax,2), %rax
+	shlq	$5, %rax
+	addq	fns(%rip), %rax
+	movq	%rax, %rbx
+	movq	8(%rbx), %rdi
+	movq	prof_only(%rip), %rsi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	je	3f
+	movq	(%rbx), %rdi
+	call	strlen@PLT
+	movq	%rax, %r12
+	movq	prof_only(%rip), %rdi
+	movq	(%rbx), %rsi
+	movq	%r12, %rdx
+	call	strncmp@PLT
+	testl	%eax, %eax
+	jne	4f
+	movq	prof_only(%rip), %rax
+	cmpb	$'.', (%rax,%r12)
+	jne	4f
+	leaq	1(%rax,%r12), %rsi
+	movq	8(%rbx), %rdi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	jne	4f
+3:	popq	%r8
+	popq	%r12
+	popq	%rbx
+	movl	$1, %eax
+	ret
+4:	popq	%r8
+	popq	%r12
+	popq	%rbx
+	xorl	%eax, %eax
+	ret
+	.size	prof_keep, .-prof_keep
+
 /* atexit: also runs when the program ends with an error */
 	.type	prof_report, @function
 prof_report:
@@ -519,6 +572,13 @@ prof_report:
 	leaq	(%r8,%rax,8), %rax
 	cmpq	$0, (%rax)			/* never called or already printed */
 	jle	3f
+	pushq	%rax
+	movl	%r12d, %edi
+	call	prof_keep
+	movl	%eax, %edi
+	popq	%rax
+	testl	%edi, %edi
+	je	3f
 	testl	%r13d, %r13d
 	js	2f
 	movq	16(%rax), %rcx
@@ -567,6 +627,16 @@ prof_report:
 	decl	%r15d
 	jne	.Lpp_f
 .Lpp_l:
+	cmpq	$0, prof_only(%rip)
+	je	51f
+	cmpl	$15, %r15d
+	jne	51f
+	leaq	p_nofn(%rip), %rdi
+	movq	prof_only(%rip), %rsi
+	xorl	%eax, %eax
+	call	die
+51:	cmpq	$0, prof_only(%rip)
+	jne	.Lpp_out
 	leaq	p_envall(%rip), %rdi		/* #802: LYN_PROF_ALLOC=1, every function that ran and its bytes, exact and always in one order */
 	call	getenv@PLT
 	testq	%rax, %rax
@@ -725,6 +795,7 @@ p_closa: .string "all"
 p_envall: .string "LYN_PROF_ALLOC"
 p_arow:	.string	"lyn-prof-alloc\t%lld\t%s.%s\n"
 p_frow:	.string	"  %5.1f%%  %5.1f%% %10lld %8.1f KB  %s.%s\n"
+p_nofn:	.string	"prof: no function `%s` in this run"
 p_lhead: .string "\n    self  line\n"
 p_lrow:	.string	"  %5.1f%%  %s:%d"
 p_nete0: .string	"LYN_STAT_NET"
@@ -741,6 +812,8 @@ p_a0:	.skip	8
 p_s0:	.skip	R_SIZE
 p_s1:	.skip	R_SIZE
 prof_on: .skip	4
+	.globl	prof_only
+prof_only: .skip	8
 cover_on: .skip	4
 cover_full: .skip	4
 cover_n: .skip	8

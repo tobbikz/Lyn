@@ -1,0 +1,51 @@
+// expect: ok
+// #1022: When lyn qa fails, the output does not give the command to run only that test again.
+m/qa_again
+i/sys
+i/proc
+f/again_of(text:S)>S{
+  %l~str_split(text,"\n"){
+    t:=str_trim(l)
+    ?str_find(t,"lyn qa ")>=0{^t}
+  }
+  ^""
+}
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("qa_again")
+  other:=sys.join(d,"other.lyn")
+  plain:=sys.join(d,"plain.lyn")
+  seeded:=sys.join(d,"seeded.lyn")
+  envseed:=sys.join(d,"envseed.lyn")
+  w:=write_file(other,"// expect: ok\nm/other\nf/main()>U/io{print(\"ok\")}\n")
+  w=write_file(plain,"// expect: nope\nm/plain\nf/main()>U/io{print(1)}\n")
+  w=write_file(seeded,"// seed: 7\n// expect: nope\nm/seeded\nf/main()>U/io{print(1)}\n")
+  w=write_file(envseed,"// env: LYN_SEED=9\n// expect: nope\nm/envseed\nf/main()>U/io{print(1)}\n")
+  one:=get(proc.run([me,"qa",plain],[],"",20000),1)
+  two:=get(proc.run([me,"qa",seeded],[],"",20000),1)
+  three:=get(proc.run([me,"qa",envseed],[],"",20000),1)
+  both:=get(proc.run([me,"qa",d],[],"",20000),1)
+  bad:=0
+  ?str_contains(one,str_concat("lyn qa ",plain)){bad=0}:{print(one) bad=1}
+  ?str_contains(two,"LYN_SEED=7") and str_contains(two,str_concat("lyn qa ",seeded)){bad=bad}:{print(two) bad=1}
+  ?str_contains(three,"LYN_SEED=9") and str_contains(three,str_concat("lyn qa ",envseed)){bad=bad}:{print(three) bad=1}
+  ran:=proc.run([me,"qa",plain],[],"",20000)
+  ?get(ran,0)=="1" and str_contains(get(ran,1),"plain.lyn") and str_contains(get(ran,1),"seeded.lyn")==false{bad=bad}:{print(get(ran,1)) bad=1}
+  printed:=again_of(one)
+  ?printed==str_concat("lyn qa ",plain){bad=bad}:{print(str_concat("printed: ",printed)) bad=1}
+  path:=str_slice(printed,7,str_len(printed))
+  again:=proc.run([me,"qa",path],[],"",20000)
+  ?get(again,0)=="1" and str_contains(get(again,1),"plain.lyn") and str_contains(get(again,1),"seeded.lyn")==false and str_contains(get(again,1),"other.lyn")==false{bad=bad}:{print(get(again,1)) bad=1}
+  seedline:=again_of(two)
+  ?seedline==str_concat("LYN_SEED=7 lyn qa ",seeded){bad=bad}:{print(str_concat("seed printed: ",seedline)) bad=1}
+  seedpath:=str_slice(seedline,18,str_len(seedline))
+  seedrun:=proc.run([me,"qa",seedpath],["LYN_SEED=7"],"",20000)
+  ?get(seedrun,0)=="1" and str_contains(get(seedrun,1),"seeded.lyn") and str_contains(get(seedrun,1),"plain.lyn")==false{bad=bad}:{print(get(seedrun,1)) bad=1}
+  ?str_contains(both,str_concat("lyn qa ",plain)) and str_contains(both,str_concat("lyn qa ",seeded)) and str_contains(both,"FAIL"){bad=bad}:{print(both) bad=1}
+  pass:=proc.run([me,"qa",other],[],"",20000)
+  ?get(pass,0)=="0" and str_contains(get(pass,1),"lyn qa ")==false{bad=bad}:{print(get(pass,1)) bad=1}
+  js:=get(proc.run([me,"qa","--json",plain],[],"",20000),1)
+  ?str_contains(js,"\"failed\":1") and str_contains(js,str_concat("lyn qa ",plain)){bad=bad}:{print(js) bad=1}
+  gone:=sys.remove_tree(d)
+  ?bad==0{print("ok")}:{exit(1)}
+}

@@ -1,6 +1,8 @@
 m/bench
 i/sys
-/// bench [RUNS] [--save | --compare] [--base FILE] [--dir DIR]   tests/bench compiled with --aot: median milliseconds of each, RUNS times (5)
+i/proc
+/// bench [RUNS] [--save | --compare] [--base FILE] [--dir DIR]   tests/bench compiled with --aot: median milliseconds of each, RUNS times (5), then the same with LYN_MEMO=0
+
 ///   --save     the times of each run stay in FILE (target/bench-base.txt)
 ///   --compare  each one against FILE: change, slower or faster, or noise. 1 when one is slower
 /// A change is when all the runs of now are on one side of all those that were saved, and the medians differ by more than 5 of each 100.
@@ -88,11 +90,26 @@ f/main()>U/io,fs{
       j=j+1
     }
     times=sys.sort(times,true)
+    memo:=[]
+    j=0
+    @j<n{
+      t:=now_ms()
+      ran:=proc.run([bin],["LYN_MEMO=0"],"",600000)
+      ?get(ran,0)=="124"{
+        k:=sys.line(str_concat(get(xs,i)," did not end with LYN_MEMO=0"))
+        exit(1)
+      }
+      memo=push(memo,str_int(now_ms()-t))
+      j=j+1
+    }
+    memo=sys.sort(memo,true)
     name:=str_replace(get(xs,i),".lyn","")
     now:=nums(times)
     ms:=median(now)
-    line:=str_join([sys.right(name,10),sys.left(str_int(ms),6)," ms"],"")
+    memo_ms:=median(nums(memo))
+    line:=str_join([sys.right(name,10),sys.left(str_int(ms),6)," ms",sys.left(str_int(memo_ms),6)," ms"],"")
     kept=str_concat(kept,str_join([name," ",str_join(times," "),"\n"],""))
+
     ?compare==true{
       was:=[]
       found:=false

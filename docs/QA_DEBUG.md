@@ -28,6 +28,8 @@ lyn witness FILE [FN]            # the author, the hash, and the tests that appr
 lyn shadow OLD NEW [ARG..]       # the new version beside the old one; only the old one acts (docs/SHADOW.md)
 lyn keys approve|use|show ...    # two approvals for a dangerous operation, one of a person (docs/TWO_KEYS.md)
 lyn vote FILE...                 # each vote.* (std/vote.lyn): sources and margin written, the same source twice (docs/VOTE.md)
+lyn --fmt FILE                   # the formatted text of one file
+lyn --fmt FOLDER                 # writes each .lyn file in that folder. Hidden names and target are skipped
 lyn --fmt --check FILE|FOLDER    # which .lyn files lyn --fmt would change; writes nothing. 2 when a path could not be checked
 lyn doctor [FILE|A B]            # what Lyn sees of this computer; hashes of variables, never the values (docs/DOCTOR.md)
 lyn handoff [--skip-tests]       # what changed, which tests pass, assumptions, next; facts from commands (docs/HANDOFF.md)
@@ -216,6 +218,19 @@ Expectations are `//` comments; each test runs once:
 | `// args: --flag` | run once as `lyn --flag FILE` |
 | `// limit: 90` | it may take so many seconds (the others, 10, or `-t`). On a loaded Windows a start of a program takes some 200 ms: a test that starts more than 30 needs it |
 
+A failed test prints `lyn qa` of that file, so that one test can be run again. A test with a line `// seed: N` or `// env: LYN_SEED=N` prints `LYN_SEED=N` in that command. `lyn qa /tmp/show1096_1000/plain.lyn` of a failing test printed:
+
+```text
+FAIL /tmp/show1096_1000/plain.lyn [run] exit 0, got:
+1
+  lyn qa /tmp/show1096_1000/plain.lyn
+  peak 10.5 MB
+qa: 0 passed, 1 failed (1 runs) in 1 ms, 1 jobs
+qa: peak 10.5 MB
+```
+
+A test with `// seed: 7` printed `  LYN_SEED=7 lyn qa /tmp/show1096_1000/seeded.lyn`.
+
 `lyn qa` ends with 0 when all passed, 1 when some failed, 2 when it could not begin, and 3 when none failed and some could not be checked. That last one is
 only on Windows, where something from outside may take away a file that a test has just made, or not let it start (#961): `COULD NOT BE CHECKED` says which
 one, and the last line how many. They are neither passed nor failed. A test that makes a program uses `std/qamade.lyn`, so that all of them say it in the same way.
@@ -223,7 +238,8 @@ one, and the last line how many. They are neither passed nor failed. A test that
 A line of a test that begins with `qa-note: ` is not looked at: when the test passes, `lyn qa` says it after its last line. `check_each_rule.lyn` says so how many
 messages the checker has and how many have no program that shows them. That test fails with more than 0, so a new rule comes with its program.
 
-`tests/language` has the language, `tests/dogfood` what programs of ours found, `tests/cmd` the commands. Benchmarks: `lyn bench`. The museum of past wrong results is `docs/MUSEUM.md`. `tests/dogfood/museum.lyn` reads the programs and the test paths from that page and fails if a named test is gone.
+`tests/language` has the language, `tests/dogfood` what programs of ours found, `tests/cmd` the commands. Benchmarks: `lyn bench`. Each row is the usual time and the time with `LYN_MEMO=0`. `lyn bench 1 --dir tests/bench` printed `fib            2 ms     1 ms`. The museum of past wrong results is `docs/MUSEUM.md`. `tests/dogfood/museum.lyn` reads the programs and the test paths from that page and fails if a named test is gone.
+`lyn --fmt` of a file prints the formatted text. `lyn --fmt` of a folder writes each `.lyn` file in that folder. A file that is already formatted keeps its bytes. A file that cannot be formatted ends with an error that names it. Hidden names and `target` are skipped.
 `lyn bench --save` keeps every run of each program in `target/bench-base.txt` (`--base FILE` another one, `--dir DIR` other programs). `lyn bench --compare`
 says for each one `slower`, `faster` or `noise`, and ends with 1 when one is slower. A change is when all the runs of now are on one side of all the
 saved ones and the medians differ by more than 5 of each 100: with 5 and 5 runs that happens by chance 2 times in 252, less than 1 in 100 (the last case
@@ -240,7 +256,7 @@ begins with `_` is never said), what comes after `^` or `exit(` before the `}` o
 line per active call.
 
 Debugger commands: `s` step, `n` next, `c` continue, `b LINE|FN`, `l` locals,
-`p NAME`, `t` calls, `q` quit. An empty line repeats the last one.
+`p NAME`, `p NAME KEY` for one key of a map, `t` calls, `q` quit. An empty line repeats the last one. A key that is not in the map says so and names the key. A session of `d.lyn` with `m` holding `{"k":7}` printed `m = {"k":7}`, then `7` for `p m k`, then `no key \`z\` in \`m\`` for `p m z`.
 `b LINE COND` stops on that line only when `COND` is true, in a loop only on the turns where it is. `COND` is `NAME OP VALUE`: any local of that
 call, `==` `!=` `<` `<=` `>` `>=` for a number, `==` `!=` for a text (`"ab"`) or a yes/no (`true`, `false`). A condition that is not yes or no
 (an unknown name, a number against `true`, `<` on texts) is refused: it says so, and stops there so that the stop is not lost.
@@ -258,6 +274,7 @@ each step cost. They include the network: bytes in and out and connections, also
 
 ```bash
 lyn prof app.lyn [ARGS]   # totals, then functions and lines by CPU time
+lyn prof --only NAME app.lyn   # that function, and not the others. A name that is not in the run ends with an error that names it
 lyn profcmp a.lyn [b.lyn] # bytes allocated by each function in two runs, and where they differ
 lyn cover [-a] app.lyn    # the lines that ran, and the ways of each branch that were taken
 lyn stat [-n 5] app.lyn   # in the process, build, and the built file: wall, cpu, peak memory, disk, faults, network, and the size of that built file in bytes
@@ -294,8 +311,8 @@ the text `\0`, the answer is `output differs at byte 2`.
 `lyn qa` keeps the failures of each run in `$LYN_ROOT/target/qa-failed`, one real path a line, with `\` written `\\` and a new line `\n`
 (`LYN_QA_STATE=FILE` for another file). `--failed` runs only those, by any way to them: after `lyn qa tests`, `lyn qa --failed /abs/tests` finds them.
 When none were kept it says `qa: no failures were kept from the last run` and passes.
-`--json` prints one object, `{"passed":1,"failed":1,"runs":2,"ms":3,"jobs":2,"failures":["a/b.lyn"],"why":["[run] exit 0, got:\u000ano"]}`:
-`why` is what each failure gave, in the order of `failures`. `"` and `\` are written `\"` and `\\`, and a byte below 32 `\u00XX`.
+`--json` of `good.lyn` that prints `ok` and `bad.lyn` that prints `no` printed `{"passed":1,"failed":1,"runs":2,"ms":1,"jobs":2,"failures":["/tmp/show1096_1000/bad.lyn"],"again":["lyn qa /tmp/show1096_1000/bad.lyn"],"why":["[run] exit 0, got:\u000ano"]}`.
+`again` is the command that runs only that file, and `why` is what each failure gave, both in the order of `failures`. `"` and `\` are written `\"` and `\\`, and a byte below 32 `\u00XX`.
 `--repeat N` with N of 1, or with no `--repeat`, runs each test once and stops a test at its first failure. When N is more than 1, `lyn qa` hands over to `tools/cmd/unstable.lyn`: each round is `lyn qa --json` over the same paths, so jobs, `-k` and `--changed` stay qa's own. `--failed` reads the kept failures once, so the set does not change from round to round. `qa: no tests found` is the same as `lyn qa`. A test that changes is unstable and never passed. A failure is not tried again until it passes. For each unstable test, at most 8, it runs each condition several times: order (alone, and after the real preceding tests of that run), load (alone, and beside other work), time (timeouts, or a clear gap of duration) and system (another TMPDIR, folder and TZ). It names a cause only when the failure counts clearly differ, and it prints those counts. When nothing correlates it says `not found`. Probe runs do not write the kept failures; those are saved at the end. `--slowest` prints the ten slowest tests with their time, and does not replace the kept failures. `--json` keeps qa's object and adds `unstable` and `differ`.
 
 `LYN_OPT=0 lyn FILE` runs a program without the optimizer (`opt.S`, `recs.S`, and lists and texts that only one variable has): the code of `jit.S` as

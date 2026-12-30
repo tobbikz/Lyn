@@ -139,7 +139,7 @@ is_prose_line:
 	.section	.rodata.str1.8
 	.align 8
 .LC6:
-	.string	"lyn 1.10.0-wave5-kits\n  lyn FILE [ARG...] | --check FILE | --fmt FILE | --aot FILE -o OUT | debug FILE | prof FILE | cover FILE | code FILE FN | qa | --safe-check FILE | --safe-own FILE | --hot-patch BASE PATCH | harness FILE | --version\n  lyn help  (commands: cat ls cp find ...)\n  LYN_OPT=0 lyn FILE  (without the optimizer)\n"
+	.string	"lyn 1.10.0-wave5-kits\n  lyn FILE [ARG...] | --check FILE | --fmt FILE|FOLDER | --aot FILE -o OUT | debug FILE | prof [--only NAME] FILE | cover FILE | code FILE FN | qa | --safe-check FILE | --safe-own FILE | --hot-patch BASE PATCH | harness FILE | --version\n  lyn help  (commands: cat ls cp find ...)\n  LYN_OPT=0 lyn FILE  (without the optimizer)\n"
 .LChot_patch:
 	.string	"--hot-patch"
 	.text
@@ -1219,6 +1219,8 @@ read_stdin_body:
 	.string	"len"
 .LCprof:
 	.string	"prof"
+.Lprof_only:
+	.string	"--only"
 .LCcover:
 	.string	"--cover-run"
 .LCcode:
@@ -10419,6 +10421,18 @@ main:
 1:	movslq	%r14d, %rax
 	movq	16(%r12,%rax,8), %rdi
 	movl	%r14d, %esi
+	pushq	%rdi
+	pushq	%rsi
+	call	opendir@PLT
+	testq	%rax, %rax
+	je	2f
+	movq	%rax, %rdi
+	call	closedir@PLT
+	popq	%rsi
+	popq	%rdi
+	call	fmt_check_exec
+2:	popq	%rsi
+	popq	%rdi
 	call	fmt_file
 	jmp	.L1905fmt
 	movq	cur_mod(%rip), %rsi
@@ -11036,6 +11050,27 @@ main:
 	jmp	.L1902
 .Lprof:
 	cmpl	$2, %r13d
+	je	.L2064
+	movq	$0, prof_only(%rip)
+	cmpl	$3, %r13d
+	jl	1f
+	movq	16(%r12), %rdi
+	leaq	.Lprof_only(%rip), %rsi
+	call	qcmp
+	testl	%eax, %eax
+	jne	1f
+	cmpl	$4, %r13d
+	jl	.L2064
+	movq	24(%r12), %rax
+	movq	%rax, prof_only(%rip)
+	movl	$2, %eax
+2:	movq	16(%r12,%rax,8), %rdx
+	movq	%rdx, (%r12,%rax,8)
+	incl	%eax
+	cmpl	%r13d, %eax
+	jl	2b
+	subl	$2, %r13d
+1:	cmpl	$2, %r13d
 	je	.L2064
 	movl	$1, prof_on(%rip)
 	movl	$3, %ebp			/* what follows the file is for the program */
