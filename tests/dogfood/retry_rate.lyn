@@ -1,0 +1,204 @@
+// expect: waits: 10 20 40 80 | 69 of them, the last 1000 | 0 0 | 4611686018427387904 9223372036854775807 9223372036854775807
+// expect: spread: all between w/2 and w: true, not all the same: true
+// expect: go: done at try 2: true 2, never: false 3, waits 20 then 40: true
+// expect: rate: true true false | wait at 900: 100 | at 1000: true, at 1599: false, at 1600: true
+// expect: rate as a model of the last calls, 20000 random calls: 0 wrong
+// expect: rate: Err max is 1 to 1048576 / Err window is 1 ms or more
+// expect: cache: [7] [] | a record: Sq 3 | "x" again: [2] | removed: [] | life 0 takes out: []
+// expect: cache full of 3: a b c, d pushes out b (it ends first): [1] [] [3] [4]
+// expect: cache as a model, 20000 random puts, values, removes and purges (with size) on 50 names: 0 wrong
+// expect: cache: 200000 puts on 1000 names, size 1000, it holds at most 2065 values: true
+// expect: cache: purge leaves 0, a life past what I holds: [1]
+// limit: 60
+// #819: retry with a doubling wait that has a top and never goes past what I holds, a sliding window rate limit, and a cache whose values
+// end, each checked against a plain model of what it says.
+m/retry_rate
+i/retry
+i/rate
+i/cache
+i/sys
+r/Sq{s:I}
+f/yes(b:B)>S{
+  ?b{^"true"}
+  ^"false"
+}
+f/ints(xs:L[I])>S{
+  out:=[]
+  %x~xs{out=push(out,str_int(x))}
+  ^str_join(out," ")
+}
+f/count()>I/io,fs{
+  p:=sys.join(sys.own_tmp("retry_rate"),"n")
+  ?file_exists(p){^str_len(read_file(p))}
+  ^0
+}
+f/tick()>I/io,fs{
+  p:=sys.join(sys.own_tmp("retry_rate"),"n")
+  old:=""
+  ?file_exists(p){old=read_file(p)}
+  w:=write_file(p,str_concat(old,"x"))
+  ^str_len(old)+1
+}
+f/second()>B/io,fs{^tick()>=2}
+f/never()>B/io,fs{
+  n:=tick()
+  ^false
+}
+f/reset()>S/io,fs{^write_file(sys.join(sys.own_tmp("retry_rate"),"n"),"")}
+/// a number from 0 to m-1 of a little generator (seed in s[0])
+f/rnd(s:L[I],m:I)>L[I]{
+  x:=get(s,0)*1103515245+12345
+  x=x-x/2147483648*2147483648
+  ?x<0{x=0-x}
+  ^[x,x/65536-x/65536/m*m]
+}
+f/show(r:L)>S{
+  ?len(r)==0{^"[]"}
+  ^str_join(["[",str_int(get(r,0)),"]"],"")
+}
+f/main()>U/io,fs,ffi{
+  r:=0
+  w:=retry.waits(70,1,1000)
+  print(str_join(["waits: ",ints(retry.waits(5,10,1000))," | ",str_int(len(w))," of them, the last ",str_int(get(w,68))," | ",ints(retry.waits(3,0-5,10))," | ",ints(retry.waits(4,4611686018427387904,9223372036854775807))],""))
+  ok:=true
+  ws:=retry.waits(12,3,5000)
+  sp:=retry.spread(ws)
+  diff:=false
+  %i~range(0,200){
+    sp=retry.spread(ws)
+    j:=0
+    %v~sp{
+      ?v<get(ws,j)/2 or v>get(ws,j){ok=false}
+      ?v!=get(ws,j){diff=true}
+      j=j+1
+    }
+  }
+  print(str_join(["spread: all between w/2 and w: ",yes(ok),", not all the same: ",yes(diff)],""))
+  rs:=reset()
+  a:=retry.go(4,0,0,second)
+  na:=count()
+  rs=reset()
+  b:=retry.go(3,0,0,never)
+  nb:=count()
+  rs=reset()
+  t0:=now_ms()
+  c:=retry.go(3,20,1000,never)
+  dt:=now_ms()-t0
+  print(str_join(["go: done at try 2: ",yes(a)," ",str_int(na),", never: ",yes(b)," ",str_int(nb),", waits 20 then 40: ",yes(dt>=60)],""))
+  #rate.new(2,1000){Ok(lim)>{
+    x:=rate.allow_at(lim,0)
+    y:=rate.allow_at(lim,600)
+    z:=rate.allow_at(lim,900)
+    w9:=rate.wait_at(lim,900)
+    t1:=rate.allow_at(lim,1000)
+    t2:=rate.allow_at(lim,1599)
+    t3:=rate.allow_at(lim,1600)
+    print(str_join(["rate: ",yes(x)," ",yes(y)," ",yes(z)," | wait at 900: ",str_int(w9)," | at 1000: ",yes(t1),", at 1599: ",yes(t2),", at 1600: ",yes(t3)],""))
+    r=rate.free(lim)
+  } Err(e)>{print(e)}}
+  wrong:=0
+  #rate.new(7,500){Ok(lim)>{
+    log:=[]
+    now:=0
+    s:=[42]
+    %i~range(0,20000){
+      s=rnd(s,7)
+      step:=get(s,1)*50
+      s=rnd(s,2)
+      ?step>0{step=step-get(s,1)}
+      now=now+step
+      in:=0
+      j:=len(log)-7
+      ?j<0{j=0}
+      @j<len(log){
+        ?now-get(log,j)<500{in=in+1}
+        j=j+1
+      }
+      want:=in<7
+      ?rate.allow_at(lim,now)!=want{wrong=wrong+1}
+      ?want{log=push(log,now)}
+    }
+    r=rate.free(lim)
+  } Err(e)>{print(e)}}
+  print(str_join(["rate as a model of the last calls, 20000 random calls: ",str_int(wrong)," wrong"],""))
+  e1:=""
+  e2:=""
+  #rate.new(0,10){Ok(lim)>{e1="Ok"} Err(e)>{e1=str_concat("Err ",e)}}
+  #rate.new(3,0){Ok(lim)>{e2="Ok"} Err(e)>{e2=str_concat("Err ",e)}}
+  print(str_join(["rate: ",e1," / ",e2],""))
+  ca:=cache.new(0)
+  ca=cache.put(ca,"x",[7],100,1000)
+  v1:=show(cache.value(ca,"x",1099))
+  v2:=show(cache.value(ca,"x",1100))
+  ca=cache.put(ca,"q",[Sq{s:3}],100,1000)
+  q:=0
+  qs:=cache.value(ca,"q",1000)
+  ?len(qs)==1{q=get(qs,0).s}
+  ca=cache.put(ca,"x",[1],100,1000)
+  ca=cache.put(ca,"x",[2],100,1000)
+  v3:=show(cache.value(ca,"x",1000))
+  ca=cache.remove(ca,"x")
+  v4:=show(cache.value(ca,"x",1000))
+  ca=cache.put(ca,"x",[5],100,1000)
+  ca=cache.put(ca,"x",[6],0,1000)
+  print(str_join(["cache: ",v1," ",v2," | a record: Sq ",str_int(q)," | \"x\" again: ",v3," | removed: ",v4," | life 0 takes out: ",show(cache.value(ca,"x",1000))],""))
+  r=cache.free(ca)
+  ca=cache.new(3)
+  ca=cache.put(ca,"a",[1],500,0)
+  ca=cache.put(ca,"b",[2],200,0)
+  ca=cache.put(ca,"c",[3],300,0)
+  ca=cache.put(ca,"d",[4],400,0)
+  print(str_join(["cache full of 3: a b c, d pushes out b (it ends first): ",show(cache.value(ca,"a",0))," ",show(cache.value(ca,"b",0))," ",show(cache.value(ca,"c",0))," ",show(cache.value(ca,"d",0))],""))
+  r=cache.free(ca)
+  ca=cache.new(0)
+  mv:=map_new()
+  me:=map_new()
+  wrong=0
+  now:=0
+  s:=[7]
+  %i~range(0,20000){
+    s=rnd(s,50)
+    k:=str_concat("k",str_int(get(s,1)))
+    s=rnd(s,10)
+    op:=get(s,1)
+    s=rnd(s,12)
+    life:=get(s,1)*10
+    s=rnd(s,4)
+    now=now+get(s,1)*10
+    ?op<5{
+      ca=cache.put(ca,k,[i],life,now)
+      ?life>0{
+        mv=map_set(mv,k,i)
+        me=map_set(me,k,now+life)
+      }:{me=map_set(me,k,0)}
+    }
+    ?op==5{
+      ca=cache.remove(ca,k)
+      me=map_set(me,k,0)
+    }
+    ?op>5 and op<9{
+      ca=cache.purge(ca,now)
+      live:=0
+      %n~keys(me){?map_or(me,n,0)>now{live=live+1}}
+      ?cache.size(ca)!=live{wrong=wrong+1}
+    }
+    got:=cache.value(ca,k,now)
+    ?map_or(me,k,0)>now{
+      ?len(got)!=1{wrong=wrong+1}:{?get(got,0)!=map_or(mv,k,0){wrong=wrong+1}}
+    }:{?len(got)!=0{wrong=wrong+1}}
+  }
+  r=cache.free(ca)
+  print(str_join(["cache as a model, 20000 random puts, values, removes and purges (with size) on 50 names: ",str_int(wrong)," wrong"],""))
+  ca=cache.new(0)
+  most:=0
+  %i~range(0,200000){
+    ca=cache.put(ca,str_concat("n",str_int(i-i/1000*1000)),[i],1000000,i)
+    ?len(ca.vs)>most{most=len(ca.vs)}
+  }
+  print(str_join(["cache: 200000 puts on 1000 names, size ",str_int(cache.size(ca)),", it holds at most 2065 values: ",yes(most<=2065)],""))
+  ca=cache.purge(ca,2000000)
+  n0:=cache.size(ca)
+  ca=cache.put(ca,"far",[1],9223372036854775807,5)
+  print(str_join(["cache: purge leaves ",str_int(n0),", a life past what I holds: ",show(cache.value(ca,"far",9223372036854775806))],""))
+  r=cache.free(ca)
+}

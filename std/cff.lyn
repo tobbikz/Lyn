@@ -1,0 +1,986 @@
+m/cff
+
+/// PostScript outlines in a CFF or CFF2 table, for std/font.lyn.
+/// Default instance of a variable font: blend keeps the base values.
+
+f/g(h:I,o:I)>I/io{^ffi_get(h,o,8)}
+f/p(h:I,o:I,v:I)>I/io{^ffi_put(h,o,8,v)}
+f/u8(d:I,o:I)>I/io{^mem_be(d,o,1)}
+f/u2(d:I,o:I)>I/io{^mem_be(d,o,2)}
+f/u4(d:I,o:I)>I/io{^mem_be(d,o,4)}
+f/s2(d:I,o:I)>I/io{
+  v:=mem_be(d,o,2)
+  ?v>=32768{^v-65536}
+  ^v
+}
+
+f/off(d:I,o:I,n:I)>I/io{
+  v:=0
+  i:=0
+  @i<n{
+    v=v*256+u8(d,o+i)
+    i=i+1
+  }
+  ^v
+}
+
+/// INDEX: count, then item i. cff2 uses a 4-byte count. Gives the start, or 0.
+f/index_n(d:I,o:I,cff2:I)>I/io{
+  ?cff2==1{^u4(d,o)}
+  ^u2(d,o)
+}
+f/index_head(cff2:I)>I{
+  ?cff2==1{^5}
+  ^3
+}
+f/item(d:I,o:I,i:I,cff2:I)>I/io{
+  n:=index_n(d,o,cff2)
+  ?i<0{^0}
+  ?i>=n{^0}
+  ?n==0{^0}
+  os:=u8(d,o+index_head(cff2)-1)
+  base:=o+index_head(cff2)+(n+1)*os
+  a:=off(d,o+index_head(cff2)+i*os,os)
+  ^d+base+a-1
+}
+f/item_n(d:I,o:I,i:I,cff2:I)>I/io{
+  n:=index_n(d,o,cff2)
+  ?i<0{^0}
+  ?i>=n{^0}
+  os:=u8(d,o+index_head(cff2)-1)
+  a:=off(d,o+index_head(cff2)+i*os,os)
+  b:=off(d,o+index_head(cff2)+(i+1)*os,os)
+  ^b-a
+}
+f/index_end(d:I,o:I,cff2:I)>I/io{
+  n:=index_n(d,o,cff2)
+  ?n==0{
+    ?cff2==1{^o+4}
+    ^o+2
+  }
+  os:=u8(d,o+index_head(cff2)-1)
+  base:=o+index_head(cff2)+(n+1)*os
+  last:=off(d,o+index_head(cff2)+n*os,os)
+  ^base+last-1
+}
+
+/// DICT number or operator. st holds the read position in 0, the value in 8, and 1 in 16 when it is an operator.
+f/dict_one(d:I,st:I)>I/io{
+  i:=g(st,0)
+  b:=mem_be(i,0,1)
+  r:=p(st,16,0)
+  ?b<=21{
+    r=p(st,16,1)
+    ?b==12{
+      r=p(st,8,1200+mem_be(i,1,1))
+      r=p(st,0,i+2)
+    }:{
+      r=p(st,8,b)
+      r=p(st,0,i+1)
+    }
+    ^1
+  }
+  ?b==22{
+    r=p(st,16,1)
+    r=p(st,8,22)
+    r=p(st,0,i+1)
+    ^1
+  }
+  ?b>=22 and b<=27{
+    r=p(st,16,1)
+    r=p(st,8,b)
+    r=p(st,0,i+1)
+    ^1
+  }
+  ?b==28{
+    v:=mem_be(i,1,2)
+    ?v>=32768{v=v-65536}
+    r=p(st,8,v)
+    r=p(st,0,i+3)
+    ^1
+  }
+  ?b==29{
+    v:=mem_be(i,1,4)
+    ?v>=2147483648{v=v-4294967296}
+    r=p(st,8,v)
+    r=p(st,0,i+5)
+    ^1
+  }
+  ?b==30{
+    i=i+1
+    @true{
+      x:=mem_be(i,0,1)
+      i=i+1
+      ?(x/16)==15{break}
+      ?(x-x/16*16)==15{break}
+    }
+    r=p(st,8,0)
+    r=p(st,0,i)
+    ^1
+  }
+  ?b>=32 and b<=246{
+    r=p(st,8,b-139)
+    r=p(st,0,i+1)
+    ^1
+  }
+  ?b>=247 and b<=250{
+    r=p(st,8,(b-247)*256+mem_be(i,1,1)+108)
+    r=p(st,0,i+2)
+    ^1
+  }
+  ?b>=251 and b<=254{
+    r=p(st,8,0-(b-251)*256-mem_be(i,1,1)-108)
+    r=p(st,0,i+2)
+    ^1
+  }
+  ^0
+}
+
+/// operands of one DICT into xs. Returns the operator, or -1.
+f/dict_next(d:I,st:I,end:I,xs:L)>L/io{
+  out:=xs
+  @g(st,0)<end{
+    ?dict_one(d,st)==0{^[0-1]}
+    ?g(st,16)==1{^out}
+    out=push(out,g(st,8))
+  }
+  ^[0-1]
+}
+
+f/regions(d:I,vs:I)>I/io{
+  ?vs==0{^0}
+  at:=vs
+  ?mem_be(at,0,2)!=1{
+    ?mem_be(at,2,2)==1{at=at+2}:{^0}
+  }
+  ?mem_be(at,0,2)!=1{^0}
+  nd:=mem_be(at,6,2)
+  ?nd<1{^0}
+  data:=at+mem_be(at,8,4)
+  ^mem_be(data,4,2)
+}
+
+/// fill font block fields for an OTTO file. d is the mapped file, base the table directory.
+/// 16 kind, 24 cff, 32 charstrings, 112 gsubr, 120 local subr, 128 vstore, 136 regions, 184 fdarray, 192 fdselect
+.f/prepare(f:I,d:I,base:I)>I/io{
+  cff:=0
+  kind:=0
+  n:=u2(d,base+4)
+  i:=0
+  @i<n{
+    tag:=u4(d,base+12+i*16)
+    ?tag==1128678944{cff=d+u4(d,base+20+i*16) kind=2}
+    ?tag==1128678962{cff=d+u4(d,base+20+i*16) kind=3}
+    i=i+1
+  }
+  ?cff==0{^0}
+  r:=p(f,16,kind)
+  r=p(f,24,cff)
+  cs:=0
+  priv_size:=0
+  priv_off:=0
+  fdarray:=0
+  fdselect:=0
+  gsub:=0
+  vs:=0
+  hs:=0
+  st:=0
+  end:=0
+  op:=0
+  xs:=[]
+  ?kind==2{
+    hs=u8(cff,2)
+    names_end:=index_end(cff,hs,0)
+    top:=names_end
+    ?index_n(cff,top,0)<1{^0}
+    st=ffi_mem(32)
+    r=p(st,0,item(cff,top,0,0))
+    end=g(st,0)+item_n(cff,top,0,0)
+    xs=[]
+    op=0
+    @g(st,0)<end{
+      xs=[]
+      @g(st,0)<end{
+        ?dict_one(cff,st)==0{r=ffi_free(st) ^0}
+        ?g(st,16)==1{op=g(st,8) break}
+        xs=push(xs,g(st,8))
+      }
+      ?op==17 and len(xs)>0{cs=get(xs,0)}
+      ?op==18 and len(xs)>1{
+        priv_size=get(xs,0)
+        priv_off=get(xs,1)
+      }
+      ?op==1236 and len(xs)>0{fdarray=get(xs,0)}
+      ?op==1237 and len(xs)>0{fdselect=get(xs,0)}
+    }
+    strings:=index_end(cff,top,0)
+    gsub=index_end(cff,strings,0)
+    r=ffi_free(st)
+  }:{
+    hs=u8(cff,2)
+    td:=u2(cff,3)
+    st=ffi_mem(32)
+    r=p(st,0,cff+hs)
+    end=cff+hs+td
+    op=0
+    @g(st,0)<end{
+      xs=[]
+      @g(st,0)<end{
+        ?dict_one(cff,st)==0{r=ffi_free(st) ^0}
+        ?g(st,16)==1{op=g(st,8) break}
+        xs=push(xs,g(st,8))
+      }
+      ?op==17 and len(xs)>0{cs=get(xs,0)}
+      ?op==24 and len(xs)>0{vs=get(xs,0)}
+      ?op==1236 and len(xs)>0{fdarray=get(xs,0)}
+      ?op==1237 and len(xs)>0{fdselect=get(xs,0)}
+    }
+    gsub=hs+td
+    r=ffi_free(st)
+  }
+  ?cs==0{^0}
+  r=p(f,32,cff+cs)
+  ?index_n(cff,gsub,kind-2)>0{r=p(f,112,cff+gsub)}:{r=p(f,112,0)}
+  ?vs!=0{r=p(f,128,cff+vs) r=p(f,136,regions(d,cff+vs))}:{
+    r=p(f,128,0)
+    r=p(f,136,0)
+  }
+  ?fdarray!=0{r=p(f,184,cff+fdarray)}:{r=p(f,184,0)}
+  ?fdselect!=0{r=p(f,192,cff+fdselect)}:{r=p(f,192,0)}
+  ?priv_off==0 and fdarray!=0{
+    priv_off=fd_private(f,0,1)
+    priv_size=fd_private(f,0,0)
+  }
+  ?priv_off==0{^0}
+  r=p(f,120,local_of(cff,priv_off,priv_size,kind-2))
+  ^1
+}
+
+/// which: 0 size, 1 offset, of the Private of font dict i
+f/fd_private(f:I,i:I,which:I)>I/io{
+  arr:=g(f,184)
+  cff2:=g(f,16)-2
+  ?arr==0{^0}
+  a:=item(arr,0,i,cff2)
+  n:=item_n(arr,0,i,cff2)
+  ?a==0{^0}
+  st:=ffi_mem(32)
+  r:=p(st,0,a)
+  end:=a+n
+  size:=0
+  off:=0
+  @g(st,0)<end{
+    xs:=[]
+    op:=0
+    @g(st,0)<end{
+      ?dict_one(0,st)==0{r=ffi_free(st) ^0}
+      ?g(st,16)==1{op=g(st,8) break}
+      xs=push(xs,g(st,8))
+    }
+    ?op==18 and len(xs)>1{
+      size=get(xs,0)
+      off=get(xs,1)
+    }
+  }
+  r=ffi_free(st)
+  ?which==0{^size}
+  ^off
+}
+
+f/local_of(cff:I,priv_off:I,priv_size:I,cff2:I)>I/io{
+  st:=ffi_mem(32)
+  r:=p(st,0,cff+priv_off)
+  end:=cff+priv_off+priv_size
+  sub:=0
+  @g(st,0)<end{
+    xs:=[]
+    op:=0
+    @g(st,0)<end{
+      ?dict_one(cff,st)==0{r=ffi_free(st) ^0}
+      ?g(st,16)==1{op=g(st,8) break}
+      xs=push(xs,g(st,8))
+    }
+    ?op==19 and len(xs)>0{sub=get(xs,0)}
+  }
+  r=ffi_free(st)
+  ?sub==0{^0}
+  ^cff+priv_off+sub
+}
+
+/// blend in a DICT: keep the base of each operand. n is last, each operand is 1+k numbers.
+f/kept(xs:L,k:I)>L{
+  ?len(xs)<1{^[]}
+  n:=get(xs,len(xs)-1)
+  out:=[]
+  i:=0
+  @i<n{
+    at:=i*(1+k)
+    ?at<len(xs)-1{out=push(out,get(xs,at))}
+    i=i+1
+  }
+  ^out
+}
+
+f/bias(n:I)>I{
+  ?n<1240{^107}
+  ?n<33900{^1131}
+  ^32768
+}
+
+f/fd_of(f:I,gid:I)>I/io{
+  sel:=g(f,192)
+  ?sel==0{^0}
+  fmt:=mem_be(sel,0,1)
+  ?fmt==0{^mem_be(sel,1+gid,1)}
+  ?fmt!=3{^0}
+  n:=mem_be(sel,1,2)
+  i:=0
+  @i<n{
+    a:=mem_be(sel,3+i*3,2)
+    b:=mem_be(sel,3+(i+1)*3,2)
+    ?gid>=a and gid<b{^mem_be(sel,5+i*3,1)}
+    i=i+1
+  }
+  ^0
+}
+
+.f/glyph(f:I,gid:I)>I/io{
+  cs:=g(f,32)
+  cff2:=g(f,16)-2
+  ?gid<0{^0}
+  ?gid>=index_n(cs,0,cff2){^0}
+  ?item_n(cs,0,gid,cff2)<=0{^0}
+  ^item(cs,0,gid,cff2)
+}
+
+f/glyph_n(f:I,gid:I)>I/io{
+  ^item_n(g(f,32),0,gid,g(f,16)-2)
+}
+
+/// interpreter state w:
+/// 0 ip  8 end  16 sp  24 x  32 y  40 segments  48 nseg  56 stems  64 width done
+/// 72 start x  80 start y  88 contour open  96 data  104 gsub  112 lsub  120 cff2
+/// 128 k  136 minx  144 miny  152 maxx  160 maxy  168 seen
+/// stack floats at 256
+f/pushf(w:I,v:F)>I/io{
+  sp:=g(w,16)
+  ?sp>=48{^0}
+  r:=ffi_putf(w,256+sp*8,v)
+  ^p(w,16,sp+1)
+}
+f/popf(w:I)>F/io{
+  sp:=g(w,16)
+  ?sp<=0{^0.0}
+  r:=p(w,16,sp-1)
+  ^ffi_getf(w,256+(sp-1)*8)
+}
+f/topf(w:I,back:I)>F/io{
+  sp:=g(w,16)
+  ?back>=sp{^0.0}
+  ^ffi_getf(w,256+(sp-1-back)*8)
+}
+
+f/see(w:I,x:F,y:F)>I/io{
+  r:=0
+  ?g(w,168)==0{
+    r:=ffi_putf(w,136,x)
+    r=ffi_putf(w,144,y)
+    r=ffi_putf(w,152,x)
+    r=ffi_putf(w,160,y)
+    ^p(w,168,1)
+  }
+  ?x<ffi_getf(w,136){r=ffi_putf(w,136,x)}
+  ?y<ffi_getf(w,144){r=ffi_putf(w,144,y)}
+  ?x>ffi_getf(w,152){r=ffi_putf(w,152,x)}
+  ?y>ffi_getf(w,160){r=ffi_putf(w,160,y)}
+  ^1
+}
+
+f/seg(w:I,x0:F,y0:F,x1:F,y1:F)>I/io{
+  n:=g(w,48)
+  ?n>=6000{^0}
+  s:=g(w,40)
+  r:=ffi_putf(s,n*32,x0)
+  r=ffi_putf(s,n*32+8,y0)
+  r=ffi_putf(s,n*32+16,x1)
+  r=ffi_putf(s,n*32+24,y1)
+  r=see(w,x1,y1)
+  ^p(w,48,n+1)
+}
+
+f/close_contour(w:I)>I/io{
+  ?g(w,88)==0{^0}
+  x:=ffi_getf(w,24)
+  y:=ffi_getf(w,32)
+  sx:=ffi_getf(w,72)
+  sy:=ffi_getf(w,80)
+  ?x!=sx or y!=sy{r:=seg(w,x,y,sx,sy)}
+  ^p(w,88,0)
+}
+
+f/move(w:I,x:F,y:F)>I/io{
+  r:=close_contour(w)
+  r=ffi_putf(w,24,x)
+  r=ffi_putf(w,32,y)
+  r=ffi_putf(w,72,x)
+  r=ffi_putf(w,80,y)
+  r=see(w,x,y)
+  ^p(w,88,1)
+}
+
+f/line(w:I,x:F,y:F)>I/io{
+  r:=seg(w,ffi_getf(w,24),ffi_getf(w,32),x,y)
+  r=ffi_putf(w,24,x)
+  ^ffi_putf(w,32,y)
+}
+
+f/curve(w:I,x1:F,y1:F,x2:F,y2:F,x3:F,y3:F)>I/io{
+  x0:=ffi_getf(w,24)
+  y0:=ffi_getf(w,32)
+  i:=1
+  px:=x0
+  py:=y0
+  r:=0
+  @i<=6{
+    t:=to_float(i)/6.0
+    u:=1.0-t
+    x:=u*u*u*x0+3.0*u*u*t*x1+3.0*u*t*t*x2+t*t*t*x3
+    y:=u*u*u*y0+3.0*u*u*t*y1+3.0*u*t*t*y2+t*t*t*y3
+    r=seg(w,px,py,x,y)
+    px=x
+    py=y
+    i=i+1
+  }
+  r=ffi_putf(w,24,x3)
+  ^ffi_putf(w,32,y3)
+}
+
+/// drop the width when the first stem or move has one number too many
+f/width(w:I,need:I)>I/io{
+  ?g(w,64)==1{^0}
+  r:=p(w,64,1)
+  sp:=g(w,16)
+  ?sp==need+1{
+    i:=0
+    @i<sp-1{
+      r=ffi_putf(w,256+i*8,ffi_getf(w,256+(i+1)*8))
+      i=i+1
+    }
+    r=p(w,16,sp-1)
+  }
+  ^0
+}
+
+f/clear(w:I)>I/io{^p(w,16,0)}
+
+f/blend(w:I)>I/io{
+  n:=to_int(popf(w))
+  k:=g(w,128)
+  ?n<1{^0}
+  bases:=ffi_mem(n*8)
+  i:=n-1
+  r:=0
+  @i>=0{
+    j:=0
+    @j<k{drop:=popf(w) j=j+1}
+    r=ffi_putf(bases,i*8,popf(w))
+    i=i-1
+  }
+  i=0
+  @i<n{
+    r=pushf(w,ffi_getf(bases,i*8))
+    i=i+1
+  }
+  ^ffi_free(bases)
+}
+
+f/number(w:I)>F/io{
+  i:=g(w,0)
+  b:=mem_be(i,0,1)
+  r:=0
+  ?b==28{
+    r:=p(w,0,i+3)
+    v:=mem_be(i,1,2)
+    ?v>=32768{v=v-65536}
+    ^to_float(v)
+  }
+  ?b==255{
+    v:=mem_be(i,1,4)
+    r=p(w,0,i+5)
+    whole:=v/65536
+    ?whole>=32768{whole=whole-65536}
+    ^to_float(whole)+to_float(v-v/65536*65536)/65536.0
+  }
+  ?b>=32 and b<=246{
+    r=p(w,0,i+1)
+    ^to_float(b-139)
+  }
+  ?b>=247 and b<=250{
+    r=p(w,0,i+2)
+    ^to_float((b-247)*256+mem_be(i,1,1)+108)
+  }
+  ?b>=251 and b<=254{
+    r=p(w,0,i+2)
+    ^to_float(0-(b-251)*256-mem_be(i,1,1)-108)
+  }
+  r=p(w,0,i+1)
+  ^0.0
+}
+
+f/stems(w:I)>I/io{
+  n:=g(w,16)/2
+  r:=p(w,56,g(w,56)+n)
+  ^clear(w)
+}
+
+f/mask(w:I)>I/io{
+  n:=g(w,56)
+  ?n<1{n=1}
+  bytes:=(n+7)/8
+  ^p(w,0,g(w,0)+bytes)
+}
+
+f/args_even_or_width(w:I)>I/io{
+  ?g(w,64)==0 and g(w,16)-g(w,16)/2*2==1{r:=width(w,g(w,16)-1)}
+  ^stems(w)
+}
+
+/// run one charstring. 1 when it ended well.
+f/exec(w:I,start:I,n:I,depth:I)>I/io{
+  ?depth>10{^0}
+  save_ip:=g(w,0)
+  save_end:=g(w,8)
+  r:=p(w,0,start)
+  r=p(w,8,start+n)
+  @g(w,0)<g(w,8){
+    b:=mem_be(g(w,0),0,1)
+    ?b==28 or b==255 or b>=32{
+      r=pushf(w,number(w))
+      continue
+    }
+    r=p(w,0,g(w,0)+1)
+    ?b==1 or b==18{r=args_even_or_width(w)}
+    ?b==3 or b==23{r=args_even_or_width(w)}
+    ?b==19 or b==20{
+      ?g(w,64)==0 and g(w,16)>0{r=args_even_or_width(w)}
+      r=mask(w)
+    }
+    ?b==21{
+      r=width(w,2)
+      dy:=popf(w)
+      dx:=popf(w)
+      r=move(w,ffi_getf(w,24)+dx,ffi_getf(w,32)+dy)
+      r=clear(w)
+    }
+    ?b==22{
+      r=width(w,1)
+      dx:=popf(w)
+      r=move(w,ffi_getf(w,24)+dx,ffi_getf(w,32))
+      r=clear(w)
+    }
+    ?b==4{
+      r=width(w,1)
+      dy:=popf(w)
+      r=move(w,ffi_getf(w,24),ffi_getf(w,32)+dy)
+      r=clear(w)
+    }
+    ?b==5{r=rlines(w)}
+    ?b==6{r=hvlines(w,true)}
+    ?b==7{r=hvlines(w,false)}
+    ?b==8{r=rrcurves(w)}
+    ?b==24{r=rcurveline(w)}
+    ?b==25{r=rlinecurve(w)}
+    ?b==26{r=vv(w)}
+    ?b==27{r=hh(w)}
+    ?b==30{r=vh(w,true)}
+    ?b==31{r=vh(w,false)}
+    ?b==10{r=call_sub(w,g(w,112),depth)}
+    ?b==29{r=call_sub(w,g(w,104),depth)}
+    ?b==11{
+      r=p(w,0,save_ip)
+      r=p(w,8,save_end)
+      ^1
+    }
+    ?b==14{
+      ?g(w,16)==1 or g(w,16)==5{r=width(w,g(w,16))}
+      r=close_contour(w)
+      r=p(w,0,save_ip)
+      r=p(w,8,save_end)
+      ^1
+    }
+    ?b==15{
+      r=p(w,128,g(w,176))
+      ?g(w,16)>0{gone:=popf(w)}
+    }
+    ?b==16{r=blend(w)}
+    ?b==12{r=escape(w)}
+  }
+  r=close_contour(w)
+  r=p(w,0,save_ip)
+  r=p(w,8,save_end)
+  ^1
+}
+
+f/call_sub(w:I,index:I,depth:I)>I/io{
+  ?index==0{^0}
+  cff2:=g(w,120)
+  n:=index_n(index,0,cff2)
+  i:=to_int(popf(w))+bias(n)
+  ?i<0 or i>=n{^0}
+  ^exec(w,item(index,0,i,cff2),item_n(index,0,i,cff2),depth+1)
+}
+
+/// rlineto: pairs in order. The stack is rebuilt from the bottom.
+f/rlines(w:I)>I/io{
+  sp:=g(w,16)
+  i:=0
+  @i+1<sp{
+    dx:=ffi_getf(w,256+i*8)
+    dy:=ffi_getf(w,256+(i+1)*8)
+    r:=line(w,ffi_getf(w,24)+dx,ffi_getf(w,32)+dy)
+    i=i+2
+  }
+  ^clear(w)
+}
+
+f/hvlines(w:I,horiz:B)>I/io{
+  sp:=g(w,16)
+  i:=0
+  h:=horiz
+  r:=0
+  @i<sp{
+    v:=ffi_getf(w,256+i*8)
+    ?h{r:=line(w,ffi_getf(w,24)+v,ffi_getf(w,32))}
+    ?h==false{r=line(w,ffi_getf(w,24),ffi_getf(w,32)+v)}
+    ?h{h=false}:{h=true}
+    i=i+1
+  }
+  ^clear(w)
+}
+
+f/rrcurves(w:I)>I/io{
+  sp:=g(w,16)
+  i:=0
+  @i+5<sp{
+    x:=ffi_getf(w,24)
+    y:=ffi_getf(w,32)
+    x1:=x+ffi_getf(w,256+i*8)
+    y1:=y+ffi_getf(w,256+(i+1)*8)
+    x2:=x1+ffi_getf(w,256+(i+2)*8)
+    y2:=y1+ffi_getf(w,256+(i+3)*8)
+    x3:=x2+ffi_getf(w,256+(i+4)*8)
+    y3:=y2+ffi_getf(w,256+(i+5)*8)
+    r:=curve(w,x1,y1,x2,y2,x3,y3)
+    i=i+6
+  }
+  ^clear(w)
+}
+
+f/rcurveline(w:I)>I/io{
+  sp:=g(w,16)
+  i:=0
+  r:=0
+  @i+5<sp-2{
+    x:=ffi_getf(w,24)
+    y:=ffi_getf(w,32)
+    x1:=x+ffi_getf(w,256+i*8)
+    y1:=y+ffi_getf(w,256+(i+1)*8)
+    x2:=x1+ffi_getf(w,256+(i+2)*8)
+    y2:=y1+ffi_getf(w,256+(i+3)*8)
+    x3:=x2+ffi_getf(w,256+(i+4)*8)
+    y3:=y2+ffi_getf(w,256+(i+5)*8)
+    r=curve(w,x1,y1,x2,y2,x3,y3)
+    i=i+6
+  }
+  ?i+1<sp{
+    r=line(w,ffi_getf(w,24)+ffi_getf(w,256+i*8),ffi_getf(w,32)+ffi_getf(w,256+(i+1)*8))
+  }
+  ^clear(w)
+}
+
+f/rlinecurve(w:I)>I/io{
+  sp:=g(w,16)
+  i:=0
+  r:=0
+  @i+1<sp-6{
+    r=line(w,ffi_getf(w,24)+ffi_getf(w,256+i*8),ffi_getf(w,32)+ffi_getf(w,256+(i+1)*8))
+    i=i+2
+  }
+  ?i+5<sp{
+    x:=ffi_getf(w,24)
+    y:=ffi_getf(w,32)
+    x1:=x+ffi_getf(w,256+i*8)
+    y1:=y+ffi_getf(w,256+(i+1)*8)
+    x2:=x1+ffi_getf(w,256+(i+2)*8)
+    y2:=y1+ffi_getf(w,256+(i+3)*8)
+    x3:=x2+ffi_getf(w,256+(i+4)*8)
+    y3:=y2+ffi_getf(w,256+(i+5)*8)
+    r=curve(w,x1,y1,x2,y2,x3,y3)
+  }
+  ^clear(w)
+}
+
+f/vv(w:I)>I/io{
+  sp:=g(w,16)
+  i:=0
+  dx:=0.0
+  ?sp-sp/4*4==1{
+    dx=ffi_getf(w,256)
+    i=1
+  }
+  @i+3<sp{
+    x:=ffi_getf(w,24)
+    y:=ffi_getf(w,32)
+    x1:=x+dx
+    y1:=y+ffi_getf(w,256+i*8)
+    x2:=x1+ffi_getf(w,256+(i+1)*8)
+    y2:=y1+ffi_getf(w,256+(i+2)*8)
+    x3:=x2
+    y3:=y2+ffi_getf(w,256+(i+3)*8)
+    r:=curve(w,x1,y1,x2,y2,x3,y3)
+    dx=0.0
+    i=i+4
+  }
+  ^clear(w)
+}
+
+f/hh(w:I)>I/io{
+  sp:=g(w,16)
+  i:=0
+  dy:=0.0
+  ?sp-sp/4*4==1{
+    dy=ffi_getf(w,256)
+    i=1
+  }
+  @i+3<sp{
+    x:=ffi_getf(w,24)
+    y:=ffi_getf(w,32)
+    x1:=x+ffi_getf(w,256+i*8)
+    y1:=y+dy
+    x2:=x1+ffi_getf(w,256+(i+1)*8)
+    y2:=y1+ffi_getf(w,256+(i+2)*8)
+    x3:=x2+ffi_getf(w,256+(i+3)*8)
+    y3:=y2
+    r:=curve(w,x1,y1,x2,y2,x3,y3)
+    dy=0.0
+    i=i+4
+  }
+  ^clear(w)
+}
+
+/// vhcurveto starts horizontal when start_h, else vertical
+f/vh(w:I,start_h:B)>I/io{
+  sp:=g(w,16)
+  i:=0
+  h:=start_h
+  @i+3<sp{
+    x:=ffi_getf(w,24)
+    y:=ffi_getf(w,32)
+    a:=ffi_getf(w,256+i*8)
+    b:=ffi_getf(w,256+(i+1)*8)
+    c:=ffi_getf(w,256+(i+2)*8)
+    e:=ffi_getf(w,256+(i+3)*8)
+    extra:=0.0
+    last:=i+4>=sp and sp-i==5
+    ?last{extra=ffi_getf(w,256+(i+4)*8)}
+    x1:=0.0
+    y1:=0.0
+    x2:=0.0
+    y2:=0.0
+    x3:=0.0
+    y3:=0.0
+    ?h{
+        x1=x+a
+      y1=y
+      x2=x1+b
+      y2=y1+c
+      x3=x2
+      y3=y2+e
+      ?last{x3=x3+extra}
+    }:{
+      x1=x
+      y1=y+a
+      x2=x1+b
+      y2=y1+c
+      x3=x2+e
+      y3=y2
+      ?last{y3=y3+extra}
+    }
+    r:=curve(w,x1,y1,x2,y2,x3,y3)
+    ?h{h=false}:{h=true}
+    i=i+4
+    ?last{i=sp}
+  }
+  ^clear(w)
+}
+
+f/escape(w:I)>I/io{
+  op:=mem_be(g(w,0),0,1)
+  r:=p(w,0,g(w,0)+1)
+  a:=0.0
+  b:=0.0
+  ?op==3 or op==4 or op==10 or op==11 or op==12 or op==24{
+    b=popf(w)
+    a=popf(w)
+    ?op==10{r=pushf(w,a+b)}
+    ?op==11{r=pushf(w,a-b)}
+    ?op==12 and b!=0.0{r=pushf(w,a/b)}
+    ?op==24{r=pushf(w,a*b)}
+    ?op==3 or op==4{r=pushf(w,0.0)}
+  }
+  ?op==9{
+    a=popf(w)
+    ?a<0.0{a=0.0-a}
+    r=pushf(w,a)
+  }
+  ?op==14{
+    r=pushf(w,0.0-popf(w))
+  }
+  ?op==18{drop:=popf(w)}
+  ?op==26{
+    a=popf(w)
+    r=pushf(w,a)
+  }
+  ?op==27{
+    a=topf(w,0)
+    r=pushf(w,a)
+  }
+  ?op==28{
+    b=popf(w)
+    a=popf(w)
+    r=pushf(w,b)
+    r=pushf(w,a)
+  }
+  ?op==34{r=hflex(w)}
+  ?op==35{r=flex(w)}
+  ?op==36{r=hflex1(w)}
+  ?op==37{r=flex1(w)}
+  ^0
+}
+
+f/hflex(w:I)>I/io{
+  x:=ffi_getf(w,24)
+  y:=ffi_getf(w,32)
+  dx1:=ffi_getf(w,256)
+  dx2:=ffi_getf(w,256+8)
+  dy2:=ffi_getf(w,256+16)
+  dx3:=ffi_getf(w,256+24)
+  dx4:=ffi_getf(w,256+32)
+  dx5:=ffi_getf(w,256+40)
+  dx6:=ffi_getf(w,256+48)
+  x1:=x+dx1
+  x2:=x1+dx2
+  y2:=y+dy2
+  x3:=x2+dx3
+  r:=curve(w,x1,y,x2,y2,x3,y2)
+  x4:=x3+dx4
+  x5:=x4+dx5
+  x6:=x5+dx6
+  r=curve(w,x4,y2,x5,y2,x6,y)
+  ^clear(w)
+}
+
+f/flex(w:I)>I/io{
+  i:=0
+  x:=ffi_getf(w,24)
+  y:=ffi_getf(w,32)
+  xs:=ffi_mem(48)
+  r:=0
+  @i<6{
+    x=x+ffi_getf(w,256+i*16)
+    y=y+ffi_getf(w,256+i*16+8)
+    r=ffi_putf(xs,i*8,x)
+    /// store pairs later
+    i=i+1
+  }
+  r=ffi_free(xs)
+  ^flex_pairs(w)
+}
+
+f/flex_pairs(w:I)>I/io{
+  x:=ffi_getf(w,24)
+  y:=ffi_getf(w,32)
+  x1:=x+ffi_getf(w,256)
+  y1:=y+ffi_getf(w,256+8)
+  x2:=x1+ffi_getf(w,256+16)
+  y2:=y1+ffi_getf(w,256+24)
+  x3:=x2+ffi_getf(w,256+32)
+  y3:=y2+ffi_getf(w,256+40)
+  r:=curve(w,x1,y1,x2,y2,x3,y3)
+  x4:=x3+ffi_getf(w,256+48)
+  y4:=y3+ffi_getf(w,256+56)
+  x5:=x4+ffi_getf(w,256+64)
+  y5:=y4+ffi_getf(w,256+72)
+  x6:=x5+ffi_getf(w,256+80)
+  y6:=y5+ffi_getf(w,256+88)
+  r=curve(w,x4,y4,x5,y5,x6,y6)
+  ^clear(w)
+}
+
+f/hflex1(w:I)>I/io{^flex_pairs(w)}
+f/flex1(w:I)>I/io{^flex_pairs(w)}
+
+/// build segments for one glyph. Returns the state, 0 when the glyph is empty.
+.f/shape(f:I,gid:I)>I/io{
+  start:=glyph(f,gid)
+  ?start==0{^0}
+  n:=glyph_n(f,gid)
+  w:=ffi_mem(1024)
+  segs:=ffi_mem(6000*32)
+  r:=p(w,40,segs)
+  r=p(w,96,g(f,0))
+  r=p(w,104,g(f,112))
+  r=p(w,120,g(f,16)-2)
+  r=p(w,128,g(f,136))
+  r=p(w,176,g(f,136))
+  fd:=fd_of(f,gid)
+  ?g(f,184)!=0{
+    psz:=fd_private(f,fd,0)
+    poff:=fd_private(f,fd,1)
+    r=p(f,120,local_of(g(f,24),poff,psz,g(f,16)-2))
+  }
+  r=p(w,112,g(f,120))
+  ?g(f,16)==2{r=p(w,64,0)}:{r=p(w,64,1)}
+  r=exec(w,start,n,0)
+  ^w
+}
+
+.f/drop(w:I)>I/io{
+  ?w==0{^0}
+  r:=ffi_free(g(w,40))
+  ^ffi_free(w)
+}
+
+/// box in font units: x0 y0 x1 y1 as floats at 0 8 16 24. 0 when empty.
+.f/box(f:I,gid:I)>I/io{
+  w:=shape(f,gid)
+  ?w==0{^0}
+  ?g(w,168)==0{
+    r:=drop(w)
+    ^0
+  }
+  b:=ffi_mem(32)
+  r:=ffi_putf(b,0,ffi_getf(w,136))
+  r=ffi_putf(b,8,ffi_getf(w,144))
+  r=ffi_putf(b,16,ffi_getf(w,152))
+  r=ffi_putf(b,24,ffi_getf(w,160))
+  r=drop(w)
+  ^b
+}
+
+.f/paint(f:I,gid:I,acc:I,s:F,ox:F,oy:F)>I/io{
+  w:=shape(f,gid)
+  ?w==0{^0}
+  n:=g(w,48)
+  segs:=g(w,40)
+  i:=0
+  @i<n{
+    x0:=ffi_getf(segs,i*32)*s+ox
+    y0:=oy-ffi_getf(segs,i*32+8)*s
+    x1:=ffi_getf(segs,i*32+16)*s+ox
+    y1:=oy-ffi_getf(segs,i*32+24)*s
+    r:=ol_line(acc,x0,y0,x1,y1)
+    i=i+1
+  }
+  ^drop(w)
+}

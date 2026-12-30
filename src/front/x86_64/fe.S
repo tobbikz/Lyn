@@ -139,7 +139,7 @@ is_prose_line:
 	.section	.rodata.str1.8
 	.align 8
 .LC6:
-	.string	"lyn 1.10.0-wave5-kits\n  lyn FILE [ARG...] | --check FILE | --fmt FILE | --aot FILE -o OUT | debug FILE | prof FILE | qa | --safe-check FILE | --safe-own FILE | --hot-patch BASE PATCH | harness FILE | --version\n  lyn help  (commands: cat ls cp find ...)\n  LYN_OPT=0 lyn FILE  (without the optimizer)\n"
+	.string	"lyn 1.10.0-wave5-kits\n  lyn FILE [ARG...] | --check FILE | --fmt FILE | --aot FILE -o OUT | debug FILE | prof FILE | cover FILE | code FILE FN | qa | --safe-check FILE | --safe-own FILE | --hot-patch BASE PATCH | harness FILE | --version\n  lyn help  (commands: cat ls cp find ...)\n  LYN_OPT=0 lyn FILE  (without the optimizer)\n"
 .LChot_patch:
 	.string	"--hot-patch"
 	.text
@@ -835,13 +835,6 @@ ff_seen_end:
 	.bss
 	.comm	chk_mod,8,8
 	.comm	chk_fn,8,8
-	.balign	8
-fe_in_tab:	.skip	8
-fe_in_n:	.skip	4
-fe_in_cap:	.skip	4
-	.balign	8
-fe_in_newp:	.skip	8
-fe_in_raw:	.skip	8
 	.pushsection .bss.zz,"aw",@nobits
 	.globl	run_fn_arr
 	.balign	8
@@ -985,7 +978,15 @@ die:
 	call	fprintf@PLT
 .Ldie_nl:
 	call	dbg_die_ctx
-	movq	stderr(%rip), %rsi
+	cmpq	$0, chk_fn(%rip)		/* #579: who has to declare the effect, up to main */
+	je	1f
+	movq	%rbx, %rdi
+	leaq	.LCdie_need(%rip), %rsi
+	call	strstr@PLT
+	testq	%rax, %rax
+	je	1f
+	call	rk_calls_show
+1:	movq	stderr(%rip), %rsi
 	movl	$10, %edi
 	call	fputc@PLT
 .Ldie_exit:
@@ -1015,6 +1016,8 @@ die:
 	.string	"rb"
 .LCdie_in:
 	.string	" (in fn %s.%s)"
+.LCdie_need:
+	.string	" needs / "
 .LC11:
 	.string	"open %s"
 	.text
@@ -1213,6 +1216,10 @@ read_stdin_body:
 	.string	"len"
 .LCprof:
 	.string	"prof"
+.LCcover:
+	.string	"--cover-run"
+.LCcode:
+	.string	"code"
 .LCdebug:
 	.string	"debug"
 .LCsafe_own:
@@ -2588,112 +2595,10 @@ lyn_root_buf:	.skip	4096
 	.string	"\001b"
 	.text
 	.p2align 4
-/* #1019: rdi is a finished text literal. rax is the one copy of those letters. */
-	.type	fe_intern, @function
-fe_intern:
-	pushq	%rbx
-	pushq	%r12
-	pushq	%r13
-	movq	%rdi, %r12
-	xorl	%ebx, %ebx
-.Lfi_scan:
-	cmpl	fe_in_n(%rip), %ebx
-	jge	.Lfi_new
-	movq	fe_in_tab(%rip), %rax
-	movq	(%rax,%rbx,8), %r13
-	movq	%r12, %rdi
-	movq	%r13, %rsi
-	call	fe_same
-	testl	%eax, %eax
-	jne	.Lfi_hit
-	incl	%ebx
-	jmp	.Lfi_scan
-.Lfi_hit:
-	movq	%r13, %rax
-	jmp	.Lfi_out
-.Lfi_new:
-	movl	fe_in_n(%rip), %eax
-	cmpl	fe_in_cap(%rip), %eax
-	jl	.Lfi_put
-	movl	fe_in_cap(%rip), %edi
-	testl	%edi, %edi
-	jne	.Lfi_grow
-	movl	$32, %edi
-	jmp	.Lfi_alloc
-.Lfi_grow:
-	addl	%edi, %edi
-.Lfi_alloc:
-	movl	%edi, fe_in_cap(%rip)
-	movslq	%edi, %rdi
-	salq	$3, %rdi
-	call	aalloc
-	movq	%rax, %r13
-	movq	fe_in_tab(%rip), %rsi
-	testq	%rsi, %rsi
-	je	.Lfi_set
-	movl	fe_in_n(%rip), %edx
-	salq	$3, %rdx
-	movq	%r13, %rdi
-	call	memcpy@PLT
-.Lfi_set:
-	movq	%r13, fe_in_tab(%rip)
-.Lfi_put:
-	movl	fe_in_n(%rip), %eax
-	movq	fe_in_tab(%rip), %rcx
-	movq	%r12, (%rcx,%rax,8)
-	incl	%eax
-	movl	%eax, fe_in_n(%rip)
-	movq	%r12, %rax
-.Lfi_out:
-	popq	%r13
-	popq	%r12
-	popq	%rbx
-	ret
-	.size	fe_intern, .-fe_intern
-
-/* rdi and rsi: the same letters, with no byte 0 before the end. eax 1 or 0. */
-	.type	fe_same, @function
-fe_same:
-.Lfs_go:
-	movzbl	(%rdi), %eax
-	movzbl	(%rsi), %ecx
-	cmpl	%ecx, %eax
-	jne	.Lfs_no
-	testl	%eax, %eax
-	je	.Lfs_yes
-	incq	%rdi
-	incq	%rsi
-	jmp	.Lfs_go
-.Lfs_yes:
-	movl	$1, %eax
-	ret
-.Lfs_no:
-	xorl	%eax, %eax
-	ret
-	.size	fe_same, .-fe_same
-
-/* rdi: a copy that no token keeps. Its letters go, so the image does not keep them twice. */
-	.type	fe_wipe, @function
-fe_wipe:
-	pushq	%rdi
-	call	strlen@PLT
-	popq	%rdi
-	xorl	%ecx, %ecx
-.Lfw:
-	cmpq	%rax, %rcx
-	jae	.Lfw_done
-	movb	$0, (%rdi,%rcx)
-	incq	%rcx
-	jmp	.Lfw
-.Lfw_done:
-	ret
-	.size	fe_wipe, .-fe_wipe
-
 	.globl	lex_all, src, src_i, src_n, tok_cap, read_file	/* fmt.S */
 	.type	lex_all, @function
 lex_all:
 	subq	$120, %rsp
-	movl	$0, fe_in_n(%rip)
 	movl	$1, line_no(%rip)
 	movq	%rbp, 80(%rsp)
 	movq	src_i(%rip), %rbp
@@ -3197,29 +3102,6 @@ lex_all:
 	addq	%r9, %rdx
 .L629:
 	movb	$0, (%rdx)
-	movq	%r9, fe_in_newp(%rip)
-	movq	%r13, fe_in_raw(%rip)
-	movq	%r9, %rdi
-	call	fe_intern
-	cmpq	fe_in_newp(%rip), %rax
-	je	.Lfi_kept
-	movq	%rax, %r9
-	movq	fe_in_newp(%rip), %rdi
-	call	fe_wipe
-	movq	fe_in_raw(%rip), %rdi
-	cmpq	%r9, %rdi
-	je	.Lfi_kept
-	movq	%r9, %rsi
-	call	fe_same
-	testl	%eax, %eax
-	je	.Lfi_kept
-	movq	fe_in_raw(%rip), %rdi
-	call	fe_wipe
-.Lfi_kept:
-	cmpq	fe_in_newp(%rip), %r9
-	jne	.Lfi_setr
-	movq	fe_in_newp(%rip), %r9
-.Lfi_setr:
 	movl	$3, 32(%rsp)
 	movq	%r9, 40(%rsp)
 	movq	$0, 48(%rsp)
@@ -8304,6 +8186,19 @@ import_module:
 	jne	.L1394
 	movq	%r12, %rdi
 	call	fclose@PLT
+	leaq	32(%rsp), %r12			/* tests/greet.lyn with i/greet: the src/greet.lyn of its project, when it is another file */
+	call	mod_proj
+	testq	%rax, %rax
+	je	.Limp_noproj
+	movq	%rax, %r12
+	movq	cur_src_path(%rip), %rdi
+	leaq	32(%rsp), %rsi
+	call	mod_path
+	testl	%eax, %eax
+	jne	.L1394
+	movq	%r12, %rdi
+	call	fclose@PLT
+.Limp_noproj:
 	movq	cur_src_path(%rip), %r12
 	leaq	.Limp_alone(%rip), %rax
 	movq	%rax, cur_src_path(%rip)
@@ -8903,7 +8798,7 @@ kit_core:
 	movq	192(%rsp), %rdi
 	testq	%rdi, %rdi
 	je	.Lev_ss_bad
-	call	strlen@PLT
+	call	tlen				/* the length it keeps of a long text, not all of it again at each slice (#1131) */
 	movq	%rax, %r13
 	movq	232(%rsp), %rcx
 	movq	280(%rsp), %rdx
@@ -9308,19 +9203,10 @@ kit_core:
 	movq	8(%r12), %rsi
 	leaq	272(%rsp), %rdi
 	call	val_of
-	leaq	.LC184(%rip), %rsi
 	movq	%r14, %rdi
-	call	fopen@PLT
-	movq	%rax, %rbp
-	testq	%rax, %rax
-	je	.L1646
-	movq	288(%rsp), %rdi
-	movq	%rax, %rsi
-	call	fputs@PLT
-	movl	%eax, %r12d
-	movq	%rbp, %rdi			/* a full disk may show only when it closes */
-	call	fclose@PLT
-	orl	%r12d, %eax
+	movq	288(%rsp), %rsi
+	call	kit_write
+	testl	%eax, %eax
 	js	.L1646
 	leaq	.LC138(%rip), %rbp		/* --check says that it gives a text: an empty one */
 	jmp	.L1466
@@ -10946,6 +10832,16 @@ main:
 	call	qcmp
 	testl	%eax, %eax
 	je	.Lprof
+	leaq	.LCcover(%rip), %rsi
+	movq	%rbx, %rdi
+	call	qcmp
+	testl	%eax, %eax
+	je	.Lcover
+	leaq	.LCcode(%rip), %rsi
+	movq	%rbx, %rdi
+	call	qcmp
+	testl	%eax, %eax
+	je	.Lcode
 	leaq	.LCdebug(%rip), %rsi
 	movq	%rbx, %rdi
 	call	qcmp
@@ -10979,6 +10875,22 @@ main:
 	xorl	%eax, %eax
 	call	printf@PLT
 	movq	176(%rsp), %rbp
+	jmp	.L1902
+.Lcover:
+	cmpl	$2, %r13d
+	je	.L2064
+	movq	16(%r12), %rdi
+	call	cover_start
+	movl	$3, %ebp
+	call	own_args
+	jmp	.Lsafe_own
+.Lcode:
+	cmpl	$3, %r13d
+	jle	.L2064
+	movq	16(%r12), %rdi
+	call	load_pipeline
+	movq	24(%r12), %rdi
+	call	code_show
 	jmp	.L1902
 .Lprof:
 	cmpl	$2, %r13d
@@ -11041,6 +10953,7 @@ main:
 	cmove	%r12, %rbx
 	movl	dbg_on(%rip), %eax
 	orl	prof_on(%rip), %eax
+	orl	cover_on(%rip), %eax
 	jne	.Lsow_n
 	movq	%r12, %rdi
 	call	safe_own_scan

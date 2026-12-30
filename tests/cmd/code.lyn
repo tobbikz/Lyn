@@ -1,0 +1,63 @@
+// expect: named: main.add, with how many bytes
+// expect: rows: each has where it is and up to 16 bytes, from 0000
+// expect: starts: 55 48 89 e5
+// expect: lines: one.lyn:4
+// expect: a number that looks like a mark is not a line: one.lyn:7 one.lyn:8
+// expect: add alone: more than one module has `add`:|  two.add|  main.add|say which, as module.name
+// expect: two modules: more than one module has `c`:|  two.c|  main.c|say which, as module.name
+// expect: two.c: two.c
+// expect: missing: there is no function `nobody`
+// expect: missing module: there is no function `three.add`
+// expect: written where it is called: two.lyn:3, between one.lyn:14 and one.lyn:15
+// #1010: lyn code FILE FN prints the bytes of one function in rows, each block under its Lyn file and line, and a missing or
+// unclear name is an error. The lines come from where the compiler put each mark, not from looking for its bytes.
+m/code_test
+i/sys
+i/proc
+f/code(me:S,d:S,name:S)>L[S]/io{
+  r:=proc.run([me,"code",sys.join(d,"one.lyn"),name],[],"",20000)
+  ^[get(r,0),get(r,1)]
+}
+f/lines_of(out:S)>S{
+  got:=[]
+  %l~str_split(out,"\n"){?str_contains(l,".lyn:"){got=push(got,sys.base(l))}}
+  ^str_join(got," ")
+}
+f/main()>U/io,fs,ffi{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("lyn_code")
+  w:=write_file(sys.join(d,"one.lyn"),"m/main\ni/two\nf/add(a:I,b:I)>I{\n  ^a+b\n}\nf/look(a:I)>I{\n  x:=a+4572993\n  ^x\n}\nf/c(a:I)>I{^a}\nf/sum(n:I)>I{\n  s:=0\n  i:=0\n  @i<n{\n    s=s+two.add(i,1)\n    i=i+1\n  }\n  ^s\n}\nf/main()>U/io{print(str_int(add(2,3)+look(1)+c(1)+sum(3)+two.c(1)))}\n")
+  w=write_file(sys.join(d,"two.lyn"),"m/two\n.f/add(a:I,b:I)>I{\n  c:=a*3\n  ^c+b\n}\n.f/c(a:I)>I{^a}\n")
+  r:=code(me,d,"main.add")
+  out:=get(r,1)
+  rows:=str_split(out,"\n")
+  first:=get(rows,0)
+  ?get(r,0)=="0" and str_find(first,"main.add, ")==0 and str_find(first," bytes")>0{print("named: main.add, with how many bytes")}:{print(str_concat("named: ",first))}
+  /// a row is two spaces, four hex digits, a space, and " xx" for each byte
+  ok:=true
+  n:=0
+  %l~rows{
+    ?str_find(l,"  ")==0{
+      ?n==0 and str_find(l,"  0000 ")!=0{ok=false}
+      ?(str_len(l)-7)/3>16 or (str_len(l)-7)-(str_len(l)-7)/3*3!=0{ok=false}
+      n=n+1
+    }
+  }
+  ?n>0 and ok{print("rows: each has where it is and up to 16 bytes, from 0000")}:{print(str_concat("rows: wrong\n",out))}
+  print(str_concat("starts:",str_slice(get(rows,1),7,19)))
+  print(str_concat("lines: ",lines_of(out)))
+  print(str_concat("a number that looks like a mark is not a line: ",lines_of(get(code(me,d,"look"),1))))
+  a:=code(me,d,"add")
+  ?get(a,0)!="0"{print(str_concat("add alone: ",str_replace(str_join(str_split(str_trim(get(a,1)),"\n"),"|"),"lyn code: ","")))}:{print("add alone: it chose one")}
+  m:=code(me,d,"c")
+  ?get(m,0)!="0"{print(str_concat("two modules: ",str_replace(str_join(str_split(str_trim(get(m,1)),"\n"),"|"),"lyn code: ","")))}:{print("two modules: it chose one")}
+  print(str_concat("two.c: ",get(str_split(get(code(me,d,"two.c"),1),","),0)))
+  x:=code(me,d,"nobody")
+  ?get(x,0)!="0"{print(str_concat("missing: ",str_trim(str_replace(get(x,1),"lyn code: ",""))))}
+  x=code(me,d,"three.add")
+  ?get(x,0)!="0"{print(str_concat("missing module: ",str_trim(str_replace(get(x,1),"lyn code: ",""))))}
+  /// two.add is written into the loop of sum: its line is said there, and then the line of sum again
+  s:=lines_of(get(code(me,d,"sum"),1))
+  ?str_contains(s,"one.lyn:14 two.lyn:3 one.lyn:15"){print("written where it is called: two.lyn:3, between one.lyn:14 and one.lyn:15")}:{print(str_concat("written where it is called: not seen: ",s))}
+  gone:=sys.remove_tree(d)
+}

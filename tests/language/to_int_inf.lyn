@@ -1,0 +1,8 @@
+/// #583: to_int of an infinite F stops (E513), in a loop of numbers too
+m/to_int_inf
+f/main()>U/io{
+  t:=0
+  %i~range(0,1000){t=t+to_int(1.0/to_float(i-500))}
+  print(t)
+}
+// expect-err: E513: integer overflow: to_int of an F that is NaN or out of the I range (in fn to_int_inf.main) at to_int_inf.lyn:5

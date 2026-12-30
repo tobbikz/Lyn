@@ -1,0 +1,101 @@
+m/toolcall
+i/proc
+i/schema
+
+/// #870: a call of a tool that a model asks for is data until it is checked (docs/VERIFY.md).
+/// What the model says is {"tool":"wc","args":["-l","notes.txt"]}. What the program allows is an object: each name is a tool, and its value the
+/// JSON Schema (std/schema.lyn) of the arguments of that tool.
+///   allowed:="{\"wc\":{\"type\":\"array\",\"items\":{\"enum\":[\"-l\",\"notes.txt\"]},\"maxItems\":2}}"
+///   #toolcall.run(allowed,said,10000){Ok(r)>{print(get(r,1))} Err(e)>{print(e)}}
+///
+/// toolcall.name gives the name as the program wrote it, V[S,program]. toolcall.args gives the arguments, checked and still marked: who puts one
+/// in a path or in SQL verifies it for that. toolcall.run starts the program of that name without a shell.
+
+r/Asked{name:S args:Json}
+
+f/text(v:Json)>S{^v}
+f/asked(allowed:S,said:S)>Result[Asked,S]/io{
+  #schema.read(allowed){
+    Err(e)>{^Err(str_concat("the tools allowed: ",e))}
+    Ok(tools)>{
+      ?schema.kind(tools)!="object"{^Err("the tools allowed are an object: each name a tool, each value the schema of its arguments")}
+      /// every schema is looked at, also those of tools that were not asked for, so that a wrong one is seen at the first call
+      %t~keys(tools){
+        ?t==""{^Err("the tools allowed: a tool without a name")}
+        #schema.load(json_stringify(map_or(tools,t,None))){Err(e)>{^Err(str_join(["tool ",t,": ",e],""))} Ok(x)>{}}
+      }
+      #schema.read(said){
+        Err(e)>{^Err(str_concat("the call: ",e))}
+        Ok(c)>{
+          ?schema.kind(c)!="object"{^Err("the call is an object with tool and args")}
+          got:=false
+          %k~keys(c){
+            ?k=="args"{got=true}
+            ?k!="tool" and k!="args"{^Err("the call has only tool and args")}
+          }
+          name:=map_or(c,"tool",None)
+          ?schema.kind(name)!="string"{^Err("the call: tool is a text")}
+          ?got==false{^Err("the call: args is missing")}
+          args:=map_or(c,"args",None)
+          %t~keys(tools){?t==text(name){
+            bad:=schema.check(map_or(tools,t,None),args,"args")
+            ?len(bad)>0{^Err(str_join([t,": ",str_join(bad,"; ")],""))}
+            ^Ok(Asked{name:t args:args})
+          }}
+          ^Err("that tool is not one of those allowed")
+        }
+      }
+    }
+  }
+}
+
+/// the name of the tool, as the list of allowed tools writes it
+.f/name(allowed:V[S,program],said:Inf[S])>Result[V[S,program],S]/io{
+  #asked(allowed,said){
+    Ok(a)>{^Ok(a.name)}
+    Err(e)>{^Err(e)}
+  }
+}
+/// the arguments, when they fit the schema of the tool. They stay marked
+.f/args(allowed:V[S,program],said:Inf[S])>Result[Json,S]/io{
+  #asked(allowed,said){
+    Ok(a)>{^Ok(a.args)}
+    Err(e)>{^Err(e)}
+  }
+}
+
+/// programs that read their arguments as commands. --check knows them when the name is written in the call; here it is chosen when it runs
+f/reads_commands(name:S)>B{
+  parts:=str_split(str_replace(str_lower(name),"\\","/"),"/")
+  b:=get(parts,len(parts)-1)
+  ?str_len(b)>4 and str_slice(b,str_len(b)-4,str_len(b))==".exe"{b=str_slice(b,0,str_len(b)-4)}
+  /// python3.12, perl5
+  e:=str_len(b)
+  @e>0 and str_contains("0123456789.-",str_slice(b,e-1,e)){e=e-1}
+  b=str_slice(b,0,e)
+  %x~["sh","bash","dash","zsh","ksh","ash","mksh","fish","csh","tcsh","rbash","cmd","powershell","pwsh","watch","parallel",
+      "python","pypy","perl","ruby","node","nodejs","lua","luajit","php","deno","bun","osascript","tclsh","su","runuser","script","flock",
+      "awk","gawk","mawk","nawk","sed","gsed","env","nohup","sudo","doas","timeout","nice","ionice","setsid","stdbuf","xargs","time","strace",
+      "chroot","unshare","busybox","ssh","sqlite","duckdb","psql","mysql","mariadb","sqlcmd","find","lyn"]{?x==b{^true}}
+  ^false
+}
+/// starts the program that has the name of the tool, without a shell, with args as its arguments: a list of texts and numbers.
+/// Ok is what proc.run gives: how it ended, and what it wrote
+.f/run(allowed:V[S,program],said:Inf[S],ms:I)>Result[L[S],S]/io{
+  #asked(allowed,said){
+    Err(e)>{^Err(e)}
+    Ok(a)>{
+      ?reads_commands(a.name){^Err(str_concat(a.name," reads its arguments as commands: toolcall.run does not start it"))}
+      ?schema.kind(a.args)!="array"{^Err(str_concat(a.name,": to run, args is a list"))}
+      line:=[a.name]
+      %x~a.args{
+        k:=schema.kind(x)
+        ?k=="string"{line=push(line,text(x))}:{
+          ?k!="number"{^Err(str_concat(a.name,": to run, each of args is a text or a number"))}
+          line=push(line,json_stringify(x))
+        }
+      }
+      ^Ok(proc.run(line,[],"",ms))
+    }
+  }
+}

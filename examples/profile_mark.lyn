@@ -1,0 +1,4 @@
+m/profile_mark
+f/main()>U/io,fs{
+  print(read_file(infer("/tmp/x")))
+}

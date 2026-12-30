@@ -1,0 +1,55 @@
+// expect: glossary all: 0 missing
+// #1191: the README glossary misses pages, the source notes still name a vault, and the terminal page does not say white.
+m/glossary_all
+i/sys
+
+f/need(text:S,piece:S,bad:I)>I/io{
+  ?str_contains(text,piece)==false{
+    print(str_join(["missing",piece]," "))
+    ^bad+1
+  }
+  ^bad
+}
+
+f/no(text:S,piece:S,bad:I,why:S)>I/io{
+  ?str_contains(text,piece){
+    print(why)
+    ^bad+1
+  }
+  ^bad
+}
+
+f/main()>U/io,fs{
+  root:=env_get("LYN_ROOT")
+  ?root==""{root=env_get("PWD")}
+  bad:=0
+  readme:=read_file(sys.join(root,"README.md"))
+  bad=need(readme,"## Glossary",bad)
+  %page~["AGENTS.md","CONTRIBUTING.md","SECURITY.md","THREAT_MODEL.md",".github/ISSUE_TEMPLATE/issue.md",".github/pull_request_template.md","docs/BENCHMARKS.md","docs/BUILTINS.md","docs/CONTRACT.md","docs/DEBATE.md","docs/EASY.md","docs/ERRORS.md","docs/FORGET.md","docs/GUI_BAR.md","docs/MARKS.md","docs/MATCH.md","docs/MEMORY.md","docs/NETWORK.md","docs/POCKET.md","docs/PROFILES.md","docs/QA_DEBUG.md","docs/REACH.md","docs/RESULTS.md","docs/ROADMAP.md","docs/SABOTAGE.md","docs/SHRINK.md","docs/SOURCE.md","docs/SYNTAX.md","docs/TUI.md","docs/VACCINE.md","docs/VERIFY.md","docs/VOTE.md","docs/WORDS.md","docs/agents/README.md","docs/art/README.md","docs/contributions/README.md","docs/core/README.md","docs/limits/README.md","docs/start/README.md","src/README.md","src/front/README.md","src/host/README.md","src/lang/README.md","std/README.md"]{
+    bad=need(readme,page,bad)
+    ?file_exists(sys.join(root,page))==false{
+      print(str_join(["missing file",page]," "))
+      bad=bad+1
+    }
+  }
+  art:=read_file(sys.join(root,"docs/art/README.md"))
+  bad=need(art,"white background",bad)
+  src:=read_file(sys.join(root,"src/README.md"))
+  front:=read_file(sys.join(root,"src/front/README.md"))
+  lang:=read_file(sys.join(root,"src/lang/README.md"))
+  bad=no(src,"Lyn-vault",bad,"src still names Lyn-vault")
+  bad=no(src,"DENSE_SYNTAX.md",bad,"src still names DENSE_SYNTAX.md")
+  bad=no(src,"~/Projects/zap",bad,"src still names the zap path")
+  bad=no(front,"Lyn-vault",bad,"front still names Lyn-vault")
+  bad=no(lang,"~/Projects/zap",bad,"lang still names the zap path")
+  mem:=read_file(sys.join(root,"docs/MEMORY.md"))
+  net:=read_file(sys.join(root,"docs/NETWORK.md"))
+  prof:=read_file(sys.join(root,"docs/PROFILES.md"))
+  bad=no(mem,"5ea408a",bad,"memory still names 5ea408a")
+  bad=no(net,"5ea408a",bad,"network still names 5ea408a")
+  bad=no(prof,"3f5a7b7",bad,"profiles still names 3f5a7b7")
+  bad=need(mem,"```mermaid",bad)
+  bad=need(net,"```mermaid",bad)
+  bad=need(mem,"60 collections",bad)
+  print(str_join(["glossary all:",str_int(bad),"missing"]," "))
+}

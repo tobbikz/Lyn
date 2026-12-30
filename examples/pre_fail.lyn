@@ -1,0 +1,3 @@
+m/pre_fail
+f/cap(n:I)>I@pre{n>=0}@post{ret<=100}@fuel{20}{^n}
+f/main()>U/io{print(cap(-1))}

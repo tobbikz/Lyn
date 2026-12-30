@@ -1,0 +1,67 @@
+// expect: clear pages: 0 missing
+// #1189: Profiles still has the three yellow groups, MARKS has no mermaid, Limits does not name E324, Kits still has A model, and Syntax still names 5ea408a.
+m/clear_pages
+i/sys
+
+f/need(text:S,piece:S,bad:I)>I/io{
+  ?str_contains(text,piece)==false{
+    print(str_join(["missing",piece]," "))
+    ^bad+1
+  }
+  ^bad
+}
+
+f/no(text:S,piece:S,bad:I,why:S)>I/io{
+  ?str_contains(text,piece){
+    print(why)
+    ^bad+1
+  }
+  ^bad
+}
+
+f/main()>U/io,fs{
+  root:=env_get("LYN_ROOT")
+  ?root==""{root=env_get("PWD")}
+  bad:=0
+  prof:=read_file(sys.join(root,"docs/PROFILES.md"))
+  bad=no(prof,"subgraph",bad,"profiles still has the three groups")
+  bad=need(prof,"--check",bad)
+  bad=need(prof,"lyn FILE",bad)
+  bad=need(prof,"--aot",bad)
+  marks:=read_file(sys.join(root,"docs/MARKS.md"))
+  bad=need(marks,"```mermaid",bad)
+  bad=need(marks,"Tn",bad)
+  bad=need(marks,"Inf",bad)
+  bad=need(marks,"V[",bad)
+  limits:=read_file(sys.join(root,"docs/limits/README.md"))
+  bad=need(limits,"E324",bad)
+  bad=need(limits,"E506",bad)
+  bad=need(limits,"E545",bad)
+  bad=need(limits,"#1126",bad)
+  bad=need(limits,"#1132",bad)
+  core:=read_file(sys.join(root,"docs/core/README.md"))
+  bad=need(core,"```mermaid",bad)
+  bad=need(core,"lyn FILE",bad)
+  bad=need(core,"--check",bad)
+  bad=need(core,"--aot",bad)
+  start:=read_file(sys.join(root,"docs/start/README.md"))
+  bad=need(start,"## Linux",bad)
+  bad=need(start,"## Windows",bad)
+  bad=need(start,"## macOS",bad)
+  bad=need(start,"940e2844b6640f7bbbc9b03b1e614ae72804e0d8abda6418bd4017d78d5db606",bad)
+  kits:=read_file(sys.join(root,"std/README.md"))
+  bad=no(kits,"## A model",bad,"kits still has A model")
+  bad=need(kits,"connection failed: Connection refused",bad)
+  syntax:=read_file(sys.join(root,"docs/SYNTAX.md"))
+  bad=no(syntax,"5ea408a",bad,"syntax still names 5ea408a")
+  bad=need(syntax,"m/marks",bad)
+  art:=read_file(sys.join(root,"docs/art/README.md"))
+  bad=need(art,"white background",bad)
+  gif:=read_file(sys.join(root,"docs/art/check.gif"))
+  wide:=str_code(gif,6)/8+str_code(gif,7)/8*256
+  ?wide<=1040{
+    print(str_join(["check.gif width",str_int(wide)]," "))
+    bad=bad+1
+  }
+  print(str_join(["clear pages:",str_int(bad),"missing"]," "))
+}

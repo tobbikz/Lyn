@@ -1,22 +1,78 @@
 m/bench
 i/sys
-/// bench [RUNS]              tests/bench compiled with --aot: median milliseconds of each
+/// bench [RUNS] [--save | --compare] [--base FILE] [--dir DIR]   tests/bench compiled with --aot: median milliseconds of each, RUNS times (5)
+///   --save     the times of each run stay in FILE (target/bench-base.txt)
+///   --compare  each one against FILE: change, slower or faster, or noise. 1 when one is slower
+/// A change is when all the runs of now are on one side of all those that were saved, and the medians differ by more than 5 of each 100.
+/// With 5 and 5 runs, all on one side happens by chance 2 times in 252, less than 1 in 100 (Mann-Whitney, its last case); more runs, less.
+/// Anything else is noise: one slow run of the machine does not make a change.
 f/root()>S/io{
   r:=env_get("LYN_ROOT")
   ?r!=""{^r}
   me:=sys.full("/proc/self/exe")
   ^str_slice(me,0,str_find(me,"/target/"))
 }
+/// numbers of a row after its name
+f/nums(xs:L[S])>L[I]/io{
+  out:=[]
+  %x~xs{out=push(out,sys.number(x))}
+  ^out
+}
+f/median(xs:L[I])>I{
+  ^get(xs,len(xs)/2)
+}
+/// noise, slower or faster: was and now are in order
+f/verdict(was:L[I],now:L[I])>S{
+  ?len(was)==0 or len(now)==0{^"noise"}
+  a:=median(was)
+  b:=median(now)
+  d:=b-a
+  ?d<0{d=0-d}
+  ?d*100<=a*5{^"noise"}
+  ?get(now,0)>get(was,len(was)-1){^"slower"}
+  ?get(now,len(now)-1)<get(was,0){^"faster"}
+  ^"noise"
+}
 f/main()>U/io,fs{
   a:=args()
   q:=sys.hush()
   n:=5
-  ?len(a)>0{n=sys.number(get(a,0))}
-  me:=sys.full("/proc/self/exe")
+  save:=false
+  compare:=false
+  base:=str_concat(root(),"/target/bench-base.txt")
   dir:=str_concat(root(),"/tests/bench")
+  i:=0
+  @i<len(a){
+    x:=get(a,i)
+    ?x=="--save"{save=true}:{?x=="--compare"{compare=true}:{?x=="--base" and i+1<len(a){
+      i=i+1
+      base=get(a,i)
+    }:{?x=="--dir" and i+1<len(a){
+      i=i+1
+      dir=get(a,i)
+    }:{
+      n=sys.number(x)
+      ?n<1{
+        r:=sys.say(str_concat("lyn bench: what is ",x))
+        exit(2)
+      }
+    }}}}
+    i=i+1
+  }
+  saved:=""
+  ?compare==true{
+    ?sys.there(base)==false{
+      r:=sys.say(str_join(["lyn bench: there is no",base,"(bench --save first)"]," "))
+      exit(2)
+    }
+    saved=read_file(base)
+  }
+  kept:=""
+  slower:=0
+  me:=sys.full("/proc/self/exe")
   xs:=sys.names_in(dir)
   bin:=sys.join(sys.own_tmp("lyn_bench"),str_int(sys.pid()))
-  i:=0
+  i=0
   @i<len(xs){
     r:=proc_run([me,"--aot",sys.join(dir,get(xs,i)),"-o",bin],"")
     ?sys.can_run(bin)==false{
@@ -32,9 +88,32 @@ f/main()>U/io,fs{
       j=j+1
     }
     times=sys.sort(times,true)
-    k:=sys.line(str_join([sys.right(str_replace(get(xs,i),".lyn",""),10),sys.left(get(times,n/2),6)," ms"],""))
+    name:=str_replace(get(xs,i),".lyn","")
+    now:=nums(times)
+    ms:=median(now)
+    line:=str_join([sys.right(name,10),sys.left(str_int(ms),6)," ms"],"")
+    kept=str_concat(kept,str_join([name," ",str_join(times," "),"\n"],""))
+    ?compare==true{
+      was:=[]
+      found:=false
+      %row~str_split(saved,"\n"){
+        bits:=str_split(row," ")
+        ?len(bits)>1 and get(bits,0)==name{
+          was=nums(list_slice(bits,1,len(bits)))
+          found=true
+        }
+      }
+      ?found==false{line=str_concat(line,"  new")}:{
+        v:=verdict(was,now)
+        ?v=="slower"{slower=slower+1}
+        line=str_join([line,"  ",v," (was ",str_int(median(was))," ms)"],"")
+      }
+    }
+    k:=sys.line(line)
     ok:=sys.unlink(bin)
     ok=sys.unlink(str_concat(bin,".aot.S"))
     i=i+1
   }
+  ?save==true{w:=write_file(base,kept)}
+  ?slower>0{exit(1)}
 }
