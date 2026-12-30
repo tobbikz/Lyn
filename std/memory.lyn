@@ -1,0 +1,209 @@
+m/memory
+i/sys
+/// What an agent remembers, with where it came from and its mark, and a day when it expires (docs/REMEMBER.md, lyn memory).
+/// A store is a file: one line for each thing, "key\tmark\tfrom\tkept\texpires\tvalue", the times in ms since 1970 (0: it does
+/// not expire), and the value with \\, \n and \t written so. Writes go to a neighbour file and then take its place, so a crash
+/// leaves the old store or the new one.
+///
+/// What comes back never comes back Verified: it is read from a file, so the language marks it Tn, and what was kept as
+/// Inferred comes back through infer(), Inf too. Editing the mark in the file cannot make a Verified value: recall does not
+/// look at that word for the type of what it gives. Something made from an Inferred or Tainted thing is kept with that mark.
+
+f/as_path(p:Tn[S])>V[S,path]{
+  assert(p!="" and str_contains(p,"\n")==false and str_contains(p,"\t")==false)
+  ^p
+}
+
+/// the clock: $LYN_MEMORY_NOW (ms) for tests, or the computer's
+.f/now()>I/io{
+  t:=env_get("LYN_MEMORY_NOW")
+  ?t!=""{^whole(t)}
+  ^now_ms()
+}
+/// Verified > Inferred > Tainted: the weaker of two
+.f/weaker(a:S,b:S)>S{
+  ?a=="Tainted" or b=="Tainted"{^"Tainted"}
+  ?a=="Inferred" or b=="Inferred"{^"Inferred"}
+  ^"Verified"
+}
+.f/mark_ok(m:S)>B{^m=="Verified" or m=="Inferred" or m=="Tainted"}
+/// "" when the line is a whole row, or why it is not
+.f/row_bad(l:S)>S{
+  ?l==""{^""}
+  p:=str_split(l,"\t")
+  ?len(p)<6{^"a line of the store has fewer than 6 fields"}
+  ?get(p,0)==""{^"a key is empty"}
+  ?mark_ok(get(p,1))==false{^str_concat("a mark is not Verified, Inferred or Tainted: ",get(p,1))}
+  ?get(p,2)==""{^"where it came from is empty"}
+  ^""
+}
+.f/store_bad(store:S)>S/io,fs{
+  ?sys.there(store)==false{^""}
+  %l~str_split(read_file(as_path(store)),"\n"){
+    why:=row_bad(l)
+    ?why!=""{^why}
+  }
+  ^""
+}
+f/atomic(store:S,text:S)>B/io,fs{
+  tmp:=str_join([store,".tmp-",str_int(sys.pid())],"")
+  w:=write_file(as_path(tmp),text)
+  ?sys.rename(tmp,store)==false{
+    g:=sys.unlink(tmp)
+    ^false
+  }
+  ^true
+}
+/// keep value under key, with its mark and where it came from: "source:NAME", or the keys that it was made from, "key:a,key:b".
+/// days 0: it does not expire. Ok: the mark it was kept with, that is weaker when what it came from is weaker
+.f/keep(store:S,key:S,value:S,mark:S,from:S,days:I)>Result[S,S]/io,fs{
+  ?mark_ok(mark)==false{^Err(str_concat("memory: a mark is Verified, Inferred or Tainted, not ",mark))}
+  ?from==""{^Err("memory: where did it come from? source:NAME or key:KEY")}
+  ?key=="" or str_contains(key,"\t") or str_contains(key,"\n") or str_contains(key,","){^Err("memory: a key has no tab, line end or comma")}
+  bad:=store_bad(store)
+  ?bad!=""{^Err(str_concat("memory: the store is damaged: ",bad))}
+  lines:=rows(store)
+  m:=mark
+  %part~str_split(from,","){
+    ?str_find(part,"key:")==0{
+      k:=str_slice(part,4,str_len(part))
+      row:=find(lines,k)
+      ?row==""{^Err(str_join(["memory: ",key," comes from ",k,", and there is no ",k],""))}
+      m=weaker(m,get(str_split(row,"\t"),1))
+    }:{?str_find(part,"source:")!=0{^Err(str_concat("memory: where it came from is source:NAME or key:KEY, not ",part))}}
+  }
+  t:=now()
+  until:=0
+  ?days>0{until=t+days*86400000}
+  out:=[]
+  %l~lines{?l!="" and str_find(l,str_concat(key,"\t"))!=0{out=push(out,l)}}
+  out=push(out,str_join([key,m,from,str_int(t),str_int(until),escape(value)],"\t"))
+  ?atomic(store,str_concat(str_join(out,"\n"),"\n"))==false{^Err(str_concat("memory: cannot write ",store))}
+  ^Ok(m)
+}
+/// the value of key, or None when it is not there, expired, or the store is damaged. It is Tn, and Inf too when it was kept
+/// Inferred. The mark written in the file is not the type of this value
+.f/recall(store:S,key:S)>Option[S]/io,fs{
+  ?store_bad(store)!=""{^None}
+  row:=find(rows(store),key)
+  ?row==""{^None}
+  p:=str_split(row,"\t")
+  ?len(p)<6{^None}
+  ?expired(p){^None}
+  v:=unescape(get(p,5))
+  ?get(p,1)!="Verified"{^Some(infer(v))}
+  ^Some(v)
+}
+/// "MARK from FROM, kept N days ago, expires in N days" for key, or ""
+.f/about(store:S,key:S)>S/io,fs{
+  ?store_bad(store)!=""{^""}
+  row:=find(rows(store),key)
+  ?row==""{^""}
+  ^said(get(str_split(row,"\t"),0),str_split(row,"\t"))
+}
+/// each key, with what about() says, the expired ones too. A damaged store gives one line that says so
+.f/list(store:S)>L[S]/io,fs{
+  bad:=store_bad(store)
+  ?bad!=""{^[str_concat("the store is damaged: ",bad)]}
+  out:=[]
+  %l~rows(store){?l!=""{out=push(out,said(get(str_split(l,"\t"),0),str_split(l,"\t")))}}
+  ^out
+}
+/// erases all that came from source:NAME, and all that was made from it, and from that..; the keys that went
+.f/erase_source(store:S,name:S)>L[S]/io,fs{
+  ?store_bad(store)!=""{^[]}
+  lines:=rows(store)
+  gone:=[]
+  more:=true
+  @more{
+    more=false
+    %l~lines{
+      ?l!=""{
+        p:=str_split(l,"\t")
+        k:=get(p,0)
+        ?has(gone,k)==false and from_any(get(p,2),name,gone){
+          gone=push(gone,k)
+          more=true
+        }
+      }
+    }
+  }
+  keep:=[]
+  %l~lines{?l!="" and has(gone,get(str_split(l,"\t"),0))==false{keep=push(keep,l)}}
+  text:=""
+  ?len(keep)>0{text=str_concat(str_join(keep,"\n"),"\n")}
+  w:=atomic(store,text)
+  ^gone
+}
+/// erases what expired; the keys that went
+.f/erase_expired(store:S)>L[S]/io,fs{
+  ?store_bad(store)!=""{^[]}
+  gone:=[]
+  keep:=[]
+  %l~rows(store){
+    ?l!=""{
+      p:=str_split(l,"\t")
+      ?expired(p){gone=push(gone,get(p,0))}:{keep=push(keep,l)}
+    }
+  }
+  text:=""
+  ?len(keep)>0{text=str_concat(str_join(keep,"\n"),"\n")}
+  w:=atomic(store,text)
+  ^gone
+}
+f/from_any(from:S,name:S,gone:L[S])>B{
+  %part~str_split(from,","){
+    ?part==str_concat("source:",name){^true}
+    ?str_find(part,"key:")==0 and has(gone,str_slice(part,4,str_len(part))){^true}
+  }
+  ^false
+}
+f/said(key:S,p:L[S])>S/io{
+  t:=now()
+  kept:=whole(get(p,3))
+  until:=whole(get(p,4))
+  s:=str_join([key,": ",get(p,1)," from ",get(p,2),", kept ",str_int((t-kept)/86400000)," days ago"],"")
+  ?until==0{^str_concat(s,", does not expire")}
+  ?until<=t{^str_concat(s,", expired: it does not come back")}
+  ^str_join([s,", expires in ",str_int((until-t+86399999)/86400000)," days"],"")
+}
+f/expired(p:L[S])>B/io{
+  ?len(p)<5{^true}
+  until:=whole(get(p,4))
+  ^until>0 and until<=now()
+}
+f/rows(store:S)>L[S]/io,fs{
+  ?sys.there(store)==false{^[]}
+  ^str_split(read_file(as_path(store)),"\n")
+}
+f/find(lines:L[S],key:S)>S{
+  %l~lines{?str_find(l,str_concat(key,"\t"))==0{^l}}
+  ^""
+}
+f/has(xs:L[S],x:S)>B{
+  %y~xs{?y==x{^true}}
+  ^false
+}
+f/escape(s:S)>S{^str_replace(str_replace(str_replace(s,"\\","\\\\"),"\n","\\n"),"\t","\\t")}
+f/unescape(s:S)>S{
+  out:=[]
+  i:=0
+  n:=str_len(s)
+  @i<n{
+    ch:=str_slice(s,i,i+1)
+    ?ch=="\\" and i+1<n{
+      nx:=str_slice(s,i+1,i+2)
+      ?nx=="n"{out=push(out,"\n")}:{?nx=="t"{out=push(out,"\t")}:{out=push(out,nx)}}
+      i=i+2
+    }:{
+      out=push(out,ch)
+      i=i+1
+    }
+  }
+  ^str_join(out,"")
+}
+f/whole(s:S)>I{
+  n:=0
+  #sys.int(s){Some(v)>{n=v} None>{n=0}}
+  ^n
+}

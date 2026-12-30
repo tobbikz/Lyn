@@ -1,0 +1,58 @@
+// expect: ok
+// limit: 60
+// #992: lyn assume lists each assume(..) with its reason and its place, and where its value goes, also into another module.
+// What is made of it is Inf: it is not Verified until a verifier of the program says so (lyn --check refuses it without one).
+// One with a check can be run with it: lyn assume --run stops when it is broken, and says which one and why.
+m/assume_one
+i/proc
+i/sys
+f/main()>U/io,fs{
+  lyn:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("lyn_assume_one")
+  k:=sys.mkdir(d)
+  %old~sys.names_in(d){g:=sys.unlink(sys.below(d,old))}
+  tax:=str_join(["m/tax\nf/report_name(s:Tn[S])>V[S,path]{\n  assert(str_contains(s,\"/\")==false and s!=\"\")\n  ^str_concat(\"",d,"/\",s)\n}\nf/rate_of(year:I)>I{\n  r:=assume(21)   // assume: the tax office keeps 21 for this year | check: r>=0 and r<=100\n  ^r\n}\nf/main()>U/io,fs{\n  rate:=rate_of(2026)\n  print(str_concat(\"rate \",str_int(rate)))\n  // assume: the folder name of the office does not change\n  name:=assume(\"office.txt\")\n  w:=write_file(report_name(name),\"x\")\n  limit:=assume(5000)\n  print(str_int(limit))\n}\n"],"")
+  file:=sys.join(d,"tax.lyn")
+  w:=write_file(file,tax)
+  bad:=0
+  got:=proc.run([lyn,"assume",file],[],"",30000)
+  %want~[str_concat(file,":7 in rate_of: assume(21)"),"  reason: the tax office keeps 21 for this year",str_join(["  check at run time: r>=0 and r<=100 (lyn assume --run ",file,")"],""),"  rate_of gives it back at line 8: who calls it gets an Inf","  it reaches print at line 12: what gets there is Inf, a guess",str_concat(file,":14 in main: assume(\"office.txt\")"),"  reason: the folder name of the office does not change","through the verifier report_name: Verified there for that use, because the program says so",str_concat(file,":16 in main: assume(5000)"),"  reason: none written: say it in a note, // assume: REASON","3 assumptions, 1 with a check, 1 without a reason"]{
+    ?str_contains(get(got,1),want)==false{bad=say(str_concat("missing ",want),get(got,1))}
+  }
+  ?get(got,0)!="1"{bad=say("one without a reason ends with 1",get(got,0))}
+  raw:=sys.join(d,"raw.lyn")
+  w=write_file(raw,"m/raw\nf/main()>U/io,fs{\n  name:=assume(\"office.txt\")   // assume: it is a good name\n  w:=write_file(name,\"x\")\n}\n")
+  c:=proc.run([lyn,"--check",raw],[],"",30000)
+  ?get(c,0)=="0" or str_contains(get(c,1),"E340")==false{bad=say("an assumption went to a path without a verifier",get(c,1))}
+  ok:=proc.run([lyn,"assume","--run",file],[],"",30000)
+  ?get(ok,0)!="0" or str_contains(get(ok,1),"rate 21")==false{bad=say("--run",get(ok,1))}
+  broken:=sys.join(d,"tax2.lyn")
+  w=write_file(broken,str_replace(str_replace(tax,"assume(21)","assume(210)"),"m/tax","m/tax2"))
+  b:=proc.run([lyn,"assume","--run",broken],[],"",30000)
+  ?get(b,0)=="0" or str_contains(get(b,1),str_join(["lyn assume: the assumption of ",broken,":7 is broken: the tax office keeps 21 for this year (check: r>=0 and r<=100)"],""))==false{bad=say("broken",get(b,1))}
+  plain:=proc.run([lyn,broken],[],"",30000)
+  ?get(plain,0)!="0" or str_contains(get(plain,1),"rate 210")==false{bad=say("plain run",get(plain,1))}
+  ?read_file(broken)!=str_replace(str_replace(tax,"assume(21)","assume(210)"),"m/tax","m/tax2"){bad=say("--run changed the file","")}
+  /// the value of an assumption in a module is followed into the caller
+  helper:=sys.join(d,"rates.lyn")
+  w=write_file(helper,"m/rates\n.f/tax()>I{\n  r:=assume(21)   // assume: the office keeps 21\n  ^r\n}\n")
+  app:=sys.join(d,"app.lyn")
+  w=write_file(app,"m/app\ni/rates\nf/main()>U/io{\n  rate:=rates.tax()\n  print(str_int(rate))\n}\n")
+  across:=get(proc.run([lyn,"assume",helper,app],[],"",30000),1)
+  ?str_contains(across,"gives it back")==false{bad=say("module follow",across)}
+  ?str_contains(across,app)==false or str_contains(across,"print")==false{bad=say("did not follow into the caller",across)}
+  only:=get(proc.run([lyn,"assume",app],[],"",30000),1)
+  ?str_contains(only,"assume(21)")==false{bad=say("listing the caller missed the module",only)}
+  ?str_contains(only,app)==false or str_contains(only,"print")==false{bad=say("listing the caller did not follow",only)}
+  empty:=sys.join(d,"empty.lyn")
+  w=write_file(empty,"m/empty\nf/main()>U/io{print(1)}\n")
+  ?str_contains(get(proc.run([lyn,"assume",empty],[],"",30000),1),"no assumptions")==false{bad=say("empty","")}
+  miss:=proc.run([lyn,"assume",sys.join(d,"no.lyn")],[],"",30000)
+  ?get(miss,0)=="0"{bad=say("missing file",get(miss,1))}
+  ?bad==0{print("ok")}
+  ?bad!=0{exit(1)}
+}
+f/say(what:S,got:S)>I/io{
+  print(str_join(["FAIL ",what,": ",got],""))
+  ^1
+}

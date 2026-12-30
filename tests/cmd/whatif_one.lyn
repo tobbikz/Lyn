@@ -1,0 +1,62 @@
+// expect: ok
+// limit: 90
+// #948: lyn whatif runs a program with one value changed and shows before and after for each result that moved: lines of the
+// output, files it would write, how it ends. Writing files, the network and processes are blocked in both runs by a filter
+// built in Lyn (std/confine.lyn). The program and its data do not change. A result that changes by itself is unstable.
+m/whatif_one
+i/proc
+i/sys
+f/main()>U/io,fs{
+  lyn:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("lyn_whatif_one")
+  k:=sys.mkdir(d)
+  %old~sys.names_in(d){?sys.is_dir(sys.below(d,old))==false{g:=sys.unlink(sys.below(d,old))}}
+  data:=sys.join(d,"data.txt")
+  report:=sys.join(d,"report.txt")
+  w:=write_file(data,"100\n")
+  w=write_file(report,"old report")
+  prog:=sys.join(d,"prices.lyn")
+  text:=str_join(["m/prices\ni/sys\ni/proc\nf/tax(sub:I,rate:I)>I{^sub*rate/100}\nf/main()>U/io,fs,net,ffi{\n  sub:=0\n  #sys.int(str_trim(read_file(\"",data,"\"))){Some(v)>{sub=v} None>{sub=0}}\n  rate:=21\n  t:=tax(sub,rate)\n  print(str_concat(\"subtotal \",str_int(sub)))\n  print(str_concat(\"tax \",str_int(t)))\n  print(str_concat(\"total \",str_int(sub+t)))\n  w:=write_file(\"",report,"\",str_concat(\"total \",str_int(sub+t)))\n  r:=proc.run([\"/usr/bin/touch\",\"",d,"/made\"],[],\"\",2000)\n  print(str_concat(\"unlink \",str_int(ffi_call(ffi_sym(0,\"unlink\"),[\"",data,"\"]))))\n  print(str_concat(\"ioctl \",str_int(ffi_call(ffi_sym(0,\"ioctl\"),[1,21523,0]))))\n  print(str_concat(\"tgkill \",str_int(ffi_call(ffi_sym(0,\"syscall\"),[234,ffi_call(ffi_sym(0,\"getpid\"),[]),ffi_call(ffi_sym(0,\"getpid\"),[]),0]))))\n  s:=http_get(\"http://127.0.0.1:9/\")\n}\n"],"")
+  w=write_file(prog,text)
+  bad:=0
+  got:=proc.run([lyn,"whatif",prog,"rate=25"],[],"",60000)
+  %want~[str_concat(prog,":8: rate := 21  ->  25"),"moved: line 2 of the output: before tax 21 / after tax 25","moved: line 3 of the output: before total 121 / after total 125",str_join(["moved: ",report,": before total 121 / after total 125"],""),"results moved","neither run wrote, sent or started anything"]{
+    ?str_contains(get(got,1),want)==false{bad=say(str_concat("missing ",want),get(got,1))}
+  }
+  ?str_contains(get(got,1),"line 1 of the output"){bad=say("subtotal did not move",get(got,1))}
+  ?read_file(report)!="old report" or sys.there(sys.join(d,"made")) or read_file(data)!="100\n" or read_file(prog)!=text{bad=say("something changed",get(got,1))}
+  no:=proc.run([lyn,"whatif",prog,"rate=\"x\""],[],"",60000)
+  ?get(no,0)!="1" or str_contains(get(no,1),"whatif: \"x\" does not fit where 21 is")==false{bad=say("does not fit",get(no,1))}
+  none:=proc.run([lyn,"whatif",prog,"nothere=1"],[],"",60000)
+  ?get(none,0)!="1" or str_contains(get(none,1),"gives nothere a value with nothere:=")==false{bad=say("not there",get(none,1))}
+  two:=sys.join(d,"two.lyn")
+  w=write_file(two,"m/two\nf/a()>I{\n  n:=1\n  ^n\n}\nf/main()>U/io{\n  n:=2\n  print(str_int(n+a()))\n}\n")
+  q:=proc.run([lyn,"whatif",two,"n=5"],[],"",60000)
+  ?get(q,0)!="2" or str_contains(get(q,1),"question: which one? n is given a value in a.n (line 3), main.n (line 7)")==false{bad=say("two places",get(q,1))}
+  q2:=get(proc.run([lyn,"whatif",two,"a.n=5"],[],"",60000),1)
+  ?str_contains(q2,"moved: line 1 of the output: before 3 / after 7")==false{bad=say("FN.NAME",q2)}
+  /// a clock in the output is unstable, not moved
+  clock:=sys.join(d,"clock.lyn")
+  w=write_file(clock,"m/clock\nf/main()>U/io{\n  n:=1\n  print(str_int(n))\n  print(str_int(now_ms()))\n}\n")
+  ck:=get(proc.run([lyn,"whatif",clock,"n=2"],[],"",60000),1)
+  ?str_contains(ck,"unstable:")==false{bad=say("clock should be unstable",ck)}
+  ?str_contains(ck,"moved: line 2 of the output")==true{bad=say("clock was called moved",ck)}
+  late:=proc.run([lyn,"whatif","--ms","1",prog,"rate=25"],[],"",60000)
+  ?get(late,0)=="0" or str_contains(get(late,1),"went past")==false{bad=say("timeout",get(late,1))}
+  /// the filter itself: allow list, inherited fd, fail closed is exit 125 when the kernel refuses
+  held:=sys.join(d,"held.txt")
+  w=write_file(held,"keep\n")
+  probe:=sys.join(d,"probe.lyn")
+  w=write_file(probe,str_join(["m/probe\ni/confine\nf/main()>U/io,fs,ffi{\n  fd:=ffi_call(ffi_sym(0,\"open\"),[\"",held,"\",1])\n  h:=confine.hold()\n  print(str_concat(\"get \",str_int(ffi_call(ffi_sym(0,\"prctl\"),[21,0,0,0,0]))))\n  print(str_concat(\"unlink \",str_int(ffi_call(ffi_sym(0,\"unlink\"),[\"",held,"\"]))))\n  print(str_concat(\"socket \",str_int(ffi_call(ffi_sym(0,\"socket\"),[2,1,0]))))\n  print(str_concat(\"ioctl \",str_int(ffi_call(ffi_sym(0,\"ioctl\"),[1,21523,0]))))\n  print(str_concat(\"tgkill \",str_int(ffi_call(ffi_sym(0,\"syscall\"),[234,ffi_call(ffi_sym(0,\"getpid\"),[]),ffi_call(ffi_sym(0,\"getpid\"),[]),0]))))\n  print(str_concat(\"queue \",str_int(ffi_call(ffi_sym(0,\"syscall\"),[129,ffi_call(ffi_sym(0,\"getpid\"),[]),0,0]))))\n  print(str_concat(\"pidfd \",str_int(ffi_call(ffi_sym(0,\"syscall\"),[424,0-1,0,0,0]))))\n  print(str_concat(\"fchmodat2 \",str_int(ffi_call(ffi_sym(0,\"syscall\"),[452,0-100,\"",held,"\",384,0]))))\n  print(str_concat(\"file_setattr \",str_int(ffi_call(ffi_sym(0,\"syscall\"),[469,0-100,\"",held,"\",0,0,0]))))\n  print(str_concat(\"openw \",str_int(ffi_call(ffi_sym(0,\"open\"),[\"",held,"\",1]))))\n  buf:=ffi_mem(4)\n  print(str_concat(\"inherit \",str_int(ffi_call(ffi_sym(0,\"write\"),[fd,buf,1]))))\n  r:=ffi_free(buf)\n}\n"],""))
+  pr:=get(proc.run([lyn,probe],[],"",10000),1)
+  %want~["get 2","unlink -1","socket -1","ioctl -1","tgkill -1","queue -1","pidfd -1","fchmodat2 -1","file_setattr -1","openw -1","inherit -1"]{
+    ?str_contains(pr,want)==false{bad=say(str_concat("confine: ",want),pr)}
+  }
+  ?read_file(held)!="keep\n"{bad=say("inherited fd wrote",read_file(held))}
+  ?bad==0{print("ok")}
+  ?bad!=0{exit(1)}
+}
+f/say(what:S,got:S)>I/io{
+  print(str_join(["FAIL ",what,": ",got],""))
+  ^1
+}

@@ -1,0 +1,176 @@
+m/undo
+i/sys
+/// An action that can be undone, step by step (docs/UNDO.md, lyn undo). The journal is a folder: before each step it keeps what
+/// was there, including the permissions of the file, so that when the action fails half way, `undo.back` or `lyn undo back JOURNAL`
+/// puts each file back and says what stayed. A crash during back leaves the journal; the next back continues. A step that has no
+/// undo is undo.none: it only goes on when a person approved it before, and that approval says that it has no undo.
+///
+///   j:="/tmp/job"
+///   #undo.start(j){Err(e)>{print(e) exit(1)} Ok(s)>{s=s}}
+///   w:=undo.write(j,"out/a.txt","new")
+///   ?undo.none(j,"send the invoice"){r:=send()}
+///   k:=undo.done(j)
+
+f/as_path(p:Tn[S])>V[S,path]{
+  assert(p!="" and str_contains(p,"\n")==false and str_contains(p,"\t")==false)
+  ^p
+}
+f/chmod_of(path:S,mode:I)>I/io,ffi{^ffi_call(ffi_sym(0,"chmod"),[path,mode])}
+f/atomic(path:S,text:S)>B/io,fs{
+  tmp:=str_join([path,".tmp-",str_int(sys.pid())],"")
+  w:=write_file(as_path(tmp),text)
+  ?sys.rename(tmp,path)==false{
+    g:=sys.unlink(tmp)
+    ^false
+  }
+  ^true
+}
+/// a new action: Err when the journal has one that did not end (lyn undo back first)
+.f/start(j:S)>Result[S,S]/io,fs{
+  k:=sys.mkdir(j)
+  ?sys.there(j)==false{^Err(str_concat("undo: the journal cannot be made: ",j))}
+  ?len(steps(j))>0{^Err(str_join(["undo: ",j," has an action that did not end: lyn undo back ",j," first"],""))}
+  ^Ok(j)
+}
+/// write text to path, after the journal keeps what path had, and its permissions
+.f/write(j:S,path:S,text:S)>S/io,fs{
+  n:=keep(j,"write",path)
+  ^write_file(as_path(path),text)
+}
+/// erase path, after the journal keeps what it had
+.f/erase(j:S,path:S)>B/io,fs{
+  n:=keep(j,"erase",path)
+  ^sys.unlink(path)
+}
+/// a step without undo: true when a person approved what (lyn undo approve), and then the journal says that it stays;
+/// false, and nothing is done, when nobody did
+.f/none(j:S,what:S)>B/io,fs{
+  by:=approved_by(j,what)
+  ?by==""{
+    r:=sys.say(str_join(["undo: no undo: ",what,": a person approves it before it runs (lyn undo approve ",j," \"",what,"\" --by NAME)"],""))
+    ^false
+  }
+  n:=add(j,str_join(["none",what,by],"\t"))
+  ^true
+}
+/// the action ended well: the journal is empty again
+.f/done(j:S)>I/io,fs{
+  n:=len(steps(j))
+  i:=1
+  @i<=n{
+    before:=sys.join(j,str_concat(str_int(i),".before"))
+    modef:=sys.join(j,str_concat(str_int(i),".mode"))
+    ?sys.there(before){gone:=sys.unlink(before)}
+    ?sys.there(modef){gone2:=sys.unlink(modef)}
+    i=i+1
+  }
+  w:=atomic(sys.join(j,"steps"),"")
+  rolling:=sys.join(j,"rolling")
+  ?sys.there(rolling){g:=sys.unlink(rolling)}
+  ^n
+}
+/// each step back, the last first: "undone: .." or "stayed: ..". A crash leaves the journal; calling back again continues
+.f/back(j:S)>L[S]/io,fs{
+  out:=[]
+  roll:=sys.join(j,"rolling")
+  ?sys.there(roll)==false{w:=write_file(as_path(roll),"1")}
+  ss:=steps(j)
+  i:=len(ss)-1
+  @i>=0{
+    p:=str_split(get(ss,i),"\t")
+    kind:=""
+    ?len(p)>1{kind=get(p,1)}
+    ?kind=="none"{
+      by:=""
+      what:=""
+      ?len(p)>2{what=get(p,2)}
+      ?len(p)>3{by=get(p,3)}
+      out=push(out,str_join(["stayed: ",what," (no undo; approved by ",by,")"],""))
+    }:{
+      path:=""
+      had:="0"
+      ?len(p)>2{path=kept_path(get(p,2))}
+      ?len(p)>3{had=get(p,3)}
+      before:=sys.join(j,str_concat(str_int(i+1),".before"))
+      modef:=sys.join(j,str_concat(str_int(i+1),".mode"))
+      ?had=="1"{
+        text:=""
+        ?sys.there(before){text=read_file(as_path(before))}
+        w:=write_file(as_path(path),text)
+        ?sys.there(modef){
+          m:=0
+          #sys.int(str_trim(read_file(as_path(modef)))){Some(v)>{m=v} None>{m=0}}
+          ?m>0{c:=chmod_of(path,m)}
+        }
+        out=push(out,str_join(["undone: ",kind," ",path,": it has what it had before"],""))
+      }:{
+        ?sys.there(path){g:=sys.unlink(path)}
+        out=push(out,str_join(["undone: ",kind," ",path,": it was not there, and it is not now"],""))
+      }
+    }
+    left:=[]
+    k:=0
+    @k<i{
+      left=push(left,get(ss,k))
+      k=k+1
+    }
+    text:=""
+    ?len(left)>0{text=str_concat(str_join(left,"\n"),"\n")}
+    w:=atomic(sys.join(j,"steps"),text)
+    i=i-1
+  }
+  n:=done(j)
+  ^out
+}
+/// the steps of the journal: "n\tkind\tpath or what\t1 when it was there, or who approved"
+.f/steps(j:S)>L[S]/io,fs{
+  f:=sys.join(j,"steps")
+  ?sys.there(f)==false{^[]}
+  out:=[]
+  %l~str_split(read_file(as_path(f)),"\n"){?l!=""{out=push(out,l)}}
+  ^out
+}
+/// who approved what, or ""
+.f/approved_by(j:S,what:S)>S/io,fs{
+  f:=sys.join(j,"approved")
+  ?sys.there(f)==false{^""}
+  %l~str_split(read_file(as_path(f)),"\n"){
+    p:=str_split(l,"\t")
+    ?len(p)>=2 and get(p,0)==what{^get(p,1)}
+  }
+  ^""
+}
+/// a person approves what, that has no undo: the approval says so
+.f/approve(j:S,what:S,by:S)>I/io,fs{
+  k:=sys.mkdir(j)
+  f:=sys.join(j,"approved")
+  old:=""
+  ?sys.there(f){old=read_file(as_path(f))}
+  w:=atomic(f,str_join([old,str_join([what,by,str_int(now_ms()),"no undo"],"\t"),"\n"],""))
+  ^0
+}
+f/keep(j:S,kind:S,path:S)>I/io,fs{
+  n:=len(steps(j))+1
+  had:="0"
+  ?sys.there(path){
+    had="1"
+    w:=write_file(as_path(sys.join(j,str_concat(str_int(n),".before"))),read_file(as_path(path)))
+    mode:=get(sys.look(path,false),3)
+    m:=write_file(as_path(sys.join(j,str_concat(str_int(n),".mode"))),str_concat(str_int(mode),"\n"))
+  }
+  ^add(j,str_join([str_int(n),kind,path,had],"\t"))
+}
+f/add(j:S,step:S)>I/io,fs{
+  f:=sys.join(j,"steps")
+  old:=""
+  ?sys.there(f){old=read_file(as_path(f))}
+  line:=step
+  ?str_find(step,"none\t")==0{line=str_join([str_int(len(steps(j))+1),step],"\t")}
+  w:=atomic(f,str_join([old,line,"\n"],""))
+  ^0
+}
+/// a path that the journal kept: the program wrote it there before, as the path of a step
+f/kept_path(p:Tn[S])>V[S,path]{
+  assert(p!="" and str_contains(p,"\n")==false and str_contains(p,"\t")==false)
+  ^p
+}

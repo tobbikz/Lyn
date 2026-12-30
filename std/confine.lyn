@@ -1,0 +1,156 @@
+m/confine
+i/sys
+/// A process that may read and print, and may not write files, use the network, or start another process (docs/WHATIF.md).
+/// The filter is an allow list of Linux x86-64 system calls, built here and given to the kernel with prctl. A call that is
+/// not on the list gets EPERM. open and openat may only read. clone may only make a thread of this process. ioctl is refused.
+/// Inherited descriptors that are files on disk and were open to write are opened again to read only, or closed. A memfd stays.
+/// Numbers of the calls: /usr/include/asm/unistd_64.h. If the kernel does not take the filter, hold ends the process with 125.
+
+f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
+f/ci(n:S,a:L)>I/io,ffi{^ffi_int(ffi_sym(0,n),a)}
+
+/// BPF: ld [k], jeq k, jset k, ret k. jt and jf are jumps from the next instruction
+f/ins(code:I,jt:I,jf:I,k:I)>L[I]{^[code,jt,jf,k]}
+
+/// the calls that a program of Lyn needs after it has started: reading, memory, time, its own process. Not write of a file,
+/// not a socket, not another process. ioctl is not here
+f/allowed()>L[I]{
+  ^[0,1,3,4,5,6,7,8,9,10,11,12,13,14,15,17,19,20,21,24,25,26,27,28,32,33,35,39,60,63,72,78,79,89,96,97,98,99,100,102,104,107,108,110,127,128,130,131,157,158,186,201,202,204,217,218,219,221,228,229,230,231,262,267,269,270,271,273,274,302,309,318,319,332,334,436,439]
+}
+
+f/has_nr(xs:L[I],n:I)>B{
+  %x~xs{?x==n{^true}}
+  ^false
+}
+
+/// sock_filter of 8 bytes: code, jt, jf, k
+f/put_ins(at:I,i:I,row:L[I])>I/io{
+  p:=at+i*8
+  r:=ffi_put(p,0,2,get(row,0))
+  r=ffi_put(p,2,1,get(row,1))
+  r=ffi_put(p,3,1,get(row,2))
+  r=ffi_put(p,4,4,get(row,3))
+  ^0
+}
+
+/// the filter: only x86-64, no x32, open and openat only to read, clone only a thread, then the allow list
+.f/filter()>L{
+  allow:=2147418112
+  errno:=327681
+  kill:=0-2147483648
+  arch:=3221225534
+  rows:=[]
+  rows=push(rows,ins(32,0,0,4))
+  rows=push(rows,ins(21,1,0,arch))
+  rows=push(rows,ins(6,0,0,kill))
+  rows=push(rows,ins(32,0,0,0))
+  rows=push(rows,ins(53,0,1,1073741824))
+  rows=push(rows,ins(6,0,0,kill))
+  /// open: flags in args[1], offset 24. write, create, truncate, append, tmpfile
+  bits:=1+2+64+512+1024+4259840
+  rows=push(rows,ins(32,0,0,0))
+  rows=push(rows,ins(21,0,4,2))
+  rows=push(rows,ins(32,0,0,24))
+  rows=push(rows,ins(69,0,1,bits))
+  rows=push(rows,ins(6,0,0,errno))
+  rows=push(rows,ins(6,0,0,allow))
+  /// openat: flags in args[2], offset 32
+  rows=push(rows,ins(32,0,0,0))
+  rows=push(rows,ins(21,0,4,257))
+  rows=push(rows,ins(32,0,0,32))
+  rows=push(rows,ins(69,0,1,bits))
+  rows=push(rows,ins(6,0,0,errno))
+  rows=push(rows,ins(6,0,0,allow))
+  /// clone: CLONE_THREAD is 65536
+  rows=push(rows,ins(32,0,0,0))
+  rows=push(rows,ins(21,0,4,56))
+  rows=push(rows,ins(32,0,0,16))
+  rows=push(rows,ins(69,1,0,65536))
+  rows=push(rows,ins(6,0,0,errno))
+  rows=push(rows,ins(6,0,0,allow))
+  %n~allowed(){
+    rows=push(rows,ins(32,0,0,0))
+    rows=push(rows,ins(21,0,1,n))
+    rows=push(rows,ins(6,0,0,allow))
+  }
+  rows=push(rows,ins(6,0,0,errno))
+  ^rows
+}
+
+/// a descriptor that is a file on disk, open to write: open it again to read, or close it. A memfd stays
+f/tame_fds()>I/io{
+  fd:=3
+  @fd<1024{
+    b:=ffi_mem(256)
+    k:=ci("fstat",[fd,b])
+    ?k==0{
+      m:=ffi_get(b,24,4)
+      ?m<0{m=m+4294967296}
+      kind:=m/4096
+      ?kind==8{
+        flags:=ci("fcntl",[fd,3,0])
+        acc:=flags-flags/4*4
+        ?acc!=0{
+          path:=str_concat("/proc/self/fd/",str_int(fd))
+          buf:=ffi_mem(4100)
+          n:=c("readlink",[path,buf,4096])
+          memfd:=false
+          ?n>0{
+            r:=ffi_put(buf,n,1,0)
+            name:=ffi_str(buf)
+            ?str_find(name,"/memfd:")==0 or str_find(name,"memfd:")==0{memfd=true}
+          }
+          ?memfd==false{
+            neu:=ci("open",[path,0])
+            ?neu>=0{
+              ?neu!=fd{
+                d:=ci("dup2",[neu,fd])
+                c2:=ci("close",[neu])
+              }
+            }:{c3:=ci("close",[fd])}
+          }
+          freed:=ffi_free(buf)
+        }
+      }
+    }
+    gone:=ffi_free(b)
+    fd=fd+1
+  }
+  ^0
+}
+
+/// install the filter. 0 when it holds; otherwise the process ends with 125
+.f/hold()>I/io,ffi{
+  t:=tame_fds()
+  rows:=filter()
+  n:=len(rows)
+  prog:=ffi_mem(n*8)
+  i:=0
+  @i<n{
+    p:=put_ins(prog,i,get(rows,i))
+    i=i+1
+  }
+  pack:=ffi_mem(16)
+  r:=ffi_put(pack,0,2,n)
+  r=ffi_put(pack,8,8,prog)
+  np:=c("prctl",[38,1,0,0,0])
+  ?np!=0{
+    e:=sys.say("confine: the kernel refused no_new_privs: nothing runs")
+    exit(125)
+  }
+  sc:=c("prctl",[22,2,pack,0,0])
+  ?sc!=0{
+    sc=c("syscall",[317,1,0,pack])
+  }
+  ?sc!=0{
+    e:=sys.say("confine: the kernel refused the filter: nothing runs")
+    exit(125)
+  }
+  ^0
+}
+
+/// true when a write of a file is refused: used by the tests
+.f/held()>B/io,ffi{
+  fd:=ci("open",["/tmp/lyn_confine_probe_should_not_exist",577,384])
+  ^fd<0
+}

@@ -1,0 +1,62 @@
+m/whatif
+i/sys
+i/source
+i/confine
+/// What a program calls in a run of lyn whatif (docs/WHATIF.md) instead of write_file and http_get: it does not write nor send,
+/// and says in one line of the output what would have been written, all of it, so that the two runs can be compared. The
+/// rest that acts is refused by the kernel: confine.hold() is the first thing of the watched copy's main.
+
+.f/mark()>S{^"\x1elyn-whatif\t"}
+f/said(kind:S,at:S,what:S,text:S)>I/io{
+  t:=str_replace(str_replace(str_replace(text,"\\","\\\\"),"\n","\\n"),"\t","\\t")
+  r:=sys.put(str_join(["\n",mark(),kind,"\t",at,"\t",what,"\t",t,"\n"],""))
+  ^0
+}
+.f/s_write_file(at:S,p:S,s:S)>S/io,fs{
+  r:=said("write",at,p,s)
+  ^""
+}
+.f/s_http_get(at:S,url:S)>S/io,net{
+  r:=said("network",at,url,"")
+  ^""
+}
+/// the copy that runs: write_file and http_get only say what they would do, and main begins with confine.hold()
+.f/watched(text:S,main:B)>S{
+  t:=source.swap(text,["write_file","http_get"],"whatif.s_",true)
+  t=source.with_effects(t,["io","fs","ffi"])
+  t=source.taking(t,"whatif")
+  ?main==false{^t}
+  t=source.taking(t,"confine")
+  ^held(t)
+}
+/// confine.hold() as the first statement of main
+f/held(text:S)>S{
+  fns:=source.functions(text)
+  f:=source.find(fns,"main")
+  ?f==""{^text}
+  lines:=str_split(text,"\n")
+  first:=source.fn_first(f)
+  last:=source.fn_last(f)
+  i:=0
+  done:=false
+  out:=[]
+  @i<len(lines){
+    raw:=get(lines,i)
+    ?done==false and i>=first-1 and i<last{
+      cl:=source.code(raw)
+      b:=str_find(cl,"{")
+      ?b>=0{
+        rest:=str_trim(str_slice(raw,b+1,str_len(raw)))
+        ?rest==""{
+          out=push(out,raw)
+          out=push(out,"  _cf:=confine.hold()")
+        }:{
+          out=push(out,str_join([str_slice(raw,0,b+1)," _cf:=confine.hold() ",str_slice(raw,b+1,str_len(raw))],""))
+        }
+        done=true
+      }:{out=push(out,raw)}
+    }:{out=push(out,raw)}
+    i=i+1
+  }
+  ^str_join(out,"\n")
+}
