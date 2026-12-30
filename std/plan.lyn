@@ -6,18 +6,50 @@ i/sys
 ///   filled := reader(doc)          // the caller supplies a reader with no effects
 ///   done := plan.fill(p, filled)   // fills slots; never adds, removes or reorders steps
 /// The planner takes a Plan whose body is V[S,program]. A Tn text is E340.
-/// --check does not track effects of a Fn parameter. A reader with effects is refused
-/// when a function with no effects calls it (E311).
+/// plan.why says why a plan text is not a plan. The action word of each step is a literal.
 
 r/Plan{body:V[S,program]}
 r/Filled{values:L[S]}
 
+/// why a plan text is not a plan, or "" when it is
+.f/why(text:S)>S{
+  t:=str_replace(text,"\r","")
+  ?str_len(t)==0{^"the plan is empty"}
+  ?str_len(t)>=8000{^"the plan is too long"}
+  names:=[]
+  steps:=0
+  %l~str_split(t,"\n"){
+    line:=str_trim(l)
+    ?line!="" and str_find(line,"#")!=0{
+      ?is_decl(line){
+        bad:=decl_why(line)
+        ?bad!=""{^bad}
+        nm:=get(words(line),1)
+        ?has(names,nm){^str_concat("duplicate declaration ",nm)}
+        names=push(names,nm)
+      }:{
+        bad:=step_why(line)
+        ?bad!=""{^bad}
+        steps=steps+1
+      }
+    }
+  }
+  ?steps==0{^"the plan has no step"}
+  %l~lines_of(t){
+    ?is_step(l){
+      miss:=undeclared(l,names)
+      ?miss!=""{^miss}
+    }
+  }
+  ^""
+}
 /// a trusted plan. The argument must already be a V[S,program] or a literal the checker accepts as one
 .f/of(text:V[S,program])>Plan{
-  assert(text!="")
+  bad:=why(text)
+  ?bad!=""{^Plan{body:""}}
   ^Plan{body:text}
 }
-/// slot values the reader produced: each item is name=value
+/// slot values the reader produced: each item is name=value. Duplicate names are refused at fill
 .f/filled(values:L[S])>Filled{^Filled{values:values}}
 .f/value(f:Filled,name:S)>S{
   %row~f.values{
@@ -25,6 +57,22 @@ r/Filled{values:L[S]}
     ?k>0 and str_slice(row,0,k)==name{^str_slice(row,k+1,str_len(row))}
   }
   ^""
+}
+f/dup_value(f:Filled)>S{
+  seen:=[]
+  %row~f.values{
+    k:=str_find(row,"=")
+    ?k>0{
+      nm:=str_slice(row,0,k)
+      ?has(seen,nm){^nm}
+      seen=push(seen,nm)
+    }
+  }
+  ^""
+}
+f/has(xs:L[S],x:S)>B{
+  %y~xs{?y==x{^true}}
+  ^false
 }
 f/lines_of(body:S)>L[S]{
   out:=[]
@@ -42,6 +90,69 @@ f/words(s:S)>L[S]{
   out:=[]
   %w~str_split(s," "){?w!=""{out=push(out,w)}}
   ^out
+}
+f/ident(s:S)>B{
+  ?s==""{^false}
+  ?str_contains("abcdefghijklmnopqrstuvwxyz",str_slice(s,0,1))==false{^false}
+  i:=0
+  @i<str_len(s){
+    ?str_contains("abcdefghijklmnopqrstuvwxyz0123456789_",str_slice(s,i,i+1))==false{^false}
+    i=i+1
+  }
+  ^true
+}
+f/decl_why(line:S)>S{
+  p:=words(line)
+  ?len(p)<2{^"a declaration is missing a name"}
+  ?ident(get(p,1))==false{^"a declaration name is not a name"}
+  kind:=get(p,0)
+  ?kind=="int"{
+    ?len(p)!=4{^"an int declaration is int NAME LOW HIGH"}
+    #sys.int(get(p,2)){Some(v)>{v=v} None>{^"an int bound is not a number"}}
+    #sys.int(get(p,3)){Some(v)>{v=v} None>{^"an int bound is not a number"}}
+    ^""
+  }
+  ?kind=="one"{
+    ?len(p)<3{^"a one declaration needs a choice"}
+    i:=2
+    @i<len(p){
+      c:=get(p,i)
+      ?str_contains(c,"{") or str_contains(c,"}"){^"a choice cannot hold a brace"}
+      ?str_contains(c," "){^"a choice cannot hold a space"}
+      ?token(c)==false{^"a choice is not a token"}
+      ?c==""{^"a choice cannot be empty"}
+      i=i+1
+    }
+    ^""
+  }
+  ?kind=="value"{
+    ?len(p)!=2{^"a value declaration is value NAME"}
+    ^""
+  }
+  ^"a declaration is int, one or value"
+}
+f/step_why(line:S)>S{
+  p:=words(line)
+  ?len(p)==0{^"a step is empty"}
+  act:=get(p,0)
+  ?str_find(act,"{")==0{^"the action word of a step must be a literal"}
+  ?ident(act)==false{^"the action word of a step must be a literal"}
+  ^""
+}
+f/undeclared(step:S,names:L[S])>S{
+  out:=step
+  guard:=0
+  @str_contains(out,"{") and guard<32{
+    guard=guard+1
+    a:=str_find(out,"{")
+    b:=str_find(out,"}")
+    ?b<a{^"a slot is not closed"}
+    name:=str_slice(out,a+1,b)
+    ?has(names,name)==false{^str_concat("undeclared slot ",name)}
+    out=str_join([str_slice(out,0,a),"x",str_slice(out,b+1,str_len(out))], "")
+  }
+  ?str_contains(out,"{"){^"a slot is not closed"}
+  ^""
 }
 f/slot_kind(body:S,name:S)>S{
   %l~lines_of(body){
@@ -106,6 +217,10 @@ f/subst(step:S,filled:Filled,body:S)>Result[S,S]{
 }
 /// fill every slot of every step. The list of steps stays the same length and order.
 .f/fill(p:Plan,filled:Filled)>Result[L[S],S]{
+  bad:=why(p.body)
+  ?bad!=""{^Err(bad)}
+  dup:=dup_value(filled)
+  ?dup!=""{^Err(str_concat("duplicate value ",dup))}
   body:=p.body
   out:=[]
   steps:=0

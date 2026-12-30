@@ -16,9 +16,11 @@ lyn shrink FILE [TEST...]        # effects that the tests did not use, by functi
 lyn forget PROGRAM SOURCE VALUE  # copies and totals computed from SOURCE, and what it cannot see; erases and computes again with --yes (docs/FORGET.md)
 lyn vote FILE...                 # each vote.* (std/vote.lyn): sources and margin written, the same source twice (docs/VOTE.md)
 lyn cost FILE                    # known, guessed and unknown, before the run (docs/COST.md)
-lyn map FILE                     # a skyline from a real lyn prof run (docs/MAP.md)
+lyn map FILE                     # a skyline from a real lyn prof run; options only before FILE (docs/MAP.md)
 lyn face CODE                    # the user text and the repair text, one code (docs/FACE.md)
+lyn face --run [--log FILE] FILE # both faces of a real error; --log keeps repair out of the user text
 lyn plan PLAN DOCUMENT           # fill slots of a trusted plan; the document does not choose a step (docs/PLAN.md)
+lyn plan --check FILE            # lyn --check, then refuse an impure reader and plan.fill in main
 lyn update SOURCE SHA256 [PREFIX] # update an installed Lyn from a seed release; sha256 of the raw bytes
 lyn uninstall [PREFIX]           # remove a Lyn install; other files in the prefix stay
 lyn qa -k 553 -t 5 -j 2 tests    # filter by path text, seconds per run, jobs

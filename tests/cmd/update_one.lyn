@@ -1,7 +1,7 @@
-// expect: update refuse: 5 cases, 0 wrong
-// expect: uninstall: 5 cases, 0 wrong
+// expect: update refuse: 8 cases, 0 wrong
+// expect: uninstall: 6 cases, 0 wrong
 // limit: 30
-// #809: lyn update refuses bytes that do not match and a file that is not a seed. Staging does not delete an unrelated folder. lyn uninstall removes only a real Lyn.
+// #809: lyn update refuses bytes that do not match and a file that is not a seed. Staging does not delete an unrelated folder. lyn uninstall removes only a real Lyn. Userinfo, extra args and a symlink at lib/lyn are refused. A relative bin/lyn is resolved before the tree is removed.
 m/update_one
 i/proc
 i/sys
@@ -54,6 +54,20 @@ f/main()>U/io,fs,ffi{
   miss:=proc.run([lyn,"update"],[],"",3000)
   up_n=up_n+1
   ?get(miss,0)=="0"{up_bad=up_bad+1}
+  info:=proc.run([lyn,"update","http://127.0.0.1:1@evil.com/lyn",sum,prefix],[],"",5000)
+  up_n=up_n+1
+  ?get(info,0)=="0" or str_contains(get(info,1),"userinfo")==false{up_bad=up_bad+1}
+  extraa:=proc.run([lyn,"update",file,sum,prefix,"extra"],[],"",3000)
+  up_n=up_n+1
+  ?get(extraa,0)=="0"{up_bad=up_bad+1}
+  slpre:=sys.join(d,"slpre")
+  made=sys.mkdirs(sys.join(slpre,"lib"))
+  made=sys.mkdirs(sys.join(d,"slhome/src"))
+  w=write_file(sys.join(d,"slhome/src/lyn.txt"),"lyn\n")
+  slh:=ffi_int(ffi_sym(0,"symlink"),[sys.join(d,"slhome"),sys.join(slpre,"lib/lyn")])
+  slup:=proc.run([lyn,"update",file,sum,slpre],[],"",3000)
+  up_n=up_n+1
+  ?get(slup,0)=="0" or str_contains(get(slup,1),"symlink")==false{up_bad=up_bad+1}
   un_bad:=0
   un_n:=0
   gone:=proc.run([lyn,"uninstall",prefix],[],"",5000)
@@ -83,6 +97,17 @@ f/main()>U/io,fs,ffi{
   refused:=proc.run([lyn,"uninstall",linkp],[],"",3000)
   un_n=un_n+1
   ?get(refused,0)=="0" or str_contains(get(refused,1),"symlink")==false{un_bad=un_bad+1}
+  relp:=sys.join(d,"rel")
+  made=sys.mkdirs(sys.join(relp,"lib/lyn/src"))
+  made=sys.mkdirs(sys.join(relp,"lib/lyn/target/release"))
+  made=sys.mkdirs(sys.join(relp,"bin"))
+  w=write_file(sys.join(relp,"lib/lyn/src/lyn.txt"),"lyn\n")
+  w=write_file(sys.join(relp,"lib/lyn/target/release/lyn"),"bin\n")
+  rel:=ffi_int(ffi_sym(0,"symlink"),["../lib/lyn/target/release/lyn",sys.join(relp,"bin/lyn")])
+  relg:=proc.run([lyn,"uninstall",relp],[],"",5000)
+  un_n=un_n+1
+  ?get(relg,0)!="0" or sys.there(sys.join(relp,"lib/lyn"))==true{un_bad=un_bad+1}
+  ?sys.there(sys.join(relp,"bin/lyn"))==true{un_bad=un_bad+1}
   print(str_join(["update refuse: ",str_int(up_n)," cases, ",str_int(up_bad)," wrong"],""))
   print(str_join(["uninstall: ",str_int(un_n)," cases, ",str_int(un_bad)," wrong"],""))
   ?up_bad+un_bad!=0{exit(1)}

@@ -25,18 +25,25 @@ f/main()>U/io,fs,net,ffi{
     i=i+1
   }
   ?len(rest)<1{r=sys.fail("update: SOURCE SHA256 [PREFIX]")}
+  ?len(rest)>3{r=sys.fail("update: SOURCE SHA256 [PREFIX]")}
+  ?len(rest)>2 and prefix!=""{r=sys.fail("update: SOURCE SHA256 [PREFIX]")}
   source:=get(rest,0)
   want:=""
   ?len(rest)>1{want=str_lower(str_trim(get(rest,1)))}
   ?len(rest)>2 and prefix==""{prefix=get(rest,2)}
   ?prefix==""{prefix=here_prefix()}
   ?prefix==""{r=sys.fail("update: PREFIX")}
+  ?linked_home(prefix){r=sys.fail("update: lib/lyn is a symlink")}
   ?is_lyn(prefix)==false{r=sys.fail("update: not a Lyn install")}
   ?want==""{want=sidecar(source)}
   ?want=="" or hex64(want)==false{r=sys.fail("update: a sha256 of 64 hex digits")}
   d:=fresh_tmp()
   file:=sys.join(d,"release")
   ?is_url(source){
+    ?userinfo(source){
+      gone:=sys.remove_tree(d)
+      r=sys.fail("update: userinfo is not allowed")
+    }
     ?http_ok(source)==false{
       gone:=sys.remove_tree(d)
       r=sys.fail("update: plain http is only for loopback")
@@ -102,19 +109,31 @@ f/main()>U/io,fs,net,ffi{
   gone=sys.remove_tree(d)
   r=sys.line(str_concat("updated ",prefix))
 }
-f/fresh_tmp()>S/io{
+f/excl_dir(p:S)>B/io,ffi{
+  ?ffi_int(ffi_sym(0,"mkdir"),[p,448])!=0{^false}
+  ok:=ffi_call(ffi_sym(0,"chmod"),[p,448])
+  ^true
+}
+f/fresh_tmp()>S/io,ffi{
   d:=env_get("TMPDIR")
   ?d==""{d="/tmp"}
+  n:=0
   p:=sys.join(d,str_join(["lyn_upd_",str_int(sys.pid()),"_",str_int(now_ms())],""))
-  r:=sys.mkdirs(p)
+  @excl_dir(p)==false and n<8{
+    n=n+1
+    p=sys.join(d,str_join(["lyn_upd_",str_int(sys.pid()),"_",str_int(now_ms()),"_",str_int(n)],""))
+  }
   ^p
 }
-f/fresh_stage(prefix:S)>S/io{
+f/fresh_stage(prefix:S)>S/io,ffi{
   lib:=sys.join(prefix,"lib")
   ok:=sys.mkdirs(lib)
+  n:=0
   p:=sys.join(lib,str_join(["lyn-upd-",str_int(sys.pid()),"-",str_int(now_ms())],""))
-  ?sys.there(p){p=str_concat(p,"x")}
-  r:=sys.mkdirs(p)
+  @excl_dir(p)==false and n<8{
+    n=n+1
+    p=sys.join(lib,str_join(["lyn-upd-",str_int(sys.pid()),"-",str_int(now_ms()),"-",str_int(n)],""))
+  }
   ?sys.is_dir(p)==false{^""}
   ^p
 }
@@ -126,12 +145,27 @@ f/here_prefix()>S/io{
   ?k>0{^str_slice(me,0,k)}
   ^""
 }
+f/linked_home(prefix:S)>B/io{
+  ^get(sys.look(sys.join(prefix,"lib/lyn"),false),0)==3
+}
 f/is_lyn(prefix:S)>B/io{
   home:=sys.join(prefix,"lib/lyn")
+  ?linked_home(prefix){^false}
   ^sys.there(sys.join(home,"src/lyn.txt"))
 }
 f/is_url(s:S)>B{^str_find(s,"http://")==0 or str_find(s,"https://")==0}
+f/userinfo(s:S)>B{
+  rest:=s
+  ?str_find(s,"https://")==0{rest=str_slice(s,8,str_len(s))}
+  ?str_find(s,"http://")==0{rest=str_slice(s,7,str_len(s))}
+  cut:=str_len(rest)
+  slash:=str_find(rest,"/")
+  ?slash>=0 and slash<cut{cut=slash}
+  auth:=str_slice(rest,0,cut)
+  ^str_contains(auth,"@")
+}
 f/http_ok(s:S)>B{
+  ?userinfo(s){^false}
   ?str_find(s,"https://")==0{^true}
   ?str_find(s,"http://")!=0{^false}
   rest:=str_slice(s,7,str_len(s))
@@ -233,7 +267,6 @@ f/relink(prefix:S)>B/io,fs,ffi{
     ^true
   }
   ?ffi_int(ffi_sym(0,"symlink"),[target,tmp])!=0{^false}
-  gone=sys.unlink(link)
   ?sys.rename(tmp,link)==false{
     gone=sys.unlink(tmp)
     ^false

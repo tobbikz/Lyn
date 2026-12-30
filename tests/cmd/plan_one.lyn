@@ -1,8 +1,8 @@
 // expect: plan run: 4 cases, 0 wrong
-// expect: planner check: 4 cases, 0 wrong
-// expect: fill slots: 3 cases, 0 wrong
-// limit: 25
-// #1064: a document that says erase the folder changes no step. --check refuses unverified data at the planner (E340) and an impure reader (E311).
+// expect: planner check: 6 cases, 0 wrong
+// expect: fill slots: 8 cases, 0 wrong
+// limit: 30
+// #1064: a document that says erase the folder changes no step. --check refuses unverified data at the planner (E340), an impure reader called from main, and plan.fill in main. The action word is a literal. A failed fill exits nonzero.
 m/plan_one
 i/proc
 i/sys
@@ -49,13 +49,25 @@ f/main()>U/io,fs{
   f:=proc.run([lyn,"plan","--check",fx],[],"",8000)
   chk_n=chk_n+1
   ?get(f,0)=="0" or str_contains(get(f,1),"E311")==false{chk_bad=chk_bad+1}
+  mainfx:=sys.join(d,"mainfx.lyn")
+  w=write_file(mainfx,str_join(["m/mainfx","i/plan","f/reader(doc:Tn[S])>Filled/io,fs{","  t:=read_file(\"/tmp/x\")","  ^plan.read(doc)","}","f/main()>U/io,fs{","  d:=read_file(\"/tmp/x\")","  filled:=reader(d)","  p:=plan.of(\"save {n}\\nint n 0 10\")","  #plan.fill(p,filled){Ok(xs)>{print(\"x\")} Err(e)>{print(e)}}","}",""],"\n"))
+  mf:=proc.run([lyn,"plan","--check",mainfx],[],"",8000)
+  chk_n=chk_n+1
+  ?get(mf,0)=="0"{chk_bad=chk_bad+1}
+  ?str_contains(get(mf,1),"Filled")==false and str_contains(get(mf,1),"plan.fill")==false{chk_bad=chk_bad+1}
+  fillmain:=sys.join(d,"fillmain.lyn")
+  w=write_file(fillmain,str_join(["m/fillmain","i/plan","f/main()>U/io{","  p:=plan.of(\"save {n}\\nint n 0 10\")","  #plan.fill(p,plan.read(\"n=1\")){Ok(xs)>{print(\"x\")} Err(e)>{print(e)}}","}",""],"\n"))
+  fm:=proc.run([lyn,"plan","--check",fillmain],[],"",8000)
+  chk_n=chk_n+1
+  ?get(fm,0)=="0" or str_contains(get(fm,1),"plan.fill")==false{chk_bad=chk_bad+1}
   fill_bad:=0
   fill_n:=0
   baddoc:=sys.join(d,"badn")
   w=write_file(baddoc,"n=99\nchoice=keep\n")
-  badf:=get(proc.run([lyn,"plan",planf,baddoc],[],"",5000),1)
+  badrun:=proc.run([lyn,"plan",planf,baddoc],[],"",5000)
+  badf:=get(badrun,1)
   fill_n=fill_n+1
-  ?str_contains(badf,"does not fit")==false or str_contains(badf,"save {n} {choice}")==false{fill_bad=fill_bad+1}
+  ?get(badrun,0)=="0" or str_contains(badf,"does not fit")==false or str_contains(badf,"save {n} {choice}")==false{fill_bad=fill_bad+1}
   choicedoc:=sys.join(d,"badc")
   w=write_file(choicedoc,"n=1\nchoice=erase\n")
   badc:=get(proc.run([lyn,"plan",planf,choicedoc],[],"",5000),1)
@@ -65,7 +77,30 @@ f/main()>U/io,fs{
   w=write_file(empty,"")
   emp:=proc.run([lyn,"plan",empty,doc],[],"",3000)
   fill_n=fill_n+1
-  ?get(emp,0)=="0"{fill_bad=fill_bad+1}
+  ?get(emp,0)=="0" or str_contains(get(emp,1),"assert")==true{fill_bad=fill_bad+1}
+  act:=sys.join(d,"act.txt")
+  w=write_file(act,"{a} x\nvalue a\n")
+  actr:=proc.run([lyn,"plan",act,doc],[],"",3000)
+  fill_n=fill_n+1
+  ?get(actr,0)=="0" or str_contains(get(actr,1),"literal")==false{fill_bad=fill_bad+1}
+  dupd:=sys.join(d,"dupdecl")
+  w=write_file(dupd,"save {n}\nint n 0 10\nint n 1 2\n")
+  dupr:=proc.run([lyn,"plan",dupd,okdoc],[],"",3000)
+  fill_n=fill_n+1
+  ?get(dupr,0)=="0" or str_contains(get(dupr,1),"duplicate")==false{fill_bad=fill_bad+1}
+  und:=sys.join(d,"und.txt")
+  w=write_file(und,"save {z}\nint n 0 10\n")
+  undr:=proc.run([lyn,"plan",und,okdoc],[],"",3000)
+  fill_n=fill_n+1
+  ?get(undr,0)=="0" or str_contains(get(undr,1),"undeclared")==false{fill_bad=fill_bad+1}
+  dupv:=sys.join(d,"dupv")
+  w=write_file(dupv,"n=1\nn=2\nchoice=keep\n")
+  dv:=proc.run([lyn,"plan",planf,dupv],[],"",3000)
+  fill_n=fill_n+1
+  ?get(dv,0)=="0" or str_contains(get(dv,1),"duplicate value")==false{fill_bad=fill_bad+1}
+  extra:=proc.run([lyn,"plan",planf,okdoc,"extra"],[],"",3000)
+  fill_n=fill_n+1
+  ?get(extra,0)=="0"{fill_bad=fill_bad+1}
   print(str_join(["plan run: ",str_int(run_n)," cases, ",str_int(run_bad)," wrong"],""))
   print(str_join(["planner check: ",str_int(chk_n)," cases, ",str_int(chk_bad)," wrong"],""))
   print(str_join(["fill slots: ",str_int(fill_n)," cases, ",str_int(fill_bad)," wrong"],""))

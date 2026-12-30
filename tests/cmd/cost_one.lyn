@@ -1,8 +1,8 @@
 // expect: known programs: 8 cases, 0 wrong
-// expect: unknown reasons: 4 cases, 0 wrong
-// expect: estimate error published
-// limit: 30
-// #965: lyn cost says what it knows, what it guesses and what it cannot know. Eight programs count their own trips and bytes. Unknown loops name the line and the reason.
+// expect: unknown reasons: 11 cases, 0 wrong
+// expect: doc table: 12 rows, 0 wrong
+// limit: 45
+// #965: lyn cost says what it knows, what it guesses and what it cannot know. Loops count wherever they stand. Other modules, http_get and a function kept in a name are unknown. Work under ? is a guess. The test checks the table in docs/COST.md.
 m/cost_one
 i/proc
 i/sys
@@ -22,6 +22,12 @@ f/bytes_of(est:S)>I{
   ?t==""{t=field(est,"known: at least bytes ")}
   t=str_replace(t," bytes","")
   ^sys.int_or(t,0-1)
+}
+f/row_of(doc:S,name:S)>S{
+  %line~str_split(doc,"\n"){
+    ?str_find(str_trim(line),str_concat("| ",name))==0{^line}
+  }
+  ^""
 }
 f/main()>U/io,fs{
   lyn:=sys.full("/proc/self/exe")
@@ -94,10 +100,86 @@ f/main()>U/io,fs{
   ?str_contains(twice,"recursion")==true or trips_of(twice)!=4{unk_bad=unk_bad+1}
   miss:=proc.run([lyn,"cost",sys.join(d,"nope.lyn")],[],"",3000)
   ?get(miss,0)=="0"{known_bad=known_bad+1}
+  one:=sys.join(d,"one.lyn")
+  w=write_file(one,"m/one\nf/main()>U/io{\n  t:=0 %i~range(0,1000){t=t+i} print(t)\n}\n")
+  g=get(proc.run([lyn,"cost",one],[],"",5000),1)
+  unk_n=unk_n+1
+  ?trips_of(g)!=1000 or str_contains(g,"unknown: none")==false{unk_bad=unk_bad+1}
+  nest:=sys.join(d,"nest.lyn")
+  w=write_file(nest,"m/nest\nf/main()>U/io{\n  t:=0 %i~range(0,3){%j~range(0,4){t=t+1}} print(t)\n}\n")
+  g=get(proc.run([lyn,"cost",nest],[],"",5000),1)
+  unk_n=unk_n+1
+  ?trips_of(g)!=15{unk_bad=unk_bad+1}
+  http:=sys.join(d,"http.lyn")
+  w=write_file(http,"m/http\nf/main()>U/io,net{\n  s:=http_get(\"http://127.0.0.1/\")\n  print(str_len(s))\n}\n")
+  g=get(proc.run([lyn,"cost",http],[],"",5000),1)
+  unk_n=unk_n+1
+  ?str_contains(g,"http_get")==false{unk_bad=unk_bad+1}
+  made:=sys.mkdirs(sys.join(d,"mod"))
+  w=write_file(sys.join(d,"mod/util.lyn"),"m/util\n.f/work()>I{\n  t:=0\n  %i~range(0,5){t=t+1}\n  ^t\n}\n")
+  app:=sys.join(d,"mod/app.lyn")
+  w=write_file(app,"m/app\ni/util\nf/main()>U/io{\n  print(util.work())\n}\n")
+  g=get(proc.run([lyn,"cost",app],[],"",5000),1)
+  unk_n=unk_n+1
+  ?trips_of(g)!=5 or str_contains(g,"unknown: none")==false{unk_bad=unk_bad+1}
+  fnv:=sys.join(d,"fnv.lyn")
+  w=write_file(fnv,"m/fnv\nf/work()>I{^1}\nf/main()>U/io{\n  f:=work\n  print(f())\n}\n")
+  g=get(proc.run([lyn,"cost",fnv],[],"",5000),1)
+  unk_n=unk_n+1
+  ?str_contains(g,"function kept in a name")==false{unk_bad=unk_bad+1}
+  br:=sys.join(d,"br.lyn")
+  w=write_file(br,"m/br\nf/main()>U/io{\n  n:=len(args())\n  t:=0\n  ?n>0{\n    %i~range(0,4){t=t+1}\n  }\n  print(t)\n}\n")
+  g=get(proc.run([lyn,"cost",br],[],"",5000),1)
+  unk_n=unk_n+1
+  ?str_contains(g,"guess: trips ")==false{unk_bad=unk_bad+1}
+  atc:=sys.join(d,"atc.lyn")
+  w=write_file(atc,"m/atc\nf/main()>U/io{\n  i:=0\n  @i<10{\n    i=i+1\n    i=i+1\n  }\n  print(i)\n}\n")
+  g=get(proc.run([lyn,"cost",atc],[],"",5000),1)
+  unk_n=unk_n+1
+  ?str_contains(g,"loop step that is not known")==false{unk_bad=unk_bad+1}
   print(str_join(["known programs: ",str_int(known_n)," cases, ",str_int(known_bad)," wrong"],""))
   print(str_join(["unknown reasons: ",str_int(unk_n)," cases, ",str_int(unk_bad)," wrong"],""))
-  print("estimate error published")
-  print(str_join(["qa-note: error trips ",str_int(err_trips)," bytes ",str_int(err_bytes)],""))
-  %row~table{print(str_concat("qa-note: ",row))}
-  ?known_bad+unk_bad!=0{exit(1)}
+  root:=env_get("LYN_ROOT")
+  ?root==""{root="."}
+  doc:=read_file(sys.join(root,"docs/COST.md"))
+  rows:=0
+  wrong:=0
+  %row~table{
+    name:=get(str_split(row," "),0)
+    line:=row_of(doc,name)
+    rows=rows+1
+    trips:=get(str_split(get(str_split(row," trips "),1)," bytes "),0)
+    bytes:=get(str_split(row," bytes "),1)
+    ?line=="" or str_contains(line,trips)==false or str_contains(line,bytes)==false{wrong=wrong+1}
+  }
+  blob:=sys.join(d,"blob")
+  b:=""
+  i:=0
+  @i<4000{
+    b=str_concat(b,"abcd")
+    i=i+1
+  }
+  w=write_file(blob,b)
+  r1:=sys.join(d,"r1.lyn")
+  w=write_file(r1,str_join(["m/r1","f/main()>U/io,fs{","  n:=len(args())","  t:=0","  ?n>=0{","    %i~range(0,200000){t=t+i}","  }",str_concat("  s:=read_file(\"",str_concat(blob,"\")")),"  print(t)","  print(str_len(s))","}",""],"\n"))
+  r2:=sys.join(d,"r2.lyn")
+  w=write_file(r2,"m/r2\nf/work(n:I)>I{\n  t:=0\n  i:=0\n  @i<n{\n    t=t+i\n    i=i+1\n  }\n  ^t\n}\nf/main()>U/io{\n  n:=len(args())+80000\n  print(work(n))\n  print(0)\n}\n")
+  r3:=sys.join(d,"r3.lyn")
+  w=write_file(r3,"m/r3\nf/main()>U/io{\n  xs:=[]\n  %i~range(0,20000){xs=push(xs,i)}\n  print(len(xs))\n  print(0)\n}\n")
+  %path~[r1,r2,r3]{
+    est:=get(proc.run([lyn,"cost",path],[],"",15000),1)
+    prof:=get(proc.run([lyn,"prof",path],[],"",20000),1)
+    name:=sys.base(path)
+    line:=row_of(doc,name)
+    rows=rows+1
+    ?line==""{wrong=wrong+1}
+    ?str_contains(est,"memory ")==false or str_contains(prof,"allocated")==false{wrong=wrong+1}
+    ?name=="r1.lyn" and str_contains(est,"guess: trips ")==false{wrong=wrong+1}
+    ?name=="r2.lyn" and str_contains(est,"loop without a known end")==false{wrong=wrong+1}
+    ?name=="r3.lyn" and trips_of(est)!=20000{wrong=wrong+1}
+  }
+  ?str_contains(doc,"lyn prof")==false{wrong=wrong+1 rows=rows+1}:{rows=rows+1}
+  ?str_contains(doc,"published error")==false{wrong=wrong+1}
+  print(str_join(["doc table: ",str_int(rows)," rows, ",str_int(wrong)," wrong"],""))
+  ?known_bad+unk_bad+wrong!=0{exit(1)}
 }

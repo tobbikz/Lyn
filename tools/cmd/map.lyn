@@ -13,9 +13,9 @@ f/main()>U/io,fs,ffi{
   text_only:=false
   rest:=[]
   %w~a{
-    ?w=="--memory"{memory=true}:{
-      ?w=="--color"{force=true}:{
-        ?w=="--text"{text_only=true}:{
+    ?len(rest)==0 and w=="--memory"{memory=true}:{
+      ?len(rest)==0 and w=="--color"{force=true}:{
+        ?len(rest)==0 and w=="--text"{text_only=true}:{
           ?str_find(w,"-")==0 and len(rest)==0{r=sys.fail(str_concat("map: unknown option ",w))}
           rest=push(rest,w)
         }
@@ -37,8 +37,8 @@ f/main()>U/io,fs,ffi{
   ?get(got,0)!="0" and str_contains(text,"function")==false{r=sys.fail(str_concat("map: prof failed: ",str_trim(text)))}
   rows:=prof_rows(text)
   ?len(rows)==0{r=sys.fail("map: lyn prof printed no function")}
-  streets:=unverified(path)
-  calls:=call_streets(path)
+  streets:=only_ran(unverified(path),rows)
+  calls:=only_ran(call_streets(path),rows)
   color:=force
   ?force==false{color=want_color()}
   ?force==false and env_get("NO_COLOR")!=""{color=false}
@@ -106,74 +106,142 @@ f/size_of(p:L[S],memory:B)>S{
   ?memory{^get(p,3)}
   ^get(p,1)
 }
-f/height_of(p:L[S],memory:B)>I{
+f/value_of(p:L[S],memory:B)>I{
   ?memory{
     t:=get(str_split(get(p,3)," "),0)
     n:=0
     #sys.float(t){Some(v)>{n=to_int(v*10.0)} None>{n=0}}
-    h:=n/5+1
-    ?h>8{h=8}
-    ?h<1{h=1}
-    ^h
+    ?n<0{n=0}
+    ^n
   }
   t:=str_replace(get(p,1),"%","")
   n:=0
-  #sys.float(t){Some(v)>{n=to_int(v)} None>{n=0}}
-  h:=n/10+1
+  #sys.float(t){Some(v)>{n=to_int(v*10.0)} None>{n=0}}
+  ?n<0{n=0}
+  ^n
+}
+f/height_rel(v:I,mx:I)>I{
+  ?mx<=0{^1}
+  h:=1+v*7/mx
   ?h>8{h=8}
   ?h<1{h=1}
   ^h
+}
+f/fill_cell(ch:S,pad:I)>S{
+  piece:=""
+  k:=0
+  @k<pad{
+    piece=str_concat(piece,ch)
+    k=k+1
+  }
+  ^piece
 }
 f/skyline(rows:L[S],memory:B,color:B)>L[S]{
   hs:=[]
   names:=[]
   widths:=[]
-  maxh:=1
+  vals:=[]
+  mx:=0
   %row~rows{
     p:=str_split(row,"\t")
-    h:=height_of(p,memory)
-    hs=push(hs,h)
+    v:=value_of(p,memory)
+    vals=push(vals,v)
+    ?v>mx{mx=v}
     names=push(names,get(p,0))
     w:=str_len(get(p,0))
     ?w<3{w=3}
     widths=push(widths,w)
-    ?h>maxh{maxh=h}
   }
-  out:=[]
-  y:=maxh
-  @y>0{
-    line:=""
-    i:=0
-    @i<len(hs){
-      cell:=" "
-      ?get(hs,i)>=y{cell="#"}
-      pad:=get(widths,i)
-      piece:=cell
-      k:=1
-      @k<pad{
-        piece=str_concat(piece," ")
-        k=k+1
-      }
-      line=str_concat(line,piece)
-      ?i+1<len(hs){line=str_concat(line," ")}
-      i=i+1
-    }
-    ?color{line=paint("36",line)}
-    out=push(out,line)
-    y=y-1
-  }
-  names_line:=""
+  %v~vals{hs=push(hs,height_rel(v,mx))}
+  groups:=[]
+  cur:=[]
+  used:=0
   i:=0
-  @i<len(names){
-    nm:=get(names,i)
-    pad:=get(widths,i)
-    piece:=nm
-    @str_len(piece)<pad{piece=str_concat(piece," ")}
-    names_line=str_concat(names_line,piece)
-    ?i+1<len(names){names_line=str_concat(names_line," ")}
+  @i<len(hs){
+    need:=get(widths,i)
+    ?len(cur)>0{need=need+1}
+    ?used+need>80 and len(cur)>0{
+      groups=push(groups,str_join(cur,","))
+      cur=[]
+      used=0
+      need=get(widths,i)
+    }
+    cur=push(cur,str_int(i))
+    used=used+need
     i=i+1
   }
-  out=push(out,names_line)
+  ?len(cur)>0{groups=push(groups,str_join(cur,","))}
+  out:=[]
+  %g~groups{
+    idx:=[]
+    ?g!=""{
+      %x~str_split(g,","){idx=push(idx,sys.int_or(x,0))}
+    }
+    maxh:=1
+    %j~idx{?get(hs,j)>maxh{maxh=get(hs,j)}}
+    y:=maxh
+    @y>0{
+      line:=""
+      k:=0
+      @k<len(idx){
+        j:=get(idx,k)
+        ch:=" "
+        ?get(hs,j)>=y{ch="#"}
+        line=str_concat(line,fill_cell(ch,get(widths,j)))
+        ?k+1<len(idx){line=str_concat(line," ")}
+        k=k+1
+      }
+      ?color{line=paint("36",line)}
+      out=push(out,line)
+      y=y-1
+    }
+    names_line:=""
+    k:=0
+    @k<len(idx){
+      j:=get(idx,k)
+      piece:=get(names,j)
+      @str_len(piece)<get(widths,j){piece=str_concat(piece," ")}
+      names_line=str_concat(names_line,piece)
+      ?k+1<len(idx){names_line=str_concat(names_line," ")}
+      k=k+1
+    }
+    out=push(out,names_line)
+    ?g!=get(groups,len(groups)-1){out=push(out,"")}
+  }
+  ^out
+}
+f/fn_of(name:S)>S{
+  k:=str_find(name,".")
+  ?k<0{^name}
+  ^str_slice(name,k+1,str_len(name))
+}
+f/ran(rows:L[S],name:S)>B{
+  n:=fn_of(name)
+  %row~rows{
+    p:=str_split(row,"\t")
+    b:=get(p,0)
+    ?b==name or fn_of(b)==n or b==n{^true}
+  }
+  ^false
+}
+f/street_ends(s:S)>L[S]{
+  t:=s
+  k:=str_find(t," -> ")
+  ?k<0{^[t,""]}
+  left:=str_trim(str_slice(t,0,k))
+  right:=str_trim(str_slice(t,k+4,str_len(t)))
+  dot:=str_find(left,".")
+  ?dot>0{left=str_slice(left,0,dot)}
+  rdot:=str_find(right,".")
+  ?rdot>0{right=str_slice(right,0,rdot)}
+  ^[left,right]
+}
+f/only_ran(streets:L[S],rows:L[S])>L[S]{
+  out:=[]
+  %s~streets{
+    ends:=street_ends(s)
+    ?ran(rows,get(ends,0)) and ran(rows,get(ends,1)){out=push(out,s)}
+  }
   ^out
 }
 f/call_streets(path:S)>L[S]/io,fs{

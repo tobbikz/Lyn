@@ -22,7 +22,7 @@ lyn update lyn-linux-x86_64 SHA256 PREFIX
 lyn uninstall PREFIX
 ```
 
-`lyn uninstall` removes `PREFIX/lib/lyn` only when that folder is a Lyn, and removes `PREFIX/bin/lyn` only when it points into that install. A symlink at `lib/lyn` is refused. Other files in the prefix stay. Tests use a temp prefix, never `~/.local`. Plain `http` is accepted only for loopback.
+`lyn uninstall` removes `PREFIX/lib/lyn` only when that folder is a Lyn, and removes `PREFIX/bin/lyn` only when it points into that install. A relative `bin/lyn` is resolved before the tree is removed. A symlink at `lib/lyn` is refused. Other files in the prefix stay. Tests use a temp prefix, never `~/.local`. Plain `http` is accepted only for loopback. A URL with userinfo is refused. Staging uses a fresh folder of mode 0700.
 
 ## Windows
 

@@ -1,8 +1,8 @@
 // expect: built-in faces: 8 cases, 0 wrong
-// expect: own and scrub: 6 cases, 0 wrong
-// expect: from and run: 4 cases, 0 wrong
-// limit: 25
-// #993: the user text never shows paths, queries or secrets. Built-in texts stay as written. Both faces are found with the same code.
+// expect: own and scrub: 11 cases, 0 wrong
+// expect: from and run: 8 cases, 0 wrong
+// limit: 30
+// #993: the user text never shows paths, queries or secrets. Built-in texts stay as written. Both faces are found with the same code. assert failed is E_RUN, not E_FS. --run keeps the exit code and can send repair to --log.
 m/face_one
 i/proc
 i/sys
@@ -45,9 +45,25 @@ f/main()>U/io,fs{
   again:=face.own("APP5","Try again?","APP5: empty id")
   own_n=own_n+1
   ?get(again,1)!="Try again?"{own_bad=own_bad+1}
+  sql:=face.own("APP6","DELETE FROM users WHERE id=1 AKIAIOSFODNN7EXAMPLE","APP6")
+  own_n=own_n+1
+  ?str_contains(get(sql,1),"DELETE")==true or str_contains(get(sql,1),"AKIA")==true{own_bad=own_bad+1}
+  qs:=face.own("APP7","see ?q=secret","APP7")
+  own_n=own_n+1
+  ?str_contains(get(qs,1),"q=secret")==true{own_bad=own_bad+1}
+  kv:=face.own("APP8","id=1","APP8")
+  own_n=own_n+1
+  ?get(kv,1)=="id=1"{own_bad=own_bad+1}
+  mix:=face.own("APP9","tokenish ABCD1234EFGH5678xyz","APP9")
+  own_n=own_n+1
+  ?str_contains(get(mix,1),"ABCD1234")==true{own_bad=own_bad+1}
+  fnm:=face.own("APP10","open notes.txt","APP10")
+  own_n=own_n+1
+  ?get(fnm,1)=="open notes.txt"{own_bad=own_bad+1}
   from_bad:=0
   from_n:=0
-  boom:=sys.join(sys.own_tmp("lyn_face_one"),"boom.lyn")
+  d:=sys.own_tmp("lyn_face_one")
+  boom:=sys.join(d,"boom.lyn")
   w:=write_file(boom,"m/boom\nf/main()>U/io{\n  xs:=[1]\n  print(get(xs,9))\n}\n")
   line:="lyn: E515: get: there is no element 9, the list has 1 (in fn boom.main) at /tmp/boom.lyn:4"
   got:=face.from(line)
@@ -55,11 +71,31 @@ f/main()>U/io,fs{
   ?get(got,0)!="E515" or get(got,1)!=face.user_of("E515"){from_bad=from_bad+1}
   from_n=from_n+1
   ?get(got,2)!=line{from_bad=from_bad+1}
-  ran:=get(proc.run([lyn,"face","--run",boom],[],"",5000),1)
+  retry:=face.from("Error: retrying\nlyn: assert failed (in fn boom.main) at boom.lyn:2\n  called from boom.main")
   from_n=from_n+1
-  ?str_contains(ran,"user E515")==false or str_contains(ran,"repair E515")==false{from_bad=from_bad+1}
+  ?get(retry,0)!="E_RUN" or str_contains(get(retry,2),"assert failed")==false or str_contains(get(retry,2),"called from boom.main")==false{from_bad=from_bad+1}
+  ?str_contains(get(retry,2),"retrying")==true{from_bad=from_bad+1}
+  ranp:=proc.run([lyn,"face","--run",boom],[],"",5000)
+  ran:=get(ranp,1)
+  from_n=from_n+1
+  ?get(ranp,0)=="0" or str_contains(ran,"user E515")==false or str_contains(ran,"repair E515")==false{from_bad=from_bad+1}
   from_n=from_n+1
   ?str_contains(ran,"/tmp/")==true and str_contains(get(str_split(ran,"\n"),0),"/")==true{from_bad=from_bad+1}
+  asrt:=sys.join(d,"asrt.lyn")
+  w=write_file(asrt,"m/asrt\nf/main()>U/io{\n  print(\"hello\")\n  print(\"Error: retrying\")\n  assert(false)\n}\n")
+  ar:=proc.run([lyn,"face","--run",asrt],[],"",5000)
+  from_n=from_n+1
+  ?get(ar,0)=="0" or str_contains(get(ar,1),"hello")==false or str_contains(get(ar,1),"E_RUN")==false or str_contains(get(ar,1),"E_FS")==true{from_bad=from_bad+1}
+  argsf:=sys.join(d,"args.lyn")
+  w=write_file(argsf,"m/args\nf/main()>U/io{\n  print(str_join(args(),\",\"))\n}\n")
+  ag:=proc.run([lyn,"face","--run",argsf,"one","two"],[],"",5000)
+  from_n=from_n+1
+  ?get(ag,0)!="0" or str_contains(get(ag,1),"one,two")==false{from_bad=from_bad+1}
+  logf:=sys.join(d,"repair.log")
+  lg:=proc.run([lyn,"face","--run","--log",logf,asrt],[],"",5000)
+  from_n=from_n+1
+  ?get(lg,0)=="0" or str_contains(get(lg,1),"user E_RUN")==false or str_contains(get(lg,1),"repair ")==true{from_bad=from_bad+1}
+  ?sys.there(logf)==false or str_contains(read_file(logf),"repair E_RUN")==false{from_bad=from_bad+1}
   print(str_join(["built-in faces: ",str_int(built_n)," cases, ",str_int(built_bad)," wrong"],""))
   print(str_join(["own and scrub: ",str_int(own_n)," cases, ",str_int(own_bad)," wrong"],""))
   print(str_join(["from and run: ",str_int(from_n)," cases, ",str_int(from_bad)," wrong"],""))

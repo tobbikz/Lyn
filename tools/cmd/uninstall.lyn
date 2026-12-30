@@ -23,33 +23,26 @@ f/main()>U/io,fs,ffi{
   ?sys.there(sys.join(home,"src/lyn.txt"))==false{r=sys.fail("uninstall: not a Lyn install")}
   fullhome:=sys.full(home)
   ?fullhome==""{fullhome=home}
+  drop0:=points_bin(sys.join(prefix,"bin/lyn"),fullhome)
+  drop1:=points_bin(str_concat(sys.join(prefix,"bin/lyn"),".exe"),fullhome)
   gone:=sys.remove_tree(home)
   ?gone==false{r=sys.fail("uninstall: could not remove the Lyn")}
-  drop_bin(prefix,fullhome)
+  ?drop0{ok:=sys.unlink(sys.join(prefix,"bin/lyn"))}
+  ?drop1{ok:=sys.unlink(str_concat(sys.join(prefix,"bin/lyn"),".exe"))}
   r=sys.line(str_concat("uninstalled ",prefix))
 }
-f/drop_bin(prefix:S,home:S)>U/io,fs,ffi{
-  link:=sys.join(prefix,"bin/lyn")
-  drop_one(link,home)
-  drop_one(str_concat(link,".exe"),home)
-}
-f/drop_one(link:S,home:S)>U/io,fs,ffi{
+f/points_bin(link:S,home:S)>B/io,ffi{
   k:=sys.look(link,false)
-  ?get(k,0)!=0{
-  into:=false
+  ?get(k,0)==0{^false}
   ?get(k,0)==3{
     t:=readlink(link)
     full:=t
     ?str_find(t,"/")!=0{full=sys.full(sys.join(sys.folder(link),t))}
     ?full==""{full=t}
-    ?points_into(full,home){into=true}
-    ?points_into(t,home){into=true}
-  }:{
-    full:=sys.full(link)
-    ?points_into(full,home){into=true}
+    ?points_into(full,home){^true}
+    ^points_into(t,home)
   }
-  ?into{ok:=sys.unlink(link)}
-  }
+  ^points_into(sys.full(link),home)
 }
 f/points_into(path:S,home:S)>B{
   ?path=="" or home==""{^false}

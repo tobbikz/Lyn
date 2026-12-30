@@ -7,7 +7,7 @@ i/proc
 ///   lyn face --list
 ///   lyn face --own CODE USER REPAIR
 ///   lyn face --from MESSAGE
-///   lyn face --run FILE
+///   lyn face --run [--log FILE] FILE [ARG...]
 f/main()>U/io,fs{
   r:=0
   a:=args()
@@ -31,18 +31,45 @@ f/main()>U/io,fs{
     exit(0)
   }
   ?get(a,0)=="--run"{
-    ?len(a)<2{r=sys.fail("face: --run FILE")}
-    ?sys.there(get(a,1))==false{r=sys.fail(str_concat("face: ",get(a,1)))}
+    log:=""
+    rest:=[]
+    i:=1
+    @i<len(a){
+      ?get(a,i)=="--log" and len(rest)==0{
+        i=i+1
+        ?i>=len(a){r=sys.fail("face: --log FILE")}
+        log=get(a,i)
+      }:{
+        ?str_find(get(a,i),"-")==0 and len(rest)==0{r=sys.fail(str_concat("face: unknown option ",get(a,i)))}
+        rest=push(rest,get(a,i))
+      }
+      i=i+1
+    }
+    ?len(rest)<1{r=sys.fail("face: --run FILE")}
+    ?sys.there(get(rest,0))==false{r=sys.fail(str_concat("face: ",get(rest,0)))}
     lyn:=sys.full("/proc/self/exe")
-    ran:=proc.run([lyn,get(a,1)],[],"",10000)
-    ?get(ran,0)=="0"{
-      r=sys.line("no error")
+    argv:=[lyn]
+    %x~rest{argv=push(argv,x)}
+    ran:=proc.run(argv,[],"",10000)
+    code:=sys.int_or(get(ran,0),1)
+    out:=get(ran,1)
+    ?code==0{
+      ?str_trim(out)!=""{r=sys.say(out)}
       exit(0)
     }
-    got:=face.from(get(ran,1))
-    r=sys.line(str_join(["user",get(got,0),get(got,1)]," "))
-    r=sys.line(str_join(["repair",get(got,0),get(got,2)]," "))
-    exit(0)
+    got:=face.from(out)
+    user_line:=str_join(["user",get(got,0),get(got,1)]," ")
+    repair_line:=str_join(["repair",get(got,0),get(got,2)]," ")
+    ?log!=""{
+      w:=write_file(log,str_concat(repair_line,"\n"))
+      r=sys.line(user_line)
+    }:{
+      shown:=plain_out(out)
+      ?shown!=""{r=sys.say(shown)}
+      r=sys.line(user_line)
+      r=sys.line(repair_line)
+    }
+    exit(code)
   }
   ?str_find(get(a,0),"-")==0{r=sys.fail(str_concat("face: unknown option ",get(a,0)))}
   code:=get(a,0)
@@ -50,4 +77,19 @@ f/main()>U/io,fs{
   ?len(got)<3{r=sys.fail(str_concat("face: unknown code ",code))}
   r=sys.line(str_join(["user",get(got,0),get(got,1)]," "))
   r=sys.line(str_join(["repair",get(got,0),get(got,2)]," "))
+}
+f/plain_out(out:S)>S{
+  keep:=[]
+  skip:=false
+  %l~str_split(out,"\n"){
+    t:=str_trim(l)
+    ?str_find(t,"lyn:")==0{skip=true}:{
+      ?skip and str_find(t,"called from ")==0{skip=true}:{
+        skip=false
+        ?l!=""{keep=push(keep,l)}
+      }
+    }
+  }
+  ?len(keep)==0{^""}
+  ^str_concat(str_join(keep,"\n"),"\n")
 }

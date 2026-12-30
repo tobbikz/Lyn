@@ -15,7 +15,7 @@ r/Face{code:S user:S repair:S}
 .f/codes()>L[S]{
   out:=[]
   %row~know.errors(){out=push(out,get(row,0))}
-  %c~["E_FS","E_NET"]{
+  %c~["E_FS","E_NET","E_RUN"]{
     ?has(out,c)==false{out=push(out,c)}
   }
   ^out
@@ -31,11 +31,49 @@ r/Face{code:S user:S repair:S}
   ?str_contains(low,"password") or str_contains(low,"secret") or str_contains(low,"token"){^true}
   ?str_contains(low,"apikey") or str_contains(low,"api_key") or str_contains(low,"bearer"){^true}
   ?str_contains(low,"ghp_") or str_contains(low,"sk-") or str_contains(low,"sk_"){^true}
-  ?str_contains(low,"select ") and str_contains(low," from "){^true}
-  ?str_contains(low,"insert ") or str_contains(low,"update ") and str_contains(low," set "){^true}
-  ?str_contains(s,"?q=") or str_contains(s,"?password"){^true}
-  %w~str_split(s," "){?hexish(w){^true}}
+  ?str_contains(low,"akia"){^true}
+  ?sqlish(low){^true}
+  ?str_contains(s,"?") and str_contains(s,"="){^true}
+  ?key_value(s){^true}
+  %w~str_split(s," "){
+    ?hexish(w) or mixed_long(w) or filename(w){^true}
+  }
   ^false
+}
+f/sqlish(low:S)>B{
+  %v~["select ","insert ","update ","delete ","drop ","alter ","truncate ","create "," from "," where "]{
+    ?str_contains(low,v){^true}
+  }
+  ^false
+}
+f/key_value(s:S)>B{
+  %w~str_split(s," "){
+    k:=str_find(w,"=")
+    ?k>0 and k<str_len(w)-1{^true}
+  }
+  ^false
+}
+f/mixed_long(s:S)>B{
+  ?str_len(s)<16{^false}
+  letter:=false
+  digit:=false
+  i:=0
+  @i<str_len(s){
+    ch:=str_slice(s,i,i+1)
+    ?str_contains("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ",ch){letter=true}
+    ?str_contains("0123456789",ch){digit=true}
+    i=i+1
+  }
+  ^letter and digit
+}
+f/filename(s:S)>B{
+  k:=str_find(s,".")
+  ?k<=0 or k>=str_len(s)-1{^false}
+  ext:=str_lower(str_slice(s,k+1,str_len(s)))
+  ^source_ext(ext)
+}
+f/source_ext(ext:S)>B{
+  ^str_contains(" txt lyn md json csv xml yaml yml env pem key log ",str_join([" ",ext," "],""))
 }
 /// kept for callers that still ask; built-in texts are not passed through it
 .f/scrub(s:S)>S{
@@ -123,6 +161,7 @@ f/user_text(code:S)>S{
   ?code=="E572"{^"A loan is still held. Ask who repairs it."}
   ?code=="E_FS"{^"A file could not be read or written. Check the name and try again."}
   ?code=="E_NET"{^"The network did not answer. Check the connection and try again."}
+  ?code=="E_RUN"{^"The program stopped. Try again, or ask who repairs it."}
   ^""
 }
 f/repair_text(code:S)>S{
@@ -130,6 +169,7 @@ f/repair_text(code:S)>S{
   ?k!=""{^str_join([code,k],": ")}
   ?code=="E_FS"{^"E_FS: a file call failed; the path is in the runtime line, not in the user text"}
   ?code=="E_NET"{^"E_NET: a network call failed; the address is in the runtime line, not in the user text"}
+  ?code=="E_RUN"{^"E_RUN: the run stopped without a coded error; the runtime line is the repair text"}
   ^""
 }
 /// [code, user, repair], or [] when the code is not known. Built-in user texts are left as written
@@ -176,18 +216,30 @@ f/code_in(message:S)>S{
   ?str_find(c,"E")==0{^c}
   ^""
 }
-/// split a real runtime or checker line into [code, user, repair]. Repair is the full line
+/// split a real runtime or checker message into [code, user, repair]. Repair keeps the lyn: line and the call trace
 .f/from(message:S)>L[S]{
   line:=""
+  trace:=[]
+  take:=false
   %l~str_split(message,"\n"){
     t:=str_trim(l)
-    ?line=="" and (str_find(t,"lyn: E")==0 or str_find(t,"E")==0){line=t}
+    ?str_find(t,"lyn:")==0{
+      ?line==""{line=t}
+      take=true
+      trace=push(trace,t)
+    }:{
+      ?take and str_find(t,"called from ")==0{trace=push(trace,t)}:{take=false}
+    }
   }
   ?line==""{line=str_trim(message)}
+  repair:=str_join(trace,"\n")
+  ?repair==""{repair=line}
   code:=code_in(line)
+  ?code=="" and str_contains(line,"assert failed"){code="E_RUN"}
+  ?code=="" and str_find(line,"lyn:")==0{code="E_RUN"}
   got:=of(code)
   user:="Something went wrong. Ask who repairs it."
   ?len(got)>=3{user=get(got,1)}
-  ?code==""{code="E_FS" user=user_of("E_FS")}
-  ^[code,user,line]
+  ?code==""{code="E_RUN" user=user_of("E_RUN")}
+  ^[code,user,repair]
 }

@@ -2,15 +2,17 @@ m/plan_cmd
 i/sys
 i/plan
 i/proc
+i/source
 /// plan PLAN DOCUMENT         run a trusted plan file over a document. Slots are filled; steps stay
 ///   lyn plan PLAN DOCUMENT
-///   lyn plan --check FILE    lyn --check of FILE; no guess from function names
+///   lyn plan --check FILE    lyn --check, then refuse an impure reader and plan.fill in main
 f/main()>U/io,fs{
   r:=0
   a:=args()
   ?len(a)<1{r=sys.fail("plan: PLAN DOCUMENT, or --check FILE")}
   ?get(a,0)=="--check"{
     ?len(a)<2{r=sys.fail("plan: --check FILE")}
+    ?len(a)>2{r=sys.fail("plan: --check FILE")}
     ?sys.there(get(a,1))==false{r=sys.fail(str_concat("plan: ",get(a,1)))}
     lyn:=sys.full("/proc/self/exe")
     got:=proc.run([lyn,"--check",get(a,1)],[],"",10000)
@@ -18,16 +20,21 @@ f/main()>U/io,fs{
       r=sys.say(get(got,1))
       exit(1)
     }
+    why:=reader_why(get(a,1))
+    ?why!=""{r=sys.fail(str_concat("plan: ",why))}
     r=sys.line("plan check ok")
     exit(0)
   }
   ?str_find(get(a,0),"-")==0{r=sys.fail(str_concat("plan: unknown option ",get(a,0)))}
   ?len(a)<2{r=sys.fail("plan: PLAN DOCUMENT")}
+  ?len(a)>2{r=sys.fail("plan: PLAN DOCUMENT")}
   pf:=get(a,0)
   df:=get(a,1)
   ?sys.there(pf)==false{r=sys.fail(str_concat("plan: ",pf))}
   ?sys.there(df)==false{r=sys.fail(str_concat("plan: ",df))}
   raw:=read_file(pf)
+  bad:=plan.why(raw)
+  ?bad!=""{r=sys.fail(str_concat("plan: ",bad))}
   body:=as_plan(raw)
   p:=plan.of(body)
   doc:=read_file(df)
@@ -43,25 +50,76 @@ f/main()>U/io,fs{
     Err(e)>{
       %line~plan.steps(p){r=sys.line(line)}
       r=sys.line(str_concat("fill: ",e))
-      r=sys.line("the document did not choose a step")
+      r=sys.say("the document did not choose a step")
+      exit(1)
     }
   }
 }
-/// the plan file is verified as a plan: steps and slot declarations, no other form
 f/as_plan(s:Tn[S])>V[S,program]{
   t:=str_replace(s,"\r","")
-  assert(str_len(t)>0)
-  assert(str_len(t)<8000)
-  n:=0
-  %l~str_split(t,"\n"){
-    line:=str_trim(l)
-    ?line!="" and str_find(line,"#")!=0{
-      decl:=str_find(line,"int ")==0 or str_find(line,"one ")==0 or str_find(line,"value ")==0
-      step:=decl==false and str_contains("abcdefghijklmnopqrstuvwxyz",str_slice(line,0,1))
-      assert(decl or step)
-      ?step{n=n+1}
+  assert(plan.why(t)=="")
+  ^t
+}
+f/reader_why(path:S)>S/io,fs{
+  text:=read_file(path)
+  fns:=source.functions(text)
+  lines:=str_split(text,"\n")
+  %f~fns{
+    ret:=source.fn_returns(f)
+    ?ret=="Filled" or ret=="plan.Filled"{
+      ?len(source.fn_effects(f))>0{^str_concat(source.fn_name(f)," returns Filled and has effects")}
     }
   }
-  assert(n>0)
-  ^t
+  main:=source.find(fns,"main")
+  ?main!=""{
+    i:=source.fn_first(main)-1
+    @i<source.fn_last(main){
+      cl:=source.code(get(lines,i))
+      ?str_contains(cl,"plan.fill(") or str_contains(cl,"fill(") and str_contains(text,"i/plan"){
+        ^"plan.fill is fed directly in main"
+      }
+      i=i+1
+    }
+  }
+  %f~fns{
+    i:=source.fn_first(f)-1
+    @i<source.fn_last(f){
+      cl:=source.code(get(lines,i))
+      ?str_contains(cl,"plan.fill("){
+        ps:=source.parts(cl,str_find(cl,"plan.fill")+9)
+        ?len(ps)>=2{
+          arg:=str_trim(get(ps,1))
+          prod:=producer(arg,f,fns,lines)
+          ?prod!=""{
+            g:=source.find(fns,prod)
+            ?g!="" and len(source.fn_effects(g))>0{^str_concat(prod," produces the value given to plan.fill and has effects")}
+          }
+        }
+      }
+      i=i+1
+    }
+  }
+  ^""
+}
+f/producer(arg:S,owner:S,fns:L[S],lines:L[S])>S{
+  a:=str_trim(arg)
+  p:=str_find(a,"(")
+  ?p>0{^str_slice(a,0,p)}
+  fe:=source.find(fns,owner)
+  ?fe==""{^""}
+  i:=source.fn_first(fe)-1
+  last:=""
+  @i<source.fn_last(fe){
+    cl:=source.code(get(lines,i))
+    %x~source.assigned(cl){
+      q:=str_split(x,"\t")
+      ?get(q,0)==a{
+        rhs:=str_trim(get(q,1))
+        k:=str_find(rhs,"(")
+        ?k>0{last=str_slice(rhs,0,k)}
+      }
+    }
+    i=i+1
+  }
+  ^last
 }
