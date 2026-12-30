@@ -22,7 +22,7 @@ A run of `old.lyn` that prints `total 15` and of `new.lyn` that prints `total 16
 $ lyn shadow old.lyn new.lyn
 total 15
 $ cat new.shadow
-run at 1798649966610 ms: old.lyn acted (2 ms); new.lyn in the shadow (13 ms)
+run at 1798654052744 ms: old.lyn acted (2 ms); new.lyn in the shadow (19 ms)
   line 1: old total 15 / new total 16
   the new one wanted, and did not: write_file out2.txt (1 bytes) (main:4)
 ```
