@@ -3,8 +3,8 @@ i/sys
 i/proc
 i/hash
 /// seed [OUT]                Lyn and its text in one file, for a computer that has none: run there it makes itself again and installs. OUT is target/lyn-linux-x86_64,
-/// example: lyn seed /tmp/lyn-help-seed
 ///   or target/lyn-windows-x86_64.exe there
+///   A copy that is cut or damaged says so there, and leaves nothing behind: "this file is not whole: download it again" or "it could not make itself"
 f/add(to:I,from:S,path:S,name:S)>I/io,fs{
   p:=sys.below(from,path)
   ?sys.is_dir(p){
@@ -34,9 +34,8 @@ f/main()>U/io,fs{
     out=sys.join(from,"target/lyn-windows-x86_64.exe")
     name="target/release/lyn.exe"
   }
-  ?len(p)>0{out=sys.full(get(p,0))}
-  ?c("chdir",[from])!=0{r=sys.fail(sys.why(from))}
-  w:=proc.run([me,"--alone","tools/first.lyn",out],[],"",60000)
+  ?len(p)>0{out=get(p,0)}
+  w:=proc.run([me,"--alone",sys.join(from,"tools/first.lyn"),out],[],"",60000)
   ?get(w,0)!="0"{r=sys.fail(str_concat("it could not be made: ",get(w,1)))}
   start:=get(sys.look(out,true),1)
   to:=c("open",[out,1025,0])

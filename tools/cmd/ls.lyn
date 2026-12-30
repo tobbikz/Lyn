@@ -1,7 +1,6 @@
 m/ls
 i/sys
 /// ls [-lahrtdR] [PATH...]   what a folder holds: -l size, date and permissions, -a hidden too, -h short sizes, -t by date, -r backwards, -d the folder itself, -R below too
-/// example: lyn ls /tmp/lyn-help
 f/rights(m:I)>S{
   out:=""
   bits:="rwxrwxrwx"
@@ -124,7 +123,7 @@ f/main()>U/io,fs{
     kind:=get(sys.look(p,true),0)
     ?str_contains(f,"d")==true{?kind==2{kind=1}}
     ?kind==0{
-      bad=1
+      bad=2
       r:=sys.say(str_concat("lyn ls: ",sys.why(p)))
     }
     ?kind==2{dirs=push(dirs,p)}:{?kind!=0{r:=show(p,p,f)}}

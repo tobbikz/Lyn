@@ -1,7 +1,6 @@
 m/basename
 i/sys
 /// basename PATH [END]       the last part of a path, without END
-/// example: lyn basename /tmp/lyn-help/a.txt
 f/main()>U/io{
   a:=args()
   ?len(a)<1{r:=sys.fail("basename PATH")}

@@ -1,7 +1,6 @@
 m/tail
 i/sys
 /// tail [-n N] [-c N] [FILE...]   the last lines, 10 unless N; -n +N from line N on; -c bytes
-/// example: lyn tail -n 1 /tmp/lyn-help/a.txt
 f/main()>U/io,ffi{
   a:=sys.known(args(),""," -n -c ")
   v:=sys.value(a,"-n","10")
@@ -11,8 +10,10 @@ f/main()>U/io,ffi{
   p:=sys.names(a," -n -c ")
   ?len(p)==0{p=["-"]}
   i:=0
+  r:=0
   @i<len(p){
-    ?len(p)>1{r:=sys.line(str_join(["==>",get(p,i),"<=="]," "))}
+    ?i>0{r=sys.line("")}
+    ?len(p)>1{r=sys.line(str_join(["==>",get(p,i),"<=="]," "))}
     /// the end of a file is found from its end; the rest needs all of it
     done:=false
     q:=sys.number(sys.value(a,"-c","-1"))

@@ -1,0 +1,41 @@
+// expect: ok
+// limit: 20
+// #807: a hot patch whose function gives another type is refused before the call, and the message says the function and both types.
+// The types are compared as they are written, also inside: L[I] and L[S], M[S,I] and M[S,S]. The same type is taken, also a list or a T.
+m/hot_give
+i/sys
+i/proc
+f/patch(me:S,d:S,base:S,patch:S)>L[S]/io,fs{
+  b:=sys.join(d,"base.lyn")
+  p:=sys.join(d,"patch.lyn")
+  w:=write_file(b,base)
+  w=write_file(p,patch)
+  ^proc.run([me,"--hot-patch",b,p],[],"",10000)
+}
+f/refused(what:S,r:L[S],says:S)>I/io{
+  ?get(r,0)=="1" and str_contains(get(r,1),says){^0}
+  print(str_join([what,"gave",get(r,0),get(r,1)]," "))
+  ^1
+}
+f/taken(what:S,r:L[S])>I/io{
+  ?get(r,0)=="0" and str_contains(get(r,1),"hot-patch ok: 1 functions change"){^0}
+  print(str_join([what,"gave",get(r,0),get(r,1)]," "))
+  ^1
+}
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("hot_give")
+  bad:=0
+  base:="m/a\nf/g()>I{^1}\nf/main()>U/io{print(g())}\n"
+  bad=bad+refused("I to S",patch(me,d,base,"m/a\nf/g()>S{^\"x\"}\n"),"`g` gives I in the base, and S in the patch")
+  bad=bad+taken("I to I",patch(me,d,base,"m/a\nf/g()>I{^2}\n"))
+  lists:="m/a\nf/g()>L[I]{^[1]}\nf/main()>U/io{print(len(g()))}\n"
+  bad=bad+refused("L[I] to L[S]",patch(me,d,lists,"m/a\nf/g()>L[S]{^[\"x\"]}\n"),"`g` gives L[I] in the base, and L[S] in the patch")
+  bad=bad+taken("L[I] to L[I]",patch(me,d,lists,"m/a\nf/g()>L[I]{^[2]}\n"))
+  maps:="m/a\nf/g()>M[S,I]{^map_new()}\nf/main()>U/io{print(1)}\n"
+  bad=bad+refused("M[S,I] to M[S,S]",patch(me,d,maps,"m/a\nf/g()>M[S,S]{^map_new()}\n"),"M[S,I] in the base, and M[S,S] in the patch")
+  given:="m/a\nf/id[T](x:T)>T{^x}\nf/main()>U/io{print(id(1))}\n"
+  bad=bad+taken("T to T",patch(me,d,given,"m/a\nf/id[T](x:T)>T{^x}\n"))
+  gone:=sys.remove_tree(d)
+  ?bad==0{print("ok")}
+}

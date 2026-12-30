@@ -1,0 +1,60 @@
+// expect: ok
+// limit: 30
+// #811: grep -B -C, -A between files and past 256 KB, head -n -0 -c -N and a missing file, sort -n -u: as GNU prints them.
+m/gnu_context
+i/sys
+i/proc
+f/same(what:S,got:S,want:S)>I/io{
+  ?got==want{^0}
+  print(str_join([what,"gave",got,"and not",want]," "))
+  ^1
+}
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp("gnu_context")
+  bad:=0
+  f:=sys.join(d,"f")
+  w:=write_file(f,"a\nb\nx1\nc\nd\ne\nx2\nf\nx3\ng\nh\ni\nj\nx4\n")
+  g:=sys.join(d,"g")
+  w=write_file(g,"q\nx5\nw\n")
+  bad=bad+same("grep -B1",get(proc.run([me,"grep","-B","1","x",f],[],"",5000),1),"b\nx1\n--\ne\nx2\nf\nx3\n--\nj\nx4\n")
+  bad=bad+same("grep -C1 -n",get(proc.run([me,"grep","-n","-C","1","x",f],[],"",5000),1),"2-b\n3:x1\n4-c\n--\n6-e\n7:x2\n8-f\n9:x3\n10-g\n--\n13-j\n14:x4\n")
+  bad=bad+same("grep -B1 two files",get(proc.run([me,"grep","-B","1","x",f,g],[],"",5000),1),str_join([f,"-b\n",f,":x1\n--\n",f,"-e\n",f,":x2\n",f,"-f\n",f,":x3\n--\n",f,"-j\n",f,":x4\n--\n",g,"-q\n",g,":x5\n"],""))
+  bad=bad+same("grep -m1 -C2",get(proc.run([me,"grep","-m","1","-C","2","x",f],[],"",5000),1),"a\nb\nx1\nc\nd\n")
+  bad=bad+same("grep -o -B1",get(proc.run([me,"grep","-o","-B","1","x",f],[],"",5000),1),"x\n--\nx\nx\n--\nx\n")
+  bad=bad+same("grep -A0",get(proc.run([me,"grep","-A","0","x",f],[],"",5000),1),"x1\n--\nx2\n--\nx3\n--\nx4\n")
+  bad=bad+same("grep -C0",get(proc.run([me,"grep","-C","0","x",f],[],"",5000),1),"x1\n--\nx2\n--\nx3\n--\nx4\n")
+  bad=bad+same("grep -A1 -c",get(proc.run([me,"grep","-A","1","-c","x",f],[],"",5000),1),"4\n")
+  bad=bad+same("grep -A1 two files",get(proc.run([me,"grep","-h","-A","1","x",f,g],[],"",5000),1),"x1\nc\n--\nx2\nf\nx3\ng\n--\nx4\n--\nx5\nw\n")
+  bad=bad+same("grep -B1 stdin",get(proc.run([me,"grep","-B","1","x"],[],"a\nx\nb\n",5000),1),"a\nx\n")
+  /// more than a piece of 256 KB: a hit every 7 lines, so every group is alone
+  big:=sys.join(d,"big")
+  parts:=[]
+  n:=0
+  @n<70000{
+    ?n-n/7*7==0{parts=push(parts,"hit")}:{parts=push(parts,"some longer filler line")}
+    n=n+1
+  }
+  w=write_file(big,str_concat(str_join(parts,"\n"),"\n"))
+  hits:=10000
+  out:=get(proc.run([me,"grep","-A","1","hit",big],[],"",10000),1)
+  bad=bad+same("grep -A1 past 256 KB",str_int(len(str_split(out,"--\n"))-1),str_int(hits-1))
+  out=get(proc.run([me,"grep","-B","1","hit",big],[],"",10000),1)
+  bad=bad+same("grep -B1 past 256 KB",str_int(len(str_split(out,"--\n"))-1),str_int(hits-1))
+  h:=sys.join(d,"h")
+  w=write_file(h,"1\n2\n3")
+  bad=bad+same("head -n -0",get(proc.run([me,"head","-n","-0",h],[],"",5000),1),"1\n2\n3")
+  bad=bad+same("head -c -2",get(proc.run([me,"head","-c","-2",h],[],"",5000),1),"1\n2")
+  bad=bad+same("head -n -1",get(proc.run([me,"head","-n","-1",h],[],"",5000),1),"1\n2\n")
+  miss:=proc.run([me,"head",sys.join(d,"no-such"),h],[],"",5000)
+  bad=bad+same("head missing code",get(miss,0),"1")
+  /// what is said of the missing one comes too: only the end is looked at
+  then:=get(miss,1)
+  want:=str_join(["\n==> ",h," <==\n1\n2\n3"],"")
+  ?str_len(then)>=str_len(want){then=str_slice(then,str_len(then)-str_len(want),str_len(then))}
+  bad=bad+same("head missing then",then,want)
+  bad=bad+same("sort -n -u",get(proc.run([me,"sort","-n","-u"],[],"9 b\n10\n9 a\n2\n02\n",5000),1),"2\n9 b\n10\n")
+  bad=bad+same("sort -n -u -r",get(proc.run([me,"sort","-n","-u","-r"],[],"9 b\n10\n9 a\n02\n2\n",5000),1),"10\n9 b\n02\n")
+  gone:=sys.remove_tree(d)
+  ?bad==0{print("ok")}
+}

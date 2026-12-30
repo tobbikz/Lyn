@@ -1,7 +1,6 @@
 m/sleep
 i/sys
 /// sleep SECONDS             wait; decimals are fine
-/// example: lyn sleep 0
 f/main()>U/io{
   a:=args()
   ?len(a)!=1{r:=sys.fail("sleep SECONDS")}

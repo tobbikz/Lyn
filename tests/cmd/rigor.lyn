@@ -1,0 +1,76 @@
+// expect: good: 0 | rigor: PASS D/pr.md (criteria lines: 3, not met stated: 1)
+// expect: no section: 1 | FAIL no section ## Merge with main (see .github/pull_request_template.md)|rigor: FAIL (1) D/pr.md
+// expect: criterion missing: 1 | FAIL D/b.md: criterion not in the checklist: a third run gives the same bytes|rigor: FAIL (1) D/pr.md
+// expect: not lost: 1 | FAIL D/a.md: criterion not in the checklist: it does not crash on an empty file|rigor: FAIL (1) D/pr.md
+// expect: limit open: 1 | FAIL limit left open: break it, or say Blocked: and why it cannot be now: - long lines are slow|rigor: FAIL (1) D/pr.md
+// expect: bare claim: 1 | FAIL line 2: bare claim without a named bar: It is 100% fixed.|rigor: FAIL (1) D/pr.md
+// expect: with a bar: 0 | rigor: PASS D/pr.md (criteria lines: 3, not met stated: 1)
+// expect: no evidence: 1 | FAIL no evidence that the new test fails before the change (on main, or the commit before)|rigor: FAIL (1) D/pr.md
+// expect: no issue number: 1 | FAIL no #number under ## Issues: which issues this closes|rigor: FAIL (1) D/pr.md
+// expect: capitals and marks: 0 | rigor: PASS D/pr.md (criteria lines: 3, not met stated: 1)
+// expect: no criteria: 1 | FAIL D/a.md: no acceptance criteria: write them in the issue first (.github/ISSUE_TEMPLATE/issue.md)|rigor: FAIL (1) D/pr.md
+// expect: usage: 2
+// expect: no file: 2
+m/rigor_test
+i/sys
+i/proc
+/// a body that passes: every section, a criterion per line (one not met, said), fail before and pass after, the gates, Blocked:
+f/good()>S{
+  ^str_join([
+    "## Summary",
+    "The writer lost the last line.",
+    "- [x] the file ends with a line end: tests/cmd/w.lyn",
+    "- [x] it does not crash on an empty file:",
+    "  tests/cmd/w.lyn, the case empty",
+    "- [ ] a second run gives the same bytes: not met, see Limits",
+    "## Measured",
+    "The test fails on main (no line end) and passes after the change. lyn qa: 310 of 310. lyn bench --compare: noise.",
+    "## Assembly",
+    "None.",
+    "## Merge with main",
+    "main merged in, qa again: 310 of 310.",
+    "## Limits",
+    "- a second run: Blocked: it needs #12 first.",
+    "## Issues",
+    "#12 is closed by this PR.",
+    "## Test plan",
+    "lyn qa"],"\n")
+}
+f/dir()>S/io{^sys.own_tmp("rigor_test")}
+/// write the body (and the issues), run lyn rigor, and say how it ended and what it printed, with D for the folder
+f/run(name:S,body:S,issues:L[S],more:L[S])>I/io,fs{
+  d:=dir()
+  w:=write_file(sys.join(d,"pr.md"),body)
+  all:=[sys.full("/proc/self/exe"),"rigor"]
+  ?len(more)>0{all=push(all,get(more,0))}:{all=push(all,sys.join(d,"pr.md"))}
+  i:=0
+  @i<len(issues){
+    p:=sys.join(d,str_concat(str_slice("abc",i,i+1),".md"))
+    w=write_file(p,get(issues,i))
+    all=push(all,p)
+    i=i+1
+  }
+  o:=sys.join(d,"out")
+  r:=proc.run_to(all,[],o)
+  out:=str_replace(read_file(o),d,"D")
+  ?str_slice(out,str_len(out)-1,str_len(out))=="\n"{out=str_slice(out,0,str_len(out)-1)}
+  ?out==""{print(str_join([name,": ",get(r,0)],""))}:{print(str_join([name,": ",get(r,0)," | ",str_replace(out,"\n","|")],""))}
+  ^0
+}
+f/main()>U/io,fs{
+  issue:="## Problem\nx\n\n## Acceptance criteria\n- [ ] The file ends with a line end.\n- [ ] A second run gives the same bytes.\n\n## Out of scope\n- [ ] not a criterion here\n"
+  r:=run("good",good(),[issue],[])
+  r=run("no section",str_replace(good(),"## Merge with main","## Merged"),[],[])
+  r=run("criterion missing",good(),[issue,"## Acceptance criteria\n- [ ] A third run gives the same bytes.\n"],[])
+  r=run("not lost",str_replace(good(),"it does not crash","it crashes"),["## Acceptance criteria\n- [ ] It does not crash on an empty file.\n"],[])
+  r=run("limit open",str_replace(good(),"- a second run: Blocked: it needs #12 first.","- long lines are slow"),[],[])
+  r=run("bare claim",str_replace(good(),"The writer lost the last line.","It is 100% fixed."),[],[])
+  r=run("with a bar",str_replace(good(),"The writer lost the last line.","Bar: the criteria of #12. It is 100% fixed."),[],[])
+  r=run("no evidence",str_replace(good(),"fails on main","broke on main"),[],[])
+  r=run("no issue number",str_replace(good(),"#12 is closed by this PR.","This closes it."),[],[])
+  r=run("capitals and marks",good(),["## Acceptance criteria\n- [ ] The **file** ends with a `line end`.\n"],[])
+  r=run("no criteria",good(),["## Problem\nIt is slow.\n"],[])
+  r=run("usage",good(),[],["--help"])
+  r=run("no file",good(),[],["/nothing/here.md"])
+  ok:=sys.remove_tree(dir())
+}

@@ -39,8 +39,6 @@ img_exe: .skip	4200
 img_out: .skip	8				/* --alone: what is being made */
 img_name: .skip	4400
 im_part1: .skip	8				/* it is --part */
-im_given: .skip	1024				/* --alone: the path as it was given, before it is made stable */
-im_short: .skip	1024
 im_need: .skip	8				/* one bit for each of im_tools that the program needs */
 img_b:	.skip	HEAD+PATCH
 	.data
@@ -709,7 +707,6 @@ image_make:
 	movq	$1, img_on(%rip)
 	movq	cmd_path(%rip), %rdi
 	call	load_pipeline
-	call	im_hide
 	call	im_uses
 	movl	$8192, %edi			/* the names of the kits, in order to be found (spine.S) */
 	movl	gc_on(%rip), %r12d
@@ -792,17 +789,9 @@ image_make:
 	andq	$-4096, %rax
 	movq	%rax, 8(%rbx)
 	leaq	56(%rbx), %rdi
-	pushq	%rbx
-	xorl	%esi, %esi
-	movl	$1024, %edx
-	call	memset@PLT
-	popq	%rbx
-	leaq	56(%rbx), %rdi
 	movq	cmd_path(%rip), %rsi
 	movl	$1023, %edx
 	call	strncpy@PLT
-	leaq	56(%rbx), %rdi
-	call	im_stable
 	movslq	nloaded(%rip), %rax
 	cmpq	$0, img_out(%rip)
 	je	1f
@@ -1076,231 +1065,7 @@ image_make:
 	.globl	image_part
 image_part:
 	movq	$1, im_part1(%rip)
-	jmp	image_alone
 /* lyn --alone SRC OUT: rdi rsi them. Does not come back */
-/* rdi path in an alone file: drop the folder the checkout was in, and keep tools/, std/ or src/ */
-	.type	im_stable, @function
-im_stable:
-	pushq	%r8
-	cmpq	$0, img_out(%rip)
-	je	9f
-	movq	%rdi, %rsi
-1:	cmpb	$0, (%rsi)
-	je	9f
-	cmpb	$'/', (%rsi)
-	jne	2f
-	cmpb	$'t', 1(%rsi)
-	jne	3f
-	cmpb	$'o', 2(%rsi)
-	jne	3f
-	cmpb	$'o', 3(%rsi)
-	jne	3f
-	cmpb	$'l', 4(%rsi)
-	jne	3f
-	cmpb	$'s', 5(%rsi)
-	jne	3f
-	cmpb	$'/', 6(%rsi)
-	je	4f
-3:	cmpb	$'s', 1(%rsi)
-	jne	5f
-	cmpb	$'t', 2(%rsi)
-	jne	5f
-	cmpb	$'d', 3(%rsi)
-	jne	5f
-	cmpb	$'/', 4(%rsi)
-	je	4f
-5:	cmpb	$'s', 1(%rsi)
-	jne	2f
-	cmpb	$'r', 2(%rsi)
-	jne	2f
-	cmpb	$'c', 3(%rsi)
-	jne	2f
-	cmpb	$'/', 4(%rsi)
-	jne	2f
-4:	incq	%rsi
-	movq	%rsi, %r8
-	jmp	6f
-2:	incq	%rsi
-	jmp	1b
-9:	cmpq	$0, img_out(%rip)
-	je	8f
-	cmpb	$'/', (%rdi)
-	jne	8f
-	movq	%rdi, %rsi
-7:	cmpb	$0, (%rsi)
-	je	6f
-	cmpb	$'/', (%rsi)
-	jne	71f
-	leaq	1(%rsi), %rax
-	cmpb	$0, (%rax)
-	je	71f
-	movq	%rax, %r8
-71:	incq	%rsi
-	jmp	7b
-6:	movq	%r8, %rsi
-	cmpq	%rdi, %rsi
-	je	8f
-	pushq	%rdi
-	pushq	%rsi
-	movq	%rsi, %rdi
-	call	strlen@PLT
-	movq	%rax, %rdx
-	incq	%rdx
-	popq	%rsi
-	popq	%rdi
-	call	memmove@PLT
-8:	popq	%r8
-	ret
-
-/* --alone: the arena keeps the path that was loaded. Put the stable name there, and zeros after it, so two folders give the same bytes */
-	.type	im_hide, @function
-im_hide:
-	cmpq	$0, img_out(%rip)
-	je	.Lhide_done
-	pushq	%rbx
-	pushq	%r12
-	pushq	%r13
-	pushq	%r14
-	movq	cmd_path(%rip), %rsi
-	leaq	im_given(%rip), %rdi
-	movl	$1023, %edx
-	call	strncpy@PLT
-	movb	$0, im_given+1023(%rip)
-	leaq	im_short(%rip), %rdi
-	leaq	im_given(%rip), %rsi
-	movl	$1023, %edx
-	call	strncpy@PLT
-	movb	$0, im_short+1023(%rip)
-	leaq	im_short(%rip), %rdi
-	call	im_stable
-	call	im_scrub
-	movq	cmd_path(%rip), %rdi
-	pushq	%rdi
-	xorl	%esi, %esi
-	movl	$1024, %edx
-	call	memset@PLT
-	popq	%rdi
-	leaq	im_short(%rip), %rsi
-	movl	$1023, %edx
-	call	strncpy@PLT
-	xorl	%r14d, %r14d
-.Lhide_loaded:
-	cmpl	nloaded(%rip), %r14d
-	jae	.Lhide_out
-	movq	loaded(%rip), %rax
-	movq	(%rax,%r14,8), %rdi
-	testq	%rdi, %rdi
-	je	.Lhide_next
-	movq	%rdi, %rsi
-	pushq	%rdi
-	leaq	im_given(%rip), %rdi
-	movl	$1023, %edx
-	call	strncpy@PLT
-	movb	$0, im_given+1023(%rip)
-	leaq	im_short(%rip), %rdi
-	leaq	im_given(%rip), %rsi
-	movl	$1023, %edx
-	call	strncpy@PLT
-	movb	$0, im_short+1023(%rip)
-	leaq	im_short(%rip), %rdi
-	call	im_stable
-	call	im_scrub
-	popq	%rdi
-	leaq	im_given(%rip), %rsi
-	call	strcmp@PLT
-	testl	%eax, %eax
-	je	.Lhide_next
-	movq	loaded(%rip), %rax
-	movq	(%rax,%r14,8), %rdi
-	pushq	%rdi
-	leaq	im_given(%rip), %rdi
-	call	strlen@PLT
-	movq	%rax, %rdx
-	popq	%rdi
-	pushq	%rdi
-	xorl	%esi, %esi
-	call	memset@PLT
-	popq	%rdi
-	leaq	im_short(%rip), %rsi
-	call	strcpy@PLT
-.Lhide_next:
-	incl	%r14d
-	jmp	.Lhide_loaded
-.Lhide_out:
-	popq	%r14
-	popq	%r13
-	popq	%r12
-	popq	%rbx
-.Lhide_done:
-	ret
-
-/* arena copies of im_given become im_short, with zeros after them */
-	.type	im_scrub, @function
-im_scrub:
-	pushq	%rbx
-	pushq	%r12
-	pushq	%r13
-	leaq	im_given(%rip), %rdi
-	leaq	im_short(%rip), %rsi
-	call	strcmp@PLT
-	testl	%eax, %eax
-	je	.Lscrub_out
-	leaq	im_given(%rip), %rdi
-	call	strlen@PLT
-	movq	%rax, %r12
-	testq	%r12, %r12
-	je	.Lscrub_out
-	leaq	im_short(%rip), %rdi
-	call	strlen@PLT
-	movq	%rax, %r13
-	cmpq	%r12, %r13
-	jae	.Lscrub_out
-	movabsq	$AT, %rbx
-	movq	arena_n(%rip), %rax
-	addq	%rbx, %rax
-	movq	%rax, %r8
-	call	.Lscrub_scan
-	movq	$__data_start, %rbx
-	movq	$_end, %r8
-	call	.Lscrub_scan
-	jmp	.Lscrub_out
-.Lscrub_scan:
-	movq	%r8, %rax
-	subq	%rbx, %rax
-	cmpq	%r12, %rax
-	jb	.Lscrub_ret
-	movq	%rbx, %rdi
-	movq	%rax, %rsi
-	leaq	im_given(%rip), %rdx
-	movq	%r12, %rcx
-	pushq	%r8
-	call	memmem@PLT
-	popq	%r8
-	testq	%rax, %rax
-	je	.Lscrub_ret
-	movq	%rax, %rbx
-	movq	%rbx, %rdi
-	xorl	%esi, %esi
-	movq	%r12, %rdx
-	pushq	%r8
-	call	memset@PLT
-	popq	%r8
-	movq	%rbx, %rdi
-	leaq	im_short(%rip), %rsi
-	movq	%r13, %rdx
-	pushq	%r8
-	call	memcpy@PLT
-	popq	%r8
-	addq	%r12, %rbx
-	jmp	.Lscrub_scan
-.Lscrub_ret:
-	ret
-.Lscrub_out:
-	popq	%r13
-	popq	%r12
-	popq	%rbx
-	ret
-
 	.globl	image_alone
 	.type	image_alone, @function
 image_alone:

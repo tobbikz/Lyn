@@ -1,7 +1,6 @@
 m/find
 i/sys
 /// find [DIR...] [-name 'P*'] [-type f|d] [-maxdepth N]   every path below, by name (* and ?) and kind
-/// example: lyn find /tmp/lyn-help -name a.txt
 f/main()>U/io,ffi{
   a:=sys.known(args(),""," -name -type -maxdepth ")
   p:=sys.names(a," -name -type -maxdepth ")

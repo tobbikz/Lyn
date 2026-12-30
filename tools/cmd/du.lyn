@@ -1,7 +1,6 @@
 m/du
 i/sys
 /// du [PATH...]              bytes in files and folders, with everything below
-/// example: lyn du /tmp/lyn-help/a.txt
 f/main()>U/io{
   p:=sys.names(sys.known(args(),"s",""),"")
   ?len(p)==0{p=["."]}

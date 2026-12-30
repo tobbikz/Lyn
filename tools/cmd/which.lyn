@@ -1,7 +1,6 @@
 m/which
 i/sys
 /// which NAME...             where a program is
-/// example: lyn which sh
 f/main()>U/io{
   p:=args()
   dirs:=str_split(env_get("PATH"),":")

@@ -1,5 +1,4 @@
 m/pwd
 i/sys
 /// pwd                       the current folder
-/// example: lyn pwd
 f/main()>U/io{r:=sys.line(sys.cwd())}

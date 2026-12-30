@@ -1,0 +1,6 @@
+// expect-err: E517: mem: null address (in fn mem_null.main) at mem_null.lyn:5
+// #609: address 0 stops with a message, as ffi_get does, instead of crashing
+m/mem_null
+f/main()>U/io,ffi{
+  print(mem_put_be(0,0,2,1))
+}

@@ -1,7 +1,6 @@
 m/uniq
 i/sys
 /// uniq [-c] [FILE]          equal lines in a row become one; -c says how many
-/// example: lyn uniq /tmp/lyn-help/a.txt
 f/main()>U/io{
   a:=sys.known(args(),"c","")
   how:=0
