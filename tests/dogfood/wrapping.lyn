@@ -6,8 +6,8 @@
 // expect: + - * of the same: E513 at over.lyn:2, E513 at over.lyn:2, E513 at over.lyn:2
 // expect: in a hot loop: E513 at hot.lyn:6
 // expect: a text: E319: `wrapping_add` takes I or B as argument 1, and here it gets S
-// expect: README.md names wrapping_add wrapping_sub wrapping_mul: true
-// #856: wrapping_add, wrapping_sub and wrapping_mul wrap at 64 bits, in the evaluator, the JIT and the optimizer (the hot loops); a normal
+// expect: docs/core/README.md names wrapping_add wrapping_sub wrapping_mul: true
+// #856 #1171: wrapping_add, wrapping_sub and wrapping_mul wrap at 64 bits, in the evaluator, the JIT and the optimizer (the hot loops); a normal
 // + - * of the same values still stops with E513. The numbers are those of Python, mod 2^64.
 m/wrapping
 i/proc
@@ -57,10 +57,10 @@ f/main()>U/io,fs{
   print(str_concat("in a hot loop: ",run(d,"hot.lyn","m/hot\nf/s(n:I)>I{\n  x:=9223372036854775000\n  i:=0\n  @i<n{\n    x=x+1\n    i=i+1\n  }\n  ^x\n}\nf/main()>U/io{print(s(100000))}\n")))
   print(str_concat("a text: ",run(d,"text.lyn","m/text\nf/main()>U/io{print(wrapping_add(\"a\",1))}\n")))
   gone:=sys.remove_tree(d)
-  doc:=read_file(sys.join(env_get("LYN_ROOT"),"README.md"))
+  doc:=read_file(sys.join(env_get("LYN_ROOT"),"docs/core/README.md"))
   ok:=true
   %n~["wrapping_add","wrapping_sub","wrapping_mul"]{?str_find(doc,n)<0{ok=false}}
   said:="false"
   ?ok{said="true"}
-  print(str_concat("README.md names wrapping_add wrapping_sub wrapping_mul: ",said))
+  print(str_concat("docs/core/README.md names wrapping_add wrapping_sub wrapping_mul: ",said))
 }
