@@ -7132,6 +7132,9 @@ sp_tab:
 	.quad	n_ol_quad, h_ol_quad
 	.quad	n_ol_mask, h_ol_mask
 	.quad	n_mem_be, h_mem_be
+	.quad	n_mem_le, h_mem_le
+	.quad	n_mem_put_be, h_mem_put_be
+	.quad	n_mem_put_le, h_mem_put_le
 	.quad	n_str_code, h_str_code
 	.quad	n_str_chr, h_str_chr
 	.quad	n_txt_len, h_txt_len

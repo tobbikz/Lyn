@@ -4,6 +4,7 @@ i/proc
 i/hash
 /// seed [OUT]                Lyn and its text in one file, for a computer that has none: run there it makes itself again and installs. OUT is target/lyn-linux-x86_64,
 ///   or target/lyn-windows-x86_64.exe there
+///   A copy that is cut or damaged says so there, and leaves nothing behind: "this file is not whole: download it again" or "it could not make itself"
 f/add(to:I,from:S,path:S,name:S)>I/io,fs{
   p:=sys.below(from,path)
   ?sys.is_dir(p){

@@ -1,0 +1,177 @@
+/// affected FILE    the tests that a change of FILE can break: the full path of each, one for each line, sorted. lyn qa --changed runs them
+/// A test can break when it uses FILE, or uses a file that uses it, and so on: to use is to import it (i/NAME), or to run it as a command
+/// ("NAME", or lyn NAME, in its text, when NAME is a command of tools/cmd). It goes by the name of the file, so two files of one name are
+/// both taken (a test of the name of FILE too): it may give more tests than needed, never fewer. A module is found beside who imports it, in the src/ of its project (the
+/// nearest folder up with a main.lyn), or in std/; so it looks in std/, src/lang/ and tools/ of $LYN_ROOT, in the folders of the tests, and
+/// in the project of FILE (or its folder, when it has none), without hidden folders, target/ and node_modules/.
+/// The tests are those under the folders or files of LYN_QA_IN (one full path for each line: lyn qa gives it the paths it was given), or
+/// under $LYN_ROOT/tests. A FILE that is not a .lyn, or a program the runtime starts by itself (tools/, not tools/cmd/), can break every
+/// test: then it gives all of them, and says why on stderr. A FILE that is not there any more (taken away) goes by its name as well.
+/// 0, or 2 without FILE
+m/affected
+i/sys
+f/root()>S/io{
+  r:=env_get("LYN_ROOT")
+  ?r!=""{^sys.full(r)}
+  me:=sys.full("/proc/self/exe")
+  ^str_slice(me,0,str_find(me,"/target/"))
+}
+f/ch(s:S,i:I)>I{
+  ?i<0 or i>=str_len(s){^0}
+  ^str_code(s,i)/8
+}
+f/word(c:I)>B{^(c>=97 and c<=122) or (c>=65 and c<=90) or (c>=48 and c<=57) or c==95}
+f/ends(s:S,t:S)>B{
+  ?str_len(t)>str_len(s){^false}
+  ^str_slice(s,str_len(s)-str_len(t),str_len(s))==t
+}
+f/starts(s:S,t:S)>B{
+  ?str_len(t)>str_len(s){^false}
+  ^str_slice(s,0,str_len(t))==t
+}
+/// p is the path d, or under it
+f/under(p:S,d:S)>B{^p==d or starts(p,str_concat(d,"/"))}
+/// the .lyn files under a folder (or the file itself), with their full paths; deep false: only those right in it
+f/walk(dir:V[S,path],deep:B,out:L[V[S,path]])>L[V[S,path]]/io,fs{
+  ?sys.is_dir(dir)==false{
+    ?ends(dir,".lyn") and file_exists(dir){out=push(out,dir)}
+    ^out
+  }
+  %n~sys.names_in(dir){
+    p:=sys.below(dir,n)
+    ?sys.is_dir(p){
+      ?deep and starts(n,".")==false and n!="target" and n!="node_modules"{out=walk(p,true,out)}
+    }:{?ends(n,".lyn"){out=push(out,p)}}
+  }
+  ^out
+}
+f/name(p:S)>S{
+  b:=sys.base(p)
+  ^str_slice(b,0,str_len(b)-4)
+}
+/// the word that starts at k
+f/at(t:S,k:I)>S{
+  e:=k
+  @word(ch(t,e)){e=e+1}
+  ^str_slice(t,k,e)
+}
+/// the names a text uses, each between two line ends: those it imports (i/NAME at the start of a line), then a tab, then those it may
+/// run ("NAME", and lyn NAME)
+f/uses(t:S)>S{
+  out:=["\n"]
+  run:=["\t\n"]
+  n:=str_len(t)
+  i:=0
+  @i<n{
+    c:=ch(t,i)
+    w:=""
+    ?c==34{
+      w=at(t,i+1)
+      ?ch(t,i+1+str_len(w))!=34{w=""}
+    }
+    ?c==108 and ch(t,i+1)==121 and ch(t,i+2)==110 and ch(t,i+3)==32 and word(ch(t,i-1))==false{w=at(t,i+4)}
+    ?str_len(w)>0{run=push(push(run,w),"\n")}
+    ?c==105 and ch(t,i+1)==47{
+      k:=i-1
+      @ch(t,k)==32 or ch(t,k)==9{k=k-1}
+      ?k<0 or ch(t,k)==10{
+        w=at(t,i+2)
+        ?str_len(w)>0{out=push(push(out,w),"\n")}
+      }
+    }
+    i=i+1
+  }
+  ^str_concat(str_join(out,""),str_join(run,""))
+}
+f/has(set:S,n:S)>B{^str_find(set,str_join(["\n",n,"\n"],""))>=0}
+/// whether a text whose uses are u uses n: imports it, or runs it when it is a command
+f/uses_it(u:S,n:S,cmd:B)>B{
+  t:=str_find(u,"\t")
+  ?has(str_slice(u,0,t+1),n){^true}
+  ^cmd and has(str_slice(u,t,str_len(u)),n)
+}
+/// the nearest folder up from d that has a main.lyn, or ""
+f/project(d:S)>S/io,fs{
+  @d!="/" and d!=""{
+    ?file_exists(str_concat(d,"/main.lyn")){^d}
+    d=sys.folder(d)
+  }
+  ^""
+}
+f/main()>U/io,fs{
+  a:=args()
+  ?len(a)!=1 or get(a,0)=="-h" or get(a,0)=="--help"{
+    r:=sys.say("affected FILE")
+    exit(2)
+  }
+  top:=root()
+  f:=get(a,0)
+  ?file_exists(f){f=sys.full(f)}:{?starts(f,"/")==false{f=sys.join(sys.full("."),f)}}
+  places:=[]
+  %l~str_split(env_get("LYN_QA_IN"),"\n"){?str_trim(l)!=""{places=push(places,str_trim(l))}}
+  ?len(places)==0{places=[str_concat(top,"/tests")]}
+  all:=walk(str_concat(top,"/std"),true,[])
+  all=walk(str_concat(top,"/src/lang"),true,all)
+  all=walk(str_concat(top,"/tools"),true,all)
+  %p~places{all=walk(p,true,all)}
+  home:=project(sys.folder(f))
+  ?home!=""{all=walk(home,true,all)}:{all=walk(sys.folder(f),false,all)}
+  files:=[]
+  seen:="\n"
+  %p~all{
+    ?has(seen,p)==false{
+      seen=str_join([seen,p,"\n"],"")
+      files=push(files,p)
+    }
+  }
+  tests:=[]
+  %p~files{
+    t:=false
+    %d~places{?under(p,d){t=true}}
+    tests=push(tests,t)
+  }
+  runtime:=under(f,str_concat(top,"/tools")) and under(f,str_concat(top,"/tools/cmd"))==false
+  ?ends(f,".lyn")==false or runtime{
+    r:=sys.say(str_join(["affected: ",f," is not a module, nor a command: every test can break"],""))
+    out:=[]
+    i:=0
+    @i<len(files){
+      ?get(tests,i){out=push(out,get(files,i))}
+      i=i+1
+    }
+    %p~list_sort(out,0){r=sys.line(p)}
+    exit(0)
+  }
+  used:=[]
+  %p~files{used=push(used,uses(read_file(p)))}
+  cmds:="\n"
+  %p~files{?under(sys.folder(p),str_concat(top,"/tools/cmd")){cmds=str_join([cmds,name(p),"\n"],"")}}
+  hit:=[]
+  %p~files{hit=push(hit,name(p)==name(f))}
+  reached:=str_join(["\n",name(f),"\n"],"")
+  todo:=[name(f)]
+  k:=0
+  @k<len(todo){
+    n:=get(todo,k)
+    i:=0
+    @i<len(files){
+      ?uses_it(get(used,i),n,has(cmds,n)){
+        hit=list_set(hit,i,true)
+        m:=name(get(files,i))
+        ?has(reached,m)==false{
+          reached=str_join([reached,m,"\n"],"")
+          todo=push(todo,m)
+        }
+      }
+      i=i+1
+    }
+    k=k+1
+  }
+  out:=[]
+  i:=0
+  @i<len(files){
+    ?get(hit,i) and get(tests,i){out=push(out,get(files,i))}
+    i=i+1
+  }
+  %p~list_sort(out,0){r:=sys.line(p)}
+}

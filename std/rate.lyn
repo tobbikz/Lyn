@@ -1,0 +1,43 @@
+m/rate
+
+/// #819: a rate limit as a sliding window: at most max calls in any window of window milliseconds, counted exactly (no buckets that let
+/// twice as many through at their edge). It keeps the times of the last max calls in its own memory, so a call is O(1) and memory is max
+/// times 8 bytes.
+///   #rate.new(5, 1000){Ok(lim)>{...} Err(e)>{...}}    max 1 to 1048576, window 1 ms or more
+///   rate.allow(lim)              true, and the call is counted, or false (not counted); with the time of now_ms
+///   rate.allow_at(lim, now)      the same at now (milliseconds, of any clock that does not go back), for tests and for who has the time
+///   rate.wait_at(lim, now)       milliseconds until a call would be let through, 0 when it would be now
+///   rate.free(lim)               gives back its memory
+/// The memory is changed in place: every copy of lim is the same limit. A now that goes back before the calls it has counted lets nothing
+/// through until it is past them again.
+r/Limit{max:I window:I t:I}
+
+/// t: 0 the next place, 8 how many places are used, 16 the times (max of them)
+.f/new(max:I,window:I)>Result[Limit,S]/io,ffi{
+  ?max<1 or max>1048576{^Err("max is 1 to 1048576")}
+  ?window<1{^Err("window is 1 ms or more")}
+  t:=ffi_mem(16+max*8)
+  r:=ffi_put(t,0,8,0)
+  r=ffi_put(t,8,8,0)
+  ^Ok(Limit{max:max window:window t:t})
+}
+.f/free(lim:Limit)>I/io,ffi{^ffi_free(lim.t)}
+.f/wait_at(lim:Limit,now:I)>I/io{
+  ?ffi_get(lim.t,8,8)<lim.max{^0}
+  oldest:=ffi_get(lim.t,16+ffi_get(lim.t,0,8)*8,8)
+  ?now<oldest{^lim.window}
+  ?oldest<0 and now>9223372036854775807+oldest{^0}
+  ?now-oldest>=lim.window{^0}
+  ^lim.window-(now-oldest)
+}
+.f/allow_at(lim:Limit,now:I)>B/io{
+  ?wait_at(lim,now)>0{^false}
+  at:=ffi_get(lim.t,0,8)
+  r:=ffi_put(lim.t,16+at*8,8,now)
+  at=at+1
+  ?at==lim.max{at=0}
+  r=ffi_put(lim.t,0,8,at)
+  ?ffi_get(lim.t,8,8)<lim.max{r=ffi_put(lim.t,8,8,ffi_get(lim.t,8,8)+1)}
+  ^true
+}
+.f/allow(lim:Limit)>B/io{^allow_at(lim,now_ms())}

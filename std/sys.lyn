@@ -123,6 +123,8 @@ f/spread(s:S)>S{
 /// a text that is a number, whole, or None: std/num.lyn says which ones
 .f/int(s:S)>Option[I]{^num.int(s)}
 .f/float(s:S)>Option[F]{^num.float(s)}
+.f/int_or(s:S,otherwise:I)>I{^num.int_or(s,otherwise)}
+.f/float_or(s:S,otherwise:F)>F{^num.float_or(s,otherwise)}
 
 /// ---- errors --------------------------------------------------------------------
 

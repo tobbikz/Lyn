@@ -357,38 +357,55 @@ f/ending(lines:L[S],i:I)>I{
 
 /// the places that take what comes to them: a file, the screen, the network, a program, SQL
 .f/place(name:S)>B{^has(["print","write_file","read_file","list_dir","http_get","sh_eval","proc_run","sql_eval","sql_ask","pg_eval","pg_ask","html_write","css_write","sys.line","sys.put","sys.say","sys.fail","proc.run","proc.start","proc.leave","web.fetch","web.save","net.say","net.send","ai.ask"],name)}
-/// from the name v of the function start, all that it reaches in the text, in the order found: "kind\tline\twhat". kind is value, call, back,
-/// verified or place. It follows names, not memory: a value in a list or record goes with the list; one kept and read again by a file is lost
-.f/follow(text:S,start:S,v:S)>L[S]{
+/// from the name v of the function start, all that it reaches, in the order found: "kind\tfile\tline\twhat". kind is value, call, back,
+/// verified or place. file is the path given, or the module a call went to. It follows names, a value written to a file and read again
+/// from the same path, and a call of another module. A function given as a value is not followed. paths and texts are the other files already read
+.f/follow(file:S,text:S,start:S,v:S,paths:L[S],texts:L[S])>L[S]/io,fs{
   fns:=functions(text)
   lines:=str_split(text,"\n")
-  marked:=[str_join([start,v],".")]
-  work:=[str_join([start,v],"\t")]
+  marked:=[str_join([file,start,v],".")]
+  work:=[str_join([file,start,v],"\t")]
+  files:=paths
+  bodies:=texts
+  wrote:=[]
+  alias:=[]
   done_back:=[]
   out:=[]
   @len(work)>0{
     item:=get(work,0)
     work=drop_first(work)
-    f:=get(str_split(item,"\t"),0)
-    x:=get(str_split(item,"\t"),1)
+    here:=get(str_split(item,"\t"),0)
+    f:=get(str_split(item,"\t"),1)
+    x:=get(str_split(item,"\t"),2)
+    body:=text_at(here,file,text,files,bodies)
+    fns=functions(body)
+    lines=str_split(body,"\n")
     fe:=find(fns,f)
     ?fe!=""{
       i:=fn_first(fe)-1
       @i<fn_last(fe){
         cl:=code(get(lines,i))
         ?i==fn_first(fe)-1{cl=after_head(cl)}
+        %a~assigned(cl){
+          rhs:=str_trim(get(str_split(a,"\t"),1))
+          ?find(fns,rhs)!="" or str_find(rhs,".")>0{alias=push(alias,str_join([here,f,get(str_split(a,"\t"),0),rhs],"\t"))}
+        }
         ?uses(cl,x){
-          where:=str_int(i+1)
+          where:=str_join([here,"\t",str_int(i+1)],"")
           %a~concat_lists(assigned(cl),bound(cl)){
             to:=get(str_split(a,"\t"),0)
-            ?uses(get(str_split(a,"\t"),1),x) and has(marked,str_join([f,to],"."))==false{
-              marked=push(marked,str_join([f,to],"."))
-              work=push(work,str_join([f,to],"\t"))
+            ?uses(get(str_split(a,"\t"),1),x) and has(marked,str_join([here,f,to],"."))==false{
+              marked=push(marked,str_join([here,f,to],"."))
+              work=push(work,str_join([here,f,to],"\t"))
               out=push(out,str_join(["value",where,str_join([f,to],".")],"\t"))
             }
           }
           %cc~calls(cl){
             n:=call_name(cc)
+            %al~alias{
+              ap:=str_split(al,"\t")
+              ?get(ap,0)==here and get(ap,1)==f and get(ap,2)==n{n=get(ap,3)}
+            }
             ps:=call_parts(cc)
             k:=0
             @k<len(ps){
@@ -398,55 +415,135 @@ f/ending(lines:L[S],i:I)>I{
                   ?fn_verifier(g){out=push(out,str_join(["verified",where,str_join([n," as ",fn_returns(g)],"")],"\t"))}:{
                     pn:=fn_params(g)
                     ?k<len(pn){
-                      key:=str_join([n,get(pn,k)],".")
+                      key:=str_join([here,n,get(pn,k)],".")
                       ?has(marked,key)==false{
                         marked=push(marked,key)
-                        work=push(work,str_join([n,get(pn,k)],"\t"))
-                        out=push(out,str_join(["call",where,key],"\t"))
+                        work=push(work,str_join([here,n,get(pn,k)],"\t"))
+                        out=push(out,str_join(["call",where,str_join([n,get(pn,k)],".")],"\t"))
                       }
                     }
                   }
                 }:{
+                  dot:=str_find(n,".")
+                  ?dot>0{
+                    other:=mod_file(here,str_slice(n,0,dot))
+                    ?other!=""{
+                      ?has(files,other)==false{
+                        files=push(files,other)
+                        bodies=push(bodies,read_file(as_path(other)))
+                      }
+                      of:=functions(text_at(other,file,text,files,bodies))
+                      g2:=find(of,str_slice(n,dot+1,str_len(n)))
+                      ?g2!=""{
+                        pn2:=fn_params(g2)
+                        ?k<len(pn2){
+                          key2:=str_join([other,str_slice(n,dot+1,str_len(n)),get(pn2,k)],".")
+                          ?has(marked,key2)==false{
+                            marked=push(marked,key2)
+                            work=push(work,str_join([other,str_slice(n,dot+1,str_len(n)),get(pn2,k)],"\t"))
+                            out=push(out,str_join(["call",where,key2],"\t"))
+                          }
+                        }
+                      }
+                    }
+                  }
                   ?place(n){
                     by:=verified_by(fns,get(ps,k))
                     ?by!=""{out=push(out,str_join(["place",where,str_join([n,", verified by ",by],"")],"\t"))}:{out=push(out,str_join(["place",where,n],"\t"))}
                   }
                 }
               }
+              ?n=="write_file" and len(ps)>1 and uses(get(ps,1),x){wrote=push(wrote,str_trim(get(ps,0)))}
               k=k+1
             }
           }
           r:=str_find(cl,"^")
-          ?r>=0 and uses(str_slice(cl,r,str_len(cl)),x) and has(done_back,f)==false{
-            done_back=push(done_back,f)
+          ?r>=0 and uses(str_slice(cl,r,str_len(cl)),x) and has(done_back,str_join([here,f],"."))==false{
+            done_back=push(done_back,str_join([here,f],"."))
             out=push(out,str_join(["returns",where,f],"\t"))
-            %g~fns{
-              j:=fn_first(g)-1
-              @j<fn_last(g){
-                gl:=code(get(lines,j))
-                ?j==fn_first(g)-1{gl=after_head(gl)}
-                ?str_contains(gl,str_concat(f,"(")) and str_contains(gl,str_join([".",f,"("],""))==false{
-                  %a~assigned(gl){
-                    to:=get(str_split(a,"\t"),0)
-                    key:=str_join([fn_name(g),to],".")
-                    ?str_contains(get(str_split(a,"\t"),1),str_concat(f,"(")) and has(marked,key)==false{
-                      marked=push(marked,key)
-                      work=push(work,str_join([fn_name(g),to],"\t"))
-                      out=push(out,str_join(["back",str_int(j+1),key],"\t"))
-                    }
-                  }
-                  %cc~calls(gl){
-                    ?place(call_name(cc)){
-                      %pp~call_parts(cc){?str_contains(pp,str_concat(f,"(")){out=push(out,str_join(["place",str_int(j+1),call_name(cc)],"\t"))}}
-                    }
-                  }
+            back:=backs(here,f,file,text,files,bodies)
+            %b~back{
+              bp:=str_split(b,"\t")
+              key:=str_join([get(bp,0),get(bp,2),get(bp,3)],".")
+              ?has(marked,key)==false{
+                marked=push(marked,key)
+                work=push(work,str_join([get(bp,0),get(bp,2),get(bp,3)],"\t"))
+                out=push(out,str_join(["back",get(bp,0),"\t",get(bp,1),"\t",str_join([get(bp,2),get(bp,3)],".")],"\t"))
+              }
+            }
+          }
+        }
+        ?len(wrote)>0{
+          %cc~calls(cl){
+            ?call_name(cc)=="read_file" and len(call_parts(cc))>0 and has(wrote,str_trim(get(call_parts(cc),0))){
+              %a~assigned(cl){
+                to:=get(str_split(a,"\t"),0)
+                ?str_contains(get(str_split(a,"\t"),1),"read_file") and has(marked,str_join([here,f,to],"."))==false{
+                  marked=push(marked,str_join([here,f,to],"."))
+                  work=push(work,str_join([here,f,to],"\t"))
+                  out=push(out,str_join(["value",here,str_int(i+1),str_join([f,to],".")],"\t"))
                 }
-                j=j+1
               }
             }
           }
         }
         i=i+1
+      }
+    }
+  }
+  ^out
+}
+/// the text of a file already read, or ""
+/// a path that follow built from a file it already read: no .. and no line break
+f/as_path(p:Tn[S])>V[S,path]{
+  assert(str_contains(str_concat("/",p),"/../")==false and str_contains(p,"\n")==false)
+  ^p
+}
+f/text_at(here:S,file:S,text:S,files:L[S],bodies:L[S])>S{
+  ?here==file{^text}
+  k:=0
+  @k<len(files) and k<len(bodies){
+    ?get(files,k)==here{^get(bodies,k)}
+    k=k+1
+  }
+  ^""
+}
+/// the module file that here imports as name: beside it, then std, then src/lang. "" when it is not there
+f/mod_file(here:S,name:S)>S/io,fs{
+  ?str_contains(name,"/") or str_contains(name,"."){^""}
+  beside:=str_concat(sys.folder(here),str_concat("/",str_concat(name,".lyn")))
+  ?here!="" and sys.there(beside){^beside}
+  root:=env_get("LYN_ROOT")
+  std:=sys.join(sys.join(root,"std"),str_concat(name,".lyn"))
+  ?sys.there(std){^std}
+  lang:=sys.join(sys.join(sys.join(root,"src"),"lang"),str_concat(name,".lyn"))
+  ?sys.there(lang){^lang}
+  ^""
+}
+/// where the value that f of here gives back is taken: "file\tline\tfunction\tname"
+f/backs(here:S,f:S,file:S,text:S,files:L[S],bodies:L[S])>L[S]{
+  out:=[]
+  all:=[file]
+  %p~files{all=push(all,p)}
+  %one~all{
+    body:=text_at(one,file,text,files,bodies)
+    ?body!=""{
+      fns:=functions(body)
+      lines:=str_split(body,"\n")
+      call:=str_concat(f,"(")
+      ?one!=here{call=str_concat(".",call)}
+      %g~fns{
+        j:=fn_first(g)-1
+        @j<fn_last(g){
+          gl:=code(get(lines,j))
+          ?j==fn_first(g)-1{gl=after_head(gl)}
+          ?str_contains(gl,call){
+            %a~assigned(gl){
+              ?str_contains(get(str_split(a,"\t"),1),call){out=push(out,str_join([one,str_int(j+1),fn_name(g),get(str_split(a,"\t"),0)],"\t"))}
+            }
+          }
+          j=j+1
+        }
       }
     }
   }
@@ -525,6 +622,37 @@ f/drop_first(xs:L[S])>L[S]{
 /// the text where each call of one of names that is not of a module, name(..), is before then name(..): with before
 /// "sabotage.s_", read_file(p) is sabotage.s_read_file(p). With tag, where it is goes first:
 /// sabotage.s_read_file("main:14",p). Texts and notes are not touched
+/// each call mod.name(..) of names becomes before then the name after the dot: net.dial(..) is sabotage.s_dial(..). Texts and notes are not touched
+.f/swap_mod(text:S,names:L[S],before:S,tag:B)>S{
+  fns:=functions(text)
+  lines:=str_split(text,"\n")
+  out:=[]
+  ln:=0
+  %raw~lines{
+    ln=ln+1
+    fname:=owner(fns,ln)
+    done:=raw
+    %n~names{
+      at:=str_find(code(done),str_concat(n,"("))
+      @at>=0{
+        piece:=str_slice(done,0,at)
+        tail:=str_slice(done,at+str_len(n)+1,str_len(done))
+        short:=n
+        dot:=str_find(n,".")
+        ?dot>0{short=str_slice(n,dot+1,str_len(n))}
+        ins:=str_join([before,short,"("],"")
+        ?tag{
+          ins=str_join([ins,"\"",fname,":",str_int(ln),"\""],"")
+          ?str_slice(tail,0,1)!=")"{ins=str_concat(ins,",")}
+        }
+        done=str_join([piece,ins,tail],"")
+        at=str_find(code(done),str_concat(n,"("))
+      }
+    }
+    out=push(out,done)
+  }
+  ^str_join(out,"\n")
+}
 .f/swap(text:S,names:L[S],before:S,tag:B)>S{
   fns:=functions(text)
   lines:=str_split(text,"\n")
