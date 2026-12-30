@@ -1,0 +1,74 @@
+// expect: docs review: 0 missing
+// #1142 #1143 #1145 #1146 #1148 #1151 #1152 #1153: the documentation of the README review is on the page, and the root has no a1.lyn.
+m/docs_review
+i/sys
+
+f/need(text:S,piece:S,bad:I)>I/io{
+  ?str_contains(text,piece)==false{
+    print(str_join(["missing",piece]," "))
+    ^bad+1
+  }
+  ^bad
+}
+f/page(root:S,name:S)>S/io,fs{
+  at:=sys.join(root,name)
+  ?file_exists(at)==false{^""}
+  ^read_file(at)
+}
+
+f/main()>U/io,fs{
+  root:=env_get("LYN_ROOT")
+  ?root==""{root=env_get("PWD")}
+  bad:=0
+  syntax:=page(root,"docs/SYNTAX.md")
+  readme:=page(root,"README.md")
+  qa:=page(root,"docs/QA_DEBUG.md")
+  bad=need(syntax,"| Done first | Form | Order |",bad)
+  bad=need(syntax,"m/comments",bad)
+  bad=need(syntax,"m/breaks",bad)
+  bad=need(syntax,"m/shadow",bad)
+  bad=need(syntax,"m/question",bad)
+  bad=need(syntax,"m/nested",bad)
+  bad=need(syntax,"E503: precondition failed",bad)
+  bad=need(syntax,"E504: fuel exhausted",bad)
+  bad=need(syntax,"There is no `map_del`",bad)
+  bad=need(syntax,"#717",bad)
+  bad=need(syntax,"#781",bad)
+  bad=need(syntax,"#782",bad)
+  bad=need(syntax,"no macro form",bad)
+  bad=need(syntax,"a path has no slash here",bad)
+  ?str_contains(syntax,"/tmp/none"){bad=bad+1 print("missing epistemic refusal")}
+  bad=need(readme,"## What a clone can run",bad)
+  bad=need(readme,"## Not in this repository",bad)
+  bad=need(readme,"940e2844b6640f7bbbc9b03b1e614ae72804e0d8abda6418bd4017d78d5db606",bad)
+  bad=need(readme,"was not checked again here",bad)
+  bad=need(readme,"examples/harness_ping.json",bad)
+  bad=need(readme,"does not reject a patch that adds an effect",bad)
+  bad=need(readme,"E340",bad)
+  bad=need(readme,"There is no such promise yet",bad)
+  bad=need(readme,"**Core.**",bad)
+  bad=need(readme,"LYN_MEMO=0",bad)
+  bad=need(readme,"early exit",bad)
+  ?file_exists(sys.join(root,"a1.lyn")){bad=bad+1 print("missing move of a1.lyn")}
+  ?file_exists(sys.join(root,"examples/a1.lyn"))==false{bad=bad+1 print("missing examples/a1.lyn")}
+  ?str_contains(qa,"An effect and a mark are not that check")==false{bad=bad+1 print("missing hot-patch mark sentence")}
+  bad=need(qa,"no column for fuel",bad)
+  bad=need(qa,"does not rewrite a changed signature",bad)
+  net:=page(root,"docs/NETWORK.md")
+  bad=need(net,"The kernel keeps the drivers",bad)
+  bad=need(net,"#729",bad)
+  bad=need(net,"wasm VM written from the standard is not planned",bad)
+  mem:=page(root,"docs/MEMORY.md")
+  bad=need(mem,"60 collections",bad)
+  bad=need(mem,"#779",bad)
+  bad=need(mem,"#871",bad)
+  bad=need(mem,"#935",bad)
+  prof:=page(root,"docs/PROFILES.md")
+  bad=need(prof,"@pre",bad)
+  bad=need(prof,"#725",bad)
+  bad=need(prof,"#714",bad)
+  bench:=page(root,"docs/BENCHMARKS.md")
+  bad=need(bench,"## Not in this repository",bad)
+  bad=need(bench,"Hot-path Top-10",bad)
+  print(str_join(["docs review:",str_int(bad),"missing"]," "))
+}
