@@ -64,7 +64,8 @@ f/main()>U/io,fs{
     print("windows LF kept")
     print("windows CRLF kept")
   }:{
-    built:=proc.run([me,"build","--windows"],[],"",120000)
+    root0:=env_get("LYN_ROOT")
+    built:=proc.run(["/usr/bin/env",str_concat("-C",root0),me,"build","--windows"],[],"",120000)
     exe:=sys.join(env_get("LYN_ROOT"),"target/lyn.exe")
     wine:=wine_bin()
     ?sys.there(exe) and sys.there(wine){
