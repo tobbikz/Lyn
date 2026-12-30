@@ -25,7 +25,7 @@ labels are in [AGENTS.md](AGENTS.md), for agents and people alike. Here are only
     One that is not met stays `- [ ]`, says why, and is said first.
 12. **A limit found is broken in the same change**, or it says `Blocked:` and the real reason (the owner's yes, out of scope, hardware,
     another issue first).
-13. **The docs in the same commit**, with what the commands printed, pasted.
+13. **The docs in the same commit**, with what the commands printed, pasted. After each pull request, and after each change inside that pull request, the existing `.md` pages the change touches are updated. A page that the change makes wrong is part of that change.
 14. **No AI tool in the history.** No name of one, no `Co-authored-by` of one, in commits and pull requests.
 15. **`main` merged in before the merge**, and `lyn qa` after it.
 16. **`lyn rigor pr.md ISSUE.md...` says PASS** before the pull request is opened (the sections of

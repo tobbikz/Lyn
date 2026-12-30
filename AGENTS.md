@@ -14,7 +14,8 @@ test and debug). Every agent and every model works the same way, with the same b
 4. **A test that fails before the change.** It goes in `tests/`, with `// expect:` lines (see docs/QA_DEBUG.md). Run it against `main`
    and keep what it printed: it has to fail there. One line at its top says what went wrong and which issue it is.
 5. **The change.** Only `.lyn` and our own `.S` (rule 2). General, never for one product (rule 3).
-6. **The docs, in the same commit.** Each example in them is run, and what it printed is pasted: numbers and line numbers come from the
+6. **The docs, in the same commit.** After each pull request, and after each change inside that pull request, the existing `.md` pages
+   the change touches are updated. Each example in them is run, and what it printed is pasted: numbers and line numbers come from the
    output, never from memory.
 7. **The gates, all of them, every time:**
    - `lyn qa`: every test passes. A failure is followed to its cause and fixed, with its own test; never called "unrelated" without proof.
