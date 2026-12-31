@@ -1,0 +1,44 @@
+// expect: values: 0 wrong
+// expect: mistakes: 0 wrong
+// expect: conditions: 0 wrong
+// expect: the program as it was: 0 wrong
+// limit: 60
+// #559: p only took the name of a variable, and a breakpoint only NAME == VALUE: `p n+1` said that there was no variable `n+1`. Any expression goes now, with
+// what is there where the program is stopped. A mistake in it is said, and the program goes on.
+m/debug_expr
+i/sys
+i/proc
+
+f/has(got:S,want:S)>I/io{
+  ?str_contains(got,want)==true{^0}
+  print(str_join(["FAIL there is no ",want," in:\n",got],""))
+  ^1
+}
+f/debug(me:S,file:S,lines:L[S])>S/io{^get(proc.run([me,"debug",file],[],str_concat(str_join(lines,"\n"),"\n"),20000),1)}
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.join(sys.own_tmp("debug_expr"),str_int(sys.pid()))
+  k:=sys.mkdirs(d)
+  file:=sys.join(d,"a.lyn")
+  w:=write_file(file,str_join(["m/a","i/sys","r/P{x:I name:S}","f/half(n:I)>I{^10/n}","f/deep(n:I,s:S)>I{","  xs:=[1,2,3]","  p:=P{x:n name:s}","  f:=|a|a*n","  ^n+len(xs)+p.x+f(1)","}",
+    "f/main()>U/io{","  print(sys.join(\"a\",\"b\"))","  print(deep(2,\"hey\"))","  sum:=0","  %i~range(0,3000){","    sum=sum+i","  }","  print(sum)","}",""],"\n"))
+  t:=debug(me,file,["b 9","c","p n+1","p n + 1","p len(xs)","p p.x*2","p n==2","p get(xs,0)+half(5)","p sys.join(p.name,\"z\")","p f(21)","p list_map(xs,|x|x*n)","p P{x:7 name:\"q\"}.x","p [n,len(s)]","p \"a b\"","p n","p p x","q"])
+  bad:=0
+  %x~["  n+1 = 3\n","  n + 1 = 3\n","  len(xs) = 3\n","  p.x*2 = 4\n","  n==2 = true\n","  get(xs,0)+half(5) = 3\n","  sys.join(p.name,\"z\") = \"hey/z\"\n","  f(21) = 42\n","  list_map(xs,|x|x*n) = [2,4,6]\n",
+    "  P{x:7 name:\"q\"}.x = 7\n","  [n,len(s)] = [2,3]\n","  \"a b\" = \"a b\"\n","  n = 2\n","(lyn) 2\n"]{bad=bad+has(t,x)}
+  print(str_join(["values:",str_int(bad),"wrong"]," "))
+  t=debug(me,file,["b 9","c","p nope(1)","p nope","p half(0)","p n +","p (n","p n*2 n","p get(xs,9)","p half(1,2)","p xs","c"])
+  bad=has(t,"E300: there is no function `nope`\n")+has(t,"  no variable `nope` here\n")+has(t,"E514: division by zero (in fn a.half) at ")+has(t,"a value has to be here")
+  bad=bad+has(t,"`)`")+has(t,"p takes one expression, and something else comes after it\n")+has(t,"E515: get: there is no element 9, the list has 3\n")+has(t,"takes 1 argument(s), got 2\n")
+  bad=bad+has(t,"  xs = [1,2,3]\n")+has(t,"4498500\n")
+  print(str_join(["mistakes:",str_int(bad),"wrong"]," "))
+  t=debug(me,file,["b 16 i*2==2000&&half(5)==2","c","p i","p sum","b 16 i+0==2999","c","p i","b 18 sum+1","c","p sum","q"])
+  bad=has(t,"  i = 1000\n")+has(t,"  sum = 499500\n")+has(t,"  i = 2999\n")+has(t,"the condition is not yes or no")+has(t,"  sum = 4498500\n")
+  print(str_join(["conditions:",str_int(bad),"wrong"]," "))
+  t=debug(me,file,["b 9","c","p push(xs,4)","p list_set(xs,0,9)","p str_concat(s,\"!\")","p half(0)","p xs","p s","p p","p n","t","c"])
+  bad=has(t,"  push(xs,4) = [1,2,3,4]\n")+has(t,"  list_set(xs,0,9) = [9,2,3]\n")+has(t,"  xs = [1,2,3]\n")+has(t,"  s = \"hey\"\n")+has(t,"  p = {\"x\":2,\"name\":\"hey\"}\n")+has(t,"  n = 2\n")
+  bad=bad+has(t,"a.main at ")+has(t,"9\n4498500\n")
+  print(str_join(["the program as it was:",str_int(bad),"wrong"]," "))
+  k=0
+  gone:=sys.remove_tree(d)
+}

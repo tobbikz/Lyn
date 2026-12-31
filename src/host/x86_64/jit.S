@@ -12232,3 +12232,29 @@ c_off:	.string	"  %04lx "
 c_hex:	.string	" %02x"
 c_nl:	.string	"\n"
 	.text
+
+	.text
+/* rdi a function that is none of the program: 128 bytes and 0 in 96, as jclos makes one > rax its code */
+	.globl	nat_alone, nat_share
+	.type	nat_alone, @function
+nat_alone:
+	pushq	%rbx
+	movq	%rdi, %rbx
+	movl	$3, %esi
+	call	nat_pages
+	movl	$-1, jplain(%rip)
+	movq	%rbx, %rdi
+	call	jcompile
+	movq	%rax, %rbx
+	call	nat_shut
+	movq	%rbx, %rax
+	popq	%rbx
+	ret
+/* the pages of the code run again: after a function that could not be made too */
+	.globl	nat_shut
+nat_shut:
+	subq	$8, %rsp
+	movl	$5, %esi
+	call	nat_pages
+	addq	$8, %rsp
+	ret

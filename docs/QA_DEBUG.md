@@ -296,8 +296,28 @@ begins with `_` is never said), what comes after `^` or `exit(` before the `}` o
 line per active call.
 
 Debugger commands: `s` step, `n` next, `c` continue, `b LINE|FN`, `l` locals,
-`p NAME`, `p NAME KEY` for one key of a map, `t` calls, `q` quit. An empty line repeats the last one. A key that is not in the map says so and names the key. A session of `d.lyn` with `m` holding `{"k":7}` printed `m = {"k":7}`, then `7` for `p m k`, then `no key \`z\` in \`m\`` for `p m z`.
-`b LINE COND` stops on that line only when `COND` is true, in a loop only on the turns where it is. `COND` is `NAME OP VALUE`: any local of that
+`p EXPR` prints any expression, `p NAME KEY` one key of a map, `t` calls, `q` quit. An empty line repeats the last one. A key that is not in the map says so and names the key. A session of `d.lyn` with `m` holding `{"k":7}` printed `m = {"k":7}`, then `7` for `p m k`, then `no key \`z\` in \`m\`` for `p m z`.
+
+An expression of `p` has what is there where the program is stopped: its variables, the functions of that module and those that it imports (#559). It is made and called as any
+function, so what it prints or writes, it does; the variables of the program stay as they were. A mistake in it is said and the program goes on. It is written in the compact
+form, also when the program is easy: `get(xs,0)` and not `xs[0]`. `b LINE EXPR` stops there only when the expression gives `true`. A session of `a.lyn`:
+
+```text
+(lyn) b 7 n*2==4&&len(xs)==3
+  breakpoint at 7
+(lyn) c
+a.deep at a.lyn:7
+  |   ?n==0{^10/n}
+(lyn) p get(xs,0)+n*2
+  get(xs,0)+n*2 = 5
+(lyn) p list_map(xs,|x|x*n)
+  list_map(xs,|x|x*n) = [2,4,6]
+(lyn) p 1/0
+lyn: E514: division by zero
+(lyn) p p.x
+  p.x = 2
+```
+`b LINE COND` stops on that line only when `COND` is true, in a loop only on the turns where it is. `COND` is any expression. `NAME OP VALUE` costs the least: any local of that
 call, `==` `!=` `<` `<=` `>` `>=` for a number, `==` `!=` for a text (`"ab"`) or a yes/no (`true`, `false`). A condition that is not yes or no
 (an unknown name, a number against `true`, `<` on texts) is refused: it says so, and stops there so that the stop is not lost.
 `set NAME VALUE` changes a local of the call to a value of the same type, and the run goes on with it in the same machine code. VALUE is a number,

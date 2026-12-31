@@ -969,6 +969,17 @@ die:
 	movq	%rbx, %rsi
 	call	vfprintf@PLT
 .Ldie_where:
+	cmpq	$0, dbg_catch(%rip)		/* in what p asks, and not in a function that it calls: who asks knows where */
+	je	1f
+	movl	call_depth(%rip), %eax
+	cmpl	dbg_catchd(%rip), %eax
+	jg	1f
+	movq	$0, chk_fn(%rip)
+	movq	stderr(%rip), %rsi
+	movl	$10, %edi
+	call	fputc@PLT
+	jmp	.Ldie_exit
+1:
 	/* #536: name the function being checked / evaluated */
 	movq	chk_fn(%rip), %rax
 	testq	%rax, %rax
@@ -1006,7 +1017,10 @@ die:
 .Ldie_exit:
 	cmpl	$0, mist_on(%rip)
 	jne	mist_back
-	movl	$1, %edi
+	cmpq	$0, dbg_catch(%rip)		/* lyn debug asked for it: it goes on, in dbg_back (debug.S). die never comes back to who called it */
+	je	1f
+	call	*dbg_backp(%rip)
+1:	movl	$1, %edi
 	call	exit@PLT
 .Ldie_many:
 	leaq	mist_buf(%rip), %rdi
@@ -1357,6 +1371,7 @@ ty_at:
 	ret
 	.size	ty_find, .-ty_find
 
+	.globl	ty_push
 	.type	ty_push, @function
 ty_push:
 	movl	chk_n(%rip), %eax

@@ -239,6 +239,11 @@ dbg_die_ctx:
 .Ldc_bt:
 	decq	%rbx
 	jle	.Ldc_out
+	cmpq	$0, dbg_catch(%rip)		/* up to what p asks */
+	je	1f
+	cmpl	dbg_catchd(%rip), %ebx
+	jle	.Ldc_out
+1:
 	decl	%r12d
 	js	.Ldc_more
 	movq	%rbx, %rdi
@@ -454,7 +459,7 @@ ty_die_arity:
 
 
 /* ---- lyn debug ---- */
-/* p NAME prints a local. p NAME KEY prints one key of a map or a record (#1049). */
+/* p NAME prints a local. p NAME KEY prints one key of a map or a record (#1049). p with anything else is an expression (dbg_eval). */
 /* rdi = statement about to run. Called by eval_stmts only when dbg_on. */
 	.globl	dbg_stmt
 	.type	dbg_stmt, @function
@@ -467,6 +472,8 @@ dbg_stmt:
 	pushq	%r14
 	subq	$288, %rsp
 	andq	$-16, %rsp
+	cmpq	$0, dbg_catch(%rip)		/* what p asks runs without stopping */
+	jne	.Lds_out
 	movq	%rdi, %rbx
 	movslq	call_depth(%rip), %r12
 	cmpq	$4095, %r12
@@ -509,7 +516,24 @@ dbg_stmt:
 	testq	%rdi, %rdi
 	je	.Lds_stop
 	call	dbg_cond			/* 0 false, 1 true, 2 not yes or no (#1024) */
-	testl	%eax, %eax
+	cmpl	$2, %eax
+	jne	1f
+	leaq	dbg_bpc(%rip), %rax		/* it is not NAME == VALUE: any expression (#559). Its code stays for the next time */
+	movq	(%rax,%r14,8), %rdi
+	movq	%rsp, %rsi
+	leaq	dbg_bpe(%rip), %rdx
+	leaq	(%rdx,%r14,8), %rdx
+	call	dbg_eval
+	movl	%eax, %ecx
+	movl	$2, %eax
+	testl	%ecx, %ecx
+	je	1f
+	cmpl	$3, (%rsp)
+	jne	1f
+	xorl	%eax, %eax
+	cmpq	$0, 8(%rsp)
+	setne	%al
+1:	testl	%eax, %eax
 	je	.Lds_bpn
 	cmpl	$1, %eax
 	je	.Lds_stop
@@ -652,7 +676,27 @@ dbg_stmt:
 	leaq	d_sp(%rip), %rsi
 	call	strcspn@PLT
 	leaq	(%r14,%rax), %r13
-	cmpb	$0, (%r13)
+	movq	%r14, %rdi			/* a name alone, or a name and a key? The others are expressions (#559) */
+	movq	%r13, %rsi
+	call	dbg_isp
+	testl	%eax, %eax
+	jne	9f
+	cmpb	$0, (%r14)
+	je	.Lds_prompt
+	movq	%r14, %rdi			/* the value goes where it was typed */
+	call	strdup@PLT
+	movq	%rax, %r14
+	movq	%rax, %rdi
+	movq	%rsp, %rsi
+	xorl	%edx, %edx
+	call	dbg_eval
+	testl	%eax, %eax
+	je	.Lds_prompt
+	movq	%r14, %rdi
+	movq	%rsp, %rsi
+	call	dbg_val
+	jmp	.Lds_prompt
+9:	cmpb	$0, (%r13)
 	je	7f
 	movb	$0, (%r13)
 	incq	%r13
@@ -705,6 +749,289 @@ dbg_stmt:
 	popq	%rbp
 	ret
 	.size	dbg_stmt, .-dbg_stmt
+
+/* rdi to rsi is the first word of what p asks: is it a name alone, or a name and the key of a map? > eax 0 no, it is an expression */
+	.type	dbg_isp, @function
+dbg_isp:
+	xorl	%eax, %eax
+	cmpq	%rsi, %rdi
+	je	9f
+1:	cmpq	%rsi, %rdi
+	jae	3f
+	movzbl	(%rdi), %ecx
+	incq	%rdi
+	call	1f				/* a letter of a name? */
+	jne	9f
+	jmp	1b
+3:	movzbl	(%rsi), %ecx
+	incq	%rsi
+	cmpl	$' ', %ecx
+	je	3b
+	cmpl	$9, %ecx
+	je	3b
+	testl	%ecx, %ecx
+	je	8f
+	movl	-1(%rsi), %edx			/* n and m, n or m */
+	cmpl	$'a'|'n'<<8|'d'<<16|' '<<24, %edx
+	je	9f
+	andl	$0xffffff, %edx
+	cmpl	$'o'|'r'<<8|' '<<16, %edx
+	je	9f
+	call	1f
+	jne	9f
+8:	movl	$1, %eax
+9:	ret
+1:	cmpl	$'_', %ecx
+	je	2f
+	leal	-'0'(%rcx), %edx
+	cmpl	$9, %edx
+	jbe	11f
+	movl	%ecx, %edx
+	orl	$32, %edx
+	subl	$'a', %edx
+	cmpl	$25, %edx
+	ja	2f				/* ZF is 0 */
+11:	cmpl	%eax, %eax
+2:	ret
+	.size	dbg_isp, .-dbg_isp
+
+/* An expression of the program, where it is stopped (#559): rdi its text, rsi where its value goes, rdx 0 or where its code stays for the next time
+ * > eax 1, or 0 when it could not be: what is wrong was said, and the program goes on.
+ * It is a function whose parameters are the names that have a value there, made and called as any other. It is of the module where the program is,
+ * so its own functions and what it imports are there. What it changes is only its own */
+	.globl	dbg_eval
+	.type	dbg_eval, @function
+dbg_eval:
+	pushq	%rbp
+	movq	%rsp, %rbp
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	pushq	%r15
+	subq	$88, %rsp			/* -48 text  -56 where  -64 the code that stays  -72 how deep  -76 names  -80 the collector  -88 the function we are in  -96 names in the way */
+	movq	%rdi, -48(%rbp)
+	movq	%rsi, -56(%rbp)
+	movq	%rdx, -64(%rbp)
+	movslq	call_depth(%rip), %rax
+	movl	%eax, -72(%rbp)
+	leaq	run_fn_arr(%rip), %rcx
+	movq	(%rcx,%rax,8), %rcx
+	movq	%rcx, -88(%rbp)
+	leaq	run_env_arr(%rip), %rcx
+	movslq	(%rcx,%rax,4), %r14
+	movl	env_n(%rip), %eax
+	movl	%eax, -76(%rbp)
+	movl	gc_on(%rip), %ecx
+	movl	%ecx, -80(%rbp)
+	subl	%r14d, %eax
+	imulq	$48, %rax, %rcx			/* room for the values, and before them for their names */
+	addq	$15, %rcx
+	andq	$-16, %rcx
+	subq	%rcx, %rsp
+	andq	$-16, %rsp
+	movq	%rsp, %r12			/* the values */
+	leaq	(%rax,%rax,4), %r13
+	leaq	(%r12,%r13,8), %r13		/* the names */
+	xorl	%r15d, %r15d			/* how many */
+	movq	%rsp, dbg_catch(%rip)
+	movq	%rbp, dbg_catchb(%rip)
+	leaq	dbg_back(%rip), %rcx
+	movq	%rcx, dbg_backp(%rip)
+	movl	-72(%rbp), %ecx
+	incl	%ecx
+	movl	%ecx, dbg_catchd(%rip)
+	movl	-76(%rbp), %ebx
+1:	decl	%ebx				/* the innermost one goes first */
+	cmpl	%r14d, %ebx
+	jl	4f
+	movslq	%ebx, %rax
+	leaq	(%rax,%rax,2), %rax
+	salq	$4, %rax
+	addq	env(%rip), %rax
+	movq	(%rax), %rdi
+	cmpb	$0, (%rdi)
+	je	1b
+	cmpl	$0x7fff, 8(%rax)		/* it has no value yet */
+	je	1b
+	xorl	%ecx, %ecx
+2:	cmpl	%r15d, %ecx
+	jge	3f
+	pushq	%rcx
+	pushq	%rdi
+	movq	(%r13,%rcx,8), %rsi
+	call	strcmp@PLT
+	popq	%rdi
+	popq	%rcx
+	testl	%eax, %eax
+	je	1b
+	incl	%ecx
+	jmp	2b
+3:	movq	%rdi, (%r13,%r15,8)
+	movslq	%ebx, %rsi
+	leaq	(%rsi,%rsi,2), %rsi
+	salq	$4, %rsi
+	addq	env(%rip), %rsi
+	addq	$8, %rsi
+	leaq	(%r15,%r15,4), %rdi
+	leaq	(%r12,%rdi,8), %rdi
+	call	nat_share
+	incl	%r15d
+	jmp	1b
+4:	movq	-64(%rbp), %rax			/* is there code of the last time, for the same names? */
+	testq	%rax, %rax
+	je	6f
+	movq	(%rax), %rbx
+	testq	%rbx, %rbx
+	je	6f
+	cmpl	32(%rbx), %r15d
+	jne	6f
+	movq	-88(%rbp), %rax
+	movq	(%rax), %rax
+	cmpq	(%rbx), %rax
+	jne	6f
+	movq	24(%rbx), %rcx
+	xorl	%eax, %eax
+5:	cmpl	%r15d, %eax
+	jge	8f
+	movq	(%r13,%rax,8), %rdx
+	cmpq	(%rcx), %rdx
+	jne	6f
+	addq	$16, %rcx
+	incl	%eax
+	jmp	5b
+6:	movl	$0, gc_on(%rip)			/* what is read stays: the code points to it */
+	movq	-48(%rbp), %rdi
+	call	al_astr
+	movq	%rax, src(%rip)
+	movq	%rax, %rdi
+	call	strlen@PLT
+	movq	%rax, src_n(%rip)
+	xorl	%eax, %eax
+	movq	%rax, src_i(%rip)
+	movq	%rax, toks(%rip)
+	movl	%eax, tok_cap(%rip)
+	movl	%eax, tok_n(%rip)
+	movl	%eax, tp(%rip)
+	movq	%rax, chk_fn(%rip)
+	leaq	d_asked(%rip), %rcx
+	movq	%rcx, cur_src_path(%rip)
+	movq	-88(%rbp), %rcx
+	movq	(%rcx), %rcx
+	movq	%rcx, cur_mod(%rip)
+	movq	%rcx, chk_mod(%rip)
+	call	lex_all
+	call	syn_text
+	call	words_all
+	call	surf_deep
+	movl	$0, tp(%rip)
+	call	parse_or
+	movq	%rax, %r14
+	call	surf_tok			/* nothing else comes */
+	leaq	d_rest(%rip), %rdi
+	cmpl	$0, (%rax)
+	jne	.Lde_die
+	movl	$256, %edi			/* the function, and its only statement: ^e */
+	call	al_aalloc
+	movq	%rax, %rbx
+	movq	%rax, %rdi
+	xorl	%eax, %eax
+	movl	$32, %ecx
+	rep stosq
+	movq	-88(%rbp), %rcx
+	movq	(%rcx), %rax
+	movq	%rax, (%rbx)
+	leaq	d_pfn(%rip), %rax
+	movq	%rax, 8(%rbx)
+	movl	%r15d, 32(%rbx)
+	movl	$6, 36(%rbx)
+	leaq	128(%rbx), %rax
+	movq	%rax, 80(%rbx)
+	movl	$1, 88(%rbx)
+	movl	$3, (%rax)
+	movq	%r14, 16(%rax)
+	movl	%r15d, %edi
+	incl	%edi
+	shll	$4, %edi
+	call	al_aalloc
+	movq	%rax, 24(%rbx)
+	xorl	%ecx, %ecx
+7:	cmpl	%r15d, %ecx
+	jge	71f
+	movq	(%r13,%rcx,8), %rdx
+	movq	%rdx, (%rax)
+	movq	$6, 8(%rax)			/* of any type: it is looked at when it runs */
+	addq	$16, %rax
+	incl	%ecx
+	jmp	7b
+71:	movl	$0, chk_n(%rip)			/* is there each function that it calls, with so many arguments? */
+	cmpl	$120, %r15d
+	ja	73f
+	xorl	%ecx, %ecx
+72:	cmpl	%r15d, %ecx
+	jge	721f
+	movl	%ecx, -96(%rbp)
+	movq	(%r13,%rcx,8), %rdi
+	movl	$6, %esi
+	call	ty_push
+	movl	-96(%rbp), %ecx
+	incl	%ecx
+	jmp	72b
+721:	movq	%r14, %rdi
+	xorl	%esi, %esi
+	call	check_expr
+73:	movl	$0, chk_n(%rip)
+	movq	$0, chk_mod(%rip)
+	movq	%rbx, %rdi
+	call	nat_alone
+	movq	%rax, 112(%rbx)
+	movl	-80(%rbp), %eax
+	movl	%eax, gc_on(%rip)
+	movq	-64(%rbp), %rax
+	testq	%rax, %rax
+	je	8f
+	movq	%rbx, (%rax)
+8:	movq	-56(%rbp), %rdi
+	movq	%rbx, %rsi
+	movq	%r12, %rdx
+	movl	%r15d, %ecx
+	call	*112(%rbx)
+	movl	$1, %eax
+	jmp	9f
+.Lde_die:
+	xorl	%eax, %eax
+	call	al_die
+/* die comes back here: what the program had is as it was */
+dbg_back:
+	movq	dbg_catch(%rip), %rsp
+	movq	dbg_catchb(%rip), %rbp
+	andq	$-16, %rsp
+	call	nat_shut
+	movl	-80(%rbp), %eax
+	movl	%eax, gc_on(%rip)
+	movq	$0, chk_mod(%rip)
+	movq	$0, chk_fn(%rip)
+	movl	$0, chk_n(%rip)
+	xorl	%eax, %eax
+9:	movl	-72(%rbp), %ecx
+	movl	%ecx, call_depth(%rip)
+	movl	-76(%rbp), %ecx
+	movl	%ecx, env_n(%rip)
+	movq	$0, dbg_catch(%rip)
+	leaq	-40(%rbp), %rsp
+	popq	%r15
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	popq	%rbp
+	ret
+	.size	dbg_eval, .-dbg_eval
+	.section .rodata
+d_asked: .string "p"
+d_pfn:	.string	"p"
+d_rest:	.string	"p takes one expression, and something else comes after it"
+	.text
 
 /* rdi = "12" or "fn" */
 	.globl	dbg_add_bp
@@ -1553,11 +1880,17 @@ dbg_var:
 	leaq	(%rdi,%rdi,2), %rbx
 	salq	$4, %rbx
 	addq	env(%rip), %rbx
-	movq	(%rbx), %rsi
+	movq	(%rbx), %rdi
+	leaq	8(%rbx), %rsi
+	popq	%rbx
+	/* rdi what it is called, rsi its value */
+dbg_val:
+	pushq	%rbx
+	movq	%rsi, %rbx
+	movq	%rdi, %rsi
 	leaq	d_name(%rip), %rdi
 	xorl	%eax, %eax
 	call	printf@PLT
-	addq	$8, %rbx
 	movl	(%rbx), %eax
 	leaq	d_int(%rip), %rdi
 	movq	8(%rbx), %rsi
@@ -1931,13 +2264,21 @@ d_some:	.string	"Some"
 d_none:	.string	"None"
 d_truew: .string	"true"
 d_falsew: .string	"false"
-d_help:	.string	"  s step   n next (over calls)   c continue   b LINE|FN [COND] breakpoint\n  l locals   p NAME print   p NAME KEY one key of a map   set NAME VALUE   t trace of calls\n  m measure: time, memory, disk, network   w cost of each step on/off   q quit   (empty line repeats)"
+d_help:	.string	"  s step   n next (over calls)   c continue   b LINE|FN [COND] breakpoint\n  l locals   p EXPR print   p NAME KEY one key of a map   set NAME VALUE   t trace of calls\n  m measure: time, memory, disk, network   w cost of each step on/off   q quit   (empty line repeats)"
 
 	.bss
 	.align	8
 dbg_ix_path: .skip 8
 dbg_bp:	.skip	256
 dbg_bpc: .skip	256
+dbg_bpe: .skip	256				/* the code of that condition, when it is an expression */
+	.globl	dbg_catch
+dbg_catch: .skip 8				/* the stack of dbg_eval while it runs */
+dbg_catchb: .skip 8
+	.globl	dbg_backp
+dbg_backp: .skip 8				/* where die goes then */
+	.globl	dbg_catchd
+dbg_catchd: .skip 8				/* how deep it is */
 	.globl	chk_loc, dbg_on, dbg_mode, ty_got, ty_want
 dbg_ix:	.skip	4
 chk_loc: .skip	4
