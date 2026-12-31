@@ -43,7 +43,9 @@ macOS is planned. There is nothing to install yet.
 
 ### Names that are reserved
 
-These effects are only said. No function yet.
+These effects are only said. No function yet: a name of theirs ends with `E330`, so nobody can take it for something that works. The owner decided on 2026-12-31
+to keep the names of medicine, law, finance and biotech that way (#862). One of them comes back with a user, an example and tests, and gets a row in
+[USES.md](USES.md).
 
 | Domain | Effect | Left to develop |
 |---|---|---|

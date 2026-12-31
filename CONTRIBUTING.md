@@ -42,6 +42,9 @@ labels are in [AGENTS.md](AGENTS.md), for agents and people alike. Here are only
    Each pull request says under `## Assembly` one of `None.`, `Necessary:` and why, or `Moved to Lyn:` and what moved, with `Removed:` and the
    assembly that went. The last two may go together.
 3. **General, never for one product.** What is made with Lyn does not bend it. If a program needs something, ask what all programs need.
+
+   **No product shortcuts** (#530). The engine of a product made with Lyn is written in `.lyn`, and not first in another language to be wrapped later. What is allowed
+   is in [docs/agents/README.md](docs/agents/README.md#no-product-shortcuts).
 4. **Each fix has a test that fails before it** and passes after it. It says in one line what went wrong and which issue it is.
 5. **`lyn qa` before each commit.** There is no CI, and that is a decision: who makes the change runs the tests and says what came out.
 6. **`tests/bench` before and after**, in the same computer and in turns, one and the other. No program may get slower. If one does, say it.
@@ -59,5 +62,10 @@ labels are in [AGENTS.md](AGENTS.md), for agents and people alike. Here are only
 15. **`main` merged in before the merge**, and `lyn qa` after it.
 16. **`lyn rigor pr.md ISSUE.md...` says PASS** before the pull request is opened (the sections of
     [.github/pull_request_template.md](.github/pull_request_template.md)).
+17. **The base comes first** (#565). The language, the checker, the machine code, the memory, the debugger and the tests are finished before any new domain is begun.
+    The work of a new domain waits with the label `parked`: today #499 (chain and contracts) and #505 (JEPA). A percentage in a page comes with the
+    command that proves it, or it is not written.
+18. **A function exists only if it does what it says** (#891). A name without the thing behind it ends with `E330`. A safety function that does nothing is `p0`.
+    `tests/dogfood/not_yet.lyn`, `no_constants.lyn` and `real_answers.lyn` look at it.
 
 What can be used to attack somebody goes by [SECURITY.md](SECURITY.md).

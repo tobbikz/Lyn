@@ -1,0 +1,64 @@
+module window_note
+import sys
+import verify
+import win
+
+/// A window where a person writes the name of a note. Enter saves it in the folder of the notes, and never out of it. Escape closes the window.
+///   lyn examples/uses/window_note.lyn FOLDER    the window; FOLDER has to be there
+///   lyn examples/uses/window_note.lyn           no window: one name and two attacks, in a folder of its own that is removed after
+/// What is typed or pasted in a window is Tainted, as what comes from the network: a person pastes what somebody else wrote. Without the verifier
+/// there is no program (docs/USES.md).
+
+/// Saves a note with the name that was typed, and says what it did.
+string save(Verified<string, path> folder, string typed) {
+    file = verify.below(folder, typed)
+    if file == "" { return "REFUSED: " + typed }
+    write_file(file, "a note\n")
+    return "saved: " + typed
+}
+
+int draw(int h, string typed, string said) {
+    w = to_float(win.width(h))
+    r = win.begin(h)
+    r = win.box(h, 0.0, 0.0, w, to_float(win.height(h)), 0.0, "#ffffff")
+    r = win.text(h, 24.0, 20.0, "Name of the note", 14, 1, "#1f2937")
+    r = win.line_box(h, 24.0, 48.0, w - 48.0, 40.0, 8.0, 1.0, "#9ca3af")
+    r = win.text(h, 36.0, 58.0, typed, 15, 0, "#111827")
+    r = win.text(h, 24.0, 106.0, said, 13, 0, "#4b5563")
+    return win.present(h)
+}
+
+int window(Verified<string, path> folder) {
+    h = win.open("Notes", 420, 150, 0)
+    if h == 0 {
+        print("there is no screen here")
+        return 3
+    }
+    typed = ""
+    said = "Enter saves it"
+    while true {
+        r = draw(h, typed, said)
+        e = win.next(h, 50)
+        // close, key NAME MODIFIERS, text WHAT
+        what = join(list_slice(split(e + " ", " "), 0, 2), " ")
+        if e == "close" or what == "key Escape" { break }
+        if what == "key BackSpace" { typed = win.back(typed) }
+        if what == "key Return" {
+            said = save(folder, typed)
+            print(said)
+            typed = ""
+        }
+        if str_find(e, "text ") == 0 { typed += str_slice(e, 5, len(e)) }
+    }
+    r = win.close(h)
+    return 0
+}
+
+fn main() {
+    a = args()
+    if len(a) > 0 { exit(window(a[0])) }
+    folder = sys.own_tmp("lyn_notes")
+    // taint marks them as what comes from outside; a window does it by itself
+    for typed in ["milk.txt", "../../.ssh/authorized_keys", "/etc/passwd"] { print(save(folder, taint(typed))) }
+    _gone = sys.remove_tree(folder)
+}
