@@ -18,4 +18,4 @@ flowchart TB
 | [host](host/README.md) | The entry of `lyn`, machine code, memory, and the commands |
 | [lang](lang/README.md) | Modules in `.lyn` over the host calls |
 
-`lyn build` reads `src/lyn.txt` and writes `target/debug/lyn`.
+`lyn build` reads `src/lyn.txt` and writes `target/debug/lyn`, with the version of [lyn.toml](../lyn.toml) in it.

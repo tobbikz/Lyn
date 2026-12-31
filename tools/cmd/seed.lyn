@@ -43,7 +43,7 @@ f/main()>U/io,fs{
   to:=c("open",[out,1025,0])
   ?to<0{r=sys.fail(sys.why(out))}
   n:=add(to,from,str_slice(me,at+1,str_len(me)),name)
-  %d~["LICENSE","README.md","src","std","tools"]{n=n+add(to,from,d,d)}
+  %d~["LICENSE","README.md","lyn.toml","src","std","tools"]{n=n+add(to,from,d,d)}
   z:=str_int(start)
   @str_len(z)<16{z=str_concat("0",z)}
   r=c("write",[to,z,16])

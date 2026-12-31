@@ -17,9 +17,9 @@ The small program is made by `lyn report` itself: unused functions, then chunks 
 
 ```
 lyn report
-version lyn 1.10.0-wave5-kits
-system Linux 6.18.68-1-cachyos-lts
-error lyn: E311: unbound missing_957 (in fn boom.main) at /p27:2
+version lyn 0.4.0
+system Linux 6.18.44-fc-v5796
+error lyn: E311: unbound missing_957 (in fn boom.main) at /p62:3
 program
 m/boom
 f/main()>U/io{print(missing_957)}

@@ -70,6 +70,12 @@ check ok
 
 The same check of a file that prints `hello` printed `check ok`. Of 726 `.lyn` files, 27 lines say `// key-ok:` and a reason, and `--check` of those 726 files printed no notice. Five written samples were noticed: `sk-` and 29 more, `AKIAIOSFODNN7EXAMPLE`, `password:="hunter2"`, `password=hunter2`, and the same password inside a longer text. These were not noticed: `ask-` and 29 more, `mypassword=hunter2`, `sk-`, `hello`, and `db_password=hunter2` was noticed.
 
+## Version
+
+The version is the one of [lyn.toml](lyn.toml), and it is written only there. `lyn build` puts it in the binary, `lyn --version` prints it, and the tag of a release is `v` and that number. `lyn build` refuses a `lyn.toml` without it.
+
+While it begins with `0.`, what works today can change in the next version. Before this, the binary said `1.10.0-wave5-kits` and the tag `v1.0.0`; both came before `0.4.0`, and what was measured with them keeps their name in its page.
+
 ## Glossary
 
 ### First steps

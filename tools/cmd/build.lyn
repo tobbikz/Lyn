@@ -5,6 +5,20 @@ i/x86
 /// build [-g] [--windows | --linux] [OUT]   this checkout of Lyn, by itself and with nothing else, for the system where it runs or for the
 /// other one: the bytes are the same. OUT is target/debug/lyn, or target/lyn.exe for Windows. -g: with the names of its functions, for gdb and perf (Linux)
 /// It needs a Lyn that runs: the one that is there, or any other (lyn build in this folder).
+/// the version of lyn.toml, that is three numbers with points. "" when there is none
+f/version(text:S)>S{
+  %l~str_split(text,"\n"){
+    p:=str_split(l,"=")
+    ?len(p)==2 and str_trim(get(p,0))=="version"{
+      v:=str_replace(str_trim(get(p,1)),"\"","")
+      n:=str_split(v,".")
+      ?len(n)!=3{^""}
+      %x~n{?x!=str_int(sys.int_or(x,0-1)){^""}}
+      ^v
+    }
+  }
+  ^""
+}
 f/main()>U/io,fs{
   _r:=0
   here:=str_contains(sys.full("/proc/self/exe"),".exe")
@@ -26,6 +40,11 @@ f/main()>U/io,fs{
   _made:=sys.mkdirs(sys.folder(out))
   files:=[]
   %w~str_split(read_file("src/lyn.txt"),"\n"){?str_contains(w,".S"){files=push(files,sys.below("",str_trim(w)))}}
+  ver:=version(read_file_soft("lyn.toml"))
+  ?ver==""{_r=sys.fail("lyn.toml has to say version = \"N.N.N\"")}
+  said:=str_concat(out,".version.S")
+  _w:=write_file(said,str_join(["	.section .rodata\n	.globl	lyn_version\nlyn_version: .string \"lyn ",ver,"\"\n"],""))
+  files=push(files,said)
   /// to the side and then in its place: it may be the one that is running
   new:=str_concat(out,".new")
   bad:=""
@@ -35,6 +54,7 @@ f/main()>U/io,fs{
     %w~list_slice(files,1,len(files)){all=push(all,w)}
     bad=x86.build_windows(all,new)
   }:{bad=x86.build(files,new)}
+  _u:=sys.unlink(said)
   ?bad!=""{_r:=sys.fail(bad)}
   ?sys.rename(new,out)==false{_r=sys.fail(sys.why(out))}
   /// images are only for Linux, and made there

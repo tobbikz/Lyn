@@ -1,5 +1,5 @@
 // expect: made from its text, the same bytes: true
-// expect: lyn 1.: true
+// expect: lyn 0.: true
 // expect: this file is not whole: download it again
 // expect: it could not make itself
 // expect: this file is not whole: download it again
@@ -56,7 +56,7 @@ f/main()>U/io,fs,ffi{
   a:=proc.run([one,sys.join(d,"to")],bare,"",60000)
   print(str_concat("made from its text, the same bytes: ",yes(str_contains(get(a,1),"made from its text, the same bytes: sha256 "))))
   b:=proc.run([sys.join(d,"to/bin/lyn"),"--version"],bare,"",20000)
-  print(str_concat("lyn 1.: ",yes(str_contains(get(b,1),"lyn 1."))))
+  print(str_concat("lyn 0.: ",yes(str_contains(get(b,1),"lyn 0."))))
   /// without its end
   w:=sys.all(one)
   half:=sys.join(d,"half")

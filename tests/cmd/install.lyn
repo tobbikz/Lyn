@@ -14,7 +14,7 @@ f/main()>U/io,fs{
   r:=write_file(t,"hello from the installed one\n")
   b:=proc.run_quiet([bin,"cat",t],["LYN_ROOT="],"",20000)
   print(str_trim(get(b,1)))
-  print(str_contains(get(proc.run_quiet([bin,"--version"],[],"",20000),1),"lyn 1."))
+  print(str_contains(get(proc.run_quiet([bin,"--version"],[],"",20000),1),"lyn 0."))
   ok:=sys.unlink(sys.join(d,"lib/lyn/src/lyn.txt"))
   c:=proc.run([me,"install",d],[],"",60000)
   s:=str_trim(get(c,1))

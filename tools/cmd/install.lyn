@@ -19,6 +19,7 @@ f/main()>U/io,fs,ffi{
   %d~["std","tools","src"]{
     ?sys.copy_tree(sys.join(from,d),sys.join(new,d))==false{r=sys.fail(str_concat("cannot copy ",d))}
   }
+  ?sys.copy_file(sys.join(from,"lyn.toml"),sys.join(new,"lyn.toml"))==false{r=sys.fail("cannot copy lyn.toml")}
   ?sys.copy_file(me,str_concat(new,"/target/release/lyn"))==false{r=sys.fail(sys.why(new))}
   /// the old one goes only when the new one is whole
   ok=sys.remove_tree(home)
