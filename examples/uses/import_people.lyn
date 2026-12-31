@@ -1,0 +1,62 @@
+module import_people
+import csv
+import db
+import sys
+import verify
+
+/// Rows that somebody sent go into a database of sqlite, and nothing that is written in them is read as SQL.
+///   lyn examples/uses/import_people.lyn                    the rows below, that carry two attacks, in a database in memory
+///   lyn examples/uses/import_people.lyn PEOPLE.csv FILE    yours, in a file of sqlite
+/// What the rows say is Tainted. A cell goes apart, as a value. The name of a column is part of the question, so a verifier looks at it first:
+/// without it there is no program (docs/USES.md).
+
+string sent() {
+    a = args()
+    if len(a) > 0 { return read_file(a[0]) }
+    // taint marks it as what comes from outside; read_file does it by itself
+    return taint("name,city,id) values(1); drop table people;--\nAna,Lima,1\n\"Rob'); drop table people;--\",Cusco,2\n")
+}
+
+string base() {
+    a = args()
+    if len(a) > 1 { return a[1] }
+    return ":memory:"
+}
+
+/// Puts one cell in its column. What it says is "" or why it did not.
+string put(Db d, int row, string column, string cell) {
+    name = verify.one_sql(["name", "city"], column)
+    if name == "" { return "REFUSED: there is no column " + column }
+    question = verify.sql("update people set \{}=? where id=?", [name])
+    switch db.ask(d, question, [cell, row]) {
+        case Ok(rows) { return "" }
+        case Err(e) { return e }
+    }
+}
+
+list people(Db d) {
+    switch db.ask(d, "select name, city from people order by id", []) {
+        case Ok(rows) { return rows }
+        case Err(e) {
+            print(e)
+            return []
+        }
+    }
+}
+
+fn main() {
+    d = db.sqlite(base(), 1)
+    _made = db.ask(d, "create table if not exists people(id integer primary key, name text, city text)", [])
+    rows = csv.read(sent())
+    said = []
+    for i in range(1, len(rows)) {
+        _row = db.ask(d, "insert into people(id) values(?)", [i])
+        for j in range(0, len(rows[i])) {
+            why = put(d, i, rows[0][j], rows[i][j])
+            if why != "" and i == 1 { said += [why] }
+        }
+    }
+    for why in said { print(why) }
+    for one in people(d) { print(map_or(one, "name", "") + " | " + map_or(one, "city", "")) }
+    db.close(d)
+}

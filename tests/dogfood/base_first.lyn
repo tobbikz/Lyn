@@ -1,0 +1,22 @@
+// expect: base first: 0 missing
+// #565 #530 #891: the base before any domain, no product shortcuts, and no function that does nothing were decided in issues, and no page of the repo said the first and the last.
+m/base_first
+i/sys
+
+f/need(root:S,page:S,piece:S,bad:I)>I/io,fs{
+  ?str_contains(read_file(sys.join(root,page)),piece)==false{
+    print(str_join(["missing in",page,":",piece]," "))
+    ^bad+1
+  }
+  ^bad
+}
+f/main()>U/io,fs{
+  root:=env_get("LYN_ROOT")
+  ?root==""{root=env_get("PWD")}
+  bad:=0
+  %piece~["**The base comes first** (#565)","A percentage in a page comes with the","`parked`: today #499","#505","**No product shortcuts** (#530)","**A function exists only if it does what it says** (#891)","A safety function that does nothing is `p0`"]{bad=need(root,"CONTRIBUTING.md",piece,bad)}
+  bad=need(root,"README.md","[No product shortcuts](docs/agents/README.md#no-product-shortcuts)",bad)
+  bad=need(root,"docs/agents/README.md","## No product shortcuts",bad)
+  bad=need(root,"src/host/x86_64/kits.S","LAW (#530)",bad)
+  print(str_join(["base first:",str_int(bad),"missing"]," "))
+}

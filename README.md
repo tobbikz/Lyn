@@ -107,6 +107,7 @@ While it begins with `0.`, what works today can change in the next version. Befo
 - [Built-ins](docs/BUILTINS.md): what each built-in function does.
 - [Try](docs/TRY.md): try many pieces of Lyn in one call and find the right function.
 - [Verify](docs/VERIFY.md): who lets in what comes from outside.
+- [Uses](docs/USES.md): agents, web, data and windows: what comes in, what it could do, and a program that stops it.
 - [Kits](std/README.md): the optional kits in `std/`.
 
 ### Runtime
@@ -183,6 +184,7 @@ While it begins with `0.`, what works today can change in the next version. Befo
 
 - [Change steps](AGENTS.md): the steps of a change.
 - [Contributing](CONTRIBUTING.md): the rules of the owner, Lyn first among them.
+- [No product shortcuts](docs/agents/README.md#no-product-shortcuts): the engine of a product is written in `.lyn`, not first in another language.
 - [Agents](docs/agents/README.md): one `.lyn` surface, and wire between peers.
 - [Contributions](docs/contributions/README.md): one way to run, and the pages a change updates.
 - [Security](SECURITY.md): how to report a hole.

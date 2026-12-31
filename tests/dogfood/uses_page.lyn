@@ -1,0 +1,121 @@
+// expect: the table: 0 wrong
+// expect: what the page shows: 0 wrong
+// expect: without its verifier: 0 wrong
+// expect: the first page: 0 wrong
+// limit: 60
+// #862: no page said, for each use of Lyn, what comes in without being verified, what it could do and which program that runs stops it. docs/USES.md does, and here each of
+// its programs is checked, run, and refused when its verifier is taken out.
+m/uses_page
+i/proc
+i/sys
+
+f/root()>S/io{
+  r:=env_get("LYN_ROOT")
+  ?r==""{r=env_get("PWD")}
+  ^sys.full(r)
+}
+/// how lyn ended with that, and what it said
+f/lyn(xs:L[S])>L[S]/io{
+  all:=[sys.full("/proc/self/exe")]
+  %x~xs{all=push(all,x)}
+  r:=proc.run(all,[],"",30000)
+  ^[get(r,0),str_replace(get(r,1),"\r","")]
+}
+f/wrong(ok:B,what:S)>I/io{
+  ?ok{^0}
+  print(str_concat("FAIL ",what))
+  ^1
+}
+/// with one space where there are more: wc puts more in some systems
+f/thin(s:S)>S{
+  @str_contains(s,"  "){s=str_replace(s,"  "," ")}
+  ^s
+}
+/// the place of a file of std, wherever Lyn is
+f/short(line:S)>S{
+  out:=[]
+  %x~str_split(line," at "){
+    k:=str_find(x,"/std/")
+    ?k>=0{out=push(out,str_slice(x,k+1,str_len(x)))}:{out=push(out,x)}
+  }
+  ^str_join(out," at ")
+}
+/// the rows of the table: use, what comes in, what it could do, and the path of the program
+f/rows(page:S)>L[L[S]]{
+  out:=[]
+  %line~str_split(page,"\n"){
+    c:=str_split(line,"|")
+    ?len(c)==6 and str_contains(line,"](../"){
+      p:=get(c,4)
+      from:=str_find(p,"](../")+5
+      out=push(out,[str_trim(get(c,1)),str_trim(get(c,2)),str_trim(get(c,3)),str_slice(p,from,str_find(p,".lyn)")+4)])
+    }
+  }
+  ^out
+}
+/// the verifier of each program, and what somebody who forgets it would write
+f/without(p:S)>L[S]{
+  ?str_contains(p,"agent_app"){^["file = verify.below(d, words[1])","file = sys.join(d, words[1])","takes a path"]}
+  ?str_contains(p,"api.lyn"){^["verify.html_text(map_or(r, \"title\", \"\"))","map_or(r, \"title\", \"\")","takes HTML"]}
+  ?str_contains(p,"import_people"){^["verify.one_sql([\"name\", \"city\"], column)","column","takes a question of SQL"]}
+  ?str_contains(p,"window_note"){^["verify.below(folder, typed)","sys.join(folder, typed)","takes a path"]}
+  ^[]
+}
+
+f/main()>U/io,fs{
+  top:=root()
+  page:=str_replace(read_file(sys.join(top,"docs/USES.md")),"\r","")
+  all:=rows(page)
+  bad:=wrong(len(all)>=4,"the table has less than four uses")
+  %x~all{
+    %cell~x{bad=bad+wrong(cell!="",str_concat("an empty cell in ",get(x,0)))}
+    r:=lyn(["--check",sys.join(top,get(x,3))])
+    bad=bad+wrong(get(r,0)=="0" and str_contains(get(r,1),"check ok"),str_join([get(x,3),get(r,1)]," "))
+  }
+  print(str_join(["the table:",str_int(bad),"wrong"]," "))
+
+  bad=0
+  lite:=get(proc.run(["sqlite3","--version"],[],"",9000),0)=="0"
+  %x~all{
+    p:=get(x,3)
+    // api.lyn is a server: tests/dogfood/api.lyn asks it
+    ?str_contains(p,"api.lyn")==false{
+      ?str_contains(p,"import_people") and lite==false{print("qa-note: import_people.lyn not run, this computer has no sqlite3")}:{
+        r:=lyn([sys.join(top,p)])
+        bad=bad+wrong(get(r,0)=="0" and str_contains(get(r,1),"REFUSED"),str_join([p,"ended with",get(r,0)]," "))
+        bad=bad+wrong(str_contains(thin(page),thin(str_join(["```text\n",get(r,1),"```\n"],""))),str_join(["the page shows something else than ",p,":\n",get(r,1)],""))
+      }
+    }
+  }
+  print(str_join(["what the page shows:",str_int(bad),"wrong"]," "))
+
+  bad=0
+  d:=sys.own_tmp("lyn_uses")
+  %x~all{
+    p:=get(x,3)
+    v:=without(p)
+    ?len(v)==0{bad=bad+wrong(false,str_concat("this test does not know the verifier of ",p))}:{
+      text:=str_replace(read_file(sys.below(top,p)),"\r","")
+      bad=bad+wrong(str_contains(text,get(v,0)),str_join([p,"has no",get(v,0)]," "))
+      name:=get(str_split(p,"/"),len(str_split(p,"/"))-1)
+      q:=sys.below(d,name)
+      write_file(q,str_replace(text,get(v,0),get(v,1)))
+      r:=lyn(["--check",q])
+      said:=str_replace(str_replace(get(r,1),sys.join(d,""),""),sys.join(top,""),"")
+      bad=bad+wrong(get(r,0)!="0" and str_contains(said,"E340") and str_contains(said,get(v,2)),str_join([p,"without its verifier:",said]," "))
+      ?name=="api.lyn"{
+        %line~str_split(said,"\n"){?str_contains(line,"E340"){bad=bad+wrong(str_contains(page,short(line)),str_concat("the page does not say: ",line))}}
+      }
+    }
+  }
+  _gone:=sys.remove_tree(d)
+  print(str_join(["without its verifier:",str_int(bad),"wrong"]," "))
+
+  // a domain without a user, an example and tests is not in the first page: it waits in the roadmap
+  bad=0
+  first:=str_lower(read_file(sys.join(top,"README.md")))
+  %w~["quantum","biotech","medicine","medical","clinical","finance","regtech","robotics","climate"]{bad=bad+wrong(str_contains(first,w)==false,str_concat("README.md names ",w))}
+  road:=read_file(sys.join(top,"docs/ROADMAP.md"))
+  %w~["Biotech","Medicine","Finance","Law","Quantum","E330","USES.md"]{bad=bad+wrong(str_contains(road,w),str_concat("docs/ROADMAP.md does not name ",w))}
+  print(str_join(["the first page:",str_int(bad),"wrong"]," "))
+}
