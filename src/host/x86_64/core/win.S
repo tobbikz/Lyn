@@ -4210,7 +4210,16 @@ w_fork:	movl	w_deep(%rip), %eax
 	cmpq	%rbx, %rsi
 	cmovaq	%rbx, %rsi
 	movq	w_top(%rip), %r12
-	subq	%rsi, %r12			/* bytes of the stack */
+	.byte	0x65, 0x48, 0x8b, 0x04, 0x25	/* gs:[8] and gs:[16]: a task has a stack of its own (stack.S), and then it is that one */
+	.long	8
+	.byte	0x65, 0x48, 0x8b, 0x0c, 0x25
+	.long	16
+	cmpq	%rax, %r12
+	ja	1f
+	cmpq	%rcx, %r12
+	ja	2f
+1:	movq	%rax, %r12
+2:	subq	%rsi, %r12			/* bytes of the stack */
 	movslq	env_n(%rip), %r13
 	imulq	$48, %r13, %r13
 	leaq	CX+WFDS*64+4096(%r12,%r13), %r14

@@ -134,7 +134,58 @@ f/main()>U/io{
 
 `?` gives the failure of a task back from the block. A task that nobody asks with `value` is waited for too, and its failure is the failure of the block: it cannot be lost.
 
-A server is this block with a loop: accept a connection, `task.start` one task for it, go on. That is for [#712](https://github.com/tobbikz/Lyn/issues/712) and [#713](https://github.com/tobbikz/Lyn/issues/713).
+### A server
+
+It is this block with a loop: accept a connection, start a task for it, go on. `task.go(g,f)` starts one whose value nobody asks for, so its memory is free when it ends and not when the block does. A server that never stops needs that.
+
+```lyn
+i/net
+i/task
+
+f/talk(fd:I)>I/io,net{
+  h:=net.reader(fd,5000)
+  s:=net.line(h)
+  @s!=""{
+    _b:=net.say(fd,str_join(["hello ",s,"\n"],""))
+    s=net.line(h)
+  }
+  _a:=net.free(h)
+  ^net.close(fd)
+}
+f/ask(port:I,s:S)>Result[S,S]/io,net{
+  fd:=net.dial("127.0.0.1",port,2000)?
+  _b:=net.say(fd,str_concat(s,"\n"))
+  h:=net.reader(fd,2000)
+  out:=net.line(h)
+  _a:=net.free(h)
+  _a=net.close(fd)
+  ^Ok(out)
+}
+f/main()>U/io,net{
+  r:=task.group(|g|{
+    l:=net.listen(0)?
+    _t:=task.go(g,||{
+      @true{
+        fd:=net.accept(l)?
+        _c:=task.go(g,||talk(fd))
+      }
+    })
+    print(ask(net.port_of(l),"Ana")?)
+    print(ask(net.port_of(l),"Luis")?)
+    ^Err("closed")
+  })
+  #r{Ok(_)>{} Err(e)>{print(e)}}
+}
+```
+```text
+hello Ana
+hello Luis
+closed
+```
+
+An `Err` of a task of `go` cancels the block as any other does. So what one connection does wrong should end as a value, as `talk` does, and not as an `Err`: otherwise one bad client stops the server.
+
+The system lets a program have some 1024 files and connections open. `net.room(n)` asks for `n`, and gives `false` when the system does not allow so many (`ulimit -Hn` says how many it allows). In Windows a program of Lyn has at most 256.
 
 ## Many, a few at a time
 
@@ -246,7 +297,7 @@ The price is that each collection reads the used part of every waiting stack. Th
 - A recursion that is too deep ends with `E506`, as in the rest of the program. In one program a function that only calls itself went 23,107 calls deep in a task; the whole program has about eight times that ([Limits](limits/README.md)).
 - 10,000 tasks are 10 GB of addresses and 20,000 of the 65,530 pieces that Linux allows by default in one process.
 - In Windows the change of stack also changes the limits that the system keeps for the thread.
-- The stack of a task stays until its block ends, because `task.value` may ask for what it gave.
+- The stack of a task stays until its block ends, because `task.value` may ask for what it gave. The one of `task.go` is free when the task ends.
 - The program that made these numbers had 10,000 tasks waiting in 50 MB. Starting a task and ending it took 1.0 microseconds, and a turn from one to another 0.23.
 
 ## Where a task waits
@@ -254,11 +305,30 @@ The price is that each collection reads the used part of every waiting stack. Th
 Every wait of `std/` for the network or for a program goes through `task.wait(m,n,ms)`: `net`, `dns`, `tls`, `proc`, `link`, `x11` and `w32`. So does `sleep_ms`.
 
 - With no task it is the `poll` of the system.
-- With tasks, the one that waits stops there, and the next one that is ready goes on, in the order in which they became ready. When none is ready, the program sleeps until the first time limit or the first connection. [#712](https://github.com/tobbikz/Lyn/issues/712) makes that one fast for many connections.
+- With tasks, the one that waits stops there, and the next one that is ready goes on, in the order in which they became ready. When none is ready, the program sleeps until the first time limit or the first connection.
+- One `poll` asks for all that wait. Who was asked 8 times for nothing, when there are more than 8 of them, goes to the `epoll` of the system: it says who has something and does not look at the others. In Windows, which has no `epoll`, all of them stay in `poll`.
 - `task.write(fd,b,n)` is one write that waits the same way until some of it fits. `net.send` and `proc.write` use it.
 - When each one waits for another one, the program says so and ends with 1.
 
 These do not give a turn, and stop all the tasks while they last: a read or a write of a file on disk, `sh_eval`, `proc_run`, `http_get`, `sql_ask`, `pg_ask`, `proc.run_here`, `proc.stop`, and a `print` to a pipe that is full. `proc.run` and `web.fetch` do the work of three of them and do wait well.
+
+## Many connections
+
+`lyn tests/dogfood/connections.lyn 1 100 10000` is a server that holds all of them open at once in one process, one task each, and answers a line for each line. The clients are another process on the same machine. The server without its clients:
+
+| Connections | Questions | Time | CPU of the server | CPU for each question | Most memory |
+|---|---|---|---|---|---|
+| 1 | 20,000 | 698 ms | 390 ms | 19.5 µs | 8 MB |
+| 100 | 20,000 | 126 ms | 115 ms | 5.8 µs | 9 MB |
+| 10,000 | 20,000 | 781 ms | 605 ms | 30.3 µs | 138 MB |
+
+It is the middle one of five runs. With 10,000 there are two questions for each connection, so opening and closing them is in that number too. With 1 the server sleeps and wakes for each question.
+
+What the others cost when they say nothing is what `lyn tests/bench/idle.lyn 0 100 1000 4000` prints: one question and its answer between two tasks of one program.
+
+| Others that wait | 0 | 100 | 1,000 | 4,000 |
+|---|---|---|---|---|
+| One question and its answer | 9.9 µs | 10.8 µs | 11.6 µs | 13.8 µs |
 
 ## More than one core
 
@@ -297,7 +367,7 @@ switch r {
 2. **A mistake of the program in a task ends the program**, and only an `Err` cancels the block.
 3. **`task.cores` comes after** the blocks and the server, and not with them.
 
-What comes next: many connections ([#712](https://github.com/tobbikz/Lyn/issues/712)), the HTTP server ([#713](https://github.com/tobbikz/Lyn/issues/713)), and then `task.cores`.
+What comes next: the HTTP server ([#713](https://github.com/tobbikz/Lyn/issues/713)), and then `task.cores`.
 
 ## How it is checked
 

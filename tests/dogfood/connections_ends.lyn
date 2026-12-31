@@ -1,0 +1,192 @@
+// expect: closed: 0 wrong
+// expect: time limits: 0 wrong
+// expect: cancelled: 0 wrong
+// expect: the same number again: 0 wrong
+// expect: memory: 0 wrong
+// limit: 60
+// #712: how a wait among many ends: something came, the other side closed, there was no time left, it was cancelled. Most of them wait so long that they are in the
+// epoll of the system, and the clock is one task that keeps the others awake.
+m/connections_ends
+i/net
+i/task
+
+f/pairs(n:I)>L/io,net{
+  out:=[]
+  #net.listen(0){
+    Ok(l)>{
+      %_i~range(0,n){#net.dial("127.0.0.1",net.port_of(l),2000){
+        Ok(c)>{#net.accept(l){
+          Ok(s)>{out=push(out,[c,s])}
+          Err(e)>{print(e)}
+        }}
+        Err(e)>{print(e)}
+      }}
+      _a:=net.close(l)
+    }
+    Err(e)>{print(e)}
+  }
+  ^out
+}
+f/shut(ps:L)>I/io{
+  %p~ps{
+    _a:=net.close(get(p,0))
+    _a=net.close(get(p,1))
+  }
+  ^0
+}
+/// something to wake for each ms, so that who waits is asked for again and again
+f/clock(ms:I)>I/io{
+  %_i~range(0,ms){sleep_ms(1)}
+  ^0
+}
+f/many(fs:L)>L/io{
+  #task.all(fs){
+    Ok(v)>{^v}
+    Err(e)>{
+      print(e)
+      ^[]
+    }
+  }
+}
+/// 60 lines read, and then nothing more comes because the other side closed: gone 1
+f/closed()>I/io,net{
+  bad:=0
+  ps:=pairs(60)
+  fs:=[||clock(60)]
+  %p~ps{fs=push(fs,||{
+    h:=net.reader(get(p,1),5000)
+    a:=net.line(h)
+    b:=net.line(h)
+    w:=net.gone(h)
+    _a:=net.free(h)
+    ^str_join([a,b,str_int(w)],"|")
+  })}
+  fs=push(fs,||{
+    sleep_ms(30)
+    %p~ps{_a:=net.say(get(p,0),"one\n")}
+    sleep_ms(30)
+    %p~ps{_a:=net.close(get(p,0))}
+    ^""
+  })
+  v:=many(fs)
+  %i~range(0,60){?get(v,i+1)!="one||1"{bad=bad+1}}
+  %p~ps{_a:=net.close(get(p,1))}
+  ^bad
+}
+/// each one with its own limit: 2 nothing came in time, and not before it nor long after. Every third one hears something before that
+f/limits()>I/io,net{
+  bad:=0
+  ps:=pairs(60)
+  fs:=[||clock(200)]
+  %i~range(0,60){fs=push(fs,||{
+    h:=net.reader(get(get(ps,i),1),60+i)
+    t:=now_ms()
+    s:=net.line(h)
+    t=now_ms()-t
+    w:=net.gone(h)
+    _a:=net.free(h)
+    ?i-i/3*3==0{^s=="here" and w==0}
+    ^s=="" and w==2 and t>=59+i and t<1500+i
+  })}
+  fs=push(fs,||{
+    sleep_ms(30)
+    %i~range(0,20){_a:=net.say(get(get(ps,i*3),0),"here\n")}
+    ^true
+  })
+  v:=many(fs)
+  %i~range(0,60){?get(v,i+1)!=true{bad=bad+1}}
+  _a:=shut(ps)
+  ^bad
+}
+f/cancelled()>I/io,net{
+  bad:=0
+  ps:=pairs(60)
+  t:=now_ms()
+  r:=task.within(40,||{
+    fs:=[||clock(9000)]
+    %p~ps{fs=push(fs,||net.ready(get(p,1),1,9000))}
+    ^task.all(fs)
+  })
+  ?now_ms()-t>4000{bad=bad+1}
+  #r{Ok(_)>{bad=bad+1} Err(e)>{?e!="no time left"{bad=bad+1}}}
+  /// they are not in epoll any more: the same ones are waited for again, and hear
+  %p~ps{_a:=net.say(get(p,0),"x\n")}
+  fs:=[]
+  %p~ps{fs=push(fs,||net.ready(get(p,1),1,2000))}
+  %v~many(fs){?v!=true{bad=bad+1}}
+  _a:=shut(ps)
+  ^bad
+}
+/// a file is closed, and another one gets its number: who waits for the new one hears it, and nothing of the old one
+f/again()>I/io,net{
+  bad:=0
+  %_k~range(0,4){
+    ps:=pairs(40)
+    fs:=[||clock(25)]
+    %p~ps{fs=push(fs,||net.ready(get(p,1),1,20))}
+    %v~list_slice(many(fs),1,41){?v!=false{bad=bad+1}}
+    /// two that wait for the same one hear both
+    fs=[||clock(30)]
+    %p~ps{
+      fs=push(fs,||net.ready(get(p,1),1,2000))
+      fs=push(fs,||net.ready(get(p,1),1,2000))
+    }
+    fs=push(fs,||{
+      sleep_ms(20)
+      %p~ps{_a:=net.say(get(p,0),"x\n")}
+      ^true
+    })
+    %v~list_slice(many(fs),1,81){?v!=true{bad=bad+1}}
+    _a:=shut(ps)
+  }
+  ^bad
+}
+f/peak()>I/fs{
+  %l~str_split(read_file_soft("/proc/self/status"),"\n"){?str_find(l,"VmHWM:")==0{
+    n:=0
+    %i~range(6,str_len(l)){
+      d:=str_find("0123456789",str_slice(l,i,i+1))
+      ?d>=0{n=n*10+d}
+    }
+    ^n
+  }}
+  ^0
+}
+/// 20000 tasks of go, 20 at a time, in one block that does not close: their memory is for the next ones. An Err of one of them is still what the block gives
+f/memory()>I/io,fs{
+  bad:=0
+  done:=ffi_mem(8)
+  before:=peak()
+  r:=task.group(|g|{
+    %_i~range(0,1000){
+      %_j~range(0,20){_a:=task.go(g,||{
+        _b:=task.rest()
+        ^ffi_put(done,0,8,ffi_get(done,0,8)+1)
+      })}
+      _a:=task.rest()
+      _a=task.rest()
+      _a=task.rest()
+    }
+    ^1
+  })
+  #r{Ok(_)>{} Err(_)>{bad=bad+1}}
+  ?ffi_get(done,0,8)!=20000{bad=bad+1}
+  ?peak()-before>30000{bad=bad+1}
+  r=task.group(|g|{
+    _a:=task.go(g,||0)
+    _a=task.go(g,||Err("this one"))
+    _a=task.go(g,||0)
+    sleep_ms(2000)
+    ^1
+  })
+  #r{Ok(_)>{bad=bad+1} Err(e)>{?e!="this one"{bad=bad+1}}}
+  _a:=ffi_free(done)
+  ^bad
+}
+f/main()>U/io,net,fs{
+  print(str_join(["closed: ",str_int(closed())," wrong"],""))
+  print(str_join(["time limits: ",str_int(limits())," wrong"],""))
+  print(str_join(["cancelled: ",str_int(cancelled())," wrong"],""))
+  print(str_join(["the same number again: ",str_int(again())," wrong"],""))
+  print(str_join(["memory: ",str_int(memory())," wrong"],""))
+}

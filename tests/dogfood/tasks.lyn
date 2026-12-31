@@ -243,6 +243,13 @@ f/outside()>I/io,net{
     }
     Err(e)>{bad=is("listen",e,"ok")}
   }
+  /// in Windows a program of a task had nothing to say (#712)
+  me:=[sys.full("/proc/self/exe"),"--version"]
+  ?str_find(sys.base(get(me,0)),"lyn")==0{
+    alone:=proc.run(me,[],"",9000)
+    r1:=task.all([||proc.run(me,[],"",9000),||proc.run(me,[],"",9000)])
+    bad=bad+is("Lyn in two tasks",say(r1),say(Ok([alone,alone])))
+  }
   sh:=sys.full("/bin/sh")
   ?sys.windows()==false{
     t0:=now_ms()

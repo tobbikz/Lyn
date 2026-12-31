@@ -98,7 +98,7 @@ f/try(a:L[I],port:I,ms:I)>I/io,net{
   r=ffi_put(t,5,1,0)
   r=ffi_put(t,7,1,1)
   k:=ci("bind",[fd,t,16])
-  ?k==0{k=ci("listen",[fd,16])}
+  ?k==0{k=ci("listen",[fd,4096])}
   r=ffi_free(t)
   ?k==0{^Ok(fd)}
   e:=why()
@@ -121,6 +121,23 @@ f/try(a:L[I],port:I,ms:I)>I/io,net{
   ^Ok(k)
 }
 .f/close(fd:I)>I/io{^ci("close",[fd])}
+/// may this program have n files and connections open at once? The system lets it have some 1024 until it asks for more, and this asks, up to what the system allows.
+/// In Windows a program of Lyn has at most 256 of them
+.f/room(n:I)>B/io{
+  m:=ffi_mem(16)
+  /// only Windows has no answer
+  ok:=n<=256
+  ?ci("getrlimit",[7,m])==0{
+    has:=g(m,0)
+    ok=has<0 or has>=n
+    ?ok==false and (g(m,8)<0 or g(m,8)>=n){
+      _a:=p(m,0,n)
+      ok=ci("setrlimit",[7,m])==0
+    }
+  }
+  _a:=ffi_free(m)
+  ^ok
+}
 /// all of it, or false. A pipe works too
 .f/send(fd:I,b:I,n:I)>B/io{
   at:=0
@@ -140,10 +157,11 @@ f/try(a:L[I],port:I,ms:I)>I/io,net{
   ^ok
 }
 
-/// reader: 0 fd  8 memory  16 from  24 to  32 room  40 ms per wait  48 why nothing more comes, see gone
+/// reader: 0 fd  8 memory  16 from  24 to  32 room, small until more comes than fits (fill): 10,000 that say little are 40 MB
+///  40 ms per wait  48 why nothing more comes, see gone
 .f/reader(fd:I,ms:I)>I/io{
   h:=ffi_mem(56)
-  r:=mem_ints(h,0,fd,ffi_mem(65537),0,0,65536)
+  r:=mem_ints(h,0,fd,ffi_mem(4097),0,0,4096)
   r=mem_ints(h,40,ms,0)
   ^h
 }
@@ -161,6 +179,8 @@ f/try(a:L[I],port:I,ms:I)>I/io,net{
 /// one more read; room for at least `want` bytes in a row
 f/fill(h:I,want:I)>B/io{
   ?lost(h)==true{^false}
+  /// the last read filled it, and more is to come
+  ?g(h,24)==g(h,32) and g(h,32)<65536 and want<65536{want=65536}
   b:=g(h,8)
   from:=g(h,16)
   n:=g(h,24)-from
