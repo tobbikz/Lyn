@@ -1,0 +1,54 @@
+m/idle
+i/net
+i/task
+i/sys
+/// N connections that say nothing, and two tasks that talk: what the others cost (#712). lyn tests/bench/idle.lyn 0 100 1000 4000 says it for each number
+f/pair()>Result[L,S]/io,net{
+  l:=net.listen(0)?
+  c:=net.dial("127.0.0.1",net.port_of(l),2000)?
+  s:=net.accept(l)?
+  _a:=net.close(l)
+  ^Ok([c,s])
+}
+f/talk(fd:I,first:B,n:I)>I/io,net{
+  h:=net.reader(fd,9000)
+  k:=0
+  ?first==true{_b:=net.say(fd,"x\n")}
+  %i~range(0,n){
+    ?net.line(h)=="x"{k=k+1}
+    ?first==false or i<n-1{_b:=net.say(fd,"x\n")}
+  }
+  _b:=net.free(h)
+  ^k
+}
+f/run(n:I,turns:I)>Result[I,S]/io,net{
+  _r:=net.room(n*2+64)
+  two:=pair()?
+  ps:=[]
+  %_i~range(0,n){ps=push(ps,pair()?)}
+  took:=ffi_mem(8)
+  r:=task.group(|g|{
+    %p~ps{_a:=task.go(g,||net.ready(get(p,1),1,60000))}
+    sleep_ms(5)
+    t:=now_ms()
+    v:=task.all([||talk(get(two,0),true,turns),||talk(get(two,1),false,turns)])?
+    _a:=ffi_put(took,0,8,now_ms()-t)
+    %p~ps{_a=net.close(get(p,0))}
+    ^Ok(list_sum(v))
+  })
+  %p~ps{_a:=net.close(get(p,1))}
+  _a:=net.close(get(two,0))
+  _a=net.close(get(two,1))
+  ?r!=Ok(turns*2){^Err("a question had no answer")}
+  ms:=ffi_get(took,0,8)
+  _a=ffi_free(took)
+  ^Ok(ms)
+}
+f/main()>U/io,net{
+  a:=args()
+  #run(1000,1000){Ok(_)>{print("ok")} Err(e)>{print(e)}}
+  %s~a{#run(sys.int_or(s,0),10000){
+    Ok(ms)>{print(str_join([s," wait: ",str_int(ms*100)," ns for one question and its answer"],""))}
+    Err(e)>{print(e)}
+  }}
+}

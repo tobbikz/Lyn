@@ -1,0 +1,123 @@
+// expect: 1 connection: all answered
+// expect: 100 connections: all answered
+// expect: 1000 connections: all answered
+// limit: 60
+// #712: one process waited on one connection, and nobody had measured more. This is a server that holds N of them open at once, each one in a task, and asks all of
+// them again and again. lyn tests/dogfood/connections.lyn 1 100 10000 says what each number costs to the server: time, CPU and memory. The clients are in another process.
+m/connections
+i/net
+i/proc
+i/sys
+i/task
+
+f/serve(l:I,n:I)>Result[I,S]/io,net{
+  ^task.group(|g|{
+    %i~range(0,n){
+      fd:=net.accept(l)?
+      _a:=task.go(g,||{
+        h:=net.reader(fd,30000)
+        k:=0
+        s:=net.line(h)
+        @s!=""{
+          ?net.say(fd,str_concat(s,"!\n")){k=k+1}
+          s=net.line(h)
+        }
+        _a:=net.free(h)
+        _a=net.close(fd)
+        ^k
+      })
+    }
+    ^Ok(n)
+  })
+}
+/// n connections, all open before the first question of the second round: how many good answers came
+f/clients(port:I,n:I,rounds:I)>I/io,net{
+  met:=ffi_mem(8)
+  r:=task.each(range(0,n),n,|i|{
+    fd:=net.dial("127.0.0.1",port,20000)?
+    h:=net.reader(fd,30000)
+    good:=0
+    %k~range(0,rounds){
+      q:=str_join([str_int(i),"-",str_int(k)],"")
+      _s:=net.say(fd,str_concat(q,"\n"))
+      ?net.line(h)==str_concat(q,"!"){good=good+1}
+      ?k==0{
+        _a:=ffi_put(met,0,8,ffi_get(met,0,8)+1)
+        @ffi_get(met,0,8)<n and task.cancelled()==false{sleep_ms(5)}
+      }
+    }
+    _a:=net.free(h)
+    _a=net.close(fd)
+    ^good
+  })
+  #r{
+    Ok(xs)>{^list_sum(xs)}
+    Err(e)>{
+      print(e)
+      ^0-1
+    }
+  }
+}
+/// microseconds of CPU of this process
+f/cpu()>I/io,ffi{
+  m:=ffi_mem(144)
+  _a:=ffi_call(ffi_sym(0,"getrusage"),[0,m])
+  t:=(ffi_get(m,0,8)+ffi_get(m,16,8))*1000000+ffi_get(m,8,8)+ffi_get(m,24,8)
+  _a=ffi_free(m)
+  ^t
+}
+f/most_memory()>S/fs{
+  %l~str_split(read_file_soft("/proc/self/status"),"\n"){?str_find(l,"VmHWM:")==0{^str_trim(str_slice(l,6,str_len(l)))}}
+  ^"not known"
+}
+f/main()>U/io,fs,net,ffi{
+  a:=args()
+  ?len(a)==4 and get(a,0)=="clients"{
+    _r:=net.room(sys.int_or(get(a,2),0)+32)
+    print(clients(sys.int_or(get(a,1),0),sys.int_or(get(a,2),0),sys.int_or(get(a,3),0)))
+    exit(0)
+  }
+  ns:=[1,100,1000]
+  ?len(a)>0{ns=list_map(a,|s|sys.int_or(s,1))}
+  %n~ns{
+    rounds:=20000/n
+    ?rounds<2{rounds=2}
+    ?net.room(n+32)==false{print(str_join([str_int(n)," connections: the system does not let this program have so many files open"],""))}:{#net.listen(0){
+      Ok(l)>{
+        argv:=[sys.full("/proc/self/exe")]
+        ?str_find(sys.base(get(argv,0)),"lyn")==0{
+          /// lyn runs this file, and not a program that --aot made of it
+          at:=str_find(get(argv,0),"/target/")
+          argv=push(argv,sys.join(str_slice(get(argv,0),0,at),"tests/dogfood/connections.lyn"))
+        }
+        %x~["clients",str_int(net.port_of(l)),str_int(n),str_int(rounds)]{argv=push(argv,x)}
+        t:=now_ms()
+        c:=cpu()
+        r:=task.all([||serve(l,n),||{
+          v:=proc.run(argv,[],"",0)
+          /// without them the server would wait for ever
+          ?get(v,0)!=0{^Err(str_concat("the clients: ",str_trim(get(v,1))))}
+          ^Ok(v)
+        }])
+        t=now_ms()-t
+        c=cpu()-c
+        word:=" connections: "
+        ?n==1{word=" connection: "}
+        said:="none"
+        #r{
+          Ok(v)>{said=str_trim(get(get(v,1),1))}
+          Err(e)>{said=e}
+        }
+        ?said==str_int(n*rounds){print(str_join([str_int(n),word,"all answered"],""))}:{
+          print(str_join([str_int(n),word,said," of ",str_int(n*rounds)],""))
+        }
+        ?len(a)>0{
+          print(str_join(["  ",str_int(n*rounds)," questions in ",str_int(t)," ms, ",str_int(c/1000)," ms of CPU of the server, ",str_int(c*1000/(n*rounds))," ns each"],""))
+          print(str_join(["  the most memory until now: ",most_memory()],""))
+        }
+        _a:=net.close(l)
+      }
+      Err(e)>{print(e)}
+    }}
+  }
+}

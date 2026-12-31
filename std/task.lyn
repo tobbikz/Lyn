@@ -13,14 +13,19 @@ f/ci(n:S,a:L)>I/io,ffi{^ffi_int(ffi_sym(0,n),a)}
 
 /// what is kept, of 8 bytes each: 0 is it made  8 the rows  16 room for so many  24 tasks that did not end  32 the first that is ready  40 the last one  48 who runs, 0 the
 /// main stack  56 a row that is free  64 the first that waits for something from outside  72 memory for poll  80 room for so many in it  88 turns since the last poll
+/// 112 those that have a time limit, a heap of 16 bytes each: when, and its row  120 how many  128 room
+/// 136 the epoll of the system, -1 there is none  144 the process that made it  152 for each file, 1 more than the row that epoll wakes for it  160 room for so many
+/// 168 memory for what epoll says  176 how many are in it
 /// 96 LYN_TASKS=N: with it who goes on is not the first that is ready, but one that N decides
 f/state()>I/io{
   z:=stack_room(nap)
   ?g(z,0)==0{
-    _a:=mem_ints(z,0,1,ffi_mem(16*128),16,0,0-1,0-1)
+    _a:=mem_ints(z,0,1,ffi_mem(16*192),16,0,0-1,0-1)
     _a=mem_ints(z,48,0,0,0-1,0,0,0)
     _a=chain(z,1,16)
     _a=p(z,96,seed(env_get("LYN_TASKS")))
+    _a=mem_ints(z,112,ffi_mem(1024),0,64,0-1,0)
+    _a=mem_ints(z,152,0,0,ffi_mem(3072))
     _a=p(row(z,0),16,3)
   }
   ^z
@@ -61,13 +66,14 @@ f/chain(z:I,a:I,n:I)>I/io{
 }
 /// a row: 0 its stack, 0 there is none  8 how many had this row before  16 0 free 1 ready 2 it waits 3 it runs 4 it ended  24 the next one in its list  32 what it waits for,
 /// as poll has it  40 how many  48 until when, -1 no limit  56 the block whose tasks it waits for  64 what the wait gives  72 1 it was cancelled  80 its block  88 the
-/// last block that it opened  96 1 it gave an Err  104 112 who is before and after it among those that wait  120 the next one of its block
-f/row(z:I,i:I)>I/io{^g(z,8)+i*128}
+/// last block that it opened  96 1 it gave an Err  104 112 who is before and after it among those that wait  120 the next one of its block  128 1 more than its place in the heap, 0 it has no time limit  136 how it waits for files: 0 it does not, 1 epoll, 2 and more in the list for poll, one more each time that nothing came
+/// 144 the one before it in its block  152 1 nobody asks for what it gives (go): all that is its own is free when it ends
+f/row(z:I,i:I)>I/io{^g(z,8)+i*192}
 f/new_row(z:I)>I/io,ffi{
   ?g(z,56)==0{
     n:=g(z,16)
-    _a:=p(z,8,again(g(z,8),n*256))
-    _a=ffi_call(ffi_sym(0,"memset"),[g(z,8)+n*128,0,n*128])
+    _a:=p(z,8,again(g(z,8),n*384))
+    _a=ffi_call(ffi_sym(0,"memset"),[g(z,8)+n*192,0,n*192])
     _a=p(z,16,n*2)
     _a=chain(z,n,n*2)
   }
@@ -77,7 +83,8 @@ f/new_row(z:I)>I/io,ffi{
   gen:=g(r,8)+1
   _a=mem_ints(r,0,0,gen,0,0-1,0,0)
   _a=mem_ints(r,48,0-1,0,0,0,0,0)
-  _a=mem_ints(r,96,0,0-1,0-1,0-1)
+  _a=mem_ints(r,96,0,0-1,0-1,0-1,0,0)
+  _a=mem_ints(r,144,0-1,0)
   ^i
 }
 f/again(m:I,n:I)>I/io,ffi{
@@ -105,8 +112,15 @@ f/ready(z:I,i:I)>I/io{
 f/wake(z:I,i:I,gives:I)>I/io{
   r:=row(z,i)
   ?g(r,16)!=2{^0}
-  _a:=unlist(z,i)
-  _a=p(r,64,gives)
+  _a:=p(r,64,gives)
+  how:=g(r,136)
+  ?how>1{_a=unlist(z,i)}:{
+    ?how==1{
+      _a=p(z,176,g(z,176)-1)
+      _a=disarm(z,ffi_get(g(r,32),0,4))
+    }
+    ?g(r,128)>0{_a=out_of_heap(z,g(r,128)-1)}
+  }
   ^ready(z,i)
 }
 /// among those that wait for something from outside
@@ -127,61 +141,205 @@ f/unlist(z:I,i:I)>I/io{
   _a=p(r,104,0-1)
   ^0
 }
-/// asks for all that is waited for at once, at most ms: who has it is ready
-f/look(z:I,ms:I)>I/io,ffi{
-  now:=now_ms()
-  n:=0
+/// ---- times: a heap, the first one is the next to end
+
+f/swap(z:I,a:I,b:I)>I/io{
+  h:=g(z,112)
+  t:=g(h,a*16)
+  i:=g(h,a*16+8)
+  _a:=mem_ints(h,a*16,g(h,b*16),g(h,b*16+8))
+  _a=mem_ints(h,b*16,t,i)
+  _a=p(row(z,g(h,a*16+8)),128,a+1)
+  ^p(row(z,i),128,b+1)
+}
+f/rise(z:I,k:I)>I/io{
+  h:=g(z,112)
+  @k>0 and g(h,k*16)<g(h,(k-1)/2*16){
+    _a:=swap(z,k,(k-1)/2)
+    k=(k-1)/2
+  }
+  ^k
+}
+f/sink(z:I,k:I)>I/io{
+  h:=g(z,112)
+  n:=g(z,120)
+  @k*2+1<n{
+    c:=k*2+1
+    ?c+1<n and g(h,c*16+16)<g(h,c*16){c=c+1}
+    ?g(h,k*16)<=g(h,c*16){^0}
+    _a:=swap(z,k,c)
+    k=c
+  }
+  ^0
+}
+f/into_heap(z:I,i:I,until:I)>I/io{
+  n:=g(z,120)
+  ?n==g(z,128){
+    _a:=p(z,128,n*2)
+    _a=p(z,112,again(g(z,112),n*32))
+  }
+  _a:=mem_ints(g(z,112),n*16,until,i)
+  _a=p(z,120,n+1)
+  _a=p(row(z,i),128,n+1)
+  ^rise(z,n)
+}
+f/out_of_heap(z:I,k:I)>I/io{
+  h:=g(z,112)
+  n:=g(z,120)-1
+  _a:=p(row(z,g(h,k*16+8)),128,0)
+  _a=p(z,120,n)
+  ?k<n{
+    _a=mem_ints(h,k*16,g(h,n*16),g(h,n*16+8))
+    _a=p(row(z,g(h,k*16+8)),128,k+1)
+    _a=sink(z,rise(z,k))
+  }
+  ^0
+}
+
+/// ---- files and connections. Who waits for one is in a list, and one call of poll asks for the whole list. To be in it costs a little in each call, and to tell the
+/// epoll of the system costs once, as much as some 8 of those: so who was in the list 8 times for nothing goes to epoll, which says who has something without looking
+/// at the others. Then thousands that say nothing cost nothing, and the few that talk all the time do not pay for it. What epoll does not take stays in the list:
+/// several files at once, a file on disk, a file that two wait for, and all of them where there is no epoll
+
+/// the row i waits for one file
+f/arm(z:I,i:I,m:I)>B/io{
+  me:=ci("getpid",[])
+  ?g(z,144)!=me{
+    /// the first time, or this is a copy of the program that made it: that one is not ours
+    _a:=p(z,144,me)
+    _a=p(z,136,ci("epoll_create1",[524288]))
+    _a=ffi_free(g(z,152))
+    _a=mem_ints(z,152,ffi_mem(8192),1024)
+  }
+  ep:=g(z,136)
+  fd:=ffi_get(m,0,4)
+  ?ep<0 or fd<0{^false}
+  room:=g(z,160)
+  ?fd>=room{
+    _a:=p(z,152,again(g(z,152),(fd+1)*16))
+    _a=wipe(g(z,152)+room*8,((fd+1)*2-room)*8)
+    _a=p(z,160,(fd+1)*2)
+  }
+  ?g(g(z,152),fd*8)!=0{^false}
+  /// 1<<30: it says it once
+  e:=g(z,168)
+  _a:=ffi_put(e,0,4,ffi_get(m,4,2)+1073741824)
+  _a=ffi_put(e,4,8,fd)
+  ?ci("epoll_ctl",[ep,3,fd,e])!=0{?ci("epoll_ctl",[ep,1,fd,e])!=0{^false}}
+  _a=p(g(z,152),fd*8,i+1)
+  _a=p(z,176,g(z,176)+1)
+  ^true
+}
+f/wipe(m:I,n:I)>I/io,ffi{^ffi_call(ffi_sym(0,"memset"),[m,0,n])}
+/// nobody waits for the file any more, and it said nothing
+f/disarm(z:I,fd:I)>I/io{
+  ?g(g(z,152),fd*8)==0{^0}
+  _a:=p(g(z,152),fd*8,0)
+  ^ci("epoll_ctl",[g(z,136),2,fd,g(z,168)])
+}
+/// what epoll has, waiting at most ms
+f/heard(z:I,ms:I)>I/io{
+  e:=g(z,168)
+  n:=ci("epoll_wait",[g(z,136),e,256,ms])
+  k:=0
+  @k<n{
+    fd:=ffi_get(e,k*12+4,8)
+    i:=g(g(z,152),fd*8)-1
+    ?i>=0{
+      _a:=p(g(z,152),fd*8,0)
+      r:=row(z,i)
+      _a=ffi_put(g(r,32),6,2,ffi_get(e,k*12,4))
+      _a=wake(z,i,1)
+    }
+    k=k+1
+  }
+  ^n
+}
+/// asks for all that is waited for: who has it is ready, and who has no time left too. With wait false it does not wait for them
+f/look(z:I,wait:B)>I/io{
+  _a:=p(z,88,0)
+  ?wait==true and g(z,64)<0 and g(z,120)==0 and g(z,176)==0{_a=stop("each one waits for another one, and none can go on")}
+  /// when the first one of those that are not in the list has no time left
+  first:=0-1
+  ?g(z,120)>0{first=g(g(z,112),0)}
+  ?g(z,64)>=0{_a=listed(z,wait,first)}:{
+    ms:=0
+    ?wait==true{ms=until(first)}
+    ?g(z,176)>0{_a=heard(z,ms)}:{?ms>0{_a=ci("poll",[0,0,ms])}}
+  }
+  ?g(z,120)>0{
+    now:=now_ms()
+    @g(z,120)>0 and g(g(z,112),0)<=now{_a=wake(z,g(g(z,112),8),0)}
+  }
+  ^0
+}
+/// how many ms are left until then, as poll wants them. -1 there is no limit
+f/until(t:I)>I/io{
+  ?t<0{^0-1}
+  t=t-now_ms()
+  ?t<0{^0}
+  ?t>2147483647{^2147483647}
+  ^t
+}
+/// those of the list, and epoll as one more of them
+f/listed(z:I,wait:B,first:I)>I/io{
+  n:=1
   i:=g(z,64)
   @i>=0{
     r:=row(z,i)
     n=n+g(r,40)
-    left:=g(r,48)-now
-    ?left<0{left=0}
-    ?g(r,48)>=0 and (ms<0 or left<ms){ms=left}
+    t:=g(r,48)
+    ?t>=0 and (first<0 or t<first){first=t}
     i=g(r,112)
   }
-  ?ms<0 and n==0{_a:=stop("each one waits for another one, and none can go on")}
   ?n>g(z,80){
     _a:=p(z,72,again(g(z,72),n*16))
     _a=p(z,80,n*2)
   }
   m:=g(z,72)
-  at:=0
+  /// -1 when nobody is in it, and poll passes over it
+  ep:=0-1
+  ?g(z,176)>0{ep=g(z,136)}
+  _a:=ffi_put(m,0,4,ep)
+  _a=ffi_put(m,4,4,1)
+  at:=1
   i=g(z,64)
   @i>=0{
     r:=row(z,i)
-    k:=0
-    @k<g(r,40){
-      _a:=ffi_put(m,at*8,8,ffi_get(g(r,32),k*8,8))
-      at=at+1
-      k=k+1
-    }
+    %k~range(0,g(r,40)){_a=ffi_put(m,(at+k)*8,8,ffi_get(g(r,32),k*8,8))}
+    at=at+g(r,40)
     i=g(r,112)
   }
-  ?ms>2147483647{ms=2147483647}
-  got:=0
-  ?n>0 or ms>0{got=ci("poll",[m,n,ms])}
-  ?ms!=0{now=now_ms()}
-  _a:=p(z,88,0)
+  ms:=0
+  ?wait==true{ms=until(first)}
+  got:=ci("poll",[m,n,ms])
+  now:=0-1
+  ?first>=0{now=now_ms()}
+  ?got<=0 and (first<0 or now<first) and wait==true{^0}
+  ?got>0 and ffi_get(m,6,2)!=0{_a=heard(z,0)}
   /// the oldest one is the last of the list, and goes first
-  at=n
   todo:=[]
+  at=1
   i=g(z,64)
-  n=0
   @i>=0{
     r:=row(z,i)
     has:=0
-    k:=0
-    @k<g(r,40){
-      rev:=0
-      ?got>0{rev=ffi_get(m,(n+k)*8+6,2)}
+    %k~range(0,g(r,40)){
+      rev:=ffi_get(m,(at+k)*8+6,2)
       _a=ffi_put(g(r,32),k*8+6,2,rev)
       ?rev!=0{has=has+1}
-      k=k+1
     }
-    n=n+g(r,40)
-    ?has>0 or (g(r,48)>=0 and g(r,48)<=now){todo=push(todo,[i,has])}
-    i=g(r,112)
+    at=at+g(r,40)
+    after:=g(r,112)
+    ?has>0 or (g(r,48)>=0 and g(r,48)<=now){todo=push(todo,[i,has])}:{
+      _a=p(r,136,g(r,136)+1)
+      ?n>9 and g(r,136)>9 and g(r,40)==1{?arm(z,i,g(r,32)){
+        _a=unlist(z,i)
+        _a=p(r,136,1)
+        ?g(r,48)>=0{_a=into_heap(z,i,g(r,48))}
+      }}
+    }
+    i=after
   }
   k:=len(todo)-1
   @k>=0{
@@ -193,8 +351,8 @@ f/look(z:I,ms:I)>I/io,ffi{
 /// the main stack: the others run, one after another, until its own turn comes
 f/hub(z:I)>I/io{
   @true{
-    ?g(z,88)>63 and g(z,64)>=0{_a:=look(z,0)}
-    @g(z,32)<0{_a:=look(z,0-1)}
+    ?g(z,88)>63 and (g(z,64)>=0 or g(z,120)>0 or g(z,176)>0){_a:=look(z,false)}
+    @g(z,32)<0{_a:=look(z,true)}
     ?g(z,96)!=0{_a:=mix(z)}
     i:=g(z,32)
     r:=row(z,i)
@@ -227,7 +385,13 @@ f/park(z:I,fds:I,n:I,ms:I,block:I)>I/io{
   ?ms>=0{until=now_ms()+ms}
   _a:=mem_ints(r,32,fds,n,until,block,0)
   _a=p(r,16,2)
-  ?n>0 or ms>=0{_a=enlist(z,me)}
+  ?n>0{
+    _a=p(r,136,2)
+    _a=enlist(z,me)
+  }:{
+    _a=p(r,136,0)
+    ?ms>=0{_a=into_heap(z,me,until)}
+  }
   ?me==0{_a=hub(z)}:{_a=stack_go(0)}
   _a=p(row(z,me),56,0)
   ^g(row(z,me),64)
@@ -250,12 +414,8 @@ f/shut(z:I,b:I)>I/io{
   _a:=join(z,b)
   i:=g(b,8)
   @i>=0{
-    r:=row(z,i)
-    after:=g(r,120)
-    ?g(r,0)!=0{_a=stack_free(g(r,0))}
-    _a=p(r,16,0)
-    _a=p(r,24,g(z,56))
-    _a=p(z,56,i)
+    after:=g(row(z,i),120)
+    _a=free_row(z,i)
     i=after
   }
   _a=p(row(z,g(b,24)),88,g(b,32))
@@ -292,7 +452,26 @@ f/over(z:I,i:I)>I/io{
       k=g(row(z,k),120)
     }
   }
+  ?g(r,152)==1 and g(b,40)!=i{_a=leave(z,i)}
   ^0
+}
+/// it ended and its block goes on without it
+f/leave(z:I,i:I)>I/io{
+  r:=row(z,i)
+  after:=g(r,120)
+  before:=g(r,144)
+  _a:=0
+  ?after>=0{_a=p(row(z,after),144,before)}
+  ?before>=0{_a=p(row(z,before),120,after)}:{_a=p(g(r,80),8,after)}
+  ^free_row(z,i)
+}
+f/free_row(z:I,i:I)>I/io{
+  r:=row(z,i)
+  ?g(r,0)!=0{_a:=stack_free(g(r,0))}
+  _a:=p(r,0,0)
+  _a=p(r,16,0)
+  _a=p(r,24,g(z,56))
+  ^p(z,56,i)
 }
 /// all that is in the block: what its tasks wait for ends, and so does what waits in the function that opened it
 f/cancel(z:I,b:I)>I/io{
@@ -344,6 +523,7 @@ f/begin(z:I,b:I,f:Fn)>I/io{
   _a:=p(r,0,h)
   _a=p(r,80,b)
   _a=p(r,120,g(b,8))
+  ?g(b,8)>=0{_a=p(row(z,g(b,8)),144,i)}
   _a=p(b,8,i)
   _a=p(b,0,g(b,0)+1)
   _a=p(z,24,g(z,24)+1)
@@ -454,6 +634,12 @@ f/together(z:I,b:I,is:L[I])>Result[L,S]/io{
   z:=state()
   i:=begin(z,block,f)
   ^i+g(row(z,i),8)*16777216
+}
+/// starts a task in the block g of group whose value nobody asks for. Its memory is free when it ends, and not when the block does: for what never stops starting
+/// tasks, as a server does. An Err of it is a failure of the block all the same
+.f/go(block:I,f:Fn)>I/io{
+  z:=state()
+  ^p(row(z,begin(z,block,f)),152,1)
 }
 /// waits for the task t: Ok of what it gave, or its Err. Only while its block is open
 .f/value(t:I)>Result[Json,S]/io{
