@@ -563,6 +563,11 @@ f/statement(c:C)>I/io,ffi{
       ?kind(c)<6 and sees(c,"}")==false{ns(z,n,2,expr(c,0))}
       ^n
     }
+    ?s=="defer" and (ahead(c,1)=="{" or tk(z,i+1,0)==1){
+      _i:=step(c)
+      ?sees(c,"{")==true{^node(z,41,i,block(c),0)}
+      ^node(z,41,i,statement(c),0)
+    }
     ?s=="break"{^node(z,38,step(c),0,0)}
     ?s=="continue"{^node(z,39,step(c),0,0)}
     ?s=="fn"{
@@ -1659,6 +1664,7 @@ f/does(c:C,n:I)>I/io,ffi{
   ?k==31{^typ(c,a)}
   ?k==30{^assigns(c,n)}
   ?k==40{^walk(c,n)}
+  ?k==41{^does(c,a)}
   ?k==32{
     h:=none_test(c,a)
     typ(c,a)
@@ -2149,6 +2155,14 @@ f/stat(o:W,n:I,pad:S)>L[L[S]]/io,ffi{
   more:=str_concat(pad,"  ")
   ?k==40{^block_of(o,n,pad)}
   ?k==31{^[[at,str_concat(pad,ex(o,a))]]}
+  ?k==41{
+    out:=[]
+    ?nd(z,a,0)!=40{
+      out=stat(o,a,pad)
+      ?len(out)==1{^[[at,str_join([pad,"defer ",str_trim(get(get(out,0),1))],"")]]}
+    }
+    ^push(add([[at,str_concat(pad,"defer{")]],stat(o,a,more)),["",str_concat(pad,"}")])
+  }
   ?k==38{^[[at,str_concat(pad,"break")]]}
   ?k==39{^[[at,str_concat(pad,"continue")]]}
   ?k==37{
@@ -2319,7 +2333,8 @@ f/needs(c:C,n:I,out:L[S])>L[S]/io,ffi{
       /// /ffi is of who calls outside, and not of who calls that one
       ?nd(z,a,0)==4{%e~effects([],map_or(c.mods,str_join([get(c.t,nd(z,a,1)),get(c.t,nd(z,n,1))],"."),"")){?e!="ffi"{out=one(out,e)}}}
     }
-    ?k<50 or k==58{
+    /// 19 is a type, and has no nodes
+    ?(k<50 and k!=19) or k==58{
       out=needs(c,nd(z,n,2),out)
       ?k!=17{out=needs(c,nd(z,n,3),out)}
       ?k==14 or k==32 or k==34{out=needs(c,nd(z,n,4),out)}
@@ -2750,7 +2765,7 @@ f/methods(toks:L[L[S]])>L[L[S]]{
       b:=get(toks,i+1)
       before:=get(toks,i-1)
       d:=get(toks,i+3)
-      ?get(b,1)=="." and get(b,0)=="5" and (get(d,1)=="(" or get(d,1)=="<") and ((get(before,1)==">" and capital(get(a,1))==true) or get(before,1)=="fn" or (get(before,0)=="1" and word(get(before,1))==false)){
+      ?get(b,1)=="." and get(b,0)=="5" and (get(d,1)=="(" or get(d,1)=="<") and ((get(before,1)==">" and capital(get(a,1))==true) or get(before,1)=="fn" or (get(before,0)=="1" and word(get(before,1))==false and get(before,1)!="defer")){
         a=["1",str_join([get(a,1),get(get(toks,i+2),1)],"."),get(a,2),get(a,3)]
         i=i+2
       }

@@ -28,7 +28,7 @@ f/main()>U/io,fs{
     t:=map_or(types,str_slice(x,0,1),"")
     sig:=from_easy.builtin(s)
     ?sig==""{
-      ?s!="len" and s!="or_else" and s!="json_read" and s!="is_tainted"{
+      ?s!="len" and s!="or_else" and s!="json_read" and s!="defer?" and s!="is_tainted"{
         bad=bad+1
         print(str_concat("not in the table: ",s))
       }

@@ -18,6 +18,7 @@ Every form of Lyn with one tested example. `tests/dogfood/syntax_reference.lyn` 
 | for | `%x~xs{…}` | Goes over a list. |
 | match | `#e{pat>{…}}` | `_` is the remaining cases. |
 | return | `^expr` | |
+| cleanup | `defer close(fd)` · `defer{…}` | Done when its block ends: at its end, with `^`, `?`, `break` or `continue` ([DEFER.md](DEFER.md)). |
 | record | `r/Name{field:Type …}` | Make it as `Name{field:value …}`; read `value.field`. |
 | enum | `e/Name{Case Other(Type)}` | Make a case as `Case` or `Other(value)`; open with `#`. |
 | Option | `Option[T]` · `Some(v)` · `None` | Open with `#`, `?` or `or_else`. |

@@ -20,12 +20,20 @@ parse_stmt_at:
 	salq	$5, %rax
 	addq	toks(%rip), %rax
 	movl	24(%rax), %r12d
+	movq	%rbx, %rdi
+	call	df_is				/* defer ..: defer.S */
+	testl	%eax, %eax
+	jne	1f
+	movq	%rbx, %rdi
 	call	parse_one_stmt
+1:
 	call	dbg_file_ix
 	sall	$20, %eax
 	andl	$0xfffff, %r12d
 	orl	%r12d, %eax
 	movl	%eax, 4(%rbx)
+	movq	%rbx, %rdi
+	call	df_after
 	addq	$8, %rsp
 	popq	%r12
 	popq	%rbx

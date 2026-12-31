@@ -7326,7 +7326,7 @@ mk_names:
 	.endr
 	.endm
 	MK	z-, str_int, str_float, oracle_add, py_math_isqrt, py_json_dumps_int				/* a text of digits, or the program ends: only a number gets there, whatever its head says */
-	MK	c-, len, str_len, str_find, str_count, str_contains, json_ok, file_exists, is_tainted, is_foreign, exit, now_ms, assert, range, args, env_get, random_int, random_seed
+	MK	c-, defer?, len, str_len, str_find, str_count, str_contains, json_ok, file_exists, is_tainted, is_foreign, exit, now_ms, assert, range, args, env_get, random_int, random_seed
 	MK	w-, ffi_mem
 	MK	x-, ffi_put, ffi_putf
 	MK	c-, ffi_free, mem_same, mem_rev, mem_xor, mem_aes, mem_sha, mem_chacha, mem_stretch, mem_unb64, mem_poly, mem_ghash, mem_slh, mem_sponge

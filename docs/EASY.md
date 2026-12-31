@@ -177,6 +177,8 @@ HOME
 | `\|x\|x*2`, `\|x\|{...}` | `(x) => x * 2`, `(x) => { ... }` or a `fn` inside a function |
 | `@pre{a}@post{b}@fuel{9}` | `requires a ensures b fuel 9` before the `{` |
 | `and`, `or`, `not` | `&&`, `\|\|`, `!`, and the words too |
+| `defer close(fd)` `defer{..}` | `defer close(fd)` `defer { .. }` |
+| `json_read(s,L[I])` | `json_read(s, list<int>)` |
 | `// note`, `/// doc` | the same |
 
 | Compact type | Easy type |
@@ -184,7 +186,6 @@ HOME
 | `I` `F` `S` `B` `U` | `int` `float` `string` `bool` `void` |
 | `L[I]` `M[S,I]` `Fn` `Json` `Ten[F]` | `list<int>` `map<string, int>` `func` `json` `tensor<float>` |
 | `Option[I]` `Result[I,S]` | `Option<int>` `Result<int, string>` |
-| `json_read(s,L[I])` | `json_read(s, list<int>)` |
 | `V[S,path]` `Inf[S]` `Tn[S]` | `Verified<string, path>` `Inferred<string>` `Tainted<string>` |
 
 ## Rules

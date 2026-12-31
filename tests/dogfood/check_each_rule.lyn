@@ -14,6 +14,7 @@ f/rows()>L[L[S]]{
     ["c","graft_set(\"a\",\"b\")"],
     ["c","print(str_int(1,2))"],["m","m/a\nf/main()>U{print(dbg(1))}\n"],["c","h:=|x|x print(h(1,2))"],["r","print(ap0(|x|x))"],["r","print(ap0(two))"],
     ["c","break"],
+    ["c","defer{^1}"],["c","defer print(1) @json_parse(\"1\")?==2{}"],["c",str_replace(str_replace("0000000000000000000000000000000000000000000000000000000000000000000","0","defer 00 "),"00","print(1)")],
     ["m","m/a\nf/g[T](a:T,b:T)>T{^a}\nf/main()>U/io{print(g(1,\"a\"))}\n"],["c","x:=json_read(\"1\",\"P\")"],["c","print(json_read(\"1\",Fn))"],
     ["c","p:=P{x:1} print(p.z)"],["c","p:=P{x:1} print(p.z())"],["r","print(first([P{x:1}]).z)"],["r","print(first([5]).z)"],["r","print(get(first([5]),0))"],
     ["c","p:=P{}"],["c","p:=P{x:1 x:2}"],["c","p:=P{x:\"a\"}"],
@@ -134,7 +135,7 @@ f/main()>U/io,fs{
   }
   n:=0
   all:=0
-  %f~["front/x86_64/fe.S","front/x86_64/fe_surface.S","host/x86_64/text.S","host/x86_64/kits.S","host/x86_64/jit.S","host/x86_64/json.S","host/x86_64/spine.S","host/x86_64/words.S","front/x86_64/marks.S"]{
+  %f~["front/x86_64/fe.S","front/x86_64/fe_surface.S","front/x86_64/defer.S","host/x86_64/text.S","host/x86_64/kits.S","host/x86_64/jit.S","host/x86_64/json.S","host/x86_64/spine.S","host/x86_64/words.S","front/x86_64/marks.S"]{
     %m~messages(str_concat("../../src/",f)){
       seen:=false
       all=all+1
