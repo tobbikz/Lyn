@@ -3721,14 +3721,17 @@ rev_tape_n:
  *	rk_fnl	each function: file and line   rk_recl	each record: file and line
  *	rk_asc	each type that is written after a value, (e:T): the type, its module
  *	rk_mods	each file: its path, its module    rk_imps	each i/: the module where it is, the path
- * A type is 0, or 32 bytes: 0 its name, 0 for the T of f/id[T]  8 file and line, and its kind when it was asked  16 the first one inside of its [ ]  24 the one after it
+ * A type is 0, or 40 bytes: 0 its name, 0 for the T of f/id[T]  8 file and line, and its kind when it was asked  16 the first one inside of its [ ]  24 the one after it
+ * 32 which one of [T,U] it is, from 1  36 whether it is one of those, or has one inside
+ * The T of a call (#717): what its arguments say of it (rk_uni) goes to rk_bound, and rk_gives puts it in the type that the function gives. A record of r/Box[T] has
+ * in the third place of its kind what its T are: a kind of 9, the first one, and the others, that are a kind of 9 too, or 0. Inside of f/id[T] nobody knows what T is
  */
 	.set	DEEP, 20500			/* how much there may be inside of something else (surf_deep): 20000, and what is around it */
 	.set	RKV, 512			/* names in a function; the others are of no kind */
 	.set	RKH, 1024
 	.set	RKK, 1024
 	.set	RKS, 1024
-	.set	NESTED, 1<<2|1<<3|1<<7|1<<8	/* the kinds that say of what they are */
+	.set	NESTED, 1<<2|1<<3|1<<7|1<<8|1<<9	/* the kinds that say of what they are */
 	.set	OPENED, 1<<5|1<<7|1<<8		/* and those that a match opens */
 	.pushsection .bss.zz,"aw",@nobits
 	.balign	8
@@ -3791,6 +3794,10 @@ rk_full: .skip	4				/* names of records with their modules */
 rk_pars: .skip	4				/* how many of the names are parameters */
 rk_line: .skip	72				/* what a name is compared with, letter by letter (rk_far) */
 	.balign	8
+rk_tpos: .skip	8				/* rk_free: which one of [T,U] it was */
+rk_tnow: .skip	4*8				/* what T and U are now, 0 nobody knows */
+rk_bound: .skip	4*8				/* what the arguments of a call say that they are */
+rk_uname: .skip	8				/* and what is called */
 rk_jn:	.skip	8				/* json_read: how many records its type has, */
 rk_jr:	.skip	4*256				/* which ones, */
 rk_jp:	.skip	8				/* where what is said of them goes, */
@@ -3880,11 +3887,12 @@ rk_tree:
 	xorl	%eax, %eax
 	cmpl	$1, (%r12)
 	jne	9f
-	movl	$32, %edi
+	movl	$40, %edi
 	call	al_aalloc
 	movq	%rax, %rbx
 	movq	$0, 16(%rbx)
 	movq	$0, 24(%rbx)
+	movq	$0, 32(%rbx)
 	movl	24(%r12), %eax
 	andl	$0xfffff, %eax
 	orl	rk_filen(%rip), %eax
@@ -3892,6 +3900,12 @@ rk_tree:
 	movq	8(%r12), %rdi
 	call	rk_free
 	movq	%rax, (%rbx)
+	testq	%rax, %rax
+	jne	0f
+	movl	rk_tpos(%rip), %eax
+	movl	%eax, 32(%rbx)
+	movl	$1, 36(%rbx)
+0:
 	incq	rk_tp(%rip)
 	cmpl	$8, 32(%r12)
 	jne	8f
@@ -3909,6 +3923,8 @@ rk_tree:
 	jne	2f
 	call	rk_tree
 	movq	%rax, (%r13)
+	movl	36(%rax), %ecx
+	orl	%ecx, 36(%rbx)
 	leaq	24(%rax), %r13
 	jmp	1b
 2:	incq	rk_tp(%rip)
@@ -3944,11 +3960,39 @@ rk_free:
 	testl	%eax, %eax
 	jne	1b
 	xorl	%ebx, %ebx
+	xorl	%eax, %eax			/* how many there are from the first one to it */
+3:	cmpl	$1, (%r12)
+	jne	4f
+	incl	%eax
+4:	subq	$32, %r12
+	cmpl	$8, 32(%r12)
+	jne	3b
+	movl	%eax, rk_tpos(%rip)
 2:	movq	%rbx, %rax
 	addq	$8, %rsp
 	popq	%r12
 	popq	%rbx
 	ret
+/* how many T there are in the [T] that was read > rax */
+rk_tcount:
+	xorl	%eax, %eax
+	movq	rk_gen(%rip), %rcx
+	testq	%rcx, %rcx
+	je	9f
+	decq	%rcx
+	shlq	$5, %rcx
+	addq	toks(%rip), %rcx
+1:	subq	$32, %rcx
+	cmpl	$8, (%rcx)
+	je	8f
+	cmpl	$1, (%rcx)
+	jne	1b
+	incl	%eax
+	jmp	1b
+8:	movl	$8, %ecx
+	cmpl	%ecx, %eax
+	cmova	%ecx, %eax
+9:	ret
 
 /* a function or a record starts: its name and its [T] were read. Keeps rax */
 	.globl	rk_head
@@ -4195,6 +4239,8 @@ rk_tybuf: .skip	256
 	.globl	rk_rec_end
 	.type	rk_rec_end, @function
 rk_rec_end:
+	call	rk_tcount
+	movq	%rax, %rdx			/* and how many T it has */
 	leaq	rk_recl(%rip), %rdi
 	movq	rk_ln(%rip), %rsi
 	call	rk_put
@@ -6509,7 +6555,18 @@ rk_names1:
 	.type	rk_mk, @function
 rk_mk:
 	xorl	%r8d, %r8d
-	movl	$NESTED, %eax
+	cmpl	$4, %edi			/* a record whose T have too much inside: nobody knows what they are */
+	jne	0f
+	movslq	%edx, %rax
+	shlq	$4, %rax
+	addq	rk_kinds(%rip), %rax
+	movl	12(%rax), %r8d
+	incl	%r8d
+	cmpl	$15, %r8d
+	jbe	1f
+	xorl	%edx, %edx
+	jmp	1f
+0:	movl	$NESTED, %eax
 	btl	%edi, %eax
 	jnc	1f
 	movq	rk_kinds(%rip), %rcx
@@ -6572,9 +6629,12 @@ rk_kind:
 	movl	$1, %eax
 	testq	%rdi, %rdi
 	je	9f
+	cmpl	$0, 36(%rdi)			/* one with a T is another one each time */
+	jne	0f
 	movl	12(%rdi), %eax			/* asked before */
 	testl	%eax, %eax
 	jne	9f
+0:
 	pushq	%rbx
 	pushq	%r12
 	pushq	%r13
@@ -6583,8 +6643,17 @@ rk_kind:
 	movl	$1, %eax
 	movq	(%rbx), %rdi
 	testq	%rdi, %rdi
-	je	8f
-	cmpb	$0, 1(%rdi)
+	jne	0f
+	movl	32(%rbx), %ecx			/* T */
+	decl	%ecx
+	cmpl	$8, %ecx
+	jae	8f
+	leaq	rk_tnow(%rip), %rdx
+	movl	(%rdx,%rcx,4), %ecx
+	testl	%ecx, %ecx
+	cmovne	%ecx, %eax
+	jmp	8f
+0:	cmpb	$0, 1(%rdi)
 	jne	5f
 	movzbl	(%rdi), %ecx
 	cmpl	$'U', %ecx
@@ -6633,16 +6702,253 @@ rk_kind:
 	jmp	8f
 5:	call	rk_of
 	cmpl	$1, %eax
-	jne	8f
+	jne	7f
 	movq	(%rbx), %rdi
 	movq	%r12, %rsi
 	call	rk_enum_of
 	cmpl	$1, %eax
 	jne	8f
 	call	rk_kind_or
-8:	movl	%eax, 12(%rbx)
+	jmp	8f
+7:	movl	%eax, %r13d			/* Box[I]: what is said there of its T */
+	movl	%eax, %edi
+	call	rk_at_kind
+	cmpl	$0, 8(%rax)
+	movl	%r13d, %eax
+	je	8f
+	cmpq	$0, 16(%rbx)
+	je	8f
+	movl	%r13d, %edi
+	call	rk_tn
+	movl	%eax, %esi
+	movq	16(%rbx), %rdi
+	movq	%r12, %rdx
+	call	rk_tkinds
+	movl	%r13d, %edi
+	movl	%eax, %esi
+	call	rk_with
+8:	cmpl	$0, 36(%rbx)
+	jne	81f
+	movl	%eax, 12(%rbx)
+81:	popq	%r13
+	popq	%r12
+	popq	%rbx
+9:	ret
+
+/* how many T the record of the kind edi has > eax */
+rk_tn:	call	rk_at_kind
+	movl	4(%rax), %eax
+	shlq	$4, %rax
+	addq	rk_recl(%rip), %rax
+	movl	8(%rax), %eax
+	ret
+/* the types from rdi on, one after another, written in the module rdx, for esi T > eax their kinds, as a record has them. What is not written nobody knows */
+	.type	rk_tkinds, @function
+rk_tkinds:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	xorl	%eax, %eax
+	movq	%rdi, %rbx
+	movl	%esi, %r12d
+	movq	%rdx, %r13
+	testl	%esi, %esi
+	jle	9f
+	movl	$1, %eax
+	testq	%rbx, %rbx
+	je	1f
+	movq	%rdx, %rsi
+	call	rk_kind
+	movq	24(%rbx), %rbx
+1:	pushq	%rax
+	movq	%rbx, %rdi
+	leal	-1(%r12), %esi
+	movq	%r13, %rdx
+	subq	$8, %rsp
+	call	rk_tkinds
+	addq	$8, %rsp
+	popq	%rsi
+	movl	%eax, %edx
+	movl	$9, %edi
+	call	rk_mk
+	cmpl	$1, %eax			/* too much inside */
+	jne	9f
+	xorl	%eax, %eax
+9:	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+/* the record of the kind edi, whose T are the kinds esi > eax */
+rk_with:
+	movl	%esi, %edx
+	call	rk_at_kind
+	movl	4(%rax), %esi
+	movl	$4, %edi
+	jmp	rk_mk
+/* rk_bound > eax those kinds, as a record with esi T has them. From the one number edi on */
+	.type	rk_bounds, @function
+rk_bounds:
+	xorl	%eax, %eax
+	cmpl	%esi, %edi
+	jge	9f
+	pushq	%rdi
+	incl	%edi
+	call	rk_bounds
+	popq	%rdi
+	pushq	%rsi
+	leaq	rk_bound(%rip), %rcx
+	movl	(%rcx,%rdi,4), %esi
+	movl	%eax, %edx
+	movl	$9, %edi
+	call	rk_mk
+	popq	%rsi
+	cmpl	$1, %eax
+	jne	9f
+	xorl	%eax, %eax
+9:	ret
+/* rk_bound: nobody knows */
+rk_unbound:
+	movq	$0, rk_bound(%rip)
+	movq	$0, 8+rk_bound(%rip)
+	movq	$0, 16+rk_bound(%rip)
+	movq	$0, 24+rk_bound(%rip)
+	ret
+
+/* a value of the kind esi goes where the type rdi is written, in the module rdx: what it says of the T that the type has goes to rk_bound. A T is one type in
+ * all of a call (E310) */
+	.type	rk_uni, @function
+rk_uni:
+	testq	%rdi, %rdi
+	je	9f
+	cmpl	$0, 36(%rdi)
+	je	9f
+	testl	%esi, %esi
+	je	9f
+	pushq	%rbx
+	pushq	%rbp
+	pushq	%r12
+	pushq	%r13
+	subq	$8, %rsp
+	movq	%rdi, %rbx
+	movl	%esi, %ebp
+	movq	%rdx, %r12
+	cmpq	$0, (%rbx)
+	jne	3f
+	movl	32(%rbx), %ecx
+	decl	%ecx
+	cmpl	$8, %ecx
+	jae	8f
+	leaq	rk_bound(%rip), %r13
+	leaq	(%r13,%rcx,4), %r13
+	movl	(%r13), %edi
+	testl	%edi, %edi
+	je	2f
+	movl	rk_num(%rip), %eax
+	movl	%eax, (%rsp)
+	call	rk_fits
+	testl	%eax, %eax
+	jne	1f
+	movl	(%r13), %esi
+	movl	%ebp, %edi
+	call	rk_fits
+	testl	%eax, %eax
+	jne	1f
+	cmpl	$6, %ebp			/* 1 and 2.5: any of them */
+	ja	4f
+	btl	%ebp, rk_nums(%rip)
+	jnc	4f
+	movl	(%r13), %edi
+	cmpl	$6, %edi
+	ja	4f
+	btl	%edi, rk_nums(%rip)
+	jnc	4f
+1:	movl	(%rsp), %eax
+	movl	%eax, rk_num(%rip)
+	movl	(%r13), %edi
+	movl	%ebp, %esi
+	call	rk_both
+	movl	%eax, (%r13)
+	jmp	8f
+2:	movl	%ebp, (%r13)
+	jmp	8f
+4:	movl	$1, rk_seen(%rip)
+	cmpl	$0, rk_say(%rip)
+	je	8f
+	movl	(%r13), %edi
+	movl	%ebp, %esi
+	call	rk_words
+	movq	%rdx, %rcx
+	movq	%rax, %rdx
+	movq	rk_uname(%rip), %rsi
+	leaq	rk_onet(%rip), %rdi
+	xorl	%eax, %eax
+	call	al_die
+	jmp	8f
+3:	movq	16(%rbx), %rbx
+	testq	%rbx, %rbx
+	je	8f
+	cmpl	$1, %ebp			/* nobody knows it: nor what it has */
+	je	7f
+	xorl	%r13d, %r13d
+	pushq	%rdi
+	subq	$8, %rsp
+	movq	%r12, %rsi
+	call	rk_kind
+	addq	$8, %rsp
+	popq	%rdi
+	cmpl	$1, %eax
+	je	7f				/* Tn[T] */
+	movl	%eax, %edi
+	call	rk_at_kind
+	movq	%rax, %rcx
+	movl	%ebp, %edi
+	call	rk_at_kind
+	movl	(%rax), %edx
+	cmpl	(%rcx), %edx
+	jne	8f
+	cmpl	$4, %edx
+	je	5f
+	btl	%edx, rk_nested(%rip)
+	jnc	8f
+	movl	8(%rax), %ebp			/* L[T], M[S,T], Option[T], Result[T,U] */
+	movl	4(%rax), %esi
+	movq	%rbx, %rdi
+	movq	%r12, %rdx
+	call	rk_uni
+	movq	24(%rbx), %rdi
+	movl	%ebp, %esi
+	movq	%r12, %rdx
+	call	rk_uni
+	jmp	8f
+5:	movl	4(%rax), %edx			/* Box[T] */
+	cmpl	4(%rcx), %edx
+	jne	8f
+	movl	8(%rax), %ebp
+6:	testq	%rbx, %rbx
+	je	8f
+	testl	%ebp, %ebp
+	je	8f
+	movl	%ebp, %edi
+	call	rk_at_kind
+	movl	8(%rax), %ebp
+	movl	4(%rax), %esi
+	movq	%rbx, %rdi
+	movq	%r12, %rdx
+	call	rk_uni
+	movq	24(%rbx), %rbx
+	jmp	6b
+7:	testq	%rbx, %rbx
+	je	8f
+	movl	%ebp, %esi
+	movq	%rbx, %rdi
+	movq	%r12, %rdx
+	call	rk_uni
+	movq	24(%rbx), %rbx
+	jmp	7b
+8:	addq	$8, %rsp
 	popq	%r13
 	popq	%r12
+	popq	%rbp
 	popq	%rbx
 9:	ret
 
@@ -6801,9 +7107,16 @@ rk_of:
 	movl	$1, %eax
 	testq	%rbx, %rbx
 	js	9f
+	xorl	%edi, %edi			/* nobody knows what its T are */
+	movl	%ebx, %eax
+	shlq	$4, %rax
+	addq	rk_recl(%rip), %rax
+	movl	8(%rax), %esi
+	xorl	%edx, %edx
+	call	rk_tkinds
+	movl	%eax, %edx
 	movl	$4, %edi
 	movl	%ebx, %esi
-	xorl	%edx, %edx
 	call	rk_mk
 9:	addq	$8, %rsp
 	popq	%r15
@@ -6851,7 +7164,27 @@ rk_field:
 /* the kind of the field number esi of the kind edi */
 rk_inside:
 	call	rk_at_kind
-	movl	4(%rax), %edi
+	movl	8(%rax), %edx
+	testl	%edx, %edx
+	jne	1f
+	call	2f
+	jmp	rk_kind
+1:	pushq	%rax				/* its T are what the kind says */
+	leaq	rk_tnow(%rip), %rcx
+11:	testl	%edx, %edx
+	je	12f
+	movl	%edx, %edi
+	call	rk_at_kind
+	movl	8(%rax), %edx
+	movl	4(%rax), %eax
+	movl	%eax, (%rcx)
+	addq	$4, %rcx
+	jmp	11b
+12:	popq	%rax
+	call	2f
+	call	rk_kind
+	jmp	rk_unbind
+2:	movl	4(%rax), %edi
 	shlq	$4, %rdi
 	addq	rk_rec(%rip), %rdi
 	movq	8(%rdi), %rcx
@@ -6861,7 +7194,15 @@ rk_inside:
 	addq	rk_d(%rip), %rax
 	movq	(%rax), %rdi
 	movq	%rcx, %rsi
-	jmp	rk_kind
+	ret
+/* rk_tnow: nobody knows. Only rcx is lost */
+rk_unbind:
+	xorl	%ecx, %ecx
+	movq	%rcx, rk_tnow(%rip)
+	movq	%rcx, 8+rk_tnow(%rip)
+	movq	%rcx, 16+rk_tnow(%rip)
+	movq	%rcx, 24+rk_tnow(%rip)
+	ret
 
 /* the function called P.m, for the record, or the type, called rdi and m rsi > rax, 0 there is none */
 	.type	rk_method, @function
@@ -6905,7 +7246,17 @@ rk_gives:
 	addq	rk_fn(%rip), %rax
 	movq	8(%rax), %rdi
 	movq	%r8, %rsi
-	jmp	rk_kind
+	testq	%rdi, %rdi
+	je	rk_kind
+	cmpl	$0, 36(%rdi)
+	je	rk_kind
+	movups	rk_bound(%rip), %xmm0		/* what this call said of its T */
+	movups	16+rk_bound(%rip), %xmm1
+	movups	%xmm0, rk_tnow(%rip)
+	movups	%xmm1, 16+rk_tnow(%rip)
+	call	rk_unbound
+	call	rk_kind
+	jmp	rk_unbind
 
 /* the name rdi > eax its hash. Only rax rcx rdx are lost */
 	.globl	rk_hash
@@ -7232,7 +7583,20 @@ rk_both:
 	cmpl	(%rax), %edx
 	movl	$1, %r8d
 	jne	8f
-	btl	%edx, rk_nested(%rip)
+	cmpl	$4, %edx			/* two Box, of different things */
+	jne	1f
+	movl	4(%rcx), %edx
+	cmpl	4(%rax), %edx
+	jne	8f
+	pushq	%rdx
+	movl	8(%rcx), %edi
+	movl	8(%rax), %esi
+	call	rk_both
+	popq	%rsi
+	movl	%eax, %edx
+	movl	$4, %edi
+	jmp	rk_mk
+1:	btl	%edx, rk_nested(%rip)
 	jnc	8f
 	pushq	%rbx
 	pushq	%r12
@@ -7308,7 +7672,15 @@ rk_fits:
 	je	8f
 2:	cmpl	%edx, %r8d
 	jne	7f
-	btl	%edx, rk_nested(%rip)
+	cmpl	$4, %edx
+	jne	3f
+	movl	4(%rcx), %r9d			/* the same record: what are its T? */
+	cmpl	4(%rax), %r9d
+	jne	7f
+	movl	8(%rcx), %edi
+	movl	8(%rax), %esi
+	jmp	rk_fits
+3:	btl	%edx, rk_nested(%rip)
 	jnc	7f
 	pushq	8(%rcx)
 	pushq	8(%rax)
@@ -7799,7 +8171,15 @@ rk_alike:
 	movl	(%rcx), %r8d
 	cmpl	(%rax), %r8d
 	jne	8f
-	btl	%r8d, rk_nested(%rip)
+	cmpl	$4, %r8d
+	jne	2f
+	movl	4(%rcx), %r9d			/* the same record: what are its T? */
+	cmpl	4(%rax), %r9d
+	jne	8f
+	movl	8(%rcx), %edi
+	movl	8(%rax), %esi
+	jmp	rk_alike
+2:	btl	%r8d, rk_nested(%rip)
 	jnc	8f
 	pushq	8(%rcx)
 	pushq	8(%rax)
@@ -8072,11 +8452,39 @@ rk_word1:					/* no name starts after rdx */
 	movl	$48, %ecx
 6:	lodsb
 	testb	%al, %al
-	je	9f
+	je	7f
 	movb	%al, (%r12)
 	incq	%r12
 	decl	%ecx
 	jne	6b
+7:	movl	%ebx, %edi			/* Box[I], when somebody knows one of its T */
+	call	rk_at_kind
+	cmpl	$4, (%rax)
+	jne	9f
+	movl	8(%rax), %ebx
+	movl	%ebx, %edi
+71:	testl	%edi, %edi
+	je	9f
+	call	rk_at_kind
+	movl	8(%rax), %edi
+	cmpl	$1, 4(%rax)
+	jbe	71b
+	movb	$'[', %cl
+72:	movb	%cl, (%r12)
+	incq	%r12
+	movl	%ebx, %edi
+	call	rk_at_kind
+	movl	8(%rax), %ebx
+	movl	4(%rax), %edi
+	movq	%r12, %rsi
+	movq	%r13, %rdx
+	call	rk_word1
+	movq	%rax, %r12
+	movb	$',', %cl
+	testl	%ebx, %ebx
+	jne	72b
+	movb	$']', (%r12)
+	incq	%r12
 9:	movb	$0, (%r12)
 	movq	%r12, %rax
 	popq	%r13
@@ -8228,7 +8636,15 @@ rk_same_ty:
 	jne	9f
 11:	incl	%eax
 	ret
-1:	btl	%r8d, rk_nested(%rip)
+1:	cmpl	$4, %r8d
+	jne	2f
+	movl	4(%rcx), %r9d
+	cmpl	4(%rdx), %r9d
+	jne	9f
+	movl	8(%rcx), %edi
+	movl	8(%rdx), %esi
+	jmp	rk_same_ty
+2:	btl	%r8d, rk_nested(%rip)
 	jnc	8f
 	pushq	8(%rcx)
 	pushq	8(%rdx)
@@ -8628,7 +9044,25 @@ rk_takes:
 	leaq	rk_args_no(%rip), %rdi
 	xorl	%eax, %eax
 	call	al_die
-8:	addq	$24, %rsp
+8:	call	rk_unbound			/* what they say of its T */
+	movq	8(%rbx), %rax
+	movq	%rax, rk_uname(%rip)
+	xorl	%r15d, %r15d
+3:	cmpl	(%rsp), %r15d
+	jge	4f
+	leaq	(%r15,%r14), %rax
+	cmpl	32(%rbx), %eax
+	jge	4f
+	shlq	$4, %rax
+	addq	%rbp, %rax
+	addq	rk_d(%rip), %rax
+	movq	(%rax), %rdi
+	movl	(%r13,%r15,4), %esi
+	movq	(%rbx), %rdx
+	call	rk_uni
+	incq	%r15
+	jmp	3b
+4:	addq	$24, %rsp
 	popq	%r15
 	popq	%r14
 	popq	%r13
@@ -8715,7 +9149,8 @@ rk_ask:
 	pushq	%r12
 	pushq	%r13
 	pushq	%r14
-	subq	$8, %rsp
+	pushq	%r15
+	movl	%edi, %r15d
 	movq	%rdx, %r13
 	movq	%rcx, %r14
 	movl	%edi, %ebx
@@ -8743,6 +9178,19 @@ rk_ask:
 	movl	40(%r13), %ecx
 	movl	$1, %r8d
 	call	rk_takes
+	movq	%rbx, %rax			/* and what is before the point */
+	subq	fns(%rip), %rax
+	xorl	%edx, %edx
+	movl	$96, %ecx
+	divq	%rcx
+	shlq	$4, %rax
+	addq	rk_fn(%rip), %rax
+	movq	(%rax), %rax
+	addq	rk_d(%rip), %rax
+	movq	(%rax), %rdi
+	movl	%r15d, %esi
+	movq	(%rbx), %rdx
+	call	rk_uni
 	movq	%rbx, %rdi
 	call	rk_gives
 	jmp	9f
@@ -8751,7 +9199,7 @@ rk_ask:
 	leaq	rk_nomet(%rip), %rdx
 	call	rk_wrong
 	movl	$1, %eax
-9:	addq	$8, %rsp
+9:	popq	%r15
 	popq	%r14
 	popq	%r13
 	popq	%r12
@@ -9340,6 +9788,47 @@ rk_e:
 	movl	%ebp, %esi
 	movq	128(%rsp), %rdx
 	call	rk_whole
+	movl	%ebp, %edi			/* and what its T are */
+	call	rk_tn
+	testl	%eax, %eax
+	je	.Lrk_out
+	movl	%eax, %r15d
+	call	rk_unbound
+	movq	16(%rbx), %rax
+	movq	%rax, rk_uname(%rip)
+	xorl	%r12d, %r12d
+2:	cmpl	40(%rbx), %r12d
+	jge	3f
+	movq	24(%rbx), %rax
+	movq	(%rax,%r12,8), %rsi
+	movl	%ebp, %edi
+	call	rk_field
+	testl	%eax, %eax
+	js	21f
+	movslq	%eax, %r13
+	movl	%ebp, %edi
+	call	rk_at_kind
+	movl	4(%rax), %eax
+	shlq	$4, %rax
+	addq	rk_rec(%rip), %rax
+	movq	8(%rax), %rdx
+	shlq	$4, %r13
+	addq	(%rax), %r13
+	addq	rk_d(%rip), %r13
+	movq	(%r13), %rdi
+	movq	128(%rsp), %rax
+	movl	(%rax,%r12,4), %esi
+	call	rk_uni
+21:	incq	%r12
+	jmp	2b
+3:	xorl	%edi, %edi
+	movl	%r15d, %esi
+	call	rk_bounds
+	call	rk_unbound
+	movl	%ebp, %edi
+	movl	%eax, %esi
+	call	rk_with
+	movl	%eax, %ebp
 	jmp	.Lrk_out
 .Lrk_field:					/* e.name */
 	movq	48(%rbx), %rdi
@@ -11873,6 +12362,7 @@ rk_jbig: .string "more than 255 records, or so many fields"
 rk_jlets: .ascii "??isbf"
 rk_jno:	.string "E335: `json_read` takes the name of a type as argument 2: json_read(text,Note)"
 rk_jcannot: .string "E335: `json_read` cannot read `%s`: there are I, F, S, B, Json, L[T], M[S,T], Option[T], and records with those"
+rk_onet: .string "E310: `%s`: the same T is %s in one place and %s in another"
 rk_noor: .string "E329: or_else opens a Result or an Option, and here it is %s"
 rk_orno: .string "E334: or_else gives what is inside, %s, and in its place %s%s: both have one type"
 rk_aresult: .string "E332: nobody looks at what this gives, %s: a match, `?` or or_else opens it"

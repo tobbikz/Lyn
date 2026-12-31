@@ -88,6 +88,7 @@ The same check of a file that prints `hello` printed `check ok`. Of 726 `.lyn` f
 - [What a text costs](docs/TEXTS.md): which functions go along the whole text.
 - [Databases](docs/DB.md): sqlite and PostgreSQL, where a value never becomes part of the question.
 - [A server](docs/SERVE.md): a page or an API over HTTP, where what a client says cannot get to a file, SQL or a command by itself.
+- [One function for many types](docs/GENERICS.md): `f/id[T](x:T)>T`, and `--check` keeps what `T` is.
 - [JSON](docs/JSON.md): read into a record, with what is wrong and where.
 - [What a server says of itself](docs/WATCH.md): a log without secrets, metrics and traces.
 - [Naming](docs/NAMING.md): one verb for each operation of the library. The owner approved it.

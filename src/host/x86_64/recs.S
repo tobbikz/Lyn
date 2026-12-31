@@ -2934,7 +2934,7 @@ i_pure:	.string	"str_packed"
 
 /* the call at the place rdi, of the function rsi: written before the statement > eax 1 it is */
 rwrite:
-	RIN	24
+	RIN	40
 	movq	%rdi, 8(%rsp)
 	movq	(%rdi), %rbx
 	movq	%rsi, %r12
@@ -2947,10 +2947,14 @@ rwrite:
 	jne	8f
 	cmpl	$12, %r13d
 	ja	8f
-	movl	36(%r12), %eax			/* it gives a number or a text */
+	movl	36(%r12), %eax			/* it gives a number or a text, or a T: 20 what its answer is before there is one */
+	movl	%eax, 20(%rsp)
+	cmpl	$6, %eax
+	je	102f
 	decl	%eax
 	cmpl	$3, %eax
 	ja	8f
+102:
 	movslq	88(%r12), %rax
 	decq	%rax
 	cmpq	$30, %rax
@@ -3004,9 +3008,23 @@ rwrite:
 	call	rkind
 	cmpl	%ebp, %eax
 	jne	8f
-12:	incl	%r14d
+	jmp	13f
+12:	cmpl	$6, 20(%rsp)			/* f/id[T](x:T)>T: what it gives is most times of the kind of its first T */
+	jne	13f
+	movq	32(%rbx), %rax
+	movq	(%rax,%r14,8), %rdi
+	movq	$0, i_tn(%rip)
+	call	rkind
+	cmpl	$4, %eax
+	ja	13f
+	testl	%eax, %eax
+	je	13f
+	movl	%eax, 20(%rsp)
+13:	incl	%r14d
 	jmp	1b
 2:	testl	%r15d, %r15d
+	je	8f
+	cmpl	$6, 20(%rsp)
 	je	8f
 	/* its names, and only what is known here */
 	movq	%rbx, i_call(%rip)
@@ -3031,15 +3049,15 @@ rwrite:
 	divl	%ecx
 	addl	$'a', %eax
 	addl	$'a', %edx
-	movb	$2, 16(%rsp)
-	movb	%al, 17(%rsp)
-	movb	%dl, 18(%rsp)
-	movb	$0, 19(%rsp)
-	leaq	16(%rsp), %rdi
+	movb	$2, 24(%rsp)
+	movb	%al, 25(%rsp)
+	movb	%dl, 26(%rsp)
+	movb	$0, 27(%rsp)
+	leaq	24(%rsp), %rdi
 	leaq	i_none(%rip), %rsi
 	call	rname
 	movq	%rax, i_res(%rip)
-	leaq	16(%rsp), %rdi
+	leaq	24(%rsp), %rdi
 	movq	%rdi, i_pre(%rip)
 	movq	80(%r12), %rdi
 	movl	88(%r12), %esi
@@ -3084,7 +3102,7 @@ rwrite:
 	incl	i_an(%rip)
 31:	incl	%r14d
 	jmp	3b
-4:	movl	36(%r12), %edi			/* 0, "", false or 0.0 */
+4:	movl	20(%rsp), %edi			/* 0, "", false or 0.0 */
 	call	rzero
 	movq	%rax, %rdx
 	movq	i_res(%rip), %rsi
@@ -3102,9 +3120,9 @@ rwrite:
 	movq	8(%rsp), %rcx
 	movq	%rax, (%rcx)
 	movl	$1, %eax
-	ROUT	24
+	ROUT	40
 8:	xorl	%eax, %eax
-	ROUT	24
+	ROUT	40
 	.section	.rodata
 i_none:	.string	""
 	.text
