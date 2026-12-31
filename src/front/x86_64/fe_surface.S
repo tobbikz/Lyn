@@ -12050,7 +12050,7 @@ rk_known:					/* 2 to 5 its kind, S and I a list of them, l the same list, c and
 	.irp	n, 2reflex_arm, 2regret_push, 2replay_push, 2resonate_set, 2rewind, 2sample_uniform, 2scar_clear, 2scar_record, 2schema_put, 2shape_cast, 2silence_arm, 2sleep_ms, 2stagnation_limit, 2str_hex
 	.string	"\n"
 	.endr
-	.irp	n, 2stream_len, 2stream_push, 2time_dilation_set, 2tool_stream_emit, 2tool_stream_len, 2total_set, 2vclock_now, 2vclock_tick, 2world_drop_stash, 2world_stash, 2wrapping_add, 2wrapping_mul, 2wrapping_sub
+	.irp	n, 2stack_new, 2stack_go, 2stack_free, 2stack_room, 2stream_len, 2stream_push, 2time_dilation_set, 2tool_stream_emit, 2tool_stream_len, 2total_set, 2vclock_now, 2vclock_tick, 2world_drop_stash, 2world_stash, 2wrapping_add, 2wrapping_mul, 2wrapping_sub
 	.string	"\n"
 	.endr
 	.irp	n, 3css_write, 3env_get, 3ffi_str, 3h_claim, 3h_offer, 3handshake_claim, 3handshake_offer, 3html_write, 3http_get, 3intent_k, 3intent_wire, 3join3, jjson_stringify, 3macro_register

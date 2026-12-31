@@ -8219,7 +8219,7 @@ nat_row:					/* the call r11, that is not made: it is where it begins */
 	leaq	run_loc_arr(%rip), %rcx
 	movl	%edx, (%rcx,%rax,4)
 1:	ret
-	.local	jstale
+	.globl	jstale
 	.comm	jstale, 4, 4
 /* one without a line ends: r13 the line of who called it. rax is kept */
 nat_shallower:

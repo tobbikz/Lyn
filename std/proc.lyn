@@ -1,4 +1,5 @@
 m/proc
+i/task
 
 /// Programs that keep running beside us: started without a shell, with pipes or a terminal.
 /// They end when we end. Linux; one more file per system later (docs: std/sys.lyn).
@@ -206,7 +207,7 @@ f/finish(p:L[I],ms:I)>L[S]/io{
     ?ms>0{
       rest:=ms-(now_ms()-t0)
       ?rest<=0{go=false}:{?len(ready([fd],rest))==0{go=false}}
-    }
+    }:{?len(ready([fd],0-1))==0{go=false}}
     ?go==true{
       k=c("read",[fd,m+n,room-n])
       ?k>0{n=n+k}
@@ -283,7 +284,7 @@ f/finish(p:L[I],ms:I)>L[S]/io{
       r=ci("kill",[pid,9])
       w=ci("waitpid",[pid,st,0])
     }:{
-      r=c("usleep",[2000])
+      r=sleep_ms(2)
       w=ci("waitpid",[pid,st,1])
     }
   }
@@ -332,7 +333,7 @@ f/finish(p:L[I],ms:I)>L[S]/io{
     i=i+1
   }
   out:=[]
-  ?ci("poll",[t,n,ms])>0{
+  ?task.wait(t,n,ms)>0{
     i=0
     @i<n{
       ?get(fds,i)>=0{?ffi_get(t,i*8+6,2)!=0{out=push(out,get(fds,i))}}
@@ -354,7 +355,7 @@ f/finish(p:L[I],ms:I)>L[S]/io{
   at:=0
   k:=1
   @at<n{
-    k=c("write",[fd,b+at,n-at])
+    k=task.write(fd,b+at,n-at)
     ?k<=0{
       k=ffi_free(b)
       ^false

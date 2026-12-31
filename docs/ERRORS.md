@@ -54,7 +54,7 @@ Each `Exxx` that a program can print. `lyn explain CODE` prints the cause, a bad
 | `E516` | Lyn loads no libraries of others |
 | `E517` | a value of the right type that cannot be |
 | `E518` | a function with more than 2000 variables, or no room for its code |
-| `E519` | a program that was started did not start, or ended badly |
+| `E519` | a program that was started did not start, or ended badly; or `stack_go` and the others of [Tasks](TASKS.md) got a stack that is not there |
 | `E540` | prose or markdown is not wire, or the line is not a `lyn_intent` envelope |
 | `E541` | no other languages or browsers inside Lyn |
 | `E542` | `need-kind`, or `need-kind-or-fields` |

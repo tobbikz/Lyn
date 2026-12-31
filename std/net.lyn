@@ -1,6 +1,7 @@
 m/net
 i/ip
 i/dns
+i/task
 
 /// TCP connections with a time limit, and a reader that hands out lines and exact pieces.
 /// What gives a connection gives a Result: Ok(fd), or Err(the reason).
@@ -17,14 +18,18 @@ f/g(h:I,o:I)>I/io{^ffi_get(h,o,8)}
 f/p(h:I,o:I,v:I)>I/io{^ffi_put(h,o,8,v)}
 f/errno()>I/io{^ffi_get(c("__errno_location",[]),0,4)}
 /// the reason the last call failed
-f/why()>S/io{^ffi_str(c("strerror",[errno()]))}
+f/why()>S/io{
+  /// a wait of a task that was cancelled
+  ?errno()==125{^"cancelled"}
+  ^ffi_str(c("strerror",[errno()]))
+}
 
 /// ready to read (1) or to write (4) within ms
 .f/ready(fd:I,what:I,ms:I)>B/io{
   t:=ffi_mem(8)
   r:=ffi_put(t,0,4,fd)
   r=ffi_put(t,4,4,what)
-  k:=ci("poll",[t,1,ms])
+  k:=task.wait(t,1,ms)
   r=ffi_free(t)
   ^k>0
 }
@@ -47,7 +52,10 @@ f/try(a:L[I],port:I,ms:I)>I/io,net{
         r=ci("getsockopt",[fd,1,4,t,t+4])
         bad=ffi_get(t,0,4)
         r=ffi_free(t)
-      }:{bad=110}
+      }:{
+        bad=110
+        ?task.cancelled(){bad=125}
+      }
     }
   }
   r=ffi_free(get(to,0))
@@ -107,6 +115,7 @@ f/try(a:L[I],port:I,ms:I)>I/io,net{
 }
 /// waits for somebody
 .f/accept(fd:I)>Result[I,S]/io,net{
+  ?fd>=0 and ready(fd,1,0-1)==false{^Err(why())}
   k:=ci("accept",[fd,0,0])
   ?k<0{^Err(why())}
   ^Ok(k)
@@ -118,7 +127,7 @@ f/try(a:L[I],port:I,ms:I)>I/io,net{
   k:=0
   r:=c("signal",[13,1])
   @at<n{
-    k=c("write",[fd,b+at,n-at])
+    k=task.write(fd,b+at,n-at)
     ?k<=0{^false}
     at=at+k
   }

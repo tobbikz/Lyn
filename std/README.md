@@ -30,6 +30,7 @@
 | `rate` | At most so many calls inside a window of milliseconds (#819) |
 | `retry` | Try again, with a wait that doubles (#819) |
 | `set` | A set of texts: `add` `remove` `has` `size` `names`, `union` `intersection` `difference` `subset` `same` (#814) |
+| `task` | Several things at once, in blocks that wait for all of them: `all` `each` `race` `within` `group` `start` `value`; `wait` and `write` for who waits for something from outside ([TASKS.md](../docs/TASKS.md), #782) |
 | `date` | `date.at`, `date.across` and `date.show`: a date across `UTC`, `UTC+H`, `UTC-H:MM`, or a name the system knows (#812) |
 | `dec` | Exact decimals for money, as texts: `dec.sum` `dec.sub` `dec.mul` `dec.cmp`, without Float (#813) |
 | `prop` | `prop.holds`: a property from a seed; a failure shrinks and prints the command that repeats it (#700) |

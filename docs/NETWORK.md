@@ -52,7 +52,7 @@ f/main()>U/io,fs,net{
 `lyn --check netpath.lyn` ended with this, where `ROOT` was the folder of Lyn:
 
 ```text
-lyn: E340: `read_file` takes a path, and here it gets what `ffi_str` brings from outside in net.text at ROOT/std/net.lyn:216: a function that looks at it first, and whose head says >V[S,path], can let it in (in fn netpath.main) at netpath.lyn:6
+lyn: E340: `read_file` takes a path, and here it gets what `ffi_str` brings from outside in net.text at ROOT/std/net.lyn:225: a function that looks at it first, and whose head says >V[S,path], can let it in (in fn netpath.main) at netpath.lyn:6
 ```
 
 `lyn tests/dogfood/marks_network.lyn` starts a server on this computer. For `net.line`, `http.ask`, `web.fetch` and `http_get` it shows that `--check` refuses the value at a path, SQL, a command and a page, accepts it at a path after a verifier for `V[S,path]`, and still refuses it at the other three. Then it runs those programs and reads what the server sent.

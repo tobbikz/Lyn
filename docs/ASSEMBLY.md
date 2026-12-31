@@ -104,6 +104,7 @@ Before a step that needs them: #1201, #1149, #1202, #1203, #585.
 | `src/host/x86_64/core/win_alone.S` | 19 | system | assembly | none | The data that `win.S` needs beside a program in assembly |
 | `src/host/x86_64/core/mem.S` | 775 | processor | assembly | none | Copying and comparing bytes with vectors, reading aligned pieces of a page |
 | `src/host/x86_64/core/heap.S` | 404 | system | assembly | none | `malloc` over `brk`. It must not allocate |
+| `src/host/x86_64/stack.S` | 553 | processor | assembly | none | It changes the stack of who runs, and reads the registers. Who runs is decided in Lyn, `std/task.lyn` |
 | `src/host/x86_64/gc.S` | 1033 | system | assembly | none | The collector reads registers and the stack, and must not allocate |
 | `src/host/x86_64/ffi.S` | 654 | processor | assembly | none | Calls by address, with exact registers and stack |
 | `src/host/x86_64/fsum.S` | 998 | processor | assembly | none | Vector sums of Floats with a calling convention of its own |

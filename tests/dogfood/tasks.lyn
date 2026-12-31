@@ -1,0 +1,288 @@
+// expect: blocks: 0 wrong
+// expect: cancelling: 0 wrong
+// expect: values on stacks that wait: 0 wrong
+// expect: network and programs: 0 wrong
+// expect: errors: 0 wrong
+// limit: 90
+// #782: no block started tasks and waited for all of them. Here several do; one that fails cancels the others and the block waits until they closed what they had
+// open; and what a task holds on its stack stays while the others ask for memory.
+m/tasks
+i/net
+i/proc
+i/sys
+i/task
+i/verify
+
+f/is(what:S,got:S,want:S)>I/io{
+  ?got==want{^0}
+  print(str_join([what,": ",got,", and not ",want],""))
+  ^1
+}
+f/say(r:Json)>S{#r{Ok(v)>{^str_concat("ok ",json_stringify(v))} Err(e)>{^str_concat("err ",e)} _>{^"neither"}}}
+/// a number that all of them see
+f/up(p:I)>I/io{
+  _a:=ffi_put(p,0,8,ffi_get(p,0,8)+1)
+  ^ffi_get(p,0,8)
+}
+f/at(p:I)>I/io{^ffi_get(p,0,8)}
+f/slow(ms:I,gives:S)>Result[S,S]/io{
+  sleep_ms(ms)
+  ?str_find(gives,"bad")==0{^Err(gives)}
+  ^Ok(gives)
+}
+/// has something open while it waits
+f/holds(open:I,ms:I)>Result[S,S]/io{
+  _a:=up(open)
+  sleep_ms(ms)
+  late:=task.cancelled()
+  _a=ffi_put(open,0,8,at(open)-1)
+  ?late{^Err("cancelled")}
+  ^Ok("done")
+}
+f/down(n:I)>I{
+  ?n==0{^0}
+  ^1+down(n-1)
+}
+
+f/blocks()>I/io{
+  t0:=now_ms()
+  bad:=is("all",say(task.all([||slow(300,"a"),||slow(200,"b"),||slow(250,"c")])),"ok [\"a\",\"b\",\"c\"]")
+  ?now_ms()-t0>650{bad=bad+is("they wait at once",str_int(now_ms()-t0),"300")}
+  bad=bad+is("none",say(task.all([])),"ok []")
+  bad=bad+is("without waits",say(task.all([||1,||"x",||[2]])),"ok [1,\"x\",[2]]")
+  bad=bad+is("race",say(task.race([||slow(1,"bad one"),||slow(20,"near"),||slow(2000,"far")])),"ok \"near\"")
+  bad=bad+is("race of who fails",say(task.race([||slow(1,"bad one"),||slow(5,"bad two")])),"err bad two")
+  bad=bad+is("race of nobody",say(task.race([])),"err there was nobody in the race")
+  bad=bad+is("in time",say(task.within(2000,||slow(2,"a"))),"ok \"a\"")
+  bad=bad+is("too late",say(task.within(20,||slow(5000,"a"))),"err no time left")
+  bad=bad+is("fails in time",say(task.within(2000,||slow(1,"bad x"))),"err bad x")
+  now:=ffi_mem(16)
+  most:=now+8
+  r:=task.each(range(0,20),3,|n|{
+    k:=up(now)
+    ?k>at(most){_a:=ffi_put(most,0,8,k)}
+    sleep_ms(2)
+    _a:=ffi_put(now,0,8,at(now)-1)
+    ^n*n
+  })
+  bad=bad+is("each",say(r),"ok [0,1,4,9,16,25,36,49,64,81,100,121,144,169,196,225,256,289,324,361]")
+  bad=bad+is("each at a time",str_int(at(most)),"3")
+  r=task.group(|g|{
+    a:=task.start(g,||slow(5,"one"))
+    b:=task.start(g,||str_concat("t","wo"))
+    ^Ok(str_concat(task.value(a)?,task.value(b)?))
+  })
+  bad=bad+is("group",say(r),"ok \"onetwo\"")
+  /// a block in a task, and a task that waits for another one of its block
+  r=task.group(|g|{
+    a:=task.start(g,||task.all([||slow(3,"x"),||slow(2,"y")]))
+    b:=task.start(g,||{
+      v:=task.value(a)?
+      ^Ok(len(v))
+    })
+    ^task.value(b)
+  })
+  bad=bad+is("a block in a task",say(r),"ok 2")
+  turns:=ffi_mem(8)
+  r=task.all([||{
+    n:=0
+    @at(turns)<5 and n<1000000{
+      n=n+1
+      _a:=task.rest()
+    }
+    ^n<1000000
+    },||{
+      %i~range(0,5){
+        _a:=up(turns)
+        _b:=task.rest()
+      }
+      ^true
+  }])
+  bad=bad+is("turns",say(r),"ok [true,true]")
+  bad=bad+is("many",say(task.group(|g|{
+    ts:=[]
+    %i~range(0,2000){ts=push(ts,task.start(g,||{
+      sleep_ms(1)
+      ^i
+    }))}
+    sum:=0
+    %t~ts{sum=sum+task.value(t)?}
+    ^Ok(sum)
+    })),"ok 1999000")
+  ^bad
+}
+f/cancels()>I/io{
+  open:=ffi_mem(8)
+  t0:=now_ms()
+  r:=task.all([||holds(open,30000),||holds(open,30000),||slow(20,"bad day"),||holds(open,30000)])
+  bad:=is("one fails",say(r),"err bad day")
+  bad=bad+is("the others closed",str_int(at(open)),"0")
+  ?now_ms()-t0>2000{bad=bad+is("at once",str_int(now_ms()-t0),"20")}
+  /// all the way down: a task of a block of a task
+  r=task.all([||task.all([||holds(open,30000),||task.within(30000,||holds(open,30000))]),||slow(20,"bad day")])
+  bad=bad+is("blocks inside",say(r),"err bad day")
+  bad=bad+is("and theirs closed",str_int(at(open)),"0")
+  r=task.within(20,||task.all([||holds(open,30000),||holds(open,30000)]))
+  bad=bad+is("out of time",say(r),"err no time left")
+  bad=bad+is("and closed",str_int(at(open)),"0")
+  /// nobody asks for the one that fails
+  r=task.group(|g|{
+    _t:=task.start(g,||slow(5,"bad nobody asked"))
+    ^Ok("fine")
+  })
+  bad=bad+is("a failure is not lost",say(r),"err bad nobody asked")
+  /// the function of the block fails, or waits when a task does
+  r=task.group(|g|{
+    _t:=task.start(g,||holds(open,30000))
+    sleep_ms(5)
+    ^Err("bad body")
+  })
+  bad=bad+is("the block fails",say(r),"err bad body")
+  bad=bad+is("and its task closed",str_int(at(open)),"0")
+  t0=now_ms()
+  r=task.group(|g|{
+    _t:=task.start(g,||slow(5,"bad task"))
+    sleep_ms(30000)
+    ?task.cancelled(){^Err("cancelled")}
+    ^Ok("slept")
+  })
+  bad=bad+is("the block waits",say(r),"err bad task")
+  ?now_ms()-t0>2000{bad=bad+is("and does not go on",str_int(now_ms()-t0),"5")}
+  /// one that did not begin does nothing. Who begins first is another one with LYN_TASKS
+  ran:=ffi_mem(8)
+  r=task.all([||Err("bad first"),||up(ran)])
+  ?env_get("LYN_TASKS")==""{bad=bad+is("before it began",str_concat(say(r),str_int(at(ran))),"err bad first0")}
+  /// one that only counts asks by itself
+  r=task.all([||{
+    @task.cancelled()==false{_a:=task.rest()}
+    ^Err("cancelled")
+    },||slow(10,"bad stop")])
+  bad=bad+is("asks",say(r),"err bad stop")
+  /// after all that, the program is as before
+  bad=bad+is("after",say(slow(1,"x")),"ok \"x\"")
+  ?task.cancelled(){bad=bad+is("after","cancelled","not")}
+  ^bad
+}
+/// what only a stack that waits has
+f/keeps(n:I)>S/io{
+  xs:=[]
+  m:=map_new()
+  %i~range(0,50){
+    s:=str_join(["v",str_int(n),"-",str_int(i)],"")
+    xs=push(xs,s)
+    m=map_set(m,s,[s])
+  }
+  %k~range(0,5){
+    _a:=task.rest()
+    waste:=[]
+    %i~range(0,300){waste=push(waste,str_join(["w",str_int(i),str_int(k),"wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww"],""))}
+    sleep_ms(1)
+  }
+  %i~range(0,50){
+    want:=str_join(["v",str_int(n),"-",str_int(i)],"")
+    ?get(xs,i)!=want or get(map_or(m,want,[""]),0)!=want{^str_concat("lost ",want)}
+  }
+  ^"kept"
+}
+f/values()>I/io{
+  r:=task.each(range(0,60),60,|n|keeps(n))
+  bad:=0
+  #r{
+    Ok(xs)>{%x~xs{bad=bad+is("its values",x,"kept")}}
+    Err(e)>{bad=is("values",e,"ok")}
+  }
+  deep:=task.all([||{
+    a:=down(1000)
+    sleep_ms(1)
+    ^a
+    },||down(1500)])
+  ^bad+is("deep",say(deep),"ok [1000,1500]")
+}
+f/serves(l:I,n:I)>Result[S,S]/io,net{
+  ^task.group(|g|{
+    %i~range(0,n){
+      fd:=net.accept(l)?
+      _t:=task.start(g,||{
+        h:=net.reader(fd,5000)
+        s:=net.line(h)
+        sleep_ms(20)
+        _s:=net.say(fd,str_join([s,"!",str_int(str_len(net.text(h,300000))),"\n"],""))
+        _s=net.free(h)>=0
+        ^net.close(fd)>=0
+      })
+    }
+    ^Ok("served")
+  })
+}
+f/asks(port:I,i:I,big:S)>Result[S,S]/io,net{
+  fd:=net.dial("127.0.0.1",port,5000)?
+  ok:=net.say(fd,str_join(["hi ",str_int(i),"\n",big],""))
+  h:=net.reader(fd,5000)
+  s:=net.line(h)
+  _a:=net.free(h)
+  _a=net.close(fd)
+  ?ok==false{^Err("it was not sent")}
+  ^Ok(s)
+}
+f/outside()>I/io,net{
+  bad:=0
+  #net.listen(0){
+    Ok(l)>{
+      port:=net.port_of(l)
+      /// more than a connection keeps: the write of one waits for the read of the other, in the same program
+      big:=str_join(list_map(range(0,300000),|i|"x"),"")
+      t0:=now_ms()
+      r:=task.all([||serves(l,8),||task.each(range(0,8),8,|i|asks(port,i,big))])
+      want:="ok [\"served\",[\"hi 0!300000\",\"hi 1!300000\",\"hi 2!300000\",\"hi 3!300000\",\"hi 4!300000\",\"hi 5!300000\",\"hi 6!300000\",\"hi 7!300000\"]]"
+      bad=bad+is("a server and its clients",say(r),want)
+      /// nobody comes
+      bad=bad+is("a wait that is cancelled",say(task.within(30,||net.accept(l))),"err no time left")
+      r=task.all([||net.accept(l),||slow(10,"bad other")])
+      bad=bad+is("accept ends",say(r),"err bad other")
+      _a:=net.close(l)
+    }
+    Err(e)>{bad=is("listen",e,"ok")}
+  }
+  sh:=sys.full("/bin/sh")
+  ?sys.windows()==false{
+    t0:=now_ms()
+    r:=task.all([||proc.run([sh,"-c","sleep 0.5; echo a"],[],"",0),||proc.run([sh,"-c","sleep 0.5; echo b"],[],"",5000)])
+    bad=bad+is("two programs",say(r),"ok [[\"0\",\"a\\n\"],[\"0\",\"b\\n\"]]")
+    ?now_ms()-t0>900{bad=bad+is("at once",str_int(now_ms()-t0),"500")}
+    t0=now_ms()
+    r=task.within(50,||proc.run([sh,"-c","exec sleep 30"],[],"",0))
+    bad=bad+is("a program is stopped",say(r),"err no time left")
+    ?now_ms()-t0>3000{bad=bad+is("soon",str_int(now_ms()-t0),"50")}
+  }
+  ^bad
+}
+f/errors()>I/io,fs,ffi{
+  bad:=0
+  d:=sys.own_tmp(str_concat("lyn_tasks_run_",str_int(sys.pid())))
+  me:=sys.full("/proc/self/exe")
+  /// as --aot makes it, it is this program
+  ?str_find(sys.base(me),"lyn")!=0{^0}
+  begin:="m/e\ni/task\nf/half(n:I)>I/io{\n  sleep_ms(1)\n  ^10/n\n}\nf/down(n:I)>I/io{^1+down(n+1)}\nf/main()>U/io{\n"
+  %x~[
+    ["  print(task.all([||half(5),||half(0)]))\n}\n","lyn: E514: division by zero (in fn e.half) at ","e.lyn:5","\n  in a task that e.main started at ","e.lyn:9"],
+    ["  print(task.all([||down(0)]))\n}\n","E506: recursion limit"],
+    ["  t:=0\n  r:=task.group(|g|task.start(g,||1))\n  #r{Ok(x)>{print(task.value(x))} Err(e)>{print(e)}}\n}\n","value of a task whose block is over"],
+    ["  print(task.group(|g|{\n    p:=ffi_mem(8)\n    a:=task.start(g,||task.value(ffi_get(p,0,8)))\n    _x:=ffi_put(p,0,8,a)\n    ^task.value(a)\n  }))\n}\n","a task that waits for itself"],
+    ["  print(stack_go(0))\n}\n","E519"],
+    ["  print(stack_gave(ffi_mem(256)))\n}\n","E519"]]{
+    file:=verify.below(d,"e.lyn")
+    _w:=write_file(file,str_concat(begin,get(x,0)))
+    p:=proc.run([me,file],[],"",20000)
+    ?get(p,0)!="1"{bad=bad+is("how it ended",get(p,0),"1")}
+    %w~list_slice(x,1,len(x)){?str_contains(get(p,1),w)==false{bad=bad+is("an error",get(p,1),w)}}
+  }
+  ?sys.remove_tree(d)==false{bad=bad+is("the folder","stayed","gone")}
+  ^bad
+}
+f/main()>U/io,fs,net,ffi{
+  print(str_join(["blocks: ",str_int(blocks())," wrong"],""))
+  print(str_join(["cancelling: ",str_int(cancels())," wrong"],""))
+  print(str_join(["values on stacks that wait: ",str_int(values())," wrong"],""))
+  print(str_join(["network and programs: ",str_int(outside())," wrong"],""))
+  print(str_join(["errors: ",str_int(errors())," wrong"],""))
+}

@@ -688,6 +688,8 @@ gc_collect:
 2:	movq	152(%rsp), %rsi
 	movq	gc_base(%rip), %rbp
 	call	gc_range
+	leaq	gc_range(%rip), %r8
+	call	gc_stacks			/* those of the tasks (stack.S) */
 	leaq	__data_start(%rip), %rsi
 	leaq	no_roots(%rip), %rbp
 	call	gc_range

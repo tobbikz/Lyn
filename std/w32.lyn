@@ -1,6 +1,7 @@
 m/w32
 i/keys
 i/num
+i/task
 
 /// The windows of Windows, for std/win.lyn: what std/x11.lyn is for Linux, with the same functions. What Windows calls by itself (who answers for the window) is
 /// in core/win.S; all the rest is asked here, by the name that each thing has in user32.dll and gdi32.dll.
@@ -191,7 +192,7 @@ f/framed(h:I)>I/io{^do(h,"SetWindowPos",[g(h,0),0,0,0,0,0,55])}
 }
 .f/wait(h:I,ms:I)>I/io{
   ?g(h,8)<g(h,16){^0}
-  ^c("poll",[row(h),1,ms])
+  ^task.wait(row(h),1,ms)
 }
 f/row(h:I)>I/io{
   b:=m(h,32)+48
@@ -479,7 +480,7 @@ f/kept(h:I)>S/io{
     }
     ?g(h,8)>=g(h,16){
       ?left==0{^""}
-      ?c("poll",[row(h),1,left])==0{^""}
+      ?task.wait(row(h),1,left)==0{^""}
       left=0
     }
   }

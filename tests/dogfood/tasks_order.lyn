@@ -1,0 +1,36 @@
+// expect: 24 other ways to run tests/dogfood/tasks.lyn: 0 wrong
+// limit: 120
+// #782: a program with tasks may be right only in the order in which they happen to go on. LYN_TASKS=N gives another one, the same each time for that N. And the same
+// tests with LYN_OPT=0, with a collection for every piece of memory, with rows of slow code on each stack, and as --aot makes them.
+m/tasks_order
+i/proc
+i/sys
+
+f/wrong(what:S,argv:L[S],env:L[S])>I/io{
+  p:=proc.run(argv,env,"",60000)
+  ?get(p,0)=="0" and str_count(get(p,1),": 0 wrong")==5{^0}
+  print(str_join([what,": ",str_slice(get(p,1),0,2000)],""))
+  ^1
+}
+f/main()>U/io,fs,ffi{
+  me:=sys.full("/proc/self/exe")
+  root:=env_get("LYN_ROOT")
+  ?root==""{root=env_get("PWD")}
+  file:=sys.join(root,"tests/dogfood/tasks.lyn")
+  env:=[]
+  %e~sys.environment(){?str_find(e,"LYN_TASKS=")!=0 and str_find(e,"LYN_OPT=")!=0 and str_find(e,"LYN_GC_STRESS=")!=0{env=push(env,e)}}
+  bad:=0
+  %i~range(1,21){
+    n:=str_concat("LYN_TASKS=",str_int(i))
+    bad=bad+wrong(n,[me,file],push(env,n))
+  }
+  bad=bad+wrong("LYN_OPT=0",[me,file],push(env,"LYN_OPT=0"))
+  bad=bad+wrong("LYN_GC_STRESS=1",[me,file],push(env,"LYN_GC_STRESS=1"))
+  bad=bad+wrong("both",[me,file],push(push(env,"LYN_OPT=0"),"LYN_GC_STRESS=1"))
+  d:=sys.own_tmp(str_concat("lyn_tasks_order_",str_int(sys.pid())))
+  bin:=sys.join(d,"tasks")
+  _p:=proc.run([me,"--aot",file,"-o",bin],env,"",60000)
+  bad=bad+wrong("--aot",[bin],env)
+  ?sys.remove_tree(d)==false{bad=bad+1 print("the temporary folder stayed")}
+  print(str_join(["24 other ways to run tests/dogfood/tasks.lyn: ",str_int(bad)," wrong"],""))
+}

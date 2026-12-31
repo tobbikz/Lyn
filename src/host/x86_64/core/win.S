@@ -1322,7 +1322,7 @@ w_calls:
 	.long	51, w_getsockname, 52, w_getpeername, 53, w_socketpair, 54, w_setsockopt, 55, w_getsockopt, 262, w_statat, 263, w_unlinkat
 	.long	280, w_utimens, 318, w_random, 332, w_statx, 7, w_poll, 22, w_pipe, 293, w_pipe, 57, w_fork, 58, w_fork, 59, w_exec, 61, w_wait, 62, w_killc
 	.long	109, w_zero, 112, w_getpid, 121, w_getpid, 319, w_memfd, 37, w_zero, 38, w_zero
-	.long	5000, w_ui_call, 5001, w_ui_dll, 5002, w_ui_events, 5003, w_ui_proc, 5004, w_ui_window
+	.long	5000, w_ui_call, 5001, w_ui_dll, 5002, w_ui_events, 5003, w_ui_proc, 5004, w_ui_window, 5005, w_stackis
 	.long	-1, 0
 	.text
 /* each one: r12 r13 r14 r15 what it was asked with (the fifth and the sixth at -40(%rbp) and -48(%rbp)); > rax. rsp is a multiple of 16 less 8, and from
@@ -3928,6 +3928,25 @@ w_limits:
 	movq	$WSTACKN, 8(%r13)
 	xorl	%eax, %eax
 1:	ret
+/* we are on another stack: r12 where it begins, r13 how long. 0: on the one of the program again (stack.S) */
+w_stackis:
+	movabsq	$WSTACK, %rax
+	testq	%r12, %r12
+	je	1f
+	leaq	(%r12,%r13), %rcx
+	.byte	0x65, 0x48, 0x89, 0x0c, 0x25	/* gs:[8],rcx */
+	.long	8
+	leaq	4096(%r12), %rcx
+	.byte	0x65, 0x48, 0x89, 0x0c, 0x25	/* gs:[0x10],rcx */
+	.long	0x10
+	movq	%r12, %rax
+	.byte	0x65, 0x48, 0x89, 0x04, 0x25	/* gs:[0x1478],rax */
+	.long	0x1478
+	xorl	%eax, %eax
+	ret
+1:	call	win_stackis
+	xorl	%eax, %eax
+	ret
 w_altstack:
 	testq	%r12, %r12
 	je	w_zero

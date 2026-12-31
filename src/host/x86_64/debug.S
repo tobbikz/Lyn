@@ -257,6 +257,7 @@ dbg_die_ctx:
 	xorl	%eax, %eax
 	call	fprintf@PLT
 .Ldc_out:
+	call	sk_where
 	addq	$8, %rsp
 	popq	%r12
 	popq	%rbx
@@ -370,6 +371,7 @@ dbg_boot:
 
 /* rdi=depth rsi=fmt(mod,fn,path,line) rdx=FILE* */
 	.type	dbg_frame, @function
+	.globl	dbg_frame
 dbg_frame:
 	pushq	%rbx
 	pushq	%r12

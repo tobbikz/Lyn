@@ -1,4 +1,5 @@
 m/link
+i/task
 
 /// A local socket at DIR/sock between a program and the interface host: one request, one
 /// answer, closed. Used by std/gui.lyn on one side and tools/gui_host.lyn on the other.
@@ -114,7 +115,7 @@ f/address(path:S)>I/io{
   r=ffi_put(p,4,4,1)
   r=ffi_put(p,8,4,b)
   r=ffi_put(p,12,4,1)
-  r=ci("poll",[p,2,ms])
+  r=task.wait(p,2,ms)
   /// did the first one get something?
   r=ffi_get(p,6,2)
   k:=ffi_free(p)

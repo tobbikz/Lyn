@@ -41,5 +41,6 @@ src/host/x86_64/recs.S
 src/host/x86_64/fsum.S
 src/host/x86_64/spine.S
 src/host/x86_64/text.S
+src/host/x86_64/stack.S
 src/host/x86_64/tui.S
 src/host/x86_64/unpack.S
