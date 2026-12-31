@@ -1,0 +1,12 @@
+module higher_order
+
+// A function can take a closure or another function as a value.
+fn apply(f, v) { return f(v) }
+fn twice(f, v) { return f(f(v)) }
+
+fn main() {
+    inc = (x) => x + 1
+    print(apply(inc, 4))
+    print(twice(inc, 4))
+    print(apply((x) => x * 3, 5))
+}

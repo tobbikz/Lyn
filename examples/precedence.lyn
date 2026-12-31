@@ -1,0 +1,10 @@
+module precedence
+
+// Multiplication and division run before addition and subtraction.
+fn main() {
+    print(1 + 2 * 3)
+    print((1 + 2) * 3)
+    print(8 / 2 / 2)
+    print(2 * 3 + 4)
+    print(1 < 2 and 3 < 4)
+}

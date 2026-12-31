@@ -110,13 +110,13 @@ f/main()>U/io,fs{
   ?str_contains(page_bench,"## Not in this repository"){bad=bad+1 print("benchmarks page still carries Not in this repository")}
   ?str_contains(page_bench,"f_speed_algo10_bench.sh"){bad=bad+1 print("benchmarks page still carries the vault commands")}
   ?str_contains(page_bench,"art/pack.gif"){bad=bad+1 print("benchmarks page still shows the moving pack GIF")}
-  ?str_contains(readme,"lyn --check examples/hello.lyn")==false and str_contains(read_file(sys.join(root,"docs/core/README.md")),"lyn --check examples/hello.lyn")==false{bad=bad+1 print("missing hello check")}
+  ?str_contains(readme,"lyn --check examples/print.lyn")==false and str_contains(read_file(sys.join(root,"docs/core/README.md")),"lyn --check examples/print.lyn")==false{bad=bad+1 print("missing print check")}
   bad=need(readme,"pond",bad)
   bad=need(art,"](check.gif)",bad)
-  bad=have(root,"examples/show.lyn",bad)
-  bad=have(root,"examples/pre_fail.lyn",bad)
-  bad=have(root,"examples/fuel_fail.lyn",bad)
-  bad=have(root,"examples/marks.lyn",bad)
+  bad=have(root,"examples/print.lyn",bad)
+  bad=have(root,"examples/error_precondition.lyn",bad)
+  bad=have(root,"examples/error_fuel.lyn",bad)
+  bad=have(root,"examples/taint.lyn",bad)
   banner:=""
   ?file_exists(sys.join(root,"docs/art/banner.svg")){banner=read_file(sys.join(root,"docs/art/banner.svg"))}
   ?str_contains(banner,"pond")==false{bad=bad+1 print("missing pond in banner")}

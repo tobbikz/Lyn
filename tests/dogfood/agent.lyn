@@ -2,7 +2,7 @@
 // expect: without its verifiers: ok
 // expect: with a model of the network: ok
 // limit: 60
-// examples/agent.lyn (#693): what it shows, that without a verifier it is not compiled, and with the message that its comment has; and the same with
+// tests/dogfood/agent_app.lyn (#693): what it shows, that without a verifier it is not compiled, and with the message that its comment has; and the same with
 // a model that is asked by the network (std/ai.lyn): here a server of the test, that answers with an attack.
 m/agent_test
 i/ai
@@ -83,7 +83,7 @@ f/main()>U/io,fs,ffi,net{
   me:=sys.full("/proc/self/exe")
   root:=env_get("LYN_ROOT")
   ?root==""{root=str_slice(me,0,str_find(me,"/target/"))}
-  at:=sys.join(root,"examples/agent.lyn")
+  at:=sys.join(root,"tests/dogfood/agent_app.lyn")
   d:=sys.own_tmp(str_concat("lyn_agent_test",str_int(sys.pid())))
   // the folder of the agent is two below this one, so that the ../../ of its attack would be seen here
   r:=sys.mkdirs(sys.join(d,"a"))
@@ -98,10 +98,10 @@ f/main()>U/io,fs,ffi,net{
   bad=0
   text:=read_file(at)
   one:=sys.join(d,"agent.lyn")
-  %c~[["file:=verify.below(d,get(words,1))\n","file:=sys.join(d,get(words,1))\n","E340: `write_file` takes a path, and here it gets what `infer` guesses in agent.pretend at "],["verify.one_program([\"wc\",\"sort\"],get(words,1))","get(words,1)","takes the name of a program, and here it gets what `infer` guesses"]]{
+  %c~[["file = verify.below(d, words[1])\n","file = sys.join(d, words[1])\n","E340: `write_file` takes a path, and here it gets what `infer` guesses in agent.pretend at "],["program = verify.one_program([\"wc\", \"sort\"], words[1])","program = words[1]","takes the name of a program, and here it gets what `infer` guesses"]]{
     write_file(one,other(text,get(c,0),get(c,1)))
     p:=proc.run([me,"--check",one],[],"",30000)
-    said:=str_replace(get(p,1),one,"examples/agent.lyn")
+    said:=str_replace(get(p,1),one,"tests/dogfood/agent_app.lyn")
     ?str_contains(said,get(c,2))==false or get(p,0)=="0"{bad=bad+same("without a verifier",said,get(c,2))}
     // the comment of the example has what Lyn says, whole
     ?str_find(get(c,2),"E340")==0{

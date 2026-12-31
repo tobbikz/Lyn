@@ -1,0 +1,12 @@
+module numbers
+
+fn main() {
+    print(2 + 3)
+    print(7 - 10)
+    print(4 * 5)
+    print(7 / 2) // whole division
+    print(7 % 2)
+    print(-7 % 2)
+    print(1.5 + 2.25)
+    print(10 / 4.0)
+}

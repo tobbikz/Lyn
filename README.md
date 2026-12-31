@@ -10,42 +10,45 @@ The commands `echo`, `cat`, `wc`, `ls`, `grep` and `head` of Lyn, with a file of
 
 `--check` stops a program that breaks a type or an effect. It does not run the program.
 
-`print` needs `/io`. This program does not say it:
+`print` needs `io`. A `pure` function says that it uses no effect:
 
 ```lyn
-m/noio
-f/main()>U{print("hi")}
+module error_pure_io
+
+// print needs io; a pure function says that it uses no effect.
+fn main() pure {
+    print("hi")
+}
 ```
 
 ```bash
-lyn --check examples/noio.lyn
+lyn --check examples/error_pure_io.lyn
 ```
 
 It printed:
 
 ```
-lyn: E311: print/wire_out/wire_inbox needs / io (in fn noio.main) at examples/noio.lyn:2
-  lyn fix FILE writes it in every function that needs it, up to main (lyn fix -n FILE: only says which)
+lyn: line 4, column 4: `main` is pure, and it needs `io` in error_pure_io.lyn
 ```
 
 A path that came from a file cannot go straight into `write_file`:
 
 ```lyn
-m/outside_path
-f/main()>U/fs{
-  p:=read_file("note.txt")
-  write_file(p,"x")
-}
+module error_unverified_path
+
+// read_file brings text from outside; write_file needs a verified path.
+raw = read_file("note.txt")
+write_file(raw, "x")
 ```
 
 ```bash
-lyn --check examples/outside_path.lyn
+lyn --check examples/error_unverified_path.lyn
 ```
 
 It printed:
 
 ```
-lyn: E340: `write_file` takes a path, and here it gets what `read_file` brings from outside in outside_path.main at examples/outside_path.lyn:3: a function that looks at it first, and whose head says >V[S,path], can let it in (in fn outside_path.main) at examples/outside_path.lyn:4
+lyn: E340: `write_file` takes a path, and here it gets what `read_file` brings from outside in error_unverified_path.main at examples/error_unverified_path.lyn:4: a function that looks at it first, and whose head says >V[S,path], can let it in (in fn error_unverified_path.main) at examples/error_unverified_path.lyn:5
 ```
 
 `lyn tests/dogfood/limits_shown.lyn` tries the same through a list, a record, a closure and another name, at a file, SQL, a command and a page. The longer notes are on [Marks](docs/MARKS.md) and [Errors](docs/ERRORS.md).

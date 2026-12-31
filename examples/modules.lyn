@@ -1,0 +1,13 @@
+module modules
+
+// import loads a module from std/ or from beside this file.
+import greeter
+import sys
+
+fn main() {
+    print(greeter.greet("Lyn"))
+    path = sys.join("/tmp", "lyn_example.txt")
+    print(path)
+    print(sys.base(path))
+    print(sys.there("/tmp"))
+}

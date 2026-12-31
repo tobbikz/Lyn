@@ -22,8 +22,8 @@ f/main()>U/io,fs{
   }
   ?bad==0{print("no LYN_VAULT")}:{print("LYN_VAULT still named")}
   me:=sys.full("/proc/self/exe")
-  h:=proc.run([me,"--check",sys.join(root,"examples/hello.lyn")],[],"",20000)
-  r:=proc.run([me,sys.join(root,"examples/hello.lyn")],[],"",20000)
+  h:=proc.run([me,"--check",sys.join(root,"examples/print.lyn")],[],"",20000)
+  r:=proc.run([me,sys.join(root,"examples/print.lyn")],[],"",20000)
   ?get(h,0)=="0" and str_contains(get(h,1),"check ok") and str_contains(get(r,1),"hello from lyn"){print("prove it from a clone")}:{print(get(h,1))}
   readme:=read_file(sys.join(root,"README.md"))
   ?str_contains(readme,"Top-10")==false and str_contains(readme,"Hot-path Top-10")==false{print("top-10 gone")}:{print("top-10 still there")}

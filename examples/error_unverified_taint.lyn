@@ -1,0 +1,4 @@
+module error_unverified_taint
+
+// infer marks "/tmp/x" as tainted; read_file needs a verified path.
+print(read_file(infer("/tmp/x")))

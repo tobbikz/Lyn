@@ -1,0 +1,16 @@
+module csv
+
+import csv
+
+// csv.read gives rows of texts. csv.line writes one row, with quotes when a field needs them.
+fn main() {
+    rows = csv.read("name,note\nLyn,\"a,b\"\n")
+    print(rows)
+    for row in rows {
+        print(csv.line(row))
+    }
+
+    path = "/tmp/lyn_example.csv"
+    write_file(path, csv.line(["name", "note"]) + "\n" + csv.line(["Lyn", "a,b"]) + "\n")
+    print(csv.read(read_file(path)))
+}

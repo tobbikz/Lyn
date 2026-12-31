@@ -1,0 +1,13 @@
+module date
+
+import date
+
+// A date is seconds from 1970-01-01 UTC. across shows the same instant in another zone.
+fn main() {
+    t = date.at(2026, 12, 26, 15, 0, 0, "UTC")
+    print(date.show(t, "UTC"))
+    print(date.across(t, "UTC-6"))
+    back = date.read("2026-12-26 15:00:00", "UTC")
+    print(date.show(back, "UTC"))
+    print(date.at(2023, 2, 29, 0, 0, 0, "UTC"))
+}

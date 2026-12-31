@@ -1,0 +1,284 @@
+module studio
+
+import gui
+import ui
+
+/// Lyn Studio — runnable own-UI example (window, letters and pixels are all Lyn).
+///   lyn tests/gui/studio_app.lyn                  real window
+///   LYN_GUI=dump LYN_STUDIO_SMOKE=/tmp/x lyn tests/gui/studio_app.lyn    drives itself, no screen, writes PNGs
+/// Shows: undecorated window with painted title bar (drag / double-click maximize / min / max / close),
+/// edge resize, menu bar + dropdown with scrim, multiline editor (caret, selection, undo, clipboard),
+/// single-line field, scrolling list with scrollbar, tabs, Tab / Shift+Tab focus, Ctrl+R / Ctrl+O / Ctrl+S,
+/// file dialogs, byte-exact text (quotes, newlines, unicode), host-measured text height.
+public string seed() {
+    return "-- Lyn Studio: own-UI demo (quotes, 'single', \"double\", back\\slash, ñandú, 日本語)\nSELECT name, 'it''s ok' AS note\nFROM tables\nWHERE size > 10 AND label = \"ñandú\";\n"
+}
+
+/// ---- layout ---------------------------------------------------------------
+public int side_h(int ch) { return ch - 142 - 26 }
+public int main_h(int ch) { return ch - 114 - 26 - 10 }
+
+/// ---- frame ----------------------------------------------------------------
+public string chrome(string f, int cv, int cw, int ch) {
+    bg = ui.c_bg()
+    d = ui.c_dim()
+    a = gui.fill(f, cv, bg)
+    a = ui.hline(a, cv, 0, 71, cw)
+    a = ui.btn_ghost(a, cv, "menu.file", 8, 40, 56, 28, "File")
+    a = ui.btn_ghost(a, cv, "menu.view", 68, 40, 56, 28, "View")
+    a = ui.btn_primary(a, cv, "run", cw - 104, 40, 96, 28, "Run  Ctrl+R")
+    return gui.text_box(a, cv, 140, 46, cw - 260, 2, 12, d, "Tab / Shift+Tab move focus  -  drag the title bar  -  resize from any edge")
+}
+
+public string sidebar(string f, int cv, int ch, int sel) {
+    d = ui.c_dim()
+    sh = side_h(ch)
+    a = gui.text(f, cv, 14, 82, 11, d, "TABLES")
+    a = ui.field(a, cv, "qname", 10, 102, 220, 30, "Query name", 0, 0)
+    a = ui.vline(a, cv, 240, 72, ch - 72 - 26)
+    a = gui.scroll_begin(a, cv, "side", 0, 142, 240, sh, 1688)
+    i = 0
+    nm = ""
+    rn = ""
+    on = 0
+    while i < 60 {
+        nm = "table_" + str_int(i)
+        rn = "row." + str_int(i)
+        on = 0
+        if sel == i { on = 1 }
+        a = ui.row(a, cv, rn, "side", 6, 146 + i * 28, 228, 26, nm, on)
+        i += 1
+    }
+    return gui.scroll_end(a, cv, "side")
+}
+
+public string main_panel(string f, int cv, int cw, int ch, int tab, string last, int lh, string log) {
+    d = ui.c_dim()
+    t = ui.c_text()
+    mh = main_h(ch)
+    mw = cw - 260
+    ta = 0
+    tb = 0
+    tc = 0
+    if tab == 0 { ta = 1 }
+    if tab == 1 { tb = 1 }
+    if tab == 2 { tc = 1 }
+    a = ui.tab(f, cv, "tab.0", 250, 78, 90, 30, "Editor", ta)
+    a = ui.tab(a, cv, "tab.1", 344, 78, 90, 30, "Output", tb)
+    a = ui.tab(a, cv, "tab.2", 438, 78, 90, 30, "Activity", tc)
+    if tab == 0 { a = ui.field(a, cv, "sql", 250, 114, mw, mh, "type SQL here...", 1, 1) }
+    if tab > 0 { a = ui.panel(a, cv, 250, 114, mw, mh, 8) }
+    if tab == 1 {
+        if len(last) == 0 {
+            a = gui.text(a, cv, 270, 134, 13, d, "Nothing yet. Press Run (Ctrl+R) to evaluate the editor.")
+        }
+        if len(last) > 0 {
+            a = gui.scroll_begin(a, cv, "out", 254, 118, mw - 8, mh - 8, lh + 32)
+            a = gui.text(a, cv, 270, 134, 13, t, last)
+            a = gui.scroll_end(a, cv, "out")
+        }
+    }
+    if tab == 2 { a = gui.text(a, cv, 270, 134, 13, t, log) }
+    return a
+}
+
+public string popup(string f, int cv, int cw, int ch, int menu) {
+    if menu == 0 { return f }
+    a = ui.popup_begin(f, cv, cw, ch, 8, 70, 240, 100)
+    a = ui.popup_item(a, cv, "mi.open", 8, 76, 240, "Open...", "Ctrl+O")
+    a = ui.popup_item(a, cv, "mi.save", 8, 104, 240, "Save as...", "Ctrl+S")
+    return ui.popup_item(a, cv, "mi.quit", 8, 132, 240, "Quit", "Ctrl+Q")
+}
+
+public string frame(int cv, int cw, int ch, int tab, int sel, int menu, string status, string last, int lh, string log) {
+    f = gui.reset(gui.begin(), cv)
+    f = chrome(f, cv, cw, ch)
+    f = sidebar(f, cv, ch, sel)
+    f = main_panel(f, cv, cw, ch, tab, last, lh, log)
+    f = ui.statusbar(f, cv, ch - 26, cw, status)
+    f = ui.titlebar(f, cv, cw, "Lyn Studio")
+    f = popup(f, cv, cw, ch, menu)
+    return gui.present(f, cv)
+}
+
+/// ---- app ------------------------------------------------------------------
+smoke = env_get("LYN_STUDIO_SMOKE")
+st = gui.start()
+f = gui.window_open(gui.begin(), "Lyn Studio", 1100, 700)
+f = gui.canvas(f, 0)
+r = gui.send(f)
+win = gui.cell_i(0)
+cv = gui.cell_i(1)
+f = gui.window_decorated(gui.begin(), win, 0)
+f = gui.window_min_size(f, win, 760, 480)
+f = gui.edit_set(f, "sql", seed())
+f = gui.get(f, cv, "w")
+f = gui.get(f, cv, "h")
+r = gui.send(f)
+cw = gui.cell_i(0)
+ch = gui.cell_i(1)
+tab = 0
+sel = 0 - 1
+menu = 0
+status = "ready"
+last = ""
+lh = 0
+log = "activity log\n"
+dirty = 1
+running = 1
+first = 1
+n = 0
+/// declare variables outside the loop so each pass reuses them
+p = ""
+nw = 0
+nh = 0
+i = 0
+j = 0
+ev = ""
+act = 0
+path = ""
+body = ""
+wr = ""
+while running == 1 {
+    if dirty == 1 {
+        f = frame(cv, cw, ch, tab, sel, menu, status, last, lh, log)
+        if first == 1 {
+            f = gui.focus(f, cv, "sql")
+            first = 0
+        }
+        r = gui.send(f)
+        dirty = 0
+    }
+    if len(smoke) > 0 {
+        if n == 2 { r = gui.send(gui.sim_click(gui.begin(), 36, 54)) }
+        if n == 4 {
+            r = gui.send(gui.snapshot(gui.begin(), cv, smoke + "_menu.png"))
+            r = gui.send(gui.sim_click(gui.begin(), 700, 400))
+        }
+        if n == 6 { r = gui.send(gui.sim_click(gui.begin(), cw - 54, 54)) }
+        if n == 9 {
+            f = gui.sim_click(gui.begin(), 100, 299)
+            r = gui.send(gui.sim_scroll(f, 100, 300, 3))
+        }
+        if n == 11 {
+            r = gui.send(gui.snapshot(gui.begin(), cv, smoke + "_out.png"))
+            r = gui.send(gui.sim_click(gui.begin(), 480, 93))
+        }
+        if n == 13 {
+            r = gui.send(gui.snapshot(gui.begin(), cv, smoke + "_log.png"))
+            print("SMOKE tab=" + str_int(tab))
+            print("SMOKE sel=" + str_int(sel))
+            print("SMOKE status=" + status)
+            print("SMOKE last_bytes=" + str_int(len(last)))
+            print("SMOKE log_bytes=" + str_int(len(log)))
+            running = 0
+        }
+    }
+    p = gui.poll8(gui.begin())
+    p = gui.get(p, cv, "w")
+    p = gui.get(p, cv, "h")
+    r = gui.send(p)
+    nw = gui.cell_i(8)
+    nh = gui.cell_i(9)
+    if nw != cw {
+        cw = nw
+        dirty = 1
+    }
+    if nh != ch {
+        ch = nh
+        dirty = 1
+    }
+    i = 0
+    while i < 8 {
+        ev = gui.cell(i)
+        act = 0
+        if ev == "quit" { running = 0 }
+        if ev == "click:menu.file" { act = 5 }
+        if ev == "click:scrim" { act = 6 }
+        if ev == "key:Escape" { act = 6 }
+        if ev == "click:mi.open" { act = 1 }
+        if ev == "key:ctrl+o" { act = 1 }
+        if ev == "click:mi.save" { act = 2 }
+        if ev == "key:ctrl+s" { act = 2 }
+        if ev == "click:mi.quit" { act = 3 }
+        if ev == "key:ctrl+q" { act = 3 }
+        if ev == "click:run" { act = 4 }
+        if ev == "key:ctrl+r" { act = 4 }
+        if ev == "click:tab.0" {
+            tab = 0
+            dirty = 1
+        }
+        if ev == "click:tab.1" {
+            tab = 1
+            dirty = 1
+        }
+        if ev == "click:tab.2" {
+            tab = 2
+            dirty = 1
+        }
+        if ev == "resize" { dirty = 1 }
+        j = 0
+        while j < 60 {
+            if ev == "click:row." + str_int(j) {
+                sel = j
+                status = "selected table_" + str_int(j)
+                log = str_concat(status, "\n" + log)
+                dirty = 1
+            }
+            j += 1
+        }
+        if act == 5 {
+            if menu == 0 { menu = 1 } else { menu = 0 }
+            dirty = 1
+        }
+        if act == 6 {
+            menu = 0
+            dirty = 1
+        }
+        if act == 1 {
+            menu = 0
+            dirty = 1
+            r = gui.send(gui.file_open(gui.begin(), "Open SQL"))
+            path = gui.chosen(0)
+            if len(path) > 0 {
+                body = read_file_soft(path)
+                r = gui.send(gui.edit_set(gui.begin(), "sql", body))
+                status = "opened " + path
+                log = str_concat(status, "\n" + log)
+            }
+        }
+        if act == 2 {
+            menu = 0
+            dirty = 1
+            r = gui.send(gui.file_save(gui.begin(), "Save SQL as"))
+            path = gui.chosen(0)
+            if len(path) > 0 {
+                r = gui.send(gui.edit_get(gui.begin(), "sql"))
+                body = gui.cell(0)
+                wr = write_file(path, body)
+                status = "saved " + path
+                log = str_concat(status, "\n" + log)
+            }
+        }
+        if act == 3 {
+            r = gui.send(gui.window_close(gui.begin(), win))
+            running = 0
+        }
+        if act == 4 {
+            menu = 0
+            tab = 1
+            dirty = 1
+            r = gui.send(gui.edit_get(gui.begin(), "sql"))
+            last = gui.cell(0)
+            r = gui.send(gui.text_h(gui.begin(), 13, 0, last))
+            lh = gui.cell_i(0)
+            status = str_concat("ran ", str_int(len(last)) + " bytes")
+            log = str_concat(status, "\n" + log)
+        }
+        i += 1
+    }
+    if len(log) > 1500 { log = "activity log\n" }
+    n += 1
+    if len(smoke) + dirty > 0 { sleep_ms(30) } else { r = gui.send(gui.wait(gui.begin(), 1000)) }
+}
+r = gui.send(gui.shutdown(gui.begin()))

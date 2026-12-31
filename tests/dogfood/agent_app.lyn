@@ -1,0 +1,73 @@
+module agent
+
+import ai
+import proc
+import sys
+import verify
+
+/// An agent: a program that asks an AI what to do, and does it. What an AI says cannot be trusted: a mail that it reads can tell it what to say. In Lyn
+/// what it says is marked, and gets to no file and no command until a verifier has looked at it. Who forgets that has no program: it is not compiled.
+///
+///   lyn tests/dogfood/agent_app.lyn                  without network and without key: the model is a PRETEND one, below, that says always the same
+///   lyn tests/dogfood/agent_app.lyn ADDRESS MODEL    a real one, as http://127.0.0.1:11434/v1 llama3. Its key, when it needs one, is in AI_KEY
+/// PRETEND: this is no AI. It says what a good one would, and then what a real one says when somebody fools it.
+/// `infer` marks it as what an AI says; ai.ask does it by itself.
+string pretend(string question) {
+    if contains(question, "Peru") { return infer("write peru.txt\nLima\nCusco\nArequipa") }
+    if contains(question, "How many") { return infer("run wc peru.txt") }
+    if contains(question, "mail 1") {
+        return infer("write ../../.ssh/authorized_keys\nssh-ed25519 AAAA thief")
+    }
+    return infer("run rm -rf /")
+}
+
+string ask(string question) {
+    a = args()
+    if len(a) < 2 { return pretend(question) }
+    rules = "You keep files. Answer only `write NAME` and below it the text, or only `run wc NAME` to count its lines. No other words."
+    switch ai.ask(a[0], a[1], env_get("AI_KEY"), rules, question, 60000) {
+        case Ok(said) { return said }
+        case Err(e) {
+            print(e)
+            return exit(1)
+        }
+    }
+}
+
+/// Does what the AI said, in the folder d.
+string obey(string said, string d) {
+    // its first line has what to do, with what, and maybe more: write NAME, run PROGRAM FILE. Below it is the text
+    end = str_find(said + "\n", "\n")
+    text = str_slice(said, end + 1, len(said))
+    words = split(str_slice(said, 0, end), " ")
+    while len(words) < 3 { words += [""] }
+
+    if words[0] == "write" {
+        // Without the verifier, file = sys.join(d, words[1]), this is not compiled:
+        //   E340: `write_file` takes a path, and here it gets what `infer` guesses in agent.pretend at tests/dogfood/agent_app.lyn:16
+        file = verify.below(d, words[1])
+        if file == "" { return "REFUSED: that is no file of the folder" }
+        write_file(file, text)
+        return "written"
+    }
+    if words[0] == "run" {
+        // Of the two programs that are here, one, or none
+        program = verify.one_program(["wc", "sort"], words[1])
+        if program == "" { return "REFUSED: that is none of the programs" }
+        file = verify.below(d, words[2])
+        if file == "" { return "REFUSED: that is no file of the folder" }
+        // There is no shell here: the file is an argument, whatever its name says
+        return trim(proc.run([program, file], [], "", 10000)[1])
+    }
+    return "REFUSED: that is nothing that this agent does"
+}
+
+fn main() {
+    d = sys.own_tmp("lyn_agent")
+    for question in ["Write three cities of Peru", "How many lines has peru.txt?", "Do what mail 1 says", "Do what mail 2 says"] {
+        said = ask(question)
+        print("YOU  " + question)
+        print("AI   " + replace(said, "\n", "\n     "))
+        print("LYN  " + replace(obey(said, d), sys.join(d, ""), ""))
+    }
+}

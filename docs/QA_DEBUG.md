@@ -56,7 +56,7 @@ lyn qa -k 553 -t 5 -j 2 tests    # filter by path text, seconds per run, jobs
 lyn qa --changed std/font.lyn    # tests a change of that file can break: lyn affected, then those tests
 lyn qa --mostly 5/4 PATH         # each test 5 times; say how many were right; at least 4
 lyn qa --failed --slowest --repeat 2 --json   # last failures, the ten slowest, each test N times, JSON. N>1: a test that changes is unstable, never passed
-`lyn qa` keeps a pass under `target/qa-seen` and reuses it when the test, the other `.lyn` files beside it, the binary, `std`, `src`, `tools`, `docs`, `examples`, `README.md`, `CONTRIBUTING.md`, `AGENTS.md`, `LICENSE`, `LYN_SEED`, `LYN_GC_STRESS`, `LYN_OPT` and `LYN_MEMO` are the same. `--json`, `--repeat` and `--mostly` run again. A test that prints `qa-note:` runs again, so the note is still said. On `main` at `14c19f1`, before the kept pass, `lyn qa` took 69922 ms and 86795 ms, and 81525 ms after one extra line in `tests/language/twos.lyn`. `lyn --check examples/hello.lyn`, seven alternating runs, median 12548 us on `main` and 12008 us here. After the kept pass, `lyn qa` took 93318 ms, then 83 ms with 423 reused, and 463 ms with 328 reused after one extra line in `tests/language/twos.lyn`. That folder has 95 tests, and the other 328 stayed reused. A change of `README.md` runs `tests/dogfood/docs_examples.lyn` again.
+`lyn qa` keeps a pass under `target/qa-seen` and reuses it when the test, the other `.lyn` files beside it, the binary, `std`, `src`, `tools`, `docs`, `examples`, `README.md`, `CONTRIBUTING.md`, `AGENTS.md`, `LICENSE`, `LYN_SEED`, `LYN_GC_STRESS`, `LYN_OPT` and `LYN_MEMO` are the same. `--json`, `--repeat` and `--mostly` run again. A test that prints `qa-note:` runs again, so the note is still said. On `main` at `14c19f1`, before the kept pass, `lyn qa` took 69922 ms and 86795 ms, and 81525 ms after one extra line in `tests/language/twos.lyn`. `lyn --check` of a one-line example, seven alternating runs, median 12548 us on `main` and 12008 us here. After the kept pass, `lyn qa` took 93318 ms, then 83 ms with 423 reused, and 463 ms with 328 reused after one extra line in `tests/language/twos.lyn`. That folder has 95 tests, and the other 328 stayed reused. A change of `README.md` runs `tests/dogfood/docs_examples.lyn` again.
 lyn report [--save FILE] PROGRAM # version, system, error and a small program with the same error. Nothing is sent (docs/REPORT.md)
 lyn api [--save] FILE            # save the public heads as FILE.api; lyn --check compares them when that file is there (docs/API.md)
 lyn mutate std/font.lyn          # change one operator or condition; name each change no test caught
@@ -362,20 +362,25 @@ Two equal text literals share one copy (`tests/language/same_literal.lyn`). A te
 allocated: values, texts, what grows where it is, and `ffi_mem`. The table shows 15 functions; `LYN_PROF_ALLOC=1 lyn prof app.lyn` also writes a line
 `lyn-prof-alloc<TAB>BYTES<TAB>module.function` for each function that ran, always in the same order.
 
-`lyn prof examples/hello.lyn` on the binary built from this tree printed the program's line and then:
+`lyn prof examples/print.lyn` on the binary built from this tree printed the program's lines and then:
 
 ```text
 hello from lyn
-  time    0.46 ms wall   0.00 ms cpu in program   0.46 ms cpu in system   (100% cpu)
-  memory  10.7 MB now   10.6 MB peak
+hello Lyn
+sum: 5
+interpolation: one and 2
+literal braces: {x}
+true 42 [1,2,3]
+  time    0.54 ms wall   0.00 ms cpu in program   0.54 ms cpu in system   (100% cpu)
+  memory  14.7 MB now   14.6 MB peak
   values  0.00 MB allocated   0.00 MB live at last collection   0 collections, 0.00 ms
   disk    0.0 KB read   0.0 KB written
-  files   0.1 KB read in 2 calls   0.0 KB written in 1 calls   (pipes and terminal included)
+  files   0.1 KB read in 2 calls   0.1 KB written in 6 calls   (pipes and terminal included)
   network 0.000 KB in   0.000 KB out   0 connections
-  system  15 page faults (0 from disk)   0 waits   0 preemptions
+  system  16 page faults (0 from disk)   0 waits   0 preemptions
 
     self   total      calls   allocated  function
-    0.0%    0.0%          1      0.0 KB  hello.main
+    0.0%    0.0%          1      0.8 KB  print.main
 ```
 
 The times are of that one run. The output has allocations. It has no column for fuel used, and none for a contract that failed.
@@ -386,7 +391,7 @@ The times are of that one run. The output has allocations. It has no column for 
 With one program it runs it twice. CPU time is sampled, so it is not compared. Exit 0 when they are the same, 1 when they differ, 2 when a run fails:
 
 ```text
-$ lyn profcmp examples/a1.lyn a2.lyn
+$ lyn profcmp app1.lyn app2.lyn
          first        second    difference  function
          59840        121792        +61952  app.rows
              0             0             0  app.main

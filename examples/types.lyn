@@ -1,0 +1,20 @@
+module types
+
+// Types can be written out or left for Lyn to infer.
+int add(int a, int b) {
+    return a + b
+}
+
+void say(string text) {
+    print(text)
+}
+
+fn main() {
+    int count = 3
+    float ratio = 1.5
+    string name = "Lyn"
+    bool ready = true
+    print(count, ratio, name, ready)
+    print(add(2, 3))
+    say("typed functions")
+}

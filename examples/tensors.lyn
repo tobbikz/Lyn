@@ -1,0 +1,9 @@
+module tensors
+
+// A tensor holds floats and reads them by index.
+fn main() {
+    t = tensor([1.0, 2.0, 3.5])
+    print(tensor_get(t, 0))
+    print(tensor_get(t, 1))
+    print(tensor_get(t, 2))
+}

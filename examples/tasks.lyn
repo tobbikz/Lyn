@@ -1,0 +1,21 @@
+module tasks
+
+import task
+
+// A task is a closure. task.all runs them and keeps the order of their values.
+Result<int, string> price(string shop) {
+    sleep_ms(5)
+    return Ok(len(shop) * 10)
+}
+
+fn main() {
+    r = task.all([() => price("north"), () => price("sea")])
+    switch r {
+        case Ok(ps) { print(ps) }
+        case Err(e) { print(e) }
+    }
+    switch task.within(1000, () => upper("ready")) {
+        case Ok(s) { print(s) }
+        case Err(e) { print(e) }
+    }
+}

@@ -1,0 +1,9 @@
+module debug_print
+
+// dbg(x) writes the file, line, expression and value to standard error,
+// and gives x back.
+fn main() {
+    print(dbg(1 + 2))
+    value = dbg("checked")
+    print(value)
+}

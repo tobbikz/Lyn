@@ -1,6 +1,6 @@
 // expect: ok
 // limit: 30
-// #694: the README opens with its limits and how to try it; no "cognitive OS", no unproved percentages, domain tables on docs/ROADMAP.md, and the hello command uses examples/hello.lyn from this repo.
+// #694: the README opens with its limits and how to try it; no "cognitive OS", no unproved percentages, domain tables on docs/ROADMAP.md, and the print command uses examples/print.lyn from this repo.
 // The first screen said "What works today" and named only a few commands.
 // It also called Lyn a small language.
 // The opening then named the marks as if they were the language.
@@ -194,14 +194,14 @@ f/main()>U/io,fs,ffi{
     }
   }
   ?str_contains(readme,"corpus/hello.lyn"){bad=bad+1 print("FAIL README still uses corpus/hello.lyn")}
-  ?str_contains(readme,"examples/hello.lyn")==false and str_contains(read_file(sys.join(root,"docs/core/README.md")),"examples/hello.lyn")==false{bad=bad+1 print("FAIL README and the core page do not use examples/hello.lyn")}
-  hello:=sys.join(root,"examples/hello.lyn")
-  ?file_exists(hello)==false{
-    bad=bad+1 print("FAIL examples/hello.lyn is missing")
+  ?str_contains(readme,"examples/print.lyn")==false and str_contains(read_file(sys.join(root,"docs/core/README.md")),"examples/print.lyn")==false{bad=bad+1 print("FAIL README and the core page do not use examples/print.lyn")}
+  show:=sys.join(root,"examples/print.lyn")
+  ?file_exists(show)==false{
+    bad=bad+1 print("FAIL examples/print.lyn is missing")
   }:{
     me:=sys.full("/proc/self/exe")
-    r:=proc.run([me,hello],[],"",20000)
-    ?get(r,0)!=0 or str_trim(get(r,1))!="hello from lyn"{bad=bad+1 print(str_join(["FAIL hello says <",str_trim(get(r,1)),"> instead of hello from lyn"],""))}
+    r:=proc.run([me,show],[],"",20000)
+    ?get(r,0)!=0 or str_contains(get(r,1),"hello from lyn")==false or str_contains(get(r,1),"true 42 [1,2,3]")==false{bad=bad+1 print(str_join(["FAIL print.lyn says <",str_trim(get(r,1)),">"],""))}
   }
   made:=sys.own_tmp("readme_start")
   project:=sys.join(made,"hello")

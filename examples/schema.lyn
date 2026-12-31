@@ -1,0 +1,11 @@
+module schema
+
+import schema
+
+// schema.problems is [] when the JSON fits, or the list of what is wrong.
+fn main() {
+    sc = "\{\"type\":\"object\",\"required\":[\"name\"],\"properties\":\{\"name\":\{\"type\":\"string\"}}}"
+    print(schema.problems(sc, "\{\"name\":\"Lyn\"}"))
+    print(schema.problems(sc, "\{\"age\":3}"))
+    print(schema.problems(sc, "not json"))
+}

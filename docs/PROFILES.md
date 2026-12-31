@@ -20,28 +20,28 @@ flowchart LR
 
 `--check` never runs the program.
 
-`lyn --check examples/pre_fail.lyn` printed `failed cap` and `proved cap`, and exited 1. The call is `cap(-1)`, and `@pre{n>=0}` is false. `lyn examples/pre_fail.lyn` ended with exit 1:
+`lyn --check examples/error_precondition.lyn` printed `failed cap` and `proved cap`, and exited 1. The call is `cap(-1)`, and `@pre{n>=0}` is false. `lyn examples/error_precondition.lyn` ended with exit 1:
 
 ```text
-lyn: E503: precondition failed in cap (in fn pre_fail.cap) at examples/pre_fail.lyn:2
-  called from pre_fail.main at examples/pre_fail.lyn:3
+lyn: E503: precondition failed in cap (in fn error_precondition.cap) at examples/error_precondition.lyn:5
+  called from error_precondition.main at examples/error_precondition.lyn:8
 ```
 
-`lyn --aot examples/pre_fail.lyn -o /tmp/pre_fail_bin` wrote the binary. The binary ended with the same `E503`.
+`lyn --aot examples/error_precondition.lyn -o /tmp/error_precondition_bin` wrote the binary. The binary ended with the same `E503`.
 
-`lyn --check examples/fuel_fail.lyn` printed `check ok` and exited 0. `lyn examples/fuel_fail.lyn` ended with exit 1:
+`lyn --check examples/error_fuel.lyn` printed `check ok` and exited 0. `lyn examples/error_fuel.lyn` ended with exit 1:
 
 ```text
-lyn: E504: fuel exhausted (in fn fuel_fail.spin) at examples/fuel_fail.lyn:2
-  called from fuel_fail.main at examples/fuel_fail.lyn:3
+lyn: E504: fuel exhausted (in fn error_fuel.spin) at examples/error_fuel.lyn:6
+  called from error_fuel.main at examples/error_fuel.lyn:10
 ```
 
-`lyn --aot examples/fuel_fail.lyn -o /tmp/fuel_fail_bin` wrote the binary. The binary ended with the same `E504`.
+`lyn --aot examples/error_fuel.lyn -o /tmp/error_fuel_bin` wrote the binary. The binary ended with the same `E504`.
 
-`lyn --check examples/profile_mark.lyn`, `lyn examples/profile_mark.lyn`, and `lyn --aot examples/profile_mark.lyn -o /tmp/profile_mark_bin` each ended with `E340` and exit 1. `--aot` wrote no binary.
+`lyn --check examples/error_unverified_taint.lyn`, `lyn examples/error_unverified_taint.lyn`, and `lyn --aot examples/error_unverified_taint.lyn -o /tmp/error_unverified_taint_bin` each ended with `E340` and exit 1. `--aot` wrote no binary.
 
 ```text
-lyn: E340: `read_file` takes a path, and here it gets what `infer` guesses in profile_mark.main at examples/profile_mark.lyn:3: a function that looks at it first, and whose head says >V[S,path], can let it in (in fn profile_mark.main) at examples/profile_mark.lyn:3
+lyn: E340: `read_file` takes a path, and here it gets what `infer` guesses in error_unverified_taint.main at examples/error_unverified_taint.lyn:4: a function that looks at it first, and whose head says >V[S,path], can let it in (in fn error_unverified_taint.main) at examples/error_unverified_taint.lyn:4
 ```
 
 The language server is #725. Packages are #839 and the manifest is #714. This page does not open a second one of those.

@@ -1,0 +1,14 @@
+module toml
+
+import toml
+
+// toml.read gives the same shape as JSON. A table is an object.
+fn main() {
+    d = toml.read("name = \"Lyn\"\n[server]\nport = 8080\n")
+    print(map_or(d, "name", "?"))
+    server = map_or(d, "server", map_new())
+    print(map_or(server, "port", 0))
+    print(json_stringify(d))
+    print(toml.wrong("name = \"Lyn\"\n[server]\nport = 8080\n"))
+    print(toml.wrong("name = \"Lyn\"\n???"))
+}

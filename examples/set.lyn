@@ -1,0 +1,23 @@
+module set
+
+import set
+
+// A set holds each text once. names keeps the order they came in.
+fn main() {
+    s = set.from(["a", "b"])
+    s = set.add(s, "c")
+    s = set.add(s, "a")
+    print(set.size(s), set.has(s, "b"), set.has(s, "z"))
+    print(set.names(s))
+
+    t = set.from(["b", "d"])
+    print(set.names(set.union(s, t)))
+    print(set.names(set.intersection(s, t)))
+    print(set.names(set.difference(s, t)))
+    print(set.subset(t, s), set.same(s, s))
+
+    s = set.remove(s, "a")
+    print(set.names(s))
+    set.free(s)
+    set.free(t)
+}

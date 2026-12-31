@@ -4,7 +4,7 @@
 // expect: SMOKE last_bytes=171
 // expect: SMOKE log_bytes=44
 // expect: pictures 3
-// examples/studio.lyn from start to end without a screen: it clicks, types and saves pictures.
+// tests/gui/studio_app.lyn from start to end without a screen: it clicks, types and saves pictures.
 m/studio_run
 i/sys
 f/set(k:S,v:S)>I/io,ffi{^ffi_call(ffi_sym(0,"setenv"),[k,v,1])}
@@ -17,7 +17,7 @@ f/main()>U/io,fs{
   me:=sys.full("/proc/self/exe")
   root:=env_get("LYN_ROOT")
   ?root==""{root=str_slice(me,0,str_find(me,"/target/"))}
-  out:=proc_run([me,"--eval",str_concat(root,"/examples/studio.lyn")],"")
+  out:=proc_run([me,"--eval",str_concat(root,"/tests/gui/studio_app.lyn")],"")
   xs:=str_split(out,"\n")
   i:=0
   @i<len(xs){

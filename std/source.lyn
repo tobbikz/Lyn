@@ -250,6 +250,32 @@ f/closing(code:S,k:I)>I{
   }
   ^str_len(code)
 }
+/// the place of the { of the body of a function head, past any @pre, @post or @fuel braces
+f/body_brace(cl:S)>I{
+  i:=0
+  n:=str_len(cl)
+  @i<n{
+    ?str_slice(cl,i,i+1)=="{"{
+      ann:=false
+      ?i>=4 and str_slice(cl,i-4,i)=="@pre"{ann=true}
+      ?i>=5 and str_slice(cl,i-5,i)=="@post"{ann=true}
+      ?i>=5 and str_slice(cl,i-5,i)=="@fuel"{ann=true}
+      ?ann{
+        d:=1
+        i=i+1
+        @i<n and d>0{
+          c:=str_slice(cl,i,i+1)
+          ?c=="{"{d=d+1}
+          ?c=="}"{d=d-1}
+          i=i+1
+        }
+      }:{
+        ^i
+      }
+    }:{i=i+1}
+  }
+  ^0-1
+}
 /// the line where the { of the head at i closes
 f/ending(lines:L[S],i:I)>I{
   depth:=0
@@ -258,6 +284,10 @@ f/ending(lines:L[S],i:I)>I{
   @j<len(lines){
     cl:=code(get(lines,j))
     k:=0
+    ?j==i{
+      k=body_brace(cl)
+      ?k<0{^j}
+    }
     @k<str_len(cl){
       ch:=str_slice(cl,k,k+1)
       ?ch=="{"{
