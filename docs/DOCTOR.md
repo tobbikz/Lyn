@@ -11,18 +11,18 @@ lyn doctor was other
 `lyn doctor` printed, among the rest:
 
 ```
-version lyn 1.10.0-wave5-kits
+version lyn 0.4.0
 system Linux
-kernel 6.18.68-1-cachyos-lts
+kernel 6.18.44-fc-v5796
 machine x86_64
-processor AMD Ryzen 9 7900X3D 12-Core Processor
-features 68f8f628281ee1f357316bdaf0576a7d9cbf192e9408e9f089d7739e3a926731
-memory 32010280 kB
-limit nofile 1048576
+processor Intel(R) Xeon(R) Processor @ 2.30GHz
+features 048b8f78333b45d666f79c2d7c58a60fe1bb047704ba0ae93bf52084cd3d35d8
+memory 8216156 kB
+limit nofile 20000
 limit stack 8388608
 limit as unlimited
-limit nproc 124931
-locale 9685ad798ec9affd36ce57d305dfad4c99245e533deaed2a284b24e8a1ca62f6
+limit nproc 32012
+locale bae04d01fa1aa07fd6e418fc06cefd64064de881569e6ddd333803a0b606cd8b
 tool gcc yes
 ```
 

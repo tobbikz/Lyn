@@ -13,7 +13,7 @@ f/digest(path:S)>S/io,ffi{
 }
 f/copy_tree(from:S,to:S)>B/io,fs{
   ok:=sys.mkdirs(to)
-  %d~["LICENSE","README.md"]{
+  %d~["LICENSE","README.md","lyn.toml"]{
     ?sys.copy_file(sys.join(from,d),sys.join(to,d))==false{^false}
   }
   %d~["src","std","tools"]{

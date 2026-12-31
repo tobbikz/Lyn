@@ -139,7 +139,7 @@ is_prose_line:
 	.section	.rodata.str1.8
 	.align 8
 .LC6:
-	.string	"lyn 1.10.0-wave5-kits\n  lyn FILE [ARG...] | --check FILE | --fmt FILE|FOLDER | --aot FILE -o OUT | debug FILE | prof [--only NAME] FILE | cover FILE | code FILE FN | qa | --safe-check FILE | --safe-own FILE | --hot-patch BASE PATCH | harness FILE | --version\n  lyn help  (commands: cat ls cp find ...)\n  LYN_OPT=0 lyn FILE  (without the optimizer)\n"
+	.string	"  lyn FILE [ARG...] | --check FILE | --fmt FILE|FOLDER | --aot FILE -o OUT | debug FILE | prof [--only NAME] FILE | cover FILE | code FILE FN | qa | --safe-check FILE | --safe-own FILE | --hot-patch BASE PATCH | harness FILE | --version\n  lyn help  (commands: cat ls cp find ...)\n  LYN_OPT=0 lyn FILE  (without the optimizer)\n"
 .LChot_patch:
 	.string	"--hot-patch"
 	.text
@@ -147,6 +147,12 @@ is_prose_line:
 	.type	usage, @function
 usage:
 	subq	$8, %rsp
+	movq	stderr(%rip), %rsi
+	leaq	lyn_version(%rip), %rdi		/* of lyn.toml: tools/cmd/build.lyn */
+	call	fputs@PLT
+	movl	$10, %edi
+	movq	stderr(%rip), %rsi
+	call	fputc@PLT
 	movq	stderr(%rip), %rsi
 	leaq	.LC6(%rip), %rdi
 	call	fputs@PLT
@@ -10547,8 +10553,6 @@ nat_e507: leaq	.Lenv_ovf(%rip), %rdi
 	.section	.rodata.str1.1
 .LC215:
 	.string	"--version"
-.LC216:
-	.string	"lyn 1.10.0-wave5-kits"
 .LC217:
 	.string	"--fmt"
 .Lfmt_compact:
@@ -11369,7 +11373,7 @@ main:
 	call	printf@PLT
 	jmp	.L1914
 .L2068:
-	leaq	.LC216(%rip), %rdi
+	leaq	lyn_version(%rip), %rdi
 	call	puts@PLT
 	jmp	.L1902
 .L1919:

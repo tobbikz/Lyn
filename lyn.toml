@@ -1,3 +1,4 @@
 name = "lyn"
-version = "1.0.0"
+# The version of Lyn is written here and nowhere else: lyn build puts it in the binary, and the tag is v and this number (#763)
+version = "0.4.0"
 # Registry SSOT: ~/Projects/Lyn-vault/registry

@@ -35,7 +35,7 @@ f/main()>U/io,fs{
   w=write_file(word,"m/word\nf/main()>U/io{print(missing_word)}\n")
   bad:=0
   got:=text(proc.run([lyn,"report",src],env,"",20000))
-  ?str_contains(got,"1.10.0")==false or str_contains(got,"missing_957")==false or str_contains(got,"Linux")==false{
+  ?str_contains(got,"version lyn 0.")==false or str_contains(got,"missing_957")==false or str_contains(got,"Linux")==false{
     print(str_concat("FAIL compile ",got))
     bad=bad+1
   }:{print("a compile error is reported with version and system")}

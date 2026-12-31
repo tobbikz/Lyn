@@ -1,0 +1,72 @@
+// expect: one version: 0 wrong
+// limit: 60
+// #763: lyn --version said 1.10.0-wave5-kits, lyn.toml 1.0.0 and the tag v1.0.0: three numbers, each one written by hand
+m/one_version
+i/sys
+i/proc
+
+f/said(ok:B,why:S)>I/io{
+  ?ok==true{^0}
+  print(str_concat("FAIL ",why))
+  ^1
+}
+f/run(cmd:L[S])>L[S]/io{^proc.run(cmd,sys.environment(),"",50000)}
+/// the number of lyn.toml
+f/number(root:S)>S/io,fs{
+  %l~str_split(read_file(sys.join(root,"lyn.toml")),"\n"){
+    p:=str_split(l,"\"")
+    ?str_find(l,"version =")==0 and len(p)==3{^get(p,1)}
+  }
+  ^""
+}
+/// how many files of src/lyn.txt have the text
+f/having(root:S,piece:S)>I/io,fs{
+  n:=0
+  %w~str_split(read_file(sys.join(root,"src/lyn.txt")),"\n"){
+    ?str_contains(w,".S")==true{
+      p:=sys.below(root,str_trim(w))
+      ?str_contains(read_file(p),piece)==true{n=n+1 print(p)}
+    }
+  }
+  ^n
+}
+/// a folder where lyn.toml says something else, and what lyn build does there
+f/built(root:S,dir:S,toml:S,out:S)>L[S]/io,fs{
+  w:=write_file(sys.join(dir,"lyn.toml"),toml)
+  ^run(["sh","-c",str_join(["cd '",dir,"' && LYN_ROOT='",root,"' '",sys.full("/proc/self/exe"),"' build '",out,"'"],"")])
+}
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  root:=env_get("LYN_ROOT")
+  ?root==""{root=str_slice(me,0,str_find(me,"/target/"))}
+  v:=number(root)
+  bad:=said(str_find(v,"0.")==0,str_concat("lyn.toml does not say 0.x: ",v))
+  bad=bad+said(str_trim(get(run([me,"--version"]),1))==str_concat("lyn ",v),"--version is not the number of lyn.toml")
+  bad=bad+said(having(root,str_concat("lyn ",v))==0,"the number is written in the assembly too")
+  bad=bad+said(having(root,"wave5")==0,"the old number is still in the assembly")
+  page:=read_file(sys.join(root,"README.md"))
+  bad=bad+said(str_contains(page,"[lyn.toml](lyn.toml)")==true,"README does not name lyn.toml")
+  /// a tag of this very commit, when there is one, is v and the number
+  tags:=run(["git","-C",root,"tag","--points-at","HEAD"])
+  ?get(tags,0)=="0"{
+    %t~str_split(str_trim(get(tags,1)),"\n"){
+      ?str_find(t,"v")==0 and str_find("0123456789",str_slice(t,1,2))>=0 and str_len(t)>1{
+        bad=bad+said(t==str_concat("v",v),str_concat("the tag of this commit is ",t))
+      }
+    }
+  }
+  /// another number in lyn.toml is another number in the binary, and what is not a number is refused
+  d:=sys.own_tmp("one_version")
+  _ok:=sys.mkdirs(d)
+  _ok2:=sys.copy_tree(sys.join(root,"src"),sys.join(d,"src"))
+  new:=sys.join(d,"lyn-other")
+  g:=built(root,d,"name = \"lyn\"\nversion = \"0.98.7\"\n",new)
+  bad=bad+said(get(g,0)=="0" and str_trim(get(run([new,"--version"]),1))=="lyn 0.98.7",str_concat("lyn build does not read lyn.toml: ",get(g,1)))
+  bad=bad+said(sys.there(str_concat(new,".version.S"))==false,"lyn build leaves a file behind")
+  %t~["name = \"lyn\"\n","version = \"0.4\"\n","version = \"0.4.0-x\"\n","version = \"\"\n","version = \"0..4\"\n"]{
+    g=built(root,d,t,sys.join(d,"lyn-none"))
+    bad=bad+said(get(g,0)!="0" and str_contains(get(g,1),"lyn.toml has to say version")==true and sys.there(sys.join(d,"lyn-none"))==false,str_concat("it was built with: ",t))
+  }
+  gone:=sys.remove_tree(d)
+  print(str_join(["one version:",str_int(bad),"wrong"]," "))
+}

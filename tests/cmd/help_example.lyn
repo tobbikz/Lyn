@@ -139,6 +139,7 @@ f/main()>U/io,fs,ffi{
         cp:=sys.copy_tree(sys.join(root,"src"),sys.join(box,"src"))
         cp=sys.copy_tree(sys.join(root,"std"),sys.join(box,"std"))
         cp=sys.copy_tree(sys.join(root,"tools"),sys.join(box,"tools"))
+        cp=sys.copy_file(sys.join(root,"lyn.toml"),sys.join(box,"lyn.toml"))
         ?c("chdir",[box])!=0{print("build chdir") bad=bad+1}
       }
       got:=run_ex(me,ex)
@@ -159,6 +160,7 @@ f/main()>U/io,fs,ffi{
     cp:=sys.copy_tree(sys.join(root,"src"),sys.join(failroot,"src"))
     cp=sys.copy_tree(sys.join(root,"std"),sys.join(failroot,"std"))
     cp=sys.copy_tree(sys.join(root,"tools"),sys.join(failroot,"tools"))
+    cp=sys.copy_file(sys.join(root,"lyn.toml"),sys.join(failroot,"lyn.toml"))
     exp:=sys.join(failroot,"std/examples.lyn")
     text:=read_file(exp)
     old:=str_concat(str_concat("\"cat",str_concat("\\","t")),"lyn cat a.txt\"")
