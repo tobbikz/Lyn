@@ -2,7 +2,7 @@
 
 ## Linux
 
-1. Get `lyn-linux-x86_64` from the [last release](https://github.com/tobbikz/Lyn/releases/latest/download/lyn-linux-x86_64). The file is 6314307 bytes.
+1. Get `lyn-linux-x86_64` from the [last release](https://github.com/tobbikz/Lyn/releases/latest/download/lyn-linux-x86_64). The file is 11105231 bytes.
 2. Check it, then install it:
 
 ```bash
@@ -15,7 +15,7 @@ export PATH="$HOME/.local/bin:$PATH"
 lyn --version
 ```
 
-On a clean Linux x86_64 with an empty `HOME`, `curl` wrote a file of 6314307 bytes. `sha256sum` printed `940e2844b6640f7bbbc9b03b1e614ae72804e0d8abda6418bd4017d78d5db606`. `./lyn-linux-x86_64 --check` printed `made from its text, the same bytes: sha256 d70161325d1088da2153f294ae0103b54d6832c7b95d3ae4f30465484000bc35`. `./lyn-linux-x86_64` printed `installed /home/clean/.local/bin/lyn`. After that, `lyn --version` printed `lyn 1.10.0-wave5-kits`, the number of that release; the next ones say the one of [lyn.toml](../../lyn.toml). A first `hello.lyn` printed `hello from lyn`, and `lyn --check hello.lyn` printed `check ok`.
+On Linux x86_64 with an empty `HOME`, `sha256sum` printed `56ba8a7f2636cd56c464b7f2db408b8277a47050db11883b1a2430b8ec732631`. `./lyn-linux-x86_64 --check` printed `made from its text, the same bytes: sha256 dd104ce7c9c21f0a6d7bb580a2cd4c9e2d9945c5bf6380fe27fa7a1e2fe68f04`. `./lyn-linux-x86_64` printed `installed` and the place, `.local/bin/lyn` of `HOME`. After that, `lyn --version` printed `lyn 0.4.1`, the number of [lyn.toml](../../lyn.toml). A first `hello.lyn` printed `hello from lyn`, and `lyn --check hello.lyn` printed `check ok`.
 
 To update an install from a later `lyn-linux-x86_64` (the file `lyn seed` makes), check the bytes and run `lyn update`. A mismatch refuses and changes nothing:
 
@@ -28,13 +28,21 @@ lyn uninstall PREFIX
 
 ## Windows
 
-The last release has no Windows file. From a copy of the repository, with a Lyn on the PATH:
+1. Get `lyn-windows-x86_64.exe` from the [last release](https://github.com/tobbikz/Lyn/releases/latest/download/lyn-windows-x86_64.exe). The file is 11172691 bytes. It is not signed: check its hash.
+2. Check it, then install it, in PowerShell:
 
-```bash
-lyn build --windows
+```powershell
+Invoke-WebRequest https://github.com/tobbikz/Lyn/releases/latest/download/lyn-windows-x86_64.exe -OutFile lyn-windows-x86_64.exe
+(Get-FileHash lyn-windows-x86_64.exe).Hash
+.\lyn-windows-x86_64.exe --check
+.\lyn-windows-x86_64.exe
+$env:Path += ";$HOME\.local\bin"
+lyn --version
 ```
 
-It printed `built target/lyn.exe`. That file is 589312 bytes.
+The hash is `ca9f29972c71840d0189bcce7987321a42275beac7c8e92c5bab57524447f35d`. `--check` printed `made from its text, the same bytes: sha256 b09d08abb91ffac492b4fa7cf2a139d45effdbbc4cd7833a8a869402c362670d`. The next line installs `lyn.exe` in `.local\bin` of your folder and says which folder to add to your Path. After that, `lyn --version` printed `lyn 0.4.1`.
+
+From a copy of the repository, with a Lyn on the PATH, `lyn build --windows` makes `target/lyn.exe`, of 620544 bytes.
 
 ## macOS
 

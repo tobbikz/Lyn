@@ -100,10 +100,10 @@ f/main()>U/io,fs,ffi{
     ?str_contains(start,"## Linux")==false{bad=bad+1 print("FAIL start page does not carry Linux")}
     ?str_contains(start,"## Windows")==false{bad=bad+1 print("FAIL start page does not carry Windows")}
     ?str_contains(start,"## macOS")==false{bad=bad+1 print("FAIL start page does not carry macOS")}
-    ?str_contains(start,"940e2844b6640f7bbbc9b03b1e614ae72804e0d8abda6418bd4017d78d5db606")==false{bad=bad+1 print("FAIL start page does not carry the release hash")}
+    ?str_contains(start,"56ba8a7f2636cd56c464b7f2db408b8277a47050db11883b1a2430b8ec732631")==false{bad=bad+1 print("FAIL start page does not carry the release hash")}
     ?str_contains(start,"Wine"){bad=bad+1 print("FAIL start page still carries the Wine note")}
     ?str_contains(start,"was not checked again here"){bad=bad+1 print("FAIL start page still carries the long Windows note")}
-    ?str_contains(start,"no Windows file")==false{bad=bad+1 print("FAIL start page does not say the release has no Windows file")}
+    ?str_contains(start,"ca9f29972c71840d0189bcce7987321a42275beac7c8e92c5bab57524447f35d")==false{bad=bad+1 print("FAIL start page does not carry the hash of the Windows file")}
     ?str_contains(start,"Planned")==false{bad=bad+1 print("FAIL start page does not say macOS is planned")}
   }
   core_path:=sys.join(root,"docs/core/README.md")

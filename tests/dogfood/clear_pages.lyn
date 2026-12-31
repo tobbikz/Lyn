@@ -48,7 +48,7 @@ f/main()>U/io,fs{
   bad=need(start,"## Linux",bad)
   bad=need(start,"## Windows",bad)
   bad=need(start,"## macOS",bad)
-  bad=need(start,"940e2844b6640f7bbbc9b03b1e614ae72804e0d8abda6418bd4017d78d5db606",bad)
+  bad=need(start,"56ba8a7f2636cd56c464b7f2db408b8277a47050db11883b1a2430b8ec732631",bad)
   kits:=read_file(sys.join(root,"std/README.md"))
   bad=no(kits,"## A model",bad,"kits still has A model")
   bad=need(kits,"connection failed: Connection refused",bad)
