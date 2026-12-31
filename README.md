@@ -79,7 +79,7 @@ The same check of a file that prints `hello` printed `check ok`. Of 726 `.lyn` f
 ### Language
 
 - [Syntax](docs/SYNTAX.md): every form, with a tested example. In `@post` the result is `ret`.
-- [Easy syntax](docs/EASY.md): the design of a form for people, not built yet.
+- [Easy syntax](docs/EASY.md): the form for people, `if x > 1 { print("yes") }`. Lyn reads both.
 - [Old value](docs/OLD.md): the design of a name for the value before the call, not built yet.
 - [Naming](docs/NAMING.md): one verb for each operation of the library. The owner approved it.
 - [Marks](docs/MARKS.md): Verified, Inferred, and Tainted.

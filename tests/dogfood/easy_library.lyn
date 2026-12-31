@@ -1,0 +1,76 @@
+// expect: kits in the easy form: 0 wrong
+// expect: they work: 0 wrong
+// limit: 90
+// #1140: the easy form had to say all that the compact one says. Each kit of std/ goes to the easy form and back, and its functions keep their heads, its types and
+// its number of returns; and programs that use the kits written in the easy form print the same.
+m/easy_library
+i/proc
+i/source
+i/sys
+i/verify
+
+f/lyn(a:L[S])>L/io,fs,ffi{
+  argv:=[sys.full("/proc/self/exe")]
+  %x~a{argv=push(argv,x)}
+  ^proc.run(argv,[],"",60000)
+}
+/// name, types, what it gives and effects of each function, and the lines of its types
+f/heads(text:S)>M[S,S]{
+  out:=map_new()
+  %f~source.functions(text){
+    out=map_set(out,source.fn_name(f),str_join([str_join(source.fn_types(f),";"),source.fn_returns(f),str_join(sys.sort(source.fn_effects(f),false),",")],">"))
+  }
+  %l~str_split(text,"\n"){?str_find(l,"r/")==0 or str_find(l,"e/")==0{out=map_set(out,str_replace(str_trim(get(str_split(l,"//"),0)),", "," "),"type")}}
+  ^out
+}
+f/same(name:S,a:M[S,S],b:M[S,S])>I/io{
+  bad:=0
+  %k~keys(a){
+    ?map_or(a,k,"")!=map_or(b,k,"") and k!="main"{
+      bad=bad+1
+      print(str_join([name," ",k,": ",map_or(a,k,"")," came back as ",map_or(b,k,"nothing")],""))
+    }
+  }
+  ^bad
+}
+f/main()>U/io,fs,ffi{
+  root:=env_get("LYN_ROOT")
+  ?root==""{root=env_get("PWD")}
+  std:=sys.join(root,"std")
+  d:=sys.own_tmp(str_concat("lyn_easy_library_",str_int(sys.pid())))
+  bad:=0
+  %n~sys.names_in(std){
+    ?str_find(n,".lyn")==str_len(n)-4 and str_len(n)>4{
+      p:=lyn(["easy",sys.below(std,n)])
+      ?get(p,0)!="0" or str_find(get(p,1),"m/")==0{
+        bad=bad+1
+        print(str_join([n,": ",str_slice(get(p,1),0,300)],""))
+      }:{
+        file:=verify.below(d,n)
+        _w:=write_file(file,get(p,1))
+        q:=lyn(["compact",file])
+        /// as lyn --fmt writes it: `> S` is >S
+        bad=bad+same(n,heads(get(lyn(["--fmt",sys.below(std,n)]),1)),heads(get(q,1)))
+      }
+    }
+  }
+  print(str_join(["kits in the easy form: ",str_int(bad)," wrong"],""))
+  bad=0
+  /// beside the kits in the easy form, so that these are the ones that they import
+  %n~["yaml_xml","unicode","hashes","retry_rate","collect"]{
+    from:=sys.join(root,str_join(["tests/dogfood/",n,".lyn"],""))
+    ?file_exists(from){
+      text:=read_file(from)
+      file:=verify.below(d,str_concat(n,"_test.lyn"))
+      _w:=write_file(file,text)
+      a:=lyn([from])
+      b:=lyn([file])
+      ?get(a,1)!=get(b,1){
+        bad=bad+1
+        print(str_join([n,": ",str_slice(get(b,1),0,300)],""))
+      }
+    }
+  }
+  ?sys.remove_tree(d)==false{bad=bad+1 print("the temporary folder stayed")}
+  print(str_join(["they work: ",str_int(bad)," wrong"],""))
+}

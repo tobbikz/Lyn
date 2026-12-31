@@ -3611,6 +3611,26 @@ lex_all:
 	movq	%rbp, src_i(%rip)
 	jmp	.L730
 .L739:
+	cmpl	$0, easy_on(%rip)
+	je	.Lln_no
+	cmpb	$'#', 2(%r15,%rbp)		/* //#N, of compact --lines: the next line is the line N of the file */
+	jne	.Lln_no
+	leaq	3(%r15,%rbp), %rdi
+	xorl	%eax, %eax
+.Lln_digit:
+	movzbl	(%rdi), %ecx
+	subl	$'0', %ecx
+	cmpl	$9, %ecx
+	ja	.Lln_end
+	imull	$10, %eax
+	addl	%ecx, %eax
+	incq	%rdi
+	jmp	.Lln_digit
+.Lln_end:
+	decl	%eax
+	movl	%eax, 12(%rsp)
+	movl	%eax, line_no(%rip)
+.Lln_no:
 	movq	src_i(%rip), %rcx
 	cmpq	%r14, %rcx
 	jnb	.L728
@@ -7471,9 +7491,125 @@ compact_only_gate:
 	ret
 
 	.p2align 4
+/* rdi the text of a file > eax 1 when it is in the easy form (docs/EASY.md): its first line of code does not begin with m/ i/ f/ .f/ r/ or e/, as is() of
+ * std/from_easy.lyn says. rdi stays */
+	.globl	easy_is
+	.type	easy_is, @function
+easy_is:
+	movq	%rdi, %r8
+1:	movzbl	(%r8), %ecx
+	incq	%r8
+	testb	%cl, %cl
+	je	.Lei_no
+	cmpb	$32, %cl
+	jbe	1b
+	movzbl	(%r8), %edx
+	cmpb	$'#', %cl
+	jne	2f
+	cmpb	$'!', %dl
+	je	3f
+2:	cmpb	$'/', %cl
+	jne	4f
+	cmpb	$'/', %dl
+	jne	.Lei_yes
+3:	movzbl	(%r8), %ecx
+	testb	%cl, %cl
+	je	.Lei_no
+	incq	%r8
+	cmpb	$10, %cl
+	jne	3b
+	jmp	1b
+4:	cmpb	$'.', %cl
+	jne	5f
+	movl	%edx, %ecx
+	incq	%r8
+	movzbl	(%r8), %edx
+5:	cmpb	$'/', %dl
+	jne	.Lei_yes
+	leaq	ei_marks(%rip), %rsi
+6:	movzbl	(%rsi), %edx
+	incq	%rsi
+	cmpb	%cl, %dl
+	je	.Lei_no
+	testb	%dl, %dl
+	jne	6b
+.Lei_yes:
+	movl	$1, %eax
+	ret
+.Lei_no:
+	xorl	%eax, %eax
+	ret
+	.size	easy_is, .-easy_is
+/* rdi the text of a file > rax the same, or, when it is easy, the compact one, which tools/cmd/compact.lyn makes of it. A mistake was told there already */
+	.type	easy_in, @function
+easy_in:
+	movl	$0, easy_on(%rip)
+	call	easy_is
+	testl	%eax, %eax
+	jne	.Lei_easy
+	movq	%rdi, %rax
+	ret
+.Lei_easy:
+	pushq	%rbx
+	subq	$32, %rsp
+	movq	%rdi, %rbx
+	leaq	ei_tool(%rip), %rax
+	movq	%rax, (%rsp)
+	leaq	ei_how(%rip), %rax
+	movq	%rax, 8(%rsp)
+	movq	cur_src_path(%rip), %rax
+	movq	%rax, 16(%rsp)
+	movq	$0, 24(%rsp)
+	call	tx_mem
+	movq	%rbx, %rsi
+	movl	%eax, %ebx
+	movl	%eax, %edi
+	call	tx_feed
+	movq	%rsp, %rdi
+	movl	%ebx, %esi
+	movl	$-1, %edx
+	call	tx_run
+	testq	%rax, %rax
+	je	7f
+	testl	%ecx, %ecx
+	jne	7f
+	movq	%rax, (%rsp)			/* where the texts of the files are: an image has to find it */
+	movq	%rdx, 8(%rsp)
+	leaq	8(%rdx), %rdi
+	call	fe_malloc
+	movq	%rax, %rbx
+	movq	%rax, %rdi
+	movq	(%rsp), %rsi
+	movq	8(%rsp), %rdx
+	incq	%rdx
+	call	memcpy@PLT
+	movq	(%rsp), %rdi
+	call	free@PLT
+	movq	%rbx, %rax
+	movl	$1, easy_on(%rip)
+	addq	$32, %rsp
+	popq	%rbx
+	ret
+7:	movl	$1, %edi
+	call	exit@PLT
+	.size	easy_in, .-easy_in
+	.section	.rodata.str1.1
+ei_marks:
+	.string	"mifre"
+ei_tool:
+	.string	"\001tools/cmd/compact.lyn"
+ei_how:
+	.string	"--lines"
+	.local	easy_on
+	.comm	easy_on,4,4
+	.text
+
+	.p2align 4
 	.type	parse_file_buf.isra.0, @function
 parse_file_buf.isra.0:
 	subq	$88, %rsp
+	call	easy_in
+	movq	%rax, %rdi
 	movq	%rdi, src(%rip)
 	cmpw	$0x2123, (%rdi)			/* "#!", the line that makes a file a program, */
 	jne	.Lno_hashbang

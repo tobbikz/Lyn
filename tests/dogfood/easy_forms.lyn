@@ -1,0 +1,114 @@
+// expect: forms: 14 programs, 0 wrong
+// expect: mistakes: 18, 0 wrong
+// expect: files: 0 wrong
+// limit: 60
+// #1140: nobody could write a program with if, for, struct and "age {n}". Each program here is in the easy form, runs from its text and as --aot made it, and
+// each mistake is said with the line of the file that has it. lyn easy leaves an easy file as it is, lyn --fmt too, and a module of one form serves one of the other.
+m/easy_forms
+i/proc
+i/sys
+i/verify
+
+f/run(a:L[S])>L/io,fs,ffi{^proc.run(add([sys.full("/proc/self/exe")],a),[],"",20000)}
+f/add(xs:L[S],ys:L[S])>L[S]{
+  %y~ys{xs=push(xs,y)}
+  ^xs
+}
+f/forms(d:S)>I/io,fs,ffi{
+  bad:=0
+  xs:=[
+    ["names","x = 1\nx += 2\nx++\nprint(x)\nx = x * 2 - 1\nprint(x)\n","4\n7"],
+    ["texts","n = 3\nname = \"Ana\"\nprint(\"{name} has {n} \\{x}\")\nprint(\"a\" + n + true)\nprint(\"sum {1 + 2 * 3}\", 1.5, [1, 2])\n","Ana has 3 {x}\na3true\nsum 7 1.5 [1,2]"],
+    ["blocks","n = 5\nif (n > 9)\n{\n    print(\"big\")\n}\nelse if n > 3 { print(\"some\") } else { print(\"small\") }\nwhile n > 0 { n -= 2; if n == 1 { break } }\nprint(n)\nfor i in 0..3 { if i == 1 { continue }\n print(i) }\n","some\n1\n0\n2"],
+    ["lists","xs = [5, 6]\nxs += [7, 8]\nxs[1] += 100\nprint(xs, len(xs), xs[3])\ngrid = [[1, 2], [3, 4]]\ngrid[1][0] = 9\nprint(grid)\nys = []\nys += xs\nprint(len(ys))\n","[5,106,7,8] 4 8\n[[1, 2], [9, 4]]\n4"],
+    ["maps","ages = {\"Ana\": 30}\nages[\"Bob\"] = 25\nages[\"Bob\"] += 1\nfor who in ages { print(who, ages[who]) }\nage = ages[\"Zoe\"]\nif age == none { print(\"nobody\") } else { print(age + 1) }\nif ages[\"Ana\"] != none { print(\"Ana is there\") }\n","Ana 30\nBob 26\nnobody\nAna is there"],
+    ["records","struct P { x, y }\nstruct Box { P at, list<int> xs }\nb = Box(P(1, 2), [1])\nb.at.x = 5\nb.xs[0] = 7\nc = Box(at: P(y: 1, x: 2), xs: [])\nprint(b.at.x, b.at.y, b.xs, c.at.x)\n","5 2 [7] 2"],
+    ["cases","enum E { Dot, Pt(int, string) }\nfn say(e) {\n    switch e {\n        case Dot { return \"dot\" }\n        case Pt(n, s) { return \"{s}{n}\" }\n    }\n}\nprint(say(Dot), say(Pt(3, \"p\")))\nswitch 4 { case 1 { print(\"one\") } default { print(\"other\") } }\n","dot p3\nother"],
+    ["two types","fn same(v) { return v }\nfn first<T>(list<T> xs) { return xs[0] }\nprint(same(1), same(\"a\"), same([1]))\nprint(first([\"b\"]), first([2]))\n","1 a [1]\nb 2"],
+    ["options","fn find(xs, x) {\n    for i in 0..len(xs) { if xs[i] == x { return i } }\n    return none\n}\ni = find([\"a\", \"b\"], \"b\")\nif i != none { print(\"at {i}\") }\nprint(or_else(find([\"a\"], \"z\"), -1))\nfn twice(s) {\n    n = try sys.int(s)\n    return n * 2\n}\nprint(twice(\"21\"), twice(\"x\"))\n","at 1\n-1\n42 null"],
+    ["closures","fn apply(f, v) { return f(v) }\nk = 10\nprint(apply((x) => x + k, 1), apply(x => x * 2, 4))\nfn inside(n) {\n    fn row(j) { return j * n }\n    return row(3)\n}\nprint(inside(5))\n","11 8\n15"],
+    ["heads","int cap(int n) requires n >= 0 ensures ret <= 9 {\n    if n > 9 { return 9 }\n    return n\n}\nfn calc(int n) pure { return n % 4 }\nvoid say(string s) uses io {\n    if s == \"\" { return }\n    print(s)\n}\nprint(cap(50), calc(-7))\nsay(\"\")\nsay(\"x\")\n","9 -3\nx"],
+    ["words","fn `in`(n) { return n + 1 }\n`case` = `in`(1)\nprint(`case`)\n","2"],
+    ["its own name","fn half(n) { return n / 2 }\nprint(form.half(8))\n","4"],
+    ["module","m = 7\nprint(m / 2, (m - 1) / 2)\nprint(upper(\"a\"), split(\"a b\", \" \"))\n","3 3\nA [\"a\",\"b\"]"]
+  ]
+  %x~xs{
+    file:=verify.below(d,"form.lyn")
+    _w:=write_file(file,get(x,1))
+    p:=run([file])
+    ?get(p,0)!="0" or str_trim(get(p,1))!=get(x,2){
+      bad=bad+1
+      print(str_join([get(x,0),": <",str_trim(get(p,1)),"> and not <",get(x,2),">"],""))
+    }
+    bin:=sys.join(d,"form")
+    _p:=run(["--aot",file,"-o",bin])
+    q:=proc.run([bin],[],"",20000)
+    ?str_trim(get(q,1))!=get(x,2){
+      bad=bad+1
+      print(str_join([get(x,0),", --aot: <",str_trim(get(q,1)),"> and not <",get(x,2),">"],""))
+    }
+  }
+  print(str_join(["forms: ",str_int(len(xs))," programs, ",str_int(bad)," wrong"],""))
+  ^bad
+}
+f/mistakes(d:S)>I/io,fs,ffi{
+  bad:=0
+  xs:=[
+    ["x = 1\nif x > 0 { print(x)\n","line 3, column 1: `}` has to be here, for the `{` of line 2"],
+    ["x = 5 5\n","line 1, column 7: a statement ends with its line"],
+    ["\nx = (1 + 2\nprint(x)\n","line 3, column 1: `)` has to be here, for the `(` of column 5"],
+    ["fn f(a) { return a }\n","line 1, column 6: the type of `a` is not known"],
+    ["print(\"a)\n","line 1, column 7: this text has no \" at its end"],
+    ["print(\"n {}\")\n","line 1, column 10: a value has to be between `{` and `}`"],
+    ["fn f(a) { return a + 1 }\n\nprint(f(1, 2))\n","line 3, column 7: `f` takes 1 values, and here it gets 2"],
+    ["struct P { x }\np = P(1)\nprint(p.z)\n","line 3, column 9: `P` has no field `z`"],
+    ["fn f() pure { print(1) }\nf()\n","line 1, column 4: `f` is pure, and it needs `io`"],
+    ["fn load(p) uses net { return read_file(p) }\nprint(load(\"a\"))\n","`load` needs the effect `fs`"],
+    ["print(len(\"a\", 2))\n","line 1, column 7: `len` takes 1 value"],
+    ["import nothere\n","line 1, column 8: there is no module `nothere`"],
+    ["print(sys.nothere(1))\n","line 1, column 11: there is no public function `nothere` in sys"],
+    ["print(1)\nfn main() { print(2) }\n","this file has a function `main`"],
+    ["for i in 5 { print(i) }\n","line 1, column 10: `for` goes over a list, a map or a..b"],
+    ["x = \"a\" * 2\n","line 1, column 9: `*` is for numbers, and here there is a string"],
+    ["// one\nx = 1\n\nint f(int a) { return a }\nprint(f(\"s\"))\n","e.lyn:5"],
+    ["xs = [1]\nfor i in 0..2 {\n    // two\n    print(xs[i])\n}\n","e.lyn:4"]
+  ]
+  %x~xs{
+    file:=verify.below(d,"e.lyn")
+    _w:=write_file(file,get(x,0))
+    p:=run([file])
+    ?get(p,0)=="0" or str_contains(get(p,1),get(x,1))==false{
+      bad=bad+1
+      print(str_join(["<",str_trim(get(p,1)),"> and not <",get(x,1),">"],""))
+    }
+  }
+  print(str_join(["mistakes: ",str_int(len(xs)),", ",str_int(bad)," wrong"],""))
+  ^bad
+}
+f/files(d:S)>I/io,fs,ffi{
+  bad:=0
+  shapes:=verify.below(d,"shapes.lyn")
+  text:="struct Box { int w, int h }\nenum Kind { Big, Small(int) }\npublic Kind kind(Box b) {\n    if b.w * b.h > 9 { return Big }\n    return Small(b.w)\n}\n"
+  _w:=write_file(shapes,text)
+  compact:=verify.below(d,"compact.lyn")
+  _w=write_file(compact,"m/compact\ni/shapes\n.f/four()>I{^4}\nf/main()>U/io{#shapes.kind(Box{w:2 h:3}){Small(n)>{print(n)} Big>{print(\"big\")}}}\n")
+  ?str_trim(get(run([compact]),1))!="2"{bad=bad+1 print("compact imports easy")}
+  easy:=verify.below(d,"easy.lyn")
+  _w=write_file(easy,"import compact\nswitch shapes.kind(Box(5, compact.four())) { case Big { print(\"big\") } case Small(n) { print(n) } }\n")
+  ?str_trim(get(run([easy]),1))!="big"{bad=bad+1 print(str_concat("easy imports both: ",get(run([easy]),1)))}
+  ?get(run(["easy",shapes]),1)!=text{bad=bad+1 print("lyn easy changed an easy file")}
+  ?get(run(["compact",compact]),1)!=read_file(compact){bad=bad+1 print("lyn compact changed a compact file")}
+  ?get(run(["--fmt",shapes]),1)!=text{bad=bad+1 print("lyn --fmt changed an easy file")}
+  _p:=run(["--fmt",d])
+  ?read_file(shapes)!=text{bad=bad+1 print("lyn --fmt of a folder changed an easy file")}
+  c:=get(run(["--check",shapes]),1)
+  ?str_contains(c,"check ok")==false{bad=bad+1 print(str_concat("--check: ",c))}
+  print(str_join(["files: ",str_int(bad)," wrong"],""))
+  ^bad
+}
+f/main()>U/io,fs,ffi{
+  d:=sys.own_tmp(str_concat("lyn_easy_forms_",str_int(sys.pid())))
+  bad:=forms(d)+mistakes(d)+files(d)
+  ?sys.remove_tree(d)==false{print("the temporary folder stayed")}
+  ?bad>0{exit(1)}
+}

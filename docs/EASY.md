@@ -1,6 +1,14 @@
-# Easy syntax: design
+# Easy syntax
 
-**This is a design. Lyn does not read the easy syntax yet.** The owner approved it on 2026-12-30 for [#1140](https://github.com/tobbikz/Lyn/issues/1140). The compact form of [SYNTAX.md](SYNTAX.md) is the only one the compiler reads today.
+Lyn reads two forms of the same language: this one, for people, and the compact one of [SYNTAX.md](SYNTAX.md). The owner approved the design on 2026-12-30 for [#1140](https://github.com/tobbikz/Lyn/issues/1140).
+
+```sh
+lyn app.lyn              # runs it, in either form
+lyn --check app.lyn      # types and effects, in either form
+lyn --aot app.lyn -o app # one binary, from either form
+lyn easy old.lyn         # prints a compact file in the easy form
+lyn compact app.lyn      # prints an easy file in the compact form
+```
 
 The easy syntax looks like C++ with less to write: braces, `//`, `if`, `while`, `return`, `switch`, `struct` and `enum`, and no semicolons, no required types and no required `main`.
 
@@ -13,13 +21,14 @@ flowchart LR
   C --> K["--check, lyn FILE, --aot"]
 ```
 
-- A translator written in Lyn turns the easy form into the compact form. The checker, the code generator and the optimizer stay as they are. The compiler gets only the hook that calls the translator.
+- A translator written in Lyn (`std/from_easy.lyn`, and `std/to_easy.lyn` for the way back) turns the easy form into the compact form. The checker, the code generator and the optimizer stay as they are. The compiler gets only the hook that calls the translator.
 - The file on disk keeps the form its author wrote. Both forms use `.lyn`.
 - A file is compact when its first line of code starts with `m/`, `i/`, `f/`, `.f/`, `r/` or `e/`. Any other file is easy. One file has one form.
 - `lyn FILE`, `lyn --check FILE` and `lyn --aot FILE` take either form. A module in one form can import a module in the other.
 - `lyn easy FILE` prints the easy form and `lyn compact FILE` prints the compact form.
 - The two forms mean the same program. The translator adds nothing that the compact form cannot say.
-- An error names the line and column of the file its author wrote, and uses the words of that form.
+- An error names the line of the file its author wrote. What the translator finds says the column too, in the words of the easy form; what `--check` finds after it says types by their compact names, such as `I`.
+- `lyn --fmt` leaves a file in the easy form as it is.
 
 ## A first program
 
@@ -188,8 +197,8 @@ HOME
 
 ## What the translator fills in
 
-- **Types.** It finds them from the values, the uses and the calls in the program. A function called with two different types is written once for each. When it cannot find a type, as in a `public fn` that nothing calls, it asks for that type and names the parameter.
-- **Effects.** It adds `/io`, `/fs`, `/net` and the others as `lyn fix` does. `fn load() uses fs { ... }` allows only those named, and `fn calc() pure { ... }` allows none. `/ffi` is always written by hand.
+- **Types.** It finds them from the values, the uses and the calls in the program. A function called with two different types is written once for each. `fn first<T>(list<T> xs)` says it by hand. When it cannot find a type, as in a `public fn` that nothing calls, it asks for that type and names the parameter.
+- **Effects.** It adds `/io`, `/fs`, `/net` and the others as `lyn fix` does. `fn load() uses fs { ... }` allows only those named, and `fn calc() pure { ... }` allows none.
 - **Imports.** `sys.base(...)` imports `sys` when `sys` is a module and no variable has that name.
 - **`main`.** Statements outside of functions become `main`. A file has those or its own `main`, never both.
 
@@ -202,13 +211,13 @@ HOME
 | `xs += [4]` | `xs=push(xs,4)`, one `push` for each item |
 | `m = {"a": 1}` | `m:=map_set(map_new(),"a",1)` |
 | `m["a"]`, `m["a"] = 2` | `map_get(m,"a")`, `m=map_set(m,"a",2)` |
-| `a % b` | the remainder of #1202 |
-| `p.x = 5` | the field change of #780 |
+| `a % b` | `a-a/b*b` |
+| `p.x = 5` | `p=P{x:5 y:p.y}`, the record made again |
 | `"age {n}"`, `"age " + n` | the pieces joined, each made text |
 | `print("total", n)` | one `print`, a space between the pieces |
 | `upper(s)` `lower(s)` `split(s, ",")` `trim(s)` | `str_upper` `str_lower` `str_split` `str_trim` |
 
-Every compact name still works. A function of the program with the same name as a short form wins. `\{` is a brace inside a text.
+Every compact name still works. A function of the program with the same name as a short form wins. `\{` is a brace inside a text. In a text, a list or a map is written as JSON.
 
 ## What stays as in Lyn
 
@@ -219,9 +228,16 @@ Every compact name still works. A function of the program with the same name as 
 
 ## Going back and forth
 
-- Compact to easy writes the types and effects that the file has, so that easy to compact gives the same program again.
+- Compact to easy writes the types that the file has. It writes the effects only of a function whose effects are not the ones it needs.
 - A compact name that is a word of the easy form, such as `in` or `case`, is written between backticks: `` `in` ``.
+- `[1, 2.5]` is a `list<float>`, so its first value is a decimal. A list with other types too keeps each value as it is written.
 - A last expression that is the result of a function is written with `return`.
+
+## Limits
+
+- A module in the easy form that imports itself by way of others is an error, which says to write one of them in the compact form.
+- `lyn fix`, `lyn lint` and the other commands that read the text of a program look for the compact form. They do not say much of an easy file.
+- A function inside another reads the variables outside of it, and cannot change them.
 
 ## Before the language settles
 
@@ -233,16 +249,11 @@ The owner wants no more structural changes to the language after a short list. T
 - [#1119](https://github.com/tobbikz/Lyn/issues/1119): `"0"==0` is no longer true. This is the only one that breaks existing code.
 - One built-in that turns any value into the text `print` shows. Today `str_int` takes whole numbers and `str_float` takes decimals.
 
-Text interpolation ([#776](https://github.com/tobbikz/Lyn/issues/776)) is done by the translator. After the list, code that works keeps working, and fixes and library functions go on ([#954](https://github.com/tobbikz/Lyn/issues/954)).
+After the list, code that works keeps working, and fixes and library functions go on ([#954](https://github.com/tobbikz/Lyn/issues/954)).
 
-## Order of work
+## How it is checked
 
-1. The translator for programs with written types, both directions, and errors on the right line.
-2. The short forms, `none`, and automatic effects and imports.
-3. Types found by the translator.
-
-## How it will be checked
-
-- Each `.lyn` file of the repository goes to the easy form and back, and gives the same program.
-- Each example of [SYNTAX.md](SYNTAX.md) prints the same in both forms.
-- `tests/dogfood/easy_syntax.lyn` runs the compact programs of this page today.
+- `tests/dogfood/easy_syntax.lyn` runs the programs of this page in both forms, and each example of [SYNTAX.md](SYNTAX.md) after `lyn easy`: they print the same.
+- `tests/dogfood/easy_forms.lyn` runs programs with every form, and the mistakes with their line and column.
+- `tests/dogfood/easy_library.lyn` writes every kit of `std/` in the easy form and back, and compares the heads of its functions.
+- `tests/dogfood/easy_builtins.lyn` compares the types that the translator knows of the built-in functions with those of `--check`.
