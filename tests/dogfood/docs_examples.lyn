@@ -31,5 +31,6 @@ f/main()>U/io,fs{
     exit(1)
   }
   print("bad: 0")
+  %l~str_split(out,"\n"){?str_contains(l,": not looked at, "){print(str_concat("qa-note: ",str_trim(l)))}}
   print("bare numbers are listed and do not fail qa")
 }

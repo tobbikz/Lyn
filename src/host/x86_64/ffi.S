@@ -592,7 +592,7 @@ h_str_hex:
 	call	sp_argi
 	movq	%rax, (%rsp)
 	movq	%rbx, %rdi
-	call	strlen@PLT
+	call	tlen				/* as str_packed (#552) */
 	movq	(%rsp), %rcx
 	movq	$-1, %rdi
 	leaq	-1(%rcx), %rdx			/* 1..15 digits inside the string */

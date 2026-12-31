@@ -160,6 +160,7 @@ f/main()>U/io,fs{
   r:=sys.mkdir(dir)
   x:=write_file(sys.join(dir,"ask.lyn"),child())
   made:=sys.join(dir,"made")
+  ?missing(ask(dir,"sql","select 1",[])){print("qa-note: sql_eval not looked at, this computer has no sqlite3")}
   r=show("orders",orders(dir,made))
   r=show("answers",answers(dir))
   r=show("walls",walls(dir,made))

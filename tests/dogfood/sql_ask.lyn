@@ -124,7 +124,10 @@ f/server(made:S)>I/io,fs{
 f/main()>U/io,fs{
   made:=sys.join(sys.own_tmp("lyn_test_ask"),str_concat("made",str_int(sys.pid())))
   r:=ask("sql_ask","select ? a","1",[])
-  ?str_contains(get(r,1),"sqlite3 is not in PATH")==true{print("values: ok")}:{r2:=show("values",sqlite(made))}
+  ?str_contains(get(r,1),"sqlite3 is not in PATH")==true{
+    print("values: ok")
+    print("qa-note: sql_ask not looked at, this computer has no sqlite3")
+  }:{r2:=show("values",sqlite(made))}
   b:=show("refused",refused())
   b=show("sent",sent())
   b=show("server",server(made))

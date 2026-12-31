@@ -341,7 +341,7 @@ f/main()>U/io,fs,net{
     a=lite(file)
     b=whole(file)
     c=ends(file)
-  }
+  }:{print("qa-note: std/db.lyn with sqlite not looked at, this computer has no sqlite3")}
   say("sqlite",a)
   say("sqlite, everything or nothing",b)
   say("sqlite, when it ends",c)

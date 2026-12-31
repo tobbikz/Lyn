@@ -56,7 +56,7 @@ lyn qa -k 553 -t 5 -j 2 tests    # filter by path text, seconds per run, jobs
 lyn qa --changed std/font.lyn    # tests a change of that file can break: lyn affected, then those tests
 lyn qa --mostly 5/4 PATH         # each test 5 times; say how many were right; at least 4
 lyn qa --failed --slowest --repeat 2 --json   # last failures, the ten slowest, each test N times, JSON. N>1: a test that changes is unstable, never passed
-`lyn qa` keeps a pass under `target/qa-seen` and reuses it when the test, the other `.lyn` files beside it, the binary, `std`, `src`, `tools`, `docs`, `examples`, `README.md`, `CONTRIBUTING.md`, `AGENTS.md`, `LICENSE`, `LYN_SEED`, `LYN_GC_STRESS`, `LYN_OPT` and `LYN_MEMO` are the same. `--json`, `--repeat` and `--mostly` run again. A test that prints `qa-note:` runs again, so the note is still said. On `main` at `14c19f1`, before the kept pass, `lyn qa` took 69922 ms and 86795 ms, and 81525 ms after one extra line in `tests/language/twos.lyn`. `lyn --check` of a one-line example, seven alternating runs, median 12548 us on `main` and 12008 us here. After the kept pass, `lyn qa` took 93318 ms, then 83 ms with 423 reused, and 463 ms with 328 reused after one extra line in `tests/language/twos.lyn`. That folder has 95 tests, and the other 328 stayed reused. A change of `README.md` runs `tests/dogfood/docs_examples.lyn` again.
+`lyn qa` keeps a pass under `target/qa-seen` and reuses it when the test, the other `.lyn` files beside it, the binary, `std`, `src`, `tools`, `docs`, `examples`, `README.md`, `CONTRIBUTING.md`, `AGENTS.md`, `LICENSE`, `PATH` and each `LYN_NAME=VALUE` of the environment are the same. `--json`, `--repeat` and `--mostly` run again. A test that prints `qa-note:` runs again, so the note is still said. On `main` at `14c19f1`, before the kept pass, `lyn qa` took 69922 ms and 86795 ms, and 81525 ms after one extra line in `tests/language/twos.lyn`. `lyn --check` of a one-line example, seven alternating runs, median 12548 us on `main` and 12008 us here. After the kept pass, `lyn qa` took 93318 ms, then 83 ms with 423 reused, and 463 ms with 328 reused after one extra line in `tests/language/twos.lyn`. That folder has 95 tests, and the other 328 stayed reused. A change of `README.md` runs `tests/dogfood/docs_examples.lyn` again.
 lyn report [--save FILE] PROGRAM # version, system, error and a small program with the same error. Nothing is sent (docs/REPORT.md)
 lyn api [--save] FILE            # save the public heads as FILE.api; lyn --check compares them when that file is there (docs/API.md)
 lyn mutate std/font.lyn          # change one operator or condition; name each change no test caught
@@ -80,7 +80,7 @@ It takes half a second and needs a Lyn that runs, of any version since 2026-12-2
 | `lyn FILE [ARG...]`, `lyn --eval FILE` | each function becomes x86-64 machine code inside the process at its first call (`src/host/x86_64/jit.S`). No file on disk |
 | `lyn --aot FILE -o OUT`, `lyn --alone FILE OUT` | one file with this binary and the program, its machine code included. It takes its own arguments and does not need `lyn`: what `http_get`, `html_eval`, `css_eval` and `std/gui.lyn` start is inside too, when it is used (`html_eval` 0.2 MB, `http_get` 10). `E331` is a program that was asked to be Lyn, and is not |
 
-There is no interpreter. What cannot become machine code is an error. `lyn debug`, `lyn prof` and `lyn cover` run the same machine code; while they do, the
+There is no interpreter. What cannot become machine code is an error, and there is one: `E518`, a function with more than 2000 variables or without room for its code. It names the function. `lyn debug`, `lyn prof` and `lyn cover` run the same machine code; while they do, the
 functions of only numbers use the usual form, so that every value can be seen.
 
 A function of a module goes before one of the language with the same name, any of them, `print` too, but only in that module: the others go on with the one of the language,
@@ -266,6 +266,9 @@ f/main()>U/io{
 `lyn qa` ends with 0 when all passed, 1 when some failed, 2 when it could not begin, and 3 when none failed and some could not be checked. That last one is
 only on Windows, where something from outside may take away a file that a test has just made, or not let it start (#961): `COULD NOT BE CHECKED` says which
 one, and the last line how many. They are neither passed nor failed. A test that makes a program uses `std/qamade.lyn`, so that all of them say it in the same way.
+
+A test that needs a program that is not here, as `sqlite3`, does not fail for it: it passes, and says in a `qa-note: ` what was not looked at. `lyn examples` does the same with a program
+of a page. A part that needs a server is asked for: `LYN_TEST_PG`, `LYN_TEST_DB`.
 
 A line of a test that begins with `qa-note: ` is not looked at: when the test passes, `lyn qa` says it after its last line. `check_each_rule.lyn` says so how many
 messages the checker has and how many have no program that shows them. That test fails with more than 0, so a new rule comes with its program.
