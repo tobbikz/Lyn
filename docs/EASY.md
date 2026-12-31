@@ -219,6 +219,268 @@ HOME
 
 Every compact name still works. A function of the program with the same name as a short form wins. `\{` is a brace inside a text. In a text, a list or a map is written as JSON.
 
+## Migrating a compact file by hand
+
+This section is a translation recipe for reading a compact `.lyn` file and writing the same program in the easy form. The easy form means the same program; Lyn translates it to the compact form before checking and running it.
+
+You can ask `lyn easy old.lyn` for a first draft and then clean it by hand, or write the easy file directly. The examples below start from the compact form because that is the form most of the repository is written in.
+
+### A lambda, line by line
+
+The compact program:
+
+```text
+m/a
+i/q
+f/main()>U/io{
+  g:=|x|x+1
+  print(g(1))
+}
+```
+
+maps line by line as follows:
+
+| Compact | Easy | What it means |
+|---|---|---|
+| `m/a` | `module a` | The module name. The `module` line may be omitted when the file is named `a.lyn`. |
+| `i/q` | `import q` | Import `q.lyn` from `std/` or from the folder beside the file. `i/sys` is `import sys`, not `import q`. If `q.lyn` does not exist, Lyn says `there is no module q`. |
+| `f/main()>U/io{` | statements at the top level, or `fn main() {` | `U` means no return value; `/io` allows the `io` effect. Effects are inferred in the easy form, or you can write `fn main() uses io {`. Choose either top-level statements or `fn main()`, never both. |
+| `g:=|x|x+1` | `g = (x) => x + 1` | `:=` makes `g`; `|x|` is the head of a function and its body is `x+1`. A nested `fn g(x) { return x + 1 }` does the same. |
+| `print(g(1))` | `print(g(1))` | Calling `g` with `1` and printing it is the same in both forms. |
+| `}` | `}` or nothing | Close `fn main`, or remove it when you used top-level statements. |
+
+The same program with `main` implicit:
+
+```easy
+module a
+
+g = (x) => x + 1
+print(g(1))
+```
+
+```lyn
+m/a
+f/main()>U/io{
+  g:=|x|x+1
+  print(g(1))
+}
+```
+```text
+2
+```
+
+With `fn main` explicit it is:
+
+```text
+module a
+
+fn main() {
+    g = (x) => x + 1
+    print(g(1))
+}
+```
+
+Both run and print `2`. `import q` is omitted from the runnable pair because `q.lyn` is not in this repository; if your file has `i/q`, keep `import q` in your easy file.
+
+### Why the first attempt fails
+
+- `import sys` is the translation of `i/sys`, not of `i/q`. Use the same module name that appears after `i/`.
+- `m/a` becomes `module a`; `module app` is for `m/app` (or a file named `app.lyn`).
+- `fn main() { g }` is incomplete. `g` by itself is not a statement. The lambda line must become `g = (x) => x + 1`, and the call `print(g(1))` must be inside the same block.
+- A file cannot have both top-level statements and its own `fn main`.
+- `>U/io` is not written that way in easy. `U` becomes no return type, and `/io` is either inferred or written as `fn main() uses io { ... }`.
+
+### The six steps
+
+#### 1. Headers, types and imports
+
+Put the module, imports, structs and enums at the top:
+
+| Compact | Easy |
+|---|---|
+| `m/a` | `module a` (optional in `a.lyn`) |
+| `i/sys` | `import sys` |
+| `i/q` | `import q` (`q.lyn` has to exist) |
+| `r/User{name:S age:I}` | `struct User { string name, int age }` or, with the types left to the translator, `struct User { name, age }` |
+| `e/Shape{Dot Circle(I)}` | `enum Shape { Dot, Circle(int) }` |
+| `.f/hello()` | `public fn hello()` |
+| `// note`, `/// doc` | unchanged |
+
+The type names are in [Every form](#every-form) above: `I` is `int`, `S` is `string`, `B` is `bool`, `F` is `float`, `L[T]` is `list<T>`, `M[K,V]` is `map<K, V>`, `Option[T]` is `Option<T>` and `Result[T,E]` is `Result<T, E>`.
+
+#### 2. Function signatures
+
+| Compact | Easy |
+|---|---|
+| `f/add(a:I,b:I)>I{^a+b}` | `fn add(a, b) { return a + b }` |
+| the same with types written out | `int add(int a, int b) { return a + b }` |
+| `f/load(path:S)>S/io,fs{...}` | `fn load(path) uses io, fs { ... }` |
+| `f/calc(x:I)>I@pre{x>0}@post{ret>0}@fuel{9}{^x+1}` | `fn calc(x) requires x > 0 ensures ret > 0 fuel 9 { return x + 1 }` (the guards go before `{`) |
+| `f/main()>U/io{...}` | top-level statements or `fn main() { ... }` |
+| `.f/name(...)` | `public fn name(...)` |
+
+`uses` lists the effects a function may use; `pure` allows none. When `uses` is omitted, the translator fills in the effects that the body and its calls need. This is why an easy function can have no `uses` line even when the compact form has `/io,fs`, and why one easy function can show `uses io, fs` while another does not.
+
+#### 3. Statements
+
+| Compact | Easy |
+|---|---|
+| `x:=1`, then `x=2` | `x = 1`, then `x = 2` |
+| `?c{a}` | `if c { a }` |
+| `?c{a}:{b}` | `if c { a } else { b }` |
+| `?c{a}:{?d{b}:{e}}` | `if c { a } else if d { b } else { e }` |
+| `@c{...}` | `while c { ... }` |
+| `%x~xs{...}` | `for x in xs { ... }` |
+| `%i~range(0,9){...}` | `for i in 0..9 { ... }` (the end is excluded) |
+| `#e{Ok(v)>{...} _>{...}}` | `switch e { case Ok(v) { ... } default { ... } }` |
+| `^x` | `return x` |
+| `^` | `return` |
+| `v:=f()?` | `v = try f()` |
+| `x=x+1` | `x += 1` (or `x++`) |
+
+The first `x = ...` in a function makes the variable; a later `x = ...` changes it. Use `let x = ...` only when you need to make a second variable with the same name. Braces are required around `if`, `while`, `for` and `switch`; parentheses around their condition are optional. `switch` needs no `break`, and it must cover every case or have a `default`.
+
+#### 4. Expressions and short forms
+
+| Compact | Easy |
+|---|---|
+| `get(xs,0)` | `xs[0]` |
+| `list_set(xs,0,5)` | `xs[0] = 5` |
+| `push(xs,4)` | `xs += [4]` |
+| `map_new()` plus `map_set` | `m = {"a": 1}` |
+| `map_get(m,"a")` | `m["a"]` |
+| `map_set(m,"a",2)` | `m["a"] = 2` |
+| `a-a/b*b` | `a % b` |
+| `^str_concat("hi",name)` | `return "hi" + name` or `return "hi {name}"` |
+| `str_join([...],"")` | `"..."` with `{...}` pieces, or `+` |
+| `str_len(s)`, `str_contains(s,t)` | `len(s)`, `contains(s, t)` |
+| `str_upper`, `str_lower`, `str_split`, `str_trim`, `str_join`, `str_replace` | `upper`, `lower`, `split`, `trim`, `join`, `replace` |
+| `str_find`, `str_slice`, `str_int`, `sys.there` | the same names |
+
+Every compact name still works, so `str_contains(s, t)` and `contains(s, t)` mean the same thing. The short names above are aliases the easy form knows. `len` works on strings, lists and maps. `str_find`, `str_slice`, `str_int`, `str_float`, `str_concat` and the `sys.*` calls keep their compact names unless the table above names a short form.
+
+`g:=|x|x+1` becomes `g = (x) => x + 1`. A block body is `(x) => { return x + 1 }`, and a nested function is `fn g(x) { return x + 1 }`. A function inside another can read variables outside it, but it cannot change them; a list or map change gives that variable a new value and other variables keep the old one.
+
+For maps and options:
+
+- `m["a"]` means `map_get(m, "a")`, which gives an `Option`. Use `or_else(m["a"], 0)` when you want a plain value.
+- `none` is `None`. Where an `Option` is expected, a plain value becomes `Some(value)`. Inside `if u != none { ... }`, `u` is the value it holds.
+- `try f()` runs `f()` and gives its value when it is `Ok`; when it is `Err`, it returns that error from the current function.
+
+Watch out for text: `print("total", n)` prints one space between the pieces, while compact `str_join(["total",str_int(n)],"")` puts no space. Use `print("total{n}")` or `print("total" + n)` when you need no space. In a text, write `\{` for a literal brace, and `{expr}` for an inserted value.
+
+#### 5. Check the small surprises
+
+- `7 / 2` is `3`, and `-7 % 2` is `-1`, as in C++.
+- `range(0, 9)` and `0..9` both stop before `9`.
+- `and`, `or` and `not` are words like `&&`, `||` and `!`; both are accepted.
+- Semicolons are not needed at the end of a line; they are needed only between two statements on one line.
+- A line that ends in an operator or a comma continues on the next line, as does a line inside `(` or `[`.
+
+#### 6. Check, run, compare
+
+```sh
+lyn --check app.lyn
+lyn app.lyn
+lyn compact app.lyn   # what the easy file becomes in the compact form
+lyn easy old.lyn      # a first draft of an easy file from a compact one
+```
+
+`lyn --fmt` leaves easy files as they are today, and `lyn lint` and `lyn fix` read the compact form; use `lyn --check` for the easy form.
+
+### A larger migration
+
+This program uses a struct, a list, a `for` loop, a map, `try`, `switch` and `or_else`:
+
+```easy
+module migrate
+
+struct Point { x, y }
+
+fn describe(p) {
+    return "({p.x}, {p.y})"
+}
+
+fn divide(a, b) {
+    if b == 0 { return Err("zero") }
+    return Ok(a / b)
+}
+
+fn check(a, b) {
+    v = try divide(a, b)
+    return Ok(v)
+}
+
+points = [Point(1, 2), Point(3, 4)]
+total = 0
+for p in points {
+    total += p.x
+}
+m = {"total": total}
+print(describe(points[0]))
+print(or_else(m["total"], 0))
+switch check(6, 2) {
+    case Ok(v) { print(v) }
+    case Err(e) { print(e) }
+}
+switch check(6, 0) {
+    case Ok(v) { print(v) }
+    case Err(e) { print(e) }
+}
+```
+
+Its compact form is:
+
+```lyn
+m/migrate
+r/Point{x:I y:I}
+f/describe(p:Point)>S{
+  ^str_join(["(",str_int(p.x),", ",str_int(p.y),")"],"")
+}
+f/divide(a:I,b:I)>Result[I,S]{
+  ?b==0{
+    ^Err("zero")
+  }
+  ^Ok(a/b)
+}
+f/check(a:I,b:I)>Result[I,S]{
+  v:=divide(a,b)?
+  ^Ok(v)
+}
+f/main()>U/io{
+  points:=[Point{x:1 y:2},Point{x:3 y:4}]
+  total:=0
+  %p~points{
+    total=total+p.x
+  }
+  m:=map_set(map_new(),"total",total)
+  print(describe(get(points,0)))
+  print(or_else(map_get(m,"total"),0))
+  #check(6,2){
+    Ok(v)>{
+      print(v)
+    }
+    Err(e)>{
+      print(e)
+    }
+  }
+  #check(6,0){
+    Ok(v)>{
+      print(v)
+    }
+    Err(e)>{
+      print(e)
+    }
+  }
+}
+```
+```text
+(1, 2)
+4
+3
+zero
+```
+
 ## What stays as in Lyn
 
 - `7 / 2` is `3`, and `-7 % 2` is `-1`, as in C++.

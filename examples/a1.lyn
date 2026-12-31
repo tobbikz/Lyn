@@ -1,6 +1,6 @@
-m/a
-i/q
-f/main()>U/io{
- g:=|x|x+1
- print(g(1))
+module a
+
+fn main() {
+    g = (x) => x + 1
+    print(g(1))
 }
