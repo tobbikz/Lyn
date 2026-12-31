@@ -1,26 +1,38 @@
-# Fuzz the parser and the checker (#793)
+# Fuzz: damaged programs (#793, #561)
 
-`lyn fuzz [N]` is written in Lyn. It runs the known cases in `corpus/fuzz`, then damaged programs, with `--check` and with a run. An error is fine. Signal 11 and a hang are not. `N` is how many extra programs to add. A bad `N` ends with `fuzz: N is a number`.
+`lyn fuzz [-s SEED] [N]` takes programs of ours, damages them by chance, and gives each one to `lyn --check`, `lyn --fmt` and, one of each four, `lyn easy`. An error is fine. A signal, an internal error, and a `--check` that does not end are not.
 
-`lyn fuzz 8` printed:
+A program that can touch no file, no network and no other program runs too. When `--check` takes it, its answer has to be the same with `LYN_OPT=0`.
 
-```text
-fuzz ok
+```bash
+lyn fuzz            # 200 programs
+lyn fuzz 20000      # more
+lyn fuzz -s 77 1    # only the program number 77, that is always the same one
 ```
 
-A second run printed `fuzz ok` again. Three runs of `lyn fuzz 8` took 214344, 224823 and 234071 microseconds.
+`lyn fuzz 200` printed:
 
-The corpus cases:
+```text
+fuzz ok: 200 damaged programs, 76 of them run too
+```
 
-| File | What it is |
+It took 2.4 seconds on 2 cores. A damage takes a piece out, writes it twice, cuts the program, puts a letter or a word of the language in it, repeats `(` 3,000 times, changes two pieces of place, or brings a piece of another program. Each program gets from one to four.
+
+One that is wrong is made as short as it can be, and printed with its number. First of all go the ones that were wrong once: they are written in `tools/cmd/fuzz.lyn`.
+
+## What it found
+
+The first 90,000 found this, and all of it is right now:
+
+| What | Before |
 |---|---|
-| `half_fn.lyn` | a function with no name |
-| `fuel_bad.lyn` | `@fuel` that is not one number |
-| `strlen_int.lyn` | `str_len` of an integer |
-| `label_unwrap_int.lyn` | `label_unwrap` of an integer |
-| `mem_acl_int.lyn` | `mem_acl` of an integer |
-| `td_full_int.lyn` | `td_full` of integers |
+| `P{n:nope(1)}`, `nope(1).n`, `nope(1)(2)` | `--check` did not look inside: a function that does not exist, other arguments, and an effect that the head does not say, all passed |
+| `string h = 1` in the easy form | it passed, and `h` was a number |
+| `one(\|\|0)`, `list_map(xs,\|a,b\|a)` | a closure where a number is asked, or that takes 2 values and gets 1, was seen only when it ran |
+| `h = try half(n)`, when `half` cannot give that | in the easy form, `--check` did not end |
 
-On `main` `41dc531` those cases no longer signal 11. `half_fn.lyn` printed `a name has to be here, and there is the end of the file`. `td_full_int.lyn` printed `Ten[5, 5, 5, 5, 5]` and ended with 0. `lyn fuzz` on that `main` printed the usage and ended with 2.
+`tests/dogfood/check_inside.lyn` has them. `tests/dogfood/fuzz_check.lyn` runs `lyn fuzz 400`, and 40 in Windows, where a program takes longer to start.
 
-`tests/dogfood/fuzz_check.lyn` runs `lyn fuzz 8` twice.
+## Functions against a slow one
+
+`tests/dogfood/by_chance.lyn` asks the functions of texts, numbers, lists and maps the same as a simple one that goes letter by letter, with values made by chance. `LYN_TRY=20000 LYN_SEED=1 lyn tests/dogfood/by_chance.lyn` runs more.

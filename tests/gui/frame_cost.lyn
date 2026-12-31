@@ -1,0 +1,39 @@
+// expect: a frame of 60 rows in less than 16 ms: yes
+// expect: one of 600 rows in less than 160 ms: yes
+// limit: 60
+// #561: nothing looked at what a frame costs. #541 was 32 ms for one of 24 KB, and it grows with the square of its length still. Without a screen: the frame is a text.
+m/frame_cost
+i/gui
+i/ui
+
+f/frame(rows:I)>S/io,ffi{
+  f:=""
+  cv:=1
+  f=gui.fill(f,cv,ui.c_bg())
+  f=gui.scroll_begin(f,cv,"side",0,142,240,600,rows*28)
+  %i~range(0,rows){f=ui.row(f,cv,str_concat("row.",str_int(i)),"side",6,146+i*28,228,26,str_concat("table_",str_int(i)),0)}
+  ^gui.scroll_end(f,cv,"side")
+}
+/// the ms of the fastest of 7 times n frames: another program at the same time makes it slower, never faster
+f/best(rows:I,n:I)>I/io,ffi{
+  least:=1000000
+  %k~range(0,7){
+    t:=now_ms()
+    letters:=0
+    %i~range(0,n){letters=letters+str_len(frame(rows))}
+    t=now_ms()-t
+    ?t<least and letters>0{least=t}
+  }
+  ^least
+}
+f/yes(b:B)>S{
+  ?b{^"yes"}
+  ^"no"
+}
+f/main()>U/io,ffi{
+  a:=best(60,100)
+  b:=best(600,100)
+  ?len(args())>0{print(str_join(["100 frames of 60 rows: ",str_int(a)," ms, of 600 rows: ",str_int(b)," ms, a frame of 60 has ",str_int(str_len(frame(60)))," bytes"],""))}
+  print(str_concat("a frame of 60 rows in less than 16 ms: ",yes(a<1600)))
+  print(str_concat("one of 600 rows in less than 160 ms: ",yes(b<16000)))
+}

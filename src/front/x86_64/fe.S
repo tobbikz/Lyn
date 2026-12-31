@@ -2097,12 +2097,44 @@ check_expr:
 	cmpl	$11, %ecx
 	jne	.L336x
 	pushq	%rdi
+	movq	48(%rdi), %rdi			/* f(x).name */
+	call	check_expr
+	movq	(%rsp), %rdi
 	movq	16(%rdi), %rdi
 	call	rec_field_ty
 	popq	%rdi
 	movl	%eax, 4(%rdi)
 	ret
 .L336x:
+	cmpl	$13, %ecx			/* f(x)(y) */
+	je	3f
+	cmpl	$10, %ecx			/* P{n:f(x)} */
+	jne	5f
+3:	pushq	%rbx
+	pushq	%rbp
+	pushq	%r12
+	movq	%rdi, %rbx
+	movq	%rsi, %rbp
+	cmpl	$13, %ecx
+	jne	31f
+	movq	48(%rbx), %rdi
+	call	check_expr
+31:	xorl	%r12d, %r12d
+4:	cmpl	40(%rbx), %r12d
+	jge	41f
+	movq	32(%rbx), %rax
+	movq	(%rax,%r12,8), %rdi
+	movq	%rbp, %rsi
+	call	check_expr
+	incl	%r12d
+	jmp	4b
+41:	movl	$6, 4(%rbx)
+	movl	$6, %eax
+	popq	%r12
+	popq	%rbp
+	popq	%rbx
+	ret
+5:
 	cmpl	$15, %ecx			/* f()?  or_else(f(),g()) */
 	jne	1f
 	pushq	%rdi

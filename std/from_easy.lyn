@@ -1323,6 +1323,8 @@ f/numbers(c:C,a:I,b:I)>B/io,ffi{
 }
 /// is it a type of a function for any type: the T of f<T>(T x)? Nothing else has its name
 f/is_letter(c:C,s:S)>B{^s!="" and map_or(c.recs,s,0)==0 and map_or(c.known,s,0)==0}
+/// it was looked at: when it does not go together the check says so, and to look again would never end
+f/went(ok:B)>B{^true}
 /// what a op b is. false: it is not known yet
 f/operate(c:C,n:I,force:B)>B/io,ffi{
   z:=c.z
@@ -1351,25 +1353,25 @@ f/operate(c:C,n:I,force:B)>B/io,ffi{
     _b:=unify(c,a,b)
     ^true
   }
-  ?o=="+" and (x=="S" or y=="S"){^unify(c,t,con(c,"S"))}
+  ?o=="+" and (x=="S" or y=="S"){^went(unify(c,t,con(c,"S")))}
   ?o=="+" and (x=="L" or y=="L"){
     _b:=unify(c,a,b)
-    ^unify(c,t,a)
+    ^went(unify(c,t,a))
   }
   ?(ka==1 and x!="I" and x!="F") or (kb==1 and y!="I" and y!="F"){
     ?x=="Json" or y=="Json" or x=="B" or y=="B" or is_letter(c,x)==true or is_letter(c,y)==true{
-      ?x=="F" or y=="F"{^unify(c,t,con(c,"F"))}
-      ^unify(c,t,con(c,"I"))
+      ?x=="F" or y=="F"{^went(unify(c,t,con(c,"F")))}
+      ^went(unify(c,t,con(c,"I")))
     }
     bad:=a
     ?ka!=1 or x=="I" or x=="F"{bad=b}
     fail(c,nd(z,n,1),str_join(["`",o,"` is for numbers, and here there is a ",say(c,bad)],""))
   }
-  ?numbers(c,a,b)==true{^unify(c,t,con(c,"F"))}
+  ?numbers(c,a,b)==true{^went(unify(c,t,con(c,"F")))}
   ?(ka==0 or kb==0) and force==false{^false}
   _b:=unify(c,a,b)
   _b:=unify(c,a,ty(z,2,0,0,0))
-  ^unify(c,t,a)
+  ^went(unify(c,t,a))
 }
 f/place(c:C,n:I,force:B)>B/io,ffi{
   z:=c.z
@@ -1383,18 +1385,18 @@ f/place(c:C,n:I,force:B)>B/io,ffi{
   }
   ?s=="L"{
     _i:=flow(c,con(c,"I"),nd(z,n,3))
-    ^unify(c,t,arg(c,a,0))
+    ^went(unify(c,t,arg(c,a,0)))
   }
   ?s=="M"{
     flow(c,arg(c,a,0),nd(z,n,3))
-    ?nd(z,n,8)==2{^unify(c,t,arg(c,a,1))}
-    ^unify(c,t,con1(c,"Option",arg(c,a,1)))
+    ?nd(z,n,8)==2{^went(unify(c,t,arg(c,a,1)))}
+    ^went(unify(c,t,con1(c,"Option",arg(c,a,1))))
   }
   ?s=="S"{
     _i:=flow(c,con(c,"I"),nd(z,n,3))
-    ^unify(c,t,con(c,"S"))
+    ^went(unify(c,t,con(c,"S")))
   }
-  ?s=="Json"{^unify(c,t,a)}
+  ?s=="Json"{^went(unify(c,t,a))}
   ?s!="Json"{fail(c,nd(z,n,1),str_join(["`[ ]` is for a list, a map or a string, and this is a ",say(c,a)],""))}
   ^true
 }
@@ -1427,7 +1429,7 @@ f/field(c:C,n:I,force:B)>B/io,ffi{
   ?rec>0{
     x:=nd(z,rec,2)
     @x>0{
-      ?get(c.t,nd(z,x,1))==f{^unify(c,t,nd(z,x,6))}
+      ?get(c.t,nd(z,x,1))==f{^went(unify(c,t,nd(z,x,6)))}
       x=nd(z,x,7)
     }
     fail(c,tok,str_join(["`",s,"` has no field `",f,"`"],""))
@@ -1448,7 +1450,7 @@ f/tries(c:C,n:I,force:B)>B/io,ffi{
   ?s=="Result"{ok=unify(c,nd(z,n,5),ty(z,1,id(c,"Result"),anew(c),arg(c,a,1)))}
   ?s=="Option"{ok=unify(c,nd(z,n,5),con1(c,"Option",anew(c)))}
   ?ok==false and s!="Json"{fail(c,nd(z,n,1),str_join(["`try` gives back what a ",say(c,a)," brings when it has no value, and this function gives a ",say(c,nd(z,n,5))],""))}
-  ^unify(c,nd(z,n,6),arg(c,a,0))
+  ^went(unify(c,nd(z,n,6),arg(c,a,0)))
 }
 /// the values of a call, on their own
 f/values(c:C,n:I)>I/io,ffi{
@@ -2277,9 +2279,21 @@ f/set(o:W,n:I,v:S)>S/io,ffi{
   }
   ^str_join([ex(o,n),"=",v],"")
 }
+/// `int x = ..`: the compact form has no place for that type, so it is looked at here
+f/declared(c:C,n:I)>I/io,ffi{
+  z:=c.z
+  t:=nd(z,n,5)
+  b:=nd(z,n,3)
+  ?t==0{^0}
+  ?nd(z,b,9)==1{t=arg(c,t,0)}
+  got:=say(c,nd(z,b,6))
+  ?unify(c,t,nd(z,b,6))==true{^0}
+  ^fail(c,tok_of(z,b),str_join(["`",get(c.t,nd(z,nd(z,n,2),1)),"` is `",say(c,t),"`, and here it gets `",got,"`"],""))
+}
 f/assign_of(o:W,n:I,pad:S)>L[L[S]]/io,ffi{
   c:=o.c
   z:=c.z
+  _i:=declared(c,n)
   a:=nd(z,n,2)
   b:=nd(z,n,3)
   at:=str_int(line(c,n))
