@@ -1,0 +1,51 @@
+m/bench_serve
+i/net
+i/serve
+i/sys
+i/task
+/// a server and its clients in one program: questions that keep their connection (#713). lyn tests/bench/serve.lyn 1 100 1000 says how many a second for so many clients
+f/client(port:I,n:I)>Result[I,S]/io,net{
+  fd:=net.dial("127.0.0.1",port,5000)?
+  h:=net.reader(fd,9000)
+  k:=0
+  %_i~range(0,n){
+    _b:=net.say(fd,"GET /hi/ana?x=1 HTTP/1.1\r\nHost: a\r\nUser-Agent: bench\r\nAccept: */*\r\n\r\n")
+    size:=0
+    s:=net.line(h)
+    @s!=""{
+      ?str_find(s,"Content-Length: ")==0{size=sys.int_or(str_slice(s,16,str_len(s)),0)}
+      s=net.line(h)
+    }
+    ?net.text(h,size)=="hello ana"{k=k+1}
+  }
+  _a:=net.free(h)
+  _a=net.close(fd)
+  ^Ok(k)
+}
+/// > ms, or an Err
+f/run(clients:I,each:I)>Result[I,S]/io,net{
+  _r:=net.room(clients*2+64)
+  s:=serve.open(0)?
+  t:=now_ms()
+  v:=task.all([||serve.run(s,[
+    serve.on("GET","/",|q|serve.text(200,"hello")),
+    serve.on("GET","/hi/:name",|q|serve.text(200,str_concat("hello ",serve.part(q,"name"))))]),||{
+      xs:=task.each(range(0,clients),clients,|i|client(serve.port(s),each))?
+      ms:=now_ms()-t
+      _a:=serve.stop(s)
+      ^Ok([list_sum(xs),ms])
+  }])?
+  ?get(get(v,1),0)!=clients*each or get(v,0)!=clients*each{^Err("an answer did not come")}
+  ^Ok(get(get(v,1),1))
+}
+f/main()>U/io,net{
+  a:=args()
+  #run(20,50){Ok(_)>{print("ok")} Err(e)>{print(e)}}
+  %x~a{
+    n:=sys.int_or(x,1)
+    #run(n,20000/n){
+      Ok(ms)>{print(str_join([x," clients: ",str_int(20000/n*n*1000/ms)," answers a second, with the clients in the same program"],""))}
+      Err(e)>{print(e)}
+    }
+  }
+}

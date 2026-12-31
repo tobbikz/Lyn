@@ -1,0 +1,21 @@
+// expect: one two three four 2 five 4
+// expect: true false true
+// expect: true
+// #1222: after a record written in a comparison, `a==P{x:1} and b`, the reader took `and` for a name and asked for a `)` or a `{`. After a block it is a name still.
+m/record_and
+r/P{x:I}
+f/and(x:I)>S{^str_int(x)}
+f/main()>U/io{
+  a:=P{x:1}
+  b:=true
+  out:=[]
+  ?a==P{x:1} and b{out=push(out,"one")}
+  ?b and a==P{x:1}{out=push(out,"two")}
+  ?a==P{x:2} or a==P{x:len([P{x:1}])} and not a==P{x:3}{out=push(out,"three")}
+  ?b{out=push(out,"four")} out=push(out,and(2))
+    or:=3
+  ?b{out=push(out,"five")} or=4
+  print(str_join(push(out,str_int(or))," "))
+  print(str_join([json_stringify(a!=P{x:2} and b),json_stringify(a==P{x:2} or a==P{x:3}),json_stringify((a==P{x:1} or false) and b)]," "))
+  print(P{x:1}==P{x:1} and true)
+}

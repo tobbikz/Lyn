@@ -20,7 +20,7 @@ flowchart TB
 
 On top of those system calls, in this order:
 
-1. **Transport.** `std/net.lyn` opens TCP: `net.dial`, `net.listen`, `net.accept`. `net.listen` is a server for this computer. `std/dns.lyn` asks a name by UDP, and by TCP when the answer does not fit. `std/net.lyn` has no Unix-domain socket.
+1. **Transport.** `std/net.lyn` opens TCP: `net.dial`, `net.listen`, `net.accept`. `net.listen` is a server for this computer, and `net.listen_on` one for the others too. `std/dns.lyn` asks a name by UDP, and by TCP when the answer does not fit. `std/net.lyn` has no Unix-domain socket.
 2. **Framing.** `net.line` reads one line of at most 16 MiB ([below](#how-long-a-line-may-be)). `net.line_of` takes the limit as an argument. `net.need` reads an exact number of bytes.
 3. **TLS.** `std/tls.lyn` is the client: TLS 1.3, and TLS 1.2 for a server that has nothing newer. It runs after the TCP connection is open.
 4. **HTTP.** `std/http.lyn` sends one request on a connection that is already open. `std/web.lyn` fetches a URL.
@@ -52,7 +52,7 @@ f/main()>U/io,fs,net{
 `lyn --check netpath.lyn` ended with this, where `ROOT` was the folder of Lyn:
 
 ```text
-lyn: E340: `read_file` takes a path, and here it gets what `ffi_str` brings from outside in net.text at ROOT/std/net.lyn:245: a function that looks at it first, and whose head says >V[S,path], can let it in (in fn netpath.main) at netpath.lyn:6
+lyn: E340: `read_file` takes a path, and here it gets what `ffi_str` brings from outside in net.text at ROOT/std/net.lyn:268: a function that looks at it first, and whose head says >V[S,path], can let it in (in fn netpath.main) at netpath.lyn:6
 ```
 
 `lyn tests/dogfood/marks_network.lyn` starts a server on this computer. For `net.line`, `http.ask`, `web.fetch` and `http_get` it shows that `--check` refuses the value at a path, SQL, a command and a page, accepts it at a path after a verifier for `V[S,path]`, and still refuses it at the other three. Then it runs those programs and reads what the server sent.

@@ -708,6 +708,7 @@ own_tab:
 	.quad	N_sigaction, sigaction
 	.quad	N_sigaltstack, sigaltstack
 	.quad	N_signal, signal
+	.quad	N_signalfd4, signalfd4
 	.quad	N_sigprocmask, sigprocmask
 	.quad	N_sleep, sleep
 	.quad	N_snprintf, snprintf
@@ -951,6 +952,7 @@ N_shutdown:	.string	"shutdown"
 N_sigaction:	.string	"sigaction"
 N_sigaltstack:	.string	"sigaltstack"
 N_signal:	.string	"signal"
+N_signalfd4:	.string	"signalfd4"
 N_sigprocmask:	.string	"sigprocmask"
 N_sleep:	.string	"sleep"
 N_snprintf:	.string	"snprintf"

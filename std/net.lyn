@@ -85,19 +85,27 @@ f/try(a:L[I],port:I,ms:I)>I/io,net{
   ^Err(why())
 }
 /// a server for this computer only. port 0: any free one, see port_of
-.f/listen(port:I)>Result[I,S]/io,net{
+.f/listen(port:I)>Result[I,S]/io,net{^hear([127,0,0,1],port)}
+/// a server for whoever gets to that address of this computer: "0.0.0.0" all that it has, "::" also those of IPv6, or one of them. It is another call so that
+/// nobody opens a program to the network without saying it
+.f/listen_on(addr:S,port:I)>Result[I,S]/io,net{
+  a:=ip.parse(addr)
+  ?len(a)==0{^Err(str_concat("not an address of numbers: ",addr))}
+  ^hear(a,port)
+}
+f/hear(a:L[I],port:I)>Result[I,S]/io,net{
   ?port<0 or port>65535{^Err(str_concat("not a port: ",str_int(port)))}
-  fd:=ci("socket",[2,524289,0])
+  fam:=2
+  ?len(a)==16{fam=10}
+  fd:=ci("socket",[fam,524289,0])
+  ?fd<0{^Err(why())}
   t:=ffi_mem(16)
   r:=c("memset",[t,0,16])
   r=ffi_put(t,0,4,1)
   r=ci("setsockopt",[fd,1,2,t,4])
-  r=ffi_put(t,0,2,2)
-  r=mem_put_be(t,2,2,port)
-  r=ffi_put(t,4,1,127)
-  r=ffi_put(t,5,1,0)
-  r=ffi_put(t,7,1,1)
-  k:=ci("bind",[fd,t,16])
+  to:=ip.place(a,port)
+  k:=ci("bind",[fd,get(to,0),get(to,1)])
+  r=ffi_free(get(to,0))
   ?k==0{k=ci("listen",[fd,4096])}
   r=ffi_free(t)
   ?k==0{^Ok(fd)}
@@ -139,12 +147,14 @@ f/try(a:L[I],port:I,ms:I)>I/io,net{
   ^ok
 }
 /// all of it, or false. A pipe works too
-.f/send(fd:I,b:I,n:I)>B/io{
+.f/send(fd:I,b:I,n:I)>B/io{^send_in(fd,b,n,0-1)}
+/// the same, waiting each time for ms at most until the other side takes some of it, -1 no limit
+.f/send_in(fd:I,b:I,n:I,ms:I)>B/io{
   at:=0
   k:=0
   r:=c("signal",[13,1])
   @at<n{
-    k=task.write(fd,b+at,n-at)
+    k=task.write_in(fd,b+at,n-at,ms)
     ?k<=0{^false}
     at=at+k
   }
@@ -158,13 +168,20 @@ f/try(a:L[I],port:I,ms:I)>I/io,net{
 }
 
 /// reader: 0 fd  8 memory  16 from  24 to  32 room, small until more comes than fits (fill): 10,000 that say little are 40 MB
-///  40 ms per wait  48 why nothing more comes, see gone
+///  40 ms per wait  48 why nothing more comes, see gone  56 until when all has to be here, 0 no such time
 .f/reader(fd:I,ms:I)>I/io{
-  h:=ffi_mem(56)
+  h:=ffi_mem(64)
   r:=mem_ints(h,0,fd,ffi_mem(4097),0,0,4096)
-  r=mem_ints(h,40,ms,0)
+  r=mem_ints(h,40,ms,0,0)
   ^h
 }
+/// all that is read from now on has to come within ms, in as many pieces as it wants: a limit for each wait does not stop who sends one letter a second. 0: no more
+.f/within(h:I,ms:I)>I/io{
+  ?ms<=0{^p(h,56,0)}
+  ^p(h,56,now_ms()+ms)
+}
+/// another limit for each wait
+.f/patience(h:I,ms:I)>I/io{^p(h,40,ms)}
 .f/free(h:I)>I/io{
   r:=ffi_free(g(h,8))
   ^ffi_free(h)
@@ -210,7 +227,13 @@ f/fill(h:I,want:I)>B/io{
   }
   k:=0
   why:=2
-  ?ready(g(h,0),1,g(h,40))==true{
+  ms:=g(h,40)
+  ?g(h,56)>0{
+    left:=g(h,56)-now_ms()
+    ?left<0{left=0}
+    ?ms<0 or left<ms{ms=left}
+  }
+  ?ready(g(h,0),1,ms)==true{
     k=c("read",[g(h,0),b+g(h,24),g(h,32)-g(h,24)])
     why=1
   }

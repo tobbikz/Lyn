@@ -16,6 +16,7 @@ f/ci(n:S,a:L)>I/io,ffi{^ffi_int(ffi_sym(0,n),a)}
 /// 112 those that have a time limit, a heap of 16 bytes each: when, and its row  120 how many  128 room
 /// 136 the epoll of the system, -1 there is none  144 the process that made it  152 for each file, 1 more than the row that epoll wakes for it  160 room for so many
 /// 168 memory for what epoll says  176 how many are in it
+/// 184 1 this is Windows, where a write of a connection may wait whatever we say
 /// 96 LYN_TASKS=N: with it who goes on is not the first that is ready, but one that N decides
 f/state()>I/io{
   z:=stack_room(nap)
@@ -26,6 +27,10 @@ f/state()>I/io{
     _a=p(z,96,seed(env_get("LYN_TASKS")))
     _a=mem_ints(z,112,ffi_mem(1024),0,64,0-1,0)
     _a=mem_ints(z,152,0,0,ffi_mem(3072))
+    m:=ffi_mem(400)
+    _a=ci("uname",[m])
+    ?ffi_str(m)=="Windows"{_a=p(z,184,1)}
+    _a=ffi_free(m)
     _a=p(row(z,0),16,3)
   }
   ^z
@@ -678,13 +683,24 @@ f/together(z:I,b:I,is:L[I])>Result[L,S]/io{
   ^k
 }
 /// one write of at most n bytes at b, as that of the system. With tasks it waits until some fit, and the others go on meanwhile
-.f/write(fd:I,b:I,n:I)>I/io,ffi{
-  ?alone(state()){^ffi_call(ffi_sym(0,"write"),[fd,b,n])}
+.f/write(fd:I,b:I,n:I)>I/io{^write_in(fd,b,n,0-1)}
+/// the same, waiting for ms at most, -1 no limit
+.f/write_in(fd:I,b:I,n:I,ms:I)>I/io,ffi{
+  z:=state()
+  ?alone(z){
+    ?ms<0{^ffi_call(ffi_sym(0,"write"),[fd,b,n])}
+  }:{?is_cancelled(z)==false and g(z,184)==0{
+    /// it fits almost always, and then nobody has to wait
+    k:=ffi_call(ffi_sym(0,"send"),[fd,b,n,64])
+    ?k>=0{^k}
+    e:=ffi_get(ffi_call(ffi_sym(0,"__errno_location"),[]),0,4)
+    ?e!=11 and e!=88{^k}
+  }}
   t:=ffi_mem(8)
   k:=0-2
   @k==0-2{
     _a:=ffi_put(t,0,8,fd+17179869184)
-    ?wait(t,1,0-1)<=0{k=0-1}:{
+    ?wait(t,1,ms)<=0{k=0-1}:{
       /// 64: what does not fit now stays. A pipe is no socket (88), and there 4096 bytes fit when it says that some do
       k=ffi_call(ffi_sym(0,"send"),[fd,b,n,64])
       ?k<0{

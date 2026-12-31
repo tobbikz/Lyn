@@ -1,0 +1,68 @@
+// expect: 4 GB in 4096 pieces: 0 wrong
+// expect: given back and asked for again: 0 wrong
+// expect: lists after that: 0 wrong
+// limit: 60
+// #1226: what ffi_mem gives ended after 0.6 to 1.5 GB, another number each time, because the memory grew until what Lyn keeps at 0x5f000000. Now it goes on
+// far from there (src/host/x86_64/core/heap.S). In Windows it was never so.
+m/far_heap
+f/put(p:I,v:I,n:I)>I/io{
+  _a:=ffi_put(p,0,8,v)
+  ^ffi_put(p,n-8,8,v)
+}
+f/bad(p:I,v:I,n:I)>I/io{
+  ?ffi_get(p,0,8)==v and ffi_get(p,n-8,8)==v{^0}
+  ^1
+}
+f/now()>I/fs{
+  %l~str_split(read_file_soft("/proc/self/status"),"\n"){?str_find(l,"VmRSS:")==0{^json_parse(str_trim(str_slice(l,6,str_len(l)-3)))}}
+  ^0
+}
+f/main()>U/io,fs,ffi{
+  mb:=1048576
+  n:=4096
+  at:=ffi_mem(n*8)
+  wrong:=0
+  first:=now()
+  %i~range(0,n){
+    p:=ffi_mem(mb)
+    ?p==0{
+      print(str_concat("there is no more after ",str_int(i)))
+      exit(1)
+    }
+    _a:=ffi_put(at,i*8,8,p)
+    _a=put(p,i+1,mb)
+  }
+  %i~range(0,n){wrong=wrong+bad(ffi_get(at,i*8,8),i+1,mb)}
+  print(str_join(["4 GB in ",str_int(n)," pieces: ",str_int(wrong)," wrong"],""))
+  /// each second one, twice as big, and then all of them
+  wrong=0
+  %i~range(0,n/2){
+    _a:=ffi_free(ffi_get(at,i*16,8))
+    _a=ffi_put(at,i*16,8,0)
+  }
+  %i~range(0,300){
+    p:=ffi_mem(mb*2)
+    _a:=ffi_put(at,i*16,8,p)
+    _a=put(p,0-i,mb*2)
+  }
+  %i~range(0,300){wrong=wrong+bad(ffi_get(at,i*16,8),0-i,mb*2)}
+  %i~range(0,n/2){wrong=wrong+bad(ffi_get(at,i*16+8,8),i*2+2,mb)}
+  %i~range(0,n){_a:=ffi_free(ffi_get(at,i*8,8))}
+  p:=ffi_mem(mb*3)
+  _a:=put(p,7,mb*3)
+  p=ffi_call(ffi_sym(0,"realloc"),[p,mb*900])
+  ?ffi_get(p,0,8)!=7 or ffi_get(p,mb*3-8,8)!=7{wrong=wrong+1}
+  _a=ffi_free(p)
+  /// 900 MB came and went: what nobody has is of the system again
+  ?now()-first>60000{wrong=wrong+1}
+  /// calloc says that it is all zeros
+  q:=ffi_call(ffi_sym(0,"calloc"),[1,mb*64])
+  %i~range(0,1024){?ffi_get(q,i*65536,8)!=0{wrong=wrong+1}}
+  _a=ffi_free(q)
+  print(str_join(["given back and asked for again: ",str_int(wrong)," wrong"],""))
+  wrong=0
+  xs:=[]
+  %i~range(0,200000){xs=push(xs,str_int(i))}
+  ?str_len(str_join(xs,""))!=1088890{wrong=wrong+1}
+  print(str_join(["lists after that: ",str_int(wrong)," wrong"],""))
+}

@@ -42,6 +42,7 @@
 |--------|------|
 | `dns` | The addresses of a name, from `/etc/hosts` and then the servers of `/etc/resolv.conf` |
 | `http` | One HTTP request on a connection that is already open |
+| `serve` | A server of HTTP/1.1: routes, connections that stay, limits of size and time, and an end that waits for the answers ([SERVE.md](../docs/SERVE.md), #713) |
 | `ip` | Addresses in numbers: `ip.parse` and `ip.place` |
 | `link` | A local socket between a program and the interface host |
 | `net` | TCP connections with a time limit, and a reader of lines |
@@ -136,7 +137,7 @@ answer: `--check` asks to open it.
 
 | Function | `Ok` | `Err` |
 |---|---|---|
-| `net.dial(host,port,ms)` `net.listen(port)` `net.accept(fd)` | the connection | why there is none |
+| `net.dial(host,port,ms)` `net.listen(port)` `net.listen_on(addr,port)` `net.accept(fd)` | the connection | why there is none |
 | `http.ask(in,out,method,host,path,heads,body,ms)` `web.fetch(method,url,heads,body,ms)` | `Page{status:I body:S}` | why there is no answer |
 | `http.top(h,method,name)` | `Head{status:I how:S size:I value:S first:S}` | what is wrong with the answer |
 | `web.save(url,path,ms)` | how many bytes the file has | why it is not there |

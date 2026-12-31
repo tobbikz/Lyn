@@ -238,6 +238,7 @@ sys_bad: negl	%eax
 	SYS	unshare, 272
 	SYS	utimensat, 280
 	SYS	accept4, 288
+	SYS	signalfd4, 289
 	SYS	epoll_create1, 291
 	SYS	pipe2, 293
 	SYS	getrandom, 318

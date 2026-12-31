@@ -2,7 +2,7 @@
  *   a==1 and b==2   is && ,  or  is || : between two values, on one line
  *   not a==b        is (a==b) made false: it takes the whole comparison
  *   break  continue   alone, as a statement: the nearest loop is left, or goes on with the next turn. Statements of kind 8 and 9
- * A piece of the text (toks) has 32 bytes: 0 kind  8 name  16 number  24 line. Kinds: 1 name 2 Int 3 Str 4 ( 5 ) 7 } 8 [ 9 ] 13 .
+ * A piece of the text (toks) has 32 bytes: 0 kind  8 name  16 number  24 line. Kinds: 1 name 2 Int 3 Str 4 ( 5 ) 6 { 7 } 8 [ 9 ] 11 : 13 .
  * 14 @ 15 # 16 ? 17 ^ 18 % 33 / 35 && 36 || 38 Float, and 39 `not`, that is ours
  */
 	.section .note.GNU-stack,"",@progbits
@@ -20,6 +20,29 @@ wo_is:	movl	(%rdi), %ecx
 1:	btq	%rcx, %rdx
 	setc	%al
 9:	ret
+
+/* does the } rdi end a record, P{x:1}, that is a value, and not a block? > eax 1. Its { has a name and a : after it */
+wo_record:
+	movq	toks(%rip), %rdx
+	xorl	%ecx, %ecx			/* how many are open */
+1:	cmpl	$7, (%rdi)
+	jne	2f
+	incl	%ecx
+2:	cmpl	$6, (%rdi)
+	jne	3f
+	decl	%ecx
+	je	4f
+3:	subq	$32, %rdi
+	cmpq	%rdx, %rdi
+	jae	1b
+	xorl	%eax, %eax
+	ret
+4:	xorl	%eax, %eax
+	cmpl	$1, 32(%rdi)
+	jne	5f
+	cmpl	$11, 64(%rdi)
+	sete	%al
+5:	ret
 
 /* after the text was cut in pieces */
 	.globl	words_all
@@ -62,9 +85,13 @@ words_all:
 	cmpl	24(%rbx), %eax
 	jne	8f
 	movq	%r13, %rdi
+	cmpl	$7, (%r13)
+	je	21f
 	movl	$2, %r8d
 	call	wo_is
-	testl	%eax, %eax
+	jmp	22f
+21:	call	wo_record
+22:	testl	%eax, %eax
 	je	8f
 	jmp	4f
 3:	movl	(%r13), %eax			/* x.not and f/not are names */
