@@ -1,0 +1,225 @@
+// expect: every way out: 0 wrong
+// expect: what is worked out first: 0 wrong
+// expect: a file, a socket and memory: 0 wrong
+// expect: a task that is cancelled: 0 wrong
+// expect: what --check says: 0 wrong
+// #718: a file was closed by hand, and a way out with ? or ^ in the middle left it open. What a defer has is done when its block ends, however it ends.
+m/defers
+i/net
+i/proc
+i/sys
+i/task
+
+f/is(name:S,got:S,want:S)>I/io{
+  ?got==want{^0}
+  print(str_join([name,": ",str_slice(got,0,400),", and not ",want],""))
+  ^1
+}
+/// what was done, one after another, in a place that all of them see
+f/note(m:I,s:S)>I/io,ffi{
+  n:=ffi_get(m,0,8)
+  _a:=ffi_call(ffi_sym(0,"memcpy"),[m+8+n,s,1])
+  _a=ffi_put(m,0,8,n+1)
+  ^0
+}
+f/book()>I/io,ffi{
+  m:=ffi_mem(4096)
+  _a:=ffi_put(m,0,8,0)
+  ^m
+}
+f/read(m:I)>S/io,ffi{
+  n:=ffi_get(m,0,8)
+  _a:=ffi_put(m,8+n,1,0)
+  s:=ffi_str(m+8)
+  _a=ffi_free(m)
+  ^s
+}
+f/ask(m:I,n:I)>Result[I,S]/io,ffi{
+  _a:=note(m,"?")
+  ?n>5{^Err("big")}
+  ^Ok(n)
+}
+f/some(n:I)>Option[I]{
+  ?n>5{^None}
+  ^Some(n)
+}
+f/ways(m:I,n:I)>Result[I,S]/io,ffi{
+  defer note(m,"a")
+  x:=ask(m,n)?
+  defer{
+    note(m,"b")
+    note(m,"c")
+  }
+  ?x==1{^Ok(10)}
+  ?x==2{
+    defer note(m,"d")
+    ^Err("two")
+  }
+  y:=ask(m,x+2)?
+  _a:=note(m,"-")
+  ^Ok(ask(m,y+1)?+note(m,"+")*0)
+}
+f/loops(m:I)>I/io,ffi{
+  t:=0
+  %i~range(0,6){
+    defer note(m,str_int(i))
+    ?i==1{continue}
+    ?i==4{break}
+    defer note(m,"z")
+    @true{
+      defer note(m,"w")
+      break
+    }
+    t=t+i
+  }
+  ^t
+}
+f/none(m:I,n:I)>Option[I]/io,ffi{
+  defer note(m,"n")
+  ^Some(some(n)?+1)
+}
+f/ways_out()>I/io,ffi{
+  bad:=0
+  %r~[["0","Ok(3)","??-?+bca"],["1","Ok(10)","?bca"],["2","Err(two)","?dbca"],["4","Err(big)","??bca"],["3","Err(big)","??-?bca"],["9","Err(big)","?a"]]{
+    m:=book()
+    x:=ways(m,sys.int_or(get(r,0),0))
+    #x{Ok(v)>{bad=bad+is("ways",str_join(["Ok(",str_int(v),")"],""),get(r,1))} Err(e)>{bad=bad+is("ways",str_join(["Err(",e,")"],""),get(r,1))}}
+    bad=bad+is(str_concat("the order of ",get(r,0)),read(m),get(r,2))
+  }
+  m:=book()
+  t:=loops(m)
+  bad=bad+is("loops",str_join([str_int(t),read(m)]," "),"5 wz01wz2wz34")
+  m=book()
+  a:=or_else(none(m,1),0)
+  b:=or_else(none(m,9),0)
+  bad=bad+is("an Option",str_join([str_int(a),str_int(b),read(m)]," "),"2 0 nn")
+  /// each closure has its own
+  m=book()
+  f:=|x|{
+    defer note(m,"f")
+    ?x>1{^x*2}
+    ^x
+  }
+  t=f(1)+f(2)
+  ^bad+is("a closure",str_join([str_int(t),read(m)]," "),"5 ff")
+}
+/// what a ^ gives does not change by what the defer does, and a number that is written is the F that the head says
+f/before()>I{
+  n:=1
+  defer n=9
+  ^n
+}
+f/half()>F{
+  n:=0
+  defer n=1
+  ^2
+}
+f/order(m:I)>Result[S,S]/io,ffi{
+  defer note(m,"e")
+  ^Ok(str_join([str_int(note(m,"1")),str_int(ask(m,2)?),str_int(note(m,"2"))],""))
+}
+f/first()>I/io,ffi{
+  m:=book()
+  s:=or_else(order(m),"")
+  ^is("before",str_int(before()),"1")+is("half",str_float(half()/4),"0.5")+is("order",read(m),"1?2e")+is("what it gives",str_slice(s,1,2),"2")
+}
+/// each one gives something back too soon, and then is asked for it again: the number is the one that was free before
+f/file(p:V[S,path],how:I)>Result[I,S]/io,fs{
+  fd:=sys.create(p,420)
+  defer sys.close(fd)
+  ?how==0{^Err("here")}
+  n:=ask2(how)?
+  ^Ok(fd+n*0)
+}
+f/ask2(n:I)>Result[I,S]{
+  ?n==1{^Err("late")}
+  ^Ok(n)
+}
+f/socket(how:I)>Result[I,S]/io,net{
+  fd:=net.listen(0)?
+  defer net.close(fd)
+  n:=ask2(how)?
+  ^Ok(fd+n*0)
+}
+f/memory(how:I)>Result[I,S]/io,ffi{
+  m:=ffi_mem(5000)
+  defer ffi_free(m)
+  n:=ask2(how)?
+  ^Ok(m+n*0)
+}
+f/things()>I/io,fs,net,ffi{
+  bad:=0
+  d:=sys.own_tmp("lyn_defers")
+  _m:=sys.mkdirs(d)
+  defer sys.remove_tree(d)
+  p:=sys.join(d,"a")
+  free:=sys.create(p,420)
+  _a:=sys.close(free)
+  room:=ffi_mem(5000)
+  _a=ffi_free(room)
+  %how~[0,1,2,1,0,2]{
+    #file(p,how){Ok(fd)>{?fd!=free{bad=bad+is("a file",str_int(fd),str_int(free))}} Err(_)>{}}
+    #socket(how){Ok(fd)>{?fd!=free{bad=bad+is("a socket",str_int(fd),str_int(free))}} Err(_)>{}}
+    #memory(how){Ok(m)>{?m!=room{bad=bad+is("memory",str_int(m),str_int(room))}} Err(_)>{}}
+  }
+  ^bad
+}
+f/waits(m:I)>Result[I,S]/io,net,ffi{
+  fd:=net.listen(0)?
+  defer{
+    _a:=net.close(fd)
+    note(m,"c")
+  }
+  k:=net.accept(fd)?
+  ^Ok(k)
+}
+f/cancelled()>I/io,net,ffi{
+  m:=book()
+  r:=task.all([||waits(m),||{
+    sleep_ms(20)
+    ^Err("enough")
+  }])
+  bad:=0
+  #r{Ok(_)>{bad=1} Err(e)>{bad=is("why",e,"enough")}}
+  ^bad+is("it was closed",read(m),"c")
+}
+f/checks()>I/io,fs{
+  head:="m/a\nf/x()>I/io{\n print(1)\n ^0\n}\nf/r(n:I)>Result[I,S]/io{\n ?n>5{^Err(\"big\")}\n ^Ok(n)\n}\n"
+  d:=sys.own_tmp("lyn_defers")
+  _m:=sys.mkdirs(d)
+  defer sys.remove_tree(d)
+  p:=sys.join(d,"a.lyn")
+  bad:=0
+  %r~[["f/a()>I/io{\ndefer x()\n^2\n}","check ok"],
+    ["f/a()>F/io{\ndefer x()\n^1\n}","check ok"],
+    ["f/a()>I/io{\ndefer x()\n5\n}","E313"],
+    ["f/a(n:I)>I/io{\ndefer x()\n?n>1{^1}\n}","E313"],
+    ["f/a()>S/io{\ndefer x()\n^2\n}","expected Str, got Int"],
+    ["f/a()>I/io{\ndefer{^1}\n^2\n}","E336: what a `defer` has ends by itself"],
+    ["f/a()>Result[I,S]/io{\ndefer r(1)?\n^Ok(2)\n}","E336: what a `defer` has"],
+    ["f/a()>U/io{%i~[1,2]{defer{break}}}","E336: what a `defer` has"],
+    ["f/a()>U/io{defer{%i~[1,2]{break}}}","check ok"],
+    ["f/a()>U/io{defer r(1)}","E332"],
+    ["f/a()>Result[I,S]/io{\ndefer x()\n?true and r(1)?==1{^Ok(1)}\n^Ok(2)\n}","E336: a `defer` came before"],
+    ["f/a()>Result[I,S]/io{\ndefer x()\n@r(1)?==2{}\n^Ok(2)\n}","E336: a `defer` came before"],
+    ["f/a()>I/io{\ndefer x()\nv:=r(9)?\n^v\n}","E329"],
+    ["f/a()>U{defer x()}","E311"],
+    ["f/a()>U/io{defer nope()}","E300"],
+    ["f/a(p:Tn[S])>S/io,fs{\ndefer x()\n^read_file(p)\n}","E340"],
+    ["f/a(p:S)>V[S,path]/io{\ndefer x()\n?str_contains(p,\"/\"){^\"a\"}\n^p\n}","check ok"],
+    ["f/a(p:S)>V[S,path]/io{\ndefer x()\n^p\n}","E342"],
+    ["f/a()>I{\ndefer:=3\n^defer\n}","check ok"]]{
+    write_file(p,str_join([head,get(r,0),"\nf/main()>U/io{}\n"],""))
+    t:=get(proc.run([sys.full("/proc/self/exe"),"--check",p],sys.environment(),"",20000),1)
+    ?str_contains(t,get(r,1))==false{bad=bad+is(get(r,0),t,get(r,1))}
+  }
+  ^bad
+}
+f/say(what:S,n:I)>U/io{print(str_join([what,": ",str_int(n)," wrong"],""))}
+f/main()>U/io,fs,net,ffi{
+  say("every way out",ways_out())
+  say("what is worked out first",first())
+  say("a file, a socket and memory",things())
+  say("a task that is cancelled",cancelled())
+  say("what --check says",checks())
+}

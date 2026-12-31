@@ -26,6 +26,7 @@ surf_tok:
 	.size	surf_tok, .-surf_tok
 
 	.type	surf_zero, @function
+	.globl	surf_zero
 surf_zero:
 	/* parity wrapper: body does an even number of 8-byte pushes/subs, so SysV alignment only holds if it is entered with %rsp 16-aligned */
 	call	surf_zero_body
@@ -300,7 +301,7 @@ surf_primary_extra:
 	leaq	8(%rsp), %rsi
 	movq	$0, (%rsp)
 	movl	$0, 8(%rsp)
-	call	parse_block_into
+	call	parse_clos_into
 	movq	(%rsp), %rax
 	movl	8(%rsp), %edx
 	addq	$16, %rsp
@@ -10622,7 +10623,17 @@ rk_head1:
 	call	rk_bind
 	jmp	13f
 12:	movq	8(%rbx), %rdi
-	call	rk_make
+	movq	(%rdi), %rax			/* defer ^1: what the function gives, that waits for what a defer has (defer.S) */
+	movabsq	$'d'|'e'<<8|'f'<<16|'e'<<24|'r'<<32|' '<<40|'^'<<48, %rcx
+	shlq	$8, %rax
+	shlq	$8, %rcx
+	cmpq	%rcx, %rax
+	jne	0f
+	movq	16(%rbx), %rdi
+	call	rk_gave
+	movl	rk_want(%rip), %esi
+	movq	8(%rbx), %rdi
+0:	call	rk_make
 	movq	16(%rbx), %rdi
 	call	rk_several
 13:
@@ -10926,6 +10937,7 @@ rk_check:
 	jmp	1b
 2:	movl	rk_vc(%rip), %eax
 	movl	%eax, rk_pars(%rip)
+	call	rk_unbound
 	movq	%rbx, %rdi
 	call	rk_gives
 	movl	%eax, rk_want(%rip)
@@ -12830,7 +12842,7 @@ rk_ours:					/* what the language itself makes with a name */
 rk_ret:	.string	"ret"
 rk_known:					/* 2 to 5 its kind, S and I a list of them, l the same list, c and d that list with the second or the third
 						 * argument in it, e one of what the list has, n and p a map: new, and with the third argument in it */
-	.irp	n, 2len, 2str_len, 2str_find, 2str_count, 2str_packed, 2txt_len, 2to_int, 4str_contains, Jjson_read, 4json_ok, 4file_exists, 4is_tainted
+	.irp	n, 2len, 2str_len, 2str_find, 2str_count, 2str_packed, 2txt_len, 2to_int, 4str_contains, 4defer?, Jjson_read, 4json_ok, 4file_exists, 4is_tainted
 	.string	"\n"
 	.endr
 	.irp	n, 3str_concat, 3str_slice, 3str_replace, 3str_trim, 3str_join, 3str_lower, 3str_upper, 3str_int, 3str_chr,  3txt_slice, 3read_file

@@ -188,6 +188,7 @@ an `I` that gets to an `F` then (json, a function in a variable, a list with bot
 `E333` `json_stringify` of a `Result`: who reads it could not tell an `Ok` from an `Err`. An `Option` goes as what it has, or `null` ·
 `E334` `or_else(x,other)` gives what `x` carries, or `other`, and both are of one type. `other` is only worked out when there is nothing in `x`; a value that is none of the two (json) is given as it is, and `null` gives `other`. [MATCH.md](MATCH.md) shows all of it.
 `E335` `json_read(text,Note)`: the second one is the name of a type, and that type has only what JSON can say. [JSON.md](JSON.md) has them ·
+`E336` what a `defer` has does not end by itself, or a `?` that comes after a `defer` is not worked out once. [DEFER.md](DEFER.md) shows it ·
 `E330` a name that is kept for something that is not made yet: nobody gets an answer from it. [BUILTINS.md](BUILTINS.md) has all of them.
 `E340` a text that comes from outside (a file, the network, another program, a data base, or a guess) gets to the path of a file, a question of SQL, a command (what comes after `sh -c` in a list too), the name of a
 program or HTML: the message says where it came from and by which functions it went. `E341` it was verified, but for something else. `E342` a function says that it verifies, and it looks at

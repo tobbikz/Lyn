@@ -282,6 +282,11 @@ f/stat(p:P)>N/io,ffi{
     _k=step(p)
     ^node("set",k.s,[node("name",q.s,[],k.l),expr(p,1)],k.l)
   }
+  ?k.k==1 and k.s=="defer" and (q.k==1 or (q.k==5 and q.s=="{")){
+    _k:=step(p)
+    ?sees(p,"{")==true{^node("defer","",[block(p)],k.l)}
+    ^node("defer","",[stat(p)],k.l)
+  }
   ?k.k==1 and (k.s=="break" or k.s=="continue"){
     _k:=step(p)
     ^node(k.s,"",[],k.l)
@@ -552,6 +557,11 @@ f/stat_of(p:P,n:N)>L[L[S]]/io,ffi{
   l:=str_int(n.l)
   ?n.k=="expr"{^[[l,ex(p,get(n.a,0))]]}
   ?n.k=="break" or n.k=="continue"{^[[l,n.k]]}
+  ?n.k=="defer"{
+    x:=get(n.a,0)
+    ?x.k=="block"{^with_block(p,l,"defer",x)}
+    ^[[l,str_concat("defer ",get(get(stat_of(p,x),0),1))]]
+  }
   ?n.k=="ret"{
     x:=get(n.a,0)
     ^[[l,str_concat("return ",ex(p,x))]]

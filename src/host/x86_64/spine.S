@@ -7211,6 +7211,7 @@ sp_tab:
 	.quad	n_keys, h_keys
 	.quad	n_json_ok, h_json_ok
 	.quad	n_json_read, h_json_read
+	.quad	df_asks, h_asks
 	.quad	n_push, h_push
 	.quad	n_px_new, h_px_new
 	.quad	n_px_free, h_px_free

@@ -905,6 +905,27 @@ h_map_or:
 	addq	$88, %rsp
 	ret
 
+/* defer?(e): does e? hand what e is up? (src/front/x86_64/defer.S) */
+	.globl	h_asks
+h_asks:
+	subq	$88, %rsp
+	movl	$1, %edi
+	call	sp_need
+	xorl	%edi, %edi
+	movq	%rsp, %rdx
+	call	sp_eval
+	leaq	40(%rsp), %rdi
+	movq	%rsp, %rsi
+	call	surf_try
+	movl	%eax, %eax
+	movq	$3, (%r15)
+	movq	%rax, 8(%r15)
+	movq	$0, 16(%r15)
+	movq	$0, 24(%r15)
+	movq	$0, 32(%r15)
+	addq	$88, %rsp
+	ret
+
 /* keys(m): the names in a map, record or JSON object, in order */
 	.globl	h_keys
 h_keys:

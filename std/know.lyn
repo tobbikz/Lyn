@@ -171,6 +171,7 @@ m/know
   ["E333","json_stringify takes no Result. Open it first"],
   ["E334","Both sides of or_else need one type"],
   ["E335","json_read(text,Note): the second one is a type, with I F S B Json L M Option and records in it"],
+  ["E336","What a defer has ends by itself: no ^ and no ? in it. After a defer, a ? goes in a line of its own"],
   ["E340","Text from outside reached a path, SQL, a command, a program, HTML or a URL. Pass it through a verifier: lyn try -s verify, or sys.below(dir,name), or std/verify.lyn"],
   ["E341","Verified for another use. Verify for this one"],
   ["E342","A verifier has to look at its value: assert(..), a condition, @pre"],

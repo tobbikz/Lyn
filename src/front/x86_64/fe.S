@@ -6049,7 +6049,7 @@ parse_one_stmt:
 	leaq	160(%rsp), %rdi
 	movq	%rax, 120(%rsp)
 	movl	$5, 96(%rsp)
-	call	parse_block_into
+	call	parse_loop_into
 	movq	384(%rsp), %rbp
 	jmp	.L1101
 	.p2align 4,,10
@@ -6153,29 +6153,10 @@ parse_one_stmt:
 	salq	$5, %rdx
 	cmpl	$6, 0(%rbp,%rdx)
 	je	.L1185
-	leaq	224(%rsp), %rdi
-	call	parse_stmt_at
-	movl	$128, %edi
-	call	aalloc
-	movq	(%rsp), %rcx
-	movl	$1, %r8d
-	movdqa	224(%rsp), %xmm0
+	call	df_one
 	movq	%rax, %rdx
-	movups	%xmm0, (%rax)
-	movdqa	240(%rsp), %xmm0
-	movups	%xmm0, 16(%rax)
-	movdqa	256(%rsp), %xmm0
-	movups	%xmm0, 32(%rax)
-	movdqa	272(%rsp), %xmm0
-	movups	%xmm0, 48(%rax)
-	movdqa	288(%rsp), %xmm0
-	movups	%xmm0, 64(%rax)
-	movdqa	304(%rsp), %xmm0
-	movups	%xmm0, 80(%rax)
-	movdqa	320(%rsp), %xmm0
-	movups	%xmm0, 96(%rax)
-	movdqa	336(%rsp), %xmm0
-	movups	%xmm0, 112(%rax)
+	movl	%ecx, %r8d
+	movq	(%rsp), %rcx
 .L1133:
 	movl	48(%rsp), %eax
 	cmpl	%r12d, %eax
@@ -6284,7 +6265,7 @@ parse_one_stmt:
 	movq	%r12, 208(%rsp)
 	movl	$7, 96(%rsp)
 	movq	%rax, 216(%rsp)
-	call	parse_block_into
+	call	parse_loop_into
 	movq	384(%rsp), %rbp
 	movq	392(%rsp), %r12
 	jmp	.L1101
@@ -6648,6 +6629,8 @@ parse_block_into:
 	movq	%rbx, 40(%rsp)
 	movq	%rbp, 48(%rsp)
 	movq	%r13, 64(%rsp)
+	movl	df_n(%rip), %edi		/* the defers before this block: defer.S */
+	movl	%edi, 16(%rsp)
 	cmpl	$6, %ecx
 	jne	.L1213
 	leaq	32(%r12,%rax), %rdi
@@ -6674,8 +6657,21 @@ parse_block_into:
 	movq	%r14, %rdi
 	salq	$7, %rdi
 	addq	%rbx, %rdi
+	movl	df_np(%rip), %eax
+	movl	%eax, 32(%rsp)
 	call	parse_stmt_at
-	movslq	tp(%rip), %rax
+	movl	32(%rsp), %ecx			/* some go before it */
+	cmpl	df_np(%rip), %ecx
+	je	0f
+	movq	%rbx, %rdi
+	movl	%r14d, %esi
+	movl	%ebp, %edx
+	call	df_spread
+	movq	%rax, %rbx
+	movl	%edx, %ebp
+	addl	%ecx, %r14d
+	movl	%r14d, %r13d
+0:	movslq	tp(%rip), %rax
 	movq	%rax, %rsi
 	salq	$5, %rax
 	leaq	(%r12,%rax), %rdi
@@ -6708,7 +6704,17 @@ parse_block_into:
 	cmpl	$7, %ecx
 	jne	.L1215
 .L1201:
-	leal	1(%r13), %ebp
+	movl	16(%rsp), %ecx
+	cmpl	df_n(%rip), %ecx
+	je	0f
+	movq	%rbx, %rdi
+	movl	%r13d, %esi
+	movl	%ebp, %edx
+	call	df_end
+	movq	%rax, %rbx
+	addl	%ecx, %r13d
+	movslq	tp(%rip), %rsi
+0:	leal	1(%r13), %ebp
 	movq	72(%rsp), %r14
 	movq	%rbp, %r13
 	salq	$7, %rbp
@@ -6906,7 +6912,7 @@ parse_fn:
 .L1239:
 	leaq	144(%rsp), %rdi
 	leaq	152(%rsp), %rsi
-	call	parse_block_into
+	call	parse_fn_into
 	movl	fn_cap(%rip), %eax
 	movq	88(%rsp), %r8
 	movslq	nfns(%rip), %rdx
