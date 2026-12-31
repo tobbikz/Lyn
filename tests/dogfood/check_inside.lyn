@@ -1,0 +1,56 @@
+// expect: inside of a record, of what it gives and of a call of a call: 0 wrong
+// expect: closures: 0 wrong
+// expect: easy types: 0 wrong
+// expect: right ones: 0 wrong
+// limit: 60
+// #561, found by damaging programs: --check did not look inside of P{n:f(x)}, of f(x).n and of f(x)(y). A function that does not exist, one with other arguments, and
+// one that reads a file in a function that does not say /fs passed. So did `string h = 1` in the easy form, and a closure where a number is asked.
+m/check_inside
+i/sys
+i/proc
+
+/// what --check says of the program: "" that it is right, or its first line
+f/says(me:S,file:S,text:S)>S/io,fs{
+  w:=write_file(file,text)
+  r:=proc.run([me,"--check",file],[],"",20000)
+  ?get(r,0)=="0"{^""}
+  ^get(str_split(get(r,1),"\n"),0)
+}
+f/look(me:S,file:S,head:S,rows:L[L[S]],tail:S)>I/io,fs{
+  bad:=0
+  %x~rows{
+    got:=says(me,file,str_join([head,get(x,0),tail],""))
+    want:=get(x,1)
+    ?(want=="" and got!="") or str_contains(got,want)==false{
+      bad=bad+1
+      print(str_join(["FAIL ",get(x,0),": ",got,", and not ",want],""))
+    }
+  }
+  ^bad
+}
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.join(sys.own_tmp("check_inside"),str_int(sys.pid()))
+  k:=sys.mkdirs(d)
+  file:=sys.join(d,"a.lyn")
+  head:="m/a\nr/P{n:I s:S}\nf/one(n:I)>I{^n}\nf/text(s:S)>S{^s}\nf/any(x:Json)>I{^1}\nf/calls(f:Fn)>I{^f(1)}\nf/mk(n:I)>P{^P{n:n s:\"a\"}}\nf/id[T](x:T)>T{^x}\nf/x2(x:F)>F{^x*x}\n"
+  body:=str_concat(head,"f/main()>U/io{\n  g:=|x|x\n  ")
+  inside:=look(me,file,body,[["print(P{n:nope(1) s:\"a\"}.n)","E300: there is no function `nope`"],["p:=P{n:1 s:nope(2)}\n  print(p.n)","E300"],["print(nope(1).n)","E300"],
+    ["print(nope(1)(2))","E300"],["print(P{n:sys.nope(1) s:\"a\"}.n)","E300"],["print(P{n:one(1,2) s:\"a\"}.n)","takes 1 argument"],["print(P{n:one(\"a\") s:\"a\"}.n)","got Str"],
+    ["print(mk(nope(1)).n)","E300"],["print(P{n:one(nope(1)) s:\"a\"}.n)","E300"],["print(P{n:1 s:read_file(\"a\")}.n)","E311: fs op needs / fs"],
+    ["#P{n:nope(1) s:\"a\"}{P{n:1 s:s}>{print(s)} _>{print(2)}}","E300"]],"\n}\n")
+  inside=inside+look(me,file,head,[["f/w()>P{^P{n:1 s:read_file(\"a\")}}\n","E311"],["f/w()>P{^P{n:1 s:http_get(\"a\")}}\n","needs / net"],["f/d()>I/fs{w:=write_file(\"a\",\"b\") ^1}\nf/w()>P{^P{n:d() s:\"\"}}\n","E311: d needs / fs"]],
+    "f/main()>U/io{print(1)}\n")
+  print(str_join(["inside of a record, of what it gives and of a call of a call:",str_int(inside),"wrong"]," "))
+  closures:=look(me,file,body,[["print(one(||0))","E310: `one` takes I as `n`, and here it gets a function"],["print(text(||0))","E310"],["print(list_map([1],|a,b|a))","E303: `list_map` calls its function with 1 value, and this one takes 2"],
+    ["print(list_filter([1],||true))","this one takes 0"],["print(grad(|a,b|a,1.0))","E303"],["print(vjp(|a,b|a,1.0,2.0))","E303"],["print(list_map([1],1))","E319: `list_map` takes Fn as argument 2"]],"\n}\n")
+  print(str_join(["closures:",str_int(closures),"wrong"]," "))
+  easy:=look(me,file,"module a\nfn main() {\n    ",[["string h = 1","line 3, column 16: `h` is `string`, and here it gets `int`"],["int h = 1.5","gets `float`"],["list<int> h = [\"a\"]","`h` is `list<int>`, and here it gets `list<string>`"],
+    ["zz h = 1","`h` is `zz`"],["string h = str_len(\"a\")","gets `int`"],["int h = 1",""],["float h = 1",""],["list<string> h = []",""],["Option<int> h = 3",""],["map<string, int> h = {\"a\": 1}",""],["bool h = 1 > 2",""]],
+    "\n    print(h)\n}\n")
+  print(str_join(["easy types:",str_int(easy),"wrong"]," "))
+  right:=look(me,file,body,[["print(P{n:one(1) s:str_int(2)}.s)",""],["print(mk(1).n)",""],["print((|x|x)(1))",""],["print(any(||0))",""],["print(calls(|x|x))",""],["h:=id(||3)\n  print(h())",""],
+    ["print(list_map([1],one))",""],["print(list_map([1],\"one\"))",""],["print(grad(\"x2\",1.0))",""],["print(list_map([1],g))",""],["print(grad(x2,1))",""],["print(jvp(|x|x*x,3.0,2.0))",""]],"\n}\n")
+  print(str_join(["right ones:",str_int(right),"wrong"]," "))
+  gone:=sys.remove_tree(d)
+}

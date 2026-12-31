@@ -51,7 +51,7 @@ lyn update SOURCE SHA256 [PREFIX] # update an installed Lyn from a seed release;
 lyn uninstall [PREFIX]           # remove a Lyn install; other files in the prefix stay
 lyn prop [--seed N] FILE         # a property from that seed; a failure shrinks and prints the command that repeats it
 lyn prove FILE                   # proved, failed, or checked at run time for a range, an index, @pre or @post
-lyn fuzz [N]                     # damaged programs: an error is fine, signal 11 and a hang are not
+lyn fuzz [-s SEED] [N]           # our programs damaged by chance: an error is fine, a signal and a --check that does not end are not
 lyn qa -k 553 -t 5 -j 2 tests    # filter by path text, seconds per run, jobs
 lyn qa --changed std/font.lyn    # tests a change of that file can break: lyn affected, then those tests
 lyn qa --mostly 5/4 PATH         # each test 5 times; say how many were right; at least 4

@@ -7486,8 +7486,25 @@ rk_builtin:
 	jne	4b
 	subl	$6, %ecx
 	btl	%ecx, %edx
-	jc	1b
-	jmp	7f
+	jnc	7f
+	cmpl	$'c', %ebp
+	jne	1b
+	movl	-4(%r12,%r14,4), %edi		/* the closure itself is in its kind: how many does it take? */
+	call	rk_at_kind
+	movl	8(%rax), %edx
+	shlq	$32, %rdx
+	movl	4(%rax), %eax
+	orq	%rax, %rdx
+	movl	8(%rdx), %edx
+	cmpl	$1, %edx
+	je	1b
+	movl	$1, rk_seen(%rip)
+	cmpl	$0, rk_say(%rip)
+	je	9f
+	movq	24(%rbx), %rsi
+	leaq	rk_one_of(%rip), %rdi
+	xorl	%eax, %eax
+	call	al_die
 6:	cmpl	$'f', %ebp			/* a number that is written is an F there too */
 	jne	7f
 	cmpl	$2, %edi
@@ -9109,6 +9126,8 @@ rk_inner:
 	jc	rk_bad
 	btl	%r8d, rk_opened(%rip)
 	jc	rk_bad
+	cmpl	$6, %r8d			/* a closure is no number, no text and no list */
+	je	rk_bad
 	xorl	%eax, %eax
 	cmpl	%r8d, %ecx
 	jne	1f
@@ -12425,12 +12444,12 @@ rk_how:	.string	": an I is not an F, only a number that is written there is: 1.0
 	.globl	rk_apart
 rk_takes_no: .string "E319: `%s` takes %s as argument %d, and here it gets %s"
 gor_nm:	.string	"get_or"
-rk_lets:	.byte	'i', 1<<2, 'j', 1<<2|1<<4, 'n', 1<<2|1<<5, 's', 1<<3, 'f', 1<<5, 'v', 1<<3, 'l', 0, 'm', 0, 'r', 0, 0
-rk_letc:	.byte	'l', 1<<0, 'm', 1<<1|1<<2, 'r', 1<<2, 'v', 1<<0|1<<1, 0	/* a list, a map, a record */
-rk_letn: .string "iI", "jI or B", "nI or F", "sS", "fF", "lL", "mM or a record", "ra record", "vS, L or M"
+rk_lets:	.byte	'i', 1<<2, 'j', 1<<2|1<<4, 'n', 1<<2|1<<5, 's', 1<<3, 'f', 1<<5, 'v', 1<<3, 'l', 0, 'm', 0, 'r', 0, 'c', 1<<3, 0
+rk_letc:	.byte	'l', 1<<0, 'm', 1<<1|1<<2, 'r', 1<<2, 'v', 1<<0|1<<1, 'c', 1<<4, 0	/* a list, a map, a record, a closure of one value */
+rk_letn: .string "iI", "jI or B", "nI or F", "sS", "fF", "lL", "mM or a record", "ra record", "vS, L or M", "cFn"
 	.byte	0
 rk_sigs:					/* what the functions of the language take: i I  j I or B  n I or F  s S  f F  l a list  m a map or a record
-						 * r a record  v S, L or M  . anything; then who takes that. One that is not here takes what its own code says */
+						 * r a record  v S, L or M  c a function of one value, or its name in a text  . anything; then who takes that. One that is not here takes what its own code says */
 	.string	".i"
 	.irp	n, boundary_admit, prune_put
 	.string	"\n"
@@ -12441,8 +12460,13 @@ rk_sigs:					/* what the functions of the language take: i I  j I or B  n I or F
 	.string	"\n"
 	.endr
 	.byte	0
-	.string	".n"
-	.irp	n, grad
+	.string	"cn"
+	.irp	n, grad, grad_rev, jvp, vjp
+	.string	"\n"
+	.endr
+	.byte	0
+	.string	"lc"
+	.irp	n, list_filter, list_map
 	.string	"\n"
 	.endr
 	.byte	0
@@ -12582,7 +12606,7 @@ rk_sigs:					/* what the functions of the language take: i I  j I or B  n I or F
 	.endr
 	.byte	0
 	.string	"l."
-	.irp	n, list_filter, list_map, push
+	.irp	n, push
 	.string	"\n"
 	.endr
 	.byte	0
@@ -12789,6 +12813,7 @@ rk_turnedi: .string "E325: `%s` is %s since line %d, and here it gets %s: an I i
 rk_turnedp: .string "E325: `%s` is a parameter, %s, and here it gets %s: a variable does not change its type. Give the new one another name"
 rk_severals: .string "E325: a list has things of one type. One with several is for what is declared as L: a parameter, a field, or what a function gives"
 rk_noclos: .string "E319: `%s` does not work with %s as argument %d%s"
+rk_one_of: .string "E303: `%s` calls its function with 1 value, and this one takes %d"
 rk_count: .string "E303: `%s` takes %d argument(s), got %d"
 rk_itself: .string "the function"
 rk_afun: .string "a function"

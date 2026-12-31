@@ -1,78 +1,219 @@
-import sys
-import proc
+m/fuzz
+i/proc
+i/sys
+/// fuzz [-s SEED] [N]     N programs (200) made of ours and damaged by chance, for --check, --fmt, the easy form and, when it is safe, for running them.
+///   An error is fine. A signal, an internal error and a --check that does not end are not: that one is made as short as it can be, and printed
+/// Which program each number makes is always the same: `lyn fuzz -s K 1` is only that one. First come the ones that were wrong once
 
-/// fuzz [N]     damaged programs: an error is fine, signal 11 and a hang are not. The known cases are in corpus/fuzz
-bool bad(list<string> r) {
-    if r[0] == "139" || contains(r[1], "signal 11") { return true }
-    if r[0] == "" { return true }
-    return false
+/// ---- by chance: g has the last number
+f/rnd(g:I,n:I)>I/io{
+  x:=ffi_get(g,0,8)*1103515245+12345
+  x=x-x/2147483648*2147483648
+  w:=ffi_put(g,0,8,x)
+  ?n<=0{^0}
+  ^(x/64)-(x/64)/n*n
 }
+f/pick(g:I,xs:L[S])>S/io{^get(xs,rnd(g,len(xs)))}
 
-int one(string me, string path) uses io, fs {
-    r = proc.run([me, "--check", path], [], "", 8000)
-    if bad(r) { return 1 }
-    r = proc.run([me, path], [], "", 8000)
-    if bad(r) { return 1 }
-    return 0
-}
-
-int text(string me, string dir, string name, string body) {
-    p = sys.join(dir, name)
-    if write_file(p, body) == "" { return one(me, p) }
-    return one(me, p)
-}
-
-string many(string ch, int n) {
-    s = ch
-    while len(s) < n { s += s }
-    if n < 1 { return "" }
-    return str_slice(s, 0, n)
-}
-
-me = sys.full("/proc/self/exe")
-root = env_get("LYN_ROOT")
-if root == "" { root = sys.cwd() }
-a = args()
-extra = 20
-if len(a) > 0 { extra = sys.int_or(a[0], 0 - 1) }
-if extra < 0 { exit(sys.fail("fuzz: N is a number")) }
-d = sys.own_tmp("fuzz" + str_int(sys.pid()))
-_gone = sys.remove_tree(d)
-_made = sys.mkdir(d)
-badn = 0
-corpus = sys.join(root, "corpus/fuzz")
-if sys.there(corpus) {
-    names = list_dir(corpus)
-    i = 0
-    while i < len(names) {
-        if str_find(names[i], ".lyn") >= 0 { badn += one(me, sys.join(corpus, names[i])) }
-        i += 1
+/// ---- the programs that are damaged: ours, those of a checkout and those of an install
+f/walk(d:V[S,path],out:L[V[S,path]])>L[V[S,path]]/io,fs{
+  ?sys.is_dir(d)==false{^out}
+  all:=out
+  %x~sys.sort(sys.names_in(d),false){
+    p:=sys.below(d,x)
+    ?str_find(str_concat(x,"\n"),".lyn\n")>0{
+      ?get(sys.look(p,true),1)<20000{all=push(all,p)}
     }
+  }
+  ^all
 }
-badn += text(me, d, "empty.lyn", "")
-badn += text(me, d, "onlym.lyn", "m/a\n")
-badn += text(me, d, "paren.lyn", "m/a\nf/main(\n")
-badn += text(me, d, "nop.lyn", "print(1)\n")
-badn += text(me, d, "get.lyn", "m/a\nf/main()>U/io\{print(get(1,2))}\n")
-badn += text(me, d, "at.lyn", "m/a\nf/main()>U/io\{@@@}\n")
-badn += text(me, d, "utf.lyn", "m/a\nf/main()>U/io\{print(\"añ\")}\n")
-badn += text(me, d, "crlf.lyn", "m/a\r\nf/main()>U/io\{print(1)}\r\n")
-long = str_concat("m/a\nf/main()>U/io\{print(\"", many("x", 4000) + "\")}\n")
-badn += text(me, d, "long.lyn", long)
-deep = str_concat("m/p\nf/main()>U/io\{print(" + many("(", 2000), many(")", 2000) + ")}\n")
-badn += text(me, d, "parens.lyn", deep)
-js = str_concat("m/j\nf/main()>U/io\{print(json_ok(\"", many("[", 2000) + "\"))}\n")
-badn += text(me, d, "json.lyn", js)
-k = 0
-while k < extra {
-    body = "m/z\nf/main()>U/io\{print({k})}\n"
-    if k - k / 2 * 2 == 0 { body = "m/z\nf/\n" }
-    if k - k / 3 * 3 == 0 { body = "m/z\nf/main()>U/io\{print(str_len({k}))}\n" }
-    badn += text(me, d, str_concat("r" + str_int(k), ".lyn"), body)
-    k += 1
+/// may a program made of this one run? Not one that could touch a file, start a program or use the network, whatever is changed in it
+f/safe(t:S)>B{
+  %w~["i/","import","ffi","eval","proc","exec","file","http","dir","fs","net","_py","py_","pg_","sql","unlink","sleep","env","db_","open","mmap","html","css","gui","shell","kill","fork","args","browser","now_ms"]{
+    ?str_contains(t,w)==true{^false}
+  }
+  ^true
 }
-_gone = sys.remove_tree(d)
-if badn == 0 { print("fuzz ok") } else {
+f/many(s:S,n:I)>S{
+  ?n==0{^""}
+  h:=many(s,n/2)
+  ?n/2*2==n{^str_concat(h,h)}
+  ^str_join([h,h,s],"")
+}
+/// ---- one damage
+f/hurt(g:I,t:S,other:S)>S/io{
+  n:=str_len(t)
+  a:=rnd(g,n+1)
+  k:=rnd(g,12)+1
+  ?rnd(g,4)==0{k=rnd(g,200)+1}
+  b:=a+k
+  ?b>n{b=n}
+  o:=rnd(g,12)
+  /// taken out, twice, cut
+  ?o==0{^str_concat(str_slice(t,0,a),str_slice(t,b,n))}
+  ?o==1{^str_join([str_slice(t,0,b),str_slice(t,a,b),str_slice(t,b,n)],"")}
+  ?o==2 and rnd(g,3)==0{^str_slice(t,0,a)}
+  ?o==3{
+    m:=str_len(other)
+    c:=rnd(g,m+1)
+    e:=c+k
+    ?e>m{e=m}
+    ^str_join([str_slice(t,0,a),str_slice(other,c,e),str_slice(t,a,n)],"")
+  }
+  /// another letter in its place
+  ?o<=6{
+    x:=pick(g,["{","}","(",")","[","]","\"","\\","/","|",":","=","@","?","%","#","^",".",",","\n","~",">","<","&","!","-","+","*","0","_","\t","\r","\x01","\x7f","\x80","\xff"," ",";","'","`","$"])
+    d:=a+rnd(g,2)
+    ?d>n{d=n}
+    ^str_join([str_slice(t,0,a),x,str_slice(t,d,n)],"")
+  }
+  /// a word of the language
+  ?o<=8{
+    x:=pick(g,["f/","r/","e/","m/","i/",".f/","%x~","%i~range(0,3){","?1==1{","}:{","@1==1{","^","#x{","Some(","None","Ok(","Err(e)>","|x|","||","&&","&"," and "," or ","not ","@pre{","@post{","@fuel{","defer ",">V[S,path]",":L[","M[S,","Tn[S]","Option[","Result[I,S]","[T]","T","/io","/fs","(x:I,","true","null","print(","get(","push(","list_map(","str_join(","json_read(","9223372036854775807","-9223372036854775808","1e999","0.0","1.","//","/// ","break","continue","fn ","match ","let ","for ","while ","struct ","module x\n","\"\"\"","{x}","\\{"])
+    ^str_join([str_slice(t,0,a),x,str_slice(t,a,n)],"")
+  }
+  /// the same many times
+  ?o==9{
+    x:=pick(g,["(","[","{","-","not ","1+","x","0","\"","|x|","?true{","L[","\n",".x","^","f/a()>I{","@","#","Some(","a(","&","!"])
+    m:=get([30,300,3000],rnd(g,3))
+    ^str_join([str_slice(t,0,a),many(x,m),str_slice(t,a,n)],"")
+  }
+  /// two pieces that change their places
+  ?o==10{
+    c:=b+rnd(g,60)
+    ?c>n{c=n}
+    d:=c+k
+    ?d>n{d=n}
+    ^str_join([str_slice(t,0,a),str_slice(t,c,d),str_slice(t,b,c),str_slice(t,a,b),str_slice(t,d,n)],"")
+  }
+  /// a line that goes to another place
+  xs:=str_split(t,"\n")
+  i:=rnd(g,len(xs))
+  l:=get(xs,i)
+  xs=list_set(xs,i,get(xs,rnd(g,len(xs))))
+  ?rnd(g,2)==0{xs=list_set(xs,rnd(g,len(xs)),l)}
+  ^str_join(xs,"\n")
+}
+/// the program of that number
+f/made(seed:I,texts:L[S])>S/io{
+  g:=ffi_mem(16)
+  w:=ffi_put(g,0,8,seed*7919+17)
+  %i~range(0,3){w=rnd(g,2)}
+  t:=pick(g,texts)
+  %i~range(0,rnd(g,4)+1){t=hurt(g,t,pick(g,texts))}
+  w=ffi_free(g)
+  ^t
+}
+
+/// ---- does Lyn say what is wrong, as it has to? "" yes
+f/fault(r:L[S],run:B)>S{
+  c:=get(r,0)
+  ?c=="124"{?run==true{^""} ^"it does not end"}
+  ?c!="0" and str_contains(get(r,1),"lyn: internal error")==true{^"an internal error"}
+  ?c!="0" and c!="1" and c!="2"{^str_concat("it ended with ",c)}
+  ^""
+}
+/// the ways to give it a program, by number
+f/way(me:S,p:S,k:I)>L[S]/io{
+  ?k==0{^proc.run([me,"--check",p],["LYN_MEM_LIMIT=1000000000"],"",10000)}
+  ?k==1{^proc.run([me,"--fmt",p],["LYN_MEM_LIMIT=1000000000"],"",10000)}
+  ?k==2{^proc.run([me,"easy",p],["LYN_MEM_LIMIT=1000000000"],"",10000)}
+  ^proc.run([me,p],["LYN_MEM_LIMIT=300000000"],"",2000)
+}
+f/called(k:I)>S{^get(["lyn --check","lyn --fmt","lyn easy","lyn"],k)}
+/// a program that --check takes gives the same without the optimizer. One that takes too long says nothing, and how deep it may go is of each way
+f/same(me:S,p:S)>S/io{
+  ?get(proc.run([me,"--check",p],[],"",10000),0)!="0"{^""}
+  a:=proc.run_quiet([me,p],["LYN_MEM_LIMIT=300000000"],"",2000)
+  b:=proc.run_quiet([me,p],["LYN_MEM_LIMIT=300000000","LYN_OPT=0"],"",4000)
+  ?get(a,0)=="124" or get(b,0)=="124"{^""}
+  ?get(a,0)==get(b,0) and get(a,1)==get(b,1){^""}
+  e:=str_concat(get(proc.run([me,p],["LYN_MEM_LIMIT=300000000"],"",2000),1),get(proc.run([me,p],["LYN_MEM_LIMIT=300000000","LYN_OPT=0"],"",4000),1))
+  ?str_contains(e,"E506") or str_contains(e,"E508") or str_contains(e,"E504"){^""}
+  ^"its answer is another one with LYN_OPT=0"
+}
+f/wrong(me:S,p:S,k:I,t:S)>S/io,fs{
+  w:=write_file(p,t)
+  s:=fault(way(me,p,k),k==3)
+  /// a computer that stood still is no fault: once more
+  ?str_contains(s,"does not end")==true{s=fault(way(me,p,k),k==3)}
+  ?s=="" and k==3{^same(me,p)}
+  ^s
+}
+/// as short as it can be and still wrong
+f/shorter(me:S,p:S,k:I,t:S)>S/io,fs{
+  best:=t
+  size:=str_len(t)/2
+  tries:=0
+  @size>0 and tries<1500{
+    i:=0
+    cut:=false
+    @i<str_len(best) and tries<1500{
+      x:=str_concat(str_slice(best,0,i),str_slice(best,i+size,str_len(best)))
+      tries=tries+1
+      ?wrong(me,p,k,x)!=""{best=x cut=true}:{i=i+size}
+    }
+    ?cut==false or size>1{size=size/2}
+  }
+  ^best
+}
+/// the ones that were wrong once: a signal, or no end (#793, #561)
+f/before()>L[S]{
+  ^["","m/a\nf/","m/a\nf/main(\n","m/a\nf/main()>U/io{@@@}\n","m/a\nf/lp(n:I)>I@fuel{50i=i+1}\n  ^i\n}\nf/main()>U/io{print(lp(10))}\n",
+    "m/a\nf/main()>U/io{print(label_unwrap(5))}\n","m/a\nf/main()>U/io{print(mem_acl(5))}\n","m/a\nf/main()>U/io{print(str_len(5))}\n","m/a\nf/main()>U/io{print(td_full(5,5))}\n",
+    str_join(["m/a\nf/main()>U/io{print(",many("(",2000),many(")",2000),")}\n"],""),str_join(["m/a\nf/main()>U/io{print(json_ok(\"",many("[",2000),"\"))}\n"],""),
+    "module r\nfn half(n) {\n    if n % 2 != 0 { (\"\") }\n    return Ok(n / 2)\n}\nfn q(n) {\n    h = try half(n)\n    return h\n}\nfn a() {\n    switch (8) {\n        case Ok(v) { (v) }\n        case Err(e) { (e) }\n    }\n    switch (6) {\n        case Ok(v) { }\n    }\n}\n"]
+}
+/// one program in the ways that are asked. > how many are wrong
+f/tried(me:S,p:S,name:S,t:S,ways:L[I])>I/io,fs{
+  bad:=0
+  %w~ways{
+    s:=wrong(me,p,w,t)
+    ?s!=""{
+      bad=bad+1
+      x:=shorter(me,p,w,t)
+      print(str_join([name,", ",called(w),": ",s,". As short as it can be, ",str_int(str_len(x))," bytes:"],""))
+      print(json_stringify(x))
+    }
+  }
+  ^bad
+}
+f/main()>U/io,fs{
+  known:=sys.known(args(),""," -s ")
+  first:=sys.number(sys.value(known,"-s","1"))
+  ns:=sys.names(known," -s ")
+  n:=200
+  ?len(ns)>0{n=sys.int_or(get(ns,0),0-1)}
+  ?n<0 or len(ns)>1{r:=sys.fail("fuzz: N is a number")}
+  me:=sys.full("/proc/self/exe")
+  root:=env_get("LYN_ROOT")
+  at:=str_find(me,"/target/")
+  ?root=="" and at>=0{root=str_slice(me,0,at)}
+  files:=[]
+  %d~["tests/language","examples","tests/dogfood","std","src/lang"]{files=walk(sys.join(root,d),files)}
+  texts:=[]
+  %f~files{texts=push(texts,read_file(f))}
+  ?len(texts)==0{r:=sys.fail("fuzz: there is no program to damage")}
+  d:=sys.join(sys.own_tmp("fuzz"),str_int(sys.pid()))
+  k:=sys.mkdirs(d)
+  p:=sys.join(d,"a.lyn")
+  bad:=0
+  ran:=0
+  old:=before()
+  ?sys.value(known,"-s","")==""{%k~range(0,len(old)){bad=bad+tried(me,p,str_join(["the old one ",str_int(k)],""),get(old,k),[0,1,2,3])}}
+  i:=0
+  @i<n and bad<5{
+    t:=made(first+i,texts)
+    ways:=[0,1]
+    ?i-i/4*4==0{ways=push(ways,2)}
+    ?safe(t)==true{ways=push(ways,3) ran=ran+1}
+    bad=bad+tried(me,p,str_concat("seed ",str_int(first+i)),t,ways)
+    i=i+1
+  }
+  gone:=sys.remove_tree(d)
+  ?bad>0{
     print("fuzz failed")
     exit(1)
+  }
+  print(str_join(["fuzz ok: ",str_int(n)," damaged programs, ",str_int(ran)," of them run too"],""))
 }

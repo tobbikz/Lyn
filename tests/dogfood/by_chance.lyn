@@ -1,0 +1,327 @@
+// expect: texts: 0 wrong
+// expect: numbers: 0 wrong
+// expect: lists: 0 wrong
+// expect: maps: 0 wrong
+// limit: 60
+// #561: nothing asked the functions of texts, numbers, lists and maps the same as a slow and simple one, with values made by chance.
+/// More of them:   LYN_TRY=100000 LYN_SEED=7 lyn tests/dogfood/by_chance.lyn
+m/by_chance
+i/sys
+
+/// ---- by chance: g has the last number
+f/rnd(g:I,n:I)>I/io{
+  x:=ffi_get(g,0,8)*1103515245+12345
+  x=x-x/2147483648*2147483648
+  w:=ffi_put(g,0,8,x)
+  ^(x/64)-(x/64)/n*n
+}
+/// few letters: the same pieces come again and again
+f/text(g:I)>S/io{
+  n:=get([0,1,2,3,5,8,17,33,70,300],rnd(g,10))
+  few:=get(["ab","aab ","a,b","ñéa€","xyz \t\n","AbC","0123456789","a😀b"],rnd(g,8))
+  one:=letters(few)
+  out:=[]
+  %i~range(0,rnd(g,n+1)){out=push(out,get(one,rnd(g,len(one))))}
+  ^str_join(out,"")
+}
+/// the letters of a text, each one with all its bytes
+f/letters(s:S)>L[S]/io{
+  out:=[]
+  i:=0
+  @i<str_len(s){
+    k:=i+1
+    @k<str_len(s) and byte(s,k)>=128 and byte(s,k)<192{k=k+1}
+    out=push(out,str_slice(s,i,k))
+    i=k
+  }
+  ^out
+}
+/// the byte i, 0 to 255
+f/byte(s:S,i:I)>I/io,ffi{
+  p:=ffi_call(ffi_sym(0,"strdup"),[s])
+  b:=ffi_get(p,i,1)
+  r:=ffi_free(p)
+  ^b
+}
+/// ---- slow and simple: only slices of one letter, == and str_concat
+f/find(s:S,t:S,from:I)>I{
+  n:=str_len(s)
+  m:=str_len(t)
+  i:=from
+  @i+m<=n{
+    k:=0
+    @k<m and str_slice(s,i+k,i+k+1)==str_slice(t,k,k+1){k=k+1}
+    ?k==m{^i}
+    i=i+1
+  }
+  ^0-1
+}
+f/split(s:S,t:S)>L[S]{
+  out:=[]
+  a:=0
+  p:=find(s,t,0)
+  @p>=0{
+    out=push(out,str_slice(s,a,p))
+    a=p+str_len(t)
+    p=find(s,t,a)
+  }
+  ^push(out,str_slice(s,a,str_len(s)))
+}
+f/joined(xs:L[S],t:S)>S{
+  out:=""
+  %i~range(0,len(xs)){
+    ?i>0{out=str_concat(out,t)}
+    out=str_concat(out,get(xs,i))
+  }
+  ^out
+}
+f/turned(s:S,from:L[S],to:L[S])>S/io,ffi{
+  out:=""
+  %c~letters(s){
+    d:=c
+    %i~range(0,len(from)){?get(from,i)==c{d=get(to,i)}}
+    out=str_concat(out,d)
+  }
+  ^out
+}
+f/blank(c:S)>B{^c==" " or c=="\t" or c=="\n" or c=="\r"}
+f/trimmed(s:S)>S{
+  a:=0
+  b:=str_len(s)
+  @a<b and blank(str_slice(s,a,a+1)){a=a+1}
+  @b>a and blank(str_slice(s,b-1,b)){b=b-1}
+  ^str_slice(s,a,b)
+}
+f/said(what:S,got:Json,want:Json,of:Json)>I/io{
+  a:=json_stringify([got])
+  b:=json_stringify([want])
+  ?a==b{^0}
+  print(str_join(["FAIL ",what," of ",json_stringify([of]),": ",str_slice(a,0,300),", and not ",str_slice(b,0,300)],""))
+  ^1
+}
+f/texts(g:I,n:I)>I/io{
+  bad:=0
+  low:=letters("abcdefghijklmnopqrstuvwxyzñé")
+  up:=letters("ABCDEFGHIJKLMNOPQRSTUVWXYZÑÉ")
+  %k~range(0,n){
+    s:=text(g)
+    t:=text(g)
+    ?rnd(g,3)>0{
+      /// a piece of it, that is there
+      a:=rnd(g,str_len(s)+1)
+      t=str_slice(s,a,a+rnd(g,5))
+    }
+    r:=text(g)
+    bad=bad+said("str_find",str_find(s,t),find(s,t,0),[s,t])
+    bad=bad+said("str_contains",str_contains(s,t),find(s,t,0)>=0,[s,t])
+    ?t!=""{
+      bad=bad+said("str_split",str_split(s,t),split(s,t),[s,t])
+      bad=bad+said("str_count",str_count(s,t),len(split(s,t))-1,[s,t])
+      bad=bad+said("str_replace",str_replace(s,t,r),joined(split(s,t),r),[s,t,r])
+      bad=bad+said("join of split",str_join(str_split(s,t),t),s,[s,t])
+    }
+    bad=bad+said("str_join",str_join([s,t,r,"",s],t),joined([s,t,r,"",s],t),[s,t,r])
+    bad=bad+said("str_concat",str_len(str_concat(s,t)),str_len(s)+str_len(t),[s,t])
+    bad=bad+said("str_trim",str_trim(s),trimmed(s),s)
+    bad=bad+said("str_lower",str_lower(s),turned(s,up,low),s)
+    bad=bad+said("str_upper",str_upper(s),turned(s,low,up),s)
+    bad=bad+said("==",s==t,str_len(s)==str_len(t) and find(s,t,0)==0,[s,t])
+    /// the first letter that is not the same says which one is less
+    i:=0
+    @i<str_len(s) and i<str_len(t) and str_slice(s,i,i+1)==str_slice(t,i,i+1){i=i+1}
+    less:=i<str_len(t)
+    ?i<str_len(s) and i<str_len(t){less=byte(s,i)<byte(t,i)}
+    bad=bad+said("<",s<t,less,[s,t])
+    bad=bad+said(">=",s>=t,less==false,[s,t])
+    bad=bad+said("json",json_parse(json_stringify([s,t])),[s,t],[s,t])
+    ?bad>5{^bad}
+  }
+  ^bad
+}
+f/number(g:I)>I/io{
+  k:=rnd(g,8)
+  ?k==0{^get([0,1,-1,9223372036854775807,-9223372036854775807-1,-9223372036854775807,4294967295,4294967296,2147483647,-2147483648],rnd(g,10))}
+  x:=rnd(g,1000)-500
+  ?k<4{^x}
+  ?k<6{^x*1000003+rnd(g,1000)}
+  ^x*18014398509481984+rnd(g,1000000)
+}
+/// the digits of a number, one by one. The least one has no positive one
+f/digits(n:I)>S{
+  ?n==0{^"0"}
+  out:=""
+  x:=n
+  @x!=0{
+    d:=x-x/10*10
+    ?d<0{d=0-d}
+    out=str_concat(str_slice("0123456789",d,d+1),out)
+    x=x/10
+  }
+  ?n<0{^str_concat("-",out)}
+  ^out
+}
+/// a*b as 64 bits have it, by adding, bit by bit
+f/times(a:I,b:I)>I{
+  r:=0
+  x:=a
+  y:=b
+  i:=0
+  @i<64{
+    ?y-y/2*2!=0{
+      ?y<0{r=wrapping_sub(r,x)}:{r=wrapping_add(r,x)}
+    }
+    y=y/2
+    x=wrapping_add(x,x)
+    i=i+1
+  }
+  ^r
+}
+f/quarter(a:I)>I{
+  ?a<0 and a/4*4!=a{^a/4-1}
+  ^a/4
+}
+f/numbers(g:I,n:I)>I/io{
+  bad:=0
+  %k~range(0,n){
+    a:=number(g)
+    b:=number(g)
+    bad=bad+said("str_int",str_int(a),digits(a),a)
+    bad=bad+said("json of a number",json_parse(digits(a)),a,a)
+    ?b!=0 and b!=-1{
+      q:=a/b
+      r:=a-q*b
+      ab:=b
+      ?ab>0{ab=0-ab}
+      ar:=r
+      ?ar>0{ar=0-ar}
+      /// what is left is less than what divides, and has the sign of the first
+      bad=bad+said("a/b",ar>ab and (r==0 or (r<0)==(a<0)),true,[a,b,q])
+    }
+    bad=bad+said("wrapping_mul",wrapping_mul(a,b),times(a,b),[a,b])
+    s:=wrapping_add(a,b)
+    /// it went round when both have a sign that it has not
+    round:=(a<0)==(b<0) and (s<0)!=(a<0)
+    ?round==false{bad=bad+said("a+b",a+b,s,[a,b])}
+    bad=bad+said("wrapping_sub",wrapping_sub(s,b),a,[a,b])
+    bad=bad+said("a<b",a<b,a!=b and (a>b)==false,[a,b])
+    ?a>-1000000000 and a<1000000000{
+      bad=bad+said("to_int of to_float",to_int(to_float(a)),a,a)
+      bad=bad+said("floor",to_int(floor(to_float(a)/4.0)),quarter(a),a)
+    }
+    ?bad>5{^bad}
+  }
+  ^bad
+}
+/// a list as a text of pieces: no list function makes it, only push
+f/lists(g:I,n:I)>I/io{
+  bad:=0
+  %k~range(0,n){
+    m:=get([0,1,2,3,8,17,40,130],rnd(g,8))
+    xs:=[]
+    ws:=[]
+    %i~range(0,rnd(g,m+1)){
+      xs=push(xs,number(g))
+      ws=push(ws,text(g))
+    }
+    c:=len(xs)
+    back:=[]
+    %i~range(0,c){back=push(back,get(xs,c-1-i))}
+    bad=bad+said("list_rev",list_rev(xs),back,xs)
+    a:=rnd(g,c+1)
+    b:=a+rnd(g,c-a+1)
+    cut:=[]
+    %i~range(a,b){cut=push(cut,get(xs,i))}
+    bad=bad+said("list_slice",list_slice(xs,a,b),cut,[a,b])
+    keep:=xs
+    ?c>0{
+      p:=rnd(g,c)
+      other:=[]
+      %i~range(0,c){?i==p{other=push(other,77)}:{other=push(other,get(xs,i))}}
+      ys:=list_set(xs,p,77)
+      bad=bad+said("list_set",ys,other,p)
+      bad=bad+said("the list that was there before",keep,list_rev(back),p)
+      bad=bad+said("list_pop",list_pop(xs),list_slice(xs,0,c-1),c)
+    }
+    odd:=[]
+    more:=[]
+    %x~xs{
+      ?x-x/3*3==1{odd=push(odd,x)}
+      more=push(more,wrapping_add(x,3))
+    }
+    bad=bad+said("list_filter",list_filter(xs,|x|x-x/3*3==1),odd,xs)
+    bad=bad+said("list_map",list_map(xs,|x|wrapping_add(x,3)),more,xs)
+    small:=[]
+    sum:=0
+    %x~xs{
+      small=push(small,x/1000000)
+      sum=sum+x/1000000
+    }
+    bad=bad+said("list_sum",list_sum(small),sum,small)
+    fs:=[]
+    fsum:=0.0
+    %x~small{
+      fs=push(fs,to_float(x)/8.0)
+      fsum=fsum+to_float(x)/8.0
+    }
+    bad=bad+said("list_sum of Floats",list_sum(fs),fsum,fs)
+    /// sorted: each one is no more than the next, and they are the same ones. One by one, each in its place
+    line:=[]
+    %w~ws{
+      put:=[]
+      done:=false
+      %y~line{
+        ?done==false and w<y{put=push(put,w) done=true}
+        put=push(put,y)
+      }
+      ?done==false{put=push(put,w)}
+      line=put
+    }
+    bad=bad+said("list_sort",list_sort(ws,0),line,ws)
+    ?bad>5{^bad}
+  }
+  ^bad
+}
+f/maps(g:I,n:I)>I/io{
+  bad:=0
+  %k~range(0,n){
+    m:=map_new()
+    ks:=[]
+    vs:=[]
+    olds:=[]
+    texts:=[]
+    %i~range(0,rnd(g,60)){
+      name:=text(g)
+      ?rnd(g,3)==0 and len(ks)>0{name=get(ks,rnd(g,len(ks)))}
+      v:=rnd(g,1000)
+      ?rnd(g,12)==0{
+        /// who has the map of before keeps it
+        olds=push(olds,m)
+        texts=push(texts,json_stringify(m))
+      }
+      m=map_set(m,name,v)
+      at:=0-1
+      %j~range(0,len(ks)){?get(ks,j)==name{at=j}}
+      ?at<0{ks=push(ks,name) vs=push(vs,v)}:{vs=list_set(vs,at,v)}
+    }
+    bad=bad+said("keys",keys(m),ks,len(ks))
+    bad=bad+said("len of a map",len(m),len(ks),len(ks))
+    %j~range(0,len(ks)){bad=bad+said("map_or",map_or(m,get(ks,j),0-1),get(vs,j),get(ks,j))}
+    none:=str_concat(text(g),"#")
+    bad=bad+said("map_or of what is not there",map_or(m,none,0-1),0-1,none)
+    %j~range(0,len(olds)){bad=bad+said("the map of before",json_stringify(get(olds,j)),get(texts,j),j)}
+    bad=bad+said("json of a map",json_stringify(json_parse(json_stringify(m))),json_stringify(m),len(ks))
+    ?bad>5{^bad}
+  }
+  ^bad
+}
+f/main()>U/io{
+  n:=400
+  ?env_get("LYN_TRY")!=""{n=sys.number(env_get("LYN_TRY"))}
+  g:=ffi_mem(16)
+  w:=ffi_put(g,0,8,20261231)
+  ?env_get("LYN_SEED")!=""{w=ffi_put(g,0,8,sys.number(env_get("LYN_SEED"))*7919+17)}
+  print(str_join(["texts:",str_int(texts(g,n)),"wrong"]," "))
+  print(str_join(["numbers:",str_int(numbers(g,n*5)),"wrong"]," "))
+  print(str_join(["lists:",str_int(lists(g,n)),"wrong"]," "))
+  print(str_join(["maps:",str_int(maps(g,n)),"wrong"]," "))
+}

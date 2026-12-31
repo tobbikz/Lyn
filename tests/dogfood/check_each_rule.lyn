@@ -12,7 +12,7 @@ f/rows()>L[L[S]]{
     ["m","m/a\ni/other\ni/two\nf/main()>U/io{\n}\n"],["m","m/a\ni/mine\nf/g()>S{^sys.why(\"a\")}\ni/sys\nf/main()>U/io{\n}\n"],
     ["c","nope()"],["c","estop_interrupt()"],["c","verify_gate(\"a\")"],["r","print([skill_register(\"a\",\"1\",\"c\"),skill_register(\"b\",\"1\",\"c\")])"],["c","x:=sys.nope()"],
     ["c","graft_set(\"a\",\"b\")"],
-    ["c","print(str_int(1,2))"],["m","m/a\nf/main()>U{print(dbg(1))}\n"],["c","h:=|x|x print(h(1,2))"],["r","print(ap0(|x|x))"],["r","print(ap0(two))"],
+    ["c","print(str_int(1,2))"],["m","m/a\nf/main()>U{print(dbg(1))}\n"],["c","h:=|x|x print(h(1,2))"],["c","print(list_map([1],|a,b|a))"],["r","print(ap0(|x|x))"],["r","print(ap0(two))"],
     ["c","break"],
     ["c","defer{^1}"],["c","defer print(1) @json_parse(\"1\")?==2{}"],["c",str_replace(str_replace("0000000000000000000000000000000000000000000000000000000000000000000","0","defer 00 "),"00","print(1)")],
     ["m","m/a\nf/g[T](a:T,b:T)>T{^a}\nf/main()>U/io{print(g(1,\"a\"))}\n"],["c","x:=json_read(\"1\",\"P\")"],["c","print(json_read(\"1\",Fn))"],

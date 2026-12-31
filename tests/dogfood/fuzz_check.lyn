@@ -1,14 +1,23 @@
-// expect: fuzz ok
-// expect: second run
-// Damaged programs end with an error. They do not signal 11 and they do not hang (#793).
+// expect: every damaged program ended as it has to
+// expect: the same number, the same program
+// expect: fuzz: N is a number
+// limit: 120
+// #561: lyn fuzz N ran three programs that were always the same, and the known ones of a folder that is not there any more. It takes ours and damages them by
+// chance. An error is fine. A signal, an internal error and a --check that does not end are not, nor another answer with LYN_OPT=0.
 m/fuzz_check
 i/sys
 i/proc
 
 f/main()>U/io,fs{
   me:=sys.full("/proc/self/exe")
-  a:=proc.run([me,"fuzz","8"],[],"",60000)
-  b:=proc.run([me,"fuzz","8"],[],"",60000)
-  ?get(a,0)=="0" and str_contains(get(a,1),"fuzz ok"){print("fuzz ok")}:{print(get(a,1)) exit(1)}
-  ?get(b,0)=="0" and str_contains(get(b,1),"fuzz ok"){print("second run")}:{print(get(b,1)) exit(1)}
+  /// to start a program takes many times more in Windows
+  n:="400"
+  ?sys.windows()==true{n="40"}
+  a:=proc.run([me,"fuzz",n],[],"",110000)
+  t:=get(a,1)
+  ?get(a,0)=="0" and str_find(t,str_join(["fuzz ok: ",n," damaged programs"],""))==0{print("every damaged program ended as it has to")}:{print(str_concat("it ended with ",str_join(a,": ")))}
+  b:=proc.run([me,"fuzz","-s","77","20"],[],"",60000)
+  c:=proc.run([me,"fuzz","-s","77","20"],[],"",60000)
+  ?get(b,1)==get(c,1) and get(b,0)=="0"{print("the same number, the same program")}:{print(get(b,1))}
+  ?str_contains(get(proc.run([me,"fuzz","x"],[],"",20000),1),"fuzz: N is a number"){print("fuzz: N is a number")}
 }
