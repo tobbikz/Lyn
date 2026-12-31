@@ -1,0 +1,15 @@
+m/turns
+i/task
+/// tasks: 2000 that begin and end, and two that give each other 40000 turns (#782)
+f/count(n:I)>I/io{
+  %i~range(0,n){_a:=task.rest()}
+  ^n
+}
+f/main()>U/io{
+  n:=0
+  %i~range(0,200){
+    #task.all([||1,||1,||1,||1,||1,||1,||1,||1,||1,||1]){Ok(xs)>{n=n+len(xs)} Err(e)>{print(e)}}
+  }
+  #task.all([||count(20000),||count(20000)]){Ok(xs)>{n=n+list_sum(xs)} Err(e)>{print(e)}}
+  print(n)
+}

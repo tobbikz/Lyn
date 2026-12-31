@@ -1,6 +1,7 @@
 m/x11
 i/keys
 i/num
+i/task
 
 /// The Linux screen, spoken to directly: Lyn writes the X11 protocol to the display's socket.
 /// No libX11: from the system we use only socket, read, write and poll.
@@ -72,7 +73,7 @@ f/fill(h:I,ms:I)>I/io{
   pf:=g(h,64)
   r:=ffi_put(pf,0,4,g(h,0))
   r=ffi_put(pf,4,4,1)
-  ?ci("poll",[pf,1,ms])<=0{^0}
+  ?task.wait(pf,1,ms)<=0{^0}
   n:=g(h,80)
   k:=c("read",[g(h,0),g(h,72)+n,1048576-n])
   ?k<=0{^0-1}

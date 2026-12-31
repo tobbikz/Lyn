@@ -46,7 +46,7 @@ A line that begins with `//` is a comment, and so is `//` after a statement. One
 
 ## What Lyn does not have here
 
-A function or a record cannot declare its own type name with a bound. #717 is that gap. There is no interface form: #781. There are no tasks in the language: #782. There is no macro form, and no issue asks for one. A record field has no private mark: `.f/` is the public function, and a field is read as `value.field`. A host call is a built-in, listed in `docs/BUILTINS.md`, not a form of its own.
+A function or a record cannot declare its own type name with a bound. #717 is that gap. There is no interface form: #781. Tasks are functions of a kit, and not a form (#782): [TASKS.md](TASKS.md). There is no macro form, and no issue asks for one. A record field has no private mark: `.f/` is the public function, and a field is read as `value.field`. A host call is a built-in, listed in `docs/BUILTINS.md`, not a form of its own.
 
 A file the reader cannot finish is not a program. This one ends inside a call:
 

@@ -1494,6 +1494,11 @@ tx_tab:
 	TX	list_sort, 5, 0
 	TX	px_new, 1, 40
 	TX	px_free, 1, 40
+	TX	stack_new, 1, 40
+	TX	stack_go, 1, 40
+	TX	stack_gave, 6, 40
+	TX	stack_free, 1, 40
+	TX	stack_room, 1, 40
 	TX	px_sync, 1, 40
 	TX	px_save, 1, 40
 	TX	px_copy, 1, 40

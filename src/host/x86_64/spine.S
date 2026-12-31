@@ -5173,6 +5173,13 @@ h_sleep_ms:
 	call	sp_need
 	xorl	%edi, %edi
 	call	sp_argp
+	pushq	%rax
+	call	sk_sleep			/* with tasks, another one goes on (stack.S) */
+	movl	%eax, %ecx
+	popq	%rax
+	xorl	%edi, %edi
+	testl	%ecx, %ecx
+	jne	sp_int
 	/* convert ms to timespec: seconds = ms/1000, nsec = (ms%1000)*1000000 */
 	subq	$32, %rsp
 	movq	%rax, %rcx
@@ -6880,6 +6887,11 @@ sp_tab:
 	.quad	n_world_drop_stash, h_world_drop_stash
 	/* sleep_ms (async) */
 	.quad	n_sleep_ms, h_sleep_ms
+	.quad	n_stack_new, h_stack_new
+	.quad	n_stack_go, h_stack_go
+	.quad	n_stack_gave, h_stack_gave
+	.quad	n_stack_free, h_stack_free
+	.quad	n_stack_room, h_stack_room
 	/* boundary / foreign (F-HF-25) */
 	.quad	n_foreign, h_nomark
 	.quad	n_is_foreign, h_nomark

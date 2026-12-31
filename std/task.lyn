@@ -1,0 +1,524 @@
+m/task
+/// Several things at once in one program (docs/TASKS.md). A task is a function that runs beside others, inside a block that does not end before all of its
+/// tasks did. One runs at a time, and another one goes on only where the first one waits: net, dns, tls, proc.run and sleep_ms wait here.
+///   #task.all([||price("north"),||price("sea")]){Ok(ps)>{..} Err(e)>{print(e)}}      what each one gave, in that order, or the first failure
+///   task.race(fs)   task.within(ms,f)   task.each(xs,most,f)
+///   task.group(|g|{ a:=task.start(g,||size("one"))  ^task.value(a) })
+/// A task fails when it gives an Err. Then the others of its block are cancelled: what they wait for ends at once, and they go on to their own end.
+/// The stacks are of src/host/x86_64/stack.S; who runs is decided here, on the main stack.
+
+f/g(p:I,o:I)>I/io{^ffi_get(p,o,8)}
+f/p(p:I,o:I,v:I)>I/io{^ffi_put(p,o,8,v)}
+f/ci(n:S,a:L)>I/io,ffi{^ffi_int(ffi_sym(0,n),a)}
+
+/// what is kept, of 8 bytes each: 0 is it made  8 the rows  16 room for so many  24 tasks that did not end  32 the first that is ready  40 the last one  48 who runs, 0 the
+/// main stack  56 a row that is free  64 the first that waits for something from outside  72 memory for poll  80 room for so many in it  88 turns since the last poll
+/// 96 LYN_TASKS=N: with it who goes on is not the first that is ready, but one that N decides
+f/state()>I/io{
+  z:=stack_room(nap)
+  ?g(z,0)==0{
+    _a:=mem_ints(z,0,1,ffi_mem(16*128),16,0,0-1,0-1)
+    _a=mem_ints(z,48,0,0,0-1,0,0,0)
+    _a=chain(z,1,16)
+    _a=p(z,96,seed(env_get("LYN_TASKS")))
+    _a=p(row(z,0),16,3)
+  }
+  ^z
+}
+/// the number of that text, 0 when it is none
+f/seed(s:S)>I{
+  n:=0
+  %i~range(0,str_len(s)){
+    d:=str_find("0123456789",str_slice(s,i,i+1))
+    ?d<0{^0}
+    n=n*10+d
+    n=n-n/1000003*1000003
+  }
+  ^n
+}
+/// the first that is ready goes to the end, some times
+f/mix(z:I)>I/io{
+  v:=g(z,96)*48271+11
+  v=v-v/2147483647*2147483647
+  _a:=p(z,96,v)
+  %_i~range(0,v/65536-v/65536/8*8){
+    i:=g(z,32)
+    ?g(row(z,i),24)<0{^0}
+    _a=p(z,32,g(row(z,i),24))
+    _a=ready(z,i)
+  }
+  ^0
+}
+/// the rows from a on to n are free
+f/chain(z:I,a:I,n:I)>I/io{
+  i:=n-1
+  @i>=a{
+    _a:=p(row(z,i),24,g(z,56))
+    _a=p(z,56,i)
+    i=i-1
+  }
+  ^0
+}
+/// a row: 0 its stack, 0 there is none  8 how many had this row before  16 0 free 1 ready 2 it waits 3 it runs 4 it ended  24 the next one in its list  32 what it waits for,
+/// as poll has it  40 how many  48 until when, -1 no limit  56 the block whose tasks it waits for  64 what the wait gives  72 1 it was cancelled  80 its block  88 the
+/// last block that it opened  96 1 it gave an Err  104 112 who is before and after it among those that wait  120 the next one of its block
+f/row(z:I,i:I)>I/io{^g(z,8)+i*128}
+f/new_row(z:I)>I/io,ffi{
+  ?g(z,56)==0{
+    n:=g(z,16)
+    _a:=p(z,8,again(g(z,8),n*256))
+    _a=ffi_call(ffi_sym(0,"memset"),[g(z,8)+n*128,0,n*128])
+    _a=p(z,16,n*2)
+    _a=chain(z,n,n*2)
+  }
+  i:=g(z,56)
+  r:=row(z,i)
+  _a:=p(z,56,g(r,24))
+  gen:=g(r,8)+1
+  _a=mem_ints(r,0,0,gen,0,0-1,0,0)
+  _a=mem_ints(r,48,0-1,0,0,0,0,0)
+  _a=mem_ints(r,96,0,0-1,0-1,0-1)
+  ^i
+}
+f/again(m:I,n:I)>I/io,ffi{
+  m=ffi_call(ffi_sym(0,"realloc"),[m,n])
+  ?m==0{_a:=stop("there is no memory for one more")}
+  ^m
+}
+f/stop(s:S)>I/io,ffi{
+  t:=str_join(["lyn: task: ",s,"\n"],"")
+  _a:=ffi_call(ffi_sym(0,"write"),[2,t,str_len(t)])
+  exit(1)
+  ^0
+}
+
+/// ---- who runs
+
+f/ready(z:I,i:I)>I/io{
+  r:=row(z,i)
+  _a:=p(r,16,1)
+  _a=p(r,24,0-1)
+  ?g(z,40)<0{_a=p(z,32,i)}:{_a=p(row(z,g(z,40)),24,i)}
+  ^p(z,40,i)
+}
+/// it waited, and goes on with this
+f/wake(z:I,i:I,gives:I)>I/io{
+  r:=row(z,i)
+  ?g(r,16)!=2{^0}
+  _a:=unlist(z,i)
+  _a=p(r,64,gives)
+  ^ready(z,i)
+}
+/// among those that wait for something from outside
+f/enlist(z:I,i:I)>I/io{
+  first:=g(z,64)
+  _a:=p(row(z,i),104,0-2)
+  _a=p(row(z,i),112,first)
+  ?first>=0{_a=p(row(z,first),104,i)}
+  ^p(z,64,i)
+}
+f/unlist(z:I,i:I)>I/io{
+  r:=row(z,i)
+  before:=g(r,104)
+  after:=g(r,112)
+  ?before==0-1{^0}
+  ?before==0-2{_a:=p(z,64,after)}:{_a:=p(row(z,before),112,after)}
+  ?after>=0{_a=p(row(z,after),104,before)}
+  _a=p(r,104,0-1)
+  ^0
+}
+/// asks for all that is waited for at once, at most ms: who has it is ready
+f/look(z:I,ms:I)>I/io,ffi{
+  now:=now_ms()
+  n:=0
+  i:=g(z,64)
+  @i>=0{
+    r:=row(z,i)
+    n=n+g(r,40)
+    left:=g(r,48)-now
+    ?left<0{left=0}
+    ?g(r,48)>=0 and (ms<0 or left<ms){ms=left}
+    i=g(r,112)
+  }
+  ?ms<0 and n==0{_a:=stop("each one waits for another one, and none can go on")}
+  ?n>g(z,80){
+    _a:=p(z,72,again(g(z,72),n*16))
+    _a=p(z,80,n*2)
+  }
+  m:=g(z,72)
+  at:=0
+  i=g(z,64)
+  @i>=0{
+    r:=row(z,i)
+    k:=0
+    @k<g(r,40){
+      _a:=ffi_put(m,at*8,8,ffi_get(g(r,32),k*8,8))
+      at=at+1
+      k=k+1
+    }
+    i=g(r,112)
+  }
+  ?ms>2147483647{ms=2147483647}
+  got:=0
+  ?n>0 or ms>0{got=ci("poll",[m,n,ms])}
+  ?ms!=0{now=now_ms()}
+  _a:=p(z,88,0)
+  /// the oldest one is the last of the list, and goes first
+  at=n
+  todo:=[]
+  i=g(z,64)
+  n=0
+  @i>=0{
+    r:=row(z,i)
+    has:=0
+    k:=0
+    @k<g(r,40){
+      rev:=0
+      ?got>0{rev=ffi_get(m,(n+k)*8+6,2)}
+      _a=ffi_put(g(r,32),k*8+6,2,rev)
+      ?rev!=0{has=has+1}
+      k=k+1
+    }
+    n=n+g(r,40)
+    ?has>0 or (g(r,48)>=0 and g(r,48)<=now){todo=push(todo,[i,has])}
+    i=g(r,112)
+  }
+  k:=len(todo)-1
+  @k>=0{
+    _a=wake(z,get(get(todo,k),0),get(get(todo,k),1))
+    k=k-1
+  }
+  ^0
+}
+/// the main stack: the others run, one after another, until its own turn comes
+f/hub(z:I)>I/io{
+  @true{
+    ?g(z,88)>63 and g(z,64)>=0{_a:=look(z,0)}
+    @g(z,32)<0{_a:=look(z,0-1)}
+    ?g(z,96)!=0{_a:=mix(z)}
+    i:=g(z,32)
+    r:=row(z,i)
+    _a:=p(z,32,g(r,24))
+    ?g(z,32)<0{_a=p(z,40,0-1)}
+    _a=p(r,16,3)
+    ?i==0{^0}
+    _a=p(z,88,g(z,88)+1)
+    ?g(r,72)==1 and g(r,64)==0-3{
+      /// cancelled before it began: it does nothing
+      _a=stack_free(g(r,0))
+      _a=p(r,0,0)
+      _a=over(z,i)
+    }:{
+      _a=p(z,48,i)
+      /// it began
+      ?g(r,64)==0-3{_a=p(r,64,0)}
+      left:=stack_go(g(r,0))
+      _a=p(z,48,0)
+      ?left==0{_a=over(z,i)}
+    }
+  }
+  ^0
+}
+/// who runs stops here until somebody wakes it: for n things as poll has them, for ms milliseconds, or for the tasks of a block
+f/park(z:I,fds:I,n:I,ms:I,block:I)>I/io{
+  me:=g(z,48)
+  r:=row(z,me)
+  until:=0-1
+  ?ms>=0{until=now_ms()+ms}
+  _a:=mem_ints(r,32,fds,n,until,block,0)
+  _a=p(r,16,2)
+  ?n>0 or ms>=0{_a=enlist(z,me)}
+  ?me==0{_a=hub(z)}:{_a=stack_go(0)}
+  _a=p(row(z,me),56,0)
+  ^g(row(z,me),64)
+}
+
+/// ---- blocks
+
+/// a block: 0 tasks that did not end  8 the first one of its list, -1 none  16 1 it was cancelled  24 who opened it  32 the block that this one had open  40 the
+/// task that decided, -1 none: the first that failed, or the one that won  48 1 the first value wins  56 how many of its tasks wait for others of it
+f/open(z:I,wins:I)>I/io{
+  b:=ffi_mem(64)
+  me:=g(z,48)
+  _a:=mem_ints(b,0,0,0-1,0,me,g(row(z,me),88))
+  _a=mem_ints(b,40,0-1,wins,0)
+  _a=p(row(z,me),88,b)
+  ^b
+}
+/// waits for all, and gives back what the block had
+f/shut(z:I,b:I)>I/io{
+  _a:=join(z,b)
+  i:=g(b,8)
+  @i>=0{
+    r:=row(z,i)
+    after:=g(r,120)
+    ?g(r,0)!=0{_a=stack_free(g(r,0))}
+    _a=p(r,16,0)
+    _a=p(r,24,g(z,56))
+    _a=p(z,56,i)
+    i=after
+  }
+  _a=p(row(z,g(b,24)),88,g(b,32))
+  ^ffi_free(b)
+}
+f/join(z:I,b:I)>I/io{
+  @g(b,0)>0{_a:=park(z,0,0,0-1,b)}
+  ^0
+}
+/// the task i ended
+f/over(z:I,i:I)>I/io{
+  r:=row(z,i)
+  b:=g(r,80)
+  _a:=p(r,16,4)
+  _a=p(z,24,g(z,24)-1)
+  _a=p(b,0,g(b,0)-1)
+  bad:=g(r,96)==1 or g(r,0)==0
+  ?g(b,40)<0{
+    ?bad==false and g(b,48)==1{
+      _a=p(b,40,i)
+      _a=cancel(z,b)
+    }
+    ?bad==true and g(b,48)==0 and g(r,0)!=0{
+      _a=p(b,40,i)
+      _a=cancel(z,b)
+    }
+  }
+  owner:=g(b,24)
+  ?g(row(z,owner),56)==b{_a=wake(z,owner,0)}
+  ?g(b,56)>0{
+    k:=g(b,8)
+    @k>=0{
+      ?g(row(z,k),56)==b{_a=wake(z,k,0)}
+      k=g(row(z,k),120)
+    }
+  }
+  ^0
+}
+/// all that is in the block: what its tasks wait for ends, and so does what waits in the function that opened it
+f/cancel(z:I,b:I)>I/io{
+  ?g(b,16)==1{^0}
+  _a:=p(b,16,1)
+  i:=g(b,8)
+  @i>=0{
+    ?g(row(z,i),16)!=4{
+      _a=p(row(z,i),72,1)
+      _a=inner(z,i,0)
+      _a=wake(z,i,0-1)
+    }
+    i=g(row(z,i),120)
+  }
+  _a=inner(z,g(b,24),b)
+  ^wake(z,g(b,24),0-1)
+}
+/// the blocks that i has open, up to this one
+f/inner(z:I,i:I,b:I)>I/io{
+  o:=g(row(z,i),88)
+  @o!=0 and o!=b{
+    _a:=cancel(z,o)
+    o=g(o,32)
+  }
+  ^0
+}
+f/is_cancelled(z:I)>B/io{
+  r:=row(z,g(z,48))
+  ?g(r,72)==1{^true}
+  o:=g(r,88)
+  @o!=0{
+    ?g(o,16)==1{^true}
+    o=g(o,32)
+  }
+  ^false
+}
+/// what a task gave, as an Ok or an Err
+f/told(v:Json)>Result[Json,S]{#v{Ok(x)>{^Ok(x)} Err(e)>{^Err(e)} _>{^Ok(v)}}}
+/// runs f as the task of the row i
+f/body(i:I,f:Fn)>Result[Json,S]/io{
+  r:=told(f())
+  #r{Ok(_)>{} Err(_)>{_a:=p(row(state(),i),96,1)}}
+  ^r
+}
+f/begin(z:I,b:I,f:Fn)>I/io{
+  i:=new_row(z)
+  h:=stack_new(||body(i,f))
+  r:=row(z,i)
+  _a:=p(r,0,h)
+  _a=p(r,80,b)
+  _a=p(r,120,g(b,8))
+  _a=p(b,8,i)
+  _a=p(b,0,g(b,0)+1)
+  _a=p(z,24,g(z,24)+1)
+  /// -3: it did not begin
+  _a=p(r,64,0-3)
+  ?g(b,16)==1{_a=p(r,72,1)}
+  _a=ready(z,i)
+  ^i
+}
+f/gave(z:I,i:I)>Result[Json,S]/io{
+  h:=g(row(z,i),0)
+  ?h==0{^Err("cancelled")}
+  ^told(stack_gave(h))
+}
+
+/// ---- what a program uses
+
+/// runs all of them: what each one gave, in the order of fs, or the first failure
+.f/all(fs:L)>Result[L,S]/io{
+  z:=state()
+  b:=open(z,0)
+  is:=[]
+  %f~fs{is=push(is,begin(z,b,f))}
+  ^together(z,b,is)
+}
+f/together(z:I,b:I,is:L[I])>Result[L,S]/io{
+  _a:=join(z,b)
+  out:=[]
+  why:=""
+  bad:=g(b,40)>=0
+  ?bad==true{#gave(z,g(b,40)){Ok(_)>{} Err(e)>{why=e}}}
+  ?bad==false{%i~is{#gave(z,i){
+    Ok(v)>{out=push(out,v)}
+    Err(e)>{
+      bad=true
+      why=e
+    }
+  }}}
+  _a=shut(z,b)
+  ?bad==true{^Err(why)}
+  ^Ok(out)
+}
+/// f(x) for each x of xs, at most `most` at a time
+.f/each(xs:L,most:I,f:Fn)>Result[L,S]/io{
+  assert(most>0)
+  z:=state()
+  b:=open(z,0)
+  is:=[]
+  %x~xs{
+    @g(b,0)>=most{_a:=park(z,0,0,0-1,b)}
+    ?g(b,16)==0{is=push(is,begin(z,b,||f(x)))}
+  }
+  ^together(z,b,is)
+}
+/// the first one that gives a value, and the rest is cancelled. Err when all of them failed: what the last one said
+.f/race(fs:L)>Result[Json,S]/io{
+  z:=state()
+  b:=open(z,1)
+  is:=[]
+  %f~fs{is=push(is,begin(z,b,f))}
+  _a:=join(z,b)
+  won:=g(b,40)
+  out:=told(Err("there was nobody in the race"))
+  ?won>=0{out=gave(z,won)}:{?len(is)>0{out=gave(z,get(is,len(is)-1))}}
+  _a=shut(z,b)
+  ^out
+}
+/// f, for ms milliseconds at most: after them it is cancelled, and this is Err("no time left") once it ended
+.f/within(ms:I,f:Fn)>Result[Json,S]/io{
+  z:=state()
+  b:=open(z,0)
+  i:=begin(z,b,f)
+  end:=now_ms()+ms
+  late:=false
+  @g(b,0)>0{
+    left:=end-now_ms()
+    ?late==false and left<=0{
+      late=true
+      _a:=cancel(z,b)
+    }
+    ?late==true{left=0-1}
+    _a:=park(z,0,0,left,b)
+  }
+  out:=gave(z,i)
+  _a:=shut(z,b)
+  ?late==true{^Err("no time left")}
+  ^out
+}
+/// a block for f(g), that starts tasks in g. What f gave, or the first failure of them
+.f/group(f:Fn)>Result[Json,S]/io{
+  z:=state()
+  b:=open(z,0)
+  out:=told(f(b))
+  first:=g(b,40)
+  #out{Ok(_)>{} Err(_)>{?first<0{
+    /// f failed by itself, and that comes before what a task says after it
+    first=0-2
+    _a:=cancel(z,b)
+  }}}
+  _a:=join(z,b)
+  ?first==0-1{first=g(b,40)}
+  ?first>=0{out=gave(z,first)}
+  _a=shut(z,b)
+  ^out
+}
+/// starts a task in the block g of group > the task, for value
+.f/start(block:I,f:Fn)>I/io{
+  z:=state()
+  i:=begin(z,block,f)
+  ^i+g(row(z,i),8)*16777216
+}
+/// waits for the task t: Ok of what it gave, or its Err. Only while its block is open
+.f/value(t:I)>Result[Json,S]/io{
+  z:=state()
+  i:=t-t/16777216*16777216
+  ?t<0 or i>=g(z,16) or g(row(z,i),8)!=t/16777216 or g(row(z,i),16)==0{_a:=stop("value of a task whose block is over")}
+  ?i==g(z,48){_a:=stop("a task that waits for itself")}
+  @g(row(z,i),16)!=4{
+    ?is_cancelled(z){^Err("cancelled")}
+    b:=g(row(z,i),80)
+    _a:=p(b,56,g(b,56)+1)
+    _a=park(z,0,0,0-1,b)
+    _a=p(b,56,g(b,56)-1)
+  }
+  ^gave(z,i)
+}
+/// was this task cancelled?
+.f/cancelled()>B/io{^is_cancelled(state())}
+/// gives a turn to the others
+.f/rest()>I/io{
+  z:=state()
+  ?g(z,24)==0{^0}
+  me:=g(z,48)
+  _a:=ready(z,me)
+  ?me==0{^hub(z)}
+  ^stack_go(0)
+}
+/// as poll of the system, for the n of m (8 bytes each: the file, what is asked, what there is) and ms milliseconds, -1 without a limit > how many have something, 0
+/// none in time, -1 it went wrong or this task was cancelled. With tasks, the others go on meanwhile. All that waits is here
+.f/wait(m:I,n:I,ms:I)>I/io{
+  z:=state()
+  ?ms==0 or alone(z){^ci("poll",[m,n,ms])}
+  k:=0-1
+  ?is_cancelled(z)==false{k=park(z,m,n,ms,0)}
+  ?k<0{_a:=errno(125)}
+  ^k
+}
+/// one write of at most n bytes at b, as that of the system. With tasks it waits until some fit, and the others go on meanwhile
+.f/write(fd:I,b:I,n:I)>I/io,ffi{
+  ?alone(state()){^ffi_call(ffi_sym(0,"write"),[fd,b,n])}
+  t:=ffi_mem(8)
+  k:=0-2
+  @k==0-2{
+    _a:=ffi_put(t,0,8,fd+17179869184)
+    ?wait(t,1,0-1)<=0{k=0-1}:{
+      /// 64: what does not fit now stays. A pipe is no socket (88), and there 4096 bytes fit when it says that some do
+      k=ffi_call(ffi_sym(0,"send"),[fd,b,n,64])
+      ?k<0{
+        e:=ffi_get(ffi_call(ffi_sym(0,"__errno_location"),[]),0,4)
+        ?e==11{k=0-2}
+        ?e==88{
+          ?n>4096{n=4096}
+          k=ffi_call(ffi_sym(0,"write"),[fd,b,n])
+        }
+      }
+    }
+  }
+  _a:=ffi_free(t)
+  ^k
+}
+f/alone(z:I)>B/io{^g(z,24)==0 and g(z,48)==0 and g(row(z,0),88)==0}
+f/errno(n:I)>I/io,ffi{^ffi_put(ffi_call(ffi_sym(0,"__errno_location"),[]),0,4,n)}
+/// what sleep_ms does when there are tasks
+f/nap(ms:I)>I/io{
+  z:=state()
+  ?is_cancelled(z)==false{_a:=park(z,0,0,ms,0)}
+  ^0
+}

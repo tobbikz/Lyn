@@ -1,6 +1,6 @@
-# Tasks: design
+# Tasks
 
-**This is a design. There is no `std/task.lyn` yet.** The owner has not approved it. No runtime code comes with this page ([#711](https://github.com/tobbikz/Lyn/issues/711)). The owner says yes before there is code (rule 9 of CONTRIBUTING.md).
+`std/task.lyn` runs several things at once in one program. The owner approved this design on 2026-12-30 ([#711](https://github.com/tobbikz/Lyn/issues/711)), and [#782](https://github.com/tobbikz/Lyn/issues/782) made it. `task.cores`, below, is not made yet.
 
 Several things at once in one program: ask two servers together, give up after a second, stop the rest when one fails.
 
@@ -30,7 +30,7 @@ A task fails when it gives an `Err`. A task that gives anything else has a value
 
 ## Two at once
 
-```task
+```lyn
 m/two
 i/task
 f/price(shop:S)>Result[I,S]/io{
@@ -48,11 +48,11 @@ f/main()>U/io{
 [50, 30]
 ```
 
-It will take the time of one wait and not of two, because both wait at once. The list has the order of the tasks, not the order in which they ended.
+It takes the time of one wait and not of two, because both wait at once. The list has the order of the tasks, not the order in which they ended.
 
 ## One fails
 
-```task
+```lyn
 m/fails
 i/task
 f/price(shop:S)>Result[I,S]/io{
@@ -73,7 +73,7 @@ closed: no answer
 
 ## The first one that answers
 
-```task
+```lyn
 m/first
 i/task
 f/ask(name:S,ms:I)>Result[S,S]/io{
@@ -96,7 +96,7 @@ near
 
 ## A time limit
 
-```task
+```lyn
 m/limit
 i/task
 f/main()>U/io{
@@ -112,7 +112,7 @@ READY
 
 ## Tasks that are not known at the start
 
-```task
+```lyn
 m/block
 i/task
 f/size(s:S)>I/io{
@@ -138,7 +138,7 @@ A server is this block with a loop: accept a connection, `task.start` one task f
 
 ## Many, a few at a time
 
-```task
+```lyn
 m/few
 i/task
 f/main()>U/io{
@@ -156,8 +156,8 @@ f/main()>U/io{
 
 Lyn has no exceptions, and cancelling does not bring them. A cancelled task goes on to its own end:
 
-1. Its wait ends at once, and each wait after it too. A function that gives a `Result` gives `Err("cancelled")`; one that gives a `B` gives `false`; `net.lost` is `true`; `sleep_ms` comes back early.
-2. The task sees that as any other failure, and does what it does then: closes the file, closes the connection, gives an `Err`.
+1. Its wait ends at once, and each wait after it too. A function that gives a `Result` gives `Err("cancelled")`; one that gives a `B` gives `false`; `net.lost` is `true`; `proc.run` ends its program and gives 124; `sleep_ms` comes back early. A task that had not begun does nothing.
+2. The task sees that as any other failure, asks `task.cancelled()` where a wait gives no `Result`, and does what it does then: closes the file, closes the connection, gives an `Err`.
 3. The block waits until it ended.
 
 So the code that cleans up after a broken connection is the code that cleans up after a cancel. The blocks that a cancelled task has open are cancelled with it.
@@ -197,7 +197,9 @@ To go on after a mistake in code that you do not trust, there is `lyn guest` and
 
 A result goes back through what the task gives, not through a variable. There are no locks, because there is nothing to lock: two tasks never run at the same moment.
 
-Checked today with `lyn 66e4494`:
+What a task gives counts for `--check` as what comes from outside: a path or a program out of it goes through a verifier first ([Marks](MARKS.md)), also when the task made it.
+
+What a closure keeps:
 
 ```lyn
 m/shared
@@ -228,7 +230,7 @@ f/main()>U/io{
 
 ## What the collector does
 
-Today `src/host/x86_64/gc.S` marks from the registers, one stack, the data, the malloc heap and the arena. It looks at the stack from where it is now up to `gc_base`. With tasks:
+`src/host/x86_64/gc.S` marks from the registers, the stack, the data, the malloc heap and the arena. It looks at the stack from where it is now up to `gc_base`. With tasks (`src/host/x86_64/stack.S`):
 
 - Each task has its own stack. The change from one to another saves the registers that a call keeps on the stack that stops, so a task that waits has everything on its stack.
 - The collector runs inside the task that asked for memory. The others are all waiting, so nothing moves while it marks. It needs no signals and no barriers.
@@ -236,27 +238,31 @@ Today `src/host/x86_64/gc.S` marks from the registers, one stack, the data, the 
 - The stack of a task that ended is not looked at, and the next task takes it.
 - A program without tasks has one stack, and its collector does what it does today.
 
-The price is that each collection reads the used part of every waiting stack. With many tasks that is the first thing to measure.
+The price is that each collection reads the used part of every waiting stack. The same work, 3,000,000 lists of four numbers, took 82 ms with no task waiting, 79 ms with 100, and 1002 ms with 10,000.
 
 ## Stacks
 
 - 1 MB of addresses for each task, and only the pages that it touches use memory. A page that cannot be touched lies below it.
-- A recursion that is too deep ends with `E506`, as today. The stack is an eighth of the 8 MB of a program, where [Limits](limits/README.md) says about 230,000 calls, so about 28,000 in a task.
+- A recursion that is too deep ends with `E506`, as in the rest of the program. In one program a function that only calls itself went 23,107 calls deep in a task; the whole program has about eight times that ([Limits](limits/README.md)).
 - 10,000 tasks are 10 GB of addresses and 20,000 of the 65,530 pieces that Linux allows by default in one process.
 - In Windows the change of stack also changes the limits that the system keeps for the thread.
+- The stack of a task stays until its block ends, because `task.value` may ask for what it gave.
+- The program that made these numbers had 10,000 tasks waiting in 50 MB. Starting a task and ending it took 1.0 microseconds, and a turn from one to another 0.23.
 
 ## Where a task waits
 
-Today every wait of `std/` for the network or for a program goes through `poll`, in seven places: `net`, `dns`, `tls`, `proc`, `link`, `x11` and `w32`. They and `sleep_ms` become one built-in, `wait_for(fds,ms)`:
+Every wait of `std/` for the network or for a program goes through `task.wait(m,n,ms)`: `net`, `dns`, `tls`, `proc`, `link`, `x11` and `w32`. So does `sleep_ms`.
 
-- With no other task it is the `poll` of today.
-- With others, the task stops there, and the next one that is ready goes on, in the order in which they became ready. When none is ready, the program sleeps until the first time limit or the first connection. [#712](https://github.com/tobbikz/Lyn/issues/712) makes that one fast for many connections.
+- With no task it is the `poll` of the system.
+- With tasks, the one that waits stops there, and the next one that is ready goes on, in the order in which they became ready. When none is ready, the program sleeps until the first time limit or the first connection. [#712](https://github.com/tobbikz/Lyn/issues/712) makes that one fast for many connections.
+- `task.write(fd,b,n)` is one write that waits the same way until some of it fits. `net.send` and `proc.write` use it.
+- When each one waits for another one, the program says so and ends with 1.
 
 These do not give a turn, and stop all the tasks while they last: a read or a write of a file on disk, `sh_eval`, `proc_run`, `http_get`, `sql_ask`, `pg_ask`, `proc.run_here`, `proc.stop`, and a `print` to a pipe that is full. `proc.run` and `web.fetch` do the work of three of them and do wait well.
 
 ## More than one core
 
-One heap and one task at a time means one core. For work that only counts, a second step:
+One heap and one task at a time means one core. For work that only counts there will be a second step, which is not made yet:
 
 `task.cores(fs)` runs each function in a process of its own, as many at a time as there are cores, and gives the same as `all`. The process begins with a copy of all the values. What it gives back is copied, so it has to be made of numbers, texts, `B`, lists and maps. A mistake of the program there is an `Err` here.
 
@@ -285,25 +291,16 @@ switch r {
 }
 ```
 
-## What the owner decides
+## What the owner decided
 
-1. **The model**: one task at a time, turns where a task waits, one heap. Everything else on this page follows from it.
-2. **A mistake of the program in a task ends the program**, and only an `Err` cancels the block. The other way is that a mistake becomes an `Err` too: then a program goes on after a mistake that nobody looked at.
+1. **The model**: one task at a time, turns where a task waits, one heap.
+2. **A mistake of the program in a task ends the program**, and only an `Err` cancels the block.
 3. **`task.cores` comes after** the blocks and the server, and not with them.
 
-## Order of work, after the yes
+What comes next: many connections ([#712](https://github.com/tobbikz/Lyn/issues/712)), the HTTP server ([#713](https://github.com/tobbikz/Lyn/issues/713)), and then `task.cores`.
 
-1. [#782](https://github.com/tobbikz/Lyn/issues/782): the stacks, the change between them, the collector, `wait_for`, and `std/task.lyn`.
-2. [#712](https://github.com/tobbikz/Lyn/issues/712): many connections.
-3. [#713](https://github.com/tobbikz/Lyn/issues/713): the HTTP server.
-4. `task.cores`.
+## How it is checked
 
-## How the code will be checked
-
-- Each program of this page prints what the page says, with `std/task.lyn` and not with the stand-in of the test.
-- A test starts several tasks and the block waits for all. In another one a task fails, the others are cancelled, and each one closes what it had open.
-- `LYN_GC_STRESS=1 lyn qa`, with tasks that hold the only copy of a value on a stack that waits.
-- `LYN_TASKS=N` changes the order in which ready tasks go on, always the same one for the same N. The tests with tasks run with many of them.
-- Measured before and after: `tests/bench`, which may not be slower; the time to start a task; the change between two; the memory of one that waits; and a collection with 1, 100 and 10,000 waiting. None of these has been measured yet.
-
-`tests/dogfood/tasks_design.lyn` runs the programs of this page today with a stand-in for `std/task.lyn` that runs one task after another. It shows that they are programs of Lyn and that their types fit. It does not show that tasks work.
+- `tests/dogfood/tasks.lyn`: the blocks, cancelling at any depth, what each one closes, values that only a stack that waits has, a server and its clients in one program, programs, and the errors.
+- `LYN_TASKS=N` changes who goes on among those that are ready, always the same for the same N. `tests/dogfood/tasks_order.lyn` runs those tests with 20 of them, with `LYN_OPT=0`, with `LYN_GC_STRESS=1`, and as `--aot` makes them.
+- `lyn examples` runs the programs of this page.

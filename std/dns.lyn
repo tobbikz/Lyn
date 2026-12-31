@@ -1,6 +1,7 @@
 m/dns
 i/ip
 i/num
+i/task
 
 /// The addresses of a name, as the system is told to find them: /etc/hosts, and then the servers of /etc/resolv.conf.
 ///   dns.find("db.local",5000)    a list of addresses as ip.parse gives them, IPv4 first; [] when it has none
@@ -121,7 +122,7 @@ f/ready(fd:I,what:I,ms:I)>B/io{
   t:=ffi_mem(8)
   r:=ffi_put(t,0,4,fd)
   r=ffi_put(t,4,4,what)
-  k:=ci("poll",[t,1,ms])
+  k:=task.wait(t,1,ms)
   r=ffi_free(t)
   ^k>0
 }
