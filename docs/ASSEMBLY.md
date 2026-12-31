@@ -59,7 +59,7 @@ Before a step that needs them: #1201, #1149, #1202, #1203, #585.
 | `src/front/x86_64/names.S` | 1139 | processor | Lyn | #1205 | Whether each variable has a value |
 | `src/front/x86_64/mistakes.S` | 395 | processor | Lyn | #1205 | Going on after a mistake. In Lyn the checker keeps a list of errors and needs no saved stack |
 | `src/front/x86_64/syntax.S` | 827 | processor | Lyn | #1205 | The messages for a text that cannot be read |
-| `src/front/x86_64/words.S` | 179 | processor | Lyn | #1205 | `and`, `or`, `not`, `break`, `continue` |
+| `src/front/x86_64/words.S` | 206 | processor | Lyn | #1205 | `and`, `or`, `not`, `break`, `continue` |
 | `src/front/x86_64/prune.S` | 350 | processor | Lyn | #1205 | Taking unused functions out of a command |
 | `src/front/x86_64/image.S` | 1712 | system | Lyn | #1205 | Saved images of commands and `--alone`. A file format |
 | `src/host/x86_64/jit.S` | 12197 | processor | Lyn | #1206 | The code generator. Writing machine code is logic; `std/x86.lyn` already encodes it |
@@ -94,7 +94,7 @@ Before a step that needs them: #1201, #1149, #1202, #1203, #585.
 | `src/host/x86_64/scan.S` | 1008 | system | part | #1208 | To Lyn: `io_lines`, `io_last`, `io_number`, `io_uniq`. Stays: counting bytes and lines with vectors |
 | `src/host/x86_64/raster.S` | 2265 | processor | part | #1208 | To Lyn: shapes, layout of text, clipping. Stays: filling and blending pixels |
 | `src/host/x86_64/words.S` | 1560 | processor | part | #1208 | To Lyn: what builds and grows maps. Stays: the length and the slices of texts that every program runs |
-| `src/host/x86_64/core/win.S` | 7606 | system | part | #1208 | To Lyn: paths, environment and the translation of each call. Stays: the door `win_sys` and the calls into the system |
+| `src/host/x86_64/core/win.S` | 7671 | system | part | #1208 | To Lyn: paths, environment and the translation of each call. Stays: the door `win_sys` and the calls into the system |
 
 ## Stays in assembly
 
@@ -103,9 +103,9 @@ Before a step that needs them: #1201, #1149, #1202, #1203, #585.
 | `src/host/x86_64/core/sys.S` | 807 | system | assembly | none | The start of the process, `syscall`, signals |
 | `src/host/x86_64/core/win_alone.S` | 19 | system | assembly | none | The data that `win.S` needs beside a program in assembly |
 | `src/host/x86_64/core/mem.S` | 775 | processor | assembly | none | Copying and comparing bytes with vectors, reading aligned pieces of a page |
-| `src/host/x86_64/core/heap.S` | 404 | system | assembly | none | `malloc` over `brk`. It must not allocate |
+| `src/host/x86_64/core/heap.S` | 468 | system | assembly | none | `malloc` over `brk`, and over one far piece when that has no more room. It must not allocate |
 | `src/host/x86_64/stack.S` | 553 | processor | assembly | none | It changes the stack of who runs, and reads the registers. Who runs is decided in Lyn, `std/task.lyn` |
-| `src/host/x86_64/gc.S` | 1033 | system | assembly | none | The collector reads registers and the stack, and must not allocate |
+| `src/host/x86_64/gc.S` | 1042 | system | assembly | none | The collector reads registers and the stack, and must not allocate |
 | `src/host/x86_64/ffi.S` | 654 | processor | assembly | none | Calls by address, with exact registers and stack |
 | `src/host/x86_64/fsum.S` | 998 | processor | assembly | none | Vector sums of Floats with a calling convention of its own |
 | `src/host/x86_64/crypt.S` | 2080 | processor | assembly | none | Ciphers and hashes that take the same time whatever the secret |

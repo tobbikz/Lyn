@@ -699,6 +699,13 @@ gc_collect:
 	movq	%rax, %rbp
 	movq	gc_brk0(%rip), %rsi
 	call	gc_range
+	movq	hp_far(%rip), %rsi		/* and where it goes on when there is no more room there (heap.S) */
+	testq	%rsi, %rsi
+	je	4f
+	movq	hp_high(%rip), %rbp
+	addq	$16, %rbp
+	call	gc_range
+4:
 	movq	arena(%rip), %rsi
 	movq	arena_n(%rip), %rbp
 	addq	%rsi, %rbp

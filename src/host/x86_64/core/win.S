@@ -6896,7 +6896,11 @@ w_accept:					/* r12 it  r13 where to say who  r14 room  r15 flags of accept4 (r
 	call	win_unplace
 	popq	%rax
 	xorl	%r13d, %r13d
-	jmp	win_gotconn
+	cmpl	$288, w_nr(%rip)		/* accept4 with 2048: it does not wait */
+	jne	2f
+	movl	%r15d, %r13d
+	andl	$2048, %r13d
+2:	jmp	win_gotconn
 w_getsockname:
 	call	win_conn
 	jc	w_nosock
@@ -6922,7 +6926,24 @@ w_getpeername:
 w_sendto:					/* r12 it  r13 from  r14 how much  r15 flags  and whom, his bytes */
 	call	win_conn
 	jc	w_nosock
-	movq	%rcx, %r15
+	cmpl	$44, w_nr(%rip)
+	jne	4f
+	testl	$64, %r15d			/* 64: it does not wait, also when the connection does. And then as it was (w_recvfrom) */
+	je	4f
+	testl	$2048, 12(%rsi)
+	jne	4f
+	pushq	%rcx
+	movl	$2048, %edx
+	call	win_waits
+	movq	(%rsp), %rcx
+	call	4f
+	popq	%rcx
+	pushq	%rax
+	xorl	%edx, %edx
+	call	win_waits
+	popq	%rax
+	ret
+4:	movq	%rcx, %r15
 	movq	%r13, %rsi
 	movq	%r14, %rdx
 	call	win_touch

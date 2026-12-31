@@ -4,6 +4,8 @@
  * A block: 8 bytes before it say its size, always a multiple of 16 with these 8 inside; bit 0 of them: the block before is in use.
  * A free one has in its first 16 bytes the next and the one before in its list, and its size again in its last 8, so that the
  * block after it finds where it starts. Two free ones are never neighbours. After the last block is the top: what nobody has.
+ * In Linux that piece finds what Lyn keeps at 0x5f000000 after 0.6 to 1.5 GB. Then the top goes on in a second piece, far from there (hp_far): 1 TB of addresses,
+ * or as many as the system lets us have, and only what is written is memory. The rest of the first one is as before.
  * Lists: one for each size up to 1024, and four for each power of two after that. A word of bits says which ones have something.
  */
 	.section .note.GNU-stack,"",@progbits
@@ -15,6 +17,8 @@ hp_top:	.skip	8				/* where the block that is the top would have its size */
 hp_end:	.skip	8				/* its end */
 hp_high: .skip	8				/* nobody wrote from here on: zeros */
 hp_new:	.skip	8				/* the last one that was given is all zeros */
+	.globl	hp_far, hp_high
+hp_far:	.skip	8				/* where the second piece begins, 0 there is none */
 hp_map:	.skip	16
 hp_bins: .skip	8*128
 	.text
@@ -200,9 +204,52 @@ hp_in:
 	syscall
 	popq	%rsi
 	cmpq	%r8, %rax
-	jb	.Lm_no
+	jb	.Lm_far
 	movq	%rax, hp_end(%rip)
 	movq	hp_top(%rip), %rdx
+	leaq	(%rdx,%rsi), %rax
+	jmp	7b
+.Lm_far:					/* rsi how much */
+	movq	hp_top(%rip), %rdx
+	btq	$43, %rdx			/* it is there already, or this is Windows, whose first piece is far too (w_brkc) */
+	jc	.Lm_no
+	shrq	$44, %rdx
+	jne	.Lm_no
+	pushq	%rsi
+	pushq	%rbx
+	movl	$1, %ebx
+	shlq	$40, %rbx
+1:	movq	8(%rsp), %rax
+	addq	$MORE, %rax
+	cmpq	%rax, %rbx
+	jb	2f
+	xorl	%edi, %edi
+	movq	%rbx, %rsi
+	movl	$3, %edx
+	movl	$0x4022, %r10d			/* nobody has to keep memory for all of it */
+	movq	$-1, %r8
+	xorl	%r9d, %r9d
+	movl	$9, %eax
+	syscall
+	cmpq	$-4096, %rax
+	jbe	3f
+	shrq	$1, %rbx
+	jmp	1b
+2:	popq	%rbx
+	popq	%rsi
+	jmp	.Lm_no
+3:	movq	%rax, hp_far(%rip)
+	addq	%rax, %rbx
+	movq	%rbx, hp_end(%rip)
+	popq	%rbx
+	popq	%rsi
+	movq	hp_top(%rip), %rcx		/* the old top is a block of 16 that nobody gives back, and after it one that says so */
+	orq	$16, (%rcx)
+	movq	$1, 16(%rcx)
+	leaq	8(%rax), %rdx
+	movq	$1, (%rdx)
+	movq	%rdx, hp_top(%rip)
+	movq	%rdx, hp_high(%rip)
 	leaq	(%rdx,%rsi), %rax
 	jmp	7b
 .Lm_no:	movl	$12, errno(%rip)
@@ -258,13 +305,18 @@ hp_in:
 3:	movq	$1, (%rdx)			/* it is the top now */
 	movq	%rdx, hp_top(%rip)
 	movq	hp_end(%rip), %rax
-	subq	%rdx, %rax
+	cmpq	$0, hp_far(%rip)
+	je	4f
+	movq	hp_high(%rip), %rax
+4:	subq	%rdx, %rax
 	cmpq	$TRIM, %rax
 	jae	hp_trim
 9:	ret
 hp_trim:				/* the top without what it does not need */
 	leaq	MORE+4095(%rdx), %rdi
 	andq	$-4096, %rdi
+	cmpq	$0, hp_far(%rip)
+	jne	hp_trim_far
 	cmpq	hp_end(%rip), %rdi
 	jae	9b
 	movl	$12, %eax
@@ -273,6 +325,18 @@ hp_trim:				/* the top without what it does not need */
 	cmpq	hp_high(%rip), %rax
 	jae	9b
 	movq	%rax, hp_high(%rip)
+	ret
+
+hp_trim_far:
+	movq	hp_high(%rip), %rsi
+	addq	$4095, %rsi
+	andq	$-4096, %rsi
+	subq	%rdi, %rsi
+	jbe	9b
+	movq	%rdi, hp_high(%rip)		/* what the system takes is all zeros when somebody asks for it again */
+	movl	$4, %edx
+	movl	$28, %eax
+	syscall
 	ret
 
 	FN	realloc

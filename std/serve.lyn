@@ -1,0 +1,520 @@
+m/serve
+i/http
+i/net
+i/task
+
+/// A server of HTTP/1.1 (docs/SERVE.md). Each connection is a task of std/task.lyn, so thousands of them are one process.
+///   s:=serve.open(8080)?                         this computer only. serve.open_on("0.0.0.0",8080) is for the others
+///   n:=serve.run(s,[
+///     serve.on("GET","/",|q|serve.text(200,"hello")),
+///     serve.on("GET","/notes/:id",|q|serve.html(200,verify.html_text(serve.part(q,"id")))),
+///     serve.on("POST","/notes",|q|save(q.body))])
+/// All that a client says is Tn: --check does not let it get to a file, SQL, a command or a page before a verifier (std/verify.lyn).
+/// A function of a route gives a Reply, or an Err: that is a 500 for the client, and its reason goes to our errors and not to it.
+
+/// what a client asks. path is as it came; query what goes after its ?; heads and parts are names and values, one after another
+r/Asked{method:Tn[S] path:Tn[S] query:Tn[S] heads:L[Tn[S]] parts:L[Tn[S]] body:Tn[S]}
+/// what goes back. kind: the Content-Type, "" none. heads: whole lines, "Name: value"
+r/Reply{status:I kind:S heads:L[S] body:S}
+
+f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
+f/ci(n:S,a:L)>I/io,ffi{^ffi_int(ffi_sym(0,n),a)}
+f/g(p:I,o:I)>I/io{^ffi_get(p,o,8)}
+f/p(p:I,o:I,v:I)>I/io{^ffi_put(p,o,8,v)}
+
+/// ---- a server: 0 what listens  8 1 it has to stop  16 how many connections  24 how many answers  32 40 a pipe that wakes who accepts  48 for each file, what its
+/// connection does: 0 there is none, 1 it waits for a question, 2 it has one  56 room for so many  64 the second of the date that is kept  72 its text  80 the limits:
+/// 80 body  88 head  96 idle  104 whole  112 most  120 stop
+
+/// waits on this computer only. Port 0: any free one, see port
+.f/open(port:I)>Result[I,S]/io,net{^made(net.listen(port)?)}
+/// for whoever gets to this address: "0.0.0.0" is all that this computer has
+.f/open_on(addr:S,port:I)>Result[I,S]/io,net{^made(net.listen_on(addr,port)?)}
+f/made(l:I)>Result[I,S]/io{
+  s:=ffi_mem(128)
+  t:=ffi_mem(8)
+  ?ci("pipe",[t])!=0{
+    _a:=net.close(l)
+    ^Err("there is no pipe for the server")
+  }
+  _a:=mem_ints(s,0,l,0,0,0,ffi_get(t,0,4),ffi_get(t,4,4))
+  _a=ffi_free(t)
+  _a=mem_ints(s,48,ffi_mem(8192),1024,0,ffi_mem(32))
+  _a=wipe(g(s,48),8192)
+  _a=mem_ints(s,80,1048576,65536,15000,30000,10000,10000)
+  ^Ok(s)
+}
+f/wipe(m:I,n:I)>I/io{^c("memset",[m,0,n])}
+.f/port(s:I)>I/io{^net.port_of(g(s,0))}
+/// Another limit, before run or while it runs. body: bytes of what a client sends, 1048576; head: bytes of the lines before it, 65536. In ms: idle, a connection that
+/// asks nothing, 15000; whole, from the first letter of a question to its last one, and each wait of an answer for who does not take it, 30000; stop, for the
+/// answers that are not ready when the server has to end, 10000. most: connections at once, 10000; those that are more wait to be accepted
+.f/limit(s:I,what:S,n:I)>B/io{
+  i:=list_find(["body","head","idle","whole","most","stop"],what)
+  ?i<0 or n<1{^false}
+  _a:=p(s,80+i*8,n)
+  ^true
+}
+f/list_find(xs:L[S],x:S)>I{
+  %i~range(0,len(xs)){?get(xs,i)==x{^i}}
+  ^0-1
+}
+/// It accepts nobody more, those that ask nothing are closed, and those that were asked answer. Then run comes back. Any task may say it, also a route
+.f/stop(s:I)>I/io{
+  ?g(s,8)==1{^0}
+  _a:=p(s,8,1)
+  _b:=net.say(g(s,40),"x")
+  ^0
+}
+
+/// a line for who looks after the server
+f/tell(x:S)>I/io{
+  l:=str_concat(x,"\n")
+  ^c("write",[2,l,str_len(l)])
+}
+
+/// ---- replies
+
+.f/text(status:I,body:S)>Reply{^Reply{status:status kind:"text/plain; charset=utf-8" heads:[] body:body}}
+.f/html(status:I,body:V[S,html])>Reply{^Reply{status:status kind:"text/html; charset=utf-8" heads:[] body:body}}
+.f/json(status:I,v:Json)>Reply{^Reply{status:status kind:"application/json" heads:[] body:json_stringify(v)}}
+/// the same with one line more before the body, as "Cache-Control: no-store"
+.f/with(r:Reply,line:S)>Reply{^Reply{status:r.status kind:r.kind heads:push(r.heads,line) body:r.body}}
+
+/// ---- what was asked
+
+/// what the client wrote where the route says :name, or *name. "" when the route has no such name
+.f/part(q:Asked,name:S)>Tn[S]{^named(q.parts,name)}
+/// a header, its name in any letters. "" when it did not come
+.f/head(q:Asked,name:S)>Tn[S]{^named(q.heads,str_lower(name))}
+f/named(xs:L[Tn[S]],name:S)>Tn[S]{
+  i:=0
+  @i<len(xs){
+    ?get(xs,i)==name{^get(xs,i+1)}
+    i=i+2
+  }
+  ^""
+}
+/// a value of the query, ?name=value&.. "" when it is not there, or when it is written wrong
+.f/query(q:Asked,name:S)>Tn[S]/io{^pair(q.query,name)}
+/// the same of a form in the body (application/x-www-form-urlencoded)
+.f/form(q:Asked,name:S)>Tn[S]/io{^pair(q.body,name)}
+f/pair(s:Tn[S],name:S)>Tn[S]/io{
+  ?s==""{^""}
+  %x~str_split(s,"&"){
+    k:=str_find(x,"=")
+    n:=x
+    v:=""
+    ?k>=0{
+      n=str_slice(x,0,k)
+      v=str_slice(x,k+1,str_len(x))
+    }
+    ?or_else(letters(n,true),"")==name{^or_else(letters(v,true),"")}
+  }
+  ^""
+}
+/// with each %41 as the letter that it is. Err: it is written wrong, or it is a zero byte
+f/letters(s:S,plus:B)>Result[S,S]/io{
+  ?plus==true and str_contains(s,"+"){s=str_replace(s,"+"," ")}
+  ?str_contains(s,"%")==false{^Ok(s)}
+  ps:=str_split(s,"%")
+  m:=ffi_mem(str_len(s)+1)
+  at:=0
+  bad:=false
+  %i~range(0,len(ps)){
+    x:=get(ps,i)
+    ?i>0{
+      v:=0-1
+      ?str_len(x)>1 and http.hex(str_slice(x,1,2))>=0{v=http.hex(str_slice(x,0,2))}
+      ?v<1{
+        bad=true
+        v=1
+      }
+      _a:=ffi_put(m,at,1,v)
+      at=at+1
+      x=str_slice(x,2,str_len(x))
+    }
+    ?bad==false{
+      _a:=c("memcpy",[m+at,x,str_len(x)])
+      at=at+str_len(x)
+    }
+  }
+  _a:=ffi_put(m,at,1,0)
+  out:=ffi_str(m)
+  _a=ffi_free(m)
+  ?bad==true{^Err("400 a % without two digits")}
+  ^Ok(out)
+}
+
+/// ---- routes: [method, the parts of its path, the function]
+
+/// way: "/", "/a/b", "/notes/:id" with any text between two /, "/files/*rest" with all that comes after. The first route that is right answers. A HEAD goes to the
+/// GET of the same way
+.f/on(method:S,way:S,f:Fn)>L{
+  assert(str_find(way,"/")==0)
+  ps:=str_split(str_slice(way,1,str_len(way)),"/")
+  %i~range(0,len(ps)){assert(str_find(get(ps,i),"*")!=0 or i==len(ps)-1)}
+  ^[method,ps,f]
+}
+/// the names and values of its parts, or None when it is not this way
+f/fits(way:L[S],ps:L[S])>Option[L[S]]/io{
+  out:=[]
+  n:=len(way)
+  %i~range(0,n){
+    w:=get(way,i)
+    a:=str_slice(w,0,1)
+    ?a=="*"{
+      ?len(ps)<=i{^None}
+      ^Some(push(push(out,str_slice(w,1,str_len(w))),str_join(list_slice(ps,i,len(ps)),"/")))
+    }
+    ?i>=len(ps){^None}
+    x:=get(ps,i)
+    ?a==":"{
+      ?x==""{^None}
+      out=push(push(out,str_slice(w,1,str_len(w))),x)
+    }:{?w!=x{^None}}
+  }
+  ?len(ps)!=n{^None}
+  ^Some(out)
+}
+f/fails(e:S)>Reply{^text(json_parse(str_slice(e,0,3)),str_concat(str_slice(e,4,str_len(e)),"\n"))}
+f/told(v:Json)>Result[Json,S]{#v{Err(e)>{^Err(e)} Ok(x)>{^Ok(x)} _>{^Ok(v)}}}
+/// what the routes say to q
+f/route(on:L,q:Asked)>Reply/io{
+  ps:=[]
+  %x~str_split(str_slice(q.path,1,str_len(q.path)),"/"){#letters(x,false){
+    Ok(v)>{ps=push(ps,v)}
+    Err(e)>{^fails(e)}
+  }}
+  may:=[]
+  m:=q.method
+  ?m=="HEAD"{m="GET"}
+  %r~on{#fits(get(r,1),ps){
+    Some(parts)>{
+      ?get(r,0)==m or get(r,0)==q.method{
+        f:=get(r,2)
+        #told(f(Asked{method:q.method path:q.path query:q.query heads:q.heads parts:parts body:q.body})){
+          Ok(v)>{^v}
+          Err(e)>{
+            _a:=tell(str_join(["serve: ",q.method," ",q.path,": ",e],""))
+            ^fails("500 something went wrong here")
+          }
+        }
+      }
+      may=push(may,get(r,0))
+    }
+    None>{}
+  }}
+  ?len(may)>0{^with(fails("405 not in this way"),str_concat("Allow: ",str_join(may,", ")))}
+  ^fails("404 there is nothing here")
+}
+
+/// ---- a question (RFC 9112). Err is "" when nobody is there any more, or the status and why
+
+/// a name as 5.6.2 lets it be
+f/token(s:S)>B/io{^s!="" and c("strspn",[s,"!#$%&'*+-.^_`|~0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"])==str_len(s)}
+f/cut(h:I)>S/io{
+  w:=net.gone(h)
+  ?w==2{^"408 the question did not come in time"}
+  ?w==3{^"431 the headers are too long"}
+  ?w==4{^"400 a zero byte in a line"}
+  ?w==5{^"413 there is no memory for so much"}
+  ^""
+}
+f/ask(s:I,h:I,fd:I)>Result[L,S]/io{
+  left:=g(s,88)
+  x:=net.line_of(h,left)
+  /// one empty line before it is let through (2.2)
+  ?x=="" and net.lost(h)==false{x=net.line_of(h,left)}
+  ?net.lost(h){^Err(cut(h))}
+  left=left-str_len(x)-2
+  ws:=str_split(x," ")
+  ?len(ws)!=3 or http.one_line(x)==false{^Err("400 not a question of HTTP")}
+  method:=get(ws,0)
+  to:=get(ws,1)
+  v:=get(ws,2)
+  ?token(method)==false or str_len(v)!=8 or str_find(v,"HTTP/")!=0{^Err("400 not a question of HTTP")}
+  ?v!="HTTP/1.1" and v!="HTTP/1.0"{^Err("505 only HTTP/1.1 and HTTP/1.0")}
+  keep:=v=="HTTP/1.1"
+  heads:=[]
+  size:=0-1
+  pieces:=false
+  hosts:=0
+  waits:=false
+  more:=true
+  @more==true{
+    ?left<1{^Err("431 the headers are too long")}
+    x=net.line_of(h,left)
+    ?net.lost(h){^Err(cut(h))}
+    left=left-str_len(x)-2
+    ?x==""{more=false}:{
+      k:=str_find(x,":")
+      ?k<1{^Err("400 a header without a name")}
+      name:=str_lower(str_slice(x,0,k))
+      /// also a line that begins with a blank, and a blank before the : (5.1, 5.2)
+      ?token(name)==false{^Err("400 the name of a header is not right")}
+      val:=str_trim(str_slice(x,k+1,str_len(x)))
+      ?str_contains(val,"\r"){^Err("400 a header is not right")}
+      ?name=="host"{hosts=hosts+1}
+      ?name=="content-length"{
+        ?size>=0{^Err("400 more than one length")}
+        size=http.count(val)
+        ?size<0{^Err("400 the length is not right")}
+      }
+      ?name=="transfer-encoding"{
+        ?pieces==true or v=="HTTP/1.0"{^Err("400 the body comes in a way that is not right")}
+        ?str_lower(val)!="chunked"{^Err("501 only chunked")}
+        pieces=true
+      }
+      ?name=="connection"{%w~str_split(str_lower(val),","){?str_trim(w)=="close"{keep=false}}}
+      ?name=="expect"{
+        ?str_lower(val)!="100-continue"{^Err("417 only 100-continue")}
+        waits=v=="HTTP/1.1"
+      }
+      heads=push(push(heads,name),val)
+    }
+  }
+  ?hosts>1 or hosts==0 and v=="HTTP/1.1"{^Err("400 there has to be one Host")}
+  /// two ways to read where it ends are two questions for who sits between us (6.1)
+  ?pieces==true and size>=0{^Err("400 a length, and pieces")}
+  ?size>g(s,80){^Err("413 the body is too big")}
+  ?waits==true and (pieces==true or size>0) and net.have(h)==0{?net.say(fd,"HTTP/1.1 100 Continue\r\n\r\n")==false{^Err("")}}
+  body:=""
+  ?size>0{body=some(h,size)?}
+  ?pieces==true{body=in_pieces(h,g(s,80),left)?}
+  /// http://host/path is /path (3.2.2)
+  ?str_find(to,"/")!=0{
+    ?str_find(str_lower(to),"http://")==0{
+      to=str_slice(to,7,str_len(to))
+      k:=str_find(to,"/")
+      j:=str_find(to,"?")
+      ?k<0 or j>=0 and j<k{
+        ?j<0{to="/"}:{to=str_concat("/",str_slice(to,j,str_len(to)))}
+      }:{to=str_slice(to,k,str_len(to))}
+    }:{?to!="*" or method!="OPTIONS"{^Err("400 not an address of here")}}
+  }
+  ?str_contains(to,"#"){^Err("400 not an address of here")}
+  query:=""
+  k:=str_find(to,"?")
+  ?k>=0{
+    query=str_slice(to,k+1,str_len(to))
+    to=str_slice(to,0,k)
+  }
+  ^Ok([keep,Asked{method:method path:to query:query heads:heads parts:[] body:body}])
+}
+/// n bytes of the body as text
+f/some(h:I,n:I)>Result[S,S]/io{
+  ?net.need(h,n)==false{^Err(cut(h))}
+  ?c("memchr",[net.at(h),0,n])!=0{^Err("415 a zero byte in the body: only texts")}
+  ^Ok(net.text(h,n))
+}
+f/in_pieces(h:I,most:I,left:I)>Result[S,S]/io{
+  out:=[]
+  all:=0
+  n:=1
+  @n>0{
+    n=http.next(h)
+    ?n==0-2{^Err(cut(h))}
+    ?n<0{^Err("400 the size of a piece is not right")}
+    all=all+n
+    ?all>most{^Err("413 the body is too big")}
+    ?n>0{
+      out=push(out,some(h,n)?)
+      ?http.ended(h)==false{
+        ?net.lost(h) and net.gone(h)<3{^Err(cut(h))}
+        ^Err("400 a piece is not as long as it says")
+      }
+    }
+  }
+  /// headers after the body are read and forgotten
+  x:="x"
+  @x!=""{
+    ?left<1{^Err("431 the headers are too long")}
+    x=net.line_of(h,left)
+    ?net.lost(h){^Err(cut(h))}
+    left=left-str_len(x)-2
+  }
+  ^Ok(str_join(out,""))
+}
+
+/// ---- an answer
+
+f/word(n:I)>S{
+  names:=["200 OK","201 Created","202 Accepted","204 No Content","301 Moved Permanently","302 Found","303 See Other","304 Not Modified","307 Temporary Redirect",
+    "308 Permanent Redirect","400 Bad Request","401 Unauthorized","403 Forbidden","404 Not Found","405 Method Not Allowed","408 Request Timeout","409 Conflict",
+    "410 Gone","413 Content Too Large","415 Unsupported Media Type","417 Expectation Failed","422 Unprocessable Content","429 Too Many Requests",
+    "431 Request Header Fields Too Large","500 Internal Server Error","501 Not Implemented","502 Bad Gateway","503 Service Unavailable","504 Gateway Timeout",
+    "505 HTTP Version Not Supported"]
+  k:=str_int(n)
+  %x~names{?str_find(x,k)==0{^x}}
+  ^str_concat(k," ")
+}
+f/two(n:I)>S{
+  ?n<10{^str_concat("0",str_int(n))}
+  ^str_int(n)
+}
+/// Wed, 30 Dec 2026 22:05:00 GMT
+.f/date_of(t:I)>S{
+  d:=t/86400
+  r:=t-d*86400
+  /// days since 1 March of the year 0, in turns of 400 years
+  z:=d+719468
+  era:=z/146097
+  e:=z-era*146097
+  y:=(e-e/1460+e/36524-e/146096)/365
+  n:=e-(365*y+y/4-y/100)
+  mp:=(5*n+2)/153
+  day:=n-(153*mp+2)/5+1
+  mo:=mp+3
+  ?mo>12{mo=mo-12}
+  y=y+era*400
+  ?mo<3{y=y+1}
+  ^str_join([str_slice("ThuFriSatSunMonTueWed",(d-d/7*7)*3,(d-d/7*7)*3+3),", ",two(day)," ",str_slice("JanFebMarAprMayJunJulAugSepOctNovDec",mo*3-3,mo*3)," ",
+    str_int(y)," ",two(r/3600),":",two((r-r/3600*3600)/60),":",two(r-r/60*60)," GMT"],"")
+}
+f/date(s:I)>S/io{
+  t:=ci("time",[0])
+  ?t!=g(s,64){
+    x:=date_of(t)
+    _a:=c("memcpy",[g(s,72),x,str_len(x)+1])
+    _a=p(s,64,t)
+    ^x
+  }
+  ^ffi_str(g(s,72))
+}
+/// may this line be a header of ours?
+f/line_ok(x:S)>B/io{
+  k:=str_find(x,":")
+  ^k>0 and http.one_line(x) and token(str_slice(x,0,k))
+}
+f/send(s:I,fd:I,method:S,r:Reply,keep:B)>B/io{
+  %x~r.heads{?line_ok(x)==false{
+    _a:=tell(str_concat("serve: this is no header: ",x))
+    ^send(s,fd,method,fails("500 something went wrong here"),keep)
+  }}
+  out:=["HTTP/1.1 ",word(r.status),"\r\nDate: ",date(s)]
+  ?r.kind!=""{?http.one_line(r.kind){out=push(push(out,"\r\nContent-Type: "),r.kind)}}
+  %x~r.heads{out=push(push(out,"\r\n"),x)}
+  bare:=r.status<200 or r.status==204 or r.status==304
+  ?bare==false{out=push(push(out,"\r\nContent-Length: "),str_int(str_len(r.body)))}
+  ?keep==false{out=push(out,"\r\nConnection: close")}
+  out=push(out,"\r\n\r\n")
+  _a:=p(s,24,g(s,24)+1)
+  ?bare==true or method=="HEAD"{^say(s,fd,str_join(out,""))}
+  ?str_len(r.body)>65536{^say(s,fd,str_join(out,"")) and say(s,fd,r.body)}
+  ^say(s,fd,str_join(push(out,r.body),""))
+}
+f/say(s:I,fd:I,x:S)>B/io{
+  m:=c("strdup",[x])
+  ok:=net.send_in(fd,m,str_len(x),g(s,104))
+  _a:=ffi_free(m)
+  ^ok
+}
+
+/// ---- connections
+
+f/mark(s:I,fd:I,v:I)>I/io{
+  room:=g(s,56)
+  ?fd>=room{
+    m:=ffi_mem((fd+1)*16)
+    _a:=wipe(m,(fd+1)*16)
+    _a=c("memcpy",[m,g(s,48),room*8])
+    _a=ffi_free(g(s,48))
+    _a=mem_ints(s,48,m,(fd+1)*2)
+  }
+  ^p(g(s,48),fd*8,v)
+}
+f/talk(s:I,fd:I,on:L)>I/io{
+  t:=ffi_mem(8)
+  _a:=ffi_put(t,0,4,1)
+  _a=ci("setsockopt",[fd,6,1,t,4])
+  _a=ffi_free(t)
+  h:=net.reader(fd,g(s,96))
+  go:=true
+  rude:=false
+  @go==true{
+    _a=mark(s,fd,1)
+    _a=net.within(h,0)
+    _a=net.patience(h,g(s,96))
+    go=false
+    ?net.have(h)>0 or g(s,8)==0{?net.need(h,1){
+      _a=mark(s,fd,2)
+      _a=net.within(h,g(s,104))
+      #ask(s,h,fd){
+        Ok(x)>{
+          q:=get(x,1)
+          r:=route(on,q)
+          keep:=get(x,0) and g(s,8)==0
+          go=send(s,fd,q.method,r,keep) and keep
+        }
+        Err(e)>{?e!=""{rude=send(s,fd,"GET",fails(e),false)}}
+      }
+    }}
+  }
+  /// what it still sends would make the system throw away our last words, so it is read for a while (9.6)
+  ?rude==true{
+    _a=ci("shutdown",[fd,1])
+    m:=ffi_mem(4096)
+    end:=now_ms()+1000
+    @now_ms()<end and net.ready(fd,1,end-now_ms()){?ci("read",[fd,m,4096])<=0{end=0}}
+    _a=ffi_free(m)
+  }
+  _a=net.free(h)
+  _a=mark(s,fd,0)
+  _a=net.close(fd)
+  ^p(s,16,g(s,16)-1)
+}
+/// waits for somebody new, for stop, or for the system to say that this is the end (sig)
+f/next(s:I,sig:I)>I/io{
+  t:=ffi_mem(24)
+  _a:=mem_ints(t,0,g(s,0)+4294967296,g(s,32)+4294967296,sig+4294967296)
+  ?sig<0{_a=ffi_put(t,16,4,0-1)}
+  k:=task.wait(t,3,0-1)
+  ?k<0 or ffi_get(t,14,2)!=0 or ffi_get(t,22,2)!=0{_a=stop(s)}
+  got:=k>0 and ffi_get(t,6,2)!=0
+  _a=ffi_free(t)
+  ?got==false or g(s,8)==1{^0-1}
+  /// 526336: it does not wait when that one is gone, and it is closed in the programs that we start
+  ^ci("accept4",[g(s,0),0,0,526336])
+}
+/// Answers until somebody says stop, or the system does (SIGTERM, SIGINT), and gives how many answers went. The server is over then
+.f/run(s:I,on:L)>I/io,net{
+  _r:=net.room(g(s,112)+64)
+  m:=ffi_mem(136)
+  _a:=mem_ints(m,0,16386,0)
+  _a=ci("sigprocmask",[0,m,m+128])
+  sig:=ci("signalfd4",[0-1,m,8,526336])
+  _g:=task.group(|all|{
+    @g(s,8)==0{
+      fd:=next(s,sig)
+      ?fd>=0{
+        _b:=p(s,16,g(s,16)+1)
+        _b=task.go(all,||talk(s,fd,on))
+      }:{?g(s,8)==0{sleep_ms(1)}}
+      @g(s,16)>=g(s,112) and g(s,8)==0{sleep_ms(2)}
+    }
+    _b:=net.close(g(s,0))
+    /// the one that said it is taken, and the next one ends the program at once, as if nobody looked
+    ?sig>=0{_b=c("read",[sig,m,128])}
+    _b=ci("sigprocmask",[2,m+128,0])
+    /// who waits for a question hears that there is no more to come
+    %fd~range(0,g(s,56)){?g(g(s,48),fd*8)==1{
+      _b=ci("shutdown",[fd,0])
+      /// in Windows that wakes nobody, but the other side hears this and closes
+      ?sig<0{_b=ci("shutdown",[fd,1])}
+    }}
+    end:=now_ms()+g(s,120)
+    @g(s,16)>0 and now_ms()<end{sleep_ms(2)}
+    ?g(s,16)>0{^Err("cut")}
+    ^Ok(0)
+  })
+  ?sig>=0{_a=net.close(sig)}
+  n:=g(s,24)
+  _a=net.close(g(s,32))
+  _a=net.close(g(s,40))
+  _a=ffi_free(g(s,48))
+  _a=ffi_free(g(s,72))
+  _a=ffi_free(m)
+  _a=ffi_free(s)
+  ^n
+}

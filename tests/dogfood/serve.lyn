@@ -1,0 +1,391 @@
+// expect: routes: 0 wrong
+// expect: keep-alive: 0 wrong
+// expect: sizes: 0 wrong
+// expect: times: 0 wrong
+// expect: not right or cut: 0 wrong
+// expect: noise: 0 wrong
+// expect: the end: 0 wrong
+// expect: where it listens: 0 wrong
+// expect: what a client says is Tn: 0 wrong
+// limit: 60
+// #713: there was no HTTP server. Here one and its clients are in the same program, and a client writes the bytes by hand, so that they may be as wrong as it wants.
+m/t_serve
+i/net
+i/proc
+i/serve
+i/sys
+i/task
+i/verify
+
+f/is(name:S,got:S,want:S)>I/io{
+  ?got==want{^0}
+  print(str_join([name,": ",json_stringify(got),", and not ",json_stringify(want)],""))
+  ^1
+}
+f/many(s:S,n:I)>S{
+  out:=[]
+  %_i~range(0,n){out=push(out,s)}
+  ^str_join(out,"")
+}
+f/dial(port:I)>I/io,net{^or_else(net.dial("127.0.0.1",port,3000),0-1)}
+/// all that comes until the server closes, without the line of the date
+f/all(h:I)>S/io{
+  out:=[]
+  %x~str_split(net.rest(h),"\r\n"){?str_find(x,"Date: ")!=0{out=push(out,x)}}
+  ^str_join(out,"\n")
+}
+/// writes x, and closes that side when cut says so > what comes back
+f/raw(port:I,x:S,cut:B)>S/io,net,ffi{
+  fd:=dial(port)
+  _b:=net.say(fd,x)
+  ?cut{_a:=ffi_int(ffi_sym(0,"shutdown"),[fd,1])}
+  h:=net.reader(fd,5000)
+  s:=all(h)
+  _a:=net.free(h)
+  _a=net.close(fd)
+  ^s
+}
+/// a question that is right, in its own connection > the status and the body
+f/ask(port:I,line:S,more:S,body:S)>S/io,net{
+  s:=raw(port,str_join([line," HTTP/1.1\r\nHost: a\r\nConnection: close\r\n",more,"\r\n",body],""),false)
+  k:=str_find(s,"\n\n")
+  ?k<0{^s}
+  ^str_join([str_slice(s,9,12)," ",str_slice(s,k+2,str_len(s))],"")
+}
+f/status(s:S)>S{^str_slice(s,9,12)}
+f/on(s:I)>L/io,net{
+  ^[serve.on("GET","/",|q|serve.text(200,"hello")),
+    serve.on("GET","/hi/:name",|q|serve.html(200,verify.html_text(serve.part(q,"name")))),
+    serve.on("GET","/hi/bob",|q|serve.text(200,"never: the one before is first")),
+    serve.on("GET","/files/*rest",|q|serve.text(200,serve.part(q,"rest"))),
+    serve.on("GET","/q",|q|serve.text(200,str_join([serve.query(q,"a"),serve.query(q,"b c"),serve.head(q,"X-One")],"|"))),
+    serve.on("POST","/form",|q|serve.text(201,serve.form(q,"a"))),
+    serve.on("POST","/len",|q|serve.json(200,[str_len(q.body)])),
+    serve.on("PUT","/len",|q|serve.with(serve.text(200,"put"),"X-Two: 2")),
+    serve.on("GET","/fails",|q|Err("only for us")),
+    serve.on("GET","/head",|q|serve.with(serve.text(200,"x"),"X: 1\r\nY: 2")),
+    serve.on("GET","/none",|q|serve.text(204,"nobody sees it")),
+    serve.on("GET","/slow",|q|{
+      sleep_ms(150)
+      ^serve.text(200,"slow")
+    }),
+    serve.on("GET","/big",|q|serve.text(200,many("0123456789",200000))),
+    serve.on("GET","/stop",|q|{
+      _a:=serve.stop(s)
+      ^serve.text(200,"bye")
+  })]
+}
+/// a server while f(port,s) runs > what f gives, -1 when something fails
+f/while_up(set:Fn,f:Fn)>I/io,net{
+  #serve.open(0){
+    Ok(s)>{
+      _a:=set(s)
+      port:=serve.port(s)
+      out:=ffi_mem(8)
+      r:=task.all([||serve.run(s,on(s)),||{
+        _b:=ffi_put(out,0,8,f(port,s))
+        ^serve.stop(s)
+      }])
+      v:=ffi_get(out,0,8)
+      _a=ffi_free(out)
+      #r{Ok(_)>{^v} Err(e)>{^is("a server",e,"")}}
+    }
+    Err(e)>{^is("open",e,"")}
+  }
+}
+f/quick(s:I)>I/io{
+  _b:=serve.limit(s,"body",100000)
+  _b=serve.limit(s,"head",2000)
+  _b=serve.limit(s,"idle",300)
+  _b=serve.limit(s,"whole",300)
+  ^0
+}
+f/routes(p:I)>I/io,net{
+  bad:=is("/",raw(p,"GET / HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n",false),
+    "HTTP/1.1 200 OK\nContent-Type: text/plain; charset=utf-8\nContent-Length: 5\nConnection: close\n\nhello")
+  bad=bad+is("a part",ask(p,"GET /hi/a%3Cb","",""),"200 a&lt;b")
+  bad=bad+is("the first one",ask(p,"GET /hi/bob","",""),"200 bob")
+  bad=bad+is("no part",ask(p,"GET /hi/","",""),"404 there is nothing here\n")
+  bad=bad+is("the rest",ask(p,"GET /files/a/b%2Fc/","",""),"200 a/b/c/")
+  bad=bad+is("query",ask(p,"GET /q?x=1&a=1%2B1&b+c=d+e","x-one:  yes \r\n",""),"200 1+1|d e|yes")
+  bad=bad+is("query, wrong",ask(p,"GET /q?a=%zz&a","",""),"200 ||")
+  bad=bad+is("a form",ask(p,"POST /form","Content-Length: 11\r\n","b=1&a=x%20y"),"201 x y")
+  bad=bad+is("none",ask(p,"GET /len","",""),"405 not in this way\n")
+  bad=bad+is("allow",raw(p,"DELETE /len HTTP/1.0\r\n\r\n",false),
+    "HTTP/1.1 405 Method Not Allowed\nContent-Type: text/plain; charset=utf-8\nAllow: POST, PUT\nContent-Length: 16\nConnection: close\n\nnot in this way\n")
+  bad=bad+is("put",raw(p,"PUT /len HTTP/1.0\r\n\r\n",false),"HTTP/1.1 200 OK\nContent-Type: text/plain; charset=utf-8\nX-Two: 2\nContent-Length: 3\nConnection: close\n\nput")
+  bad=bad+is("head",raw(p,"HEAD / HTTP/1.0\r\n\r\n",false),"HTTP/1.1 200 OK\nContent-Type: text/plain; charset=utf-8\nContent-Length: 5\nConnection: close\n\n")
+  bad=bad+is("204",raw(p,"GET /none HTTP/1.0\r\n\r\n",false),"HTTP/1.1 204 No Content\nContent-Type: text/plain; charset=utf-8\nConnection: close\n\n")
+  bad=bad+is("404",ask(p,"GET /what","",""),"404 there is nothing here\n")
+  bad=bad+is("dates",str_join([serve.date_of(0),serve.date_of(951827696),serve.date_of(4107542399)],"|"),
+    "Thu, 01 Jan 1970 00:00:00 GMT|Tue, 29 Feb 2000 12:34:56 GMT|Sun, 28 Feb 2100 23:59:59 GMT")
+  bad=bad+is("an Err of a route",ask(p,"GET /fails","",""),"500 something went wrong here\n")
+  bad=bad+is("two headers in one",ask(p,"GET /head","",""),"500 something went wrong here\n")
+  bad=bad+is("whole address",ask(p,"GET http://a.b/hi/x?y","",""),"200 x")
+  bad=bad+is("whole address, no path",ask(p,"GET http://a.b?y=/","",""),"200 hello")
+  bad=bad+is("a % that is wrong",ask(p,"GET /hi/%4","",""),"400 a % without two digits\n")
+  bad=bad+is("a zero",ask(p,"GET /hi/%00","",""),"400 a % without two digits\n")
+  ^bad
+}
+/// the next answer of a connection that stays: its status and its body
+f/next(h:I)>S/io{
+  st:=net.line(h)
+  n:=0
+  x:="x"
+  @x!=""{
+    x=net.line(h)
+    ?str_find(x,"Content-Length: ")==0{n=sys.int_or(str_slice(x,16,str_len(x)),0)}
+  }
+  ^str_join([status(st)," ",net.text(h,n)],"")
+}
+f/keeps(p:I)>I/io,net{
+  bad:=0
+  fd:=dial(p)
+  h:=net.reader(fd,3000)
+  %i~range(0,50){
+    _b:=net.say(fd,str_join(["GET /hi/",str_int(i)," HTTP/1.1\r\nHost: a\r\n\r\n"],""))
+    bad=bad+is("one more",next(h),str_concat("200 ",str_int(i)))
+  }
+  /// many at once are answered in their order, also after one that is not found
+  _b:=net.say(fd,"\r\nGET /hi/1 HTTP/1.1\r\nHost: a\r\n\r\nPOST /len HTTP/1.1\r\nHost: a\r\nContent-Length: 4\r\n\r\nabcdGET /no HTTP/1.1\r\nHost: a\r\n\r\nGET / HTTP/1.1\r\nHost: a\r\n\r\n")
+  bad=bad+is("at once",str_join([next(h),next(h),next(h),next(h)],"|"),"200 1|200 [4]|404 there is nothing here\n|200 hello")
+  _b=net.say(fd,"POST /len HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: Chunked\r\n\r\n3\r\nabc\r\nA;x=y\r\n0123456789\r\n0\r\nMore: 1\r\n\r\n")
+  bad=bad+is("pieces",next(h),"200 [13]")
+  _b=net.say(fd,"POST /len HTTP/1.1\r\nHost: a\r\nExpect: 100-continue\r\nContent-Length: 3\r\n\r\n")
+  bad=bad+is("continue",str_concat(net.line(h),net.line(h)),"HTTP/1.1 100 Continue")
+  _b=net.say(fd,"abc")
+  bad=bad+is("after continue",next(h),"200 [3]")
+  _b=net.say(fd,"GET / HTTP/1.1\r\nHost: a\r\nConnection: x, Close\r\n\r\nGET / HTTP/1.1\r\nHost: a\r\n\r\n")
+  bad=bad+is("the last one",next(h),"200 hello")
+  bad=bad+is("nothing after it",net.line(h),"")
+  bad=bad+is("closed",str_int(net.gone(h)),"1")
+  _a:=net.free(h)
+  _a=net.close(fd)
+  ^bad+is("1.0 closes",str_slice(raw(p,"GET / HTTP/1.0\r\n\r\n",false),0,15),"HTTP/1.1 200 OK")
+}
+f/sizes(p:I)>I/io,net{
+  bad:=is("as big as it may be",ask(p,"POST /len","Content-Length: 100000\r\n",many("x",100000)),"200 [100000]")
+  bad=bad+is("one more",ask(p,"POST /len","Content-Length: 100001\r\n",many("x",100001)),"413 the body is too big\n")
+  bad=bad+is("it only says so",ask(p,"POST /len","Content-Length: 999999999999\r\n",""),"413 the body is too big\n")
+  big:=str_join(["ea60\r\n",many("x",60000),"\r\n"],"")
+  bad=bad+is("in pieces",ask(p,"POST /len","Transfer-Encoding: chunked\r\n",str_join([big,big,"0\r\n\r\n"],"")),"413 the body is too big\n")
+  bad=bad+is("a long address",ask(p,str_concat("GET /",many("x",3000)),"",""),"431 the headers are too long\n")
+  bad=bad+is("many headers",ask(p,"GET /",many("A: b\r\n",400),""),"431 the headers are too long\n")
+  bad=bad+is("many after the body",ask(p,"POST /len","Transfer-Encoding: chunked\r\n",str_concat("0\r\n",many("A: b\r\n",400))),"431 the headers are too long\n")
+  bad=bad+is("a big answer",str_int(str_len(ask(p,"GET /big","",""))),"2000004")
+  ^bad
+}
+f/times(p:I)>I/io,net{
+  t:=now_ms()
+  bad:=is("it asks nothing",raw(p,"",false),"")
+  bad=bad+is("half a question",status(raw(p,"GET / HT",false)),"408")
+  bad=bad+is("half a body",status(raw(p,"POST /len HTTP/1.1\r\nHost: a\r\nContent-Length: 9\r\n\r\nabc",false)),"408")
+  t=now_ms()-t
+  ?t<850 or t>5000{bad=bad+is("three limits",str_int(t),"900")}
+  /// a letter each 50 ms: no wait is long, and all of them together are
+  fd:=dial(p)
+  h:=net.reader(fd,5000)
+  t=now_ms()
+  %i~range(0,40){?net.ready(fd,1,0)==false{
+    _b:=net.say(fd,str_slice("GET /abcdefghijklmnopqrstuvwxyz/abcdefghij",i,i+1))
+    sleep_ms(50)
+  }}
+  bad=bad+is("letter by letter",status(net.line(h)),"408")
+  ?now_ms()-t>1500{bad=bad+is("the time of it",str_int(now_ms()-t),"300")}
+  _a:=net.free(h)
+  _a=net.close(fd)
+  /// who asks for much and does not take it is let go
+  fd=dial(p)
+  _b:=net.say(fd,many("GET /big HTTP/1.1\r\nHost: a\r\n\r\n",20))
+  sleep_ms(1200)
+  h=net.reader(fd,2000)
+  n:=str_len(net.rest(h))
+  ?n>=40000000{bad=bad+is("all of it",str_int(n),"less")}
+  _a=net.free(h)
+  _a=net.close(fd)
+  ^bad
+}
+f/wrong(p:I)>I/io,net,ffi{
+  bad:=0
+  %c~[["400","GET /\r\n\r\n"],["400","GET  / HTTP/1.1\r\nHost: a\r\n\r\n"],["400","hello\r\n\r\n"],["400","G@T / HTTP/1.1\r\nHost: a\r\n\r\n"],
+    ["505","GET / HTTP/2.0\r\nHost: a\r\n\r\n"],["400","GET / HTTP/11\r\nHost: a\r\n\r\n"],["400","GET x HTTP/1.1\r\nHost: a\r\n\r\n"],["400",str_join(["GET /a",str_chr(1)," HTTP/1.1\r\nHost: a\r\n\r\n"],"")],
+    ["400","GET /#a HTTP/1.1\r\nHost: a\r\n\r\n"],["400","GET / HTTP/1.1\r\n\r\n"],["400","GET / HTTP/1.1\r\nHost: a\r\nHost: b\r\n\r\n"],["400","GET / HTTP/1.1\r\nHost : a\r\n\r\n"],
+    ["400","GET / HTTP/1.1\r\nHost: a\r\nno name\r\n\r\n"],["400","GET / HTTP/1.1\r\nHost: a\r\nA: b\r\n c\r\n\r\n"],["400","GET / HTTP/1.1\r\nHost: a\r\nA: b\rc\r\n\r\n"],
+    ["400","POST /len HTTP/1.1\r\nHost: a\r\nContent-Length: -1\r\n\r\n"],["400","POST /len HTTP/1.1\r\nHost: a\r\nContent-Length: 1\r\nContent-Length: 1\r\n\r\na"],
+    ["400","POST /len HTTP/1.1\r\nHost: a\r\nContent-Length: 1\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n"],["501","POST /len HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: gzip, chunked\r\n\r\n"],
+    ["400","POST /len HTTP/1.0\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n"],["400","POST /len HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\nx\r\n"],
+    ["400","POST /len HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n1\r\nabc\r\n0\r\n\r\n"],["417","POST /len HTTP/1.1\r\nHost: a\r\nExpect: tea\r\n\r\n"]]{
+    bad=bad+is(get(c,1),status(raw(p,get(c,1),false)),get(c,0))
+  }
+  /// cut at each place: nobody is there any more, so there is no answer, or the one of what came
+  q:="POST /len HTTP/1.1\r\nHost: a\r\nContent-Length: 4\r\n\r\nabcd"
+  %i~range(0,str_len(q)){bad=bad+is(str_concat("cut at ",str_int(i)),raw(p,str_slice(q,0,i),true),"")}
+  /// a zero byte in a line, and in a body
+  fd:=dial(p)
+  m:=ffi_call(ffi_sym(0,"strdup"),["GET /~ HTTP/1.1\r\nHost: a\r\n\r\n"])
+  _a:=ffi_put(m,5,1,0)
+  _b:=net.send(fd,m,28)
+  h:=net.reader(fd,3000)
+  bad=bad+is("a zero in a line",status(net.line(h)),"400")
+  _a=net.free(h)
+  _a=net.close(fd)
+  fd=dial(p)
+  _b=net.say(fd,"POST /len HTTP/1.1\r\nHost: a\r\nContent-Length: 4\r\n\r\n")
+  _a=ffi_put(m,0,4,65)
+  _b=net.send(fd,m,4)
+  h=net.reader(fd,3000)
+  bad=bad+is("a zero in a body",status(net.line(h)),"415")
+  _a=net.free(h)
+  _a=net.close(fd)
+  _a=ffi_free(m)
+  ^bad+is("after all that",ask(p,"GET /hi/me","",""),"200 me")
+}
+/// 400 questions with letters changed, taken out or put twice: each one gets an answer of HTTP or nothing, and the server is there after them
+f/noise(p:I)>I/io,net{
+  bad:=0
+  v:=713
+  right:="POST /form?a=1 HTTP/1.1\r\nHost: a\r\nX: y\r\nTransfer-Encoding: chunked\r\n\r\n4\r\na=%41\r\n0\r\n\r\n"
+  odd:=["\r","\n",":"," ","%","0","f",str_chr(1),str_chr(233),"/","\r\n\r\n","HTTP/1.1","-","9999999999"]
+  %_i~range(0,400){
+    x:=right
+    %_k~range(0,3){
+      v=v*48271-v*48271/2147483647*2147483647
+      at:=v/7-v/7/str_len(x)*str_len(x)
+      how:=v/65536-v/65536/16*16
+      ?how>=len(odd){x=str_concat(str_slice(x,0,at),str_slice(x,at+how-13,str_len(x)))}:{x=str_join([str_slice(x,0,at),get(odd,how),str_slice(x,at+1,str_len(x))],"")}
+    }
+    s:=raw(p,x,true)
+    ?s!="" and str_find(s,"HTTP/1.1 ")!=0{bad=bad+is(x,s,"")}
+  }
+  ^bad+is("after the noise",ask(p,"GET /hi/me","",""),"200 me")
+}
+/// what a server does when it ends, asked by a client or by the system
+f/ends(by:I)>I/io,net,ffi{
+  bad:=0
+  s:=or_else(serve.open(0),0)
+  p:=serve.port(s)
+  t:=now_ms()
+  r:=task.all([||serve.run(s,on(s)),||{
+    /// one that asks nothing: it is closed at once and not after its 15 s
+    fd:=dial(p)
+    _b:=net.say(fd,"GET / HTTP/1.1\r\nHost: a\r\n\r\n")
+    h:=net.reader(fd,9000)
+    a:=next(h)
+    b:=net.line(h)
+    out:=str_join([a,b,str_int(net.gone(h))],"|")
+    _a:=net.free(h)
+    _a=net.close(fd)
+    ^out
+    },||ask(p,"GET /slow","",""),||{
+      sleep_ms(60)
+      ?by==0{^ask(p,"GET /stop","","")}
+      _a:=ffi_int(ffi_sym(0,"kill"),[ffi_int(ffi_sym(0,"getpid"),[]),by])
+      ^"200 bye"
+  }])
+  t=now_ms()-t
+  n:=4
+  ?by>0{n=3}
+  #r{
+    Ok(v)>{bad=bad+is("the end",json_stringify(v),json_stringify([n-1,"200 hello||1","200 slow","200 bye"]))}
+    Err(e)>{bad=bad+is("the end",e,"")}
+  }
+  ?t>5000{bad=bad+is("the time of the end",str_int(t),"150")}
+  ?dial(p)>=0{bad=bad+is("somebody listens","yes","no")}
+  ^bad
+}
+/// an answer that is not ready is waited for only so long
+f/patient()>I/io,net{
+  s:=or_else(serve.open(0),0)
+  _b:=serve.limit(s,"stop",100)
+  p:=serve.port(s)
+  t:=now_ms()
+  r:=task.all([||serve.run(s,[serve.on("GET","/",|q|{
+    sleep_ms(20000)
+    ^serve.text(200,"late")
+    })]),||{
+      sleep_ms(50)
+      ^serve.stop(s)
+    },||raw(p,"GET / HTTP/1.0\r\n\r\n",false)])
+  ?now_ms()-t>5000{^is("the time of stop",str_int(now_ms()-t),"150")}
+  ^0
+}
+f/most()>I/io,net{
+  ^while_up(|s|serve.limit(s,"most",2),|p,s|{
+    a:=dial(p)
+    b:=dial(p)
+    sleep_ms(30)
+    t:=now_ms()
+    r:=task.all([||ask(p,"GET /","",""),||{
+      sleep_ms(150)
+      _a:=net.close(a)
+      ^0
+    }])
+    t=now_ms()-t
+    _a:=net.close(b)
+    ?t<140{^is("the third one waits",str_int(t),"150")}
+    ^0
+  })
+}
+f/listens()>I/io,net,fs{
+  bad:=0
+  s:=or_else(serve.open(0),0)
+  /// /proc says at which address: 0100007F is 127.0.0.1
+  p:=serve.port(s)
+  o:=or_else(serve.open_on("0.0.0.0",0),0)
+  q:=serve.port(o)
+  ?sys.windows()==false{
+    t:=str_upper(read_file_soft("/proc/net/tcp"))
+    bad=bad+is("this computer",str_int(str_find(t,str_concat("0100007F:",hex4(p)))/str_len(t)),"0")
+    ?str_contains(t,str_concat("0100007F:",hex4(p)))==false or str_contains(t,str_concat("00000000:",hex4(p))){bad=bad+is("open","another address","127.0.0.1")}
+    ?str_contains(t,str_concat("00000000:",hex4(q)))==false{bad=bad+is("open_on","another address","0.0.0.0")}
+  }
+  %x~[s,o]{_r:=task.all([||serve.run(x,[]),||serve.stop(x)])}
+  #serve.open_on("localhost",0){Ok(_)>{bad=bad+1} Err(e)>{bad=bad+is("a name",e,"not an address of numbers: localhost")}}
+  #serve.open(70000){Ok(_)>{bad=bad+1} Err(e)>{bad=bad+is("a port",e,"not a port: 70000")}}
+  ^bad
+}
+f/hex4(n:I)>S{
+  out:=""
+  %_i~range(0,4){
+    out=str_concat(str_slice("0123456789ABCDEF",n-n/16*16,n-n/16*16+1),out)
+    n=n/16
+  }
+  ^out
+}
+/// each thing that a client says, at a place that hurts
+f/marked()>I/io,fs{
+  me:=sys.full("/proc/self/exe")
+  ?str_find(sys.base(me),"lyn")!=0{^0}
+  bad:=0
+  d:=sys.own_tmp("lyn_serve_marks")
+  file:=sys.join(d,"a.lyn")
+  %x~["q.method","q.path","q.query","q.body","get(q.heads,1)","get(q.parts,1)","serve.part(q,\"a\")","serve.head(q,\"a\")","serve.query(q,\"a\")","serve.form(q,\"a\")"]{
+    %w~[["write_file(","E340"],["write_file(verify.below(\"/tmp\",","ok"]]{
+      use:=str_concat(get(w,0),x)
+      ?get(w,1)=="ok"{use=str_concat(use,")")}
+      write_file(file,str_join(["m/a\ni/serve\ni/verify\nf/main()>U/io,fs,net{#serve.open(0){Ok(s)>{print(serve.run(s,[serve.on(\"GET\",\"/:a\",|q|{\n  ",use,
+        ",\"\")\n  ^serve.text(200,\"\")\n})]))} Err(e)>{print(e)}}}\n"],""))
+      said:=get(proc.run([me,"--check",file],[],"",20000),1)
+      ?str_contains(said,"E340")!=(get(w,1)=="E340") or str_contains(said,"check ok")!=(get(w,1)=="ok"){bad=bad+is(use,said,get(w,1))}
+    }
+  }
+  _r:=sys.remove_tree(d)
+  ^bad
+}
+f/say(what:S,n:I)>U/io{print(str_join([what,": ",str_int(n)," wrong"],""))}
+f/main()>U/io,fs,net,ffi{
+  // what the server tells its owner is not of this test
+  _a:=ffi_int(ffi_sym(0,"dup2"),[ffi_int(ffi_sym(0,"open"),["/dev/null",2]),2])
+  usual:=|s|0
+  say("routes",while_up(usual,|p,s|routes(p)))
+  say("keep-alive",while_up(usual,|p,s|keeps(p)))
+  say("sizes",while_up(quick,|p,s|sizes(p)))
+  say("times",while_up(quick,|p,s|times(p)))
+  say("not right or cut",while_up(usual,|p,s|wrong(p)))
+  say("noise",while_up(usual,|p,s|noise(p)))
+  n:=ends(0)+patient()+most()
+  ?sys.windows()==false{n=n+ends(15)+ends(2)}
+  say("the end",n)
+  say("where it listens",listens())
+  say("what a client says is Tn",marked())
+}

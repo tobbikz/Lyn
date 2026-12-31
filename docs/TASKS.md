@@ -307,7 +307,7 @@ Every wait of `std/` for the network or for a program goes through `task.wait(m,
 - With no task it is the `poll` of the system.
 - With tasks, the one that waits stops there, and the next one that is ready goes on, in the order in which they became ready. When none is ready, the program sleeps until the first time limit or the first connection.
 - One `poll` asks for all that wait. Who was asked 8 times for nothing, when there are more than 8 of them, goes to the `epoll` of the system: it says who has something and does not look at the others. In Windows, which has no `epoll`, all of them stay in `poll`.
-- `task.write(fd,b,n)` is one write that waits the same way until some of it fits. `net.send` and `proc.write` use it.
+- `task.write(fd,b,n)` is one write that waits the same way until some of it fits, and `task.write_in(fd,b,n,ms)` for `ms` at most. `net.send` and `proc.write` use it.
 - When each one waits for another one, the program says so and ends with 1.
 
 These do not give a turn, and stop all the tasks while they last: a read or a write of a file on disk, `sh_eval`, `proc_run`, `http_get`, `sql_ask`, `pg_ask`, `proc.run_here`, `proc.stop`, and a `print` to a pipe that is full. `proc.run` and `web.fetch` do the work of three of them and do wait well.
@@ -367,7 +367,7 @@ switch r {
 2. **A mistake of the program in a task ends the program**, and only an `Err` cancels the block.
 3. **`task.cores` comes after** the blocks and the server, and not with them.
 
-What comes next: the HTTP server ([#713](https://github.com/tobbikz/Lyn/issues/713)), and then `task.cores`.
+The HTTP server is in [SERVE.md](SERVE.md). What comes next is `task.cores`.
 
 ## How it is checked
 
