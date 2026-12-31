@@ -1,6 +1,7 @@
 m/prove
 i/sys
 i/prove
+i/from_easy
 /// prove FILE     lyn --check FILE says proved, failed, or checked at run time for a range, an index, @pre or @post it can see
 f/okpath(p:Tn[S])>V[S,path]{
   assert(p!="" and str_contains(p,"/../")==false)
@@ -47,7 +48,9 @@ f/main()>U/io,fs{
   kept:=[]
   %f~files{
     vf:=okpath(f)
-    %row~prove.of_text(read_file(vf)){kept=push(kept,row)}
+    text:=read_file(vf)
+    ?from_easy.is(text)==true{text=from_easy.compact(text,vf,false)}
+    %row~prove.of_text(text){kept=push(kept,row)}
   }
   %row~kept{print(row)}
   ?prove.failed(kept){exit(1)}

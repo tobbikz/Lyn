@@ -1,0 +1,8 @@
+module error_precondition
+
+// This call passes -1, which breaks the precondition n >= 0.
+int cap(int n) requires n >= 0 ensures ret <= 100 fuel 20 {
+    return n
+}
+
+print(cap(-1))

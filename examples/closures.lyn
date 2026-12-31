@@ -1,0 +1,18 @@
+module closures
+
+// A closure is a value: (x) => body, or a fn inside another function.
+fn main() {
+    double = (x) => x * 2
+    add = (a, b) => a + b
+    shout = (s) => { return upper(s) + "!" }
+    k = 10
+    with_k = (x) => x + k
+    print(double(5), add(2, 3))
+    print(shout("hi"), with_k(5))
+
+    fn inside(n) {
+        fn row(j) { return j * n }
+        return row(3)
+    }
+    print(inside(5))
+}

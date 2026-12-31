@@ -1,0 +1,17 @@
+module effects
+
+// pure says that a function uses no effect.
+int square(int n) pure {
+    return n * n
+}
+
+// uses lists the effects that a function may use.
+void report(string text) uses io {
+    print(text)
+}
+
+// Lyn fills in io for main because it prints.
+fn main() {
+    print(square(5))
+    report("report needs io")
+}

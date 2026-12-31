@@ -1,0 +1,20 @@
+module result
+
+// A Result holds Ok(value) or Err(reason): it worked, or here is why not.
+fn half(n) {
+    if n % 2 != 0 { return Err("odd") }
+    return Ok(n / 2)
+}
+
+fn show(r) {
+    switch r {
+        case Ok(v) { print("ok", v) }
+        case Err(e) { print("error:", e) }
+    }
+}
+
+fn main() {
+    show(half(8))
+    show(half(7))
+    print(or_else(half(7), 0))
+}

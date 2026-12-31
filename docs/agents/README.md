@@ -34,4 +34,4 @@ Filed: [#530](https://github.com/tobbikz/Lyn/issues/530). Desktop GUI toolkit: [
 
 **TUI bar.** `std/tui.lyn` is the terminal library. The Lyn check and the Ratatui 0.30 screen comparison are in [TUI.md](../TUI.md).
 
-**GUI own-UI bar.** Products paint every pixel on `gui.canvas` (`std/ui.lyn`). The host keeps hover, focus, scroll, and edit state. Window, letters, and pixels are Lyn too: no GTK, cairo, or other library. Linux and Windows; macOS waits for the runtime port. Runnable example: `lyn examples/studio.lyn`. Bar and toolchain findings: [GUI_BAR.md](../GUI_BAR.md).
+**GUI own-UI bar.** Products paint every pixel on `gui.canvas` (`std/ui.lyn`). The host keeps hover, focus, scroll, and edit state. Window, letters, and pixels are Lyn too: no GTK, cairo, or other library. Linux and Windows; macOS waits for the runtime port. Runnable example: `lyn tests/gui/studio_app.lyn`. Bar and toolchain findings: [GUI_BAR.md](../GUI_BAR.md).

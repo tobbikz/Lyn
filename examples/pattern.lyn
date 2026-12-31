@@ -1,0 +1,13 @@
+module pattern
+
+import pattern
+
+// pattern.make builds a pattern. has, find and swap use it. free gives the memory back.
+fn main() {
+    p = pattern.make("er+or|fail(ed)?", "")
+    print(pattern.trouble(p) == "")
+    print(pattern.has(p, "an error here"), pattern.has(p, "ok"))
+    print(pattern.find(p, "an error here", 0))
+    print(pattern.swap(p, "fail and failed", "X"))
+    pattern.free(p)
+}

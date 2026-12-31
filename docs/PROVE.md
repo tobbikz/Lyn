@@ -60,6 +60,6 @@ check ok
 
 On `main` `41dc531`, `lyn --check` of the proved `@pre` printed only `check ok`. `lyn prove` printed the usage and ended with 2.
 
-Check time of that proved file, five alternating runs, median microseconds, process start included: `main` 3042, this tree 10119. `examples/hello.lyn`: `main` 3249, this tree 9129. The extra time is the prove run after the types.
+Check time of that proved file, five alternating runs, median microseconds, process start included: `main` 3042, this tree 10119. The extra time is the prove run after the types.
 
 `tests/dogfood/prove_contracts.lyn` covers the three results, a local value, `@post`, a missing file, and an unknown option.

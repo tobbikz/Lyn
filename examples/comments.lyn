@@ -1,0 +1,12 @@
+module comments
+
+/// Adds one to a number.
+/// A doc comment starts with /// and stays above the function it documents.
+int add_one(int n) {
+    return n + 1 // an inline comment after a statement
+}
+
+// A note on its own line.
+fn main() {
+    print(add_one(41))
+}

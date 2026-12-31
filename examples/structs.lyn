@@ -1,0 +1,16 @@
+module structs
+
+// A struct is a record with named fields.
+struct Point { x, y }
+struct Box { Point at, list<int> xs }
+
+fn main() {
+    p = Point(2, 3)
+    q = Point(y: 10, x: 5) // fields can also be given by name
+    b = Box(p, [1, 2])
+    b.at.x = 7
+    b.xs[1] = 9
+    print(p.x, p.y)
+    print(q.x, q.y)
+    print(b.at.x, b.at.y, b.xs)
+}

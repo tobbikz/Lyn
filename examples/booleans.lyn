@@ -1,0 +1,12 @@
+module booleans
+
+// Booleans and comparisons produce true or false.
+fn main() {
+    yes = true
+    no = false
+    print(yes, no)
+    print(not yes)
+    print(yes and not no)
+    print(yes or no)
+    print(1 < 2, 2 <= 2, 3 > 2, 2 >= 3, 1 == 1, 1 != 2)
+}

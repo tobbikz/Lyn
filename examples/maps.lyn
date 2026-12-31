@@ -1,0 +1,15 @@
+module maps
+
+// A map associates text keys with values.
+fn main() {
+    ages = {"Ana": 30, "Bob": 25}
+    print(ages["Ana"])
+    print(or_else(ages["Zoe"], 0))
+    ages["Bob"] = 26
+    ages["Cara"] = 40
+    print(len(ages))
+    for who in ages {
+        print(who, ages[who])
+    }
+    print(keys(ages))
+}

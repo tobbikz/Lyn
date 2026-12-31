@@ -1,0 +1,8 @@
+module error_postcondition
+
+// This function promises ret <= 3 and returns 4, so the postcondition fails.
+int broken(int n) ensures ret <= 3 {
+    return n
+}
+
+print(broken(4))

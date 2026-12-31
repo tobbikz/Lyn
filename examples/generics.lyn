@@ -1,0 +1,11 @@
+module generics
+
+// A function called with two types is written for each of them.
+// <T> says a type by hand when the body does not decide it.
+fn same(v) { return v }
+fn first<T>(list<T> xs) { return xs[0] }
+
+fn main() {
+    print(same(1), same("a"), same([1]))
+    print(first([10, 20]), first(["x", "y"]))
+}

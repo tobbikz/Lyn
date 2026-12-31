@@ -1,0 +1,10 @@
+module error_fuel
+
+// This loop needs more fuel than this function allows.
+int spin(int n) fuel 3 {
+    i = 0
+    while i < n { i += 1 }
+    return i
+}
+
+print(spin(20))

@@ -1,0 +1,17 @@
+module taint
+
+// Tainted<string> is text from outside, Inferred<string> is a guess.
+// A function can say that it takes one of those marks.
+string show_tainted(Tainted<string> s) {
+    return s
+}
+
+string show_inferred(Inferred<string> s) {
+    return s
+}
+
+void main() {
+    print(show_tainted(taint("from a file")))
+    print(show_tainted(infer("from an AI")))
+    print(show_inferred(infer("a guess")))
+}

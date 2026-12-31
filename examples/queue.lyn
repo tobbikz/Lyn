@@ -1,0 +1,17 @@
+module queue
+
+import queue
+
+// A queue is first in, first out. A value goes in a list of one.
+fn main() {
+    q = queue.new()
+    q = queue.put(q, ["a"])
+    q = queue.put(q, ["b", "c"])
+    print(queue.size(q), queue.front(q))
+    print(queue.take(q, 2))
+    q = queue.pop(q)
+    print(queue.front(q), queue.size(q))
+    q = queue.pop(q)
+    q = queue.pop(q)
+    print(queue.size(q), queue.front(q))
+}

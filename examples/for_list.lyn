@@ -1,0 +1,8 @@
+module for_list
+
+// for goes over each value of a list, in order.
+fn main() {
+    for name in ["Ana", "Bob", "Cara"] {
+        print("hello", name)
+    }
+}

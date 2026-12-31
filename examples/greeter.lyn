@@ -1,0 +1,11 @@
+module greeter
+
+/// Returns a greeting.
+/// A public function can be called from another module.
+public string greet(string name) {
+    return "hello " + name
+}
+
+fn main() {
+    print(greet("Lyn"))
+}

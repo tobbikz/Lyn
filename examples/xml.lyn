@@ -1,0 +1,23 @@
+module xml
+
+import xml
+
+// xml.read gives a tree. xml.attr, xml.child and xml.children walk it.
+fn main() {
+    switch xml.read("<list><item id=\"1\">a</item><item id=\"2\">b</item></list>") {
+        case Ok(root) {
+            print(root.name)
+            for item in xml.children(root, "item") {
+                ids = xml.attr(item, "id")
+                if len(ids) > 0 {
+                    print(ids[0], item.text)
+                }
+            }
+        }
+        case Err(e) { print(e) }
+    }
+    switch xml.read("<user>") {
+        case Ok(root) { print(root.name) }
+        case Err(e) { print(e) }
+    }
+}

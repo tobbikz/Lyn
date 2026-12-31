@@ -1,0 +1,18 @@
+module strings
+
+// Strings support interpolation and text operations.
+fn main() {
+    name = "Lyn"
+    print("hello {name}")
+    print("literal braces: \{x}")
+    s = "  Hello, World  "
+    t = trim(s)
+    print(t)
+    print(len(t), contains(t, "World"))
+    print(upper(t), lower(t))
+    print(replace(t, "World", "Lyn"))
+    parts = split("a,b,c", ",")
+    print(parts)
+    print(join(parts, "-"))
+    print(str_find(t, "World"), str_slice(t, 0, 5))
+}

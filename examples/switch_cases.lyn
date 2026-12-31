@@ -1,0 +1,18 @@
+module switch_cases
+
+// switch runs one case and needs no break.
+fn main() {
+    n = 2
+    switch n {
+        case 1 { print("one") }
+        case 2 { print("two") }
+        default { print("other") }
+    }
+
+    label = "b"
+    switch label {
+        case "a" { print("A") }
+        case "b" { print("B") }
+        default { print("?") }
+    }
+}

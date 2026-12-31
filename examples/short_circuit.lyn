@@ -1,0 +1,17 @@
+module short_circuit
+
+// and and or stop early: the right side is not called when the left side decides.
+bool left() {
+    print("left")
+    return true
+}
+
+bool right() {
+    print("right")
+    return true
+}
+
+fn main() {
+    print(left() or right())
+    print(right() and false)
+}
