@@ -1,0 +1,57 @@
+m/replay
+i/proc
+i/sys
+/// replay [--seeds N] [--from N] [-t SECONDS] FILE [ARG...]
+/// Runs a program that has tasks many times, each one with another order of them and another clock (LYN_REPLAY=1, 2, ..), and stops at the first run that goes wrong.
+/// It prints its number and the command that runs it the same again. A file with // expect: lines is wrong when it does not print them, as in lyn qa; another one when
+/// it does not end with 0. --seeds: how many, 100. --from: the first one, 1. -t: for each run, 60. It ends with 1 when one went wrong.
+/// The clock goes on only when all the tasks wait, so a program that sleeps an hour takes no time. What other programs and other computers do is not repeated.
+f/main()>U/io,fs{
+  a:=args()
+  seeds:=100
+  from:=1
+  s:=60
+  i:=0
+  going:=true
+  @going and i<len(a){
+    w:=get(a,i)
+    ?w=="--seeds" or w=="--from" or w=="-t"{
+      n:=0
+      ?i+1<len(a){n=sys.int_or(get(a,i+1),0)}
+      ?n<1{_r:=sys.fail(str_join(["replay: ",w," needs a number from 1 on"],""))}
+      ?w=="--seeds"{seeds=n}
+      ?w=="--from"{from=n}
+      ?w=="-t"{s=n}
+      i=i+2
+    }:{
+      ?str_find(w,"-")==0{_r:=sys.fail(str_concat("replay: there is no option ",w))}
+      going=false
+    }
+  }
+  ?i>=len(a){_r:=sys.fail("replay: which file? lyn replay FILE")}
+  file:=get(a,i)
+  ?sys.there(file)==false{_r:=sys.fail(str_concat("replay: there is no file ",file))}
+  test:=str_contains(str_concat("\n",read_file(file)),"\n// expect: ")
+  argv:=[sys.full("/proc/self/exe")]
+  shown:="lyn"
+  ?test{
+    argv=push(argv,"qa")
+    shown="lyn qa"
+  }
+  @i<len(a){
+    argv=push(argv,get(a,i))
+    shown=str_join([shown,get(a,i)]," ")
+    i=i+1
+  }
+  %n~range(from,from+seeds){
+    /// a run that went well before is not this one
+    r:=proc.run(argv,[str_concat("LYN_REPLAY=",str_int(n)),"LYN_QA_FRESH=1"],"",s*1000)
+    ?get(r,0)!="0"{
+      _k:=sys.put(get(r,1))
+      ?get(r,0)=="124"{_k=sys.line(str_join(["it did not end in ",str_int(s)," s"],""))}
+      _k=sys.line(str_join(["replay: ",str_int(n)," goes wrong, after ",str_int(n-from)," that did not. Again: LYN_REPLAY=",str_int(n)," ",shown],""))
+      exit(1)
+    }
+  }
+  _k:=sys.line(str_join(["replay: ",str_int(seeds)," orders, from ",str_int(from)," on: none goes wrong"],""))
+}

@@ -291,6 +291,18 @@ f/main()>U/io{
 
 The price is that each collection reads the used part of every waiting stack. The same work, 3,000,000 lists of four numbers, took 82 ms with no task waiting, 79 ms with 100, and 1002 ms with 10,000.
 
+How long it stops a server, as `lyn tests/dogfood/pauses.lyn 100 1000 10000` prints it. Each answer is a list of 20 records, and the clients are another process:
+
+| Clients at once | Collections | p50 | p99 | Longest | Most memory |
+|---|---|---|---|---|---|
+| 100 | 236 | 0.4 ms | 0.6 ms | 1.1 ms | 11 MB |
+| 1,000 | 119 | 2.3 ms | 2.8 ms | 4.2 ms | 28 MB |
+| 10,000 | 61 | 3.0 ms | 25.7 ms | 25.7 ms | 195 MB |
+| 100, `LYN_GC_STRESS=1` | 2,195 | 0.3 ms | 0.4 ms | 0.7 ms | 9 MB |
+| 1,000, `LYN_GC_STRESS=1` | 1,986 | 0.3 ms | 0.6 ms | 0.7 ms | 13 MB |
+
+Each row is 40,000 answers.
+
 ## Stacks
 
 - 1 MB of addresses for each task, and only the pages that it touches use memory. A page that cannot be touched lies below it.
@@ -332,13 +344,85 @@ What the others cost when they say nothing is what `lyn tests/bench/idle.lyn 0 1
 |---|---|---|---|---|
 | One question and its answer | 9.9 µs | 10.8 µs | 11.6 µs | 13.8 µs |
 
+## Channels
+
+`task.channel(n)` has room for `n` values that go from some tasks to others, in the order in which they were sent. Who sends to a full one waits, and so does who receives from an empty one.
+
+```lyn
+i/task
+
+f/main()>U/io{
+  c:=task.channel(2)
+  r:=task.all([||{
+    %i~range(1,6){_s:=task.send(c,i*i)}
+    ^task.close(c)
+  },||{
+    sum:=0
+    @true{#task.receive(c){Some(v)>{sum=sum+v} None>{^sum}}}
+  }])
+  #r{Ok(xs)>{print(get(xs,1))} Err(e)>{print(e)}}
+  _a:=task.channel_free(c)
+}
+```
+```text
+55
+```
+
+- `task.send(c,v)` is `false` when nobody will get the value: the channel is closed, or the task was cancelled.
+- `task.receive(c)` is `None` when it is closed and has no more, or the task was cancelled.
+- `task.close(c)` wakes all who wait. The values that it had are still there to receive.
+- `task.channel_free(c)` gives its memory back, when no task has it any more.
+
+A value of any type goes through, a function too, and is not copied.
+
 ## More than one core
 
-One heap and one task at a time means one core. For work that only counts there will be a second step, which is not made yet:
+One heap and one task at a time means one core. For work that only counts, `task.map` does it in several processes, that begin as copies of this one:
 
-`task.cores(fs)` runs each function in a process of its own, as many at a time as there are cores, and gives the same as `all`. The process begins with a copy of all the values. What it gives back is copied, so it has to be made of numbers, texts, `B`, lists and maps. A mistake of the program there is an `Err` here.
+```lyn
+i/task
 
-Starting a process this way costs little: 500 calls of `run_task`, which already does it, took 77 and 81 ms, 0.16 ms each.
+f/heavy(n:I)>I{
+  a:=0
+  %i~range(0,n){a=a+i-i/7*7}
+  ^a
+}
+f/main()>U/io{
+  #task.map([10,20,30],0,|n|heavy(n)){Ok(xs)>{print(json_stringify(xs))} Err(e)>{print(e)}}
+}
+```
+```text
+[24,57,85]
+```
+
+- `task.map(xs,n,f)` gives what `f` gave for each one, in the order of `xs`, with `n` processes; 0 is one for each core. `task.cores(fs)` runs functions that way, and `task.cpus()` says how many cores there are.
+- The first `Err` in that order is the one that comes back. A mistake of the program in one of them is an `Err` here, and its message goes to the errors as always.
+- Who is free takes the next piece of the list, so pieces that take longer do not make the others wait.
+- What `f` changes stays in its process. What it gives is copied, so it has to be made of `I`, `F`, `B`, `S`, `None`, lists and maps. A record comes back as a map.
+- Other tasks go on meanwhile, and a process may have tasks of its own.
+- In Windows no process can begin as a copy of another, so there they go one after another.
+
+`lyn tests/dogfood/cores.lyn show`, on a computer with 2 cores:
+
+| Processes | Time | Speed |
+|---|---|---|
+| 1 | 104 ms | 1 |
+| 2 | 54 ms | 1.92 |
+
+## The same order again
+
+A program with tasks may be wrong only in some order of them. `LYN_REPLAY=N` makes the order and the clock depend on `N` and on nothing else, so the same number gives the same run:
+
+- Among the tasks that are ready, `N` says who goes on.
+- `now_ms` begins at a moment that depends on `N`, and goes on only when all the tasks wait: then to when the first of them ends its wait. A program that sleeps an hour takes no time. A loop that only looks at the clock sees it go on 1 ms every 1024 times.
+
+`lyn replay FILE` tries 100 numbers and stops at the first one that goes wrong. In `tests/cmd/replay_one.lyn` two tasks read a number, wait, and write it with one more; it printed this at the end:
+
+```
+replay: 1 goes wrong, after 0 that did not. Again: LYN_REPLAY=1 lyn b.lyn
+```
+
+What another program or another computer answers, and the time of day (`std/date.lyn`), are not repeated. `LYN_TASKS=N` changes only the order, with the real clock.
 
 ## Why not something else
 
@@ -369,7 +453,7 @@ switch r {
 2. **A mistake of the program in a task ends the program**, and only an `Err` cancels the block.
 3. **`task.cores` comes after** the blocks and the server, and not with them.
 
-The HTTP server is in [SERVE.md](SERVE.md). What comes next is `task.cores`.
+The HTTP server is in [SERVE.md](SERVE.md), and `task.cores` is made too.
 
 ## How it is checked
 

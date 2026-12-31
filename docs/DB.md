@@ -65,7 +65,7 @@ A name of a column cannot go apart. `verify.one_sql(["id","title"],what)` takes 
 
 ## What it is like
 
-2,000 questions, one after another, as `LYN_TEST_DB=.. lyn tests/dogfood/db.lyn speed` prints them: 100 ms with sqlite and 120 ms with PostgreSQL 16, both on the same computer. `sql_ask`, that starts `sqlite3` for each one, took 3,207 ms.
+2,000 questions, one after another, as `LYN_TEST_DB=.. lyn tests/dogfood/databases.lyn speed` prints them: 100 ms with sqlite and 120 ms with PostgreSQL 16, both on the same computer. `sql_ask`, that starts `sqlite3` for each one, took 3,207 ms.
 
 ## What it does not do
 
@@ -73,4 +73,4 @@ A name of a column cannot go apart. `verify.one_sql(["id","title"],what)` takes 
 - Bytes that are no text: `bytea` comes as PostgreSQL writes it, `\x..`, and a blob of sqlite with a zero is cut there.
 - After an answer that was too late that connection is opened again: a temporary table or a `pragma` of before is not there.
 
-`tests/dogfood/db.lyn` checks this page, with 20 texts that would do harm, and `tests/dogfood/api.lyn` the example. With `LYN_TEST_DB=HOST:PORT:USER:PASSWORD:NAME` the first one asks a real PostgreSQL too.
+`tests/dogfood/databases.lyn` checks this page, with 20 texts that would do harm, and `tests/dogfood/api.lyn` the example. With `LYN_TEST_DB=HOST:PORT:USER:PASSWORD:NAME` the first one asks a real PostgreSQL too.

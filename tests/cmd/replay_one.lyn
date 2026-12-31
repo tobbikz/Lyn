@@ -1,0 +1,56 @@
+// expect: the same number gives the same order and the same clock: ok
+// expect: another number gives another one: ok
+// expect: the failing number is printed: ok
+// expect: and given back it fails the same: ok
+// expect: one that is right: ok
+// expect: a file with expect lines: ok
+// expect: what it does not take: ok
+// limit: 60
+// #721: a program that was wrong only in some order of its tasks could not be run in that order again, and its clock was the one of the computer.
+m/replay_one
+i/proc
+i/sys
+
+f/show(what:S,ok:B,got:S)>U/io{?ok{print(str_concat(what,": ok"))}:{print(str_join([what,got],": "))}}
+f/run(argv:L[S],env:L[S])>S/io{
+  a:=[sys.full("/proc/self/exe")]
+  %x~argv{a=push(a,x)}
+  ^str_join(proc.run(a,env,"",30000),"|")
+}
+f/main()>U/io,fs{
+  d:=sys.join(sys.own_tmp("lyn_replay"),str_int(sys.pid()))
+  _r:=sys.mkdirs(d)
+  /// six that wait for the same moment and then say who they are, and when
+  p:=sys.join(d,"a.lyn")
+  write_file(p,"m/a\ni/task\nf/main()>U/io{\n  _r:=task.each(range(0,6),6,|i|{\n    sleep_ms(3600000)\n    print(str_join([str_int(i),str_int(now_ms())],\" \"))\n    ^0\n  })\n}\n")
+  one:=run([p],["LYN_REPLAY=1"])
+  show("the same number gives the same order and the same clock",str_find(one,"0|")==0 and one==run([p],["LYN_REPLAY=1"]) and str_contains(one," 1000003601000\n"),one)
+  two:=run([p],["LYN_REPLAY=2"])
+  first:=[]
+  %x~[one,two]{first=push(first,str_replace(str_replace(x," 1000003601000",""),"\n",""))}
+  show("another number gives another one",get(first,0)!=get(first,1) and str_contains(two," 1000003602000\n") and two==run([p],["LYN_REPLAY=2"]),str_join(first," "))
+  /// it reads, waits and writes: two of these lose one, when the second one reads before the first one wrote
+  bad:=sys.join(d,"b.lyn")
+  write_file(bad,"m/b\ni/task\nf/more(p:I)>I/io{\n  v:=ffi_get(p,0,8)\n  _a:=task.rest()\n  ?v==1{_a=task.rest()}\n  ^ffi_put(p,0,8,v+1)\n}\nf/main()>U/io{\n  p:=ffi_mem(8)\n  _a:=ffi_put(p,0,8,0)\n  _r:=task.group(|g|{\n    _x:=task.start(g,||more(p))\n    _y:=task.rest()\n    _y=task.rest()\n    _x=task.start(g,||more(p))\n    ^0\n  })\n  print(ffi_get(p,0,8))\n  ?ffi_get(p,0,8)!=2{exit(3)}\n}\n")
+  said:=run(["replay",bad],[])
+  k:=str_find(said,"Again: LYN_REPLAY=")
+  n:=""
+  ?k>=0{n=get(str_split(str_slice(said,k+18,str_len(said))," "),0)}
+  show("the failing number is printed",str_find(said,"1|1\nreplay: ")==0 and sys.int_or(n,0)>0 and str_contains(said,str_join(["LYN_REPLAY=",n," lyn ",bad],"")),said)
+  again:=run([bad],[str_concat("LYN_REPLAY=",n)])
+  show("and given back it fails the same",again=="3|1\n" and again==run([bad],[str_concat("LYN_REPLAY=",n)]),again)
+  said=run(["replay","--seeds","5","--from","3",p],[])
+  show("one that is right",said=="0|replay: 5 orders, from 3 on: none goes wrong\n",said)
+  t:=sys.join(d,"c.lyn")
+  write_file(t,"// expect: 2\nm/c\nf/main()>U/io{print(1)}\n")
+  said=run(["replay",t],[])
+  show("a file with expect lines",str_find(said,"1|")==0 and str_contains(said,str_concat("Again: LYN_REPLAY=1 lyn qa ",t)),said)
+  no:=0
+  %c~["replay|which file?","replay --seeds 0 x|needs a number","replay --what|there is no option --what","replay /none.lyn|there is no file"]{
+    w:=str_split(c,"|")
+    s:=run(str_split(get(w,0)," "),[])
+    ?str_find(s,"1|")==0 and str_contains(s,get(w,1)){no=no+1}:{print(s)}
+  }
+  show("what it does not take",no==4,str_int(no))
+  _k:=sys.remove_tree(d)
+}

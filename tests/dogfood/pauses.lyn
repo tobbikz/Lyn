@@ -1,0 +1,107 @@
+// expect: collections while it answers: yes
+// expect: each one is told: yes
+// expect: all answered: yes
+// limit: 60
+// #786: nobody knew how long the collector stops a server that has many tasks. lyn tests/dogfood/pauses.lyn 100 1000 10000 says it for so many clients at once: the
+// middle pause, the one that 99 of 100 do not pass, the longest one, and the memory. The clients are another process. With LYN_GC_STRESS=1 it collects all the time.
+m/pauses
+i/net
+i/proc
+i/serve
+i/sys
+i/task
+
+f/client(port:I,rounds:I)>Result[I,S]/io,net{
+  fd:=net.dial("127.0.0.1",port,20000)?
+  h:=net.reader(fd,60000)
+  k:=0
+  %_i~range(0,rounds){
+    _b:=net.say(fd,"GET /list HTTP/1.1\r\nHost: a\r\n\r\n")
+    size:=0
+    s:=net.line(h)
+    @s!=""{
+      ?str_find(s,"Content-Length: ")==0{size=sys.int_or(str_slice(s,16,str_len(s)),0)}
+      s=net.line(h)
+    }
+    ?str_find(net.text(h,size),"[{")==0{k=k+1}
+  }
+  _a:=net.free(h)
+  _a=net.close(fd)
+  ^Ok(k)
+}
+/// the ns of the pauses since `before` collections, the shortest first
+f/pauses(before:I)>L[I]/io{
+  m:=ffi_mem(8192*8)
+  n:=gc_times(m,8192)-before
+  out:=[]
+  %i~range(0,n){out=push(out,str_int(1000000000000+ffi_get(m,i*8,8)))}
+  _a:=ffi_free(m)
+  /// as texts of the same length, that is what list_sort knows
+  ^list_map(list_sort(out,0),|x|sys.int_or(x,0)-1000000000000)
+}
+f/memory()>S/fs{
+  %l~str_split(read_file_soft("/proc/self/status"),"\n"){?str_find(l,"VmHWM:")==0{^str_trim(str_slice(l,6,str_len(l)))}}
+  ^"not known"
+}
+f/ms(ns:I)>S{^str_join([str_int(ns/1000000),".",str_slice(str_int(1000+ns/1000-ns/1000000*1000),1,4)],"")}
+/// a list of 20 records as JSON, made for each answer
+f/list()>L{
+  out:=[]
+  %i~range(0,20){out=push(out,map_set(map_set(map_new(),"id",i),"name",str_concat("name ",str_int(i))))}
+  ^out
+}
+f/run(clients:I,rounds:I)>Result[L[I],S]/io,fs,net{
+  _r:=net.room(clients+64)
+  m:=ffi_mem(8)
+  before:=gc_times(m,1)
+  ?before>0{before=len(pauses(0))}
+  s:=serve.open(0)?
+  argv:=[sys.full("/proc/self/exe")]
+  ?str_find(sys.base(get(argv,0)),"lyn")==0{argv=push(argv,sys.join(str_slice(get(argv,0),0,str_find(get(argv,0),"/target/")),"tests/dogfood/pauses.lyn"))}
+  %x~["clients",str_int(serve.port(s)),str_int(clients),str_int(rounds)]{argv=push(argv,x)}
+  v:=task.all([||serve.run(s,[serve.on("GET","/list",|q|serve.json(200,list()))]),||{
+    /// the collector of the clients is not the one that is looked at
+    r:=proc.run(argv,["LYN_GC_STRESS="],"",0)
+    _a:=serve.stop(s)
+    ^get(r,1)
+  }])?
+  ?str_trim(get(v,1))!=str_int(clients*rounds){^Err(str_concat("answers: ",get(v,1)))}
+  _a:=ffi_free(m)
+  ^Ok(pauses(before))
+}
+f/main()>U/io,fs,net{
+  a:=args()
+  ?len(a)==4{?get(a,0)=="clients"{
+    n:=sys.int_or(get(a,2),1)
+    _r:=net.room(n+64)
+    #task.each(range(0,n),n,|i|client(sys.int_or(get(a,1),0),sys.int_or(get(a,3),1))){Ok(v)>{print(list_sum(v))} Err(e)>{print(e)}}
+    exit(0)
+  }}
+  ?len(a)>0{
+    %x~a{
+      n:=sys.int_or(x,1)
+      rounds:=40000/n
+      #run(n,rounds){
+        Ok(ps)>{
+          k:=len(ps)
+          ?k==0{print(str_concat(x," clients: it did not collect"))}:{
+            print(str_join([x," clients, ",str_int(n*rounds)," answers: ",str_int(k)," collections, p50 ",ms(get(ps,k/2))," ms, p99 ",ms(get(ps,k*99/100))," ms, the longest ",ms(get(ps,k-1)),
+              " ms, all of them ",ms(list_sum(ps))," ms. The most memory until now: ",memory()],""))
+          }
+        }
+        Err(e)>{print(e)}
+      }
+    }
+    exit(0)
+  }
+  #run(50,60){
+    Ok(ps)>{
+      ?len(ps)>0{print("collections while it answers: yes")}:{print("collections while it answers: no")}
+      ok:=true
+      %x~ps{?x<1000 or x>10000000000{ok=false}}
+      ?ok{print("each one is told: yes")}:{print("each one is told: no")}
+      print("all answered: yes")
+    }
+    Err(e)>{print(e)}
+  }
+}
