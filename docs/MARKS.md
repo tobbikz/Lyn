@@ -103,7 +103,7 @@ Each row below is a program in `tests/dogfood/marks_spec.lyn`, under the same na
 | V12 | Digits read back as a value are marked again | `E340` |
 | V13 | `json_stringify` of a marked number is marked | `E340` |
 | V14 | `to_int` and `to_float` keep the mark | `E340` |
-| V15 | `json_parse` keeps the mark in all that it reads | `E340` |
+| V15 | `json_parse` keeps the mark in all that it reads, and `json_read` in each field and in its `Err` | `E340` |
 | V16 | `>Result[V[S,path],S]` and `>Option[V[S,path]]` make the value inside a `V` | `check ok` |
 | V17 | The `Err` of that verifier stays marked | `E340` |
 | V18 | A verifier that only gives its value back, or joins it, is `E342` | `E342` |

@@ -1,0 +1,166 @@
+// expect: there and back: 0 wrong
+// expect: what is wrong and where: 0 wrong
+// expect: many and deep: 0 wrong
+// expect: what the checker says: 0 wrong
+// expect: marks: 0 wrong
+// #719: json_parse gave any object where a record was asked for: {"title":7} went into title:S and nobody said it. json_read looks at each field.
+m/json_records
+i/net
+i/proc
+i/sys
+r/Tag{name:S}
+r/Note{title:S done:B size:I tags:L[Tag] due:Option[S] weight:F by:M[S,I] more:Json}
+r/Tree{v:I kids:L[Tree] up:Option[Tree]}
+r/Wide{a:I b:I c:I d:I e:I f:I g:I h:I i:I j:I k:I l:Option[I]}
+r/Said{x:Tn[S] y:L z:M}
+r/None0{}
+
+f/is(name:S,got:S,want:S)>I/io{
+  ?got==want{^0}
+  print(str_join([name,": ",str_slice(got,0,500),", and not ",want],""))
+  ^1
+}
+f/note(s:S)>S{
+  #json_read(s,Note){
+    Ok(n)>{^json_stringify(n)}
+    Err(e)>{^str_concat("err ",e)}
+  }
+}
+f/back()>I/io{
+  n:=Note{title:"ñ \"x\"\n" done:true size:0-9223372036854775807 tags:[Tag{name:"a"},Tag{name:""}] due:Some("mon") weight:2.5 by:map_set(map_new(),"k",1) more:[1,None]}
+  s:=json_stringify(n)
+  bad:=is("there and back",note(s),s)
+  #json_read(s,Note){
+    Ok(m)>{
+      bad=bad+is("the same value",str_join([m.title,str_int(m.size),get(m.tags,0).name,or_else(m.due,"-"),str_float(m.weight*2.0),str_int(map_or(m.by,"k",0)),str_int(len(m.more))],"|"),"ñ \"x\"\n|-9223372036854775807|a|mon|5|1|2")
+      ?m.done==false or n.title!=m.title{bad=bad+is("done","false","true")}
+    }
+    Err(e)>{bad=bad+is("read",e,"")}
+  }
+  /// another order, one more, one twice, an Option that is not there and an I where an F is
+  bad=bad+is("other order",note("{\"by\":{},\"x\":{\"title\":1},\"weight\":3,\"more\":null,\"tags\":[],\"size\":1,\"done\":false,\"title\":\"a\",\"title\":\"b\"}"),"{\"title\":\"b\",\"done\":false,\"size\":1,\"tags\":[],\"due\":null,\"weight\":3,\"by\":{},\"more\":null}")
+  #json_read("{\"x\":\"a\",\"y\":[1,\"b\"],\"z\":{\"k\":[2]}}",Said){Ok(v)>{bad=bad+is("of anything",json_stringify(v),"{\"x\":\"a\",\"y\":[1,\"b\"],\"z\":{\"k\":[2]}}")} Err(e)>{bad=bad+is("of anything",e,"")}}
+  #json_read("{\"q\":1}",None0){Ok(v)>{bad=bad+is("no fields",json_stringify(v),"{}")} Err(e)>{bad=bad+is("no fields",e,"")}}
+  /// not only records
+  xs:=or_else(json_read("[1,2,3]",L[I]),[])
+  t:=0
+  %x~xs{t=t+x}
+  ?t!=6{bad=bad+is("a list",str_int(t),"6")}
+  #json_read(" 5 ",I){Ok(v)>{bad=bad+is("a number",str_int(v+1),"6")} Err(e)>{bad=bad+is("a number",e,"")}}
+  #json_read("null",Option[I]){Ok(o)>{#o{Some(_)>{bad=bad+is("null","Some","None")} None>{}}} Err(e)>{bad=bad+is("null",e,"")}}
+  /// a record that was read goes where one that was made goes, and in a loop
+  ns:=[Tag{name:"a"}]
+  %i~range(0,50){#json_read(str_join(["{\"name\":\"",str_int(i),"\"}"],""),Tag){Ok(g)>{ns=push(ns,g)} Err(e)>{bad=bad+is("loop",e,"")}}}
+  all:=0
+  %g~ns{all=all+str_len(g.name)}
+  ?all!=91{bad=bad+is("in a list",str_int(all),"91")}
+  /// inside a closure
+  f:=|s|{#json_read(s,Tag){Ok(g)>{^g.name} Err(e)>{^e}}}
+  ^bad+is("a closure",str_concat(f("{\"name\":\"in\"}"),f("{}")),"inname: it is not there")
+}
+f/wrong()>I/io{
+  ok:="{\"title\":\"a\",\"done\":true,\"size\":1,\"tags\":[{\"name\":\"t\"}],\"weight\":1.5,\"by\":{\"x\":1},\"more\":1}"
+  bad:=0
+  %r~[["\"title\":\"a\"","\"title\":7","title: it has to be S, and it is I"],["\"title\":\"a\",","","title: it is not there"],["\"title\":\"a\"","\"title\":null","title: it has to be S, and it is null"],
+    ["true","\"true\"","done: it has to be B, and it is S"],["\"size\":1","\"size\":1.0","size: it has to be I, and it is F"],["\"size\":1","\"size\":9223372036854775808","size: it has to be I, and it is F"],
+    ["[{\"name\":\"t\"}]","{}","tags: it has to be a list, and it is an object"],["{\"name\":\"t\"}","{\"name\":\"t\"},{}","tags[1].name: it is not there"],["{\"name\":\"t\"}","3","tags[0]: it has to be Tag, and it is I"],
+    ["1.5","\"1.5\"","weight: it has to be F, and it is S"],["{\"x\":1}","[]","by: it has to be an object, and it is a list"],["{\"x\":1}","{\"x\":1,\"ñ\":true}","by.ñ: it has to be I, and it is B"],
+    ["\"more\":1","\"more\":1,\"due\":5","due: it has to be S, and it is I"],["\"more\":1","\"more\":1,","it is not JSON"],["\"size\":1","\"size\":01","it is not JSON"]]{
+    bad=bad+is(get(r,1),note(str_replace(ok,get(r,0),get(r,1))),str_concat("err ",get(r,2)))
+  }
+  %r~[["","it is not JSON"],["[]","it has to be Note, and it is a list"],["null","it has to be Note, and it is null"],["{} {}","it is not JSON"],["{\"title\":\"\t\"}","it is not JSON"]]{bad=bad+is(get(r,0),note(get(r,0)),str_concat("err ",get(r,1)))}
+  many:=[]
+  %i~range(0,1234){many=push(many,"1")}
+  #json_read(str_join(["[",str_join(many,","),",\"a\"]"],""),L[I]){Ok(_)>{bad=bad+is("the last","ok","err")} Err(e)>{bad=bad+is("the last",e,"[1234]: it has to be I, and it is S")}}
+  ^bad
+}
+f/deep(n:I,end:S)>S{
+  out:=[]
+  %_i~range(0,n){out=push(out,"{\"v\":1,\"kids\":[],\"up\":")}
+  out=push(out,end)
+  %_i~range(0,n){out=push(out,"}")}
+  ^str_join(out,"")
+}
+f/big()>I/io{
+  bad:=0
+  /// more names than a small object has: 12 of them, and 3000 that nobody asks for before those
+  rows:=[]
+  %i~range(0,3000){rows=push(rows,str_join(["\"n",str_int(i),"\":0"],""))}
+  %c~["k","j","i","h","g","f","e","d","c","b","a"]{rows=push(rows,str_join(["\"",c,"\":",str_int(len(rows))],""))}
+  #json_read(str_join(["{",str_join(rows,","),"}"],""),Wide){Ok(w)>{bad=bad+is("wide",str_join([str_int(w.a),str_int(w.k),str_int(len(keys(w)))]," "),"3010 3000 12")} Err(e)>{bad=bad+is("wide",e,"")}}
+  #json_read(str_join(["{",str_join(list_slice(rows,0,3000),","),"}"],""),M[S,I]){Ok(m)>{bad=bad+is("a map",str_join([str_int(len(keys(m))),str_int(map_or(m,"n2999",5))]," "),"3000 0")} Err(e)>{bad=bad+is("a map",e,"")}}
+  #json_read(deep(3000,"null"),Tree){
+    Ok(t)>{
+      n:=1
+      at:=t
+      more:=true
+      @more{#at.up{Some(u)>{
+          at=u
+          n=n+at.v
+        }
+        None>{more=false}}}
+      bad=bad+is("deep",str_int(n),"3000")
+    }
+    Err(e)>{bad=bad+is("deep",e,"")}
+  }
+  #json_read(deep(3000,"{\"v\":true}"),Tree){Ok(_)>{bad=bad+is("wrong and deep","ok","err")} Err(e)>{bad=bad+is("wrong and deep",str_slice(e,str_len(e)-37,str_len(e)),".up.up.v: it has to be I, and it is B")}}
+  #json_read(deep(20001,"null"),Tree){Ok(_)>{bad=bad+is("too deep","ok","err")} Err(e)>{bad=bad+is("too deep",e,"there is too much inside of something else: the limit is 20000")}}
+  ^bad
+}
+/// what --check says of a program
+f/checked(d:S,text:S)>S/io,fs{
+  p:=sys.join(d,"a.lyn")
+  write_file(p,text)
+  r:=proc.run([sys.full("/proc/self/exe"),"--check",p],sys.environment(),"",20000)
+  ^get(r,1)
+}
+f/says(rows:L)>I/io,fs{
+  d:=sys.own_tmp("json_records")
+  _m:=sys.mkdirs(d)
+  bad:=0
+  %r~rows{
+    t:=checked(d,get(r,0))
+    ?str_contains(t,get(r,1))==false{bad=bad+is(get(r,0),t,get(r,1))}
+  }
+  _r:=sys.remove_tree(d)
+  ^bad
+}
+f/checker()>I/io,fs{
+  n:="m/a\nr/N{t:S n:I}\ne/C{Red Blue}\nr/Box[T]{x:T}\nr/F{f:Fn}\n"
+  ^says([[str_concat(n,"f/main()>U/io{#json_read(\"{}\",N){Ok(v)>{print(v.t)} Err(e)>{print(e)}}}\n"),"check ok"],
+    [str_concat(n,"f/main()>U/io{#json_read(\"{}\",N){Ok(v)>{print(v.z)} Err(e)>{print(e)}}}\n"),"E305"],
+    [str_concat(n,"f/a(s:S)>Result[N,S]{^json_read(s,N)}\nf/main()>U/io{#a(\"{}\"){Ok(v)>{print(v.n+1)} Err(e)>{print(e)}}}\n"),"check ok"],
+    [str_concat(n,"f/a(s:S)>Result[I,S]{^json_read(s,N)}\nf/main()>U/io{#a(\"{}\"){Ok(v)>{print(v)} Err(e)>{print(e)}}}\n"),"E310"],
+    [str_concat(n,"f/main()>U/io{#json_read(\"{}\",Nada){Ok(v)>{print(v)} Err(e)>{print(e)}}}\n"),"E308"],
+    [str_concat(n,"f/main()>U/io{#json_read(\"{}\",\"N\"){Ok(v)>{print(v)} Err(e)>{print(e)}}}\n"),"E335"],
+    [str_concat(n,"f/main()>U/io{#json_read(\"{}\",C){Ok(v)>{print(v)} Err(e)>{print(e)}}}\n"),"E335: `json_read` cannot read `C`"],
+    [str_concat(n,"f/main()>U/io{#json_read(\"{}\",Box[I]){Ok(v)>{print(v)} Err(e)>{print(e)}}}\n"),"E335: `json_read` cannot read `T`"],
+    [str_concat(n,"f/main()>U/io{#json_read(\"{}\",L[F]){Ok(v)>{print(v)} Err(e)>{print(e)}}}\n"),"check ok"],
+    [str_concat(n,"r/G{g:L[F]}\nf/main()>U/io{#json_read(\"{}\",M[I,S]){Ok(v)>{print(v)} Err(e)>{print(e)}}}\n"),"E335: `json_read` cannot read `I`"],
+    [str_concat(n,"f/main()>U/io{#json_read(5,N){Ok(v)>{print(v)} Err(e)>{print(e)}}}\n"),"E319"],
+    [str_concat(n,"f/main()>U/io{#json_read(\"{}\"){Ok(v)>{print(v)} Err(e)>{print(e)}}}\n"),"E303"],
+    [str_concat(n,"f/main()>U/io{v:=json_read(\"{}\",N)\n  print(v.t)}\n"),"E305"],
+    /// a function of the program with that name is the one that is called
+    ["m/a\nf/json_read(a:I,b:I)>I{^a+b}\nf/main()>U/io{x:=1\n  print(json_read(2,x))}\n","check ok"]])
+}
+/// what comes from outside is not of anybody until somebody looks at it
+f/marks()>I/io,fs{
+  n:="m/a\ni/net\nr/N{file:S n:I}\nr/P{file:V[S,path]}\nf/show(x:N)>U/io,fs{print(read_file(x.file))}\nf/main()>U/io,fs,net{\n  s:=net.line(net.reader(0,1000))\n  #json_read(s,N){Ok(v)>{"
+  e:="} Err(e)>{print(e)}}\n}\n"
+  ^says([[str_join([n,"print(v.file)",e],""),"check ok"],
+    [str_join([n,"print(read_file(v.file))",e],""),"E340"],
+    [str_join([n,"write_file(v.file,\"a\")",e],""),"E340"],
+    [str_join([n,"_a:=proc_run([\"cat\",v.file],\"\")\n    _b:=sh_eval(v.file)",e],""),"E340"],
+    [str_join([n,"print(sql_eval(v.file))",e],""),"E340"],
+    [str_join([n,"print(range(0,v.n+1))",e],""),"check ok"],
+    [str_join([str_replace(n,"#json_read(s,N)","#json_read(s,P)"),"print(read_file(v.file))",e],""),"E335: `json_read` cannot read `V`"],
+    [str_join([n,"print(1)","} Err(e)>{print(read_file(e))}}\n}\n"],""),"E340"]])
+}
+f/say(what:S,n:I)>U/io{print(str_join([what,": ",str_int(n)," wrong"],""))}
+f/main()>U/io,fs{
+  say("there and back",back())
+  say("what is wrong and where",wrong())
+  say("many and deep",big())
+  say("what the checker says",checker())
+  say("marks",marks())
+}

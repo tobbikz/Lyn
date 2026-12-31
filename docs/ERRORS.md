@@ -37,6 +37,7 @@ Each `Exxx` that a program can print. `lyn explain CODE` prints the cause, a bad
 | `E332` | a `Result` that a line gives and nobody looks at |
 | `E333` | `json_stringify` of a `Result` |
 | `E334` | `or_else` whose two values are not of one type |
+| `E335` | `json_read` without the name of a type, or with one that JSON cannot say ([JSON.md](JSON.md)) |
 | `E340` | a text from outside gets to a path, a question of SQL, a command, the name of a program, or HTML, without a verifier |
 | `E341` | a value that was verified, but for another use |
 | `E342` | a function that says it verifies, and looks at nothing |

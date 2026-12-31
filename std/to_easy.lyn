@@ -178,7 +178,17 @@ f/single(p:P)>N/io,ffi{
     o:=at(p)
     ?o.k==5 and o.s=="("{
       _k:=step(p)
-      a=node("call","",add([a],list_to(p,")")),k.l)
+      ?a.k=="name" and a.s=="json_read" and sees(p,")")==false{
+        xs:=[a,expr(p,1)]
+        _t:=takes(p,",")
+        /// the second one is a type
+        ?capital(at(p).s)==true and at(p).k==1 and (next(p,1).s==")" or next(p,1).s=="["){
+          l:=at(p).l
+          xs=push(xs,node("type",type(p),[],l))
+          _t=takes(p,",")
+        }
+        a=node("call","",add(xs,list_to(p,")")),k.l)
+      }:{a=node("call","",add([a],list_to(p,")")),k.l)}
     }:{?o.k==5 and o.s=="."{
       _k:=step(p)
       q:=step(p)
@@ -438,7 +448,7 @@ f/args_of(p:P,xs:L[N],from:I)>S/io,ffi{
   ^str_join(out,", ")
 }
 f/ex(p:P,n:N)>S/io,ffi{
-  ?n.k=="num"{^n.s}
+  ?n.k=="num" or n.k=="type"{^n.s}
   ?n.k=="text"{^easy_text(n.s)}
   ?n.k=="name"{
     ?n.s=="None"{^"none"}

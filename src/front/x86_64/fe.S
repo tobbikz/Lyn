@@ -5383,8 +5383,13 @@ parse_primary:
 .L1031:
 	leaq	(%r12,%r14,8), %rdx
 	movq	%rdx, (%rsp)
-	call	parse_or
-	pushq	%rax
+	cmpl	$1, %r14d			/* json_read(x,Note): a type */
+	jne	1f
+	call	rk_argtype
+	testq	%rax, %rax
+	jne	2f
+1:	call	parse_or
+2:	pushq	%rax
 	call	surf_skip_ascribe
 	popq	%rax
 	movq	(%rsp), %rdx

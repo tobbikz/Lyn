@@ -59,8 +59,8 @@ f/crud(p:I)>I/io,fs,net{
 }
 f/none(p:I)>I/io,fs,net{
   bad:=0
-  %c~[["{\"title\":\"a\"","the body has to be JSON"],["","the body has to be JSON"],["{\"title\":\"a\"}","a note has a text in text"],["{\"title\":7,\"text\":\"\"}","a note has a text in title"],
-    ["{\"title\":\"\",\"text\":\"\"}","the title is empty"],["[1]","a note is {\\\"title\\\":\\\"..\\\",\\\"text\\\":\\\"..\\\"}"],["7","a note is {\\\"title\\\":\\\"..\\\",\\\"text\\\":\\\"..\\\"}"],["null","a note is {\\\"title\\\":\\\"..\\\",\\\"text\\\":\\\"..\\\"}"]]{
+  %c~[["{\"title\":\"a\"","it is not JSON"],["","it is not JSON"],["{\"title\":\"a\"}","text: it is not there"],["{\"title\":7,\"text\":\"\"}","title: it has to be S, and it is I"],
+    ["{\"title\":\"\",\"text\":\"\"}","the title is empty"],["[1]","it has to be Note, and it is a list"],["7","it has to be Note, and it is I"],["null","it has to be Note, and it is null"]]{
     bad=bad+is(get(c,0),ask(p,"POST","/notes",get(c,0)),str_join(["400 {\"error\":\"",get(c,1),"\"}"],""))
   }
   %x~["x","-1","2%20or%201=1","99999999999999999999"]{bad=bad+is(x,ask(p,"GET",str_concat("/notes/",x),""),"404 {\"error\":\"there is no such note\"}")}

@@ -187,6 +187,7 @@ an `I` that gets to an `F` then (json, a function in a variable, a list with bot
 `E332` a `Result` that a line gives and nobody looks at. A `Result` or an `Option` does not count, does not compare with what it carries and is no condition: `E320` and `E321` say to open it first ·
 `E333` `json_stringify` of a `Result`: who reads it could not tell an `Ok` from an `Err`. An `Option` goes as what it has, or `null` ·
 `E334` `or_else(x,other)` gives what `x` carries, or `other`, and both are of one type. `other` is only worked out when there is nothing in `x`; a value that is none of the two (json) is given as it is, and `null` gives `other`. [MATCH.md](MATCH.md) shows all of it.
+`E335` `json_read(text,Note)`: the second one is the name of a type, and that type has only what JSON can say. [JSON.md](JSON.md) has them ·
 `E330` a name that is kept for something that is not made yet: nobody gets an answer from it. [BUILTINS.md](BUILTINS.md) has all of them.
 `E340` a text that comes from outside (a file, the network, another program, a data base, or a guess) gets to the path of a file, a question of SQL, a command (what comes after `sh -c` in a list too), the name of a
 program or HTML: the message says where it came from and by which functions it went. `E341` it was verified, but for something else. `E342` a function says that it verifies, and it looks at
@@ -450,7 +451,7 @@ lyn script.lyn one two                              # args() is ["one","two"]
 lyn tools/patch.lyn FILE OLD_FILE NEW_FILE [COUNT]  # exact, counted replacement
 ```
 
-`push(list, value)` adds to the end of a list. `l = list_set(l, i, v)` writes in its place, when nobody else has that list; if not it copies it once. `json_parse` reads all of JSON: escapes, nested
+`push(list, value)` adds to the end of a list. `l = list_set(l, i, v)` writes in its place, when nobody else has that list; if not it copies it once. `json_read(text,Note)` gives a record or what is wrong ([JSON.md](JSON.md)). `json_parse` reads all of JSON: escapes, nested
 objects, arrays, decimals, `true`, `null`. `map_or(m, key, other)` reads a map, record or JSON
 object with a default. `keys(m)` gives its names in order. `json_ok(text)` says whether all of a
 text is JSON, as RFC 8259 writes it: not `007`, `1.`, `[1,]`, `"\x"` nor a text with an end of line in it. `json_parse` of what is no JSON, or has something after it
