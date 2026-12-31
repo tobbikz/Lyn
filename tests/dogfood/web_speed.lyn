@@ -1,0 +1,228 @@
+// expect: ok
+// limit: 60
+m/web_speed
+i/net
+i/proc
+i/serve
+i/sys
+i/task
+/// The same answer from Lyn and from what others use, each one a process apart (#720):
+///   lyn tests/dogfood/web_speed.lyn 100              100 clients that keep their connection, 5 rounds of 20,000 answers for each server, in turns
+///   lyn tests/dogfood/web_speed.lyn 100 9 50000      9 rounds of 50,000
+/// GET /hi/ana gives "hello ana". For each one: its version, answers a second, p50 and p99 of the time of an answer, ms of CPU of the server for 1,000 answers, and the
+/// most memory that it had. Each number is the middle one of the rounds. Where Lyn loses there is a line that says it. A rival that is not in this computer is said too.
+/// The clients are this program, the same for all, on one core. With a server that is faster than they are, what is measured is them: then look at its CPU.
+
+/// > [name, file of its program, its text, the command that says its version, the command that makes it, the command that starts it]. PORT is the port, FILE the program
+f/rivals()>L{
+  ^[
+    /// Rival: node, its own module http
+    ["node","web.mjs","import http from 'node:http'\nhttp.createServer((q,r)=>{const p=q.url.split('?')[0].split('/')\nif(q.method==='GET'&&p.length===3&&p[1]==='hi'){const b='hello '+decodeURIComponent(p[2])\nr.writeHead(200,{'Content-Type':'text/plain; charset=utf-8','Content-Length':Buffer.byteLength(b)})\nr.end(b)}else{r.writeHead(404)\nr.end()}}).listen(+process.argv[2],'127.0.0.1',4096)\n",
+      ["node","--version"],[],["node","FILE","PORT"]],
+    /// Rival: go, its own package net/http
+    ["go","web.go","package main\n\nimport (\n\t\"net/http\"\n\t\"os\"\n)\n\nfunc main() {\n\thttp.HandleFunc(\"GET /hi/{name}\", func(w http.ResponseWriter, q *http.Request) {\n\t\tw.Header().Set(\"Content-Type\", \"text/plain; charset=utf-8\")\n\t\tw.Write([]byte(\"hello \" + q.PathValue(\"name\")))\n\t})\n\tpanic(http.ListenAndServe(\"127.0.0.1:\"+os.Args[1], nil))\n}\n",
+      ["go","version"],["go","build","-o","FILE.out","FILE"],["FILE.out","PORT"]],
+    /// Rival: python3, its own module http.server
+    ["python3","web.py","import sys\nfrom http.server import ThreadingHTTPServer, BaseHTTPRequestHandler\nfrom urllib.parse import unquote\nclass H(BaseHTTPRequestHandler):\n    protocol_version='HTTP/1.1'\n    disable_nagle_algorithm=True\n    wbufsize=-1\n    def do_GET(self):\n        p=self.path.split('?')[0].split('/')\n        ok=len(p)==3 and p[1]=='hi'\n        b=('hello '+unquote(p[2]) if ok else '').encode()\n        self.send_response(200 if ok else 404)\n        self.send_header('Content-Type','text/plain; charset=utf-8')\n        self.send_header('Content-Length',str(len(b)))\n        self.end_headers()\n        self.wfile.write(b)\n    def log_message(self,*a): pass\nclass S(ThreadingHTTPServer):\n    request_queue_size=4096\n    daemon_threads=True\nS(('127.0.0.1',int(sys.argv[1])),H).serve_forever()\n",
+      ["python3","--version"],[],["python3","FILE","PORT"]]
+  ]
+}
+f/told(cmd:L[S],file:S,port:I)>L[S]{^list_map(cmd,|x|str_replace(str_replace(x,"FILE",file),"PORT",str_int(port)))}
+f/now(m:I)>I/io,ffi{
+  _a:=ffi_int(ffi_sym(0,"clock_gettime"),[1,m])
+  ^ffi_get(m,0,8)*1000000000+ffi_get(m,8,8)
+}
+/// asks n times and writes at `to` the ns that each answer took. > how many were right
+f/client(port:I,n:I,to:I,k0:I)>Result[I,S]/io,net{
+  fd:=net.dial("127.0.0.1",port,20000)?
+  h:=net.reader(fd,60000)
+  m:=ffi_mem(16)
+  k:=0
+  %i~range(0,n){
+    t:=now(m)
+    _b:=net.say(fd,"GET /hi/ana HTTP/1.1\r\nHost: a\r\nUser-Agent: bench\r\nAccept: */*\r\n\r\n")
+    size:=0
+    s:=net.line(h)
+    @s!=""{
+      ?str_find(str_lower(s),"content-length: ")==0{size=sys.int_or(str_slice(s,16,str_len(s)),0)}
+      s=net.line(h)
+    }
+    ?net.text(h,size)=="hello ana"{k=k+1}
+    _p:=ffi_put(to,(k0+i)*8,8,now(m)-t)
+  }
+  _a:=ffi_free(m)
+  _a=net.free(h)
+  _a=net.close(fd)
+  ^Ok(k)
+}
+/// numbers, the smallest first
+f/sorted(xs:L[I])>L[I]{^list_map(list_sort(list_map(xs,|x|str_int(1000000000000000+x)),0),|x|sys.int_or(x,0)-1000000000000000)}
+f/middle(xs:L[I])>I{^get(sorted(xs),len(xs)/2)}
+/// ms of CPU of a process. The system counts it in hundredths of a second, always in x86-64
+f/cpu(pid:I)>I/io,fs,ffi{
+  s:=read_file_soft(str_join(["/proc/",str_int(pid),"/stat"],""))
+  v:=str_split(str_slice(s,str_find(s,") ")+2,str_len(s))," ")
+  ?len(v)<13{^0}
+  ^(sys.int_or(get(v,11),0)+sys.int_or(get(v,12),0))*10
+}
+f/memory(pid:I)>I/fs{
+  %l~str_split(read_file_soft(str_join(["/proc/",str_int(pid),"/status"],"")),"\n"){?str_find(l,"VmHWM:")==0{^sys.int_or(str_trim(str_replace(str_slice(l,6,str_len(l)),"kB","")),0)}}
+  ^0
+}
+f/free_port()>Result[I,S]/io,net{
+  fd:=net.listen(0)?
+  p:=net.port_of(fd)
+  _a:=net.close(fd)
+  ^Ok(p)
+}
+f/up(port:I,pid:I)>B/io,net{
+  %_i~range(0,1000){
+    #net.dial("127.0.0.1",port,1000){
+      Ok(fd)>{
+        _a:=net.close(fd)
+        ^true
+      }
+      Err(_)>{}
+    }
+    ?proc.alive(pid)==false{^false}
+    sleep_ms(10)
+  }
+  ^false
+}
+/// one round > [answers a second, p50 in ns, p99 in ns, us of CPU for 1,000 answers, kB]
+f/round(argv:L[S],port:I,clients:I,answers:I)>Result[L[I],S]/io,fs,net{
+  each:=answers/clients
+  all:=each*clients
+  pid:=get(proc.start(argv,sys.environment(),3),0)
+  ?up(port,pid)==false{
+    _s:=proc.stop(pid)
+    ^Err("it did not start")
+  }
+  to:=ffi_mem(all*8)
+  /// what it does the first time is not of the measure
+  _w:=task.each(range(0,clients),clients,|i|client(port,each/10+1,to,0))
+  c:=cpu(pid)
+  t:=now_ms()
+  r:=task.each(range(0,clients),clients,|i|client(port,each,to,i*each))
+  ms:=now_ms()-t
+  c=cpu(pid)-c
+  kb:=memory(pid)
+  _s:=proc.stop(pid)
+  ns:=[]
+  %i~range(0,all){ns=push(ns,ffi_get(to,i*8,8))}
+  _f:=ffi_free(to)
+  right:=list_sum(r?)
+  ?right!=all{^Err(str_join([str_int(all-right),"answers were wrong"]," "))}
+  ns=sorted(ns)
+  ^Ok([all*1000/ms,get(ns,all/2),get(ns,all*99/100),c*1000000/all,kb])
+}
+f/three(n:I,by:I)>S{^str_join([str_int(n/by),".",str_slice(str_int(1000+n/(by/1000)-n/by*1000),1,4)],"")}
+/// two words of what it says of its version
+f/version(cmd:L[S])>S/io{
+  r:=proc.run(cmd,sys.environment(),"",20000)
+  ?get(r,0)!="0"{^""}
+  ^str_replace(str_trim(get(str_split(get(r,1),"\n"),0)),"go version ","")
+}
+f/me()>L[S]/io{
+  x:=sys.full("/proc/self/exe")
+  ?str_find(sys.base(x),"lyn")!=0{^[x]}
+  ^[x,sys.join(str_slice(x,0,str_find(x,"/target/")),"tests/dogfood/web_speed.lyn")]
+}
+/// the servers that there are here: [name, its command, its file]. > those, and a line for each one that is not
+f/all(dir:S,rivals:L)>L/io,fs{
+  there:=push([],one("Lyn",both(me(),["serve","PORT"]),""))
+  %x~rivals{
+    file:=sys.join(dir,get(x,1))
+    env:=push(sys.environment(),str_concat("GOCACHE=",sys.join(dir,"cache")))
+    ?version(get(x,3))==""{print(str_concat(get(x,0),": it is not in this computer"))}:{
+      write_file(file,get(x,2))
+      made:=true
+      ?len(get(x,4))>0{
+        r:=proc.run(told(get(x,4),file,0),env,"",300000)
+        ?get(r,0)!="0"{
+          made=false
+          print(str_join([get(x,0),": it was not made: ",get(r,1)],""))
+        }
+      }
+      ?made{there=push(there,one(get(x,0),get(x,5),file))}
+    }
+  }
+  ^there
+}
+f/one(name:S,cmd:L[S],file:S)>L{^[name,cmd,file]}
+f/both(a:L[S],b:L[S])>L[S]{
+  out:=a
+  %x~b{out=push(out,x)}
+  ^out
+}
+f/compare(clients:I,rounds:I,answers:I,rivals:L)>B/io,fs,net{
+  _r:=net.room(clients*2+64)
+  dir:=sys.own_tmp(str_concat("lyn_bench_web_",str_int(sys.pid())))
+  _m:=sys.mkdirs(dir)
+  there:=all(dir,rivals)
+  got:=list_map(there,|_x|[])
+  %_i~range(0,rounds){
+    now:=[]
+    %k~range(0,len(there)){
+      x:=get(there,k)
+      p:=or_else(free_port(),0)
+      row:=get(got,k)
+      #round(told(get(x,1),get(x,2),p),p,clients,answers){Ok(v)>{row=push(row,v)} Err(e)>{print(str_join([get(x,0),": ",e],""))}}
+      now=push(now,row)
+    }
+    got=now
+  }
+  _d:=sys.remove_tree(dir)
+  mids:=[]
+  %k~range(0,len(there)){
+    rows:=get(got,k)
+    ?len(rows)<rounds{^false}
+    mids=push(mids,list_map(range(0,5),|j|middle(list_map(rows,|r|get(r,j)))))
+  }
+  print(str_join([str_int(clients)," clients, the middle one of ",str_int(rounds)," rounds of ",str_int(answers/clients*clients)," answers"],""))
+  says:=push([],[get(me(),0),"--version"])
+  %t~there{%x~rivals{?get(x,0)==get(t,0){says=push(says,get(x,3))}}}
+  %k~range(0,len(there)){
+    m:=get(mids,k)
+    who:=["Rival: ",get(get(there,k),0),", ",version(get(says,k))]
+    ?k==0{who=[version(get(says,0))]}
+    print(str_join([str_join(who,""),": ",str_int(get(m,0))," answers a second, p50 ",three(get(m,1),1000000)," ms, p99 ",three(get(m,2),1000000)," ms, ",three(get(m,3),1000),
+      " ms of CPU for 1,000 answers, ",str_int(get(m,4))," kB"],""))
+  }
+  names:=["answers a second","p50","p99","CPU","memory"]
+  ours:=get(mids,0)
+  lost:=0
+  %k~range(1,len(there)){%j~range(0,5){
+    a:=get(ours,j)
+    b:=get(get(mids,k),j)
+    worse:=a>b
+    ?j==0{worse=a<b}
+    ?worse{
+      lost=lost+1
+      print(str_join(["Rival: Lyn loses to ",get(get(there,k),0)," in ",get(names,j)],""))
+    }
+  }}
+  ?lost==0 and len(there)>1{print("Lyn loses in nothing of this")}
+  ^true
+}
+f/main()>U/io,fs,net{
+  a:=args()
+  ?len(a)==2{?get(a,0)=="serve"{
+    #serve.open(sys.int_or(get(a,1),0)){
+      Ok(s)>{_n:=serve.run(s,[serve.on("GET","/hi/:name",|q|serve.text(200,str_concat("hello ",serve.part(q,"name"))))])}
+      Err(e)>{print(e)}
+    }
+    exit(0)
+  }}
+  ?len(a)==0{
+    /// what a check needs: that it runs
+    p:=or_else(free_port(),0)
+    #round(told(both(me(),["serve","PORT"]),"",p),p,5,200){Ok(v)>{?len(v)==5{print("ok")}} Err(e)>{print(e)}}
+    exit(0)
+  }
+  rounds:=5
+  answers:=20000
+  ?len(a)>1{rounds=sys.int_or(get(a,1),5)}
+  ?len(a)>2{answers=sys.int_or(get(a,2),20000)}
+  ?compare(sys.int_or(get(a,0),1),rounds,answers,rivals())==false{exit(1)}
+}

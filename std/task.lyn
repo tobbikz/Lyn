@@ -684,14 +684,14 @@ f/together(z:I,b:I,is:L[I])>Result[L,S]/io{
 }
 /// ---- lines of tasks that wait: q is two numbers in memory, the first one and the last one, -1 there is nobody
 
-/// waits there until somebody wakes it > what for (next_of), or 0: the task was cancelled, and is not there any more
-f/in_line(z:I,q:I)>I/io{
+/// waits there until somebody wakes it > what for (next_of), or 0: the task was cancelled, or ms went by, and it is not there any more
+f/in_line(z:I,q:I,ms:I)>I/io{
   me:=g(z,48)
   _a:=p(row(z,me),160,0-1)
   _a=p(row(z,me),176,0)
   ?g(q,0)<0{_a=p(q,0,me)}:{_a=p(row(z,g(q,8)),160,me)}
   _a=p(q,8,me)
-  k:=park(z,0,0,0-1,q)
+  k:=park(z,0,0,ms,q)
   ?k>0{^k}
   before:=0-1
   i:=g(q,0)
@@ -727,14 +727,16 @@ f/let_go(z:I,i:I,what:I)>I/io{
   ^l
 }
 /// waits until one is left, and has it. false: the task was cancelled, and has none
-.f/take(l:I)>B/io{
+.f/take(l:I)>B/io{^take_in(l,0-1)}
+/// the same, waiting for ms at most
+.f/take_in(l:I,ms:I)>B/io{
   z:=state()
   ?is_cancelled(z){^false}
   ?g(l,0)>0{
     _a:=p(l,0,g(l,0)-1)
     ^true
   }
-  ?in_line(z,l+8)==0{^false}
+  ?in_line(z,l+8,ms)==0{^false}
   /// cancelled when it had it already: it is for the next one
   ?is_cancelled(z){
     _a:=give(l)
@@ -777,7 +779,7 @@ f/let_go(z:I,i:I,what:I)>I/io{
     ^true
   }
   _a:=p(row(z,g(z,48)),168,k)
-  ?in_line(z,c+32)==1{^true}
+  ?in_line(z,c+32,0-1)==1{^true}
   _a=keep_free(k)
   ^false
 }
@@ -800,7 +802,7 @@ f/let_go(z:I,i:I,what:I)>I/io{
     }:{_a=p(c,0,n-1)}
   }:{
     ?g(c,24)==1{^None}
-    ?in_line(z,c+48)!=1{^None}
+    ?in_line(z,c+48,0-1)!=1{^None}
     k=g(row(z,g(z,48)),168)
   }
   v:=keep_get(k)
@@ -1072,16 +1074,21 @@ f/listen(pid:I,fd:I,where_:I)>L[I]/io{
   ?k<0{_a:=errno(125)}
   ^k
 }
+/// who writes to a pipe that nobody reads gets an answer, and the program does not end (SIGPIPE)
+f/quiet()>I/io,ffi{^ffi_call(ffi_sym(0,"signal"),[13,1])}
 /// one write of at most n bytes at b, as that of the system. With tasks it waits until some fit, and the others go on meanwhile
 .f/write(fd:I,b:I,n:I)>I/io{^write_in(fd,b,n,0-1)}
 /// the same, waiting for ms at most, -1 no limit
 .f/write_in(fd:I,b:I,n:I,ms:I)>I/io,ffi{
   z:=state()
   ?alone(z){
-    ?ms<0{^ffi_call(ffi_sym(0,"write"),[fd,b,n])}
+    ?ms<0{
+      _s:=quiet()
+      ^ffi_call(ffi_sym(0,"write"),[fd,b,n])
+    }
   }:{?is_cancelled(z)==false and g(z,184)==0{
     /// it fits almost always, and then nobody has to wait
-    k:=ffi_call(ffi_sym(0,"send"),[fd,b,n,64])
+    k:=ffi_call(ffi_sym(0,"send"),[fd,b,n,16448])
     ?k>=0{^k}
     e:=ffi_get(ffi_call(ffi_sym(0,"__errno_location"),[]),0,4)
     ?e!=11 and e!=88{^k}
@@ -1091,13 +1098,14 @@ f/listen(pid:I,fd:I,where_:I)>L[I]/io{
   @k==0-2{
     _a:=ffi_put(t,0,8,fd+17179869184)
     ?wait(t,1,ms)<=0{k=0-1}:{
-      /// 64: what does not fit now stays. A pipe is no socket (88), and there 4096 bytes fit when it says that some do
-      k=ffi_call(ffi_sym(0,"send"),[fd,b,n,64])
+      /// 64: what does not fit now stays. 16384: nobody reads it any more is an answer, and not the end of the program. A pipe is no socket (88), and there 4096 bytes fit when it says that some do
+      k=ffi_call(ffi_sym(0,"send"),[fd,b,n,16448])
       ?k<0{
         e:=ffi_get(ffi_call(ffi_sym(0,"__errno_location"),[]),0,4)
         ?e==11{k=0-2}
         ?e==88{
           ?n>4096{n=4096}
+          _s:=quiet()
           k=ffi_call(ffi_sym(0,"write"),[fd,b,n])
         }
       }

@@ -44,8 +44,9 @@ Short programs for several of these kits are in [`../examples/`](../examples/): 
 |--------|------|
 | `dns` | The addresses of a name, from `/etc/hosts` and then the servers of `/etc/resolv.conf` |
 | `db` | sqlite and PostgreSQL: a question and its values apart, all of several or none, and other tasks go on while one waits ([DB.md](../docs/DB.md), #880) |
+| `log` | A log: one line of JSON for each thing, where what is secret is `***`; how long a piece of work took ([WATCH.md](../docs/WATCH.md), #791) |
 | `http` | One HTTP request on a connection that is already open |
-| `serve` | A server of HTTP/1.1: routes, connections that stay, limits of size and time, and an end that waits for the answers ([SERVE.md](../docs/SERVE.md), #713) |
+| `serve` | A server of HTTP/1.1: routes, connections that stay, limits of size and time, and an end that waits for the answers; events, metrics, and `call` for a test without a socket ([SERVE.md](../docs/SERVE.md), #713) |
 | `ip` | Addresses in numbers: `ip.parse` and `ip.place` |
 | `link` | A local socket between a program and the interface host |
 | `net` | TCP connections with a time limit, and a reader of lines |

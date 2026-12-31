@@ -35,7 +35,7 @@ f/made(kind:S,to:L,most:I)>Db/io{
   _a=mem_ints(h,0,task.lock(most),most,30000)
   ^Db{h:h kind:kind to:to}
 }
-/// ms that an answer may take, 30000 at first. After them the connection is closed, and what it did not end is undone
+/// ms that an answer may take, and the wait for a connection when all of them are asking, 30000 at first. After them the connection is closed, and what it did not end is undone
 .f/patience(d:Db,ms:I)>I/io{^p(d.h,16,ms)}
 /// when nobody asks any more
 .f/close(d:Db)>I/io{
@@ -53,6 +53,21 @@ f/made(kind:S,to:L,most:I)>Db/io{
   _a:=free(d,k)
   ^r
 }
+/// f(row) for each row as it comes, without keeping them: for more rows than fit in memory. When f gives false no more are read, and that connection is closed.
+/// > how many rows f saw. The time of patience begins again at each row
+.f/each(d:Db,q:V[S,sql],values:L,f:Fn)>Result[I,S]/io,net{
+  k:=conn(d)?
+  n:=ffi_mem(8)
+  _a:=p(n,0,0)
+  r:=ready(d,k,q,values,false,[|row|{
+    _b:=p(n,0,g(n,0)+1)
+    ^f(row)
+  }])
+  seen:=g(n,0)
+  _a=ffi_free(n)
+  _a=free(d,k)
+  #r{Ok(_)>{^Ok(seen)} Err(e)>{?e=="enough"{^Ok(seen)} ^Err(e)}}
+}
 /// Several, [question, values] each, as one thing: all of them are done, or none. The rows of each one. While it lasts nobody else writes in sqlite
 .f/all(d:Db,qs:L[L])>Result[L,S]/io,net{
   k:=conn(d)?
@@ -63,16 +78,16 @@ f/made(kind:S,to:L,most:I)>Db/io{
 f/in_one(d:Db,k:I,qs:L[L])>Result[L,S]/io,net{
   begin:="begin"
   ?d.kind=="sqlite"{begin="begin immediate"}
-  _r:=ready(d,k,begin,[],true)?
+  _r:=ready(d,k,begin,[],true,[])?
   out:=[]
-  %q~qs{#ready(d,k,get(q,0),get(q,1),true){
+  %q~qs{#ready(d,k,get(q,0),get(q,1),true,[]){
     Ok(rows)>{out=push(out,rows)}
     Err(e)>{
       _a:=undo(d,k)
       ^Err(e)
     }
   }}
-  #ready(d,k,"commit",[],true){
+  #ready(d,k,"commit",[],true,[]){
     Ok(_)>{^Ok(out)}
     Err(e)>{
       _a:=undo(d,k)
@@ -84,13 +99,26 @@ f/in_one(d:Db,k:I,qs:L[L])>Result[L,S]/io,net{
 f/undo(d:Db,k:I)>I/io,net{
   ?g(k,0)==0 or g(k,32)==0{^0}
   /// there may be nothing begun any more, and then it says so
-  #ready(d,k,"rollback",[],true){Ok(_)>{} Err(_)>{?d.kind!="sqlite"{^hang_up(d,k,true)}}}
+  #ready(d,k,"rollback",[],true,[]){Ok(_)>{} Err(_)>{?d.kind!="sqlite"{^hang_up(d,k,true)}}}
   ^0
 }
-f/one(d:Db,k:I,q:S,values:L)>Result[L,S]/io,net{^ready(d,k,q,values,false)}
+f/one(d:Db,k:I,q:S,values:L)>Result[L,S]/io,net{^ready(d,k,q,values,false,[])}
+/// gives a row to the function of each. false: it wants no more, and the rest of the answer goes away with the connection
+f/taken(d:Db,k:I,to:L,row:Json)>B/io{
+  f:=get(to,0)
+  ?f(row)==false{
+    _a:=hang_up(d,k,true)
+    ^false
+  }
+  _a:=net.within(g(k,32),g(d.h,16))
+  ^true
+}
 /// a connection for this task
 f/conn(d:Db)>Result[I,S]/io{
-  ?task.take(g(d.h,0))==false{^Err("cancelled")}
+  ?task.take_in(g(d.h,0),g(d.h,16))==false{
+    ?task.cancelled(){^Err("cancelled")}
+    ^Err("no connection was free in time")
+  }
   other:=0
   %i~range(0,g(d.h,8)){
     k:=d.h+24+i*64
@@ -109,7 +137,7 @@ f/free(d:Db,k:I)>I/io{
   ^task.give(g(d.h,0))
 }
 /// asks in the connection k, that is opened when it is closed
-f/ready(d:Db,k:I,q:S,values:L,inside:B)>Result[L,S]/io,net{
+f/ready(d:Db,k:I,q:S,values:L,inside:B,to:L)>Result[L,S]/io,net{
   /// this never runs: with it --check asks that all questions, also those of a list, are V[S,sql]
   ?false{never:=sql_ask(q,[])}
   %i~range(0,len(values)){?kind(get(values,i))==""{
@@ -121,7 +149,7 @@ f/ready(d:Db,k:I,q:S,values:L,inside:B)>Result[L,S]/io,net{
     x:=lite_text(q,values)?
     ?inside==false and get(x,1)==true{^Err("a transaction goes in db.all")}
     ?g(k,0)!=2{_r:=lite_open(d,k,q)?}
-    ^lite_ask(d,k,get(x,0))
+    ^lite_ask(d,k,get(x,0),to)
   }
   ?g(k,0)!=2{
     #pg_open(d,k){Ok(_)>{_a:=p(k,0,2)} Err(e)>{
@@ -129,7 +157,7 @@ f/ready(d:Db,k:I,q:S,values:L,inside:B)>Result[L,S]/io,net{
       ^Err(e)
     }}
   }
-  ^pg_ask(d,k,q,values,inside)
+  ^pg_ask(d,k,q,values,inside,to)
 }
 /// it is over with this connection. cut: at once, whatever it does. > how its program ended
 f/hang_up(d:Db,k:I,cut:B)>I/io{
@@ -278,7 +306,7 @@ f/lite_value(v:Json)>S/io{
   _a:=ffi_free(m)
   ^x
 }
-f/lite_ask(d:Db,k:I,x:S)>Result[L,S]/io,net{
+f/lite_ask(d:Db,k:I,x:S,to:L)>Result[L,S]/io,net{
   h:=g(k,32)
   _a:=net.within(h,g(d.h,16))
   sent:=net.say(g(k,8),x)
@@ -294,7 +322,10 @@ f/lite_ask(d:Db,k:I,x:S)>Result[L,S]/io,net{
       b:=str_len(s)
       ?str_slice(s,0,1)=="["{a=1}
       ?str_contains(",]",str_slice(s,b-1,b)){b=b-1}
-      ?str_slice(s,a,a+1)=="{"{rows=push(rows,json_parse(str_slice(s,a,b)))}
+      ?str_slice(s,a,a+1)=="{"{
+        row:=json_parse(str_slice(s,a,b))
+        ?len(to)==0{rows=push(rows,row)}:{?taken(d,k,to,row)==false{^Err("enough")}}
+      }
     }
   }
   /// it does not answer, or it ended
@@ -493,7 +524,7 @@ f/value(oid:I,s:S)>Json{
   ?oid==700 or oid==701{?str_contains("-0123456789",str_slice(s,0,1)) and s!="-Infinity"{^json_parse(s)}}
   ^s
 }
-f/pg_ask(d:Db,k:I,q:S,values:L,inside:B)>Result[L,S]/io,net{
+f/pg_ask(d:Db,k:I,q:S,values:L,inside:B,to:L)>Result[L,S]/io,net{
   h:=g(k,32)
   fd:=g(k,8)
   _a:=net.within(h,g(d.h,16))
@@ -564,7 +595,7 @@ f/pg_ask(d:Db,k:I,q:S,values:L,inside:B)>Result[L,S]/io,net{
           i=i+x
         }
       }
-      rows=push(rows,row)
+      ?len(to)==0{rows=push(rows,row)}:{?taken(d,k,to,row)==false{^Err("enough")}}
     }
     ?l=="E"{
       s:=pg_why(b,size)

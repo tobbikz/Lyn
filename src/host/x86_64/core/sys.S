@@ -21,6 +21,9 @@ at_exit: .skip	8
 env_own: .skip	8				/* our copy of the list, once somebody changed it */
 	.globl	stack_low
 stack_low: .skip 8				/* a call with its stack below this is not made (E506): what is left is for what it calls */
+	/* the clock that the kernel puts in the memory of each program (vdso): 0 nobody looked, 1 there is none, or where it is */
+in_mem:	.skip	8
+aux:	.skip	8				/* what the kernel says of the program, after its environment */
 	.text
 	.macro	FN name
 	.globl	\name
@@ -42,6 +45,7 @@ stack_low: .skip 8				/* a call with its stack below this is not made (E506): wh
 1:	addq	$8, %rax
 	cmpq	$0, -8(%rax)
 	jne	1b
+	movq	%rax, aux(%rip)
 2:	movq	(%rax), %rcx			/* AT_EXECFN */
 	addq	$16, %rax
 	cmpq	$31, %rcx
@@ -205,7 +209,6 @@ sys_bad: negl	%eax
 	SYS	fchmod, 91
 	SYS	chown, 92
 	SYS	umask, 95
-	SYS	gettimeofday, 96
 	SYS	getrlimit, 97
 	SYS	getrusage, 98
 	SYS	sysinfo, 99
@@ -224,9 +227,7 @@ sys_bad: negl	%eax
 	SYS	mount, 165
 	SYS	umount2, 166
 	SYS	gettid, 186
-	SYS	time, 201
 	SYS	getdents64, 217
-	SYS	clock_gettime, 228
 	SYS	clock_nanosleep, 230
 	SYS	epoll_wait, 232
 	SYS	epoll_ctl, 233
@@ -245,6 +246,162 @@ sys_bad: negl	%eax
 	SYS	memfd_create, 319
 	SYS	copy_file_range, 326
 	SYS	statx, 332
+/* What time it is. The kernel leaves in the memory of each program a function that says it without a call to the system (vdso), several times faster. It is looked for
+ * the first time; where it is not, as in Windows, the system is asked. Who calls these keeps all its registers but rax, rcx and r11, as with a call to the system */
+	FN	clock_gettime			/* rdi which clock  rsi 16 bytes: seconds and ns */
+	movq	in_mem(%rip), %rax
+	cmpq	$1, %rax
+	jbe	2f
+1:	pushq	%rbp
+	movq	%rsp, %rbp
+	pushq	%rdi
+	pushq	%rsi
+	pushq	%rdx
+	pushq	%r8
+	pushq	%r9
+	pushq	%r10
+	andq	$-16, %rsp
+	call	*%rax
+	movq	-8(%rbp), %rdi
+	movq	-16(%rbp), %rsi
+	movq	-24(%rbp), %rdx
+	movq	-32(%rbp), %r8
+	movq	-40(%rbp), %r9
+	movq	-48(%rbp), %r10
+	leave
+	cltq
+	testq	%rax, %rax
+	js	sys_bad
+	ret
+2:	je	3f
+	call	look_in_mem
+	movq	in_mem(%rip), %rax
+	cmpq	$1, %rax
+	ja	1b
+3:	movl	$228, %eax
+	jmp	sys_go
+	FN	gettimeofday			/* rdi 16 bytes: seconds and us  rsi the zone, that nobody asks for */
+	testq	%rsi, %rsi
+	jne	1f
+	testq	%rdi, %rdi
+	je	1f
+	pushq	%rdi
+	movq	%rdi, %rsi
+	xorl	%edi, %edi
+	call	clock_gettime
+	popq	%rdi
+	movl	$0, %esi
+	testq	%rax, %rax
+	jne	2f
+	pushq	%rdx
+	movq	8(%rdi), %rax
+	xorl	%edx, %edx
+	movl	$1000, %ecx
+	divq	%rcx
+	movq	%rax, 8(%rdi)
+	popq	%rdx
+	xorl	%eax, %eax
+2:	ret
+1:	movl	$96, %eax
+	jmp	sys_go
+	FN	time				/* rdi where it goes too, or 0 > the seconds */
+	pushq	%rdi
+	pushq	%rsi
+	subq	$24, %rsp
+	xorl	%edi, %edi
+	movq	%rsp, %rsi
+	call	clock_gettime
+	testq	%rax, %rax
+	movq	(%rsp), %rax
+	leaq	24(%rsp), %rsp
+	popq	%rsi
+	popq	%rdi
+	jne	1f
+	testq	%rdi, %rdi
+	je	2f
+	movq	%rax, (%rdi)
+2:	ret
+1:	movl	$201, %eax
+	jmp	sys_go
+/* in_mem: from the memory where the program begins, that is an ELF as any other */
+look_in_mem:
+	pushq	%rbx
+	pushq	%rdi
+	pushq	%rsi
+	pushq	%rdx
+	pushq	%r8
+	pushq	%r9
+	pushq	%r10
+	movq	$1, in_mem(%rip)
+	movq	aux(%rip), %rax
+	testq	%rax, %rax
+	je	9f
+1:	movq	(%rax), %rcx
+	testq	%rcx, %rcx
+	je	9f
+	addq	$16, %rax
+	cmpq	$33, %rcx			/* AT_SYSINFO_EHDR */
+	jne	1b
+	movq	-8(%rax), %rbx
+	testq	%rbx, %rbx
+	je	9f
+	cmpl	$0x464c457f, (%rbx)
+	jne	9f
+	movq	32(%rbx), %rax			/* what it has in memory: 2 is the table of its names */
+	addq	%rbx, %rax
+	movzwl	56(%rbx), %ecx
+2:	decl	%ecx
+	js	9f
+	cmpl	$2, (%rax)
+	je	3f
+	addq	$56, %rax
+	jmp	2b
+3:	movq	16(%rax), %rax
+	addq	%rbx, %rax
+	xorl	%r8d, %r8d			/* the names  r9 their texts */
+	xorl	%r9d, %r9d
+4:	movq	(%rax), %rcx
+	addq	$16, %rax
+	cmpq	$5, %rcx
+	cmoveq	-8(%rax), %r9
+	cmpq	$6, %rcx
+	cmoveq	-8(%rax), %r8
+	testq	%rcx, %rcx
+	jne	4b
+	testq	%r8, %r8
+	je	9f
+	cmpq	%r8, %r9			/* nobody says how many there are: the texts come after them */
+	jbe	9f
+	addq	%rbx, %r8
+	addq	%rbx, %r9
+	movq	%r9, %r10
+5:	addq	$24, %r8
+	leaq	24(%r8), %rax
+	cmpq	%r10, %rax
+	ja	9f
+	movl	(%r8), %esi
+	addq	%r9, %rsi
+	leaq	mem_name(%rip), %rdi
+	movl	$21, %ecx
+	cld
+	repe	cmpsb
+	jne	5b
+	movq	8(%r8), %rax
+	testq	%rax, %rax
+	je	9f
+	addq	%rbx, %rax
+	movq	%rax, in_mem(%rip)
+9:	popq	%r10
+	popq	%r9
+	popq	%r8
+	popq	%rdx
+	popq	%rsi
+	popq	%rdi
+	popq	%rbx
+	ret
+	.section .rodata
+mem_name: .string "__vdso_clock_gettime"
+	.text
 	FN	send
 	xorl	%r8d, %r8d
 	xorl	%r9d, %r9d
