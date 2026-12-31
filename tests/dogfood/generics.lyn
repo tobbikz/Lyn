@@ -1,0 +1,141 @@
+// expect: what they give: 0 wrong
+// expect: what --check says: 0 wrong
+// expect: a T called I, S or U: 0 wrong
+// #717: s:=id(3) and then str_len(s) passed --check, as f/id[T](x:T)>T lost what T was. Now a call and a record keep it.
+m/generics
+i/proc
+i/sys
+r/Box[T]{v:T}
+r/P[A,B]{a:A b:B n:I}
+r/N[T]{v:T next:Option[N[T]]}
+f/id[T](x:T)>T{^x}
+f/first[T](xs:L[T],o:T)>T{
+  ?len(xs)==0{^o}
+  ^get(xs,0)
+}
+f/turn[A,B](p:P[A,B])>P[B,A]{^P{a:p.b b:p.a n:p.n+1}}
+f/either[T](a:T,b:T,c:B)>T{
+  ?c{^a}
+  ^b
+}
+f/note(v:Json)>Json{
+  ?str_len(json_stringify(v))>3{^"long"}
+  ^v
+}
+f/idi(x:I)>I{^x}
+f/firsti(xs:L[I],o:I)>I{
+  ?len(xs)==0{^o}
+  ^get(xs,0)
+}
+/// the U, the I and the S of a function are its own, and not Unit, Int and Str
+f/unit[U](x:U)>U{^x}
+f/int[I](xs:L[I],o:I)>I{
+  r:=o
+  %x~xs{r=x}
+  ^r
+}
+r/St[S]{x:S}
+
+f/is(name:S,got:S,want:S)>I/io{
+  ?got==want{^0}
+  print(str_join([name,": ",str_slice(got,0,400),", and not ",want],""))
+  ^1
+}
+/// in a loop, where a small function is written in the place of its call
+f/values()>I/io{
+  out:=[]
+  t:=0
+  %i~range(0,4){
+    t=t+id(i)+either(i,100,i>2)
+    out=push(out,str_join([id(str_int(i)),either("a","b",i<2),json_stringify(note(i*400)),json_stringify(id([i])),json_stringify(id(i==1)),str_float(id(1.5)*2.0)],""))
+  }
+  bad:=is("in a loop",str_join(push(out,str_int(t))," "),"0a0[0]false3 1a400[1]true3 2b800[2]false3 3b\"long\"[3]false3 309")
+  p:=turn(turn(P{a:1 b:"x" n:0}))
+  bad=bad+is("twice",str_join([str_int(p.a+1),p.b,str_int(p.n)]," "),"2 x 2")
+  n:=N{v:1 next:None}
+  %i~range(2,5){n=N{v:i next:Some(n)}}
+  s:=n.v
+  at:=n
+  more:=true
+  @more{#at.next{Some(m)>{
+      at=m
+      s=s*10+m.v
+    }
+    None>{more=false}}}
+  ^bad+is("one inside another",str_int(s),"4321")
+}
+f/names()>I/io{
+  b:=St{x:2}
+  ^is("names",str_join([str_int(unit(3)+1),str_int(int([1,2],0)+1),int(["a"],""),str_int(b.x+1)]," "),"4 3 a 3")
+}
+f/checks()>I/io,fs{
+  head:="m/a\nr/Box[T]{v:T}\nr/P[A,B]{a:A b:B n:I}\nr/Q[T]{x:Box[T] ys:L[T]}\nr/N[T]{v:T next:Option[N[T]]}\nf/id[T](x:T)>T{^x}\nf/first[T](xs:L[T],o:T)>T{?len(xs)==0{^o} ^get(xs,0)}\nf/two[T,U](a:T,b:U)>P[U,T]{^P{a:b b:a n:1}}\nf/box[T](x:T)>Box[T]{^Box{v:x}}\nf/open[T](b:Box[T])>T{^b.v}\nf/one(b:Box[I])>I{^b.v}\nf/ok[T](x:T)>Result[T,S]{^Ok(x)}\nf/main()>U/io{\n"
+  d:=sys.own_tmp("lyn_generics")
+  _m:=sys.mkdirs(d)
+  p:=sys.join(d,"a.lyn")
+  bad:=0
+  %r~[["print(str_len(id(3)))","`str_len` takes S as argument 1, and here it gets I"],
+    ["print(str_len(id(\"a\")))","check ok"],
+    ["s:=id(3) print(str_len(s))","`str_len` takes S as argument 1, and here it gets I"],
+    ["b:=Box{v:3} print(str_len(b.v))","`str_len` takes S as argument 1, and here it gets I"],
+    ["print(str_len(first([1],2)))","`str_len` takes S as argument 1, and here it gets I"],
+    ["print(first([\"a\"],2))","E310: `first`: the same T is S in one place and I in another"],
+    ["q:=Q{x:Box{v:1} ys:[\"a\"]} print(q)","E310: `Q`: the same T"],
+    ["p:=two(1,\"a\") print(p.a+1)","E320"],
+    ["p:=two(1,\"a\") print(p.b+1)","check ok"],
+    ["print(str_len(open(box(3))))","`str_len` takes S as argument 1, and here it gets I"],
+    ["print(one(Box{v:\"a\"}))","takes Box[I] as `b`, and here it gets Box[S]"],
+    ["print(one(Box{v:1}))","check ok"],
+    ["b:=Box{v:1} b=Box{v:\"a\"}","E325: `b` is Box[I]"],
+    ["b:=Box{v:[]} b=Box{v:[1]} print(b.v)","check ok"],
+    ["#ok(3){Ok(v)>{print(str_len(v))} Err(e)>{print(e)}}","`str_len` takes S as argument 1, and here it gets I"],
+    ["print(str_len(id(json_parse(\"1\"))))","check ok"],
+    ["print(first([1,2.5],1))","check ok"],
+    ["n:=N{v:1 next:Some(N{v:2 next:None})} #n.next{Some(m)>{print(str_len(m.v))} None>{}}","`str_len` takes S as argument 1, and here it gets I"],
+    ["b:=box(1) %i~range(0,40){print(box(box(i)).v.v+1)} print(b.v)","check ok"],
+    ["b:=id(1) @b<9{b=id(b+1)} print(b)","check ok"],
+    ["g:=|x|id(x) print(str_len(g(1)))","`str_len` takes S as argument 1, and here it gets I"],
+    ["#box(1){Box{v:x}>{print(str_len(x))}}","`str_len` takes S as argument 1, and here it gets I"],
+    ["%b~[Box{v:1},Box{v:2}]{print(str_len(b.v))}","`str_len` takes S as argument 1, and here it gets I"],
+    ["print(Box{v:1}==Box{v:\"a\"})","E321"],
+    ["print(Box{v:1}==box(1))","check ok"],
+    ["x:=id(2.5) print(x+1.5)","check ok"]]{
+    write_file(p,str_join([head,get(r,0),"\n}\n"],""))
+    t:=get(proc.run([sys.full("/proc/self/exe"),"--check",p],sys.environment(),"",20000),1)
+    ?str_contains(t,get(r,1))==false{bad=bad+is(get(r,0),t,get(r,1))}
+  }
+  _r:=sys.remove_tree(d)
+  ^bad
+}
+f/took(name:S,t:I)>U/io{print(str_join([name,": ",str_int(now_ms()-t)," ms"],""))}
+/// lyn tests/dogfood/generics.lyn show: 30,000,000 calls of each one, and the same function written for one type
+f/show()>U/io{
+  xs:=range(0,1000)
+  s:=0
+  t:=now_ms()
+  %i~range(0,30000000){s=s+id(i)}
+  took("id of T",t)
+  t=now_ms()
+  %i~range(0,30000000){s=s+idi(i)}
+  took("id of I",t)
+  t=now_ms()
+  %i~range(0,30000000){s=s+first(xs,i)}
+  took("first of T",t)
+  t=now_ms()
+  %i~range(0,30000000){s=s+firsti(xs,i)}
+  took("first of I",t)
+  t=now_ms()
+  %i~range(0,30000){s=s+int(xs,i)}
+  took("1,000 of T",t)
+  ?s==0{print("")}
+}
+f/say(what:S,n:I)>U/io{print(str_join([what,": ",str_int(n)," wrong"],""))}
+f/main()>U/io,fs{
+  ?len(args())>0{
+    show()
+    exit(0)
+  }
+  say("what they give",values())
+  say("what --check says",checks())
+  say("a T called I, S or U",names())
+}

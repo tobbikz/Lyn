@@ -4876,6 +4876,19 @@ parse_ty:
 	subq	$8, %rsp
 	call	rk_read				/* the type as it is written, for the checker: fe_surface.S */
 	addq	$8, %rsp
+	movq	rk_ty(%rip), %rax
+	testq	%rax, %rax
+	je	parse_ty0
+	cmpl	$0, 36(%rax)
+	je	parse_ty0
+	pushq	(%rax)				/* f/id[U](x:U): it is the U of that function, and not the U of the language */
+	call	parse_ty0
+	popq	%rcx
+	movl	$0, ty_in(%rip)
+	testq	%rcx, %rcx
+	movl	$6, %ecx
+	cmove	%ecx, %eax
+	ret
 parse_ty0:
 	movl	$0, ty_in(%rip)
 	pushq	%r15
