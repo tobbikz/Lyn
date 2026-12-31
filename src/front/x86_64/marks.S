@@ -7298,7 +7298,7 @@ mk_how2: .string "`%s`, that is not verified: the head of %s.%s at %s:%lld says 
 mk_how3: .string "`%s`, a guess that is not verified: the head of %s.%s at %s:%lld says Inf"
 mk_asn: .string "(value:type)"
 mk_case: .string "the case of an enum"
-mk_idle: .string "str_trim", "str_upper", "str_lower", "json_stringify", "json_parse", "to_float", "to_int", "str_chr", "F_of", "str_format", "str_slice", "txt_slice", "str_split", "txt_list"
+mk_idle: .string "str_trim", "str_upper", "str_lower", "json_stringify", "json_parse", "json_read", "to_float", "to_int", "str_chr", "F_of", "str_format", "str_slice", "txt_slice", "str_split", "txt_list"
 	.string	"str_packed", "str_hex", "get", "get_or", "push", "list_set", "list_slice", "list_rev", "list_sort", "list_map", "list_sum", "map_new", "map_set", "map_get", "keys"
 	.string	"len", "str_len", "str_find", "str_count", "taint", "infer", "assume", "now_ms", "range", "args", "env_get", "abs", "name_id", "name_of", ""
 mk_said: .string "the head of the function says so"
@@ -7345,7 +7345,7 @@ mk_names:
 	MK	u-, sin, cos, tan, asin, acos, atan, atan2, exp, ln, floor, ceil, epi_unwrap, epi_tag, verify_gate, verified, list_sum, provenance, label, label_unwrap, label_of
 	MK	u-, provenance_wire, provenance_hash, provenance_extend, provenance_parse, intent_k, scar_share, wrapping_add, wrapping_sub, wrapping_mul, canon_eq, wire_out
 	MK	v-, str_slice, txt_slice
-	MK	y-, json_parse, str_packed, str_hex
+	MK	y-, json_parse, json_read, str_packed, str_hex
 	MK	a-, str_split, txt_list
 	MK	r-, str_replace
 	MK	g-, get, get_or

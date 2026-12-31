@@ -3791,6 +3791,13 @@ rk_full: .skip	4				/* names of records with their modules */
 rk_pars: .skip	4				/* how many of the names are parameters */
 rk_line: .skip	72				/* what a name is compared with, letter by letter (rk_far) */
 	.balign	8
+rk_jn:	.skip	8				/* json_read: how many records its type has, */
+rk_jr:	.skip	4*256				/* which ones, */
+rk_jp:	.skip	8				/* where what is said of them goes, */
+rk_jbad: .skip	8				/* and the name of a type that it cannot read */
+rk_jd:	.skip	65536
+rk_jend:
+	.balign	8
 rk_to:
 	.popsection
 	.text
@@ -4273,6 +4280,279 @@ rk_after:
 	movq	cur_mod(%rip), %rdx
 	call	rk_put
 	popq	%rax
+	ret
+
+/* the second argument of the call rbx, that is read now: when that is json_read, and what is written is a type, it is read here > rax a text that says
+ * nothing yet, with the place of the type in rk_asc, and one more; 0 it is as any other */
+	.globl	rk_argtype
+	.type	rk_argtype, @function
+rk_argtype:
+	pushq	%rbp
+	movq	%rsp, %rbp
+	andq	$-16, %rsp
+	movq	24(%rbx), %rdi
+	leaq	rk_jname(%rip), %rsi
+	call	qcmp
+	testl	%eax, %eax
+	jne	8f
+	movslq	tp(%rip), %rax
+	shlq	$5, %rax
+	addq	toks(%rip), %rax
+	cmpl	$1, (%rax)
+	jne	8f
+	movq	8(%rax), %rcx
+	movzbl	(%rcx), %ecx
+	subl	$'A', %ecx
+	cmpl	$25, %ecx
+	ja	8f
+	cmpl	$5, 32(%rax)
+	je	1f
+	cmpl	$8, 32(%rax)
+	jne	8f
+1:	call	parse_ty
+	movq	$0, rk_asce(%rip)		/* no value has that type: it has to exist, and no more */
+	call	rk_after
+	movl	$88, %edi
+	call	al_aalloc
+	movq	%rax, %rdi
+	movq	%rax, %rdx
+	movl	$11, %ecx
+	xorl	%eax, %eax
+	rep stosq
+	movl	$1, (%rdx)
+	movl	$2, 4(%rdx)
+	movq	rk_asc+8(%rip), %rax
+	shrq	$4, %rax
+	movq	%rax, 8(%rdx)
+	leaq	rk_jyet(%rip), %rax
+	movq	%rax, 16(%rdx)
+	movq	%rdx, %rax
+	leave
+	ret
+8:	xorl	%eax, %eax
+	leave
+	ret
+
+/* the letters rsi go to rk_jp */
+rk_jput:
+	movq	rk_jp(%rip), %rdi
+1:	movb	(%rsi), %al
+	testb	%al, %al
+	je	2f
+	movb	%al, (%rdi)
+	incq	%rdi
+	incq	%rsi
+	jmp	1b
+2:	movq	%rdi, rk_jp(%rip)
+	ret
+/* the letter al goes to rk_jp */
+rk_jlet:
+	movq	rk_jp(%rip), %rdi
+	movb	%al, (%rdi)
+	incq	rk_jp(%rip)
+	ret
+/* the type rdi, that is written in the module rsi, for json_read: i f s b, j any value, l and o and m with what they have, r with the number of
+ * a record and ; > eax 0, or 1 when it has something that no JSON says, and rk_jbad the name of that */
+	.type	rk_jtype, @function
+rk_jtype:
+	pushq	%rbx
+	pushq	%r12
+	subq	$8, %rsp
+	movq	%rdi, %rbx
+	movq	%rsi, %r12
+	movl	$'j', %eax			/* L, and nobody says of what */
+	testq	%rbx, %rbx
+	je	7f
+	leaq	rk_jd+65536-1024(%rip), %rcx
+	leaq	rk_jbig(%rip), %rax
+	cmpq	%rcx, rk_jp(%rip)
+	ja	81f
+	movq	(%rbx), %rdi
+	testq	%rdi, %rdi			/* the T of r/Box[T] */
+	je	8f
+	leaq	rk_jtn(%rip), %rsi
+	call	qcmp
+	testl	%eax, %eax
+	je	1f
+	movq	(%rbx), %rdi
+	leaq	rk_jinf(%rip), %rsi
+	call	qcmp
+	testl	%eax, %eax
+	jne	2f
+1:	movq	16(%rbx), %rdi			/* Tn[S]: the mark is of the checker */
+	jmp	61f
+2:	movq	%rbx, %rdi
+	movq	%r12, %rsi
+	call	rk_kind
+	cmpl	$1, %eax
+	jne	3f
+	movq	(%rbx), %rdi
+	leaq	rk_jjson(%rip), %rsi
+	call	qcmp
+	testl	%eax, %eax
+	jne	8f
+	movl	$'j', %eax
+	jmp	7f
+3:	cmpl	$5, %eax
+	ja	4f
+	leaq	rk_jlets(%rip), %rcx
+	movzbl	(%rcx,%rax), %eax
+	jmp	7f
+4:	movl	%eax, %edi
+	call	rk_at_kind
+	movl	4(%rax), %edx
+	movl	(%rax), %ecx
+	cmpl	$4, %ecx
+	je	5f
+	movl	$'l', %eax
+	cmpl	$2, %ecx
+	je	6f
+	movl	$'o', %eax
+	cmpl	$7, %ecx
+	je	6f
+	cmpl	$3, %ecx
+	jne	8f
+	movl	$'m', %eax
+	movq	16(%rbx), %rbx
+	testq	%rbx, %rbx
+	je	62f
+	call	rk_jlet
+	movq	%rbx, %rdi			/* the names of an object are texts */
+	movq	%r12, %rsi
+	call	rk_kind
+	cmpl	$3, %eax
+	jne	8f
+	movq	24(%rbx), %rdi
+	jmp	61f
+5:	xorl	%eax, %eax			/* a record: which one of these */
+	leaq	rk_jr(%rip), %rcx
+51:	cmpq	rk_jn(%rip), %rax
+	jae	52f
+	cmpl	(%rcx,%rax,4), %edx
+	je	53f
+	incq	%rax
+	jmp	51b
+52:	cmpq	$255, %rax
+	leaq	rk_jbig(%rip), %rsi
+	jae	82f
+	movl	%edx, (%rcx,%rax,4)
+	incq	rk_jn(%rip)
+53:	movl	%eax, %ebx
+	movl	$'r', %eax
+	call	rk_jlet
+	movl	%ebx, %eax
+	xorl	%edx, %edx
+	movl	$100, %ecx
+	divl	%ecx
+	movl	%edx, %ebx
+	addl	$'0', %eax
+	call	rk_jlet
+	movl	%ebx, %eax
+	xorl	%edx, %edx
+	movl	$10, %ecx
+	divl	%ecx
+	movl	%edx, %ebx
+	addl	$'0', %eax
+	call	rk_jlet
+	leal	'0'(%rbx), %eax
+	jmp	7f
+62:	call	rk_jlet
+	movl	$'j', %eax
+	jmp	7f
+6:	call	rk_jlet
+	movq	16(%rbx), %rdi
+61:	movq	%r12, %rsi
+	call	rk_jtype
+	jmp	9f
+7:	call	rk_jlet
+	xorl	%eax, %eax
+	jmp	9f
+82:	movq	%rsi, %rax
+	jmp	81f
+8:	movq	(%rbx), %rax
+	testq	%rax, %rax
+	jne	81f
+	leaq	rk_jt(%rip), %rax
+81:	movq	%rax, rk_jbad(%rip)
+	movl	$1, %eax
+9:	addq	$8, %rsp
+	popq	%r12
+	popq	%rbx
+	ret
+/* all of the type rdi, that is written in the module rsi > rax the text that json_read gets, 0 it cannot be read (rk_jbad). The type, and in a line each
+ * record that it has: Note{title:s,done:b,} */
+	.type	rk_jdesc, @function
+rk_jdesc:
+	pushq	%rbx
+	pushq	%rbp
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	leaq	rk_jd(%rip), %rax
+	movq	%rax, rk_jp(%rip)
+	movq	$0, rk_jn(%rip)
+	call	rk_jtype
+	testl	%eax, %eax
+	jne	8f
+	xorl	%ebx, %ebx
+1:	cmpq	rk_jn(%rip), %rbx
+	jae	4f
+	leaq	rk_jr(%rip), %rax
+	movslq	(%rax,%rbx,4), %rbp
+	incq	%rbx
+	movq	%rbp, %r12
+	shlq	$5, %r12
+	addq	recs(%rip), %r12
+	shlq	$4, %rbp
+	addq	rk_rec(%rip), %rbp
+	movl	$10, %eax
+	call	rk_jlet
+	movq	(%r12), %rsi
+	call	rk_jput
+	movl	$'{', %eax
+	call	rk_jlet
+	xorl	%r13d, %r13d
+2:	cmpl	24(%r12), %r13d
+	jge	3f
+	movq	8(%r12), %rax
+	movq	(%rax,%r13,8), %rsi
+	call	rk_jput
+	movl	$':', %eax
+	call	rk_jlet
+	movq	%r13, %rax
+	shlq	$4, %rax
+	addq	(%rbp), %rax
+	addq	rk_d(%rip), %rax
+	movq	(%rax), %rdi
+	movq	8(%rbp), %rsi
+	call	rk_jtype
+	testl	%eax, %eax
+	jne	8f
+	movl	$',', %eax
+	call	rk_jlet
+	incq	%r13
+	jmp	2b
+3:	movl	$'}', %eax
+	call	rk_jlet
+	jmp	1b
+4:	xorl	%eax, %eax
+	call	rk_jlet
+	leaq	rk_jd(%rip), %r12
+	movq	rk_jp(%rip), %rdi
+	subq	%r12, %rdi
+	movq	%rdi, %r13
+	call	al_aalloc
+	movq	%rax, %rdi
+	movq	%r12, %rsi
+	movq	%r13, %rcx
+	rep movsb
+	jmp	9f
+8:	xorl	%eax, %eax
+9:	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbp
+	popq	%rbx
 	ret
 
 /* the file cur_src_path was read, and its module is known */
@@ -9343,6 +9623,8 @@ rk_e:
 	movl	(%rsp), %ebp
 	cmpl	$'j', %r13d
 	je	44f
+	cmpl	$'J', %r13d
+	je	47f
 	cmpl	$'O', %r13d
 	je	451f
 	cmpl	$'q', %r13d
@@ -9370,6 +9652,46 @@ rk_e:
 	movl	%ebp, %edi
 	call	rk_tellnot
 441:	movl	$3, %ebp
+	jmp	.Lrk_out
+47:	movl	$1, %ebp			/* json_read(x,T): Result[T,S] */
+	cmpl	$2, 40(%rbx)
+	jne	.Lrk_out
+	movq	32(%rbx), %rax
+	movq	8(%rax), %r12
+	cmpl	$1, (%r12)
+	jne	471f
+	movq	8(%r12), %r13
+	testq	%r13, %r13
+	je	471f
+	shlq	$4, %r13
+	addq	rk_asc(%rip), %r13
+	movq	-16(%r13), %rdi
+	movq	-8(%r13), %rsi
+	movq	16(%r12), %rax
+	cmpb	$1, (%rax)			/* it was done before */
+	jne	470f
+	call	rk_jdesc
+	testq	%rax, %rax
+	je	472f
+	movq	%rax, 16(%r12)
+	movq	-16(%r13), %rdi
+	movq	-8(%r13), %rsi
+470:	call	rk_kind
+	movl	%eax, %esi
+	movl	$3, %edx
+	movl	$8, %edi
+	call	rk_mk
+	movl	%eax, %ebp
+	jmp	.Lrk_out
+471:	leaq	rk_jno(%rip), %rdi
+	jmp	473f
+472:	leaq	rk_jcannot(%rip), %rdi
+	movq	rk_jbad(%rip), %rsi
+473:	movl	$1, rk_seen(%rip)
+	cmpl	$0, rk_say(%rip)
+	je	.Lrk_out
+	xorl	%eax, %eax
+	call	al_die
 	jmp	.Lrk_out
 45:	movl	%ebp, %edi			/* map_get(m,k): Some of what the map has */
 	call	rk_at_kind
@@ -11541,6 +11863,16 @@ rk_nofld: .string "E305: a value of type %s has no field, nor method, `%s`%s"
 rk_noround: .string "E319: a loop goes over an L, and here it gets %s%s"
 rk_nocall: .string "E319: only a function can be called, and here it is %s%s"
 rk_notry: .string "E329: `?` opens a Result or an Option, and here it is %s"
+rk_jname: .string "json_read"
+rk_jyet: .string "\001"
+rk_jtn:	.string	"Tn"
+rk_jinf: .string "Inf"
+rk_jjson: .string "Json"
+rk_jt:	.string	"T"
+rk_jbig: .string "more than 255 records, or so many fields"
+rk_jlets: .ascii "??isbf"
+rk_jno:	.string "E335: `json_read` takes the name of a type as argument 2: json_read(text,Note)"
+rk_jcannot: .string "E335: `json_read` cannot read `%s`: there are I, F, S, B, Json, L[T], M[S,T], Option[T], and records with those"
 rk_noor: .string "E329: or_else opens a Result or an Option, and here it is %s"
 rk_orno: .string "E334: or_else gives what is inside, %s, and in its place %s%s: both have one type"
 rk_aresult: .string "E332: nobody looks at what this gives, %s: a match, `?` or or_else opens it"
@@ -11861,7 +12193,7 @@ rk_sigs:					/* what the functions of the language take: i I  j I or B  n I or F
 	.endr
 	.byte	0
 	.string	"s."
-	.irp	n, dict_set, kg_has, label
+	.irp	n, json_read, dict_set, kg_has, label
 	.string	"\n"
 	.endr
 	.byte	0
@@ -12008,7 +12340,7 @@ rk_ours:					/* what the language itself makes with a name */
 rk_ret:	.string	"ret"
 rk_known:					/* 2 to 5 its kind, S and I a list of them, l the same list, c and d that list with the second or the third
 						 * argument in it, e one of what the list has, n and p a map: new, and with the third argument in it */
-	.irp	n, 2len, 2str_len, 2str_find, 2str_count, 2str_packed, 2txt_len, 2to_int, 4str_contains, 4json_ok, 4file_exists, 4is_tainted
+	.irp	n, 2len, 2str_len, 2str_find, 2str_count, 2str_packed, 2txt_len, 2to_int, 4str_contains, Jjson_read, 4json_ok, 4file_exists, 4is_tainted
 	.string	"\n"
 	.endr
 	.irp	n, 3str_concat, 3str_slice, 3str_replace, 3str_trim, 3str_join, 3str_lower, 3str_upper, 3str_int, 3str_chr,  3txt_slice, 3read_file

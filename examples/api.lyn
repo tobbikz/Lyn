@@ -37,22 +37,14 @@ Reply one(list rows) {
 
 int id(Asked q) { return num.int_or(serve.part(q, "id"), 0) }
 
-/// title and text of the body, or why it is no note
-Result<list<string>, string> note(Asked q) {
-    if not json_ok(q.body) { return Err("the body has to be JSON") }
-    v = json_parse(q.body)
-    /// [1] and 7 are JSON too, and have no names
-    if str_slice(json_stringify(v), 0, 1) != "\{" {
-        return Err("a note is \{\"title\":\"..\",\"text\":\"..\"}")
-    }
-    out = []
-    for name in ["title", "text"] {
-        x = map_or(v, name, none)
-        if str_slice(json_stringify(x), 0, 1) != "\"" { return Err("a note has a text in " + name) }
-        out += [x]
-    }
-    if out[0] == "" { return Err("the title is empty") }
-    return Ok(out)
+/// what a client sends (docs/JSON.md)
+struct Note { string title, string text }
+
+/// the note of the body, or why it is none
+Result<Note, string> note(Asked q) {
+    n = try json_read(q.body, Note)
+    if n.title == "" { return Err("the title is empty") }
+    return Ok(n)
 }
 
 /// the column that goes in the question is one of ours, and not what the client wrote
@@ -69,7 +61,7 @@ Reply all(Db d, Asked q) {
 
 Reply create(Db d, Asked q) {
     switch note(q) {
-        case Ok(n) { return reply(db.ask(d, "insert into notes(title,text) values(?,?) returning id", n), (rows) => serve.json(201, rows[0])) }
+        case Ok(n) { return reply(db.ask(d, "insert into notes(title,text) values(?,?) returning id", [n.title, n.text]), (rows) => serve.json(201, rows[0])) }
         case Err(e) { return fail(400, e) }
     }
 }
@@ -80,7 +72,7 @@ Reply read(Db d, Asked q) {
 
 Reply update(Db d, Asked q) {
     switch note(q) {
-        case Ok(n) { return reply(db.ask(d, "update notes set title=?, text=? where id=? returning id, title, text", push(n, id(q))), one) }
+        case Ok(n) { return reply(db.ask(d, "update notes set title=?, text=? where id=? returning id, title, text", [n.title, n.text, id(q)]), one) }
         case Err(e) { return fail(400, e) }
     }
 }

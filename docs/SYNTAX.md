@@ -22,6 +22,7 @@ Every form of Lyn with one tested example. `tests/dogfood/syntax_reference.lyn` 
 | enum | `e/Name{Case Other(Type)}` | Make a case as `Case` or `Other(value)`; open with `#`. |
 | Option | `Option[T]` · `Some(v)` · `None` | Open with `#`, `?` or `or_else`. |
 | Result | `Result[T,E]` · `Ok(v)` · `Err(e)` | Open with `#`, `?` or `or_else`. |
+| JSON | `json_read(text,Note)` | `Result[Note,S]`: a value of that type, or what is wrong and where ([JSON.md](JSON.md)). |
 | closure | `\|x\|x+1` · `\|a,b\|{…}` | A value; call it as `g(value)`. |
 | List / Map / Tensor | `L[I]` · `M[S,I]` · `Ten[F]` | `[1,2,3]`, `get(xs, i)`, `get_or(xs, i, other)`, `map_new()`/`map_set`/`map_get`/`map_or`/`keys`, `tensor([...])`/`tensor_get`. `get_or(xs, i, other)` gives `other` when `i` is not in the list. `map_set` gives a map; the map that was passed in stays as it was. `keys(m)` walks the names. There is no `map_del`. |
 | Epistemic | `V[T]` · `Inf[T]` · `Tn[T]` | Verified, Inferred, Tainted. A verifier returns `V[S,use]` (`use` is `path`, `sql`, `shell`, `program`, `html` or `url`). |

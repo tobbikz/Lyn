@@ -72,6 +72,7 @@ The function gets an `Asked`. Each of these is `Tn[S]`:
 | `serve.query(q,name)` | a value after the `?` |
 | `serve.form(q,name)` | a value of a form in the body |
 | `serve.head(q,name)` | a header, its name in any letters |
+| `json_read(q.body,Note)` | the body as a record, or what is wrong with it ([JSON.md](JSON.md)). Its fields are `Tn` too |
 
 What is not there is `""`. `--check` stops a program that takes one of them to a place that hurts:
 

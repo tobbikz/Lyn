@@ -997,6 +997,641 @@ h_json_ok:
 9:	addq	$56, %rsp
 	ret
 
+/* json_read(text, T): Ok of the value of the type T that the text has, or Err with what is wrong and where. The checker (rk_jdesc) writes what T is instead of its
+ * name: the type, and in a line each record that it has, Note{title:s,done:b,}.
+ * What is said of a type is read once, and stays (jd_ways). A type is 16 bytes: its letter, and at 8 what it has: the type of l, o and m, the record of r.
+ * A record is 24: name, how many fields, where they are, 16 each: name, type */
+	.globl	h_json_read
+h_json_read:
+	subq	$104, %rsp			/* 0 the text  40 the type  80 what is wrong */
+	movl	$2, %edi
+	call	sp_need
+	xorl	%edi, %edi
+	movq	%rsp, %rdx
+	call	sp_eval
+	movl	$1, %edi
+	leaq	40(%rsp), %rdx
+	call	sp_eval
+	movl	(%rsp), %ecx
+	movl	$1, %edi
+	leaq	jm_s(%rip), %rsi
+	cmpl	$2, %ecx
+	jne	kg_wrong
+	movl	40(%rsp), %ecx
+	movl	$2, %edi
+	leaq	jm_type(%rip), %rsi
+	cmpl	$2, %ecx
+	jne	kg_wrong
+	movq	56(%rsp), %rax
+	cmpb	$1, (%rax)			/* no checker saw it */
+	je	kg_wrong
+	movl	$40, %edi
+	call	al_aalloc
+	movq	%rax, %r14
+	movq	%rax, %rdi
+	movq	16(%rsp), %rbx
+	movq	$0, j_deep(%rip)
+	movq	$0, j_who(%rip)
+	call	jr_val
+	testl	%eax, %eax
+	je	7f
+	call	jr_ws
+	testb	%al, %al
+	jne	7f
+	movq	56(%rsp), %rdi
+	call	jd_way
+	leaq	80(%rsp), %rcx
+	movq	$0, (%rcx)
+	movq	%rax, %rdi
+	movq	%r14, %rsi
+	xorl	%edx, %edx
+	call	jd_fit
+	movq	80(%rsp), %rbx
+	testl	%eax, %eax
+	je	8f
+	movq	$8, (%r15)
+	movq	$0, 8(%r15)
+	leaq	jd_ok(%rip), %rax
+	jmp	9f
+7:	leaq	jd_nojson(%rip), %rbx
+	leaq	jd_much(%rip), %rax
+	cmpq	$20000, j_deep(%rip)
+	cmovg	%rax, %rbx
+8:	movl	$40, %edi
+	call	al_aalloc
+	movq	%rax, %r14
+	movq	$2, (%r14)
+	movq	$0, 8(%r14)
+	movq	%rbx, 16(%r14)
+	movq	$0, 24(%r14)
+	movq	$0, 32(%r14)
+	movq	$8, (%r15)
+	movq	$0, 8(%r15)
+	leaq	jd_err(%rip), %rax
+9:	movq	%rax, 16(%r15)
+	movq	%r14, 24(%r15)
+	movq	$1, 32(%r15)
+	addq	$104, %rsp
+	ret
+
+/* what the text rdi says of a type, read > rax. The place of the text finds it most times, and its letters always */
+	.type	jd_way, @function
+jd_way:
+	pushq	%rbx
+	pushq	%rbp
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	movq	%rdi, %r12
+	movl	%edi, %ebp
+	shrl	$3, %ebp
+	andl	$63, %ebp
+	shlq	$4, %rbp
+	leaq	jd_last(%rip), %rax
+	addq	%rax, %rbp
+	movq	8(%rbp), %rbx			/* 32 bytes: the next one, its text, its type */
+	testq	%rbx, %rbx
+	je	1f
+	cmpq	(%rbp), %r12
+	jne	1f
+	movq	8(%rbx), %rsi
+	call	qcmp
+	testl	%eax, %eax
+	je	8f
+1:	movq	jd_ways(%rip), %rbx
+2:	testq	%rbx, %rbx
+	je	3f
+	movq	%r12, %rdi
+	movq	8(%rbx), %rsi
+	call	qcmp
+	testl	%eax, %eax
+	je	7f
+	movq	(%rbx), %rbx
+	jmp	2b
+3:	movl	$32, %edi
+	call	jd_room
+	movq	%rax, %rbx
+	movq	%r12, %rdi
+	call	strlen@PLT
+	movq	%rax, %r13
+	leaq	1(%rax), %rdi
+	call	jd_room
+	movq	%rax, 8(%rbx)
+	movq	%rax, %rdi
+	movq	%r12, %rsi
+	movq	%r13, %rcx
+	rep movsb
+	movl	$256*24, %edi			/* its records. The names are read from r12 on */
+	call	jd_room
+	movq	%rax, %r14
+	movq	8(%rbx), %r12
+	pushq	%rbx
+	subq	$8, %rsp
+	call	jd_type
+	addq	$8, %rsp
+	popq	%rbx
+	movq	%rax, 16(%rbx)
+4:	cmpb	$10, (%r12)			/* each record: Note{title:s,done:b,} */
+	jne	6f
+	incq	%r12
+	movl	$'{', %esi
+	call	jd_name
+	movq	%rax, (%r14)
+	movq	%r12, %rdi
+	xorl	%r13d, %r13d			/* how many fields */
+41:	movzbl	(%rdi), %eax
+	incq	%rdi
+	cmpl	$'}', %eax
+	je	42f
+	cmpl	$',', %eax
+	jne	41b
+	incq	%r13
+	jmp	41b
+42:	movq	%r13, 8(%r14)
+	movq	%r13, %rdi
+	shlq	$4, %rdi
+	addq	$16, %rdi
+	call	jd_room
+	movq	%rax, 16(%r14)
+	movq	%rax, %r13
+5:	cmpb	$'}', (%r12)
+	je	51f
+	movl	$':', %esi
+	call	jd_name
+	movq	%rax, (%r13)
+	pushq	%r14				/* where the first record is */
+	subq	$8, %rsp
+	movq	jd_first(%rip), %r14
+	call	jd_type
+	addq	$8, %rsp
+	popq	%r14
+	movq	%rax, 8(%r13)
+	incq	%r12				/* , */
+	addq	$16, %r13
+	jmp	5b
+51:	incq	%r12
+	addq	$24, %r14
+	jmp	4b
+6:	movq	jd_ways(%rip), %rax
+	movq	%rax, (%rbx)
+	movq	%rbx, jd_ways(%rip)
+	movq	8(%rbx), %r12			/* its own text is not where the other was: only the letters are compared */
+	jmp	8f
+7:	movq	%r12, (%rbp)
+	movq	%rbx, 8(%rbp)
+8:	movq	16(%rbx), %rax
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbp
+	popq	%rbx
+	ret
+/* rdi bytes, zeros, that nobody collects > rax */
+jd_room:
+	pushq	%rbp
+	movq	%rsp, %rbp
+	andq	$-16, %rsp
+	call	jalloc
+	leave
+	ret
+/* the letters from r12 to the letter esi, that is passed > rax a copy */
+jd_name:
+	pushq	%rsi
+	movq	%r12, %rdi
+1:	cmpb	%sil, (%rdi)
+	je	2f
+	incq	%rdi
+	jmp	1b
+2:	subq	%r12, %rdi
+	pushq	%rdi
+	incq	%rdi
+	call	jd_room
+	popq	%rcx
+	popq	%rsi
+	movq	%rax, %rdi
+	movq	%r12, %rsi
+	rep movsb
+	leaq	1(%rsi), %r12
+	ret
+/* the type at r12, that is passed; r14 the first record > rax */
+jd_type:
+	movq	%r14, jd_first(%rip)
+	pushq	%rbx
+	movl	$16, %edi
+	call	jd_room
+	movq	%rax, %rbx
+	movzbl	(%r12), %eax
+	incq	%r12
+	movl	%eax, (%rbx)
+	cmpl	$'r', %eax
+	je	1f
+	cmpl	$'l', %eax
+	je	2f
+	cmpl	$'o', %eax
+	je	2f
+	cmpl	$'m', %eax
+	jne	3f
+2:	call	jd_type
+	movq	%rax, 8(%rbx)
+	jmp	3f
+1:	movzbl	(%r12), %eax			/* three digits */
+	imull	$100, %eax, %eax
+	movzbl	1(%r12), %ecx
+	imull	$10, %ecx, %ecx
+	addl	%ecx, %eax
+	movzbl	2(%r12), %ecx
+	leal	-5328(%rax,%rcx), %eax		/* 48*111 */
+	addq	$3, %r12
+	imulq	$24, %rax, %rax
+	addq	%r14, %rax
+	movq	%rax, 8(%rbx)
+3:	movq	%rbx, %rax
+	popq	%rbx
+	ret
+
+/* the value rsi of a JSON, that nobody else has, becomes one of the type rdi. rdx where it is: the place of who has it, a name (0 none), a number; 0 it is all of the
+ * text. rcx where what is wrong goes > eax 1 it is one */
+	.type	jd_fit, @function
+jd_fit:
+	pushq	%rbx
+	pushq	%rbp
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	pushq	%r15
+	subq	$72, %rsp			/* 0 the place of what is in it  24 rdx  32 rcx  40 how many  48 a map while it is made */
+	movq	%rdi, %rbx
+	movq	%rsi, %r12
+	movq	%rdx, 24(%rsp)
+	movq	%rcx, 32(%rsp)
+	movq	%rdx, (%rsp)
+	movq	$0, 8(%rsp)
+0:	movl	(%rbx), %eax
+	movl	(%r12), %ecx
+	cmpl	$'s', %eax
+	je	1f
+	cmpl	$'i', %eax
+	je	2f
+	cmpl	$'b', %eax
+	je	3f
+	cmpl	$'f', %eax
+	je	4f
+	cmpl	$'r', %eax
+	je	.Ljd_rec
+	cmpl	$'o', %eax
+	je	5f
+	cmpl	$'l', %eax
+	je	6f
+	cmpl	$'m', %eax
+	je	.Ljd_map
+	jmp	.Ljd_yes			/* any */
+1:	cmpl	$2, %ecx
+	je	.Ljd_yes
+	jmp	.Ljd_no
+2:	cmpl	$1, %ecx
+	je	.Ljd_yes
+	jmp	.Ljd_no
+3:	cmpl	$3, %ecx
+	je	.Ljd_yes
+	jmp	.Ljd_no
+4:	cmpl	$5, %ecx
+	je	.Ljd_yes
+	cmpl	$1, %ecx			/* 1 is the F 1.0 too */
+	jne	.Ljd_no
+	pxor	%xmm0, %xmm0
+	cvtsi2sdq 8(%r12), %xmm0
+	movsd	%xmm0, 8(%r12)
+	movl	$5, (%r12)
+	jmp	.Ljd_yes
+5:	cmpl	$8, %ecx			/* null is None, and what is not is Some of it */
+	je	.Ljd_yes
+	movl	$40, %edi
+	call	al_aalloc
+	movups	(%r12), %xmm0
+	movups	16(%r12), %xmm1
+	movq	32(%r12), %rcx
+	movups	%xmm0, (%rax)
+	movups	%xmm1, 16(%rax)
+	movq	%rcx, 32(%rax)
+	movq	$8, (%r12)
+	movq	$0, 8(%r12)
+	leaq	jd_some(%rip), %rcx
+	movq	%rcx, 16(%r12)
+	movq	%rax, 24(%r12)
+	movq	$1, 32(%r12)
+	movq	%rax, %r12
+	movq	8(%rbx), %rbx
+	jmp	0b
+6:	cmpl	$4, %ecx			/* each one of a list */
+	jne	.Ljd_no
+	movq	8(%rbx), %rbx
+	movslq	32(%r12), %rbp
+	movq	24(%r12), %r12
+	xorl	%r13d, %r13d
+61:	cmpq	%rbp, %r13
+	jae	.Ljd_yes
+	movq	%r13, 16(%rsp)
+	movq	%rbx, %rdi
+	movq	%r12, %rsi
+	movq	%rsp, %rdx
+	movq	32(%rsp), %rcx
+	call	jd_fit
+	testl	%eax, %eax
+	je	.Ljd_out
+	incq	%r13
+	addq	$40, %r12
+	jmp	61b
+.Ljd_rec:					/* r13 its fields, rbp what is said of them, r14 the rows of the object, r15 the new ones */
+	cmpl	$6, %ecx
+	jne	.Ljd_no
+	movq	8(%rbx), %rbx
+	movq	8(%rbx), %rdi
+	movq	%rdi, 40(%rsp)
+	leaq	1(%rdi,%rdi,2), %rdi
+	shlq	$4, %rdi
+	call	al_aalloc
+	movq	%rax, %r15
+	movq	%rax, 48(%rsp)
+	movq	16(%rbx), %rbp
+	movq	24(%r12), %r14
+	movq	40(%rsp), %r13
+7:	decq	%r13
+	js	79f
+	movq	(%rbp), %rdi
+	movq	%rdi, 8(%rsp)
+	movq	%rdi, (%r15)
+	leaq	jr_recx(%rip), %rax
+	cmpq	%rax, 16(%r12)			/* one with many names knows where each one is */
+	jne	71f
+	movq	%rdi, %rsi
+	movq	%r14, %rdi
+	movl	32(%r12), %edx
+	call	jfind
+	testq	%rax, %rax
+	js	75f
+	leaq	(%rax,%rax,2), %rsi
+	shlq	$4, %rsi
+	addq	%r14, %rsi
+	jmp	73f
+71:	movslq	32(%r12), %rsi			/* the last one with that name */
+	leaq	(%rsi,%rsi,2), %rsi
+	shlq	$4, %rsi
+	addq	%r14, %rsi
+72:	cmpq	%r14, %rsi
+	je	75f
+	subq	$48, %rsi
+	movq	(%rsi), %rdx
+	xorl	%ecx, %ecx
+721:	movzbl	(%rdi,%rcx), %eax
+	cmpb	(%rdx,%rcx), %al
+	jne	72b
+	incq	%rcx
+	testl	%eax, %eax
+	jne	721b
+73:	movups	8(%rsi), %xmm0
+	movups	24(%rsi), %xmm1
+	movq	40(%rsi), %rax
+	movups	%xmm0, 8(%r15)
+	movups	%xmm1, 24(%r15)
+	movq	%rax, 40(%r15)
+	movq	8(%rbp), %rdi
+	leaq	8(%r15), %rsi
+	movq	%rsp, %rdx
+	movq	32(%rsp), %rcx
+	call	jd_fit
+	testl	%eax, %eax
+	je	.Ljd_out
+74:	addq	$16, %rbp
+	addq	$48, %r15
+	jmp	7b
+75:	movq	8(%rbp), %rax			/* it is not there: an Option is None */
+	cmpl	$'o', (%rax)
+	jne	76f
+	movq	$8, 8(%r15)
+	movq	$0, 16(%r15)
+	leaq	jr_none(%rip), %rax
+	movq	%rax, 24(%r15)
+	movq	$0, 32(%r15)
+	movq	$0, 40(%r15)
+	jmp	74b
+76:	movq	%rsp, %rdi
+	leaq	jd_lost(%rip), %rsi
+	leaq	jd_empty(%rip), %rdx
+	leaq	jd_empty(%rip), %rcx
+	jmp	.Ljd_say
+79:	movq	(%rbx), %rax
+	movq	%rax, 16(%r12)
+	movq	48(%rsp), %rax
+	movq	%rax, 24(%r12)
+	movq	40(%rsp), %rax
+	movl	%eax, 32(%r12)
+	jmp	.Ljd_yes
+.Ljd_map:					/* the names and the values of an object, as those of map_set: of two with one name, the last one */
+	cmpl	$6, %ecx
+	jne	.Ljd_no
+	movq	8(%rbx), %rbx
+	movslq	32(%r12), %rbp
+	movq	24(%r12), %r14
+	movl	$80, %edi			/* the map, and a name */
+	call	al_aalloc
+	movq	%rax, %r15
+	movl	$12, (%r15)
+	movl	$2, 40(%r15)
+8:	decq	%rbp
+	js	81f
+	movq	(%r14), %rax
+	movq	%rax, 8(%rsp)
+	movq	%rax, 40+16(%r15)
+	movq	%rbx, %rdi
+	leaq	8(%r14), %rsi
+	movq	%rsp, %rdx
+	movq	32(%rsp), %rcx
+	call	jd_fit
+	testl	%eax, %eax
+	je	.Ljd_out
+	movq	%r15, %rdi
+	leaq	40(%r15), %rsi
+	leaq	8(%r14), %rdx
+	call	nat_mapput
+	addq	$48, %r14
+	jmp	8b
+81:	movups	(%r15), %xmm0
+	movups	16(%r15), %xmm1
+	movq	32(%r15), %rax
+	movups	%xmm0, (%r12)
+	movups	%xmm1, 16(%r12)
+	movq	%rax, 32(%r12)
+	movl	$12, (%r12)
+.Ljd_yes:
+	movl	$1, %eax
+.Ljd_out:
+	addq	$72, %rsp
+	popq	%r15
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbp
+	popq	%rbx
+	ret
+.Ljd_no:					/* title: it has to be S, and it is I */
+	movl	(%rbx), %edx
+	movq	8(%rbx), %rcx
+	cmpl	$'r', %edx
+	jne	1f
+	movq	(%rcx), %rdx
+	jmp	2f
+1:	leaq	jd_wants(%rip), %rsi
+	call	jd_word
+	movq	%rsi, %rdx
+2:	movl	(%r12), %eax
+	movq	%rdx, %rbx
+	movl	%eax, %edx
+	leaq	jd_gets(%rip), %rsi
+	call	jd_word
+	movq	%rsi, %rcx
+	movq	%rbx, %rdx
+	movq	24(%rsp), %rdi
+	leaq	jd_other(%rip), %rsi
+.Ljd_say:					/* rdi where, rsi what is wrong, with rdx and rcx in it */
+	movq	%rdi, %rbx
+	movq	%rsi, %r12
+	movq	%rdx, %r13
+	movq	%rcx, %r14
+	xorl	%edi, %edi			/* once to know how long it is, and once to write it */
+	call	jd_text
+	leaq	1(%rdi), %rdi
+	call	al_aalloc
+	movq	32(%rsp), %rcx
+	movq	%rax, (%rcx)
+	movq	%rax, %rdi
+	call	jd_text
+	xorl	%eax, %eax
+	jmp	.Ljd_out
+/* the word for edx in the list rsi: a byte and its word, each > rsi */
+jd_word:
+1:	movzbl	(%rsi), %eax
+	incq	%rsi
+	cmpl	%edx, %eax
+	je	3f
+	testl	%eax, %eax
+	je	3f
+2:	incq	%rsi
+	cmpb	$0, -1(%rsi)
+	jne	2b
+	jmp	1b
+3:	ret
+/* all that is wrong to rdi: r12 where %1 is r13, %2 r14; rbx the place. rdi below 4096 is a count, and nothing is written > rdi its end */
+jd_text:
+	xorl	%ebp, %ebp			/* 1 something was written of the place */
+	cmpq	$1, %rdi
+	sbbl	%r15d, %r15d			/* -1 only count */
+	movq	%rbx, %rax
+	xorl	%edx, %edx			/* the places, from who has all the others. They are turned round, and back */
+1:	testq	%rax, %rax
+	je	2f
+	movq	(%rax), %rcx
+	movq	%rdx, (%rax)
+	movq	%rax, %rdx
+	movq	%rcx, %rax
+	jmp	1b
+2:	xorl	%r8d, %r8d
+3:	testq	%rdx, %rdx
+	je	6f
+	movq	(%rdx), %r9
+	movq	%r8, (%rdx)
+	movq	%rdx, %r8
+	movq	8(%rdx), %rsi
+	testq	%rsi, %rsi
+	je	4f
+	testl	%ebp, %ebp
+	je	31f
+	movb	$'.', %al
+	call	jd_put
+31:	call	jd_puts
+	movl	$1, %ebp
+	jmp	5f
+4:	movb	$'[', %al
+	call	jd_put
+	pushq	%rdx
+	movq	16(%rdx), %rax
+	movl	$10, %ecx
+	xorl	%esi, %esi
+41:	xorl	%edx, %edx
+	divq	%rcx
+	addl	$'0', %edx
+	pushq	%rdx
+	incl	%esi
+	testq	%rax, %rax
+	jne	41b
+42:	popq	%rax
+	call	jd_put
+	decl	%esi
+	jne	42b
+	popq	%rdx
+	movb	$']', %al
+	call	jd_put
+	movl	$1, %ebp
+5:	movq	%r9, %rdx
+	jmp	3b
+6:	testl	%ebp, %ebp
+	je	7f
+	leaq	jd_colon(%rip), %rsi
+	call	jd_puts
+7:	movq	%r12, %rsi
+8:	movb	(%rsi), %al
+	incq	%rsi
+	testb	%al, %al
+	je	9f
+	cmpb	$2, %al
+	ja	81f
+	pushq	%rsi
+	cmpb	$1, %al
+	movq	%r13, %rsi
+	cmovne	%r14, %rsi
+	call	jd_puts
+	popq	%rsi
+	jmp	8b
+81:	call	jd_put
+	jmp	8b
+9:	xorl	%eax, %eax
+	testl	%r15d, %r15d
+	jne	91f
+	movb	%al, (%rdi)
+91:	ret
+jd_puts:
+1:	movb	(%rsi), %al
+	testb	%al, %al
+	je	9f
+	call	jd_put
+	incq	%rsi
+	jmp	1b
+9:	ret
+jd_put:
+	testl	%r15d, %r15d
+	jne	1f
+	movb	%al, (%rdi)
+1:	incq	%rdi
+	ret
+	.section .rodata
+	.globl	n_json_read
+n_json_read: .string "json_read"
+jm_type: .string "the name of a type"
+jd_some: .string "Some"
+jd_ok:	.string "Ok"
+jd_err:	.string "Err"
+jd_nojson: .string "it is not JSON"
+jd_much: .string "there is too much inside of something else: the limit is 20000"
+jd_lost: .string "it is not there"
+jd_other: .string "it has to be \001, and it is \002"
+jd_colon: .string ": "
+jd_empty: .byte 0
+jd_wants: .string "sS", "iI", "fF", "bB", "la list", "man object", "\000?"
+jd_gets: .string "\001I", "\002S", "\003B", "\004a list", "\005F", "\006an object", "\010null", "\000?"
+	.local	jd_ways, jd_last, jd_first
+	.comm	jd_ways, 8, 8
+	.comm	jd_last, 1024, 16
+	.comm	jd_first, 8, 8
+	.text
 	.section	.rodata
 	.globl	n_keys, n_json_ok
 n_keys:	.string	"keys"

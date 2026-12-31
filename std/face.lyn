@@ -130,6 +130,7 @@ f/user_text(code:S)>S{
   ?code=="E332"{^"A result was left unused. Ask who repairs it."}
   ?code=="E333"{^"A result was written as JSON. Ask who repairs it."}
   ?code=="E334"{^"Two values of a fallback have different types. Ask who repairs it."}
+  ?code=="E335"{^"A text was read as something that JSON cannot say. Ask who repairs it."}
   ?code=="E340"{^"A text from outside was used where it can hurt. Stop and ask who repairs it."}
   ?code=="E341"{^"A value was checked for another use. Ask who repairs it."}
   ?code=="E342"{^"A check did not look at its value. Ask who repairs it."}

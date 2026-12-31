@@ -100,9 +100,12 @@ f/main()>U/io,fs,ffi{
   old_out:=sys.below(box,"old.out")
   code:=run_old(join([lyn,oldp],more),inn,old_out)
   took:=now_ms()-t0
-  w=write_file(sys.below(box,"took"),str_int(took))
+  said:=read_file_soft(old_out)
   w=write_file(sys.below(box,"old.code"),str_concat(str_int(code),"\n"))
-  r=sys.put(read_file_soft(old_out))
+  /// this one is the last: who keeps the differences waits for it, and then takes the box away
+  w=write_file(sys.below(box,"took.part"),str_int(took))
+  _m:=sys.rename(sys.below(box,"took.part"),sys.below(box,"took"))
+  r=sys.put(said)
   ?kid<0{
     keep(box)
   }
