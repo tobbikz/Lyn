@@ -197,7 +197,7 @@ f/decimal(v:S)>B{
 f/less(a:S,b:S)>B{
   x:=0
   y:=0
-  #int(a){Some(v)>{x=v} None>{x=0}}
-  #int(b){Some(v)>{y=v} None>{y=0}}
+  #sys.int(a){Some(v)>{x=v} None>{x=0}}
+  #sys.int(b){Some(v)>{y=v} None>{y=0}}
   ^x<y
 }

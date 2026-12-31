@@ -1,70 +1,78 @@
-// expect: easy syntax: 2 programs, 0 missing
+// expect: docs/EASY.md: 3 programs, 0 wrong
+// expect: docs/SYNTAX.md in the easy form: 28 programs, 0 wrong
 // limit: 60
-// #1140: there was no design of a syntax a person can write. docs/EASY.md shows each program in both forms; the compact one has to print what the page says.
+// #1140: a person had only the compact form to read and to write. Each program of docs/EASY.md prints what the page says in both forms, and after lyn compact and
+// lyn easy; and each program of docs/SYNTAX.md prints the same once lyn easy wrote it.
 m/easy_syntax
 i/proc
 i/sys
 i/verify
 
-f/need(text:S,piece:S,bad:I)>I/io{
-  ?str_contains(text,piece)==false{
-    print(str_join(["missing",piece]," "))
-    ^bad+1
-  }
-  ^bad
-}
-
+/// [what is in the first block of that kind, what comes after it]
 f/block(s:S,kind:S)>L[S]{
   k:=str_find(s,kind)
   ?k<0{^["",""]}
   t:=str_slice(s,k+str_len(kind),str_len(s))
   e:=str_find(t,"\n```\n")
   ?e<0{^["",""]}
-  ^[str_slice(t,0,e+1),str_slice(t,e+5,str_len(t))]
+  ^[str_slice(t,0,e+1),str_slice(t,e+1,str_len(t))]
 }
-
+/// does the program text print want? 0 or 1
+f/prints(me:S,d:S,name:S,text:S,want:S)>I/io,fs,ffi{
+  file:=verify.below(d,str_concat(name,".lyn"))
+  _w:=write_file(file,text)
+  p:=proc.run([me,file],[],"",20000)
+  ?get(p,0)=="0" and str_trim(get(p,1))==str_trim(want){^0}
+  print(str_join([name," printed <",str_trim(get(p,1)),"> and not <",str_trim(want),">"],""))
+  ^1
+}
+/// the text in the other form: how is easy or compact
+f/turned(me:S,d:S,name:S,text:S,how:S)>S/io,fs,ffi{
+  file:=verify.below(d,str_concat(name,".lyn"))
+  _w:=write_file(file,text)
+  p:=proc.run([me,how,file],[],"",20000)
+  ?get(p,0)!="0"{print(str_join([name," ",how,": ",get(p,1)],""))}
+  ^get(p,1)
+}
 f/main()>U/io,fs,ffi{
   me:=sys.full("/proc/self/exe")
   root:=env_get("LYN_ROOT")
   ?root==""{root=env_get("PWD")}
-  at:=sys.join(root,"docs/EASY.md")
-  ?file_exists(at)==false{
-    print("easy syntax: docs/EASY.md is missing")
-    exit(1)
-  }
-  page:=read_file(at)
-  bad:=0
-  %piece~["Lyn does not read the easy syntax yet","The file on disk keeps the form its author wrote","The two forms mean the same program","**Comments** stay where they are","#1140"]{
-    bad=need(page,piece,bad)
-  }
-  bad=need(read_file(sys.join(root,"docs/SYNTAX.md")),"(EASY.md)",bad)
   d:=sys.own_tmp(str_concat("lyn_easy_",str_int(sys.pid())))
-  rest:=page
+  bad:=0
   n:=0
-  @str_contains(rest,"\n```lyn\n"){
-    before:=str_slice(rest,0,str_find(rest,"\n```lyn\n"))
-    bad=need(before,"```easy\n",bad)
-    a:=block(rest,"\n```lyn\n")
-    ?str_find(get(a,1),"```text\n")!=0{
-      bad=bad+1
-      print("a program without what it prints")
-      rest=get(a,1)
-    }:{
-      b:=block(str_concat("\n",get(a,1)),"```text\n")
-      name:=str_slice(get(a,0),2,str_find(get(a,0),"\n"))
-      file:=verify.below(d,str_concat(name,".lyn"))
-      w:=write_file(file,get(a,0))
-      c:=proc.run([me,"--check",file],[],"",20000)
-      bad=need(get(c,1),"check ok",bad)
-      p:=proc.run([me,file],[],"",20000)
-      ?get(p,0)!="0" or str_trim(get(p,1))!=str_trim(get(b,0)){
-        bad=bad+1
-        print(str_join([name,"printed",str_trim(get(p,1))]," "))
-      }
-      rest=get(b,1)
-      n=n+1
+  rest:=read_file(sys.join(root,"docs/EASY.md"))
+  @str_contains(rest,"\n```easy\n"){
+    a:=block(rest,"\n```easy\n")
+    easy:=get(a,0)
+    rest=get(a,1)
+    n=n+1
+    ?str_trim(easy)=="print(\"Hello\")"{bad=bad+prints(me,d,"first",easy,"Hello")}:{
+      b:=block(rest,"\n```lyn\n")
+      c:=block(get(b,1),"\n```text\n")
+      want:=get(c,0)
+      rest=get(c,1)
+      one:=str_concat("page",str_int(n))
+      bad=bad+prints(me,d,str_concat(one,"_easy"),easy,want)
+      bad=bad+prints(me,d,str_concat(one,"_compact"),get(b,0),want)
+      bad=bad+prints(me,d,str_concat(one,"_to_compact"),turned(me,d,one,easy,"compact"),want)
+      bad=bad+prints(me,d,str_concat(one,"_to_easy"),turned(me,d,one,get(b,0),"easy"),want)
     }
   }
+  print(str_join(["docs/EASY.md: ",str_int(n)," programs, ",str_int(bad)," wrong"],""))
+  bad=0
+  n=0
+  rest=read_file(sys.join(root,"docs/SYNTAX.md"))
+  @str_contains(rest,"\n```lyn\n"){
+    a:=block(rest,"\n```lyn\n")
+    b:=block(get(a,1),"\n```text\n")
+    rest=get(b,1)
+    n=n+1
+    name:=str_slice(get(a,0),2,str_find(get(a,0),"\n"))
+    text:=turned(me,d,name,get(a,0),"easy")
+    ?str_contains(text,"f/main("){bad=bad+1 print(str_concat(name," is not in the easy form"))}
+    bad=bad+prints(me,d,name,text,get(b,0))
+  }
   ?sys.remove_tree(d)==false{bad=bad+1 print("the temporary folder stayed")}
-  print(str_join(["easy syntax: ",str_int(n)," programs, ",str_int(bad)," missing"],""))
+  print(str_join(["docs/SYNTAX.md in the easy form: ",str_int(n)," programs, ",str_int(bad)," wrong"],""))
 }

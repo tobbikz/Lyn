@@ -1,0 +1,3050 @@
+m/from_easy
+i/source
+i/to_easy
+i/sys
+/// The easy form of Lyn (docs/EASY.md, #1140): it reads a program written with fn, if, for and switch, finds its types and its effects, and writes the same
+/// program in the compact form, that is the only one that the compiler reads. compact(text,file,lines) gives that text; a mistake is said with the line and the
+/// column of the file, and ends the program.
+
+/// what goes along in one translation. z: a place in memory with the tokens, the nodes and the types. t: the text of each token. n, names: each name and its
+/// number. fns, recs, cases: where the functions, the records and the cases of the types are. mods: "sys.base" and its head, and "sys" for the module
+r/C{z:I t:L[S] n:M[S,I] names:L[S] file:S fns:M[S,I] recs:M[S,I] cases:M[S,I] mods:M[S,S] sigs:M[S,S] known:M[S,I]}
+
+/// nodes of ten numbers: 0 kind 1 token 2 a 3 b 4 c 5 d 6 type 7 next 8 mark 9 last line. The kinds, and 9 is 1 when a value becomes Some of it:
+/// 1 whole number 2 decimal 3 text 4 name 5 a op b 6 -a 7 not a 8 call a(b..) 9 a.name 10 a[b] 11 [a..] 12 {a..} 13 a: b 14 (a..) => b, or block c 15 try a 16 none
+/// 17 argument a 18 true, false 30 a = b 31 a, alone 32 if a b else c 33 while a b 34 for name in a, or a..b, c 35 switch a cases b 36 case a b 37 return a
+/// 38 break 39 continue 40 block a.. 50 struct a.. 51 field, type d 52 enum a.. 53 case, types a.. 54 fn a.. body b, type d, contracts c 55 parameter, type d
+/// 56 import 57 module 58 contract, or one of its types
+f/w(p:I,i:I)>I/io,ffi{^ffi_get(p,i*8,8)}
+f/u(p:I,i:I,v:I)>I/io,ffi{^ffi_put(p,i*8,8,v)}
+f/nd(z:I,n:I,i:I)>I/io,ffi{^ffi_get(w(z,0),n*80+i*8,8)}
+f/ns(z:I,n:I,i:I,v:I)>I/io,ffi{^ffi_put(w(z,0),n*80+i*8,8,v)}
+f/node(z:I,k:I,tok:I,a:I,b:I)>I/io,ffi{
+  n:=w(z,1)
+  _i:=u(z,1,n+1)
+  _i:=ns(z,n,0,k)
+  _i:=ns(z,n,1,tok)
+  _i:=ns(z,n,2,a)
+  _i:=ns(z,n,3,b)
+  ^n
+}
+/// tokens of four numbers: 0 kind (1 name 2 whole 3 decimal 4 text 5 sign 6 end of line 7 end) 1 line 2 column 3 the number of its name
+f/tk(z:I,i:I,j:I)>I/io,ffi{^ffi_get(w(z,4),i*32+j*8,8)}
+f/at(z:I)>I/io,ffi{^w(z,5)}
+f/line(c:C,n:I)>I/io,ffi{^tk(c.z,nd(c.z,n,1),1)}
+
+f/max0(n:I)>I{?n<0{^0-n} ^n}
+.f/fail(c:C,tok:I,why:S)>I/io,ffi{
+  /// it is read again, with another function for the types of a call
+  ?w(c.z,20)>0{^1}
+  _i:=sys.say(str_join(["lyn: line ",str_int(tk(c.z,tok,1)),", column ",str_int(max0(tk(c.z,tok,2))),": ",why," in ",c.file],""))
+  exit(1)
+  ^1
+}
+
+/// ---- the words
+
+/// is text in the easy form? Its first line of code does not begin as the compact one
+.f/is(text:S)>B{
+  %l~str_split(str_slice(text,0,20000),"\n"){
+    s:=str_trim(l)
+    ?s!="" and str_find(s,"//")!=0 and str_find(s,"#!")!=0{
+      ?str_find(s,".f/")==0{^false}
+      ^str_slice(s,1,2)!="/" or str_contains("mifre",str_slice(s,0,1))==false
+    }
+  }
+  ^false
+}
+f/letter(c:I)>B{^(c>=97 and c<=122) or (c>=65 and c<=90) or c==95 or c>127}
+f/digit(c:I)>B{^c>=48 and c<=57}
+/// two signs that are one
+f/pair(s:S)>B{
+  %p~["==","!=","<=",">=","&&","||","=>","..","+=","-=","*=","/=","%=","++","--"]{?p==s{^true}}
+  ^false
+}
+/// after one of these a line goes on
+f/open_end(s:S)>B{
+  %p~["+","-","*","/","%","==","!=","<=",">=","<","&&","||","=>","..","=","+=","-=","*=","/=","%=",",","(","[",".",":","and","or","not"]{?p==s{^true}}
+  ^false
+}
+/// the tokens, as [kind, text, line, column], and the comments, as [line, text, alone]
+r/Lex{toks:L[L[S]] notes:L[L[S]]}
+f/bad(line:I,col:I,why:S,file:S)>I/io{
+  _i:=sys.say(str_join(["lyn: line ",str_int(line),", column ",str_int(col),": ",why," in ",file],""))
+  exit(1)
+  ^1
+}
+f/lex(text:S,file:S,line0:I,col0:I)>Lex/io,ffi{
+  p:=ffi_text(text)
+  n:=str_len_bytes(text)
+  toks:=[]
+  notes:=[]
+  i:=0
+  line:=line0
+  from:=0-col0
+  /// the signs that are open: in ( and [ a line goes on, and in { it does not
+  open:=""
+  fresh:=true
+  @i<n{
+    c:=ffi_get(p+i,0,1)
+    col:=i-from+1
+    ?c==10{
+      ?(open=="" or str_slice(open,0,1)=="{") and len(toks)>0{
+        l:=get(toks,len(toks)-1)
+        ?get(l,0)!="6" and (get(l,0)=="4" or open_end(get(l,1))==false){toks=push(toks,["6","the end of the line",str_int(line),str_int(col)])}
+      }
+      line=line+1
+      from=i+1
+      fresh=true
+      i=i+1
+    }:{?c==32 or c==9 or c==13{i=i+1}:{?c==47 and ffi_get(p+i,1,1)==47 or (c==35 and i==0 and ffi_get(p,1,1)==33){
+      j:=i
+      @j<n and ffi_get(p+j,0,1)!=10{j=j+1}
+      alone:="0"
+      ?fresh==true{alone="1"}
+      ?c==47{notes=push(notes,[str_int(line),str_replace(cut(p,i,j),"\r",""),alone])}
+      i=j
+      }:{
+        fresh=false
+        j:=i+1
+        ?letter(c)==true or c==96{
+          @j<n and (letter(ffi_get(p+j,0,1))==true or digit(ffi_get(p+j,0,1))==true){j=j+1}
+          ?c==96{
+            toks=push(toks,["1",cut(p,i+1,j),str_int(line),str_int(0-col)])
+            ?ffi_get(p+j,0,1)!=96{bad(line,col,"a name between backticks ends with one",file)}
+            j=j+1
+          }:{toks=push(toks,["1",cut(p,i,j),str_int(line),str_int(col)])}
+        }:{?digit(c)==true{
+          kind:="2"
+          @j<n and digit(ffi_get(p+j,0,1))==true{j=j+1}
+          ?ffi_get(p+j,0,1)==46 and digit(ffi_get(p+j,1,1))==true{
+            kind="3"
+            j=j+1
+            @j<n and digit(ffi_get(p+j,0,1))==true{j=j+1}
+          }
+          ?letter(ffi_get(p+j,0,1))==true{bad(line,col,"a number ends with a digit",file)}
+          toks=push(toks,[kind,cut(p,i,j),str_int(line),str_int(col)])
+          }:{?c==34{
+            /// a text. Its pieces between { } are values, and it becomes ("a" + (n) + "b")
+            parts:=0
+            piece:=j
+            more:=0
+            @ffi_get(p+j,0,1)!=34{
+              d:=ffi_get(p+j,0,1)
+              ?j>=n{bad(line,col,"this text has no \" at its end",file)}
+              ?d==10{more=more+1}
+              ?d==92{j=j+2}:{?d==123{
+                ?parts==0{toks=push(toks,["5","(",str_int(line),str_int(col)])}
+                toks=push(toks,["4",str_replace(cut(p,piece,j),"\\{","{"),str_int(line),str_int(col)])
+                k:=j+1
+                depth:=1
+                @k<n and depth>0{
+                  e:=ffi_get(p+k,0,1)
+                  ?e==10{bad(line,j-from+1,"a `{` in a text ends with a `}`: write \\{ for the sign alone",file)}
+                  ?e==34{
+                    k=k+1
+                    @k<n and ffi_get(p+k,0,1)!=34 and ffi_get(p+k,0,1)!=10{
+                      ?ffi_get(p+k,0,1)==92{k=k+1}
+                      k=k+1
+                    }
+                  }
+                  ?e==123{depth=depth+1}
+                  ?e==125{depth=depth-1}
+                  k=k+1
+                }
+                inner:=cut(p,j+1,k-1)
+                ?str_trim(inner)==""{bad(line,j-from+1,"a value has to be between `{` and `}`: write \\{ for the sign alone",file)}
+                toks=push(toks,["5","+",str_int(line),str_int(col)])
+                toks=push(toks,["5","(",str_int(line),str_int(col)])
+                sub:=lex(inner,file,line,j-from+1)
+                %x~sub.toks{?get(x,0)!="7" and get(x,0)!="6"{toks=push(toks,x)}}
+                toks=push(toks,["5",")",str_int(line),str_int(col)])
+                toks=push(toks,["5","+",str_int(line),str_int(col)])
+                parts=parts+1
+                j=k
+                piece=k
+                }:{j=j+1}}
+            }
+            toks=push(toks,["4",str_replace(cut(p,piece,j),"\\{","{"),str_int(line),str_int(col)])
+            ?parts>0{toks=push(toks,["5",")",str_int(line),str_int(col)])}
+            line=line+more
+            j=j+1
+            }:{
+              s:=cut(p,i,j)
+              ?j<n and ffi_get(p+j,0,1)<128 and pair(cut(p,i,j+1))==true{
+                s=cut(p,i,j+1)
+                j=j+1
+              }
+              ?str_contains("(){}[]<>=!+-*/%,.:;?&|",str_slice(s,0,1))==false or s=="&" or s=="|"{bad(line,col,str_join(["there is no sign `",s,"`"],""),file)}
+              ?s=="(" or s=="[" or s=="{"{open=str_concat(s,open)}
+              ?s==")" or s=="]" or s=="}"{open=str_slice(open,1,str_len(open))}
+              ?s==";"{toks=push(toks,["6",";",str_int(line),str_int(col)])}:{toks=push(toks,["5",s,str_int(line),str_int(col)])}
+        }}}
+        i=j
+    }}}
+  }
+  ffi_free(p)
+  toks=push(toks,["6","the end of the file",str_int(line),str_int(i-from+1)])
+  toks=push(toks,["7","the end of the file",str_int(line),str_int(i-from+1)])
+  ^Lex{toks:toks notes:notes}
+}
+/// a copy of a text in memory, and a piece of it
+f/ffi_text(s:S)>I/io,ffi{
+  n:=str_len_bytes(s)
+  p:=ffi_mem(n+16)
+  ffi_call(ffi_sym(0,"strcpy"),[p,s])
+  ^p
+}
+f/str_len_bytes(s:S)>I/io,ffi{^ffi_call(ffi_sym(0,"strlen"),[s])}
+f/cut(p:I,i:I,j:I)>S/io,ffi{
+  old:=ffi_get(p,j,1)
+  ffi_put(p,j,1,0)
+  s:=ffi_str(p+i)
+  ffi_put(p,j,1,old)
+  ^s
+}
+
+/// ---- the reader: tokens to nodes
+
+f/now(c:C)>S/io,ffi{^get(c.t,w(c.z,5))}
+f/kind(c:C)>I/io,ffi{^tk(c.z,w(c.z,5),0)}
+f/ahead(c:C,k:I)>S/io,ffi{
+  i:=w(c.z,5)+k
+  ?i>=len(c.t){^""}
+  ^get(c.t,i)
+}
+f/step(c:C)>I/io,ffi{
+  i:=w(c.z,5)
+  _i:=u(c.z,5,i+1)
+  ^i
+}
+/// is the token here the sign or the word s?
+f/sees(c:C,s:S)>B/io,ffi{^now(c)==s and (kind(c)==5 or (kind(c)==1 and own(c)==false))}
+/// is the token here a name between ` `? Its column is less than 0
+f/own(c:C)>B/io,ffi{^tk(c.z,w(c.z,5),2)<0}
+f/takes(c:C,s:S)>B/io,ffi{
+  ?sees(c,s)==true{
+    _i:=step(c)
+    ^true
+  }
+  ^false
+}
+/// what a token is called in a mistake
+f/called(c:C,i:I)>S/io,ffi{
+  k:=tk(c.z,i,0)
+  ?k==6 or k==7{^get(c.t,i)}
+  ?k==4{^"a text"}
+  ^str_join(["`",get(c.t,i),"`"],"")
+}
+f/wants(c:C,s:S,why:S)>I/io,ffi{
+  ?sees(c,s)==false{fail(c,at(c.z),str_join(["`",s,"` has to be here",why,", and there is ",called(c,at(c.z))],""))}
+  ^step(c)
+}
+f/a_name(c:C,what:S)>I/io,ffi{
+  ?kind(c)!=1 or (word(now(c))==true and own(c)==false){fail(c,at(c.z),str_join([what," has to be here, and there is ",called(c,at(c.z))],""))}
+  ^step(c)
+}
+/// the words that are not names
+f/word(s:S)>B{
+  %x~["if","else","while","for","in","switch","case","default","return","break","continue","fn","struct","enum","import","module","public","let","try","none","true","false","and","or","not"]{?x==s{^true}}
+  ^false
+}
+f/skip(c:C)>I/io,ffi{
+  @kind(c)==6{step(c)}
+  ^0
+}
+/// puts n at the end of the chain of the node of, whose first is in the slot
+f/chain(z:I,of:I,slot:I,last:I,n:I)>I/io,ffi{
+  ?last==0{ns(z,of,slot,n)}:{ns(z,last,7,n)}
+  ^n
+}
+
+/// types: 0 kind (0 not known, 1 known, 2 a number, I or F) 1 the number of its name 2 a 3 b 4 is this other one
+f/ty(z:I,k:I,name:I,a:I,b:I)>I/io,ffi{
+  n:=w(z,3)
+  u(z,3,n+1)
+  ?n>=w(z,19){
+    _i:=u(z,19,n*2)
+    u(z,2,ffi_call(ffi_sym(0,"realloc"),[w(z,2),n*80]))
+  }
+  p:=w(z,2)+n*40
+  ffi_put(p,0,8,k)
+  ffi_put(p,8,8,name)
+  ffi_put(p,16,8,a)
+  ffi_put(p,24,8,b)
+  ffi_put(p,32,8,0)
+  ^n
+}
+f/tg(z:I,t:I,i:I)>I/io,ffi{^ffi_get(w(z,2),t*40+i*8,8)}
+f/id(c:C,s:S)>I{^map_or(c.n,s,0)}
+f/con(c:C,s:S)>I/io,ffi{^ty(c.z,1,id(c,s),0,0)}
+f/con1(c:C,s:S,a:I)>I/io,ffi{^ty(c.z,1,id(c,s),a,0)}
+f/anew(c:C)>I/io,ffi{^ty(c.z,0,0,0,0)}
+/// the compact name of a type
+f/short(s:S)>S{
+  i:=0
+  easy:=["int","float","string","bool","void","list","map","func","json","tensor","Verified","Inferred","Tainted"]
+  comp:=["I","F","S","B","U","L","M","Fn","Json","Ten","V","Inf","Tn"]
+  @i<len(easy){
+    ?get(easy,i)==s{^get(comp,i)}
+    i=i+1
+  }
+  ^s
+}
+f/long(s:S)>S{
+  i:=0
+  easy:=["int","float","string","bool","void","list","map","func","json","tensor","Verified","Inferred","Tainted"]
+  comp:=["I","F","S","B","U","L","M","Fn","Json","Ten","V","Inf","Tn"]
+  @i<len(easy){
+    ?get(comp,i)==s{^get(easy,i)}
+    i=i+1
+  }
+  ^s
+}
+f/type(c:C)>I/io,ffi{
+  i:=a_name(c,"a type")
+  name:=short(get(c.t,i))
+  a:=0
+  b:=0
+  ?takes(c,"<")==true{
+    a=type(c)
+    ?takes(c,",")==true{b=type(c)}
+    wants(c,">"," after a type")
+  }
+  ^ty(c.z,1,id(c,name),a,b)
+}
+/// from the token i, is there a type and then a name? 0, or the place of that name
+/// a word, and not a name between ` `
+f/a_word(c:C,i:I)>B/io,ffi{^word(get(c.t,i)) and tk(c.z,i,2)>=0}
+f/typed(c:C,i:I)>I/io,ffi{
+  z:=c.z
+  ?tk(z,i,0)!=1 or a_word(c,i)==true{^0}
+  j:=i+1
+  ?get(c.t,j)=="<" and tk(z,j,0)==5{
+    deep:=1
+    j=j+1
+    @deep>0{
+      s:=get(c.t,j)
+      ?s=="<"{deep=deep+1}
+      ?s==">"{deep=deep-1}
+      ?tk(z,j,0)!=1 and s!="<" and s!=">" and s!=","{^0}
+      j=j+1
+    }
+  }
+  ?tk(z,j,0)==1 and a_word(c,j)==false{^j}
+  ^0
+}
+
+/// an operator and how much it holds, or 0
+f/holds(s:S)>I{
+  ?s=="||" or s=="or"{^1}
+  ?s=="&&" or s=="and"{^2}
+  ?s=="==" or s=="!=" or s=="<" or s==">" or s=="<=" or s==">="{^4}
+  ?s=="+" or s=="-"{^5}
+  ?s=="*" or s=="/" or s=="%"{^6}
+  ^0
+}
+f/expr(c:C,least:I)>I/io,ffi{
+  a:=0
+  ?sees(c,"not")==true or sees(c,"!")==true{
+    i:=step(c)
+    a=node(c.z,7,i,expr(c,3),0)
+  }:{a=unary(c)}
+  @kind(c)!=4 and kind(c)<6 and own(c)==false and holds(now(c))>=least and holds(now(c))>0{
+    h:=holds(now(c))
+    i:=step(c)
+    ?h==4 and nd(c.z,a,0)==5 and nd(c.z,a,5)==0 and holds(get(c.t,nd(c.z,a,1)))==4{fail(c,i,"one comparison after another: join them with `and`")}
+    a=node(c.z,5,i,a,expr(c,h+1))
+  }
+  ^a
+}
+f/unary(c:C)>I/io,ffi{
+  ?sees(c,"-")==true{
+    i:=step(c)
+    ^node(c.z,6,i,unary(c),0)
+  }
+  ?sees(c,"try")==true{
+    i:=step(c)
+    ^node(c.z,15,i,unary(c),0)
+  }
+  a:=single(c)
+  going:=true
+  @going==true{
+    ?sees(c,"(")==true{
+      i:=step(c)
+      a=node(c.z,8,i,a,0)
+      last:=0
+      @sees(c,")")==false{
+        name:=0
+        ?kind(c)==1 and ahead(c,1)==":"{
+          name=step(c)
+          step(c)
+        }
+        x:=node(c.z,17,at(c.z),expr(c,0),name)
+        last=chain(c.z,a,3,last,x)
+        ?sees(c,")")==false{wants(c,","," between two values, or `)` after them")}
+      }
+      step(c)
+    }:{?sees(c,"[")==true{
+      i:=step(c)
+      a=node(c.z,10,i,a,expr(c,0))
+      wants(c,"]"," after the place")
+      }:{?sees(c,".")==true{
+        _i:=step(c)
+        i:=at(c.z)
+        ?kind(c)!=1{fail(c,i,str_join(["a name has to be here, and there is ",called(c,i)],""))}
+        _i:=step(c)
+        a=node(c.z,9,i,a,0)
+        }:{going=false}}}
+  }
+  ^a
+}
+/// (a,b) =>, seen from its (
+f/arrow(c:C)>B/io,ffi{
+  k:=1
+  ?ahead(c,1)==")"{^ahead(c,2)=="=>"}
+  @tk(c.z,at(c.z)+k,0)==1{
+    ?ahead(c,k+1)==")"{^ahead(c,k+2)=="=>"}
+    ?ahead(c,k+1)!=","{^false}
+    k=k+2
+  }
+  ^false
+}
+f/body(c:C,n:I)>I/io,ffi{
+  ?sees(c,"{")==true{^ns(c.z,n,4,block(c))}
+  ^ns(c.z,n,3,expr(c,0))
+}
+f/single(c:C)>I/io,ffi{
+  z:=c.z
+  k:=kind(c)
+  s:=now(c)
+  i:=at(z)
+  ?k==2{^node(z,1,step(c),0,0)}
+  ?k==3{^node(z,2,step(c),0,0)}
+  ?k==4{^node(z,3,step(c),0,0)}
+  ?k==1 and own(c)==true{^node(z,4,step(c),0,0)}
+  ?k==1{
+    ?s=="true" or s=="false"{^node(z,18,step(c),0,0)}
+    ?s=="none"{^node(z,16,step(c),0,0)}
+    ?ahead(c,1)=="=>" and word(s)==false{
+      n:=node(z,14,i,node(z,55,step(c),0,0),0)
+      _i:=step(c)
+      _i:=body(c,n)
+      ^n
+    }
+    ?word(s)==false{^node(z,4,step(c),0,0)}
+  }
+  ?k==5 and s=="("{
+    ?arrow(c)==true{
+      n:=node(z,14,step(c),0,0)
+      last:=0
+      @sees(c,")")==false{
+        last=chain(z,n,2,last,node(z,55,a_name(c,"a name"),0,0))
+        takes(c,",")
+      }
+      _i:=step(c)
+      _i:=step(c)
+      _i:=body(c,n)
+      ^n
+    }
+    _i:=step(c)
+    a:=expr(c,0)
+    ?nd(z,a,0)==5{ns(z,a,5,1)}
+    _i:=wants(c,")",str_join([", for the `(` of column ",str_int(tk(z,i,2))],""))
+    ^a
+  }
+  ?k==5 and s=="["{
+    n:=node(z,11,step(c),0,0)
+    last:=0
+    @sees(c,"]")==false{
+      last=chain(z,n,2,last,node(z,17,at(z),expr(c,0),0))
+      ?sees(c,"]")==false{wants(c,","," between two values, or `]` after them")}
+    }
+    _i:=step(c)
+    ^n
+  }
+  ?k==5 and s=="{"{
+    n:=node(z,12,step(c),0,0)
+    last:=0
+    skip(c)
+    @sees(c,"}")==false{
+      key:=expr(c,0)
+      j:=wants(c,":"," after the key of a map")
+      _i:=skip(c)
+      last=chain(z,n,2,last,node(z,13,j,key,expr(c,0)))
+      skip(c)
+      ?sees(c,"}")==false{wants(c,","," between two pairs, or `}` after them")}
+      skip(c)
+    }
+    _i:=step(c)
+    ^n
+  }
+  _i:=fail(c,i,str_join(["a value has to be here, and there is ",called(c,i)],""))
+  ^0
+}
+
+/// ---- statements
+
+f/block(c:C)>I/io,ffi{
+  /// the { may be in a line of its own
+  _i:=skip_lines(c)
+  i:=wants(c,"{","")
+  n:=node(c.z,40,i,0,0)
+  last:=0
+  skip(c)
+  @sees(c,"}")==false{
+    ?kind(c)==7{fail(c,at(c.z),str_join(["`}` has to be here, for the `{` of line ",str_int(tk(c.z,i,1)),", and there is the end of the file"],""))}
+    last=chain(c.z,n,2,last,statement(c))
+    ended(c)
+  }
+  _i:=ns(c.z,n,9,tk(c.z,at(c.z),1))
+  _i:=step(c)
+  ^n
+}
+/// after a statement: the end of its line, or the } of its block
+f/ended(c:C)>I/io,ffi{
+  /// after a } no sign is needed
+  ?at(c.z)>0 and ahead(c,0-1)=="}"{^skip(c)}
+  ?kind(c)<6 and sees(c,"}")==false{fail(c,at(c.z),str_join(["a statement ends with its line or with `;`, and there is ",called(c,at(c.z))],""))}
+  ^skip(c)
+}
+f/head(c:C)>I/io,ffi{^expr(c,0)}
+f/statement(c:C)>I/io,ffi{
+  z:=c.z
+  s:=now(c)
+  i:=at(z)
+  ?kind(c)==1 and own(c)==false{
+    ?s=="if"{
+      _i:=step(c)
+      n:=node(z,32,i,head(c),0)
+      _i:=ns(z,n,3,block(c))
+      /// else may be in the line that comes
+      back:=at(z)
+      skip(c)
+      ?takes(c,"else")==true{
+        ?sees(c,"if")==true{
+          b:=node(z,40,at(z),statement(c),0)
+          ns(z,n,4,b)
+        }:{ns(z,n,4,block(c))}
+      }:{u(z,5,back)}
+      ^n
+    }
+    ?s=="while"{
+      _i:=step(c)
+      n:=node(z,33,i,head(c),0)
+      _i:=ns(z,n,3,block(c))
+      ^n
+    }
+    ?s=="for"{
+      _i:=step(c)
+      open:=takes(c,"(")
+      name:=a_name(c,"the name of each one")
+      _i:=wants(c,"in"," after that name")
+      a:=expr(c,0)
+      b:=0
+      ?takes(c,"..")==true{b=expr(c,0)}
+      ?open==true{wants(c,")","")}
+      n:=node(z,34,name,a,b)
+      _i:=ns(z,n,4,block(c))
+      ^n
+    }
+    ?s=="switch"{^switch_of(c)}
+    ?s=="return"{
+      _i:=step(c)
+      n:=node(z,37,i,0,0)
+      ?kind(c)<6 and sees(c,"}")==false{ns(z,n,2,expr(c,0))}
+      ^n
+    }
+    ?s=="break"{^node(z,38,step(c),0,0)}
+    ?s=="continue"{^node(z,39,step(c),0,0)}
+    ?s=="fn"{
+      _i:=step(c)
+      name:=a_name(c,"the name of the function")
+      n:=node(z,14,i,0,0)
+      _i:=params(c,n)
+      _i:=ns(z,n,4,block(c))
+      a:=node(z,30,name,node(z,4,name,0,0),n)
+      _i:=ns(z,a,8,1)
+      ^a
+    }
+    ?s=="let"{
+      _i:=step(c)
+      name:=a_name(c,"the name of the variable")
+      _i:=wants(c,"="," after the name")
+      a:=node(z,30,name,node(z,4,name,0,0),expr(c,0))
+      _i:=ns(z,a,8,1)
+      ^a
+    }
+    j:=typed(c,i)
+    ?j>0 and get(c.t,j+1)=="="{
+      t:=type(c)
+      name:=step(c)
+      _i:=step(c)
+      a:=node(z,30,name,node(z,4,name,0,0),expr(c,0))
+      _i:=ns(z,a,5,t)
+      _i:=ns(z,a,8,1)
+      ^a
+    }
+  }
+  a:=expr(c,0)
+  o:=now(c)
+  ?kind(c)==5 and (o=="=" or o=="+=" or o=="-=" or o=="*=" or o=="/=" or o=="%=" or o=="++" or o=="--"){
+    j:=step(c)
+    k:=nd(z,a,0)
+    ?k!=4 and k!=9 and k!=10{fail(c,j,"only a name, a field or a place `xs[0]` changes")}
+    ?o=="="{^node(z,30,j,a,expr(c,0))}
+    b:=0
+    ?o=="++" or o=="--"{
+      b=node(z,1,j,0,0)
+      ns(z,b,8,1)
+    }:{b=expr(c,0)}
+    /// the sign of the token is += : what it does is its first letter
+    ^node(z,30,j,a,node(z,5,j,a,b))
+  }
+  ^node(z,31,i,a,0)
+}
+f/switch_of(c:C)>I/io,ffi{
+  z:=c.z
+  i:=step(c)
+  n:=node(z,35,i,head(c),0)
+  open:=wants(c,"{"," after the value of a switch")
+  last:=0
+  skip(c)
+  @sees(c,"}")==false{
+    j:=at(z)
+    k:=0
+    ?takes(c,"default")==true{k=node(z,36,j,0,0)}:{
+      _i:=wants(c,"case",": a switch has `case` and `default`")
+      k=node(z,36,j,expr(c,0),0)
+    }
+    _i:=takes_colon(c)
+    _i:=ns(z,k,3,block(c))
+    last=chain(z,n,3,last,k)
+    skip(c)
+  }
+  _i:=ns(z,n,9,tk(z,at(z),1))
+  _i:=step(c)
+  ^n
+}
+f/takes_colon(c:C)>I/io,ffi{
+  ?sees(c,":")==true{fail(c,at(c.z),"a case has its statements between `{` and `}`, without `:`")}
+  ^0
+}
+/// ( the parameters ) of the function n
+f/params(c:C,n:I)>I/io,ffi{
+  z:=c.z
+  _i:=wants(c,"("," after the name of a function")
+  last:=0
+  @sees(c,")")==false{
+    t:=0
+    ?typed(c,at(z))>0{t=type(c)}
+    p:=node(z,55,a_name(c,"a parameter"),0,0)
+    _i:=ns(z,p,5,t)
+    last=chain(z,n,2,last,p)
+    ?sees(c,")")==false{wants(c,","," between two parameters, or `)` after them")}
+  }
+  ^step(c)
+}
+/// name(..) and what comes, up to its }. ret: its type, or 0
+f/function(c:C,ret:I,public:I)>I/io,ffi{
+  z:=c.z
+  n:=node(z,54,a_name(c,"the name of the function"),0,0)
+  _i:=ns(z,n,5,ret)
+  ns(z,n,8,public)
+  ?takes(c,"<")==true{
+    any:=0
+    @sees(c,">")==false{
+      any=chain(z,n,9,any,node(z,59,a_name(c,"the name of a type"),0,0))
+      takes(c,",")
+    }
+    step(c)
+  }
+  _i:=params(c,n)
+  last:=0
+  skip_lines(c)
+  @sees(c,"{")==false{
+    i:=at(z)
+    s:=now(c)
+    ?s=="requires" or s=="ensures" or s=="fuel"{
+      _i:=step(c)
+      last=chain(z,n,4,last,node(z,58,i,expr(c,0),0))
+    }:{?s=="pure"{last=chain(z,n,4,last,node(z,58,step(c),0,0))}:{?s=="uses"{
+      _i:=step(c)
+      last=chain(z,n,4,last,node(z,58,i,a_name(c,"an effect"),0))
+      @takes(c,",")==true{last=chain(z,n,4,last,node(z,58,i,a_name(c,"an effect"),0))}
+      }:{fail(c,i,str_join(["`{` has to be here, or requires, ensures, uses, pure or fuel, and there is ",called(c,i)],""))}}}
+    skip_lines(c)
+  }
+  _i:=ns(z,n,3,block(c))
+  ^n
+}
+/// the ends of line before the { of a function
+f/skip_lines(c:C)>I/io,ffi{
+  @kind(c)==6 and now(c)!=";"{step(c)}
+  ^0
+}
+f/fields(c:C,n:I,cases:B)>I/io,ffi{
+  z:=c.z
+  _i:=wants(c,"{"," after the name")
+  last:=0
+  skip(c)
+  @sees(c,"}")==false{
+    x:=0
+    ?cases==true{
+      x=node(z,53,a_name(c,"a case"),0,0)
+      ?takes(c,"(")==true{
+        inner:=0
+        @sees(c,")")==false{
+          y:=node(z,58,at(z),0,0)
+          ns(z,y,5,type(c))
+          ?kind(c)==1{step(c)}
+          inner=chain(z,x,2,inner,y)
+          takes_comma(c)
+        }
+        step(c)
+      }
+    }:{
+      t:=0
+      ?typed(c,at(z))>0{t=type(c)}
+      x=node(z,51,a_name(c,"a field"),0,0)
+      ns(z,x,5,t)
+    }
+    last=chain(z,n,2,last,x)
+    ?kind(c)!=6 and sees(c,"}")==false{wants(c,","," between two, or `}` after them")}
+    skip(c)
+  }
+  ^step(c)
+}
+f/takes_comma(c:C)>I/io,ffi{
+  _b:=takes(c,",")
+  ^0
+}
+/// the whole file: a block with its pieces, statements too
+f/whole(c:C)>I/io,ffi{
+  z:=c.z
+  n:=node(z,40,0,0,0)
+  last:=0
+  skip(c)
+  @kind(c)!=7{
+    i:=at(z)
+    s:=now(c)
+    x:=0
+    j:=0
+    public:=0
+    ?s=="public" and kind(c)==1{
+      _i:=step(c)
+      public=1
+      s=now(c)
+    }
+    ?kind(c)==1{j=typed(c,at(z))}
+    ?s=="fn"{
+      _i:=step(c)
+      x=function(c,0,public)
+    }:{?j>0 and (get(c.t,j+1)=="(" or get(c.t,j+1)=="<"){
+      t:=type(c)
+      x=function(c,t,public)
+      }:{
+        ?public==1{fail(c,i,"`public` goes before a function")}
+        ?s=="struct" or s=="enum"{
+          k:=50
+          ?s=="enum"{k=52}
+          _i:=step(c)
+          x=node(z,k,a_name(c,"the name of the type"),0,0)
+          fields(c,x,k==52)
+        }:{?s=="import"{
+          _i:=step(c)
+          x=node(z,56,a_name(c,"the name of a module"),0,0)
+          @takes(c,",")==true{
+            last=chain(z,n,2,last,x)
+            x=node(z,56,a_name(c,"the name of a module"),0,0)
+          }
+          }:{?s=="module"{
+            _i:=step(c)
+            x=node(z,57,a_name(c,"the name of the module"),0,0)
+            }:{x=statement(c)}}}
+    }}
+    last=chain(z,n,2,last,x)
+    ended_file(c)
+  }
+  ^n
+}
+f/ended_file(c:C)>I/io,ffi{
+  ?sees(c,"}")==true{fail(c,at(c.z),"this `}` closes nothing")}
+  ^ended(c)
+}
+
+/// ---- the types: each one that is not written is found from its uses
+
+/// the functions of the language: what they take, what they give and the effect that they need. a, b: any type
+f/table()>L[S]{^["str_len:S>I","str_int:I>S","str_float:F>S","str_concat:S;S>S","str_join:L[S];S>S","str_split:S;S>L[S]","str_slice:S;I;I>S","str_find:S;S>I",
+  "str_contains:S;S>B","str_replace:S;S;S>S","str_trim:S>S","str_upper:S>S","str_lower:S>S","str_count:S;S>I","str_code:S;I>I","str_chr:I>S","to_float:I>F",
+  "to_int:F>I","push:L[a];a>L[a]","get:L[a];I>a","get_or:L[a];I;a>a","list_set:L[a];I;a>L[a]","list_slice:L[a];I;I>L[a]","list_rev:L[a]>L[a]","list_sum:L[I]>I",
+  "range:I;I>L[I]","map_new:>M[a,b]","map_set:M[a,b];a;b>M[a,b]","map_get:M[a,b];a>Option[b]","map_or:M[a,b];a;b>b","keys:M[a,b]>L[a]","args:>L[S]",
+  "env_get:S>S","exit:I>U/io","now_ms:>I","sleep_ms:I>I","random_int:I;I>I","list_sort:L[a];?>L[a]","list_filter:L[a];Fn>L[a]","read_file:S>S/fs","write_file:S;S>S/fs","list_dir:S>L[S]/fs",
+  "json_parse:S>Json","json_stringify:a>S","abs:I>I","dbg:a>a/io","sh_eval:S>S/io","proc_run:L[S];S>S/io","http_get:S>S/net"]}
+/// the others, as signature:names. A ? is what the language does not ask for
+f/more_table()>L[S]{^[
+  ">?:abort_world adrenaline_get attention_fast_get audit_append audit_len audit_root checkpoint cnot commit_world constitution_len constitution_seal",
+  ">?:constitution_sealed cx dedup_len degrade_mode_get devil_advocate_get dict_len dissent_len dissent_quorum entropy_clear entropy_left entropy_used",
+  ">?:forget_tick fork_world fractal_get gc_len hunt_clear hunt_get idle_dream_get intent_clear_offers intent_offers_len interfere_len interfere_resolve",
+  ">?:interrupt_len interrupt_pop introspect label_ban lens_current lens_pop lod_get measure_inferred metabolic_get pain_clear pain_get qalloc",
+  ">?:quantum_coupling_get quantum_gate_count quantum_reset quantum_width quota_clear quota_left recursion_depth recursion_limit_clear recursion_limit_get",
+  ">?:reflex_clear reflex_fire regret_last regret_len rep_len replay_len replay_next replay_reset resource_compute resource_compute_clear scar_len",
+  ">?:silence_active silence_left silence_tick skill_len stagnation_clear stagnation_limit_get stagnation_streak state_checkpoint state_len t",
+  ">?:time_dilation_get tool_stream_open total_clear total_left total_tick tui_clear tui_close tui_present tx_abort tx_begin tx_commit tx_depth",
+  ">?:world_depth",
+  "?>F:acos asin atan ceil cos exp floor hunt_add ln pain_add sin sqrt tan",
+  "?>I/xc:adrenaline_set",
+  "?>B:assert checkpoint_has dedup_has intent_ok mem_has",
+  "?>?:assume canon_hash dedup_get dedup_put fuse_intents h handshake_done handshake_ok handshake_wire infer intent_route intent_route_fast label_unwrap",
+  "?>?:macro_activate macro_active macro_body measure mem_acl mem_get mem_ref par_sum provenance_hash provenance_ok provenance_wire quantum_reset_qubit",
+  "?>?:quantum_spam recursion_limit s sample_bernoulli skill_caps skill_version state_at state_cap state_rewind taint task_contract_ok td_arange td_len",
+  "?>?:td_ones td_zeros tensor_numel tensor_rank tensor_shape tool_stream_poll x y z",
+  "?;?>F:atan2 pow",
+  "?>I:attention_fast clock_merge entropy_set fractal_set gc_sweep half_decay idle_dream lod_set mem_hash mem_put quantum_break_measure qubit quota_set",
+  "?>I:random_seed rewind silence_arm stagnation_limit time_dilation_set tool_stream_len total_set vclock_now vclock_tick",
+  "?;?;?;?;?>I/io:big_add big_sub mem_aes mem_chacha mem_stretch ol_line",
+  "?;?;?>I/io:big_less ffi_get ffi_putf io_cmp io_count io_number io_sort mem_be mem_count mem_le mem_rev mem_same mem_unb64 mem_xor px_at",
+  "?;?;?;?;?;?>I/io:big_mont big_prog",
+  "?>I/io:big_ninv ffi_free ffi_mem mem_match mem_ring mem_rows mem_slh mem_sponge mem_unpack ol_mask px_data",
+  "?;?;?;?>I/io:big_swap ffi_put mem_ghash mem_nth mem_poly mem_put_be mem_put_le mem_sha",
+  "S>I:calcify_count calcify_hit degrade_mode devil_advocate dissent_push hallucinate_branch lens_push merge_world metabolic_set proptest_count",
+  "S>I:quantum_coupling reflex_arm regret_push replay_push scar_clear stream_len txt_len world_drop_stash world_stash",
+  "S;?>B:calcify_ready parasite_trip",
+  "?;?>B:canon_eq happens_before ns_and",
+  "?;?;?>?:ccx jvp lod_pick ns_ok toffoli",
+  "?;?;?>I:clamp",
+  ">I:clock_now clock_tick",
+  "S>?:constitution_get degrade_route dict_get future_claim graft_get half_get handshake_parse label_of latent_get lineage_parents locality_get",
+  "S>?:merge_minds_get provenance_parse resonate_get scar_why schema_get shape_of stream_take tui_footer tui_footer_brand tui_line tui_masthead",
+  "S>?:tui_section tui_status tui_title",
+  "S>B:constitution_has dict_has dream_ok forget_has future_has hallucinate_ok json_ok label_ok latent_has lineage_has merge_minds_has paradox_has rep_has",
+  "S>B:scar_has schema_has skill_has stagnation_observe world_has_stash",
+  "S;S>B:constitution_ok label_flows",
+  "S;S>I:constitution_set degrade_set future_promise kg_put lineage_link locality_set merge_mind scar_record schema_put shape_cast",
+  "S;S>S/fs:css_write html_write",
+  "?;?>?:cz grad handshake_ack handshake_nack handshake_negotiate measure_shots oracle_add resonate_couple run_task rx ry rz swap td_full tensor_add",
+  "?;?>?:tensor_get tensor_reshape tool_stream_fanout try_task tui_open",
+  "S;?>?:dict_set dream_wall kg_has label paradox_collapse tui_tabs",
+  ">I/io,ffi:ffi_call ffi_int",
+  ">F/io,ffi:ffi_callf",
+  "?;?>F/io:ffi_getf",
+  "S>?/io:ffi_lib",
+  "?>S/io:ffi_str name_of wire_inbox_put",
+  "?;S>I/io:ffi_sym io_walk px_save",
+  "S>B/fs:file_exists",
+  "?;?;?>F:fma",
+  "S;?>I/xc:forget_after",
+  "?;S>?:fuse_answers mem_acl_ok mem_put_acl tui_list_row",
+  "S;?>I:gc_touch hallucinate_verify interfere_push latent_put parasite_set proptest_seed resonate_set str_packed stream_push",
+  "S;S>I/xc:graft_set",
+  "?>S:h_claim handshake_claim intent_wire py_json_dumps_int py_math_isqrt speak_k_r_sum speak_k_sum",
+  "?;?;?>S:h_offer handshake_offer",
+  "S;?;?>I:half_set str_hex",
+  "S;S>?:handshake_hello skill_semver_ge",
+  "?;?;?;?;?>?:intent_from_task",
+  "S>S:intent_k",
+  "S;?;?>?:intent_offer rep_record",
+  "S;?;?;?>?:intent_offer_lat",
+  "?;S>I:interrupt_push",
+  "?;?>I/io:io_copy io_grep io_last io_lines io_uniq mem_words ol_new px_new px_sync",
+  "S;S;S>S:join3 skill_register",
+  "S;S>S:macro_register scar_share skill_synth",
+  ">I/io:mem_ints",
+  "?;?;?;S>I/io:mem_lex",
+  "?;?>S/io:mem_msgpack pg_ask sql_ask",
+  "S>I/io:name_id",
+  "?;?;?;?;?;?;?>I/io:ol_quad px_box px_line",
+  "S;S;S>I:paradox_set",
+  "S>S/io:pg_eval sql_eval",
+  "S;S;S;S;?>?:provenance",
+  "?;?;?;?>?:provenance_extend task_contract",
+  "?;?;?;?;?>?/io:px_clip",
+  "?;?>?/io:px_copy px_scale",
+  "?;?;?>?/io:px_fade",
+  "?>?/io:px_free",
+  "?;?;?;?;?;?;?;?>?/io:px_glyph",
+  "?;?;?;?;?;?>?/io:px_image",
+  "S>I/fs:px_load",
+  "?;?;?;?;?;?;?;?>I/io:px_ring",
+  "?;?;?;?;S;?>I/io:px_text",
+  "S>S/fs:read_file_soft",
+  "S>F:rep_calibration rep_score",
+  "?;?>I:sample_uniform tool_stream_emit wrapping_add wrapping_mul wrapping_sub",
+  ">S:speak_b_none speak_k_goal speak_k_ok speak_k_ping speak_k_pong speak_k_step speak_r_I speak_r_S speak_r_U wire_inbox_last",
+  "?;?>S:str_format",
+  "L>?:tensor",
+  "S>L[S]:txt_list",
+  "S;?;?>S:txt_slice",
+  "?;?;?;?;?>S/io:wire_out"]}
+/// a short name that is one of the language
+f/full(s:S)>S{
+  ?s=="upper" or s=="lower" or s=="split" or s=="trim" or s=="join" or s=="replace" or s=="contains"{^str_concat("str_",s)}
+  ^s
+}
+
+f/root(z:I,t:I)>I/io,ffi{
+  @tg(z,t,4)>0{t=tg(z,t,4)}
+  ^t
+}
+f/tk_of(z:I,t:I)>I/io,ffi{^tg(z,root(z,t),0)}
+/// the name of a known type, or ""
+f/tname(c:C,t:I)>S/io,ffi{
+  t=marked(c,t)
+  ?tg(c.z,t,0)!=1{^""}
+  ^get(c.names,tg(c.z,t,1))
+}
+f/arg(c:C,t:I,i:I)>I/io,ffi{
+  a:=tg(c.z,marked(c,t),2+i)
+  /// a list and no more: what is in it is of any type
+  ?a==0{^con(c,"Json")}
+  ^a
+}
+f/real_name(c:C,t:I)>S/io,ffi{
+  t=root(c.z,t)
+  ?tg(c.z,t,0)!=1{^""}
+  ^get(c.names,tg(c.z,t,1))
+}
+/// a type as a person writes it
+f/say(c:C,t:I)>S/io,ffi{
+  n:=real_name(c,t)
+  ?n==""{
+    ?tk_of(c.z,t)==2{^"int"}
+    ^"?"
+  }
+  a:=tg(c.z,root(c.z,t),2)
+  b:=tg(c.z,root(c.z,t),3)
+  ?a==0 or n=="Fn"{^long(n)}
+  ?b==0{^str_join([long(n),"<",say(c,a),">"],"")}
+  ^str_join([long(n),"<",say(c,a),", ",say(c,b),">"],"")
+}
+/// the same as the compact form has it. "" when a piece of it is not known
+f/tstr(c:C,t:I)>S/io,ffi{
+  n:=real_name(c,t)
+  ?n==""{
+    ?tk_of(c.z,t)==2{^"I"}
+    ^""
+  }
+  a:=tg(c.z,root(c.z,t),2)
+  b:=tg(c.z,root(c.z,t),3)
+  ?a==0 or n=="Fn"{^n}
+  x:=tstr(c,a)
+  ?x==""{^""}
+  ?b==0{^str_join([n,"[",x,"]"],"")}
+  y:=tstr(c,b)
+  ?y==""{^""}
+  ^str_join([n,"[",x,",",y,"]"],"")
+}
+f/link(z:I,a:I,b:I)>B/io,ffi{
+  ?a!=b{ffi_put(w(z,2)+a*40,32,8,b)}
+  _i:=u(z,12,1)
+  ^true
+}
+/// is the type a inside of t?
+f/inside(z:I,a:I,t:I)>B/io,ffi{
+  t=root(z,t)
+  ?t==a{^true}
+  ?t==0 or tg(z,t,0)!=1{^false}
+  ^inside(z,a,tg(z,t,2)) or inside(z,a,tg(z,t,3))
+}
+/// a json goes anywhere, and so does what comes from outside of what is known here
+f/free(c:C,t:I)>B/io,ffi{
+  ?tg(c.z,t,0)!=1{^false}
+  ^get(c.names,tg(c.z,t,1))=="Json"
+}
+/// what is not known in the type t is a json too
+f/all_json(c:C,t:I,j:I)>B/io,ffi{
+  t=root(c.z,t)
+  ?t==0 or t==j{^true}
+  ?tg(c.z,t,0)==0{^link(c.z,t,j)}
+  ?tg(c.z,t,0)==1{^all_json(c,tg(c.z,t,2),j) and all_json(c,tg(c.z,t,3),j)}
+  ^true
+}
+/// a V, an Inf or a Tn is what it marks: the check looks at the marks
+f/marked(c:C,t:I)>I/io,ffi{
+  t=root(c.z,t)
+  ?tg(c.z,t,0)!=1{^t}
+  n:=get(c.names,tg(c.z,t,1))
+  ?(n=="V" or n=="Inf" or n=="Tn") and tg(c.z,t,2)>0{^marked(c,tg(c.z,t,2))}
+  ^t
+}
+/// makes two types one. false when they cannot be
+f/unify(c:C,a:I,b:I)>B/io,ffi{
+  z:=c.z
+  ?a==0 or b==0{^true}
+  a=root(z,a)
+  b=root(z,b)
+  ?a==b{^true}
+  ?free(c,a)==true{^all_json(c,b,a)}
+  ?free(c,b)==true{^all_json(c,a,b)}
+  ka:=tg(z,a,0)
+  kb:=tg(z,b,0)
+  ?ka==0{
+    ?inside(z,a,b)==true{^false}
+    ^link(z,a,b)
+  }
+  ?kb==0{
+    ?inside(z,b,a)==true{^false}
+    ^link(z,b,a)
+  }
+  ?ka==2 and kb==2{^link(z,a,b)}
+  ?ka==2{
+    ?tname(c,b)=="I" or tname(c,b)=="F"{^link(z,a,marked(c,b))}
+    ^false
+  }
+  ?kb==2{^unify(c,b,a)}
+  ?tg(z,a,1)!=tg(z,b,1){
+    x:=marked(c,a)
+    y:=marked(c,b)
+    ?x==a and y==b{^false}
+    ^unify(c,x,y)
+  }
+  ^unify(c,tg(z,a,2),tg(z,b,2)) and unify(c,tg(z,a,3),tg(z,b,3))
+}
+/// where an Option goes, a plain value is Some of it. later: it is not known yet
+f/flow(c:C,want:I,n:I)>I/io,ffi{
+  z:=c.z
+  t:=nd(z,n,6)
+  o:=tname(c,want)=="Option"
+  ?o==true and tk_of(z,t)==0 and nd(z,n,0)!=16{^later(z,1,n,want)}
+  ?o==true and tname(c,t)!="Option"{
+    _i:=ns(z,n,9,1)
+    want=arg(c,want,0)
+  }
+  /// what does not go there is told by the check, with this same line
+  _b:=unify(c,want,t)
+  ^0
+}
+/// the token that shows where a value is
+f/tok_of(z:I,n:I)>I/io,ffi{
+  k:=nd(z,n,0)
+  ?k==5 or k==8 or k==10 or k==9 or k==17{^tok_of(z,nd(z,n,2))}
+  ^nd(z,n,1)
+}
+/// what is looked at again when more is known: 1 flow to want  2 an operator  3 a[b]  4 a.name  5 try
+f/later(z:I,what:I,n:I,want:I)>I/io,ffi{
+  k:=w(z,11)
+  p:=w(z,10)+k*24
+  ffi_put(p,0,8,what)
+  ffi_put(p,8,8,n)
+  ffi_put(p,16,8,want)
+  ^u(z,11,k+1)
+}
+
+/// the names of a function, of four numbers: 0 its name 1 its type 2 how deep it got its value (0: maybe it has none)
+f/vg(z:I,i:I,j:I)>I/io,ffi{^ffi_get(w(z,6),i*24+j*8,8)}
+f/vs(z:I,i:I,j:I,v:I)>I/io,ffi{^ffi_put(w(z,6),i*24+j*8,8,v)}
+f/var(z:I,name:I)>I/io,ffi{
+  i:=w(z,7)-1
+  @i>=0{
+    ?vg(z,i,0)==name{^i}
+    i=i-1
+  }
+  ^0-1
+}
+f/makes(z:I,name:I,t:I)>I/io,ffi{
+  i:=w(z,7)
+  _i:=u(z,7,i+1)
+  _i:=vs(z,i,0,name)
+  _i:=vs(z,i,1,t)
+  _i:=vs(z,i,2,w(z,13))
+  ^i
+}
+/// a block: what gets its first value in it may have none after it
+f/enters(z:I)>I/io,ffi{^u(z,13,w(z,13)+1)}
+f/leaves(z:I)>I/io,ffi{
+  d:=w(z,13)
+  %i~range(0,w(z,7)){?vg(z,i,2)>=d{vs(z,i,2,0)}}
+  ^u(z,13,d-1)
+}
+f/walk(c:C,n:I)>I/io,ffi{
+  _i:=enters(c.z)
+  x:=nd(c.z,n,2)
+  @x>0{
+    _i:=does(c,x)
+    x=nd(c.z,x,7)
+  }
+  ^leaves(c.z)
+}
+
+/// the type of a text such as L[S]: its small letters are the same type in all of one head
+f/read_type(c:C,s:S)>I/io,ffi{
+  z:=c.z
+  s=str_trim(s)
+  ?s==""{^con(c,"U")}
+  ?s=="?"{^anew(c)}
+  ?str_len(s)==1 and str_contains("abc",s)==true{
+    k:=14+str_find("abc",s)
+    ?w(z,k)==0{u(z,k,anew(c))}
+    ^w(z,k)
+  }
+  k:=str_find(s,"[")
+  ?k<0{
+    t:=con(c,s)
+    ^t
+  }
+  p:=[]
+  deep:=0
+  from:=k+1
+  %i~range(k+1,str_len(s)){
+    ch:=str_slice(s,i,i+1)
+    ?ch=="["{deep=deep+1}
+    ?(ch=="," and deep==0) or (ch=="]" and deep==0){
+      p=push(p,str_slice(s,from,i))
+      from=i+1
+    }
+    ?ch=="]"{deep=deep-1}
+  }
+  name:=str_slice(s,0,k)
+  a:=read_type(c,get(p,0))
+  b:=0
+  ?len(p)>1 and name!="V" and name!="Verified"{b=read_type(c,get(p,1))}
+  ^ty(z,1,id(c,name),a,b)
+}
+/// a call to a head such as L[a];I>a/io : its values against its types, and what it gives
+f/heads(c:C,n:I,head:S,name:S)>I/io,ffi{
+  z:=c.z
+  _i:=u(z,14,0)
+  _i:=u(z,15,0)
+  _i:=u(z,16,0)
+  k:=str_find(head,">")
+  ps:=[]
+  ?k>0{ps=str_split(str_slice(head,0,k),";")}
+  tail:=str_slice(head,k+1,str_len(head))
+  e:=str_find(tail,"/")
+  ?e>=0{tail=str_slice(tail,0,e)}
+  /// the types first: what a value is may change the letters
+  ts:=[]
+  %p~ps{ts=push(ts,read_type(c,p))}
+  ret:=0
+  ?tail=="?"{ret=con(c,"Json")}:{ret=read_type(c,tail)}
+  a:=nd(z,n,3)
+  i:=0
+  @a>0{
+    ?i<len(ts){flow(c,get(ts,i),nd(z,a,2))}
+    i=i+1
+    a=nd(z,a,7)
+  }
+  ?i!=len(ts) and len(ts)>0 and str_contains(head,"?")==false{fail(c,nd(z,n,1),str_join(["`",name,"` takes ",str_int(len(ts))," values, and here it gets ",str_int(i)],""))}
+  ^ret
+}
+/// is this name a module that is imported, and no variable?
+f/modname(c:C,n:I)>S/io,ffi{
+  ?nd(c.z,n,0)!=4{^""}
+  s:=get(c.t,nd(c.z,n,1))
+  ?var(c.z,tk(c.z,nd(c.z,n,1),3))>=0{^""}
+  ?map_or(c.mods,s,"")==""{^""}
+  ^s
+}
+
+/// the type of a value
+f/typ(c:C,n:I)>I/io,ffi{
+  t:=type_of(c,n)
+  _i:=ns(c.z,n,6,t)
+  ^t
+}
+f/type_of(c:C,n:I)>I/io,ffi{
+  z:=c.z
+  k:=nd(z,n,0)
+  tok:=nd(z,n,1)
+  a:=nd(z,n,2)
+  b:=nd(z,n,3)
+  ?k==1{^ty(z,2,0,0,0)}
+  ?k==2{^con(c,"F")}
+  ?k==3{^con(c,"S")}
+  ?k==18{^con(c,"B")}
+  ?k==16{^con1(c,"Option",anew(c))}
+  ?k==4{^name_type(c,n)}
+  ?k==17{^typ(c,a)}
+  ?k==6{
+    t:=typ(c,a)
+    ?tk_of(z,t)==0{unify(c,t,ty(z,2,0,0,0))}
+    ?tk_of(z,t)==1 and tname(c,t)!="I" and tname(c,t)!="F" and tname(c,t)!="Json"{fail(c,tok,str_join(["`-` is for numbers, and this is a ",say(c,t)],""))}
+    ^t
+  }
+  ?k==7{
+    _i:=typ(c,a)
+    _i:=flow(c,con(c,"B"),a)
+    ^con(c,"B")
+  }
+  ?k==5{
+    _i:=typ(c,a)
+    _i:=typ(c,b)
+    h:=holds(op(c,n))
+    ?h<=2{
+      _i:=flow(c,con(c,"B"),a)
+      _i:=flow(c,con(c,"B"),b)
+      ^con(c,"B")
+    }
+    t:=anew(c)
+    ?h==4{t=con(c,"B")}
+    ns(z,n,6,t)
+    ?operate(c,n,false)==false{later(z,2,n,0)}
+    ^t
+  }
+  ?k==11{
+    e:=anew(c)
+    x:=a
+    mixed:=false
+    @x>0{
+      typ(c,x)
+      ?tname(c,e)=="Option"{flow(c,e,nd(z,x,2))}:{?unify(c,e,nd(z,x,6))==false{mixed=true}}
+      x=nd(z,x,7)
+    }
+    /// of several types: a list, and no more is said
+    ?mixed==true{^con(c,"L")}
+    ^con1(c,"L",e)
+  }
+  ?k==12{
+    e:=anew(c)
+    q:=anew(c)
+    x:=a
+    @x>0{
+      _i:=typ(c,nd(z,x,2))
+      _i:=typ(c,nd(z,x,3))
+      _i:=flow(c,q,nd(z,x,2))
+      _i:=flow(c,e,nd(z,x,3))
+      x=nd(z,x,7)
+    }
+    ^ty(z,1,id(c,"M"),q,e)
+  }
+  ?k==10{
+    _i:=typ(c,a)
+    _i:=typ(c,b)
+    t:=anew(c)
+    ns(z,n,6,t)
+    ?place(c,n,false)==false{later(z,3,n,0)}
+    ^t
+  }
+  ?k==9{
+    m:=modname(c,a)
+    ?m!=""{
+      ?map_or(c.mods,str_join([m,get(c.t,tok)],"."),"")==""{fail(c,tok,str_join(["there is no public function `",get(c.t,tok),"` in ",m],""))}
+      ^con(c,"Fn")
+    }
+    _i:=typ(c,a)
+    t:=anew(c)
+    ns(z,n,6,t)
+    ?field(c,n,false)==false{later(z,4,n,0)}
+    ^t
+  }
+  ?k==15{
+    _i:=typ(c,a)
+    t:=anew(c)
+    _i:=ns(z,n,6,t)
+    ns(z,n,5,w(z,9))
+    ?tries(c,n,false)==false{later(z,5,n,0)}
+    ^t
+  }
+  ?k==14{^closure(c,n)}
+  ?k==8{^call(c,n)}
+  ^anew(c)
+}
+f/op(c:C,n:I)>S/io,ffi{
+  s:=get(c.t,nd(c.z,n,1))
+  ?s=="+=" or s=="-=" or s=="*=" or s=="/=" or s=="%=" or s=="++" or s=="--"{^str_slice(s,0,1)}
+  ^s
+}
+f/closure(c:C,n:I)>I/io,ffi{
+  z:=c.z
+  old:=w(z,9)
+  ret:=anew(c)
+  _i:=u(z,9,ret)
+  first:=w(z,7)
+  _i:=enters(z)
+  p:=nd(z,n,2)
+  tup:=0
+  tys:=[]
+  @p>0{
+    t:=nd(z,p,5)
+    ?t==0{t=anew(c)}
+    _i:=ns(z,p,6,t)
+    _i:=makes(z,tk(z,nd(z,p,1),3),t)
+    tys=push(tys,t)
+    p=nd(z,p,7)
+  }
+  i:=len(tys)
+  @i>0{
+    i=i-1
+    tup=ty(z,1,0,get(tys,i),tup)
+  }
+  ?nd(z,n,4)>0{walk(c,nd(z,n,4))}:{
+    _i:=typ(c,nd(z,n,3))
+    flow(c,ret,nd(z,n,3))
+  }
+  _i:=leaves(z)
+  /// its names are its own
+  _i:=u(z,7,first)
+  _i:=u(z,9,old)
+  ^ty(z,1,id(c,"Fn"),ret,tup)
+}
+f/name_type(c:C,n:I)>I/io,ffi{
+  z:=c.z
+  tok:=nd(z,n,1)
+  s:=get(c.t,tok)
+  v:=var(z,tk(z,tok,3))
+  ?v>=0{
+    _i:=ns(z,n,5,1)
+    ^vg(z,v,1)
+  }
+  e:=map_or(c.cases,s,0)
+  ?e>0{
+    ?nd(z,e,2)>0{fail(c,tok,str_join(["the case `",s,"` carries a value: ",s,"(..)"],""))}
+    ^ty(z,1,nd(z,e,5),0,0)
+  }
+  ?map_or(c.fns,s,0)>0{
+    _i:=ns(z,n,8,4)
+    ^con(c,"Fn")
+  }
+  ?map_or(c.sigs,full(s),"")!=""{^con(c,"Fn")}
+  ?map_or(c.mods,s,"")!=""{fail(c,tok,str_join(["`",s,"` is a module: write one of its functions, as `",s,".name(..)`"],""))}
+  _i:=fail(c,tok,str_join(["there is nothing called `",s,"` here: a variable gets its first value before it is read"],""))
+  ^0
+}
+/// can two numbers go together? An int beside a float becomes one
+f/numbers(c:C,a:I,b:I)>B/io,ffi{
+  x:=tname(c,a)
+  y:=tname(c,b)
+  ^(x=="I" and y=="F") or (x=="F" and y=="I")
+}
+/// is it a type of a function for any type: the T of f<T>(T x)? Nothing else has its name
+f/is_letter(c:C,s:S)>B{^s!="" and map_or(c.recs,s,0)==0 and map_or(c.known,s,0)==0}
+/// what a op b is. false: it is not known yet
+f/operate(c:C,n:I,force:B)>B/io,ffi{
+  z:=c.z
+  o:=op(c,n)
+  na:=nd(z,n,2)
+  nb:=nd(z,n,3)
+  a:=nd(z,na,6)
+  b:=nd(z,nb,6)
+  x:=tname(c,a)
+  y:=tname(c,b)
+  ka:=tk_of(z,a)
+  kb:=tk_of(z,b)
+  t:=nd(z,n,6)
+  ?holds(o)==4{
+    /// a comparison: == with none too
+    ?ka==0 and kb==0 and force==false{^false}
+    ?numbers(c,a,b)==true{^true}
+    ?x=="Option" and y!="Option" and kb!=0{
+      _i:=flow(c,a,nb)
+      ^true
+    }
+    ?y=="Option" and x!="Option" and ka!=0{
+      _i:=flow(c,b,na)
+      ^true
+    }
+    _b:=unify(c,a,b)
+    ^true
+  }
+  ?o=="+" and (x=="S" or y=="S"){^unify(c,t,con(c,"S"))}
+  ?o=="+" and (x=="L" or y=="L"){
+    _b:=unify(c,a,b)
+    ^unify(c,t,a)
+  }
+  ?(ka==1 and x!="I" and x!="F") or (kb==1 and y!="I" and y!="F"){
+    ?x=="Json" or y=="Json" or x=="B" or y=="B" or is_letter(c,x)==true or is_letter(c,y)==true{
+      ?x=="F" or y=="F"{^unify(c,t,con(c,"F"))}
+      ^unify(c,t,con(c,"I"))
+    }
+    bad:=a
+    ?ka!=1 or x=="I" or x=="F"{bad=b}
+    fail(c,nd(z,n,1),str_join(["`",o,"` is for numbers, and here there is a ",say(c,bad)],""))
+  }
+  ?numbers(c,a,b)==true{^unify(c,t,con(c,"F"))}
+  ?(ka==0 or kb==0) and force==false{^false}
+  _b:=unify(c,a,b)
+  _b:=unify(c,a,ty(z,2,0,0,0))
+  ^unify(c,t,a)
+}
+f/place(c:C,n:I,force:B)>B/io,ffi{
+  z:=c.z
+  a:=nd(z,nd(z,n,2),6)
+  t:=nd(z,n,6)
+  s:=tname(c,a)
+  ?s==""{
+    ?force==false and tname(c,nd(z,nd(z,n,3),6))!="S"{^false}
+    ?tname(c,nd(z,nd(z,n,3),6))=="S"{unify(c,a,ty(z,1,id(c,"M"),anew(c),anew(c)))}:{unify(c,a,con1(c,"L",anew(c)))}
+    s=tname(c,a)
+  }
+  ?s=="L"{
+    _i:=flow(c,con(c,"I"),nd(z,n,3))
+    ^unify(c,t,arg(c,a,0))
+  }
+  ?s=="M"{
+    flow(c,arg(c,a,0),nd(z,n,3))
+    ?nd(z,n,8)==2{^unify(c,t,arg(c,a,1))}
+    ^unify(c,t,con1(c,"Option",arg(c,a,1)))
+  }
+  ?s=="S"{
+    _i:=flow(c,con(c,"I"),nd(z,n,3))
+    ^unify(c,t,con(c,"S"))
+  }
+  ?s=="Json"{^unify(c,t,a)}
+  ?s!="Json"{fail(c,nd(z,n,1),str_join(["`[ ]` is for a list, a map or a string, and this is a ",say(c,a)],""))}
+  ^true
+}
+/// a.name of a record
+f/field(c:C,n:I,force:B)>B/io,ffi{
+  z:=c.z
+  a:=nd(z,nd(z,n,2),6)
+  t:=nd(z,n,6)
+  tok:=nd(z,n,1)
+  f:=get(c.t,tok)
+  s:=tname(c,a)
+  ?s==""{
+    ?force==false{^false}
+    /// the only record that has it
+    found:=0
+    %q~keys(c.recs){
+      x:=nd(z,map_or(c.recs,q,0),2)
+      @x>0{
+        ?get(c.t,nd(z,x,1))==f{
+          ?found!=0{found=0-1}:{found=map_or(c.recs,q,0)}
+        }
+        x=nd(z,x,7)
+      }
+    }
+    ?found<1{^true}
+    _b:=unify(c,a,con(c,get(c.t,nd(z,found,1))))
+    s=tname(c,a)
+  }
+  rec:=map_or(c.recs,s,0)
+  ?rec>0{
+    x:=nd(z,rec,2)
+    @x>0{
+      ?get(c.t,nd(z,x,1))==f{^unify(c,t,nd(z,x,6))}
+      x=nd(z,x,7)
+    }
+    fail(c,tok,str_join(["`",s,"` has no field `",f,"`"],""))
+  }
+  ?map_or(c.known,s,0)>0 and s!="Json"{fail(c,tok,str_join(["a ",say(c,a)," has no fields: `",f,"(x)` is how a function is called"],""))}
+  ^true
+}
+f/tries(c:C,n:I,force:B)>B/io,ffi{
+  z:=c.z
+  a:=nd(z,nd(z,n,2),6)
+  s:=tname(c,a)
+  ?s==""{
+    ?force==false{^false}
+    _b:=unify(c,a,ty(z,1,id(c,"Result"),anew(c),anew(c)))
+    s="Result"
+  }
+  ok:=false
+  ?s=="Result"{ok=unify(c,nd(z,n,5),ty(z,1,id(c,"Result"),anew(c),arg(c,a,1)))}
+  ?s=="Option"{ok=unify(c,nd(z,n,5),con1(c,"Option",anew(c)))}
+  ?ok==false and s!="Json"{fail(c,nd(z,n,1),str_join(["`try` gives back what a ",say(c,a)," brings when it has no value, and this function gives a ",say(c,nd(z,n,5))],""))}
+  ^unify(c,nd(z,n,6),arg(c,a,0))
+}
+/// the values of a call, on their own
+f/values(c:C,n:I)>I/io,ffi{
+  a:=nd(c.z,n,3)
+  i:=0
+  @a>0{
+    _i:=typ(c,a)
+    a=nd(c.z,a,7)
+    i=i+1
+  }
+  ^i
+}
+f/first(c:C,n:I)>I/io,ffi{
+  a:=nd(c.z,n,3)
+  ?a==0{fail(c,nd(c.z,n,1),"a value has to be between these `(` and `)`")}
+  tok:=nd(c.z,nd(c.z,n,2),1)
+  s:=get(c.t,tok)
+  ?nd(c.z,a,7)>0 and s!="or_else"{fail(c,tok,str_join(["`",s,"` takes 1 value, and here it gets more"],""))}
+  ^nd(c.z,a,2)
+}
+f/call(c:C,n:I)>I/io,ffi{
+  z:=c.z
+  f:=nd(z,n,2)
+  k:=nd(z,f,0)
+  tok:=nd(z,f,1)
+  i:=values(c,n)
+  a:=nd(z,n,3)
+  ?k==9{
+    m:=modname(c,nd(z,f,2))
+    ?m==""{
+      how:=0
+      ?nd(z,nd(z,f,2),0)!=4 or var(z,tk(z,nd(z,nd(z,f,2),1),3))>=0{
+        x:=typ(c,nd(z,f,2))
+        /// a function of the type: v.name(..) is Type.name(v,..)
+        how=map_or(c.fns,str_join([tname(c,x),get(c.t,tok)],"."),0)
+        ?how>0{^nd(z,how,6)}
+        ?map_or(c.recs,tname(c,x),0)==0{^anew(c)}
+        q:=nd(z,map_or(c.recs,tname(c,x),0),2)
+        @q>0{
+          ?get(c.t,nd(z,q,1))==get(c.t,tok){^anew(c)}
+          q=nd(z,q,7)
+        }
+      }
+      ?nd(z,nd(z,f,2),0)==4 and var(z,tk(z,nd(z,nd(z,f,2),1),3))<0{typ(c,nd(z,f,2))}
+      fail(c,tok,str_join(["there are no methods: write `",get(c.t,tok),"(x)` and not `x.",get(c.t,tok),"()`"],""))
+    }
+    name:=str_join([m,get(c.t,tok)],".")
+    head:=map_or(c.mods,name,"")
+    ?head==""{fail(c,tok,str_join(["there is no public function `",get(c.t,tok),"` in ",m],""))}
+    ^heads(c,n,head,name)
+  }
+  ?k==4 and var(z,tk(z,tok,3))<0{
+    s:=get(c.t,tok)
+    /// one of this program
+    g:=map_or(c.fns,s,0)
+    ?g>0 and nd(z,g,9)>0{^heads(c,n,letters(head_of(c,g),any_of(c,g)),s)}
+    ?g>0{
+      p:=nd(z,g,2)
+      j:=0
+      @p>0{
+        ?a>0{
+          ?nd(z,p,5)==0 and w(z,20)==0 and two_types(c,nd(z,p,6),nd(z,nd(z,a,2),6))==true{
+            _i:=u(z,20,tok)
+            _i:=u(z,21,nd(z,g,1))
+            u(z,22,n)
+          }
+          _i:=flow(c,nd(z,p,6),nd(z,a,2))
+          a=nd(z,a,7)
+        }
+        j=j+1
+        p=nd(z,p,7)
+      }
+      ?i!=j{fail(c,tok,str_join(["`",s,"` takes ",str_int(j)," values, and here it gets ",str_int(i)],""))}
+      ^nd(z,g,6)
+    }
+    g=map_or(c.recs,s,0)
+    ?g>0{^makes_record(c,n,g,i)}
+    g=map_or(c.cases,s,0)
+    ?g>0{
+      p:=nd(z,g,2)
+      j:=0
+      @p>0{
+        ?a>0{
+          _i:=flow(c,nd(z,p,5),nd(z,a,2))
+          a=nd(z,a,7)
+        }
+        j=j+1
+        p=nd(z,p,7)
+      }
+      ?i!=j{fail(c,tok,str_join(["the case `",s,"` carries ",str_int(j)," values, and here it gets ",str_int(i)],""))}
+      ^ty(z,1,nd(z,g,5),0,0)
+    }
+    ?s=="Some"{^con1(c,"Option",nd(z,first(c,n),6))}
+    ?s=="Ok"{^ty(z,1,id(c,"Result"),nd(z,first(c,n),6),anew(c))}
+    ?s=="Err"{^ty(z,1,id(c,"Result"),anew(c),nd(z,first(c,n),6))}
+    ?s=="print"{^con(c,"U")}
+    ?s=="len"{
+      _i:=first(c,n)
+      ^con(c,"I")
+    }
+    ?s=="or_else"{
+      x:=first(c,n)
+      e:=anew(c)
+      ?tname(c,nd(z,x,6))!="Result"{unify(c,nd(z,x,6),con1(c,"Option",e))}:{e=arg(c,nd(z,x,6),0)}
+      ?i!=2{fail(c,tok,"`or_else` takes 2 values")}
+      _i:=flow(c,e,nd(z,nd(z,a,7),2))
+      ^e
+    }
+    ?s=="int" or s=="float" or s=="string"{
+      _i:=first(c,n)
+      ^con(c,short(s))
+    }
+    head:=map_or(c.sigs,full(s),"")
+    ?head!=""{^heads(c,n,head,s)}
+    ?map_or(c.mods,s,"")!=""{typ(c,f)}
+    /// another one of the language: the check knows it
+    ^anew(c)
+  }
+  /// a closure
+  t:=typ(c,f)
+  ret:=anew(c)
+  tup:=0
+  ts:=[]
+  @a>0{
+    ts=push(ts,nd(z,a,6))
+    a=nd(z,a,7)
+  }
+  j:=len(ts)
+  @j>0{
+    j=j-1
+    tup=ty(z,1,0,get(ts,j),tup)
+  }
+  ?unify(c,t,ty(z,1,id(c,"Fn"),ret,tup))==false{fail(c,tok_of(z,f),str_join(["this is a ",say(c,t),", and it is called as a function"],""))}
+  ^ret
+}
+/// the head of a function as a text, and the names of its types that are any type
+f/head_of(c:C,g:I)>S/io,ffi{
+  ts:=[]
+  p:=nd(c.z,g,2)
+  @p>0{
+    ts=push(ts,tstr(c,nd(c.z,p,6)))
+    p=nd(c.z,p,7)
+  }
+  ^str_join([str_join(ts,";"),">",tstr(c,nd(c.z,g,6))],"")
+}
+f/any_of(c:C,g:I)>L[S]/io,ffi{
+  out:=[]
+  p:=nd(c.z,g,9)
+  @p>0{
+    out=push(out,get(c.t,nd(c.z,p,1)))
+    p=nd(c.z,p,7)
+  }
+  ^out
+}
+/// T;L[T]>T with a in the place of T, as the heads of the language have it
+f/letters(head:S,any:L[S])>S{
+  k:=0
+  %x~any{
+    ?k<3{
+      out:=[]
+      %w~str_split(str_replace(str_replace(str_replace(str_replace(str_replace(head,"["," [ "),"]"," ] "),";"," ; "),">"," > "),","," , ")," "){
+        ?w==x{out=push(out,str_slice("abc",k,k+1))}:{out=push(out,w)}
+      }
+      head=str_join(out,"")
+    }
+    k=k+1
+  }
+  ^head
+}
+f/makes_record(c:C,n:I,rec:I,count:I)>I/io,ffi{
+  z:=c.z
+  s:=get(c.t,nd(z,rec,1))
+  a:=nd(z,n,3)
+  x:=nd(z,rec,2)
+  j:=0
+  @x>0{
+    /// the value of this field: the one with its name, or the next
+    v:=a
+    ?a>0 and nd(z,a,3)>0{
+      @v>0 and get(c.t,nd(z,v,3))!=get(c.t,nd(z,x,1)){v=nd(z,v,7)}
+    }:{?a>0{a=nd(z,a,7)}}
+    ?v==0{fail(c,nd(z,n,1),str_join(["`",s,"` needs its field `",get(c.t,nd(z,x,1)),"`"],""))}
+    _i:=flow(c,nd(z,x,6),nd(z,v,2))
+    j=j+1
+    x=nd(z,x,7)
+  }
+  ?j!=count{fail(c,nd(z,n,1),str_join(["`",s,"` has ",str_int(j)," fields, and here it gets ",str_int(count)],""))}
+  ^con(c,s)
+}
+
+/// ---- the types of the statements
+
+/// a name against none: 1 it is not, 2 it is, 0 it is another thing
+f/none_test(c:C,n:I)>I/io,ffi{
+  z:=c.z
+  ?nd(z,n,0)!=5 or nd(z,nd(z,n,3),0)!=16 or nd(z,nd(z,n,2),0)!=4{^0}
+  ?op(c,n)=="!="{^1}
+  ?op(c,n)=="=="{^2}
+  ^0
+}
+f/does(c:C,n:I)>I/io,ffi{
+  z:=c.z
+  k:=nd(z,n,0)
+  a:=nd(z,n,2)
+  b:=nd(z,n,3)
+  d:=nd(z,n,4)
+  tok:=nd(z,n,1)
+  ?k==31{^typ(c,a)}
+  ?k==30{^assigns(c,n)}
+  ?k==40{^walk(c,n)}
+  ?k==32{
+    h:=none_test(c,a)
+    typ(c,a)
+    ?h==0{flow(c,con(c,"B"),a)}
+    q:=0-1
+    ?h>0{
+      _i:=ns(z,n,8,h)
+      name:=nd(z,nd(z,a,2),1)
+      ?h==1 or d>0{
+        q=makes(z,tk(z,name,3),arg(c,nd(z,nd(z,a,2),6),0))
+        ?h==2{vs(z,q,0,0)}
+      }
+      walk(c,b)
+      ?q>=0{
+        vs(z,q,0,0)
+        ?h==2{
+          _i:=vs(z,q,0,tk(z,name,3))
+          vs(z,q,2,w(z,13)+1)
+        }
+      }
+    }:{walk(c,b)}
+    ?d>0{walk(c,d)}
+    ?q>=0{vs(z,q,0,0)}
+    ^0
+  }
+  ?k==33{
+    _i:=typ(c,a)
+    _i:=flow(c,con(c,"B"),a)
+    ^walk(c,b)
+  }
+  ?k==34{
+    t:=typ(c,a)
+    e:=con(c,"I")
+    ?b>0{
+      _i:=typ(c,b)
+      _i:=flow(c,e,a)
+      flow(c,e,b)
+    }:{?tname(c,t)=="M"{
+      e=arg(c,t,0)
+      ns(z,n,8,1)
+      }:{
+        e=anew(c)
+        ?unify(c,t,con1(c,"L",e))==false{fail(c,tok_of(z,a),str_join(["`for` goes over a list, a map or a..b, and this is a ",say(c,t)],""))}
+    }}
+    _i:=enters(z)
+    q:=makes(z,tk(z,tok,3),e)
+    _i:=walk(c,d)
+    _i:=leaves(z)
+    ^vs(z,q,0,0)
+  }
+  ?k==35{
+    t:=typ(c,a)
+    x:=b
+    @x>0{
+      first:=w(z,7)
+      enters(z)
+      ?nd(z,x,2)>0{pattern(c,nd(z,x,2),t)}
+      last:=w(z,7)
+      _i:=walk(c,nd(z,x,3))
+      leaves(z)
+      %i~range(first,last){vs(z,i,0,0)}
+      x=nd(z,x,7)
+    }
+    ^0
+  }
+  ?k==37{
+    ?a==0{^0}
+    typ(c,a)
+    ?w(z,9)==0{fail(c,tok,"a value is given back by a function, and this is outside of one")}
+    ^flow(c,w(z,9),a)
+  }
+  ^0
+}
+f/pattern(c:C,n:I,t:I)>I/io,ffi{
+  z:=c.z
+  k:=nd(z,n,0)
+  tok:=nd(z,n,1)
+  s:=get(c.t,tok)
+  ?k==4{
+    ?s=="_"{^0}
+    ?map_or(c.cases,s,0)>0{
+      _i:=typ(c,n)
+      ^flow(c,t,n)
+    }
+    _i:=ns(z,n,6,t)
+    _i:=ns(z,n,5,1)
+    ^makes(z,tk(z,tok,3),t)
+  }
+  ?k==8{
+    s=get(c.t,nd(z,nd(z,n,2),1))
+    a:=nd(z,n,3)
+    /// P(x: a, y: 1): the fields of a record
+    rec:=map_or(c.recs,s,0)
+    ?rec>0{
+      x:=nd(z,rec,2)
+      @x>0{
+        v:=a
+        ?a>0 and nd(z,a,3)>0{
+          @v>0 and get(c.t,nd(z,v,3))!=get(c.t,nd(z,x,1)){v=nd(z,v,7)}
+        }:{?a>0{a=nd(z,a,7)}}
+        ?v>0{pattern(c,nd(z,v,2),nd(z,x,6))}
+        x=nd(z,x,7)
+      }
+      _b:=unify(c,t,con(c,s))
+      ^ns(z,n,6,t)
+    }
+    want:=[]
+    whole:=0
+    g:=map_or(c.cases,s,0)
+    ?g>0{
+      whole=ty(z,1,nd(z,g,5),0,0)
+      p:=nd(z,g,2)
+      @p>0{
+        want=push(want,nd(z,p,5))
+        p=nd(z,p,7)
+      }
+    }:{
+      e:=anew(c)
+      want=[e]
+      ?s=="Some"{whole=con1(c,"Option",e)}
+      ?s=="Ok"{whole=ty(z,1,id(c,"Result"),e,anew(c))}
+      ?s=="Err"{whole=ty(z,1,id(c,"Result"),anew(c),e)}
+      ?whole==0{fail(c,tok_of(z,n),str_join(["there is no case `",s,"`"],""))}
+    }
+    _b:=unify(c,t,whole)
+    i:=0
+    @a>0{
+      ?i<len(want){pattern(c,nd(z,a,2),get(want,i))}
+      i=i+1
+      a=nd(z,a,7)
+    }
+    ?i!=len(want){fail(c,tok_of(z,n),str_join(["the case `",s,"` carries ",str_int(len(want))," values"],""))}
+    ^ns(z,n,6,t)
+  }
+  _i:=typ(c,n)
+  ^flow(c,t,n)
+}
+/// are these two types known, and not the same? Then a name of another block is another one
+f/others(c:C,a:I,b:I)>B/io,ffi{
+  x:=tname(c,a)
+  y:=tname(c,b)
+  ?tk_of(c.z,a)==2{x="I"}
+  ?tk_of(c.z,b)==2{y="I"}
+  ?x=="" or y==""{^false}
+  ?x!=y{^(x=="I" and y=="F")==false and (x=="F" and y=="I")==false and x!="Option"}
+  ?x=="L" or x=="M" or x=="Option" or x=="Result"{^others(c,arg(c,a,0),arg(c,b,0)) or others(c,arg(c,a,1),arg(c,b,1))}
+  ^false
+}
+/// target = value
+f/assigns(c:C,n:I)>I/io,ffi{
+  z:=c.z
+  a:=nd(z,n,2)
+  b:=nd(z,n,3)
+  ?nd(z,a,0)!=4{
+    /// p.x = v, xs[i] = v
+    ?nd(z,a,0)==10{ns(z,a,8,2)}
+    _i:=typ(c,b)
+    _i:=typ(c,a)
+    _i:=changes(c,nd(z,a,2))
+    ^flow(c,nd(z,a,6),b)
+  }
+  tok:=nd(z,a,1)
+  name:=tk(z,tok,3)
+  _i:=ns(z,a,5,1)
+  /// a function inside: its own name is known in it
+  v:=var(z,name)
+  typ(c,b)
+  ?nd(z,n,8)==1 or v<0 or others(c,vg(z,max0(v),1),nd(z,b,6))==true{
+    t:=nd(z,n,5)
+    ?t==0{
+      t=nd(z,b,6)
+      ?nd(z,b,0)==1{t=nd(z,b,6)}
+    }:{flow(c,t,b)}
+    _i:=makes(z,name,t)
+    _i:=ns(z,a,6,t)
+    ^ns(z,n,8,1)
+  }
+  ns(z,a,6,vg(z,v,1))
+  ?vg(z,v,2)==0{
+    _i:=ns(z,n,8,1)
+    vs(z,v,2,w(z,13))
+  }
+  ^flow(c,vg(z,v,1),b)
+}
+/// what is changed inside has to be a variable
+f/changes(c:C,n:I)>I/io,ffi{
+  z:=c.z
+  k:=nd(z,n,0)
+  ?k==9 or k==10{
+    ?k==10{ns(z,n,8,2)}
+    ^changes(c,nd(z,n,2))
+  }
+  ?k!=4{fail(c,tok_of(z,n),"only what is in a variable changes")}
+  ^0
+}
+
+/// ---- the writer: nodes to the compact form
+
+/// how a line of the result begins, for the reader of Lyn: the next line is the line n of the file (//#n)
+r/W{c:C lines:B}
+
+f/ex(o:W,n:I)>S/io,ffi{
+  s:=plain(o,n)
+  ?nd(o.c.z,n,9)==1{^str_join(["Some(",s,")"],"")}
+  ^s
+}
+/// a piece of a a op b: in ( ) when it holds less
+f/side(o:W,n:I,least:I)>S/io,ffi{
+  c:=o.c
+  s:=ex(o,n)
+  k:=nd(c.z,n,0)
+  ?k==7 or k==14{^str_join(["(",s,")"],"")}
+  ?k==5 and nd(c.z,n,9)==0 and joined(c,n)==false{
+    ?holds(op(c,n))<least{^str_join(["(",s,")"],"")}
+    /// after a==P{x:1} the reader of Lyn takes no and
+    ?str_slice(s,str_len(s)-1,str_len(s))=="}"{^str_join(["(",s,")"],"")}
+  }
+  ^s
+}
+/// is it a text made of pieces? Then it is a call
+f/joined(c:C,n:I)>B/io,ffi{^op(c,n)=="+" and tname(c,nd(c.z,n,6))=="S"}
+f/as_float(o:W,n:I,least:I)>S/io,ffi{
+  c:=o.c
+  ?tname(c,nd(c.z,n,6))=="F"{^side(o,n,least)}
+  ?nd(c.z,n,0)==1{^str_concat(ex(o,n),".0")}
+  ^str_join(["to_float(",ex(o,n),")"],"")
+}
+/// a value as the text that print shows
+f/text(o:W,n:I)>S/io,ffi{
+  c:=o.c
+  t:=nd(c.z,n,6)
+  s:=ex(o,n)
+  k:=tname(c,t)
+  ?k=="S"{^s}
+  ?k=="F"{^str_join(["str_float(",s,")"],"")}
+  ?k=="I" or tk_of(c.z,t)==2{^str_join(["str_int(",s,")"],"")}
+  /// it is known when the program runs
+  ?k=="" or k=="Json" or is_letter(c,k)==true{^str_join(["easy_text(",s,")"],"")}
+  ^str_join(["json_stringify(",s,")"],"")
+}
+/// the pieces of a text a+b+c
+f/pieces(o:W,n:I)>L[S]/io,ffi{
+  c:=o.c
+  ?nd(c.z,n,0)==5 and joined(c,n)==true{
+    out:=pieces(o,nd(c.z,n,2))
+    %x~pieces(o,nd(c.z,n,3)){out=push(out,x)}
+    ^out
+  }
+  s:=text(o,n)
+  ?s=="\"\""{^[]}
+  ^[s]
+}
+f/args_of(o:W,a:I,whole:B)>S/io,ffi{
+  out:=[]
+  @a>0{
+    x:=nd(o.c.z,a,2)
+    /// in a list of several types a whole number stays one
+    ?whole==true and nd(o.c.z,x,0)==1 and nd(o.c.z,x,8)==0 and nd(o.c.z,x,9)==0{out=push(out,get(o.c.t,nd(o.c.z,x,1)))}:{out=push(out,ex(o,x))}
+    a=nd(o.c.z,a,7)
+  }
+  ^str_join(out,",")
+}
+/// how a compact word is written: a name that is one of its own gets another
+f/named(s:S)>S{
+  %x~["fn","record","match","module","import","enum","let","if","else","for","while","return"]{?x==s{^str_concat(s,"_")}}
+  ^s
+}
+f/name_of(c:C,tok:I)>S{^named(get(c.t,tok))}
+f/plain(o:W,n:I)>S/io,ffi{
+  c:=o.c
+  z:=c.z
+  k:=nd(z,n,0)
+  tok:=nd(z,n,1)
+  a:=nd(z,n,2)
+  b:=nd(z,n,3)
+  ?k==1{
+    s:=get(c.t,tok)
+    ?nd(z,n,8)==1{s="1"}
+    ?tname(c,nd(z,n,6))=="F"{^str_concat(s,".0")}
+    ^s
+  }
+  ?k==2{^get(c.t,tok)}
+  ?k==3{^str_join(["\"",get(c.t,tok),"\""],"")}
+  ?k==4{
+    ?nd(z,n,8)==4 or map_or(c.cases,get(c.t,tok),0)>0{^get(c.t,tok)}
+    ?nd(z,n,5)==0 and map_or(c.fns,get(c.t,tok),0)==0 and map_or(c.sigs,full(get(c.t,tok)),"")!=""{^full(get(c.t,tok))}
+    ^name_of(c,tok)
+  }
+  ?k==18{^get(c.t,tok)}
+  ?k==16{^"None"}
+  ?k==17{^ex(o,a)}
+  ?k==6{^str_concat("-",side(o,a,7))}
+  ?k==7{^str_join(["not (",ex(o,a),")"],"")}
+  ?k==5{
+    p:=op(c,n)
+    ?joined(c,n)==true{
+      out:=pieces(o,n)
+      ?len(out)==0{^"\"\""}
+      ?len(out)==1{^get(out,0)}
+      ?len(out)==2{^str_join(["str_concat(",str_join(out,","),")"],"")}
+      ^str_join(["str_join([",str_join(out,","),"],\"\")"],"")
+    }
+    h:=holds(p)
+    ?p=="&&"{p="and"}
+    ?p=="||"{p="or"}
+    ?p=="+" and tname(c,nd(z,n,6))=="L"{fail(c,tok,"two lists go together in a statement of their own: xs += ys")}
+    x:=""
+    y:=""
+    ?numbers(c,nd(z,a,6),nd(z,b,6))==true{
+      x=as_float(o,a,h)
+      y=as_float(o,b,h+1)
+    }:{
+      /// a==b==c is no text of Lyn
+      ?h==4{x=side(o,a,5)}:{x=side(o,a,h)}
+      y=side(o,b,h+1)
+    }
+    ?p=="%"{
+      ?tname(c,nd(z,n,6))=="F"{fail(c,tok,"`%` is for int")}
+      ?plain_one(z,a)==true and plain_one(z,b)==true{
+        x=ex(o,a)
+        y=ex(o,b)
+        ^str_join(["(",x,"-",over(x),"/",y,"*",y,")"],"")
+      }
+      ^str_join(["easy_rest(",ex(o,a),",",ex(o,b),")"],"")
+    }
+    ?h<=2{p=str_join([" ",p," "],"")}
+    /// m/2 begins a module, f/2 a function
+    ?p=="/" and letter_head(x)==true{x=str_join(["(",x,")"],"")}
+    ^str_join([x,p,y],"")
+  }
+  ?k==11{^str_join(["[",args_of(o,a,tg(z,root(z,nd(z,n,6)),2)==0),"]"],"")}
+  ?k==12{
+    s:="map_new()"
+    @a>0{
+      s=str_join(["map_set(",s,",",ex(o,nd(z,a,2)),",",ex(o,nd(z,a,3)),")"],"")
+      a=nd(z,a,7)
+    }
+    ^s
+  }
+  ?k==10{
+    s:=tname(c,nd(z,a,6))
+    x:=ex(o,a)
+    y:=ex(o,b)
+    ?s=="S"{
+      ?nd(z,b,0)!=1 and nd(z,b,0)!=4{fail(c,tok,"the place in a string is a number or a variable: give it a name first")}
+      ^str_join(["str_slice(",x,",",y,",",y,"+1)"],"")
+    }
+    ?s=="M"{
+      ?nd(z,n,8)==2{
+        v:=tname(c,nd(z,n,6))
+        zero:="0"
+        ?v=="F"{zero="0.0"}
+        ?v=="S"{zero="\"\""}
+        ?v=="B"{zero="false"}
+        ?v=="L"{zero="[]"}
+        ?v=="M"{zero="map_new()"}
+        ^str_join(["map_or(",x,",",y,",",zero,")"],"")
+      }
+      ^str_join(["map_get(",x,",",y,")"],"")
+    }
+    ^str_join(["get(",x,",",y,")"],"")
+  }
+  ?k==9{
+    m:=mod_of(c,n)
+    ?m!=""{^str_join([m,get(c.t,tok)],".")}
+    ^str_join([side(o,a,9),name_of(c,tok)],".")
+  }
+  ?k==15{^str_concat(ex(o,a),"?")}
+  ?k==14{
+    ps:=[]
+    @a>0{
+      ps=push(ps,name_of(c,nd(z,a,1)))
+      a=nd(z,a,7)
+    }
+    head:=str_join(["|",str_join(ps,","),"|"],"")
+    d:=nd(z,n,4)
+    ?d==0{
+      s:=ex(o,b)
+      ?str_slice(s,0,1)=="|"{s=str_concat(" ",s)}
+      ^str_concat(head,s)
+    }
+    out:=[str_concat(head,"{")]
+    before:=""
+    %x~block_of(o,d,"  "){
+      ?o.lines==true and get(x,0)!=""{out=apart(push(out,str_concat("//#",get(x,0))),x,before)}
+      before=stands(x)
+      out=push(out,get(x,1))
+    }
+    ^str_concat(str_join(out,"\n"),"\n}")
+  }
+  ?k==8{^call_of(o,n)}
+  ^""
+}
+/// a name or a number
+f/plain_one(z:I,n:I)>B/io,ffi{^nd(z,n,0)==1 or nd(z,n,0)==4}
+/// m/2 begins a module and f/2 a function, so that the name goes in ( )
+f/over(x:S)>S{?letter_head(x)==true{^str_join(["(",x,")"],"")} ^x}
+f/letter_head(s:S)>B{^s=="m" or s=="i" or s=="f" or s=="r" or s=="e"}
+/// is it a function of a module? A name that is a variable has a type
+f/mod_of(c:C,n:I)>S/io,ffi{
+  a:=nd(c.z,n,2)
+  ?nd(c.z,a,0)!=4 or nd(c.z,a,6)!=0{^""}
+  s:=get(c.t,nd(c.z,a,1))
+  ?map_or(c.mods,s,"")==""{^""}
+  ^s
+}
+f/call_of(o:W,n:I)>S/io,ffi{
+  c:=o.c
+  z:=c.z
+  f:=nd(z,n,2)
+  a:=nd(z,n,3)
+  s:=""
+  ?nd(z,f,0)==4{s=get(c.t,nd(z,f,1))}
+  ?s!="" and nd(z,f,6)==0 and map_or(c.fns,s,0)==0{
+    rec:=map_or(c.recs,s,0)
+    ?rec>0{
+      out:=[]
+      x:=nd(z,rec,2)
+      @x>0{
+        v:=a
+        ?a>0 and nd(z,a,3)>0{
+          @v>0 and get(c.t,nd(z,v,3))!=get(c.t,nd(z,x,1)){v=nd(z,v,7)}
+        }:{a=nd(z,a,7)}
+        out=push(out,str_join([name_of(c,nd(z,x,1)),":",ex(o,nd(z,v,2))],""))
+        x=nd(z,x,7)
+      }
+      ^str_join([s,"{",str_join(out," "),"}"],"")
+    }
+    ?s=="print"{
+      ?a==0{^"print(\"\")"}
+      ?nd(z,a,7)==0{^str_join(["print(",ex(o,nd(z,a,2)),")"],"")}
+      out:=[]
+      @a>0{
+        ?len(out)>0{out=push(out,"\" \"")}
+        out=push(out,text(o,nd(z,a,2)))
+        a=nd(z,a,7)
+      }
+      ^str_join(["print(str_join([",str_join(out,","),"],\"\"))"],"")
+    }
+    ?s=="string"{^text(o,nd(z,a,2))}
+    ?s=="int" or s=="float" or s=="len"{
+      t:=tname(c,nd(z,nd(z,a,2),6))
+      x:=ex(o,nd(z,a,2))
+      ?s=="len"{
+        ?t=="S"{^str_join(["str_len(",x,")"],"")}
+        ?t=="M"{^str_join(["len(keys(",x,"))"],"")}
+        ^str_join(["len(",x,")"],"")
+      }
+      ?s=="int"{
+        ?t=="F"{^str_join(["to_int(",x,")"],"")}
+        ?t=="S"{fail(c,nd(z,f,1),"a string may be no number: sys.int(s) gives an Option, and sys.int_or(s, 0) an int")}
+        ^x
+      }
+      ?t=="F"{^x}
+      ?t=="S"{fail(c,nd(z,f,1),"a string may be no number: `float` takes an int")}
+      ^str_join(["to_float(",x,")"],"")
+    }
+    ?map_or(c.cases,s,0)==0{^str_join([full(s),"(",args_of(o,a,false),")"],"")}
+  }
+  ^str_join([side(o,f,9),"(",args_of(o,a,false),")"],"")
+}
+
+/// statements: each one is a list of [line of the file, text]
+f/add(out:L[L[S]],more:L[L[S]])>L[L[S]]{
+  %x~more{out=push(out,x)}
+  ^out
+}
+f/block_of(o:W,n:I,pad:S)>L[L[S]]/io,ffi{
+  z:=o.c.z
+  out:=[]
+  x:=nd(z,n,2)
+  @x>0{
+    out=add(out,stat(o,x,pad))
+    x=nd(z,x,7)
+  }
+  ?nd(z,n,9)>0 and o.lines==false{out=push(out,[str_int(nd(z,n,9)),""])}
+  ^out
+}
+f/stat(o:W,n:I,pad:S)>L[L[S]]/io,ffi{
+  c:=o.c
+  z:=c.z
+  k:=nd(z,n,0)
+  a:=nd(z,n,2)
+  b:=nd(z,n,3)
+  d:=nd(z,n,4)
+  at:=str_int(line(c,n))
+  more:=str_concat(pad,"  ")
+  ?k==40{^block_of(o,n,pad)}
+  ?k==31{^[[at,str_concat(pad,ex(o,a))]]}
+  ?k==38{^[[at,str_concat(pad,"break")]]}
+  ?k==39{^[[at,str_concat(pad,"continue")]]}
+  ?k==37{
+    ?a>0{^[[at,str_join([pad,"^",ex(o,a)],"")]]}
+    ?w(z,18)==1{^[[at,str_concat(pad,"exit(0)")]]}
+    ^[[at,str_concat(pad,"^easy_end()")]]
+  }
+  ?k==30{^assign_of(o,n,pad)}
+  ?k==32{
+    h:=nd(z,n,8)
+    ?h>0{
+      name:=ex(o,nd(z,a,2))
+      yes:=b
+      no:=d
+      ?h==2{yes=d no=b}
+      out:=[[at,str_join([pad,"#",name,"{"],"")]]
+      inner:=str_concat(more,"  ")
+      ?yes>0{
+        out=push(out,["",str_join([more,"Some(",name,")>{"],"")])
+        out=add(out,block_of(o,yes,inner))
+        out=push(out,["",str_concat(more,"}")])
+      }:{out=push(out,["",str_concat(more,"Some(_)>{}")])}
+      ?no>0{
+        out=push(out,["",str_concat(more,"None>{")])
+        out=add(out,block_of(o,no,inner))
+        out=push(out,["",str_concat(more,"}")])
+      }:{out=push(out,["",str_concat(more,"None>{}")])}
+      ^push(out,["",str_concat(pad,"}")])
+    }
+    out:=[[at,str_join([pad,"?",ex(o,a),"{"],"")]]
+    out=add(out,block_of(o,b,more))
+    ?d>0{
+      out=push(out,["",str_concat(pad,"}:{")])
+      out=add(out,block_of(o,d,more))
+    }
+    ^push(out,["",str_concat(pad,"}")])
+  }
+  ?k==33{
+    out:=[[at,str_join([pad,"@",ex(o,a),"{"],"")]]
+    out=add(out,block_of(o,b,more))
+    ^push(out,["",str_concat(pad,"}")])
+  }
+  ?k==34{
+    from:=ex(o,a)
+    ?b>0{from=str_join(["range(",from,",",ex(o,b),")"],"")}
+    ?nd(z,n,8)==1{from=str_join(["keys(",from,")"],"")}
+    out:=[[at,str_join([pad,"%",name_of(c,nd(z,n,1)),"~",from,"{"],"")]]
+    out=add(out,block_of(o,d,more))
+    ^push(out,["",str_concat(pad,"}")])
+  }
+  ?k==35{
+    out:=[[at,str_join([pad,"#",ex(o,a),"{"],"")]]
+    @b>0{
+      p:="_"
+      ?nd(z,b,2)>0{p=pattern_of(o,nd(z,b,2))}
+      out=push(out,[str_int(line(c,b)),str_join([more,p,">{"],"")])
+      out=add(out,block_of(o,nd(z,b,3),str_concat(more,"  ")))
+      out=push(out,["",str_concat(more,"}")])
+      b=nd(z,b,7)
+    }
+    ^push(out,["",str_concat(pad,"}")])
+  }
+  ^[]
+}
+f/pattern_of(o:W,n:I)>S/io,ffi{
+  z:=o.c.z
+  ?nd(z,n,0)==8{
+    out:=[]
+    a:=nd(z,n,3)
+    rec:=map_or(o.c.recs,get(o.c.t,nd(z,nd(z,n,2),1)),0)
+    ?rec>0{
+      x:=nd(z,rec,2)
+      @a>0{
+        f:=nd(z,a,3)
+        ?f==0{f=nd(z,x,1)}
+        out=push(out,str_join([name_of(o.c,f),":",pattern_of(o,nd(z,a,2))],""))
+        a=nd(z,a,7)
+        ?x>0{x=nd(z,x,7)}
+      }
+      ^str_join([get(o.c.t,nd(z,nd(z,n,2),1)),"{",str_join(out," "),"}"],"")
+    }
+    @a>0{
+      out=push(out,pattern_of(o,nd(z,a,2)))
+      a=nd(z,a,7)
+    }
+    ^str_join([get(o.c.t,nd(z,nd(z,n,2),1)),"(",str_join(out,","),")"],"")
+  }
+  ^plain(o,n)
+}
+/// target = the text v: a name gets it, a field or a place makes its whole again
+f/set(o:W,n:I,v:S)>S/io,ffi{
+  c:=o.c
+  z:=c.z
+  a:=nd(z,n,2)
+  ?nd(z,n,0)==10{
+    f:="list_set"
+    ?tname(c,nd(z,a,6))=="M"{f="map_set"}
+    ^set(o,a,str_join([f,"(",ex(o,a),",",ex(o,nd(z,n,3)),",",v,")"],""))
+  }
+  ?nd(z,n,0)==9{
+    rec:=map_or(c.recs,tname(c,nd(z,a,6)),0)
+    ?rec==0{fail(c,nd(z,n,1),"only a record of this program changes one field")}
+    out:=[]
+    x:=nd(z,rec,2)
+    f:=get(c.t,nd(z,n,1))
+    @x>0{
+      q:=name_of(c,nd(z,x,1))
+      ?get(c.t,nd(z,x,1))==f{out=push(out,str_join([q,":",v],""))}:{out=push(out,str_join([q,":",side(o,a,9),".",q],""))}
+      x=nd(z,x,7)
+    }
+    ^set(o,a,str_join([tname(c,nd(z,a,6)),"{",str_join(out," "),"}"],""))
+  }
+  ^str_join([ex(o,n),"=",v],"")
+}
+f/assign_of(o:W,n:I,pad:S)>L[L[S]]/io,ffi{
+  c:=o.c
+  z:=c.z
+  a:=nd(z,n,2)
+  b:=nd(z,n,3)
+  at:=str_int(line(c,n))
+  /// xs += [1,2], xs += ys
+  ?nd(z,b,0)==5 and op(c,b)=="+" and tname(c,nd(z,b,6))=="L"{
+    x:=nd(z,b,2)
+    y:=nd(z,b,3)
+    same:=ex(o,x)==ex(o,a)
+    ?nd(z,y,0)==11{
+      s:=ex(o,x)
+      q:=nd(z,y,2)
+      @q>0{
+        s=str_join(["push(",s,",",ex(o,nd(z,q,2)),")"],"")
+        q=nd(z,q,7)
+      }
+      ?nd(z,a,0)==4 and nd(z,n,8)==1{^[[at,str_join([pad,ex(o,a),":=",s],"")]]}
+      ^[[at,str_concat(pad,set(o,a,s))]]
+    }
+    out:=[]
+    ?same==false{
+      sign:="="
+      ?nd(z,a,0)==4 and nd(z,n,8)==1{sign=":="}
+      ?nd(z,a,0)!=4{out=push(out,[at,str_concat(pad,set(o,a,ex(o,x)))])}:{out=push(out,[at,str_join([pad,ex(o,a),sign,ex(o,x)],"")])}
+    }
+    ^push(out,[at,str_join([pad,"%easy_one~",ex(o,y),"{",set(o,a,str_join(["push(",ex(o,a),",easy_one)"],"")),"}"],"")])
+  }
+  ?nd(z,a,0)==4{
+    sign:="="
+    ?nd(z,n,8)==1{sign=":="}
+    ^[[at,str_join([pad,ex(o,a),sign,ex(o,b)],"")]]
+  }
+  ^[[at,str_concat(pad,set(o,a,ex(o,b)))]]
+}
+
+/// ---- the effects
+
+/// the effects that the nodes from n on need: those of the language and of the modules, and "=name" for a function of this program
+f/needs(c:C,n:I,out:L[S])>L[S]/io,ffi{
+  z:=c.z
+  @n>0{
+    k:=nd(z,n,0)
+    ?k==4 and nd(z,n,5)==0{
+      s:=get(c.t,nd(z,n,1))
+      ?map_or(c.fns,s,0)>0{out=one(out,str_concat("=",s))}:{
+        out=effects(out,map_or(c.sigs,full(s),""))
+        ?s=="print"{out=one(out,"io")}
+      }
+    }
+    ?k==9{
+      a:=nd(z,n,2)
+      /// /ffi is of who calls outside, and not of who calls that one
+      ?nd(z,a,0)==4{%e~effects([],map_or(c.mods,str_join([get(c.t,nd(z,a,1)),get(c.t,nd(z,n,1))],"."),"")){?e!="ffi"{out=one(out,e)}}}
+    }
+    ?k<50 or k==58{
+      out=needs(c,nd(z,n,2),out)
+      ?k!=17{out=needs(c,nd(z,n,3),out)}
+      ?k==14 or k==32 or k==34{out=needs(c,nd(z,n,4),out)}
+    }
+    n=nd(z,n,7)
+  }
+  ^out
+}
+f/one(xs:L[S],x:S)>L[S]{
+  %y~xs{?x==y{^xs}}
+  ^push(xs,x)
+}
+f/effects(out:L[S],head:S)>L[S]{
+  k:=str_find(head,"/")
+  ?k<0{^out}
+  %e~str_split(str_slice(head,k+1,str_len(head)),","){out=one(out,e)}
+  ^out
+}
+
+/// ---- the whole translation
+
+/// the words of a text that may be names
+f/idents(s:S,m:M[S,I])>M[S,I]{
+  have:=""
+  %ch~str_split(str_replace(str_replace(str_replace(str_replace(str_replace(str_replace(str_replace(str_replace(s,"["," "),"]"," "),","," "),";"," "),":"," "),">"," "),"/"," "),"|"," ")," "){
+    ?ch!="" and map_or(m,ch,0)==0{m=map_set(m,ch,1)}
+  }
+  ^m
+}
+/// where a module is: beside the file, in std or in src/lang. "" when it is nowhere
+f/module_path(file:S,name:Tn[S])>V[S,path]/io,fs{
+  assert(sys.stays(name))
+  root:=env_get("LYN_ROOT")
+  ?root==""{
+    me:=sys.full("/proc/self/exe")
+    k:=str_find(me,"/target/")
+    ?k>0{root=str_slice(me,0,k)}
+  }
+  one:=str_concat(name,".lyn")
+  %d~[sys.dir(file),sys.join(root,"std"),sys.join(root,"src/lang")]{
+    p:=sys.join(d,one)
+    ?is_file(p)==true and (d!=sys.dir(file) or sys.full(p)!=sys.full(file)){^p}
+  }
+  ^""
+}
+/// what a module offers: its public functions, as mod.name, and its records and enums, as one text in the easy form under " types". It looks at what the module
+/// imports too, for their types
+f/heads_of(m:M[S,S],name:S,path:V[S,path],from:L[S])>M[S,S]/io,fs,ffi{
+  full:=sys.full(path)
+  ?has(from,full)==true{
+    _i:=sys.say(str_join(["lyn: ",path," is in the easy form, and it imports itself by way of others: write one of them in the compact form"],""))
+    exit(1)
+  }
+  text:=read_file(path)
+  ?is(text)==true{text=turned(text,path,false,push(from,full))}
+  m=map_set(m,name,"1")
+  own:=[]
+  %l~str_split(text,"\n"){
+    ?str_find(l,".f/")==0{
+      p:=str_find(l,"(")
+      b:=str_find(l,"[")
+      any:=[]
+      end:=p
+      ?b>0 and b<p{
+        end=b
+        any=str_split(str_slice(l,b+1,str_find(l,"]")),",")
+      }
+      ?p>3{
+        fs:=source.functions(str_join([str_slice(l,0,end),str_slice(l,p,str_len(l)),"\n}"],""))
+        ?len(fs)>0{
+          g:=get(fs,0)
+          ret:=source.fn_returns(g)
+          ?ret=="" or ret=="U"{ret="?"}
+          head:=letters(str_join([str_join(source.fn_types(g),";"),">",ret],""),any)
+          e:=source.fn_effects(g)
+          ?len(e)>0{head=str_join([head,"/",str_join(e,",")],"")}
+          m=map_set(m,str_join([name,str_slice(l,3,end)],"."),head)
+        }
+      }
+    }
+    ?str_find(l,"r/")==0 or str_find(l,"e/")==0{own=push(own,l)}
+    ?str_find(l,"i/")==0{
+      s:=str_trim(get(str_split(str_slice(l,2,str_len(l)),"//"),0))
+      key:=str_concat(" ",s)
+      ?map_or(m,key,"")==""{
+        m=map_set(m,key,"1")
+        p:=module_path(path,s)
+        ?p!=""{m=types_of(m,s,p)}
+      }
+    }
+  }
+  key:=str_concat(" ",name)
+  ?map_or(m,key,"")!="t"{
+    m=map_set(m,key,"t")
+    m=map_set(m," types",str_join([map_or(m," types",""),str_join(own,"\n"),"\n"],""))
+  }
+  ^m
+}
+/// only the types of a module, for one that somebody else imports
+f/types_of(m:M[S,S],name:S,path:V[S,path])>M[S,S]/io,fs,ffi{
+  text:=read_file(path)
+  ?is(text)==true{^m}
+  own:=[]
+  %l~str_split(text,"\n"){
+    ?str_find(l,"r/")==0 or str_find(l,"e/")==0{own=push(own,l)}
+    ?str_find(l,"i/")==0{
+      s:=str_trim(get(str_split(str_slice(l,2,str_len(l)),"//"),0))
+      key:=str_concat(" ",s)
+      ?map_or(m,key,"")==""{
+        m=map_set(m,key,"1")
+        p:=module_path(path,s)
+        ?p!=""{m=types_of(m,s,p)}
+      }
+    }
+  }
+  m=map_set(m,str_concat(" ",name),"t")
+  ^map_set(m," types",str_join([map_or(m," types",""),str_join(own,"\n"),"\n"],""))
+}
+f/module_name(file:S)>S{
+  s:=sys.base(file)
+  k:=str_find(s,".")
+  ?k>0{s=str_slice(s,0,k)}
+  out:=""
+  %i~range(0,str_len(s)){
+    ch:=str_slice(s,i,i+1)
+    ?str_contains("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_",ch)==true{out=str_concat(out,ch)}:{out=str_concat(out,"_")}
+  }
+  ?out=="" or str_contains("0123456789",str_slice(out,0,1))==true{out=str_concat("m_",out)}
+  ^out
+}
+/// the text in the compact form. lines: with a line //#n where the next one is the line n of the file, for the reader of Lyn; without them it is for a person,
+/// with the comments
+.f/compact(text:S,file:S,lines:B)>S/io,fs,ffi{^turned(text,file,lines,[sys.full(file)])}
+f/turned(text:S,file:S,lines:B,from:L[S])>S/io,fs,ffi{
+  lx:=lex(text,sys.base(file),1,0)
+  toks:=push(without(lx.toks,module_name(file)),["1","main","1","1"])
+  n:=len(toks)
+  /// the modules: those of import, and x of x.name( when there is one
+  mods:=map_new()
+  found:=[]
+  own:=map_new()
+  i:=0
+  @i<n-3{
+    a:=get(toks,i)
+    b:=get(toks,i+1)
+    s:=get(a,1)
+    ?get(a,0)=="1"{
+      ?get(b,1)=="=" and get(b,0)=="5"{own=map_set(own,s,1)}
+      ?s=="import" and get(b,0)=="1"{
+        j:=i+1
+        @get(get(toks,j),0)=="1"{
+          m:=get(get(toks,j),1)
+          p:=module_path(file,m)
+          ?p==""{bad(whole_of(get(get(toks,j),2)),whole_of(get(get(toks,j),3)),str_join(["there is no module `",m,"`: no ",m,".lyn beside this file nor in std"],""),sys.base(file))}
+          ?map_or(mods,m,"")==""{
+            mods=heads_of(mods,m,p,from)
+            found=push(found,m)
+          }
+          j=j+1
+          ?get(get(toks,j),1)==","{j=j+1}
+        }
+      }
+      before:=""
+      ?i>0{before=get(get(toks,i-1),1)}
+      ?get(b,1)=="." and get(b,0)=="5" and get(get(toks,i+2),0)=="1" and get(get(toks,i+3),1)=="(" and before!="." and map_or(mods,s,"")=="" and map_or(own,s,0)==0{
+        p:=module_path(file,s)
+        ?p!="" and s!=module_name(file){
+          mods=heads_of(mods,s,p,from)
+          found=push(found,s)
+        }
+      }
+    }
+    i=i+1
+  }
+  /// the types of the modules, as if they were of this file. They are not written again
+  foreign:=0
+  offered:=map_or(mods," types","")
+  ?str_trim(offered)!=""{
+    more:=lex(to_easy.easy(offered,"types.lyn",[]),"types.lyn",1,0)
+    front:=[]
+    %x~more.toks{?get(x,0)!="7"{front=push(front,x)}}
+    foreign=len(front)
+    %x~toks{front=push(front,x)}
+    toks=front
+    n=len(toks)
+  }
+  toks=methods(toks)
+  tries:=0
+  @true{
+    got:=once(toks,foreign,mods,found,lx.notes,file,lines)
+    ?len(got)==1{^get(got,0)}
+    toks=another(toks,foreign,whole_of(get(got,0)),whole_of(get(got,1)),get(got,2))
+    tries=tries+1
+    ?tries>2000{
+      x:=get(toks,whole_of(get(got,1)))
+      bad(whole_of(get(x,2)),whole_of(get(x,3)),str_join(["`",get(x,1),"` is called with more types each time"],""),sys.base(file))
+    }
+  }
+  ^""
+}
+/// a function that is called with two types is written once for each: a copy of its text with another name, for the call at the token call
+f/another(toks:L[L[S]],foreign:I,call:I,name:I,new:S)>L[L[S]]{
+  old:=get(get(toks,name),1)
+  n:=len(toks)
+  out:=[]
+  there:=false
+  i:=0
+  @i<n-2{
+    x:=get(toks,i)
+    ?i>0 and get(x,1)==new and get(x,0)=="1"{there=true}
+    ?i==call{x=["1",new,get(x,2),get(x,3)]}
+    out=push(out,x)
+    i=i+1
+  }
+  ?there==false{
+    from:=name
+    @from>foreign and get(get(toks,from-1),0)!="6" and get(get(toks,from-1),1)!="}"{from=from-1}
+    deep:=0
+    going:=true
+    i=from
+    out=push(out,["6",";","1","1"])
+    @going==true and i<n-2{
+      x:=get(toks,i)
+      ?get(x,0)=="5"{
+        ?get(x,1)=="{"{deep=deep+1}
+        ?get(x,1)=="}"{
+          deep=deep-1
+          ?deep==0{going=false}
+        }
+      }
+      ?i==name or (get(x,0)=="1" and get(x,1)==old and get(get(toks,i+1),1)=="("){x=["1",new,get(x,2),get(x,3)]}
+      out=push(out,x)
+      i=i+1
+    }
+    out=push(out,["6",";","1","1"])
+  }
+  ^push(push(out,get(toks,n-2)),get(toks,n-1))
+}
+/// the compact text, or [the token of a call, that of the name of its function, the name of the one for these types]
+f/once(toks:L[L[S]],foreign:I,mods:M[S,S],found:L[S],notes:L[L[S]],file:S,lines:B)>L[S]/io,fs,ffi{
+  n:=len(toks)
+  /// each name and its number
+  ids:=map_new()
+  %s~["I","F","S","B","U","L","M","Fn","Json","Ten","V","Inf","Tn","Option","Result"]{ids=map_set(ids,s,1)}
+  t:=[]
+  %x~toks{
+    t=push(t,get(x,1))
+    ?get(x,0)=="1"{ids=map_set(ids,get(x,1),1)}
+  }
+  sigs:=map_new()
+  %s~table(){
+    k:=str_find(s,":")
+    sigs=map_set(sigs,str_slice(s,0,k),str_slice(s,k+1,str_len(s)))
+  }
+  %s~more_table(){
+    k:=str_find(s,":")
+    %x~str_split(str_slice(s,k+1,str_len(s))," "){sigs=map_set(sigs,x,str_slice(s,0,k))}
+  }
+  %k~keys(mods){
+    ?str_contains(k,".")==true{ids=idents(map_or(mods,k,""),ids)}
+  }
+  names:=[""]
+  num:=map_new()
+  %k~keys(ids){
+    num=map_set(num,k,len(names))
+    names=push(names,k)
+  }
+  z:=ffi_mem(256)
+  _i:=u(z,0,ffi_mem((n*4+400)*80))
+  _i:=u(z,1,1)
+  _i:=u(z,19,n*8+1000)
+  _i:=u(z,2,ffi_mem((n*8+1000)*40))
+  _i:=u(z,3,1)
+  _i:=u(z,4,ffi_mem((n+1)*32))
+  _i:=u(z,6,ffi_mem((n+100)*24))
+  _i:=u(z,10,ffi_mem((n*4+400)*24))
+  i:=0
+  %x~toks{
+    p:=w(z,4)+i*32
+    ffi_put(p,0,8,whole_of(get(x,0)))
+    ffi_put(p,8,8,whole_of(get(x,2)))
+    ffi_put(p,16,8,whole_of(get(x,3)))
+    ?get(x,0)=="1"{ffi_put(p,24,8,map_or(num,get(x,1),0))}
+    i=i+1
+  }
+  known:=map_new()
+  %s~["I","F","S","B","U","L","M","Fn","Json","Ten","V","Inf","Tn","Option","Result"]{known=map_set(known,s,1)}
+  c:=C{z:z t:t n:num names:names file:sys.base(file) fns:map_new() recs:map_new() cases:map_new() mods:mods sigs:sigs known:known}
+  root:=whole(c)
+  /// what there is
+  fns:=map_new()
+  recs:=map_new()
+  cases:=map_new()
+  modname:=module_name(file)
+  top:=node(z,40,0,0,0)
+  last:=0
+  list:=[]
+  x:=nd(z,root,2)
+  @x>0{
+    after:=nd(z,x,7)
+    k:=nd(z,x,0)
+    s:=get(t,nd(z,x,1))
+    ?k==54{
+      ?map_or(fns,s,0)>0{fail(c,nd(z,x,1),str_join(["there are two functions `",s,"`"],""))}
+      fns=map_set(fns,s,x)
+      list=push(list,x)
+    }
+    ?k==50{
+      recs=map_set(recs,s,x)
+      ?nd(z,x,1)>=foreign{list=push(list,x)}
+      y:=nd(z,x,2)
+      @y>0{
+        d:=nd(z,y,5)
+        ?d==0{d=anew(c)}
+        _i:=ns(z,y,6,d)
+        y=nd(z,y,7)
+      }
+    }
+    ?k==52{
+      known=map_set(known,s,1)
+      ?nd(z,x,1)>=foreign{list=push(list,x)}
+      y:=nd(z,x,2)
+      @y>0{
+        cases=map_set(cases,get(t,nd(z,y,1)),y)
+        _i:=ns(z,y,5,tk(z,nd(z,x,1),3))
+        y=nd(z,y,7)
+      }
+    }
+    ?k==57{modname=s}
+    ?k<50{
+      _i:=ns(z,x,7,0)
+      last=chain(z,top,2,last,x)
+    }
+    x=after
+  }
+  ?last>0{
+    ?map_or(fns,"main",0)>0{fail(c,nd(z,nd(z,top,2),1),"this file has a function `main`: a statement outside of the functions has no place")}
+    x=node(z,54,n-1,0,top)
+    _i:=ns(z,x,5,con_of(z,num,"U"))
+    fns=map_set(fns,"main",x)
+    list=push(list,x)
+  }
+  c=C{z:z t:t n:num names:names file:sys.base(file) fns:fns recs:recs cases:cases mods:mods sigs:sigs known:known}
+  types(c,list)
+  ?w(z,20)>0{^[str_int(w(z,20)),str_int(w(z,21)),w_name(c,w(z,22),w(z,21))]}
+  ^[write(c,list,modname,found,notes,lines)]
+}
+/// the name of a function for the types of the call n
+f/w_name(c:C,n:I,name:I)>S/io,ffi{
+  z:=c.z
+  s:=str_concat(get(c.t,name),"_")
+  a:=nd(z,n,3)
+  p:=nd(z,map_or(c.fns,get(c.t,name),0),2)
+  @a>0 and p>0{
+    ?nd(z,p,5)==0{
+      one:=tstr(c,nd(z,nd(z,a,2),6))
+      %x~["[","]",","]{one=str_replace(one,x,"_")}
+      s=str_join([s,one],"_")
+    }
+    a=nd(z,a,7)
+    p=nd(z,p,7)
+  }
+  ^s
+}
+/// are both known, and not the same?
+f/two_types(c:C,p:I,a:I)>B/io,ffi{
+  x:=tname(c,p)
+  y:=tname(c,a)
+  ?tk_of(c.z,p)==2{
+    ?y=="F"{^false}
+    x="I"
+  }
+  ?tk_of(c.z,a)==2{
+    ?x=="F"{^false}
+    y="I"
+  }
+  ?x=="" or y=="" or x=="Json" or y=="Json" or x=="Option"{^false}
+  ^x!=y or others(c,p,a)
+}
+f/whole_of(s:S)>I{^sys.int_or(s,0)}
+f/con_of(z:I,num:M[S,I],s:S)>I/io,ffi{^ty(z,1,map_or(num,s,0),0,0)}
+/// has the body a return with none or Some?
+f/gives_none(c:C,n:I)>B/io,ffi{
+  z:=c.z
+  @n>0{
+    k:=nd(z,n,0)
+    ?k==37{
+      a:=nd(z,n,2)
+      ?nd(z,a,0)==16{^true}
+      ?nd(z,a,0)==8 and get(c.t,nd(z,nd(z,a,2),1))=="Some"{^true}
+    }
+    ?k==40 and gives_none(c,nd(z,n,2))==true{^true}
+    ?(k==32 or k==33 or k==35 or k==36) and gives_none(c,nd(z,n,3))==true{^true}
+    ?(k==32 or k==34) and gives_none(c,nd(z,n,4))==true{^true}
+    n=nd(z,n,7)
+  }
+  ^false
+}
+f/capital(s:S)>B{^str_contains("ABCDEFGHIJKLMNOPQRSTUVWXYZ",str_slice(s,0,1))}
+/// own.f(x) in the module own is f(x), when nothing else there has that name
+f/without(toks:L[L[S]],own:S)>L[L[S]]{
+  n:=len(toks)
+  some:=false
+  %i~range(0,n-1){?get(get(toks,i),1)==own and get(get(toks,i),0)=="1" and (i==0 or get(get(toks,max0(i-1)),1)!="module"){
+    some=true
+    ?get(get(toks,i+1),1)!="."{^toks}
+  }}
+  ?some==false{^toks}
+  out:=[]
+  i:=0
+  @i<n{
+    x:=get(toks,i)
+    ?get(x,1)==own and get(x,0)=="1" and i+1<n and get(get(toks,i+1),1)=="."{i=i+2}:{
+      out=push(out,x)
+      i=i+1
+    }
+  }
+  ^out
+}
+/// fn Type.name( : the three are the name of one function
+f/methods(toks:L[L[S]])>L[L[S]]{
+  out:=[]
+  i:=0
+  n:=len(toks)
+  @i<n{
+    a:=get(toks,i)
+    ?i>0 and i+3<n and get(a,0)=="1"{
+      b:=get(toks,i+1)
+      before:=get(toks,i-1)
+      d:=get(toks,i+3)
+      ?get(b,1)=="." and get(b,0)=="5" and (get(d,1)=="(" or get(d,1)=="<") and ((get(before,1)==">" and capital(get(a,1))==true) or get(before,1)=="fn" or (get(before,0)=="1" and word(get(before,1))==false)){
+        a=["1",str_join([get(a,1),get(get(toks,i+2),1)],"."),get(a,2),get(a,3)]
+        i=i+2
+      }
+    }
+    out=push(out,a)
+    i=i+1
+  }
+  ^out
+}
+/// how it gives back: 0 never, 1 return alone, 2 with a value
+f/gives(c:C,n:I)>I/io,ffi{
+  z:=c.z
+  out:=0
+  @n>0{
+    k:=nd(z,n,0)
+    got:=0
+    ?k==37{
+      got=1
+      ?nd(z,n,2)>0{got=2}
+    }
+    ?k==40{got=gives(c,nd(z,n,2))}
+    ?k==32 or k==33 or k==35 or k==36{got=gives(c,nd(z,n,3))}
+    ?got>out{out=got}
+    ?k==32 or k==34{got=gives(c,nd(z,n,4))}
+    ?got>out{out=got}
+    n=nd(z,n,7)
+  }
+  ^out
+}
+/// the types of all of it
+f/types(c:C,list:L[I])>I/io,ffi{
+  z:=c.z
+  %g~list{?nd(z,g,0)==54{
+    p:=nd(z,g,2)
+    @p>0{
+      t:=nd(z,p,5)
+      ?t==0{t=anew(c)}
+      _i:=ns(z,p,6,t)
+      p=nd(z,p,7)
+    }
+    t:=nd(z,g,5)
+    body:=nd(z,nd(z,g,3),2)
+    ?t==0{
+      t=anew(c)
+      ?gives(c,body)<2{t=con(c,"U")}:{?gives_none(c,body)==true{t=con1(c,"Option",anew(c))}}
+    }
+    ns(z,g,6,t)
+  }}
+  %g~list{?nd(z,g,0)==54{
+    _i:=u(z,7,0)
+    _i:=u(z,13,1)
+    t:=nd(z,g,6)
+    u(z,9,t)
+    ?get(c.t,nd(z,g,1))=="main"{u(z,9,0)}
+    p:=nd(z,g,2)
+    @p>0{
+      _i:=makes(z,tk(z,nd(z,p,1),3),nd(z,p,6))
+      p=nd(z,p,7)
+    }
+    q:=nd(z,g,4)
+    @q>0{
+      s:=get(c.t,nd(z,q,1))
+      ?nd(z,q,2)>0 and s!="uses"{
+        v:=0-1
+        ?s=="ensures" and map_or(c.n,"ret",0)>0{v=makes(z,map_or(c.n,"ret",0),t)}
+        typ(c,nd(z,q,2))
+        ?s=="fuel"{flow(c,con(c,"I"),nd(z,q,2))}:{flow(c,con(c,"B"),nd(z,q,2))}
+        ?v>=0{vs(z,v,0,0)}
+      }
+      q=nd(z,q,7)
+    }
+    walk(c,nd(z,g,3))
+  }}
+  /// what was not known: again while something new is learned, and then one is decided
+  force:=false
+  left:=1
+  @left>0{
+    _i:=u(z,12,0)
+    left=0
+    did:=false
+    count:=w(z,11)
+    _i:=u(z,11,0)
+    k:=0
+    @k<count{
+      p:=w(z,10)+k*24
+      what:=ffi_get(p,0,8)
+      n:=ffi_get(p,8,8)
+      want:=ffi_get(p,16,8)
+      f:=force and did==false
+      ok:=true
+      ?what==1{
+        ?tk_of(z,nd(z,n,6))==0 and f==false{ok=false}:{
+          ?tk_of(z,nd(z,n,6))==0{
+            _i:=ns(z,n,9,1)
+            unify(c,arg(c,want,0),nd(z,n,6))
+          }:{flow(c,want,n)}
+        }
+      }
+      ?what==2{ok=operate(c,n,f)}
+      ?what==3{ok=place(c,n,f)}
+      ?what==4{ok=field(c,n,f)}
+      ?what==5{ok=tries(c,n,f)}
+      /// what was decided is over, also when it does not go together: the check tells that
+      ?f==true{ok=true}
+      ?ok==true{did=true}:{
+        /// it stays, in the places of those that went
+        j:=w(z,11)
+        q:=w(z,10)+j*24
+        ffi_put(q,0,8,what)
+        ffi_put(q,8,8,n)
+        ffi_put(q,16,8,want)
+        _i:=u(z,11,j+1)
+        left=left+1
+      }
+      k=k+1
+    }
+    force=did==false and w(z,12)==0
+  }
+  ^0
+}
+f/unknown(c:C,tok:I,what:S)>I/io,ffi{
+  s:=get(c.t,tok)
+  ^fail(c,tok,str_join(["the type of `",s,"` is not known, nothing in this program says it: write it, as in `int ",s,"`"],""))
+}
+/// the line of what may be a value for the ? that comes after it: not one that opens a block
+f/stands(x:L[S])>S{
+  s:=get(x,1)
+  ?str_slice(s,str_len(s)-1,str_len(s))=="{"{^""}
+  ^get(x,0)
+}
+/// in Lyn x? is of the value before it, when both are in one line. An if after another statement of its line comes after one of the line below
+f/apart(out:L[S],x:L[S],before:S)>L[S]{
+  ?before=="" or before!=get(x,0) or str_find(str_trim(get(x,1)),"?")!=0{^out}
+  l:=whole_of(get(x,0))
+  ^push(push(push(out,str_concat("//#",str_int(l+1))),"easy_:=0"),str_concat("//#",str_int(l)))
+}
+/// the compact text
+f/write(c:C,list:L[I],modname:S,found:L[S],notes:L[L[S]],lines:B)>S/io,ffi{
+  z:=c.z
+  o:=W{c:c lines:lines}
+  /// the effects of each function: again until none gets another
+  eff:=map_new()
+  %g~list{?nd(z,g,0)==54{
+    e:=needs(c,nd(z,g,3),[])
+    q:=nd(z,g,4)
+    @q>0{
+      ?get(c.t,nd(z,q,1))!="uses"{e=needs(c,nd(z,q,2),e)}:{e=one(e,get(c.t,nd(z,q,2)))}
+      q=nd(z,q,7)
+    }
+    eff=map_set(eff,get(c.t,nd(z,g,1)),e)
+  }}
+  again:=true
+  @again==true{
+    again=false
+    %s~keys(eff){
+      e:=map_or(eff,s,[])
+      had:=len(e)
+      %x~e{?str_find(x,"=")==0{%y~map_or(eff,str_slice(x,1,str_len(x)),[]){?str_find(y,"=")!=0 and y!="ffi"{e=one(e,y)}}}}
+      ?len(e)>had{
+        eff=map_set(eff,s,e)
+        again=true
+      }
+    }
+  }
+  out:=[["",str_concat("m/",modname)]]
+  %m~found{out=push(out,["",str_concat("i/",m)])}
+  %g~list{out=add(out,item(o,g,eff))}
+  %l~["f/easy_rest(a:I,b:I)>I{^a-a/b*b}","f/easy_end()>U{}",
+    "f/easy_text[T](x:T)>S{s:=json_stringify(x)\n  ?str_slice(s,0,1)!=\"\\\"\"{^s}\n  ^json_parse(s)}"]{
+    head:=str_slice(l,2,9)
+    uses_it:=false
+    %x~out{?str_contains(get(x,1),head){uses_it=true}}
+    ?uses_it==true{out=push(out,["",l])}
+  }
+  /// and as one text
+  txt:=[]
+  ?lines==true{
+    now:=0
+    before:=""
+    %x~out{
+      l:=whole_of(get(x,0))
+      ?l>0 and l!=now{
+        txt=push(txt,str_concat("//#",get(x,0)))
+        now=l
+      }
+      txt=apart(txt,x,before)
+      before=stands(x)
+      txt=push(txt,get(x,1))
+      now=now+1+str_count(get(x,1),"\n")
+    }
+    ^str_concat(str_join(txt,"\n"),"\n")
+  }
+  k:=0
+  %x~out{
+    l:=whole_of(get(x,0))
+    s:=get(x,1)
+    pad:=str_slice(s,0,str_len(s)-str_len(str_trim(s)))
+    @l>0 and k<len(notes) and whole_of(get(get(notes,k),0))<l{
+      txt=push(txt,str_concat(pad,get(get(notes,k),1)))
+      k=k+1
+    }
+    ?l>0 and s!="" and k<len(notes) and whole_of(get(get(notes,k),0))==l and get(get(notes,k),2)=="0"{
+      s=str_join([s," ",get(get(notes,k),1)],"")
+      k=k+1
+    }
+    ?s!=""{txt=push(txt,s)}
+  }
+  @k<len(notes){
+    txt=push(txt,get(get(notes,k),1))
+    k=k+1
+  }
+  ^str_concat(str_join(txt,"\n"),"\n")
+}
+f/item(o:W,g:I,eff:M[S,L[S]])>L[L[S]]/io,ffi{
+  c:=o.c
+  z:=c.z
+  k:=nd(z,g,0)
+  tok:=nd(z,g,1)
+  s:=get(c.t,tok)
+  at:=str_int(line(c,g))
+  x:=nd(z,g,2)
+  parts:=[]
+  ?k==50{
+    @x>0{
+      t:=tstr(c,nd(z,x,6))
+      ?t==""{unknown(c,nd(z,x,1),"field")}
+      parts=push(parts,str_join([name_of(c,nd(z,x,1)),":",t],""))
+      x=nd(z,x,7)
+    }
+    ^[[at,str_join(["r/",s,"{",str_join(parts," "),"}"],"")]]
+  }
+  ?k==52{
+    @x>0{
+      ts:=[]
+      y:=nd(z,x,2)
+      @y>0{
+        ts=push(ts,tstr(c,nd(z,y,5)))
+        y=nd(z,y,7)
+      }
+      ?len(ts)>0{parts=push(parts,str_join([get(c.t,nd(z,x,1)),"(",str_join(ts,","),")"],""))}:{parts=push(parts,get(c.t,nd(z,x,1)))}
+      x=nd(z,x,7)
+    }
+    ^[[at,str_join(["e/",s,"{",str_join(parts," "),"}"],"")]]
+  }
+  @x>0{
+    t:=tstr(c,nd(z,x,6))
+    ?t==""{unknown(c,nd(z,x,1),"parameter")}
+    parts=push(parts,str_join([name_of(c,nd(z,x,1)),":",t],""))
+    x=nd(z,x,7)
+  }
+  body:=nd(z,g,3)
+  way:=gives(c,nd(z,body,2))
+  ret:=tstr(c,nd(z,g,6))
+  ?ret==""{fail(c,tok,str_join(["the type that `",s,"` gives is not known: write it before its name, as in `int ",s,"(..)`"],""))}
+  u(z,18,0)
+  ?s=="main"{
+    _i:=u(z,18,1)
+    at=""
+    ?tok!=len(c.t)-1{at=str_int(line(c,g))}
+  }
+  any:=any_of(c,g)
+  anys:=""
+  ?len(any)>0{anys=str_join(["[",str_join(any,","),"]"],"")}
+  head:=str_join([s,anys,"(",str_join(parts,","),")>",ret],"")
+  ?nd(z,g,8)==1{head=str_concat(".f/",head)}:{head=str_concat("f/",head)}
+  /// the effects: those that are written, or those that it needs
+  e:=[]
+  %y~map_or(eff,s,[]){?str_find(y,"=")!=0{e=push(e,y)}}
+  ?s=="main" and way==1{e=one(e,"io")}
+  q:=nd(z,g,4)
+  said:=false
+  more:=""
+  only:=[]
+  @q>0{
+    word:=get(c.t,nd(z,q,1))
+    ?word=="pure"{said=true}
+    ?word=="uses"{
+      said=true
+      only=push(only,get(c.t,nd(z,q,2)))
+    }
+    ?word=="requires"{more=str_join([more,"@pre{",ex(o,nd(z,q,2)),"}"],"")}
+    ?word=="ensures"{more=str_join([more,"@post{",ex(o,nd(z,q,2)),"}"],"")}
+    ?word=="fuel"{more=str_join([more,"@fuel{",ex(o,nd(z,q,2)),"}"],"")}
+    q=nd(z,q,7)
+  }
+  ?said==true{
+    ?len(only)==0 and len(e)>0{fail(c,tok,str_join(["`",s,"` is pure, and it needs `",get(e,0),"`"],""))}
+    %y~e{?has(only,y)==false{fail(c,tok,str_join(["`",s,"` needs the effect `",y,"`, and its head does not say it"],""))}}
+    e=only
+  }
+  sorted:=[]
+  %y~["io","fs","net","ffi"]{?has(e,y)==true{sorted=push(sorted,y)}}
+  %y~e{sorted=one(sorted,y)}
+  ?len(sorted)>0{head=str_join([head,"/",str_join(sorted,",")],"")}
+  out:=[[at,str_join([head,more,"{"],"")]]
+  out=add(out,block_of(o,body,"  "))
+  ^push(out,["","}"])
+}
+f/has(xs:L[S],x:S)>B{
+  %y~xs{?y==x{^true}}
+  ^false
+}
+.f/is_file(p:S)>B/io{^get(sys.look(p,true),0)==1}
+/// what is known of a function of the language, as "S;I>S/io", or ""
+.f/builtin(name:S)>S{
+  %s~table(){?str_find(s,str_concat(name,":"))==0{^str_slice(s,str_len(name)+1,str_len(s))}}
+  %s~more_table(){
+    k:=str_find(s,":")
+    %x~str_split(str_slice(s,k+1,str_len(s))," "){?x==name{^str_slice(s,0,k)}}
+  }
+  ^""
+}

@@ -1,0 +1,18 @@
+m/compact
+i/from_easy
+i/sys
+/// compact FILE           prints FILE, written in the easy form (docs/EASY.md), in the compact form. A file that is compact already is printed as it is
+/// compact --lines FILE   for lyn itself: FILE is the name, and the text comes by the input
+f/main()>U/io,fs,ffi{
+  a:=args()
+  lines:=len(a)==2 and get(a,0)=="--lines"
+  ?lines==false and len(a)!=1{_i:=sys.fail("compact: which file? lyn compact FILE")}
+  file:=get(a,len(a)-1)
+  text:=""
+  ?lines==true{text=read_file("/dev/stdin")}:{
+    ?from_easy.is_file(file)==false{_i:=sys.fail(str_concat("compact: there is no file ",file))}
+    text=read_file(file)
+  }
+  ?from_easy.is(text)==true{text=from_easy.compact(text,file,lines)}
+  _i:=sys.put(text)
+}

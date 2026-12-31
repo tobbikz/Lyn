@@ -1,0 +1,34 @@
+m/easy_cmd
+i/to_easy
+i/from_easy
+i/source
+i/sys
+/// easy FILE   prints FILE, written in the compact form, in the easy form (docs/EASY.md). A file that is easy already is printed as it is. What is printed was
+/// read again: a function whose effects would be others says those that it had, with uses
+f/heads(text:S)>M[S,S]{
+  out:=map_new()
+  /// > S / io is >S/io
+  ls:=[]
+  %l~str_split(text,"\n"){?str_find(l,"f/")==0 or str_find(l,".f/")==0{ls=push(ls,str_replace(str_replace(l," > ",">")," / ","/"))}:{ls=push(ls,l)}}
+  text=str_join(ls,"\n")
+  %f~source.functions(text){out=map_set(out,source.fn_name(f),str_join(sys.sort(source.fn_effects(f),false),","))}
+  ^out
+}
+f/main()>U/io,fs,ffi{
+  a:=args()
+  ?len(a)!=1{_x:=sys.fail("easy: which file? lyn easy FILE")}
+  file:=get(a,0)
+  ?from_easy.is_file(file)==false{_x:=sys.fail(str_concat("easy: there is no file ",file))}
+  text:=read_file(file)
+  ?from_easy.is(text)==true{
+    _x:=sys.put(text)
+    exit(0)
+  }
+  out:=to_easy.easy(text,file,[])
+  was:=heads(text)
+  now:=heads(from_easy.compact(out,file,false))
+  uses:=[]
+  %s~keys(was){?s!="main" and map_or(was,s,"")!=map_or(now,s,""){uses=push(uses,s)}}
+  ?len(uses)>0{out=to_easy.easy(text,file,uses)}
+  _x:=sys.put(out)
+}

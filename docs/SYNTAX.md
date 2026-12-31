@@ -2,7 +2,7 @@
 
 Every form of Lyn with one tested example. `tests/dogfood/syntax_reference.lyn` runs every program on this page and compares its output with the text below it.
 
-**One surface.** Soft keywords take `/` (`m/`, `f/`, `.f/`); one top-level item per line. Humans and agents write the same `.lyn`. [EASY.md](EASY.md) is the design of an easier form that would be translated into this one. It is not built yet.
+**One surface.** Soft keywords take `/` (`m/`, `f/`, `.f/`); one top-level item per line. Humans and agents write the same `.lyn`. [EASY.md](EASY.md) is an easier form, which Lyn turns into this one.
 
 | Form | Syntax | Notes |
 |---|---|---|

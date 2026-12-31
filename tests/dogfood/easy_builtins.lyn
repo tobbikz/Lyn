@@ -1,0 +1,46 @@
+// expect: built-in functions that std/from_easy.lyn knows otherwise than --check: 0
+// #1140: the translator of the easy form finds types from what the built-in functions give, and those are in the compiler (rk_known of fe_surface.S). A new
+// function there, or another type, has to be in the table of std/from_easy.lyn too.
+m/easy_builtins
+i/from_easy
+i/sys
+
+/// the names of rk_known, each one after the letter of what it gives: 2 I, 3 S, 4 B, 5 F
+f/known(text:S)>L[S]{
+  s:=str_slice(text,str_find(text,"\nrk_known:"),str_len(text))
+  s=str_slice(s,0,str_find(s,"\n\t.byte\t0\n"))
+  out:=[]
+  %l~str_split(s,"\n"){
+    k:=str_find(l,".irp\tn, ")
+    ?k>=0{%x~str_split(str_slice(l,k+8,str_len(l)),","){out=push(out,str_trim(x))}}
+  }
+  ^out
+}
+f/main()>U/io,fs{
+  root:=env_get("LYN_ROOT")
+  ?root==""{root=env_get("PWD")}
+  names:=known(read_file(sys.join(root,"src/front/x86_64/fe_surface.S")))
+  ?len(names)<200{print("rk_known was not read")}
+  bad:=0
+  types:=map_set(map_set(map_set(map_set(map_new(),"2","I"),"3","S"),"4","B"),"5","F")
+  %x~names{
+    s:=str_slice(x,1,str_len(x))
+    t:=map_or(types,str_slice(x,0,1),"")
+    sig:=from_easy.builtin(s)
+    ?sig==""{
+      ?s!="len" and s!="or_else" and s!="is_tainted"{
+        bad=bad+1
+        print(str_concat("not in the table: ",s))
+      }
+    }:{
+      gives:=str_slice(sig,str_find(sig,">")+1,str_len(sig))
+      e:=str_find(gives,"/")
+      ?e>=0{gives=str_slice(gives,0,e)}
+      ?t!="" and gives!=t{
+        bad=bad+1
+        print(str_join([s," gives ",t,", and the table says ",gives],""))
+      }
+    }
+  }
+  print(str_join(["built-in functions that std/from_easy.lyn knows otherwise than --check: ",str_int(bad)],""))
+}
