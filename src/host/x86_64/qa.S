@@ -2403,10 +2403,6 @@ q_readme: .string "%s/README.md"
 q_contrib: .string "%s/CONTRIBUTING.md"
 q_agents: .string "%s/AGENTS.md"
 q_license: .string "%s/LICENSE"
-q_lynseedv: .string "LYN_SEED"
-q_gcstress: .string "LYN_GC_STRESS"
-q_lynopt: .string "LYN_OPT"
-q_lynmemo: .string "LYN_MEMO"
 q_dot:	.string	"."
 q_hex:	.string	"%016llx %lld %s\n"
 q_line:	.string	"%016llx %lld %s"
@@ -2668,30 +2664,27 @@ qa_stamp:
 	leaq	q_license(%rip), %rdi
 	movq	%rbx, %rsi
 	call	qa_rootfile
-	leaq	q_lynseedv(%rip), %rdi
-	call	getenv@PLT
-	testq	%rax, %rax
-	je	2f
-	movq	%rax, %rdi
-	call	qa_mix0
-2:	leaq	q_gcstress(%rip), %rdi
-	call	getenv@PLT
-	testq	%rax, %rax
-	je	3f
-	movq	%rax, %rdi
-	call	qa_mix0
-3:	leaq	q_lynopt(%rip), %rdi
-	call	getenv@PLT
-	testq	%rax, %rax
-	je	4f
-	movq	%rax, %rdi
-	call	qa_mix0
-4:	leaq	q_lynmemo(%rip), %rdi
-	call	getenv@PLT
-	testq	%rax, %rax
+	/* each LYN_NAME=VALUE, and PATH: a test looks at what they say (LYN_TEST_DB), and at which programs are there. The name counts too: LYN_OPT=1 is not
+	 * LYN_GC_STRESS=1 (#556) */
+	movq	environ(%rip), %rcx
+	testq	%rcx, %rcx
 	je	1f
-	movq	%rax, %rdi
+2:	movq	(%rcx), %rdi
+	testq	%rdi, %rdi
+	je	1f
+	cmpl	$'L'|'Y'<<8|'N'<<16|'_'<<24, (%rdi)
+	je	3f
+	cmpl	$'P'|'A'<<8|'T'<<16|'H'<<24, (%rdi)
+	jne	4f
+	cmpb	$'=', 4(%rdi)
+	jne	4f
+3:	pushq	%rcx
+	subq	$8, %rsp
 	call	qa_mix0
+	addq	$8, %rsp
+	popq	%rcx
+4:	addq	$8, %rcx
+	jmp	2b
 1:	leaq	(%rsp), %rdi
 	movl	$1024, %esi
 	leaq	q_tgtdir(%rip), %rdx

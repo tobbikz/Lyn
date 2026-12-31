@@ -2,6 +2,7 @@
 // expect: a bare speed number is listed and does not fail the run by itself
 // expect: a matching tree passes
 // expect: a runtime-error example is run
+// expect: a page that needs a program that is not here is not looked at, and says so
 // expect: --speed matches fixture bench text by name
 // expect: --speed fails when nothing matched
 // expect: unknown option refused
@@ -55,6 +56,19 @@ f/main()>U/io,fs{
     fail=1
   }:{print("a runtime-error example is run")}
   gone=sys.unlink(runerr)
+  /// #556: one that is not here is no mistake of the page, and one that is here is
+  needs:=sys.join(docs,"needs.md")
+  %c~[["lyn_no_such_program","0","not looked at: 1"],["lyn_here","1","bad: 1"]]{
+    w=write_file(needs,str_join(["# n\n\n```lyn\nm/n\nf/main()>U/io{print(\"there is no program ",get(c,0)," in this computer\")}\n```\n\n```\nhi\n```\n"],""))
+    here:=write_file(sys.join(d,"lyn_here"),"")
+    nd:=proc.run([me,"examples",d],[str_join(["PATH=",d,":",env_get("PATH")],"")],"",20000)
+    ?get(nd,0)!=get(c,1) or str_contains(get(nd,1),get(c,2))==false{
+      print(str_join(["FAIL",get(c,0),get(nd,1)]," "))
+      fail=1
+    }
+  }
+  print("a page that needs a program that is not here is not looked at, and says so")
+  gone=sys.unlink(needs)
   gone=sys.unlink(good)
   w=write_file(spd,"# s\n\nThe times below are from `lyn bench`.\n\n| Program | Lyn |\n|---|---|\n| fib | 1.0 ms |\n")
   sp:=proc.run([me,"examples","--speed","--margin","1000","--bench-text",bench,d],[],"",20000)

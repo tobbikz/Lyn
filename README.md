@@ -85,6 +85,7 @@ The same check of a file that prints `hello` printed `check ok`. Of 726 `.lyn` f
 - [Easy syntax](docs/EASY.md): the form for people, `if x > 1 { print("yes") }`. Lyn reads both.
 - [Old value](docs/OLD.md): the design of a name for the value before the call, not built yet.
 - [Tasks](docs/TASKS.md): several things at once in one program, in blocks that wait for all of them.
+- [What a text costs](docs/TEXTS.md): which functions go along the whole text.
 - [Databases](docs/DB.md): sqlite and PostgreSQL, where a value never becomes part of the question.
 - [A server](docs/SERVE.md): a page or an API over HTTP, where what a client says cannot get to a file, SQL or a command by itself.
 - [Naming](docs/NAMING.md): one verb for each operation of the library. The owner approved it.

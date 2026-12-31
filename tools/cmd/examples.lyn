@@ -6,7 +6,8 @@ i/proc
 /// --speed also measures the numbers that name a program, and fails when one takes more than PCT percent over the page (100). -t MS is the limit of one example (10000).
 /// --skip PAGE leaves the programs of that page to another test. docs/EXAMPLES.md says which forms it reads.
 r/Block{kind:S first:I last:I body:S}
-r/Found{bad:L[S] n:I}
+/// left: those that need a program that this computer has not
+r/Found{bad:L[S] left:L[S] n:I}
 
 f/cat(xs:L[S])>S{^str_join(xs,"")}
 /// the checkout of this binary, without LYN_ROOT: walk up from the executable until std/sys.lyn is there
@@ -179,8 +180,23 @@ f/differ(got:S,want:S)>S{
   ^cat(["line ",str_int(i+1)," of its output is `",a,"` and the page says `",b,"`"])
 }
 
+/// "there is no program sqlite3 in this computer", or "sqlite3 is not in PATH": its name, when it is true that it is not here. "" otherwise
+f/absent(out:S)>S/io{
+  ws:=str_split(one_line(out)," ")
+  %i~range(0,len(ws)){
+    name:=""
+    ?i>3 and str_contains(out,str_join(["there is no program ",get(ws,i)," in this computer"],"")){name=get(ws,i)}
+    ?str_contains(out,str_concat(get(ws,i)," is not in PATH")){name=get(ws,i)}
+    ?name!="" and str_contains(name,"/")==false{
+      %d~str_split(env_get("PATH"),":"){?d!="" and (sys.there(sys.join(d,name)) or sys.there(sys.join(d,str_concat(name,".exe")))){^""}}
+      ^name
+    }
+  }
+  ^""
+}
 f/run_page(me:S,root:S,page:S,ls:L[S],bs:L[Block],d:S,ms:I)>Found/io,fs,ffi{
   bad:=[]
+  left:=[]
   n:=0
   home:=str_concat(sys.full(lyn_root()),"/")
   i:=0
@@ -188,7 +204,7 @@ f/run_page(me:S,root:S,page:S,ls:L[S],bs:L[Block],d:S,ms:I)>Found/io,fs,ffi{
     b:=get(bs,i)
     ?b.last<0{
       ?b.kind=="lyn"{bad=push(bad,cat([where(page,b.first),": this ```lyn block is not closed"]))}
-      ^Found{bad:bad n:n}
+      ^Found{bad:bad left:left n:n}
     }
     ?b.kind=="lyn" and i+1<len(bs){
       o:=get(bs,i+1)
@@ -207,12 +223,12 @@ f/run_page(me:S,root:S,page:S,ls:L[S],bs:L[Block],d:S,ms:I)>Found/io,fs,ffi{
             o=p
             used=2
           }
-        }:{?is_out(o.kind){
-          c:=said(gap)
-          ?len(c)==2{
-            how=c
-            used=1
-          }
+          }:{?is_out(o.kind){
+            c:=said(gap)
+            ?len(c)==2{
+              how=c
+              used=1
+            }
         }}}
       }
       ?used>0{
@@ -234,13 +250,16 @@ f/run_page(me:S,root:S,page:S,ls:L[S],bs:L[Block],d:S,ms:I)>Found/io,fs,ffi{
         ?str_contains(want,"ROOT/"){out=str_replace(out,home,"ROOT/")}
         out=tidy(str_replace(out,home,""))
         ?get(got,0)=="124"{bad=push(bad,cat([where(page,b.first),": did not end in ",str_int(ms)," ms"]))}
-        ?get(got,0)!="124" and out!=want{bad=push(bad,cat([where(page,b.first),": ",differ(out,want)]))}
+        ?get(got,0)!="124" and out!=want{
+          no:=absent(out)
+          ?no==""{bad=push(bad,cat([where(page,b.first),": ",differ(out,want)]))}:{left=push(left,cat([where(page,b.first),": not looked at, this computer has no ",no]))}
+        }
         i=i+used
       }
     }
     i=i+1
   }
-  ^Found{bad:bad n:n}
+  ^Found{bad:bad left:left n:n}
 }
 
 /// ---- speed ----
@@ -467,9 +486,9 @@ f/main()>U/io,fs,ffi{
         ms=sys.int_or(v,0)
         ?ms<1{r=sys.fail(str_concat("examples: -t is milliseconds, not ",v))}
       }
-    }:{
-      ?starts(w,"-"){r=sys.fail(str_concat("examples: unknown option ",w))}
-      rest=push(rest,w)
+      }:{
+        ?starts(w,"-"){r=sys.fail(str_concat("examples: unknown option ",w))}
+        rest=push(rest,w)
     }}
     i=i+1
   }
@@ -490,6 +509,7 @@ f/main()>U/io,fs,ffi{
   n:=0
   bad:=0
   bare:=0
+  gaps:=0
   todo:=[]
   where_:=[]
   %page~pages{
@@ -502,6 +522,10 @@ f/main()>U/io,fs,ffi{
       %b~f.bad{
         r=sys.line(b)
         bad=bad+1
+      }
+      %b~f.left{
+        r=sys.line(b)
+        gaps=gaps+1
       }
     }
     %c~claims(ls,bs){
@@ -559,13 +583,13 @@ f/main()>U/io,fs,ffi{
       ?tried==false{left=left+1}:{?now<0{
         bad=bad+1
         r=sys.line(cat([get(where_,k),": `",c.cmd,"` gave no time"]))
-      }:{
-        checked=checked+1
-        ?too_slow(c.us,now,margin){
-          slow=slow+1
-          bad=bad+1
-          r=sys.line(cat([get(where_,k),": `",c.cmd,"` took ",ms_text(now)," and the page says ",ms_text(c.us)]))
-        }
+        }:{
+          checked=checked+1
+          ?too_slow(c.us,now,margin){
+            slow=slow+1
+            bad=bad+1
+            r=sys.line(cat([get(where_,k),": `",c.cmd,"` took ",ms_text(now)," and the page says ",ms_text(c.us)]))
+          }
       }}
     }
     r=sys.line(cat(["speed: ",str_int(checked)," checked, ",str_int(slow)," more than ",str_int(margin),"% slower, ",str_int(left)," with no program to run"]))
@@ -577,5 +601,6 @@ f/main()>U/io,fs,ffi{
   r=sys.line(str_concat("examples: ",str_int(n)))
   r=sys.line(str_concat("bad: ",str_int(bad)))
   r=sys.line(str_concat("bare: ",str_int(bare)))
+  ?gaps>0{r=sys.line(str_concat("not looked at: ",str_int(gaps)))}
   ?bad>0{exit(1)}
 }

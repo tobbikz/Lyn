@@ -116,7 +116,7 @@ f/main()>U/io,fs,net{
     o=start(file)
     s:=ask(get(o,1),"GET","/notes/2","")
     e=is("another time",s,"200 {\"id\":2,\"title\":\"<i>\",\"text\":\"\"}")+is("the end",str_int(stop(get(o,0))),"0")
-  }
+  }:{print("qa-note: examples/api.lyn not looked at, this computer has no sqlite3")}
   say("create, read, update, delete",a)
   say("what is no note",b)
   say("many at once",c)

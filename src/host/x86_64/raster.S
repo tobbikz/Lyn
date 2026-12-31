@@ -1587,7 +1587,7 @@ h_str_packed:
 	movq	%rsp, %rsi
 	call	rs_args
 	movq	(%rsp), %rdi
-	call	strlen@PLT
+	call	tlen				/* kept of long ones: a program that goes along a text does not count it each time (#552) */
 	movq	8(%rsp), %rcx
 	xorl	%edi, %edi
 	cmpq	%rax, %rcx			/* also rejects negatives */

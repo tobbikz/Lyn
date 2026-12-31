@@ -1,0 +1,28 @@
+// expect: run: it says which function, and why
+// expect: --aot: it says which function, and why
+// expect: a program with a window is one file of machine code
+// #552: a program that could not become machine code said only `AOT gap`, and those with std/gui.lyn never did. Now there is one reason left, a function that is
+// too big, and the error names it, before anything of the program runs.
+m/too_big
+i/proc
+i/sys
+
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.join(sys.own_tmp("lyn_too_big"),str_int(sys.pid()))
+  _r:=sys.mkdirs(d)
+  p:=sys.join(d,"a.lyn")
+  out:=["m/a\nf/much(n:I)>I{\n"]
+  %i~range(0,2100){out=push(out,str_join(["  x",str_int(i),":=n+",str_int(i),"\n"],""))}
+  write_file(p,str_join(push(out,"  ^x2099\n}\nf/main()>U/io{print(much(1))}\n"),""))
+  o:=sys.join(d,"o")
+  %how~["run","--aot"]{
+    argv:=[me,p]
+    ?how=="--aot"{argv=[me,"--aot",p,"-o",o]}
+    r:=proc.run(argv,[],"",20000)
+    ?get(r,0)=="1" and str_contains(get(r,1),"E518: a.much is too big: more than 2000 variables, or no room for its code"){print(str_concat(how,": it says which function, and why"))}:{print(str_join([how,get(r,0),get(r,1)]," "))}
+  }
+  r:=proc.run([me,"--aot",sys.join(str_slice(me,0,str_find(me,"/target/")),"tests/gui/window_app.lyn"),"-o",o],[],"",60000)
+  ?get(r,0)=="0" and sys.there(o){print("a program with a window is one file of machine code")}:{print(str_join(r," "))}
+  _k:=sys.remove_tree(d)
+}

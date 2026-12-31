@@ -1,0 +1,111 @@
+// expect: these do not cost more in a text that is longer: 0 wrong
+// expect: these cost once along the text, and not more: 0 wrong
+// expect: to go along a text costs as much as it is long: 0 wrong
+// limit: 60
+// #552: a loop that looked at each letter of a long text could cost seconds, and no page said which functions go along the whole text. str_packed and str_hex did it
+// at each letter when the type of the text was not known. docs/TEXTS.md says what each one costs, and this looks at it: lyn tests/dogfood/text_cost.lyn show prints it.
+m/text_cost
+
+f/made(n:I)>S{
+  s:="abcdefgh1\n"
+  @str_len(s)<n{s=str_concat(s,s)}
+  ^str_slice(s,0,n)
+}
+/// ns of f(s,n), the best of some
+f/ns(f:Fn,n:I)>I/io{
+  s:=made(n)
+  best:=1000000000000
+  %_r~range(0,5){
+    k:=1
+    took:=0
+    @took<4{
+      k=k*4
+      t:=now_ms()
+      %_i~range(0,k){_x:=f(s,n)}
+      took=now_ms()-t
+    }
+    v:=took*1000000/k
+    ?v<best{best=v}
+  }
+  ^best
+}
+f/fixed()>L{
+  ^[["str_len(s)",|s,n|str_len(s)],["str_slice(s,i,i+1)",|s,n|str_slice(s,n-2,n-1)],["str_packed(s,i)",|s,n|str_packed(s,n-2)],["str_hex(s,i,1)",|s,n|str_hex(s,n-2,1)],
+    ["str_find(s,x), x near the start",|s,n|str_find(s,"h1")],["s==\"abc\"",|s,n|s=="abc"],["s<\"b\"",|s,n|s<"b"],["push(xs,s)",|s,n|push([],s)]]
+}
+f/along()>L{
+  ^[["str_find(s,x), x is not there",|s,n|str_find(s,"zz")],["str_concat(s,x)",|s,n|str_concat(s,"x")],["str_slice(s,0,n/2)",|s,n|str_slice(s,0,n/2)],["str_trim(s)",|s,n|str_trim(s)],
+    ["str_lower(s)",|s,n|str_lower(s)],["str_replace(s,x,y)",|s,n|str_replace(s,"a","b")],["str_split(s,\"\\n\")",|s,n|str_split(s,"\n")]]
+}
+f/show()>U/io{
+  print("ns in a text of          1,000     100,000   1,000,000")
+  xs:=fixed()
+  %x~along(){xs=push(xs,x)}
+  %x~xs{
+    f:=get(x,1)
+    out:=[pad(get(x,0),24)]
+    %n~[1000,100000,1000000]{out=push(out,pad(str_int(ns(f,n)),9))}
+    print(str_join(out," "))
+  }
+  t:=now_ms()
+  s:=""
+  %i~range(0,1000000){s=str_concat(s,str_int(i-i/10*10))}
+  print(str_join(["s=str_concat(s,x), a million letters one by one: ",str_int(now_ms()-t)," ms"],""))
+}
+f/pad(s:S,w:I)>S{
+  @str_len(s)<w{s=str_concat(s," ")}
+  ^s
+}
+/// letters that are above "b", each one with its place
+f/letters(s:Json,how:I)>I{
+  t:=0
+  %i~range(0,str_len(s)){
+    ?how==0{?str_packed(s,i)/8>98{t=t+1}}
+    ?how==1{?str_slice(s,i,i+1)>"b"{t=t+1}}
+    ?how==2{?str_hex(s,i,1)>11{t=t+1}}
+  }
+  ^t
+}
+f/main()>U/io{
+  ?len(args())>0{
+    show()
+    exit(0)
+  }
+  bad:=0
+  %x~fixed(){
+    f:=get(x,1)
+    a:=ns(f,1000)
+    b:=ns(f,1000000)
+    /// a thousand times longer. Going along it is some 300 times more or worse
+    ?b>a*8+400{
+      bad=bad+1
+      print(str_join([get(x,0),str_int(a),str_int(b)]," "))
+    }
+  }
+  print(str_join(["these do not cost more in a text that is longer: ",str_int(bad)," wrong"],""))
+  bad=0
+  %x~along(){
+    f:=get(x,1)
+    a:=ns(f,10000)
+    b:=ns(f,1000000)
+    /// a hundred times longer: twice that much when it does not fit in the cache any more. What is worse than its length would be 10000 times
+    ?b>a*1000{
+      bad=bad+1
+      print(str_join([get(x,0),str_int(a),str_int(b)]," "))
+    }
+  }
+  print(str_join(["these cost once along the text, and not more: ",str_int(bad)," wrong"],""))
+  bad=0
+  s:=made(400000)
+  %how~range(0,3){
+    t:=now_ms()
+    n:=letters(s,how)
+    t=now_ms()-t
+    /// with the whole text at each letter it was more than 2000 ms
+    ?t>400 or n!=get([240000,240000,160000],how){
+      bad=bad+1
+      print(str_join([str_int(how),str_int(n),str_int(t)]," "))
+    }
+  }
+  print(str_join(["to go along a text costs as much as it is long: ",str_int(bad)," wrong"],""))
+}
