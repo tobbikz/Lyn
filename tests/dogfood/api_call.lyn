@@ -1,0 +1,52 @@
+// expect: the routes: 0 wrong
+// expect: events: 0 wrong
+// expect: no socket was opened: 0 wrong
+// #787: to look at what an API answers a test had to start a server and ask it over a port. serve.call asks the routes, and nothing else is there.
+m/api_call
+i/serve
+i/sys
+i/verify
+
+f/is(name:S,got:S,want:S)>I/io{
+  ?got==want{^0}
+  print(str_join([name,": ",got,", and not ",want],""))
+  ^1
+}
+f/routes()>L/io{
+  ^[serve.on("GET","/notes/:id",|q|serve.json(200,[serve.part(q,"id"),serve.query(q,"a"),serve.head(q,"X-One")])),
+    serve.on("POST","/notes",|q|serve.with(serve.text(201,q.body),"X-Two: 2")),
+    serve.on("GET","/page",|q|serve.html(200,verify.html_text(serve.query(q,"t")))),
+    serve.on("GET","/fails",|q|Err("for us")),
+    serve.on("GET","/ticks",|q|serve.events(|out|{
+      n:=0
+      @serve.event(out,"tick",str_int(n)){n=n+1}
+    }))]
+}
+f/said(r:Reply)>S{^str_join([str_int(r.status),r.kind,str_join(r.heads,","),r.body],"|")}
+f/answers()>I/io{
+  on:=routes()
+  bad:=is("get",said(serve.call(on,"GET","/notes/7%2F8?a=b+c",["x-one: 1"],"")),"200|application/json||[\"7/8\",\"b c\",\"1\"]")
+  bad=bad+is("post",said(serve.call(on,"POST","/notes",[],"milk")),"201|text/plain; charset=utf-8|X-Two: 2|milk")
+  bad=bad+is("page",said(serve.call(on,"GET","/page?t=<b>",[],"")),"200|text/html; charset=utf-8||&lt;b&gt;")
+  bad=bad+is("none",said(serve.call(on,"GET","/what",[],"")),"404|text/plain; charset=utf-8||there is nothing here\n")
+  bad=bad+is("another method",said(serve.call(on,"PUT","/notes",[],"")),"405|text/plain; charset=utf-8|Allow: POST|not in this way\n")
+  ^bad+is("an Err",said(serve.call(on,"GET","/fails",[],"")),"500|text/plain; charset=utf-8||something went wrong here\n")
+}
+/// how many of the files that this program has open are sockets
+f/sockets()>I/io,fs{
+  n:=0
+  %x~sys.names_in("/proc/self/fd"){?str_find(sys.full(str_concat("/proc/self/fd/",x)),"socket:")>=0{n=n+1}}
+  ^n
+}
+f/say(what:S,n:I)>U/io{print(str_join([what,": ",str_int(n)," wrong"],""))}
+f/main()>U/io,fs,ffi{
+  /// what the owner of the server hears of an Err is not of this test
+  _a:=ffi_int(ffi_sym(0,"dup2"),[ffi_int(ffi_sym(0,"open"),["/dev/null",2]),2])
+  before:=sockets()
+  a:=answers()
+  n:=sockets()-before
+  say("the routes",a)
+  /// the events go through a pair that has no address
+  say("events",is("ticks",serve.heard(serve.call(routes(),"GET","/ticks",[],""),3),"event: tick\ndata: 0\n\nevent: tick\ndata: 1\n\nevent: tick\ndata: 2\n\n"))
+  say("no socket was opened",n)
+}

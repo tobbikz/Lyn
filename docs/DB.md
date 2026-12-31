@@ -29,7 +29,7 @@ no such table: other
 | `db.sqlite(file,most)` | A file, that is made when it is not there. It needs the program `sqlite3`, 3.37 or later, in this computer |
 | `db.postgres(host,port,user,password,name,most)` | A server. Nothing else has to be here: Lyn speaks its protocol |
 
-`most` is how many connections there may be at once. They are opened when they are needed and stay for the next question. When all of them are asking, the next task waits for its turn, in the order in which they came.
+`most` is how many connections there may be at once. They are opened when they are needed and stay for the next question. When all of them are asking, the next task waits for its turn, in the order in which they came. It waits at most as long as an answer may take, and then it gets `Err("no connection was free in time")`. A connection comes back after each question, also when the question was wrong.
 
 While a question waits for its answer the other [tasks](TASKS.md) go on, so a [server](SERVE.md) answers others meanwhile. An answer may take 30 seconds; `db.patience(d,ms)` changes it.
 
@@ -58,6 +58,32 @@ lyn: E340: `ask` takes a question of SQL, and here it gets what `taint` brings f
 ```
 
 A name of a column cannot go apart. `verify.one_sql(["id","title"],what)` takes one of a list, and `verify.sql` puts it in its place ([VERIFY.md](VERIFY.md)).
+
+## More rows than fit in memory
+
+`db.each(d,question,values,f)` gives each row to `f` as it comes, and does not keep them. When `f` gives false no more are read. It gives how many rows `f` saw.
+
+```lyn
+i/db
+
+f/main()>U/io,net{
+  d:=db.sqlite(":memory:",1)
+  many:="with recursive x(n) as (select 1 union all select n+1 from x where n<?) select n from x"
+  #db.each(d,many,[1000000],|row|{
+    print(map_or(row,"n",0))
+    ^map_or(row,"n",0)<3
+  }){Ok(n)>{print(str_concat(str_int(n)," rows were seen"))} Err(e)>{print(e)}}
+  _a:=db.close(d)
+}
+```
+```text
+1
+2
+3
+3 rows were seen
+```
+
+Who stops before the end closes that connection, and the next question opens another one. The connection is busy until the last row: a question inside `f` needs one more in `most`.
 
 ## All of them, or none
 

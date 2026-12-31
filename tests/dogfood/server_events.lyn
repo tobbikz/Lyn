@@ -1,0 +1,113 @@
+// expect: events: 0 wrong
+// expect: when they end: 0 wrong
+// limit: 60
+// #789: an answer of the server was one text, and there was no way to say something later: what an agent does, or what goes on. Server-sent events are that.
+m/server_events
+i/net
+i/serve
+i/task
+
+f/is(name:S,got:S,want:S)>I/io{
+  ?got==want{^0}
+  print(str_join([name,": ",json_stringify(got),", and not ",json_stringify(want)],""))
+  ^1
+}
+f/ask(port:I,path:S)>I/io,net{
+  fd:=or_else(net.dial("127.0.0.1",port,3000),0-1)
+  _b:=net.say(fd,str_join(["GET ",path," HTTP/1.1\r\nHost: a\r\n\r\n"],""))
+  ^fd
+}
+/// the lines until there are n empty ones, after the headers
+f/lines(h:I,n:I)>S/io{
+  out:=[]
+  k:=0
+  @k<n{
+    s:=net.line(h)
+    ?s==""{
+      ?net.lost(h){^str_join(push(out,"(closed)"),"/")}
+      k=k+1
+    }
+    out=push(out,s)
+  }
+  ^str_join(out,"/")
+}
+f/on(ended:I)>L/io,net{
+  ^[serve.on("GET","/few",|q|serve.events(|out|{
+      _a:=serve.event(out,"","one")
+      _a=serve.event(out,"two","a\nb\r\nc\rd")
+      _a=serve.event(out,"three\nevent: no","x")
+      _a=serve.event(out,"","")
+      ^0
+    })),
+    serve.on("GET","/many",|q|serve.events(|out|{
+      n:=0
+      @serve.event(out,"n",str_int(n)){
+        n=n+1
+        sleep_ms(5)
+      }
+      ^ffi_put(ended,0,8,ffi_get(ended,0,8)+1)
+    })),
+    serve.on("GET","/quiet",|q|serve.events(|out|{
+      @serve.still(out){sleep_ms(5)}
+      ^ffi_put(ended,0,8,ffi_get(ended,0,8)+1)
+    })),
+    serve.on("GET","/",|q|serve.text(200,"hello"))]
+}
+f/main()>U/io,net{
+  bad:=0
+  ends:=0
+  ended:=ffi_mem(8)
+  _a:=ffi_put(ended,0,8,0)
+  #serve.open(0){
+    Ok(s)>{
+      p:=serve.port(s)
+      r:=task.all([||serve.run(s,on(ended)),||{
+        fd:=ask(p,"/few")
+        h:=net.reader(fd,3000)
+        head:=lines(h,1)
+        n:=0
+        %x~["HTTP/1.1 200 OK","Content-Type: text/event-stream","Cache-Control: no-store","Connection: close"]{?str_contains(head,x)==false{n=n+is("a header",head,x)}}
+        n=n+is("few",lines(h,9),"data: one//event: two/data: a/data: b/data: c/data: d//data: //(closed)")
+        _b:=net.close(fd)
+        /// one that hears for a while and goes: its function ends. Others are answered meanwhile
+        fd=ask(p,"/many")
+        h=net.reader(fd,3000)
+        _h:=lines(h,1)
+        n=n+is("many",lines(h,3),"event: n/data: 0//event: n/data: 1//event: n/data: 2/")
+        two:=ask(p,"/")
+        h2:=net.reader(two,3000)
+        n=n+is("another one",net.line(h2),"HTTP/1.1 200 OK")
+        _b=net.close(two)
+        _b=net.close(fd)
+        fd=ask(p,"/quiet")
+        h=net.reader(fd,3000)
+        n=n+is("quiet",str_slice(lines(h,2),0,15),"HTTP/1.1 200 OK")
+        _b=net.close(fd)
+        t:=now_ms()
+        @ffi_get(ended,0,8)<2 and now_ms()-t<3000{sleep_ms(5)}
+        k:=is("those that nobody hears end",str_int(ffi_get(ended,0,8)),"2")
+        /// and one that is heard ends with the server
+        fd=ask(p,"/many")
+        h=net.reader(fd,3000)
+        _h=lines(h,2)
+        t=now_ms()
+        _b=serve.stop(s)
+        _s:=net.rest(h)
+        k=k+is("closed with the server",str_int(net.gone(h)),"1")
+        ?now_ms()-t>2000{k=k+is("the time of it",str_int(now_ms()-t),"5")}
+        _b=net.close(fd)
+        ^[n,k]
+      }])
+      #r{
+        Ok(v)>{
+          bad=get(get(v,1),0)
+          ends=get(get(v,1),1)
+        }
+        Err(e)>{print(e)}
+      }
+    }
+    Err(e)>{print(e)}
+  }
+  print(str_join(["events: ",str_int(bad)," wrong"],""))
+  print(str_join(["when they end: ",str_int(ends)," wrong"],""))
+}

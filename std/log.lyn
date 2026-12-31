@@ -1,0 +1,110 @@
+m/log
+i/sys
+
+/// What a program writes about itself: one line of JSON for each thing (docs/WATCH.md).
+///   l:=log.to(2)                                             a file that is open: 2 is where errors go. log.file("a.log") opens one, to write at its end
+///   log.say(l,"started",[["port",8080],["password",p]])      {"time":"2026-12-31T07:05:01.250Z","what":"started","port":8080,"password":"***"}
+///   v:=log.span(l,trace,"ask the database",||db.ask(..))     what that gives, and a line with how many ms it took
+/// A value whose name says that it is secret is not written, nor a text that looks like a key, wherever it is in the values.
+
+/// where the lines go
+.f/to(fd:I)>I{^fd}
+.f/file(path:V[S,path])>Result[I,S]/io,ffi{
+  /// 1089: write, make it, at its end. 384: only this user reads it
+  fd:=ffi_int(ffi_sym(0,"open"),[path,1089+524288,384])
+  ?fd<0{^Err(str_concat("the log cannot be opened: ",sys.why(path)))}
+  ^Ok(fd)
+}
+.f/say(l:I,what:S,fields:L)>B/io,ffi{
+  out:=["{\"time\":\"",time(now_ms()),"\",\"what\":",json_stringify(what)]
+  %x~fields{out=push(push(push(push(out,","),json_stringify(get(x,0))),":"),written(get(x,0),get(x,1)))}
+  s:=str_join(push(out,"}\n"),"")
+  /// one write, so that the lines of two processes do not mix
+  ^ffi_call(ffi_sym(0,"write"),[l,s,str_len(s)])==str_len(s)
+}
+/// f(), and a line {"what":"span","trace":..,"name":..,"ms":..}. An Err of it is said with ok false, without its reason, that may have anything in it
+.f/span(l:I,trace:S,name:S,f:Fn)>Json/io{
+  t:=now_ms()
+  v:=f()
+  _b:=say(l,"span",[["trace",trace],["name",name],["ms",now_ms()-t],["ok",fine(v)]])
+  ^v
+}
+f/fine(v:Json)>B{#v{Err(_)>{^false} _>{^true}}}
+
+/// 2026-12-31T07:05:01.250Z
+.f/time(ms:I)>S{
+  t:=ms/1000
+  d:=t/86400
+  r:=t-d*86400
+  z:=d+719468
+  era:=z/146097
+  e:=z-era*146097
+  y:=(e-e/1460+e/36524-e/146096)/365
+  n:=e-(365*y+y/4-y/100)
+  mp:=(5*n+2)/153
+  day:=n-(153*mp+2)/5+1
+  mo:=mp+3
+  ?mo>12{mo=mo-12}
+  y=y+era*400
+  ?mo<3{y=y+1}
+  ^str_join([str_int(y),"-",two(mo),"-",two(day),"T",two(r/3600),":",two((r-r/3600*3600)/60),":",two(r-r/60*60),".",str_slice(str_int(1000+ms-t*1000),1,4),"Z"],"")
+}
+f/two(n:I)>S{
+  ?n<10{^str_concat("0",str_int(n))}
+  ^str_int(n)
+}
+
+/// does this name say that its value is for nobody? Also as a part of another one: db_password, X-Api-Key, accessToken
+.f/secret_name(name:S)>B{
+  n:=str_replace(str_replace(str_lower(name),"-",""),"_","")
+  %w~["password","passwd","passphrase","pwd","secret","token","authorization","cookie","apikey","credential","privatekey","sessionid","otp","cvv","cardnumber"]{?str_contains(n,w){^true}}
+  ^false
+}
+/// does it look like a key, whatever its name is? Those that begin in a way that everybody knows, what goes after Bearer or Basic, a private key, an address with a
+/// password in it. What looks like nothing in particular cannot be seen: give it a name that says it
+.f/secret_text(s:S)>B{
+  %w~["sk-","ghp_","gho_","ghs_","github_pat_","glpat-","xoxb-","xoxp-","AKIA","ASIA","AIza","eyJ"]{
+    ps:=str_split(s,w)
+    i:=1
+    @i<len(ps){
+      n:=0
+      p:=get(ps,i)
+      @n<16 and n<str_len(p) and str_contains("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-",str_slice(p,n,n+1)){n=n+1}
+      ?n>=16{^true}
+      i=i+1
+    }
+  }
+  l:=str_lower(s)
+  ?str_contains(s,"PRIVATE KEY-----"){^true}
+  %w~["bearer ","basic "]{
+    k:=str_find(l,w)
+    ?k>=0{?str_len(s)-k>str_len(w)+7{^true}}
+  }
+  k:=str_find(s,"://")
+  ?k>=0{
+    rest:=get(str_split(str_slice(s,k+3,str_len(s)),"/"),0)
+    at:=str_find(rest,"@")
+    ?at>0{?str_contains(str_slice(rest,0,at),":"){^true}}
+  }
+  ^false
+}
+/// a value as JSON, without what is secret in it
+f/written(name:S,v:Json)>S{
+  ?secret_name(name){^"\"***\""}
+  t:=json_stringify(v)
+  a:=str_slice(t,0,1)
+  ?a=="\""{
+    ?secret_text(v){^"\"***\""}
+    ^t
+  }
+  out:=[]
+  ?a=="["{
+    %x~v{out=push(out,written("",x))}
+    ^str_join(["[",str_join(out,","),"]"],"")
+  }
+  ?a=="{"{
+    %k~keys(v){out=push(out,str_join([json_stringify(k),written(k,map_or(v,k,None))],":"))}
+    ^str_join(["{",str_join(out,","),"}"],"")
+  }
+  ^t
+}

@@ -41,7 +41,13 @@ That one asks itself and ends. One that stays is `serve.open(8080)`, and then `s
 - `serve.open_on("0.0.0.0",port)` is for whoever gets to this computer. It is another function so that nobody does it without saying it. `"::"` is that with IPv6, and the address of one network card is for that network.
 - Port 0 is any free one, and `serve.port(s)` says which.
 
-There is no TLS here. A server that others see goes behind something that has it.
+There is no TLS server here yet. Until there is one, a server that others see goes behind a proxy that has it:
+
+1. The server listens on `127.0.0.1` with `serve.open(port)`, so that nobody gets to it by another way.
+2. The proxy, in the same computer, has the certificate, listens on 443 and sends each question to that port.
+3. For [events](#events) the proxy must not keep what comes until it is whole. In nginx that is `proxy_buffering off;`, and `proxy_read_timeout` longer than the longest wait between two of them.
+
+What the proxy says about the client, as `X-Forwarded-For`, is a header like any other: a client can write it too.
 
 ## Routes
 
@@ -94,6 +100,38 @@ With `verify.below("/srv/notes",serve.part(q,"name"))` it goes, and a name such 
 - `serve.with(reply,"Cache-Control: no-store")` is the same reply with one line more. A line end in it is refused.
 - A function may give an `Err` too: the client gets a 500 that says nothing, and the reason goes to the errors of the server.
 
+### Events
+
+An answer that goes on, and says something each time that there is something to say: what a model of language writes, or how far some work is. The browser reads it with `EventSource`.
+
+```lyn
+i/serve
+
+f/main()>U/io,net{
+  routes:=[serve.on("GET","/ticks",|_q|serve.events(|out|{
+    n:=0
+    @serve.event(out,"tick",str_int(n)){
+      n=n+1
+      sleep_ms(5)
+    }
+  }))]
+  print(serve.heard(serve.call(routes,"GET","/ticks",[],""),2))
+}
+```
+```text
+event: tick
+data: 0
+
+event: tick
+data: 1
+
+
+```
+
+`serve.event` gives false when nobody hears it any more, or when the server has to end: then the function has to come back. One that waits long between two events asks `serve.still(out)` now and then, that also keeps the connection awake. The other tasks go on meanwhile.
+
+This goes from the server to the client. WebSocket, that goes in both ways, is a later step.
+
 A mistake of the program, as a division by zero, ends the whole server and not one answer: tasks work like that ([TASKS.md](TASKS.md)).
 
 ## Limits
@@ -110,6 +148,27 @@ A mistake of the program, as a division by zero, ends the whole server and not o
 | `stop` | ms for the answers that are not ready when the server ends | 10,000 | they are cut |
 
 A question that can be read in two ways is refused with 400: two lengths, a length and pieces, a blank before the `:`, a line that goes on in the next one, no `Host` or two. Who sits between the client and us could read it in the other way.
+
+## A test of the routes
+
+`serve.call(routes,method,path,headers,body)` gives the `Reply` that a client would get, without a server, a port or a connection:
+
+```lyn
+i/serve
+
+f/main()>U/io{
+  routes:=[serve.on("POST","/notes/:id",|q|serve.json(201,[serve.part(q,"id"),serve.query(q,"sort"),q.body]))]
+  r:=serve.call(routes,"POST","/notes/7?sort=title",["Accept: */*"],"milk")
+  print(str_join([str_int(r.status),r.body]," "))
+  print(serve.call(routes,"GET","/notes/7",[],"").status)
+}
+```
+```text
+201 ["7","title","milk"]
+405
+```
+
+`serve.heard(reply,most)` gives the events of a reply, at most so many. What is of HTTP itself, as a question that is written wrong, needs a server.
 
 ## The end
 
@@ -128,16 +187,57 @@ A question that can be read in two ways is refused with 400: two lengths, a leng
 
 | Clients | Answers a second |
 |---|---|
-| 1 | 61,349 |
-| 100 | 55,710 |
-| 1,000 | 42,918 |
+| 1 | 78,125 |
+| 100 | 69,930 |
+| 1,000 | 56,657 |
 
 It is the middle one of five runs.
 
+### Beside others
+
+`lyn tests/dogfood/web_speed.lyn 100 9` asks each server the same, `GET /hi/ana` for `hello ana`, in turns. Each one is a process apart, with the clients in another one. It takes the rivals that there are in the computer, with what each one has of its own, and says their version. Where Lyn loses, it says so. In a computer with 2 cores, an Intel Xeon of 2.30 GHz:
+
+```text
+100 clients, the middle one of 9 rounds of 20000 answers
+lyn 1.10.0-wave5-kits: 78740 answers a second, p50 1.175 ms, p99 2.150 ms, 12.500 ms of CPU for 1,000 answers, 12376 kB
+Rival: node, v22.24.0: 75757 answers a second, p50 0.861 ms, p99 7.351 ms, 14.000 ms of CPU for 1,000 answers, 66304 kB
+Rival: go, go1.27.5 linux/amd64: 110497 answers a second, p50 0.604 ms, p99 5.174 ms, 9.500 ms of CPU for 1,000 answers, 15020 kB
+Rival: python3, Python 3.13.18: 13140 answers a second, p50 3.896 ms, p99 20.891 ms, 78.000 ms of CPU for 1,000 answers, 21904 kB
+Rival: Lyn loses to node in p50
+Rival: Lyn loses to go in answers a second
+Rival: Lyn loses to go in p50
+Rival: Lyn loses to go in CPU
+```
+
+`lyn tests/dogfood/web_speed.lyn 1000 5 50000`:
+
+```text
+1000 clients, the middle one of 5 rounds of 50000 answers
+lyn 1.10.0-wave5-kits: 60386 answers a second, p50 15.327 ms, p99 21.700 ms, 16.200 ms of CPU for 1,000 answers, 27072 kB
+Rival: node, v22.24.0: 75642 answers a second, p50 11.612 ms, p99 24.166 ms, 13.200 ms of CPU for 1,000 answers, 99924 kB
+Rival: go, go1.27.5 linux/amd64: 88495 answers a second, p50 9.957 ms, p99 25.110 ms, 12.600 ms of CPU for 1,000 answers, 41968 kB
+Rival: python3, Python 3.13.18: 12648 answers a second, p50 2.029 ms, p99 1915.117 ms, 81.400 ms of CPU for 1,000 answers, 20340 kB
+Rival: Lyn loses to node in answers a second
+Rival: Lyn loses to node in p50
+Rival: Lyn loses to node in CPU
+Rival: Lyn loses to go in answers a second
+Rival: Lyn loses to go in p50
+Rival: Lyn loses to go in CPU
+Rival: Lyn loses to python3 in p50
+Rival: Lyn loses to python3 in memory
+```
+
+- Go uses all the cores, and Lyn and node one. The clients are on one core, and the faster a server is the more they are what is measured.
+- p50 is with all the clients asking all the time.
+- Rival: python3 has a thread for each connection and answers a few of them again and again while the others wait: its p99 says it.
+- The answer is small on purpose: it measures the server, and not the work of a route.
+
 ## What it does not do
 
-- TLS and HTTP/2.
+- TLS, HTTP/2 and WebSocket.
 - Bodies with a zero byte, as a picture has: texts of Lyn end there. The client gets a 415.
 - More than one core.
 
-`tests/dogfood/http_server.lyn` checks this page: routes, connections that stay, sizes, times, 23 wrong questions, one cut at each place, 400 with letters changed, the end, and where it listens.
+What it writes about itself, a log, metrics and traces, is in [WATCH.md](WATCH.md).
+
+`tests/dogfood/http_server.lyn` checks this page: routes, connections that stay, sizes, times, 23 wrong questions, one cut at each place, 400 with letters changed, the end, and where it listens. `api_call.lyn` checks the routes without a server, and `server_events.lyn` the events.

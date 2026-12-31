@@ -1,6 +1,8 @@
 // expect: sqlite: 0 wrong
 // expect: sqlite, everything or nothing: 0 wrong
 // expect: sqlite, when it ends: 0 wrong
+// expect: sqlite, more than there are connections: 0 wrong
+// expect: sqlite, row by row: 0 wrong
 // expect: what PostgreSQL gets: 0 wrong
 // expect: a server that is not right: 0 wrong
 // expect: a server: 0 wrong
@@ -115,6 +117,59 @@ f/ends(file:S)>I/io,net{
   bad=bad+is("after that",ask(d,"select 1 a",[]),"[{\"a\":1}]")
   _a:=db.close(d)
   ^bad
+}
+/// #788: a limit, a time for who waits for a connection, and it comes back also when the question went wrong
+f/pool(file:S)>I/io,net{
+  d:=db.sqlite(file,2)
+  bad:=0
+  /// 12 at once with room for 2: all of them are answered, those that are wrong too
+  r:=task.each(range(0,12),12,|i|{
+    ?i-i/3*3==2{^ask(d,"select * from nada where a=?",[i])}
+    ^ask(d,"select ? n",[i])
+  })
+  #r{
+    Ok(v)>{%i~range(0,12){
+      want:=str_join(["[{\"n\":",str_int(i),"}]"],"")
+      ?i-i/3*3==2{want="err no such table: nada"}
+      bad=bad+is("one of 12",get(v,i),want)
+    }}
+    Err(e)>{bad=bad+is("12 at once",e,"")}
+  }
+  /// both are busy for longer than anybody waits
+  _p:=db.patience(d,200)
+  t:=now_ms()
+  slow:=||ask(d,"with recursive x(n) as (select 1 union all select n+1 from x) select count(*) from x",[])
+  r=task.all([slow,slow,||{
+    sleep_ms(150)
+    _q:=db.patience(d,30)
+    ^ask(d,"select 1 a",[])
+  }])
+  #r{Ok(v)>{bad=bad+is("nobody has one",str_join(v,"|"),"err the database did not answer in time|err the database did not answer in time|err no connection was free in time")} Err(e)>{bad=bad+is("busy",e,"")}}
+  ?now_ms()-t>3000{bad=bad+is("the time of it",str_int(now_ms()-t),"200")}
+  _p=db.patience(d,20000)
+  /// after all that both are there
+  r=task.all([||ask(d,"select 1 a",[]),||ask(d,"select 2 a",[]),||ask(d,"select 3 a",[])])
+  #r{Ok(v)>{bad=bad+is("they came back",str_join(v,"|"),"[{\"a\":1}]|[{\"a\":2}]|[{\"a\":3}]")} Err(e)>{bad=bad+is("after",e,"")}}
+  _a:=db.close(d)
+  ^bad
+}
+f/rows(d:Db,many:V[S,sql],wrong_:V[S,sql])>I/io,net{
+  m:=ffi_mem(8)
+  _a:=ffi_put(m,0,8,0)
+  add:=|row|{
+    _b:=ffi_put(m,0,8,ffi_get(m,0,8)+map_or(row,"n",0))
+    ^true
+  }
+  bad:=0
+  #db.each(d,many,[20000],add){Ok(n)>{bad=bad+is("all of them",str_join([str_int(n),str_int(ffi_get(m,0,8))]," "),"20000 200010000")} Err(e)>{bad=bad+is("each",e,"")}}
+  _a=ffi_put(m,0,8,0)
+  #db.each(d,many,[3000000],|row|{
+    _b:=ffi_put(m,0,8,ffi_get(m,0,8)+1)
+    ^ffi_get(m,0,8)<5
+  }){Ok(n)>{bad=bad+is("enough",str_join([str_int(n),str_int(ffi_get(m,0,8))]," "),"5 5")} Err(e)>{bad=bad+is("each",e,"")}}
+  #db.each(d,wrong_,[],add){Ok(_)>{bad=bad+is("a mistake","ok","err")} Err(e)>{?str_contains(e,"nada")==false{bad=bad+is("a mistake",e,"nada")}}}
+  _a=ffi_free(m)
+  ^bad+is("after that",ask(d,"select 1 a",[]),"[{\"a\":1}]")
 }
 /// ---- a server of the test: how is "" a good one, or what it does wrong. It writes what it gets in log
 
@@ -289,6 +344,7 @@ f/real()>I/io,net{
   bad=bad+is("one is wrong",said(db.all(d,[["insert into lyn_test_db(t) values($1)",["x"]],["insert into lyn_test_db(t) values($1)",["it's"]]])),"err duplicate key value violates unique constraint \"lyn_test_db_t_key\"")
   bad=bad+is("then none is there",ask(d,"select count(*) n from lyn_test_db",[]),"[{\"n\":1}]")
   bad=bad+is("all of them",said(db.all(d,[["insert into lyn_test_db(t) values($1)",["x"]],["select count(*) n from lyn_test_db",[]]])),"[[],[{\"n\":2}]]")
+  bad=bad+rows(d,"select n from generate_series(1,$1) n","select n from nada")
   t:=now_ms()
   _x:=task.all([||ask(d,"select pg_sleep(0.3)",[]),||ask(d,"select pg_sleep(0.3)",[]),||ask(d,"select pg_sleep(0.3)",[])])
   ?now_ms()-t>800{bad=bad+is("three at once",str_int(now_ms()-t),"300")}
@@ -337,14 +393,22 @@ f/main()>U/io,fs,net{
   a:=0
   b:=0
   c:=0
+  e:=0
+  f:=0
   ?get(proc.run(["sqlite3","--version"],[],"",9000),0)=="0"{
     a=lite(file)
     b=whole(file)
     c=ends(file)
+    e=pool(file)
+    two:=db.sqlite(file,1)
+    f=rows(two,"with recursive x(n) as (select 1 union all select n+1 from x where n<?) select n from x","select n from nada")
+    _x:=db.close(two)
   }:{print("qa-note: std/db.lyn with sqlite not looked at, this computer has no sqlite3")}
   say("sqlite",a)
   say("sqlite, everything or nothing",b)
   say("sqlite, when it ends",c)
+  say("sqlite, more than there are connections",e)
+  say("sqlite, row by row",f)
   say("what PostgreSQL gets",sent())
   say("a server that is not right",odd())
   say("a server",real())

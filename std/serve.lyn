@@ -1,5 +1,7 @@
 m/serve
+i/hash
 i/http
+i/log
 i/net
 i/task
 
@@ -14,8 +16,8 @@ i/task
 
 /// what a client asks. path is as it came; query what goes after its ?; heads and parts are names and values, one after another
 r/Asked{method:Tn[S] path:Tn[S] query:Tn[S] heads:L[Tn[S]] parts:L[Tn[S]] body:Tn[S]}
-/// what goes back. kind: the Content-Type, "" none. heads: whole lines, "Name: value"
-r/Reply{status:I kind:S heads:L[S] body:S}
+/// what goes back. kind: the Content-Type, "" none. heads: whole lines, "Name: value". flow: the function of events, or nothing
+r/Reply{status:I kind:S heads:L[S] body:S flow:L}
 
 f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
 f/ci(n:S,a:L)>I/io,ffi{^ffi_int(ffi_sym(0,n),a)}
@@ -25,13 +27,15 @@ f/p(p:I,o:I,v:I)>I/io{^ffi_put(p,o,8,v)}
 /// ---- a server: 0 what listens  8 1 it has to stop  16 how many connections  24 how many answers  32 40 a pipe that wakes who accepts  48 for each file, what its
 /// connection does: 0 there is none, 1 it waits for a question, 2 it has one  56 room for so many  64 the second of the date that is kept  72 its text  80 the limits:
 /// 80 body  88 head  96 idle  104 whole  112 most  120 stop
+/// 128 where the lines of watch go, -1 nowhere  136 how many answers with each status, 600 numbers  144 how many took 1 5 10 50 100 500 1000 5000 ms or more  152 all their ms
+/// 160 all the bytes of their bodies
 
 /// waits on this computer only. Port 0: any free one, see port
 .f/open(port:I)>Result[I,S]/io,net{^made(net.listen(port)?)}
 /// for whoever gets to this address: "0.0.0.0" is all that this computer has
 .f/open_on(addr:S,port:I)>Result[I,S]/io,net{^made(net.listen_on(addr,port)?)}
 f/made(l:I)>Result[I,S]/io{
-  s:=ffi_mem(128)
+  s:=ffi_mem(168)
   t:=ffi_mem(8)
   ?ci("pipe",[t])!=0{
     _a:=net.close(l)
@@ -42,6 +46,9 @@ f/made(l:I)>Result[I,S]/io{
   _a=mem_ints(s,48,ffi_mem(8192),1024,0,ffi_mem(32))
   _a=wipe(g(s,48),8192)
   _a=mem_ints(s,80,1048576,65536,15000,30000,10000,10000)
+  _a=mem_ints(s,128,0-1,ffi_mem(4800),ffi_mem(72),0,0)
+  _a=wipe(g(s,136),4800)
+  _a=wipe(g(s,144),72)
   ^Ok(s)
 }
 f/wipe(m:I,n:I)>I/io{^c("memset",[m,0,n])}
@@ -75,11 +82,42 @@ f/tell(x:S)>I/io{
 
 /// ---- replies
 
-.f/text(status:I,body:S)>Reply{^Reply{status:status kind:"text/plain; charset=utf-8" heads:[] body:body}}
-.f/html(status:I,body:V[S,html])>Reply{^Reply{status:status kind:"text/html; charset=utf-8" heads:[] body:body}}
-.f/json(status:I,v:Json)>Reply{^Reply{status:status kind:"application/json" heads:[] body:json_stringify(v)}}
+.f/text(status:I,body:S)>Reply{^Reply{status:status kind:"text/plain; charset=utf-8" heads:[] body:body flow:[]}}
+.f/html(status:I,body:V[S,html])>Reply{^Reply{status:status kind:"text/html; charset=utf-8" heads:[] body:body flow:[]}}
+.f/json(status:I,v:Json)>Reply{^Reply{status:status kind:"application/json" heads:[] body:json_stringify(v) flow:[]}}
 /// the same with one line more before the body, as "Cache-Control: no-store"
-.f/with(r:Reply,line:S)>Reply{^Reply{status:r.status kind:r.kind heads:push(r.heads,line) body:r.body}}
+.f/with(r:Reply,line:S)>Reply{^Reply{status:r.status kind:r.kind heads:push(r.heads,line) body:r.body flow:r.flow}}
+
+/// ---- events: an answer that does not end, and says something each time that there is something to say (server-sent events). f(out) says them, and the connection
+/// is closed when it comes back
+///   serve.on("GET","/ticks",|q|serve.events(|out|{
+///     n:=0
+///     @serve.event(out,"tick",str_int(n)){
+///       n=n+1
+///       sleep_ms(1000)
+///     }
+///   }))
+
+.f/events(f:Fn)>Reply{^Reply{status:200 kind:"text/event-stream" heads:["Cache-Control: no-store"] body:"" flow:[f]}}
+/// one event; name "" is one without a name. false: nobody hears it any more, or the server has to end, and then f has to come back
+.f/event(out:I,name:S,data:S)>B/io{
+  ?http.one_line(name)==false{^false}
+  ls:=[]
+  ?name!=""{ls=push(ls,str_concat("event: ",name))}
+  %l~str_split(str_replace(str_replace(data,"\r\n","\n"),"\r","\n"),"\n"){ls=push(ls,str_concat("data: ",l))}
+  ^there(out,str_concat(str_join(ls,"\n"),"\n\n"))
+}
+/// the same without an event: is there somebody? For who waits long between two of them. It also keeps awake what is between the client and us
+.f/still(out:I)>B/io{^there(out,":\n\n")}
+f/there(out:I,x:S)>B/io{
+  s:=g(out,0)
+  fd:=g(out,8)
+  ?g(s,8)==1 or task.cancelled(){^false}
+  /// 66: look without taking it and without waiting. 0: the other side closed
+  ?ci("recv",[fd,out+16,1,66])==0{^false}
+  _a:=p(s,160,g(s,160)+str_len(x))
+  ^say(s,fd,x)
+}
 
 /// ---- what was asked
 
@@ -180,11 +218,12 @@ f/fits(way:L[S],ps:L[S])>Option[L[S]]/io{
 f/fails(e:S)>Reply{^text(json_parse(str_slice(e,0,3)),str_concat(str_slice(e,4,str_len(e)),"\n"))}
 f/told(v:Json)>Result[Json,S]{#v{Err(e)>{^Err(e)} Ok(x)>{^Ok(x)} _>{^Ok(v)}}}
 /// what the routes say to q
-f/route(on:L,q:Asked)>Reply/io{
+/// > [the reply, the way of the route that gave it, "" when there is none]
+f/route(on:L,q:Asked)>L/io{
   ps:=[]
   %x~str_split(str_slice(q.path,1,str_len(q.path)),"/"){#letters(x,false){
     Ok(v)>{ps=push(ps,v)}
-    Err(e)>{^fails(e)}
+    Err(e)>{^[fails(e),""]}
   }}
   may:=[]
   m:=q.method
@@ -194,10 +233,10 @@ f/route(on:L,q:Asked)>Reply/io{
       ?get(r,0)==m or get(r,0)==q.method{
         f:=get(r,2)
         #told(f(Asked{method:q.method path:q.path query:q.query heads:q.heads parts:parts body:q.body})){
-          Ok(v)>{^v}
+          Ok(v)>{^[v,way(get(r,1))]}
           Err(e)>{
             _a:=tell(str_join(["serve: ",q.method," ",q.path,": ",e],""))
-            ^fails("500 something went wrong here")
+            ^[fails("500 something went wrong here"),way(get(r,1))]
           }
         }
       }
@@ -205,8 +244,61 @@ f/route(on:L,q:Asked)>Reply/io{
     }
     None>{}
   }}
-  ?len(may)>0{^with(fails("405 not in this way"),str_concat("Allow: ",str_join(may,", ")))}
-  ^fails("404 there is nothing here")
+  ?len(may)>0{^[with(fails("405 not in this way"),str_concat("Allow: ",str_join(may,", "))),""]}
+  ^[fails("404 there is nothing here"),""]
+}
+f/way(ps:L[S])>S{^str_concat("/",str_join(ps,"/"))}
+/// What the routes answer to a question that nobody sent: no server, no port, no connection. path may have its ?query, and heads are lines, "Name: value".
+///   r:=serve.call(routes,"GET","/notes?sort=title",[],"")     r.status  r.body
+.f/call(on:L,method:S,path:S,heads:L[S],body:S)>Reply/io{
+  hs:=[]
+  %h~heads{
+    k:=str_find(h,":")
+    ?k>0{hs=push(push(hs,str_lower(str_slice(h,0,k))),str_trim(str_slice(h,k+1,str_len(h))))}
+  }
+  query:=""
+  k:=str_find(path,"?")
+  ?k>=0{
+    query=str_slice(path,k+1,str_len(path))
+    path=str_slice(path,0,k)
+  }
+  ^get(route(on,Asked{method:method path:path query:query heads:hs parts:[] body:body}),0)
+}
+/// All that the events of a reply say, as a client gets it, when there is no server: at most `most` of them
+.f/heard(r:Reply,most:I)>S/io{
+  ?len(r.flow)==0{^r.body}
+  t:=ffi_mem(8)
+  ?ci("socketpair",[1,524289,0,t])!=0{^""}
+  a:=ffi_get(t,0,4)
+  b:=ffi_get(t,4,4)
+  /// a server that does not listen, only for its limits
+  s:=ffi_mem(168)
+  _a:=wipe(s,168)
+  _a=p(s,104,5000)
+  out:=ffi_mem(24)
+  _a=mem_ints(out,0,s,a,0)
+  f:=get(r.flow,0)
+  got:=task.all([||{
+    _v:=f(out)
+    _b:=ci("shutdown",[a,1])
+    ^0
+  },||{
+    h:=net.reader(b,5000)
+    n:=0
+    ls:=[]
+    @n<most and net.need(h,1){
+      l:=net.line(h)
+      ls=push(ls,str_concat(l,"\n"))
+      ?l==""{n=n+1}
+    }
+    /// no more: the next event is false
+    _c:=p(s,8,1)
+    _c=net.free(h)
+    ^str_join(ls,"")
+  }])
+  %x~[a,b]{_a=net.close(x)}
+  %x~[t,s,out]{_a=ffi_free(x)}
+  #got{Ok(v)>{^get(v,1)} Err(e)>{^e}}
 }
 
 /// ---- a question (RFC 9112). Err is "" when nobody is there any more, or the status and why
@@ -294,6 +386,12 @@ f/ask(s:I,h:I,fd:I)>Result[L,S]/io{
     }:{?to!="*" or method!="OPTIONS"{^Err("400 not an address of here")}}
   }
   ?str_contains(to,"#"){^Err("400 not an address of here")}
+  /// who watches gets a number for each question
+  ?g(s,128)>=0 and right_trace(named(heads,"traceparent"))==false{
+    hs:=heads
+    heads=["traceparent",new_trace()]
+    %x~hs{heads=push(heads,x)}
+  }
   query:=""
   k:=str_find(to,"?")
   ?k>=0{
@@ -340,6 +438,7 @@ f/in_pieces(h:I,most:I,left:I)>Result[S,S]/io{
 /// ---- an answer
 
 f/word(n:I)>S{
+  ?n==200{^"200 OK"}
   names:=["200 OK","201 Created","202 Accepted","204 No Content","301 Moved Permanently","302 Found","303 See Other","304 Not Modified","307 Temporary Redirect",
     "308 Permanent Redirect","400 Bad Request","401 Unauthorized","403 Forbidden","404 Not Found","405 Method Not Allowed","408 Request Timeout","409 Conflict",
     "410 Gone","413 Content Too Large","415 Unsupported Media Type","417 Expectation Failed","422 Unprocessable Content","429 Too Many Requests",
@@ -395,6 +494,18 @@ f/send(s:I,fd:I,method:S,r:Reply,keep:B)>B/io{
   out:=["HTTP/1.1 ",word(r.status),"\r\nDate: ",date(s)]
   ?r.kind!=""{?http.one_line(r.kind){out=push(push(out,"\r\nContent-Type: "),r.kind)}}
   %x~r.heads{out=push(push(out,"\r\n"),x)}
+  ?len(r.flow)>0{
+    _a:=p(s,24,g(s,24)+1)
+    ok:=say(s,fd,str_join(push(out,"\r\nConnection: close\r\n\r\n"),""))
+    ?ok and method!="HEAD"{
+      m:=ffi_mem(24)
+      _a=mem_ints(m,0,s,fd,0)
+      f:=get(r.flow,0)
+      #told(f(m)){Ok(_)>{} Err(e)>{_a=tell(str_concat("serve: events: ",e))}}
+      _a=ffi_free(m)
+    }
+    ^false
+  }
   bare:=r.status<200 or r.status==204 or r.status==304
   ?bare==false{out=push(push(out,"\r\nContent-Length: "),str_int(str_len(r.body)))}
   ?keep==false{out=push(out,"\r\nConnection: close")}
@@ -409,6 +520,63 @@ f/say(s:I,fd:I,x:S)>B/io{
   ok:=net.send_in(fd,m,str_len(x),g(s,104))
   _a:=ffi_free(m)
   ^ok
+}
+
+/// ---- what is known of it (docs/WATCH.md)
+
+/// From now on each answer is a line of std/log.lyn in l: {"what":"answer","trace":..,"method":..,"route":"/notes/:id","status":200,"ms":1,"bytes":20}. It has the way of
+/// the route and not the address, that may have something secret in it; and no header, no query and no body
+.f/watch(s:I,l:I)>I/io{^p(s,128,l)}
+/// the number that all the lines about this question have: what the header traceparent of the client says, or one of ours. "" when nobody watches
+.f/trace(q:Asked)>S{
+  t:=head(q,"traceparent")
+  ?right_trace(t)==false{^""}
+  ^str_slice(t,3,35)
+}
+/// 00-32 digits-16 digits-2 digits, as W3C Trace Context has it
+f/right_trace(t:S)>B{
+  ?str_len(t)!=55 or str_find(t,"00-")!=0 or str_slice(t,35,36)!="-" or str_slice(t,52,53)!="-"{^false}
+  %i~range(3,55){?i!=35 and i!=52{?str_contains("0123456789abcdef",str_slice(t,i,i+1))==false{^false}}}
+  ^str_slice(t,3,35)!="00000000000000000000000000000000"
+}
+f/new_trace()>S/io{
+  m:=ffi_mem(24)
+  _a:=ci("getrandom",[m,24,0])
+  x:=hash.hex(m,24)
+  _a=ffi_free(m)
+  ^str_join(["00-",str_slice(x,0,32),"-",str_slice(x,32,48),"-01"],"")
+}
+f/noted(s:I,q:Asked,way:S,r:Reply,ms:I)>I/io{
+  at:=g(s,136)+r.status*8
+  ?r.status>=0 and r.status<600{_a:=p(at,0,g(at,0)+1)}
+  i:=0
+  %most~[1,5,10,50,100,500,1000,5000]{?ms>most{i=i+1}}
+  _a:=p(g(s,144)+i*8,0,g(g(s,144),i*8)+1)
+  _a=p(s,152,g(s,152)+ms)
+  n:=str_len(r.body)
+  _a=p(s,160,g(s,160)+n)
+  ?g(s,128)>=0{_b:=log.say(g(s,128),"answer",[["trace",trace(q)],["method",q.method],["route",way],["status",r.status],["ms",ms],["bytes",n]])}
+  ^0
+}
+/// The numbers of the server, in the text that Prometheus and others read:
+///   serve.on("GET","/metrics",|q|serve.text(200,serve.metrics(s)))
+.f/metrics(s:I)>S/io{
+  out:=["# TYPE lyn_http_answers_total counter\n"]
+  all:=0
+  %i~range(0,600){
+    n:=g(g(s,136),i*8)
+    all=all+n
+    ?n>0{out=push(out,str_join(["lyn_http_answers_total{status=\"",str_int(i),"\"} ",str_int(n),"\n"],""))}
+  }
+  out=push(out,"# TYPE lyn_http_answer_ms histogram\n")
+  sum:=0
+  les:=["1","5","10","50","100","500","1000","5000","+Inf"]
+  %i~range(0,9){
+    sum=sum+g(g(s,144),i*8)
+    out=push(out,str_join(["lyn_http_answer_ms_bucket{le=\"",get(les,i),"\"} ",str_int(sum),"\n"],""))
+  }
+  ^str_join(push(out,str_join(["lyn_http_answer_ms_sum ",str_int(g(s,152)),"\nlyn_http_answer_ms_count ",str_int(all),"\n# TYPE lyn_http_body_bytes_total counter\nlyn_http_body_bytes_total ",
+    str_int(g(s,160)),"\n# TYPE lyn_http_connections gauge\nlyn_http_connections ",str_int(g(s,16)),"\n"],"")),"")
 }
 
 /// ---- connections
@@ -443,11 +611,18 @@ f/talk(s:I,fd:I,on:L)>I/io{
       #ask(s,h,fd){
         Ok(x)>{
           q:=get(x,1)
-          r:=route(on,q)
+          t:=now_ms()
+          v:=route(on,q)
+          r:=get(v,0)
           keep:=get(x,0) and g(s,8)==0
           go=send(s,fd,q.method,r,keep) and keep
+          _a=noted(s,q,get(v,1),r,now_ms()-t)
         }
-        Err(e)>{?e!=""{rude=send(s,fd,"GET",fails(e),false)}}
+        Err(e)>{?e!=""{
+          r:=fails(e)
+          rude=send(s,fd,"GET",r,false)
+          _a=noted(s,Asked{method:"" path:"" query:"" heads:[] parts:[] body:""},"",r,0)
+        }}
       }
     }}
   }
@@ -514,6 +689,8 @@ f/next(s:I,sig:I)>I/io{
   _a=net.close(g(s,40))
   _a=ffi_free(g(s,48))
   _a=ffi_free(g(s,72))
+  _a=ffi_free(g(s,136))
+  _a=ffi_free(g(s,144))
   _a=ffi_free(m)
   _a=ffi_free(s)
   ^n

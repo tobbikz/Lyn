@@ -1,0 +1,147 @@
+// expect: lines: 0 wrong
+// expect: secrets: 0 wrong
+// expect: a server that is watched: 0 wrong
+// expect: metrics: 0 wrong
+// limit: 60
+// #791: a server said nothing of what it did, and nothing kept a password out of what a program writes about itself.
+m/watching
+i/log
+i/net
+i/serve
+i/sys
+i/task
+
+f/is(name:S,got:S,want:S)>I/io{
+  ?got==want{^0}
+  print(str_join([name,": ",str_slice(got,0,400),", and not ",str_slice(want,0,400)],""))
+  ^1
+}
+f/file()>S/io{^sys.join(sys.own_tmp("lyn_test_log"),str_concat(str_int(sys.pid()),".log"))}
+/// what f writes, without the time of each line
+f/written(f:Fn)>S/io,fs{
+  p:=file()
+  _u:=sys.unlink(p)
+  #log.file(p){
+    Ok(l)>{
+      _v:=f(l)
+      _a:=sys.close(l)
+    }
+    Err(e)>{^e}
+  }
+  out:=[]
+  %x~str_split(str_trim(read_file(p)),"\n"){
+    ?json_ok(x)==false or str_find(x,"{\"time\":\"20")!=0 or str_slice(x,32,35)!="Z\","{out=push(out,str_concat("wrong line: ",x))}:{out=push(out,str_concat("{",str_slice(x,35,str_len(x))))}
+  }
+  _u=sys.unlink(p)
+  ^str_join(out,"\n")
+}
+f/lines()>I/io,fs{
+  bad:=is("kinds",written(|l|log.say(l,"started",[["port",8080],["ok",true],["who","ñ\n\"x\""],["xs",[1,2.5,None]]])),"{\"what\":\"started\",\"port\":8080,\"ok\":true,\"who\":\"ñ\\n\\\"x\\\"\",\"xs\":[1,2.5,null]}")
+  bad=bad+is("the time",log.time(1798700701250),"2026-12-31T07:05:01.250Z")
+  bad=bad+is("the time of 1970",log.time(7),"1970-01-01T00:00:00.007Z")
+  s:=written(|l|{
+    _a:=log.span(l,"ab","a step",||{
+      sleep_ms(30)
+      ^7
+    })
+    ^log.span(l,"ab","another",||Err("with a secret"))
+  })
+  ls:=str_split(s,"\n")
+  ms:=map_or(json_parse(get(ls,0)),"ms",0)
+  ?ms<29 or ms>2000{bad=bad+is("how long",str_int(ms),"30")}
+  bad=bad+is("a span",str_replace(get(ls,0),str_int(ms),"N"),"{\"what\":\"span\",\"trace\":\"ab\",\"name\":\"a step\",\"ms\":N,\"ok\":true}")
+  ^bad+is("one that fails",json_stringify([map_or(json_parse(get(ls,1)),"ok",true),str_contains(s,"secret")]),"[false,false]")
+}
+f/secrets()>I/io,fs{
+  bad:=0
+  %x~["password","db_password","X-Api-Key","accessToken","Authorization","Set-Cookie","client-secret","PWD"]{bad=bad+is(x,written(|l|log.say(l,"a",[[x,"hunter2"]])),str_join(["{\"what\":\"a\",\"",x,"\":\"***\"}"],""))}
+  /// by what they look like, with a name that says nothing. They are made here, so that this file has none
+  long:="0123456789abcdefghijklmnop"
+  %x~[str_concat("sk-",long),str_join(["the key is AKI","A0123456789ABCDEF ok"],""),str_concat("ghp_",long),str_join(["eyJhbGciOiJIUzI1NiIs.",long],""),str_join(["Bear","er ",long],""),
+    str_join(["-----BEGIN PRIVATE ","KEY-----"],""),"postgres://ana:hunter2@db/notes"]{
+    bad=bad+is(str_concat("looks like one: ",x),written(|l|log.say(l,"a",[["note",x]])),"{\"what\":\"a\",\"note\":\"***\"}")
+    bad=bad+is(str_concat("inside: ",x),written(|l|log.say(l,"a",[["note",[1,[x],map_set(map_new(),"k",x)]]])),"{\"what\":\"a\",\"note\":[1,[\"***\"],{\"k\":\"***\"}]}")
+  }
+  bad=bad+is("a name inside",written(|l|log.say(l,"a",[["user",map_set(map_set(map_new(),"name","ana"),"password","hunter2")]])),"{\"what\":\"a\",\"user\":{\"name\":\"ana\",\"password\":\"***\"}}")
+  %x~["a plain text","task-list","https://example.org/a@b","sk-short","basically"]{bad=bad+is(x,written(|l|log.say(l,"a",[["note",x]])),str_join(["{\"what\":\"a\",\"note\":",json_stringify(x),"}"],""))}
+  ^bad
+}
+f/ask(port:I,x:S)>S/io,net{
+  fd:=or_else(net.dial("127.0.0.1",port,3000),0-1)
+  _b:=net.say(fd,x)
+  h:=net.reader(fd,3000)
+  s:=net.rest(h)
+  _a:=net.free(h)
+  _a=net.close(fd)
+  ^s
+}
+/// > [what it wrote, what /metrics said]
+f/served()>L[S]/io,fs,net{
+  m:=ffi_mem(8)
+  got:=[]
+  w:=""
+  p:=file()
+  _u:=sys.unlink(p)
+  l:=or_else(log.file(p),0-1)
+  #serve.open(0){
+    Ok(s)>{
+      _a:=serve.watch(s,l)
+      on:=[serve.on("POST","/login/:token",|q|{
+          _v:=log.span(l,serve.trace(q),"look at the password",||0)
+          ^serve.text(200,"four")
+        }),
+        serve.on("GET","/metrics",|q|serve.text(200,serve.metrics(s))),
+        serve.on("GET","/fails",|q|Err("hunter2 is wrong"))]
+      r:=task.all([||serve.run(s,on),||{
+        port:=serve.port(s)
+        body:="{\"password\":\"hunter2\"}"
+        _s:=ask(port,str_join(["POST /login/hunter2?password=hunter2 HTTP/1.0\r\nAuthorization: Basic hunter2hunter2\r\ntraceparent: 00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01\r\nContent-Length: ",str_int(str_len(body)),"\r\n\r\n",body],""))
+        _s=ask(port,"POST /login/x HTTP/1.0\r\ntraceparent: hunter2\r\n\r\n")
+        _s=ask(port,"GET /hunter2 HTTP/1.0\r\n\r\n")
+        _s=ask(port,"GET /fails HTTP/1.0\r\n\r\n")
+        _s=ask(port,"hunter2\r\n\r\n")
+        t:=ask(port,"GET /metrics HTTP/1.0\r\n\r\n")
+        _a:=serve.stop(s)
+        ^str_slice(t,str_find(t,"\r\n\r\n")+4,str_len(t))
+      }])
+      #r{Ok(v)>{got=v} Err(e)>{w=e}}
+    }
+    Err(e)>{w=e}
+  }
+  _a:=sys.close(l)
+  text:=read_file(p)
+  _u=sys.unlink(p)
+  ?w!=""{^[w,w]}
+  ^[text,get(got,1)]
+}
+f/watched(text:S)>I/io{
+  bad:=0
+  ?str_contains(text,"hunter2"){bad=bad+is("a secret",text,"without it")}
+  out:=[]
+  traces:=[]
+  %x~str_split(str_trim(text),"\n"){
+    v:=json_parse(x)
+    traces=push(traces,map_or(v,"trace",""))
+    ?map_or(v,"what","")=="answer"{out=push(out,str_join([map_or(v,"method",""),map_or(v,"route",""),str_int(map_or(v,"status",0)),str_int(map_or(v,"bytes",0-1))]," "))}:{out=push(out,map_or(v,"what",""))}
+  }
+  bad=bad+is("the lines",str_join(str_split(str_join(out,"/"),"GET /metrics")," + "),str_join(["span/POST /login/:token 200 4/span/POST /login/:token 200 4/GET  404 22/GET /fails 500 26/  400 23/"," + "," 200 ",str_int(map_or(json_parse(get(str_split(str_trim(text),"\n"),7)),"bytes",0))],""))
+  bad=bad+is("the trace of who asks",str_join([get(traces,0),get(traces,1)]," "),"0af7651916cd43dd8448eb211c80319c 0af7651916cd43dd8448eb211c80319c")
+  ?str_len(get(traces,2))!=32 or get(traces,2)!=get(traces,3) or get(traces,4)==get(traces,2){bad=bad+is("one of ours",str_join(traces," "),"32 digits, the same in both lines")}
+  ^bad
+}
+f/numbers(t:S)>I/io{
+  bad:=0
+  %x~["lyn_http_answers_total{status=\"200\"} 2","lyn_http_answers_total{status=\"400\"} 1","lyn_http_answers_total{status=\"404\"} 1","lyn_http_answers_total{status=\"500\"} 1","lyn_http_answer_ms_bucket{le=\"+Inf\"} 5",
+    "lyn_http_answer_ms_count 5","lyn_http_body_bytes_total 79","lyn_http_connections 1","# TYPE lyn_http_answer_ms histogram"]{?str_contains(t,str_concat(x,"\n"))==false{bad=bad+is("a number",t,x)}}
+  ^bad
+}
+f/say(what:S,n:I)>U/io{print(str_join([what,": ",str_int(n)," wrong"],""))}
+f/main()>U/io,fs,net,ffi{
+  say("lines",lines())
+  say("secrets",secrets())
+  /// what the owner of the server hears of an Err is not of this test
+  _a:=ffi_int(ffi_sym(0,"dup2"),[ffi_int(ffi_sym(0,"open"),["/dev/null",2]),2])
+  x:=served()
+  say("a server that is watched",watched(get(x,0)))
+  say("metrics",numbers(get(x,1)))
+}

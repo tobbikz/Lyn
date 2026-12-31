@@ -1,0 +1,37 @@
+// expect: the same as the system: ok
+// expect: it does not go back: ok
+// expect: a clock that does not exist: ok
+/// #720: each look at the clock was a call to the system, 4 for each answer of a server. Now it is read from the memory that the kernel gives, and has to say the same
+i/sys
+f/at(m:I)>I/io{^ffi_get(m,0,8)*1000000000+ffi_get(m,8,8)}
+f/say(what:S,ok:B)>U/io{
+  ?ok{print(str_concat(what,": ok"))}:{print(str_concat(what,": wrong"))}
+}
+f/main()>U/io,ffi{
+  m:=ffi_mem(16)
+  ok:=true
+  /// between two answers of the system, for the clock of the wall and the one that only goes on. 228: the call itself
+  %c~[0,1]{%_i~range(0,200){
+    _a:=ffi_int(ffi_sym(0,"syscall"),[228,c,m])
+    before:=at(m)
+    _a=ffi_int(ffi_sym(0,"clock_gettime"),[c,m])
+    now:=at(m)
+    _a=ffi_int(ffi_sym(0,"syscall"),[228,c,m])
+    ?now<before or now>at(m){ok=false}
+  }}
+  _a:=ffi_int(ffi_sym(0,"clock_gettime"),[0,m])
+  ms:=now_ms()
+  ?ms<at(m)/1000000 or ms>at(m)/1000000+5000{ok=false}
+  s:=ffi_int(ffi_sym(0,"time"),[m])
+  ?s!=ffi_get(m,0,8) or s<ms/1000-1 or s>ms/1000+5{ok=false}
+  say("the same as the system",ok)
+  ok=true
+  last:=0
+  %_i~range(0,100000){
+    _b:=ffi_int(ffi_sym(0,"clock_gettime"),[1,m])
+    ?at(m)<last{ok=false}
+    last=at(m)
+  }
+  say("it does not go back",ok)
+  say("a clock that does not exist",sys.windows() or ffi_int(ffi_sym(0,"clock_gettime"),[99,m])==0-1)
+}
