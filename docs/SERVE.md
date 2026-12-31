@@ -120,6 +120,8 @@ A question that can be read in two ways is refused with 400: two lengths, a leng
 3. Those that were asked answer, with `Connection: close`.
 4. `serve.run` comes back, and says how many answers went.
 
+`examples/api.lyn` is a whole API with a [database](DB.md): it creates, reads, updates and deletes.
+
 ## How fast
 
 `lyn tests/bench/serve.lyn 1 100 1000`, with the server and its clients in one program, on one core:

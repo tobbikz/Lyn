@@ -1,0 +1,603 @@
+m/db
+i/hash
+i/net
+i/proc
+i/scram
+i/task
+
+/// Databases (docs/DB.md). A question and its values go apart: what is in a value is never read as SQL, and a question with text from outside is no program (E340).
+///   d:=db.sqlite("notes.db",4)                                    a file, with the program sqlite3 of this computer
+///   d:=db.postgres("127.0.0.1",5432,"ana",password,"notes",4)     a server, by its own protocol: nothing else has to be here
+///   #db.ask(d,"select id, title from notes where author=?",[who]){Ok(rows)>{..} Err(e)>{print(e)}}
+/// The last number is how many connections there may be at once. While a question waits for its answer the other tasks go on (docs/TASKS.md).
+/// The marks are ? for sqlite and $1 $2 for PostgreSQL. A value is I, F, B, S or None. A row is a map: map_or(row,"title","").
+
+/// h: 0 the lock  8 how many  16 ms for an answer  24 the connections, 64 bytes each: 0 0 closed 1 free 2 it has a question  8 where to write  16 its errors
+/// 24 the process  32 the reader
+r/Db{h:I kind:S to:L}
+
+f/g(p:I,o:I)>I/io{^ffi_get(p,o,8)}
+f/p(p:I,o:I,v:I)>I/io{^ffi_put(p,o,8,v)}
+f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
+
+/// a file, that is made when it is not there. ":memory:" has nothing in it at first and is for one connection: `most` is 1 then
+.f/sqlite(file:V[S,path],most:I)>Db/io{
+  ?file==":memory:"{most=1}
+  /// one that begins with a - would be an option
+  ?str_find(file,"-")==0{file=str_concat("./",file)}
+  ^made("sqlite",[file],most)
+}
+.f/postgres(host:S,port:I,user:S,password:S,name:S,most:I)>Db/io{^made("postgres",[host,port,user,password,name],most)}
+f/made(kind:S,to:L,most:I)>Db/io{
+  assert(most>0)
+  h:=ffi_mem(24+most*64)
+  _a:=c("memset",[h,0,24+most*64])
+  _a=mem_ints(h,0,task.lock(most),most,30000)
+  ^Db{h:h kind:kind to:to}
+}
+/// ms that an answer may take, 30000 at first. After them the connection is closed, and what it did not end is undone
+.f/patience(d:Db,ms:I)>I/io{^p(d.h,16,ms)}
+/// when nobody asks any more
+.f/close(d:Db)>I/io{
+  %i~range(0,g(d.h,8)){?g(d.h+24+i*64,0)>0{_a:=hang_up(d,d.h+24+i*64,false)}}
+  _a:=ffi_free(g(d.h,0))
+  ^ffi_free(d.h)
+}
+
+/// ---- questions
+
+/// The rows, or why there are none. Err: what the database said, or that it is not there. A question that gives no rows gives []
+.f/ask(d:Db,q:V[S,sql],values:L)>Result[L,S]/io,net{
+  k:=conn(d)?
+  r:=one(d,k,q,values)
+  _a:=free(d,k)
+  ^r
+}
+/// Several, [question, values] each, as one thing: all of them are done, or none. The rows of each one. While it lasts nobody else writes in sqlite
+.f/all(d:Db,qs:L[L])>Result[L,S]/io,net{
+  k:=conn(d)?
+  r:=in_one(d,k,qs)
+  _a:=free(d,k)
+  ^r
+}
+f/in_one(d:Db,k:I,qs:L[L])>Result[L,S]/io,net{
+  begin:="begin"
+  ?d.kind=="sqlite"{begin="begin immediate"}
+  _r:=ready(d,k,begin,[],true)?
+  out:=[]
+  %q~qs{#ready(d,k,get(q,0),get(q,1),true){
+    Ok(rows)>{out=push(out,rows)}
+    Err(e)>{
+      _a:=undo(d,k)
+      ^Err(e)
+    }
+  }}
+  #ready(d,k,"commit",[],true){
+    Ok(_)>{^Ok(out)}
+    Err(e)>{
+      _a:=undo(d,k)
+      ^Err(e)
+    }
+  }
+}
+/// a connection that was closed has nothing to undo
+f/undo(d:Db,k:I)>I/io,net{
+  ?g(k,0)==0 or g(k,32)==0{^0}
+  /// there may be nothing begun any more, and then it says so
+  #ready(d,k,"rollback",[],true){Ok(_)>{} Err(_)>{?d.kind!="sqlite"{^hang_up(d,k,true)}}}
+  ^0
+}
+f/one(d:Db,k:I,q:S,values:L)>Result[L,S]/io,net{^ready(d,k,q,values,false)}
+/// a connection for this task
+f/conn(d:Db)>Result[I,S]/io{
+  ?task.take(g(d.h,0))==false{^Err("cancelled")}
+  other:=0
+  %i~range(0,g(d.h,8)){
+    k:=d.h+24+i*64
+    ?g(k,0)==1{
+      _a:=p(k,0,2)
+      ^Ok(k)
+    }
+    ?g(k,0)==0{other=k}
+  }
+  _a:=p(other,0,3)
+  ^Ok(other)
+}
+f/free(d:Db,k:I)>I/io{
+  ?g(k,0)==2{_a:=p(k,0,1)}
+  ?g(k,0)==3{_a:=p(k,0,0)}
+  ^task.give(g(d.h,0))
+}
+/// asks in the connection k, that is opened when it is closed
+f/ready(d:Db,k:I,q:S,values:L,inside:B)>Result[L,S]/io,net{
+  /// this never runs: with it --check asks that all questions, also those of a list, are V[S,sql]
+  ?false{never:=sql_ask(q,[])}
+  %i~range(0,len(values)){?kind(get(values,i))==""{
+    ^Err(str_join(["value ",str_int(i+1)," cannot go in a question: a value is I, F (a number, and not without end), B, S or None"],""))
+  }}
+  /// nobody asked it anything, and it says something: the other side closed, or that it will
+  ?inside==false and g(k,0)==2{?net.ready(g(g(k,32),0),1,0){_a:=hang_up(d,k,true)}}
+  ?d.kind=="sqlite"{
+    x:=lite_text(q,values)?
+    ?inside==false and get(x,1)==true{^Err("a transaction goes in db.all")}
+    ?g(k,0)!=2{_r:=lite_open(d,k,q)?}
+    ^lite_ask(d,k,get(x,0))
+  }
+  ?g(k,0)!=2{
+    #pg_open(d,k){Ok(_)>{_a:=p(k,0,2)} Err(e)>{
+      _a:=hang_up(d,k,true)
+      ^Err(e)
+    }}
+  }
+  ^pg_ask(d,k,q,values,inside)
+}
+/// it is over with this connection. cut: at once, whatever it does. > how its program ended
+f/hang_up(d:Db,k:I,cut:B)>I/io{
+  code:=0
+  ?g(k,32)>0{
+    pid:=g(k,24)
+    ?pid>0{
+      ?cut{_a:=c("kill",[pid,9])}
+      _a:=net.close(g(k,8))
+      _s:=net.rest(g(k,32))
+      _a=c("close",[g(k,16)])
+      _a=c("close",[g(g(k,32),0)])
+      code=proc.ended(pid)
+    }:{
+      ?cut==false{
+        /// that this is the end, and no accident
+        w:=paper()
+        at:=open(w,"X")
+        _a:=shut(w,at)
+        _b:=post(w,g(k,8))
+      }
+      _a:=net.close(g(k,8))
+    }
+    _a:=net.free(g(k,32))
+  }
+  _a:=mem_ints(k,0,0,0,0,0,0)
+  ^code
+}
+/// "I" "F" "B" "S" "N" (nothing), or "" for what is no value
+f/kind(v:Json)>S{
+  t:=json_stringify(v)
+  a:=str_slice(t,0,1)
+  ?a=="\""{^"S"}
+  ?t=="true" or t=="false"{^"B"}
+  /// a number without end has no JSON and gives null too
+  ?a=="n"{#v{None>{^"N"} _>{^""}}}
+  ?str_contains("-0123456789",a)==false or a==""{^""}
+  /// 2.0 is written 2, and a half of 1 tells them apart
+  ?json_stringify((v-v+1)/2)=="0"{^"I"}
+  ^"F"
+}
+f/text_of(v:Json)>S{
+  t:=json_stringify(v)
+  ?str_slice(t,0,1)=="\""{^v}
+  ^t
+}
+
+/// ---- sqlite: the program sqlite3, that stays and answers one question after another. -safe: a question opens no other file and starts nothing. It goes on
+/// after a mistake, so a question goes to it as one line: of one line it does nothing more after the first mistake. What is wrong comes among its errors, and it is there
+/// before the answer ends
+
+f/lite_open(d:Db,k:I,q:S)>Result[I,S]/io,net{
+  o:=proc.start_apart(["sqlite3","-safe","-batch","-json",get(d.to,0)],[],q)
+  ?get(o,0)<0{^Err("sqlite3 could not start")}
+  _a:=mem_ints(k,0,2,get(o,1),get(o,3),get(o,0),net.reader(get(o,2),0-1))
+  /// who finds it locked waits. The table is where it looks for its marks
+  _b:=net.say(get(o,1),".timeout 10000\n.parameter init\n")
+  ^Ok(k)
+}
+/// the question as sqlite3 gets it, and whether it begins or ends a transaction. Its marks get numbers, that go on from one statement to the next
+f/lite_text(q:S,values:L)>Result[L,S]/io{
+  out:=[]
+  n:=len(values)
+  ?n>0{
+    out=push(out,"delete from temp.sqlite_parameters;insert into temp.sqlite_parameters values")
+    %i~range(0,n){
+      ?i>0{out=push(out,",")}
+      out=push(push(push(push(out,"('?"),str_int(i+1)),"',"),lite_value(get(values,i)))
+      out=push(out,")")
+    }
+    out=push(out,";\n")
+  }
+  /// so that a dot at its beginning is no order
+  out=push(out," ")
+  used:=0
+  size:=str_len(q)
+  from:=0
+  i:=0
+  first:=true
+  trans:=false
+  @i<size{
+    ch:=str_slice(q,i,i+1)
+    end:=""
+    ?ch=="'" or ch=="\"" or ch=="`"{end=ch}
+    ?ch=="["{end="]"}
+    ?ch=="-" and str_slice(q,i+1,i+2)=="-"{end="\n"}
+    ?ch=="/" and str_slice(q,i+1,i+2)=="*"{end="*/"}
+    ?end!=""{
+      j:=str_find(str_slice(q,i+1,size),end)
+      ?end=="*/"{j=str_find(str_slice(q,i+2,size),end)+1}
+      ?j<0 or end=="*/" and j==0{
+        ?end!="\n"{^Err(str_concat("the question ends inside of what begins with ",ch))}
+        j=size
+      }
+      ?end=="\n" or end=="*/"{
+        /// a note is left out
+        out=push(push(out,str_slice(q,from,i))," ")
+        from=i+j+1+str_len(end)
+      }
+      i=i+j+1+str_len(end)
+      ?end=="'" or end=="\"" or end=="`" or end=="]"{first=false}
+    }:{
+      ?ch=="?" or ch==":" or ch=="@" or ch=="$"{
+        next:=str_slice(q,i+1,i+2)
+        ?ch=="?" and str_contains("0123456789",next)==false or ch=="?" and next==""{
+          used=used+1
+          out=push(push(out,str_slice(q,from,i+1)),str_int(used))
+          from=i+1
+        }:{
+          ?next!="" and letter(next)==true or ch=="?"{^Err(str_concat("the marks of sqlite are ? alone, one for each value, and here there is ",str_slice(q,i,i+10)))}
+        }
+      }
+      ?ch=="\n"{
+        out=push(push(out,str_slice(q,from,i))," ")
+        from=i+1
+      }
+      ?ch==";"{first=true}:{?first and str_contains(" \t\r\n",ch)==false{
+        first=false
+        j:=i
+        @j<size and letter(str_slice(q,j,j+1)){j=j+1}
+        ?str_contains(" begin commit rollback savepoint release ",str_join([" ",str_lower(str_slice(q,i,j))," "],"")){trans=true}
+      }}
+      i=i+1
+    }
+  }
+  ?used!=n{^Err(str_join(["the question has ",str_int(used)," marks, and there are ",str_int(n)," values"],""))}
+  out=push(push(out,str_slice(q,from,size)),"\n;\n.print end\n")
+  ^Ok([str_join(out,""),trans])
+}
+f/letter(ch:S)>B{^str_contains("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_",ch)}
+f/lite_value(v:Json)>S/io{
+  k:=kind(v)
+  ?k=="N"{^"null"}
+  ?k=="B"{
+    ?v==true{^"1"}
+    ^"0"
+  }
+  ?k!="S"{
+    x:=json_stringify(v)
+    ?k=="F" and str_contains(x,".")==false and str_contains(x,"e")==false{x=str_concat(x,".0")}
+    ^x
+  }
+  s:=text_of(v)
+  m:=c("strdup",[s])
+  x:=str_join(["cast(x'",hash.hex(m,str_len(s)),"' as text)"],"")
+  _a:=ffi_free(m)
+  ^x
+}
+f/lite_ask(d:Db,k:I,x:S)>Result[L,S]/io,net{
+  h:=g(k,32)
+  _a:=net.within(h,g(d.h,16))
+  sent:=net.say(g(k,8),x)
+  rows:=[]
+  @sent{
+    s:=net.line(h)
+    ?net.lost(h){sent=false}:{
+      ?s=="end"{
+        ?net.ready(g(k,16),1,0){^Err(lite_why(complaint(k,0)))}
+        ^Ok(rows)
+      }
+      a:=0
+      b:=str_len(s)
+      ?str_slice(s,0,1)=="["{a=1}
+      ?str_contains(",]",str_slice(s,b-1,b)){b=b-1}
+      ?str_slice(s,a,a+1)=="{"{rows=push(rows,json_parse(str_slice(s,a,b)))}
+    }
+  }
+  /// it does not answer, or it ended
+  why:=""
+  ?net.gone(h)==2{why="the database did not answer in time"}
+  ?net.gone(h)==3{why="a row is too long"}
+  ?task.cancelled(){why="cancelled"}
+  ?why==""{why=lite_why(complaint(k,2000))}
+  code:=hang_up(d,k,true)
+  ?code==127{^Err("there is no program sqlite3 in this computer")}
+  ^Err(why)
+}
+/// what it wrote among its errors, waiting ms for the first of it
+f/complaint(k:I,ms:I)>S/io{
+  e:=net.reader(g(k,16),ms)
+  s:=""
+  @net.ready(g(k,16),1,ms) and net.need(e,1){
+    s=str_concat(s,net.text(e,net.have(e)))
+    ms=0
+  }
+  _a:=net.free(e)
+  ^s
+}
+/// "Runtime error near line 3: UNIQUE constraint failed: t.a (19)" without the line, that is one of ours, and without the number
+f/lite_why(s:S)>S{
+  x:=get(str_split(str_concat(s,"\n"),"\n"),0)
+  i:=str_find(x,"line ")
+  j:=str_find(x,": ")
+  ?i>=0 and i<j{x=str_slice(x,j+2,str_len(x))}
+  i=str_find(x," (")
+  ?i>0 and str_slice(x,str_len(x)-1,str_len(x))==")" and str_len(x)-i<9{x=str_slice(x,0,i)}
+  ?x==""{^"sqlite3 ended and did not say why"}
+  ^x
+}
+
+/// ---- PostgreSQL: its protocol, version 3. The question goes in one message (Parse) and the values in another (Bind), so they are apart on the wire too
+
+/// what is written: 0 memory  8 how much  16 room
+f/paper()>I/io{
+  w:=ffi_mem(24)
+  _a:=mem_ints(w,0,ffi_mem(1024),0,1024)
+  ^w
+}
+f/space(w:I,n:I)>I/io{
+  need:=g(w,8)+n
+  ?need>g(w,16){
+    m:=c("realloc",[g(w,0),need*2])
+    assert(m!=0)
+    _a:=mem_ints(w,0,m,g(w,8),need*2)
+  }
+  ^g(w,0)
+}
+f/num(w:I,v:I,n:I)>I/io{
+  m:=space(w,n)
+  at:=g(w,8)
+  _a:=p(w,8,at+n)
+  /// highest byte first, and -1 as all of them full
+  ?v<0{v=v+4294967296}
+  %i~range(0,n){
+    _a=ffi_put(m,at+n-1-i,1,v-v/256*256)
+    v=v/256
+  }
+  ^at
+}
+/// the bytes of a text, with the zero that ends it when it has to be there
+f/put(w:I,s:S,zero:B)>I/io{
+  n:=str_len(s)
+  m:=space(w,n+1)
+  _a:=c("memcpy",[m+g(w,8),s,n])
+  _a=ffi_put(m,g(w,8)+n,1,0)
+  ?zero{n=n+1}
+  ^p(w,8,g(w,8)+n)
+}
+/// a message begins (its letter, and room for its size) > where
+f/open(w:I,letter:S)>I/io{
+  ?letter!=""{_a:=put(w,letter,false)}
+  ^num(w,0,4)
+}
+f/shut(w:I,at:I)>I/io{^mem_put_be(g(w,0),at,4,g(w,8)-at)}
+f/post(w:I,fd:I)>B/io{
+  ok:=net.send(fd,g(w,0),g(w,8))
+  _a:=ffi_free(g(w,0))
+  _a=ffi_free(w)
+  ^ok
+}
+/// the next message: its letter and how many bytes it has at net.at(h). "" when nobody is there
+f/next(h:I)>L/io{
+  ?net.need(h,5)==false{^["",0]}
+  l:=str_chr(mem_be(net.at(h),0,1))
+  n:=mem_be(net.at(h),1,4)-4
+  ?n<0 or n>1073741823{^["",0]}
+  _a:=net.skip(h,5)
+  ?net.need(h,n)==false{^["",0]}
+  ^[l,n]
+}
+/// n bytes as a text
+f/bytes(at:I,n:I)>S/io{
+  t:=ffi_mem(n+1)
+  _a:=c("memcpy",[t,at,n])
+  _a=ffi_put(t,n,1,0)
+  s:=ffi_str(t)
+  _a=ffi_free(t)
+  ^s
+}
+/// what is wrong, as the server says it: fields, a letter and a text each
+f/pg_why(at:I,n:I)>S/io{
+  i:=0
+  @i<n{
+    l:=mem_be(at,i,1)
+    ?l==0{^"the server did not say why"}
+    s:=ffi_str(at+i+1)
+    ?l==77{^s}
+    i=i+str_len(s)+2
+  }
+  ^"the server did not say why"
+}
+f/lost_it(h:I)>S/io{
+  ?task.cancelled(){^"cancelled"}
+  ?net.gone(h)==2{^"the database did not answer in time"}
+  ^"the connection to the database was cut"
+}
+f/pg_open(d:Db,k:I)>Result[I,S]/io,net{
+  user:=get(d.to,2)
+  fd:=net.dial(get(d.to,0),get(d.to,1),g(d.h,16))?
+  h:=net.reader(fd,0-1)
+  _a:=mem_ints(k,0,3,fd,0,0,h)
+  _a=net.within(h,g(d.h,16))
+  w:=paper()
+  at:=open(w,"")
+  _a=num(w,196608,4)
+  %x~["user",user,"database",get(d.to,4),"client_encoding","UTF8","DateStyle","ISO"]{_a=put(w,x,true)}
+  _a=num(w,0,1)
+  _a=shut(w,at)
+  ?post(w,fd)==false{^Err(lost_it(h))}
+  first:=[]
+  want:=""
+  @true{
+    m:=next(h)
+    l:=get(m,0)
+    n:=get(m,1)
+    b:=net.at(h)
+    ?l==""{^Err(lost_it(h))}
+    ?l=="E"{^Err(pg_why(b,n))}
+    ?l=="Z"{
+      _a=net.skip(h,n)
+      ^Ok(k)
+    }
+    ?l=="R"{
+      how:=mem_be(b,0,4)
+      ?how==10{
+        /// the ways that it knows, one text after another
+        i:=4
+        knows:=false
+        @i<n and mem_be(b,i,1)!=0{
+          s:=ffi_str(b+i)
+          ?s=="SCRAM-SHA-256"{knows=true}
+          i=i+str_len(s)+1
+        }
+        ?knows==false{^Err("the server knows no way to prove a password that we do: SCRAM-SHA-256")}
+        first=scram.start("")
+        w=paper()
+        at=open(w,"p")
+        _a=put(w,"SCRAM-SHA-256",true)
+        x:=str_concat("n,,",get(first,0))
+        _a=num(w,str_len(x),4)
+        _a=put(w,x,false)
+        _a=shut(w,at)
+        ?post(w,fd)==false{^Err(lost_it(h))}
+      }:{?how==11 and len(first)==2{
+        a:=scram.answer(256,get(d.to,3),get(first,0),get(first,1),bytes(b+4,n-4))
+        ?get(a,0)!=""{^Err(get(a,0))}
+        want=get(a,2)
+        w=paper()
+        at=open(w,"p")
+        _a=put(w,get(a,1),false)
+        _a=shut(w,at)
+        ?post(w,fd)==false{^Err(lost_it(h))}
+        }:{?how==12{
+          /// it proves that it knows the password too
+          ?want=="" or scram.part(bytes(b+4,n-4),"v")!=want{^Err("the server does not know the password: it may be another one")}
+          want="done"
+          }:{
+            /// 0: it lets us in. When it began to prove who it is, it has to end
+            ?how!=0{^Err("the server asks for the password in a way that shows it to others: it has to be SCRAM-SHA-256")}
+            ?len(first)==2 and want!="done"{^Err("the server did not prove who it is")}
+      }}}
+    }
+    _a=net.skip(h,n)
+  }
+  ^Ok(k)
+}
+/// a value of a row as Lyn has it. A number that is not whole and has all its digits (numeric), a date and the rest come as text
+f/value(oid:I,s:S)>Json{
+  ?oid==16{^s=="t"}
+  ?oid==20 or oid==21 or oid==23 or oid==26 or oid==114 or oid==3802{^json_parse(s)}
+  ?oid==700 or oid==701{?str_contains("-0123456789",str_slice(s,0,1)) and s!="-Infinity"{^json_parse(s)}}
+  ^s
+}
+f/pg_ask(d:Db,k:I,q:S,values:L,inside:B)>Result[L,S]/io,net{
+  h:=g(k,32)
+  fd:=g(k,8)
+  _a:=net.within(h,g(d.h,16))
+  w:=paper()
+  at:=open(w,"P")
+  _a=put(w,"",true)
+  _a=put(w,q,true)
+  n:=len(values)
+  _a=num(w,n,2)
+  %v~values{
+    t:=kind(v)
+    /// int8, float8, bool. 0: the server sees what it has to be from where it is
+    _a=num(w,map_or(json_parse("{\"I\":20,\"F\":701,\"B\":16}"),t,0),4)
+  }
+  _a=shut(w,at)
+  at=open(w,"B")
+  _a=num(w,0,2)
+  _a=num(w,0,2)
+  _a=num(w,n,2)
+  %v~values{
+    ?kind(v)=="N"{_a=num(w,0-1,4)}:{
+      s:=text_of(v)
+      _a=num(w,str_len(s),4)
+      _a=put(w,s,false)
+    }
+  }
+  _a=num(w,0,2)
+  _a=shut(w,at)
+  at=open(w,"D")
+  _a=put(w,"P",false)
+  _a=num(w,0,1)
+  _a=shut(w,at)
+  at=open(w,"E")
+  _a=num(w,0,1)
+  _a=num(w,0,4)
+  _a=shut(w,at)
+  at=open(w,"S")
+  _a=shut(w,at)
+  bad:=""
+  ?post(w,fd)==false{bad=lost_it(h)}
+  names:=[]
+  oids:=[]
+  rows:=[]
+  @bad==""{
+    m:=next(h)
+    l:=get(m,0)
+    size:=get(m,1)
+    b:=net.at(h)
+    ?l==""{bad=lost_it(h)}
+    ?l=="T"{
+      i:=2
+      %_j~range(0,mem_be(b,0,2)){
+        s:=ffi_str(b+i)
+        names=push(names,s)
+        i=i+str_len(s)+1
+        oids=push(oids,mem_be(b,i+6,4))
+        i=i+18
+      }
+    }
+    ?l=="D"{
+      row:=map_new()
+      i:=2
+      %j~range(0,mem_be(b,0,2)){
+        x:=mem_be(b,i,4)
+        i=i+4
+        ?x==4294967295{row=map_set(row,get(names,j),json_parse("null"))}:{
+          row=map_set(row,get(names,j),value(get(oids,j),bytes(b+i,x)))
+          i=i+x
+        }
+      }
+      rows=push(rows,row)
+    }
+    ?l=="E"{
+      s:=pg_why(b,size)
+      _a=net.skip(h,size)
+      ^after(d,k,h,s,inside)
+    }
+    ?l=="G" or l=="H" or l=="W"{bad="copy goes in no question"}
+    ?l=="Z"{
+      /// I: nothing is begun
+      ?inside==false and mem_be(b,0,1)!=73{bad="a transaction goes in db.all"}:{
+        _a=net.skip(h,size)
+        ^Ok(rows)
+      }
+    }
+    ?bad==""{_a=net.skip(h,size)}
+  }
+  _a=hang_up(d,k,true)
+  ^Err(bad)
+}
+/// it said no to a question: the connection is good again after its Z
+f/after(d:Db,k:I,h:I,why:S,inside:B)>Result[L,S]/io{
+  @true{
+    m:=next(h)
+    ?get(m,0)==""{
+      _a:=hang_up(d,k,true)
+      ^Err(why)
+    }
+    s:=mem_be(net.at(h),0,1)
+    _a:=net.skip(h,get(m,1))
+    ?get(m,0)=="Z"{
+      ?inside==false and s!=73{_a=hang_up(d,k,true)}
+      ^Err(why)
+    }
+  }
+  ^Err(why)
+}

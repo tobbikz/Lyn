@@ -1,0 +1,126 @@
+// expect: create, read, update, delete: 0 wrong
+// expect: what is no note: 0 wrong
+// expect: many at once: 0 wrong
+// expect: after it starts again: 0 wrong
+// expect: not verified, no program: 0 wrong
+// limit: 60
+// #875: there was no small API with a database that refuses what a client says until it is verified. examples/api.lyn is one, and here it is a program apart that is
+// asked over HTTP. Without sqlite3 in this computer only the last line is looked at.
+m/t_api
+i/http
+i/net
+i/proc
+i/sys
+i/task
+
+f/is(name:S,got:S,want:S)>I/io{
+  ?got==want{^0}
+  print(str_join([name,": ",got,", and not ",want],""))
+  ^1
+}
+/// the api with that file > its process and its port
+f/start(file:S)>L[I]/io,fs{
+  o:=proc.start([sys.full("/proc/self/exe"),sys.join(root(),"examples/api.lyn"),file,"0"],[],1)
+  h:=net.reader(get(o,2),20000)
+  s:=net.line(h)
+  _a:=net.free(h)
+  ws:=str_split(s,":")
+  ^[get(o,0),sys.int_or(get(ws,len(ws)-1),0)]
+}
+f/root()>S/io{
+  me:=sys.full("/proc/self/exe")
+  ^str_slice(me,0,str_find(me,"/target/"))
+}
+f/ask(port:I,method:S,path:S,body:S)>S/io,fs,net{
+  #net.dial("127.0.0.1",port,5000){
+    Ok(fd)>{
+      r:=http.ask(fd,fd,method,"a",path,[],body,20000)
+      _a:=net.close(fd)
+      #r{Ok(p)>{^str_join([str_int(p.status)," ",p.body],"")} Err(e)>{^e}}
+    }
+    Err(e)>{^e}
+  }
+}
+f/crud(p:I)>I/io,fs,net{
+  bad:=is("nothing yet",ask(p,"GET","/notes",""),"200 []")
+  bad=bad+is("create",ask(p,"POST","/notes","{\"title\":\"milk\",\"text\":\"two\"}"),"201 {\"id\":1}")
+  /// what would do harm in a question, or in a page
+  bad=bad+is("create, with quotes",ask(p,"POST","/notes","{\"title\":\"a'; drop table notes; --\",\"text\":\"\\\" <b>\\n.quit\"}"),"201 {\"id\":2}")
+  bad=bad+is("read",ask(p,"GET","/notes/1",""),"200 {\"id\":1,\"title\":\"milk\",\"text\":\"two\"}")
+  bad=bad+is("read, with quotes",ask(p,"GET","/notes/2",""),"200 {\"id\":2,\"title\":\"a'; drop table notes; --\",\"text\":\"\\\" <b>\\n.quit\"}")
+  bad=bad+is("in order",ask(p,"GET","/notes?sort=title",""),"200 [{\"id\":2,\"title\":\"a'; drop table notes; --\"},{\"id\":1,\"title\":\"milk\"}]")
+  bad=bad+is("another order",ask(p,"GET","/notes?sort=title;drop%20table%20notes",""),"200 [{\"id\":1,\"title\":\"milk\"},{\"id\":2,\"title\":\"a'; drop table notes; --\"}]")
+  bad=bad+is("update",ask(p,"PUT","/notes/2","{\"title\":\"<i>\",\"text\":\"\"}"),"200 {\"id\":2,\"title\":\"<i>\",\"text\":\"\"}")
+  bad=bad+is("the page",ask(p,"GET","/",""),"200 <!doctype html><meta charset=utf-8><title>Notes</title><ul><li>milk</li><li>&lt;i&gt;</li></ul>")
+  bad=bad+is("delete",ask(p,"DELETE","/notes/1",""),"200 {\"id\":1}")
+  bad=bad+is("it is not there",ask(p,"GET","/notes/1",""),"404 {\"error\":\"there is no such note\"}")
+  bad=bad+is("delete it again",ask(p,"DELETE","/notes/1",""),"404 {\"error\":\"there is no such note\"}")
+  ^bad+is("update it",ask(p,"PUT","/notes/1","{\"title\":\"a\",\"text\":\"\"}"),"404 {\"error\":\"there is no such note\"}")
+}
+f/none(p:I)>I/io,fs,net{
+  bad:=0
+  %c~[["{\"title\":\"a\"","the body has to be JSON"],["","the body has to be JSON"],["{\"title\":\"a\"}","a note has a text in text"],["{\"title\":7,\"text\":\"\"}","a note has a text in title"],
+    ["{\"title\":\"\",\"text\":\"\"}","the title is empty"],["[1]","a note is {\\\"title\\\":\\\"..\\\",\\\"text\\\":\\\"..\\\"}"],["7","a note is {\\\"title\\\":\\\"..\\\",\\\"text\\\":\\\"..\\\"}"],["null","a note is {\\\"title\\\":\\\"..\\\",\\\"text\\\":\\\"..\\\"}"]]{
+    bad=bad+is(get(c,0),ask(p,"POST","/notes",get(c,0)),str_join(["400 {\"error\":\"",get(c,1),"\"}"],""))
+  }
+  %x~["x","-1","2%20or%201=1","99999999999999999999"]{bad=bad+is(x,ask(p,"GET",str_concat("/notes/",x),""),"404 {\"error\":\"there is no such note\"}")}
+  ^bad
+}
+/// 100 notes from 20 clients at the same time: each one is there, with a number of its own
+f/together(p:I)>I/io,fs,net{
+  bad:=0
+  #task.each(range(0,100),20,|i|ask(p,"POST","/notes",str_join(["{\"title\":\"n",str_int(i),"\",\"text\":\"\"}"],""))){
+    Ok(xs)>{%x~xs{?str_find(x,"201 {\"id\":")!=0{bad=bad+is("one of many",x,"201")}}}
+    Err(e)>{bad=bad+is("many",e,"")}
+  }
+  s:=ask(p,"GET","/","")
+  %i~range(0,100){?str_contains(s,str_join(["<li>n",str_int(i),"</li>"],""))==false{bad=bad+is("a note",str_int(i),"in the page")}}
+  ^bad
+}
+f/stop(pid:I)>I/io,ffi{
+  _a:=ffi_int(ffi_sym(0,"kill"),[pid,15])
+  ^proc.ended(pid)
+}
+/// the example, and the same with one verifier less
+f/checks(d:S)>I/io,fs{
+  text:=read_file(sys.join(root(),"examples/api.lyn"))
+  bad:=0
+  %c~[["","","ok"],["verify.one_sql([\"id\", \"title\"], serve.query(q, \"sort\"))","serve.query(q, \"sort\")","E340"],["verify.html_text(map_or(r, \"title\", \"\"))","map_or(r, \"title\", \"\")","E340"],
+    ["\"delete from notes where id=? returning id\", [id(q)]","\"delete from notes where id=\" + serve.part(q, \"id\"), []","E340"]]{
+    t:=text
+    ?get(c,0)!=""{t=str_replace(text,get(c,0),get(c,1))}
+    ?get(c,0)!="" and t==text{bad=bad+is("the example has",get(c,0),"it")}
+    file:=sys.join(d,"api.lyn")
+    write_file(file,t)
+    said:=get(proc.run([sys.full("/proc/self/exe"),"--check",file],[],"",20000),1)
+    ?str_contains(said,"E340")!=(get(c,2)=="E340") or str_contains(said,"check ok")!=(get(c,2)=="ok"){bad=bad+is(get(c,1),said,get(c,2))}
+  }
+  ^bad
+}
+f/say(what:S,n:I)>U/io{print(str_join([what,": ",str_int(n)," wrong"],""))}
+f/main()>U/io,fs,net{
+  d:=sys.own_tmp("lyn_test_api")
+  file:=sys.join(d,str_concat(str_int(sys.pid()),".db"))
+  a:=0
+  b:=0
+  c:=0
+  e:=0
+  ?get(proc.run(["sqlite3","--version"],[],"",9000),0)=="0"{
+    o:=start(file)
+    p:=get(o,1)
+    a=crud(p)
+    b=none(p)
+    c=together(p)
+    c=c+is("the end",str_int(stop(get(o,0))),"0")
+    /// what was written stays
+    o=start(file)
+    s:=ask(get(o,1),"GET","/notes/2","")
+    e=is("another time",s,"200 {\"id\":2,\"title\":\"<i>\",\"text\":\"\"}")+is("the end",str_int(stop(get(o,0))),"0")
+  }
+  say("create, read, update, delete",a)
+  say("what is no note",b)
+  say("many at once",c)
+  say("after it starts again",e)
+  say("not verified, no program",checks(d))
+  _r:=sys.remove_tree(d)
+}

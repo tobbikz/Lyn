@@ -73,6 +73,7 @@ f/chain(z:I,a:I,n:I)>I/io{
 /// as poll has it  40 how many  48 until when, -1 no limit  56 the block whose tasks it waits for  64 what the wait gives  72 1 it was cancelled  80 its block  88 the
 /// last block that it opened  96 1 it gave an Err  104 112 who is before and after it among those that wait  120 the next one of its block  128 1 more than its place in the heap, 0 it has no time limit  136 how it waits for files: 0 it does not, 1 epoll, 2 and more in the list for poll, one more each time that nothing came
 /// 144 the one before it in its block  152 1 nobody asks for what it gives (go): all that is its own is free when it ends
+/// 160 who waits after it for the same lock
 f/row(z:I,i:I)>I/io{^g(z,8)+i*192}
 f/new_row(z:I)>I/io,ffi{
   ?g(z,56)==0{
@@ -660,6 +661,48 @@ f/together(z:I,b:I,is:L[I])>Result[L,S]/io{
     _a=p(b,56,g(b,56)-1)
   }
   ^gave(z,i)
+}
+/// ---- something that only n tasks may have at once, as a connection to a database. The others wait, and get it in the order in which they came
+
+/// > the lock: 0 how many are left  8 the first who waits  16 the last one
+.f/lock(n:I)>I/io{
+  l:=ffi_mem(24)
+  _a:=mem_ints(l,0,n,0-1,0-1)
+  ^l
+}
+/// waits until one is left, and has it. false: the task was cancelled, and has none
+.f/take(l:I)>B/io{
+  z:=state()
+  ?is_cancelled(z){^false}
+  ?g(l,0)>0{
+    _a:=p(l,0,g(l,0)-1)
+    ^true
+  }
+  me:=g(z,48)
+  _a:=p(row(z,me),160,0-1)
+  ?g(l,8)<0{_a=p(l,8,me)}:{_a=p(row(z,g(l,16)),160,me)}
+  _a=p(l,16,me)
+  ?park(z,0,0,0-1,l)==1{^true}
+  /// cancelled: it goes out of the row of those who wait. When it is not there any more somebody gave it one at the same time, and that one is for the next
+  before:=0-1
+  i:=g(l,8)
+  @i>=0 and i!=me{
+    before=i
+    i=g(row(z,i),160)
+  }
+  ?i<0{_a=give(l)}:{
+    after:=g(row(z,me),160)
+    ?before<0{_a=p(l,8,after)}:{_a=p(row(z,before),160,after)}
+    ?after<0{_a=p(l,16,before)}
+  }
+  ^false
+}
+.f/give(l:I)>I/io{
+  i:=g(l,8)
+  ?i<0{^p(l,0,g(l,0)+1)}
+  z:=state()
+  _a:=p(l,8,g(row(z,i),160))
+  ^wake(z,i,1)
 }
 /// was this task cancelled?
 .f/cancelled()>B/io{^is_cancelled(state())}

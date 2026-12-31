@@ -458,6 +458,7 @@ number longer than 64 bits becomes a decimal one.
 goes in the place of its mark, and nothing in it is read as SQL. A value is `I`, `F`, `B`, `S` or `None`, that is NULL (`json_parse("null")` gives it too); anything
 else, and a number of values that is not the one of the marks, is an error. sqlite3 has no `B`: it gets 1 or 0. It may be several statements, and the marks go
 on from one to the next. PostgreSQL gets `int8`, `float8`, `bool` and `text`: write `$1::date` when it has to be another thing. `sql_eval` and `pg_eval` are for a question that the program wrote whole.
+A database that stays, and one that is written, is `std/db.lyn` ([DB.md](DB.md)).
 
 `std/proc.lyn` runs other programs without a shell: `proc.run(argv, env, input, ms)` gives how it
 ended and what it wrote, `run_quiet` leaves its errors out, `run_to` writes to a file, `run_here`
