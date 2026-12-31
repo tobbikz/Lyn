@@ -7615,7 +7615,15 @@ easy_in:
 	call	memcpy@PLT
 	movq	(%rsp), %rdi
 	call	free@PLT
-	movq	%rbx, %rax
+	movq	cmd_path(%rip), %rdi		/* a command, or what --aot makes: prune.S looks at this text and not at the file */
+	testq	%rdi, %rdi
+	je	1f
+	movq	cur_src_path(%rip), %rsi
+	call	mod_path
+	testl	%eax, %eax
+	jne	1f
+	movq	%rbx, pr_easy(%rip)
+1:	movq	%rbx, %rax
 	movl	$1, easy_on(%rip)
 	addq	$32, %rsp
 	popq	%rbx

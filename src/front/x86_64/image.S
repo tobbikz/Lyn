@@ -37,7 +37,9 @@ img_size: .skip	8
 img_new: .skip	8
 img_exe: .skip	4200
 img_out: .skip	8				/* --alone: what is being made */
+im_said: .skip	8				/* that, as it was asked for */
 img_name: .skip	4400
+im_room: .skip	8				/* img_take: there was no room for the arena */
 im_part1: .skip	8				/* it is --part */
 im_need: .skip	8				/* one bit for each of im_tools that the program needs */
 im_cwd:	.skip	4096				/* --aot: the folder we were in, and the stable names */
@@ -364,7 +366,7 @@ img_take:
 	call	mmap@PLT
 	movabsq	$AT, %rcx
 	cmpq	%rcx, %rax
-	jne	.Lit_shut
+	jne	.Lit_room
 	movq	%rax, %rdi
 	movq	8(%rbx), %rsi
 	movl	$3, %edx
@@ -394,6 +396,8 @@ img_take:
 	movq	%rax, img_at(%rip)
 	movl	$1, %eax
 	jmp	.Lit_ret
+.Lit_room:
+	movq	$1, im_room(%rip)
 .Lit_shut:
 	movl	%ebp, %edi
 	call	close@PLT
@@ -415,10 +419,14 @@ image_load:
 	subq	$8, %rsp
 	call	img_take
 	testl	%eax, %eax
-	leaq	im_torn(%rip), %rdi
-	je	al_die
+	je	2f
 	addq	$8, %rsp
 	ret
+2:	leaq	im_torn(%rip), %rdi
+	leaq	im_small(%rip), %rax
+	cmpq	$0, im_room(%rip)
+	cmovneq	%rax, %rdi
+	jmp	al_die
 1:
 	cmpq	$0, cmd_path(%rip)
 	je	load_pipeline
@@ -720,7 +728,13 @@ image_make:
 	movl	%r12d, gc_on(%rip)
 	movq	%rax, %r11
 	call	sp_fill
-	movq	$0, img_on(%rip)
+	cmpq	$0, img_out(%rip)
+	je	1f
+	movl	gc_on(%rip), %r12d
+	movl	$0, gc_on(%rip)
+	call	dbg_keep
+	movl	%r12d, gc_on(%rip)
+1:	movq	$0, img_on(%rip)
 	/* what the tokens were is not needed any more, and it is most of it: it stays in the file, nobody reads it */
 	movl	$1, %ebp
 	movabsq	$AT, %rax
@@ -1130,6 +1144,7 @@ image_alone:
 	movq	%rdi, %r12
 	movq	%rsi, %r13
 	movq	%rsi, img_out(%rip)
+	movq	%rsi, im_said(%rip)
 	leaq	cmd_text(%rip), %rdi		/* names of files that are kept may not be on the stack */
 	movq	%rdi, cmd_path(%rip)
 	movq	%r12, %rsi
@@ -1166,7 +1181,8 @@ image_alone:
 	xorl	%r9d, %r9d
 	xorl	%eax, %eax
 	call	execl@PLT
-2:	leaq	im_self(%rip), %rdi
+2:	movq	img_out(%rip), %r13		/* OUT from the folder where lyn was started: reading the program may have gone to another one */
+	leaq	im_self(%rip), %rdi
 	leaq	8(%rsp), %rsi
 	call	im_read
 	movq	%rax, (%rsp)
@@ -1259,7 +1275,7 @@ image_alone:
 	movq	stderr(%rip), %rdi
 	leaq	im_made(%rip), %rsi
 	movq	%r12, %rdx
-	movq	%r13, %rcx
+	movq	im_said(%rip), %rcx
 	xorl	%eax, %eax
 	call	al_fprintf
 63:	xorl	%edi, %edi
@@ -1673,6 +1689,7 @@ im_lynroot: .string	"LYN_ROOT"
 im_aotcwd: .string	"LYN_AOT_CWD"
 im_part: .string	"%s.part"
 im_torn: .string	"this program is not whole: its file was cut or changed"
+im_small: .string	"E508: out of memory: there is no room for the memory of this program (ulimit -v)"
 im_large: .string	"cannot make it as one file (step %d)"
 im_made: .string	"aot %s \342\206\222 %s (one file: its code and our runtime, no cc)\n"
 im_flag: .string	"--alone"

@@ -320,6 +320,7 @@ lyn cover [-a] app.lyn    # the lines that ran, and the ways of each branch that
 lyn stat [-n 5] app.lyn   # in the process, build, and the built file: wall, cpu, peak memory, disk, faults, network, and the size of that built file in bytes
 lyn stat app             # a program already made with --aot: the same columns, and the size of that file
 lyn answer [-t S] [-i FILE|-] A B [ARG...]   # runs both with the same arguments and input, and says the first different answer
+lyn ways [-t S] FILE|FOLDER...               # runs each program in every way that Lyn has, and says where the answer is not the same
 ```
 
 Each row of `lyn stat` has a `network` row under it: KB in, KB out (three decimals: 12 bytes are `0.012 KB`) and connections. A connection counts
@@ -347,6 +348,21 @@ A file that is not there is exit 2. `-i FILE` gives both the same standard input
 When neither ends: `neither ended in 1 s: there is no answer to compare`, exit 2. The outputs go to files and are compared byte by byte, and only
 when they differ read a line at a time: 78 MB a side take 21 MB, as 20 do. A 0 byte in a line is shown `\0`; when the only difference is a 0 against
 the text `\0`, the answer is `output differs at byte 2`.
+
+`lyn ways examples` runs each program five times: twice as always, with `LYN_OPT=0`, with `LYN_MEMO=0`, and as the file that `--aot` makes. It compares what each
+one writes, its errors and how it ends (#560). With the Lyn of before #560 it printed:
+
+```
+examples/conf.lyn: --aot: output differs at line 1: web 8080 | (nothing)
+examples/date.lyn: --aot: output differs at line 3: 2026-12-26 15:00:00 | (nothing)
+examples/debug_print.lyn: --aot: errors differs at line 1: debug_print.lyn:6: 1 + 2 = 3 | debug_print.lyn:6: ? = 3
+examples/schema.lyn: --aot: output differs at line 2: [$: "name" is missing] | (nothing)
+```
+
+and now `ways: 53 the same in every way, 0 different, 1 that --check refuses, 0 not the same twice, 0 that start themselves`. Exit 1 when one differs. Three things are not
+compared: the list of calls under an error, since a call written in the place of another one is not in it; how many calls there were before the recursion limit; and the folder
+of the program, that a file of `--aot` does not know. A program that does not answer the same twice (a clock, chance, a number of a process) is counted apart. So is one that starts
+`/proc/self/exe`: in a file of `--aot` that is the program itself, that would start another one, without an end. The programs really run: what they write in files, they write.
 
 `lyn qa` keeps the failures of each run in `$LYN_ROOT/target/qa-failed`, one real path a line, with `\` written `\\` and a new line `\n`
 (`LYN_QA_STATE=FILE` for another file). `--failed` runs only those, by any way to them: after `lyn qa tests`, `lyn qa --failed /abs/tests` finds them.

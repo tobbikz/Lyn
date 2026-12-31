@@ -1,0 +1,116 @@
+// expect: imports, in every way: 0 wrong
+// expect: what lyn ways says: 0 wrong
+// expect: the file of --aot: 0 wrong
+// expect: ours: 0 wrong
+// limit: 120
+// #560: nothing compared the ways that Lyn has to run a program. examples/date.lyn passed --check and ran, and its file of --aot ended with "module `sys` has no
+// member `int_or`": a function that only another module used was taken out, when the program was in the easy form or its import did not have a line alone.
+m/ways_one
+i/sys
+i/proc
+
+f/wrong(what:S,got:S,want:S)>I/io{
+  ?got==want{^0}
+  print(str_join([what,"gave",got,"and not",want]," "))
+  ^1
+}
+f/has(what:S,got:S,want:S)>I/io{
+  ?str_contains(got,want)==true{^0}
+  print(str_join([what,"gave",got,"without",want]," "))
+  ^1
+}
+f/total(same:I,bad:I,no:I,varies:I,again:I)>S{
+  ^str_join(["ways: ",str_int(same)," the same in every way, ",str_int(bad)," different, ",str_int(no)," that --check refuses, ",str_int(varies)," not the same twice, ",str_int(again)," that start themselves\n"],"")
+}
+f/imports(me:S,d:S)>I/io,fs{
+  /// uses takes a function of sys that the program does not name. hash is a name of ours too, and this one imports sys. two has two functions in a line
+  w:=write_file(sys.join(d,"uses.lyn"),"m/uses\ni/sys\n.f/f()>S{^sys.join(\"a\",str_int(sys.int_or(\"7\",1)))}\n")
+  w=write_file(sys.join(d,"hash.lyn"),"m/hash\ni/sys\n.f/f()>S{^sys.join(\"h\",str_int(sys.int_or(\"8\",1)))}\n")
+  w=write_file(sys.join(d,"two.lyn"),"m/two\n.f/x()>I{^1} .f/g()>I{^41}\n")
+  w=write_file(sys.join(d,"easy_one.lyn"),"module easy_one\n\nfn text() -> Str {\n    return \"easy\"\n}\n")
+  main:="f/main()>U/io{print(uses.f())}\n"
+  easy:="fn main() {\n    print(uses.f())\n}\n"
+  n:=0
+  %t~[str_concat("m/v\ni/uses\n",main),str_concat("m/v i/uses\n",main),str_concat("m/v\n  i/uses\n",main),str_concat("m/v\n\ti/uses\n",main),
+    str_concat("m/v\ni/uses ",main),str_concat("m/v\ni/uses // it is\n",main),str_concat("m/v f/z()>I{^1} i/uses\n",main),
+    "m/v\r\ni/uses\r\nf/main()>U/io{print(uses.f())}\r\n",str_concat("// a comment first\nm/v\ni/uses\n",main),
+    "m/v\ni/uses\ni/sys\nf/main()>U/io{print(sys.join(uses.f(),\"b\"))}\n","m/v\ni/sys\ni/uses\nf/main()>U/io{print(sys.join(uses.f(),\"b\"))}\n",
+    "m/v\ni/sys\ni/hash\nf/main()>U/io{print(sys.join(hash.f(),\"b\"))}\n","m/v\ni/hash\ni/sys\nf/main()>U/io{print(sys.join(hash.f(),\"b\"))}\n",
+    "m/v\ni/two\nf/main()>U/io{print(two.g())}\n",
+    str_concat("module v\n\nimport uses\n\n",easy),str_concat("module v\n  import uses\n\n",easy),str_concat("module v\nimport uses // it is\n",easy),
+    "module v\nimport uses, sys\nfn main() {\n    print(sys.join(uses.f(), \"b\"))\n}\n","module v\nimport sys\nimport uses\nfn main() {\n    print(sys.join(uses.f(), \"b\"))\n}\n",
+    "module v\nimport sys\nfn main() {\n    print(sys.int_or(\"9\", 1))\n}\n"]{
+    w=write_file(sys.join(d,str_join(["v",str_int(n),".lyn"],"")),t)
+    n=n+1
+  }
+  got:=proc.run([me,"ways",d],[],"",100000)
+  bad:=wrong("the folder of imports",get(got,1),total(n,0,0,0,0))
+  ^bad+wrong("how it ended",get(got,0),"0")
+}
+f/says(me:S,d:S)>I/io,fs{
+  w:=write_file(sys.join(d,"a.lyn"),"m/a\nf/main()>U/io{print(1) print(env_get(\"LYN_OPT\"))}\n")
+  w=write_file(sys.join(d,"b.lyn"),"m/b\ni/sys\nf/main()>U/io{print(sys.pid())}\n")
+  w=write_file(sys.join(d,"c.lyn"),"m/c\nf/main()>U/io{print(1+\"a\")}\n")
+  w=write_file(sys.join(d,"e.lyn"),"m/e\nf/f(n:I)>I{^10/n}\nf/main()>U/io{print(f(5)) print(f(0))}\n")
+  w=write_file(sys.join(d,"f.lyn"),"m/f\nf/f(n:I)>I{^1+f(n+1)}\nf/main()>U/io{print(f(0))}\n")
+  w=write_file(sys.join(d,"g.lyn"),"m/g\ni/g2\nf/main()>U/io{print(g2.f())}\n")
+  w=write_file(sys.join(d,"g2.lyn"),"m/g2\n.f/f()>S{^\"/proc/self/exe\"}\n")
+  got:=proc.run([me,"ways",d],[],"",100000)
+  said:=str_replace(get(got,1),str_concat(d,"/"),"")
+  bad:=has("a way that differs",said,"a.lyn: LYN_OPT=0: output differs at line 2: (nothing) | 0\n")
+  bad=bad+has("chance",said,"not compared: b.lyn does not answer the same twice")
+  bad=bad+has("one that starts itself",said,"not compared with --aot: g.lyn starts itself\n")
+  bad=bad+has("the sum",said,total(2,1,1,1,1))
+  bad=bad+wrong("how it ended",get(got,0),"1")
+  got=proc.run([me,"ways",sys.join(d,"g2.lyn")],[],"",20000)
+  bad=bad+has("one without main",get(got,1),"has no main")
+  got=proc.run([me,"ways",sys.join(d,"nobody.lyn")],[],"",20000)
+  ^bad+has("one that is not there",get(got,1),"nobody.lyn")
+}
+f/made(me:S,d:S)>I/io,fs{
+  in_:=sys.join(d,"in")
+  out:=sys.join(d,"out")
+  k:=sys.mkdirs(in_)
+  k=sys.mkdirs(out)
+  src:=sys.join(in_,"p.lyn")
+  w:=write_file(src,"m/p\nf/main()>U/io{\n  print(dbg(1+2))\n}\n")
+  /// the name after -o is of the folder where one is, and not of that of the program
+  got:=proc.run(["sh","-c",str_join(["cd '",out,"' && '",me,"' --aot '",src,"' -o app && ls . '",in_,"'"],"")],[],"",30000)
+  bad:=has("a relative -o",get(got,1),"app\n")
+  bad=bad+wrong("where it is",str_int(get(sys.look(sys.join(out,"app"),true),0)),"1")
+  bad=bad+wrong("not beside the program",str_int(get(sys.look(sys.join(in_,"app"),true),0)),"0")
+  /// another file with that name, where it runs, is not that program
+  w=write_file(sys.join(out,"p.lyn"),"m/p\nf/main()>U/io{\n  print(dbg(9*9))\n}\n")
+  got=proc.run(["sh","-c",str_join(["cd '",out,"' && ./app"],"")],[],"",30000)
+  bad=bad+wrong("dbg",get(got,1),"p.lyn:3: 1+2 = 3\n3\n")
+  ?sys.windows()==false{
+    got=proc.run(["sh","-c",str_join(["ulimit -v 6000000; '",out,"/app'"],"")],[],"",30000)
+    bad=bad+has("without room",get(got,1),"E508: out of memory")
+  }
+  /// code in the line of an import uses it
+  w=write_file(sys.join(in_,"q.lyn"),"m/q\ni/sys f/main()>U/io{print(sys.join(\"a\",\"b\"))}\n")
+  got=proc.run([me,"--check",sys.join(in_,"q.lyn")],[],"",30000)
+  ^bad+wrong("code after an import",get(got,0),"0")
+}
+/// what each family of functions gives is the same in every way (#515, #516): derivatives, qubits, tensors, texts, JSON
+f/ours(me:S,d:S,root:S)>I/io,fs{
+  w:=write_file(sys.join(d,"kits.lyn"),str_join(["m/kits\nf/main()>U/io,xc{\n  random_seed(7)\n  print(grad(|x|x*x*x+2.0*x,3.0))\n  print(jvp(|x|x*x,3.0,2.0))\n",
+    "  print([qalloc(),qalloc(),x(0),cx(0,1),measure(0),measure(1)])\n  print([h(0),list_sum(measure_shots(0,1000))])\n",
+    "  print(json_stringify(json_parse(\"{\\\"a\\\":[1,2.5,null]}\")))\n  print(list_sum(list_map(range(0,100),|x|x*x)))\n}\n"],""))
+  got:=proc.run([me,"ways",sys.join(d,"kits.lyn"),sys.join(root,"examples")],[],"",100000)
+  bad:=has("examples",get(got,1)," the same in every way, 0 different, ")
+  bad=bad+has("examples",get(got,1)," 0 not the same twice, 0 that start themselves")
+  ^bad+wrong("how it ended",get(got,0),"0")
+}
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  root:=env_get("LYN_ROOT")
+  ?root==""{root=str_slice(me,0,str_find(me,"/target/"))}
+  d:=sys.join(sys.own_tmp("ways_test"),str_int(sys.pid()))
+  %x~["one","two","three","four"]{k:=sys.mkdirs(sys.join(d,x))}
+  print(str_join(["imports, in every way:",str_int(imports(me,sys.join(d,"one"))),"wrong"]," "))
+  print(str_join(["what lyn ways says:",str_int(says(me,sys.join(d,"two"))),"wrong"]," "))
+  print(str_join(["the file of --aot:",str_int(made(me,sys.join(d,"three"))),"wrong"]," "))
+  print(str_join(["ours:",str_int(ours(me,sys.join(d,"four"),root)),"wrong"]," "))
+  gone:=sys.remove_tree(d)
+}

@@ -75,6 +75,7 @@ m/examples
     "unpack\tlyn unpack -C unpacked a.tar",
     "vaccine\tlyn vaccine fail.lyn vac.lyn",
     "vote\tlyn vote hello.lyn",
+    "ways\tlyn ways hello.lyn",
     "wc\tlyn wc -l a.txt",
     "which\tlyn which ls",
     "words\tlyn words --list hello.lyn"
