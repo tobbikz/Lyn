@@ -151,7 +151,7 @@ f/cancels()>I/io{
   /// one that did not begin does nothing. Who begins first is another one with LYN_TASKS
   ran:=ffi_mem(8)
   r=task.all([||Err("bad first"),||up(ran)])
-  ?env_get("LYN_TASKS")==""{bad=bad+is("before it began",str_concat(say(r),str_int(at(ran))),"err bad first0")}
+  ?env_get("LYN_TASKS")=="" and env_get("LYN_REPLAY")==""{bad=bad+is("before it began",str_concat(say(r),str_int(at(ran))),"err bad first0")}
   /// one that only counts asks by itself
   r=task.all([||{
     @task.cancelled()==false{_a:=task.rest()}

@@ -9,6 +9,7 @@ m/task
 
 f/g(p:I,o:I)>I/io{^ffi_get(p,o,8)}
 f/p(p:I,o:I,v:I)>I/io{^ffi_put(p,o,8,v)}
+f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
 f/ci(n:S,a:L)>I/io,ffi{^ffi_int(ffi_sym(0,n),a)}
 
 /// what is kept, of 8 bytes each: 0 is it made  8 the rows  16 room for so many  24 tasks that did not end  32 the first that is ready  40 the last one  48 who runs, 0 the
@@ -16,6 +17,8 @@ f/ci(n:S,a:L)>I/io,ffi{^ffi_int(ffi_sym(0,n),a)}
 /// 112 those that have a time limit, a heap of 16 bytes each: when, and its row  120 how many  128 room
 /// 136 the epoll of the system, -1 there is none  144 the process that made it  152 for each file, 1 more than the row that epoll wakes for it  160 room for so many
 /// 168 memory for what epoll says  176 how many are in it
+/// 192 a function, kept, that the main stack has to run in a process of its own (apart)  200 that process
+/// 4080 1 the clock is the one of LYN_REPLAY=N  4088 that clock, in ms (stack.S)
 /// 184 1 this is Windows, where a write of a connection may wait whatever we say
 /// 96 LYN_TASKS=N: with it who goes on is not the first that is ready, but one that N decides
 f/state()>I/io{
@@ -25,6 +28,9 @@ f/state()>I/io{
     _a=mem_ints(z,48,0,0,0-1,0,0,0)
     _a=chain(z,1,16)
     _a=p(z,96,seed(env_get("LYN_TASKS")))
+    /// this looks at LYN_REPLAY, that gives the order too
+    _a=now_ms()*0
+    ?g(z,4080)==1{_a=p(z,96,seed(env_get("LYN_REPLAY")))}
     _a=mem_ints(z,112,ffi_mem(1024),0,64,0-1,0)
     _a=mem_ints(z,152,0,0,ffi_mem(3072))
     m:=ffi_mem(400)
@@ -44,6 +50,8 @@ f/seed(s:S)>I{
     n=n*10+d
     n=n-n/1000003*1000003
   }
+  /// small numbers one after another give orders that have nothing to do with each other
+  ?n>0{%_i~range(0,3){n=n*48271-n*48271/2147483647*2147483647}}
   ^n
 }
 /// the first that is ready goes to the end, some times
@@ -73,7 +81,7 @@ f/chain(z:I,a:I,n:I)>I/io{
 /// as poll has it  40 how many  48 until when, -1 no limit  56 the block whose tasks it waits for  64 what the wait gives  72 1 it was cancelled  80 its block  88 the
 /// last block that it opened  96 1 it gave an Err  104 112 who is before and after it among those that wait  120 the next one of its block  128 1 more than its place in the heap, 0 it has no time limit  136 how it waits for files: 0 it does not, 1 epoll, 2 and more in the list for poll, one more each time that nothing came
 /// 144 the one before it in its block  152 1 nobody asks for what it gives (go): all that is its own is free when it ends
-/// 160 who waits after it for the same lock
+/// 160 who waits after it in the same line  168 the value that it brings to a channel, or that a channel gives it, kept  176 what for it was taken out of that line
 f/row(z:I,i:I)>I/io{^g(z,8)+i*192}
 f/new_row(z:I)>I/io,ffi{
   ?g(z,56)==0{
@@ -271,12 +279,19 @@ f/look(z:I,wait:B)>I/io{
   ?g(z,64)>=0{_a=listed(z,wait,first)}:{
     ms:=0
     ?wait==true{ms=until(first)}
-    ?g(z,176)>0{_a=heard(z,ms)}:{?ms>0{_a=ci("poll",[0,0,ms])}}
+    got:=0
+    ?g(z,176)>0{got=heard(z,ms)}:{?ms>0 and g(z,4080)!=1{_a=ci("poll",[0,0,ms])}}
+    ?wait and got==0 and first>=0{_a=later(z,first)}
   }
   ?g(z,120)>0{
     now:=now_ms()
     @g(z,120)>0 and g(g(z,112),0)<=now{_a=wake(z,g(g(z,112),8),0)}
   }
+  ^0
+}
+/// all of them wait, and nothing came until then: a clock that is ours goes on to there, and not before
+f/later(z:I,t:I)>I/io{
+  ?g(z,4080)==1 and g(z,4088)<t{^p(z,4088,t)}
   ^0
 }
 /// how many ms are left until then, as poll wants them. -1 there is no limit
@@ -319,6 +334,7 @@ f/listed(z:I,wait:B,first:I)>I/io{
   ms:=0
   ?wait==true{ms=until(first)}
   got:=ci("poll",[m,n,ms])
+  ?wait and got==0 and first>=0{_a=later(z,first)}
   now:=0-1
   ?first>=0{now=now_ms()}
   ?got<=0 and (first<0 or now<first) and wait==true{^0}
@@ -377,6 +393,10 @@ f/hub(z:I)>I/io{
       /// it began
       ?g(r,64)==0-3{_a=p(r,64,0)}
       left:=stack_go(g(r,0))
+      @left==1 and g(z,192)!=0{
+        _a=p(z,200,born(z,keep_get(g(z,192))))
+        left=stack_go(g(r,0))
+      }
       _a=p(z,48,0)
       ?left==0{_a=over(z,i)}
     }
@@ -662,9 +682,45 @@ f/together(z:I,b:I,is:L[I])>Result[L,S]/io{
   }
   ^gave(z,i)
 }
+/// ---- lines of tasks that wait: q is two numbers in memory, the first one and the last one, -1 there is nobody
+
+/// waits there until somebody wakes it > what for (next_of), or 0: the task was cancelled, and is not there any more
+f/in_line(z:I,q:I)>I/io{
+  me:=g(z,48)
+  _a:=p(row(z,me),160,0-1)
+  _a=p(row(z,me),176,0)
+  ?g(q,0)<0{_a=p(q,0,me)}:{_a=p(row(z,g(q,8)),160,me)}
+  _a=p(q,8,me)
+  k:=park(z,0,0,0-1,q)
+  ?k>0{^k}
+  before:=0-1
+  i:=g(q,0)
+  @i>=0 and i!=me{
+    before=i
+    i=g(row(z,i),160)
+  }
+  /// cancelled, and at the same time somebody took it out to wake it: that counts
+  ?i<0{^g(row(z,me),176)}
+  after:=g(row(z,me),160)
+  ?before<0{_a=p(q,0,after)}:{_a=p(row(z,before),160,after)}
+  ?after<0{_a=p(q,8,before)}
+  ^0
+}
+/// the first of the line, that is not there any more, or -1
+f/next_of(z:I,q:I)>I/io{
+  i:=g(q,0)
+  ?i>=0{_a:=p(q,0,g(row(z,i),160))}
+  ^i
+}
+
+f/let_go(z:I,i:I,what:I)>I/io{
+  _a:=p(row(z,i),176,what)
+  ^wake(z,i,what)
+}
+
 /// ---- something that only n tasks may have at once, as a connection to a database. The others wait, and get it in the order in which they came
 
-/// > the lock: 0 how many are left  8 the first who waits  16 the last one
+/// > the lock: 0 how many are left  8 16 who waits
 .f/lock(n:I)>I/io{
   l:=ffi_mem(24)
   _a:=mem_ints(l,0,n,0-1,0-1)
@@ -678,31 +734,318 @@ f/together(z:I,b:I,is:L[I])>Result[L,S]/io{
     _a:=p(l,0,g(l,0)-1)
     ^true
   }
-  me:=g(z,48)
-  _a:=p(row(z,me),160,0-1)
-  ?g(l,8)<0{_a=p(l,8,me)}:{_a=p(row(z,g(l,16)),160,me)}
-  _a=p(l,16,me)
-  ?park(z,0,0,0-1,l)==1{^true}
-  /// cancelled: it goes out of the row of those who wait. When it is not there any more somebody gave it one at the same time, and that one is for the next
-  before:=0-1
-  i:=g(l,8)
-  @i>=0 and i!=me{
-    before=i
-    i=g(row(z,i),160)
+  ?in_line(z,l+8)==0{^false}
+  /// cancelled when it had it already: it is for the next one
+  ?is_cancelled(z){
+    _a:=give(l)
+    ^false
   }
-  ?i<0{_a=give(l)}:{
-    after:=g(row(z,me),160)
-    ?before<0{_a=p(l,8,after)}:{_a=p(row(z,before),160,after)}
-    ?after<0{_a=p(l,16,before)}
-  }
-  ^false
+  ^true
 }
 .f/give(l:I)>I/io{
-  i:=g(l,8)
-  ?i<0{^p(l,0,g(l,0)+1)}
   z:=state()
-  _a:=p(l,8,g(row(z,i),160))
-  ^wake(z,i,1)
+  i:=next_of(z,l+8)
+  ?i<0{^p(l,0,g(l,0)+1)}
+  ^let_go(z,i,1)
+}
+
+/// ---- channels: values that go from some tasks to others, in their order. There is room for `most` of them, and then who sends waits
+
+/// > the channel: 0 how many it has  8 where the first is  16 room  24 1 it is closed  32 40 who waits to send  48 56 who waits for a value  64 the values, kept
+.f/channel(most:I)>I/io{
+  assert(most>0)
+  c:=ffi_mem(64+most*8)
+  ^mem_ints(c,0,0,0,most,0,0-1,0-1)*0+mem_ints(c,48,0-1,0-1)*0+c
+}
+/// waits while it is full. false: it is closed, or the task was cancelled, and nobody will get v
+.f/send(c:I,v:Json)>B/io{
+  z:=state()
+  ?g(c,24)==1 or is_cancelled(z){^false}
+  k:=keep_new(v)
+  i:=next_of(z,c+48)
+  ?i>=0{
+    _a:=p(row(z,i),168,k)
+    _a=let_go(z,i,1)
+    ^true
+  }
+  n:=g(c,0)
+  most:=g(c,16)
+  ?n<most{
+    at:=g(c,8)+n
+    _a:=p(c+64,(at-at/most*most)*8,k)
+    _a=p(c,0,n+1)
+    ^true
+  }
+  _a:=p(row(z,g(z,48)),168,k)
+  ?in_line(z,c+32)==1{^true}
+  _a=keep_free(k)
+  ^false
+}
+/// the next value. None: it is closed and has no more, or the task was cancelled
+.f/receive(c:I)>Option[Json]/io{
+  z:=state()
+  ?is_cancelled(z){^None}
+  n:=g(c,0)
+  k:=0
+  ?n>0{
+    at:=g(c,8)
+    most:=g(c,16)
+    k=g(c+64,at*8)
+    _a:=p(c,8,at+1-(at+1)/most*most)
+    /// there is room for the one of the first who waits
+    i:=next_of(z,c+32)
+    ?i>=0{
+      _a=p(c+64,at*8,g(row(z,i),168))
+      _a=let_go(z,i,1)
+    }:{_a=p(c,0,n-1)}
+  }:{
+    ?g(c,24)==1{^None}
+    ?in_line(z,c+48)!=1{^None}
+    k=g(row(z,g(z,48)),168)
+  }
+  v:=keep_get(k)
+  _a:=keep_free(k)
+  ^Some(v)
+}
+/// nobody sends any more. Who waits to send hears false, and who waits for a value None. The values that it has are still there to receive
+.f/close(c:I)>I/io{
+  z:=state()
+  _a:=p(c,24,1)
+  %q~[c+32,c+48]{
+    i:=next_of(z,q)
+    @i>=0{
+      _a=let_go(z,i,2)
+      i=next_of(z,q)
+    }
+  }
+  ^0
+}
+/// its memory, when no task has it any more
+.f/channel_free(c:I)>I/io{
+  _a:=close(c)
+  %_i~range(0,g(c,0)){_v:=receive(c)}
+  ^ffi_free(c)
+}
+
+/// ---- more than one core: processes that begin as copies of this one
+
+/// how many cores this program may use
+.f/cpus()>I/io{
+  n:=ci("sysconf",[84])
+  ?n<1{^1}
+  ^n
+}
+/// f(x) for each x of xs, in `most` processes at once, 0 one for each core. What each one gave, in the order of xs, or the first failure of that order, as all
+/// does. f begins with a copy of all that the program has, and what it changes stays there. What it gives is copied, so it has to be made of I, F, B, S, None, lists
+/// and maps. A mistake of the program in one of them is an Err here. In Windows, where no process begins as a copy, they go one after another
+.f/map(xs:L,most:I,f:Fn)>Result[L,S]/io{
+  n:=len(xs)
+  z:=state()
+  ?most<1{most=cpus()}
+  ?most>n{most=n}
+  ?n==0{^Ok([])}
+  ?g(z,184)==1{
+    out:=[]
+    %x~xs{#told(f(x)){Ok(v)>{out=push(out,v)} Err(e)>{^Err(e)}}}
+    ^Ok(out)
+  }
+  /// the jobs are numbers in a pipe, some places of xs each, and who is free takes the next one: 8 bytes are never cut in two
+  size:=n/(most*16)+1
+  jobs:=pipe()
+  ?get(jobs,0)<0{^Err("there are no more files for another process")}
+  m:=ffi_mem(8)
+  at:=0
+  @at<n{
+    _a:=ffi_put(m,0,8,at)
+    _a=ci("write",[get(jobs,1),m,8])
+    at=at+size
+  }
+  _a:=ffi_free(m)
+  _a=ci("close",[get(jobs,1)])
+  where_:=ffi_mem(n*8)
+  %i~range(0,n){_a=p(where_,i*8,0)}
+  /// each one is there before any task waits
+  kids:=[]
+  why:=""
+  %_i~range(0,most){
+    o:=pipe()
+    ?get(o,0)<0{why="there are no more files for another process"}:{
+      pid:=apart(z,||work(xs,f,size,get(jobs,0),get(o,1)))
+      _a=ci("close",[get(o,1)])
+      ?pid<0{
+        why="there is no room for another process"
+        _a=ci("close",[get(o,0)])
+      }:{kids=push(kids,[pid,get(o,0)])}
+    }
+  }
+  _a=ci("close",[get(jobs,0)])
+  ends:=[]
+  #each(kids,most,|k|{
+    ?why!=""{_b:=ci("kill",[get(k,0),9])}
+    ^Ok(listen(get(k,0),get(k,1),where_))
+  }){Ok(v)>{ends=v} Err(e)>{why=e}}
+  out:=[]
+  bad:=0-1
+  %e~ends{?get(e,1)!=0 and why==""{
+    why=str_join(["a mistake of the program in a process of task.map: it ended with ",str_int(get(e,1))],"")
+    ?get(e,1)<0{why="cancelled"}
+  }}
+  i:=0
+  @i<n and bad<0{
+    t:=g(where_,i*8)
+    ?t==0{
+      /// nobody did it: somebody failed before
+      i=i+1
+    }:{
+      ?ffi_get(t,0,1)==33{bad=i}:{
+        ?why==""{out=push(out,json_parse(ffi_str(t+1)))}
+        i=i+1
+      }
+    }
+  }
+  ?bad>=0{why=json_parse(ffi_str(g(where_,bad*8)+1))}
+  ?why=="" and len(out)!=n{why="a process of task.map did not end its work"}
+  %e~ends{_a=ffi_free(get(e,0))}
+  _a=ffi_free(where_)
+  ?why!=""{^Err(why)}
+  ^Ok(out)
+}
+/// runs each function in a process of its own, as many at once as there are cores: all, for work that only counts
+.f/cores(fs:L)>Result[L,S]/io{^map(fs,0,|f|f())}
+f/pipe()>L[I]/io{
+  t:=ffi_mem(8)
+  /// 524288: the programs that we start do not get it
+  r:=ci("pipe2",[t,524288])
+  out:=[0-1,0-1]
+  ?r==0{out=[ffi_get(t,0,4),ffi_get(t,4,4)]}
+  _a:=ffi_free(t)
+  ^out
+}
+/// f in a process of its own, that ends when f does > the process. It begins on the main stack, so that f may have tasks too
+f/apart(z:I,f:Fn)>I/io{
+  ?g(z,48)==0{^born(z,f)}
+  k:=keep_new(f)
+  _a:=p(z,192,k)
+  _a=stack_go(0)
+  _a=p(z,192,0)
+  _a=keep_free(k)
+  ^g(z,200)
+}
+f/born(z:I,f:Fn)>I/io{
+  /// what is written and not gone yet would go twice
+  _a:=ci("fflush",[0])
+  me:=ci("getpid",[])
+  pid:=ci("fork",[])
+  ?pid!=0{^pid}
+  _a=ci("prctl",[1,9])
+  ?ci("getppid",[])!=me{_a=ci("_exit",[1])}
+  /// the tasks of who made it are not of this one
+  _a=mem_ints(z,24,0,0-1,0-1,0)
+  _a=mem_ints(z,64,0-1)
+  _a=p(z,88,0)
+  _a=p(z,120,0)
+  _a=p(z,144,0)
+  _a=p(z,176,0)
+  _a=p(z,192,0)
+  _a=mem_ints(row(z,0),56,0,0,0,0,0)
+  _a=p(row(z,0),128,0)
+  _r:=f()
+  _a=ci("fflush",[0])
+  _a=ci("_exit",[0])
+  ^0
+}
+/// what each process does: takes jobs until there are no more, and writes a line for each x: its place, a blank or a ! for an Err, and the value
+f/work(xs:L,f:Fn,size:I,jobs:I,out:I)>I/io{
+  m:=ffi_mem(8)
+  n:=len(xs)
+  stop:=false
+  @ci("read",[jobs,m,8])==8{?stop==false{
+    from:=ffi_get(m,0,8)
+    text:=[]
+    i:=from
+    @i<from+size and i<n and stop==false{
+      #told(f(get(xs,i))){
+        Ok(v)>{text=push(push(push(push(text,str_int(i))," "),packed(v)),"\n")}
+        Err(e)>{
+          text=push(push(push(push(text,str_int(i)),"!"),json_stringify(e)),"\n")
+          stop=true
+        }
+      }
+      i=i+1
+    }
+    s:=str_join(text,"")
+    b:=c("strdup",[s])
+    at:=0
+    size2:=str_len(s)
+    @at<size2{
+      k:=ci("write",[out,b+at,size2-at])
+      ?k<=0{_a:=ci("_exit",[1])}
+      at=at+k
+    }
+    _a:=ffi_free(b)
+  }}
+  ^0
+}
+/// as JSON, but a F that is whole keeps its .0, or it would come back as an I
+f/packed(v:Json)>S{
+  t:=json_stringify(v)
+  a:=str_slice(t,0,1)
+  ?a=="["{
+    out:=[]
+    %x~v{out=push(out,packed(x))}
+    ^str_join(["[",str_join(out,","),"]"],"")
+  }
+  ?a=="{"{
+    out:=[]
+    %k~keys(v){out=push(out,str_join([json_stringify(k),packed(map_or(v,k,None))],":"))}
+    ^str_join(["{",str_join(out,","),"}"],"")
+  }
+  ?str_contains("-0123456789",a)==false or str_contains(t,".") or str_contains(t,"e"){^t}
+  ?json_stringify((v-v+1)/2)=="0"{^t}
+  ^str_concat(t,".0")
+}
+/// all that a process says > [the memory of it, how it ended: -1 this task was cancelled]. The address of each line goes to its place in where_, from its blank or ! on
+f/listen(pid:I,fd:I,where_:I)>L[I]/io{
+  room:=65536
+  m:=ffi_mem(room+1)
+  n:=0
+  k:=1
+  t:=ffi_mem(8)
+  @k>0{
+    _a:=ffi_put(t,0,8,fd+4294967296)
+    ?wait(t,1,0-1)<=0{k=0-1}:{
+      ?room-n<32768{
+        room=room*2
+        m=again(m,room+1)
+      }
+      k=ci("read",[fd,m+n,room-n])
+      ?k>0{n=n+k}
+    }
+  }
+  _a:=ci("close",[fd])
+  ?k<0{_a=ci("kill",[pid,9])}
+  _a=ci("waitpid",[pid,t,0])
+  how:=ffi_get(t,0,4)
+  ?how>255{how=how/256}
+  ?k<0{how=0-1}
+  _a=ffi_free(t)
+  at:=0
+  @at<n{
+    end:=c("memchr",[m+at,10,n-at])
+    ?end==0{at=n}:{
+      _a=ffi_put(end,0,1,0)
+      i:=0
+      d:=ffi_get(m,at,1)
+      @d>=48{
+        i=i*10+d-48
+        at=at+1
+        d=ffi_get(m,at,1)
+      }
+      _a=p(where_,i*8,m+at)
+      at=end-m+1
+    }
+  }
+  ^[m,how]
 }
 /// was this task cancelled?
 .f/cancelled()>B/io{^is_cancelled(state())}
@@ -719,7 +1062,11 @@ f/together(z:I,b:I,is:L[I])>Result[L,S]/io{
 /// none in time, -1 it went wrong or this task was cancelled. With tasks, the others go on meanwhile. All that waits is here
 .f/wait(m:I,n:I,ms:I)>I/io{
   z:=state()
-  ?ms==0 or alone(z){^ci("poll",[m,n,ms])}
+  ?ms==0 or alone(z){
+    got:=ci("poll",[m,n,ms])
+    ?got==0 and ms>0{_a:=later(z,now_ms()+ms)}
+    ^got
+  }
   k:=0-1
   ?is_cancelled(z)==false{k=park(z,m,n,ms,0)}
   ?k<0{_a:=errno(125)}

@@ -313,7 +313,7 @@ f/marked(dir:S)>I/io,fs{
   }
   ^bad
 }
-/// lyn tests/dogfood/db.lyn speed: how long 2000 questions take, one after another
+/// lyn tests/dogfood/databases.lyn speed: how long 2000 questions take, one after another
 f/speed(d:Db,q:V[S,sql])>I/io,net{
   t:=now_ms()
   %i~range(0,2000){?ask(d,q,[i])!=str_join(["[{\"a\":",str_int(i),"}]"],""){print("wrong")}}

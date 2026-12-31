@@ -4,6 +4,9 @@
  *   stack_go(h) > I      the main stack goes to h, and comes back when h does stack_go(0) or f ends: 1 it stopped, 0 it ended
  *   stack_gave(h)        what f gave
  *   stack_free(h) > I    h ended, or never began: its memory is for the next one
+ *   keep_new(v) > I      a number for a value of any type, that lives until keep_free: what several tasks hold together (the channels of std/task.lyn)
+ *   keep_get(k)          that value
+ *   keep_free(k) > I
  *   stack_room(f) > I    4096 bytes for who decides, the same ones each time. From then on sleep_ms(n) of a program that has tasks is f(n)
  *
  * A stack that waits has on it all that is of its calls: the registers, the rows of who called whom (run_fn_arr and the others) and the names of slow code
@@ -39,7 +42,13 @@ sk_hlow: .skip	8
 sk_win:	.skip	4				/* 1 Windows wants to know where the stack is  2 it does not */
 	.skip	4
 sk_nap:	.skip	40				/* the function of stack_room */
-sk_room: .skip	4096
+	.globl	sk_replay
+	.balign	8
+sk_room: .skip	4080				/* and its last 16 bytes: the clock of LYN_REPLAY=N */
+sk_replay: .skip 8				/* 0 nobody looked  1 it is on  2 it is not */
+	.globl	sk_asked
+sk_clock: .skip	8				/* ms: it goes on only when all the tasks wait, and then to when the first of them ends */
+sk_asked: .skip	8				/* how many times somebody asked for it: each 1024 it is 1 ms later */
 	.text
 
 /* ---- what is of the calls of a stack goes on it, and comes back ---- */
@@ -470,14 +479,127 @@ h_stack_room:
 	addq	$40+16, %rsp
 	jmp	sp_int
 
+/* a kept value: 8 bytes that say so, and its 40. It is in memory of malloc, where the collector looks, so what it holds lives */
+	.globl	h_keep_new
+h_keep_new:
+	subq	$40+16, %rsp
+	movl	$1, %edi
+	call	sp_need
+	xorl	%edi, %edi
+	movq	%rsp, %rdx
+	call	sp_eval
+	movl	$48, %edi
+	call	malloc@PLT
+	testq	%rax, %rax
+	je	sk_full
+	movups	(%rsp), %xmm0
+	movups	16(%rsp), %xmm1
+	movq	32(%rsp), %rcx
+	movups	%xmm0, 8(%rax)
+	movups	%xmm1, 24(%rax)
+	movq	%rcx, 40(%rax)
+	movq	%rax, %rcx
+	notq	%rcx
+	movq	%rcx, (%rax)
+	movq	%rax, %rdi
+	addq	$40+16, %rsp
+	jmp	sp_int
+/* the kept value that they gave > rbx. An address that is no such thing is an error and not a crash, when it can be read */
+kp_arg:
+	subq	$8, %rsp
+	movl	$1, %edi
+	call	sp_need
+	xorl	%edi, %edi
+	call	sp_argi
+	movq	%rax, %rbx
+	testq	%rax, %rax
+	je	kp_bad
+	testl	$15, %eax
+	jne	kp_bad
+	notq	%rax
+	cmpq	%rax, (%rbx)
+	jne	kp_bad
+	addq	$8, %rsp
+	ret
+kp_bad:	leaq	kp_none(%rip), %rdi
+	jmp	sk_die
+	.globl	h_keep_get
+h_keep_get:
+	subq	$8, %rsp
+	call	kp_arg
+	movups	8(%rbx), %xmm0
+	movups	24(%rbx), %xmm1
+	movq	40(%rbx), %rax
+	movups	%xmm0, (%r15)
+	movups	%xmm1, 16(%r15)
+	movq	%rax, 32(%r15)
+	addq	$8, %rsp
+	ret
+	.globl	h_keep_free
+h_keep_free:
+	subq	$8, %rsp
+	call	kp_arg
+	pxor	%xmm0, %xmm0
+	movups	%xmm0, (%rbx)			/* nothing of it is held by memory that nobody has */
+	movups	%xmm0, 16(%rbx)
+	movups	%xmm0, 32(%rbx)
+	movq	%rbx, %rdi
+	call	free@PLT
+	xorl	%edi, %edi
+	addq	$8, %rsp
+	jmp	sp_int
+
+/* LYN_REPLAY=N: is the clock ours? > eax 1. It begins at N seconds after a fixed one, so another N is another clock */
+	.globl	sk_ours
+	.type	sk_ours, @function
+sk_ours:
+	movq	sk_replay(%rip), %rax
+	testq	%rax, %rax
+	jne	9f
+	subq	$8, %rsp
+	leaq	sk_env(%rip), %rdi
+	call	getenv@PLT
+	movl	$2, %ecx
+	testq	%rax, %rax
+	je	3f
+	xorl	%edx, %edx
+1:	movzbl	(%rax), %esi
+	subl	$'0', %esi
+	cmpl	$9, %esi
+	ja	2f
+	imull	$10, %edx, %edx
+	addl	%esi, %edx
+	incq	%rax
+	jmp	1b
+2:	testl	%edx, %edx
+	je	3f
+	imulq	$1000, %rdx, %rdx
+	movabsq	$1000000000000, %rax
+	addq	%rax, %rdx
+	movq	%rdx, sk_clock(%rip)
+	movl	$1, %ecx
+3:	movq	%rcx, sk_replay(%rip)
+	movq	%rcx, %rax
+	addq	$8, %rsp
+9:	cmpl	$1, %eax
+	sete	%al
+	movzbl	%al, %eax
+	ret
+	.size	sk_ours, .-sk_ours
+
 /* sleep_ms(rax): with tasks it is f of stack_room > eax 1 done */
 	.globl	sk_sleep
 	.type	sk_sleep, @function
 sk_sleep:
 	cmpq	$0, sk_n(%rip)
 	jne	1f
-	xorl	%eax, %eax
-	ret
+	pushq	%rax
+	call	sk_ours				/* alone, with a clock of ours: it is that much later */
+	popq	%rcx
+	testl	%eax, %eax
+	je	2f
+	addq	%rcx, sk_clock(%rip)
+2:	ret
 1:	subq	$88, %rsp			/* 0 what it gives  40 n */
 	movl	$1, 40(%rsp)
 	movq	%rax, 48(%rsp)
@@ -540,13 +662,18 @@ sk_where:
 	ret
 	.size	sk_where, .-sk_where
 
-	.globl	n_stack_new, n_stack_go, n_stack_gave, n_stack_free, n_stack_room
+	.globl	n_stack_new, n_stack_go, n_stack_gave, n_stack_free, n_stack_room, n_keep_new, n_keep_get, n_keep_free, sk_clock
 	.section .rodata
 n_stack_new: .string "stack_new"
 n_stack_go: .string "stack_go"
 n_stack_gave: .string "stack_gave"
 n_stack_free: .string "stack_free"
 n_stack_room: .string "stack_room"
+n_keep_new: .string "keep_new"
+n_keep_get: .string "keep_get"
+n_keep_free: .string "keep_free"
+kp_none: .string "E519: a kept value that is not there: std/task.lyn is who uses them"
+sk_env:	.string	"LYN_REPLAY"
 sk_task: .string "task"
 sk_from: .string "\n  in a task that %s.%s started at %s:%d"
 sk_none: .string "E519: a stack that is not there, or that cannot do this now: std/task.lyn is who uses them"

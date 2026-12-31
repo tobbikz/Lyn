@@ -639,6 +639,7 @@ gc_collect:
 	pushq	%r14
 	pushq	%r15
 	call	gc_clock
+	movq	%rax, gc_t0(%rip)
 	subq	%rax, gc_ns(%rip)
 	leaq	gc_free(%rip), %rdi
 	movl	$21, %ecx
@@ -727,9 +728,14 @@ gc_collect:
 	vzeroupper				/* no: then they have to be as nobody had used them, or each Float after this takes a hundred times more */
 3:	movq	152(%rsp), %rsp
 	call	gc_sweep
-	incq	gc_runs(%rip)
 	call	gc_clock
 	addq	%rax, gc_ns(%rip)
+	subq	gc_t0(%rip), %rax		/* how long this one took, for gc_times */
+	movl	gc_runs(%rip), %ecx
+	andl	$8191, %ecx
+	leaq	gc_took(%rip), %rdx
+	movq	%rax, (%rdx,%rcx,8)
+	incq	gc_runs(%rip)
 	movl	$0, gc_busy(%rip)
 	popq	%r15
 	popq	%r14
@@ -1023,6 +1029,9 @@ gc_used: .skip	8				/* bytes since the last collection */
 gc_limit: .skip	8
 gc_live: .skip	8
 gc_runs: .skip	8
+gc_t0:	.skip	8
+	.globl	gc_took
+gc_took: .skip	8*8192
 gc_new:	.skip	8				/* 1 when gc_run gave blocks for the first time */
 gc_maxblk: .skip	8				/* blocks that LYN_MEM_LIMIT allows, 0 = all */
 gc_brk0: .skip	8

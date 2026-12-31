@@ -140,4 +140,4 @@ It is the middle one of five runs.
 - Bodies with a zero byte, as a picture has: texts of Lyn end there. The client gets a 415.
 - More than one core.
 
-`tests/dogfood/serve.lyn` checks this page: routes, connections that stay, sizes, times, 23 wrong questions, one cut at each place, 400 with letters changed, the end, and where it listens.
+`tests/dogfood/http_server.lyn` checks this page: routes, connections that stay, sizes, times, 23 wrong questions, one cut at each place, 400 with letters changed, the end, and where it listens.

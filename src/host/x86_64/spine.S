@@ -5560,12 +5560,57 @@ ia_neg1:
 
 /* ==== F-AG-11 sandbox extras ==== */
 	.text
+/* ==== gc_times(m, n): the ns of the last n collections go to the memory m, 8 bytes each, the last one first > how many. The table has 8192 (gc.S) ==== */
+h_gc_times:
+	subq	$8, %rsp
+	movl	$2, %edi
+	call	sp_need
+	movl	$1, %edi
+	call	sp_argi
+	pushq	%rax
+	pushq	%rax
+	xorl	%edi, %edi
+	call	sp_argi
+	popq	%rcx
+	popq	%rcx
+	movq	gc_runs(%rip), %rdx
+	cmpq	%rdx, %rcx
+	cmovg	%rdx, %rcx
+	movl	$8192, %esi
+	cmpq	%rsi, %rcx
+	cmovg	%rsi, %rcx
+	xorl	%edi, %edi
+	leaq	gc_took(%rip), %rsi
+1:	cmpq	%rcx, %rdi
+	jge	2f
+	decq	%rdx
+	movl	%edx, %r8d
+	andl	$8191, %r8d
+	movq	(%rsi,%r8,8), %r8
+	movq	%r8, (%rax,%rdi,8)
+	incq	%rdi
+	jmp	1b
+2:	addq	$8, %rsp
+	jmp	sp_int
+
 /* ==== now_ms ==== */
 h_now_ms:
 	movl	$0, %edi
 	call	sp_need
 	subq	$24, %rsp
-	leaq	8(%rsp), %rdi
+	cmpq	$2, sk_replay(%rip)		/* the clock of LYN_REPLAY (stack.S) */
+	je	1f
+	call	sk_ours
+	testl	%eax, %eax
+	je	1f
+	incl	sk_asked(%rip)			/* a loop that only looks at the clock ends too */
+	testl	$1023, sk_asked(%rip)
+	jne	2f
+	incq	sk_clock(%rip)
+2:	movq	sk_clock(%rip), %rdi
+	addq	$24, %rsp
+	jmp	sp_int
+1:	leaq	8(%rsp), %rdi
 	xorl	%esi, %esi
 	call	gettimeofday@PLT
 	movq	8(%rsp), %rax
@@ -6892,6 +6937,10 @@ sp_tab:
 	.quad	n_stack_gave, h_stack_gave
 	.quad	n_stack_free, h_stack_free
 	.quad	n_stack_room, h_stack_room
+	.quad	n_keep_new, h_keep_new
+	.quad	n_keep_get, h_keep_get
+	.quad	n_keep_free, h_keep_free
+	.quad	n_gc_times, h_gc_times
 	/* boundary / foreign (F-HF-25) */
 	.quad	n_foreign, h_nomark
 	.quad	n_is_foreign, h_nomark
@@ -10541,6 +10590,7 @@ n_sandbox_revoke: .string "sandbox_revoke"
 n_sandbox_leave: .string "sandbox_leave"
 	/* now_ms */
 n_now_ms: .string "now_ms"
+n_gc_times: .string "gc_times"
 	/* reputation */
 n_rep_record: .string "rep_record"
 n_rep_has: .string "rep_has"

@@ -1,0 +1,172 @@
+// expect: full and empty: 0 wrong
+// expect: closed: 0 wrong
+// expect: cancelled: 0 wrong
+// expect: many of them: 0 wrong
+// expect: what they hold: 0 wrong
+// limit: 60
+// #784: tasks had no way to give values to each other as they come, with a limit for who is faster. Who sends to a full channel waits, and close wakes all who wait.
+m/channels
+i/task
+
+f/is(name:S,got:S,want:S)>I/io{
+  ?got==want{^0}
+  print(str_join([name,": ",got,", and not ",want],""))
+  ^1
+}
+f/said(r:Result[L,S])>S{#r{Ok(v)>{^json_stringify(v)} Err(e)>{^str_concat("err ",e)}}}
+/// all that comes until it is closed
+f/rest(c:I)>L/io{
+  out:=[]
+  @true{#task.receive(c){Some(v)>{out=push(out,v)} None>{^out}}}
+  ^out
+}
+f/note(m:I,what:I)>I/io{
+  n:=ffi_get(m,0,8)
+  _a:=ffi_put(m,0,8,n+1)
+  ^ffi_put(m,8+n*8,8,what)
+}
+f/notes(m:I)>S/io{
+  out:=[]
+  %i~range(0,ffi_get(m,0,8)){out=push(out,str_int(ffi_get(m,8+i*8,8)))}
+  _a:=ffi_put(m,0,8,0)
+  ^str_join(out," ")
+}
+f/full()>I/io{
+  bad:=0
+  m:=ffi_mem(800)
+  _a:=ffi_put(m,0,8,0)
+  /// room for two: the third one waits until somebody takes the first
+  c:=task.channel(2)
+  r:=task.all([||{
+    %i~range(1,5){
+      ?task.send(c,i*10){_b:=note(m,i)}
+    }
+    ^task.close(c)
+    },||{
+      sleep_ms(20)
+      _b:=note(m,100)
+      v:=task.receive(c)
+      sleep_ms(20)
+      _b=note(m,200)
+      ^push(rest(c),or_else(v,0))
+  }])
+  bad=bad+is("who sends waits",notes(m),"1 2 100 3 200 4")
+  bad=bad+is("in their order",said(r),"[0,[20,30,40,10]]")
+  _a=task.channel_free(c)
+  /// who receives waits too, and the first who came gets the first
+  c=task.channel(1)
+  r=task.all([||or_else(task.receive(c),0),||or_else(task.receive(c),0),||or_else(task.receive(c),0),||{
+    sleep_ms(5)
+    %i~range(1,4){_b:=task.send(c,i)}
+    ^0
+  }])
+  ?env_get("LYN_TASKS")=="" and env_get("LYN_REPLAY")==""{bad=bad+is("who waits longer is first",said(r),"[1,2,3,0]")}
+  /// without tasks: what fits, fits
+  bad=bad+is("alone",str_join([json_stringify(task.send(c,"a")),or_else(task.receive(c),"")],""),"truea")
+  _a=task.channel_free(c)
+  ^bad
+}
+f/closed()>I/io{
+  bad:=0
+  c:=task.channel(1)
+  r:=task.all([||task.send(c,1),||{
+    sleep_ms(5)
+    ^task.send(c,2)
+    },||{
+      sleep_ms(10)
+      ^task.send(c,3)
+    },||{
+      sleep_ms(30)
+      ^task.close(c)
+  }])
+  bad=bad+is("who waited to send",said(r),"[true,false,false,0]")
+  bad=bad+is("what was there still comes",json_stringify(rest(c)),"[1]")
+  bad=bad+is("sending after it",json_stringify([task.send(c,1),task.close(c)==0]),"[false,true]")
+  _a:=task.channel_free(c)
+  c=task.channel(3)
+  r=task.all([||len(rest(c)),||len(rest(c)),||{
+    sleep_ms(10)
+    ^task.close(c)
+  }])
+  bad=bad+is("who waited for one",said(r),"[0,0,0]")
+  _a=task.channel_free(c)
+  ^bad
+}
+f/cancelled()>I/io{
+  bad:=0
+  c:=task.channel(1)
+  _s:=task.send(c,1)
+  /// two that wait to send and are cancelled leave nothing there
+  #task.within(20,||task.all([||task.send(c,2),||task.send(c,3)])){Ok(_)>{bad=bad+1} Err(e)>{bad=bad+is("time",e,"no time left")}}
+  bad=bad+is("only the first one",json_stringify(or_else(task.receive(c),0)),"1")
+  #task.within(20,||or_else(task.receive(c),"none")){Ok(_)>{bad=bad+1} Err(e)>{bad=bad+is("time",e,"no time left")}}
+  /// and one that waited to receive does not take what comes later
+  _s=task.send(c,4)
+  bad=bad+is("the next one",json_stringify(or_else(task.receive(c),0)),"4")
+  _a:=task.channel_free(c)
+  ^bad
+}
+/// 5 that send 400 each, 7 that receive, room for 3: each one comes once, and those of one sender in their order
+f/many()>I/io{
+  bad:=0
+  c:=task.channel(3)
+  r:=task.group(|g|{
+    ts:=[]
+    %_i~range(0,7){ts=push(ts,task.start(g,||rest(c)))}
+    #task.all(list_map(range(0,5),|k|(||{
+      %i~range(0,400){
+        ?task.send(c,k*1000+i)==false{^Err("closed")}
+        ?i-i/50*50==0{_a:=task.rest()}
+      }
+      ^0
+    }))){Ok(_)>{} Err(e)>{^Err(e)}}
+    _a:=task.close(c)
+    out:=[]
+    %t~ts{out=push(out,or_else(task.value(t),[]))}
+    ^Ok(out)
+  })
+  #r{
+    Ok(all)>{
+      n:=0
+      sum:=0
+      %xs~all{
+        last:=[0-1,0-1,0-1,0-1,0-1]
+        %x~xs{
+          n=n+1
+          sum=sum+x
+          ?x-x/1000*1000<=get(last,x/1000){bad=bad+1}
+          last=list_set(last,x/1000,x-x/1000*1000)
+        }
+      }
+      bad=bad+is("all of them",str_join([str_int(n),str_int(sum)]," "),"2000 4399000")
+    }
+    Err(e)>{bad=bad+is("many",e,"")}
+  }
+  _a:=task.channel_free(c)
+  ^bad
+}
+/// values of each kind that nobody else holds, while the collector works
+f/holds()>I/io{
+  bad:=0
+  c:=task.channel(50)
+  %i~range(0,50){_s:=task.send(c,[str_join(["text",str_int(i)]," "),map_set(map_new(),"n",i),0.5,None,|x|x+i])}
+  n:=0
+  %i~range(0,300000){n=n+len([i,i,i])}
+  _a:=task.close(c)
+  i:=0
+  %v~rest(c){
+    f:=get(v,4)
+    ?get(v,0)!=str_join(["text",str_int(i)]," ") or map_or(get(v,1),"n",0)!=i or get(v,2)!=0.5 or f(1)!=i+1{bad=bad+1}
+    i=i+1
+  }
+  _a=task.channel_free(c)
+  ^bad+is("how many",str_join([str_int(i),str_int(n)]," "),"50 900000")
+}
+f/say(what:S,n:I)>U/io{print(str_join([what,": ",str_int(n)," wrong"],""))}
+f/main()>U/io{
+  say("full and empty",full())
+  say("closed",closed())
+  say("cancelled",cancelled())
+  say("many of them",many())
+  say("what they hold",holds())
+}

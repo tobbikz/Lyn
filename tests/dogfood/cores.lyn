@@ -1,0 +1,136 @@
+// expect: in order: 0 wrong
+// expect: what comes back: 0 wrong
+// expect: what goes wrong: 0 wrong
+// expect: beside other tasks: 0 wrong
+// expect: nothing is left behind: 0 wrong
+// limit: 60
+// #785: work that only counts used one core, whatever the computer has. task.map does it in several processes and keeps the order.
+// lyn tests/dogfood/cores.lyn show prints how long the same work takes with 1, 2, .. processes, up to one for each core.
+m/t_cores
+i/sys
+i/task
+
+f/is(name:S,got:S,want:S)>I/io{
+  ?got==want{^0}
+  print(str_join([name,": ",str_slice(got,0,300),", and not ",str_slice(want,0,300)],""))
+  ^1
+}
+f/said(r:Result[L,S])>S{#r{Ok(v)>{^json_stringify(v)} Err(e)>{^str_concat("err ",e)}}}
+/// some work: how many numbers below n have no other below them
+f/primes(n:I)>I{
+  k:=0
+  %i~range(2,n){
+    j:=2
+    @j*j<=i and i-i/j*j!=0{j=j+1}
+    ?j*j>i{k=k+1}
+  }
+  ^k
+}
+f/show()>U/io{
+  n:=task.cpus()
+  print(str_join([str_int(n)," cores"],""))
+  one:=0
+  %k~range(1,n+1){
+    best:=1000000
+    %_i~range(0,3){
+      t:=now_ms()
+      #task.map(range(0,200),k,|x|primes(20000+x)){Ok(v)>{?len(v)!=200{print("wrong")}} Err(e)>{print(e)}}
+      t=now_ms()-t
+      ?t<best{best=t}
+    }
+    ?k==1{one=best}
+    print(str_join([str_int(k)," processes: ",str_int(best)," ms, ",str_int(one*100/best)," % of the speed of one"],""))
+  }
+  exit(0)
+}
+f/order()>I/io{
+  bad:=0
+  /// the first ones take longest, so the last ones end first
+  want:=list_map(range(0,97),|x|x*x)
+  %k~[1,2,3,8,200]{bad=bad+is(str_concat("processes ",str_int(k)),said(task.map(range(0,97),k,|x|x*x+primes((97-x)*20)*0)),json_stringify(want))}
+  bad=bad+is("none",said(task.map([],4,|x|x)),"[]")
+  bad=bad+is("one for each core",said(task.map([1,2,3],0,|x|x+1)),"[2,3,4]")
+  ^bad+is("functions",said(task.cores([||1,||"two",||[3]])),"[1,\"two\",[3]]")
+}
+f/values()>I/io{
+  long:="ñ\"\\\n\t漢 !7 "
+  @str_len(long)<300000{long=str_concat(long,long)}
+  bad:=0
+  #task.map([0],1,|x|[1,2.0,0.1,-3.0,true,None,"a\nb",long,[],[[2.0]],map_set(map_new(),"k",4.0),"7 8"]){
+    Ok(v)>{
+      x:=get(v,0)
+      bad=bad+is("each kind",json_stringify([get(x,0),get(x,1)/4,get(x,2),get(x,3)/2,get(x,4),get(x,5),get(x,6),get(x,8),map_or(get(x,10),"k",0)/8,get(x,11)]),"[1,0.5,0.1,-1.5,true,null,\"a\\nb\",[],0.5,\"7 8\"]")
+      ?get(x,7)!=long{bad=bad+is("a long text",str_int(str_len(get(x,7))),str_int(str_len(long)))}
+    }
+    Err(e)>{bad=bad+is("each kind",e,"")}
+  }
+  /// what it changes stays there
+  m:=ffi_mem(8)
+  _a:=ffi_put(m,0,8,5)
+  bad=bad+is("a copy",said(task.map([1,2],2,|x|{
+    _b:=ffi_put(m,0,8,ffi_get(m,0,8)+x)
+    ^x
+    })),"[1,2]")
+  ?sys.windows()==false{bad=bad+is("here it is as before",str_int(ffi_get(m,0,8)),"5")}
+  ^bad
+}
+f/wrong()>I/io,ffi{
+  bad:=is("an Err",said(task.map(range(0,50),3,|x|{
+    ?x>9 and x-x/10*10==0{^Err(str_concat("no ",str_int(x)))}
+    ^Ok(x)
+    })),"err no 10")
+  ?sys.windows()==false{
+    /// what it says goes to the errors as always, and not here
+    keep:=ffi_int(ffi_sym(0,"dup"),[2])
+    nul:=ffi_int(ffi_sym(0,"open"),["/dev/null",2])
+    _a:=ffi_int(ffi_sym(0,"dup2"),[nul,2])
+    bad=bad+is("a mistake",said(task.map([1,0,3],2,|x|6/x)),"err a mistake of the program in a process of task.map: it ended with 1")
+    bad=bad+is("it ends the program",said(task.map([1,2],2,|x|exit(7))),"err a mistake of the program in a process of task.map: it ended with 7")
+    _a=ffi_int(ffi_sym(0,"dup2"),[keep,2])
+  }
+  t:=now_ms()
+  ?sys.windows()==false{
+    #task.within(100,||task.map([1,2],2,|x|{
+      sleep_ms(20000)
+      ^x
+    })){Ok(_)>{bad=bad+1} Err(e)>{bad=bad+is("too long",e,"no time left")}}
+    ?now_ms()-t>5000{bad=bad+is("the time of it",str_int(now_ms()-t),"100")}
+  }
+  ^bad
+}
+f/beside()>I/io{
+  ticks:=ffi_mem(8)
+  _a:=ffi_put(ticks,0,8,0)
+  r:=task.all([||or_else(task.map(range(0,8),2,|x|{
+    /// a process may have tasks of its own
+    #task.all([||{
+      sleep_ms(3)
+      ^primes(3000)
+      },||x]){Ok(v)>{^list_sum(v)} Err(e)>{^Err(e)}}
+    }),[]),||{
+      %_i~range(0,20){
+        sleep_ms(1)
+        _b:=ffi_put(ticks,0,8,ffi_get(ticks,0,8)+1)
+      }
+      ^"ticks"
+    },||or_else(task.map([1],1,|x|"beside"),[])])
+  ^is("the others",said(r),"[[430,431,432,433,434,435,436,437],\"ticks\",[\"beside\"]]")+is("they went on",str_int(ffi_get(ticks,0,8)),"20")
+}
+/// files and processes as before, after many of them
+f/left()>I/io,fs,ffi{
+  ?sys.windows(){^0}
+  n:=len(sys.names_in("/proc/self/fd"))
+  %_i~range(0,30){_r:=task.map([1,2,3],3,|x|x)}
+  bad:=is("files",str_int(len(sys.names_in("/proc/self/fd"))),str_int(n))
+  /// there is no child that nobody waited for: 10 is ECHILD
+  ^bad+is("processes",str_int(ffi_int(ffi_sym(0,"waitpid"),[0-1,0,1])),"-1")
+}
+f/say(what:S,n:I)>U/io{print(str_join([what,": ",str_int(n)," wrong"],""))}
+f/main()>U/io,fs{
+  ?len(args())>0{show()}
+  say("in order",order())
+  say("what comes back",values())
+  say("what goes wrong",wrong())
+  say("beside other tasks",beside())
+  say("nothing is left behind",left())
+}

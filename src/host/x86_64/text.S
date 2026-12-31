@@ -1499,6 +1499,10 @@ tx_tab:
 	TX	stack_gave, 6, 40
 	TX	stack_free, 1, 40
 	TX	stack_room, 1, 40
+	TX	keep_new, 1, 40
+	TX	keep_get, 6, 40
+	TX	keep_free, 1, 40
+	TX	gc_times, 1, 40
 	TX	px_sync, 1, 40
 	TX	px_save, 1, 40
 	TX	px_copy, 1, 40

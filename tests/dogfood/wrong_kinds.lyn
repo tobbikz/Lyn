@@ -59,7 +59,7 @@ f/rows()>L[L[S]]{
 /// is it one that this test does not call? Those that take addresses, what is of the net or of other programs, and those that end it or wait
 f/apart(n:S)>B{
   %p~["px_","io_","big_","ol_","ffi_","pqc_"]{?str_find(n,p)==0{^true}}
-  %p~["exit","http_get","sleep_ms","mem_ints","mem_count","mem_sha","mem_xor","mem_same","mem_match","mem_sponge","mem_ring","mem_slh","mem_unpack","mem_msgpack","mem_aes","mem_ghash","mem_rows","mem_rev","mem_unb64","mem_chacha","mem_poly","mem_stretch","mem_nth","mem_words","mem_lex","mem_be"]{?n==p{^true}}
+  %p~["exit","gc_times","keep_get","keep_free","http_get","sleep_ms","mem_ints","mem_count","mem_sha","mem_xor","mem_same","mem_match","mem_sponge","mem_ring","mem_slh","mem_unpack","mem_msgpack","mem_aes","mem_ghash","mem_rows","mem_rev","mem_unb64","mem_chacha","mem_poly","mem_stretch","mem_nth","mem_words","mem_lex","mem_be"]{?n==p{^true}}
   ^false
 }
 /// the names that spine.S, agent.S, quantum.S and tui.S have for what a program calls
