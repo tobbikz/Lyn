@@ -1,0 +1,185 @@
+m/ways
+i/proc
+i/sys
+/// ways [-t S] FILE|FOLDER...  runs each program in every way that Lyn has, and says where the answer is not the same: what it writes, its errors, how it ends
+/// The ways: as always, with LYN_OPT=0 (without the optimizer), with LYN_MEMO=0 (nothing is remembered), and as the file that --aot makes.
+/// A program that --check refuses, that answers otherwise the second time, or that starts itself again, is counted apart and not compared.
+/// -t S: the seconds of each run (20). It ends with 1 when a program differs. The programs really run, five times each one: what they write in files, they write.
+
+f/said(s:S)>I/io{^sys.line(s)}
+/// the programs of a file or of a folder with all it holds
+f/programs(p:V[S,path],out:L[V[S,path]])>L[V[S,path]]/io,fs{
+  ?sys.is_dir(p)==false{^push(out,p)}
+  all:=out
+  %x~sys.sort(sys.names_in(p),false){
+    q:=sys.below(p,x)
+    ?sys.is_dir(q)==true{all=programs(q,all)}:{
+      ?str_find(str_concat(x,"\n"),".lyn\n")>=0{
+        text:=read_file_soft(q)
+        ?str_contains(text,"f/main(") or str_contains(text,"fn main("){all=push(all,q)}
+      }
+    }
+  }
+  ^all
+}
+/// a text as every way would write it: the folder of the program is not said by --aot, and how many calls there were before the limit is of each way
+f/plain(s:S,dir:S,errors:B)>S{
+  t:=str_replace(s,str_concat(dir,"/"),"")
+  ?errors==false{^t}
+  out:=[]
+  %l~str_split(t,"\n"){
+    /// a call that is written in the place of another one is not in the list of calls of each way
+    ?str_find(l,"  called from ")!=0 and str_find(l,"  ... ")!=0{
+      a:=str_find(l,"recursion limit, after ")
+      ?a>=0{
+        b:=str_find(l," calls")
+        ?b>a{l=str_concat(str_slice(l,0,a+15),str_slice(l,b+6,str_len(l)))}
+      }
+      out=push(out,l)
+    }
+  }
+  ^str_join(out,"\n")
+}
+/// [how it ended, what it wrote, its errors, how many bytes it wrote]
+f/run(argv:L[S],env:L[S],base:S,dir:S,ms:I)>L[S]/io,fs{
+  o:=str_concat(base,".o")
+  e:=str_concat(base,".e")
+  code:=proc.run_files(argv,env,"",o,e,ms)
+  n:=get(sys.look(o,true),1)
+  r:=[str_int(code),plain(read_file_soft(o),dir,false),plain(read_file_soft(e),dir,true),str_int(n)]
+  x:=sys.unlink(o)
+  x=sys.unlink(e)
+  ^r
+}
+f/line_of(s:S)>S{
+  ?s==""{^"(nothing)"}
+  ?str_len(s)>160{^str_concat(str_slice(s,0,160),"...")}
+  ^s
+}
+/// the first line that is not the same
+f/first(what:S,a:S,b:S)>S{
+  ?a==b{^""}
+  xs:=str_split(a,"\n")
+  ys:=str_split(b,"\n")
+  i:=0
+  @i<len(xs) and i<len(ys) and get(xs,i)==get(ys,i){i=i+1}
+  la:="(no line)"
+  lb:="(no line)"
+  ?i<len(xs){la=line_of(get(xs,i))}
+  ?i<len(ys){lb=line_of(get(ys,i))}
+  ^str_join([what," differs at line ",str_int(i+1),": ",la," | ",lb],"")
+}
+/// "" when two runs answered the same, else the first thing that is not
+f/differs(a:L[S],b:L[S],whole:B)>S{
+  s:=first("output",get(a,1),get(b,1))
+  ?s!=""{^s}
+  s=first("errors",get(a,2),get(b,2))
+  ?s!=""{^s}
+  ?get(a,0)!=get(b,0){^str_join(["exit differs: ",get(a,0)," | ",get(b,0)],"")}
+  /// a text ends at a byte 0, and a file does not
+  ?whole==true and get(a,3)!=get(b,3){^str_join(["output has ",get(a,3)," bytes | ",get(b,3)],"")}
+  ^""
+}
+/// the folder of a file that was let in is let in too
+f/folder_of(p:Tn[S])>V[S,path]{
+  assert(p!="")
+  ^sys.folder(p)
+}
+f/has(xs:L[S],x:S)>B{
+  %y~xs{?x==y{^true}}
+  ^false
+}
+/// does it start /proc/self/exe, itself or a module that it imports? In a file of --aot that is the program once more, that starts another one, without an end
+f/itself(p:V[S,path],std:V[S,path],seen:L[S])>L[S]/io,fs{
+  ?has(seen,p){^seen}
+  out:=push(seen,p)
+  text:=read_file_soft(p)
+  ?str_contains(text,"self/exe")==true{^push(out,"yes")}
+  %l~str_split(text,"\n"){
+    w:=str_trim(get(str_split(l,"//"),0))
+    name:=""
+    ?str_find(w,"i/")==0{name=str_trim(str_slice(w,2,str_len(w)))}
+    ?str_find(w,"import ")==0{name=str_trim(str_slice(w,7,str_len(w)))}
+    %x~str_split(str_replace(name," ",","),","){
+      ?x!="" and sys.stays(str_concat(x,".lyn")){
+        q:=sys.below(folder_of(p),str_concat(x,".lyn"))
+        ?sys.there(q)==false{q=sys.below(std,str_concat(x,".lyn"))}
+        out=itself(q,std,out)
+      }
+    }
+  }
+  ^out
+}
+f/main()>U/io,fs{
+  known:=sys.known(args(),""," -t ")
+  secs:=sys.number(sys.value(known,"-t","20"))
+  given:=sys.names(known," -t ")
+  ?len(given)==0{r:=sys.fail("ways [-t SECONDS] FILE|FOLDER...")}
+  me:=sys.full("/proc/self/exe")
+  d:=sys.join(sys.own_tmp("ways"),str_int(sys.pid()))
+  _m:=sys.mkdirs(d)
+  base:=sys.join(d,"run")
+  app:=sys.join(d,"app")
+  ms:=secs*1000
+  root:=env_get("LYN_ROOT")
+  at:=str_find(me,"/target/")
+  ?root=="" and at>=0{root=str_slice(me,0,at)}
+  std:=sys.join(root,"std")
+  files:=[]
+  %p~given{
+    ?sys.there(p)==false{r:=sys.fail(sys.why(p))}
+    ?sys.is_dir(p)==false{
+      text:=read_file_soft(p)
+      ?str_contains(text,"f/main(")==false and str_contains(text,"fn main(")==false{r:=sys.fail(str_concat(p," has no main"))}
+    }
+    files=programs(p,files)
+  }
+  same:=0
+  bad:=0
+  refused:=0
+  varies:=0
+  again:=0
+  %f~files{
+    full:=sys.full(f)
+    dir:=sys.folder(full)
+    one:=run([me,full],[],base,dir,ms)
+    two:=run([me,full],[],base,dir,ms)
+    ?get(one,0)=="124" or differs(one,two,true)!=""{
+      varies=varies+1
+      _r:=said(str_join(["not compared: ",f," does not answer the same twice, or did not end in ",str_int(secs)," s"],""))
+    }:{
+      n:=0
+      every:=true
+      %w~["LYN_OPT=0","LYN_MEMO=0"]{
+        x:=run([me,full],[w],base,dir,ms)
+        s:=differs(one,x,true)
+        ?get(x,0)=="124"{s=str_join(["did not end in ",str_int(secs)," s"],"")}
+        ?s!=""{n=n+1 _r:=said(str_join([f,": ",w,": ",s],""))}
+      }
+      ?has(itself(f,std,[]),"yes"){
+        again=again+1
+        every=false
+        _r:=said(str_join(["not compared with --aot: ",f," starts itself"],""))
+      }:{
+        made:=proc.run([me,"--aot",full,"-o",app],[],"",120000)
+        ?get(made,0)!="0"{
+          /// what --check refuses is not made: that is what it says it does. Any other reason is a difference
+          chk:=proc.run([me,"--check",full],[],"",120000)
+          ?get(chk,0)!="0"{refused=refused+1 every=false}:{
+            n=n+1
+            _r:=said(str_join([f,": --aot does not make it: ",line_of(str_trim(get(made,1)))],""))
+          }
+        }:{
+          x:=run([app],[],base,dir,ms)
+          s:=differs(one,x,str_contains(get(one,1),".lyn")==false)
+          ?s!=""{n=n+1 _r:=said(str_join([f,": --aot: ",s],""))}
+        }
+        _u:=sys.unlink(app)
+      }
+      ?n>0{bad=bad+1}:{?every==true{same=same+1}}
+    }
+  }
+  _g:=sys.remove_tree(d)
+  _r:=said(str_join(["ways: ",str_int(same)," the same in every way, ",str_int(bad)," different, ",str_int(refused)," that --check refuses, ",str_int(varies)," not the same twice, ",str_int(again)," that start themselves"],""))
+  ?bad>0{exit(1)}
+}

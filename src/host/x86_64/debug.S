@@ -1727,7 +1727,24 @@ dbg_expr:
 	testl	%esi, %esi
 	jle	9f
 	movl	%esi, %r12d
-	leaq	d_r(%rip), %rsi
+	cmpq	$0, self_off(%rip)		/* a program of --aot has them with it: a file with that name here may be another one */
+	je	11f
+	movq	%rdi, %r14
+	movq	dbg_kept(%rip), %rbx
+10:	testq	%rbx, %rbx
+	je	9f
+	cmpl	%r12d, 16(%rbx)
+	jne	12f
+	movq	8(%rbx), %rdi
+	movq	%r14, %rsi
+	call	strcmp@PLT
+	testl	%eax, %eax
+	jne	12f
+	leaq	24(%rbx), %rax
+	jmp	8f
+12:	movq	(%rbx), %rbx
+	jmp	10b
+11:	leaq	d_r(%rip), %rsi
 	call	fopen@PLT
 	testq	%rax, %rax
 	je	9f
@@ -1750,6 +1767,20 @@ dbg_expr:
 3:	movq	%rbx, %rdi
 	call	fclose@PLT
 	movq	%r13, %rdi
+	call	dbg_cut
+	jmp	8f
+9:	xorl	%eax, %eax
+8:	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+
+/* rdi a line > rax what is in its first dbg( ), 0 when it has none. The line is cut there */
+dbg_cut:
+	pushq	%rbx
+	pushq	%r12
+	subq	$8, %rsp
 	leaq	d_dbgat(%rip), %rsi
 	call	strstr@PLT
 	testq	%rax, %rax
@@ -1770,15 +1801,72 @@ dbg_expr:
 7:	incq	%rdi
 	jmp	4b
 5:	movb	$0, (%rdi)
-	/* drop a trailing newline or spaces inside */
 	movq	%r12, %rax
-	jmp	8f
-9:	xorl	%eax, %eax
-8:	popq	%r14
+9:	addq	$8, %rsp
+	popq	%r12
+	popq	%rbx
+	ret
+
+/* --aot: the line and the expression of each dbg( ) of the files that were read go with the program. Each one: the next, the file, the line, the text */
+	.globl	dbg_keep
+	.type	dbg_keep, @function
+dbg_keep:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	pushq	%r15
+	subq	$65536, %rsp
+	xorl	%r12d, %r12d
+1:	movslq	nloaded(%rip), %rax
+	cmpq	%rax, %r12
+	jae	9f
+	movq	loaded(%rip), %rax
+	movq	(%rax,%r12,8), %r13
+	incq	%r12
+	movq	%r13, %rdi
+	leaq	d_r(%rip), %rsi
+	call	fopen@PLT
+	testq	%rax, %rax
+	je	1b
+	movq	%rax, %rbx
+	xorl	%r14d, %r14d
+2:	incl	%r14d
+	movq	%rsp, %rdi
+	movl	$65535, %esi
+	movq	%rbx, %rdx
+	call	fgets@PLT
+	testq	%rax, %rax
+	je	3f
+	movq	%rsp, %rdi
+	call	dbg_cut
+	testq	%rax, %rax
+	je	2b
+	movq	%rax, %r15
+	movq	%rax, %rdi
+	call	strlen@PLT
+	leaq	25(%rax), %rdi
+	call	al_aalloc
+	movq	dbg_kept(%rip), %rcx
+	movq	%rcx, (%rax)
+	movq	%r13, 8(%rax)
+	movq	%r14, 16(%rax)
+	movq	%rax, dbg_kept(%rip)
+	leaq	24(%rax), %rdi
+	movq	%r15, %rsi
+	call	strcpy@PLT
+	jmp	2b
+3:	movq	%rbx, %rdi
+	call	fclose@PLT
+	jmp	1b
+9:	addq	$65536, %rsp
+	popq	%r15
+	popq	%r14
 	popq	%r13
 	popq	%r12
 	popq	%rbx
 	ret
+	.size	dbg_keep, .-dbg_keep
 
 /* rdi Val > rax text */
 dbg_show:
@@ -1796,6 +1884,8 @@ dbg_show:
 
 	.bss
 d_mark:	.skip	4
+	.balign	8
+dbg_kept: .skip	8			/* dbg_keep: the last one */
 	.section	.rodata
 d_q:	.string	"?"
 d_dbg:	.string	"%s:%d: %s = %s\n"

@@ -4693,6 +4693,7 @@ mp_up:	.skip	4096
 	.text
 
 /* the file that is in the way rdi, is it of ours, in std or in src/lang? > eax 0 no  1 std  2 src/lang. Loses rcx rdx r8 r9 */
+	.globl	mod_ours
 	.type	mod_ours, @function
 mod_ours:
 	pushq	%rbx

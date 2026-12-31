@@ -138,13 +138,20 @@ f/code_of(text:S)>S{
   %line~str_split(text,"\n"){out=push(out,code(line))}
   ^str_join(out,"\n")
 }
+/// a line without the m/x and the i/x that it begins with: what goes after them is code
+f/past_heads(c:S)>S{
+  t:=str_trim(c)
+  @str_find(t,"i/")==0 or str_find(t,"m/")==0{
+    sp:=str_find(t," ")
+    ?sp<0{^""}
+    t=str_trim(str_slice(t,sp,str_len(t)))
+  }
+  ^t
+}
 f/use_code(text:S)>S{
   out:=[]
   %line~str_split(text,"\n"){
-    c:=code(line)
-    t:=str_trim(c)
-    ?str_find(t,"i/")==0 or str_find(t,"m/")==0{c:=""}
-    out=push(out,c)
+    out=push(out,past_heads(code(line)))
   }
   ^str_join(out,"\n")
 }

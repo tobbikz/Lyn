@@ -2,7 +2,7 @@
  * is read. Line numbers stay. Only for commands: `lyn --check` and all other programs see the whole module.
  *   prune(text, size, path) > new size       cmd_path: the file of the command, 0 in any other program
  * A function stays when its name is anywhere in the command or in a function that stays. That keeps too many rather than too
- * few. The other modules of the command must import nothing: else they could need this one too, and all of it stays. When something is not as expected nothing is taken out.
+ * few. The other modules of the command must import nothing: else they could need this one too, and all of it stays. A program of --aot is a command too. When something is not as expected nothing is taken out.
  */
 	.set	WORDS, 2048
 	.set	FNS, 400
@@ -16,6 +16,10 @@ pr_no:	.skip	8				/* something was not as expected */
 pr_set:	.skip	WORDS*8
 pr_fn:	.skip	FNS*32				/* start, end, hash of the name, 1 when it stays */
 pr_path: .skip	1088
+pr_name: .skip	256
+pr_was:	.skip	8
+	.globl	pr_easy
+pr_easy: .skip	8				/* the compact text of the command, when it is easy */
 	.globl	cmd_text, pr_ends
 cmd_text: .skip	1024			/* what cmd_path points to */
 pr_ends:
@@ -143,6 +147,75 @@ pr_read:
 	popq	%rbx
 	ret
 
+/* al a byte > ZF when it can be in a name. Loses ecx */
+	.type	pr_letter, @function
+pr_letter:
+	cmpb	$'_', %al
+	je	9f
+	leal	-'0'(%rax), %ecx
+	cmpb	$9, %cl
+	jbe	8f
+	movl	%eax, %ecx
+	orl	$32, %ecx
+	subl	$'a', %ecx
+	cmpb	$25, %cl
+	ja	9f				/* ZF is 0 */
+8:	cmpb	%al, %al
+9:	ret
+
+/* the next import from rdi to rsi > rax where its name is, 0 there is none. `i/x` begins a line, or goes after something that ended: a letter, a }, a ; or a ".
+ * `k and i/x`, that divides, looks the same: then too much stays, never too little. pr_was is the last letter that is not a space, 10 at the start of a line */
+	.type	pr_import, @function
+pr_import:
+	movl	pr_was(%rip), %edx
+	movl	$' ', %r8d			/* the letter before, a space too */
+1:	cmpq	%rsi, %rdi
+	jae	8f
+	movzbl	(%rdi), %eax
+	cmpb	$' ', %al
+	je	6f
+	cmpb	$9, %al
+	je	6f
+	cmpb	$13, %al
+	je	6f
+	cmpw	$0x2f2f, (%rdi)			/* a comment, that begins a line */
+	jne	3f
+	cmpl	$10, %edx
+	jne	3f
+2:	incq	%rdi
+	cmpq	%rsi, %rdi
+	jae	8f
+	cmpb	$10, (%rdi)
+	jne	2b
+	jmp	1b
+3:	cmpw	$0x2f69, (%rdi)			/* i/ */
+	jne	5f
+	movl	%r8d, %eax
+	call	pr_letter
+	je	5f				/* fi/ */
+	movzbl	2(%rdi), %eax
+	call	pr_letter
+	jne	5f				/* no name */
+	movl	%edx, %eax
+	call	pr_letter
+	je	4f
+	cmpl	$10, %edx
+	je	4f
+	cmpl	$'}', %edx
+	je	4f
+	cmpl	$'"', %edx
+	je	4f
+	cmpl	$';', %edx
+	jne	5f
+4:	leaq	2(%rdi), %rax
+	ret
+5:	movzbl	(%rdi), %edx
+6:	movzbl	(%rdi), %r8d
+	incq	%rdi
+	jmp	1b
+8:	xorl	%eax, %eax
+	ret
+
 /* 0 name of the module  8 text of the command  16 its end  24 how many functions   rbx text  rbp end  r12 where we are */
 	.globl	prune
 	.type	prune, @function
@@ -159,6 +232,16 @@ prune:
 	cmpq	$0, cmd_path(%rip)
 	je	.Lpr_all
 	movq	%rdx, %rdi
+	movq	%rdx, (%rsp)
+	call	mod_ours			/* only modules of ours, where each function begins a line */
+	testl	%eax, %eax
+	je	.Lpr_all
+	movq	cmd_path(%rip), %rdi		/* another module asks for it: what that one uses was not looked at */
+	movq	cur_src_path(%rip), %rsi
+	call	mod_path
+	testl	%eax, %eax
+	jne	.Lpr_all
+	movq	(%rsp), %rdi
 	movl	$'/', %esi
 	call	strrchr@PLT
 	testq	%rax, %rax
@@ -171,60 +254,85 @@ prune:
 	xorl	%eax, %eax
 	movl	$WORDS, %ecx
 	rep stosq
-	movq	cmd_path(%rip), %rdi
+	movq	pr_easy(%rip), %rax		/* an easy command: the compact text of it */
+	testq	%rax, %rax
+	je	1f
+	movq	%rax, 8(%rsp)
+	movq	%rax, %rdi
+	call	strlen@PLT
+	movq	%rax, %rdx
+	movq	8(%rsp), %rax
+	jmp	2f
+1:	movq	cmd_path(%rip), %rdi
 	call	pr_read
 	testq	%rax, %rax
 	je	.Lpr_all
 	movq	%rax, 8(%rsp)
+	movq	%rdx, %r12
 	movq	%rax, %rdi
-	leaq	(%rax,%rdx), %rsi
+	call	easy_is
+	testl	%eax, %eax
+	jne	.Lpr_all
+	movq	8(%rsp), %rax
+	movq	%r12, %rdx
+2:	leaq	(%rax,%rdx), %rsi
 	movq	%rsi, 16(%rsp)
+	movq	%rax, %rdi
 	call	pr_words
 	/* the other modules that the command imports: they do not need this one when they import nothing */
 	movq	8(%rsp), %r12
-1:	cmpq	16(%rsp), %r12
-	jae	5f
-	cmpw	$0x2f69, (%r12)			/* i/ */
-	jne	4f
-	addq	$2, %r12
-	movq	%r12, %rdi
+	movl	$10, pr_was(%rip)
+1:	movq	%r12, %rdi
+	movq	16(%rsp), %rsi
+	call	pr_import
+	testq	%rax, %rax
+	je	5f
+	movq	%rax, %r12
+	movq	%rax, %rdi
 	call	pr_hash
 	movq	%rax, %r13
 	movq	%rdi, %r14			/* r12 to r14: its name */
-	cmpb	$10, (%r14)
-	jne	.Lpr_all			/* a path, or something after it */
+	cmpb	$'/', (%r14)
+	je	.Lpr_all			/* a path */
 	movq	(%rsp), %rdi
 	call	pr_hash
 	cmpq	%rax, %r13
 	je	4f
-	call	lyn_root
-	movq	%rax, %rcx
-	leaq	pr_path(%rip), %rdi
-	movl	$1024, %esi
-	leaq	pr_std(%rip), %rdx
-	movq	%r14, %r8
-	subq	%r12, %r8
-	movq	%r12, %r9
-	xorl	%eax, %eax
-	call	snprintf@PLT
+	movq	%r14, %rdx
+	subq	%r12, %rdx
+	cmpq	$255, %rdx
+	ja	.Lpr_all
+	leaq	pr_name(%rip), %rdi
+	movb	$0, (%rdi,%rdx)
+	movq	%r12, %rsi
+	call	memcpy@PLT
+	leaq	pr_name(%rip), %rdi		/* the one that this command gets: one beside it goes before ours */
+	leaq	pr_path(%rip), %rsi
+	call	mod_find
+	testq	%rax, %rax
+	je	.Lpr_all
+	movq	%rax, %rdi
+	call	fclose@PLT
 	leaq	pr_path(%rip), %rdi
 	call	pr_read
 	testq	%rax, %rax
 	je	.Lpr_all
 	movq	%rax, %r13
+	leaq	(%rax,%rdx), %r15
+	movq	%rax, %rdi
+	call	easy_is
+	testl	%eax, %eax
+	jne	.Lpr_all
+	movl	$10, pr_was(%rip)
 	movq	%r13, %rdi
-	leaq	pr_imp(%rip), %rsi
-	call	strstr@PLT
+	movq	%r15, %rsi
+	call	pr_import
 	testq	%rax, %rax
 	jne	.Lpr_all			/* it imports others: they may need this one too */
 	movq	%r13, %rdi
 	call	free@PLT
-4:	movq	%r12, %rdi
-	movl	$10, %esi
-	call	strchr@PLT
-	testq	%rax, %rax
-	je	5f
-	leaq	1(%rax), %r12
+4:	movq	%r14, %r12
+	movl	$'a', pr_was(%rip)
 	jmp	1b
 5:	/* the functions of the module: from f/ or .f/ at the start of a line to the next line that starts something */
 	leaq	pr_fn(%rip), %r13
@@ -346,5 +454,3 @@ prune:
 	popq	%rbx
 	ret
 	.section .rodata
-pr_std:	.string	"%s/std/%.*s.lyn"
-pr_imp:	.string	"\ni/"
