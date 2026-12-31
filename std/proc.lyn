@@ -91,6 +91,40 @@ f/pair()>L[I]/io{
   }
   ^[pid,in,out]
 }
+/// a program that goes on talking: [process, its input, its output, its errors], each one apart. -1: it could not start. says: what will be written to
+/// it, or the part of it that is not of the program, so that --check sees whether that may go into such a program
+.f/start_apart(argv:L[S],env:L[S],says:S)>L[I]/io{
+  /// this never runs, as in start
+  ?false{never:=proc_run(argv,says)}
+  r:=c("signal",[13,1])
+  table:=pointers(argv)
+  a:=pair()
+  b:=pair()
+  e:=pair()
+  ?get(e,1)<0{^[0-1,0-1,0-1,0-1]}
+  pid:=ci("fork",[])
+  ?pid==0{
+    r=c("prctl",[1,9])
+    r=c("setsid",[])
+    r=ci("dup2",[get(a,0),0])
+    r=ci("dup2",[get(b,1),1])
+    r=ci("dup2",[get(e,1),2])
+    r=become(argv,env,table)
+  }
+  %x~[get(a,0),get(b,1),get(e,1)]{r=ci("close",[x])}
+  /// who we start later does not get them, or the end of one would not be seen
+  %x~[get(a,1),get(b,0),get(e,0)]{r=ci("fcntl",[x,2,1])}
+  ^[pid,get(a,1),get(b,0),get(e,0)]
+}
+/// how it ended, waiting for it: 128 and more by a signal
+.f/ended(pid:I)>I/io{
+  st:=ffi_mem(8)
+  r:=ci("waitpid",[pid,st,0])
+  v:=ffi_get(st,0,4)
+  r=ffi_free(st)
+  ?v-v/128*128!=0{^128+v-v/128*128}
+  ^v/256
+}
 /// a program inside a terminal of its own: [process, terminal]
 .f/start_terminal(argv:L[S],env:L[S],rows:I,cols:I)>L[I]/io{
   r:=c("signal",[13,1])

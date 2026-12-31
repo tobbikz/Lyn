@@ -310,7 +310,9 @@ Every wait of `std/` for the network or for a program goes through `task.wait(m,
 - `task.write(fd,b,n)` is one write that waits the same way until some of it fits, and `task.write_in(fd,b,n,ms)` for `ms` at most. `net.send` and `proc.write` use it.
 - When each one waits for another one, the program says so and ends with 1.
 
-These do not give a turn, and stop all the tasks while they last: a read or a write of a file on disk, `sh_eval`, `proc_run`, `http_get`, `sql_ask`, `pg_ask`, `proc.run_here`, `proc.stop`, and a `print` to a pipe that is full. `proc.run` and `web.fetch` do the work of three of them and do wait well.
+These do not give a turn, and stop all the tasks while they last: a read or a write of a file on disk, `sh_eval`, `proc_run`, `http_get`, `sql_ask`, `pg_ask`, `proc.run_here`, `proc.stop`, and a `print` to a pipe that is full. `proc.run` and `web.fetch` do the work of three of them and do wait well, and `db.ask` ([DB.md](DB.md)) the one of `sql_ask` and `pg_ask`.
+
+`task.lock(n)` is for something that only `n` tasks may have at once: `task.take(l)` waits until one is left, in the order in which they came, and `task.give(l)` gives it back.
 
 ## Many connections
 

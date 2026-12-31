@@ -1,0 +1,129 @@
+module api
+import db
+import num
+import serve
+import sys
+import verify
+
+/// Notes over HTTP, kept in a file of sqlite (docs/DB.md, docs/SERVE.md, #875). It is written in the easy form (docs/EASY.md).
+///   lyn examples/api.lyn notes.db 8080
+///   curl -d '{"title":"milk","text":"two"}' localhost:8080/notes        201 {"id":1}
+///   curl localhost:8080/notes?sort=title                                all of them
+///   curl localhost:8080/notes/1        curl -X PUT -d '{..}' localhost:8080/notes/1        curl -X DELETE localhost:8080/notes/1
+/// What a client says is Tainted. As a value of a question it needs nothing, as values never are part of the SQL. In the question itself, or in a page, it has to go
+/// through a verifier: take one of them out, and there is no program.
+
+Reply fail(int status, string why) {
+    return serve.json(status, map_set(map_new(), "error", why))
+}
+
+/// the reply for the rows of a question, or for why there are none
+Reply reply(Result<list, string> r, func f) {
+    switch r {
+        case Ok(rows) { return f(rows) }
+        case Err(e) {
+            /// the reason is for us and not for who asks
+            sys.say("database: " + e)
+            return fail(500, "the database did not do it")
+        }
+    }
+}
+
+/// the one that :id names, or a 404
+Reply one(list rows) {
+    if len(rows) == 0 { return fail(404, "there is no such note") }
+    return serve.json(200, rows[0])
+}
+
+int id(Asked q) { return num.int_or(serve.part(q, "id"), 0) }
+
+/// title and text of the body, or why it is no note
+Result<list<string>, string> note(Asked q) {
+    if not json_ok(q.body) { return Err("the body has to be JSON") }
+    v = json_parse(q.body)
+    /// [1] and 7 are JSON too, and have no names
+    if str_slice(json_stringify(v), 0, 1) != "\{" {
+        return Err("a note is \{\"title\":\"..\",\"text\":\"..\"}")
+    }
+    out = []
+    for name in ["title", "text"] {
+        x = map_or(v, name, none)
+        if str_slice(json_stringify(x), 0, 1) != "\"" { return Err("a note has a text in " + name) }
+        out += [x]
+    }
+    if out[0] == "" { return Err("the title is empty") }
+    return Ok(out)
+}
+
+/// the column that goes in the question is one of ours, and not what the client wrote
+string sort(Asked q) {
+    by = verify.one_sql(["id", "title"], serve.query(q, "sort"))
+    if by == "" { return "id" }
+    return by
+}
+
+Reply all(Db d, Asked q) {
+    question = verify.sql("select id, title from notes order by \{} limit 100", [sort(q)])
+    return reply(db.ask(d, question, []), (rows) => serve.json(200, rows))
+}
+
+Reply create(Db d, Asked q) {
+    switch note(q) {
+        case Ok(n) { return reply(db.ask(d, "insert into notes(title,text) values(?,?) returning id", n), (rows) => serve.json(201, rows[0])) }
+        case Err(e) { return fail(400, e) }
+    }
+}
+
+Reply read(Db d, Asked q) {
+    return reply(db.ask(d, "select id, title, text from notes where id=?", [id(q)]), one)
+}
+
+Reply update(Db d, Asked q) {
+    switch note(q) {
+        case Ok(n) { return reply(db.ask(d, "update notes set title=?, text=? where id=? returning id, title, text", push(n, id(q))), one) }
+        case Err(e) { return fail(400, e) }
+    }
+}
+
+Reply remove(Db d, Asked q) {
+    return reply(db.ask(d, "delete from notes where id=? returning id", [id(q)]), one)
+}
+
+/// what is in the database came from a client too, so a page asks for a verifier the same
+Reply page(list rows) {
+    items = []
+    for r in rows {
+        items += [verify.html("<li>\{}</li>", [verify.html_text(map_or(r, "title", ""))])]
+    }
+    return serve.html(200, verify.html("<!doctype html><meta charset=utf-8><title>Notes</title><ul>\{}</ul>", [verify.html_all(items)]))
+}
+
+Result<int, string> run(Verified<string, path> file, int port) {
+    d = db.sqlite(file, 4)
+    _r = try db.ask(d, "create table if not exists notes(id integer primary key, title text not null, text text not null)", [])
+    s = try serve.open(port)
+    sys.say("listening on http://127.0.0.1:{serve.port(s)}")
+    n = serve.run(s, [
+        serve.on("GET", "/", (q) => reply(db.ask(d, "select title from notes order by id", []), page)),
+        serve.on("GET", "/notes", (q) => all(d, q)),
+        serve.on("POST", "/notes", (q) => create(d, q)),
+        serve.on("GET", "/notes/:id", (q) => read(d, q)),
+        serve.on("PUT", "/notes/:id", (q) => update(d, q)),
+        serve.on("DELETE", "/notes/:id", (q) => remove(d, q))
+    ])
+    db.close(d)
+    return Ok(n)
+}
+
+a = args()
+if len(a) < 2 {
+    print("use: lyn examples/api.lyn FILE PORT")
+    exit(2)
+}
+switch run(a[0], sys.int_or(a[1], 0)) {
+    case Ok(n) { print("{n} answers") }
+    case Err(e) {
+        print(e)
+        exit(1)
+    }
+}

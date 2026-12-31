@@ -41,6 +41,7 @@
 | Module | Role |
 |--------|------|
 | `dns` | The addresses of a name, from `/etc/hosts` and then the servers of `/etc/resolv.conf` |
+| `db` | sqlite and PostgreSQL: a question and its values apart, all of several or none, and other tasks go on while one waits ([DB.md](../docs/DB.md), #880) |
 | `http` | One HTTP request on a connection that is already open |
 | `serve` | A server of HTTP/1.1: routes, connections that stay, limits of size and time, and an end that waits for the answers ([SERVE.md](../docs/SERVE.md), #713) |
 | `ip` | Addresses in numbers: `ip.parse` and `ip.place` |

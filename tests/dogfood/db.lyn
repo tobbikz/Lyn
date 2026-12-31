@@ -1,0 +1,353 @@
+// expect: sqlite: 0 wrong
+// expect: sqlite, everything or nothing: 0 wrong
+// expect: sqlite, when it ends: 0 wrong
+// expect: what PostgreSQL gets: 0 wrong
+// expect: a server that is not right: 0 wrong
+// expect: a server: 0 wrong
+// expect: a question with text from outside: 0 wrong
+// limit: 60
+// #880, #875: a program could ask sqlite only about nothing that stays, and PostgreSQL only read, and each question stopped all the tasks. Here a value never gets
+// into the question, whatever it has in it. A server of the test shows what PostgreSQL would get. With LYN_TEST_DB=HOST:PORT:USER:PASSWORD:NAME a real one is asked
+// too: it makes and drops the table lyn_test_db. Without sqlite3 its part is not looked at.
+m/t_db
+i/db
+i/net
+i/proc
+i/sys
+i/task
+
+f/is(name:S,got:S,want:S)>I/io{
+  ?got==want{^0}
+  print(str_join([name,": ",str_slice(got,0,400),", and not ",str_slice(want,0,400)],""))
+  ^1
+}
+/// rows as JSON, or the reason
+f/said(r:Result[L,S])>S{#r{Ok(x)>{^json_stringify(x)} Err(e)>{^str_concat("err ",e)}}}
+f/ask(d:Db,q:V[S,sql],v:L)>S/io,net{^said(db.ask(d,q,v))}
+/// texts that would do harm, or that are hard to carry
+f/texts()>L[S]{
+  long:="ñ'\"; -- $1 ? \\ \n"
+  @str_len(long)<300000{long=str_concat(long,long)}
+  ^["it's \"x\" `y` [z]","'; drop table t; --","a -- b","x; select 2;",".shell touch /tmp/no","a\n.quit\nend\nb","\\! no","$lyn$; end $lyn$; commit;","' || (select 1) || '","? ?1 $1 :a @b",
+    "\r\n\t\\n","","ñandú 漢字 🙂","Tn|x","null","end","5","{\"a\":1}","[1]",long]
+}
+f/same(d:Db,q:V[S,sql])>I/io,net{
+  bad:=0
+  %t~texts(){#db.ask(d,q,[t]){
+    Ok(rows)>{bad=bad+is("a text",map_or(get(rows,0),"x","nothing"),t)}
+    Err(e)>{bad=bad+is(t,e,"")}
+  }}
+  ^bad
+}
+f/lite(file:S)>I/io,net{
+  d:=db.sqlite(file,3)
+  bad:=same(d,"select ? x")
+  bad=bad+is("kinds",ask(d,"select ? a, ? b, ? c, ? d, ? is null e, typeof(?) f, typeof(?) g",[1,2.5,true,false,None,2.0,"5"]),"[{\"a\":1,\"b\":2.5,\"c\":1,\"d\":0,\"e\":1,\"f\":\"real\",\"g\":\"text\"}]")
+  bad=bad+is("the ends",ask(d,"select ? a, ? b",[-9223372036854775807-1,9223372036854775807]),"[{\"a\":-9223372036854775808,\"b\":9223372036854775807}]")
+  bad=bad+is("null",ask(d,"select null a",[]),"[{\"a\":null}]")
+  %f~[0.1,1.0/3.0,123456789.123456789,0.0-7.25,2.0,1000000000000000000000.0]{bad=bad+is("an F",ask(d,"select ?=? a, typeof(?) b",[f,f,f]),"[{\"a\":1,\"b\":\"real\"}]")}
+  bad=bad+is("an F that comes back",ask(d,"select ? a, ? b",[0.1,1.0/3.0]),json_stringify([map_set(map_set(map_new(),"a",0.1),"b",1.0/3.0)]))
+  bad=bad+is("marks that are none",ask(d,"select '?' a, \"?\" b, `?` c, [?] d /* ? * / ? */, 'it''s ?' e -- ?\n, ? f from (select 1 \"?\")",["v"]),"[{\"a\":\"?\",\"b\":1,\"c\":1,\"d\":1,\"e\":\"it's ?\",\"f\":\"v\"}]")
+  bad=bad+is("several",ask(d,"create table t(a,b); insert into t values(?,?),(?,?);\nselect b from t where a=?; select 9 c;",["x",1,"it's",2,"it's"]),"[{\"b\":2},{\"c\":9}]")
+  bad=bad+is("a note at the end",ask(d,"select 1 a -- and this",[]),"[{\"a\":1}]")
+  bad=bad+is("nothing",ask(d,"",[]),"[]")
+  bad=bad+is("no rows",ask(d,"select * from t where a=?",["no"]),"[]")
+  bad=bad+is("less values",ask(d,"select ?, ?",[1]),"err the question has 2 marks, and there are 1 values")
+  bad=bad+is("more values",ask(d,"select 1",[1]),"err the question has 0 marks, and there are 1 values")
+  %m~["?1",":a","@a","$a"]{bad=bad+is(m,ask(d,str_concat("select ",m),[1]),str_concat("err the marks of sqlite are ? alone, one for each value, and here there is ",m))}
+  bad=bad+is("no value",ask(d,"select ?",[[1]]),"err value 1 cannot go in a question: a value is I, F (a number, and not without end), B, S or None")
+  bad=bad+is("without end",ask(d,"select ?",[pow(10.0,308.0)*10.0]),"err value 1 cannot go in a question: a value is I, F (a number, and not without end), B, S or None")
+  bad=bad+is("a text without its end",ask(d,"select 'a",[]),"err the question ends inside of what begins with '")
+  bad=bad+is("a note without its end",ask(d,"select 1 /* a",[]),"err the question ends inside of what begins with /")
+  bad=bad+is("a line with a dot",ask(d,"select 1;\n.quit",[]),"err near \".\": syntax error")
+  bad=bad+is("a dot first",ask(d,".quit",[]),"err near \".\": syntax error")
+  bad=bad+is("in many lines",ask(d,"select 1 a,\n  2 b -- the second\n  /* and\n more */ , 'x\ny;\n.quit' c;\n\nselect ?\n d",[3]),"[{\"a\":1,\"b\":2,\"c\":\"x\\ny;\\n.quit\"},{\"d\":3}]")
+  bad=bad+is("nothing after a mistake",str_concat(ask(d,"insert into t values(7,7);\ninsert into nada values(1);\ninsert into t values(8,8)",[]),ask(d,"select a from t where a>6 and a<9",[])),"err no such table: nada[{\"a\":7}]")
+  bad=bad+is("another file",ask(d,"attach '/tmp/x.db' as x",[]),"err cannot run ATTACH in safe mode")
+  bad=bad+is("a mistake",ask(d,"select * from nada",[]),"err no such table: nada")
+  bad=bad+is("after it",ask(d,"select count(*) n from t",[]),"[{\"n\":3}]")
+  _a:=db.close(d)
+  d=db.sqlite(":memory:",5)
+  bad=bad+is("in memory",str_concat(ask(d,"create table a(b)",[]),ask(d,"insert into a values(7) returning b",[])),"[][{\"b\":7}]")
+  _a=db.close(d)
+  ^bad
+}
+f/whole(file:S)>I/io,net{
+  d:=db.sqlite(file,3)
+  bad:=is("a table",ask(d,"create table w(a unique)",[]),"[]")
+  bad=bad+is("all of them",said(db.all(d,[["insert into w values(?)",[1]],["insert into w values(?) returning a",[2]],["select count(*) n from w",[]]])),"[[],[{\"a\":2}],[{\"n\":2}]]")
+  bad=bad+is("one is wrong",said(db.all(d,[["insert into w values(?)",[3]],["insert into w values(?)",[1]],["insert into w values(?)",[4]]])),"err UNIQUE constraint failed: w.a")
+  bad=bad+is("then none is there",ask(d,"select a from w order by a",[]),"[{\"a\":1},{\"a\":2}]")
+  %q~["begin"," Begin immediate","commit","select 1; rollback","savepoint a"]{bad=bad+is(q,ask(d,q,[]),"err a transaction goes in db.all")}
+  bad=bad+is("a name that has it",ask(d,"select 1 begins, 2 \"commit\"",[]),"[{\"begins\":1,\"commit\":2}]")
+  /// 20 tasks that read a number and write one more: without a transaction for each some would be lost
+  _r:=ask(d,"create table c(n); insert into c values(0)",[])
+  r:=task.each(range(0,20),20,|i|db.all(d,[["update c set n=n+1",[]],["select n from c",[]]]))
+  bad=bad+is("20 at once",str_concat(ask(d,"select n from c",[]),str_int(len(or_else(r,[])))),"[{\"n\":20}]20")
+  _a:=db.close(d)
+  ^bad
+}
+f/ends(file:S)>I/io,net{
+  d:=db.sqlite(file,2)
+  bad:=0
+  /// one that never ends, beside others that go on
+  _p:=db.patience(d,300)
+  t:=now_ms()
+  r:=task.all([||ask(d,"with recursive x(n) as (select 1 union all select n+1 from x) select count(*) from x",[]),||{
+    %i~range(0,50){_s:=ask(d,"select ? n",[i])}
+    ^str_int(now_ms()-t)
+  }])
+  t=now_ms()-t
+  #r{
+    Ok(v)>{
+      bad=bad+is("too long",get(v,0),"err the database did not answer in time")
+      ?sys.int_or(get(v,1),9999)>290{bad=bad+is("the others wait for it",get(v,1),"less than 290 ms")}
+    }
+    Err(e)>{bad=bad+is("all",e,"")}
+  }
+  ?t<290 or t>5000{bad=bad+is("the time",str_int(t),"300")}
+  /// cancelled while it asks, and while it waits for a connection: they are there again after it
+  _p=db.patience(d,20000)
+  slow:=||db.ask(d,"with recursive x(n) as (select 1 union all select n+1 from x) select count(*) from x",[])
+  t=now_ms()
+  #task.within(100,||task.all([slow,slow,slow,slow])){Ok(_)>{bad=bad+1} Err(e)>{bad=bad+is("cancelled",e,"no time left")}}
+  ?now_ms()-t>5000{bad=bad+is("the time of cancelling",str_int(now_ms()-t),"100")}
+  bad=bad+is("after that",ask(d,"select 1 a",[]),"[{\"a\":1}]")
+  _a:=db.close(d)
+  ^bad
+}
+/// ---- a server of the test: how is "" a good one, or what it does wrong. It writes what it gets in log
+
+f/msg(fd:I,letter:S,body:L)>B/io,ffi{
+  /// body: a text goes with its zero, [n,v] is v in n bytes, and [text] a text without it
+  size:=4
+  %x~body{
+    j:=str_slice(json_stringify(x),0,1)
+    ?j=="["{?len(x)==2{size=size+get(x,0)}:{size=size+str_len(get(x,0))}}:{size=size+str_len(x)+1}
+  }
+  m:=ffi_mem(size+1)
+  _a:=ffi_put(m,0,1,str_packed(letter,0)/8)
+  _a=mem_put_be(m,1,4,size)
+  at:=5
+  %x~body{
+    j:=str_slice(json_stringify(x),0,1)
+    ?j=="["{
+      ?len(x)==2{
+        _a=mem_put_be(m,at,get(x,0),get(x,1))
+        at=at+get(x,0)
+      }:{
+        _a=ffi_call(ffi_sym(0,"memcpy"),[m+at,get(x,0),str_len(get(x,0))])
+        at=at+str_len(get(x,0))
+      }
+    }:{
+      _a=ffi_call(ffi_sym(0,"memcpy"),[m+at,x,str_len(x)+1])
+      at=at+str_len(x)+1
+    }
+  }
+  ok:=net.send(fd,m,size+1)
+  _a=ffi_free(m)
+  ^ok
+}
+/// serves one connection
+f/fake(l:I,how:S)>L[S]/io,net,ffi{
+  log:=[]
+  fd:=or_else(net.accept(l),0-1)
+  h:=net.reader(fd,5000)
+  ?net.need(h,4)==false{^["nobody"]}
+  n:=mem_be(net.at(h),0,4)
+  _b:=net.need(h,n)
+  log=push(log,str_join(["start ",str_int(mem_be(net.at(h),4,4))," ",ffi_str(net.at(h)+8)," ",ffi_str(net.at(h)+13)],""))
+  _a:=net.skip(h,n)
+  _b=true
+  ?how=="shows"{_b=msg(fd,"R",[[4,3]])}
+  ?how=="md5"{_b=msg(fd,"R",[[4,5],[4,1]])}
+  ?how=="old"{_b=msg(fd,"R",[[4,10],"SCRAM-SHA-1",""])}
+  ?how=="lets in"{
+    /// it asks for a proof, and then lets us in without one of its own
+    _b=msg(fd,"R",[[4,10],"SCRAM-SHA-256",""])
+    _b=net.need(h,5)
+    n=mem_be(net.at(h),1,4)
+    _b=net.need(h,n+1)
+    _a=net.skip(h,n+1)
+  }
+  ?how=="closes"{
+    _a=net.close(fd)
+    ^log
+  }
+  _b=msg(fd,"R",[[4,0]])
+  _b=msg(fd,"S",["server_version","16"])
+  _b=msg(fd,"Z",[["I"]])
+  more:=true
+  @more and net.need(h,5){
+    letter:=str_chr(mem_be(net.at(h),0,1))
+    n=mem_be(net.at(h),1,4)
+    _b=net.need(h,n+1)
+    b:=net.at(h)+5
+    ?letter=="P"{
+      q:=ffi_str(b+1)
+      k:=mem_be(b,str_len(q)+2,2)
+      kinds:=[]
+      %i~range(0,k){kinds=push(kinds,str_int(mem_be(b,str_len(q)+4+i*4,4)))}
+      log=push(log,str_join(["question ",q," ",str_join(kinds,",")],""))
+    }
+    ?letter=="B"{
+      k:=mem_be(b,4,2)
+      at:=6
+      vs:=[]
+      %_i~range(0,k){
+        size:=mem_be(b,at,4)
+        at=at+4
+        ?size==4294967295{vs=push(vs,"null")}:{
+          m:=ffi_mem(size+1)
+          _a=ffi_call(ffi_sym(0,"memcpy"),[m,b+at,size])
+          _a=ffi_put(m,size,1,0)
+          vs=push(vs,ffi_str(m))
+          at=at+size
+        }
+      }
+      log=push(log,str_concat("values ",str_join(vs,"|")))
+    }
+    _a=net.skip(h,n+1)
+    ?letter=="X"{more=false}
+    ?letter=="S"{
+      _b=msg(fd,"1",[])
+      ?how=="cut"{
+        _b=msg(fd,"T",[[2,1],"a",[4,0],[2,0],[4,23],[2,4],[4,0],[2,0]])
+        more=false
+      }:{?how=="size"{
+        _b=net.say(fd,"D~~~~~~")
+        more=false
+        }:{?how=="wrong"{
+          _b=msg(fd,"E",[["S"],"ERROR",["M"],"it is wrong",[1,0]])
+          _b=msg(fd,"Z",[["I"]])
+          }:{
+            _b=msg(fd,"2",[])
+            _b=msg(fd,"N",[["M"],"by the way",[1,0]])
+            _b=msg(fd,"T",[[2,3],"a",[4,0],[2,0],[4,23],[2,4],[4,0],[2,0],"b",[4,0],[2,0],[4,25],[2,4],[4,0],[2,0],"c",[4,0],[2,0],[4,16],[2,4],[4,0],[2,0]])
+            _b=msg(fd,"D",[[2,3],[4,2],["-7"],[4,4294967295],[4,1],["t"]])
+            _b=msg(fd,"C",["SELECT 1"])
+            z:="I"
+            ?how=="begun"{z="T"}
+            _b=msg(fd,"Z",[[z]])
+      }}}
+    }
+  }
+  _a=net.free(h)
+  _a=net.close(fd)
+  ^log
+}
+/// asks that server the same question twice > what we get and what it got
+f/with(how:S,q:V[S,sql],v:L)>L[S]/io,net{
+  l:=or_else(net.listen(0),0-1)
+  d:=db.postgres("127.0.0.1",net.port_of(l),"ana","secret","notes",1)
+  _p:=db.patience(d,1000)
+  r:=task.all([||fake(l,how),||{
+    s:=ask(d,q,v)
+    ?how=="" or how=="wrong"{s=str_join([s,ask(d,q,v)]," ")}
+    _a:=db.close(d)
+    ^s
+  }])
+  _a:=net.close(l)
+  #r{Ok(x)>{^[get(x,1),str_join(get(x,0),"\n")]} Err(e)>{^[e,""]}}
+}
+f/sent()>I/io,net{
+  one:="[{\"a\":-7,\"b\":null,\"c\":true}]"
+  x:=with("","select $1, $2, $3, $4, $5",["a'; drop table t; --",-5,2.5,true,None])
+  bad:=is("the answer",get(x,0),str_join([one,one]," "))
+  asked:="question select $1, $2, $3, $4, $5 0,20,701,16,0\nvalues a'; drop table t; --|-5|2.5|true|null"
+  ^bad+is("what it got",get(x,1),str_join(["start 196608 user ana",asked,asked],"\n"))
+}
+f/odd()>I/io,net{
+  bad:=is("it says no",get(with("wrong","select 1",[]),0),"err it is wrong err it is wrong")
+  bad=bad+is("cut",get(with("cut","select 1",[]),0),"err the connection to the database was cut")
+  bad=bad+is("a size that cannot be",get(with("size","select 1",[]),0),"err the connection to the database was cut")
+  bad=bad+is("closes at once",get(with("closes","select 1",[]),0),"err the connection to the database was cut")
+  bad=bad+is("something begun",get(with("begun","begin",[]),0),"err a transaction goes in db.all")
+  %h~["shows","md5"]{bad=bad+is(h,get(with(h,"select 1",[]),0),"err the server asks for the password in a way that shows it to others: it has to be SCRAM-SHA-256")}
+  bad=bad+is("old",get(with("old","select 1",[]),0),"err the server knows no way to prove a password that we do: SCRAM-SHA-256")
+  bad=bad+is("lets in",get(with("lets in","select 1",[]),0),"err the server did not prove who it is")
+  d:=db.postgres("127.0.0.1",1,"a","b","c",1)
+  bad=bad+is("nobody there",ask(d,"select 1",[]),"err Connection refused")
+  _a:=db.close(d)
+  ^bad
+}
+/// ---- a real one
+
+f/real()>I/io,net{
+  to:=str_split(env_get("LYN_TEST_DB"),":")
+  ?len(to)!=5{^0}
+  d:=db.postgres(get(to,0),sys.int_or(get(to,1),5432),get(to,2),get(to,3),get(to,4),3)
+  bad:=same(d,"select $1::text x")
+  _r:=ask(d,"drop table if exists lyn_test_db",[])
+  bad=bad+is("a table",ask(d,"create table lyn_test_db(id serial primary key, t text unique, x int, f float8, m numeric, b bool, j jsonb, d date)",[]),"[]")
+  bad=bad+is("kinds",ask(d,"insert into lyn_test_db(t,x,f,m,b,j,d) values($1,$2,$3,$4,$5,$6,$7) returning *",["it's",-5,2.5,"12345678901234567890.123",true,"{\"a\": [1]}","2026-12-31"]),
+    "[{\"id\":1,\"t\":\"it's\",\"x\":-5,\"f\":2.5,\"m\":\"12345678901234567890.123\",\"b\":true,\"j\":{\"a\":[1]},\"d\":\"2026-12-31\"}]")
+  bad=bad+is("null",ask(d,"select $1::text a, 'NaN'::float8 b, '' c",[None]),"[{\"a\":null,\"b\":\"NaN\",\"c\":\"\"}]")
+  bad=bad+is("a mistake",ask(d,"select * from nada",[]),"err relation \"nada\" does not exist")
+  bad=bad+is("two in one",ask(d,"select 1; select 2",[]),"err cannot insert multiple commands into a prepared statement")
+  bad=bad+is("begin",ask(d,"begin",[]),"err a transaction goes in db.all")
+  bad=bad+is("one is wrong",said(db.all(d,[["insert into lyn_test_db(t) values($1)",["x"]],["insert into lyn_test_db(t) values($1)",["it's"]]])),"err duplicate key value violates unique constraint \"lyn_test_db_t_key\"")
+  bad=bad+is("then none is there",ask(d,"select count(*) n from lyn_test_db",[]),"[{\"n\":1}]")
+  bad=bad+is("all of them",said(db.all(d,[["insert into lyn_test_db(t) values($1)",["x"]],["select count(*) n from lyn_test_db",[]]])),"[[],[{\"n\":2}]]")
+  t:=now_ms()
+  _x:=task.all([||ask(d,"select pg_sleep(0.3)",[]),||ask(d,"select pg_sleep(0.3)",[]),||ask(d,"select pg_sleep(0.3)",[])])
+  ?now_ms()-t>800{bad=bad+is("three at once",str_int(now_ms()-t),"300")}
+  bad=bad+is("closed by the server",ask(d,"select pg_terminate_backend(pg_backend_pid())",[]),"err terminating connection due to administrator command")
+  bad=bad+is("after it",ask(d,"select 1 a",[]),"[{\"a\":1}]")
+  _r=ask(d,"drop table lyn_test_db",[])
+  _a:=db.close(d)
+  d=db.postgres(get(to,0),sys.int_or(get(to,1),5432),get(to,2),"another",get(to,4),1)
+  bad=bad+is("another password",str_slice(ask(d,"select 1",[]),0,34),"err password authentication failed")
+  _a=db.close(d)
+  ^bad
+}
+/// each engine: a question with text from outside is no program, and the same text as a value is one
+f/marked(dir:S)>I/io,fs{
+  bad:=0
+  file:=sys.join(dir,"a.lyn")
+  %c~[["db.ask(d,x,[])","E340"],["db.ask(d,str_concat(\"select \",x),[])","E340"],["db.all(d,[[x,[]]])","E340"],["db.all(d,[[\"select 1\",[]],[str_concat(\"select '\",x),[]]])","E340"],["sql_ask(x,[])","E340"],
+    ["pg_ask(x,[])","E340"],["sql_eval(x)","E340"],["pg_eval(x)","E340"],["db.ask(d,\"select ?\",[x])","ok"],["db.all(d,[[\"select ?\",[x]]])","ok"],["sql_ask(\"select ?\",[x])","ok"],["pg_ask(\"select $1\",[x])","ok"]]{
+    write_file(file,str_join(["m/a\ni/db\nf/main()>U/io,fs,net{\n  d:=db.sqlite(\"a.db\",1)\n  _k:=d.kind\n  x:=taint(\"a\")\n  _r:=",get(c,0),"\n}\n"],""))
+    said:=get(proc.run([sys.full("/proc/self/exe"),"--check",file],[],"",20000),1)
+    ?str_contains(said,"E340")!=(get(c,1)=="E340") or str_contains(said,"check ok")!=(get(c,1)=="ok"){bad=bad+is(get(c,0),said,get(c,1))}
+  }
+  ^bad
+}
+/// lyn tests/dogfood/db.lyn speed: how long 2000 questions take, one after another
+f/speed(d:Db,q:V[S,sql])>I/io,net{
+  t:=now_ms()
+  %i~range(0,2000){?ask(d,q,[i])!=str_join(["[{\"a\":",str_int(i),"}]"],""){print("wrong")}}
+  _a:=db.close(d)
+  ^now_ms()-t
+}
+f/speeds()>I/io,net{
+  print(str_join(["sqlite: ",str_int(speed(db.sqlite(":memory:",1),"select ? a"))," ms"],""))
+  to:=str_split(env_get("LYN_TEST_DB"),":")
+  ?len(to)==5{print(str_join(["PostgreSQL: ",str_int(speed(db.postgres(get(to,0),sys.int_or(get(to,1),5432),get(to,2),get(to,3),get(to,4),1),"select $1::int a"))," ms"],""))}
+  t:=now_ms()
+  %i~range(0,2000){_s:=sql_ask("select ? a",[i])}
+  print(str_join(["sql_ask, a program for each one: ",str_int(now_ms()-t)," ms"],""))
+  exit(0)
+}
+f/say(what:S,n:I)>U/io{print(str_join([what,": ",str_int(n)," wrong"],""))}
+f/main()>U/io,fs,net{
+  ?len(args())==1{_s:=speeds()}
+  dir:=sys.own_tmp("lyn_test_db")
+  file:=sys.join(dir,str_concat(str_int(sys.pid()),".db"))
+  a:=0
+  b:=0
+  c:=0
+  ?get(proc.run(["sqlite3","--version"],[],"",9000),0)=="0"{
+    a=lite(file)
+    b=whole(file)
+    c=ends(file)
+  }
+  say("sqlite",a)
+  say("sqlite, everything or nothing",b)
+  say("sqlite, when it ends",c)
+  say("what PostgreSQL gets",sent())
+  say("a server that is not right",odd())
+  say("a server",real())
+  say("a question with text from outside",marked(dir))
+  _r:=sys.remove_tree(dir)
+}
