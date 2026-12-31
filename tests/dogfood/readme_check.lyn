@@ -18,14 +18,14 @@ f/main()>U/io,fs,ffi{
   me:=sys.full("/proc/self/exe")
   bad:=0
   readme:=read_file(sys.join(root,"README.md"))
-  noio:=proc.run([me,"--check",sys.join(root,"examples/noio.lyn")],[],"",20000)
-  bad=said("noio",get(noio,1),"E311: print/wire_out/wire_inbox needs / io",bad)
-  path:=proc.run([me,"--check",sys.join(root,"examples/outside_path.lyn")],[],"",20000)
+  noio:=proc.run([me,"--check",sys.join(root,"examples/error_pure_io.lyn")],[],"",20000)
+  bad=said("noio",get(noio,1),"main` is pure, and it needs `io`",bad)
+  path:=proc.run([me,"--check",sys.join(root,"examples/error_unverified_path.lyn")],[],"",20000)
   bad=said("path",get(path,1),"E340: `write_file` takes a path",bad)
-  bad=said("readme noio",readme,"examples/noio.lyn",bad)
-  bad=said("readme path",readme,"examples/outside_path.lyn",bad)
-  bad=said("readme e311",readme,"lyn: E311: print/wire_out/wire_inbox needs / io (in fn noio.main) at examples/noio.lyn:2",bad)
-  bad=said("readme e340",readme,"lyn: E340: `write_file` takes a path, and here it gets what `read_file` brings from outside in outside_path.main at examples/outside_path.lyn:3",bad)
+  bad=said("readme noio",readme,"examples/error_pure_io.lyn",bad)
+  bad=said("readme path",readme,"examples/error_unverified_path.lyn",bad)
+  bad=said("readme noio error",readme,"lyn: line 4, column 4: `main` is pure, and it needs `io` in error_pure_io.lyn",bad)
+  bad=said("readme e340",readme,"lyn: E340: `write_file` takes a path, and here it gets what `read_file` brings from outside in error_unverified_path.main at examples/error_unverified_path.lyn:4",bad)
   ?get(noio,0)==0 or get(noio,0)=="0"{bad=bad+1 print("noio check did not fail")}
   ?get(path,0)==0 or get(path,0)=="0"{bad=bad+1 print("path check did not fail")}
   print(str_join(["readme check:",str_int(bad),"missing"]," "))

@@ -1,0 +1,16 @@
+module break_continue
+
+// break leaves the nearest loop and continue starts its next turn.
+fn main() {
+    i = 0
+    while i < 3 {
+        i += 1
+        j = 0
+        while j < 3 {
+            j += 1
+            if j == 2 { continue }
+            if i == 3 { break }
+            print(i * 10 + j)
+        }
+    }
+}

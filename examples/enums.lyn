@@ -1,0 +1,19 @@
+module enums
+
+// An enum is a type whose values are one of its cases.
+enum Shape { Dot, Circle(int), Rect(int, int) }
+
+fn area(s) {
+    switch s {
+        case Dot { return 0 }
+        case Circle(r) { return 3 * r * r }
+        case Rect(w, h) { return w * h }
+    }
+}
+
+fn main() {
+    shapes = [Dot, Circle(2), Rect(3, 4)]
+    for s in shapes {
+        print(area(s))
+    }
+}

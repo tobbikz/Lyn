@@ -1,6 +1,0 @@
-module a
-
-fn main() {
-    g = (x) => x + 1
-    print(g(1))
-}

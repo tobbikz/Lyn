@@ -1,0 +1,5 @@
+module error_unverified_path
+
+// read_file brings text from outside; write_file needs a verified path.
+raw = read_file("note.txt")
+write_file(raw, "x")

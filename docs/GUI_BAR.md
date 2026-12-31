@@ -10,7 +10,7 @@ or any other library. From the system we take a surface for the pixels, keys and
 | Pixels | `src/host/x86_64/raster.S`, `png.S` | boxes, outlines, lines, glyph masks, fades, pictures |
 | Letters | `std/font.lyn` | reads TrueType and CFF outlines, draws and caches glyphs |
 | Linux | `std/x11.lyn` | speaks the display protocol over its socket: window, keys, clipboard |
-| Window | `std/win.lyn` | one API for programs that draw themselves (`examples/window.lyn`) |
+| Window | `std/win.lyn` | one API for programs that draw themselves (`tests/gui/window_app.lyn`) |
 | Editor | `std/edit.lyn` | caret, selection, undo, words, code colours, line numbers |
 | Host | `std/host.lyn` | operations, hover, focus, scrolling, animation, dialogs |
 | `lyn gui` | `tools/cmd/gui.lyn` | the host as a process: `--daemon`, `--serve`, `--call`, `--stop`, `--file` |
@@ -55,8 +55,8 @@ programs do not change. `draw_image` draws PNG files (8 bits per channel, not in
 ## Try it, test it
 
 ```bash
-lyn examples/window.lyn             # the window library alone
-lyn examples/studio.lyn             # a whole program in a real window
+lyn tests/gui/window_app.lyn             # the window library alone
+lyn tests/gui/studio_app.lyn             # a whole program in a real window
 lyn qa -k gui                       # operations, editing, focus, pixels, motion; no screen
 ```
 

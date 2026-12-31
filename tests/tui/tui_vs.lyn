@@ -1,0 +1,62 @@
+module tui_vs
+
+import tui
+import sys
+
+/// One 40x8 screen, plus a redraw timing.
+///   LYN_ROOT=$PWD lyn tests/tui/tui_vs.lyn
+///   LYN_ROOT=$PWD lyn tests/tui/tui_vs.lyn bench
+int now_ns() {
+    ts = ffi_mem(16)
+    r = ffi_int(ffi_sym(0, "clock_gettime"), [1, ts])
+    sec = ffi_get(ts, 0, 8)
+    ns = ffi_get(ts, 8, 8)
+    f = ffi_free(ts)
+    if r < 0 { return 0 }
+    return sec * 1000000000 + ns
+}
+
+Buf screen() uses io, ffi {
+    area = tui.rect(0, 0, 40, 8)
+    buf = tui.buffer(area)
+    ink = tui.style(tui.rgb(226, 224, 214), tui.rgb(14, 16, 20))
+    rows = tui.vertical(area, [tui.length(3), tui.fill(1), tui.length(1)])
+    buf = tui.block(buf, rows[0], "pulso", ink)
+    inner = tui.inner(rows[0], 1)
+    buf = tui.put(buf, inner.x, inner.y, "Outputs   Inputs   Streams", ink)
+    buf = tui.block(buf, rows[1], "spectrum", ink)
+    body = tui.inner(rows[1], 1)
+    buf = tui.gauge(buf, tui.rect(body.x, body.y, body.w, 1), 42, ink)
+    buf = tui.put(buf, body.x, body.y + 1, "Jabra", ink)
+    buf = tui.put(buf, rows[2].x, rows[2].y, "q quit", ink)
+    return buf
+}
+
+drawn = screen()
+text = tui.plain(drawn)
+if str_find(text, "42%") < 0 {
+    print("gauge label missing")
+    exit(1)
+}
+bench = 0
+if len(env_get("LYN_TUI_BENCH")) > 0 { bench = 1 }
+if bench == 0 {
+    print(text)
+    exit(0)
+}
+start = now_ns()
+i = 0
+last = drawn
+while i < 200 {
+    last = screen()
+    i += 1
+}
+elapsed = now_ns() - start
+print("lyn_ms " + str_int(elapsed / 1000000))
+print("lyn_chars " + str_int(len(tui.plain(last))))
+same = tui.diff(last, last)
+print("lyn_unchanged_bytes " + str_int(len(same)))
+changed = screen()
+changed = tui.put(changed, 0, 7, "Q", tui.style(tui.rgb(226, 224, 214), tui.rgb(14, 16, 20)))
+one = tui.diff(last, changed)
+print("lyn_one_cell_bytes " + str_int(len(one)))

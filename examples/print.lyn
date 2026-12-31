@@ -1,0 +1,13 @@
+module print
+
+// print writes values to standard output, one line per call.
+// Pieces given to one print are separated by one space.
+fn main() {
+    print("hello from lyn")
+    name = "Lyn"
+    print("hello", name)
+    print("sum:", 2 + 3)
+    print("interpolation:", "one and {1 + 1}")
+    print("literal braces: \{x}")
+    print(true, 42, [1, 2, 3])
+}

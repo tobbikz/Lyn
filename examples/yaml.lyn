@@ -1,0 +1,21 @@
+module yaml
+
+import yaml
+
+// yaml.json reads one YAML document and gives JSON text, or why it cannot.
+fn main() {
+    text = "name: Lyn\ntags:\n  - fast\n  - small\n"
+    switch yaml.json(text) {
+        case Ok(j) {
+            print(j)
+            m = json_parse(j)
+            print(map_or(m, "name", "?"))
+            print(map_or(m, "tags", []))
+        }
+        case Err(e) { print(e) }
+    }
+    switch yaml.json("name: [") {
+        case Ok(j) { print(j) }
+        case Err(e) { print(e) }
+    }
+}

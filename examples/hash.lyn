@@ -1,0 +1,10 @@
+module hash
+
+import hash
+
+// hash.text gives a digest as hex. 256 is SHA-256. text64 is Base64 of the bytes.
+fn main() {
+    print(hash.text(256, "abc"))
+    print(hash.text(256, ""))
+    print(hash.text64("abc"))
+}

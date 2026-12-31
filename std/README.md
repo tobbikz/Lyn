@@ -1,5 +1,7 @@
 # std — optional kits
 
+Short programs for several of these kits are in [`../examples/`](../examples/): `csv`, `toml`, `yaml`, `xml`, `set`, `queue`, `hash`, `date`, `dec`, `pattern`, `schema` and `conf`.
+
 ## Text and files
 
 | Module | Role |

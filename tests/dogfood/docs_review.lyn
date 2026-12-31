@@ -53,7 +53,7 @@ f/main()>U/io,fs{
   bad=need(page(root,"docs/start/README.md"),"## Linux",bad)
   bad=need(page(root,"docs/start/README.md"),"## Windows",bad)
   bad=need(page(root,"docs/start/README.md"),"## macOS",bad)
-  bad=need(page(root,"docs/core/README.md"),"examples/harness_ping.json",bad)
+  bad=need(page(root,"docs/core/README.md"),"lyn harness FILE",bad)
   bad=need(page(root,"docs/core/README.md"),"does not reject a patch that adds an effect",bad)
   bad=need(page(root,"docs/core/README.md"),"## Compile & run",bad)
   bad=need(page(root,"docs/core/README.md"),"## Layout",bad)
@@ -70,7 +70,8 @@ f/main()>U/io,fs{
   ?str_contains(page(root,"docs/BENCHMARKS.md"),"Five programs are early exit"){bad=bad+1 print("benchmarks page still carries the early-exit paragraph")}
   ?str_contains(page(root,"docs/BENCHMARKS.md"),"Pack asm, not a program in Lyn"){bad=bad+1 print("benchmarks page still carries the pack caption")}
   ?file_exists(sys.join(root,"a1.lyn")){bad=bad+1 print("missing move of a1.lyn")}
-  ?file_exists(sys.join(root,"examples/a1.lyn"))==false{bad=bad+1 print("missing examples/a1.lyn")}
+  ?file_exists(sys.join(root,"examples/a1.lyn")){bad=bad+1 print("old examples/a1.lyn is still there")}
+  ?file_exists(sys.join(root,"examples/print.lyn"))==false{bad=bad+1 print("missing examples/print.lyn")}
   ?str_contains(qa,"An effect and a mark are not that check")==false{bad=bad+1 print("missing hot-patch mark sentence")}
   bad=need(qa,"no column for fuel",bad)
   bad=need(qa,"does not rewrite a changed signature",bad)

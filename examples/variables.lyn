@@ -1,0 +1,21 @@
+module variables
+
+// The first x = ... makes the variable; later ones change it.
+fn main() {
+    x = 1
+    x = x + 2
+    print(x)
+
+    x += 4
+    x++
+    print(x)
+
+    let x = 10 // let makes a second variable with the same name
+    print(x)
+
+    count = 3
+    count -= 1
+    count *= 5
+    count /= 2
+    print(count)
+}

@@ -1,0 +1,30 @@
+module option
+
+// An Option holds Some(value) or none: it may have no value.
+fn find(xs, x) {
+    for i in 0..len(xs) {
+        if xs[i] == x { return i }
+    }
+    return none
+}
+
+fn main() {
+    index = find(["a", "b"], "b")
+    if index != none {
+        print("at {index}")
+    } else {
+        print("missing")
+    }
+
+    switch find(["a"], "z") {
+        case Some(v) { print(v) }
+        case none { print("none") }
+    }
+    print(or_else(find(["a"], "z"), -1))
+
+    fn twice(xs, x) {
+        i = try find(xs, x)
+        return i * 2
+    }
+    print(twice(["a", "b"], "b"), twice(["a"], "z"))
+}

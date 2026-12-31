@@ -1,0 +1,23 @@
+module try_operator
+
+// try opens a Result: it gives the Ok value, or returns the Err from here.
+fn half(n) {
+    if n % 2 != 0 { return Err("odd") }
+    return Ok(n / 2)
+}
+
+fn quarter(n) {
+    h = try half(n)
+    return half(h)
+}
+
+fn main() {
+    switch quarter(8) {
+        case Ok(v) { print(v) }
+        case Err(e) { print(e) }
+    }
+    switch quarter(6) {
+        case Ok(v) { print(v) }
+        case Err(e) { print(e) }
+    }
+}

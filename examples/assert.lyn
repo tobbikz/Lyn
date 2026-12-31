@@ -1,0 +1,10 @@
+module assert
+
+// assert stops the program when its condition is false.
+fn main() {
+    x = 10
+    assert(x > 0)
+    print("positive")
+    assert(x == 10)
+    print("ten")
+}

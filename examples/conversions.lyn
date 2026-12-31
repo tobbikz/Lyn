@@ -1,0 +1,15 @@
+module conversions
+
+// Built-ins turn numbers into text and parse text into numbers.
+fn main() {
+    print(str_int(42), str_float(1.5))
+    print(len("Lyn"), contains("Lyn", "y"))
+    switch sys.int("12a") {
+        case Some(n) { print("number", n) }
+        case none { print("not a number") }
+    }
+    switch sys.int("21") {
+        case Some(n) { print("number", n) }
+        case none { print("not a number") }
+    }
+}

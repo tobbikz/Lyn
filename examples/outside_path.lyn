@@ -1,5 +1,0 @@
-m/outside_path
-f/main()>U/fs{
-  p:=read_file("note.txt")
-  write_file(p,"x")
-}

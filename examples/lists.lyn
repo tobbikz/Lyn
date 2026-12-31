@@ -1,0 +1,14 @@
+module lists
+
+// A list holds values in order and can grow or change elements.
+fn main() {
+    xs = [1, 2, 3]
+    print(xs, len(xs), xs[0], xs[2])
+    xs += [4, 5]
+    xs[1] = 20
+    print(xs, len(xs))
+    print(get_or(xs, 99, -1))
+    nested = [[1, 2], [3, 4]]
+    nested[1][0] = 9
+    print(nested)
+}

@@ -227,7 +227,7 @@ An argument that begins with `-` is an option for many programs, so hold those w
 
 ## An agent
 
-`lyn examples/agent.lyn` is an agent that does what an AI says, in 66 lines, and runs without network. In it an AI that was fooled asks for `rm -rf /` and for a file out of its folder.
+`lyn tests/dogfood/agent_app.lyn` is an agent that does what an AI says, in 73 lines, and runs without network. In it an AI that was fooled asks for `rm -rf /` and for a file out of its folder.
 
 ## What it does not promise
 

@@ -1,0 +1,13 @@
+module conf
+
+import conf
+
+// conf.read checks a NAME = VALUE file against a record of the program.
+// The record is still written in the compact form: r/App, with /// rules.
+fn main() {
+    src = "m/app\nr/App\{\n  name:S /// 1..40\n  port:I /// 1..65535\n}\n/// @conf /tmp/lyn_example_app.conf App\nf/main()>U/io\{print(1)}\n"
+    write_file("/tmp/lyn_example_app.lyn", src)
+    write_file("/tmp/lyn_example_app.conf", "name = web\nport = 8080\n")
+    c = conf.read("/tmp/lyn_example_app.lyn")
+    print(conf.text(c, "name"), conf.int(c, "port"))
+}

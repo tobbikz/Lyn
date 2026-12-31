@@ -1,0 +1,24 @@
+module pattern_matching
+
+enum Item { Empty, One(int), Two(int, string), Maybe(Option<int>) }
+
+// A case can match a value, bind a name, or look inside what a value carries.
+fn describe(item) {
+    switch item {
+        case Empty { return "empty" }
+        case One(3) { return "three" }
+        case One(n) { return "number {n}" }
+        case Two(n, s) { return "{s}={n}" }
+        case Maybe(Some(n)) { return "some {n}" }
+        case Maybe(none) { return "nothing" }
+    }
+}
+
+fn main() {
+    print(describe(Empty))
+    print(describe(One(3)))
+    print(describe(One(7)))
+    print(describe(Two(4, "pair")))
+    print(describe(Maybe(Some(9))))
+    print(describe(Maybe(none)))
+}

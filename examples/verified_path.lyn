@@ -1,0 +1,27 @@
+module verified_path
+
+// A verifier takes text from outside and returns a Verified path, or an error.
+// A Verified path is a text that a verifier checked for a path.
+Result<Verified<string, path>, string> path_for(Tainted<string> name) {
+    if name == "" { return Err("empty name") }
+    if contains(name, "/") { return Err("a name has no slash") }
+    return Ok("/tmp/lyn_example_" + name)
+}
+
+void save(Tainted<string> name, string text) {
+    switch path_for(name) {
+        case Ok(p) {
+            write_file(p, text)
+            print("wrote", p)
+            print(read_file(p))
+        }
+        case Err(e) {
+            print("refused:", e)
+        }
+    }
+}
+
+fn main() {
+    save(infer("note.txt"), "safe text")
+    save(infer("../outside"), "no")
+}

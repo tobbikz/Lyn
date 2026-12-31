@@ -1,0 +1,13 @@
+module for_range
+
+// a..b goes from a to b and stops before b.
+fn main() {
+    for i in 0..5 {
+        print(i)
+    }
+    total = 0
+    for n in 0..10 {
+        total += n
+    }
+    print("sum", total)
+}

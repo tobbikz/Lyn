@@ -1,0 +1,12 @@
+module dec
+
+import dec
+
+// Decimals stay texts, so 0.1 + 0.2 is exact. A text that is not a decimal gives "".
+fn main() {
+    print(dec.sum("0.1", "0.2"))
+    print(dec.sub("10.00", "0.25"))
+    print(dec.mul("1.50", "2"))
+    print(dec.cmp("1.20", "1.2"))
+    print(dec.of("nope") == "")
+}

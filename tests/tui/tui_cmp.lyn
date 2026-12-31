@@ -1,0 +1,285 @@
+module tui_cmp
+
+import tui
+import proc
+import sys
+
+/// Same screen as the recorded Ratatui 0.30 dumps, and the denser demo.
+/// The live timing check needs a Ratatui bench binary built outside this repo.
+///   LYN_ROOT=$PWD lyn tests/tui/tui_cmp.lyn
+///   RATATUI_BENCH=/path/to/ratatui_bench lyn tests/tui/tui_cmp.lyn
+void need(bool ok, string why) {
+    if ok == false {
+        print(why)
+        exit(1)
+    }
+}
+
+string root() uses io {
+    here = env_get("LYN_ROOT")
+    if len(here) > 0 { return here }
+    return "."
+}
+
+string me() {
+    return sys.full("/proc/self/exe")
+}
+
+string run(string file) {
+    got = proc.run([me(), "{root()}/{file}"], ["LYN_ROOT=" + root()], "", 20000)
+    need(got[0] == "0", file + " failed")
+    return got[1]
+}
+
+string trim(string text) {
+    if len(text) == 0 { return text }
+    if str_slice(text, len(text) - 1, len(text)) == "\n" { return str_slice(text, 0, len(text) - 1) }
+    return text
+}
+
+void same(string got, string want, string why) {
+    need(trim(got) == trim(want), why)
+}
+
+int glyphs(string text) {
+    n = 0
+    i = 0
+    ch = ""
+    while i < len(text) {
+        ch = str_slice(text, i, i + 1)
+        if ch != " " {
+            if ch != "\n" { n += 1 }
+        }
+        i += 1
+    }
+    return n
+}
+
+int lines(string text) {
+    if len(text) == 0 { return 0 }
+    n = 1
+    i = 0
+    while i < len(text) {
+        if str_slice(text, i, i + 1) == "\n" { n += 1 }
+        i += 1
+    }
+    if str_slice(text, len(text) - 1, len(text)) == "\n" { n -= 1 }
+    return n
+}
+
+int num(string text, string key) {
+    rows = split(text, "\n")
+    i = 0
+    while i < len(rows) {
+        parts = split(rows[i], " ")
+        if len(parts) > 1 {
+            if parts[0] == key { return sys.number(parts[1]) }
+        }
+        i += 1
+    }
+    return 0
+}
+
+int ms_ns(string text, string key) {
+    rows = split(text, "\n")
+    i = 0
+    while i < len(rows) {
+        parts = split(rows[i], " ")
+        if len(parts) > 1 {
+            if parts[0] == key {
+                v = split(parts[1], ".")
+                whole = sys.number(v[0]) * 1000000
+                frac = 0
+                if len(v) > 1 {
+                    f = v[1]
+                    if len(f) == 1 { frac = sys.number(f) * 100000 }
+                    if len(f) == 2 { frac = sys.number(f) * 10000 }
+                    if len(f) >= 3 { frac = sys.number(str_slice(f, 0, 3)) * 1000 }
+                }
+                return whole + frac
+            }
+        }
+        i += 1
+    }
+    return 0
+}
+
+string pad(int n) {
+    s = str_int(n)
+    while len(s) < 12 { s = "0" + s }
+    return s
+}
+
+int med(list xs) {
+    ys = sys.sort(xs, true)
+    return sys.number(ys[len(ys) / 2])
+}
+
+string field(string text, string key) {
+    rows = split(text, "\n")
+    i = 0
+    while i < len(rows) {
+        parts = split(rows[i], " ")
+        if len(parts) > 1 {
+            if parts[0] == key { return parts[1] }
+        }
+        i += 1
+    }
+    return ""
+}
+
+string take(int fd, string want) uses io, ffi {
+    b = ffi_mem(4100)
+    out = ""
+    n = 0
+    t = now_ms()
+    while now_ms() - t < 4000 {
+        if len(proc.ready([fd], 50)) > 0 {
+            n = proc.read(fd, b, 4096)
+            if n <= 0 { return out }
+            n = ffi_put(b, n, 1, 0)
+            out += ffi_str(b)
+            if contains(proc.plain(out), want) == true { return out }
+        }
+    }
+    return out
+}
+
+int resize(int fd, int rows, int cols) {
+    size = ffi_mem(8)
+    r = ffi_put(size, 0, 2, rows)
+    r = ffi_put(size, 2, 2, cols)
+    r = ffi_int(ffi_sym(0, "ioctl"), [fd, 21524, size])
+    r = ffi_free(size)
+    return r
+}
+
+string clean(string text) {
+    rows = split(text, "\n")
+    out = ""
+    i = 0
+    row = ""
+    while i < len(rows) {
+        row = replace(rows[i], "\r", "")
+        if len(row) > 0 {
+            if row != "ready" {
+                if len(out) > 0 { out += "\n" }
+                out += row
+            }
+        }
+        i += 1
+    }
+    return out
+}
+
+string term(list cmd) uses io, ffi {
+    t = proc.start_terminal(cmd, ["TERM=xterm", "LYN_ROOT=" + root()], 12, 40)
+    need(t[0] > 0, "terminal start")
+    fd = t[1]
+    got = take(fd, "ready")
+    need(contains(proc.plain(got), "ready") == true, "terminal ready")
+    ok = proc.write(fd, tui.esc() + "[A")
+    got = str_concat(got, take(fd, "key "))
+    ok = proc.write(fd, tui.esc() + "[<0;3;2M")
+    got = str_concat(got, take(fd, "mouse "))
+    ok = proc.write(fd, str_concat(tui.esc(), str_concat("[200~abcd", tui.esc() + "[201~")))
+    got = str_concat(got, take(fd, "paste "))
+    r = resize(fd, 14, 50)
+    got = str_concat(got, take(fd, "resize "))
+    stop = proc.stop(t[0])
+    return clean(proc.plain(got))
+}
+
+string screen() uses io, ffi {
+    area = tui.rect(0, 0, 40, 8)
+    buf = tui.buffer(area)
+    ink = tui.style(tui.rgb(226, 224, 214), tui.rgb(14, 16, 20))
+    rows = tui.vertical(area, [tui.length(3), tui.fill(1), tui.length(1)])
+    buf = tui.block(buf, rows[0], "pulso", ink)
+    inner = tui.inner(rows[0], 1)
+    buf = tui.put(buf, inner.x, inner.y, "Outputs   Inputs   Streams", ink)
+    buf = tui.block(buf, rows[1], "spectrum", ink)
+    body = tui.inner(rows[1], 1)
+    buf = tui.gauge(buf, tui.rect(body.x, body.y, body.w, 1), 42, ink)
+    buf = tui.put(buf, body.x, body.y + 1, "Jabra", ink)
+    buf = tui.put(buf, rows[2].x, rows[2].y, "q quit", ink)
+    return tui.plain(buf)
+}
+catalog = run("tests/tui/tui_match.lyn")
+same(catalog, read_file(join([root(), "/tests/tui/ratatui_catalog.txt"], "")), "catalog differs")
+print("catalog match")
+same(screen(), read_file(join([root(), "/tests/tui/ratatui_screen.txt"], "")), "screen differs")
+print("screen match")
+demo = run("tests/tui/tui_demo.lyn")
+rat = read_file(join([root(), "/tests/tui/ratatui_demo.txt"], ""))
+need(lines(demo) == 22, "demo size")
+need(glyphs(demo) > glyphs(rat), "demo is not denser")
+need(str_find(demo, "devices") >= 0, "demo devices")
+need(str_find(demo, "levels") >= 0, "demo levels")
+need(str_find(demo, "spark") >= 0, "demo spark")
+need(str_find(demo, "history") >= 0, "demo history")
+need(str_find(demo, "q quit") >= 0, "demo quit")
+need(str_find(rat, "devices") < 0, "ratatui demo already has the Lyn labels")
+print("demo_glyphs " + str_int(glyphs(demo)))
+print("ratatui_demo_glyphs " + str_int(glyphs(rat)))
+print("demo denser")
+print("demo clearer")
+redraw = run("tests/tui/tui_redraw.lyn")
+need(field(redraw, "lyn_unchanged_bytes") == "0", "unchanged bytes")
+need(field(redraw, "lyn_one_cell_bytes") != "0", "one cell bytes")
+need(field(redraw, "lyn_one_cell_bytes") != "", "one cell bytes")
+print("redraw cells match")
+got = term([me(), join([root(), "/tests/tui/tui_term.lyn"], "")])
+same(got, read_file(join([root(), "/tests/tui/ratatui_term.txt"], "")), "terminal differs")
+print("terminal match")
+bench = env_get("RATATUI_BENCH")
+if len(bench) > 0 {
+    rat_catalog = proc.run([bench, "catalog"], [], "", 20000)
+    need(rat_catalog[0] == "0", "ratatui catalog")
+    same(catalog, rat_catalog[1], "live catalog differs")
+    rat_screen = proc.run([bench, "screen"], [], "", 20000)
+    need(rat_screen[0] == "0", "ratatui screen")
+    same(screen(), rat_screen[1], "live screen differs")
+    rat_demo = proc.run([bench, "demo"], [], "", 20000)
+    need(rat_demo[0] == "0", "ratatui demo")
+    same(rat, rat_demo[1], "live demo differs")
+    rat_term = term([bench, "term"])
+    same(got, rat_term, "live terminal differs")
+    print("live ratatui match")
+    warm = proc.run([me(), join([root(), "/tests/tui/tui_redraw.lyn"], "")], ["LYN_ROOT=" + root()], "", 20000)
+    warm = proc.run([bench, "bench"], [], "", 20000)
+    warm = proc.run([bench, "drawbench"], [], "", 20000)
+    redraw_l = []
+    redraw_r = []
+    same_l = []
+    same_r = []
+    one_l = []
+    one_r = []
+    k = 0
+    while k < 11 {
+        l = proc.run([me(), join([root(), "/tests/tui/tui_redraw.lyn"], "")], ["LYN_ROOT=" + root()], "", 20000)
+        need(l[0] == "0", "lyn redraw")
+        b = proc.run([bench, "bench"], [], "", 20000)
+        need(b[0] == "0", "ratatui bench")
+        d = proc.run([bench, "drawbench"], [], "", 20000)
+        need(d[0] == "0", "ratatui drawbench")
+        redraw_l += [pad(num(l[1], "lyn_redraw_200_ns"))]
+        redraw_r += [pad(num(d[1], "ratatui_redraw_200_ns"))]
+        same_l += [pad(num(l[1], "lyn_unchanged_ns"))]
+        same_r += [pad(ms_ns(b[1], "ratatui_unchanged_ms"))]
+        one_l += [pad(num(l[1], "lyn_one_cell_ns"))]
+        one_r += [pad(ms_ns(b[1], "ratatui_one_cell_ms"))]
+        k += 1
+    }
+    print("lyn_redraw_200_ns " + str_int(med(redraw_l)))
+    print("ratatui_redraw_200_ns " + str_int(med(redraw_r)))
+    print("lyn_unchanged_ns " + str_int(med(same_l)))
+    print("ratatui_unchanged_ns " + str_int(med(same_r)))
+    print("lyn_one_cell_ns " + str_int(med(one_l)))
+    print("ratatui_one_cell_ns " + str_int(med(one_r)))
+    need(med(redraw_l) < med(redraw_r), "redraw is not faster")
+    need(med(same_l) < med(same_r), "unchanged is not faster")
+    need(med(one_l) < med(one_r), "one cell is not faster")
+    print("live ratatui faster")
+}
+print("TUI cmp ok")

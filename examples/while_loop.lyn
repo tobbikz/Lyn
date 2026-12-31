@@ -1,0 +1,11 @@
+module while_loop
+
+// while repeats its body while the condition is true.
+fn main() {
+    n = 3
+    while n > 0 {
+        print(n)
+        n -= 1
+    }
+    print("done")
+}
