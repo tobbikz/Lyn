@@ -1205,7 +1205,15 @@ jwalk:
 	call	jasks
 	testl	%eax, %eax
 	jne	11f
-	movq	16(%rbx), %rdi			/* another variable that may: both have the same numbers (nat_share) */
+	movq	16(%rbx), %rdi			/* a text that goes on growing: of who gets it */
+	cmpl	$3, (%rdi)
+	jne	12f
+	call	jgbase
+	testl	%eax, %eax
+	js	12f
+	movl	$1, %eax
+	jmp	11f
+12:	movq	16(%rbx), %rdi			/* another variable that may: both have the same numbers (nat_share) */
 	call	jpkname
 	js	1f
 	movl	$1, %eax
@@ -2946,6 +2954,17 @@ jmany:
 	movq	(%rbx,%r14,8), %rdi
 	cmpq	$0, (%rsp)			/* a list of numbers that it only reads goes as it is */
 	je	3f
+	movq	(%rsp), %rsi			/* and a text that it makes longer, that nobody else has */
+	movl	%r14d, %edx
+	call	jgoes
+	testl	%eax, %eax
+	je	32f
+	movq	(%rbx,%r14,8), %rdi
+	imulq	$40, %r14, %rsi
+	addq	%r13, %rsi
+	call	jgrow
+	jmp	4f
+32:	movq	(%rbx,%r14,8), %rdi
 	call	jpkvar
 	testl	%eax, %eax
 	js	31f
@@ -4096,6 +4115,11 @@ jtail:
 	movl	%eax, %r12d
 	xorl	%r13d, %r13d
 	subq	$128, %rsp
+	cmpl	$0, jpure(%rip)
+	jne	1f
+	movq	jgst(%rip), %rdi
+	call	jgvalid
+	movl	%eax, jgv(%rip)
 1:	cmpl	%r12d, %r13d
 	jge	2f
 	movl	$40, %edi
@@ -4105,8 +4129,18 @@ jtail:
 	movq	(%rdx,%r13,8), %rdi
 	cmpl	$0, jpure(%rip)
 	jne	11f
-	movq	%rax, %rsi
-	call	jval
+	pushq	%rax
+	pushq	%rdi
+	movq	jfn(%rip), %rsi
+	movl	%r13d, %edx
+	call	jgoes
+	popq	%rdi
+	popq	%rsi
+	testl	%eax, %eax
+	je	13f
+	call	jgrow
+	jmp	12f
+13:	call	jval
 	jmp	12f
 11:	pushq	%rax
 	call	jbits
@@ -4115,6 +4149,7 @@ jtail:
 12:	incl	%r13d
 	jmp	1b
 2:	xorl	%r13d, %r13d
+	movl	$0, jgv(%rip)
 3:	cmpl	%r12d, %r13d
 	jge	4f
 	movq	jfn(%rip), %rcx
@@ -4263,6 +4298,7 @@ jstmts:
 	call	jval
 	jmp	.Ljs_done
 .Ljs_ret:
+	movq	%rbx, jgst(%rip)
 	movq	16(%rbx), %rdi
 	call	jtail
 	testl	%eax, %eax
@@ -4279,7 +4315,10 @@ jstmts:
 	movq	16(%rbx), %rdi
 	call	jbits
 	jmp	2f
-1:	call	jgive
+1:	movq	%rbx, %rdi
+	call	jgret
+	movq	16(%rbx), %rdi
+	call	jgive
 	movq	16(%rbx), %rdi
 	movq	$RET, %rsi
 	call	jval
@@ -4376,7 +4415,29 @@ jstmts:
 	call	jpacks
 	testl	%eax, %eax
 	jne	5f
-	movl	%r13d, %eax
+	movq	%rbx, %rdi
+	call	jgvalid
+	testl	%eax, %eax
+	je	93f
+	movl	%eax, jgv(%rip)
+	movl	$40, %edi
+	call	jnew
+	pushq	%rax
+	pushq	%rax
+	movq	16(%rbx), %rdi
+	movq	%rax, %rsi
+	call	jgrow
+	movl	$0, jgv(%rip)
+	movq	%r14, %rsi
+	JM	0x8d, 7, W
+	PTR	8(%rbx), 0xbe
+	CALLS	nat_drop
+	popq	%rdi
+	popq	%rdi
+	movq	%r14, %rsi
+	call	jcopy
+	jmp	5f
+93:	movl	%r13d, %eax
 	SLOT
 	movl	8(%r11), %eax
 92:
@@ -4408,7 +4469,13 @@ jstmts:
 	popq	%rdx
 	SLOT
 	JM	0x8d, 6, W
-	CALLS	nat_share
+	movq	%rbx, %rdi
+	call	jgvalidv
+	testl	%eax, %eax
+	je	95f
+	CALLS	nat_hand
+	jmp	5f
+95:	CALLS	nat_share
 	jmp	5f
 94:
 	cmpl	$1, %eax
@@ -4499,8 +4566,11 @@ jstmts:
  * to f what who called us takes. rdi the expression */
 jgive:
 	movq	jfn(%rip), %rcx
+	cmpl	$2, 36(%rcx)
+	je	11f
 	cmpl	$5, 36(%rcx)			/* a list, or not said */
 	jb	9f
+11:
 	cmpq	$0, 56(%rcx)			/* @post looks at the answer */
 	jne	9f
 	cmpl	$0, dbg_on(%rip)
@@ -4516,9 +4586,15 @@ jgive:
 	popq	%rdx
 	testq	%rax, %rax
 	je	9f
-	cmpl	$5, 36(%rax)
+	movq	jfn(%rip), %rcx
+	cmpl	$2, 36(%rcx)			/* a text is only for who wants a text */
+	jne	12f
+	cmpl	$2, 36(%rax)
+	jne	9f
+	jmp	13f
+12:	cmpl	$5, 36(%rax)
 	jb	9f
-	cmpl	32(%rax), %edx
+13:	cmpl	32(%rax), %edx
 	jne	9f
 	movl	$2, jwants(%rip)
 9:	ret
@@ -4545,6 +4621,22 @@ jgive:
 	movl	%r12d, %esi
 	movl	$4, %eax
 	call	jjump
+	movq	jfn(%rip), %rcx
+	cmpl	$2, 36(%rcx)
+	jne	14f
+	movq	%rbx, %rsi			/* a text that only x has: as it is, and x has it no more */
+	JM	0x83, 7
+	EM	PKT
+	movl	%r12d, %esi
+	movl	$5, %eax
+	call	jjump
+	movq	%rbx, %rsi
+	JM	0x8d, 6, W
+	movq	$RET, %rsi
+	JM	0x8d, 7, W
+	CALLS	nat_move
+	jmp	15f
+14:
 	movq	%rbx, %rsi
 	JM	0x8b, 0
 	EM	0x83,0xe8,PKI			/* sub eax,PKI */
@@ -4578,7 +4670,7 @@ jgive:
 	JM	0xc7, 0, W
 	movl	$4, %eax
 	call	je4
-	xorl	%esi, %esi
+15:	xorl	%esi, %esi
 	movl	$-1, %eax
 	call	jjump
 	movl	%r12d, %edi
@@ -4925,6 +5017,7 @@ jreads1:
 	ret
 /* is the name rdi that one, or a.something of it? ZF */
 jrdis:	movq	jrd_name(%rip), %rsi
+jrdis1:
 1:	movzbl	(%rsi), %eax
 	testl	%eax, %eax
 	je	2f
@@ -5178,6 +5271,865 @@ jrd_name: .skip	8
 jrd_i:	.skip	8
 jrd_clos: .skip	8
 jmfn:	.skip	8
+	.text
+
+/* ---- a text that grows from one function to another (#1252) ---------------------------------------------------------------------------
+ *
+ * `f = row(f, x)`, where row says ^str_concat(f, x), or gives f to another one that does: the text goes from hand to hand. Each of them would
+ * copy all of it. When who has it does not name it any more, it is moved: whoever gets it has it alone (PKT), and writes after its end.
+ *
+ * Two things are asked. jmoves: does the function make that argument longer? It is only to know what is worth it, but the one that is called and
+ * those that call it are made at other times, so the answer depends on the program only. jgvalid: is this the last time that the variable is
+ * named? That one has to be right: after it the variable has "". */
+
+/* rdi an expression > eax the variable that it makes longer, or gives to a function that does; -1 none */
+	.globl	jgbase
+	.type	jgbase, @function
+jgbase:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	movq	%rdi, %rbx
+	cmpl	$0, dbg_on(%rip)
+	jne	8f
+	cmpl	$0, opt_off(%rip)
+	jne	8f
+	movl	(%rbx), %eax
+	cmpl	$2, %eax
+	je	2f
+	cmpl	$3, %eax
+	jne	8f
+	movq	24(%rbx), %rdi
+	call	juser
+	testq	%rax, %rax
+	je	3f
+	movq	%rax, %r12
+	cmpl	$2, 36(%r12)			/* it gives a text */
+	jne	8f
+	movl	40(%rbx), %r13d
+	cmpl	32(%r12), %r13d
+	jne	8f
+1:	decl	%r13d
+	js	8f
+	movq	%r12, %rdi
+	movl	%r13d, %esi
+	call	jmoves
+	testl	%eax, %eax
+	je	1b
+	movslq	%r13d, %rcx
+	movq	32(%rbx), %rax
+	movq	(%rax,%rcx,8), %rdi
+	call	jgbase
+	testl	%eax, %eax
+	js	1b
+	jmp	9f
+2:	movq	16(%rbx), %rdi
+	call	jslot
+	jmp	9f
+3:	cmpl	$2, 40(%rbx)
+	jne	8f
+	movq	24(%rbx), %rdi
+	leaq	n_concat(%rip), %rsi
+	call	qcmp
+	testl	%eax, %eax
+	jne	8f
+	movq	24(%rbx), %rdi
+	call	jslot
+	testl	%eax, %eax
+	jns	8f
+	movq	32(%rbx), %rax
+	movq	(%rax), %rdi
+	call	jgbase
+	jmp	9f
+8:	movl	$-1, %eax
+9:	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+
+/* the argument rdi, number edx of the function rsi: is it the one that is moved (jgv)? > eax */
+	.type	jgoes, @function
+jgoes:
+	xorl	%eax, %eax
+	cmpl	$0, jgv(%rip)
+	je	9f
+	pushq	%rdi
+	movq	%rsi, %rdi
+	movl	%edx, %esi
+	call	jmoves
+	popq	%rdi
+	testl	%eax, %eax
+	je	9f
+	subq	$8, %rsp
+	call	jgbase
+	addq	$8, %rsp
+	incl	%eax
+	cmpl	jgv(%rip), %eax
+	sete	%al
+	movzbl	%al, %eax
+9:	ret
+
+/* the expression rdi, that makes the variable of jgv longer, as a value at the place rsi, that is of nobody else */
+	.type	jgrow, @function
+jgrow:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	movq	%rdi, %rbx
+	movq	%rsi, %r12
+	cmpl	$2, (%rbx)
+	je	2f
+	movq	24(%rbx), %rdi
+	call	juser
+	testq	%rax, %rax
+	je	3f
+	movl	$1, jwants(%rip)
+	movq	%rbx, %rdi
+	movq	%r12, %rsi
+	call	jcall
+	jmp	9f
+2:	movl	jgv(%rip), %eax
+	decl	%eax
+	SLOT
+	JM	0x8d, 6, W
+	movq	%r12, %rsi
+	JM	0x8d, 7, W
+	CALLS	nat_move
+	jmp	9f
+3:	movq	32(%rbx), %rax
+	movq	(%rax), %rdi
+	movq	%r12, %rsi
+	call	jgrow
+	movl	jtmp(%rip), %r13d
+	movq	32(%rbx), %rax
+	movq	8(%rax), %rdi
+	call	jplace
+	movq	%rax, %rsi
+	JM	0x8d, 6, W
+	movq	%r12, %rsi
+	JM	0x8d, 7, W
+	CALLS	nat_app1
+	movl	%r13d, jtmp(%rip)
+9:	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+
+/* rdi a statement: ^e, or x = e, where e makes a variable longer that nobody names after it > eax its number + 1, 0 when it is not so */
+	.type	jgvalid, @function
+jgvalid:
+	movl	$3, %eax
+	jmp	1f
+jgvalidv:					/* the same of x = y */
+	movl	$2, %eax
+1:	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	movq	%rdi, %rbx
+	movl	%eax, %r13d
+	cmpl	$0, jpure(%rip)
+	jne	8f
+	cmpl	$0, jregion(%rip)
+	jne	8f
+	cmpl	$-1, jplain(%rip)
+	je	8f
+	movq	jfn(%rip), %rax
+	cmpq	$0, 56(%rax)			/* @post may name it */
+	jne	8f
+	movq	16(%rbx), %rdi
+	testq	%rdi, %rdi
+	je	8f
+	cmpl	%r13d, (%rdi)
+	jne	8f
+	call	jgbase
+	testl	%eax, %eax
+	js	8f
+	movl	%eax, %r12d
+	movl	%eax, jgslot(%rip)
+	SLOT
+	cmpl	$6, 8(%r11)
+	jne	8f
+	testl	$1, 12(%r11)
+	je	8f
+	movq	(%r11), %rax
+	movq	%rax, jgname(%rip)
+	movq	16(%rbx), %rdi
+	call	jgcount
+	cmpl	$1, %eax
+	jne	8f
+	cmpl	$3, (%rbx)
+	je	7f
+	movq	8(%rbx), %rdi			/* x = e(x) */
+	call	jslot
+	cmpl	%eax, %r12d
+	je	6f
+	movq	%rbx, jgst1(%rip)
+	movl	$0, jgesc(%rip)
+	movq	jfn(%rip), %rax
+	movq	80(%rax), %rdi
+	movl	88(%rax), %esi
+	call	jglive
+	cmpl	$2, %eax
+	jb	8f
+7:	leal	1(%r12), %eax
+	jmp	9f
+6:	cmpl	$3, %r13d			/* x = x is nothing */
+	je	7b
+8:	xorl	%eax, %eax
+9:	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+
+/* the statements rdi, esi of them, where the statement jgst1 may be: what happens to the variable jgslot after that one? > eax 0 it is not here
+ * 1 it may be named  2 it gets another value, or the function ends, in all of the ways  3 nothing yet, and these end */
+	.type	jglive, @function
+jglive:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	movq	%rdi, %rbx
+	movl	%esi, %r12d
+1:	xorl	%eax, %eax
+	decl	%r12d
+	js	9f
+	cmpq	jgst1(%rip), %rbx
+	je	3f
+	movl	(%rbx), %eax
+	movq	64(%rbx), %rdi
+	movl	72(%rbx), %esi
+	cmpl	$5, %eax
+	je	5f
+	cmpl	$7, %eax
+	je	5f
+	cmpl	$6, %eax
+	je	6f
+	cmpl	$4, %eax
+	jne	8f
+	movq	32(%rbx), %rdi
+	movl	40(%rbx), %esi
+	call	jglive
+	testl	%eax, %eax
+	jne	2f
+	movq	48(%rbx), %rdi
+	movl	56(%rbx), %esi
+	testq	%rdi, %rdi
+	je	8f
+	call	jglive
+	testl	%eax, %eax
+	jne	2f
+	jmp	8f
+5:	call	jglive
+	testl	%eax, %eax
+	je	8f
+	cmpl	$3, %eax
+	jne	9f
+	cmpl	$5, (%rbx)			/* the loop goes around, */
+	jne	51f
+	movq	24(%rbx), %rdi
+	call	jgcount
+	testl	%eax, %eax
+	jne	7f
+51:	movq	64(%rbx), %rdi
+	movl	72(%rbx), %esi
+	call	jgfirst
+	cmpl	$1, %eax
+	je	9f
+	jmp	3f				/* or ends */
+6:	movslq	104(%rbx), %r13
+61:	decq	%r13
+	js	8f
+	movq	88(%rbx), %rax
+	movq	96(%rbx), %rcx
+	movq	(%rax,%r13,8), %rdi
+	movl	(%rcx,%r13,4), %esi
+	call	jglive
+	testl	%eax, %eax
+	je	61b
+2:	cmpl	$3, %eax
+	jne	9f
+3:	leaq	128(%rbx), %rdi			/* what follows it. After a `continue` in one of the ways jgesc stays: that way does not come to the rest */
+	movl	%r12d, %esi
+	call	jgfirst
+	cmpl	$1, %eax
+	je	9f
+	cmpl	$2, %eax
+	jne	31f
+	cmpl	$0, jgesc(%rip)
+	je	9f
+31:	movl	$3, %eax
+	jmp	9f
+7:	movl	$1, %eax
+	jmp	9f
+8:	subq	$-128, %rbx
+	jmp	1b
+9:	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+
+/* the statements rdi, esi of them, from the first one: what happens first to the variable jgslot? > eax 1 it may be named  2 it gets another value, for sure
+ * (or the function ends)  0 none of both is sure to happen. jgesc 1: there is a `break` or a `continue` */
+	.type	jgfirst, @function
+jgfirst:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	subq	$8, %rsp
+	movq	%rdi, %rbx
+	movl	%esi, %r12d
+1:	xorl	%eax, %eax
+	decl	%r12d
+	js	9f
+	movl	(%rbx), %eax
+	cmpl	$8, %eax
+	jae	10f
+	movq	16(%rbx), %rdi
+	cmpl	$3, %eax
+	jbe	3f
+	movq	24(%rbx), %rdi
+	cmpl	$7, %eax
+	jne	3f
+	movq	120(%rbx), %rdi
+3:	call	jgcount
+	testl	%eax, %eax
+	jne	7f
+	movl	(%rbx), %eax
+	testl	%eax, %eax
+	je	8f
+	cmpl	$3, %eax
+	je	2f
+	ja	4f
+	movq	8(%rbx), %rdi
+	call	jslot
+	cmpl	jgslot(%rip), %eax
+	jne	8f
+2:	movl	$2, %eax
+	jmp	9f
+10:	movl	$1, jgesc(%rip)
+	jmp	8f
+4:	movq	64(%rbx), %rdi
+	movl	72(%rbx), %esi
+	cmpl	$5, %eax
+	je	5f
+	cmpl	$7, %eax
+	je	5f
+	cmpl	$6, %eax
+	je	6f
+	movq	32(%rbx), %rdi
+	movl	40(%rbx), %esi
+	call	jgfirst
+	cmpl	$1, %eax
+	je	9f
+	movl	%eax, %r13d
+	movq	24(%rbx), %rcx			/* ?true{..}: what recs.S writes around the statements that take the place of another one */
+	cmpl	$8, (%rcx)
+	jne	41f
+	cmpq	$0, 8(%rcx)
+	je	41f
+	testl	%eax, %eax
+	jne	9f
+	jmp	8f
+41:	movq	48(%rbx), %rdi
+	movl	56(%rbx), %esi
+	testq	%rdi, %rdi
+	je	8f
+	call	jgfirst
+	cmpl	$1, %eax
+	je	9f
+	andl	%r13d, %eax			/* the two ways give it one */
+	jne	9f
+	jmp	8f
+5:	call	jgfirst				/* it may not go in */
+	cmpl	$1, %eax
+	je	9f
+	jmp	8f
+6:	movslq	104(%rbx), %r14
+61:	decq	%r14
+	js	8f
+	movq	88(%rbx), %rax
+	movq	96(%rbx), %rcx
+	movq	(%rax,%r14,8), %rdi
+	movl	(%rcx,%r14,4), %esi
+	call	jgfirst
+	cmpl	$1, %eax
+	je	9f
+	jmp	61b
+7:	movl	$1, %eax
+	jmp	9f
+8:	subq	$-128, %rbx
+	jmp	1b
+9:	addq	$8, %rsp
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+
+/* the loop rdi has x = e, x the variable esi. Is x made of itself, perhaps with other variables between: y = x  x = f(y)? > eax */
+	.globl	jgcycle
+	.type	jgcycle, @function
+jgcycle:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	subq	$8, %rsp
+	movq	%rdi, %rbx
+	movl	%esi, %r12d
+	movl	%esi, %r13d
+	movl	$8, %r14d
+1:	movq	64(%rbx), %rdi
+	movl	72(%rbx), %esi
+	movl	%r13d, %edx
+	call	jgfind
+	testl	%eax, %eax
+	js	8f
+	movl	%eax, %r13d
+	cmpl	%r12d, %r13d
+	je	7f
+	decl	%r14d
+	jne	1b
+8:	xorl	%eax, %eax
+	jmp	9f
+7:	movl	$1, %eax
+9:	addq	$8, %rsp
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+/* in the statements rdi, esi of them: what the variable edx is made of, the first time that it is so > eax the variable (jgbase), -1 */
+	.type	jgfind, @function
+jgfind:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	subq	$8, %rsp
+	movq	%rdi, %rbx
+	movl	%esi, %r12d
+	movl	%edx, %r13d
+1:	movl	$-1, %eax
+	decl	%r12d
+	js	9f
+	movl	(%rbx), %eax
+	testl	%eax, %eax
+	je	8f
+	cmpl	$3, %eax
+	je	8f
+	cmpl	$8, %eax
+	jae	8f
+	cmpl	$2, %eax
+	jbe	2f
+	movq	64(%rbx), %rdi
+	movl	72(%rbx), %esi
+	cmpl	$5, %eax
+	je	5f
+	cmpl	$7, %eax
+	je	5f
+	cmpl	$6, %eax
+	je	6f
+	movq	32(%rbx), %rdi
+	movl	40(%rbx), %esi
+	movl	%r13d, %edx
+	call	jgfind
+	testl	%eax, %eax
+	jns	9f
+	movq	48(%rbx), %rdi
+	movl	56(%rbx), %esi
+	testq	%rdi, %rdi
+	je	8f
+5:	movl	%r13d, %edx
+	call	jgfind
+	testl	%eax, %eax
+	jns	9f
+	jmp	8f
+6:	movslq	104(%rbx), %r14
+61:	decq	%r14
+	js	8f
+	movq	88(%rbx), %rax
+	movq	96(%rbx), %rcx
+	movq	(%rax,%r14,8), %rdi
+	movl	(%rcx,%r14,4), %esi
+	movl	%r13d, %edx
+	call	jgfind
+	testl	%eax, %eax
+	jns	9f
+	jmp	61b
+2:	movq	8(%rbx), %rdi
+	call	jslot
+	cmpl	%eax, %r13d
+	jne	8f
+	movq	16(%rbx), %rdi
+	call	jgbase
+	testl	%eax, %eax
+	js	8f
+	cmpl	%eax, %r13d
+	jne	9f
+8:	subq	$-128, %rbx
+	jmp	1b
+9:	addq	$8, %rsp
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+
+/* how many times the expression rdi names jgname > eax. A closure, or what is not known here, counts as two */
+	.type	jgcount, @function
+jgcount:
+	xorl	%eax, %eax
+	testq	%rdi, %rdi
+	je	99f
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	subq	$8, %rsp
+	movq	%rdi, %rbx
+	xorl	%r14d, %r14d
+	movl	(%rbx), %eax
+	cmpl	$1, %eax
+	jbe	9f
+	cmpl	$8, %eax
+	je	9f
+	cmpl	$9, %eax
+	je	9f
+	cmpl	$2, %eax
+	je	2f
+	cmpl	$3, %eax
+	je	3f
+	cmpl	$4, %eax
+	je	4f
+	cmpl	$5, %eax
+	je	4f
+	cmpl	$15, %eax
+	je	4f
+	cmpl	$7, %eax
+	je	7f
+	cmpl	$10, %eax
+	je	5f
+	cmpl	$11, %eax
+	je	41f
+	cmpl	$13, %eax
+	je	43f
+	movl	$2, %r14d
+	jmp	9f
+2:	movq	16(%rbx), %rdi
+	call	jgis
+	jne	9f
+	incl	%r14d
+	jmp	9f
+3:	movq	24(%rbx), %rdi
+	call	jgis
+	jne	5f
+	movl	$2, %r14d
+	jmp	9f
+43:	movq	48(%rbx), %rdi
+	call	jgcount
+	addl	%eax, %r14d
+5:	movslq	40(%rbx), %r12
+	movq	32(%rbx), %r13
+	jmp	6f
+7:	movslq	80(%rbx), %r12
+	movq	72(%rbx), %r13
+6:	decq	%r12
+	js	9f
+	movq	(%r13,%r12,8), %rdi
+	call	jgcount
+	addl	%eax, %r14d
+	jmp	6b
+4:	movq	56(%rbx), %rdi
+	call	jgcount
+	addl	%eax, %r14d
+41:	movq	48(%rbx), %rdi
+	call	jgcount
+	addl	%eax, %r14d
+9:	movl	%r14d, %eax
+	addq	$8, %rsp
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+99:	ret
+/* is the name rdi jgname, or a.something of it? ZF */
+jgis:	movq	jgname(%rip), %rsi
+	jmp	jrdis1
+
+/* ^e in a function that gives a text, rdi the statement: when who called takes one that it has alone, e is made like that. What follows is for when
+ * it does not */
+	.type	jgret, @function
+jgret:
+	pushq	%rbx
+	pushq	%r12
+	subq	$8, %rsp
+	movq	%rdi, %rbx
+	movq	jfn(%rip), %rcx
+	cmpl	$2, 36(%rcx)
+	jne	9f
+	call	jgvalid
+	testl	%eax, %eax
+	je	9f
+	movl	%eax, jgv(%rip)
+	call	jnewl
+	movl	%eax, %r12d
+	EM	0x83,0x7d,0xdc,0		/* cmp dword [rbp-36],0 */
+	movl	%r12d, %esi
+	movl	$4, %eax
+	call	jjump
+	movq	16(%rbx), %rdi
+	movq	$RET, %rsi
+	call	jgrow
+	movl	$0, jgv(%rip)
+	xorl	%esi, %esi
+	movl	$-1, %eax
+	call	jjump
+	movl	%r12d, %edi
+	call	jhere
+9:	addq	$8, %rsp
+	popq	%r12
+	popq	%rbx
+	ret
+
+/* does the function rdi make its argument esi, a text, longer, or give it to one that does? > eax. It goes from function to function once for each
+ * argument. When the answer is no, it is no for all of those that were seen; when it is yes, those that did not say so are asked again another time */
+	.type	jmoves, @function
+jmoves:
+	xorl	%eax, %eax
+	cmpl	$0, dbg_on(%rip)
+	jne	9f
+	cmpl	$0, opt_off(%rip)
+	jne	9f
+	pushq	%rbx
+	pushq	chk_mod(%rip)
+	movl	jmn(%rip), %ebx			/* 0, always: nobody asks while it looks */
+	call	jmoves1
+	testl	%eax, %eax
+	je	2f
+	leaq	jmlist(%rip), %rdx
+	leaq	jmtab(%rip), %rcx
+1:	decl	jmn(%rip)
+	js	2f
+	movslq	jmn(%rip), %rdi
+	movl	(%rdx,%rdi,8), %esi
+	movl	4(%rdx,%rdi,8), %edi
+	btl	%edi, 4(%rcx,%rsi,8)
+	jc	1b
+	btrl	%edi, (%rcx,%rsi,8)
+	jmp	1b
+2:	movl	$0, jmn(%rip)
+	popq	chk_mod(%rip)
+	popq	%rbx
+9:	ret
+jmoves1:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	pushq	jmname(%rip)
+	movq	%rdi, %rbx
+	movl	%esi, %r12d
+	cmpl	$32, %esi
+	jae	8f
+	cmpl	32(%rbx), %esi
+	jge	8f
+	movq	48(%rbx), %rcx
+	orq	56(%rbx), %rcx
+	jne	8f
+	movslq	%esi, %rcx
+	shlq	$4, %rcx
+	addq	24(%rbx), %rcx
+	cmpl	$2, 8(%rcx)			/* it says that it is a text */
+	jne	8f
+	movq	(%rcx), %r14
+	movq	%rbx, %rax
+	call	jindex
+	cmpl	$JMOVES, %eax
+	jae	8f
+	movslq	%eax, %r13
+	shlq	$3, %r13
+	leaq	jmtab(%rip), %rcx
+	addq	%rcx, %r13			/* 0 those that are known  4 those that it does */
+	btl	%r12d, (%r13)
+	jnc	1f
+	xorl	%eax, %eax
+	btl	%r12d, 4(%r13)
+	setc	%al
+	jmp	9f
+1:	movl	jmn(%rip), %ecx
+	cmpl	$JMOVES, %ecx
+	jae	jno
+	incl	jmn(%rip)
+	leaq	jmlist(%rip), %rdx
+	movl	%eax, (%rdx,%rcx,8)
+	movl	%r12d, 4(%rdx,%rcx,8)
+	btsl	%r12d, (%r13)
+	movq	%r14, jmname(%rip)
+	movq	(%rbx), %rax
+	movq	%rax, chk_mod(%rip)
+	movq	80(%rbx), %rdi
+	movl	88(%rbx), %esi
+	call	jmwalk
+	testl	%eax, %eax
+	je	9f
+	btsl	%r12d, 4(%r13)
+	jmp	9f
+8:	xorl	%eax, %eax
+9:	popq	jmname(%rip)
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+/* rdi statements, esi how many: is there ^e or x = e that makes jmname longer? > eax */
+jmwalk:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	movq	%rdi, %rbx
+	movl	%esi, %r12d
+1:	xorl	%eax, %eax
+	decl	%r12d
+	js	9f
+	movl	(%rbx), %eax
+	testl	%eax, %eax
+	je	8f
+	cmpl	$3, %eax
+	jbe	3f
+	cmpl	$4, %eax
+	je	4f
+	cmpl	$5, %eax
+	je	5f
+	cmpl	$7, %eax
+	je	5f
+	cmpl	$6, %eax
+	jne	8f
+	movslq	104(%rbx), %r13
+6:	decq	%r13
+	js	8f
+	movq	88(%rbx), %rax
+	movq	96(%rbx), %rcx
+	movq	(%rax,%r13,8), %rdi
+	movl	(%rcx,%r13,4), %esi
+	call	jmwalk
+	testl	%eax, %eax
+	jne	9f
+	jmp	6b
+3:	movq	16(%rbx), %rdi
+	call	jmchain
+	cmpl	$2, %eax
+	jne	8f
+	movl	$1, %eax
+	jmp	9f
+4:	movq	32(%rbx), %rdi
+	movl	40(%rbx), %esi
+	call	jmwalk
+	testl	%eax, %eax
+	jne	9f
+	movq	48(%rbx), %rdi
+	movl	56(%rbx), %esi
+	testq	%rdi, %rdi
+	je	8f
+	jmp	7f
+5:	movq	64(%rbx), %rdi
+	movl	72(%rbx), %esi
+7:	call	jmwalk
+	testl	%eax, %eax
+	jne	9f
+8:	subq	$-128, %rbx
+	jmp	1b
+9:	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+/* the expression rdi > eax 0 it does not begin with jmname  1 it is that one  2 it is that one and something after it */
+jmchain:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	movq	%rdi, %rbx
+	testq	%rdi, %rdi
+	je	8f
+	cmpl	$2, (%rbx)
+	jne	1f
+	movq	16(%rbx), %rdi
+	movq	jmname(%rip), %rsi
+	call	qcmp
+	testl	%eax, %eax
+	jne	8f
+	movl	$1, %eax
+	jmp	9f
+1:	cmpl	$3, (%rbx)
+	jne	8f
+	movq	24(%rbx), %rdi
+	call	jres				/* not juser: it looks at the variables of another function */
+	movq	16(%r11), %r12
+	testq	%r12, %r12
+	jne	3f
+	cmpl	$2, 40(%rbx)
+	jne	8f
+	movq	24(%rbx), %rdi
+	leaq	n_concat(%rip), %rsi
+	call	qcmp
+	testl	%eax, %eax
+	jne	8f
+	movq	32(%rbx), %rax
+	movq	(%rax), %rdi
+	call	jmchain
+	testl	%eax, %eax
+	je	9f
+	movl	$2, %eax
+	jmp	9f
+3:	movl	40(%rbx), %r13d
+	cmpl	32(%r12), %r13d
+	jne	8f
+	cmpl	$2, 36(%r12)
+	jne	8f
+4:	decl	%r13d
+	js	8f
+	movslq	%r13d, %rcx
+	movq	32(%rbx), %rax
+	movq	(%rax,%rcx,8), %rdi
+	call	jmchain
+	testl	%eax, %eax
+	je	4b
+	cmpl	$2, %eax
+	je	9f
+	pushq	chk_mod(%rip)
+	pushq	chk_mod(%rip)
+	movq	%r12, %rdi
+	movl	%r13d, %esi
+	call	jmoves1
+	popq	chk_mod(%rip)
+	popq	chk_mod(%rip)
+	testl	%eax, %eax
+	je	4b
+	movl	$2, %eax
+	jmp	9f
+8:	xorl	%eax, %eax
+9:	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+	.set	JMOVES, 65536
+	.bss
+	.balign	8
+jgv:	.skip	8				/* the variable that is moved in the expression that is made, + 1 */
+jgst:	.skip	8				/* the return that is made */
+jgst1:	.skip	8
+jgname:	.skip	8
+jmname:	.skip	8
+jgesc:	.skip	4
+jgslot:	.skip	4
+	.balign	8
+jmn:	.skip	4
+	.pushsection .bss.zz,"aw",@nobits
+	.balign	64
+jmtab:	.skip	8*JMOVES
+jmlist:	.skip	8*JMOVES
+	.popsection
 	.text
 
 /* does the expression rdi name the variable esi? > eax. Of what is not a number, a name or a call: 1 */
@@ -5500,7 +6452,19 @@ jname:	pushq	%rax
 	JM	0x89, 0, W
 	ret
 .Ljs_if:
-	call	jnewl
+	movq	24(%rbx), %rax			/* ?true{..}, as recs.S writes what takes the place of a statement: there is nothing to ask, and what it gives is given for sure */
+	cmpl	$8, (%rax)
+	jne	1f
+	cmpq	$0, 8(%rax)
+	je	1f
+	cmpl	$0, cover_on(%rip)
+	jne	1f
+	call	jzero
+	movq	32(%rbx), %rdi
+	movl	40(%rbx), %esi
+	call	jstmts
+	jmp	.Ljs_done
+1:	call	jnewl
 	movl	%eax, %r13d
 	movq	24(%rbx), %rdi
 	movl	%eax, %esi
@@ -7223,6 +8187,7 @@ jcompile1:
 	movl	%eax, jwants(%rip)
 	movl	%eax, jgdeep(%rip)
 	movq	%rax, jmfn(%rip)
+	movq	%rax, jgv(%rip)
 	leaq	jltab(%rip), %rdi
 	movl	$256*2, %ecx
 	rep stosq
@@ -7272,6 +8237,14 @@ jcompile1:
 	movq	%rbx, %rdi
 	movl	%r13d, %esi
 	call	jreads
+	pushq	%rax
+	pushq	%rax
+	movq	%rbx, %rdi
+	movl	%r13d, %esi
+	call	jmoves
+	popq	%rcx
+	popq	%rcx
+	orl	%ecx, %eax
 	leaq	jpk(%rip), %rcx
 	movslq	%r13d, %rdx
 	movb	%al, (%rcx,%rdx)
@@ -7367,9 +8340,11 @@ jcompile1:
 	EM	0x55,0x48,0x89,0xe5,0x41,0x54,0x41,0x55,0x53,0x52,0x48,0x81,0xec
 	movq	jp(%rip), %r14
 	call	je4
+	cmpl	$2, 36(%rbx)
+	je	11f
 	cmpl	$5, 36(%rbx)
 	jb	1f
-	EM	0x81,0xe1,0,0,0,0x80,0x89,0x4d,0xdc	/* does who calls take numbers of 8 bytes? and ecx,1<<31; mov [rbp-36],ecx */
+11:	EM	0x81,0xe1,0,0,0,0x80,0x89,0x4d,0xdc	/* does who calls take numbers of 8 bytes? and ecx,1<<31; mov [rbp-36],ecx */
 1:	EM	0x48,0x89,0xfb,0xb8
 	movl	jn(%rip), %eax
 	call	je4
@@ -10680,6 +11655,37 @@ nat_listput:
 	popq	%rbx
 	ret
 
+/* x = y, and nobody names y any more: a text that only y had is only of x */
+nat_hand:
+	cmpl	$PKT, (%rsi)
+	jne	nat_share
+	.type	nat_move, @function
+nat_move:					/* the value of the variable at rsi goes to rdi, and the variable has "" then: a text that only it had is only of rdi */
+	cmpl	$PKT, (%rsi)
+	je	1f
+	cmpl	$PKI, (%rsi)
+	jb	1f
+	pushq	%rdi
+	pushq	%rsi
+	subq	$8, %rsp
+	movq	%rsi, %rdi
+	call	nat_unpack
+	addq	$8, %rsp
+	popq	%rsi
+	popq	%rdi
+1:	movups	(%rsi), %xmm0
+	movups	16(%rsi), %xmm1
+	movq	32(%rsi), %rax
+	movups	%xmm0, (%rdi)
+	movups	%xmm1, 16(%rdi)
+	movq	%rax, 32(%rdi)
+	leaq	w1tab(%rip), %rax
+	pxor	%xmm0, %xmm0
+	movq	$2, (%rsi)
+	movq	$0, 8(%rsi)
+	movq	%rax, 16(%rsi)
+	movups	%xmm0, 24(%rsi)
+	ret
 /* the value of the variable at rsi goes to the variable at rdi too. Numbers together stay so: they are of both, so of none (16 is 0). Who wants to write there
  * makes some of its own, as with those that nat_grows finds; the collector takes them when nobody has them */
 	.type	nat_share, @function
