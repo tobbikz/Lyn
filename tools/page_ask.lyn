@@ -1,0 +1,52 @@
+m/page_ask
+i/proc
+i/sys
+i/web
+/// page_ask METHOD ADDRESS FILE HOW what std/screen.lyn starts for each thing that a page asks (docs/PAGE.md): the body comes by the input. Its status goes
+/// to the output, 0 when there was none, and then the answer, or why there is none. With image the answer is in FILE until the input ends
+f/web_address(x:Tn[S])>V[S,url]{
+  ?str_find(x,"https://")!=0 and str_find(x,"http://")!=0{^""}
+  ^x
+}
+f/file(x:Tn[S])>V[S,path]{
+  ?str_contains(x,"/lyn_ask")==false{^""}
+  ^x
+}
+/// a small file can say that it is a huge picture: not more than 16 million pixels
+f/small(x:V[S,path])>B/io{
+  b:=ffi_mem(32)
+  fd:=sys.open(x)
+  n:=proc.read(fd,b,24)
+  _c:=sys.close(fd)
+  w:=mem_be(b,16,4)
+  h:=mem_be(b,20,4)
+  _r:=ffi_free(b)
+  ^n==24 and w>0 and h>0 and w<=16384 and h<=16384 and w*h<=16777216
+}
+f/main()>U/io,fs,net{
+  a:=args()
+  ?get(a,3)=="image"{
+    x:=file(get(a,2))
+    #web.save(web_address(get(a,1)),x,30000){
+      Ok(_n)>{?small(x){print(200)}:{print(0)}}
+      Err(_e)>{print(0)}
+    }
+    _w:=read_file("/dev/stdin")
+    _u:=sys.unlink(x)
+    exit(0)
+  }
+  body:=""
+  heads:=["Accept: */*"]
+  ?get(a,0)=="POST"{
+    body=read_file("/dev/stdin")
+    kind:="text/plain; charset=utf-8"
+    ?str_find(body,"{")==0 or str_find(body,"[")==0{kind="application/json"}
+    heads=push(heads,str_concat("Content-Type: ",kind))
+  }
+  #web.fetch(get(a,0),web_address(get(a,1)),heads,body,30000){
+    Ok(p)>{
+      _p:=sys.put(str_join([str_int(p.status),p.body],"\n"))
+    }
+    Err(e)>{print(str_join(["0",e],"\n"))}
+  }
+}

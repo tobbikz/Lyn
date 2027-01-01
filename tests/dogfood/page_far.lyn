@@ -70,7 +70,7 @@ f/after(x:S,n:I)>S/io,fs,net,ffi{
   #visit.open(x,""){
     Ok(p)>{
       s:=""
-      %_i~range(0,n){s=texts(visit.asked(p,"\x1f0\x1f0",""))}
+      %_i~range(0,n){s=texts(get(visit.asked(p,"\x1f0\x1f0",""),0))}
       _r:=visit.done(p)
       ^s
     }
@@ -104,7 +104,7 @@ f/main()>U/io,fs,net,ffi{
   #visit.open(str_concat(at,"tasks.lyn"),""){
     Err(e)>{bad=bad+is("the tasks",e,"a page")}
     Ok(p)>{
-      one:=screen.new_far(win.headless(900,640),get(p.first,0),page.looks_taken(get(p.first,1)),page.taken(get(p.first,2)),|id,wrote|visit.asked(p,id,wrote))
+      one:=screen.new_far(win.headless(900,640),p.from,get(p.first,0),page.looks_taken(get(p.first,1)),page.taken(get(p.first,2)),page.asks_taken(get(p.first,3)),|id,wrote|visit.asked(p,id,wrote))
       q:=screen.where(one,"What is next?")
       one=screen.step(one,str_join(["down 1",str_int(get(q,0)),str_int(get(q,1)),"0"]," "))
       one=screen.step(one,"text <b>\xc3\xb1")

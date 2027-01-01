@@ -13,9 +13,23 @@ m/page
 r/Node{kind:S looks:L[Look] text:S hint:S key:S kids:L[Node] act:L}
 /// when: "" always, "hover", "focus", "active", or the most that the window may be wide
 r/Look{when:S name:S value:L}
-r/App{name:S looks:L[Look] state:Json change:Fn view:Fn}
+/// asks: nothing, or a function that says what a state waits for
+r/App{name:S looks:L[Look] state:Json change:Fn view:Fn asks:L[Fn]}
+/// something that a page waits for. how: "ask", "tell" or "wait". way: an address. act: takes an Answer and gives an act
+r/Ask{key:S how:S way:S body:S ms:I act:Fn}
+/// status: the one of HTTP, or 0 when there was no answer, and then text says why
+r/Answer{status:I text:S}
 
-.f/app(name:S,ls:L[L[Look]],state:Json,change:Fn,view:Fn)>App{^App{name:name looks:looks(ls) state:state change:change view:view}}
+.f/app(name:S,ls:L[L[Look]],state:Json,change:Fn,view:Fn)>App{^App{name:name looks:looks(ls) state:state change:change view:view asks:[]}}
+/// the same page, that also waits for things. asks takes the state and gives them: one that was not there before begins, and one that is not there any more is left.
+/// So change and view touch nothing, and neither does this
+.f/asking(a:App,asks:Fn)>App{^App{name:a.name looks:a.looks state:a.state change:a.change view:a.view asks:[asks]}}
+/// what the server has at way, as "/notes". key says which one it is: with another key it is asked again
+.f/ask(key:S,way:S,act:Fn)>Ask{^Ask{key:key how:"ask" way:way body:"" ms:0 act:act}}
+/// body goes to the server, with POST
+.f/tell(key:S,way:S,body:S,act:Fn)>Ask{^Ask{key:key how:"tell" way:way body:body ms:0 act:act}}
+/// act each time that ms go by, while it is there
+.f/wait(key:S,ms:I,act:Json)>Ask@pre{ms>=10}{^Ask{key:key how:"wait" way:"" body:"" ms:ms act:|_a|act}}
 
 /// ---- what it has
 
@@ -51,6 +65,8 @@ f/node(kind:S,text:S,hint:S,ls:L[L[Look]],kids:L[Node],act:L)>Node{^Node{kind:ki
   %r~rs{all=push(all,r)}
   ^node("table","","",looks,all,[])
 }
+/// a picture, PNG, of the same server or the same folder. says: what it shows, for who does not see it, and while it is not there
+.f/image(way:S,says:S,looks:L[L[Look]])>Node{^node("image",way,says,looks,[],[])}
 /// another page: an address as lyn://example.org/a.lyn, or a file of the same place
 .f/link(x:S,to:S,looks:L[L[Look]])>Node{^node("link",x,to,looks,[],[])}
 
@@ -169,6 +185,17 @@ f/all_looks(n:Node,ls0:L[L[Look]])>L[L[Look]]{
   ^ls
 }
 f/tree(n:Node,ls:L[L[Look]])>Json{^[n.kind,place(ls,n.looks),n.text,n.hint,n.key,list_map(n.kids,|k|tree(k,ls)),len(n.act)]}
+/// what a page waits for goes without its acts
+.f/asks_sent(asks:L[Ask])>Json{^list_map(asks,|a|[a.key,a.how,a.way,a.body,a.ms])}
+.f/asks_taken(j:L)>L[Ask]{^list_map(j,|a|Ask{key:get(a,0) how:get(a,1) way:get(a,2) body:get(a,3) ms:sane(get(a,4)) act:|_a|0})}
+/// the act of the one with that key
+.f/act_for(asks:L[Ask],key:S,x:Answer)>L{
+  %a~asks{?a.key==key{
+    f:=a.act
+    ^[f(x)]
+  }}
+  ^[]
+}
 /// a look that somebody else wrote: a number that is too big is a smaller one, and a text that is not a colour is black
 f/sane(v:Json)>Json{
   s:=json_stringify(v)

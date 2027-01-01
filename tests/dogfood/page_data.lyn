@@ -1,0 +1,161 @@
+// expect: a page and the data of its server: 0 wrong
+// expect: only its server: 0 wrong
+// expect: what is marked and what is found: 0 wrong
+// expect: pictures: 0 wrong
+// limit: 90
+// #1258: examples/page_notes.lyn asks its server, saves there and shows a picture, with examples/page_notes_server.lyn. A page of a server asks no other one. A text
+// that is not in a field is marked and copied as it was written, and a word is found. A picture that is cut or changed is none, and ends nothing.
+m/page_data
+i/page
+i/proc
+i/screen
+i/sys
+i/visit
+i/win
+
+f/is(what:S,got:S,want:S)>I/io{
+  ?str_contains(got,want){^0}
+  print(str_join(["FAIL ",what,": there is no ",want," in ",got],""))
+  ^1
+}
+f/told(what:S,bad:I)>I/io{
+  print(str_join([what,": ",str_int(bad)," wrong"],""))
+  ^0
+}
+/// works until the page has that text, 10 s at most
+f/until(s0:Screen,x:S)>Screen/io,fs{
+  s:=s0
+  end:=now_ms()+10000
+  @str_contains(screen.says(s),x)==false and now_ms()<end{
+    s=screen.work(s)
+    sleep_ms(5)
+  }
+  ^s
+}
+f/press(s:Screen,x:S)>Screen/io{
+  p:=screen.where(s,x)
+  ?len(p)==0{^s}
+  ^mouse(mouse(s,"down 1",p),"up 1",p)
+}
+f/mouse(s:Screen,what:S,p:L[I])>Screen/io{^screen.step(s,str_join([what," ",str_int(get(p,0))," ",str_int(get(p,1))," 0"],""))}
+f/begin(file:S,a:L[S])>L[I]/io,fs{
+  argv:=[sys.full("/proc/self/exe"),file]
+  %x~a{argv=push(argv,x)}
+  ^proc.start(argv,[str_concat("LYN_ROOT=",env_get("LYN_ROOT"))],0)
+}
+f/still(h:I,n:Node)>Screen/io{^screen.new(h,page.app("a",[],0,|s,_a|s,|_s|n))}
+f/drag(s:Screen,a:L[I],b:L[I])>Screen/io{
+  x:=mouse(s,"down 1",a)
+  x=screen.step(x,str_join(["move ",str_int(get(b,0))," ",str_int(get(b,1))," 0"],""))
+  ^mouse(x,"up 1",b)
+}
+f/main()>U/io,fs,net,ffi{
+  root:=env_get("LYN_ROOT")
+  dir:=sys.own_tmp("page_data")
+  defer{_z:=sys.remove_tree(dir)}
+  notes:=sys.below(dir,"notes.txt")
+  write_file(notes,"the first\n")
+  server:=sys.below(dir,"server.lyn")
+  /// the one of the examples, with a port that the system chooses and says, and a page that wants more than it may
+  text:=read_file(sys.join(root,"examples/page_notes_server.lyn"))
+  text=str_replace(str_replace(text,"            serve.run(s, [","            print(serve.port(s))\n            serve.run(s, [\n                serve.on(\"GET\", \"/wants.lyn\", (q) => serve.page(q, read_file(\"WANTS\"))),"),"WANTS",sys.join(dir,"wants.txt"))
+  write_file(server,text)
+  write_file(sys.below(dir,"wants.txt"),"import page\n\nfn change(list<string> s, string a) { return push(s, a) }\nfn asks(list<string> s) { return [page.ask(\"a\", \"http://127.0.0.1:1/notes\", (r) => \"a{r.status} {r.text}\"), page.ask(\"b\", \"//127.0.0.1/notes\", (r) => \"b{r.status}\"), page.ask(\"c\", \"/notes\", (r) => \"c{r.status}\"), page.ask(\"d\", \"notes\", (r) => \"d{r.status}\"), page.ask(\"e\", \"/none\", (r) => \"e{r.status}\"), page.ask(\"f\", \"file:///etc/passwd\", (r) => \"f{r.status}\")] }\nfn view(list<string> s) { return page.box([], [page.words(str_join(list_sort(s, 0), \" \"), [])]) }\npublic fn app() { return page.asking(page.app(\"Wants\", [], [], change, view), asks) }\n")
+  p:=begin(server,[notes,"0"])
+  b:=ffi_mem(100)
+  n:=proc.read(get(p,2),b,99)
+  _r:=ffi_put(b,n,1,0)
+  at:=str_join(["lyn://127.0.0.1:",str_trim(ffi_str(b)),"/"],"")
+
+  bad:=0
+  #visit.open(str_concat(at,"notes_page.lyn"),""){
+    Err(e)>{bad=bad+is("the page",e,"a page")}
+    Ok(v)>{
+      s:=visit.screen_of(win.headless(900,640),v)
+      s=until(s,"\"the first\"")
+      bad=bad+is("what the server has",screen.says(s),"\"the first\"")
+      s=until(s,"image 0,4 40x40")
+      bad=bad+is("its picture, with its shape",screen.says(s),"40x40 \"/notes.png\"")
+      s=press(s,"A new note")
+      s=screen.step(s,"text a <b>\xc3\xb1")
+      s=screen.step(s,"key Return 0")
+      s=until(s,"\"a <b>\xc3\xb1\"")
+      bad=bad+is("it was saved",read_file(notes),"the first\na <b>\xc3\xb1\n")+is("and is seen",screen.says(s),"\"a <b>\xc3\xb1\"")
+      write_file(notes,"somebody else\n")
+      s=until(s,"somebody else")
+      bad=bad+is("after 5 s it asks again",screen.says(s),"somebody else")
+      _s:=screen.leave(s)
+      _r=visit.done(v)
+    }
+  }
+  _t:=told("a page and the data of its server",bad)
+
+  bad=0
+  #visit.open(str_concat(at,"wants.lyn"),""){
+    Err(e)>{bad=bad+is("the page",e,"a page")}
+    Ok(v)>{
+      s:=visit.screen_of(win.headless(900,640),v)
+      s=until(s,"a0 it may not ask there b0 c200 d200 e404 f0")
+      bad=bad+is("who it asks",screen.says(s),"\"a0 it may not ask there b0 c200 d200 e404 f0\"")
+      _s:=screen.leave(s)
+      _r=visit.done(v)
+    }
+  }
+  _r=proc.stop(get(p,0))
+  _t=told("only its server",bad)
+
+  bad=0
+  h:=win.headless(300,200)
+  long:="One two three four five six seven eight nine ten eleven twelve thirteen"
+  s:=still(h,page.box([],[page.words("Title \xc3\xb1",[]),page.paragraph(long,[]),page.code("a\n\n  b",[]),page.box([page.tall(400)],[]),page.words("twelve is the last",[])]))
+  s=drag(s,[0,2],[299,199])
+  ?str_find(screen.marked(s),str_join(["Title \xc3\xb1\n",long,"\na\n\n  b"],""))!=0{bad=bad+is("all of it",json_stringify(screen.marked(s)),long)}
+  s=drag(s,[0,30],[0,54])
+  ?str_find(long,screen.marked(s))!=0 or len(str_split(screen.marked(s)," "))<4{bad=bad+is("one line",json_stringify(screen.marked(s)),long)}
+  s=press(s,"Title \xc3\xb1")
+  ?screen.marked(s)!=""{bad=bad+is("only a press",screen.marked(s),"nothing")}
+  s=screen.step(screen.step(s,"down 1 5 10 0"),"up 1 5 10 0")
+  s=screen.step(screen.step(s,"down 1 5 10 0"),"up 1 5 10 0")
+  ?screen.marked(s)!="Title"{bad=bad+is("a word with two presses",screen.marked(s),"Title")}
+  s=screen.step(s,"key a 2")
+  bad=bad+is("all of it with the keys",screen.marked(s),"twelve is the last")
+  /// the second one is out of the window, and the page goes there
+  s=screen.step(s,"key f 2")
+  s=screen.step(s,"text TWELVE")
+  was:=screen.where(s,"twelve is the last")
+  s=screen.step(s,"key Return 0")
+  now:=screen.where(s,"twelve is the last")
+  ?get(was,1)<200 or get(now,1)>200{bad=bad+is("it goes to what it finds",json_stringify([was,now]),"from out of the window")}
+  _r=screen.paint(s)
+  s=screen.step(s,"key Escape 0")
+  _t=told("what is marked and what is found",bad)
+
+  bad=0
+  png:=sys.join(root,"examples/page_notes.png")
+  s=screen.work(still(h,page.box([],[page.image(png,"a notebook",[]),page.image(png,"half",[page.wide(48)]),page.image("/nothing.png","none",[])])))
+  bad=bad+is("as big as it is",screen.says(s),"image 0,0 96x96")+is("half of it",screen.says(s),"image 0,96 48x48")+is("one that is not there",screen.says(s),"\"none\"")
+  _r=screen.paint(s)
+  a:=sys.all(png)
+  size:=get(a,1)
+  file:=sys.below(dir,"bad.png")
+  m:=ffi_mem(size)
+  %i~range(0,1500){
+    _r=ffi_call(ffi_sym(0,"memcpy"),[m,get(a,0),size])
+    left:=size
+    ?i<size{left=i}:{%_j~range(0,1+i-i/4*4){_r=ffi_put(m,16+random_int(0,size-17),1,random_int(0,255))}}
+    /// its sides stay small: how big one may be is asked before (tools/page_ask.lyn)
+    ?left>24{
+      _r=ffi_put(m,16,2,0)
+      _r=ffi_put(m,20,2,0)
+    }
+    fd:=sys.create(file,384)
+    _w:=sys.write(fd,m,left)
+    _c:=sys.close(fd)
+    img:=px_load(file)
+    ?img!=0{
+      _r=px_image(win.surface(h),img,0,0,50,50)
+      _r=px_free(img)
+    }
+  }
+  _t=told("pictures",bad)
+}
