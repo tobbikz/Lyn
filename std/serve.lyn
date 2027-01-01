@@ -32,13 +32,14 @@ f/p(p:I,o:I,v:I)>I/io{^ffi_put(p,o,8,v)}
 /// 168 the epoll of those that sleep, -1 there is none  176 how many tasks wait for a question  184 how many sleep  192 when to look who slept too long  200 the limit
 /// of idle that this was worked out with  208 memory for what epoll says  216 224 how many answers and connections there were when memory went back
 /// 232 1 more of those that sleep have something than wake takes at once
+/// 240 what the processes of run_cores have together, 0 it is only one  248 how many they are  256 which one this is, -1 the first one  264 where it says stop to that one
 
 /// waits on this computer only. Port 0: any free one, see port
 .f/open(port:I)>Result[I,S]/io,net{^made(net.listen(port)?)}
 /// for whoever gets to this address: "0.0.0.0" is all that this computer has
 .f/open_on(addr:S,port:I)>Result[I,S]/io,net{^made(net.listen_on(addr,port)?)}
 f/made(l:I)>Result[I,S]/io{
-  s:=ffi_mem(240)
+  s:=ffi_mem(272)
   t:=ffi_mem(8)
   ?ci("pipe",[t])!=0{
     _a:=net.close(l)
@@ -53,6 +54,7 @@ f/made(l:I)>Result[I,S]/io{
   _a=wipe(g(s,136),4800)
   _a=wipe(g(s,144),72)
   _a=mem_ints(s,168,ci("epoll_create1",[524288]),0,0,0,0,ffi_mem(16*12),0,0,0)
+  _a=mem_ints(s,240,0,1,0-1,0-1)
   ^Ok(s)
 }
 f/wipe(m:I,n:I)>I/io{^c("memset",[m,0,n])}
@@ -72,6 +74,14 @@ f/list_find(xs:L[S],x:S)>I{
 }
 /// It accepts nobody more, those that ask nothing are closed, and those that were asked answer. Then run comes back. Any task may say it, also a route
 .f/stop(s:I)>I/io{
+  /// one of several asks the first one to end them all
+  ?g(s,256)>=0{
+    _a:=net.say(g(s,264),"x")
+    ^0
+  }
+  ^end_this(s)
+}
+f/end_this(s:I)>I/io{
   ?g(s,8)==1{^0}
   _a:=p(s,8,1)
   _b:=net.say(g(s,40),"x")
@@ -276,8 +286,8 @@ f/way(ps:L[S])>S{^str_concat("/",str_join(ps,"/"))}
   a:=ffi_get(t,0,4)
   b:=ffi_get(t,4,4)
   /// a server that does not listen, only for its limits
-  s:=ffi_mem(240)
-  _a:=wipe(s,240)
+  s:=ffi_mem(272)
+  _a:=wipe(s,272)
   _a=p(s,104,5000)
   out:=ffi_mem(24)
   _a=mem_ints(out,0,s,a,0)
@@ -492,7 +502,8 @@ f/line_ok(x:S)>B/io{
 }
 f/send(s:I,fd:I,method:S,r:Reply,keep:B)>B/io{
   %x~r.heads{?line_ok(x)==false{
-    _a:=tell(str_concat("serve: this is no header: ",x))
+    /// as JSON has it, or who wrote the end of line in it would write a line here
+    _a:=tell(str_concat("serve: this is no header: ",json_stringify(x)))
     ^send(s,fd,method,fails("500 something went wrong here"),keep)
   }}
   out:=["HTTP/1.1 ",word(r.status),"\r\nDate: ",date(s)]
@@ -554,16 +565,18 @@ f/noted(s:I,q:Asked,way:S,r:Reply,ms:I)>I/io{
   _a=p(s,152,g(s,152)+ms)
   n:=str_len(r.body)
   _a=p(s,160,g(s,160)+n)
+  _a=share(s)
   ?g(s,128)>=0{_b:=log.say(g(s,128),"answer",[["trace",trace(q)],["method",q.method],["route",way],["status",r.status],["ms",ms],["bytes",n]])}
   ^0
 }
 /// The numbers of the server, in the text that Prometheus and others read:
 ///   serve.on("GET","/metrics",|q|serve.text(200,serve.metrics(s)))
 .f/metrics(s:I)>S/io{
+  _a:=share(s)
   out:=["# TYPE lyn_http_answers_total counter\n"]
   all:=0
   %i~range(0,600){
-    n:=g(g(s,136),i*8)
+    n:=together(s,32+i*8,g(g(s,136),i*8))
     all=all+n
     ?n>0{out=push(out,str_join(["lyn_http_answers_total{status=\"",str_int(i),"\"} ",str_int(n),"\n"],""))}
   }
@@ -571,11 +584,11 @@ f/noted(s:I,q:Asked,way:S,r:Reply,ms:I)>I/io{
   sum:=0
   les:=["1","5","10","50","100","500","1000","5000","+Inf"]
   %i~range(0,9){
-    sum=sum+g(g(s,144),i*8)
+    sum=sum+together(s,4832+i*8,g(g(s,144),i*8))
     out=push(out,str_join(["lyn_http_answer_ms_bucket{le=\"",get(les,i),"\"} ",str_int(sum),"\n"],""))
   }
-  ^str_join(push(out,str_join(["lyn_http_answer_ms_sum ",str_int(g(s,152)),"\nlyn_http_answer_ms_count ",str_int(all),"\n# TYPE lyn_http_body_bytes_total counter\nlyn_http_body_bytes_total ",
-    str_int(g(s,160)),"\n# TYPE lyn_http_connections gauge\nlyn_http_connections ",str_int(g(s,16)),"\n"],"")),"")
+  ^str_join(push(out,str_join(["lyn_http_answer_ms_sum ",str_int(together(s,16,g(s,152))),"\nlyn_http_answer_ms_count ",str_int(all),"\n# TYPE lyn_http_body_bytes_total counter\nlyn_http_body_bytes_total ",
+    str_int(together(s,24,g(s,160))),"\n# TYPE lyn_http_connections gauge\nlyn_http_connections ",str_int(together(s,0,g(s,16))),"\n"],"")),"")
 }
 
 /// ---- connections
@@ -635,7 +648,8 @@ f/up(s:I,fd:I)>I/io{
 f/drop(s:I,fd:I)>I/io{
   _a:=mark(s,fd,0)
   _a=net.close(fd)
-  ^p(s,16,g(s,16)-1)
+  _a=p(s,16,g(s,16)-1)
+  ^share(s)
 }
 /// a task for each one that has something, at most 16 at once: they answer before the next ones begin > how many
 f/wake(s:I,all:I,on:L)>I/io{
@@ -763,11 +777,12 @@ f/next(s:I,all:I,on:L,sig:I)>I/io{
     ms=2
   }
   k:=task.wait(t,4,ms)
-  ?k<0 or ffi_get(t,22,2)!=0{_a=stop(s)}
+  ?k<0 or ffi_get(t,22,2)!=0{_a=end_this(s)}
   came:=k>0 and full==false and ffi_get(t,6,2)!=0
   woke:=k>0 and ffi_get(t,30,2)!=0
   ?ffi_get(t,14,2)!=0 and g(s,8)==0{_b:=c("read",[g(s,32),t,8])}
   _a=ffi_free(t)
+  _a=share(s)
   ?g(s,8)==1{^0}
   ?woke{_a=wake(s,all,on)}
   /// a second in which nothing came: what the busy ones needed goes back to the system, once
@@ -779,7 +794,8 @@ f/next(s:I,all:I,on:L,sig:I)>I/io{
   ?came{
     /// 526336: it does not wait when that one is gone, and it is closed in the programs that we start
     fd:=ci("accept4",[g(s,0),0,0,526336])
-    ?fd<0{sleep_ms(1)}:{_a=meet(s,all,on,fd)}
+    /// 11: another process took it. Something else, as no more files: not at once again
+    ?fd>=0{_a=meet(s,all,on,fd)}:{?ffi_get(c("__errno_location",[]),0,4)!=11{sleep_ms(1)}}
   }
   ^0
 }
@@ -815,14 +831,193 @@ f/next(s:I,all:I,on:L,sig:I)>I/io{
   ?sig>=0{_a=net.close(sig)}
   ?g(s,168)>=0{_a=net.close(g(s,168))}
   n:=g(s,24)
+  _a=share(s)
   _a=net.close(g(s,32))
   _a=net.close(g(s,40))
   _a=ffi_free(g(s,48))
   _a=ffi_free(g(s,72))
-  _a=ffi_free(g(s,136))
-  _a=ffi_free(g(s,144))
+  ?g(s,240)==0{
+    _a=ffi_free(g(s,136))
+    _a=ffi_free(g(s,144))
+  }
   _a=ffi_free(g(s,208))
   _a=ffi_free(m)
   _a=ffi_free(s)
   ^n
+}
+
+/// ---- more than one core: processes that accept at the same place. The first one answers nobody: it begins them, looks after them, and ends them
+
+/// As run, in n processes, 0 one for each core. begin() is called in each one and gives its routes, so what it opens, as a database, is of that process alone:
+///   n:=serve.run_cores(s,0,||{
+///     d:=db.sqlite("notes.db",2)
+///     ^[serve.on("GET","/",|q|all(d))]
+///   })
+/// What a route keeps in memory is of its process too, and the next question may go to another one. serve.metrics counts all of them, and serve.stop ends all. One that
+/// dies is begun again. most, of serve.limit, is for all of them together. In Windows it is one process, as run
+.f/run_cores(s:I,n:I,begin:Fn)>I/io,net{
+  ?n<1{n=task.cpus()}
+  ?n==1 or g(s,168)<0{^run(s,begin())}
+  /// 3: read and write. 33: of all of them, and of no file. New memory of the system is 0
+  m:=c("mmap",[0,n*4928,3,33,0-1,0])
+  ?m==0-1{
+    _a:=tell("serve: there is no memory for several processes, and it is one")
+    ^run(s,begin())
+  }
+  _a:=mem_ints(s,240,m,n,0-1,0-1)
+  /// two that see the same one wait for nobody: who comes second goes on
+  _a=ci("fcntl",[g(s,0),4,ci("fcntl",[g(s,0),3,0])+2048])
+  w:=ffi_mem(136)
+  /// 2 and 15 it has to end, 17 one of them did
+  _a=mem_ints(w,0,81922,0)
+  _a=ci("sigprocmask",[0,w,w+128])
+  sig:=ci("signalfd4",[0-1,w,8,526336])
+  /// for each one: 0 its process, 0 none  8 when it began, or when it begins again  16 how long to wait the next time
+  kids:=ffi_mem(n*24)
+  %i~range(0,n){
+    _a=mem_ints(kids,i*24,0,0,100)
+    _a=begin_one(s,i,kids,w,sig,begin)
+  }
+  @g(s,8)==0{_a=look_after(s,kids,w,sig,begin)}
+  _a=net.close(g(s,0))
+  ?sig>=0{_a=c("read",[sig,w,128])}
+  _a=ci("sigprocmask",[2,w+128,0])
+  _a=end_all(s,kids)
+  ?sig>=0{_a=net.close(sig)}
+  _a=net.close(g(s,168))
+  answers:=together(s,8,0)
+  _a=net.close(g(s,32))
+  _a=net.close(g(s,40))
+  %at~[48,72,136,144,208]{_a=ffi_free(g(s,at))}
+  _a=ffi_free(kids)
+  _a=ffi_free(w)
+  _a=ci("munmap",[m,n*4928])
+  _a=ffi_free(s)
+  ^answers
+}
+/// Each one has its place there, 4928 bytes: 0 connections  8 answers  16 all their ms  24 bytes of bodies  32 how many with each status  4832 how many took so long
+/// 4904 1 it got to have its routes
+f/share(s:I)>I/io{
+  ?g(s,240)==0 or g(s,256)<0{^0}
+  ^mem_ints(g(s,240)+g(s,256)*4928,0,g(s,16),g(s,24),g(s,152),g(s,160))
+}
+/// that number of all of them, or own when it is one process
+f/together(s:I,at:I,own:I)>I/io{
+  ?g(s,240)==0{^own}
+  n:=0
+  %i~range(0,g(s,248)){n=n+g(g(s,240)+i*4928,at)}
+  ^n
+}
+f/begin_one(s:I,i:I,kids:I,w:I,sig:I,begin:Fn)>I/io,net{
+  me:=ci("getpid",[])
+  pid:=task.copy(||one_of(s,i,w,sig,me,begin))
+  ?pid<0{
+    _a:=tell("serve: there is no room for another process")
+    pid=0
+  }
+  ^mem_ints(kids,i*24,pid,now_ms())
+}
+/// what each one does
+f/one_of(s:I,i:I,w:I,sig:I,first:I,begin:Fn)>I/io,net{
+  /// when the first one is gone this one ends too, after its answers
+  _a:=ci("prctl",[1,15])
+  ?ci("getppid",[])!=first{^0}
+  ?sig>=0{_a=net.close(sig)}
+  _a=ci("sigprocmask",[2,w+128,0])
+  /// what wakes it, and those of it that sleep, are its own
+  _a=net.close(g(s,168))
+  _a=p(s,168,ci("epoll_create1",[524288]))
+  _a=net.close(g(s,32))
+  t:=ffi_mem(8)
+  ?ci("pipe2",[t,524288])!=0{
+    _a=tell("serve: there is no pipe for another process")
+    _a=ci("_exit",[1])
+  }
+  at:=g(s,240)+i*4928
+  _a=mem_ints(s,256,i,g(s,40))
+  _a=mem_ints(s,32,ffi_get(t,0,4),ffi_get(t,4,4))
+  _a=ffi_free(t)
+  /// one that begins again goes on counting
+  _a=mem_ints(s,136,at+32,at+4832,g(at,16),g(at,24))
+  _a=mem_ints(s,16,0,g(at,8))
+  _a=p(s,112,(g(s,112)+g(s,248)-1)/g(s,248))
+  on:=begin()
+  _a=p(at,4904,1)
+  ^run(s,on)
+}
+/// waits until one of them ends, or it is time to begin one again, or all have to end
+f/look_after(s:I,kids:I,w:I,sig:I,begin:Fn)>I/io,net{
+  ms:=0-1
+  %i~range(0,g(s,248)){?g(kids,i*24)==0{
+    left:=g(kids,i*24+8)-now_ms()
+    ?left<0{left=0}
+    ?ms<0 or left<ms{ms=left}
+  }}
+  t:=ffi_mem(16)
+  _a:=mem_ints(t,0,g(s,32)+4294967296,sig+4294967296)
+  k:=task.wait(t,2,ms)
+  ?k<0 or k>0 and ffi_get(t,6,2)!=0{_a=end_this(s)}
+  ?k>0 and ffi_get(t,14,2)!=0{
+    /// 128 bytes say which signal it was
+    b:=ffi_mem(128)
+    @ci("read",[sig,b,128])==128{?ffi_get(b,0,4)!=17{_a=end_this(s)}}
+    _a=ffi_free(b)
+  }
+  _a=ffi_free(t)
+  ?g(s,8)==1{^0}
+  %i~range(0,g(s,248)){
+    pid:=g(kids,i*24)
+    ?pid==0{?now_ms()>=g(kids,i*24+8){_a=begin_one(s,i,kids,w,sig,begin)}}:{
+      how:=gone(pid,1)
+      ?how>=0{_a=buried(s,i,kids,how)}
+    }
+  }
+  ^0
+}
+/// how that process ended, -1 not yet. flags 1: without waiting
+f/gone(pid:I,flags:I)>I/io{
+  t:=ffi_mem(8)
+  _a:=p(t,0,0)
+  k:=ci("waitpid",[pid,t,flags])
+  v:=ffi_get(t,0,4)
+  _a=ffi_free(t)
+  ?k==0{^0-1}
+  ?v-v/128*128!=0{^128+v-v/128*128}
+  ^v/256
+}
+/// one ended, and nobody had said so
+f/buried(s:I,i:I,kids:I,how:I)>I/io{
+  at:=g(s,240)+i*4928
+  _a:=p(at,0,0)
+  ?g(at,4904)==0{
+    _a=tell(str_join(["serve: a process ended with ",str_int(how)," before it had its routes, and the server ends"],""))
+    _a=p(kids,i*24,0)
+    ^end_this(s)
+  }
+  wait_:=g(kids,i*24+16)
+  /// one that was there for a while begins at once, and one that dies each time it begins waits longer each time
+  ?now_ms()-g(kids,i*24+8)>10000{wait_=100}
+  more:=wait_*2
+  ?more>5000{more=5000}
+  _a=tell(str_join(["serve: a process ended with ",str_int(how),", and another one begins in ",str_int(wait_)," ms"],""))
+  ?g(s,128)>=0{_b:=log.say(g(s,128),"process ended",[["with",how],["again_in_ms",wait_]])}
+  ^mem_ints(kids,i*24,0,now_ms()+wait_,more)
+}
+/// each one ends after its answers, and who does not is killed
+f/end_all(s:I,kids:I)>I/io{
+  n:=g(s,248)
+  %i~range(0,n){?g(kids,i*24)>0{_a:=ci("kill",[g(kids,i*24),15])}}
+  end:=now_ms()+g(s,120)+1000
+  %i~range(0,n){?g(kids,i*24)>0{
+    how:=gone(g(kids,i*24),1)
+    @how<0 and now_ms()<end{
+      sleep_ms(2)
+      how=gone(g(kids,i*24),1)
+    }
+    ?how<0{
+      _a:=ci("kill",[g(kids,i*24),9])
+      _b:=gone(g(kids,i*24),0)
+    }
+  }}
+  ^0
 }

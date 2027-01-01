@@ -77,3 +77,24 @@ f/groups(s:S)>L[I]{
   r=ffi_put(b,0,2,2)
   ^[b,16]
 }
+/// is it this computer, one of the network where it is, or no address of one computer? What a server of the internet says may not send us there
+.f/inner(a:L[I])>B{
+  ?len(a)==16{
+    zeros:=0
+    @zeros<16 and get(a,zeros)==0{zeros=zeros+1}
+    x:=get(a,0)
+    y:=get(a,1)
+    /// :: and ::1, and those of IPv4 that are written inside of one of IPv6: ::1.2.3.4, ::ffff:1.2.3.4, 64:ff9b::1.2.3.4, 2002:0102:0304::
+    ?zeros>=12 or zeros==10 and get(a,10)==255 and get(a,11)==255 or x==0 and y==100 and get(a,2)==255 and get(a,3)==155{
+      ?zeros>=15{^true}
+      ^inner(list_slice(a,12,16))
+    }
+    ?x==32 and y==2{^inner(list_slice(a,2,6))}
+    /// fc00::/7, fe80::/10 and ff00::/8
+    ^x==252 or x==253 or x==254 and y>=128 or x==255
+  }
+  ?len(a)!=4{^true}
+  x:=get(a,0)
+  y:=get(a,1)
+  ^x==0 or x==10 or x==127 or x>=224 or x==100 and y>=64 and y<128 or x==169 and y==254 or x==172 and y>=16 and y<32 or x==192 and y==168 or x==192 and y==0 and get(a,2)==0 or x==198 and y>=18 and y<20
+}

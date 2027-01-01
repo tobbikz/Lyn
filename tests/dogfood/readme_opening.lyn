@@ -103,7 +103,9 @@ f/main()>U/io,fs,ffi{
     ?str_contains(start,"56ba8a7f2636cd56c464b7f2db408b8277a47050db11883b1a2430b8ec732631")==false{bad=bad+1 print("FAIL start page does not carry the release hash")}
     ?str_contains(start,"Wine"){bad=bad+1 print("FAIL start page still carries the Wine note")}
     ?str_contains(start,"was not checked again here"){bad=bad+1 print("FAIL start page still carries the long Windows note")}
-    ?str_contains(start,"ca9f29972c71840d0189bcce7987321a42275beac7c8e92c5bab57524447f35d")==false{bad=bad+1 print("FAIL start page does not carry the hash of the Windows file")}
+    // The page sent to a file for Windows that is not in the release
+    ?str_contains(start,"lyn-windows-x86_64.exe"){bad=bad+1 print("FAIL start page sends to a file that is not there")}
+    ?str_contains(start,"There is no file to get for now")==false{bad=bad+1 print("FAIL start page does not say that there is no file for Windows")}
     ?str_contains(start,"Planned")==false{bad=bad+1 print("FAIL start page does not say macOS is planned")}
   }
   core_path:=sys.join(root,"docs/core/README.md")

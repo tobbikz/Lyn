@@ -13,7 +13,7 @@ i/task
 /// The marks are ? for sqlite and $1 $2 for PostgreSQL. A value is I, F, B, S or None. A row is a map: map_or(row,"title","").
 
 /// h: 0 the lock  8 how many  16 ms for an answer  24 the connections, 64 bytes each: 0 0 closed 1 free 2 it has a question  8 where to write  16 its errors
-/// 24 the process  32 the reader
+/// 24 the process  32 the reader. Before all that, at -8, the process of ours that made it
 r/Db{h:I kind:S to:L}
 
 f/g(p:I,o:I)>I/io{^ffi_get(p,o,8)}
@@ -30,8 +30,9 @@ f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
 .f/postgres(host:S,port:I,user:S,password:S,name:S,most:I)>Db/io{^made("postgres",[host,port,user,password,name],most)}
 f/made(kind:S,to:L,most:I)>Db/io{
   assert(most>0)
-  h:=ffi_mem(24+most*64)
+  h:=ffi_mem(32+most*64)+8
   _a:=c("memset",[h,0,24+most*64])
+  _a=p(h,0-8,me())
   _a=mem_ints(h,0,task.lock(most),most,30000)
   ^Db{h:h kind:kind to:to}
 }
@@ -39,9 +40,11 @@ f/made(kind:S,to:L,most:I)>Db/io{
 .f/patience(d:Db,ms:I)>I/io{^p(d.h,16,ms)}
 /// when nobody asks any more
 .f/close(d:Db)>I/io{
+  /// in a copy of the process that made it, only what the copy opened
+  _o:=ours(d)
   %i~range(0,g(d.h,8)){?g(d.h+24+i*64,0)>0{_a:=hang_up(d,d.h+24+i*64,false)}}
   _a:=ffi_free(g(d.h,0))
-  ^ffi_free(d.h)
+  ^ffi_free(d.h-8)
 }
 
 /// ---- questions
@@ -113,8 +116,27 @@ f/taken(d:Db,k:I,to:L,row:Json)>B/io{
   _a:=net.within(g(k,32),g(d.h,16))
   ^true
 }
+f/me()>I/io,ffi{^ffi_int(ffi_sym(0,"getpid"),[])}
+/// Is this a copy of the process that made it (task.map, serve.run_cores)? What is open is of that one, and two that write there would mix their questions: here
+/// it is closed without a word, and this process opens its own. What was only in the memory of the other one is not here
+f/ours(d:Db)>Result[I,S]/io{
+  ?g(d.h,0-8)==me(){^Ok(0)}
+  ?d.kind=="sqlite"{?get(d.to,0)==":memory:"{^Err("this database is in the memory of another process")}}
+  %i~range(0,g(d.h,8)){
+    k:=d.h+24+i*64
+    ?g(k,0)>0{
+      fds:=[g(k,8),g(k,16)]
+      ?g(k,32)!=0{fds=push(fds,g(g(k,32),0))}
+      %fd~fds{?fd>2{_a:=net.close(fd)}}
+    }
+    _b:=c("memset",[k,0,64])
+  }
+  _a:=p(d.h,0,task.lock(g(d.h,8)))
+  ^Ok(p(d.h,0-8,me()))
+}
 /// a connection for this task
 f/conn(d:Db)>Result[I,S]/io{
+  _o:=ours(d)?
   ?task.take_in(g(d.h,0),g(d.h,16))==false{
     ?task.cancelled(){^Err("cancelled")}
     ^Err("no connection was free in time")

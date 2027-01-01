@@ -183,6 +183,13 @@ f/ascii(s:S)>B{
   }
   ^str_join(out,"")
 }
+/// page with each {} changed for a text, that is always written as a text: a < of it is no tag. With html each part says what it is, and here none has to
+///   verify.page("<h1>{}</h1><p>{}</p>",[title,text])
+.f/page(page:V[S,html],texts:L[Tn[S]])>V[S,html]{
+  parts:=[]
+  %s~texts{parts=push(parts,html_text(s))}
+  ^html(page,parts)
+}
 /// many pieces one after another: the rows of a table
 .f/html_all(parts:L[V[S,html]])>V[S,html]{
   out:=[]

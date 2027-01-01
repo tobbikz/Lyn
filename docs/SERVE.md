@@ -200,10 +200,11 @@ It is the middle one of five runs.
 
 ```text
 100 clients, the middle one of 9 rounds of 20000 answers
-lyn 0.4.1: 77821 answers a second, p50 1.187 ms, p99 2.213 ms, 13.000 ms of CPU for 1,000 answers, 10968 kB
-Rival: node, v22.24.0: 72727 answers a second, p50 0.947 ms, p99 7.494 ms, 15.000 ms of CPU for 1,000 answers, 66216 kB
-Rival: go, go1.27.5 linux/amd64: 99502 answers a second, p50 0.662 ms, p99 5.435 ms, 10.000 ms of CPU for 1,000 answers, 15020 kB
-Rival: python3, Python 3.13.18: 12836 answers a second, p50 3.813 ms, p99 21.241 ms, 78.000 ms of CPU for 1,000 answers, 21608 kB
+lyn 0.4.1: 62695 answers a second, p50 1.572 ms, p99 2.624 ms, 16.000 ms of CPU for 1,000 answers, 11180 kB
+lyn 0.4.1, a process for each core: 78431 answers a second, p50 1.168 ms, p99 2.738 ms, 15.000 ms of CPU for 1,000 answers, 26696 kB
+Rival: node, v22.24.0: 58139 answers a second, p50 1.274 ms, p99 8.204 ms, 18.000 ms of CPU for 1,000 answers, 66400 kB
+Rival: go, go1.27.5 linux/amd64: 86206 answers a second, p50 0.753 ms, p99 5.961 ms, 12.500 ms of CPU for 1,000 answers, 15208 kB
+Rival: python3, Python 3.13.18: 12172 answers a second, p50 3.817 ms, p99 21.976 ms, 83.500 ms of CPU for 1,000 answers, 21360 kB
 Rival: Lyn loses to node in p50
 Rival: Lyn loses to go in answers a second
 Rival: Lyn loses to go in p50
@@ -214,13 +215,12 @@ Rival: Lyn loses to go in CPU
 
 ```text
 1000 clients, the middle one of 5 rounds of 50000 answers
-lyn 0.4.1: 68587 answers a second, p50 13.889 ms, p99 18.367 ms, 14.600 ms of CPU for 1,000 answers, 11312 kB
-Rival: node, v22.24.0: 77881 answers a second, p50 11.505 ms, p99 24.761 ms, 13.000 ms of CPU for 1,000 answers, 100224 kB
-Rival: go, go1.27.5 linux/amd64: 83472 answers a second, p50 10.300 ms, p99 25.330 ms, 13.400 ms of CPU for 1,000 answers, 41652 kB
-Rival: python3, Python 3.13.18: 12658 answers a second, p50 1.918 ms, p99 1930.747 ms, 80.000 ms of CPU for 1,000 answers, 20232 kB
-Rival: Lyn loses to node in answers a second
+lyn 0.4.1: 61881 answers a second, p50 14.724 ms, p99 20.283 ms, 16.200 ms of CPU for 1,000 answers, 11660 kB
+lyn 0.4.1, a process for each core: 66225 answers a second, p50 11.933 ms, p99 34.892 ms, 16.400 ms of CPU for 1,000 answers, 28296 kB
+Rival: node, v22.24.0: 58411 answers a second, p50 13.293 ms, p99 30.367 ms, 16.600 ms of CPU for 1,000 answers, 97744 kB
+Rival: go, go1.27.5 linux/amd64: 78247 answers a second, p50 10.940 ms, p99 30.243 ms, 13.600 ms of CPU for 1,000 answers, 41600 kB
+Rival: python3, Python 3.13.18: 12056 answers a second, p50 1.822 ms, p99 1997.175 ms, 84.200 ms of CPU for 1,000 answers, 20040 kB
 Rival: Lyn loses to node in p50
-Rival: Lyn loses to node in CPU
 Rival: Lyn loses to go in answers a second
 Rival: Lyn loses to go in p50
 Rival: Lyn loses to go in CPU
@@ -231,10 +231,12 @@ Rival: Lyn loses to python3 in p50
 
 ```text
 10000 clients, the middle one of 3 rounds of 50000 answers
-lyn 0.4.1: 53078 answers a second, p50 121.054 ms, p99 146.549 ms, 16.800 ms of CPU for 1,000 answers, 11528 kB
-Rival: node, v22.24.0: 41425 answers a second, p50 142.290 ms, p99 862.027 ms, 23.200 ms of CPU for 1,000 answers, 157824 kB
-Rival: go, go1.27.5 linux/amd64: 52465 answers a second, p50 131.065 ms, p99 202.538 ms, 18.800 ms of CPU for 1,000 answers, 289760 kB
-Rival: python3, Python 3.13.18: 7841 answers a second, p50 0.422 ms, p99 3286.380 ms, 131.400 ms of CPU for 1,000 answers, 22160 kB
+lyn 0.4.1: 39093 answers a second, p50 178.519 ms, p99 216.286 ms, 24.000 ms of CPU for 1,000 answers, 11940 kB
+lyn 0.4.1, a process for each core: 35236 answers a second, p50 196.049 ms, p99 247.326 ms, 27.800 ms of CPU for 1,000 answers, 29044 kB
+Rival: node, v22.24.0: 36310 answers a second, p50 173.097 ms, p99 1016.371 ms, 26.600 ms of CPU for 1,000 answers, 152524 kB
+Rival: go, go1.27.5 linux/amd64: 35486 answers a second, p50 203.555 ms, p99 228.944 ms, 28.000 ms of CPU for 1,000 answers, 294124 kB
+Rival: python3, Python 3.13.18: 7635 answers a second, p50 0.442 ms, p99 3328.567 ms, 134.200 ms of CPU for 1,000 answers, 24044 kB
+Rival: Lyn loses to node in p50
 Rival: Lyn loses to python3 in p50
 ```
 
@@ -242,6 +244,8 @@ Rival: Lyn loses to python3 in p50
 - p50 is with all the clients asking all the time.
 - Rival: python3 has a thread for each connection and answers a few of them again and again while the others wait: its p99 says it.
 - The answer is small on purpose: it measures the server, and not the work of a route.
+- The clients take one of the two cores, so a second process of the server has little room there. [More than one core](#more-than-one-core) has answers that take work.
+- CPU and memory are those of all the processes of a server. Pages that two of them share are counted in both.
 
 ## Many connections
 
@@ -261,11 +265,79 @@ One that asked nothing, or that has its answer and did not ask again, has no tas
 - One or two seconds after the last question [`mem_rest`](MEMORY.md#a-program-that-waits) gives back what the busy ones needed.
 - A question that came by half has its task until the rest comes or `whole` ends: 10,000 of them at once were 100 MB, and 222 before. In Windows, that has no `epoll`, each connection has its task.
 
+## More than one core
+
+`serve.run` is one process, that uses one core. `serve.run_cores(s,n,begin)` is `n` of them at the same place, 0 for one of each core:
+
+```lyn
+i/db
+i/serve
+
+f/main()>U/io,fs,net{
+  #serve.open(0){
+    Ok(s)>{
+      _l:=serve.limit(s,"most",20000)
+      begin:=||{
+        d:=db.sqlite("notes.db",2)
+        ^[serve.on("GET","/",|_q|{
+          #db.ask(d,"select count(*) as n from notes",[]){
+            Ok(rows)>{^serve.json(200,rows)}
+            Err(_)>{^serve.text(503,"the database does not answer")}
+          }
+        })]
+      }
+      ?len(begin())==1{print("ready: serve.run_cores(s,0,begin) answers until it ends")}
+    }
+    Err(e)>{print(e)}
+  }
+}
+```
+```text
+ready: serve.run_cores(s,0,begin) answers until it ends
+```
+
+- `begin()` is called in each process, and gives its routes. What it opens is of that process. A database of `std/db.lyn` that was open before is opened again by each one; `":memory:"` is only in the process that made it, and the others get an `Err`.
+- What a route keeps in memory is of its process, and the next question of the same client on another connection may go to another one. What has to be for all goes to a database.
+- The first process answers nobody. It begins the others, and when one dies, as by a mistake of the program, it says so and begins another one: at once, or after up to 5 seconds when it dies again and again. The questions that one had are lost, and the ones of the others are not. One that ends before it has its routes ends the server.
+- `serve.stop`, SIGTERM and SIGINT end all of them: nobody new comes in, who was asked answers, and who takes longer than `stop` is killed. When the first one is killed the others end too, in order.
+- `serve.metrics` and what `run_cores` gives count all the processes. `most` is for all of them together. Another `serve.limit` has to be said before `run_cores`; one that a route says is for its process.
+- In Windows, where no process begins as a copy of another one, it is one process.
+
+`lyn tests/dogfood/cores_speed.lyn 5`, with answers that take 0.4 ms of work:
+
+```text
+2 cores: one process 2342 answers a second, one for each core 4113
+```
+
+10,000 connections that ask nothing, in two processes of `--aot`: 4,902 in one and 5,118 in the other, and 1.5 MB of their own in all three.
+
+## One file for a server
+
+`examples/uses/service.lyn` is a service as it goes to a server: its settings come from the environment, `/health` says whether the database answers, each answer is a line of the log, and it ends in order.
+
+```bash
+lyn --aot examples/uses/service.lyn -o service
+PORT=8080 DATA=/var/lib/notes.db LOG=/var/log/notes.log CORES=4 ./service
+```
+
+`service` is one file, and needs nothing of Lyn in the other computer. This one needs the program `sqlite3`. `tests/dogfood/service.lyn` makes it, asks it, and ends it with a question that came by half.
+
+## The common attacks
+
+`tests/dogfood/web_attacks.lyn` sends each one to a server that runs, and looks that the program that forgets its verifier is no program:
+
+| Attack | What stops it |
+|---|---|
+| SQL in a value, or in the name of a column | values go apart (`db.ask`), and `verify.one_sql` |
+| A path that leaves the folder: `..`, `%2e%2e%2f`, `/etc/passwd`, a link | `verify.below_links` |
+| An end of line in a header, or a question that says twice how long it is | `serve.with` sends a 500, and the server a 400 |
+| A question to an address of this network, as `169.254.169.254` | `verify.web_address`, `net.dial_out`, and `web.save`, that does not follow a server of the internet to one of them |
+| A tag in a text | `verify.page` writes each text as a text |
+
 ## What it does not do
 
 - TLS, HTTP/2 and WebSocket.
 - Bodies with a zero byte, as a picture has: texts of Lyn end there. The client gets a 415.
-- More than one core.
 
 What it writes about itself, a log, metrics and traces, is in [WATCH.md](WATCH.md).
 

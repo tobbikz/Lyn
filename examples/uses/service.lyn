@@ -1,0 +1,92 @@
+module service
+import db
+import log
+import num
+import serve
+import sys
+import verify
+
+/// A service as it goes to a server: one file, that takes its settings from the environment, says whether it is well, writes a log, and ends in order.
+///   lyn --aot examples/uses/service.lyn -o service
+///   PORT=8080 DATA=/var/lib/notes.db LOG=/var/log/notes.log CORES=4 ./service
+///   curl localhost:8080/health       curl -d title=milk localhost:8080/       kill -TERM its process: who was asked answers, and then it ends
+/// PORT: 8080. DATA: a file of sqlite, and without it there is no service. LOG: a file, or where errors go. CORES: processes, one for each core. All that they say is read once, at the start.
+
+string setting(string name, string usual) {
+    v = env_get(name)
+    if v == "" { return usual }
+    return v
+}
+
+/// well when the database answers: who looks after it asks here, and sends nobody while it is a 503
+Reply health(Db d) {
+    switch db.ask(d, "select 1 as one", []) {
+        case Ok(_) { return serve.text(200, "ok\n") }
+        case Err(_) { return serve.text(503, "the database does not answer\n") }
+    }
+}
+
+Reply notes(Db d) {
+    switch db.ask(d, "select title from notes order by id desc limit 50", []) {
+        case Ok(rows) {
+            items = list_map(rows, (r) => verify.page("<li>\{}</li>", [map_or(r, "title", "")]))
+            return serve.html(200, verify.html("<!doctype html><meta charset=utf-8><title>Notes</title><ul>\{}</ul>", [verify.html_all(items)]))
+        }
+        case Err(_) { return serve.text(503, "the database does not answer\n") }
+    }
+}
+
+Reply add(Db d, Asked q) {
+    title = serve.form(q, "title")
+    if title == "" { return serve.text(400, "title is empty\n") }
+    switch db.ask(d, "insert into notes(title) values(?)", [title]) {
+        case Ok(_) { return serve.with(serve.text(303, ""), "Location: /") }
+        case Err(_) { return serve.text(503, "the database does not answer\n") }
+    }
+}
+
+/// where the lines of the log go
+int lines(string name) {
+    if name == "" { return log.to(2) }
+    switch log.file(name) {
+        case Ok(l) { return l }
+        case Err(e) {
+            sys.say(e)
+            exit(1)
+        }
+    }
+}
+
+fn main() {
+    if env_get("DATA") == "" {
+        print("use: DATA=notes.db PORT=8080 ./service")
+        exit(2)
+    }
+    l = lines(env_get("LOG"))
+    d = db.sqlite(env_get("DATA"), 2)
+    switch db.ask(d, "create table if not exists notes(id integer primary key, title text not null)", []) {
+        case Ok(_) { }
+        case Err(e) {
+            sys.say("the database: " + e)
+            exit(1)
+        }
+    }
+    switch serve.open(num.int_or(setting("PORT", "8080"), 8080)) {
+        case Ok(s) {
+            serve.watch(s, l)
+            log.say(l, "started", [["port", serve.port(s)]])
+            n = serve.run_cores(s, num.int_or(env_get("CORES"), 0), () => [
+                serve.on("GET", "/", (_q) => notes(d)),
+                serve.on("POST", "/", (q) => add(d, q)),
+                serve.on("GET", "/health", (_q) => health(d)),
+                serve.on("GET", "/metrics", (_q) => serve.text(200, serve.metrics(s)))
+            ])
+            log.say(l, "ended", [["answers", n]])
+        }
+        case Err(e) {
+            sys.say(e)
+            exit(1)
+        }
+    }
+    db.close(d)
+}

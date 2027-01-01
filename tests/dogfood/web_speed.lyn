@@ -59,13 +59,21 @@ f/client(port:I,n:I,to:I,k0:I)>Result[I,S]/io,net{
 f/sorted(xs:L[I])>L[I]{^list_map(list_sort(list_map(xs,|x|str_int(1000000000000000+x)),0),|x|sys.int_or(x,0)-1000000000000000)}
 f/middle(xs:L[I])>I{^get(sorted(xs),len(xs)/2)}
 /// ms of CPU of a process. The system counts it in hundredths of a second, always in x86-64
-f/cpu(pid:I)>I/io,fs,ffi{
+/// it, and the processes that it began: the numbers of a server are those of all of them
+f/family(pid:I)>L[I]/io,fs{
+  out:=[pid]
+  %x~str_split(read_file_soft(str_join(["/proc/",str_int(pid),"/task/",str_int(pid),"/children"],""))," "){?str_trim(x)!=""{out=push(out,sys.int_or(str_trim(x),0))}}
+  ^out
+}
+f/cpu(pid:I)>I/io,fs,ffi{^list_sum(list_map(family(pid),cpu_of))}
+f/memory(pid:I)>I/io,fs{^list_sum(list_map(family(pid),memory_of))}
+f/cpu_of(pid:I)>I/io,fs,ffi{
   s:=read_file_soft(str_join(["/proc/",str_int(pid),"/stat"],""))
   v:=str_split(str_slice(s,str_find(s,") ")+2,str_len(s))," ")
   ?len(v)<13{^0}
   ^(sys.int_or(get(v,11),0)+sys.int_or(get(v,12),0))*10
 }
-f/memory(pid:I)>I/fs{
+f/memory_of(pid:I)>I/fs{
   %l~str_split(read_file_soft(str_join(["/proc/",str_int(pid),"/status"],"")),"\n"){?str_find(l,"VmHWM:")==0{^sys.int_or(str_trim(str_replace(str_slice(l,6,str_len(l)),"kB","")),0)}}
   ^0
 }
@@ -131,6 +139,7 @@ f/me()>L[S]/io{
 /// the servers that there are here: [name, its command, its file]. > those, and a line for each one that is not
 f/all(dir:S,rivals:L)>L/io,fs{
   there:=push([],one("Lyn",both(me(),["serve","PORT"]),""))
+  there=push(there,one("Lyn, a process for each core",both(me(),["cores","PORT"]),""))
   %x~rivals{
     file:=sys.join(dir,get(x,1))
     env:=push(sys.environment(),str_concat("GOCACHE=",sys.join(dir,"cache")))
@@ -180,19 +189,20 @@ f/compare(clients:I,rounds:I,answers:I,rivals:L)>B/io,fs,net{
     mids=push(mids,list_map(range(0,5),|j|middle(list_map(rows,|r|get(r,j)))))
   }
   print(str_join([str_int(clients)," clients, the middle one of ",str_int(rounds)," rounds of ",str_int(answers/clients*clients)," answers"],""))
-  says:=push([],[get(me(),0),"--version"])
+  says:=[[get(me(),0),"--version"],[get(me(),0),"--version"]]
   %t~there{%x~rivals{?get(x,0)==get(t,0){says=push(says,get(x,3))}}}
   %k~range(0,len(there)){
     m:=get(mids,k)
     who:=["Rival: ",get(get(there,k),0),", ",version(get(says,k))]
-    ?k==0{who=[version(get(says,0))]}
+    ?k<2{who=[version(get(says,0))]}
+    ?k==1{who=push(who,", a process for each core")}
     print(str_join([str_join(who,""),": ",str_int(get(m,0))," answers a second, p50 ",three(get(m,1),1000000)," ms, p99 ",three(get(m,2),1000000)," ms, ",three(get(m,3),1000),
       " ms of CPU for 1,000 answers, ",str_int(get(m,4))," kB"],""))
   }
   names:=["answers a second","p50","p99","CPU","memory"]
   ours:=get(mids,0)
   lost:=0
-  %k~range(1,len(there)){%j~range(0,5){
+  %k~range(2,len(there)){%j~range(0,5){
     a:=get(ours,j)
     b:=get(get(mids,k),j)
     worse:=a>b
@@ -202,14 +212,17 @@ f/compare(clients:I,rounds:I,answers:I,rivals:L)>B/io,fs,net{
       print(str_join(["Rival: Lyn loses to ",get(get(there,k),0)," in ",get(names,j)],""))
     }
   }}
-  ?lost==0 and len(there)>1{print("Lyn loses in nothing of this")}
+  ?lost==0 and len(there)>2{print("Lyn loses in nothing of this")}
   ^true
 }
 f/main()>U/io,fs,net{
   a:=args()
-  ?len(a)==2{?get(a,0)=="serve"{
+  ?len(a)==2{?get(a,0)=="serve" or get(a,0)=="cores"{
     #serve.open(sys.int_or(get(a,1),0)){
-      Ok(s)>{_n:=serve.run(s,[serve.on("GET","/hi/:name",|q|serve.text(200,str_concat("hello ",serve.part(q,"name"))))])}
+      Ok(s)>{
+        on:=[serve.on("GET","/hi/:name",|q|serve.text(200,str_concat("hello ",serve.part(q,"name"))))]
+        ?get(a,0)=="cores"{_n:=serve.run_cores(s,0,||on)}:{_n:=serve.run(s,on)}
+      }
       Err(e)>{print(e)}
     }
     exit(0)

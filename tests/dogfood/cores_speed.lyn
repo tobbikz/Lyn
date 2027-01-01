@@ -1,0 +1,79 @@
+// expect: ok
+// limit: 60
+m/cores_speed
+i/net
+i/proc
+i/serve
+i/sys
+i/task
+/// A server whose answers take work, some 0.4 ms each, in one process and in one for each core, asked by 32 clients that keep their connection:
+///   lyn tests/dogfood/cores_speed.lyn 5         answers a second of each one, the middle one of 5 rounds, in turns. Without a number, one round, to see that it runs
+/// The clients take little, so what grows is the server.
+
+f/work(n:I)>I{
+  x:=n
+  %i~range(0,200000){x=x+i*n-x/7}
+  ^x
+}
+f/round(way:S)>I/io,fs,net{
+  me:=sys.full("/proc/self/exe")
+  argv:=[me,"server",way]
+  ?str_find(sys.base(me),"lyn")==0{argv=[me,sys.join(str_slice(me,0,str_find(me,"/target/")),"tests/dogfood/cores_speed.lyn"),"server",way]}
+  o:=proc.start(argv,[],1)
+  port:=sys.int_or(net.line(net.reader(get(o,2),20000)),0)
+  n:=1600
+  t:=now_ms()
+  right:=task.each(range(0,32),32,|_i|{
+    fd:=net.dial("127.0.0.1",port,5000)?
+    h:=net.reader(fd,20000)
+    k:=0
+    %_j~range(0,n/32){
+      _a:=net.say(fd,"GET / HTTP/1.1\r\nHost: a\r\n\r\n")
+      @net.line(h)!=""{}
+      ?net.text(h,2)=="ok"{k=k+1}
+    }
+    _c:=net.close(fd)
+    _c=net.free(h)
+    ^Ok(k)
+  })
+  ms:=now_ms()-t
+  _s:=proc.stop(get(o,0))
+  #right{Ok(xs)>{?list_sum(xs)==n{^n*1000/ms}} Err(e)>{print(e)}}
+  ^0
+}
+f/middle(xs:L[I])>I{
+  ys:=list_sort(list_map(xs,|x|str_int(1000000000+x)),0)
+  ^sys.int_or(get(ys,len(ys)/2),0)-1000000000
+}
+f/main()>U/io,fs,net{
+  a:=args()
+  ?len(a)==2{
+    #serve.open(0){
+      Ok(s)>{
+        sys.say(str_int(serve.port(s)))
+        on:=[serve.on("GET","/",|_q|{
+          ?work(3)==1{^serve.text(200,"no")}
+          ^serve.text(200,"ok")
+        })]
+        n:=1
+        ?get(a,1)=="all"{n=0}
+        _n:=serve.run_cores(s,n,||on)
+      }
+      Err(e)>{print(e)}
+    }
+    exit(0)
+  }
+  rounds:=1
+  ?len(a)==1{rounds=sys.int_or(get(a,0),5)}
+  one:=[]
+  all:=[]
+  %_i~range(0,rounds){
+    one=push(one,round("one"))
+    all=push(all,round("all"))
+  }
+  ?len(a)==0{
+    ?middle(one)>0 and middle(all)>0{print("ok")}
+    exit(0)
+  }
+  print(str_join([str_int(task.cpus())," cores: one process ",str_int(middle(one))," answers a second, one for each core ",str_int(middle(all))],""))
+}
