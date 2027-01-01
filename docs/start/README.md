@@ -28,19 +28,7 @@ lyn uninstall PREFIX
 
 ## Windows
 
-1. Get `lyn-windows-x86_64.exe` from the [last release](https://github.com/tobbikz/Lyn/releases/latest/download/lyn-windows-x86_64.exe). The file is 11172691 bytes. It is not signed: check its hash.
-2. Check it, then install it, in PowerShell:
-
-```powershell
-Invoke-WebRequest https://github.com/tobbikz/Lyn/releases/latest/download/lyn-windows-x86_64.exe -OutFile lyn-windows-x86_64.exe
-(Get-FileHash lyn-windows-x86_64.exe).Hash
-.\lyn-windows-x86_64.exe --check
-.\lyn-windows-x86_64.exe
-$env:Path += ";$HOME\.local\bin"
-lyn --version
-```
-
-The hash is `ca9f29972c71840d0189bcce7987321a42275beac7c8e92c5bab57524447f35d`. `--check` printed `made from its text, the same bytes: sha256 b09d08abb91ffac492b4fa7cf2a139d45effdbbc4cd7833a8a869402c362670d`. The next line installs `lyn.exe` in `.local\bin` of your folder and says which folder to add to your Path. After that, `lyn --version` printed `lyn 0.4.1`.
+There is no file to get for now. The one that was made for 0.4.1 is not signed, and an antivirus removed it.
 
 From a copy of the repository, with a Lyn on the PATH, `lyn build --windows` makes `target/lyn.exe`, of 620544 bytes.
 

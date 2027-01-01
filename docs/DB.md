@@ -31,6 +31,8 @@ no such table: other
 
 `most` is how many connections there may be at once. They are opened when they are needed and stay for the next question. When all of them are asking, the next task waits for its turn, in the order in which they came. It waits at most as long as an answer may take, and then it gets `Err("no connection was free in time")`. A connection comes back after each question, also when the question was wrong.
 
+In a process that began as a copy of this one (`task.map`, `serve.run_cores`) the connections are opened again, as two processes that write in the same one would mix their questions.
+
 While a question waits for its answer the other [tasks](TASKS.md) go on, so a [server](SERVE.md) answers others meanwhile. An answer may take 30 seconds; `db.patience(d,ms)` changes it.
 
 ## Asking

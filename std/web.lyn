@@ -1,4 +1,6 @@
 m/web
+i/dns
+i/ip
 i/net
 i/tls
 i/http
@@ -50,15 +52,17 @@ f/done(o:L[I])>I/io{
 
 /// ---- files --------------------------------------------------------------------------------------------
 
-/// Brings a file, following redirections (never from https to http) and through the proxy of the system
+/// Brings a file, following redirections (never from https to http, and never from a server of the internet to one of this network) and through the proxy of the system
 /// (HTTPS_PROXY, HTTP_PROXY, NO_PROXY). Ok says how many bytes it has, and it is there whole; Err why it is not. Here a 404 is an Err: there is no file.
 ///   #web.save("https://example.org/a.tgz","/tmp/a.tgz",60000){Ok(n)>{..} Err(e)>{print(e)}}      the time is for each wait
 .f/save(url0:V[S,url],path:S,ms:I)>Result[I,S]/io,fs,net{
   url:=url0
+  near:=false
   turn:=0
   @turn<10{
     turn=turn+1
-    to:=one_file(url,path,ms)?
+    to:=one_file(url,path,ms,turn>1 and near==false)?
+    ?turn==1 and to!=""{%a~dns.find(get(http.address(url),1),ms){?ip.inner(a){near=true}}}
     ?to==""{^Ok(get(sys.look(path,true),1))}
     was:=http.address(url)
     ?str_slice(to,0,1)=="/"{
@@ -99,7 +103,8 @@ f/direct(host:S)>B/io{
   ^false
 }
 /// [fd, process of the TLS]
-f/line_to(a:L[S],ms:I)>Result[L[I],S]/io,fs,net{
+/// out: the address is not ours, so it may not be one of this network. Of a proxy it may: that is a setting, and who looks at the name then is the proxy
+f/line_to(a:L[S],ms:I,out:B)>Result[L[I],S]/io,fs,net{
   name:="HTTP_PROXY"
   ?get(a,0)=="https"{name="HTTPS_PROXY"}
   px:=setting(name)
@@ -122,7 +127,9 @@ f/line_to(a:L[S],ms:I)>Result[L[I],S]/io,fs,net{
   k:=http.count(port)
   ?k<1 or k>65535{^Err(str_join(["not a port: ",port," (",host,")"],""))}
   fd:=0
-  #net.dial(host,k,ms){Ok(n)>{fd=n} Err(e)>{^Err(str_join(["connection to ",host," failed: ",e],""))}}
+  r0:=Err("")
+  ?out and px==""{r0=net.dial_out(host,k,ms)}:{r0=net.dial(host,k,ms)}
+  #r0{Ok(n)>{fd=n} Err(e)>{^Err(str_join(["connection to ",host," failed: ",e],""))}}
   ?get(a,0)!="https"{^Ok([fd,0])}
   ?px!=""{
     q:=str_join(["CONNECT ",get(a,1),":",get(a,2)," HTTP/1.1\r\nHost: ",get(a,1),":",get(a,2),"\r\n"],"")
@@ -159,12 +166,12 @@ f/pour(h:I,to:I,n0:I)>B/io,ffi{
   ^true
 }
 /// Ok: "" it is there, or the address where the server sends to
-f/one_file(url:S,path:S,ms:I)>Result[S,S]/io,fs,net{
+f/one_file(url:S,path:S,ms:I,out:B)>Result[S,S]/io,fs,net{
   a:=http.address(url)
   ?get(a,0)!="http"{?get(a,0)!="https"{^Err(str_concat("not a web address: ",url))}}
   ?http.count(get(a,2))<1 or http.count(get(a,2))>65535{^Err(str_concat("not a port: ",get(a,2)))}
   ?http.one_line(url)==false or str_contains(get(a,1)," ")==true{^Err("the address has a line end in it, or a blank in the name of the server")}
-  o:=line_to(a,ms)?
+  o:=line_to(a,ms,out)?
   p:=get(a,3)
   ?p==""{p="/"}
   ?get(a,0)=="http"{?setting("HTTP_PROXY")!=""{?direct(get(a,1))==false{p=url}}}

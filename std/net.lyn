@@ -74,10 +74,14 @@ f/try(a:L[I],port:I,ms:I)>I/io,net{
   ^fd
 }
 /// every address the name has, one after another
-.f/dial(host:S,port:I,ms:I)>Result[I,S]/io,net{
+.f/dial(host:S,port:I,ms:I)>Result[I,S]/io,net{^dial_to(host,port,ms,false)}
+/// the same for a name that somebody else said: not to this computer, nor to one of the network where it is (ip.inner). One such address is enough to say no
+.f/dial_out(host:S,port:I,ms:I)>Result[I,S]/io,net{^dial_to(host,port,ms,true)}
+f/dial_to(host:S,port:I,ms:I,out:B)>Result[I,S]/io,net{
   ?port<1 or port>65535{^Err(str_concat("not a port: ",str_int(port)))}
   all:=dns.find(host,ms)
   ?len(all)==0{^Err("no address was found for this name")}
+  ?out{%a~all{?ip.inner(a){^Err("it is an address of this network")}}}
   %a~all{
     fd:=try(a,port,ms)
     ?fd>=0{^Ok(fd)}

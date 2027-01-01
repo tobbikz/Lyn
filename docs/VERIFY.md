@@ -91,6 +91,7 @@ no file, no command and no SQL.
 | `html_attr(text)` | HTML | any text, in an attribute, also without quotes | the same |
 | `web_address(places,url)` | address | an address of one of the places of the list: scheme, host and port | where that server sends next; which machine the name is |
 | `address(places,url)` | HTML | the same, for `href=` and `src=` | the same |
+| `page(page,texts)` | HTML | puts any text in each `{}`, each one as `html_text` does. **For a page with texts of outside, use this one** | `<script>`, `<style>`, `on..=`, `style=`, `href=` |
 | `html(page,parts)` `html_all(parts)` | HTML | put what the others gave in each `{}`, or one after another | |
 
 A name of a column, which cannot go apart from the question. A **value** goes apart, always, and needs no verifier (`sql_ask`, `pg_ask`):

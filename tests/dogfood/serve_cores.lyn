@@ -1,0 +1,204 @@
+// expect: several processes: 0 wrong
+// expect: one that dies: 0 wrong
+// expect: the end: 0 wrong
+// expect: what each one opens: 0 wrong
+// limit: 60
+// #626 point 7: a server was one process on one core. serve.run_cores has one for each core at the same place, begins again the one that dies, counts all of them together,
+// and ends in order.
+m/serve_cores
+i/db
+i/net
+i/proc
+i/serve
+i/sys
+i/task
+
+f/ok(good:B,what:S)>I/io{
+  ?good{^0}
+  print(str_concat("FAIL ",what))
+  ^1
+}
+f/told(what:S,bad:I)>I/io{
+  print(str_join([what,": ",str_int(bad)," wrong"],""))
+  ^0
+}
+/// way "routes": its routes come; "broken": begin ends the process before it has any
+f/server(n:I,way:S)>U/io,fs,net,ffi{
+  #serve.open(0){
+    Ok(s)>{
+      _a:=serve.limit(s,"stop",3000)
+      d:=db.sqlite(":memory:",1)
+      sys.say(str_int(serve.port(s)))
+      answers:=serve.run_cores(s,n,||{
+        ?way=="broken"{exit(7)}
+        mine:=db.sqlite(":memory:",1)
+        ^[serve.on("GET","/",|_q|serve.text(200,str_int(sys.pid()))),
+          serve.on("GET","/slow",|_q|{
+            sleep_ms(600)
+            ^serve.text(200,"slow")
+          }),
+          serve.on("GET","/die",|_q|{
+            _x:=ffi_int(ffi_sym(0,"kill"),[sys.pid(),9])
+            ^serve.text(200,"")
+          }),
+          serve.on("GET","/stop",|_q|{
+            _x:=serve.stop(s)
+            ^serve.text(200,"it ends")
+          }),
+          serve.on("GET","/mine",|_q|said(db.ask(mine,"select 7 as n",[]))),
+          serve.on("GET","/theirs",|_q|said(db.ask(d,"select 7 as n",[]))),
+          serve.on("GET","/metrics",|_q|serve.text(200,serve.metrics(s)))]
+      })
+      print(str_join(["answers ",str_int(answers)],""))
+    }
+    Err(e)>{print(e)}
+  }
+}
+f/said(r:Result[L,S])>Reply{
+  #r{
+    Ok(rows)>{^serve.text(200,json_stringify(rows))}
+    Err(e)>{^serve.text(503,e)}
+  }
+}
+/// > [process, its output, port]
+f/begin(n:I,way:S)>L[I]/io{
+  me:=sys.full("/proc/self/exe")
+  argv:=[me,"server",str_int(n),way]
+  ?str_find(sys.base(me),"lyn")==0{
+    root:=env_get("LYN_ROOT")
+    ?root==""{root=env_get("PWD")}
+    argv=[me,sys.join(root,"tests/dogfood/serve_cores.lyn"),"server",str_int(n),way]
+  }
+  o:=proc.start(argv,[],1)
+  h:=net.reader(get(o,2),20000)
+  ^[get(o,0),h,sys.int_or(net.line(h),0)]
+}
+f/ask(h:I,path:S)>S/io{
+  ?net.say(ffi_get(h,0,8),str_join(["GET ",path," HTTP/1.1\r\nHost: a\r\n\r\n"],""))==false{^""}
+  size:=0
+  l:=net.line(h)
+  @l!=""{
+    ?str_find(l,"Content-Length: ")==0{size=sys.int_or(str_slice(l,16,str_len(l)),0)}
+    l=net.line(h)
+  }
+  ^net.text(h,size)
+}
+/// a connection of its own for one question
+f/once(port:I,path:S)>S/io,net{
+  #net.dial("127.0.0.1",port,5000){
+    Ok(fd)>{
+      h:=net.reader(fd,5000)
+      x:=ask(h,path)
+      _a:=net.close(fd)
+      _a=net.free(h)
+      ^x
+    }
+    Err(e)>{^e}
+  }
+}
+/// who answers, asking 20 clients at once: a text with each process once
+f/who(port:I)>L[S]/io,net{
+  out:=[]
+  %_r~range(0,5){#task.each(range(0,20),20,|_i|once(port,"/")){
+    Ok(xs)>{%x~xs{?str_contains(str_join(push(out,"")," "),str_concat(x," "))==false{out=push(out,x)}}}
+    Err(e)>{print(e)}
+  }}
+  ^out
+}
+f/count(page:S,name:S)>I{
+  n:=0
+  %l~str_split(page,"\n"){?str_find(l,name)==0{n=json_parse(get(str_split(l," "),1))}}
+  ^n
+}
+f/has(xs:L[S],x:S)>B{
+  %y~xs{?y==x{^true}}
+  ^false
+}
+
+f/main()>U/io,fs,net,ffi{
+  a:=args()
+  ?len(a)==3 and get(a,0)=="server"{
+    server(sys.int_or(get(a,1),1),get(a,2))
+    exit(0)
+  }
+  // Windows has no process that begins as a copy: there it is one
+  more:=sys.windows()==false
+  o:=begin(3,"routes")
+  port:=get(o,2)
+  first:=str_int(get(o,0))
+  seen:=who(port)
+  bad:=0
+  ?more{bad=ok(len(seen)==3 and has(seen,first)==false,str_concat("who answers: ",str_join(seen," ")))}
+  // 100 clients that stay: each one is with the same process
+  hs:=[]
+  %_i~range(0,100){#net.dial("127.0.0.1",port,5000){Ok(fd)>{hs=push(hs,net.reader(fd,5000))} Err(e)>{print(e)}}}
+  them:=list_map(hs,|h|ask(h,"/"))
+  %_k~range(0,3){%i~range(0,len(hs)){?ask(get(hs,i),"/")!=get(them,i){bad=bad+1}}}
+  m:=once(port,"/metrics")
+  bad=bad+ok(count(m,"lyn_http_answers_total")==500,str_concat("all the answers are counted: ",str_int(count(m,"lyn_http_answers_total"))))
+  bad=bad+ok(count(m,"lyn_http_connections")==101,str_concat("and the connections: ",str_int(count(m,"lyn_http_connections"))))
+  _t:=told("several processes",bad)
+
+  bad=0
+  ?more{
+    %_i~range(0,2){bad=bad+ok(once(port,"/die")=="","one that dies answers nothing")}
+    sleep_ms(800)
+    now:=who(port)
+    bad=bad+ok(len(now)==3,str_concat("there are three again: ",str_join(now," ")))
+    alive:=0
+    %x~seen{?has(now,x){alive=alive+1}}
+    bad=bad+ok(alive==1 or alive==2,"the others went on")
+    // what the one that died had counted is counted
+    bad=bad+ok(count(once(port,"/metrics"),"lyn_http_answers_total")>=601,"it goes on counting")
+  }
+  %h~hs{
+    _a:=net.close(ffi_get(h,0,8))
+    _a=net.free(h)
+  }
+  _t=told("one that dies",bad)
+
+  // who was asked answers, and then all of them end: said by a route, by the system, and by the one that is killed
+  bad=0
+  ?more{%how~["route","TERM","KILL"]{
+    o=begin(2,"routes")
+    port=get(o,2)
+    pids:=who(port)
+    #task.all([||once(port,"/slow"),||{
+      sleep_ms(200)
+      ?how=="route"{^once(port,"/stop")}
+      n:=15
+      ?how=="KILL"{n=9}
+      ^str_int(ffi_int(ffi_sym(0,"kill"),[get(o,0),n]))
+    }]){
+      Ok(xs)>{bad=bad+ok(get(xs,0)=="slow",str_concat(how,": the one that was being answered"))}
+      Err(e)>{bad=bad+ok(false,e)}
+    }
+    end:=now_ms()+3000
+    left:=1
+    @left>0 and now_ms()<end{
+      left=0
+      %x~pids{?ffi_int(ffi_sym(0,"kill"),[sys.int_or(x,1),0])==0{left=left+1}}
+      sleep_ms(5)
+    }
+    bad=bad+ok(left==0,str_join([how,": ",str_int(left)," processes stay"],""))
+    ?how!="KILL"{bad=bad+ok(str_find(net.rest(get(o,1)),"answers 10")==0,str_concat(how,": how many it says"))}
+    }
+    // one that does not get to have its routes is not begun again and again
+    o=begin(2,"broken")
+    s:=net.rest(get(o,1))
+    bad=bad+ok(str_contains(s,"ended with 7 before it had its routes") and str_contains(s,"answers 0"),s)}
+  _t=told("the end",bad)
+
+  // what begin opens is of each process; what was open before is opened again by each one, and what was only in memory is refused and not mixed
+  bad=0
+  lite:=get(proc.run(["sqlite3","--version"],[],"",9000),0)=="0"
+  ?lite and more{
+    o=begin(2,"routes")
+    %_i~range(0,8){
+      bad=bad+ok(once(get(o,2),"/mine")=="[{\"n\":7}]","its own database")
+      bad=bad+ok(once(get(o,2),"/theirs")=="this database is in the memory of another process","the one of before")
+    }
+    _k:=ffi_int(ffi_sym(0,"kill"),[get(o,0),15])
+  }
+  _t=told("what each one opens",bad)
+}

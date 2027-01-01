@@ -396,7 +396,7 @@ f/main()>U/io{
 [24,57,85]
 ```
 
-- `task.map(xs,n,f)` gives what `f` gave for each one, in the order of `xs`, with `n` processes; 0 is one for each core. `task.cores(fs)` runs functions that way, and `task.cpus()` says how many cores there are.
+- `task.map(xs,n,f)` gives what `f` gave for each one, in the order of `xs`, with `n` processes; 0 is one for each core. `task.cores(fs)` runs functions that way, and `task.cpus()` says how many cores there are. `task.copy(f)` is one process that runs `f` and ends, for who looks after it alone, as [a server in each core](SERVE.md#more-than-one-core).
 - The first `Err` in that order is the one that comes back. A mistake of the program in one of them is an `Err` here, and its message goes to the errors as always.
 - Who is free takes the next piece of the list, so pieces that take longer do not make the others wait.
 - What `f` changes stays in its process. What it gives is copied, so it has to be made of `I`, `F`, `B`, `S`, `None`, lists and maps. A record comes back as a map.

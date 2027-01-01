@@ -1,0 +1,113 @@
+// expect: one file: 0 wrong
+// expect: health and log: 0 wrong
+// expect: in order: 0 wrong
+// limit: 60
+// #879: a service of the web could not go to a server as one file with its settings, its health, its log and its end. examples/uses/service.lyn does, and here it is made with
+// --aot, started in a folder where there is nothing of Lyn, asked, and ended.
+m/service
+i/net
+i/proc
+i/sys
+
+f/ok(good:B,what:S)>I/io{
+  ?good{^0}
+  print(str_concat("FAIL ",what))
+  ^1
+}
+f/told(what:S,bad:I)>I/io{
+  print(str_join([what,": ",str_int(bad)," wrong"],""))
+  ^0
+}
+f/raw(port:I,text:S)>S/io,net{
+  #net.dial("127.0.0.1",port,5000){
+    Ok(fd)>{
+      _a:=net.say(fd,text)
+      h:=net.reader(fd,5000)
+      s:=net.rest(h)
+      _b:=net.close(fd)
+      _b=net.free(h)
+      ^s
+    }
+    Err(e)>{^e}
+  }
+}
+f/get_(port:I,path:S)>S/io,net{^raw(port,str_join(["GET ",path," HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n"],""))}
+f/post(port:I,text:S)>S/io,net{
+  ^raw(port,str_join(["POST / HTTP/1.1\r\nHost: a\r\nConnection: close\r\nContent-Length: ",str_int(str_len(text)),"\r\n\r\n",text],""))
+}
+/// the port that it writes in its log when it starts, 0: it did not
+f/started(file:V[S,path])>I/io,fs{
+  %_i~range(0,500){
+    %l~str_split(read_file_soft(file),"\n"){
+      ?str_contains(l,"\"what\":\"started\""){^map_or(json_parse(l),"port",0)}
+    }
+    sleep_ms(10)
+  }
+  ^0
+}
+
+f/main()>U/io,fs,net,ffi{
+  d:=sys.own_tmp("lyn_service")
+  ?get(proc.run(["sqlite3","--version"],[],"",9000),0)!="0"{
+    print("qa-note: not run, this computer has no sqlite3")
+    print("one file: 0 wrong")
+    print("health and log: 0 wrong")
+    print("in order: 0 wrong")
+    exit(0)
+  }
+  root:=env_get("LYN_ROOT")
+  ?root==""{root=env_get("PWD")}
+  one:=sys.join(d,"service")
+  ?sys.windows(){one=sys.join(d,"service.exe")}
+  r:=proc.run([sys.full("/proc/self/exe"),"--aot",sys.join(root,"examples/uses/service.lyn"),"-o",one],[],"",50000)
+  bad:=ok(get(r,0)=="0",get(r,1))
+  file:=sys.below(d,"log")
+  env:=["PORT=0",str_concat("DATA=",sys.join(d,"notes.db")),str_concat("LOG=",file),"CORES=2",str_concat("PATH=",env_get("PATH"))]
+  // mode 1: what it says and its errors come together
+  o:=proc.start([one],env,1)
+  port:=started(file)
+  bad=bad+ok(port>0,"it starts with what its environment says")
+  _t:=told("one file",bad)
+
+  bad=ok(str_find(get_(port,"/health"),"HTTP/1.1 200")==0,"it is well")
+  bad=bad+ok(str_find(post(port,"title=%3Cb%3Emilk%3C/b%3E&password=hunter2"),"HTTP/1.1 303")==0,"a note comes in")
+  bad=bad+ok(str_contains(get_(port,"/"),"<li>&lt;b&gt;milk&lt;/b&gt;</li>"),"and it is there, as a text")
+  bad=bad+ok(str_contains(get_(port,"/metrics"),"lyn_http_answers_total{status=\"303\"} 1\n"),"it is counted")
+  // the database that is not there any more
+  _m:=proc.run(["mv",sys.join(d,"notes.db"),sys.join(d,"away.db")],[],"",5000)
+  log_:=read_file_soft(file)
+  bad=bad+ok(str_contains(log_,"\"method\":\"POST\",\"route\":\"/\",\"status\":303"),"each answer is a line")
+  bad=bad+ok(str_contains(log_,"hunter2")==false and str_contains(log_,"milk")==false,"and has nothing of what was sent")
+  _t=told("health and log",bad)
+
+  // a question that came by half when the end is asked for is answered, and nobody new comes in
+  bad=0
+  ?sys.windows()==false{
+    #net.dial("127.0.0.1",port,5000){
+      Ok(fd)>{
+        _a:=net.say(fd,"GET /health HTTP/1.1\r\nHo")
+        sleep_ms(200)
+        _k:=ffi_int(ffi_sym(0,"kill"),[get(o,0),15])
+        sleep_ms(200)
+        #net.dial("127.0.0.1",port,300){
+          Ok(f2)>{
+            bad=bad+ok(false,"somebody new came in")
+            _c:=net.close(f2)
+          }
+          Err(_)>{}
+        }
+        _a=net.say(fd,"st: a\r\n\r\n")
+        h:=net.reader(fd,5000)
+        bad=bad+ok(net.line(h)=="HTTP/1.1 200 OK","who was asking gets its answer")
+        _c:=net.close(fd)
+      }
+      Err(e)>{bad=bad+ok(false,e)}
+    }
+    bad=bad+ok(proc.ended(get(o,0))==0,"it ends well")
+    bad=bad+ok(str_contains(read_file_soft(file),"\"what\":\"ended\",\"answers\":5"),"and the log says so")
+    said:=net.rest(net.reader(get(o,2),1000))
+    bad=bad+ok(said=="",said)
+  }:{_s:=proc.stop(get(o,0))}
+  _t=told("in order",bad)
+  _g:=sys.remove_tree(d)
+}

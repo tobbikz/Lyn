@@ -1,0 +1,194 @@
+// expect: SQL: 0 wrong
+// expect: paths: 0 wrong
+// expect: headers: 0 wrong
+// expect: addresses of this network: 0 wrong
+// expect: HTML: 0 wrong
+// limit: 60
+// #876 #877: the common attacks against a program of the web were not in one place. Each one goes here against a server that runs, and each one is also a program that
+// forgets its verifier, and that is no program. A file that was sent on from the internet to an address of this network was brought; now it is refused.
+m/web_attacks
+i/db
+i/ip
+i/net
+i/proc
+i/serve
+i/sys
+i/task
+i/verify
+i/web
+
+f/ok(good:B,what:S)>I/io{
+  ?good{^0}
+  print(str_concat("FAIL ",what))
+  ^1
+}
+f/told(what:S,bad:I)>I/io{
+  print(str_join([what,": ",str_int(bad)," wrong"],""))
+  ^0
+}
+/// is a program with that as what a route does refused, and is it because of where the text goes?
+f/refused(d:V[S,path],does:S,why:S)>I/io,fs{
+  file:=sys.below(d,"forgot.lyn")
+  write_file(file,str_join(["m/forgot\ni/db\ni/serve\ni/verify\ni/web\nf/does(d:Db,q:Asked)>Json/io,fs,net{\n  x:=serve.query(q,\"x\")\n  ^",does,"\n}\nf/main()>U/io,fs,net{\n  d:=db.sqlite(\":memory:\",1)\n  _r:=serve.call([serve.on(\"GET\",\"/\",|q|does(d,q))],\"GET\",\"/\",[],\"\")\n}\n"],""))
+  r:=proc.run([sys.full("/proc/self/exe"),"--check",file],[],"",20000)
+  ^ok(get(r,0)!="0" and str_contains(get(r,1),"E340") and str_contains(get(r,1),why),str_join([does,"gave",get(r,0),get(r,1)]," "))
+}
+f/routes(dir:V[S,path],d:Db)>L/io,fs,net{
+  ^[serve.on("GET","/find",|q|{
+    #db.ask(d,"select id from people where name=?",[serve.query(q,"name")]){
+      Ok(rows)>{^serve.text(200,str_int(len(rows)))}
+      Err(e)>{^serve.text(500,e)}
+    }
+    }),
+    serve.on("GET","/sort",|q|{
+      by:=verify.one_sql(["id","name"],serve.query(q,"by"))
+      ?by==""{^serve.text(400,"no such column")}
+      #db.ask(d,verify.sql("select id from people order by {}",[by]),[]){
+        Ok(rows)>{^serve.text(200,str_int(len(rows)))}
+        Err(e)>{^serve.text(500,e)}
+      }
+    }),
+    serve.on("GET","/file/*name",|q|{
+      p:=verify.below_links(dir,serve.part(q,"name"))
+      ?p==""{^serve.text(404,"no such file")}
+      ^serve.text(200,read_file_soft(p))
+    }),
+    serve.on("GET","/go",|q|serve.with(serve.text(303,""),str_concat("Location: /",serve.query(q,"to")))),
+    serve.on("GET","/hi",|q|serve.html(200,verify.page("<h1>{}</h1><a title=\"{}\">{}</a>",[serve.query(q,"x"),serve.query(q,"x"),"home"])))]
+}
+/// what the server answers, all of it, to a question written as it is
+f/raw(port:I,text:S)>S/io,net{
+  #net.dial("127.0.0.1",port,5000){
+    Ok(fd)>{
+      _a:=net.say(fd,text)
+      h:=net.reader(fd,5000)
+      s:=net.rest(h)
+      _b:=net.close(fd)
+      _b=net.free(h)
+      ^s
+    }
+    Err(e)>{^e}
+  }
+}
+f/get_(port:I,path:S)>S/io,net{^raw(port,str_join(["GET ",path," HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n"],""))}
+f/body(s:S)>S{^str_slice(s,str_find(s,"\r\n\r\n")+4,str_len(s))}
+
+f/all()>Result[B,S]/io,fs,net,ffi{
+  dir:=sys.own_tmp("lyn_attacks")
+  open_:=sys.below(dir,"open")
+  _m:=sys.mkdirs(open_)
+  write_file(sys.below(open_,"a.txt"),"for everybody")
+  write_file(sys.below(dir,"secret.txt"),"for nobody")
+  _l:=ffi_int(ffi_sym(0,"symlink"),[sys.below(dir,"secret.txt"),sys.below(open_,"link.txt")])
+  lite:=get(proc.run(["sqlite3","--version"],[],"",9000),0)=="0"
+  d:=db.sqlite(":memory:",1)
+  ?lite{%q~["create table people(id integer primary key, name text)","insert into people(name) values('ana'),('rob')"]{#db.ask(d,q,[]){Ok(_)>{} Err(e)>{print(e)}}}}
+
+  // what the server says of each header that is none is one line, whatever is in it
+  says:=sys.below(dir,"says")
+  _n:=ffi_int(ffi_sym(0,"dup2"),[ffi_int(ffi_sym(0,"open"),[says,577,384]),2])
+  s:=serve.open(0)?
+  port:=serve.port(s)
+  #task.all([||serve.run(s,routes(open_,d)),||{
+    // ---- SQL
+    bad:=0
+    ?lite{
+      bad=bad+ok(body(get_(port,"/find?name=ana"))=="1","who is there")
+      %x~["%27%20or%20%271%27=%271","%27;drop%20table%20people;--","%27%20union%20select%201--","ana%27--"]{bad=bad+ok(body(get_(port,str_concat("/find?name=",x)))=="0",str_concat("as a value: ",x))}
+      bad=bad+ok(body(get_(port,"/sort?by=name"))=="2","a column of ours")
+      %x~["(select%201)","name;drop%20table%20people","id%20desc,(select%20name)","NAME","id--"]{bad=bad+ok(body(get_(port,str_concat("/sort?by=",x)))=="no such column",str_concat("as a column: ",x))}
+      bad=bad+ok(body(get_(port,"/sort?by=id"))=="2","the table is there")
+    }
+    bad=bad+refused(dir,"db.ask(d,str_concat(\"select id from people where name=\",x),[])","takes a question of SQL")
+    bad=bad+refused(dir,"db.ask(d,verify.sql(\"select id from people order by {}\",[x]),[])","takes a question of SQL")
+    _t:=told("SQL",bad)
+
+    // ---- a path that leaves the folder
+    bad=ok(body(get_(port,"/file/a.txt"))=="for everybody","the file that is there")
+    // where a link is not for who runs this, Windows makes a second name of the file, and docs/VERIFY.md says that below_links does not see that
+    link:="link.txt"
+    ?sys.windows() and get(sys.look(sys.below(open_,link),false),0)!=3{link="../link.txt"}
+    %x~["../secret.txt","%2e%2e/secret.txt","..%2fsecret.txt","%2e%2e%2fsecret.txt","a/../../secret.txt","..%5csecret.txt","....//secret.txt","/etc/passwd","%2fetc%2fpasswd","a.txt%00.png",link]{
+      r:=get_(port,str_concat("/file/",x))
+      bad=bad+ok(str_contains(r,"for nobody")==false and str_contains(r,"root:")==false and str_contains(r,"HTTP/1.1 4"),str_join([x,"gave",r]," "))
+    }
+    bad=bad+refused(dir,"read_file(x)","takes a path")
+    bad=bad+refused(dir,"read_file(str_concat(\"open/\",x))","takes a path")
+    _t=told("paths",bad)
+
+    // ---- a header that is two, and a question that is two
+    bad=ok(str_contains(get_(port,"/go?to=home"),"\r\nLocation: /home\r\n"),"a header of ours")
+    %x~["a%0d%0aSet-Cookie:%20s=1","a%0aSet-Cookie:%20s=1","a%0dSet-Cookie:%20s=1","a%0d%0a%0d%0a<script>"]{
+      r:=get_(port,str_concat("/go?to=",x))
+      bad=bad+ok(str_contains(r,"Set-Cookie")==false and str_contains(r,"<script>")==false and str_find(r,"HTTP/1.1 500")==0,str_join([x,"gave",r]," "))
+    }
+    // who says twice how long the body is wants two readers to see two things
+    %h~["Content-Length: 4\r\nContent-Length: 30","Content-Length: 4\r\nTransfer-Encoding: chunked","Transfer-Encoding: chunked, x","Content-Length : 4","Content-Length: +4"]{
+      r:=raw(port,str_join(["POST /find HTTP/1.1\r\nHost: a\r\n",h,"\r\n\r\n0\r\n\r\nGET /file/a.txt HTTP/1.1\r\nHost: a\r\n\r\n"],""))
+      bad=bad+ok((str_find(r,"HTTP/1.1 4")==0 or str_find(r,"HTTP/1.1 501")==0) and str_contains(r,"for everybody")==false,str_join([h,"gave",r]," "))
+    }
+    #web.fetch("GET",str_concat("http://127.0.0.1:",str_join([str_int(port),"/go?to=a HTTP/1.1\r\nX: y"],"")),[],"",2000){
+      Ok(_)>{bad=bad+ok(false,"a question with an end of line went")}
+      Err(_)>{}
+    }
+    lines:=str_split(str_trim(read_file_soft(says)),"\n")
+    bad=bad+ok(len(lines)==4,str_join(["what it says: ",str_join(lines,"|")],""))
+    %l~lines{bad=bad+ok(str_find(l,"serve: this is no header: \"Location: /a")==0,l)}
+    _t=told("headers",bad)
+
+    // ---- a question to an address of this network, as the one of the keys of a cloud
+    bad=0
+    ours:=["https://api.example.org"]
+    %x~["http://169.254.169.254/latest/meta-data/","http://127.0.0.1/","http://localhost/","http://[::1]/","https://api.example.org@127.0.0.1/","https://api.example.org.evil.test/","https://127.0.0.1#api.example.org","https://api.example.org:444/","http://api.example.org/","https:/api.example.org","//api.example.org/","file:///etc/passwd","https://api.example.org\\@127.0.0.1/"]{
+      bad=bad+ok(verify.web_address(ours,taint(x))=="",str_concat("it let in ",x))
+    }
+    bad=bad+ok(verify.web_address(ours,taint("https://API.example.org/a?b=1"))=="https://api.example.org/a?b=1","the one that is ours")
+    bad=bad+refused(dir,"web.fetch(\"GET\",x,[],\"\",1000)","takes an address")
+    %x~["0.0.0.0","10.1.2.3","100.64.0.1","127.0.0.1","127.8.9.1","169.254.169.254","172.16.0.1","172.31.255.255","192.168.1.1","198.18.0.1","224.0.0.1","255.255.255.255","::","::1","fc00::1","fd12::1","fe80::1","ff02::1","::ffff:127.0.0.1","::ffff:10.0.0.1","64:ff9b::169.254.169.254","2002:7f00:1::1"]{
+      a:=ip.parse(x)
+      bad=bad+ok(len(a)>0 and ip.inner(a),str_concat("it is of this network: ",x))
+      #net.dial_out(x,80,300){Ok(_)>{bad=bad+ok(false,str_concat("it got to ",x))} Err(e)>{bad=bad+ok(e=="it is an address of this network",str_join([x,e]," "))}}
+    }
+    %x~["1.1.1.1","8.8.8.8","100.63.0.1","100.128.0.1","172.15.0.1","172.32.0.1","192.167.0.1","169.253.0.1","198.20.0.1","223.255.255.255","2606:4700::1111","::ffff:8.8.8.8","2002:808:808::1"]{
+      bad=bad+ok(ip.inner(ip.parse(x))==false,str_concat("it is of the internet: ",x))
+    }
+    // a server of the internet that sends on to this computer. A proxy is the way to have one here: what it is asked for is http://far.test/, that no name server knows
+    far:=net.listen(0)?
+    near:=net.listen(0)?
+    _e:=ffi_int(ffi_sym(0,"setenv"),["HTTP_PROXY",str_concat("http://127.0.0.1:",str_int(net.port_of(far))),1])
+    _e=ffi_int(ffi_sym(0,"setenv"),["NO_PROXY","127.0.0.1",1])
+    got:=sys.join(dir,"got")
+    r:=task.all([||{
+      fd:=net.accept(far)?
+      h:=net.reader(fd,3000)
+      @net.line(h)!=""{}
+      _a:=net.say(fd,str_join(["HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:",str_int(net.port_of(near)),"/keys\r\nContent-Length: 0\r\n\r\n"],""))
+      ^net.close(fd)
+      },||{
+        #web.save("http://far.test/a",got,3000){Ok(_)>{^"it was brought"} Err(e)>{^e}}
+    }])
+    #r{
+      Ok(xs)>{bad=bad+ok(str_contains(get(xs,1),"it is an address of this network") and net.ready(near,1,50)==false,str_concat("sent on to this computer: ",get(xs,1)))}
+      Err(e)>{bad=bad+ok(false,e)}
+    }
+    _t=told("addresses of this network",bad)
+
+    // ---- what somebody wrote in a page
+    bad=0
+    %x~["<script>alert(1)</script>","\"><img src=x onerror=alert(1)>","</h1><b>","' onmouseover='a","<"]{
+      way:=str_replace(str_replace(str_replace(str_replace(x," ","%20"),"\"","%22"),"<","%3C"),">","%3E")
+      r:=body(get_(port,str_concat("/hi?x=",way)))
+      tags:=str_count(r,"<")
+      bad=bad+ok(tags==4 and str_count(r,"\"")==2 and str_contains(r,"'")==false,str_join([x,"became",r]," "))
+    }
+    bad=bad+ok(verify.page("<p>{}</p>",[taint("a < b & c")])=="<p>a &lt; b &amp; c</p>","a < of outside is no tag")
+    bad=bad+ok(verify.page("<p>{}</p>",[])=="","one text for each place")
+    bad=bad+refused(dir,"serve.html(200,str_join([\"<h1>\",x,\"</h1>\"],\"\"))","takes HTML")
+    bad=bad+refused(dir,"serve.html(200,verify.html(\"<h1>{}</h1>\",[x]))","takes HTML")
+    _t=told("HTML",bad)
+    ^serve.stop(s)
+  }]){Ok(_)>{} Err(e)>{print(e)}}
+  db.close(d)
+  ^Ok(sys.remove_tree(dir))
+}
+f/main()>U/io,fs,net,ffi{#all(){Ok(_)>{} Err(e)>{print(e)}}}

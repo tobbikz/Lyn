@@ -921,6 +921,13 @@ f/let_go(z:I,i:I,what:I)>I/io{
   ?why!=""{^Err(why)}
   ^Ok(out)
 }
+/// f in a process that begins as a copy of this one and ends when f does, without the tasks of this one > its number, for proc.ended. -1: there is none, as in Windows.
+/// What both have open, as a file or a database, is the same one for the two: it is opened in f, or it is of one of them
+.f/copy(f:Fn)>I/io{
+  z:=state()
+  ?g(z,184)==1{^0-1}
+  ^apart(z,f)
+}
 /// runs each function in a process of its own, as many at once as there are cores: all, for work that only counts
 .f/cores(fs:L)>Result[L,S]/io{^map(fs,0,|f|f())}
 f/pipe()>L[I]/io{
