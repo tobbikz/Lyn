@@ -185,6 +185,7 @@ HOME
 |---|---|
 | `I` `F` `S` `B` `U` | `int` `float` `string` `bool` `void` |
 | `L[I]` `M[S,I]` `Fn` `Json` `Ten[F]` | `list<int>` `map<string, int>` `func` `json` `tensor<float>` |
+| `Fn(I,S)>B` `Fn()>U` | `func<bool(int, string)>` `func<void()>` |
 | `Option[I]` `Result[I,S]` | `Option<int>` `Result<int, string>` |
 | `V[S,path]` `Inf[S]` `Tn[S]` | `Verified<string, path>` `Inferred<string>` `Tainted<string>` |
 

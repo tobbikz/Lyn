@@ -39,7 +39,8 @@ Nobody writes what `T` is in a call: its values say it, and `--check` keeps it f
 | `M[K,V]` | what its values are. The names are always `S` |
 | `f/id[T](x:T)>T`, `f/two[A,B](a:A,b:B)>P[A,B]` | `T` in each call. Up to 8 of them |
 | `r/Box[T]{v:T}`, also with others inside: `r/N[T]{v:T next:Option[N[T]]}` | `T` in each value |
-| a closure, `\|x\|x+1` | its body is looked at again with the types of each call. `Fn` does not say what it takes nor what it gives: what `list_map(xs,f)` gives is a list of nobody knows what |
+| a closure, `\|x\|x+1` | its body is looked at again with the types of each call. What `list_map(xs,f)` gives is a list of what `f` gives |
+| `Fn(A)>B`, as in `f/map2[A,B](xs:L[A],f:Fn(A)>B)>L[B]` | `A` and `B` in each call. `Fn` alone does not say what it takes nor what it gives ([SYNTAX.md](SYNTAX.md)) |
 
 - Inside of `f/id[T]` a `T` is of no type: what is done with it is looked at when the program runs.
 - `T` can be any name that begins with a capital letter. Inside of that function or record it is that one, also `U` or `S`.

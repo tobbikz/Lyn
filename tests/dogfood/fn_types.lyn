@@ -1,0 +1,130 @@
+// expect: types of a function, as they run: 5 7 a! 4 2-4 hi 42 9 3 1.5 36
+// expect: what --check refuses: 0 wrong of 40
+// expect: what is right and was right before: 0 wrong of 14
+// expect: in the easy form, there and back: 0 wrong
+// expect: what `lyn build` reads has no Fn(..)>.., so the Lyn before this one can build it: yes
+// limit: 60
+// #1253: what an Fn takes and gives was seen only when it ran. Fn(I,S)>B says it, and --check looks at who calls it and at who gives it. Fn alone is a function of nobody
+// knows what, as before. The first row of each kind said `check ok` and ended with an error when it ran.
+m/fn_types
+i/proc
+i/source
+i/sys
+
+r/Button{name:S act:Fn(S)>S}
+e/Ev{Key(Fn(I)>I) Off}
+f/twice(g:Fn(I)>I,x:I)>I{^g(g(x))}
+f/add(n:I)>Fn(I)>I{^|x|x+n}
+f/loud(s:S)>S{^str_concat(s,"!")}
+f/zero(g:Fn()>I)>I{^g()}
+f/map2[A,B](xs:L[A],f:Fn(A)>B)>L[B]{
+  out:=[]
+  %x~xs{out=push(out,f(x))}
+  ^out
+}
+f/after[A,B,C](f:Fn(A)>B,g:Fn(B)>C)>Fn(A)>C{^|x|g(f(x))}
+f/high(h:Fn(Fn(I)>I)>I)>I{^h(|x|x*2)}
+f/key(e:Ev)>I{
+  #e{
+    Key(h)>{^h(8)}
+    Off>{^0}
+  }
+}
+f/half(g:Fn(F)>F)>F{^g(3)}
+f/len_of(n:I)>S{^str_int(n)}
+
+f/check(dir:V[S,path],body:S)>S/io,fs{
+  file:=sys.below(dir,"a.lyn")
+  heads:="m/a\nr/B{act:Fn(S)>U}\nf/twice(g:Fn(I)>I,x:I)>I{^g(g(x))}\nf/old(g:Fn,x:I)>I{^g(x)}\nf/add(n:I)>Fn(I)>I{^|x|x+n}\nf/up(s:S)>S{^str_upper(s)}\nf/inc(n:I)>I{^n+1}\nf/one()>I{^1}\nf/half(x:F)>F{^x/2}\nf/nothing(x:I)>U{x=x}\nf/map2[A,B](xs:L[A],f:Fn(A)>B)>L[B]{\n  out:=[]\n  %x~xs{out=push(out,f(x))}\n  ^out\n}\n"
+  main:=str_join(["f/main()>U/io{\n  ",str_replace(body,";","\n  "),"\n}\n"],"")
+  ?str_find(body,"f/")==0{main=str_concat(body,"\nf/main()>U/io{\n}\n")}
+  write_file(file,str_concat(heads,main))
+  ^str_join(proc.run([sys.full("/proc/self/exe"),"--check",file],[str_concat("LYN_ROOT=",env_get("LYN_ROOT"))],"",20000)," ")
+}
+f/refused(dir:V[S,path],body:S,why:S)>I/io,fs{
+  got:=check(dir,body)
+  ?str_find(got,"1")==0 and str_contains(got,why){^0}
+  print(str_join(["FAIL ",body,"\n  it has to say: ",why,"\n  it says: ",str_slice(got,0,300)],""))
+  ^1
+}
+f/right(dir:V[S,path],body:S)>I/io,fs{
+  got:=check(dir,body)
+  ?str_find(got,"0")==0{^0}
+  print(str_join(["FAIL ",body,": ",str_slice(got,0,300)],""))
+  ^1
+}
+f/wrongs()>L[L[S]]{
+  ^[["t:=one;print(str_int(t+1))","E320: `+` is for numbers, and here it gets Fn()>I"],["print(str_int(old(5,1)))","E310: `old` takes Fn as `g`, and here it gets I"],["print(str_int(twice(|a,b|a+b,3)))","E310: `twice` takes Fn(I)>I as `g`, and here it gets a function that takes 2"],
+    ["print(str_int(twice(up,3)))","E310: `twice` takes Fn(I)>I as `g`, and here it gets Fn(S)>S"],["print(len(list_map([1,2],up)))","E319: `list_map` calls its function with I, and Fn(S)>S does not work with that"],["print(len(list_map([1,2],|a|str_upper(a))))","E319: `list_map` calls its function with I"],
+    ["print(len(list_filter([\"a\"],|a|a>1)))","E319: `list_filter` calls its function with S"],["print(str_int(twice(5,3)))","and here it gets I"],["print(str_int(twice(|a|str_len(a),3)))","a function that does not work with I"],["print(str_int(twice(|a|\"x\",3)))","a function that gives S"],
+    ["print(str_int(twice(|a|{^\"x\"},3)))","a function that gives S"],["print(str_int(twice(one,3)))","and here it gets Fn()>I"],["print(str_int(twice(nothing,3)))","and here it gets Fn(I)>U"],["print(str_int(twice(half,3)))","and here it gets Fn(F)>F"],["h:=add(1);print(str_int(h(\"a\")))","E319: `h` takes I as argument 1, and here it gets S"],
+    ["h:=add(1);print(str_int(h(1,2)))","E303: `h` takes 1 argument(s), got 2"],["h:=add(1);print(str_len(h(1)))","E319: `str_len` takes S as argument 1, and here it gets I"],["h:=inc;print(str_int(h(\"a\")))","E319: `h` takes I as argument 1"],["h:=inc;h=up;print(str_int(h(1)))","E325: `h` is Fn(I)>I"],
+    ["b:=B{act:|s,t|print(s)};print(\"a\")","E309: the field `act` of the record `B` is Fn(S)>U, and here it gets a function that takes 2"],["b:=B{act:|s|print(s)};h:=b.act;h(3)","E319: `h` takes S as argument 1, and here it gets I"],["print(len(map2([1],|a|str_len(a))))","E319: `map2` calls its function with I"],
+    ["print(len(map2([1],up)))","E310: `map2`: the same T is I in one place and S in another"],["xs:=map2([1],|a|str_int(a));print(get(xs,0)*2)","E320: `*` is for numbers, and here it gets S"],["?inc{print(\"a\")}","E321: a condition is a B, and here it is Fn(I)>I"],["f/g(h:Fn(I)>I)>I{^h(\"a\")}","E319: `h` takes I as argument 1, and here it gets S"],
+    ["f/g(h:Fn(I)>I)>I{^h()}","E303: `h` takes 1 argument(s), got 0"],["f/g(h:Fn(I)>S)>I{^h(1)}","E310: `g` says that it gives I, and here it gives S"],["f/g(h:Fn(I)>S)>I{\n  x:=h(1)\n  ^x\n}","E310: `g` says that it gives I, and here it gives S"],["f/g(xs:L[S])>I{\n  x:=get(xs,0)\n  ^x\n}","E310: `g` says that it gives I, and here it gives S"],
+    ["f/g()>Fn(I)>I{^|x,y|x}","E310: `g` says that it gives Fn(I)>I, and here it gives a function that takes 2"],["f/g(h:Fn(F)>F)>F{^1.0}\nf/k()>F{^g(|x|1)}","a function that gives I: an I is not an F"],["f/g(hs:L[Fn(I)>I])>I{^1}\nf/k()>I{^g([|x|x,|x|str_len(x)])}","L[Fn(I)>I]"],
+    ["f/g(h:Fn(S)>I)>I{^twice(h,1)}","E310: `twice` takes Fn(I)>I as `g`, and here it gets Fn(S)>I"],["f/g(h:Option[Fn(I)>I])>I{^1}\nf/k()>I{^g(Some(up))}","Option[Fn(I)>I]"],["f/g(h:Fn[I,I])>I{^1}","E308: what a function takes, and what it gives, is written Fn(I,S)>B"],["f/g(h:Fn(Foo)>I)>I{^1}","E308: there is no type `Foo`"],
+    ["f/g(h:Fn(I))>I{^1}","`>` has to be here"],["f/g(h:Fn(7)>I)>I{^1}","a name has to be here"],["f/g(h:Fn(I>I)>I{^1}","`)` has to be here"]]
+}
+f/rights()>L[S]{
+  ^["print(str_int(old(|a|a,1)))","print(str_int(twice(inc,1)))","h:=inc;h=|x|x+2;print(str_int(h(1)))","h:=|x|x;h=|y|y+2;print(str_int(h(1)))","print(len(list_map([1,2],half)))","print(len(list_map([1,2.5],|x|x*2)))","xs:=[inc,|x|x];print(len(xs))","f/g(h:Fn)>I{^twice(h,1)}","f/g(h:Fn(I)>I)>I{^old(h,1)}","f/g(j:Json)>I{^twice(j,1)}",
+    "f/g(h:Fn(I)>U)>U{h(1)}\nf/k()>U{g(inc)}","f/g(h:Fn(F)>F)>F{^h(3)}","f/g[T](x:T,h:Fn(T)>T)>T{^h(x)}\nf/k()>S{^g(\"a\",up)}","f/g(j:Json,h:Fn(I)>I)>I{^h(j)}"]
+}
+f/easy(dir:V[S,path])>I/io,fs{
+  me:=sys.full("/proc/self/exe")
+  env:=[str_concat("LYN_ROOT=",env_get("LYN_ROOT"))]
+  file:=sys.below(dir,"b.lyn")
+  write_file(file,"int twice(func<int(int)> g, int x) { return g(g(x)) }\nfunc<string(int, bool)> say() { return (n, b) => \"{n}\" }\nint zero(func<int()> g) { return g() }\nh = say()\nprint(h(twice(x => x + 1, 3) + zero(() => 4), true))\n")
+  bad:=0
+  a:=str_join(proc.run([me,file],env,"",20000)," ")
+  ?str_find(a,"0 9")!=0{bad=bad+told(a)}
+  c:=get(proc.run([me,"compact",file],env,"",20000),1)
+  ?str_contains(c,"(g:Fn(I)>I,x:I)>I")==false or str_contains(c,"say()>Fn(I,B)>S")==false or str_contains(c,"(g:Fn()>I)>I")==false{bad=bad+told(c)}
+  write_file(file,str_concat("m/b\n",str_slice(c,str_find(c,"\n")+1,str_len(c))))
+  e:=get(proc.run([me,"easy",file],env,"",20000),1)
+  ?str_contains(e,"int twice(func<int(int)> g, int x)")==false or str_contains(e,"func<string(int, bool)> say()")==false{bad=bad+told(e)}
+  write_file(file,"int twice(func<int(int)> g, int x) { return g(g(x)) }\nprint(twice((a, b) => a, 3))\n")
+  a=str_join(proc.run([me,"--check",file],env,"",20000)," ")
+  ?str_contains(a,"a function that takes 2")==false or str_contains(a,"b.lyn:2")==false{bad=bad+told(a)}
+  ^bad
+}
+/// the modules that a file imports, and the ones that those do, that say Fn(..)>.. in their code. seen: those that were looked at
+f/newer(root:V[S,path],path:V[S,path],seen:L[S])>L[S]/io,fs{
+  %l~str_split(read_file(path),"\n"){
+    cl:=source.code(l)
+    ?str_contains(cl,"Fn("){seen=push(seen,str_join(["!",path,": ",l],""))}
+    ?str_find(cl,"i/")==0{
+      name:=str_trim(str_slice(cl,2,str_len(cl)))
+      next:=sys.below(root,str_join(["std/",name,".lyn"],""))
+      ?source.has(seen,name)==false and sys.there(next){seen=newer(root,next,push(seen,name))}
+    }
+  }
+  ^seen
+}
+f/told(s:S)>I/io{
+  print(str_concat("FAIL ",s))
+  ^1
+}
+f/main()>U/io,fs{
+  b:=Button{name:"a" act:loud}
+  act:=b.act
+  both:=after(|n|n*n,len_of)
+  out:=[str_int(twice(|a|a+1,3)),str_int(twice(add(3),1)),act("a"),str_int(zero(||4)),str_join(map2([1,2],|a|str_int(a*2)),"-"),get(map2(["hi"],|s|s),0),str_int(high(|g|g(21))),str_int(key(Key(|x|x+1))),str_int(len(map2([1,2,3],|x|x))),str_float(half(|x|x/2)),both(6)]
+  print(str_join(["types of a function, as they run: ",str_join(out," ")],""))
+  dir:=sys.own_tmp("fn_types")
+  defer{_z:=sys.remove_tree(dir)}
+  bad:=0
+  %w~wrongs(){bad=bad+refused(dir,get(w,0),get(w,1))}
+  print(str_join(["what --check refuses: ",str_int(bad)," wrong of ",str_int(len(wrongs()))],""))
+  bad=0
+  %w~rights(){bad=bad+right(dir,w)}
+  print(str_join(["what is right and was right before: ",str_int(bad)," wrong of ",str_int(len(rights()))],""))
+  print(str_join(["in the easy form, there and back: ",str_int(easy(dir))," wrong"],""))
+  root:=sys.full(sys.join(sys.dir(sys.full("tests/dogfood/fn_types.lyn")),"../.."))
+  ?env_get("LYN_ROOT")!=""{root=env_get("LYN_ROOT")}
+  seen:=newer(root,sys.below(root,"tools/cmd/build.lyn"),[])
+  says:="yes"
+  %s~seen{?str_find(s,"!")==0{says=s}}
+  ?source.has(seen,"task")==false{says="std/task was not looked at"}
+  print(str_join(["what `lyn build` reads has no Fn(..)>.., so the Lyn before this one can build it: ",says],""))
+}

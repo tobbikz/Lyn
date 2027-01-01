@@ -284,8 +284,8 @@ f/with_fx(text:S,more:L[S])>S{
     at:=str_find(cl,"(")
     ?(str_find(t,"f/")==0 or str_find(t,".f/")==0) and at>0{
       b:=body_brace(cl)
-      ?b>=0 and str_find(str_slice(cl,0,b),">")>=0{
-        gt:=str_find(cl,">")
+      gt:=source.gives_at(cl)
+      ?b>=0 and gt>=0 and gt<b{
         head:=str_slice(raw,gt+1,b)
         cut:=b
         ap:=str_find(head,"@")

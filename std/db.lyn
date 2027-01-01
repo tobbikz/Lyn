@@ -58,7 +58,7 @@ f/made(kind:S,to:L,most:I)>Db/io{
 }
 /// f(row) for each row as it comes, without keeping them: for more rows than fit in memory. When f gives false no more are read, and that connection is closed.
 /// > how many rows f saw. The time of patience begins again at each row
-.f/each(d:Db,q:V[S,sql],values:L,f:Fn)>Result[I,S]/io,net{
+.f/each(d:Db,q:V[S,sql],values:L,f:Fn(Json)>B)>Result[I,S]/io,net{
   k:=conn(d)?
   n:=ffi_mem(8)
   _a:=p(n,0,0)

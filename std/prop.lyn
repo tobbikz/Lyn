@@ -50,7 +50,7 @@ f/replay_line(at:S)>S{
 
 /// tries whole numbers from seed. pred gives true when the value is right.
 /// On a failure, prints the first value, the shrink, and the command that repeats it, and gives false.
-.f/holds(seed0:I,tries:I,pred:Fn)>B/io{
+.f/holds(seed0:I,tries:I,pred:Fn(I)>B)>B/io{
   x:=seed0
   ?x<=0{x=1}
   i:=0
@@ -97,7 +97,7 @@ f/show_list(xs:L[I])>S{
 }
 
 /// tries lists of whole numbers. pred gives true when the list is right.
-.f/holds_list(seed0:I,tries:I,pred:Fn)>B/io{
+.f/holds_list(seed0:I,tries:I,pred:Fn(L[I])>B)>B/io{
   x:=seed0
   ?x<=0{x=1}
   i:=0
@@ -158,7 +158,7 @@ f/drop_ch(s:S,k:I)>S{
 }
 
 /// tries texts of letters a to z. pred gives true when the text is right.
-.f/holds_text(seed0:I,tries:I,pred:Fn)>B/io{
+.f/holds_text(seed0:I,tries:I,pred:Fn(S)>B)>B/io{
   letters:="abcdefghijklmnopqrstuvwxyz"
   x:=seed0
   ?x<=0{x=1}

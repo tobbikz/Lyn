@@ -564,6 +564,7 @@ f/is_cancelled(z:I)>B/io{
 /// what a task gave, as an Ok or an Err
 f/told(v:Json)>Result[Json,S]{#v{Ok(x)>{^Ok(x)} Err(e)>{^Err(e)} _>{^Ok(v)}}}
 /// runs f as the task of the row i
+/// Fn alone, and not Fn()>Json: `lyn build` reads this file with the Lyn that there was before, that does not know how to read the types of a function (#1253)
 f/body(i:I,f:Fn)>Result[Json,S]/io{^ended(i,f())}
 f/ended(i:I,v:Json)>Result[Json,S]/io{
   r:=told(v)

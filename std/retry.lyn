@@ -39,7 +39,7 @@ f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
   r:=ffi_free(b)
   ^out
 }
-.f/with(ws:L[I],step:Fn)>B/io{
+.f/with(ws:L[I],step:Fn()>B)>B/io{
   ?step()==true{^true}
   %w~ws{
     r:=sleep_ms(w)
@@ -47,7 +47,7 @@ f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
   }
   ^false
 }
-.f/go(n:I,first:I,most:I,step:Fn)>B/io{
+.f/go(n:I,first:I,most:I,step:Fn()>B)>B/io{
   ?n<1{^false}
   ^with(waits(n,first,most),step)
 }

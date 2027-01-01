@@ -14,20 +14,20 @@ r/Node{kind:S looks:L[Look] text:S hint:S key:S kids:L[Node] act:L}
 /// when: "" always, "hover", "focus", "active", or the most that the window may be wide
 r/Look{when:S name:S value:L}
 /// asks: nothing, or a function that says what a state waits for
-r/App{name:S looks:L[Look] state:Json change:Fn view:Fn asks:L[Fn]}
+r/App{name:S looks:L[Look] state:Json change:Fn(Json,Json)>Json view:Fn(Json)>Node asks:L[Fn(Json)>L[Ask]]}
 /// something that a page waits for. how: "ask", "tell" or "wait". way: an address. act: takes an Answer and gives an act
-r/Ask{key:S how:S way:S body:S ms:I act:Fn}
+r/Ask{key:S how:S way:S body:S ms:I act:Fn(Answer)>Json}
 /// status: the one of HTTP, or 0 when there was no answer, and then text says why
 r/Answer{status:I text:S}
 
-.f/app(name:S,ls:L[L[Look]],state:Json,change:Fn,view:Fn)>App{^App{name:name looks:looks(ls) state:state change:change view:view asks:[]}}
+.f/app(name:S,ls:L[L[Look]],state:Json,change:Fn(Json,Json)>Json,view:Fn(Json)>Node)>App{^App{name:name looks:looks(ls) state:state change:change view:view asks:[]}}
 /// the same page, that also waits for things. asks takes the state and gives them: one that was not there before begins, and one that is not there any more is left.
 /// So change and view touch nothing, and neither does this
-.f/asking(a:App,asks:Fn)>App{^App{name:a.name looks:a.looks state:a.state change:a.change view:a.view asks:[asks]}}
+.f/asking(a:App,asks:Fn(Json)>L[Ask])>App{^App{name:a.name looks:a.looks state:a.state change:a.change view:a.view asks:[asks]}}
 /// what the server has at way, as "/notes". key says which one it is: with another key it is asked again
-.f/ask(key:S,way:S,act:Fn)>Ask{^Ask{key:key how:"ask" way:way body:"" ms:0 act:act}}
+.f/ask(key:S,way:S,act:Fn(Answer)>Json)>Ask{^Ask{key:key how:"ask" way:way body:"" ms:0 act:act}}
 /// body goes to the server, with POST
-.f/tell(key:S,way:S,body:S,act:Fn)>Ask{^Ask{key:key how:"tell" way:way body:body ms:0 act:act}}
+.f/tell(key:S,way:S,body:S,act:Fn(Answer)>Json)>Ask{^Ask{key:key how:"tell" way:way body:body ms:0 act:act}}
 /// act each time that ms go by, while it is there
 .f/wait(key:S,ms:I,act:Json)>Ask@pre{ms>=10}{^Ask{key:key how:"wait" way:"" body:"" ms:ms act:|_a|act}}
 
@@ -74,16 +74,16 @@ f/node(kind:S,text:S,hint:S,ls:L[L[Look]],kids:L[Node],act:L)>Node{^Node{kind:ki
 
 .f/button(x:S,act:Json,looks:L[L[Look]])>Node{^node("button",x,"",looks,[],[act])}
 /// one line to write: act takes what is written, each time that it changes
-.f/field(x:S,hint:S,act:Fn,looks:L[L[Look]])>Node{^node("field",x,hint,looks,[],[act])}
-.f/secret(x:S,hint:S,act:Fn,looks:L[L[Look]])>Node{^node("secret",x,hint,looks,[],[act])}
+.f/field(x:S,hint:S,act:Fn(S)>Json,looks:L[L[Look]])>Node{^node("field",x,hint,looks,[],[act])}
+.f/secret(x:S,hint:S,act:Fn(S)>Json,looks:L[L[Look]])>Node{^node("secret",x,hint,looks,[],[act])}
 /// many lines to write
-.f/area(x:S,hint:S,act:Fn,looks:L[L[Look]])>Node{^node("area",x,hint,looks,[],[act])}
+.f/area(x:S,hint:S,act:Fn(S)>Json,looks:L[L[Look]])>Node{^node("area",x,hint,looks,[],[act])}
 .f/check(x:B,says:S,act:Json,looks:L[L[Look]])>Node{
   ?x{^node("check","yes",says,looks,[],[act])}
   ^node("check","",says,looks,[],[act])
 }
 /// one of some texts: act takes the one that is chosen
-.f/choice(x:S,all:L[S],says:S,act:Fn,looks:L[L[Look]])>Node{^node("choice",x,says,looks,list_map(all,|o|text(o)),[act])}
+.f/choice(x:S,all:L[S],says:S,act:Fn(S)>Json,looks:L[L[Look]])>Node{^node("choice",x,says,looks,list_map(all,|o|text(o)),[act])}
 /// what is in it is sent together: with the key Enter in one of its fields, or with a button of send
 .f/form(act:Json,looks:L[L[Look]],kids:L[Node])>Node{^node("form","","",looks,kids,[act])}
 .f/send(x:S,looks:L[L[Look]])>Node{^node("send",x,"",looks,[],[])}

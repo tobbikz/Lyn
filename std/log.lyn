@@ -23,7 +23,7 @@ i/sys
   ^ffi_call(ffi_sym(0,"write"),[l,s,str_len(s)])==str_len(s)
 }
 /// f(), and a line {"what":"span","trace":..,"name":..,"ms":..}. An Err of it is said with ok false, without its reason, that may have anything in it
-.f/span(l:I,trace:S,name:S,f:Fn)>Json/io{
+.f/span(l:I,trace:S,name:S,f:Fn()>Json)>Json/io{
   t:=now_ms()
   v:=f()
   _b:=say(l,"span",[["trace",trace],["name",name],["ms",now_ms()-t],["ok",fine(v)]])

@@ -137,7 +137,7 @@ f/with_more(text:S,more:L[S])>S{
       b:=body_brace(cl)
       ?b>=0{
         hc:=str_slice(cl,0,b)
-        gt:=str_find(hc,">")
+        gt:=source.gives_at(hc)
         ?gt>=0{
           have:=[]
           rest0:=str_slice(hc,gt+1,str_len(hc))
