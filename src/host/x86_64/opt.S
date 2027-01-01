@@ -113,6 +113,7 @@ oC:	.skip	4*2048				/* constants */
 oL:	.skip	24*2048				/* functions written where they are called: 0 of whom  4 line of the call  8 how deep  16 function */
 oSi:	.skip	12*2048				/* marks: 0 where it goes in the code  4 line  8 level */
 oS:	.skip	16*4096				/* ends: 0 label  4 line  8 level  12 which */
+oBd:	.skip	16*4096				/* for those of owithin: 0 where it goes on  4 register of the address, how many bytes<<8  8 register of how far, or -1  12 how far */
 oWk:	.skip	4*OMAX
 oRd:	.skip	OMAX				/* in othread: how many steps read each one, or more */
 oLp:	.skip	16*64				/* the loops that we are in: 0 the step before it  */
@@ -2514,11 +2515,8 @@ ocall:
 63:	cmpl	$3, %r12d
 	jne	64f
 	incl	%edi				/* O_STORE */
-64:	leaq	oV(%rip), %r9
-	cmpq	$0, LO(%r9,%rsi)
-	jg	65f
-	orl	$F_TRAP<<16, %edi
-65:	call	onew
+64:	orl	$F_TRAP<<16, %edi		/* is it in what ffi_mem gave? */
+	call	onew
 	movl	%eax, %r15d
 	leaq	oV(%rip), %r9
 	cmpl	$3, %r12d
@@ -6858,14 +6856,7 @@ oaddr:
 	xorl	%edi, %edi
 	movl	%edi, 16(%rsp)
 	call	omov
-1:	testb	$F_TRAP, FL(%rbx)
-	je	2f
-	movl	16(%rsp), %r8d
-	ENC	0x85|W, %r8d, %r8d
-	movl	$4, %edi
-	movl	$2, %esi
-	call	otrap
-2:	movl	B(%rbx), %eax
+1:	movl	B(%rbx), %eax
 	call	oimm
 	jnc	3f
 	movl	%ecx, %r8d
@@ -6883,8 +6874,114 @@ oaddr:
 4:	movl	12(%rsp), %edx
 	xorl	%r8d, %r8d
 9:	movl	16(%rsp), %ecx
-	addq	$24, %rsp
+	testb	$F_TRAP, FL(%rbx)
+	je	91f
+	movl	%edx, 12(%rsp)
+	movl	%r8d, 8(%rsp)
+	call	owithin
+	movl	16(%rsp), %ecx
+	movl	12(%rsp), %edx
+	movl	8(%rsp), %r8d
+91:	addq	$24, %rsp
 	ret
+
+/* #1120: is what LOAD or STORE asks in what ffi_mem gave? ecx edx r8d as oaddr. It is nat_at (jit.S) written here: [address-8] has how big that is, not (size xor address).
+ * With a doubt it goes to an end (oends), that asks and comes back */
+owithin:
+	IN	40
+	movl	%ecx, %r12d
+	movl	%edx, %r13d
+	movl	%r8d, 24(%rsp)
+	movl	$RCX, %r14d			/* rax rcx rdx are nobody's */
+	cmpl	%r14d, %r12d
+	je	1f
+	cmpl	%r14d, %r13d
+	jne	3f
+1:	movl	$RAX, %r14d
+	cmpl	%r14d, %r12d
+	je	2f
+	cmpl	%r14d, %r13d
+	jne	3f
+2:	movl	$RDX, %r14d
+3:	call	jnewl
+	movl	%eax, 16(%rsp)
+	call	jnewl
+	movl	%eax, 20(%rsp)
+	movslq	osn(%rip), %rcx
+	cmpl	$4090, %ecx
+	jae	ono
+	incl	osn(%rip)
+	shlq	$4, %rcx
+	leaq	oS(%rip), %rdx
+	addq	%rcx, %rdx
+	movl	16(%rsp), %eax
+	movl	%eax, (%rdx)
+	movl	LN(%rbx), %eax
+	movl	%eax, 4(%rdx)
+	movl	MV(%rbx), %eax
+	movl	%eax, 8(%rdx)
+	movl	$10, 12(%rdx)
+	leaq	oBd(%rip), %rdx
+	addq	%rcx, %rdx
+	movl	20(%rsp), %eax
+	movl	%eax, (%rdx)
+	movl	%r12d, 4(%rdx)
+	movl	%r13d, 8(%rdx)
+	movzbl	CC(%rbx), %eax
+	shll	$8, %eax
+	orl	%eax, 4(%rdx)
+	movl	24(%rsp), %eax
+	movl	%eax, 12(%rdx)
+	ENC	0xf7, $0, %r12d			/* in the first 8 bytes of a page, and 0 */
+	movl	$4088, %eax
+	call	je4
+	movl	$4, %eax
+	movl	16(%rsp), %esi
+	call	jjump
+	movl	$0x8b|W, %edi
+	movl	%r14d, %esi
+	movl	%r12d, %ecx
+	movl	$-1, %edx
+	movl	$-8, %r8d
+	call	omem
+	ENC	0x33|W, %r14d, %r12d
+	ENC	0xf7|W, $2, %r14d
+	movzbl	CC(%rbx), %r15d
+	testl	%r13d, %r13d
+	jns	5f
+	movslq	24(%rsp), %rax			/* so many bytes from its beginning */
+	addq	%rax, %r15
+	testq	%rax, %rax
+	js	6f
+	cmpq	$0x7fffffff, %r15
+	ja	6f
+	cmpl	$127, %r15d
+	ja	4f
+	ENC	0x83|W, $7, %r14d
+	movq	jp(%rip), %r11
+	movb	%r15b, (%r11)
+	incq	jp(%rip)
+	jmp	55f
+4:	ENC	0x81|W, $7, %r14d
+	movl	%r15d, %eax
+	call	je4
+	jmp	55f
+5:	ENC	0x83|W, $5, %r14d
+	movq	jp(%rip), %r11
+	movb	%r15b, (%r11)
+	incq	jp(%rip)
+	movl	$2, %eax
+	movl	16(%rsp), %esi
+	call	jjump
+	ENC	0x3b|W, %r14d, %r13d
+55:	movl	$2, %eax
+	jmp	7f
+6:	movl	$-1, %eax
+7:	movl	16(%rsp), %esi
+	call	jjump
+	movl	20(%rsp), %edi
+	call	jhere
+	OUT	40
 
 /* last touches: x*2.0 is x+x, that is sooner there; and a jump that only goes to a jump, with nothing to move, is not in the way */
 olast:
@@ -18020,6 +18117,8 @@ oends:
 	je	71f
 	cmpb	$8, 12(%r12)
 	je	81f
+	cmpb	$10, 12(%r12)
+	je	91f
 4:	movl	4(%r12), %edi
 	movl	8(%r12), %esi
 	call	olines
@@ -18044,6 +18143,49 @@ oends:
 	jmp	1b
 9:	call	osites
 	OUT
+91:	movq	%r12, %r13			/* a doubt of owithin: push how many, how far and the address, and ask */
+	leaq	oS(%rip), %rax
+	subq	%rax, %r13
+	leaq	oBd(%rip), %rax
+	addq	%rax, %r13
+	movq	jp(%rip), %r11
+	movb	$0x6a, (%r11)
+	movb	5(%r13), %al
+	movb	%al, 1(%r11)
+	addq	$2, jp(%rip)
+	movl	8(%r13), %eax
+	testl	%eax, %eax
+	js	92f
+	call	93f
+	jmp	94f
+92:	EM	0x68
+	movl	12(%r13), %eax
+	call	je4
+94:	movzbl	4(%r13), %eax
+	call	93f
+	leaq	nat_near(%rip), %rdi
+	call	jcallq
+	movl	$3, %eax			/* jae */
+	movl	(%r13), %esi
+	call	jjump
+	movl	4(%r12), %edi
+	movl	8(%r12), %esi
+	call	olines
+	call	oline13
+	EM	0xe9
+	leaq	nat_past_c(%rip), %rdi
+	jmp	2b
+93:	movq	jp(%rip), %r11			/* push eax */
+	cmpl	$8, %eax
+	jb	95f
+	movb	$0x41, (%r11)
+	incq	%r11
+	andl	$7, %eax
+95:	addl	$0x50, %eax
+	movb	%al, (%r11)
+	incq	%r11
+	movq	%r11, jp(%rip)
+	ret
 61:	movl	12(%r12), %edi			/* no such letter: 0 */
 	shrl	$8, %edi
 	xorl	%ecx, %ecx

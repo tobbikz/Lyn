@@ -147,7 +147,8 @@ f/compose(u:I,a:I,b:I)>I/io{
   runs:=[]
   %k~range(0,3){
     n:=rv(b,cur)
-    m:=ffi_mem(n*8+8)
+    /// two more at the end, without a length: the last block asks for them
+    m:=ffi_mem(n*8+16)
     %i~range(0,n){
       r=ffi_put(m,i*8,4,rv(b,cur))
       r=ffi_put(m,i*8+4,4,ffi_get(b,ffi_get(cur,0,8),1))
@@ -327,17 +328,17 @@ f/encode(at:I,n:I)>S/io,ffi{
       r:=ffi_put(b,k,1,192+x/64)
       r=ffi_put(b,k+1,1,128+x-x/64*64)
       k=k+2
-    }:{?x<65536{
-      r:=ffi_put(b,k,1,224+x/4096)
-      r=ffi_put(b,k+1,1,128+x/64-x/4096*64)
-      r=ffi_put(b,k+2,1,128+x-x/64*64)
-      k=k+3
-    }:{
-      r:=ffi_put(b,k,1,240+x/262144)
-      r=ffi_put(b,k+1,1,128+x/4096-x/262144*64)
-      r=ffi_put(b,k+2,1,128+x/64-x/4096*64)
-      r=ffi_put(b,k+3,1,128+x-x/64*64)
-      k=k+4
+      }:{?x<65536{
+        r:=ffi_put(b,k,1,224+x/4096)
+        r=ffi_put(b,k+1,1,128+x/64-x/4096*64)
+        r=ffi_put(b,k+2,1,128+x-x/64*64)
+        k=k+3
+        }:{
+          r:=ffi_put(b,k,1,240+x/262144)
+          r=ffi_put(b,k+1,1,128+x/4096-x/262144*64)
+          r=ffi_put(b,k+2,1,128+x/64-x/4096*64)
+          r=ffi_put(b,k+3,1,128+x-x/64*64)
+          k=k+4
     }}}
     i=i+1
   }

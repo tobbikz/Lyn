@@ -680,18 +680,20 @@ has them when a Lyn started it.
 assembly, or of the system on Windows, with integers, texts and decimals: they have the names and arguments that C uses, and no library of C is loaded; `ffi_mem`, `ffi_get`, `ffi_put` work on raw memory.
 Calls are made from the machine code too, and the place of each function is remembered.
 
-**Nothing protects raw memory.** What `--check` and the errors with a number see is the rest of the language. These take an address, a size or a function as they
+**Little protects raw memory.** Only what `ffi_mem` gave knows where it ends. What `--check` and the errors with a number see is the rest of the language. These take an address, a size or a function as they
 are given, and nobody looks whether they are right:
 
 - `ffi_get`, `ffi_put`, `ffi_str`, `ffi_free`, `ffi_call` and what `ffi_call` calls; `mem_be`, `mem_ints`, `mem_xor` and all the others with `mem_` and an address.
 - `ffi_mem(n)` gives 0 when there is no memory for n bytes, or n is less than 0: look at it. What it gives is not collected: `ffi_free` it, once.
-- A wrong address may end the program, and it may also read or change something else of it, without a word. Only the first one is seen.
+- A wrong address that did not come from `ffi_mem` may end the program, and it may also read or change something else of it, without a word. Only the first one is seen.
 - `ffi_get` of 1 byte is 0 to 255. Of 2 and 4 it may be less than 0, as in C; `mem_be` and `mem_le` never are, up to 7 bytes.
 - `mem_be(ptr, off, size)` reads with the highest byte first, `mem_le` with the lowest. `mem_put_be` and `mem_put_le` write the same way and give the pointer.
   The size is any width from 1 to 8, 3 and 6 too; another one, or address 0, ends the program with `E517: mem: the size must be 1 to 8` or `E517: mem: null address`.
   A number below 0 is written as C writes it, and one that does not fit loses its highest bytes. `tls`, `pqc`, `net`, `ip` and `x11` use them, not loops of their own.
-  Like `ffi_get` and `ffi_put`, they do not know how big the memory is: `off + size` past the end of an `ffi_mem` is not caught.
-- What is looked at: that a size is 1, 2, 4 or 8, how many arguments there are, and their kinds.
+  What `ffi_mem` gives knows how big it is (#1120). `off + size` out of it ends the program with `E517`, that says how many bytes, where and how many there are, and so does using it after
+  `ffi_free`, or giving it back twice. It is so for these four, and for `ffi_get`, `ffi_put`, `ffi_getf` and `ffi_putf`. What is not known goes on, as before: a pointer that C gave, a place
+  inside of a memory (`b+8`), what `ffi_call`, `ffi_str` and `mem_ints` do with an address, and a memory that was given back and that another one has now.
+- What is looked at: that it is inside of what `ffi_mem` gave, that a size is 1, 2, 4 or 8, how many arguments there are, and their kinds.
 
 When it ends the program: `lyn: internal error: signal 11 (in fn app.load) at app.lyn:12`, one `called from` line for each active call, and exit 139. The
 optimizer may put a function inside of who calls it, and then the message names that one: `LYN_OPT=0` gives all of them. It never leaves a core file.

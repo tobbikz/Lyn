@@ -6,15 +6,21 @@
  * block after it finds where it starts. Two free ones are never neighbours. After the last block is the top: what nobody has.
  * In Linux that piece finds what Lyn keeps at 0x5f000000 after 0.6 to 1.5 GB. Then the top goes on in a second piece, far from there (hp_far): 1 TB of addresses,
  * or as many as the system lets us have, and only what is written is memory. The rest of the first one is as before.
+ * What ffi_mem gives (hp_known) has 32 bytes of ours before it: how big it is, and a second mark so that no other 16 bytes look like them (#1120). Both depend on where it is:
+ *   [A-8]  not (size xor A)        its highest bit is 1, and the one of a size word of a block never is: so free, realloc and who asks a size know it
+ *   [A-16] rol(A,23) xor MINE, or xor GONE once it was given back, until somebody else has that place
  * Lists: one for each size up to 1024, and four for each power of two after that. A word of bits says which ones have something.
  */
 	.section .note.GNU-stack,"",@progbits
 	.set	MORE, 131072			/* the top grows by this much, or by what is asked for */
+	.set	MINE, 0x4c594e6d656d6f72
+	.set	GONE, 0x676f6e6561676169
 	.set	TRIM, 1048576			/* a top of this size goes back to the system */
 	.section .bss.core,"aw",@nobits
 	.balign	16
 hp_top:	.skip	8				/* where the block that is the top would have its size */
 hp_end:	.skip	8				/* its end */
+hp_first: .skip	8				/* where the first block has its size */
 hp_high: .skip	8				/* nobody wrote from here on: zeros */
 hp_new:	.skip	8				/* the last one that was given is all zeros */
 	.globl	hp_far, hp_high
@@ -241,6 +247,7 @@ hp_in:
 	leaq	8(%rax), %rdx			/* so that what is given is a multiple of 16 */
 	movq	%rdx, hp_top(%rip)
 	movq	%rdx, hp_high(%rip)
+	movq	%rdx, hp_first(%rip)
 1:	movq	(%rsp), %rsi
 	leaq	MORE+4095+32(%rdx,%rsi), %rdi
 	andq	$-4096, %rdi
@@ -318,9 +325,158 @@ hp_in:
 	jmp	memset
 1:	ret
 
+/* rdi bytes, all zeros, that know how many they are > rax, or 0. Never at the beginning of a page: who asks (nat_at) reads the 8 bytes before, and they may not be there */
+	FN	hp_known
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	movq	%rdi, %rbx
+	movabsq	$0x3ffffffffff, %rax
+	cmpq	%rax, %rdi
+	ja	3f
+	addq	$32, %rdi
+	movl	$1, %esi
+	call	calloc
+	testq	%rax, %rax
+	je	2f
+	leaq	32(%rax), %rdi
+	testl	$4095, %edi
+	jne	1f
+	movq	%rax, %r12			/* another one, and then this one goes back */
+	leaq	32(%rbx), %rdi
+	movl	$1, %esi
+	call	calloc
+	movq	%rax, %r13
+	movq	%r12, %rdi
+	call	free
+	movq	%r13, %rax
+	testq	%rax, %rax
+	je	2f
+	leaq	32(%rax), %rdi
+	testl	$4095, %edi			/* both of them, when it is as big as some pages: a bit more room, and it is somewhere else */
+	jne	1f
+	movq	%rax, %r12
+	leaq	48(%rbx), %rdi
+	movl	$1, %esi
+	call	calloc
+	movq	%rax, %r13
+	movq	%r12, %rdi
+	call	free
+	movq	%r13, %rax
+	testq	%rax, %rax
+	je	2f
+	leaq	32(%rax), %rdi
+1:	movq	%rbx, %rax
+	xorq	%rdi, %rax
+	notq	%rax
+	movq	%rax, -8(%rdi)
+	movq	%rdi, %rax
+	rolq	$23, %rax
+	movabsq	$MINE, %rcx
+	xorq	%rcx, %rax
+	movq	%rax, -16(%rdi)
+	movq	%rdi, %rax
+2:	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+3:	movl	$12, errno(%rip)
+	xorl	%eax, %eax
+	jmp	2b
+
+/* rdi the address, rsi how far, rdx how many bytes > eax 0 they are in it, or nobody knows how big it is; 1 they are out of it; 2 it was given back.
+ * rdx how big it is. Only what comes from ffi_mem is known, and only by where it begins. It is for when the short question (nat_at) has a doubt: it is sure, and slow */
+	FN	hp_within
+	pushq	%rbx
+	pushq	%r12
+	movq	%rdi, %rbx
+	movq	%rdx, %r12
+	testb	$15, %dil
+	jne	8f
+	movq	hp_first(%rip), %rcx		/* in which piece is it, and up to where */
+	testq	%rcx, %rcx
+	je	8f
+	movq	hp_far(%rip), %rax
+	testq	%rax, %rax
+	je	1f
+	leaq	8(%rax), %rax
+	cmpq	%rax, %rdi
+	cmovae	%rax, %rcx
+1:	leaq	40(%rcx), %rax
+	cmpq	%rax, %rdi
+	jb	8f
+	cmpq	hp_high(%rip), %rdi
+	jae	8f
+	movq	-8(%rdi), %rdx
+	xorq	%rdi, %rdx
+	notq	%rdx				/* how big */
+	movq	%rdx, %rax
+	shrq	$47, %rax
+	jne	8f
+	movq	%rdi, %rax
+	rolq	$23, %rax
+	xorq	-16(%rdi), %rax
+	movabsq	$MINE, %r8
+	movabsq	$GONE, %r9
+	cmpq	%r8, %rax
+	je	2f
+	cmpq	%r9, %rax
+	jne	8f
+2:	cmpq	hp_top(%rip), %rdi		/* the last one that was given back is not a block any more */
+	jae	7f
+	cmpq	%r8, %rax			/* the most common one: it is there, and inside of it */
+	jne	3f
+	testq	%rsi, %rsi
+	js	3f
+	leaq	(%rsi,%r12), %r10
+	cmpq	%rdx, %r10
+	jbe	8f
+3:	movq	(%rcx), %r10			/* the block that has it, from the first one on */
+	andq	$-16, %r10
+	je	8f
+	leaq	(%rcx,%r10), %r11
+	cmpq	%r11, %rdi
+	jb	4f
+	movq	%r11, %rcx
+	cmpq	hp_top(%rip), %rcx
+	jb	3b
+	jmp	8f
+4:	testb	$1, (%r11)			/* in use? the next one says it */
+	je	6f
+	leaq	40(%rcx), %r10			/* it is where a block begins, or those marks are old ones in something of somebody else */
+	cmpq	%r10, %rdi
+	jne	8f
+	cmpq	%r8, %rax
+	jne	8f
+	movl	$1, %eax
+	jmp	9f
+7:	cmpq	%r9, %rax
+	jne	8f
+6:	movl	$2, %eax
+	jmp	9f
+8:	xorl	%eax, %eax
+9:	popq	%r12
+	popq	%rbx
+	ret
+
+hp_back:				/* rdi of hp_known is given back > rdi the block */
+	movq	%rdi, %rax
+	notq	%rax				/* 0 bytes */
+	movq	%rax, -8(%rdi)
+	movq	%rdi, %rax
+	rolq	$23, %rax
+	movabsq	$GONE, %rcx
+	xorq	%rcx, %rax
+	movq	%rax, -16(%rdi)
+	subq	$32, %rdi
+	jmp	hp_free
+
 	FN	free
 	testq	%rdi, %rdi
 	je	9f
+	cmpq	$0, -8(%rdi)
+	js	hp_back
+hp_free:
 	leaq	-8(%rdi), %rdx
 	movq	(%rdx), %rax
 	movq	%rax, %rsi
@@ -396,7 +552,20 @@ hp_trim_far:
 	ret
 2:	leaq	-8(%rdi), %rdx
 	movq	(%rdx), %rax
-	andq	$-16, %rax
+	testq	%rax, %rax
+	jns	21f
+	xorq	%rdi, %rax			/* one of hp_known: another one, that does not know its size */
+	notq	%rax
+	cmpq	%rsi, %rax
+	cmova	%rsi, %rax
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	movq	%rdi, %rbx
+	movq	%rax, %r12
+	movq	%rsi, %rdi
+	jmp	4f
+21:	andq	$-16, %rax
 	leaq	8(%rsi), %rcx
 	cmpq	%rcx, %rax
 	jae	.Lr_same
@@ -494,9 +663,14 @@ hp_trim_far:
 	testq	%rdi, %rdi
 	je	1f
 	movq	-8(%rdi), %rax
+	testq	%rax, %rax
+	js	2f
 	andq	$-16, %rax
 	subq	$8, %rax
 1:	ret
+2:	xorq	%rdi, %rax
+	notq	%rax
+	ret
 	FN	sbrk
 	pushq	%rdi
 	xorl	%edi, %edi

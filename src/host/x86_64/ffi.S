@@ -393,8 +393,7 @@ h_ffi_mem:
 	call	prof_alloc
 	popq	%rdi
 	popq	%rbx
-1:	movl	$1, %esi
-	call	calloc@PLT
+1:	call	hp_known
 	movq	%rax, %rdi
 	addq	$8, %rsp
 	jmp	sp_int
@@ -407,15 +406,57 @@ h_ffi_free:
 	xorl	%edi, %edi
 	call	sp_argi
 	movq	%rax, %rdi
+	pushq	%rdi
+	pushq	%rdi
+	xorl	%esi, %esi			/* twice? */
+	xorl	%edx, %edx
+	call	hp_within
+	popq	%rdi
+	popq	%rdi
+	cmpl	$2, %eax
+	je	ma_bad
 	call	free@PLT
 	xorl	%edi, %edi
 	addq	$8, %rsp
 	jmp	sp_int
 
-/* ptr + off of the first two arguments → rbx; dies on null */
+/* rdi the address, rsi how far, rdx how many bytes: goes on, or ends the program when they are not in what ffi_mem gave. Keeps them */
+	.globl	ma_ok
+	.type	ma_ok, @function
+ma_ok:
+	pushq	%rdi
+	pushq	%rsi
+	pushq	%rdx
+	call	hp_within
+	testl	%eax, %eax
+	jne	1f
+	popq	%rdx
+	popq	%rsi
+	popq	%rdi
+	ret
+1:	popq	%rcx
+	popq	%rsi
+	popq	%rdi
+/* eax 1 or 2, rcx how many bytes, rsi how far, rdx how many there are */
+	.globl	ma_bad
+ma_bad:
+	leaq	f_gone(%rip), %rdi
+	cmpl	$2, %eax
+	je	2f
+	leaq	f_out(%rip), %rdi
+	movq	%rdx, %r8
+	movq	%rsi, %rdx
+	movq	%rcx, %rsi
+	movq	%r8, %rcx
+2:	andq	$-16, %rsp
+	xorl	%eax, %eax
+	call	al_die
+	.size	ma_ok, .-ma_ok
+
+/* ptr + off of the first two arguments, that has edi bytes → rbx; dies on null */
 	.type	ffi_at, @function
 ffi_at:
-	subq	$8, %rsp
+	pushq	%rdi
 	xorl	%edi, %edi
 	call	sp_argi
 	movq	%rax, %rbx
@@ -423,9 +464,11 @@ ffi_at:
 	je	.Lff_null
 	movl	$1, %edi
 	call	sp_argi
+	movq	%rbx, %rdi
+	movq	%rax, %rsi
+	popq	%rdx
 	addq	%rax, %rbx
-	addq	$8, %rsp
-	ret
+	jmp	ma_ok
 	.size	ffi_at, .-ffi_at
 
 	.globl	h_ffi_get
@@ -433,6 +476,9 @@ h_ffi_get:
 	subq	$8, %rsp
 	movl	$3, %edi
 	call	sp_need
+	movl	$2, %edi
+	call	sp_argi
+	movq	%rax, %rdi
 	call	ffi_at
 	movl	$2, %edi
 	call	sp_argi
@@ -466,10 +512,11 @@ h_ffi_put:
 	movl	$4, %edi
 	subq	$16, %rsp
 	call	sp_need
-	call	ffi_at
 	movl	$2, %edi
 	call	sp_argi
 	movl	%eax, %ebp
+	movq	%rax, %rdi
+	call	ffi_at
 	movl	$3, %edi
 	call	sp_argi
 	cmpl	$8, %ebp
@@ -497,6 +544,7 @@ h_ffi_getf:
 	subq	$8, %rsp
 	movl	$2, %edi
 	call	sp_need
+	movl	$8, %edi
 	call	ffi_at
 	movsd	(%rbx), %xmm0
 	addq	$8, %rsp
@@ -507,6 +555,7 @@ h_ffi_putf:
 	subq	$56, %rsp
 	movl	$3, %edi
 	call	sp_need
+	movl	$8, %edi
 	call	ffi_at
 	movl	$2, %edi
 	leaq	8(%rsp), %rdx
@@ -628,6 +677,8 @@ h_str_hex:
 f_null:	.string	"E517: ffi: null address (missing library or symbol?)"
 f_lib:	.string	"E516: %s: Lyn loads no libraries of others; ffi_sym(0, name) has our own functions"
 f_need:	.string	"E517: ffi: arguments are (address, [Int | Str | Float | Bool ...])"
+f_out:	.string	"E517: memory: %lld bytes at %lld are out of what ffi_mem gave, that has %lld"
+f_gone:	.string	"E517: memory: it was given back with ffi_free"
 f_size:	.string	"E517: ffi: size must be 1, 2, 4 or 8"
 f_empty: .string ""
 	.globl	n_ffi_lib, n_ffi_sym, n_ffi_call, n_ffi_callf, n_ffi_int, n_ffi_mem, n_ffi_free

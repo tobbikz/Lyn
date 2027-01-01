@@ -2111,7 +2111,9 @@ mo_ok:
 	leaq	-1(%rsi), %rax
 	cmpq	$7, %rax
 	ja	2f
-	ret
+	movq	%rsi, %rdx
+	movq	16(%rsp), %rsi			/* how far: the second one of what rs_args gave, over who called */
+	jmp	ma_ok
 1:	leaq	mo_null(%rip), %rdi
 	jmp	3f
 2:	leaq	mo_size(%rip), %rdi

@@ -1,0 +1,112 @@
+// expect: each one of the eight, out of its memory: 0 wrong
+// expect: after ffi_free, and twice: 0 wrong
+// expect: what is right goes on: 18730
+// expect: as a model says, by chance: 0 wrong of 300
+// limit: 90
+// #1120: what ffi_mem gives knows how big it is. Reading or writing out of it ends the program with E517 and its line, and so does using it after ffi_free. ob.lyn of the
+// issue wrote 4 KB after a memory of 4 bytes. What comes from C, and a place inside of a memory, are not known, and go on. With the optimizer, without it and with --aot.
+m/memory_bounds
+i/proc
+i/sys
+
+f/runs(dir:V[S,path],body:S,how:I)>S/io,fs{
+  file:=sys.below(dir,"a.lyn")
+  write_file(file,str_join(["m/a\n",body],""))
+  me:=sys.full("/proc/self/exe")
+  env:=[str_concat("LYN_ROOT=",env_get("LYN_ROOT"))]
+  ?how==1{env=push(env,"LYN_OPT=0")}
+  ?how==2{
+    bin:=sys.join(sys.own_tmp("memory_bounds"),"a.bin")
+    _m:=proc.run([me,"--aot",file,"-o",bin],env,"",20000)
+    ^str_join(proc.run([bin],env,"",20000),"|")
+  }
+  ^str_join(proc.run([me,file],env,"",20000),"|")
+}
+f/main_of(line:S)>S{^str_join(["f/main()>U/io{\n  b:=ffi_mem(40)\n  n:=len(args())\n  ",line,"\n  print(\"went on\")\n}\n"],"")}
+f/told(what:S,bad:I)>I/io{
+  print(str_join([what,": ",str_int(bad)," wrong"],""))
+  ^0
+}
+/// the line of a program, and what it has to say: "" nothing
+f/is(dir:V[S,path],line:S,want:S)>I/io,fs{
+  bad:=0
+  %how~range(0,3){
+    got:=runs(dir,main_of(line),how)
+    ok:=str_contains(got,"0|") and str_contains(got,"went on")
+    ?want!=""{ok=str_contains(got,str_concat("E517: memory: ",want)) and str_contains(got,"(in fn a.main) at ") and str_contains(got,"a.lyn:5") and str_contains(got,"went on")==false}
+    ?ok==false{
+      bad=bad+1
+      print(str_join(["FAIL ",line," in way ",str_int(how),": ",got],""))
+    }
+  }
+  ^bad
+}
+/// what is right, in loops that the optimizer makes its own: many sizes, also of whole pages, by a constant, by a variable, and from a place inside
+f/right()>I/io,ffi{
+  t:=0
+  %n~range(1,150){
+    size:=n*41
+    b:=ffi_mem(size)
+    %i~range(0,size){_r:=ffi_put(b,i,1,i)}
+    t=t+ffi_get(b,size-1,1)+ffi_get(b,0,1)
+    ?size>=8{t=t+mem_be(b,size-8,8)-mem_be(b+size-8,0,8)+ffi_get(b+8,0-8,1)}
+    _r:=ffi_free(b)
+  }
+  %k~range(0,40){
+    b:=ffi_mem(4096*(k+1)-32-k)
+    _r:=ffi_put(b,4096*(k+1)-40-k,8,k)
+    t=t+ffi_get(b,4096*(k+1)-40-k,8)-k
+    _r=ffi_free(b)
+  }
+  // of C: nobody knows how big it is
+  s:=ffi_call(ffi_sym(0,"strdup"),["abcdefgh"])
+  t=t+ffi_get(s,7,1)-104
+  s=ffi_call(ffi_sym(0,"realloc"),[ffi_mem(16),64])
+  _r:=ffi_put(s,56,8,5)
+  t=t+ffi_get(s,56,8)-5
+  _r=ffi_call(ffi_sym(0,"free"),[ffi_mem(100)])
+  ^t
+}
+/// three memories, and 12 accesses by chance: the model says which one is the first that is out, 0 none
+f/by_chance(dir:V[S,path],seed:I)>I/io,fs{
+  sizes:=[random_int(1,70),random_int(1,70),random_int(4000,4200)]
+  lines:=["f/at(n:I)>I{^n}\nf/main()>U/io{"]
+  %i~range(0,3){lines=push(lines,str_join(["  m",str_int(i),":=ffi_mem(",str_int(get(sizes,i)),")"],""))}
+  first:=0
+  %i~range(0,12){
+    k:=random_int(0,2)
+    w:=get([1,2,4,8],random_int(0,3))
+    size:=get(sizes,k)
+    off:=random_int(0,size)
+    ?random_int(0,9)==0{off=get([0-1,0-8,size-w+1,size,size+random_int(1,5000)],random_int(0,4))}:{?off+w>size{off=0}}
+    way:=get([str_int(off),str_join(["at(",str_int(off),")"],"")],random_int(0,1))
+    what:=get([str_join(["_r:=ffi_put(m",str_int(k),",",way,",",str_int(w),",7)"],""),str_join(["_r:=ffi_get(m",str_int(k),",",way,",",str_int(w),")"],""),str_join(["_r:=mem_be(m",str_int(k),",",way,",",str_int(w),")"],"")],random_int(0,2))
+    lines=push(lines,str_concat("  ",what))
+    ?first==0 and (off<0 or off+w>size){first=len(lines)+2}
+  }
+  lines=push(lines,"  print(\"end\")\n}\n")
+  got:=runs(dir,str_join(lines,"\n"),seed-seed/2*2)
+  ok:=str_contains(got,"end")
+  ?first>0{ok=str_contains(got,str_join(["a.lyn:",str_int(first),"\n"],"")) and str_contains(got,"E517: memory: ")}
+  ?ok{^0}
+  print(str_join(["FAIL line ",str_int(first),": ",got,"\n",str_join(lines,"\n")],""))
+  ^1
+}
+f/main()>U/io,fs,ffi{
+  dir:=sys.own_tmp("memory_bounds")
+  defer{_z:=sys.remove_tree(dir)}
+  bad:=0
+  %l~[["r:=ffi_get(b,33+n,8)","8 bytes at 33 are out of what ffi_mem gave, that has 40"],["r:=ffi_put(b,40,1,0)","1 bytes at 40"],["r:=mem_be(b,0-1,1)","1 bytes at -1"],["r:=mem_le(b,38,3)","3 bytes at 38"],["r:=mem_put_be(b,4096+n,8,7)","8 bytes at 4096"],
+    ["r:=mem_put_le(b,40,1,7)","1 bytes at 40"],["r:=ffi_getf(b,40)","8 bytes at 40"],["r:=ffi_putf(b,33,1.0)","8 bytes at 33"],["%_i~range(0,1){r:=ffi_get(b,n-8,8)}","8 bytes at -8"],["r:=ffi_get(b,32,8)",""],["r:=mem_be(b+39,0,1)",""]]{
+    bad=bad+is(dir,get(l,0),get(l,1))
+  }
+  _t:=told("each one of the eight, out of its memory",bad)
+  gone:="it was given back with ffi_free"
+  bad=0
+  %l~["_f:=ffi_free(b) r:=ffi_get(b,0,1)","_f:=ffi_free(b) r:=ffi_put(b,0,8,1)","_f:=ffi_free(b) _g:=ffi_free(b)","_f:=ffi_free(b) r:=mem_le(b,0,2)"]{bad=bad+is(dir,l,gone)}
+  _t=told("after ffi_free, and twice",bad)
+  print(str_concat("what is right goes on: ",str_int(right())))
+  bad=0
+  %i~range(0,300){bad=bad+by_chance(dir,i)}
+  print(str_join(["as a model says, by chance: ",str_int(bad)," wrong of 300"],""))
+}
