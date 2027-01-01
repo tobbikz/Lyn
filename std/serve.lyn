@@ -25,7 +25,7 @@ f/g(p:I,o:I)>I/io{^ffi_get(p,o,8)}
 f/p(p:I,o:I,v:I)>I/io{^ffi_put(p,o,8,v)}
 
 /// ---- a server: 0 what listens  8 1 it has to stop  16 how many connections  24 how many answers  32 40 a pipe that wakes who accepts  48 for each file, 4 bytes, what its
-/// connection does: 0 there is none, 1 its task waits for a question, 2 it has one, 4 and more it sleeps since then (tick)  56 room for so many  64 the second of the date that is kept  72 its text  80 the limits:
+/// connection does: 0 there is none, 1 its task waits for a question, 2 it has one, 4 and more it sleeps since then (tick), and two more things (marked)  56 room for so many  64 the second of the date that is kept  72 its text  80 the limits:
 /// 80 body  88 head  96 idle  104 whole  112 most  120 stop
 /// 128 where the lines of watch go, -1 nowhere  136 how many answers with each status, 600 numbers  144 how many took 1 5 10 50 100 500 1000 5000 ms or more  152 all their ms
 /// 160 all the bytes of their bodies
@@ -33,13 +33,15 @@ f/p(p:I,o:I,v:I)>I/io{^ffi_put(p,o,8,v)}
 /// of idle that this was worked out with  208 memory for what epoll says  216 224 how many answers and connections there were when memory went back
 /// 232 1 more of those that sleep have something than wake takes at once
 /// 240 what the processes of run_cores have together, 0 it is only one  248 how many they are  256 which one this is, -1 the first one  264 where it says stop to that one
+/// 272 for each byte, the small letter of it when it may be in a name, else 0  280 where an answer is written, 16 KB, and the kind of the last one
+/// 288 the second and the status of what it begins with, -1 nothing  296 how long that is
 
 /// waits on this computer only. Port 0: any free one, see port
 .f/open(port:I)>Result[I,S]/io,net{^made(net.listen(port)?)}
 /// for whoever gets to this address: "0.0.0.0" is all that this computer has
 .f/open_on(addr:S,port:I)>Result[I,S]/io,net{^made(net.listen_on(addr,port)?)}
 f/made(l:I)>Result[I,S]/io{
-  s:=ffi_mem(272)
+  s:=ffi_mem(304)
   t:=ffi_mem(8)
   ?ci("pipe",[t])!=0{
     _a:=net.close(l)
@@ -54,7 +56,7 @@ f/made(l:I)>Result[I,S]/io{
   _a=wipe(g(s,136),4800)
   _a=wipe(g(s,144),72)
   _a=mem_ints(s,168,ci("epoll_create1",[524288]),0,0,0,0,ffi_mem(16*12),0,0,0)
-  _a=mem_ints(s,240,0,1,0-1,0-1)
+  _a=mem_ints(s,240,0,1,0-1,0-1,letters_of(),ffi_mem(16384+128),0-1)
   ^Ok(s)
 }
 f/wipe(m:I,n:I)>I/io{^c("memset",[m,0,n])}
@@ -214,14 +216,16 @@ f/fits(way:L[S],ps:L[S])>Option[L[S]]/io{
   n:=len(way)
   %i~range(0,n){
     w:=get(way,i)
-    a:=str_slice(w,0,1)
-    ?a=="*"{
+    /// its first letter: 42 *, 58 :
+    a:=0
+    ?w!=""{a=str_packed(w,0)/8}
+    ?a==42{
       ?len(ps)<=i{^None}
       ^Some(push(push(out,str_slice(w,1,str_len(w))),str_join(list_slice(ps,i,len(ps)),"/")))
     }
     ?i>=len(ps){^None}
     x:=get(ps,i)
-    ?a==":"{
+    ?a==58{
       ?x==""{^None}
       out=push(push(out,str_slice(w,1,str_len(w))),x)
     }:{?w!=x{^None}}
@@ -234,11 +238,15 @@ f/told(v:Json)>Result[Json,S]{#v{Err(e)>{^Err(e)} Ok(x)>{^Ok(x)} _>{^Ok(v)}}}
 /// what the routes say to q
 /// > [the reply, the way of the route that gave it, "" when there is none]
 f/route(on:L,q:Asked)>L/io{
-  ps:=[]
-  %x~str_split(str_slice(q.path,1,str_len(q.path)),"/"){#letters(x,false){
-    Ok(v)>{ps=push(ps,v)}
-    Err(e)>{^[fails(e),""]}
-  }}
+  ps:=str_split(str_slice(q.path,1,str_len(q.path)),"/")
+  ?str_contains(q.path,"%"){
+    xs:=ps
+    ps=[]
+    %x~xs{#letters(x,false){
+      Ok(v)>{ps=push(ps,v)}
+      Err(e)>{^[fails(e),[]]}
+    }}
+  }
   may:=[]
   m:=q.method
   ?m=="HEAD"{m="GET"}
@@ -247,10 +255,10 @@ f/route(on:L,q:Asked)>L/io{
       ?get(r,0)==m or get(r,0)==q.method{
         f:=get(r,2)
         #told(f(Asked{method:q.method path:q.path query:q.query heads:q.heads parts:parts body:q.body})){
-          Ok(v)>{^[v,way(get(r,1))]}
+          Ok(v)>{^[v,get(r,1)]}
           Err(e)>{
             _a:=tell(str_join(["serve: ",q.method," ",q.path,": ",e],""))
-            ^[fails("500 something went wrong here"),way(get(r,1))]
+            ^[fails("500 something went wrong here"),get(r,1)]
           }
         }
       }
@@ -258,10 +266,13 @@ f/route(on:L,q:Asked)>L/io{
     }
     None>{}
   }}
-  ?len(may)>0{^[with(fails("405 not in this way"),str_concat("Allow: ",str_join(may,", "))),""]}
-  ^[fails("404 there is nothing here"),""]
+  ?len(may)>0{^[with(fails("405 not in this way"),str_concat("Allow: ",str_join(may,", "))),[]]}
+  ^[fails("404 there is nothing here"),[]]
 }
-f/way(ps:L[S])>S{^str_concat("/",str_join(ps,"/"))}
+f/way(ps:L[S])>S{
+  ?len(ps)==0{^""}
+  ^str_concat("/",str_join(ps,"/"))
+}
 /// What the routes answer to a question that nobody sent: no server, no port, no connection. path may have its ?query, and heads are lines, "Name: value".
 ///   r:=serve.call(routes,"GET","/notes?sort=title",[],"")     r.status  r.body
 .f/call(on:L,method:S,path:S,heads:L[S],body:S)>Reply/io{
@@ -327,67 +338,182 @@ f/cut(h:I)>S/io{
   ?w==5{^"413 there is no memory for so much"}
   ^""
 }
+/// for each byte, 1 or its small letter when it may be in the name of a header or in a method, else 0
+f/letters_of()>I/io{
+  m:=ffi_mem(256)
+  _a:=wipe(m,256)
+  %i~range(0,256){?i>32 and i<127{?str_contains("\"(),/:;<=>?@[\\]{}",str_chr(i))==false{
+    v:=i
+    ?i>64 and i<91{v=i+32}
+    _a=ffi_put(m,i,1,v)
+  }}}
+  ^m
+}
+/// "GET" and the others that come all the time are not made again
+f/method_of(b:I,n:I)>S/io{
+  ?n==3{
+    v:=ffi_get(b,0,4)
+    ?v==542393671{^"GET"}
+    ?v==542397776{^"PUT"}
+  }
+  ?n==4{?ffi_get(b,0,4)==1414745936{^"POST"}}
+  ^net.letters_at(b,n)
+}
+/// from now on the rest of a question has to come in the time that it may take, when nobody said it before
+f/whole(s:I,h:I)>I/io{
+  ?net.has_limit(h){^0}
+  ^net.within(h,g(s,104))
+}
+/// the question is read where it came, without a text for each line: what is kept of it is its address, and the names and values of its headers
 f/ask(s:I,h:I,fd:I)>Result[L,S]/io{
   left:=g(s,88)
-  x:=net.line_of(h,left)
+  names:=g(s,272)
+  /// what comes whole needs no time. What does not has the limit of the server from here on
+  ?ffi_get(net.at(h),net.have(h)-1,1)!=10{_w:=net.within(h,g(s,104))}
+  n:=net.line_at(h,0,left)
   /// one empty line before it is let through (2.2)
-  ?x=="" and net.lost(h)==false{x=net.line_of(h,left)}
-  ?net.lost(h){^Err(cut(h))}
-  left=left-str_len(x)-2
-  ws:=str_split(x," ")
-  ?len(ws)!=3 or http.one_line(x)==false{^Err("400 not a question of HTTP")}
-  method:=get(ws,0)
-  to:=get(ws,1)
-  v:=get(ws,2)
-  ?token(method)==false or str_len(v)!=8 or str_find(v,"HTTP/")!=0{^Err("400 not a question of HTTP")}
-  ?v!="HTTP/1.1" and v!="HTTP/1.0"{^Err("505 only HTTP/1.1 and HTTP/1.0")}
-  keep:=v=="HTTP/1.1"
+  ?n==0 or n==1 and ffi_get(net.at(h),0,1)==13{
+    _a:=net.skip(h,n+1)
+    n=net.line_at(h,0,left)
+  }
+  ?n<0{^Err(cut(h))}
+  b:=net.at(h)
+  end:=n
+  ?n>0{?ffi_get(b,n-1,1)==13{end=n-1}}
+  left=left-end-2
+  /// its method
+  i:=0
+  @i<end and ffi_get(names,ffi_get(b,i,1),1)!=0{i=i+1}
+  ?i==0 or i>=end{^Err("400 not a question of HTTP")}
+  ?ffi_get(b,i,1)!=32{^Err("400 not a question of HTTP")}
+  method:=method_of(b,i)
+  /// its address, and where its ? is
+  from:=i+1
+  i=from
+  asks:=0-1
+  here:=ffi_get(b,from,1)==47
+  c1:=0
+  @i<end{
+    c1=ffi_get(b,i,1)
+    ?c1<33 or c1==127{break}
+    ?c1==63 and asks<0{asks=i}
+    ?c1==35{here=false}
+    i=i+1
+  }
+  ?i==from or i>=end or c1!=32 or end-i!=9{^Err("400 not a question of HTTP")}
+  /// "HTTP/1.1" and "HTTP/1.0" as numbers of 8 bytes
+  v:=ffi_get(b,i+1,8)
+  keep:=v==3543824036068086856
+  ?keep==false and v!=3471766442030158920{
+    ?mem_be(b,i+1,5)!=310652457007{^Err("400 not a question of HTTP")}
+    ^Err("505 only HTTP/1.1 and HTTP/1.0")
+  }
+  last:=keep
+  to:=""
+  query:=""
+  ?here{
+    ?asks<0{to=net.letters_at(b+from,i-from)}:{
+      to=net.letters_at(b+from,asks-from)
+      query=net.letters_at(b+asks+1,i-asks-1)
+    }
+  }:{
+    a:=elsewhere(method,net.letters_at(b+from,i-from))?
+    to=get(a,0)
+    query=get(a,1)
+  }
   heads:=[]
   size:=0-1
   pieces:=false
   hosts:=0
   waits:=false
+  has:=net.have(h)
+  pos:=n+1
   more:=true
-  @more==true{
+  @more{
     ?left<1{^Err("431 the headers are too long")}
-    x=net.line_of(h,left)
-    ?net.lost(h){^Err(cut(h))}
-    left=left-str_len(x)-2
-    ?x==""{more=false}:{
-      k:=str_find(x,":")
-      ?k<1{^Err("400 a header without a name")}
-      name:=str_lower(str_slice(x,0,k))
-      /// also a line that begins with a blank, and a blank before the : (5.1, 5.2)
-      ?token(name)==false{^Err("400 the name of a header is not right")}
-      val:=str_trim(str_slice(x,k+1,str_len(x)))
-      ?str_contains(val,"\r"){^Err("400 a header is not right")}
-      ?name=="host"{hosts=hosts+1}
-      ?name=="content-length"{
-        ?size>=0{^Err("400 more than one length")}
-        size=http.count(val)
-        ?size<0{^Err("400 the length is not right")}
+    /// its name in small letters, where it is
+    i=pos
+    @i<has{
+      c1=ffi_get(names,ffi_get(b,i,1),1)
+      ?c1==0{break}
+      _a:=ffi_put(b,i,1,c1)
+      i=i+1
+    }
+    /// and where the line ends
+    j:=i
+    @j<has{
+      c1=ffi_get(b,j,1)
+      ?c1<14{?c1==10 or c1==13 or c1==0{break}}
+      j=j+1
+    }
+    ?j>=has or c1==13 and j+1>=has{
+      /// not all of it is here: it waits for it, and looks again
+      _a:=whole(s,h)
+      ?net.line_at(h,pos,left)<0{^Err(cut(h))}
+      b=net.at(h)
+      has=net.have(h)
+    }:{
+      left=left-(j-pos)-2
+      ?left<0-2{^Err("431 the headers are too long")}
+      ?c1==0{^Err("400 a zero byte in a line")}
+      next:=j+1
+      ?c1==13{
+        ?ffi_get(b,next,1)!=10{^Err("400 a header is not right")}
+        next=next+1
       }
-      ?name=="transfer-encoding"{
-        ?pieces==true or v=="HTTP/1.0"{^Err("400 the body comes in a way that is not right")}
-        ?str_lower(val)!="chunked"{^Err("501 only chunked")}
-        pieces=true
+      ?j==pos{more=false}:{
+        /// also a line that begins with a blank, and a blank before the : are wrong (5.1, 5.2)
+        ?i==pos or i==j{^Err("400 a header without a name")}
+        ?ffi_get(b,i,1)!=58{^Err("400 the name of a header is not right")}
+        _a:=ffi_put(b,i,1,0)
+        name:=ffi_str(b+pos)
+        size1:=i-pos
+        i=i+1
+        @i<j and (ffi_get(b,i,1)==32 or ffi_get(b,i,1)==9){i=i+1}
+        @j>i and (ffi_get(b,j-1,1)==32 or ffi_get(b,j-1,1)==9){j=j-1}
+        _a=ffi_put(b,j,1,0)
+        val:=ffi_str(b+i)
+        ?size1==4{?name=="host"{hosts=hosts+1}}
+        ?size1==6{?name=="expect"{
+          ?str_lower(val)!="100-continue"{^Err("417 only 100-continue")}
+          waits=keep
+        }}
+        ?size1==10{?name=="connection"{%w~str_split(str_lower(val),","){?str_trim(w)=="close"{last=false}}}}
+        ?size1==14{?name=="content-length"{
+          ?size>=0{^Err("400 more than one length")}
+          size=http.count(val)
+          ?size<0{^Err("400 the length is not right")}
+        }}
+        ?size1==17{?name=="transfer-encoding"{
+          ?pieces==true or keep==false{^Err("400 the body comes in a way that is not right")}
+          ?str_lower(val)!="chunked"{^Err("501 only chunked")}
+          pieces=true
+        }}
+        heads=push(push(heads,name),val)
       }
-      ?name=="connection"{%w~str_split(str_lower(val),","){?str_trim(w)=="close"{keep=false}}}
-      ?name=="expect"{
-        ?str_lower(val)!="100-continue"{^Err("417 only 100-continue")}
-        waits=v=="HTTP/1.1"
-      }
-      heads=push(push(heads,name),val)
+      pos=next
     }
   }
-  ?hosts>1 or hosts==0 and v=="HTTP/1.1"{^Err("400 there has to be one Host")}
+  _a:=net.skip(h,pos)
+  ?hosts>1 or hosts==0 and keep{^Err("400 there has to be one Host")}
   /// two ways to read where it ends are two questions for who sits between us (6.1)
   ?pieces==true and size>=0{^Err("400 a length, and pieces")}
   ?size>g(s,80){^Err("413 the body is too big")}
   ?waits==true and (pieces==true or size>0) and net.have(h)==0{?net.say(fd,"HTTP/1.1 100 Continue\r\n\r\n")==false{^Err("")}}
   body:=""
+  ?size>net.have(h) or pieces{_a=whole(s,h)}
   ?size>0{body=some(h,size)?}
   ?pieces==true{body=in_pieces(h,g(s,80),left)?}
+  /// who watches gets a number for each question
+  ?g(s,128)>=0{?right_trace(named(heads,"traceparent"))==false{
+    hs:=heads
+    heads=["traceparent",new_trace()]
+    %x~hs{heads=push(heads,x)}
+  }}
+  ^Ok([last,Asked{method:method path:to query:query heads:heads parts:[] body:body}])
+}
+/// an address that does not begin with a /, or has a # > [the path, the query]
+f/elsewhere(method:S,to:S)>Result[L[S],S]{
   /// http://host/path is /path (3.2.2)
   ?str_find(to,"/")!=0{
     ?str_find(str_lower(to),"http://")==0{
@@ -400,19 +526,9 @@ f/ask(s:I,h:I,fd:I)>Result[L,S]/io{
     }:{?to!="*" or method!="OPTIONS"{^Err("400 not an address of here")}}
   }
   ?str_contains(to,"#"){^Err("400 not an address of here")}
-  /// who watches gets a number for each question
-  ?g(s,128)>=0 and right_trace(named(heads,"traceparent"))==false{
-    hs:=heads
-    heads=["traceparent",new_trace()]
-    %x~hs{heads=push(heads,x)}
-  }
-  query:=""
   k:=str_find(to,"?")
-  ?k>=0{
-    query=str_slice(to,k+1,str_len(to))
-    to=str_slice(to,0,k)
-  }
-  ^Ok([keep,Asked{method:method path:to query:query heads:heads parts:[] body:body}])
+  ?k<0{^Ok([to,""])}
+  ^Ok([str_slice(to,0,k),str_slice(to,k+1,str_len(to))])
 }
 /// n bytes of the body as text
 f/some(h:I,n:I)>Result[S,S]/io{
@@ -500,18 +616,76 @@ f/line_ok(x:S)>B/io{
   k:=str_find(x,":")
   ^k>0 and http.one_line(x) and token(str_slice(x,0,k))
 }
-f/send(s:I,fd:I,method:S,r:Reply,keep:B)>B/io{
-  %x~r.heads{?line_ok(x)==false{
-    /// as JSON has it, or who wrote the end of line in it would write a line here
-    _a:=tell(str_concat("serve: this is no header: ",json_stringify(x)))
-    ^send(s,fd,method,fails("500 something went wrong here"),keep)
-  }}
-  out:=["HTTP/1.1 ",word(r.status),"\r\nDate: ",date(s)]
-  ?r.kind!=""{?http.one_line(r.kind){out=push(push(out,"\r\nContent-Type: "),r.kind)}}
-  %x~r.heads{out=push(push(out,"\r\n"),x)}
+/// s at b > how many bytes
+f/add(b:I,x:S)>I/io,ffi{
+  n:=str_len(x)
+  _a:=ffi_call(ffi_sym(0,"memcpy"),[b,x,n])
+  ^n
+}
+/// a number at b, from its last digit > how many
+f/digits(b:I,v:I)>I/io{
+  n:=1
+  t:=v
+  @t>9{
+    t=t/10
+    n=n+1
+  }
+  i:=n-1
+  @i>=0{
+    t=v/10
+    _a:=ffi_put(b,i,1,48+v-t*10)
+    v=t
+    i=i-1
+  }
+  ^n
+}
+f/send(s:I,fd:I,method:S,r:Reply,keep:B)>B/io,ffi{
+  room:=str_len(r.kind)+512
+  %x~r.heads{
+    ?line_ok(x)==false{
+      /// as JSON has it, or who wrote the end of line in it would write a line here
+      _a:=tell(str_concat("serve: this is no header: ",json_stringify(x)))
+      ^send(s,fd,method,fails("500 something went wrong here"),keep)
+    }
+    room=room+str_len(x)+2
+  }
+  /// it is written at one place, as nobody else goes on until it left. One that does not fit there has its own
+  b:=g(s,280)
+  size:=str_len(r.body)
+  long:=size>16384-256-room
+  /// a body that is not small goes after, without a copy
+  apart:=size>65536
+  ?long{
+    ?apart==false{room=room+size}
+    b=ffi_mem(room+256)
+  }
+  /// the first line, the date and the kind are the same for a second
+  key:=ffi_int(ffi_sym(0,"time"),[0])*1000+r.status
+  ?r.status<100 or r.status>999{key=0-2}
+  at:=0
+  size1:=str_len(r.kind)+1
+  ?long==false and key==g(s,288) and size1<129{?ffi_int(ffi_sym(0,"memcmp"),[g(s,280)+16384,r.kind,size1])==0{at=g(s,296)}}
+  ?at==0{
+    at=add(b,str_join(["HTTP/1.1 ",word(r.status),"\r\nDate: ",date(s)],""))
+    ?r.kind!=""{?http.one_line(r.kind){
+      at=at+add(b+at,"\r\nContent-Type: ")
+      at=at+add(b+at,r.kind)
+    }}
+    ?long==false{
+      ?size1>128{key=0-1}
+      _a:=mem_ints(s,288,key,at)
+      ?key>0{_a=c("strcpy",[g(s,280)+16384,r.kind])}
+    }
+  }
+  _a:=p(s,24,g(s,24)+1)
+  %x~r.heads{
+    at=at+add(b+at,"\r\n")
+    at=at+add(b+at,x)
+  }
   ?len(r.flow)>0{
-    _a:=p(s,24,g(s,24)+1)
-    ok:=say(s,fd,str_join(push(out,"\r\nConnection: close\r\n\r\n"),""))
+    at=at+add(b+at,"\r\nConnection: close\r\n\r\n")
+    ok:=net.say_from(fd,b,at,g(s,104))
+    ?long{_a=ffi_free(b)}
     ?ok and method!="HEAD"{
       m:=ffi_mem(24)
       _a=mem_ints(m,0,s,fd,0)
@@ -522,13 +696,19 @@ f/send(s:I,fd:I,method:S,r:Reply,keep:B)>B/io{
     ^false
   }
   bare:=r.status<200 or r.status==204 or r.status==304
-  ?bare==false{out=push(push(out,"\r\nContent-Length: "),str_int(str_len(r.body)))}
-  ?keep==false{out=push(out,"\r\nConnection: close")}
-  out=push(out,"\r\n\r\n")
-  _a:=p(s,24,g(s,24)+1)
-  ?bare==true or method=="HEAD"{^say(s,fd,str_join(out,""))}
-  ?str_len(r.body)>65536{^say(s,fd,str_join(out,"")) and say(s,fd,r.body)}
-  ^say(s,fd,str_join(push(out,r.body),""))
+  ?bare==false{
+    at=at+add(b+at,"\r\nContent-Length: ")
+    at=at+digits(b+at,size)
+  }
+  ?keep==false{at=at+add(b+at,"\r\nConnection: close")}
+  /// two ends of line
+  _a=ffi_put(b,at,4,168626701)
+  at=at+4
+  quiet:=bare or method=="HEAD"
+  ?quiet==false and apart==false{at=at+add(b+at,r.body)}
+  ok:=net.say_from(fd,b,at,g(s,104))
+  ?long{_a=ffi_free(b)}
+  ^ok and (quiet or apart==false or say(s,fd,r.body))
 }
 f/say(s:I,fd:I,x:S)>B/io{^net.say_in(fd,x,g(s,104))}
 
@@ -556,17 +736,17 @@ f/new_trace()>S/io{
   _a=ffi_free(m)
   ^str_join(["00-",str_slice(x,0,32),"-",str_slice(x,32,48),"-01"],"")
 }
-f/noted(s:I,q:Asked,way:S,r:Reply,ms:I)>I/io{
+f/noted(s:I,q:Asked,ps:L[S],r:Reply,ms:I)>I/io{
   at:=g(s,136)+r.status*8
   ?r.status>=0 and r.status<600{_a:=p(at,0,g(at,0)+1)}
   i:=0
-  %most~[1,5,10,50,100,500,1000,5000]{?ms>most{i=i+1}}
+  ?ms>1{%most~[1,5,10,50,100,500,1000,5000]{?ms>most{i=i+1}}}
   _a:=p(g(s,144)+i*8,0,g(g(s,144),i*8)+1)
   _a=p(s,152,g(s,152)+ms)
   n:=str_len(r.body)
   _a=p(s,160,g(s,160)+n)
   _a=share(s)
-  ?g(s,128)>=0{_b:=log.say(g(s,128),"answer",[["trace",trace(q)],["method",q.method],["route",way],["status",r.status],["ms",ms],["bytes",n]])}
+  ?g(s,128)>=0{_b:=log.say(g(s,128),"answer",[["trace",trace(q)],["method",q.method],["route",way(ps)],["status",r.status],["ms",ms],["bytes",n]])}
   ^0
 }
 /// The numbers of the server, in the text that Prometheus and others read:
@@ -606,43 +786,58 @@ f/mark(s:I,fd:I,v:I)>I/io{
   }
   ^ffi_put(g(s,48),fd*4,4,v)
 }
-f/marked(s:I,fd:I)>I/io{^ffi_get(g(s,48),fd*4,4)}
+/// what its connection does, without the two things that are kept with it: 1<<30 the epoll of those that sleep knows it, 1<<29 something came that nobody looked at yet
+f/marked(s:I,fd:I)>I/io{
+  v:=ffi_get(g(s,48),fd*4,4)
+  ?v>1073741823{v=v-1073741824}
+  ?v>536870911{v=v-536870912}
+  ^v
+}
+/// it does something else, and the two things stay
+f/turn(s:I,fd:I,v:I)>I/io{^ffi_put(g(s,48),fd*4,4,ffi_get(g(s,48),fd*4,4)-marked(s,fd)+v)}
 
 /// ---- those that ask nothing: no task, no stack and no reader. The epoll of the system has them, and here there are 4 bytes of each one: since when. When something
 /// comes a task begins, and with its answer it ends. So that who asks all the time does not pay for that, up to 112 tasks wait for the next question themselves, for a second
 
-/// 16 ms each, and it begins again after half a year: only how long ago counts
+/// 16 ms each, and it begins again after 49 days: only how long ago counts
 f/tick()>I/io{
   t:=now_ms()/16
-  ^t-t/1073741824*1073741824
+  ^t-t/268435456*268435456
 }
 f/slept(since:I)>I/io{
   t:=tick()+4-since
-  ?t<0{t=t+1073741824}
+  ?t<0{t=t+268435456}
   ^t*16
 }
 /// may it sleep? Not where there is no epoll, and not when the server ends
 f/may_sleep(s:I)>B/io{^g(s,168)>=0 and g(s,8)==0}
-/// false: the system does not take it
-f/sleep(s:I,fd:I,since:I)>B/io{
-  e:=ffi_mem(12)
-  /// something came, or the other side ended; it says it once
-  _a:=ffi_put(e,0,4,1073750017)
-  _a=ffi_put(e,4,8,fd)
-  ok:=ci("epoll_ctl",[g(s,168),3,fd,e])==0 or ci("epoll_ctl",[g(s,168),1,fd,e])==0
-  _a=ffi_free(e)
-  ?ok{
-    ?since<0{since=since+1073741824}
-    _a=mark(s,fd,since+4)
-    _a=p(s,184,g(s,184)+1)
-    /// while nobody sleeps, who accepts does not look here (next): the first one wakes it
-    ?g(s,184)==1{_b:=net.say(g(s,40),"z")}
-  }
-  ^ok
+/// false: the system does not take it, or there is something to read. Epoll is asked only once for each connection, and then it says each time that something more comes (as
+/// it is said once, what came while it did not sleep is looked at here). all: the last read took all that there was
+f/sleep(s:I,fd:I,since:I,all:B)>B/io,ffi{
+  v:=0
+  ?fd<g(s,56){v=ffi_get(g(s,48),fd*4,4)}
+  ?v<1073741824{
+    e:=ffi_mem(12)
+    /// something came, or the other side ended, and only what is new
+    _a:=ffi_put(e,0,4,2147491841)
+    _a=ffi_put(e,4,8,fd)
+    ok:=ffi_int(ffi_sym(0,"epoll_ctl"),[g(s,168),1,fd,e])==0
+    _a=ffi_free(e)
+    ?ok==false{^false}
+  }:{?v>1610612735 or all==false{
+    /// it is asked each time until there is nothing: a question and the end of the connection can come together, and a read takes only the first
+    ?net.ready(fd,1,0){^false}
+  }}
+  ?since<0{since=since+268435456}
+  _a:=mark(s,fd,1073741824+since+4)
+  _a=p(s,184,g(s,184)+1)
+  /// while nobody sleeps, who accepts does not look here (next): the first one wakes it
+  ?g(s,184)==1{_b:=net.say(g(s,40),"z")}
+  ^true
 }
 /// it does not sleep any more
 f/up(s:I,fd:I)>I/io{
-  _a:=mark(s,fd,2)
+  _a:=turn(s,fd,2)
   ^p(s,184,g(s,184)-1)
 }
 f/drop(s:I,fd:I)>I/io{
@@ -660,9 +855,15 @@ f/wake(s:I,all:I,on:L)>I/io{
   _b:=p(s,232,many)
   %i~range(0,n){
     fd:=ffi_get(m,i*12+4,8)
-    ?marked(s,fd)>3{
+    does:=marked(s,fd)
+    ?does>3{
       _a:=up(s,fd)
       _a=task.go(all,||talk(s,fd,on,true))
+    }
+    /// 1: something to read, and only that. Who sleeps is about to read it; what comes to another one, or the end of the connection, is for when it wants to sleep
+    ?does>0 and (does<4 or ffi_get(m,i*12,4)!=1){
+      v:=ffi_get(g(s,48),fd*4,4)
+      ?v<1610612736{_a:=ffi_put(g(s,48),fd*4,4,v+536870912)}
     }
   }
   ^n
@@ -703,13 +904,12 @@ f/talk(s:I,fd:I,on:L,asked:B)>I/io{
       }
       ?ms>0{
         _a:=p(s,176,g(s,176)+1)
-        _a=ffi_put(g(s,48),fd*4,4,1)
-        _a=net.within(h,0)
-        _a=net.patience(h,ms)
+        _a=turn(s,fd,1)
+        _a=net.any_time(h,ms)
         ?g(s,8)==0{_b:=net.need(h,1)}
         _a=p(s,176,g(s,176)-1)
       }
-      ?sleeps and net.have(h)==0{?g(s,8)==0 and (ms==0 or net.gone(h)==2 and ms<g(s,96)){?sleep(s,fd,tick()-ms/16){
+      ?sleeps and net.have(h)==0{?g(s,8)==0 and (ms==0 or net.gone(h)==2 and ms<g(s,96)){?sleep(s,fd,tick()-ms/16,net.took_all(h)){
         _a:=net.free(h)
         ^0
       }}}
@@ -717,8 +917,7 @@ f/talk(s:I,fd:I,on:L,asked:B)>I/io{
     go=false
     ?net.have(h)>0 or g(s,8)==0 or asked{?net.need(h,1){
       asked=false
-      _a:=ffi_put(g(s,48),fd*4,4,2)
-      _a=net.within(h,g(s,104))
+      _a:=turn(s,fd,2)
       #ask(s,h,fd){
         Ok(x)>{
           q:=get(x,1)
@@ -732,7 +931,7 @@ f/talk(s:I,fd:I,on:L,asked:B)>I/io{
         Err(e)>{?e!=""{
           r:=fails(e)
           rude=send(s,fd,"GET",r,false)
-          _a=noted(s,Asked{method:"" path:"" query:"" heads:[] parts:[] body:""},"",r,0)
+          _a=noted(s,Asked{method:"" path:"" query:"" heads:[] parts:[] body:""},[],r,0)
         }}
       }
     }}
@@ -755,7 +954,7 @@ f/meet(s:I,all:I,on:L,fd:I)>I/io{
   _a=ffi_put(t,0,4,1)
   _a=ci("setsockopt",[fd,6,1,t,4])
   _a=ffi_free(t)
-  ?g(s,176)>=112 and may_sleep(s){?sleep(s,fd,tick()){^0}}
+  ?g(s,176)>=112 and may_sleep(s){?sleep(s,fd,tick(),true){^0}}
   _a=mark(s,fd,2)
   ^task.go(all,||talk(s,fd,on,false))
 }
@@ -841,6 +1040,8 @@ f/next(s:I,all:I,on:L,sig:I)>I/io{
     _a=ffi_free(g(s,144))
   }
   _a=ffi_free(g(s,208))
+  _a=ffi_free(g(s,272))
+  _a=ffi_free(g(s,280))
   _a=ffi_free(m)
   _a=ffi_free(s)
   ^n

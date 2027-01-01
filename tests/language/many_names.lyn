@@ -1,0 +1,26 @@
+// expect: 0 wrong
+// limit: 60
+// #626: a field and a case are found by the address of their name, as the code has one copy of each name. With more names than it keeps, and in names that come from a text,
+// they are found by their letters, as before.
+m/many_names
+i/proc
+i/sys
+
+f/main()>U/io,fs{
+  d:=sys.own_tmp("many_names")
+  n:=1700
+  out:=["m/more\ni/other\n"]
+  %i~range(0,n){
+    k:=str_int(i)
+    out=push(out,str_join(["r/R",k,"{a",k,":I same:I b",k,":I}\ne/T",k,"{C",k,"(I) D",k,"(I)}\nf/f",k,"(x:I)>I{\n  r:=R",k,"{b",k,":x*3 a",k,":x same:7}\n  t:=C",k,"(r.b",k,")\n  #t{C",k,
+      "(v)>{^v-r.a",k,"*3+r.same} D",k,"(v)>{^0-v}}\n}\n"],""))
+  }
+  out=push(out,"f/main()>U/io{\n  bad:=0\n")
+  %i~range(0,n){out=push(out,str_join(["  ?f",str_int(i),"(",str_int(i),")!=7{bad=bad+1}\n"],""))}
+  out=push(out,"  p:=other.made(5)\n  ?p.same!=5 or p.b3!=6{bad=bad+1}\n  #other.case(4){C3(v)>{?v!=4{bad=bad+1}} _>{bad=bad+1}}\n  print(str_concat(str_int(bad),\" wrong\"))\n}\n")
+  write_file(sys.below(d,"more.lyn"),str_join(out,""))
+  write_file(sys.below(d,"other.lyn"),"m/other\nr/P{same:I b3:I}\ne/Q{C3(I) E3(I)}\n.f/made(x:I)>P{^P{b3:x+1 same:x}}\n.f/case(x:I)>Q{^C3(x)}\n")
+  r:=proc.run([sys.full("/proc/self/exe"),sys.below(d,"more.lyn")],[str_concat("LYN_ROOT=",env_get("LYN_ROOT"))],"",50000)
+  print(str_trim(get(r,1)))
+  _a:=sys.remove_tree(d)
+}

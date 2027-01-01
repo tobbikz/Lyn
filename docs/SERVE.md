@@ -188,56 +188,60 @@ f/main()>U/io{
 
 | Clients | Answers a second |
 |---|---|
-| 1 | 80,645 |
-| 100 | 78,740 |
-| 1,000 | 63,291 |
+| 1 | 126,582 |
+| 100 | 121,212 |
+| 1,000 | 99,009 |
 
-It is the middle one of five runs.
+A question is read where it came, with no text for each line, and the answer is written at one place. What is kept of a question is its address and its headers.
 
 ### Beside others
 
-`lyn tests/dogfood/web_speed.lyn 100 9` asks each server the same, `GET /hi/ana` for `hello ana`, in turns. Each one is a process apart, with the clients in another one. It takes the rivals that there are in the computer, with what each one has of its own, and says their version. Where Lyn loses, it says so. In a computer with 2 cores, an Intel Xeon of 2.30 GHz:
+`lyn tests/dogfood/web_speed.lyn 100 9 40000` asks each server the same, `GET /hi/ana` for `hello ana`, in turns. Each one is a process apart, with the clients in another one. It takes the rivals that there are in the computer, with what each one has of its own, and says their version. Where Lyn loses, it says so. In a computer with 2 cores, an Intel Xeon of 2.30 GHz:
 
 ```text
-100 clients, the middle one of 9 rounds of 20000 answers
-lyn 0.4.1: 62695 answers a second, p50 1.572 ms, p99 2.624 ms, 16.000 ms of CPU for 1,000 answers, 11180 kB
-lyn 0.4.1, a process for each core: 78431 answers a second, p50 1.168 ms, p99 2.738 ms, 15.000 ms of CPU for 1,000 answers, 26696 kB
-Rival: node, v22.24.0: 58139 answers a second, p50 1.274 ms, p99 8.204 ms, 18.000 ms of CPU for 1,000 answers, 66400 kB
-Rival: go, go1.27.5 linux/amd64: 86206 answers a second, p50 0.753 ms, p99 5.961 ms, 12.500 ms of CPU for 1,000 answers, 15208 kB
-Rival: python3, Python 3.13.18: 12172 answers a second, p50 3.817 ms, p99 21.976 ms, 83.500 ms of CPU for 1,000 answers, 21360 kB
-Rival: Lyn loses to node in p50
-Rival: Lyn loses to go in answers a second
-Rival: Lyn loses to go in p50
-Rival: Lyn loses to go in CPU
+100 clients, the middle one of 9 rounds of 40000 answers
+lyn 0.4.1: 175438 answers a second, p50 0.518 ms, p99 1.045 ms, 5.750 ms of CPU for 1,000 answers, 11348 kB
+lyn 0.4.1, a process for each core: 141843 answers a second, p50 0.513 ms, p99 3.971 ms, 7.000 ms of CPU for 1,000 answers, 27520 kB
+Rival: node, v22.24.0: 95465 answers a second, p50 0.918 ms, p99 2.574 ms, 10.500 ms of CPU for 1,000 answers, 66428 kB
+Rival: go, go1.27.5 linux/amd64: 102564 answers a second, p50 0.634 ms, p99 5.586 ms, 10.000 ms of CPU for 1,000 answers, 15220 kB
+Rival: python3, Python 3.13.18: 13545 answers a second, p50 4.333 ms, p99 25.312 ms, 75.500 ms of CPU for 1,000 answers, 21692 kB
+Lyn loses in nothing of this
 ```
 
 `lyn tests/dogfood/web_speed.lyn 1000 5 50000`:
 
 ```text
 1000 clients, the middle one of 5 rounds of 50000 answers
-lyn 0.4.1: 61881 answers a second, p50 14.724 ms, p99 20.283 ms, 16.200 ms of CPU for 1,000 answers, 11660 kB
-lyn 0.4.1, a process for each core: 66225 answers a second, p50 11.933 ms, p99 34.892 ms, 16.400 ms of CPU for 1,000 answers, 28296 kB
-Rival: node, v22.24.0: 58411 answers a second, p50 13.293 ms, p99 30.367 ms, 16.600 ms of CPU for 1,000 answers, 97744 kB
-Rival: go, go1.27.5 linux/amd64: 78247 answers a second, p50 10.940 ms, p99 30.243 ms, 13.600 ms of CPU for 1,000 answers, 41600 kB
-Rival: python3, Python 3.13.18: 12056 answers a second, p50 1.822 ms, p99 1997.175 ms, 84.200 ms of CPU for 1,000 answers, 20040 kB
-Rival: Lyn loses to node in p50
-Rival: Lyn loses to go in answers a second
-Rival: Lyn loses to go in p50
-Rival: Lyn loses to go in CPU
+lyn 0.4.1: 131233 answers a second, p50 6.845 ms, p99 10.524 ms, 7.200 ms of CPU for 1,000 answers, 11636 kB
+lyn 0.4.1, a process for each core: 119047 answers a second, p50 7.557 ms, p99 13.785 ms, 8.000 ms of CPU for 1,000 answers, 28860 kB
+Rival: node, v22.24.0: 85616 answers a second, p50 9.298 ms, p99 25.175 ms, 11.600 ms of CPU for 1,000 answers, 97628 kB
+Rival: go, go1.27.5 linux/amd64: 92936 answers a second, p50 9.159 ms, p99 22.896 ms, 11.800 ms of CPU for 1,000 answers, 41936 kB
+Rival: python3, Python 3.13.18: 13123 answers a second, p50 1.619 ms, p99 1835.367 ms, 78.400 ms of CPU for 1,000 answers, 20044 kB
 Rival: Lyn loses to python3 in p50
 ```
 
-`lyn tests/dogfood/web_speed.lyn 10000 3 50000`:
+`lyn tests/dogfood/web_speed.lyn 10000 5 50000`:
 
 ```text
-10000 clients, the middle one of 3 rounds of 50000 answers
-lyn 0.4.1: 39093 answers a second, p50 178.519 ms, p99 216.286 ms, 24.000 ms of CPU for 1,000 answers, 11940 kB
-lyn 0.4.1, a process for each core: 35236 answers a second, p50 196.049 ms, p99 247.326 ms, 27.800 ms of CPU for 1,000 answers, 29044 kB
-Rival: node, v22.24.0: 36310 answers a second, p50 173.097 ms, p99 1016.371 ms, 26.600 ms of CPU for 1,000 answers, 152524 kB
-Rival: go, go1.27.5 linux/amd64: 35486 answers a second, p50 203.555 ms, p99 228.944 ms, 28.000 ms of CPU for 1,000 answers, 294124 kB
-Rival: python3, Python 3.13.18: 7635 answers a second, p50 0.442 ms, p99 3328.567 ms, 134.200 ms of CPU for 1,000 answers, 24044 kB
-Rival: Lyn loses to node in p50
+10000 clients, the middle one of 5 rounds of 50000 answers
+lyn 0.4.1: 66401 answers a second, p50 86.697 ms, p99 98.198 ms, 12.400 ms of CPU for 1,000 answers, 12336 kB
+lyn 0.4.1, a process for each core: 61425 answers a second, p50 97.615 ms, p99 108.213 ms, 13.800 ms of CPU for 1,000 answers, 29316 kB
+Rival: node, v22.24.0: 42301 answers a second, p50 141.380 ms, p99 231.542 ms, 22.800 ms of CPU for 1,000 answers, 159444 kB
+Rival: go, go1.27.5 linux/amd64: 54112 answers a second, p50 127.032 ms, p99 151.369 ms, 18.200 ms of CPU for 1,000 answers, 289524 kB
+Rival: python3, Python 3.13.18: 8034 answers a second, p50 0.396 ms, p99 3205.430 ms, 129.600 ms of CPU for 1,000 answers, 23528 kB
 Rival: Lyn loses to python3 in p50
+```
+
+`lyn tests/dogfood/web_speed.lyn 1 9 60000`. With one client nearly all the time is of the system, and who answers more changes from one run to the next:
+
+```text
+1 clients, the middle one of 9 rounds of 60000 answers
+lyn 0.4.1: 26431 answers a second, p50 0.034 ms, p99 0.063 ms, 20.500 ms of CPU for 1,000 answers, 10460 kB
+lyn 0.4.1, a process for each core: 26258 answers a second, p50 0.034 ms, p99 0.064 ms, 20.833 ms of CPU for 1,000 answers, 26088 kB
+Rival: node, v22.24.0: 25850 answers a second, p50 0.036 ms, p99 0.070 ms, 26.000 ms of CPU for 1,000 answers, 61556 kB
+Rival: go, go1.27.5 linux/amd64: 26737 answers a second, p50 0.035 ms, p99 0.091 ms, 29.166 ms of CPU for 1,000 answers, 13920 kB
+Rival: python3, Python 3.13.18: 13020 answers a second, p50 0.072 ms, p99 0.108 ms, 59.000 ms of CPU for 1,000 answers, 18324 kB
+Rival: Lyn loses to go in answers a second
 ```
 
 - Go uses all the cores, and Lyn and node one. The clients are on one core, and the faster a server is the more they are what is measured.
@@ -254,7 +258,7 @@ One that asked nothing, or that has its answer and did not ask again, has no tas
 ```text
 10 connections: 2656 kB, its own 484, before them 236, the most 5188
 1000 connections: 2824 kB, its own 652, before them 252, the most 11224
-10000 connections: 2920 kB, its own 748, before them 244, the most 11224
+10000 connections: 3220 kB, its own 724, before them 260, the most 11936
 ```
 
 - The first number is all that the server has in memory (`VmRSS`). Its own (`RssAnon`) is without the pages of its file, that the system may take away at any time. The most is while all of them asked at once.
@@ -306,7 +310,7 @@ ready: serve.run_cores(s,0,begin) answers until it ends
 `lyn tests/dogfood/cores_speed.lyn 5`, with answers that take 0.4 ms of work:
 
 ```text
-2 cores: one process 2342 answers a second, one for each core 4113
+2 cores: one process 2439 answers a second, one for each core 4324
 ```
 
 10,000 connections that ask nothing, in two processes of `--aot`: 4,902 in one and 5,118 in the other, and 1.5 MB of their own in all three.

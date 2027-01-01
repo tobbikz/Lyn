@@ -41,7 +41,7 @@ LYN  REFUSED: that is none of the programs
 `lyn examples/api.lyn notes.db 8080` is the server, and [SERVE.md](SERVE.md) has how to ask it. Its page shows titles that clients wrote. This is what `lyn --check` says when the title goes in without `verify.html_text`:
 
 ```text
-lyn: E340: `html` takes HTML, and here it gets what `ffi_str` brings from outside in net.letters at std/net.lyn:293: a function that looks at it first, and whose head says >V[S,html], can let it in (in fn api.page) at api.lyn:88
+lyn: E340: `html` takes HTML, and here it gets what `ffi_str` brings from outside in net.letters at std/net.lyn:316: a function that looks at it first, and whose head says >V[S,html], can let it in (in fn api.page) at api.lyn:88
 ```
 
 ## Data
