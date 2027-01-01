@@ -96,13 +96,13 @@ f/once(port:I,path:S)>S/io,net{
     Err(e)>{^e}
   }
 }
-/// who answers, asking 20 clients at once: a text with each process once
-f/who(port:I)>L[S]/io,net{
+/// who answers, asking 20 clients at once: a text with each process once. The system chooses who, and one of the n can have no luck in 100 times: then it goes on asking
+f/who(port:I,n:I)>L[S]/io,net{
   out:=[]
-  %_r~range(0,5){#task.each(range(0,20),20,|_i|once(port,"/")){
+  %r~range(0,200){?r<5 or len(out)<n{#task.each(range(0,20),20,|_i|once(port,"/")){
     Ok(xs)>{%x~xs{?str_contains(str_join(push(out,"")," "),str_concat(x," "))==false{out=push(out,x)}}}
     Err(e)>{print(e)}
-  }}
+  }}}
   ^out
 }
 f/count(page:S,name:S)>I{
@@ -115,6 +115,15 @@ f/has(xs:L[S],x:S)>B{
   ^false
 }
 
+// each process counts an answer when it has left, and another one can be asked before that: a second for it > what it says
+f/counted(port:I,n:I)>S/io,net{
+  m:=once(port,"/metrics")
+  %_i~range(0,100){?count(m,"lyn_http_answers_total")<n{
+    sleep_ms(10)
+    m=once(port,"/metrics")
+  }}
+  ^m
+}
 f/main()>U/io,fs,net,ffi{
   a:=args()
   ?len(a)==3 and get(a,0)=="server"{
@@ -126,7 +135,9 @@ f/main()>U/io,fs,net,ffi{
   o:=begin(3,"routes")
   port:=get(o,2)
   first:=str_int(get(o,0))
-  seen:=who(port)
+  n:=1
+  ?more{n=3}
+  seen:=who(port,n)
   bad:=0
   ?more{bad=ok(len(seen)==3 and has(seen,first)==false,str_concat("who answers: ",str_join(seen," ")))}
   // 100 clients that stay: each one is with the same process
@@ -134,8 +145,8 @@ f/main()>U/io,fs,net,ffi{
   %_i~range(0,100){#net.dial("127.0.0.1",port,5000){Ok(fd)>{hs=push(hs,net.reader(fd,5000))} Err(e)>{print(e)}}}
   them:=list_map(hs,|h|ask(h,"/"))
   %_k~range(0,3){%i~range(0,len(hs)){?ask(get(hs,i),"/")!=get(them,i){bad=bad+1}}}
-  m:=once(port,"/metrics")
-  bad=bad+ok(count(m,"lyn_http_answers_total")==500,str_concat("all the answers are counted: ",str_int(count(m,"lyn_http_answers_total"))))
+  m:=counted(port,500)
+  bad=bad+ok(count(m,"lyn_http_answers_total")>=500,str_concat("all the answers are counted: ",str_int(count(m,"lyn_http_answers_total"))))
   bad=bad+ok(count(m,"lyn_http_connections")==101,str_concat("and the connections: ",str_int(count(m,"lyn_http_connections"))))
   _t:=told("several processes",bad)
 
@@ -143,13 +154,13 @@ f/main()>U/io,fs,net,ffi{
   ?more{
     %_i~range(0,2){bad=bad+ok(once(port,"/die")=="","one that dies answers nothing")}
     sleep_ms(800)
-    now:=who(port)
+    now:=who(port,3)
     bad=bad+ok(len(now)==3,str_concat("there are three again: ",str_join(now," ")))
     alive:=0
     %x~seen{?has(now,x){alive=alive+1}}
     bad=bad+ok(alive==1 or alive==2,"the others went on")
     // what the one that died had counted is counted
-    bad=bad+ok(count(once(port,"/metrics"),"lyn_http_answers_total")>=601,"it goes on counting")
+    bad=bad+ok(count(counted(port,601),"lyn_http_answers_total")>=601,"it goes on counting")
   }
   %h~hs{
     _a:=net.close(ffi_get(h,0,8))
@@ -162,7 +173,7 @@ f/main()>U/io,fs,net,ffi{
   ?more{%how~["route","TERM","KILL"]{
     o=begin(2,"routes")
     port=get(o,2)
-    pids:=who(port)
+    pids:=who(port,2)
     #task.all([||once(port,"/slow"),||{
       sleep_ms(200)
       ?how=="route"{^once(port,"/stop")}

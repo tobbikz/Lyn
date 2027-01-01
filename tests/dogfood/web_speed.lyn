@@ -13,21 +13,34 @@ i/task
 /// most memory that it had. Each number is the middle one of the rounds. Where Lyn loses there is a line that says it. A rival that is not in this computer is said too.
 /// The clients are this program, the same for all, on one core. With a server that is faster than they are, what is measured is them: then look at its CPU.
 
-/// > [name, file of its program, its text, the command that says its version, the command that makes it, the command that starts it]. PORT is the port, FILE the program
+/// > [name, file of its program, its text, the command that says its version, the command that makes it, the command that starts it, one more file and its text]. PORT is the port, FILE the program
+/// and DIR the folder where all of them are
 f/rivals()>L{
   ^[
     /// Rival: node, its own module http
     ["node","web.mjs","import http from 'node:http'\nhttp.createServer((q,r)=>{const p=q.url.split('?')[0].split('/')\nif(q.method==='GET'&&p.length===3&&p[1]==='hi'){const b='hello '+decodeURIComponent(p[2])\nr.writeHead(200,{'Content-Type':'text/plain; charset=utf-8','Content-Length':Buffer.byteLength(b)})\nr.end(b)}else{r.writeHead(404)\nr.end()}}).listen(+process.argv[2],'127.0.0.1',4096)\n",
-      ["node","--version"],[],["node","FILE","PORT"]],
+      ["node","--version"],[],["node","FILE","PORT"],[]],
     /// Rival: go, its own package net/http
     ["go","web.go","package main\n\nimport (\n\t\"net/http\"\n\t\"os\"\n)\n\nfunc main() {\n\thttp.HandleFunc(\"GET /hi/{name}\", func(w http.ResponseWriter, q *http.Request) {\n\t\tw.Header().Set(\"Content-Type\", \"text/plain; charset=utf-8\")\n\t\tw.Write([]byte(\"hello \" + q.PathValue(\"name\")))\n\t})\n\tpanic(http.ListenAndServe(\"127.0.0.1:\"+os.Args[1], nil))\n}\n",
-      ["go","version"],["go","build","-o","FILE.out","FILE"],["FILE.out","PORT"]],
+      ["go","version"],["go","build","-o","FILE.out","FILE"],["FILE.out","PORT"],[]],
+    /// Rival: nginx, that answers it itself, with nothing behind. It is what its settings say, and no program
+    ["nginx","nginx.conf","daemon off;\nworker_processes auto;\nerror_log /dev/null crit;\npid DIR/nginx.pid;\nevents { worker_connections 10400; }\nhttp {\n  access_log off;\n  keepalive_requests 1000000000;\n  default_type \"text/plain; charset=utf-8\";\n  client_body_temp_path DIR/t1; proxy_temp_path DIR/t2; fastcgi_temp_path DIR/t3; uwsgi_temp_path DIR/t4; scgi_temp_path DIR/t5;\n  server {\n    listen 127.0.0.1:PORT backlog=4096;\n    location ~ \"^/hi/([^/]+)$\" { return 200 \"hello $1\"; }\n    location / { return 404; }\n  }\n}\n",
+      ["sh","-c","nginx -v 2>&1"],[],["nginx","-c","FILE"],[]],
+    /// Rival: hyper of Rust, without routes. It and axum are brought by cargo when this runs, so there has to be internet the first time
+    ["hyper 1.13.1","hyper/main.rs","use bytes::Bytes;\nuse http_body_util::Full;\nuse hyper::{header, service::service_fn, Request, Response, StatusCode};\nuse std::convert::Infallible;\nasync fn hi(q: Request<hyper::body::Incoming>) -> Result<Response<Full<Bytes>>, Infallible> {\n    let (code, body) = match q.uri().path().strip_prefix(\"/hi/\") {\n        Some(n) if q.method() == \"GET\" && !n.contains('/') => (StatusCode::OK, format!(\"hello {n}\")),\n        _ => (StatusCode::NOT_FOUND, String::new()),\n    };\n    Ok(Response::builder().status(code).header(header::CONTENT_TYPE, \"text/plain; charset=utf-8\").body(Full::new(Bytes::from(body))).unwrap())\n}\n#[tokio::main]\nasync fn main() {\n    let port = std::env::args().nth(1).unwrap();\n    let l = tokio::net::TcpListener::bind(format!(\"127.0.0.1:{port}\")).await.unwrap();\n    loop {\n        let (s, _) = l.accept().await.unwrap();\n        let _ = s.set_nodelay(true);\n        tokio::spawn(async move {\n            let _ = hyper::server::conn::http1::Builder::new().serve_connection(hyper_util::rt::TokioIo::new(s), service_fn(hi)).await;\n        });\n    }\n}\n",
+      ["rustc","--version"],["cargo","build","--release","--manifest-path","DIR/hyper/Cargo.toml"],["DIR/hyper/target/release/web","PORT"],
+      ["hyper/Cargo.toml","[package]\nname=\"web\"\nversion=\"0.1.0\"\nedition=\"2021\"\n[[bin]]\nname=\"web\"\npath=\"main.rs\"\n[dependencies]\nhyper={version=\"=1.13.1\",features=[\"http1\",\"server\"]}\nhyper-util={version=\"0.1\",features=[\"tokio\"]}\nhttp-body-util=\"0.1\"\nbytes=\"1\"\ntokio={version=\"=1.55.1\",features=[\"full\"]}\n[profile.release]\nopt-level=3\nlto=\"fat\"\ncodegen-units=1\npanic=\"abort\"\n"]],
+    /// Rival: axum of Rust, that is hyper with routes
+    ["axum 0.8.9","axum/main.rs","use axum::{extract::Path, routing::get, serve::ListenerExt, Router};\n#[tokio::main]\nasync fn main() {\n    let port = std::env::args().nth(1).unwrap();\n    let app = Router::new().route(\"/hi/{name}\", get(|Path(n): Path<String>| async move { format!(\"hello {n}\") }));\n    let l = tokio::net::TcpListener::bind(format!(\"127.0.0.1:{port}\")).await.unwrap();\n    axum::serve(l.tap_io(|s| { let _ = s.set_nodelay(true); }), app).await.unwrap();\n}\n",
+      ["rustc","--version"],["cargo","build","--release","--manifest-path","DIR/axum/Cargo.toml"],["DIR/axum/target/release/web","PORT"],
+      ["axum/Cargo.toml","[package]\nname=\"web\"\nversion=\"0.1.0\"\nedition=\"2021\"\n[[bin]]\nname=\"web\"\npath=\"main.rs\"\n[dependencies]\naxum=\"=0.8.9\"\ntokio={version=\"=1.55.1\",features=[\"full\"]}\n[profile.release]\nopt-level=3\nlto=\"fat\"\ncodegen-units=1\npanic=\"abort\"\n"]],
     /// Rival: python3, its own module http.server
     ["python3","web.py","import sys\nfrom http.server import ThreadingHTTPServer, BaseHTTPRequestHandler\nfrom urllib.parse import unquote\nclass H(BaseHTTPRequestHandler):\n    protocol_version='HTTP/1.1'\n    disable_nagle_algorithm=True\n    wbufsize=-1\n    def do_GET(self):\n        p=self.path.split('?')[0].split('/')\n        ok=len(p)==3 and p[1]=='hi'\n        b=('hello '+unquote(p[2]) if ok else '').encode()\n        self.send_response(200 if ok else 404)\n        self.send_header('Content-Type','text/plain; charset=utf-8')\n        self.send_header('Content-Length',str(len(b)))\n        self.end_headers()\n        self.wfile.write(b)\n    def log_message(self,*a): pass\nclass S(ThreadingHTTPServer):\n    request_queue_size=4096\n    daemon_threads=True\nS(('127.0.0.1',int(sys.argv[1])),H).serve_forever()\n",
-      ["python3","--version"],[],["python3","FILE","PORT"]]
+      ["python3","--version"],[],["python3","FILE","PORT"],[]]
   ]
 }
-f/told(cmd:L[S],file:S,port:I)>L[S]{^list_map(cmd,|x|str_replace(str_replace(x,"FILE",file),"PORT",str_int(port)))}
+f/filled(x:S,dir:S,file:S,port:I)>S{^str_replace(str_replace(str_replace(x,"FILE",file),"PORT",str_int(port)),"DIR",dir)}
+f/told(cmd:L[S],dir:S,file:S,port:I)>L[S]{^list_map(cmd,|x|filled(x,dir,file,port))}
 f/now(m:I)>I/io,ffi{
   _a:=ffi_int(ffi_sym(0,"clock_gettime"),[1,m])
   ^ffi_get(m,0,8)*1000000000+ffi_get(m,8,8)
@@ -129,7 +142,7 @@ f/three(n:I,by:I)>S{^str_join([str_int(n/by),".",str_slice(str_int(1000+n/(by/10
 f/version(cmd:L[S])>S/io{
   r:=proc.run(cmd,sys.environment(),"",20000)
   ?get(r,0)!="0"{^""}
-  ^str_replace(str_trim(get(str_split(get(r,1),"\n"),0)),"go version ","")
+  ^str_replace(str_replace(str_trim(get(str_split(get(r,1),"\n"),0)),"go version ",""),"nginx version: ","")
 }
 f/me()>L[S]/io{
   x:=sys.full("/proc/self/exe")
@@ -138,27 +151,29 @@ f/me()>L[S]/io{
 }
 /// the servers that there are here: [name, its command, its file]. > those, and a line for each one that is not
 f/all(dir:S,rivals:L)>L/io,fs{
-  there:=push([],one("Lyn",both(me(),["serve","PORT"]),""))
-  there=push(there,one("Lyn, a process for each core",both(me(),["cores","PORT"]),""))
+  there:=push([],one("Lyn",both(me(),["serve","PORT"]),"",""))
+  there=push(there,one("Lyn, a process for each core",both(me(),["cores","PORT"]),"",""))
   %x~rivals{
     file:=sys.join(dir,get(x,1))
     env:=push(sys.environment(),str_concat("GOCACHE=",sys.join(dir,"cache")))
     ?version(get(x,3))==""{print(str_concat(get(x,0),": it is not in this computer"))}:{
+      _d:=sys.mkdirs(str_slice(file,0,str_len(file)-str_len(sys.base(file))-1))
       write_file(file,get(x,2))
+      ?len(get(x,6))>0{write_file(sys.join(dir,get(get(x,6),0)),get(get(x,6),1))}
       made:=true
       ?len(get(x,4))>0{
-        r:=proc.run(told(get(x,4),file,0),env,"",300000)
+        r:=proc.run(told(get(x,4),dir,file,0),env,"",300000)
         ?get(r,0)!="0"{
           made=false
           print(str_join([get(x,0),": it was not made: ",get(r,1)],""))
         }
       }
-      ?made{there=push(there,one(get(x,0),get(x,5),file))}
+      ?made{there=push(there,one(get(x,0),get(x,5),file,get(x,2)))}
     }
   }
   ^there
 }
-f/one(name:S,cmd:L[S],file:S)>L{^[name,cmd,file]}
+f/one(name:S,cmd:L[S],file:S,text:S)>L{^[name,cmd,file,text]}
 f/both(a:L[S],b:L[S])>L[S]{
   out:=a
   %x~b{out=push(out,x)}
@@ -176,7 +191,9 @@ f/compare(clients:I,rounds:I,answers:I,rivals:L)>B/io,fs,net{
       x:=get(there,k)
       p:=or_else(free_port(),0)
       row:=get(got,k)
-      #round(told(get(x,1),get(x,2),p),p,clients,answers){Ok(v)>{row=push(row,v)} Err(e)>{print(str_join([get(x,0),": ",e],""))}}
+      /// what it reads when it begins can have the port in it
+      ?str_contains(get(x,3),"PORT"){write_file(get(x,2),filled(get(x,3),dir,"",p))}
+      #round(told(get(x,1),dir,get(x,2),p),p,clients,answers){Ok(v)>{row=push(row,v)} Err(e)>{print(str_join([get(x,0),": ",e],""))}}
       now=push(now,row)
     }
     got=now
@@ -230,7 +247,7 @@ f/main()>U/io,fs,net{
   ?len(a)==0{
     /// what a check needs: that it runs
     p:=or_else(free_port(),0)
-    #round(told(both(me(),["serve","PORT"]),"",p),p,5,200){Ok(v)>{?len(v)==5{print("ok")}} Err(e)>{print(e)}}
+    #round(told(both(me(),["serve","PORT"]),"","",p),p,5,200){Ok(v)>{?len(v)==5{print("ok")}} Err(e)>{print(e)}}
     exit(0)
   }
   rounds:=5
