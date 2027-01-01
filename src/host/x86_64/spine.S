@@ -6941,6 +6941,7 @@ sp_tab:
 	.quad	n_keep_get, h_keep_get
 	.quad	n_keep_free, h_keep_free
 	.quad	n_gc_times, h_gc_times
+	.quad	n_mem_rest, h_mem_rest
 	/* boundary / foreign (F-HF-25) */
 	.quad	n_foreign, h_nomark
 	.quad	n_is_foreign, h_nomark
@@ -10593,6 +10594,7 @@ n_sandbox_leave: .string "sandbox_leave"
 	/* now_ms */
 n_now_ms: .string "now_ms"
 n_gc_times: .string "gc_times"
+n_mem_rest: .string "mem_rest"
 	/* reputation */
 n_rep_record: .string "rep_record"
 n_rep_has: .string "rep_has"

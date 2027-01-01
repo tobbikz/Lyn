@@ -5,7 +5,7 @@ i/log
 i/net
 i/task
 
-/// A server of HTTP/1.1 (docs/SERVE.md). Each connection is a task of std/task.lyn, so thousands of them are one process.
+/// A server of HTTP/1.1 (docs/SERVE.md). A connection with a question is a task of std/task.lyn, and one that asks nothing is 4 bytes: thousands of them are one process.
 ///   s:=serve.open(8080)?                         this computer only. serve.open_on("0.0.0.0",8080) is for the others
 ///   n:=serve.run(s,[
 ///     serve.on("GET","/",|q|serve.text(200,"hello")),
@@ -24,18 +24,21 @@ f/ci(n:S,a:L)>I/io,ffi{^ffi_int(ffi_sym(0,n),a)}
 f/g(p:I,o:I)>I/io{^ffi_get(p,o,8)}
 f/p(p:I,o:I,v:I)>I/io{^ffi_put(p,o,8,v)}
 
-/// ---- a server: 0 what listens  8 1 it has to stop  16 how many connections  24 how many answers  32 40 a pipe that wakes who accepts  48 for each file, what its
-/// connection does: 0 there is none, 1 it waits for a question, 2 it has one  56 room for so many  64 the second of the date that is kept  72 its text  80 the limits:
+/// ---- a server: 0 what listens  8 1 it has to stop  16 how many connections  24 how many answers  32 40 a pipe that wakes who accepts  48 for each file, 4 bytes, what its
+/// connection does: 0 there is none, 1 its task waits for a question, 2 it has one, 4 and more it sleeps since then (tick)  56 room for so many  64 the second of the date that is kept  72 its text  80 the limits:
 /// 80 body  88 head  96 idle  104 whole  112 most  120 stop
 /// 128 where the lines of watch go, -1 nowhere  136 how many answers with each status, 600 numbers  144 how many took 1 5 10 50 100 500 1000 5000 ms or more  152 all their ms
 /// 160 all the bytes of their bodies
+/// 168 the epoll of those that sleep, -1 there is none  176 how many tasks wait for a question  184 how many sleep  192 when to look who slept too long  200 the limit
+/// of idle that this was worked out with  208 memory for what epoll says  216 224 how many answers and connections there were when memory went back
+/// 232 1 more of those that sleep have something than wake takes at once
 
 /// waits on this computer only. Port 0: any free one, see port
 .f/open(port:I)>Result[I,S]/io,net{^made(net.listen(port)?)}
 /// for whoever gets to this address: "0.0.0.0" is all that this computer has
 .f/open_on(addr:S,port:I)>Result[I,S]/io,net{^made(net.listen_on(addr,port)?)}
 f/made(l:I)>Result[I,S]/io{
-  s:=ffi_mem(168)
+  s:=ffi_mem(240)
   t:=ffi_mem(8)
   ?ci("pipe",[t])!=0{
     _a:=net.close(l)
@@ -43,12 +46,13 @@ f/made(l:I)>Result[I,S]/io{
   }
   _a:=mem_ints(s,0,l,0,0,0,ffi_get(t,0,4),ffi_get(t,4,4))
   _a=ffi_free(t)
-  _a=mem_ints(s,48,ffi_mem(8192),1024,0,ffi_mem(32))
-  _a=wipe(g(s,48),8192)
+  _a=mem_ints(s,48,ffi_mem(512),128,0,ffi_mem(32))
+  _a=wipe(g(s,48),512)
   _a=mem_ints(s,80,1048576,65536,15000,30000,10000,10000)
   _a=mem_ints(s,128,0-1,ffi_mem(4800),ffi_mem(72),0,0)
   _a=wipe(g(s,136),4800)
   _a=wipe(g(s,144),72)
+  _a=mem_ints(s,168,ci("epoll_create1",[524288]),0,0,0,0,ffi_mem(16*12),0,0,0)
   ^Ok(s)
 }
 f/wipe(m:I,n:I)>I/io{^c("memset",[m,0,n])}
@@ -272,8 +276,8 @@ f/way(ps:L[S])>S{^str_concat("/",str_join(ps,"/"))}
   a:=ffi_get(t,0,4)
   b:=ffi_get(t,4,4)
   /// a server that does not listen, only for its limits
-  s:=ffi_mem(168)
-  _a:=wipe(s,168)
+  s:=ffi_mem(240)
+  _a:=wipe(s,240)
   _a=p(s,104,5000)
   out:=ffi_mem(24)
   _a=mem_ints(out,0,s,a,0)
@@ -282,19 +286,19 @@ f/way(ps:L[S])>S{^str_concat("/",str_join(ps,"/"))}
     _v:=f(out)
     _b:=ci("shutdown",[a,1])
     ^0
-  },||{
-    h:=net.reader(b,5000)
-    n:=0
-    ls:=[]
-    @n<most and net.need(h,1){
-      l:=net.line(h)
-      ls=push(ls,str_concat(l,"\n"))
-      ?l==""{n=n+1}
-    }
-    /// no more: the next event is false
-    _c:=p(s,8,1)
-    _c=net.free(h)
-    ^str_join(ls,"")
+    },||{
+      h:=net.reader(b,5000)
+      n:=0
+      ls:=[]
+      @n<most and net.need(h,1){
+        l:=net.line(h)
+        ls=push(ls,str_concat(l,"\n"))
+        ?l==""{n=n+1}
+      }
+      /// no more: the next event is false
+      _c:=p(s,8,1)
+      _c=net.free(h)
+      ^str_join(ls,"")
   }])
   %x~[a,b]{_a=net.close(x)}
   %x~[t,s,out]{_a=ffi_free(x)}
@@ -515,12 +519,7 @@ f/send(s:I,fd:I,method:S,r:Reply,keep:B)>B/io{
   ?str_len(r.body)>65536{^say(s,fd,str_join(out,"")) and say(s,fd,r.body)}
   ^say(s,fd,str_join(push(out,r.body),""))
 }
-f/say(s:I,fd:I,x:S)>B/io{
-  m:=c("strdup",[x])
-  ok:=net.send_in(fd,m,str_len(x),g(s,104))
-  _a:=ffi_free(m)
-  ^ok
-}
+f/say(s:I,fd:I,x:S)>B/io{^net.say_in(fd,x,g(s,104))}
 
 /// ---- what is known of it (docs/WATCH.md)
 
@@ -584,29 +583,127 @@ f/noted(s:I,q:Asked,way:S,r:Reply,ms:I)>I/io{
 f/mark(s:I,fd:I,v:I)>I/io{
   room:=g(s,56)
   ?fd>=room{
-    m:=ffi_mem((fd+1)*16)
-    _a:=wipe(m,(fd+1)*16)
-    _a=c("memcpy",[m,g(s,48),room*8])
-    _a=ffi_free(g(s,48))
+    m:=c("realloc",[g(s,48),(fd+1)*8])
+    ?m==0{
+      _a:=tell("serve: there is no memory for one more connection")
+      exit(1)
+    }
+    _a:=wipe(m+room*4,((fd+1)*2-room)*4)
     _a=mem_ints(s,48,m,(fd+1)*2)
   }
-  ^p(g(s,48),fd*8,v)
+  ^ffi_put(g(s,48),fd*4,4,v)
 }
-f/talk(s:I,fd:I,on:L)>I/io{
-  t:=ffi_mem(8)
-  _a:=ffi_put(t,0,4,1)
-  _a=ci("setsockopt",[fd,6,1,t,4])
-  _a=ffi_free(t)
+f/marked(s:I,fd:I)>I/io{^ffi_get(g(s,48),fd*4,4)}
+
+/// ---- those that ask nothing: no task, no stack and no reader. The epoll of the system has them, and here there are 4 bytes of each one: since when. When something
+/// comes a task begins, and with its answer it ends. So that who asks all the time does not pay for that, up to 112 tasks wait for the next question themselves, for a second
+
+/// 16 ms each, and it begins again after half a year: only how long ago counts
+f/tick()>I/io{
+  t:=now_ms()/16
+  ^t-t/1073741824*1073741824
+}
+f/slept(since:I)>I/io{
+  t:=tick()+4-since
+  ?t<0{t=t+1073741824}
+  ^t*16
+}
+/// may it sleep? Not where there is no epoll, and not when the server ends
+f/may_sleep(s:I)>B/io{^g(s,168)>=0 and g(s,8)==0}
+/// false: the system does not take it
+f/sleep(s:I,fd:I,since:I)>B/io{
+  e:=ffi_mem(12)
+  /// something came, or the other side ended; it says it once
+  _a:=ffi_put(e,0,4,1073750017)
+  _a=ffi_put(e,4,8,fd)
+  ok:=ci("epoll_ctl",[g(s,168),3,fd,e])==0 or ci("epoll_ctl",[g(s,168),1,fd,e])==0
+  _a=ffi_free(e)
+  ?ok{
+    ?since<0{since=since+1073741824}
+    _a=mark(s,fd,since+4)
+    _a=p(s,184,g(s,184)+1)
+    /// while nobody sleeps, who accepts does not look here (next): the first one wakes it
+    ?g(s,184)==1{_b:=net.say(g(s,40),"z")}
+  }
+  ^ok
+}
+/// it does not sleep any more
+f/up(s:I,fd:I)>I/io{
+  _a:=mark(s,fd,2)
+  ^p(s,184,g(s,184)-1)
+}
+f/drop(s:I,fd:I)>I/io{
+  _a:=mark(s,fd,0)
+  _a=net.close(fd)
+  ^p(s,16,g(s,16)-1)
+}
+/// a task for each one that has something, at most 16 at once: they answer before the next ones begin > how many
+f/wake(s:I,all:I,on:L)>I/io{
+  m:=g(s,208)
+  n:=ci("epoll_wait",[g(s,168),m,16,0])
+  many:=0
+  ?n==16{many=1}
+  _b:=p(s,232,many)
+  %i~range(0,n){
+    fd:=ffi_get(m,i*12+4,8)
+    ?marked(s,fd)>3{
+      _a:=up(s,fd)
+      _a=task.go(all,||talk(s,fd,on,true))
+    }
+  }
+  ^n
+}
+/// closes those that slept more than the limit, or all of them
+f/tired(s:I,all:B)>I/io{
+  most:=g(s,96)
+  oldest:=0
+  ?g(s,184)>0{%fd~range(0,g(s,56)){
+    v:=marked(s,fd)
+    ?v>3{
+      t:=slept(v)
+      ?all or t>=most{
+        _a:=up(s,fd)
+        _a=ci("epoll_ctl",[g(s,168),2,fd,g(s,208)])
+        _a=drop(s,fd)
+      }:{?t>oldest{oldest=t}}
+    }
+  }}
+  left:=most-oldest
+  ?left<250{left=250}
+  ^mem_ints(s,192,now_ms()+left,most)
+}
+
+/// answers what comes. asked: there is something already, or the other side closed. It ends when the connection does, or when it goes to sleep
+f/talk(s:I,fd:I,on:L,asked:B)>I/io{
   h:=net.reader(fd,g(s,96))
   go:=true
   rude:=false
   @go==true{
-    _a=mark(s,fd,1)
-    _a=net.within(h,0)
-    _a=net.patience(h,g(s,96))
+    ?net.have(h)==0 and asked==false{
+      /// here it waits for the next one
+      ms:=g(s,96)
+      sleeps:=g(s,168)>=0
+      ?sleeps{
+        /// and nobody goes before those that wait for their turn
+        ?g(s,176)>=112 or g(s,232)==1{ms=0}:{?ms>1000{ms=1000}}
+      }
+      ?ms>0{
+        _a:=p(s,176,g(s,176)+1)
+        _a=ffi_put(g(s,48),fd*4,4,1)
+        _a=net.within(h,0)
+        _a=net.patience(h,ms)
+        ?g(s,8)==0{_b:=net.need(h,1)}
+        _a=p(s,176,g(s,176)-1)
+      }
+      ?sleeps and net.have(h)==0{?g(s,8)==0 and (ms==0 or net.gone(h)==2 and ms<g(s,96)){?sleep(s,fd,tick()-ms/16){
+        _a:=net.free(h)
+        ^0
+      }}}
+    }
     go=false
-    ?net.have(h)>0 or g(s,8)==0{?net.need(h,1){
-      _a=mark(s,fd,2)
+    ?net.have(h)>0 or g(s,8)==0 or asked{?net.need(h,1){
+      asked=false
+      _a:=ffi_put(g(s,48),fd*4,4,2)
       _a=net.within(h,g(s,104))
       #ask(s,h,fd){
         Ok(x)>{
@@ -628,29 +725,63 @@ f/talk(s:I,fd:I,on:L)>I/io{
   }
   /// what it still sends would make the system throw away our last words, so it is read for a while (9.6)
   ?rude==true{
-    _a=ci("shutdown",[fd,1])
+    _a:=ci("shutdown",[fd,1])
     m:=ffi_mem(4096)
     end:=now_ms()+1000
     @now_ms()<end and net.ready(fd,1,end-now_ms()){?ci("read",[fd,m,4096])<=0{end=0}}
     _a=ffi_free(m)
   }
-  _a=net.free(h)
-  _a=mark(s,fd,0)
-  _a=net.close(fd)
-  ^p(s,16,g(s,16)-1)
+  _a:=net.free(h)
+  ^drop(s,fd)
 }
-/// waits for somebody new, for stop, or for the system to say that this is the end (sig)
-f/next(s:I,sig:I)>I/io{
-  t:=ffi_mem(24)
-  _a:=mem_ints(t,0,g(s,0)+4294967296,g(s,32)+4294967296,sig+4294967296)
-  ?sig<0{_a=ffi_put(t,16,4,0-1)}
-  k:=task.wait(t,3,0-1)
-  ?k<0 or ffi_get(t,14,2)!=0 or ffi_get(t,22,2)!=0{_a=stop(s)}
-  got:=k>0 and ffi_get(t,6,2)!=0
+/// somebody new: small answers leave at once. When few wait it begins as a task, as its question is about to come
+f/meet(s:I,all:I,on:L,fd:I)>I/io{
+  _a:=p(s,16,g(s,16)+1)
+  t:=ffi_mem(8)
+  _a=ffi_put(t,0,4,1)
+  _a=ci("setsockopt",[fd,6,1,t,4])
   _a=ffi_free(t)
-  ?got==false or g(s,8)==1{^0-1}
-  /// 526336: it does not wait when that one is gone, and it is closed in the programs that we start
-  ^ci("accept4",[g(s,0),0,0,526336])
+  ?g(s,176)>=112 and may_sleep(s){?sleep(s,fd,tick()){^0}}
+  _a=mark(s,fd,2)
+  ^task.go(all,||talk(s,fd,on,false))
+}
+/// waits for somebody new, for one that sleeps, for stop, or for the system to say that this is the end (sig)
+f/next(s:I,all:I,on:L,sig:I)>I/io{
+  t:=ffi_mem(32)
+  _a:=mem_ints(t,0,g(s,0)+4294967296,g(s,32)+4294967296,sig+4294967296,g(s,168)+4294967296)
+  ?sig<0{_a=ffi_put(t,16,4,0-1)}
+  /// to ask an epoll takes longer than to ask a connection
+  ?g(s,184)==0{_a=ffi_put(t,24,4,0-1)}
+  ms:=0-1
+  ?g(s,16)>0{
+    ms=1000
+    ?g(s,96)<ms{ms=g(s,96)}
+  }
+  full:=g(s,16)>=g(s,112)
+  ?full{
+    _a=ffi_put(t,0,4,0-1)
+    ms=2
+  }
+  k:=task.wait(t,4,ms)
+  ?k<0 or ffi_get(t,22,2)!=0{_a=stop(s)}
+  came:=k>0 and full==false and ffi_get(t,6,2)!=0
+  woke:=k>0 and ffi_get(t,30,2)!=0
+  ?ffi_get(t,14,2)!=0 and g(s,8)==0{_b:=c("read",[g(s,32),t,8])}
+  _a=ffi_free(t)
+  ?g(s,8)==1{^0}
+  ?woke{_a=wake(s,all,on)}
+  /// a second in which nothing came: what the busy ones needed goes back to the system, once
+  ?k==0 and full==false and (g(s,176)==0 or g(s,168)<0){?g(s,24)!=g(s,216) or g(s,16)!=g(s,224){
+    _a=mem_ints(s,216,g(s,24),g(s,16))
+    _a=mem_rest()
+  }}
+  ?g(s,184)>0 and (now_ms()>=g(s,192) or g(s,96)!=g(s,200)){_a=tired(s,false)}
+  ?came{
+    /// 526336: it does not wait when that one is gone, and it is closed in the programs that we start
+    fd:=ci("accept4",[g(s,0),0,0,526336])
+    ?fd<0{sleep_ms(1)}:{_a=meet(s,all,on,fd)}
+  }
+  ^0
 }
 /// Answers until somebody says stop, or the system does (SIGTERM, SIGINT), and gives how many answers went. The server is over then
 .f/run(s:I,on:L)>I/io,net{
@@ -660,20 +791,18 @@ f/next(s:I,sig:I)>I/io{
   _a=ci("sigprocmask",[0,m,m+128])
   sig:=ci("signalfd4",[0-1,m,8,526336])
   _g:=task.group(|all|{
-    @g(s,8)==0{
-      fd:=next(s,sig)
-      ?fd>=0{
-        _b:=p(s,16,g(s,16)+1)
-        _b=task.go(all,||talk(s,fd,on))
-      }:{?g(s,8)==0{sleep_ms(1)}}
-      @g(s,16)>=g(s,112) and g(s,8)==0{sleep_ms(2)}
-    }
+    @g(s,8)==0{_b:=next(s,all,on,sig)}
     _b:=net.close(g(s,0))
     /// the one that said it is taken, and the next one ends the program at once, as if nobody looked
     ?sig>=0{_b=c("read",[sig,m,128])}
     _b=ci("sigprocmask",[2,m+128,0])
+    /// those that sleep: who asked something gets its answer, and the others are closed
+    ?g(s,168)>=0{
+      @g(s,184)>0 and wake(s,all,on)>0{_b=task.rest()}
+      _b=tired(s,true)
+    }
     /// who waits for a question hears that there is no more to come
-    %fd~range(0,g(s,56)){?g(g(s,48),fd*8)==1{
+    %fd~range(0,g(s,56)){?marked(s,fd)==1{
       _b=ci("shutdown",[fd,0])
       /// in Windows that wakes nobody, but the other side hears this and closes
       ?sig<0{_b=ci("shutdown",[fd,1])}
@@ -684,6 +813,7 @@ f/next(s:I,sig:I)>I/io{
     ^Ok(0)
   })
   ?sig>=0{_a=net.close(sig)}
+  ?g(s,168)>=0{_a=net.close(g(s,168))}
   n:=g(s,24)
   _a=net.close(g(s,32))
   _a=net.close(g(s,40))
@@ -691,6 +821,7 @@ f/next(s:I,sig:I)>I/io{
   _a=ffi_free(g(s,72))
   _a=ffi_free(g(s,136))
   _a=ffi_free(g(s,144))
+  _a=ffi_free(g(s,208))
   _a=ffi_free(m)
   _a=ffi_free(s)
   ^n

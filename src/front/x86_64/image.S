@@ -29,6 +29,8 @@
 	.balign	64
 	.globl	img_at
 img_at:	.skip	8				/* AT when the arena is there, or has to go there */
+	.globl	img_end
+img_end: .skip	8				/* the end of what came from the image: its pages are of the file until somebody writes there (gc.S) */
 	.globl	img_on
 img_on:	.skip	8				/* one is being made: all memory comes from the arena */
 img_brk: .skip	8
@@ -394,6 +396,9 @@ img_take:
 	call	close@PLT
 	movabsq	$AT, %rax
 	movq	%rax, img_at(%rip)
+	addq	8(%rbx), %rax
+	andq	$-4096, %rax
+	movq	%rax, img_end(%rip)
 	movl	$1, %eax
 	jmp	.Lit_ret
 .Lit_room:

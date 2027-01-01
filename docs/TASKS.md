@@ -283,34 +283,35 @@ f/main()>U/io{
 
 `src/host/x86_64/gc.S` marks from the registers, the stack, the data, the malloc heap and the arena. It looks at the stack from where it is now up to `gc_base`. With tasks (`src/host/x86_64/stack.S`):
 
-- Each task has its own stack. The change from one to another saves the registers that a call keeps on the stack that stops, so a task that waits has everything on its stack.
+- Each task has its own stack, at addresses that do not change, though it may be out of its place while it waits ([Stacks](#stacks)). The change from one to another saves the registers that a call keeps on the stack that stops, so a task that waits has everything on its stack.
 - The collector runs inside the task that asked for memory. The others are all waiting, so nothing moves while it marks. It needs no signals and no barriers.
-- It marks from the stack that runs, as today, and from the used part of each stack that waits: from where that one stopped up to its end. `gc_base` becomes the end of the stack that runs.
+- It marks from the stack that runs, as today, and from the used part of each stack that waits: from where that one stopped up to its end. One that is out of its place is memory of `malloc`, and is marked with it. `gc_base` becomes the end of the stack that runs.
 - The stack of a task that ended is not looked at, and the next task takes it.
 - A program without tasks has one stack, and its collector does what it does today.
 
-The price is that each collection reads the used part of every waiting stack. The same work, 3,000,000 lists of four numbers, took 82 ms with no task waiting, 79 ms with 100, and 1002 ms with 10,000.
+The price is that each collection reads the used part of every waiting stack. The same work, 3,000,000 lists of four numbers, took 80 ms with no task waiting, 81 ms with 100, and 278 ms with 10,000.
 
 How long it stops a server, as `lyn tests/dogfood/pauses.lyn 100 1000 10000` prints it. Each answer is a list of 20 records, and the clients are another process:
 
 | Clients at once | Collections | p50 | p99 | Longest | Most memory |
 |---|---|---|---|---|---|
-| 100 | 236 | 0.4 ms | 0.6 ms | 1.1 ms | 11 MB |
-| 1,000 | 119 | 2.3 ms | 2.8 ms | 4.2 ms | 28 MB |
-| 10,000 | 61 | 3.0 ms | 25.7 ms | 25.7 ms | 195 MB |
-| 100, `LYN_GC_STRESS=1` | 2,195 | 0.3 ms | 0.4 ms | 0.7 ms | 9 MB |
-| 1,000, `LYN_GC_STRESS=1` | 1,986 | 0.3 ms | 0.6 ms | 0.7 ms | 13 MB |
+| 100 | 217 | 0.5 ms | 0.6 ms | 0.7 ms | 11 MB |
+| 1,000 | 219 | 0.4 ms | 0.7 ms | 1.7 ms | 12 MB |
+| 10,000 | 223 | 0.4 ms | 1.1 ms | 1.4 ms | 13 MB |
+| 100, `LYN_GC_STRESS=1` | 2,569 | 0.3 ms | 0.4 ms | 0.5 ms | 8 MB |
+| 1,000, `LYN_GC_STRESS=1` | 3,601 | 0.2 ms | 0.4 ms | 1.1 ms | 11 MB |
 
-Each row is 40,000 answers.
+Each row is 40,000 answers. Before a connection without a question stopped being a task (#626), the row of 10,000 was 25.5 ms the longest and 200 MB on the same computer.
 
 ## Stacks
 
-- 1 MB of addresses for each task, and only the pages that it touches use memory. A page that cannot be touched lies below it.
+- There are 256 places for a stack, of 1 MB of addresses each, and only the pages that are touched use memory. A page that cannot be touched lies below each one.
+- Up to 256 tasks, nobody moves. With more, several have the same place, and who is in it changes: what the one that waits uses of its stack goes to memory of `malloc`, without its zeros, and comes back to the same address before it goes on. No task has an address of the stack of another one: a closure takes [values](#memory-that-two-tasks-share) along.
 - A recursion that is too deep ends with `E506`, as in the rest of the program. In one program a function that only calls itself went 23,107 calls deep in a task; the whole program has about eight times that ([Limits](limits/README.md)).
-- 10,000 tasks are 10 GB of addresses and 20,000 of the 65,530 pieces that Linux allows by default in one process.
+- So the number of tasks has no limit of addresses. Before (#626) each one was 1 MB of them, and two of the 65,530 pieces that Linux allows by default in one process.
 - In Windows the change of stack also changes the limits that the system keeps for the thread.
 - The stack of a task stays until its block ends, because `task.value` may ask for what it gave. The one of `task.go` is free when the task ends.
-- The program that made these numbers had 10,000 tasks waiting in 50 MB. Starting a task and ending it took 1.0 microseconds, and a turn from one to another 0.23.
+- A task that waits in `sleep_ms` with nothing else costs some 2 KB, and one that waits for a line of a connection some 4. Starting one and ending it took 0.7 microseconds, and a turn from one to another 0.33 with 100 tasks and 0.89 with 2,000, where each turn moves what two of them have (0.48 before). `lyn tests/dogfood/many_tasks.lyn` checks what 1,000 of them had after each wait.
 
 ## Where a task waits
 
@@ -332,11 +333,11 @@ These do not give a turn, and stop all the tasks while they last: a read or a wr
 
 | Connections | Questions | Time | CPU of the server | CPU for each question | Most memory |
 |---|---|---|---|---|---|
-| 1 | 20,000 | 698 ms | 390 ms | 19.5 µs | 8 MB |
-| 100 | 20,000 | 126 ms | 115 ms | 5.8 µs | 9 MB |
-| 10,000 | 20,000 | 781 ms | 605 ms | 30.3 µs | 138 MB |
+| 1 | 20,000 | 658 ms | 339 ms | 17.0 µs | 5 MB |
+| 100 | 20,000 | 101 ms | 87 ms | 4.4 µs | 10 MB |
+| 10,000 | 20,000 | 599 ms | 459 ms | 23.0 µs | 53 MB |
 
-It is the middle one of five runs. With 10,000 there are two questions for each connection, so opening and closing them is in that number too. With 1 the server sleeps and wakes for each question.
+It is the middle one of five runs. With 10,000 there are two questions for each connection, so opening and closing them is in that number too. With 1 the server sleeps and wakes for each question. A server of HTTP needs less, as there one that asks nothing has no task: 10,000 of them are [less than 1 MB](SERVE.md#many-connections).
 
 What the others cost when they say nothing is what `lyn tests/bench/idle.lyn 0 100 1000 4000` prints: one question and its answer between two tasks of one program.
 

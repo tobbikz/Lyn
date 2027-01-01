@@ -61,6 +61,7 @@ m/know
   ["random_int(low:I,high:I)>I","random rand rng","from low to high, both in. Not for secrets","random_int(4,4)","4"],
   ["random_seed(n:I)>I","random seed","where random_int begins","random_seed(1)","1"],
   ["now_ms()>I","time clock now milliseconds timestamp measure timer","milliseconds of the clock","now_ms()>0","true"],
+  ["mem_rest()>I","memory free release garbage collect gc trim give back","collects, and gives back to the system what nobody has. For a program that did a lot and now waits","mem_rest()>=0","true"],
   ["sleep_ms(ms:I)>I","sleep wait delay pause","waits","r:=sleep_ms(1)\n\"waited\"","waited"],
   ["json_parse(s:S)>Json","json parse decode load deserialize","the value. None when it is no JSON: ask json_ok first","json_parse(\"[1,2]\")","[1, 2]"],
   ["json_read(s:S,T)>Result[T,S]","json read decode typed record struct validate schema field","a value of that type, or what is wrong and where: title: it is not there","json_read(\"[1,2]\",L[I])","Ok([1, 2])"],

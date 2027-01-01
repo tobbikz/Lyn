@@ -10,31 +10,36 @@
  *   stack_room(f) > I    4096 bytes for who decides, the same ones each time. From then on sleep_ms(n) of a program that has tasks is f(n)
  *
  * A stack that waits has on it all that is of its calls: the registers, the rows of who called whom (run_fn_arr and the others) and the names of slow code
- * (env), as they are at the same place for every stack. The collector marks from where it stopped to its end (gc_stacks): nothing else holds its values.
+ * (env), as they are at the same place for every stack.
+ *
+ * There are few places for a stack, SK_REGS, and all that are more take turns in them. Who waits stays where it is until somebody else needs that place: then
+ * what it uses of it goes to memory of malloc without its zeros, that are half of it, and comes back to the same address before it goes on (sk_take). So
+ * 10,000 that wait do not have 10,000 stacks. Nobody has an address of the stack of another one: a closure takes values along, and what tasks share is of malloc.
+ * The collector marks what is in its place from where it stopped to its end (gc_stacks), and what is out of it with the rest of the memory of malloc.
  * It is in assembly because it changes rsp, and nothing written in Lyn can.
  */
 	.section	.note.GNU-stack,"",@progbits
 	.set	SK_ALL, 1<<20			/* 1 MB of addresses; what is touched is memory */
 	.set	SK_LEFT, 128<<10		/* for what the last call calls (stack_low) */
-	.set	SK_ROW, 256			/* the row of a stack is at its end */
-	/* the row */
-	.set	KNEXT, 0			/* of all that live, or of the free ones */
-	.set	KPREV, 8
+	.set	SK_REGS, 256			/* places for a stack: up to so many tasks nobody has to move */
+	/* the row, of malloc */
+	.set	KSAVE, 0			/* what it uses of its stack, when somebody else is in its place. 0 it is there */
+	.set	KREG, 8				/* its place */
 	.set	KRSP, 16			/* where it stopped */
 	.set	KIS, 24				/* 0 it has not begun  1 it waits  2 it runs  3 it ended  4 free */
 	.set	KDEEP, 28			/* how many calls of who made it are kept in KWHO */
-	.set	KF, 32				/* f, and what it gave: 40 each */
-	.set	KGAVE, 72
-	.set	KWHO, 112			/* those calls, the last one first: function and line, 12 each */
+	.set	KF, 32				/* f, until it begins, 40, and there what it gave */
+	.set	KGAVE, 32
+	.set	KWHO, 72			/* those calls, the last one first: function and line, 12 each */
 	.set	KWHOS, 10
-	.set	KMARK, 240			/* it is a row: this is where it is, with its bits the other way */
+	.set	KMARK, 192			/* it is a row: this is where it is, with its bits the other way */
+	.set	SK_ROW, 200
 
 	.bss
 	.balign	16
-	.globl	sk_now, sk_live
+	.globl	sk_now
 sk_now:	.skip	8				/* the row of who runs, 0 the main stack */
-sk_live: .skip	8				/* the first of the rows */
-sk_free: .skip	8
+sk_regs: .skip	24*SK_REGS			/* the places: where each one ends, the row of who is in it, how many are of it */
 sk_n:	.skip	8				/* how many live */
 sk_hub:	.skip	8				/* the main stack, while another runs: where it stopped, and what these were */
 sk_hbase: .skip	8
@@ -167,6 +172,98 @@ sk_tell:
 9:	ret
 
 /* rdi a row, 0 the main stack > eax 1 it stopped 0 it ended (from the main stack) */
+/* r12 a row that goes on: it is in its place after this, and who was there is out of it. On the main stack. rbx, r13 and r14 are lost */
+	.type	sk_take, @function
+sk_take:
+	movq	KREG(%r12), %r14
+	movq	(%r14), %rbx
+	movq	8(%r14), %r13
+	cmpq	%r12, %r13
+	je	9f
+	subq	$8, %rsp
+	testq	%r13, %r13
+	je	2f
+	cmpl	$1, KIS(%r13)			/* one that has not begun, or that ended, has nothing there */
+	jne	2f
+	/* for each 64 words a mask of those that are not 0, and then these. It is made where it was, from a little under it on: what is written never gets to what
+	 * was not read */
+	movq	KRSP(%r13), %rsi
+	movq	%rbx, %rdi
+	subq	%rsi, %rdi
+	addq	$511, %rdi
+	shrq	$9, %rdi
+	shlq	$3, %rdi
+	negq	%rdi
+	addq	%rsi, %rdi
+	movq	%rdi, %r8			/* where it begins */
+1:	leaq	512(%rsi), %r9			/* the end of these 64 */
+	cmpq	%rbx, %r9
+	cmovaq	%rbx, %r9
+	movq	%rdi, %r10			/* the mask */
+	addq	$8, %rdi
+	xorl	%edx, %edx
+	movl	$1, %ecx
+3:	movq	(%rsi), %rax
+	movq	%rax, (%rdi)
+	xorl	%r11d, %r11d
+	testq	%rax, %rax
+	setne	%r11b
+	leaq	(%rdi,%r11,8), %rdi
+	negq	%r11
+	andq	%rcx, %r11
+	orq	%r11, %rdx
+	addq	%rcx, %rcx
+	addq	$8, %rsi
+	cmpq	%r9, %rsi
+	jb	3b
+	movq	%rdx, (%r10)
+	cmpq	%rbx, %rsi
+	jb	1b
+	movq	%r8, KSAVE(%r13)
+	subq	%r8, %rdi
+	movq	%rdi, (%rsp)
+	addq	$8+8+511, %rdi			/* who reads it reads one more. In steps of 512, so that the hole of one is good for the next one */
+	andq	$-512, %rdi
+	subq	$8, %rdi
+	call	malloc@PLT
+	testq	%rax, %rax
+	je	sk_full
+	movq	%rax, %rdi
+	movq	KSAVE(%r13), %rsi
+	movq	%rax, KSAVE(%r13)
+	movq	(%rsp), %rdx
+	call	memcpy@PLT
+2:	movq	%r12, 8(%r14)
+	movq	KSAVE(%r12), %rsi
+	testq	%rsi, %rsi
+	je	8f
+	movq	KRSP(%r12), %rdi
+1:	leaq	512(%rdi), %r9
+	cmpq	%rbx, %r9
+	cmovaq	%rbx, %r9
+	movq	(%rsi), %rdx
+	addq	$8, %rsi
+3:	movq	(%rsi), %rax
+	movl	%edx, %ecx
+	andl	$1, %ecx
+	leaq	(%rsi,%rcx,8), %rsi
+	negq	%rcx
+	andq	%rcx, %rax
+	movq	%rax, (%rdi)
+	shrq	$1, %rdx
+	addq	$8, %rdi
+	cmpq	%r9, %rdi
+	jb	3b
+	cmpq	%rbx, %rdi
+	jb	1b
+	movq	KSAVE(%r12), %rdi
+	call	free@PLT
+	movq	$0, KSAVE(%r12)
+8:	addq	$8, %rsp
+9:	ret
+	.size	sk_take, .-sk_take
+
+/* rdi a row, 0 the main stack > eax 1 it stopped 0 it ended (from the main stack) */
 	.type	sk_go, @function
 sk_go:
 	pushq	%rbx
@@ -181,20 +278,24 @@ sk_go:
 1:	testq	%r12, %r12
 	je	5f
 	/* from the main stack to r12 */
+	call	sk_take
 	movq	%rsp, sk_hub(%rip)
 	movq	gc_base(%rip), %rax
 	movq	%rax, sk_hbase(%rip)
 	movq	stack_low(%rip), %rax
 	movq	%rax, sk_hlow(%rip)
 	movq	%r12, sk_now(%rip)
-	leaq	SK_ROW(%r12), %rax
+	movq	KREG(%r12), %rax
+	movq	(%rax), %rax
 	movq	%rax, gc_base(%rip)
-	leaq	SK_ROW-SK_ALL+SK_LEFT(%r12), %rax
+	addq	$SK_LEFT-SK_ALL, %rax
 	movq	%rax, stack_low(%rip)
 	movl	KIS(%r12), %ebx
 	movq	KRSP(%r12), %rsp
 	movl	$2, KIS(%r12)
-	leaq	SK_ROW-SK_ALL(%r12), %rdi
+	movq	KREG(%r12), %rdi
+	movq	(%rdi), %rdi
+	subq	$SK_ALL, %rdi
 	movl	$SK_ALL, %esi
 	call	sk_tell
 	testl	%ebx, %ebx
@@ -225,14 +326,23 @@ sk_go:
 	movl	%eax, env_n(%rip)
 	movq	%rax, chk_mod(%rip)
 	movq	%rax, chk_fn(%rip)
+	subq	$48, %rsp			/* f goes to its stack, and what it gives comes to where it was */
+	movups	KF(%r12), %xmm0
+	movups	KF+16(%r12), %xmm1
+	movq	KF+32(%r12), %rax
+	movups	%xmm0, (%rsp)
+	movups	%xmm1, 16(%rsp)
+	movq	%rax, 32(%rsp)
 	leaq	KGAVE(%r12), %rdi
-	leaq	KF(%r12), %rsi
+	movq	%rsp, %rsi
 	xorl	%edx, %edx
 	xorl	%ecx, %ecx
 	call	nat_callv
 	movq	sk_now(%rip), %r12
 	movl	$3, KIS(%r12)
-	movq	%r12, KRSP(%r12)		/* the rest of its stack is of nobody */
+	movq	KREG(%r12), %rax		/* the rest of its stack is of nobody */
+	movq	(%rax), %rax
+	movq	%rax, KRSP(%r12)
 	jmp	6b
 8:	movslq	(%rsp), %rax			/* what sk_out put there */
 	movl	$4095, %ecx
@@ -269,23 +379,56 @@ gc_stacks:
 	movq	sk_hub(%rip), %rsi
 	movq	sk_hbase(%rip), %rbp
 	call	*%r8
-1:	movq	sk_live(%rip), %rbx
-2:	testq	%rbx, %rbx
+1:	xorl	%ebx, %ebx
+2:	leaq	sk_regs(%rip), %rax
+	leaq	(%rbx,%rbx,2), %rcx
+	leaq	(%rax,%rcx,8), %rax
+	movq	(%rax), %rbp
+	testq	%rbp, %rbp			/* those that are used come first */
 	je	9f
-	cmpq	%rbx, sk_now(%rip)
+	movq	8(%rax), %rax
+	testq	%rax, %rax
 	je	3f
-	movq	KRSP(%rbx), %rsi
-	leaq	SK_ROW(%rbx), %rbp
+	cmpl	$1, KIS(%rax)
+	jne	3f
+	movq	KRSP(%rax), %rsi
 	movq	%rbx, (%rsp)
 	call	*8(%rsp)
 	movq	(%rsp), %rbx
-3:	movq	KNEXT(%rbx), %rbx
-	jmp	2b
+3:	incl	%ebx
+	cmpl	$SK_REGS, %ebx
+	jb	2b
 9:	addq	$8, %rsp
 	popq	%r8
 	popq	%rbx
 	ret
 	.size	gc_stacks, .-gc_stacks
+
+/* the places where nobody is: what they touched goes back to the system */
+	.globl	sk_rest
+	.type	sk_rest, @function
+sk_rest:
+	pushq	%rbx
+	xorl	%ebx, %ebx
+1:	leaq	sk_regs(%rip), %rax
+	leaq	(%rbx,%rbx,2), %rcx
+	leaq	(%rax,%rcx,8), %rax
+	movq	(%rax), %rdi
+	testq	%rdi, %rdi
+	je	9f
+	cmpq	$0, 16(%rax)
+	jne	2f
+	subq	$SK_ALL-4096, %rdi
+	movl	$SK_ALL-4096, %esi
+	movl	$4, %edx			/* MADV_DONTNEED */
+	movl	$28, %eax
+	syscall
+2:	incl	%ebx
+	cmpl	$SK_REGS, %ebx
+	jb	1b
+9:	popq	%rbx
+	ret
+	.size	sk_rest, .-sk_rest
 
 /* ---- the built-ins ---- */
 /* the first argument is a stack that lives > rbx its row */
@@ -316,13 +459,34 @@ h_stack_new:
 	xorl	%edi, %edi
 	movq	%rsp, %rdx
 	call	sp_eval
-	movq	sk_free(%rip), %rbx
-	testq	%rbx, %rbx
-	je	1f
-	movq	KNEXT(%rbx), %rax
-	movq	%rax, sk_free(%rip)
+	movl	$SK_ROW, %edi
+	call	malloc@PLT
+	testq	%rax, %rax
+	je	sk_full
+	movq	%rax, %rbx
+	/* the first place that is of nobody, or the one of the fewest */
+	leaq	sk_regs(%rip), %rsi
+	xorl	%ecx, %ecx
+	xorl	%edx, %edx
+1:	movq	%rsi, %rax
+	cmpq	$0, (%rax)
+	je	2f
+	cmpq	$0, 16(%rax)
+	je	3f
+	testq	%rdx, %rdx
+	je	4f
+	movq	16(%rax), %rdi
+	cmpq	16(%rdx), %rdi
+	jae	5f
+4:	movq	%rax, %rdx
+5:	addq	$24, %rsi
+	incl	%ecx
+	cmpl	$SK_REGS, %ecx
+	jb	1b
+	movq	%rdx, %rax
 	jmp	3f
-1:	xorl	%edi, %edi
+2:	movq	%rax, 40(%rsp)
+	xorl	%edi, %edi
 	movl	$SK_ALL, %esi
 	movl	$3, %edx
 	movl	$0x4022, %ecx			/* PRIVATE ANONYMOUS NORESERVE */
@@ -331,37 +495,33 @@ h_stack_new:
 	call	mmap@PLT
 	cmpq	$-1, %rax
 	je	sk_full
-	movq	%rax, %rbx
+	movq	%rax, 48(%rsp)
 	movq	%rax, %rdi			/* under it there is a page that nobody touches */
 	movl	$4096, %esi
 	xorl	%edx, %edx
 	call	mprotect@PLT
 	testl	%eax, %eax
 	jne	sk_full
-	addq	$SK_ALL-SK_ROW, %rbx
+	movq	48(%rsp), %rcx
+	addq	$SK_ALL, %rcx
+	movq	40(%rsp), %rax
+	movq	%rcx, (%rax)
+3:	incq	16(%rax)
+	movq	%rax, KREG(%rbx)
+	movq	(%rax), %rcx
+	movq	%rcx, KRSP(%rbx)
+	movq	$0, KSAVE(%rbx)
+	movl	$0, KIS(%rbx)
 	movq	%rbx, %rax
 	notq	%rax
 	movq	%rax, KMARK(%rbx)
-3:	movq	sk_live(%rip), %rax
-	movq	%rax, KNEXT(%rbx)
-	movq	$0, KPREV(%rbx)
-	testq	%rax, %rax
-	je	4f
-	movq	%rbx, KPREV(%rax)
-4:	movq	%rbx, sk_live(%rip)
 	incq	sk_n(%rip)
-	movq	%rbx, KRSP(%rbx)
-	movl	$0, KIS(%rbx)
 	movups	(%rsp), %xmm0
 	movups	16(%rsp), %xmm1
 	movq	32(%rsp), %rax
 	movups	%xmm0, KF(%rbx)
 	movups	%xmm1, KF+16(%rbx)
 	movq	%rax, KF+32(%rbx)
-	pxor	%xmm0, %xmm0
-	movups	%xmm0, KGAVE(%rbx)
-	movups	%xmm0, KGAVE+16(%rbx)
-	movq	$0, KGAVE+32(%rbx)
 	movslq	call_depth(%rip), %rax		/* who made it, for the errors in it */
 	movl	$4095, %ecx
 	cmpq	%rcx, %rax
@@ -442,20 +602,17 @@ h_stack_free:
 	je	1f
 	testl	%eax, %eax
 	jne	sk_bad
-1:	movl	$4, KIS(%rbx)
-	movq	KNEXT(%rbx), %rax
-	movq	KPREV(%rbx), %rcx
-	testq	%rax, %rax
-	je	2f
-	movq	%rcx, KPREV(%rax)
-2:	testq	%rcx, %rcx
-	je	3f
-	movq	%rax, KNEXT(%rcx)
-	jmp	4f
-3:	movq	%rax, sk_live(%rip)
-4:	movq	sk_free(%rip), %rax
-	movq	%rax, KNEXT(%rbx)
-	movq	%rbx, sk_free(%rip)
+1:	movq	KREG(%rbx), %rax
+	decq	16(%rax)
+	cmpq	%rbx, 8(%rax)
+	jne	2f
+	movq	$0, 8(%rax)
+2:	movl	$SK_ROW/8, %ecx			/* nothing of it is held by memory that nobody has, and it is no row any more */
+	movq	%rbx, %rdi
+	xorl	%eax, %eax
+	rep stosq
+	movq	%rbx, %rdi
+	call	free@PLT
 	decq	sk_n(%rip)
 	xorl	%edi, %edi
 	addq	$8, %rsp

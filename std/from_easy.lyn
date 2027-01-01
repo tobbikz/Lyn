@@ -793,7 +793,7 @@ f/table()>L[S]{^["str_len:S>I","str_int:I>S","str_float:F>S","str_concat:S;S>S",
   "str_contains:S;S>B","str_replace:S;S;S>S","str_trim:S>S","str_upper:S>S","str_lower:S>S","str_count:S;S>I","str_code:S;I>I","str_chr:I>S","to_float:I>F",
   "to_int:F>I","push:L[a];a>L[a]","get:L[a];I>a","get_or:L[a];I;a>a","list_set:L[a];I;a>L[a]","list_slice:L[a];I;I>L[a]","list_rev:L[a]>L[a]","list_sum:L[I]>I",
   "range:I;I>L[I]","map_new:>M[a,b]","map_set:M[a,b];a;b>M[a,b]","map_get:M[a,b];a>Option[b]","map_or:M[a,b];a;b>b","keys:M[a,b]>L[a]","args:>L[S]",
-  "env_get:S>S","exit:I>U/io","now_ms:>I","sleep_ms:I>I","random_int:I;I>I","list_sort:L[a];?>L[a]","list_filter:L[a];Fn>L[a]","read_file:S>S/fs","write_file:S;S>S/fs","list_dir:S>L[S]/fs",
+  "env_get:S>S","exit:I>U/io","now_ms:>I","mem_rest:>I/io","sleep_ms:I>I","random_int:I;I>I","list_sort:L[a];?>L[a]","list_filter:L[a];Fn>L[a]","read_file:S>S/fs","write_file:S;S>S/fs","list_dir:S>L[S]/fs",
   "json_parse:S>Json","json_stringify:a>S","abs:I>I","dbg:a>a/io","sh_eval:S>S/io","proc_run:L[S];S>S/io","http_get:S>S/net"]}
 /// the others, as signature:names. A ? is what the language does not ask for
 f/more_table()>L[S]{^[

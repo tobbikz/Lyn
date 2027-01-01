@@ -22,6 +22,7 @@
 	.set	GC_SHARE, 1			/* after GC_FREE they take half as long as the rest */
 	.set	GC_FAR, 16777216		/* the most allocations between two of its collections */
 	.set	GC_MIN, 4194304		/* collect at least every 4 MiB: it fits in the cache, and less is as slow as more */
+	.set	GC_LOW, 262144			/* but every 256 KiB while that takes less than a part in 128 of the time: a server that waits stays small */
 	.text
 
 	.type	gc_boot, @function
@@ -88,7 +89,8 @@ gc_init:
 	addq	$NBLK+65535, %rax
 	andq	$-65536, %rax
 	movq	%rax, gc_heap(%rip)
-	movq	$GC_MIN, gc_limit(%rip)
+	movq	$GC_LOW, gc_limit(%rip)
+	movq	$GC_LOW, gc_floor(%rip)
 	leaq	(GC_BIG+0x1fffff)(%rax), %rdi	/* who needs more than 32 MB gets them in pages of 2 MB: the system gives one each time that it is touched */
 	andq	$-0x200000, %rdi
 	movabsq	$8589934592, %rsi
@@ -645,12 +647,19 @@ gc_collect:
 	movl	$21, %ecx
 	xorl	%eax, %eax
 	rep stosq
-	leaq	gc_tail(%rip), %rdi		/* the sweep looks at every cell, linked or not */
+	leaq	gc_tail(%rip), %rsi		/* the sweep looks at every cell but those that nobody had yet (gc_was) */
+	leaq	gc_was(%rip), %rdi
 	movl	$21, %ecx
-	rep stosq
+1:	movq	(%rsi), %rdx
+	movq	%rdx, (%rdi)
+	movq	%rax, (%rsi)
+	addq	$8, %rsi
+	addq	$8, %rdi
+	decl	%ecx
+	jne	1b
 	movq	gc_bits(%rip), %rdi
 	movq	gc_top(%rip), %rcx
-	shlq	$5, %rcx
+	shlq	$7, %rcx
 	rep stosq
 	call	pk_forget
 	/* fixed while marking: r12 heap r13 bytes in use r14 mark stack pointer r15 bits */
@@ -710,7 +719,7 @@ gc_collect:
 	movq	arena(%rip), %rsi
 	movq	arena_n(%rip), %rbp
 	addq	%rsi, %rbp
-	call	gc_range
+	call	gc_program
 	movq	env(%rip), %rsi
 	movslq	env_n(%rip), %rax
 	leaq	(%rax,%rax,2), %rbp
@@ -730,7 +739,31 @@ gc_collect:
 	call	gc_sweep
 	call	gc_clock
 	addq	%rax, gc_ns(%rip)
+	movq	%rax, %rsi
 	subq	gc_t0(%rip), %rax		/* how long this one took, for gc_times */
+	movq	gc_t0(%rip), %rdx		/* and how long the program went before it: too often is 4 MiB, twice as much each time */
+	subq	gc_end(%rip), %rdx
+	movq	%rsi, gc_end(%rip)
+	movq	%rax, %rcx
+	shlq	$7, %rcx
+	movq	gc_floor(%rip), %rsi
+	cmpq	%rdx, %rcx
+	jbe	4f
+	cmpq	$GC_MIN, %rsi
+	jae	5f
+	addq	%rsi, %rsi
+	cmpq	%rsi, gc_limit(%rip)
+	jae	6f
+	movq	%rsi, gc_limit(%rip)
+	jmp	6f
+4:	shlq	$2, %rcx			/* and seldom is half */
+	cmpq	%rdx, %rcx
+	ja	5f
+	cmpq	$GC_LOW, %rsi
+	jbe	5f
+	shrq	$1, %rsi
+6:	movq	%rsi, gc_floor(%rip)
+5:
 	movl	gc_runs(%rip), %ecx
 	andl	$8191, %ecx
 	leaq	gc_took(%rip), %rdx
@@ -745,6 +778,230 @@ gc_collect:
 	popq	%rbx
 	ret
 	.size	gc_collect, .-gc_collect
+
+/* The program, rsi to rbp. What came from an image is a file that nobody wrote in: no address of the heap is there, and to look for one would bring all of it
+ * to memory. The system says which pages were written (pagemap: 63 it is there, 62 it is in the swap, 61 it is still of the file), and those are looked at.
+ * Where it does not say so, all of it is */
+	.type	gc_program, @function
+gc_program:
+	movq	img_end(%rip), %rax
+	movq	%rbp, %rdx			/* or the last whole page before the end */
+	andq	$-4096, %rdx
+	cmpq	%rdx, %rax
+	cmovaq	%rdx, %rax
+	cmpq	%rsi, %rax
+	jbe	gc_range
+	cmpl	$0, gc_nomap(%rip)
+	jne	gc_range
+	subq	$4096+56, %rsp			/* 0 what it says of 512 pages  4096 the file  4104 the next page  4112 the end  4120 which of the 512  4128 how many  4136 the end of its whole pages */
+	movq	%rsi, 4104(%rsp)
+	movq	%rbp, 4112(%rsp)
+	movq	%rax, 4136(%rsp)
+	leaq	c_pagemap(%rip), %rdi
+	movl	$0x80000, %esi
+	xorl	%edx, %edx
+	movl	$2, %eax
+	syscall
+	movq	%rax, 4096(%rsp)
+	testq	%rax, %rax
+	js	8f
+	movq	%rsp, %r10			/* does it say the truth of a page that is known: this one? */
+	shrq	$12, %r10
+	shlq	$3, %r10
+	movl	$8, %edx
+	call	gc_pages
+	cmpq	$8, %rax
+	jne	7f
+	movq	(%rsp), %rax
+	shrq	$61, %rax
+	cmpl	$4, %eax
+	jne	7f
+1:	movq	4136(%rsp), %rdx
+	movq	4104(%rsp), %r10
+	subq	%r10, %rdx
+	je	5f
+	shrq	$12, %rdx
+	cmpq	$512, %rdx
+	jbe	2f
+	movl	$512, %edx
+2:	movq	%rdx, 4128(%rsp)
+	shlq	$3, %rdx
+	shrq	$12, %r10
+	shlq	$3, %r10
+	call	gc_pages
+	movq	4128(%rsp), %rdx
+	shlq	$3, %rdx
+	cmpq	%rdx, %rax
+	jne	7f
+	movq	$0, 4120(%rsp)
+3:	movq	4120(%rsp), %rcx
+	movq	(%rsp,%rcx,8), %rax
+	shrq	$61, %rax
+	cmpl	$1, %eax
+	jbe	4f				/* nobody read it either */
+	cmpl	$5, %eax
+	je	4f
+	movq	4104(%rsp), %rsi
+	leaq	4096(%rsi), %rbp
+	call	gc_range
+4:	addq	$4096, 4104(%rsp)
+	incq	4120(%rsp)
+	movq	4120(%rsp), %rcx
+	cmpq	4128(%rsp), %rcx
+	jb	3b
+	jmp	1b
+5:	call	9f
+	movq	4104(%rsp), %rsi		/* and what is after it */
+	movq	4112(%rsp), %rbp
+	addq	$4096+56, %rsp
+	jmp	gc_range
+7:	call	9f
+8:	movl	$1, gc_nomap(%rip)
+	movq	4104(%rsp), %rsi
+	movq	4112(%rsp), %rbp
+	addq	$4096+56, %rsp
+	jmp	gc_range
+9:	movq	4096+8(%rsp), %rdi
+	movl	$3, %eax
+	syscall
+	ret
+	.size	gc_program, .-gc_program
+gc_pages:					/* rdx bytes of it from r10 on */
+	movq	4096+8(%rsp), %rdi
+	leaq	8(%rsp), %rsi
+	movl	$17, %eax
+	syscall
+	ret
+
+/* From rsi to rbp, whole pages: those that are still as they are in a file go, and come back from it when somebody reads them. Nothing where the system does not
+ * say which ones they are (gc_program) */
+	.type	gc_files, @function
+gc_files:
+	cmpl	$0, gc_nomap(%rip)
+	jne	9f
+	cmpq	$0, img_end(%rip)		/* nobody asked yet whether it says the truth */
+	je	9f
+	cmpq	%rbp, %rsi
+	jae	9f
+	pushq	%rbx
+	subq	$4096+40, %rsp			/* 0 what it says of 512 pages  4096 the file  4104 the next page  4112 how many */
+	movq	%rsi, 4104(%rsp)
+	leaq	c_pagemap(%rip), %rdi
+	movl	$0x80000, %esi
+	xorl	%edx, %edx
+	movl	$2, %eax
+	syscall
+	movq	%rax, 4096(%rsp)
+	testq	%rax, %rax
+	js	8f
+1:	movq	%rbp, %rdx
+	movq	4104(%rsp), %r10
+	subq	%r10, %rdx
+	jbe	7f
+	shrq	$12, %rdx
+	movl	$512, %eax
+	cmpq	%rax, %rdx
+	cmovaq	%rax, %rdx
+	movq	%rdx, 4112(%rsp)
+	shlq	$3, %rdx
+	shrq	$12, %r10
+	shlq	$3, %r10
+	call	gc_pages
+	movq	4112(%rsp), %rdx
+	shlq	$3, %rdx
+	cmpq	%rdx, %rax
+	jne	7f
+	xorl	%ebx, %ebx
+2:	movq	(%rsp,%rbx,8), %rax
+	shrq	$61, %rax
+	cmpl	$5, %eax
+	jne	3f
+	movq	4104(%rsp), %rdi
+	movl	$4096, %esi
+	movl	$4, %edx			/* MADV_DONTNEED */
+	movl	$28, %eax
+	syscall
+3:	addq	$4096, 4104(%rsp)
+	incq	%rbx
+	cmpq	4112(%rsp), %rbx
+	jb	2b
+	jmp	1b
+7:	movq	4096(%rsp), %rdi
+	movl	$3, %eax
+	syscall
+8:	addq	$4096+40, %rsp
+	popq	%rbx
+9:	ret
+	.size	gc_files, .-gc_files
+
+/* mem_rest() > I: collects, and gives back to the system what nobody has: how many bytes. For a program that did a lot and now waits. What it needs next comes from
+ * the system again, a page fault for each 4 KB, so it is not for one that goes on */
+	.globl	h_mem_rest
+	.type	h_mem_rest, @function
+h_mem_rest:
+	pushq	%rbp
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	xorl	%edi, %edi
+	call	sp_need
+	xorl	%r13d, %r13d
+	cmpq	$0, gc_heap(%rip)
+	je	9f
+	movl	$1, gc_giving(%rip)
+	call	gc_collect
+	movl	$0, gc_giving(%rip)
+	movq	$GC_LOW, gc_floor(%rip)
+	movq	gc_live(%rip), %rax
+	addq	$GC_LOW, %rax
+	cmpq	gc_limit(%rip), %rax
+	jae	1f
+	movq	%rax, gc_limit(%rip)
+1:	xorl	%ebx, %ebx
+2:	movq	gc_cls(%rip), %rdx		/* the next blocks of nobody, r12 where they begin */
+	cmpq	gc_top(%rip), %rbx
+	jae	9f
+	cmpb	$0, (%rdx,%rbx)
+	je	3f
+	incq	%rbx
+	jmp	2b
+3:	movq	%rbx, %r12
+4:	incq	%rbx
+	cmpq	gc_top(%rip), %rbx
+	jae	5f
+	cmpb	$0, (%rdx,%rbx)
+	je	4b
+5:	movq	%r12, %rdi
+	shlq	$BLK, %rdi
+	addq	gc_heap(%rip), %rdi
+	movq	%rbx, %rsi
+	subq	%r12, %rsi
+	shlq	$BLK, %rsi
+	addq	%rsi, %r13
+	movl	$4, %edx			/* MADV_DONTNEED */
+	movl	$28, %eax
+	syscall
+	jmp	2b
+9:	call	sk_rest
+	call	hp_rest
+	movq	arena(%rip), %rsi		/* the program, its code, and us */
+	movq	img_end(%rip), %rbp
+	call	gc_files
+	movl	$0x60000000, %esi
+	movl	$0x62000000, %ebp
+	call	gc_files
+	movl	$0x400000, %esi
+	movl	$0x400000+4095, %ebp
+	addq	0x400000+64+40, %rbp		/* its first program header says how long it is */
+	andq	$-4096, %rbp
+	call	gc_files
+	movq	%r13, %rdi
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	popq	%rbp
+	jmp	sp_int
+	.size	h_mem_rest, .-h_mem_rest
 
 	.type	gc_clock, @function
 gc_clock:					/* → rax = monotonic ns */
@@ -889,7 +1146,61 @@ gc_sweep:
 	movl	$1, %esi
 	call	gc_release
 	jmp	.Lgs_next
+/* for mem_rest: the pages of the block where no cell is live go back to the system. No cell of it is linked, as a link would need its page: they are when the next
+ * collection comes. r11 the pages that stay, a bit for each one */
+.Lgs_give:
+	xorl	%edi, %edi			/* where the cell is in the block */
+	xorl	%edx, %edx
+	xorl	%r11d, %r11d
+	movq	%rbx, %r10
+	shlq	$BLK, %r10
+	addq	%r12, %r10
+	leaq	gc_was(%rip), %rcx
+	movq	(%rcx,%r9,8), %rsi
+1:	leaq	(%rdi,%r8), %rax
+	cmpq	$65536, %rax
+	ja	5f
+	leaq	(%r10,%rdi), %rcx
+	cmpq	%rsi, %rcx
+	jne	2f
+	leaq	gc_tail(%rip), %rax
+	movq	%rsi, (%rax,%r9,8)
+	jmp	5f
+2:	btl	%edx, (%r14)
+	jnc	4f
+	addq	%r8, %rbp
+	movl	%edi, %ecx
+	shrl	$12, %ecx
+3:	btsl	%ecx, %r11d
+	incl	%ecx
+	movl	%ecx, %r13d
+	shll	$12, %r13d
+	cmpl	%eax, %r13d
+	jb	3b
+4:	incl	%edx
+	movq	%rax, %rdi
+	jmp	1b
+5:	xorl	%r13d, %r13d
+6:	btl	%r13d, %r11d
+	jc	7f
+	movl	%r13d, %edi
+	shlq	$12, %rdi
+	addq	%r10, %rdi
+	movl	$4096, %esi
+	movl	$4, %edx			/* MADV_DONTNEED */
+	movl	$28, %eax
+	pushq	%r11
+	pushq	%r11
+	syscall
+	popq	%r11
+	popq	%r11
+7:	incl	%r13d
+	cmpl	$16, %r13d
+	jb	6b
+	jmp	.Lgs_next
 .Lgs_cells:
+	cmpl	$0, gc_giving(%rip)
+	jne	.Lgs_give
 	movq	%rbx, %rdi
 	shlq	$BLK, %rdi
 	addq	%r12, %rdi			/* cell */
@@ -897,9 +1208,14 @@ gc_sweep:
 	xorl	%edx, %edx			/* index */
 	leaq	gc_free(%rip), %r11
 	movq	(%r11,%r9,8), %rsi
+	leaq	gc_was(%rip), %rcx
+	movq	(%rcx,%r9,8), %rcx
+	movq	%rcx, gc_first(%rip)
 2:	leaq	(%rdi,%r8), %rax
 	cmpq	%r10, %rax
 	ja	4f
+	cmpq	gc_first(%rip), %rdi		/* from here on nobody wrote: they stay so, and are linked when they are needed */
+	je	8f
 	btl	%edx, (%r14)
 	jc	3f
 	cmpl	$0, gc_stress(%rip)
@@ -923,6 +1239,8 @@ gc_sweep:
 	incl	%edx
 	movq	%rax, %rdi
 	jmp	2b
+8:	leaq	gc_tail(%rip), %rax
+	movq	%rdi, (%rax,%r9,8)
 4:	movq	%rsi, (%r11,%r9,8)
 	jmp	.Lgs_next
 .Lgs_large:
@@ -954,7 +1272,7 @@ gc_sweep:
 	cmovaq	%rax, %rcx
 	cmpq	%rcx, %rbp
 	cmovbq	%rcx, %rbp
-	movq	$GC_MIN, %rax
+	movq	gc_floor(%rip), %rax
 	cmpq	%rax, %rbp
 	cmovb	%rax, %rbp
 	movq	%rbp, gc_limit(%rip)
@@ -1008,6 +1326,7 @@ gc_map16:
 	.fill	256, 1, 18
 	.fill	512, 1, 19
 	.fill	512, 1, 20
+c_pagemap: .string "/proc/self/pagemap"
 c_stress: .string "LYN_GC_STRESS"
 c_all:	.string	"all"
 c_memlim: .string "LYN_MEM_LIMIT"
@@ -1027,6 +1346,8 @@ gc_top:	.skip	8				/* blocks ever used */
 gc_rover: .skip	8
 gc_used: .skip	8				/* bytes since the last collection */
 gc_limit: .skip	8
+gc_floor: .skip	8				/* the least of it: GC_LOW to GC_MIN */
+gc_end:	.skip	8				/* when the last collection ended */
 gc_live: .skip	8
 gc_runs: .skip	8
 gc_t0:	.skip	8
@@ -1038,7 +1359,11 @@ gc_brk0: .skip	8
 gc_base: .skip	8				/* end of the C stack to scan */
 gc_free: .skip	168
 gc_tail: .skip	168				/* cells of the newest block of each class that are not linked yet */
+gc_was:	.skip	168				/* the same, when the collection began */
+gc_first: .skip	8
+gc_giving: .skip 8				/* 1 it is for mem_rest */
 gc_on:	.skip	4
+gc_nomap: .skip	4				/* 1 the system does not say which pages were written */
 gc_busy: .skip	4
 gc_stress: .skip 4
 gc_count: .skip	4
