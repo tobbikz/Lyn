@@ -32,6 +32,48 @@ f/most()>I{^67108864}
   ^got
 }
 
+/// what is written in the easy form, in the compact one: lyn would do it by itself, and count it as steps of the guest. "" and why when it is not right
+f/compact(lyn:S,code:S,name:S)>L[S]/io{
+  got:=proc.run([lyn,"compact","--lines",str_concat(name,".lyn")],[],code,20000)
+  ?get(got,0)!="0"{^["",str_trim(get(got,1))]}
+  ^[get(got,1),""]
+}
+/// one that goes on talking: its process, its input, its output and its errors, and the folder that it has until done
+r/Open{pid:I in:I out:I err:I dir:S}
+/// the module name, whose text is code, is the one of somebody else, and main the program of ours that uses it. Both are compiled together and held by the kernel
+.f/open(code:S,name:V[S,path],main:S,lim:Limits)>Result[Open,S]/io,fs{
+  why:=refused(code,lim)
+  ?why!=""{^Err(why)}
+  ?name=="" or name=="guest"{^Err("guest: it has no name for its module")}
+  lyn:=lyn_of()
+  ?lyn==""{^Err("guest: there is no lyn to compile it with")}
+  text:=compact(lyn,code,name)
+  ?get(text,1)!=""{^Err(get(text,1))}
+  dir:=sys.join(sys.own_tmp("lyn_guest"),str_join([str_int(sys.pid()),str_int(now_ms()),str_int(random_int(1,1000000000))],"_"))
+  ?sys.mkdir(dir)!=0{^Err(str_concat("guest: no folder for it: ",dir))}
+  write_file(sys.below(dir,str_concat(name,".lyn")),get(text,0))
+  src:=sys.join(dir,"guest.lyn")
+  bin:=sys.join(dir,"guest")
+  write_file(src,main)
+  made:=proc.run([lyn,"--aot",src,"-o",bin],["LYN_STEPS=1"],"",lim.ms+10000)
+  ?get(made,0)!="0" or sys.there(bin)==false{
+    gone:=sys.remove_tree(dir)
+    ^Err(str_replace(str_trim(get(made,1)),str_concat(dir,"/"),""))
+  }
+  p:=proc.start_apart([lyn,"guest","--inside",bin,str_join(lim.may,","),str_int(lim.steps),str_int(lim.bytes),str_int(lim.ms)],[],"")
+  ?get(p,0)<0{
+    gone:=sys.remove_tree(dir)
+    ^Err("guest: it could not start")
+  }
+  ^Ok(Open{pid:get(p,0) in:get(p,1) out:get(p,2) err:get(p,3) dir:dir})
+}
+.f/done(o:Open)>I/io,fs{
+  r:=proc.stop(o.pid)
+  %x~[o.in,o.out,o.err]{r=proc.close(x)}
+  gone:=sys.remove_tree(o.dir)
+  ^r
+}
+
 f/before(why:S)>Stop{^Stop{why:why out:"" err:""}}
 /// "" when it may be tried. A guest is one file: its modules are those of Lyn
 f/refused(code:S,lim:Limits)>S/io{
@@ -81,7 +123,9 @@ f/lyn_of()>S/io,fs{
 f/inside(lyn:S,dir:S,code:S,args:L[S],input:S,lim:Limits)>Result[Ran,Stop]/io,fs{
   src:=sys.join(dir,"guest.lyn")
   bin:=sys.join(dir,"guest")
-  w:=write_file(src,code)
+  text:=compact(lyn,code,"guest")
+  ?get(text,1)!=""{^Err(before(get(text,1)))}
+  w:=write_file(src,get(text,0))
   /// made for LYN_STEPS: what counts its steps is made with it
   made:=proc.run([lyn,"--aot",src,"-o",bin],["LYN_STEPS=1"],"",lim.ms+10000)
   ?get(made,0)!="0" or sys.there(bin)==false{^Err(before(str_replace(str_trim(get(made,1)),str_concat(dir,"/"),"")))}

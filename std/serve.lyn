@@ -103,6 +103,21 @@ f/tell(x:S)>I/io{
 .f/json(status:I,v:Json)>Reply{^Reply{status:status kind:"application/json" heads:[] body:json_stringify(v) flow:[]}}
 /// the same with one line more before the body, as "Cache-Control: no-store"
 .f/with(r:Reply,line:S)>Reply{^Reply{status:r.status kind:r.kind heads:push(r.heads,line) body:r.body flow:r.flow}}
+/// a page of Lyn (docs/PAGE.md): code is the program that it is. `lyn page` gets it, and a browser gets the same address as lyn://, that opens it in Lyn. So
+/// there is no HTML for anybody
+.f/page(q:Asked,code:S)>Reply{
+  ?str_contains(head(q,"accept"),"text/x-lyn"){^Reply{status:200 kind:"text/x-lyn; charset=utf-8" heads:["Vary: Accept"] body:code flow:[]}}
+  to:=lyn_address(head(q,"host"),q.path)
+  ?to==""{^text(400,"a page needs the name of its server\n")}
+  ^Reply{status:302 kind:"text/plain; charset=utf-8" heads:[str_concat("Location: ",to),"Vary: Accept","Cache-Control: no-store"] body:str_concat(to,"\n") flow:[]}
+}
+/// only what an address has: so it is one line, and of this server
+f/lyn_address(host:Tn[S],path:Tn[S])>V[S,url]{
+  ?host=="" or str_find(path,"/")!=0 or str_find(path,"//")==0{^""}
+  %p~[host,path]{%i~range(0,str_len(p)){?str_contains("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-_:/%[]~",str_slice(p,i,i+1))==false{^""}}}
+  ?str_contains(host,"/"){^""}
+  ^str_join(["lyn://",host,path],"")
+}
 
 /// ---- events: an answer that does not end, and says something each time that there is something to say (server-sent events). f(out) says them, and the connection
 /// is closed when it comes back

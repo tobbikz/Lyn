@@ -1,0 +1,225 @@
+// expect: a page that somebody uses: 0 wrong
+// expect: where things go: 0 wrong
+// expect: with the keys only: 0 wrong
+// expect: what is not made again: 0 wrong
+// expect: what does not fit is seen with the wheel: 0 wrong
+// expect: a colour that is none: lyn: E503: precondition failed in back
+// limit: 60
+// #1258: examples/page_tasks.lyn and other pages in std/screen.lyn, with no window: the events are those that a window gives, and what is seen is asked. There is no
+// HTML, CSS nor JavaScript. page_screen.lyn 1000 says how long an act takes with 1000 tasks, the mean of 21: what is pressed, the page after that, and its pixels.
+m/page_screen
+i/hash
+i/page
+i/proc
+i/screen
+i/sys
+i/win
+
+f/is(what:S,got:S,want:S)>I/io{
+  ?got==want{^0}
+  print(str_join(["FAIL ",what,": ",got,", and not ",want],""))
+  ^1
+}
+f/told(what:S,bad:I)>I/io{
+  print(str_join([what,": ",str_int(bad)," wrong"],""))
+  ^0
+}
+/// the program of a file with a function app(), and ours after it
+f/with_page(text:S,more:S)>S/io,fs{
+  dir:=sys.own_tmp("page_screen")
+  defer{_z:=sys.remove_tree(dir)}
+  write_file(sys.below(dir,"tasks.lyn"),text)
+  write_file(sys.below(dir,"run.lyn"),more)
+  r:=proc.run([sys.full("/proc/self/exe"),sys.join(dir,"run.lyn")],[str_concat("LYN_ROOT=",env_get("LYN_ROOT"))],"",50000)
+  ^str_trim(get(r,1))
+}
+f/example()>S/io,fs{^read_file(sys.join(env_get("LYN_ROOT"),"examples/page_tasks.lyn"))}
+f/person()>S{^"m/run
+i/page
+i/screen
+i/tasks
+i/win
+f/press(s:Screen,x:S)>Screen/io{
+  p:=screen.where(s,x)
+  ?len(p)==0{
+    print(str_concat(\"there is no \",x))
+    ^s
+  }
+  at:=str_join([\" \",str_int(get(p,0)),\" \",str_int(get(p,1)),\" 0\"],\"\")
+  ^screen.step(screen.step(s,str_concat(\"down 1\",at)),str_concat(\"up 1\",at))
+}
+f/say(w:S,s:Screen)>U/io{
+  out:=[]
+  %l~str_split(screen.says(s),\"\\n\"){
+    ?str_contains(l,\" check \"){out=push(out,str_slice(l,str_find(l,\" \\\"\")+1,str_len(l)))}
+    ?str_contains(l,\" left\\\"\"){out=push(out,str_slice(l,str_find(l,\" \\\"\")+1,str_len(l)))}
+  }
+  print(str_join([w,\": \",str_join(out,\" | \")],\"\"))
+  /// what is not calculated again says the same as a page that is made now
+  a:=tasks.app()
+  ?screen.says(s)!=screen.says(screen.new(s.h,page.app(a.name,[a.looks],s.state,a.change,a.view))){print(\"and it is not what a new one says\")}
+  _r:=screen.paint(s)
+}
+f/main()>U/io,fs{
+  s:=screen.new(win.headless(640,480),tasks.app())
+  say(\"begins\",s)
+  s=press(s,\"What is next?\")
+  %c~[\"a\",\"<b>\",\" \",\"\\xc3\\xb1\"]{s=screen.step(s,str_concat(\"text \",c))}
+  s=screen.step(s,\"key BackSpace 0\")
+  s=screen.step(s,\"text o\")
+  s=press(s,\"Add\")
+  say(\"adds\",s)
+  s=press(s,\"What is next?\")
+  s=screen.step(s,\"text  \")
+  s=screen.step(s,\"key Return 0\")
+  say(\"nothing to add\",s)
+  s=press(s,\"Write a page in Lyn\")
+  say(\"marks\",s)
+  s=press(s,\"Remove Measure against nginx\")
+  say(\"removes\",s)
+  s=press(s,\"Which ones\")
+  s=screen.step(s,\"key Down 0\")
+  s=screen.step(s,\"key Down 0\")
+  s=screen.step(s,\"key Return 0\")
+  say(\"chooses\",s)
+}
+"}
+f/many()>S{^"m/run
+i/screen
+i/tasks
+i/win
+f/main()>U/io,fs{
+  h:=win.headless(900,640)
+  s:=screen.new(h,tasks.app())
+  _r:=screen.paint(s)
+  p:=screen.where(s,\"Task 3\")
+  at:=str_join([\" \",str_int(get(p,0)),\" \",str_int(get(p,1)),\" 0\"],\"\")
+  ts:=[]
+  %_i~range(0,21){
+    t:=now_ms()
+    s=screen.step(screen.step(s,str_concat(\"down 1\",at)),str_concat(\"up 1\",at))
+    _r=screen.paint(s)
+    ts=push(ts,now_ms()-t)
+  }
+  print(list_sum(ts)/21)
+  ts=[]
+  %_i~range(0,21){
+    t:=now_ms()
+    s=screen.step(s,\"wheel 1 400 400 0\")
+    _r=screen.paint(s)
+    ts=push(ts,now_ms()-t)
+  }
+  print(list_sum(ts)/21)
+}
+"}
+f/measured(n:I)>U/io,fs{
+  text:=example()
+  k:=str_find(text,"    tasks = [")
+  rest:=str_slice(text,k,str_len(text))
+  rest=str_slice(rest,str_find(rest,"\n"),str_len(rest))
+  out:=str_split(with_page(str_join([str_slice(text,0,k),"    tasks = list_map(range(1, ",str_int(n+1),"), (i) => Task(i, \"Task {i}\", false))",str_replace(rest,"\"All\", 3)",str_join(["\"All\", ",str_int(n+1),")"],""))],""),many()),"\n")
+  print(str_join([str_int(n)," tasks: an act takes ",get(out,0)," ms, and a turn of the wheel ",get_or(out,1,"?")," ms"],""))
+}
+
+f/still(h:I,n:Node)>Screen/io{^screen.new(h,page.app("a",[],0,|s,_a|s,|_s|n))}
+/// what says has of the one with that text, without its text: x,y wxh
+f/at(s:Screen,x:S)>S{
+  %l~str_split(screen.says(s),"\n"){?str_contains(l,str_join([" \"",x,"\""],"")){
+    ws:=str_split(str_trim(l)," ")
+    ^str_join([get(ws,1),get(ws,2)]," ")
+  }}
+  ^""
+}
+f/pixels(s:Screen)>S/io,fs{
+  dir:=sys.own_tmp("page_pixels")
+  file:=sys.below(dir,"a.ppm")
+  _r:=screen.paint(s)
+  _r=win.snapshot(s.h,file)
+  a:=sys.all(file)
+  x:=hash.hex(hash.of(256,get(a,0),get(a,1)),32)
+  _z:=sys.remove_tree(dir)
+  ^x
+}
+f/main()>U/io,fs{
+  ?len(args())>0{
+    measured(sys.int_or(get(args(),0),1000))
+    exit(0)
+  }
+  got:=with_page(example(),person())
+  want:="begins: \"yes\" \"Measure against nginx\" | \"Write a page in Lyn\" | \"1 left\"
+adds: \"yes\" \"Measure against nginx\" | \"Write a page in Lyn\" | \"a<b> o\" | \"2 left\"
+nothing to add: \"yes\" \"Measure against nginx\" | \"Write a page in Lyn\" | \"a<b> o\" | \"2 left\"
+marks: \"yes\" \"Measure against nginx\" | \"yes\" \"Write a page in Lyn\" | \"a<b> o\" | \"1 left\"
+removes: \"yes\" \"Write a page in Lyn\" | \"a<b> o\" | \"1 left\"
+chooses: \"yes\" \"Write a page in Lyn\" | \"1 left\""
+  _t:=told("a page that somebody uses",is("the tasks",got,want))
+
+  bad:=0
+  h:=win.headless(400,300)
+  b:=|w,t,c|page.called(c,page.box([page.wide(w),page.tall(t)],[]))
+  s:=still(h,page.box([page.row(),page.gap(10),page.pad(5)],[b(50,20,"a"),page.called("b",page.box([page.grow()],[])),b(60,40,"c")]))
+  bad=bad+is("a row",str_join([at(s,"a"),at(s,"b"),at(s,"c")]," "),"5,5 50x20 65,5 260x40 335,5 60x40")
+  s=still(h,page.box([page.row(),page.apart(),page.level()],[b(50,20,"a"),b(60,40,"b"),b(50,10,"c")]))
+  bad=bad+is("apart and level",str_join([at(s,"a"),at(s,"b"),at(s,"c")]," "),"0,10 50x20 170,0 60x40 350,15 50x10")
+  s=still(h,page.box([page.row(),page.wrap(),page.gap(10)],[b(200,20,"a"),b(180,40,"b"),b(50,10,"c")]))
+  bad=bad+is("what does not fit goes below",str_join([at(s,"a"),at(s,"b"),at(s,"c")]," "),"0,0 200x20 210,0 180x40 0,50 50x10")
+  s=still(h,page.box([page.grid(2),page.gap(20)],[page.called("a",page.box([],[])),page.called("b",page.box([page.tall(30)],[])),page.called("c",page.box([],[]))]))
+  bad=bad+is("two columns",str_join([at(s,"a"),at(s,"b"),at(s,"c")]," "),"0,0 190x30 210,0 190x30 0,50 190x0")
+  s=still(h,page.called("a",page.box([page.middle(10),page.wide_most(300),page.pads(4,8),page.line(1,"#000")],[b(20,20,"b")])))
+  bad=bad+is("in the middle",str_join([at(s,"a"),at(s,"b")]," "),"50,10 300x30 9,5 20x20")
+  two:=page.looks([page.wide(100),page.tall(10),page.narrow(400,[page.wide(50)]),page.narrow(399,[page.wide(20)])])
+  s=still(h,page.called("a",page.box([two],[])))
+  bad=bad+is("in a narrow window",at(s,"a"),"0,0 50x10")
+  s=still(h,page.box([],[page.words("one two three four five six seven eight nine ten eleven twelve thirteen",[page.tall_least(1)])]))
+  ?str_contains(screen.says(s),"x48 ")==false{bad=bad+is("a long text has more lines",screen.says(s),"two lines: 48")}
+  %c~["red","#12","#12345","#1234567g","","#","#FFFFFFFF0"]{?page.colour(c){bad=bad+is(c,"a colour","none")}}
+  %c~["#fff","#A0b1C2","#00000080"]{?page.colour(c)==false{bad=bad+is(c,"none","a colour")}}
+  _t=told("where things go",bad)
+
+  bad=0
+  count:=page.app("c",[],0,|n,a|n+a,|n|page.box([],[page.button("less",-1,[]),page.button("more",1,[]),page.called(str_join(["it is ",str_int(n)],""),page.box([],[]))]))
+  s=screen.new(h,count)
+  %k~["Tab","Tab","Return","space","ISO_Left_Tab","Return","Tab","Return"]{s=screen.step(s,str_join(["key ",k," 0"],""))}
+  ?at(s,"it is 2")==""{bad=bad+is("Tab, Return and space",screen.says(s),"it is 2")}
+  /// pressed here and let go there is not pressed
+  p:=screen.where(s,"more")
+  q:=screen.where(s,"less")
+  s=screen.step(s,str_join(["down 1",str_int(get(p,0)),str_int(get(p,1)),"0"]," "))
+  s=screen.step(s,str_join(["up 1",str_int(get(q,0)),str_int(get(q,1)),"0"]," "))
+  ?at(s,"it is 2")==""{bad=bad+is("let go in another one",screen.says(s),"it is 2")}
+  s=screen.step(still(h,page.link("there","https://example.org/",[])),"key Tab 0")
+  s=screen.step(s,"key Return 0")
+  bad=bad+is("a link",screen.to(s),"https://example.org/")
+  _t=told("with the keys only",bad)
+
+  /// only a colour is another one: its pixels are those of a page that is made now
+  bad=0
+  lamp:=|n|page.app("l",[],n,|n,a|n+a,|n|page.box([],[page.keyed("a",page.box([page.tall(40),page.back(get(["#ff0000","#00ff00"],n))],[])),page.button("more",1,[])]))
+  s=screen.new(h,lamp(0))
+  %k~["Tab","Return","Escape"]{s=screen.step(s,str_join(["key ",k," 0"],""))}
+  s=screen.step(s,"down 1 300 250 0")
+  s=screen.step(s,"up 1 300 250 0")
+  bad=bad+is("its colour",pixels(s),pixels(screen.new(h,lamp(1))))
+  ?pixels(s)==pixels(screen.new(h,lamp(0))){bad=bad+is("the pixels","the same","others")}
+  _t=told("what is not made again",bad)
+
+  bad=0
+  s=still(h,page.box([],[page.called("in",page.box([page.tall(100),page.moves()],[b(50,250,"deep")])),b(50,900,"long"),b(50,20,"last")]))
+  %_i~range(0,3){s=screen.step(s,"wheel 1 20 20 0")}
+  bad=bad+is("the part first",json_stringify(screen.where(s,"deep")),"[25,-19]")
+  bad=bad+is("and not the page",json_stringify(screen.where(s,"in")),"[200,50]")
+  /// that part is at its end, and now it is the page
+  s=screen.step(s,"wheel 1 20 20 0")
+  s=screen.step(s,"wheel 1 20 20 0")
+  bad=bad+is("then the page",json_stringify(screen.where(s,"in")),"[200,2]")
+  s=screen.step(s,"key End 0")
+  bad=bad+is("its end",json_stringify(screen.where(s,"last")),"[25,290]")
+  _t=told("what does not fit is seen with the wheel",bad)
+
+  dir:=sys.own_tmp("page_screen")
+  file:=sys.below(dir,"red.lyn")
+  write_file(file,"m/red\ni/page\nf/main()>U/io{\n  c:=str_join([\"r\",\"ed\"],\"\")\n  print(len(page.back(c)))\n}\n")
+  r:=proc.run([sys.full("/proc/self/exe"),file],[str_concat("LYN_ROOT=",env_get("LYN_ROOT"))],"",10000)
+  print(str_concat("a colour that is none: ",get(str_split(get(r,1)," (in fn"),0)))
+  _z:=sys.remove_tree(dir)
+}

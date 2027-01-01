@@ -1,0 +1,13 @@
+m/page_window
+i/sys
+i/visit
+/// `lyn page` (tools/cmd/page.lyn): a window for the page that it gets, or --links
+f/main()>U/io,fs,net,ffi{
+  a:=args()
+  ?get(a,0)=="--links"{visit.links()}:{
+    #visit.all(get(a,0)){
+      Err(e)>{_x:=sys.fail(e)}
+      Ok(_n)>{_z:=0}
+    }
+  }
+}

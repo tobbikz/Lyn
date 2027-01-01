@@ -1,0 +1,64 @@
+// A page of tasks, and all of it is this file: lyn page examples/page_tasks.lyn
+import page
+
+struct Task { int id, string text, bool done }
+struct State { list<Task> tasks, string typing, string only, int next }
+enum Act { Typed(string), Add, Done(int), Gone(int), Only(string) }
+
+fn turned(Task t, int id) {
+    if t.id == id { return Task(t.id, t.text, !t.done) }
+    return t
+}
+
+// What the state is after something happens.
+fn change(State s, Act a) {
+    switch a {
+        case Typed(x) { return State(s.tasks, x, s.only, s.next) }
+        case Add {
+            text = str_trim(s.typing)
+            if text == "" { return s }
+            return State(push(s.tasks, Task(s.next, text, false)), "", s.only, s.next + 1)
+        }
+        case Done(id) { return State(list_map(s.tasks, (t) => turned(t, id)), s.typing, s.only, s.next) }
+        case Gone(id) { return State(list_filter(s.tasks, (t) => t.id != id), s.typing, s.only, s.next) }
+        case Only(x) { return State(s.tasks, s.typing, x, s.next) }
+    }
+}
+
+fn shown(Task t, string only) { return only == "All" or (only == "Done") == t.done }
+
+// How it looks: each name is a style, and a style is a value.
+fn blue() { return page.looks([page.pads(10, 16), page.round(8), page.back("#1f6feb"), page.ink("#ffffff"), page.hand(), page.hover([page.back("#1858c4")])]) }
+fn quiet() { return page.looks([page.pads(4, 8), page.round(6), page.ink("#6b7280"), page.hand(), page.hover([page.back("#eef1f5")])]) }
+
+fn line(Task t) {
+    looks = [page.grow()]
+    if t.done { looks = [page.grow(), page.crossed(), page.ink("#8a8f98")] }
+    return page.keyed(str_int(t.id), page.item([page.row(), page.level(), page.gap(12), page.pads(10, 0), page.line_below(1, "#e6e8eb")], [
+        page.check(t.done, t.text, Done(t.id), [page.wide(18), page.tall(18)]),
+        page.words(t.text, looks),
+        page.called("Remove {t.text}", page.button("x", Gone(t.id), [quiet()]))
+    ]))
+}
+
+// What the page is with a state.
+fn view(State s) {
+    left = len(list_filter(s.tasks, (t) => !t.done))
+    return page.body([page.middle(40), page.wide_most(520), page.pad(24), page.back("#ffffff"), page.round(16), page.shadow(24, "#1c202414")], [
+        page.title(1, "My tasks", [page.size(28), page.bold(), page.below(16)]),
+        page.form(Add, [page.row(), page.gap(8)], [
+            page.field(s.typing, "What is next?", (x) => Typed(x), [page.grow(), page.pad(10), page.line(1, "#c9ced6"), page.round(8)]),
+            page.send("Add", [blue()])
+        ]),
+        page.list([page.away(0)], list_map(list_filter(s.tasks, (t) => shown(t, s.only)), line)),
+        page.footer([page.row(), page.apart(), page.level(), page.pads(12, 0)], [
+            page.words("{left} left", [page.ink("#6b7280")]),
+            page.choice(s.only, ["All", "To do", "Done"], "Which ones", (x) => Only(x), [page.pads(6, 10), page.line(1, "#c9ced6"), page.round(8)])
+        ])
+    ])
+}
+
+public fn app() {
+    tasks = [Task(1, "Measure against nginx", true), Task(2, "Write a page in Lyn", false)]
+    return page.app("My tasks", [page.back("#eef1f5"), page.ink("#1c2024")], State(tasks, "", "All", 3), change, view)
+}

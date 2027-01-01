@@ -2300,7 +2300,7 @@ ocall:
 1:	call	oflt
 	movl	%eax, %r12d
 	call	ofull
-	movl	$O_FTOI, %edi
+	movl	$O_FTOI|F_KEEP<<16, %edi	/* also when nobody wants its answer: it may end in an error */
 	movl	%r12d, %esi
 	xorl	%edx, %edx
 	call	omk

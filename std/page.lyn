@@ -1,0 +1,216 @@
+m/page
+/// A page written in Lyn and nothing else (docs/PAGE.md, #1258): what it has, how it looks and what it does. These are values, and std/screen.lyn draws them in a
+/// window of Lyn. There is no HTML, CSS nor JavaScript in between.
+///
+///   .f/app()>App{^page.app("Count",[page.pad(24)],State{n:0},change,view)}
+///   f/change(s:State,a:Act)>State{..}       what the state is after something happens
+///   f/view(s:State)>Node{..}                what the page has with that state
+///
+/// A text is always a text, as nobody reads it as something else.
+
+/// kind: what it is. text: what it says. hint: what it is for, said where it is empty and to who does not see it. key: which one it is among its brothers, "" nobody asks.
+/// act: nothing, or one: the act that it gives, or a function that takes what was written and gives it
+r/Node{kind:S looks:L[Look] text:S hint:S key:S kids:L[Node] act:L}
+/// when: "" always, "hover", "focus", "active", or the most that the window may be wide
+r/Look{when:S name:S value:L}
+r/App{name:S looks:L[Look] state:Json change:Fn view:Fn}
+
+.f/app(name:S,ls:L[L[Look]],state:Json,change:Fn,view:Fn)>App{^App{name:name looks:looks(ls) state:state change:change view:view}}
+
+/// ---- what it has
+
+f/node(kind:S,text:S,hint:S,ls:L[L[Look]],kids:L[Node],act:L)>Node{^Node{kind:kind looks:looks(ls) text:text hint:hint key:"" kids:kids act:act}}
+.f/text(x:S)>Node{^node("words",x,"",[],[],[])}
+/// the same node, and which one it is: in a list whose items move, each one keeps what somebody was doing in it
+.f/keyed(key:S,n:Node)>Node{^Node{kind:n.kind looks:n.looks text:n.text hint:n.hint key:key kids:n.kids act:n.act}}
+/// the same node, and its name for who does not see it
+.f/called(name:S,n:Node)>Node{^Node{kind:n.kind looks:n.looks text:n.text hint:name key:n.key kids:n.kids act:n.act}}
+/// the same node, that does this when it is pressed
+.f/pressed(act:Json,n:Node)>Node{^Node{kind:n.kind looks:n.looks text:n.text hint:n.hint key:n.key kids:n.kids act:[act]}}
+
+/// what is in it goes one below the other; with row() one beside the other
+.f/box(looks:L[L[Look]],kids:L[Node])>Node{^node("box","","",looks,kids,[])}
+.f/body(looks:L[L[Look]],kids:L[Node])>Node{^node("body","","",looks,kids,[])}
+.f/header(looks:L[L[Look]],kids:L[Node])>Node{^node("header","","",looks,kids,[])}
+.f/footer(looks:L[L[Look]],kids:L[Node])>Node{^node("footer","","",looks,kids,[])}
+.f/section(looks:L[L[Look]],kids:L[Node])>Node{^node("section","","",looks,kids,[])}
+.f/menu(looks:L[L[Look]],kids:L[Node])>Node{^node("menu","","",looks,kids,[])}
+.f/list(looks:L[L[Look]],kids:L[Node])>Node{^node("list","","",looks,kids,[])}
+.f/item(looks:L[L[Look]],kids:L[Node])>Node{^node("item","","",looks,kids,[])}
+/// level 1 is the one of the page, and 6 the smallest
+.f/title(level:I,x:S,ls:L[L[Look]])>Node@pre{level>=1 and level<=6}{^node(str_concat("title",str_int(level)),x,"",ls,[],[])}
+.f/words(x:S,looks:L[L[Look]])>Node{^node("words",x,"",looks,[],[])}
+.f/paragraph(x:S,looks:L[L[Look]])>Node{^node("paragraph",x,"",looks,[],[])}
+/// text with letters of one width
+.f/code(x:S,looks:L[L[Look]])>Node{^node("code",x,"",push(looks,fixed()),[],[])}
+/// rows of cells, and the first row says what each column is
+.f/table(head:L[S],rows:L[L[Node]],looks:L[L[Look]],cell:L[L[Look]])>Node{
+  hs:=list_map(head,|x|node("cell","","",cell,[words(x,[bold()])],[]))
+  rs:=list_map(rows,|r|node("line","","",[],list_map(r,|c|node("cell","","",cell,[c],[])),[]))
+  all:=[node("line","","",[],hs,[])]
+  %r~rs{all=push(all,r)}
+  ^node("table","","",looks,all,[])
+}
+/// another page: an address as lyn://example.org/a.lyn, or a file of the same place
+.f/link(x:S,to:S,looks:L[L[Look]])>Node{^node("link",x,to,looks,[],[])}
+
+/// ---- what it does. An act is a value of the program, and change gets it
+
+.f/button(x:S,act:Json,looks:L[L[Look]])>Node{^node("button",x,"",looks,[],[act])}
+/// one line to write: act takes what is written, each time that it changes
+.f/field(x:S,hint:S,act:Fn,looks:L[L[Look]])>Node{^node("field",x,hint,looks,[],[act])}
+.f/secret(x:S,hint:S,act:Fn,looks:L[L[Look]])>Node{^node("secret",x,hint,looks,[],[act])}
+/// many lines to write
+.f/area(x:S,hint:S,act:Fn,looks:L[L[Look]])>Node{^node("area",x,hint,looks,[],[act])}
+.f/check(x:B,says:S,act:Json,looks:L[L[Look]])>Node{
+  ?x{^node("check","yes",says,looks,[],[act])}
+  ^node("check","",says,looks,[],[act])
+}
+/// one of some texts: act takes the one that is chosen
+.f/choice(x:S,all:L[S],says:S,act:Fn,looks:L[L[Look]])>Node{^node("choice",x,says,looks,list_map(all,|o|text(o)),[act])}
+/// what is in it is sent together: with the key Enter in one of its fields, or with a button of send
+.f/form(act:Json,looks:L[L[Look]],kids:L[Node])>Node{^node("form","","",looks,kids,[act])}
+.f/send(x:S,looks:L[L[Look]])>Node{^node("send",x,"",looks,[],[])}
+
+/// ---- how it looks. The numbers are units: a pixel, or more on a dense screen. Each one gives a list, so that what goes together is one more of them: looks
+
+f/look(name:S,value:L)>L[Look]{^[Look{when:"" name:name value:value}]}
+/// "#rgb", "#rrggbb" or "#rrggbbaa". Nothing else is a colour
+.f/colour(c:S)>B{
+  n:=str_len(c)
+  ?n!=4 and n!=7 and n!=9{^false}
+  ?str_slice(c,0,1)!="#"{^false}
+  %i~range(1,n){?str_contains("0123456789abcdefABCDEF",str_slice(c,i,i+1))==false{^false}}
+  ^true
+}
+f/full_colour(c:S)>S{
+  ?str_len(c)!=4{^c}
+  out:=["#"]
+  %i~range(1,4){out=push(push(out,str_slice(c,i,i+1)),str_slice(c,i,i+1))}
+  ^str_join(out,"")
+}
+.f/back(c:S)>L[Look]@pre{colour(c)}{^look("back",[full_colour(c)])}
+.f/ink(c:S)>L[Look]@pre{colour(c)}{^look("ink",[full_colour(c)])}
+.f/line(n:I,c:S)>L[Look]@pre{colour(c)}{^look("line",[n,full_colour(c)])}
+.f/line_below(n:I,c:S)>L[Look]@pre{colour(c)}{^look("line_below",[n,full_colour(c)])}
+.f/shadow(n:I,c:S)>L[Look]@pre{colour(c)}{^look("shadow",[n,full_colour(c)])}
+.f/round(n:I)>L[Look]{^look("round",[n])}
+
+.f/pad(n:I)>L[Look]{^look("pads",[n,n])}
+/// up and down, and at the sides
+.f/pads(y:I,x:I)>L[Look]{^look("pads",[y,x])}
+/// the room around it
+.f/away(n:I)>L[Look]{^look("away",[n])}
+.f/below(n:I)>L[Look]{^look("below",[n])}
+/// in the middle of where it is, n from what is above and below
+.f/middle(n:I)>L[Look]{^look("middle",[n])}
+.f/wide(n:I)>L[Look]{^look("wide",[n])}
+.f/tall(n:I)>L[Look]{^look("tall",[n])}
+.f/wide_most(n:I)>L[Look]{^look("wide_most",[n])}
+.f/tall_least(n:I)>L[Look]{^look("tall_least",[n])}
+/// as wide as where it is
+.f/full()>L[Look]{^look("full",[])}
+
+/// what is in it goes one beside the other, or one below the other
+.f/row()>L[Look]{^look("way",["row"])}
+.f/column()>L[Look]{^look("way",["column"])}
+/// n columns of the same width
+.f/grid(n:I)>L[Look]@pre{n>=1}{^look("way",["grid",n])}
+.f/gap(n:I)>L[Look]{^look("gap",[n])}
+/// what does not fit in a row goes to another one below
+.f/wrap()>L[Look]{^look("wrap",[])}
+/// it takes the room that is left
+.f/grow()>L[Look]{^look("grow",[])}
+/// the room that is left goes between them, or around them
+.f/apart()>L[Look]{^look("spread",["apart"])}
+.f/centre()>L[Look]{^look("spread",["centre"])}
+/// the middle of each one at the same height; in a column, one below the middle of the other
+.f/level()>L[Look]{^look("level",[])}
+.f/hidden()>L[Look]{^look("hidden",[])}
+/// what is taller than it is seen with the wheel
+.f/moves()>L[Look]{^look("moves",[])}
+
+.f/size(n:I)>L[Look]{^look("size",[n])}
+.f/bold()>L[Look]{^look("bold",[])}
+.f/crossed()>L[Look]{^look("crossed",[])}
+.f/fixed()>L[Look]{^look("fixed",[])}
+.f/text_centre()>L[Look]{^look("text",["centre"])}
+.f/text_end()>L[Look]{^look("text",["end"])}
+.f/hand()>L[Look]{^look("hand",[])}
+
+f/only(when:S,ls:L[L[Look]])>L[Look]{^list_map(looks(ls),|l|Look{when:when name:l.name value:l.value})}
+.f/hover(ls:L[L[Look]])>L[Look]{^only("hover",ls)}
+.f/focus(ls:L[L[Look]])>L[Look]{^only("focus",ls)}
+.f/active(ls:L[L[Look]])>L[Look]{^only("active",ls)}
+/// in a window of n or less
+.f/narrow(n:I,ls:L[L[Look]])>L[Look]{^only(str_int(n),ls)}
+/// some that go together, and have a name in the program. The last one says it, when two say the same
+.f/looks(all:L[L[Look]])>L[Look]{
+  out:=[]
+  %ls~all{%l~ls{out=push(out,l)}}
+  ^out
+}
+
+/// ---- a page that runs in another process: its tree goes as a text, and comes back without its acts. std/far.lyn uses these
+
+/// the looks that there are go once, as the nodes of a page have the same ones
+.f/sent(n:Node)>Json{
+  ls:=all_looks(n,[])
+  ^[list_map(ls,|l|list_map(l,|x|[x.when,x.name,x.value])),tree(n,ls)]
+}
+f/place(ls:L[L[Look]],x:L[Look])>I{
+  %i~range(0,len(ls)){?get(ls,i)==x{^i}}
+  ^-1
+}
+f/all_looks(n:Node,ls0:L[L[Look]])>L[L[Look]]{
+  ls:=ls0
+  ?place(ls,n.looks)<0{ls=push(ls,n.looks)}
+  %k~n.kids{ls=all_looks(k,ls)}
+  ^ls
+}
+f/tree(n:Node,ls:L[L[Look]])>Json{^[n.kind,place(ls,n.looks),n.text,n.hint,n.key,list_map(n.kids,|k|tree(k,ls)),len(n.act)]}
+/// a look that somebody else wrote: a number that is too big is a smaller one, and a text that is not a colour is black
+f/sane(v:Json)>Json{
+  s:=json_stringify(v)
+  ?str_find(s,"\"#")==0{
+    ?colour(v)==false{^"#000000"}
+    ^v
+  }
+  ?str_find(s,"\"")==0{^v}
+  ?v>100000{^100000}
+  ?v<0{^0}
+  ^v
+}
+.f/looks_taken(j:L)>L[Look]{^list_map(j,|l|Look{when:get(l,0) name:get(l,1) value:list_map(get(l,2),sane)})}
+.f/taken(j:Json)>Node{
+  ls:=list_map(get(j,0),looks_taken)
+  ^tree_taken(get(j,1),ls)
+}
+f/tree_taken(j:Json,ls:L[L[Look]])>Node{
+  some:=[]
+  ?get(j,6)>0{some=[0]}
+  ^Node{kind:get(j,0) looks:get(ls,get(j,1)) text:get(j,2) hint:get(j,3) key:get(j,4) kids:list_map(get(j,5),|k|tree_taken(k,ls)) act:some}
+}
+
+/// a name for each node of a page: that of where it is, and its key or its place. Two states of a page have the same name for the same node
+.f/name_in(up:S,n:Node,i:I)>S{
+  ?n.key!=""{^str_join([up,"k",str_replace(n.key,"\x1f","")],"\x1f")}
+  ^str_join([up,str_int(i)],"\x1f")
+}
+/// the node of that name
+.f/named(n:Node,me:S,id:S)>Option[Node]{
+  ?me==id{^Some(n)}
+  %i~range(0,len(n.kids)){
+    k:=get(n.kids,i)
+    kid:=name_in(me,k,i)
+    ?kid==id or str_find(id,str_concat(kid,"\x1f"))==0{^named(k,kid,id)}
+  }
+  ^None
+}
+/// the act of a node, with what was written in it
+.f/act_of(n:Node,wrote:S)>L{
+  ?len(n.act)==0{^[]}
+  a:=get(n.act,0)
+  ?n.kind=="field" or n.kind=="secret" or n.kind=="area" or n.kind=="choice"{^[a(wrote)]}
+  ^[a]
+}

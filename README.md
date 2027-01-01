@@ -94,6 +94,7 @@ While it begins with `0.`, what works today can change in the next version. Befo
 - [What a text costs](docs/TEXTS.md): which functions go along the whole text.
 - [Databases](docs/DB.md): sqlite and PostgreSQL, where a value never becomes part of the question.
 - [A server](docs/SERVE.md): a page or an API over HTTP, where what a client says cannot get to a file, SQL or a command by itself.
+- [A page](docs/PAGE.md): what it has, how it looks and what it does, all in Lyn. Lyn draws it in its own window and brings it from a server, with no HTML, CSS nor JavaScript.
 - [One function for many types](docs/GENERICS.md): `f/id[T](x:T)>T`, and `--check` keeps what `T` is.
 - [What is done when a block ends](docs/DEFER.md): `defer close(fd)`, also with an error.
 - [JSON](docs/JSON.md): read into a record, with what is wrong and where.
