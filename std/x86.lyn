@@ -1105,6 +1105,8 @@ f/instruction(a:I,p:I,n:I,h:I)>I/io{
   t:=g(a,8)
   r:=find(t,p,n,h)
   ?r!=0{
+    /// `ret $24` was a `ret`, and nobody knew. syscall goes by another way in Windows, and fnstsw may say its %ax
+    ?ffi_get(r,16,8)==2 and g(a,24)>0 and ffi_get(r,24,8)!=3845 and ffi_get(r,24,8)!=57312{bad(a,p,4)}
     encode(a,r,0)
     ^0
   }
@@ -1146,41 +1148,41 @@ f/instruction(a:I,p:I,n:I,h:I)>I/io{
 /// name kind numbers: everything that is not a condition
 f/instructions()>S{
   ^str_join(["add 1 0 or 1 1 adc 1 2 sbb 1 3 and 1 4 sub 1 5 xor 1 6 cmp 1 7 mov 3 test 4 lea 5 push 6 pop 7 inc 8 0 dec 8 1 not 9 2 neg 9 3 mul 9 4 div 9 6 idiv 9 7",
-  "rol 10 0 ror 10 1 rcl 10 2 rcr 10 3 shl 10 4 sal 10 4 shr 10 5 sar 10 7 imul 11 movabs 12 xchg 14 bswap 15 bt 16 4 bts 16 5 btr 16 6 btc 16 7",
-  "shld 17 164 shrd 17 172 bsf 18 0 188 bsr 18 0 189 popcnt 18 243 184 lzcnt 18 243 189 tzcnt 18 243 188 jmp 19 call 20 xadd 34 192 cmpxchg 34 176",
-  "movzbw 13 182 2 1 movzbl 13 182 4 1 movzbq 13 182 8 1 movzwl 13 183 4 1 movzwq 13 183 8 1 movsbw 13 190 2 1 movsbl 13 190 4 1 movsbq 13 190 8 1",
-  "movswl 13 191 4 1 movswq 13 191 8 1 movslq 13 99 8 0",
-  "ret 2 195 1 leave 2 201 1 hlt 2 244 1 ud2 2 3851 2 nop 2 144 1 pause 2 62352 2 syscall 2 3845 2 cpuid 2 4002 2 rdtsc 2 3889 2 xgetbv 2 983504 3 clc 2 248 1 stc 2 249 1 cmc 2 245 1 cld 2 252 1 std 2 253 1",
-  "cltq 2 18584 2 cwtl 2 152 1 cltd 2 153 1 cqto 2 18585 2 movsb 2 164 1 movsw 2 26277 2 movsl 2 165 1 movsq 2 18597 2 stosb 2 170 1 stosw 2 26283 2 stosl 2 171 1 stosq 2 18603 2",
-  "lodsb 2 172 1 lodsl 2 173 1 lodsq 2 18605 2 scasb 2 174 1 scasw 2 26287 2 scasl 2 175 1 scasq 2 18607 2 cmpsb 2 166 1 cmpsl 2 167 1 cmpsq 2 18599 2",
-  "lfence 2 1027816 3 mfence 2 1027824 3 sfence 2 1027832 3 prefetchnta 31 0 prefetcht0 31 1 prefetcht1 31 2 prefetcht2 31 3",
-  "fld1 2 55784 2 fldl2t 2 55785 2 fldl2e 2 55786 2 fldpi 2 55787 2 fldlg2 2 55788 2 fldln2 2 55789 2 fldz 2 55790 2 fchs 2 55776 2 fabs 2 55777 2 f2xm1 2 55792 2 fyl2x 2 55793 2 fptan 2 55794 2 fpatan 2 55795 2",
-  "fprem1 2 55797 2 fprem 2 55800 2 fyl2xp1 2 55801 2 fsqrt 2 55802 2 fsincos 2 55803 2 frndint 2 55804 2 fscale 2 55805 2 fsin 2 55806 2 fcos 2 55807 2 fnstsw 2 57312 2 fninit 2 56291 2",
-  "fxch 29 217 200 fld 29 217 192 fstp 29 221 216 fadd 29 216 192 fmul 29 216 200 fsub 29 216 224 fsubr 29 216 232 fdiv 29 216 240 fdivr 29 216 248 faddp 29 222 192 fmulp 29 222 200 fsubp 29 222 224 fsubrp 29 222 232 fdivp 29 222 240 fdivrp 29 222 248 fucomip 29 223 232 fcomip 29 223 240 fucomi 29 219 232",
-  "flds 28 217 0 fldl 28 221 0 fsts 28 217 2 fstl 28 221 2 fstps 28 217 3 fstpl 28 221 3 fldt 28 219 5 fstpt 28 219 7 fildl 28 219 0 fildq 28 223 5 fistpl 28 219 3 fistpq 28 223 7 fldcw 28 217 5 fnstcw 28 217 7 ldmxcsr 28 4014 2 stmxcsr 28 4014 3"]," ")
+    "rol 10 0 ror 10 1 rcl 10 2 rcr 10 3 shl 10 4 sal 10 4 shr 10 5 sar 10 7 imul 11 movabs 12 xchg 14 bswap 15 bt 16 4 bts 16 5 btr 16 6 btc 16 7",
+    "shld 17 164 shrd 17 172 bsf 18 0 188 bsr 18 0 189 popcnt 18 243 184 lzcnt 18 243 189 tzcnt 18 243 188 jmp 19 call 20 xadd 34 192 cmpxchg 34 176",
+    "movzbw 13 182 2 1 movzbl 13 182 4 1 movzbq 13 182 8 1 movzwl 13 183 4 1 movzwq 13 183 8 1 movsbw 13 190 2 1 movsbl 13 190 4 1 movsbq 13 190 8 1",
+    "movswl 13 191 4 1 movswq 13 191 8 1 movslq 13 99 8 0",
+    "ret 2 195 1 leave 2 201 1 hlt 2 244 1 ud2 2 3851 2 nop 2 144 1 pause 2 62352 2 syscall 2 3845 2 cpuid 2 4002 2 rdtsc 2 3889 2 xgetbv 2 983504 3 clc 2 248 1 stc 2 249 1 cmc 2 245 1 cld 2 252 1 std 2 253 1",
+    "cltq 2 18584 2 cwtl 2 152 1 cltd 2 153 1 cqto 2 18585 2 movsb 2 164 1 movsw 2 26277 2 movsl 2 165 1 movsq 2 18597 2 stosb 2 170 1 stosw 2 26283 2 stosl 2 171 1 stosq 2 18603 2",
+    "lodsb 2 172 1 lodsl 2 173 1 lodsq 2 18605 2 scasb 2 174 1 scasw 2 26287 2 scasl 2 175 1 scasq 2 18607 2 cmpsb 2 166 1 cmpsl 2 167 1 cmpsq 2 18599 2",
+    "lfence 2 1027816 3 mfence 2 1027824 3 sfence 2 1027832 3 prefetchnta 31 0 prefetcht0 31 1 prefetcht1 31 2 prefetcht2 31 3",
+    "fld1 2 55784 2 fldl2t 2 55785 2 fldl2e 2 55786 2 fldpi 2 55787 2 fldlg2 2 55788 2 fldln2 2 55789 2 fldz 2 55790 2 fchs 2 55776 2 fabs 2 55777 2 f2xm1 2 55792 2 fyl2x 2 55793 2 fptan 2 55794 2 fpatan 2 55795 2",
+    "fprem1 2 55797 2 fprem 2 55800 2 fyl2xp1 2 55801 2 fsqrt 2 55802 2 fsincos 2 55803 2 frndint 2 55804 2 fscale 2 55805 2 fsin 2 55806 2 fcos 2 55807 2 fnstsw 2 57312 2 fninit 2 56291 2",
+    "fxch 29 217 200 fld 29 217 192 fstp 29 221 216 fadd 29 216 192 fmul 29 216 200 fsub 29 216 224 fsubr 29 216 232 fdiv 29 216 240 fdivr 29 216 248 faddp 29 222 192 fmulp 29 222 200 fsubp 29 222 224 fsubrp 29 222 232 fdivp 29 222 240 fdivrp 29 222 248 fucomip 29 223 232 fcomip 29 223 240 fucomi 29 219 232",
+    "flds 28 217 0 fldl 28 221 0 fsts 28 217 2 fstl 28 221 2 fstps 28 217 3 fstpl 28 221 3 fldt 28 219 5 fstpt 28 219 7 fildl 28 219 0 fildq 28 223 5 fistpl 28 219 3 fistpq 28 223 7 fldcw 28 217 5 fnstcw 28 217 7 ldmxcsr 28 4014 2 stmxcsr 28 4014 3"]," ")
 }
 /// SSE and AVX. prefix (0 66 F2 F3), map, opcode, form or the opcode that stores
 f/vectors()>S{
   ^str_join(["movaps 0 1 28 29 movups 0 1 10 11 movapd 66 1 28 29 movupd 66 1 10 11 movss F3 1 10 11 movsd F2 1 10 11 movdqa 66 1 6F 7F movdqu F3 1 6F 7F lddqu F2 1 F0 0 movntdq 66 1 0 E7",
-  "addps 0 1 58 0 addpd 66 1 58 0 addss F3 1 58 0 addsd F2 1 58 0 mulps 0 1 59 0 mulpd 66 1 59 0 mulss F3 1 59 0 mulsd F2 1 59 0 subps 0 1 5C 0 subpd 66 1 5C 0 subss F3 1 5C 0 subsd F2 1 5C 0",
-  "divps 0 1 5E 0 divpd 66 1 5E 0 divss F3 1 5E 0 divsd F2 1 5E 0 minss F3 1 5D 0 minsd F2 1 5D 0 maxss F3 1 5F 0 maxsd F2 1 5F 0 sqrtss F3 1 51 0 sqrtsd F2 1 51 0 sqrtps 0 1 51 0 sqrtpd 66 1 51 0",
-  "andps 0 1 54 0 andpd 66 1 54 0 andnps 0 1 55 0 andnpd 66 1 55 0 orps 0 1 56 0 orpd 66 1 56 0 xorps 0 1 57 0 xorpd 66 1 57 0 ucomiss 0 1 2E 0 ucomisd 66 1 2E 0 comiss 0 1 2F 0 comisd 66 1 2F 0",
-  "unpcklps 0 1 14 0 unpcklpd 66 1 14 0 unpckhpd 66 1 15 0 movhlps 0 1 12 0 movlhps 0 1 16 0 shufps 0 1 C6 1 shufpd 66 1 C6 1 cvtsd2ss F2 1 5A 0 cvtss2sd F3 1 5A 0 cvtdq2pd F3 1 E6 0 cvtdq2ps 0 1 5B 0 cvttps2dq F3 1 5B 0",
-  "pxor 66 1 EF 0 por 66 1 EB 0 pand 66 1 DB 0 pandn 66 1 DF 0 paddb 66 1 FC 0 paddw 66 1 FD 0 paddd 66 1 FE 0 paddq 66 1 D4 0 psubb 66 1 F8 0 psubw 66 1 F9 0 psubd 66 1 FA 0 psubq 66 1 FB 0",
-  "pmullw 66 1 D5 0 pmulhw 66 1 E5 0 pmulhuw 66 1 E4 0 pmuludq 66 1 F4 0 pmaddwd 66 1 F5 0 pmaddubsw 66 2 04 0 pmulld 66 2 40 0 psadbw 66 1 F6 0 pavgb 66 1 E0 0 pminub 66 1 DA 0 pmaxub 66 1 DE 0 pminsw 66 1 EA 0 pmaxsw 66 1 EE 0",
-  "pcmpeqb 66 1 74 0 pcmpeqw 66 1 75 0 pcmpeqd 66 1 76 0 pcmpgtb 66 1 64 0 pcmpgtw 66 1 65 0 pcmpgtd 66 1 66 0 pmovmskb 66 1 D7 0 movmskpd 66 1 50 0 packuswb 66 1 67 0 packsswb 66 1 63 0 packssdw 66 1 6B 0 packusdw 66 2 2B 0",
-  "punpcklbw 66 1 60 0 punpcklwd 66 1 61 0 punpckldq 66 1 62 0 punpcklqdq 66 1 6C 0 punpckhbw 66 1 68 0 punpckhwd 66 1 69 0 punpckhdq 66 1 6A 0 punpckhqdq 66 1 6D 0 pshufb 66 2 00 0 pshufd 66 1 70 1 pshuflw F2 1 70 1 pshufhw F3 1 70 1",
-  "palignr 66 3 0F 1 pblendw 66 3 0E 1 pinsrd 66 3 22 1 pinsrw 66 1 C4 1 pclmulqdq 66 3 44 1 roundsd 66 3 0B 1 pmovzxbw 66 2 30 0 pmovzxwd 66 2 33 0 ptest 66 2 17 0",
-  "aesenc 66 2 DC 0 aesenclast 66 2 DD 0 aesdec 66 2 DE 0 aesdeclast 66 2 DF 0 aesimc 66 2 DB 0 aeskeygenassist 66 3 DF 1 sha256msg1 0 2 CC 0 sha256msg2 0 2 CD 0 sha1nexte 0 2 C8 0 sha1msg1 0 2 C9 0 sha1msg2 0 2 CA 0 sha1rnds4 0 3 CC 1"]," ")
+    "addps 0 1 58 0 addpd 66 1 58 0 addss F3 1 58 0 addsd F2 1 58 0 mulps 0 1 59 0 mulpd 66 1 59 0 mulss F3 1 59 0 mulsd F2 1 59 0 subps 0 1 5C 0 subpd 66 1 5C 0 subss F3 1 5C 0 subsd F2 1 5C 0",
+    "divps 0 1 5E 0 divpd 66 1 5E 0 divss F3 1 5E 0 divsd F2 1 5E 0 minss F3 1 5D 0 minsd F2 1 5D 0 maxss F3 1 5F 0 maxsd F2 1 5F 0 sqrtss F3 1 51 0 sqrtsd F2 1 51 0 sqrtps 0 1 51 0 sqrtpd 66 1 51 0",
+    "andps 0 1 54 0 andpd 66 1 54 0 andnps 0 1 55 0 andnpd 66 1 55 0 orps 0 1 56 0 orpd 66 1 56 0 xorps 0 1 57 0 xorpd 66 1 57 0 ucomiss 0 1 2E 0 ucomisd 66 1 2E 0 comiss 0 1 2F 0 comisd 66 1 2F 0",
+    "unpcklps 0 1 14 0 unpcklpd 66 1 14 0 unpckhpd 66 1 15 0 movhlps 0 1 12 0 movlhps 0 1 16 0 shufps 0 1 C6 1 shufpd 66 1 C6 1 cvtsd2ss F2 1 5A 0 cvtss2sd F3 1 5A 0 cvtdq2pd F3 1 E6 0 cvtdq2ps 0 1 5B 0 cvttps2dq F3 1 5B 0",
+    "pxor 66 1 EF 0 por 66 1 EB 0 pand 66 1 DB 0 pandn 66 1 DF 0 paddb 66 1 FC 0 paddw 66 1 FD 0 paddd 66 1 FE 0 paddq 66 1 D4 0 psubb 66 1 F8 0 psubw 66 1 F9 0 psubd 66 1 FA 0 psubq 66 1 FB 0",
+    "pmullw 66 1 D5 0 pmulhw 66 1 E5 0 pmulhuw 66 1 E4 0 pmuludq 66 1 F4 0 pmaddwd 66 1 F5 0 pmaddubsw 66 2 04 0 pmulld 66 2 40 0 psadbw 66 1 F6 0 pavgb 66 1 E0 0 pminub 66 1 DA 0 pmaxub 66 1 DE 0 pminsw 66 1 EA 0 pmaxsw 66 1 EE 0",
+    "pcmpeqb 66 1 74 0 pcmpeqw 66 1 75 0 pcmpeqd 66 1 76 0 pcmpgtb 66 1 64 0 pcmpgtw 66 1 65 0 pcmpgtd 66 1 66 0 pmovmskb 66 1 D7 0 movmskpd 66 1 50 0 packuswb 66 1 67 0 packsswb 66 1 63 0 packssdw 66 1 6B 0 packusdw 66 2 2B 0",
+    "punpcklbw 66 1 60 0 punpcklwd 66 1 61 0 punpckldq 66 1 62 0 punpcklqdq 66 1 6C 0 punpckhbw 66 1 68 0 punpckhwd 66 1 69 0 punpckhdq 66 1 6A 0 punpckhqdq 66 1 6D 0 pshufb 66 2 00 0 pshufd 66 1 70 1 pshuflw F2 1 70 1 pshufhw F3 1 70 1",
+    "palignr 66 3 0F 1 pblendw 66 3 0E 1 pinsrd 66 3 22 1 pinsrw 66 1 C4 1 pclmulqdq 66 3 44 1 roundsd 66 3 0B 1 pmovzxbw 66 2 30 0 pmovzxwd 66 2 33 0 ptest 66 2 17 0",
+    "aesenc 66 2 DC 0 aesenclast 66 2 DD 0 aesdec 66 2 DE 0 aesdeclast 66 2 DF 0 aesimc 66 2 DB 0 aeskeygenassist 66 3 DF 1 sha256msg1 0 2 CC 0 sha256msg2 0 2 CD 0 sha1nexte 0 2 C8 0 sha1msg1 0 2 C9 0 sha1msg2 0 2 CA 0 sha1rnds4 0 3 CC 1"]," ")
 }
 f/avxes()>S{
   /// prefix (0, 66 F3 F2 as 0 1 2 3), W, map, opcode, form
   ^str_join(["vaddsd 3 0 1 58 3 vsubsd 3 0 1 5C 3 vmulsd 3 0 1 59 3 vdivsd 3 0 1 5E 3 vsqrtsd 3 0 1 51 3 vaddss 2 0 1 58 3 vsubss 2 0 1 5C 3 vmulss 2 0 1 59 3 vdivss 2 0 1 5E 3 vrcpss 2 0 1 53 3 vcvtsd2ss 3 0 1 5A 3 vcvtss2sd 2 0 1 5A 3",
-  "vandpd 1 0 1 54 3 vorpd 1 0 1 56 3 vxorpd 1 0 1 57 3 vandps 0 0 1 54 3 vxorps 0 0 1 57 3 vminsd 3 0 1 5D 3 vmaxsd 3 0 1 5F 3 vucomisd 1 0 1 2E 2 vcomisd 1 0 1 2F 2 vmovapd 1 0 1 28 5 vmovaps 0 0 1 28 5 vmovsd 3 0 1 10 5 vmovss 2 0 1 10 5",
-  "vfmadd132sd 1 1 2 99 3 vfmadd213sd 1 1 2 A9 3 vfmadd231sd 1 1 2 B9 3 vfmsub132sd 1 1 2 9B 3 vfmsub213sd 1 1 2 AB 3 vfmsub231sd 1 1 2 BB 3 vfnmadd132sd 1 1 2 9D 3 vfnmadd213sd 1 1 2 AD 3 vfnmadd231sd 1 1 2 BD 3 vroundsd 1 0 3 0B 4",
-  "vaddpd 1 0 1 58 3 vsubpd 1 0 1 5C 3 vmulpd 1 0 1 59 3 vmaxpd 1 0 1 5F 3 vminpd 1 0 1 5D 3 vunpckhpd 1 0 1 15 3 vpaddq 1 0 1 D4 3 vpor 1 0 1 EB 3 vpand 1 0 1 DB 3 vpxor 1 0 1 EF 3 vpcmpgtq 1 0 2 37 3 vpcmpeqq 1 0 2 29 3",
-  "vdivpd 1 0 1 5E 3 vroundpd 1 0 3 09 9 vpmuldq 1 0 2 28 3 vpermd 1 0 2 36 3 vmovmskpd 1 0 1 50 2 vptest 1 0 2 17 2 vbroadcastsd 1 0 2 19 2 vpbroadcastq 1 0 2 59 2 vextractf128 1 0 3 19 6 vextracti128 1 0 3 39 6 vmovupd 1 0 1 10 5 vmovups 0 0 1 10 5 vmovdqu 2 0 1 6F 7 vzeroupper 0 0 1 77 8",
-  "vpaddd 1 0 1 FE 3 vpmaddwd 1 0 1 F5 3 vpsubd 1 0 1 FA 3 vpsubq 1 0 1 FB 3 vpmaxsd 1 0 2 3D 3 vpminsd 1 0 2 39 3 vpmuludq 1 0 1 F4 3 vpunpckhqdq 1 0 1 6D 3 vpsrad 1 0 1 72 14 vpslld 1 0 1 72 16 vpsrld 1 0 1 72 12 vpsrlq 1 0 1 73 12 vpsllq 1 0 1 73 16"]," ")
+    "vandpd 1 0 1 54 3 vorpd 1 0 1 56 3 vxorpd 1 0 1 57 3 vandps 0 0 1 54 3 vxorps 0 0 1 57 3 vminsd 3 0 1 5D 3 vmaxsd 3 0 1 5F 3 vucomisd 1 0 1 2E 2 vcomisd 1 0 1 2F 2 vmovapd 1 0 1 28 5 vmovaps 0 0 1 28 5 vmovsd 3 0 1 10 5 vmovss 2 0 1 10 5",
+    "vfmadd132sd 1 1 2 99 3 vfmadd213sd 1 1 2 A9 3 vfmadd231sd 1 1 2 B9 3 vfmsub132sd 1 1 2 9B 3 vfmsub213sd 1 1 2 AB 3 vfmsub231sd 1 1 2 BB 3 vfnmadd132sd 1 1 2 9D 3 vfnmadd213sd 1 1 2 AD 3 vfnmadd231sd 1 1 2 BD 3 vroundsd 1 0 3 0B 4",
+    "vaddpd 1 0 1 58 3 vsubpd 1 0 1 5C 3 vmulpd 1 0 1 59 3 vmaxpd 1 0 1 5F 3 vminpd 1 0 1 5D 3 vunpckhpd 1 0 1 15 3 vpaddq 1 0 1 D4 3 vpor 1 0 1 EB 3 vpand 1 0 1 DB 3 vpxor 1 0 1 EF 3 vpcmpgtq 1 0 2 37 3 vpcmpeqq 1 0 2 29 3",
+    "vdivpd 1 0 1 5E 3 vroundpd 1 0 3 09 9 vpmuldq 1 0 2 28 3 vpermd 1 0 2 36 3 vmovmskpd 1 0 1 50 2 vptest 1 0 2 17 2 vbroadcastsd 1 0 2 19 2 vpbroadcastq 1 0 2 59 2 vextractf128 1 0 3 19 6 vextracti128 1 0 3 39 6 vmovupd 1 0 1 10 5 vmovups 0 0 1 10 5 vmovdqu 2 0 1 6F 7 vzeroupper 0 0 1 77 8",
+    "vpaddd 1 0 1 FE 3 vpmaddwd 1 0 1 F5 3 vpsubd 1 0 1 FA 3 vpsubq 1 0 1 FB 3 vpmaxsd 1 0 2 3D 3 vpminsd 1 0 2 39 3 vpmuludq 1 0 1 F4 3 vpunpckhqdq 1 0 1 6D 3 vpsrad 1 0 1 72 14 vpslld 1 0 1 72 16 vpsrld 1 0 1 72 12 vpsrlq 1 0 1 73 12 vpsllq 1 0 1 73 16"]," ")
 }
 f/hex(s:S)>I/io{
   n:=0

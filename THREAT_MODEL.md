@@ -64,7 +64,7 @@ On Linux x86-64, with the optimizer and without it. Windows runs the same code, 
 | `--safe-check` and `--hot-patch` run the program | #806 |
 | `fsdir` reads files in `sql_eval`; a superuser in `pg_eval` | the comments in `src/host/x86_64/kits.S` |
 | JSON with too much inside ends the program in `json_parse`, with an error; `json_ok` tells before | `src/host/x86_64/json.S`, `json_deep` |
-| Raw memory | `docs/QA_DEBUG.md`, "Nothing protects raw memory" |
+| Raw memory | `docs/QA_DEBUG.md`, "Little protects raw memory" |
 | A TLS connection that is cut looks as if it ended well | `std/tls.lyn`, `pump` |
 | A file in `/tmp` with a fixed name: `lyn_wire_inbox.jsonl` | `src/front/x86_64/fe.S` |
 | `sh_eval` lets `>` and any command go | `src/host/x86_64/kits.S`, `kit_safe` |

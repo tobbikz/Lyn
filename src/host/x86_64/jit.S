@@ -3750,34 +3750,32 @@ jinl:
 	movq	8(%rdi), %rax
 	ret
 /* the first two, added, in rax; the first is a place of memory and may not be 0 */
-.Ljk_at:
+.Ljk_at:				/* rax where it is: of r13 bytes, in what ffi_mem gave when it comes from there */
 	movq	8(%r14), %rdi
 	call	jeasy
 	testl	%eax, %eax
 	je	1f
 	movq	(%r14), %rdi
 	call	ji
-	EM	0x48,0x85,0xc0,0x0f,0x84
-	leaq	nat_null_c(%rip), %rdi
-	call	jrel
 	movq	8(%r14), %rdi
 	call	jrcx
-	EM	0x48,0x01,0xc8
-	ret
+	jmp	2f
 1:	movl	$8, %edi
 	call	jnew
 	pushq	%rax
 	movq	(%r14), %rdi
 	call	ji
-	EM	0x48,0x85,0xc0,0x0f,0x84
-	leaq	nat_null_c(%rip), %rdi
-	call	jrel
 	movq	(%rsp), %rsi
 	JM	0x89, 0, W
 	movq	8(%r14), %rdi
 	call	ji
+	EM	0x48,0x89,0xc1
 	popq	%rsi
-	JM	0x03, 0, W
+	JM	0x8b, 0, W
+2:	EM	0xba
+	movl	%r13d, %eax
+	call	je4
+	CALLS	nat_at
 	ret
 .Ljk_be:
 	movl	$3, %ecx
@@ -8976,6 +8974,77 @@ nat_getout_c: call nat_sync
 	jmp	get_out
 nat_null_c: call nat_sync
 	jmp	nat_null
+/* rax the address, rcx how far, edx how many bytes > rax where that is. What ffi_mem gave has its size before it (heap.S): any other thing has a number there that
+ * is too big to be out of. When it is out of it, or there may be nothing before it as it begins a page, hp_within is asked */
+	.type	nat_at, @function
+nat_at:
+	testl	$4088, %eax			/* in the first 8 bytes of a page */
+	je	1f
+	movq	-8(%rax), %r8
+	xorq	%rax, %r8
+	notq	%r8
+	subq	%rdx, %r8
+	jb	1f
+	cmpq	%rcx, %r8
+	jb	1f
+	addq	%rcx, %rax
+	ret
+1:	testq	%rax, %rax
+	je	2f
+	pushq	%rax
+	pushq	%rcx
+	pushq	%rdx
+	pushq	%rdx
+	pushq	%rcx
+	pushq	%rax
+	call	nat_near
+	popq	%rdx
+	popq	%rcx
+	popq	%rax
+	jc	3f
+	addq	%rcx, %rax
+	ret
+2:	addq	$8, %rsp
+	jmp	nat_null_c
+3:	addq	$8, %rsp
+	jmp	nat_past_c
+/* on the stack the address, how far and how many bytes, that go away: CF when that is out of it, and then nat_past_c says it. All registers are kept */
+	.globl	nat_near, nat_past_c
+	.type	nat_near, @function
+nat_near:
+	.irp	r, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+	pushq	%\r
+	.endr
+	movq	80(%rsp), %rdi
+	movq	88(%rsp), %rsi
+	movq	96(%rsp), %rdx
+	movq	%rsi, ma_said+8(%rip)
+	movq	%rdx, ma_said+16(%rip)
+	movl	$3, %eax
+	testq	%rdi, %rdi
+	je	1f
+	call	hp_within
+1:	movq	%rax, ma_said(%rip)
+	movq	%rdx, ma_said+24(%rip)
+	movq	72(%rsp), %rcx			/* where it goes back, in the place of the last of the three */
+	movq	%rcx, 96(%rsp)
+	negl	%eax				/* CF: not 0. A pop and lea keep it */
+	.irp	r, r11, r10, r9, r8, rdi, rsi, rdx, rcx, rax
+	popq	%\r
+	.endr
+	leaq	24(%rsp), %rsp
+	ret
+nat_past_c:
+	call	nat_sync
+	movq	ma_said(%rip), %rax
+	cmpl	$3, %eax
+	je	nat_null
+	movq	ma_said+8(%rip), %rsi
+	movq	ma_said+16(%rip), %rcx
+	movq	ma_said+24(%rip), %rdx
+	jmp	ma_bad
+	.local	ma_said
+	.comm	ma_said, 32, 8
 nat_div_c:
 	testq	%rcx, %rcx
 	jne	nat_div
