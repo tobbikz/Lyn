@@ -389,6 +389,15 @@ nat_cat:
 	call	wkit
 	jmp	6b
 
+/* a text that grows needs rdx bytes > rdx how many it gets: twice as many, or a quarter more when it is long, as the memory ends at 8 GB. rcx is lost */
+	.type	wroom, @function
+wroom:	movq	%rdx, %rcx
+	cmpq	$128<<20, %rdx
+	jb	1f
+	shrq	$2, %rcx
+1:	addq	%rcx, %rdx
+	ret
+
 /* s = str_concat(s, x): rdi the variable, rsi the value of x, that is not s */
 	.globl	nat_append
 	.type	nat_append, @function
@@ -441,8 +450,9 @@ nat_append:
 	movq	16(%rbx), %rdi
 	call	tlen
 	pushq	%rax
-	leaq	32(%rax,%r14), %rdi
-	addq	%rdi, %rdi
+	leaq	32(%rax,%r14), %rdx
+	call	wroom
+	movq	%rdx, %rdi
 	pushq	%rdi
 	call	gc_raw
 	movq	8(%rsp), %rdx
@@ -457,7 +467,8 @@ nat_append:
 	movq	$PKT, (%rbx)
 	movq	$0, 8(%rbx)
 	jmp	3b
-6:	leaq	(%rcx,%rcx), %rdx		/* twice as much room */
+6:	movq	%rcx, %rdx
+	call	wroom
 	movq	%rdx, %r12
 	movq	32(%rbx), %rsi
 	addq	$8, %rsi
@@ -547,7 +558,8 @@ nat_appl:
 	popq	%r12
 	popq	%rbx
 	ret
-2:	leaq	64(%rax,%rax), %rdx
+2:	leaq	32(%rax), %rdx
+	call	wroom
 	pushq	%rdx
 	movq	32(%rbx), %rsi
 	addq	$8, %rsi

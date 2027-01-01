@@ -659,7 +659,7 @@ gc_collect:
 	jne	1b
 	movq	gc_bits(%rip), %rdi
 	movq	gc_top(%rip), %rcx
-	shlq	$7, %rcx
+	shlq	$5, %rcx			/* 256 bytes of each block, and no more: the lengths and the classes of the blocks come after them */
 	rep stosq
 	call	pk_forget
 	/* fixed while marking: r12 heap r13 bytes in use r14 mark stack pointer r15 bits */

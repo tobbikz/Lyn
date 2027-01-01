@@ -24,6 +24,8 @@ The command below is a loop that builds a list of 8,000 texts, 200 times, and dr
 
 The loop allocated 244.44 MB and the peak stayed at 20.7 MB, with 60 collections. The times are of that one run. A later run can print other milliseconds. The peak is the fact this page keeps: the loop did not grow without bound.
 
+The heap has 8 GB at most. What does not fit ends the program with `E508: out of memory` and its line: a text, a list, a map, what `str_replace`, `str_join`, `str_split` and `read_file` give (`tests/dogfood/heap_far.lyn`). When the computer has less than that, it is the system that ends the program.
+
 `LYN_MEM_LIMIT=BYTES` ends with `E508: out of memory` when the heap would grow past that size. A limit that tests can set is #779. `lyn guest` runs generated code with it, and with a limit of steps and of time ([Guest](GUEST.md), #871). A program with a budget is #935. This page does not add another limit.
 
 `lyn prof FILE` prints the bytes each function allocated. It does not print fuel used, and it does not print contracts that failed. The pasted run is in `docs/QA_DEBUG.md`.
