@@ -1,0 +1,28 @@
+// expect: a text and a number: 4 of 4 are errors
+// expect: each one with its line: true
+// expect: what can be compared: 3 of 3 are right
+// #1119: "0"==0 was true, and lyn --check said nothing. Two values of another type are not compared: a text is never a number.
+m/text_no_number
+i/proc
+i/sys
+f/checked(dir:V[S,path],line:S)>S/io,fs{
+  file:=sys.below(dir,"a.lyn")
+  write_file(file,str_join(["m/a\nf/main()>U/io{\n  x:=str_join(args(),\"\")\n  n:=len(args())\n  print(",line,")\n}\n"],""))
+  ^get(proc.run([sys.full("/proc/self/exe"),"--check",file],[str_concat("LYN_ROOT=",env_get("LYN_ROOT"))],"",10000),1)
+}
+f/main()>U/io,fs{
+  dir:=sys.own_tmp("text_no_number")
+  defer{_z:=sys.remove_tree(dir)}
+  bad:=0
+  lines:=0
+  %l~["\"0\"==0","x==n","n!=x","x!=1.5"]{
+    s:=checked(dir,l)
+    ?str_contains(s,"E321: `"){bad=bad+1}
+    ?str_contains(s,"a.lyn:5"){lines=lines+1}
+  }
+  print(str_join(["a text and a number: ",str_int(bad)," of 4 are errors"],""))
+  ?lines==4{print("each one with its line: true")}:{print("each one with its line: false")}
+  right:=0
+  %l~["x==str_int(n)","sys_int(x)==n","n==1.0"]{?str_contains(checked(dir,str_replace(l,"sys_int(x)","str_len(x)")),"check ok"){right=right+1}}
+  print(str_join(["what can be compared: ",str_int(right)," of 3 are right"],""))
+}

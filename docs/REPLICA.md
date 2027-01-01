@@ -34,7 +34,7 @@ head 3c2681ac14ac76d67a85b36631b9465aa1865dfa9d58b5aa64bf6b6e34ceb844
 `lyn replica check` of that file printed `replica: same bytes: 4 files and the result (3 bytes, exit 0)`.
 
 The modules are those that the program reaches with `i/`, theirs, and those of `std` and of `src/lang`. An unused `i/` is left out. The data are those named after
-`OUT`; a relative subfolder is kept. Each file is kept by its name, its sha256 and its size. A negative length, an unknown or missing header line, two files of the same name, and a name with a space are refused. A file with a zero byte is kept whole: `read_file` would cut it, so
+`OUT`; a relative subfolder is kept. Each file is kept by its name, its sha256 and its size. A negative length, an unknown or missing header line, two files of the same name, and a name with a space are refused. A file with a zero byte is kept whole: `read_file` refuses it, so
 the replica reads with `sys.all`. The Lyn binary itself is not inside the replica (it is hundreds of kilobytes); its sha256 is.
 
 ## What it guarantees

@@ -33,7 +33,7 @@ f/hex(s:S,i:I)>I{
   }
   ^v
 }
-/// why a text is not read here, before json_ok: too deep. After it: \u0000 (a text of Lyn would lose it), half of a letter, a number that an F or an I does not hold,
+/// why a text is not read here, before json_ok: too deep. After it: half of a letter, a number that an F or an I does not hold,
 /// and bytes that are no UTF-8
 f/too_deep(s:S)>B{
   n:=str_len(s)
@@ -67,7 +67,6 @@ f/odd(s:S)>S{
       ?c==92{
         ?ch(s,i+1)==117{
           u:=hex(s,i+2)
-          ?u==0{^"a \\u0000 in a text"}
           ?u>=56320 and u<57344{^"half of a letter: a low \\u without its high one"}
           ?u>=55296 and u<56320{
             ?ch(s,i+6)!=92 or ch(s,i+7)!=117{^"half of a letter: a high \\u without its low one"}
@@ -133,7 +132,11 @@ f/twice(v:Json)>S{
 .f/read(s:S)>Result[Json,S]{
   ?str_len(s)>most(){^Err("more than 1 MiB of JSON")}
   ?too_deep(s){^Err(str_join(["more than ",str_int(deepest())," levels one inside of the other"],""))}
-  ?json_ok(s)==false{^Err("not JSON")}
+  ?json_ok(s)==false{
+    /// the most common one of those that other readers take
+    ?str_contains(s,"\\u0000"){^Err("a \\u0000 in a text, or not JSON")}
+    ^Err("not JSON")
+  }
   why:=odd(s)
   ?why!=""{^Err(why)}
   v:=json_parse(s)
@@ -273,26 +276,26 @@ f/odd_pattern(re:S)>S{
         e:=str_find(str_slice(re,i,n),":]")
         ?e>0{i=i+e+1}
       }
-    }:{
-      ?c==91{
-        set=true
-        first=true
-        ?ch(re,i+1)==94{i=i+1}
-      }
-      ?c==123{
-        j:=i+1
-        @digit(ch(re,j)){j=j+1}
-        a:=j-i-1
-        b:=0
-        ?ch(re,j)==44{
-          j=j+1
-          k:=j
-          @digit(ch(re,j)){j=j+1}
-          b=j-k
+      }:{
+        ?c==91{
+          set=true
+          first=true
+          ?ch(re,i+1)==94{i=i+1}
         }
-        ?a<1 or a>4 or b>4 or ch(re,j)!=125{^"a { that is not {2}, {2,} or {2,5}: write \\{ for the sign"}
-        i=j
-      }
+        ?c==123{
+          j:=i+1
+          @digit(ch(re,j)){j=j+1}
+          a:=j-i-1
+          b:=0
+          ?ch(re,j)==44{
+            j=j+1
+            k:=j
+            @digit(ch(re,j)){j=j+1}
+            b=j-k
+          }
+          ?a<1 or a>4 or b>4 or ch(re,j)!=125{^"a { that is not {2}, {2,} or {2,5}: write \\{ for the sign"}
+          i=j
+        }
     }}
     i=i+1
   }
@@ -1087,8 +1090,8 @@ f/circles_of(m:M)>S/io{
       why:=bad_in(a,m)
       ?why!=""{^[why]}
       #read(s){
-      Err(e)>{^[e]}
-      Ok(v)>{^judge(a,v,"$",false,m)}
+        Err(e)>{^[e]}
+        Ok(v)>{^judge(a,v,"$",false,m)}
     }}
   }
 }
@@ -1207,18 +1210,18 @@ f/anchored(re:S)>B{
         e:=str_find(str_slice(re,i,n),":]")
         ?e>0{i=i+e+1}
       }
-    }:{
-      ?c==91{
-        set=true
-        first=true
-        ?ch(re,i+1)==94{i=i+1}
-      }
-      ?c==40{deep=deep+1}
-      ?c==41{
-        deep=deep-1
-        ?deep<0{^false}
-      }
-      ?c==124 and deep==0{^false}
+      }:{
+        ?c==91{
+          set=true
+          first=true
+          ?ch(re,i+1)==94{i=i+1}
+        }
+        ?c==40{deep=deep+1}
+        ?c==41{
+          deep=deep-1
+          ?deep<0{^false}
+        }
+        ?c==124 and deep==0{^false}
     }}
     i=i+1
   }

@@ -1157,6 +1157,7 @@ fread_all:				/* the same, in the arena */
 	movq	%rbx, %rdi
 	call	fe_free
 	movq	%r12, %rax
+	movq	%rbp, %rdx			/* how many bytes, as a text ends at a 0 */
 	popq	%r12
 	popq	%rbp
 	popq	%rbx
@@ -9595,9 +9596,22 @@ kit_core:
 	movq	%rax, %rdi
 	call	fread_all
 	movq	%rax, %rbp
+	movq	%rdx, 272(%rsp)
 	movq	%r12, %rdi
 	call	fclose@PLT
-	jmp	.L1466
+	movq	%rbp, %rdi
+	xorl	%esi, %esi
+	movq	272(%rsp), %rdx
+	call	memchr@PLT
+	testq	%rax, %rax
+	je	.L1466
+	movq	%rax, %rdx			/* #1126: what comes after it would be lost, and nobody would know */
+	subq	%rbp, %rdx
+	movq	%r14, %rsi
+	leaq	.LC_nul(%rip), %rdi
+	xorl	%eax, %eax
+	call	die
+.LC_nul: .string "E_FS: %s has a byte 0 at %lld: a text ends there, and the rest would be lost. sys.all reads such a file"
 .L1621:
 	movl	$2, %edi
 	movl	$73, %r15d

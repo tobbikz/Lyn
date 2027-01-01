@@ -1,0 +1,36 @@
+// expect: a file with a byte 0: 4
+// expect: what is before it only: 4
+// expect: read_file_soft: 4
+// expect: str_chr(0): E517
+// expect: in json: 2 wrong, 1 right
+// #1126: a text ends at a byte 0, so what has one is an error and never a shorter text. In json a name with one was the same as the name without it.
+m/text_no_zero
+i/proc
+i/sys
+f/says(dir:V[S,path],line:S)>S/io,fs{
+  file:=sys.below(dir,"a.lyn")
+  write_file(file,str_join(["m/a\nf/main()>U/io,fs{print(",line,")}\n"],""))
+  ^get(proc.run([sys.full("/proc/self/exe"),file],[str_concat("LYN_ROOT=",env_get("LYN_ROOT"))],"",10000),1)
+}
+f/place(s:S)>S{^get(str_split(get_or(str_split(s,"has a byte 0 at "),1,"nothing:"),":"),0)}
+f/main()>U/io,fs,ffi{
+  dir:=sys.own_tmp("text_no_zero")
+  defer{_z:=sys.remove_tree(dir)}
+  b:=ffi_mem(8)
+  _r:=ffi_call(ffi_sym(0,"memcpy"),[b,"<a/>",4])
+  _r=ffi_call(ffi_sym(0,"memcpy"),[b+5,"<b>",3])
+  file:=sys.below(dir,"zero.xml")
+  fd:=sys.create(file,384)
+  _w:=sys.write(fd,b,8)
+  _c:=sys.close(fd)
+  print(str_concat("a file with a byte 0: ",place(says(dir,str_join(["str_len(read_file(\"",file,"\"))"],"")))))
+  ok:=sys.below(dir,"ok.xml")
+  write_file(ok,"<a/>")
+  print(str_concat("what is before it only: ",str_int(str_len(read_file(ok)))))
+  print(str_concat("read_file_soft: ",place(says(dir,str_join(["str_len(read_file_soft(\"",file,"\"))"],"")))))
+  ?str_contains(says(dir,"str_len(str_chr(0))"),"E517: str_chr: a text has no byte 0"){print("str_chr(0): E517")}:{print("str_chr(0) gives a text")}
+  wrong:=0
+  right:=0
+  %x~["\"a\\u0000b\"","{\"a\\u0000b\":1}","\"a\\u0001b\""]{#json_read(x,Json){Ok(_v)>{right=right+1} Err(_e)>{wrong=wrong+1}}}
+  print(str_join(["in json: ",str_int(wrong)," wrong, ",str_int(right)," right"],""))
+}

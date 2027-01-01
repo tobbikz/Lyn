@@ -55,7 +55,7 @@ f/main()>U/io,fs,ffi{
       write_file(at,get(a,0))
       p:=proc.run([me,at],[],"",20000)
       got:=get(p,1)
-      ?get(p,0)!=0 or str_trim(got)!=str_trim(get(b,0)){
+      ?get(p,0)!="0" or str_trim(got)!=str_trim(get(b,0)){
         bad=bad+1
         print(str_join(["FAIL ",name,": it says <",str_trim(got),"> and the page <",str_trim(get(b,0)),">"],""))
       }

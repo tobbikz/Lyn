@@ -1,6 +1,6 @@
 // expect: ok
 // What + - * / < > == && || ? and @ are for: another type is refused by --check when it knows it (E320, E321), and ends the program with the
-// same error when nobody could know it before (json). What is right goes on, also a number beside a text in ==, that are compared as written.
+// same error when nobody could know it before (json). What is right goes on, also a number beside a text in ==, where nobody knew it before: those are compared as written.
 m/check_operands
 i/sys
 i/proc
@@ -26,6 +26,8 @@ f/main()>U/io,fs{
   c:=["--check"]
   join:=": two texts are joined with str_concat"
   bad=bad+try(d,c,"print(3>\"a\")",order(">","I","S"))
+  bad=bad+try(d,c,"print(1==\"1\")",same("==","I","S"))
+  bad=bad+try(d,[],"print(json_parse(\"1\")==\"1\")","")
   bad=bad+try(d,c,"?5{print(\"five\")}",cond("I"))
   bad=bad+try(d,c,"?\"a\"{print(1)}",cond("S"))
   bad=bad+try(d,c,"n:=2 @n{n=n-1}",cond("I"))
@@ -53,7 +55,7 @@ f/main()>U/io,fs{
   bad=bad+try(d,[],str_concat(l,"print(2-j)"),num("-","L"))
   bad=bad+try(d,[],str_concat(l,"print(j>0)"),order(">","L","I"))
   bad=bad+try(d,[],str_concat(n,"print(j<2.5)"),order("<","None","F"))
-  bad=bad+try(d,[],"print(1<2) print(1<2.5) print(\"a\"<\"b\") print(1==\"1\") print(true==true) print(yes()==1) print(not yes()) print(1==1 && yes())","")
+  bad=bad+try(d,[],"print(1<2) print(1<2.5) print(\"a\"<\"b\") print(true==true) print(yes()==1) print(not yes()) print(1==1 && yes())","")
   bad=bad+try(d,[],"j:=json_parse(\"5\") print(j+1.5) print(j<6) print(j==5) k:=json_parse(\"true\")\n ?k{print(j/2)}","")
   // half of what nobody knows is not an I
   bad=bad+try(d,[],"x:=get(json_parse(\"[2.5]\"),0) print(3.0-x/2) print(2*x+0.5)","")

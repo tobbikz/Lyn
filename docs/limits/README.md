@@ -5,7 +5,7 @@
 | Limit | What happens | Issue |
 |---|---|---|
 | Machines | x86_64 only, Linux and Windows. macOS waits for the runtime port | [#1123](https://github.com/tobbikz/Lyn/issues/1123) |
-| A text | A text ends at its first NUL byte | [#1126](https://github.com/tobbikz/Lyn/issues/1126) |
+| A text | A text has no byte 0. A file, a `\u0000` of json or a `str_chr(0)` with one is an error, and nothing is lost in silence | [#1126](https://github.com/tobbikz/Lyn/issues/1126) |
 | Recursion | The stack is the limit, 8 MB in most of Linux and 16 MB in Windows. There `down` below goes about 230,000 calls deep, and 15,000 with `LYN_OPT=0`. Past it the program ends with `E506: recursion limit`, which says how many calls there were. `ulimit -s` changes it (256 MB at most count). `recursion_limit(n)` sets a smaller one, `recursion_limit_get()` is 0 when there is none. A last call to itself becomes a loop, and has no limit: `down(200000,0)` printed `200000` | [#1015](https://github.com/tobbikz/Lyn/issues/1015) · [#1132](https://github.com/tobbikz/Lyn/issues/1132) |
 | Nesting | More than 20,000 things one inside of the other ends with `E324` | |
 | `@fuel` | More than 4095 calls deep ends with `E504` | |
@@ -22,7 +22,7 @@
 `lyn tests/dogfood/limits_shown.lyn` shows three of these limits and prints:
 
 ```text
-NUL: a file of 5 bytes, ab NUL cd, is read as "ab"
+NUL: a file of 5 bytes, ab NUL cd, is an error with its place
 recursion: down(1000) gives 1000 and down(10000) gives 10000, without end it is E506, and with recursion_limit(500) down(1000) is E506
 fmt: the line breaks between items stay
 a Tn through a list: refused at a file, SQL, a command and a page

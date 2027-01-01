@@ -19,7 +19,7 @@ f/no(text:S,piece:S,bad:I,why:S)>I/io{
   ^bad
 }
 
-f/main()>U/io,fs{
+f/main()>U/io,fs,ffi{
   root:=env_get("LYN_ROOT")
   ?root==""{root=env_get("PWD")}
   bad:=0
@@ -39,8 +39,8 @@ f/main()>U/io,fs{
   bad=need(readme,"docs/ERRORS.md",bad)
   art:=read_file(sys.join(root,"docs/art/README.md"))
   bad=no(art,"ended with `E340`",bad,"art page still ends with the E340 sentence")
-  gif:=read_file(sys.join(root,"docs/art/check.gif"))
-  wide:=str_packed(gif,6)/8+str_packed(gif,7)/8*256
+  gif:=sys.all(sys.join(root,"docs/art/check.gif"))
+  wide:=ffi_get(get(gif,0),6,2)
   ?wide<=1040{
     print(str_join(["check.gif width",str_int(wide)]," "))
     bad=bad+1

@@ -43,7 +43,7 @@ f/main()>U/io,fs,ffi{
   ?sys.there(sys.join(home,"src/lyn.txt"))==false{up_bad=up_bad+1}
   sum:=digest(file)
   up_n=up_n+1
-  ?str_contains(hash.text(256,read_file(file)),sum)==true{up_bad=up_bad+1}
+  ?str_len(sum)!=64{up_bad=up_bad+1}
   seedno:=proc.run([lyn,"update",file,sum,prefix],[],"",5000)
   up_n=up_n+1
   ?get(seedno,0)=="0" or str_contains(get(seedno,1),"not a seed")==false{up_bad=up_bad+1}

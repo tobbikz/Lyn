@@ -17,6 +17,13 @@ f/need(text:S,piece:S,bad:I)>I/io{
   }
   ^bad
 }
+// is that text somewhere in the file? All its bytes are looked at: read_file gave only those before its first 0. A PNG that moves has acTL
+f/holds(path:S,x:S)>B/io,ffi{
+  a:=sys.all(path)
+  at:=ffi_call(ffi_sym(0,"memmem"),[get(a,0),get(a,1),x,str_len(x)])
+  _r:=ffi_free(get(a,0))
+  ^at!=0
+}
 f/have(root:S,name:S,bad:I)>I/io,fs{
   ?file_exists(sys.join(root,name))==false{
     print(str_join(["missing",name]," "))
@@ -39,7 +46,7 @@ f/only_palette(text:S,bad:I)>I/io{
   ^bad
 }
 
-f/main()>U/io,fs{
+f/main()>U/io,fs,ffi{
   root:=env_get("LYN_ROOT")
   ?root==""{root=env_get("PWD")}
   bad:=0
@@ -135,21 +142,17 @@ f/main()>U/io,fs{
   bad=have(root,"docs/art/speed-01.png",bad)
   bad=have(root,"docs/art/speed-35.png",bad)
   ?file_exists(sys.join(root,"docs/art/speed-01.png")){
-    png:=read_file(sys.join(root,"docs/art/speed-01.png"))
-    ?str_contains(png,"PNG")==false{bad=bad+1 print("speed-01.png is not a PNG")}
-    ?str_contains(png,"NETSCAPE"){bad=bad+1 print("speed-01.png still animates")}
-    ?str_contains(png,"PNG")==false{bad=bad+1 print("speed-01.png lost its PNG mark")}
+    ?holds(sys.join(root,"docs/art/speed-01.png"),"PNG")==false{bad=bad+1 print("speed-01.png is not a PNG")}
+    ?holds(sys.join(root,"docs/art/speed-01.png"),"acTL"){bad=bad+1 print("speed-01.png still animates")}
   }
   ?file_exists(sys.join(root,"docs/art/pack.gif")){bad=bad+1 print("docs/art/pack.gif is still there")}
   bad=have(root,"docs/art/pack.png",bad)
   ?file_exists(sys.join(root,"docs/art/pack.png")){
-    pack:=read_file(sys.join(root,"docs/art/pack.png"))
-    ?str_contains(pack,"PNG")==false{bad=bad+1 print("pack.png is not a PNG")}
-    ?str_contains(pack,"NETSCAPE"){bad=bad+1 print("pack.png still animates")}
+    ?holds(sys.join(root,"docs/art/pack.png"),"PNG")==false{bad=bad+1 print("pack.png is not a PNG")}
+    ?holds(sys.join(root,"docs/art/pack.png"),"acTL"){bad=bad+1 print("pack.png still animates")}
   }
   ?file_exists(sys.join(root,"docs/art/speed-12.png")){
-    png12:=read_file(sys.join(root,"docs/art/speed-12.png"))
-    ?str_contains(png12,"PNG")==false{bad=bad+1 print("speed-12.png is not a PNG")}
+    ?holds(sys.join(root,"docs/art/speed-12.png"),"PNG")==false{bad=bad+1 print("speed-12.png is not a PNG")}
   }
   ?file_exists(sys.join(root,"docs/art/turtle.svg")){
     bad=only_palette(read_file(sys.join(root,"docs/art/turtle.svg")),bad)

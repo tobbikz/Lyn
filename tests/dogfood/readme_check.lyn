@@ -26,7 +26,7 @@ f/main()>U/io,fs,ffi{
   bad=said("readme path",readme,"examples/error_unverified_path.lyn",bad)
   bad=said("readme noio error",readme,"lyn: line 4, column 4: `main` is pure, and it needs `io` in error_pure_io.lyn",bad)
   bad=said("readme e340",readme,"lyn: E340: `write_file` takes a path, and here it gets what `read_file` brings from outside in error_unverified_path.main at examples/error_unverified_path.lyn:4",bad)
-  ?get(noio,0)==0 or get(noio,0)=="0"{bad=bad+1 print("noio check did not fail")}
-  ?get(path,0)==0 or get(path,0)=="0"{bad=bad+1 print("path check did not fail")}
+  ?get(noio,0)=="0"{bad=bad+1 print("noio check did not fail")}
+  ?get(path,0)=="0"{bad=bad+1 print("path check did not fail")}
   print(str_join(["readme check:",str_int(bad),"missing"]," "))
 }
