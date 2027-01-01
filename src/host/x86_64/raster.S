@@ -1606,6 +1606,8 @@ h_str_chr:					/* codepoint → its UTF-8 text */
 	movq	%rsp, %rsi
 	call	rs_args
 	movl	(%rsp), %eax
+	testl	%eax, %eax
+	je	8f
 	leaq	8(%rsp), %rdi
 	movq	$0, (%rdi)
 	cmpl	$0x80, %eax
@@ -1647,6 +1649,8 @@ h_str_chr:					/* codepoint → its UTF-8 text */
 	movq	%rax, %rdi
 	addq	$24, %rsp
 	jmp	sp_str
+8:	leaq	r_nochr(%rip), %rdi
+	call	al_die
 9:	andl	$0x3f, %ecx
 	orl	$0x80, %ecx
 	movb	%cl, (%rdi)
@@ -2255,6 +2259,8 @@ r_text:	.string	"iiffsi"
 r_glyph: .string "iiiiiiii"
 r_line:	.string	"iffff"
 r_quad:	.string	"iffffff"
+	.globl	r_nochr
+r_nochr: .string "E517: str_chr: a text has no byte 0"
 r_size:	.string	"E517: drawing: size out of range"
 	.macro	NAMES n:vararg
 	.irp	x, \n

@@ -1,4 +1,4 @@
-// expect: NUL: a file of 5 bytes, ab NUL cd, is read as "ab"
+// expect: NUL: a file of 5 bytes, ab NUL cd, is an error with its place
 // expect: recursion: down(1000) gives 1000 and down(10000) gives 10000, without end it is E506, and with recursion_limit(500) down(1000) is E506
 // expect: fmt: the line breaks between items stay
 // expect: a Tn through a list: refused at a file, SQL, a command and a page
@@ -59,8 +59,8 @@ f/main()>U/io,fs,ffi{
   n:=sys.write(fd,b,5)
   r:=sys.close(fd)
   r=ffi_free(b)
-  got:=read_file(at)
-  says(n==5 and got=="ab","NUL: a file of 5 bytes, ab NUL cd, is read as \"ab\"",str_join([str_int(n),got]," "))
+  got:=run(me,file,str_join(["m/a\nf/main()>U/io,fs{print(read_file(\"",at,"\"))}\n"],""))
+  says(n==5 and str_contains(got,"has a byte 0 at 2"),"NUL: a file of 5 bytes, ab NUL cd, is an error with its place",str_join([str_int(n),got]," "))
 
   a:=run(me,file,deep("",1000))
   b10:=run(me,file,deep("",10000))

@@ -1,0 +1,48 @@
+// expect: 3 bytes of a long text take the same wherever their place comes from: true
+// limit: 30
+// #1127: with a place that came from a field or from a list, str_slice took as long as the whole text: 318 ms with 1 MB and 1272 with 4. 40000 slices of 4 MB are
+// compared with those of 1 MB, each one the best of 5, and under 20 ms nobody asks
+m/slice_places
+r/P{i:I}
+f/mk(i:I)>P{^P{i:i}}
+f/ml(i:I)>L[I]{^[i]}
+f/of_field(s:S,n:I)>I{
+  t:=0
+  %i~range(0,n){
+    k:=mk(i).i
+    t=t+str_len(str_slice(s,k,k+3))
+  }
+  ^t
+}
+f/of_list(s:S,n:I)>I{
+  t:=0
+  %i~range(0,n){
+    k:=get(ml(i),0)
+    t=t+str_len(str_slice(s,k,k+3))
+  }
+  ^t
+}
+f/best(f:Fn,s:S)>I/io{
+  b:=1000000
+  %_i~range(0,5){
+    a:=now_ms()
+    _n:=f(s,40000)
+    ?now_ms()-a<b{b=now_ms()-a}
+  }
+  ^b
+}
+f/text(mb:I)>S{^str_join(list_map(range(0,mb*65536),|_i|"0123456789abcdef"),"")}
+f/main()>U/io{
+  one:=text(1)
+  four:=text(4)
+  bad:=0
+  %f~[of_field,of_list]{
+    a:=best(f,one)
+    b:=best(f,four)
+    ?b>20 and b>a*2{
+      bad=bad+1
+      print(str_join([str_int(a)," ms with 1 MB and ",str_int(b)," with 4"],""))
+    }
+  }
+  ?bad==0{print("3 bytes of a long text take the same wherever their place comes from: true")}
+}

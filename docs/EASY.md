@@ -510,7 +510,6 @@ The owner wants no more structural changes to the language after a short list. T
 - [#1202](https://github.com/tobbikz/Lyn/issues/1202): remainder and bit operations, as built-in functions.
 - [#780](https://github.com/tobbikz/Lyn/issues/780): change one field of a record.
 - [#585](https://github.com/tobbikz/Lyn/issues/585): a type for bytes.
-- [#1119](https://github.com/tobbikz/Lyn/issues/1119): `"0"==0` is no longer true. This is the only one that breaks existing code.
 - One built-in that turns any value into the text `print` shows. Today `str_int` takes whole numbers and `str_float` takes decimals.
 
 After the list, code that works keeps working, and fixes and library functions go on ([#954](https://github.com/tobbikz/Lyn/issues/954)).

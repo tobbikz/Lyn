@@ -598,11 +598,14 @@ wletter:
 	movq	$0, (%rsi)
 	cmpl	$0x80, %eax
 	jae	1f
-	movb	%al, (%rsi)
-	xorl	%edx, %edx
 	testl	%eax, %eax
-	setne	%dl
+	je	4f
+	movb	%al, (%rsi)
+	movl	$1, %edx
 	ret
+4:	leaq	r_nochr(%rip), %rdi		/* #1126 */
+	xorl	%eax, %eax
+	call	al_die
 1:	movl	$1, %edx			/* how many come after the first one, that has 0xc0 0xe0 0xf0 */
 	movl	$0xc0, %r8d
 	cmpl	$0x800, %eax

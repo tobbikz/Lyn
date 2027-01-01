@@ -8071,10 +8071,12 @@ rk_ops:
 	testl	%eax, %eax
 	je	7f
 	jmp	9f
-14:	cmpl	%eax, %r8d			/* 1=="1" is true: a number and a text are compared as they are written */
+14:	cmpl	%eax, %r8d
 	je	9f
 	leal	(%r8,%rax), %ecx
 	cmpl	$5, %ecx			/* a B and an S */
+	je	7f
+	cmpl	$3, %ecx			/* a number and a text */
 	je	7f
 	cmpl	$4, %ecx			/* a B and a number: is(x)==1 is what is(x) says. Not n==true, and not n is that with false */
 	jne	9f

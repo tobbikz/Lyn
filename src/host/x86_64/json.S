@@ -703,7 +703,8 @@ jr_text:
 	jmp	7f
 5:	call	jr_hex4
 	testl	%eax, %eax
-	jle	4b				/* not hex, or NUL: nothing to add */
+	js	4b				/* not hex: nothing to add */
+	je	.Ljt_no				/* a text has no byte 0 (#1126): without it "a\u0000b" and "ab" were the same one */
 	movl	%eax, %edx
 	andl	$0xfc00, %edx
 	cmpl	$0xd800, %edx

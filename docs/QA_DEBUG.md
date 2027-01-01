@@ -142,7 +142,7 @@ record than the one that it takes, although it has the same fields.
 `E319` a function of the language that gets something that it does not take: `str_len(5)`, `abs(2.5)`. When it is not known before (json), the program ends with the
 same `E319` where it runs. A loop over what is no list, and a call of what is no function, are `E319` too.
 `E320` `+`, `-`, `*` or `/` of what is no number · `E321` a condition (`?`, `@`, `&&`, `||`) that is not a `B`, `<` or `>` of other things than two numbers or two texts,
-and `==` of two types: a list and a map, `L[I]` and `L[S]`, two records with other names, a `B` and a text, or of functions. A number and a text are equal when they are written the same.
+and `==` of two types: a list and a map, `L[I]` and `L[S]`, two records with other names, a `B` and a text, a number and a text (`"0"==0`, #1119), or of functions. An `I` and an `F` are compared. Where nobody knows the types before, as in json, a number and a text are equal when they are written the same: give it a type with `json_read` first.
 `==` and `!=` look inside: two lists are equal when they have equal things in the same order, two maps when they have the same names with equal values, in any order, two records of one
 type when each field is equal, and two values of an enum when they are the same one and carry equal things. Inside, an `I` and an `F` are compared as numbers, and anything else only
 with its own type: `[1]==["1"]` from json is false. An object of json is as a map. `None`, that is what `null` and a text that is no json
@@ -570,7 +570,7 @@ or a place it has gets another value, so they only add to those, and what change
 `list_sort(xs, 0)` sorts by bytes and `list_sort(xs, 1)` by number; equal ones keep their order.
 `str_packed(s, i)` is the letter at byte `i` times 8, plus how many bytes it takes: divide by 8, or ask `str.letter(s, i)` of `std/str.lyn`, that is only the letter.
 
-`read_file` reads to the end, also what says no size (`/proc`, pipes). A file that is not there ends the program, compiled and with `--aot` the same way. `read_file_soft` gives `""` when the file is not there, and `file_exists` tells that from an empty file. `sys.own_tmp("name")` is a folder for temporary files that only this user can open.
+`read_file` reads to the end, also what says no size (`/proc`, pipes). A file that is not there ends the program, compiled and with `--aot` the same way. A file with a byte 0 is no text, and ends the program with its place, with both of them: what comes after it would be lost (#1126). `sys.all` reads such a file, and `str_chr(0)` and `\u0000` in json are errors too. `read_file_soft` gives `""` when the file is not there, and `file_exists` tells that from an empty file. `sys.own_tmp("name")` is a folder for temporary files that only this user can open.
 
 `mem_rows(job)` turns the rows of a database that are in memory into JSON in one step: see `src/host/x86_64/crypt.S`.
 

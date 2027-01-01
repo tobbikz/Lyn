@@ -203,16 +203,17 @@ f/main()>U/io,fs,ffi{
   }:{
     me:=sys.full("/proc/self/exe")
     r:=proc.run([me,show],[],"",20000)
-    ?get(r,0)!=0 or str_contains(get(r,1),"hello from lyn")==false or str_contains(get(r,1),"true 42 [1,2,3]")==false{bad=bad+1 print(str_join(["FAIL print.lyn says <",str_trim(get(r,1)),">"],""))}
+    ?get(r,0)!="0" or str_contains(get(r,1),"hello from lyn")==false or str_contains(get(r,1),"true 42 [1,2,3]")==false{bad=bad+1 print(str_join(["FAIL print.lyn says <",str_trim(get(r,1)),">"],""))}
   }
   made:=sys.own_tmp("readme_start")
+  defer{_z:=sys.remove_tree(made)}
   project:=sys.join(made,"hello")
   born:=proc.run([sys.full("/proc/self/exe"),"new",project],[],"",20000)
-  ?get(born,0)!=0 or file_exists(sys.join(project,"main.lyn"))==false{
+  ?get(born,0)!="0" or file_exists(sys.join(project,"main.lyn"))==false{
     bad=bad+1 print("FAIL lyn new did not write the project")
   }:{
     ran:=proc.run([sys.full("/proc/self/exe"),sys.join(project,"main.lyn")],[],"",20000)
-    ?get(ran,0)!=0 or str_trim(get(ran,1))!="hello, world"{bad=bad+1 print(str_join(["FAIL new project says <",str_trim(get(ran,1)),"> instead of hello, world"],""))}
+    ?get(ran,0)!="0" or str_trim(get(ran,1))!="hello, world"{bad=bad+1 print(str_join(["FAIL new project says <",str_trim(get(ran,1)),"> instead of hello, world"],""))}
   }
   ?bad==0{print("ok")}:{print(str_join([str_int(bad)," README opening checks failed"],""))}
 }
