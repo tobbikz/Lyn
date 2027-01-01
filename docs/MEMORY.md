@@ -1,6 +1,6 @@
 # Memory
 
-Programs collect garbage in `src/host/x86_64/gc.S`. A collection runs after 4 MB, or when as much lives as that. [Build and debug](QA_DEBUG.md) has the longer note.
+Programs collect garbage in `src/host/x86_64/gc.S`. A collection runs after 256 KB to 4 MB, or when as much lives as that. It begins with 256 KB, and doubles while collecting takes more than 1 part in 128 of the time: a program that makes a lot gets to 4 MB at once, and one that waits stays small. [Build and debug](QA_DEBUG.md) has the longer note.
 
 ```mermaid
 flowchart LR
@@ -28,6 +28,28 @@ The loop allocated 244.44 MB and the peak stayed at 20.7 MB, with 60 collections
 
 `lyn prof FILE` prints the bytes each function allocated. It does not print fuel used, and it does not print contracts that failed. The pasted run is in `docs/QA_DEBUG.md`.
 
+## A program that waits
+
+What a program needed once stays with it, as it may need it again. `mem_rest()` is for one that did a lot and now waits: it collects, and gives back to the system the blocks of the heap where nothing lives, the free memory of `malloc`, the stacks where no task is, and the pages of its own file, that come back from it when they are read. It gives how many bytes of the heap that is.
+
+```lyn
+m/rested
+f/main()>U/io{
+  xs:=list_map(range(0,200000),|i|[i,i+1])
+  print(len(xs))
+  xs=[]
+  print(mem_rest()>1000000)
+}
+```
+```text
+200000
+true
+```
+
+It costs one collection and then a page fault for each 4 KB that is needed again, so it is not for the middle of the work. `std/serve.lyn` calls it after a second in which nothing came ([SERVE.md](SERVE.md#many-connections)).
+
+In a program of `--aot`, or a command of `lyn`, the collector does not read the program itself: the system says which of its pages were written (`/proc/self/pagemap`), and only those are looked at.
+
 ## Stress
 
 `LYN_GC_STRESS` makes the collector run often and fills freed cells with `0xDB`, so that a value freed too early shows.
@@ -47,7 +69,7 @@ flowchart LR
   Gap --> Pace[the wait follows what the collections cost]
 ```
 
-With `1`, at most 2048 ns are counted for each allocation, so time spent waiting for another program buys no more collections. The wait varies by up to a quarter, so that a loop is not always met at the same place. The usual collection after 4 MB still happens. The price is that in a long program most allocations are not followed by a collection, and two runs do not collect at the same places.
+With `1`, at most 2048 ns are counted for each allocation, so time spent waiting for another program buys no more collections. The wait varies by up to a quarter, so that a loop is not always met at the same place. The usual collection still happens. The price is that in a long program most allocations are not followed by a collection, and two runs do not collect at the same places.
 
 Before #1200, `1` was what `all` is now. On `main` `9357bfb`, `LYN_GC_STRESS=1 lyn qa` printed `qa: 311 passed, 26 failed (337 runs) in 1152808 ms, 24 jobs`. With the spacing it printed:
 

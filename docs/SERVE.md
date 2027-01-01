@@ -1,6 +1,6 @@
 # A server of HTTP
 
-`std/serve.lyn` answers HTTP/1.1. Each connection is a [task](TASKS.md), so one process holds thousands of them. All that a client says is `Tn`: it does not get to a file, SQL, a command or a page before a [verifier](VERIFY.md) looked at it.
+`std/serve.lyn` answers HTTP/1.1. A connection with a question is a [task](TASKS.md), and one that asks nothing is 4 bytes, so one process [holds thousands of them](#many-connections). All that a client says is `Tn`: it does not get to a file, SQL, a command or a page before a [verifier](VERIFY.md) looked at it.
 
 ```lyn
 i/serve
@@ -188,9 +188,9 @@ f/main()>U/io{
 
 | Clients | Answers a second |
 |---|---|
-| 1 | 78,125 |
-| 100 | 69,930 |
-| 1,000 | 56,657 |
+| 1 | 80,645 |
+| 100 | 78,740 |
+| 1,000 | 63,291 |
 
 It is the middle one of five runs.
 
@@ -200,10 +200,10 @@ It is the middle one of five runs.
 
 ```text
 100 clients, the middle one of 9 rounds of 20000 answers
-lyn 1.10.0-wave5-kits: 78740 answers a second, p50 1.175 ms, p99 2.150 ms, 12.500 ms of CPU for 1,000 answers, 12376 kB
-Rival: node, v22.24.0: 75757 answers a second, p50 0.861 ms, p99 7.351 ms, 14.000 ms of CPU for 1,000 answers, 66304 kB
-Rival: go, go1.27.5 linux/amd64: 110497 answers a second, p50 0.604 ms, p99 5.174 ms, 9.500 ms of CPU for 1,000 answers, 15020 kB
-Rival: python3, Python 3.13.18: 13140 answers a second, p50 3.896 ms, p99 20.891 ms, 78.000 ms of CPU for 1,000 answers, 21904 kB
+lyn 0.4.1: 77821 answers a second, p50 1.187 ms, p99 2.213 ms, 13.000 ms of CPU for 1,000 answers, 10968 kB
+Rival: node, v22.24.0: 72727 answers a second, p50 0.947 ms, p99 7.494 ms, 15.000 ms of CPU for 1,000 answers, 66216 kB
+Rival: go, go1.27.5 linux/amd64: 99502 answers a second, p50 0.662 ms, p99 5.435 ms, 10.000 ms of CPU for 1,000 answers, 15020 kB
+Rival: python3, Python 3.13.18: 12836 answers a second, p50 3.813 ms, p99 21.241 ms, 78.000 ms of CPU for 1,000 answers, 21608 kB
 Rival: Lyn loses to node in p50
 Rival: Lyn loses to go in answers a second
 Rival: Lyn loses to go in p50
@@ -214,10 +214,10 @@ Rival: Lyn loses to go in CPU
 
 ```text
 1000 clients, the middle one of 5 rounds of 50000 answers
-lyn 1.10.0-wave5-kits: 60386 answers a second, p50 15.327 ms, p99 21.700 ms, 16.200 ms of CPU for 1,000 answers, 27072 kB
-Rival: node, v22.24.0: 75642 answers a second, p50 11.612 ms, p99 24.166 ms, 13.200 ms of CPU for 1,000 answers, 99924 kB
-Rival: go, go1.27.5 linux/amd64: 88495 answers a second, p50 9.957 ms, p99 25.110 ms, 12.600 ms of CPU for 1,000 answers, 41968 kB
-Rival: python3, Python 3.13.18: 12648 answers a second, p50 2.029 ms, p99 1915.117 ms, 81.400 ms of CPU for 1,000 answers, 20340 kB
+lyn 0.4.1: 68587 answers a second, p50 13.889 ms, p99 18.367 ms, 14.600 ms of CPU for 1,000 answers, 11312 kB
+Rival: node, v22.24.0: 77881 answers a second, p50 11.505 ms, p99 24.761 ms, 13.000 ms of CPU for 1,000 answers, 100224 kB
+Rival: go, go1.27.5 linux/amd64: 83472 answers a second, p50 10.300 ms, p99 25.330 ms, 13.400 ms of CPU for 1,000 answers, 41652 kB
+Rival: python3, Python 3.13.18: 12658 answers a second, p50 1.918 ms, p99 1930.747 ms, 80.000 ms of CPU for 1,000 answers, 20232 kB
 Rival: Lyn loses to node in answers a second
 Rival: Lyn loses to node in p50
 Rival: Lyn loses to node in CPU
@@ -225,13 +225,41 @@ Rival: Lyn loses to go in answers a second
 Rival: Lyn loses to go in p50
 Rival: Lyn loses to go in CPU
 Rival: Lyn loses to python3 in p50
-Rival: Lyn loses to python3 in memory
+```
+
+`lyn tests/dogfood/web_speed.lyn 10000 3 50000`:
+
+```text
+10000 clients, the middle one of 3 rounds of 50000 answers
+lyn 0.4.1: 53078 answers a second, p50 121.054 ms, p99 146.549 ms, 16.800 ms of CPU for 1,000 answers, 11528 kB
+Rival: node, v22.24.0: 41425 answers a second, p50 142.290 ms, p99 862.027 ms, 23.200 ms of CPU for 1,000 answers, 157824 kB
+Rival: go, go1.27.5 linux/amd64: 52465 answers a second, p50 131.065 ms, p99 202.538 ms, 18.800 ms of CPU for 1,000 answers, 289760 kB
+Rival: python3, Python 3.13.18: 7841 answers a second, p50 0.422 ms, p99 3286.380 ms, 131.400 ms of CPU for 1,000 answers, 22160 kB
+Rival: Lyn loses to python3 in p50
 ```
 
 - Go uses all the cores, and Lyn and node one. The clients are on one core, and the faster a server is the more they are what is measured.
 - p50 is with all the clients asking all the time.
 - Rival: python3 has a thread for each connection and answers a few of them again and again while the others wait: its p99 says it.
 - The answer is small on purpose: it measures the server, and not the work of a route.
+
+## Many connections
+
+One that asked nothing, or that has its answer and did not ask again, has no task, no stack and no reader. The `epoll` of the system has it, and here there are 4 bytes that say since when. When something comes a task begins, and it ends with the answer. `lyn --aot tests/dogfood/idle_connections.lyn -o idle`, and then `./idle 10`, `./idle 1000` and `./idle 10000`, two seconds after the last question:
+
+```text
+10 connections: 2656 kB, its own 484, before them 236, the most 5188
+1000 connections: 2824 kB, its own 652, before them 252, the most 11224
+10000 connections: 2920 kB, its own 748, before them 244, the most 11224
+```
+
+- The first number is all that the server has in memory (`VmRSS`). Its own (`RssAnon`) is without the pages of its file, that the system may take away at any time. The most is while all of them asked at once.
+- With `lyn FILE` in the place of `--aot` the program that is read and compiled is there too: 4800 kB with 10,000, and 4228 of its own before the first one.
+- Before this (#626) those 10,000 were 203,436 kB with `lyn FILE`, and 20 MB more of tables of the system.
+- The system has its own part of each connection, some 5 KB in Linux, that is not of the process, and that no server avoids.
+- So that who asks all the time does not pay for that, up to 112 connections wait for their next question with their task, for a second. When more than that ask at once, nobody does, and all have the same turn.
+- One or two seconds after the last question [`mem_rest`](MEMORY.md#a-program-that-waits) gives back what the busy ones needed.
+- A question that came by half has its task until the rest comes or `whole` ends: 10,000 of them at once were 100 MB, and 222 before. In Windows, that has no `epoll`, each connection has its task.
 
 ## What it does not do
 
@@ -241,4 +269,4 @@ Rival: Lyn loses to python3 in memory
 
 What it writes about itself, a log, metrics and traces, is in [WATCH.md](WATCH.md).
 
-`tests/dogfood/http_server.lyn` checks this page: routes, connections that stay, sizes, times, 23 wrong questions, one cut at each place, 400 with letters changed, the end, and where it listens. `api_call.lyn` checks the routes without a server, and `server_events.lyn` the events.
+`tests/dogfood/http_server.lyn` checks this page: routes, connections that stay, sizes, times, 23 wrong questions, one cut at each place, 400 with letters changed, the end, and where it listens. `api_call.lyn` checks the routes without a server, `server_events.lyn` the events, and `idle_connections.lyn` those that ask nothing.

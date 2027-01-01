@@ -405,6 +405,11 @@ f/hub(z:I)>I/io{
 }
 /// who runs stops here until somebody wakes it: for n things as poll has them, for ms milliseconds, or for the tasks of a block
 f/park(z:I,fds:I,n:I,ms:I,block:I)>I/io{
+  ?stops(z,fds,n,ms,block){_a:=hub(z)}:{_a:=stack_go(0)}
+  ^goes_on(z)
+}
+/// what it has is on its stack while it waits, so park has nothing, and this is apart > is it the main stack?
+f/stops(z:I,fds:I,n:I,ms:I,block:I)>B/io{
   me:=g(z,48)
   r:=row(z,me)
   until:=0-1
@@ -418,9 +423,12 @@ f/park(z:I,fds:I,n:I,ms:I,block:I)>I/io{
     _a=p(r,136,0)
     ?ms>=0{_a=into_heap(z,me,until)}
   }
-  ?me==0{_a=hub(z)}:{_a=stack_go(0)}
-  _a=p(row(z,me),56,0)
-  ^g(row(z,me),64)
+  ^me==0
+}
+f/goes_on(z:I)>I/io{
+  r:=row(z,g(z,48))
+  _a:=p(r,56,0)
+  ^g(r,64)
 }
 
 /// ---- blocks
@@ -537,8 +545,9 @@ f/is_cancelled(z:I)>B/io{
 /// what a task gave, as an Ok or an Err
 f/told(v:Json)>Result[Json,S]{#v{Ok(x)>{^Ok(x)} Err(e)>{^Err(e)} _>{^Ok(v)}}}
 /// runs f as the task of the row i
-f/body(i:I,f:Fn)>Result[Json,S]/io{
-  r:=told(f())
+f/body(i:I,f:Fn)>Result[Json,S]/io{^ended(i,f())}
+f/ended(i:I,v:Json)>Result[Json,S]/io{
+  r:=told(v)
   #r{Ok(_)>{} Err(_)>{_a:=p(row(state(),i),96,1)}}
   ^r
 }
@@ -1076,6 +1085,13 @@ f/listen(pid:I,fd:I,where_:I)>L[I]/io{
 }
 /// who writes to a pipe that nobody reads gets an answer, and the program does not end (SIGPIPE)
 f/quiet()>I/io,ffi{^ffi_call(ffi_sym(0,"signal"),[13,1])}
+/// what of the first n bytes of s a connection takes now, without waiting: how many, -1 none. When there are no tasks it is not tried
+.f/send_now(fd:I,s:S,n:I)>I/io,ffi{
+  z:=state()
+  ?alone(z) or g(z,184)==1{^0-1}
+  ?is_cancelled(z){^0-1}
+  ^ffi_call(ffi_sym(0,"send"),[fd,s,n,16448])
+}
 /// one write of at most n bytes at b, as that of the system. With tasks it waits until some fit, and the others go on meanwhile
 .f/write(fd:I,b:I,n:I)>I/io{^write_in(fd,b,n,0-1)}
 /// the same, waiting for ms at most, -1 no limit

@@ -48,6 +48,51 @@ hp_bins: .skip	8*128
 92:
 	.endm
 
+/* What is free goes back to the system, for mem_rest: the whole pages inside of each free block and of the top. Nobody reads what they had: a free block is only its
+ * size, its list and its last 8 bytes */
+	.globl	hp_rest
+	.type	hp_rest, @function
+hp_rest:
+	pushq	%rbx
+	pushq	%r12
+	subq	$8, %rsp
+	movl	$65, %ebx			/* the lists of those of more than 1024 */
+1:	leaq	hp_bins(%rip), %rax
+	movq	(%rax,%rbx,8), %r12
+2:	testq	%r12, %r12
+	je	3f
+	leaq	24(%r12), %rdi
+	movq	(%r12), %rsi
+	andq	$-16, %rsi
+	leaq	-8(%r12,%rsi), %rsi
+	call	hp_pages
+	movq	8(%r12), %r12
+	jmp	2b
+3:	incl	%ebx
+	cmpl	$128, %ebx
+	jb	1b
+	movq	hp_top(%rip), %rdi
+	testq	%rdi, %rdi
+	je	4f
+	addq	$8, %rdi
+	movq	hp_end(%rip), %rsi
+	call	hp_pages
+4:	addq	$8, %rsp
+	popq	%r12
+	popq	%rbx
+	ret
+	.size	hp_rest, .-hp_rest
+hp_pages:					/* the whole pages from rdi to rsi */
+	addq	$4095, %rdi
+	andq	$-4096, %rdi
+	andq	$-4096, %rsi
+	subq	%rdi, %rsi
+	jbe	9f
+	movl	$4, %edx			/* MADV_DONTNEED */
+	movl	$28, %eax
+	syscall
+9:	ret
+
 /* takes the free block rdx (its size word) out of its list. Lost: rcx r8 r9 r10 */
 	.type	hp_out, @function
 hp_out:

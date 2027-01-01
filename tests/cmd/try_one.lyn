@@ -2,7 +2,7 @@
 // expect: pieces: 17 cases, 0 wrong
 // expect: search: 7 cases, 0 wrong
 // expect: advice: 12 cases, 0 wrong
-// expect: 123 examples, 0 wrong
+// expect: 124 examples, 0 wrong
 // expect: input and JSON: 0 wrong
 // expect: errors: 0 wrong
 // expect: files: 0 wrong

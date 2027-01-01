@@ -1,0 +1,158 @@
+// expect: asked in turns: 0 wrong
+// expect: what each one costs: 0 wrong
+// expect: who asks nothing is closed: 0 wrong
+// expect: the end: 0 wrong
+// limit: 60
+// #626: 10,000 connections that asked nothing cost a server 180 MB, as each one had a task with its stack and its reader. Now one that waits is 4 bytes, and a task
+// begins when something comes. lyn tests/dogfood/idle_connections.lyn 10000 says what so many cost: what the server has, and what of that is its own (RssAnon).
+m/idle_connections
+i/net
+i/proc
+i/serve
+i/sys
+
+f/ok(good:B,what:S)>I/io{
+  ?good{^0}
+  print(str_concat("FAIL ",what))
+  ^1
+}
+f/told(what:S,bad:I)>I/io{
+  print(str_join([what,": ",str_int(bad)," wrong"],""))
+  ^0
+}
+/// kB of the program pid, -1 where nobody says it
+f/kb(pid:I,what:S)>I/fs,io{
+  %l~str_split(read_file_soft(sys.below("/proc",str_concat(str_int(pid),"/status"))),"\n"){
+    ?str_find(l,what)==0{^sys.int_or(str_trim(str_replace(str_slice(l,str_len(what)+1,str_len(l)),"kB","")),0-1)}
+  }
+  ^0-1
+}
+f/server(idle:I)>I/io,net{
+  #serve.open(0){
+    Ok(s)>{
+      _a:=serve.limit(s,"idle",idle)
+      _a=serve.limit(s,"most",20000)
+      sys.say(str_int(serve.port(s)))
+      ^serve.run(s,[serve.on("GET","/:id",|q|serve.text(200,str_concat("for ",serve.part(q,"id"))))])
+    }
+    Err(e)>{print(e)}
+  }
+  ^0
+}
+/// > [the process, its output, its port]
+f/begin(idle:I)>L[I]/io{
+  me:=sys.full("/proc/self/exe")
+  argv:=[me,"server",str_int(idle)]
+  ?str_find(sys.base(me),"lyn")==0{
+    root:=env_get("LYN_ROOT")
+    ?root==""{root=env_get("PWD")}
+    argv=[me,sys.join(root,"tests/dogfood/idle_connections.lyn"),"server",str_int(idle)]
+  }
+  o:=proc.start(argv,[],1)
+  h:=net.reader(get(o,2),20000)
+  ^[get(o,0),h,sys.int_or(net.line(h),0)]
+}
+f/open(port:I,n:I)>L[I]/io,net{
+  hs:=[]
+  %_i~range(0,n){#net.dial("127.0.0.1",port,20000){Ok(fd)>{hs=push(hs,net.reader(fd,5000))} Err(e)>{print(e)}}}
+  ^hs
+}
+f/fd(h:I)>I/io{^ffi_get(h,0,8)}
+f/ask(h:I,x:S)>B/io{^net.say(fd(h),str_join(["GET /",x," HTTP/1.1\r\nHost: a\r\n\r\n"],""))}
+/// the body of the next answer, "" when there is none
+f/answer(h:I)>S/io{
+  size:=0
+  l:=net.line(h)
+  @l!=""{
+    ?str_find(l,"Content-Length: ")==0{size=sys.int_or(str_slice(l,16,str_len(l)),0)}
+    l=net.line(h)
+  }
+  ^net.text(h,size)
+}
+/// each one asks, and then each one looks at its own answer > how many are wrong
+f/round(hs:L[I],k:I)>I/io{
+  bad:=0
+  n:=len(hs)
+  %i~range(0,n){?ask(get(hs,i),str_join([str_int(i),"-",str_int(k)],""))==false{bad=bad+1}}
+  %i~range(0,n){?answer(get(hs,i))!=str_join(["for ",str_int(i),"-",str_int(k)],""){bad=bad+1}}
+  ^bad
+}
+f/shut(hs:L[I])>I/io{
+  %h~hs{
+    _a:=net.close(fd(h))
+    _a=net.free(h)
+  }
+  ^0
+}
+/// says to the server that it has to end > is that after so many answers? In Windows kill does not ask: it ends it, and nobody says anything
+f/end(o:L[I],answers:I)>B/io,ffi{
+  _a:=ffi_int(ffi_sym(0,"kill"),[get(o,0),15])
+  ^sys.int_or(net.line(get(o,1)),0-1)==answers or sys.windows()
+}
+
+f/main()>U/io,fs,net,ffi{
+  a:=args()
+  ?len(a)==2 and get(a,0)=="server"{
+    print(server(sys.int_or(get(a,1),1000)))
+    exit(0)
+  }
+  n:=500
+  ?len(a)>0{n=sys.int_or(get(a,0),n)}
+  ?n<4{n=4}
+  ?sys.windows(){n=60}
+  ?net.room(n+64)==false{
+    print("the system does not let this program have so many files open")
+    exit(1)
+  }
+  o:=begin(60000)
+  pid:=get(o,0)
+  before:=kb(pid,"RssAnon")
+  hs:=open(get(o,2),n)
+  bad:=ok(len(hs)==n,"not all of them came in")
+  %k~range(0,3){bad=bad+round(hs,k)}
+  // two questions at once, one that comes in two halves, and nobody else waits for its other half
+  h:=get(hs,n-1)
+  bad=bad+ok(ask(h,"a") and ask(h,"b") and answer(h)=="for a" and answer(h)=="for b","two at once")
+  _s:=net.say(fd(h),"GET /half HT")
+  sleep_ms(30)
+  bad=bad+ok(ask(get(hs,0),"c") and answer(get(hs,0))=="for c","somebody else, in the middle")
+  _s=net.say(fd(h),"TP/1.1\r\nHost: a\r\n\r\n")
+  bad=bad+ok(answer(h)=="for half","in two halves")
+  _t:=told("asked in turns",bad)
+
+  // after two seconds without questions what they needed is of the system again
+  bad=0
+  sleep_ms(2600)
+  now:=kb(pid,"RssAnon")
+  ?len(a)>0{print(str_join([str_int(n)," connections: ",str_int(kb(pid,"VmRSS"))," kB, its own ",str_int(now),", before them ",str_int(before),", the most ",str_int(kb(pid,"VmHWM"))],""))}
+  ?now>=0{bad=ok(now-before<1500,str_join(["the server has ",str_int(now)," kB, and before them ",str_int(before)],""))}
+  bad=bad+round(hs,9)
+  _t=told("what each one costs",bad)
+
+  // one that asked before the end gets its answer, and the others hear that it ended
+  _s=ask(get(hs,1),"last")
+  sleep_ms(50)
+  bad=ok(end(o,n*4+5),"how many it says that it answered")
+  bad=bad+ok(answer(get(hs,1))=="for last","the last one")
+  ?sys.windows()==false{%i~range(2,n){?net.need(get(hs,i),1)==true or net.gone(get(hs,i))!=1{bad=bad+1}}}
+  _x:=shut(hs)
+
+  // who asks nothing for longer than the limit is closed, and who goes on asking is not
+  o=begin(700)
+  hs=open(get(o,2),50)
+  late:=round(hs,0)
+  %k~range(0,6){
+    sleep_ms(300)
+    late=late+ok(ask(get(hs,49),str_int(k)) and answer(get(hs,49))==str_concat("for ",str_int(k)),"one that goes on asking")
+  }
+  %i~range(0,49){?net.need(get(hs,i),1)==true or net.gone(get(hs,i))!=1{late=late+1}}
+  _x=shut(hs)
+  // those that left while they slept are not counted any more
+  hs=open(get(o,2),50)
+  late=late+round(hs,1)
+  _x=shut(hs)
+  sleep_ms(100)
+  late=late+ok(end(o,106),"how many the second one answered")
+  _t=told("who asks nothing is closed",late)
+  _t=told("the end",bad)
+}

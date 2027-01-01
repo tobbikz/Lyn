@@ -1,0 +1,122 @@
+// expect: what each one had: 0 wrong
+// expect: collecting all the time: 0 wrong
+// expect: what each one costs: 0 wrong
+// expect: memory that goes back: 0 wrong
+// limit: 60
+// #626: each task that waited had a stack of its own, 7 KB when it reads from a connection. More than 256 take turns in the same places now, and what they have goes out
+// and comes back: here 1,000 of them wait again and again at another depth, and look at all that they had.
+m/many_tasks
+i/proc
+i/sys
+i/task
+
+r/Bag{n:I x:F s:S xs:L[I]}
+e/Kind{One(I) Two(S,F) Zero}
+
+/// waits with d calls of its own under it, with something of each type in each one > 0 when all of it is as it was
+f/deep(i:I,d:I)>I/io{
+  b:=Bag{n:i*1000+d x:to_float(i)/4.0+0.5 s:str_join(["task",str_int(i),str_int(d)],"-") xs:[i,d,i*d]}
+  k:=Two(str_concat("k",str_int(i)),to_float(d)*1.5)
+  ?i-i/3*3==0{k=One(i+d)}
+  m:=map_set(map_new(),b.s,[d,i])
+  zero:=0
+  none:=""
+  bad:=0
+  ?d>0{bad=deep(i,d-1)}:{sleep_ms(i-i/7*7)}
+  ?b.n!=i*1000+d or b.x!=to_float(i)/4.0+0.5 or b.s!=str_join(["task",str_int(i),str_int(d)],"-") or get(b.xs,2)!=i*d or len(b.xs)!=3{bad=bad+1}
+  #k{
+    One(v)>{?v!=i+d or i-i/3*3!=0{bad=bad+1}}
+    Two(s,x)>{?s!=str_concat("k",str_int(i)) or x!=to_float(d)*1.5{bad=bad+1}}
+    Zero>{bad=bad+1}
+  }
+  ?get(map_or(m,b.s,[0,0]),1)!=i or zero!=0 or none!=""{bad=bad+1}
+  ^bad
+}
+/// n tasks, each one waits some times at a depth that is not the one of before > how many things were wrong
+f/all(n:I,rounds:I)>I/io{
+  #task.each(range(0,n),n,|i|{
+    bad:=0
+    %k~range(0,rounds){
+      at:=i*7+k*5
+      bad=bad+deep(i,at-at/11*11)
+    }
+    ^bad
+  }){
+    Ok(xs)>{
+      ?len(xs)!=n{^0-1}
+      ^list_sum(xs)
+    }
+    Err(e)>{
+      print(e)
+      ^0-1
+    }
+  }
+}
+f/mem()>I/io,fs{
+  %l~str_split(read_file_soft("/proc/self/status"),"\n"){
+    ?str_find(l,"RssAnon:")==0{^sys.int_or(str_trim(str_replace(str_slice(l,8,str_len(l)),"kB","")),0-1)}
+  }
+  ^0-1
+}
+f/told(what:S,bad:I)>I/io{
+  print(str_join([what,": ",str_int(bad)," wrong"],""))
+  ^0
+}
+f/main()>U/io,fs{
+  a:=args()
+  ?len(a)==1{
+    print(all(300,2))
+    exit(0)
+  }
+  _t:=told("what each one had",all(1000,5))
+
+  me:=sys.full("/proc/self/exe")
+  argv:=[me,"again"]
+  ?str_find(sys.base(me),"lyn")==0{
+    root:=env_get("LYN_ROOT")
+    ?root==""{root=env_get("PWD")}
+    argv=[me,sys.join(root,"tests/dogfood/many_tasks.lyn"),"again"]
+  }
+  bad:=0
+  %how~[["LYN_GC_STRESS=1"],["LYN_GC_STRESS=7","LYN_TASKS=5"],["LYN_TASKS=11"]]{
+    r:=proc.run(argv,how,"",50000)
+    ?str_trim(get(r,1))!="0"{
+      print(str_join([get(how,0),":",get(r,0),get(r,1)]," "))
+      bad=bad+1
+    }
+  }
+  _t=told("collecting all the time",bad)
+
+  bad=0
+  before:=mem()
+  _r:=task.group(|g|{
+    %_i~range(0,4000){_b:=task.go(g,||sleep_ms(300))}
+    sleep_ms(100)
+    each:=(mem()-before)*1024/4000
+    ?before>=0 and each>3800{
+      print(str_join(["a task that waits costs ",str_int(each)," bytes"],""))
+      bad=bad+1
+    }
+    ^Ok(0)
+  })
+  _t=told("what each one costs",bad)
+
+  // what the program has stays, and what nobody has any more goes
+  bad=0
+  keep:=list_map(range(0,20000),|i|str_concat("kept ",str_int(i)))
+  junk:=list_map(range(0,200000),|i|[i,i+1])
+  ?len(junk)!=200000{bad=bad+1}
+  junk=[]
+  most:=mem()
+  gone:=mem_rest()
+  after:=mem()
+  ?gone<1000000 or before>=0 and sys.windows()==false and most-after<4000{
+    print(str_join(["mem_rest gave ",str_int(gone)," and from ",str_int(most)," kB there are ",str_int(after)],""))
+    bad=bad+1
+  }
+  more:=list_map(range(0,20000),|i|str_concat("more ",str_int(i)))
+  %i~range(0,20000){?get(keep,i)!=str_concat("kept ",str_int(i)) or get(more,i)!=str_concat("more ",str_int(i)){bad=bad+1}}
+  _g:=mem_rest()
+  %i~range(0,20000){?get(keep,i)!=str_concat("kept ",str_int(i)) or get(more,i)!=str_concat("more ",str_int(i)){bad=bad+1}}
+  _t=told("memory that goes back",bad)
+}

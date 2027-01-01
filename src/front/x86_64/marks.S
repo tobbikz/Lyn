@@ -7331,7 +7331,7 @@ mk_names:
 	MK	x-, ffi_put, ffi_putf
 	MK	c-, ffi_free, mem_same, mem_rev, mem_xor, mem_aes, mem_sha, mem_chacha, mem_stretch, mem_unb64, mem_poly, mem_ghash, mem_slh, mem_sponge
 	MK	c-, mem_unpack, mem_count, mem_put, mem_lex, mem_has, mem_match, mem_ring, mem_msgpack, big_less, big_swap, big_add, big_sub, big_mont, big_ninv, big_prog
-	MK	c-, px_box, px_glyph, px_text, px_free, px_clip, px_ring, px_new, px_data, px_sync, stack_new, stack_go, stack_free, stack_room, keep_new, keep_free, gc_times, px_scale, px_image, px_line, px_copy, px_fade, ol_line, ol_quad, ol_new, ol_mask
+	MK	c-, px_box, px_glyph, px_text, px_free, px_clip, px_ring, px_new, px_data, px_sync, stack_new, stack_go, stack_free, stack_room, keep_new, keep_free, gc_times, mem_rest, px_scale, px_image, px_line, px_copy, px_fade, ol_line, ol_quad, ol_new, ol_mask
 	MK	u-, name_id, name_of
 	MK	c-, io_copy, io_cmp, io_sort, io_count, io_lines, io_last, io_uniq, io_number, io_grep, label_flows, label_ok, provenance_ok, h, x, y, z, s, t
 	MK	c-, clock_tick, clock_now, happens_before, qalloc, cx, cz, rx, ry, rz, swap, measure, measure_shots, sample_bernoulli, sample_uniform, recursion_limit, gc_sweep
