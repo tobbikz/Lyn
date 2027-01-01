@@ -27,6 +27,7 @@ They were called through a function in a list, so some 40 of each number are of 
 
 - The length of a long text is counted once, and kept until the next collection. That is why `str_len` and a slice cost the same for any length.
 - `s=str_concat(s,x)` in a loop does not copy `s` each time: it grows where it is, when nobody else has that text. A million letters one by one took 5 ms. Another name for `s` in the loop ends that.
+- A function may do it too: `s=add(s,x)`, with `f/add(s:S,x:S)>S{^str_concat(s,x)}`, does not copy `s` either, nor through many functions one inside another. 80,000 pieces through two functions took 5 ms (`tests/dogfood/text_moves.lyn`). It is so when `s` is not named again before it gets another value. When it is, as in `b=add(s,x)` and then `s`, `b` is a copy, and `s` is as it was.
 - Many pieces go in a list and then `str_join`, which goes along them once.
 
 ## A loop that looks for the line k

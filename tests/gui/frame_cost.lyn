@@ -1,7 +1,9 @@
 // expect: a frame of 60 rows in less than 16 ms: yes
-// expect: one of 600 rows in less than 160 ms: yes
+// expect: one of 600 rows in less than 16 ms: yes
+// expect: ten times as many rows cost less than 25 times as much: yes
 // limit: 60
-// #561: nothing looked at what a frame costs. #541 was 32 ms for one of 24 KB, and it grows with the square of its length still. Without a screen: the frame is a text.
+// #561: nothing looked at what a frame costs. #541 was 32 ms for one of 24 KB. Without a screen: the frame is a text.
+// #1252: it grew with the square of its rows, 25 ms with 600: each function copied all of the frame.
 m/frame_cost
 i/gui
 i/ui
@@ -35,5 +37,6 @@ f/main()>U/io,ffi{
   b:=best(600,100)
   ?len(args())>0{print(str_join(["100 frames of 60 rows: ",str_int(a)," ms, of 600 rows: ",str_int(b)," ms, a frame of 60 has ",str_int(str_len(frame(60)))," bytes"],""))}
   print(str_concat("a frame of 60 rows in less than 16 ms: ",yes(a<1600)))
-  print(str_concat("one of 600 rows in less than 160 ms: ",yes(b<16000)))
+  print(str_concat("one of 600 rows in less than 16 ms: ",yes(b<1600)))
+  print(str_concat("ten times as many rows cost less than 25 times as much: ",yes(b<a*25)))
 }

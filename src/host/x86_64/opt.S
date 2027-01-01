@@ -18762,7 +18762,18 @@ orole:
 	cmpl	$3, (%r13)
 	je	231b
 	jmp	8f
-22:	movq	8(%rbx), %rdi
+22:	movq	16(%rbx), %rdi			/* s = f(s, e), and f makes it longer: here all of s would be copied each time (jgrow) */
+	call	jgbase
+	testl	%eax, %eax
+	js	221f
+	movq	8(%rbx), %rdi
+	call	jslot
+	movl	%eax, %esi
+	movq	oroot(%rip), %rdi
+	call	jgcycle
+	testl	%eax, %eax
+	jne	ono
+221:	movq	8(%rbx), %rdi
 	movl	$1, %esi
 	call	oroles
 2:	movq	16(%rbx), %rdi

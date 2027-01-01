@@ -1,0 +1,186 @@
+// expect: 80000 pieces, each through functions, in less than 1.5 s: yes yes yes yes yes yes yes
+// expect: who still has the text that was there has it as it was: 0 wrong
+// expect: programs by chance give the same without the optimizer: 0 wrong of 150
+// limit: 120
+// #1252: f=row(f,x), where row gives str_concat(f,x), copied all of f in each call: 600 rows of std/gui were 25 ms. Now the text is moved when nobody names it after that.
+// A mistake there would change a text that somebody else still has: most of this looks for that.
+m/text_moves
+i/gui
+i/proc
+i/sys
+
+f/add(s:S,x:S)>S{^str_concat(s,x)}
+f/two(s:S,x:S)>S{
+  a:=add(s,x)
+  ^add(a,"\n")
+}
+f/some(s:S,x:S)>S{
+  ?x==""{^s}
+  s=str_concat(s,x)
+  ^str_concat(s,"\n")
+}
+f/again(s:S,n:I)>S{
+  ?n==0{^s}
+  ^again(str_concat(s,"hello there\n"),n-1)
+}
+f/second(x:S,s:S)>S{^str_concat(add(s,x),x)}
+f/four(s:S,x:S)>S{
+  a:=add(s,x)
+  b:=add(a,x)
+  ?x=="no"{^add(b,x)}
+  ^add(b,"\n")
+}
+f/kept(s:S)>L{^[add(s,"1"),s,add(s,"2"),s]}
+f/skips(s:S,x:S)>S{
+  xs:=[s]
+  %i~range(0,3){
+    x=s
+    ?i<2{
+      s=add(x,"p")
+      xs=push(xs,s)
+      x=add(s,"q")
+      continue
+    }
+    s="p"
+    xs=push(xs,s)
+  }
+  ^str_join(xs,"|")
+}
+f/back(s:S)>S{^s}
+
+f/grown(way:I,n:I)>S{
+  s:=""
+  ?way==0{%_i~range(0,n){s=add(s,"hello there\n")}}
+  ?way==1{%_i~range(0,n){s=two(s,"hello there")}}
+  ?way==2{%i~range(0,n){s=some(s,str_int(i))}}
+  ?way==3{s=again(s,n)}
+  ?way==4{%_i~range(0,n){s=second("hello",s)}}
+  ?way==5{%_i~range(0,n){s=four(s,"hello")}}
+  ?way==6{%i~range(0,n){s=gui.reset(s,i)}}
+  ^s
+}
+f/quick(way:I)>S/io{
+  t:=now_ms()
+  long:=str_len(grown(way,80000))
+  t=now_ms()-t
+  ?t<1500 and long>400000{^"yes"}
+  ^str_join(["no: ",str_int(t)," ms, ",str_int(long)],"")
+}
+f/wrong(what:S,got:S,want:S)>I/io{
+  ?got==want{^0}
+  print(str_join([what,": ",got," and not ",want],""))
+  ^1
+}
+f/others()>I/io{
+  bad:=0
+  a:=add("a","b")
+  a=add(a,"c")
+  b:=a
+  a=add(a,"d")
+  bad=bad+wrong("two names",str_join([a,b]," "),"abcd abc")
+  xs:=[a]
+  a=add(a,"e")
+  xs=push(xs,a)
+  a=add(a,"f")
+  bad=bad+wrong("a list",str_join(push(xs,a)," "),"abcd abcde abcdef")
+  g:=|x|add(a,x)
+  a=add(a,"g")
+  bad=bad+wrong("a closure",str_join([g("!"),a,g("?")]," "),"abcdef! abcdefg abcdef?")
+  bad=bad+wrong("the one that is called keeps it",str_join(kept(a)," "),"abcdefg1 abcdefg abcdefg2 abcdefg")
+  a=second(a,a)
+  bad=bad+wrong("twice in a call",a,"abcdefgabcdefgabcdefg")
+  c:=back(a)
+  a=add(a,"h")
+  bad=bad+wrong("given back",str_int(str_len(c)),"21")
+  s:="x"
+  seen:=[]
+  %i~range(0,4){
+    was:=s
+    s=two(s,str_int(i))
+    ?i==2{continue}
+    seen=push(seen,was)
+  }
+  bad=bad+wrong("what it was before, in a loop",str_replace(str_join(seen,"|"),"\n","/"),"x|x0/|x0/1/2/")
+  bad=bad+wrong("a continue goes around the new value",skips("S","X"),"S|Sp|Spp|p")
+  m:=map_set(map_new(),"k",s)
+  s=add(s,"z")
+  bad=bad+wrong("a map",str_int(str_len(map_or(m,"k",""))),"9")
+  ^bad
+}
+
+/// ---- programs by chance
+f/one_of(xs:L[S])>S/io{^get(xs,random_int(0,len(xs)-1))}
+/// a text made of the variables vs; functions before number k may be called
+f/some_text(vs:L[S],deep:I,k:I)>S/io{
+  c:=random_int(0,99)
+  ?deep<=0 or c<28{^one_of(vs)}
+  ?c<38{^one_of(["\"a\"","\"bc\"","\"\"","\"0123456789abcdef\""])}
+  ?c<72 or k==0{^str_join(["str_concat(",some_text(vs,deep-1,k),",",some_text(vs,deep-1,k),")"],"")}
+  ?c<94{^str_join(["g",str_int(random_int(0,k-1)),"(",some_text(vs,deep-1,k),",",some_text(vs,deep-1,k),",n)"],"")}
+  ^str_join(["str_slice(",some_text(vs,deep-1,k),",0,40)"],"")
+}
+f/some_lines(vs:L[S],deep:I,k:I,loop:B)>S/io{
+  out:=""
+  %_i~range(0,random_int(1,4)){
+    c:=random_int(0,99)
+    v:=one_of(vs)
+    name:=str_concat("v",str_int(random_int(0,999999999)))
+    ?c<55 or deep==0{out=str_join([out,v,"=",some_text(vs,2,k),"\n"],"")}:{
+      ?c<62{out=str_join([out,v,"=",one_of(vs),"\n"],"")}:{
+        ?c<70{out=str_join([out,"xs=push(xs,",v,")\n"],"")}:{
+          ?c<80{
+            more:=some_lines(vs,deep-1,k,loop)
+            ?loop and random_int(0,3)==0{more=str_concat(more,one_of(["break\n","continue\n"]))}
+            out=str_join([out,"?str_len(",v,")>",one_of(["0","3","9","25"]),"{\n",more,"}\n"],"")
+          }:{
+            ?c<90{out=str_join([out,"%",name,"~range(0,",str_int(random_int(1,4)),"){\n",some_lines(vs,deep-1,k,true),"}\n"],"")}:{
+              out=str_join([out,name,":=",some_text(vs,2,k),"\n",v,"=",some_text(push(vs,name),2,k),"\n"],"")
+            }
+          }
+        }
+      }
+    }
+    w:=one_of(vs)
+    out=str_join([out,"?str_len(",w,")>300{",w,"=str_slice(",w,",0,20)}\n"],"")
+  }
+  ^out
+}
+f/program()>S/io{
+  out:="m/a\n"
+  n:=random_int(2,4)
+  %k~range(0,n){
+    out=str_join([out,"f/g",str_int(k),"(s:S,x:S,n:I)>S{\n"],"")
+    c:=random_int(0,9)
+    ?c<3{out=str_join([out,"^",some_text(["s","x"],2,k),"\n}\n"],"")}:{
+      ?c<5{out=str_join([out,"?n<=0{^s}\n^g",str_int(k),"(",some_text(["s","x"],1,k),",",some_text(["s","x"],1,k),",n-1)\n}\n"],"")}:{
+        out=str_join([out,"a:=",some_text(["s","x"],2,k),"\nxs:=[a]\n",some_lines(["s","x","a"],2,k,false),"?len(xs)>2{^str_concat(str_slice(a,0,200),str_slice(str_join(xs,\"|\"),0,300))}\n^",some_text(["s","x","a"],1,k),"\n}\n"],"")
+      }
+    }
+  }
+  out=str_join([out,"f/main()>U/io{\na:=\"A\"\nb:=\"B\"\nn:=2\nxs:=[a]\n",some_lines(["a","b"],3,n,false)],"")
+  %k~range(0,n){out=str_join([out,"a=g",str_int(k),"(str_slice(a,0,200),b,2)\nxs=push(xs,a)\n"],"")}
+  ^str_concat(out,"print(b)\nprint(str_join(xs,\"|\"))\n}\n")
+}
+f/same(dir:V[S,path])>I/io,fs{
+  text:=program()
+  file:=sys.below(dir,"a.lyn")
+  write_file(file,text)
+  me:=sys.full("/proc/self/exe")
+  env:=[str_concat("LYN_ROOT=",env_get("LYN_ROOT"))]
+  a:=str_join(proc.run([me,file],env,"",20000)," ")
+  b:=str_join(proc.run([me,file],push(env,"LYN_OPT=0"),"",20000)," ")
+  ?a==b and str_contains(a,"|") and str_contains(a,"lyn: ")==false{^0}
+  print(str_join(["FAIL: ",str_slice(a,0,300),"\nand without the optimizer: ",str_slice(b,0,300),"\n",text],""))
+  ^1
+}
+f/main()>U/io,fs{
+  ways:=[]
+  %w~range(0,7){ways=push(ways,quick(w))}
+  print(str_join(["80000 pieces, each through functions, in less than 1.5 s: ",str_join(ways," ")],""))
+  print(str_join(["who still has the text that was there has it as it was: ",str_int(others())," wrong"],""))
+  dir:=sys.own_tmp("text_moves")
+  defer{_z:=sys.remove_tree(dir)}
+  bad:=0
+  %_i~range(0,150){bad=bad+same(dir)}
+  print(str_join(["programs by chance give the same without the optimizer: ",str_int(bad)," wrong of 150"],""))
+}

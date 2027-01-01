@@ -1540,6 +1540,7 @@ wn_mset: .string "map_set"
 wn_mget: .string "map_get"
 	.balign	16
 w_mask:	.quad	-1, -1, 0, 0
+	.globl	w1tab
 w1tab:
 	.irp	h, 0, 16, 32, 48, 64, 80, 96, 112, 128, 144, 160, 176, 192, 208, 224, 240
 	.byte	\h, 0, \h+1, 0, \h+2, 0, \h+3, 0, \h+4, 0, \h+5, 0, \h+6, 0, \h+7, 0
