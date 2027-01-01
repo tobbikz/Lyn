@@ -259,6 +259,96 @@ jptr:					/* rax a pointer > edi= which: 0xb8 rax 0xb9 rcx 0xba rdx 0xbe rsi 0xb
 	call	jptr
 	.endm
 
+/* rax a name as it was written somewhere > rax the one copy of it that the code uses, so that who looks for a field or a case compares an address and not letters.
+ * Nothing else changes, rcx and r11 apart. When there are too many names, one is its own copy: it is found by its letters, as always */
+	.type	jsame, @function
+jsame:
+	pushq	%rdi
+	pushq	%rsi
+	pushq	%rdx
+	movl	$0x811c9dc5, %edx
+	movq	%rax, %rdi
+1:	movzbl	(%rdi), %ecx
+	testl	%ecx, %ecx
+	je	2f
+	xorl	%ecx, %edx
+	imull	$16777619, %edx, %edx
+	incq	%rdi
+	jmp	1b
+2:	movl	%edx, %ecx
+	shrl	$16, %ecx
+	xorl	%ecx, %edx
+3:	andl	$2047, %edx
+	leaq	jnmtab(%rip), %r11
+	movq	(%r11,%rdx,8), %rsi
+	testq	%rsi, %rsi
+	je	5f
+	xorl	%ecx, %ecx
+4:	movzbl	(%rsi,%rcx), %edi
+	cmpb	(%rax,%rcx), %dil
+	jne	6f
+	incq	%rcx
+	testl	%edi, %edi
+	jne	4b
+	movq	%rsi, %rax
+	jmp	9f
+5:	cmpl	$1536, jnmn(%rip)
+	jge	9f
+	incl	jnmn(%rip)
+	movq	%rax, (%r11,%rdx,8)
+	jmp	9f
+6:	incl	%edx
+	jmp	3b
+9:	popq	%rdx
+	popq	%rsi
+	popq	%rdi
+	ret
+/* the names of the pattern rdi, and of those in it: each one is changed for its one copy */
+	.type	jpnames, @function
+jpnames:
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r12
+	movq	%rdi, %rbx
+	movl	(%rbx), %eax
+	cmpl	$14, %eax
+	je	1f
+	cmpl	$15, %eax
+	jne	9f
+1:	movq	16(%rbx), %rax
+	call	jsame
+	movq	%rax, 16(%rbx)
+	xorl	%r12d, %r12d
+2:	cmpl	40(%rbx), %r12d
+	jge	9f
+	movq	24(%rbx), %rdi
+	leaq	(%rdi,%r12,8), %rdi
+	incl	%r12d
+	cmpl	$14, (%rbx)
+	je	3f
+	movq	(%rdi), %rdi
+	call	jpnames
+	jmp	2b
+3:	movq	(%rdi), %rax			/* a record has the names of its fields there */
+	call	jsame
+	movq	%rax, (%rdi)
+	jmp	2b
+9:	popq	%r12
+	popq	%r12
+	popq	%rbx
+	ret
+	.bss
+	.balign	8
+jnmtab:	.skip	2048*8
+jnmn:	.skip	4
+	.text
+	.macro	PTRN r, code				/* PTR of a name */
+	movq	\r, %rax
+	call	jsame
+	movl	$\code, %edi
+	call	jptr
+	.endm
+
 /* ---- labels: > eax a new one; edi goes here; a jump to esi, eax its condition (-1 always) ------------------------------- */
 
 jnewl:	movl	jlab(%rip), %eax
@@ -2479,7 +2569,7 @@ jfields:
 	call	jval
 	movq	24(%rbx), %rax
 	movq	(%rax,%r15,8), %rcx
-	PTR	%rcx, 0xb8
+	PTRN	%rcx, 0xb8
 	leaq	(%r15,%r15,2), %rsi
 	shlq	$4, %rsi
 	addq	%r14, %rsi
@@ -2496,7 +2586,7 @@ jfields:
 	JM	0x8d, 6, W
 	movq	%r12, %rsi
 	JM	0x8d, 7, W
-	PTR	16(%rbx), 0xba
+	PTRN	16(%rbx), 0xba
 	CALLS	nat_field
 	jmp	.Ljv_out
 .Ljv_clos:					/* |x| ... */
@@ -3199,7 +3289,7 @@ jcall:
 	jmp	.Ljl_out
 4:	CALLS	nat_callv
 	jmp	.Ljl_out
-5:	PTR	24(%rbx), 0xbe
+5:	PTRN	24(%rbx), 0xbe
 	CALLS	nat_ctor
 	jmp	.Ljl_out
 .Ljl_strict:					/* its arguments as expressions of kind 16: a value that is there already */
@@ -5943,6 +6033,8 @@ jends:	testl	%esi, %esi
 	JM	0x8d, 2, W
 	movq	%r14, %rsi
 	JM	0x8d, 6, W
+	movq	(%rsp), %rdi
+	call	jpnames
 	PTR	(%rsp), 0xbf
 	CALLS	nat_match
 	EM	0x85,0xc0
@@ -8320,7 +8412,14 @@ nat_room:
 	leaq	7(%rax,%rcx), %rax
 	andq	$-8, %rax
 	movq	%rax, jsyms(%rip)
-	movl	$JB, %eax
+	cmpl	$0, jnmn(%rip)		/* those of a program before this one */
+	je	1f
+	leaq	jnmtab(%rip), %rdi
+	movl	$2048, %ecx
+	xorl	%eax, %eax
+	movl	%eax, jnmn(%rip)
+	rep stosq
+1:	movl	$JB, %eax
 	movq	%rax, jb(%rip)
 	movq	%rax, jp(%rip)
 	xorl	%eax, %eax

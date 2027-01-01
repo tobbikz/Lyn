@@ -1,7 +1,7 @@
 // expect: ok
 // limit: 30
 // #640: lyn as -g writes .symtab, and the name of the start is there. ELF wants the local names first, and sh_info the first of the others:
-// gdb and readelf read it so.
+// gdb and readelf read it so. And each name says where it came to be: the breaks that become short before it move it, and the names stayed where they had been.
 m/as_names
 i/sys
 i/proc
@@ -19,6 +19,25 @@ f/has(b:I,z:I,s:S)>B/io,ffi{
     i=i+1
   }
   ^false
+}
+/// the address that .symtab says of a name, 0 it has none
+f/place(b:I,z:I,name:S)>I/io,ffi{
+  at:=ffi_get(b,40,8)
+  %k~range(0,ffi_get(b,60,2)){
+    h:=b+at+k*64
+    ?ffi_get(h,4,4)==2{
+      strs:=ffi_get(b+at+ffi_get(h,40,4)*64,24,8)
+      %i~range(1,ffi_get(h,32,8)/24){
+        e:=b+ffi_get(h,24,8)+i*24
+        ?ffi_str(b+strs+ffi_get(e,0,4))==name{^ffi_get(e,8,8)}
+      }
+    }
+  }
+  ^z*0
+}
+f/at_number(b:I,z:I)>I/io,ffi{
+  %i~range(0,z-16){?ffi_get(b,i,1)==72{?mem_be(b,i,7)==20342417973397844{^ffi_get(b,i+8,8)}}}
+  ^0-1
 }
 f/main()>U/io,fs,ffi{
   me:=sys.full("/proc/self/exe")
@@ -69,6 +88,13 @@ f/main()>U/io,fs,ffi{
       ?get(v,0)!="0"{bad=1 print("lyn built with -g does not run")}
     }
   }
+  /// the address of `there` is in the file twice: in the names, and as a number after 8 letters
+  w=write_file(src,"\t.text\n\t.globl _start\n_start:\n\tjmp 1f\n\tjmp 1f\n1:\tjmp there\n\tnop\nthere:\n\tmov $60, %rax\n\txor %rdi, %rdi\n\tsyscall\n\t.data\n\t.ascii \"HERE-IT:\"\n\t.quad there\n")
+  moved:=sys.join(d,"moved")
+  r=proc.run([me,"as","-g","-o",moved,src],[],"",10000)
+  ?get(r,0)!="0"{bad=1 print(get(r,1))}
+  raw3:=sys.all(moved)
+  ?place(get(raw3,0),get(raw3,1),"there")!=at_number(get(raw3,0),get(raw3,1)){bad=1 print("the name is not where it says")}
   win:=proc.run([me,"as","-g","--windows","-o",sys.join(d,"w.exe"),src],[],"",10000)
   ?get(win,0)=="0" or str_contains(get(win,1),"only for Linux")==false{bad=1 print(str_concat("as -g --windows: ",get(win,1)))}
   ran:=proc.run([out],[],"",5000)

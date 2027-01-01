@@ -22,7 +22,13 @@ f/ci(n:S,a:L)>I/io,ffi{^ffi_int(ffi_sym(0,n),a)}
 /// 184 1 this is Windows, where a write of a connection may wait whatever we say
 /// 96 LYN_TASKS=N: with it who goes on is not the first that is ready, but one that N decides
 f/state()>I/io{
-  z:=stack_room(nap)
+  z:=stack_room(0)
+  ?g(z,0)==0{_a:=first(z)}
+  ^z
+}
+/// the first time
+f/first(z:I)>I/io{
+  _b:=stack_room(nap)
   ?g(z,0)==0{
     _a:=mem_ints(z,0,1,ffi_mem(16*192),16,0,0-1,0-1)
     _a=mem_ints(z,48,0,0,0-1,0,0,0)
@@ -252,9 +258,9 @@ f/disarm(z:I,fd:I)>I/io{
   ^ci("epoll_ctl",[g(z,136),2,fd,g(z,168)])
 }
 /// what epoll has, waiting at most ms
-f/heard(z:I,ms:I)>I/io{
+f/heard(z:I,ms:I)>I/io,ffi{
   e:=g(z,168)
-  n:=ci("epoll_wait",[g(z,136),e,256,ms])
+  n:=ffi_int(ffi_sym(0,"epoll_wait"),[g(z,136),e,256,ms])
   k:=0
   @k<n{
     fd:=ffi_get(e,k*12+4,8)
@@ -303,7 +309,7 @@ f/until(t:I)>I/io{
   ^t
 }
 /// those of the list, and epoll as one more of them
-f/listed(z:I,wait:B,first:I)>I/io{
+f/listed(z:I,wait:B,first:I)>I/io,ffi{
   n:=1
   i:=g(z,64)
   @i>=0{
@@ -318,6 +324,7 @@ f/listed(z:I,wait:B,first:I)>I/io{
     _a=p(z,80,n*2)
   }
   m:=g(z,72)
+  last:=0-1
   /// -1 when nobody is in it, and poll passes over it
   ep:=0-1
   ?g(z,176)>0{ep=g(z,136)}
@@ -329,44 +336,39 @@ f/listed(z:I,wait:B,first:I)>I/io{
     r:=row(z,i)
     %k~range(0,g(r,40)){_a=ffi_put(m,(at+k)*8,8,ffi_get(g(r,32),k*8,8))}
     at=at+g(r,40)
+    last=i
     i=g(r,112)
   }
   ms:=0
   ?wait==true{ms=until(first)}
-  got:=ci("poll",[m,n,ms])
+  got:=polled(m,n,ms)
   ?wait and got==0 and first>=0{_a=later(z,first)}
   now:=0-1
   ?first>=0{now=now_ms()}
   ?got<=0 and (first<0 or now<first) and wait==true{^0}
   ?got>0 and ffi_get(m,6,2)!=0{_a=heard(z,0)}
   /// the oldest one is the last of the list, and goes first
-  todo:=[]
-  at=1
-  i=g(z,64)
+  i=last
   @i>=0{
     r:=row(z,i)
+    at=at-g(r,40)
     has:=0
     %k~range(0,g(r,40)){
       rev:=ffi_get(m,(at+k)*8+6,2)
       _a=ffi_put(g(r,32),k*8+6,2,rev)
       ?rev!=0{has=has+1}
     }
-    at=at+g(r,40)
-    after:=g(r,112)
-    ?has>0 or (g(r,48)>=0 and g(r,48)<=now){todo=push(todo,[i,has])}:{
+    /// before it leaves the list
+    i=g(r,104)
+    me:=(r-g(z,8))/192
+    ?has>0 or (g(r,48)>=0 and g(r,48)<=now){_a=wake(z,me,has)}:{
       _a=p(r,136,g(r,136)+1)
-      ?n>9 and g(r,136)>9 and g(r,40)==1{?arm(z,i,g(r,32)){
-        _a=unlist(z,i)
+      ?n>9 and g(r,136)>9 and g(r,40)==1{?arm(z,me,g(r,32)){
+        _a=unlist(z,me)
         _a=p(r,136,1)
-        ?g(r,48)>=0{_a=into_heap(z,i,g(r,48))}
+        ?g(r,48)>=0{_a=into_heap(z,me,g(r,48))}
       }}
     }
-    i=after
-  }
-  k:=len(todo)-1
-  @k>=0{
-    _a=wake(z,get(get(todo,k),0),get(get(todo,k),1))
-    k=k-1
   }
   ^0
 }
@@ -405,8 +407,21 @@ f/hub(z:I)>I/io{
 }
 /// who runs stops here until somebody wakes it: for n things as poll has them, for ms milliseconds, or for the tasks of a block
 f/park(z:I,fds:I,n:I,ms:I,block:I)>I/io{
-  ?stops(z,fds,n,ms,block){_a:=hub(z)}:{_a:=stack_go(0)}
+  ?stops(z,fds,n,ms,block){_a:=hub(z)}:{?here(z)==false{_a:=stack_go(0)}}
   ^goes_on(z)
+}
+/// with few tasks the next one that can go on is often this same one. Then it looks itself, and two changes of stack are not done. Not with many: what it needs to look would
+/// stay in the stack of each one > is it ready?
+f/here(z:I)>B/io{
+  ?g(z,24)>8 or g(z,32)>=0 or g(z,96)!=0{^false}
+  _a:=look(z,true)
+  me:=g(z,48)
+  ?g(z,32)!=me{^false}
+  r:=row(z,me)
+  _a=p(z,32,g(r,24))
+  ?g(z,32)<0{_a=p(z,40,0-1)}
+  _a=p(r,16,3)
+  ^true
 }
 /// what it has is on its stack while it waits, so park has nothing, and this is apart > is it the main stack?
 f/stops(z:I,fds:I,n:I,ms:I,block:I)>B/io{
@@ -414,7 +429,11 @@ f/stops(z:I,fds:I,n:I,ms:I,block:I)>B/io{
   r:=row(z,me)
   until:=0-1
   ?ms>=0{until=now_ms()+ms}
-  _a:=mem_ints(r,32,fds,n,until,block,0)
+  _a:=p(r,32,fds)
+  _a=p(r,40,n)
+  _a=p(r,48,until)
+  _a=p(r,56,block)
+  _a=p(r,64,0)
   _a=p(r,16,2)
   ?n>0{
     _a=p(r,136,2)
@@ -1076,12 +1095,13 @@ f/listen(pid:I,fd:I,where_:I)>L[I]/io{
   ?me==0{^hub(z)}
   ^stack_go(0)
 }
+f/polled(m:I,n:I,ms:I)>I/io,ffi{^ffi_int(ffi_sym(0,"poll"),[m,n,ms])}
 /// as poll of the system, for the n of m (8 bytes each: the file, what is asked, what there is) and ms milliseconds, -1 without a limit > how many have something, 0
 /// none in time, -1 it went wrong or this task was cancelled. With tasks, the others go on meanwhile. All that waits is here
 .f/wait(m:I,n:I,ms:I)>I/io{
   z:=state()
   ?ms==0 or alone(z){
-    got:=ci("poll",[m,n,ms])
+    got:=polled(m,n,ms)
     ?got==0 and ms>0{_a:=later(z,now_ms()+ms)}
     ^got
   }
@@ -1098,6 +1118,13 @@ f/quiet()>I/io,ffi{^ffi_call(ffi_sym(0,"signal"),[13,1])}
   ?alone(z) or g(z,184)==1{^0-1}
   ?is_cancelled(z){^0-1}
   ^ffi_call(ffi_sym(0,"send"),[fd,s,n,16448])
+}
+/// the same for n bytes at b
+.f/send_mem(fd:I,b:I,n:I)>I/io,ffi{
+  z:=state()
+  ?alone(z) or g(z,184)==1{^0-1}
+  ?is_cancelled(z){^0-1}
+  ^ffi_call(ffi_sym(0,"send"),[fd,b,n,16448])
 }
 /// one write of at most n bytes at b, as that of the system. With tasks it waits until some fit, and the others go on meanwhile
 .f/write(fd:I,b:I,n:I)>I/io{^write_in(fd,b,n,0-1)}

@@ -1,0 +1,152 @@
+// expect: the end with the question: 0 wrong
+// expect: more than one read takes: 0 wrong
+// expect: in two halves: 0 wrong
+// expect: what comes while it works: 0 wrong
+// expect: its kind and its state: 0 wrong
+// limit: 60
+// #626: a connection that sleeps is told to epoll once and not after each answer, so what comes is said once too. Each way to miss it is here: then the client would wait
+// for the limit of idle, 60 s. And the first lines of an answer are kept for a second: each answer has to have its own.
+m/serve_wakes
+i/net
+i/serve
+i/sys
+i/task
+
+f/told(what:S,bad:I)>I/io{
+  print(str_join([what,": ",str_int(bad)," wrong"],""))
+  ^0
+}
+f/fd(h:I)>I/io{^ffi_get(h,0,8)}
+f/many(x:S,n:I)>S{^str_join(list_map(range(0,n),|_i|x),"")}
+/// a question of n bytes
+f/question(n:I,id:S)>S{
+  a:=str_join(["GET /say/",id," HTTP/1.1\r\nHost: a\r\nX: "],"")
+  ^str_join([a,many("x",n-str_len(a)-4),"\r\n\r\n"],"")
+}
+/// > "200 text/plain; charset=utf-8 the body", or why there is none
+f/answer(h:I)>S/io{
+  size:=0
+  kind:=""
+  first:=net.line(h)
+  ?net.lost(h){^str_concat("gone ",str_int(net.gone(h)))}
+  l:=net.line(h)
+  @l!=""{
+    ?str_find(l,"Content-Length: ")==0{size=sys.int_or(str_slice(l,16,str_len(l)),0)}
+    ?str_find(l,"Content-Type: ")==0{kind=str_slice(l,14,str_len(l))}
+    l=net.line(h)
+  }
+  ^str_join([str_slice(first,9,12),kind,net.text(h,size)]," ")
+}
+f/same(a:S,b:S)>I/io{
+  ?a==b{^0}
+  print(str_join(["FAIL",a,"and not",b]," "))
+  ^1
+}
+f/plain(x:S)>S{^str_concat("200 text/plain; charset=utf-8 ",x)}
+f/new(port:I)>I/io,net{^net.reader(or_else(net.dial("127.0.0.1",port,5000),0-1),4000)}
+f/off(h:I)>I/io{
+  _a:=net.close(fd(h))
+  ^net.free(h)
+}
+f/asks(port:I,windows:B)>I/io,net,ffi{
+  /// those that wait make the others sleep at once after an answer: no more than 112 wait awake
+  hs:=[]
+  n:=130
+  ?windows{n=20}
+  %_i~range(0,n){hs=push(hs,new(port))}
+  %i~range(0,n){_b:=net.say(fd(get(hs,i)),question(200,str_int(i)))}
+  bad:=0
+  %i~range(0,n){bad=bad+same(answer(get(hs,i)),plain(str_int(i)))}
+
+  /// it asks and says that it says no more: the answer, and then the end, both at once
+  %k~range(0,40){
+    h:=new(port)
+    _b:=net.say(fd(h),question(100,"a"))
+    bad=bad+same(answer(h),plain("a"))
+    ?k>19{sleep_ms(3)}
+    _b=net.say(fd(h),question(100,"b"))
+    _c:=ffi_int(ffi_sym(0,"shutdown"),[fd(h),1])
+    bad=bad+same(answer(h),plain("b"))+same(answer(h),"gone 1")
+    _c=off(h)
+  }
+  _t:=told("the end with the question",bad)
+
+  /// a read takes 4096 bytes: what is left in the system says nothing new
+  bad=0
+  %size~[2048,4096,1024,512,1000]{
+    h:=new(port)
+    _b:=net.say(fd(h),question(100,"a"))
+    bad=bad+same(answer(h),plain("a"))
+    sleep_ms(3)
+    all:=str_join(list_map(range(0,9),|i|question(size,str_int(i))),"")
+    _b=net.say(fd(h),all)
+    %i~range(0,9){bad=bad+same(answer(h),plain(str_int(i)))}
+    _b=net.say(fd(h),question(size,"last"))
+    bad=bad+same(answer(h),plain("last"))
+    _c:=off(h)
+  }
+  _t=told("more than one read takes",bad)
+
+  bad=0
+  q:=question(90,"half")
+  h:=new(port)
+  %cut~range(1,89){
+    _b:=net.say(fd(h),str_slice(q,0,cut))
+    ?cut-cut/8*8==0{sleep_ms(2)}
+    _b=net.say(fd(h),str_slice(q,cut,90))
+    bad=bad+same(answer(h),plain("half"))
+  }
+  _c:=off(h)
+  _t=told("in two halves",bad)
+
+  bad=0
+  %k~range(0,6){
+    h=new(port)
+    _b:=net.say(fd(h),"GET /slow HTTP/1.1\r\nHost: a\r\n\r\n")
+    sleep_ms(5)
+    _b=net.say(fd(h),question(100,"next"))
+    /// others make epoll speak meanwhile
+    %i~range(0,10){_b=net.say(fd(get(hs,i)),question(100,"x"))}
+    %i~range(0,10){bad=bad+same(answer(get(hs,i)),plain("x"))}
+    ?k>2{_c=ffi_int(ffi_sym(0,"shutdown"),[fd(h),1])}
+    bad=bad+same(answer(h),plain("slow"))+same(answer(h),plain("next"))
+    ?k>2{bad=bad+same(answer(h),"gone 1")}
+    _c=off(h)
+  }
+  _t=told("what comes while it works",bad)
+
+  bad=0
+  h=new(port)
+  %_i~range(0,3){%x~[["/say/a",plain("a")],["/html","200 text/html; charset=utf-8 <b>"],["/none","404 text/plain; charset=utf-8 there is nothing here\n"],["/bare","200  bare"],["/own","200 x/y own"],
+    ["/long",str_join(["200 x/",many("y",300)," long"],"")],["/own","200 x/y own"],["/big",str_concat("200 x/y ",many("z",40000))],["/say/b",plain("b")]]{
+      _b:=net.say(fd(h),str_join(["GET ",get(x,0)," HTTP/1.1\r\nHost: a\r\n\r\n"],""))
+      bad=bad+same(answer(h),get(x,1))
+  }}
+  _c=off(h)
+  _t=told("its kind and its state",bad)
+  %x~hs{_c=off(x)}
+  ^0
+}
+f/own(kind:S,body:S)>Reply{^Reply{status:200 kind:kind heads:[] body:body flow:[]}}
+f/main()>U/io,net,ffi{
+  #serve.open(0){
+    Ok(s)>{
+      _a:=serve.limit(s,"idle",60000)
+      port:=serve.port(s)
+      on:=[serve.on("GET","/say/:id",|q|serve.text(200,serve.part(q,"id"))),
+        serve.on("GET","/slow",|_q|{
+          sleep_ms(60)
+          ^serve.text(200,"slow")
+        }),
+        serve.on("GET","/html",|_q|serve.html(200,"<b>")),serve.on("GET","/bare",|_q|own("","bare")),serve.on("GET","/own",|_q|own("x/y","own")),
+        serve.on("GET","/long",|_q|own(str_concat("x/",many("y",300)),"long")),serve.on("GET","/big",|_q|own("x/y",many("z",40000)))]
+      w:=sys.windows()
+      r:=task.all([||serve.run(s,on),||{
+        _b:=asks(port,w)
+        ^serve.stop(s)
+      }])
+      #r{Ok(_)>{} Err(e)>{print(e)}}
+    }
+    Err(e)>{print(e)}
+  }
+}

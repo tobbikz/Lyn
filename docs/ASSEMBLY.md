@@ -63,7 +63,7 @@ Before a step that needs them: #1201, #1149, #1202, #1203, #585.
 | `src/front/x86_64/words.S` | 206 | processor | Lyn | #1205 | `and`, `or`, `not`, `break`, `continue` |
 | `src/front/x86_64/prune.S` | 350 | processor | Lyn | #1205 | Taking unused functions out of a command |
 | `src/front/x86_64/image.S` | 1734 | system | Lyn | #1205 | Saved images of commands and `--alone`. A file format |
-| `src/host/x86_64/jit.S` | 12197 | processor | Lyn | #1206 | The code generator. Writing machine code is logic; `std/x86.lyn` already encodes it |
+| `src/host/x86_64/jit.S` | 12359 | processor | Lyn | #1206 | The code generator. Writing machine code is logic; `std/x86.lyn` already encodes it |
 | `src/host/x86_64/opt.S` | 24962 | processor | Lyn | #1207 | The optimizer. It runs at compile time, and its output is compared program by program |
 | `src/host/x86_64/recs.S` | 4251 | processor | Lyn | #1207 | Rewriting loops with records before they are compiled |
 | `src/host/x86_64/guide.S` | 201 | processor | Lyn | #1208 | The cards of `lyn guide`. Text. It moves once the binary can carry a command without files |
@@ -75,7 +75,7 @@ Before a step that needs them: #1201, #1149, #1202, #1203, #585.
 | `src/host/x86_64/spine.S` | 10742 | processor | Lyn | #1208 | The many built-ins off the hot path, such as clocks, scars and skills |
 | `src/host/x86_64/kits.S` | 2844 | system | Lyn | #1208 | Doors to SQL, the network and other programs |
 | `src/host/x86_64/json.S` | 1105 | processor | Lyn | #1208 | `json_parse`, `json_stringify`, `map_or` |
-| `src/host/x86_64/text.S` | 1630 | system | Lyn | #1208 | Text, arguments, folders and processes |
+| `src/host/x86_64/text.S` | 1645 | system | Lyn | #1208 | Text, arguments, folders and processes |
 | `src/host/x86_64/png.S` | 830 | processor | Lyn | #1208 | Reading PNG files |
 | `src/host/x86_64/unpack.S` | 3721 | processor | Lyn | #1208 | gzip, bzip2, zstd, xz. Needs bit operations (#1202) and bytes (#585) |
 | `src/host/x86_64/sort.S` | 1527 | system | Lyn | #1208 | Sorting lines and walking folders |
@@ -105,7 +105,7 @@ Before a step that needs them: #1201, #1149, #1202, #1203, #585.
 | `src/host/x86_64/core/win_alone.S` | 19 | system | assembly | none | The data that `win.S` needs beside a program in assembly |
 | `src/host/x86_64/core/mem.S` | 775 | processor | assembly | none | Copying and comparing bytes with vectors, reading aligned pieces of a page |
 | `src/host/x86_64/core/heap.S` | 513 | system | assembly | none | `malloc` over `brk`, and over one far piece when that has no more room. It must not allocate |
-| `src/host/x86_64/stack.S` | 837 | processor | assembly | none | It changes the stack of who runs, and reads the registers. Who runs is decided in Lyn, `std/task.lyn` |
+| `src/host/x86_64/stack.S` | 839 | processor | assembly | none | It changes the stack of who runs, and reads the registers. Who runs is decided in Lyn, `std/task.lyn` |
 | `src/host/x86_64/gc.S` | 1376 | system | assembly | none | The collector reads registers and the stack, and must not allocate |
 | `src/host/x86_64/ffi.S` | 654 | processor | assembly | none | Calls by address, with exact registers and stack |
 | `src/host/x86_64/fsum.S` | 998 | processor | assembly | none | Vector sums of Floats with a calling convention of its own |

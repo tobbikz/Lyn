@@ -1133,11 +1133,14 @@ movq	80(%rsp), %rdi
 	.globl	qcmp
 	.type	qcmp, @function
 qcmp:
+	xorl	%eax, %eax
+	cmpq	%rsi, %rdi
+	je	2f
 	movzbl	(%rdi), %eax
 	movzbl	(%rsi), %ecx
 	subl	%ecx, %eax
 	je	1f
-	ret
+2:	ret
 1:	jmp	strcmp@PLT
 	.size	qcmp, .-qcmp
 

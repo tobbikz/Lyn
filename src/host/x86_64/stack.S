@@ -7,7 +7,7 @@
  *   keep_new(v) > I      a number for a value of any type, that lives until keep_free: what several tasks hold together (the channels of std/task.lyn)
  *   keep_get(k)          that value
  *   keep_free(k) > I
- *   stack_room(f) > I    4096 bytes for who decides, the same ones each time. From then on sleep_ms(n) of a program that has tasks is f(n)
+ *   stack_room(f) > I    4096 bytes for who decides, the same ones each time; f 0 only says where. From then on sleep_ms(n) of a program that has tasks is f(n)
  *
  * A stack that waits has on it all that is of its calls: the registers, the rows of who called whom (run_fn_arr and the others) and the names of slow code
  * (env), as they are at the same place for every stack.
@@ -626,13 +626,15 @@ h_stack_room:
 	xorl	%edi, %edi
 	movq	%rsp, %rdx
 	call	sp_eval
+	cmpl	$1, (%rsp)			/* 0 and not a function: it only says where */
+	je	1f
 	movups	(%rsp), %xmm0
 	movups	16(%rsp), %xmm1
 	movq	32(%rsp), %rax
 	movups	%xmm0, sk_nap(%rip)
 	movups	%xmm1, sk_nap+16(%rip)
 	movq	%rax, sk_nap+32(%rip)
-	leaq	sk_room(%rip), %rdi
+1:	leaq	sk_room(%rip), %rdi
 	addq	$40+16, %rsp
 	jmp	sp_int
 

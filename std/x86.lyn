@@ -2378,7 +2378,9 @@ f/put_names(a:I,b:I,total:I,base:I,text_end:I,off:I,data:I,data_end:I,at:I)>L[I]
         x=ffi_put(e,0,4,slen)
         x=ffi_put(e,4,1,bind*16+2)
         x=ffi_put(e,6,2,sh)
-        x=ffi_put(e,8,8,g(k,5)+ffi_get(r,24,8))
+        // where it came to be: each short break before it moved it
+        k=find_out(a,r)
+        x=ffi_put(e,8,8,g(k,5)+g(a,10))
         slen=slen+n+1
       }
     }
